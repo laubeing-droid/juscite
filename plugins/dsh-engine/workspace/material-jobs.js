@@ -2001,6 +2001,418 @@ export function certificateDates(text){
   return {hits,rule:hits.filter(h=>['区间末日','长期字样','到期标注'].includes(h.reason))}
 }
 
+/* ------------------------------------------------------------------ */
+/* P01-W04（A0227/A0285）：页图渲染缓存（键含 stable materialId+revision+page+dpi/width） */
+/* ------------------------------------------------------------------ */
+
+const PAGE_SLUG = (value, max = 64) => String(value).replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, max) || 'x'
+const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+
+export function createMaterialPageRenderer({ dataDir, render, stateLimit = 500 } = {}) {
+  if (typeof dataDir !== 'string' || !isAbsolute(dataDir)) fail('material_pages_storage_unavailable', '页图缓存目录尚未配置', 503)
+  if (typeof render !== 'function') fail('material_pages_renderer_missing', '页图渲染器未接线', 503)
+  const root = join(dataDir, 'workspace-data', 'materials', 'pages')
+  mkdirSync(root, { recursive: true })
+  const stateFile = join(root, 'state.json')
+  const inFlight = new Map()
+  const readState = () => { try { return JSON.parse(readFileSync(stateFile, 'utf8')) } catch { return { entries: {} } } }
+  const writeState = (state) => {
+    try {
+      writeFileSync(stateFile + '.tmp', JSON.stringify(state), { mode: 0o600 })
+      renameSync(stateFile + '.tmp', stateFile)
+    } catch { /* 状态登记失败不推翻已成功落盘的派生页图 */ }
+  }
+  const registerState = (key, value) => {
+    const state = readState()
+    if (!state.entries || typeof state.entries !== 'object') state.entries = {}
+    state.entries[key] = value
+    const keys = Object.keys(state.entries)
+    for (let index = 0; index < keys.length - stateLimit; index += 1) delete state.entries[keys[index]]
+    writeState(state)
+  }
+  const cachePaths = (materialId, revision, page, dpi, width) => {
+    const folder = join(root, PAGE_SLUG(materialId), PAGE_SLUG(revision))
+    const name = width === undefined || width === null ? `${page}@${dpi}.png` : `${page}@${dpi}w${width}.png`
+    const file = join(folder, name)
+    return { folder, file, metaFile: file + '.json' }
+  }
+  const cacheKeyFor = (materialId, revision, page, dpi, width) =>
+    createHash('sha256').update(JSON.stringify([materialId, revision, page, dpi, width ?? null])).digest('hex').slice(0, 32)
+
+  async function renderPage(input = {}) {
+    const { materialId, revision, page } = input
+    if (typeof materialId !== 'string' || !materialId) fail('material_page_invalid', '缺少材料 ID')
+    if (typeof revision !== 'string' || !revision) fail('material_page_invalid', '缺少材料版本 revision')
+    const pageNumber = Number(page)
+    if (!Number.isSafeInteger(pageNumber) || pageNumber < 1) fail('material_page_invalid', '页码必须是从 1 开始的整数（第 0 页/负页拒绝）')
+    const dpi = input.dpi === undefined || input.dpi === null ? 150 : Number(input.dpi)
+    if (!Number.isSafeInteger(dpi) || dpi < 36 || dpi > 600) fail('material_page_invalid', 'dpi 须在 36..600 之间')
+    const width = input.width === undefined || input.width === null ? null : Number(input.width)
+    if (width !== null && (!Number.isSafeInteger(width) || width < 16 || width > 4000)) fail('material_page_invalid', '宽度须为 16..4000 的整数')
+    const cacheKey = cacheKeyFor(materialId, revision, pageNumber, dpi, width)
+    const { folder, file, metaFile } = cachePaths(materialId, revision, pageNumber, dpi, width)
+    const cacheHit = () => {
+      if (!existsSync(file) || !existsSync(metaFile)) return null
+      try {
+        const info = statSync(file)
+        if (!info.isFile() || info.size <= 8) return null
+        const meta = JSON.parse(readFileSync(metaFile, 'utf8'))
+        if (meta.cacheKey !== cacheKey || meta.materialId !== materialId || meta.revision !== revision ||
+            meta.page !== pageNumber || meta.dpi !== dpi || (meta.width ?? null) !== width) return null
+        return meta
+      } catch { return null }
+    }
+    input.signal?.throwIfAborted?.()
+    const cached = cacheHit()
+    if (cached) {
+      const bytes = readFileSync(file)
+      return {
+        ok: true, materialId, revision, page: pageNumber, dpi, width,
+        widthPx: cached.widthPx, heightPx: cached.heightPx, rotated: cached.rotated ?? null,
+        cached: true, cacheKey, bytes: bytes.length, _buffer: bytes, path: file,
+      }
+    }
+    const pending = inFlight.get(file)
+    if (pending) {
+      const result = await pending
+      input.signal?.throwIfAborted?.()
+      return { ...result, _buffer: result._buffer, bytes: result.bytes, cached: true }
+    }
+    const task = (async () => {
+      mkdirSync(folder, { recursive: true })
+      const temporary = join(folder, `.render-${process.pid}-${randomBytes(6).toString('hex')}.tmp`)
+      try {
+        const rendered = await render({
+          materialId, revision, page: pageNumber, dpi, width,
+          outputPath: temporary, signal: input.signal, source: input.source,
+        })
+        if (input.signal?.aborted) throw input.signal.reason ?? Object.assign(new Error('已取消'), { name: 'AbortError' })
+        if (!existsSync(temporary)) {
+          if (rendered?.bytes) writeFileSync(temporary, Buffer.from(rendered.bytes), { mode: 0o600 })
+          else fail('material_page_render_failed', '页渲染没有产出 PNG', 502)
+        }
+        const bytes = readFileSync(temporary)
+        if (bytes.length < 24 || !bytes.subarray(0, 8).equals(PNG_MAGIC)) {
+          fail('material_page_render_failed', '页渲染结果不是有效 PNG（不返回空图）', 502)
+        }
+        const widthPx = Number.isSafeInteger(rendered?.width) ? rendered.width : bytes.readUInt32BE(16)
+        const heightPx = Number.isSafeInteger(rendered?.height) ? rendered.height : bytes.readUInt32BE(20)
+        renameSync(temporary, file)
+        const meta = {
+          cacheKey, materialId, revision, page: pageNumber, dpi, width,
+          widthPx, heightPx, rotated: rendered?.rotated ?? null,
+          bytes: bytes.length, createdAt: now(),
+        }
+        writeFileSync(metaFile + '.tmp', JSON.stringify(meta), { mode: 0o600 })
+        renameSync(metaFile + '.tmp', metaFile)
+        registerState(cacheKey, {
+          materialId, revision, page: pageNumber, dpi, width,
+          widthPx, heightPx, rotated: meta.rotated, bytes: bytes.length, cachedAt: meta.createdAt,
+        })
+        return {
+          ok: true, materialId, revision, page: pageNumber, dpi, width,
+          widthPx, heightPx, rotated: meta.rotated, cached: false,
+          cacheKey, bytes: bytes.length, _buffer: bytes, path: file,
+        }
+      } catch (error) {
+        if (error && typeof error === 'object' && !error.code) {
+          error.code = 'material_page_render_failed'
+          error.status = error.status ?? 502
+        }
+        throw error
+      } finally {
+        try { unlinkSync(temporary) } catch { /* 临时文件已不存在 */ }
+      }
+    })()
+    inFlight.set(file, task)
+    try {
+      return await task
+    } finally {
+      inFlight.delete(file)
+    }
+  }
+
+  function invalidate(materialId, revision) {
+    if (typeof materialId !== 'string' || !materialId) fail('material_page_invalid', '缺少材料 ID')
+    const target = revision ? join(root, PAGE_SLUG(materialId), PAGE_SLUG(revision)) : join(root, PAGE_SLUG(materialId))
+    if (!existsSync(target)) return { ok: true, removed: 0 }
+    let removed = 0
+    const walk = (dir) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = join(dir, entry.name)
+        if (entry.isDirectory()) walk(full)
+        else if (entry.name.endsWith('.png')) removed += 1
+      }
+    }
+    try { walk(target) } catch { /* 忽略并发删除 */ }
+    try { rmSync(target, { recursive: true, force: true }) } catch { /* 忽略并发删除 */ }
+    return { ok: true, removed }
+  }
+
+  return {
+    renderPage,
+    invalidate,
+    cacheKeyFor,
+    cachePath: (materialId, revision, page, dpi = 150, width = null) => cachePaths(materialId, revision, page, dpi, width),
+    state: readState,
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* P01-W04（A0268）：扫描页视觉逐字转录 + 本机 OCR 回退 + 页缓存          */
+/* ------------------------------------------------------------------ */
+
+// 取 vendor-registry app/documents/vlm_ocr.py:6-35 TRANSCRIBE_PROMPT（MIT，仅引用/转写约束；
+// 记录见 PROVENANCE.md P01-W04 节）——印章/手写单独标注、未知字用 □、只输出转录。
+export const TRANSCRIBE_PROMPT = '请逐字转录这张法律文书扫描页的文字。保留段落顺序；表格用“单元格 | 单元格”逐行输出；'
+  + '印章与手写批注单独标注为【印章】/【手写】。无法辨认的字用“□”表示。'
+  + '只输出转录结果，不要解释、不要总结、不要补充图片中没有的内容。'
+
+const VISION_PROMPT_VERSION = 'vendor-registry-vlm-ocr-v1'
+
+export function createVisionTranscriptionService({
+  dataDir, vision, authorizeExternal, fetchExternal, renderImage, localOcr,
+  localOcrAvailable, imageProcessable, timeoutMs = 30_000,
+} = {}) {
+  if (typeof dataDir !== 'string' || !isAbsolute(dataDir)) fail('material_vision_storage_unavailable', '视觉转录缓存目录尚未配置', 503)
+  const root = join(dataDir, 'workspace-data', 'materials', 'vision')
+  mkdirSync(root, { recursive: true })
+  const inFlight = new Map()
+
+  const visionConfig = () => {
+    if (!vision || typeof vision !== 'object') return { configured: false, reason: 'vision_not_configured' }
+    if (!vision.endpoint || !vision.model) return { configured: false, reason: 'vision_endpoint_or_model_missing' }
+    let endpoint
+    try { endpoint = new URL(vision.endpoint) } catch { return { configured: false, reason: 'vision_endpoint_invalid' } }
+    if (!['http:', 'https:'].includes(endpoint.protocol) || endpoint.username || endpoint.password || endpoint.search || endpoint.hash) {
+      return { configured: false, reason: 'vision_endpoint_invalid' }
+    }
+    if ((vision.protocol || 'openai') !== 'openai') return { configured: false, reason: 'vision_protocol_unsupported' }
+    const target = new URL(endpoint.href)
+    if (target.pathname === '/' || target.pathname.endsWith('/v1')) {
+      target.pathname = target.pathname.replace(/\/$/, '') + '/chat/completions'
+    }
+    const local = ['127.0.0.1', 'localhost', '[::1]'].includes(endpoint.hostname)
+    return { configured: true, endpoint: target.href, hostname: endpoint.hostname, local, model: vision.model }
+  }
+
+  const cacheLocation = (materialId, revision, page, dpi, model, promptVersion) => {
+    const modelHash = createHash('sha256').update(String(model)).digest('hex').slice(0, 12)
+    const promptHash = createHash('sha256').update(String(promptVersion)).digest('hex').slice(0, 12)
+    const folder = join(root, PAGE_SLUG(materialId), PAGE_SLUG(revision))
+    return {
+      folder,
+      file: join(folder, `${page}@${dpi}@${modelHash}@${promptHash}.json`),
+      cacheKey: createHash('sha256').update(JSON.stringify([materialId, revision, page, dpi, model, promptVersion])).digest('hex').slice(0, 32),
+    }
+  }
+  const readReady = (file, expected) => {
+    if (!existsSync(file)) return null
+    try {
+      const value = JSON.parse(readFileSync(file, 'utf8'))
+      if (value.status !== 'ready' || typeof value.text !== 'string' || !value.text.trim()) return null
+      if (value.revision !== expected.revision || value.page !== expected.page || value.dpi !== expected.dpi) return null
+      return value
+    } catch { return null }
+  }
+  const writeReady = (location, payload) => {
+    mkdirSync(location.folder, { recursive: true })
+    const temp = location.file + '.' + randomBytes(4).toString('hex') + '.tmp'
+    writeFileSync(temp, JSON.stringify({ status: 'ready', ...payload, createdAt: now() }), { mode: 0o600 })
+    renameSync(temp, location.file)
+  }
+
+  async function readiness() {
+    const config = visionConfig()
+    let local = false
+    let localReason = null
+    try {
+      local = typeof localOcrAvailable === 'function' ? Boolean(await localOcrAvailable()) : typeof localOcr === 'function'
+      if (!local) localReason = 'local_ocr_unavailable'
+    } catch (error) { localReason = String(error?.code ?? error?.message ?? 'local_ocr_unavailable') }
+    let synthetic = false
+    let syntheticReason = null
+    try {
+      synthetic = typeof imageProcessable === 'function' ? Boolean(await imageProcessable()) : typeof renderImage === 'function'
+      if (!synthetic) syntheticReason = 'synthetic_image_unavailable'
+    } catch (error) { syntheticReason = String(error?.code ?? error?.message ?? 'synthetic_image_unavailable') }
+    const layers = {
+      configuration: { available: config.configured, configured: config.configured, model: config.configured ? config.model : null, reason: config.configured ? null : config.reason },
+      localOcr: { available: local, reason: local ? null : localReason },
+      syntheticImage: { available: synthetic, reason: synthetic ? null : syntheticReason },
+    }
+    const level = config.configured ? 'configured' : local ? 'local-ocr-available' : synthetic ? 'synthetic-image-ready' : 'unavailable'
+    return {
+      configurationAvailable: config.configured,
+      localOcrImportable: local,
+      syntheticImageProcessable: synthetic,
+      layers,
+      level,
+    }
+  }
+
+  async function transcribe(input = {}) {
+    const { materialId, revision } = input
+    if (typeof materialId !== 'string' || !materialId) fail('material_vision_invalid', '缺少材料 ID')
+    if (typeof revision !== 'string' || !revision) fail('material_vision_invalid', '缺少材料版本 revision')
+    const page = Number(input.page)
+    if (!Number.isSafeInteger(page) || page < 1) fail('material_vision_invalid', '页码必须是从 1 开始的整数')
+    const dpi = input.dpi === undefined || input.dpi === null ? 150 : Number(input.dpi)
+    if (!Number.isSafeInteger(dpi) || dpi < 36 || dpi > 600) fail('material_vision_invalid', 'dpi 须在 36..600 之间')
+    const config = visionConfig()
+    const prompt = typeof input.prompt === 'string' && input.prompt.trim() ? input.prompt : TRANSCRIBE_PROMPT
+    const promptVersion = VISION_PROMPT_VERSION + ':' + createHash('sha256').update(prompt).digest('hex').slice(0, 16)
+    const modelName = config.configured ? config.model : 'unconfigured'
+    const location = cacheLocation(materialId, revision, page, dpi, modelName, promptVersion)
+    input.signal?.throwIfAborted?.()
+    const ready = readReady(location.file, { revision, page, dpi })
+    if (ready) {
+      return {
+        ok: true, status: 'completed', text: ready.text,
+        source: ready.source || 'vision', fallback: ready.fallback === true,
+        fallbackReason: ready.fallbackReason ?? null,
+        model: modelName, promptVersion, revision, page, dpi, materialId,
+        finishReason: ready.finishReason ?? null, engine: ready.engine ?? null,
+        cached: true, cacheKey: location.cacheKey,
+      }
+    }
+    const existing = inFlight.get(location.file)
+    if (existing) {
+      const result = await existing
+      input.signal?.throwIfAborted?.()
+      return { ...result, cached: true }
+    }
+    const task = (async () => {
+      let visionError = null
+      let visionText = ''
+      let finishReason = null
+      let image = null
+      if (!config.configured) {
+        visionError = config.reason
+      } else if (!config.local && input.allowExternal !== true) {
+        visionError = 'vision_external_unauthorized'
+      } else {
+        try {
+          if (typeof renderImage !== 'function') throw Object.assign(new Error('渲染器未接线'), { code: 'vision_render_unavailable' })
+          image = await renderImage({ materialId, revision, page, dpi, signal: input.signal, source: input.source })
+          if (!image?.image || typeof image.image !== 'string') throw Object.assign(new Error('页图渲染失败'), { code: 'vision_render_failed' })
+          if (typeof authorizeExternal === 'function') await authorizeExternal({ kind: 'vision', provider: config.hostname })
+          if (typeof fetchExternal !== 'function') throw Object.assign(new Error('出站通道未接线'), { code: 'vision_unavailable' })
+          const timeout = AbortSignal.timeout(Math.max(100, Number(input.timeoutMs) || timeoutMs))
+          const combined = input.signal ? AbortSignal.any([input.signal, timeout]) : timeout
+          const mime = image.mime || 'image/png'
+          const response = await fetchExternal(config.endpoint, {
+            method: 'POST', redirect: 'error', signal: combined,
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              model: config.model, stream: false, temperature: 0, max_tokens: 1600,
+              messages: [{ role: 'user', content: [
+                { type: 'text', text: prompt },
+                { type: 'image_url', image_url: { url: `data:${mime};base64,${image.image}` } },
+              ] }],
+            }),
+          }, config.local)
+          if (!response || !response.ok) {
+            visionError = 'vision_http_' + (response?.status ?? 'failed')
+          } else {
+            const payload = await response.json()
+            const choice = payload?.choices?.[0]
+            let content = choice?.message?.content
+            if (Array.isArray(content)) content = content.map((part) => typeof part === 'string' ? part : (part?.text ?? '')).join('')
+            content = typeof content === 'string' ? content.replace(/<think>[\s\S]*?<\/think>/g, '').trim() : ''
+            finishReason = choice?.finish_reason ?? payload?.finish_reason ?? payload?.stop_reason ?? null
+            const truncated = payload?.truncated === true || choice?.message?.truncated === true ||
+              ['length', 'max_tokens', 'content_filter'].includes(finishReason)
+            if (truncated) visionError = 'vision_truncated'
+            else if (!content) visionError = 'vision_empty'
+            else visionText = content
+          }
+        } catch (error) {
+          if (input.signal?.aborted) {
+            const cancelled = Object.assign(new Error('视觉转录已取消'), { name: 'AbortError', code: 'material_vision_cancelled', status: 409 })
+            throw cancelled
+          }
+          visionError = error?.name === 'TimeoutError' || error?.name === 'AbortError'
+            ? 'vision_timeout' : (error?.code || 'vision_failed')
+          if (!/^vision_/.test(String(visionError))) visionError = 'vision_failed'
+        }
+      }
+      if (input.signal?.aborted) {
+        throw Object.assign(new Error('视觉转录已取消'), { name: 'AbortError', code: 'material_vision_cancelled', status: 409 })
+      }
+      if (!visionError && visionText) {
+        const payload = {
+          text: visionText, source: 'vision', fallback: false, fallbackReason: null,
+          materialId, revision, page, dpi, model: modelName, promptVersion,
+          finishReason, engine: config.model,
+        }
+        writeReady(location, payload)
+        return {
+          ok: true, status: 'completed', ...payload,
+          cached: false, cacheKey: location.cacheKey, engine: null, model: modelName,
+        }
+      }
+      // 视觉失败/取消——回退现本机 OCR（P01-W60 worker）；不写空串、不覆盖已有 ready 页。
+      let localText = ''
+      let localTruncated = false
+      let localEngine = null
+      let localError = null
+      try {
+        if (typeof localOcr !== 'function') throw Object.assign(new Error('本机 OCR 未接线'), { code: 'local_ocr_unavailable' })
+        const result = await localOcr({ materialId, revision, page, dpi, signal: input.signal, source: input.source })
+        localText = typeof result === 'string' ? result : (result?.text ?? '')
+        localTruncated = result?.truncated === true
+        localEngine = result?.engine ?? null
+        if (input.signal?.aborted) {
+          throw Object.assign(new Error('视觉转录已取消'), { name: 'AbortError', code: 'material_vision_cancelled', status: 409 })
+        }
+        if (!String(localText).trim()) localError = 'local_ocr_empty'
+        else if (localTruncated) localError = 'local_ocr_truncated'
+      } catch (error) {
+        if (error?.name === 'AbortError' || input.signal?.aborted) {
+          throw Object.assign(new Error('视觉转录已取消'), { name: 'AbortError', code: 'material_vision_cancelled', status: 409 })
+        }
+        localError = error?.code || 'local_ocr_failed'
+      }
+      if (!localError && String(localText).trim() && !localTruncated) {
+        const payload = {
+          text: String(localText).trim(), source: 'local-ocr', fallback: true,
+          fallbackReason: visionError, materialId, revision, page, dpi,
+          model: modelName, promptVersion, finishReason, engine: localEngine,
+        }
+        writeReady(location, payload)
+        return {
+          ok: true, status: 'completed', ...payload,
+          cached: false, cacheKey: location.cacheKey,
+          visionError, localOcrEngine: localEngine,
+        }
+      }
+      return {
+        ok: true, status: 'partial', text: '',
+        source: localText ? 'local-ocr' : null, fallback: true, fallbackReason: visionError,
+        model: modelName, promptVersion, revision, page, dpi, materialId,
+        finishReason, engine: localEngine,
+        errors: { vision: visionError || 'vision_failed', localOcr: localError || 'local_ocr_failed' },
+        cached: false, cacheKey: location.cacheKey,
+      }
+    })()
+    inFlight.set(location.file, task)
+    try {
+      return await task
+    } finally {
+      inFlight.delete(location.file)
+    }
+  }
+
+  return { readiness, transcribe, cacheFile: (input) => {
+    const prompt = typeof input?.prompt === 'string' && input.prompt.trim() ? input.prompt : TRANSCRIBE_PROMPT
+    const promptVersion = VISION_PROMPT_VERSION + ':' + createHash('sha256').update(prompt).digest('hex').slice(0, 16)
+    const config = visionConfig()
+    return cacheLocation(input.materialId, input.revision, input.page ?? 1, input.dpi ?? 150,
+      config.configured ? config.model : 'unconfigured', promptVersion).file
+  } }
+}
+
 export function mountCertificateOcr(ctx,{apiRoute,json,ocr,loopback}){
   const jobs=new Map()
   ctx.effect(()=>()=>{for(const job of jobs.values())job.control.abort();jobs.clear()})

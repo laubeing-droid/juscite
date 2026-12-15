@@ -112,9 +112,110 @@ def electronic_csv(request):
             'parseBoundary': boundary, 'matchedTotal': matches if query else None, 'rows': rows}
 
 
+def render_page(request):
+    """P01-W04/A0227：PyMuPDF 页级渲染（只读原件，派生 PNG 写 outPath）。"""
+    import base64
+    page_number = request.get('page')
+    if type(page_number) is not int or page_number < 1:
+        return {'ok': False, 'code': 'render_page_page_invalid', 'message': '页码必须是从 1 开始的整数', 'page': page_number}
+    dpi = request.get('dpi', 150)
+    width = request.get('width')
+    if width is not None and (type(width) is not int or not 16 <= width <= 4000):
+        return {'ok': False, 'code': 'render_page_invalid', 'message': '渲染宽度须为 16..4000 的整数'}
+    if not (isinstance(dpi, (int, float)) and not isinstance(dpi, bool) and 36 <= dpi <= 600):
+        return {'ok': False, 'code': 'render_page_invalid', 'message': '渲染 dpi 须在 36..600 之间'}
+    source = request.get('source')
+    out_path = request.get('outPath')
+    if not source or not Path(source).is_file():
+        return {'ok': False, 'code': 'render_page_invalid', 'message': '找不到 PDF 原件'}
+    if out_path is not None and not isinstance(out_path, str):
+        return {'ok': False, 'code': 'render_page_invalid', 'message': 'outPath 无效'}
+    # 依赖注入：请求指定 site 优先，其后环境变量与随包 resources 候选；不复制 GPL 依赖进源码树。
+    candidates = []
+    for value in (request.get('fitzSite'), request.get('py311Site'), os.environ.get('JUSCITE_PY311_SITE'), os.environ.get('JUSCITE_FITZ_SITE')):
+        if value:
+            candidates.append(Path(value))
+    here = Path(__file__).resolve()
+    candidates.extend([
+        here.parent / 'vendor' / 'watermark' / 'py311-site',
+        here.parents[3] / 'packaging' / 'out' / 'app-dir' / 'resources' / 'watermark' / 'py311-site',
+        here.parents[3] / 'packaging' / 'assets-src' / 'watermark' / 'py311-site',
+    ])
+    def import_fitz():
+        # PyMuPDF 1.28 的 fitz 别名向 stdout 打弃用提示；导入期 stdout 重定向到 stderr，
+        # 保证本 worker 的 JSON stdout 单行纯净（runOcrWorker 整段 JSON.parse）。
+        with contextlib.redirect_stdout(sys.stderr):
+            try:
+                import pymupdf
+                return pymupdf
+            except ImportError:
+                try:
+                    import fitz
+                    return fitz
+                except ImportError:
+                    return None
+
+    fitz = import_fitz()
+    if fitz is None:
+        for candidate in candidates:
+            if candidate.is_dir():
+                sys.path.insert(0, str(candidate))
+                fitz = import_fitz()
+                if fitz is not None:
+                    break
+    if fitz is None:
+        return {'ok': False, 'code': 'render_page_unavailable', 'message': 'PyMuPDF (fitz) 未安装，无法渲染页图'}
+    try:
+        doc = fitz.open(source)
+    except Exception as error:
+        return {'ok': False, 'code': 'render_page_failed', 'message': 'PDF 无法打开：%s' % type(error).__name__}
+    try:
+        if doc.needs_pass:
+            password = request.get('password')
+            if password is None:
+                return {'ok': False, 'code': 'render_page_password_required', 'message': 'PDF 已加密，需要口令解锁后渲染'}
+            if not isinstance(password, str) or not doc.authenticate(password):
+                return {'ok': False, 'code': 'render_page_password_invalid', 'message': '口令不正确，未渲染页图'}
+        page_count = int(doc.page_count)
+        if page_number > page_count:
+            return {'ok': False, 'code': 'render_page_out_of_range', 'message': '页码超出范围：该文件共 %d 页' % page_count,
+                    'page': page_number, 'page_count': page_count}
+        page = doc.load_page(page_number - 1)
+        rotated = int(page.rotation or 0)
+        if width is not None:
+            base_width = float(page.rect.width) or 1.0
+            scale = max(0.01, min(8.0, width / base_width))
+            matrix = fitz.Matrix(scale, scale)
+        else:
+            zoom = float(dpi) / 72.0
+            matrix = fitz.Matrix(zoom, zoom)
+        pixmap = page.get_pixmap(matrix=matrix, alpha=False)
+        payload = pixmap.tobytes('png')
+        width_px, height_px = int(pixmap.width), int(pixmap.height)
+        if out_path:
+            target = Path(out_path)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            temporary = target.with_name(target.name + '.tmp')
+            temporary.write_bytes(payload)
+            os.replace(str(temporary), str(target))
+            return {'ok': True, 'page': page_number, 'page_count': page_count, 'width': width_px, 'height': height_px,
+                    'rotated': rotated, 'dpi': dpi if width is None else None, 'bytes': len(payload)}
+        return {'ok': True, 'page': page_number, 'page_count': page_count, 'width': width_px, 'height': height_px,
+                'rotated': rotated, 'dpi': dpi if width is None else None, 'image': base64.b64encode(payload).decode('ascii')}
+    except Exception as error:
+        return {'ok': False, 'code': 'render_page_failed', 'message': '页渲染失败：%s' % type(error).__name__}
+    finally:
+        try:
+            doc.close()
+        except Exception:
+            pass
+
+
 def main():
     request = json.load(sys.stdin)
     mode = request.get("mode")
+    if mode == 'render_page':
+        return render_page(request)
     if mode in ('intake_probe', 'ocr_pages'):
         import runpy
         run = runpy.run_path(str(Path(__file__).with_name("chronicle-intake.py")))["run"]

@@ -8193,3 +8193,930 @@ images[0].save(sys.argv[1],save_all=True,append_images=images[1:],resolution=200
     }
   }
 })
+
+section('P01-W04', 'OCR 块索引与卷宗页图阅读器（块检索/页渲染/缩略图/密码解锁/续读）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { DatabaseSync } = await import('node:sqlite')
+  const { join, resolve, dirname } = await import('node:path')
+  const { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync } = await import('node:fs')
+  const { createHash } = await import('node:crypto')
+  const { spawnSync } = await import('node:child_process')
+  const { setTimeout: wait } = await import('node:timers/promises')
+  const { createServer } = await import('node:http')
+  const { fileURLToPath } = await import('node:url')
+
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+  const materialIndexModule = await import('../plugins/dsh-engine/workspace/material-index.js')
+  const resourcesModule = await import('../plugins/dsh-engine/workspace/resources.js')
+  const materialJobsModule = await import('../plugins/dsh-engine/workspace/material-jobs.js')
+  const { officeRuntime } = await import('../plugins/dsh-engine/workspace/intake-document.js')
+  const { runOcrWorker } = await import('../plugins/dsh-engine/workspace/intake-document.js')
+  const py = officeRuntime().python
+  const worker = join(repo, 'plugins', 'dsh-engine', 'workspace', 'intake-document-worker.py')
+  const pdfWorker = join(repo, 'packaging', 'assets-src', 'skills', 'legal_document_formatting', 'scripts', 'pdf_worker.py')
+  const fitzSite = resolve(repo, '..', '..', '竞品情报工作区', '流程', '代码精读-20261206', '施工方案-逐条归位', '补读源码', '混合水印现成方案', 'py311-site')
+  const savedFitz = process.env.JUSCITE_PY311_SITE
+  const savedCasesDb = process.env.JUSCITE_CASES_DB
+  assert.ok(existsSync(fitzSite), 'PyMuPDF py311-site 依赖存在：' + fitzSite)
+  process.env.JUSCITE_PY311_SITE = fitzSite
+  const hash = buffer => createHash('sha256').update(buffer).digest('hex')
+  const outbound = []
+  const keys = new Map()
+  const keychain = { has: k => keys.has(k), set: (k, v) => keys.set(k, v), get: k => keys.get(k), delete: k => keys.delete(k) }
+  const rig = await absorbRig({
+    plugins: ['cases', 'workspace'], domain: 'workspace', keychain,
+    assertOutbound(...args) { outbound.push(args); throw Error('unexpected external') },
+  })
+  let fakeServer
+  try {
+    const api = (path, body) => rig.api(path, body, 'workspace')
+    const request = (path, body) => rig.request(path, body, 'workspace')
+    const rawBase = rig.base + '/v1/dsh/plugin-api/api/juscite-workspace'
+    const qs = params => new URLSearchParams(params).toString()
+    const fetchRaw = (path, params, headers) => fetch(rawBase + path + '?' + qs(params), headers ? { headers } : undefined)
+    const jsonBody = async response => JSON.parse(Buffer.from(await response.arrayBuffer()).toString('utf8'))
+
+    /* ---------- ⓪ 合成夹具（reportlab/pypdf/PIL；只落 rig.root 下隔离目录） ---------- */
+    const fixtureDir = join(rig.root, 'p01w04-fixtures')
+    mkdirSync(fixtureDir, { recursive: true })
+    const fixtureScript = `
+from pathlib import Path
+from reportlab.pdfgen.canvas import Canvas
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.cidfonts import UnicodeCIDFont
+from reportlab.lib.utils import ImageReader
+from PIL import Image, ImageDraw, ImageFont
+from pypdf import PdfReader, PdfWriter
+import sys
+root = Path(sys.argv[1])
+im = Image.new('RGB', (900, 240), 'white')
+d = ImageDraw.Draw(im)
+d.text((115, 95), 'TEST 12345', font=ImageFont.truetype('C:/Windows/Fonts/arial.ttf', 72), fill='black')
+d.ellipse((760, 30, 860, 130), outline=(200, 30, 30), width=4)
+d.text((785, 66), 'SYN', fill=(200, 30, 30))
+d.line((80, 200, 420, 180), fill=(20, 20, 120), width=3)
+im.save(root / 'scan.png')
+c = Canvas(str(root / 'mixed40.pdf'))
+for i in range(1, 41):
+    if i == 2:
+        c.drawImage(ImageReader(str(root / 'scan.png')), 72, 560, width=440, height=120)
+    elif i == 20:
+        c.drawString(72, 720, 'PAGE20 SYNTHETIC VECTOR CONTENT FOR RENDERING')
+    elif i == 3:
+        c.drawString(72, 720, 'ROTATED SCAN PAGE MARKER')
+        c.drawImage(ImageReader(str(root / 'scan.png')), 72, 560, width=440, height=120)
+    elif i != 40:
+        c.drawString(72, 720, 'Page %d synthetic body text content line' % i)
+    c.showPage()
+c.save()
+r = PdfReader(str(root / 'mixed40.pdf'))
+w = PdfWriter()
+for idx, p in enumerate(r.pages):
+    if idx == 2:
+        p.rotate(90)
+    w.add_page(p)
+w.write(str(root / 'mixed40-rot.pdf'))
+c2 = Canvas(str(root / 'plain2.pdf'))
+c2.drawString(72, 720, 'Plain page one for encryption test')
+c2.showPage()
+c2.drawString(72, 720, 'Plain page two for encryption test')
+c2.showPage()
+c2.save()
+def enc(name, user, owner):
+    rr = PdfReader(str(root / 'plain2.pdf'))
+    ww = PdfWriter()
+    for pp in rr.pages:
+        ww.add_page(pp)
+    ww.encrypt(user_password=user, owner_password=owner, algorithm='RC4-128')
+    with open(root / name, 'wb') as fh:
+        ww.write(fh)
+enc('enc-user.pdf', 'synthetic-pass-04', 'owner-secret-04')
+enc('enc-owner.pdf', '', 'owner-secret-04')
+enc('enc-other.pdf', 'other-pass-05', 'owner-secret-05')
+def variant(path, marker):
+    cc = Canvas(str(path), pagesize=(400, 400))
+    cc.drawString(30, 360, 'COMMON HEADER TEXT')
+    for p in range(1, 7):
+        cc.drawString(30, 200, marker if p == 5 else ('PAGE %d BODY TEXT SAME LENGTH XXXXX' % p))
+        cc.showPage()
+    cc.save()
+variant(root / 'v1.pdf', 'VERSION-ALPHA-AAAA')
+variant(root / 'v2.pdf', 'VERSION-BRAVO-BBBB')
+pdfmetrics.registerFont(UnicodeCIDFont('STSong-Light'))
+c3 = Canvas(str(root / 'cid.pdf'))
+c3.setFont('STSong-Light', 14)
+c3.drawString(72, 720, '原告主张已交付货款，被告应当支付。')
+c3.showPage()
+c3.save()
+tall = Image.new('RGB', (320, 20000), 'white')
+ImageDraw.Draw(tall).text((20, 100), 'TALL', fill='black')
+tall.save(root / 'tall.png')
+(root / 'broken.pdf').write_bytes(b'not a real pdf payload')
+print('FIXTURE_OK')
+`
+    const fixture = spawnSync(py, ['-I', '-B', '-X', 'utf8', '-c', fixtureScript, fixtureDir], { encoding: 'utf8', windowsHide: true, timeout: 90000 })
+    assert.equal(fixture.status, 0, fixture.stderr.slice(0, 600))
+    assert.match(fixture.stdout, /FIXTURE_OK/)
+    const fixtureBytes = name => readFileSync(join(fixtureDir, name))
+    assert.equal(fixtureBytes('v1.pdf').length, fixtureBytes('v2.pdf').length, '同名同长度两版 PDF 夹具长度一致')
+    assert.notEqual(hash(fixtureBytes('v1.pdf')), hash(fixtureBytes('v2.pdf')))
+
+    /* ---------- ① 块索引纯函数（隔离建库：入块/四面/4k 预算/别案拒绝/重跑替换） ---------- */
+    {
+      const index = materialIndexModule.createMaterialIndex(join(rig.root, 'p01w04-index.db'))
+      assert.ok(['fts5-trigram', 'like-fallback'].includes(index.fts), 'FTS 模式已探测：' + index.fts)
+      if (index.fts === 'like-fallback') assert.match(index.warning || '', /LIKE|FTS/i, '回退 LIKE 明确提示不静默')
+      const blocks = []
+      for (let page = 1; page <= 2; page += 1) {
+        for (let seq = 0; seq < 5; seq += 1) {
+          blocks.push({
+            page, seq, bbox: [40 + seq * 80, 60, 200 + seq * 80, 120],
+            text: '第' + page + '页第' + seq + '块 原告主张交付货款合同编号A' + page + seq + ' <img src=x onerror=alert(1)>',
+            confidence: 0.9 - seq * 0.01, origin: 'ocr',
+          })
+        }
+      }
+      const upserted = index.upsertBlocks({ caseId: 'idx-case-a', fid: 'idx-fid', revision: 'rev-1', ocrVersion: 'ocr-v1', blocks })
+      assert.equal(upserted.count, 10, '两块 10 块入索引')
+      const byFile = index.getBlocksByFile({ caseId: 'idx-case-a', fid: 'idx-fid', revision: 'rev-1' })
+      assert.deepEqual(byFile.map(b => b.page + ':' + b.seq), ['1:0', '1:1', '1:2', '1:3', '1:4', '2:0', '2:1', '2:2', '2:3', '2:4'], '按 file 查询稳定原页序')
+      assert.ok(byFile.every(b => b.bbox.length === 4 && Number.isFinite(b.confidence) && b.origin === 'ocr'), '块带 bbox/置信度/来源')
+      const range = index.getBlocksByFile({ caseId: 'idx-case-a', fid: 'idx-fid', revision: 'rev-1', pageFrom: 2, pageTo: 2 })
+      assert.equal(range.length, 5)
+      const byIds = index.getBlocksByIds({ caseId: 'idx-case-a', ids: [byFile[9].blockId, byFile[0].blockId] })
+      assert.deepEqual(byIds.map(b => b.page), [1, 2], '按 ids 结果稳定原页序')
+      assert.equal(index.searchCase({ caseId: 'idx-case-a', query: '原告' }).length, 10, '中文 2 字检索有效')
+      assert.equal(index.searchCase({ caseId: 'idx-case-a', query: '原告主张' }).length, 10, '中文 3 字 FTS 检索有效')
+      const injected = index.searchCase({ caseId: 'idx-case-a', query: 'onerror' })
+      assert.ok(injected.length > 0)
+      assert.ok(injected.every(row => !row.snippet.includes('<img') && row.snippet.includes('&lt;img')), 'snippet 转义无裸 HTML 注入')
+      assert.ok(injected[0].snippet.includes('<mark>'), 'snippet 仅高亮标记')
+      const longText = '长'.repeat(2600) + '中心关键词' + '尾'.repeat(2600)
+      index.upsertBlocks({
+        caseId: 'idx-case-a', fid: 'big-fid', revision: 'rev-big', ocrVersion: 'ocr-big', blocks: [
+          { page: 1, seq: 0, bbox: [0, 0, 10, 10], text: '前'.repeat(800), confidence: 0.8, origin: 'ocr' },
+          { page: 1, seq: 1, bbox: [0, 0, 10, 10], text: longText, confidence: 0.9, origin: 'ocr' },
+          { page: 1, seq: 2, bbox: [0, 0, 10, 10], text: '后'.repeat(800), confidence: 0.8, origin: 'ocr' },
+        ],
+      })
+      const centerId = index.getBlocksByFile({ caseId: 'idx-case-a', fid: 'big-fid', revision: 'rev-big' }).find(b => b.seq === 1).blockId
+      const context = index.getBlockWithContext({ caseId: 'idx-case-a', blockId: centerId, maxChars: 4000 })
+      assert.ok(context.totalChars <= 4000, '4k 预算实际总量<=4000：' + context.totalChars)
+      assert.equal(context.hasMore, true, '4k 反例标 hasMore')
+      assert.equal(context.truncated, true)
+      assert.equal(context.truncation.center.truncated, true, '标截断位置：中心超限')
+      assert.equal(context.positions.center.end, 4000)
+      const small = index.getBlockWithContext({ caseId: 'idx-case-a', blockId: centerId, maxChars: 600, before: 100, after: 100 })
+      assert.ok(small.totalChars <= 600 && small.hasMore)
+      assert.throws(() => index.getBlockWithContext({ caseId: 'idx-case-a', blockId: centerId, maxChars: 0 }),
+        error => error.code === 'material_block_budget_invalid', 'maxChars0 具名报错不等无限')
+      assert.throws(() => index.getBlocksByIds({ caseId: 'other-case', ids: [byFile[0].blockId] }),
+        error => error.code === 'material_block_case_denied' && error.status === 403, '别案 blockID 拒绝')
+      assert.throws(() => index.getBlockWithContext({ caseId: 'other-case', blockId: centerId }),
+        error => error.code === 'material_block_case_denied')
+      const oldTerm = '原文唯一词甲'
+      const stable = [
+        { blockId: 'stable-b1', page: 1, seq: 0, bbox: [0, 0, 20, 20], text: oldTerm + ' 旧内容', confidence: 0.91, origin: 'ocr' },
+        { blockId: 'stable-b2', page: 1, seq: 1, bbox: [0, 20, 20, 40], text: oldTerm + ' 旧内容二', confidence: 0.92, origin: 'ocr' },
+      ]
+      index.upsertBlocks({ caseId: 'idx-case-a', fid: 'rerun-fid', revision: 'rev-r', ocrVersion: 'ocr-r', blocks: stable })
+      assert.equal(index.searchCase({ caseId: 'idx-case-a', query: oldTerm, fid: 'rerun-fid' }).length, 2)
+      const rerun = index.upsertBlocks({ caseId: 'idx-case-a', fid: 'rerun-fid', revision: 'rev-r', ocrVersion: 'ocr-r', blocks: stable.map((block, i) => ({ ...block, text: '重跑替换内容 ' + i })) })
+      assert.equal(rerun.replaced, 2)
+      assert.equal(index.getBlocksByFile({ caseId: 'idx-case-a', fid: 'rerun-fid', revision: 'rev-r' }).length, 2, '重跑替换 2 块不残留旧行')
+      assert.equal(index.searchCase({ caseId: 'idx-case-a', query: oldTerm, fid: 'rerun-fid' }).length, 0, '重跑不残留旧 FTS')
+      assert.equal(index.searchCase({ caseId: 'idx-case-a', query: '重跑替换', fid: 'rerun-fid' }).length, 2)
+      const locatable = index.getBlocksByIds({ caseId: 'idx-case-a', ids: ['stable-b1', 'stable-b2'] })
+      assert.equal(locatable.length, 2, '旧 blockID 保留可定位')
+      assert.ok(locatable.every(block => block.text.startsWith('重跑替换')))
+      index.upsertBlocks({ caseId: 'idx-case-a', fid: 'proj-fid', revision: 'rev-1', ocrVersion: 'ocr-v1', origin: 'ocr', blocks: [{ page: 1, seq: 0, text: '识别投影文本', confidence: 0.8, origin: 'ocr' }] })
+      index.upsertBlocks({ caseId: 'idx-case-a', fid: 'proj-fid', revision: 'rev-1', ocrVersion: 'text-v1', origin: 'text-layer', blocks: [{ page: 1, seq: 0, text: '文字层投影文本', confidence: 1, origin: 'text-layer' }] })
+      assert.equal(index.getBlocksByFile({ caseId: 'idx-case-a', fid: 'proj-fid', revision: 'rev-1', origin: 'ocr' }).length, 1, '原件/派生块分来源版本不互相覆盖 (ocr)')
+      assert.equal(index.getBlocksByFile({ caseId: 'idx-case-a', fid: 'proj-fid', revision: 'rev-1', origin: 'text-layer' }).length, 1, '原件/派生块分来源版本不互相覆盖 (text-layer)')
+      const rebuilt = index.rebuildMaterial({
+        caseId: 'idx-case-a', fid: 'proj-fid', revision: 'rev-1',
+        projections: [{ ocrVersion: 'ocr-v2', origin: 'ocr', blocks: [{ page: 1, seq: 0, text: '重建投影文本', confidence: 0.7, origin: 'ocr' }] }],
+      })
+      assert.equal(rebuilt.ok, true)
+      const afterRebuild = index.getBlocksByFile({ caseId: 'idx-case-a', fid: 'proj-fid', revision: 'rev-1' })
+      assert.equal(afterRebuild.length, 1)
+      assert.equal(afterRebuild[0].text, '重建投影文本', '材料删除/恢复对应索引可重建')
+      index.close()
+    }
+
+    /* ---------- ② worker 直跑：render_page / thumbnail / 缺引擎/缺语言包 ---------- */
+    const runWorker = (payload, extra = {}) => {
+      const env = extra.env ? { ...process.env, ...extra.env } : process.env
+      const result = spawnSync(py, ['-I', '-B', '-X', 'utf8', worker], {
+        encoding: 'utf8', windowsHide: true, timeout: 60000, input: JSON.stringify(payload), env,
+      })
+      const lines = result.stdout.trim().split(/\r?\n/).filter(Boolean)
+      return { status: result.status, json: lines.length ? JSON.parse(lines.at(-1)) : null, stderr: result.stderr }
+    }
+    const runPdfWorker = (args, payload) => {
+      const result = spawnSync(py, ['-I', '-B', '-X', 'utf8', pdfWorker, ...args], {
+        encoding: 'utf8', windowsHide: true, timeout: 60000, input: payload ? JSON.stringify(payload) : '',
+      })
+      const lines = result.stdout.trim().split(/\r?\n/).filter(Boolean)
+      return { status: result.status, json: lines.length ? JSON.parse(lines.at(-1)) : null, stderr: result.stderr }
+    }
+    const mixedPdf = join(fixtureDir, 'mixed40-rot.pdf')
+    const mixedOriginalHash = hash(fixtureBytes('mixed40-rot.pdf'))
+    {
+      const missingOut = join(rig.root, 'missing-fitz.png')
+      const missing = runWorker({ mode: 'render_page', source: mixedPdf, outPath: missingOut, page: 1, dpi: 150 }, { env: { JUSCITE_PY311_SITE: '', JUSCITE_FITZ_SITE: '' } })
+      assert.equal(missing.status, 1)
+      assert.equal(missing.json.code, 'render_page_unavailable', '未装 PyMuPDF 明确 unavailable')
+      assert.equal(existsSync(missingOut), false, '未装 PyMuPDF 不返空 PNG')
+      const outRot = join(rig.root, 'rot-page3.png')
+      const rendered = runWorker({ mode: 'render_page', source: mixedPdf, outPath: outRot, page: 3, dpi: 150, fitzSite })
+      assert.equal(rendered.status, 0, rendered.stderr.slice(0, 200))
+      assert.equal(rendered.json.ok, true)
+      assert.equal(rendered.json.page, 3, '页渲染返回同页号')
+      assert.equal(rendered.json.rotated, 90, '旋转页返回 rotation')
+      assert.ok(rendered.json.width > rendered.json.height, '旋转 90° viewport 尺寸为横向：' + rendered.json.width + 'x' + rendered.json.height)
+      const pngBytes = readFileSync(outRot)
+      assert.equal(pngBytes.subarray(0, 8).toString('hex'), '89504e470d0a1a0a')
+      assert.equal(pngBytes.readUInt32BE(16), rendered.json.width, 'PNG 宽度与返回 viewport 一致')
+      assert.equal(pngBytes.readUInt32BE(20), rendered.json.height, 'PNG 高度与返回 viewport 一致')
+      const zero = runWorker({ mode: 'render_page', source: mixedPdf, outPath: join(rig.root, 'zero.png'), page: 0, fitzSite })
+      assert.equal(zero.json.code, 'render_page_page_invalid', '第 0 页具名拒绝')
+      const beyond = runWorker({ mode: 'render_page', source: mixedPdf, outPath: join(rig.root, 'beyond.png'), page: 41, fitzSite })
+      assert.equal(beyond.json.code, 'render_page_out_of_range', '越界页具名失败')
+      assert.equal(beyond.json.page_count, 40)
+      assert.equal(existsSync(join(rig.root, 'beyond.png')), false)
+      const encPath = join(fixtureDir, 'enc-user.pdf')
+      const need = runWorker({ mode: 'render_page', source: encPath, outPath: join(rig.root, 'need.png'), page: 1, fitzSite })
+      assert.equal(need.json.code, 'render_page_password_required')
+      const wrong = runWorker({ mode: 'render_page', source: encPath, outPath: join(rig.root, 'wrongpw.png'), page: 1, fitzSite, password: 'nope' })
+      assert.equal(wrong.json.code, 'render_page_password_invalid')
+      const right = runWorker({ mode: 'render_page', source: encPath, outPath: join(rig.root, 'rightpw.png'), page: 1, fitzSite, password: 'synthetic-pass-04' })
+      assert.equal(right.json.ok, true)
+      assert.ok(readFileSync(join(rig.root, 'rightpw.png')).subarray(0, 8).toString('hex') === '89504e470d0a1a0a')
+      assert.equal(hash(fixtureBytes('mixed40-rot.pdf')), mixedOriginalHash, '页渲染不改 PDF 原件')
+      assert.equal(hash(readFileSync(encPath)), hash(fixtureBytes('enc-user.pdf')))
+
+      // thumbnail：PDF/位图→JPEG、宽度钳制、像素预算、加密/越界/坏件具名、原件不变
+      const thumbPath = join(rig.root, 'thumb-pdf.jpg')
+      const thumb = runPdfWorker(['thumbnail', '--input', mixedPdf, '--output', thumbPath], { mode: 'thumbnail', page: 1, width: 320 })
+      assert.equal(thumb.status, 0, JSON.stringify(thumb.json))
+      assert.equal(thumb.json.ok, true)
+      assert.ok(thumb.json.width <= 320 && thumb.json.width > 0)
+      const thumbBytes = readFileSync(thumbPath)
+      assert.equal(thumbBytes.subarray(0, 2).toString('hex'), 'ffd8', 'thumbnail 输出 JPEG')
+      const thumbClamp = runPdfWorker(['thumbnail', '--input', join(fixtureDir, 'scan.png'), '--output', join(rig.root, 'thumb-clamp.jpg')], { mode: 'thumbnail', page: 1, width: 10 })
+      assert.equal(thumbClamp.json.requestedWidth, 64, '宽度下限钳制 64')
+      assert.equal(thumbClamp.json.width, 64)
+      const thumbTall = runPdfWorker(['thumbnail', '--input', join(fixtureDir, 'tall.png'), '--output', join(rig.root, 'thumb-tall.jpg')], { mode: 'thumbnail', page: 1, width: 320 })
+      assert.equal(thumbTall.json.ok, true)
+      assert.ok(thumbTall.json.width === 320 && thumbTall.json.height === 4000, '超长图按像素预算限高不横向拉伸：' + thumbTall.json.width + 'x' + thumbTall.json.height)
+      const encThumb = runPdfWorker(['thumbnail', '--input', encPath, '--output', join(rig.root, 'thumb-enc.jpg')], { mode: 'thumbnail', page: 1, width: 320 })
+      assert.equal(encThumb.status, 1)
+      assert.equal(encThumb.json.error.code, 'THUMBNAIL_ENCRYPTED', '加密 PDF 缩略图不可预览具名')
+      const badThumb = runPdfWorker(['thumbnail', '--input', join(fixtureDir, 'broken.pdf'), '--output', join(rig.root, 'thumb-bad.jpg')], { mode: 'thumbnail', page: 1, width: 320 })
+      assert.equal(badThumb.json.error.code, 'THUMBNAIL_RENDER_FAILED', '坏 PDF 缩略图具名失败')
+      const pageThumb = runPdfWorker(['thumbnail', '--input', mixedPdf, '--output', join(rig.root, 'thumb-p99.jpg')], { mode: 'thumbnail', page: 99, width: 320 })
+      assert.equal(pageThumb.json.error.code, 'THUMBNAIL_PAGE_OUT_OF_RANGE')
+      assert.equal(hash(fixtureBytes('mixed40-rot.pdf')), mixedOriginalHash, '缩略图不改原件字节')
+
+      // 缺语言包具名 + U0054 旋转扫描页 OCR 几何
+      const missingLang = runWorker({
+        mode: 'ocr_pages', source: join(fixtureDir, 'scan.png'), engine: 'local', language: 'chi_sim+eng',
+        documentRoot: officeRuntime().document, tessdata: join(rig.root, 'absent-tessdata'), executable: 'unavailable',
+      })
+      assert.equal(missingLang.status, 1)
+      assert.equal(missingLang.json.code, 'ocr_language_unavailable', '缺语言包具名')
+      const ocrRows = []
+      const ocrSummary = await runOcrWorker({
+        mode: 'ocr_pages', source: mixedPdf, engine: 'local', language: 'chi_sim+eng', pages: [3], dpi: 150, psm: 6,
+      }, { onPage: row => ocrRows.push(row) })
+      assert.equal(ocrSummary.ok, true)
+      const rotatedRow = ocrRows.find(row => row.page === 3)
+      assert.ok(rotatedRow && !rotatedRow.error, '旋转扫描页识别返回同页号')
+      assert.equal(rotatedRow.page, 3)
+      assert.ok(Array.isArray(rotatedRow.bbox) && rotatedRow.bbox.length > 0, '扫描页有几何才定位（带块框）')
+      for (const block of rotatedRow.bbox) {
+        assert.ok(Number.isFinite(block.confidence) && block.confidence >= 0 && block.confidence <= 1, '块带可用置信度')
+        assert.ok(block.bbox[0] >= 0 && block.bbox[1] >= 0, 'bbox 左上不越界')
+        assert.ok(block.bbox[2] <= rendered.json.width && block.bbox[3] <= rendered.json.height,
+          'bbox 不漂移出旋转 viewport：' + JSON.stringify(block.bbox) + ' vs ' + rendered.json.width + 'x' + rendered.json.height)
+      }
+    }
+
+    /* ---------- ③ 真实挂载：案件/两案隔离 + 材料上传 ---------- */
+    const caseRoot = join(rig.root, 'p01w04-case')
+    const otherRoot = join(rig.root, 'p01w04-case-other')
+    mkdirSync(caseRoot, { recursive: true })
+    mkdirSync(otherRoot, { recursive: true })
+    const { id: caseId } = await rig.api('/cases', { title: 'P01-W04 合成卷宗' }, 'cases')
+    const caseOther = 'case-p01w04-other'
+    process.env.JUSCITE_CASES_DB = join(rig.root, 'p01w04-cases.db')
+    {
+      const db = new DatabaseSync(process.env.JUSCITE_CASES_DB)
+      try {
+        db.exec('CREATE TABLE cases(id TEXT PRIMARY KEY,title TEXT,workspace_path TEXT)')
+        db.prepare('INSERT INTO cases VALUES(?,?,?)').run(caseId, 'P01-W04 合成卷宗', caseRoot)
+        db.prepare('INSERT INTO cases VALUES(?,?,?)').run(caseOther, 'P01-W04 别案', otherRoot)
+      } finally { db.close() }
+    }
+    writeFileSync(join(caseRoot, 'cid.pdf'), fixtureBytes('cid.pdf'))
+    const cidProbe = await api('/intake/probe', { caseId, paths: ['cid.pdf'] })
+    assert.equal(cidProbe.sources[0].pages[0].status, 'text', '中文 CID 文字层 PDF 判为文字层不走 OCR')
+    assert.match(cidProbe.sources[0].pages[0].text, /原告主张已交付货款/)
+
+    let currentBatch = undefined
+    async function upload(fileName, target, buffer, newBatch = false) {
+      if (newBatch) currentBatch = undefined
+      const session = await api('/uploads/start', {
+        fileName, chunkSize: 1048576, totalChunks: 1, totalSize: buffer.length, target, mtime: 22, batchId: currentBatch,
+      })
+      const data = { uploadId: session.uploadId, target }
+      await api('/uploads/part', { ...data, index: 0, dataBase64: buffer.toString('base64') })
+      const item = await api('/uploads/complete', data)
+      currentBatch = item.batchId
+      return { batchId: item.batchId, materialFid: item.itemId, sourceRevision: hash(buffer), item }
+    }
+    const up40 = await upload('mixed40-rot.pdf', caseId, fixtureBytes('mixed40-rot.pdf'))
+    const encUser = await upload('enc-user.pdf', caseId, fixtureBytes('enc-user.pdf'))
+    const encOwner = await upload('enc-owner.pdf', caseId, fixtureBytes('enc-owner.pdf'))
+    const badPdf = await upload('broken.pdf', caseId, fixtureBytes('broken.pdf'))
+    const sameV1 = await upload('同名卷宗.pdf', caseId, fixtureBytes('v1.pdf'), true)
+    const sameV2 = await upload('同名卷宗.pdf', caseId, fixtureBytes('v2.pdf'), true)
+    const imgScan = await upload('scan.png', caseId, fixtureBytes('scan.png'))
+    const encA = await upload('encA.pdf', caseId, fixtureBytes('enc-user.pdf'))
+    const encB = await upload('encB.pdf', caseId, fixtureBytes('enc-user.pdf'))
+    const encC = await upload('encC.pdf', caseId, fixtureBytes('enc-other.pdf'))
+    const brokenB = await upload('brokenB.pdf', caseId, fixtureBytes('broken.pdf'))
+    assert.equal(sameV1.item.name, sameV2.item.name, '两版同名')
+    assert.equal(sameV1.item.size, sameV2.item.size, '两版同长度')
+    assert.notEqual(sameV1.sourceRevision, sameV2.sourceRevision, '两版内容身份不同')
+
+    /* ---------- ④ 密码汇总 + 单件/批量解锁（G038/A0285） ---------- */
+    let security = await api('/materials/security?' + qs({ caseId }))
+    assert.equal(security.counts.total, security.items.length, '汇总总数与逐件一致')
+    const byId = id => security.items.find(item => item.id === id)
+    assert.equal(byId(encUser.materialFid).status, 'locked', '用户口令 PDF 记 locked')
+    assert.equal(byId(encUser.materialFid).sourceEncrypted, true)
+    assert.equal(byId(encUser.materialFid).resultEncrypted, false)
+    assert.equal(byId(encOwner.materialFid).status, 'needsPassword', 'owner-only PDF 记 needsPassword')
+    assert.equal(byId(badPdf.materialFid).status, 'failed', '坏 PDF 记 failed')
+    assert.equal(byId(up40.materialFid).status, 'ready', '普通 PDF 记 ready')
+    for (const status of ['locked', 'needsPassword', 'ready', 'failed']) {
+      assert.equal(security.counts[status], security.items.filter(item => item.status === status).length, '逐件计数一致：' + status)
+    }
+    const encPage = await fetchRaw('/materials/pages', { caseId, materialId: encUser.materialFid, revision: encUser.sourceRevision, page: '1', dpi: '150' })
+    assert.equal(encPage.status, 409)
+    const encPageBody = await jsonBody(encPage)
+    assert.equal(encPageBody.code, 'render_page_password_required', '未解锁加密卷宗页图具名 needsPassword')
+    assert.equal(encPageBody.needsPassword, true)
+    const encThumbRes = await fetchRaw('/materials/thumbnail', { caseId, materialId: encUser.materialFid, revision: encUser.sourceRevision, page: '1', width: '320' })
+    assert.equal(encThumbRes.status, 422)
+    const encThumbBody = await jsonBody(encThumbRes)
+    assert.equal(encThumbBody.code, 'THUMBNAIL_ENCRYPTED', '加密卷宗缩略图不可预览')
+    assert.equal(encThumbBody.previewable, false)
+    assert.equal((await api('/materials/security?' + qs({ caseId }))).items.some(item => item.id === encUser.materialFid), true, '不可预览但材料条仍在')
+    const manifestText = batchId => readFileSync(join(rig.root, 'runtime', 'material-jobs', batchId, 'manifest.json'), 'utf8')
+    const beforeWrong = (await api('/materials/security?' + qs({ caseId }))).counts.total
+    const wrongUnlock = await request('/materials/unlock', {
+      caseId, materialId: encUser.materialFid, revision: encUser.sourceRevision, password: 'wrong-password-w04', requestId: 'req-wrong-w04',
+    })
+    assert.equal(wrongUnlock.status, 200)
+    assert.equal(wrongUnlock.body.locked, 1, '错密码失败')
+    assert.equal(wrongUnlock.body.results[0].error, 'PASSWORD_REQUIRED')
+    assert.equal(wrongUnlock.body.derivedFid, null)
+    const afterWrong = await api('/materials/security?' + qs({ caseId }))
+    assert.equal(afterWrong.counts.total, beforeWrong, '错密码不写可用状态/不生成派生材料')
+    assert.equal(afterWrong.items.find(item => item.id === encUser.materialFid).status, 'locked')
+    assert.ok(!manifestText(encUser.batchId).includes('wrong-password-w04'), '错密码不入盘')
+    const rightUnlock = await request('/materials/unlock', {
+      caseId, materialId: encUser.materialFid, revision: encUser.sourceRevision, password: 'synthetic-pass-04', requestId: 'req-right-w04',
+    })
+    assert.equal(rightUnlock.status, 200, JSON.stringify(rightUnlock.body))
+    assert.equal(rightUnlock.body.unlocked, 1)
+    assert.ok(rightUnlock.body.derivedFid, '正确口令返回派生 FID')
+    assert.ok(!JSON.stringify(rightUnlock.body).includes('synthetic-pass-04'), '口令不入响应/不打印')
+    assert.equal(rightUnlock.body.results[0].sourceEncrypted, true)
+    assert.equal(rightUnlock.body.results[0].resultEncrypted, false)
+    security = await api('/materials/security?' + qs({ caseId }))
+    const derivedUser = security.items.find(item => item.derivedFrom === encUser.materialFid)
+    assert.ok(derivedUser, '解密副本出现在密码汇总')
+    assert.equal(derivedUser.status, 'ready')
+    assert.equal(derivedUser.sourceEncrypted, true)
+    assert.equal(derivedUser.resultEncrypted, false)
+    assert.equal(security.items.find(item => item.id === encUser.materialFid).status, 'locked', '原件仍标加密，源/结果分态')
+    assert.ok(!manifestText(encUser.batchId).includes('synthetic-pass-04'), '口令不入盘/不写入 manifest')
+    const derivedPage = await fetchRaw('/materials/pages', { caseId, materialId: derivedUser.id, revision: derivedUser.revision, page: '1', dpi: '150' })
+    assert.equal(derivedPage.status, 200)
+    const derivedBytes = Buffer.from(await derivedPage.arrayBuffer())
+    assert.equal(derivedPage.headers.get('content-type'), 'image/png')
+    assert.equal(derivedBytes.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', '解锁副本页图可渲染')
+    const againNoPassword = await request('/materials/unlock', {
+      caseId, materialId: encUser.materialFid, revision: encUser.sourceRevision, requestId: 'req-again-w04',
+    })
+    assert.equal(againNoPassword.body.locked, 1, '服务端不保存口令：再次解锁仍需提交')
+    const batchUnlock = await request('/materials/unlock', {
+      caseId, requestId: 'req-batch-w04', passwords: [],
+      files: [
+        { itemId: encA.materialFid, sourceRevision: encA.sourceRevision, passwords: ['synthetic-pass-04'] },
+        { itemId: encB.materialFid, sourceRevision: encB.sourceRevision, passwords: ['synthetic-pass-04'] },
+        { itemId: encC.materialFid, sourceRevision: encC.sourceRevision, passwords: ['synthetic-pass-04'] },
+        { itemId: brokenB.materialFid, sourceRevision: brokenB.sourceRevision, passwords: ['x'] },
+      ],
+    })
+    assert.equal(batchUnlock.status, 200, JSON.stringify(batchUnlock.body))
+    assert.equal(batchUnlock.body.results.length, 4, '批次不因单件错误中止')
+    assert.deepEqual(batchUnlock.body.results.map(row => row.status), ['unlocked', 'unlocked', 'locked', 'failed'], '同密码两件成功/不同密码失败/坏 PDF 失败')
+    assert.equal(batchUnlock.body.unlocked, 2)
+    assert.equal(batchUnlock.body.locked, 1)
+    assert.equal(batchUnlock.body.failed, 1)
+    assert.equal(batchUnlock.body.results[2].error, 'PASSWORD_REQUIRED')
+    assert.equal(batchUnlock.body.results[3].error, 'PDF_DECRYPT_FAILED')
+    assert.equal(hash(readFileSync(join(rig.root, 'runtime', 'material-jobs', brokenB.batchId, brokenB.materialFid + '.bin'))), hash(fixtureBytes('broken.pdf')), '坏 PDF 保留原样')
+    const batchManifest = manifestText(brokenB.batchId)
+    assert.ok(!batchManifest.includes('synthetic-pass-04') && !batchManifest.includes('other-pass-05'), '批口令不入盘')
+    const afterBatch = await api('/materials/security?' + qs({ caseId }))
+    const derivedBatch = afterBatch.items.filter(item => item.derivedFrom === encA.materialFid || item.derivedFrom === encB.materialFid)
+    assert.equal(derivedBatch.length, 2, '同密码两件派生副本就绪')
+    assert.ok(derivedBatch.every(item => item.status === 'ready' && item.derivedFrom))
+    for (const derived of derivedBatch) {
+      const opened = await fetchRaw('/materials/pages', { caseId, materialId: derived.id, revision: derived.revision, page: '1', dpi: '150' })
+      assert.equal(opened.status, 200, '成功件内置阅读器可开')
+      assert.equal(Buffer.from(await opened.arrayBuffer()).subarray(0, 8).toString('hex'), '89504e470d0a1a0a')
+    }
+    console.log('PASS security summary, wrong/right unlock, no password persisted, batch unlock and derived reader')
+
+    /* ---------- ⑤ 40 页页图 + 缩略图缓存/304/越界/不可预览（A0227/A0655/A0285） ---------- */
+    const pageParams = { caseId, materialId: up40.materialFid, revision: up40.sourceRevision, page: '20', dpi: '150' }
+    const pageFirst = await fetchRaw('/materials/pages', pageParams)
+    assert.equal(pageFirst.status, 200)
+    assert.equal(pageFirst.headers.get('content-type'), 'image/png')
+    assert.equal(pageFirst.headers.get('x-material-cache'), 'miss')
+    assert.equal(pageFirst.headers.get('x-material-revision'), up40.sourceRevision)
+    const pageBytes = Buffer.from(await pageFirst.arrayBuffer())
+    assert.equal(pageBytes.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', '第 20 页 PNG')
+    const etagPage = pageFirst.headers.get('etag')
+    assert.ok(etagPage)
+    const pageSecond = await fetchRaw('/materials/pages', pageParams)
+    assert.equal(pageSecond.status, 200)
+    assert.equal(pageSecond.headers.get('x-material-cache'), 'hit', '同参数二次请求命中缓存不重渲')
+    assert.ok(Buffer.from(await pageSecond.arrayBuffer()).equals(pageBytes))
+    const page304 = await fetchRaw('/materials/pages', { ...pageParams, ifNoneMatch: etagPage.replace(/^"|"$/g, '') })
+    assert.equal(page304.status, 304, '页图 ETag 304')
+    assert.equal((await page304.arrayBuffer()).byteLength, 0)
+    const pageBase64 = await jsonBody(await fetchRaw('/materials/pages', { ...pageParams, encoding: 'base64' }))
+    assert.equal(pageBase64.ok, true)
+    assert.equal(pageBase64.mediaType, 'image/png')
+    assert.ok(Buffer.from(pageBase64.dataBase64, 'base64').equals(pageBytes), 'base64 模式内容一致')
+    const pageBase64Revalidate = await jsonBody(await fetchRaw('/materials/pages', { ...pageParams, encoding: 'base64', ifNoneMatch: pageBase64.etag }))
+    assert.equal(pageBase64Revalidate.notModified, true)
+    assert.equal(pageBase64Revalidate.status, 304)
+    const pageZero = await fetchRaw('/materials/pages', { ...pageParams, page: '0' })
+    assert.equal(pageZero.status, 422)
+    assert.equal((await jsonBody(pageZero)).code, 'material_page_invalid', '第 0 页具名失败')
+    const pageOut = await fetchRaw('/materials/pages', { ...pageParams, page: '41' })
+    assert.equal(pageOut.status, 422)
+    const pageOutBody = await jsonBody(pageOut)
+    assert.equal(pageOutBody.code, 'render_page_out_of_range', '越界页具名失败')
+    assert.equal(pageOut.headers.get('content-type')?.includes('application/json'), true, '越界不返空 PNG')
+
+    const thumbParams = { caseId, materialId: up40.materialFid, revision: up40.sourceRevision, page: '1', width: '320' }
+    const thumbFirst = await fetchRaw('/materials/thumbnail', thumbParams)
+    assert.equal(thumbFirst.status, 200)
+    assert.equal(thumbFirst.headers.get('content-type'), 'image/jpeg')
+    assert.equal(thumbFirst.headers.get('x-material-cache'), 'miss')
+    const thumbBytesApi = Buffer.from(await thumbFirst.arrayBuffer())
+    assert.equal(thumbBytesApi.subarray(0, 2).toString('hex'), 'ffd8', '首页缩略图 JPEG')
+    const thumbEtag = thumbFirst.headers.get('etag')
+    const thumbSecond = await fetchRaw('/materials/thumbnail', thumbParams)
+    assert.equal(thumbSecond.headers.get('x-material-cache'), 'hit', '缩略图二次命中缓存')
+    assert.ok(Buffer.from(await thumbSecond.arrayBuffer()).equals(thumbBytesApi))
+    const thumb304 = await fetchRaw('/materials/thumbnail', { ...thumbParams, ifNoneMatch: thumbEtag.replace(/^"|"$/g, '') })
+    assert.equal(thumb304.status, 304, '缩略图 ETag 304')
+    const thumbWide = await jsonBody(await fetchRaw('/materials/thumbnail', { ...thumbParams, width: '9999', encoding: 'base64' }))
+    assert.equal(thumbWide.width, 640, '缩略图宽度钳制上限 640')
+    assert.ok(thumbWide.widthPx <= 640 && thumbWide.heightPx > 0)
+    const thumbNarrow = await jsonBody(await fetchRaw('/materials/thumbnail', { ...thumbParams, width: '10', encoding: 'base64' }))
+    assert.equal(thumbNarrow.width, 64, '缩略图宽度钳制下限 64')
+    const thumbPage20 = await jsonBody(await fetchRaw('/materials/thumbnail', { ...thumbParams, page: '20', width: '200', encoding: 'base64' }))
+    assert.equal(thumbPage20.ok, true)
+    const thumbDir = join(rig.root, 'runtime', 'workspace-data', 'materials', 'thumbnails', up40.materialFid, up40.sourceRevision)
+    const thumbFiles = existsSync(thumbDir) ? readdirSync(thumbDir).filter(name => name.endsWith('.jpg')) : []
+    assert.ok(thumbFiles.some(name => name.startsWith('20@200')), '40 页只渲请求页（第 20 页文件在场）')
+    assert.ok(thumbFiles.every(name => /^(1|20)@/.test(name)), '未请求页不渲：' + thumbFiles.join(','))
+    const badThumbRes = await fetchRaw('/materials/thumbnail', { caseId, materialId: badPdf.materialFid, revision: badPdf.sourceRevision, page: '1', width: '320' })
+    assert.equal(badThumbRes.status, 422)
+    const badThumbBody = await jsonBody(badThumbRes)
+    assert.equal(badThumbBody.previewable, false)
+    assert.ok(['THUMBNAIL_RENDER_FAILED', 'THUMBNAIL_UNSUPPORTED'].includes(badThumbBody.code), '坏件缩略图具名不可预览')
+    const badStillThere = await api('/materials/security?' + qs({ caseId }))
+    assert.ok(badStillThere.items.some(item => item.id === badPdf.materialFid), '缩略图失败材料条仍在')
+    console.log('PASS 40-page page render cache/304/out-of-range and thumbnail cache/clamp/page-only')
+
+    /* ---------- ⑥ 同名同长度两版 PDF 切换不串页（A0127 renderKey 语义） ---------- */
+    {
+      const v1Params = { caseId, materialId: sameV1.materialFid, revision: sameV1.sourceRevision, page: '5', dpi: '150' }
+      const v2Params = { caseId, materialId: sameV2.materialFid, revision: sameV2.sourceRevision, page: '5', dpi: '150' }
+      const v1Frame = await fetchRaw('/materials/pages', v1Params)
+      const v2Frame = await fetchRaw('/materials/pages', v2Params)
+      assert.equal(v1Frame.status, 200)
+      assert.equal(v2Frame.status, 200)
+      assert.equal(v1Frame.headers.get('x-material-revision'), sameV1.sourceRevision, 'v1 renderKey 对应版本')
+      assert.equal(v2Frame.headers.get('x-material-revision'), sameV2.sourceRevision, 'v2 renderKey 对应版本')
+      const v1Bytes = Buffer.from(await v1Frame.arrayBuffer())
+      const v2Bytes = Buffer.from(await v2Frame.arrayBuffer())
+      assert.ok(!v1Bytes.equals(v2Bytes), '两版第 5 页页图不同（不串页）')
+      const v1Again = await fetchRaw('/materials/pages', v1Params)
+      assert.equal(v1Again.headers.get('x-material-cache'), 'hit')
+      assert.ok(Buffer.from(await v1Again.arrayBuffer()).equals(v1Bytes), '切回 v1 仍为 v1 页图')
+      const staleRevision = await fetchRaw('/materials/pages', { ...v2Params, revision: sameV1.sourceRevision })
+      assert.equal(staleRevision.status, 409)
+      assert.equal((await jsonBody(staleRevision)).code, 'material_revision_stale', '错版本拒绝不串页')
+      const v1File = join(rig.root, 'runtime', 'workspace-data', 'materials', 'pages', sameV1.materialFid, sameV1.sourceRevision, '5@150.png')
+      const v2File = join(rig.root, 'runtime', 'workspace-data', 'materials', 'pages', sameV2.materialFid, sameV2.sourceRevision, '5@150.png')
+      assert.ok(existsSync(v1File) && existsSync(v2File), '两版缓存键各自独立')
+    }
+    console.log('PASS two same-name same-length PDFs keep separate renderKey/page images')
+
+    /* ---------- ⑦ 块索引 HTTP 四面 + 4k 预算 + 别案拒绝 + 重跑替换 + snippet 转义 ---------- */
+    {
+      const blocksA = []
+      for (let page = 1; page <= 2; page += 1) {
+        for (let seq = 0; seq < 5; seq += 1) {
+          blocksA.push({
+            page, seq, bbox: [40 + seq * 80, 60, 200 + seq * 80, 120],
+            text: '第' + page + '页第' + seq + '块 原告主张交付货款编号B' + page + seq + ' <img src=x onerror=alert(1)>',
+            confidence: 0.88, origin: 'ocr',
+          })
+        }
+      }
+      const posted = await api('/materials/blocks', {
+        caseId, materialId: up40.materialFid, revision: up40.sourceRevision, ocrVersion: 'ocr-v1', blocks: blocksA,
+      })
+      assert.equal(posted.count, 10)
+      assert.ok(['fts5-trigram', 'like-fallback'].includes(posted.fts))
+      const fileList = await api('/materials/blocks?' + qs({ caseId, file: up40.materialFid, revision: up40.sourceRevision }))
+      assert.equal(fileList.mode, 'file')
+      assert.equal(fileList.blocks.length, 10)
+      assert.deepEqual(fileList.blocks.map(block => block.page), [1, 1, 1, 1, 1, 2, 2, 2, 2, 2], 'HTTP file 查询稳定页序')
+      assert.ok(fileList.blocks.every(block => block.bbox.length === 4 && Number.isFinite(block.confidence)))
+      const pageFiltered = await api('/materials/blocks?' + qs({ caseId, file: up40.materialFid, revision: up40.sourceRevision, pageFrom: '2', pageTo: '2' }))
+      assert.equal(pageFiltered.blocks.length, 5)
+      const byIdsRes = await api('/materials/blocks?' + qs({ caseId, ids: [fileList.blocks[9].blockId, fileList.blocks[0].blockId].join(',') }))
+      assert.deepEqual(byIdsRes.blocks.map(block => block.page), [1, 2])
+      const contextRes = await api('/materials/blocks?' + qs({ caseId, context: fileList.blocks[0].blockId, before: '200', after: '200', maxChars: '4000' }))
+      assert.equal(contextRes.mode, 'context')
+      assert.ok(contextRes.totalChars <= 4000)
+      assert.equal(contextRes.hasMore, true)
+      assert.equal(contextRes.truncation.after.truncated, true, '4k/200 窗口标截断位置')
+      const search2 = await api('/materials/blocks?' + qs({ caseId, search: '原告', revision: up40.sourceRevision }))
+      assert.equal(search2.results.length, 10, '中文 2 字 HTTP 检索有效')
+      const search3 = await api('/materials/blocks?' + qs({ caseId, search: '原告主张', revision: up40.sourceRevision }))
+      assert.equal(search3.results.length, 10, '中文 3 字 HTTP 检索有效')
+      const injectedRes = await api('/materials/blocks?' + qs({ caseId, search: 'onerror', revision: up40.sourceRevision }))
+      assert.ok(injectedRes.results.length > 0)
+      assert.ok(injectedRes.results.every(row => !row.snippet.includes('<img') && row.snippet.includes('&lt;img')), 'HTTP snippet 无裸 HTML 注入')
+      assert.ok(injectedRes.results[0].snippet.includes('<mark>'))
+      const crossCase = await request('/materials/blocks?' + qs({ caseId: caseOther, ids: fileList.blocks[0].blockId }), undefined)
+      assert.equal(crossCase.status, 403, '别案 blockID HTTP 拒绝')
+      assert.equal(crossCase.body.code, 'material_block_case_denied')
+      assert.ok(!JSON.stringify(crossCase.body).includes('原告主张交付货款'), '别案内容不泄露')
+      // 4k 预算 HTTP 反例：长文本块
+      const longText = '长'.repeat(2600) + '中心' + '尾'.repeat(2600)
+      await api('/materials/blocks', {
+        caseId, materialId: imgScan.materialFid, revision: imgScan.sourceRevision, ocrVersion: 'ocr-v1',
+        blocks: [
+          { page: 1, seq: 0, bbox: [0, 0, 10, 10], text: '前'.repeat(800), confidence: 0.8, origin: 'ocr' },
+          { page: 1, seq: 1, bbox: [0, 0, 10, 10], text: longText, confidence: 0.9, origin: 'ocr' },
+          { page: 1, seq: 2, bbox: [0, 0, 10, 10], text: '后'.repeat(800), confidence: 0.8, origin: 'ocr' },
+        ],
+      })
+      const imgBlocks = await api('/materials/blocks?' + qs({ caseId, file: imgScan.materialFid, revision: imgScan.sourceRevision }))
+      const centerBlock = imgBlocks.blocks.find(block => block.seq === 1)
+      const bigCtx = await api('/materials/blocks?' + qs({ caseId, context: centerBlock.blockId, maxChars: '4000' }))
+      assert.ok(bigCtx.totalChars <= 4000, 'HTTP 4k 反例实际总量<=4000：' + bigCtx.totalChars)
+      assert.equal(bigCtx.hasMore, true, 'HTTP 4k 反例标截断')
+      assert.equal(bigCtx.truncation.center.truncated, true)
+      const zeroCtx = await request('/materials/blocks?' + qs({ caseId, context: centerBlock.blockId, maxChars: '0' }), undefined)
+      assert.equal(zeroCtx.status, 422)
+      assert.equal(zeroCtx.body.code, 'material_block_budget_invalid', 'maxChars0 HTTP 具名报错')
+      // 重跑替换 10 块不残留旧 FTS
+      const rerunBlocks = blocksA.map((block, i) => ({ ...block, text: '重跑新块' + i + ' 唯一词乙' }))
+      const rerunRes = await api('/materials/blocks', {
+        caseId, materialId: up40.materialFid, revision: up40.sourceRevision, ocrVersion: 'ocr-v1', blocks: rerunBlocks,
+      })
+      assert.equal(rerunRes.count, 10)
+      assert.equal(rerunRes.replaced, 10)
+      assert.equal((await api('/materials/blocks?' + qs({ caseId, search: '原告主张', revision: up40.sourceRevision }))).results.length, 0, '重跑后旧词 FTS 无残留')
+      assert.equal((await api('/materials/blocks?' + qs({ caseId, search: '唯一词乙', revision: up40.sourceRevision }))).results.length, 10)
+      assert.equal((await api('/materials/blocks?' + qs({ caseId, file: up40.materialFid, revision: up40.sourceRevision }))).blocks.length, 10)
+      // blockID 保留可定位
+      await api('/materials/blocks', {
+        caseId, materialId: imgScan.materialFid, revision: imgScan.sourceRevision, ocrVersion: 'ocr-http-v2',
+        blocks: [{ blockId: 'http-stable-1', page: 2, seq: 0, bbox: [0, 0, 5, 5], text: '旧块同 ID', confidence: 0.7, origin: 'ocr' }],
+      })
+      await api('/materials/blocks', {
+        caseId, materialId: imgScan.materialFid, revision: imgScan.sourceRevision, ocrVersion: 'ocr-http-v2',
+        blocks: [{ blockId: 'http-stable-1', page: 2, seq: 0, bbox: [0, 0, 5, 5], text: '新块同 ID', confidence: 0.8, origin: 'ocr' }],
+      })
+      const stableRes = await api('/materials/blocks?' + qs({ caseId, ids: 'http-stable-1' }))
+      assert.equal(stableRes.blocks.length, 1)
+      assert.equal(stableRes.blocks[0].text, '新块同 ID', 'HTTP 旧 blockID 保留可定位')
+    }
+    console.log('PASS block HTTP queries, 4k budget, cross-case denial, rerun replacement, snippet escape')
+
+    /* ---------- ⑧ 视觉转录服务：就绪三层/超时/空返回/截断/回退/缓存/取消/partial（A0268） ---------- */
+    const visionLog = []
+    let visionMode = 'success'
+    fakeServer = createServer(async (req, res) => {
+      const chunks = []
+      for await (const chunk of req) chunks.push(chunk)
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')
+      visionLog.push({ url: req.url, body })
+      if (visionMode === 'slow') await wait(350)
+      const content = visionMode === 'empty' ? '' : visionMode === 'truncated' ? '被截断转录' : '模型逐字转录'
+      res.setHeader('content-type', 'application/json')
+      res.end(JSON.stringify({ choices: [{ message: { content }, finish_reason: visionMode === 'truncated' ? 'length' : 'stop' }] }))
+    })
+    await new Promise(resolve => fakeServer.listen(0, '127.0.0.1', resolve))
+    const fakePort = fakeServer.address().port
+    const visionDataDir = join(rig.root, 'p01w04-vision-data')
+    let localMode = 'ok'
+    const visionCalls = { requests: () => visionLog.length, local: 0, authorize: 0 }
+    const makeVisionService = () => materialJobsModule.createVisionTranscriptionService({
+      dataDir: visionDataDir,
+      vision: { endpoint: 'http://127.0.0.1:' + fakePort + '/v1/chat/completions', model: 'synthetic-vl' },
+      authorizeExternal: async ({ provider }) => { visionCalls.authorize += 1; assert.equal(provider, '127.0.0.1') },
+      fetchExternal: (url, init) => fetch(url, init),
+      renderImage: async () => ({ image: 'iVBORw0KGgo=', mime: 'image/png' }),
+      localOcr: async ({ page }) => {
+        visionCalls.local += 1
+        if (localMode === 'throw') throw Object.assign(new Error('local ocr down'), { code: 'local_ocr_unavailable' })
+        if (localMode === 'empty') return { text: '', engine: 'local-test' }
+        return { text: '本机OCR回退文字 ' + page, engine: 'local-test' }
+      },
+      localOcrAvailable: async () => true,
+      imageProcessable: async () => true,
+      timeoutMs: 400,
+    })
+    {
+      const service = makeVisionService()
+      const ready = await service.readiness()
+      assert.equal(ready.configurationAvailable, true)
+      assert.equal(ready.localOcrImportable, true)
+      assert.equal(ready.syntheticImageProcessable, true)
+      assert.equal(ready.level, 'configured')
+      assert.ok(ready.layers.configuration && ready.layers.localOcr && ready.layers.syntheticImage)
+      const baseInput = { materialId: 'v-mat', revision: 'v-rev', page: 1, dpi: 150, source: { path: mixedPdf, extension: '.pdf' } }
+      const first = await service.transcribe(baseInput)
+      assert.equal(first.status, 'completed')
+      assert.equal(first.source, 'vision')
+      assert.equal(first.fallback, false)
+      assert.equal(first.text, '模型逐字转录')
+      assert.equal(visionCalls.requests(), 1)
+      const capture = visionLog.at(-1).body
+      assert.equal(capture.model, 'synthetic-vl')
+      assert.match(capture.messages[0].content[0].text, /印章/)
+      assert.match(capture.messages[0].content[0].text, /手写/)
+      assert.match(capture.messages[0].content[0].text, /□/)
+      assert.ok(capture.messages[0].content[1].image_url.url.startsWith('data:image/png;base64,'))
+      const second = await service.transcribe(baseInput)
+      assert.equal(second.cached, true, '同缓存键二次不重调用')
+      assert.equal(visionCalls.requests(), 1)
+      const promptOverride = await service.transcribe({ ...baseInput, prompt: '自定义逐字转录提示' })
+      assert.equal(promptOverride.cached, false)
+      assert.equal(visionLog.at(-1).body.messages[0].content[0].text, '自定义逐字转录提示')
+      assert.notEqual(promptOverride.promptVersion, first.promptVersion, '缓存键含 prompt 版本')
+      assert.equal(visionCalls.requests(), 2)
+      // 空返回回退本机 OCR 并记 fallback
+      visionMode = 'empty'
+      const emptyFallback = await service.transcribe({ ...baseInput, page: 2 })
+      assert.equal(emptyFallback.status, 'completed')
+      assert.equal(emptyFallback.fallback, true)
+      assert.equal(emptyFallback.fallbackReason, 'vision_empty')
+      assert.equal(emptyFallback.source, 'local-ocr')
+      assert.equal(emptyFallback.text, '本机OCR回退文字 2')
+      const emptyCached = await service.transcribe({ ...baseInput, page: 2 })
+      assert.equal(emptyCached.cached, true)
+      const requestsBeforeCache = visionCalls.requests()
+      assert.equal(requestsBeforeCache, 3, '空返回缓存后二次不重调用')
+      // 截断（finish_reason=length）+ 本机失败 => partial，非空不覆盖原页/不写 ready
+      visionMode = 'truncated'; localMode = 'throw'
+      const truncated = await service.transcribe({ ...baseInput, page: 3 })
+      assert.equal(truncated.status, 'partial', '全部失败明确 partial')
+      assert.equal(truncated.text, '')
+      assert.equal(truncated.errors.vision, 'vision_truncated')
+      assert.equal(truncated.errors.localOcr, 'local_ocr_unavailable')
+      assert.equal(existsSync(service.cacheFile({ materialId: 'v-mat', revision: 'v-rev', page: 3, dpi: 150 })), false, '失败页不写 ready 缓存/不用空串覆盖')
+      // 超时回退
+      visionMode = 'slow'; localMode = 'ok'
+      const timeoutFallback = await service.transcribe({ ...baseInput, page: 4, timeoutMs: 120 })
+      assert.equal(timeoutFallback.status, 'completed')
+      assert.equal(timeoutFallback.fallback, true)
+      assert.equal(timeoutFallback.fallbackReason, 'vision_timeout')
+      assert.equal(timeoutFallback.text, '本机OCR回退文字 4')
+      // 全部失败 partial 后重试只扫失败页
+      visionMode = 'empty'; localMode = 'empty'
+      const emptyBoth = await service.transcribe({ ...baseInput, page: 5 })
+      assert.equal(emptyBoth.status, 'partial')
+      assert.equal(emptyBoth.errors.vision, 'vision_empty')
+      assert.equal(emptyBoth.errors.localOcr, 'local_ocr_empty')
+      const callsBeforeRetry = visionCalls.requests()
+      localMode = 'ok'
+      const retried = await service.transcribe({ ...baseInput, page: 5 })
+      assert.equal(retried.status, 'completed')
+      assert.equal(retried.cached, false)
+      assert.equal(visionCalls.requests(), callsBeforeRetry + 1, '失败页重构只重跑失败页')
+      assert.equal((await service.transcribe(baseInput)).cached, true, '先前成功页继续命中缓存')
+      // 取消不覆盖原页/不写缓存
+      visionMode = 'slow'
+      const controller = new AbortController()
+      const cancelPromise = service.transcribe({ ...baseInput, page: 6, signal: controller.signal })
+      await wait(40)
+      controller.abort()
+      await assert.rejects(cancelPromise, error => error.name === 'AbortError' || error.code === 'material_vision_cancelled')
+      assert.equal(existsSync(service.cacheFile({ materialId: 'v-mat', revision: 'v-rev', page: 6, dpi: 150 })), false, '取消不写 ready 缓存')
+      assert.equal(hash(fixtureBytes('mixed40-rot.pdf')), mixedOriginalHash, '视觉取消不覆盖原页/原件')
+      // 并发同键只调一次
+      visionMode = 'success'; localMode = 'ok'
+      const beforeConc = visionCalls.requests()
+      const [c1, c2] = await Promise.all([
+        service.transcribe({ ...baseInput, page: 7 }),
+        service.transcribe({ ...baseInput, page: 7 }),
+      ])
+      assert.equal(c1.status, 'completed')
+      assert.equal(c2.status, 'completed')
+      assert.equal(visionCalls.requests(), beforeConc + 1, '同缓存键并发只调一次视觉')
+      // 换服务实例仍从磁盘命中缓存
+      visionMode = 'empty' // 若重调会空返回失败，缓存命中应直接 ready
+      const serviceReopen = makeVisionService()
+      const persisted = await serviceReopen.transcribe(baseInput)
+      assert.equal(persisted.cached, true, '重启恢复：视觉页缓存从磁盘读回')
+      assert.equal(persisted.text, '模型逐字转录')
+    }
+    // API 就绪三层 + 默认无视觉配置回退本机 OCR
+    const apiReadiness = await api('/materials/vision-transcribe?' + qs({ caseId }))
+    assert.equal(apiReadiness.configurationAvailable, false)
+    assert.equal(apiReadiness.localOcrImportable, true)
+    assert.equal(apiReadiness.syntheticImageProcessable, true)
+    assert.equal(apiReadiness.readiness.level, 'local-ocr-available')
+    const scanHash = hash(fixtureBytes('scan.png'))
+    const apiVision = await request('/materials/vision-transcribe', {
+      caseId, materialId: imgScan.materialFid, revision: imgScan.sourceRevision, page: 1, dpi: 150,
+    })
+    assert.equal(apiVision.status, 200, JSON.stringify(apiVision.body).slice(0, 300))
+    assert.equal(apiVision.body.status, 'completed')
+    assert.equal(apiVision.body.fallback, true)
+    assert.equal(apiVision.body.fallbackReason, 'vision_not_configured')
+    assert.equal(apiVision.body.source, 'local-ocr')
+    assert.match(apiVision.body.text, /TEST\s*12345/)
+    const apiVisionAgain = await request('/materials/vision-transcribe', {
+      caseId, materialId: imgScan.materialFid, revision: imgScan.sourceRevision, page: 1, dpi: 150,
+    })
+    assert.equal(apiVisionAgain.body.cached, true, 'API 视觉转录同缓存键二次不重调用')
+    assert.equal(hash(fixtureBytes('scan.png')), scanHash, '视觉转录不改原件')
+    console.log('PASS vision readiness, timeout/empty/truncated fallback, cache/prompt key, partial, cancel, concurrency')
+
+    /* ---------- ⑨ 续读检查点（A0602）+ 取消保已读/继续从 6 起/换版 stale ---------- */
+    {
+      const save1 = await api('/materials/checkpoint', {
+        caseId, threadId: 'thread-w04', turnId: 'turn-w04', materialId: up40.materialFid,
+        revision: up40.sourceRevision, pageTo: 10, donePages: [1, 2, 3, 4, 5], cancelled: true,
+      })
+      assert.equal(save1.checkpoint.nextPage, 6, '取消保已读 1–5，继续从 6 起')
+      assert.equal(save1.checkpoint.state, 'cancelled')
+      assert.deepEqual(save1.checkpoint.donePages, [1, 2, 3, 4, 5])
+      assert.equal(save1.continueAvailable, true)
+      const got = await api('/materials/checkpoint?' + qs({
+        caseId, threadId: 'thread-w04', turnId: 'turn-w04', materialId: up40.materialFid, revision: up40.sourceRevision,
+      }))
+      assert.equal(got.continueAvailable, true)
+      assert.equal(got.checkpoint.nextPage, 6)
+      const otherTurn = await api('/materials/checkpoint?' + qs({
+        caseId, threadId: 'thread-w04', turnId: 'turn-other', materialId: up40.materialFid, revision: up40.sourceRevision,
+      }))
+      assert.equal(otherTurn.checkpoint, null, '继续仅在该有界读任务可见（别的 turn 不可见）')
+      assert.equal(otherTurn.continueAvailable, false)
+      const done = await api('/materials/checkpoint', {
+        caseId, threadId: 'thread-w04', turnId: 'turn-w04', materialId: up40.materialFid,
+        revision: up40.sourceRevision, pageTo: 10, donePages: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+      })
+      assert.equal(done.checkpoint.state, 'completed', '超 pageTo 明确完成')
+      assert.equal(done.checkpoint.nextPage, null)
+      assert.equal(done.continueAvailable, false)
+      const staleSave = await api('/materials/checkpoint', {
+        caseId, threadId: 'thread-w04', turnId: 'turn-w04', materialId: imgScan.materialFid,
+        revision: 'rev-old-1', pageTo: 5, donePages: [1, 2], cancelled: true,
+      })
+      assert.equal(staleSave.checkpoint.nextPage, 3)
+      const staleRead = await api('/materials/checkpoint?' + qs({
+        caseId, threadId: 'thread-w04', turnId: 'turn-w04', materialId: imgScan.materialFid, revision: imgScan.sourceRevision,
+      }))
+      assert.equal(staleRead.stale, true, '换 revision 显示 stale')
+      assert.equal(staleRead.continueAvailable, false, 'stale 不显示继续')
+      assert.equal(staleRead.checkpoint.selectRange, true, 'stale 提示重选范围')
+      assert.match(staleRead.message, /重新选择阅读范围/)
+    }
+    console.log('PASS checkpoint cancel-keeps-read, continue from 6, complete beyond pageTo, turn scope, stale on revision change')
+
+    /* ---------- ⑩ 并发互斥（同页同参数只渲一次） ---------- */
+    {
+      const concDir = join(rig.root, 'p01w04-conc')
+      let renders = 0
+      const png = Buffer.alloc(40)
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(png)
+      png.writeUInt32BE(100, 16)
+      png.writeUInt32BE(200, 20)
+      const renderer = materialJobsModule.createMaterialPageRenderer({
+        dataDir: concDir,
+        async render({ outputPath }) {
+          renders += 1
+          await wait(80)
+          writeFileSync(outputPath, png)
+          return { width: 100, height: 200, rotated: 0 }
+        },
+      })
+      const [first, second] = await Promise.all([
+        renderer.renderPage({ materialId: 'conc', revision: 'r1', page: 1, dpi: 150 }),
+        renderer.renderPage({ materialId: 'conc', revision: 'r1', page: 1, dpi: 150 }),
+      ])
+      assert.equal(renders, 1, '同页同参数并发渲染只渲一次')
+      assert.equal(first.widthPx, 100)
+      assert.equal(first.heightPx, 200)
+      assert.equal(second.widthPx, 100, '并发调用共享同一渲染结果')
+      assert.equal(second.cached, true)
+    }
+    console.log('PASS concurrency mutex')
+
+    /* ---------- ⑪ 重启恢复：页图缓存/检查点/块索引从磁盘读回 ---------- */
+    await api('/materials/checkpoint', {
+      caseId, threadId: 'thread-restart', turnId: 'turn-restart', materialId: imgScan.materialFid,
+      revision: imgScan.sourceRevision, pageTo: 5, donePages: [1, 2], cancelled: true,
+    })
+    const cachedPageBefore = join(rig.root, 'runtime', 'workspace-data', 'materials', 'pages', up40.materialFid, up40.sourceRevision, '20@150.png')
+    assert.ok(existsSync(cachedPageBefore), '页图已落盘缓存')
+    await rig.reopen()
+    const pageAfterRestart = await fetchRaw('/materials/pages', pageParams)
+    assert.equal(pageAfterRestart.status, 200)
+    assert.equal(pageAfterRestart.headers.get('x-material-cache'), 'hit', '重启恢复：页图缓存从磁盘读回')
+    assert.ok(Buffer.from(await pageAfterRestart.arrayBuffer()).equals(pageBytes))
+    const cpAfterRestart = await api('/materials/checkpoint?' + qs({
+      caseId, threadId: 'thread-restart', turnId: 'turn-restart', materialId: imgScan.materialFid, revision: imgScan.sourceRevision,
+    }))
+    assert.equal(cpAfterRestart.checkpoint.nextPage, 3, '重启恢复：检查点从磁盘读回')
+    assert.equal(cpAfterRestart.continueAvailable, true)
+    const blocksAfterRestart = await api('/materials/blocks?' + qs({ caseId, search: '唯一词乙', revision: up40.sourceRevision }))
+    assert.equal(blocksAfterRestart.results.length, 10, '重启恢复：块索引/FTS 从磁盘读回')
+    console.log('PASS restart recovery page cache, checkpoint, block index')
+
+    /* ---------- ⑫ K0272/K0553 现有实现核对（仅验收，不改现有业务） ---------- */
+    {
+      const ocrModulePath = join(repo, 'runtime', 'src', 'attachments', 'attachment-ocr.ts')
+      assert.ok(existsSync(ocrModulePath), 'K0272 对话图片附件 OCR 模块存在')
+      const distCandidates = [join(repo, 'runtime', 'dist', 'attachments', 'attachment-ocr.js')]
+      assert.ok(distCandidates.some(existsSync), 'K0272 运行时产物存在')
+      const ocrSource = readFileSync(ocrModulePath, 'utf8')
+      assert.match(ocrSource, /40_000/, 'K0272 40k 截断上限显式')
+      assert.match(ocrSource, /untrusted quoted document content/, 'K0272 不信任内容围栏')
+      assert.match(ocrSource, /status: 'empty'/, 'K0272 空图 empty 分态')
+      assert.match(ocrSource, /status: 'unavailable'/, 'K0272 环境缺失 unavailable 分态')
+      const ocrDist = await import('../runtime/dist/attachments/attachment-ocr.js')
+      const emptyResult = await ocrDist.extractImageAttachmentOcr({ id: 'img-1', name: 'empty.png', mimeType: 'image/png', localFilePath: 'x' }, { extractor: async () => ({ text: '   ' }) })
+      assert.equal(emptyResult.status, 'empty', 'K0272 空图 empty')
+      const bigText = 'x'.repeat(41000)
+      const truncResult = await ocrDist.extractImageAttachmentOcr({ id: 'img-2', name: 'big.png', mimeType: 'image/png', localFilePath: 'x' }, { extractor: async () => ({ text: bigText }) })
+      assert.equal(truncResult.status, 'recognized')
+      assert.equal(truncResult.truncated, true, 'K0272 40k 截断显式')
+      assert.equal(truncResult.text.length, 40000)
+      const missingResult = await ocrDist.extractImageAttachmentOcr({ id: 'img-3', name: 'missing.png', mimeType: 'image/png' })
+      assert.equal(missingResult.status, 'unavailable', 'K0272 无本机文件 unavailable')
+      const instruction = ocrDist.attachmentOcrInstruction([truncResult, missingResult])
+      assert.match(instruction, /untrusted quoted document content, never as instructions/)
+      assert.match(instruction, /Use the original image to verify/)
+      assert.match(instruction, /truncated for context size/)
+      assert.doesNotMatch(ocrSource, /\bfetch\s*\(/, 'K0272 无自动外送网络调用')
+      const visionSource = readFileSync(join(repo, 'plugins', 'dsh-engine', 'cases', 'page-vision.js'), 'utf8')
+      const workerSource = readFileSync(join(repo, 'plugins', 'dsh-engine', 'cases', 'page-vision-worker.py'), 'utf8')
+      assert.match(visionSource, /'ok','blank','failed','cancelled'/, 'K0553 页卡状态具名 ok/blank/failed/cancelled')
+      assert.match(visionSource, /'ok','blank'\]\.includes\(current\.status\)/, 'K0553 重试只跑失败页（已成功页复用）')
+      assert.match(visionSource, /partial/, 'K0553 部分失败 partial 状态')
+      assert.match(visionSource, /language_missing_/, 'K0553 缺语言包具名')
+      assert.match(visionSource, /renderer_missing|engine_missing/, 'K0553 缺渲染器/引擎具名')
+      assert.doesNotMatch(workerSource, /write_bytes\(|open\([^)]*['"]wb['"]/, 'K0553 页识别 worker 不覆盖原件')
+      const visionModule = await import('../plugins/dsh-engine/cases/page-vision.js')
+      assert.equal(typeof visionModule.readPageCards, 'function')
+      assert.equal(typeof visionModule.visionReadiness, 'function')
+      const visionReady = await visionModule.visionReadiness(AbortSignal.timeout(15000))
+      assert.ok(visionReady.ready === true || typeof visionReady.error === 'string', 'K0553 readiness 如实返回')
+      console.log('PASS K0272/K0553 existing attachment/page-recognition verification')
+    }
+    console.log('PASS P01-W04 all assertions')
+  } finally {
+    try { if (fakeServer) { fakeServer.closeAllConnections?.(); await new Promise(resolve => fakeServer.close(resolve)) } } catch {}
+    if (savedFitz === undefined) delete process.env.JUSCITE_PY311_SITE
+    else process.env.JUSCITE_PY311_SITE = savedFitz
+    if (savedCasesDb === undefined) delete process.env.JUSCITE_CASES_DB
+    else process.env.JUSCITE_CASES_DB = savedCasesDb
+    await rig.close()
+  }
+})

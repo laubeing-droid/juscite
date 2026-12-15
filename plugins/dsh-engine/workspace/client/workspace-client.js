@@ -1874,6 +1874,314 @@ import { Recording } from './voice/audio.ts'
           sources.map(row => h('option', { key: row.id, value: row.id }, row.displayName + ' · r' + row.revision + (row.supported ? '' : ' · 未支持解析'))))),
       active && h(DataViewer, { key:active.id,sourceId: active.id, caseId: active.caseId }))
   }
+  // ===== P01-W04（A0285/A0227/A0654/A0957/A0602/G038/A0268）：卷宗页图阅读器 =====
+  // 五面：原件/页 PNG/缩略图/密码状态/块检索 + 续读检查点 + 视觉转录。口令只留会话内存。
+  const p01Prefix = '/v1/dsh/plugin-api/api/juscite-workspace'
+  async function p01Request(path, body) {
+    const response = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(
+      p01Prefix + path, body === undefined ? 'GET' : 'POST', body === undefined ? undefined : JSON.stringify(body))
+    let value
+    try { value = JSON.parse(response.body) } catch { value = {} }
+    if (!response.ok || value.ok === false) {
+      throw Object.assign(new Error(value.message || value.error || ('材料请求未完成（' + response.status + '）')), {
+        code: value.code, status: response.status, payload: value,
+      })
+    }
+    return value
+  }
+  const p01StatusText = { ready: '可读', locked: '已加密（需口令）', needsPassword: '仅限 owner 口令解锁（needsPassword）', failed: '失败' }
+  function P01Snippet({ text }) {
+    const parts = String(text || '').split(/(<mark>|<\/mark>)/)
+    let inside = false
+    return h('span', null, parts.map((part, index) => {
+      if (part === '<mark>') { inside = true; return null }
+      if (part === '</mark>') { inside = false; return null }
+      return h(inside ? 'mark' : 'span', { key: index }, part)
+    }))
+  }
+  function MaterialReaderPanel(props = {}) {
+    const [caseId, setCaseId] = useState(props.navigationTarget?.caseId || '')
+    const [items, setItems] = useState([]), [counts, setCounts] = useState(null)
+    const [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false)
+    const [activeItem, setActiveItem] = useState(null), [readerPage, setReaderPage] = useState(1)
+    const [dpi, setDpi] = useState(150), [zoomWidth, setZoomWidth] = useState('')
+    const [pageImage, setPageImage] = useState(null), [readerError, setReaderError] = useState(''), [highlight, setHighlight] = useState(null)
+    const [blockQuery, setBlockQuery] = useState(''), [blockResult, setBlockResult] = useState(null), [blockError, setBlockError] = useState('')
+    const [passwords, setPasswords] = useState({}), [sharedPassword, setSharedPassword] = useState('')
+    const [selectedUnlock, setSelectedUnlock] = useState([]), [unlockResults, setUnlockResults] = useState([]), [lastUnlocked, setLastUnlocked] = useState(null)
+    const [thumbs, setThumbs] = useState({}), [thumbsLoading, setThumbsLoading] = useState({})
+    const [visionReadiness, setVisionReadiness] = useState(null), [visionResult, setVisionResult] = useState(null), [visionError, setVisionError] = useState('')
+    const [allowExternalVision, setAllowExternalVision] = useState(false)
+    const [pageTo, setPageTo] = useState(10), [donePages, setDonePages] = useState([]), [cpResult, setCpResult] = useState(null)
+    const threadId = props.threadId || props.activeThreadId || 'local-thread'
+    const [turnId] = useState('turn-' + (props.activeThreadId || 'local'))
+    const thumbEtags = useRef({})
+    const recentRead = useRef({})
+    useEffect(() => {
+      const clear = () => setPasswords({})
+      window.addEventListener('beforeunload', clear)
+      return () => { window.removeEventListener('beforeunload', clear); recentRead.current = {} }
+    }, [])
+    const loadSecurity = async (overrideCaseId) => {
+      const target = overrideCaseId ?? caseId
+      if (!target) return
+      setBusy(true); setError('')
+      try {
+        const value = await p01Request('/materials/security?' + new URLSearchParams({ caseId: target }))
+        setItems(value.items || []); setCounts(value.counts || null)
+      } catch (failure) { setError(failure.code ? ('[' + failure.code + '] ' + failure.message) : failure.message) }
+      finally { setBusy(false) }
+    }
+    useEffect(() => { if (caseId) void loadSecurity(caseId) }, [caseId])
+    useEffect(() => { if (activeItem) { recentRead.current[activeItem.revision] = recentRead.current[activeItem.revision] || []; setHighlight(null) } }, [activeItem?.id, activeItem?.revision])
+    const loadThumbnail = async (item) => {
+      if (!caseId || !item?.id || !item?.revision) return
+      setThumbsLoading(prev => ({ ...prev, [item.id]: true }))
+      try {
+        const params = new URLSearchParams({ caseId, materialId: item.id, revision: item.revision, page: '1', width: '320', encoding: 'base64' })
+        const etag = thumbEtags.current[item.id]
+        if (etag) params.set('ifNoneMatch', etag)
+        const value = await p01Request('/materials/thumbnail?' + params)
+        if (value.notModified) {
+          setThumbs(prev => ({ ...prev, [item.id]: { ...prev[item.id], revalidated: true, error: '' } }))
+        } else {
+          thumbEtags.current[item.id] = value.etag
+          setThumbs(prev => ({ ...prev, [item.id]: {
+            url: 'data:' + (value.mediaType || 'image/jpeg') + ';base64,' + value.dataBase64,
+            etag: value.etag, widthPx: value.widthPx, heightPx: value.heightPx, error: '',
+          } }))
+        }
+      } catch (failure) {
+        setThumbs(prev => ({ ...prev, [item.id]: { ...prev[item.id], error: (failure.code || failure.message) } }))
+      } finally { setThumbsLoading(prev => ({ ...prev, [item.id]: false })) }
+    }
+    const loadPage = async (item, pageNumber, dpiValue = dpi, widthValue = zoomWidth) => {
+      if (!caseId || !item?.id) return
+      setReaderError(''); setHighlight(null)
+      const params = new URLSearchParams({
+        caseId, materialId: item.id, revision: item.revision, page: String(pageNumber),
+        dpi: String(dpiValue), encoding: 'base64',
+      })
+      if (widthValue) params.set('width', String(widthValue))
+      setBusy(true)
+      try {
+        const value = await p01Request('/materials/pages?' + params)
+        setPageImage({
+          url: 'data:' + (value.mediaType || 'image/png') + ';base64,' + value.dataBase64,
+          widthPx: value.widthPx, heightPx: value.heightPx, page: value.page, revision: value.revision,
+          cached: value.cached, etag: value.etag,
+        })
+        setReaderPage(value.page)
+        if (item.id) {
+          const list = recentRead.current[item.revision] || []
+          if (!list.includes(value.page)) recentRead.current[item.revision] = [...list, value.page].sort((a, b) => a - b)
+          setDonePages(recentRead.current[item.revision])
+        }
+      } catch (failure) {
+        setPageImage(null)
+        setReaderError(failure.code ? ('[' + failure.code + '] ' + failure.message) : failure.message)
+      } finally { setBusy(false) }
+    }
+    const openMaterial = async (item, pageNumber = 1) => {
+      setActiveItem(item); setPageImage(null); setReaderPage(pageNumber); setBlockResult(null); setBlockError(''); setVisionResult(null); setVisionError('')
+      if (item.previewable !== false) await loadPage(item, pageNumber)
+      else setReaderError('[' + (item.reason || item.status) + '] ' + (p01StatusText[item.status] || item.status))
+    }
+    const closeReader = () => { setActiveItem(null); setPageImage(null); setHighlight(null); setReaderError('') }
+    const unlockSingle = async (item) => {
+      const password = passwords[item.id] || ''
+      setBusy(true); setError(''); setNotice('')
+      try {
+        const value = await p01Request('/materials/unlock', {
+          caseId, materialId: item.id, revision: item.revision, password,
+          requestId: 'ui-single-' + Date.now().toString(36),
+        })
+        const row = value.results?.[0]
+        setNotice(row?.status === 'unlocked' ? '已解锁为可写 PDF 副本，可在阅读器打开。' : '解锁未完成：' + (row?.error || row?.status || 'locked'))
+        setPasswords(prev => ({ ...prev, [item.id]: '' }))
+        await loadSecurity()
+        if (value.derivedFid) {
+          const derived = (await p01Request('/materials/security?' + new URLSearchParams({ caseId }))).items.find(entry => entry.id === value.derivedFid)
+          if (derived) await openMaterial(derived, 1)
+        }
+      } catch (failure) { setError(failure.code ? ('[' + failure.code + '] ' + failure.message) : failure.message) }
+      finally { setBusy(false) }
+    }
+    const unlockBatch = async () => {
+      const targets = items.filter(item => selectedUnlock.includes(item.id))
+      if (!targets.length) { setNotice('请先勾选需要解锁的卷宗。'); return }
+      setBusy(true); setError(''); setNotice('')
+      const files = targets.map(item => ({
+        itemId: item.id, sourceRevision: item.revision,
+        ...(passwords[item.id] ? { passwords: [passwords[item.id]] } : {}),
+      }))
+      try {
+        const body = { caseId, files, requestId: 'ui-batch-' + Date.now().toString(36) }
+        if (sharedPassword) body.passwords = [sharedPassword]
+        const value = await p01Request('/materials/unlock', body)
+        setUnlockResults(value.results || [])
+        setNotice('批次已返回：成功 ' + (value.unlocked || 0) + '，未解锁 ' + (value.locked || 0) + '，失败 ' + (value.failed || 0) + '；单件失败不中止批次。')
+        setPasswords({}); setSharedPassword('')
+        const unlockedFid = (value.results || []).find(row => row.fid)?.fid || null
+        setLastUnlocked(unlockedFid)
+        await loadSecurity()
+        if (unlockedFid) {
+          const derived = (await p01Request('/materials/security?' + new URLSearchParams({ caseId }))).items.find(entry => entry.id === unlockedFid)
+          if (derived) await openMaterial(derived, 1)
+        }
+      } catch (failure) { setError(failure.code ? ('[' + failure.code + '] ' + failure.message) : failure.message) }
+      finally { setBusy(false) }
+    }
+    const queryBlocks = async (mode) => {
+      if (!caseId) return
+      setBlockError('')
+      try {
+        const params = new URLSearchParams({ caseId })
+        if (activeItem && mode !== 'ids') { params.set('file', activeItem.id); params.set('revision', activeItem.revision) }
+        if (mode === 'context') { params.set('context', blockQuery.trim()) }
+        else if (mode === 'ids') { params.set('ids', blockQuery.trim()) }
+        else { params.set('search', blockQuery); params.set('limit', '20') }
+        const value = await p01Request('/materials/blocks?' + params)
+        setBlockResult({ mode, ...value })
+      } catch (failure) { setBlockError(failure.code ? ('[' + failure.code + '] ' + failure.message) : failure.message); setBlockResult(null) }
+    }
+    const locateBlock = async (hit) => {
+      if (!activeItem) return
+      await loadPage(activeItem, hit.page)
+      const maxWidth = pageImage?.widthPx || 1240, maxHeight = pageImage?.heightPx || 1754
+      if (Array.isArray(hit.bbox) && hit.bbox.length === 4 && hit.bbox.every(Number.isFinite)) {
+        setHighlight({ page: hit.page, left: hit.bbox[0] / maxWidth * 100, top: hit.bbox[1] / maxHeight * 100, width: (hit.bbox[2] - hit.bbox[0]) / maxWidth * 100, height: (hit.bbox[3] - hit.bbox[1]) / maxHeight * 100 })
+      }
+    }
+    const checkVision = async () => {
+      setVisionError('')
+      try {
+        const value = await p01Request('/materials/vision-transcribe?' + new URLSearchParams({ ...(caseId ? { caseId } : {}) }))
+        setVisionReadiness(value.readiness || value)
+      } catch (failure) { setVisionError(failure.code ? ('[' + failure.code + '] ' + failure.message) : failure.message) }
+    }
+    const runVision = async () => {
+      if (!activeItem) { setVisionError('请先打开一份材料。'); return }
+      setBusy(true); setVisionError(''); setVisionResult(null)
+      try {
+        const value = await p01Request('/materials/vision-transcribe', {
+          caseId, materialId: activeItem.id, revision: activeItem.revision, page: readerPage, dpi,
+          allowExternal: allowExternalVision,
+        })
+        setVisionResult(value)
+      } catch (failure) { setVisionError(failure.code ? ('[' + failure.code + '] ' + failure.message) : failure.message) }
+      finally { setBusy(false) }
+    }
+    const saveCheckpoint = async (cancelled = false) => {
+      if (!activeItem) return
+      setError('')
+      try {
+        const value = await p01Request('/materials/checkpoint', {
+          caseId, threadId, turnId, materialId: activeItem.id, revision: activeItem.revision,
+          pageTo: Number(pageTo) || 1, donePages, cancelled,
+        })
+        setCpResult(value)
+      } catch (failure) { setError(failure.code ? ('[' + failure.code + '] ' + failure.message) : failure.message) }
+    }
+    const readCheckpoint = async () => {
+      if (!activeItem) return
+      setError('')
+      try {
+        const value = await p01Request('/materials/checkpoint?' + new URLSearchParams({
+          caseId, threadId, turnId, materialId: activeItem.id,
+          ...(activeItem.revision ? { revision: activeItem.revision } : {}),
+        }))
+        setCpResult(value)
+      } catch (failure) { setError(failure.code ? ('[' + failure.code + '] ' + failure.message) : failure.message) }
+    }
+    const statusPill = item => h('span', { style: { fontSize: 11, padding: '2px 6px', border: '1px solid var(--ds-border)', borderRadius: 8 } }, p01StatusText[item.status] || item.status)
+    return h('section', { className: 'juscite-home-card', 'aria-label': '卷宗页图阅读器', 'data-material-reader': '' },
+      h('header', { className: 'juscite-home-row' }, h('h2', null, '卷宗页图阅读器'),
+        h('label', null, '案件 ', h('input', { 'aria-label': '卷宗阅读案件', value: caseId, onChange: event => setCaseId(event.target.value.trim()), placeholder: '案件 id' })),
+        h('button', { type: 'button', className: 'juscite-home-button', disabled: busy || !caseId, onClick: () => void loadSecurity() }, '刷新材料')),
+      counts && h('p', { className: 'juscite-home-muted', 'data-material-security-counts': '' }, '共 ' + counts.total + ' 件 · 可读 ' + counts.ready + ' · locked ' + counts.locked + ' · needsPassword ' + counts.needsPassword + ' · 失败 ' + counts.failed),
+      error && h('p', { role: 'alert', className: 'juscite-home-error' }, error),
+      notice && h('p', { role: 'status', className: 'juscite-home-muted' }, notice),
+      h('ul', { style: { listStyle: 'none', padding: 0, margin: '8px 0' } }, items.map(item => h('li', { key: item.id, 'data-material-row': item.id, style: { padding: '6px 0', borderTop: '1px solid var(--ds-border)' } },
+        h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
+          h('input', { type: 'checkbox', 'aria-label': '选择解锁 ' + item.name, checked: selectedUnlock.includes(item.id), onChange: event => setSelectedUnlock(event.target.checked ? [...selectedUnlock, item.id] : selectedUnlock.filter(id => id !== item.id)) }),
+          h('strong', null, item.name), statusPill(item),
+          item.derivedFrom && h('small', null, '解锁副本'),
+          h('button', { type: 'button', className: 'juscite-home-button', disabled: busy, onClick: () => void openMaterial(item, 1) }, item.sourceEncrypted && !item.derivedFrom ? '密码解锁/阅读' : '打开阅读'),
+          h('button', { type: 'button', className: 'juscite-home-button', disabled: thumbsLoading[item.id], onClick: () => void loadThumbnail(item) }, thumbs[item.id]?.url ? '刷新缩略图' : '取缩略图')),
+        h('details', { 'data-material-thumb': item.id, onToggle: event => { if (event.currentTarget.open && !thumbs[item.id] && item.previewable !== false) void loadThumbnail(item) } },
+          h('summary', null, '缩略图（按需加载，带 ETag 复核）'),
+          item.previewable === false
+            ? h('p', { className: 'juscite-home-muted' }, '不可预览（' + (item.reason || item.status) + '）；材料条仍保留。')
+            : thumbs[item.id]?.url
+              ? h('img', { alt: item.name + ' 首页缩略图', src: thumbs[item.id].url, 'data-thumb-etag': thumbs[item.id].etag, style: { maxWidth: 320, height: 'auto', display: 'block', marginTop: 4 } })
+              : h('p', { className: 'juscite-home-muted' }, thumbsLoading[item.id] ? '正在渲染缩略图…' : (thumbs[item.id]?.error ? '缩略图不可用：' + thumbs[item.id].error : '尚未取图（展开时按需加载）。'))),
+        item.sourceEncrypted && !item.derivedFrom && h('div', { style: { display: 'flex', gap: 8, marginTop: 4, alignItems: 'center' } },
+          h('input', { type: 'password', autoComplete: 'off', 'aria-label': '本次口令 ' + item.name, placeholder: '本次口令（仅会话内存）', value: passwords[item.id] || '', onChange: event => setPasswords(prev => ({ ...prev, [item.id]: event.target.value })) }),
+          h('button', { type: 'button', className: 'juscite-home-button', disabled: busy, onClick: () => void unlockSingle(item) }, '解锁副本'))))),
+      h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginTop: 8 } },
+        h('input', { type: 'password', autoComplete: 'off', 'aria-label': '同批共用口令', placeholder: '同批共用口令（仅本次内存，不保存不打印）', value: sharedPassword, onChange: event => setSharedPassword(event.target.value) }),
+        h('button', { type: 'button', className: 'juscite-home-button', disabled: busy || !selectedUnlock.length, onClick: () => void unlockBatch() }, '批量解锁所选（单件错误不中止）'),
+        h('button', { type: 'button', className: 'juscite-home-button', onClick: () => { setPasswords({}); setSharedPassword('') } }, '清除会话口令')),
+      unlockResults.length > 0 && h('ul', { 'data-unlock-results': '' }, unlockResults.map((row, index) => h('li', { key: index }, (row.itemId || '') + ' · ' + (row.status || row.error || '') + (row.fid ? (' → 派生 ' + row.fid) : '')))),
+      activeItem && h('section', { 'data-material-reader-document': activeItem.id, 'data-render-key': activeItem.id + ':' + activeItem.revision, style: { marginTop: 12, paddingTop: 8, borderTop: '1px solid var(--ds-border)' } },
+        h('header', { className: 'juscite-home-row' }, h('h3', null, '阅读：' + activeItem.name + ' · 版本 ' + activeItem.revision),
+          h('button', { type: 'button', className: 'juscite-home-button', onClick: closeReader }, '关闭文档（销毁页图状态）')),
+        h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', margin: '6px 0' } },
+          h('button', { type: 'button', className: 'juscite-home-button', disabled: busy || readerPage <= 1, onClick: () => void loadPage(activeItem, readerPage - 1) }, '上一页'),
+          h('label', null, '页 ', h('input', { type: 'number', min: 1, 'aria-label': '阅读页码', value: readerPage, onChange: event => setReaderPage(Number(event.target.value) || 1), style: { width: 64 } })),
+          h('button', { type: 'button', className: 'juscite-home-button', disabled: busy, onClick: () => void loadPage(activeItem, readerPage) }, '翻到该页'),
+          h('button', { type: 'button', className: 'juscite-home-button', disabled: busy, onClick: () => void loadPage(activeItem, readerPage + 1) }, '下一页'),
+          h('label', null, 'dpi ', h('select', { 'aria-label': '渲染 dpi', value: dpi, onChange: event => { const next = Number(event.target.value); setDpi(next); void loadPage(activeItem, readerPage, next, zoomWidth) } }, [72, 150, 300].map(value => h('option', { key: value, value }, String(value))))),
+          h('label', null, '等比宽度 ', h('input', { type: 'number', min: 16, max: 4000, 'aria-label': '等比宽度', value: zoomWidth, onChange: event => setZoomWidth(event.target.value), style: { width: 80 } })),
+          h('button', { type: 'button', className: 'juscite-home-button', disabled: busy, onClick: () => void loadPage(activeItem, readerPage, dpi, zoomWidth) }, '应用缩放')),
+        readerError && h('p', { role: 'alert', className: 'juscite-home-error' }, readerError),
+        pageImage && h('div', { style: { position: 'relative', display: 'inline-block', maxWidth: '100%' } },
+          h('img', { alt: activeItem.name + ' 页 ' + pageImage.page, src: pageImage.url, style: { maxWidth: '100%', height: 'auto', display: 'block' }, 'data-page-width': pageImage.widthPx || '', 'data-page-height': pageImage.heightPx || '' }),
+          highlight && highlight.page === pageImage.page && h('div', { 'data-block-highlight': '', style: { position: 'absolute', left: highlight.left + '%', top: highlight.top + '%', width: highlight.width + '%', height: highlight.height + '%', border: '2px solid #d97706', pointerEvents: 'none' } })),
+        h('p', { className: 'juscite-home-muted' }, '页图只输出派生 PNG，不改原件；页缓存键含材料 FID+版本+页+dpi/宽度。'),
+        h('section', { 'aria-label': '块查询', style: { marginTop: 10 } },
+          h('h4', null, 'OCR 块查询（file / ids / context / search）'),
+          h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' } },
+            h('input', { 'aria-label': '块查询词或 blockId', placeholder: '搜索词 / blockId / 逗号分隔 ids', value: blockQuery, onChange: event => setBlockQuery(event.target.value), style: { minWidth: 240 } }),
+            h('button', { type: 'button', className: 'juscite-home-button', onClick: () => void queryBlocks('search') }, '案内搜索'),
+            h('button', { type: 'button', className: 'juscite-home-button', onClick: () => void queryBlocks('context') }, '上下文'),
+            h('button', { type: 'button', className: 'juscite-home-button', onClick: () => void queryBlocks('ids') }, '按 ID')),
+          blockError && h('p', { role: 'alert', className: 'juscite-home-error' }, blockError),
+          blockResult?.mode === 'context' && h('div', { 'data-block-context': '' },
+            h('p', null, '总字符 ' + blockResult.totalChars + ' / 预算 ' + blockResult.maxChars + ' · ' + (blockResult.hasMore ? '已截断' : '未截断') + (blockResult.truncation ? (' · 中心 ' + blockResult.truncation.center.kept + '/' + blockResult.truncation.center.available + '，前 ' + blockResult.truncation.before.kept + '/' + blockResult.truncation.before.available + '，后 ' + blockResult.truncation.after.kept + '/' + blockResult.truncation.after.available) : '')),
+            h('pre', { style: { whiteSpace: 'pre-wrap' } }, blockResult.text),
+            h('p', null, '中心：第 ' + blockResult.center.page + ' 页 · 来源 ' + (blockResult.center.origin === 'ocr' ? '识别' : '文字层') + ' · 置信度 ' + (blockResult.center.confidence ?? '未知')),
+            h('button', { type: 'button', className: 'juscite-home-button', onClick: () => void locateBlock(blockResult.center) }, '定位回原图')),
+          (blockResult?.mode === 'search' || blockResult?.mode === 'file' || blockResult?.mode === 'ids') && h('ul', { 'data-block-results': blockResult.mode },
+            (blockResult.blocks || blockResult.results || []).map(hit => h('li', { key: hit.blockId },
+              h('button', { type: 'button', className: 'juscite-home-button', onClick: () => void locateBlock(hit) }, '第 ' + hit.page + ' 页 · 定位'),
+              ' ', h(P01Snippet, { text: hit.snippet || hit.text }),
+              hit.origin && h('small', null, ' · 来源 ' + (hit.origin === 'ocr' ? '识别' : '文字层') + ' · 置信度 ' + (hit.confidence ?? '未知') + (Array.isArray(hit.bbox) ? (' · bbox ' + hit.bbox.join(',')) : '')))))),
+        h('section', { 'aria-label': '视觉转录', style: { marginTop: 10 } },
+          h('h4', null, '扫描页视觉转录（失败自动回退本机 OCR）'),
+          h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' } },
+            h('button', { type: 'button', className: 'juscite-home-button', onClick: () => void checkVision() }, '检查三层就绪'),
+            h('label', null, h('input', { type: 'checkbox', checked: allowExternalVision, onChange: event => setAllowExternalVision(event.target.checked) }), '允许外发到已配置视觉端点（默认否）'),
+            h('button', { type: 'button', className: 'juscite-home-button', disabled: busy, onClick: () => void runVision() }, '视觉转录当前页')),
+          visionReadiness && h('p', { className: 'juscite-home-muted', 'data-vision-readiness': visionReadiness.level || '' }, '配置可用 ' + (visionReadiness.configurationAvailable ? '是' : '否') + ' · 本机 OCR 可导入 ' + (visionReadiness.localOcrImportable ? '是' : '否') + ' · 合成图可处理 ' + (visionReadiness.syntheticImageProcessable ? '是' : '否')),
+          visionError && h('p', { role: 'alert', className: 'juscite-home-error' }, visionError),
+          visionResult && h('div', { 'data-vision-result': visionResult.status || '' },
+            h('p', null, '状态 ' + visionResult.status + ' · 来源 ' + (visionResult.source || '无') + (visionResult.fallback ? (' · 回退原因 ' + visionResult.fallbackReason) : '') + (visionResult.cached ? ' · 命中缓存' : '')),
+            visionResult.errors && h('p', { role: 'alert' }, '视觉 ' + visionResult.errors.vision + '；本机 OCR ' + visionResult.errors.localOcr),
+            visionResult.text && h('pre', { style: { whiteSpace: 'pre-wrap' } }, visionResult.text))),
+        h('section', { 'aria-label': '续读检查点', style: { marginTop: 10 } },
+          h('h4', null, '有界读续读（取消保已读）'),
+          h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' } },
+            h('label', null, '读到第 ', h('input', { type: 'number', min: 1, 'aria-label': '读取范围 pageTo', value: pageTo, onChange: event => setPageTo(Number(event.target.value) || 1), style: { width: 64 } }), ' 页'),
+            h('button', { type: 'button', className: 'juscite-home-button', onClick: () => void saveCheckpoint(false) }, '记录已读'),
+            h('button', { type: 'button', className: 'juscite-home-button', onClick: () => void saveCheckpoint(true) }, '取消并保留已读'),
+            h('button', { type: 'button', className: 'juscite-home-button', onClick: () => void readCheckpoint() }, '读取续读状态')),
+          cpResult?.stale && h('p', { role: 'alert' }, '材料版本已变化（stale）：请重新选择阅读范围。'),
+          cpResult?.checkpoint && !cpResult.stale && h('p', { 'data-checkpoint-state': cpResult.checkpoint.state }, '已读 ' + cpResult.checkpoint.donePages.length + ' / ' + cpResult.checkpoint.pageTo + ' 页 · 状态 ' + cpResult.checkpoint.state + (cpResult.checkpoint.nextPage ? (' · 下一页 ' + cpResult.checkpoint.nextPage) : ' · 已完成')),
+          cpResult?.continueAvailable && h('button', { type: 'button', className: 'juscite-home-button', 'data-continue-read': '', onClick: () => void loadPage(activeItem, cpResult.checkpoint.nextPage) }, '继续读第 ' + cpResult.checkpoint.nextPage + ' 页'))),
+      !activeItem && h('p', { className: 'juscite-home-muted' }, '选择一份材料打开页图阅读器；口令仅保留在本页会话内存，离开即清除，不写入本地存储。'))
+  }
   const plugin = { name: 'juscite-workspace-client', inject: ['slots'], apply(host) {
     const slots=[]
     const ctx={effect:host.effect.bind(host),slots:{register:(decl,fn)=>{
@@ -1892,6 +2200,7 @@ import { Recording } from './voice/audio.ts'
     ctx.effect(() => { const style = document.createElement('style'); style.textContent = privacyCss+backupCss+homeCss+intakeCss; document.head.append(style); return () => style.remove() }, undefined, 'application')
     ctx.slots.register({ name: 'application.toolbar', id: 'juscite-privacy-control', scope: 'application', order: 0 }, props => h(PrivacyBadge, props))
     ctx.slots.register({name:'sidebar.pages',key:'workspace-electronic',id:'workspace-electronic',scope:'application',category:'materials',label:'电子数据',order:7},props=>h(ElectronicMaterialsPreview,props))
+    ctx.slots.register({name:'sidebar.pages',key:'workspace-material-reader',id:'workspace-material-reader',scope:'application',category:'materials',label:'卷宗阅读',order:6},props=>h(MaterialReaderPanel,props))
     ctx.slots.register({ name: 'sidebar.pages', key: 'workspace-privacy', id: 'workspace-privacy', scope: 'application', category: 'materials', label: '本机隐私与脱敏', order: 5 }, props => h(PrivacyPage,props))
     ctx.slots.register({name:'sidebar.pages',key:'finance-sort',id:'finance-sort',scope:'application',category:'materials',label:'对账整理',order:7},props=>h(FinanceSortPage,props))
     ctx.slots.register({name:'sidebar.pages',key:'workspace-reports',id:'workspace-reports',scope:'application',category:'desktop',label:'参数报表',order:9},props=>h(ReportsPage,props))

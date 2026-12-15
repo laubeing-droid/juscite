@@ -27,14 +27,16 @@
  */
 
 import { DatabaseSync } from 'node:sqlite'
-import { existsSync, mkdirSync, realpathSync,statSync,accessSync,constants } from 'node:fs'
-import {createHash} from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync,statSync,accessSync,constants } from 'node:fs'
+import {createHash,randomUUID} from 'node:crypto'
+import {fileURLToPath} from 'node:url'
 import {readRegistryWorkspace} from './browser/registry.js'
 import {mountConversion} from './conversion-jobs.js'
 import {createUploadJobs} from './uploads.js'
 import { lstat, mkdir, open, readFile, readdir, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { spawnSync } from 'node:child_process'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { registerCodeExecution } from './code-execution.js'
 import {registerImageTools} from './images.js'
@@ -67,11 +69,13 @@ import { mountVoiceRoutes } from './voice.js'
 import { mountFinanceSort } from './finance-sort.js'
 import { mountWorkspaceReports } from './reports.js'
 import { mountElectronicDataRoutes } from './electronic-data.js'
-import { mountCertificateOcr, createMaterialJobs, createMaterialJobsService, mountMaterialJobExtensions, mountParseSettingsRoutes } from './material-jobs.js'
+import { mountCertificateOcr, createMaterialJobs, createMaterialJobsService, mountMaterialJobExtensions, mountParseSettingsRoutes, probeEncryption, createMaterialPageRenderer, createVisionTranscriptionService } from './material-jobs.js'
+import { createMaterialIndex } from './material-index.js'
+import { createWorkspaceResources, renderThumbnailWithWorker, clampThumbnailWidth } from './resources.js'
 import { createTaskDurationSampler } from './task-duration.js'
 import { layoutInstalled } from './video/context.js'
 import { layoutRecognizer } from './video/worker-client.js'
-import { pdfPageRecognizer, recognizeImageDocument } from './intake-document.js'
+import { pdfPageRecognizer, recognizeImageDocument, runOcrWorker } from './intake-document.js'
 import { createResearchService, createResearchJobs, mountResearchJobs, loopback } from './research.js'
 import { createWebResearchTools } from './web-research.mjs'
 import { registerWebSearch, createWebSearchSender } from './web-search.js'
@@ -1972,6 +1976,555 @@ export function apply(ctx, config = {}) {
     const summary = materialJobs.durationSummary(kind, Number(url.searchParams.get('limit')) || 50)
     return json({ ok: true, kind, ...summary, note: '本机近 N 次有效样本均值；取消/空文/缓存不计入，无样本不显示 0 秒。' })
   })
+  // ── P01-W04 OCR 块索引与卷宗页图阅读器：块四面查询/页 PNG/缩略图/密码汇总解锁/
+  //    续读检查点/扫描页视觉转录（A0968/A0957/A0227/A0285/A0654/A0602/G038/A0268）。
+  //    服务纯函数在 material-index.js / resources.js / material-jobs.js；本段只做挂载。──
+  const materialP01Error = (code, message, status = 400) => Object.assign(new Error(message), { code, status })
+  const materialP01Route = (handler) => async (request) => {
+    try {
+      return await handler(request)
+    } catch (error) {
+      if (error?.workspaceStatus && !error.status) error.status = error.workspaceStatus
+      let status = Number(error?.status) || 400
+      if (error?.code === 'render_page_unavailable' && status === 422) status = 503
+      // 运行时 router 会把 400 的非闭集 code 投影成 invalid_request；具名校验错误用 422 保 code。
+      if (status === 400) status = 422
+      return json({
+        ok: false,
+        code: error?.code || 'material_request_failed',
+        error: error instanceof Error ? error.message : String(error),
+        ...(error?.revision ? { revision: error.revision } : {}),
+        ...(error?.page_count ? { page_count: error.page_count } : {}),
+        ...(error?.previewable === false ? { previewable: false } : {}),
+        ...(error?.needsPassword ? { needsPassword: true } : {}),
+      }, status)
+    }
+  }
+  const materialP01Root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..')
+  const resolveP01FitzSite = () => {
+    const candidates = []
+    if (process.env.JUSCITE_PY311_SITE) candidates.push(process.env.JUSCITE_PY311_SITE)
+    if (process.env.JUSCITE_FITZ_SITE) candidates.push(process.env.JUSCITE_FITZ_SITE)
+    const roots = [materialP01Root]
+    if (process.env.JUSCITE_BUILD_REPO) roots.push(resolve(process.env.JUSCITE_BUILD_REPO))
+    for (const root of roots) {
+      candidates.push(
+        resolve(root, '..', '..', '竞品情报工作区', '流程', '代码精读-20261206', '施工方案-逐条归位', '补读源码', '混合水印现成方案', 'py311-site'),
+        join(root, 'packaging', 'out', 'app-dir', 'resources', 'watermark', 'py311-site'),
+        join(root, 'packaging', 'assets-src', 'watermark', 'py311-site'),
+      )
+    }
+    for (const candidate of candidates) {
+      if (!candidate || !existsSync(candidate)) continue
+      if (existsSync(join(candidate, 'fitz')) || existsSync(join(candidate, 'pymupdf'))) return candidate
+    }
+    return null
+  }
+  const materialP01Dir = join(dataDir, 'workspace-data', 'materials')
+  mkdirSync(materialP01Dir, { recursive: true })
+  const materialIndexDb = new DatabaseSync(join(materialP01Dir, 'index.db'))
+  materialIndexDb.exec('PRAGMA busy_timeout=3000')
+  const materialIndex = createMaterialIndex(materialIndexDb)
+  ctx.effect(() => () => { try { materialIndexDb.close() } catch { /* 可重复释放 */ } })
+  const workspaceResources = createWorkspaceResources({ dataDir })
+  ctx.effect(() => () => workspaceResources.close())
+  const pageRenderer = createMaterialPageRenderer({
+    dataDir,
+    async render({ page, dpi, width, outputPath, signal, source }) {
+      if (!source?.path) throw materialP01Error('material_page_invalid', '缺少原件路径', 400)
+      const fitzSite = resolveP01FitzSite()
+      const result = await runOcrWorker({
+        mode: 'render_page', source: source.path, outPath: outputPath,
+        page, dpi, ...(width ? { width } : {}), ...(fitzSite ? { fitzSite } : {}),
+      }, { signal })
+      return { width: result.width, height: result.height, rotated: result.rotated ?? null }
+    },
+  })
+  const materialP01Batches = (caseId, batchId) => {
+    const root = join(dataDir, 'material-jobs')
+    const rows = []
+    if (!existsSync(root)) return rows
+    for (const entry of readdirSync(root, { withFileTypes: true })) {
+      if (!entry.isDirectory() || !/^[a-f0-9-]{36}$/.test(entry.name)) continue
+      if (batchId && entry.name !== batchId) continue
+      const manifestPath = join(root, entry.name, 'manifest.json')
+      if (!existsSync(manifestPath)) continue
+      let batch
+      try { batch = JSON.parse(readFileSync(manifestPath, 'utf8')) } catch { continue }
+      if (batch.batchId !== entry.name) continue
+      if (batch.target !== caseId && batch.target !== 'registry:' + caseId) continue
+      for (const item of batch.items ?? []) {
+        let filePath = join(root, entry.name, item.itemId + '.bin')
+        if (!existsSync(filePath) && batch.location && item.fileName) {
+          const candidate = join(batch.location, item.fileName)
+          if (existsSync(candidate)) filePath = candidate
+        }
+        rows.push({ batch, item, path: filePath })
+      }
+    }
+    return rows
+  }
+  const materialP01Resolve = (input = {}) => {
+    const caseId = input.caseId
+    if (typeof caseId !== 'string' || !caseId) throw materialP01Error('material_case_required', '缺少案件 id', 400)
+    const caseInfo = readWorkspacePath(caseId)
+    const wanted = input.materialId || input.fid || input.materialFid || input.itemId || input.resourceId
+    const revisionParam = typeof input.revision === 'string' && input.revision ? input.revision : null
+    if (input.path || input.relativePath) {
+      const rel = input.path || input.relativePath
+      const file = resolveInside(caseInfo.root, rel)
+      if (!existsSync(file)) throw materialP01Error('material_not_found', '找不到案卷材料文件', 404)
+      const bytes = readFileSync(file)
+      const full = createHash('sha256').update(bytes).digest('hex')
+      const short = revisionKey(bytes)
+      if (revisionParam && revisionParam !== full && revisionParam !== short) {
+        throw materialP01Error('material_revision_stale', '材料版本已变化，请重新选择', 409)
+      }
+      const name = basename(file)
+      return {
+        caseId, materialId: wanted || ('path:' + rel.replaceAll('\\', '/')),
+        revision: full, fullSha256: full, revision16: short,
+        path: file, bytes, name, extension: extname(name).toLowerCase(), item: null, batch: null,
+      }
+    }
+    if (!wanted) throw materialP01Error('material_selection_required', '缺少材料 ID', 400)
+    const matches = materialP01Batches(caseId, input.batchId).filter(({ item }) =>
+      item.itemId === wanted || item.materialId === wanted || item.materialFid === wanted)
+    if (matches.length > 1 && !input.batchId) throw materialP01Error('material_ambiguous', '材料编号不唯一，请指定批次', 409)
+    if (matches.length) {
+      const { batch, item, path } = matches[0]
+      if (!existsSync(path)) throw materialP01Error('material_not_found', '找不到材料原件', 404)
+      const bytes = readFileSync(path)
+      const full = createHash('sha256').update(bytes).digest('hex')
+      const short = revisionKey(bytes)
+      const canonical = typeof item.version === 'string' && item.version ? item.version : full
+      if (revisionParam && ![canonical, item.version, full, short].includes(revisionParam)) {
+        throw materialP01Error('material_revision_stale', '材料版本已变化，请重新选择', 409)
+      }
+      const name = item.fileName || basename(path)
+      return {
+        caseId, batchId: batch.batchId, item, batch, path, bytes, name,
+        extension: extname(name).toLowerCase(), materialId: item.itemId,
+        revision: canonical, fullSha256: full, revision16: short,
+      }
+    }
+    // P01-W03 作业清单兜底：workspace-data/material-jobs/cases/<hex>.json 的 materials[fid]。
+    const manifestFile = join(dataDir, 'workspace-data', 'material-jobs', 'cases', Buffer.from(caseId, 'utf8').toString('hex') + '.json')
+    if (existsSync(manifestFile)) {
+      try {
+        const manifest = JSON.parse(readFileSync(manifestFile, 'utf8'))
+        const row = manifest.materials?.[wanted]
+        if (row?.path && manifest.caseRoot) {
+          const file = resolveInside(manifest.caseRoot, row.path)
+          if (existsSync(file)) {
+            const bytes = readFileSync(file)
+            const full = createHash('sha256').update(bytes).digest('hex')
+            const short = revisionKey(bytes)
+            const canonical = row.revision || short
+            if (revisionParam && revisionParam !== canonical && revisionParam !== short && revisionParam !== full) {
+              throw materialP01Error('material_revision_stale', '材料版本已变化，请重新选择', 409)
+            }
+            return {
+              caseId, materialId: wanted, path: file, bytes, name: row.name || basename(file),
+              extension: extname(row.name || file).toLowerCase(), revision: canonical,
+              fullSha256: full, revision16: short, item: null, batch: null,
+            }
+          }
+        }
+      } catch (error) { if (error?.code === 'material_revision_stale') throw error }
+    }
+    throw materialP01Error('material_not_found', '找不到本案该材料', 404)
+  }
+  const materialP01Security = async (body = {}) => {
+    const caseId = body.caseId
+    if (typeof caseId !== 'string' || !caseId) throw materialP01Error('material_case_required', '缺少案件 id', 400)
+    readWorkspacePath(caseId)
+    const items = []
+    for (const { batch, item, path } of materialP01Batches(caseId, body.batchId)) {
+      let sourceEncrypted = false
+      let resultEncrypted = false
+      let status = 'ready'
+      let reason = null
+      let previewable = true
+      if (!existsSync(path)) {
+        status = 'failed'; reason = 'file_missing'; previewable = false
+      } else {
+        try {
+          const bytes = readFileSync(path)
+          const probe = await probeEncryption(bytes, extname(item.fileName || '').toLowerCase())
+          if (item.derivedFrom || item.operation === 'pdf-decrypt') {
+            sourceEncrypted = true
+            resultEncrypted = probe.state === 'locked' || probe.state === 'unsupported'
+            if (probe.state === 'none') status = 'ready'
+            else if (probe.state === 'locked') { status = 'locked'; reason = probe.reason; previewable = false }
+            else { status = 'failed'; reason = probe.reason || probe.state; previewable = false }
+          } else if (probe.state === 'none') {
+            status = 'ready'
+          } else if (probe.state === 'locked') {
+            sourceEncrypted = true
+            status = probe.reason === 'owner-only' ? 'needsPassword' : 'locked'
+            reason = probe.reason
+            previewable = false
+          } else if (probe.state === 'unsupported') {
+            sourceEncrypted = true; status = 'failed'; reason = probe.reason || 'unsupported'; previewable = false
+          } else if (probe.state === 'error') {
+            status = 'failed'; reason = probe.reason || 'unreadable'; previewable = false
+          } else {
+            sourceEncrypted = true; status = 'needsPassword'; reason = probe.reason || 'unknown'; previewable = false
+          }
+        } catch (error) {
+          status = 'failed'; reason = error?.code || 'probe_failed'; previewable = false
+        }
+      }
+      items.push({
+        id: item.itemId, materialId: item.itemId, fid: item.itemId, batchId: batch.batchId,
+        name: item.fileName, fileName: item.fileName, revision: item.version || null,
+        sourceRevision: item.sourceRevision || null, derivedFrom: item.derivedFrom || null,
+        operation: item.operation || null,
+        sourceEncrypted, resultEncrypted, status, reason, previewable,
+        locked: status === 'locked' || status === 'needsPassword',
+        needsPassword: status === 'needsPassword',
+        pageCount: item.pageCount ?? item.page_count ?? null,
+      })
+    }
+    const counts = { total: items.length, locked: 0, needsPassword: 0, ready: 0, failed: 0 }
+    for (const item of items) counts[item.status] += 1
+    return { items, counts }
+  }
+  apiRoute('/materials/security', ['GET', 'POST'], materialP01Route(async (request) => {
+    const body = request.method === 'POST' ? ((await request.json()) ?? {}) : Object.fromEntries(new URL(request.url).searchParams)
+    return json({ ok: true, ...await materialP01Security(body) })
+  }))
+  apiRoute('/materials/unlock', ['POST'], materialP01Route(async (request) => {
+    const body = (await request.json()) ?? {}
+    if (typeof body.caseId !== 'string' || !body.caseId) throw materialP01Error('material_case_required', '缺少案件 id', 400)
+    readWorkspacePath(body.caseId)
+    const headerCookie = new Headers(ctx.connection.requestHeaders?.() ?? {}).get('cookie') || request.headers.get('cookie')
+    const actor = headerCookie ? createHash('sha256').update(headerCookie).digest('hex') : 'local_single_user'
+    const requestId = typeof body.requestId === 'string' && /^[A-Za-z0-9_-]{8,100}$/.test(body.requestId)
+      ? body.requestId : ('unlock-' + randomUUID())
+    const single = !Array.isArray(body.files)
+    const rawFiles = single
+      ? [{ itemId: body.fid || body.materialId || body.materialFid, sourceRevision: body.sourceRevision ?? body.revision, ...(body.password !== undefined ? { passwords: [body.password] } : {}) }]
+      : body.files
+    if (!Array.isArray(rawFiles) || !rawFiles.length) throw materialP01Error('material_request_invalid', '请核对批次与密码输入', 400)
+    const resolvedFiles = []
+    const resolveFailures = []
+    for (const file of rawFiles) {
+      const want = file?.itemId || file?.materialFid || file?.fid || file?.materialId
+      try {
+        const match = materialP01Resolve({
+          caseId: body.caseId, batchId: file?.batchId ?? body.batchId, materialId: want,
+          revision: file?.sourceRevision ?? file?.revision,
+        })
+        if (!match.item) throw materialP01Error('material_not_found', '解锁仅支持已登记批次材料', 404)
+        resolvedFiles.push({
+          ...file,
+          batchId: file?.batchId ?? body.batchId ?? match.batchId,
+          itemId: match.item.itemId,
+          sourceRevision: file?.sourceRevision ?? match.revision,
+        })
+      } catch (error) {
+        resolveFailures.push({ itemId: want ?? null, status: 'failed', error: error?.code || 'material_not_found' })
+      }
+    }
+    const result = resolvedFiles.length
+      ? await batches.decrypt({
+        requestId, files: resolvedFiles, passwords: Array.isArray(body.passwords) ? body.passwords : [],
+        confirmSignature: body.confirmSignature === true,
+      }, actor, request)
+      : { status: 'completed', results: [], locked: 0, unlocked: 0, failed: 0, pendingOcr: 0 }
+    if (resolveFailures.length) {
+      const rows = [...result.results, ...resolveFailures]
+      return json({
+        ok: true, ...result, results: rows,
+        failed: rows.filter((row) => row.status === 'failed' || row.status === 'locked').length ||
+          result.failed,
+      })
+    }
+    const safe = {
+      status: result.status, locked: result.locked, unlocked: result.unlocked,
+      failed: result.failed, pendingOcr: result.pendingOcr, results: result.results,
+    }
+    if (single) safe.derivedFid = result.results?.[0]?.fid ?? null
+    return json({ ok: true, ...safe })
+  }))
+  apiRoute('/materials/pages', ['GET'], materialP01Route(async (request) => {
+    const url = new URL(request.url)
+    const q = Object.fromEntries(url.searchParams)
+    if (q.password !== undefined) throw materialP01Error('material_password_query_forbidden', '口令不得放入 URL 查询参数', 400)
+    const resolved = materialP01Resolve({
+      caseId: q.caseId, batchId: q.batchId, materialId: q.materialId || q.fid || q.resourceId,
+      revision: q.revision, path: q.path, relativePath: q.relativePath,
+    })
+    const page = q.page === undefined ? 1 : Number(q.page)
+    if (!Number.isSafeInteger(page) || page < 1) throw materialP01Error('material_page_invalid', '页码必须是从 1 开始的整数')
+    const dpi = q.dpi === undefined ? 150 : Number(q.dpi)
+    const width = q.width === undefined || q.width === '' ? null : Number(q.width)
+    if (!resolved.item || !resolved.item.derivedFrom) {
+      const probe = await probeEncryption(resolved.bytes, resolved.extension)
+      if (probe.state === 'locked') {
+        const error = materialP01Error('render_page_password_required', 'PDF 已加密，请先解锁副本后阅读', 409)
+        error.needsPassword = true
+        error.revision = resolved.revision
+        throw error
+      }
+    }
+    let result
+    try {
+      result = await pageRenderer.renderPage({
+        materialId: resolved.materialId, revision: resolved.revision, page, dpi, width,
+        signal: request.signal,
+        source: { path: resolved.path, name: resolved.name, extension: resolved.extension, materialId: resolved.materialId, revision: resolved.revision },
+      })
+    } catch (error) {
+      if (error?.code === 'render_page_out_of_range') { error.status = 422 }
+      else if (error?.code === 'render_page_unavailable') { error.status = 503 }
+      else if (error?.code === 'render_page_password_required' || error?.code === 'render_page_password_invalid') {
+        error.status = 409; error.needsPassword = true
+      } else if (error?.code === 'render_page_page_invalid') { error.code = 'material_page_invalid'; error.status = 422 }
+      throw error
+    }
+    const etag = `"${result.cacheKey}"`
+    const ifNoneMatch = request.headers.get('if-none-match')
+    const queryMatch = q.ifNoneMatch && (`"${String(q.ifNoneMatch).replace(/^"|"$/g, '')}"` === etag)
+    if (q.encoding === 'base64') {
+      if (ifNoneMatch === etag || queryMatch) {
+        return json({ ok: true, notModified: true, status: 304, etag: result.cacheKey, cached: true, page, revision: resolved.revision })
+      }
+      return json({
+        ok: true, notModified: false, etag: result.cacheKey, mediaType: 'image/png',
+        dataBase64: result._buffer.toString('base64'), widthPx: result.widthPx, heightPx: result.heightPx,
+        page, dpi: result.dpi, width: result.width, cached: result.cached, revision: resolved.revision,
+      })
+    }
+    if (ifNoneMatch === etag || queryMatch) {
+      return new Response(null, { status: 304, headers: { etag, 'cache-control': 'private, max-age=300' } })
+    }
+    return new Response(result._buffer, {
+      status: 200,
+      headers: {
+        'content-type': 'image/png', 'cache-control': 'private, max-age=300', etag,
+        'x-material-cache': result.cached ? 'hit' : 'miss', 'x-material-revision': resolved.revision,
+        'x-material-page': String(page),
+      },
+    })
+  }))
+  apiRoute('/materials/thumbnail', ['GET'], materialP01Route(async (request) => {
+    const url = new URL(request.url)
+    const q = Object.fromEntries(url.searchParams)
+    const resolved = materialP01Resolve({
+      caseId: q.caseId, batchId: q.batchId, materialId: q.materialId || q.fid || q.resourceId,
+      revision: q.revision, path: q.path, relativePath: q.relativePath,
+    })
+    const page = q.page === undefined ? 1 : Number(q.page)
+    if (!Number.isSafeInteger(page) || page < 1) throw materialP01Error('material_thumbnail_page_invalid', '缩略图页码必须是从 1 开始的整数')
+    const width = clampThumbnailWidth(q.width)
+    let result
+    try {
+      result = await workspaceResources.getResourceThumbnail({
+        resourceId: resolved.materialId, revision: resolved.revision, page, width,
+        signal: request.signal, resource: resolved,
+        authorize: async () => { readWorkspacePath(resolved.caseId); return true },
+        render: async ({ output, page: renderPage, width: renderWidth, signal, resource }) => {
+          if (!/\.(pdf|png|jpe?g|webp|gif|bmp|tiff?)$/.test(resource.extension || '')) {
+            throw materialP01Error('THUMBNAIL_UNSUPPORTED', '该附件不是 PDF 或图片，无法生成预览图', 422)
+          }
+          return renderThumbnailWithWorker({ sourcePath: resource.path, output, page: renderPage, width: renderWidth, signal })
+        },
+      })
+    } catch (error) {
+      if (error && typeof error === 'object') error.previewable = false
+      throw error
+    }
+    const etag = `"${result.etag}"`
+    const ifNoneMatch = request.headers.get('if-none-match')
+    const queryMatch = q.ifNoneMatch && (`"${String(q.ifNoneMatch).replace(/^"|"$/g, '')}"` === etag)
+    if (q.encoding === 'base64') {
+      if (ifNoneMatch === etag || queryMatch) {
+        return json({ ok: true, notModified: true, status: 304, etag: result.etag, cached: true, revision: resolved.revision })
+      }
+      return json({
+        ok: true, notModified: false, etag: result.etag, mediaType: 'image/jpeg',
+        dataBase64: result.bytes.toString('base64'), widthPx: result.widthPx, heightPx: result.heightPx,
+        page, width, cached: result.cached, revision: resolved.revision,
+      })
+    }
+    if (ifNoneMatch === etag || queryMatch) {
+      return new Response(null, { status: 304, headers: { etag, 'cache-control': 'private, max-age=300' } })
+    }
+    return new Response(result.bytes, {
+      status: 200,
+      headers: {
+        'content-type': 'image/jpeg', 'cache-control': 'private, max-age=300', etag,
+        'x-material-cache': result.cached ? 'hit' : 'miss', 'x-material-revision': resolved.revision,
+      },
+    })
+  }))
+  apiRoute('/materials/checkpoint', ['GET', 'POST'], materialP01Route(async (request) => {
+    if (request.method === 'GET') {
+      const q = Object.fromEntries(new URL(request.url).searchParams)
+      if (q.caseId) readWorkspacePath(q.caseId)
+      const result = workspaceResources.getCheckpoint({
+        threadId: q.threadId ?? q.thread_id, turnId: q.turnId ?? q.turn_id,
+        materialId: q.materialId ?? q.material_id, revision: q.revision,
+      })
+      return json({ ok: true, ...result })
+    }
+    const body = (await request.json()) ?? {}
+    if (body.caseId) readWorkspacePath(body.caseId)
+    const result = workspaceResources.saveCheckpoint({
+      threadId: body.threadId ?? body.thread_id, turnId: body.turnId ?? body.turn_id,
+      materialId: body.materialId ?? body.material_id, revision: body.revision,
+      pageTo: body.pageTo ?? body.page_to, donePages: body.donePages ?? body.done_pages,
+      cancelled: body.cancelled === true, paused: body.paused === true, state: body.state,
+    })
+    return json({ ok: true, ...result, caseId: body.caseId ?? null })
+  }))
+  apiRoute('/materials/blocks', ['GET', 'POST'], materialP01Route(async (request) => {
+    if (request.method === 'POST') {
+      const body = (await request.json()) ?? {}
+      if (typeof body.caseId !== 'string' || !body.caseId) throw materialP01Error('material_case_required', '缺少案件 id', 400)
+      readWorkspacePath(body.caseId)
+      let fid = body.materialId || body.fid || body.fileId
+      let revision = body.revision
+      if (fid && body.allowUnregistered !== true) {
+        const resolved = materialP01Resolve({
+          caseId: body.caseId, batchId: body.batchId, materialId: fid, revision: body.revision,
+        })
+        fid = resolved.materialId
+        revision = resolved.revision
+      }
+      if (typeof fid !== 'string' || !fid) throw materialP01Error('material_block_invalid', '缺少材料 FID')
+      if (typeof revision !== 'string' || !revision) throw materialP01Error('material_block_invalid', '缺少材料版本 revision')
+      const result = materialIndex.upsertBlocks({ ...body, caseId: body.caseId, fid, revision })
+      return json({ ok: true, ...result })
+    }
+    const q = Object.fromEntries(new URL(request.url).searchParams)
+    if (typeof q.caseId !== 'string' || !q.caseId) throw materialP01Error('material_case_required', '缺少案件 id', 400)
+    readWorkspacePath(q.caseId)
+    if (q.context) {
+      const result = materialIndex.getBlockWithContext({
+        caseId: q.caseId, blockId: q.context, before: q.before, after: q.after,
+        maxChars: q.maxChars, revision: q.revision,
+      })
+      return json({ ok: true, mode: 'context', ...result })
+    }
+    if (q.ids) {
+      const ids = q.ids.split(',').map((id) => id.trim()).filter(Boolean)
+      const blocks = materialIndex.getBlocksByIds({ caseId: q.caseId, ids, revision: q.revision })
+      return json({ ok: true, mode: 'ids', blocks, fts: materialIndex.fts })
+    }
+    if (q.search !== undefined) {
+      const results = materialIndex.searchCase({
+        caseId: q.caseId, query: q.search, fid: q.fid || q.file, revision: q.revision,
+        pageFrom: q.pageFrom, pageTo: q.pageTo, limit: q.limit,
+      })
+      return json({
+        ok: true, mode: 'search', results, fts: materialIndex.fts,
+        ...(materialIndex.warning ? { warning: materialIndex.warning } : {}),
+      })
+    }
+    if (q.file || q.fid) {
+      const blocks = materialIndex.getBlocksByFile({
+        caseId: q.caseId, fid: q.file || q.fid, revision: q.revision,
+        pageFrom: q.pageFrom, pageTo: q.pageTo, limit: q.limit, ocrVersion: q.ocrVersion,
+      })
+      return json({
+        ok: true, mode: 'file', blocks, fts: materialIndex.fts,
+        ...(materialIndex.warning ? { warning: materialIndex.warning } : {}),
+      })
+    }
+    throw materialP01Error('material_block_query_invalid', '请指定 file/ids/context/search 查询参数', 400)
+  }))
+  const p01LocalOcrAvailable = () => {
+    const runtime = officeRuntime()
+    return existsSync(runtime.python) && existsSync(join(runtime.office, 'tesseract', 'tesseract.exe'))
+  }
+  let p01ImageProcessableCache = null
+  const p01ImageProcessable = () => {
+    if (p01ImageProcessableCache !== null) return p01ImageProcessableCache
+    const runtime = officeRuntime()
+    if (!existsSync(runtime.python)) { p01ImageProcessableCache = false; return false }
+    try {
+      const probe = spawnSync(runtime.python, ['-I', '-B', '-X', 'utf8', '-c', 'import PIL, pypdfium2'], { windowsHide: true, timeout: 10000 })
+      p01ImageProcessableCache = probe.status === 0
+    } catch { p01ImageProcessableCache = false }
+    return p01ImageProcessableCache
+  }
+  const p01RenderVisionImage = async ({ source, page, dpi, signal }) => {
+    if (!source?.path) throw materialP01Error('material_vision_invalid', '缺少原件路径', 400)
+    const extension = (source.extension || '').toLowerCase()
+    if (['.png', '.jpg', '.jpeg', '.webp', '.bmp', '.gif', '.tif', '.tiff'].includes(extension)) {
+      const bytes = readFileSync(source.path)
+      const mime = extension === '.png' ? 'image/png' : extension === '.webp' ? 'image/webp'
+        : extension === '.gif' ? 'image/gif' : extension === '.bmp' ? 'image/bmp' : 'image/jpeg'
+      return { image: bytes.toString('base64'), mime }
+    }
+    let image
+    await runOcrWorker({ mode: 'ocr_pages', source: source.path, engine: 'render', pages: [page], dpi },
+      { signal, onPage: (row) => { if (row.page && row.image) image = row.image } })
+    if (!image) throw materialP01Error('vision_render_failed', '页图渲染失败', 502)
+    return { image, mime: 'image/png' }
+  }
+  const p01LocalOcrPage = async ({ source, page, signal }) => {
+    if (!source?.path) throw materialP01Error('material_vision_invalid', '缺少原件路径', 400)
+    const extension = (source.extension || '').toLowerCase()
+    const bytes = readFileSync(source.path)
+    if (['.png', '.jpg', '.jpeg', '.webp', '.bmp', '.tif', '.tiff'].includes(extension)) {
+      const value = await recognizeImageDocument(bytes, { signal }, extension)
+      return { text: value.text ?? '', engine: value.engine ?? 'local', truncated: false }
+    }
+    const pages = await pdfPageRecognizer(bytes, { signal })([page], signal)
+    const row = pages.find((item) => item.page === page)
+    return { text: row?.text ?? '', engine: row?.engine ?? 'local', truncated: false }
+  }
+  const visionService = createVisionTranscriptionService({
+    dataDir,
+    vision: config.video?.vision,
+    authorizeExternal: ({ provider }) => ctx.connection.assertOutbound(provider),
+    fetchExternal(url, init, local) {
+      const host = new URL(url).hostname
+      ctx.connection.assertOutbound(host)
+      if (local && ['127.0.0.1', '[::1]', 'localhost'].includes(host)) return fetch(url, init)
+      return guardedFetch(url, init)
+    },
+    renderImage: p01RenderVisionImage,
+    localOcr: p01LocalOcrPage,
+    localOcrAvailable: p01LocalOcrAvailable,
+    imageProcessable: p01ImageProcessable,
+    timeoutMs: 30000,
+  })
+  apiRoute('/materials/vision-transcribe', ['GET', 'POST'], materialP01Route(async (request) => {
+    if (request.method === 'GET') {
+      const q = Object.fromEntries(new URL(request.url).searchParams)
+      if (q.caseId) readWorkspacePath(q.caseId)
+      const readiness = await visionService.readiness()
+      return json({ ok: true, readiness, ...readiness })
+    }
+    const body = (await request.json()) ?? {}
+    if (body.action === 'readiness') {
+      const readiness = await visionService.readiness()
+      return json({ ok: true, readiness, ...readiness })
+    }
+    const resolved = materialP01Resolve({
+      caseId: body.caseId, batchId: body.batchId,
+      materialId: body.materialId || body.fid || body.materialFid,
+      revision: body.revision, path: body.path, relativePath: body.relativePath,
+    })
+    const page = body.page === undefined ? 1 : Number(body.page)
+    if (!Number.isSafeInteger(page) || page < 1) throw materialP01Error('material_vision_invalid', '页码必须是从 1 开始的整数')
+    const result = await visionService.transcribe({
+      materialId: resolved.materialId, revision: resolved.revision, page,
+      dpi: body.dpi ?? 150, prompt: body.prompt, allowExternal: body.allowExternal === true,
+      timeoutMs: body.timeoutMs, signal: request.signal,
+      source: { path: resolved.path, name: resolved.name, extension: resolved.extension, materialId: resolved.materialId, revision: resolved.revision },
+    })
+    return json({
+      ok: true, ...result, materialId: resolved.materialId,
+      revision: resolved.revision, page,
+    })
+  }))
   // ── P05-W21 网络检索（A0995 预算+隐私面 / A1247 provider 注册+限流面）：
   // web_search = provider 面（web-search.js：Brave/Tavily 闭集、keychain 密钥、
   // 滑窗限流）；web_research/read_webpage = 预算+隐私面（web-research.mjs：回合

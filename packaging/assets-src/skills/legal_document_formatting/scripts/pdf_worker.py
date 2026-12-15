@@ -36,6 +36,7 @@ no longer an execution channel.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import io
 import html
@@ -1248,6 +1249,118 @@ def preview_png(path, page):
         return base64.b64encode(stream.getvalue()).decode("ascii")
 
 
+# P01-W04/A0654：从 element-templatesHybridSystem attachment_thumbnail_service.py 移植
+# clamp_width / thumbnail_cache_key / build_attachment_thumbnail / _fit_size 语义
+# （MIT，见 PROVENANCE.md P01-W04 节）；PDF 用随包 pypdfium2 渲染目标页、位图取首帧，
+# 等比缩放到目标宽度并按像素预算限高（超长图不拉伸），坏/空/加密具名不可预览，
+# 只写派生 JPEG，原件字节不变。
+THUMBNAIL_DEFAULT_WIDTH = 320
+THUMBNAIL_MIN_WIDTH = 64
+THUMBNAIL_MAX_WIDTH = 640
+THUMBNAIL_MAX_PIXELS = 320 * 4000
+THUMBNAIL_QUALITY = 82
+THUMBNAIL_MIN_ZOOM = 0.12
+THUMBNAIL_MAX_ZOOM = 4.0
+THUMBNAIL_IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".tif", ".tiff")
+
+
+def clamp_thumbnail_width(width: int) -> int:
+    return max(THUMBNAIL_MIN_WIDTH, min(THUMBNAIL_MAX_WIDTH, int(width)))
+
+
+def thumbnail_cache_key(resource_id: str, revision: str, page: int, width: int) -> str:
+    raw = "|".join([str(resource_id), str(revision), str(int(page)), str(clamp_thumbnail_width(width))])
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:32]
+
+
+def _thumbnail_fit_size(image, width: int):
+    from PIL import Image
+    target_w = min(int(width), int(image.width)) or 1
+    target_h = max(1, round(image.height * target_w / max(1, image.width)))
+    if target_w * target_h > THUMBNAIL_MAX_PIXELS:
+        target_h = max(1, THUMBNAIL_MAX_PIXELS // target_w)
+    if (target_w, target_h) == (image.width, image.height):
+        return image
+    resample = getattr(Image, "Resampling", Image).LANCZOS
+    return image.resize((target_w, target_h), resample)
+
+
+def build_attachment_thumbnail(source, *, page: int = 1, width: int = THUMBNAIL_DEFAULT_WIDTH):
+    """PDF 指定页或位图首帧 -> 目标宽度 JPEG 字节（不拉伸、原件只读）。"""
+    from PIL import Image
+    path = Path(source)
+    data = path.read_bytes()
+    require_pdf(bool(data), "THUMBNAIL_RENDER_FAILED")
+    if data[:5] == b"%PDF-":
+        # 加密 PDF 不尝试解密、不出空图：先探测加密状态。
+        try:
+            from pypdf import PdfReader
+            if PdfReader(io.BytesIO(data)).is_encrypted:
+                raise PdfFailure("THUMBNAIL_ENCRYPTED")
+        except PdfFailure:
+            raise
+        except Exception:
+            pass
+        try:
+            import pypdfium2 as pdfium
+            with pdfium.PdfDocument(data) as pdf:
+                total = int(len(pdf))
+                require_pdf(total > 0, "THUMBNAIL_RENDER_FAILED")
+                require_pdf(1 <= int(page) <= total, "THUMBNAIL_PAGE_OUT_OF_RANGE")
+                with contextlib.closing(pdf[int(page) - 1]) as handle:
+                    width_pts, height_pts = handle.get_size()
+                    require_pdf(width_pts > 0 and height_pts > 0, "THUMBNAIL_RENDER_FAILED")
+                    zoom = max(THUMBNAIL_MIN_ZOOM, min(THUMBNAIL_MAX_ZOOM, float(width) / float(width_pts)))
+                    with contextlib.closing(handle.render(scale=zoom, draw_annots=False)) as bitmap:
+                        image = bitmap.to_pil().convert("RGB")
+        except PdfFailure:
+            raise
+        except Exception:
+            raise PdfFailure("THUMBNAIL_RENDER_FAILED")
+    else:
+        suffix = path.suffix.lower()
+        try:
+            with Image.open(io.BytesIO(data)) as opened:
+                opened.seek(0)
+                opened.load()
+                image = opened.convert("RGB")
+        except Exception:
+            raise PdfFailure("THUMBNAIL_RENDER_FAILED" if suffix in (".pdf", *THUMBNAIL_IMAGE_SUFFIXES) else "THUMBNAIL_UNSUPPORTED")
+    target = _thumbnail_fit_size(image, width)
+    stream = io.BytesIO()
+    target.save(stream, format="JPEG", quality=THUMBNAIL_QUALITY, optimize=True)
+    return stream.getvalue(), int(target.width), int(target.height)
+
+
+def cmd_thumbnail(args):
+    """request.mode:'thumbnail' 分支：stdin JSON {mode:'thumbnail',page,width} -> JPEG。"""
+    import logging
+    logging.disable(logging.CRITICAL)
+    sys.stdout.reconfigure(encoding="utf-8")
+    try:
+        data = {} if sys.stdin.isatty() else json.loads(sys.stdin.buffer.read() or b"{}")
+        require_pdf(data.get("mode") in (None, "thumbnail"), "THUMBNAIL_INVALID_ARGUMENT")
+        page = data.get("page", 1)
+        width = data.get("width", THUMBNAIL_DEFAULT_WIDTH)
+        require_pdf(type(page) is int and page >= 1, "THUMBNAIL_PAGE_INVALID")
+        require_pdf(isinstance(width, (int, float)) and not isinstance(width, bool) and width > 0, "THUMBNAIL_WIDTH_INVALID")
+        safe_width = clamp_thumbnail_width(int(width))
+        require_pdf(bool(getattr(args, "input", None) and getattr(args, "output", None)), "THUMBNAIL_INVALID_ARGUMENT")
+        source, output = Path(args.input), Path(args.output)
+        require_pdf(source.is_file(), "THUMBNAIL_RENDER_FAILED")
+        require_pdf(output.parent.is_dir() and not output.exists(), "THUMBNAIL_OUTPUT_INVALID")
+        payload, out_w, out_h = build_attachment_thumbnail(source, page=page, width=safe_width)
+        temporary = output.with_name(output.name + ".tmp")
+        temporary.write_bytes(payload)
+        os.replace(str(temporary), str(output))
+        emit(dict(ok=True, mode="thumbnail", page=page, width=out_w, height=out_h,
+                  requestedWidth=safe_width, bytes=len(payload), mediaType="image/jpeg"))
+    except PdfFailure as exc:
+        emit(dict(ok=False, error=dict(code=str(exc))), 1)
+    except Exception:
+        emit(dict(ok=False, error=dict(code="THUMBNAIL_RENDER_FAILED")), 1)
+
+
 
 def cmd_cert_crop(sources, data, target):
     from math import isfinite, hypot
@@ -1724,6 +1837,11 @@ def main() -> None:
     refresh.add_argument("--input", required=True)
     refresh.add_argument("--output", required=True)
     refresh.set_defaults(func=cmd_refresh_toc)
+    # P01-W04/A0654：附件首页缩略图（request.mode:'thumbnail'，stdin JSON 给 page/width）。
+    thumbnail = sub.add_parser("thumbnail")
+    thumbnail.add_argument("--input", required=True)
+    thumbnail.add_argument("--output", required=True)
+    thumbnail.set_defaults(func=cmd_thumbnail)
     for operation in ("archive-ready","archive","form-apply","watermark","seal","inspect","decrypt","form-inspect","form-fill","images-to-pdf","merge","split","rotate","preview","overlay","compress","merge-supplement","cert-crop"):
         pdf = sub.add_parser(operation)
         pdf.add_argument("--input", action="append", required=operation!="merge-supplement")

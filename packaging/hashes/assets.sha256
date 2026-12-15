@@ -1,7 +1,7 @@
 # assets-src 正本哈希基线（issue #6 批1-01 资产正本化；sha256sum 格式，仓库根 `sha256sum -c` 可验）
 # 正本=packaging/assets-src（git 管辖）；排除 __pycache__/.pyc；单文件上限 50MB（>52428800B 拒收）
 # 公共脱敏运行依赖=vendor/anonymizer-runtime（离线stage缓存；来源与版本见packaging/anonymizer-runtime-lock.json，保留各原许可）；NER/OCR私有模型不入册不随包
-# 12022 files, 1012418561 bytes
+# 12022 files, 1012424419 bytes
 51510a6e63c59a35d8a47fbaebdfb01bcc39c4ec7c8fc914f8839e9f2428c838  packaging/assets-src/anonymizer-runtime/dsh-bundle/SOURCE.md
 7992a39d6cde5e050eb78461a8bf9ad986175a94826e835c110b3967290bd249  packaging/assets-src/anonymizer-runtime/dsh-bundle/client/client.js
 6128720f70e860f58550266318ba9ce5f46b282de6fe9adaa78b78cd0592857c  packaging/assets-src/anonymizer-runtime/dsh-bundle/cordis.patch.yml
@@ -10786,7 +10786,7 @@ faf6774e82650c30bbada86641cdc32bf6f7f2109cb8881c7974c269ab1e75e6  packaging/asse
 91ae58f435c51c83d08ed2970f99502b514f67b5f99c3b9be1b0d1eb7fa98048  packaging/assets-src/skills/legal_document_formatting/scripts/macros/LICENSE.txt
 884526c495a9a97726eabbee3a69088479498fedbc3985c3813f431f4d9b3639  packaging/assets-src/skills/legal_document_formatting/scripts/macros/Module1.xba
 19a284d8057d3a346acc893f55e1220889eaff0aa048d1c6a2054aee79f5bcf5  packaging/assets-src/skills/legal_document_formatting/scripts/pdf-bridge.mjs
-bcfdba5491781dd2b9e140ff6e20fdbce9185ee8d6357a698cac081c6709f617  packaging/assets-src/skills/legal_document_formatting/scripts/pdf_worker.py
+70beb9d2b5ec2e2f553780302193cdc1aa46c9cbb2ae1da926db7ee062fd86d1  packaging/assets-src/skills/legal_document_formatting/scripts/pdf_worker.py
 456b7552307dd04f238d8af1a7a4b90134f717e2a11f20ffb622449557d391d2  packaging/assets-src/skills/legal_document_formatting/scripts/pptx_worker.py
 64b919e4e07705058a2d055e8be9500e5b83bd26240f8b56480f7724917fd708  packaging/assets-src/skills/legal_document_formatting/scripts/reference_profile_worker.py
 45bdf3f063876b378d6b71a69aea0c37d50b63bde1129d342e8cd3a7e61965d5  packaging/assets-src/skills/legal_document_formatting/scripts/skill_runner.py

@@ -11475,6 +11475,497 @@ function ElectronicMaterialsPreview({ navigationTarget }) {
     active && h22(DataViewer, { key: active.id, sourceId: active.id, caseId: active.caseId })
   );
 }
+var p01Prefix = "/v1/dsh/plugin-api/api/juscite-workspace";
+async function p01Request(path, body) {
+  const response = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(
+    p01Prefix + path,
+    body === void 0 ? "GET" : "POST",
+    body === void 0 ? void 0 : JSON.stringify(body)
+  );
+  let value;
+  try {
+    value = JSON.parse(response.body);
+  } catch {
+    value = {};
+  }
+  if (!response.ok || value.ok === false) {
+    throw Object.assign(new Error(value.message || value.error || "\u6750\u6599\u8BF7\u6C42\u672A\u5B8C\u6210\uFF08" + response.status + "\uFF09"), {
+      code: value.code,
+      status: response.status,
+      payload: value
+    });
+  }
+  return value;
+}
+var p01StatusText = { ready: "\u53EF\u8BFB", locked: "\u5DF2\u52A0\u5BC6\uFF08\u9700\u53E3\u4EE4\uFF09", needsPassword: "\u4EC5\u9650 owner \u53E3\u4EE4\u89E3\u9501\uFF08needsPassword\uFF09", failed: "\u5931\u8D25" };
+function P01Snippet({ text }) {
+  const parts = String(text || "").split(/(<mark>|<\/mark>)/);
+  let inside = false;
+  return h22("span", null, parts.map((part, index) => {
+    if (part === "<mark>") {
+      inside = true;
+      return null;
+    }
+    if (part === "</mark>") {
+      inside = false;
+      return null;
+    }
+    return h22(inside ? "mark" : "span", { key: index }, part);
+  }));
+}
+function MaterialReaderPanel(props = {}) {
+  const [caseId, setCaseId] = useState25(props.navigationTarget?.caseId || "");
+  const [items, setItems] = useState25([]), [counts, setCounts] = useState25(null);
+  const [error, setError] = useState25(""), [notice, setNotice] = useState25(""), [busy, setBusy] = useState25(false);
+  const [activeItem, setActiveItem] = useState25(null), [readerPage, setReaderPage] = useState25(1);
+  const [dpi, setDpi] = useState25(150), [zoomWidth, setZoomWidth] = useState25("");
+  const [pageImage, setPageImage] = useState25(null), [readerError, setReaderError] = useState25(""), [highlight, setHighlight] = useState25(null);
+  const [blockQuery, setBlockQuery] = useState25(""), [blockResult, setBlockResult] = useState25(null), [blockError, setBlockError] = useState25("");
+  const [passwords, setPasswords] = useState25({}), [sharedPassword, setSharedPassword] = useState25("");
+  const [selectedUnlock, setSelectedUnlock] = useState25([]), [unlockResults, setUnlockResults] = useState25([]), [lastUnlocked, setLastUnlocked] = useState25(null);
+  const [thumbs, setThumbs] = useState25({}), [thumbsLoading, setThumbsLoading] = useState25({});
+  const [visionReadiness, setVisionReadiness] = useState25(null), [visionResult, setVisionResult] = useState25(null), [visionError, setVisionError] = useState25("");
+  const [allowExternalVision, setAllowExternalVision] = useState25(false);
+  const [pageTo, setPageTo] = useState25(10), [donePages, setDonePages] = useState25([]), [cpResult, setCpResult] = useState25(null);
+  const threadId = props.threadId || props.activeThreadId || "local-thread";
+  const [turnId] = useState25("turn-" + (props.activeThreadId || "local"));
+  const thumbEtags = useRef21({});
+  const recentRead = useRef21({});
+  useEffect24(() => {
+    const clear = () => setPasswords({});
+    window.addEventListener("beforeunload", clear);
+    return () => {
+      window.removeEventListener("beforeunload", clear);
+      recentRead.current = {};
+    };
+  }, []);
+  const loadSecurity = async (overrideCaseId) => {
+    const target = overrideCaseId ?? caseId;
+    if (!target) return;
+    setBusy(true);
+    setError("");
+    try {
+      const value = await p01Request("/materials/security?" + new URLSearchParams({ caseId: target }));
+      setItems(value.items || []);
+      setCounts(value.counts || null);
+    } catch (failure) {
+      setError(failure.code ? "[" + failure.code + "] " + failure.message : failure.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  useEffect24(() => {
+    if (caseId) void loadSecurity(caseId);
+  }, [caseId]);
+  useEffect24(() => {
+    if (activeItem) {
+      recentRead.current[activeItem.revision] = recentRead.current[activeItem.revision] || [];
+      setHighlight(null);
+    }
+  }, [activeItem?.id, activeItem?.revision]);
+  const loadThumbnail = async (item) => {
+    if (!caseId || !item?.id || !item?.revision) return;
+    setThumbsLoading((prev) => ({ ...prev, [item.id]: true }));
+    try {
+      const params = new URLSearchParams({ caseId, materialId: item.id, revision: item.revision, page: "1", width: "320", encoding: "base64" });
+      const etag = thumbEtags.current[item.id];
+      if (etag) params.set("ifNoneMatch", etag);
+      const value = await p01Request("/materials/thumbnail?" + params);
+      if (value.notModified) {
+        setThumbs((prev) => ({ ...prev, [item.id]: { ...prev[item.id], revalidated: true, error: "" } }));
+      } else {
+        thumbEtags.current[item.id] = value.etag;
+        setThumbs((prev) => ({ ...prev, [item.id]: {
+          url: "data:" + (value.mediaType || "image/jpeg") + ";base64," + value.dataBase64,
+          etag: value.etag,
+          widthPx: value.widthPx,
+          heightPx: value.heightPx,
+          error: ""
+        } }));
+      }
+    } catch (failure) {
+      setThumbs((prev) => ({ ...prev, [item.id]: { ...prev[item.id], error: failure.code || failure.message } }));
+    } finally {
+      setThumbsLoading((prev) => ({ ...prev, [item.id]: false }));
+    }
+  };
+  const loadPage = async (item, pageNumber, dpiValue = dpi, widthValue = zoomWidth) => {
+    if (!caseId || !item?.id) return;
+    setReaderError("");
+    setHighlight(null);
+    const params = new URLSearchParams({
+      caseId,
+      materialId: item.id,
+      revision: item.revision,
+      page: String(pageNumber),
+      dpi: String(dpiValue),
+      encoding: "base64"
+    });
+    if (widthValue) params.set("width", String(widthValue));
+    setBusy(true);
+    try {
+      const value = await p01Request("/materials/pages?" + params);
+      setPageImage({
+        url: "data:" + (value.mediaType || "image/png") + ";base64," + value.dataBase64,
+        widthPx: value.widthPx,
+        heightPx: value.heightPx,
+        page: value.page,
+        revision: value.revision,
+        cached: value.cached,
+        etag: value.etag
+      });
+      setReaderPage(value.page);
+      if (item.id) {
+        const list = recentRead.current[item.revision] || [];
+        if (!list.includes(value.page)) recentRead.current[item.revision] = [...list, value.page].sort((a, b) => a - b);
+        setDonePages(recentRead.current[item.revision]);
+      }
+    } catch (failure) {
+      setPageImage(null);
+      setReaderError(failure.code ? "[" + failure.code + "] " + failure.message : failure.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const openMaterial = async (item, pageNumber = 1) => {
+    setActiveItem(item);
+    setPageImage(null);
+    setReaderPage(pageNumber);
+    setBlockResult(null);
+    setBlockError("");
+    setVisionResult(null);
+    setVisionError("");
+    if (item.previewable !== false) await loadPage(item, pageNumber);
+    else setReaderError("[" + (item.reason || item.status) + "] " + (p01StatusText[item.status] || item.status));
+  };
+  const closeReader = () => {
+    setActiveItem(null);
+    setPageImage(null);
+    setHighlight(null);
+    setReaderError("");
+  };
+  const unlockSingle = async (item) => {
+    const password = passwords[item.id] || "";
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const value = await p01Request("/materials/unlock", {
+        caseId,
+        materialId: item.id,
+        revision: item.revision,
+        password,
+        requestId: "ui-single-" + Date.now().toString(36)
+      });
+      const row8 = value.results?.[0];
+      setNotice(row8?.status === "unlocked" ? "\u5DF2\u89E3\u9501\u4E3A\u53EF\u5199 PDF \u526F\u672C\uFF0C\u53EF\u5728\u9605\u8BFB\u5668\u6253\u5F00\u3002" : "\u89E3\u9501\u672A\u5B8C\u6210\uFF1A" + (row8?.error || row8?.status || "locked"));
+      setPasswords((prev) => ({ ...prev, [item.id]: "" }));
+      await loadSecurity();
+      if (value.derivedFid) {
+        const derived = (await p01Request("/materials/security?" + new URLSearchParams({ caseId }))).items.find((entry) => entry.id === value.derivedFid);
+        if (derived) await openMaterial(derived, 1);
+      }
+    } catch (failure) {
+      setError(failure.code ? "[" + failure.code + "] " + failure.message : failure.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const unlockBatch = async () => {
+    const targets = items.filter((item) => selectedUnlock.includes(item.id));
+    if (!targets.length) {
+      setNotice("\u8BF7\u5148\u52FE\u9009\u9700\u8981\u89E3\u9501\u7684\u5377\u5B97\u3002");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    setNotice("");
+    const files = targets.map((item) => ({
+      itemId: item.id,
+      sourceRevision: item.revision,
+      ...passwords[item.id] ? { passwords: [passwords[item.id]] } : {}
+    }));
+    try {
+      const body = { caseId, files, requestId: "ui-batch-" + Date.now().toString(36) };
+      if (sharedPassword) body.passwords = [sharedPassword];
+      const value = await p01Request("/materials/unlock", body);
+      setUnlockResults(value.results || []);
+      setNotice("\u6279\u6B21\u5DF2\u8FD4\u56DE\uFF1A\u6210\u529F " + (value.unlocked || 0) + "\uFF0C\u672A\u89E3\u9501 " + (value.locked || 0) + "\uFF0C\u5931\u8D25 " + (value.failed || 0) + "\uFF1B\u5355\u4EF6\u5931\u8D25\u4E0D\u4E2D\u6B62\u6279\u6B21\u3002");
+      setPasswords({});
+      setSharedPassword("");
+      const unlockedFid = (value.results || []).find((row8) => row8.fid)?.fid || null;
+      setLastUnlocked(unlockedFid);
+      await loadSecurity();
+      if (unlockedFid) {
+        const derived = (await p01Request("/materials/security?" + new URLSearchParams({ caseId }))).items.find((entry) => entry.id === unlockedFid);
+        if (derived) await openMaterial(derived, 1);
+      }
+    } catch (failure) {
+      setError(failure.code ? "[" + failure.code + "] " + failure.message : failure.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const queryBlocks = async (mode) => {
+    if (!caseId) return;
+    setBlockError("");
+    try {
+      const params = new URLSearchParams({ caseId });
+      if (activeItem && mode !== "ids") {
+        params.set("file", activeItem.id);
+        params.set("revision", activeItem.revision);
+      }
+      if (mode === "context") {
+        params.set("context", blockQuery.trim());
+      } else if (mode === "ids") {
+        params.set("ids", blockQuery.trim());
+      } else {
+        params.set("search", blockQuery);
+        params.set("limit", "20");
+      }
+      const value = await p01Request("/materials/blocks?" + params);
+      setBlockResult({ mode, ...value });
+    } catch (failure) {
+      setBlockError(failure.code ? "[" + failure.code + "] " + failure.message : failure.message);
+      setBlockResult(null);
+    }
+  };
+  const locateBlock = async (hit) => {
+    if (!activeItem) return;
+    await loadPage(activeItem, hit.page);
+    const maxWidth = pageImage?.widthPx || 1240, maxHeight = pageImage?.heightPx || 1754;
+    if (Array.isArray(hit.bbox) && hit.bbox.length === 4 && hit.bbox.every(Number.isFinite)) {
+      setHighlight({ page: hit.page, left: hit.bbox[0] / maxWidth * 100, top: hit.bbox[1] / maxHeight * 100, width: (hit.bbox[2] - hit.bbox[0]) / maxWidth * 100, height: (hit.bbox[3] - hit.bbox[1]) / maxHeight * 100 });
+    }
+  };
+  const checkVision = async () => {
+    setVisionError("");
+    try {
+      const value = await p01Request("/materials/vision-transcribe?" + new URLSearchParams({ ...caseId ? { caseId } : {} }));
+      setVisionReadiness(value.readiness || value);
+    } catch (failure) {
+      setVisionError(failure.code ? "[" + failure.code + "] " + failure.message : failure.message);
+    }
+  };
+  const runVision = async () => {
+    if (!activeItem) {
+      setVisionError("\u8BF7\u5148\u6253\u5F00\u4E00\u4EFD\u6750\u6599\u3002");
+      return;
+    }
+    setBusy(true);
+    setVisionError("");
+    setVisionResult(null);
+    try {
+      const value = await p01Request("/materials/vision-transcribe", {
+        caseId,
+        materialId: activeItem.id,
+        revision: activeItem.revision,
+        page: readerPage,
+        dpi,
+        allowExternal: allowExternalVision
+      });
+      setVisionResult(value);
+    } catch (failure) {
+      setVisionError(failure.code ? "[" + failure.code + "] " + failure.message : failure.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const saveCheckpoint = async (cancelled = false) => {
+    if (!activeItem) return;
+    setError("");
+    try {
+      const value = await p01Request("/materials/checkpoint", {
+        caseId,
+        threadId,
+        turnId,
+        materialId: activeItem.id,
+        revision: activeItem.revision,
+        pageTo: Number(pageTo) || 1,
+        donePages,
+        cancelled
+      });
+      setCpResult(value);
+    } catch (failure) {
+      setError(failure.code ? "[" + failure.code + "] " + failure.message : failure.message);
+    }
+  };
+  const readCheckpoint = async () => {
+    if (!activeItem) return;
+    setError("");
+    try {
+      const value = await p01Request("/materials/checkpoint?" + new URLSearchParams({
+        caseId,
+        threadId,
+        turnId,
+        materialId: activeItem.id,
+        ...activeItem.revision ? { revision: activeItem.revision } : {}
+      }));
+      setCpResult(value);
+    } catch (failure) {
+      setError(failure.code ? "[" + failure.code + "] " + failure.message : failure.message);
+    }
+  };
+  const statusPill = (item) => h22("span", { style: { fontSize: 11, padding: "2px 6px", border: "1px solid var(--ds-border)", borderRadius: 8 } }, p01StatusText[item.status] || item.status);
+  return h22(
+    "section",
+    { className: "juscite-home-card", "aria-label": "\u5377\u5B97\u9875\u56FE\u9605\u8BFB\u5668", "data-material-reader": "" },
+    h22(
+      "header",
+      { className: "juscite-home-row" },
+      h22("h2", null, "\u5377\u5B97\u9875\u56FE\u9605\u8BFB\u5668"),
+      h22("label", null, "\u6848\u4EF6 ", h22("input", { "aria-label": "\u5377\u5B97\u9605\u8BFB\u6848\u4EF6", value: caseId, onChange: (event) => setCaseId(event.target.value.trim()), placeholder: "\u6848\u4EF6 id" })),
+      h22("button", { type: "button", className: "juscite-home-button", disabled: busy || !caseId, onClick: () => void loadSecurity() }, "\u5237\u65B0\u6750\u6599")
+    ),
+    counts && h22("p", { className: "juscite-home-muted", "data-material-security-counts": "" }, "\u5171 " + counts.total + " \u4EF6 \xB7 \u53EF\u8BFB " + counts.ready + " \xB7 locked " + counts.locked + " \xB7 needsPassword " + counts.needsPassword + " \xB7 \u5931\u8D25 " + counts.failed),
+    error && h22("p", { role: "alert", className: "juscite-home-error" }, error),
+    notice && h22("p", { role: "status", className: "juscite-home-muted" }, notice),
+    h22("ul", { style: { listStyle: "none", padding: 0, margin: "8px 0" } }, items.map((item) => h22(
+      "li",
+      { key: item.id, "data-material-row": item.id, style: { padding: "6px 0", borderTop: "1px solid var(--ds-border)" } },
+      h22(
+        "div",
+        { style: { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" } },
+        h22("input", { type: "checkbox", "aria-label": "\u9009\u62E9\u89E3\u9501 " + item.name, checked: selectedUnlock.includes(item.id), onChange: (event) => setSelectedUnlock(event.target.checked ? [...selectedUnlock, item.id] : selectedUnlock.filter((id) => id !== item.id)) }),
+        h22("strong", null, item.name),
+        statusPill(item),
+        item.derivedFrom && h22("small", null, "\u89E3\u9501\u526F\u672C"),
+        h22("button", { type: "button", className: "juscite-home-button", disabled: busy, onClick: () => void openMaterial(item, 1) }, item.sourceEncrypted && !item.derivedFrom ? "\u5BC6\u7801\u89E3\u9501/\u9605\u8BFB" : "\u6253\u5F00\u9605\u8BFB"),
+        h22("button", { type: "button", className: "juscite-home-button", disabled: thumbsLoading[item.id], onClick: () => void loadThumbnail(item) }, thumbs[item.id]?.url ? "\u5237\u65B0\u7F29\u7565\u56FE" : "\u53D6\u7F29\u7565\u56FE")
+      ),
+      h22(
+        "details",
+        { "data-material-thumb": item.id, onToggle: (event) => {
+          if (event.currentTarget.open && !thumbs[item.id] && item.previewable !== false) void loadThumbnail(item);
+        } },
+        h22("summary", null, "\u7F29\u7565\u56FE\uFF08\u6309\u9700\u52A0\u8F7D\uFF0C\u5E26 ETag \u590D\u6838\uFF09"),
+        item.previewable === false ? h22("p", { className: "juscite-home-muted" }, "\u4E0D\u53EF\u9884\u89C8\uFF08" + (item.reason || item.status) + "\uFF09\uFF1B\u6750\u6599\u6761\u4ECD\u4FDD\u7559\u3002") : thumbs[item.id]?.url ? h22("img", { alt: item.name + " \u9996\u9875\u7F29\u7565\u56FE", src: thumbs[item.id].url, "data-thumb-etag": thumbs[item.id].etag, style: { maxWidth: 320, height: "auto", display: "block", marginTop: 4 } }) : h22("p", { className: "juscite-home-muted" }, thumbsLoading[item.id] ? "\u6B63\u5728\u6E32\u67D3\u7F29\u7565\u56FE\u2026" : thumbs[item.id]?.error ? "\u7F29\u7565\u56FE\u4E0D\u53EF\u7528\uFF1A" + thumbs[item.id].error : "\u5C1A\u672A\u53D6\u56FE\uFF08\u5C55\u5F00\u65F6\u6309\u9700\u52A0\u8F7D\uFF09\u3002")
+      ),
+      item.sourceEncrypted && !item.derivedFrom && h22(
+        "div",
+        { style: { display: "flex", gap: 8, marginTop: 4, alignItems: "center" } },
+        h22("input", { type: "password", autoComplete: "off", "aria-label": "\u672C\u6B21\u53E3\u4EE4 " + item.name, placeholder: "\u672C\u6B21\u53E3\u4EE4\uFF08\u4EC5\u4F1A\u8BDD\u5185\u5B58\uFF09", value: passwords[item.id] || "", onChange: (event) => setPasswords((prev) => ({ ...prev, [item.id]: event.target.value })) }),
+        h22("button", { type: "button", className: "juscite-home-button", disabled: busy, onClick: () => void unlockSingle(item) }, "\u89E3\u9501\u526F\u672C")
+      )
+    ))),
+    h22(
+      "div",
+      { style: { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 8 } },
+      h22("input", { type: "password", autoComplete: "off", "aria-label": "\u540C\u6279\u5171\u7528\u53E3\u4EE4", placeholder: "\u540C\u6279\u5171\u7528\u53E3\u4EE4\uFF08\u4EC5\u672C\u6B21\u5185\u5B58\uFF0C\u4E0D\u4FDD\u5B58\u4E0D\u6253\u5370\uFF09", value: sharedPassword, onChange: (event) => setSharedPassword(event.target.value) }),
+      h22("button", { type: "button", className: "juscite-home-button", disabled: busy || !selectedUnlock.length, onClick: () => void unlockBatch() }, "\u6279\u91CF\u89E3\u9501\u6240\u9009\uFF08\u5355\u4EF6\u9519\u8BEF\u4E0D\u4E2D\u6B62\uFF09"),
+      h22("button", { type: "button", className: "juscite-home-button", onClick: () => {
+        setPasswords({});
+        setSharedPassword("");
+      } }, "\u6E05\u9664\u4F1A\u8BDD\u53E3\u4EE4")
+    ),
+    unlockResults.length > 0 && h22("ul", { "data-unlock-results": "" }, unlockResults.map((row8, index) => h22("li", { key: index }, (row8.itemId || "") + " \xB7 " + (row8.status || row8.error || "") + (row8.fid ? " \u2192 \u6D3E\u751F " + row8.fid : "")))),
+    activeItem && h22(
+      "section",
+      { "data-material-reader-document": activeItem.id, "data-render-key": activeItem.id + ":" + activeItem.revision, style: { marginTop: 12, paddingTop: 8, borderTop: "1px solid var(--ds-border)" } },
+      h22(
+        "header",
+        { className: "juscite-home-row" },
+        h22("h3", null, "\u9605\u8BFB\uFF1A" + activeItem.name + " \xB7 \u7248\u672C " + activeItem.revision),
+        h22("button", { type: "button", className: "juscite-home-button", onClick: closeReader }, "\u5173\u95ED\u6587\u6863\uFF08\u9500\u6BC1\u9875\u56FE\u72B6\u6001\uFF09")
+      ),
+      h22(
+        "div",
+        { style: { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", margin: "6px 0" } },
+        h22("button", { type: "button", className: "juscite-home-button", disabled: busy || readerPage <= 1, onClick: () => void loadPage(activeItem, readerPage - 1) }, "\u4E0A\u4E00\u9875"),
+        h22("label", null, "\u9875 ", h22("input", { type: "number", min: 1, "aria-label": "\u9605\u8BFB\u9875\u7801", value: readerPage, onChange: (event) => setReaderPage(Number(event.target.value) || 1), style: { width: 64 } })),
+        h22("button", { type: "button", className: "juscite-home-button", disabled: busy, onClick: () => void loadPage(activeItem, readerPage) }, "\u7FFB\u5230\u8BE5\u9875"),
+        h22("button", { type: "button", className: "juscite-home-button", disabled: busy, onClick: () => void loadPage(activeItem, readerPage + 1) }, "\u4E0B\u4E00\u9875"),
+        h22("label", null, "dpi ", h22("select", { "aria-label": "\u6E32\u67D3 dpi", value: dpi, onChange: (event) => {
+          const next = Number(event.target.value);
+          setDpi(next);
+          void loadPage(activeItem, readerPage, next, zoomWidth);
+        } }, [72, 150, 300].map((value) => h22("option", { key: value, value }, String(value))))),
+        h22("label", null, "\u7B49\u6BD4\u5BBD\u5EA6 ", h22("input", { type: "number", min: 16, max: 4e3, "aria-label": "\u7B49\u6BD4\u5BBD\u5EA6", value: zoomWidth, onChange: (event) => setZoomWidth(event.target.value), style: { width: 80 } })),
+        h22("button", { type: "button", className: "juscite-home-button", disabled: busy, onClick: () => void loadPage(activeItem, readerPage, dpi, zoomWidth) }, "\u5E94\u7528\u7F29\u653E")
+      ),
+      readerError && h22("p", { role: "alert", className: "juscite-home-error" }, readerError),
+      pageImage && h22(
+        "div",
+        { style: { position: "relative", display: "inline-block", maxWidth: "100%" } },
+        h22("img", { alt: activeItem.name + " \u9875 " + pageImage.page, src: pageImage.url, style: { maxWidth: "100%", height: "auto", display: "block" }, "data-page-width": pageImage.widthPx || "", "data-page-height": pageImage.heightPx || "" }),
+        highlight && highlight.page === pageImage.page && h22("div", { "data-block-highlight": "", style: { position: "absolute", left: highlight.left + "%", top: highlight.top + "%", width: highlight.width + "%", height: highlight.height + "%", border: "2px solid #d97706", pointerEvents: "none" } })
+      ),
+      h22("p", { className: "juscite-home-muted" }, "\u9875\u56FE\u53EA\u8F93\u51FA\u6D3E\u751F PNG\uFF0C\u4E0D\u6539\u539F\u4EF6\uFF1B\u9875\u7F13\u5B58\u952E\u542B\u6750\u6599 FID+\u7248\u672C+\u9875+dpi/\u5BBD\u5EA6\u3002"),
+      h22(
+        "section",
+        { "aria-label": "\u5757\u67E5\u8BE2", style: { marginTop: 10 } },
+        h22("h4", null, "OCR \u5757\u67E5\u8BE2\uFF08file / ids / context / search\uFF09"),
+        h22(
+          "div",
+          { style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" } },
+          h22("input", { "aria-label": "\u5757\u67E5\u8BE2\u8BCD\u6216 blockId", placeholder: "\u641C\u7D22\u8BCD / blockId / \u9017\u53F7\u5206\u9694 ids", value: blockQuery, onChange: (event) => setBlockQuery(event.target.value), style: { minWidth: 240 } }),
+          h22("button", { type: "button", className: "juscite-home-button", onClick: () => void queryBlocks("search") }, "\u6848\u5185\u641C\u7D22"),
+          h22("button", { type: "button", className: "juscite-home-button", onClick: () => void queryBlocks("context") }, "\u4E0A\u4E0B\u6587"),
+          h22("button", { type: "button", className: "juscite-home-button", onClick: () => void queryBlocks("ids") }, "\u6309 ID")
+        ),
+        blockError && h22("p", { role: "alert", className: "juscite-home-error" }, blockError),
+        blockResult?.mode === "context" && h22(
+          "div",
+          { "data-block-context": "" },
+          h22("p", null, "\u603B\u5B57\u7B26 " + blockResult.totalChars + " / \u9884\u7B97 " + blockResult.maxChars + " \xB7 " + (blockResult.hasMore ? "\u5DF2\u622A\u65AD" : "\u672A\u622A\u65AD") + (blockResult.truncation ? " \xB7 \u4E2D\u5FC3 " + blockResult.truncation.center.kept + "/" + blockResult.truncation.center.available + "\uFF0C\u524D " + blockResult.truncation.before.kept + "/" + blockResult.truncation.before.available + "\uFF0C\u540E " + blockResult.truncation.after.kept + "/" + blockResult.truncation.after.available : "")),
+          h22("pre", { style: { whiteSpace: "pre-wrap" } }, blockResult.text),
+          h22("p", null, "\u4E2D\u5FC3\uFF1A\u7B2C " + blockResult.center.page + " \u9875 \xB7 \u6765\u6E90 " + (blockResult.center.origin === "ocr" ? "\u8BC6\u522B" : "\u6587\u5B57\u5C42") + " \xB7 \u7F6E\u4FE1\u5EA6 " + (blockResult.center.confidence ?? "\u672A\u77E5")),
+          h22("button", { type: "button", className: "juscite-home-button", onClick: () => void locateBlock(blockResult.center) }, "\u5B9A\u4F4D\u56DE\u539F\u56FE")
+        ),
+        (blockResult?.mode === "search" || blockResult?.mode === "file" || blockResult?.mode === "ids") && h22(
+          "ul",
+          { "data-block-results": blockResult.mode },
+          (blockResult.blocks || blockResult.results || []).map((hit) => h22(
+            "li",
+            { key: hit.blockId },
+            h22("button", { type: "button", className: "juscite-home-button", onClick: () => void locateBlock(hit) }, "\u7B2C " + hit.page + " \u9875 \xB7 \u5B9A\u4F4D"),
+            " ",
+            h22(P01Snippet, { text: hit.snippet || hit.text }),
+            hit.origin && h22("small", null, " \xB7 \u6765\u6E90 " + (hit.origin === "ocr" ? "\u8BC6\u522B" : "\u6587\u5B57\u5C42") + " \xB7 \u7F6E\u4FE1\u5EA6 " + (hit.confidence ?? "\u672A\u77E5") + (Array.isArray(hit.bbox) ? " \xB7 bbox " + hit.bbox.join(",") : ""))
+          ))
+        )
+      ),
+      h22(
+        "section",
+        { "aria-label": "\u89C6\u89C9\u8F6C\u5F55", style: { marginTop: 10 } },
+        h22("h4", null, "\u626B\u63CF\u9875\u89C6\u89C9\u8F6C\u5F55\uFF08\u5931\u8D25\u81EA\u52A8\u56DE\u9000\u672C\u673A OCR\uFF09"),
+        h22(
+          "div",
+          { style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" } },
+          h22("button", { type: "button", className: "juscite-home-button", onClick: () => void checkVision() }, "\u68C0\u67E5\u4E09\u5C42\u5C31\u7EEA"),
+          h22("label", null, h22("input", { type: "checkbox", checked: allowExternalVision, onChange: (event) => setAllowExternalVision(event.target.checked) }), "\u5141\u8BB8\u5916\u53D1\u5230\u5DF2\u914D\u7F6E\u89C6\u89C9\u7AEF\u70B9\uFF08\u9ED8\u8BA4\u5426\uFF09"),
+          h22("button", { type: "button", className: "juscite-home-button", disabled: busy, onClick: () => void runVision() }, "\u89C6\u89C9\u8F6C\u5F55\u5F53\u524D\u9875")
+        ),
+        visionReadiness && h22("p", { className: "juscite-home-muted", "data-vision-readiness": visionReadiness.level || "" }, "\u914D\u7F6E\u53EF\u7528 " + (visionReadiness.configurationAvailable ? "\u662F" : "\u5426") + " \xB7 \u672C\u673A OCR \u53EF\u5BFC\u5165 " + (visionReadiness.localOcrImportable ? "\u662F" : "\u5426") + " \xB7 \u5408\u6210\u56FE\u53EF\u5904\u7406 " + (visionReadiness.syntheticImageProcessable ? "\u662F" : "\u5426")),
+        visionError && h22("p", { role: "alert", className: "juscite-home-error" }, visionError),
+        visionResult && h22(
+          "div",
+          { "data-vision-result": visionResult.status || "" },
+          h22("p", null, "\u72B6\u6001 " + visionResult.status + " \xB7 \u6765\u6E90 " + (visionResult.source || "\u65E0") + (visionResult.fallback ? " \xB7 \u56DE\u9000\u539F\u56E0 " + visionResult.fallbackReason : "") + (visionResult.cached ? " \xB7 \u547D\u4E2D\u7F13\u5B58" : "")),
+          visionResult.errors && h22("p", { role: "alert" }, "\u89C6\u89C9 " + visionResult.errors.vision + "\uFF1B\u672C\u673A OCR " + visionResult.errors.localOcr),
+          visionResult.text && h22("pre", { style: { whiteSpace: "pre-wrap" } }, visionResult.text)
+        )
+      ),
+      h22(
+        "section",
+        { "aria-label": "\u7EED\u8BFB\u68C0\u67E5\u70B9", style: { marginTop: 10 } },
+        h22("h4", null, "\u6709\u754C\u8BFB\u7EED\u8BFB\uFF08\u53D6\u6D88\u4FDD\u5DF2\u8BFB\uFF09"),
+        h22(
+          "div",
+          { style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" } },
+          h22("label", null, "\u8BFB\u5230\u7B2C ", h22("input", { type: "number", min: 1, "aria-label": "\u8BFB\u53D6\u8303\u56F4 pageTo", value: pageTo, onChange: (event) => setPageTo(Number(event.target.value) || 1), style: { width: 64 } }), " \u9875"),
+          h22("button", { type: "button", className: "juscite-home-button", onClick: () => void saveCheckpoint(false) }, "\u8BB0\u5F55\u5DF2\u8BFB"),
+          h22("button", { type: "button", className: "juscite-home-button", onClick: () => void saveCheckpoint(true) }, "\u53D6\u6D88\u5E76\u4FDD\u7559\u5DF2\u8BFB"),
+          h22("button", { type: "button", className: "juscite-home-button", onClick: () => void readCheckpoint() }, "\u8BFB\u53D6\u7EED\u8BFB\u72B6\u6001")
+        ),
+        cpResult?.stale && h22("p", { role: "alert" }, "\u6750\u6599\u7248\u672C\u5DF2\u53D8\u5316\uFF08stale\uFF09\uFF1A\u8BF7\u91CD\u65B0\u9009\u62E9\u9605\u8BFB\u8303\u56F4\u3002"),
+        cpResult?.checkpoint && !cpResult.stale && h22("p", { "data-checkpoint-state": cpResult.checkpoint.state }, "\u5DF2\u8BFB " + cpResult.checkpoint.donePages.length + " / " + cpResult.checkpoint.pageTo + " \u9875 \xB7 \u72B6\u6001 " + cpResult.checkpoint.state + (cpResult.checkpoint.nextPage ? " \xB7 \u4E0B\u4E00\u9875 " + cpResult.checkpoint.nextPage : " \xB7 \u5DF2\u5B8C\u6210")),
+        cpResult?.continueAvailable && h22("button", { type: "button", className: "juscite-home-button", "data-continue-read": "", onClick: () => void loadPage(activeItem, cpResult.checkpoint.nextPage) }, "\u7EE7\u7EED\u8BFB\u7B2C " + cpResult.checkpoint.nextPage + " \u9875")
+      )
+    ),
+    !activeItem && h22("p", { className: "juscite-home-muted" }, "\u9009\u62E9\u4E00\u4EFD\u6750\u6599\u6253\u5F00\u9875\u56FE\u9605\u8BFB\u5668\uFF1B\u53E3\u4EE4\u4EC5\u4FDD\u7559\u5728\u672C\u9875\u4F1A\u8BDD\u5185\u5B58\uFF0C\u79BB\u5F00\u5373\u6E05\u9664\uFF0C\u4E0D\u5199\u5165\u672C\u5730\u5B58\u50A8\u3002")
+  );
+}
 var plugin = { name: "juscite-workspace-client", inject: ["slots"], apply(host) {
   const slots = [];
   const ctx = { effect: host.effect.bind(host), slots: { register: (decl, fn) => {
@@ -11502,6 +11993,7 @@ var plugin = { name: "juscite-workspace-client", inject: ["slots"], apply(host) 
   }, void 0, "application");
   ctx.slots.register({ name: "application.toolbar", id: "juscite-privacy-control", scope: "application", order: 0 }, (props) => h22(PrivacyBadge, props));
   ctx.slots.register({ name: "sidebar.pages", key: "workspace-electronic", id: "workspace-electronic", scope: "application", category: "materials", label: "\u7535\u5B50\u6570\u636E", order: 7 }, (props) => h22(ElectronicMaterialsPreview, props));
+  ctx.slots.register({ name: "sidebar.pages", key: "workspace-material-reader", id: "workspace-material-reader", scope: "application", category: "materials", label: "\u5377\u5B97\u9605\u8BFB", order: 6 }, (props) => h22(MaterialReaderPanel, props));
   ctx.slots.register({ name: "sidebar.pages", key: "workspace-privacy", id: "workspace-privacy", scope: "application", category: "materials", label: "\u672C\u673A\u9690\u79C1\u4E0E\u8131\u654F", order: 5 }, (props) => h22(PrivacyPage, props));
   ctx.slots.register({ name: "sidebar.pages", key: "finance-sort", id: "finance-sort", scope: "application", category: "materials", label: "\u5BF9\u8D26\u6574\u7406", order: 7 }, (props) => h22(FinanceSortPage, props));
   ctx.slots.register({ name: "sidebar.pages", key: "workspace-reports", id: "workspace-reports", scope: "application", category: "desktop", label: "\u53C2\u6570\u62A5\u8868", order: 9 }, (props) => h22(ReportsPage, props));
