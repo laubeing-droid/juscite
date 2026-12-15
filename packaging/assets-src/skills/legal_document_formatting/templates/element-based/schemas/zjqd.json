@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "证据清单",
+  "type": "object",
+  "properties": {
+    "parties": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string"
+          },
+          "contact": {
+            "type": "string"
+          },
+          "idOrCode": {
+            "type": "string"
+          },
+          "representative": {
+            "type": "string"
+          },
+          "agent": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "pages": {
+            "type": "string"
+          },
+          "fid": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "submitter": {
+      "type": "string"
+    },
+    "date": {
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "x-mbid": "zjqd",
+  "x-source": "<local>/1.法律工作区\\竞品情报工作区\\产品\\juscite线\\1-关注\\element-templateselement-templatesHybridSystem\\20261206_克隆\\element-templatesHybridSystem\\backend\\apps\\documents\\docx_templates\\2-案件材料\\4-通用材料\\2-证据清单\\2-证据清单.docx",
+  "x-input-rule": "未知不默认值；授权逐代理人逐权项确认；原许昌版式限原收件人，异地只作明确适配的草稿。"
+}

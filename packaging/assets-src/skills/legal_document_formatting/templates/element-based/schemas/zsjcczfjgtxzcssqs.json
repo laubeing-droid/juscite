@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "暂时解除乘坐飞机、高铁限制措施申请书",
+  "type": "object",
+  "x-mbid": "zsjcczfjgtxzcssqs",
+  "x-source-kind": "original_community_docx",
+  "x-derived-from": "A0411 original_sections",
+  "x-required-for-ready": [],
+  "properties": {
+    "f001": {
+      "type": "string",
+      "title": "执行法院"
+    },
+    "f002": {
+      "type": "string",
+      "title": "执行案号"
+    },
+    "f003": {
+      "type": "string",
+      "title": "申请暂时解除的理由"
+    },
+    "f004": {
+      "type": "string",
+      "title": "乘坐飞机、高铁行程"
+    },
+    "f005": {
+      "type": "string",
+      "title": "以“本人重大疾病就医”事由申请，可提交病历扫描件等证明材料。2.以“"
+    }
+  },
+  "additionalProperties": true
+}

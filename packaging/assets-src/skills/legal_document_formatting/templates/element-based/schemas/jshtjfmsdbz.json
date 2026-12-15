@@ -1,0 +1,248 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "技术合同纠纷答辩状",
+  "type": "object",
+  "x-mbid": "jshtjfmsdbz",
+  "x-source-kind": "court_blank_chapter",
+  "x-derived-from": "A0411 source_layout",
+  "x-required-for-ready": [],
+  "properties": {
+    "p001": {
+      "type": "string",
+      "title": "民事答辩状   （技术合同纠纷）"
+    },
+    "t002": {
+      "type": "string",
+      "title": "案号"
+    },
+    "t003": {
+      "type": "string",
+      "title": "当事人信息"
+    },
+    "t004": {
+      "type": "string",
+      "title": "答辩人     （自然人）"
+    },
+    "t005": {
+      "type": "string",
+      "title": "答辩人（法人、非法人组织）"
+    },
+    "t006": {
+      "type": "string",
+      "title": "注册地 / 登记地：法定代表人 / 负责人： 统一社会信用代码：类型：有限责任公司□ 其他企业法人□ 社会服务机构□"
+    },
+    "t007": {
+      "type": "string",
+      "title": "委托诉讼代理人"
+    },
+    "t008": {
+      "type": "string",
+      "title": "答辩事项（对原告诉讼请求的确认或者异议）"
+    },
+    "t009": {
+      "type": "string",
+      "title": "（可完整表述答辩事项；为方便、准确梳理要点，相关内容请在下方要素式表格中填写）"
+    },
+    "t010": {
+      "type": "string",
+      "title": "1. 继续履行或是解除合同"
+    },
+    "t011": {
+      "type": "string",
+      "title": "2. 对给付价款有无异议"
+    },
+    "t012": {
+      "type": "string",
+      "title": "3. 对迟延给付价款的利 息（违约金）有无异议"
+    },
+    "t013": {
+      "type": "string",
+      "title": "4. 对赔偿违约所受的损 失有无异议"
+    },
+    "t014": {
+      "type": "string",
+      "title": "5. 对诉讼费用有无异议"
+    },
+    "t015": {
+      "type": "string",
+      "title": "6. 对其他请求有无异议"
+    },
+    "t016": {
+      "type": "string",
+      "title": "事实与理由（对案件事实的确认或者异议）"
+    },
+    "t017": {
+      "type": "string",
+      "title": "（可完整表述纠纷涉及的事实与理由；为方便、准确梳理要点，相关内容请在下方要素式表格中填写）"
+    },
+    "t018": {
+      "type": "string",
+      "title": "无□有□    事实与理由："
+    },
+    "t019": {
+      "type": "string",
+      "title": "2. 对合同签订主体有无 异议"
+    },
+    "t020": {
+      "type": "string",
+      "title": "3. 对约定的合同期限有 无异议"
+    },
+    "t021": {
+      "type": "string",
+      "title": "4. 对约定的给付价款、 报酬、使用费及支付方   式有无异议"
+    },
+    "t022": {
+      "type": "string",
+      "title": "5. 对约定的给付价款利 息（违约金）及计算方 式有无异议"
+    },
+    "t023": {
+      "type": "string",
+      "title": "6. 对技术合同履约情况 有无异议"
+    },
+    "t024": {
+      "type": "string",
+      "title": "7. 其他异议及依据（可 另附页）"
+    },
+    "t025": {
+      "type": "string",
+      "title": "8. 证据清单（可另附页）"
+    },
+    "t026": {
+      "type": "string",
+      "title": "9. 质证清单（可另附页）"
+    },
+    "t027": {
+      "type": "string",
+      "title": "关联案件信息"
+    },
+    "t028": {
+      "type": "string",
+      "title": "有□     内容：   件（已结、未结）、案号、案由、当事人、审理法院、案件进展等（可另附页）无□"
+    },
+    "t029": {
+      "type": "string",
+      "title": "对纠纷解决方式的意愿"
+    },
+    "t030": {
+      "type": "string",
+      "title": "是否了解调解作为非诉 讼纠纷解决方式，能及 时、高效、低成本、不 伤和气地解决纠纷"
+    },
+    "t031": {
+      "type": "string",
+      "title": "是否了解先行调解解决 纠纷的好处"
+    },
+    "t032": {
+      "type": "string",
+      "title": "5. 调解达成的协议具有法律效力，可以依照法律规定申请司法确认，具有 强制执行效力。了解□    不了解□"
+    },
+    "t033": {
+      "type": "string",
+      "title": "是否考虑先行调解"
+    },
+    "p034": {
+      "type": "string",
+      "title": "答辩人（签字、盖章）： 日期："
+    },
+    "p035": {
+      "type": "string",
+      "title": "附件 1"
+    },
+    "p036": {
+      "type": "string",
+      "title": "被告证据清单"
+    },
+    "t037": {
+      "type": "string",
+      "title": "编号"
+    },
+    "t038": {
+      "type": "string",
+      "title": "1. 涉案技术合同签订的证据"
+    },
+    "t039": {
+      "type": "string",
+      "title": "1-1"
+    },
+    "t040": {
+      "type": "string",
+      "title": "1-2"
+    },
+    "t041": {
+      "type": "string",
+      "title": "2. 涉案技术合同履行证据"
+    },
+    "t042": {
+      "type": "string",
+      "title": "2-1"
+    },
+    "t043": {
+      "type": "string",
+      "title": "2-2"
+    },
+    "t044": {
+      "type": "string",
+      "title": "3-1"
+    },
+    "t045": {
+      "type": "string",
+      "title": "3. 责任承担证据"
+    },
+    "t046": {
+      "type": "string",
+      "title": "原告违约证据"
+    },
+    "t047": {
+      "type": "string",
+      "title": "3-2"
+    },
+    "t048": {
+      "type": "string",
+      "title": "3-3"
+    },
+    "t049": {
+      "type": "string",
+      "title": "4. 其他证据"
+    },
+    "t050": {
+      "type": "string",
+      "title": "4-1"
+    },
+    "p051": {
+      "type": "string",
+      "title": "提交人："
+    },
+    "p052": {
+      "type": "string",
+      "title": "提交时间："
+    },
+    "p053": {
+      "type": "string",
+      "title": "附件 2"
+    },
+    "p054": {
+      "type": "string",
+      "title": "对原告证据的质证意见"
+    },
+    "p055": {
+      "type": "string",
+      "title": "（依照原告提交的证据目录顺序排列）"
+    },
+    "t056": {
+      "type": "string",
+      "title": "证据名称"
+    },
+    "t057": {
+      "type": "string",
+      "title": "1-3"
+    },
+    "t058": {
+      "type": "string",
+      "title": "2-3"
+    },
+    "t059": {
+      "type": "string",
+      "title": "4-2"
+    }
+  },
+  "additionalProperties": true
+}

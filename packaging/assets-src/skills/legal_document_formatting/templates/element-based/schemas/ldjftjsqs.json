@@ -1,0 +1,199 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "劳动纠纷调解申请",
+  "type": "object",
+  "properties": {
+    "cause": {
+      "type": "string"
+    },
+    "recipient": {
+      "type": "string"
+    },
+    "applicants": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "个人",
+              "组织",
+              "待确认"
+            ]
+          },
+          "address": {
+            "type": "string"
+          },
+          "contact": {
+            "type": "string"
+          },
+          "idOrCode": {
+            "type": "string"
+          },
+          "representative": {
+            "type": "string"
+          },
+          "agent": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "respondents": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "个人",
+              "组织",
+              "待确认"
+            ]
+          },
+          "address": {
+            "type": "string"
+          },
+          "contact": {
+            "type": "string"
+          },
+          "idOrCode": {
+            "type": "string"
+          },
+          "representative": {
+            "type": "string"
+          },
+          "agent": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "facts": {
+      "type": "string"
+    },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "pages": {
+            "type": "string"
+          },
+          "fid": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "date": {
+      "type": "string"
+    },
+    "detail": {
+      "type": "object",
+      "properties": {
+        "employeeRef": {
+          "type": "string"
+        },
+        "employerRef": {
+          "type": "string"
+        },
+        "start": {
+          "type": "string"
+        },
+        "end": {
+          "type": "string"
+        },
+        "job": {
+          "type": "string"
+        },
+        "ending": {
+          "type": "string"
+        },
+        "disputes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "item": {
+                "type": "string"
+              },
+              "period": {
+                "type": "string"
+              },
+              "amount": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "requests": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "issue": {
+            "type": "string"
+          },
+          "proposal": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "string"
+          },
+          "term": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false,
+  "x-mbid": "ldjftjsqs",
+  "x-template": "mediation-apply.docx",
+  "x-source-kind": "lawyer_custom_template",
+  "x-required-for-ready": [
+    "applicants",
+    "respondents",
+    "facts",
+    "recipient"
+  ],
+  "x-detail-labels": {
+    "employeeRef": "劳动者",
+    "employerRef": "用人单位",
+    "start": "工作起始日期",
+    "end": "工作终止日期",
+    "job": "岗位",
+    "ending": "终止或解除情况",
+    "disputes": "分项争议"
+  },
+  "x-input-rule": "未知留空并标待核草稿；金额日期为原文本，不自动合计、定责、选机构或特别授权。"
+}

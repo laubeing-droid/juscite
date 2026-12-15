@@ -1,0 +1,75 @@
+{
+  "mbid": "zcsqs",
+  "name": "仲裁申请书",
+  "source_kind": "necessary_custom_content",
+  "original": "originals/arbitration-apply.docx",
+  "tagged": "tagged/arbitration-apply.docx",
+  "schema": "schemas/zcsqs.json",
+  "schema_derived": false,
+  "fields": [
+    {
+      "key": "applicants",
+      "label": "applicants",
+      "required": true,
+      "type": "array"
+    },
+    {
+      "key": "respondents",
+      "label": "respondents",
+      "required": true,
+      "type": "array"
+    },
+    {
+      "key": "facts",
+      "label": "facts",
+      "required": true,
+      "type": "string"
+    },
+    {
+      "key": "evidence",
+      "label": "evidence",
+      "required": false,
+      "type": "array"
+    },
+    {
+      "key": "date",
+      "label": "date",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "institution",
+      "label": "institution",
+      "required": true,
+      "type": "string"
+    },
+    {
+      "key": "requests",
+      "label": "requests",
+      "required": true,
+      "type": "array"
+    },
+    {
+      "key": "basis",
+      "label": "basis",
+      "required": true,
+      "type": "object"
+    }
+  ],
+  "required": [
+    "applicants",
+    "respondents",
+    "facts",
+    "institution",
+    "requests",
+    "basis"
+  ],
+  "required_labels": [
+    "applicants",
+    "respondents",
+    "facts",
+    "institution",
+    "requests",
+    "basis"
+  ]
+}

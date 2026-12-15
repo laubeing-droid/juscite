@@ -1,0 +1,188 @@
+{
+  "mbid": "fwmmhtjfmsqsz",
+  "name": "房屋买卖合同起诉状",
+  "source_kind": "original_community_docx",
+  "original": "originals/fwmmhtjfmsqsz.docx",
+  "tagged": "tagged/fwmmhtjfmsqsz.docx",
+  "schema": "schemas/fwmmhtjfmsqsz.json",
+  "schema_derived": true,
+  "fields": [
+    {
+      "key": "f001",
+      "label": "确定房屋买卖合同关系",
+      "section": "诉讼请求",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f002",
+      "label": "支付或返还购房款",
+      "section": "诉讼请求",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f003",
+      "label": "交付或返还房屋",
+      "section": "诉讼请求",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f004",
+      "label": "办理房屋登记手续",
+      "section": "诉讼请求",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f005",
+      "label": "返还或承担中介服务费",
+      "section": "诉讼请求",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f006",
+      "label": "房屋质量损害赔偿",
+      "section": "诉讼请求",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f007",
+      "label": "解除担保贷款（按揭）合同",
+      "section": "诉讼请求",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f008",
+      "label": "鉴定及其他实现债权的费用",
+      "section": "诉讼请求",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f009",
+      "label": "是否主张诉讼费用",
+      "section": "诉讼请求",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f010",
+      "label": "其他请求",
+      "section": "诉讼请求",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f011",
+      "label": "标的总额",
+      "section": "诉讼请求",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f012",
+      "label": "有无仲裁、法院管辖约定",
+      "section": "约定管辖和诉前保全",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f013",
+      "label": "是否已经诉前保全",
+      "section": "约定管辖和诉前保全",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f014",
+      "label": "涉及房屋买卖合同关系的基本情况",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f015",
+      "label": "购房款支付情况",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f016",
+      "label": "房屋交付情况",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f017",
+      "label": "房屋登记手续办理情况",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f018",
+      "label": "中介服务费情况",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f019",
+      "label": "质量损害赔偿相关情况",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f020",
+      "label": "是否签订担保贷款（按揭）合同",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f021",
+      "label": "申请鉴定及其他实现债权费用的事实",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f022",
+      "label": "请求依据",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f023",
+      "label": "证据清单（可另附页）",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f024",
+      "label": "是否了解先行调解解决纠纷的好处",
+      "section": "对纠纷解决方式的意愿",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f025",
+      "label": "是否考虑先行调解",
+      "section": "对纠纷解决方式的意愿",
+      "required": false,
+      "type": "string"
+    }
+  ],
+  "required": [],
+  "required_labels": []
+}

@@ -1,0 +1,228 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "商标撤销复审行政纠纷第三人意见陈述书",
+  "type": "object",
+  "x-mbid": "sbcxfsxzjfdsryjcss",
+  "x-source-kind": "court_blank_chapter",
+  "x-derived-from": "A0411 source_layout",
+  "x-required-for-ready": [],
+  "properties": {
+    "p001": {
+      "type": "string",
+      "title": "第三人意见陈述书    （商标撤销复审行政纠纷）"
+    },
+    "t002": {
+      "type": "string",
+      "title": "案号"
+    },
+    "t003": {
+      "type": "string",
+      "title": "当事人信息"
+    },
+    "t004": {
+      "type": "string",
+      "title": "第三人     （自然人）"
+    },
+    "t005": {
+      "type": "string",
+      "title": "第三人（法人、非法人组织）"
+    },
+    "t006": {
+      "type": "string",
+      "title": "注册地 / 登记地：法定代表人 / 负责人： 统一社会信用代码：类型：有限责任公司□ 其他企业法人□ 社会服务机构□"
+    },
+    "t007": {
+      "type": "string",
+      "title": "委托诉讼代理人"
+    },
+    "t008": {
+      "type": "string",
+      "title": "陈述事项（对原告诉讼请求的确认或异议）"
+    },
+    "t009": {
+      "type": "string",
+      "title": "事实与理由（对案件事实的确认或异议）"
+    },
+    "t010": {
+      "type": "string",
+      "title": "（可完整表述纠纷涉及的事实与理由；为方便、准确梳理要点，相关内容请在下方要素式表格中填写）"
+    },
+    "t011": {
+      "type": "string",
+      "title": "1. 对原告资格是否有 异议"
+    },
+    "t012": {
+      "type": "string",
+      "title": "2. 对原告主张是否有 异议"
+    },
+    "t013": {
+      "type": "string",
+      "title": "3. 其 他 异 议 及 依 据 （可另附页）"
+    },
+    "t014": {
+      "type": "string",
+      "title": "4. 事 实 及 理  由 详 述 （可另附页）"
+    },
+    "t015": {
+      "type": "string",
+      "title": "5. 行政程序中提交的证 据（可另附页）"
+    },
+    "t016": {
+      "type": "string",
+      "title": "6. 一审阶段是否有新证 据（行政程序中未提 交过的证据）"
+    },
+    "t017": {
+      "type": "string",
+      "title": "7. 证据清单（可另附页）"
+    },
+    "t018": {
+      "type": "string",
+      "title": "8. 质证清单（可另附页）"
+    },
+    "t019": {
+      "type": "string",
+      "title": "9. 其他需要说明的内容 （可另附页）"
+    },
+    "t020": {
+      "type": "string",
+      "title": "指导性案例、人民法院案例库案例等情况"
+    },
+    "t021": {
+      "type": "string",
+      "title": "具体案件情况"
+    },
+    "p022": {
+      "type": "string",
+      "title": "陈述人（签字、盖章）： 日期："
+    },
+    "p023": {
+      "type": "string",
+      "title": "附件 1"
+    },
+    "p024": {
+      "type": "string",
+      "title": "第三人证据清单"
+    },
+    "t025": {
+      "type": "string",
+      "title": "编号"
+    },
+    "t026": {
+      "type": "string",
+      "title": "1. 主体情况证据"
+    },
+    "t027": {
+      "type": "string",
+      "title": "1-1"
+    },
+    "t028": {
+      "type": "string",
+      "title": "1-2"
+    },
+    "t029": {
+      "type": "string",
+      "title": "2. 行政阶段提交的证据"
+    },
+    "t030": {
+      "type": "string",
+      "title": "2-1"
+    },
+    "t031": {
+      "type": "string",
+      "title": "2-2"
+    },
+    "t032": {
+      "type": "string",
+      "title": "3. 一审阶段提交的证据"
+    },
+    "t033": {
+      "type": "string",
+      "title": "3-1"
+    },
+    "t034": {
+      "type": "string",
+      "title": "4. 其他证据"
+    },
+    "t035": {
+      "type": "string",
+      "title": "4-1"
+    },
+    "p036": {
+      "type": "string",
+      "title": "提交人："
+    },
+    "p037": {
+      "type": "string",
+      "title": "提交时间："
+    },
+    "p038": {
+      "type": "string",
+      "title": "附件 2"
+    },
+    "p039": {
+      "type": "string",
+      "title": "对原告证据的质证意见"
+    },
+    "p040": {
+      "type": "string",
+      "title": "（依照原告提交的证据目录顺序排列）"
+    },
+    "t041": {
+      "type": "string",
+      "title": "证据名称"
+    },
+    "t042": {
+      "type": "string",
+      "title": "认可□不认可□, 理由："
+    },
+    "t043": {
+      "type": "string",
+      "title": "1-3"
+    },
+    "t044": {
+      "type": "string",
+      "title": "2. 被诉决定及涉案商标信息相关证据"
+    },
+    "t045": {
+      "type": "string",
+      "title": "2-3"
+    },
+    "t046": {
+      "type": "string",
+      "title": "3. 行政阶段提交的证据"
+    },
+    "t047": {
+      "type": "string",
+      "title": "3-2"
+    },
+    "t048": {
+      "type": "string",
+      "title": "3-3"
+    },
+    "t049": {
+      "type": "string",
+      "title": "4. 一审阶段提交的证据"
+    },
+    "t050": {
+      "type": "string",
+      "title": "4-2"
+    },
+    "t051": {
+      "type": "string",
+      "title": "4-3"
+    },
+    "t052": {
+      "type": "string",
+      "title": "5. 其他证据"
+    },
+    "t053": {
+      "type": "string",
+      "title": "5-1"
+    },
+    "t054": {
+      "type": "string",
+      "title": "5-2"
+    }
+  },
+  "additionalProperties": true
+}

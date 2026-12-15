@@ -1,0 +1,220 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "买卖合同答辩状",
+  "type": "object",
+  "x-mbid": "mmhtdbz",
+  "x-source-kind": "court_blank_chapter",
+  "x-derived-from": "A0411 source_layout",
+  "x-required-for-ready": [],
+  "properties": {
+    "p001": {
+      "type": "string",
+      "title": "民事答辩状"
+    },
+    "p002": {
+      "type": "string",
+      "title": "（买卖合同纠纷）"
+    },
+    "t003": {
+      "type": "string",
+      "title": "案号"
+    },
+    "t004": {
+      "type": "string",
+      "title": "当事人信息"
+    },
+    "t005": {
+      "type": "string",
+      "title": "答辩人     （自然人）"
+    },
+    "t006": {
+      "type": "string",
+      "title": "答辩人（法人、非法人组织）"
+    },
+    "t007": {
+      "type": "string",
+      "title": "注册地 / 登记地：法定代表人 / 负责人： 统一社会信用代码：类型：有限责任公司□ 其他企业法人□ 社会服务机构□"
+    },
+    "t008": {
+      "type": "string",
+      "title": "委托诉讼代理人"
+    },
+    "t009": {
+      "type": "string",
+      "title": "答辩事项（对原告诉讼请求的确认或者异议）"
+    },
+    "t010": {
+      "type": "string",
+      "title": "（可完整表述答辩事项；为方便、准确梳理要点，相关内容请在下方要素式表格中填写）"
+    },
+    "t011": {
+      "type": "string",
+      "title": "1. 对给付价款的诉请有 无异议"
+    },
+    "t012": {
+      "type": "string",
+      "title": "2. 对迟延给付价款的利 息（违约金）有无异议"
+    },
+    "t013": {
+      "type": "string",
+      "title": "3. 对要求继续履行或是 解除合同有无异议"
+    },
+    "t014": {
+      "type": "string",
+      "title": "4. 对赔偿因违约所受的 损失有无异议"
+    },
+    "t015": {
+      "type": "string",
+      "title": "5. 对就标的物的瑕疵承 担责任有无异议"
+    },
+    "t016": {
+      "type": "string",
+      "title": "6. 对担保权利的诉请有 无异议"
+    },
+    "t017": {
+      "type": "string",
+      "title": "7. 对实现债权的费用有 无异议"
+    },
+    "t018": {
+      "type": "string",
+      "title": "8. 对其他请求有无异议"
+    },
+    "t019": {
+      "type": "string",
+      "title": "9. 对标的总额有无异议"
+    },
+    "t020": {
+      "type": "string",
+      "title": "事实与理由（对案件事实的确认或者异议）"
+    },
+    "t021": {
+      "type": "string",
+      "title": "（可完整表述纠纷涉及的事实与理由；为方便、准确梳理要点，相关内容请在下方要素式表格中填写）"
+    },
+    "t022": {
+      "type": "string",
+      "title": "1. 对 合  同 签 订 情 况 （名称、编号、签订时 间、地点）有无异议"
+    },
+    "t023": {
+      "type": "string",
+      "title": "2. 对合同主体有无异议"
+    },
+    "t024": {
+      "type": "string",
+      "title": "3. 对标的物情况有无 异议"
+    },
+    "t025": {
+      "type": "string",
+      "title": "4. 对合同约定的价格及 支付方式有无异议"
+    },
+    "t026": {
+      "type": "string",
+      "title": "5. 对合同约定的交货时   间、地点、方式、风   险承担、安装、调试、 验收有无异议"
+    },
+    "t027": {
+      "type": "string",
+      "title": "6. 对合同约定的质量标 准及检验方式、质量 异议期限有无异议"
+    },
+    "t028": {
+      "type": "string",
+      "title": "7. 对合同约定的违约金 （定金）有无异议"
+    },
+    "t029": {
+      "type": "string",
+      "title": "8. 对价款支付及标的物 交付情况有无异议"
+    },
+    "t030": {
+      "type": "string",
+      "title": "9. 对是否存在迟延履行 有无异议"
+    },
+    "t031": {
+      "type": "string",
+      "title": "10. 对是否催促过履行 有无异议"
+    },
+    "t032": {
+      "type": "string",
+      "title": "11. 对买卖合同标的物 有无质量争议有无异议"
+    },
+    "t033": {
+      "type": "string",
+      "title": "12. 对标的物质量规格 或履行方式是否存在 不符合约定的情况有 无异议"
+    },
+    "t034": {
+      "type": "string",
+      "title": "13. 对是否曾就标的物 质量问题进行协商有 无异议"
+    },
+    "t035": {
+      "type": "string",
+      "title": "14. 对是否通知解除合 同有无异议"
+    },
+    "t036": {
+      "type": "string",
+      "title": "15. 对应当支付的利息、 违约金、赔偿金有无   异议"
+    },
+    "t037": {
+      "type": "string",
+      "title": "16. 对是否签订物的担 保合同有无异议"
+    },
+    "t038": {
+      "type": "string",
+      "title": "17. 对担保人、担保物 有无异议"
+    },
+    "t039": {
+      "type": "string",
+      "title": "18. 对最高额抵押担保 有无异议"
+    },
+    "t040": {
+      "type": "string",
+      "title": "19. 对是否办理抵押 / 质押登记有无异议"
+    },
+    "t041": {
+      "type": "string",
+      "title": "20. 对是否签订保证合 同有无异议"
+    },
+    "t042": {
+      "type": "string",
+      "title": "21. 对 保 证 方 式 有 无 异议"
+    },
+    "t043": {
+      "type": "string",
+      "title": "22. 对其他担保方式有 无异议"
+    },
+    "t044": {
+      "type": "string",
+      "title": "23. 有无其他免责 / 减 责事由"
+    },
+    "t045": {
+      "type": "string",
+      "title": "24. 答辩依据"
+    },
+    "t046": {
+      "type": "string",
+      "title": "25. 其他需要说明的内 容（可另附页）"
+    },
+    "t047": {
+      "type": "string",
+      "title": "26. 证据清单（可另附 页）"
+    },
+    "t048": {
+      "type": "string",
+      "title": "对纠纷解决方式的意愿"
+    },
+    "t049": {
+      "type": "string",
+      "title": "是否了解调解作为非诉   讼纠纷解决方式，能   及时、高效、低成本、 不伤和气地解决纠纷"
+    },
+    "t050": {
+      "type": "string",
+      "title": "是否了解先行调解解 决纠纷的好处"
+    },
+    "t051": {
+      "type": "string",
+      "title": "是否考虑先行调解"
+    },
+    "p052": {
+      "type": "string",
+      "title": "答辩人（签字、盖章）： 日期："
+    }
+  },
+  "additionalProperties": true
+}

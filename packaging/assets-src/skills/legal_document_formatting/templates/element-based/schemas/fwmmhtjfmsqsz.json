@@ -1,0 +1,112 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "房屋买卖合同起诉状",
+  "type": "object",
+  "x-mbid": "fwmmhtjfmsqsz",
+  "x-source-kind": "original_community_docx",
+  "x-derived-from": "A0411 original_sections",
+  "x-required-for-ready": [],
+  "properties": {
+    "f001": {
+      "type": "string",
+      "title": "确定房屋买卖合同关系"
+    },
+    "f002": {
+      "type": "string",
+      "title": "支付或返还购房款"
+    },
+    "f003": {
+      "type": "string",
+      "title": "交付或返还房屋"
+    },
+    "f004": {
+      "type": "string",
+      "title": "办理房屋登记手续"
+    },
+    "f005": {
+      "type": "string",
+      "title": "返还或承担中介服务费"
+    },
+    "f006": {
+      "type": "string",
+      "title": "房屋质量损害赔偿"
+    },
+    "f007": {
+      "type": "string",
+      "title": "解除担保贷款（按揭）合同"
+    },
+    "f008": {
+      "type": "string",
+      "title": "鉴定及其他实现债权的费用"
+    },
+    "f009": {
+      "type": "string",
+      "title": "是否主张诉讼费用"
+    },
+    "f010": {
+      "type": "string",
+      "title": "其他请求"
+    },
+    "f011": {
+      "type": "string",
+      "title": "标的总额"
+    },
+    "f012": {
+      "type": "string",
+      "title": "有无仲裁、法院管辖约定"
+    },
+    "f013": {
+      "type": "string",
+      "title": "是否已经诉前保全"
+    },
+    "f014": {
+      "type": "string",
+      "title": "涉及房屋买卖合同关系的基本情况"
+    },
+    "f015": {
+      "type": "string",
+      "title": "购房款支付情况"
+    },
+    "f016": {
+      "type": "string",
+      "title": "房屋交付情况"
+    },
+    "f017": {
+      "type": "string",
+      "title": "房屋登记手续办理情况"
+    },
+    "f018": {
+      "type": "string",
+      "title": "中介服务费情况"
+    },
+    "f019": {
+      "type": "string",
+      "title": "质量损害赔偿相关情况"
+    },
+    "f020": {
+      "type": "string",
+      "title": "是否签订担保贷款（按揭）合同"
+    },
+    "f021": {
+      "type": "string",
+      "title": "申请鉴定及其他实现债权费用的事实"
+    },
+    "f022": {
+      "type": "string",
+      "title": "请求依据"
+    },
+    "f023": {
+      "type": "string",
+      "title": "证据清单（可另附页）"
+    },
+    "f024": {
+      "type": "string",
+      "title": "是否了解先行调解解决纠纷的好处"
+    },
+    "f025": {
+      "type": "string",
+      "title": "是否考虑先行调解"
+    }
+  },
+  "additionalProperties": true
+}

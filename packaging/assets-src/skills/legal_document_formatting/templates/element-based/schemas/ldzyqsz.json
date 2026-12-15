@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "劳动争议起诉状",
+  "type": "object",
+  "x-mbid": "ldzyqsz",
+  "x-source-kind": "original_community_docx",
+  "x-derived-from": "A0411 original_sections",
+  "x-required-for-ready": [],
+  "properties": {
+    "f001": {
+      "type": "string",
+      "title": "是否主张工资支付"
+    },
+    "f002": {
+      "type": "string",
+      "title": "是否主张未签订书面劳动合同双倍工资"
+    },
+    "f003": {
+      "type": "string",
+      "title": "是否主张加班费"
+    },
+    "f004": {
+      "type": "string",
+      "title": "是否主张未休年休假工资"
+    },
+    "f005": {
+      "type": "string",
+      "title": "是否主张未依法缴纳社会保险费造成的经济损失"
+    },
+    "f006": {
+      "type": "string",
+      "title": "是否主张解除劳动合同经济补偿"
+    },
+    "f007": {
+      "type": "string",
+      "title": "是否主张违法解除劳动合同赔偿金"
+    },
+    "f008": {
+      "type": "string",
+      "title": "是否主张诉讼费用"
+    },
+    "f009": {
+      "type": "string",
+      "title": "其他诉讼请求"
+    },
+    "f010": {
+      "type": "string",
+      "title": "标的总额"
+    },
+    "f011": {
+      "type": "string",
+      "title": "是否已经诉前保全"
+    },
+    "f012": {
+      "type": "string",
+      "title": "劳动合同签订情况"
+    },
+    "f013": {
+      "type": "string",
+      "title": "劳动合同履行情况"
+    },
+    "f014": {
+      "type": "string",
+      "title": "解除或终止劳动关系情况"
+    },
+    "f015": {
+      "type": "string",
+      "title": "工伤情况"
+    },
+    "f016": {
+      "type": "string",
+      "title": "劳动仲裁相关情况"
+    },
+    "f017": {
+      "type": "string",
+      "title": "其他相关情况"
+    },
+    "f018": {
+      "type": "string",
+      "title": "诉请依据"
+    },
+    "f019": {
+      "type": "string",
+      "title": "证据清单（可另附页）"
+    },
+    "f020": {
+      "type": "string",
+      "title": "是否了解先行调解解决纠纷的好处"
+    },
+    "f021": {
+      "type": "string",
+      "title": "是否考虑先行调解"
+    }
+  },
+  "additionalProperties": true
+}

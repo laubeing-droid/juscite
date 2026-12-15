@@ -1,0 +1,10 @@
+本目录 element-based/ 为混合来源模板库，无单一许可；各文件许可按来源分别适用，详见同目录 SOURCE.md：
+
+- court_blank_chapter（22 份法院示范文本裁章）：公开法院示范文本，合辑未附许可文件；按业主授权照搬，不标 MIT 或宽许可。
+- original_community_docx（27 份社区整理原件）：来源包未附单列许可文件；原字节复制，不标宽许可。
+- necessary_custom_content（3 份自定义通用底稿 / 9 键）：本项目自制通用草稿，不冒称全国/地方统一官表。
+- official_local_docx（3 份地方官方件）：地方公开示范件，原字节复制。
+- 证据清单（element-templatesHybridSystem）：MIT License（Copyright (c) 2026 HuangSong）；element-templates LICENSE 全文见 plugins/dsh-engine/docs/upstream/element-templates/LICENSE.txt。
+- case-ref private_lending_element.docx：PolyForm Noncommercial License 1.0.0（版权与 Required Notice 见 plugins/dsh-engine/docs/upstream/case-ref/LICENSE.txt 与 NOTICE.txt），未随本目录再分发，另存于 upstream/case-ref/。
+
+以上声明不得被解释为对这些文件授予 MIT 或其他宽许可。

@@ -1,0 +1,188 @@
+{
+  "mbid": "ldzydbz",
+  "name": "劳动争议答辩状",
+  "source_kind": "court_blank_chapter",
+  "original": "originals/ldzydbz.docx",
+  "tagged": "tagged/ldzydbz.docx",
+  "schema": "schemas/ldzydbz.json",
+  "schema_derived": true,
+  "fields": [
+    {
+      "key": "p001",
+      "label": "民事答辩状",
+      "section": "",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "p002",
+      "label": "（劳动争议纠纷）",
+      "section": "",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t003",
+      "label": "案号",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t004",
+      "label": "当事人信息",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t005",
+      "label": "答辩人（法人、非法人组织）",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t006",
+      "label": "注册地 / 登记地：法定代表人 / 负责人： 统一社会信用代码：类型：有限责任公司□ 其他企业法人□ 社会服务机构□",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t007",
+      "label": "委托诉讼代理人",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t008",
+      "label": "答辩事项（对原告诉讼请求的确认或者异议）",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t009",
+      "label": "（可完整表述答辩事项；为方便、准确梳理要点，相关内容请在下方要素式表格中填写）",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t010",
+      "label": "1. 对工资支付诉请的 确认或异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t011",
+      "label": "2. 对未签订书面劳动 合同双倍工资诉请的 确认或异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t012",
+      "label": "3. 对加班费诉请的确 认或异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t013",
+      "label": "4. 对未休年休假工资 诉请的确认或异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t014",
+      "label": "5. 对未依法缴纳社会 保险费造成的经济损 失诉请的确认或异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t015",
+      "label": "6. 对解除劳动合同经济 补偿诉请的确认或异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t016",
+      "label": "7. 对违法解除劳动合 同赔偿金诉请的确认 或异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t017",
+      "label": "8. 对劳动仲裁相关情 况的确认或异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t018",
+      "label": "9. 其他事由",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t019",
+      "label": "10. 答辩依据",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t020",
+      "label": "11. 证据清单（可另附 页）",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t021",
+      "label": "对纠纷解决方式的意愿",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t022",
+      "label": "是否了解调解作为非诉   讼纠纷解决方式，能   及时、高效、低成本、 不伤和气地解决纠纷",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t023",
+      "label": "是否了解先行调解解 决纠纷的好处",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t024",
+      "label": "是否考虑先行调解",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "p025",
+      "label": "答辩人（签字、盖章）： 日期：",
+      "section": "",
+      "required": false,
+      "type": "string"
+    }
+  ],
+  "required": [],
+  "required_labels": []
+}

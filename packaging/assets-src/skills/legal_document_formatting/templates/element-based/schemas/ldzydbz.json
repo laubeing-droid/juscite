@@ -1,0 +1,112 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "劳动争议答辩状",
+  "type": "object",
+  "x-mbid": "ldzydbz",
+  "x-source-kind": "court_blank_chapter",
+  "x-derived-from": "A0411 source_layout",
+  "x-required-for-ready": [],
+  "properties": {
+    "p001": {
+      "type": "string",
+      "title": "民事答辩状"
+    },
+    "p002": {
+      "type": "string",
+      "title": "（劳动争议纠纷）"
+    },
+    "t003": {
+      "type": "string",
+      "title": "案号"
+    },
+    "t004": {
+      "type": "string",
+      "title": "当事人信息"
+    },
+    "t005": {
+      "type": "string",
+      "title": "答辩人（法人、非法人组织）"
+    },
+    "t006": {
+      "type": "string",
+      "title": "注册地 / 登记地：法定代表人 / 负责人： 统一社会信用代码：类型：有限责任公司□ 其他企业法人□ 社会服务机构□"
+    },
+    "t007": {
+      "type": "string",
+      "title": "委托诉讼代理人"
+    },
+    "t008": {
+      "type": "string",
+      "title": "答辩事项（对原告诉讼请求的确认或者异议）"
+    },
+    "t009": {
+      "type": "string",
+      "title": "（可完整表述答辩事项；为方便、准确梳理要点，相关内容请在下方要素式表格中填写）"
+    },
+    "t010": {
+      "type": "string",
+      "title": "1. 对工资支付诉请的 确认或异议"
+    },
+    "t011": {
+      "type": "string",
+      "title": "2. 对未签订书面劳动 合同双倍工资诉请的 确认或异议"
+    },
+    "t012": {
+      "type": "string",
+      "title": "3. 对加班费诉请的确 认或异议"
+    },
+    "t013": {
+      "type": "string",
+      "title": "4. 对未休年休假工资 诉请的确认或异议"
+    },
+    "t014": {
+      "type": "string",
+      "title": "5. 对未依法缴纳社会 保险费造成的经济损 失诉请的确认或异议"
+    },
+    "t015": {
+      "type": "string",
+      "title": "6. 对解除劳动合同经济 补偿诉请的确认或异议"
+    },
+    "t016": {
+      "type": "string",
+      "title": "7. 对违法解除劳动合 同赔偿金诉请的确认 或异议"
+    },
+    "t017": {
+      "type": "string",
+      "title": "8. 对劳动仲裁相关情 况的确认或异议"
+    },
+    "t018": {
+      "type": "string",
+      "title": "9. 其他事由"
+    },
+    "t019": {
+      "type": "string",
+      "title": "10. 答辩依据"
+    },
+    "t020": {
+      "type": "string",
+      "title": "11. 证据清单（可另附 页）"
+    },
+    "t021": {
+      "type": "string",
+      "title": "对纠纷解决方式的意愿"
+    },
+    "t022": {
+      "type": "string",
+      "title": "是否了解调解作为非诉   讼纠纷解决方式，能   及时、高效、低成本、 不伤和气地解决纠纷"
+    },
+    "t023": {
+      "type": "string",
+      "title": "是否了解先行调解解 决纠纷的好处"
+    },
+    "t024": {
+      "type": "string",
+      "title": "是否考虑先行调解"
+    },
+    "p025": {
+      "type": "string",
+      "title": "答辩人（签字、盖章）： 日期："
+    }
+  },
+  "additionalProperties": true
+}

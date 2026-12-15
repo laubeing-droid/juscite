@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "确认优先购买权申请书",
+  "type": "object",
+  "x-mbid": "qryxgmqsqs",
+  "x-source-kind": "original_community_docx",
+  "x-derived-from": "A0411 original_sections",
+  "x-required-for-ready": [],
+  "properties": {
+    "f001": {
+      "type": "string",
+      "title": "执行案号"
+    },
+    "f002": {
+      "type": "string",
+      "title": "优先购买权种类"
+    },
+    "f003": {
+      "type": "string",
+      "title": "优先购买标的物"
+    },
+    "f004": {
+      "type": "string",
+      "title": "申请优先购买理由"
+    }
+  },
+  "additionalProperties": true
+}

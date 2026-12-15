@@ -1,0 +1,69 @@
+{
+  "mbid": "zxdbsqs",
+  "name": "执行担保申请书",
+  "source_kind": "original_community_docx",
+  "original": "originals/zxdbsqs.docx",
+  "tagged": "tagged/zxdbsqs.docx",
+  "schema": "schemas/zxdbsqs.json",
+  "schema_derived": true,
+  "fields": [
+    {
+      "key": "f001",
+      "label": "被担保人",
+      "section": "当事人信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f002",
+      "label": "执行案号",
+      "section": "当事人信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f003",
+      "label": "担保方式",
+      "section": "担保信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f004",
+      "label": "被担保的债权种类及数额",
+      "section": "担保信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f005",
+      "label": "担保范围",
+      "section": "担保信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f006",
+      "label": "担保期间",
+      "section": "担保信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f007",
+      "label": "申请暂缓执行期限",
+      "section": "担保信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f008",
+      "label": "担保财产的情况",
+      "section": "担保信息",
+      "required": false,
+      "type": "string"
+    }
+  ],
+  "required": [],
+  "required_labels": []
+}

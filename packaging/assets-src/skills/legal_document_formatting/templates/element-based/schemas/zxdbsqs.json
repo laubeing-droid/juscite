@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "执行担保申请书",
+  "type": "object",
+  "x-mbid": "zxdbsqs",
+  "x-source-kind": "original_community_docx",
+  "x-derived-from": "A0411 original_sections",
+  "x-required-for-ready": [],
+  "properties": {
+    "f001": {
+      "type": "string",
+      "title": "被担保人"
+    },
+    "f002": {
+      "type": "string",
+      "title": "执行案号"
+    },
+    "f003": {
+      "type": "string",
+      "title": "担保方式"
+    },
+    "f004": {
+      "type": "string",
+      "title": "被担保的债权种类及数额"
+    },
+    "f005": {
+      "type": "string",
+      "title": "担保范围"
+    },
+    "f006": {
+      "type": "string",
+      "title": "担保期间"
+    },
+    "f007": {
+      "type": "string",
+      "title": "申请暂缓执行期限"
+    },
+    "f008": {
+      "type": "string",
+      "title": "担保财产的情况"
+    }
+  },
+  "additionalProperties": true
+}

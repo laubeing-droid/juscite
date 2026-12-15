@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "参与分配申请书",
+  "type": "object",
+  "x-mbid": "cyfpsqs",
+  "x-source-kind": "original_community_docx",
+  "x-derived-from": "A0411 original_sections",
+  "x-required-for-ready": [],
+  "properties": {
+    "f001": {
+      "type": "string",
+      "title": "执行案号及被执行人（控制执行款的执行案件）"
+    },
+    "f002": {
+      "type": "string",
+      "title": "申请分配金额"
+    },
+    "f003": {
+      "type": "string",
+      "title": "申请分配理由"
+    },
+    "f004": {
+      "type": "string",
+      "title": "证据"
+    }
+  },
+  "additionalProperties": true
+}

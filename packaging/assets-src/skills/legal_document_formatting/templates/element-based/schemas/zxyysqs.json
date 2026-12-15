@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "执行异议申请书",
+  "type": "object",
+  "x-mbid": "zxyysqs",
+  "x-source-kind": "original_community_docx",
+  "x-derived-from": "A0411 original_sections",
+  "x-required-for-ready": [],
+  "properties": {
+    "f001": {
+      "type": "string",
+      "title": "执行案号"
+    },
+    "f002": {
+      "type": "string",
+      "title": "执行标的"
+    },
+    "f003": {
+      "type": "string",
+      "title": "执行立案"
+    },
+    "f004": {
+      "type": "string",
+      "title": "执行标的额"
+    },
+    "f005": {
+      "type": "string",
+      "title": "查、扣、冻财产"
+    },
+    "f006": {
+      "type": "string",
+      "title": "评估、鉴定、询价、议价"
+    },
+    "f007": {
+      "type": "string",
+      "title": "财产处置"
+    },
+    "f008": {
+      "type": "string",
+      "title": "财产分配与发放"
+    },
+    "f009": {
+      "type": "string",
+      "title": "执行结案"
+    },
+    "f010": {
+      "type": "string",
+      "title": "其他"
+    }
+  },
+  "additionalProperties": true
+}

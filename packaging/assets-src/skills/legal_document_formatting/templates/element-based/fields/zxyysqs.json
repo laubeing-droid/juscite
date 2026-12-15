@@ -1,0 +1,83 @@
+{
+  "mbid": "zxyysqs",
+  "name": "执行异议申请书",
+  "source_kind": "original_community_docx",
+  "original": "originals/zxyysqs.docx",
+  "tagged": "tagged/zxyysqs.docx",
+  "schema": "schemas/zxyysqs.json",
+  "schema_derived": true,
+  "fields": [
+    {
+      "key": "f001",
+      "label": "执行案号",
+      "section": "当事人信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f002",
+      "label": "执行标的",
+      "section": "异议事项",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f003",
+      "label": "执行立案",
+      "section": "异议事项",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f004",
+      "label": "执行标的额",
+      "section": "异议事项",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f005",
+      "label": "查、扣、冻财产",
+      "section": "异议事项",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f006",
+      "label": "评估、鉴定、询价、议价",
+      "section": "异议事项",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f007",
+      "label": "财产处置",
+      "section": "异议事项",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f008",
+      "label": "财产分配与发放",
+      "section": "异议事项",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f009",
+      "label": "执行结案",
+      "section": "异议事项",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f010",
+      "label": "其他",
+      "section": "异议事项",
+      "required": false,
+      "type": "string"
+    }
+  ],
+  "required": [],
+  "required_labels": []
+}

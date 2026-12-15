@@ -1,0 +1,139 @@
+{
+  "mbid": "bzbxhtqsz",
+  "name": "保证保险合同起诉状",
+  "source_kind": "original_community_docx",
+  "original": "originals/bzbxhtqsz.docx",
+  "tagged": "tagged/bzbxhtqsz.docx",
+  "schema": "schemas/bzbxhtqsz.json",
+  "schema_derived": true,
+  "fields": [
+    {
+      "key": "f001",
+      "label": "理赔款",
+      "section": "诉讼请求",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f002",
+      "label": "保险费、违约金等",
+      "section": "诉讼请求",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f003",
+      "label": "是否主张实现债权的费用",
+      "section": "诉讼请求",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f004",
+      "label": "是否主张诉讼费用",
+      "section": "诉讼请求",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f005",
+      "label": "其他请求",
+      "section": "诉讼请求",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f006",
+      "label": "标的总额",
+      "section": "诉讼请求",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f007",
+      "label": "有无仲裁、法院管辖约定",
+      "section": "约定管辖和诉前保全",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f008",
+      "label": "是否已经诉前保全",
+      "section": "约定管辖和诉前保全",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f009",
+      "label": "保证保险合同的签订情况（合同名称、主体、签订时间、地点等）",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f010",
+      "label": "保证保险合同的主要约定",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f011",
+      "label": "被告借款合同的主要约定（借款金额、期限、用途、利息标准、还款方式、担",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f012",
+      "label": "被告逾期未还款情况",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f013",
+      "label": "保证保险合同的履行情况",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f014",
+      "label": "追索情况",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f015",
+      "label": "请求承担责任的依据",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f016",
+      "label": "证据清单（可另附页）",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f017",
+      "label": "是否了解先行调解解决纠纷的好处",
+      "section": "对纠纷解决方式的意愿",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f018",
+      "label": "是否考虑先行调解",
+      "section": "对纠纷解决方式的意愿",
+      "required": false,
+      "type": "string"
+    }
+  ],
+  "required": [],
+  "required_labels": []
+}

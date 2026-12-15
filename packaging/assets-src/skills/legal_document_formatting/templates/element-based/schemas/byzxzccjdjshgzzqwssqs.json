@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "不予执行申请书",
+  "type": "object",
+  "x-mbid": "byzxzccjdjshgzzqwssqs",
+  "x-source-kind": "original_community_docx",
+  "x-derived-from": "A0411 original_sections",
+  "x-required-for-ready": [],
+  "properties": {
+    "f001": {
+      "type": "string",
+      "title": "法律文书类型"
+    },
+    "f002": {
+      "type": "string",
+      "title": "文书作出机构"
+    },
+    "f003": {
+      "type": "string",
+      "title": "文书号"
+    },
+    "f004": {
+      "type": "string",
+      "title": "执行案号"
+    },
+    "f005": {
+      "type": "string",
+      "title": "执行通知书送达日期"
+    },
+    "f006": {
+      "type": "string",
+      "title": "申请不予执行类型"
+    }
+  },
+  "additionalProperties": true
+}

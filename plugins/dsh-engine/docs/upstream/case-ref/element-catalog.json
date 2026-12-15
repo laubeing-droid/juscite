@@ -1,0 +1,4941 @@
+{
+ "source": "case-ref src-tauri/src/element_convert.rs catalog() / definition()",
+ "template_version": "2026.06-v1",
+ "count": 62,
+ "quality_markers": {
+  "refined": 12,
+  "review_required": 50
+ },
+ "refined_ids": [
+  "complaint_private_lending",
+  "complaint_divorce",
+  "complaint_sales",
+  "complaint_property_service",
+  "complaint_labor",
+  "complaint_traffic",
+  "defense_private_lending",
+  "defense_divorce",
+  "defense_sales",
+  "defense_property_service",
+  "defense_labor",
+  "defense_traffic"
+ ],
+ "types": [
+  {
+   "id": "complaint_private_lending",
+   "mbid": "mjjdqsz",
+   "name": "民间借贷起诉状",
+   "category": "起诉状",
+   "quality_level": "refined",
+   "template_version": "2026.06-v1",
+   "layout": "dedicated_word_template",
+   "has_dedicated_word_template": true,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "当事人及基本信息",
+     "required": true
+    },
+    {
+     "key": "claims",
+     "label": "诉讼请求",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实经过",
+     "required": true
+    },
+    {
+     "key": "legal_basis",
+     "label": "理由与法律依据",
+     "required": true
+    },
+    {
+     "key": "plaintiff_info",
+     "label": "原告信息",
+     "required": true
+    },
+    {
+     "key": "defendant_info",
+     "label": "被告信息",
+     "required": true
+    },
+    {
+     "key": "principal_amount",
+     "label": "借款本金及标的总额",
+     "required": true
+    },
+    {
+     "key": "agreement",
+     "label": "借款约定及签订情况",
+     "required": true
+    },
+    {
+     "key": "loan_delivery",
+     "label": "借款合意与交付",
+     "required": true
+    },
+    {
+     "key": "loan_term",
+     "label": "借款期限",
+     "required": true
+    },
+    {
+     "key": "repayment_method",
+     "label": "还款方式",
+     "required": false
+    },
+    {
+     "key": "repayment_status",
+     "label": "已还款及欠款情况",
+     "required": true
+    },
+    {
+     "key": "repayment",
+     "label": "还款期限与履行情况",
+     "required": true
+    },
+    {
+     "key": "overdue",
+     "label": "逾期起算时间及状态",
+     "required": true
+    },
+    {
+     "key": "interest",
+     "label": "利息约定与计算",
+     "required": false
+    },
+    {
+     "key": "evidence",
+     "label": "证据及证明目的",
+     "required": false
+    },
+    {
+     "key": "court",
+     "label": "受理法院",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "具状人",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "claims",
+    "facts",
+    "legal_basis",
+    "plaintiff_info",
+    "defendant_info",
+    "principal_amount",
+    "agreement",
+    "loan_delivery",
+    "loan_term",
+    "repayment_status",
+    "repayment",
+    "overdue",
+    "court",
+    "signature"
+   ],
+   "missing_required": [
+    "当事人及基本信息",
+    "诉讼请求",
+    "事实经过",
+    "理由与法律依据",
+    "原告信息",
+    "被告信息",
+    "借款本金及标的总额",
+    "借款约定及签订情况",
+    "借款合意与交付",
+    "借款期限",
+    "已还款及欠款情况",
+    "还款期限与履行情况",
+    "逾期起算时间及状态",
+    "受理法院",
+    "具状人"
+   ]
+  },
+  {
+   "id": "complaint_divorce",
+   "mbid": "lhjfqsz",
+   "name": "离婚纠纷起诉状",
+   "category": "起诉状",
+   "quality_level": "refined",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "当事人及基本信息",
+     "required": true
+    },
+    {
+     "key": "claims",
+     "label": "诉讼请求",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实经过",
+     "required": true
+    },
+    {
+     "key": "legal_basis",
+     "label": "理由与法律依据",
+     "required": true
+    },
+    {
+     "key": "marriage",
+     "label": "婚姻登记与感情状况",
+     "required": true
+    },
+    {
+     "key": "children",
+     "label": "子女抚养安排",
+     "required": false
+    },
+    {
+     "key": "property_debt",
+     "label": "共同财产与债务",
+     "required": false
+    },
+    {
+     "key": "evidence",
+     "label": "证据及证明目的",
+     "required": false
+    },
+    {
+     "key": "court",
+     "label": "受理法院",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "具状人",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "claims",
+    "facts",
+    "legal_basis",
+    "marriage",
+    "court",
+    "signature"
+   ],
+   "missing_required": [
+    "当事人及基本信息",
+    "诉讼请求",
+    "事实经过",
+    "理由与法律依据",
+    "婚姻登记与感情状况",
+    "受理法院",
+    "具状人"
+   ]
+  },
+  {
+   "id": "complaint_sales",
+   "mbid": "mmhtqsz",
+   "name": "买卖合同起诉状",
+   "category": "起诉状",
+   "quality_level": "refined",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "当事人及基本信息",
+     "required": true
+    },
+    {
+     "key": "claims",
+     "label": "诉讼请求",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实经过",
+     "required": true
+    },
+    {
+     "key": "legal_basis",
+     "label": "理由与法律依据",
+     "required": true
+    },
+    {
+     "key": "plaintiff_info",
+     "label": "原告信息（自然人/法人/非法人组织择一填写）",
+     "required": true
+    },
+    {
+     "key": "plaintiff_agent",
+     "label": "原告委托诉讼代理人",
+     "required": false
+    },
+    {
+     "key": "defendant_info",
+     "label": "被告信息（自然人/法人/非法人组织择一填写）",
+     "required": true
+    },
+    {
+     "key": "third_party_info",
+     "label": "第三人信息",
+     "required": false
+    },
+    {
+     "key": "claims",
+     "label": "诉讼请求",
+     "required": true
+    },
+    {
+     "key": "price_claim",
+     "label": "给付价款",
+     "required": true
+    },
+    {
+     "key": "late_payment_interest",
+     "label": "迟延给付价款的利息/违约金",
+     "required": false
+    },
+    {
+     "key": "seller_loss",
+     "label": "因卖方违约所受损失",
+     "required": false
+    },
+    {
+     "key": "defect_liability",
+     "label": "标的物瑕疵责任",
+     "required": false
+    },
+    {
+     "key": "continue_or_rescind",
+     "label": "继续履行或解除合同",
+     "required": false
+    },
+    {
+     "key": "security_right",
+     "label": "担保权利",
+     "required": false
+    },
+    {
+     "key": "realization_costs",
+     "label": "实现债权费用",
+     "required": false
+    },
+    {
+     "key": "litigation_costs",
+     "label": "诉讼费用",
+     "required": false
+    },
+    {
+     "key": "total_amount",
+     "label": "标的总额",
+     "required": true
+    },
+    {
+     "key": "jurisdiction_agreement",
+     "label": "仲裁/法院管辖约定",
+     "required": false
+    },
+    {
+     "key": "pre_suit_preservation",
+     "label": "诉前保全情况",
+     "required": false
+    },
+    {
+     "key": "facts",
+     "label": "事实与理由",
+     "required": true
+    },
+    {
+     "key": "contract_formation",
+     "label": "合同签订情况",
+     "required": true
+    },
+    {
+     "key": "contract_subject",
+     "label": "合同标的与价款",
+     "required": true
+    },
+    {
+     "key": "contract_parties",
+     "label": "合同主体（出卖人/买受人）",
+     "required": true
+    },
+    {
+     "key": "subject_matter",
+     "label": "买卖标的物情况",
+     "required": true
+    },
+    {
+     "key": "price_payment_method",
+     "label": "价格及支付方式",
+     "required": true
+    },
+    {
+     "key": "delivery_terms",
+     "label": "交货时间、地点、方式、风险承担、安装、调试、验收",
+     "required": false
+    },
+    {
+     "key": "quality_terms",
+     "label": "质量标准、检验方式、质量异议期限",
+     "required": false
+    },
+    {
+     "key": "liquidated_damages",
+     "label": "违约金/定金约定",
+     "required": false
+    },
+    {
+     "key": "delivery_acceptance",
+     "label": "交付与验收",
+     "required": true
+    },
+    {
+     "key": "payment_default",
+     "label": "付款与违约情况",
+     "required": true
+    },
+    {
+     "key": "delay_performance",
+     "label": "是否存在迟延履行",
+     "required": false
+    },
+    {
+     "key": "demand_performance",
+     "label": "是否催促履行",
+     "required": false
+    },
+    {
+     "key": "quality_dispute",
+     "label": "标的物质量争议",
+     "required": false
+    },
+    {
+     "key": "nonconforming_performance",
+     "label": "质量规格或履行方式不符合约定",
+     "required": false
+    },
+    {
+     "key": "quality_negotiation",
+     "label": "质量问题协商情况",
+     "required": false
+    },
+    {
+     "key": "rescission_notice",
+     "label": "是否通知解除合同",
+     "required": false
+    },
+    {
+     "key": "interest_penalty_loss",
+     "label": "利息、违约金、赔偿金",
+     "required": false
+    },
+    {
+     "key": "mortgage_pledge",
+     "label": "抵押/质押担保",
+     "required": false
+    },
+    {
+     "key": "guarantor_or_security",
+     "label": "担保人、担保物",
+     "required": false
+    },
+    {
+     "key": "maximum_security",
+     "label": "最高额担保",
+     "required": false
+    },
+    {
+     "key": "security_registration",
+     "label": "抵押/质押登记",
+     "required": false
+    },
+    {
+     "key": "guarantee_contract",
+     "label": "保证合同",
+     "required": false
+    },
+    {
+     "key": "guarantee_method",
+     "label": "保证方式",
+     "required": false
+    },
+    {
+     "key": "other_security",
+     "label": "其他担保方式",
+     "required": false
+    },
+    {
+     "key": "liability_basis",
+     "label": "请求承担责任的依据",
+     "required": true
+    },
+    {
+     "key": "other_notes",
+     "label": "其他需要说明的内容",
+     "required": false
+    },
+    {
+     "key": "evidence_list",
+     "label": "证据清单",
+     "required": false
+    },
+    {
+     "key": "dispute_resolution_will",
+     "label": "对纠纷解决方式的意愿",
+     "required": false
+    },
+    {
+     "key": "evidence",
+     "label": "证据及证明目的",
+     "required": false
+    },
+    {
+     "key": "court",
+     "label": "受理法院",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "具状人",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "claims",
+    "facts",
+    "legal_basis",
+    "plaintiff_info",
+    "defendant_info",
+    "claims",
+    "price_claim",
+    "total_amount",
+    "facts",
+    "contract_formation",
+    "contract_subject",
+    "contract_parties",
+    "subject_matter",
+    "price_payment_method",
+    "delivery_acceptance",
+    "payment_default",
+    "liability_basis",
+    "court",
+    "signature"
+   ],
+   "missing_required": [
+    "当事人及基本信息",
+    "诉讼请求",
+    "事实经过",
+    "理由与法律依据",
+    "原告信息（自然人/法人/非法人组织择一填写）",
+    "被告信息（自然人/法人/非法人组织择一填写）",
+    "诉讼请求",
+    "给付价款",
+    "标的总额",
+    "事实与理由",
+    "合同签订情况",
+    "合同标的与价款",
+    "合同主体（出卖人/买受人）",
+    "买卖标的物情况",
+    "价格及支付方式",
+    "交付与验收",
+    "付款与违约情况",
+    "请求承担责任的依据",
+    "受理法院",
+    "具状人"
+   ]
+  },
+  {
+   "id": "complaint_property_service",
+   "mbid": "wyfwqsz",
+   "name": "物业服务起诉状",
+   "category": "起诉状",
+   "quality_level": "refined",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "当事人及基本信息",
+     "required": true
+    },
+    {
+     "key": "claims",
+     "label": "诉讼请求",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实经过",
+     "required": true
+    },
+    {
+     "key": "legal_basis",
+     "label": "理由与法律依据",
+     "required": true
+    },
+    {
+     "key": "service_basis",
+     "label": "物业服务合同与服务范围",
+     "required": true
+    },
+    {
+     "key": "fee_standard",
+     "label": "收费标准与期间",
+     "required": true
+    },
+    {
+     "key": "arrears",
+     "label": "欠费明细与催缴情况",
+     "required": true
+    },
+    {
+     "key": "evidence",
+     "label": "证据及证明目的",
+     "required": false
+    },
+    {
+     "key": "court",
+     "label": "受理法院",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "具状人",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "claims",
+    "facts",
+    "legal_basis",
+    "service_basis",
+    "fee_standard",
+    "arrears",
+    "court",
+    "signature"
+   ],
+   "missing_required": [
+    "当事人及基本信息",
+    "诉讼请求",
+    "事实经过",
+    "理由与法律依据",
+    "物业服务合同与服务范围",
+    "收费标准与期间",
+    "欠费明细与催缴情况",
+    "受理法院",
+    "具状人"
+   ]
+  },
+  {
+   "id": "complaint_labor",
+   "mbid": "ldzyqsz",
+   "name": "劳动争议起诉状",
+   "category": "起诉状",
+   "quality_level": "refined",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "当事人及基本信息",
+     "required": true
+    },
+    {
+     "key": "claims",
+     "label": "诉讼请求",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实经过",
+     "required": true
+    },
+    {
+     "key": "legal_basis",
+     "label": "理由与法律依据",
+     "required": true
+    },
+    {
+     "key": "employment",
+     "label": "劳动关系与用工期间",
+     "required": true
+    },
+    {
+     "key": "employment_dispute",
+     "label": "工资、解除或其他争议事项",
+     "required": true
+    },
+    {
+     "key": "arbitration",
+     "label": "劳动仲裁前置程序",
+     "required": true
+    },
+    {
+     "key": "evidence",
+     "label": "证据及证明目的",
+     "required": false
+    },
+    {
+     "key": "court",
+     "label": "受理法院",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "具状人",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "claims",
+    "facts",
+    "legal_basis",
+    "employment",
+    "employment_dispute",
+    "arbitration",
+    "court",
+    "signature"
+   ],
+   "missing_required": [
+    "当事人及基本信息",
+    "诉讼请求",
+    "事实经过",
+    "理由与法律依据",
+    "劳动关系与用工期间",
+    "工资、解除或其他争议事项",
+    "劳动仲裁前置程序",
+    "受理法院",
+    "具状人"
+   ]
+  },
+  {
+   "id": "complaint_traffic",
+   "mbid": "jdcjtsgqsz",
+   "name": "机动车交通事故起诉状",
+   "category": "起诉状",
+   "quality_level": "refined",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "当事人及基本信息",
+     "required": true
+    },
+    {
+     "key": "claims",
+     "label": "诉讼请求",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实经过",
+     "required": true
+    },
+    {
+     "key": "legal_basis",
+     "label": "理由与法律依据",
+     "required": true
+    },
+    {
+     "key": "accident_liability",
+     "label": "事故经过与责任认定",
+     "required": true
+    },
+    {
+     "key": "injury_loss",
+     "label": "损害后果与赔偿项目",
+     "required": true
+    },
+    {
+     "key": "insurance",
+     "label": "车辆与保险情况",
+     "required": true
+    },
+    {
+     "key": "evidence",
+     "label": "证据及证明目的",
+     "required": false
+    },
+    {
+     "key": "court",
+     "label": "受理法院",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "具状人",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "claims",
+    "facts",
+    "legal_basis",
+    "accident_liability",
+    "injury_loss",
+    "insurance",
+    "court",
+    "signature"
+   ],
+   "missing_required": [
+    "当事人及基本信息",
+    "诉讼请求",
+    "事实经过",
+    "理由与法律依据",
+    "事故经过与责任认定",
+    "损害后果与赔偿项目",
+    "车辆与保险情况",
+    "受理法院",
+    "具状人"
+   ]
+  },
+  {
+   "id": "complaint_financial_loan",
+   "mbid": "jrjkqsz",
+   "name": "金融借款起诉状",
+   "category": "起诉状",
+   "quality_level": "review_required",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "当事人及基本信息",
+     "required": true
+    },
+    {
+     "key": "claims",
+     "label": "诉讼请求",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实经过",
+     "required": true
+    },
+    {
+     "key": "legal_basis",
+     "label": "理由与法律依据",
+     "required": true
+    },
+    {
+     "key": "evidence",
+     "label": "证据及证明目的",
+     "required": false
+    },
+    {
+     "key": "court",
+     "label": "受理法院",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "具状人",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "claims",
+    "facts",
+    "legal_basis",
+    "court",
+    "signature"
+   ],
+   "missing_required": [
+    "当事人及基本信息",
+    "诉讼请求",
+    "事实经过",
+    "理由与法律依据",
+    "受理法院",
+    "具状人"
+   ]
+  },
+  {
+   "id": "complaint_credit_card",
+   "mbid": "yhxykqsz",
+   "name": "银行信用卡起诉状",
+   "category": "起诉状",
+   "quality_level": "review_required",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "当事人及基本信息",
+     "required": true
+    },
+    {
+     "key": "claims",
+     "label": "诉讼请求",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实经过",
+     "required": true
+    },
+    {
+     "key": "legal_basis",
+     "label": "理由与法律依据",
+     "required": true
+    },
+    {
+     "key": "evidence",
+     "label": "证据及证明目的",
+     "required": false
+    },
+    {
+     "key": "court",
+     "label": "受理法院",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "具状人",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "claims",
+    "facts",
+    "legal_basis",
+    "court",
+    "signature"
+   ],
+   "missing_required": [
+    "当事人及基本信息",
+    "诉讼请求",
+    "事实经过",
+    "理由与法律依据",
+    "受理法院",
+    "具状人"
+   ]
+  },
+  {
+   "id": "complaint_finance_lease",
+   "mbid": "rzzlhtqsz",
+   "name": "融资租赁合同起诉状",
+   "category": "起诉状",
+   "quality_level": "review_required",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "当事人及基本信息",
+     "required": true
+    },
+    {
+     "key": "claims",
+     "label": "诉讼请求",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实经过",
+     "required": true
+    },
+    {
+     "key": "legal_basis",
+     "label": "理由与法律依据",
+     "required": true
+    },
+    {
+     "key": "evidence",
+     "label": "证据及证明目的",
+     "required": false
+    },
+    {
+     "key": "court",
+     "label": "受理法院",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "具状人",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "claims",
+    "facts",
+    "legal_basis",
+    "court",
+    "signature"
+   ],
+   "missing_required": [
+    "当事人及基本信息",
+    "诉讼请求",
+    "事实经过",
+    "理由与法律依据",
+    "受理法院",
+    "具状人"
+   ]
+  },
+  {
+   "id": "complaint_guarantee_insurance",
+   "mbid": "bzbxhtqsz",
+   "name": "保证保险合同起诉状",
+   "category": "起诉状",
+   "quality_level": "review_required",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "当事人及基本信息",
+     "required": true
+    },
+    {
+     "key": "claims",
+     "label": "诉讼请求",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实经过",
+     "required": true
+    },
+    {
+     "key": "legal_basis",
+     "label": "理由与法律依据",
+     "required": true
+    },
+    {
+     "key": "evidence",
+     "label": "证据及证明目的",
+     "required": false
+    },
+    {
+     "key": "court",
+     "label": "受理法院",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "具状人",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "claims",
+    "facts",
+    "legal_basis",
+    "court",
+    "signature"
+   ],
+   "missing_required": [
+    "当事人及基本信息",
+    "诉讼请求",
+    "事实经过",
+    "理由与法律依据",
+    "受理法院",
+    "具状人"
+   ]
+  },
+  {
+   "id": "complaint_securities_misstatement",
+   "mbid": "zqxjcszrqsz",
+   "name": "证券虚假陈述责任起诉状",
+   "category": "起诉状",
+   "quality_level": "review_required",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "当事人及基本信息",
+     "required": true
+    },
+    {
+     "key": "claims",
+     "label": "诉讼请求",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实经过",
+     "required": true
+    },
+    {
+     "key": "legal_basis",
+     "label": "理由与法律依据",
+     "required": true
+    },
+    {
+     "key": "evidence",
+     "label": "证据及证明目的",
+     "required": false
+    },
+    {
+     "key": "court",
+     "label": "受理法院",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "具状人",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "claims",
+    "facts",
+    "legal_basis",
+    "court",
+    "signature"
+   ],
+   "missing_required": [
+    "当事人及基本信息",
+    "诉讼请求",
+    "事实经过",
+    "理由与法律依据",
+    "受理法院",
+    "具状人"
+   ]
+  },
+  {
+   "id": "complaint_house_sale",
+   "mbid": "fwmmhtjfmsqsz",
+   "name": "房屋买卖合同起诉状",
+   "category": "起诉状",
+   "quality_level": "review_required",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "当事人及基本信息",
+     "required": true
+    },
+    {
+     "key": "claims",
+     "label": "诉讼请求",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实经过",
+     "required": true
+    },
+    {
+     "key": "legal_basis",
+     "label": "理由与法律依据",
+     "required": true
+    },
+    {
+     "key": "evidence",
+     "label": "证据及证明目的",
+     "required": false
+    },
+    {
+     "key": "court",
+     "label": "受理法院",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "具状人",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "claims",
+    "facts",
+    "legal_basis",
+    "court",
+    "signature"
+   ],
+   "missing_required": [
+    "当事人及基本信息",
+    "诉讼请求",
+    "事实经过",
+    "理由与法律依据",
+    "受理法院",
+    "具状人"
+   ]
+  },
+  {
+   "id": "complaint_house_lease",
+   "mbid": "fwzlhtjfmsqsz",
+   "name": "房屋租赁合同起诉状",
+   "category": "起诉状",
+   "quality_level": "review_required",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "当事人及基本信息",
+     "required": true
+    },
+    {
+     "key": "claims",
+     "label": "诉讼请求",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实经过",
+     "required": true
+    },
+    {
+     "key": "legal_basis",
+     "label": "理由与法律依据",
+     "required": true
+    },
+    {
+     "key": "evidence",
+     "label": "证据及证明目的",
+     "required": false
+    },
+    {
+     "key": "court",
+     "label": "受理法院",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "具状人",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "claims",
+    "facts",
+    "legal_basis",
+    "court",
+    "signature"
+   ],
+   "missing_required": [
+    "当事人及基本信息",
+    "诉讼请求",
+    "事实经过",
+    "理由与法律依据",
+    "受理法院",
+    "具状人"
+   ]
+  },
+  {
+   "id": "complaint_property_loss_insurance",
+   "mbid": "ccssbxhtjfmsqsz",
+   "name": "财产损失保险合同起诉状",
+   "category": "起诉状",
+   "quality_level": "review_required",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "当事人及基本信息",
+     "required": true
+    },
+    {
+     "key": "claims",
+     "label": "诉讼请求",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实经过",
+     "required": true
+    },
+    {
+     "key": "legal_basis",
+     "label": "理由与法律依据",
+     "required": true
+    },
+    {
+     "key": "evidence",
+     "label": "证据及证明目的",
+     "required": false
+    },
+    {
+     "key": "court",
+     "label": "受理法院",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "具状人",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "claims",
+    "facts",
+    "legal_basis",
+    "court",
+    "signature"
+   ],
+   "missing_required": [
+    "当事人及基本信息",
+    "诉讼请求",
+    "事实经过",
+    "理由与法律依据",
+    "受理法院",
+    "具状人"
+   ]
+  },
+  {
+   "id": "complaint_construction",
+   "mbid": "jsgcsghtjfmsqsz",
+   "name": "建设工程施工合同起诉状",
+   "category": "起诉状",
+   "quality_level": "review_required",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "当事人及基本信息",
+     "required": true
+    },
+    {
+     "key": "claims",
+     "label": "诉讼请求",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实经过",
+     "required": true
+    },
+    {
+     "key": "legal_basis",
+     "label": "理由与法律依据",
+     "required": true
+    },
+    {
+     "key": "evidence",
+     "label": "证据及证明目的",
+     "required": false
+    },
+    {
+     "key": "court",
+     "label": "受理法院",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "具状人",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "claims",
+    "facts",
+    "legal_basis",
+    "court",
+    "signature"
+   ],
+   "missing_required": [
+    "当事人及基本信息",
+    "诉讼请求",
+    "事实经过",
+    "理由与法律依据",
+    "受理法院",
+    "具状人"
+   ]
+  },
+  {
+   "id": "complaint_liability_insurance",
+   "mbid": "zrbxhtjfmsqsz",
+   "name": "责任保险合同起诉状",
+   "category": "起诉状",
+   "quality_level": "review_required",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "当事人及基本信息",
+     "required": true
+    },
+    {
+     "key": "claims",
+     "label": "诉讼请求",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实经过",
+     "required": true
+    },
+    {
+     "key": "legal_basis",
+     "label": "理由与法律依据",
+     "required": true
+    },
+    {
+     "key": "evidence",
+     "label": "证据及证明目的",
+     "required": false
+    },
+    {
+     "key": "court",
+     "label": "受理法院",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "具状人",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "claims",
+    "facts",
+    "legal_basis",
+    "court",
+    "signature"
+   ],
+   "missing_required": [
+    "当事人及基本信息",
+    "诉讼请求",
+    "事实经过",
+    "理由与法律依据",
+    "受理法院",
+    "具状人"
+   ]
+  },
+  {
+   "id": "complaint_personal_insurance",
+   "mbid": "rsbxhtjfmsqsz",
+   "name": "人身保险合同起诉状",
+   "category": "起诉状",
+   "quality_level": "review_required",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "当事人及基本信息",
+     "required": true
+    },
+    {
+     "key": "claims",
+     "label": "诉讼请求",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实经过",
+     "required": true
+    },
+    {
+     "key": "legal_basis",
+     "label": "理由与法律依据",
+     "required": true
+    },
+    {
+     "key": "evidence",
+     "label": "证据及证明目的",
+     "required": false
+    },
+    {
+     "key": "court",
+     "label": "受理法院",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "具状人",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "claims",
+    "facts",
+    "legal_basis",
+    "court",
+    "signature"
+   ],
+   "missing_required": [
+    "当事人及基本信息",
+    "诉讼请求",
+    "事实经过",
+    "理由与法律依据",
+    "受理法院",
+    "具状人"
+   ]
+  },
+  {
+   "id": "complaint_technology",
+   "mbid": "jshtjfmsqsz",
+   "name": "技术合同纠纷起诉状",
+   "category": "起诉状",
+   "quality_level": "review_required",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "当事人及基本信息",
+     "required": true
+    },
+    {
+     "key": "claims",
+     "label": "诉讼请求",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实经过",
+     "required": true
+    },
+    {
+     "key": "legal_basis",
+     "label": "理由与法律依据",
+     "required": true
+    },
+    {
+     "key": "evidence",
+     "label": "证据及证明目的",
+     "required": false
+    },
+    {
+     "key": "court",
+     "label": "受理法院",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "具状人",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "claims",
+    "facts",
+    "legal_basis",
+    "court",
+    "signature"
+   ],
+   "missing_required": [
+    "当事人及基本信息",
+    "诉讼请求",
+    "事实经过",
+    "理由与法律依据",
+    "受理法院",
+    "具状人"
+   ]
+  },
+  {
+   "id": "application_enforcement",
+   "mbid": "qzzxsqs",
+   "name": "强制执行申请书",
+   "category": "申请书",
+   "quality_level": "review_required",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "申请人、被申请人及基本信息",
+     "required": true
+    },
+    {
+     "key": "applications",
+     "label": "申请事项",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实与理由",
+     "required": true
+    },
+    {
+     "key": "evidence",
+     "label": "证据及附件",
+     "required": false
+    },
+    {
+     "key": "authority",
+     "label": "提交机关",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "申请人签名或盖章",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "applications",
+    "facts",
+    "authority",
+    "signature"
+   ],
+   "missing_required": [
+    "申请人、被申请人及基本信息",
+    "申请事项",
+    "事实与理由",
+    "提交机关",
+    "申请人签名或盖章"
+   ]
+  },
+  {
+   "id": "application_lift_travel_restriction",
+   "mbid": "zsjcczfjgtxzcssqs",
+   "name": "暂时解除乘坐飞机、高铁限制措施申请书",
+   "category": "申请书",
+   "quality_level": "review_required",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "申请人、被申请人及基本信息",
+     "required": true
+    },
+    {
+     "key": "applications",
+     "label": "申请事项",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实与理由",
+     "required": true
+    },
+    {
+     "key": "evidence",
+     "label": "证据及附件",
+     "required": false
+    },
+    {
+     "key": "authority",
+     "label": "提交机关",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "申请人签名或盖章",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "applications",
+    "facts",
+    "authority",
+    "signature"
+   ],
+   "missing_required": [
+    "申请人、被申请人及基本信息",
+    "申请事项",
+    "事实与理由",
+    "提交机关",
+    "申请人签名或盖章"
+   ]
+  },
+  {
+   "id": "application_distribution",
+   "mbid": "cyfpsqs",
+   "name": "参与分配申请书",
+   "category": "申请书",
+   "quality_level": "review_required",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "申请人、被申请人及基本信息",
+     "required": true
+    },
+    {
+     "key": "applications",
+     "label": "申请事项",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实与理由",
+     "required": true
+    },
+    {
+     "key": "evidence",
+     "label": "证据及附件",
+     "required": false
+    },
+    {
+     "key": "authority",
+     "label": "提交机关",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "申请人签名或盖章",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "applications",
+    "facts",
+    "authority",
+    "signature"
+   ],
+   "missing_required": [
+    "申请人、被申请人及基本信息",
+    "申请事项",
+    "事实与理由",
+    "提交机关",
+    "申请人签名或盖章"
+   ]
+  },
+  {
+   "id": "application_enforcement_guarantee",
+   "mbid": "zxdbsqs",
+   "name": "执行担保申请书",
+   "category": "申请书",
+   "quality_level": "review_required",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "申请人、被申请人及基本信息",
+     "required": true
+    },
+    {
+     "key": "applications",
+     "label": "申请事项",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实与理由",
+     "required": true
+    },
+    {
+     "key": "evidence",
+     "label": "证据及附件",
+     "required": false
+    },
+    {
+     "key": "authority",
+     "label": "提交机关",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "申请人签名或盖章",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "applications",
+    "facts",
+    "authority",
+    "signature"
+   ],
+   "missing_required": [
+    "申请人、被申请人及基本信息",
+    "申请事项",
+    "事实与理由",
+    "提交机关",
+    "申请人签名或盖章"
+   ]
+  },
+  {
+   "id": "application_enforcement_objection",
+   "mbid": "zxyysqs",
+   "name": "执行异议申请书",
+   "category": "申请书",
+   "quality_level": "review_required",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "申请人、被申请人及基本信息",
+     "required": true
+    },
+    {
+     "key": "applications",
+     "label": "申请事项",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实与理由",
+     "required": true
+    },
+    {
+     "key": "evidence",
+     "label": "证据及附件",
+     "required": false
+    },
+    {
+     "key": "authority",
+     "label": "提交机关",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "申请人签名或盖章",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "applications",
+    "facts",
+    "authority",
+    "signature"
+   ],
+   "missing_required": [
+    "申请人、被申请人及基本信息",
+    "申请事项",
+    "事实与理由",
+    "提交机关",
+    "申请人签名或盖章"
+   ]
+  },
+  {
+   "id": "application_enforcement_reconsideration",
+   "mbid": "zxfysqs",
+   "name": "执行复议申请书",
+   "category": "申请书",
+   "quality_level": "review_required",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "申请人、被申请人及基本信息",
+     "required": true
+    },
+    {
+     "key": "applications",
+     "label": "申请事项",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实与理由",
+     "required": true
+    },
+    {
+     "key": "evidence",
+     "label": "证据及附件",
+     "required": false
+    },
+    {
+     "key": "authority",
+     "label": "提交机关",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "申请人签名或盖章",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "applications",
+    "facts",
+    "authority",
+    "signature"
+   ],
+   "missing_required": [
+    "申请人、被申请人及基本信息",
+    "申请事项",
+    "事实与理由",
+    "提交机关",
+    "申请人签名或盖章"
+   ]
+  },
+  {
+   "id": "application_enforcement_supervision",
+   "mbid": "zxjdsqs",
+   "name": "执行监督申请书",
+   "category": "申请书",
+   "quality_level": "review_required",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "申请人、被申请人及基本信息",
+     "required": true
+    },
+    {
+     "key": "applications",
+     "label": "申请事项",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实与理由",
+     "required": true
+    },
+    {
+     "key": "evidence",
+     "label": "证据及附件",
+     "required": false
+    },
+    {
+     "key": "authority",
+     "label": "提交机关",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "申请人签名或盖章",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "applications",
+    "facts",
+    "authority",
+    "signature"
+   ],
+   "missing_required": [
+    "申请人、被申请人及基本信息",
+    "申请事项",
+    "事实与理由",
+    "提交机关",
+    "申请人签名或盖章"
+   ]
+  },
+  {
+   "id": "application_preemptive_right",
+   "mbid": "qryxgmqsqs",
+   "name": "确认优先购买权申请书",
+   "category": "申请书",
+   "quality_level": "review_required",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "申请人、被申请人及基本信息",
+     "required": true
+    },
+    {
+     "key": "applications",
+     "label": "申请事项",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实与理由",
+     "required": true
+    },
+    {
+     "key": "evidence",
+     "label": "证据及附件",
+     "required": false
+    },
+    {
+     "key": "authority",
+     "label": "提交机关",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "申请人签名或盖章",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "applications",
+    "facts",
+    "authority",
+    "signature"
+   ],
+   "missing_required": [
+    "申请人、被申请人及基本信息",
+    "申请事项",
+    "事实与理由",
+    "提交机关",
+    "申请人签名或盖章"
+   ]
+  },
+  {
+   "id": "application_non_enforcement",
+   "mbid": "byzxzccjdjshgzzqwssqs",
+   "name": "不予执行申请书",
+   "category": "申请书",
+   "quality_level": "review_required",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "申请人、被申请人及基本信息",
+     "required": true
+    },
+    {
+     "key": "applications",
+     "label": "申请事项",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实与理由",
+     "required": true
+    },
+    {
+     "key": "evidence",
+     "label": "证据及附件",
+     "required": false
+    },
+    {
+     "key": "authority",
+     "label": "提交机关",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "申请人签名或盖章",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "applications",
+    "facts",
+    "authority",
+    "signature"
+   ],
+   "missing_required": [
+    "申请人、被申请人及基本信息",
+    "申请事项",
+    "事实与理由",
+    "提交机关",
+    "申请人签名或盖章"
+   ]
+  },
+  {
+   "id": "defense_private_lending",
+   "mbid": "mjjddbz",
+   "name": "民间借贷答辩状",
+   "category": "答辩状",
+   "quality_level": "refined",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "当事人及基本信息",
+     "required": true
+    },
+    {
+     "key": "defense_requests",
+     "label": "答辩请求",
+     "required": true
+    },
+    {
+     "key": "objections",
+     "label": "逐项答辩意见",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实与理由",
+     "required": true
+    },
+    {
+     "key": "plaintiff_info",
+     "label": "原告信息",
+     "required": true
+    },
+    {
+     "key": "defendant_info",
+     "label": "被告信息",
+     "required": true
+    },
+    {
+     "key": "principal_amount",
+     "label": "借款本金及标的总额",
+     "required": true
+    },
+    {
+     "key": "agreement",
+     "label": "借款约定及签订情况",
+     "required": true
+    },
+    {
+     "key": "loan_delivery",
+     "label": "借款合意与交付",
+     "required": true
+    },
+    {
+     "key": "loan_term",
+     "label": "借款期限",
+     "required": true
+    },
+    {
+     "key": "repayment_method",
+     "label": "还款方式",
+     "required": false
+    },
+    {
+     "key": "repayment_status",
+     "label": "已还款及欠款情况",
+     "required": true
+    },
+    {
+     "key": "repayment",
+     "label": "还款期限与履行情况",
+     "required": true
+    },
+    {
+     "key": "overdue",
+     "label": "逾期起算时间及状态",
+     "required": true
+    },
+    {
+     "key": "interest",
+     "label": "利息约定与计算",
+     "required": false
+    },
+    {
+     "key": "evidence",
+     "label": "证据及证明目的",
+     "required": false
+    },
+    {
+     "key": "court",
+     "label": "受理机关",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "答辩人",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "defense_requests",
+    "objections",
+    "facts",
+    "plaintiff_info",
+    "defendant_info",
+    "principal_amount",
+    "agreement",
+    "loan_delivery",
+    "loan_term",
+    "repayment_status",
+    "repayment",
+    "overdue",
+    "court",
+    "signature"
+   ],
+   "missing_required": [
+    "当事人及基本信息",
+    "答辩请求",
+    "逐项答辩意见",
+    "事实与理由",
+    "原告信息",
+    "被告信息",
+    "借款本金及标的总额",
+    "借款约定及签订情况",
+    "借款合意与交付",
+    "借款期限",
+    "已还款及欠款情况",
+    "还款期限与履行情况",
+    "逾期起算时间及状态",
+    "受理机关",
+    "答辩人"
+   ]
+  },
+  {
+   "id": "defense_divorce",
+   "mbid": "lhjfdbz",
+   "name": "离婚纠纷答辩状",
+   "category": "答辩状",
+   "quality_level": "refined",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "当事人及基本信息",
+     "required": true
+    },
+    {
+     "key": "defense_requests",
+     "label": "答辩请求",
+     "required": true
+    },
+    {
+     "key": "objections",
+     "label": "逐项答辩意见",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实与理由",
+     "required": true
+    },
+    {
+     "key": "marriage",
+     "label": "婚姻登记与感情状况",
+     "required": true
+    },
+    {
+     "key": "children",
+     "label": "子女抚养安排",
+     "required": false
+    },
+    {
+     "key": "property_debt",
+     "label": "共同财产与债务",
+     "required": false
+    },
+    {
+     "key": "evidence",
+     "label": "证据及证明目的",
+     "required": false
+    },
+    {
+     "key": "court",
+     "label": "受理机关",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "答辩人",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "defense_requests",
+    "objections",
+    "facts",
+    "marriage",
+    "court",
+    "signature"
+   ],
+   "missing_required": [
+    "当事人及基本信息",
+    "答辩请求",
+    "逐项答辩意见",
+    "事实与理由",
+    "婚姻登记与感情状况",
+    "受理机关",
+    "答辩人"
+   ]
+  },
+  {
+   "id": "defense_sales",
+   "mbid": "mmhtdbz",
+   "name": "买卖合同答辩状",
+   "category": "答辩状",
+   "quality_level": "refined",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "当事人及基本信息",
+     "required": true
+    },
+    {
+     "key": "defense_requests",
+     "label": "答辩请求",
+     "required": true
+    },
+    {
+     "key": "objections",
+     "label": "逐项答辩意见",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实与理由",
+     "required": true
+    },
+    {
+     "key": "plaintiff_info",
+     "label": "原告信息（自然人/法人/非法人组织择一填写）",
+     "required": true
+    },
+    {
+     "key": "plaintiff_agent",
+     "label": "原告委托诉讼代理人",
+     "required": false
+    },
+    {
+     "key": "defendant_info",
+     "label": "被告信息（自然人/法人/非法人组织择一填写）",
+     "required": true
+    },
+    {
+     "key": "third_party_info",
+     "label": "第三人信息",
+     "required": false
+    },
+    {
+     "key": "claims",
+     "label": "诉讼请求",
+     "required": true
+    },
+    {
+     "key": "price_claim",
+     "label": "给付价款",
+     "required": true
+    },
+    {
+     "key": "late_payment_interest",
+     "label": "迟延给付价款的利息/违约金",
+     "required": false
+    },
+    {
+     "key": "seller_loss",
+     "label": "因卖方违约所受损失",
+     "required": false
+    },
+    {
+     "key": "defect_liability",
+     "label": "标的物瑕疵责任",
+     "required": false
+    },
+    {
+     "key": "continue_or_rescind",
+     "label": "继续履行或解除合同",
+     "required": false
+    },
+    {
+     "key": "security_right",
+     "label": "担保权利",
+     "required": false
+    },
+    {
+     "key": "realization_costs",
+     "label": "实现债权费用",
+     "required": false
+    },
+    {
+     "key": "litigation_costs",
+     "label": "诉讼费用",
+     "required": false
+    },
+    {
+     "key": "total_amount",
+     "label": "标的总额",
+     "required": true
+    },
+    {
+     "key": "jurisdiction_agreement",
+     "label": "仲裁/法院管辖约定",
+     "required": false
+    },
+    {
+     "key": "pre_suit_preservation",
+     "label": "诉前保全情况",
+     "required": false
+    },
+    {
+     "key": "facts",
+     "label": "事实与理由",
+     "required": true
+    },
+    {
+     "key": "contract_formation",
+     "label": "合同签订情况",
+     "required": true
+    },
+    {
+     "key": "contract_subject",
+     "label": "合同标的与价款",
+     "required": true
+    },
+    {
+     "key": "contract_parties",
+     "label": "合同主体（出卖人/买受人）",
+     "required": true
+    },
+    {
+     "key": "subject_matter",
+     "label": "买卖标的物情况",
+     "required": true
+    },
+    {
+     "key": "price_payment_method",
+     "label": "价格及支付方式",
+     "required": true
+    },
+    {
+     "key": "delivery_terms",
+     "label": "交货时间、地点、方式、风险承担、安装、调试、验收",
+     "required": false
+    },
+    {
+     "key": "quality_terms",
+     "label": "质量标准、检验方式、质量异议期限",
+     "required": false
+    },
+    {
+     "key": "liquidated_damages",
+     "label": "违约金/定金约定",
+     "required": false
+    },
+    {
+     "key": "delivery_acceptance",
+     "label": "交付与验收",
+     "required": true
+    },
+    {
+     "key": "payment_default",
+     "label": "付款与违约情况",
+     "required": true
+    },
+    {
+     "key": "delay_performance",
+     "label": "是否存在迟延履行",
+     "required": false
+    },
+    {
+     "key": "demand_performance",
+     "label": "是否催促履行",
+     "required": false
+    },
+    {
+     "key": "quality_dispute",
+     "label": "标的物质量争议",
+     "required": false
+    },
+    {
+     "key": "nonconforming_performance",
+     "label": "质量规格或履行方式不符合约定",
+     "required": false
+    },
+    {
+     "key": "quality_negotiation",
+     "label": "质量问题协商情况",
+     "required": false
+    },
+    {
+     "key": "rescission_notice",
+     "label": "是否通知解除合同",
+     "required": false
+    },
+    {
+     "key": "interest_penalty_loss",
+     "label": "利息、违约金、赔偿金",
+     "required": false
+    },
+    {
+     "key": "mortgage_pledge",
+     "label": "抵押/质押担保",
+     "required": false
+    },
+    {
+     "key": "guarantor_or_security",
+     "label": "担保人、担保物",
+     "required": false
+    },
+    {
+     "key": "maximum_security",
+     "label": "最高额担保",
+     "required": false
+    },
+    {
+     "key": "security_registration",
+     "label": "抵押/质押登记",
+     "required": false
+    },
+    {
+     "key": "guarantee_contract",
+     "label": "保证合同",
+     "required": false
+    },
+    {
+     "key": "guarantee_method",
+     "label": "保证方式",
+     "required": false
+    },
+    {
+     "key": "other_security",
+     "label": "其他担保方式",
+     "required": false
+    },
+    {
+     "key": "liability_basis",
+     "label": "请求承担责任的依据",
+     "required": true
+    },
+    {
+     "key": "other_notes",
+     "label": "其他需要说明的内容",
+     "required": false
+    },
+    {
+     "key": "evidence_list",
+     "label": "证据清单",
+     "required": false
+    },
+    {
+     "key": "dispute_resolution_will",
+     "label": "对纠纷解决方式的意愿",
+     "required": false
+    },
+    {
+     "key": "evidence",
+     "label": "证据及证明目的",
+     "required": false
+    },
+    {
+     "key": "court",
+     "label": "受理机关",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "答辩人",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "defense_requests",
+    "objections",
+    "facts",
+    "plaintiff_info",
+    "defendant_info",
+    "claims",
+    "price_claim",
+    "total_amount",
+    "facts",
+    "contract_formation",
+    "contract_subject",
+    "contract_parties",
+    "subject_matter",
+    "price_payment_method",
+    "delivery_acceptance",
+    "payment_default",
+    "liability_basis",
+    "court",
+    "signature"
+   ],
+   "missing_required": [
+    "当事人及基本信息",
+    "答辩请求",
+    "逐项答辩意见",
+    "事实与理由",
+    "原告信息（自然人/法人/非法人组织择一填写）",
+    "被告信息（自然人/法人/非法人组织择一填写）",
+    "诉讼请求",
+    "给付价款",
+    "标的总额",
+    "事实与理由",
+    "合同签订情况",
+    "合同标的与价款",
+    "合同主体（出卖人/买受人）",
+    "买卖标的物情况",
+    "价格及支付方式",
+    "交付与验收",
+    "付款与违约情况",
+    "请求承担责任的依据",
+    "受理机关",
+    "答辩人"
+   ]
+  },
+  {
+   "id": "defense_property_service",
+   "mbid": "wyfwdbz",
+   "name": "物业服务答辩状",
+   "category": "答辩状",
+   "quality_level": "refined",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "当事人及基本信息",
+     "required": true
+    },
+    {
+     "key": "defense_requests",
+     "label": "答辩请求",
+     "required": true
+    },
+    {
+     "key": "objections",
+     "label": "逐项答辩意见",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实与理由",
+     "required": true
+    },
+    {
+     "key": "service_basis",
+     "label": "物业服务合同与服务范围",
+     "required": true
+    },
+    {
+     "key": "fee_standard",
+     "label": "收费标准与期间",
+     "required": true
+    },
+    {
+     "key": "arrears",
+     "label": "欠费明细与催缴情况",
+     "required": true
+    },
+    {
+     "key": "evidence",
+     "label": "证据及证明目的",
+     "required": false
+    },
+    {
+     "key": "court",
+     "label": "受理机关",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "答辩人",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "defense_requests",
+    "objections",
+    "facts",
+    "service_basis",
+    "fee_standard",
+    "arrears",
+    "court",
+    "signature"
+   ],
+   "missing_required": [
+    "当事人及基本信息",
+    "答辩请求",
+    "逐项答辩意见",
+    "事实与理由",
+    "物业服务合同与服务范围",
+    "收费标准与期间",
+    "欠费明细与催缴情况",
+    "受理机关",
+    "答辩人"
+   ]
+  },
+  {
+   "id": "defense_labor",
+   "mbid": "ldzydbz",
+   "name": "劳动争议答辩状",
+   "category": "答辩状",
+   "quality_level": "refined",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "当事人及基本信息",
+     "required": true
+    },
+    {
+     "key": "defense_requests",
+     "label": "答辩请求",
+     "required": true
+    },
+    {
+     "key": "objections",
+     "label": "逐项答辩意见",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实与理由",
+     "required": true
+    },
+    {
+     "key": "employment",
+     "label": "劳动关系与用工期间",
+     "required": true
+    },
+    {
+     "key": "employment_dispute",
+     "label": "工资、解除或其他争议事项",
+     "required": true
+    },
+    {
+     "key": "arbitration",
+     "label": "劳动仲裁前置程序",
+     "required": true
+    },
+    {
+     "key": "evidence",
+     "label": "证据及证明目的",
+     "required": false
+    },
+    {
+     "key": "court",
+     "label": "受理机关",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "答辩人",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "defense_requests",
+    "objections",
+    "facts",
+    "employment",
+    "employment_dispute",
+    "arbitration",
+    "court",
+    "signature"
+   ],
+   "missing_required": [
+    "当事人及基本信息",
+    "答辩请求",
+    "逐项答辩意见",
+    "事实与理由",
+    "劳动关系与用工期间",
+    "工资、解除或其他争议事项",
+    "劳动仲裁前置程序",
+    "受理机关",
+    "答辩人"
+   ]
+  },
+  {
+   "id": "defense_traffic",
+   "mbid": "jdcjtsgdbz",
+   "name": "机动车交通事故答辩状",
+   "category": "答辩状",
+   "quality_level": "refined",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "当事人及基本信息",
+     "required": true
+    },
+    {
+     "key": "defense_requests",
+     "label": "答辩请求",
+     "required": true
+    },
+    {
+     "key": "objections",
+     "label": "逐项答辩意见",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实与理由",
+     "required": true
+    },
+    {
+     "key": "accident_liability",
+     "label": "事故经过与责任认定",
+     "required": true
+    },
+    {
+     "key": "injury_loss",
+     "label": "损害后果与赔偿项目",
+     "required": true
+    },
+    {
+     "key": "insurance",
+     "label": "车辆与保险情况",
+     "required": true
+    },
+    {
+     "key": "evidence",
+     "label": "证据及证明目的",
+     "required": false
+    },
+    {
+     "key": "court",
+     "label": "受理机关",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "答辩人",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "defense_requests",
+    "objections",
+    "facts",
+    "accident_liability",
+    "injury_loss",
+    "insurance",
+    "court",
+    "signature"
+   ],
+   "missing_required": [
+    "当事人及基本信息",
+    "答辩请求",
+    "逐项答辩意见",
+    "事实与理由",
+    "事故经过与责任认定",
+    "损害后果与赔偿项目",
+    "车辆与保险情况",
+    "受理机关",
+    "答辩人"
+   ]
+  },
+  {
+   "id": "defense_financial_loan",
+   "mbid": "jrjkdbz",
+   "name": "金融借款答辩状",
+   "category": "答辩状",
+   "quality_level": "review_required",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "当事人及基本信息",
+     "required": true
+    },
+    {
+     "key": "defense_requests",
+     "label": "答辩请求",
+     "required": true
+    },
+    {
+     "key": "objections",
+     "label": "逐项答辩意见",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实与理由",
+     "required": true
+    },
+    {
+     "key": "evidence",
+     "label": "证据及证明目的",
+     "required": false
+    },
+    {
+     "key": "court",
+     "label": "受理机关",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "答辩人",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "defense_requests",
+    "objections",
+    "facts",
+    "court",
+    "signature"
+   ],
+   "missing_required": [
+    "当事人及基本信息",
+    "答辩请求",
+    "逐项答辩意见",
+    "事实与理由",
+    "受理机关",
+    "答辩人"
+   ]
+  },
+  {
+   "id": "defense_credit_card",
+   "mbid": "yhxykdbz",
+   "name": "银行信用卡答辩状",
+   "category": "答辩状",
+   "quality_level": "review_required",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "当事人及基本信息",
+     "required": true
+    },
+    {
+     "key": "defense_requests",
+     "label": "答辩请求",
+     "required": true
+    },
+    {
+     "key": "objections",
+     "label": "逐项答辩意见",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实与理由",
+     "required": true
+    },
+    {
+     "key": "evidence",
+     "label": "证据及证明目的",
+     "required": false
+    },
+    {
+     "key": "court",
+     "label": "受理机关",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "答辩人",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "defense_requests",
+    "objections",
+    "facts",
+    "court",
+    "signature"
+   ],
+   "missing_required": [
+    "当事人及基本信息",
+    "答辩请求",
+    "逐项答辩意见",
+    "事实与理由",
+    "受理机关",
+    "答辩人"
+   ]
+  },
+  {
+   "id": "defense_finance_lease",
+   "mbid": "rzzlhtdbz",
+   "name": "融资租赁合同答辩状",
+   "category": "答辩状",
+   "quality_level": "review_required",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "当事人及基本信息",
+     "required": true
+    },
+    {
+     "key": "defense_requests",
+     "label": "答辩请求",
+     "required": true
+    },
+    {
+     "key": "objections",
+     "label": "逐项答辩意见",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实与理由",
+     "required": true
+    },
+    {
+     "key": "evidence",
+     "label": "证据及证明目的",
+     "required": false
+    },
+    {
+     "key": "court",
+     "label": "受理机关",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "答辩人",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "defense_requests",
+    "objections",
+    "facts",
+    "court",
+    "signature"
+   ],
+   "missing_required": [
+    "当事人及基本信息",
+    "答辩请求",
+    "逐项答辩意见",
+    "事实与理由",
+    "受理机关",
+    "答辩人"
+   ]
+  },
+  {
+   "id": "defense_guarantee_insurance",
+   "mbid": "bzbxhtdbz",
+   "name": "保证保险合同答辩状",
+   "category": "答辩状",
+   "quality_level": "review_required",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "当事人及基本信息",
+     "required": true
+    },
+    {
+     "key": "defense_requests",
+     "label": "答辩请求",
+     "required": true
+    },
+    {
+     "key": "objections",
+     "label": "逐项答辩意见",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实与理由",
+     "required": true
+    },
+    {
+     "key": "evidence",
+     "label": "证据及证明目的",
+     "required": false
+    },
+    {
+     "key": "court",
+     "label": "受理机关",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "答辩人",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "defense_requests",
+    "objections",
+    "facts",
+    "court",
+    "signature"
+   ],
+   "missing_required": [
+    "当事人及基本信息",
+    "答辩请求",
+    "逐项答辩意见",
+    "事实与理由",
+    "受理机关",
+    "答辩人"
+   ]
+  },
+  {
+   "id": "defense_securities_misstatement",
+   "mbid": "zqxjcszrdbz",
+   "name": "证券虚假陈述责任答辩状",
+   "category": "答辩状",
+   "quality_level": "review_required",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "当事人及基本信息",
+     "required": true
+    },
+    {
+     "key": "defense_requests",
+     "label": "答辩请求",
+     "required": true
+    },
+    {
+     "key": "objections",
+     "label": "逐项答辩意见",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实与理由",
+     "required": true
+    },
+    {
+     "key": "evidence",
+     "label": "证据及证明目的",
+     "required": false
+    },
+    {
+     "key": "court",
+     "label": "受理机关",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "答辩人",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "defense_requests",
+    "objections",
+    "facts",
+    "court",
+    "signature"
+   ],
+   "missing_required": [
+    "当事人及基本信息",
+    "答辩请求",
+    "逐项答辩意见",
+    "事实与理由",
+    "受理机关",
+    "答辩人"
+   ]
+  },
+  {
+   "id": "defense_house_sale",
+   "mbid": "fwmmhtjfmsdbz",
+   "name": "房屋买卖合同纠纷答辩状",
+   "category": "答辩状",
+   "quality_level": "review_required",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "当事人及基本信息",
+     "required": true
+    },
+    {
+     "key": "defense_requests",
+     "label": "答辩请求",
+     "required": true
+    },
+    {
+     "key": "objections",
+     "label": "逐项答辩意见",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实与理由",
+     "required": true
+    },
+    {
+     "key": "evidence",
+     "label": "证据及证明目的",
+     "required": false
+    },
+    {
+     "key": "court",
+     "label": "受理机关",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "答辩人",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "defense_requests",
+    "objections",
+    "facts",
+    "court",
+    "signature"
+   ],
+   "missing_required": [
+    "当事人及基本信息",
+    "答辩请求",
+    "逐项答辩意见",
+    "事实与理由",
+    "受理机关",
+    "答辩人"
+   ]
+  },
+  {
+   "id": "defense_house_lease",
+   "mbid": "fwzlhtjfmsdbz",
+   "name": "房屋租赁合同纠纷答辩状",
+   "category": "答辩状",
+   "quality_level": "review_required",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "当事人及基本信息",
+     "required": true
+    },
+    {
+     "key": "defense_requests",
+     "label": "答辩请求",
+     "required": true
+    },
+    {
+     "key": "objections",
+     "label": "逐项答辩意见",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实与理由",
+     "required": true
+    },
+    {
+     "key": "evidence",
+     "label": "证据及证明目的",
+     "required": false
+    },
+    {
+     "key": "court",
+     "label": "受理机关",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "答辩人",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "defense_requests",
+    "objections",
+    "facts",
+    "court",
+    "signature"
+   ],
+   "missing_required": [
+    "当事人及基本信息",
+    "答辩请求",
+    "逐项答辩意见",
+    "事实与理由",
+    "受理机关",
+    "答辩人"
+   ]
+  },
+  {
+   "id": "defense_property_loss_insurance",
+   "mbid": "ccssbxhtjfmsdbz",
+   "name": "财产损失保险合同纠纷民事答辩状",
+   "category": "答辩状",
+   "quality_level": "review_required",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "当事人及基本信息",
+     "required": true
+    },
+    {
+     "key": "defense_requests",
+     "label": "答辩请求",
+     "required": true
+    },
+    {
+     "key": "objections",
+     "label": "逐项答辩意见",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实与理由",
+     "required": true
+    },
+    {
+     "key": "evidence",
+     "label": "证据及证明目的",
+     "required": false
+    },
+    {
+     "key": "court",
+     "label": "受理机关",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "答辩人",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "defense_requests",
+    "objections",
+    "facts",
+    "court",
+    "signature"
+   ],
+   "missing_required": [
+    "当事人及基本信息",
+    "答辩请求",
+    "逐项答辩意见",
+    "事实与理由",
+    "受理机关",
+    "答辩人"
+   ]
+  },
+  {
+   "id": "defense_construction",
+   "mbid": "jsgcsghtjfmsdbz",
+   "name": "建设工程施工合同纠纷答辩状",
+   "category": "答辩状",
+   "quality_level": "review_required",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "当事人及基本信息",
+     "required": true
+    },
+    {
+     "key": "defense_requests",
+     "label": "答辩请求",
+     "required": true
+    },
+    {
+     "key": "objections",
+     "label": "逐项答辩意见",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实与理由",
+     "required": true
+    },
+    {
+     "key": "evidence",
+     "label": "证据及证明目的",
+     "required": false
+    },
+    {
+     "key": "court",
+     "label": "受理机关",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "答辩人",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "defense_requests",
+    "objections",
+    "facts",
+    "court",
+    "signature"
+   ],
+   "missing_required": [
+    "当事人及基本信息",
+    "答辩请求",
+    "逐项答辩意见",
+    "事实与理由",
+    "受理机关",
+    "答辩人"
+   ]
+  },
+  {
+   "id": "defense_liability_insurance",
+   "mbid": "zrbxhtjfmsdbz",
+   "name": "责任保险合同纠纷民事答辩状",
+   "category": "答辩状",
+   "quality_level": "review_required",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "当事人及基本信息",
+     "required": true
+    },
+    {
+     "key": "defense_requests",
+     "label": "答辩请求",
+     "required": true
+    },
+    {
+     "key": "objections",
+     "label": "逐项答辩意见",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实与理由",
+     "required": true
+    },
+    {
+     "key": "evidence",
+     "label": "证据及证明目的",
+     "required": false
+    },
+    {
+     "key": "court",
+     "label": "受理机关",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "答辩人",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "defense_requests",
+    "objections",
+    "facts",
+    "court",
+    "signature"
+   ],
+   "missing_required": [
+    "当事人及基本信息",
+    "答辩请求",
+    "逐项答辩意见",
+    "事实与理由",
+    "受理机关",
+    "答辩人"
+   ]
+  },
+  {
+   "id": "defense_personal_insurance",
+   "mbid": "rsbxhtjfmsdbz",
+   "name": "人身保险合同纠纷民事答辩状",
+   "category": "答辩状",
+   "quality_level": "review_required",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "当事人及基本信息",
+     "required": true
+    },
+    {
+     "key": "defense_requests",
+     "label": "答辩请求",
+     "required": true
+    },
+    {
+     "key": "objections",
+     "label": "逐项答辩意见",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实与理由",
+     "required": true
+    },
+    {
+     "key": "evidence",
+     "label": "证据及证明目的",
+     "required": false
+    },
+    {
+     "key": "court",
+     "label": "受理机关",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "答辩人",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "defense_requests",
+    "objections",
+    "facts",
+    "court",
+    "signature"
+   ],
+   "missing_required": [
+    "当事人及基本信息",
+    "答辩请求",
+    "逐项答辩意见",
+    "事实与理由",
+    "受理机关",
+    "答辩人"
+   ]
+  },
+  {
+   "id": "defense_technology",
+   "mbid": "jshtjfmsdbz",
+   "name": "技术合同纠纷答辩状",
+   "category": "答辩状",
+   "quality_level": "review_required",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "当事人及基本信息",
+     "required": true
+    },
+    {
+     "key": "defense_requests",
+     "label": "答辩请求",
+     "required": true
+    },
+    {
+     "key": "objections",
+     "label": "逐项答辩意见",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实与理由",
+     "required": true
+    },
+    {
+     "key": "evidence",
+     "label": "证据及证明目的",
+     "required": false
+    },
+    {
+     "key": "court",
+     "label": "受理机关",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "答辩人",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "defense_requests",
+    "objections",
+    "facts",
+    "court",
+    "signature"
+   ],
+   "missing_required": [
+    "当事人及基本信息",
+    "答辩请求",
+    "逐项答辩意见",
+    "事实与理由",
+    "受理机关",
+    "答辩人"
+   ]
+  },
+  {
+   "id": "defense_administrative",
+   "mbid": "xzdbz",
+   "name": "行政答辩状",
+   "category": "答辩状",
+   "quality_level": "review_required",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "当事人及基本信息",
+     "required": true
+    },
+    {
+     "key": "defense_requests",
+     "label": "答辩请求",
+     "required": true
+    },
+    {
+     "key": "objections",
+     "label": "逐项答辩意见",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实与理由",
+     "required": true
+    },
+    {
+     "key": "evidence",
+     "label": "证据及证明目的",
+     "required": false
+    },
+    {
+     "key": "court",
+     "label": "受理机关",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "答辩人",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "defense_requests",
+    "objections",
+    "facts",
+    "court",
+    "signature"
+   ],
+   "missing_required": [
+    "当事人及基本信息",
+    "答辩请求",
+    "逐项答辩意见",
+    "事实与理由",
+    "受理机关",
+    "答辩人"
+   ]
+  },
+  {
+   "id": "statement_trademark_revocation",
+   "mbid": "sbcxfsxzjfdsryjcss",
+   "name": "商标撤销复审行政纠纷第三人意见陈述书",
+   "category": "陈述书",
+   "quality_level": "review_required",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "第三人及相关主体信息",
+     "required": true
+    },
+    {
+     "key": "disputed_decision",
+     "label": "被诉决定与争议标的",
+     "required": true
+    },
+    {
+     "key": "position",
+     "label": "陈述意见与请求",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实与理由",
+     "required": true
+    },
+    {
+     "key": "evidence",
+     "label": "证据及附件",
+     "required": false
+    },
+    {
+     "key": "authority",
+     "label": "提交机关",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "第三人签名或盖章",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "disputed_decision",
+    "position",
+    "facts",
+    "authority",
+    "signature"
+   ],
+   "missing_required": [
+    "第三人及相关主体信息",
+    "被诉决定与争议标的",
+    "陈述意见与请求",
+    "事实与理由",
+    "提交机关",
+    "第三人签名或盖章"
+   ]
+  },
+  {
+   "id": "statement_trademark_invalidity",
+   "mbid": "sbwxxzjfdsryjcss",
+   "name": "商标无效行政纠纷第三人意见陈述书",
+   "category": "陈述书",
+   "quality_level": "review_required",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "第三人及相关主体信息",
+     "required": true
+    },
+    {
+     "key": "disputed_decision",
+     "label": "被诉决定与争议标的",
+     "required": true
+    },
+    {
+     "key": "position",
+     "label": "陈述意见与请求",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实与理由",
+     "required": true
+    },
+    {
+     "key": "evidence",
+     "label": "证据及附件",
+     "required": false
+    },
+    {
+     "key": "authority",
+     "label": "提交机关",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "第三人签名或盖章",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "disputed_decision",
+    "position",
+    "facts",
+    "authority",
+    "signature"
+   ],
+   "missing_required": [
+    "第三人及相关主体信息",
+    "被诉决定与争议标的",
+    "陈述意见与请求",
+    "事实与理由",
+    "提交机关",
+    "第三人签名或盖章"
+   ]
+  },
+  {
+   "id": "statement_patent_invalidity",
+   "mbid": "zlwxxzjfdsryjcss",
+   "name": "专利无效行政纠纷第三人意见陈述书",
+   "category": "陈述书",
+   "quality_level": "review_required",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "第三人及相关主体信息",
+     "required": true
+    },
+    {
+     "key": "disputed_decision",
+     "label": "被诉决定与争议标的",
+     "required": true
+    },
+    {
+     "key": "position",
+     "label": "陈述意见与请求",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实与理由",
+     "required": true
+    },
+    {
+     "key": "evidence",
+     "label": "证据及附件",
+     "required": false
+    },
+    {
+     "key": "authority",
+     "label": "提交机关",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "第三人签名或盖章",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "disputed_decision",
+    "position",
+    "facts",
+    "authority",
+    "signature"
+   ],
+   "missing_required": [
+    "第三人及相关主体信息",
+    "被诉决定与争议标的",
+    "陈述意见与请求",
+    "事实与理由",
+    "提交机关",
+    "第三人签名或盖章"
+   ]
+  },
+  {
+   "id": "mediation_application_private_lending",
+   "mbid": "mjjdjftjsqs",
+   "name": "民间借贷纠纷调解申请书",
+   "category": "调解申请书",
+   "quality_level": "review_required",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "申请人、被申请人及基本信息",
+     "required": true
+    },
+    {
+     "key": "applications",
+     "label": "申请事项",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实与理由",
+     "required": true
+    },
+    {
+     "key": "evidence",
+     "label": "证据及附件",
+     "required": false
+    },
+    {
+     "key": "authority",
+     "label": "提交机关",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "申请人签名或盖章",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "applications",
+    "facts",
+    "authority",
+    "signature"
+   ],
+   "missing_required": [
+    "申请人、被申请人及基本信息",
+    "申请事项",
+    "事实与理由",
+    "提交机关",
+    "申请人签名或盖章"
+   ]
+  },
+  {
+   "id": "mediation_application_divorce",
+   "mbid": "lhjftjsqs",
+   "name": "离婚纠纷调解申请书",
+   "category": "调解申请书",
+   "quality_level": "review_required",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "申请人、被申请人及基本信息",
+     "required": true
+    },
+    {
+     "key": "applications",
+     "label": "申请事项",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实与理由",
+     "required": true
+    },
+    {
+     "key": "evidence",
+     "label": "证据及附件",
+     "required": false
+    },
+    {
+     "key": "authority",
+     "label": "提交机关",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "申请人签名或盖章",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "applications",
+    "facts",
+    "authority",
+    "signature"
+   ],
+   "missing_required": [
+    "申请人、被申请人及基本信息",
+    "申请事项",
+    "事实与理由",
+    "提交机关",
+    "申请人签名或盖章"
+   ]
+  },
+  {
+   "id": "mediation_application_labor",
+   "mbid": "ldjftjsqs",
+   "name": "劳动纠纷调解申请书",
+   "category": "调解申请书",
+   "quality_level": "review_required",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "申请人、被申请人及基本信息",
+     "required": true
+    },
+    {
+     "key": "applications",
+     "label": "申请事项",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实与理由",
+     "required": true
+    },
+    {
+     "key": "evidence",
+     "label": "证据及附件",
+     "required": false
+    },
+    {
+     "key": "authority",
+     "label": "提交机关",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "申请人签名或盖章",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "applications",
+    "facts",
+    "authority",
+    "signature"
+   ],
+   "missing_required": [
+    "申请人、被申请人及基本信息",
+    "申请事项",
+    "事实与理由",
+    "提交机关",
+    "申请人签名或盖章"
+   ]
+  },
+  {
+   "id": "mediation_application_traffic",
+   "mbid": "jdcjtsgzrjftjsqs",
+   "name": "机动车交通事故责任纠纷调解申请书",
+   "category": "调解申请书",
+   "quality_level": "review_required",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "申请人、被申请人及基本信息",
+     "required": true
+    },
+    {
+     "key": "applications",
+     "label": "申请事项",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实与理由",
+     "required": true
+    },
+    {
+     "key": "evidence",
+     "label": "证据及附件",
+     "required": false
+    },
+    {
+     "key": "authority",
+     "label": "提交机关",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "申请人签名或盖章",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "applications",
+    "facts",
+    "authority",
+    "signature"
+   ],
+   "missing_required": [
+    "申请人、被申请人及基本信息",
+    "申请事项",
+    "事实与理由",
+    "提交机关",
+    "申请人签名或盖章"
+   ]
+  },
+  {
+   "id": "mediation_defense_private_lending",
+   "mbid": "mjjdjftjdbyjs",
+   "name": "民间借贷纠纷调解答辩意见书",
+   "category": "调解答辩意见书",
+   "quality_level": "review_required",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "当事人及基本信息",
+     "required": true
+    },
+    {
+     "key": "defense_requests",
+     "label": "答辩请求",
+     "required": true
+    },
+    {
+     "key": "objections",
+     "label": "逐项答辩意见",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实与理由",
+     "required": true
+    },
+    {
+     "key": "evidence",
+     "label": "证据及证明目的",
+     "required": false
+    },
+    {
+     "key": "court",
+     "label": "受理机关",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "答辩人",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "defense_requests",
+    "objections",
+    "facts",
+    "court",
+    "signature"
+   ],
+   "missing_required": [
+    "当事人及基本信息",
+    "答辩请求",
+    "逐项答辩意见",
+    "事实与理由",
+    "受理机关",
+    "答辩人"
+   ]
+  },
+  {
+   "id": "mediation_defense_divorce",
+   "mbid": "lhjftjdbyjs",
+   "name": "离婚纠纷调解答辩意见书",
+   "category": "调解答辩意见书",
+   "quality_level": "review_required",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "当事人及基本信息",
+     "required": true
+    },
+    {
+     "key": "defense_requests",
+     "label": "答辩请求",
+     "required": true
+    },
+    {
+     "key": "objections",
+     "label": "逐项答辩意见",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实与理由",
+     "required": true
+    },
+    {
+     "key": "evidence",
+     "label": "证据及证明目的",
+     "required": false
+    },
+    {
+     "key": "court",
+     "label": "受理机关",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "答辩人",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "defense_requests",
+    "objections",
+    "facts",
+    "court",
+    "signature"
+   ],
+   "missing_required": [
+    "当事人及基本信息",
+    "答辩请求",
+    "逐项答辩意见",
+    "事实与理由",
+    "受理机关",
+    "答辩人"
+   ]
+  },
+  {
+   "id": "mediation_defense_labor",
+   "mbid": "ldjftjdbyjs",
+   "name": "劳动纠纷调解答辩意见书",
+   "category": "调解答辩意见书",
+   "quality_level": "review_required",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "当事人及基本信息",
+     "required": true
+    },
+    {
+     "key": "defense_requests",
+     "label": "答辩请求",
+     "required": true
+    },
+    {
+     "key": "objections",
+     "label": "逐项答辩意见",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实与理由",
+     "required": true
+    },
+    {
+     "key": "evidence",
+     "label": "证据及证明目的",
+     "required": false
+    },
+    {
+     "key": "court",
+     "label": "受理机关",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "答辩人",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "defense_requests",
+    "objections",
+    "facts",
+    "court",
+    "signature"
+   ],
+   "missing_required": [
+    "当事人及基本信息",
+    "答辩请求",
+    "逐项答辩意见",
+    "事实与理由",
+    "受理机关",
+    "答辩人"
+   ]
+  },
+  {
+   "id": "mediation_defense_traffic",
+   "mbid": "jdcjtsgzrjftjdbyjs",
+   "name": "机动车交通事故责任纠纷调解答辩意见书",
+   "category": "调解答辩意见书",
+   "quality_level": "review_required",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "当事人及基本信息",
+     "required": true
+    },
+    {
+     "key": "defense_requests",
+     "label": "答辩请求",
+     "required": true
+    },
+    {
+     "key": "objections",
+     "label": "逐项答辩意见",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实与理由",
+     "required": true
+    },
+    {
+     "key": "evidence",
+     "label": "证据及证明目的",
+     "required": false
+    },
+    {
+     "key": "court",
+     "label": "受理机关",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "答辩人",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "defense_requests",
+    "objections",
+    "facts",
+    "court",
+    "signature"
+   ],
+   "missing_required": [
+    "当事人及基本信息",
+    "答辩请求",
+    "逐项答辩意见",
+    "事实与理由",
+    "受理机关",
+    "答辩人"
+   ]
+  },
+  {
+   "id": "other_evidence_list",
+   "mbid": "zjqd",
+   "name": "证据清单",
+   "category": "其他",
+   "quality_level": "review_required",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "case_info",
+     "label": "案件及提交人信息",
+     "required": true
+    },
+    {
+     "key": "evidence_items",
+     "label": "证据编号、名称、来源与页数",
+     "required": true
+    },
+    {
+     "key": "proof_purpose",
+     "label": "各项证据的证明目的",
+     "required": true
+    },
+    {
+     "key": "submission",
+     "label": "份数与提交方式",
+     "required": false
+    },
+    {
+     "key": "signature",
+     "label": "提交人签名或盖章",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "case_info",
+    "evidence_items",
+    "proof_purpose",
+    "signature"
+   ],
+   "missing_required": [
+    "案件及提交人信息",
+    "证据编号、名称、来源与页数",
+    "各项证据的证明目的",
+    "提交人签名或盖章"
+   ]
+  },
+  {
+   "id": "other_arbitration_application",
+   "mbid": "zcsqs",
+   "name": "仲裁申请书",
+   "category": "其他",
+   "quality_level": "review_required",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "申请人、被申请人及基本信息",
+     "required": true
+    },
+    {
+     "key": "applications",
+     "label": "仲裁请求",
+     "required": true
+    },
+    {
+     "key": "arbitration_basis",
+     "label": "仲裁协议与管辖依据",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实与理由",
+     "required": true
+    },
+    {
+     "key": "evidence",
+     "label": "证据及证明目的",
+     "required": false
+    },
+    {
+     "key": "authority",
+     "label": "仲裁委员会",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "申请人签名或盖章",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "applications",
+    "arbitration_basis",
+    "facts",
+    "authority",
+    "signature"
+   ],
+   "missing_required": [
+    "申请人、被申请人及基本信息",
+    "仲裁请求",
+    "仲裁协议与管辖依据",
+    "事实与理由",
+    "仲裁委员会",
+    "申请人签名或盖章"
+   ]
+  },
+  {
+   "id": "other_power_of_attorney_personal",
+   "mbid": "sqwtsgr",
+   "name": "授权委托书（个人）",
+   "category": "其他",
+   "quality_level": "review_required",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "principal",
+     "label": "委托人信息",
+     "required": true
+    },
+    {
+     "key": "agent",
+     "label": "受托人信息",
+     "required": true
+    },
+    {
+     "key": "matter",
+     "label": "委托事项与案件信息",
+     "required": true
+    },
+    {
+     "key": "authority_scope",
+     "label": "代理权限",
+     "required": true
+    },
+    {
+     "key": "term",
+     "label": "委托期限",
+     "required": false
+    },
+    {
+     "key": "signature",
+     "label": "委托人签名",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "principal",
+    "agent",
+    "matter",
+    "authority_scope",
+    "signature"
+   ],
+   "missing_required": [
+    "委托人信息",
+    "受托人信息",
+    "委托事项与案件信息",
+    "代理权限",
+    "委托人签名"
+   ]
+  },
+  {
+   "id": "other_administrative_reconsideration_personal",
+   "mbid": "xzfysqsgr",
+   "name": "行政复议申请书（个人）",
+   "category": "其他",
+   "quality_level": "review_required",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "申请人与被申请人信息",
+     "required": true
+    },
+    {
+     "key": "applications",
+     "label": "复议请求",
+     "required": true
+    },
+    {
+     "key": "administrative_action",
+     "label": "被复议行政行为",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实与理由",
+     "required": true
+    },
+    {
+     "key": "evidence",
+     "label": "证据及附件",
+     "required": false
+    },
+    {
+     "key": "authority",
+     "label": "行政复议机关",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "申请人签名或盖章",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "applications",
+    "administrative_action",
+    "facts",
+    "authority",
+    "signature"
+   ],
+   "missing_required": [
+    "申请人与被申请人信息",
+    "复议请求",
+    "被复议行政行为",
+    "事实与理由",
+    "行政复议机关",
+    "申请人签名或盖章"
+   ]
+  },
+  {
+   "id": "other_administrative_reconsideration_entity",
+   "mbid": "xzfysqsdw",
+   "name": "行政复议申请书（单位）",
+   "category": "其他",
+   "quality_level": "review_required",
+   "template_version": "2026.06-v1",
+   "layout": "generic_element_table",
+   "has_dedicated_word_template": false,
+   "fields": [
+    {
+     "key": "parties",
+     "label": "申请人与被申请人信息",
+     "required": true
+    },
+    {
+     "key": "applications",
+     "label": "复议请求",
+     "required": true
+    },
+    {
+     "key": "administrative_action",
+     "label": "被复议行政行为",
+     "required": true
+    },
+    {
+     "key": "facts",
+     "label": "事实与理由",
+     "required": true
+    },
+    {
+     "key": "evidence",
+     "label": "证据及附件",
+     "required": false
+    },
+    {
+     "key": "authority",
+     "label": "行政复议机关",
+     "required": true
+    },
+    {
+     "key": "signature",
+     "label": "申请人签名或盖章",
+     "required": true
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "required": false
+    }
+   ],
+   "required_keys": [
+    "parties",
+    "applications",
+    "administrative_action",
+    "facts",
+    "authority",
+    "signature"
+   ],
+   "missing_required": [
+    "申请人与被申请人信息",
+    "复议请求",
+    "被复议行政行为",
+    "事实与理由",
+    "行政复议机关",
+    "申请人签名或盖章"
+   ]
+  }
+ ]
+}

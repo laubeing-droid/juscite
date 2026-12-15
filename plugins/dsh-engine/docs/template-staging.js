@@ -435,4 +435,253 @@ export function mountTemplateStaging(ctx, { db, apiRoute, json, docs, extractDoc
     return json(await commit(body.id, body))
   })
   apiRoute('/templates/libreoffice', ['GET'], async () => json(await libreOfficeStatus()))
+
+  // P02-W51 A0604：要素字段候选/确认（与模板 stage 同库同文件；路由由 index.js 挂 /element-staging/*）。
+  return {
+    elementStaging: {
+      stageElementFields: (templateFields, caseProjection, options) => stageElementFields(db, templateFields, caseProjection, options),
+      confirmStagedFields: (id, input) => confirmStagedFields(db, id, input),
+      getStaging: (id) => getElementStaging(db, id),
+      listStaging: (query) => listElementStaging(db, query),
+      cancelStaging: (id) => cancelElementStaging(db, id),
+    },
+  }
+}
+
+/* ======================================================================
+ * P02-W51 A0604：AI 要素预填候选 → 律师逐字段确认 → 生成请求（不写正式文书）
+ * 来源：doc-heuristics out/main/index.js:28634（prefill 投影语义），按工单改为同库
+ * template_staging 邻接表 element_field_stagings；候选只在显式投影给值且
+ * 来源可回查时成立，缺值留 missing，绝不猜姓名/金额/日期；确认只收律师
+ * explicit confirmed !== false 且非空白的值，空字符串不算补齐。
+ * ==================================================================== */
+
+/** 建 element_field_stagings 表（幂等；由 index.js 挂载时调用）。 */
+export function ensureElementStagingSchema(db) {
+  db.exec(`CREATE TABLE IF NOT EXISTS element_field_stagings (
+    id TEXT PRIMARY KEY,
+    template_id TEXT NOT NULL DEFAULT '',
+    template_name TEXT NOT NULL DEFAULT '',
+    case_id TEXT NOT NULL DEFAULT '',
+    revision INTEGER NOT NULL DEFAULT 1,
+    status TEXT NOT NULL DEFAULT 'staged',
+    fields_json TEXT NOT NULL DEFAULT '[]',
+    missing_json TEXT NOT NULL DEFAULT '[]',
+    projection_json TEXT NOT NULL DEFAULT '{}',
+    generation_request_json TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`)
+}
+
+function normalizeStagingFields(templateFields) {
+  const list = Array.isArray(templateFields) ? templateFields
+    : Array.isArray(templateFields?.fields) ? templateFields.fields
+      : Object.entries(templateFields?.properties ?? {}).map(([key, prop]) => ({ key, label: prop?.title || key, required: false }))
+  return list.map((raw, index) => ({
+    key: String(raw?.key ?? raw?.name ?? `field_${index + 1}`),
+    label: String(raw?.label ?? raw?.title ?? raw?.key ?? `字段 ${index + 1}`),
+    required: raw?.required === true,
+  }))
+}
+
+function normalizeSource(source) {
+  if (!source || typeof source !== 'object') return { id: '', revision: null, page: null, quote: '' }
+  return {
+    id: String(source.id ?? source.source_id ?? source.material_id ?? source.fid ?? ''),
+    revision: source.revision === undefined || source.revision === null ? null : Number(source.revision),
+    page: source.page === undefined || source.page === null ? null : Number(source.page),
+    quote: String(source.quote ?? source.excerpt ?? ''),
+  }
+}
+
+/**
+ * stageElementFields(模板字段, 案件投影)：返回 10 候选 + 2 missing（示意）并存表。
+ * 投影只取 explicit 值：projection.values / projection.candidates / projection.selectedMaterials；
+ * 不从摘要猜测，不把未确认候选当已确认。
+ */
+export function stageElementFields(db, templateFields, caseProjection = {}, options = {}) {
+  ensureElementStagingSchema(db)
+  const fields = normalizeStagingFields(templateFields)
+  const projection = caseProjection && typeof caseProjection === 'object' ? caseProjection : {}
+  const provided = new Map()
+  const accept = (key, raw) => {
+    if (key === undefined || key === null || key === '') return
+    const record = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : { value: raw }
+    if (record.confirmed === true) return // 调用方不得把候选预标已确认
+    const value = record.value === undefined || record.value === null ? '' : String(record.value).trim()
+    if (value === '') return
+    if (provided.has(String(key))) return // 同 key 重复：先给者为准，后续不再覆盖
+    const source = normalizeSource(record.source ?? record)
+    provided.set(String(key), {
+      value,
+      source,
+      original_value: record.original_value !== undefined ? String(record.original_value) : value,
+      confidence: Number.isFinite(Number(record.confidence)) ? Number(record.confidence) : null,
+      confidence_source: record.confidence !== undefined && record.confidence !== null ? 'model_self_report' : null,
+    })
+  }
+  if (projection.values && typeof projection.values === 'object' && !Array.isArray(projection.values)) {
+    for (const [key, value] of Object.entries(projection.values)) accept(key, value)
+  }
+  if (Array.isArray(projection.candidates)) {
+    for (const item of projection.candidates) accept(item?.key ?? item?.field ?? item?.field_key, item)
+  }
+  if (Array.isArray(projection.selectedMaterials)) {
+    for (const item of projection.selectedMaterials) accept(item?.field_key ?? item?.key, item)
+  }
+  const allFields = fields.map((spec) => {
+    const hit = provided.get(spec.key)
+    if (hit) {
+      return {
+        key: spec.key, label: spec.label, required: spec.required, status: 'candidate',
+        value: hit.value, candidate_value: hit.value, original_value: hit.original_value,
+        source: hit.source, confidence: hit.confidence, confidence_source: hit.confidence_source,
+        confirmed: false, reviewed: false,
+      }
+    }
+    return {
+      key: spec.key, label: spec.label, required: spec.required, status: 'missing',
+      value: '', candidate_value: '', original_value: '', source: null,
+      confidence: null, confidence_source: null, confirmed: false, reviewed: false,
+    }
+  })
+  const candidates = allFields.filter((row) => row.status === 'candidate')
+  const missing = allFields.filter((row) => row.status === 'missing').map((row) => ({ key: row.key, label: row.label, required: row.required }))
+  const missingRequired = missing.filter((row) => row.required).map((row) => row.label)
+  const now = new Date().toISOString()
+  const id = `element-stage-${randomUUID()}`
+  const templateId = String(options.templateId ?? options.mbid ?? projection.mbid ?? projection.templateId ?? '')
+  const templateName = String(options.templateName ?? options.name ?? projection.name ?? templateId)
+  const caseId = String(options.caseId ?? options.case_id ?? projection.caseId ?? projection.case_id ?? '')
+  const revision = Number.isSafeInteger(Number(options.revision ?? projection.revision)) ? Number(options.revision ?? projection.revision) : 1
+  db.prepare(`INSERT INTO element_field_stagings
+    (id, template_id, template_name, case_id, revision, status, fields_json, missing_json, projection_json, generation_request_json, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, 'staged', ?, ?, ?, '', ?, ?)`)
+    .run(id, templateId, templateName, caseId, revision, JSON.stringify(allFields), JSON.stringify(missing),
+      JSON.stringify({ stance: projection.stance ?? '', summary: projection.summary ?? '', materialCount: Array.isArray(projection.selectedMaterials) ? projection.selectedMaterials.length : 0 }), now, now)
+  return {
+    ok: true, stagingId: id, id, status: 'staged', templateId, templateName, caseId, revision,
+    fields: allFields, candidates, missing, missing_keys: missing.map((row) => row.key),
+    missing_required: missingRequired,
+    counts: { total: allFields.length, candidates: candidates.length, missing: missing.length },
+    unconfirmed: true, written_to_document: false,
+  }
+}
+
+export function getElementStaging(db, id) {
+  ensureElementStagingSchema(db)
+  const row = db.prepare('SELECT * FROM element_field_stagings WHERE id = ?').get(String(id || ''))
+  if (!row) return null
+  return {
+    id: row.id, templateId: row.template_id, templateName: row.template_name, caseId: row.case_id,
+    revision: row.revision, status: row.status, fields: JSON.parse(row.fields_json || '[]'),
+    missing: JSON.parse(row.missing_json || '[]'), projection: JSON.parse(row.projection_json || '{}'),
+    generationRequest: row.generation_request_json ? JSON.parse(row.generation_request_json) : null,
+    created_at: row.created_at, updated_at: row.updated_at,
+  }
+}
+
+export function listElementStaging(db, query = {}) {
+  ensureElementStagingSchema(db)
+  const clauses = []
+  const params = []
+  if (query.templateId || query.template_id || query.mbid) {
+    clauses.push('template_id = ?')
+    params.push(String(query.templateId ?? query.template_id ?? query.mbid))
+  }
+  if (query.caseId || query.case_id) {
+    clauses.push('case_id = ?')
+    params.push(String(query.caseId ?? query.case_id))
+  }
+  const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : ''
+  const rows = db.prepare(`SELECT * FROM element_field_stagings ${where} ORDER BY created_at DESC, rowid DESC LIMIT 100`).all(...params)
+  return rows.map((row) => ({ id: row.id, templateId: row.template_id, templateName: row.template_name,
+    caseId: row.case_id, revision: row.revision, status: row.status,
+    fields: JSON.parse(row.fields_json || '[]'), missing: JSON.parse(row.missing_json || '[]'),
+    generationRequest: row.generation_request_json ? JSON.parse(row.generation_request_json) : null,
+    created_at: row.created_at, updated_at: row.updated_at }))
+}
+
+export function cancelElementStaging(db, id) {
+  ensureElementStagingSchema(db)
+  const row = db.prepare('SELECT * FROM element_field_stagings WHERE id = ?').get(String(id || ''))
+  if (!row) { const error = new Error('要素预填暂存记录不存在'); error.docsStatus = 404; throw error }
+  if (row.status === 'confirmed') { const error = new Error('已确认的要素预填不可取消'); error.docsStatus = 409; throw error }
+  db.prepare("UPDATE element_field_stagings SET status='cancelled', updated_at=? WHERE id=?").run(new Date().toISOString(), row.id)
+  return { ok: true, id: row.id, status: 'cancelled' }
+}
+
+/**
+ * confirmStagedFields(id, { confirmations }): 只把律师逐字段确认且非空白的值写入
+ * generationRequest.values；未确认字段保持 missing；空字符串不算补齐；不写正式文书。
+ */
+export function confirmStagedFields(db, id, input = {}) {
+  ensureElementStagingSchema(db)
+  const row = db.prepare('SELECT * FROM element_field_stagings WHERE id = ?').get(String(id || ''))
+  if (!row) { const error = new Error('要素预填暂存记录不存在'); error.docsStatus = 404; throw error }
+  if (row.status === 'cancelled') { const error = new Error('该要素预填已取消，不能确认'); error.docsStatus = 409; throw error }
+  const expected = input?.expected_revision ?? input?.revision
+  if (expected !== undefined && expected !== null && Number(expected) !== Number(row.revision)) {
+    const error = new Error('要素预填暂存版本已变化，请重新读取后再确认'); error.code = 'revision_conflict'; error.docsStatus = 409; throw error
+  }
+  const fields = JSON.parse(row.fields_json || '[]').map((item) => ({ ...item }))
+  const byKey = new Map(fields.map((item) => [item.key, item]))
+  const rejectEmpty = []
+  const confirmations = []
+  if (Array.isArray(input?.confirmations)) confirmations.push(...input.confirmations)
+  else if (input?.values && typeof input.values === 'object' && !Array.isArray(input.values)) {
+    for (const [key, value] of Object.entries(input.values)) confirmations.push({ key, value, confirmed: true })
+  } else if (input?.fields && typeof input.fields === 'object' && !Array.isArray(input.fields)) {
+    for (const [key, value] of Object.entries(input.fields)) confirmations.push({ key, ...(value && typeof value === 'object' ? value : { value, confirmed: true }) })
+  }
+  if (Array.isArray(input?.unconfirmed)) {
+    for (const key of input.unconfirmed) confirmations.push({ key, confirmed: false })
+  }
+  for (const entry of confirmations) {
+    const key = String(entry?.key ?? entry?.field ?? '')
+    const field = byKey.get(key)
+    if (!field) continue
+    const explicitlyConfirmed = entry?.confirmed === true
+    if (!explicitlyConfirmed) {
+      if (entry?.confirmed === false) { field.confirmed = false; field.status = field.candidate_value ? 'candidate' : 'missing'; field.value = '' }
+      continue
+    }
+    const raw = entry?.value !== undefined ? entry.value : field.candidate_value
+    const value = raw === undefined || raw === null ? '' : String(raw).trim()
+    if (value === '') {
+      // 空字符串/纯空白不能补必填（不以空串假齐）。
+      rejectEmpty.push(key)
+      field.confirmed = false
+      field.status = field.candidate_value ? 'candidate' : 'missing'
+      field.value = ''
+      continue
+    }
+    field.value = value
+    field.confirmed = true
+    field.reviewed = true
+    field.status = 'confirmed'
+    if (entry?.value !== undefined) field.confirmed_value = value
+    if (entry?.source && typeof entry.source === 'object') field.source = normalizeSource(entry.source)
+  }
+  const missing = fields.filter((field) => !(field.confirmed === true && String(field.value ?? '').trim() !== ''))
+    .map((field) => ({ key: field.key, label: field.label, required: field.required }))
+  const missingRequired = missing.filter((row2) => row2.required).map((row2) => row2.label)
+  const values = Object.fromEntries(fields.filter((field) => field.confirmed === true && String(field.value ?? '').trim() !== '')
+    .map((field) => [field.key, field.value]))
+  const complete = missing.length === 0
+  const generationRequest = {
+    templateId: row.template_id, templateName: row.template_name, caseId: row.case_id,
+    values, missing_keys: missing.map((item) => item.key), missing_labels: missing.map((item) => item.label),
+    missing_required: missingRequired, complete, confirmed_only: true,
+  }
+  const status = complete ? 'confirmed' : 'partial'
+  db.prepare('UPDATE element_field_stagings SET status=?, fields_json=?, missing_json=?, generation_request_json=?, updated_at=? WHERE id=?')
+    .run(status, JSON.stringify(fields), JSON.stringify(missing), JSON.stringify(generationRequest), new Date().toISOString(), row.id)
+  return {
+    ok: true, stagingId: row.id, status, fields, values,
+    confirmed: Object.keys(values).length, missing, missing_keys: missing.map((item) => item.key),
+    missing_required: missingRequired, complete, generationRequest,
+    rejected_empty: rejectEmpty, written_to_document: false,
+  }
 }

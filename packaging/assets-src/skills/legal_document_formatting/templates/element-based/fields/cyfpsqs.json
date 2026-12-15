@@ -1,0 +1,41 @@
+{
+  "mbid": "cyfpsqs",
+  "name": "参与分配申请书",
+  "source_kind": "original_community_docx",
+  "original": "originals/cyfpsqs.docx",
+  "tagged": "tagged/cyfpsqs.docx",
+  "schema": "schemas/cyfpsqs.json",
+  "schema_derived": true,
+  "fields": [
+    {
+      "key": "f001",
+      "label": "执行案号及被执行人（控制执行款的执行案件）",
+      "section": "申请事项",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f002",
+      "label": "申请分配金额",
+      "section": "申请事项",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f003",
+      "label": "申请分配理由",
+      "section": "申请事项",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f004",
+      "label": "证据",
+      "section": "申请事项",
+      "required": false,
+      "type": "string"
+    }
+  ],
+  "required": [],
+  "required_labels": []
+}

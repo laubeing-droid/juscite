@@ -1,0 +1,168 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "房屋买卖合同纠纷答辩状",
+  "type": "object",
+  "x-mbid": "fwmmhtjfmsdbz",
+  "x-source-kind": "court_blank_chapter",
+  "x-derived-from": "A0411 source_layout",
+  "x-required-for-ready": [],
+  "properties": {
+    "p001": {
+      "type": "string",
+      "title": "民事答辩状"
+    },
+    "p002": {
+      "type": "string",
+      "title": "（房屋买卖合同纠纷）"
+    },
+    "t003": {
+      "type": "string",
+      "title": "案号"
+    },
+    "t004": {
+      "type": "string",
+      "title": "当事人信息"
+    },
+    "t005": {
+      "type": "string",
+      "title": "答辩人     （自然人）"
+    },
+    "t006": {
+      "type": "string",
+      "title": "答辩人（法人、非法人组织）"
+    },
+    "t007": {
+      "type": "string",
+      "title": "注册地 / 登记地：法定代表人 / 负责人： 统一社会信用代码：类型：有限责任公司□ 其他企业法人□ 社会服务机构□"
+    },
+    "t008": {
+      "type": "string",
+      "title": "委托诉讼代理人"
+    },
+    "t009": {
+      "type": "string",
+      "title": "答辩事项（对原告诉讼请求的确认或者异议）"
+    },
+    "t010": {
+      "type": "string",
+      "title": "（可完整表述答辩事项；为方便、准确梳理要点，相关内容请在下方要素式表格中填写）"
+    },
+    "t011": {
+      "type": "string",
+      "title": "1. 对房屋买卖合同关系 诉请的确认或异议"
+    },
+    "t012": {
+      "type": "string",
+      "title": "2. 对购房款诉请的确认 或异议"
+    },
+    "t013": {
+      "type": "string",
+      "title": "3. 对交付房屋诉请的确 认或异议"
+    },
+    "t014": {
+      "type": "string",
+      "title": "4. 对办理房屋登记手续 诉请的确认或异议"
+    },
+    "t015": {
+      "type": "string",
+      "title": "5. 对中介服务费诉请的 确认或异议"
+    },
+    "t016": {
+      "type": "string",
+      "title": "6. 对质量损害赔偿诉请 的确认或异议"
+    },
+    "t017": {
+      "type": "string",
+      "title": "7. 对 解 除 担 保 贷 款 （按揭）合同诉请的确 认或异议"
+    },
+    "t018": {
+      "type": "string",
+      "title": "8. 对鉴定费及其他实现 债权费用诉请的确认 或异议"
+    },
+    "t019": {
+      "type": "string",
+      "title": "9. 对诉讼费负担有无 异议"
+    },
+    "t020": {
+      "type": "string",
+      "title": "10. 对 其 他 请 求 有 无 异议"
+    },
+    "t021": {
+      "type": "string",
+      "title": "11. 对 标 的 总 额 有 无 异议"
+    },
+    "t022": {
+      "type": "string",
+      "title": "事实与理由（对案件事实的确认或者异议）"
+    },
+    "t023": {
+      "type": "string",
+      "title": "（可完整表述纠纷涉及的事实与理由；为方便、准确梳理要点，相关内容请在下方要素式表格中填写）"
+    },
+    "t024": {
+      "type": "string",
+      "title": "1. 对房屋买卖合同订立   情况（预约还是本约、 签订时间、是否有格   式条款等）有无异议"
+    },
+    "t025": {
+      "type": "string",
+      "title": "2. 对购房款支付情况有 无异议"
+    },
+    "t026": {
+      "type": "string",
+      "title": "3. 对 房 屋 交 付 情 况 （交付时间、 交付标 准）有无异议"
+    },
+    "t027": {
+      "type": "string",
+      "title": "4. 对房屋登记手续办理   情况（预告登记、首   次登记、转移登记） 有无异议"
+    },
+    "t028": {
+      "type": "string",
+      "title": "5. 对中介服务费承担等 情况有无异议"
+    },
+    "t029": {
+      "type": "string",
+      "title": "6. 对房屋质量有无异议"
+    },
+    "t030": {
+      "type": "string",
+      "title": "7. 对担保（按揭）解除 有无异议"
+    },
+    "t031": {
+      "type": "string",
+      "title": "8. 有无其他免责 / 减责 事由"
+    },
+    "t032": {
+      "type": "string",
+      "title": "9. 其他需要说明的内容 （可另附页）"
+    },
+    "t033": {
+      "type": "string",
+      "title": "10. 答辩依据"
+    },
+    "t034": {
+      "type": "string",
+      "title": "11. 证据清单（可另附 页）"
+    },
+    "t035": {
+      "type": "string",
+      "title": "对纠纷解决方式的意愿"
+    },
+    "t036": {
+      "type": "string",
+      "title": "是否了解调解作为非诉   讼纠纷解决方式，能   及时、高效、低成本、 不伤和气地解决纠纷"
+    },
+    "t037": {
+      "type": "string",
+      "title": "是否了解先行调解解 决纠纷的好处"
+    },
+    "t038": {
+      "type": "string",
+      "title": "是否考虑先行调解"
+    },
+    "p039": {
+      "type": "string",
+      "title": "答辩人（签字、盖章）： 日期："
+    }
+  },
+  "additionalProperties": true
+}

@@ -1,0 +1,377 @@
+{
+  "mbid": "mmhtdbz",
+  "name": "买卖合同答辩状",
+  "source_kind": "court_blank_chapter",
+  "original": "originals/mmhtdbz.docx",
+  "tagged": "tagged/mmhtdbz.docx",
+  "schema": "schemas/mmhtdbz.json",
+  "schema_derived": true,
+  "fields": [
+    {
+      "key": "p001",
+      "label": "民事答辩状",
+      "section": "",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "p002",
+      "label": "（买卖合同纠纷）",
+      "section": "",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t003",
+      "label": "案号",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t004",
+      "label": "当事人信息",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t005",
+      "label": "答辩人     （自然人）",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t006",
+      "label": "答辩人（法人、非法人组织）",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t007",
+      "label": "注册地 / 登记地：法定代表人 / 负责人： 统一社会信用代码：类型：有限责任公司□ 其他企业法人□ 社会服务机构□",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t008",
+      "label": "委托诉讼代理人",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t009",
+      "label": "答辩事项（对原告诉讼请求的确认或者异议）",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t010",
+      "label": "（可完整表述答辩事项；为方便、准确梳理要点，相关内容请在下方要素式表格中填写）",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t011",
+      "label": "1. 对给付价款的诉请有 无异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t012",
+      "label": "2. 对迟延给付价款的利 息（违约金）有无异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t013",
+      "label": "3. 对要求继续履行或是 解除合同有无异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t014",
+      "label": "4. 对赔偿因违约所受的 损失有无异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t015",
+      "label": "5. 对就标的物的瑕疵承 担责任有无异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t016",
+      "label": "6. 对担保权利的诉请有 无异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t017",
+      "label": "7. 对实现债权的费用有 无异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t018",
+      "label": "8. 对其他请求有无异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t019",
+      "label": "9. 对标的总额有无异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t020",
+      "label": "事实与理由（对案件事实的确认或者异议）",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t021",
+      "label": "（可完整表述纠纷涉及的事实与理由；为方便、准确梳理要点，相关内容请在下方要素式表格中填写）",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t022",
+      "label": "1. 对 合  同 签 订 情 况 （名称、编号、签订时 间、地点）有无异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t023",
+      "label": "2. 对合同主体有无异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t024",
+      "label": "3. 对标的物情况有无 异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t025",
+      "label": "4. 对合同约定的价格及 支付方式有无异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t026",
+      "label": "5. 对合同约定的交货时   间、地点、方式、风   险承担、安装、调试、 验收有无异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t027",
+      "label": "6. 对合同约定的质量标 准及检验方式、质量 异议期限有无异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t028",
+      "label": "7. 对合同约定的违约金 （定金）有无异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t029",
+      "label": "8. 对价款支付及标的物 交付情况有无异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t030",
+      "label": "9. 对是否存在迟延履行 有无异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t031",
+      "label": "10. 对是否催促过履行 有无异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t032",
+      "label": "11. 对买卖合同标的物 有无质量争议有无异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t033",
+      "label": "12. 对标的物质量规格 或履行方式是否存在 不符合约定的情况有 无异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t034",
+      "label": "13. 对是否曾就标的物 质量问题进行协商有 无异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t035",
+      "label": "14. 对是否通知解除合 同有无异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t036",
+      "label": "15. 对应当支付的利息、 违约金、赔偿金有无   异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t037",
+      "label": "16. 对是否签订物的担 保合同有无异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t038",
+      "label": "17. 对担保人、担保物 有无异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t039",
+      "label": "18. 对最高额抵押担保 有无异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t040",
+      "label": "19. 对是否办理抵押 / 质押登记有无异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t041",
+      "label": "20. 对是否签订保证合 同有无异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t042",
+      "label": "21. 对 保 证 方 式 有 无 异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t043",
+      "label": "22. 对其他担保方式有 无异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t044",
+      "label": "23. 有无其他免责 / 减 责事由",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t045",
+      "label": "24. 答辩依据",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t046",
+      "label": "25. 其他需要说明的内 容（可另附页）",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t047",
+      "label": "26. 证据清单（可另附 页）",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t048",
+      "label": "对纠纷解决方式的意愿",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t049",
+      "label": "是否了解调解作为非诉   讼纠纷解决方式，能   及时、高效、低成本、 不伤和气地解决纠纷",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t050",
+      "label": "是否了解先行调解解 决纠纷的好处",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t051",
+      "label": "是否考虑先行调解",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "p052",
+      "label": "答辩人（签字、盖章）： 日期：",
+      "section": "",
+      "required": false,
+      "type": "string"
+    }
+  ],
+  "required": [],
+  "required_labels": []
+}

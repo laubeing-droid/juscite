@@ -1,0 +1,426 @@
+{
+  "mbid": "jshtjfmsdbz",
+  "name": "技术合同纠纷答辩状",
+  "source_kind": "court_blank_chapter",
+  "original": "originals/jshtjfmsdbz.docx",
+  "tagged": "tagged/jshtjfmsdbz.docx",
+  "schema": "schemas/jshtjfmsdbz.json",
+  "schema_derived": true,
+  "fields": [
+    {
+      "key": "p001",
+      "label": "民事答辩状   （技术合同纠纷）",
+      "section": "",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t002",
+      "label": "案号",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t003",
+      "label": "当事人信息",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t004",
+      "label": "答辩人     （自然人）",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t005",
+      "label": "答辩人（法人、非法人组织）",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t006",
+      "label": "注册地 / 登记地：法定代表人 / 负责人： 统一社会信用代码：类型：有限责任公司□ 其他企业法人□ 社会服务机构□",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t007",
+      "label": "委托诉讼代理人",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t008",
+      "label": "答辩事项（对原告诉讼请求的确认或者异议）",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t009",
+      "label": "（可完整表述答辩事项；为方便、准确梳理要点，相关内容请在下方要素式表格中填写）",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t010",
+      "label": "1. 继续履行或是解除合同",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t011",
+      "label": "2. 对给付价款有无异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t012",
+      "label": "3. 对迟延给付价款的利 息（违约金）有无异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t013",
+      "label": "4. 对赔偿违约所受的损 失有无异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t014",
+      "label": "5. 对诉讼费用有无异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t015",
+      "label": "6. 对其他请求有无异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t016",
+      "label": "事实与理由（对案件事实的确认或者异议）",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t017",
+      "label": "（可完整表述纠纷涉及的事实与理由；为方便、准确梳理要点，相关内容请在下方要素式表格中填写）",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t018",
+      "label": "无□有□    事实与理由：",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t019",
+      "label": "2. 对合同签订主体有无 异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t020",
+      "label": "3. 对约定的合同期限有 无异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t021",
+      "label": "4. 对约定的给付价款、 报酬、使用费及支付方   式有无异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t022",
+      "label": "5. 对约定的给付价款利 息（违约金）及计算方 式有无异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t023",
+      "label": "6. 对技术合同履约情况 有无异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t024",
+      "label": "7. 其他异议及依据（可 另附页）",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t025",
+      "label": "8. 证据清单（可另附页）",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t026",
+      "label": "9. 质证清单（可另附页）",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t027",
+      "label": "关联案件信息",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t028",
+      "label": "有□     内容：   件（已结、未结）、案号、案由、当事人、审理法院、案件进展等（可另附页）无□",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t029",
+      "label": "对纠纷解决方式的意愿",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t030",
+      "label": "是否了解调解作为非诉 讼纠纷解决方式，能及 时、高效、低成本、不 伤和气地解决纠纷",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t031",
+      "label": "是否了解先行调解解决 纠纷的好处",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t032",
+      "label": "5. 调解达成的协议具有法律效力，可以依照法律规定申请司法确认，具有 强制执行效力。了解□    不了解□",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t033",
+      "label": "是否考虑先行调解",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "p034",
+      "label": "答辩人（签字、盖章）： 日期：",
+      "section": "",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "p035",
+      "label": "附件 1",
+      "section": "",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "p036",
+      "label": "被告证据清单",
+      "section": "",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t037",
+      "label": "编号",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t038",
+      "label": "1. 涉案技术合同签订的证据",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t039",
+      "label": "1-1",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t040",
+      "label": "1-2",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t041",
+      "label": "2. 涉案技术合同履行证据",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t042",
+      "label": "2-1",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t043",
+      "label": "2-2",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t044",
+      "label": "3-1",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t045",
+      "label": "3. 责任承担证据",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t046",
+      "label": "原告违约证据",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t047",
+      "label": "3-2",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t048",
+      "label": "3-3",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t049",
+      "label": "4. 其他证据",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t050",
+      "label": "4-1",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "p051",
+      "label": "提交人：",
+      "section": "",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "p052",
+      "label": "提交时间：",
+      "section": "",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "p053",
+      "label": "附件 2",
+      "section": "",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "p054",
+      "label": "对原告证据的质证意见",
+      "section": "",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "p055",
+      "label": "（依照原告提交的证据目录顺序排列）",
+      "section": "",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t056",
+      "label": "证据名称",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t057",
+      "label": "1-3",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t058",
+      "label": "2-3",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t059",
+      "label": "4-2",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    }
+  ],
+  "required": [],
+  "required_labels": []
+}

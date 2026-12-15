@@ -1,0 +1,196 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "民间借贷纠纷调解申请",
+  "type": "object",
+  "properties": {
+    "cause": {
+      "type": "string"
+    },
+    "recipient": {
+      "type": "string"
+    },
+    "applicants": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "个人",
+              "组织",
+              "待确认"
+            ]
+          },
+          "address": {
+            "type": "string"
+          },
+          "contact": {
+            "type": "string"
+          },
+          "idOrCode": {
+            "type": "string"
+          },
+          "representative": {
+            "type": "string"
+          },
+          "agent": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "respondents": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "个人",
+              "组织",
+              "待确认"
+            ]
+          },
+          "address": {
+            "type": "string"
+          },
+          "contact": {
+            "type": "string"
+          },
+          "idOrCode": {
+            "type": "string"
+          },
+          "representative": {
+            "type": "string"
+          },
+          "agent": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "facts": {
+      "type": "string"
+    },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "pages": {
+            "type": "string"
+          },
+          "fid": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "date": {
+      "type": "string"
+    },
+    "detail": {
+      "type": "object",
+      "properties": {
+        "loanOn": {
+          "type": "string"
+        },
+        "deliveredOn": {
+          "type": "string"
+        },
+        "principal": {
+          "type": "string"
+        },
+        "interestTerms": {
+          "type": "string"
+        },
+        "dueOn": {
+          "type": "string"
+        },
+        "payments": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "on": {
+                "type": "string"
+              },
+              "amount": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "balance": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "requests": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "issue": {
+            "type": "string"
+          },
+          "proposal": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "string"
+          },
+          "term": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false,
+  "x-mbid": "mjjdjftjsqs",
+  "x-template": "mediation-apply.docx",
+  "x-source-kind": "lawyer_custom_template",
+  "x-required-for-ready": [
+    "applicants",
+    "respondents",
+    "facts",
+    "recipient"
+  ],
+  "x-detail-labels": {
+    "loanOn": "借款约定日期",
+    "deliveredOn": "实际交付日期",
+    "principal": "本金",
+    "interestTerms": "利息约定",
+    "dueOn": "到期日",
+    "payments": "已还款情况",
+    "balance": "主张的未还金额"
+  },
+  "x-input-rule": "未知留空并标待核草稿；金额日期为原文本，不自动合计、定责、选机构或特别授权。"
+}

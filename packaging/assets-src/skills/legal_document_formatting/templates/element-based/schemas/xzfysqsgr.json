@@ -1,0 +1,143 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "行政复议申请书（个人）",
+  "type": "object",
+  "properties": {
+    "respondents": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string"
+          },
+          "representative": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "agents": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "capacity": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "contact": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "requests": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "act": {
+      "type": "object",
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "ref": {
+          "type": "string"
+        },
+        "knownOn": {
+          "type": "string"
+        },
+        "knownVia": {
+          "type": "string"
+        },
+        "priorRequest": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "facts": {
+      "type": "string"
+    },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "pages": {
+            "type": "string"
+          },
+          "fid": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "recipient": {
+      "type": "string"
+    },
+    "date": {
+      "type": "string"
+    },
+    "applicants": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "sex": {
+            "type": "string"
+          },
+          "ethnicity": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "contact": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false,
+  "x-mbid": "xzfysqsgr",
+  "x-source": "<local>/1.法律工作区\\竞品情报工作区\\流程\\代码精读-20261206\\施工方案-逐条归位\\补读源码\\API补齐\\0003-20251111145526180.docx",
+  "x-input-rule": "未知不默认值；授权逐代理人逐权项确认；原许昌版式限原收件人，异地只作明确适配的草稿。"
+}

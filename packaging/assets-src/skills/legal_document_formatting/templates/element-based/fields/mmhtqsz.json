@@ -1,0 +1,279 @@
+{
+  "mbid": "mmhtqsz",
+  "name": "买卖合同起诉状",
+  "source_kind": "original_community_docx",
+  "original": "originals/mmhtqsz.docx",
+  "tagged": "tagged/mmhtqsz.docx",
+  "schema": "schemas/mmhtqsz.json",
+  "schema_derived": true,
+  "fields": [
+    {
+      "key": "f001",
+      "label": "给付价款（元）",
+      "section": "当事人信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f002",
+      "label": "迟延给付价款的利息（违约金）",
+      "section": "当事人信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f003",
+      "label": "赔偿因卖方违约所受的损失",
+      "section": "当事人信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f004",
+      "label": "是否对标的物的瑕疵承担责任",
+      "section": "当事人信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f005",
+      "label": "要求继续履行或者解除合同",
+      "section": "当事人信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f006",
+      "label": "是否主张担保权利",
+      "section": "当事人信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f007",
+      "label": "是否主张实现债权的费用",
+      "section": "当事人信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f008",
+      "label": "是否主张诉讼费用",
+      "section": "当事人信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f009",
+      "label": "其他请求",
+      "section": "当事人信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f010",
+      "label": "标的总额",
+      "section": "当事人信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f011",
+      "label": "有无仲裁、法院管辖约定",
+      "section": "约定管辖和诉前保全",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f012",
+      "label": "是否已经诉前保全",
+      "section": "约定管辖和诉前保全",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f013",
+      "label": "合同的签订情况（名称、编号、签订时间、地点等；如无书面合同，请注明“",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f014",
+      "label": "合同主体",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f015",
+      "label": "买卖标的物情况（标的物名称、规格、质量、数量等）",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f016",
+      "label": "合同约定的价格及支付方式",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f017",
+      "label": "合同约定的交货时间、地点、方式、风险承担、安装、调试、验收",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f018",
+      "label": "合同约定的质量标准及检验方式、质量异议期限",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f019",
+      "label": "合同约定的违约金（定金）",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f020",
+      "label": "价款支付及标的物交付情况",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f021",
+      "label": "是否存在迟延履行",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f022",
+      "label": "是否催促过履行",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f023",
+      "label": "买卖合同标的物有无质量争议",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f024",
+      "label": "标的物质量规格或履行方式是否存在不符合约定的情况",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f025",
+      "label": "是否曾就标的物质量问题进行协商",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f026",
+      "label": "是否通知解除合同",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f027",
+      "label": "被告应当支付的利息、违约金、赔偿金",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f028",
+      "label": "是否签订物的担保（抵押、质押）合同",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f029",
+      "label": "担保人、担保物",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f030",
+      "label": "是否最高额担保（抵押、质押）",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f031",
+      "label": "是否办理抵押、质押登记",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f032",
+      "label": "是否签订保证合同",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f033",
+      "label": "保证方式",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f034",
+      "label": "其他担保方式",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f035",
+      "label": "请求承担责任的依据",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f036",
+      "label": "证据清单（可另附页）",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f037",
+      "label": "是否了解先行调解解决纠纷的好处",
+      "section": "对纠纷解决方式的意愿",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f038",
+      "label": "是否考虑先行调解",
+      "section": "对纠纷解决方式的意愿",
+      "required": false,
+      "type": "string"
+    }
+  ],
+  "required": [],
+  "required_labels": []
+}

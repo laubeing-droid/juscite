@@ -1,0 +1,192 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "民间借贷答辩状",
+  "type": "object",
+  "x-mbid": "mjjddbz",
+  "x-source-kind": "court_blank_chapter",
+  "x-derived-from": "A0411 source_layout",
+  "x-required-for-ready": [],
+  "properties": {
+    "p001": {
+      "type": "string",
+      "title": "民事答辩状"
+    },
+    "p002": {
+      "type": "string",
+      "title": "（民间借贷纠纷）"
+    },
+    "t003": {
+      "type": "string",
+      "title": "案号"
+    },
+    "t004": {
+      "type": "string",
+      "title": "当事人信息"
+    },
+    "t005": {
+      "type": "string",
+      "title": "答辩人     （自然人）"
+    },
+    "t006": {
+      "type": "string",
+      "title": "答辩人（法人、非法人组织）"
+    },
+    "t007": {
+      "type": "string",
+      "title": "注册地 / 登记地：法定代表人 / 负责人：类型：有限责任公司□其他企业法人□ 社会服务机构□"
+    },
+    "t008": {
+      "type": "string",
+      "title": "委托诉讼代理人"
+    },
+    "t009": {
+      "type": "string",
+      "title": "答辩事项（对原告诉讼请求的确认或者异议）"
+    },
+    "t010": {
+      "type": "string",
+      "title": "（可完整表述答辩事项；为方便、准确梳理要点，相关内容请在下方要素式表格中填写）"
+    },
+    "t011": {
+      "type": "string",
+      "title": "1. 对本金有无异议"
+    },
+    "t012": {
+      "type": "string",
+      "title": "2. 对利息有无异议"
+    },
+    "t013": {
+      "type": "string",
+      "title": "3. 对提前还款或解除合 同有无异议"
+    },
+    "t014": {
+      "type": "string",
+      "title": "4. 对担保权利诉请有无 异议"
+    },
+    "t015": {
+      "type": "string",
+      "title": "5. 对实现债权的费用有 无异议"
+    },
+    "t016": {
+      "type": "string",
+      "title": "6. 对诉讼费负担有无 异议"
+    },
+    "t017": {
+      "type": "string",
+      "title": "7. 对其他请求有无异议"
+    },
+    "t018": {
+      "type": "string",
+      "title": "8. 对标的总额有无异议"
+    },
+    "t019": {
+      "type": "string",
+      "title": "事实与理由（对案件事实的确认或者异议）"
+    },
+    "t020": {
+      "type": "string",
+      "title": "（可完整表述纠纷涉及的事实与理由；为方便、准确梳理要点，相关内容请在下方要素式表格中填写）"
+    },
+    "t021": {
+      "type": "string",
+      "title": "1. 对合同签订情况（名   称、编号、签订时间、 地点等）有无异议"
+    },
+    "t022": {
+      "type": "string",
+      "title": "2. 对签订主体有无异议"
+    },
+    "t023": {
+      "type": "string",
+      "title": "3. 对借款金额有无异议"
+    },
+    "t024": {
+      "type": "string",
+      "title": "4. 对借款期限有无异议"
+    },
+    "t025": {
+      "type": "string",
+      "title": "5. 对借款利率有无异议"
+    },
+    "t026": {
+      "type": "string",
+      "title": "6. 对借款提供时间有无 异议"
+    },
+    "t027": {
+      "type": "string",
+      "title": "7. 对还款方式有无异议"
+    },
+    "t028": {
+      "type": "string",
+      "title": "8. 对还款情况有无异议"
+    },
+    "t029": {
+      "type": "string",
+      "title": "9. 对是否逾期还款有无 异议"
+    },
+    "t030": {
+      "type": "string",
+      "title": "10. 对是否签订物的担 保合同有无异议"
+    },
+    "t031": {
+      "type": "string",
+      "title": "11. 对担保人、担保物 有无异议"
+    },
+    "t032": {
+      "type": "string",
+      "title": "12. 对最高额担保（抵 押、质押）有无异议"
+    },
+    "t033": {
+      "type": "string",
+      "title": "13. 对是否办理抵押 / 质押登记有无异议"
+    },
+    "t034": {
+      "type": "string",
+      "title": "14. 对是否签订保证合 同有无异议"
+    },
+    "t035": {
+      "type": "string",
+      "title": "15. 对 保 证 方 式 有 无 异议"
+    },
+    "t036": {
+      "type": "string",
+      "title": "16. 对其他担保方式有 无异议"
+    },
+    "t037": {
+      "type": "string",
+      "title": "17. 有无其他免责 / 减 责事由"
+    },
+    "t038": {
+      "type": "string",
+      "title": "18. 其他需要说明的内 容（可另附页）"
+    },
+    "t039": {
+      "type": "string",
+      "title": "19. 答辩依据"
+    },
+    "t040": {
+      "type": "string",
+      "title": "20. 证据清单（可另附 页）"
+    },
+    "t041": {
+      "type": "string",
+      "title": "对纠纷解决方式的意愿"
+    },
+    "t042": {
+      "type": "string",
+      "title": "是否了解调解作为非诉   讼纠纷解决方式，能   及时、高效、低成本、 不伤和气地解决纠纷"
+    },
+    "t043": {
+      "type": "string",
+      "title": "是否了解先行调解解 决纠纷的好处"
+    },
+    "t044": {
+      "type": "string",
+      "title": "是否考虑先行调解"
+    },
+    "p045": {
+      "type": "string",
+      "title": "答辩人（签字、盖章）： 日期："
+    }
+  },
+  "additionalProperties": true
+}

@@ -1,0 +1,49 @@
+{
+  "mbid": "sqwtsgr",
+  "name": "授权委托书（个人）",
+  "source_kind": "official_local_docx",
+  "original": "originals/sqwtsgr.docx",
+  "tagged": "tagged/sqwtsgr.docx",
+  "schema": "schemas/sqwtsgr.json",
+  "schema_derived": false,
+  "fields": [
+    {
+      "key": "principal",
+      "label": "principal",
+      "required": false,
+      "type": "object"
+    },
+    {
+      "key": "agents",
+      "label": "agents",
+      "required": false,
+      "type": "array"
+    },
+    {
+      "key": "opponent",
+      "label": "opponent",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "cause",
+      "label": "cause",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "caseRef",
+      "label": "caseRef",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "date",
+      "label": "date",
+      "required": false,
+      "type": "string"
+    }
+  ],
+  "required": [],
+  "required_labels": []
+}

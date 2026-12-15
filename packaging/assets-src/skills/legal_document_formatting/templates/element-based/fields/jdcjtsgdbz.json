@@ -1,0 +1,167 @@
+{
+  "mbid": "jdcjtsgdbz",
+  "name": "机动车交通事故答辩状",
+  "source_kind": "court_blank_chapter",
+  "original": "originals/jdcjtsgdbz.docx",
+  "tagged": "tagged/jdcjtsgdbz.docx",
+  "schema": "schemas/jdcjtsgdbz.json",
+  "schema_derived": true,
+  "fields": [
+    {
+      "key": "p001",
+      "label": "民事答辩状",
+      "section": "",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "p002",
+      "label": "（机动车交通事故责任纠纷）",
+      "section": "",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t003",
+      "label": "案号",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t004",
+      "label": "当事人信息",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t005",
+      "label": "答辩人     （自然人）",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t006",
+      "label": "答辩人（法人、非法人组织）",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t007",
+      "label": "注册地 / 登记地：法定代表人 / 负责人： 统一社会信用代码：类型：有限责任公司□ 其他企业法人□ 社会服务机构□",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t008",
+      "label": "委托诉讼代理人",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t009",
+      "label": "答辩事项（对案件事实和原告诉请的确认或者异议）",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t010",
+      "label": "（可完整表述答辩事项；为方便、准确梳理要点，相关内容请在下方要素式表格中填写）",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t011",
+      "label": "1. 对交通事故事实有无 异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t012",
+      "label": "2. 对交通事故责任认定 有无异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t013",
+      "label": "3. 对各项费用有无异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t014",
+      "label": "4. 对鉴定意见有无异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t015",
+      "label": "5. 对原告诉讼请求有无 异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t016",
+      "label": "6. 车辆投保情况",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t017",
+      "label": "7. 证据清单（可另附页）",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t018",
+      "label": "对纠纷解决方式的意愿",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t019",
+      "label": "是否了解调解作为非诉   讼纠纷解决方式，能   及时、高效、低成本、 不伤和气地解决纠纷",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t020",
+      "label": "是否了解先行调解解 决纠纷的好处",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t021",
+      "label": "是否考虑先行调解",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "p022",
+      "label": "答辩人（签字、盖章）： 日期：",
+      "section": "",
+      "required": false,
+      "type": "string"
+    }
+  ],
+  "required": [],
+  "required_labels": []
+}

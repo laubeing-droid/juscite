@@ -1,0 +1,159 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "通用仲裁申请书",
+  "type": "object",
+  "properties": {
+    "applicants": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "个人",
+              "组织",
+              "待确认"
+            ]
+          },
+          "address": {
+            "type": "string"
+          },
+          "contact": {
+            "type": "string"
+          },
+          "idOrCode": {
+            "type": "string"
+          },
+          "representative": {
+            "type": "string"
+          },
+          "agent": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "respondents": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "个人",
+              "组织",
+              "待确认"
+            ]
+          },
+          "address": {
+            "type": "string"
+          },
+          "contact": {
+            "type": "string"
+          },
+          "idOrCode": {
+            "type": "string"
+          },
+          "representative": {
+            "type": "string"
+          },
+          "agent": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "facts": {
+      "type": "string"
+    },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "pages": {
+            "type": "string"
+          },
+          "fid": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "date": {
+      "type": "string"
+    },
+    "institution": {
+      "type": "string"
+    },
+    "requests": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "string"
+          },
+          "basis": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "basis": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string"
+        },
+        "ref": {
+          "type": "string"
+        },
+        "quote": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false,
+  "x-mbid": "zcsqs",
+  "x-template": "arbitration-apply.docx",
+  "x-source-kind": "lawyer_custom_template",
+  "x-required-for-ready": [
+    "applicants",
+    "respondents",
+    "requests",
+    "facts",
+    "institution",
+    "basis"
+  ],
+  "x-input-rule": "机构/仲裁依据由律师给定，不推定商事或劳动，不计算时效。"
+}

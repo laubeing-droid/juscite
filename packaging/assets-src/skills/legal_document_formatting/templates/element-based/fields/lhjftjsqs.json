@@ -1,0 +1,101 @@
+{
+  "mbid": "lhjftjsqs",
+  "name": "离婚纠纷调解申请书",
+  "source_kind": "necessary_custom_content",
+  "original": "originals/mediation-apply.docx",
+  "tagged": "tagged/mediation-apply.docx",
+  "schema": "schemas/lhjftjsqs.json",
+  "schema_derived": false,
+  "fields": [
+    {
+      "key": "cause",
+      "label": "cause",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "recipient",
+      "label": "recipient",
+      "required": true,
+      "type": "string"
+    },
+    {
+      "key": "applicants",
+      "label": "applicants",
+      "required": true,
+      "type": "array"
+    },
+    {
+      "key": "respondents",
+      "label": "respondents",
+      "required": true,
+      "type": "array"
+    },
+    {
+      "key": "facts",
+      "label": "facts",
+      "required": true,
+      "type": "string"
+    },
+    {
+      "key": "evidence",
+      "label": "evidence",
+      "required": false,
+      "type": "array"
+    },
+    {
+      "key": "date",
+      "label": "date",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "detail",
+      "label": "detail",
+      "required": false,
+      "type": "object"
+    },
+    {
+      "key": "requests",
+      "label": "requests",
+      "required": false,
+      "type": "array"
+    },
+    {
+      "key": "detail.marriageOn",
+      "label": "婚姻登记日期",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "detail.children",
+      "label": "子女及现照料情况",
+      "required": false,
+      "type": "array"
+    },
+    {
+      "key": "detail.assets",
+      "label": "财产情况",
+      "required": false,
+      "type": "array"
+    },
+    {
+      "key": "detail.debts",
+      "label": "债务情况",
+      "required": false,
+      "type": "array"
+    }
+  ],
+  "required": [
+    "recipient",
+    "applicants",
+    "respondents",
+    "facts"
+  ],
+  "required_labels": [
+    "recipient",
+    "applicants",
+    "respondents",
+    "facts"
+  ]
+}

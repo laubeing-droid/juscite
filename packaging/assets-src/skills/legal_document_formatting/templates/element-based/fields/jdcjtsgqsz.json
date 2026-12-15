@@ -1,0 +1,167 @@
+{
+  "mbid": "jdcjtsgqsz",
+  "name": "机动车交通事故起诉状",
+  "source_kind": "original_community_docx",
+  "original": "originals/jdcjtsgqsz.docx",
+  "tagged": "tagged/jdcjtsgqsz.docx",
+  "schema": "schemas/jdcjtsgqsz.json",
+  "schema_derived": true,
+  "fields": [
+    {
+      "key": "f001",
+      "label": "医疗费",
+      "section": "当事人信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f002",
+      "label": "护理费",
+      "section": "当事人信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f003",
+      "label": "营养费",
+      "section": "当事人信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f004",
+      "label": "住院伙食补助费",
+      "section": "当事人信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f005",
+      "label": "误工费",
+      "section": "当事人信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f006",
+      "label": "交通费",
+      "section": "当事人信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f007",
+      "label": "残疾赔偿金（含被扶养人生活费）",
+      "section": "当事人信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f008",
+      "label": "残疾辅助器具费",
+      "section": "当事人信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f009",
+      "label": "死亡赔偿金、丧葬费",
+      "section": "当事人信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f010",
+      "label": "精神损害抚慰金",
+      "section": "当事人信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f011",
+      "label": "财产损失",
+      "section": "当事人信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f012",
+      "label": "其他费用",
+      "section": "当事人信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f013",
+      "label": "标的总额",
+      "section": "当事人信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f014",
+      "label": "是否已经诉前保全",
+      "section": "诉前保全及鉴定申请",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f015",
+      "label": "是否申请鉴定",
+      "section": "诉前保全及鉴定申请",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f016",
+      "label": "交通事故发生情况",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f017",
+      "label": "交通事故责任认定",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f018",
+      "label": "机动车投保情况",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f019",
+      "label": "请求依据",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f020",
+      "label": "证据清单（可另附页）",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f021",
+      "label": "是否了解先行调解解决纠纷的好处",
+      "section": "对纠纷解决方式的意愿",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f022",
+      "label": "是否考虑先行调解",
+      "section": "对纠纷解决方式的意愿",
+      "required": false,
+      "type": "string"
+    }
+  ],
+  "required": [],
+  "required_labels": []
+}

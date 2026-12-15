@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "保证保险合同起诉状",
+  "type": "object",
+  "x-mbid": "bzbxhtqsz",
+  "x-source-kind": "original_community_docx",
+  "x-derived-from": "A0411 original_sections",
+  "x-required-for-ready": [],
+  "properties": {
+    "f001": {
+      "type": "string",
+      "title": "理赔款"
+    },
+    "f002": {
+      "type": "string",
+      "title": "保险费、违约金等"
+    },
+    "f003": {
+      "type": "string",
+      "title": "是否主张实现债权的费用"
+    },
+    "f004": {
+      "type": "string",
+      "title": "是否主张诉讼费用"
+    },
+    "f005": {
+      "type": "string",
+      "title": "其他请求"
+    },
+    "f006": {
+      "type": "string",
+      "title": "标的总额"
+    },
+    "f007": {
+      "type": "string",
+      "title": "有无仲裁、法院管辖约定"
+    },
+    "f008": {
+      "type": "string",
+      "title": "是否已经诉前保全"
+    },
+    "f009": {
+      "type": "string",
+      "title": "保证保险合同的签订情况（合同名称、主体、签订时间、地点等）"
+    },
+    "f010": {
+      "type": "string",
+      "title": "保证保险合同的主要约定"
+    },
+    "f011": {
+      "type": "string",
+      "title": "被告借款合同的主要约定（借款金额、期限、用途、利息标准、还款方式、担"
+    },
+    "f012": {
+      "type": "string",
+      "title": "被告逾期未还款情况"
+    },
+    "f013": {
+      "type": "string",
+      "title": "保证保险合同的履行情况"
+    },
+    "f014": {
+      "type": "string",
+      "title": "追索情况"
+    },
+    "f015": {
+      "type": "string",
+      "title": "请求承担责任的依据"
+    },
+    "f016": {
+      "type": "string",
+      "title": "证据清单（可另附页）"
+    },
+    "f017": {
+      "type": "string",
+      "title": "是否了解先行调解解决纠纷的好处"
+    },
+    "f018": {
+      "type": "string",
+      "title": "是否考虑先行调解"
+    }
+  },
+  "additionalProperties": true
+}

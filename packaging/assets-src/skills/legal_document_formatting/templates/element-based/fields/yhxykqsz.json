@@ -1,0 +1,195 @@
+{
+  "mbid": "yhxykqsz",
+  "name": "银行信用卡起诉状",
+  "source_kind": "original_community_docx",
+  "original": "originals/yhxykqsz.docx",
+  "tagged": "tagged/yhxykqsz.docx",
+  "schema": "schemas/yhxykqsz.json",
+  "schema_derived": true,
+  "fields": [
+    {
+      "key": "f001",
+      "label": "透支本金",
+      "section": "诉讼请求",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f002",
+      "label": "利息、罚息、复利、滞纳金、违约金、手续费等",
+      "section": "诉讼请求",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f003",
+      "label": "是否主张担保权利",
+      "section": "诉讼请求",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f004",
+      "label": "是否主张实现债权的费用",
+      "section": "诉讼请求",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f005",
+      "label": "是否主张诉讼费用",
+      "section": "诉讼请求",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f006",
+      "label": "其他请求",
+      "section": "诉讼请求",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f007",
+      "label": "标的总额",
+      "section": "诉讼请求",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f008",
+      "label": "有无仲裁、法院管辖约定",
+      "section": "约定管辖和诉前保全",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f009",
+      "label": "是否已经诉前保全",
+      "section": "约定管辖和诉前保全",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f010",
+      "label": "信用卡办理情况（信用卡卡号、信用卡登记权利人、办卡时间、办卡行等）",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f011",
+      "label": "信用卡合约的主要约定",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f012",
+      "label": "是否就信用卡合约主要条款进行提示注意",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f013",
+      "label": "被告逾期部分已还金额",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f014",
+      "label": "被告逾期未还款金额",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f015",
+      "label": "是否向被告进行通知和催收",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f016",
+      "label": "是否签订物的担保（抵押、质押）合同",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f017",
+      "label": "担保人、担保物",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f018",
+      "label": "是否最高额担保（抵押、质押）",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f019",
+      "label": "是否办理抵押、质押登记",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f020",
+      "label": "是否签订保证合同",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f021",
+      "label": "保证方式",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f022",
+      "label": "其他担保方式",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f023",
+      "label": "请求承担责任的依据",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f024",
+      "label": "证据清单（可另附页）",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f025",
+      "label": "是否了解先行调解解决纠纷的好处",
+      "section": "对纠纷解决方式的意愿",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f026",
+      "label": "是否考虑先行调解",
+      "section": "对纠纷解决方式的意愿",
+      "required": false,
+      "type": "string"
+    }
+  ],
+  "required": [],
+  "required_labels": []
+}

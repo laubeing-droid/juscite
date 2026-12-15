@@ -1,0 +1,223 @@
+{
+  "mbid": "fwzlhtjfmsqsz",
+  "name": "房屋租赁合同起诉状",
+  "source_kind": "original_community_docx",
+  "original": "originals/fwzlhtjfmsqsz.docx",
+  "tagged": "tagged/fwzlhtjfmsqsz.docx",
+  "schema": "schemas/fwzlhtjfmsqsz.json",
+  "schema_derived": true,
+  "fields": [
+    {
+      "key": "f001",
+      "label": "支付租金（元）",
+      "section": "当事人信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f002",
+      "label": "迟延支付租金的利息（违约金）",
+      "section": "当事人信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f003",
+      "label": "交付房屋",
+      "section": "当事人信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f004",
+      "label": "请求解除合同",
+      "section": "当事人信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f005",
+      "label": "返还租赁物，并赔偿因解除合同而受到的损失",
+      "section": "当事人信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f006",
+      "label": "支付房屋占有使用费",
+      "section": "当事人信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f007",
+      "label": "支付水电费等费用",
+      "section": "当事人信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f008",
+      "label": "返还押金",
+      "section": "当事人信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f009",
+      "label": "是否主张实现债权的费用",
+      "section": "当事人信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f010",
+      "label": "是否主张诉讼费用",
+      "section": "当事人信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f011",
+      "label": "其他请求",
+      "section": "当事人信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f012",
+      "label": "标的总额",
+      "section": "当事人信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f013",
+      "label": "有无仲裁、法院管辖约定",
+      "section": "约定管辖和诉前保全",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f014",
+      "label": "是否已经诉前保全",
+      "section": "约定管辖和诉前保全",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f015",
+      "label": "合同的签订情况（名称、编号、签订时间、地点等）",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f016",
+      "label": "签订主体",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f017",
+      "label": "租赁标的物情况（坐落位置、面积、产权情况等）",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f018",
+      "label": "合同约定的租赁期限",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f019",
+      "label": "合同约定的租金及支付方式",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f020",
+      "label": "其他费用约定（物业费、水电燃气费用等）",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f021",
+      "label": "合同约定的违约责任",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f022",
+      "label": "是否约定合同解除的条件",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f023",
+      "label": "租赁物交付时间",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f024",
+      "label": "押金约定情况",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f025",
+      "label": "租金支付情况",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f026",
+      "label": "逾期未付租金情况",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f027",
+      "label": "请求依据",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f028",
+      "label": "证据清单（可另附页）",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f029",
+      "label": "是否了解先行调解解决纠纷的好处",
+      "section": "对纠纷解决方式的意愿",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f030",
+      "label": "是否考虑先行调解",
+      "section": "对纠纷解决方式的意愿",
+      "required": false,
+      "type": "string"
+    }
+  ],
+  "required": [],
+  "required_labels": []
+}

@@ -1,0 +1,174 @@
+{
+  "mbid": "lhjfdbz",
+  "name": "离婚纠纷答辩状",
+  "source_kind": "court_blank_chapter",
+  "original": "originals/lhjfdbz.docx",
+  "tagged": "tagged/lhjfdbz.docx",
+  "schema": "schemas/lhjfdbz.json",
+  "schema_derived": true,
+  "fields": [
+    {
+      "key": "p001",
+      "label": "民事答辩状",
+      "section": "",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "p002",
+      "label": "（离婚纠纷）",
+      "section": "",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t003",
+      "label": "案号",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t004",
+      "label": "当事人信息",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t005",
+      "label": "答辩人",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t006",
+      "label": "委托诉讼代理人",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t007",
+      "label": "答辩事项（对原告诉讼请求的确认或者异议）",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t008",
+      "label": "（可完整表述答辩事项；为方便、准确梳理要点，相关内容请在下方要素式表格中填写）",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t009",
+      "label": "1. 对解除婚姻关系的确 认或异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t010",
+      "label": "2. 对夫妻共同财产诉请 的确认或异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t011",
+      "label": "3. 对夫妻共同债务诉请 的确认或异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t012",
+      "label": "4. 对子女直接抚养诉请 的确认或异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t013",
+      "label": "5. 对子女抚养费诉请的 确认或异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t014",
+      "label": "6. 对子女探望权诉请的 确认或异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t015",
+      "label": "7. 对 赔 偿 / 补 偿 / 经 济 帮助的确认或异议",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t016",
+      "label": "8. 其他事由",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t017",
+      "label": "9. 答辩依据",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t018",
+      "label": "10. 证据清单（可另附 页）",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t019",
+      "label": "对纠纷解决方式的意愿",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t020",
+      "label": "是否了解调解作为非诉   讼纠纷解决方式，能   及时、高效、低成本、 不伤和气地解决纠纷",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t021",
+      "label": "是否了解先行调解解 决纠纷的好处",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t022",
+      "label": "是否考虑先行调解",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "p023",
+      "label": "答辩人（签字、盖章）： 日期：",
+      "section": "",
+      "required": false,
+      "type": "string"
+    }
+  ],
+  "required": [],
+  "required_labels": []
+}

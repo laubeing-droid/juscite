@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "离婚纠纷答辩状",
+  "type": "object",
+  "x-mbid": "lhjfdbz",
+  "x-source-kind": "court_blank_chapter",
+  "x-derived-from": "A0411 source_layout",
+  "x-required-for-ready": [],
+  "properties": {
+    "p001": {
+      "type": "string",
+      "title": "民事答辩状"
+    },
+    "p002": {
+      "type": "string",
+      "title": "（离婚纠纷）"
+    },
+    "t003": {
+      "type": "string",
+      "title": "案号"
+    },
+    "t004": {
+      "type": "string",
+      "title": "当事人信息"
+    },
+    "t005": {
+      "type": "string",
+      "title": "答辩人"
+    },
+    "t006": {
+      "type": "string",
+      "title": "委托诉讼代理人"
+    },
+    "t007": {
+      "type": "string",
+      "title": "答辩事项（对原告诉讼请求的确认或者异议）"
+    },
+    "t008": {
+      "type": "string",
+      "title": "（可完整表述答辩事项；为方便、准确梳理要点，相关内容请在下方要素式表格中填写）"
+    },
+    "t009": {
+      "type": "string",
+      "title": "1. 对解除婚姻关系的确 认或异议"
+    },
+    "t010": {
+      "type": "string",
+      "title": "2. 对夫妻共同财产诉请 的确认或异议"
+    },
+    "t011": {
+      "type": "string",
+      "title": "3. 对夫妻共同债务诉请 的确认或异议"
+    },
+    "t012": {
+      "type": "string",
+      "title": "4. 对子女直接抚养诉请 的确认或异议"
+    },
+    "t013": {
+      "type": "string",
+      "title": "5. 对子女抚养费诉请的 确认或异议"
+    },
+    "t014": {
+      "type": "string",
+      "title": "6. 对子女探望权诉请的 确认或异议"
+    },
+    "t015": {
+      "type": "string",
+      "title": "7. 对 赔 偿 / 补 偿 / 经 济 帮助的确认或异议"
+    },
+    "t016": {
+      "type": "string",
+      "title": "8. 其他事由"
+    },
+    "t017": {
+      "type": "string",
+      "title": "9. 答辩依据"
+    },
+    "t018": {
+      "type": "string",
+      "title": "10. 证据清单（可另附 页）"
+    },
+    "t019": {
+      "type": "string",
+      "title": "对纠纷解决方式的意愿"
+    },
+    "t020": {
+      "type": "string",
+      "title": "是否了解调解作为非诉   讼纠纷解决方式，能   及时、高效、低成本、 不伤和气地解决纠纷"
+    },
+    "t021": {
+      "type": "string",
+      "title": "是否了解先行调解解 决纠纷的好处"
+    },
+    "t022": {
+      "type": "string",
+      "title": "是否考虑先行调解"
+    },
+    "p023": {
+      "type": "string",
+      "title": "答辩人（签字、盖章）： 日期："
+    }
+  },
+  "additionalProperties": true
+}

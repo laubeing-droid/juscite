@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "行政答辩状",
+  "type": "object",
+  "x-mbid": "xzdbz",
+  "x-source-kind": "court_blank_chapter",
+  "x-derived-from": "A0411 source_layout",
+  "x-required-for-ready": [],
+  "properties": {
+    "p001": {
+      "type": "string",
+      "title": "行政答辩状"
+    },
+    "t002": {
+      "type": "string",
+      "title": "案号"
+    },
+    "t003": {
+      "type": "string",
+      "title": "当事人信息"
+    },
+    "t004": {
+      "type": "string",
+      "title": "答辩人（行政机关或者法律、法规、规章授权的组织）"
+    },
+    "t005": {
+      "type": "string",
+      "title": "委托诉讼代理人"
+    },
+    "t006": {
+      "type": "string",
+      "title": "答辩事项"
+    },
+    "t007": {
+      "type": "string",
+      "title": "（可完整表述答辩事项；为方便、准确梳理要点，相关内容请在下方要素式表格中填写）"
+    },
+    "t008": {
+      "type": "string",
+      "title": "1. □具有作出行政行为 的法定职权"
+    },
+    "t009": {
+      "type": "string",
+      "title": "2. □行政行为具有事实 根据"
+    },
+    "t010": {
+      "type": "string",
+      "title": "3. □行政行为具有法 律、法规依据"
+    },
+    "t011": {
+      "type": "string",
+      "title": "4. □行政行为符合法定 程序"
+    },
+    "t012": {
+      "type": "string",
+      "title": "5. □原告申请被告履行 法定职责或者给付义 务理由不成立"
+    },
+    "t013": {
+      "type": "string",
+      "title": "6. □其他"
+    },
+    "t014": {
+      "type": "string",
+      "title": "7. 案涉争议是否经过行 政复议或涉及其他诉讼"
+    },
+    "t015": {
+      "type": "string",
+      "title": "8. 其他需要说明的内容 （可另附页）"
+    },
+    "t016": {
+      "type": "string",
+      "title": "9. 证据清单（可另附 页）"
+    },
+    "p017": {
+      "type": "string",
+      "title": "答辩人（签字、盖章）： 日期："
+    }
+  },
+  "additionalProperties": true
+}

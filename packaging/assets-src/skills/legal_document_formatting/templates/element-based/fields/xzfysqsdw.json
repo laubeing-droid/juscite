@@ -1,0 +1,67 @@
+{
+  "mbid": "xzfysqsdw",
+  "name": "行政复议申请书（单位）",
+  "source_kind": "official_local_docx",
+  "original": "originals/xzfysqsdw.docx",
+  "tagged": "tagged/xzfysqsdw.docx",
+  "schema": "schemas/xzfysqsdw.json",
+  "schema_derived": false,
+  "fields": [
+    {
+      "key": "respondents",
+      "label": "respondents",
+      "required": false,
+      "type": "array"
+    },
+    {
+      "key": "agents",
+      "label": "agents",
+      "required": false,
+      "type": "array"
+    },
+    {
+      "key": "requests",
+      "label": "requests",
+      "required": false,
+      "type": "array"
+    },
+    {
+      "key": "act",
+      "label": "act",
+      "required": false,
+      "type": "object"
+    },
+    {
+      "key": "facts",
+      "label": "facts",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "evidence",
+      "label": "evidence",
+      "required": false,
+      "type": "array"
+    },
+    {
+      "key": "recipient",
+      "label": "recipient",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "date",
+      "label": "date",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "applicants",
+      "label": "applicants",
+      "required": false,
+      "type": "array"
+    }
+  ],
+  "required": [],
+  "required_labels": []
+}

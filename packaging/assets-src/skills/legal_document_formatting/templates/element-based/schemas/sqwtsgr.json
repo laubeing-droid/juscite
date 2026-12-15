@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "授权委托书（个人）",
+  "type": "object",
+  "properties": {
+    "principal": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "sex": {
+          "type": "string"
+        },
+        "birth": {
+          "type": "string"
+        },
+        "ethnicity": {
+          "type": "string"
+        },
+        "occupation": {
+          "type": "string"
+        },
+        "address": {
+          "type": "string"
+        },
+        "contact": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "agents": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "firm": {
+            "type": "string"
+          },
+          "sex": {
+            "type": "string"
+          },
+          "birth": {
+            "type": "string"
+          },
+          "ethnicity": {
+            "type": "string"
+          },
+          "occupation": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string"
+          },
+          "contact": {
+            "type": "string"
+          },
+          "relationship": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "一般",
+              "特别",
+              "待确认"
+            ]
+          },
+          "acts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "opponent": {
+      "type": "string"
+    },
+    "cause": {
+      "type": "string"
+    },
+    "caseRef": {
+      "type": "string"
+    },
+    "date": {
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "x-mbid": "sqwtsgr",
+  "x-source": "<local>/1.法律工作区\\竞品情报工作区\\流程\\代码精读-20261206\\施工方案-逐条归位\\补读源码\\API补齐\\0012-P020251106683510837628.docx",
+  "x-input-rule": "未知不默认值；授权逐代理人逐权项确认；原许昌版式限原收件人，异地只作明确适配的草稿。"
+}

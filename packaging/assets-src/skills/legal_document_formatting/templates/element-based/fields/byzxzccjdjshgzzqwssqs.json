@@ -1,0 +1,55 @@
+{
+  "mbid": "byzxzccjdjshgzzqwssqs",
+  "name": "不予执行申请书",
+  "source_kind": "original_community_docx",
+  "original": "originals/byzxzccjdjshgzzqwssqs.docx",
+  "tagged": "tagged/byzxzccjdjshgzzqwssqs.docx",
+  "schema": "schemas/byzxzccjdjshgzzqwssqs.json",
+  "schema_derived": true,
+  "fields": [
+    {
+      "key": "f001",
+      "label": "法律文书类型",
+      "section": "不予执行文书信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f002",
+      "label": "文书作出机构",
+      "section": "不予执行文书信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f003",
+      "label": "文书号",
+      "section": "不予执行文书信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f004",
+      "label": "执行案号",
+      "section": "不予执行文书信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f005",
+      "label": "执行通知书送达日期",
+      "section": "不予执行文书信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f006",
+      "label": "申请不予执行类型",
+      "section": "不予执行文书信息",
+      "required": false,
+      "type": "string"
+    }
+  ],
+  "required": [],
+  "required_labels": []
+}

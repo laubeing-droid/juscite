@@ -1,0 +1,69 @@
+{
+  "mbid": "qzzxsqs",
+  "name": "强制执行申请书",
+  "source_kind": "original_community_docx",
+  "original": "originals/qzzxsqs.docx",
+  "tagged": "tagged/qzzxsqs.docx",
+  "schema": "schemas/qzzxsqs.json",
+  "schema_derived": true,
+  "fields": [
+    {
+      "key": "f001",
+      "label": "执行依据作出机构",
+      "section": "执行依据信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f002",
+      "label": "案由",
+      "section": "执行依据信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f003",
+      "label": "文书号",
+      "section": "执行依据信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f004",
+      "label": "生效日期",
+      "section": "执行依据信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f005",
+      "label": "执行依据判项主文",
+      "section": "执行依据信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f006",
+      "label": "申请执行事项",
+      "section": "申请执行事项",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f007",
+      "label": "是否有诉前/诉讼保全",
+      "section": "申请执行事项",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f008",
+      "label": "其他财产线索",
+      "section": "申请执行事项",
+      "required": false,
+      "type": "string"
+    }
+  ],
+  "required": [],
+  "required_labels": []
+}

@@ -107,7 +107,21 @@
     "upstream/ms-word-addin",
     "upstream/ms-word-addin/LICENSE.txt",
     "upstream/ms-word-addin/NOTICE.txt",
-    "upstream/ms-word-addin/SOURCE.md"
+    "upstream/ms-word-addin/SOURCE.md",
+    "upstream/element-templates",
+    "upstream/element-templates/elemental-types.json",
+    "upstream/element-templates/elemental-naming.js",
+    "upstream/element-templates/SOURCE.md",
+    "upstream/element-templates/LICENSE.txt",
+    "upstream/case-ref",
+    "upstream/case-ref/element-catalog.json",
+    "upstream/case-ref/private_lending_element.docx",
+    "upstream/case-ref/SOURCE.md",
+    "upstream/case-ref/LICENSE.txt",
+    "upstream/case-ref/NOTICE.txt",
+    "upstream/contextgem/extraction-prompts.js",
+    "upstream/contextgem/SOURCE.md",
+    "upstream/contextgem/LICENSE.txt"
   ],
   "dependencies": {
     "@docx-editor.dev/core": "2.37.0",

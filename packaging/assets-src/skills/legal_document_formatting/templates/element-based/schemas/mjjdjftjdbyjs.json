@@ -1,0 +1,210 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "民间借贷纠纷调解答辩意见",
+  "type": "object",
+  "properties": {
+    "cause": {
+      "type": "string"
+    },
+    "recipient": {
+      "type": "string"
+    },
+    "applicants": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "个人",
+              "组织",
+              "待确认"
+            ]
+          },
+          "address": {
+            "type": "string"
+          },
+          "contact": {
+            "type": "string"
+          },
+          "idOrCode": {
+            "type": "string"
+          },
+          "representative": {
+            "type": "string"
+          },
+          "agent": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "respondents": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "个人",
+              "组织",
+              "待确认"
+            ]
+          },
+          "address": {
+            "type": "string"
+          },
+          "contact": {
+            "type": "string"
+          },
+          "idOrCode": {
+            "type": "string"
+          },
+          "representative": {
+            "type": "string"
+          },
+          "agent": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "facts": {
+      "type": "string"
+    },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "pages": {
+            "type": "string"
+          },
+          "fid": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "date": {
+      "type": "string"
+    },
+    "detail": {
+      "type": "object",
+      "properties": {
+        "received": {
+          "type": "string"
+        },
+        "payments": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "on": {
+                "type": "string"
+              },
+              "amount": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "disputedBalance": {
+          "type": "string"
+        },
+        "interestBasis": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "opinions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "issue": {
+            "type": "string"
+          },
+          "position": {
+            "type": "string",
+            "enum": [
+              "认可",
+              "部分认可",
+              "不认可",
+              "未表态"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "counterProposal": {
+            "type": "string"
+          },
+          "evidenceRefs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "willingness": {
+      "type": "string",
+      "enum": [
+        "愿意",
+        "不愿意",
+        "未表态"
+      ]
+    },
+    "proposal": {
+      "type": "string"
+    },
+    "caseRef": {
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "x-mbid": "mjjdjftjdbyjs",
+  "x-template": "mediation-reply.docx",
+  "x-source-kind": "lawyer_custom_template",
+  "x-required-for-ready": [
+    "applicants",
+    "respondents",
+    "facts",
+    "recipient"
+  ],
+  "x-detail-labels": {
+    "received": "借款交付的本方意见",
+    "payments": "本方主张的还款",
+    "disputedBalance": "争议余额",
+    "interestBasis": "利息依据"
+  },
+  "x-input-rule": "未知留空并标待核草稿；金额日期为原文本，不自动合计、定责、选机构或特别授权。"
+}

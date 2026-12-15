@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "强制执行申请书",
+  "type": "object",
+  "x-mbid": "qzzxsqs",
+  "x-source-kind": "original_community_docx",
+  "x-derived-from": "A0411 original_sections",
+  "x-required-for-ready": [],
+  "properties": {
+    "f001": {
+      "type": "string",
+      "title": "执行依据作出机构"
+    },
+    "f002": {
+      "type": "string",
+      "title": "案由"
+    },
+    "f003": {
+      "type": "string",
+      "title": "文书号"
+    },
+    "f004": {
+      "type": "string",
+      "title": "生效日期"
+    },
+    "f005": {
+      "type": "string",
+      "title": "执行依据判项主文"
+    },
+    "f006": {
+      "type": "string",
+      "title": "申请执行事项"
+    },
+    "f007": {
+      "type": "string",
+      "title": "是否有诉前/诉讼保全"
+    },
+    "f008": {
+      "type": "string",
+      "title": "其他财产线索"
+    }
+  },
+  "additionalProperties": true
+}

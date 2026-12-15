@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "证券虚假陈述责任起诉状",
+  "type": "object",
+  "x-mbid": "zqxjcszrqsz",
+  "x-source-kind": "original_community_docx",
+  "x-derived-from": "A0411 original_sections",
+  "x-required-for-ready": [],
+  "properties": {
+    "f001": {
+      "type": "string",
+      "title": "赔偿因虚假陈述导致的损失"
+    },
+    "f002": {
+      "type": "string",
+      "title": "是否主张连带责任"
+    },
+    "f003": {
+      "type": "string",
+      "title": "是否主张实现债权的费用"
+    },
+    "f004": {
+      "type": "string",
+      "title": "是否主张诉讼费用"
+    },
+    "f005": {
+      "type": "string",
+      "title": "其他请求"
+    },
+    "f006": {
+      "type": "string",
+      "title": "标的总额"
+    },
+    "f007": {
+      "type": "string",
+      "title": "有无仲裁、法院管辖约定"
+    },
+    "f008": {
+      "type": "string",
+      "title": "是否已经诉前保全"
+    },
+    "f009": {
+      "type": "string",
+      "title": "被告存在虚假陈述行为的情况"
+    },
+    "f010": {
+      "type": "string",
+      "title": "有无监管部门的认定、处罚"
+    },
+    "f011": {
+      "type": "string",
+      "title": "原告交易情况"
+    },
+    "f012": {
+      "type": "string",
+      "title": "虚假陈述的重大性"
+    },
+    "f013": {
+      "type": "string",
+      "title": "虚假陈述与原告交易行为之间的因果关系"
+    },
+    "f014": {
+      "type": "string",
+      "title": "虚假陈述与原告损失之间的因果关系"
+    },
+    "f015": {
+      "type": "string",
+      "title": "原告损失情况"
+    },
+    "f016": {
+      "type": "string",
+      "title": "请求发行人的控股股东、实际控制人、董监高、相关责任人员承担连带责任的"
+    },
+    "f017": {
+      "type": "string",
+      "title": "请求保荐机构、承销机构、律师事务所、会计师事务所等其他机构及其相关责"
+    },
+    "f018": {
+      "type": "string",
+      "title": "请求承担责任的依据"
+    },
+    "f019": {
+      "type": "string",
+      "title": "证据清单（可另附页）"
+    },
+    "f020": {
+      "type": "string",
+      "title": "是否了解先行调解解决纠纷的好处"
+    },
+    "f021": {
+      "type": "string",
+      "title": "是否考虑先行调解"
+    }
+  },
+  "additionalProperties": true
+}

@@ -1,0 +1,144 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "建设工程施工合同起诉状",
+  "type": "object",
+  "x-mbid": "jsgcsghtjfmsqsz",
+  "x-source-kind": "original_community_docx",
+  "x-derived-from": "A0411 original_sections",
+  "x-required-for-ready": [],
+  "properties": {
+    "f001": {
+      "type": "string",
+      "title": "支付工程款"
+    },
+    "f002": {
+      "type": "string",
+      "title": "迟延支付工程款的利息（违约金）"
+    },
+    "f003": {
+      "type": "string",
+      "title": "是否主张建设工程价款优先受偿权"
+    },
+    "f004": {
+      "type": "string",
+      "title": "是否请求与原告没有建设工程施工合同关系的发包人、其他转包方、分包方等"
+    },
+    "f005": {
+      "type": "string",
+      "title": "是否要求赔偿损失"
+    },
+    "f006": {
+      "type": "string",
+      "title": "是否退还超付的工程款"
+    },
+    "f007": {
+      "type": "string",
+      "title": "是否支付超付工程款的利息"
+    },
+    "f008": {
+      "type": "string",
+      "title": "是否对建设工程承担修复责任"
+    },
+    "f009": {
+      "type": "string",
+      "title": "请求确认建设工程施工合同无效"
+    },
+    "f010": {
+      "type": "string",
+      "title": "要求继续履行或是解除合同"
+    },
+    "f011": {
+      "type": "string",
+      "title": "是否主张实现债权的费用"
+    },
+    "f012": {
+      "type": "string",
+      "title": "是否主张诉讼费用"
+    },
+    "f013": {
+      "type": "string",
+      "title": "其他请求"
+    },
+    "f014": {
+      "type": "string",
+      "title": "标的总额"
+    },
+    "f015": {
+      "type": "string",
+      "title": "有无仲裁、法院管辖约定"
+    },
+    "f016": {
+      "type": "string",
+      "title": "是否已经诉前保全"
+    },
+    "f017": {
+      "type": "string",
+      "title": "是否申请鉴定"
+    },
+    "f018": {
+      "type": "string",
+      "title": "合同的签订情况（名称、编号、签订时间、地点、是否招投标等）"
+    },
+    "f019": {
+      "type": "string",
+      "title": "签订主体"
+    },
+    "f020": {
+      "type": "string",
+      "title": "建设工程情况（工程名称、所在地点、施工范围、质量标准等）"
+    },
+    "f021": {
+      "type": "string",
+      "title": "合同约定的工程款及支付方式"
+    },
+    "f022": {
+      "type": "string",
+      "title": "工期"
+    },
+    "f023": {
+      "type": "string",
+      "title": "合同约定的工程质量标准及竣工验收程序"
+    },
+    "f024": {
+      "type": "string",
+      "title": "合同约定的违约金（保证金）"
+    },
+    "f025": {
+      "type": "string",
+      "title": "工程款支付情况"
+    },
+    "f026": {
+      "type": "string",
+      "title": "建设工程质量情况"
+    },
+    "f027": {
+      "type": "string",
+      "title": "建设工程交付情况"
+    },
+    "f028": {
+      "type": "string",
+      "title": "停窝工等情况"
+    },
+    "f029": {
+      "type": "string",
+      "title": "是否主张过建设工程价款优先受偿权"
+    },
+    "f030": {
+      "type": "string",
+      "title": "请求依据"
+    },
+    "f031": {
+      "type": "string",
+      "title": "证据清单（可另附页）"
+    },
+    "f032": {
+      "type": "string",
+      "title": "是否了解先行调解解决纠纷的好处"
+    },
+    "f033": {
+      "type": "string",
+      "title": "是否考虑先行调解"
+    }
+  },
+  "additionalProperties": true
+}

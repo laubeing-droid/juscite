@@ -1,0 +1,119 @@
+{
+  "mbid": "ldjftjsqs",
+  "name": "劳动纠纷调解申请书",
+  "source_kind": "necessary_custom_content",
+  "original": "originals/mediation-apply.docx",
+  "tagged": "tagged/mediation-apply.docx",
+  "schema": "schemas/ldjftjsqs.json",
+  "schema_derived": false,
+  "fields": [
+    {
+      "key": "cause",
+      "label": "cause",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "recipient",
+      "label": "recipient",
+      "required": true,
+      "type": "string"
+    },
+    {
+      "key": "applicants",
+      "label": "applicants",
+      "required": true,
+      "type": "array"
+    },
+    {
+      "key": "respondents",
+      "label": "respondents",
+      "required": true,
+      "type": "array"
+    },
+    {
+      "key": "facts",
+      "label": "facts",
+      "required": true,
+      "type": "string"
+    },
+    {
+      "key": "evidence",
+      "label": "evidence",
+      "required": false,
+      "type": "array"
+    },
+    {
+      "key": "date",
+      "label": "date",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "detail",
+      "label": "detail",
+      "required": false,
+      "type": "object"
+    },
+    {
+      "key": "requests",
+      "label": "requests",
+      "required": false,
+      "type": "array"
+    },
+    {
+      "key": "detail.employeeRef",
+      "label": "劳动者",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "detail.employerRef",
+      "label": "用人单位",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "detail.start",
+      "label": "工作起始日期",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "detail.end",
+      "label": "工作终止日期",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "detail.job",
+      "label": "岗位",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "detail.ending",
+      "label": "终止或解除情况",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "detail.disputes",
+      "label": "分项争议",
+      "required": false,
+      "type": "array"
+    }
+  ],
+  "required": [
+    "recipient",
+    "applicants",
+    "respondents",
+    "facts"
+  ],
+  "required_labels": [
+    "recipient",
+    "applicants",
+    "respondents",
+    "facts"
+  ]
+}

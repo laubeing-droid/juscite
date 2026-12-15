@@ -1,0 +1,230 @@
+{
+  "mbid": "jshtjfmsqsz",
+  "name": "技术合同纠纷起诉状",
+  "source_kind": "original_community_docx",
+  "original": "originals/jshtjfmsqsz.docx",
+  "tagged": "tagged/jshtjfmsqsz.docx",
+  "schema": "schemas/jshtjfmsqsz.json",
+  "schema_derived": true,
+  "fields": [
+    {
+      "key": "f001",
+      "label": "要求继续履行或是解除合同",
+      "section": "诉讼请求",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f002",
+      "label": "给付价款",
+      "section": "诉讼请求",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f003",
+      "label": "迟延给付价款、报酬及使用费的利息（违约金）",
+      "section": "诉讼请求",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f004",
+      "label": "赔偿违约所受的损失",
+      "section": "诉讼请求",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f005",
+      "label": "是否主张诉讼费用",
+      "section": "诉讼请求",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f006",
+      "label": "其他请求",
+      "section": "诉讼请求",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f007",
+      "label": "是否申请鉴定",
+      "section": "鉴定和诉前保全",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f008",
+      "label": "是否已经诉前保全",
+      "section": "鉴定和诉前保全",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f009",
+      "label": "技术合同的签订情况（技术领域，项目的名称，标的的内容、范围和要求，履",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f010",
+      "label": "合同签订主体",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f011",
+      "label": "约定的合同期限",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f012",
+      "label": "约定的给付价款、报酬、使用费及支付方式",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f013",
+      "label": "约定的给付价款利息（违约金）及计算方式",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f014",
+      "label": "技术合同履行情况",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f015",
+      "label": "其他情况及依据",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f016",
+      "label": "证据清单（可另附页）",
+      "section": "事实与理由",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f017",
+      "label": "是否了解先行调解解决纠纷的好处",
+      "section": "对纠纷解决方式的意愿",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f018",
+      "label": "是否考虑先行调解",
+      "section": "对纠纷解决方式的意愿",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f019",
+      "label": "编号",
+      "section": "对纠纷解决方式的意愿",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f020",
+      "label": "涉案技术合同签订的证据",
+      "section": "对纠纷解决方式的意愿",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f021",
+      "label": "1-1",
+      "section": "对纠纷解决方式的意愿",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f022",
+      "label": "1-2",
+      "section": "对纠纷解决方式的意愿",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f023",
+      "label": "涉案技术合同履行证据",
+      "section": "对纠纷解决方式的意愿",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f024",
+      "label": "2-1",
+      "section": "对纠纷解决方式的意愿",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f025",
+      "label": "2-2",
+      "section": "对纠纷解决方式的意愿",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f026",
+      "label": "责任承担证据",
+      "section": "对纠纷解决方式的意愿",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f027",
+      "label": "3-1",
+      "section": "对纠纷解决方式的意愿",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f028",
+      "label": "3-2",
+      "section": "对纠纷解决方式的意愿",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f029",
+      "label": "3-3",
+      "section": "对纠纷解决方式的意愿",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f030",
+      "label": "其他证据",
+      "section": "对纠纷解决方式的意愿",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f031",
+      "label": "4-1",
+      "section": "对纠纷解决方式的意愿",
+      "required": false,
+      "type": "string"
+    }
+  ],
+  "required": [],
+  "required_labels": []
+}

@@ -1,0 +1,37 @@
+{
+  "mbid": "zjqd",
+  "name": "证据清单",
+  "source_kind": "original_element-templates_docx",
+  "original": "originals/zjqd.docx",
+  "tagged": "tagged/zjqd.docx",
+  "schema": "schemas/zjqd.json",
+  "schema_derived": false,
+  "fields": [
+    {
+      "key": "parties",
+      "label": "parties",
+      "required": false,
+      "type": "array"
+    },
+    {
+      "key": "evidence",
+      "label": "evidence",
+      "required": false,
+      "type": "array"
+    },
+    {
+      "key": "submitter",
+      "label": "submitter",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "date",
+      "label": "date",
+      "required": false,
+      "type": "string"
+    }
+  ],
+  "required": [],
+  "required_labels": []
+}

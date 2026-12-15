@@ -1,0 +1,41 @@
+{
+  "mbid": "qryxgmqsqs",
+  "name": "确认优先购买权申请书",
+  "source_kind": "original_community_docx",
+  "original": "originals/qryxgmqsqs.docx",
+  "tagged": "tagged/qryxgmqsqs.docx",
+  "schema": "schemas/qryxgmqsqs.json",
+  "schema_derived": true,
+  "fields": [
+    {
+      "key": "f001",
+      "label": "执行案号",
+      "section": "当事人信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f002",
+      "label": "优先购买权种类",
+      "section": "优先权确认信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f003",
+      "label": "优先购买标的物",
+      "section": "优先权确认信息",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "f004",
+      "label": "申请优先购买理由",
+      "section": "优先权确认信息",
+      "required": false,
+      "type": "string"
+    }
+  ],
+  "required": [],
+  "required_labels": []
+}

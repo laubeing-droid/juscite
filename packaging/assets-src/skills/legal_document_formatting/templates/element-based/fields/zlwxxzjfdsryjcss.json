@@ -1,0 +1,531 @@
+{
+  "mbid": "zlwxxzjfdsryjcss",
+  "name": "专利无效行政纠纷第三人意见陈述书",
+  "source_kind": "court_blank_chapter",
+  "original": "originals/zlwxxzjfdsryjcss.docx",
+  "tagged": "tagged/zlwxxzjfdsryjcss.docx",
+  "schema": "schemas/zlwxxzjfdsryjcss.json",
+  "schema_derived": true,
+  "fields": [
+    {
+      "key": "p001",
+      "label": "第三人意见陈述书 （专利无效行政纠纷）",
+      "section": "",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t002",
+      "label": "案号",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t003",
+      "label": "当事人信息",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t004",
+      "label": "第三人     （自然人）",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t005",
+      "label": "第三人（法人、非法人组织）",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t006",
+      "label": "委托诉讼代理人（律师）",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t007",
+      "label": "委托诉讼代理人（其他）",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t008",
+      "label": "陈述意见",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t009",
+      "label": "（可概括陈述意见，相关具体内容请在下方要素表格中填写）",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t010",
+      "label": "1. 权利基础状况",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t011",
+      "label": "2. 专 利 有 效 性 分 析 （详见附件 5 专利有效 性分析表）",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t012",
+      "label": "新颖性",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t013",
+      "label": "创造性",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t014",
+      "label": "实用性",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t015",
+      "label": "说明书未公开充分",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t016",
+      "label": "权利要求书不能得到说明 书支持",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t017",
+      "label": "……",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t018",
+      "label": "3. 其他",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t019",
+      "label": "关联案件 / 程序情况",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t020",
+      "label": "有□（详见附件 6 关联案件信息表）× 件专利侵权民事案件。具体情况： × 件专利权属民事案件。具体情况： × 件其他关联案件。具体情况：无□",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t021",
+      "label": "其他需要说明的情况",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t022",
+      "label": "具体情况：",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t023",
+      "label": "附件",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "p024",
+      "label": "意见陈述人（签字、盖章）： 日期：",
+      "section": "",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "p025",
+      "label": "附件 1",
+      "section": "",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "p026",
+      "label": "第三人证据目录",
+      "section": "",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t027",
+      "label": "编号",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t028",
+      "label": "1. 公知常识证据",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t029",
+      "label": "1-1",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t030",
+      "label": "1-2",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t031",
+      "label": "1-3",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t032",
+      "label": "2. 其他证据",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t033",
+      "label": "2-1",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t034",
+      "label": "2-2",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t035",
+      "label": "2-3",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t036",
+      "label": "3.",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t037",
+      "label": "3-1",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t038",
+      "label": "3-2",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t039",
+      "label": "3-3",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "p040",
+      "label": "提交人：",
+      "section": "",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "p041",
+      "label": "提交时间：",
+      "section": "",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "p042",
+      "label": "附件 2",
+      "section": "",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "p043",
+      "label": "对原告证据的质证意见",
+      "section": "",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "p044",
+      "label": "（依照原告提交的证据目录顺序排列）",
+      "section": "",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t045",
+      "label": "证据名称",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t046",
+      "label": "1. 专利文本",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t047",
+      "label": "认可□不认 可□, 理由：",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t048",
+      "label": "2. 被诉决定",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t049",
+      "label": "3. 其他证据",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "p050",
+      "label": "附件 3",
+      "section": "",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "p051",
+      "label": "对被告证据的质证意见",
+      "section": "",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "p052",
+      "label": "（依照被告提交的证据目录顺序排列）",
+      "section": "",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t053",
+      "label": "真实性",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t054",
+      "label": "1. 被诉决定引用的对比文件证据",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t055",
+      "label": "认可□不认可□, 理由：",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t056",
+      "label": "2. 反证",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t057",
+      "label": "4.",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t058",
+      "label": "4-1",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t059",
+      "label": "4-2",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t060",
+      "label": "4-3",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "p061",
+      "label": "附件 4",
+      "section": "",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "p062",
+      "label": "同族专利信息表",
+      "section": "",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t063",
+      "label": "序号",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t064",
+      "label": "1",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t065",
+      "label": "2",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t066",
+      "label": "3",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t067",
+      "label": "4",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t068",
+      "label": "5",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "p069",
+      "label": "附件 5",
+      "section": "",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "p070",
+      "label": "专利有效性分析表",
+      "section": "",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t071",
+      "label": "本专利争议技 术特征（可附 图说明）",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t072",
+      "label": "权利要求 1 技 术特征 A：",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t073",
+      "label": "权利要求 2 技 术特征 G：",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "key": "t074",
+      "label": "创造性（参照新颖性，作列表分析）",
+      "section": "table",
+      "required": false,
+      "type": "string"
+    }
+  ],
+  "required": [],
+  "required_labels": []
+}

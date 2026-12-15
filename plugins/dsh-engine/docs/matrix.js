@@ -4,10 +4,54 @@
 // （ctx.modelText.complete + 通用 responseSchema/明确 json_text 回退 + 本模块本地验证），
 // 不移植 Elixir/Phoenix/Jido/ReqLLM/模型表/凭据；结果先为候选草稿/定位信息，确认后才走
 // 现 docs CANONICAL 或 docx_edit（不自动覆盖原件）。
-import { readFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
+// P02-W51 A0844：output_language 规范化/语言指令（contextgem validators.py 转写件）。
+import { adaptOutputLanguage, languageInstruction } from './upstream/contextgem/extraction-prompts.js'
+// P02-W51：schema 数据改用静态 JSON import（esbuild/Node 原生按模块路径内联/解析），
+// 不再顶层 readFileSync(new URL(..., import.meta.url))——避免 docx.js 被 W54 纯函数探针
+// bundle 到 probes/out 临时目录时落到临时路径 ENOENT（P02-W54 既有基线红根因）。
+import RESPONSE_MODELS from './upstream/response-schema/response-models.json' with { type: 'json' }
 
-export const RESPONSE_MODELS = JSON.parse(readFileSync(new URL('./upstream/response-schema/response-models.json', import.meta.url), 'utf8'))
+/**
+ * P02-W51 A0844：给同一矩阵列/任务配置挂 outputLanguage 规范 tag 与语言约束。
+ * 只规范化语言字段并生成提示词约束，不改 P03 的 lane 选择/取消/回退逻辑；
+ * 同 role 备用模型沿用同一 languageConstraint（同 tag/instruction）。
+ * 缺失 outputLanguage 默认 adapt（随文档语言）；非法 tag 返回具名错误（零模型调用）。
+ */
+export function applyOutputLanguage(job = {}) {
+  const source = typeof job === 'string' ? { outputLanguage: job } : (job && typeof job === 'object' ? job : {})
+  const raw = source.outputLanguage !== undefined ? source.outputLanguage
+    : source.output_language !== undefined ? source.output_language
+      : 'adapt'
+  const normalized = adaptOutputLanguage(raw)
+  if (!normalized.ok) {
+    return { ok: false, code: normalized.code, reason_code: normalized.code, error: normalized.error, reason: normalized.reason, ...(normalized.hint ? { hint: normalized.hint } : {}) }
+  }
+  const instruction = languageInstruction(normalized.value)
+  const languageConstraint = {
+    outputLanguage: normalized.value,
+    tag: normalized.value,
+    isAdapt: normalized.isAdapt === true,
+    instruction,
+    sameForBackupModels: true,
+    preserveIds: true,
+    preserveOriginalValues: true,
+    preserveOriginalRefs: true,
+  }
+  return {
+    ...source,
+    ok: true,
+    outputLanguage: normalized.value,
+    output_language: normalized.value,
+    language: normalized.value,
+    isAdapt: normalized.isAdapt === true,
+    languageInstruction: instruction,
+    roleLanguageConstraints: { default: languageConstraint, backup: languageConstraint },
+    languageConstraint,
+  }
+}
+
+export { RESPONSE_MODELS }
 
 export const PRESETS = {
   extract_document: {
@@ -202,6 +246,13 @@ export function createMatrixService({ db, docs, docx, modelText }) {
       const normalized = normalizeMatrixType(input.type)
       if (!normalized.ok) return { ...normalized }
       const { type, preset } = normalized
+      // A0844：显式 outputLanguage 先规范校验（非法 tag 零模型调用、具名 400）。
+      const languageInput = input.outputLanguage !== undefined ? input.outputLanguage : input.output_language
+      let outputLanguage
+      if (languageInput !== undefined) {
+        outputLanguage = applyOutputLanguage({ outputLanguage: languageInput })
+        if (!outputLanguage.ok) return { ...outputLanguage }
+      }
       const document = documentOf(input.documentId ?? input.document_id)
       const expected = input.revision === undefined || input.revision === null ? document.revision : Number(input.revision)
       if (!Number.isSafeInteger(expected) || expected < 1) return { ok: false, code: 'invalid_revision', error: 'revision 无效' }
@@ -222,8 +273,9 @@ export function createMatrixService({ db, docs, docx, modelText }) {
         return { ok: false, code: 'source_unavailable', error: `读取文书失败：${String(error?.message ?? error)}`, previousDraft: previous }
       }
       const model = String(input.model ?? '').trim() || 'auto'
+      const languageText = outputLanguage ? `\n${outputLanguage.languageInstruction}` : ''
       const messages = [
-        { role: 'system', content: `${preset.system}\nJSON Schema:\n${JSON.stringify(preset.schema)}` },
+        { role: 'system', content: `${preset.system}${languageText}\nJSON Schema:\n${JSON.stringify(preset.schema)}` },
         { role: 'user', content: JSON.stringify({ document_id: document.id, revision: document.revision, title: document.title, text: source.text }) },
       ]
       const allowSchemaFallback = input.allowSchemaFallback !== false
@@ -294,6 +346,12 @@ export function createMatrixService({ db, docs, docx, modelText }) {
       const result = {
         ...validated.value, sourceRevision: document.revision, documentId: document.id,
         preset: preset.name, type,
+        ...(outputLanguage ? {
+          output_language: outputLanguage.outputLanguage,
+          language_instruction: outputLanguage.languageInstruction,
+          // A0844：IDs/原文/证据定位绝不翻译；本地定位器仍锚在原 source.text 上。
+          preservation: { ids_untranslated: true, original_refs_original: true, mixed_values_original: true },
+        } : {}),
       }
       const updatedAt = now()
       db.prepare(`INSERT INTO doc_matrix_drafts (document_id, type, revision, result_json, locators_json, updated_at)
@@ -304,6 +362,7 @@ export function createMatrixService({ db, docs, docx, modelText }) {
         resultJson: JSON.stringify(result), transport, createdAt, updatedAt })
       return { ok: true, runId, type, preset: preset.name, documentId: document.id, revision: document.revision,
         sourceRevision: document.revision, transport, ...(fallbackReason ? { fallbackReason } : {}),
+        ...(outputLanguage ? { output_language: outputLanguage.outputLanguage, language_instruction: outputLanguage.languageInstruction } : {}),
         structuredOutput: { requested: 'strict', transport, ...(fallbackReason ? { fallbackReason } : {}) },
         result, locators, applied: false }
     },
@@ -417,7 +476,7 @@ export function mountMatrix({ apiRoute, json, service }) {
     const body = (await request.json()) ?? {}
     const result = await service.run(body, { signal: request.signal })
     const status = result.ok ? 200
-      : result.code === 'invalid_prompt_type' ? 400
+      : result.code === 'invalid_prompt_type' || result.code === 'invalid_output_language' ? 400
         : result.code === 'revision_conflict' ? 409
           : result.code === 'cancelled' ? 499
             : result.code === 'model_unavailable' ? 503 : 422

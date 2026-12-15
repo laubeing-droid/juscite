@@ -1,0 +1,308 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "专利无效行政纠纷第三人意见陈述书",
+  "type": "object",
+  "x-mbid": "zlwxxzjfdsryjcss",
+  "x-source-kind": "court_blank_chapter",
+  "x-derived-from": "A0411 source_layout",
+  "x-required-for-ready": [],
+  "properties": {
+    "p001": {
+      "type": "string",
+      "title": "第三人意见陈述书 （专利无效行政纠纷）"
+    },
+    "t002": {
+      "type": "string",
+      "title": "案号"
+    },
+    "t003": {
+      "type": "string",
+      "title": "当事人信息"
+    },
+    "t004": {
+      "type": "string",
+      "title": "第三人     （自然人）"
+    },
+    "t005": {
+      "type": "string",
+      "title": "第三人（法人、非法人组织）"
+    },
+    "t006": {
+      "type": "string",
+      "title": "委托诉讼代理人（律师）"
+    },
+    "t007": {
+      "type": "string",
+      "title": "委托诉讼代理人（其他）"
+    },
+    "t008": {
+      "type": "string",
+      "title": "陈述意见"
+    },
+    "t009": {
+      "type": "string",
+      "title": "（可概括陈述意见，相关具体内容请在下方要素表格中填写）"
+    },
+    "t010": {
+      "type": "string",
+      "title": "1. 权利基础状况"
+    },
+    "t011": {
+      "type": "string",
+      "title": "2. 专 利 有 效 性 分 析 （详见附件 5 专利有效 性分析表）"
+    },
+    "t012": {
+      "type": "string",
+      "title": "新颖性"
+    },
+    "t013": {
+      "type": "string",
+      "title": "创造性"
+    },
+    "t014": {
+      "type": "string",
+      "title": "实用性"
+    },
+    "t015": {
+      "type": "string",
+      "title": "说明书未公开充分"
+    },
+    "t016": {
+      "type": "string",
+      "title": "权利要求书不能得到说明 书支持"
+    },
+    "t017": {
+      "type": "string",
+      "title": "……"
+    },
+    "t018": {
+      "type": "string",
+      "title": "3. 其他"
+    },
+    "t019": {
+      "type": "string",
+      "title": "关联案件 / 程序情况"
+    },
+    "t020": {
+      "type": "string",
+      "title": "有□（详见附件 6 关联案件信息表）× 件专利侵权民事案件。具体情况： × 件专利权属民事案件。具体情况： × 件其他关联案件。具体情况：无□"
+    },
+    "t021": {
+      "type": "string",
+      "title": "其他需要说明的情况"
+    },
+    "t022": {
+      "type": "string",
+      "title": "具体情况："
+    },
+    "t023": {
+      "type": "string",
+      "title": "附件"
+    },
+    "p024": {
+      "type": "string",
+      "title": "意见陈述人（签字、盖章）： 日期："
+    },
+    "p025": {
+      "type": "string",
+      "title": "附件 1"
+    },
+    "p026": {
+      "type": "string",
+      "title": "第三人证据目录"
+    },
+    "t027": {
+      "type": "string",
+      "title": "编号"
+    },
+    "t028": {
+      "type": "string",
+      "title": "1. 公知常识证据"
+    },
+    "t029": {
+      "type": "string",
+      "title": "1-1"
+    },
+    "t030": {
+      "type": "string",
+      "title": "1-2"
+    },
+    "t031": {
+      "type": "string",
+      "title": "1-3"
+    },
+    "t032": {
+      "type": "string",
+      "title": "2. 其他证据"
+    },
+    "t033": {
+      "type": "string",
+      "title": "2-1"
+    },
+    "t034": {
+      "type": "string",
+      "title": "2-2"
+    },
+    "t035": {
+      "type": "string",
+      "title": "2-3"
+    },
+    "t036": {
+      "type": "string",
+      "title": "3."
+    },
+    "t037": {
+      "type": "string",
+      "title": "3-1"
+    },
+    "t038": {
+      "type": "string",
+      "title": "3-2"
+    },
+    "t039": {
+      "type": "string",
+      "title": "3-3"
+    },
+    "p040": {
+      "type": "string",
+      "title": "提交人："
+    },
+    "p041": {
+      "type": "string",
+      "title": "提交时间："
+    },
+    "p042": {
+      "type": "string",
+      "title": "附件 2"
+    },
+    "p043": {
+      "type": "string",
+      "title": "对原告证据的质证意见"
+    },
+    "p044": {
+      "type": "string",
+      "title": "（依照原告提交的证据目录顺序排列）"
+    },
+    "t045": {
+      "type": "string",
+      "title": "证据名称"
+    },
+    "t046": {
+      "type": "string",
+      "title": "1. 专利文本"
+    },
+    "t047": {
+      "type": "string",
+      "title": "认可□不认 可□, 理由："
+    },
+    "t048": {
+      "type": "string",
+      "title": "2. 被诉决定"
+    },
+    "t049": {
+      "type": "string",
+      "title": "3. 其他证据"
+    },
+    "p050": {
+      "type": "string",
+      "title": "附件 3"
+    },
+    "p051": {
+      "type": "string",
+      "title": "对被告证据的质证意见"
+    },
+    "p052": {
+      "type": "string",
+      "title": "（依照被告提交的证据目录顺序排列）"
+    },
+    "t053": {
+      "type": "string",
+      "title": "真实性"
+    },
+    "t054": {
+      "type": "string",
+      "title": "1. 被诉决定引用的对比文件证据"
+    },
+    "t055": {
+      "type": "string",
+      "title": "认可□不认可□, 理由："
+    },
+    "t056": {
+      "type": "string",
+      "title": "2. 反证"
+    },
+    "t057": {
+      "type": "string",
+      "title": "4."
+    },
+    "t058": {
+      "type": "string",
+      "title": "4-1"
+    },
+    "t059": {
+      "type": "string",
+      "title": "4-2"
+    },
+    "t060": {
+      "type": "string",
+      "title": "4-3"
+    },
+    "p061": {
+      "type": "string",
+      "title": "附件 4"
+    },
+    "p062": {
+      "type": "string",
+      "title": "同族专利信息表"
+    },
+    "t063": {
+      "type": "string",
+      "title": "序号"
+    },
+    "t064": {
+      "type": "string",
+      "title": "1"
+    },
+    "t065": {
+      "type": "string",
+      "title": "2"
+    },
+    "t066": {
+      "type": "string",
+      "title": "3"
+    },
+    "t067": {
+      "type": "string",
+      "title": "4"
+    },
+    "t068": {
+      "type": "string",
+      "title": "5"
+    },
+    "p069": {
+      "type": "string",
+      "title": "附件 5"
+    },
+    "p070": {
+      "type": "string",
+      "title": "专利有效性分析表"
+    },
+    "t071": {
+      "type": "string",
+      "title": "本专利争议技 术特征（可附 图说明）"
+    },
+    "t072": {
+      "type": "string",
+      "title": "权利要求 1 技 术特征 A："
+    },
+    "t073": {
+      "type": "string",
+      "title": "权利要求 2 技 术特征 G："
+    },
+    "t074": {
+      "type": "string",
+      "title": "创造性（参照新颖性，作列表分析）"
+    }
+  },
+  "additionalProperties": true
+}
