@@ -80,7 +80,7 @@ import { validateDocx } from './upstream/doc-bridge/docx-validation.js'
 import { createExchangesService } from './exchanges.js'
 import { createClauseHistoryService } from './history.js'
 import { createMarkupService } from './markup.js'
-import { mountGovernance } from './governance.js'
+import { mountGovernance, transact } from './governance.js'
 import { mountApprovals } from './approvals.js'
 import { mountPublicApprovals } from './public-approvals.js'
 import { registerShareDocuments } from './share-access.js'
@@ -1626,6 +1626,7 @@ function migrateDocumentsSchema(db) {
     seq INTEGER NOT NULL
   )`)
   const versions = new Set(db.prepare('PRAGMA table_info(doc_versions)').all().map((column) => column.name))
+  if (!versions.has('display_name')) db.exec('ALTER TABLE doc_versions ADD COLUMN display_name TEXT')
   if (!versions.has('attachment_path')) db.exec("ALTER TABLE doc_versions ADD COLUMN attachment_path TEXT NOT NULL DEFAULT ''")
 }
 
@@ -1681,7 +1682,7 @@ export function createDocsService(db, dbPath) {
       FROM documents
   `
   const versionSelect = `
-    SELECT id, document_id, revision, title, kind, content, attachment_path, note, created_at
+    SELECT id, document_id, revision, title, kind, content, attachment_path, note, display_name, created_at
       FROM doc_versions
   `
   const toTemplate = (row) => row === undefined ? undefined : {
@@ -1722,6 +1723,7 @@ export function createDocsService(db, dbPath) {
     content: row.content ?? '',
     attachment_path: row.attachment_path ?? '',
     source_mode: row.attachment_path ? 'preserved_original' : 'text_only',
+    display_name: row.display_name ?? null,
     note: row.note ?? '',
     created_at: row.created_at,
   }
@@ -2053,8 +2055,8 @@ export function createDocsService(db, dbPath) {
       clauses.push(input.trashed === true ? "deleted_at <> ''" : "deleted_at = ''")
       const query = str(input.query ?? input.q)
       if (query !== '') {
-        clauses.push('(title LIKE ? OR content LIKE ?)')
-        params.push(`%${query}%`, `%${query}%`)
+        clauses.push('(instr(lower(title),lower(?))>0 OR instr(lower(content),lower(?))>0)')
+        params.push(query,query)
       }
       const caseId = str(input.caseId ?? input.case_id)
       if (caseId !== '') {
@@ -2063,7 +2065,9 @@ export function createDocsService(db, dbPath) {
       }
       const limit = Math.min(Math.max(Number(input.limit) || 50, 1), 200)
       const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : ''
-      return db.prepare(`${documentSelect} ${where} ORDER BY updated_at DESC, rowid DESC LIMIT ?`)
+      const priority=query?'(instr(lower(title),lower(?))>0) DESC, ':''
+      if(query)params.push(query)
+      return db.prepare(`${documentSelect} ${where} ORDER BY ${priority}updated_at DESC, rowid DESC LIMIT ?`)
         .all(...params, limit).map(toDocument)
     },
 
@@ -2268,10 +2272,10 @@ export function createDocsService(db, dbPath) {
     listVersions(id, input = {}) {
       const documentId = str(id)
       if (documentId === '') throw docsError('缺少文书 id', 400)
-      if (getDocumentRow(documentId) === undefined) throw docsError(`文书不存在: ${documentId}`, 404)
+      const document=this.getDocument(documentId,{includeDeleted:true})
       const limit = Math.min(Math.max(Number(input.limit) || 50, 1), 200)
       return db.prepare(`${versionSelect} WHERE document_id = ? ORDER BY revision DESC, created_at DESC LIMIT ?`)
-        .all(documentId, limit).map(toVersion)
+        .all(documentId, limit).map(row=>({...toVersion(row),deleted_at:document.deleted_at}))
     },
 
     /**
@@ -2470,6 +2474,25 @@ export function createDocsService(db, dbPath) {
     async doclingSegment(input = {}, options = {}) {
       const payload = { ...input, operation: 'sat-segment' }
       return executeDocsReview(payload, { ...options, controlRoot: resolve(exportsDir, 'ocr-jobs') })
+    },
+
+    renameVersion(documentId,versionId,name) {
+      const label=str(name)
+      if(!label||label.length>120)throw docsError('版本显示名须为 1 至 120 字',400)
+      this.getDocument(documentId)
+      const result=db.prepare('UPDATE doc_versions SET display_name=? WHERE id=? AND document_id=?').run(label,str(versionId),documentId)
+      if(result.changes!==1)throw docsError('此文书下没有该版本',404)
+      return {versionId,display_name:label}
+    },
+
+    documentStats(ids) {
+      const scoped=ids!==undefined
+      const visible="deleted_at = ''"+(scoped?' AND id IN (SELECT value FROM json_each(?))':'')
+      const args=scoped?[JSON.stringify(ids)]:[]
+      const counts=db.prepare(`SELECT count(*) total, count(*) FILTER(WHERE date(created_at,'localtime')=date('now','localtime')) today
+        FROM documents WHERE ${visible}`).get(...args)
+      const groups=db.prepare(`SELECT kind,count(*) n FROM documents WHERE ${visible} GROUP BY kind ORDER BY kind`).all(...args)
+      return {...counts,byKind:Object.fromEntries(groups.map(row=>[row.kind,row.n])),pendingApproval:'unavailable'}
     },
 
     /** Summary counts for the panel footer and `/state`. */
@@ -4505,6 +4528,52 @@ export function apply(ctx, config) {
   apiRoute('/documents/delete', ['POST'], async (request) => {
     const body = (await request.json()) ?? {}
     return json(docs.deleteDocument(body.id))
+  })
+  governance.route('/versions/rename',['POST'],'edit',(id,a,q)=>{
+    governance.unlocked(id)
+    return transact(db,()=>{
+      const result=docs.renameVersion(id,q.versionId,q.displayName)
+      governance.event(id,a,'version_named',q.versionId)
+      return result
+    })
+  })
+  governance.route('/documents/comments',['POST'],'review',governance.changeComment)
+  governance.route('/documents/history',['GET'],q=>q.download?'export':'view',(id,a,q)=>{
+    const current=docs.getDocument(id)
+    const revision=Number(q.revision||current.revision)
+    if(q.download||q.preview){
+      const file=docxService.open({documentId:id,revision})
+      if(q.download)return {filename:file.filename,contentBase64:file.contentBase64}
+      return {revision,paragraphs:extractDocxParagraphs(Buffer.from(file.contentBase64,'base64')).map(p=>p.text)}
+    }
+    const comments=governance.listComments(id,a,revision)
+    const changes=db.prepare('SELECT seq,revision,status,reason,call_id,change_ids FROM docx_changes WHERE document_id=? ORDER BY seq').all(id)
+    const byRevision=new Map()
+    for(const row of changes){
+      const entries=byRevision.get(row.revision)??[]
+      entries.push({id:row.seq,status:row.status,reason:row.reason,callId:row.call_id,changeIds:JSON.parse(row.change_ids)})
+      byRevision.set(row.revision,entries)
+    }
+    const rows=[current,...db.prepare(`SELECT id,title,revision,display_name,note,attachment_path FROM doc_versions
+      WHERE document_id=? ORDER BY revision DESC,id`).all(id)]
+    const versions=rows.map(row=>({
+      versionId:row===current?null:row.id,revision:row.revision,displayName:row.display_name,
+      title:row.title,note:row.note,hasOriginal:/\.docx$/i.test(row.attachment_path),
+      source:row.revision===1?current.source:null,changes:byRevision.get(row.revision)||[]
+    }))
+    return {revision,comments,versions,events:governance.activity(id,q.limit)}
+  })
+  apiRoute('/documents/stats',['GET'],async request=>{
+    if(!governance.team()&&!db.prepare('SELECT 1 FROM document_members LIMIT 1').get())return json({ok:true,...docs.documentStats()})
+    const ids=[]
+    for(const {id} of db.prepare("SELECT id FROM documents WHERE deleted_at=''").all()){
+      if(governance.team()||governance.managed(id)){
+        try{await governance.authorize(id,'view',request.signal)}
+        catch(e){if(e.code==='no_permission')continue;throw e}
+      }
+      ids.push(id)
+    }
+    return json({ok:true,...docs.documentStats(ids)})
   })
   apiRoute('/documents/versions', ['GET', 'HEAD'], async (request) => {
     const url = new URL(request.url)

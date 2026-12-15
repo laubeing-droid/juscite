@@ -19,6 +19,25 @@ export function createGovernanceService(db,docs,{lockState}={}){
   db.exec(`CREATE TABLE IF NOT EXISTS document_members(document_id TEXT,principal TEXT,role TEXT,granted_by TEXT,revision INTEGER,revoked_at INTEGER,org TEXT,PRIMARY KEY(document_id,principal));
     CREATE TABLE IF NOT EXISTS document_shares(document_id TEXT,share_ref TEXT,role TEXT,revoked_at INTEGER,revision INTEGER,document_revision INTEGER,issuer TEXT,principal TEXT,case_id TEXT,PRIMARY KEY(document_id,share_ref));
     CREATE TABLE IF NOT EXISTS document_governance_log(id INTEGER PRIMARY KEY,document_id TEXT,actor TEXT,action TEXT,target TEXT,detail TEXT,acted_at INTEGER);`)
+  db.exec(`CREATE TABLE IF NOT EXISTS doc_comments(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, document_id TEXT NOT NULL, revision INTEGER NOT NULL,
+    parent_comment_id INTEGER, resolved INTEGER NOT NULL DEFAULT 0, author TEXT NOT NULL, page INTEGER,
+    section TEXT NOT NULL, anchor_text TEXT NOT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS doc_comment_lookup ON doc_comments(document_id,revision);
+    CREATE INDEX IF NOT EXISTS document_log_lookup ON document_governance_log(document_id,acted_at DESC,id);
+    CREATE TRIGGER IF NOT EXISTS doc_log_create AFTER INSERT ON documents BEGIN
+      INSERT INTO document_governance_log(document_id,actor,action,target,acted_at)
+        VALUES(NEW.id,'system','created',NEW.revision,CAST(unixepoch('subsec')*1000 AS INTEGER));
+    END;
+    CREATE TRIGGER IF NOT EXISTS doc_log_update AFTER UPDATE OF revision,title,deleted_at ON documents
+      WHEN NEW.revision<>OLD.revision OR NEW.title<>OLD.title OR NEW.deleted_at<>OLD.deleted_at BEGIN
+      INSERT INTO document_governance_log(document_id,actor,action,target,acted_at)
+        VALUES(NEW.id,'system',CASE WHEN NEW.deleted_at<>OLD.deleted_at THEN CASE WHEN NEW.deleted_at='' THEN 'restored' ELSE 'trashed' END
+        WHEN NEW.title<>OLD.title THEN 'renamed' ELSE 'updated' END,NEW.revision,CAST(unixepoch('subsec')*1000 AS INTEGER));
+    END;
+    CREATE TRIGGER IF NOT EXISTS doc_comments_purge AFTER DELETE ON documents BEGIN
+      DELETE FROM doc_comments WHERE document_id=OLD.id;
+    END;`)
   const member=(id,user)=>db.prepare('SELECT * FROM document_members WHERE document_id=? AND principal=?').get(id,user)
   const owner=id=>db.prepare("SELECT * FROM document_members WHERE document_id=? AND role='owner'").get(id)
   function role(id,a){
@@ -110,7 +129,72 @@ export function createGovernanceService(db,docs,{lockState}={}){
     event(id,a,'comment',id,{revision:q.revision,comment:q.comment})
     return {recorded:true}
   }
-  return {owner,role,member,requireRole,verifyShare,listMembers,grantMember,revokeMember,updateRole:grantMember,share,event,comment,unlocked}
+  function basis(id,revision){
+    const d=docs.getDocument(id)
+    if(!Number.isSafeInteger(revision)||revision<1)fail('revision_required','请选择来源版本')
+    const row=revision===d.revision?d:db.prepare('SELECT content FROM doc_versions WHERE document_id=? AND revision=?').get(id,revision)
+    if(!row)fail('revision_missing','指定版本不存在',404)
+    return {current:d,source:row}
+  }
+  function listComments(id,a,revision){
+    requireRole(id,a,'view')
+    const {current,source}=basis(id,revision)
+    const rows=db.prepare('SELECT * FROM doc_comments WHERE document_id=? AND revision=? ORDER BY created_at,id').all(id,revision)
+    const threads=[],parents=new Map()
+    for(const row of rows){
+      const text=row.anchor_text
+      const index=text?source.content.indexOf(text):-1
+      row.located=current.revision===revision&&index>=0&&index===source.content.lastIndexOf(text)
+      if(!row.parent_comment_id){
+        row.replies=[]
+        parents.set(row.id,row)
+        threads.push(row)
+      }
+    }
+    for(const row of rows.filter(r=>r.parent_comment_id)){
+      let parent=parents.get(row.parent_comment_id)
+      if(!parent){
+        parent={id:row.parent_comment_id,deleted:true,body:'原评论已删',revision,replies:[]}
+        parents.set(parent.id,parent)
+        threads.push(parent)
+      }
+      parent.replies.push(row)
+    }
+    return threads
+  }
+  function changeComment(id,a,q){
+    return transact(db,()=>{
+      requireRole(id,a,'review')
+      basis(id,q.revision)
+      const op=q.action
+      if(op!=='add'&&!Number.isSafeInteger(q.commentId))fail('comment_required','请选择评论')
+      const parent=op==='add'?null:db.prepare('SELECT * FROM doc_comments WHERE document_id=? AND revision=? AND id=?').get(id,q.revision,q.commentId)
+      if(op!=='add'&&!parent)fail('comment_missing','本版本中没有该评论',404)
+      let commentId=parent?.id
+      if(op==='remove'){
+        if(parent.author!==a.id&&role(id,a)!=='owner')denied()
+        db.prepare('DELETE FROM doc_comments WHERE id=?').run(commentId)
+      }else if(op==='resolve'){
+        if(parent.parent_comment_id||typeof q.resolved!=='boolean')fail('invalid_resolution','请选择评论主题与状态')
+        db.prepare('UPDATE doc_comments SET resolved=? WHERE id=?').run(Number(q.resolved),commentId)
+      }else if(op==='add'||op==='reply'){
+        if(parent&&(parent.parent_comment_id||parent.resolved))fail('thread_closed','请先重新打开评论主题',409)
+        const body=typeof q.body==='string'?q.body.trim():''
+        if(!body||body.length>10000)fail('comment_required','评论须为 1 至 10000 字')
+        const {page=null,section='',anchor_text=''}=parent||q
+        if((page!==null&&(!Number.isSafeInteger(page)||page<1))||typeof section!=='string'||typeof anchor_text!=='string'||section.length>500||anchor_text.length>4000)fail('invalid_anchor','请核对页码、章节和原文')
+        commentId=Number(db.prepare(`INSERT INTO doc_comments(document_id,revision,parent_comment_id,author,page,section,anchor_text,body,created_at)
+          VALUES(?,?,?,?,?,?,?,?,?)`).run(id,q.revision,parent?.id??null,a.id,page,section,anchor_text,body,Date.now()).lastInsertRowid)
+      }else fail('unknown_comment_action','未知评论操作')
+      event(id,a,'comment_'+op,String(commentId),{revision:q.revision})
+      return {commentId}
+    })
+  }
+  function activity(id,limit){
+    return db.prepare('SELECT id,actor,action,target,acted_at FROM document_governance_log WHERE document_id=? ORDER BY acted_at DESC,id ASC LIMIT ?')
+      .all(id,Math.max(1,Math.min(200,Number.parseInt(limit,10)||30)))
+  }
+  return {listComments,changeComment,activity,owner,role,member,requireRole,verifyShare,listMembers,grantMember,revokeMember,updateRole:grantMember,share,event,comment,unlocked}
 }
 
 export function mountGovernance(ctx,{db,docs,apiRoute,businessRequest,lockState}){

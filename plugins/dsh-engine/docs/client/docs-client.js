@@ -579,6 +579,102 @@ import {Conversion} from './conversion.js'
           '核验结果（exact/fuzzy 分列）：exact ' + (verification.exact ? '✓ 原文命中' : '✗ 未命中') + ' · fuzzy ' + (verification.fuzzy ? '✓ 近似命中' : '✗ 未命中')
           + ' · ' + (verification.matched ? '通过当前校对规则' : '未通过当前校对规则'))))
   }
+  function DocsStats({documents}){
+    const [stats,show]=useState()
+    useEffect(()=>{
+      let active=true
+      api('documents/stats').then(r=>{if(active)show(r)},e=>{if(active)show({error:e.message})})
+      return ()=>{active=false}
+    },[documents])
+    if(!stats)return null
+    if(stats.error)return h('div',{role:'alert'},'统计不可用 · '+stats.error)
+    return h('div',{className:'jd-muted','aria-label':'文书统计'},'文书 '+stats.total+' 份 · 今日新增 '+stats.today+
+      Object.entries(stats.byKind).map(([k,n])=>' · '+(k||'未分类')+' '+n).join('')+' · 审批：未提供')
+  }
+  function DocumentHistory({id}){
+    const [data,show]=useState(),[busy,setBusy]=useState(false),[error,report]=useState('')
+    const [preview,view]=useState(),[reply,to]=useState(null)
+    const [audit,setAudit]=useState(null)
+    const request=useRef(0)
+    useEffect(()=>()=>{request.current++},[])
+    useEffect(()=>{
+      let active=true
+      api('shelf/audit-events?subject='+encodeURIComponent(id)+'&limit=20')
+        .then(r=>{if(active)setAudit(r.events||[])},e=>{if(active)setAudit({error:e.message})})
+      return ()=>{active=false}
+    },[id])
+    const run=async fn=>{
+      const token=++request.current
+      setBusy(true);report('')
+      try{await fn(()=>token===request.current)}
+      catch(e){if(token===request.current)report(e.message)}
+      finally{if(token===request.current)setBusy(false)}
+    }
+    const get=q=>api('documents/history?'+new URLSearchParams({documentId:id,...q}))
+    const refresh=(revision,action)=>run(async live=>{
+      if(action)await action()
+      const result=await get(revision?{revision}:{})
+      if(live()){show(result);to(null);view(null)}
+    })
+    const button=(title,fn,disabled=false)=>h('button',{type:'button',disabled:busy||disabled,onClick:fn},title)
+    const post=(action,params)=>api('documents/comments',{documentId:id,revision:data.revision,action,...params})
+    const inspect=(revision,download)=>run(async live=>{
+      const file=await get({revision,...download?{download:1}:{preview:1}})
+      if(!live())return
+      if(!download){view(file);return}
+      const a=document.createElement('a'),url=URL.createObjectURL(new Blob([fromBase64(file.contentBase64)],{type:MIME}))
+      a.href=url;a.download=file.filename;a.click()
+      setTimeout(()=>URL.revokeObjectURL(url),1000)
+    })
+    const events={created:'创建',updated:'更新',renamed:'改标题',trashed:'移入回收站',restored:'从回收站恢复',
+      version_named:'版本改名',comment_add:'新增评论',comment_reply:'回复评论',comment_remove:'删除评论',comment_resolve:'变更解决状态'}
+    const sources={imported:'上传',proposed:'助手建议',suggested:'助手建议',pending:'助手建议',accepted:'接受',rejected:'拒绝',saved:'保存',copied:'复制',generated:'生成'}
+    const line=c=>h('p',{key:c.id},c.deleted?'原评论已删':c.author+' · '+c.body,
+      !c.deleted&&button('删除评论',()=>refresh(data.revision,()=>post('remove',{commentId:c.id}))))
+    return h('details',{'aria-label':'版本与评论',onToggle:e=>{if(e.currentTarget.open&&!data)refresh()}},
+      h('summary',null,'版本、讨论与活动'),
+      error&&h('p',{role:'alert'},error),button('刷新历史',()=>refresh(data?.revision)),
+      data&&h('div',null,
+        data.versions.map(v=>h('article',{className:'jd-change',key:v.revision},
+          h('strong',null,'r'+v.revision+' · '+(v.displayName||v.title)),
+          v.note&&h('p',null,'保存说明 · '+v.note),
+          v.changes.length?v.changes.map(c=>h('p',{key:c.id},(sources[c.status]||c.status)+' · 操作 '+c.id+
+            (c.changeIds.length?' · 修订 '+c.changeIds.join('、'):'')+(c.callId?' · 调用 '+c.callId:'')+(c.reason?' · '+c.reason:''))):
+            h('p',null,v.source||'未记录修订操作'),
+          v.versionId&&h('form',{onSubmit:e=>{
+            e.preventDefault()
+            const displayName=new FormData(e.currentTarget).get('name')
+            refresh(data.revision,()=>api('versions/rename',{documentId:id,versionId:v.versionId,displayName}))
+          }},h('input',{name:'name',required:true,maxLength:120,defaultValue:v.displayName||'','aria-label':'r'+v.revision+' 显示名'}),
+          h('button',{disabled:busy},'改名')),
+          button('打开原件',()=>inspect(v.revision,false),!v.hasOriginal),
+          button(v.hasOriginal?'下载原件':'无 DOCX 原件',()=>inspect(v.revision,true),!v.hasOriginal),
+          button('讨论 r'+v.revision,()=>refresh(v.revision)))),
+        preview&&h('section',null,h('h4',null,'原件只读 · r'+preview.revision),
+          preview.paragraphs.map((text,i)=>h('p',{key:i},text)),button('关闭原件',()=>view(null))),
+        h('h4',null,'版本讨论 · r'+data.revision+'（不写入 Word 批注）'),
+        data.comments.map(c=>h('article',{key:c.id},line(c),
+          c.anchor_text&&h('blockquote',null,(c.page?'第 '+c.page+' 页 · ':'')+(c.section||'')+' '+c.anchor_text+
+            (c.located?'':' · 未定位到当前段落')),
+          c.replies.map(line),
+          !c.deleted&&!c.resolved&&button('回复',()=>to(c.id)),
+          !c.deleted&&button(c.resolved?'已解决 · 重开':'解决',()=>refresh(data.revision,()=>post('resolve',{commentId:c.id,resolved:!c.resolved}))))),
+        h('form',{key:data.revision+':'+(reply||'root'),onSubmit:e=>{
+          e.preventDefault()
+          const form=e.currentTarget,values=Object.fromEntries(new FormData(form))
+          refresh(data.revision,async()=>{await post(reply?'reply':'add',{...values,commentId:reply});form.reset()})
+        }},!reply&&h('input',{name:'anchor_text',placeholder:'引用原文（可选）',maxLength:4000}),
+        h('textarea',{name:'body',required:true,maxLength:10000,'aria-label':'评论正文'}),
+        h('button',{disabled:busy},reply?'提交回复':'发表评论'),reply&&button('取消回复',()=>to(null))),
+        h('h4',null,'本件活动'),
+        data.events.map(e=>h('p',{key:e.id},new Date(e.acted_at).toLocaleString()+' · '+(events[e.action]||e.action)+' · '+(e.actor==='system'?'系统记录':e.actor))),
+        audit&&h('div',null,
+          h('h4',null,'审计日志（按当前文书过滤）'),
+          audit.error?h('p',{role:'alert'},'审计日志不可用 · '+audit.error):
+          audit.length?audit.map(e=>h('p',{key:e.id},new Date(e.createdAt).toLocaleString()+' · '+e.kind+' · '+e.id)):
+          h('p',{className:'jd-muted'},'暂无审计记录'))))
+  }
+
   function PdfTools(){
     const [files,setFiles]=useState([]),[result,setResult]=useState(),[fields,setFields]=useState([])
     const [values,setValues]=useState({}),[request,setRequest]=useState(''),[error,setError]=useState('')
@@ -2544,7 +2640,7 @@ import {Conversion} from './conversion.js'
       if (typeof located.range?.Select === 'function') located.range.Select()
       if (alive.current) setNotice('已定位分段 #' + (section.seq + 1) + ' · ' + section.title + '（r' + section.baseRevision + '）')
     })
-    return h('main', { className: 'jd-page' }, h('header', { className: 'jd-header' }, h('div', null, h('h1', null, '文书起草'), h('p', null, current ? current.title + ' · 版本 ' + current.revision + (dirty ? ' · 尚未保存' : ' · 已保存') : '打开 DOCX，在原文中编辑并逐项审阅 Agent 修改。')),
+    return h('main', { className: 'jd-page' }, h('header', { className: 'jd-header' }, h('div', null, h('h1', null, '文书起草'), h(DocsStats,{documents}), h('p', null, current ? current.title + ' · 版本 ' + current.revision + (dirty ? ' · 尚未保存' : ' · 已保存') : '打开 DOCX，在原文中编辑并逐项审阅 Agent 修改。')),
       h('div', { className: 'jd-actions' }, button('导入 DOCX/DOC', () => fileInput.current.click()), button('保存', () => act(save), { disabled: busy || !current }),
         h('input', { type: 'text', value: downloadAs, disabled: busy || !current, placeholder: '本次下载名（可选）', 'aria-label': '本次下载名', style: { width: 160 }, onChange: event => setDownloadAs(event.target.value) }),
         button('下载 DOCX', () => act(async () => {
@@ -2616,7 +2712,7 @@ import {Conversion} from './conversion.js'
           } }),
           button('整档替换', () => replacementInput.current?.click(), { disabled: busy || dirty }),
           button('在光标处插入 DOCX', () => setNotice('当前编辑器未提供整包 DOCX 光标插入。可用「下载 DOCX」或导入为新文书。'), { disabled: busy }))),
-      h('div', { className: 'jd-document-picker' }, h('label', null, '文书 ', h('select', { value: selected, disabled: busy, onChange: event => setSelected(event.target.value) }, h('option', { value: '' }, '选择已登记的 DOCX'), documents.filter(item => /\.docx$/i.test(item.attachment_path || item.title || '') || item.docx_available).map(item => h('option', { value: item.id, key: item.id },
+      h('div', { className: 'jd-document-picker' }, h('label', null, '文书 ', h('select', { value: selected, disabled: busy, onChange: event => setSelected(event.target.value) }, h('option', { value: '' }, '选择已登记的 DOCX'), documents.filter(item => item.source_mode==='text_only'||/\.docx$/i.test(item.attachment_path || item.title || '') || item.docx_available).map(item => h('option', { value: item.id, key: item.id },
         // P02-W54：列表带业务编号 / 角色（交付物·原材料）/ 生成状态（有原件·无原件）/ 同批来源。
         item.title + (item.display_no ? ' · ' + item.display_no : '')
           + (item.artifact_role === 'deliverable' ? ' · 交付物' : item.artifact_role === 'source' ? ' · 原材料' : '')
@@ -2764,6 +2860,7 @@ import {Conversion} from './conversion.js'
       showPlaybooks && h(PlaybookPage, { key: 'playbooks-page' }),
       h('div', { className: 'jd-workspace' }, h('section', { className: 'jd-document', 'aria-label': 'DOCX 编辑器' }, h('div', { ref: toolbar, className: 'jd-toolbar' }), h('div', { ref: mount, className: 'jd-editor' })),
         h('aside', { className: 'jd-review', 'aria-label': 'Agent 与原文修订' },
+          selected&&h(DocumentHistory,{id:selected,key:selected+'@'+(current?.revision||0)}),
           h(DocAiPanel, { key: 'doc-ai-' + (current ? current.id : 'none'), api, current, onAskAgent, onLocateSection: locateSection, selectionLive }),
           h(ApprovalReviewPage,{key:current?current.id+'@'+current.revision:caseId,api,current,dirty}),
           h('form', { onSubmit: event => { event.preventDefault(); act(async () => {

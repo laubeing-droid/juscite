@@ -698,9 +698,21 @@ export function createShelfService(config = {}) {
 
     listAuditEvents(opts = {}) {
       const limit = clampLimit(opts.limit ?? 200)
-      const rows = opts.kind
-        ? db.prepare('SELECT * FROM audit_events WHERE kind = ? ORDER BY created_at DESC, id LIMIT ?').all(opts.kind, limit)
-        : db.prepare('SELECT * FROM audit_events ORDER BY created_at DESC, id LIMIT ?').all(limit)
+      const where=[],args=[]
+      for(const field of ['kind','subject'])if(opts[field]){
+        where.push(field+' = ?')
+        args.push(opts[field])
+      }
+      if(opts.before!=null){
+        const timestamp=Number(opts.before)
+        if(!Number.isSafeInteger(timestamp))throw Error('日志游标无效')
+        if(opts.beforeId){
+          where.push('(created_at < ? OR (created_at = ? AND id > ?))')
+          args.push(timestamp,timestamp,opts.beforeId)
+        }else{where.push('created_at < ?');args.push(timestamp)}
+      }
+      const rows=db.prepare('SELECT * FROM audit_events '+(where.length?'WHERE '+where.join(' AND '):'')+
+        ' ORDER BY created_at DESC,id ASC LIMIT ?').all(...args,limit)
       return rows.map((r) => {
         let payload = {}
         try { payload = JSON.parse(r.payload_json ?? '{}') } catch { payload = {} }
@@ -981,8 +993,9 @@ export function mountShelfFace(ctx, service, json) {
 
   // ---- 审计随迁只读面 ----
   shelfRoute('/audit-events', ['GET', 'HEAD'], async (request) => {
-    const kind = queryOf(request).get('kind') ?? undefined
-    const events = service.listAuditEvents({ ...(kind && kind.trim() ? { kind: kind.trim() } : {}) })
+    const query=queryOf(request)
+    const events=service.listAuditEvents({kind:query.get('kind')?.trim(),subject:query.get('subject')?.trim(),
+      limit:query.get('limit')??undefined,before:query.get('before'),beforeId:query.get('beforeId')})
     return { events, count: events.length }
   })
 

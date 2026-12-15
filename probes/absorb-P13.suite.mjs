@@ -11832,3 +11832,334 @@ section('P13-W152', '文书侧栏运行流恢复、编辑器上下文封套、To
     await rig.close()
   }
 })
+
+section('P13-W154','文书版本显示名、来源列、讨论、实例日志与统计',async()=>{
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {default:assert}=await import('node:assert/strict')
+  const {createRequire}=await import('node:module')
+  const {join}=await import('node:path')
+  const {DatabaseSync}=await import('node:sqlite')
+  const {existsSync,readFileSync,readdirSync,writeFileSync}=await import('node:fs')
+  const rig=await absorbRig({prefix:'x154-',plugins:['docs'],domain:'docs'})
+  try{
+    const {api,request}=rig
+    const Zip=createRequire(join(rig.repo,'shell-source/package.json'))('jszip')
+    const bytes=async n=>{
+      const zip=new Zip()
+      zip.file('[Content_Types].xml','<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
+      zip.file('_rels/.rels','<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
+      zip.file('word/document.xml','<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>共同段落</w:t></w:r></w:p><w:p><w:r><w:t>甲方版本'+n+'</w:t></w:r></w:p><w:sectPr/></w:body></w:document>')
+      return zip.generateAsync({type:'base64'})
+    }
+    const raw=await Promise.all([1,2,3,4].map(bytes))
+    const doc=(await api('/docx/import',{filename:'合成甲.docx',contentBase64:raw[0]})).document
+    const other=(await api('/documents/create',{title:'乙方',kind:'函件',content:'甲文书'})).document
+    const id=doc.id
+    const save=(n,status)=>api('/docx/save',{documentId:id,expectedRevision:n,contentBase64:raw[n],note:'第'+n+'步保存',
+      changes:[{status,changeIds:[String(n)],callId:'call-'+n,reason:'合成修改'}]})
+    const versions=()=>api('/documents/versions?id='+encodeURIComponent(id)).then(r=>r.versions)
+    const history=(revision,params={})=>{
+      const query={documentId:id,limit:5,...(revision===undefined?{}:{revision}),...params}
+      return api('/documents/history?'+new URLSearchParams(query))
+    }
+    const comment=(action,params)=>api('/documents/comments',{documentId:id,revision:1,action,...params})
+    const errorText=body=>typeof body?.error==='string'?body.error:body?.error?.message??''
+    const root=await comment('add',{body:'请核对',anchor_text:'共同段落',page:1,section:'第一节'})
+    const first=await history(1)
+    assert.equal(first.comments.length,1)
+    assert.equal(first.comments[0].located,true)
+    assert.equal(first.comments[0].anchor_text,'共同段落')
+    assert.equal(first.comments[0].revision,1)
+    const otherComment=await api('/documents/comments',{documentId:other.id,revision:1,action:'add',body:'未知锚点评论',anchor_text:'不存在的锚点句'})
+    const otherFirst=(await api('/documents/history?documentId='+encodeURIComponent(other.id))).comments[0]
+    assert.equal(otherFirst.located,false)
+    assert.equal(otherFirst.anchor_text,'不存在的锚点句')
+    assert.equal(otherFirst.body,'未知锚点评论')
+    assert.equal((await history(1)).comments.length,1)
+    await save(1,'proposed')
+    await save(2,'accepted')
+    await save(3,'saved')
+    const original=await versions()
+    assert.equal(original.length,3)
+    const versionId=original[2].id
+    const rename={documentId:id,displayName:'对方回稿'}
+    const wrongDoc=await request('/versions/rename',{...rename,versionId,documentId:other.id})
+    assert.equal(wrongDoc.status,404)
+    assert.equal(wrongDoc.body.ok,false)
+    assert.match(errorText(wrongDoc.body),/此文书下没有该版本/)
+    const wrongVersion=await request('/versions/rename',{...rename,versionId:'missing-version'})
+    assert.equal(wrongVersion.status,404)
+    assert.equal(wrongVersion.body.ok,false)
+    assert.match(errorText(wrongVersion.body),/此文书下没有该版本/)
+    const blankName=await request('/versions/rename',{...rename,displayName:'   ',versionId})
+    assert.equal(blankName.status,400)
+    assert.equal(blankName.body.ok,false)
+    const beforeRenameDoc=(await api('/documents/get?id='+encodeURIComponent(id))).document
+    await api('/versions/rename',{...rename,versionId})
+    const renamedList=await versions()
+    assert.deepEqual(renamedList[2],{...original[2],display_name:'对方回稿'})
+    assert.equal(renamedList[2].note,'第1步保存')
+    assert.equal(renamedList[2].note===renamedList[2].display_name,false)
+    assert.deepEqual((await api('/documents/get?id='+encodeURIComponent(id))).document,beforeRenameDoc)
+    assert.equal((await request('/docx/save',{documentId:id,expectedRevision:1,contentBase64:raw[0]})).status,409)
+    assert.equal((await versions()).length,3)
+    const cards=(await history(1)).versions.reverse()
+    assert.deepEqual(cards.map(v=>v.revision),[1,2,3,4])
+    assert.deepEqual(cards.map(v=>v.changes[0].status),['imported','proposed','accepted','saved'])
+    assert.equal(cards[1].changes[0].callId,'call-1')
+    assert.deepEqual(cards[2].changes[0].changeIds,['2'])
+    const downloads=[]
+    for(const [i,v] of cards.entries()){
+      assert.equal(v.hasOriginal,true)
+      const file=await history(i+1,{download:1})
+      downloads.push(file.contentBase64)
+      assert.equal(file.contentBase64,raw[i])
+      assert.ok((await history(i+1,{preview:1})).paragraphs.includes('甲方版本'+(i+1)))
+    }
+    assert.equal(new Set(downloads).size,4)
+    assert.equal((await request('/documents/history?documentId='+encodeURIComponent(id)+'&revision=99&download=1')).status,404)
+    const reply=await comment('reply',{commentId:root.commentId,body:'已核对'})
+    assert.notEqual(reply.commentId,root.commentId)
+    const beforeResolve=await history(1)
+    assert.equal(beforeResolve.comments[0].replies.length,1)
+    assert.equal(beforeResolve.comments[0].replies[0].body,'已核对')
+    assert.equal(beforeResolve.comments[0].replies[0].anchor_text,'共同段落')
+    assert.equal((await request('/documents/comments',{documentId:id,revision:1,action:'resolve',commentId:reply.commentId,resolved:true})).status,400)
+    await comment('resolve',{commentId:root.commentId,resolved:true})
+    const enabledRoutes=['/api/juscite-docs/documents/history','/api/juscite-docs/versions/rename','/api/juscite-docs/documents/comments','/api/juscite-docs/documents/stats','/api/juscite-docs/shelf/audit-events']
+    for(const p of enabledRoutes)assert.ok(rig.host.connectionFetchResolve(p),'宿主启用态已装载 '+p)
+    const hostBefore=rig.host
+    await rig.reopen()
+    assert.notEqual(rig.host,hostBefore,'真实宿主已重新创建')
+    for(const p of enabledRoutes)assert.ok(rig.host.connectionFetchResolve(p),'宿主禁用后重新启用路由恢复 '+p)
+    const reopened=(await history(1)).comments[0]
+    assert.equal(reopened.resolved,1)
+    assert.equal(reopened.anchor_text,'共同段落')
+    assert.equal(reopened.replies[0].body,'已核对')
+    assert.equal(reopened.replies[0].anchor_text,'共同段落')
+    assert.equal(reopened.located,false)
+    assert.equal(reopened.revision,1)
+    assert.equal((await history(2)).comments.length,0)
+    await comment('remove',{commentId:root.commentId})
+    const orphan=(await history(1)).comments
+    assert.equal(orphan.length,1)
+    assert.equal(orphan[0].deleted,true)
+    assert.equal(orphan[0].body,'原评论已删')
+    assert.equal(orphan[0].replies.length,1)
+    assert.equal(orphan[0].replies[0].body,'已核对')
+    const restored=(await api('/documents/restore-version',{id,versionId,expectedRevision:4})).document
+    assert.equal(restored.revision,5)
+    assert.equal((await history(5,{download:1})).contentBase64,raw[0])
+    assert.equal((await versions()).find(v=>v.id===versionId).display_name,'对方回稿')
+    const afterRestore=(await history(5)).versions
+    assert.equal(afterRestore.find(v=>v.revision===1).displayName,'对方回稿')
+    assert.equal(afterRestore.find(v=>v.revision===5).versionId,null)
+    assert.equal(afterRestore.find(v=>v.revision===5).hasOriginal,true)
+    console.log('versions and discussions PASS')
+    const db=new DatabaseSync(join(rig.root,'docs.db'))
+    try{
+      db.prepare("UPDATE documents SET created_at='2020-01-01T03:05:06Z' WHERE id=?").run(other.id)
+      const stats=await api('/documents/stats')
+      assert.deepEqual([stats.total,stats.today,stats.byKind['函件'],stats.byKind['其他'],stats.pendingApproval],[2,1,1,1,'unavailable'])
+      assert.ok((await versions()).length>=3)
+      db.exec('ALTER TABLE documents RENAME COLUMN kind TO kind_test')
+      try{
+        const error=await request('/documents/stats')
+        assert.equal(error.body.ok,false)
+        assert.equal(error.body.total,undefined)
+        assert.equal(error.body.pendingApproval,undefined)
+      }finally{db.exec('ALTER TABLE documents RENAME COLUMN kind_test TO kind')}
+    }finally{db.close()}
+    for(const docId of [id,other.id])await api('/documents/delete',{id:docId})
+    const empty=await api('/documents/stats')
+    assert.deepEqual([empty.total,empty.today,empty.byKind,empty.pendingApproval],[0,0,{},'unavailable'])
+    for(const docId of [id,other.id])await api('/documents/restore',{id:docId})
+    assert.equal((await api('/documents/stats')).total,2)
+    const text=(await api('/documents/create',{title:'字面%_甲',content:'字面%_甲',kind:'测试'})).document
+    const third=(await api('/documents/create',{title:'字面xx甲',content:'字面%_甲',kind:'测试'})).document
+    const updatedText=(await api('/documents/update',{id:text.id,title:'字面%_甲二版',expected_revision:1})).document
+    assert.equal(updatedText.id,text.id)
+    assert.equal(updatedText.title,'字面%_甲二版')
+    assert.equal(updatedText.revision,2)
+    assert.ok(updatedText.updated_at)
+    assert.equal((await api('/documents/get?id='+encodeURIComponent(text.id))).document.id,text.id)
+    const textHistory=await api('/documents/history?documentId='+encodeURIComponent(text.id))
+    assert.ok(textHistory.versions.every(v=>!v.hasOriginal))
+    assert.ok(textHistory.versions.some(v=>v.revision===1)&&textHistory.versions.some(v=>v.revision===2))
+    for(const rev of [1,2]){
+      const denied=await request('/documents/history?documentId='+encodeURIComponent(text.id)+'&revision='+rev+'&download=1')
+      assert.ok(denied.status>=400&&denied.body.ok===false,'无原件历史不可下载')
+      assert.equal(denied.body.contentBase64,undefined)
+      assert.match(errorText(denied.body),/没有对应原件/)
+    }
+    const search=async()=> (await api('/documents?query='+encodeURIComponent('字面%_甲'))).documents.map(d=>d.id)
+    assert.deepEqual(await search(),[text.id,third.id])
+    assert.equal(new Set(await search()).size,2)
+    await api('/documents/delete',{id:text.id})
+    assert.deepEqual(await search(),[third.id])
+    assert.ok((await api('/documents/trash')).documents.some(d=>d.id===text.id))
+    const logDb=new DatabaseSync(join(rig.root,'docs.db'))
+    try{
+      const rows=logDb.prepare('SELECT action FROM document_governance_log WHERE document_id=? ORDER BY id').all(text.id)
+      assert.ok(rows.some(r=>r.action==='trashed'),'回收站状态仍保留本件活动记录')
+    }finally{logDb.close()}
+    const restoredText=(await api('/documents/restore',{id:text.id})).document
+    assert.equal(restoredText.id,text.id)
+    const textEvents=(await api('/documents/history?documentId='+encodeURIComponent(text.id))).events
+    assert.deepEqual(textEvents.map(e=>e.action).sort(),['created','renamed','restored','trashed'])
+    assert.ok(textEvents.every(e=>e.acted_at>0&&typeof e.actor==='string'))
+    for(let i=1;i<textEvents.length;i++)assert.ok(textEvents[i-1].acted_at>=textEvents[i].acted_at,'事件按时间逆序')
+    await api('/documents/delete',{id})
+    const deletedVersions=await versions()
+    assert.ok(deletedVersions.some(v=>v.display_name==='对方回稿'&&v.deleted_at))
+    assert.ok(deletedVersions.every(v=>v.deleted_at===deletedVersions[0].deleted_at&&v.deleted_at!==''))
+    await api('/documents/restore',{id})
+    assert.equal((await history(5,{download:1})).contentBase64,raw[0])
+    await api('/documents/delete',{id:text.id})
+    const kept=(await api('/documents/versions?id='+encodeURIComponent(text.id))).versions
+    assert.ok(kept.length>=1&&kept.every(v=>v.deleted_at))
+    await api('/documents/purge',{id:text.id})
+    assert.equal((await request('/documents/versions?id='+encodeURIComponent(text.id))).status,404)
+    assert.equal((await history(5,{download:1})).contentBase64,raw[0])
+    assert.equal((await api('/documents/get?id='+encodeURIComponent(third.id))).document.id,third.id)
+    const ledger=new DatabaseSync(join(rig.root,'runtime/modules/juscite.documents.shelf.db'))
+    try{
+      const add=ledger.prepare("INSERT INTO audit_events(id,kind,subject,payload_json,created_at) VALUES(?, 'synthetic', ?, '{}', ?)")
+      for(let i=0;i<20;i++)add.run('r'+String(i).padStart(2,'0'),i>=5?other.id:id,i<3?100:200+i)
+    }finally{ledger.close()}
+    const log=await api('/shelf/audit-events?subject='+encodeURIComponent(id)+'&kind=synthetic&limit=5')
+    assert.deepEqual(log.events.map(e=>e.id),['r04','r03','r00','r01','r02'])
+    assert.ok(log.events.every(e=>e.subject===id))
+    assert.equal(log.count,5)
+    assert.equal((await api('/shelf/audit-events?subject='+encodeURIComponent(id)+'&kind=synthetic')).events.length,5)
+    const otherLog=await api('/shelf/audit-events?subject='+encodeURIComponent(other.id)+'&kind=synthetic&limit=20')
+    assert.equal(otherLog.events.length,15)
+    assert.ok(otherLog.events.every(e=>e.subject===other.id))
+    assert.deepEqual((await api('/shelf/audit-events?subject='+encodeURIComponent(id)+'&before=100&beforeId=r00')).events.map(e=>e.id),['r01','r02'])
+    assert.equal((await api('/shelf/audit-events?subject='+encodeURIComponent(id)+'&before=100')).events.length,0)
+    const wrongReply=await request('/documents/comments',{action:'reply',documentId:other.id,commentId:reply.commentId,revision:1,body:'错案'})
+    assert.equal(wrongReply.status,404)
+    assert.equal(wrongReply.body.ok,false)
+    assert.ok((await request('/documents/comments')).status>=400,'评论写路由禁止 GET')
+    assert.ok((await request('/versions/rename')).status>=400,'版本改名写路由禁止 GET')
+    const activity=(await history(1)).events
+    assert.equal(activity.length,5)
+    assert.ok(activity.every(e=>e.action!=='synthetic'),'不把 shelf 审计事件当文书活动')
+    console.log('statistics, filters, soft delete, restore and purge PASS')
+    const originalFile=join(rig.root,'original.docx')
+    writeFileSync(originalFile,Buffer.from(raw[0],'base64'))
+    const native=await api('/review/comments',{operation:'write',path:originalFile,filename:'批注测试.docx',
+      author:'合成审阅人',comments:[{search:'共同段落',comment:'原生批注测试'}]})
+    const verified=await api('/review/comments',{operation:'verify',path:native.path})
+    assert.ok(verified.valid)
+    assert.equal(verified.count,1)
+    assert.equal(readFileSync(originalFile).toString('base64'),raw[0])
+    assert.equal((await history(1)).comments[0].body,'原评论已删')
+    console.log('native comments verified independently')
+    async function lifecycle(rig){
+      const repo=process.env.JUSCITE_BUILD_REPO||rig.repo
+      const loadPlaywright=()=>{
+        const attempts=[()=>createRequire(join(repo,'../.tools/package.json'))('playwright-core')]
+        const npx=join(process.env.LOCALAPPDATA||'','npm-cache','_npx')
+        if(existsSync(npx))for(const d of readdirSync(npx)){
+          if(existsSync(join(npx,d,'node_modules','playwright-core')))attempts.push(()=>createRequire(join(npx,d,'noop.js'))('playwright-core'))
+        }
+        for(const attempt of attempts){try{return attempt()}catch{}}
+        throw Error('playwright-core 不可用')
+      }
+      const {chromium}=loadPlaywright()
+      const cache=join(process.env.LOCALAPPDATA,'ms-playwright')
+      const executablePath=existsSync(chromium.executablePath())?undefined:readdirSync(cache).filter(s=>s.startsWith('chromium_headless_shell-')).sort().reverse()
+        .map(s=>join(cache,s,'chrome-headless-shell-win64/chrome-headless-shell.exe')).find(existsSync)
+      const shell=join(repo,'shell-source')
+      const {build}=createRequire(join(shell,'package.json'))('esbuild')
+      const code=await build({stdin:{resolveDir:join(shell,'src/renderer/src'),loader:'tsx',contents:`
+        import React from 'react'
+        import {createRoot} from 'react-dom/client'
+        import {bootPluginClientBundles} from './slots/plugin-client-boot'
+        import {SlotOutlet} from './slots/SlotOutlet'
+        import './i18n'
+        window.dsGui={runtimeRequest:async(path,method,body)=>{
+          const r=await fetch(path,{method,body,headers:body?{'content-type':'application/json'}:{}})
+          return {ok:r.ok,status:r.status,body:await r.text()}
+        }}
+        const root=createRoot(document.querySelector('main'))
+        window.mount=k=>root.render(<SlotOutlet key={k} slot="sidebar.pages" keyedValue={k} ownerProps={{mode:"access",navigationTarget:k==="juscite-cases-workbench"?window.nav:undefined}}/>)
+        window.boot=bootPluginClientBundles()
+      `},bundle:true,platform:'browser',write:false,jsx:'automatic',alias:{'@shared':join(shell,'src/shared')},logLevel:'error'})
+      const browser=await chromium.launch({headless:true,executablePath})
+      try{
+        const page=await browser.newPage()
+        page.setDefaultTimeout(30000)
+        const errors=[]
+        page.on('pageerror',e=>errors.push(e.message))
+        const bundles=rig.host.clientBundles().map(b=>({plugin:b.plugin,platform:b.platform,code:readFileSync(b.file,'utf8')}))
+        let failStats=false
+        await page.route('**/*',async route=>{
+          const url=new URL(route.request().url())
+          if(url.origin!==rig.base)return route.abort()
+          if(url.pathname==='/')return route.fulfill({contentType:'text/html',body:'<main></main>'})
+          if(url.pathname==='/v1/dsh/client-bundles')return route.fulfill({json:{bundles}})
+          if(failStats&&url.pathname.endsWith('/documents/stats'))return route.fulfill({status:500,json:{ok:false,error:'统计查询失败'}})
+          return route.continue()
+        })
+        const mount=async()=>{
+          await page.goto(rig.base)
+          await page.addScriptTag({content:code.outputFiles[0].text})
+          assert.deepEqual((await page.evaluate(()=>window.boot)).failed,[])
+          await page.evaluate(()=>window.mount('docs-writing'))
+          await page.getByText('文书起草',{exact:true}).first().waitFor()
+        }
+        await mount()
+        const statsCard=page.getByLabel('文书统计')
+        await statsCard.waitFor()
+        const statsText=await statsCard.innerText()
+        assert.ok(statsText.includes('文书 3 份'),statsText)
+        assert.ok(statsText.includes('今日新增 2'),statsText)
+        assert.ok(statsText.includes('审批：未提供'),statsText)
+        const picker=page.locator('.jd-document-picker select').first()
+        const optionValues=await picker.locator('option').evaluateAll(opts=>opts.map(o=>o.value))
+        assert.ok(optionValues.includes(third.id),'只读文本文书出现在文书选择列表（可看历史）')
+        await picker.selectOption(third.id)
+        const textPanel=page.getByLabel('版本与评论')
+        await textPanel.locator('summary').click()
+        const noOriginal=textPanel.getByRole('button',{name:'无 DOCX 原件'}).first()
+        await noOriginal.waitFor()
+        assert.equal(await noOriginal.isDisabled(),true,'无原件历史下载按钮禁用')
+        await picker.selectOption(id)
+        const panel=page.getByLabel('版本与评论')
+        await panel.locator('summary').click()
+        await panel.getByText(/r1 · 对方回稿/).waitFor()
+        const panelText=await panel.innerText()
+        assert.ok(panelText.includes('上传'),panelText)
+        assert.ok(panelText.includes('助手建议'),panelText)
+        assert.ok(panelText.includes('call-1'),panelText)
+        assert.ok(panelText.includes('修订 2'),panelText)
+        await panel.getByRole('button',{name:'打开原件',exact:true}).last().click()
+        await panel.getByText('甲方版本1',{exact:true}).waitFor()
+        await panel.getByRole('button',{name:'讨论 r1',exact:true}).click()
+        await panel.getByText('原评论已删',{exact:true}).waitFor()
+        await panel.getByText(/已核对/).first().waitFor()
+        await panel.getByText(/synthetic/).first().waitFor()
+        await panel.getByPlaceholder('引用原文（可选）').fill('甲方版本1')
+        await panel.getByLabel('评论正文').fill('合成界面评论')
+        await panel.getByRole('button',{name:'发表评论'}).click()
+        await panel.getByText(/合成界面评论/).waitFor()
+        await panel.getByText(/未定位到当前段落/).waitFor()
+        failStats=true
+        await mount()
+        await page.getByText(/统计不可用/).waitFor()
+        assert.equal(await page.getByLabel('文书统计').count(),0)
+        assert.ok(!(await page.locator('.jd-header').innerText()).includes('0 份'))
+        assert.deepEqual(errors,[])
+        console.log('real docs history, original preview, comment and stats error PASS')
+      }finally{await browser.close()}
+    }
+    const provenance=readFileSync(join(rig.repo,'plugins/dsh-engine/PROVENANCE.md'),'utf8')
+    assert.ok(provenance.includes('## P13-W154 '),'PROVENANCE.md 含 P13-W154 节')
+    const clientBundle=readFileSync(join(rig.repo,'plugins/dsh-engine/docs/client/index.js'),'utf8')
+    const esc=s=>[...s].map(c=>c.codePointAt(0)>127?String.fromCharCode(92)+'u'+c.codePointAt(0).toString(16).toUpperCase().padStart(4,'0'):c).join('')
+    assert.ok(clientBundle.includes('DocsStats')&&clientBundle.includes('DocumentHistory')&&clientBundle.includes(esc('版本、讨论与活动'))&&clientBundle.includes(esc('审批：未提供')),'客户端构建产物含本包界面')
+    await lifecycle(rig)
+  }finally{await rig.close()}
+})

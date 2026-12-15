@@ -6025,6 +6025,172 @@ function renderSourceDocumentPanel({ busy, form, onForm, result, verification, o
     )
   );
 }
+function DocsStats({ documents }) {
+  const [stats, show] = useState7();
+  useEffect6(() => {
+    let active = true;
+    api("documents/stats").then((r) => {
+      if (active) show(r);
+    }, (e) => {
+      if (active) show({ error: e.message });
+    });
+    return () => {
+      active = false;
+    };
+  }, [documents]);
+  if (!stats) return null;
+  if (stats.error) return h7("div", { role: "alert" }, "\u7EDF\u8BA1\u4E0D\u53EF\u7528 \xB7 " + stats.error);
+  return h7("div", { className: "jd-muted", "aria-label": "\u6587\u4E66\u7EDF\u8BA1" }, "\u6587\u4E66 " + stats.total + " \u4EFD \xB7 \u4ECA\u65E5\u65B0\u589E " + stats.today + Object.entries(stats.byKind).map(([k, n]) => " \xB7 " + (k || "\u672A\u5206\u7C7B") + " " + n).join("") + " \xB7 \u5BA1\u6279\uFF1A\u672A\u63D0\u4F9B");
+}
+function DocumentHistory({ id }) {
+  const [data, show] = useState7(), [busy, setBusy] = useState7(false), [error, report] = useState7("");
+  const [preview, view] = useState7(), [reply, to] = useState7(null);
+  const [audit, setAudit] = useState7(null);
+  const request = useRef6(0);
+  useEffect6(() => () => {
+    request.current++;
+  }, []);
+  useEffect6(() => {
+    let active = true;
+    api("shelf/audit-events?subject=" + encodeURIComponent(id) + "&limit=20").then((r) => {
+      if (active) setAudit(r.events || []);
+    }, (e) => {
+      if (active) setAudit({ error: e.message });
+    });
+    return () => {
+      active = false;
+    };
+  }, [id]);
+  const run = async (fn) => {
+    const token = ++request.current;
+    setBusy(true);
+    report("");
+    try {
+      await fn(() => token === request.current);
+    } catch (e) {
+      if (token === request.current) report(e.message);
+    } finally {
+      if (token === request.current) setBusy(false);
+    }
+  };
+  const get = (q) => api("documents/history?" + new URLSearchParams({ documentId: id, ...q }));
+  const refresh = (revision, action) => run(async (live) => {
+    if (action) await action();
+    const result = await get(revision ? { revision } : {});
+    if (live()) {
+      show(result);
+      to(null);
+      view(null);
+    }
+  });
+  const button5 = (title, fn, disabled = false) => h7("button", { type: "button", disabled: busy || disabled, onClick: fn }, title);
+  const post = (action, params) => api("documents/comments", { documentId: id, revision: data.revision, action, ...params });
+  const inspect = (revision, download3) => run(async (live) => {
+    const file = await get({ revision, ...download3 ? { download: 1 } : { preview: 1 } });
+    if (!live()) return;
+    if (!download3) {
+      view(file);
+      return;
+    }
+    const a = document.createElement("a"), url = URL.createObjectURL(new Blob([fromBase64(file.contentBase64)], { type: MIME }));
+    a.href = url;
+    a.download = file.filename;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1e3);
+  });
+  const events2 = {
+    created: "\u521B\u5EFA",
+    updated: "\u66F4\u65B0",
+    renamed: "\u6539\u6807\u9898",
+    trashed: "\u79FB\u5165\u56DE\u6536\u7AD9",
+    restored: "\u4ECE\u56DE\u6536\u7AD9\u6062\u590D",
+    version_named: "\u7248\u672C\u6539\u540D",
+    comment_add: "\u65B0\u589E\u8BC4\u8BBA",
+    comment_reply: "\u56DE\u590D\u8BC4\u8BBA",
+    comment_remove: "\u5220\u9664\u8BC4\u8BBA",
+    comment_resolve: "\u53D8\u66F4\u89E3\u51B3\u72B6\u6001"
+  };
+  const sources = { imported: "\u4E0A\u4F20", proposed: "\u52A9\u624B\u5EFA\u8BAE", suggested: "\u52A9\u624B\u5EFA\u8BAE", pending: "\u52A9\u624B\u5EFA\u8BAE", accepted: "\u63A5\u53D7", rejected: "\u62D2\u7EDD", saved: "\u4FDD\u5B58", copied: "\u590D\u5236", generated: "\u751F\u6210" };
+  const line = (c) => h7(
+    "p",
+    { key: c.id },
+    c.deleted ? "\u539F\u8BC4\u8BBA\u5DF2\u5220" : c.author + " \xB7 " + c.body,
+    !c.deleted && button5("\u5220\u9664\u8BC4\u8BBA", () => refresh(data.revision, () => post("remove", { commentId: c.id })))
+  );
+  return h7(
+    "details",
+    { "aria-label": "\u7248\u672C\u4E0E\u8BC4\u8BBA", onToggle: (e) => {
+      if (e.currentTarget.open && !data) refresh();
+    } },
+    h7("summary", null, "\u7248\u672C\u3001\u8BA8\u8BBA\u4E0E\u6D3B\u52A8"),
+    error && h7("p", { role: "alert" }, error),
+    button5("\u5237\u65B0\u5386\u53F2", () => refresh(data?.revision)),
+    data && h7(
+      "div",
+      null,
+      data.versions.map((v) => h7(
+        "article",
+        { className: "jd-change", key: v.revision },
+        h7("strong", null, "r" + v.revision + " \xB7 " + (v.displayName || v.title)),
+        v.note && h7("p", null, "\u4FDD\u5B58\u8BF4\u660E \xB7 " + v.note),
+        v.changes.length ? v.changes.map((c) => h7("p", { key: c.id }, (sources[c.status] || c.status) + " \xB7 \u64CD\u4F5C " + c.id + (c.changeIds.length ? " \xB7 \u4FEE\u8BA2 " + c.changeIds.join("\u3001") : "") + (c.callId ? " \xB7 \u8C03\u7528 " + c.callId : "") + (c.reason ? " \xB7 " + c.reason : ""))) : h7("p", null, v.source || "\u672A\u8BB0\u5F55\u4FEE\u8BA2\u64CD\u4F5C"),
+        v.versionId && h7(
+          "form",
+          { onSubmit: (e) => {
+            e.preventDefault();
+            const displayName = new FormData(e.currentTarget).get("name");
+            refresh(data.revision, () => api("versions/rename", { documentId: id, versionId: v.versionId, displayName }));
+          } },
+          h7("input", { name: "name", required: true, maxLength: 120, defaultValue: v.displayName || "", "aria-label": "r" + v.revision + " \u663E\u793A\u540D" }),
+          h7("button", { disabled: busy }, "\u6539\u540D")
+        ),
+        button5("\u6253\u5F00\u539F\u4EF6", () => inspect(v.revision, false), !v.hasOriginal),
+        button5(v.hasOriginal ? "\u4E0B\u8F7D\u539F\u4EF6" : "\u65E0 DOCX \u539F\u4EF6", () => inspect(v.revision, true), !v.hasOriginal),
+        button5("\u8BA8\u8BBA r" + v.revision, () => refresh(v.revision))
+      )),
+      preview && h7(
+        "section",
+        null,
+        h7("h4", null, "\u539F\u4EF6\u53EA\u8BFB \xB7 r" + preview.revision),
+        preview.paragraphs.map((text2, i) => h7("p", { key: i }, text2)),
+        button5("\u5173\u95ED\u539F\u4EF6", () => view(null))
+      ),
+      h7("h4", null, "\u7248\u672C\u8BA8\u8BBA \xB7 r" + data.revision + "\uFF08\u4E0D\u5199\u5165 Word \u6279\u6CE8\uFF09"),
+      data.comments.map((c) => h7(
+        "article",
+        { key: c.id },
+        line(c),
+        c.anchor_text && h7("blockquote", null, (c.page ? "\u7B2C " + c.page + " \u9875 \xB7 " : "") + (c.section || "") + " " + c.anchor_text + (c.located ? "" : " \xB7 \u672A\u5B9A\u4F4D\u5230\u5F53\u524D\u6BB5\u843D")),
+        c.replies.map(line),
+        !c.deleted && !c.resolved && button5("\u56DE\u590D", () => to(c.id)),
+        !c.deleted && button5(c.resolved ? "\u5DF2\u89E3\u51B3 \xB7 \u91CD\u5F00" : "\u89E3\u51B3", () => refresh(data.revision, () => post("resolve", { commentId: c.id, resolved: !c.resolved })))
+      )),
+      h7(
+        "form",
+        { key: data.revision + ":" + (reply || "root"), onSubmit: (e) => {
+          e.preventDefault();
+          const form = e.currentTarget, values = Object.fromEntries(new FormData(form));
+          refresh(data.revision, async () => {
+            await post(reply ? "reply" : "add", { ...values, commentId: reply });
+            form.reset();
+          });
+        } },
+        !reply && h7("input", { name: "anchor_text", placeholder: "\u5F15\u7528\u539F\u6587\uFF08\u53EF\u9009\uFF09", maxLength: 4e3 }),
+        h7("textarea", { name: "body", required: true, maxLength: 1e4, "aria-label": "\u8BC4\u8BBA\u6B63\u6587" }),
+        h7("button", { disabled: busy }, reply ? "\u63D0\u4EA4\u56DE\u590D" : "\u53D1\u8868\u8BC4\u8BBA"),
+        reply && button5("\u53D6\u6D88\u56DE\u590D", () => to(null))
+      ),
+      h7("h4", null, "\u672C\u4EF6\u6D3B\u52A8"),
+      data.events.map((e) => h7("p", { key: e.id }, new Date(e.acted_at).toLocaleString() + " \xB7 " + (events2[e.action] || e.action) + " \xB7 " + (e.actor === "system" ? "\u7CFB\u7EDF\u8BB0\u5F55" : e.actor))),
+      audit && h7(
+        "div",
+        null,
+        h7("h4", null, "\u5BA1\u8BA1\u65E5\u5FD7\uFF08\u6309\u5F53\u524D\u6587\u4E66\u8FC7\u6EE4\uFF09"),
+        audit.error ? h7("p", { role: "alert" }, "\u5BA1\u8BA1\u65E5\u5FD7\u4E0D\u53EF\u7528 \xB7 " + audit.error) : audit.length ? audit.map((e) => h7("p", { key: e.id }, new Date(e.createdAt).toLocaleString() + " \xB7 " + e.kind + " \xB7 " + e.id)) : h7("p", { className: "jd-muted" }, "\u6682\u65E0\u5BA1\u8BA1\u8BB0\u5F55")
+      )
+    )
+  );
+}
 function PdfTools() {
   const [files, setFiles] = useState7([]), [result, setResult] = useState7(), [fields, setFields] = useState7([]);
   const [values, setValues] = useState7({}), [request, setRequest] = useState7(""), [error, setError] = useState7("");
@@ -8509,7 +8675,7 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
     h7(
       "header",
       { className: "jd-header" },
-      h7("div", null, h7("h1", null, "\u6587\u4E66\u8D77\u8349"), h7("p", null, current ? current.title + " \xB7 \u7248\u672C " + current.revision + (dirty ? " \xB7 \u5C1A\u672A\u4FDD\u5B58" : " \xB7 \u5DF2\u4FDD\u5B58") : "\u6253\u5F00 DOCX\uFF0C\u5728\u539F\u6587\u4E2D\u7F16\u8F91\u5E76\u9010\u9879\u5BA1\u9605 Agent \u4FEE\u6539\u3002")),
+      h7("div", null, h7("h1", null, "\u6587\u4E66\u8D77\u8349"), h7(DocsStats, { documents }), h7("p", null, current ? current.title + " \xB7 \u7248\u672C " + current.revision + (dirty ? " \xB7 \u5C1A\u672A\u4FDD\u5B58" : " \xB7 \u5DF2\u4FDD\u5B58") : "\u6253\u5F00 DOCX\uFF0C\u5728\u539F\u6587\u4E2D\u7F16\u8F91\u5E76\u9010\u9879\u5BA1\u9605 Agent \u4FEE\u6539\u3002")),
       h7(
         "div",
         { className: "jd-actions" },
@@ -8639,7 +8805,7 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
     h7(
       "div",
       { className: "jd-document-picker" },
-      h7("label", null, "\u6587\u4E66 ", h7("select", { value: selected, disabled: busy, onChange: (event) => setSelected(event.target.value) }, h7("option", { value: "" }, "\u9009\u62E9\u5DF2\u767B\u8BB0\u7684 DOCX"), documents.filter((item) => /\.docx$/i.test(item.attachment_path || item.title || "") || item.docx_available).map((item) => h7(
+      h7("label", null, "\u6587\u4E66 ", h7("select", { value: selected, disabled: busy, onChange: (event) => setSelected(event.target.value) }, h7("option", { value: "" }, "\u9009\u62E9\u5DF2\u767B\u8BB0\u7684 DOCX"), documents.filter((item) => item.source_mode === "text_only" || /\.docx$/i.test(item.attachment_path || item.title || "") || item.docx_available).map((item) => h7(
         "option",
         { value: item.id, key: item.id },
         // P02-W54：列表带业务编号 / 角色（交付物·原材料）/ 生成状态（有原件·无原件）/ 同批来源。
@@ -8924,6 +9090,7 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
       h7(
         "aside",
         { className: "jd-review", "aria-label": "Agent \u4E0E\u539F\u6587\u4FEE\u8BA2" },
+        selected && h7(DocumentHistory, { id: selected, key: selected + "@" + (current?.revision || 0) }),
         h7(DocAiPanel, { key: "doc-ai-" + (current ? current.id : "none"), api, current, onAskAgent, onLocateSection: locateSection, selectionLive }),
         h7(ApprovalReviewPage, { key: current ? current.id + "@" + current.revision : caseId, api, current, dirty }),
         h7(
