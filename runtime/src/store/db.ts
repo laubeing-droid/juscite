@@ -22,7 +22,10 @@ export interface Store {
   getThread(id: string): ThreadRecord | undefined;
   listMarks(): unknown[];
   markThread(id: string, input: any): {attention: ThreadRecord['attention']; marks: unknown[]};
-  listThreads(limit?: number, sideParentId?: string): ThreadRecord[];
+  /** P03-W06：默认列表隔离——document scope 会话默认不进入通用列表（显式 includeDocuments 才含）。 */
+  listThreads(limit?: number, sideParentId?: string, includeDocuments?: boolean): ThreadRecord[];
+  /** P03-W06：清空文书专属会话的消息/回合（仅该线程正文，不动 threads 行/任何文书版本）。 */
+  clearThreadConversation(threadId: string): void;
   updateThread(id: string, patch: Partial<Pick<ThreadRecord, 'title' | 'status' | 'mode' | 'workspace' | 'model' | 'case_id' | 'relation'>>): ThreadRecord | undefined;
   deleteThread(id: string): void;
   /** A4 goal/todos columns (raw JSON strings; null clears). Touches updated_at. */
@@ -199,6 +202,8 @@ CREATE TABLE IF NOT EXISTS threads (
   goal TEXT,
   todos TEXT,
   case_id TEXT,
+  scope TEXT,
+  document_id TEXT,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
@@ -213,6 +218,7 @@ CREATE TABLE IF NOT EXISTS turns (
   structured_result TEXT,
   client_request_id TEXT,
   model TEXT,
+  document_meta TEXT,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
@@ -310,6 +316,10 @@ export function openStore(dataDir: string): Store {
       // C3 剩余·乙批 M11 chats:setCase（port-plan §5.3 M11「PATCH /v1/threads/:id
       // 新增可选字段 caseId」）：会话↔案件关联列，同幂等 ALTER 模式
       `ALTER TABLE threads ADD COLUMN case_id TEXT`,
+      // P03-W06：文书专属会话隔离列（docs 独占宿主入口生成并授权绑定）
+      `ALTER TABLE threads ADD COLUMN scope TEXT`,
+      `ALTER TABLE threads ADD COLUMN document_id TEXT`,
+      `ALTER TABLE turns ADD COLUMN document_meta TEXT`,
     ]) {
       try {
         db.exec(col);
@@ -357,11 +367,11 @@ export function openStore(dataDir: string): Store {
         `INSERT INTO threads (id, title, status, mode, workspace, model, opencode_session,
                               relation, parent_thread_id, forked_from_thread_id, forked_from_title,
                               forked_at, forked_from_message_count, forked_from_turn_count,
-                              goal, todos, case_id, created_at, updated_at)
+                              goal, todos, case_id, scope, document_id, created_at, updated_at)
          VALUES (@id, @title, @status, @mode, @workspace, @model, @opencode_session,
                  @relation, @parent_thread_id, @forked_from_thread_id, @forked_from_title,
                  @forked_at, @forked_from_message_count, @forked_from_turn_count,
-                 @goal, @todos, @case_id, @created_at, @updated_at)`,
+                 @goal, @todos, @case_id, @scope, @document_id, @created_at, @updated_at)`,
       ).run({
         workspace: null,
         model: null,
@@ -377,6 +387,8 @@ export function openStore(dataDir: string): Store {
         todos: null,
         ...t,
         case_id: t.case_id ?? null,
+        scope: t.scope ?? null,
+        document_id: t.document_id ?? null,
         created_at: ts,
         updated_at: ts,
       });
@@ -433,11 +445,23 @@ export function openStore(dataDir: string): Store {
         return {attention: store.getThread(id)!.attention, marks:store.listMarks()};
       }).immediate();
     },
-    listThreads(limit = 100, sideParentId) {
+    listThreads(limit = 100, sideParentId, includeDocuments = false) {
+      // P03-W06：默认列表隔离——文书专属会话（scope='document'）只经 docs 宿主入口读取；
+      // 普通会话/侧会话列表照旧（旧调用零变化）。
+      const visible = includeDocuments ? '' : "(t.scope IS NULL OR t.scope <> 'document')";
       const rows = sideParentId
-        ? db.prepare(projection + "WHERE relation = 'side' AND parent_thread_id = ? ORDER BY t.updated_at DESC LIMIT ?").all(sideParentId, limit)
-        : db.prepare(projection + 'ORDER BY t.updated_at DESC LIMIT ?').all(limit);
+        ? db.prepare(projection + `WHERE relation = 'side' AND parent_thread_id = ?${visible ? ' AND ' + visible : ''} ORDER BY t.updated_at DESC LIMIT ?`).all(sideParentId, limit)
+        : db.prepare(projection + (visible ? `WHERE ${visible} ` : '') + 'ORDER BY t.updated_at DESC LIMIT ?').all(limit);
       return rows.map(rowToThread);
+    },
+    clearThreadConversation(threadId) {
+      // P03-W06：只清该线程的消息/回合/事件账，不动 threads 行与任何文书版本。
+      db.transaction(() => {
+        db.prepare('DELETE FROM events WHERE thread_id = ?').run(threadId);
+        db.prepare('DELETE FROM items WHERE thread_id = ?').run(threadId);
+        db.prepare('DELETE FROM turns WHERE thread_id = ?').run(threadId);
+        db.prepare('UPDATE threads SET updated_at = ? WHERE id = ?').run(now(), threadId);
+      }).immediate();
     },
     updateThread(id, patch) {
       const cur = store.getThread(id);
@@ -479,8 +503,8 @@ export function openStore(dataDir: string): Store {
       const ts = now();
       const { created_at: createdAtOverride, ...rest } = t as typeof t & { created_at?: number };
       db.prepare(
-        `INSERT INTO turns (id, thread_id, status, error, mode, gui_plan, structured_request, client_request_id, model, created_at, updated_at)
-         VALUES (@id, @thread_id, @status, @error, @mode, @gui_plan, @structured_request, @client_request_id, @model, @created_at, @updated_at)`
+        `INSERT INTO turns (id, thread_id, status, error, mode, gui_plan, structured_request, client_request_id, model, document_meta, created_at, updated_at)
+         VALUES (@id, @thread_id, @status, @error, @mode, @gui_plan, @structured_request, @client_request_id, @model, @document_meta, @created_at, @updated_at)`
       ).run({
         error: null,
         mode: null,
@@ -488,6 +512,7 @@ export function openStore(dataDir: string): Store {
         structured_request: null,
         client_request_id: null,
         model: null,
+        document_meta: null,
         ...rest,
         created_at: Number.isFinite(createdAtOverride) ? createdAtOverride! : ts,
         updated_at: ts,
@@ -658,8 +683,8 @@ export function openStore(dataDir: string): Store {
     usageEvents(threadId) {
       const rows = (
         threadId
-          ? db.prepare(`SELECT payload FROM events WHERE kind = 'usage' AND thread_id = ? ORDER BY seq`).all(threadId)
-          : db.prepare(`SELECT payload FROM events WHERE kind = 'usage' ORDER BY thread_id, seq`).all()
+          ? db.prepare(`SELECT e.payload FROM events e JOIN threads t ON t.id = e.thread_id WHERE e.kind = 'usage' AND e.thread_id = ? AND (t.scope IS NULL OR t.scope <> 'document') ORDER BY e.seq`).all(threadId)
+          : db.prepare(`SELECT e.payload FROM events e JOIN threads t ON t.id = e.thread_id WHERE e.kind = 'usage' AND (t.scope IS NULL OR t.scope <> 'document') ORDER BY e.thread_id, e.seq`).all()
       ) as any[];
       return parseEventRows(rows, threadId ? `usage events of thread ${threadId}` : 'usage events (all threads)');
     },

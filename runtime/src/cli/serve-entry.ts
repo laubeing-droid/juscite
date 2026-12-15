@@ -653,6 +653,8 @@ function main(): void {
   const dshHost = new DshPluginHost({
     assertOutbound: (domain) => assertPluginOutbound(domain),
     ...(hostKeychain ? { keychain: hostKeychain } : {}),
+    // P03-W06：复用现有 TurnManager 注入 docs 独占文书会话宿主入口。
+    documentTurns: turns,
     // 技能域搬迁（2026-11-25）：宿主装配后立即回填惰性引用 dshHostRef（上方
     // 委托解析器/工具目录 skills 段经 skills-bridge 消费插件承接面）。
     dataDir,

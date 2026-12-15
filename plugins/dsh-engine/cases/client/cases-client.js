@@ -74691,6 +74691,116 @@ function ProvisionalStream({ stream }) {
   );
 }
 
+// plugins/dsh-engine/cases/client/ai-actions.js
+init_define_import_meta_env();
+var ASSISTANT_ACTION_GROUPS = [
+  {
+    id: "analysis",
+    label: "\u5206\u6790",
+    actions: [
+      { id: "case_analyze", label: "\u6848\u4EF6\u8981\u70B9\u5206\u6790", description: "\u53EA\u8BFB\u5206\u6790\u672C\u6848\u5DF2\u9009\u6750\u6599\uFF1B\u7ED3\u679C\u5148\u9884\u89C8\uFF0C\u4E0D\u81EA\u52A8\u5199\u4E8B\u5B9E\u3002", requiresModel: true, visual: false },
+      { id: "extract_facts", label: "\u63D0\u53D6\u8981\u7D20\u4E0E\u65E5\u671F", description: "\u4ECE\u5F53\u524D\u6E90\u62BD\u53D6\u5B9E\u4F53/\u65E5\u671F/\u91D1\u989D\u5B57\u7B26\u4E32\uFF1B\u8BC6\u522B\u53EA\u662F\u5019\u9009\u3002", requiresModel: true, visual: false },
+      { id: "draft_text", label: "\u8349\u62DF\u6587\u4E66\u8349\u7A3F", description: "\u4EA7\u51FA\u5019\u9009\u8349\u7A3F\uFF0C\u7528\u6237\u6838\u5BF9\u540E\u8D70\u73B0 owner CRUD/\u6587\u4E66\u7248\u672C\u3002", requiresModel: true, visual: false }
+    ]
+  },
+  {
+    id: "edit",
+    label: "\u5EFA\u8BAE\u4E0E\u6DA6\u8272",
+    actions: [
+      { id: "suggest_edits", label: "\u4FEE\u6539\u5EFA\u8BAE", description: "\u7ED9\u51FA\u9010\u6761\u5EFA\u8BAE\uFF08\u539F\u6587\u951A\u7CBE\u786E\u5339\u914D\uFF0C\u91CD\u590D\u4E0D\u731C\uFF09\u3002", requiresModel: true, visual: false },
+      { id: "refine_text", label: "\u6DA6\u8272\u5019\u9009", description: "\u53EA\u4EA7\u51FA\u5019\u9009\u8349\u7A3F\uFF0C\u4E0D\u81EA\u52A8\u8986\u76D6\u539F\u4EF6\u3002", requiresModel: true, visual: false }
+    ]
+  },
+  {
+    id: "vision",
+    label: "\u89C6\u89C9",
+    actions: [
+      { id: "vision_inspect", label: "\u67E5\u770B\u56FE\u7247/\u626B\u63CF\u4EF6", description: "\u4EC5\u5F53\u5F53\u524D\u6A21\u578B\u58F0\u660E\u652F\u6301 image input \u65F6\u542F\u7528\u3002", requiresModel: true, visual: true }
+    ]
+  }
+];
+function assistantActionsFor({ modelCapabilities = {}, source = {}, revision } = {}) {
+  const sourceId = typeof source.id === "string" ? source.id.trim() : "";
+  const sourceRevision = source.revision !== void 0 ? Number(source.revision) : void 0;
+  const expectedRevision = revision !== void 0 ? Number(revision) : sourceRevision;
+  const sourceReady = sourceId !== "" && Number.isSafeInteger(sourceRevision) && sourceRevision >= 1 && (expectedRevision === void 0 || expectedRevision === sourceRevision);
+  const modelReady = modelCapabilities.modelConfigured !== false;
+  return ASSISTANT_ACTION_GROUPS.map((group) => ({
+    id: group.id,
+    label: group.label,
+    actions: group.actions.map((action) => {
+      const visionUnavailable = action.visual === true && modelCapabilities.vision !== true;
+      const disabledReason = !sourceReady ? !sourceId ? "\u672A\u9009\u5B9A\u6765\u6E90\u5BF9\u8C61\uFF08\u9700\u6E90 ID \u53CA\u7248\u672C\uFF09" : "\u6765\u6E90\u7248\u672C\u5DF2\u53D8\u5316\uFF1A\u8BF7\u5237\u65B0\u540E\u518D\u9009\u52A8\u4F5C" : !modelReady ? "\u5F53\u524D\u672A\u914D\u7F6E\u53EF\u7528\u6A21\u578B" : visionUnavailable ? "\u5F53\u524D\u6A21\u578B\u4E0D\u652F\u6301\u89C6\u89C9\uFF08\u672A\u542F\u7528\u56FE\u7247\u8F93\u5165\uFF09\uFF1A\u4EC5\u672C\u52A8\u4F5C\u7981\u7528\uFF0C\u666E\u901A\u6587\u672C\u52A8\u4F5C\u4ECD\u53EF\u8FD0\u884C" : "";
+      return {
+        ...action,
+        sourceId,
+        sourceRevision,
+        disabled: disabledReason !== "",
+        disabledReason,
+        requiresConfirm: true,
+        requiresSourceRevision: true
+      };
+    })
+  }));
+}
+function buildAssistantActionInput(actionId, { source = {}, params = {}, selection: selection2 } = {}) {
+  const action = ASSISTANT_ACTION_GROUPS.flatMap((group) => group.actions).find((row9) => row9.id === actionId);
+  if (!action) throw new Error("\u672A\u77E5 AI \u52A8\u4F5C\uFF1A" + String(actionId));
+  const sourceId = typeof source.id === "string" ? source.id.trim() : "";
+  const revision = Number(source.revision);
+  if (!sourceId || !Number.isSafeInteger(revision) || revision < 1) throw new Error("\u8BE5\u52A8\u4F5C\u9700\u8981\u5F53\u524D\u6E90 ID \u4E0E\u7248\u672C");
+  return {
+    actionId: action.id,
+    actionLabel: action.label,
+    kind: source.kind || "unknown",
+    source: { kind: source.kind || "unknown", id: sourceId, revision, title: source.title || "" },
+    params: params && typeof params === "object" && !Array.isArray(params) ? { ...params } : {},
+    ...selection2 && typeof selection2.text === "string" && selection2.text.trim() !== "" ? { selection: { text: selection2.text, start: selection2.start, end: selection2.end } } : {},
+    expectedRevision: revision,
+    previewOnly: true
+  };
+}
+function buildAssistantActionPrompt(input2) {
+  return [
+    "\u3010AI \u5FEB\u6377\u52A8\u4F5C\xB7" + input2.actionLabel + "\u3011\u53EA\u4EA7\u51FA\u5019\u9009\u7ED3\u679C\u4F9B\u9884\u89C8\uFF0C\u4E0D\u5F97\u76F4\u63A5\u5199\u5165\u6216\u8986\u76D6\u539F\u4EF6/\u6848\u4EF6\u4E8B\u5B9E\u3002",
+    "\u6765\u6E90\uFF1A" + JSON.stringify(input2.source) + "\uFF08\u4EC5\u672C\u6B21\u9009\u5B9A\u7248\u672C r" + input2.expectedRevision + "\uFF09",
+    input2.selection ? "\u9009\u533A\uFF1A" + JSON.stringify(input2.selection) : "",
+    "\u53C2\u6570\uFF08\u53EF\u6539\uFF09\uFF1A" + JSON.stringify(input2.params),
+    "\u7ED3\u679C\u5148\u56DE\u9884\u89C8\u5361\uFF0C\u7528\u6237\u70B9\u300C\u5E94\u7528\u300D\u540E\u624D\u8C03\u7528\u73B0\u6709 owner CRUD/Word \u4FEE\u8BA2/\u73B0\u4EE3 docs \u7248\u672C\uFF1B\u7248\u672C\u51B2\u7A81\u5FC5\u987B\u62D2\u7EDD\u8986\u7A3F\u3002"
+  ].filter(Boolean).join("\n");
+}
+function assistantPreviewOf({ input: input2, reply, candidateField, candidateText } = {}) {
+  if (!input2 || !input2.source) throw new Error("\u7F3A\u5C11\u52A8\u4F5C\u8F93\u5165");
+  const parsed = reply && typeof reply === "object" ? reply : {};
+  const candidate2 = candidateField && typeof candidateField === "object" && !Array.isArray(candidateField) ? candidateField : parsed.candidate && typeof parsed.candidate === "object" && !Array.isArray(parsed.candidate) ? parsed.candidate : null;
+  return {
+    status: "draft",
+    applied: false,
+    actionId: input2.actionId,
+    kind: input2.source.kind,
+    sourceId: input2.source.id,
+    revision: input2.expectedRevision,
+    params: input2.params,
+    candidate: candidate2,
+    text: typeof candidateText === "string" ? candidateText : typeof parsed.text === "string" ? parsed.text : "",
+    raw: reply ?? null,
+    requiresExplicitApply: true
+  };
+}
+function canApplyAssistantPreview(preview, { userConfirmed = false, currentSource, currentRevision } = {}) {
+  if (!preview || preview.status !== "draft" || preview.applied === true) {
+    return { ok: false, code: "preview_required", error: "\u9700\u8981\u5148\u6709\u672A\u5E94\u7528\u7684 AI \u7ED3\u679C\u9884\u89C8\u5361" };
+  }
+  if (userConfirmed !== true) return { ok: false, code: "explicit_confirmation_required", error: "\u63A5\u53D7/\u5E94\u7528\u5FC5\u987B\u7531\u7528\u6237\u70B9\u51FB\u786E\u8BA4" };
+  if (!currentSource || currentSource.id !== preview.sourceId) {
+    return { ok: false, code: "source_mismatch", error: "\u6765\u6E90\u5DF2\u5207\u6362\uFF1AA \u7684\u65E7\u56DE\u590D\u4E0D\u80FD\u5E94\u7528\u5230\u5F53\u524D\u5BF9\u8C61" };
+  }
+  if (Number(currentRevision) !== Number(preview.revision)) {
+    return { ok: false, code: "revision_conflict", error: "\u7248\u672C\u51B2\u7A81\uFF1A\u9884\u89C8\u57FA\u4E8E r" + preview.revision + "\uFF0C\u5F53\u524D r" + currentRevision + "\uFF1B\u672A\u8986\u76D6\u5F53\u524D\u7A3F" };
+  }
+  return { ok: true };
+}
+
 // plugins/dsh-engine/cases/client/layout-editor.js
 init_define_import_meta_env();
 var import_react15 = __toESM(require("react"), 1);
@@ -77445,6 +77555,160 @@ function SelectedMaterialsAnalysis({ caseId, caseNo, evidence, api: api2, busy }
     )
   );
 }
+function AssistantActionBar({ api: api2, onAskAgent, source, revision, modelCapabilities = {}, threadId, onApply }) {
+  const [open, setOpen] = useState20(false);
+  const [actionId, setActionId] = useState20("");
+  const [params, setParams] = useState20("{}");
+  const [preview, setPreview] = useState20(null);
+  const [busy, setBusy] = useState20(false);
+  const [error, setError] = useState20("");
+  const [notice2, setNotice] = useState20("");
+  const groups = assistantActionsFor({ modelCapabilities, source, revision });
+  const action = groups.flatMap((group) => group.actions).find((row9) => row9.id === actionId) || null;
+  const chosen = (id2) => {
+    const found = groups.flatMap((group) => group.actions).find((row9) => row9.id === id2);
+    if (!found || found.disabled) {
+      setError(found ? found.disabledReason : "\u52A8\u4F5C\u4E0D\u53EF\u7528");
+      return;
+    }
+    setActionId(id2);
+    setParams("{}");
+    setPreview(null);
+    setError("");
+    setNotice("");
+  };
+  const send2 = async () => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      if (!action) throw new Error("\u5148\u9009\u62E9\u4E00\u4E2A AI \u52A8\u4F5C");
+      if (action.disabled) throw new Error(action.disabledReason);
+      if (typeof onAskAgent !== "function") throw new Error("\u4FA7\u4F1A\u8BDD\u901A\u9053\u672A\u63A5\u5165");
+      let parsed;
+      try {
+        parsed = params.trim() ? JSON.parse(params) : {};
+      } catch {
+        throw new Error("\u53C2\u6570\u4E0D\u662F\u5408\u6CD5 JSON\uFF08\u53EF\u4FEE\u6539\u6216\u53D6\u6D88\uFF09");
+      }
+      const input2 = buildAssistantActionInput(action.id, { source, params: parsed });
+      const prompt2 = buildAssistantActionPrompt(input2);
+      const reply = await onAskAgent(prompt2);
+      const candidate2 = reply && typeof reply === "object" ? reply : null;
+      setPreview(assistantPreviewOf({ input: input2, reply: candidate2, candidateText: candidate2 && typeof candidate2.text === "string" ? candidate2.text : "" }));
+      setNotice("AI \u7ED3\u679C\u5DF2\u5165\u9884\u89C8\u5361\uFF08\u5C1A\u672A\u5E94\u7528\uFF1B\u9700\u70B9\u300C\u5E94\u7528\u300D\u5199\u5165\uFF09");
+    } catch (failure) {
+      setError(failure.message || String(failure));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const apply = async () => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const verdict = canApplyAssistantPreview(preview, { userConfirmed: true, currentSource: source, currentRevision: revision });
+      if (!verdict.ok) throw new Error(verdict.error);
+      if (!onApply) throw new Error("\u5F53\u524D\u9875\u5C1A\u672A\u63A5\u5165 owner CRUD \u5E94\u7528\u5165\u53E3");
+      const result = await onApply(preview);
+      setPreview((current) => current ? { ...current, applied: true, status: "applied", applyResult: result ?? null } : current);
+      setNotice("\u5DF2\u5E94\u7528\u5230 owner CRUD/\u73B0\u7248\u672C\uFF08\u9884\u89C8\u5361\u6807\u8BB0\u5DF2\u5E94\u7528\uFF09");
+    } catch (failure) {
+      setError(failure.message || String(failure));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const interrupt = async () => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const request = window.jusciteRuntimeRequest || window.dsGui?.runtimeRequest;
+      if (!request) throw new Error("\u8FD0\u884C\u65F6\u8BF7\u6C42\u901A\u9053\u4E0D\u53EF\u7528");
+      if (!threadId) throw new Error("\u5F53\u524D\u6CA1\u6709\u6D3B\u52A8\u4F1A\u8BDD\u7EBF\u7A0B\uFF0C\u65E0\u6CD5\u4E2D\u65AD Pi \u56DE\u5408");
+      const detailResponse = await request("/v1/threads/" + encodeURIComponent(threadId), "GET");
+      const detail = JSON.parse(detailResponse.body || "{}");
+      const turnId = detail.runningTurnId || (Array.isArray(detail.pendingTurnIds) ? detail.pendingTurnIds[0] : "");
+      if (!turnId) throw new Error("\u5F53\u524D\u6CA1\u6709\u8FD0\u884C\u4E2D/\u6392\u961F\u4E2D\u7684 Pi \u56DE\u5408");
+      await request("/v1/threads/" + encodeURIComponent(threadId) + "/turns/" + encodeURIComponent(turnId) + "/interrupt", "POST", JSON.stringify({ reason: "user-stop" }));
+      setNotice("\u5DF2\u7528\u73B0\u771F\u5B9E Pi interrupt \u53D6\u6D88\u56DE\u5408 " + turnId + "\uFF08\u4E0D\u4FDD\u7559\u540E\u53F0\u5047\u6210\u529F\uFF09");
+    } catch (failure) {
+      setError(failure.message || String(failure));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return h20(
+    "section",
+    { "data-ai-actions": true, "aria-label": "AI \u52A8\u4F5C", style: { padding: 12, border: "1px solid var(--ds-border)", borderRadius: 6, margin: "12px 0" } },
+    h20(
+      "div",
+      { className: "nonlit-actions" },
+      h20("strong", null, "AI \u52A8\u4F5C"),
+      h20("button", { type: "button", style: control, "data-ai-actions-toggle": true, onClick: () => setOpen((value) => !value) }, open ? "\u6536\u8D77 AI \u52A8\u4F5C" : "AI \u52A8\u4F5C"),
+      h20("span", { className: "nonlit-muted" }, source && source.id ? "\u6765\u6E90 " + source.id + "@r" + source.revision : "\u672A\u9009\u5B9A\u6765\u6E90")
+    ),
+    open && h20(
+      "div",
+      { "data-ai-action-menu": true },
+      groups.map((group) => h20(
+        "div",
+        { key: group.id, "data-ai-action-group": group.id, style: { marginTop: 8 } },
+        h20("strong", null, group.label),
+        h20(
+          "div",
+          { className: "nonlit-actions" },
+          group.actions.map((row9) => h20(
+            "button",
+            { key: row9.id, type: "button", style: { ...control, opacity: row9.disabled ? 0.55 : 1 }, "data-ai-action": row9.id, "data-ai-action-disabled": row9.disabled ? "true" : "false", "aria-label": "AI \u52A8\u4F5C " + row9.label, disabled: busy || row9.disabled, title: row9.disabled ? row9.disabledReason : row9.description, onClick: () => chosen(row9.id) },
+            row9.label + (row9.disabled ? "\uFF08" + row9.disabledReason + "\uFF09" : "")
+          ))
+        )
+      )),
+      action && h20(
+        "form",
+        { "data-ai-param-form": action.id, style: { marginTop: 10, display: "grid", gap: 8 }, onSubmit: (event) => {
+          event.preventDefault();
+          send2();
+        } },
+        h20("p", null, action.label + " \xB7 \u6765\u6E90 " + action.sourceId + "@r" + action.sourceRevision + "\uFF08\u4EC5\u672C\u6B21\u9009\u5B9A\u7248\u672C\uFF09"),
+        h20("p", { className: "nonlit-muted" }, action.description),
+        h20("textarea", { rows: 2, "aria-label": "AI \u52A8\u4F5C\u53C2\u6570 JSON\uFF08\u53EF\u6539\uFF09", value: params, style: { width: "100%", font: "inherit" }, onChange: (event) => setParams(event.target.value) }),
+        h20(
+          "div",
+          { className: "nonlit-actions" },
+          h20("button", { type: "submit", style: primaryControl, disabled: busy, "data-ai-send": action.id }, "\u751F\u6210\u9884\u89C8\uFF08\u4E0D\u6539\u539F\u7A3F\uFF09"),
+          h20("button", { type: "button", style: control, disabled: busy, "data-ai-param-cancel": true, onClick: () => {
+            setActionId("");
+            setPreview(null);
+            setError("");
+          } }, "\u53D6\u6D88\u53C2\u6570"),
+          h20("button", { type: "button", style: control, disabled: busy, "data-ai-interrupt": true, onClick: interrupt }, "\u53D6\u6D88\u8FDB\u884C\u4E2D Pi \u56DE\u5408")
+        )
+      ),
+      preview && h20(
+        "div",
+        { "data-ai-preview": true, "data-ai-preview-status": preview.status, style: { marginTop: 10, padding: 10, border: "1px solid var(--ds-border)", borderRadius: 6 } },
+        h20("strong", null, "AI \u7ED3\u679C\u9884\u89C8\u5361 \xB7 " + preview.actionId + " \xB7 \u6E90 " + preview.sourceId + "@r" + preview.revision + " \xB7 \u5C1A\u672A\u5199\u5165"),
+        preview.candidate && h20("pre", { style: { whiteSpace: "pre-wrap", maxHeight: 220, overflow: "auto" } }, JSON.stringify(preview.candidate, null, 2)),
+        preview.text && h20("p", { style: { whiteSpace: "pre-wrap" } }, preview.text),
+        h20(
+          "div",
+          { className: "nonlit-actions" },
+          h20("button", { type: "button", style: primaryControl, disabled: busy || preview.applied, "data-ai-apply": true, onClick: apply }, preview.applied ? "\u5DF2\u5E94\u7528" : "\u5E94\u7528\uFF08\u5199 owner CRUD/\u73B0\u7248\u672C\uFF09"),
+          h20("button", { type: "button", style: control, disabled: busy || preview.applied, "data-ai-preview-cancel": true, onClick: () => {
+            setPreview(null);
+            setNotice("\u5DF2\u53D6\u6D88\u5E94\u7528\uFF1A\u9884\u89C8\u8349\u7A3F\u672A\u5199\u5165");
+          } }, "\u53D6\u6D88\u5E94\u7528")
+        )
+      )
+    ),
+    error && h20("p", { role: "alert", style: { color: color.danger } }, error),
+    notice2 && h20("p", { role: "status" }, notice2)
+  );
+}
 function CaseApplication({ navigationTarget, onNavigateApplication, activeThreadId, onSelectThread, onAskAgent, pendingIntent, ackApplicationIntent, runApplicationIntent } = {}) {
   const [rows, setRows] = useState20([]), [procedures, setProcedures] = useState20({});
   const [query2, setQuery] = useState20(""), [status, setStatus] = useState20("");
@@ -77982,6 +78246,26 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
             )
           )
         ),
+        h20(AssistantActionBar, {
+          key: "case-ai-" + selected2.case.id,
+          api,
+          onAskAgent,
+          source: { kind: "case", id: selected2.case.id, revision: selected2.case.revision, title: selected2.case.title },
+          revision: selected2.case.revision,
+          modelCapabilities: { vision: false, modelConfigured: true },
+          threadId: activeThreadId,
+          onApply: async (preview) => {
+            if (preview.sourceId !== selected2.case.id) throw new Error("\u6765\u6E90\u5DF2\u5207\u6362\uFF0C\u672A\u5E94\u7528");
+            if (Number(preview.revision) !== Number(selected2.case.revision)) throw new Error("\u7248\u672C\u51B2\u7A81\uFF1A\u5F53\u524D r" + selected2.case.revision + "\uFF0C\u9884\u89C8\u57FA\u4E8E r" + preview.revision + "\uFF1B\u672A\u8986\u76D6");
+            const candidate2 = preview.candidate && typeof preview.candidate === "object" ? preview.candidate : {};
+            const text = typeof preview.text === "string" ? preview.text.trim() : "";
+            const notes = typeof candidate2.notes === "string" ? candidate2.notes : text ? (selected2.case.notes ? selected2.case.notes + "\n" : "") + text : null;
+            if (notes === null) throw new Error("\u9884\u89C8\u6CA1\u6709\u53EF\u5E94\u7528\u7684\u5B57\u6BB5\u5019\u9009\uFF08\u4EC5\u9884\u89C8\uFF0C\u672A\u5199\u5165\uFF09");
+            const saved = await caseRequest("/workbench/save", { ...selected2.case, notes, expectedRevision: preview.revision });
+            await open(selected2.case.id);
+            return saved;
+          }
+        }),
         h20(
           "section",
           { "aria-label": "\u540C\u6848\u52A8\u4F5C", "data-case-actions": true, style: { display: "flex", flexWrap: "wrap", gap: 8, margin: "10px 0 4px" } },

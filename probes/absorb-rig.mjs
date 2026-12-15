@@ -11,7 +11,7 @@ import {ApprovalGate} from '../runtime/dist/server/approval-gate.js'
 import {UserInputGate} from '../runtime/dist/server/user-input-gate.js'
 import {DshPluginHost} from '../runtime/dist/host/dsh/host.js'
 import {sendDshPluginResponse,sendJson} from '../runtime/dist/server/http-server.js'
-export async function absorbRig({prefix='abs-',plugins=[],domain='patent',toolOwner='juscite.bridge.juscite-patent',modelTextComplete,assertOutbound,keychain,extra=()=>false}={}){
+export async function absorbRig({prefix='abs-',plugins=[],domain='patent',toolOwner='juscite.bridge.juscite-patent',modelTextComplete,assertOutbound,keychain,turns,extra=()=>false}={}){
  const repo=resolve(dirname(fileURLToPath(import.meta.url)),'..')
  const dataRoot=process.env.JUSCITE_PROBE_DATA_ROOT||join(repo,'probes/out')
  mkdirSync(dataRoot,{recursive:true})
@@ -31,7 +31,9 @@ export async function absorbRig({prefix='abs-',plugins=[],domain='patent',toolOw
    symlinkSync(join(scratch,'staged'),stage,'junction')
  }
  const store=openStore(environment.JUSCITE_DATA_DIR),bus=new EventBus(store),names=[],policies=[];let host
- const makeHost=()=>new DshPluginHost({modelTextComplete,assertOutbound,keychain,dataDir:environment.JUSCITE_DATA_DIR,store,bus,gate:new ApprovalGate(store,bus),userInputGate:new UserInputGate(),approvalPolicy:'auto',registerToolNames:values=>names.push(...values),registerToolPolicies:values=>policies.push(...values)})
+ // P03-W06：可选 turns 注入（TurnManager 实例或 ({store,bus})=>TurnManager 工厂）；缺省旧行为不变。
+ const turnManager=typeof turns==='function'?turns({store,bus}):turns
+ const makeHost=()=>new DshPluginHost({modelTextComplete,assertOutbound,keychain,...(turnManager?{documentTurns:turnManager}:{}),dataDir:environment.JUSCITE_DATA_DIR,store,bus,gate:new ApprovalGate(store,bus),userInputGate:new UserInputGate(),approvalPolicy:'auto',registerToolNames:values=>names.push(...values),registerToolPolicies:values=>policies.push(...values)})
  host=makeHost();const server=createServer(async(req,res)=>{try{const url=new URL(req.url,'http://127.0.0.1');if(await extra(req,res,url,()=>host))return
  const route=host.connectionFetchResolve(url.pathname.replace('/v1/dsh/plugin-api',''));if(!route)return sendJson(res,404,{message:'synthetic route missing'});const chunks=[];for await(const chunk of req)chunks.push(chunk);const body=Buffer.concat(chunks);return sendDshPluginResponse(res,await route.fetch(new Request(url.href,{method:req.method,...(body.length?{body,headers:{'content-type':'application/json'}}:{})})))
  }catch(error){sendJson(res,error.status||500,{message:error.message})}})
@@ -60,5 +62,5 @@ export async function absorbRig({prefix='abs-',plugins=[],domain='patent',toolOw
  const request=async(path,body,d=domain)=>{const response=await fetch(base+'/v1/dsh/plugin-api/api/juscite-'+d+path,body===undefined?{}:{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});return{status:response.status,body:await response.json()}}
  const api=async(path,body,domain)=>{const value=await request(path,body,domain);assert.equal(value.status,200,JSON.stringify(value.body));return value.body}
  let calls=0;const tool=async(name,args,owner=toolOwner)=>{const id='patent-probe-'+(++calls);store.createThread({id,title:id,status:'idle',mode:'agent'});store.createTurn({id:'turn_'+id,thread_id:id,status:'running'});const declaration=host.moduleHost().toolsOf(owner).find(t=>t.name===name);assert.ok(declaration);return declaration.run(args,{threadId:id,turnId:'turn_'+id,callId:'call_'+id,mode:'agent'})}
- return{repo,root,base,server,store,names,policies,api,request,tool,get host(){return host},async reopen(){await host.disposeAllAsync();host=makeHost();await mount()},close}
+ return{repo,root,base,server,store,bus,turns:turnManager,names,policies,api,request,tool,get host(){return host},async reopen(){await host.disposeAllAsync();host=makeHost();await mount()},close}
 }

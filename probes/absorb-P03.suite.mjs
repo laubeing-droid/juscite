@@ -4098,3 +4098,666 @@ section('P03-W10', 'redline 卡交互、红线应用复核、条款沉淀、让�
     await rig.close();
   }
 });
+
+// ===== P03-W06：文档内 AI 会话与智能动作（每文书持久侧栏、分段对话、意图建议、三类 agent、快捷动作） =====
+section('P03-W06', '文档内 AI 会话与智能动作（每文书持久侧栏、分段对话、意图建议、三类 agent、快捷动作）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { createRequire } = await import('node:module');
+  const { readFileSync } = await import('node:fs');
+  const { join, dirname, resolve } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const { DatabaseSync } = await import('node:sqlite');
+  const { once } = await import('node:events');
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const JSZip = createRequire(join(repo, 'shell-source/package.json'))('jszip');
+  const { TurnManager } = await import('../runtime/dist/delegate/turn-manager.js');
+  const { DshPluginContext } = await import('../runtime/dist/host/dsh/context.js');
+  const { createDocumentChatHost } = await import('../runtime/dist/host/dsh/host.js');
+  const { createHttpServer } = await import('../runtime/dist/server/http-server.js');
+  const { ApprovalGate } = await import('../runtime/dist/server/approval-gate.js');
+  const { UserInputGate } = await import('../runtime/dist/server/user-input-gate.js');
+  const { assistantActionsFor, buildAssistantActionInput, buildAssistantActionPrompt, assistantPreviewOf, canApplyAssistantPreview } = await import('../plugins/dsh-engine/cases/client/ai-actions.js');
+  const { MAX_RECEIPT_BYTES } = await import('../plugins/dsh-engine/docs/docx-chat.js');
+  const { RESPONSE_MODELS, validateMatrixOutput, locateQuoteInText } = await import('../plugins/dsh-engine/docs/matrix.js');
+
+  const trackedIdsOf = read => (read.trackedChangeIds || []).map(row => typeof row === 'string' ? row : String(row.w_id ?? row.id ?? ''));
+  const modelCalls = [];
+  let matrixResponder = null;
+  const modelTextComplete = async input => {
+    modelCalls.push({ model: input.model, schema: input.responseSchema ? input.responseSchema.name : null, messageText: JSON.stringify(input.messages || []), hasSignal: Boolean(input.signal) });
+    if (!matrixResponder) throw new Error('unexpected_model_call');
+    return matrixResponder(input);
+  };
+  const asModelResult = (value, extra = {}) => ({
+    text: typeof value === 'string' ? value : JSON.stringify(value),
+    model: 'synthetic-w06-model', usage: { promptTokens: 10, completionTokens: 5, totalTokens: 15 }, durationMs: 1,
+    ...extra,
+  });
+
+  const delegateLog = [];
+  const delegate = {
+    name: 'synthetic-w06-document-delegate',
+    async execute(input) {
+      const entry = { turnId: input.turnId, threadId: input.threadId, prompt: input.prompt, toolPolicy: input.toolPolicy,
+        memoryPolicy: input.memoryPolicy, hasDocumentContext: Boolean(input.documentContext),
+        documentContext: input.documentContext ? { documentId: input.documentContext.documentId, revision: input.documentContext.revision, text: input.documentContext.text, contentComplete: input.documentContext.contentComplete } : null,
+        signal: input.signal };
+      delegateLog.push(entry);
+      if (String(input.prompt).includes('长时运行') || String(input.prompt).includes('取消')) {
+        await new Promise(resolve => {
+          if (input.signal.aborted) return resolve();
+          const done = () => resolve();
+          input.signal.addEventListener('abort', done, { once: true });
+          setTimeout(done, 2500).unref?.();
+        });
+        return;
+      }
+      if (input.signal.aborted) return;
+      const now = new Date().toISOString();
+      input.createItem({ id: 'item_' + input.turnId + '_reason', turnId: input.turnId, threadId: input.threadId, role: 'assistant', status: 'completed', createdAt: now, kind: 'assistant_reasoning', text: '可见推理摘要：按当轮快照 r' + (input.documentContext?.revision ?? '?') + ' 分析' });
+      input.createItem({ id: 'item_' + input.turnId + '_text', turnId: input.turnId, threadId: input.threadId, role: 'assistant', status: 'completed', createdAt: now, kind: 'assistant_text', text: '合成答复：' + String(input.documentContext?.text || '').split('\n')[0].slice(0, 24) });
+    },
+    async abort() {},
+  };
+  let turnsRef = null;
+  const rig = await absorbRig({
+    prefix: 'abs-p03-w06-',
+    plugins: ['cases', 'docs'],
+    domain: 'docs',
+    toolOwner: 'juscite.bridge.juscite-docs',
+    modelTextComplete,
+    turns: ({ store, bus }) => (turnsRef = new TurnManager(store, bus, delegate, 'auto')),
+  });
+  try {
+    assert.equal(MAX_RECEIPT_BYTES, 2 * 1024 * 1024, '回执专用车道常数=2MiB');
+    assert.deepEqual(Object.keys(RESPONSE_MODELS).sort(), ['extraction', 'refinement', 'suggestion'], 'response-schema 三 schema 常量齐全');
+    assert.ok(RESPONSE_MODELS.extraction.properties.financial_details.properties.contract_value.properties.amount.type === 'string', '提取金额为字符串 schema');
+
+    const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+    const xmlEsc = value => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const p = (text, style) => `<w:p>${style ? `<w:pPr><w:pStyle w:val="${style}"/></w:pPr>` : ''}<w:r><w:t xml:space="preserve">${xmlEsc(text)}</w:t></w:r></w:p>`;
+    const makeDocx = async ({ paragraphs, header = '合成合同页眉·保密', tableText = '', revisionParagraph = false }) => {
+      const zip = new JSZip();
+      let body = paragraphs.map(item => p(item.text, item.style)).join('');
+      if (revisionParagraph) {
+        body += `<w:p><w:r><w:t>既有审阅段落：</w:t></w:r><w:del w:id="900" w:author="既有审阅者" w:date="2026-12-01T00:00:00Z"><w:r><w:delText>旧条款</w:delText></w:r></w:del><w:ins w:id="901" w:author="既有审阅者" w:date="2026-12-01T00:00:00Z"><w:r><w:t>新条款</w:t></w:r></w:ins></w:p>`;
+      }
+      if (tableText) body += `<w:tbl><w:tr><w:tc>${p(tableText)}</w:tc></w:tr></w:tbl>`;
+      const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="${W}"><w:body>${body}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body></w:document>`;
+      const headerXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:hdr xmlns:w="${W}"><w:p><w:r><w:t>${xmlEsc(header)}</w:t></w:r></w:p></w:hdr>`;
+      const relNs = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+      zip.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/></Types>');
+      zip.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+      zip.file('word/_rels/document.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${relNs}/header" Target="header1.xml"/></Relationships>`);
+      zip.file('word/document.xml', documentXml);
+      zip.file('word/header1.xml', headerXml);
+      return zip.generateAsync({ type: 'nodebuffer' });
+    };
+
+    // ===== 1. 合成 DOCX 与分段投影（A0963）=====
+    const contractBytes = await makeDocx({
+      paragraphs: [
+        { text: '合成合同', style: 'Heading1' },
+        { text: '付款条款', style: 'Heading2' },
+        { text: '第一条 付款：甲方应在十日内支付 100 元，签约日期 2026-01-01，到期日 2027-01-01。' },
+        { text: '重复金额', style: 'Heading2' },
+        { text: '第二条 重复金额：乙方应在十日内支付 100 元。' },
+      ],
+      header: '合成合同页眉·保密', tableText: '表格条目：标的额壹佰万元', revisionParagraph: true,
+    });
+    const importedContract = await rig.api('/docx/import', { filename: '合同.md.docx', contentBase64: contractBytes.toString('base64') });
+    const contractId = importedContract.document.id;
+    let contractRev = importedContract.revision;
+    const contractOriginalBase64 = contractBytes.toString('base64');
+    const sectionsRes = await rig.api('/docx/sections?documentId=' + encodeURIComponent(contractId));
+    assert.equal(sectionsRes.ok, true, '分段投影返回 ok');
+    assert.equal(sectionsRes.revision, contractRev, '分段投影带来源版本');
+    assert.ok(sectionsRes.sections.length >= 3, '含标题的合成合同生成多段投影');
+    assert.ok(sectionsRes.sections.some(row => row.title === '付款条款' && row.kind === 'heading'), '标题级分段键/排序保留（付款条款 heading）');
+    assert.ok(sectionsRes.sections.some(row => String(row.text).includes('表格条目：标的额壹佰万元')), '表格段落仍在投影中（不丢对象）');
+    assert.ok(sectionsRes.sections.every(row => Number.isInteger(row.anchor.paragraphIndex) && row.anchor.revision === contractRev), '每段 anchor 存段落 index+revision');
+    const openAfterSections = await rig.api('/docx/open?documentId=' + encodeURIComponent(contractId));
+    assert.equal(openAfterSections.contentBase64, contractOriginalBase64, '生成章节投影后导出 DOCX 字节对象仍在（逐字节相同）');
+    const targetSection = sectionsRes.sections.find(row => row.title === '付款条款');
+    const sectionTarget = await rig.api('/docx/sections?documentId=' + encodeURIComponent(contractId) + '&seq=' + targetSection.seq);
+    assert.equal(sectionTarget.ok, true, 'sectionTarget 返回该段原件定位');
+    assert.equal(sectionTarget.target.mode, 'docx_edit', 'sectionTarget 指向 docx_edit 原件修改而非 Markdown 替换');
+    assert.ok(sectionTarget.quote.includes('甲方应在十日内支付 100 元'), 'sectionTarget 给出该段原文 quote');
+    assert.equal(sectionTarget.anchor.paragraphIndex, targetSection.anchor.paragraphIndex, 'sectionTarget 段落位置不串段');
+    const editBySection = await rig.tool('docx_edit', {
+      document_id: contractId, expected_revision: sectionTarget.baseRevision, author: 'Juscite Agent',
+      edits: [{ find: '甲方应在十日内支付 100 元', replace: '甲方应在十五日内支付 100 元', reason: '按分段原件目标修改' }],
+    });
+    assert.equal(editBySection.status, 'applied', '按 sectionTarget 走 docx_edit 写入原件');
+    assert.equal(editBySection.revision, contractRev + 1, '分段原件修改升版');
+    const oldContractRev = contractRev;
+    contractRev = editBySection.revision;
+    const readAfterSectionEdit = await rig.tool('docx_read', { document_id: contractId });
+    assert.ok(readAfterSectionEdit.editableCoordinates.join('\n').includes('甲方应在十五日内支付 100 元'), '改章节后原件文本变为新文本');
+    assert.ok(readAfterSectionEdit.trackedChangeIds.length >= 1, '改动落在原件原生修订（trackedChangeIds 非空）');
+    const staleSections = await rig.request('/docx/sections?documentId=' + encodeURIComponent(contractId) + '&seq=' + targetSection.seq + '&expectedRevision=' + oldContractRev);
+    assert.equal(staleSections.status, 409, '旧分段基线写入/定位 CAS 冲突返回 409');
+    assert.ok(String(staleSections.body.error || '').includes('基线已过期'), '旧分段基线冲突具名可见');
+    await assert.rejects(() => rig.tool('docx_edit', { document_id: contractId, expected_revision: oldContractRev, edits: [{ find: '甲方', replace: '丙方' }] }), /已升版|新版本|基线/, '旧分段基线再写被 docx_edit 拒绝');
+    assert.equal((await rig.api('/docx/open?documentId=' + encodeURIComponent(contractId))).revision, contractRev, 'CAS 冲突未改动版本');
+    // 接受刚才的原生修订，回到干净基线供后续矩阵确认（保留既有 900/901 未决修订不动）
+    const contractNewIds = trackedIdsOf(await rig.tool('docx_read', { document_id: contractId })).filter(id => !['900', '901'].includes(id));
+    assert.ok(contractNewIds.length >= 1, '分段原件修改产生新原生修订编号');
+    const acceptSectionEdit = await rig.api('/docx/decide', { document_id: contractId, expected_revision: contractRev, action: 'accept', change_ids: contractNewIds });
+    contractRev = acceptSectionEdit.revision;
+    assert.ok((await rig.tool('docx_read', { document_id: contractId })).editableCoordinates.join('\n').includes('甲方应在十五日内支付 100 元'), '接受修订后原件保留新文本');
+
+    // ===== 2. 两文书各自持久侧栏对话（A1000/A0963）=====
+    const aBytes = await makeDocx({ paragraphs: [{ text: '同名文书', style: 'Heading1' }, { text: 'A 文书正文：甲方应在十日内支付 100 元。' }], header: 'A 页眉' });
+    const bBytes = await makeDocx({ paragraphs: [{ text: '同名文书', style: 'Heading1' }, { text: 'B 文书正文：乙方应在三十日内交付标的物。' }], header: 'B 页眉' });
+    const docA = (await rig.api('/docx/import', { filename: '同名文书.docx', contentBase64: aBytes.toString('base64') })).document;
+    const docB = (await rig.api('/docx/import', { filename: '同名文书.docx', contentBase64: bBytes.toString('base64') })).document;
+    assert.equal(docA.title, docB.title, 'A/B 为同名文书');
+    assert.notEqual(docA.id, docB.id, '同名文书 ID 不同');
+    let revA = 1, revB = 1;
+    const threadA = await rig.api('/docx/chat/thread?documentId=' + encodeURIComponent(docA.id));
+    const threadB = await rig.api('/docx/chat/thread?documentId=' + encodeURIComponent(docB.id));
+    assert.equal(threadA.ok, true, 'A 文书开启专属线程');
+    assert.equal(threadB.ok, true, 'B 文书开启专属线程');
+    assert.notEqual(threadA.threadId, threadB.threadId, '两份文书线程独立（不共用普通聊天线程）');
+    assert.ok(threadA.threadId && !threadA.threadId.startsWith(docA.id), '线程 ID 由宿主生成，不是编辑器文件名/文书 ID');
+    const waitChatTurn = async (documentId, turnId, ms = 6000) => {
+      const deadline = Date.now() + ms;
+      for (;;) {
+        const state = await rig.api('/docx/chat/state?documentId=' + encodeURIComponent(documentId));
+        const turn = (state.turns || []).find(row => row.id === turnId);
+        if (turn && !['running', 'queued'].includes(turn.status)) return { state, turn };
+        if (Date.now() > deadline) throw new Error('chat turn timeout: ' + turnId + ' ' + JSON.stringify(turn));
+        await new Promise(resolve => setTimeout(resolve, 25));
+      }
+    };
+    const askA1 = await rig.api('/docx/chat/ask', { documentId: docA.id, revision: revA, question: 'A文书第一问：首条金额是多少？' });
+    assert.equal(askA1.ok, true, 'A 提问受理');
+    const chatA1 = await waitChatTurn(docA.id, askA1.turnId);
+    assert.equal(chatA1.turn.status, 'completed', 'A 问答回合完成');
+    const callA1 = delegateLog.find(entry => entry.turnId === askA1.turnId);
+    assert.ok(callA1, '宿主文档回合走真实 TurnManager/delegate 执行');
+    assert.equal(callA1.toolPolicy, 'none', '文档回合无工具（toolPolicy=none）');
+    assert.equal(callA1.memoryPolicy, 'none', '文档回合无记忆（memoryPolicy=none）');
+    assert.equal(callA1.hasDocumentContext, true, '文档回合带当轮快照');
+    assert.equal(callA1.documentContext.documentId, docA.id, '快照绑定当前文书 ID');
+    assert.equal(callA1.documentContext.revision, revA, '快照绑定当前文书 revision');
+    assert.ok(callA1.documentContext.text.includes('A 文书正文'), 'A 快照为 A 文书正文');
+    assert.ok(!callA1.documentContext.text.includes('B 文书正文'), 'A 快照不含 B 文书内容');
+    const reqItemA1 = chatA1.turn.items.find(item => item.kind === 'user_message');
+    assert.equal(reqItemA1.text, 'A文书第一问：首条金额是多少？', '侧栏历史只留原提问，不把整稿快照塞进消息');
+    assert.ok(chatA1.turn.items.some(item => item.kind === 'assistant_text' && item.text.includes('合成答复')), '问答助手正文持久');
+    assert.ok(chatA1.turn.items.some(item => item.kind === 'assistant_reasoning' && item.text.includes('可见推理摘要')), '可见推理摘要持久');
+    const askB1 = await rig.api('/docx/chat/ask', { documentId: docB.id, revision: revB, question: 'B文书第一问：交付期限？' });
+    const chatB1 = await waitChatTurn(docB.id, askB1.turnId);
+    assert.equal(chatB1.turn.status, 'completed', 'B 问答回合完成');
+    const callB1 = delegateLog.find(entry => entry.turnId === askB1.turnId);
+    assert.ok(callB1.documentContext.text.includes('B 文书正文') && !callB1.documentContext.text.includes('A 文书正文'), 'B 快照只含 B 文书内容');
+    const stateAafterB = await rig.api('/docx/chat/state?documentId=' + encodeURIComponent(docA.id));
+    const stateBafterA = await rig.api('/docx/chat/state?documentId=' + encodeURIComponent(docB.id));
+    assert.equal(stateAafterB.turns.length, 1, 'B 提问不写入 A 的线程（普通聊天不混列）');
+    assert.equal(stateBafterA.turns.length, 1, 'B 线程只有自己的回合');
+    assert.ok(!stateBafterA.turns[0].items.some(item => String(item.text || '').includes('A文书')), 'A 问答不出现在 B 线程');
+    const askA2 = await rig.api('/docx/chat/ask', { documentId: docA.id, revision: revA, question: 'A文书第二问：是否已到期？' });
+    await waitChatTurn(docA.id, askA2.turnId);
+    // 修订理由与人工决议：A 文书原生修订 + 拒绝决定（持久在 docx_changes）
+    const editA = await rig.tool('docx_edit', { document_id: docA.id, expected_revision: revA, author: 'Juscite Agent', edits: [{ find: '十日内', replace: '二十日内', reason: 'A 期限修订' }] });
+    revA = editA.revision;
+    assert.equal(editA.status, 'applied', 'A 文书修订应用');
+    const trackedForA = await rig.tool('docx_read', { document_id: docA.id });
+    assert.ok(trackedForA.trackedChangeIds.length >= 1, 'A 文书产生原生修订编号');
+    const decideA = await rig.api('/docx/decide', { document_id: docA.id, expected_revision: revA, action: 'reject', change_ids: trackedIdsOf(trackedForA) });
+    revA = decideA.revision;
+    assert.equal(decideA.ok, true, 'A 人工拒绝决定持久');
+    // 重启（插件重新挂载）后：绑定线程/问答/推理摘要/修订理由/人工决议保留
+    const threadIdABefore = threadA.threadId;
+    await rig.reopen();
+    const stateAAfterRestart = await rig.api('/docx/chat/state?documentId=' + encodeURIComponent(docA.id));
+    assert.equal(stateAAfterRestart.threadId, threadIdABefore, '重启后 A 绑定线程保持同一 ID');
+    assert.equal(stateAAfterRestart.turns.length, 2, '重启后 A 两轮问答完整保留');
+    assert.ok(stateAAfterRestart.turns.flatMap(turn => turn.items).some(item => item.kind === 'assistant_reasoning' && item.text.includes('可见推理摘要')), '重启后可见推理摘要保留');
+    const rejectedRows = stateAAfterRestart.changes.filter(row => row.status === 'rejected');
+    assert.ok(rejectedRows.length >= 1 && rejectedRows.some(row => String(row.reason || '').includes('拒绝')), '重启后人工决议与修订理由保留（rejected 行）');
+    assert.ok(stateAAfterRestart.changes.some(row => row.author === 'Juscite Agent' && String(row.reason || '').includes('A 期限修订') && row.status === 'rejected'), '重启后 AI 修订理由记录保留');
+    const stateBAfterRestart = await rig.api('/docx/chat/state?documentId=' + encodeURIComponent(docB.id));
+    assert.equal(stateBAfterRestart.turns.length, 1, '重启后 B 线程仍只有自己一轮');
+    assert.equal((await rig.api('/docx/open?documentId=' + encodeURIComponent(docB.id))).revision, revB, 'A 旧回复/修订不修改 B 文书版本');
+    assert.equal((await rig.api('/docx/open?documentId=' + encodeURIComponent(docB.id))).contentBase64, bBytes.toString('base64'), 'B 原件字节未被 A 操作改动');
+    const askA3 = await rig.api('/docx/chat/ask', { documentId: docA.id, revision: revA, question: '重启后第三问' });
+    const chatA3 = await waitChatTurn(docA.id, askA3.turnId);
+    assert.equal(chatA3.state.threadId, threadIdABefore, '重启后再问复用同一绑定线程');
+    assert.equal(chatA3.state.turns.length, 3, '重启后问答继续累积');
+
+    // 清空对话：只清线程消息/回合，文档正文/版本/分段不变；清理后可再次打开提问保持当前 docId/revision
+    const sectionsBeforeClear = await rig.api('/docx/sections?documentId=' + encodeURIComponent(docA.id));
+    const openABeforeClear = await rig.api('/docx/open?documentId=' + encodeURIComponent(docA.id));
+    const clearA = await rig.api('/docx/chat/clear', { documentId: docA.id });
+    assert.equal(clearA.ok, true, '清空文书对话返回 ok');
+    assert.ok(clearA.cleared >= 3, '清空只清该线程回合（cleared 计数可见）');
+    const stateAaClear = await rig.api('/docx/chat/state?documentId=' + encodeURIComponent(docA.id));
+    assert.equal(stateAaClear.turns.length, 0, '清空后线程消息/回合为空');
+    assert.equal(stateAaClear.revision, revA, '清空对话不改文书版本数');
+    assert.equal(stateAaClear.threadId, threadIdABefore, '清空后仍绑定同一文书线程');
+    const openAAfterClear = await rig.api('/docx/open?documentId=' + encodeURIComponent(docA.id));
+    assert.equal(openAAfterClear.contentBase64, openABeforeClear.contentBase64, '清空对话不改原文/已保存字节');
+    const sectionsAfterClear = await rig.api('/docx/sections?documentId=' + encodeURIComponent(docA.id));
+    assert.equal(sectionsAfterClear.sections.length, sectionsBeforeClear.sections.length, '清空对话绝不删除 sections 投影');
+    const askAClean = await rig.api('/docx/chat/ask', { documentId: docA.id, revision: revA, question: '清理后重开问答' });
+    const chatAClean = await waitChatTurn(docA.id, askAClean.turnId);
+    assert.equal(chatAClean.state.threadId, threadIdABefore, '清理对话后可再次按文书打开同一 Agent 线程');
+    assert.equal(chatAClean.state.revision, revA, '清理对话后保持当前 docId/revision');
+
+    // 取消：进行中意图/会话回合真实中断，无背景产出后假成功；保原件与原提问
+    const askCancel = await rig.api('/docx/chat/ask', { documentId: docA.id, revision: revA, question: '长时运行取消测试' });
+    const cancelEntry = { ...askCancel };
+    const cancelRes = await rig.api('/docx/chat/cancel', { documentId: docA.id, turnId: cancelEntry.turnId });
+    assert.equal(cancelRes.ok, true, '取消进行中文书回合返回 ok');
+    assert.equal(cancelRes.cancelled, true, '取消标记 cancelled');
+    const cancelledState = await waitChatTurn(docA.id, cancelEntry.turnId);
+    assert.equal(cancelledState.turn.status, 'aborted', '取消后回合终态 aborted（无假成功）');
+    const cancelLog = delegateLog.find(entry => entry.turnId === cancelEntry.turnId);
+    assert.ok(cancelLog && cancelLog.signal.aborted, '取消真实中止 delegate/turn 信号（无背景继续）');
+    assert.ok(cancelledState.turn.items.some(item => item.kind === 'user_message' && item.text === '长时运行取消测试'), '取消保原提问');
+    assert.ok(!cancelledState.turn.items.some(item => item.kind === 'assistant_text'), '取消后无背景 assistant 产出混入');
+    assert.equal((await rig.api('/docx/open?documentId=' + encodeURIComponent(docA.id))).revision, revA, '取消保文书原件版本');
+
+    // ===== 3. 2MiB 专用回执车道与回合↔编辑绑定（A1000）=====
+    const latestATurn = chatAClean.turn.id;
+    const openCall1 = await rig.api('/docx/chat/call/open', { documentId: docA.id, turnId: latestATurn, expectedRevision: revA });
+    assert.equal(openCall1.ok, true, '未决回执绑定打开（文书/回合/基线 revision）');
+    const receipt1 = await rig.api('/docx/chat/receipt', { documentId: docA.id, turnId: latestATurn, callId: openCall1.callId, status: 'ok', edits: [{ find: '十日内', replace: '十二日内', reason: 'AI 回执修订' }] });
+    assert.equal(receipt1.ok, true, '回执写入成功');
+    assert.equal(receipt1.duplicate, false, '首次回执非重复');
+    assert.equal(receipt1.applied, true, '回执经 docx_edit 应用原生修订');
+    revA = receipt1.revision;
+    const stateAReceipt = await rig.api('/docx/chat/state?documentId=' + encodeURIComponent(docA.id));
+    const boundChange = stateAReceipt.changes.find(row => row.callId === openCall1.callId);
+    assert.ok(boundChange && boundChange.turnId === latestATurn, '修订事件绑定回合与回执 callId（回合到编辑薄绑定）');
+    assert.ok(String(boundChange.reason || '').includes('AI 回执修订'), '修订理由持久落 docx_changes');
+    const changesCountAfterReceipt1 = stateAReceipt.changes.length;
+    const openAReceipt = await rig.api('/docx/open?documentId=' + encodeURIComponent(docA.id));
+    const replay1 = await rig.api('/docx/chat/receipt', { documentId: docA.id, turnId: latestATurn, callId: openCall1.callId, status: 'ok', edits: [{ find: '十日内', replace: '十二日内', reason: 'AI 回执修订' }] });
+    assert.equal(replay1.ok, true, '重放回执返回 ok');
+    assert.equal(replay1.duplicate, true, '重放回执标记 duplicate');
+    assert.equal((await rig.api('/docx/open?documentId=' + encodeURIComponent(docA.id))).revision, revA, '重放回执不重复升版');
+    assert.equal((await rig.api('/docx/open?documentId=' + encodeURIComponent(docA.id))).contentBase64, openAReceipt.contentBase64, '重放回执不重复落修订（字节不变）');
+    assert.equal((await rig.api('/docx/chat/state?documentId=' + encodeURIComponent(docA.id))).changes.length, changesCountAfterReceipt1, '重放回执不新增修订事件');
+    // 未知/异主体统一 404 且不可写
+    const unknownReceipt = await rig.request('/docx/chat/receipt', { documentId: docA.id, turnId: latestATurn, callId: 'call_unknown', status: 'ok' });
+    assert.equal(unknownReceipt.status, 404, '未知回执统一 404');
+    assert.equal(unknownReceipt.body.code, 'receipt_not_found', '未知回执具名 receipt_not_found');
+    const foreignReceipt = await rig.request('/docx/chat/receipt', { documentId: docB.id, turnId: latestATurn, callId: openCall1.callId, status: 'ok', edits: [{ find: 'B 文书正文', replace: 'X' }] });
+    assert.equal(foreignReceipt.status, 404, '异主体回执（文档不匹配）统一 404');
+    assert.equal((await rig.api('/docx/open?documentId=' + encodeURIComponent(docB.id))).revision, revB, '异主体回执不改 B');
+    const wrongTurnReceipt = await rig.request('/docx/chat/receipt', { documentId: docA.id, turnId: 'turn_wrong', callId: openCall1.callId, status: 'ok' });
+    assert.equal(wrongTurnReceipt.status, 404, '异回合回执统一 404');
+    // 2MiB 回执超限：具名 413，不写入，未放宽通用请求限制
+    const hugeReceipt = { documentId: docA.id, turnId: latestATurn, callId: openCall1.callId, status: 'ok', padding: 'x'.repeat(2 * 1024 * 1024 + 256) };
+    const tooLarge = await rig.request('/docx/chat/receipt', hugeReceipt);
+    assert.equal(tooLarge.status, 413, '2MiB 回执超限返回 413');
+    assert.equal(tooLarge.body.code, 'receipt_too_large', '2MiB 回执超限具名拒绝');
+    assert.equal((await rig.api('/docx/open?documentId=' + encodeURIComponent(docA.id))).revision, revA, '超限回执不写入不改版本');
+    const httpServerSource = readFileSync(join(repo, 'runtime/src/server/http-server.ts'), 'utf8');
+    assert.ok(httpServerSource.includes('maxBytes: 8 * 1024 * 1024') && httpServerSource.includes('readJsonBody(req)'), '通用请求限额保持原样（8MiB 窄档/64MiB 原核未被放宽）');
+    // 过期 revision 的建议应用被 409 拒绝
+    const openCall2 = await rig.api('/docx/chat/call/open', { documentId: docA.id, turnId: latestATurn, expectedRevision: revA });
+    const editA2 = await rig.tool('docx_edit', { document_id: docA.id, expected_revision: revA, author: 'Juscite Agent', edits: [{ find: 'A 文书正文', replace: 'A 文书正文·升版', reason: '先升版' }] });
+    assert.equal(editA2.status, 'applied', '冲突测试前先产生新版本');
+    revA = editA2.revision;
+    const staleReceipt = await rig.request('/docx/chat/receipt', { documentId: docA.id, turnId: latestATurn, callId: openCall2.callId, status: 'ok', edits: [{ find: '十二日内', replace: '十四日内', reason: '过期应用' }] });
+    assert.equal(staleReceipt.status, 409, '过期 revision 的建议应用被 409 拒绝');
+    assert.equal((await rig.api('/docx/open?documentId=' + encodeURIComponent(docA.id))).revision, revA, '409 拒绝后版本未被覆盖');
+    // 过期 call 统一 404（隔离库把 expires_at 置为过去，模拟过期）
+    const openCall3 = await rig.api('/docx/chat/call/open', { documentId: docA.id, turnId: latestATurn, expectedRevision: revA });
+    const docsDb = new DatabaseSync(join(rig.root, 'docs.db'));
+    try { docsDb.prepare("UPDATE docx_receipt_calls SET expires_at='2000-01-01T00:00:00.000Z' WHERE call_id=?").run(openCall3.callId); }
+    finally { docsDb.close(); }
+    const expiredReceipt = await rig.request('/docx/chat/receipt', { documentId: docA.id, turnId: latestATurn, callId: openCall3.callId, status: 'ok', edits: [{ find: '十三日内', replace: '十五日内' }] });
+    assert.equal(expiredReceipt.status, 404, '过期回执统一 404');
+    assert.equal((await rig.api('/docx/open?documentId=' + encodeURIComponent(docA.id))).revision, revA, '过期回执不可写');
+
+    // ===== 4. 宿主独占入口、非 docs 插件隔离与普通会话/队列不受影响（改口 2026-12-14）=====
+    const makeFace = pluginId => new DshPluginContext({
+      pluginId, inject: ['modelText'], bus: rig.bus,
+      services: {
+        modelTextComplete,
+        modelTextDocument: { createThread: async () => ({ ok: true, threadId: 'x' }), read: async () => ({ ok: true, threadId: 'x', documentId: 'd', status: 'idle', turns: [] }), turn: async () => ({ ok: true, turnId: 't' }), interrupt: async () => ({ ok: true }), clear: async () => ({ ok: true, cleared: 0 }) },
+      },
+      collectDisposer() {}, registerWaterfall() { return () => {}; }, registerCommand() { return () => {}; }, audit() {},
+    }).face;
+    const docsFace = makeFace('juscite.bridge.juscite-docs');
+    const casesFace = makeFace('juscite.bridge.juscite-cases');
+    assert.equal(typeof docsFace.modelText.document?.createThread, 'function', 'docs 插件可获得 ctx.modelText.document 宿主回调');
+    assert.equal(casesFace.modelText.document, undefined, '非 docs 插件不能取得 document 回调');
+    const hostDoc = createDocumentChatHost({ store: rig.store, turns: turnsRef });
+    const createdHostThread = await hostDoc.createThread({ documentId: 'synthetic-host-doc', threadId: 'thread_attacker_supplied' });
+    assert.notEqual(createdHostThread.threadId, 'thread_attacker_supplied', '宿主生成线程 ID 不受外部指定线程 ID 影响');
+    assert.equal(rig.store.getThread('thread_attacker_supplied'), undefined, '外部指定线程 ID 未被创建/授权');
+    assert.equal(rig.store.getThread(createdHostThread.threadId).scope, 'document', '宿主写入文书专属 scope');
+    assert.equal(rig.store.getThread(createdHostThread.threadId).document_id, 'synthetic-host-doc', '宿主按 documentId 授权绑定');
+    await assert.rejects(() => hostDoc.read({ documentId: 'other-doc', threadId: createdHostThread.threadId }), /document_thread_forbidden|绑定/, '跨文书 ID 读取绑定线程被拒绝');
+    await assert.rejects(() => hostDoc.turn({ documentId: 'other-doc', threadId: createdHostThread.threadId, prompt: 'x' }), /document_thread_forbidden|绑定/, '跨文书 ID 驱动绑定线程被拒绝');
+    await assert.rejects(() => hostDoc.createThread({ documentId: '' }), /documentId/, 'createThread 需要真实 documentId');
+    assert.throws(() => turnsRef.startTurn(createdHostThread.threadId, { prompt: 'queue test' }, { queue: true }), /document_turn_no_queue|拒绝隐式排队/, '文书专属会话拒绝隐式排队');
+    assert.throws(() => turnsRef.startTurn(createdHostThread.threadId, { prompt: 'tool test', toolPolicy: { allow: ['docx_read'] } }), /document_turn_tools_forbidden/, '文书专属回合禁止工具白名单');
+    assert.ok(!rig.store.listThreads(200).some(thread => thread.id === createdHostThread.threadId || thread.id === threadA.threadId), 'Store 通用列表默认隔离文书线程');
+    // 普通 HTTP 面隔离 + 普通回合/队列不受影响
+    const token = 'synthetic-w06-bearer-token';
+    const http = createHttpServer({
+      config: { host: '127.0.0.1', port: 0, dataDir: rig.root, insecure: false, token, approvalPolicy: 'auto', startedAt: new Date() },
+      store: rig.store, bus: rig.bus, turns: turnsRef, servedModel: 'synthetic-w06-model',
+      gate: new ApprovalGate(rig.store, rig.bus), userInputGate: new UserInputGate(),
+      dshPluginApi: {
+        connectionResolve: path => rig.host.connectionFetchResolve(path),
+        requestRejection: headers => rig.host.connectionRequestRejection(headers),
+        webServerResolve: (method, path) => rig.host.webServerResolve(method, path),
+      },
+    });
+    http.listen(0, '127.0.0.1');
+    await once(http, 'listening');
+    try {
+      const base = 'http://127.0.0.1:' + http.address().port;
+      const auth = { authorization: 'Bearer ' + token, 'content-type': 'application/json' };
+      const listed = await fetch(base + '/v1/threads', { headers: auth });
+      assert.equal(listed.status, 200, '通用线程列表可用');
+      const listedBody = await listed.json();
+      assert.ok(!listedBody.threads.some(thread => thread.id === threadA.threadId || thread.id === threadB.threadId), '通用 HTTP 线程列表默认隔离文书线程');
+      const createOrd = await fetch(base + '/v1/threads', { method: 'POST', headers: auth, body: JSON.stringify({ title: '普通聊天' }) });
+      assert.equal(createOrd.status, 200, '普通线程创建不受影响');
+      const ordinary = await createOrd.json();
+      const listed2 = await (await fetch(base + '/v1/threads', { headers: auth })).json();
+      assert.ok(listed2.threads.some(thread => thread.id === ordinary.id), '普通线程正常出现在列表');
+      assert.ok(!listed2.threads.some(thread => thread.id === threadA.threadId), '文书线程仍不与普通聊天混列');
+      for (const [label, url, init] of [
+        ['GET 线程详情', '/v1/threads/' + encodeURIComponent(threadA.threadId), {}],
+        ['POST 回合', '/v1/threads/' + encodeURIComponent(threadA.threadId) + '/turns', { method: 'POST', body: JSON.stringify({ prompt: '越权' }) }],
+        ['PATCH 线程', '/v1/threads/' + encodeURIComponent(threadA.threadId), { method: 'PATCH', body: JSON.stringify({ title: 'x' }) }],
+        ['DELETE 线程', '/v1/threads/' + encodeURIComponent(threadA.threadId), { method: 'DELETE' }],
+        ['SSE 事件', '/v1/threads/' + encodeURIComponent(threadA.threadId) + '/events', {}],
+      ]) {
+        const response = await fetch(base + url, { headers: auth, ...init });
+        assert.equal(response.status, 403, '通用 HTTP ' + label + ' 对文书专属会话隔离（403）');
+        const body = await response.json().catch(() => ({}));
+        assert.ok(String(body.message || '').includes('document_thread_isolated') || body.code === 'forbidden', '通用 HTTP ' + label + ' 具名隔离');
+      }
+      const startOrdTurn = await fetch(base + '/v1/threads/' + encodeURIComponent(ordinary.id) + '/turns', { method: 'POST', headers: auth, body: JSON.stringify({ prompt: '普通回合' }) });
+      assert.equal(startOrdTurn.status, 200, '普通回合可启动');
+      const ordTurn = await startOrdTurn.json();
+      for (let i = 0; i < 80; i += 1) {
+        const response = await fetch(base + '/v1/threads/' + encodeURIComponent(ordinary.id) + '/turns/' + encodeURIComponent(ordTurn.turnId), { headers: auth });
+        const body = await response.json();
+        if (body.status && !['running', 'queued'].includes(body.status)) {
+          assert.equal(body.status, 'completed', '普通回合正常完成（授权/队列不受影响）');
+          break;
+        }
+        await new Promise(resolve => setTimeout(resolve, 25));
+        if (i === 79) throw new Error('普通回合超时');
+      }
+      const longTurnRes = await fetch(base + '/v1/threads/' + encodeURIComponent(ordinary.id) + '/turns', { method: 'POST', headers: auth, body: JSON.stringify({ prompt: '长时运行普通排队测试' }) });
+      assert.equal(longTurnRes.status, 200, '普通长回合启动');
+      const longTurn = await longTurnRes.json();
+      const queuedRes = await fetch(base + '/v1/threads/' + encodeURIComponent(ordinary.id) + '/turns', { method: 'POST', headers: auth, body: JSON.stringify({ prompt: '排队回合', queue: true }) });
+      assert.equal(queuedRes.status, 200, '普通线程显式 queue:true 仍可排队');
+      const queuedTurn = await queuedRes.json();
+      assert.equal(queuedTurn.queued, true, '普通线程排队回执 queued=true');
+      const interruptRes = await fetch(base + '/v1/threads/' + encodeURIComponent(ordinary.id) + '/turns/' + encodeURIComponent(longTurn.turnId) + '/interrupt', { method: 'POST', headers: auth, body: JSON.stringify({ reason: 'user-stop' }) });
+      assert.equal(interruptRes.status, 200, '普通回合 interrupting 正常');
+      for (let i = 0; i < 120; i += 1) {
+        const response = await fetch(base + '/v1/threads/' + encodeURIComponent(ordinary.id) + '/turns/' + encodeURIComponent(queuedTurn.turnId), { headers: auth });
+        const body = await response.json();
+        if (body.status && !['running', 'queued'].includes(body.status)) { assert.equal(body.status, 'completed', '排队回合在前轮结束后正常派发完成'); break; }
+        await new Promise(resolve => setTimeout(resolve, 25));
+        if (i === 119) throw new Error('排队回合超时');
+      }
+    } finally {
+      http.close();
+      http.closeAllConnections?.();
+      await new Promise(resolve => http.close(() => resolve())).catch(() => {});
+    }
+
+    // ===== 5. 文档 AI 三类 preset（A1285）=====
+    const currentContractRead = await rig.tool('docx_read', { document_id: contractId });
+    assert.ok(currentContractRead.text.includes('100 元') && currentContractRead.text.includes('2026-01-01') && currentContractRead.text.includes('2027-01-01'), '合成合同正文含金额字符串/日期/主体');
+    const callsBeforeUnknown = modelCalls.length;
+    const unknownType = await rig.request('/matrix/run', { type: 'unknown', documentId: contractId, revision: contractRev, model: 'synthetic-w06-model' });
+    assert.equal(unknownType.status, 400, '非法 type 返回 400');
+    assert.equal(unknownType.body.ok, false, '非法 type 返回 ok:false');
+    assert.equal(unknownType.body.error, 'Invalid Prompt Type', '非法 type 具名 Invalid Prompt Type');
+    assert.equal(modelCalls.length, callsBeforeUnknown, '非法 type 零模型调用');
+
+    const extractionPayload = {
+      entities: { people: ['甲方'], companies: ['乙方'], government_bodies: [], courts: [] },
+      dates: [{ date: '2026-01-01', description: '签约日期' }],
+      important_clauses: [{ clause_title: '付款条款', summary: '甲方按约定期限支付 100 元' }],
+      financial_details: {
+        contract_value: { amount: '100 元', currency: '人民币' },
+        expiry_date: '2027-01-01',
+        payment_schedule: [{ amount: '100 元', currency: '人民币', due_date: '2026-01-01', remarks: '约定期限支付' }],
+      },
+    };
+    // 先测 strict 不支持时的明确回退（json_text 本地同套 typed 验证）
+    let fallbackFirst = true;
+    matrixResponder = async input => {
+      if (input.responseSchema) { fallbackFirst = false; throw Object.assign(new Error('structured_output_unavailable'), { code: 'structured_output_unavailable' }); }
+      return asModelResult(extractionPayload, { structuredOutput: { requested: 'strict', transport: 'json_text', validationOwner: 'caller', fallbackReason: 'provider_unsupported' } });
+    };
+    const extractionFallback = await rig.api('/matrix/run', { type: 'extraction', documentId: contractId, revision: contractRev, model: 'synthetic-w06-model' });
+    assert.equal(extractionFallback.ok, true, '模型不支持 strict 时明确回退回退成功');
+    assert.equal(fallbackFirst, false, '先尝试了 strict responseSchema');
+    assert.equal(extractionFallback.transport, 'json_text', '回退模式显式标 json_text 验证');
+    assert.equal(extractionFallback.fallbackReason, 'provider_unsupported', '回退原因显式记录');
+    assert.equal(extractionFallback.result.entities.people[0], '甲方', '回退后同 typed 验证仍通过');
+    // 正常 native strict extraction
+    matrixResponder = async input => asModelResult(extractionPayload, { structuredOutput: { requested: 'strict', transport: 'native_schema', validationOwner: 'caller' } });
+    const extraction = await rig.api('/matrix/run', { type: 'extraction', documentId: contractId, revision: contractRev, model: 'synthetic-w06-model' });
+    assert.equal(extraction.ok, true, 'extraction preset 出可打开 JSON');
+    assert.equal(extraction.applied, false, '提取结果只读不自动应用（不确认为 FID/合同义务）');
+    assert.equal(extraction.result.sourceRevision, contractRev, '提取结果带 sourceRevision');
+    assert.equal(typeof extraction.result.financial_details.contract_value.amount, 'string', '提取金额保持字符串');
+    const textForGrounding = (await rig.tool('docx_read', { document_id: contractId })).text;
+    assert.ok(textForGrounding.includes(extraction.result.financial_details.contract_value.amount), '提取金额字符串指原文');
+    assert.ok(textForGrounding.includes(extraction.result.dates[0].date), '提取日期指原文');
+    assert.ok(textForGrounding.includes(extraction.result.entities.people[0]) && textForGrounding.includes(extraction.result.entities.companies[0]), '提取主体均指原文');
+
+    // suggestion：重复锚 ambiguous 不猜、确认才走 docx_edit 并产生可拒绝恢复的原生修订
+    const suggestionPayload = {
+      suggestions: [
+        { title: '延长付款期限', description: '把期限改长', priority: 'high', text_to_replace: '十五日内', text_replacement: '三十日内', reason: '付款期限建议' },
+        { title: '金额待核', description: '重复金额不猜位置', priority: 'medium', text_to_replace: '100 元', text_replacement: '200 元', reason: '金额建议' },
+      ],
+    };
+    matrixResponder = async input => asModelResult(suggestionPayload, { structuredOutput: { requested: 'strict', transport: 'native_schema', validationOwner: 'caller' } });
+    const suggestion = await rig.api('/matrix/run', { type: 'suggestion', documentId: contractId, revision: contractRev, model: 'synthetic-w06-model' });
+    assert.equal(suggestion.ok, true, 'suggestion preset 出可打开 JSON');
+    assert.equal(suggestion.locators[0].status, 'located', '唯一原文锚定位成功');
+    assert.equal(suggestion.locators[1].status, 'ambiguous', '同句重复锚显示歧义');
+    assert.equal(suggestion.locators[1].occurrences, 2, '重复锚出现次数可见');
+    assert.equal(suggestion.applied, false, '建议不自动修改正文');
+    const ambiguousConfirm = await rig.request('/matrix/confirm', { type: 'suggestion', documentId: contractId, expectedRevision: contractRev, index: 1 });
+    assert.equal(ambiguousConfirm.status, 409, '重复锚建议应用被拒绝（409）');
+    assert.equal(ambiguousConfirm.body.code, 'ambiguous_quote', '重复锚不猜位置具名 ambiguous_quote');
+    assert.equal((await rig.api('/docx/open?documentId=' + encodeURIComponent(contractId))).revision, contractRev, '歧义拒绝不改版本');
+    const beforeConfirmRead = await rig.tool('docx_read', { document_id: contractId });
+    const confirmedSuggestion = await rig.api('/matrix/confirm', { type: 'suggestion', documentId: contractId, expectedRevision: contractRev, index: 0 });
+    assert.equal(confirmedSuggestion.ok, true, '唯一锚建议经用户确认应用成功');
+    assert.equal(confirmedSuggestion.action, 'applied_suggestions', '确认动作落 docx_edit 原生修订');
+    assert.equal(confirmedSuggestion.revision, contractRev + 1, '确认后文书版本 +1');
+    contractRev = confirmedSuggestion.revision;
+    const afterConfirmRead = await rig.tool('docx_read', { document_id: contractId });
+    assert.ok(afterConfirmRead.text.includes('三十日内'), '确认后的修改生效于原件');
+    const beforeTrackedIds = trackedIdsOf(beforeConfirmRead), afterTrackedIds = trackedIdsOf(afterConfirmRead);
+    const newTracked = afterTrackedIds.filter(id => !beforeTrackedIds.includes(id));
+    assert.ok(newTracked.length >= 1, '确认后的修改产生真实原生修订卡（新 w:id）');
+    const rejectedNative = await rig.api('/docx/decide', { document_id: contractId, expected_revision: contractRev, action: 'reject', change_ids: newTracked });
+    contractRev = rejectedNative.revision;
+    const revertedRead = await rig.tool('docx_read', { document_id: contractId });
+    assert.ok(revertedRead.text.includes('十五日内') && !revertedRead.text.includes('三十日内'), '原生修订可拒绝恢复原文');
+    const staleSuggestionConfirm = await rig.request('/matrix/confirm', { type: 'suggestion', documentId: contractId, expectedRevision: contractRev - 1, index: 0 });
+    assert.equal(staleSuggestionConfirm.status, 409, '过期 revision 的建议应用被 409 拒绝（matrix confirm）');
+
+    // refinement：不自动覆盖；确认后走现原件修订升版且 DOCX 可下载；旧版本冲突不覆盖
+    const refinedText = revertedRead.text.replace('甲方应在十五日内支付 100 元', '甲方应在十五日内支付 100 元（润色确认）');
+    assert.notEqual(refinedText, revertedRead.text, '润色候选与原文不同');
+    matrixResponder = async input => asModelResult({ refined_content: refinedText }, { structuredOutput: { requested: 'strict', transport: 'native_schema', validationOwner: 'caller' } });
+    const revisionBeforeRefine = contractRev;
+    const refinement = await rig.api('/matrix/run', { type: 'refinement', documentId: contractId, revision: contractRev, model: 'synthetic-w06-model' });
+    assert.equal(refinement.ok, true, 'refinement preset 出可打开 JSON');
+    assert.equal(refinement.result.refined_content.includes('（润色确认）'), true, '润色结果含候选内容');
+    assert.equal(refinement.applied, false, '润色不自动覆盖原件');
+    assert.equal((await rig.api('/docx/open?documentId=' + encodeURIComponent(contractId))).revision, revisionBeforeRefine, '润色运行后原件版本未变');
+    const refinedConfirm = await rig.api('/matrix/confirm', { type: 'refinement', documentId: contractId, expectedRevision: contractRev });
+    assert.equal(refinedConfirm.ok, true, '润色草稿经用户确认应用');
+    assert.equal(refinedConfirm.action, 'applied_refinement', '润色确认走现原件版本单元');
+    assert.equal(refinedConfirm.revision, contractRev + 1, '确认后同文书版本 +1');
+    contractRev = refinedConfirm.revision;
+    assert.equal(refinedConfirm.docx_downloadable, true, '确认后同文书 DOCX 可下载');
+    const downloaded = await rig.api('/docx/open?documentId=' + encodeURIComponent(contractId) + '&revision=' + contractRev);
+    assert.equal(downloaded.revision, contractRev, 'DOCX 下载版本一致');
+    assert.ok(Buffer.from(downloaded.contentBase64, 'base64').length > 100, 'DOCX 下载字节对象可打开');
+    assert.ok((await rig.tool('docx_read', { document_id: contractId })).text.includes('（润色确认）'), '润色确认后原件文本更新');
+    const staleRefine = await rig.request('/matrix/confirm', { type: 'refinement', documentId: contractId, expectedRevision: contractRev - 1 });
+    assert.equal(staleRefine.status, 409, '过期 revision 的润色确认被 409 拒绝不覆稿');
+    const failingRuns = [
+      { label: '缺字段', type: 'suggestion', response: { suggestions: [{ title: '缺 reason', description: 'd', priority: 'high', text_to_replace: '十五日内', text_replacement: '三十日内' }] }, code: 'missing_field' },
+      { label: '错 priority', type: 'suggestion', response: { suggestions: [{ title: '错优先级', description: 'd', priority: 'urgent', text_to_replace: '十五日内', text_replacement: '三十日内', reason: 'r' }] }, code: 'invalid_priority' },
+      { label: '空白输出', type: 'refinement', response: { refined_content: '   ' }, code: 'empty_output' },
+      { label: '拒绝输出', type: 'refinement', response: '抱歉，我无法协助处理该请求。', code: 'refusal' },
+    ];
+    const previousSuggestion = (await rig.api('/matrix/latest?documentId=' + encodeURIComponent(contractId) + '&type=suggestion')).draft;
+    const previousRefinement = (await rig.api('/matrix/latest?documentId=' + encodeURIComponent(contractId) + '&type=refinement')).draft;
+    for (const row of failingRuns) {
+      matrixResponder = async input => asModelResult(row.response);
+      const failed = await rig.request('/matrix/run', { type: row.type, documentId: contractId, revision: contractRev, model: 'synthetic-w06-model' });
+      assert.equal(failed.body.ok, false, row.label + ' 报失败');
+      assert.equal(failed.body.code, row.code, row.label + ' 对应失败码 ' + row.code);
+      const latestRes = await rig.api('/matrix/latest?documentId=' + encodeURIComponent(contractId) + '&type=' + row.type);
+      if (row.type === 'suggestion') assert.deepEqual(latestRes.draft?.result?.suggestions, previousSuggestion?.result?.suggestions, row.label + ' 后保留上次建议稿');
+      else assert.equal(latestRes.draft?.result?.refined_content, previousRefinement?.result?.refined_content, row.label + ' 后保留上次润色稿');
+    }
+    // 取消（服务级真实 signal 中止；无背景产出后假成功）
+    const { createMatrixService } = await import('../plugins/dsh-engine/docs/matrix.js');
+    const memDb = new DatabaseSync(':memory:');
+    try {
+      let cancelledCalls = 0;
+      const ac = new AbortController();
+      const cancelService = createMatrixService({
+        db: memDb,
+        docs: { getDocument: () => ({ id: 'doc-cancel', revision: 1, title: '取消合成', content: '原文', attachment_path: '' }), updateDocument: () => { throw new Error('must_not_write'); } },
+        docx: { read: async () => ({ text: '原文', paragraphs: [{ text: '原文' }] }) },
+        modelText: { complete: async () => { cancelledCalls += 1; return new Promise((_, reject) => { const abort = () => reject(Object.assign(new Error('aborted'), { code: 'aborted' })); if (ac.signal.aborted) abort(); else ac.signal.addEventListener('abort', abort, { once: true }); }); } },
+      });
+      const cancelledRun = cancelService.run({ type: 'refinement', documentId: 'doc-cancel', revision: 1, model: 'synthetic' }, { signal: ac.signal });
+      ac.abort();
+      const cancelledResult = await cancelledRun;
+      assert.equal(cancelledResult.ok, false, '取消 matrix 任务返回失败而非成功');
+      assert.equal(cancelledResult.code, 'cancelled', '取消 matrix 任务具名 cancelled');
+      assert.equal(cancelledResult.applied, undefined, '取消不宣称 applied');
+      assert.ok(cancelledCalls >= 1, '取消绑定实际模型调用 signal');
+      assert.equal(cancelService.latest({ documentId: 'doc-cancel', type: 'refinement' }).draft, null, '取消后保留上次有效稿（此例无稿）');
+    } finally { memDb.close(); }
+
+    // ===== 6. 意图 chips 与快捷动作面板（A1246/A1279 纯函数 + 构建产物）=====
+    const docsClientSource = readFileSync(join(repo, 'plugins/dsh-engine/docs/client/docs-client.js'), 'utf8');
+    const startMarker = docsClientSource.indexOf('  const INTENT_STRONG_EDIT =');
+    const endMarker = docsClientSource.indexOf('  // P03-W06：docs 独占宿主会话与三段式面板', startMarker);
+    assert.ok(startMarker > 0 && endMarker > startMarker, 'docs-client.js 内含纯函数意图分类块');
+    const intentModule = new Function(docsClientSource.slice(startMarker, endMarker) + '\nreturn { classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS };')();
+    assert.equal(intentModule.classifyIntent('redline the termination clause').action, 'edit', '英文强动词 redline → edit');
+    assert.equal(intentModule.classifyIntent('take me to the indemnity clause').action, 'navigate', '英文导航动词 → navigate');
+    const enComment = intentModule.classifyIntent('comment on governing law: check jurisdiction');
+    assert.equal(enComment.action, 'comment', '英文 comment on X: note → comment');
+    assert.equal(enComment.target, 'governing law', '英文 comment 目标清理');
+    assert.equal(intentModule.classifyIntent('accept all tracked changes').action, 'accept', '英文 accept all tracked changes → accept');
+    assert.equal(intentModule.classifyIntent('clean copy please').action, 'cleanCopy', '英文 clean copy → cleanCopy');
+    assert.equal(intentModule.classifyIntent('flag any issues').action, 'ask', '英文模糊 any issues 保持 ask 不误判 comment');
+    assert.equal(intentModule.classifyIntent('change the clause').action, 'edit', '英文目标动词+法律对象 → edit');
+    assert.equal(intentModule.classifyIntent('change the fees').action, 'ask', '英文对象不明确 change fees 保持 ask');
+    assert.equal(intentModule.classifyIntent('把第二段的 100 元改成 200 元').action, 'edit', '中文显式修改动词+原文锚 → edit');
+    assert.equal(intentModule.classifyIntent('有什么风险').action, 'ask', '中文模糊风险提问保持 ask');
+    assert.equal(intentModule.classifyIntent('标记所有问题').action, 'ask', '中文模糊标记所有问题保持 ask');
+    assert.equal(intentModule.classifyIntent('计算费用').action, 'ask', '计算费用不误判 edit');
+    const zhNav = intentModule.classifyIntent('定位违约条款');
+    assert.equal(zhNav.action, 'navigate', '中文定位违约条款 → navigate');
+    assert.ok(String(zhNav.target).includes('违约条款'), '中文定位目标保留原文锚');
+    assert.equal(intentModule.classifyIntent('生成清洁副本').action, 'cleanCopy', '中文清洁副本 → cleanCopy');
+    assert.equal(intentModule.classifyIntent('接受全部修订').action, 'accept', '中文接受全部修订 → accept');
+    const zhComment = intentModule.classifyIntent('给付款条款加批注：请核对违约金');
+    assert.equal(zhComment.action, 'comment', '中文显式批注动作 → comment');
+    assert.ok(zhComment.target.includes('付款条款') && zhComment.note.includes('请核对'), '中文批注保留目标与批注内容');
+    assert.equal(intentModule.classifyIntent('批注所有问题：无').action, 'ask', '中文模糊批注目标保持 ask');
+    const editChip = intentModule.intentChips('把第二段的 100 元改成 200 元')[0];
+    assert.equal(editChip.tool, 'docx_edit', '修改 chip 映射 docx_edit');
+    assert.equal(editChip.requiresConfirm, true, '修改 chip 必须用户确认');
+    const navChip = intentModule.intentChips('定位违约条款')[0];
+    assert.equal(navChip.tool, 'docx_read', '定位 chip 映射 docx_read（只读）');
+    assert.equal(navChip.requiresConfirm, false, '定位 chip 无需写确认');
+    const acceptChip = intentModule.intentChips('接受全部修订')[0];
+    assert.equal(acceptChip.tool, 'docx/decide', '接受修订 chip 映射 decide');
+    assert.equal(acceptChip.requiresConfirm, true, '接受修订必须确认');
+    const cleanChip = intentModule.intentChips('生成清洁副本')[0];
+    assert.equal(cleanChip.tool, 'review/revisions', '清洁副本 chip 映射 /review/revisions 导出');
+    assert.equal(cleanChip.requiresConfirm, true, '清洁副本必须确认');
+    const commentChip = intentModule.intentChips('给付款条款加批注：请核对')[0];
+    assert.equal(commentChip.tool, 'markup-replies', '批注 chip 映射 markup 回复');
+    assert.equal(commentChip.requiresConfirm, true, '批注必须确认');
+    const askChip = intentModule.intentChips('有什么风险')[0];
+    assert.equal(askChip.action, 'ask', '模糊风险提问保持 ask chip');
+    assert.equal(askChip.requiresConfirm, false, 'ask chip 不自动执行');
+    assert.ok(intentModule.intentChipRequest(editChip, { documentId: docA.id, revision: revA, text: '把第二段的 100 元改成 200 元' }).includes('docx_edit'), 'chip 点击请求显式指向 docx_edit');
+    assert.ok(intentModule.intentChipRequest(navChip, { documentId: docA.id, revision: revA }).includes('docx_read'), 'chip 点击请求显式指向 docx_read');
+    const docsBuilt = readFileSync(join(repo, 'plugins/dsh-engine/docs/client/index.js'), 'utf8');
+    const escapedLiteral = text => text.replace(/[^\x00-\x7F]/g, ch => '\\u' + ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0'));
+    for (const marker of ['data-intent-chips', 'data-intent-action', 'data-intent-dismiss', 'data-intent-confirm', 'data-doc-ai-panel', 'data-doc-chat-ask', 'data-doc-chat-cancel', 'data-doc-chat-clear', 'data-doc-chat-turns', 'data-doc-sections', 'data-doc-section', 'data-section-ask', 'data-matrix-panel', 'data-matrix-run', 'data-matrix-result', 'data-matrix-confirm', 'docx/chat/thread', 'docx/sections', 'intentChips']) {
+      assert.ok(docsBuilt.includes(marker) || docsBuilt.includes(escapedLiteral(marker)), 'docs 构建产物含标记：' + marker);
+    }
+    const casesSource = readFileSync(join(repo, 'plugins/dsh-engine/cases/client/cases-client-source.js'), 'utf8');
+    for (const marker of ['AssistantActionBar', "from './ai-actions.js'", 'data-ai-actions', 'data-ai-action-group', 'data-ai-param-form', 'data-ai-preview', 'data-ai-apply', 'data-ai-interrupt', '取消参数', '应用（写 owner CRUD/现版本）']) {
+      assert.ok(casesSource.includes(marker), 'cases 客户端源含 AI 动作面板标记：' + marker);
+    }
+    const casesBuilt = readFileSync(join(repo, 'plugins/dsh-engine/cases/client/cases-client.js'), 'utf8');
+    for (const marker of ['data-ai-actions', 'data-ai-action-group', 'data-ai-action-disabled', 'data-ai-param-form', 'data-ai-preview', 'data-ai-apply', 'data-ai-interrupt', 'AI 动作', '视觉']) {
+      assert.ok(casesBuilt.includes(marker) || casesBuilt.includes(escapedLiteral(marker)), 'cases 构建产物含 AI 动作标记：' + marker);
+    }
+    const sourceCase = { kind: 'case', id: 'case-1', revision: 3, title: '合成案件' };
+    const visionOff = assistantActionsFor({ modelCapabilities: { vision: false, modelConfigured: true }, source: sourceCase, revision: 3 });
+    assert.deepEqual(visionOff.map(group => group.id), ['analysis', 'edit', 'vision'], 'AI 动作菜单按原 AssistantAccess 分组');
+    const visionAction = visionOff.flatMap(group => group.actions).find(row => row.id === 'vision_inspect');
+    assert.equal(visionAction.disabled, true, '视觉未启用时视觉动作禁用');
+    assert.ok(visionAction.disabledReason.includes('视觉') && visionAction.disabledReason.includes('普通文本动作仍可运行'), '视觉禁用给出说明且不影响文本动作');
+    assert.ok(visionOff.flatMap(group => group.actions).filter(row => !row.visual).every(row => row.disabled === false), '视觉未启用普通文本动作可运行');
+    const visionOn = assistantActionsFor({ modelCapabilities: { vision: true, modelConfigured: true }, source: sourceCase, revision: 3 });
+    assert.equal(visionOn.flatMap(group => group.actions).find(row => row.id === 'vision_inspect').disabled, false, '视觉能力声明支持时视觉动作可选');
+    const staleActions = assistantActionsFor({ modelCapabilities: { vision: true, modelConfigured: true }, source: sourceCase, revision: 4 });
+    assert.ok(staleActions.flatMap(group => group.actions).every(row => row.disabled && row.disabledReason.includes('版本已变化')), '当前源 revision 不匹配时动作不可选');
+    const actionInput = buildAssistantActionInput('extract_facts', { source: sourceCase, params: { focus: '金额' }, selection: { text: '甲方应在十日内支付 100 元', start: 0, end: 18 } });
+    assert.equal(actionInput.expectedRevision, 3, '动作输入只带本次选定源 revision');
+    assert.equal(actionInput.source.id, 'case-1', '动作输入绑定当前源 ID');
+    assert.equal(actionInput.params.focus, '金额', '参数可改并随输入携带');
+    assert.ok(actionInput.selection && actionInput.selection.text.includes('甲方'), '选区上下文随本次动作携带');
+    assert.equal(actionInput.previewOnly, true, '动作输入只产出预览');
+    assert.throws(() => buildAssistantActionInput('extract_facts', { source: { id: '', revision: 1 } }), /源 ID/, '缺源 ID 拒绝构造动作输入');
+    const actionPrompt = buildAssistantActionPrompt(actionInput);
+    assert.ok(actionPrompt.includes('不得直接写入') && actionPrompt.includes('case-1') && actionPrompt.includes('r3'), '动作提示词要求先预览不直接写入且绑定源版本');
+    const preview = assistantPreviewOf({ input: actionInput, reply: { text: '候选草稿' }, candidateText: '候选草稿' });
+    assert.equal(preview.status, 'draft', 'AI 结果先入 draft 预览卡');
+    assert.equal(preview.applied, false, '预览卡不自动应用');
+    assert.equal(preview.requiresExplicitApply, true, '预览卡要求显式应用');
+    assert.equal(canApplyAssistantPreview(preview, { userConfirmed: false, currentSource: sourceCase, currentRevision: 3 }).code, 'explicit_confirmation_required', '未确认不能应用');
+    assert.equal(canApplyAssistantPreview(preview, { userConfirmed: true, currentSource: { id: 'case-2', revision: 3 }, currentRevision: 3 }).code, 'source_mismatch', 'A 旧回复不能应用到 B');
+    assert.equal(canApplyAssistantPreview(preview, { userConfirmed: true, currentSource: sourceCase, currentRevision: 4 }).code, 'revision_conflict', '版本冲突拒绝覆稿');
+    assert.equal(canApplyAssistantPreview(preview, { userConfirmed: true, currentSource: sourceCase, currentRevision: 3 }).ok, true, '确认+同源+同版才允许应用');
+
+    // 校验工具与文档上游来源登记文件在位
+    for (const rel of ['plugins/dsh-engine/docs/upstream/response-schema/response-models.json', 'plugins/dsh-engine/docs/upstream/response-schema/LICENSE.txt', 'plugins/dsh-engine/docs/upstream/response-schema/SOURCE.md', 'plugins/dsh-engine/docs/upstream/ms-word-addin/LICENSE.txt', 'plugins/dsh-engine/docs/upstream/ms-word-addin/NOTICE.txt', 'plugins/dsh-engine/docs/upstream/ms-word-addin/SOURCE.md', 'plugins/dsh-engine/docs/matrix.js', 'plugins/dsh-engine/docs/docx-chat.js']) {
+      assert.ok(readFileSync(join(repo, rel), 'utf8').length > 50, '来源/资产/服务文件在位：' + rel);
+    }
+    const prov = readFileSync(join(repo, 'plugins/dsh-engine/PROVENANCE.md'), 'utf8');
+    assert.ok(prov.includes('P03-W06') && prov.includes('AGPL') && prov.includes('Apache'), 'PROVENANCE 登记 P03-W06 与 AGPL/Apache 许可说明');
+    assert.equal(validateMatrixOutput('extraction', extractionPayload).ok, true, '本地 typed 验证通过合法提取结果');
+    assert.equal(validateMatrixOutput('suggestion', { suggestions: [] }).code, 'empty_output', '空建议数组具名 empty_output');
+    assert.equal(locateQuoteInText('abc abc', 'abc').status, 'ambiguous', '重复原文锚判 ambiguous');
+  } finally {
+    await rig.close();
+  }
+});

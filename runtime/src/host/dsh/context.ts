@@ -57,7 +57,7 @@ export const DSH_SERVICE_KEY_MAP = {
   connection: { serviceKey: null, quality: '柜台自持（G2 fetch.register exact 路由 + requestRejection Host 栅栏；counter.ts；认证面=serve-entry 接线残项）' },
   storageDomain: { serviceKey: null, quality: '柜台自持（G5 域存储 KvTable/写链/原子落盘/changed 回调；counter.ts）' },
   workingDirectory: { serviceKey: null, quality: '柜台自持（G8 每线程 cwd get/ensure/set；counter.ts；原始项目目录字段=具名残项）' },
-  modelText: { serviceKey: 'modelText', quality: 'Juscite 扩展（拟新增；只暴露 complete(input)，不是上游 DSH llm 全 API；缺模型调用时抛 model_unavailable，不阻插件挂载）' },
+  modelText: { serviceKey: 'modelText', quality: 'Juscite 扩展（拟新增；只暴露 complete(input) 与 docs 独占 document 文书会话入口，不是上游 DSH llm 全 API；缺模型调用时抛 model_unavailable，不阻插件挂载）' },
 } as const;
 
 export type DshServiceKeyName = keyof typeof DSH_SERVICE_KEY_MAP;
@@ -104,6 +104,31 @@ export interface DshQuestionsAnswer {
   custom?: string;
 }
 
+/** P03-W06：文书专属会话快照（当轮注入的文书材料；主机侧来自 docs 读原件快照）。 */
+export interface DshDocumentSnapshot {
+  documentId: string;
+  revision: number;
+  title?: string;
+  text: string;
+  contentComplete?: boolean;
+}
+
+/** P03-W06：docs 独占 `ctx.modelText.document` 宿主入口——宿主生成线程并按
+ * documentId 授权绑定（外部不得指定/猜测线程 ID 取得权限）；普通线程 HTTP/Store
+ * 入口默认隔离文书线程。 */
+export interface DshDocumentChatFace {
+  createThread(input: { documentId: string; title?: string }): Promise<{ ok: true; threadId: string }>;
+  read(input: { documentId: string; threadId: string }): Promise<{
+    ok: true; threadId: string; documentId: string; status: string;
+    turns: Array<{ id: string; status: string; error?: string; mode?: string;
+      document?: { documentId: string; revision: number; title?: string; contentComplete: boolean };
+      items: Array<{ id: string; turnId: string; kind: string; role?: string; status?: string; text?: string; displayText?: string; message?: string }> }>;
+  }>;
+  turn(input: { documentId: string; threadId: string; prompt: string; displayText?: string; documentContext?: DshDocumentSnapshot }): Promise<{ ok: true; turnId: string }>;
+  interrupt(input: { documentId: string; threadId: string; turnId: string; reason?: string }): Promise<{ ok: true }>;
+  clear(input: { documentId: string; threadId: string }): Promise<{ ok: true; cleared: number }>;
+}
+
 /** 宿主装配的服务实现闭包（threadId 由 ctx.callScope 绑定后随调用传入）。 */
 type ShareCase = (actor: { principalId: string; organizationId: string }, id: string, purpose: 'export' | 'private') => object;
 interface ThreadRead {
@@ -144,6 +169,8 @@ export interface DshContextServices {
   workingDirectoryGet: (threadId: string) => string;
   workingDirectoryEnsure: (threadId: string) => Promise<string>;
   workingDirectorySet: (threadId: string, path: string) => Promise<string>;
+  /** P03-W06：docs 独占文书会话宿主入口（仅 docs 插件装配时提供；缺省不可得）。 */
+  modelTextDocument?: DshDocumentChatFace;
   /** P15-W01 modelText（MEM-TEXT-API-01）：宿主惰性 callback；缺省时调用侧具名 fail-closed。 */
   modelTextComplete?: (input: import('../../delegate/structured-output.js').StructuredRequest & {
     messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>;
@@ -538,8 +565,30 @@ export class DshPluginContext {
       };
     }
     if (injected.has('modelText')) {
+      // P03-W06：document 面仅 docs 插件可得（宿主侧也只对 docs 提供；双重
+      // 守卫：非 docs 插件 ctx.modelText.document 恒 undefined，不能取得该回调）。
+      const documentFace = o.pluginId === 'juscite.bridge.juscite-docs' && o.services.modelTextDocument
+        ? {
+            createThread: (input: unknown) => this.auditAsync('modelText', 'document.createThread',
+              () => o.services.modelTextDocument!.createThread(input as Parameters<DshDocumentChatFace['createThread']>[0]),
+              (r) => r.threadId),
+            read: (input: unknown) => this.auditAsync('modelText', 'document.read',
+              () => o.services.modelTextDocument!.read(input as Parameters<DshDocumentChatFace['read']>[0]),
+              (r) => `turns=${r.turns.length}`),
+            turn: (input: unknown) => this.auditAsync('modelText', 'document.turn',
+              () => o.services.modelTextDocument!.turn(input as Parameters<DshDocumentChatFace['turn']>[0]),
+              (r) => r.turnId),
+            interrupt: (input: unknown) => this.auditAsync('modelText', 'document.interrupt',
+              () => o.services.modelTextDocument!.interrupt(input as Parameters<DshDocumentChatFace['interrupt']>[0]),
+              () => 'ok'),
+            clear: (input: unknown) => this.auditAsync('modelText', 'document.clear',
+              () => o.services.modelTextDocument!.clear(input as Parameters<DshDocumentChatFace['clear']>[0]),
+              (r) => `cleared=${r.cleared}`),
+          }
+        : undefined;
       holder.modelText = {
         get available() { return typeof o.services.modelTextComplete === 'function'; },
+        ...(documentFace ? { document: documentFace } : {}),
         // MEM-TEXT-API-01：只暴露 complete(input)；callback 未接线时调用具名 fail-closed
         // （插件手工 CRUD 不依赖 modelText，挂载不受影响）。
         complete: (input: unknown) =>
@@ -601,8 +650,8 @@ interface DshServiceHolder {
     ensure: () => Promise<string>;
     set: (path: string) => Promise<string>;
   };
-  /** P15-W01：modelText 柜台（MEM-TEXT-API-01，只暴露 complete）。 */
-  modelText?: { readonly available: boolean; complete: (input: unknown) => Promise<{ text: string; model: string; usage: { promptTokens: number; completionTokens: number; totalTokens: number; costUsd?: number }; durationMs: number; structuredOutput?: import('../../delegate/structured-output.js').StructuredOutput }> };
+  /** P15-W01：modelText 柜台（MEM-TEXT-API-01，只暴露 complete；P03-W06 增 docs 独占 document）。 */
+  modelText?: { readonly available: boolean; document?: DshDocumentChatFace; complete: (input: unknown) => Promise<{ text: string; model: string; usage: { promptTokens: number; completionTokens: number; totalTokens: number; costUsd?: number }; durationMs: number; structuredOutput?: import('../../delegate/structured-output.js').StructuredOutput }> };
   [key: string]: unknown;
 }
 

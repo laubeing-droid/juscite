@@ -50,7 +50,8 @@ import { requestCredentials } from '../../server/request-context.js';
 import { ModuleHost, ServiceRegistry } from '../registry.js';
 import type { ModuleContext, RuntimeModule, ServiceKey } from '../module.js';
 import { DshBridgeError, bridgeCodeOf } from './errors.js';
-import { DshPluginContext, type DshApprovalOutcome, type DshCommandRecord, type DshContextServices, type DshPreExecuteDecision, type DshQuestionsAnswer, type DshToolGuard, type WaterfallEntry } from './context.js';
+import { DshPluginContext, type DshApprovalOutcome, type DshCommandRecord, type DshContextServices, type DshDocumentChatFace, type DshDocumentSnapshot, type DshPreExecuteDecision, type DshQuestionsAnswer, type DshToolGuard, type WaterfallEntry } from './context.js';
+import { randomUUID } from 'node:crypto';
 import { clientEntryOf, patchPathsOf, platformSupported, readBundleManifest, readPatchRows, type DshPackageManifestLite } from './wire/manifest.js';
 import type { PatchRow } from './wire/patch-dialect.js';
 import { buildExec, dshToolPolicyOf, translateDefineTool, type DshToolDefinition } from './wire/translate.js';
@@ -167,6 +168,152 @@ export function loadPluginsManifest(manifestPath: string): DshPluginsManifest {
 // DshPluginHost
 // ---------------------------------------------------------------------------
 
+/** P03-W06：宿主文档会话只需要的 TurnManager 窄口（复用现有 TurnManager 与授权）。 */
+export interface DocumentTurnPort {
+  startTurn(threadId: string, params: Parameters<import('../../delegate/turn-manager.js').TurnManager['startTurn']>[1], options?: Parameters<import('../../delegate/turn-manager.js').TurnManager['startTurn']>[2]): { turnId: string };
+  interruptTurn(threadId: string, turnId: string, discard?: boolean, reason?: import('../../delegate/turn-manager.js').InterruptReason): void;
+}
+
+/** P03-W06：文书专属会话宿主入口实现（host.ts 导出，serve-entry 与 absorb-rig
+ * 共用同一实现；宿主生成 thread id 并按 documentId 授权绑定；通用入口隔离）。 */
+export function createDocumentChatHost(deps: { store: Store; turns: DocumentTurnPort }): DshDocumentChatFace {
+  const { store, turns } = deps;
+  const fail: (code: string, message: string, status: number) => never = (code, message, status) => {
+    const error = Object.assign(new Error(message), { code, status, docsStatus: status });
+    throw error;
+  };
+  const documentIdOf = (value: unknown): string => {
+    if (typeof value !== 'string' || !value.trim() || value.length > 200) fail('validation_error', 'documentId is required', 400);
+    return value.trim();
+  };
+  const threadIdOf = (value: unknown): string => {
+    if (typeof value !== 'string' || !value.trim() || value.length > 200) fail('validation_error', 'threadId is required', 400);
+    return value.trim();
+  };
+  const boundThread = (documentId: string, threadId: string) => {
+    const thread = store.getThread(threadId);
+    if (!thread) fail('not_found', 'document thread not found', 404);
+    if (thread.scope !== 'document') fail('forbidden', 'document_thread_forbidden: 目标不是文书专属会话', 403);
+    if (thread.document_id !== documentId) fail('forbidden', 'document_thread_forbidden: 会话与文书绑定不匹配', 403);
+    return thread;
+  };
+  const snapshotOf = (documentId: string, input: unknown): DshDocumentSnapshot | undefined => {
+    if (input === undefined || input === null) return undefined;
+    if (typeof input !== 'object' || Array.isArray(input)) fail('validation_error', 'invalid_document_context', 400);
+    const value = input as Record<string, unknown>;
+    if (typeof value.documentId !== 'string' || value.documentId !== documentId) fail('forbidden', 'document_context_binding_mismatch', 403);
+    if (!Number.isSafeInteger(value.revision) || Number(value.revision) < 1) fail('validation_error', 'invalid_document_context_revision', 400);
+    if (typeof value.text !== 'string') fail('validation_error', 'invalid_document_context_text', 400);
+    if (value.title !== undefined && typeof value.title !== 'string') fail('validation_error', 'invalid_document_context_title', 400);
+    return {
+      documentId, revision: Number(value.revision), text: value.text,
+      ...(typeof value.title === 'string' ? { title: value.title } : {}),
+      ...(value.contentComplete === false ? { contentComplete: false } : {}),
+    };
+  };
+  return {
+    async createThread(input) {
+      if (!input || typeof input !== 'object') fail('validation_error', 'input required', 400);
+      const documentId = documentIdOf((input as { documentId?: unknown }).documentId);
+      const id = `thread_${randomUUID()}`;
+      const title = typeof (input as { title?: unknown }).title === 'string' && String((input as { title?: unknown }).title).trim()
+        ? String((input as { title?: unknown }).title).trim().slice(0, 120) : '文书对话';
+      store.createThread({ id, title, status: 'idle', mode: 'agent', scope: 'document', document_id: documentId } as Parameters<Store['createThread']>[0]);
+      return { ok: true as const, threadId: id };
+    },
+    async read(input) {
+      if (!input || typeof input !== 'object') fail('validation_error', 'input required', 400);
+      const documentId = documentIdOf((input as { documentId?: unknown }).documentId);
+      const threadId = threadIdOf((input as { threadId?: unknown }).threadId);
+      const thread = boundThread(documentId, threadId);
+      const running = store.runningTurnOfThread(thread.id);
+      const pending = store.pendingTurnsOfThread(thread.id);
+      const turns = store.listTurnsOfThread(thread.id).map((turn) => {
+        let document: { documentId: string; revision: number; title?: string; contentComplete: boolean } | undefined;
+        if (turn.document_meta) {
+          try {
+            const meta = JSON.parse(turn.document_meta) as Record<string, unknown>;
+            if (typeof meta.documentId === 'string' && typeof meta.revision === 'number') {
+              document = { documentId: meta.documentId, revision: meta.revision,
+                ...(typeof meta.title === 'string' ? { title: meta.title } : {}),
+                contentComplete: meta.contentComplete !== false };
+            }
+          } catch { /* corrupt meta degrades to absent */ }
+        }
+        const items = store.listItemsOfTurn(turn.id).map((item) => ({
+          id: item.id, turnId: item.turnId, kind: item.kind,
+          ...(item.role ? { role: item.role } : {}),
+          ...(item.status ? { status: item.status } : {}),
+          ...(typeof item.text === 'string' ? { text: item.text } : {}),
+          ...(typeof item.displayText === 'string' ? { displayText: item.displayText } : {}),
+          ...(typeof item.message === 'string' ? { message: item.message } : {}),
+        }));
+        return { id: turn.id, status: turn.status, ...(turn.error ? { error: turn.error } : {}),
+          ...(turn.mode ? { mode: turn.mode } : {}), ...(document ? { document } : {}), items };
+      });
+      return { ok: true as const, threadId: thread.id, documentId, status: running ? 'running' : pending.length > 0 ? 'queued' : thread.status, turns };
+    },
+    async turn(input) {
+      if (!input || typeof input !== 'object') fail('validation_error', 'input required', 400);
+      const documentId = documentIdOf((input as { documentId?: unknown }).documentId);
+      const threadId = threadIdOf((input as { threadId?: unknown }).threadId);
+      boundThread(documentId, threadId);
+      const prompt = (input as { prompt?: unknown }).prompt;
+      if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 20_000) fail('validation_error', 'prompt is required (<=20,000 chars)', 400);
+      const displayText = typeof (input as { displayText?: unknown }).displayText === 'string' ? (input as { displayText: string }).displayText : prompt;
+      const snapshot = snapshotOf(documentId, (input as { documentContext?: unknown }).documentContext);
+      try {
+        const started = turns.startTurn(threadId, {
+          prompt, displayText, mode: 'agent', toolPolicy: 'none', memoryPolicy: 'none',
+          ...(snapshot ? { documentContext: snapshot } : {}),
+        }, { queue: false });
+        return { ok: true as const, turnId: started.turnId };
+      } catch (error) {
+        const err = error as { status?: number; message?: string; code?: string };
+        if (typeof err.status === 'number') {
+          throw Object.assign(new Error(err.message ?? 'document turn rejected'), { code: err.code, status: err.status, docsStatus: err.status });
+        }
+        throw error;
+      }
+    },
+    async interrupt(input) {
+      if (!input || typeof input !== 'object') fail('validation_error', 'input required', 400);
+      const documentId = documentIdOf((input as { documentId?: unknown }).documentId);
+      const threadId = threadIdOf((input as { threadId?: unknown }).threadId);
+      boundThread(documentId, threadId);
+      const turnId = typeof (input as { turnId?: unknown }).turnId === 'string' ? (input as { turnId: string }).turnId.trim() : '';
+      if (!turnId) fail('validation_error', 'turnId is required', 400);
+      const turn = store.getTurn(turnId);
+      if (!turn || turn.thread_id !== threadId) fail('not_found', 'turn not found on document thread', 404);
+      const allowed = new Set(['user-stop', 'disposed', 'guardrail-timeout', 'replaced']);
+      const reason = typeof (input as { reason?: unknown }).reason === 'string' && allowed.has((input as { reason: string }).reason)
+        ? (input as { reason: 'user-stop' | 'disposed' | 'guardrail-timeout' | 'replaced' }).reason : 'user-stop';
+      try {
+        turns.interruptTurn(threadId, turnId, false, reason);
+      } catch (error) {
+        const err = error as { status?: number; message?: string; code?: string };
+        if (typeof err.status === 'number') {
+          throw Object.assign(new Error(err.message ?? 'document turn interrupt rejected'), { code: err.code, status: err.status, docsStatus: err.status });
+        }
+        throw error;
+      }
+      return { ok: true as const };
+    },
+    async clear(input) {
+      if (!input || typeof input !== 'object') fail('validation_error', 'input required', 400);
+      const documentId = documentIdOf((input as { documentId?: unknown }).documentId);
+      const threadId = threadIdOf((input as { threadId?: unknown }).threadId);
+      boundThread(documentId, threadId);
+      if (store.runningTurnOfThread(threadId) || store.pendingTurnsOfThread(threadId).length > 0) {
+        fail('conflict', 'document_thread_busy: 有进行中回合时不能清空对话', 409);
+      }
+      const cleared = store.listTurnsOfThread(threadId).length;
+      store.clearThreadConversation(threadId);
+      return { ok: true as const, cleared };
+    },
+  };
+}
+
 export interface DshPluginHostOptions {
   assertOutbound?: (domain: string) => void;
   keychain?: import('../../server/keychain-bridge.js').HostKeychainFace;
@@ -184,6 +331,9 @@ export interface DshPluginHostOptions {
   /** 工具名/策略出线（serve-entry 传 registerExternalToolNames 系；探针可传 spy）。 */
   registerToolNames?: (names: readonly string[]) => void;
   registerToolPolicies?: (policies: ReadonlyMap<string, 'auto' | 'on-request' | 'never'>) => void;
+  /** P03-W06：可选 turns 注入（复用现有 TurnManager）；提供时 docs 独占
+   * ctx.modelText.document 宿主入口可用，旧行为（未注入）不变。 */
+  documentTurns?: DocumentTurnPort;
   /** P15-W01 modelText（MEM-TEXT-API-01）：serve-entry 传 () => piDelegate.completeText 形式的
    * 惰性 callback（不是启动即取）；未提供时 ctx.modelText.complete 调用具名 fail-closed，挂载不受影响。 */
   modelTextComplete?: (input: import('../../delegate/structured-output.js').StructuredRequest & {
@@ -229,6 +379,7 @@ export class DshPluginHost {
   private readonly counterAudit = new DshAuditLog();
   private readonly webServerTable = new DshWebServerTable();
   private readonly connectionFetchTable = new DshConnectionFetchTable();
+  private readonly documentChat?: DshDocumentChatFace;
   private readonly storageDomains: DshStorageDomains;
   private readonly workingDirs: DshWorkingDirectoryStore;
   /** G6 单调拒绝终审表（ctx.tools.guard 登记；跨插件、按登记序，首个理由即拒）。 */
@@ -239,6 +390,8 @@ export class DshPluginHost {
     this.services = new ServiceRegistry();
     this.storageDomains = new DshStorageDomains(opts.dataDir);
     this.workingDirs = new DshWorkingDirectoryStore(opts.dataDir, opts.defaultWorkingDirectory);
+    // P03-W06：可选的 turns 注入 → docs 独占文书会话宿主入口（未注入则不可得，旧行为不变）。
+    this.documentChat = opts.documentTurns ? createDocumentChatHost({ store: opts.store, turns: opts.documentTurns }) : undefined;
     // ModuleHost 预检要求 inject 键有供给：映射后的 ServiceKey 窄实现由宿主
     // 装配（与 http-server RuntimeContext 同源形状；I-3 同一审批门）。
     this.services.provide('approvalGate', {
@@ -256,10 +409,13 @@ export class DshPluginHost {
     this.services.provide('store', {
       getThread(id: string) {
         const record = opts.store.getThread(id);
+        // P03-W06：通用只读投影隔离文书专属会话（仅 docs 宿主 document 入口可读）。
+        if (record && record.scope === 'document') return undefined;
         if (record) return { id: record.id, case_id: record.case_id, status: record.status };
         return undefined;
       },
       listItemsOfThread(id: string) {
+        if (opts.store.getThread(id)?.scope === 'document') return [];
         return opts.store.listItemsOfThread(id)
           .filter(item => item.threadId === id && item.status === 'completed' && !item.background &&
             ((item.kind === 'user_message' && item.role === 'user') ||
@@ -776,6 +932,8 @@ export class DshPluginHost {
       // P15-W01：modelText 惰性 callback（serve-entry 传 () => piDelegate.completeText；
       // 未提供时调用侧具名 fail-closed，插件挂载与手工 CRUD 不依赖它）。
       modelTextComplete: this.opts.modelTextComplete,
+      // P03-W06：document 面只对 docs 插件提供（非 docs 插件拿不到回调）。
+      modelTextDocument: pluginId === 'juscite.bridge.juscite-docs' ? this.documentChat : undefined,
       // G6：tools.guard 单调拒绝终审登记表
       guardRegister: (guard) => {
         this.guards.push({ pluginId, guard });

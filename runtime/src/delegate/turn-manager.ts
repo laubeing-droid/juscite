@@ -16,7 +16,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { EventBus } from '../server/events.js';
 import type { ApprovalGate } from '../server/approval-gate.js';
 import type { Store } from '../store/db.js';
-import type { GuiPlanTurnContext, StartTurnResponse, TurnItem, TurnRecord } from '../contract/types.js';
+import type { DocumentTurnContext, GuiPlanTurnContext, StartTurnResponse, TurnItem, TurnRecord } from '../contract/types.js';
 import { RuntimeApiError } from '../contract/types.js';
 import { requestCredentials } from '../server/request-context.js';
 import type { TurnBudget, TurnDelegate } from './types.js';
@@ -37,6 +37,9 @@ export interface StartTurnParams extends StructuredRequest {
   /** P10-W04（A1050）：闭集仅 'none'——严格分析回合跳过记忆召回；校验门
    * 闭集外值具名 400，持久化/排队重放/重启恢复照 toolPolicy 四点平移。 */
   memoryPolicy?: 'none';
+  /** P03-W06：文书专属回合的当轮快照（仅宿主文档入口注入；不来自 HTTP body，
+   * 不写进用户消息/侧栏历史；持久化只留 document_meta 摘要）。 */
+  documentContext?: DocumentTurnContext;
   displayText?: string;
   model?: string;
   /** A9 计划模式: per-turn mode override ('agent' | 'plan') - overrides the
@@ -131,6 +134,37 @@ export class TurnManager {
         (!params.delegated || params.toolPolicy !== 'none' || this.store.listTurnsOfThread(threadId).length))
       throw new RuntimeApiError('policy_blocked', 'delegation_child_isolated', 403);
     if (thread.status === 'archived') throw new RuntimeApiError('conflict', 'restore the archived thread before sending a message', 409);
+    // P03-W06：文书专属会话（scope='document'）——宿主入口生成的线程，只接受
+    // 宿主文档回合：拒绝隐式排队/后台/引用/附件/计划/子代理，强制无工具、无搜索、
+    // 无记忆；正文快照只作为本轮 documentContext 注入（不落用户消息/历史）。
+    if (thread.scope === 'document') {
+      if (options.queue === true) throw new RuntimeApiError('conflict', 'document_turn_no_queue: 文书专属会话拒绝隐式排队', 409);
+      if (params.background === true || params.guiPlan !== undefined || params.delegated !== undefined
+        || (params.quoted && params.quoted.length > 0) || (params.attachmentIds && params.attachmentIds.length > 0)
+        || (params.attachments && params.attachments.length > 0)) {
+        throw new RuntimeApiError('policy_blocked', 'document_turn_restricted', 403);
+      }
+      if (params.toolPolicy !== undefined && params.toolPolicy !== 'none') {
+        throw new RuntimeApiError('validation_error', 'document_turn_tools_forbidden', 400);
+      }
+      if (params.memoryPolicy !== undefined && params.memoryPolicy !== 'none') {
+        throw new RuntimeApiError('validation_error', 'document_turn_memory_forbidden', 400);
+      }
+      if (params.mode !== undefined && params.mode !== 'agent') {
+        throw new RuntimeApiError('validation_error', 'document_turn_mode_restricted', 400);
+      }
+      const snapshot = params.documentContext;
+      if (snapshot !== undefined) {
+        if (!snapshot || typeof snapshot !== 'object' || typeof snapshot.documentId !== 'string' || !snapshot.documentId.trim()
+          || !Number.isSafeInteger(snapshot.revision) || snapshot.revision < 1 || typeof snapshot.text !== 'string') {
+          throw new RuntimeApiError('validation_error', 'invalid_document_context', 400);
+        }
+        if (thread.document_id && snapshot.documentId !== thread.document_id) {
+          throw new RuntimeApiError('forbidden', 'document_thread_binding_mismatch', 403);
+        }
+      }
+      params = { ...params, toolPolicy: 'none', memoryPolicy: 'none', mode: 'agent' };
+    }
     if (!params.prompt || typeof params.prompt !== 'string') {
       throw new RuntimeApiError('validation_error', 'prompt is required', 400);
     }
@@ -208,6 +242,12 @@ export class TurnManager {
       model: params.model,
       ...(structured.responseSchema ? { structured_request: JSON.stringify(structured) } : {}),
       gui_plan: guiPlan ? JSON.stringify(guiPlan) : undefined,
+      // P03-W06：只存绑定摘要（不含正文），供重启后回合↔文书/版本核对。
+      ...(params.documentContext ? { document_meta: JSON.stringify({
+        documentId: params.documentContext.documentId, revision: params.documentContext.revision,
+        ...(params.documentContext.title ? { title: params.documentContext.title } : {}),
+        contentComplete: params.documentContext.contentComplete !== false,
+      }) } : {}),
     };
     const userItem: TurnItem & { inlineRequestDigest?: string; acceptedModelSelection?: string | null } = {
         id: `item_${turnId}_user`,
@@ -334,8 +374,14 @@ export class TurnManager {
       this.dispatching.add(threadId);
       try {
         // 取出再验：线程仍在（有权案件/工作区校验——线程被删则该条目具名收敛）
-        if (!this.store.getThread(threadId)) {
+        const queuedThread = this.store.getThread(threadId);
+        if (!queuedThread) {
           this.finishTurn(next.id, 'aborted', 'thread deleted while turn was queued');
+          continue;
+        }
+        // P03-W06：文书专属会话拒绝隐式排队——历史残留 queued 条目具名收敛，绝不派发。
+        if (queuedThread.scope === 'document') {
+          this.finishTurn(next.id, 'aborted', 'document_turn_no_queue');
           continue;
         }
         // SQLite queued→running 原子领取（并发派发恰一次）
@@ -570,6 +616,7 @@ export class TurnManager {
         ...(params.budget ? { budget: params.budget } : {}),
         ...(params.toolPolicy ? { toolPolicy: params.toolPolicy } : {}),
         ...(params.memoryPolicy ? { memoryPolicy: params.memoryPolicy } : {}),
+        ...(params.documentContext ? { documentContext: params.documentContext } : {}),
         model: params.model ?? this.store.getThread(turn.thread_id)?.model,
         // A9 计划模式: the effective mode (per-turn override, else thread) +
         // the reserved plan context ride the delegate so the kernel prompt

@@ -147,6 +147,9 @@ import { createContractHistoryService } from './contract-history.js'
 import { mountDrafting } from './drafting.js'
 import { createDraftingRunsService, mountDraftingRuns, createDocumentAiSessionsService, mountDocumentAiSessions } from './drafting-runs.js'
 import { mountInlineCompletion } from './inline-completion.js'
+// P03-W06（A1285/A1000/A0963）：文档 AI 三类结构化 preset 矩阵（matrix.js）与文书专属会话宿主服务（docx-chat.js）。
+import { createMatrixService, mountMatrix } from './matrix.js'
+import { createDocxChatService, mountDocxChat } from './docx-chat.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-docs'
@@ -2735,6 +2738,12 @@ export function apply(ctx, config) {
   registerDocTools(ctx,pdfTools)
   registerReviewTools(ctx, docs)
   const docxService = mountDocx(ctx, { db, docs, dbPath, apiRoute, json, extractDocxParagraphs, defineTool })
+  // P03-W06：docs 独占 ctx.modelText.document 宿主入口（无该回调时服务具名 503，
+  // 不影响挂载）；matrix 沿现 ctx.modelText.complete 结构化输出通道 + 明确回退。
+  const matrixService = createMatrixService({ db, docs, docx: docxService, modelText: ctx.modelText })
+  mountMatrix({ apiRoute, json, service: matrixService })
+  const docxChatService = createDocxChatService({ db, docs, docx: docxService, modelText: ctx.modelText })
+  mountDocxChat({ apiRoute, json, service: docxChatService })
   apiRoute('/source-versions',['POST'],async request=>{
     if(request.headers.get('origin')&&request.headers.get('origin')!==new URL(request.url).origin)
       return json({code:'origin_rejected'},403)

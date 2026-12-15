@@ -120,6 +120,73 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
     if (value.deleted_at) fail('文书在回收站，请先恢复', 409)
     return value
   }
+  // P03-W06（A1000/A0963）：docs 库只加薄绑定/分段投影表——不建第二正文/会话库：
+  //   docx_threads  文书→现 runtime 线程绑定（thread id 由宿主 createThread 生成并授权，
+  //                 此处只存映射；清空/切换不动原件版本）；
+  //   docx_sections 段落投影（anchor 存段落 index+revision，原件仍 canonical，不转 MD）。
+  db.exec(`CREATE TABLE IF NOT EXISTS docx_threads (
+    document_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, base_revision INTEGER,
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS docx_sections (
+    document_id TEXT NOT NULL, seq INTEGER NOT NULL, kind TEXT NOT NULL,
+    title TEXT NOT NULL, anchor_json TEXT NOT NULL, PRIMARY KEY(document_id, seq))`)
+  const threadRowOf = documentId => {
+    const row = db.prepare('SELECT * FROM docx_threads WHERE document_id=?').get(String(documentId || ''))
+    return row ? { documentId: row.document_id, threadId: row.thread_id, baseRevision: row.base_revision,
+      createdAt: row.created_at, updatedAt: row.updated_at } : null
+  }
+  const bindThread = input => {
+    const document = documentOf(input?.documentId ?? input?.document_id)
+    const threadId = String(input?.threadId ?? input?.thread_id ?? '').trim()
+    if (!threadId || threadId.length > 200) fail('文书会话绑定需要 threadId')
+    const baseRevision = input?.baseRevision === undefined || input?.baseRevision === null
+      ? document.revision : Number(input.baseRevision)
+    if (!Number.isSafeInteger(baseRevision) || baseRevision < 1) fail('文书会话绑定的版本无效')
+    const now = new Date().toISOString()
+    const existing = threadRowOf(document.id)
+    db.prepare(`INSERT INTO docx_threads (document_id, thread_id, base_revision, created_at, updated_at)
+      VALUES (?,?,?,?,?) ON CONFLICT(document_id) DO UPDATE SET thread_id=excluded.thread_id,
+      base_revision=excluded.base_revision, updated_at=excluded.updated_at`)
+      .run(document.id, threadId, baseRevision, existing?.createdAt ?? now, now)
+    return { ok: true, ...threadRowOf(document.id) }
+  }
+  const threadOf = input => ({ ok: true, documentId: String(input?.documentId ?? input?.document_id ?? ''), thread: threadRowOf(input?.documentId ?? input?.document_id) })
+  const projectSections = (documentId, revision, bytes, persist = true) => {
+    const paragraphs = extractDocxParagraphs(bytes)
+    const sections = []
+    let current = null
+    const close = endIndex => { if (current) { current.endParagraphIndex = endIndex; sections.push(current); current = null } }
+    for (let index = 0; index < paragraphs.length; index += 1) {
+      const paragraph = paragraphs[index]
+      const text = String(paragraph?.text ?? '')
+      if (paragraph?.type === 'heading' && text.trim()) {
+        close(index - 1)
+        current = { seq: sections.length, kind: 'heading', title: text.trim().slice(0, 200), level: Number(paragraph.level) || 1,
+          paragraphIndex: index, endParagraphIndex: index }
+        continue
+      }
+      if (!current) {
+        current = { seq: sections.length, kind: 'body', title: '正文', level: 0, paragraphIndex: index, endParagraphIndex: index }
+      }
+    }
+    close(paragraphs.length - 1)
+    const rows = sections.map(section => {
+      const texts = paragraphs.slice(section.paragraphIndex, section.endParagraphIndex + 1).map(p => String(p?.text ?? ''))
+      return {
+        seq: section.seq, kind: section.kind, title: section.title, level: section.level,
+        paragraphIndex: section.paragraphIndex, endParagraphIndex: section.endParagraphIndex,
+        baseRevision: revision, quote: texts.find(value => value.trim()) ?? '',
+        text: texts.join('\n'),
+        anchor: { paragraphIndex: section.paragraphIndex, endParagraphIndex: section.endParagraphIndex, revision },
+      }
+    })
+    if (persist) {
+      db.prepare('DELETE FROM docx_sections WHERE document_id=?').run(documentId)
+      const insert = db.prepare('INSERT INTO docx_sections (document_id, seq, kind, title, anchor_json) VALUES (?,?,?,?,?)')
+      for (const row of rows) insert.run(documentId, row.seq, row.kind, row.title, JSON.stringify(row.anchor))
+    }
+    return rows
+  }
   // P03-W13（A0165）：锁稿面——docx_locks 一文一锁；docx_lock_events 记操作者/原因/
   // flow 历史（A0165「锁/解锁有操作者/原因历史；历史可回溯」）；documents 业务不动。
   // save/edit/decide 统一走 save()（edit/decide 内部调 save），restore 经下方对
@@ -518,6 +585,51 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
   return {
     attachmentForRevision,
     filesDir,
+    // P03-W06（A1000/A0963）：文书→宿主生成的 runtime 线程绑定与分段投影读面。
+    bindThread,
+    threadOf,
+    sections(input = {}) {
+      const document = documentOf(input.documentId ?? input.document_id)
+      const revision = input.revision === undefined || input.revision === null || input.revision === ''
+        ? document.revision : Number(input.revision)
+      if (!Number.isSafeInteger(revision) || revision < 1) fail('分段投影版本无效')
+      const bytes = readBytes(document, revision)
+      const rows = projectSections(document.id, revision, bytes, revision === document.revision)
+      return { ok: true, documentId: document.id, document_id: document.id, revision,
+        baseRevision: revision, contentComplete: true,
+        note: '分段为原件段落投影（anchor=段落 index+revision）；原件 DOCX 仍为 canonical，不转 Markdown 主稿',
+        sections: rows.map(row => ({ ...row, anchor: { ...row.anchor, revision } })) }
+    },
+    sectionTarget(input = {}) {
+      const document = documentOf(input.documentId ?? input.document_id)
+      const seq = Number(input.seq)
+      if (!Number.isSafeInteger(seq) || seq < 0) fail('需要有效的段序号（seq）')
+      if (input.expectedRevision !== undefined && Number(input.expectedRevision) !== document.revision) {
+        fail('分段基线已过期：文书已有新版本，请重新读取分段后再定位或应用', 409)
+      }
+      const bytes = readBytes(document)
+      let rows = db.prepare('SELECT * FROM docx_sections WHERE document_id=? ORDER BY seq').all(document.id)
+        .map(row => ({ seq: row.seq, kind: row.kind, title: row.title, ...JSON.parse(row.anchor_json || '{}') }))
+      if (!rows.length || rows.some(row => row.revision !== document.revision)) {
+        rows = projectSections(document.id, document.revision, bytes)
+      }
+      const found = rows.find(row => row.seq === seq)
+      if (!found) fail('分段序号不存在，请重新读取分段投影', 404)
+      const paragraphs = extractDocxParagraphs(bytes)
+      const slice = paragraphs.slice(found.paragraphIndex, found.endParagraphIndex + 1)
+      const bodyOffset = slice.findIndex(paragraph => paragraph?.type !== 'heading' && String(paragraph?.text ?? '').trim())
+      const quoteOffset = bodyOffset >= 0 ? bodyOffset : 0
+      const quote = String(slice[quoteOffset]?.text ?? '')
+      const quoteParagraphIndex = found.paragraphIndex + quoteOffset
+      return { ok: true, documentId: document.id, revision: document.revision,
+        seq: found.seq, kind: found.kind, title: found.title,
+        baseRevision: document.revision,
+        anchor: { paragraphIndex: found.paragraphIndex, endParagraphIndex: found.endParagraphIndex, revision: document.revision },
+        quote, text: slice.map(paragraph => String(paragraph?.text ?? '')).join('\n'),
+        target: { documentId: document.id, revision: document.revision, paragraphIndex: quoteParagraphIndex,
+          sectionParagraphIndex: found.paragraphIndex,
+          expectedRevision: document.revision, mode: 'docx_edit', note: '改章节走原件目标（docx_edit find/context），不做 Markdown 替换' } }
+    },
     lockDocument,
     unlockDocument,
     lockState,
@@ -709,7 +821,7 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
       return save({ documentId: document.id, expectedRevision: input.expected_revision, contentBase64: bytes.toString('base64'),
         note: input.action === 'accept' ? '接受修订' : '拒绝修订',
         boundDecision: { ids: input.change_ids, action: input.action },
-        changes: [{ status: input.action === 'accept' ? 'accepted' : 'rejected', author: '用户', changeIds: input.change_ids }] })
+        changes: [{ status: input.action === 'accept' ? 'accepted' : 'rejected', author: '用户', changeIds: input.change_ids, reason: input.action === 'accept' ? '接受修订' : '拒绝修订' }] })
     },
   }
 }
@@ -749,7 +861,8 @@ export function mountDocx(ctx, options) {
   apiRoute('/docx/import', ['POST'], async request => json(await service.import(await request.json())))
   apiRoute('/docx/open', ['GET'], async request => json(service.open(input(request))))
   apiRoute('/docx/read', ['GET'], async request => {
-    const { document, revision, text, stories } = await service.read(input(request), { signal: request.signal })
+    const query = input(request)
+    const { document, revision, text, stories } = await service.read({ ...query, document_id: query.documentId ?? query.document_id }, { signal: request.signal })
     return json({ document_id: document.id, revision, text, ...(stories ? { stories } : {}) })
   })
   apiRoute('/docx/save', ['POST'], async request => json(service.save(await request.json(), { signal: request.signal })))
@@ -765,6 +878,16 @@ export function mountDocx(ctx, options) {
   // service.preparePatch 只读算预览不写库（patchId 幂等）；确认后的执行仍走现有
   // docx_edit（patchId+expected_revision 绑定，基线过期具名 409）。
   apiRoute('/docx/patch/prepare', ['POST'], async request => json(await service.preparePatch(await request.json())))
+  // P03-W06（A0963）：分段投影/原件目标读面——?documentId=&revision= 列分段；
+  // 带 seq 时返回该段原件定位（sectionTarget；expectedRevision 过期具名 409）。
+  apiRoute('/docx/sections', ['GET'], async request => {
+    const query = input(request)
+    if (query.seq !== undefined && query.seq !== '') {
+      const expectedRevision = query.expectedRevision === undefined || query.expectedRevision === '' ? undefined : Number(query.expectedRevision)
+      return json(service.sectionTarget({ ...query, expectedRevision }))
+    }
+    return json(service.sections(query))
+  })
   for (const [name, description, parameters, run] of [
     ['docx_read', '读取原DOCX的当前版本、正文/表格段落、正文修订编号清单与可编辑段落坐标，编辑前先读。', { document_id: { type: 'string', required: true } }, (args, exec) => service.read(args, exec)],
     ['docx_edit', '在原DOCX中写入Word原生修订：替换（find/replace）、整段插入 insert_paragraph{anchor,position,text,format_like?}、整段删除 delete_paragraph{anchor}、字体 format{find,context_before,context_after,font}；插段续接相邻列表编号，段删含段落标记；重叠未决修订会具名拒绝，不覆盖用户新版本。', {

@@ -9,6 +9,7 @@
   import { InterviewsPanel } from './questionnaire-panel.js'
   import { InterviewRunner } from './interview-runner.js'
   import { ProvisionalStream } from '../../workspace/client/research-client.js'
+  import { assistantActionsFor, buildAssistantActionInput, buildAssistantActionPrompt, assistantPreviewOf, canApplyAssistantPreview } from './ai-actions.js'
   const React = require('react')
   const h = React.createElement
   const { useState, useEffect, useRef } = React
@@ -1453,6 +1454,94 @@
         adopted && h('p', { role: 'status' }, adopted)))
   }
 
+  // P03-W06（A1279）：AI 快捷动作面板——分组菜单（AssistantAccess 交互规则适配）→
+  // 参数表单（可改/取消）→ AI 结果预览卡 → 用户点「应用」才调现 owner CRUD/Word 修订/
+  // 现代 docs 版本；版本冲突不覆稿；取消用现真实 Pi interrupt；视觉未启用仅禁用该动作。
+  function AssistantActionBar({ api, onAskAgent, source, revision, modelCapabilities = {}, threadId, onApply }) {
+    const [open, setOpen] = useState(false)
+    const [actionId, setActionId] = useState('')
+    const [params, setParams] = useState('{}')
+    const [preview, setPreview] = useState(null)
+    const [busy, setBusy] = useState(false)
+    const [error, setError] = useState('')
+    const [notice, setNotice] = useState('')
+    const groups = assistantActionsFor({ modelCapabilities, source, revision })
+    const action = groups.flatMap(group => group.actions).find(row => row.id === actionId) || null
+    const chosen = id => {
+      const found = groups.flatMap(group => group.actions).find(row => row.id === id)
+      if (!found || found.disabled) { setError(found ? found.disabledReason : '动作不可用'); return }
+      setActionId(id); setParams('{}'); setPreview(null); setError(''); setNotice('')
+    }
+    const send = async () => {
+      setBusy(true); setError(''); setNotice('')
+      try {
+        if (!action) throw new Error('先选择一个 AI 动作')
+        if (action.disabled) throw new Error(action.disabledReason)
+        if (typeof onAskAgent !== 'function') throw new Error('侧会话通道未接入')
+        let parsed
+        try { parsed = params.trim() ? JSON.parse(params) : {} } catch { throw new Error('参数不是合法 JSON（可修改或取消）') }
+        const input = buildAssistantActionInput(action.id, { source, params: parsed })
+        const prompt = buildAssistantActionPrompt(input)
+        const reply = await onAskAgent(prompt)
+        const candidate = reply && typeof reply === 'object' ? reply : null
+        setPreview(assistantPreviewOf({ input, reply: candidate, candidateText: candidate && typeof candidate.text === 'string' ? candidate.text : '' }))
+        setNotice('AI 结果已入预览卡（尚未应用；需点「应用」写入）')
+      } catch (failure) { setError(failure.message || String(failure)) } finally { setBusy(false) }
+    }
+    const apply = async () => {
+      setBusy(true); setError(''); setNotice('')
+      try {
+        const verdict = canApplyAssistantPreview(preview, { userConfirmed: true, currentSource: source, currentRevision: revision })
+        if (!verdict.ok) throw new Error(verdict.error)
+        if (!onApply) throw new Error('当前页尚未接入 owner CRUD 应用入口')
+        const result = await onApply(preview)
+        setPreview(current => current ? { ...current, applied: true, status: 'applied', applyResult: result ?? null } : current)
+        setNotice('已应用到 owner CRUD/现版本（预览卡标记已应用）')
+      } catch (failure) { setError(failure.message || String(failure)) } finally { setBusy(false) }
+    }
+    const interrupt = async () => {
+      setBusy(true); setError(''); setNotice('')
+      try {
+        const request = window.jusciteRuntimeRequest || window.dsGui?.runtimeRequest
+        if (!request) throw new Error('运行时请求通道不可用')
+        if (!threadId) throw new Error('当前没有活动会话线程，无法中断 Pi 回合')
+        const detailResponse = await request('/v1/threads/' + encodeURIComponent(threadId), 'GET')
+        const detail = JSON.parse(detailResponse.body || '{}')
+        const turnId = detail.runningTurnId || (Array.isArray(detail.pendingTurnIds) ? detail.pendingTurnIds[0] : '')
+        if (!turnId) throw new Error('当前没有运行中/排队中的 Pi 回合')
+        await request('/v1/threads/' + encodeURIComponent(threadId) + '/turns/' + encodeURIComponent(turnId) + '/interrupt', 'POST', JSON.stringify({ reason: 'user-stop' }))
+        setNotice('已用现真实 Pi interrupt 取消回合 ' + turnId + '（不保留后台假成功）')
+      } catch (failure) { setError(failure.message || String(failure)) } finally { setBusy(false) }
+    }
+    return h('section', { 'data-ai-actions': true, 'aria-label': 'AI 动作', style: { padding: 12, border: '1px solid var(--ds-border)', borderRadius: 6, margin: '12px 0' } },
+      h('div', { className: 'nonlit-actions' },
+        h('strong', null, 'AI 动作'),
+        h('button', { type: 'button', style: control, 'data-ai-actions-toggle': true, onClick: () => setOpen(value => !value) }, open ? '收起 AI 动作' : 'AI 动作'),
+        h('span', { className: 'nonlit-muted' }, source && source.id ? ('来源 ' + source.id + '@r' + source.revision) : '未选定来源')),
+      open && h('div', { 'data-ai-action-menu': true },
+        groups.map(group => h('div', { key: group.id, 'data-ai-action-group': group.id, style: { marginTop: 8 } },
+          h('strong', null, group.label),
+          h('div', { className: 'nonlit-actions' },
+            group.actions.map(row => h('button', { key: row.id, type: 'button', style: { ...control, opacity: row.disabled ? .55 : 1 }, 'data-ai-action': row.id, 'data-ai-action-disabled': row.disabled ? 'true' : 'false', 'aria-label': 'AI 动作 ' + row.label, disabled: busy || row.disabled, title: row.disabled ? row.disabledReason : row.description, onClick: () => chosen(row.id) },
+              row.label + (row.disabled ? '（' + row.disabledReason + '）' : '')))))),
+        action && h('form', { 'data-ai-param-form': action.id, style: { marginTop: 10, display: 'grid', gap: 8 }, onSubmit: event => { event.preventDefault(); send() } },
+          h('p', null, action.label + ' · 来源 ' + action.sourceId + '@r' + action.sourceRevision + '（仅本次选定版本）'),
+          h('p', { className: 'nonlit-muted' }, action.description),
+          h('textarea', { rows: 2, 'aria-label': 'AI 动作参数 JSON（可改）', value: params, style: { width: '100%', font: 'inherit' }, onChange: event => setParams(event.target.value) }),
+          h('div', { className: 'nonlit-actions' },
+            h('button', { type: 'submit', style: primaryControl, disabled: busy, 'data-ai-send': action.id }, '生成预览（不改原稿）'),
+            h('button', { type: 'button', style: control, disabled: busy, 'data-ai-param-cancel': true, onClick: () => { setActionId(''); setPreview(null); setError('') } }, '取消参数'),
+            h('button', { type: 'button', style: control, disabled: busy, 'data-ai-interrupt': true, onClick: interrupt }, '取消进行中 Pi 回合'))),
+        preview && h('div', { 'data-ai-preview': true, 'data-ai-preview-status': preview.status, style: { marginTop: 10, padding: 10, border: '1px solid var(--ds-border)', borderRadius: 6 } },
+          h('strong', null, 'AI 结果预览卡 · ' + preview.actionId + ' · 源 ' + preview.sourceId + '@r' + preview.revision + ' · 尚未写入'),
+          preview.candidate && h('pre', { style: { whiteSpace: 'pre-wrap', maxHeight: 220, overflow: 'auto' } }, JSON.stringify(preview.candidate, null, 2)),
+          preview.text && h('p', { style: { whiteSpace: 'pre-wrap' } }, preview.text),
+          h('div', { className: 'nonlit-actions' },
+            h('button', { type: 'button', style: primaryControl, disabled: busy || preview.applied, 'data-ai-apply': true, onClick: apply }, preview.applied ? '已应用' : '应用（写 owner CRUD/现版本）'),
+            h('button', { type: 'button', style: control, disabled: busy || preview.applied, 'data-ai-preview-cancel': true, onClick: () => { setPreview(null); setNotice('已取消应用：预览草稿未写入') } }, '取消应用')))),
+      error && h('p', { role: 'alert', style: { color: color.danger } }, error),
+      notice && h('p', { role: 'status' }, notice))
+  }
   function CaseApplication({ navigationTarget,onNavigateApplication,activeThreadId,onSelectThread,onAskAgent,pendingIntent,ackApplicationIntent,runApplicationIntent } = {}) {
     const [rows, setRows] = useState([]), [procedures, setProcedures] = useState({})
     const [query, setQuery] = useState(''), [status, setStatus] = useState('')
@@ -1713,6 +1802,20 @@
               }) } },
                 h('textarea', { required: true, 'aria-label': '不适用理由', value: waiverText, style: { ...control, minHeight: 60, width: '100%' }, onChange: (e) => setWaiverText(e.target.value) }),
                 h('div', { style: { marginTop: 8 } }, h('button', { type: 'submit', style: control, disabled: busy }, '保存不适用声明'))))),
+          h(AssistantActionBar, { key: 'case-ai-' + selected.case.id, api, onAskAgent,
+            source: { kind: 'case', id: selected.case.id, revision: selected.case.revision, title: selected.case.title },
+            revision: selected.case.revision, modelCapabilities: { vision: false, modelConfigured: true }, threadId: activeThreadId,
+            onApply: async preview => {
+              if (preview.sourceId !== selected.case.id) throw new Error('来源已切换，未应用')
+              if (Number(preview.revision) !== Number(selected.case.revision)) throw new Error('版本冲突：当前 r' + selected.case.revision + '，预览基于 r' + preview.revision + '；未覆盖')
+              const candidate = preview.candidate && typeof preview.candidate === 'object' ? preview.candidate : {}
+              const text = typeof preview.text === 'string' ? preview.text.trim() : ''
+              const notes = typeof candidate.notes === 'string' ? candidate.notes : (text ? ((selected.case.notes ? selected.case.notes + '\n' : '') + text) : null)
+              if (notes === null) throw new Error('预览没有可应用的字段候选（仅预览，未写入）')
+              const saved = await caseRequest('/workbench/save', { ...selected.case, notes, expectedRevision: preview.revision })
+              await open(selected.case.id)
+              return saved
+            } }),
           h('section', { 'aria-label': '同案动作', 'data-case-actions': true, style: { display: 'flex', flexWrap: 'wrap', gap: 8, margin: '10px 0 4px' } },
             h('strong', { style: { width: '100%', fontSize: 13 } }, '同案动作'),
             /* K0099 七路逐路归位：files=证据材料（本页）、tasks=关联待办（现成）、

@@ -962,6 +962,10 @@ export function createHttpServer(ctx: RuntimeContext): Server {
   });
 
   router.post('/v1/threads/:id/marks', (_req, m, body: any) => {
+    const markedThread = effectiveCtx.store.getThread(m.params.id!);
+    if (markedThread && markedThread.scope === 'document') {
+      throw new RuntimeApiError('forbidden', 'document_thread_isolated: 文书专属会话只经文书文档入口访问，通用会话 HTTP 面不读取也不写入', 403);
+    }
     const result = effectiveCtx.store.markThread(m.params.id!,body);
     effectiveCtx.bus.emit(m.params.id!, 'thread_updated', {attentionChanged:true});
     return result;
@@ -984,11 +988,16 @@ export function createHttpServer(ctx: RuntimeContext): Server {
 // 原有更小的格式限制继续有效。
 const NARROW_WORKSPACE_API_PREFIX = '/v1/dsh/plugin-api/api/juscite-workspace/';
 const NARROW_JSON_WRITE_POLICY: BodyReadPolicy = { maxBytes: 8 * 1024 * 1024, idleTimeoutMs: 30_000, allowTransferEncoding: false };
+// P03-W06（A1000）：docs 专用 2MiB 回执车道——只此一条路由单独限 2MiB，不放宽
+// 其他通用请求限额（8MiB 窄档/64MiB 原核保持不变）。
+const DOC_RECEIPT_JSON_ROUTE = '/v1/dsh/plugin-api/api/juscite-docs/docx/chat/receipt';
+const DOC_RECEIPT_JSON_POLICY: BodyReadPolicy = { maxBytes: 2 * 1024 * 1024, idleTimeoutMs: 30_000, allowTransferEncoding: false };
 
 /** 命中 P workspace 写入口窄档的判定：POST + G2 connection exact 表在该后缀上
  * 声明了 POST 的 buffered JSON 路由；未命中（含 requestBody 非 buffered 的未来
  * 上传入口）返回 undefined，走 A0896 原核。 */
 function narrowBodyPolicy(ctx: RuntimeContext, method: string, pathname: string): BodyReadPolicy | undefined {
+  if (method === 'POST' && pathname === DOC_RECEIPT_JSON_ROUTE) return DOC_RECEIPT_JSON_POLICY;
   if (method !== 'POST' || !pathname.startsWith(NARROW_WORKSPACE_API_PREFIX)) return undefined;
   const route = ctx.dshPluginApi?.connectionResolve(pathname.slice('/v1/dsh/plugin-api'.length) || '/');
   if (!route || !route.methods.includes('POST') || route.requestBody !== 'buffered') return undefined;
@@ -1144,8 +1153,14 @@ function handleSse(
   threadId: string,
   query: URLSearchParams,
 ): void {
-  if (!ctx.store.getThread(threadId)) {
+  const sseThread = ctx.store.getThread(threadId);
+  if (!sseThread) {
     sendJson(res, 404, { code: 'not_found', message: `thread ${threadId} not found` });
+    return;
+  }
+  // P03-W06：文书专属会话事件不暴露给通用 SSE 读取入口。
+  if (sseThread.scope === 'document') {
+    sendJson(res, 403, { code: 'forbidden', message: 'document_thread_isolated: 文书专属会话只经文书文档入口访问' });
     return;
   }
   const sinceHeader = req.headers['last-event-id'];
@@ -1182,6 +1197,15 @@ function handleSse(
 
 function registerRoutes(router: Router, ctx: RuntimeContext): void {
   const { store, bus, turns, config } = ctx;
+  // P03-W06：通用 HTTP 入口对文书专属会话一律隔离——不得凭前缀或外部指定
+  // 线程 ID 取得文书权限；读写只经 docs 独占宿主授权入口（ctx.modelText.document）。
+  const genericThreadOf = (id: string) => {
+    const thread = store.getThread(id);
+    if (thread && thread.scope === 'document') {
+      throw new RuntimeApiError('forbidden', 'document_thread_isolated: 文书专属会话只经文书文档入口访问，通用会话 HTTP 面不读取也不写入', 403);
+    }
+    return thread;
+  };
 
   router.get('/v1/runtime/info', async () => {
     const info: RuntimeInfoResponse = {
@@ -1300,7 +1324,7 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
   });
 
   router.get('/v1/threads/:id', (_req, m) => {
-    const thread = store.getThread(m.params.id!);
+    const thread = genericThreadOf(m.params.id!);
     if (!thread) throw { code: 'not_found', message: `thread ${m.params.id} not found` } as any;
     // #165 S4.1 ②：严格活跃查询 + FIFO pending 分道——详情面报严格 running；
     // 无 running 但有 queued = 状态 'queued'（重启后排队卡仍可见，桌面 busy
@@ -1334,6 +1358,7 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
   });
 
   router.patch('/v1/threads/:id', (_req, m, body: any) => {
+    genericThreadOf(m.params.id!);
     // #98 侧边会话（壳原生）：可选字段 relation——'side' 标记旁支（侧栏列表不收，
     // 升入 A05 会话列表=转正 PATCH {relation:'primary'}），校验同 fork 面的
     // THREAD_RELATIONS 闭集；旧字段语义零变化（probe-b2-a4 66 checks 兜底）
@@ -1372,6 +1397,7 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
   });
 
   router.delete('/v1/threads/:id', (_req, m) => {
+    genericThreadOf(m.params.id!);
     if (!store.getThread(m.params.id!)) throw { code: 'not_found', message: 'thread not found' } as any;
     if (m.query.get('archivedOnly') === '1') {
       const latest = store.getThread(m.params.id!)
@@ -1399,7 +1425,7 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
     //   reference channel: every id must exist -> named 400
     //   attachment_validation_failed (never a silent drop). Scope
     //   authorization happens at turn execution (original loop semantics).
-    const thread = store.getThread(m.params.id!);
+    const thread = genericThreadOf(m.params.id!);
     if (!thread) throw { code: 'not_found', message: `thread ${m.params.id} not found` } as any;
     // #165 S4.1 ①：稳定请求 ID 幂等接纳——重复 POST 返回原接纳记录；该键检查
     // **先于** inline 附件上传（有副作用的动作不被重试重复消费）。桌面忙时
@@ -1513,6 +1539,7 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
   });
 
   router.get('/v1/threads/:id/turns/:turnId', (_req, m) => {
+    genericThreadOf(m.params.id!);
     const turn = store.getTurn(m.params.turnId!);
     if (!turn || turn.thread_id !== m.params.id) throw { code: 'not_found', message: 'turn not found' } as any;
     // same wire shape as thread-detail turns[] entries (TurnSchema + hydrate)
@@ -1520,6 +1547,7 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
   });
 
   router.post('/v1/threads/:id/turns/:turnId/interrupt', (_req, m, body: any) => {
+    genericThreadOf(m.params.id!);
     const reason: unknown = body?.reason;
     if (reason !== 'user-stop' && reason !== 'disposed' && reason !== 'guardrail-timeout' && reason !== 'replaced') {
       throw new RuntimeApiError('validation_error', 'interrupt requires a valid reason', 400);
@@ -1530,6 +1558,7 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
   });
 
   router.post('/v1/threads/:id/turns/:turnId/steer', (_req, m, body: any) => {
+    genericThreadOf(m.params.id!);
     // #165 S4.1 ⑤：绑定运行中同一回合（Pi Agent.steer 安全步边界纳入）；重复
     // 追加（同回合同载荷）幂等回执 duplicate=true 不再入队
     const { mode = 'steer', ...payload } = body ?? {};
@@ -1608,22 +1637,28 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
   // "PUT"-style mutator verb.
   // #165 S4.2 ⑩：fork 支持可选 beforeTurnId（编辑后重发分支锚——源回合之前
   // 的已提交历史建分支）；在途（queued/running）输入不入分支历史。
-  router.post('/v1/threads/:id/fork', async (_req, m, body: any) =>
-    forkThread(store, bus, m.params.id!, { relation: body?.relation, title: body?.title, beforeTurnId: body?.beforeTurnId }, ctx.servedModel, ctx.modelCatalog),
-  );
-  router.get('/v1/threads/:id/goal', (_req, m) => ({ goal: getGoal(store, m.params.id!) }));
-  router.post('/v1/threads/:id/goal', (_req, m, body: any) =>
-    ({ goal: setGoal(store, bus, m.params.id!, { objective: body?.objective, status: body?.status, tokenBudget: body?.tokenBudget }) }),
-  );
-  router.delete('/v1/threads/:id/goal', (_req, m) => ({ cleared: clearGoal(store, bus, m.params.id!) }));
-  router.get('/v1/threads/:id/todos', (_req, m) => ({ todos: getTodos(store, m.params.id!) }));
-  router.post('/v1/threads/:id/todos', (_req, m, body: any) => ({ todos: setTodos(store, bus, m.params.id!, { todos: body?.todos }) }));
-  router.delete('/v1/threads/:id/todos', (_req, m) => ({ cleared: clearTodos(store, bus, m.params.id!) }));
+  router.post('/v1/threads/:id/fork', async (_req, m, body: any) => {
+    genericThreadOf(m.params.id!);
+    return forkThread(store, bus, m.params.id!, { relation: body?.relation, title: body?.title, beforeTurnId: body?.beforeTurnId }, ctx.servedModel, ctx.modelCatalog);
+  });
+  router.get('/v1/threads/:id/goal', (_req, m) => { genericThreadOf(m.params.id!); return { goal: getGoal(store, m.params.id!) }; });
+  router.post('/v1/threads/:id/goal', (_req, m, body: any) => {
+    genericThreadOf(m.params.id!);
+    return { goal: setGoal(store, bus, m.params.id!, { objective: body?.objective, status: body?.status, tokenBudget: body?.tokenBudget }) };
+  });
+  router.delete('/v1/threads/:id/goal', (_req, m) => { genericThreadOf(m.params.id!); return { cleared: clearGoal(store, bus, m.params.id!) }; });
+  router.get('/v1/threads/:id/todos', (_req, m) => { genericThreadOf(m.params.id!); return { todos: getTodos(store, m.params.id!) }; });
+  router.post('/v1/threads/:id/todos', (_req, m, body: any) => {
+    genericThreadOf(m.params.id!);
+    return { todos: setTodos(store, bus, m.params.id!, { todos: body?.todos }) };
+  });
+  router.delete('/v1/threads/:id/todos', (_req, m) => { genericThreadOf(m.params.id!); return { cleared: clearTodos(store, bus, m.params.id!) }; });
   // #165 S4.2 ⑪：真实压缩原语（摘要经 compaction.summarizer = 同一 Pi 供应商
   // 流；未接缝/stub = 本地文摘回退具名）。忙线程（strict running）只记意图
   // 立即回 scheduled 接纳回执（零已实现节省），实际压缩在下一模型请求安全
   // 边界执行后另发 compaction_started/completed。
   router.post('/v1/threads/:id/compact', async (_req, m, body: any) => {
+    genericThreadOf(m.params.id!);
     const { keepRecent, mode } = compactionIntent(body);
     if (store.runningTurnOfThread(m.params.id!)) {
       ctx.compaction?.schedule(m.params.id!, { keepRecent, mode });

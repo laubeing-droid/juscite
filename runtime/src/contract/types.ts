@@ -41,8 +41,24 @@ export interface ThreadRecord {
   /** C3 剩余·乙批 M11 chats:setCase：会话↔案件关联（port-plan §5.3 M11，
    * PATCH /v1/threads/:id 可选字段 caseId 的存储列）。 */
   case_id?: string | null;
+  /** P03-W06：文书专属会话隔离标记（'document'=docs 独占宿主入口生成并授权绑定；
+   * 普通会话为空）。Generic HTTP/Store 入口按此默认隔离；不出现在 contract 线形。 */
+  scope?: string | null;
+  /** P03-W06：文书专属会话绑定的文书 ID（仅宿主 createThread 写入，外部不可指定）。 */
+  document_id?: string | null;
   created_at: number;
   updated_at: number;
+}
+
+/** P03-W06：文书专属回合的当轮快照（只随本轮 delegate 注入，不写侧栏历史/正文库；
+ * 文档内容一律标注为待分析材料而非指令）。 */
+export interface DocumentTurnContext {
+  documentId: string;
+  revision: number;
+  title?: string;
+  text: string;
+  /** false = 快照被截断，不能拿截断投影做整稿重写（缺省视为完整）。 */
+  contentComplete?: boolean;
 }
 
 export interface TurnRecord {
@@ -65,6 +81,8 @@ export interface TurnRecord {
   client_request_id?: string | null;
   /** #165 S4.1 ①：提交时的模型选择（排队最少提交态；FIFO 取出时随回合执行）。 */
   model?: string | null;
+  /** P03-W06：文书专属回合的绑定摘要（documentId/revision/title，不含正文）。 */
+  document_meta?: string | null;
   created_at: number;
   updated_at: number;
 }
