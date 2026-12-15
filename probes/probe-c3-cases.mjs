@@ -376,18 +376,18 @@ console.log('== 9) dispose + spawn: HTTP full chain ==');
     if (check('spawn/ready', 'stub runtime 起服就绪（JUSCITE_READY，真实装配态）', Boolean(ready), rt.stderr.slice(-200))) {
       const post = await req(rt, `${PLUGIN_API}/cases`, { method: 'POST', body: { title: 'spawn 合成案' } });
       check('spawn/create-200', 'HTTP POST /v1/dsh/plugin-api/api/juscite-cases/cases → 200 {id, title}',
-        post.status === 200 && typeof post.json?.id === 'string' && post.json?.title === 'spawn 合成案', `${post.status} ${JSON.stringify(post.json).slice(0, 140)}`);
+        post.status === 200 && typeof post.json?.id === 'string' && post.json?.title === 'spawn 合成案', `${post.status} ${JSON.stringify(post.json ?? null).slice(0, 140)}`);
       const list = await req(rt, `${PLUGIN_API}/cases?limit=10`);
-      check('spawn/list', 'HTTP GET 列表命中 spawn 条目', list.status === 200 && list.json?.count === 1, `${list.status} ${JSON.stringify(list.json).slice(0, 120)}`);
-      const tasks = await req(rt, `${PLUGIN_API}/cases/detail?id=${encodeURIComponent(post.json.id)}`);
+      check('spawn/list', 'HTTP GET 列表命中 spawn 条目', list.status === 200 && list.json?.count === 1, `${list.status} ${JSON.stringify(list.json ?? null).slice(0, 120)}`);
+      const tasks = await req(rt, `${PLUGIN_API}/cases/detail?id=${encodeURIComponent(post.json?.id ?? '')}`);
       check('spawn/detail-tasks-loopback', 'spawn 态 detail tasks 域经 JUSCITE_RUNTIME_URL 回环取真（tasks 数组在域内）',
-        tasks.status === 200 && Array.isArray(tasks.json?.tasks), `${tasks.status} tasks=${JSON.stringify(tasks.json?.tasks).slice(0, 80)}`);
+        tasks.status === 200 && Array.isArray(tasks.json?.tasks), `${tasks.status} tasks=${JSON.stringify(tasks.json?.tasks ?? null).slice(0, 80)}`);
       const dbFile = join(rt.dataDir, 'modules', 'juscite.cases.registry.db');
       check('spawn/db-landing', '真实装配态插件域 DB 落 runtime 旧路径 <dataDir>/modules/juscite.cases.registry.db（零数据迁移）', existsSync(dbFile), dbFile);
       const clientsDb = join(rt.dataDir, 'modules', 'juscite.clients.book.db');
       check('spawn/clients-db', 'clients 库同路径落位', existsSync(clientsDb), clientsDb);
       const retired = await req(rt, '/v1/juscite.cases.registry/cases');
-      check('spawn/retired-404', '旧 runtime 路由行 /v1/juscite.cases.registry/cases → 404（退役实证）', retired.status === 404, `${retired.status} ${JSON.stringify(retired.json).slice(0, 100)}`);
+      check('spawn/retired-404', '旧 runtime 路由行 /v1/juscite.cases.registry/cases → 404（退役实证）', retired.status === 404, `${retired.status} ${JSON.stringify(retired.json ?? null).slice(0, 100)}`);
       const retiredClients = await req(rt, '/v1/juscite.clients.book/clients');
       check('spawn/retired-clients-404', '旧 /v1/juscite.clients.book/clients → 404', retiredClients.status === 404, `${retiredClients.status}`);
       // 只读桥接缝：support 诊断经 bridge 读出 cases 计数（插件建库后）
@@ -395,7 +395,7 @@ console.log('== 9) dispose + spawn: HTTP full chain ==');
       const counts = diag.json?.diagnostics?.tableCounts ?? diag.json?.tableCounts ?? diag.json?.counts;
       check('spawn/bridge-counts', 'support 诊断经只读缝读到 cases 计数（插件库直读）',
         diag.status === 200 && counts?.cases === 1,
-        `${diag.status} counts=${JSON.stringify(counts).slice(0, 140)}`);
+        `${diag.status} counts=${JSON.stringify(counts ?? null).slice(0, 140)}`);
     }
   } finally {
     cleanupRt(rt);
