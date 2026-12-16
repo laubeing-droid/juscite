@@ -76,7 +76,7 @@ import { createTaskDurationSampler } from './task-duration.js'
 import { layoutInstalled } from './video/context.js'
 import { layoutRecognizer } from './video/worker-client.js'
 import { pdfPageRecognizer, recognizeImageDocument, runOcrWorker } from './intake-document.js'
-import { createResearchService, createResearchJobs, mountResearchJobs, loopback } from './research.js'
+import { createResearchService, createResearchJobs, mountResearchJobs, mountResearchExtensions, loopback } from './research.js'
 import { createWebResearchTools } from './web-research.mjs'
 import { registerWebSearch, createWebSearchSender } from './web-search.js'
 
@@ -1806,6 +1806,14 @@ export function apply(ctx, config = {}) {
     })
     return json({ ok: true, ...result })
   })
+  // ── P13-W07 研究作业管线（质量闸/阶段 trace/断点续跑/@角色委托/案件级任务收口）──
+  // 复用现 researchService 已挂载的 Pi HTTP 回合、docs/cases/skills 面与 W01 sessions
+  // task_links；新增路由均为 /research/* 追加叶，不改 P05-W16/P13-W60 既有路由。
+  const researchWorkflow = mountResearchExtensions(ctx, {
+    dataDir, sessions, defineTool, apiRoute, json, loopback,
+    requestHeaders: () => ctx.connection.requestHeaders?.() ?? {},
+  })
+  ctx.effect(() => () => researchWorkflow.dispose())
   // ── P01-W03 材料批处理作业叶子（A0810/C005；具名错误带 material-jobs 的 status）──
   const materialRoute = (fn) => async (...args) => {
     try {

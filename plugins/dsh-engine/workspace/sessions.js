@@ -3,6 +3,7 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { createSessionLibrary, fail } from './session-library.js'
 import { privacyRequestOwner } from './privacy.js'
+import { loopback } from './research.js'
 
 export { fail }
 
@@ -22,6 +23,14 @@ export function createSessionsService({ dataDir }) {
     PRIMARY KEY(threadId, inputId))`)
   if (!db.prepare("PRAGMA table_info(drafts)").all().some(column => column.name==='resources'))
     db.exec("ALTER TABLE drafts ADD COLUMN resources TEXT NOT NULL DEFAULT '[]'")
+  // P13-W07（A1295）：本插件为自己发起的 turn/worker 记真 ID；停止/删案按该案任务
+  // 中断现回合并 await 收尾，不误杀别案/别窗口任务（只在显式停止/取消时调用）。
+  db.exec(`CREATE TABLE IF NOT EXISTS task_links (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, thread_id TEXT NOT NULL, case_id TEXT NOT NULL, kind TEXT NOT NULL,
+    turn_id TEXT NOT NULL DEFAULT '', started_at TEXT NOT NULL, ended_at TEXT, cancel_reason TEXT)`)
+  const taskRow = row => row && ({ id: Number(row.id), threadId: row.thread_id, caseId: row.case_id, kind: row.kind,
+    turnId: row.turn_id, startedAt: row.started_at, endedAt: row.ended_at, cancelReason: row.cancel_reason })
+  const readTask = db.prepare('SELECT * FROM task_links WHERE id=?')
   const library = createSessionLibrary(db)
   const read = db.prepare('SELECT * FROM drafts WHERE threadId=?')
   const save = db.prepare(`INSERT INTO drafts(threadId,text,revision,updatedAt,resources) VALUES(?,?,1,?,?)
@@ -36,6 +45,62 @@ export function createSessionsService({ dataDir }) {
     db,
     close: () => db.close(),
     perform:library.perform,
+    /** 登记本服务发起的任务（供按案取消/收尾）；返回任务记录。 */
+    registerTask(threadId, caseId, kind = 'task', turnId = '') {
+      if (typeof threadId !== 'string' || !threadId || typeof caseId !== 'string' || !caseId || typeof kind !== 'string' || !kind) fail('session_invalid_id')
+      const result = db.prepare('INSERT INTO task_links(thread_id,case_id,kind,turn_id,started_at) VALUES(?,?,?,?,?)')
+        .run(threadId, caseId, kind, String(turnId ?? ''), new Date().toISOString())
+      return taskRow(readTask.get(Number(result.lastInsertRowid)))
+    },
+    updateTaskTurn(id, turnId) {
+      if (!Number.isSafeInteger(Number(id)) || typeof turnId !== 'string' || !turnId) fail('session_invalid_id')
+      db.prepare('UPDATE task_links SET turn_id=? WHERE id=? AND ended_at IS NULL').run(turnId, Number(id))
+      return taskRow(readTask.get(Number(id)))
+    },
+    finishTask(id, reason = '') {
+      if (!Number.isSafeInteger(Number(id))) return null
+      db.prepare('UPDATE task_links SET ended_at=?, cancel_reason=COALESCE(cancel_reason,?) WHERE id=? AND ended_at IS NULL')
+        .run(new Date().toISOString(), String(reason ?? ''), Number(id))
+      return taskRow(readTask.get(Number(id)))
+    },
+    listTasks(caseId) {
+      return db.prepare('SELECT * FROM task_links WHERE case_id=? ORDER BY id').all(String(caseId ?? '')).map(taskRow)
+    },
+    /** 按案收口：对该案在册任务的真实 turn 发送 interrupt（user-stop/disposed 等闭集），
+     * 标任务结束并让该案 pending 确认过期；别案任务不动。返回处理清单。 */
+    async cancelByCase(caseId, reason = 'user-stop', { requestHeaders, signal, request = loopback } = {}) {
+      if (typeof caseId !== 'string' || !caseId.trim()) fail('session_invalid_id')
+      const normalized = ['user-stop', 'disposed', 'guardrail-timeout', 'replaced'].includes(reason) ? reason : 'user-stop'
+      const rows = db.prepare('SELECT * FROM task_links WHERE case_id=? AND ended_at IS NULL ORDER BY id').all(caseId)
+      const cancelled = []
+      for (const row of rows) {
+        let turnId = row.turn_id || ''
+        if (!turnId) {
+          try {
+            const thread = await request('/v1/threads/' + encodeURIComponent(row.thread_id), { requestHeaders, signal })
+            turnId = (thread?.turns ?? []).find(turn => ['running', 'queued'].includes(turn.status) && !turn.background)?.id ?? ''
+          } catch { /* 线程已不可读时仍结束任务登记 */ }
+        }
+        let interrupted = false
+        if (turnId) {
+          try {
+            await request('/v1/threads/' + encodeURIComponent(row.thread_id) + '/turns/' + encodeURIComponent(turnId) + '/interrupt', {
+              method: 'POST', body: { discard: false, reason: normalized }, requestHeaders, signal,
+            })
+            interrupted = true
+          } catch { /* interrupted=false 如实返回，不冒充已中断 */ }
+        }
+        db.prepare('UPDATE task_links SET ended_at=?, cancel_reason=? WHERE id=? AND ended_at IS NULL')
+          .run(new Date().toISOString(), normalized, row.id)
+        cancelled.push({ id: Number(row.id), threadId: row.thread_id, caseId: row.case_id, kind: row.kind, turnId, interrupted })
+      }
+      let expiredConfirmations = 0
+      if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='confirmations'").get()) {
+        expiredConfirmations = Number(db.prepare("UPDATE confirmations SET state='expired', revision=revision+1 WHERE case_id=? AND state='pending'").run(caseId).changes)
+      }
+      return { caseId, reason: normalized, cancelled, expiredConfirmations,
+        remaining: db.prepare('SELECT * FROM task_links WHERE case_id=? AND ended_at IS NULL').all(caseId).map(taskRow) }
+    },
     listDrafts: key => key ? { draft:get(key) } : {
       drafts:db.prepare("SELECT * FROM drafts WHERE text<>'' OR resources<>'[]' ORDER BY updatedAt DESC").all()
     },

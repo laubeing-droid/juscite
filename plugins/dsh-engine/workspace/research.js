@@ -1593,3 +1593,26 @@ export function mountResearchJobs(ctx, { documents, allow } = {}) {
   ctx.effect(() => () => manifest.dispose())
   return { manifest, tools: registered, bind: (threadId, turnId, scope) => manifest.bind(threadId, turnId, scope) }
 }
+
+/* ── P13-W07（A1240/A1294/A1295/A1321/A0814/A0908）：研究作业管线追加导出 ──
+ * 既有导出（createResearchService/createResearchJobs/mountResearchJobs 等）不动；
+ * 管线实现落 ./research/workflow.js（独立 research_runs/research_steps 表 + 作业级
+ * manifest，不建第二消息库/checkpoint 核）；本文件保留原包号导出面与路由/工具挂载入口。
+ * 来源登记见 plugins/dsh-engine/PROVENANCE.md P13-W07 节。 */
+export {
+  parseMentionBindings, mentionToolScope, parseModelJson, evaluateTaskQuality, buildStageTrace, claimStage,
+  mountResearchExtensions, STAGE_LABELS, UNKNOWN_STAGE_LABEL, WORKFLOW_STEPS, DEFAULT_STEP_KEYS,
+} from './research/workflow.js'
+export { mountResearchExtensions as mountResearchRoutes } from './research/workflow.js'
+
+/** 断点续跑入口（工作流服务薄转发；身份校验 + CAS claim 在 workflow.resume 内）。 */
+export async function resumeResearchRun(workflow, runId, input, headers, signal) {
+  if (!workflow || typeof workflow.resume !== 'function') throw researchError('缺少研究工作流服务', 400)
+  return workflow.resume(runId, input ?? {}, headers, signal)
+}
+
+/** @角色委托入口（唯一公开工具 workspace_delegate_role 的同一服务路径）。 */
+export async function delegateRole(workflow, input, headers, signal) {
+  if (!workflow || typeof workflow.delegate !== 'function') throw researchError('缺少研究工作流服务', 400)
+  return workflow.delegate(input ?? {}, headers, signal)
+}

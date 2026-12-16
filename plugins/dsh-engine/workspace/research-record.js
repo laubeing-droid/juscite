@@ -364,3 +364,64 @@ export function createResearchRecordStore({ dataDir, patchResearchNotes } = {}) 
     },
   }
 }
+
+/* ── P13-W07（A1240/A0908）：作业级 manifest/step 结果存储 ──
+ * 与既有研究记录侧车同根（<dataDir>/workspace-data/legal-research/workflow-manifests/），
+ * 只保存研究作业的 manifest 与步骤结果/输出引用；不复制对话消息正文，不建第二 checkpoint 库。
+ * 签名兼容对象式 {dataDir, runId, manifest} 与位置式 (dataDir, runId, manifest)。 */
+function workflowJobDirectory(dataDir, runId) {
+  if (typeof dataDir !== 'string' || dataDir === '') throw new Error('缺少 dataDir')
+  if (typeof runId !== 'string' || !/^[0-9a-zA-Z_-]{1,80}$/.test(runId)) throw new Error('作业标识无效')
+  const root = join(dataDir, 'workspace-data', 'legal-research', 'workflow-manifests')
+  const directory = join(root, runId)
+  mkdirSync(join(directory, 'steps'), { recursive: true })
+  return directory
+}
+
+function workflowArgs(first, second, third, fourth) {
+  if (first && typeof first === 'object') {
+    return { dataDir: first.dataDir, runId: first.runId, manifest: first.manifest, stepKey: first.stepKey, result: first.result }
+  }
+  return { dataDir: first, runId: second, manifest: third, stepKey: third && typeof third === 'object' && third.stepKey ? third.stepKey : undefined, result: fourth ?? (third && typeof third === 'object' ? third : undefined) }
+}
+
+export function saveRunManifest(...args) {
+  const { dataDir, runId, manifest } = workflowArgs(...args)
+  if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) throw new Error('作业 manifest 无效')
+  const directory = workflowJobDirectory(dataDir, runId)
+  const file = join(directory, 'manifest.json')
+  atomicJson(file, { ...manifest, runId, savedAt: new Date().toISOString() })
+  return { runId, path: file }
+}
+
+export function readRunManifest(...args) {
+  const { dataDir, runId } = workflowArgs(...args)
+  const directory = workflowJobDirectory(dataDir, runId)
+  const file = join(directory, 'manifest.json')
+  if (!existsSync(file)) return null
+  if (lstatSync(file).isSymbolicLink()) throw new Error('作业 manifest 文件无效')
+  return JSON.parse(readFileSync(file, 'utf8'))
+}
+
+export function appendStepResult(...args) {
+  const raw = workflowArgs(...args)
+  const stepKey = raw.stepKey ?? raw.result?.stepKey
+  if (typeof stepKey !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(stepKey)) throw new Error('步骤标识无效')
+  if (!raw.result || typeof raw.result !== 'object' || Array.isArray(raw.result)) throw new Error('步骤结果无效')
+  const directory = workflowJobDirectory(raw.dataDir, raw.runId)
+  const file = join(directory, 'steps', `${stepKey}.json`)
+  const record = { stepKey, ...raw.result, savedAt: new Date().toISOString() }
+  atomicJson(file, record)
+  return { runId: raw.runId, stepKey, resultId: stepKey, path: file }
+}
+
+export function readStepResult(...args) {
+  const raw = workflowArgs(...args)
+  const stepKey = raw.stepKey ?? raw.result?.stepKey
+  if (typeof stepKey !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(stepKey)) throw new Error('步骤标识无效')
+  const directory = workflowJobDirectory(raw.dataDir, raw.runId)
+  const file = join(directory, 'steps', `${stepKey}.json`)
+  if (!existsSync(file)) return null
+  if (lstatSync(file).isSymbolicLink()) throw new Error('步骤结果文件无效')
+  return JSON.parse(readFileSync(file, 'utf8'))
+}

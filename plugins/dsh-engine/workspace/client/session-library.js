@@ -11,6 +11,7 @@ export function SessionLibrary({request,slots=[],activeThreadId,onSelectThread,o
   const [page,setPage]=useState(),[selected,setSelected]=useState([]),[batch,setBatch]=useState()
   const [panel,setPanel]=useState(),[error,setError]=useState(''),[busy,setBusy]=useState(false)
   const [term,setTerm]=useState(''),[kind,setKind]=useState('search'),[hits,setHits]=useState(),[detail,setDetail]=useState()
+  const [menu,setMenu]=useState(null)
   const generation=useRef(0),stop=useRef(false)
   const call=(action,body={})=>request('juscite-workspace/sessions/'+action,{...body,caseId})
   const perform=async work=>{
@@ -95,7 +96,7 @@ export function SessionLibrary({request,slots=[],activeThreadId,onSelectThread,o
       button('筛选',()=>perform(current=>load(current)),busy)),
     error&&h('p',{role:'alert'},error),
     h('p',{role:'status'},busy?'处理中…':'共 '+(page?.total??0)+' 条 · 默认不自动清理'),
-    page?.threads.map(t=>h('div',{key:t.id,style:{...row,...card}},
+    page?.threads.map(t=>h('div',{key:t.id,style:{...row,...card},onContextMenu:e=>{e.preventDefault();setMenu(t.id)}},
       view==='deleted'&&h('input',{type:'checkbox','aria-label':'选择 '+t.title,checked:selected.includes(t.id),disabled:busy,
         onChange:e=>setSelected(e.target.checked?[...selected,t.id]:selected.filter(id=>id!==t.id))}),
       h('strong',null,(t.pin?'置顶 · ':'')+t.title),h('span',null,t.tags.join(' · ')),
@@ -105,6 +106,9 @@ export function SessionLibrary({request,slots=[],activeThreadId,onSelectThread,o
       view!=='deleted'&&root&&root!==t.id&&button('让「'+panel.thread.title+'」引用此会话',()=>mutate('link',root,{targetId:t.id}),busy),
       view==='active'?button('归档',()=>mutate('archive',t.id),busy):button('恢复',()=>mutate('restore',t.id),busy),
       view==='archived'&&button('移入回收站',()=>mutate('trash',t.id),busy))),
+    menu&&h('div',{role:'menu','data-task-menu':menu,style:{...card,background:'var(--ds-surface-card)'}},
+      button('停止该案任务',()=>perform(async current=>{await request('juscite-workspace/research/cancel-case',{caseId});setMenu(null);if(current())await load(current)}),busy||!caseId),
+      button('关闭',()=>setMenu(null))),
     page?.next&&button('下一页',()=>perform(current=>load(current,page.next)),busy),
     view==='deleted'&&button('预览清理',preview,busy||!selected.length),
     batch&&h('section',{style:card},h('strong',null,'仅清理会话及草稿，保留文书和案件文件'),

@@ -3924,6 +3924,7 @@ function SessionLibrary({ request: request6, slots = [], activeThreadId, onSelec
   const [page2, setPage] = useState15(), [selected, setSelected] = useState15([]), [batch, setBatch] = useState15();
   const [panel, setPanel] = useState15(), [error, setError] = useState15(""), [busy, setBusy] = useState15(false);
   const [term, setTerm] = useState15(""), [kind, setKind] = useState15("search"), [hits, setHits] = useState15(), [detail3, setDetail] = useState15();
+  const [menu, setMenu] = useState15(null);
   const generation = useRef11(0), stop = useRef11(false);
   const call3 = (action, body = {}) => request6("juscite-workspace/sessions/" + action, { ...body, caseId });
   const perform = async (work) => {
@@ -4048,7 +4049,10 @@ function SessionLibrary({ request: request6, slots = [], activeThreadId, onSelec
     h16("p", { role: "status" }, busy ? "\u5904\u7406\u4E2D\u2026" : "\u5171 " + (page2?.total ?? 0) + " \u6761 \xB7 \u9ED8\u8BA4\u4E0D\u81EA\u52A8\u6E05\u7406"),
     page2?.threads.map((t) => h16(
       "div",
-      { key: t.id, style: { ...row7, ...card } },
+      { key: t.id, style: { ...row7, ...card }, onContextMenu: (e) => {
+        e.preventDefault();
+        setMenu(t.id);
+      } },
       view === "deleted" && h16("input", {
         type: "checkbox",
         "aria-label": "\u9009\u62E9 " + t.title,
@@ -4065,6 +4069,16 @@ function SessionLibrary({ request: request6, slots = [], activeThreadId, onSelec
       view === "active" ? button8("\u5F52\u6863", () => mutate("archive", t.id), busy) : button8("\u6062\u590D", () => mutate("restore", t.id), busy),
       view === "archived" && button8("\u79FB\u5165\u56DE\u6536\u7AD9", () => mutate("trash", t.id), busy)
     )),
+    menu && h16(
+      "div",
+      { role: "menu", "data-task-menu": menu, style: { ...card, background: "var(--ds-surface-card)" } },
+      button8("\u505C\u6B62\u8BE5\u6848\u4EFB\u52A1", () => perform(async (current) => {
+        await request6("juscite-workspace/research/cancel-case", { caseId });
+        setMenu(null);
+        if (current()) await load(current);
+      }), busy || !caseId),
+      button8("\u5173\u95ED", () => setMenu(null))
+    ),
     page2?.next && button8("\u4E0B\u4E00\u9875", () => perform((current) => load(current, page2.next)), busy),
     view === "deleted" && button8("\u9884\u89C8\u6E05\u7406", preview, busy || !selected.length),
     batch && h16(
@@ -5519,6 +5533,298 @@ function DurableResearch({ request: request6 }) {
       run.reportDocId ? h18("p", null, "\u6587\u4E66\u7F16\u53F7 ", run.reportDocId) : run.segments && button12("\u4FDD\u5B58\u5230\u65B0\u6587\u4E66", () => action("translate/save", { jobId: run.id, sourceRevision: run.sourceRevision, previewVersion: run.completedAt }), run.status === "running" || !run.segments.some((s) => s.translation))
     )
   );
+}
+var P13W07_STAGE_LABELS = /* @__PURE__ */ new Set(["\u8303\u56F4", "\u68C0\u7D22", "\u4E8B\u5B9E\u6574\u7406", "\u5BA1\u6821", "\u8349\u7A3F", "\u4FDD\u5B58", "\u6838\u9A8C", "\u59D4\u6258", "\u5904\u7406\u4E2D"]);
+var p13w07Label = (value) => P13W07_STAGE_LABELS.has(value) ? value : "\u5904\u7406\u4E2D";
+var p13w07Time = (value) => {
+  if (!value) return "";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "" : date.toLocaleTimeString("zh-CN", { hour12: false });
+};
+function StageTraceList({ stages = [] }) {
+  const rows = Array.isArray(stages) ? stages : [];
+  return h18(
+    "details",
+    { className: "jr-panel", "data-stage-trace": "" },
+    h18("summary", null, "\u9636\u6BB5\u8FDB\u5EA6\uFF08\u56FA\u5B9A\u6807\u7B7E\u4E0E\u65F6\u95F4\uFF0C\u53EF\u6298\u53E0\uFF09 \xB7 " + rows.length + " \u6BB5"),
+    rows.length === 0 ? h18("p", { className: "jr-muted" }, "\u5C1A\u65E0\u9636\u6BB5\u8BB0\u5F55\u3002") : h18("ol", { className: "jr-gaps" }, rows.map((stage, index) => h18(
+      "li",
+      { key: index, "data-stage-label": p13w07Label(stage?.label) },
+      h18("strong", null, p13w07Label(stage?.label)),
+      " \xB7 ",
+      String(stage?.state ?? "\u5904\u7406\u4E2D"),
+      p13w07Time(stage?.at) ? " \xB7 " + p13w07Time(stage?.at) : "",
+      p13w07Time(stage?.endedAt) ? " \u2013 " + p13w07Time(stage.endedAt) : ""
+    )))
+  );
+}
+function QualityGapPanel({ quality = null, draft = "", onOpenDraft }) {
+  const gaps = Array.isArray(quality?.gaps) ? quality.gaps : [];
+  const body = typeof draft === "string" ? draft : "";
+  return h18(
+    "section",
+    { className: "jr-panel", "data-quality-panel": quality?.status ?? "" },
+    h18("h3", null, "\u8D28\u91CF\u95E8"),
+    h18("p", { role: "status" }, "\u72B6\u6001\uFF1A" + (quality?.status ?? "\u672A\u8BC4\u4F30") + " \xB7 " + (quality?.verified ? "\u5DF2\u6838\u9A8C" : "\u672A\u6807\u5DF2\u6838\u9A8C")),
+    gaps.length > 0 ? h18(
+      "div",
+      null,
+      h18("h4", null, "\u5177\u540D\u7F3A\u53E3\uFF08" + gaps.length + "\uFF09"),
+      h18("ul", { className: "jr-gaps", "data-quality-gaps": "" }, gaps.map((gap, index) => h18(
+        "li",
+        { key: index, "data-gap-code": gap?.code ?? "" },
+        h18("code", null, String(gap?.code ?? "gap")),
+        " \xB7 ",
+        String(gap?.message ?? "")
+      )))
+    ) : h18("p", { className: "jr-muted" }, "\u65E0\u7F3A\u53E3\u3002"),
+    body.trim() !== "" && h18(
+      "details",
+      { "data-draft-openable": "" },
+      h18("summary", null, "\u6253\u5F00\u8349\u7A3F\u6B63\u6587\uFF08\u5931\u8D25/\u53D6\u6D88\u7A3F\u4ECD\u4FDD\u7559\uFF09"),
+      onOpenDraft && h18("button", { type: "button", onClick: () => onOpenDraft(body) }, "\u8F7D\u5165\u8349\u7A3F"),
+      h18("pre", null, body)
+    )
+  );
+}
+function DelegatePanel({ run = null, roles: roles2 = [], onChanged = () => {
+} }) {
+  const [pickedRoles, setPickedRoles] = useState18([]);
+  const [task, setTask] = useState18("");
+  const [delegate, setDelegate] = useState18(null);
+  const [busy, setBusy] = useState18(false);
+  const [error, setError] = useState18("");
+  const frozenSources = Array.isArray(run?.frozen?.sources) ? run.frozen.sources : [];
+  const chosen = roles2.filter((role) => pickedRoles.includes(role.roleAssetId));
+  async function startDelegate() {
+    if (!run?.id || chosen.length === 0 || !task.trim()) return;
+    setBusy(true);
+    setError("");
+    try {
+      const role = chosen[0];
+      const value = await researchApi("delegate", {
+        runId: run.id,
+        message: "@" + role.name + " " + task,
+        roleAssetId: role.roleAssetId,
+        task,
+        boundManifestId: run.manifestId
+      });
+      setDelegate(value.delegate);
+      onChanged(value.delegate);
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function pinDraft() {
+    if (!delegate?.delegateId) return;
+    setBusy(true);
+    setError("");
+    try {
+      const value = await researchApi("delegate", { action: "pin", delegateId: delegate.delegateId });
+      setDelegate(value.delegate);
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return h18(
+    "section",
+    { className: "jr-panel", "data-delegate-panel": "" },
+    h18("h3", null, "@\u89D2\u8272\u59D4\u6258\uFF08\u53EA\u8BFB\u672C\u6B21\u51BB\u9009\u6750\u6599\uFF09"),
+    h18("p", { className: "jr-muted" }, "\u4EC5\u672C\u6B21\u660E\u786E\u9009\u4E2D\u7684\u771F\u5B9E roleAssetId \u53EF\u59D4\u6258\uFF1B\u5B50\u56DE\u5408\u65E0\u7528\u6237\u8BB0\u5FC6\u3001\u4E0D\u4F7F\u7528\u672A\u9009\u6750\u6599\u3002"),
+    h18("div", { className: "jr-scope" }, roles2.map((role) => h18(
+      "label",
+      { key: role.roleAssetId, className: "jr-check" },
+      h18("input", {
+        type: "checkbox",
+        checked: pickedRoles.includes(role.roleAssetId),
+        onChange: (event) => setPickedRoles(event.target.checked ? [...pickedRoles, role.roleAssetId] : pickedRoles.filter((id) => id !== role.roleAssetId))
+      }),
+      role.name + (role.slug ? "\uFF08" + role.slug + "\uFF09" : "")
+    ))),
+    h18("p", { className: "jr-muted" }, "\u51BB\u7ED3\u6750\u6599\uFF1A" + (frozenSources.length ? frozenSources.map((item) => item.title + " v" + item.revision).join("\uFF1B") : "\u65E0")),
+    h18("label", null, "\u59D4\u6258\u4EFB\u52A1", h18("input", { value: task, onChange: (event) => setTask(event.target.value), "aria-label": "\u59D4\u6258\u4EFB\u52A1" })),
+    h18("button", { type: "button", disabled: busy || !run?.id || chosen.length === 0 || !task.trim(), onClick: startDelegate }, "\u59D4\u6258\u6240\u9009\u89D2\u8272"),
+    error && h18("p", { role: "alert", className: "jr-error" }, error),
+    delegate && h18(
+      "div",
+      { "data-delegate-result": delegate.state },
+      h18("p", null, "\u59D4\u6258\u72B6\u6001\uFF1A" + delegate.state + (delegate.code ? "\uFF08" + delegate.code + "\uFF09" : "")),
+      h18("p", null, "\u5B50\u4F1A\u8BDD\uFF1A" + (delegate.threadId || "\u5F85\u5206\u914D") + " \xB7 \u5B50\u56DE\u5408\uFF1A" + (delegate.turnId || "\u5F85\u5206\u914D")),
+      delegate.toolCalls?.length > 0 && h18("ul", { className: "jr-gaps" }, delegate.toolCalls.map((call3, index) => h18(
+        "li",
+        { key: index },
+        call3.tool + " \xB7 callId " + call3.callId + (call3.isError ? " \xB7 \u5931\u8D25" : "")
+      ))),
+      delegate.error && h18("p", { role: "alert", className: "jr-error" }, delegate.error),
+      delegate.raw && h18("pre", null, delegate.raw),
+      delegate.state === "completed" && !delegate.pinned && h18("button", { type: "button", disabled: busy, onClick: pinDraft }, "\u660E\u786E pin \u5230 docs\uFF08\u672A pin \u4E0D\u4F2A\u6700\u7EC8\u6D88\u606F\uFF09"),
+      delegate.pinned && h18("p", null, "\u5DF2 pin \u6587\u4E66 " + delegate.pinned.documentId + " v" + delegate.pinned.revision + " \xB7 \u6E90 " + delegate.pinned.sourceThreadId + " / " + delegate.pinned.sourceTurnId)
+    )
+  );
+}
+function P13W07ResearchPage(props = {}) {
+  const [caseId, setCaseId] = useState18(props?.caseId || props?.navigationTarget?.caseId || "");
+  const [request6, setRequest] = useState18("");
+  const [documentIds, setDocumentIds] = useState18("");
+  const [strict, setStrict] = useState18(false);
+  const [run, setRun] = useState18(null);
+  const [busy, setBusy] = useState18(false);
+  const [error, setError] = useState18("");
+  const [notice, setNotice] = useState18("");
+  const propRoles = Array.isArray(props.roles) ? props.roles : [];
+  const [roleOptions, setRoleOptions] = useState18(propRoles);
+  const roles2 = roleOptions;
+  useEffect17(() => {
+    if (propRoles.length > 0) {
+      setRoleOptions(propRoles);
+      return;
+    }
+    let live = true;
+    void (async () => {
+      try {
+        const bridge = window.jusciteRuntimeRequest || window.dsGui?.runtimeRequest;
+        if (typeof bridge !== "function") return;
+        const response = await bridge("/v1/dsh/plugin-api/api/juscite-skills/assets?type=agent", "GET");
+        const payload2 = JSON.parse(response.body ?? "{}");
+        const rows = Array.isArray(payload2.assets) ? payload2.assets.filter((asset) => asset.assetType === "agent") : [];
+        if (live) setRoleOptions(rows.map((asset) => ({ roleAssetId: asset.assetId, name: asset.title || asset.assetId, slug: asset.slug ?? asset.assetId })));
+      } catch {
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, []);
+  const loadRun = useCallback(async (runId) => {
+    try {
+      const value = await researchApi("workflow?id=" + encodeURIComponent(runId));
+      setRun(value.run);
+      return value.run;
+    } catch (failure) {
+      setError(failure.message);
+      return null;
+    }
+  }, []);
+  useEffect17(() => {
+    if (!run?.id || run.state !== "running") return void 0;
+    let live = true;
+    const timer = setInterval(async () => {
+      const value = await loadRun(run.id);
+      if (live && value && value.state !== "running") clearInterval(timer);
+    }, 700);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, [run?.id, run?.state, loadRun]);
+  async function start() {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const ids = documentIds.split(/[,，\s]+/).map((value2) => value2.trim()).filter(Boolean);
+      const value = await researchApi("workflow", {
+        caseId,
+        request: request6,
+        mode: strict ? "strict" : "normal",
+        documentIds: ids,
+        roles: roles2,
+        clientRequestId: "p13w07-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8)
+      });
+      setRun(value.run);
+      setNotice(value.duplicate ? "\u91CD\u590D\u70B9\u51FB\u5DF2\u590D\u7528\u540C\u4E00\u7814\u7A76\u4F5C\u4E1A\uFF08\u53EA\u4E00\u4E2A\u63A5\u7EB3\u56DE\u5408\uFF09\u3002" : "\u7814\u7A76\u4F5C\u4E1A\u5DF2\u53D1\u8D77\uFF1A\u9636\u6BB5\u53EF\u6298\u53E0\u56DE\u770B\uFF0C\u5931\u8D25\u53EA\u8865\u672A\u5B8C\u6210\u6B65\u9AA4\u3002");
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function resumeRun() {
+    if (!run?.id) return;
+    setBusy(true);
+    setError("");
+    try {
+      const value = await researchApi("resume", { runId: run.id });
+      setRun(value.run);
+      setNotice("\u5DF2\u6821\u9A8C\u8EAB\u4EFD\u5E76\u7EED\u8DD1\u672A\u5B8C\u6210\u6B65\u9AA4\u3002");
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function cancelRun() {
+    if (!run?.id) return;
+    setBusy(true);
+    setError("");
+    try {
+      const value = await researchApi("cancel", { runId: run.id });
+      setRun(value.run);
+      setNotice("\u5DF2\u8BF7\u6C42\u505C\u6B62\u5E76\u6536\u5C3E\u8BE5\u4F5C\u4E1A\uFF08\u8349\u7A3F\u4FDD\u7559\u3001\u4E0D\u6807\u5DF2\u6838\u9A8C\uFF09\u3002");
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  const running = run?.state === "running";
+  return h18(
+    "main",
+    { className: "juscite-research", "aria-label": "\u7814\u7A76\u4F5C\u4E1A" },
+    h18("style", null, css2),
+    h18(
+      "header",
+      null,
+      h18("h1", null, "\u7814\u7A76\u4F5C\u4E1A"),
+      h18("p", { className: "jr-muted" }, "\u8D28\u91CF\u95F8 \xB7 \u9636\u6BB5 trace \xB7 \u65AD\u70B9\u7EED\u8DD1 \xB7 @\u89D2\u8272\u59D4\u6258 \xB7 \u6848\u4EF6\u7EA7\u6536\u53E3\uFF08\u5931\u8D25\u91CD\u542F\u53EA\u8865\u672A\u5B8C\u6210\u6B65\u9AA4\uFF0C\u4E0D\u91CD\u590D\u82B1\u94B1\uFF09")
+    ),
+    error && h18("p", { role: "alert", className: "jr-error" }, error),
+    notice && h18("p", { role: "status" }, notice),
+    h18(
+      "section",
+      { className: "jr-panel" },
+      h18("h2", null, "\u53D1\u8D77\u7814\u7A76\u4F5C\u4E1A"),
+      h18(
+        "div",
+        { style: { display: "grid", gap: 10, maxWidth: 760 } },
+        h18("label", null, "\u6848\u4EF6 id", h18("input", { value: caseId, onChange: (event) => setCaseId(event.target.value), disabled: busy || running, "aria-label": "\u7814\u7A76\u4F5C\u4E1A\u6848\u4EF6" })),
+        h18("label", null, "\u7814\u7A76\u76EE\u6807/\u95EE\u9898", h18("textarea", { rows: 3, value: request6, onChange: (event) => setRequest(event.target.value), disabled: busy || running, "aria-label": "\u7814\u7A76\u76EE\u6807" })),
+        h18("label", null, "\u5DF2\u9009\u6750\u6599 id\uFF08\u9017\u53F7\u5206\u9694\uFF09", h18("input", { value: documentIds, onChange: (event) => setDocumentIds(event.target.value), disabled: busy || running, "aria-label": "\u5DF2\u9009\u6750\u6599" })),
+        h18("label", { className: "jr-check" }, h18("input", { type: "checkbox", checked: strict, onChange: (event) => setStrict(event.target.checked), disabled: busy || running }), "\u4E25\u683C\u5206\u9636\u6BB5\uFF08\u7F3A\u524D\u7F6E\u4E0D\u80FD\u8FDB\u4E0B\u4E00\u6B65\uFF09"),
+        h18("button", { type: "button", disabled: busy || running || !caseId.trim() || !request6.trim(), onClick: start }, running ? "\u7814\u7A76\u8FDB\u884C\u4E2D\u2026" : "\u53D1\u8D77\u7814\u7A76\u4F5C\u4E1A")
+      )
+    ),
+    run && h18(
+      "section",
+      { className: "jr-panel", "data-research-workflow": run.state },
+      h18("h2", null, "\u4F5C\u4E1A\u6B65\u9AA4"),
+      h18("p", { role: "status" }, "\u72B6\u6001\uFF1A" + run.state + " \xB7 runId " + run.id + " \xB7 \u7EED\u8DD1\u6B21\u6570 " + (run.resumeCount ?? 0) + " \xB7 \u51BB\u7ED3\u6E05\u5355 " + (run.manifestId || "\u65E0")),
+      run.error && h18("p", { role: "alert", className: "jr-error" }, run.error),
+      h18("ol", null, (run.steps ?? []).map((step) => h18(
+        "li",
+        { key: step.stepKey, "data-step-state": step.state },
+        h18("strong", null, step.stepKey),
+        " \xB7 " + step.state + (step.error ? " \xB7 " + step.error : ""),
+        step.piThreadId && step.piTurnId ? " \xB7 " + step.piThreadId + " / " + step.piTurnId : ""
+      ))),
+      h18(
+        "div",
+        { style: { display: "flex", gap: 10 } },
+        !running && run.id && h18("button", { type: "button", disabled: busy, onClick: resumeRun }, "\u7EED\u8DD1\u672A\u5B8C\u6210\u6B65\u9AA4"),
+        running && h18("button", { type: "button", disabled: busy, onClick: cancelRun }, "\u505C\u6B62\u4F5C\u4E1A")
+      )
+    ),
+    run && h18(StageTraceList, { stages: run.trace ?? [] }),
+    run && h18(QualityGapPanel, { quality: run.quality, draft: run.draft }),
+    run && h18(DelegatePanel, { run, roles: roles2 })
+  );
+}
+function registerResearchWorkPage(props = {}) {
+  return h18(P13W07ResearchPage, props);
 }
 
 // plugins/dsh-engine/workspace/client/intake-uploads.js
@@ -12124,6 +12430,7 @@ var plugin = { name: "juscite-workspace-client", inject: ["slots"], apply(host) 
   ctx.slots.register({ name: "sidebar.pages", key: "workspace-compliance", id: "workspace-compliance", scope: "application", category: "materials", label: "\u6570\u636E\u5408\u89C4\u5BA1\u67E5", order: 6 }, (props) => h22(CompliancePage, props));
   ctx.slots.register({ name: "sidebar.pages", key: "case-intake", id: "case-intake", scope: "application", category: "cases", label: "\u667A\u80FD\u5F55\u5165\u5EFA\u6863", order: -5 }, (props) => h22(IntakePage, props));
   ctx.slots.register({ name: "sidebar.pages", key: "workspace-sessions", id: "workspace-sessions", scope: "application", category: "desktop", label: "\u4F1A\u8BDD\u7BA1\u7406", order: 6 }, (props) => h22(SessionLibrary, { ...props, request: homeRequest, slots }));
+  ctx.slots.register({ name: "sidebar.pages", key: "workspace-research", id: "workspace-research", scope: "application", category: "desktop", label: "\u7814\u7A76\u4F5C\u4E1A", order: 26 }, (props) => registerResearchWorkPage(props));
   ctx.slots.register({ name: "sidebar.pages", key: "workspace-branches", id: "workspace-branches", scope: "application", category: "desktop", label: "\u5206\u652F\u753B\u5E03", order: 7 }, (props) => h22(ConversationBranches, { key: props.activeThreadId, activeThreadId: props.activeThreadId, onSelectThread: props.onSelectThread }));
   ctx.slots.register({ name: "sidebar.pages", key: "workspace-home", id: "workspace-home", scope: "application", category: "desktop", label: "\u5DE5\u4F5C\u53F0\u9996\u9875", order: -10 }, (props) => h22(HomePage, props));
   ctx.slots.register({ name: "sidebar.pages", key: "workspace-backup", id: "workspace-backup", scope: "application", category: "desktop", settingsTab: true, label: "\u5907\u4EFD\u4E0E\u6062\u590D", order: 30 }, (props) => h22(BackupPage, props));
