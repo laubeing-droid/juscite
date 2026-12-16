@@ -1192,12 +1192,33 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
     if (!match) return '';
     return match[1]!.trim().replace(/^["']|["']$/g, '');
   };
-  put('skill:list', (payload) => {
+  const skillRequest = async (route: string, body?: Record<string, unknown>) => {
+    const response = await ctx.runtime.request('/v1/dsh/plugin-api/api/juscite-skills/' + route,
+      body ? 'POST' : 'GET', body ? JSON.stringify(body) : undefined)
+    const result = JSON.parse(response.body)
+    if (!response.ok || !result.ok) throw new Error(result.error?.message || result.error || result.message || '技能服务不可用')
+    return result
+  }
+  const installedSkillRoot = async (): Promise<string> => {
+    const { skillsDir } = await skillRequest('state')
+    if (!skillsDir || !isAbsolute(skillsDir)) throw new Error('技能安装目录不可用')
+    return skillsDir
+  }
+  put('skill:list', async (payload) => {
     const p = (payload ?? {}) as { workspaceRoot?: unknown };
     const workspaceRoot = typeof p.workspaceRoot === 'string' && p.workspaceRoot ? expandHomeRoot(p.workspaceRoot) : '';
     const skills: SkillListItem[] = [];
     const validationErrors: Array<{ root: string; message: string }> = [];
-    for (const scan of skillScanRoots(workspaceRoot)) {
+    const scans = skillScanRoots(workspaceRoot)
+    try {
+      const root = await installedSkillRoot()
+      if (!scans.some(scan => resolve(scan.root) === resolve(root))) {
+        scans.push({ root, scope: 'global', userInstalled: true })
+      }
+    } catch (error) {
+      validationErrors.push({ root: 'skills', message: error instanceof Error ? error.message : String(error) })
+    }
+    for (const scan of scans) {
       let entries: Array<{ isDirectory(): boolean; name: string }>;
       try {
         entries = readdirSync(scan.root, { withFileTypes: true });
@@ -1274,56 +1295,70 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
     return failure ? { ok: false, message: failure } : { ok: true, path: root };
   });
 
-  // D008/U0032（P12-W01）：「导入技能」薄 handler——原生对话框选 ZIP/目录后转
-  // 现有插件安装面（POST /api/juscite-skills/import 或 /install），安装业务逻辑
-  // 全部留在插件侧（壳零复制安装代码）；无新增常驻监听（U0032 首启发现沿用
-  // 上方 skillScanRoots 链验收）。同名先 GET /state 弹确认，确认才带
-  // overwrite:true；取消对话框/取消覆盖都不改盘（返回 {cancelled:true}）。
+  // Windows requires separate file and folder pickers. Only native choices reach the plugin.
   put('skill:import', async () => {
-    const win = ctx.getMainWindow();
-    const result = await dialog.showOpenDialog(win!, {
-      title: '导入技能包',
-      filters: [
-        { name: '技能包', extensions: ['zip'] },
-        { name: '技能目录', extensions: ['*'] }
-      ],
-      properties: ['openFile', 'openDirectory']
-    });
-    if (result.canceled || result.filePaths.length === 0) return { cancelled: true };
-    const chosen = result.filePaths[0]!;
-    const route = chosen.toLowerCase().endsWith('.zip')
-      ? '/v1/dsh/plugin-api/api/juscite-skills/import'
-      : '/v1/dsh/plugin-api/api/juscite-skills/install';
-    // 先检视（只读）拿包名，再对已装清单做同名确认——确认文案按施工单原文。
-    let packageName = '';
+    const win = ctx.getMainWindow()
+    if (!win) throw new Error('技能导入需要主窗口')
+    const choice = await dialog.showMessageBox(win, {
+      type: 'question', message: '选择导入内容', buttons: ['技能目录', 'ZIP 技能包', '取消'], cancelId: 2
+    })
+    if (choice.response === 2) return cancel()
+    const zip = choice.response === 1
+    const result = await dialog.showOpenDialog(win, {
+      title: zip ? '选取 ZIP 技能包' : '选取技能目录',
+      filters: zip ? [{ name: '技能包', extensions: ['zip'] }] : [],
+      properties: [zip ? 'openFile' : 'openDirectory', 'multiSelections']
+    })
+    if (result.canceled || !result.filePaths.length) return cancel()
+    const installed: Array<{ name: string; path: string; replaced: boolean }> = []
+    const issues: string[] = []
+    let userSkillRoot: string
     try {
-      const inspect = await ctx.runtime.request('/v1/dsh/plugin-api/api/juscite-skills/inspect', 'POST', JSON.stringify({ path: chosen }));
-      if (inspect.ok) {
-        const parsed = JSON.parse(inspect.body) as { inspect?: { name?: unknown } };
-        if (typeof parsed.inspect?.name === 'string') packageName = parsed.inspect.name;
-      }
-    } catch { packageName = ''; }
-    const body: { path: string; overwrite?: boolean } = { path: chosen };
-    if (packageName) {
-      const state = await ctx.runtime.request('/v1/dsh/plugin-api/api/juscite-skills/state', 'GET');
-      let names: string[] = [];
+      userSkillRoot = await installedSkillRoot()
+    } catch (error) {
+      return { ok: false, message: error instanceof Error ? error.message : String(error) }
+    }
+    for (const path of result.filePaths) {
       try {
-        const parsed = JSON.parse(state.body) as { skills?: Array<{ name?: unknown }> };
-        names = (parsed.skills ?? []).map(skill => String(skill.name ?? ''));
-      } catch { names = []; }
-      if (names.includes(packageName)) {
-        const confirm = await dialog.showMessageBox(win!, {
-          type: 'question',
-          buttons: ['覆盖安装', '取消'],
-          defaultId: 0,
-          cancelId: 1,
-          message: '同名技能已安装，覆盖将先移入回收站，是否继续？'
-        });
-        if (confirm.response !== 0) return { cancelled: true };
-        body.overwrite = true;
+        const { inspect } = await skillRequest('inspect', { path })
+        const { name, shadowsInstalled, contentHash, scripts, riskHints } = inspect
+        if (shadowsInstalled) {
+          const confirm = await dialog.showMessageBox(win, {
+            type: 'question', buttons: ['覆盖安装', '取消'], defaultId: 1, cancelId: 1,
+            message: '同名技能已安装，覆盖将先移入回收站，是否继续？', detail: name
+          })
+          if (confirm.response !== 0) {
+            if (result.filePaths.length === 1) return cancel()
+            issues.push(name + ' 已取消覆盖')
+            continue
+          }
+        }
+        const needsConsent = scripts.count > 0 || riskHints.hooks > 0 || riskHints.executables > 0
+        if (needsConsent) {
+          const consent = await dialog.showMessageBox(win, {
+            type: 'warning', buttons: ['授权并安装', '取消'], defaultId: 1, cancelId: 1,
+            message: name + ' 包含可执行内容，请仅在核实来源后授权',
+            detail: ['脚本 ' + scripts.count + ' 个，钩子 ' + riskHints.hooks + ' 个，可执行文件 ' + riskHints.executables + ' 个', ...scripts.relative].join('\n')
+          })
+          if (consent.response !== 0) {
+            if (result.filePaths.length === 1) return cancel()
+            issues.push(name + ' 未授权，已跳过')
+            continue
+          }
+        }
+        const { skill } = await skillRequest(zip ? 'import' : 'install', {
+          path, overwrite: shadowsInstalled, inspectedHash: contentHash, scriptsAuthorized: needsConsent
+        })
+        installed.push({ name: skill.name, path: join(userSkillRoot, skill.name), replaced: shadowsInstalled })
+      } catch (error) {
+        issues.push(basename(path) + ' · ' + (error instanceof Error ? error.message : String(error)))
       }
     }
-    return ctx.runtime.request(route, 'POST', JSON.stringify(body));
+    function cancel() {
+      return { ok: false, canceled: true, cancelled: true, message: '已取消导入' }
+    }
+    return installed.length ? { ok: true, userSkillRoot, installed, issues }
+      : { ok: false, message: issues.join('；') }
   });
 
   // G5 templates — #122 步7（验收⑥）模板库归一：list/save/delete 改道 docs 插件

@@ -693,6 +693,10 @@ function SourceManager({ api: api2, initialCase, wiki }) {
         scan?.watching ? "\u76D1\u542C\u4E2D" : "\u672A\u76D1\u542C",
         scan?.state !== "complete" && " \xB7 \u672A\u786E\u8BA4\u540C\u6B65\uFF0C\u4FDD\u7559\u539F\u7D22\u5F15"
       ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("p", { children: [
+        "\u4E0A\u6B21\u626B\u63CF ",
+        scan?.scannedAt ? new Date(scan.scannedAt).toLocaleString("zh-CN") : "\u6682\u65E0\u8BB0\u5F55"
+      ] }),
       scan?.issues.map((i, n) => /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("p", { children: [
         i.path,
         " ",

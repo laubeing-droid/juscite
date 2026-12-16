@@ -37,9 +37,16 @@ export function createScanManager(materials,readDirectory=readdir){
     UPDATE material_job_steps SET status='interrupted' WHERE job_id IN (SELECT job FROM source_scan WHERE state='running') AND status IN ('pending','running');
     UPDATE material_jobs SET status='interrupted',code='scan_interrupted' WHERE id IN (SELECT job FROM source_scan WHERE state='running') AND kind='source_scan' AND status='running';
     UPDATE source_scan SET state='interrupted' WHERE state='running';`)
+  if(!db.prepare('PRAGMA table_info(source_scan)').all().some(col=>col.name==='scanned_at')){
+    db.exec('ALTER TABLE source_scan ADD COLUMN scanned_at INTEGER')
+  }
   const files=(id,root)=>db.prepare("SELECT * FROM scan_file WHERE case_id=? AND root=? AND state!='deleted' ORDER BY path").all(id,root)
   const state=id=>db.prepare('SELECT * FROM source_scan WHERE case_id=?').get(id)
-  const setState=(id,root,status,issues,job)=>db.prepare('INSERT OR REPLACE INTO source_scan VALUES (?,?,?,?,?)').run(id,root,status,JSON.stringify(issues),job??null)
+  const update=db.prepare(`INSERT INTO source_scan(case_id,root,state,issues,job,scanned_at) VALUES(?,?,?,?,?,?)
+    ON CONFLICT(case_id) DO UPDATE SET root=excluded.root,state=excluded.state,issues=excluded.issues,job=excluded.job,
+      scanned_at=CASE WHEN root=excluded.root THEN coalesce(excluded.scanned_at,scanned_at) ELSE excluded.scanned_at END`)
+  const setState=(id,root,status,issues,job)=>update.run(id,root,status,JSON.stringify(issues),job??null,
+    status==='complete'||status==='partial'?Date.now():null)
   async function check(row,hook){
     const found=db.prepare("SELECT * FROM scan_file WHERE id=? AND case_id=? AND state='ready'").get(row.id,row.caseId)
     if(!found||found.revision!==row.revision)fail('scan_stale',409)
@@ -54,8 +61,9 @@ export function createScanManager(materials,readDirectory=readdir){
     const previous=files(id,root),seen=new Set(),issues=[]
     const valid=async()=>{
       signal.throwIfAborted()
-      if(await rootOf(id,hook)!==root||active.get(id)!==item)fail('scan_root_changed',409)
+      const current=await rootOf(id,hook)
       signal.throwIfAborted()
+      if(current!==root||active.get(id)!==item)fail('scan_root_changed',409)
     }
     const queue=[]
     async function walk(dir,depth){
@@ -217,7 +225,8 @@ export function createScanManager(materials,readDirectory=readdir){
     }
     hook.signal?.throwIfAborted()
     const row=state(id)
-    return {state:row?.root===root?row.state:'idle',watching:active.has(id),job:row?.job,
+    return {state:row?.root===root?row.state:'idle',watching:active.has(id),job:row?.root===root?row.job:undefined,
+      scannedAt:row?.root===root?row.scanned_at:null,
       issues:row?.root===root?JSON.parse(row.issues):[],files:files(id,root).map(({root,...file})=>file)}
   }
   return {check,run,async close(){closed=true;await Promise.all([...active.keys()].map(id=>stop(id)))}}

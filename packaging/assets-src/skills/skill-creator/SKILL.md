@@ -397,3 +397,10 @@ After testing the skill, users may request improvements. Often this happens righ
 - 是否把长材料放入 references，把可重复的确定性动作放入 scripts？
 - 是否运行验证或至少用审计脚本确认没有 manifest、输出物、验证步骤缺口？
 - 是否避免只写概念介绍，而没有给代理可执行的工作方法？
+
+
+## 在 Juscite 中导入与渐进加载
+
+在技能页选择“导入技能包”，选择目录或 ZIP，再选一个或多个同类包。导入前核对来源及相对资源。覆盖同名技能时旧版会进入回收站，脚本授权需另行确认。保留个人修改时请使用与内置技能不同的名称和目录。
+
+目录导入以 SKILL.md 为入口。技能目录扫描还会识别 skill.json。先按名称和描述选择技能，再按入口说明读取需要的 references、assets 或 scripts 文件。路径从该技能目录起算。引用缺件时列出实际缺失路径，不要自行补造，也不要把整套模板放进系统提示。

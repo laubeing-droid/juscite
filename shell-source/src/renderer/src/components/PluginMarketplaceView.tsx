@@ -2198,6 +2198,10 @@ export function PluginMarketplaceView({
         return
       }
       await refreshSkillList()
+      if (result.issues?.length) {
+        setNotice({ tone: 'error', message: '已安装 ' + result.installed.length + ' 个。' + result.issues.join('；') })
+        return
+      }
       const names = result.installed.map((item) => item.name).join(', ')
       setNotice({
         tone: 'success',

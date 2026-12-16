@@ -4430,3 +4430,231 @@ section('P07-W03', '事实底稿（FID/来源锚/成对留痕/三重哈希）与
     console.log('P07-W03 facts/chronology/export PASS')
   } finally { await rig.close() }
 })
+
+
+section('P07-W51','中文技能目录、ZIP、按需读件与法源边界',async()=>{
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {default:assert}=await import('node:assert/strict')
+  const {createRequire}=await import('node:module')
+  const {mkdtempSync,mkdirSync,readFileSync,writeFileSync,existsSync}=await import('node:fs')
+  const {join,resolve,dirname}=await import('node:path')
+  const {fileURLToPath}=await import('node:url')
+  const {writeZipEntries}=await import('../plugins/dsh-engine/skills/zipWrite.mjs')
+  const {tmpdir}=await import('node:os')
+  const repo=resolve(dirname(fileURLToPath(import.meta.url)),'..')
+  const box=mkdtempSync(join(tmpdir(),'skills51-'))
+  const roots={JUSCITE_SKILL_ROOTS:join(repo,'packaging/assets-src/skills')}
+  for(const name of ['JUSCITE_SKILLS_DIR','JUSCITE_SKILL_MARKET','JUSCITE_SKILL_TRASH','JUSCITE_SKILLS_CUSTOM_ROOT','JUSCITE_SKILLS_TRASH_ROOT','JUSCITE_USER_SKILL_ROOT','JUSCITE_NATIVE_SKILL_ROOTS','JUSCITE_ASSETS_SKILL_ROOT']){
+    roots[name]=join(box,name)
+    mkdirSync(roots[name])
+  }
+  const before=new Map(Object.keys(roots).map(k=>[k,process.env[k]]))
+  Object.assign(process.env,roots)
+  let rig
+  try{
+    const owner='juscite.bridge.juscite-skills'
+    const notices=[]
+    rig=await absorbRig({plugins:['skills'],domain:'skills',toolOwner:owner,async extra(req,res,url){
+      if(url.pathname!=='/v1/runtime/tool-catalog/changed')return false
+      assert.equal(req.method,'POST')
+      assert.equal(req.headers.authorization,'Bearer synthetic-abs')
+      let data=''
+      for await(const part of req)data+=part
+      notices.push(JSON.parse(data))
+      res.end('{}')
+      return true
+    }})
+    const shell=join(repo,'shell-source'),req=createRequire(join(shell,'package.json'))
+    const build=req('esbuild').buildSync({entryPoints:[join(shell,'src/main/ipc.ts')],bundle:true,
+      packages:'external',platform:'node',format:'cjs',write:false,logLevel:'silent'})
+    const choices=[],answers=[]
+    const dialog={
+      showOpenDialog:async(_,options)=>{
+        const selection=choices.shift()
+        assert.deepEqual(options.properties,[selection.kind,'multiSelections'])
+        return {filePaths:selection.paths,canceled:!selection.paths.length}
+      },
+      showMessageBox:async(_,o)=>{
+        const step=answers.shift()
+        assert.match(o.message,step[0])
+        step[2]?.()
+        return {response:step[1]}
+      }
+    }
+    const mod={exports:{}}
+    const load=name=>name==='electron'?{app:{isPackaged:false,getPath:()=>box},dialog}
+      :name==='node:os'?{...req(name),homedir:()=>box}:req(name)
+    new Function('module','exports','require','__dirname',build.outputFiles[0].text)(mod,mod.exports,load,shell)
+    const runtime={request:async(path,method,body)=>{
+      assert.match(path,/^\/v1\/dsh\/plugin-api\/api\/juscite-skills\/(?:inspect|state|install|import)$/)
+      const response=await fetch(rig.base+path,{method,body,headers:{'content-type':'application/json'}})
+      return {ok:response.ok,status:response.status,body:await response.text()}
+    }}
+    const handlers=()=>mod.exports.buildHandlers({runtime,getMainWindow:()=>({})})
+    const invoke=handlers()
+    function pick(zip,paths,...confirmations){
+      choices.push({kind:zip?'openFile':'openDirectory',paths})
+      answers.push([/选择导入内容/,Number(zip)],...confirmations)
+      return invoke.get('skill:import')({path:'ignored'})
+    }
+    const root=roots.JUSCITE_SKILLS_DIR
+    const entry=(name,text)=>Buffer.from('---\nname: '+name+'\ndescription: 合成材料复核\n---\n\n'+text+' [核查表](references/核查表.txt)')
+    const folder=join(box,'目录甲'),zip=join(box,'技能.zip'),bad=join(box,'损坏.zip')
+    mkdirSync(join(folder,'references'),{recursive:true})
+    writeFileSync(join(folder,'SKILL.md'),entry('合同核对','第一稿'))
+    writeFileSync(join(folder,'references','核查表.txt'),'合成相对资料-51')
+    writeFileSync(bad,'bad')
+    writeFileSync(zip,writeZipEntries([{relative:'SKILL.md',data:entry('回执复查','第二包')}]))
+    assert.equal((await pick(false,[])).canceled,true)
+    const initial=await pick(false,[folder])
+    assert.equal(initial.ok,true,JSON.stringify(initial))
+    assert.deepEqual(initial.installed,[{name:'合同核对',path:join(root,'合同核对'),replaced:false}])
+    const mixed=await pick(true,[bad,zip])
+    assert.equal(mixed.ok,true,JSON.stringify(mixed))
+    assert.equal(mixed.installed[0].name,'回执复查')
+    assert.match(mixed.issues[0],/损坏\.zip.+/)
+    assert.equal((await rig.api('/state')).installedCount,2)
+    const loaded=()=>rig.tool('load_skill',{skill_id:'合同核对'})
+    assert.match((await loaded()).instructions,/第一稿/)
+    const row=(await invoke.get('skill:list')()).skills.find(x=>x.name==='合同核对')
+    assert.equal(row.root,root)
+    const read=entryPath=>invoke.get('skill:read-file')({rootPath:row.root,entryPath})
+    assert.match(read(row.entryPath).content,/references\/核查表/)
+    assert.equal(read('合同核对/references/核查表.txt').content,'合成相对资料-51')
+    assert.throws(()=>read('回执复查/references/核查表.txt'),/核查表\.txt/)
+    writeFileSync(join(folder,'SKILL.md'),entry('合同核对','替换稿'))
+    assert.equal((await pick(false,[folder],[/同名/,1])).canceled,true)
+    assert.match(read(row.entryPath).content,/第一稿/)
+    const content=join(folder,'SKILL.md')
+    const changed=await pick(false,[folder],[/同名/,0,()=>writeFileSync(content,entry('合同核对','未审稿'))])
+    assert.equal(changed.ok,false)
+    assert.match(read(row.entryPath).content,/第一稿/)
+    assert.equal((await pick(false,[folder],[/同名/,0])).installed[0].replaced,true)
+    writeFileSync(join(folder,'helper.py'),'raise RuntimeError("synthetic-not-executed")')
+    assert.equal((await pick(false,[folder],[/同名/,0],[/可执行/,1])).canceled,true)
+    assert.equal(existsSync(join(root,'合同核对','helper.py')),false)
+    const authorized=await pick(false,[folder],[/同名/,0],[/可执行/,0])
+    assert.equal(authorized.ok,true,JSON.stringify(authorized))
+    assert.equal((await rig.api('/skill?name='+encodeURIComponent('合同核对'))).skill.scriptsAuthorized,true)
+    const invalid=await pick(true,[bad])
+    assert.equal(invalid.ok,false)
+    assert.match(invalid.message,/损坏\.zip/)
+    assert.equal(choices.length+answers.length,0)
+    writeFileSync(join(root,row.entryPath),entry('合同核对','保留手稿'))
+    assert.equal((await rig.api('/skill?name='+encodeURIComponent('合同核对'))).skill.scriptsAuthorized,false)
+    await rig.tool('refresh_skills',{})
+    assert.equal(notices.at(-1)?.trigger,'refresh_skills')
+    assert.match((await loaded()).instructions,/保留手稿/)
+    await rig.reopen()
+    assert.ok((await rig.tool('search_skills',{query:'合同核对'})).matches.some(m=>m.name==='合同核对'))
+    assert.match((await loaded()).instructions,/保留手稿/)
+    assert.ok((await handlers().get('skill:list')()).skills.some(x=>x.name==='回执复查'))
+    const law=await rig.tool('load_skill',{skill_id:'research-chinese-law'})
+    for(const part of ['仅用户所配 legal-sidecar 时适用','law_support','事件日','原文定位','效力未核','官方来源','用户私有资料','模型解释','缺口']){
+      assert.ok(law.instructions?.includes(part),part+' '+JSON.stringify(law).slice(0,165))
+    }
+    console.log('PASS Chinese import, ZIP, changed or declined confirmation, real search/load/restart, law method')
+  }finally{
+    await rig?.close()
+    for(const [k,v] of before)if(v===undefined)delete process.env[k];else process.env[k]=v
+  }
+  const {DatabaseSync}=await import('node:sqlite')
+  const {readdirSync}=await import('node:fs')
+  const query='合成规范在 2019-05-01 的版本'
+  let denied=false,scanRoot=join(box,'working')
+  mkdirSync(scanRoot)
+  const knowledge=await absorbRig({plugins:['docs','legal','knowledge'],domain:'knowledge',
+    extra:(_req,res,url)=>{
+      const send=data=>{res.setHeader('Content-Type','application/json');res.end(JSON.stringify(data));return true}
+      if(url.pathname.endsWith('/juscite-workspace/access/authorize'))return send({enabled:false,ok:true})
+      if(url.pathname.endsWith('/juscite-cases/access/check'))return send({allowed:!denied,caseId:'sample51'})
+      if(url.pathname.endsWith('/juscite-cases/workbench/workspace-root'))return send({caseId:'sample51',root:scanRoot})
+      if(url.pathname!=='/v1/juscite.law.library/search')return false
+      assert.equal(url.searchParams.get('scope'),'articles')
+      assert.equal(url.searchParams.get('q'),query)
+      res.writeHead(200,{'content-type':'application/json'})
+      res.end(JSON.stringify({articles:[],items:[{title:'只有目录，缺原文'}]}))
+      return true
+    }})
+  try{
+    const dir=join(process.env.DSH_HOME,'data','dsh-plugins','knowledge','data')
+    const port=Number(readFileSync(join(dir,readdirSync(dir).find(n=>n.startsWith('.ks-ready-'))),'utf8'))
+    async function ks(path,body){
+      const reply=await fetch('http://127.0.0.1:'+port+'/v3/wiki/'+path,{method:'POST',
+        headers:{'content-type':'application/json','x-tdai-service-id':'juscite'},body:JSON.stringify({team_id:'local',...body})})
+      const result=await reply.json()
+      assert.equal(result.code,0,JSON.stringify(result).slice(0,250))
+      return result.data
+    }
+    const context=await knowledge.tool('legal_context_assemble',{query,confirm_no_case_data:true,
+      include_private:true,include_agent_interpretation:true,
+      selected_interpretations:[{text:'合成解释',sourceRef:'synthetic:51'}]},'juscite.bridge.juscite-legal')
+    assert.deepEqual(Object.keys(context.partitions),['official','user_private','agent_interpretation'])
+    assert.equal(context.partitions.official.status,'empty')
+    assert.equal(context.partitions.user_private.status,'unavailable')
+    assert.equal(context.partitions.agent_interpretation.results[0].legal_authority,false)
+    const {unlinkSync,renameSync}=await import('node:fs')
+    const scan=async(action='scan')=>(await knowledge.api('/sources',{caseId:'sample51',action})).scan
+    const firstFile=join(scanRoot,'甲.txt'),secondFile=join(scanRoot,'乙.txt')
+    writeFileSync(firstFile,'合成测试初稿')
+    const first=await scan()
+    assert.ok(first.watching&&first.scannedAt>0&&first.state==='complete',JSON.stringify(first).slice(0,360))
+    assert.equal(first.files[0].path,'甲.txt')
+    renameSync(firstFile,secondFile)
+    const renamed=await scan()
+    assert.deepEqual(renamed.files.map(f=>f.path),['乙.txt'])
+    writeFileSync(secondFile,'合成测试改稿')
+    const modified=await scan()
+    assert.notEqual(modified.files[0].revision,renamed.files[0].revision)
+    assert.ok(modified.scannedAt>=first.scannedAt)
+    denied=true
+    assert.equal((await knowledge.request('/sources',{caseId:'sample51',action:'scan'})).status,403)
+    denied=false
+    const existing=await scan('scanStatus')
+    assert.equal(existing.scannedAt,modified.scannedAt)
+    assert.equal(existing.files[0].revision,modified.files[0].revision)
+    assert.equal(existing.watching,false)
+    unlinkSync(secondFile)
+    const empty=await scan()
+    assert.equal(empty.files.length,0)
+    await scan('close')
+    scanRoot=join(box,'alternate')
+    mkdirSync(scanRoot)
+    const unscanned=await scan('scanStatus')
+    assert.equal(unscanned.scannedAt,null)
+    assert.equal(unscanned.job,undefined)
+    console.log('PASS same-root timestamp, rename, revision, denial, restore, deletion and changed root')
+    const facts=['甲已交付','甲未交付'],ids=[]
+    for(const fact of facts){
+      const {wiki_id}=await ks('create',{name:'合成资料'+ids.length})
+      ids.push(wiki_id)
+      await ks('raw/write',{wiki_id,files:[{filename:'record.txt',encoding:'utf8',content:fact}]})
+      await ks('page/write',{wiki_id,pages:[{ref:'a',content:'---\ntitle: 交接记录\nsources: ["record.txt"]\n---\n\nALPHA051 '+fact+' [[b]]'},
+        {ref:'b',content:'---\ntitle: 关联\n---\n\n同一事项'}]})
+    }
+    const db=new DatabaseSync(join(dir,'knowledge.db'))
+    try{for(const id of ids)db.prepare("UPDATE knowledge_wiki SET status='ready' WHERE wiki_id=?").run(id)}finally{db.close()}
+    await knowledge.reopen()
+    const read=async(i)=>{
+      const wiki_id=ids[i],api=knowledge.api
+      const result=await api('/search',{wiki_id,query:'ALPHA051',hop:1,limit:5})
+      const hit=result.results.find(r=>r.hop===0)
+      assert.ok(hit&&result.results.some(r=>r.hop===1),JSON.stringify(result).slice(0,300))
+      assert.doesNotMatch(JSON.stringify(result.results),/review_status|human_reviewed|approved|inherited|as_of|relation_revisions_v2/)
+      const page=(await api('/pages/read',{wiki_id,refs:[hit.path]})).items[0]
+      assert.ok(page.content.includes('[[b]]')&&page.content.includes(facts[i]))
+      const raw=(await api('/raw/read',{wiki_id,filenames:['record.txt']})).items[0]
+      assert.equal(Buffer.from(raw.content,'base64').toString(),facts[i])
+      return {page:page.content,links:result.results.map(r=>[r.path,r.hop,r.links])}
+    }
+    const prior=[await read(0),await read(1)]
+    const output=await knowledge.api('/review/revisions',{text:facts[0],author:'合成甲',
+      edits:[{id:'e1',start:1,end:2,before:'已',after:'未'}]},'docs')
+    assert.deepEqual(output.applied_ids,['e1'])
+    assert.equal(readFileSync(output.path).toString('base64'),output.base64)
+    assert.deepEqual([await read(0),await read(1)],prior)
+    assert.equal(knowledge.host.connectionFetchRoutesList().some(r=>/relation_revisions_v2|carry-forward|review-candidate/.test(r.path)),false)
+    console.log('PASS KS opposite originals, related pages and independent DOCX export')
+  }finally{await knowledge.close()}
+})
+

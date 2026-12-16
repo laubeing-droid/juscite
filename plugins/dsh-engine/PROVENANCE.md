@@ -4443,3 +4443,7 @@ diligence 本地 20261206_克隆，Apache-2.0。续约分工六个文件原样�
 ### 许可义务落实
 - 本包 copied=false（mike 语义移植、cfl 约定参照，均不复制原件）；六管辖区包为既有 MIT 正本（P06-W56 入册），本包仅在成员 frontmatter 追加一行 jurisdiction 与各包 SOURCE.md 登记，原 LICENSE.txt/SOURCE.md 保留。
 - `packaging/THIRD-PARTY-NOTICES.md` 生成物不手改；新增资产文件 1 个已 gen 刷基线。
+
+### P07-W51 技能导入和中文法研究
+
+legal-sidecar 5990687 的 plugins/legal-sidecar/skills/research-chinese-law 依 Apache-2.0 适配，见 packaging/assets-src/skills/research-chinese-law/SOURCE.md、LICENSE.txt 与 THIRD_PARTY_NOTICES.md。技能编辑说明沿已有 skill-creator，导入修复沿 P12-W01 的原生 IPC、目录和 ZIP 安装器及技能页契约，保留脚本授权、确认覆盖和风险提示。K0106 复验 P05-W15 现有实现，不复制 doc-worker。A1191 仅声明检索边界，不新增关系审核。

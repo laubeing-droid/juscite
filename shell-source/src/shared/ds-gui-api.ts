@@ -220,6 +220,7 @@ export type SkillImportResult =
       ok: true
       userSkillRoot: string
       installed: Array<{ name: string; path: string; replaced: boolean }>
+      issues?: string[]
     }
   | { ok: false; canceled?: boolean; message: string }
 export type SkillListItem = {

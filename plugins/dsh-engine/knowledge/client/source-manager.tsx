@@ -92,6 +92,7 @@ export default function SourceManager({api,initialCase,wiki}){
       <button onClick={()=>setCase('')}>关闭本案</button>
       <button onClick={()=>perform(()=>request('scan').then(()=>''))}>重新扫描</button>
       <p>{stateLabel[scan?.state]} · {scan?.watching?'监听中':'未监听'}{scan?.state!=='complete'&&' · 未确认同步，保留原索引'}</p>
+      <p>上次扫描 {scan?.scannedAt?new Date(scan.scannedAt).toLocaleString('zh-CN'):'暂无记录'}</p>
       {scan?.issues.map((i,n)=><p key={n}>{i.path} {i.code}</p>)}
       <details><summary>目录文件 {scan?.files.length||0}</summary>
         {scan?.files.map(item=><p key={item.id}>{item.path} · {stateLabel[item.state]} {reasonLabel[item.reason]||item.reason}

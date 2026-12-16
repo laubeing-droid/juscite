@@ -135,7 +135,7 @@ const MAX_ZIP_BYTES = 25 * 1024 * 1024
 const MAX_PACKAGE_BYTES = 50 * 1024 * 1024
 const MAX_FILE_BYTES = 20 * 1024 * 1024
 const MAX_FILES = 500
-const NAME_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
+const NAME_PATTERN = /^[a-z0-9\p{Script=Han}]+(?:-[a-z0-9\p{Script=Han}]+)*$/u
 const NOISE = new Set(['.DS_Store', 'manifest.json'])
 // A0609/A1085（P12-W01）：脚本/可执行判定后缀闭集（与施工单字面一致）。
 const SCRIPT_SUFFIXES = ['.py', '.ps1', '.bat', '.cmd', '.sh', '.mjs', '.js']
@@ -245,7 +245,7 @@ function valueMissing(value) {
 
 function validateName(skillName) {
   if (!NAME_PATTERN.test(skillName) || skillName.length > 64) {
-    throw new Error('技能名必须是 ≤64 位的小写字母、数字和单连字符（如 contract-review）')
+    throw new Error('技能名必须是 ≤64 位的汉字、小写字母、数字和单连字符（如 contract-review）')
   }
 }
 
@@ -699,8 +699,13 @@ function installFromDir(sourceDir, options = {}) {
       ensureDir(join(destination, '..'))
       cpSync(file.path, destination)
     }
+    if (options.inspectedHash !== undefined && (view.contentHash !== options.inspectedHash ||
+        packageView(staging, 'local').contentHash !== options.inspectedHash)) {
+      throw new Error('技能内容已变化，请重新检视')
+    }
     writeFileSync(join(staging, 'manifest.json'), `${JSON.stringify({
       name: view.name,
+      scriptsAuthorized: options.scriptsAuthorized === true,
       source: options.source ?? 'market',
       category: view.category,
       version: view.version,
@@ -1120,6 +1125,9 @@ async function listQuickActions(file, catalog, surface) {
 function installFromZip(buffer, options = {}) {
   // P12-W01：限额/定位/前段抽为 unzipSkillPackage 单一真源（inspectPackage 同用）。
   const { files, meta, content, contentHash, sizeBytes } = unzipSkillPackage(buffer)
+  if (options.inspectedHash !== undefined && contentHash !== options.inspectedHash) {
+    throw new Error('技能内容已变化，请重新检视')
+  }
   // P12-W02（A0647/A0649/A0651）ZIP 导入边界：对解出的 SKILL.md 文本先跑 Mike
   // 元数据校验——发生在任何落盘/暂存之前（无 metadata 的普通包返回 null，行为不变）。
   const mike = validateMikeMetadata({ name: meta.name, content, root: null, files })
@@ -1196,7 +1204,8 @@ function installInput(input) {
     // P12-W02（A0647/A0649）：dir 分支在 installFromDir 之前先跑 Mike 元数据
     // 校验；通过则把来源字段透传给 manifest 写出（普通包 null，行为不变）。
     const mike = validateMikeMetadata(packageView(source, 'local'))
-    return installFromDir(source, { overwrite: input?.overwrite === true, source: 'local', mike })
+    return installFromDir(source, { overwrite: input?.overwrite === true, source: 'local', mike,
+      inspectedHash: input.inspectedHash, scriptsAuthorized: input.scriptsAuthorized === true })
   }
   const fromName = str(input?.name)
   if (fromName === '') throw new Error('请提供要安装的技能名或本地包路径')
@@ -1606,6 +1615,7 @@ export function apply(ctx, config = {}) {
     if (!existsSync(file)) return json({ ok: false, error: `技能包不存在：${file}` }, 400)
     if (!file.toLowerCase().endsWith('.zip')) return json({ ok: false, error: '请选择 .zip 技能包' }, 400)
     return json(await refreshed(installFromZip(readFileSync(file), {
+      inspectedHash: body.inspectedHash,
       overwrite: body.overwrite === true,
       scriptsAuthorized: body.scriptsAuthorized === true,
     })))

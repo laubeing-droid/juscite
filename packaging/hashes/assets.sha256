@@ -1,7 +1,7 @@
 # assets-src 正本哈希基线（issue #6 批1-01 资产正本化；sha256sum 格式，仓库根 `sha256sum -c` 可验）
 # 正本=packaging/assets-src（git 管辖）；排除 __pycache__/.pyc；单文件上限 50MB（>52428800B 拒收）
 # 公共脱敏运行依赖=vendor/anonymizer-runtime（离线stage缓存；来源与版本见packaging/anonymizer-runtime-lock.json，保留各原许可）；NER/OCR私有模型不入册不随包
-# 12290 files, 1015901669 bytes
+# 12295 files, 1015945090 bytes
 51510a6e63c59a35d8a47fbaebdfb01bcc39c4ec7c8fc914f8839e9f2428c838  packaging/assets-src/anonymizer-runtime/dsh-bundle/SOURCE.md
 7992a39d6cde5e050eb78461a8bf9ad986175a94826e835c110b3967290bd249  packaging/assets-src/anonymizer-runtime/dsh-bundle/client/client.js
 6128720f70e860f58550266318ba9ce5f46b282de6fe9adaa78b78cd0592857c  packaging/assets-src/anonymizer-runtime/dsh-bundle/cordis.patch.yml
@@ -11846,11 +11846,16 @@ d03af6bb6f3df8b5d44c4fab83f40dedb3ea007323d4d70a3389f702cebcb545  packaging/asse
 801ed86779830f69716578d3efea6b5e035591c3c823d9529ee0ca475a9a37fa  packaging/assets-src/skills/proofread/SOURCE.md
 dbc3def00fcf30428f13d62c97f862405a9d7e5057111930043a063cd2ef74ad  packaging/assets-src/skills/redaction/SKILL.md
 fe6667e35eedc68f86350d9afe58d91e270e9512542d0e9f7e79bff08abf4ae2  packaging/assets-src/skills/redaction/skill.json
+58243be8689716453ba49374f1c985cbf6b216768501f10796038d54779eab11  packaging/assets-src/skills/research-chinese-law/LICENSE.txt
+e280f8e843b1a259832e1d4c0cf8061a4675290d822ff44b1e5c3b76236c887d  packaging/assets-src/skills/research-chinese-law/SKILL.md
+5e51164166f1f08343812d552d2ea555e878cf1fdcd1932197d5f90b8ec6dfab  packaging/assets-src/skills/research-chinese-law/SOURCE.md
+a6d13cddf8f4445422070458f08f2e4e47e4927f96989a27d27e81cbb32cf844  packaging/assets-src/skills/research-chinese-law/THIRD_PARTY_NOTICES.md
+a0cbb64ab1c23d8d8378b216956cf08f414b9df10358c0b096b82999f7abb9b5  packaging/assets-src/skills/research-chinese-law/agents/openai.yaml
 c1a6c2f75ebaf5845305ecc9868b1e66d3c22757fb4112fe3dc5efe4a8a7bbf5  packaging/assets-src/skills/shareholder-agreement-review/LICENSE.txt
 1e9a8b55060c77f589d5a690195b9f51b2b17d8cfaf2b58af9491617c9b1d0ed  packaging/assets-src/skills/shareholder-agreement-review/SKILL.md
 a3cafb0fcda956b18c56f44d45088d49072b6be9a0d94cdc41bed1b62848a60a  packaging/assets-src/skills/shareholder-agreement-review/SOURCE.md
 01d8d0360f02a0c00e236a4eb2a1d8bdf83377acf442eaafad7a136bf14d6bb0  packaging/assets-src/skills/skill-creator/.gitignore
-f7eb484c25b86082ba2f13bf48357e975c2c9761c8253c5f88698e98a232b87c  packaging/assets-src/skills/skill-creator/SKILL.md
+3261c4cd0100685602231b3ba3810036cd763a62730c870ef5fc3c9ce8db95af  packaging/assets-src/skills/skill-creator/SKILL.md
 3ddf9be5c28fe27dad143a5dc76eea25222ad1dd68934a047064e56ed2fa40c5  packaging/assets-src/skills/skill-creator/license.txt
 d36d87e2f0bb19acf2f00cfbb6e070614687f206d01ca7ab8c59d7c61903de92  packaging/assets-src/skills/skill-creator/references/methodology-database.md
 ffb90041c9e2f8457cdb459eb62975b3c045d984f04f297260e5187638c3b872  packaging/assets-src/skills/skill-creator/references/skill-taxonomy.md
