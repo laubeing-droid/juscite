@@ -4392,3 +4392,22 @@ diligence 本地 20261206_克隆，Apache-2.0。续约分工六个文件原样�
 ## P13-W182 案件看板（V8：时间线、对照矩阵、事实经过、待审清单；八案由领域包）（2026-12-16）
 
 - new-litigation-visualization 3.1.0，viz，AGPL-3.0-only。本包取复制改：`packaging/assets-src/skills/viz-fact-chronology-master` 内四文件薄改（web/src/features.js 与 assets/template.html 的 saveFile 换为向宿主 postMessage（viz-fact-board-save）、scripts/make.py 算式核对 eval 改 ast+Decimal 十进制（新增 calc()，文件头注明来源与改动）、SKILL.md 运行命令改 viz_run 五处）；逐文件改动说明与原许可见该资产目录 SOURCE.md 与各文件头，原权利声明未改。viz 插件侧（client/upstream/viz-fact-board.js、viz/index.js factboard 两条路由、client-source.js 案件看板页签）为本仓独立实现，页面本体不重新打包进宿主脚本、原样装沙箱 iframe。
+
+## P12-W05 lawd 办案技能族 + legal-research + researcher 子代理 + plugin-creator + legal 图书馆入口（2026-12-16）
+
+### 来源与许可
+- juscite-agentor-ref-261206-v3.0.6（施工单来源许可表定 MIT；来源树无 LICENSE 文件）：`runtime/app/resources/product-skills/legal/lawyer-casework` 下 23 个 lawd-* 目录**整树复制**为 `skills/casework-assets/lawd-*/`（26 纠 23，plaintiff 副本不双装）。唯一改动：`lawd-regulation-retrieval/SKILL.md` 三段式探测供应商标识静态名单段尾追加一条引用注记（静态名单不全仅限正式展示，不改权威引文）。逐目录清单见该目录 `SOURCE.md`。
+- doc-bridge 20261206_克隆（plugins/legal-research 子目录自带 MIT LICENSE，QAyong）：legal-research 整目录（SKILL.md+references 11 件）复制为 `skills/legal-research/upstream/doc-bridge/`（LICENSE/README 原样随附）；唯一改动：SKILL.md 头部插入本机移植注记（工具/资料定位以本机主 SKILL.md 映射为准），方法与模板正文零改动。
+- doc-bridge 20261206_克隆（apps/buddy 走仓库根 AGPL-3.0 LICENSE）：plugin-creator 整目录（SKILL.md+references 27 件）复制为 `skills/upstream/doc-bridge/apps/buddy/service/resources/skills/plugin-creator/`（原件保原树路径，AGPL-3.0 全文随附为 LICENSE.txt，不改一字）；本机版 `skills/plugin-creator/`（SKILL.md 本机重写=四件套协议替换+交付流程+K0301/K0326 口径，references 原件一并复制入本目录作 Lexora 协议参照）。
+- juscite-cn-doc-261205-v0.3.17（无许可文件，未授予复制权）：legal-expert-prompt.md（650 行全局 system prompt）**只引用**三段有效纪律做语义摘录存 `skills/orchestration-reference.md` 与 `packaging/assets-src/skills/orchestration-reference.md`（头部注明仅作文风参照不注入运行时；其余 617 行含产品错位规则不取，不整件复制）。
+- diligence（Apache-2.0）：law-student `skills/session/SKILL.md` 32 行流程语义改写为本机版 `packaging/assets-src/skills/law-student-session/`（可选训练流程默认不装不启用；自动写学习计划/三方技能路由等不取），登记见该目录 SOURCE.md。
+
+### 本包新写（非上游拷贝）
+- `skills/casework-citation.mjs`：extractCaseworkCitations（lawd-legal-citation-verifier scripts/extract_citations.py 的 LAW_CITATION_RE 语义移植 JS）+ mountCaseworkCitationReview（casework_citation_review 工具：确认前零查/渠道不可用不出验真报告/单条异常不终止/同引用不同主张逐个判断/四级结果附依据原文施行日时效缺口；确认后查询走 legal 插件现镜像链 /laws/search+/laws/articles 经 127.0.0.1 回环纯运输段，形状=cases/leads.js businessRequest 同款；queryArticle/channelProbe 为探针注入缝）。MIT 提取语义移植已登记，本文件本体为本仓新写。
+- `skills/index.js` apply()：caseworkRoot 注入（env 根并入防 skillRoots 替换语义回归）+ seedCaseworkDefaultDisabled（lawd 23+law-student-session 首挂写 activation disabled，已有 activation 文件不动）+ mountCaseworkCitationReview 挂载。
+- `skills/legal-research/SKILL.md`（五节本机版：渠道映射表/停止条件/记录纪律/交付纪律/委派）与 `skills/legal-research/references/researcher.md`（doc-bridge legal-research-agent extension.json subagents[0].instructions 1156 字逐字整取+本机工具映射表+三条边界）。
+- `legal/client/legal-client.js` 追加 LegalLibraryEntries/LegalLibraryPage 两组件与 legal-library 挂载行接入（SourceConsolePage 等既有组件零改动）；构建走 PREP-01 build-dsh-client.mjs，产物 client/index.js 不手改。
+
+### 许可义务落实
+- 复制目录内来源 LICENSE 原样随附（doc-bridge legal-research MIT；plugin-creator AGPL-3.0 全文为 LICENSE.txt）；agentor-ref casework 来源树无 LICENSE 文件，SOURCE.md 如实登记（来源许可表定 MIT，对外发布前授权由业主掌握）。
+- cn-doc 无许可文件件只做引用式摘录；diligence 改写件标 Apache-2.0 衍生。以上均不标 MIT 或与来源冲突的宽许可声明。

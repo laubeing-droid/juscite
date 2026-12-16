@@ -2697,6 +2697,48 @@ function legal-sidecarPanel() {
     )
   );
 }
+function LegalLibraryEntries() {
+  const [caseId, setCaseId] = import_react4.default.useState("");
+  const [notice, setNotice] = import_react4.default.useState("");
+  const fillFromCases = async (entry) => {
+    setNotice("");
+    try {
+      const response = await runtimeRequest("/v1/dsh/plugin-api/api/juscite-cases/cases?limit=1", "GET");
+      const value = JSON.parse(response.body || "{}");
+      if (!response.ok) throw new Error(value.message || value.error || "\u6848\u4EF6\u8BFB\u53D6\u5931\u8D25");
+      const id = value?.cases?.[0]?.id ?? "";
+      setCaseId(id);
+      setNotice(id ? `${entry}\uFF1A\u5DF2\u586B\u5165\u6848\u4EF6 ID ${id}\uFF1B\u8BF7\u5728\u5BF9\u5E94\u8F93\u5165\u786E\u8BA4\u540E\u624B\u52A8\u53D1\u8D77\uFF0C\u4E0D\u81EA\u52A8\u6267\u884C\u3002` : `${entry}\uFF1A\u6682\u65E0\u6848\u4EF6\uFF0C\u8BF7\u5148\u5728\u6848\u4EF6\u9762\u5EFA\u6863\u540E\u518D\u6765\u3002`);
+    } catch (error) {
+      setNotice(`${entry}\uFF1A${error.message}`);
+    }
+  };
+  return h4(
+    "section",
+    { "aria-label": "\u6CD5\u5F8B\u56FE\u4E66\u9986\u5FEB\u6377\u5165\u53E3", className: "shrink-0 border-b border-ds-border px-4 py-2 text-sm" },
+    h4(
+      "div",
+      { className: "flex flex-wrap items-center gap-2" },
+      h4("span", { className: "font-medium" }, "\u5FEB\u6377\u5165\u53E3"),
+      ...["\u6CD5\u6761\u68C0\u7D22", "\u7C7B\u6848\u68C0\u7D22", "\u6587\u4E66\u8D77\u8349"].map((label) => h4("button", {
+        key: label,
+        type: "button",
+        className: button3,
+        onClick: () => void fillFromCases(label)
+      }, label)),
+      h4("input", { "aria-label": "\u5F53\u524D\u6848\u4EF6 ID", value: caseId, readOnly: true, className: field2, placeholder: "\u70B9\u51FB\u5165\u53E3\u586B\u5165\u6848\u4EF6 ID" })
+    ),
+    notice && h4("p", { role: "status", className: "mt-1 text-ds-muted" }, notice)
+  );
+}
+function LegalLibraryPage(props) {
+  return h4(
+    "div",
+    { className: "flex h-full min-h-0 flex-col overflow-auto" },
+    h4(LegalLibraryEntries),
+    h4("div", { className: "min-h-0 flex-1" }, h4(SourceConsolePage, props))
+  );
+}
 function foreignLawRegion() {
   const [form, setForm] = import_react4.default.useState({ country: "", title: "", source: "", asOf: "", article: "", paragraph: "", claim: "", consent: false });
   const [countries, setCountries] = import_react4.default.useState([]), [found, setFound] = import_react4.default.useState(null), [current, setCurrent] = import_react4.default.useState(null);
@@ -2908,7 +2950,7 @@ var plugin = {
   apply(ctx) {
     const lawApi = createLawApi(runtimeRequest);
     ctx.slots.register({ name: "sidebar.pages", key: "legal-foreign", id: "legal-foreign", scope: "application", category: "knowledge", label: "\u57DF\u5916\u6CD5", order: 32 }, () => h4(foreignLawRegion));
-    ctx.slots.register({ name: "sidebar.pages", key: "legal-library", id: "legal-library", scope: "application", category: "knowledge", label: "\u6CD5\u5F8B\u6CD5\u89C4", order: 25 }, (props) => h4(SourceConsolePage, { ...props, lawApi }));
+    ctx.slots.register({ name: "sidebar.pages", key: "legal-library", id: "legal-library", scope: "application", category: "knowledge", label: "\u6CD5\u5F8B\u6CD5\u89C4", order: 25 }, (props) => h4(LegalLibraryPage, { ...props, lawApi }));
     ctx.slots.register({ name: "sidebar.pages", key: "legal-research", id: "legal-research", scope: "application", category: "knowledge", label: "\u6CD5\u89C4\u6838\u9A8C", order: 26 }, (props) => h4(ResearchLibraryView, { ...props, lawApi }));
     ctx.slots.register({ name: "sidebar.pages", key: "legal-case-map", id: "legal-case-map", scope: "application", category: "knowledge", label: "\u6848\u4F8B\u5730\u56FE", order: 27 }, (props) => h4(CaseMapHub, { ...props, lawApi }));
     ctx.slots.register({ name: "sidebar.pages", key: "legal-case-comparison", id: "legal-case-comparison", scope: "application", category: "knowledge", label: "\u6BD4\u8F83\u77E9\u9635", order: 28 }, (props) => h4(CaseComparisonRegion, { ...props, lawApi }));

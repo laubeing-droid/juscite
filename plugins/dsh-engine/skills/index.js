@@ -93,7 +93,8 @@ import {
   cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync,
 } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, dirname, join, resolve } from 'node:path'
+import { basename, delimiter, dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { readZipEntries } from './zip.mjs'
 // P12-W01（K0085）：store-only ZIP 写出器，导出技能包用；零新依赖。
@@ -108,7 +109,10 @@ import { load as loadYaml } from './vendor/js-yaml/dist/js-yaml.mjs'
 // （tools/skill-catalog.ts + tools/skill-injection.ts + modules/skills-custombin.ts
 // + server/skills.ts）→ 本包 catalog.js（目录/注入/自定义箱语义逐函数移植；
 // /api/juscite-skills-catalog/* 13 条 exact 路由 + 四模型工具 EXACT-NAME 出线）。
-import { NamedApiError, skillsDisabledByConfig, createSkillsCatalogService, managedMethodActive, mountCatalogFace, registerCatalogTools } from './catalog.js'
+import { NamedApiError, skillsDisabledByConfig, createSkillsCatalogService, resolveCatalogLocations, managedMethodActive, mountCatalogFace, registerCatalogTools } from './catalog.js'
+// P12-W05（A1305）：lawd 办案技能族引用验真只读面（extractCaseworkCitations
+// + casework_citation_review 工具；确认前零查、渠道不可用不出验真报告）。
+import { mountCaseworkCitationReview } from './casework-citation.mjs'
 // P06-W56（U0077）：方法资产运行面——mike run_playbook 的 prompt/validator/稳定 ID 形状
 // 接现 Pi 真实回合，原截 150000 改超限显式拆批；来源与边界登记见 assets.js 文件头。
 // P02-W56（U0110/U0101）：validateSkillPackage（ZIP 导入边界的 DOCX 校验）与
@@ -1205,6 +1209,25 @@ function installInput(input) {
 
 /* ------------------------------------------------------------------ tools -- */
 
+/**
+ * P12-W05（A1305/U0169）默认启停种子：lawd 办案技能族（caseworkRoot 下的
+ * lawd-* 目录）与 law-student 训练资产默认关闭，用户在技能目录面显式
+ * activation 启用。仅当 activation 文件尚不存在（用户从未显式启停过任何
+ * 技能）时写入；已有文件一律不动（尊重既有选择）。写法照抄 SkillsCatalog
+ * setEnabled 的 tmp+renameSync 原子替换。多余 ID 在 disabled 集合无副作用。
+ */
+function seedCaseworkDefaultDisabled(locations, caseworkRoot) {
+  const activationPath = join(locations.customRoot, '.activation.json')
+  if (existsSync(activationPath)) return
+  const lawdIds = readdirSync(caseworkRoot, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && entry.name.startsWith('lawd-'))
+    .map((entry) => entry.name)
+  const disabled = [...lawdIds, 'law-student-session'].sort()
+  mkdirSync(locations.customRoot, { recursive: true })
+  writeFileSync(activationPath + '.tmp', JSON.stringify({ version: 1, disabled }) + '\n', { encoding: 'utf8', mode: 0o600 })
+  renameSync(activationPath + '.tmp', activationPath)
+}
+
 export function apply(ctx, config = {}) {
   // Juscite 宿主 compat 补丁（批7-01，主仓 issue #19；上游基线 2eeefb3c50 原样无此段）：
   // 上游 DSH 对无 execute 的 defineTool 惰性校验（skills 七工具在 engine 内只走
@@ -1392,10 +1415,25 @@ export function apply(ctx, config = {}) {
   // 定位链全链无着落（JUSCITE_DATA_DIR 缺席）= 此处具名抛错（挂载失败不静默
   // ——与 docs shelf/cases registry 同款 fail-closed）；与既有 /api/juscite-skills
   // 管理面互不重叠路径段，既有面零触碰（器官禁令）。
-  const skillsCatalog = createSkillsCatalogService({ ...config, managedMethodRoot: SKILLS_DIR })
+  // P12-W05（A1305/U0169）：lawd 办案技能族发现根注入 + 训练资产默认关闭种子
+  // + casework_citation_review 验真只读工具。resolveCatalogLocations 的
+  // config.skillRoots 是替换语义（非空即弃 env 根），所以把 env 打包树根一并
+  // 并入（serve-entry/探针注入缝都保真，零既有根回归）；caseworkRoot 随插件
+  // 树走（staged 副本同构）。种子只在 activation 文件尚不存在时写（用户显式
+  // 启停过的选择不动），写法照抄 setEnabled 的 tmp+renameSync 原子替换。
+  const caseworkRoot = join(dirname(fileURLToPath(import.meta.url)), 'casework-assets')
+  const envSkillRoots = (process.env.JUSCITE_SKILL_ROOTS ?? '').split(delimiter).map((part) => part.trim()).filter(Boolean)
+  const caseworkConfig = {
+    ...config,
+    skillRoots: [...(Array.isArray(config.skillRoots) ? config.skillRoots : []), ...envSkillRoots, caseworkRoot],
+  }
+  seedCaseworkDefaultDisabled(resolveCatalogLocations(caseworkConfig), caseworkRoot)
+  const skillsCatalog = createSkillsCatalogService({ ...caseworkConfig, managedMethodRoot: SKILLS_DIR })
+  skillsCatalog.caseworkRoot = caseworkRoot
   skillsCatalog.ownedSkillDirectories = { installed: SKILLS_DIR, market: MARKET_DIR, legacyTrash: TRASH_DIR }
   mountCatalogFace(ctx, skillsCatalog, json)
   registerCatalogTools(ctx, skillsCatalog)
+  mountCaseworkCitationReview(ctx, skillsCatalog)
 
   const apiRoute = (path, methods, handler) => ctx.effect(() => ctx.connection.fetch.register({
     path: `/api/juscite-skills${path}`,

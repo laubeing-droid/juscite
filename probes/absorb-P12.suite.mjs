@@ -3168,3 +3168,236 @@ section('P12-W14', '卷宗文件夹工作区（多工作区身份/发现/失踪/
     for (const [key, value] of savedEnv) if (value === undefined) delete process.env[key]; else process.env[key] = value
   }
 })
+// ---------------------------------------------------------------------------
+// P12-W05 lawd 23 件民诉办案技能族（默认关闭可发现/refs 可达/五件独特交付/
+// hub 四态与不落盘护栏）+ casework_citation_review 验真（确认前零查/源全断
+// 不出报告/单条异常不终止/健康无命中/同引用不同主张/废止告警逐字修正）+
+// legal-research 与 researcher 资产（doc-bridge 原件可达/渠道三态措辞/只读三边界）
+// + $plugin-creator 本机四件套（计数器合成包真装载/禁用/重启配置保持/构建真跑/
+// 未安装不进正式清单）+ law-student 训练资产默认关闭。合成材料，法律正确性
+// NOT_RUN。真实委派/检索/模型运行时链 not_run（本组无模型）。
+// ---------------------------------------------------------------------------
+section('P12-W05', 'lawd 23 件发现/默认关闭、验真七场景、legal-research 与 researcher 资产、$plugin-creator 计数器四件套、训练资产默认关闭', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { existsSync, readFileSync, writeFileSync, mkdtempSync, mkdirSync, rmSync } = await import('node:fs');
+  const { join, resolve, dirname } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const skillFile = (...parts) => join(repo, 'plugins/dsh-engine/skills', ...parts);
+
+  // 环境中性化（1326/1620 行先例同款）：整关包装 quiet.py 会向全程注入
+  // JUSCITE_SKILLS_CUSTOM_ROOT（指向整关沙箱），absorb-rig.mjs 的 env 集不含
+  // 该键。本段默认禁用种子与 activation 断言都走 rig 数据目录派生链
+  // （JUSCITE_DATA_DIR/skills/custom），挂载前把 customRoot/trashRoot 两键摘除
+  // （resolveCatalogLocations 定位链 config>env>派生 → 派生回 rig 数据目录），
+  // finally 恢复整关注入值。
+  const customEnvKeys = ['JUSCITE_SKILLS_CUSTOM_ROOT', 'JUSCITE_SKILLS_TRASH_ROOT'];
+  const savedCustomEnv = new Map(customEnvKeys.map((key) => [key, process.env[key]]));
+  for (const key of customEnvKeys) delete process.env[key];
+
+  const rig = await absorbRig({ plugins: ['legal', 'skills'] });
+  let counterDir;
+  try {
+    // ---- A. casework-assets：23 个唯一 ID 干净包可发现/加载 + 默认关闭 + refs 样本可达 ----
+    const list = await rig.api('/list', undefined, 'skills-catalog');
+    const lawdRows = list.skills.filter((row) => row.id.startsWith('lawd-'));
+    assert.equal(lawdRows.length, 23, `casework-assets 应发现 23 个 lawd ID（实际 ${lawdRows.length}：${lawdRows.map((r) => r.id).join(',')}）`);
+    assert.equal(new Set(lawdRows.map((row) => row.id)).size, 23, '23 个 ID 唯一无重复');
+    assert.ok(lawdRows.every((row) => row.enabled === false), 'lawd 23 件默认关闭（enabled:false，用户显式 activation 才启用）');
+    assert.ok(lawdRows.every((row) => row.legacy === true), 'lawd 23 件按 legacy SKILL.md 包加载');
+    assert.ok(existsSync(skillFile('casework-assets', 'lawd-casework-hub', 'SKILL.md')), 'refs 样本可达（casework-hub SKILL.md）');
+    assert.ok(existsSync(skillFile('casework-assets', 'lawd-legal-citation-verifier', 'scripts', 'extract_citations.py')), 'refs 样本可达（verifier 提取脚本）');
+
+    // ---- B. 五件各自独特交付（正文关键词断言；真实生成链需模型，not_run）----
+    const casework = (id) => readFileSync(skillFile('casework-assets', id, 'SKILL.md'), 'utf8');
+    assert.ok(casework('lawd-civil-complaint').includes('诉讼请求'), '起诉状技能在案（当事人/诉讼请求要素正文）');
+    const evidenceList = casework('lawd-evidence-list-generator');
+    for (const kw of ['原件状态', '证明对象', '页码']) assert.ok(evidenceList.includes(kw), `证据清单技能含独特字段：${kw}`);
+    assert.ok(casework('lawd-evidence-timeline-generator').includes('时间轴'), '时间线技能含时间轴交付段');
+    const prep = casework('lawd-civlit-preparation');
+    assert.ok(prep.includes('模式B') || prep.includes('发问'), '庭前准备技能含仅发问模式（不生成全套）');
+    assert.ok(casework('lawd-case-retrieval').includes('三种模式') || casework('lawd-case-retrieval').includes('三种'), '类案检索技能含三模式区分段');
+
+    // ---- C. hub 护栏：四态不混 / 无案不回写 / 错模式不落盘 / 律师确认仅当前版本 ----
+    const hub = casework('lawd-casework-hub');
+    for (const kw of ['草稿', '待核验稿', '门禁通过稿', '律师确认稿']) assert.ok(hub.includes(kw), `hub 四态在案：${kw}`);
+    assert.ok(hub.includes('不建档、不回写'), 'hub 无案/不唯一案不建档不回写');
+    assert.ok(hub.includes('一律不落盘'), 'hub 错模式产物一律不落盘');
+    assert.ok(hub.includes('确认当前版本'), 'hub 律师确认仅针对当前版本');
+    assert.ok(hub.includes('律师明确确认'), 'hub 确认语义绑定律师明确动作');
+
+    // ---- D. casework_citation_review（真实挂载工具）：确认前零查 + 源全断不出验真报告 ----
+    const draft = '依据《合成民法典》第五百七十七条，被告应承担违约责任。'
+      + '另据《合成劳动合同法》第四十七条，经济补偿按年限计算。'
+      + '并依《已废止合成担保法》第五十二条，保证期间为两年。'
+      + '再据《合成民法典》第五百七十七条（重复引用）。'
+      + '又据《合成海事法》第9条与《合成空法》第一条。';
+    const review = rig.host.moduleHost().toolsOf('juscite.bridge.juscite-skills').find((t) => t.name === 'casework_citation_review');
+    assert.ok(review, 'casework_citation_review 已随 skills 插件真实挂载出线');
+    const awaiting = await rig.tool('casework_citation_review', { text: draft }, 'juscite.bridge.juscite-skills');
+    assert.equal(awaiting.stage, 'awaiting_confirmation');
+    assert.equal(awaiting.queried, false, '确认前零查询（queried:false）');
+    assert.ok(awaiting.pending.length >= 5, `待确认清单含去重后引用（${awaiting.pending.length} 条）`);
+    const unverified = await rig.tool('casework_citation_review', { citations: [{ law: '合成民法典', article: '第五百七十七条' }], confirmList: true }, 'juscite.bridge.juscite-skills');
+    assert.equal(unverified.stage, 'unverified');
+    assert.equal(unverified.report, null, '渠道全断只报未能验证，不出验真报告');
+
+    // ---- E. 验真行为矩阵（mount 注入缝合成渠道）：单条异常/健康无命中/不同条号/同引用不同主张/废止告警逐字修正 ----
+    const citationModule = await import('../plugins/dsh-engine/skills/casework-citation.mjs');
+    assert.equal(citationModule.cnArticleNumber('第五百七十七条'), 577, '中文条号归一 577');
+    assert.equal(citationModule.cnArticleNumber('第12条'), 12, '阿拉伯条号归一 12');
+    const extracted = citationModule.extractCaseworkCitations(draft);
+    assert.equal(extracted.length, awaiting.pending.length, 'extractCaseworkCitations 与工具零查清单同源同数');
+    assert.ok(extracted.every((row) => typeof row.start === 'number' && typeof row.end === 'number' && row.end > row.start), '提取带 start/end 定位');
+    assert.ok(extracted.some((row) => row.article.includes('第五十二')), '款/项/之N 扩展模式在提取语义内');
+    const registered = [];
+    const stubCtx = { tools: { register: (decl) => registered.push(decl) } };
+    const synthQuery = async ({ law, article }) => {
+      if (law === '合成异常法') throw new Error('合成渠道该条异常');
+      if (law === '合成民法典' && article === '第五百七十七条') {
+        return { status: 'verified', original: '第五百七十七条　当事人一方不履行合同义务或者履行不符合约定的，应当承担继续履行、采取补救措施或者赔偿损失等违约责任。', effectiveDate: '20210101', currency: '已废止', basis: '合成镜像链', supersededWarning: '该法规效力状态为「已废止」，引用前核对现行替代法规' };
+      }
+      if (law === '合成民法典' && article === '第一百条') return { status: 'verified', original: '第一百条　合成原文逐字。', effectiveDate: '20210101', currency: '有效', basis: '合成镜像链' };
+      if (law === '合成数字法') return { status: 'verified', original: '第十二条　合成数字条号原文。', effectiveDate: '20200101', currency: '有效', basis: '合成镜像链' };
+      if (law === '合成无条法') return { status: 'not_found', basis: '健康渠道查无此条', gaps: ['权威渠道未返回该条号'] };
+      if (law === '合成多义法') return { status: 'ambiguous', candidates: [{ wjbs: 'A', title: '甲' }, { wjbs: 'B', title: '乙' }], basis: '错名只列候选，不自动判定', gaps: ['法规身份不唯一'] };
+      throw new Error('合成渠道未预期引用');
+    };
+    citationModule.mountCaseworkCitationReview(stubCtx, { caseworkRoot: 'synthetic' }, { queryArticle: synthQuery, channelProbe: async () => ({ configured: true, detail: '合成渠道' }) });
+    const synthTool = registered.find((decl) => decl.name === 'casework_citation_review');
+    assert.ok(synthTool && synthTool.policy === 'on-request', '工具 policy:on-request');
+    const mixed = await synthTool.execute({ confirmList: true, citations: [
+      { law: '合成异常法', article: '第一条' },
+      { law: '合成民法典', article: '第五百七十七条' },
+      { law: '合成无条法', article: '第一条' },
+      { law: '合成多义法', article: '第一条' },
+      { law: '合成数字法', article: '第12条' },
+    ] }, {});
+    assert.equal(mixed.items[0].status, 'source_error', '单条异常标 source_error');
+    assert.equal(mixed.items[1].status, 'verified', '异常不终止其他条（后续条照常 verified）');
+    assert.equal(mixed.items[2].status, 'not_found', '健康渠道查无才判 not_found');
+    assert.equal(mixed.items[3].status, 'ambiguous');
+    assert.ok(mixed.items[3].candidates.length === 2 && mixed.items[3].original === undefined, '错名只列候选不出原文（精确身份才判）');
+    assert.equal(mixed.items[4].status, 'verified', '不同条号形态（第12条）经归一命中');
+    assert.equal(mixed.summary.sourceError, 1);
+    assert.ok(mixed.items[1].supersededWarning, '废止法规带时效告警');
+    assert.ok(mixed.items[1].original.startsWith('第五百七十七条　当事人'), '修正文本逐字取权威原文（不做模型改写）');
+    assert.ok(mixed.items[1].effectiveDate, '四级结果附施行日');
+    const duplicated = await synthTool.execute({ confirmList: true, citations: [
+      { law: '合成民法典', article: '第一百条', claim: '主张一' },
+      { law: '合成民法典', article: '第一百条', claim: '主张二' },
+      { law: '合成民法典', article: '第一百条', claim: '主张一' },
+    ] }, {});
+    assert.equal(duplicated.items.length, 2, '同引用不同主张逐个判断（claim 参与去重键），同主张去重');
+
+    // ---- F. legal-research / researcher：doc-bridge 原件可达 + 渠道三态措辞 + 只读三边界 ----
+    assert.ok(existsSync(skillFile('legal-research', 'upstream', 'doc-bridge', 'SKILL.md')), 'doc-bridge 原件可达（upstream/doc-bridge/SKILL.md）');
+    assert.ok(existsSync(skillFile('legal-research', 'upstream', 'doc-bridge', 'references', 'tools.md')), 'doc-bridge 原件 references 可达');
+    assert.ok(existsSync(skillFile('legal-research', 'upstream', 'doc-bridge', 'LICENSE')), 'doc-bridge MIT LICENSE 原样随附');
+    const legalResearch = readFileSync(skillFile('legal-research', 'SKILL.md'), 'utf8');
+    for (const heading of ['渠道映射表', '停止条件', '记录纪律', '交付纪律', '委派']) assert.ok(legalResearch.includes(heading), `本机版五节在案：${heading}`);
+    assert.ok(legalResearch.includes('未启用，不计入已检索'), '渠道未启用态措辞在案（不冒称已检索）');
+    assert.ok(legalResearch.includes('juscite.mcp.center/readiness'), '渠道状态接现 readiness 面（A0395）');
+    assert.ok(legalResearch.includes('legal.case.search'), '北大法宝案例检索映射到现真实工具名');
+    const researcher = readFileSync(skillFile('legal-research', 'references', 'researcher.md'), 'utf8');
+    for (const boundary of ['只读', '禁写文件与在线提交', '委派失败/取消保已有材料']) assert.ok(researcher.includes(boundary), `researcher 三条边界在案：${boundary}`);
+    for (const part of ['主要发现', '关键依据', '缺口与材料位置']) assert.ok(researcher.includes(part), `委派回传三段结构在案：${part}`);
+    assert.ok(researcher.includes('相反依据'), '回传保留相反依据');
+    assert.ok(researcher.includes('workspace_read'), '工具映射表映射到现真实注册名');
+    assert.ok(researcher.includes('本机无独立网页读取工具'), '缺失工具如实登记不编造');
+
+    // ---- G. orchestration-reference 两处在案且头部声明不注入运行时 ----
+    for (const text of [readFileSync(skillFile('orchestration-reference.md'), 'utf8'), readFileSync(join(repo, 'packaging/assets-src/skills/orchestration-reference.md'), 'utf8')]) {
+      assert.ok(text.includes('不注入运行时'), 'orchestration 参考件声明仅参照');
+      assert.ok(text.includes('意图信号'), '参考件含意图信号表段');
+    }
+
+    // ---- H. $plugin-creator：本机四件套方法在案 + doc-bridge 原件保全 + 计数器真装载链 ----
+    const pluginCreator = readFileSync(skillFile('plugin-creator', 'SKILL.md'), 'utf8');
+    for (const kw of ['package.json', 'cordis.patch.yml', 'plugins.json', 'POST /api/juscite-skills/install', '同名冲突', '缺依赖']) assert.ok(pluginCreator.includes(kw), `plugin-creator 本机版口径在案：${kw}`);
+    assert.ok(!pluginCreator.includes('lexora_plugin_build'), 'Lexora 协议词已从本机版协议段移除');
+    assert.ok(existsSync(skillFile('upstream', 'doc-bridge', 'apps', 'buddy', 'service', 'resources', 'skills', 'plugin-creator', 'SKILL.md')), 'doc-bridge plugin-creator 原件保全（原树路径）');
+    assert.ok(existsSync(skillFile('upstream', 'doc-bridge', 'apps', 'buddy', 'service', 'resources', 'skills', 'plugin-creator', 'LICENSE.txt')), 'doc-bridge AGPL LICENSE.txt 随附');
+
+    // 合成计数器包（$plugin-creator 生成的目标形态）→ 真装载/禁用/重启配置保持/构建真跑。
+    mkdirSync(join(repo, 'probes', 'out'), { recursive: true });
+    counterDir = mkdtempSync(join(repo, 'probes/out', 'p12w05-counter-'));
+    mkdirSync(join(counterDir, 'client'), { recursive: true });
+    writeFileSync(join(counterDir, 'package.json'), JSON.stringify({
+      name: '@synth/dsh-counter', version: '0.1.0', private: true, type: 'module', main: 'index.js',
+      exports: { '.': './index.js', './client': './client/index.js', './cordis.patch.yml': './cordis.patch.yml', './package.json': './package.json' },
+      files: ['index.js', 'client/', 'cordis.patch.yml'],
+      dsh: { channel: 'public', bundle: { patch: './cordis.patch.yml' } },
+    }, null, 2));
+    writeFileSync(join(counterDir, 'cordis.patch.yml'), '- insert:\n    - id: synth-counter\n      name: \'@synth/dsh-counter\'\n');
+    writeFileSync(join(counterDir, 'index.js'), [
+      "import { defineTool } from '@deepseek-ai/dsh-tools'",
+      "import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'",
+      "import { dirname, join } from 'node:path'",
+      "export const name = '@synth/dsh-counter'",
+      "export const inject = ['tools', 'connection']",
+      'export function apply(ctx, config) {',
+      "  const statePath = join(process.env.JUSCITE_DATA_DIR ?? '.', 'synth-counter-state.json')",
+      '  const read = () => { try { return JSON.parse(readFileSync(statePath, "utf8")).value ?? 0 } catch { return 0 } }',
+      '  const write = (value) => { mkdirSync(dirname(statePath), { recursive: true }); writeFileSync(statePath, JSON.stringify({ value })) }',
+      "  ctx.tools.register(defineTool({ name: 'counter_set', description: '设置合成计数器值', parameters: { value: { type: 'integer', required: true } }, policy: 'auto', async execute(args) { write(args.value); return { ok: true, value: args.value } } }))",
+      "  ctx.tools.register(defineTool({ name: 'counter_get', description: '读取合成计数器值', parameters: {}, policy: 'auto', async execute() { return { ok: true, value: read() } } }))",
+      '}',
+    ].join('\n'));
+    writeFileSync(join(counterDir, 'client', 'counter-client.js'), [
+      "import React from 'react'",
+      'const h = React.createElement',
+      "export default { name: 'synth-counter-client', inject: ['slots'], apply(ctx) { ctx.slots.register({ name: 'sidebar.pages', key: 'synth-counter', id: 'synth-counter', scope: 'application', category: 'tools', label: '计数器', order: 99 }, () => h('div', null, '合成计数器占位')) } }",
+    ].join('\n'));
+    // 模块导出 name='@synth/dsh-counter' → sanitizeSegment → 'synth-dsh-counter'（host.ts mountRow dshName 语义）。
+    const counterOwner = 'juscite.bridge.synth-dsh-counter';
+    const mounted = await rig.host.mountPackage(counterDir);
+    assert.equal(mounted[0].status, 'started', `合成计数器四件套真装载 started（${JSON.stringify(mounted[0])}）`);
+    await rig.tool('counter_set', { value: 42 }, counterOwner);
+    // 重启=现真实 boot 链：rig.reopen（disposeAllAsync + 重建 host + 重挂 plugins），再挂计数器。
+    await rig.reopen();
+    const remounted = await rig.host.mountPackage(counterDir);
+    assert.equal(remounted[0].status, 'started', '重启后重挂 started：' + JSON.stringify(remounted));
+    const valueAfterRestart = await rig.tool('counter_get', {}, counterOwner);
+    assert.equal(valueAfterRestart.value, 42, '重启配置保持（计数值 42 跨 dispose/重挂不变）');
+    await rig.reopen();
+    const patchPath = join(counterDir, 'cordis.patch.yml');
+    writeFileSync(patchPath, '- insert:\n    - id: synth-counter\n      name: \'@synth/dsh-counter\'\n      disabled: true\n');
+    const disabledRow = await rig.host.mountPackage(counterDir);
+    assert.equal(disabledRow[0].status, 'skipped', '禁用行不装载（skipped，不进运行面）');
+    writeFileSync(patchPath, '- insert:\n    - id: synth-counter\n      name: \'@synth/dsh-counter\'\n');
+    const pluginsManifest = JSON.parse(readFileSync(join(repo, 'plugins', 'dsh-engine', 'plugins.json'), 'utf8'));
+    assert.ok(!pluginsManifest.plugins.some((row) => String(row.source).includes('counter')), '未安装前不进正式清单（plugins.json 无计数器行）');
+    const { spawnSync } = await import('node:child_process');
+    const build = spawnSync(process.execPath, ['packaging/scripts/build-dsh-client.mjs', join(counterDir, 'client/counter-client.js'), '@synth/dsh-counter/client', join(counterDir, 'client/index.js')], { cwd: repo, encoding: 'utf8', windowsHide: true });
+    assert.equal(build.status, 0, `计数器客户端构建真跑成功（${build.stderr?.slice(0, 200)}）`);
+    const counterBundle = readFileSync(join(counterDir, 'client/index.js'), 'utf8');
+    assert.ok(counterBundle.includes('require("react")'), '计数器产物 React 保持宿主 external');
+
+    // ---- I. law-student 训练资产：默认关闭 + 缺题数先问/模式不混/取消不落成绩/无自动写入 ----
+    const session = readFileSync(join(repo, 'packaging/assets-src/skills/law-student-session/SKILL.md'), 'utf8');
+    for (const kw of ['缺先问', '模式只作流程标签', '不自动写入', '不承诺考试准确', '取消不落成绩']) assert.ok(session.includes(kw), `训练资产口径在案：${kw}`);
+    const activation = JSON.parse(readFileSync(join(rig.root, 'runtime', 'skills', 'custom', '.activation.json'), 'utf8'));
+    assert.ok(activation.disabled.includes('law-student-session'), '训练资产在默认禁用种子（未 activation 不注入）');
+    assert.ok(existsSync(join(repo, 'packaging/assets-src/skills/law-student-session/SOURCE.md')), '训练资产来源登记在案（diligence Apache-2.0）');
+
+    // ---- J. casework-assets SOURCE.md + regulation-retrieval 加注在案 ----
+    const caseworkSource = readFileSync(skillFile('casework-assets', 'SOURCE.md'), 'utf8');
+    assert.ok(caseworkSource.includes('juscite-agentor-ref-261206-v3.0.6') && caseworkSource.includes('23 个'), 'casework-assets 来源登记在案');
+    assert.ok(casework('lawd-regulation-retrieval').includes('静态名单'), 'regulation-retrieval 静态名单加注在案');
+
+    // ---- K. legal-library 工具栏 + 客户端产物（A0937 legal 页入口）----
+    const legalClient = readFileSync(join(repo, 'plugins/dsh-engine/legal/client/legal-client.js'), 'utf8');
+    for (const kw of ['LegalLibraryEntries', '法条检索', '类案检索', '文书起草', 'juscite-cases/cases']) assert.ok(legalClient.includes(kw), `legal-library 快捷入口在源：${kw}`);
+    const legalBundle = readFileSync(join(repo, 'plugins/dsh-engine/legal/client/index.js'), 'utf8');
+    assert.ok(legalBundle.includes('LegalLibraryEntries'), 'legal 客户端产物含新工具栏（minify:false 保留标识符，构建后真产物）');
+    assert.ok(legalBundle.includes('require("react")'), 'legal 客户端产物 React 保持宿主 external');
+    assert.ok(readFileSync(join(repo, 'packaging/assets-src/skills/document_drafting/SKILL.md'), 'utf8').includes('NOT for'), '已采用法律技能 description 补 NOT for 边界（A0937 泛化描述收敛）');
+    console.log('W05 lawd 23 件发现/默认关闭、验真七场景、legal-research 资产、计数器四件套装载链、训练资产默认关闭 通过');
+  } finally {
+    try { await rig.close() } catch { /* close best effort */ }
+    if (counterDir) { try { rmSync(counterDir, { recursive: true, force: true }) } catch { /* best effort */ } }
+    for (const [key, value] of savedCustomEnv) { if (value === undefined) delete process.env[key]; else process.env[key] = value }
+  }
+})

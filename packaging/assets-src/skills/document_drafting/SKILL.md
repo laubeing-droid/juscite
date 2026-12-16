@@ -1,7 +1,7 @@
 ---
 id: document-drafting
 name: 文书起草
-description: 法律文书起草：起草各类法律文书，涵盖起诉状、答辩状、代理词、法律意见书、合同、律师函等
+description: 法律文书起草：起草非诉讼类通用法律文书（法律意见书、合同、律师函等）。TRIGGER when 用户要写意见书/合同/律师函等通用文书。NOT for: 起诉状/答辩状/上诉状/质证意见/代理词/执行申请等民诉办案文书（已启用 lawd 专项技能时一律路由对应 lawd 技能，如起诉状→lawd-civil-complaint、答辩状→lawd-defense-statement-draft），法律检索（→legal-research），引用核验（→casework_citation_review）。输出：文书正文进现 docs 编辑链。
 ---
 
 # 法律文书起草

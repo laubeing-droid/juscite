@@ -371,6 +371,46 @@ function legal-sidecarPanel() {
         row.reviewDate || row.recordedAt, ' · ', row.validFrom, ' 至 ', row.validTo, ' · ', row.basis))))
 }
 
+/* P12-W05（A0937）：legal-library 页头工具栏——法条检索/类案检索/文书起草
+ * 三个入口按钮。点击后经现 runtimeRequest 调 skills/cases 面
+ * （GET /api/juscite-cases/cases）把案件 ID 填入对应输入框展示；
+ * 只填入不执行，检索/起草由用户在法律图书馆页内确认后手动发起。 */
+function LegalLibraryEntries() {
+  const [caseId, setCaseId] = React.useState('')
+  const [notice, setNotice] = React.useState('')
+  const fillFromCases = async (entry) => {
+    setNotice('')
+    try {
+      const response = await runtimeRequest('/v1/dsh/plugin-api/api/juscite-cases/cases?limit=1', 'GET')
+      const value = JSON.parse(response.body || '{}')
+      if (!response.ok) throw new Error(value.message || value.error || '案件读取失败')
+      const id = value?.cases?.[0]?.id ?? ''
+      setCaseId(id)
+      setNotice(id
+        ? `${entry}：已填入案件 ID ${id}；请在对应输入确认后手动发起，不自动执行。`
+        : `${entry}：暂无案件，请先在案件面建档后再来。`)
+    } catch (error) {
+      setNotice(`${entry}：${error.message}`)
+    }
+  }
+  return h('section', { 'aria-label': '法律图书馆快捷入口', className: 'shrink-0 border-b border-ds-border px-4 py-2 text-sm' },
+    h('div', { className: 'flex flex-wrap items-center gap-2' },
+      h('span', { className: 'font-medium' }, '快捷入口'),
+      ...['法条检索', '类案检索', '文书起草'].map((label) => h('button', {
+        key: label, type: 'button', className: button, onClick: () => void fillFromCases(label),
+      }, label)),
+      h('input', { 'aria-label': '当前案件 ID', value: caseId, readOnly: true, className: field, placeholder: '点击入口填入案件 ID' })),
+    notice && h('p', { role: 'status', className: 'mt-1 text-ds-muted' }, notice))
+}
+
+/* P12-W05（A0937）：legal-library 页面包装——页头快捷入口工具栏 + 既有
+ * SourceConsolePage（P05-W61/P02-W50 组件零改动，原样内嵌）。 */
+function LegalLibraryPage(props) {
+  return h('div', { className: 'flex h-full min-h-0 flex-col overflow-auto' },
+    h(LegalLibraryEntries),
+    h('div', { className: 'min-h-0 flex-1' }, h(SourceConsolePage, props)))
+}
+
 function foreignLawRegion() {
   const [form,setForm]=React.useState({country:'',title:'',source:'',asOf:'',article:'',paragraph:'',claim:'',consent:false})
   const [countries,setCountries]=React.useState([]),[found,setFound]=React.useState(null),[current,setCurrent]=React.useState(null)
@@ -473,7 +513,7 @@ const plugin = {
   apply(ctx) {
     const lawApi = createLawApi(runtimeRequest)
     ctx.slots.register({name:'sidebar.pages',key:'legal-foreign',id:'legal-foreign',scope:'application',category:'knowledge',label:'域外法',order:32},()=>h(foreignLawRegion))
-    ctx.slots.register({ name: 'sidebar.pages', key: 'legal-library', id: 'legal-library', scope: 'application', category: 'knowledge', label: '法律法规', order: 25 }, props => h(SourceConsolePage, { ...props, lawApi }))
+    ctx.slots.register({ name: 'sidebar.pages', key: 'legal-library', id: 'legal-library', scope: 'application', category: 'knowledge', label: '法律法规', order: 25 }, props => h(LegalLibraryPage, { ...props, lawApi }))
     ctx.slots.register({ name: 'sidebar.pages', key: 'legal-research', id: 'legal-research', scope: 'application', category: 'knowledge', label: '法规核验', order: 26 }, props => h(ResearchLibraryView, { ...props, lawApi }))
     ctx.slots.register({ name: 'sidebar.pages', key: 'legal-case-map', id: 'legal-case-map', scope: 'application', category: 'knowledge', label: '案例地图', order: 27 }, props => h(CaseMapHub, { ...props, lawApi }))
     ctx.slots.register({ name: 'sidebar.pages', key: 'legal-case-comparison', id: 'legal-case-comparison', scope: 'application', category: 'knowledge', label: '比较矩阵', order: 28 }, props => h(CaseComparisonRegion, { ...props, lawApi }))
