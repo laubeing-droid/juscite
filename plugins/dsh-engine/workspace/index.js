@@ -760,6 +760,438 @@ const RESEARCH_SCHEMA = {
   },
 }
 
+/* ------------------------------------------------------------------ P05-W17（A0637）材料全文检索覆盖度 ---- */
+
+const COVERAGE_TEXT_LIMIT = 20 * 1024 * 1024
+const COVERAGE_TEXT_EXTENSIONS = new Set(['.txt', '.md', '.markdown', '.csv', '.json', '.xml', '.html', '.htm'])
+
+function coverageError(code, message, status = 400) {
+  return Object.assign(new Error(message), { code, workspaceStatus: status })
+}
+
+function coverageNormalizeRel(value) {
+  return String(value ?? '').replaceAll('\\', '/').replace(/^\.\//, '')
+}
+
+function coverageCacheKey(caseId, sourceId, revision) {
+  return createHash('sha256').update(caseId + '\0' + sourceId + '\0' + revision).digest('hex').slice(0, 32)
+}
+
+/** UTF-16 索引 → Unicode 码点偏移。 */
+function coverageCodePointIndex(text, utf16Index) {
+  let cp = 0
+  for (let i = 0; i < utf16Index && i < text.length;) {
+    const code = text.codePointAt(i)
+    i += code > 0xffff ? 2 : 1
+    cp += 1
+  }
+  return cp
+}
+
+/** Unicode 码点偏移 → UTF-16 索引。 */
+function coverageUtf16Index(text, codePointOffset) {
+  let i = 0
+  let cp = 0
+  while (i < text.length && cp < codePointOffset) {
+    const code = text.codePointAt(i)
+    i += code > 0xffff ? 2 : 1
+    cp += 1
+  }
+  return i
+}
+
+function coverageParseScope(input, caseId) {
+  const raw = typeof input.scope === 'string' ? input.scope.trim() : ''
+  let kind = 'all'
+  let value = ''
+  if (raw && !['all', 'case', 'matter'].includes(raw.toLowerCase())) {
+    const sep = raw.indexOf(':')
+    if (sep > 0) { kind = raw.slice(0, sep).trim().toLowerCase(); value = raw.slice(sep + 1).trim() }
+    else kind = raw.toLowerCase()
+  }
+  if (input.sourceId || input.materialId) { kind = 'source'; value = String(input.sourceId || input.materialId) }
+  else if (input.batchId) { kind = 'batch'; value = String(input.batchId) }
+  else if (input.template) { kind = 'template'; value = String(input.template) }
+  if (kind === 'case' || kind === 'matter') {
+    if (value && value !== caseId) throw coverageError('coverage_scope_denied', '所选事项与案件不一致', 403)
+    return { kind: 'all', value: '' }
+  }
+  const aliases = {
+    'material-set': 'batch', set: 'batch', collection: 'batch',
+    material: 'source', file: 'source', doc: 'source', document: 'source', original: 'source', single: 'source',
+  }
+  kind = aliases[kind] ?? kind
+  if (!['all', 'batch', 'source', 'template'].includes(kind)) throw coverageError('coverage_scope_invalid', '不支持的覆盖度范围 scope：' + raw, 400)
+  if (kind !== 'all' && !value) throw coverageError('coverage_scope_invalid', 'scope 缺少目标值', 400)
+  return { kind, value }
+}
+
+/**
+ * A0637 材料全文检索覆盖度：同一 scope 内先统计再按字面搜索（中文/emoji/%/_ 一律
+ * 字面量），返回派生文本账上每文档首个命中（Unicode 码点 offset + excerpt +
+ * next_offset）。scope=全部/材料集 batch:<id>/模板 template:<值>/单原件 source:<id>
+ * (+revision)；被撤权限/越界/已删除原件不计入计数也不出现在命中。未就位/未检原件
+ * 如实计 pending，待OCR/部分覆盖计 needsOCR，仍属于 indexed。
+ */
+export async function findDocumentTextCoverage(input = {}, deps = {}) {
+  const { dataDir, readWorkspacePath, resolveInside, batches = () => [], extractDetailed, revisionKey } = deps
+  if (typeof readWorkspacePath !== 'function' || typeof resolveInside !== 'function') throw coverageError('coverage_dependency_missing', '覆盖度依赖未接线', 500)
+  const caseId = typeof input.caseId === 'string' ? input.caseId.trim() : ''
+  if (!caseId) throw coverageError('material_case_required', '缺少案件 id', 400)
+  const found = readWorkspacePath(caseId)
+  const root = found.root
+  const realRoot = realpathSync(root)
+  const signal = input.signal
+  const insideRoot = (candidate) => {
+    let real
+    try { real = realpathSync(candidate) } catch { return null }
+    return real === realRoot || real.startsWith(realRoot + sep) ? real : null
+  }
+  const scope = coverageParseScope(input, caseId)
+  const q = typeof input.q === 'string' ? input.q : ''
+  const requestedRevision = typeof input.revision === 'string' && input.revision.trim() !== '' ? input.revision.trim() : ''
+  const offsetRaw = input.offset === undefined || input.offset === null || input.offset === '' ? 0 : Number(input.offset)
+  const offset = Number.isSafeInteger(offsetRaw) && offsetRaw >= 0 ? offsetRaw : 0
+  const limitRaw = Number(input.limit)
+  const limit = Math.min(Math.max(Number.isFinite(limitRaw) && limitRaw >= 1 ? Math.floor(limitRaw) : 50, 1), 200)
+
+  // ① 可见原件：只收本案案卷根内真实存在的常规文件（符号链接/越界/已删除不出现）
+  const files = new Map()
+  const walk = (dir, depth) => {
+    if (depth > 8) return
+    let entries
+    try { entries = readdirSync(dir, { withFileTypes: true }) } catch { return }
+    for (const entry of entries) {
+      if (entry.name.startsWith('.')) continue
+      const full = join(dir, entry.name)
+      if (entry.isDirectory()) { if (SKIP_DIRS.has(entry.name)) continue; walk(full, depth + 1); continue }
+      if (!entry.isFile()) continue
+      if (!insideRoot(full)) continue
+      let info
+      try { info = statSync(full) } catch { continue }
+      if (!info.isFile()) continue
+      const sourceId = coverageNormalizeRel(relative(root, full))
+      files.set(sourceId, { sourceId, name: entry.name, absolutePath: full, size: info.size, mtimeMs: info.mtimeMs })
+    }
+  }
+  walk(root, 0)
+  const hashCache = new Map()
+  const diskHash = (source) => {
+    if (hashCache.has(source.sourceId)) return hashCache.get(source.sourceId)
+    let value = null
+    try { if (source.size <= COVERAGE_TEXT_LIMIT && typeof revisionKey === 'function') value = revisionKey(readFileSync(source.absolutePath)) } catch { value = null }
+    hashCache.set(source.sourceId, value)
+    return value
+  }
+
+  // ② 派生文本账：A0636 status.json + material-jobs 清单/结果 + 本覆盖度派生缓存
+  let statusLedger = {}
+  try { statusLedger = JSON.parse(readFileSync(join(dataDir ?? '', 'workspace-data', 'materials', 'status.json'), 'utf8')) ?? {} } catch { statusLedger = {} }
+  const stateOf = (sourceId) => {
+    const row = statusLedger?.[sourceId]
+    return row?.current ?? (row && typeof row === 'object' && Object.hasOwn(row, 'status') ? row : null)
+  }
+  let manifest = null
+  if (dataDir) {
+    try {
+      const manifestFile = join(dataDir, 'workspace-data', 'material-jobs', 'cases', Buffer.from(caseId, 'utf8').toString('hex') + '.json')
+      if (existsSync(manifestFile)) manifest = JSON.parse(readFileSync(manifestFile, 'utf8'))
+    } catch { manifest = null }
+  }
+  let manifestRootOk = false
+  if (manifest?.caseRoot) {
+    try { manifestRootOk = realpathSync(manifest.caseRoot) === realRoot } catch { manifestRootOk = false }
+  }
+  const materialsById = new Map()
+  if (manifestRootOk && manifest.materials && typeof manifest.materials === 'object') {
+    for (const [matId, row] of Object.entries(manifest.materials)) {
+      if (!row || typeof row.path !== 'string') continue
+      const rel = coverageNormalizeRel(row.path)
+      if (!files.has(rel)) continue
+      materialsById.set(matId, { sourceId: rel, revision: row.revision ?? null })
+    }
+  }
+  const batchBySource = new Map()
+  for (const row of batches(caseId) ?? []) {
+    if (!row?.path) continue
+    const real = insideRoot(row.path)
+    if (!real) continue
+    const rel = coverageNormalizeRel(relative(root, real))
+    if (!files.has(rel)) continue
+    const item = row.item ?? {}
+    const matId = item.itemId ?? item.materialId ?? item.materialFid ?? ''
+    batchBySource.set(rel, { batchId: row.batch?.batchId ?? '', item, materialId: matId })
+    if (matId) materialsById.set(matId, { ...(materialsById.get(matId) ?? {}), sourceId: rel, revision: item.version ?? materialsById.get(matId)?.revision ?? null })
+  }
+  const jobItemsByMaterial = new Map()
+  const jobResultsByMaterial = new Map()
+  if (dataDir) {
+    const jobsDir = join(dataDir, 'workspace-data', 'material-jobs', 'jobs')
+    if (existsSync(jobsDir)) {
+      for (const jobEntry of readdirSync(jobsDir, { withFileTypes: true })) {
+        if (!jobEntry.isDirectory()) continue
+        const jobDir = join(jobsDir, jobEntry.name)
+        let job
+        try { job = JSON.parse(readFileSync(join(jobDir, 'job.json'), 'utf8')) } catch { continue }
+        if (job?.caseId !== caseId) continue
+        for (const item of job.items ?? []) {
+          const matId = item?.materialId ?? item?.itemId
+          if (!matId) continue
+          const existing = jobItemsByMaterial.get(matId)
+          if (!existing || String(job.updatedAt ?? '') >= String(existing.jobUpdatedAt ?? '')) {
+            jobItemsByMaterial.set(matId, { ...item, materialId: matId, jobId: job.id, jobUpdatedAt: job.updatedAt ?? '' })
+          }
+        }
+        const resultsDir = join(jobDir, 'results')
+        if (!existsSync(resultsDir)) continue
+        for (const resultFile of readdirSync(resultsDir)) {
+          if (!resultFile.endsWith('.json')) continue
+          try {
+            const result = JSON.parse(readFileSync(join(resultsDir, resultFile), 'utf8'))
+            const matId = result?.materialId ?? resultFile.slice(0, -5)
+            const jobItem = (job.items ?? []).find((item) => (item?.materialId ?? item?.itemId) === matId)
+            const pages = Array.isArray(result?.pages) ? result.pages : []
+            const entry = {
+              source: 'material-jobs-result', materialId: matId, jobId: job.id,
+              revision: result?.revision ?? jobItem?.revision ?? null,
+              text: typeof result?.text === 'string' ? result.text : pages.map((page) => page?.text ?? '').join('\n'),
+              needsOCR: pages.some((page) => page?.source === 'missing'),
+              extractorVersion: result?.extractorVersion ?? null,
+            }
+            const list = jobResultsByMaterial.get(matId) ?? []
+            list.push(entry)
+            jobResultsByMaterial.set(matId, list)
+          } catch { /* 坏结果文件不计入派生账 */ }
+        }
+      }
+    }
+  }
+  const derivedCacheDir = dataDir ? join(dataDir, 'workspace-data', 'materials', 'derived') : ''
+  const derivedEntries = []
+  if (derivedCacheDir && existsSync(derivedCacheDir)) {
+    for (const name of readdirSync(derivedCacheDir)) {
+      if (!name.endsWith('.json')) continue
+      try {
+        const row = JSON.parse(readFileSync(join(derivedCacheDir, name), 'utf8'))
+        if (row?.caseId === caseId && typeof row.sourceId === 'string') derivedEntries.push({ source: 'derived-cache', ...row })
+      } catch { /* 坏缓存不计 */ }
+    }
+  }
+  const mapMaterialToSource = (matId, item) => {
+    const direct = materialsById.get(matId)?.sourceId
+    if (direct && files.has(direct)) return direct
+    for (const candidate of [item?.path, item?.relativePath]) {
+      if (typeof candidate !== 'string' || !candidate) continue
+      try {
+        const rel = coverageNormalizeRel(relative(root, resolveInside(root, candidate)))
+        if (files.has(rel)) return rel
+      } catch { /* 越界候选忽略 */ }
+    }
+    if (typeof item?.name === 'string' && item.name) {
+      const matches = [...files.values()].filter((file) => file.name === item.name)
+      if (matches.length === 1) return matches[0].sourceId
+    }
+    return ''
+  }
+  const derivedBySource = new Map()
+  for (const [matId, results] of jobResultsByMaterial) {
+    const sourceId = mapMaterialToSource(matId, jobItemsByMaterial.get(matId))
+    if (!sourceId) continue
+    const list = derivedBySource.get(sourceId) ?? []
+    for (const row of results) list.push({ ...row, sourceId })
+    derivedBySource.set(sourceId, list)
+  }
+  for (const row of derivedEntries) {
+    const list = derivedBySource.get(row.sourceId) ?? []
+    list.push(row)
+    derivedBySource.set(row.sourceId, list)
+  }
+  const jobBySource = new Map()
+  for (const [matId, item] of jobItemsByMaterial) {
+    const sourceId = mapMaterialToSource(matId, item)
+    if (sourceId) jobBySource.set(sourceId, item)
+  }
+
+  // ③ 逐原件判状态：failed / pending（含处理中、未检）/ indexed（ready/needs_ocr/partial）
+  const derivedFor = (sourceId, revision) => {
+    const list = derivedBySource.get(sourceId) ?? []
+    const matches = list.filter((row) => row.revision === revision)
+    return matches.length ? matches[matches.length - 1] : null
+  }
+  const extractText = (row) => {
+    if (typeof row?.text === 'string') return row.text
+    if (Array.isArray(row?.pages)) return row.pages.map((page) => page?.text ?? '').join('\n')
+    return null
+  }
+  const sources = new Map()
+  for (const file of files.values()) {
+    const state = stateOf(file.sourceId)
+    const batch = batchBySource.get(file.sourceId) ?? null
+    const manifestMatch = [...materialsById.entries()].find(([, row]) => row.sourceId === file.sourceId) ?? null
+    const materialId = batch?.materialId || manifestMatch?.[0] || null
+    const jobItem = jobBySource.get(file.sourceId) ?? (materialId ? jobItemsByMaterial.get(materialId) : null) ?? null
+    const ledgerRevisions = [
+      state?.revision, batch?.item?.version, manifestMatch?.[1]?.revision, jobItem?.revision,
+    ].filter((value) => typeof value === 'string' && value)
+    const hasHashLedger = ledgerRevisions.some((value) => /^[0-9a-f]{16}$/i.test(value))
+    const disk = hasHashLedger || !ledgerRevisions.length ? diskHash(file) : null
+    const stateRevision = typeof state?.revision === 'string' && state.revision ? state.revision : null
+    const stateStale = Boolean(stateRevision && disk && /^[0-9a-f]{16}$/i.test(stateRevision) && stateRevision !== disk)
+    const batchRevision = batch?.item?.version && (!disk || !/^[0-9a-f]{16}$/i.test(batch.item.version) || batch.item.version === disk) ? batch.item.version : null
+    const manifestRevision = manifestMatch?.[1]?.revision && (!disk || !/^[0-9a-f]{16}$/i.test(manifestMatch[1].revision) || manifestMatch[1].revision === disk) ? manifestMatch[1].revision : null
+    const jobRevision = jobItem?.revision && (!disk || !/^[0-9a-f]{16}$/i.test(jobItem.revision) || jobItem.revision === disk) ? jobItem.revision : null
+    const revision = (stateStale ? null : stateRevision) ?? batchRevision ?? manifestRevision ?? jobRevision ?? disk ?? `stat:${file.size}:${Math.trunc(file.mtimeMs)}`
+    let status = 'pending'
+    let needsOCR = false
+    let error = null
+    const effectiveState = stateStale ? null : state
+    const jobStatus = jobItem?.status
+    if (effectiveState) {
+      const raw = String(effectiveState.status ?? '')
+      if (raw === 'failed') status = 'failed'
+      else if (raw === 'pending' || raw === 'processing') status = 'pending'
+      else if (['ready', 'needs_ocr', 'partial'].includes(raw)) {
+        status = 'indexed'
+        if (raw === 'needs_ocr' || raw === 'partial' || effectiveState.needs_ocr === true || effectiveState.quality?.needs_ocr === true) needsOCR = true
+      }
+    } else if (['failed', 'rejected'].includes(jobStatus)) status = 'failed'
+    else if (['queued', 'parsing', 'recognizing', 'interrupted', 'paused', 'running'].includes(jobStatus)) status = 'pending'
+    else if (derivedFor(file.sourceId, revision)) status = 'indexed'
+    else if (jobStatus === 'done') status = 'pending'
+    if (jobItem && Array.isArray(jobItem.missing) && jobItem.missing.length > 0) needsOCR = true
+    if (jobItem && (jobItem.quality?.needs_ocr === true || jobItem.needs_ocr === true)) needsOCR = true
+    let text = null
+    if (status === 'indexed') {
+      const derived = derivedFor(file.sourceId, revision)
+      const derivedText = derived ? extractText(derived) : null
+      if (derived && derivedText !== null) {
+        text = derivedText
+        if (derived.needsOCR === true || derived.needs_ocr === true || (Array.isArray(derived.pages) && derived.pages.some((page) => page?.source === 'missing'))) needsOCR = true
+      } else {
+        const extension = extname(file.name).toLowerCase()
+        const knownNeedsOcr = needsOCR
+        const canExtract = file.size <= COVERAGE_TEXT_LIMIT && typeof extractDetailed === 'function'
+          && extension !== '' && (!knownNeedsOcr || COVERAGE_TEXT_EXTENSIONS.has(extension))
+        if (canExtract) {
+          try {
+            const extracted = await extractDetailed(readFileSync(file.absolutePath), file.name, signal ? { signal } : {})
+            text = typeof extracted?.text === 'string' ? extracted.text : (extracted?.pages ?? []).map((page) => page?.text ?? '').join('\n')
+            if (extracted?.needs_ocr === true || (extracted?.coverage ?? []).some((row) => row?.source === 'missing')) needsOCR = true
+            if (derivedCacheDir) {
+              try {
+                mkdirSync(derivedCacheDir, { recursive: true })
+                const cacheFile = join(derivedCacheDir, coverageCacheKey(caseId, file.sourceId, revision) + '.json')
+                const payload = { caseId, sourceId: file.sourceId, revision, text, needsOCR, extractorVersion: extracted?.extractorVersion ?? null, createdAt: new Date().toISOString() }
+                const temporary = `${cacheFile}.${randomUUID()}.tmp`
+                writeFileSync(temporary, JSON.stringify(payload, null, 2), { encoding: 'utf8', flag: 'wx' })
+                renameSync(temporary, cacheFile)
+                const list = derivedBySource.get(file.sourceId) ?? []
+                list.push({ source: 'derived-cache', ...payload })
+                derivedBySource.set(file.sourceId, list)
+              } catch { /* 缓存写失败不影响本次结果 */ }
+            }
+          } catch (extractError) {
+            status = 'failed'
+            error = extractError instanceof Error ? extractError.message : String(extractError)
+            text = null
+          }
+        } else if (knownNeedsOcr) {
+          text = ''
+        } else {
+          status = 'pending'
+          error = '该原件暂无派生文本（未检）'
+        }
+      }
+    }
+    sources.set(file.sourceId, {
+      ...file, scopeBatchId: batch?.batchId ?? '', batchId: batch?.batchId ?? '', materialId,
+      revision, status, needsOCR: status === 'indexed' && needsOCR, text, error,
+    })
+  }
+
+  // ④ 单原件 + 指定 revision：只回该版本派生账（历史版不回退到最新版）
+  let scoped = [...sources.values()]
+  if (scope.kind === 'source') {
+    const match = scoped.find((source) => source.sourceId === scope.value || source.materialId === scope.value)
+    if (!match) throw coverageError('material_not_found', '找不到该原件（可能已删除或不在本案案卷内）', 404)
+    if (requestedRevision && requestedRevision !== match.revision) {
+      const historical = derivedFor(match.sourceId, requestedRevision)
+      const historicalText = historical ? extractText(historical) : null
+      if (!historical || historicalText === null) {
+        throw coverageError('material_revision_stale', `该原件无版本 ${requestedRevision} 的派生文本（当前可见版本 ${match.revision}）；不以最新版替代`, 409)
+      }
+      const historicalNeedsOCR = historical.needsOCR === true || historical.needs_ocr === true || (Array.isArray(historical.pages) && historical.pages.some((page) => page?.source === 'missing'))
+      scoped = [{ ...match, revision: requestedRevision, status: 'indexed', needsOCR: historicalNeedsOCR, text: historicalText, error: null }]
+    } else {
+      scoped = [match]
+    }
+  } else if (scope.kind === 'batch') {
+    scoped = scoped.filter((source) => source.batchId === scope.value)
+  } else if (scope.kind === 'template') {
+    const wanted = scope.value.toLowerCase()
+    scoped = scoped.filter((source) => source.sourceId.toLowerCase().includes(wanted) || source.name.toLowerCase().includes(wanted)
+      || (wanted.startsWith('.') && source.sourceId.toLowerCase().endsWith(wanted)))
+  }
+
+  const indexedSources = scoped.filter((source) => source.status === 'indexed')
+  const counts = {
+    eligible: scoped.length, total: scoped.length,
+    indexed: indexedSources.length,
+    pending: scoped.filter((source) => source.status === 'pending').length,
+    failed: scoped.filter((source) => source.status === 'failed').length,
+    needsOCR: scoped.filter((source) => source.status === 'indexed' && source.needsOCR === true).length,
+  }
+
+  // ⑤ 同一 scope 内字面搜索（%/_ 当字面量，中文/emoji 原样），每文档首个命中
+  const hits = []
+  let truncated = false
+  if (q !== '') {
+    for (const source of indexedSources) {
+      if (hits.length >= limit) { truncated = true; break }
+      const text = typeof source.text === 'string' ? source.text : ''
+      if (text === '') continue
+      const startUtf16 = offset > 0 ? coverageUtf16Index(text, offset) : 0
+      const index = text.indexOf(q, startUtf16)
+      if (index < 0) continue
+      const charStart = coverageCodePointIndex(text, index)
+      const charEnd = coverageCodePointIndex(text, index + q.length)
+      const nextIndex = text.indexOf(q, index + q.length)
+      const nextOffset = nextIndex >= 0 ? coverageCodePointIndex(text, nextIndex) : null
+      const characters = Array.from(text)
+      const excerpt = characters.slice(Math.max(0, charStart - 40), Math.min(characters.length, charEnd + 40)).join('')
+      hits.push({
+        sourceId: source.sourceId, revision: source.revision, materialId: source.materialId ?? null,
+        excerpt, quote: text.slice(index, index + q.length),
+        charStart, charEnd, next_offset: nextOffset,
+      })
+    }
+  }
+  hits.sort((left, right) => (left.sourceId < right.sourceId ? -1 : left.sourceId > right.sourceId ? 1 : 0))
+  if (hits.length > limit) { hits.length = limit; truncated = true }
+  const scopeLabel = scope.kind === 'all' ? `本案全部材料（${caseId}）`
+    : scope.kind === 'batch' ? `材料集 ${scope.value}`
+      : scope.kind === 'source' ? `单原件 ${scope.value}` : `模板 ${scope.value}`
+  const gapText = `已检 ${counts.indexed}/共 ${counts.eligible}（未索引 ${counts.pending}、待OCR ${counts.needsOCR}、失败 ${counts.failed}）`
+  const notice = q === ''
+    ? `${scopeLabel}：${gapText}；未提供检索词，仅返回覆盖度。`
+    : hits.length > 0
+      ? `${scopeLabel}：${gapText}；命中 ${hits.length} 份原件（每文档首个命中，继续找全部请用 next_offset 在同一原件 find）。`
+      : `${scopeLabel}：${gapText}；已检范围内没有命中——未索引/待OCR/失败部分未检，不能据此认定全案不存在。`
+  return {
+    caseId, scope: scope.kind, scopeValue: scope.value, scopeLabel,
+    query: q, eligible: counts.eligible, total: counts.total,
+    indexed: counts.indexed, pending: counts.pending, failed: counts.failed,
+    needsOCR: counts.needsOCR, needs_ocr: counts.needsOCR,
+    coverage: { ...counts }, counts: { ...counts },
+    hits, next_offset: null, truncated, complete: true, doesNotProveAbsence: true,
+    notice,
+    items: scoped.map((source) => ({
+      sourceId: source.sourceId, revision: source.revision, status: source.status,
+      needsOCR: source.needsOCR === true, ...(source.error ? { error: source.error } : {}),
+    })),
+  }
+}
+
 /**
  * Register the workspace plugin: the tools and the HTTP API.
  * @param {import('@deepseek-ai/cordis').Context} ctx - registrant context.
@@ -2633,6 +3065,25 @@ export function apply(ctx, config = {}) {
       })
     }
     throw materialP01Error('material_block_query_invalid', '请指定 file/ids/context/search 查询参数', 400)
+  }))
+  // ── P05-W17（A0637）：材料全文检索覆盖度（同 scope 统计 + 字面搜索；派生账=A0636
+  //    status.json + material-jobs 结果 + 派生缓存；permission=readWorkspacePath）。──
+  apiRoute('/materials/coverage', ['GET', 'HEAD'], materialP01Route(async (request) => {
+    const q = Object.fromEntries(new URL(request.url).searchParams)
+    const value = await findDocumentTextCoverage({
+      caseId: q.caseId ?? q.case_id ?? '',
+      scope: q.scope ?? '', q: q.q ?? '',
+      offset: q.offset, limit: q.limit,
+      sourceId: q.sourceId ?? q.materialId ?? '', batchId: q.batchId ?? '',
+      template: q.template ?? '', revision: q.revision ?? '',
+      signal: request.signal,
+    }, {
+      dataDir, readWorkspacePath, resolveInside,
+      batches: materialP01Batches,
+      extractDetailed: extractFileDetailed,
+      revisionKey,
+    })
+    return json({ ok: true, ...value })
   }))
   const p01LocalOcrAvailable = () => {
     const runtime = officeRuntime()

@@ -237,6 +237,9 @@ description: 法律研究：进行系统性法律检索、法规分析、类案�
 - 部分中西部地区法院审查标准相对严格
 ```
 
+- 法条四步交付见 references/cn-doc/fact_search.md（工具名以现 tools/list 为准）。
+- 类案编排见 references/cn-doc/case-retriever.md（工具名以现 tools/list 为准）。
+
 ## 四、法律分析的综合方法
 
 ### 4.1 法规分析框架

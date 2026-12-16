@@ -1,5 +1,6 @@
 import {bindQuote} from './selected-materials.js'
 import {revisionKey} from './extract.mjs'
+import {recommendIntent} from './sessions.js'
 const limitations=new Set('cancelled partial_coverage source_insufficient source_conflict generation_failed generation_timeout generation_interrupted index_failed generation_parse_failed coverage_mapping_incomplete case_mismatch unvalidated_conclusion insufficient_information coverage_evaluation_incomplete'.split(' '))
 const actions=new Set('view_source ask_clarification open_material view_case_overview retry save_draft'.split(' '))
 const array=v=>Array.isArray(v)?v:[]
@@ -39,9 +40,11 @@ export function mountAnswerEnvelopes({route,sessions,materials}){
     const frozen=new Set()
     for(const turn of s.thread.turns){
       if(turn.background)continue
+      let lastUserText=''
       for(const item of turn.items){
         if(item.background)continue
         if(item.kind==='user_message'){
+          lastUserText=str(item.text)
           for(const match of str(item.text).matchAll(/【选区:([0-9a-f-]{36})】/g)){
             const q=quotes.find(row=>row.refId===match[1])
             if(q&&bindQuote(db,q,item))frozen.add(q.refId)
@@ -58,6 +61,9 @@ export function mountAnswerEnvelopes({route,sessions,materials}){
         const ids=[s.threadId,turn.id,item.id,version,s.caseId]
         const prior=db.prepare('SELECT metadata FROM answer_envelopes WHERE thread=? AND turn=? AND message=? AND version=? AND caseId=?').get(...ids)
         let result=prior?JSON.parse(prior.metadata):meta
+        // K0116：法条检索意图门只作可选建议（写入回复元数据 suggest），不强拉检索。
+        const suggestion=recommendIntent(lastUserText)
+        if(suggestion&&!result.suggest)result.suggest=suggestion
         if(!prior){
           const bound=new Set()
           for(const c of result.citations||[]){

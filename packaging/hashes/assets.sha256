@@ -1,7 +1,7 @@
 # assets-src 正本哈希基线（issue #6 批1-01 资产正本化；sha256sum 格式，仓库根 `sha256sum -c` 可验）
 # 正本=packaging/assets-src（git 管辖）；排除 __pycache__/.pyc；单文件上限 50MB（>52428800B 拒收）
 # 公共脱敏运行依赖=vendor/anonymizer-runtime（离线stage缓存；来源与版本见packaging/anonymizer-runtime-lock.json，保留各原许可）；NER/OCR私有模型不入册不随包
-# 12264 files, 1015593551 bytes
+# 12268 files, 1015639418 bytes
 51510a6e63c59a35d8a47fbaebdfb01bcc39c4ec7c8fc914f8839e9f2428c838  packaging/assets-src/anonymizer-runtime/dsh-bundle/SOURCE.md
 7992a39d6cde5e050eb78461a8bf9ad986175a94826e835c110b3967290bd249  packaging/assets-src/anonymizer-runtime/dsh-bundle/client/client.js
 6128720f70e860f58550266318ba9ce5f46b282de6fe9adaa78b78cd0592857c  packaging/assets-src/anonymizer-runtime/dsh-bundle/cordis.patch.yml
@@ -11053,7 +11053,11 @@ ca11000d3d4f6e5f3446ea9bd5f95654ff1d6b0d98836267ff43e8196bd1c295  packaging/asse
 39f95780627d73eaa2794ab925d72a6ba959da3c0f292f12477de14ff54d99b3  packaging/assets-src/skills/legal_professional_growth/skill.json
 c93b9d72cf30e8527d03a8726134d284e48dbbc76022f18b846edc49cb8b9482  packaging/assets-src/skills/legal_professional_philosophy/SKILL.md
 fc7caa889aeb18d0da74e1d23284f399d4088c229411775ca092f46892d21811  packaging/assets-src/skills/legal_professional_philosophy/skill.json
-ecf97b98c8f2647c3694047f615d14fa2c40588a179de972054de1fe68438bde  packaging/assets-src/skills/legal_research/SKILL.md
+7f7cafece9508512fcf623b6607f1202f183bb0e91fc6614ad1ff6c6369ad8e6  packaging/assets-src/skills/legal_research/SKILL.md
+8d2685a4657ba646cdb39014e33350bad8128aec4f6b1345f87a82401c41a26c  packaging/assets-src/skills/legal_research/references/cn-doc/LICENSE.txt
+5e031deda685ae26ff3950e7bfe8e968d4a2071c60d6af6fed4b02f9fc748549  packaging/assets-src/skills/legal_research/references/cn-doc/SOURCE.md
+ce3fa79358525a89be8f5ceceba33416cbf8406521d6f2d62f71279bba06c1cc  packaging/assets-src/skills/legal_research/references/cn-doc/case-retriever.md
+146cfac4c8a6fed511310c444a6804bcea475d1a5603c2d2ffe7a15900c44351  packaging/assets-src/skills/legal_research/references/cn-doc/fact_search.md
 3ddf9be5c28fe27dad143a5dc76eea25222ad1dd68934a047064e56ed2fa40c5  packaging/assets-src/skills/legal_research/references/regulatory-watch.LICENSE.txt
 42104d1ba8ae7b9b61dd17a06d34103118812ddef5535f9024d36f82bf989b70  packaging/assets-src/skills/legal_research/references/regulatory-watch.SOURCE.md
 9f5202d0098422258f57579b3a26a7ced16850d08a5fdc5d9e6096748c69f343  packaging/assets-src/skills/legal_research/references/regulatory-watch.md

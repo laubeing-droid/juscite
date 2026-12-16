@@ -135,6 +135,16 @@ export function createResearchRecordStore({ dataDir, patchResearchNotes } = {}) 
     }))
     return next
   }
+  /** P05-W17：交付卡片分页同 jobId 串行单写者（并发互斥 + 原子替换）。 */
+  const deliveryWriters = new Map()
+  const enqueueDelivery = (jobId, job) => {
+    const previous = deliveryWriters.get(jobId) ?? Promise.resolve()
+    const next = previous.then(job, job)
+    deliveryWriters.set(jobId, next.finally(() => {
+      if (deliveryWriters.get(jobId) === next) deliveryWriters.delete(jobId)
+    }))
+    return next
+  }
 
   const ensureRecovered = (runId) => {
     // 重启回读：pending 已提交（notes.json.revision 已越过 pending 期望版本）→
@@ -357,12 +367,82 @@ export function createResearchRecordStore({ dataDir, patchResearchNotes } = {}) 
       return load(join(recordDirectory(root, id), 'request.json'))
     },
 
+    /** P05-W17（A0306/A0402）交付卡片分页：按 jobId 原子保存实际落库全序 ID / missing /
+     * 顺序 / 正文版本引用；同 jobId 串行写，重启顺序稳定（读回按 page 升序）。 */
+    async saveDeliveryCardPage(jobId, { ids, missing = [], order, page = 1, bodyRefs, versions, topN, pageSize, total, truncated } = {}) {
+      const key = deliveryJobId(jobId)
+      const pageNo = Number(page)
+      if (!Number.isSafeInteger(pageNo) || pageNo < 1) throw new Error('交付卡片页码无效')
+      const list = (value, name) => {
+        if (!Array.isArray(value) || value.some((item) => typeof item !== 'string' || item === '')) throw new Error(`交付卡片 ${name} 无效`)
+        return [...value]
+      }
+      const storedIds = list(ids, 'ids')
+      const storedMissing = list(missing, 'missing')
+      const storedOrder = order === undefined ? [...storedIds] : list(order, 'order')
+      const refs = bodyRefs !== undefined ? bodyRefs : versions
+      const record = {
+        jobId: key, page: pageNo,
+        ids: storedIds, missing: storedMissing, order: storedOrder,
+        ...(refs !== undefined ? { bodyRefs: refs } : {}),
+        ...(topN !== undefined ? { topN: Number(topN) } : {}),
+        ...(pageSize !== undefined ? { pageSize: Number(pageSize) } : {}),
+        stored: storedIds.length,
+        ...(total !== undefined ? { total: Number(total) } : {}),
+        ...(truncated !== undefined ? { truncated: truncated === true } : {}),
+        savedAt: new Date().toISOString(),
+      }
+      return enqueueDelivery(key, async () => {
+        const directory = join(root, 'delivery-cards', key)
+        mkdirSync(directory, { recursive: true })
+        const file = join(directory, `page-${pageNo}.json`)
+        if (existsSync(file) && lstatSync(file).isSymbolicLink()) throw new Error('交付卡片文件无效')
+        atomicJson(file, record)
+        return { jobId: key, page: pageNo, stored: storedIds.length, missing: storedMissing.length, ids: storedIds, order: storedOrder, savedAt: record.savedAt }
+      })
+    },
+
+    readDeliveryCardPage(jobId, page = 1) {
+      const key = deliveryJobId(jobId)
+      const pageNo = Number(page)
+      if (!Number.isSafeInteger(pageNo) || pageNo < 1) throw new Error('交付卡片页码无效')
+      const file = join(root, 'delivery-cards', key, `page-${pageNo}.json`)
+      if (!existsSync(file)) return null
+      return load(file)
+    },
+
+    /** 分页合并读回：pages 按 page 升序，全序字段取最新页，重启后顺序不变。 */
+    readDeliveryCardPages(jobId) {
+      const key = deliveryJobId(jobId)
+      const directory = join(root, 'delivery-cards', key)
+      if (!existsSync(directory)) return { jobId: key, pages: [], pageCount: 0, ids: [], missing: [], order: [], bodyRefs: null, stored: 0 }
+      const pages = readdirSync(directory)
+        .filter((name) => /^page-\d+\.json$/.test(name))
+        .map((name) => load(join(directory, name)))
+        .sort((a, b) => a.page - b.page)
+      const latest = pages.at(-1)
+      return {
+        jobId: key, pages, pageCount: pages.length,
+        ids: latest?.ids ?? [], missing: latest?.missing ?? [], order: latest?.order ?? [],
+        bodyRefs: latest?.bodyRefs ?? null, stored: latest?.stored ?? 0,
+        ...(latest?.topN !== undefined ? { topN: latest.topN } : {}),
+        ...(latest?.pageSize !== undefined ? { pageSize: latest.pageSize } : {}),
+        ...(latest?.total !== undefined ? { total: latest.total } : {}),
+        ...(latest?.truncated !== undefined ? { truncated: latest.truncated } : {}),
+      }
+    },
+
     /** dispose：等待在途串行写收尾（不再接新任务）。 */
     async dispose() {
-      const pending = [...writers.values()]
+      const pending = [...writers.values(), ...deliveryWriters.values()]
       await Promise.allSettled(pending)
     },
   }
+}
+
+function deliveryJobId(jobId) {
+  if (typeof jobId !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(jobId)) throw new Error('交付卡片任务标识无效')
+  return jobId
 }
 
 /* ── P13-W07（A1240/A0908）：作业级 manifest/step 结果存储 ──

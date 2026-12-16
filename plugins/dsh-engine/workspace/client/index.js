@@ -58,7 +58,8 @@ var init_improve_shared = __esm({
 // plugins/dsh-engine/workspace/client/workspace-client.js
 var workspace_client_exports = {};
 __export(workspace_client_exports, {
-  default: () => workspace_client_default
+  default: () => workspace_client_default,
+  materialCoverageLine: () => materialCoverageLine
 });
 module.exports = __toCommonJS(workspace_client_exports);
 init_define_import_meta_env();
@@ -4930,6 +4931,67 @@ function LawReviewPanel({ run, setRun, setError }) {
     )
   );
 }
+function researchDeliverySummary(run) {
+  const card2 = run?.deliveryCard ?? run?.factSearch?.card ?? run?.card ?? null;
+  const jobId = card2?.jobId ?? run?.jobId ?? null;
+  if (!card2 && !jobId) return null;
+  const ids = Array.isArray(card2?.ids) ? card2.ids : [];
+  const stored = Number.isFinite(Number(card2?.stored)) ? Number(card2.stored) : Number.isFinite(Number(card2?.total)) ? Number(card2.total) : ids.length;
+  const candidates = Number.isFinite(Number(card2?.candidates)) ? Number(card2.candidates) : null;
+  const topN = Number.isFinite(Number(card2?.topN)) ? Number(card2.topN) : Array.isArray(card2?.topNIds) ? card2.topNIds.length : null;
+  const missing = Array.isArray(card2?.missing) ? card2.missing : [];
+  const bodyMissing = Array.isArray(card2?.bodyMissing) ? card2.bodyMissing : [];
+  const unverifiedEffectivity = Array.isArray(card2?.unverifiedEffectivity) ? card2.unverifiedEffectivity : [];
+  const pageSize = Number.isFinite(Number(card2?.pageSize)) && Number(card2.pageSize) >= 1 ? Number(card2.pageSize) : Math.max(1, ids.length);
+  const pages = Array.isArray(card2?.pages) && card2.pages.length ? card2.pages.map((page2, index) => ({ page: Number(page2.page ?? index + 1), ids: Array.isArray(page2.ids) ? page2.ids : ids.slice(index * pageSize, (index + 1) * pageSize) })) : ids.length ? Array.from({ length: Math.ceil(ids.length / pageSize) }, (_, index) => ({ page: index + 1, ids: ids.slice(index * pageSize, (index + 1) * pageSize) })) : [];
+  return {
+    jobId,
+    stored,
+    candidates,
+    topN,
+    missing,
+    bodyMissing,
+    unverifiedEffectivity,
+    truncated: card2?.truncated === true,
+    pageSize,
+    pages,
+    text: "\u4EA4\u4ED8\u5361\u7247\uFF1A\u5DF2\u5B58 " + stored + " \u6761" + (candidates !== null ? "\uFF08\u5019\u9009 " + candidates + " \u6761\uFF09" : "") + (topN !== null ? " \xB7 \u6B63\u6587\u4ECB\u7ECD " + topN + " \u6761" : "") + (card2?.truncated === true ? " \xB7 \u5DF2\u622A\u65AD" : " \xB7 \u672A\u622A\u65AD") + " \xB7 \u7F3A\u6B63\u6587 " + bodyMissing.length + " \xB7 \u672A\u6838\u6548\u529B " + unverifiedEffectivity.length + " \xB7 \u5206\u9875 " + pages.length + " \u9875\uFF08jobId " + (jobId ?? "\u65E0") + "\uFF09"
+  };
+}
+function DeliveryCardPanel({ run }) {
+  const summary = researchDeliverySummary(run);
+  const [pageIndex, setPageIndex] = useState18(0);
+  if (!summary) return null;
+  const page2 = summary.pages[Math.min(pageIndex, Math.max(0, summary.pages.length - 1))] ?? { page: 1, ids: [] };
+  const bad = /* @__PURE__ */ new Set([...summary.bodyMissing, ...summary.unverifiedEffectivity]);
+  return h18(
+    "section",
+    { className: "jr-panel", "data-delivery-card": "", "data-job-id": summary.jobId ?? "" },
+    h18("h2", null, "\u4EA4\u4ED8\u5361\u7247\uFF08\u6309 jobId \u5206\u9875\uFF09"),
+    h18("p", { role: "status" }, summary.text),
+    summary.pages.length > 1 && h18(
+      "div",
+      { style: { display: "flex", gap: 8, flexWrap: "wrap" } },
+      summary.pages.map((row8, index) => h18("button", {
+        type: "button",
+        key: row8.page,
+        "data-card-page": row8.page,
+        disabled: index === Math.min(pageIndex, summary.pages.length - 1),
+        onClick: () => setPageIndex(index)
+      }, "\u7B2C " + row8.page + " \u9875\uFF08" + row8.ids.length + " \u6761\uFF09"))
+    ),
+    h18("p", { className: "jr-muted" }, "\u7B2C " + page2.page + " \u9875 \xB7 \u672C\u9875 " + page2.ids.length + " \u6761 \xB7 \u7F3A\u6B63\u6587 " + summary.bodyMissing.length + " \u6761 \xB7 \u672A\u6838\u6548\u529B " + summary.unverifiedEffectivity.length + " \u6761"),
+    h18("ul", { className: "jr-gaps" }, page2.ids.map((id) => h18(
+      "li",
+      { key: id, "data-card-id": id },
+      id,
+      summary.missing.includes(id) && h18("strong", null, " \xB7 missing\uFF08\u672A\u843D\u5E93\uFF09"),
+      summary.bodyMissing.includes(id) && h18("span", null, " \xB7 \u7F3A\u6B63\u6587"),
+      summary.unverifiedEffectivity.includes(id) && h18("span", null, " \xB7 \u672A\u6838\u6548\u529B"),
+      !bad.has(id) && h18("span", null, " \xB7 \u5DF2\u5B58")
+    )))
+  );
+}
 function ResearchPage(props = {}) {
   const [caseId, setCaseId] = useState18(props?.caseId || props?.navigationTarget?.caseId || "");
   const [request6, setRequest] = useState18("");
@@ -5305,6 +5367,7 @@ function ResearchPage(props = {}) {
       run.stream && !(run.mode === "material-question" && run.envelope?.decision) && h18(props.ProvisionalStream || ProvisionalStream, { key: run.stream.turnId, stream: run.stream }),
       run.mode !== "material-question" && !["running", "stopping"].includes(run.status) && h18(props.LawReviewPanel || LawReviewPanel, { key: run.id, run, setRun, setError }),
       run.reportDocId && h18("p", null, "\u62A5\u544A\u5DF2\u5199\u5165\u6587\u4E66\uFF1A" + run.reportDocId),
+      h18(DeliveryCardPanel, { run }),
       run.scope && h18("p", { className: "jr-muted" }, "\u672C\u6B21\u8303\u56F4\uFF08\u5DF2\u51BB\u7ED3\uFF09\uFF1A" + [
         "caseMaterials: " + (run.scope.caseMaterials ? "\u5F00" : "\u5173"),
         "localKnowledge: " + (run.scope.localKnowledge ? "\u5F00" : "\u5173"),
@@ -11213,9 +11276,13 @@ async function onboardingRequest(tail, body) {
   if (!r.ok) throw Object.assign(new Error(value.message || "\u5F15\u5BFC\u6E05\u5355\u64CD\u4F5C\u672A\u5B8C\u6210"), { status: r.status, code: value.code });
   return value;
 }
+function materialCoverageLine(cov) {
+  return "\u5DF2\u68C0 " + Number(cov?.indexed ?? 0) + "/\u5171 " + Number(cov?.eligible ?? cov?.total ?? 0) + "\uFF08\u672A\u7D22\u5F15 " + Number(cov?.pending ?? 0) + "\u3001\u5F85OCR " + Number(cov?.needsOCR ?? cov?.needs_ocr ?? 0) + "\u3001\u5931\u8D25 " + Number(cov?.failed ?? 0) + "\uFF09";
+}
 function MaterialSearch({ caseId, onNavigate }) {
   const [scope, setScope] = useState25("current_case"), [query, setQuery] = useState25(""), [result, setResult] = useState25(null);
   const [error, setError] = useState25(""), [busy, setBusy] = useState25(false);
+  const [coverage, setCoverage] = useState25(null);
   const [scenario, setScenario] = useState25("");
   const [cases, setCases] = useState25(null), [chosenCase, setChosenCase] = useState25("");
   const activeCase = caseId || chosenCase;
@@ -11223,6 +11290,7 @@ function MaterialSearch({ caseId, onNavigate }) {
   useEffect24(() => {
     revision.current++;
     setResult(null);
+    setCoverage(null);
     setBusy(false);
     return () => {
       revision.current++;
@@ -11246,6 +11314,7 @@ function MaterialSearch({ caseId, onNavigate }) {
     setBusy(true);
     setError("");
     setResult(null);
+    setCoverage(null);
     try {
       const payload2 = await homeRequest("juscite-knowledge/materials/search", {
         query,
@@ -11255,6 +11324,14 @@ function MaterialSearch({ caseId, onNavigate }) {
         ...scenario ? { scenario } : {}
       });
       if (id === revision.current) setResult(payload2);
+      if (scope === "current_case" && activeCase) {
+        try {
+          const cov = await homeRequest("juscite-workspace/materials/coverage?" + new URLSearchParams({ caseId: activeCase, scope: "all", q: query }).toString());
+          if (id === revision.current) setCoverage(cov);
+        } catch (failure) {
+          if (id === revision.current) setCoverage(null);
+        }
+      }
     } catch (failure) {
       if (id === revision.current) setError(failure.message);
     } finally {
@@ -11279,6 +11356,7 @@ function MaterialSearch({ caseId, onNavigate }) {
         revision.current++;
         setScope(event.target.value);
         setResult(null);
+        setCoverage(null);
         setBusy(false);
         setError("");
       } }, h22("option", { value: "current_case" }, "\u672C\u6848\u4EF6"), h22("option", { value: "all" }, "\u5168\u90E8\u8D44\u6599"))),
@@ -11298,6 +11376,7 @@ function MaterialSearch({ caseId, onNavigate }) {
         revision.current++;
         setScenario(event.target.value);
         setResult(null);
+        setCoverage(null);
         setBusy(false);
         setError("");
       } }, h22("option", { value: "" }, "\u666E\u901A\u68C0\u7D22"), h22("option", { value: "criminal-finance" }, "\u5211\u4E8B\u878D\u8D44"))),
@@ -11305,9 +11384,10 @@ function MaterialSearch({ caseId, onNavigate }) {
     ),
     scope === "current_case" && cases?.length === 0 && h22("p", null, "\u6CA1\u6709\u53EF\u4F9B\u68C0\u7D22\u7684\u6848\u4EF6\u3002"),
     error && h22("p", { role: "alert" }, error),
+    coverage && h22("p", { role: "status", "data-material-coverage": "" }, materialCoverageLine(coverage)),
     result?.meta.degradedPaths.length > 0 && h22("p", { role: "status" }, "\u5F53\u524D\u4E0D\u53EF\u7528\u901A\u8DEF\uFF1A" + result.meta.degradedPaths.join("\u3001")),
     result?.applied && h22("p", { role: "status" }, "\u9644\u52A0\u53EC\u56DE\uFF1A" + result.expandedQuery),
-    result?.items.length === 0 && h22("p", null, "\u6CA1\u6709\u7B26\u5408\u6761\u4EF6\u7684\u6750\u6599\u3002"),
+    result?.items.length === 0 && h22("p", null, coverage ? materialCoverageLine(coverage) + "\uFF1B\u5DF2\u68C0\u8303\u56F4\u5185\u6CA1\u6709\u547D\u4E2D\uFF0C\u672A\u7D22\u5F15/\u5F85OCR/\u5931\u8D25\u90E8\u5206\u672A\u68C0\uFF0C\u4E0D\u80FD\u636E\u6B64\u8BA4\u5B9A\u6CA1\u6709\u6B64\u7C7B\u6750\u6599\u3002" : "\u6CA1\u6709\u7B26\u5408\u6761\u4EF6\u7684\u6750\u6599\u3002"),
     result?.items.length > 0 && h22("ul", null, result.items.map((hit) => h22(
       "li",
       { key: hit.chunkId || hit.type + hit.sourceDocumentId },

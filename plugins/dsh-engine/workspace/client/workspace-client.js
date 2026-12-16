@@ -1584,14 +1584,21 @@ import { Recording } from './voice/audio.ts'
     if (!r.ok) throw Object.assign(new Error(value.message || '引导清单操作未完成'), { status: r.status, code: value.code })
     return value
   }
+  /* P05-W17（A0637）：材料检索覆盖度行（调用 /materials/coverage；未索引/待OCR/失败如实列）。 */
+  export function materialCoverageLine(cov) {
+    return '已检 ' + Number(cov?.indexed ?? 0) + '/共 ' + Number(cov?.eligible ?? cov?.total ?? 0)
+      + '（未索引 ' + Number(cov?.pending ?? 0) + '、待OCR ' + Number(cov?.needsOCR ?? cov?.needs_ocr ?? 0)
+      + '、失败 ' + Number(cov?.failed ?? 0) + '）'
+  }
   function MaterialSearch({caseId,onNavigate}) {
     const [scope,setScope]=useState('current_case'),[query,setQuery]=useState(''),[result,setResult]=useState(null)
     const [error,setError]=useState(''),[busy,setBusy]=useState(false)
+    const [coverage,setCoverage]=useState(null)
     const [scenario,setScenario]=useState('')
     const [cases,setCases]=useState(null),[chosenCase,setChosenCase]=useState('')
     const activeCase=caseId||chosenCase
     const revision=useRef(0)
-    useEffect(()=>{revision.current++;setResult(null);setBusy(false);return()=>{revision.current++}},[activeCase])
+    useEffect(()=>{revision.current++;setResult(null);setCoverage(null);setBusy(false);return()=>{revision.current++}},[activeCase])
     useEffect(()=>{
       if(caseId||scope!=='current_case'||cases)return
       let live=true
@@ -1601,13 +1608,21 @@ import { Recording } from './voice/audio.ts'
     const search=async event=>{
       event.preventDefault()
       const id=++revision.current
-      setBusy(true);setError('');setResult(null)
+      setBusy(true);setError('');setResult(null);setCoverage(null)
       try {
         const payload=await homeRequest('juscite-knowledge/materials/search',{
           query, scope, ...(scope==='current_case'?{caseId:activeCase}:{}), pageDiversity:true,
           ...(scenario ? { scenario } : {})
         })
         if(id===revision.current)setResult(payload)
+        if(scope==='current_case'&&activeCase){
+          try {
+            const cov=await homeRequest('juscite-workspace/materials/coverage?'+new URLSearchParams({caseId:activeCase,scope:'all',q:query}).toString())
+            if(id===revision.current)setCoverage(cov)
+          } catch(failure) {
+            if(id===revision.current)setCoverage(null)
+          }
+        }
       } catch(failure) {
         if(id===revision.current)setError(failure.message)
       } finally {
@@ -1623,7 +1638,7 @@ import { Recording } from './voice/audio.ts'
       h('h2',null,'材料检索'),
       h('form',{onSubmit:search},
         h('label',null,'范围',h('select',{value:scope,onChange:event=>{
-          revision.current++;setScope(event.target.value);setResult(null);setBusy(false);setError('')
+          revision.current++;setScope(event.target.value);setResult(null);setCoverage(null);setBusy(false);setError('')
         }},h('option',{value:'current_case'},'本案件'),h('option',{value:'all'},'全部资料'))),
         scope==='current_case'&&!caseId&&cases?.length>0&&h('label',null,'案件',
           h('select',{value:chosenCase,onChange:event=>setChosenCase(event.target.value)},
@@ -1631,14 +1646,15 @@ import { Recording } from './voice/audio.ts'
             cases.map(row=>h('option',{key:row.id,value:row.id},row.title)))),
         h('label',null,'检索词',h('input',{required:true,value:query,maxLength:1000,onChange:event=>setQuery(event.target.value)})),
         h('label',null,'扩词场景',h('select',{value:scenario,onChange:event=>{
-          revision.current++;setScenario(event.target.value);setResult(null);setBusy(false);setError('')
+          revision.current++;setScenario(event.target.value);setResult(null);setCoverage(null);setBusy(false);setError('')
         }},h('option',{value:''},'普通检索'),h('option',{value:'criminal-finance'},'刑事融资'))),
         h('button',{type:'submit',disabled:busy||!query.trim()||scope==='current_case'&&!activeCase},busy?'检索中…':'检索')),
       scope==='current_case'&&cases?.length===0&&h('p',null,'没有可供检索的案件。'),
       error&&h('p',{role:'alert'},error),
+      coverage&&h('p',{role:'status','data-material-coverage':''},materialCoverageLine(coverage)),
       result?.meta.degradedPaths.length>0&&h('p',{role:'status'},'当前不可用通路：'+result.meta.degradedPaths.join('、')),
       result?.applied&&h('p',{role:'status'},'附加召回：'+result.expandedQuery),
-      result?.items.length===0&&h('p',null,'没有符合条件的材料。'),
+      result?.items.length===0&&h('p',null,coverage?materialCoverageLine(coverage)+'；已检范围内没有命中，未索引/待OCR/失败部分未检，不能据此认定没有此类材料。':'没有符合条件的材料。'),
       result?.items.length>0&&h('ul',null,result.items.map(hit=>
         h('li',{key:hit.chunkId||hit.type+hit.sourceDocumentId},
           hit.caseId&&hit.domain!=='legal'&&hit.domain!=='precedent'||hit.type==='contact'

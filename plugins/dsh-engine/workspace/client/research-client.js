@@ -100,6 +100,56 @@
         review.contexts.map((p,i)=>h('details',{key:i},h('summary',null,'资料'+(i+1)+' · '+p.name+' v'+p.revision+' 第'+p.page_no+'页'),h('pre',{style:{whiteSpace:'pre-wrap'}},p.quote)))))
   }
 
+  /* ── P05-W17（A0306/A0402）：交付卡片分页区（数据来自 research-run 返回的 jobId 分页；
+   * 只展示已存/截断/缺正文/未核效力标记，不把介绍数当全库、不重复传全量正文）── */
+  export function researchDeliverySummary(run) {
+    const card = run?.deliveryCard ?? run?.factSearch?.card ?? run?.card ?? null
+    const jobId = card?.jobId ?? run?.jobId ?? null
+    if (!card && !jobId) return null
+    const ids = Array.isArray(card?.ids) ? card.ids : []
+    const stored = Number.isFinite(Number(card?.stored)) ? Number(card.stored) : (Number.isFinite(Number(card?.total)) ? Number(card.total) : ids.length)
+    const candidates = Number.isFinite(Number(card?.candidates)) ? Number(card.candidates) : null
+    const topN = Number.isFinite(Number(card?.topN)) ? Number(card.topN) : (Array.isArray(card?.topNIds) ? card.topNIds.length : null)
+    const missing = Array.isArray(card?.missing) ? card.missing : []
+    const bodyMissing = Array.isArray(card?.bodyMissing) ? card.bodyMissing : []
+    const unverifiedEffectivity = Array.isArray(card?.unverifiedEffectivity) ? card.unverifiedEffectivity : []
+    const pageSize = Number.isFinite(Number(card?.pageSize)) && Number(card.pageSize) >= 1 ? Number(card.pageSize) : Math.max(1, ids.length)
+    const pages = Array.isArray(card?.pages) && card.pages.length
+      ? card.pages.map((page, index) => ({ page: Number(page.page ?? index + 1), ids: Array.isArray(page.ids) ? page.ids : ids.slice(index * pageSize, (index + 1) * pageSize) }))
+      : ids.length ? Array.from({ length: Math.ceil(ids.length / pageSize) }, (_, index) => ({ page: index + 1, ids: ids.slice(index * pageSize, (index + 1) * pageSize) })) : []
+    return {
+      jobId, stored, candidates, topN, missing, bodyMissing, unverifiedEffectivity,
+      truncated: card?.truncated === true, pageSize, pages,
+      text: '交付卡片：已存 ' + stored + ' 条' + (candidates !== null ? '（候选 ' + candidates + ' 条）' : '')
+        + (topN !== null ? ' · 正文介绍 ' + topN + ' 条' : '') + (card?.truncated === true ? ' · 已截断' : ' · 未截断')
+        + ' · 缺正文 ' + bodyMissing.length + ' · 未核效力 ' + unverifiedEffectivity.length
+        + ' · 分页 ' + pages.length + ' 页（jobId ' + (jobId ?? '无') + '）',
+    }
+  }
+  export function DeliveryCardPanel({ run }) {
+    const summary = researchDeliverySummary(run)
+    const [pageIndex, setPageIndex] = useState(0)
+    if (!summary) return null
+    const page = summary.pages[Math.min(pageIndex, Math.max(0, summary.pages.length - 1))] ?? { page: 1, ids: [] }
+    const bad = new Set([...summary.bodyMissing, ...summary.unverifiedEffectivity])
+    return h('section', { className: 'jr-panel', 'data-delivery-card': '', 'data-job-id': summary.jobId ?? '' },
+      h('h2', null, '交付卡片（按 jobId 分页）'),
+      h('p', { role: 'status' }, summary.text),
+      summary.pages.length > 1 && h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } },
+        summary.pages.map((row, index) => h('button', {
+          type: 'button', key: row.page, 'data-card-page': row.page,
+          disabled: index === Math.min(pageIndex, summary.pages.length - 1),
+          onClick: () => setPageIndex(index),
+        }, '第 ' + row.page + ' 页（' + row.ids.length + ' 条）'))),
+      h('p', { className: 'jr-muted' }, '第 ' + page.page + ' 页 · 本页 ' + page.ids.length + ' 条 · 缺正文 ' + summary.bodyMissing.length + ' 条 · 未核效力 ' + summary.unverifiedEffectivity.length + ' 条'),
+      h('ul', { className: 'jr-gaps' }, page.ids.map((id) => h('li', { key: id, 'data-card-id': id },
+        id,
+        summary.missing.includes(id) && h('strong', null, ' · missing（未落库）'),
+        summary.bodyMissing.includes(id) && h('span', null, ' · 缺正文'),
+        summary.unverifiedEffectivity.includes(id) && h('span', null, ' · 未核效力'),
+        !bad.has(id) && h('span', null, ' · 已存')))))
+  }
+
   function ResearchPage(props = {}) {
     const [caseId, setCaseId] = useState(props?.caseId || props?.navigationTarget?.caseId || '')
     const [request, setRequest] = useState('')
@@ -329,6 +379,7 @@
         run.stream&&!(run.mode==='material-question'&&run.envelope?.decision)&&h(props.ProvisionalStream||ProvisionalStream,{key:run.stream.turnId,stream:run.stream}),
         run.mode!=='material-question'&&!['running','stopping'].includes(run.status)&&h(props.LawReviewPanel||LawReviewPanel,{key:run.id,run,setRun,setError}),
         run.reportDocId && h('p', null, '报告已写入文书：' + run.reportDocId),
+        h(DeliveryCardPanel, { run }),
         run.scope && h('p', { className: 'jr-muted' }, '本次范围（已冻结）：'
           + ['caseMaterials: ' + (run.scope.caseMaterials ? '开' : '关'), 'localKnowledge: ' + (run.scope.localKnowledge ? '开' : '关'), 'web: ' + (run.scope.web ? '开' : '关'),
             'jurisdiction: ' + (run.scope.jurisdiction || '（未设）') + (run.scope.jurisdictionStatus === 'unavailable' ? '（法域库不可用：unavailable，不冒充）' : '')].join(' · ')),

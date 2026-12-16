@@ -7,6 +7,22 @@ import { loopback } from './research.js'
 
 export { fail }
 
+/**
+ * K0116 法条检索意图门（纯规则，只作推荐）：命中「第…条 / 条文 / 法条 /
+ * 现行有效 / 时效」类中文信号时返回 {suggest:'law_search'}，由回复元数据透出，
+ * 实际检索仍由用户或研究作业触发；金额/利息/裸「多少」等内容问题及普通写稿
+ * 不触发；律师可无视该建议。
+ */
+export function recommendIntent(text) {
+  if (typeof text !== 'string') return null
+  const value = text.normalize('NFKC')
+  if (value.trim() === '') return null
+  const article = /第\s*[0-9零〇一二两三四五六七八九十百千两]+\s*条/u.test(value)
+  const legal = /条文|法条|现行有效|法律条文|法条检索|查法条|找法条|诉讼时效|时效/u.test(value)
+  if (!article && !legal) return null
+  return { suggest: 'law_search' }
+}
+
 function id(value) {
   if (typeof value !== 'string' || !/^[a-zA-Z0-9_-]{1,160}$/.test(value)) fail('session_invalid_id')
   return value

@@ -1616,3 +1616,1376 @@ export async function delegateRole(workflow, input, headers, signal) {
   if (!workflow || typeof workflow.delegate !== 'function') throw researchError('缺少研究工作流服务', 400)
   return workflow.delegate(input ?? {}, headers, signal)
 }
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * P05-W17（A0306 法条四步交付 / A0402 类案检索编排 / K0116 意图门服务侧）
+ * 只追加导出函数，不改 P05-W16 既有函数。来源登记见 PROVENANCE.md 本包节。
+ * - 法条读面：默认经 loopback 调 legal 插件 /api/juscite-legal/laws/{search,documents}
+ *   （现 mirror/WJBS 版本读法，逐条原序 contentCode）；测试可注入 lawSource。
+ * - 外部 lookup：由 legal 组 A0299 article-lookup 注入 options.lookup；未接时只用
+ *   本地 mirror 并具名标注，不伪造 taskId。
+ * - 类案编排：tools 注入真实 MCP 工具目录适配（conceptSearch/searchMilvus/
+ *   countPhrase/evaluateCases/getCaseDetails/saveResults）；缺通道记不可用，不拿
+ *   返回 len 冒充总数。
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+const FACT_EFFECT_LABELS = { '01': '有效', '02': '尚未生效', '03': '已修改', '04': '已废止', '05': '已废止', unknown: '未知' }
+const FACT_STATE_TO_CODE = { '有效': '01', '已修改': '03', '已废止': '04', '尚未生效': '02', '未知': 'unknown' }
+const FACT_STATE_QUERY = { '有效': 'current', '已修改': 'amended', '已废止': 'repealed', '尚未生效': 'not_yet_effective', '未知': 'unknown' }
+const FACT_ARTICLE_RE = /第\s*([0-9０-９零〇一二两三四五六七八九十百千万]+)\s*条(?:\s*之\s*([0-9０-９零〇一二两三四五六七八九十百]+))?/gu
+const FACT_NUM_CHARS = '0-9０-９零〇一二两三四五六七八九十百千万'
+const FACT_SUB_CHARS = '0-9０-９零〇一二两三四五六七八九十百'
+
+const factHalf = (value) => String(value ?? '').normalize('NFKC')
+
+/** 中文/阿拉伯数字 → 整数；不可解析返回 null。 */
+export function factChineseNumber(value) {
+  const raw = factHalf(value).trim()
+  if (raw === '') return null
+  if (/^\d+$/.test(raw)) return Number(raw)
+  const digits = { 零: 0, 〇: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 }
+  let total = 0, section = 0, digit = 0, seen = false
+  for (const ch of raw) {
+    if (/[0-9]/.test(ch)) { digit = digit * 10 + Number(ch); seen = true }
+    else if (ch in digits) { digit = digits[ch]; seen = true }
+    else if (ch === '十') { section += (digit || 1) * 10; digit = 0; seen = true }
+    else if (ch === '百') { section += (digit || 1) * 100; digit = 0; seen = true }
+    else if (ch === '千') { section += (digit || 1) * 1000; digit = 0; seen = true }
+    else if (ch === '万') { total += (section + digit) * 10000; section = 0; digit = 0; seen = true }
+    else return null
+  }
+  return seen ? total + section + digit : null
+}
+
+/** 条号稳定键：主条 i:<n>；子条 i:<n>-s:<k>（第188条之一与主条不混）。 */
+export function factArticleKey(value) {
+  const raw = factHalf(value).replace(/\s+/g, '').replace(/^第/, '')
+  if (raw === '') return ''
+  const match = /^([0-9零〇一二两三四五六七八九十百千万]+)条?(?:之([0-9零〇一二两三四五六七八九十百]+))?$/.exec(raw)
+  if (!match) return ''
+  const main = factChineseNumber(match[1])
+  if (main === null || main < 1) return ''
+  if (match[2] === undefined || match[2] === '') return `i:${main}`
+  const sub = factChineseNumber(match[2])
+  return sub === null || sub < 1 ? '' : `i:${main}-s:${sub}`
+}
+
+function factSubLabel(value) {
+  const digits = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十']
+  return Number.isSafeInteger(value) && value >= 1 && value <= 10 ? digits[value] : String(value)
+}
+
+function factArticleLabel(value) {
+  if (typeof value === 'number' && Number.isSafeInteger(value) && value > 0) return `第${value}条`
+  const raw = factHalf(value).trim()
+  if (raw === '') return ''
+  const match = /^第?\s*([0-9零〇一二两三四五六七八九十百千万]+)\s*条?\s*(?:之\s*([0-9零〇一二两三四五六七八九十百]+))?$/.exec(raw)
+  if (!match) return ''
+  const main = factChineseNumber(match[1])
+  if (main === null || main < 1) return ''
+  const sub = match[2] === undefined ? null : factChineseNumber(match[2])
+  return `第${main}条${sub !== null && sub > 0 ? `之${factSubLabel(sub)}` : ''}`
+}
+
+function factNormalizeState(value) {
+  if (typeof value !== 'string') return null
+  const raw = value.trim()
+  if (/^(?:现行有效|现行|有效|current|01)$/iu.test(raw)) return '有效'
+  if (/^(?:已修改|修改|amended|03)$/iu.test(raw)) return '已修改'
+  if (/^(?:已废止|废止|已失效|失效|repealed|04)$/iu.test(raw)) return '已废止'
+  if (/^(?:尚未生效|未生效|not_yet_effective|02)$/iu.test(raw)) return '尚未生效'
+  if (/^(?:未知|unknown)$/iu.test(raw)) return '未知'
+  return null
+}
+
+function factParseRange(value) {
+  if (value === null || value === undefined || value === '') return null
+  let from, to
+  if (Array.isArray(value)) [from, to] = value
+  else if (typeof value === 'string') {
+    const match = new RegExp(`第?\\s*([${FACT_NUM_CHARS}]+)\\s*条?\\s*(?:到|至|—|–|－|-|~|∼)\\s*第?\\s*([${FACT_NUM_CHARS}]+)\\s*条?`).exec(factHalf(value))
+    if (!match) return null
+    from = match[1]; to = match[2]
+  } else {
+    from = value.from ?? value.start ?? value.begin
+    to = value.to ?? value.end
+  }
+  const fromText = factArticleLabel(from).replace(/^第(\d+)条$/, '$1')
+  const toText = factArticleLabel(to).replace(/^第(\d+)条$/, '$1')
+  const fromIndex = factChineseNumber(fromText), toIndex = factChineseNumber(toText)
+  if (fromIndex === null || toIndex === null || fromIndex < 1 || toIndex < fromIndex || toIndex - fromIndex > 500) return null
+  return { from: `第${fromIndex}条`, to: `第${toIndex}条`, fromIndex, toIndex }
+}
+
+function factParseNeighbor(value) {
+  if (!value || typeof value !== 'object') return null
+  const anchor = factArticleLabel(value.anchor ?? value.article ?? value.articleNo ?? value.center)
+  if (!anchor) return null
+  const before = Math.max(0, Math.min(100, Number(value.before ?? value.previous ?? 0) || 0))
+  const after = Math.max(0, Math.min(100, Number(value.after ?? value.next ?? 0) || 0))
+  if (before === 0 && after === 0) return null
+  return { anchor, before, after }
+}
+
+/**
+ * 解析法条检索意图（显式 intent 覆盖查询解析；缺日期不装现行有效）。
+ * 解析项：时效过滤（询问式「是否现行有效」只查状态不过滤）、条号/多条/区间/
+ * 前后 N 条、lawName、版本提示（wjbs/version/docId）、asOf、num/topN、模式。
+ */
+export function parseFactSearchIntent(query, explicit = {}) {
+  const original = typeof query === 'string' ? query : String(query ?? '')
+  const text = factHalf(original)
+  const ex = explicit && typeof explicit === 'object' ? explicit : {}
+  const stateSignal = /现行有效|现行|有效|废止|失效|已修改|尚未生效|未生效|效力/.test(text)
+  const stateQuery = ex.stateQuery === true || (!ex.state && !ex.effectivity && /(?:是否|是不是|吗|？|\?)/u.test(text) && stateSignal)
+  let state = factNormalizeState(ex.effectivity ?? ex.state ?? '')
+  if (state === null && !stateQuery) {
+    if (/现行有效|现行/.test(text)) state = '有效'
+    else if (/已修改/.test(text)) state = '已修改'
+    else if (/已废止|已失效|废止|失效/.test(text)) state = '已废止'
+    else if (/尚未生效|未生效/.test(text)) state = '尚未生效'
+    else if (/效力未知|未知效力/.test(text)) state = '未知'
+  }
+  let asOf = ex.asOf ?? ex.as_of ?? null
+  if (typeof asOf === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(asOf)) asOf = asOf.replaceAll('-', '')
+  if (!asOf) {
+    const date = /(\d{4})\s*[-年/.]\s*(\d{1,2})\s*[-月/.]\s*(\d{1,2})\s*日?/.exec(text)
+    if (date) asOf = `${date[1]}${String(date[2]).padStart(2, '0')}${String(date[3]).padStart(2, '0')}`
+  }
+  let masked = text
+  let parsedRange = null
+  let parsedNeighbor = null
+  const multi = []
+  const singles = []
+  const drop = (span) => { masked = masked.replace(span, ' ') }
+  const rangeRe = new RegExp(`第?\\s*([${FACT_NUM_CHARS}]+)\\s*条?\\s*(?:到|至|—|–|－|-|~|∼)\\s*第?\\s*([${FACT_NUM_CHARS}]+)\\s*条`, 'gu')
+  for (const match of text.matchAll(rangeRe)) {
+    const parsed = factParseRange({ from: match[1], to: match[2] })
+    if (parsed) { parsedRange = parsed; drop(match[0]) }
+  }
+  const neighborPatterns = [
+    [new RegExp(`第\\s*([${FACT_NUM_CHARS}]+)\\s*条\\s*前\\s*([${FACT_NUM_CHARS}]+)\\s*条\\s*后\\s*([${FACT_NUM_CHARS}]+)\\s*条`, 'u'), 'before-after'],
+    [new RegExp(`第\\s*([${FACT_NUM_CHARS}]+)\\s*条\\s*(?:前后|附近|周围)\\s*([${FACT_NUM_CHARS}]+)?\\s*条?`, 'u'), 'around'],
+    [new RegExp(`第\\s*([${FACT_NUM_CHARS}]+)\\s*条\\s*([前后])\\s*([${FACT_NUM_CHARS}]+)\\s*条`, 'u'), 'side'],
+  ]
+  for (const [pattern, kind] of neighborPatterns) {
+    if (parsedNeighbor) break
+    const match = pattern.exec(masked)
+    if (!match) continue
+    if (kind === 'before-after') parsedNeighbor = factParseNeighbor({ anchor: match[1], before: factChineseNumber(match[2]), after: factChineseNumber(match[3]) })
+    else if (kind === 'around') { const n = match[2] === undefined ? 1 : factChineseNumber(match[2]); parsedNeighbor = factParseNeighbor({ anchor: match[1], before: n, after: n }) }
+    else { const n = factChineseNumber(match[3]); parsedNeighbor = factParseNeighbor({ anchor: match[1], before: match[2] === '前' ? n : 0, after: match[2] === '后' ? n : 0 }) }
+    if (parsedNeighbor) drop(match[0])
+  }
+  const multiRe = new RegExp(`第\\s*((?:[${FACT_NUM_CHARS}]+)(?:\\s*[、,，和及]\\s*(?:[${FACT_NUM_CHARS}]+))+)\\s*条`, 'gu')
+  for (const match of masked.matchAll(multiRe)) {
+    for (const part of match[1].split(/\s*[、,，和及]\s*/u)) {
+      const label = factArticleLabel(part)
+      if (label) multi.push(label)
+    }
+    drop(match[0])
+  }
+  for (const match of masked.matchAll(FACT_ARTICLE_RE)) {
+    const main = factChineseNumber(match[1])
+    if (main === null || main < 1) continue
+    const sub = match[2] === undefined ? null : factChineseNumber(match[2])
+    if (match[2] !== undefined && (sub === null || sub < 1)) continue
+    singles.push(`第${main}条${sub !== null && sub > 0 ? `之${factSubLabel(sub)}` : ''}`)
+  }
+  const explicitSelection = ex.articles !== undefined || ex.articleNos !== undefined || ex.articleNo !== undefined || ex.multi !== undefined || ex.range !== undefined || ex.neighbor !== undefined || ex.around !== undefined || ex.before !== undefined || ex.after !== undefined
+  let articles = []
+  let range = parsedRange
+  let neighbor = parsedNeighbor
+  if (explicitSelection) {
+    const rawArticles = ex.articles ?? ex.articleNos ?? ex.articleNo ?? ex.multi
+    articles = (rawArticles === undefined ? [] : (Array.isArray(rawArticles) ? rawArticles : [rawArticles])).map(factArticleLabel).filter(Boolean)
+    range = ex.range !== undefined ? factParseRange(ex.range) : null
+    neighbor = ex.neighbor !== undefined || ex.around !== undefined || ex.before !== undefined || ex.after !== undefined
+      ? factParseNeighbor(ex.neighbor ?? ex.around ?? { anchor: ex.anchor ?? ex.articleNo ?? ex.articles?.[0] ?? ex.articleNos?.[0], before: ex.before, after: ex.after })
+      : null
+  } else {
+    const seen = new Set()
+    for (const label of [...multi, ...singles]) {
+      const key = factArticleKey(label)
+      if (!key || seen.has(key)) continue
+      seen.add(key)
+      articles.push(label)
+    }
+  }
+  let lawName = typeof ex.lawName === 'string' ? ex.lawName.trim() : ''
+  if (!lawName) {
+    const bracket = /《([^》]{1,80})》/.exec(original)
+    if (bracket) lawName = bracket[1].trim()
+  }
+  if (!lawName) {
+    const at = original.search(new RegExp(`第\\s*[${FACT_NUM_CHARS}]+\\s*条`))
+    if (at > 0) {
+      const prefix = original.slice(0, at).trim()
+        .replace(/^(?:请|请问|帮我|帮忙|麻烦)?\s*(?:查一下|找一下|查找|检索|查询|查|找|看看|列出|给我)?\s*/u, '')
+        .replace(/(?:的|中|里|中的|里的)\s*$/u, '')
+        .replace(/[，,。？?！!：:\s]+$/u, '').trim()
+      if (prefix && !/^(?:是否|现行|有效|条文|法条)$/u.test(prefix)) lawName = prefix
+    }
+  }
+  let topN = ex.topN ?? ex.top_n ?? null
+  let num = ex.num ?? null
+  if (topN === null) {
+    const match = /(?:前|展示|显示|介绍|返回|列出)\s*(\d+)\s*(?:条|个|项|篇)/.exec(text)
+    if (match) topN = Number(match[1])
+  }
+  if (num === null) {
+    const match = /(?:最多|最多给我|给我|只要|要)\s*(\d+)\s*条/.exec(text)
+    if (match) num = Number(match[1])
+    else if (/全量|尽可能多|越多越好/.test(text)) num = 500
+  }
+  topN = Number.isSafeInteger(Number(topN)) && Number(topN) >= 1 ? Number(topN) : 5
+  num = Number.isSafeInteger(Number(num)) && Number(num) >= 1 ? Math.min(Number(num), 2000) : 100
+  const hasSelection = Boolean(articles.length || range || neighbor)
+  const mode = ['fuzzy', 'exact', 'intent', 'draft'].includes(ex.mode)
+    ? ex.mode
+    : hasSelection ? (articles.length === 1 && !range && !neighbor ? 'exact' : 'intent') : 'fuzzy'
+  return {
+    query: original, lawName,
+    version: String(ex.wjbs ?? ex.version ?? ex.docId ?? ex.documentId ?? ex.id ?? ''),
+    state, stateQuery, asOf, articles, range, neighbor,
+    hasSelection, mode, topN, num,
+  }
+}
+
+function factEffectivity(doc, asOf) {
+  const code = String(doc?.status ?? 'unknown')
+  const rawLabel = doc?.statusLabel
+  const label = rawLabel === undefined ? (FACT_EFFECT_LABELS[code] ?? '未知') : (rawLabel ?? '未知')
+  const known = label !== '未知'
+  const decision = doc?.citation?.decision ?? null
+  const verified = Boolean(asOf && decision === 'ALLOWED')
+  return {
+    code, state: known ? label : '未知', label: known ? label : '未知', unknown: !known,
+    asOf: asOf ?? null, verified, current: asOf ? decision === 'ALLOWED' : null,
+    citationDecision: asOf ? decision : null,
+    ...(doc?.citation?.code ? { citationCode: doc.citation.code } : {}),
+    note: !asOf ? '缺适用日期：不认定现行有效，仅列基线状态' : verified ? '时点现行可引' : `未核现行效力（${decision ?? 'UNKNOWN'}）`,
+  }
+}
+
+function factDefaultLawSource() {
+  return {
+    async search(query, { status = 'all', pageSize = 30 } = {}) {
+      const params = new URLSearchParams({ q: query, status, pageSize: String(pageSize) })
+      return loopback('/api/juscite-legal/laws/search?' + params.toString())
+    },
+    async getDocument(id, { asOf } = {}) {
+      const params = new URLSearchParams({ id })
+      if (asOf) params.set('asOf', asOf)
+      return loopback('/api/juscite-legal/laws/documents?' + params.toString())
+    },
+  }
+}
+
+function factSearchStatus(state) {
+  return state ? (FACT_STATE_QUERY[state] ?? 'all') : 'all'
+}
+
+function factItemMatchesState(item, state) {
+  const code = FACT_STATE_TO_CODE[state]
+  if (!code) return true
+  const status = String(item?.status ?? item?.statusCode ?? 'unknown')
+  if (status === code) return true
+  if (code === '04' && status === '05') return true
+  return false
+}
+
+function factNormalizeTitle(value) {
+  return factHalf(value).replace(/[《》〈〉【】\[\]（）()「」『』\s]/gu, '').trim()
+}
+
+function factChunk(list, size) {
+  const out = []
+  for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size))
+  return out
+}
+
+/**
+ * A0306 法条检索四步交付：①意图解析/时效过滤 → ②锁定唯一法律版本并按该版
+ * 完整有序 articles 原序选范围/邻接（子条按 contentCode 稳定键）→ ③候选/精排
+ * 全序/实际落库 ID/missing/topN 分开存 research-record → ④分页交付卡片（正文
+ * 来自实际法条字段+来源版本，缺正文/未核效力分别标）。起草素材（mode:draft）
+ * 只返回原文上下文，不入库不出卡。
+ */
+export async function runFactSearchStage(query, options = {}) {
+  const parsed = parseFactSearchIntent(query, options.intent ?? {})
+  const mode = options.mode === 'draft' || parsed.mode === 'draft' ? 'draft' : 'delivery'
+  const topN = Number.isSafeInteger(Number(options.topN)) && Number(options.topN) >= 1 ? Number(options.topN) : parsed.topN
+  const num = Number.isSafeInteger(Number(options.num)) && Number(options.num) >= 1 ? Math.min(Number(options.num), 2000) : parsed.num
+  const pageSize = Number.isSafeInteger(Number(options.pageSize ?? options.deliveryPageSize)) && Number(options.pageSize ?? options.deliveryPageSize) >= 1 ? Number(options.pageSize ?? options.deliveryPageSize) : 10
+  const source = options.lawSource ?? factDefaultLawSource()
+  const searchFn = typeof source.search === 'function' ? source.search.bind(source) : typeof source.searchLaws === 'function' ? source.searchLaws.bind(source) : null
+  const getFn = typeof source.getDocument === 'function' ? source.getDocument.bind(source) : typeof source.detail === 'function' ? source.detail.bind(source) : null
+  const lookup = typeof options.lookup === 'function' ? options.lookup : typeof options.externalLookup === 'function' ? options.externalLookup : null
+  const store = options.store ?? options.recordStore ?? null
+  const caseId = typeof options.caseId === 'string' ? options.caseId : ''
+  const externalLookup = lookup
+    ? { status: 'not_called', note: '外部 lookup 已注入（A0299 article-lookup）' }
+    : { status: 'unavailable', note: 'A0299 外部法条 lookup 未接入：仅使用本地 mirror，未伪造 taskId' }
+  const notices = []
+  const events = []
+  const signal = options.signal
+  let jobId = options.jobId ?? null
+  let rrId = options.recordId ?? options.rrId ?? null
+  let recordError = null
+
+  const appendEvent = async (tool, input, output) => {
+    if (mode === 'draft') return null
+    if (!store && typeof options.appendResearchEvent !== 'function') return null
+    if (store && !rrId) rrId = store.createResearchRecord(parsed.query, caseId).id
+    try {
+      const event = { tool, input, output }
+      const eventId = store
+        ? store.appendResearchEvent(rrId, event)
+        : options.appendResearchEvent(rrId, event)
+      events.push({ eventId, tool, stage: input?.stage ?? '' })
+      return eventId
+    } catch (error) {
+      recordError = error instanceof Error ? error.message : String(error)
+      return null
+    }
+  }
+
+  const finishCard = async (items, missingDetails, candidateIds, rankedIds, extra) => {
+    const ids = items.map((item) => item.id)
+    const missing = missingDetails.map((row) => row.id)
+    const introItems = items.slice(0, topN)
+    const topNIds = introItems.map((item) => item.id)
+    const bodyRefs = {}
+    for (const item of items) {
+      bodyRefs[item.id] = {
+        sourceId: item.id, wjbs: item.wjbs, contentCode: item.contentCode,
+        version: item.version, effectivity: item.effectivity.state, bodyAvailable: item.bodyAvailable,
+      }
+    }
+    const bodyMissing = items.filter((item) => item.bodyAvailable !== true).map((item) => item.id)
+    const unverifiedEffectivity = items.filter((item) => item.effectivity.verified !== true).map((item) => item.id)
+    const pages = factChunk(ids, pageSize).map((chunk, index) => ({ page: index + 1, ids: chunk, count: chunk.length }))
+    let pagesPersisted = false
+    let job = jobId
+    if (mode !== 'draft') {
+      if (!job) job = rrId ?? randomUUID()
+      jobId = job
+      if (store && typeof store.saveDeliveryCardPage === 'function') {
+        try {
+          for (const page of pages) {
+            await store.saveDeliveryCardPage(jobId, {
+              ids, missing, order: rankedIds, page: page.page, pageSize, topN: topNIds.length,
+              total: ids.length, truncated: false, bodyRefs,
+            })
+          }
+          pagesPersisted = true
+        } catch (error) {
+          recordError = error instanceof Error ? error.message : String(error)
+        }
+      }
+    }
+    const card = {
+      jobId, stored: ids.length, total: ids.length, candidates: candidateIds.length,
+      missing, missingDetails, topN: topNIds.length, topNIds, intro: introItems,
+      pageSize, pageCount: pages.length, pages,
+      bodyMissing, unverifiedEffectivity, truncated: false,
+      persisted: pagesPersisted,
+    }
+    return { card, ids, missing, rankedIds, topNIds, bodyRefs, bodyMissing, unverifiedEffectivity, extra }
+  }
+
+  const draftOrDelivery = async (items, missingDetails, candidateIds, rankedIds, extra) => {
+    if (mode === 'draft') {
+      const contexts = items.map((item) => ({
+        id: item.id, sourceId: item.id, wjbs: item.wjbs, contentCode: item.contentCode,
+        content: item.content, version: item.version, effectivity: item.effectivity,
+      }))
+      return {
+        status: 'DRAFT_CONTEXT', mode, jobId: null, rrId: null, taskId: null,
+        query: parsed.query, intent: parsed, candidateIds, rankedIds, ids: items.map((item) => item.id),
+        missing: missingDetails.map((row) => row.id), missingDetails, topNIds: items.slice(0, topN).map((item) => item.id),
+        intro: items.slice(0, topN), items, contexts, card: null, bodyRefs: null,
+        externalLookup, notices: [...notices, '起草素材场景：仅返回原文上下文，不强制入库/不出交付卡片'], ...extra,
+      }
+    }
+    const finish = await finishCard(items, missingDetails, candidateIds, rankedIds, extra)
+    // ③ 候选与精排全序、落库实际 ID/missing/topN 分开存 research-record。
+    await appendEvent('fact-search', { stage: 'retrieve', query: parsed.query, intent: parsed },
+      { taskId: jobId, candidates: candidateIds, total: candidateIds.length, externalLookup })
+    await appendEvent('fact-search', { stage: 'rank', taskId: jobId },
+      { ranked: rankedIds, total: rankedIds.length, topN: finish.topNIds, mode: parsed.mode })
+    await appendEvent('fact-search', { stage: 'persist', taskId: jobId },
+      { status: recordError ? 'FAILED' : 'SUCCEEDED', ids: finish.ids, missing: finish.missing, total: finish.ids.length, topN: finish.topNIds, bodyRefs: finish.bodyRefs })
+    const status = recordError ? 'FAILED' : finish.ids.length > 0 ? 'SUCCEEDED' : 'EMPTY'
+    if (recordError) notices.push('研究记录写入失败：' + recordError + '（不推进 SUCCEEDED）')
+    else if (store && !finish.card.persisted && store.saveDeliveryCardPage) notices.push('交付卡片分页未落盘，仅返回内存卡片')
+    return {
+      status, mode, jobId, rrId, taskId: jobId, query: parsed.query, intent: parsed,
+      candidateIds, candidates: candidateIds, ranked: rankedIds, rankedIds,
+      ids: finish.ids, missing: finish.missing, missingDetails, topNIds: finish.topNIds,
+      intro: items.slice(0, topN), items, card: finish.card, bodyRefs: finish.bodyRefs,
+      externalLookup, events, recordError,
+      notices: [...notices, '卡片分页 ' + finish.ids.length + ' 条、正文介绍 ' + finish.topNIds.length + ' 条；不把介绍数当全库或候选数当已存'],
+    }
+  }
+
+  const selectionFromDoc = (doc, wanted) => {
+    const articles = Array.isArray(doc?.articles) ? doc.articles : []
+    const rows = articles.map((article) => ({
+      contentCode: String(article?.articleNo ?? article?.contentCode ?? article?.code ?? '').trim(),
+      content: String(article?.content ?? article?.text ?? ''),
+    })).filter((row) => row.contentCode !== '')
+    const keys = rows.map((row) => factArticleKey(row.contentCode))
+    const missingDetails = []
+    let selected = []
+    if (wanted.neighbor) {
+      const anchorKey = factArticleKey(wanted.neighbor.anchor)
+      const index = keys.indexOf(anchorKey)
+      if (index < 0) {
+        missingDetails.push({ id: `${doc?.id ?? wanted.version}#${wanted.neighbor.anchor}`, articleNo: wanted.neighbor.anchor, reason: '该版本无此条' })
+        return { rows: [], selected: [], missingDetails }
+      }
+      const start = Math.max(0, index - wanted.neighbor.before)
+      const end = Math.min(rows.length - 1, index + wanted.neighbor.after)
+      selected = rows.slice(start, end + 1)
+    } else if (wanted.range) {
+      const startKey = factArticleKey(wanted.range.from)
+      const endKey = factArticleKey(wanted.range.to)
+      const start = keys.indexOf(startKey)
+      const end = keys.indexOf(endKey)
+      if (start < 0) missingDetails.push({ id: `${doc?.id ?? wanted.version}#${wanted.range.from}`, articleNo: wanted.range.from, reason: '该版本无此条' })
+      if (end < 0) missingDetails.push({ id: `${doc?.id ?? wanted.version}#${wanted.range.to}`, articleNo: wanted.range.to, reason: '该版本无此条' })
+      if (start >= 0 && end >= 0 && end >= start) selected = rows.slice(start, end + 1)
+    } else {
+      const wantedKeys = new Set(wanted.articles.map((label) => factArticleKey(label)))
+      const found = new Set()
+      for (let i = 0; i < rows.length; i++) {
+        if (!wantedKeys.has(keys[i])) continue
+        selected.push(rows[i])
+        found.add(keys[i])
+      }
+      for (const label of wanted.articles) {
+        const key = factArticleKey(label)
+        if (!found.has(key)) missingDetails.push({ id: `${doc?.id ?? wanted.version}#${label}`, articleNo: label, reason: '该版本无此条' })
+      }
+    }
+    return { rows, selected, missingDetails }
+  }
+
+  const buildArticleItem = (doc, row, sourceRevision) => {
+    const wjbs = String(doc?.id ?? doc?.wjbs ?? '')
+    const id = `${wjbs}#${row.contentCode}`
+    const bodyAvailable = row.content.trim() !== ''
+    return {
+      id, sourceId: id, wjbs, lawTitle: doc?.title ?? '', contentCode: row.contentCode, articleNo: row.contentCode,
+      content: row.content, bodyAvailable,
+      ...(bodyAvailable ? {} : { bodyMissing: true }),
+      effectivity: factEffectivity(doc, parsed.asOf),
+      version: {
+        wjbs, revision: sourceRevision ?? wjbs,
+        documentNumber: doc?.documentNumber ?? null, publicationDate: doc?.publicationDate ?? null,
+        effectiveDate: doc?.effectiveDate ?? null, status: doc?.status ?? 'unknown',
+        sourceUrl: doc?.sourceUrl ?? null, source: 'local-mirror',
+      },
+    }
+  }
+
+  try {
+    if (signal?.aborted) throw Object.assign(new Error('已取消'), { cancelled: true })
+    // ② 条号式先锁唯一法律版本（外部 lookup 只在本地不可得且已注入时尝试）
+    if (parsed.hasSelection) {
+      const wanted = { articles: parsed.articles, range: parsed.range, neighbor: parsed.neighbor }
+      let doc = null
+      let versionCandidates = []
+      let searchError = null
+      let items = []
+      const lockQuery = parsed.lawName || parsed.query.replace(FACT_ARTICLE_RE, ' ').trim()
+      if (!parsed.version && searchFn) {
+        try {
+          const result = await searchFn(lockQuery || parsed.lawName || parsed.query, { status: factSearchStatus(parsed.state), pageSize: Math.max(num, 30) })
+          items = Array.isArray(result?.items) ? result.items : Array.isArray(result) ? result : []
+        } catch (error) { searchError = error instanceof Error ? error.message : String(error) }
+      }
+      if (parsed.version) {
+        let matchedId = String(parsed.version)
+        if (searchFn && items.length === 0) {
+          try {
+            const result = await searchFn(parsed.lawName || String(parsed.version), { status: factSearchStatus(parsed.state), pageSize: Math.max(num, 30) })
+            items = Array.isArray(result?.items) ? result.items : Array.isArray(result) ? result : []
+          } catch { /* 版本提示可直接作 id 传给 getDocument */ }
+        }
+        const hit = items.find((item) => [item?.id, item?.wjbs, item?.title, item?.documentNumber, item?.version, item?.publicationDate].includes(String(parsed.version)))
+        if (hit?.id) matchedId = hit.id
+        if (!getFn) throw Object.assign(new Error('本地法库读面不可用'), { code: 'law_source_unavailable' })
+        doc = await getFn(matchedId, { asOf: parsed.asOf })
+        if (!doc) throw Object.assign(new Error('该版本不存在'), { code: 'law_version_not_found' })
+      } else {
+        if (!searchFn) throw Object.assign(new Error('本地法库检索面不可用'), { code: 'law_source_unavailable' })
+        if (parsed.lawName) {
+          const wantedTitle = factNormalizeTitle(parsed.lawName)
+          const exact = items.filter((item) => factNormalizeTitle(item?.title) === wantedTitle)
+          if (exact.length > 0) items = exact
+        }
+        if (parsed.state && !parsed.stateQuery) items = items.filter((item) => factItemMatchesState(item, parsed.state))
+        if (parsed.asOf) items = items.filter((item) => !item?.effectiveDate || String(item.effectiveDate) <= parsed.asOf)
+        versionCandidates = items
+        if (items.length === 0) {
+          const failure = { status: 'NOT_FOUND', mode, jobId: null, rrId: null, query: parsed.query, intent: parsed, candidateIds: [], ids: [], missing: [], topNIds: [], externalLookup }
+          if (searchError) notices.push('本地法库检索失败：' + searchError)
+          if (lookup) {
+            try {
+              externalLookup.status = 'attempted'
+              const external = await lookup({ lawName: parsed.lawName, query: parsed.query, articles: parsed.articles, range: parsed.range, neighbor: parsed.neighbor, state: parsed.state, asOf: parsed.asOf })
+              if (external?.ok && Array.isArray(external.articles) && external.articles.length > 0) {
+                const rows = external.articles.map((article) => ({ contentCode: String(article.articleNo ?? article.contentCode ?? ''), content: String(article.content ?? article.text ?? '') }))
+                const docExt = { id: external.wjbs ?? external.sourceID ?? 'external', title: external.title ?? parsed.lawName, status: external.status ?? 'unknown', statusLabel: external.statusLabel, articles: rows.map((row) => ({ articleNo: row.contentCode, content: row.content })) }
+                const picked = selectionFromDoc(docExt, wanted)
+                const itemsExt = picked.selected.filter((row) => row.content.trim() !== '').map((row) => buildArticleItem(docExt, row, external.sourceID ?? external.wjbs))
+                for (const item of itemsExt) item.version.source = 'external-lookup'
+                const totalMissing = [...picked.missingDetails]
+                externalLookup.status = 'used'
+                return await draftOrDelivery(itemsExt, totalMissing, itemsExt.map((item) => item.id), itemsExt.map((item) => item.id), { statusNote: '本地 mirror 无该条，已用外部 lookup' })
+              }
+            } catch (error) {
+              externalLookup.status = 'failed'
+              externalLookup.error = error instanceof Error ? error.message : String(error)
+              notices.push('外部法条 lookup 不可用，已回本地 mirror 并具名标注：' + externalLookup.error)
+            }
+          }
+          if (lookup && externalLookup.status === 'not_called') externalLookup.status = 'unavailable'
+          failure.missingDetails = wanted.articles?.map((label) => ({ id: `#${label}`, articleNo: label, reason: searchError ? '本地 mirror 检索失败' : '本地 mirror 无匹配版本' })) ?? []
+          failure.missing = failure.missingDetails.map((row) => row.id)
+          failure.card = null
+          failure.notices = [...notices, lookup ? '外部 lookup 未返回可用条文' : externalLookup.note]
+          return failure
+        }
+        if (items.length > 1) {
+          return {
+            status: 'NEEDS_VERSION', mode, jobId: null, rrId: null, query: parsed.query, intent: parsed,
+            candidateIds: items.map((item) => item.id ?? item.wjbs).filter(Boolean),
+            ids: [], missing: [], topNIds: [], card: null, externalLookup,
+            versions: items.map((item) => ({ id: item.id ?? item.wjbs, title: item.title, status: item.status, documentNumber: item.documentNumber ?? null, publicationDate: item.publicationDate ?? null, effectiveDate: item.effectiveDate ?? null })),
+            notices: [...notices, '同名法存在多个版本：先锁唯一法律版本（wjbs/version/asOf/时效）再按该版原序选条，不跨版按显示数字拼'],
+          }
+        }
+        if (!getFn) throw Object.assign(new Error('本地法库读面不可用'), { code: 'law_source_unavailable' })
+        doc = await getFn(items[0].id ?? items[0].wjbs, { asOf: parsed.asOf })
+        if (!doc) throw Object.assign(new Error('锁定版本读取失败'), { code: 'law_version_not_found' })
+      }
+      const picked = selectionFromDoc(doc, wanted)
+      const itemsResult = picked.selected.map((row) => buildArticleItem(doc, row, doc.id ?? doc.wjbs))
+      const missingDetails = picked.missingDetails
+      // 外部 lookup 未接时如实标注（本地 mirror 已覆盖时不调用外部）
+      if (!lookup) notices.push(externalLookup.note)
+      // 外部 lookup 仅用于补齐本地缺少的条（已注入时才调用，失败回本地并具名）
+      if (lookup && missingDetails.length > 0) {
+        try {
+          externalLookup.status = 'attempted'
+          const external = await lookup({ lawName: parsed.lawName || doc.title || '', wjbs: doc.id ?? doc.wjbs, query: parsed.query, articles: missingDetails.map((row) => row.articleNo), state: parsed.state, asOf: parsed.asOf })
+          if (external?.ok && Array.isArray(external.articles) && external.articles.length > 0) {
+            externalLookup.status = 'used'
+            for (const article of external.articles) {
+              const contentCode = String(article.articleNo ?? article.contentCode ?? '')
+              const content = String(article.content ?? article.text ?? '')
+              if (!contentCode || content.trim() === '') continue
+              const item = buildArticleItem({ ...doc, status: article.status ?? 'unknown', statusLabel: article.statusLabel ?? null }, { contentCode, content }, external.sourceID ?? external.wjbs)
+              item.id = `${external.sourceID ?? external.wjbs ?? doc.id}#${contentCode}`
+              item.sourceId = item.id
+              item.wjbs = external.wjbs ?? item.wjbs
+              item.version.source = 'external-lookup'
+              item.version.sourceID = external.sourceID ?? null
+              itemsResult.push(item)
+            }
+          } else {
+            externalLookup.status = 'unavailable'
+            notices.push('外部 lookup 未命中，保留本地 mirror 结果并具名标注缺失条')
+          }
+        } catch (error) {
+          externalLookup.status = 'failed'
+          externalLookup.error = error instanceof Error ? error.message : String(error)
+          notices.push('外部 lookup 不可用时回本地 mirror 并具名标注：' + externalLookup.error)
+        }
+      }
+      const candidateIds = [...itemsResult.map((item) => item.id), ...missingDetails.map((row) => row.id)]
+      const rankedIds = candidateIds
+      return await draftOrDelivery(itemsResult, missingDetails, candidateIds, rankedIds, {})
+    }
+
+    // ① 关键词式：召回（时效过滤只在显式给出时生效）
+    if (!searchFn) throw Object.assign(new Error('本地法库检索面不可用'), { code: 'law_source_unavailable' })
+    const searchQuery = parsed.lawName || parsed.query
+    const recalled = await searchFn(searchQuery, { status: factSearchStatus(parsed.state), pageSize: num })
+    let candidates = Array.isArray(recalled?.items) ? recalled.items : Array.isArray(recalled) ? recalled : []
+    if (parsed.state && !parsed.stateQuery) candidates = candidates.filter((item) => factItemMatchesState(item, parsed.state))
+    candidates = candidates.slice(0, num)
+    const candidateIds = candidates.map((item) => item.id ?? item.wjbs).filter(Boolean)
+    const ranked = typeof options.rerank === 'function' ? await options.rerank(candidates, parsed) : candidates
+    const detailItems = []
+    const missingDetails = []
+    for (const candidate of ranked) {
+      const docId = candidate.id ?? candidate.wjbs
+      if (!docId) continue
+      if (signal?.aborted) throw Object.assign(new Error('已取消'), { cancelled: true })
+      let doc = null
+      try { doc = getFn ? await getFn(docId, { asOf: parsed.asOf }) : candidate } catch { doc = null }
+      if (!doc) { missingDetails.push({ id: String(docId), articleNo: null, reason: '本地 mirror 读取失败/不存在' }); continue }
+      const articles = Array.isArray(doc.articles) ? doc.articles : []
+      const bodyParts = articles.map((article) => {
+        const content = String(article.content ?? article.text ?? '').trim()
+        if (content === '') return ''
+        const anchor = String(article.articleNo ?? article.contentCode ?? '').trim()
+        return anchor ? `${anchor} ${content}` : content
+      }).filter(Boolean)
+      const body = bodyParts.length ? bodyParts.join('\n') : String(doc.preamble ?? doc.content ?? '')
+      const wjbs = String(doc.id ?? doc.wjbs ?? docId)
+      detailItems.push({
+        id: wjbs, sourceId: wjbs, wjbs, lawTitle: doc.title ?? candidate.title ?? '',
+        contentCode: null, articleNo: null, content: body, bodyAvailable: body.trim() !== '',
+        ...(body.trim() === '' ? { bodyMissing: true } : {}),
+        articleCount: articles.length,
+        effectivity: factEffectivity(doc, parsed.asOf),
+        version: { wjbs, revision: wjbs, documentNumber: doc.documentNumber ?? null, publicationDate: doc.publicationDate ?? null, effectiveDate: doc.effectiveDate ?? null, status: doc.status ?? 'unknown', sourceUrl: doc.sourceUrl ?? null, source: 'local-mirror' },
+      })
+    }
+    if (!lookup) notices.push(externalLookup.note)
+    const rankedIds = [...detailItems.map((item) => item.id), ...missingDetails.map((row) => row.id)]
+    return await draftOrDelivery(detailItems, missingDetails, candidateIds, rankedIds, {})
+  } catch (error) {
+    if (error?.cancelled || signal?.aborted) {
+      return { status: 'CANCELLED', mode, jobId, rrId, query: parsed.query, intent: parsed, candidateIds: [], ids: [], missing: [], topNIds: [], card: null, externalLookup, notices: [...notices, '检索已取消，未推进 SUCCEEDED'], error: '已取消' }
+    }
+    const message = error instanceof Error ? error.message : String(error)
+    if (mode !== 'draft') await appendEvent('fact-search', { stage: 'error', query: parsed.query, intent: parsed }, { status: 'FAILED', error: message })
+    return { status: 'FAILED', mode, jobId, rrId, query: parsed.query, intent: parsed, candidateIds: [], ids: [], missing: [], topNIds: [], card: null, externalLookup, notices: [...notices], error: message + (recordError ? '；记录写入失败：' + recordError : '') }
+  }
+}
+
+/* ── A0402 类案检索编排（台账/评分/扩量/卡片交付）────────────────────────── */
+
+const CASE_FILTER_KEYS = ['court_level', 'province', 'year', 'document_type']
+const CASE_RECALL_TOOLS = ['conceptSearch', 'searchMilvus']
+const CASE_TOOL_NAMES = ['countPhrase', 'conceptSearch', 'searchMilvus', 'expandTerms', 'evaluateCases', 'getCaseDetails', 'saveResults']
+
+function caseHitId(hit) {
+  for (const key of ['case_id', 'caseId', 'docId', 'documentId', 'id']) {
+    if (typeof hit?.[key] === 'string' && hit[key].trim() !== '') return hit[key]
+  }
+  return ''
+}
+
+function caseConstraintCheck(candidate, filters, row) {
+  for (const key of CASE_FILTER_KEYS) {
+    const wanted = filters?.[key]
+    if (wanted === undefined || wanted === null || wanted === '' || (Array.isArray(wanted) && wanted.length === 0)) continue
+    const actual = candidate?.meta?.[key] ?? candidate?.meta?.[key === 'document_type' ? 'documentType' : key] ?? row?.[key] ?? null
+    if (actual === undefined || actual === null || actual === '') return { unknown: true, reason: `constraint_${key}_unverified` }
+    const allowed = (Array.isArray(wanted) ? wanted : [wanted]).map(String)
+    if (!allowed.includes(String(actual))) return { ok: false, reason: `constraint_${key}_mismatch` }
+  }
+  return { ok: true }
+}
+
+/**
+ * A0402 类案检索编排：冻结原始问题/过滤/目标数量与≥2 条独立表达路径；候选按
+ * 真实文书 ID 去重（同案号不同文书分开）；评分按返回 case_id 关联、ID 错配隔离；
+ * 累计批次台账写 research-record（candidates/final/saved 三视图）；扩量独立预算
+ * （默认源 30/目标 30/上限 50/额外 8 次调用可调）；未评分/无正文不得当合格；
+ * 停止原因明确；取消保留已评分候选；保存结果按实际响应核对。
+ */
+export async function runCaseRetrievalStage(query, options = {}) {
+  const frozenQuery = typeof query === 'string' ? query : String(query ?? '')
+  const budgetOption = options.budget
+  const budgetObject = budgetOption && typeof budgetOption === 'object' ? budgetOption : {}
+  const pickInt = (...values) => {
+    for (const value of values) {
+      if (value === null || value === undefined || value === '') continue
+      const number = Number(value)
+      if (Number.isSafeInteger(number) && number >= 0) return number
+    }
+    return null
+  }
+  const targetCount = pickInt(options.targetCount, budgetObject.targetCount, budgetObject.target, 30)
+  const maxLimit = Math.max(targetCount, pickInt(options.maxLimit, budgetObject.maxLimit, budgetObject.limit, 50))
+  const expandBudget = pickInt(typeof budgetOption === 'number' ? budgetOption : null, budgetObject.expandCalls, budgetObject.calls, options.expandCalls, options.expandBudget, 8)
+  const sourceSize = Math.max(1, pickInt(options.sourceSize, budgetObject.sourceSize, budgetObject.source, 30))
+  const featuredCount = Math.max(1, pickInt(options.featuredCount, 5))
+  const evaluateBatchSize = Math.max(1, pickInt(options.evaluateBatchSize, 20))
+  const maxChars = pickInt(options.maxChars, 6000)
+  const frozenFilters = options.filters && typeof options.filters === 'object' && !Array.isArray(options.filters) ? JSON.parse(JSON.stringify(options.filters)) : {}
+  const tools = options.tools && typeof options.tools === 'object' ? options.tools : {}
+  const store = options.store ?? options.recordStore ?? null
+  const caseId = typeof options.caseId === 'string' ? options.caseId : ''
+  const signal = options.signal
+  const pageSize = Math.max(1, pickInt(options.pageSize, options.deliveryPageSize, 10))
+  let jobId = options.jobId ?? null
+  let rrId = options.recordId ?? options.rrId ?? null
+  const recordErrors = []
+  const notices = []
+  const channels = {}
+  const toolSummaries = []
+  for (const name of CASE_TOOL_NAMES) channels[name] = typeof tools[name] === 'function' ? 'available' : 'unavailable'
+  if (channels.countPhrase === 'unavailable') notices.push('countPhrase 通道不可用：未用返回条数冒充匹配总数')
+  if (channels.searchMilvus === 'unavailable') notices.push('searchMilvus 通道不可用：语义召回未执行')
+  if (channels.conceptSearch === 'unavailable') notices.push('conceptSearch 通道不可用：关键词召回未执行')
+  if (channels.evaluateCases === 'unavailable') notices.push('evaluateCases 通道不可用：候选保持未评分的待核状态')
+  if (channels.saveResults === 'unavailable') notices.push('saveResults 通道不可用：合格结果未入库')
+  if (channels.expandTerms === 'unavailable') notices.push('expandTerms 通道不可用：未做术语扩展')
+
+  const paths = Array.isArray(options.paths) && options.paths.length >= 2
+    ? options.paths.map((path, index) => ({
+      name: String(path?.name ?? `path-${index + 1}`),
+      kind: path?.kind === 'semantic' ? 'semantic' : 'keyword',
+      query: String(path?.query ?? frozenQuery),
+      ...(path?.must ? { must: path.must.map(String) } : {}),
+      ...(path?.should ? { should: path.should.map(String) } : {}),
+      ...(path?.size ? { size: Number(path.size) } : {}),
+    }))
+    : [
+      { name: 'literal', kind: 'keyword', query: frozenQuery, must: [frozenQuery], size: sourceSize },
+      { name: 'semantic', kind: 'semantic', query: frozenQuery, size: sourceSize },
+      ...(typeof (frozenFilters.alternateQuery ?? frozenFilters.alternate) === 'string' && String(frozenFilters.alternateQuery ?? frozenFilters.alternate).trim() !== ''
+        ? [{ name: 'alternate', kind: 'keyword', query: String(frozenFilters.alternateQuery ?? frozenFilters.alternate).trim(), must: [String(frozenFilters.alternateQuery ?? frozenFilters.alternate).trim()], size: sourceSize }]
+        : []),
+    ]
+
+  const filterArgs = {}
+  for (const key of ['court_level', 'province', 'year', 'judgment_only']) {
+    if (frozenFilters[key] !== undefined) filterArgs[key] = frozenFilters[key]
+  }
+  const candidates = new Map()
+  const order = []
+  const unparsed = []
+  const mismatches = []
+  const callLog = []
+  const batches = []
+  const unavailable = new Set()
+  let callSeq = 0
+  let extraCalls = 0
+  let round = 1
+  let roundSeq = 0
+
+  const aborted = () => signal?.aborted === true
+  const cancelError = () => Object.assign(new Error('类案检索已取消'), { cancelled: true })
+  const checkAbort = () => { if (aborted()) throw cancelError() }
+
+  const invoke = async (name, args, { phase = 'initial', pathName = '' } = {}) => {
+    checkAbort()
+    const tool = tools[name]
+    if (typeof tool !== 'function') {
+      unavailable.add(name)
+      return { ok: false, unavailable: true, callId: null, result: null, error: `通道不可用：${name} 未接入` }
+    }
+    const callId = `case-retrieval-${++callSeq}`
+    const extra = phase === 'expansion'
+    if (extra) extraCalls += 1
+    try {
+      const result = await tool(args, { signal })
+      checkAbort()
+      const ok = !(result && result.ok === false) && !(result && typeof result.error === 'string' && result.error !== '')
+      callLog.push({ callId, name, phase, round, path: pathName, args: JSON.parse(JSON.stringify(args)), ok, result })
+      return { ok, unavailable: false, callId, result, error: ok ? null : String(result?.error ?? 'tool_error') }
+    } catch (error) {
+      if (error?.cancelled || aborted()) throw cancelError()
+      const message = error instanceof Error ? error.message : String(error)
+      callLog.push({ callId, name, phase, round, path: pathName, args: JSON.parse(JSON.stringify(args)), ok: false, error: message })
+      return { ok: false, unavailable: false, callId, result: null, error: message }
+    }
+  }
+
+  const metaOfHit = (hit) => ({
+    caseNo: String(hit?.case_code ?? hit?.caseNo ?? hit?.case_number ?? hit?.caseCode ?? ''),
+    title: String(hit?.case_name ?? hit?.title ?? hit?.name ?? ''),
+    court_level: hit?.court_level ?? hit?.courtLevel ?? null,
+    province: hit?.province ?? null,
+    year: hit?.year != null ? String(hit.year) : null,
+    document_type: hit?.document_type ?? hit?.documentType ?? null,
+    overview: hit?.overview ?? hit?.overview_snippet ?? '',
+    raw: hit,
+  })
+
+  const addCandidate = (id, hit, callId, pathName) => {
+    const existing = candidates.get(id)
+    if (existing) {
+      if (callId && !existing.sourceCalls.includes(callId)) existing.sourceCalls.push(callId)
+      if (pathName && !existing.recallPaths.includes(pathName)) existing.recallPaths.push(pathName)
+      const meta = metaOfHit(hit)
+      for (const key of Object.keys(meta)) {
+        if ((existing.meta[key] === null || existing.meta[key] === undefined || existing.meta[key] === '') && meta[key] !== null && meta[key] !== undefined && meta[key] !== '') existing.meta[key] = meta[key]
+      }
+      return false
+    }
+    const meta = metaOfHit(hit)
+    const candidate = {
+      id, seq: order.length + 1, caseNo: meta.caseNo, title: meta.title, meta,
+      status: 'pending', pendingReason: 'unscored', reason: '未评分',
+      featured: false, included: false, includedReason: null,
+      sourceCalls: callId ? [callId] : [], recallPaths: pathName ? [pathName] : [],
+      scoreCallId: null, evaluation: null, history: [],
+    }
+    candidates.set(id, candidate)
+    order.push(id)
+    return true
+  }
+
+  const ingestRecall = (pathDef, response) => {
+    if (!response?.ok || !response.result) return []
+    const result = response.result
+    const added = []
+    if (pathDef.kind === 'semantic') {
+      const ids = Array.isArray(result.case_ids) ? result.case_ids.map(String).filter(Boolean) : []
+      const samples = Array.isArray(result.sample) ? result.sample : []
+      for (const id of ids) {
+        const sample = samples.find((row) => caseHitId(row) === id) ?? {}
+        if (addCandidate(id, sample, response.callId, pathDef.name)) added.push(id)
+      }
+      if (ids.length === 0 && Array.isArray(result.hits)) {
+        for (const hit of result.hits) {
+          const id = caseHitId(hit)
+          if (!id) { unparsed.push({ input_id: hit?.input_id ?? null, callId: response.callId, note: '召回结果无可用文书 ID' }); continue }
+          if (addCandidate(id, hit, response.callId, pathDef.name)) added.push(id)
+        }
+      }
+      // 诊断：total 是工具值，不拿返回 len 冒充总数
+      toolSummaries.push({ callId: response.callId, tool: 'searchMilvus', reportedTotal: result.total ?? null, returnedIds: ids.length, totalSemantics: 'tool_reported' })
+    } else {
+      const hits = Array.isArray(result.hits) ? result.hits : Array.isArray(result.items) ? result.items : []
+      for (const hit of hits) {
+        const id = caseHitId(hit)
+        if (!id) { unparsed.push({ input_id: hit?.input_id ?? hit?.case_code ?? null, callId: response.callId, note: '召回结果无可用文书 ID' }); continue }
+        if (addCandidate(id, hit, response.callId, pathDef.name)) added.push(id)
+      }
+      toolSummaries.push({ callId: response.callId, tool: 'conceptSearch', reportedTotal: typeof result.total === 'number' ? result.total : null, returnedIds: hits.length, totalSemantics: 'returned_page_length' })
+    }
+    return added
+  }
+
+  const applyEvaluations = (response, batchIds, currentRound) => {
+    if (!response?.ok || !response.result) {
+      for (const id of batchIds) {
+        const candidate = candidates.get(id)
+        if (candidate && !candidate.evaluation) {
+          candidate.history.push({ round: currentRound, from: candidate.status, to: 'pending', reason: `evaluate_failed:${response?.error ?? 'unavailable'}` })
+          candidate.pendingReason = 'evaluate_failed'
+        }
+      }
+      return 0
+    }
+    const result = response.result
+    const rows = Array.isArray(result.evaluations) ? result.evaluations : Array.isArray(result) ? result : []
+    let newlyAccepted = 0
+    const batchSet = new Set(batchIds)
+    const handled = new Set()
+    for (const row of rows) {
+      const inputId = row?.input_id === undefined || row?.input_id === null ? '' : String(row.input_id)
+      const returnedId = row?.case_id === undefined || row?.case_id === null ? '' : String(row.case_id)
+      if (!returnedId) {
+        if (inputId && candidates.has(inputId)) {
+          const candidate = candidates.get(inputId)
+          if (!handled.has(inputId) && !candidate.evaluated) {
+            handled.add(inputId)
+            candidate.history.push({ round: currentRound, from: candidate.status, to: 'pending', reason: 'case_id_missing' })
+            candidate.status = 'pending'
+            candidate.pendingReason = 'case_id_missing'
+            candidate.reason = '评分返回未解析出文书 ID，保持待核'
+          }
+        } else if (inputId) {
+          mismatches.push({ inputId, returnedId: '', caseCode: row?.case_code ?? '', callId: response.callId, round: currentRound })
+        }
+        continue
+      }
+      if (inputId && returnedId && inputId !== returnedId) {
+        mismatches.push({ inputId, returnedId, caseCode: row?.case_code ?? '', callId: response.callId, round: currentRound })
+        const candidate = candidates.get(inputId)
+        if (candidate) {
+          handled.add(inputId)
+          candidate.history.push({ round: currentRound, from: candidate.status, to: 'pending', reason: `id_mismatch:${inputId}!=${returnedId}` })
+          candidate.status = 'pending'
+          candidate.pendingReason = 'id_mismatch'
+          candidate.reason = '评分返回 ID 错配，隔离核实'
+          candidate.mismatch = { inputId, returnedId, callId: response.callId }
+        }
+        continue
+      }
+      let targetId = returnedId || inputId
+      if (targetId && !batchSet.has(targetId) && candidates.has(targetId) && inputId && inputId !== targetId) {
+        // 不在本批却匹配全局候选：仍按 ID 错配隔离，不按位置猜
+        mismatches.push({ inputId, returnedId, caseCode: row?.case_code ?? '', callId: response.callId, round: currentRound })
+        continue
+      }
+      if (!targetId || !candidates.has(targetId)) continue
+      const candidate = candidates.get(targetId)
+      if (handled.has(targetId)) continue
+      handled.add(targetId)
+      const score = row?.score
+      const hasScore = score !== undefined && score !== null && Number.isFinite(Number(score))
+      const contentExplicitFalse = row?.has_content === false || row?.content_available === false || row?.no_content === true || row?.use_content === false
+        || (Object.hasOwn(row ?? {}, 'content') && !String(row.content ?? '').trim())
+      const constraint = caseConstraintCheck(candidate, frozenFilters, row)
+      const numericScore = hasScore ? Number(score) : null
+      let nextStatus
+      let nextReason
+      if (!hasScore) { nextStatus = 'pending'; nextReason = 'unscored' }
+      else if (contentExplicitFalse) { nextStatus = 'pending'; nextReason = 'no_content' }
+      else if (constraint.unknown) { nextStatus = 'pending'; nextReason = constraint.reason }
+      else if (constraint.ok === false) { nextStatus = 'rejected'; nextReason = constraint.reason || 'constraint_mismatch' }
+      else if (numericScore < 3) { nextStatus = 'rejected'; nextReason = 'low_score' }
+      else { nextStatus = 'accepted'; nextReason = numericScore >= 4 ? 'high_score' : 'qualified' }
+      const previousStatus = candidate.status
+      if (candidate.evaluation) candidate.previousEvaluations = [...(candidate.previousEvaluations ?? []), candidate.evaluation]
+      candidate.evaluation = {
+        score: numericScore, relevance: row?.relevance ?? null, reason: row?.reason ?? '', dims: row?.dims ?? null,
+        gap: row?.gap ?? null, sections: row?.sections ?? null, caseNo: row?.case_code ?? candidate.meta.caseNo ?? '',
+        callId: response.callId, hasContent: !contentExplicitFalse, round: currentRound,
+      }
+      candidate.scoreCallId = response.callId
+      candidate.evaluated = true
+      candidate.lastEvaluatedRound = currentRound
+      candidate.status = nextStatus
+      candidate.pendingReason = nextStatus === 'pending' ? nextReason : null
+      candidate.reason = nextReason
+      if (previousStatus !== nextStatus || candidate.history.length === 0) {
+        candidate.history.push({ round: currentRound, from: previousStatus, to: nextStatus, reason: nextReason, score: numericScore })
+      } else {
+        candidate.history.push({ round: currentRound, from: previousStatus, to: nextStatus, reason: nextReason, score: numericScore, refreshed: true })
+      }
+      if (nextStatus === 'accepted') newlyAccepted += 1
+    }
+    for (const id of batchIds) {
+      const candidate = candidates.get(id)
+      if (!candidate || handled.has(id) || candidate.evaluated) continue
+      candidate.pendingReason = 'evaluation_missing'
+      candidate.reason = '评分返回缺失，保持待核'
+      candidate.history.push({ round: currentRound, from: candidate.status, to: 'pending', reason: 'evaluation_missing' })
+    }
+    if (result.summary && typeof result.summary === 'object') {
+      toolSummaries.push({ callId: response.callId, tool: 'evaluateCases', highCount: result.summary.high_count ?? null, totalEvaluated: result.summary.total_evaluated ?? null })
+    }
+    return newlyAccepted
+  }
+
+  const evaluateIds = async (ids, { phase, currentRound }) => {
+    let accepted = 0
+    let stopForBudget = false
+    for (const chunk of factChunk(ids, evaluateBatchSize)) {
+      if (phase === 'expansion' && extraCalls >= expandBudget) { stopForBudget = true; break }
+      const response = await invoke('evaluateCases', { query: frozenQuery, case_ids: chunk, use_content: true, max_chars: maxChars }, { phase, round: currentRound })
+      if (response.unavailable) {
+        for (const id of chunk) { const c = candidates.get(id); if (c && !c.evaluated) c.pendingReason = 'evaluation_unavailable' }
+        break
+      }
+      accepted += applyEvaluations(response, chunk, currentRound)
+    }
+    return { accepted, stopForBudget }
+  }
+
+  const acceptedList = () => order.map((id) => candidates.get(id)).filter((candidate) => candidate?.status === 'accepted')
+  const appendEvent = async (stage, input, output) => {
+    if (!store && typeof options.appendResearchEvent !== 'function') return null
+    if (store && !rrId) rrId = store.createResearchRecord(frozenQuery, caseId).id
+    try {
+      const event = { tool: 'case-retrieval', input: { stage, ...input }, output }
+      const eventId = store ? store.appendResearchEvent(rrId, event) : options.appendResearchEvent(rrId, event)
+      return eventId
+    } catch (error) {
+      recordErrors.push(`${stage}:${error instanceof Error ? error.message : String(error)}`)
+      return null
+    }
+  }
+
+  let stopReason = null
+  let cancelled = false
+  let countDiagnostic = { tool: 'countPhrase', status: 'unavailable', count: null }
+  if (!jobId) jobId = options.recordId ?? options.rrId ?? null
+  try {
+    // ② 数据存在性诊断（count 优先；缺失/失败如实记不可用，不用 len 冒总数）
+    if (typeof tools.countPhrase === 'function') {
+      const countRes = await invoke('countPhrase', { phrase: frozenQuery, field: 'content' }, { phase: 'initial' })
+      countDiagnostic = countRes.ok
+        ? { tool: 'countPhrase', status: 'ok', count: typeof countRes.result?.count === 'number' ? countRes.result.count : null, callId: countRes.callId, raw: countRes.result }
+        : { tool: 'countPhrase', status: 'failed', count: null, callId: countRes.callId ?? null, error: countRes.error }
+      if (countDiagnostic.count === null) countDiagnostic.note = '工具未返回 count：不以外观 len 冒充总数'
+    }
+
+    // ③ 首轮：≥2 独立表达路径召回
+    const initialRecall = []
+    for (const pathDef of paths) {
+      checkAbort()
+      let response
+      if (pathDef.kind === 'semantic') {
+        response = await invoke('searchMilvus', {
+          query: pathDef.query, top_k: pathDef.size ?? sourceSize, use_rerank: false, threshold: 0.0, return_scores: true, ...filterArgs,
+        }, { phase: 'initial', pathName: pathDef.name })
+      } else {
+        response = await invoke('conceptSearch', {
+          must: pathDef.must ?? [pathDef.query], ...(pathDef.should ? { should: pathDef.should } : {}), ...filterArgs, size: pathDef.size ?? sourceSize,
+        }, { phase: 'initial', pathName: pathDef.name })
+      }
+      const added = ingestRecall(pathDef, response)
+      initialRecall.push({ path: pathDef.name, kind: pathDef.kind, callId: response.callId ?? null, added: added.length, ok: response.ok, unavailable: response.unavailable === true })
+    }
+    const initialIds = order.filter((id) => candidates.get(id) && !candidates.get(id).evaluated)
+    const initialEval = await evaluateIds(initialIds, { phase: 'initial', currentRound: 1 })
+    batches.push({
+      round: 1, initial: true, paths: initialRecall,
+      added: initialIds.length, evaluated: initialIds.length, newAccepted: initialEval.accepted,
+    })
+
+    const canExpand = typeof tools.conceptSearch === 'function' || typeof tools.searchMilvus === 'function'
+    if (order.length === 0) {
+      stopReason = canExpand ? 'no_candidates' : 'no_channel'
+    } else if (acceptedList().length >= targetCount) {
+      stopReason = 'target_reached'
+    } else if (acceptedList().length >= maxLimit) {
+      stopReason = 'limit_reached'
+    } else if (!canExpand) {
+      stopReason = 'no_channel'
+    }
+
+    // ④ 扩量：独立预算内同口径扩容/语义补漏，连续两批无新增合格则停
+    const literalPath = paths.find((pathDef) => pathDef.kind === 'keyword') ?? paths[0]
+    const alternatePath = paths.find((pathDef) => pathDef.name === 'alternate')
+    const strategies = []
+    if (typeof tools.conceptSearch === 'function') strategies.push({ name: 'concept-expand', kind: 'keyword' })
+    if (typeof tools.searchMilvus === 'function') strategies.push({ name: 'semantic-expand', kind: 'semantic' })
+    if (alternatePath && typeof tools.conceptSearch === 'function') strategies.push({ name: 'alternate-expand', kind: 'keyword' })
+    let strategyIdx = 0
+    let noNewStreak = 0
+    round = 1
+    while (!stopReason) {
+      checkAbort()
+      if (extraCalls >= expandBudget) { stopReason = 'budget_exhausted'; break }
+      if (strategies.length === 0) { stopReason = 'no_channel'; break }
+      const strategy = strategies[strategyIdx % strategies.length]
+      strategyIdx += 1
+      round += 1
+      roundSeq = round
+      const grow = strategyIdx
+      const callStart = extraCalls
+      const callIndexStart = callLog.length
+      let pathDef
+      let response
+      if (strategy.name === 'semantic-expand') {
+        const semanticQuery = alternatePath?.query ?? frozenQuery
+        pathDef = { name: strategy.name, kind: 'semantic', query: semanticQuery }
+        response = await invoke('searchMilvus', {
+          query: semanticQuery, top_k: Math.min(200, sourceSize * grow), use_rerank: false, threshold: 0.0, return_scores: true, ...filterArgs,
+        }, { phase: 'expansion', pathName: strategy.name })
+      } else if (strategy.name === 'alternate-expand') {
+        pathDef = { name: strategy.name, kind: 'keyword', query: alternatePath.query, must: alternatePath.must ?? [alternatePath.query] }
+        response = await invoke('conceptSearch', {
+          must: pathDef.must, ...filterArgs, size: Math.min(200, sourceSize * grow),
+        }, { phase: 'expansion', pathName: strategy.name })
+      } else {
+        pathDef = { name: strategy.name, kind: 'keyword', query: literalPath.query, must: literalPath.must ?? [literalPath.query] }
+        response = await invoke('conceptSearch', {
+          must: pathDef.must, ...filterArgs, size: Math.min(200, sourceSize * grow),
+        }, { phase: 'expansion', pathName: strategy.name })
+      }
+      const addedIds = ingestRecall(pathDef, response)
+      let acceptedNew = 0
+      let evaluated = 0
+      if (addedIds.length > 0) {
+        let budgetHit = false
+        for (const chunk of factChunk(addedIds, evaluateBatchSize)) {
+          if (extraCalls >= expandBudget) { budgetHit = true; break }
+          const evalRes = await invoke('evaluateCases', { query: frozenQuery, case_ids: chunk, use_content: true, max_chars: maxChars }, { phase: 'expansion', round })
+          evaluated += chunk.length
+          if (!evalRes.unavailable) acceptedNew += applyEvaluations(evalRes, chunk, round)
+        }
+        if (budgetHit) notices.push(`第 ${round} 轮扩量预算用尽：新增候选中未评分部分保持待核`)
+      }
+      if (acceptedNew > 0) noNewStreak = 0
+      else noNewStreak += 1
+      batches.push({
+        round, strategy: strategy.name, callIds: callLog.slice(callIndexStart).map((row) => row.callId),
+        extraCallsUsed: extraCalls - callStart, added: addedIds.length, evaluated, newAccepted: acceptedNew,
+      })
+      if (acceptedList().length >= targetCount) stopReason = 'target_reached'
+      else if (acceptedList().length >= maxLimit) stopReason = 'limit_reached'
+      else if (noNewStreak >= 2) stopReason = 'no_new_after_two_batches'
+      else if (extraCalls >= expandBudget) stopReason = 'budget_exhausted'
+    }
+  } catch (error) {
+    if (error?.cancelled || aborted()) {
+      cancelled = true
+      stopReason = 'cancelled'
+      notices.push('扩量预算中取消：保留已评分候选与台账，不假装已完成保存')
+    } else {
+      stopReason = 'failed'
+      notices.push('类案检索编排失败：' + (error instanceof Error ? error.message : String(error)))
+    }
+  }
+
+  // ⑤ 汇总台账、精选与最终清单
+  const ledger = order.map((id) => candidates.get(id))
+  const acceptedAll = ledger.filter((candidate) => candidate.status === 'accepted')
+  const rejectedAll = ledger.filter((candidate) => candidate.status === 'rejected')
+  const pendingAll = ledger.filter((candidate) => candidate.status === 'pending')
+  const orderedAccepted = [...acceptedAll].sort((left, right) => (right.evaluation?.score ?? -Infinity) - (left.evaluation?.score ?? -Infinity) || left.seq - right.seq)
+  const highCount = acceptedAll.filter((candidate) => (candidate.evaluation?.score ?? 0) >= 4).length
+  let featured
+  let highCountWarning = null
+  if (highCount === 0) {
+    featured = []
+    highCountWarning = 'high_count=0：不硬凑精选弱例，精选列表为空（合格项仍按入库线保留）'
+  } else {
+    featured = orderedAccepted.slice(0, featuredCount)
+  }
+  const featuredIds = featured.map((candidate) => candidate.id)
+  const featuredSet = new Set(featuredIds)
+  for (const candidate of ledger) candidate.featured = featuredSet.has(candidate.id)
+  const plannedAll = [...featuredIds, ...orderedAccepted.filter((candidate) => !featuredSet.has(candidate.id)).map((candidate) => candidate.id)]
+  const plannedIds = plannedAll.slice(0, maxLimit)
+  const overflow = plannedAll.slice(maxLimit).map((id) => {
+    const candidate = candidates.get(id)
+    return { id, caseNo: candidate?.caseNo ?? '', reason: 'limit_reached' }
+  })
+  for (const id of plannedIds) { const candidate = candidates.get(id); if (candidate) { candidate.included = true; candidate.includedReason = 'planned' } }
+  for (const row of overflow) { const candidate = candidates.get(row.id); if (candidate) { candidate.included = false; candidate.includedReason = 'limit_reached' } }
+  for (const candidate of ledger) {
+    if (candidate.status !== 'accepted') { candidate.included = false; candidate.includedReason = candidate.status }
+    else if (candidate.included === false && !candidate.includedReason) candidate.includedReason = 'limit_reached'
+  }
+
+  const stats = {
+    reviewed: ledger.length,
+    accepted: acceptedAll.length,
+    qualified: acceptedAll.length,
+    featured: featuredIds.length,
+    qualifiedOther: acceptedAll.length - featuredIds.length,
+    rejected: rejectedAll.length,
+    pending: pendingAll.length,
+    highCount,
+    extraCalls,
+    unparsed: unparsed.length,
+    mismatches: mismatches.length,
+  }
+  const finalView = {
+    query: frozenQuery, filters: frozenFilters, targetCount, maxLimit, expandBudget, sourceSize,
+    featured_case_ids: featuredIds,
+    case_ids: plannedIds,
+    accepted_case_ids: orderedAccepted.map((candidate) => candidate.id),
+    rejected_case_ids: rejectedAll.map((candidate) => candidate.id),
+    pending_case_ids: pendingAll.map((candidate) => candidate.id),
+    overflow,
+    highCount,
+    ...(highCountWarning ? { warning: highCountWarning } : {}),
+    stopReason, stats,
+    rationale: orderedAccepted.map((candidate) => ({
+      id: candidate.id, caseNo: candidate.caseNo, score: candidate.evaluation?.score ?? null,
+      dims: candidate.evaluation?.dims ?? null, gap: candidate.evaluation?.gap ?? null,
+      reason: candidate.evaluation?.reason ?? '', callId: candidate.scoreCallId,
+      featured: featuredSet.has(candidate.id), included: candidate.included,
+    })),
+  }
+  const saved = {
+    called: false, ok: false, reason: null, fetch_id: null, total: null, case_ids: null,
+    top_case_ids: null, missing: [], error: null, reconciled: null, callId: null,
+  }
+  if (plannedIds.length === 0) {
+    saved.reason = cancelled ? 'cancelled' : 'no_qualified'
+  } else if (cancelled) {
+    saved.reason = 'cancelled'
+  } else if (typeof tools.saveResults !== 'function') {
+    saved.reason = 'save_tool_unavailable'
+    saved.error = 'saveResults 通道不可用'
+    channels.saveResults = 'unavailable'
+  } else {
+    const saveRes = await invoke('saveResults', { query: frozenQuery, case_ids: plannedIds }, { phase: 'final' })
+    saved.called = true
+    saved.callId = saveRes.callId
+    if (!saveRes.ok) {
+      saved.ok = false
+      saved.error = saveRes.error
+      saved.reason = 'save_failed'
+      saved.raw = saveRes.result ?? null
+    } else {
+      const response = saveRes.result ?? {}
+      const actualIds = Array.isArray(response.case_ids) ? response.case_ids.map(String) : null
+      const topIds = Array.isArray(response.top_case_ids) ? response.top_case_ids.map(String) : null
+      const missing = Array.isArray(response.missing) ? response.missing.map(String) : []
+      const total = Number.isFinite(Number(response.total)) ? Number(response.total) : null
+      const expected = plannedIds.filter((id) => !missing.includes(id))
+      const extra = actualIds ? actualIds.filter((id) => !plannedIds.includes(id)) : []
+      const omitted = actualIds ? expected.filter((id) => !actualIds.includes(id)) : []
+      const orderMatches = actualIds ? JSON.stringify(actualIds) === JSON.stringify(expected) : null
+      const duplicates = actualIds ? actualIds.filter((id, index) => actualIds.indexOf(id) !== index) : []
+      const totalMatches = actualIds && total !== null ? total === actualIds.length : null
+      const topMatches = actualIds && topIds ? JSON.stringify(topIds) === JSON.stringify(actualIds.slice(0, 5)) : null
+      const mismatchCodes = []
+      if (!actualIds) mismatchCodes.push('full_case_ids_not_returned')
+      if (extra.length) mismatchCodes.push('extra_ids')
+      if (omitted.length) mismatchCodes.push('omitted_ids')
+      if (orderMatches === false) mismatchCodes.push('order_differs')
+      if (duplicates.length) mismatchCodes.push('duplicate_ids')
+      if (totalMatches === false) mismatchCodes.push('total_differs')
+      if (topMatches === false) mismatchCodes.push('top_case_ids_differ')
+      if (missing.length) mismatchCodes.push('missing_ids')
+      saved.ok = true
+      saved.reason = null
+      saved.raw = response
+      saved.fetch_id = typeof response.fetch_id === 'string' ? response.fetch_id : null
+      saved.total = total
+      saved.case_ids = actualIds
+      saved.top_case_ids = topIds
+      saved.missing = missing
+      saved.error = typeof response.error === 'string' ? response.error : null
+      saved.reconciled = {
+        plannedIds, expected, actualIds, topIds, missing, total,
+        savedCount: actualIds ? actualIds.length : total,
+        completeIdsReturned: actualIds !== null,
+        verifiable: actualIds !== null,
+        extra, omitted, orderMatches, duplicates, totalMatches, topMatches,
+        mismatches: mismatchCodes,
+        note: actualIds !== null
+          ? '按返回完整 case_ids 逐 ID 核对计划清单（missing/顺序/额外/遗漏/总数）'
+          : '工具未返回完整 case_ids：只报实际 total 与 top_case_ids，不拿前 5 条推断其余已入库',
+      }
+      if (!saved.fetch_id || saved.error) { saved.ok = false; saved.reason = 'save_failed' }
+      if (saved.missing.length > 0) notices.push(`保存 missing ${saved.missing.length} 条：以返回 total/实际清单为准，不反复建任务凑数`)
+      if (mismatchCodes.length > 0) notices.push('保存响应与计划清单存在差异：' + mismatchCodes.join(','))
+    }
+  }
+  const savedView = {
+    called: saved.called, ok: saved.ok, reason: saved.reason, fetch_id: saved.fetch_id,
+    total: saved.total, case_ids: saved.case_ids, top_case_ids: saved.top_case_ids,
+    missing: saved.missing, error: saved.error, callId: saved.callId, reconciled: saved.reconciled,
+    raw: saved.raw ?? null,
+  }
+
+  // 交付卡片：回真实工具原文/文书 ID + 来源硬约束（P05-W04 未就位时标来源未核）
+  let sourceGuard = { status: 'unavailable', notice: 'A0405 来源硬约束未就位，卡片标注来源未核' }
+  let guardModule = null
+  try { guardModule = await import('../legal/case-source-guard.js') } catch { guardModule = null }
+  const actualSavedIds = saved.reconciled?.actualIds ?? null
+  const cardIds = actualSavedIds ?? plannedIds
+  const featuredItems = []
+  let detailCallId = null
+  if (!cancelled && featuredIds.length > 0 && typeof tools.getCaseDetails === 'function') {
+    const needIds = featuredIds.filter((id) => cardIds.includes(id))
+    if (needIds.length > 0) {
+      const detailRes = await invoke('getCaseDetails', {
+        case_ids: needIds, top_k: needIds.length,
+        fields: ['case_id', 'case_code', 'case_name', 'court_name', 'reason', 'overview', 'content', 'parties', 'casecause'],
+        max_length: 4000,
+      }, { phase: 'final' })
+      detailCallId = detailRes.callId
+      const details = Array.isArray(detailRes.result?.cases) ? detailRes.result.cases : []
+      for (const row of details) {
+        const id = caseHitId(row)
+        if (!id) continue
+        const content = typeof row.content === 'string' ? row.content : ''
+        featuredItems.push({
+          id, caseNo: row.case_code ?? row.caseNo ?? '', court: row.court_name ?? '', courtName: row.court_name ?? '',
+          title: row.case_name ?? '', runReason: row.reason ?? '', overview: row.overview ?? '',
+          fullTextAvailable: content.trim() !== '',
+          originalExcerpt: content.trim() ? [...content.trim()].slice(0, 300).join('') : null,
+          excerptCallId: content.trim() ? detailRes.callId : null,
+        })
+      }
+    }
+  }
+  const detailById = new Map(featuredItems.map((row) => [row.id, row]))
+  const rawCardItems = cardIds.map((id) => {
+    const candidate = candidates.get(id)
+    const detail = detailById.get(id) ?? null
+    const caseNoRaw = detail?.caseNo || candidate?.caseNo || candidate?.evaluation?.caseNo || ''
+    const caseNo = guardModule?.normalizeCaseNo ? guardModule.normalizeCaseNo(caseNoRaw) : caseNoRaw
+    return {
+      docId: id, caseNo, title: detail?.title || candidate?.title || '',
+      score: candidate?.evaluation?.score ?? null, dims: candidate?.evaluation?.dims ?? null,
+      gap: candidate?.evaluation?.gap ?? null, modelReason: candidate?.evaluation?.reason ?? '',
+      reasonIsModelOpinion: true,
+      sourceCallIds: candidate?.sourceCalls ?? [], scoreCallId: candidate?.scoreCallId ?? null,
+      detailCallId: detail?.excerptCallId ?? null,
+      fullTextAvailable: detail ? detail.fullTextAvailable : false,
+      originalExcerpt: detail?.originalExcerpt ?? null,
+      quoted: Boolean(detail?.originalExcerpt),
+      featured: featuredSet.has(id),
+    }
+  })
+  let guardedItems = rawCardItems.map((item) => ({ ...item, sourceVerified: guardModule ? false : null }))
+  if (guardModule && typeof guardModule.collectCaseEvidence === 'function' && typeof guardModule.applyCaseRefsSourceGuard === 'function') {
+    const allowed = new Set(callLog.filter((row) => ['getCaseDetails', 'evaluateCases', 'conceptSearch', 'searchMilvus'].includes(row.name)).map((row) => `retrieval:${row.name}`))
+    const evidence = guardModule.collectCaseEvidence(callLog.map((row) => ({
+      toolId: `retrieval:${row.name}`, callId: row.callId,
+      text: row.result ? JSON.stringify(row.result).slice(0, 60000) : '', truncated: false,
+    })), allowed)
+    const guarded = guardModule.applyCaseRefsSourceGuard({
+      appendix: { caseRefs: { items: rawCardItems.filter((item) => item.caseNo).map((item) => ({ caseNo: item.caseNo, docId: item.docId, callId: item.scoreCallId ?? item.sourceCallIds[0] ?? null })) } },
+      status: cancelled ? 'cancelled' : 'completed',
+      evidence,
+    })
+    const kept = new Set((guarded.appendix?.caseRefs?.items ?? []).map((row) => row.docId))
+    guardedItems = rawCardItems.map((item) => ({ ...item, sourceVerified: Boolean(item.caseNo) && kept.has(item.docId) }))
+    sourceGuard = {
+      status: 'applied', keptCount: guarded.keptCount, droppedCount: guarded.droppedCount,
+      limitations: guarded.limitations ?? [], unverifiedOnTruncated: guarded.unverifiedOnTruncated ?? 0,
+      note: 'A0405 来源硬约束已应用：案号归一 + 工具账逐案号核对',
+    }
+  }
+  if (!jobId) jobId = rrId ?? randomUUID()
+  const card = {
+    jobId, fetchId: saved.fetch_id, saved: saved.ok, total: saved.total,
+    ids: actualSavedIds ?? [], plannedIds, missing: saved.missing,
+    topCaseIds: saved.top_case_ids, featuredIds, stored: actualSavedIds ? actualSavedIds.length : null,
+    items: guardedItems, sourceGuard,
+    ...(cancelled ? { cancelled: true } : {}),
+  }
+
+  // 三阶段视图写研究记录 + 交付卡片分页
+  if (!cancelled || store || typeof options.appendResearchEvent === 'function') {
+    const ledgerView = ledger.map((candidate) => ({
+      id: candidate.id, caseNo: candidate.caseNo, title: candidate.title,
+      status: candidate.status, pendingReason: candidate.pendingReason, reason: candidate.reason,
+      score: candidate.evaluation?.score ?? null, reasonText: candidate.evaluation?.reason ?? '',
+      dims: candidate.evaluation?.dims ?? null, gap: candidate.evaluation?.gap ?? null,
+      sections: candidate.evaluation?.sections ?? null, hasContent: candidate.evaluation?.hasContent ?? null,
+      sourceCalls: candidate.sourceCalls, scoreCallId: candidate.scoreCallId,
+      recallPaths: candidate.recallPaths, featured: candidate.featured,
+      included: candidate.included, includedReason: candidate.includedReason,
+      history: candidate.history, mismatch: candidate.mismatch ?? null,
+      ...(candidate.previousEvaluations ? { previousEvaluations: candidate.previousEvaluations } : {}),
+    }))
+    await appendEvent('candidates', {
+      query: frozenQuery, filters: frozenFilters, targetCount, maxLimit, expandBudget, sourceSize,
+      paths, batches,
+    }, { candidates: ledgerView, unparsed, mismatches, calls: callLog.map((row) => ({ callId: row.callId, name: row.name, phase: row.phase, round: row.round, ok: row.ok })), channels, diagnostics: { countPhrase: countDiagnostic, summaries: toolSummaries } })
+    await appendEvent('final', { query: frozenQuery, filters: frozenFilters, stopReason }, finalView)
+    await appendEvent('saved', { query: frozenQuery, filters: frozenFilters, stopReason }, savedView)
+    if (store && typeof store.saveDeliveryCardPage === 'function' && !cancelled && saved.called && saved.ok) {
+      const ids = actualSavedIds ?? plannedIds
+      const pages = factChunk(ids, pageSize)
+      try {
+        for (let index = 0; index < pages.length; index++) {
+          await store.saveDeliveryCardPage(jobId, {
+            ids, missing: saved.missing, order: plannedIds, page: index + 1, pageSize,
+            topN: featuredIds.length, total: saved.total ?? ids.length,
+            truncated: Boolean(saved.reconciled && !saved.reconciled.verifiable),
+            bodyRefs: Object.fromEntries(guardedItems.map((item) => [item.docId, {
+              caseNo: item.caseNo, score: item.score, callId: item.scoreCallId, detailCallId: item.detailCallId,
+              fullTextAvailable: item.fullTextAvailable,
+            }])),
+          })
+        }
+      } catch (error) {
+        recordErrors.push('card:' + (error instanceof Error ? error.message : String(error)))
+      }
+    }
+  }
+  const status = cancelled ? 'cancelled'
+    : stopReason === 'failed' || stopReason === 'no_channel' ? 'failed'
+      : recordErrors.length > 0 || (saved.called && !saved.ok) || (plannedIds.length > 0 && !saved.called) ? 'partial'
+        : 'completed'
+  if (recordErrors.length > 0) notices.push('研究记录/卡片写入失败：' + recordErrors.join('；'))
+  return {
+    status, jobId, rrId, query: frozenQuery, filters: frozenFilters,
+    targetCount, maxLimit, expandBudget, sourceSize, featuredCount,
+    paths, batches, stopReason, stats,
+    channels, diagnostics: { countPhrase: countDiagnostic, summaries: toolSummaries },
+    calls: callLog, extraCalls, unparsed, mismatches,
+    candidates: ledger, final: finalView, saved: savedView, card,
+    notices, recordErrors,
+  }
+}

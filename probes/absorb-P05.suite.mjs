@@ -8107,3 +8107,851 @@ section('P05-W50', '法源快照核验、来源绑定资产与法规 feed 增量
   }
   console.log('P05-W50 断言通过');
 });
+
+section('P05-W17', '检索交付链：法条四步交付、类案检索编排、案内材料全文覆盖度、法条检索意图门', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { mkdtempSync, mkdirSync, writeFileSync, readFileSync, unlinkSync, rmSync, existsSync } = await import('node:fs')
+  const { join, resolve, dirname } = await import('node:path')
+  const { fileURLToPath } = await import('node:url')
+  const { DatabaseSync } = await import('node:sqlite')
+  const { createRequire } = await import('node:module')
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+  const nativeFetch = globalThis.fetch
+  globalThis.fetch = async (url, options) => {
+    if (!/^http:\/\/127\.0\.0\.1(?::\d+)?\//.test(String(url))) throw new Error('probe blocks external network')
+    return nativeFetch(url, options)
+  }
+  const tempRoot = process.env.TEMP || process.env.TMP || '<home>//Downloads/Programs/juscite-tests-81c84f64'
+  const temps = []
+  const makeTemp = (tag) => { const dir = mkdtempSync(join(tempRoot, 'P05-W17-' + tag + '-')); temps.push(dir); return dir }
+  const research = await import('../plugins/dsh-engine/workspace/research.js')
+  const recordMod = await import('../plugins/dsh-engine/workspace/research-record.js')
+  const sessionsMod = await import('../plugins/dsh-engine/workspace/sessions.js')
+  const reviewContext = await import('../plugins/dsh-engine/workspace/review-context.js')
+  const knowledgeMaterials = await import('../plugins/dsh-engine/knowledge/materials.mjs')
+  const builtClient = readFileSync(join(repo, 'plugins/dsh-engine/workspace/client/index.js'), 'utf8')
+  const evidence = []
+  const oldCasesDb = process.env.JUSCITE_CASES_DB
+
+  try {
+    // ═══════ A. research-record 交付卡片分页：同 jobId 原子保存 + 重启顺序稳定 + 并发互斥 ═══════
+    {
+      const work = makeTemp('card')
+      const dataDir = join(work, 'runtime')
+      const store = recordMod.createResearchRecordStore({ dataDir })
+      await assert.rejects(() => store.saveDeliveryCardPage('../bad', { ids: ['a'] }), /交付卡片任务标识无效/, '非法 jobId 拒绝')
+      await assert.rejects(() => store.saveDeliveryCardPage('job-1', { ids: 'a' }), /交付卡片 ids 无效/, 'ids 非数组拒绝')
+      await assert.rejects(() => store.saveDeliveryCardPage('job-1', { ids: ['a'], page: 0 }), /交付卡片页码无效/, 'page<1 拒绝')
+      const payload = (page) => ({
+        ids: ['id-a', 'id-b', 'id-c'], missing: ['id-x'], order: ['id-a', 'id-b', 'id-c', 'id-x'], page, pageSize: 2, topN: 1,
+        bodyRefs: { 'id-a': { wjbs: 'W1', contentCode: '第一条', revision: 'r1' } },
+      })
+      const saved = await Promise.all([1, 2, 3].map((page) => store.saveDeliveryCardPage('job-atomic', payload(page))))
+      assert.deepEqual(saved.map((row) => row.page), [1, 2, 3], '同 jobId 并发分页保存逐页受理')
+      const merged = store.readDeliveryCardPages('job-atomic')
+      assert.equal(merged.pageCount, 3, '并发分页落盘后 3 页齐全')
+      assert.deepEqual(merged.pages.map((row) => row.page), [1, 2, 3], '分页按 page 升序读回')
+      assert.deepEqual(merged.ids, ['id-a', 'id-b', 'id-c'], '实际落库全序 ID 保持')
+      assert.deepEqual(merged.missing, ['id-x'], 'missing 保持')
+      assert.deepEqual(merged.order, ['id-a', 'id-b', 'id-c', 'id-x'], '全序 order 保持')
+      assert.equal(merged.bodyRefs['id-a'].contentCode, '第一条', '正文版本引用保持')
+      assert.equal(merged.topN, 1, 'topN 分开保存')
+      await store.dispose()
+      const reopened = recordMod.createResearchRecordStore({ dataDir })
+      const afterRestart = reopened.readDeliveryCardPages('job-atomic')
+      assert.deepEqual(afterRestart.ids, merged.ids, '重启后 ID 顺序稳定')
+      assert.deepEqual(afterRestart.order, merged.order, '重启后全序 order 稳定')
+      assert.equal(reopened.readDeliveryCardPage('job-atomic', 2).page, 2, '重启后单页读取稳定')
+      await reopened.dispose()
+      evidence.push('A 交付卡片分页/并发/重启：通过')
+    }
+
+    // ═══════ B. 法条四步交付（A0306）：意图解析/锁定唯一版本/原序子条/未知效力/分页卡片/起草素材/lookup 回退 ═══════
+    const factWork = makeTemp('fact')
+    const factDataDir = join(factWork, 'runtime')
+    const factStore = recordMod.createResearchRecordStore({ dataDir: factDataDir })
+    let factJobSeq = 0
+    {
+      const p1 = research.parseFactSearchIntent('测试管理条例第8条到第10条')
+      assert.equal(p1.lawName, '测试管理条例', '解析法律名')
+      assert.deepEqual(p1.range, { from: '第8条', to: '第10条', fromIndex: 8, toIndex: 10 }, '解析区间 第8条到第10条')
+      const p2 = research.parseFactSearchIntent('测试管理条例第8条是否现行有效')
+      assert.equal(p2.state, null, '询问式「是否现行有效」不作时效过滤')
+      assert.equal(p2.stateQuery, true, '询问式标记 stateQuery')
+      assert.deepEqual(p2.articles, ['第8条'], '询问式仍解析条号')
+      const p3 = research.parseFactSearchIntent('测试管理条例第8条、第9条 现行有效')
+      assert.deepEqual(p3.articles, ['第8条', '第9条'], '解析多条号')
+      assert.equal(p3.state, '有效', '显式时效过滤解析')
+      const p4 = research.parseFactSearchIntent('测试管理条例第8条前后2条')
+      assert.deepEqual(p4.neighbor, { anchor: '第8条', before: 2, after: 2 }, '解析前后 N 条')
+      const p5 = research.parseFactSearchIntent('测试管理条例第8条之一')
+      assert.deepEqual(p5.articles, ['第8条之一'], '解析新增子条条号')
+      assert.notEqual(research.factArticleKey('第八条之一'), research.factArticleKey('第八条'), '子条 contentCode 稳定键与主条不混')
+      assert.equal(research.factArticleKey('第8条之一'), research.factArticleKey('第八条之一'), '子条跨写法同键')
+      const p6 = research.parseFactSearchIntent('测试管理条例第8条 2026-01-01')
+      assert.equal(p6.asOf, '20260101', '解析适用日期 asOf')
+      evidence.push('B1 意图解析：通过')
+
+      const factDocs = {
+        'law-r1': {
+          id: 'law-r1', title: '测试管理条例', documentNumber: '测试令第1号', publicationDate: '20200101', effectiveDate: '20200601',
+          status: 'unknown', statusLabel: '未知',
+          articles: [
+            { articleNo: '第八条', content: '旧版第八条 合成原文' },
+            { articleNo: '第八条之一', content: '旧版第八条之一 新增子条原文' },
+            { articleNo: '第九条', content: '旧版第九条 合成原文' },
+            { articleNo: '第十条', content: '旧版第十条 合成原文' },
+          ],
+        },
+        'law-r2': {
+          id: 'law-r2', title: '测试管理条例', documentNumber: '测试令第2号', publicationDate: '20250101', effectiveDate: '20250601',
+          status: '01', statusLabel: '有效',
+          articles: [
+            { articleNo: '第一条', content: '2025版第一条' },
+            { articleNo: '第八条', content: '2025版第八条 合成原文' },
+            { articleNo: '第八条之一', content: '2025版第八条之一 新增子条原文' },
+            { articleNo: '第九条', content: '2025版第九条 合成原文' },
+            { articleNo: '第十条', content: '2025版第十条 合成原文' },
+            { articleNo: '第十一条', content: '2025版第十一条' },
+          ],
+        },
+      }
+      const factVersionRows = [
+        { id: 'law-r1', title: '测试管理条例', status: 'unknown', documentNumber: '测试令第1号', publicationDate: '20200101', effectiveDate: '20200601' },
+        { id: 'law-r2', title: '测试管理条例', status: '01', documentNumber: '测试令第2号', publicationDate: '20250101', effectiveDate: '20250601' },
+      ]
+      const factSourceCalls = []
+      const factSource = {
+        async search(q, { status = 'all', pageSize = 30 } = {}) {
+          factSourceCalls.push({ q, status, pageSize })
+          let rows = factVersionRows
+          if (status === 'current') rows = rows.filter((row) => row.status === '01')
+          else if (status === 'unknown') rows = rows.filter((row) => row.status === 'unknown')
+          else if (status !== 'all') rows = rows.filter((row) => row.status === status)
+          return { items: rows, total: rows.length }
+        },
+        async getDocument(id, { asOf } = {}) {
+          const doc = factDocs[id]
+          if (!doc) return null
+          const citation = !asOf ? { decision: 'UNKNOWN', code: 'AS_OF_REQUIRED_FAIL_CLOSED' }
+            : doc.status === '01' ? { decision: 'ALLOWED', code: 'CURRENT_IN_FORCE_CITABLE' }
+              : { decision: 'UNKNOWN', code: 'STATUS_UNKNOWN_FAIL_CLOSED' }
+          return { ...doc, citation }
+        },
+      }
+      const rr = factStore.createResearchRecord('测试管理条例第8条到第10条', '')
+      const needsVersion = await research.runFactSearchStage('测试管理条例第8条', { lawSource: factSource, intent: { lawName: '测试管理条例' }, store: factStore, recordId: rr.id })
+      assert.equal(needsVersion.status, 'NEEDS_VERSION', '同名法两版本未锁定时要求先选唯一版本（不跨版拼条）')
+      assert.equal(needsVersion.versions.length, 2, '双版本候选列出')
+      assert.equal(needsVersion.ids.length, 0, '未锁定版本不入库')
+
+      const lockedR1 = await research.runFactSearchStage('测试管理条例第8条', {
+        lawSource: factSource, intent: { lawName: '测试管理条例', version: 'law-r1', articles: ['第8条'] },
+        store: factStore, recordId: rr.id, jobId: 'fact-r1-' + (++factJobSeq),
+      })
+      assert.equal(lockedR1.status, 'SUCCEEDED', '锁定 r1 后交付成功')
+      assert.equal(lockedR1.items.length, 1, '单条命中')
+      assert.equal(lockedR1.items[0].wjbs, 'law-r1', '只在选定版 r1 内取条文')
+      assert.equal(lockedR1.items[0].content, '旧版第八条 合成原文', '保留选定版真实条文原文')
+      assert.equal(lockedR1.items[0].effectivity.state, '未知', '未知效力明确标未知')
+      assert.equal(lockedR1.items[0].effectivity.unknown, true, '未知效力 unknown=true')
+      assert.equal(lockedR1.items[0].effectivity.verified, false, '缺日期不认定现行有效')
+      assert.equal(lockedR1.items[0].effectivity.current, null, '缺日期 current=null 不装现行')
+      assert.match(lockedR1.items[0].effectivity.note, /缺适用日期/, '缺日期说明具名')
+      assert.equal(lockedR1.externalLookup.status, 'unavailable', '未接外部 lookup 如实标注 unavailable')
+      assert.ok(lockedR1.notices.some((line) => line.includes('A0299')), '未接 lookup 具名标注不假调用')
+
+      const lockedR2 = await research.runFactSearchStage('测试管理条例第8条到第10条', {
+        lawSource: factSource, intent: { lawName: '测试管理条例', version: 'law-r2', range: { from: '第8条', to: '第10条' } },
+        store: factStore, recordId: rr.id, jobId: 'fact-r2-' + (++factJobSeq), pageSize: 2,
+      })
+      assert.equal(lockedR2.status, 'SUCCEEDED', '锁定 r2 区间检索成功')
+      assert.deepEqual(lockedR2.items.map((item) => item.contentCode), ['第八条', '第八条之一', '第九条', '第十条'], '只在选定版内保真实原序（新增子条按 contentCode 夹在原序原处）')
+      assert.ok(lockedR2.items.every((item) => item.content.startsWith('2025版')), '条文原文来自选定 r2 版')
+      assert.ok(lockedR2.items[1].id.endsWith('#第八条之一'), '新增子条按稳定 contentCode 定位')
+      assert.ok(lockedR2.items.every((item) => item.id === `${item.wjbs}#${item.contentCode}`), '所有展示条文可回 WJBS/contentCode')
+      assert.equal(lockedR2.card.stored, 4, '卡片已存 4 条')
+      assert.equal(lockedR2.card.pageCount, 2, '卡片按 pageSize=2 分页')
+      assert.equal(lockedR2.intro.length, 4, '正文介绍条数为 topN 与全量交集')
+      const r2AsOf = await research.runFactSearchStage('测试管理条例第8条', {
+        lawSource: factSource, intent: { lawName: '测试管理条例', version: 'law-r2', articles: ['第8条'], asOf: '2026-01-01' },
+      })
+      assert.equal(r2AsOf.items[0].effectivity.verified, true, '带适用日期且闸 ALLOWED 时 verified=true')
+      assert.equal(r2AsOf.items[0].effectivity.current, true, '带日期时点现行可引')
+      assert.equal(r2AsOf.items[0].effectivity.citationDecision, 'ALLOWED', '引用闸决策透出')
+      const autoR2 = await research.runFactSearchStage('测试管理条例第8条', { lawSource: factSource, intent: { lawName: '测试管理条例', state: '有效' } })
+      assert.equal(autoR2.status, 'SUCCEEDED', '显式时效过滤后唯一版本自动锁定')
+      assert.equal(autoR2.items[0].wjbs, 'law-r2', '自动锁定到现行版本 r2')
+      const subArticle = await research.runFactSearchStage('测试管理条例', {
+        lawSource: factSource, intent: { lawName: '测试管理条例', version: 'law-r2', articles: ['第8条之一'] },
+      })
+      assert.equal(subArticle.items.length, 1, '显式请求新增子条命中 1 条')
+      assert.equal(subArticle.items[0].contentCode, '第八条之一', '子条按稳定 contentCode 命中')
+      assert.equal(subArticle.items[0].content, '2025版第八条之一 新增子条原文', '子条正文来自真实字段')
+      const missingArticle = await research.runFactSearchStage('测试管理条例', {
+        lawSource: factSource, intent: { lawName: '测试管理条例', version: 'law-r2', articles: ['第99条'] },
+      })
+      assert.ok(missingArticle.missingDetails.some((row) => row.articleNo === '第99条'), '该版无此条如实记 missing')
+      assert.equal(missingArticle.ids.length, 0, '缺条不入库不补造')
+      evidence.push('B2 锁定唯一版本/原序子条/未知效力/缺日期不装现行：通过')
+
+      // 候选 20 / topN 5 / 实际落库 18 含 2 missing；卡片分页 18、正文介绍 5；重启顺序稳定
+      const fuzzItems = []
+      const fuzzDocs = {}
+      for (let i = 1; i <= 20; i += 1) {
+        const id = `doc-${String(i).padStart(2, '0')}`
+        fuzzItems.push({ id, title: `合成法${i}`, status: 'unknown' })
+        if (i <= 18) {
+          fuzzDocs[id] = {
+            id, title: `合成法${i}`, status: 'unknown', statusLabel: '未知',
+            articles: [{ articleNo: '第一条', content: i === 18 ? '' : `第${i}号合成条文原文` }],
+          }
+        }
+      }
+      const fuzzSource = {
+        async search(q, { pageSize = 20 } = {}) { return { items: fuzzItems.slice(0, pageSize), total: fuzzItems.length } },
+        async getDocument(id) { return fuzzDocs[id] ?? null },
+      }
+      const fuzzRr = factStore.createResearchRecord('合成主题检索', '')
+      const fuzzJob = 'job-fact-card-1'
+      const fuzz = await research.runFactSearchStage('合成主题检索', {
+        lawSource: fuzzSource, intent: { num: 20, topN: 5 }, store: factStore, recordId: fuzzRr.id, jobId: fuzzJob, pageSize: 6,
+      })
+      assert.equal(fuzz.status, 'SUCCEEDED', '候选 20/topN 5 交付成功')
+      assert.equal(fuzz.candidateIds.length, 20, '候选 20 全量存')
+      assert.equal(fuzz.ranked.length, 20, '精排全序 20 存')
+      assert.equal(fuzz.ids.length, 18, '实际落库 18（20 中 2 missing）')
+      assert.equal(fuzz.missing.length, 2, 'missing 2 单列')
+      assert.equal(fuzz.topNIds.length, 5, '正文介绍 topN 5 单列')
+      assert.equal(fuzz.card.stored, 18, '卡片分页显示已存 18（不是 20）')
+      assert.equal(fuzz.card.topN, 5, '卡片正文介绍 5（不是全库）')
+      assert.equal(fuzz.card.candidates, 20, '卡片候选数 20 与已存分开')
+      assert.equal(fuzz.card.pageCount, 3, '18 条按 pageSize=6 分 3 页')
+      assert.equal(fuzz.card.bodyMissing.includes('doc-18'), true, '缺正文单独标 bodyMissing')
+      assert.equal(fuzz.card.unverifiedEffectivity.length, 18, '缺日期时 18 条均标未核效力')
+      assert.equal(fuzz.card.persisted, true, '交付卡片分页已落盘')
+      assert.equal(fuzz.intro.length, 5, '正文介绍条目 5')
+      assert.equal(fuzz.events.length, 3, '检索/排序/入库 3 个事件落 research-record')
+      const fuzzEvents = factStore.listResearchEvents(fuzzRr.id)
+      assert.equal(fuzzEvents.total, 3, '研究记录含 3 条 fact-search 事件')
+      const retrieveEvent = fuzzEvents.items.find((e) => e.tool === 'fact-search' && e.input.stage === 'retrieve')
+      const rankEvent = fuzzEvents.items.find((e) => e.tool === 'fact-search' && e.input.stage === 'rank')
+      const persistEvent = fuzzEvents.items.find((e) => e.tool === 'fact-search' && e.input.stage === 'persist')
+      assert.equal(retrieveEvent.output.candidates.length, 20, '事件分开存候选 20')
+      assert.equal(rankEvent.output.ranked.length, 20, '事件分开存精排全序 20')
+      assert.equal(rankEvent.output.topN.length, 5, '事件分开存 topN 5')
+      assert.equal(persistEvent.output.ids.length, 18, '事件分开存落库实际 ID 18')
+      assert.deepEqual(persistEvent.output.missing, fuzz.missing, '事件分开存 missing 2')
+      assert.equal(persistEvent.output.bodyRefs['doc-01'].wjbs, 'doc-01', '事件存正文版本引用')
+      const fuzzRestartStore = recordMod.createResearchRecordStore({ dataDir: factDataDir })
+      const fuzzPages = fuzzRestartStore.readDeliveryCardPages(fuzzJob)
+      assert.equal(fuzzPages.pageCount, 3, '重启后卡片 3 页仍在')
+      assert.deepEqual(fuzzPages.ids, fuzz.ids, '重启后卡片 ID 顺序稳定')
+      assert.deepEqual(fuzzPages.order, fuzz.ranked, '重启后卡片全序 order 稳定')
+      assert.equal(fuzzPages.topN, 5, '重启后 topN 5 保持')
+      assert.equal(Object.keys(fuzzPages.bodyRefs).length, 18, '重启后正文版本引用保持')
+      await fuzzRestartStore.dispose()
+      evidence.push('B3 候选20/落库18/missing2/topN5/分页/重启稳定：通过')
+
+      // 起草素材：只取原文上下文，不入库不出卡片
+      const draftRr = factStore.createResearchRecord('起草素材', '')
+      const draft = await research.runFactSearchStage('测试管理条例第8条', {
+        lawSource: factSource, intent: { lawName: '测试管理条例', version: 'law-r2', articles: ['第8条'] },
+        mode: 'draft', store: factStore, recordId: draftRr.id, jobId: 'draft-job-1',
+      })
+      assert.equal(draft.status, 'DRAFT_CONTEXT', '起草素材走上下文分支')
+      assert.equal(draft.card, null, '起草素材不出卡片')
+      assert.equal(draft.contexts.length, 1, '起草素材返回原文上下文')
+      assert.equal(draft.contexts[0].content, '2025版第八条 合成原文', '上下文为真实原文')
+      assert.equal(factStore.listResearchEvents(draftRr.id).total, 0, '起草素材不强制写检索事件')
+      assert.equal(factStore.readDeliveryCardPages('draft-job-1').pageCount, 0, '起草素材不落卡片页')
+      evidence.push('B4 起草素材只取原文上下文：通过')
+
+      // 失败：外部 lookup 不可用时回本地 mirror 并具名标注，不假调用
+      const lookupFail = await research.runFactSearchStage('测试管理条例第99条', {
+        lawSource: factSource, intent: { lawName: '测试管理条例', version: 'law-r2', articles: ['第99条'] },
+        lookup: async () => { throw new Error('合成：外部 lookup 断线') },
+      })
+      assert.equal(lookupFail.externalLookup.status, 'failed', '外部 lookup 失败具名 status=failed')
+      assert.match(lookupFail.externalLookup.error, /合成：外部 lookup 断线/, '外部 lookup 错误原文透出')
+      assert.ok(lookupFail.notices.some((line) => line.includes('回本地 mirror')), '回本地 mirror 并具名标注')
+      assert.ok(lookupFail.missingDetails.some((row) => row.articleNo === '第99条'), '本地 mirror 无此条如实 missing')
+      assert.notEqual(lookupFail.status, 'SUCCEEDED', '无结果不推进 SUCCEEDED')
+      const lookupUsed = await research.runFactSearchStage('测试管理条例第99条', {
+        lawSource: factSource, intent: { lawName: '测试管理条例', version: 'law-r2', articles: ['第99条'] },
+        lookup: async () => ({ ok: true, sourceID: 'external-law-source-1', wjbs: 'EXT-WJBS-1', title: '测试管理条例', articles: [{ articleNo: '第99条', content: '外部真实返回的第99条原文' }] }),
+      })
+      assert.equal(lookupUsed.externalLookup.status, 'used', '注入 lookup 有结果时标注 used')
+      assert.equal(lookupUsed.items[0].version.source, 'external-lookup', '外部结果标来源 external-lookup')
+      assert.ok(lookupUsed.items[0].id.startsWith('external-law-source-1#'), '外部条文回真实外部 sourceID')
+      assert.equal(lookupUsed.items[0].content, '外部真实返回的第99条原文', '外部条文正文原样')
+
+      // 工具失败/记录写失败不推进 SUCCEEDED
+      const failingStore = {
+        createResearchRecord: () => ({ id: '11111111-1111-1111-1111-111111111111' }),
+        appendResearchEvent() { throw new Error('合成记录写失败') },
+        saveDeliveryCardPage() { throw new Error('合成卡片写失败') },
+      }
+      const failedWrite = await research.runFactSearchStage('测试管理条例第8条', {
+        lawSource: factSource, intent: { lawName: '测试管理条例', version: 'law-r2', articles: ['第8条'] }, store: failingStore, jobId: 'job-fail-1',
+      })
+      assert.equal(failedWrite.status, 'FAILED', '记录/卡片写入失败不推进 SUCCEEDED')
+      assert.ok(failedWrite.notices.some((line) => line.includes('研究记录写入失败')), '写入失败具名')
+      assert.ok(failedWrite.recordError, 'recordError 保留')
+      evidence.push('B5 外部 lookup 回退/外部来源/写失败不 SUCCEEDED：通过')
+    }
+
+    // ═══════ C. 类案检索编排（A0402）：三批台账/ID 去重错配隔离/预算/取消/high_count=0/保存核对/来源约束 ═══════
+    const caseWork = makeTemp('case')
+    const caseStore = recordMod.createResearchRecordStore({ dataDir: join(caseWork, 'runtime') })
+    {
+      const ids = Array.from({ length: 30 }, (_, i) => 'd' + String(i + 1).padStart(2, '0'))
+      const caseCode = (id) => (['d11', 'd12'].includes(id) ? '（2024）京01民初011号' : `（2024）京01民初${id.slice(1)}号`)
+      const scoreOf = (id) => {
+        const n = Number(id.slice(1))
+        if (n <= 2) return 5
+        if (n <= 5) return 4
+        if (n <= 21) return 3
+        if (n <= 25) return 2
+        return 3
+      }
+      const hitOf = (id) => ({ case_id: id, case_code: caseCode(id), case_name: '合成案' + id, court_level: '基层', province: '北京', year: '2024', document_type: 'judgment', overview: '摘要' + id })
+      let conceptCalls = 0, semanticCalls = 0, savedArg = null
+      const tools = {
+        countPhrase: async () => ({ ok: true, count: 88 }),
+        conceptSearch: async () => {
+          conceptCalls += 1
+          if (conceptCalls === 1) return { ok: true, hits: [ids[15], ids[0], ids[1], ids[2], ids[3], ids[4], ids[5], ids[6], ids[7], ids[8], ids[9], ids[10], ids[11], ids[12], ids[13], ids[14]].map(hitOf), total: 16 }
+          if (conceptCalls === 2) return { ok: true, hits: [ids[25], ids[26], ids[27], ids[28], ids[29], ids[0], ids[1]].map(hitOf), total: 7 }
+          return { ok: true, hits: [ids[2], ids[3]].map(hitOf), total: 2 }
+        },
+        searchMilvus: async () => {
+          semanticCalls += 1
+          if (semanticCalls === 1) return { ok: true, total: 15, case_ids: ids.slice(10, 25), sample: [] }
+          return { ok: true, total: 15, case_ids: ids.slice(0, 4), sample: [] }
+        },
+        evaluateCases: async ({ case_ids }) => {
+          const evaluations = case_ids.map((id) => {
+            const base = { input_id: id, case_id: id, case_code: caseCode(id), reason: '模型评分意见' + id, dims: { issue: 'match' }, gap: null, sections: [], relevance: 'high' }
+            if (id === 'd28') return { ...base }
+            if (id === 'd29') return { ...base, case_id: '', score: 3 }
+            if (id === 'd30') return { ...base, case_id: 'd99', score: 4 }
+            return { ...base, score: scoreOf(id) }
+          })
+          return { ok: true, evaluations, summary: { high_count: evaluations.filter((row) => (row.score ?? 0) >= 4).length, total_evaluated: evaluations.length } }
+        },
+        getCaseDetails: async ({ case_ids }) => ({
+          ok: true,
+          cases: case_ids.map((id) => ({ case_id: id, case_code: caseCode(id), case_name: '合成案' + id, court_name: '合成法院', reason: '裁判理由原文' + id, overview: '摘要', content: `本院认为，${caseCode(id)}案件事实清楚。` })),
+        }),
+        saveResults: async ({ case_ids }) => {
+          savedArg = case_ids
+          const missing = case_ids.slice(5, 7)
+          const expected = case_ids.filter((id) => !missing.includes(id))
+          const actual = [expected[1], expected[0], ...expected.slice(2)]
+          return { ok: true, fetch_id: 'fetch-1', total: actual.length, case_ids: actual, top_case_ids: actual.slice(0, 5), missing }
+        },
+      }
+      const caseRr = caseStore.createResearchRecord('合成买卖合同纠纷', '')
+      const main = await research.runCaseRetrievalStage('合成买卖合同纠纷', {
+        tools, store: caseStore, recordId: caseRr.id, jobId: 'job-case-1', pageSize: 10,
+      })
+      assert.equal(main.status, 'completed', '类案编排完成')
+      assert.equal(main.stopReason, 'no_new_after_two_batches', '连续两批无新增合格→停止理由准确')
+      assert.equal(main.batches.length, 4, '批次累计 4 批（首轮 + 3 次扩量），不覆盖旧批')
+      assert.deepEqual(main.stats, {
+        reviewed: 30, accepted: 23, qualified: 23, featured: 5, qualifiedOther: 18, rejected: 4, pending: 3,
+        highCount: 5, extraCalls: 4, unparsed: 0, mismatches: 1,
+      }, '精选5+其余合格18+拒绝4+待核3=30 全量及去向统计准确')
+      assert.equal(main.final.featured_case_ids.length, 5, '精选 5')
+      assert.equal(main.final.accepted_case_ids.length, 23, '合格 23（含精选 5）')
+      assert.equal(main.final.rejected_case_ids.length, 4, '拒绝 4')
+      assert.equal(main.final.pending_case_ids.length, 3, '待核 3')
+      assert.equal(main.saved.missing.length, 2, '保存响应 missing 2 如实')
+      assert.equal(main.saved.total, 21, '以实际保存 total=21 显示（不是计划 23）')
+      assert.equal(main.saved.case_ids.length, 21, '以实际保存完整 case_ids 21 显示')
+      assert.equal(main.saved.reconciled.verifiable, true, '完整 case_ids 返回可逐 ID 核对')
+      assert.equal(main.saved.reconciled.orderMatches, false, '乱序如实检出 order_differs')
+      assert.ok(main.saved.reconciled.mismatches.includes('missing_ids'), 'missing 具名')
+      assert.ok(main.saved.reconciled.mismatches.includes('order_differs'), '乱序具名')
+      assert.equal(main.card.stored, 21, '卡片以实际落库 21 条计')
+      assert.equal(main.card.fetchId, 'fetch-1', '卡片带实际 fetch_id')
+      assert.equal(main.card.sourceGuard.status, 'applied', 'A0405 来源硬约束已应用')
+      assert.equal(main.card.sourceGuard.keptCount, 21, '来源硬约束保留可回溯的 21 张卡')
+      assert.equal(main.card.items.every((item) => item.sourceVerified === true), true, '卡片逐项来源核验标记')
+      const featuredItems = main.card.items.filter((item) => item.featured)
+      assert.equal(featuredItems.length, 5, '卡片精选 5 条取回真实原文详情')
+      assert.equal(featuredItems.every((item) => item.fullTextAvailable === true), true, '精选详情 fullTextAvailable')
+      assert.equal(featuredItems.every((item) => typeof item.originalExcerpt === 'string' && item.originalExcerpt.startsWith('本院认为，')), true, '精选引句逐字来自工具返回 content（非模型理由）')
+      const nonFeatured = main.card.items.filter((item) => !item.featured)
+      assert.ok(nonFeatured.length > 0 && nonFeatured.every((item) => item.originalExcerpt === null && item.quoted === false), '未取全文不伪造引句')
+      assert.ok(featuredItems.every((item) => item.modelReason.includes('模型评分意见') && !item.originalExcerpt.includes('模型评分意见')), '模型评分意见与裁判原文引句分开')
+      const d28 = main.candidates.find((row) => row.id === 'd28')
+      const d29 = main.candidates.find((row) => row.id === 'd29')
+      const d30 = main.candidates.find((row) => row.id === 'd30')
+      assert.equal(d28.pendingReason, 'unscored', '评分缺失→待核 unscored 不凑入合格')
+      assert.equal(d29.pendingReason, 'case_id_missing', '返回空 case_id→待核不伪造文书 ID')
+      assert.equal(d30.pendingReason, 'id_mismatch', 'ID 错配→隔离待核 id_mismatch')
+      assert.equal(d30.evaluation, null, 'ID 错配不关联评分')
+      assert.equal(main.mismatches.length, 1, '错配记录 1 条')
+      assert.equal(main.mismatches[0].inputId, 'd30', '错配记录 input_id')
+      assert.equal(main.mismatches[0].returnedId, 'd99', '错配记录 returned case_id')
+      const d11 = main.candidates.find((row) => row.id === 'd11')
+      const d12 = main.candidates.find((row) => row.id === 'd12')
+      assert.ok(d11 && d12 && d11.caseNo === d12.caseNo && d11.id !== d12.id, '同案号不同文书按真实文书 ID 分开保留')
+      assert.ok(main.candidates.every((row) => row.id === 'd01' || row.evaluation || row.status === 'pending'), '逐候选可追评分/来源 callID')
+      assert.equal(d11.scoreCallId, d12.scoreCallId, '同批判分共享 callID 可追工具账')
+      assert.ok(d11.sourceCalls.length >= 1 && d11.scoreCallId, '候选保留来源 callID 与评分 callID')
+      assert.equal(savedArg.length, 23, 'saveResults 收到完整合格列表 23（精选在前+其余合格）')
+      const events = caseStore.listResearchEvents(caseRr.id)
+      assert.equal(events.total, 3, '类案台账三阶段视图事件 3 条')
+      const candEvent = events.items.find((e) => e.tool === 'case-retrieval' && e.input.stage === 'candidates')
+      const finalEvent = events.items.find((e) => e.tool === 'case-retrieval' && e.input.stage === 'final')
+      const savedEvent = events.items.find((e) => e.tool === 'case-retrieval' && e.input.stage === 'saved')
+      assert.equal(candEvent.output.candidates.length, 30, 'candidates 视图累计 30 不丢前两批')
+      assert.equal(candEvent.input.batches.length, 4, '累计批次台账 4 批')
+      assert.equal(finalEvent.output.featured_case_ids.length, 5, 'final 视图精选 5')
+      assert.equal(finalEvent.output.case_ids.length, 23, 'final 视图有序 case_ids 23')
+      assert.equal(savedEvent.output.total, 21, 'saved 视图保存实际响应 total 21')
+      assert.equal(savedEvent.output.raw.missing.length, 2, 'saved 视图保存实际响应 missing 2')
+      assert.ok(main.diagnostics.countPhrase.status === 'ok' && main.diagnostics.countPhrase.count === 88, 'countPhrase 诊断通道记录真实 count')
+      assert.ok(main.diagnostics.summaries.some((row) => row.tool === 'conceptSearch' && row.totalSemantics === 'returned_page_length'), 'conceptSearch total 标注为返回页长不冒总数')
+      const casePages = caseStore.readDeliveryCardPages('job-case-1')
+      assert.equal(casePages.pageCount, 3, '类案交付卡片按 21 条/pageSize10 分 3 页')
+      assert.equal(casePages.ids.length, 21, '类案卡片保存实际落库 21 ID')
+      assert.deepEqual(casePages.missing, main.saved.missing, '类案卡片保存 missing 2')
+      evidence.push('C1 三批台账/逐ID评分/错配隔离/精选5+合格18+拒绝4+待核3/来源约束：通过')
+
+      // high_count=0 不硬凑弱例
+      const weakHits = ['h1', 'h2', 'h3'].map((id) => ({ case_id: id, case_code: `（2024）京01民初90${id.slice(1)}号`, case_name: '弱例' + id }))
+      const hc = await research.runCaseRetrievalStage('弱例问题', {
+        jobId: 'job-hc', targetCount: 30, maxLimit: 50, expandBudget: 0,
+        tools: {
+          countPhrase: async () => ({ ok: true, count: 3 }),
+          conceptSearch: async () => ({ ok: true, hits: weakHits, total: 3 }),
+          searchMilvus: async () => ({ ok: true, total: 0, case_ids: [], sample: [] }),
+          evaluateCases: async ({ case_ids }) => ({ ok: true, evaluations: case_ids.map((id) => ({ input_id: id, case_id: id, case_code: `（2024）京01民初90${id.slice(1)}号`, score: id === 'h3' ? 2 : 3, reason: '弱例' })), summary: { high_count: 0 } }),
+          saveResults: async ({ case_ids }) => ({ ok: true, fetch_id: 'hc-fetch', total: case_ids.length, case_ids, top_case_ids: case_ids }),
+        },
+      })
+      assert.equal(hc.stats.highCount, 0, 'high_count=0 统计')
+      assert.equal(hc.final.featured_case_ids.length, 0, 'high_count=0 不硬凑精选弱例')
+      assert.match(hc.final.warning, /high_count=0/, 'high_count=0 具名说明')
+      assert.equal(hc.final.case_ids.length, 2, '仅 score>=3 的 2 条合格入库，不凑满 5')
+      assert.equal(hc.stats.rejected, 1, 'score<3 拒绝')
+      assert.equal(hc.stopReason, 'budget_exhausted', '扩量预算 0 时停止理由准确')
+      evidence.push('C2 high_count=0 不硬凑弱例：通过')
+
+      // 8 次扩量预算用尽，已评分候选保留
+      let bc = 0, bm = 0
+      const bh = (id) => ({ case_id: id, case_code: `（2024）京09民初${id}号`, case_name: '预算' + id })
+      const budgetRes = await research.runCaseRetrievalStage('预算问题', {
+        jobId: 'job-budget', targetCount: 50, maxLimit: 50, expandBudget: 8,
+        tools: {
+          conceptSearch: async () => { bc += 1; return { ok: true, hits: bc === 1 ? [bh('b1'), bh('b2')] : [bh('bx' + bc)], total: bc === 1 ? 2 : 1 } },
+          searchMilvus: async () => { bm += 1; return { ok: true, total: 1, case_ids: [bm === 1 ? 'b3' : 'by' + bm], sample: [] } },
+          evaluateCases: async ({ case_ids }) => ({ ok: true, evaluations: case_ids.map((id) => ({ input_id: id, case_id: id, case_code: `（2024）京09民初${id}号`, score: 4, reason: '合格' })), summary: { high_count: case_ids.length } }),
+          saveResults: async ({ case_ids }) => ({ ok: true, fetch_id: 'budget-fetch', total: case_ids.length, case_ids, top_case_ids: case_ids.slice(0, 5) }),
+        },
+      })
+      assert.equal(budgetRes.extraCalls, 8, '扩量独立预算恰用 8 次额外调用')
+      assert.equal(budgetRes.stopReason, 'budget_exhausted', '8 次预算用尽停止理由准确')
+      assert.equal(budgetRes.stats.accepted, 7, '已评分候选全部保留（3 初始 + 4 扩量）')
+      assert.ok(budgetRes.candidates.every((row) => row.evaluation && row.evaluation.score === 4), '已评分候选评分保留')
+      assert.equal(budgetRes.saved.ok, true, '预算用尽后仍按已合格清单入库')
+      evidence.push('C3 8 次扩量预算用尽与已评分候选保留：通过')
+
+      // 取消：扩量预算中停止，已评分候选保留
+      let cc2 = 0
+      let cancelSaved = false
+      const controller = new AbortController()
+      const cancelRes = await research.runCaseRetrievalStage('取消测试问题', {
+        jobId: 'job-cancel', targetCount: 50, maxLimit: 50, expandBudget: 8, signal: controller.signal,
+        tools: {
+          conceptSearch: async () => { cc2 += 1; if (cc2 === 2) controller.abort(); return { ok: true, hits: cc2 === 1 ? [bh('c1'), bh('c2')] : [bh('c9')], total: 2 } },
+          searchMilvus: async () => ({ ok: true, total: 1, case_ids: ['c3'], sample: [] }),
+          evaluateCases: async ({ case_ids }) => ({ ok: true, evaluations: case_ids.map((id) => ({ input_id: id, case_id: id, case_code: `（2024）京09民初${id}号`, score: 4, reason: '合格' })), summary: { high_count: case_ids.length } }),
+          saveResults: async () => { cancelSaved = true; return { ok: true, fetch_id: 'x', total: 0, case_ids: [] } },
+        },
+      })
+      assert.equal(cancelRes.status, 'cancelled', '取消后状态 cancelled')
+      assert.equal(cancelRes.stopReason, 'cancelled', '取消停止理由 cancelled')
+      assert.equal(cancelRes.stats.accepted, 3, '已评分候选保留 3')
+      assert.ok(cancelRes.candidates.every((row) => row.evaluation?.score === 4), '取消保留已评分候选明细')
+      assert.equal(cancelSaved, false, '取消不调用 saveResults')
+      assert.equal(cancelRes.saved.called, false, 'saved 视图如实 called=false')
+      assert.equal(cancelRes.saved.reason, 'cancelled', 'saved 视图取消原因')
+      evidence.push('C4 扩量中取消保留已评分候选：通过')
+
+      // 保存响应未返回完整 case_ids/total：不拿前 5 推其余
+      const partial = await research.runCaseRetrievalStage('保存信息不足问题', {
+        jobId: 'job-partial', targetCount: 5, maxLimit: 50, expandBudget: 0,
+        tools: {
+          conceptSearch: async () => ({ ok: true, hits: ['m1', 'm2', 'm3', 'm4', 'm5'].map((id) => bh(id)), total: 5 }),
+          searchMilvus: async () => ({ ok: true, total: 0, case_ids: [], sample: [] }),
+          evaluateCases: async ({ case_ids }) => ({ ok: true, evaluations: case_ids.map((id) => ({ input_id: id, case_id: id, case_code: `（2024）京09民初${id}号`, score: 4, reason: '合格' })), summary: { high_count: case_ids.length } }),
+          saveResults: async () => ({ ok: true, fetch_id: 'fetch-partial', top_case_ids: ['m1', 'm2', 'm3', 'm4', 'm5'] }),
+        },
+      })
+      assert.equal(partial.saved.ok, true, '只缺完整 case_ids/total 仍算 save 调用成功')
+      assert.equal(partial.saved.case_ids, null, '未返回完整 case_ids 时不伪造清单')
+      assert.equal(partial.saved.total, null, '未返回 total 时不猜测总数')
+      assert.equal(partial.saved.reconciled.verifiable, false, '不可完整核对标记 verifiable=false')
+      assert.equal(partial.saved.reconciled.savedCount, null, 'savedCount 不拿前 5 推断')
+      assert.ok(partial.saved.reconciled.mismatches.includes('full_case_ids_not_returned'), '缺完整清单具名')
+      assert.match(partial.saved.reconciled.note, /不拿前 5/, '说明不拿前 5 条推断其余')
+      assert.equal(partial.card.ids.length, 0, '卡片已存 ID 列表为空（不伪造）')
+      assert.equal(partial.card.total, null, '卡片 total 未知保持 null')
+      assert.equal(partial.card.stored, null, '卡片 stored 未知保持 null')
+
+      // 通道缺失如实记不可用，不假成功
+      const noChannel = await research.runCaseRetrievalStage('无通道问题', { tools: {}, jobId: 'job-no-channel' })
+      assert.equal(noChannel.status, 'failed', '无任何召回通道不标成功')
+      assert.equal(noChannel.stopReason, 'no_channel', '无通道停止理由 no_channel')
+      assert.equal(noChannel.channels.conceptSearch, 'unavailable', 'conceptSearch 记不可用')
+      assert.equal(noChannel.channels.searchMilvus, 'unavailable', 'searchMilvus 记不可用')
+      assert.equal(noChannel.channels.countPhrase, 'unavailable', 'countPhrase 记不可用')
+      assert.equal(noChannel.diagnostics.countPhrase.status, 'unavailable', 'count 诊断不可用且 count=null')
+      assert.ok(noChannel.notices.some((line) => line.includes('countPhrase 通道不可用')), 'count 缺失具名提示不用 len 冒总数')
+      assert.equal(noChannel.stats.reviewed, 0, '无通道零候选不伪造')
+      evidence.push('C5 保存信息不足/通道缺失：通过')
+      await caseStore.dispose()
+    }
+
+    // ═══════ D. 材料全文检索覆盖度（A0637）+ 意图门会话元数据 + 材料问答路由（K0116）═══════
+    const coverageWork = makeTemp('coverage')
+    const caseRoot = join(coverageWork, 'court-case')
+    const otherRoot = join(coverageWork, 'other-case')
+    mkdirSync(caseRoot, { recursive: true })
+    mkdirSync(otherRoot, { recursive: true })
+    const aText = '合同第二条：年利率为 100%_基准，中文😀表情与下划线_a_b。重复出现 100%_基准 第二次。'
+    writeFileSync(join(caseRoot, 'a-ready.txt'), aText)
+    writeFileSync(join(caseRoot, 'b-scan.pdf'), '%PDF-1.4 synthetic textless')
+    writeFileSync(join(caseRoot, 'c-pending.txt'), '待处理内容')
+    writeFileSync(join(caseRoot, 'd-failed.txt'), '失败内容')
+    writeFileSync(join(otherRoot, 'other-only.txt'), '其他案件内容')
+    const envelopeThread = {
+      id: 'T-w17', title: '合成会话', caseId: 'C-w17', status: 'idle',
+      turns: [
+        { id: 't1', status: 'completed', items: [{ kind: 'user_message', id: 'u1', text: '第8条是否现行有效' }, { kind: 'assistant_text', id: 'a1', text: '请核对官方文本。' }] },
+        { id: 't2', status: 'completed', items: [{ kind: 'user_message', id: 'u2', text: '合同多少钱' }, { kind: 'assistant_text', id: 'a2', text: '请核对合同约定。' }] },
+        { id: 't3', status: 'completed', items: [{ kind: 'user_message', id: 'u3', text: '请帮我写一份起诉状文书' }, { kind: 'assistant_text', id: 'a3', text: '请补充事实。' }] },
+        { id: 't4', status: 'completed', items: [{ kind: 'user_message', id: 'u4', text: '民法典第1023条' }, { kind: 'assistant_text', id: 'a4', text: '请核对。' }] },
+      ],
+    }
+    const docsFixture = [
+      { id: 'd1', case_id: 'C-w17', title: '一号材料', revision: 1, content: '合同一约定利息按年 3% 计算。' },
+      { id: 'd2', case_id: 'C-w17', title: '二号材料', revision: 1, content: '合同二约定违约金。' },
+    ]
+    const rig = await absorbRig({
+      plugins: ['workspace'], domain: 'workspace', toolOwner: 'juscite.bridge.juscite-workspace',
+      async extra(req, res, url) {
+        const p = url.pathname
+        const send = (status, body) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); return true }
+        if (p === '/v1/threads/T-w17') return send(200, envelopeThread)
+        if (p === '/v1/dsh/plugin-api/api/juscite-cases/workbench/case') return send(200, { case: { id: url.searchParams.get('id') } })
+        if (p === '/v1/dsh/plugin-api/api/juscite-cases/access/check') return send(200, { allowed: true, caseId: 'C-w17' })
+        if (p === '/v1/dsh/plugin-api/api/juscite-docs/documents') return send(200, { documents: docsFixture })
+        if (p === '/v1/dsh/plugin-api/api/juscite-docs/documents/get') return send(200, { document: docsFixture.find((row) => row.id === url.searchParams.get('id') && row.case_id === url.searchParams.get('caseId')) ?? null })
+        return false
+      },
+    })
+    try {
+      const casesDb = join(rig.root, 'cases.db')
+      const db = new DatabaseSync(casesDb)
+      db.exec('CREATE TABLE cases (id TEXT PRIMARY KEY, title TEXT, workspace_path TEXT)')
+      db.prepare('INSERT INTO cases VALUES(?,?,?)').run('case-cov', '合成覆盖度案', caseRoot)
+      db.prepare('INSERT INTO cases VALUES(?,?,?)').run('case-other', '合成他案', otherRoot)
+      db.close()
+      process.env.JUSCITE_CASES_DB = casesDb
+      const dataDir = join(rig.root, 'runtime')
+      mkdirSync(join(dataDir, 'workspace-data', 'materials'), { recursive: true })
+      const statusPath = join(dataDir, 'workspace-data', 'materials', 'status.json')
+      const statusBase = {
+        'a-ready.txt': { current: { materialPath: 'a-ready.txt', revision: 'r1', status: 'ready' } },
+        'b-scan.pdf': { current: { materialPath: 'b-scan.pdf', revision: 'r2', status: 'needs_ocr', error: '存在无文本层页' } },
+        'c-pending.txt': { current: { materialPath: 'c-pending.txt', revision: 'r3', status: 'pending' } },
+        'd-failed.txt': { current: { materialPath: 'd-failed.txt', revision: 'r4', status: 'failed' } },
+        '../other-case/other-only.txt': { current: { materialPath: '../other-case/other-only.txt', revision: 'x', status: 'ready' } },
+        'other-only.txt': { current: { materialPath: 'other-only.txt', revision: 'ro1', status: 'ready' } },
+      }
+      writeFileSync(statusPath, JSON.stringify(statusBase, null, 2))
+      const batchId = '11111111-1111-1111-1111-111111111111'
+      mkdirSync(join(dataDir, 'material-jobs', batchId), { recursive: true })
+      writeFileSync(join(dataDir, 'material-jobs', batchId, 'manifest.json'), JSON.stringify({
+        batchId, target: 'case-cov', location: caseRoot,
+        items: [{ itemId: 'm1', fileName: 'a-ready.txt', version: 'r1' }, { itemId: 'm2', fileName: 'c-pending.txt', version: 'r3' }],
+      }))
+      const call = async (path, body) => {
+        const response = await nativeFetch(rig.base + '/v1/dsh/plugin-api/api/juscite-workspace' + path, body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+        return { status: response.status, body: await response.json() }
+      }
+      const q = encodeURIComponent('100%_基准')
+      const cov = await call('/materials/coverage?caseId=case-cov&q=' + q)
+      assert.equal(cov.status, 200, '覆盖度路由 200')
+      assert.equal(cov.body.eligible, 4, 'eligible=4（可见 4 份）')
+      assert.equal(cov.body.indexed, 2, 'indexed=2（2 份 ready）')
+      assert.equal(cov.body.pending, 1, 'pending=1')
+      assert.equal(cov.body.failed, 1, 'failed=1')
+      assert.equal(cov.body.needsOCR, 1, 'needsOCR=1（其中 1 份需 OCR）')
+      assert.equal(cov.body.needs_ocr, 1, 'needs_ocr 别名同值')
+      assert.equal(cov.body.hits.length, 1, '字面匹配 1 份文档首个命中')
+      const hit = cov.body.hits[0]
+      assert.equal(hit.sourceId, 'a-ready.txt', '命中回原 ID')
+      assert.equal(hit.revision, 'r1', '命中回原 revision')
+      assert.equal(hit.quote, '100%_基准', '百分号下划线当字面取回原引句')
+      assert.ok(hit.excerpt.includes('100%_基准'), 'excerpt 含原引句')
+      assert.equal(hit.charStart, Array.from(aText.slice(0, aText.indexOf('100%_基准'))).length, 'charStart 为 Unicode 码点偏移')
+      assert.equal(hit.charEnd, hit.charStart + Array.from('100%_基准').length, 'charEnd 为 Unicode 码点偏移')
+      assert.equal(hit.next_offset, Array.from(aText.slice(0, aText.lastIndexOf('100%_基准'))).length, 'next_offset 指向同文档下一次命中')
+      const cont = await call('/materials/coverage?caseId=case-cov&sourceId=a-ready.txt&q=' + q + '&offset=' + hit.next_offset)
+      assert.equal(cont.body.hits.length, 1, '同原件 offset 续查得到第二次出现')
+      assert.equal(cont.body.hits[0].charStart, hit.next_offset, '续查命中起点=next_offset')
+      assert.equal(cont.body.hits[0].next_offset, null, '末次命中 next_offset=null')
+      const emoji = await call('/materials/coverage?caseId=case-cov&q=' + encodeURIComponent('中文😀表情'))
+      assert.equal(emoji.body.hits.length, 1, '中文/emoji 命中')
+      assert.equal(emoji.body.hits[0].quote, '中文😀表情', 'emoji 引句逐字')
+      assert.equal(emoji.body.hits[0].charStart, Array.from(aText.slice(0, aText.indexOf('中文😀表情'))).length, 'emoji 前 Unicode 起止准确')
+      const under = await call('/materials/coverage?caseId=case-cov&q=' + encodeURIComponent('_a_b'))
+      assert.equal(under.body.hits.length, 1, '下划线当字面命中 _a_b')
+      const wildcard = await call('/materials/coverage?caseId=case-cov&q=' + encodeURIComponent('年利率为%_基准'))
+      assert.equal(wildcard.body.hits.length, 0, '%/_ 不当通配符（非原样字面不命中）')
+      const empty = await call('/materials/coverage?caseId=case-cov&q=' + encodeURIComponent('没有的词_%'))
+      assert.equal(empty.body.hits.length, 0, '空命中 hits=0')
+      assert.equal(empty.body.eligible, 4, '空命中仍回同一 scope 覆盖度 4')
+      assert.equal(empty.body.indexed, 2, '空命中 indexed=2')
+      assert.equal(empty.body.pending, 1, '空命中 pending=1')
+      assert.equal(empty.body.failed, 1, '空命中 failed=1')
+      assert.equal(empty.body.needsOCR, 1, '空命中 needsOCR=1')
+      assert.equal(empty.body.doesNotProveAbsence, true, '空命中标记不等于全案不存在')
+      assert.match(empty.body.notice, /不能据此认定全案不存在/, '空命中不说不存在')
+      const batch = await call('/materials/coverage?caseId=case-cov&scope=batch:' + batchId)
+      assert.equal(batch.body.eligible, 2, '按材料集 batch scope 筛可见源')
+      assert.equal(batch.body.indexed, 1, '材料集索引 1')
+      assert.equal(batch.body.pending, 1, '材料集 pending 1')
+      const template = await call('/materials/coverage?caseId=case-cov&scope=' + encodeURIComponent('template:.pdf'))
+      assert.equal(template.body.eligible, 1, '按模板/类型 .pdf 筛可见源')
+      assert.equal(template.body.needsOCR, 1, '模板范围内 needsOCR 1')
+      const single = await call('/materials/coverage?caseId=case-cov&scope=source:a-ready.txt&revision=r1&q=' + q)
+      assert.equal(single.body.eligible, 1, '单原件 revision 筛可见源')
+      assert.equal(single.body.hits.length, 1, '单原件命中 1')
+      const stale = await call('/materials/coverage?caseId=case-cov&scope=source:a-ready.txt&revision=r9')
+      assert.equal(stale.status, 409, '未知 revision 409 不以最新版替代')
+      assert.equal(stale.body.code, 'material_revision_stale', 'revision 过期具名')
+      evidence.push('D1 覆盖度计数4/2/1/1/1、字面/emoji/Unicode、空命中口径、scope 筛选：通过')
+
+      // 同名 r1/r2 历史搜索分别回该版
+      const newText = '新版内容 100%_基准 plus v2 😀'
+      writeFileSync(join(caseRoot, 'a-ready.txt'), newText)
+      writeFileSync(statusPath, JSON.stringify({ ...statusBase, 'a-ready.txt': { current: { materialPath: 'a-ready.txt', revision: 'r2', status: 'ready' } } }, null, 2))
+      const oldGone = await call('/materials/coverage?caseId=case-cov&q=' + encodeURIComponent('旧版'))
+      assert.equal(oldGone.body.hits.length, 0, '换版后最新搜索不混旧版正文')
+      const newHit = await call('/materials/coverage?caseId=case-cov&q=' + encodeURIComponent('新版内容'))
+      assert.equal(newHit.body.hits.length, 1, '新版搜索命中 r2')
+      assert.equal(newHit.body.hits[0].revision, 'r2', '新版命中回 r2')
+      const oldRev = await call('/materials/coverage?caseId=case-cov&scope=source:a-ready.txt&revision=r1&q=' + q)
+      assert.equal(oldRev.status, 200, '历史版 r1 可检索')
+      assert.equal(oldRev.body.hits.length, 1, '历史 r1 命中')
+      assert.equal(oldRev.body.hits[0].revision, 'r1', '历史搜索回 r1 版')
+      assert.ok(oldRev.body.hits[0].excerpt.includes('合同第二条'), '历史搜索取回 r1 原引文')
+      assert.equal(oldRev.body.eligible, 1, '历史单版计数 1')
+      evidence.push('D2 同名 r1/r2 历史搜索分别回该版：通过')
+
+      // 被撤权限原件内容与计数都不出现 + 跨案隔离
+      unlinkSync(join(caseRoot, 'c-pending.txt'))
+      const revoked = await call('/materials/coverage?caseId=case-cov')
+      assert.equal(revoked.body.eligible, 3, '被撤权限/删除原件不计入 eligible')
+      assert.equal(revoked.body.pending, 0, '被撤权限原件不留在 pending 计数')
+      assert.equal(revoked.body.hits.length, 0, '被撤权限原件内容不出现')
+      assert.equal(JSON.stringify(revoked.body).includes('待处理内容'), false, '响应无被撤权限原件内容')
+      assert.equal(JSON.stringify(revoked.body).includes('其他案件内容'), false, '越界/他案内容不出现')
+      const other = await call('/materials/coverage?caseId=case-other&q=' + encodeURIComponent('其他案件'))
+      assert.equal(other.body.eligible, 1, '他案只看自己案卷')
+      assert.equal(other.body.hits.length, 1, '他案搜索命中自己材料')
+      const cross = await call('/materials/coverage?caseId=case-cov&q=' + encodeURIComponent('其他案件'))
+      assert.equal(cross.body.hits.length, 0, '本案搜索不出现他案内容')
+      const missingCase = await call('/materials/coverage?caseId=no-such-case&q=x')
+      assert.ok(missingCase.status >= 400, '未授权/不存在案件拒绝')
+      const noCase = await call('/materials/coverage?q=x')
+      assert.ok(noCase.status >= 400, '缺 caseId 拒绝')
+      evidence.push('D3 权限撤销/跨案隔离：通过')
+      await rig.reopen()
+      const reopenedCov = await call('/materials/coverage?caseId=case-cov&q=' + encodeURIComponent('新版内容'))
+      assert.equal(reopenedCov.status, 200, '真实宿主禁用/再启用后 coverage 路由在册')
+      assert.equal(reopenedCov.body.hits.length, 1, '再启用后派生账与状态落盘保留可检索')
+      assert.equal(reopenedCov.body.hits[0].revision, 'r2', '再启用后命中版本不变')
+
+      // 意图门（K0116）：纯规则建议写入回复元数据 suggest，不强拉检索
+      assert.deepEqual(sessionsMod.recommendIntent('第8条是否现行有效'), { suggest: 'law_search' }, '意图门命中第…条/现行有效')
+      assert.deepEqual(sessionsMod.recommendIntent('民法典第1023条'), { suggest: 'law_search' }, '意图门命中法律名+条号')
+      assert.deepEqual(sessionsMod.recommendIntent('帮我查法条'), { suggest: 'law_search' }, '意图门命中法条')
+      assert.deepEqual(sessionsMod.recommendIntent('诉讼时效怎么算'), { suggest: 'law_search' }, '意图门命中时效')
+      for (const text of ['合同多少钱', '多少利息', '裸多少', '共有几份材料', '请帮我写一份起诉状', '根据本办法处理', '这个条款怎么写', '', null]) {
+        assert.equal(sessionsMod.recommendIntent(text), null, `意图门不触发：${String(text)}`)
+      }
+      const envRes = await call('/sessions/envelopes', { threadId: 'T-w17', caseId: 'C-w17' })
+      assert.equal(envRes.status, 200, '回复信封路由 200')
+      const answers = envRes.body.answers
+      assert.equal(answers.length, 4, '4 条回复信封')
+      assert.deepEqual(answers[0].suggest, { suggest: 'law_search' }, '问「第8条是否现行有效」回复元数据带 suggest=law_search')
+      assert.equal(answers[1].suggest, undefined, '「合同多少钱」不触发检索建议')
+      assert.equal(answers[2].suggest, undefined, '写文书不触发检索建议')
+      assert.deepEqual(answers[3].suggest, { suggest: 'law_search' }, '「民法典第1023条」回复元数据带建议')
+      evidence.push('D4 意图门纯规则建议/不触发：通过')
+
+      // 材料问答路由（第六预期）：目录统计零模型、金额走事实检索、律师可覆盖路由、已选 scope 不扩大
+      const runAsk = async (body) => {
+        const res = await call('/research/run', { mode: 'material-question', caseId: 'C-w17', documentIds: ['d1', 'd2'], scope: { caseMaterials: true }, use_llm: false, ...body })
+        assert.equal(res.status, 200, JSON.stringify(res.body))
+        return res.body.run
+      }
+      const catalog = await runAsk({ request: '共有几份材料' })
+      assert.match(catalog.notice, /2 份/, '「共有几份材料」走零模型目录统计（2 份）')
+      assert.equal(catalog.status, 'succeeded', '目录统计直接返回不调模型')
+      assert.equal(catalog.llm_used, false, '目录统计 llm_used=false')
+      const money = await runAsk({ request: '多少利息' })
+      assert.equal(money.plan.mode, '事实检索', '「多少利息」走内容事实检索')
+      assert.equal(money.llm_used, false, '离线规则摘要零模型调用')
+      assert.ok(money.manifest.length > 0 && money.manifest.every((row) => ['d1', 'd2'].includes(row.documentId)), '已选材料 scope 不扩大')
+      const contractMoney = await runAsk({ request: '合同多少钱' })
+      assert.equal(contractMoney.plan.mode, '事实检索', '「合同多少钱」走内容事实检索')
+      assert.ok(contractMoney.manifest.every((row) => ['d1', 'd2'].includes(row.documentId)), '事实检索只用已选材料')
+      const bareHowMuch = await runAsk({ request: '多少' })
+      assert.equal(bareHowMuch.plan.mode, '事实检索', '裸「多少」走内容检索')
+      const drafting = await runAsk({ request: '请帮我写一份起诉状' })
+      assert.equal(drafting.plan.mode, '事实检索', '写文书查询不强行走法库检索')
+      assert.equal(drafting.lawCandidates, undefined, '写文书不强制发起法条检索')
+      assert.ok(drafting.manifest.every((row) => ['d1', 'd2'].includes(row.documentId)), '写文书 scope 不扩大')
+      const docsForRoute = docsFixture.map(({ id, title, revision }) => ({ id, title, revision }))
+      const historyEmpty = reviewContext.loadHistory('C-w17', null, [])
+      assert.equal(reviewContext.detectRoute('多少利息'), '事实检索', 'detectRoute 多少利息=事实检索')
+      assert.equal(reviewContext.detectRoute('合同多少钱'), '事实检索', 'detectRoute 合同多少钱=事实检索')
+      assert.equal(reviewContext.detectRoute('多少'), '事实检索', 'detectRoute 裸多少=事实检索')
+      assert.equal(reviewContext.detectRoute('共有几份材料'), '目录统计', 'detectRoute 共有几份材料=目录统计')
+      assert.equal(research.routeMaterialQuestion({ question: '多少利息', documents: docsForRoute, history: historyEmpty }).mode, '事实检索', '默认路由事实检索')
+      assert.equal(research.routeMaterialQuestion({ question: '多少利息', route: '多文档对比', documents: docsForRoute, history: historyEmpty }).mode, '多文档对比', '律师可覆盖为对比路由')
+      assert.equal(research.routeMaterialQuestion({ question: '多少利息', route: '知识库+卷宗', documents: docsForRoute, history: historyEmpty }).mode, '知识库+卷宗', '律师可覆盖为法库路由')
+      assert.throws(() => research.routeMaterialQuestion({ question: '多少利息', route: '目录统计', documents: docsForRoute, history: historyEmpty }), /目录/, '非目录问题不可强设目录统计')
+      assert.ok(research.routeMaterialQuestion({ question: '多少利息', documents: docsForRoute, history: historyEmpty }).documentIds.every((id) => ['d1', 'd2'].includes(id)), '路由解析不扩出已选材料')
+      const expansion = knowledgeMaterials.queryExpand('收了保证金但未审批', 'criminal-finance')
+      assert.equal(expansion.applied, true, '金融扩展词仅附加召回查询')
+      assert.ok(expansion.expandedQuery.includes('保证金') && expansion.expandedQuery !== expansion.query, '扩展词只进 expandedQuery')
+      assert.deepEqual(Object.keys(expansion).sort(), ['applied', 'expandedQuery', 'query'], '扩展结果无事实确认字段（不作为已确认事实）')
+      evidence.push('D5 材料问答路由/覆盖/金融扩展词：通过')
+    } finally {
+      if (oldCasesDb === undefined) delete process.env.JUSCITE_CASES_DB
+      else process.env.JUSCITE_CASES_DB = oldCasesDb
+      await rig.close()
+    }
+
+    // ═══════ E. 客户端构建产物 + 交付卡片分页渲染 / 覆盖度行 ═══════
+    {
+      assert.ok(builtClient.includes('data-material-coverage') && builtClient.includes('data-delivery-card'), '客户端构建产物含覆盖度行与交付卡片分页区')
+      assert.ok(builtClient.includes('researchDeliverySummary') && builtClient.includes('materialCoverageLine') && builtClient.includes('data-card-page'), '客户端构建产物含分页组件与覆盖度行函数')
+      const sourceClient = readFileSync(join(repo, 'plugins/dsh-engine/workspace/client/workspace-client.js'), 'utf8')
+      assert.ok(sourceClient.includes('materials/coverage') && sourceClient.includes('不能据此认定没有此类材料'), '材料检索覆盖度调用本包 coverage 路由且空命中不说「不存在」')
+      const uiWork = makeTemp('ui')
+      const entry = join(uiWork, 'entry.mjs')
+      writeFileSync(entry, [
+        `import React from ${JSON.stringify(join(repo, 'shell-source/node_modules/react/index.js'))}`,
+        `import { renderToStaticMarkup } from ${JSON.stringify(join(repo, 'shell-source/node_modules/react-dom/server.node.js'))}`,
+        `import { DeliveryCardPanel, researchDeliverySummary } from ${JSON.stringify(join(repo, 'plugins/dsh-engine/workspace/client/research-client.js'))}`,
+        `import { materialCoverageLine } from ${JSON.stringify(join(repo, 'plugins/dsh-engine/workspace/client/workspace-client.js'))}`,
+        `const ids = Array.from({length:18},(_,i)=>'law#第'+i+'条')`,
+        `const run = { deliveryCard: { jobId:'job-x', stored:18, candidates:20, topN:5, missing:['m1'], bodyMissing:['x1'], unverifiedEffectivity:['x2'], truncated:false, ids, pages:[{page:1,ids:ids.slice(0,6)},{page:2,ids:ids.slice(6,12)},{page:3,ids:ids.slice(12)}] } }`,
+        `const summary = researchDeliverySummary(run)`,
+        `const html = renderToStaticMarkup(React.createElement(DeliveryCardPanel, { run }))`,
+        `process.stdout.write(JSON.stringify({ summary: summary.text, cov: materialCoverageLine({indexed:2,eligible:4,pending:1,needsOCR:1,failed:1}), html }))`,
+      ].join('\n'))
+      const out = join(uiWork, 'out.cjs')
+      const shellRequire = createRequire(join(repo, 'shell-source/package.json'))
+      const { build } = shellRequire('esbuild')
+      await build({ entryPoints: [entry], outfile: out, bundle: true, format: 'cjs', platform: 'node', jsx: 'automatic', nodePaths: [join(repo, 'shell-source/node_modules')], loader: { '.css': 'empty' }, logLevel: 'warning', external: ['react', 'react-dom', 'react/jsx-runtime'] })
+      const { execFileSync } = await import('node:child_process')
+      const rendered = JSON.parse(execFileSync(process.execPath, [out], { encoding: 'utf8', windowsHide: true, env: { ...process.env, NODE_PATH: [join(repo, 'shell-source/node_modules'), join(repo, 'runtime/node_modules'), process.env.NODE_PATH ?? ''].join(';') } }))
+      assert.ok(rendered.summary.includes('已存 18 条') && rendered.summary.includes('候选 20 条') && rendered.summary.includes('正文介绍 5 条'), '交付卡片摘要：已存 18/候选 20/介绍 5 分开显示')
+      assert.ok(rendered.summary.includes('缺正文 1') && rendered.summary.includes('未核效力 1'), '交付卡片摘要标缺正文与未核效力')
+      assert.ok(rendered.summary.includes('分页 3 页') && rendered.summary.includes('未截断'), '交付卡片摘要标分页与截断')
+      assert.ok(rendered.html.includes('data-delivery-card') && rendered.html.includes('data-job-id="job-x"'), '交付卡片分页区按 jobId 渲染')
+      assert.ok(rendered.html.includes('第 1 页（6 条）') && rendered.html.includes('第 3 页（6 条）'), '交付卡片按页渲染分页按钮')
+      assert.ok(rendered.html.includes('law#第0条') && !rendered.html.includes('law#第6条'), '首屏只渲染第 1 页条目不重复传全量')
+      assert.equal(rendered.cov, '已检 2/共 4（未索引 1、待OCR 1、失败 1）', '覆盖度行格式逐字')
+      evidence.push('E 构建产物/交付卡片 jobId 分页渲染/覆盖度行：通过')
+    }
+
+    // ═══════ F. 真实 legal 插件 + 合成 mirror：默认 lawSource 走现 mirror/WJBS 读法 ═══════
+    {
+      const mirrorDir = makeTemp('mirror')
+      const PREFIX = '1.2.156.3005.6-'
+      const bodyOf = (gbrq, seq) => '04000000003000' + gbrq + String(seq).padStart(9, '0')
+      const WJBS_A = PREFIX + bodyOf('20200101', 1)
+      const WJBS_B = PREFIX + bodyOf('20250101', 2)
+      const docsHeader = 'WJBS,DE_01001,BT,FWZH,ZDJGMC,GBRQ,SXRQ,SHXRQ,SXX,DE_01018,FLFGDZWJFLDM,URL'
+      writeFileSync(join(mirrorDir, 'legal_documents.csv'), [
+        docsHeader,
+        `${WJBS_A},${bodyOf('20200101', 1)},测试管理条例,测试令第1号,国务院,20200101,20200601,,03,03,011,`,
+        `${WJBS_B},${bodyOf('20250101', 2)},测试管理条例,测试令第2号,国务院,20250101,20250601,,01,01,011,`,
+      ].join('\n') + '\n')
+      const contents = ['DE_01001,DE_02001,DE_02002']
+      for (const [body, ver] of [[bodyOf('20200101', 1), '旧版'], [bodyOf('20250101', 2), '新版']]) {
+        contents.push(`${body},第八条,${ver}第八条 合成正文`)
+        contents.push(`${body},第八条之一,${ver}第八条之一 新增子条`)
+        contents.push(`${body},第九条,${ver}第九条`)
+        contents.push(`${body},第十条,${ver}第十条`)
+      }
+      writeFileSync(join(mirrorDir, 'legal_contents.csv'), contents.join('\n') + '\n')
+      writeFileSync(join(mirrorDir, 'legal_relations.csv'), 'DE_03001,DE_03002,DE_03003,DE_03004\n')
+      writeFileSync(join(mirrorDir, 'legal_sources.csv'), 'SOURCE_ID,SOURCE_NAME\nsrc-1,合成来源\n')
+      writeFileSync(join(mirrorDir, 'SHA256SUMS'), Array.from({ length: 5 }, (_, i) => `hash${i}  file${i}\n`).join(''))
+      const lawRig = await absorbRig({
+        plugins: ['legal', 'workspace'], domain: 'workspace', toolOwner: 'juscite.bridge.juscite-workspace',
+        async extra(req, res, url) {
+          if (url.pathname === '/v1/juscite.law.library/mirror') {
+            res.writeHead(200, { 'content-type': 'application/json' })
+            res.end(JSON.stringify({ root: mirrorDir, complete: true, files: [], shaEntries: 5, shaSelf256: 'synth', dataVersion: 'w17-synth' }))
+            return true
+          }
+          return false
+        },
+      })
+      try {
+        const twoVersions = await research.runFactSearchStage('测试管理条例第8条', { intent: { lawName: '测试管理条例' } })
+        assert.equal(twoVersions.status, 'NEEDS_VERSION', '真实 mirror 同名两版本先锁唯一版本')
+        assert.equal(twoVersions.versions.length, 2, '真实 mirror 返回两版本')
+        assert.deepEqual(twoVersions.versions.map((row) => row.id).sort(), [WJBS_A, WJBS_B].sort(), '版本 ID=真实 WJBS')
+        const real = await research.runFactSearchStage('测试管理条例第8条到第10条', { intent: { lawName: '测试管理条例', state: '有效', range: { from: '第8条', to: '第10条' } } })
+        assert.equal(real.status, 'SUCCEEDED', '真实 legal 插件 + 合成 mirror 四步交付成功')
+        assert.equal(real.items.length, 4, '真实 mirror 原序选条 4 条')
+        assert.deepEqual(real.items.map((item) => item.contentCode), ['第八条', '第八条之一', '第九条', '第十条'], '真实 mirror 原序 contentCode 含新增子条')
+        assert.ok(real.items.every((item) => item.wjbs === WJBS_B), '只在选定的现行版 WJBS 内取条文')
+        assert.ok(real.items.every((item) => item.content.startsWith('新版')), '正文原文来自选定版真实字段')
+        assert.ok(real.items.every((item) => item.id === `${item.wjbs}#${item.contentCode}`), '所有展示条文可回真实 WJBS/contentCode')
+        assert.equal(real.items[0].effectivity.state, '有效', '真实 mirror 基线效力有效')
+        assert.equal(real.items[0].effectivity.verified, false, '缺日期不装现行有效')
+        assert.match(real.items[0].effectivity.note, /缺适用日期/, '缺日期说明')
+        const realAsOf = await research.runFactSearchStage('测试管理条例第8条', { intent: { lawName: '测试管理条例', version: WJBS_B, articles: ['第8条'], asOf: '2026-01-01' } })
+        assert.equal(realAsOf.items[0].effectivity.verified, true, '真实引用闸带日期 ALLOWED→verified')
+        assert.equal(realAsOf.items[0].effectivity.citationDecision, 'ALLOWED', '真实引用闸决策 ALLOWED')
+        const oldVersion = await research.runFactSearchStage('测试管理条例第8条', { intent: { lawName: '测试管理条例', version: WJBS_A, articles: ['第8条'] } })
+        assert.ok(oldVersion.items[0].content.startsWith('旧版第八条'), '锁定旧版读到旧版原文')
+        assert.equal(oldVersion.items[0].effectivity.state, '已修改', '旧版效力标已修改')
+        const noLaw = await research.runFactSearchStage('不存在的法第1条', { intent: { lawName: '不存在的法', articles: ['第1条'] } })
+        assert.notEqual(noLaw.status, 'SUCCEEDED', '缺数据不补造法条')
+        assert.equal((noLaw.items ?? []).length, 0, '缺数据不返回模型补写条文')
+        assert.ok(noLaw.externalLookup.status === 'unavailable', '未接外部 lookup 标注 unavailable')
+        evidence.push('F 真实 legal 插件+合成 mirror 默认 lawSource 全链：通过')
+      } finally {
+        await lawRig.close()
+      }
+    }
+
+    console.log('P05-W17 断言通过：')
+    for (const line of evidence) console.log('  - ' + line)
+  } finally {
+    globalThis.fetch = nativeFetch
+    for (const dir of temps) {
+      try { if (dir.startsWith(tempRoot) && dir.includes('P05-W17-')) rmSync(dir, { recursive: true, force: true }) } catch { /* 临时目录清理失败不掩盖断言 */ }
+    }
+  }
+})
