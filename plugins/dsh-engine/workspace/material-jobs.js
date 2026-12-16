@@ -200,6 +200,49 @@ export function ocrIndexPriorityForParse(route) {
  *   resolveCaseRoot?: (caseId: string) => { caseId?: string, root: string },
  *   itemTimeoutMs?: number }} dependencies
  */
+/**
+ * P12-W14（A0966）：原件监视发现 change 时，把该 FID 的旧 OCR/抽取任务行标 stale。
+ * 只改 job.json 里对应 item 的状态字段并原子落盘；旧结果文件、已发布产物与律师已确认
+ * 事实（笔记/证据标注等）一律不删不改。FID 与 materialId 同源（pathMaterialId）。
+ * @param {string} dataDir - JUSCITE_DATA_DIR.
+ * @param {string} fid - 稳定文件 ID（与 materialId 同值）.
+ * @param {string} [revision] - 触发变更的源 revision（记录追溯用，不参与真伪判断）.
+ */
+export function markStaleByFid(dataDir, fid, revision = '') {
+  if (typeof dataDir !== 'string' || !dataDir || typeof fid !== 'string' || !fid) return { marked: 0, jobs: [], items: [] }
+  const jobsDir = join(dataDir, 'workspace-data', 'material-jobs', 'jobs')
+  if (!existsSync(jobsDir)) return { marked: 0, jobs: [], items: [] }
+  const stamp = new Date().toISOString()
+  const items = []
+  const jobs = new Set()
+  for (const entry of readdirSync(jobsDir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue
+    const path = join(jobsDir, entry.name, 'job.json')
+    if (!existsSync(path)) continue
+    let job
+    try { job = JSON.parse(readFileSync(path, 'utf8')) } catch { continue }
+    let changed = false
+    for (const item of job.items ?? []) {
+      if (item.materialId !== fid && item.fid !== fid) continue
+      if (item.status === 'stale') continue
+      item.previousStatus = item.status
+      item.status = 'stale'
+      item.stale = true
+      item.staleRevision = revision || ''
+      item.staleAt = stamp
+      items.push({ jobId: job.id ?? entry.name, materialId: item.materialId, previousStatus: item.previousStatus })
+      changed = true
+    }
+    if (changed) {
+      job.updatedAt = stamp
+      writeFileSync(path + '.tmp', JSON.stringify(job, null, 2), { mode: 0o600 })
+      renameSync(path + '.tmp', path)
+      jobs.add(job.id ?? entry.name)
+    }
+  }
+  return { marked: items.length, jobs: [...jobs], items }
+}
+
 export function createMaterialJobsService({ dataDir, ocrRunner, extractDetailed, sampler, resolveCaseRoot, queueOcr, itemTimeoutMs = 90_000 } = {}) {
   if (typeof extractDetailed !== 'function') fail('material_jobs_dependency_missing', '材料解析器（extractDetailed）未接线', 503)
   if (!isAbsolute(dataDir ?? '')) fail('material_jobs_storage_unavailable', '作业存储目录尚未配置', 503)
@@ -637,6 +680,7 @@ export function createMaterialJobsService({ dataDir, ocrRunner, extractDetailed,
   const service = {
     list: (caseId) => ({ jobs: listJobs(caseId).map(dto) }),
     status: (id) => ({ job: dto(read(id)) }),
+    markStaleByFid: (fid, revision) => markStaleByFid(dataDir, fid, revision),
 
     /** 提交批量解析：同材料集+revision 签名重复提交单飞；案间单槽排队，等待超 9 具名 busy。 */
     async submit(input = {}) {

@@ -1,8 +1,40 @@
 /** #143/#167: case workbench on the existing registry DB and stage table. */
 import { randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { isAbsolute, join, relative, resolve } from 'node:path'
 import { NamedApiError } from './index.js'
 import { rowToCase } from './registry.js'
 import { businessRequest } from './leads.js'
+
+/** P12-W14：只读消费 workspace-roots.json 的 workspaceId → 根/案件归属过滤。 */
+export function readWorkspaceRootsRegistry(dataDir = process.env.JUSCITE_DATA_DIR) {
+  if (typeof dataDir !== 'string' || dataDir === '') return []
+  try {
+    const rows = JSON.parse(readFileSync(join(dataDir, 'workspace-roots.json'), 'utf8'))
+    return Array.isArray(rows)
+      ? rows.filter((row) => row && typeof row.workspaceId === 'string' && typeof row.root === 'string' && row.root !== '')
+      : []
+  } catch { return [] }
+}
+
+/** 案件是否属于指定 workspaceId（caseIds 显式绑定优先；否则看 workspace_path 是否在根内；未传 workspaceId 不过滤）。 */
+export function caseBelongsToWorkspace(db, caseId, workspaceId, dataDir = process.env.JUSCITE_DATA_DIR) {
+  if (workspaceId === undefined || workspaceId === null || workspaceId === '') return true
+  const entry = readWorkspaceRootsRegistry(dataDir).find((row) => row.workspaceId === workspaceId)
+  if (!entry) return false
+  if (Array.isArray(entry.caseIds) && entry.caseIds.includes(caseId)) return true
+  let target = ''
+  try {
+    const columns = new Set(db.prepare('PRAGMA table_info(cases)').all().map((row) => row.name))
+    if (columns.has('workspace_path')) target = String(db.prepare('SELECT workspace_path FROM cases WHERE id = ?').get(caseId)?.workspace_path ?? '')
+  } catch { target = '' }
+  if (target === '') return false
+  const cmp = value => process.platform === 'win32' ? value.toLowerCase() : value
+  const base = resolve(entry.root), full = resolve(target)
+  if (cmp(base) === cmp(full)) return true
+  const rel = relative(base, full)
+  return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel)
+}
 
 export const CASE_COLUMNS = {
   case_type: "TEXT NOT NULL DEFAULT ''", cause: "TEXT NOT NULL DEFAULT ''",
@@ -137,7 +169,7 @@ export function createCaseWorkbench(cases, clients) {
       const data=detail(id)
       return {...data,fees,parties:data.parties.map(p=>({...p,client:p.clientId?clients.get(p.clientId):null}))}
     },
-    list({ query = '', status = '', court = '', our_role = '', caseId='',day='',sort='updated', order='desc', dueWindow='', month='', monthField='', asOf=today() } = {}) {
+    list({ query = '', status = '', court = '', our_role = '', caseId='',day='',sort='updated', order='desc', dueWindow='', month='', monthField='', asOf=today(), workspaceId='' } = {}) {
       const match=matchesCase({caseId,query,status,court,our_role})
       const key=sort==='created'?'created_at':'updated_at',direction=order==='asc'?'ASC':'DESC'
       const rows=db.prepare("SELECT * FROM cases WHERE deleted_at='' ORDER BY "+key+' '+direction+', id').all().filter(row=>!cases.access||cases.access.visible(row.id)).map(rowToCase)
@@ -151,7 +183,34 @@ export function createCaseWorkbench(cases, clients) {
       const fields=monthField==='opened'?['opened_on']:monthField==='closed'?['closed_on']:['opened_on','closed_on']
       for(const row of rows)row.attentionCount=counts.get(row.id)||0
       return rows.filter(match).filter(r=>(!month||fields.some(k=>validDate(r[k])&&r[k]<=asOf&&r[k].startsWith(month)))&&
-        (!day||fields.some(k=>r[k]===day&&day<=asOf))&&(!dueWindow||(dueWindow==='none'?!dated.has(r.id):r.attentionCount>0)))
+        (!day||fields.some(k=>r[k]===day&&day<=asOf))&&(!dueWindow||(dueWindow==='none'?!dated.has(r.id):r.attentionCount>0))&&
+        caseBelongsToWorkspace(db,r.id,workspaceId))
+    },
+    /** P12-W14（A0965）：relocate 提交沿现 CaseRegistry 公共根字段做 CAS 更新；旧值不符 409。 */
+    relocateWorkspace(input = {}) {
+      const caseId = typeof input.caseId === 'string' ? input.caseId.trim() : ''
+      const oldRoot = typeof input.oldRoot === 'string' ? input.oldRoot.trim() : ''
+      const newRoot = typeof input.newRoot === 'string' ? input.newRoot.trim() : ''
+      if (!caseId) throw invalid('请指定案件')
+      if (!oldRoot || !newRoot) throw invalid('请提供原根与新根')
+      const columns = new Set(db.prepare('PRAGMA table_info(cases)').all().map((row) => row.name))
+      if (!columns.has('workspace_path')) db.exec("ALTER TABLE cases ADD COLUMN workspace_path TEXT NOT NULL DEFAULT ''")
+      const write = () => {
+        const row = db.prepare('SELECT * FROM cases WHERE id = ?').get(caseId)
+        if (!row) throw new NamedApiError('not_found', '案件不存在', 404)
+        if (input.expectedRevision !== undefined && Number(row.revision) !== Number(input.expectedRevision)) {
+          throw new NamedApiError('revision_conflict', '案件已被另一窗口修改，请刷新后核对再保存。', 409)
+        }
+        const current = String(row.workspace_path ?? '')
+        if (current !== oldRoot) throw new NamedApiError('workspace_root_conflict', '搬迁重指 CAS 旧值不符：案件根已被其他写入修改', 409, { currentRoot: current })
+        const changed = db.prepare('UPDATE cases SET workspace_path = ? WHERE id = ? AND workspace_path = ?').run(newRoot, caseId, oldRoot)
+        if (Number(changed.changes) !== 1) throw new NamedApiError('workspace_root_conflict', '搬迁重指 CAS 旧值不符：案件根已被其他写入修改', 409, { currentRoot: current })
+        db.prepare('UPDATE cases SET updated_at = ?, revision = revision + 1 WHERE id = ?').run(Date.now(), caseId)
+        return { caseId, oldRoot, newRoot, revision: Number(row.revision) + 1, changed: true }
+      }
+      if (db.isTransaction === true) return write()
+      db.exec('BEGIN IMMEDIATE')
+      try { const value = write(); db.exec('COMMIT'); return value } catch (error) { db.exec('ROLLBACK'); throw error }
     },
     save(input) {
       validate(input)
@@ -283,14 +342,21 @@ export function mountCaseWorkbench(ctx, { cases, clients }) {
   route('/meta', ['GET', 'HEAD'], () => ({ procedures: PROCEDURES, nodesAreWorkChecklist: true, automaticLegalDeadlines: false }))
   route('/cases', ['GET', 'HEAD'], (request) => {
     const q = new URL(request.url).searchParams
-    const applied={...caseFilters(q),...(q.has('day')?{day:requireCalendarDate(q.get('day'),'日报日期')}:{}),sort:q.get('sort')==='created'?'created':'updated',order:q.get('order')==='asc'?'asc':'desc',
+    const workspaceId = q.get('workspaceId') || ''
+    const applied={...caseFilters(q),...(workspaceId?{workspaceId}:{}),...(q.has('day')?{day:requireCalendarDate(q.get('day'),'日报日期')}:{}),sort:q.get('sort')==='created'?'created':'updated',order:q.get('order')==='asc'?'asc':'desc',
       dueWindow:['overdue','today','next7','none','all'].includes(q.get('dueWindow'))?q.get('dueWindow'):'',
       month:/^\d{4}-(0[1-9]|1[0-2])$/.test(q.get('month'))?q.get('month'):'',
       monthField:['opened','closed'].includes(q.get('monthField'))?q.get('monthField'):'',asOf:requireCalendarDate(q.get('asOf')||today(),'汇总日期')}
     const rows = service.list({ ...applied, query: applied.q })
     return { cases: rows, count: rows.length, applied }
   })
-  route('/case', ['GET', 'HEAD'], (request) => service.detail(new URL(request.url).searchParams.get('id')))
+  route('/case', ['GET', 'HEAD'], (request) => {
+    const q = new URL(request.url).searchParams
+    const id = q.get('id')
+    if (q.get('workspaceId') && !caseBelongsToWorkspace(cases.db, id, q.get('workspaceId'))) throw new NamedApiError('not_found', '案件不在指定工作区', 404)
+    return service.detail(id)
+  })
+  route('/relocate', ['POST'], async request => service.relocateWorkspace(await request.json() ?? {}))
   const openItems=(kind,rows)=>rows.filter(row=>kind==='hearings'?['planned','confirmed'].includes(row.status):!['done','cancelled','completed'].includes(row.status))
   route('/attention',['GET','HEAD'],async(request,signal)=>{
     const q=new URL(request.url).searchParams,caseId=q.get('caseId'),asOf=requireCalendarDate(q.get('asOf')||today(),'汇总日期'),windowEnd=endOfWindow(asOf)

@@ -211,9 +211,130 @@ def render_page(request):
             pass
 
 
+def document_layout(request):
+    """P12-W14/U0243：可选 Docling 布局适配；仅在显式 --layout docling / mode=document_layout 时尝试。"""
+    try:
+        import docling_core  # noqa: F401
+    except Exception:
+        return {'ok': True, 'layout': 'unavailable'}
+    layout = request.get('layoutJson')
+    if layout is None:
+        return {'ok': True, 'layout': 'docling', 'structureBlocks': []}
+    if isinstance(layout, str):
+        layout = json.loads(layout)
+    if not isinstance(layout, dict):
+        return {'ok': True, 'layout': 'unavailable'}
+
+    def page_of(prov):
+        items = prov if isinstance(prov, list) else []
+        first = next((row for row in items if isinstance(row, dict) and isinstance(row.get('page_no'), int)), None)
+        page = first.get('page_no') if first else None
+        return {'page': page, 'pageLevel': page is None,
+                'sourceRange': {'page': page, 'bbox': first.get('bbox') if first else None}}
+
+    def text_of(cell):
+        if cell is None:
+            return ''
+        if isinstance(cell, (str, int, float, bool)):
+            return str(cell)
+        if isinstance(cell, dict):
+            for key in ('text', 'value', 'orig'):
+                if isinstance(cell.get(key), str):
+                    return cell[key]
+        return ''
+
+    blocks = []
+    texts = layout.get('texts') if isinstance(layout.get('texts'), list) else []
+    for item in texts:
+        if not isinstance(item, dict):
+            continue
+        label = str(item.get('label', 'text'))
+        text = str(item.get('text', item.get('orig', '')))
+        if not text:
+            continue
+        block = {'type': 'text' if label == 'paragraph' else label, 'text': text}
+        block.update(page_of(item.get('prov')))
+        if label == 'footnote':
+            block['footnote'] = True
+        blocks.append(block)
+    tables = layout.get('tables') if isinstance(layout.get('tables'), list) else []
+    for table in tables:
+        if not isinstance(table, dict):
+            continue
+        data = table.get('data', {}) if isinstance(table.get('data'), dict) else {}
+        cells = data.get('table_cells', []) if isinstance(data.get('table_cells'), list) else []
+        cols = int(data.get('num_cols', 0) or 0)
+        rows_n = int(data.get('num_rows', 0) or 0)
+        at = {}
+        for cell in cells:
+            if not isinstance(cell, dict):
+                continue
+            r = int(cell.get('row_idx', 0) or 0)
+            c = int(cell.get('col_idx', 0) or 0)
+            rs = max(1, int(cell.get('row_span', 1) or 1))
+            cs = max(1, int(cell.get('col_span', 1) or 1))
+            at[(r, c)] = dict(cell, row_span=rs, col_span=cs)
+            cols = max(cols, c + cs)
+            rows_n = max(rows_n, r + rs)
+        header_rows = 1 if rows_n else 0
+        if rows_n > 1 and any(cell.get('col_span', 1) > 1 for (r, _), cell in at.items() if r == 0) and any(r == 1 for r, _ in at):
+            header_rows = 2
+        columns = []
+        for col in range(cols):
+            name = ''
+            top = ''
+            for row in range(header_rows):
+                hit = next((cell for (r, c), cell in at.items() if r == row and c <= col < c + cell['col_span']), None)
+                value = text_of(hit) if hit else ''
+                if row == 0:
+                    top = value
+                if header_rows == 1:
+                    name = value
+                elif row == 1 and value:
+                    name = top + '/' + value if top else value
+            if not name:
+                name = top or ('列' + str(col + 1))
+            base, suffix = name, 2
+            while name in columns:
+                name = base + '#' + str(suffix)
+                suffix += 1
+            columns.append(name)
+        rows = []
+        for row in range(header_rows, rows_n):
+            record = {}
+            for col in range(cols):
+                record[columns[col]] = text_of(at.get((row, col)))
+            rows.append(record)
+        block = {'type': 'table', 'columns': columns, 'rows': rows}
+        block.update(page_of(table.get('prov')))
+        blocks.append(block)
+    for key in ('key_value_items', 'form_items'):
+        items = layout.get(key) if isinstance(layout.get(key), list) else []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            label = str(item.get('label', item.get('key', item.get('name', ''))))
+            value = text_of(item.get('value', item.get('text', '')))
+            if not label and not value:
+                continue
+            block = {'type': 'key_value', 'key': label, 'value': value}
+            block.update(page_of(item.get('prov')))
+            blocks.append(block)
+    pictures = layout.get('pictures') if isinstance(layout.get('pictures'), list) else []
+    for picture in pictures:
+        if not isinstance(picture, dict):
+            continue
+        block = {'type': 'picture', 'label': str(picture.get('label', 'picture')), 'text': None,
+                 'note': '图片不自动生成文字事实；图内文字需 OCR 识别'}
+        block.update(page_of(picture.get('prov')))
+        blocks.append(block)
+    return {'ok': True, 'layout': 'docling', 'structureBlocks': blocks}
+
 def main():
     request = json.load(sys.stdin)
     mode = request.get("mode")
+    if '--layout' in sys.argv or mode == 'document_layout':
+        return document_layout(request)
     if mode == 'render_page':
         return render_page(request)
     if mode in ('intake_probe', 'ocr_pages'):

@@ -17,6 +17,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
@@ -411,4 +412,255 @@ export async function renderThumbnailWithWorker({ sourcePath, output, page = 1, 
     child.stdin.end(JSON.stringify({ mode: 'thumbnail', page, width }))
   })
   return { width: result.width, height: result.height, mediaType: result.mediaType || 'image/jpeg' }
+}
+
+
+/* ==========================================================================
+ * P12-W14（A0607）：硬删除资格检查与资源删除策略（追加在 P01-W04 基础实现上，
+ * 不改动既有缩略图/检查点函数）。
+ * 六路引用全部只读检查：cases 证据行 / 标注行 / derived 派生表 / 片段表 /
+ * docs 附件版本(doc_versions.source_fid) / skills 来源表(skill_assets.source_fid)。
+ * 存在任一引用只可移入回收（软删，保留原字节）；无引用 pending 临时材料才可硬删。
+ * 引用检查与删除执行在同一事务/同一 revision 内完成，失败整体回滚不留半删。
+ * ========================================================================== */
+
+function policyDbPath(envKey, fallback) {
+  const supplied = typeof process.env[envKey] === 'string' ? process.env[envKey].trim() : ''
+  return supplied !== '' ? supplied : fallback
+}
+
+function resolvePolicyPaths(dataDir, overrides = {}) {
+  const home = typeof process.env.DSH_HOME === 'string' && process.env.DSH_HOME ? process.env.DSH_HOME
+    : join(homedir() || '', '.dsh')
+  return {
+    evidence: overrides.evidence ?? policyDbPath('JUSCITE_EVIDENCE_DB', join(dataDir || '', 'modules', 'juscite.evidence.board.db')),
+    docs: overrides.docs ?? policyDbPath('JUSCITE_DOCS_DB', join(home, 'data', 'juscite-docs', 'docs.db')),
+    skills: overrides.skills ?? policyDbPath('JUSCITE_SKILLS_DB', join(dataDir || '', 'modules', 'juscite.skills.db')),
+    cases: overrides.cases ?? policyDbPath('JUSCITE_CASES_DB', join(home, 'data', 'juscite-cases', 'cases.db')),
+  }
+}
+
+function policyOpenReadOnly(path) {
+  if (typeof path !== 'string' || path === '' || !existsSync(path)) return null
+  try {
+    const db = new DatabaseSync(path, { readOnly: true })
+    try { db.exec('PRAGMA trusted_schema=OFF; PRAGMA query_only=ON') } catch { /* 旧库可忽略 */ }
+    return db
+  } catch { return null }
+}
+
+function policyTableColumns(db, table) {
+  try {
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table)) return null
+    const columns = new Set(db.prepare('SELECT name FROM pragma_table_info(?)').all(table).map(row => row.name))
+    return columns.size ? columns : null
+  } catch { return null }
+}
+
+/** 六路引用检查（纯只读；缺库/缺表跳过，不写任何库，不把读错当有引用）。 */
+export function checkHardDelete(resourceId, options = {}) {
+  const id = typeof resourceId === 'string' ? resourceId.trim() : ''
+  if (!id) fail('resource_invalid', '缺少资源 ID')
+  if (id.length > 512) fail('resource_invalid', '资源 ID 过长')
+  const dataDir = options.dataDir ?? process.env.JUSCITE_DATA_DIR ?? ''
+  const paths = resolvePolicyPaths(dataDir, options.dbPaths ?? {})
+  const references = []
+  const seen = new Set()
+  const push = (owner, table, rowId, detail = {}) => {
+    const key = owner + '|' + table + '|' + String(rowId)
+    if (seen.has(key)) return
+    seen.add(key)
+    references.push({ owner, table, id: String(rowId), ...detail })
+  }
+  const inspectDb = (owner, path, probes) => {
+    const db = policyOpenReadOnly(path)
+    if (!db) return
+    try {
+      for (const probe of probes) {
+        const columns = policyTableColumns(db, probe.table)
+        if (!columns) continue
+        const column = (probe.columns ?? [probe.column]).find(name => name && columns.has(name))
+        if (!column) continue
+        let rows
+        if (column === '__li__') continue
+        rows = db.prepare(`SELECT * FROM "${probe.table}" WHERE "${column}" = ? LIMIT 50`).all(id)
+        for (const row of rows) push(owner, probe.table, probe.idOf ? probe.idOf(row) : (row.id ?? row.document_id ?? row), probe.detailOf ? probe.detailOf(row) : {})
+      }
+    } catch { /* 单个引用库读错不阻断其余来源检查，也不伪报引用 */ }
+    finally { try { db.close() } catch { /* 已关闭 */ } }
+  }
+  // 1/2/3/4：cases 证据行、标注行、derived 派生表、片段表（evidence.db）
+  inspectDb('cases', paths.evidence, [
+    { table: 'evidence', columns: ['id'], idOf: row => row.id, detailOf: row => ({ caseId: row.case_id ?? '' }) },
+    { table: 'evidence_annotations', columns: ['evidence_id', 'material_id', 'source_fid'], idOf: row => row.id ?? row.annotation_id ?? 'annotation', detailOf: row => ({ caseId: row.case_id ?? '' }) },
+    { table: 'annotations', columns: ['evidence_id', 'material_id', 'source_fid'], idOf: row => row.id ?? 'annotation', detailOf: row => ({}) },
+    { table: 'evidence_artifacts', columns: ['evidence_id'], idOf: row => row.id ?? 'artifact', detailOf: row => ({ caseId: row.case_id ?? '', kind: row.kind ?? '' }) },
+    { table: 'evidence_derivations', columns: ['evidence_id', 'material_id', 'source_fid'], idOf: row => row.id ?? `${row.case_id ?? ''}:${row.operation ?? ''}`, detailOf: row => ({ caseId: row.case_id ?? '' }) },
+    { table: 'derived', columns: ['material_id', 'evidence_id', 'source_fid'], idOf: row => row.id ?? 'derived', detailOf: row => ({}) },
+    { table: 'evidence_segments', columns: ['evidence_id'], idOf: row => row.id ?? 'segment', detailOf: row => ({ caseId: row.case_id ?? '' }) },
+    { table: 'segments', columns: ['evidence_id', 'material_id', 'source_fid'], idOf: row => row.id ?? 'segment', detailOf: row => ({}) },
+  ])
+  // 5：docs 附件版本（doc_versions.source_fid）与源文件绑定
+  inspectDb('docs', paths.docs, [
+    { table: 'doc_versions', columns: ['source_fid'], idOf: row => row.id ?? row.document_id ?? 'version', detailOf: row => ({ documentId: row.document_id ?? '', revision: row.revision ?? null }) },
+    { table: 'docx_source_bindings', columns: ['fid'], idOf: row => row.document_id ?? 'binding', detailOf: row => ({ documentId: row.document_id ?? '' }) },
+    { table: 'documents', columns: ['source_fid'], idOf: row => row.id ?? 'document', detailOf: row => ({}) },
+  ])
+  // 6：skills 来源表（skill_assets.source_fid）
+  inspectDb('skills', paths.skills, [
+    { table: 'skill_assets', columns: ['source_fid'], idOf: row => row.id ?? row.asset_id ?? row.name ?? 'skill', detailOf: row => ({ name: row.name ?? row.title ?? '' }) },
+    { table: 'skill_sources', columns: ['source_fid'], idOf: row => row.id ?? row.skill_id ?? 'skill', detailOf: row => ({}) },
+  ])
+  return { ok: true, resourceId: id, deletable: references.length === 0, references }
+}
+
+/**
+ * 资源删除策略服务（P12-W14）。
+ * @param {{dataDir: string, deleteFile?: (path: string, row: object) => void, dbPaths?: object}} options
+ */
+export function createResourcePolicies({ dataDir, deleteFile, dbPaths } = {}) {
+  if (typeof dataDir !== 'string' || !dataDir) fail('resource_policy_storage_unavailable', '资源目录尚未配置', 503)
+  const base = join(dataDir, 'workspace-data', 'resources')
+  mkdirSync(base, { recursive: true })
+  const db = new DatabaseSync(join(base, 'resource-policies.db'))
+  db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=3000')
+  db.exec(`CREATE TABLE IF NOT EXISTS resource_policies (
+    id TEXT PRIMARY KEY,
+    status TEXT NOT NULL DEFAULT 'pending',
+    revision INTEGER NOT NULL DEFAULT 1,
+    label TEXT NOT NULL DEFAULT '',
+    path TEXT NOT NULL DEFAULT '',
+    case_id TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    recycled_at TEXT,
+    deleted_at TEXT
+  )`)
+  const rowDto = row => ({
+    id: row.id, status: row.status, revision: row.revision, label: row.label,
+    path: row.path, caseId: row.case_id, createdAt: row.created_at, updatedAt: row.updated_at,
+    recycledAt: row.recycled_at ?? null, deletedAt: row.deleted_at ?? null,
+  })
+  const conflictError = (message, code, extra = {}) => Object.assign(new Error(message), { code, status: 409, ...extra })
+
+  function registerResource(input = {}) {
+    const id = typeof input.id === 'string' ? input.id.trim() : ''
+    if (!id || id.length > 512) fail('resource_invalid', '缺少资源 ID')
+    const status = input.status ?? 'pending'
+    if (!['pending', 'available', 'recycled'].includes(status)) fail('resource_status_invalid', '资源状态无效')
+    const label = typeof input.label === 'string' ? input.label : ''
+    const path = typeof input.path === 'string' ? input.path : ''
+    const caseId = typeof input.caseId === 'string' ? input.caseId : ''
+    const stamp = nowIso()
+    const existing = db.prepare('SELECT * FROM resource_policies WHERE id = ?').get(id)
+    if (existing) {
+      if (existing.status === status && existing.label === label && existing.path === path && existing.case_id === caseId) return { ok: true, resource: rowDto(existing), reused: true }
+      db.prepare('UPDATE resource_policies SET status=?, label=?, path=?, case_id=?, updated_at=?, revision=revision+1 WHERE id=?')
+        .run(status, label, path, caseId, stamp, id)
+      return { ok: true, resource: rowDto(db.prepare('SELECT * FROM resource_policies WHERE id = ?').get(id)), reused: false }
+    }
+    db.prepare('INSERT INTO resource_policies (id,status,revision,label,path,case_id,created_at,updated_at) VALUES (?,?,1,?,?,?,?,?)')
+      .run(id, status, label, path, caseId, stamp, stamp)
+    return { ok: true, resource: rowDto(db.prepare('SELECT * FROM resource_policies WHERE id = ?').get(id)), reused: false }
+  }
+
+  function check(resourceId) {
+    return checkHardDelete(resourceId, { dataDir, dbPaths })
+  }
+
+  function hardDelete(input = {}) {
+    const id = typeof input.resourceId === 'string' ? input.resourceId.trim() : ''
+    if (!id) fail('resource_invalid', '缺少资源 ID')
+    if (input.confirm !== true) fail('resource_delete_unconfirmed', '硬删除须显式确认（confirm=true）')
+    const hasRevision = input.expectedRevision !== undefined && input.expectedRevision !== null
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      const row = db.prepare('SELECT * FROM resource_policies WHERE id = ?').get(id)
+      if (!row) fail('resource_not_found', '找不到该资源', 404)
+      if (row.status === 'deleted') fail('resource_already_deleted', '资源已删除', 410)
+      if (hasRevision && Number(input.expectedRevision) !== row.revision) {
+        throw conflictError('资源版本已变化，请刷新后重试', 'resource_revision_conflict', { revision: row.revision })
+      }
+      // 引用检查与删除同事务同 revision；跨 owner 在事务内新出现的引用同样拒绝。
+      const verdict = check(id)
+      if (!verdict.deletable) {
+        throw conflictError('存在引用的材料不可硬删，只能移入回收；请查看引用位置', 'resource_in_use', { references: verdict.references, revision: row.revision })
+      }
+      let removedPath = ''
+      if (row.path) {
+        if (typeof deleteFile === 'function') deleteFile(row.path, row)
+        else rmSync(row.path, { force: true })
+        removedPath = row.path
+      }
+      const stamp = nowIso()
+      const changed = db.prepare("UPDATE resource_policies SET status='deleted', deleted_at=?, updated_at=?, revision=revision+1 WHERE id=? AND revision=?").run(stamp, stamp, id, row.revision)
+      if (Number(changed.changes) !== 1) throw conflictError('资源版本已变化，请刷新后重试', 'resource_revision_conflict', { revision: row.revision })
+      db.exec('COMMIT')
+      return { ok: true, deleted: true, resourceId: id, revision: row.revision + 1, removedPath, references: [] }
+    } catch (error) {
+      try { db.exec('ROLLBACK') } catch { /* 无事务可回滚 */ }
+      throw error
+    }
+  }
+
+  function recycle(input = {}) {
+    const id = typeof input.resourceId === 'string' ? input.resourceId.trim() : ''
+    if (!id) fail('resource_invalid', '缺少资源 ID')
+    const hasRevision = input.expectedRevision !== undefined && input.expectedRevision !== null
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      const row = db.prepare('SELECT * FROM resource_policies WHERE id = ?').get(id)
+      if (!row) fail('resource_not_found', '找不到该资源', 404)
+      if (row.status === 'deleted') fail('resource_already_deleted', '资源已删除', 410)
+      if (row.status === 'recycled') {
+        db.exec('COMMIT')
+        return { ok: true, recycled: true, resourceId: id, revision: row.revision, reused: true, references: check(id).references }
+      }
+      if (hasRevision && Number(input.expectedRevision) !== row.revision) {
+        throw conflictError('资源版本已变化，请刷新后重试', 'resource_revision_conflict', { revision: row.revision })
+      }
+      const verdict = check(id)
+      const stamp = nowIso()
+      const changed = db.prepare("UPDATE resource_policies SET status='recycled', recycled_at=?, updated_at=?, revision=revision+1 WHERE id=? AND revision=?").run(stamp, stamp, id, row.revision)
+      if (Number(changed.changes) !== 1) throw conflictError('资源版本已变化，请刷新后重试', 'resource_revision_conflict', { revision: row.revision })
+      db.exec('COMMIT')
+      return { ok: true, recycled: true, resourceId: id, revision: row.revision + 1, originalBytesKept: true, references: verdict.references }
+    } catch (error) {
+      try { db.exec('ROLLBACK') } catch { /* 无事务可回滚 */ }
+      throw error
+    }
+  }
+
+  function listResources() {
+    return { ok: true, resources: db.prepare('SELECT * FROM resource_policies ORDER BY created_at, id').all().map(rowDto) }
+  }
+
+  return {
+    registerResource, checkHardDelete: check, hardDelete, recycle, listResources,
+    close() { try { db.close() } catch { /* 可重复释放 */ } },
+  }
+}
+
+/** 把资源策略路由挂到 workspace apiRoute 上（同源 HTTP 面；客户端硬删对话框使用）。 */
+export function mountResourcePolicyRoutes({ apiRoute, json, policies }) {
+  const respond = fn => async (request) => {
+    try {
+      const value = await fn(request)
+      return json(value)
+    } catch (error) {
+      return json({
+        ok: false, code: error.code || 'resource_error', error: error.message,
+        ...(error.references ? { references: error.references } : {}),
+        ...(error.revision !== undefined ? { revision: error.revision } : {}),
+      }, Number(error.status) || 400)
+    }
+  }
+  apiRoute('/resources/register', ['POST'], respond(async request => policies.registerResource(await request.json() ?? {})))
+  apiRoute('/resources', ['GET', 'HEAD'], respond(async () => policies.listResources()))
+  apiRoute('/resources/hard-delete/check', ['GET', 'POST'], respond(async request => {
+    const input = request.method === 'POST' ? (await request.json() ?? {}) : Object.fromEntries(new URL(request.url).searchParams)
+    return policies.checkHardDelete(input.resourceId ?? input.id ?? '')
+  }))
+  apiRoute('/resources/hard-delete', ['POST'], respond(async request => policies.hardDelete(await request.json() ?? {})))
+  apiRoute('/resources/recycle', ['POST'], respond(async request => policies.recycle(await request.json() ?? {})))
 }

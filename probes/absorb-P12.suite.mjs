@@ -2332,7 +2332,7 @@ def load(path):return json.loads((root/path).read_text(encoding='utf-8-sig'))
 from common import validate_map
 from unittest.mock import patch
 import render_flow
-with patch.object(render_flow.subprocess,'run',side_effect=FileNotFoundError('dot')) as unavailable:
+with patch.object(render_flow.subprocess,'run',side_effect=FileNotFoundError('dot')) as unavailable, patch.object(render_flow.shutil,'which',return_value='dot'):
  svg,w,h=render_flow.render(load('examples/flowchart.json'))
  assert unavailable.call_args.args[0][0]=='dot' and '<svg' in svg and min(w,h)>0
 x=load("examples/comparison-table.json")
@@ -2665,5 +2665,506 @@ section('P12-W86','按当前案件隔离已确认的起草格式及版本',async
   } finally {
     http?.close()
     await rig.close()
+  }
+})
+
+section('P12-W14', '卷宗文件夹工作区（多工作区身份/发现/失踪/搬迁重指/监视对账/硬删资格/电子源登记）', async () => {
+  const { default: assert } = await import('node:assert/strict')
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const fs = await import('node:fs')
+  const path = await import('node:path')
+  const crypto = await import('node:crypto')
+  const { spawnSync } = await import('node:child_process')
+  const { DatabaseSync } = await import('node:sqlite')
+  const { writeZipEntries } = await import('../plugins/dsh-engine/skills/zipWrite.mjs')
+  const { mapLayoutDocument, extractIntakeDocument, extractOptionalLayout, runOcrWorker } = await import('../plugins/dsh-engine/workspace/intake-document.js')
+  const { createResourcePolicies } = await import('../plugins/dsh-engine/workspace/resources.js')
+  const { replaceRootPrefix } = await import('../plugins/dsh-engine/workspace/intake.js')
+  const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+  const waitFor = async (fn, timeout = 8000) => {
+    const end = Date.now() + timeout
+    for (;;) {
+      const value = await fn()
+      if (value) return value
+      if (Date.now() > end) throw new Error('P12-W14 waitFor timeout')
+      await sleep(100)
+    }
+  }
+  const savedEnv = new Map(['JUSCITE_CASES_DB', 'JUSCITE_SKILLS_DB'].map(key => [key, process.env[key]]))
+  let rig, deniedDir = null
+  const winPath = value => value.replace(/\//g, '\\')
+  try {
+    rig = await absorbRig({ prefix: 'p12w14-', plugins: ['cases', 'workspace'], domain: 'workspace' })
+    const api = (p, b, d = 'workspace') => rig.api(p, b, d)
+    const request = (p, b, d = 'workspace') => rig.request(p, b, d)
+    const box = path.join(rig.root, 'P12-W14-box')
+    const rootA = path.join(box, 'rootA'), rootB = path.join(box, 'rootB'), rootAB = path.join(box, 'rootAB'), movedRoot = path.join(box, 'rootA-moved')
+    for (const dir of ['case1', 'case2', 'case3', 'nested', '.iwe']) fs.mkdirSync(path.join(rootA, dir), { recursive: true })
+    fs.mkdirSync(path.join(rootB, 'case1'), { recursive: true })
+    fs.mkdirSync(path.join(rootAB, 'caseS'), { recursive: true })
+    fs.writeFileSync(path.join(rootA, 'case1', 'same.txt'), '根A 同名文件内容')
+    fs.writeFileSync(path.join(rootB, 'case1', 'same.txt'), '根B 同名文件内容')
+    fs.writeFileSync(path.join(rootA, 'workspace.json'), JSON.stringify({ workspaceId: 'wsA', name: '根A' }))
+    fs.writeFileSync(path.join(rootB, 'workspace.json'), JSON.stringify({ workspaceId: 'wsB', name: '根B' }))
+    fs.writeFileSync(path.join(rootA, 'nested', 'workspace.json'), JSON.stringify({ workspaceId: 'wsNested', name: '嵌套根' }))
+    fs.writeFileSync(path.join(rootA, 'case1', 'candidate.iwe'), 'synthetic')
+    // 权限拒绝目录（ACL deny；临时目录内，finally 恢复）
+    deniedDir = path.join(rootA, 'denied')
+    fs.mkdirSync(deniedDir, { recursive: true })
+    const denyUser = process.env.USERNAME || 'being'
+    const denyResult = spawnSync('icacls', [winPath(deniedDir), '/deny', denyUser + ':(R)'], { windowsHide: true })
+    assert.equal(denyResult.status, 0, 'icacls deny')
+    // 合成 legacy cases 库（多根身份；workspace 插件只读消费 workspace_path）
+    process.env.JUSCITE_CASES_DB = path.join(rig.root, 'legacy-cases.db')
+    const cdb = new DatabaseSync(process.env.JUSCITE_CASES_DB)
+    cdb.exec('CREATE TABLE cases(id TEXT PRIMARY KEY, title TEXT, workspace_path TEXT)')
+    const insCase = cdb.prepare('INSERT INTO cases VALUES(?,?,?)')
+    insCase.run('caseA1', '案A1', path.join(rootA, 'case1'))
+    insCase.run('caseA2', '案A2', path.join(rootA, 'case2'))
+    insCase.run('caseA3', '案A3', path.join(rootA, 'case3'))
+    insCase.run('caseB1', '案B1', path.join(rootB, 'case1'))
+    insCase.run('caseSibling', '兄弟前缀案', path.join(rootAB, 'caseS'))
+    insCase.run('caseMissing', '丢失案', path.join(rootA, 'caseGone'))
+    insCase.run('caseAmbig', '歧义案', path.join(rootA, 'dupname'))
+    insCase.run('caseCand', '候选案', path.join(rootA, 'lone'))
+    cdb.close()
+
+    // ── 1. 工作区根登记 / 发现 / 失踪 / 切换 / 读取隔离 ──
+    const regA = await api('/roots/register', { root: rootA })
+    const regB = await api('/roots/register', { root: rootB })
+    assert.equal(regA.workspace.workspaceId, 'wsA')
+    assert.equal(regB.workspace.workspaceId, 'wsB')
+    assert.equal((await api('/roots/register', { root: rootA })).reused, true)
+    const conflict = await request('/roots/register', { root: box, workspaceId: 'wsA' })
+    assert.equal(conflict.status, 409)
+    assert.equal(conflict.body.code, 'workspace_id_conflict')
+    const fileRoot = path.join(box, 'not-a-dir.txt')
+    fs.writeFileSync(fileRoot, 'x')
+    assert.equal((await request('/roots/register', { root: fileRoot })).status, 400)
+    // 未登记根用于发现（含嵌套根、.iwe 候选、重复选择去重）
+    const rootC = path.join(box, 'rootC'), rootD = path.join(box, 'rootD')
+    fs.mkdirSync(path.join(rootC, 'nested'), { recursive: true }); fs.mkdirSync(rootD, { recursive: true })
+    fs.writeFileSync(path.join(rootC, 'workspace.json'), JSON.stringify({ workspaceId: 'wsC', name: '根C' }))
+    fs.writeFileSync(path.join(rootC, 'nested', 'workspace.json'), JSON.stringify({ workspaceId: 'wsNestedC', name: '嵌套C' }))
+    fs.writeFileSync(path.join(rootD, 'workspace.json'), JSON.stringify({ workspaceId: 'wsD', name: '根D' }))
+    const registryPath = path.join(rig.root, 'registry.db')
+    const beforeBuf = fs.readFileSync(registryPath)
+    const beforeMtime = fs.statSync(registryPath).mtimeMs
+    const scan = await api('/roots?scan=' + encodeURIComponent(box) + '&scan=' + encodeURIComponent(box))
+    assert.equal(scan.registered.length, 2)
+    assert.ok(scan.discovered.some(d => d.workspaceId === 'wsC'))
+    assert.ok(scan.discovered.some(d => d.workspaceId === 'wsD'))
+    assert.ok(scan.discovered.some(d => d.workspaceId === 'wsNested'))
+    assert.ok(scan.discovered.some(d => d.workspaceId === 'wsNestedC'))
+    assert.ok(scan.discovered.every(d => typeof d.path === 'string' && typeof d.workspaceId === 'string' && typeof d.name === 'string' && typeof d.exists === 'boolean' && typeof d.lastSeen === 'string'))
+    assert.equal(scan.discovered.filter(d => d.workspaceId === 'wsC').length, 1, '重复选择同一根仍去重')
+    assert.ok(scan.candidates.some(c => c.kind === 'iwe'), '.iwe 只作可导入候选')
+    assert.ok(!scan.discovered.some(d => String(d.root || '').endsWith('.iwe')))
+    assert.ok(scan.warnings.some(w => w.code === 'EPERM' || w.code === 'EACCES'), '不可读分支告警')
+    assert.ok(scan.warnings.some(w => w.outcome === 'unreadable'))
+    // 0 数据库写入（发现只读）
+    assert.ok(fs.readFileSync(registryPath).equals(beforeBuf) && fs.statSync(registryPath).mtimeMs === beforeMtime, '发现扫描不得写数据库')
+    // 用户选根外文件不遍历/不登记
+    const scanFile = await api('/roots?scan=' + encodeURIComponent(fileRoot) + '&scan=' + encodeURIComponent(path.join(box, 'no-such-dir')))
+    assert.ok(scanFile.warnings.some(w => w.code === 'not_directory'))
+    assert.ok(scanFile.warnings.some(w => w.code === 'ENOENT' || w.code === 'missing'))
+    // 绑定登记案件到 wsA 供 cases 过滤
+    await api('/roots/register', { root: rootA, caseIds: ['case-reg-a'] })
+    // 切换与读取隔离：同名文件不串
+    await api('/roots/switch', { workspaceId: 'wsA' })
+    const filesA = await api('/files?caseId=caseA1')
+    assert.ok(filesA.entries.some(e => e.path === 'same.txt'))
+    const filesB = await request('/files?caseId=caseB1')
+    assert.equal(filesB.status, 409)
+    assert.equal(filesB.body.code, 'workspace_case_outside_active')
+    assert.match(JSON.stringify(await api('/search?caseId=caseA1&q=同名')), /根A 同名文件内容/)
+    rig.store.createThread({ id: 'thread-keep', title: '保留线程', status: 'idle', mode: 'agent' })
+    await api('/roots/switch', { workspaceId: 'wsB' })
+    const filesB2 = await api('/files?caseId=caseB1')
+    assert.ok(filesB2.entries.some(e => e.path === 'same.txt'))
+    assert.equal((await request('/files?caseId=caseA1')).status, 409)
+    assert.match(JSON.stringify(await api('/search?caseId=caseB1&q=同名')), /根B 同名文件内容/)
+    await api('/roots/switch', { workspaceId: 'wsA' })
+    assert.equal((await api('/roots')).activeWorkspaceId, 'wsA')
+    assert.equal((await api('/files?caseId=caseA1')).entries.length, filesA.entries.length)
+    assert.ok(rig.store.getThread('thread-keep'), '切回线程仍在')
+    const removeActive = await request('/roots/remove', { workspaceId: 'wsA' })
+    assert.equal(removeActive.status, 409)
+    assert.equal(removeActive.body.code, 'workspace_root_active')
+
+    // ── 2. 失踪检测 + 搬迁重指预览/提交/CAS ──
+    fs.renameSync(rootA, movedRoot)
+    assert.ok(!fs.existsSync(rootA), '旧根已改名')
+    const rootsAfterMove = await api('/roots')
+    assert.equal(rootsAfterMove.missing.find(m => m.workspaceId === 'wsA').status, 'missing')
+    assert.ok(fs.existsSync(movedRoot), '不自动创建空同名目录冒恢复')
+    const switchMissing = await request('/roots/switch', { workspaceId: 'wsA' })
+    assert.equal(switchMissing.status, 409)
+    assert.equal(switchMissing.body.code, 'workspace_root_missing')
+    // 移除非当前根：仅取消登记，原文件完整
+    const rootE = path.join(box, 'rootE')
+    fs.mkdirSync(rootE, { recursive: true })
+    fs.writeFileSync(path.join(rootE, 'keep.txt'), 'keep-bytes')
+    await api('/roots/register', { root: rootE, workspaceId: 'wsE' })
+    const removed = await api('/roots/remove', { workspaceId: 'wsE' })
+    assert.equal(removed.filesDeleted, 0)
+    assert.equal(fs.readFileSync(path.join(rootE, 'keep.txt'), 'utf8'), 'keep-bytes')
+    assert.ok(!(await api('/roots')).registered.some(r => r.workspaceId === 'wsE'))
+    for (const rel of ['a/dupname', 'b/dupname', 'x/lone']) fs.mkdirSync(path.join(movedRoot, rel), { recursive: true })
+    const preview = await api('/roots/relocate', { workspaceId: 'wsA', newRoot: movedRoot })
+    assert.equal(preview.preview, true)
+    assert.ok(preview.matches.some(m => m.id === 'caseA1' && m.newPath === path.join(movedRoot, 'case1')))
+    assert.ok(preview.ambiguous.some(a => a.id === 'caseAmbig' && a.candidates.length === 2), '同名歧义列候选不自动认')
+    assert.ok(preview.candidates.some(c => c.id === 'caseCand'), '低匹配候选不自动认成同材料')
+    assert.ok(preview.missing.some(m => m.id === 'caseMissing'))
+    assert.equal(replaceRootPrefix('C:/A/sub/file.txt', 'C:/A', 'D:/新根')?.value, path.join('D:/新根', 'sub', 'file.txt'))
+    assert.equal(replaceRootPrefix('C:/AB/sub', 'C:/A', 'D:/新根'), null, '兄弟前缀不改')
+    assert.equal((await api('/roots')).registered.find(r => r.workspaceId === 'wsA').root, rootA, '预览不改根绑定')
+    // CAS 旧值不符 409 且无写入
+    const casBad = await request('/roots/relocate', { workspaceId: 'wsA', newRoot: movedRoot, confirm: true, expectedRoot: rootA + '-wrong' })
+    assert.equal(casBad.status, 409)
+    assert.equal(casBad.body.code, 'relocate_root_conflict')
+    const caseRows = () => {
+      const db = new DatabaseSync(process.env.JUSCITE_CASES_DB, { readOnly: true })
+      try { return Object.fromEntries(db.prepare('SELECT id, workspace_path FROM cases').all().map(r => [r.id, r.workspace_path])) } finally { db.close() }
+    }
+    assert.equal(caseRows().caseA1, path.join(rootA, 'case1'))
+    assert.equal((await request('/relocate/commit', { workspaceId: 'wsA', newRoot: movedRoot })).status, 400, '未确认不提交')
+    const commit = await api('/roots/relocate', { workspaceId: 'wsA', newRoot: movedRoot, confirm: true, expectedRoot: rootA })
+    assert.equal(commit.ok, true)
+    assert.equal(commit.registry.root, movedRoot)
+    assert.equal(commit.updatedCases, 3)
+    assert.ok(commit.partial && commit.partial.missing.length >= 1 && commit.partial.retryable === true, 'partial 可重试')
+    assert.ok(commit.partial.ambiguous.length >= 1)
+    assert.equal(caseRows().caseA1, path.join(movedRoot, 'case1'))
+    assert.equal(caseRows().caseA2, path.join(movedRoot, 'case2'))
+    assert.equal(caseRows().caseA3, path.join(movedRoot, 'case3'))
+    assert.equal(caseRows().caseSibling, path.join(rootAB, 'caseS'), '兄弟前缀记录不改')
+    assert.equal(caseRows().caseMissing, path.join(rootA, 'caseGone'), 'missing 不自动恢复')
+    assert.equal(caseRows().caseAmbig, path.join(rootA, 'dupname'), '歧义不改')
+    assert.equal((await request('/roots/relocate', { workspaceId: 'wsA', newRoot: movedRoot, confirm: true, expectedRoot: rootA })).status, 409, 'CAS 旧值已不符')
+    const genericPreview = await api('/relocate/preview', { oldRoot: movedRoot, newRoot: rootB })
+    assert.equal(genericPreview.ok, true)
+
+    // ── 3. 监视 + 2 秒防抖 + ACK 对账 ──
+    fs.writeFileSync(path.join(rootB, 'case1', 'toDelete.txt'), 'delete me')
+    const startB = await api('/watch/start', { root: rootB })
+    assert.ok(startB.snapshotSize >= 3)
+    const samePath = path.join(rootB, 'case1', 'same.txt')
+    const sameFid = 'mat-' + crypto.createHash('sha256').update(samePath.toLowerCase()).digest('hex').slice(0, 12)
+    const jobsDir = path.join(process.env.JUSCITE_DATA_DIR, 'workspace-data', 'material-jobs', 'jobs')
+    const jobId = 'abcdef123456'
+    fs.mkdirSync(path.join(jobsDir, jobId, 'results'), { recursive: true })
+    fs.writeFileSync(path.join(jobsDir, jobId, 'results', sameFid + '.json'), JSON.stringify({ text: '旧 OCR 结果' }))
+    fs.writeFileSync(path.join(jobsDir, jobId, 'job.json'), JSON.stringify({ id: jobId, caseId: 'caseB1', status: 'completed', createdAt: '2026-01-01', updatedAt: '2026-01-01', items: [{ materialId: sameFid, name: 'same.txt', status: 'done', revision: 'oldrev' }] }))
+    // add → new rev1
+    const addedPath = path.join(rootB, 'case1', 'added.txt')
+    fs.writeFileSync(addedPath, 'added-v1')
+    const addedFid = 'mat-' + crypto.createHash('sha256').update(addedPath.toLowerCase()).digest('hex').slice(0, 12)
+    const ev1 = await waitFor(async () => {
+      const r = await api(`/watch/events?since=0&root=${encodeURIComponent(rootB)}`)
+      return r.events.find(e => e.path === 'case1/added.txt' && e.change === 'new') ? r : null
+    })
+    assert.equal(ev1.events.find(e => e.path === 'case1/added.txt').revision, 1)
+    // change → rev2 → rev3（跨 2 秒防抖窗口）
+    fs.writeFileSync(addedPath, 'added-v2-longer')
+    await waitFor(async () => {
+      const r = await api(`/watch/events?since=0&root=${encodeURIComponent(rootB)}`)
+      return r.events.find(e => e.path === 'case1/added.txt' && e.change === 'changed' && e.revision === 2) ? r : null
+    })
+    fs.writeFileSync(addedPath, 'added-v3-longest!!')
+    const ev3 = await waitFor(async () => {
+      const r = await api(`/watch/events?since=0&root=${encodeURIComponent(rootB)}`)
+      return r.events.find(e => e.path === 'case1/added.txt' && e.change === 'changed' && e.revision === 3) ? r : null
+    })
+    assert.equal(ev3.events.filter(e => e.path === 'case1/added.txt').length, 3)
+    // 只 ACK rev2：rev3 仍未读；重复 ACK 幂等
+    const ack2 = await api('/watch/ack', { root: rootB, items: [{ fid: addedFid, revision: 2 }] })
+    assert.equal(ack2.acked, 2)
+    assert.equal(ack2.unacked, 1)
+    const ackAgain = await api('/watch/ack', { root: rootB, items: [{ fid: addedFid, revision: 2 }] })
+    assert.equal(ackAgain.acked, 0)
+    assert.equal(ackAgain.unacked, 1)
+    const evAfterAck = await api(`/watch/events?since=0&root=${encodeURIComponent(rootB)}`)
+    assert.equal(evAfterAck.events.find(e => e.path === 'case1/added.txt' && e.revision === 3).acked, false)
+    // 2 秒内多次改同一件 → 合并为一条 changed；旧 OCR/抽取任务标 stale
+    for (const value of ['same-v1', 'same-v2-longer', 'same-v3-longest']) fs.writeFileSync(samePath, value)
+    const evSame = await waitFor(async () => {
+      const r = await api(`/watch/events?since=0&root=${encodeURIComponent(rootB)}`)
+      return r.events.find(e => e.path === 'case1/same.txt' && e.change === 'changed') ? r : null
+    })
+    assert.equal(evSame.events.filter(e => e.path === 'case1/same.txt').length, 1, '2秒多事件合并')
+    const jobAfter = JSON.parse(fs.readFileSync(path.join(jobsDir, jobId, 'job.json'), 'utf8'))
+    assert.equal(jobAfter.items[0].status, 'stale')
+    assert.equal(jobAfter.items[0].previousStatus, 'done')
+    assert.ok(fs.existsSync(path.join(jobsDir, jobId, 'results', sameFid + '.json')), '保留旧结果行')
+    // unlink → missing
+    fs.unlinkSync(path.join(rootB, 'case1', 'toDelete.txt'))
+    const evMissing = await waitFor(async () => {
+      const r = await api(`/watch/events?since=0&root=${encodeURIComponent(rootB)}`)
+      return r.events.find(e => e.path === 'case1/toDelete.txt' && e.change === 'missing') ? r : null
+    })
+    assert.ok(evMissing.events.some(e => e.change === 'missing' && e.path === 'case1/toDelete.txt'))
+    // 切根后旧 watcher 不再回调
+    await api('/roots/switch', { workspaceId: 'wsB' })
+    assert.equal((await api('/watch/start', { root: rootB })).reused, true)
+    const beforeSwitch = await api(`/watch/events?since=0&root=${encodeURIComponent(rootB)}`)
+    await api('/roots/switch', { workspaceId: 'wsA' })
+    fs.writeFileSync(path.join(rootB, 'case1', 'after-switch.txt'), 'should not be seen')
+    await sleep(2500)
+    const afterSwitch = await api(`/watch/events?since=0&root=${encodeURIComponent(rootB)}`)
+    assert.equal(afterSwitch.revision, beforeSwitch.revision, '切根后无旧 watcher 回调')
+    // watch/stop 后不再采旧根
+    await api('/roots/switch', { workspaceId: 'wsB' })
+    await api('/watch/start', { root: rootB })
+    const beforeStop = await api(`/watch/events?since=0&root=${encodeURIComponent(rootB)}`)
+    assert.equal((await api('/watch/stop', { root: rootB })).stopped, true)
+    fs.writeFileSync(path.join(rootB, 'case1', 'after-stop.txt'), 'should not be seen either')
+    await sleep(2300)
+    assert.equal((await api(`/watch/events?since=0&root=${encodeURIComponent(rootB)}`)).revision, beforeStop.revision, 'watch/stop 后不采旧根')
+    assert.equal((await request('/watch/start', { root: path.join(box, 'missing-dir') })).status, 404)
+    assert.equal((await request('/watch/start', { root: fileRoot })).status, 400)
+
+    // ── 4. 重启恢复 + 宿主禁用/再启用 ──
+    await api('/roots/switch', { workspaceId: 'wsA' })
+    await rig.host.disposeAllAsync()
+    assert.equal((await request('/roots')).status, 404, '禁用插件后路由不再服务')
+    await rig.reopen()
+    const rootsReopened = await api('/roots')
+    assert.equal(rootsReopened.activeWorkspaceId, 'wsA')
+    assert.equal(rootsReopened.registered.find(r => r.workspaceId === 'wsA').root, movedRoot)
+    const eventsReopened = await api(`/watch/events?since=0&root=${encodeURIComponent(rootB)}`)
+    assert.equal(eventsReopened.events.find(e => e.path === 'case1/added.txt' && e.revision === 3).acked, false)
+    assert.equal(eventsReopened.events.find(e => e.path === 'case1/added.txt' && e.revision === 1).acked, true)
+    const beforeClosed = await api(`/watch/events?since=0&root=${encodeURIComponent(rootB)}`)
+    fs.writeFileSync(path.join(rootB, 'case1', 'after-reopen.txt'), 'disposed watcher must not fire')
+    await sleep(2300)
+    assert.equal((await api(`/watch/events?since=0&root=${encodeURIComponent(rootB)}`)).revision, beforeClosed.revision, '插件关闭后无旧 watcher 回调')
+
+    // ── 5. 硬删除资格（六路引用）/ 回收 / 回滚不掉半删 ──
+    const evDb = process.env.JUSCITE_EVIDENCE_DB
+    const docsDb = process.env.JUSCITE_DOCS_DB
+    const skillsDb = path.join(rig.root, 'skills.db')
+    process.env.JUSCITE_SKILLS_DB = skillsDb
+    const edb = new DatabaseSync(evDb)
+    edb.exec(`CREATE TABLE IF NOT EXISTS evidence(id TEXT PRIMARY KEY, case_id TEXT NOT NULL, name TEXT NOT NULL, file_name TEXT NOT NULL, source_path TEXT, tag TEXT, size INTEGER NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, sha256 TEXT);
+      CREATE TABLE IF NOT EXISTS evidence_annotations(id TEXT, case_id TEXT, evidence_id TEXT, revision INTEGER, source_revision INTEGER, physical_page INTEGER, body TEXT, created_by TEXT, created_at INTEGER, PRIMARY KEY(id,revision));
+      CREATE TABLE IF NOT EXISTS evidence_artifacts(id TEXT PRIMARY KEY, case_id TEXT, evidence_id TEXT, kind TEXT, source_sha256 TEXT, source_revision INTEGER, body TEXT, body_sha256 TEXT, operation TEXT, tool TEXT, model_hash TEXT, result_revision INTEGER, status TEXT, revision INTEGER, stale_reason TEXT, created_at INTEGER);
+      CREATE TABLE IF NOT EXISTS evidence_segments(id TEXT PRIMARY KEY, case_id TEXT NOT NULL, evidence_id TEXT NOT NULL, revision INTEGER NOT NULL, position INTEGER NOT NULL, removed INTEGER NOT NULL DEFAULT 0, snapshot TEXT NOT NULL);`)
+    edb.prepare('INSERT INTO evidence(id, case_id, name, file_name, size, created_at, updated_at) VALUES(?,?,?,?,?,?,?)').run('mat-evi', 'caseA1', 'e', 'e.txt', 1, 1, 1)
+    edb.prepare('INSERT INTO evidence_annotations(id, case_id, evidence_id, revision, created_at) VALUES(?,?,?,?,?)').run('ann-1', 'caseA1', 'mat-ann', 1, 1)
+    edb.prepare('INSERT INTO evidence_artifacts(id, case_id, evidence_id, kind) VALUES(?,?,?,?)').run('art-1', 'caseA1', 'mat-der', 'summary')
+    edb.prepare('INSERT INTO evidence_segments(id, case_id, evidence_id, revision, position, snapshot) VALUES(?,?,?,?,?,?)').run('seg-1', 'caseA1', 'mat-seg', 1, 0, '{}')
+    edb.close()
+    const ddb = new DatabaseSync(docsDb)
+    ddb.exec('CREATE TABLE IF NOT EXISTS doc_versions(id TEXT PRIMARY KEY, document_id TEXT, revision INTEGER, source_fid TEXT, created_at TEXT)')
+    ddb.prepare('INSERT INTO doc_versions(id, document_id, revision, source_fid, created_at) VALUES(?,?,?,?,?)').run('docv-1', 'doc-1', 2, 'mat-doc', '2026-01-01')
+    ddb.close()
+    const sdb = new DatabaseSync(skillsDb)
+    sdb.exec('CREATE TABLE IF NOT EXISTS skill_assets(id TEXT PRIMARY KEY, source_fid TEXT, name TEXT)')
+    sdb.prepare('INSERT INTO skill_assets(id, source_fid, name) VALUES(?,?,?)').run('skill-1', 'mat-skl', 's')
+    sdb.close()
+    const refCases = { 'mat-evi': ['cases', 'evidence'], 'mat-ann': ['cases', 'evidence_annotations'], 'mat-der': ['cases', 'evidence_artifacts'], 'mat-seg': ['cases', 'evidence_segments'], 'mat-doc': ['docs', 'doc_versions'], 'mat-skl': ['skills', 'skill_assets'] }
+    for (const [id, [owner, table]] of Object.entries(refCases)) {
+      await api('/resources/register', { id, status: 'pending', path: '' })
+      const check = await api('/resources/hard-delete/check', { resourceId: id })
+      assert.equal(check.deletable, false, id)
+      assert.ok(check.references.some(r => r.owner === owner && r.table === table && typeof r.id === 'string' && r.id !== ''), id + ' ' + JSON.stringify(check.references))
+      const hard = await request('/resources/hard-delete', { resourceId: id, confirm: true })
+      assert.equal(hard.status, 409, id)
+      assert.equal(hard.body.code, 'resource_in_use')
+      assert.ok(hard.body.references.length >= 1)
+      const rec = await api('/resources/recycle', { resourceId: id })
+      assert.equal(rec.recycled, true)
+    }
+    const freeFile = path.join(box, 'free-material.bin')
+    fs.writeFileSync(freeFile, Buffer.from([1, 2, 3, 4]))
+    await api('/resources/register', { id: 'mat-free', status: 'pending', path: freeFile })
+    assert.equal((await api('/resources/hard-delete/check', { resourceId: 'mat-free' })).deletable, true)
+    assert.equal((await request('/resources/hard-delete', { resourceId: 'mat-free' })).status, 400)
+    const freeDel = await api('/resources/hard-delete', { resourceId: 'mat-free', confirm: true, expectedRevision: 1 })
+    assert.equal(freeDel.deleted, true)
+    assert.ok(!fs.existsSync(freeFile))
+    assert.equal((await request('/resources/hard-delete', { resourceId: 'mat-free', confirm: true })).status, 410)
+    // 模拟中途失败：事务回滚不留半删
+    const policies = createResourcePolicies({ dataDir: process.env.JUSCITE_DATA_DIR, deleteFile: () => { throw new Error('simulated-delete-failure') } })
+    try {
+      const halfFile = path.join(box, 'half.bin')
+      fs.writeFileSync(halfFile, 'half')
+      policies.registerResource({ id: 'mat-half', status: 'pending', path: halfFile })
+      await assert.rejects(() => Promise.resolve().then(() => policies.hardDelete({ resourceId: 'mat-half', confirm: true })), /simulated-delete-failure/)
+      const row = policies.listResources().resources.find(r => r.id === 'mat-half')
+      assert.equal(row.status, 'pending')
+      assert.equal(row.revision, 1)
+      assert.ok(fs.existsSync(halfFile))
+    } finally { policies.close() }
+    // 删除派生不破源
+    const sourceFile = path.join(box, 'source-orig.bin'), derivedFile = path.join(box, 'derived-copy.bin')
+    fs.writeFileSync(sourceFile, 'original-bytes'); fs.writeFileSync(derivedFile, 'derived-bytes')
+    await api('/resources/register', { id: 'mat-source', status: 'pending', path: sourceFile })
+    await api('/resources/register', { id: 'mat-derived', status: 'pending', path: derivedFile })
+    await api('/resources/hard-delete', { resourceId: 'mat-derived', confirm: true })
+    assert.ok(!fs.existsSync(derivedFile))
+    assert.equal(fs.readFileSync(sourceFile, 'utf8'), 'original-bytes')
+
+    // ── 6. 电子数据目录扫描（CSV/XLSX/SQLite/未知二进制/失败项/只读）──
+    const elecReal = path.join(movedRoot, 'case1', 'electronic')
+    fs.mkdirSync(elecReal, { recursive: true })
+    fs.writeFileSync(path.join(elecReal, 'data.csv'), '\uFEFF姓名,金额,备注\n张三,100,"含,逗号"\n李四,,\n')
+    const xlsxBytes = writeZipEntries([
+      { relative: 'xl/workbook.xml', data: Buffer.from('<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="数据" sheetId="1" r:id="rId1"/></sheets></workbook>') },
+      { relative: 'xl/_rels/workbook.xml.rels', data: Buffer.from('<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>') },
+      { relative: 'xl/sharedStrings.xml', data: Buffer.from('<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><si><t>项目</t></si><si><t>数量</t></si><si><t>甲</t></si></sst>') },
+      { relative: 'xl/worksheets/sheet1.xml', data: Buffer.from('<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c></row><row r="2"><c r="A2" t="s"><v>2</v></c><c r="B2"><v>7</v></c></row></sheetData></worksheet>') },
+    ])
+    fs.writeFileSync(path.join(elecReal, 'book.xlsx'), xlsxBytes)
+    const sqlitePath = path.join(elecReal, 'db.sqlite')
+    const sq = new DatabaseSync(sqlitePath)
+    sq.exec("CREATE TABLE people(id INTEGER PRIMARY KEY, name TEXT); INSERT INTO people VALUES(1,'张三'); INSERT INTO people VALUES(2,'李四');")
+    sq.close()
+    fs.writeFileSync(path.join(elecReal, 'blob.bin'), crypto.randomBytes(32))
+    fs.writeFileSync(path.join(elecReal, 'bad.xlsx'), 'not a zip')
+    const elecFiles = ['data.csv', 'book.xlsx', 'db.sqlite', 'blob.bin', 'bad.xlsx']
+    const beforeElec = Object.fromEntries(elecFiles.map(f => [f, fs.readFileSync(path.join(elecReal, f))]))
+    const scanRes = await api('/electronic/scan', { caseRoot: movedRoot, subpath: 'case1/electronic', caseId: 'caseA1' })
+    assert.deepEqual([scanRes.counts.parsed, scanRes.counts.unsupported, scanRes.counts.failed], [3, 1, 1])
+    const byName = Object.fromEntries(scanRes.sources.map(s => [path.basename(s.path), s]))
+    assert.equal(byName['data.csv'].status, 'parsed')
+    assert.deepEqual(byName['data.csv'].tables[0].columns.map(c => c.name), ['姓名', '金额', '备注'])
+    assert.equal(byName['book.xlsx'].status, 'parsed')
+    assert.equal(byName['db.sqlite'].status, 'parsed')
+    assert.equal(byName['db.sqlite'].tables.find(t => t.name === 'people').rowCount, 2)
+    assert.equal(byName['blob.bin'].status, 'registered')
+    assert.equal(byName['blob.bin'].parse, 'unsupported')
+    assert.equal(byName['bad.xlsx'].status, 'failed')
+    assert.equal(byName['bad.xlsx'].parse, 'failed')
+    assert.ok(scanRes.sources.every(s => typeof s.sourceId === 'string' && s.sourceId.length === 16 && Number.isInteger(s.revision)))
+    for (const f of elecFiles) assert.ok(fs.readFileSync(path.join(elecReal, f)).equals(beforeElec[f]), '扫描不得改原件 bytes ' + f)
+    assert.equal(fs.readdirSync(elecReal).filter(f => !elecFiles.includes(f)).length, 0)
+    const rescan = await api('/electronic/scan', { caseRoot: movedRoot, subpath: 'case1/electronic', caseId: 'caseA1' })
+    for (const s of scanRes.sources) assert.equal(rescan.sources.find(r => r.path === s.path).sourceId, s.sourceId, '稳定 ID 重扫不变')
+    assert.equal((await request('/electronic/scan', { caseRoot: movedRoot, subpath: '../' })).status, 403)
+    assert.equal((await request('/electronic/scan', { caseRoot: path.join(box, 'nope') })).status, 404)
+
+    // ── 7. 可选 Docling 布局适配 + DOCX 结构块映射 ──
+    const docxBytes = writeZipEntries([
+      { relative: 'word/document.xml', data: Buffer.from('<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>合成表格样件</w:t></w:r></w:p><w:tbl><w:tr><w:tc><w:p><w:r><w:t>姓名</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>金额</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:p><w:r><w:t>张三</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>100</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>') },
+    ])
+    const extracted = await extractIntakeDocument({ name: 'sample.docx', dataBase64: docxBytes.toString('base64') }, {}, { enabled: true })
+    assert.match(extracted.sourceText, /姓名/)
+    assert.match(extracted.sourceText, /张三/)
+    assert.equal(extracted.layout.status, 'unavailable', '缺 docling_core 时文字层照常并提示无结构定位')
+    assert.match(extracted.layout.notice, /无结构定位/)
+    assert.equal(extracted.structureBlocks, undefined)
+    const layoutWorker = await runOcrWorker({ mode: 'document_layout', layout: 'docling' }, {})
+    assert.equal(layoutWorker.ok, true)
+    assert.equal(layoutWorker.layout, 'unavailable')
+    assert.equal((await extractOptionalLayout({ signal: AbortSignal.abort() }, { enabled: true })).status, 'cancelled')
+    const layoutJson = {
+      pages: [{ page_no: 1 }],
+      texts: [
+        { label: 'paragraph', text: '正文段落', prov: [{ page_no: 1, bbox: { l: 1, t: 2, r: 3, b: 4 } }] },
+        { label: 'footnote', text: '脚注说明', prov: [{ page_no: 3, bbox: { l: 0 } }] },
+        { label: 'checkbox_selected', text: '[x]', prov: [{ page_no: 2 }] },
+        { label: 'text', text: '无页码块' },
+      ],
+      tables: [{
+        prov: [{ page_no: 2, bbox: { l: 10, t: 20, r: 30, b: 40 } }],
+        data: {
+          num_rows: 4, num_cols: 5,
+          table_cells: [
+            { row_idx: 0, col_idx: 0, col_span: 2, text: '项目' },
+            { row_idx: 0, col_idx: 2, text: '金额' },
+            { row_idx: 0, col_idx: 3, text: '状态' },
+            { row_idx: 0, col_idx: 4, text: '备注' },
+            { row_idx: 1, col_idx: 0, text: '名称' },
+            { row_idx: 1, col_idx: 1, text: '编号' },
+            { row_idx: 1, col_idx: 2, text: '' },
+            { row_idx: 1, col_idx: 3, text: '' },
+            { row_idx: 1, col_idx: 4, text: '' },
+            { row_idx: 2, col_idx: 0, text: '甲' },
+            { row_idx: 2, col_idx: 1, text: 'A-1' },
+            { row_idx: 2, col_idx: 2, text: '' },
+            { row_idx: 2, col_idx: 3, text: '[x]' },
+            { row_idx: 2, col_idx: 4, text: '正常' },
+            { row_idx: 3, col_idx: 0, text: '乙' },
+            { row_idx: 3, col_idx: 1, text: 'B-2' },
+            { row_idx: 3, col_idx: 2, text: '50' },
+            { row_idx: 3, col_idx: 3, text: '[ ]' },
+            { row_idx: 3, col_idx: 4, text: '嵌套', data: { num_rows: 2, num_cols: 2, table_cells: [{ row_idx: 0, col_idx: 0, text: '子项' }, { row_idx: 0, col_idx: 1, text: '值' }, { row_idx: 1, col_idx: 0, text: 'x' }, { row_idx: 1, col_idx: 1, text: '1' }] } },
+          ],
+        },
+      }],
+      form_items: [{ label: '委托人', value: '张三', prov: [{ page_no: 1, bbox: { l: 5, t: 5 } }] }],
+      pictures: [{ label: 'logo', prov: [{ page_no: 1, bbox: { l: 0, t: 0 } }] }, { label: 'logo', prov: [{ page_no: 4, bbox: { l: 0, t: 0 } }] }],
+    }
+    const blocks = mapLayoutDocument(layoutJson)
+    const table = blocks.find(b => b.type === 'table')
+    assert.deepEqual(table.columns, ['项目/名称', '项目/编号', '金额', '状态', '备注'])
+    assert.equal(table.page, 2)
+    assert.equal(table.sourceRange.bbox.l, 10)
+    assert.equal(table.rows.length, 2)
+    assert.equal(table.rows[0]['金额'], '', '空值保留')
+    assert.equal(table.rows[0]['状态'], '[x]', '复选框原样')
+    assert.equal(table.rows[1]['状态'], '[ ]')
+    assert.equal(table.rows[1]['备注'].nestedTable.rows[0]['子项'], 'x', '嵌套表递归归列')
+    const kv = blocks.find(b => b.type === 'key_value')
+    assert.equal(kv.key, '委托人'); assert.equal(kv.page, 1)
+    const foot = blocks.find(b => b.type === 'footnote')
+    assert.equal(foot.page, 3); assert.equal(foot.footnote, true)
+    const noPage = blocks.find(b => b.text === '无页码块')
+    assert.equal(noPage.pageLevel, true); assert.equal(noPage.page, null)
+    const pics = blocks.filter(b => b.type === 'picture')
+    assert.equal(pics.length, 2)
+    assert.ok(pics.every(p => p.text === null), '重复 logo 不冒事实')
+
+    // ── 8. cases 归属过滤 / relocate CAS / K0228 ──
+    await rig.api('/cases', { id: 'case-reg-a', title: '合成登记案A' }, 'cases')
+    await rig.api('/cases', { id: 'case-reg-b', title: '合成登记案B' }, 'cases')
+    await api('/roots/register', { root: movedRoot, caseIds: ['case-reg-a'] })
+    const listA = await rig.api('/cases?workspaceId=wsA', undefined, 'cases')
+    assert.ok(listA.cases.some(c => c.id === 'case-reg-a'))
+    assert.ok(!listA.cases.some(c => c.id === 'case-reg-b'))
+    assert.equal((await rig.request('/cases/get?id=case-reg-b&workspaceId=wsA', undefined, 'cases')).status, 404)
+    assert.equal((await rig.request('/cases/detail?id=case-reg-b&workspaceId=wsA', undefined, 'cases')).status, 404)
+    const wbList = await rig.api('/workbench/cases?workspaceId=wsA', undefined, 'cases')
+    assert.ok(wbList.cases.some(c => c.id === 'case-reg-a'))
+    assert.ok(!wbList.cases.some(c => c.id === 'case-reg-b'))
+    assert.equal((await rig.request('/workbench/case?id=case-reg-b&workspaceId=wsA', undefined, 'cases')).status, 404)
+    const regDb = new DatabaseSync(registryPath)
+    const rc = new Set(regDb.prepare('PRAGMA table_info(cases)').all().map(r => r.name))
+    if (!rc.has('workspace_path')) regDb.exec("ALTER TABLE cases ADD COLUMN workspace_path TEXT NOT NULL DEFAULT ''")
+    regDb.prepare('UPDATE cases SET workspace_path=? WHERE id=?').run(path.join(movedRoot, 'case1'), 'case-reg-a')
+    regDb.close()
+    const reloc1 = await rig.api('/workbench/relocate', { caseId: 'case-reg-a', oldRoot: path.join(movedRoot, 'case1'), newRoot: 'D:\\新根\\case1' }, 'cases')
+    assert.equal(reloc1.newRoot, 'D:\\新根\\case1')
+    const relocConflict = await rig.request('/workbench/relocate', { caseId: 'case-reg-a', oldRoot: path.join(movedRoot, 'case1'), newRoot: 'D:\\其他' }, 'cases')
+    assert.equal(relocConflict.status, 409)
+    assert.equal(relocConflict.body.code, 'workspace_root_conflict')
+    const renamed = await rig.api('/cases/update', { id: 'case-reg-a', title: '合成登记案A改名' }, 'cases')
+    assert.equal(renamed.id, 'case-reg-a')
+    const evFile = path.join(box, 'evidence-keep.bin')
+    fs.writeFileSync(evFile, 'evidence-bytes')
+    assert.equal((await rig.api('/cases/delete', { id: 'case-reg-a' }, 'cases')).trashed, true)
+    assert.equal(fs.readFileSync(evFile, 'utf8'), 'evidence-bytes')
+    const trash = await rig.api('/cases/trash', undefined, 'cases')
+    assert.ok(trash.cases.some(c => c.id === 'case-reg-a'))
+    const restored = await rig.api('/cases/restore', { id: 'case-reg-a', expectedRevision: trash.cases.find(c => c.id === 'case-reg-a').revision }, 'cases')
+    assert.equal(restored.case?.id ?? restored.id, 'case-reg-a')
+
+    // ── 9. 客户端产物检查（构建后的 exports 文件，React external，CSS 生命周期） ──
+    const clientBundle = fs.readFileSync(new URL('../plugins/dsh-engine/workspace/client/index.js', import.meta.url), 'utf8')
+    assert.ok(clientBundle.includes('window.__ModuleLoader__.load({id:"@juscite/dsh-workspace/client"'))
+    assert.ok(clientBundle.includes('workspace-roots'))
+    assert.ok(clientBundle.includes('data-workspace-roots'))
+    assert.ok(clientBundle.includes('dataset.plugin="@juscite/dsh-workspace/client"'))
+    assert.ok(clientBundle.includes('require("react")'), 'React 保持宿主 external')
+    console.log('W14 工作区根/发现/失踪/重定位/监视ACK/硬删六路/电子源扫描/Docling可选层/客户端产物 通过')
+  } finally {
+    if (deniedDir) {
+      try { spawnSync('icacls', [winPath(deniedDir), '/remove:d', process.env.USERNAME || 'being'], { windowsHide: true }) } catch { /* best effort */ }
+    }
+    try { await rig?.close() } catch { /* close best effort */ }
+    for (const [key, value] of savedEnv) if (value === undefined) delete process.env[key]; else process.env[key] = value
   }
 })

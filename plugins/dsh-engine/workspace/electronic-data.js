@@ -16,9 +16,9 @@
  * @module @juscite/dsh-workspace/electronic-data
  */
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync, renameSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync, renameSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
-import { basename, extname, isAbsolute, join } from 'node:path'
+import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { realpathSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { setImmediate as yieldPage } from 'node:timers/promises'
@@ -179,6 +179,151 @@ function sqliteCell(value,column) {
   return {v:value,c:typeof value,...(/date|time/i.test(column.type)?{rawTime:value}:{})}
 }
 
+const SCAN_SKIP_DIRS = new Set(['node_modules', '.git', '.svn', '__pycache__', '.idea', '.vscode'])
+const SCAN_MAX_FILES = 500
+const SCAN_MAX_DEPTH = 4
+
+function decodeCsvText(buffer) {
+  const text = buffer.toString('utf8')
+  if (!text.includes('\uFFFD')) return { text: text.replace(/^\uFEFF/, ''), encoding: 'utf-8' }
+  return { text: new TextDecoder('gb18030').decode(buffer), encoding: 'gb18030' }
+}
+
+/** RFC4180 风格 CSV 解析（引号转义/跨行字段；保留空单元格）。 */
+export function parseCsvText(text) {
+  const rows = []
+  let row = [], field = '', quoted = false, sawAny = false
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i]
+    if (quoted) {
+      if (ch === '"') { if (text[i + 1] === '"') { field += '"'; i += 1 } else quoted = false }
+      else field += ch
+    } else if (ch === '"' && field === '') { quoted = true; sawAny = true }
+    else if (ch === ',') { row.push(field); field = ''; sawAny = true }
+    else if (ch === '\r') { if (text[i + 1] === '\n') i += 1; row.push(field); rows.push(row); row = []; field = ''; sawAny = false }
+    else if (ch === '\n') { row.push(field); rows.push(row); row = []; field = ''; sawAny = false }
+    else { field += ch; sawAny = true }
+  }
+  if (sawAny || field !== '' || row.length) { row.push(field); rows.push(row) }
+  while (rows.length && rows[rows.length - 1].every(value => value === '')) rows.pop()
+  return rows
+}
+
+function scanParseCsv(filePath) {
+  const buffer = readFileSync(filePath)
+  if (buffer.length > MAX_SOURCE_BYTES) fail('electronic_file_too_large', '文件超过 64 MB 解析上限', 422)
+  const { text, encoding } = decodeCsvText(buffer)
+  const grid = parseCsvText(text)
+  const header = grid[0] ?? []
+  const width = Math.max(header.length, ...grid.map(row => row.length), 0)
+  const columns = Array.from({ length: width }, (_, index) => ({ name: header[index] || ('列' + (index + 1)), type: 'text' }))
+  return { encoding, rowCount: Math.max(0, grid.length - 1), tables: [{ name: 'csv', rowCount: Math.max(0, grid.length - 1), columns }] }
+}
+
+function scanParseXlsx(filePath) {
+  const info = statSync(filePath)
+  if (info.size > MAX_SOURCE_BYTES) fail('electronic_file_too_large', '文件超过 64 MB 解析上限', 422)
+  const sheets = parseXlsx(readFileSync(filePath))
+  const tables = sheets.map(sheet => ({
+    name: sheet.name, rowCount: sheet.rowCount, truncated: sheet.truncated,
+    columns: sheet.header.map(name => ({ name, type: 'mixed' })),
+  }))
+  return { rowCount: tables.reduce((sum, table) => sum + table.rowCount, 0), tables }
+}
+
+function scanParseSqlite(filePath) {
+  const info = statSync(filePath)
+  if (info.size > MAX_SOURCE_BYTES) fail('electronic_file_too_large', '文件超过 64 MB 解析上限', 422)
+  checkSealed(filePath)
+  const db = openSqlite(filePath)
+  try {
+    const tables = sqliteTables(db).map(table => ({
+      name: table.name, rowCount: table.rowCount, withoutRowid: table.withoutRowid,
+      columns: table.columns.map(column => ({ name: column.name, type: column.type || 'mixed', pk: column.pk || 0 })),
+    }))
+    return { rowCount: tables.reduce((sum, table) => sum + table.rowCount, 0), tables }
+  } finally { db.close() }
+}
+
+/**
+ * P12-W14/A0287：只读扫描目录并登记电子源（CSV 标准库式解析 / XLSX 现有 OOXML 解析 /
+ * SQLite mode=ro 只 schema+COUNT）。只读登记，不写原文件、不执行源 SQL 扩展、不造 hash 真伪证明；
+ * sourceId=路径+size+mtime 稳定指纹（重扫未变不变），revision 由调用方按路径历史递增。
+ * 单个文件读错保留失败项与路径，不当删除；不支持格式记 registered/unsupported。
+ */
+export function scanElectronicDirectory(caseRoot, subpath = '') {
+  if (typeof caseRoot !== 'string' || !isAbsolute(caseRoot)) fail('electronic_scan_root_required', '请选择案件根目录的绝对路径')
+  let root
+  try { root = realpathSync(caseRoot) } catch (error) { fail('electronic_scan_root_missing', '案件根目录不存在或不可访问（' + (error?.code || 'stat') + '）', 404) }
+  let rootInfo
+  try { rootInfo = statSync(root) } catch (error) { fail('electronic_scan_root_unreadable', '案件根目录不可读（' + (error?.code || 'stat') + '）', 403) }
+  if (!rootInfo.isDirectory()) fail('electronic_scan_root_invalid', '案件根目录不是目录')
+  let start = root
+  if (typeof subpath === 'string' && subpath.trim() !== '' && subpath.trim() !== '.') {
+    const resolved = resolve(root, subpath.trim())
+    const rel = relative(root, resolved)
+    if (rel.startsWith('..') || isAbsolute(rel)) fail('electronic_scan_outside_root', '只允许扫描案件根目录内的子目录；未遍历根外路径', 403)
+    let real
+    try { real = realpathSync(resolved) } catch (error) { fail('electronic_scan_subpath_missing', '所选子目录不存在（' + (error?.code || 'stat') + '）', 404) }
+    if (real !== root && !real.startsWith(root + sep)) fail('electronic_scan_outside_root', '子目录链接指向案件根外；未遍历根外路径', 403)
+    if (!statSync(real).isDirectory()) fail('electronic_scan_subpath_not_dir', '所选子路径不是目录')
+    start = real
+  }
+  const warnings = []
+  const files = []
+  const queue = [{ dir: start, depth: 0 }]
+  while (queue.length > 0 && files.length < SCAN_MAX_FILES) {
+    const { dir, depth } = queue.shift()
+    let entries
+    try { entries = readdirSync(dir, { withFileTypes: true }) } catch (error) {
+      warnings.push({ path: relative(root, dir).split(sep).join('/') || '.', code: error.code || 'EACCES', outcome: 'unreadable', message: '目录不可读；未把其中内容当作删除' })
+      continue
+    }
+    for (const entry of entries) {
+      if (files.length >= SCAN_MAX_FILES) break
+      if (SCAN_SKIP_DIRS.has(entry.name)) continue
+      const full = join(dir, entry.name)
+      if (entry.isSymbolicLink()) {
+        let real
+        try { real = realpathSync(full) } catch { warnings.push({ path: relative(root, full).split(sep).join('/'), code: 'link_broken', outcome: 'skipped', message: '悬空链接，未遍历' }); continue }
+        if (real !== root && !real.startsWith(root + sep)) { warnings.push({ path: relative(root, full).split(sep).join('/'), code: 'link_outside_root', outcome: 'skipped', message: '链接指向案件根外，未遍历' }); continue }
+      }
+      if (entry.isDirectory()) { if (depth + 1 <= SCAN_MAX_DEPTH) queue.push({ dir: full, depth: depth + 1 }); continue }
+      if (entry.isFile()) files.push(full)
+    }
+  }
+  const sources = []
+  for (const full of files) {
+    const rel = relative(root, full).split(sep).join('/')
+    let info
+    try { info = statSync(full) } catch (error) {
+      sources.push({ sourceId: null, revision: null, path: rel, name: basename(full), format: 'unknown', status: 'failed', parse: 'failed', error: error.code || 'stat_failed', message: '文件不可读；保留失败路径，未当作删除' })
+      continue
+    }
+    if (!info.isFile()) continue
+    const ext = extname(full).toLowerCase()
+    const kind = SUPPORTED_EXTENSIONS.get(ext) ?? null
+    const sourceId = createHash('sha256').update(JSON.stringify([process.platform === 'win32' ? full.toLowerCase() : full, info.size, Math.trunc(info.mtimeMs)])).digest('hex').slice(0, 16)
+    const row = { sourceId, revision: 1, path: rel, name: basename(full), format: kind ?? (ext ? ext.slice(1) : 'binary'), sizeBytes: info.size, mtimeMs: Math.trunc(info.mtimeMs), status: 'registered', parse: 'unsupported' }
+    if (kind) {
+      try {
+        const parsed = kind === 'csv' ? scanParseCsv(full) : kind === 'xlsx' ? scanParseXlsx(full) : scanParseSqlite(full)
+        Object.assign(row, { status: 'parsed', parse: 'parsed', rowCount: parsed.rowCount, tables: parsed.tables, ...(parsed.encoding ? { encoding: parsed.encoding } : {}) })
+      } catch (error) {
+        Object.assign(row, { status: 'failed', parse: 'failed', error: error.code || 'electronic_parse_failed', message: String(error?.message || '解析失败；保留原项，未当作删除').slice(0, 300) })
+      }
+    }
+    sources.push(row)
+  }
+  const counts = {
+    total: sources.length,
+    parsed: sources.filter(row => row.status === 'parsed').length,
+    unsupported: sources.filter(row => row.parse === 'unsupported').length,
+    failed: sources.filter(row => row.status === 'failed').length,
+  }
+  return { ok: true, caseRoot: root, subpath: start === root ? '' : relative(root, start).split(sep).join('/'), scannedAt: now(), truncated: files.length >= SCAN_MAX_FILES, counts, sources, warnings }
+}
+
 export function createElectronicDataService({ dataDir } = {}) {
   if (!isAbsolute(dataDir || '')) fail('electronic_storage_unavailable', '电子数据存储目录尚未配置', 503)
   const registryDir = join(dataDir, 'electronic'), registryPath = join(registryDir, 'sources.json')
@@ -317,7 +462,41 @@ export function createElectronicDataService({ dataDir } = {}) {
       fail('electronic_parse_failed','无法读取或解码该数据源，请检查是否已损坏或加密',503)
     } finally {db?.close()}
   }
-  return {registerSource,listSources,readSource,
+  const scanPath = join(registryDir, 'scans.json')
+  const loadScans = () => {
+    try { const rows = JSON.parse(readFileSync(scanPath, 'utf8')); return Array.isArray(rows.scans) ? rows : { scans: [] } }
+    catch (error) { if (error.code === 'ENOENT') return { scans: [] }; fail('electronic_scan_registry_unavailable', '电子源扫描登记簿不可读', 503) }
+  }
+  const saveScans = scans => {
+    const temporary = scanPath + '.tmp'
+    writeFileSync(temporary, JSON.stringify(scans, null, 2), { mode: 0o600 })
+    renameSync(temporary, scanPath)
+  }
+  /** 目录扫描登记：只读扫描 + 路径历史 revision 递增 + 稳定 sourceId 重扫不变；写登记簿不改原件。 */
+  const scanDirectory = (caseRoot, subpath = '') => {
+    const result = scanElectronicDirectory(caseRoot, subpath)
+    const registry = loadScans()
+    const key = createHash('sha256').update((process.platform === 'win32' ? result.caseRoot.toLowerCase() : result.caseRoot) + '|' + result.subpath).digest('hex').slice(0, 16)
+    const previous = registry.scans.find(row => row.key === key)
+    const priorByPath = new Map((previous?.sources ?? []).map(row => [row.path, row]))
+    for (const row of result.sources) {
+      const prior = priorByPath.get(row.path)
+      if (!prior) continue
+      if (prior.sourceId === row.sourceId && prior.sourceId !== null) row.revision = Number(prior.revision) || 1
+      else row.revision = (Number(prior.revision) || 1) + 1
+    }
+    const record = { key, caseRoot: result.caseRoot, subpath: result.subpath, scannedAt: result.scannedAt, counts: result.counts, warnings: result.warnings, truncated: result.truncated, sources: result.sources }
+    registry.scans = registry.scans.filter(row => row.key !== key)
+    registry.scans.push(record)
+    saveScans(registry)
+    return { ...result, key }
+  }
+  const listScans = ({ caseRoot, subpath } = {}) => {
+    const { scans } = loadScans()
+    const wantedRoot = typeof caseRoot === 'string' && caseRoot ? (() => { try { return realpathSync(caseRoot) } catch { return null } })() : null
+    return { scans: scans.filter(row => (wantedRoot === null || row.caseRoot === wantedRoot) && (subpath === undefined || row.subpath === (subpath ?? ''))) }
+  }
+  return {registerSource,listSources,readSource,scanDirectory,listScans,
     getSourceProfile:(sourceId,signal)=>inspect('profile',{sourceId},signal),
     listRows:(input,signal)=>inspect(input.q?'search':'rows',input,signal),
     searchRows:(input,signal)=>inspect('search',input,signal)}
@@ -352,6 +531,18 @@ export function mountElectronicDataRoutes(ctx, options = {}) {
       await access(caseId,request)
       const {sources}=service.listSources()
       return {ok:true,sources:sources.filter(source=>!caseId||source.caseId===caseId)}
+    }],
+    ['scan',['GET','HEAD','POST'],async request=>{
+      if (request.method==='POST') {
+        const input=await request.json()
+        await access(input.caseId,request,'edit')
+        return service.scanDirectory(input.caseRoot??input.case_root??input.root,input.subpath??'')
+      }
+      const query=new URL(request.url).searchParams
+      await access(query.get('caseId'),request)
+      const caseRoot=query.get('caseRoot')??query.get('root')??undefined
+      const subpath=query.has('subpath')?query.get('subpath'):undefined
+      return {ok:true,...service.listScans({caseRoot,subpath})}
     }],
   ]
   for (const [path, methods, handler] of routes) ctx.effect(() => ctx.connection.fetch.register({ path: ELECTRONIC_PREFIX + path, methods, requestBody: 'buffered', async fetch(request) {

@@ -72,7 +72,7 @@ import { DatabaseSync } from 'node:sqlite'
 
 export { NamedApiError } from './index.js'
 import { NamedApiError } from './index.js'
-import { CASE_COLUMNS, requireCalendarDate } from './workbench.js'
+import { CASE_COLUMNS, requireCalendarDate, caseBelongsToWorkspace } from './workbench.js'
 import { legacyTextToJson } from './upstream/doc-worker/shared/noteProjection.shared.js'
 import { NoteApiError } from './upstream/doc-worker/main/services/noteApiError.shared.js'
 // P03-W13（A0587）：案件工作区 AGENTS.md 待办块同步走 butler 现有 syncCaseWorkspaceTodos
@@ -2093,7 +2093,9 @@ export function mountRegistryFace(ctx, config, deps = {}) {
       return created
     }
     const limit = q(request, 'limit')
+    const workspaceId = q(request, 'workspaceId') || ''
     const rows = cases.list({ ...(limit !== null ? { limit: Number(limit) } : {}) })
+      .filter((row) => caseBelongsToWorkspace(cases.db, row.id, workspaceId))
     return { cases: rows, count: rows.length }
   })
 
@@ -2101,14 +2103,18 @@ export function mountRegistryFace(ctx, config, deps = {}) {
     const search = q(request, 'q') ?? ''
     if (!search.trim()) throw new NamedApiError('validation_error', 'cases search needs a non-empty q')
     const limit = q(request, 'limit')
+    const workspaceId = q(request, 'workspaceId') || ''
     const rows = cases.search(search, { ...(limit !== null ? { limit: Number(limit) } : {}) })
+      .filter((row) => caseBelongsToWorkspace(cases.db, row.id, workspaceId))
     return { cases: rows, count: rows.length, q: search }
   })
 
   regRoute('/cases/get', ['GET', 'HEAD'], async (request) => {
     const id = assertSafeCaseId(q(request, 'id') ?? '')
+    const workspaceId = q(request, 'workspaceId') || ''
     const c = cases.get(id)
     if (!c) throw new NamedApiError('not_found', `case not found: ${id}`, 404)
+    if (workspaceId && !caseBelongsToWorkspace(cases.db, id, workspaceId)) throw new NamedApiError('not_found', `case not found in workspace: ${id}`, 404)
     return c
   })
 
@@ -2196,6 +2202,8 @@ export function mountRegistryFace(ctx, config, deps = {}) {
 
   regRoute('/cases/detail', ['GET', 'HEAD'], async (request) => {
     const id = assertSafeCaseId(q(request, 'id') ?? '')
+    const workspaceId = q(request, 'workspaceId') || ''
+    if (workspaceId && !caseBelongsToWorkspace(cases.db, id, workspaceId)) throw new NamedApiError('not_found', `case not found in workspace: ${id}`, 404)
     // 跨模块软引用包内化：clientOfCase/roster=本包 stores；tasks=runtime 读面回环
     //（env 缺省/失败=空数组+pending 具名）；evidence=本包证据面（原 pending 域转正）。
     const clientName = cases.get(id)?.party ?? null

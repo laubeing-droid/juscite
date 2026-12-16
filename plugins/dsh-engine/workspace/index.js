@@ -27,7 +27,7 @@
  */
 
 import { DatabaseSync } from 'node:sqlite'
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync,statSync,accessSync,constants } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, accessSync, constants, writeFileSync } from 'node:fs'
 import {createHash,randomUUID} from 'node:crypto'
 import {fileURLToPath} from 'node:url'
 import {readRegistryWorkspace} from './browser/registry.js'
@@ -59,7 +59,7 @@ import { createTeamAccessService, mountTeamRoutes } from './team-access.js'
 import { mountPrivacyRoutes } from './privacy.js'
 import { mountPrivacyControlRoutes } from './privacy-control.js'
 import { mountComplianceRoutes, registerComplianceTool } from './compliance.js'
-import { mountIntakeRoutes } from './intake.js'
+import { mountIntakeRoutes, createFolderWatcher, discoverWorkspaceRoots, workspaceRootStatus, readWorkspaceRootRegistry, writeWorkspaceRootRegistry, relocatePreview, relocateWorkspaceRoot, collectRootRefs } from './intake.js'
 import { officeRuntime } from './intake-document.js'
 import {createMaterialOcrService} from './material-ocr.js'
 import { registerVideo } from './video.js'
@@ -69,9 +69,9 @@ import { mountVoiceRoutes } from './voice.js'
 import { mountFinanceSort } from './finance-sort.js'
 import { mountWorkspaceReports } from './reports.js'
 import { mountElectronicDataRoutes } from './electronic-data.js'
-import { mountCertificateOcr, createMaterialJobs, createMaterialJobsService, mountMaterialJobExtensions, mountParseSettingsRoutes, probeEncryption, createMaterialPageRenderer, createVisionTranscriptionService } from './material-jobs.js'
+import { mountCertificateOcr, createMaterialJobs, createMaterialJobsService, mountMaterialJobExtensions, mountParseSettingsRoutes, probeEncryption, createMaterialPageRenderer, createVisionTranscriptionService, markStaleByFid } from './material-jobs.js'
 import { createMaterialIndex } from './material-index.js'
-import { createWorkspaceResources, renderThumbnailWithWorker, clampThumbnailWidth } from './resources.js'
+import { createWorkspaceResources, renderThumbnailWithWorker, clampThumbnailWidth, createResourcePolicies, mountResourcePolicyRoutes } from './resources.js'
 import { createTaskDurationSampler } from './task-duration.js'
 import { layoutInstalled } from './video/context.js'
 import { layoutRecognizer } from './video/worker-client.js'
@@ -343,6 +343,58 @@ function resolveInside(root, input = '') {
   return rest === '' ? probe : resolve(probe, rest)
 }
 
+/* ── P12-W14：多工作区根注册表（<JUSCITE_DATA_DIR>/workspace-roots.json） ──
+ * 数组 [{workspaceId,root,label,active}]；身份/最近列表在现 workspace 配置，数据目录
+ * 只放根标记；不热切 runtime/DB、不伪造多个用户。 */
+function workspaceRootError(code, message, status = 400, extra = {}) {
+  return Object.assign(new Error(message), { workspaceStatus: status, code, ...extra })
+}
+
+/** 读根注册表（只读；坏文件/缺失按空表）。 */
+function readRootRegistry() {
+  return readWorkspaceRootRegistry(process.env.JUSCITE_DATA_DIR)
+}
+
+/** 写根注册表（原子落盘；唯一写入口）。 */
+function setRootRegistry(entries) {
+  return writeWorkspaceRootRegistry(process.env.JUSCITE_DATA_DIR, entries)
+}
+
+function activeWorkspaceEntry(entries = readRootRegistry()) {
+  return entries.find((entry) => entry.active === true) ?? null
+}
+
+/** 当前活动根范围内的案件 ID（只读 legacy cases.db workspace_path；不做写入）。 */
+function casesUnderRoot(root) {
+  try {
+    const dbPath = resolveCasesDbPath()
+    if (!existsSync(dbPath)) return []
+    const db = new DatabaseSync(dbPath, { readOnly: true })
+    try {
+      const columns = new Set(db.prepare('PRAGMA table_info(cases)').all().map((row) => row.name))
+      if (!columns.has('workspace_path')) return []
+      const rows = columns.has('deleted_at')
+        ? db.prepare("SELECT id, workspace_path FROM cases WHERE deleted_at=''").all()
+        : db.prepare('SELECT id, workspace_path FROM cases').all()
+      return rows.filter((row) => typeof row.workspace_path === 'string' && row.workspace_path !== '' && isInside(root, row.workspace_path)).map((row) => row.id)
+    } finally { db.close() }
+  } catch { return [] }
+}
+
+function describeWorkspaceRoot(entry) {
+  const health = workspaceRootStatus(entry.root)
+  let marker = null
+  try { marker = JSON.parse(readFileSync(join(entry.root, 'workspace.json'), 'utf8')) } catch { /* 无标记 */ }
+  return {
+    ...entry,
+    name: typeof marker?.name === 'string' ? marker.name : (entry.label || basename(entry.root)),
+    exists: health.status === 'available',
+    status: health.status,
+    healthCode: health.code,
+    caseIds: casesUnderRoot(entry.root),
+  }
+}
+
 /** Look up one case's workspace_path through the read-only cases database. */
 function readWorkspacePath(caseId) {
   const found = readCaseRow(caseId)
@@ -350,8 +402,13 @@ function readWorkspacePath(caseId) {
   if (root === '') {
     throw workspaceError(`案件「${found.title}」没有案卷目录（workspace_path 为空）`, 400)
   }
-  if (!existsSync(root)) throw workspaceError(`案卷目录不存在: ${root}`, 404)
-  return { caseId: found.id, title: found.title, root: resolve(root) }
+  const resolved = resolve(root)
+  if (!existsSync(resolved)) throw workspaceError(`案卷目录不存在: ${root}`, 404)
+  const active = activeWorkspaceEntry()
+  if (active !== null && !isInside(active.root, resolved)) {
+    throw workspaceRootError('workspace_case_outside_active', `案件不在当前活动工作区（${active.workspaceId}）内，未跨工作区读取`, 409, { activeWorkspaceId: active.workspaceId })
+  }
+  return { caseId: found.id, title: found.title, root: resolved, workspaceId: active?.workspaceId ?? null }
 }
 
 /** Read one case row (K0046：case.yaml 主档字段取数；workspace_path 解析口径不变). */
@@ -817,7 +874,10 @@ export function apply(ctx, config = {}) {
   const commands=registerWorkspaceCommandTools(ctx, { changes, dataDir, readWorkspacePath, defineTool, permissionMode: config.permissionMode, strictSelection })
   registerCodeExecution(ctx, { dataDir, defineTool, commands, strictSelection })
   const privacyService = mountPrivacyRoutes(ctx, { documentReview, team, access })
-  const intake = mountIntakeRoutes(ctx, config, { team, access, loopback })
+  // P12-W14（A0966）：唯一 folder watcher 生命周期；插件 dispose 时 await close；切根先停旧 watcher。
+  const folderWatcher = createFolderWatcher({ dataDir, markStale: (fid, revision) => markStaleByFid(dataDir, fid, revision) })
+  ctx.effect(() => () => folderWatcher.close())
+  const intake = mountIntakeRoutes(ctx, config, { team, access, loopback, folderWatcher })
   mountExchange(ctx, { team, access, privacyService, intake, dataDir, resolveInside })
   const { sources } = mountPrivacyControlRoutes(ctx, { dataDir, documentReview, privacyService })
   const complianceService = mountComplianceRoutes(ctx, { dataDir, compliance: config.compliance, sources })
@@ -1461,7 +1521,11 @@ export function apply(ctx, config = {}) {
       } catch (error) {
         if(error.code&&error.workspaceStatus===409)return json({ok:false,error:error.message,code:error.code,revision:error.revision},409)
         const status = Number(error?.workspaceStatus) || 400
-        return json({ ok: false, error: error instanceof Error ? error.message : String(error) }, status)
+        return json({ ok: false, error: error instanceof Error ? error.message : String(error),
+          ...(error?.code ? { code: error.code } : {}),
+          ...(error?.references ? { references: error.references } : {}),
+          ...(error?.partial ? { partial: error.partial } : {}),
+          ...(error?.revision !== undefined ? { revision: error.revision } : {}) }, status)
       }
     },
   }), `juscite-workspace: /api/juscite-workspace${path}`)
@@ -1560,6 +1624,131 @@ export function apply(ctx, config = {}) {
     const found = readWorkspacePath(url.searchParams.get('caseId') ?? url.searchParams.get('case_id') ?? '')
     return json({ ok: true, ...await searchWorkspace(found.root, url.searchParams.get('q') ?? '', url.searchParams.get('limit')) })
   })
+
+  // ── P12-W14（A0556/A0469/A0606/A0965）：多工作区身份/发现/失踪/切换/重定位/移除 ──
+  apiRoute('/roots', ['GET', 'HEAD'], async (request) => {
+    const url = new URL(request.url)
+    const entries = readRootRegistry()
+    const registered = entries.map(describeWorkspaceRoot)
+    const active = registered.find((entry) => entry.active) ?? null
+    const scanRoots = url.searchParams.getAll('scan').flatMap((value) => value.split(',')).map((value) => value.trim()).filter(Boolean)
+    const discovery = scanRoots.length > 0
+      ? discoverWorkspaceRoots({ roots: scanRoots, registered: entries })
+      : { discovered: [], candidates: [], warnings: [], scannedRoots: 0 }
+    return json({
+      ok: true,
+      activeWorkspaceId: active?.workspaceId ?? null,
+      activeRoot: active?.root ?? null,
+      registered,
+      missing: registered.filter((entry) => entry.status !== 'available'),
+      discovered: discovery.discovered.filter((entry) => !registered.some((row) => row.workspaceId === entry.workspaceId || row.root.toLowerCase() === entry.root.toLowerCase())),
+      candidates: discovery.candidates,
+      warnings: discovery.warnings,
+      scannedRoots: discovery.scannedRoots,
+    })
+  })
+  apiRoute('/roots/register', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    const raw = typeof body.root === 'string' ? body.root.trim() : ''
+    if (raw === '' || !isAbsolute(raw)) throw workspaceRootError('workspace_root_invalid', '请选择本机绝对目录作为工作区根', 400)
+    let root
+    try { root = realpathSync(raw) } catch (error) {
+      const code = error?.code || 'ENOENT'
+      throw workspaceRootError(code === 'EACCES' || code === 'EPERM' ? 'workspace_root_unreadable' : 'workspace_root_missing', '所选工作区根不存在或不可访问（' + code + '）', code === 'EACCES' || code === 'EPERM' ? 403 : 400)
+    }
+    if (!statSync(root).isDirectory()) throw workspaceRootError('workspace_root_invalid', '所选路径不是目录', 400)
+    let marker = null
+    try { marker = JSON.parse(readFileSync(join(root, 'workspace.json'), 'utf8')) } catch { /* 无标记 */ }
+    const entries = readRootRegistry()
+    const existing = entries.find((entry) => entry.root.toLowerCase() === root.toLowerCase())
+    if (existing) {
+      let changed = false
+      if (typeof body.label === 'string' && body.label !== '' && body.label !== existing.label) { existing.label = body.label; changed = true }
+      if (Array.isArray(body.caseIds)) { existing.caseIds = body.caseIds.filter((id) => typeof id === 'string' && id !== ''); changed = true }
+      if (changed) setRootRegistry(entries)
+      return json({ ok: true, workspace: describeWorkspaceRoot(existing), reused: true })
+    }
+    const workspaceId = (typeof body.workspaceId === 'string' && body.workspaceId.trim())
+      || (typeof marker?.workspaceId === 'string' && marker.workspaceId.trim())
+      || ('ws-' + createHash('sha256').update(process.platform === 'win32' ? root.toLowerCase() : root).digest('hex').slice(0, 12))
+    if (entries.some((entry) => entry.workspaceId === workspaceId)) throw workspaceRootError('workspace_id_conflict', 'workspaceId 已被其他根占用', 409)
+    const entry = {
+      workspaceId, root,
+      label: typeof body.label === 'string' && body.label !== '' ? body.label : (typeof marker?.name === 'string' ? marker.name : basename(root)),
+      active: body.active === true,
+      ...(Array.isArray(body.caseIds) ? { caseIds: body.caseIds.filter((id) => typeof id === 'string' && id !== '') } : {}),
+    }
+    if (entry.active) for (const row of entries) row.active = false
+    entries.push(entry)
+    setRootRegistry(entries)
+    return json({ ok: true, workspace: describeWorkspaceRoot(entry), reused: false })
+  })
+  apiRoute('/roots/switch', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    const workspaceId = typeof body.workspaceId === 'string' ? body.workspaceId.trim() : ''
+    if (workspaceId === '') throw workspaceRootError('workspace_root_required', '缺少 workspaceId', 400)
+    const entries = readRootRegistry()
+    const target = entries.find((entry) => entry.workspaceId === workspaceId)
+    if (!target) throw workspaceRootError('workspace_root_not_found', '找不到该工作区：' + workspaceId, 404)
+    const health = workspaceRootStatus(target.root)
+    if (health.status !== 'available') throw workspaceRootError(health.status === 'missing' ? 'workspace_root_missing' : 'workspace_root_unreadable', '工作区根当前' + (health.status === 'missing' ? '失踪' : '不可读') + '（' + health.code + '），不能切换到该根', 409)
+    const previous = entries.find((entry) => entry.active === true && entry.workspaceId !== workspaceId) ?? null
+    for (const entry of entries) entry.active = entry.workspaceId === workspaceId
+    target.lastSeen = new Date().toISOString()
+    setRootRegistry(entries)
+    // 切根：停掉旧活动根的 watcher，旧根不再产生回调；线程/材料 ID 原样保留。
+    let stoppedWatcher = false
+    if (previous && previous.workspaceId !== workspaceId && folderWatcher.isWatching(previous.root)) {
+      await folderWatcher.stop(previous.root)
+      stoppedWatcher = true
+    }
+    return json({ ok: true, activeWorkspaceId: workspaceId, workspace: describeWorkspaceRoot(target), previousWorkspaceId: previous?.workspaceId ?? null, stoppedWatcher, preserved: { threads: true, materialIds: true } })
+  })
+  apiRoute('/roots/remove', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    const workspaceId = typeof body.workspaceId === 'string' ? body.workspaceId.trim() : ''
+    if (workspaceId === '') throw workspaceRootError('workspace_root_required', '缺少 workspaceId', 400)
+    const entries = readRootRegistry()
+    const target = entries.find((entry) => entry.workspaceId === workspaceId)
+    if (!target) throw workspaceRootError('workspace_root_not_found', '找不到该工作区：' + workspaceId, 404)
+    if (target.active === true) throw workspaceRootError('workspace_root_active', '当前活动根不能移除；请先显式切换到其他根', 409)
+    const remaining = entries.filter((entry) => entry.workspaceId !== workspaceId)
+    setRootRegistry(remaining)
+    if (folderWatcher.isWatching(target.root)) await folderWatcher.stop(target.root)
+    return json({ ok: true, removed: workspaceId, filesDeleted: 0, message: '仅取消登记，不删除任何材料文件' })
+  })
+  apiRoute('/roots/relocate', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    const workspaceId = typeof body.workspaceId === 'string' ? body.workspaceId.trim() : ''
+    const entries = readRootRegistry()
+    const target = workspaceId === '' ? null : entries.find((entry) => entry.workspaceId === workspaceId)
+    if (workspaceId !== '' && !target) throw workspaceRootError('workspace_root_not_found', '找不到该工作区：' + workspaceId, 404)
+    const oldRoot = target?.root ?? (typeof body.oldRoot === 'string' ? body.oldRoot : '')
+    if (oldRoot === '') throw workspaceRootError('workspace_root_required', '缺少 workspaceId 或原根路径', 400)
+    if (body.confirm !== true) {
+      try {
+        const preview = relocatePreview({ oldRoot, newRoot: body.newRoot, refs: body.refs, dataDir: process.env.JUSCITE_DATA_DIR })
+        return json({ ok: true, ...preview, preview: true })
+      } catch (error) {
+        throw workspaceRootError(error?.code || 'relocate_preview_failed', error?.message || '搬迁预览失败', Number(error?.status) || 400, error?.partial ? { partial: error.partial } : {})
+      }
+    }
+    try {
+      const result = relocateWorkspaceRoot({ dataDir: process.env.JUSCITE_DATA_DIR, workspaceId: workspaceId || undefined, oldRoot: target ? undefined : oldRoot, newRoot: body.newRoot, expectedRoot: body.expectedRoot, refs: body.refs })
+      if (target && folderWatcher.isWatching(oldRoot)) {
+        await folderWatcher.stop(oldRoot)
+        try { await folderWatcher.start(result.newRoot, { caseId: target.workspaceId }) } catch { /* 重指已完成；watcher 重启失败在 partial 告知 */ }
+      }
+      return json(result)
+    } catch (error) {
+      throw workspaceRootError(error?.code || 'relocate_failed', error?.message || '搬迁重指失败', Number(error?.status) || 400, { ...(error?.partial ? { partial: error.partial } : {}), ...(error?.currentRoot ? { currentRoot: error.currentRoot } : {}) })
+    }
+  })
+
+  // ── P12-W14（A0607）：资源硬删除资格/回收（六路只读引用检查，同事务同 revision）──
+  const resourcePolicies = createResourcePolicies({ dataDir })
+  ctx.effect(() => () => resourcePolicies.close())
+  mountResourcePolicyRoutes({ apiRoute, json, policies: resourcePolicies })
   const parsing=new Map()
   ctx.effect(()=>()=>{for(const row of parsing.values())row.controller.abort()})
   async function parseOwner(request,caseId,requestId){

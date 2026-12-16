@@ -53,10 +53,12 @@ export function paddleAssets(){
 export async function runOcrWorker(request,{signal,onPage}={}){
  const streaming=request.mode==='ocr_pages'
  const inspecting=request.mode==='intake_probe'
+ const layoutMode=request.mode==='document_layout'||request.layout==='docling'
  signal?.throwIfAborted()
  const runtime=officeRuntime(),executable=join(runtime.office,'tesseract','tesseract.exe')
  const citation=request.mode==='citation_extract'
  const render=request.mode==='document_page'
+ if(layoutMode&&!existsSync(runtime.python))throw failure('layout_python_missing','布局解析所需的随包 Office Python 未安装',503)
  const contract=contractModes.has(request.mode)
  if(render&&!existsSync(runtime.python))throw failure('document_page_unavailable','选页渲染需要随包 Office Python',503)
  if(contract&&!existsSync(runtime.python))throw failure('review_python_missing','材料问答所需的 Office Python 未安装',503)
@@ -65,7 +67,7 @@ export async function runOcrWorker(request,{signal,onPage}={}){
  const electronic=['profile','rows','search'].includes(request.mode)
  if(electronic&&!existsSync(runtime.python))throw failure('electronic_python_missing','电子表格读取所需的随包 Python 未安装',503)
  if(request.mode==='watermark'&&!existsSync(runtime.python))throw failure('material_watermark_unavailable','水印处理组件未装配',503)
- if(!streaming&&!inspecting&&!render&&!contract&&!citation&&!electronic&&request.mode!=='watermark'&&request.mode!=='law-review'&&(!existsSync(runtime.python)||!existsSync(executable)))throw failure('intake_ocr_unavailable','随包本机OCR引擎缺失，请修复安装；未调用联网模型',503)
+ if(!streaming&&!inspecting&&!render&&!contract&&!citation&&!electronic&&!layoutMode&&request.mode!=='watermark'&&request.mode!=='law-review'&&(!existsSync(runtime.python)||!existsSync(executable)))throw failure('intake_ocr_unavailable','随包本机OCR引擎缺失，请修复安装；未调用联网模型',503)
  const directory=await mkdtemp(join(tmpdir(),'juscite-intake-ocr-'))
  try{
   const paddle=streaming&&request.engine==='pp-ocrv6'
@@ -77,7 +79,8 @@ export async function runOcrWorker(request,{signal,onPage}={}){
   if(paddle)Object.assign(environment,{JUSCITE_OCR_V6_PACKAGES:assets.packages,USERPROFILE:directory,LOCALAPPDATA:directory,APPDATA:directory,JUSCITE_PADDLEOCR_MODEL_ROOT:assets.root,PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK:'True',
     PADDLE_PDX_CACHE_HOME:directory,PADDLE_HOME:directory,HF_HUB_OFFLINE:'1',FLAGS_allocator_strategy:'auto_growth',OMP_NUM_THREADS:'1'})
   const run=()=>new Promise((resolve,reject)=>{
-   const child=spawn(paddle?assets.python:runtime.python,['-I','-B','-X','utf8',worker],{stdio:['pipe','pipe','ignore'],windowsHide:true,env:environment,cwd:directory})
+   const workerArgs=['-I','-B','-X','utf8',worker,...(layoutMode?['--layout','docling']:[])]
+   const child=spawn(paddle?assets.python:runtime.python,workerArgs,{stdio:['pipe','pipe','ignore'],windowsHide:true,env:environment,cwd:directory})
    let stdout='',startError,stopping,timedOut=false
    const stop=()=>{
     if(child.exitCode!==null||child.signalCode!==null)return
@@ -90,7 +93,7 @@ export async function runOcrWorker(request,{signal,onPage}={}){
     })
     else{child.kill();stopping=Promise.resolve()}
    }
-   const timeout=setTimeout(()=>{timedOut=true;stop()},streaming?600000:90000)
+   const timeout=setTimeout(()=>{timedOut=true;stop()},layoutMode?20000:streaming?600000:90000)
    signal?.addEventListener('abort',stop,{once:true})
    child.on('error',error=>{startError=error})
    const limit=streaming||inspecting?32*1024*1024:2*1024*1024
@@ -174,17 +177,149 @@ export async function probeIntakeDocuments(inputs,{signal}={}) {
  }))
 }
 
-export async function extractIntakeDocument(input,options={}) {
+export async function extractIntakeDocument(input,options={},layoutOption) {
  const {original}=options
  const preview={ready:false,reason:'preview_pending'}
  try{
   const result=await extractIntakeBody(input,options)
   if(!result?.document||options.stage)return result
-  return {...result,phase:'parsed',originalSaved:Buffer.isBuffer(original),preview}
+  const withLayout=await attachOptionalLayout(result,options,layoutOption??options.layout)
+  return {...withLayout,phase:'parsed',originalSaved:Buffer.isBuffer(original),preview}
  }catch(error){
   if(Buffer.isBuffer(original))Object.assign(error,{phase:'saved',originalSaved:true,preview})
   throw error
  }
+}
+
+/* P12-W14/U0243：可选 Docling 布局适配（文字层之后、OCR 之前，不阻断）。
+ * 只有 layout.enabled===true 才尝试；依赖 docling-core 缺失、超 20 秒或被取消都
+ * 忽略该参数并保留现文字层结果，另以 layout 元信息提示无结构定位，不覆盖原件。 */
+export const LAYOUT_TIMEOUT_MS = 20000
+
+const layoutPageOf = prov => {
+ const first=Array.isArray(prov)?prov.find(row=>row&&Number.isFinite(Number(row.page_no))):null
+ const page=first?Number(first.page_no):null
+ return {page,pageLevel:page===null,sourceRange:first?{page,bbox:first.bbox??null}:{page:null,bbox:null}}
+}
+const layoutTextOf = cell => {
+ if(cell===null||cell===undefined)return ''
+ if(typeof cell==='string')return cell
+ if(typeof cell==='number'||typeof cell==='boolean')return String(cell)
+ if(typeof cell.text==='string')return cell.text
+ if(typeof cell.value==='string')return cell.value
+ return ''
+}
+
+/** Docling 布局 JSON → 结构块候选（表行带列名、键值/脚注带页与来源范围、图片不生成文字事实）。
+ * 表头支持合并跨列与二级表头；空值保留空串；复选框文本原样保留；嵌套表递归归列；
+ * 无 prov 页码的块标 pageLevel=true（页级、非稳定位标）。 */
+export function mapLayoutDocument(layoutJson){
+ if(!layoutJson||typeof layoutJson!=='object')return []
+ const blocks=[]
+ const add=(block)=>blocks.push({order:blocks.length,...block})
+ const texts=Array.isArray(layoutJson.texts)?layoutJson.texts:[]
+ for(const item of texts){
+  if(!item||typeof item!=='object')continue
+  const label=String(item.label??'text')
+  const text=String(item.text??item.orig??'')
+  if(text==='')continue
+  add({type:label==='paragraph'?'text':label,text,...layoutPageOf(item.prov),...(label==='footnote'?{footnote:true}:{})})
+ }
+ const tables=Array.isArray(layoutJson.tables)?layoutJson.tables:[]
+ for(const table of tables){
+  const data=table?.data??{}
+  const cells=Array.isArray(data.table_cells)?data.table_cells:[]
+  const numCols=Math.max(Number(data.num_cols)||0,...cells.map(c=>Number(c.col_idx||0)+Math.max(1,Number(c.col_span||1))))
+  const numRows=Math.max(Number(data.num_rows)||0,...cells.map(c=>Number(c.row_idx||0)+Math.max(1,Number(c.row_span||1))))
+  const cellAt=new Map()
+  for(const cell of cells){
+   const r=Number(cell.row_idx||0),c=Number(cell.col_idx||0)
+   const rs=Math.max(1,Number(cell.row_span||1)),cs=Math.max(1,Number(cell.col_span||1))
+   cellAt.set(r+':'+c,{...cell,row_span:rs,col_span:cs})
+  }
+  const rowHas=row=>[...cellAt.keys()].some(key=>key.startsWith(row+':'))
+  const spans= [...cellAt.entries()].filter(([key])=>key.startsWith('0:')).some(([,cell])=>cell.col_span>1)
+  const headerRows=numRows===0?0:(spans&&numRows>1&&rowHas(1)?2:1)
+  const columns=[]
+  for(let col=0;col<numCols;col++){
+   let name=''
+   let topText=''
+   for(let row=0;row<headerRows;row++){
+    const hit=[...cellAt.entries()].find(([key,cell])=>{const r=Number(key.split(':')[0]),c=Number(key.split(':')[1]);return r===row&&c<=col&&col<c+cell.col_span})
+    const value=hit?layoutTextOf(hit[1]):''
+    if(row===0)topText=value
+    if(headerRows===1)name=value
+    else if(row===1&&value)name=topText?topText+'/'+value:value
+   }
+   if(!name)name=topText||('列'+(col+1))
+   const base=name
+   let suffix=2
+   while(columns.includes(name))name=base+'#'+(suffix++)
+   columns.push(name)
+  }
+  const nestedOf=cell=>{
+   if(!cell||typeof cell!=='object')return undefined
+   if(cell.data&&Array.isArray(cell.data.table_cells)){
+    const sub=mapLayoutDocument({tables:[{data:cell.data,prov:[]}]})[0]
+    return sub?{nestedTable:{columns:sub.columns,rows:sub.rows}}:undefined
+   }
+   if(Array.isArray(cell.children))return cell.children.map(child=>layoutTextOf(child))
+   return undefined
+  }
+  const rows=[]
+  for(let row=headerRows;row<numRows;row++){
+   const record={}
+   for(let col=0;col<numCols;col++){
+    const cell=cellAt.get(row+':'+col)
+    record[columns[col]]=cell?nestedOf(cell)??layoutTextOf(cell):''
+   }
+   rows.push(record)
+  }
+  add({type:'table',columns,rows,...layoutPageOf(table.prov),...((table.caption)?{caption:String(table.caption)}:{})})
+ }
+ const kvs=[...(Array.isArray(layoutJson.key_value_items)?layoutJson.key_value_items:[]),...(Array.isArray(layoutJson.form_items)?layoutJson.form_items:[])]
+ for(const item of kvs){
+  if(!item||typeof item!=='object')continue
+  const key=String(item.label??item.key??item.name??'')
+  const value=layoutTextOf(item.value??item.text??'')
+  if(key===''&&value==='')continue
+  add({type:'key_value',key,value,...layoutPageOf(item.prov)})
+ }
+ const pictures=Array.isArray(layoutJson.pictures)?layoutJson.pictures:[]
+ for(const picture of pictures){
+  if(!picture||typeof picture!=='object')continue
+  add({type:'picture',label:String(picture.label??'picture'),text:null,note:'图片不自动生成文字事实；图内文字需 OCR 识别',...layoutPageOf(picture.prov)})
+ }
+ return blocks
+}
+
+export async function extractOptionalLayout(options={},layout){
+ if(layout?.enabled!==true)return {status:'disabled',structureBlocks:[]}
+ const signal=options?.signal
+ if(signal?.aborted)return {status:'cancelled',notice:'布局解析已取消：保留现文字层，无结构定位',structureBlocks:[]}
+ const controller=new AbortController()
+ const onAbort=()=>controller.abort()
+ signal?.addEventListener('abort',onAbort,{once:true})
+ const timer=setTimeout(()=>controller.abort(),LAYOUT_TIMEOUT_MS)
+ try{
+  const request={mode:'document_layout',layout:'docling',...(layout.layoutJson!==undefined?{layoutJson:layout.layoutJson}:{})}
+  const response=await runOcrWorker(request,{signal:AbortSignal.any([controller.signal,...(signal?[signal]:[])])})
+  if(response?.layout==='unavailable')
+   return {status:'unavailable',notice:'本机未安装 docling-core：保留现文字层，无结构定位',structureBlocks:[]}
+  const blocks=Array.isArray(response?.structureBlocks)?response.structureBlocks:(layout.layoutJson!==undefined?mapLayoutDocument(layout.layoutJson):[])
+  return {status:'ready',structureBlocks:blocks}
+ }catch(error){
+  if(signal?.aborted)return {status:'cancelled',notice:'布局解析已取消：保留现文字层，无结构定位',structureBlocks:[]}
+  if(controller.signal.aborted)return {status:'timeout',notice:'布局解析超过 20 秒：保留现文字层，无结构定位',structureBlocks:[]}
+  return {status:'unavailable',notice:'布局解析不可用：保留现文字层，无结构定位',structureBlocks:[]}
+ }finally{clearTimeout(timer);signal?.removeEventListener('abort',onAbort)}
+}
+
+async function attachOptionalLayout(result,options,layout){
+ if(layout?.enabled!==true)return result
+ const value=await extractOptionalLayout(options,layout)
+ if(value.status==='ready')return {...result,layout:{engine:'docling',status:'ready'},structureBlocks:value.structureBlocks}
+ return {...result,layout:{engine:'docling',status:value.status,notice:value.notice}}
 }
 
 async function extractIntakeBody(input,{signal,mode,stage,model,config,original,renderScale}={}) {

@@ -12396,6 +12396,283 @@ function MaterialReaderPanel(props = {}) {
     !activeItem && h22("p", { className: "juscite-home-muted" }, "\u9009\u62E9\u4E00\u4EFD\u6750\u6599\u6253\u5F00\u9875\u56FE\u9605\u8BFB\u5668\uFF1B\u53E3\u4EE4\u4EC5\u4FDD\u7559\u5728\u672C\u9875\u4F1A\u8BDD\u5185\u5B58\uFF0C\u79BB\u5F00\u5373\u6E05\u9664\uFF0C\u4E0D\u5199\u5165\u672C\u5730\u5B58\u50A8\u3002")
   );
 }
+async function workspacePanelRequest(path, body) {
+  const response = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)("/v1/dsh/plugin-api/api/juscite-workspace" + path, body === void 0 ? "GET" : "POST", body === void 0 ? void 0 : JSON.stringify(body));
+  const value = JSON.parse(response.body || "{}");
+  if (!response.ok || value.ok === false) {
+    const error = new Error(value.error || value.message || value.message || "\u64CD\u4F5C\u672A\u5B8C\u6210");
+    error.code = value.code || "";
+    error.references = value.references || null;
+    error.partial = value.partial || null;
+    throw error;
+  }
+  return value;
+}
+function WorkspaceRootsPanel() {
+  const [roots, setRoots] = useState25(null), [activeId, setActiveId] = useState25(""), [error, setError] = useState25(""), [notice, setNotice] = useState25(""), [busy, setBusy] = useState25(false);
+  const [registerRoot, setRegisterRoot] = useState25(""), [scanPath, setScanPath] = useState25(""), [discovered, setDiscovered] = useState25(null);
+  const [relocateTarget, setRelocateTarget] = useState25(""), [relocateNew, setRelocateNew] = useState25(""), [relocatePreview, setRelocatePreview] = useState25(null), [relocateResult, setRelocateResult] = useState25(null);
+  const [watchRoot, setWatchRoot] = useState25(""), [watchEvents, setWatchEvents] = useState25([]), [ackedItems, setAckedItems] = useState25({});
+  const [resourceId, setResourceId] = useState25(""), [hardDeleteCheck, setHardDeleteCheck] = useState25(null), [deleteNotice, setDeleteNotice] = useState25("");
+  const [scanCaseRoot, setScanCaseRoot] = useState25(""), [scanSubpath, setScanSubpath] = useState25(""), [scanResult, setScanResult] = useState25(null);
+  const loadRoots = async (scan) => {
+    setBusy(true);
+    setError("");
+    try {
+      const query = scan ? "?scan=" + encodeURIComponent(scan) : "";
+      const value = await workspacePanelRequest("/roots" + query);
+      setRoots(value);
+      setActiveId(value.activeWorkspaceId || "");
+      if (scan) setDiscovered(value);
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  useEffect24(() => {
+    void loadRoots("");
+  }, []);
+  const run = async (operation, message) => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    setDeleteNotice("");
+    try {
+      const value = await operation();
+      if (message) setNotice(message);
+      return value;
+    } catch (failure) {
+      setError(failure.message + (failure.partial ? "\uFF08PARTIAL\uFF1A" + JSON.stringify(failure.partial) + "\uFF09" : ""));
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  };
+  const button12 = (text, onClick, extra = {}) => h22("button", { type: "button", className: "juscite-home-button", disabled: busy, onClick, ...extra }, text);
+  const field5 = (label2, value, setValue, extra = {}) => h22(
+    "label",
+    { style: { display: "flex", flexDirection: "column", gap: 4, fontSize: 12 } },
+    label2,
+    h22("input", { value, onChange: (event) => setValue(event.target.value), style: { font: "inherit", padding: "6px 8px" }, ...extra })
+  );
+  const registered = roots?.registered || [];
+  const missing = roots?.missing || [];
+  const discoveredRows = discovered?.discovered || roots?.discovered || [];
+  const rowsOf = (title, rows, empty) => h22(
+    "section",
+    { "aria-label": title, style: { marginTop: 10 } },
+    h22("h3", null, title),
+    rows.length === 0 ? h22("p", { className: "juscite-home-muted" }, empty) : h22("ul", null, rows.map((row8, index) => h22(
+      "li",
+      { key: row8.workspaceId + ":" + index, style: { marginBottom: 6 } },
+      h22("strong", null, row8.label || row8.name || row8.workspaceId),
+      " \xB7 ",
+      h22("code", null, row8.workspaceId),
+      " \xB7 ",
+      row8.root || row8.path,
+      row8.status ? h22("span", null, " \xB7 ", row8.status) : null,
+      row8.workspaceId && h22(
+        "span",
+        null,
+        row8.active ? h22("span", null, "\uFF08\u5F53\u524D\uFF09") : button12("\u5207\u6362\u5230\u6B64\u6839", () => void run(async () => {
+          await workspacePanelRequest("/roots/switch", { workspaceId: row8.workspaceId });
+          await loadRoots("");
+        }, "\u5DF2\u5207\u6362\u6D3B\u52A8\u5DE5\u4F5C\u533A\uFF1B\u7EBF\u7A0B\u4E0E\u6750\u6599 ID \u4FDD\u7559")),
+        " ",
+        button12("\u91CD\u5B9A\u4F4D", () => {
+          setRelocateTarget(row8.workspaceId);
+          setRelocateNew("");
+          setRelocatePreview(null);
+          setRelocateResult(null);
+        }),
+        row8.active ? null : button12("\u79FB\u9664\u767B\u8BB0", () => void run(async () => {
+          await workspacePanelRequest("/roots/remove", { workspaceId: row8.workspaceId });
+          await loadRoots("");
+        }, "\u5DF2\u53D6\u6D88\u767B\u8BB0\uFF0C\u672A\u5220\u9664\u4EFB\u4F55\u6587\u4EF6"))
+      )
+    )))
+  );
+  return h22(
+    "section",
+    { className: "juscite-home-card", "aria-label": "\u5DE5\u4F5C\u533A\u4E0E\u7535\u5B50\u6E90", "data-workspace-roots": "" },
+    h22("header", { className: "juscite-home-row" }, h22("h2", null, "\u5DE5\u4F5C\u533A\u4E0E\u7535\u5B50\u6E90")),
+    h22("p", { className: "juscite-home-muted" }, "\u591A\u6587\u4EF6\u5939\u5DE5\u4F5C\u533A\uFF1A\u767B\u8BB0\u6839\u3001\u626B\u63CF\u53D1\u73B0\u3001\u5207\u6362\u3001\u91CD\u5B9A\u4F4D\u3001\u5931\u8054\u68C0\u6D4B\u3001\u6587\u4EF6\u5939\u76D1\u89C6\u5BF9\u8D26\u3001\u786C\u5220\u8D44\u683C\u4E0E\u7535\u5B50\u6570\u636E\u626B\u63CF\u767B\u8BB0\u3002\u5207\u6362\u53EA\u6539\u6D3B\u52A8\u6839\u4E0E\u8303\u56F4\uFF0C\u4E0D\u6539\u7EBF\u7A0B/\u6750\u6599 ID\uFF1B\u79FB\u9664\u767B\u8BB0\u4E0D\u5220\u9664\u6587\u4EF6\u3002"),
+    error && h22("p", { role: "alert", className: "juscite-home-error" }, error),
+    notice && h22("p", { role: "status", className: "juscite-home-muted" }, notice),
+    h22(
+      "div",
+      { style: { display: "grid", gap: 6, marginTop: 8 } },
+      field5("\u767B\u8BB0\u5DE5\u4F5C\u533A\u6839\uFF08\u7EDD\u5BF9\u76EE\u5F55\uFF09", registerRoot, setRegisterRoot, { placeholder: "\u672C\u673A\u76EE\u5F55\u8DEF\u5F84", "aria-label": "\u767B\u8BB0\u5DE5\u4F5C\u533A\u6839" }),
+      button12("\u767B\u8BB0\u6839", () => void run(async () => {
+        await workspacePanelRequest("/roots/register", { root: registerRoot });
+        await loadRoots("");
+      }, "\u5DF2\u767B\u8BB0\u6839\uFF08\u53EA\u5199\u6839\u6CE8\u518C\u8868\uFF0C0 \u6570\u636E\u5E93\u5199\u5165\uFF09")),
+      field5("\u626B\u63CF\u7528\u6237\u9009\u62E9\u7684\u6839 / \u6587\u4EF6", scanPath, setScanPath, { placeholder: "\u672C\u673A\u76EE\u5F55\u6216\u6587\u4EF6\u8DEF\u5F84", "aria-label": "\u626B\u63CF\u6839\u8DEF\u5F84" }),
+      button12("\u626B\u63CF\u53D1\u73B0", () => void run(() => loadRoots(scanPath), "\u53D1\u73B0\u53EA\u8BFB\uFF1A\u70B9\u51FB\u624D\u5207\u6362\uFF0C\u672A\u9009\u62E9\u4E0D\u6539\u53D8\u5F53\u524D\u6848\u4EF6/\u5BF9\u8BDD"))
+    ),
+    rowsOf("\u5DF2\u767B\u8BB0", registered, "\u5C1A\u672A\u767B\u8BB0\u4EFB\u4F55\u5DE5\u4F5C\u533A\u6839"),
+    rowsOf("\u5931\u8054", missing, "\u65E0\u5931\u8054\u6839"),
+    rowsOf("\u5DF2\u53D1\u73B0", discoveredRows, "\u672A\u53D1\u73B0\u5DE5\u4F5C\u533A\u6807\u8BB0\uFF08workspace.json\uFF09"),
+    discovered?.warnings?.length > 0 && h22(
+      "section",
+      { "aria-label": "\u626B\u63CF\u544A\u8B66" },
+      h22("h3", null, "\u626B\u63CF\u544A\u8B66\uFF08\u4E0D\u53EF\u8BFB/\u6839\u5916\u94FE\u63A5\uFF09"),
+      h22("ul", null, discovered.warnings.map((warning, index) => h22("li", { key: index }, (warning.path || "") + "\uFF1A" + (warning.message || warning.code || "\u4E0D\u53EF\u8BFB"))))
+    ),
+    discovered?.candidates?.length > 0 && h22(
+      "section",
+      { "aria-label": "\u5BFC\u5165\u5019\u9009" },
+      h22("h3", null, "\u53EF\u5BFC\u5165\u5019\u9009\uFF08.iwe \u4E0D\u81EA\u52A8\u5F53\u5DE5\u4F5C\u533A\uFF09"),
+      h22("ul", null, discovered.candidates.map((row8, index) => h22("li", { key: index }, row8.path)))
+    ),
+    relocateTarget && h22(
+      "section",
+      { "aria-label": "\u91CD\u5B9A\u4F4D\u5BF9\u8BDD\u6846", style: { marginTop: 12 } },
+      h22("h3", null, "\u91CD\u5B9A\u4F4D\uFF1A" + relocateTarget),
+      field5("\u65B0\u5DF2\u5B58\u5728\u76EE\u5F55", relocateNew, setRelocateNew, { placeholder: "\u65B0\u6839\u7EDD\u5BF9\u8DEF\u5F84", "aria-label": "\u91CD\u5B9A\u4F4D\u65B0\u76EE\u5F55" }),
+      h22(
+        "div",
+        { style: { display: "flex", gap: 6, marginTop: 4 } },
+        button12("\u9884\u89C8\u5339\u914D/\u6B67\u4E49/\u4E22\u5931", () => void run(async () => {
+          const preview = await workspacePanelRequest("/roots/relocate", { workspaceId: relocateTarget, newRoot: relocateNew });
+          setRelocatePreview(preview);
+          setRelocateResult(null);
+        }, "\u9884\u89C8\u5B8C\u6210\uFF1B\u786E\u8BA4\u524D\u4E0D\u6539\u6839\u7ED1\u5B9A")),
+        relocatePreview && button12("\u786E\u8BA4\u91CD\u5B9A\u4F4D\u63D0\u4EA4", () => void run(async () => {
+          try {
+            const result = await workspacePanelRequest("/roots/relocate", { workspaceId: relocateTarget, newRoot: relocateNew, confirm: true });
+            setRelocateResult(result);
+            await loadRoots("");
+          } catch (failure) {
+            setRelocateResult({ ok: false, partial: failure.partial, error: failure.message });
+          }
+        }, "\u5DF2\u63D0\u4EA4\u91CD\u5B9A\u4F4D")),
+        button12("\u53D6\u6D88\u91CD\u5B9A\u4F4D", () => {
+          setRelocateTarget("");
+          setRelocatePreview(null);
+          setRelocateResult(null);
+        })
+      ),
+      relocatePreview && h22(
+        "div",
+        { "aria-label": "\u91CD\u5B9A\u4F4D\u9884\u89C8\u7ED3\u679C" },
+        h22("p", null, "\u7CBE\u786E\u5339\u914D " + (relocatePreview.matches || []).length + " \xB7 \u540C\u540D\u6B67\u4E49 " + (relocatePreview.ambiguous || []).length + " \xB7 \u5019\u9009 " + (relocatePreview.candidates || []).length + " \xB7 \u4E22\u5931 " + (relocatePreview.missing || []).length),
+        (relocatePreview.ambiguous || []).length > 0 && h22("p", { role: "alert" }, "\u540C\u540D\u6B67\u4E49\u4E0D\u81EA\u52A8\u8BA4\uFF1A" + relocatePreview.ambiguous.map((row8) => row8.basename + "\uFF08" + (row8.candidates || []).join("\u3001") + "\uFF09").join("\uFF1B")),
+        (relocatePreview.missing || []).length > 0 && h22("p", { role: "alert" }, "\u4E22\u5931\u9879\u4E0D\u81EA\u52A8\u6062\u590D\uFF1A" + relocatePreview.missing.map((row8) => row8.rel || row8.path).join("\u3001"))
+      ),
+      relocateResult && h22(
+        "p",
+        { role: relocateResult.ok === false ? "alert" : "status", className: relocateResult.ok === false ? "juscite-home-error" : "juscite-home-muted" },
+        relocateResult.ok === false ? "\u91CD\u5B9A\u4F4D\u5931\u8D25\uFF0C\u5DF2\u56DE\u6EDA\u539F\u6839/\u8DEF\u5F84\uFF1A" + relocateResult.error : "\u91CD\u5B9A\u4F4D\u5B8C\u6210\uFF1A\u66F4\u65B0\u6848\u4EF6 " + relocateResult.updatedCases + " \xB7 \u6587\u4EF6 " + relocateResult.updatedFiles + " \xB7 ID/\u5F15\u7528\u4E0D\u53D8" + (relocateResult.partial ? " \xB7 PARTIAL \u53EF\u91CD\u8BD5\uFF1A" + JSON.stringify(relocateResult.partial) : "")
+      ),
+      h22("hr", null),
+      h22("h3", null, "\u6587\u4EF6\u5939\u76D1\u89C6\u4E0E ACK \u5BF9\u8D26"),
+      field5("\u5DF2\u7ED1\u5B9A\u6839/\u6848\u4EF6\u76EE\u5F55", watchRoot, setWatchRoot, { placeholder: "\u76D1\u89C6\u76EE\u5F55\u7EDD\u5BF9\u8DEF\u5F84", "aria-label": "\u76D1\u89C6\u76EE\u5F55" }),
+      h22(
+        "div",
+        { style: { display: "flex", gap: 6, marginTop: 4 } },
+        button12("\u542F\u52A8\u76D1\u89C6\uFF08\u5148\u5BF9\u8D26\uFF09", () => void run(async () => {
+          await workspacePanelRequest("/watch/start", { root: watchRoot });
+          await refreshEvents();
+        }, "\u76D1\u89C6\u5DF2\u542F\u52A8\uFF1A\u76D1\u542C add/change/unlink\uFF0C2 \u79D2\u9632\u6296\u5408\u5E76")),
+        button12("\u505C\u6B62\u76D1\u89C6", () => void run(async () => {
+          await workspacePanelRequest("/watch/stop", { root: watchRoot });
+          setWatchEvents([]);
+        }, "\u5DF2\u505C\u6B62\uFF1B\u4E0D\u518D\u91C7\u65E7\u6839")),
+        button12("\u5237\u65B0\u5DEE\u5F02", () => void run(() => refreshEvents(), ""))
+      ),
+      watchEvents.length === 0 ? h22("p", { className: "juscite-home-muted" }, "\u6682\u65E0\u5DEE\u5F02\u4E8B\u4EF6") : h22("ul", { "aria-label": "\u76D1\u89C6\u5DEE\u5F02\u5217\u8868" }, watchEvents.map((event) => h22(
+        "li",
+        { key: event.seq },
+        h22(
+          "label",
+          null,
+          h22("input", {
+            type: "checkbox",
+            checked: !!ackedItems[event.fid + "|" + event.revision],
+            disabled: event.acked,
+            onChange: () => setAckedItems((previous) => ({ ...previous, [event.fid + "|" + event.revision]: !previous[event.fid + "|" + event.revision] }))
+          }),
+          " " + event.change + " \xB7 " + event.path + " \xB7 fid " + event.fid + " \xB7 revision " + event.revision + (event.acked ? " \xB7 \u5DF2\u786E\u8BA4" : " \xB7 \u672A\u8BFB") + (event.change === "changed" ? " \xB7 \u65E7 OCR/\u62BD\u53D6\u4EFB\u52A1\u5DF2\u6807 stale" : "")
+        )
+      ))),
+      watchEvents.length > 0 && button12("ACK \u52FE\u9009\u9879", () => void run(async () => {
+        const items = Object.entries(ackedItems).filter(([, checked]) => checked).map(([key2]) => {
+          const [fid, revision] = key2.split("|");
+          return { fid, revision: Number(revision) };
+        });
+        await workspacePanelRequest("/watch/ack", { root: watchRoot, items });
+        setAckedItems({});
+        await refreshEvents();
+      }, "ACK \u53EA\u786E\u8BA4\u52FE\u9009\u7684 FID/revision\uFF1B\u540E\u5230\u53D8\u5316\u4FDD\u6301\u672A\u8BFB")),
+      h22("hr", null),
+      h22("h3", null, "\u786C\u5220\u9664\u8D44\u683C"),
+      field5("\u8D44\u6E90/\u6750\u6599 ID", resourceId, setResourceId, { placeholder: "materialId \u6216\u8D44\u6E90 ID", "aria-label": "\u786C\u5220\u8D44\u6E90 ID" }),
+      h22(
+        "div",
+        { style: { display: "flex", gap: 6, marginTop: 4 } },
+        button12("\u68C0\u67E5\u516D\u8DEF\u5F15\u7528", () => void run(async () => {
+          const result = await workspacePanelRequest("/resources/hard-delete/check", { resourceId });
+          setHardDeleteCheck(result);
+        }, "")),
+        hardDeleteCheck?.deletable && button12("\u786E\u8BA4\u786C\u5220", () => void run(async () => {
+          try {
+            await workspacePanelRequest("/resources/hard-delete", { resourceId, confirm: true });
+            setDeleteNotice("\u5DF2\u786C\u5220\u9664\u65E0\u5F15\u7528\u4E34\u65F6\u6750\u6599");
+            setHardDeleteCheck(null);
+          } catch (failure) {
+            setDeleteNotice(failure.message);
+          }
+        }, "")),
+        button12("\u79FB\u5165\u56DE\u6536\uFF08\u8F6F\u5220\uFF09", () => void run(async () => {
+          try {
+            const value = await workspacePanelRequest("/resources/recycle", { resourceId });
+            setDeleteNotice("\u5DF2\u79FB\u5165\u56DE\u6536\uFF0C\u539F\u5B57\u8282\u4FDD\u7559" + ((value.references || []).length ? "\uFF08\u5F15\u7528 " + value.references.length + " \u5904\uFF09" : ""));
+          } catch (failure) {
+            setDeleteNotice(failure.message);
+          }
+        }, ""))
+      ),
+      hardDeleteCheck && h22(
+        "div",
+        { "aria-label": "\u786C\u5220\u5F15\u7528\u4F4D\u7F6E\u5217\u8868" },
+        h22("p", { role: hardDeleteCheck.deletable ? "status" : "alert" }, hardDeleteCheck.deletable ? "\u65E0\u5F15\u7528\uFF1A\u53EF\u786C\u5220\uFF08\u4EC5\u65E0\u5F15\u7528 pending \u4E34\u65F6\u6750\u6599\uFF09" : "\u5B58\u5728\u5F15\u7528\uFF1A\u53EA\u53EF\u79FB\u5165\u56DE\u6536\uFF0C\u5217\u51FA\u4F7F\u7528\u4F4D\u7F6E"),
+        (hardDeleteCheck.references || []).map((ref, index) => h22("button", {
+          type: "button",
+          key: index,
+          className: "juscite-home-button",
+          title: "\u4F7F\u7528\u4F4D\u7F6E",
+          style: { marginRight: 6, marginBottom: 4 },
+          onClick: () => setNotice("\u4F7F\u7528\u4F4D\u7F6E\uFF1A" + ref.owner + "/" + ref.table + "#" + ref.id)
+        }, ref.owner + "/" + ref.table + "#" + ref.id))
+      ),
+      deleteNotice && h22("p", { role: "status", className: "juscite-home-muted" }, deleteNotice),
+      h22("hr", null),
+      h22("h3", null, "\u7535\u5B50\u6570\u636E\u76EE\u5F55\u626B\u63CF"),
+      field5("\u6848\u4EF6\u6839\u76EE\u5F55", scanCaseRoot, setScanCaseRoot, { placeholder: "\u6848\u4EF6\u6839\u76EE\u5F55\u7EDD\u5BF9\u8DEF\u5F84", "aria-label": "\u7535\u5B50\u6E90\u6848\u4EF6\u6839\u76EE\u5F55" }),
+      field5("\u5B50\u76EE\u5F55\uFF08\u53EF\u9009\uFF09", scanSubpath, setScanSubpath, { placeholder: "\u76F8\u5BF9\u5B50\u76EE\u5F55", "aria-label": "\u7535\u5B50\u6E90\u5B50\u76EE\u5F55" }),
+      button12("\u626B\u63CF\u5E76\u767B\u8BB0", () => void run(async () => {
+        setScanResult(await workspacePanelRequest("/electronic/scan", { caseRoot: scanCaseRoot, subpath: scanSubpath }));
+      }, "\u626B\u63CF\u53EA\u8BFB\uFF1A\u539F\u4EF6 bytes \u4E0D\u53D8")),
+      scanResult && h22(
+        "section",
+        { "aria-label": "\u7535\u5B50\u6E90\u626B\u63CF\u7ED3\u679C" },
+        h22("p", null, "\u5171 " + scanResult.counts.total + " \xB7 \u5DF2\u89E3\u6790 " + scanResult.counts.parsed + " \xB7 \u4E0D\u652F\u6301 " + scanResult.counts.unsupported + " \xB7 \u5931\u8D25 " + scanResult.counts.failed),
+        h22("ul", null, (scanResult.sources || []).map((row8) => h22(
+          "li",
+          { key: row8.path, style: { opacity: row8.parse === "unsupported" ? 0.55 : 1 } },
+          row8.path + " \xB7 " + (row8.format || "") + " \xB7 " + row8.status + "/" + row8.parse + (row8.status === "parsed" ? " \xB7 " + (row8.rowCount ?? 0) + " \u884C" : "") + (row8.error ? " \xB7 " + row8.error : "")
+        )))
+      )
+    )
+  );
+  async function refreshEvents() {
+    if (!watchRoot) return;
+    const value = await workspacePanelRequest("/watch/events?since=0&root=" + encodeURIComponent(watchRoot));
+    setWatchEvents(value.events || []);
+  }
+}
 var plugin = { name: "juscite-workspace-client", inject: ["slots"], apply(host) {
   const slots = [];
   const ctx = { effect: host.effect.bind(host), slots: { register: (decl, fn) => {
@@ -12423,6 +12700,7 @@ var plugin = { name: "juscite-workspace-client", inject: ["slots"], apply(host) 
   }, void 0, "application");
   ctx.slots.register({ name: "application.toolbar", id: "juscite-privacy-control", scope: "application", order: 0 }, (props) => h22(PrivacyBadge, props));
   ctx.slots.register({ name: "sidebar.pages", key: "workspace-electronic", id: "workspace-electronic", scope: "application", category: "materials", label: "\u7535\u5B50\u6570\u636E", order: 7 }, (props) => h22(ElectronicMaterialsPreview, props));
+  ctx.slots.register({ name: "sidebar.pages", key: "workspace-roots", id: "workspace-roots", scope: "application", category: "materials", label: "\u5DE5\u4F5C\u533A\u4E0E\u7535\u5B50\u6E90", order: 9 }, (props) => h22(WorkspaceRootsPanel, props));
   ctx.slots.register({ name: "sidebar.pages", key: "workspace-material-reader", id: "workspace-material-reader", scope: "application", category: "materials", label: "\u5377\u5B97\u9605\u8BFB", order: 6 }, (props) => h22(MaterialReaderPanel, props));
   ctx.slots.register({ name: "sidebar.pages", key: "workspace-privacy", id: "workspace-privacy", scope: "application", category: "materials", label: "\u672C\u673A\u9690\u79C1\u4E0E\u8131\u654F", order: 5 }, (props) => h22(PrivacyPage, props));
   ctx.slots.register({ name: "sidebar.pages", key: "finance-sort", id: "finance-sort", scope: "application", category: "materials", label: "\u5BF9\u8D26\u6574\u7406", order: 7 }, (props) => h22(FinanceSortPage, props));

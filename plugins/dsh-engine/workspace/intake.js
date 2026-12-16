@@ -1,6 +1,9 @@
 /** #142 recognition only. Durable intake/cases/nodes remain in the cases owner. */
 import {randomUUID,createHash} from 'node:crypto'
 import {setTimeout as delay} from 'node:timers/promises'
+import {watch as fsWatch,accessSync,constants as fsConstants,existsSync,mkdirSync,readFileSync,readdirSync,realpathSync,renameSync,statSync,writeFileSync} from 'node:fs'
+import {DatabaseSync} from 'node:sqlite'
+import {basename,dirname,isAbsolute,join,relative,resolve,sep} from 'node:path'
 import {INTAKE_DOCUMENT_EXTENSIONS,extractIntakeDocument,extractDocumentCitations} from './intake-document.js'
 
 const prefix='/api/juscite-workspace/intake',owner='/v1/dsh/plugin-api/api/juscite-cases'
@@ -549,6 +552,38 @@ export function mountIntakeRoutes(ctx,config={},dependencies) {
   ['/jobs',['GET','HEAD'],request=>({ok:true,job:service.status(new URL(request.url).searchParams.get('id'),readFor(request).cookie)})],
   ['/cancel',['POST'],async request=>({ok:true,job:await service.cancel((await request.json()).id,readFor(request).cookie)})],
  ])ctx.effect(()=>ctx.connection.fetch.register({path:prefix+path,methods,requestBody:'buffered',fetch:async request=>{try{return Response.json(await handler(request),{headers:{'cache-control':'no-store'}})}catch(error){return Response.json({ok:false,error:/^(?:intake|access)_[a-z_]+$/.test(error.code)?error.code:'intake_input_invalid'},{status:error.status||400,headers:{'cache-control':'no-store'}})}}}))
+ const folderWatcher=dependencies?.folderWatcher??createFolderWatcher({dataDir:process.env.JUSCITE_DATA_DIR,markStale:dependencies?.markStale})
+ const p12Route=(path,methods,handler)=>ctx.effect(()=>ctx.connection.fetch.register({path:'/api/juscite-workspace'+path,methods,requestBody:'buffered',fetch:async request=>{
+  try{return Response.json(await handler(request),{headers:{'cache-control':'no-store'}})}
+  catch(error){return Response.json({ok:false,code:error.code||'workspace_watch_error',error:error.message??String(error),...(error.partial?{partial:error.partial}:{}),...(error.references?{references:error.references}:{})},{status:error.status||error.workspaceStatus||400,headers:{'cache-control':'no-store'}})}
+ }}))
+ const readJson=async request=>{try{return (await request.json())??{}}catch{throw fail('workspace_watch_invalid','请求体不是有效 JSON')}}
+ p12Route('/watch/start',['POST'],async request=>{
+  const body=await readJson(request)
+  return folderWatcher.start(body.root??body.caseRoot,{caseId:body.caseId??''})
+ })
+ p12Route('/watch/stop',['POST'],async request=>{
+  const body=await readJson(request)
+  return body.root?await folderWatcher.stop(body.root):await folderWatcher.stopAll()
+ })
+ p12Route('/watch/events',['GET','HEAD'],async request=>{
+  const query=new URL(request.url).searchParams
+  return folderWatcher.events({root:query.get('root')??undefined,since:Number(query.get('since')??0)||0})
+ })
+ p12Route('/watch/ack',['POST'],async request=>{
+  const body=await readJson(request)
+  return folderWatcher.ack({root:body.root??undefined,items:body.items})
+ })
+ p12Route('/relocate/preview',['POST'],async request=>{
+  const body=await readJson(request)
+  return relocatePreviewWithRegistry({dataDir:process.env.JUSCITE_DATA_DIR,workspaceId:body.workspaceId,oldRoot:body.oldRoot??body.root,newRoot:body.newRoot??body.newRootPath,refs:body.refs})
+ })
+ p12Route('/relocate/commit',['POST'],async request=>{
+  const body=await readJson(request)
+  if(body.confirm!==true)throw Object.assign(fail('relocate_unconfirmed','搬迁重指须先预览并显式确认（confirm=true）'),{status:400})
+  return relocateWorkspaceRoot({dataDir:process.env.JUSCITE_DATA_DIR,workspaceId:body.workspaceId,oldRoot:body.oldRoot??body.root,newRoot:body.newRoot??body.newRootPath,expectedRoot:body.expectedRoot,refs:body.refs})
+ })
+ if(!dependencies?.folderWatcher)ctx.effect(()=>()=>folderWatcher.close())
  if(dependencies){
   const links=createUploadLinkService({dataDir:process.env.JUSCITE_DATA_DIR,...dependencies})
   for(const action of ['links','create','rotate','revoke','publish']){
@@ -561,4 +596,701 @@ export function mountIntakeRoutes(ctx,config={},dependencies) {
  }
  ctx.effect(()=>()=>service.dispose())
  return service
+}
+
+
+/* ===========================================================================
+ * P12-W14（A0556/A0606/A0965/A0966）：工作区根注册表读写、搬迁重指、
+ * 文件夹监视对账闭环。算法来源：doc-heuristics out/main/index.js（FileWatcherService /
+ * reconcileFilesWithDisk / folder_path 重指前缀替换 + missing 重置，NONE 无许可
+ * 文件，按施工单 summary 语义复制后适配；chokidar 换 node:fs.watch 不增依赖）。
+ * =========================================================================== */
+
+const WATCH_PREFIX_HEADER='/api/juscite-workspace'
+const SKIP_WATCH_DIRS=new Set(['node_modules','.git','.svn','__pycache__','.idea','.vscode'])
+const WATCH_DEBOUNCE_MS=2000
+const WATCH_MAX_FILES=2000
+const WATCH_MAX_DEPTH=5
+const pathCmp=value=>process.platform==='win32'?String(value).toLowerCase():String(value)
+const normRootPath=value=>{const raw=typeof value==='string'?value.trim():'';return raw===''?'':resolve(raw)}
+const samePath=(a,b)=>normRootPath(a)!==''&&pathCmp(normRootPath(a))===pathCmp(normRootPath(b))
+function isPathUnder(value,root){
+ const target=normRootPath(value),base=normRootPath(root)
+ if(base===''||target==='')return false
+ if(pathCmp(target)===pathCmp(base))return true
+ const rel=relative(base,target)
+ return rel!==''&&!rel.startsWith('..')&&!isAbsolute(rel)
+}
+
+/** 路径段安全的前缀替换：C:/A → D:/新根 不触 C:/AB；返回 null 表示不匹配。 */
+export function replaceRootPrefix(value,oldRoot,newRoot){
+ const target=normRootPath(value),oldBase=normRootPath(oldRoot),newBase=normRootPath(newRoot)
+ if(target===''||oldBase===''||newBase==='')return null
+ if(pathCmp(target)===pathCmp(oldBase))return {value:newBase,replaced:true,exact:true}
+ if(!isPathUnder(target,oldBase))return null
+ const rel=relative(oldBase,target)
+ if(rel===''||rel.startsWith('..')||isAbsolute(rel))return null
+ return {value:resolve(newBase,rel),replaced:true,exact:false}
+}
+
+export function readWorkspaceRootRegistry(dataDir=process.env.JUSCITE_DATA_DIR){
+ const base=typeof dataDir==='string'&&dataDir?dataDir:''
+ if(base==='')return []
+ const path=join(base,'workspace-roots.json')
+ try{
+  const rows=JSON.parse(readFileSync(path,'utf8'))
+  if(!Array.isArray(rows))return []
+  return rows.filter(row=>row&&typeof row.workspaceId==='string'&&typeof row.root==='string'&&row.root!=='').map(row=>({
+   workspaceId:row.workspaceId,root:resolve(row.root),label:typeof row.label==='string'?row.label:'',active:row.active===true,
+   ...(row.lastSeen?{lastSeen:row.lastSeen}:{}),...(row.caseIds?{caseIds:row.caseIds}:{}),...(row.previousRoot?{previousRoot:row.previousRoot}:{}),...(row.relocatedAt?{relocatedAt:row.relocatedAt}:{}),
+  }))
+ }catch{return []}
+}
+
+export function writeWorkspaceRootRegistry(dataDir,entries){
+ const base=typeof dataDir==='string'&&dataDir?dataDir:''
+ if(base==='')throw fail('workspace_root_storage_unavailable','数据目录尚未配置',503)
+ mkdirSync(base,{recursive:true})
+ const path=join(base,'workspace-roots.json')
+ const rows=(Array.isArray(entries)?entries:[]).map(row=>({
+  workspaceId:String(row.workspaceId),root:String(row.root),label:typeof row.label==='string'?row.label:'',active:row.active===true,
+  ...(row.lastSeen?{lastSeen:row.lastSeen}:{}),...(row.caseIds?{caseIds:row.caseIds}:{}),...(row.previousRoot?{previousRoot:row.previousRoot}:{}),...(row.relocatedAt?{relocatedAt:row.relocatedAt}:{}),
+ }))
+ const temporary=path+'.tmp-'+process.pid+'-'+randomUUID().slice(0,8)
+ writeFileSync(temporary,JSON.stringify(rows,null,2),{mode:0o600})
+ renameSync(temporary,path)
+ return rows
+}
+
+/** 根目录健康状态：available / missing / unreadable（ENOENT/ENOTFOUND 与权限错分开）。 */
+export function workspaceRootStatus(root){
+ const path=typeof root==='string'?root.trim():''
+ if(path==='')return {status:'missing',code:'ENOENT',exists:false}
+ let real
+ try{real=realpathSync(path)}catch(error){
+  const code=error?.code||'ENOENT'
+  if(code==='ENOENT'||code==='ENOTDIR'||code==='ENOTFOUND')return {status:'missing',code,exists:false}
+  return {status:'unreadable',code,exists:false}
+ }
+ try{
+  const info=statSync(real)
+  if(!info.isDirectory())return {status:'unreadable',code:'ENOTDIR_ROOT',exists:true}
+  accessSync(real,fsConstants.R_OK)
+  readdirSync(real)
+  return {status:'available',code:'OK',exists:true,realPath:real}
+ }catch(error){
+  const code=error?.code||'EACCES'
+  if(code==='ENOENT'||code==='ENOTFOUND')return {status:'missing',code,exists:false}
+  return {status:'unreadable',code,exists:true}
+ }
+}
+
+function readWorkspaceMarker(root){
+ try{
+  const raw=readFileSync(join(root,'workspace.json'),'utf8')
+  const value=JSON.parse(raw)
+  if(value&&typeof value==='object'&&typeof value.workspaceId==='string'&&value.workspaceId.trim()!==''){
+   return {workspaceId:value.workspaceId.trim(),label:typeof value.label==='string'?value.label:(typeof value.name==='string'?value.name:'')}
+  }
+ }catch{/* 无标记或坏标记按无身份处理 */}
+ return null
+}
+
+/** 沿现workspace walk 深度/数量有界发现工作区：只读 workspace.json 标记，0 DB 写入。
+ * 只扫用户选择 roots（及调用方给的已登记根）；不遍历根外；.iwe 只列可导入候选不自动当工作区。 */
+export function discoverWorkspaceRoots({roots=[],registered=[]}={}){
+ const discovered=[],warnings=[],candidates=[],seen=new Set(),seenRoot=new Set()
+ const inspectRoot=(rootPath,declared=false)=>{
+  const raw=typeof rootPath==='string'?rootPath.trim():''
+  if(raw==='')return
+  if(!isAbsolute(raw)){
+   warnings.push({path:raw,code:'not_absolute',outcome:'skipped',message:'只接受用户选择的本机绝对目录'})
+   return
+  }
+  const root=resolve(raw)
+  if(seenRoot.has(pathCmp(root)))return
+  seenRoot.add(pathCmp(root))
+  let real
+  try{real=realpathSync(root)}catch(error){
+   const code=error?.code||'ENOENT'
+   const s=workspaceRootStatus(root)
+   warnings.push({path:root,code,outcome:s.status,message:s.status==='unreadable'?'目录不可读或权限拒绝':'目录不存在'})
+   return
+  }
+  let info
+  try{info=statSync(real)}catch(error){warnings.push({path:root,code:error?.code||'EACCES',outcome:'unreadable',message:'目录不可访问'});return}
+  if(!info.isDirectory()){
+   warnings.push({path:root,code:'not_directory',outcome:'skipped',message:'所选路径是文件，不遍历也不当作工作区'})
+   return
+  }
+  const queue=[{dir:real,depth:0}]
+  let scanned=0
+  while(queue.length>0&&scanned<WATCH_MAX_FILES){
+   const {dir,depth}=queue.shift()
+   let entries
+   try{entries=readdirSync(dir,{withFileTypes:true})}catch(error){
+    warnings.push({path:dir,code:error?.code||'EACCES',outcome:'unreadable',message:'目录不可读或权限拒绝；未把其中内容当作删除'})
+    continue
+   }
+   scanned+=1
+   const marker=readWorkspaceMarker(dir)
+   const registeredHit=registered.find(row=>samePath(row.root,dir))
+   if(marker||registeredHit){
+    const workspaceId=marker?.workspaceId??registeredHit?.workspaceId??('ws-'+createHash('sha256').update(pathCmp(dir)).digest('hex').slice(0,12))
+    const dedupeKey=workspaceId+'|'+pathCmp(dir)
+    if(!seen.has(dedupeKey)){
+     seen.add(dedupeKey)
+     const st=workspaceRootStatus(dir)
+     discovered.push({workspaceId,root:dir,path:dir,name:marker?.label||registeredHit?.label||basename(dir),label:marker?.label||registeredHit?.label||basename(dir),exists:st.status==='available',status:st.status,lastSeen:new Date().toISOString(),source:marker?'marker':(declared?'registered':'root')})
+    }
+   }
+   if(entries.some(entry=>entry.isDirectory()&&entry.name==='.iwe')){
+    candidates.push({path:dir,kind:'iwe',importable:true,note:'billing-ref .iwe 仅作可导入候选，不自动当本产品工作区'})
+   }
+   for(const entry of entries){
+    if(entry.isDirectory()&&SKIP_WATCH_DIRS.has(entry.name))continue
+    if(entry.name==='.iwe')continue
+    const full=join(dir,entry.name)
+    if(entry.isSymbolicLink()){
+     try{const realChild=realpathSync(full);if(!isPathUnder(realChild,real)){warnings.push({path:full,code:'link_outside_root',outcome:'skipped',message:'链接指向所选根外，未遍历'});continue}}catch{warnings.push({path:full,code:'link_broken',outcome:'skipped',message:'悬空链接，未遍历'});continue}
+    }
+    if(entry.isDirectory()){
+     if(depth+1<=2)queue.push({dir:full,depth:depth+1})
+     continue
+    }
+    if(entry.isFile()&&entry.name.toLowerCase().endsWith('.iwe')){
+     candidates.push({path:full,kind:'iwe',importable:true,note:'billing-ref .iwe 文件仅作可导入候选，不自动当本产品工作区'})
+    }
+   }
+  }
+ }
+ for(const root of Array.isArray(roots)?roots:[]){if(typeof root==='string')inspectRoot(root,true)}
+ for(const row of Array.isArray(registered)?registered:[]){if(row?.root)inspectRoot(row.root,true)}
+ return {ok:true,discovered,candidates,warnings,scannedRoots:seenRoot.size}
+}
+
+/* ── 搬迁重指：预览 / 提交（A0965） ── */
+
+function casesDbPathFromEnv(){
+ const legacy=typeof process.env.JUSCITE_CASES_DB==='string'?process.env.JUSCITE_CASES_DB.trim():''
+ const registry=typeof process.env.JUSCITE_CASES_REGISTRY_DB==='string'?process.env.JUSCITE_CASES_REGISTRY_DB.trim():''
+ const paths=[legacy,registry].filter(Boolean)
+ return [...new Set(paths.map(value=>pathCmp(resolve(value))))].map(key=>paths.find(value=>pathCmp(resolve(value))===key))
+}
+
+function readCaseWorkspaceRows(dbPath){
+ if(!dbPath||!existsSync(dbPath))return null
+ let db
+ try{
+  db=new DatabaseSync(dbPath,{readOnly:true})
+  const cols=new Set(db.prepare('PRAGMA table_info(cases)').all().map(row=>row.name))
+  if(!cols.has('workspace_path'))return null
+  return db.prepare('SELECT id, title, workspace_path FROM cases').all()
+ }catch{return null}
+ finally{try{db?.close()}catch{/* closed */}}
+}
+
+function scanRootFiles(root,{maxFiles=WATCH_MAX_FILES,maxDepth=WATCH_MAX_DEPTH}={}){
+ const files=[]
+ const queue=[{dir:root,depth:0}]
+ while(queue.length>0&&files.length<maxFiles){
+  const {dir,depth}=queue.shift()
+  let entries
+  try{entries=readdirSync(dir,{withFileTypes:true})}catch{continue}
+  for(const entry of entries){
+   if(files.length>=maxFiles)break
+   if(entry.isDirectory()&&SKIP_WATCH_DIRS.has(entry.name))continue
+   const full=join(dir,entry.name)
+   if(entry.isSymbolicLink())continue
+   if(entry.isDirectory()){if(depth+1<maxDepth)queue.push({dir:full,depth:depth+1});continue}
+   if(entry.isFile())files.push(relative(root,full).split(sep).join('/'))
+  }
+ }
+ return files
+}
+
+export function scanRootDirs(root,{maxDirs=WATCH_MAX_FILES,maxDepth=WATCH_MAX_DEPTH}={}){
+ const dirs=[]
+ const queue=[{dir:root,depth:0}]
+ while(queue.length>0&&dirs.length<maxDirs){
+  const {dir,depth}=queue.shift()
+  let entries
+  try{entries=readdirSync(dir,{withFileTypes:true})}catch{continue}
+  for(const entry of entries){
+   if(dirs.length>=maxDirs)break
+   if(!entry.isDirectory()||SKIP_WATCH_DIRS.has(entry.name))continue
+   const full=join(dir,entry.name)
+   if(entry.isSymbolicLink())continue
+   dirs.push(relative(root,full).split(sep).join('/'))
+   if(depth+1<maxDepth)queue.push({dir:full,depth:depth+1})
+  }
+ }
+ return dirs
+}
+
+export function collectRootRefs(dataDir,oldRoot){
+ const refs=[]
+ for(const dbPath of casesDbPathFromEnv()){
+  const rows=readCaseWorkspaceRows(dbPath)
+  if(!rows)continue
+  for(const row of rows){
+   if(typeof row.workspace_path!=='string'||row.workspace_path.trim()==='')continue
+   if(!isPathUnder(row.workspace_path,oldRoot))continue
+   refs.push({kind:'case',db:dbPath,id:row.id,title:row.title??'',path:row.workspace_path,rel:relative(normRootPath(oldRoot),normRootPath(row.workspace_path)).split(sep).join('/'),basename:basename(normRootPath(row.workspace_path))})
+  }
+ }
+ for(const state of watchStatesForRoot(dataDir,oldRoot)){
+  for(const [rel,info] of Object.entries(state.snapshot??{})){
+   refs.push({kind:'file',fid:info.fid,path:join(normRootPath(oldRoot),rel),rel,basename:basename(rel)})
+  }
+ }
+ return refs
+}
+
+function dedupeRefs(refs){
+ const seen=new Set(),out=[]
+ for(const ref of refs){
+  if(!ref||typeof ref!=='object')continue
+  const key=ref.kind+'|'+(ref.db??'')+'|'+(ref.id??ref.fid??'')+'|'+normRootPath(ref.path??'')
+  if(seen.has(key))continue
+  seen.add(key);out.push(ref)
+ }
+ return out
+}
+
+export function relocatePreview({oldRoot,newRoot,refs=[],dataDir=process.env.JUSCITE_DATA_DIR}={}){
+ const oldN=normRootPath(oldRoot)
+ if(oldN==='')throw Object.assign(fail('relocate_old_root_required','缺少原根目录'),{status:400})
+ if(typeof newRoot!=='string'||newRoot.trim()==='')throw Object.assign(fail('relocate_new_root_required','请选择新的已存在目录'),{status:400})
+ let newN
+ try{newN=realpathSync(resolve(newRoot.trim()))}catch(error){
+  const code=error?.code||'ENOENT'
+  throw Object.assign(fail(code==='EACCES'||code==='EPERM'?'relocate_new_root_unreadable':'relocate_new_root_missing',code==='ENOENT'?'新目录不存在，不自动创建空目录冒恢复':('新目录不可访问（'+code+'）')),{status:code==='EACCES'||code==='EPERM'?403:400})
+ }
+ const info=statSync(newN)
+ if(!info.isDirectory())throw Object.assign(fail('relocate_new_root_invalid','新根不是目录'),{status:400})
+ if(pathCmp(oldN)===pathCmp(newN))throw Object.assign(fail('relocate_same_root','新根不能与原根相同'),{status:400})
+ const allRefs=dedupeRefs(Array.isArray(refs)&&refs.length?refs:collectRootRefs(dataDir,oldN))
+ const newFiles=scanRootFiles(newN)
+ const newDirs=scanRootDirs(newN)
+ const fileByBase=new Map()
+ for(const file of newFiles){const name=basename(file);if(!fileByBase.has(name))fileByBase.set(name,[]);fileByBase.get(name).push(file)}
+ const dirByBase=new Map()
+ for(const dir of newDirs){const name=basename(dir);if(!dirByBase.has(name))dirByBase.set(name,[]);dirByBase.get(name).push(dir)}
+ const matches=[],ambiguous=[],candidates=[],missing=[]
+ for(const ref of allRefs){
+  const rel=typeof ref.rel==='string'&&ref.rel!==''?ref.rel:(isPathUnder(ref.path,oldN)?relative(oldN,normRootPath(ref.path)).split(sep).join('/'):'')
+  if(rel==='')continue
+  const target=resolve(newN,rel)
+  let refIsDir=false
+  if(ref.kind==='case'){try{refIsDir=statSync(target).isDirectory()}catch{refIsDir=false}}
+  const exists=refIsDir||(ref.kind!=='case'&&existsSync(target))
+  const expectedKind=ref.kind==='case'?refIsDir:exists
+  if(expectedKind){
+   matches.push({...ref,oldPath:ref.path,newPath:target,status:'matched',recovered:ref.missing===true})
+   continue
+  }
+  const name=basename(rel)
+  const hints=((ref.kind==='case'?dirByBase:fileByBase).get(name)??[]).filter(candidate=>candidate!==rel)
+  if(hints.length>1)ambiguous.push({...ref,oldPath:ref.path,basename:name,status:'ambiguous',candidates:hints})
+  else if(hints.length===1)candidates.push({...ref,oldPath:ref.path,basename:name,status:'candidate',candidates:hints,note:'仅同名但相对路径不同，不自动认成同一材料'})
+  else missing.push({...ref,oldPath:ref.path,rel,status:'missing'})
+ }
+ return {ok:true,oldRoot:oldN,newRoot:newN,requiresConfirm:true,matches,ambiguous,candidates,missing,recovered:matches.filter(row=>row.recovered),counts:{refs:allRefs.length,matched:matches.length,ambiguous:ambiguous.length,candidates:candidates.length,missing:missing.length,scannedFiles:newFiles.length}}
+}
+
+function applyCasePathUpdates(dbPath,updates){
+ if(updates.length===0)return 0
+ const db=new DatabaseSync(dbPath)
+ let applied=0
+ try{
+  const cols=new Set(db.prepare('PRAGMA table_info(cases)').all().map(row=>row.name))
+  if(!cols.has('workspace_path'))throw Object.assign(fail('relocate_cases_schema_missing','案件库缺少 workspace_path，未更新'),{status:409})
+  db.exec('BEGIN IMMEDIATE')
+  const stmt=db.prepare('UPDATE cases SET workspace_path=? WHERE id=? AND workspace_path=?')
+  try{
+   for(const update of updates){
+    const changed=stmt.run(update.newPath,update.id,update.oldPath)
+    if(Number(changed.changes)!==1){
+     throw Object.assign(fail('relocate_cas_conflict','搬迁重指 CAS 冲突：案件根旧值已变，请刷新后重试'),{status:409})
+    }
+    applied+=1
+   }
+   db.exec('COMMIT')
+   return applied
+  }catch(error){try{db.exec('ROLLBACK')}catch{/* rolled back */}throw error}
+ }finally{try{db.close()}catch{/* closed */}}
+}
+
+function rollbackCasePathUpdates(dbPath,updates){
+ if(updates.length===0)return
+ try{
+  const db=new DatabaseSync(dbPath)
+  try{
+   db.exec('BEGIN IMMEDIATE')
+   const stmt=db.prepare('UPDATE cases SET workspace_path=? WHERE id=? AND workspace_path=?')
+   for(const update of updates)stmt.run(update.oldPath,update.id,update.newPath)
+   db.exec('COMMIT')
+  }catch{try{db.exec('ROLLBACK')}catch{/* ignore */}}
+  finally{try{db.close()}catch{/* closed */}}
+ }catch{/* best-effort rollback */}
+}
+
+/** 库/登记同事务提交搬迁：CAS 失败或读写失败整体回滚；missing 仅实际存在者恢复；返回 partial 可重试。 */
+export function relocateWorkspaceRoot({dataDir=process.env.JUSCITE_DATA_DIR,workspaceId,oldRoot,newRoot,expectedRoot,refs,registryEntries,registered=false}={}){
+ const entries=Array.isArray(registryEntries)?registryEntries.map(row=>({...row})):readWorkspaceRootRegistry(dataDir)
+ let entry=null
+ if(workspaceId){
+  entry=entries.find(row=>row.workspaceId===workspaceId)
+  if(!entry)throw Object.assign(fail('relocate_workspace_not_found','找不到该工作区登记：'+workspaceId,404),{status:404})
+ }
+ const currentRoot=entry?entry.root:(typeof oldRoot==='string'?normRootPath(oldRoot):'')
+ if(currentRoot==='')throw Object.assign(fail('relocate_old_root_required','缺少原根目录或工作区登记'),{status:400})
+ if(expectedRoot!==undefined&&expectedRoot!==null&&!samePath(expectedRoot,currentRoot)){
+  throw Object.assign(fail('relocate_root_conflict','根绑定已被修改（CAS 旧值不符），请刷新后重试'),{status:409,currentRoot})
+ }
+ if(oldRoot!==undefined&&oldRoot!==null&&!samePath(oldRoot,currentRoot)){
+  throw Object.assign(fail('relocate_root_conflict','原根与登记不一致（CAS 旧值不符），请刷新后重试'),{status:409,currentRoot})
+ }
+ const preview=relocatePreview({oldRoot:currentRoot,newRoot,refs,dataDir})
+ // 只更新实际找到的 case 引用（相对路径精确存在）；missing/ambiguous/candidate 不恢复、不改。
+ const grouped=new Map()
+ for(const match of preview.matches){
+  if(match.kind!=='case'||!match.db)continue
+  if(!grouped.has(match.db))grouped.set(match.db,[])
+  grouped.get(match.db).push({id:match.id,oldPath:match.oldPath,newPath:match.newPath})
+ }
+ const applied=[]
+ let registrySaved=false
+ try{
+  for(const [dbPath,updates] of grouped){
+   const count=applyCasePathUpdates(dbPath,updates)
+   applied.push({dbPath,updates,count})
+  }
+  const stamp=new Date().toISOString()
+  let savedEntry=null
+  if(entry){
+   const index=entries.findIndex(row=>row.workspaceId===entry.workspaceId)
+   savedEntry={...entry,root:preview.newRoot,previousRoot:currentRoot,relocatedAt:stamp,lastSeen:stamp}
+   entries[index]=savedEntry
+   if(!registered)writeWorkspaceRootRegistry(dataDir,entries)
+  }
+  // reconcile 复核：更新过的新路径必须仍在盘上；不符则整体回滚原根/路径。
+  const unreconciled=[]
+  for(const match of preview.matches){
+   if(match.kind==='case'){try{if(!statSync(match.newPath).isDirectory())unreconciled.push(match.newPath)}catch{unreconciled.push(match.newPath)}}
+   else if(!existsSync(match.newPath))unreconciled.push(match.newPath)
+  }
+  if(unreconciled.length>0){
+   throw Object.assign(fail('relocate_reconcile_partial','搬迁后复核发现文件缺失，已回滚原根与路径'),{status:409,partial:{unreconciled,retryable:true}})
+  }
+  registrySaved=Boolean(savedEntry)
+  const partial=preview.missing.length||preview.ambiguous.length||preview.candidates.length
+   ?{missing:preview.missing.map(row=>({kind:row.kind,id:row.id??row.fid??'',path:row.oldPath??row.path,status:row.status})),ambiguous:preview.ambiguous.map(row=>({kind:row.kind,id:row.id??row.fid??'',basename:row.basename,candidates:row.candidates})),candidates:preview.candidates.map(row=>({kind:row.kind,id:row.id??row.fid??'',basename:row.basename,candidates:row.candidates})),retryable:true,note:'missing/歧义/候选未自动恢复或改路径；仅实际存在者恢复'}
+   :undefined
+  return {ok:true,workspaceId:entry?.workspaceId??null,oldRoot:currentRoot,newRoot:preview.newRoot,updatedCases:applied.reduce((sum,row)=>sum+row.count,0),updatedFiles:preview.matches.filter(row=>row.kind!=='case').length,matches:preview.matches,recovered:preview.recovered,missing:preview.missing,ambiguous:preview.ambiguous,candidates:preview.candidates,...(partial?{partial}:{}),registry:savedEntry,idStable:true}
+ }catch(error){
+  if(!registrySaved){
+   for(const {dbPath,updates} of applied.reverse())rollbackCasePathUpdates(dbPath,updates)
+   if(entry){
+    try{
+     const latest=readWorkspaceRootRegistry(dataDir)
+     const index=latest.findIndex(row=>row.workspaceId===entry.workspaceId)
+     if(index>=0){latest[index]={...latest[index],root:error.partial?currentRoot:latest[index].root};writeWorkspaceRootRegistry(dataDir,latest)}
+    }catch{/* rollback best effort */}
+   }
+  }
+  if(!error.partial)error.partial={rolledBack:true,retryable:true}
+  else error.partial={...error.partial,rolledBack:true}
+  throw error
+ }
+}
+
+function relocatePreviewWithRegistry({dataDir,workspaceId,oldRoot,newRoot,refs}={}){
+ const entries=readWorkspaceRootRegistry(dataDir)
+ let currentRoot=typeof oldRoot==='string'?oldRoot:''
+ if(workspaceId){
+  const entry=entries.find(row=>row.workspaceId===workspaceId)
+  if(!entry)throw Object.assign(fail('relocate_workspace_not_found','找不到该工作区登记：'+workspaceId,404),{status:404})
+  currentRoot=entry.root
+ }
+ return relocatePreview({oldRoot:currentRoot,newRoot,refs,dataDir})
+}
+
+/* ── 文件夹监视 + 2秒防抖 + ACK 对账闭环（A0966） ── */
+
+function watchDirPath(dataDir){
+ const base=typeof dataDir==='string'&&dataDir?dataDir:join(process.env.DSH_HOME||'.','data')
+ return join(base,'workspace-watch')
+}
+function watchStatePath(dataDir,root){
+ const key=createHash('sha256').update(pathCmp(normRootPath(root))).digest('hex').slice(0,16)
+ return join(watchDirPath(dataDir),key+'.json')
+}
+function readWatchStateFile(path){
+ try{const value=JSON.parse(readFileSync(path,'utf8'));if(value&&typeof value==='object')return value}catch{/* missing/corrupt */}
+ return null
+}
+function writeWatchStateFile(path,state){
+ mkdirSync(dirname(path),{recursive:true})
+ const temporary=path+'.tmp-'+process.pid+'-'+randomUUID().slice(0,8)
+ writeFileSync(temporary,JSON.stringify(state,null,2),{mode:0o600})
+ renameSync(temporary,path)
+}
+function watchStatesForRoot(dataDir,root){
+ const file=watchStatePath(dataDir,root)
+ if(!existsSync(file))return []
+ const state=readWatchStateFile(file)
+ return state?[{...state,root:normRootPath(state.root??root)}]:[]
+}
+function allWatchStateFiles(dataDir){
+ const dir=watchDirPath(dataDir)
+ if(!existsSync(dir))return []
+ try{return readdirSync(dir).filter(name=>name.endsWith('.json')).map(name=>join(dir,name))}catch{return []}
+}
+function watchFidOf(absPath){
+ return 'mat-'+createHash('sha256').update(process.platform==='win32'?absPath.toLowerCase():absPath).digest('hex').slice(0,12)
+}
+function watchFileRevision(info){
+ return String(info.size)+':'+String(info.mtimeMs)
+}
+function snapshotDirectory(root){
+ const snapshot={}
+ for(const rel of scanRootFiles(root)){
+  try{
+   const abs=resolve(root,rel)
+   const info=statSync(abs)
+   if(!info.isFile())continue
+   snapshot[rel]={fid:watchFidOf(abs),revision:watchFileRevision(info),size:info.size,mtimeMs:info.mtimeMs}
+  }catch{/* unreadable file skipped, not treated as deleted */}
+ }
+ return snapshot
+}
+
+export function createFolderWatcher({dataDir=process.env.JUSCITE_DATA_DIR,markStale,debounceMs=WATCH_DEBOUNCE_MS}={}){
+ const watchers=new Map()
+ const keyOf=root=>pathCmp(normRootPath(root))
+ const pushEvent=(state,{fid,path,change,fileRevision,size,mtimeMs})=>{
+  const previousRev=Number(state.lastRevision?.[fid]??0)
+  const revision=previousRev+1
+  state.lastRevision=state.lastRevision??{}
+  state.lastRevision[fid]=revision
+  state.nextSeq=(Number(state.nextSeq)||0)+1
+  const event={seq:state.nextSeq,fid,path,change,revision,fileRevision:fileRevision??'',size:size??0,mtimeMs:mtimeMs??0,at:new Date().toISOString(),acked:false}
+  state.events=Array.isArray(state.events)?state.events:[]
+  state.events.push(event)
+  if(state.events.length>500)state.events=state.events.slice(-500)
+  return event
+ }
+ const reconcileWithDisk=(state,root)=>{
+  const current=snapshotDirectory(root)
+  const previous=state.snapshot??{}
+  const counts={new:0,changed:0,missing:0}
+  const emitted=[]
+  for(const [rel,info] of Object.entries(current)){
+   const prior=previous[rel]
+   if(!prior){
+    emitted.push(pushEvent(state,{fid:info.fid,path:rel,change:'new',fileRevision:info.revision,size:info.size,mtimeMs:info.mtimeMs}));counts.new+=1
+   }else if(prior.revision!==info.revision){
+    if(prior.fid!==info.fid)state.lastRevision={...state.lastRevision,[info.fid]:0}
+    emitted.push(pushEvent(state,{fid:info.fid,path:rel,change:'changed',fileRevision:info.revision,size:info.size,mtimeMs:info.mtimeMs}));counts.changed+=1
+    try{markStale?.(info.fid,info.revision)}catch{/* 标 stale 失败不影响监视事件 */}
+   }
+  }
+  for(const [rel,prior] of Object.entries(previous)){
+   if(current[rel])continue
+   emitted.push(pushEvent(state,{fid:prior.fid,path:rel,change:'missing',fileRevision:prior.revision,size:prior.size,mtimeMs:prior.mtimeMs}));counts.missing+=1
+  }
+  state.snapshot=current
+  return {counts,emitted}
+ }
+ const flushEntry=async(entry)=>{
+  if(entry.closed)return
+  const paths=[...entry.pending]
+  entry.pending.clear()
+  if(paths.length===0)return
+  const state=entry.state
+  state.snapshot=state.snapshot??{}
+  state.lastRevision=state.lastRevision??{}
+  const changed=[],removed=[],added=[]
+  for(const raw of paths){
+   if(entry.closed)return
+   const rel=String(raw).replace(/\\/g,'/')
+   if(rel===''||rel.startsWith('../')||isAbsolute(rel))continue
+   const abs=resolve(entry.root,rel)
+   if(!isPathUnder(abs,entry.root))continue
+   let info=null
+   try{info=statSync(abs);if(!info.isFile())info=null}catch{/* missing */}
+   const prior=state.snapshot[rel]
+   if(info===null){
+    if(!prior)continue
+    pushEvent(state,{fid:prior.fid,path:rel,change:'missing',fileRevision:prior.revision,size:prior.size,mtimeMs:prior.mtimeMs})
+    delete state.snapshot[rel]
+    removed.push(rel)
+    continue
+   }
+   const fid=watchFidOf(abs)
+   const fileRevision=watchFileRevision(info)
+   if(!prior){
+    pushEvent(state,{fid,path:rel,change:'new',fileRevision,size:info.size,mtimeMs:info.mtimeMs})
+    state.snapshot[rel]={fid,revision:fileRevision,size:info.size,mtimeMs:info.mtimeMs}
+    added.push(rel)
+   }else if(prior.revision!==fileRevision||prior.fid!==fid){
+    pushEvent(state,{fid,path:rel,change:'changed',fileRevision,size:info.size,mtimeMs:info.mtimeMs})
+    state.snapshot[rel]={fid,revision:fileRevision,size:info.size,mtimeMs:info.mtimeMs}
+    changed.push(rel)
+    try{markStale?.(fid,fileRevision)}catch{/* 标 stale 失败不影响监视事件 */}
+   }
+  }
+  if(entry.closed)return
+  state.updatedAt=new Date().toISOString()
+  writeWatchStateFile(entry.statePath,state)
+  entry.onFlush?.({root:entry.root,added,changed,removed,events:state.events.slice(-(added.length+changed.length+removed.length))})
+ }
+ const schedule=(entry)=>{
+  if(entry.closed)return
+  if(entry.timer)clearTimeout(entry.timer)
+  entry.timer=setTimeout(()=>{entry.timer=null;void flushEntry(entry).catch(()=>{/* 后续事件继续 */})},entry.debounceMs)
+  entry.timer.unref?.()
+ }
+ async function start(rootPath,{caseId=''}={}){
+  const raw=typeof rootPath==='string'?rootPath.trim():''
+  if(raw===''||!isAbsolute(raw))throw Object.assign(fail('watch_root_invalid','监视须指定存在的本机绝对目录'),{status:400})
+  let root
+  try{root=realpathSync(resolve(raw))}catch(error){
+   const code=error?.code||'ENOENT'
+   throw Object.assign(fail(code==='EACCES'||code==='EPERM'?'watch_root_unreadable':'watch_root_missing',code==='ENOENT'?'监视目录不存在':'监视目录不可访问（'+code+'）'),{status:code==='EACCES'||code==='EPERM'?403:404})
+  }
+  const info=statSync(root)
+  if(!info.isDirectory())throw Object.assign(fail('watch_root_invalid','监视目标不是目录'),{status:400})
+  const key=keyOf(root)
+  const existing=watchers.get(key)
+  if(existing&&!existing.closed){
+   return {ok:true,root:existing.root,caseId:existing.caseId,reused:true,snapshotSize:Object.keys(existing.state.snapshot??{}).length,watchers:[...watchers.values()].filter(row=>!row.closed).map(row=>row.root)}
+  }
+  const statePath=watchStatePath(dataDir,root)
+  let state=readWatchStateFile(statePath)
+  const fresh=!state||typeof state!=='object'
+  if(fresh){
+   state={root,initialized:false,nextSeq:0,snapshot:{},events:[],lastRevision:{},createdAt:new Date().toISOString()}
+  }
+  state.root=root
+  state.events=Array.isArray(state.events)?state.events:[]
+  state.lastRevision=state.lastRevision??{}
+  let reconciled={counts:{new:0,changed:0,missing:0},emitted:[]}
+  if(!state.initialized){
+   state.snapshot=snapshotDirectory(root)
+   state.initialized=true
+  }else{
+   reconciled=reconcileWithDisk(state,root)
+  }
+  state.updatedAt=new Date().toISOString()
+  writeWatchStateFile(statePath,state)
+  const entry={root,caseId,state,statePath,pending:new Set(),timer:null,closed:false,debounceMs,watcher:null}
+  try{
+   entry.watcher=fsWatch(root,{recursive:true},(_eventType,filename)=>{
+    if(entry.closed||!filename)return
+    const name=String(filename).replace(/\\/g,'/')
+    if(name.endsWith('.tmp')||name.endsWith('.tmp-'+process.pid))return
+    entry.pending.add(name)
+    schedule(entry)
+   })
+   entry.watcher.on('error',()=>{/* watcher 错误不冒成功；事件随时停止由状态可查 */})
+  }catch(error){
+   try{
+    entry.watcher=fsWatch(root,(_eventType,filename)=>{
+     if(entry.closed||!filename)return
+     entry.pending.add(String(filename).replace(/\\/g,'/'))
+     schedule(entry)
+    })
+   }catch(inner){
+    entry.closed=true
+    throw Object.assign(fail('watch_unavailable','无法启动文件夹监视：'+(inner?.message??error?.message??'watch failed')),{status:503})
+   }
+  }
+  watchers.set(key,entry)
+  return {ok:true,root,caseId,reused:false,snapshotSize:Object.keys(state.snapshot).length,reconciled:reconciled.counts,events:reconciled.emitted,watchers:[...watchers.values()].filter(row=>!row.closed).map(row=>row.root)}
+ }
+ async function stop(rootPath){
+  const key=keyOf(rootPath)
+  const entry=watchers.get(key)
+  if(!entry)return {ok:true,root:normRootPath(rootPath),stopped:false}
+  entry.closed=true
+  if(entry.timer){clearTimeout(entry.timer);entry.timer=null}
+  entry.pending.clear()
+  try{entry.watcher?.close()}catch{/* already closed */}
+  entry.watcher=null
+  watchers.delete(key)
+  return {ok:true,root:entry.root,stopped:true}
+ }
+ async function stopAll(){
+  const roots=[...watchers.keys()]
+  for(const key of roots){const entry=watchers.get(key);if(!entry)continue;entry.closed=true;if(entry.timer){clearTimeout(entry.timer);entry.timer=null}try{entry.watcher?.close()}catch{/* closed */}watchers.delete(key)}
+  return {ok:true,stopped:roots.length,roots}
+ }
+ function loadStateFor(rootPath){
+  if(rootPath){
+   const entry=watchers.get(keyOf(rootPath))
+   if(entry)return {state:entry.state,root:entry.root,running:!entry.closed}
+   const file=watchStatePath(dataDir,rootPath)
+   const state=readWatchStateFile(file)
+   if(!state)return null
+   return {state,root:normRootPath(state.root??rootPath),running:false}
+  }
+  const states=[]
+  for(const entry of watchers.values())if(!entry.closed)states.push({state:entry.state,root:entry.root,running:true})
+  const seenKeys=new Set(states.map(row=>pathCmp(row.root)))
+  for(const file of allWatchStateFiles(dataDir)){
+   const state=readWatchStateFile(file)
+   if(!state||!state.root)continue
+   if(seenKeys.has(pathCmp(state.root)))continue
+   states.push({state,root:normRootPath(state.root),running:false})
+  }
+  return {states}
+ }
+ function events({root=undefined,since=0}={}){
+  const sinceNumber=Number.isFinite(Number(since))?Number(since):0
+  const loaded=loadStateFor(root)
+  const list=loaded?.states?loaded.states:(loaded?[loaded]:[])
+  const eventsOut=[]
+  let maxSeq=0
+  for(const {state} of list){
+   for(const event of state.events??[]){if(event.seq>maxSeq)maxSeq=event.seq;if(event.seq>sinceNumber)eventsOut.push(event)}
+  }
+  eventsOut.sort((a,b)=>a.seq-b.seq)
+  const unacked=eventsOut.filter(event=>!event.acked)
+  return {ok:true,revision:maxSeq,since:sinceNumber,events:eventsOut,unacked,watchers:[...watchers.values()].filter(row=>!row.closed).map(row=>({root:row.root,caseId:row.caseId}))}
+ }
+ function ack({root=undefined,items=[]}={}){
+  if(!Array.isArray(items))throw Object.assign(fail('watch_ack_invalid','ACK 须提供 items:[{fid,revision}]'),{status:400})
+  const loaded=loadStateFor(root)
+  const list=loaded?.states?loaded.states:(loaded?[loaded]:[])
+  const targets=new Map()
+  for(const [index,item] of items.entries()){
+   const fid=typeof item?.fid==='string'?item.fid:''
+   const revision=Number(item?.revision)
+   if(!fid||!Number.isInteger(revision)||revision<1)throw Object.assign(fail('watch_ack_invalid','ACK 项的 fid/revision 无效（第 '+(index+1)+' 项）'),{status:400})
+   targets.set(fid+'|'+revision,{fid,revision})
+  }
+  let acked=0
+  const stamp=new Date().toISOString()
+  for(const {state,root:stateRoot} of list){
+   let changed=false
+   for(const event of state.events??[]){
+    if(event.acked)continue
+    for(const target of targets.values()){
+     if(target.fid===event.fid&&event.revision<=target.revision){event.acked=true;event.ackedAt=stamp;acked+=1;changed=true;break}
+    }
+   }
+   if(changed){
+    state.updatedAt=stamp
+    writeWatchStateFile(watchStatePath(dataDir,stateRoot),state)
+   }
+  }
+  const after=events({root,since:0})
+  return {ok:true,acked,items:items.length,unacked:after.unacked.length,events:after.events}
+ }
+ async function close(){await stopAll()}
+ function isWatching(rootPath){const entry=watchers.get(keyOf(rootPath));return Boolean(entry&&!entry.closed)}
+ return {start,stop,stopAll,events,ack,close,isWatching}
 }

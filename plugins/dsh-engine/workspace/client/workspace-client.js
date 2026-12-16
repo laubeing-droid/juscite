@@ -2241,6 +2241,157 @@ import { Recording } from './voice/audio.ts'
           cpResult?.continueAvailable && h('button', { type: 'button', className: 'juscite-home-button', 'data-continue-read': '', onClick: () => void loadPage(activeItem, cpResult.checkpoint.nextPage) }, '继续读第 ' + cpResult.checkpoint.nextPage + ' 页'))),
       !activeItem && h('p', { className: 'juscite-home-muted' }, '选择一份材料打开页图阅读器；口令仅保留在本页会话内存，离开即清除，不写入本地存储。'))
   }
+  // ===== P12-W14：工作区根管理 / 重定位 / 监视对账 / 硬删资格 / 电子源扫描 =====
+  async function workspacePanelRequest(path, body) {
+    const response = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)('/v1/dsh/plugin-api/api/juscite-workspace' + path, body === undefined ? 'GET' : 'POST', body === undefined ? undefined : JSON.stringify(body))
+    const value = JSON.parse(response.body || '{}')
+    if (!response.ok || value.ok === false) {
+      const error = new Error(value.error || value.message || value.message || '操作未完成')
+      error.code = value.code || ''
+      error.references = value.references || null
+      error.partial = value.partial || null
+      throw error
+    }
+    return value
+  }
+  function WorkspaceRootsPanel() {
+    const [roots, setRoots] = useState(null), [activeId, setActiveId] = useState(''), [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false)
+    const [registerRoot, setRegisterRoot] = useState(''), [scanPath, setScanPath] = useState(''), [discovered, setDiscovered] = useState(null)
+    const [relocateTarget, setRelocateTarget] = useState(''), [relocateNew, setRelocateNew] = useState(''), [relocatePreview, setRelocatePreview] = useState(null), [relocateResult, setRelocateResult] = useState(null)
+    const [watchRoot, setWatchRoot] = useState(''), [watchEvents, setWatchEvents] = useState([]), [ackedItems, setAckedItems] = useState({})
+    const [resourceId, setResourceId] = useState(''), [hardDeleteCheck, setHardDeleteCheck] = useState(null), [deleteNotice, setDeleteNotice] = useState('')
+    const [scanCaseRoot, setScanCaseRoot] = useState(''), [scanSubpath, setScanSubpath] = useState(''), [scanResult, setScanResult] = useState(null)
+    const loadRoots = async (scan) => {
+      setBusy(true); setError('')
+      try {
+        const query = scan ? ('?scan=' + encodeURIComponent(scan)) : ''
+        const value = await workspacePanelRequest('/roots' + query)
+        setRoots(value); setActiveId(value.activeWorkspaceId || '')
+        if (scan) setDiscovered(value)
+      } catch (failure) { setError(failure.message) } finally { setBusy(false) }
+    }
+    useEffect(() => { void loadRoots('') }, [])
+    const run = async (operation, message) => {
+      setBusy(true); setError(''); setNotice(''); setDeleteNotice('')
+      try { const value = await operation(); if (message) setNotice(message); return value }
+      catch (failure) { setError(failure.message + (failure.partial ? '（PARTIAL：' + JSON.stringify(failure.partial) + '）' : '')); return null }
+      finally { setBusy(false) }
+    }
+    const button = (text, onClick, extra = {}) => h('button', { type: 'button', className: 'juscite-home-button', disabled: busy, onClick, ...extra }, text)
+    const field = (label, value, setValue, extra = {}) => h('label', { style: { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 } }, label,
+      h('input', { value, onChange: event => setValue(event.target.value), style: { font: 'inherit', padding: '6px 8px' }, ...extra }))
+    const registered = roots?.registered || []
+    const missing = roots?.missing || []
+    const discoveredRows = discovered?.discovered || roots?.discovered || []
+    const rowsOf = (title, rows, empty) => h('section', { 'aria-label': title, style: { marginTop: 10 } },
+      h('h3', null, title),
+      rows.length === 0 ? h('p', { className: 'juscite-home-muted' }, empty) : h('ul', null, rows.map((row, index) => h('li', { key: row.workspaceId + ':' + index, style: { marginBottom: 6 } },
+        h('strong', null, row.label || row.name || row.workspaceId), ' · ', h('code', null, row.workspaceId), ' · ', row.root || row.path,
+        row.status ? h('span', null, ' · ', row.status) : null,
+        row.workspaceId && h('span', null,
+          row.active ? h('span', null, '（当前）') : button('切换到此根', () => void run(async () => { await workspacePanelRequest('/roots/switch', { workspaceId: row.workspaceId }); await loadRoots('') }, '已切换活动工作区；线程与材料 ID 保留')),
+          ' ', button('重定位', () => { setRelocateTarget(row.workspaceId); setRelocateNew(''); setRelocatePreview(null); setRelocateResult(null) }),
+          row.active ? null : button('移除登记', () => void run(async () => { await workspacePanelRequest('/roots/remove', { workspaceId: row.workspaceId }); await loadRoots('') }, '已取消登记，未删除任何文件'))) ))))
+    return h('section', { className: 'juscite-home-card', 'aria-label': '工作区与电子源', 'data-workspace-roots': '' },
+      h('header', { className: 'juscite-home-row' }, h('h2', null, '工作区与电子源')),
+      h('p', { className: 'juscite-home-muted' }, '多文件夹工作区：登记根、扫描发现、切换、重定位、失联检测、文件夹监视对账、硬删资格与电子数据扫描登记。切换只改活动根与范围，不改线程/材料 ID；移除登记不删除文件。'),
+      error && h('p', { role: 'alert', className: 'juscite-home-error' }, error),
+      notice && h('p', { role: 'status', className: 'juscite-home-muted' }, notice),
+      h('div', { style: { display: 'grid', gap: 6, marginTop: 8 } },
+        field('登记工作区根（绝对目录）', registerRoot, setRegisterRoot, { placeholder: '本机目录路径', 'aria-label': '登记工作区根' }),
+        button('登记根', () => void run(async () => { await workspacePanelRequest('/roots/register', { root: registerRoot }); await loadRoots('') }, '已登记根（只写根注册表，0 数据库写入）')),
+        field('扫描用户选择的根 / 文件', scanPath, setScanPath, { placeholder: '本机目录或文件路径', 'aria-label': '扫描根路径' }),
+        button('扫描发现', () => void run(() => loadRoots(scanPath), '发现只读：点击才切换，未选择不改变当前案件/对话')),
+      ),
+      rowsOf('已登记', registered, '尚未登记任何工作区根'),
+      rowsOf('失联', missing, '无失联根'),
+      rowsOf('已发现', discoveredRows, '未发现工作区标记（workspace.json）'),
+      discovered?.warnings?.length > 0 && h('section', { 'aria-label': '扫描告警' }, h('h3', null, '扫描告警（不可读/根外链接）'),
+        h('ul', null, discovered.warnings.map((warning, index) => h('li', { key: index }, (warning.path || '') + '：' + (warning.message || warning.code || '不可读'))))),
+      discovered?.candidates?.length > 0 && h('section', { 'aria-label': '导入候选' }, h('h3', null, '可导入候选（.iwe 不自动当工作区）'),
+        h('ul', null, discovered.candidates.map((row, index) => h('li', { key: index }, row.path)))),
+
+      relocateTarget && h('section', { 'aria-label': '重定位对话框', style: { marginTop: 12 } }, h('h3', null, '重定位：' + relocateTarget),
+        field('新已存在目录', relocateNew, setRelocateNew, { placeholder: '新根绝对路径', 'aria-label': '重定位新目录' }),
+        h('div', { style: { display: 'flex', gap: 6, marginTop: 4 } },
+          button('预览匹配/歧义/丢失', () => void run(async () => {
+            const preview = await workspacePanelRequest('/roots/relocate', { workspaceId: relocateTarget, newRoot: relocateNew })
+            setRelocatePreview(preview); setRelocateResult(null)
+          }, '预览完成；确认前不改根绑定')),
+          relocatePreview && button('确认重定位提交', () => void run(async () => {
+            try {
+              const result = await workspacePanelRequest('/roots/relocate', { workspaceId: relocateTarget, newRoot: relocateNew, confirm: true })
+              setRelocateResult(result); await loadRoots('')
+            } catch (failure) {
+              setRelocateResult({ ok: false, partial: failure.partial, error: failure.message })
+            }
+          }, '已提交重定位')),
+          button('取消重定位', () => { setRelocateTarget(''); setRelocatePreview(null); setRelocateResult(null) })),
+        relocatePreview && h('div', { 'aria-label': '重定位预览结果' },
+          h('p', null, '精确匹配 ' + (relocatePreview.matches || []).length + ' · 同名歧义 ' + (relocatePreview.ambiguous || []).length + ' · 候选 ' + (relocatePreview.candidates || []).length + ' · 丢失 ' + (relocatePreview.missing || []).length),
+          (relocatePreview.ambiguous || []).length > 0 && h('p', { role: 'alert' }, '同名歧义不自动认：' + relocatePreview.ambiguous.map(row => row.basename + '（' + (row.candidates || []).join('、') + '）').join('；')),
+          (relocatePreview.missing || []).length > 0 && h('p', { role: 'alert' }, '丢失项不自动恢复：' + relocatePreview.missing.map(row => row.rel || row.path).join('、'))),
+        relocateResult && h('p', { role: relocateResult.ok === false ? 'alert' : 'status', className: relocateResult.ok === false ? 'juscite-home-error' : 'juscite-home-muted' },
+          relocateResult.ok === false ? ('重定位失败，已回滚原根/路径：' + relocateResult.error)
+            : ('重定位完成：更新案件 ' + relocateResult.updatedCases + ' · 文件 ' + relocateResult.updatedFiles + ' · ID/引用不变' + (relocateResult.partial ? ' · PARTIAL 可重试：' + JSON.stringify(relocateResult.partial) : ''))),
+
+      h('hr', null),
+      h('h3', null, '文件夹监视与 ACK 对账'),
+      field('已绑定根/案件目录', watchRoot, setWatchRoot, { placeholder: '监视目录绝对路径', 'aria-label': '监视目录' }),
+      h('div', { style: { display: 'flex', gap: 6, marginTop: 4 } },
+        button('启动监视（先对账）', () => void run(async () => { await workspacePanelRequest('/watch/start', { root: watchRoot }); await refreshEvents() }, '监视已启动：监听 add/change/unlink，2 秒防抖合并')),
+        button('停止监视', () => void run(async () => { await workspacePanelRequest('/watch/stop', { root: watchRoot }); setWatchEvents([]) }, '已停止；不再采旧根')),
+        button('刷新差异', () => void run(() => refreshEvents(), ''))),
+      watchEvents.length === 0 ? h('p', { className: 'juscite-home-muted' }, '暂无差异事件') : h('ul', { 'aria-label': '监视差异列表' }, watchEvents.map(event => h('li', { key: event.seq },
+        h('label', null, h('input', { type: 'checkbox', checked: !!ackedItems[event.fid + '|' + event.revision], disabled: event.acked,
+          onChange: () => setAckedItems(previous => ({ ...previous, [event.fid + '|' + event.revision]: !previous[event.fid + '|' + event.revision] })) }),
+          ' ' + event.change + ' · ' + event.path + ' · fid ' + event.fid + ' · revision ' + event.revision + (event.acked ? ' · 已确认' : ' · 未读') + (event.change === 'changed' ? ' · 旧 OCR/抽取任务已标 stale' : ''))))),
+      watchEvents.length > 0 && button('ACK 勾选项', () => void run(async () => {
+        const items = Object.entries(ackedItems).filter(([, checked]) => checked).map(([key]) => { const [fid, revision] = key.split('|'); return { fid, revision: Number(revision) } })
+        await workspacePanelRequest('/watch/ack', { root: watchRoot, items })
+        setAckedItems({}); await refreshEvents()
+      }, 'ACK 只确认勾选的 FID/revision；后到变化保持未读')),
+
+      h('hr', null),
+      h('h3', null, '硬删除资格'),
+      field('资源/材料 ID', resourceId, setResourceId, { placeholder: 'materialId 或资源 ID', 'aria-label': '硬删资源 ID' }),
+      h('div', { style: { display: 'flex', gap: 6, marginTop: 4 } },
+        button('检查六路引用', () => void run(async () => {
+          const result = await workspacePanelRequest('/resources/hard-delete/check', { resourceId })
+          setHardDeleteCheck(result)
+        }, '')),
+        hardDeleteCheck?.deletable && button('确认硬删', () => void run(async () => {
+          try { await workspacePanelRequest('/resources/hard-delete', { resourceId, confirm: true }); setDeleteNotice('已硬删除无引用临时材料'); setHardDeleteCheck(null) }
+          catch (failure) { setDeleteNotice(failure.message) }
+        }, '')),
+        button('移入回收（软删）', () => void run(async () => {
+          try { const value = await workspacePanelRequest('/resources/recycle', { resourceId }); setDeleteNotice('已移入回收，原字节保留' + ((value.references || []).length ? '（引用 ' + value.references.length + ' 处）' : '')) }
+          catch (failure) { setDeleteNotice(failure.message) }
+        }, ''))),
+      hardDeleteCheck && h('div', { 'aria-label': '硬删引用位置列表' },
+        h('p', { role: hardDeleteCheck.deletable ? 'status' : 'alert' }, hardDeleteCheck.deletable ? '无引用：可硬删（仅无引用 pending 临时材料）' : '存在引用：只可移入回收，列出使用位置'),
+        (hardDeleteCheck.references || []).map((ref, index) => h('button', { type: 'button', key: index, className: 'juscite-home-button', title: '使用位置', style: { marginRight: 6, marginBottom: 4 },
+          onClick: () => setNotice('使用位置：' + ref.owner + '/' + ref.table + '#' + ref.id) }, ref.owner + '/' + ref.table + '#' + ref.id))),
+      deleteNotice && h('p', { role: 'status', className: 'juscite-home-muted' }, deleteNotice),
+
+      h('hr', null),
+      h('h3', null, '电子数据目录扫描'),
+      field('案件根目录', scanCaseRoot, setScanCaseRoot, { placeholder: '案件根目录绝对路径', 'aria-label': '电子源案件根目录' }),
+      field('子目录（可选）', scanSubpath, setScanSubpath, { placeholder: '相对子目录', 'aria-label': '电子源子目录' }),
+      button('扫描并登记', () => void run(async () => { setScanResult(await workspacePanelRequest('/electronic/scan', { caseRoot: scanCaseRoot, subpath: scanSubpath })) }, '扫描只读：原件 bytes 不变')),
+      scanResult && h('section', { 'aria-label': '电子源扫描结果' },
+        h('p', null, '共 ' + scanResult.counts.total + ' · 已解析 ' + scanResult.counts.parsed + ' · 不支持 ' + scanResult.counts.unsupported + ' · 失败 ' + scanResult.counts.failed),
+        h('ul', null, (scanResult.sources || []).map(row =>
+          h('li', { key: row.path, style: { opacity: row.parse === 'unsupported' ? 0.55 : 1 } },
+            row.path + ' · ' + (row.format || '') + ' · ' + row.status + '/' + row.parse + (row.status === 'parsed' ? ' · ' + (row.rowCount ?? 0) + ' 行' : '') + (row.error ? ' · ' + row.error : ''))))))
+    )
+
+    async function refreshEvents() {
+      if (!watchRoot) return
+      const value = await workspacePanelRequest('/watch/events?since=0&root=' + encodeURIComponent(watchRoot))
+      setWatchEvents(value.events || [])
+    }
+  }
   const plugin = { name: 'juscite-workspace-client', inject: ['slots'], apply(host) {
     const slots=[]
     const ctx={effect:host.effect.bind(host),slots:{register:(decl,fn)=>{
@@ -2259,6 +2410,7 @@ import { Recording } from './voice/audio.ts'
     ctx.effect(() => { const style = document.createElement('style'); style.textContent = privacyCss+backupCss+homeCss+intakeCss; document.head.append(style); return () => style.remove() }, undefined, 'application')
     ctx.slots.register({ name: 'application.toolbar', id: 'juscite-privacy-control', scope: 'application', order: 0 }, props => h(PrivacyBadge, props))
     ctx.slots.register({name:'sidebar.pages',key:'workspace-electronic',id:'workspace-electronic',scope:'application',category:'materials',label:'电子数据',order:7},props=>h(ElectronicMaterialsPreview,props))
+    ctx.slots.register({name:'sidebar.pages',key:'workspace-roots',id:'workspace-roots',scope:'application',category:'materials',label:'工作区与电子源',order:9},props=>h(WorkspaceRootsPanel,props))
     ctx.slots.register({name:'sidebar.pages',key:'workspace-material-reader',id:'workspace-material-reader',scope:'application',category:'materials',label:'卷宗阅读',order:6},props=>h(MaterialReaderPanel,props))
     ctx.slots.register({ name: 'sidebar.pages', key: 'workspace-privacy', id: 'workspace-privacy', scope: 'application', category: 'materials', label: '本机隐私与脱敏', order: 5 }, props => h(PrivacyPage,props))
     ctx.slots.register({name:'sidebar.pages',key:'finance-sort',id:'finance-sort',scope:'application',category:'materials',label:'对账整理',order:7},props=>h(FinanceSortPage,props))
