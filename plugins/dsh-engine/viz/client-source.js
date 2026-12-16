@@ -6,6 +6,7 @@ import {case-ref} from './client/src/casegraph-host.tsx'
 import {SelfprintPanel} from './client/src/selfprint.tsx'
 import {SceneLibrary} from './client/src/scene-library.tsx'
 import { ChartDirectory } from './client/src/chart-directory.tsx'
+import { mountFactBoard } from './client/upstream/viz-fact-board.js'
   const h = React.createElement, { useEffect, useRef, useState } = React
   const types = { timeline: '时间线与期间图', relation_graph: '关系图', flowchart: '流程图' }
   const formats = { svg: '矢量图 SVG', html: '离线 HTML', drawio: '可编辑 draw.io', vsdx: '可编辑 Visio', mmd: 'Mermaid 源码', pptx: '可编辑 PowerPoint', trace: '来源索引' }
@@ -33,6 +34,7 @@ import { ChartDirectory } from './client/src/chart-directory.tsx'
       h(SceneLibrary,{key:'library-'+props?.activeThreadId,threadId:props?.activeThreadId,api}),
       h(RedrawSection,{key:'redraw-'+props?.activeThreadId,threadId:props?.activeThreadId,api}),
       h(ChartDirectory,{key:'charts-'+props?.activeThreadId,threadId:props?.activeThreadId,api}),
+      h(FactBoardSection,{key:'factboard-'+props?.activeThreadId,threadId:props?.activeThreadId,caseId}),
       h(AdvancedScripts,{key:props?.activeThreadId,threadId:props?.activeThreadId}),
       h(LegacyVizPage))
   }
@@ -174,6 +176,81 @@ import { ChartDirectory } from './client/src/chart-directory.tsx'
     ctx.effect(() => { const style = document.createElement('style'); style.textContent = css; document.head.append(style); return () => style.remove() }, undefined, 'application')
     ctx.slots.register({ name: 'sidebar.pages', key: 'case-visualization', id: 'case-visualization', scope: 'application', category: 'cases', label: '案件可视化', order: 60 }, props => h(VizPage,props))
   } }
+
+/* P13-W182 案件看板：列出工作区 viz-runs 里的看板运行，装进沙箱 iframe 打开；
+ * 页面里的导出经 viz-fact-board-save 消息交到这里按文件名分流（底稿写回 / 大事记 DOCX / 其余存回再下载）。 */
+function FactBoardSection({threadId,caseId}){
+  const [runs,setRuns]=useState([]),[selected,setSelected]=useState('')
+  const [busy,lock]=useState(false),[error,warn]=useState(''),[notice,setNotice]=useState('')
+  const host=useRef(null),board=useRef(null),meta=useRef(null)
+  useEffect(()=>{
+    let stop=false
+    if(threadId) api('factboard/runs?threadId='+encodeURIComponent(threadId)).then(v=>{if(!stop)setRuns(v.runs||[])}).catch(e=>{if(!stop)warn(e.message)})
+    return ()=>{stop=true;board.current?.destroy?.();board.current=null}
+  },[threadId])
+  const utf8=b64=>new TextDecoder().decode(Uint8Array.from(atob(b64),c=>c.charCodeAt(0)))
+  const download=(bytes,name)=>{
+    const url=URL.createObjectURL(new Blob([bytes])),link=document.createElement('a')
+    link.href=url;link.download=name;link.click()
+    setTimeout(()=>URL.revokeObjectURL(url),2000)
+  }
+  /* 大事记表 HTML → build_docx.js 渲染输入的行：丢弃只有一个单元格的线索标题行，取五格（序号不传）。 */
+  const chronicleRows=html=>{
+    const rows=[...new DOMParser().parseFromString(html,'text/html').querySelectorAll('tr')]
+      .map(tr=>[...tr.querySelectorAll('td')].map(td=>td.textContent.trim())).filter(cells=>cells.length===5)
+    return rows.map(([,date,item,content,note])=>({date,item,content,note_parts:note.split(/[；;]/).filter(Boolean)}))
+  }
+  async function save(filename,text,mime){
+    const m=meta.current;if(!m)return
+    try{
+      if(filename.endsWith('.base.json')){
+        const response=await (window.jusciteRuntimeRequest||window.dsGui.runtimeRequest)('/v1/dsh/plugin-api/api/juscite-viz/factboard/save','POST',JSON.stringify({threadId,runId:m.runId,name:filename,text,mime,baseMtime:m.baseMtime}))
+        const value=JSON.parse(response.body)
+        if(!response.ok||value.ok===false){ setNotice(response.status===409?'底稿已被重新生成，请重新加载后再导出':(value.message||'底稿写回未完成')); return }
+        meta.current={...m,baseMtime:value.baseMtime}; setNotice('裁决已写回底稿'); return
+      }
+      if(filename.endsWith('大事记表.doc')){
+        const rows=chronicleRows(text)
+        if(!rows.length||!caseId){ setNotice('大事记表导出失败'); return }
+        const doc=await (async()=>{ const response=await (window.jusciteRuntimeRequest||window.dsGui.runtimeRequest)('/v1/dsh/plugin-api/api/juscite-docs/chronicle-export','POST',JSON.stringify({caseId,rows})); const value=JSON.parse(response.body); if(!response.ok||value.ok===false)throw new Error(value.message||'大事记表出稿未完成'); return value })()
+        const name=m.title+'-大事记表.docx'
+        await api('factboard/save',{threadId,runId:m.runId,name,text:doc.contentBase64,mime:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',encoding:'base64'})
+        download(Uint8Array.from(atob(doc.contentBase64),c=>c.charCodeAt(0)),name); return
+      }
+      const name=filename.endsWith('事实经过.doc')?filename.slice(0,-'.doc'.length)+'.html':filename
+      await api('factboard/save',{threadId,runId:m.runId,name,text,mime:filename.endsWith('事实经过.doc')?'text/html':mime})
+      const data=await api('viz/artifact?encoding=base64&'+new URLSearchParams({threadId,runId:m.runId})+'&name='+encodeURIComponent(name))
+      download(Uint8Array.from(atob(data.contentBase64),c=>c.charCodeAt(0)),name)
+    }catch(e){ setNotice(e.message||'保存未完成') }
+  }
+  async function open(){
+    const row=runs.find(v=>v.runId===selected)
+    if(!row||!host.current)return
+    lock(true);warn('');setNotice('')
+    try{
+      const query=new URLSearchParams({threadId,runId:row.runId})
+      const html=await api('viz/artifact?encoding=base64&'+query+'&name='+encodeURIComponent(row.html))
+      if(row.base)await api('viz/artifact?encoding=base64&'+query+'&name='+encodeURIComponent(row.base))
+      meta.current={runId:row.runId,title:row.title,baseMtime:row.baseMtime}
+      board.current?.destroy?.()
+      board.current=mountFactBoard(host.current,{save})
+      board.current.load(utf8(html.contentBase64))
+    }catch(e){warn(e.message)}finally{lock(false)}
+  }
+  return h('section',{className:'jv-page'},
+    h('h2',null,'案件看板'),
+    h('p',{className:'jv-muted'},'还没有看板？在对话里让助手用「案件看板」整理材料。'),
+    !threadId&&h('p',null,'请先选择已绑定工作区的对话。'),
+    threadId&&h('div',{className:'jv-saved'},
+      h('label',{className:'jv-field'},'运行',
+        h('select',{value:selected,onChange:e=>setSelected(e.target.value),'aria-label':'案件看板运行'},
+          h('option',{value:''},'选择一次运行'),
+          runs.map(v=>h('option',{key:v.runId,value:v.runId},v.title+' · '+new Date(v.generated).toLocaleString())))),
+      h('button',{type:'button',disabled:busy||!selected,onClick:open},busy?'正在打开…':'打开看板')),
+    error&&h('p',{role:'alert',className:'jv-error'},error),
+    notice&&h('p',{role:'status',className:'jv-notice'},notice),
+    h('div',{ref:host,style:{height:'72vh',border:'1px solid var(--ds-border)',borderRadius:'8px'}}))
+}
 
 function AdvancedScripts({threadId}){
   const examples=[

@@ -1,6 +1,11 @@
 # -*- coding: utf-8 -*-
 """一条命令：拼底稿 → 检查 → 生成页面。
 
+来源：new-litigation-visualization 3.1.0（viz，AGPL-3.0-only）
+      plugins/viz-viz/skills/viz-fact-chronology-master/scripts/make.py 原件复制。
+Juscite 改动（P13-W182）：算式核对由浮点 eval 改为 ast 解析 + decimal.Decimal
+      十进制精确计算（新增本文件 main() 之前的 calc()），其余原样保留。
+
 用法：
     python scripts/make.py 工作目录
 
@@ -43,6 +48,35 @@ def locate(line, q):
     if k < 0 or s.find(nq, k + 1) >= 0:
         return None
     return line[idx[k]: idx[k + len(nq) - 1] + 1]
+
+
+def calc(expr):
+    """算式按十进制精确求值（Juscite P13-W182 改动，替代浮点 eval）：
+    只接受 + - * /、正负号与数字字面量；除数为 0 抛 ZeroDivisionError，
+    其它节点抛 ValueError。0.1+0.2 对 0.3 与按分（整数）核算一致。"""
+    import ast
+    from decimal import Decimal
+
+    def ev(node):
+        if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Sub, ast.Mult, ast.Div)):
+            a, b = ev(node.left), ev(node.right)
+            if isinstance(node.op, ast.Add):
+                return a + b
+            if isinstance(node.op, ast.Sub):
+                return a - b
+            if isinstance(node.op, ast.Mult):
+                return a * b
+            if b == 0:
+                raise ZeroDivisionError('除数为 0')
+            return a / b
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
+            v = ev(node.operand)
+            return -v if isinstance(node.op, ast.USub) else v
+        if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) and not isinstance(node.value, bool):
+            return Decimal(str(node.value))
+        raise ValueError(f'不支持的算式节点：{ast.dump(node)[:60]}')
+
+    return ev(ast.parse(expr, mode='eval').body)
 
 
 def main():
@@ -237,7 +271,7 @@ def main():
         if not re.fullmatch(r'[\d\s.+\-*/()%]+', expr or 'x'):
             errs.append(f'checks 第{i}条的算式只能有数字和 + - * / ( )：{c.get("expr")}'); continue
         try:
-            val = eval(expr.replace('%', '/100'), {'__builtins__': {}}, {})
+            val = float(calc(expr.replace('%', '/100')))
         except Exception:
             errs.append(f'checks 第{i}条的算式算不出来：{c.get("expr")}'); continue
         want = float(str(c.get('equals', '')).replace(',', '') or 'nan')

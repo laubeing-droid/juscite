@@ -1897,11 +1897,9 @@ function chronPlain(){ let n=0; return ['序号\t日期\t事项\t主要内容\t�
   const note=[e.conflict?'日期记载不一':'',e.amtConflict?'金额记载不一':'',e.recs.every(x=>dKind(x.d)==='statement')&&e.f.t!=='filing'?'仅当事人陈述':'',[...new Set(e.recs.map(x=>cite(x.d)))].join('、')].filter(Boolean).join('；');
   return [++n,e.undated?'时间未载明':dot4(e),nameMode(e.title),nameMode(cont),note].join('\t'); })))).join('\n'); }
 function copyNarr(){ const t=(S.nView||'table')==='table'?chronPlain():narrPlain(); try{ navigator.clipboard.writeText(t).then(()=>toast('已复制事实经过'),()=>toast('复制失败')); }catch(e){ toast('复制失败'); } }
-let _dl=null; (async()=>{ try{ if(window.claude&&claude.use) _dl=await claude.use('downloads'); }catch(e){ _dl=null; } })();
 async function saveFile(filename,data,mime){
   filename=filename.replace(/[\\/:*?"<>|]/g,'_');
-  if(_dl){ try{ await _dl.save({filename,data}); toast('已保存：'+filename); return true; }
-    catch(e){ const c=e&&e.code; if(c==='declined'){ toast('已取消保存'); return false; } if(c==='rate_limited'){ toast('已有一个保存确认未处理，请稍后再试'); return false; } } }
+  if(window.parent!==window){ const text=data instanceof Blob?await data.text():String(data); window.parent.postMessage({type:'viz-fact-board-save',filename,mime:mime||'',text},'*'); toast('已交给宿主保存：'+filename); return true; }
   try{ const a=document.createElement('a'); a.href=URL.createObjectURL(data instanceof Blob?data:new Blob([data],{type:mime})); a.download=filename; document.body.appendChild(a); a.click(); a.remove(); toast('已下载：'+filename); return true; }
   catch(e){ toast('下载失败'); return false; }
 }

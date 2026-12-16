@@ -13952,3 +13952,178 @@ section('P13-W07','研究作业管线：质量闸、阶段 trace、断点续跑�
     await rig.close()
   }
 })
+
+section('P13-W182','案件看板（V8：时间线、对照矩阵、事实经过、待审清单；八案由领域包）',async()=>{
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { join } = await import('node:path');
+  const { existsSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, statSync, utimesSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { execFile } = await import('node:child_process');
+  const { promisify } = await import('node:util');
+  const run = promisify(execFile);
+  const { launcher } = await import('../plugins/dsh-engine/viz/upstream/viz/python.js');
+  const { environment, skillRoot } = await import('../plugins/dsh-engine/viz/upstream/viz/env.js');
+  const tempRoot = mkdtempSync(join(tmpdir(), 'P13-W182-'));
+  const saved = new Map(['JUSCITE_SKILL_ROOTS','JUSCITE_OFFICE_PYTHON','JUSCITE_SKILL_PYTHON','viz_PYTHON'].map(key=>[key,process.env[key]]));
+  let workspace, owner = true;
+  const threadId = 'factboard182', runId = 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d';
+  const rig = await absorbRig({ prefix: 'viz182-', plugins: ['viz'], domain: 'viz', extra(req, res, url) {
+    const reply = value => { res.setHeader('content-type','application/json'); res.end(JSON.stringify(value)); return true };
+    if (url.pathname.endsWith('/access/authorize')) return reply({ ok: true, enabled: true, authenticated: true, localOwner: owner, principalId: 'synthetic' });
+    if (url.pathname === '/v1/threads/' + threadId) return reply({ id: threadId, workspace, turns: [] });
+    return false;
+  } });
+  const api = async (path, body) => rig.request(path, body, 'viz');
+  const snap = (root, skip) => { const out = new Map();
+    const walk = (dir, base) => { for (const row of readdirSync(dir, { withFileTypes: true })) {
+      const rel = base ? base + '/' + row.name : row.name;
+      if (skip && skip(rel)) continue;
+      const full = join(dir, row.name);
+      if (row.isDirectory()) walk(full, rel); else { const st = statSync(full); out.set(rel, st.size + ':' + Math.round(st.mtimeMs)); } } };
+    walk(root, ''); return out; };
+  const skillDir = join(rig.repo, 'packaging', 'assets-src', 'skills', 'viz-fact-chronology-master');
+  try {
+    const runDir = join(workspace = join(rig.root, '工作区'), 'viz-runs', runId);
+    // 材料目录在运行目录外（ingest.py 原件 os.walk 跳过工作目录内路径；viz_run 链路下材料入不了库的矛盾见回传卡点）
+    const materials = join(workspace, '材料');
+    mkdirSync(runDir, { recursive: true });
+    mkdirSync(materials, { recursive: true });
+    process.env.JUSCITE_SKILL_ROOTS = join(rig.repo, 'packaging', 'assets-src', 'skills');
+    process.env.JUSCITE_OFFICE_PYTHON = join(rig.repo, 'packaging', 'assets-src', 'office-runtime', 'python', 'python.exe');
+    rig.store.createThread({ id: threadId, title: 'synthetic', status: 'idle', mode: 'agent', workspace });
+    const scriptDir = join(skillRoot('viz-fact-chronology-master'), 'viz-fact-chronology-master', 'scripts');
+    const py = async (script, args) => { try {
+      return { ...await run(process.env.JUSCITE_OFFICE_PYTHON, ['-I','-B','-X','utf8','-c',launcher, join(scriptDir, script), ...args],
+        { cwd: runDir, env: environment(runDir), windowsHide: true, shell: false, maxBuffer: 4 << 20 }), status: 0 };
+    } catch (error) { return { stdout: String(error.stdout || ''), stderr: String(error.stderr || ''), status: error.code }; } };
+
+    // ── 随包 Python 真跑 ingest.py：退出码 0，产出 清单.json 与 原文/S01_*.txt ──
+    writeFileSync(join(materials, '01借条.txt'), ['借条','今借到张三人民币伍拾万元整（¥500,000.00）。','约定于2023年9月1日前归还。','借款人：李四','出借人：张三','2023年3月1日','','（空白）','见证人：王五','本借条一式两份。','','附：转账凭证见银行回单。'].join('\n'), 'utf8');
+    writeFileSync(join(materials, '02民事起诉状.txt'), ['民事起诉状','原告：张三','被告：李四','诉讼请求：判令被告偿还借款本金500,000元','事实与理由：2023年3月3日，原告通过银行转账向被告交付借款480,000元。','被告于2024年1月5日出具还款承诺，但未履行。','','此致','某某人民法院','具状人：张三','2024年2月1日','附：证据清单。'].join('\n'), 'utf8');
+    const ingested = await py('ingest.py', [materials, '.']);
+    assert.equal(ingested.status, 0, 'ingest.py 退出码 0：' + ingested.stderr.slice(-300));
+    assert.ok(existsSync(join(runDir, '清单.json')), '清单.json 已产出');
+    assert.ok(readdirSync(join(runDir, '原文')).some(name => /^S01_.*\.txt$/.test(name)), '原文/S01_*.txt 已产出');
+
+    // ── 合成 事实.json（3 事实、5 记载、1 主张、1 条对不上的 checks、1 条只写行号的引语）→ make.py ──
+    const facts = { id: 'synth-case', title: '合成借贷案', cause: '民间借贷纠纷', pack: 'lending',
+      parties: [{ name: '张三', role: '原告' }, { name: '李四', role: '被告' }],
+      materials: [
+        { id: 'M1', src: 'S01', name: '借条', kind: 'record', evno: '原证1' },
+        { id: 'M2', src: 'S02', name: '民事起诉状', kind: 'statement', evno: '原证2' }],
+      facts: [
+        { id: 'F01', t: 'agree', title: '李四出具借条', key: 1,
+          recs: [{ d: 'M1', ln: 6, raw: '2023年3月1日', s: '2023-03-01', p: 'day' }] },
+        { id: 'F02', t: 'pay', title: '张三交付借款',
+          recs: [{ d: 'M1', ln: 2, qx_ln: [6], raw: '2023年3月1日', s: '2023-03-01', p: 'day', amt: 500000 },
+                 { d: 'M2', ln: 5, raw: '2023年3月3日', s: '2023-03-03', p: 'day', amt: 480000 }] },
+        { id: 'F03', t: 'comm', title: '李四未按承诺还款',
+          recs: [{ d: 'M2', ln: 6, raw: '2024年1月5日', s: '2024-01-05', p: 'day' },
+                 { d: 'M2', ln: 4, loc: '诉讼请求', raw: '', s: '', p: 'none' }] }],
+      claims: [{ id: 'C1', text: '判令李四偿还借款本金500,000元', d: 'M2', ln: 4 }],
+      checks: [{ title: '本金合计', expr: '500000+480000', equals: '980001', d: 'M2', ln: 5 }],
+      relations: [['F01', 'F02', '出具借条 → 交付借款']],
+      threads: [{ id: 't1', title: '借款的成立与交付', facts: ['F01', 'F02', 'F03'] }],
+      inferences: {} };
+    writeFileSync(join(runDir, '事实.json'), JSON.stringify(facts), 'utf8');
+    const built = await py('make.py', ['.']);
+    assert.equal(built.status, 0, 'make.py 退出码 0：' + built.stderr.slice(-300));
+    const baseFile = join(runDir, '合成借贷案.base.json'), pageFile = join(runDir, '合成借贷案.案件看板.html');
+    assert.ok(existsSync(baseFile) && existsSync(pageFile), '产出 <标题>.base.json 与 <标题>.案件看板.html');
+    assert.equal(JSON.parse(readFileSync(baseFile, 'utf8')).schema, 'v8-base/1', '底稿 schema 为 v8-base/1');
+    assert.ok(readFileSync(pageFile, 'utf8').includes('v8-data'), '页面自包含（v8-data 数据槽）');
+
+    // ── 错误版事实.json：不生成页面并列出要改的条目 ──
+    const pageBefore = statSync(pageFile).size + ':' + Math.round(statSync(pageFile).mtimeMs);
+    const bad = JSON.parse(JSON.stringify(facts)); bad.checks[0].expr = '500000+abc';
+    writeFileSync(join(runDir, '事实.json'), JSON.stringify(bad), 'utf8');
+    const failed = await py('make.py', ['.']);
+    assert.equal(failed.status, 1, '有错误的那次退出码 1');
+    assert.ok(/算式只能有数字/.test(failed.stdout), 'stdout 列出要改的条目');
+    assert.ok(failed.stdout.includes('未生成页面'), '错误时不生成页面');
+    assert.equal(statSync(pageFile).size + ':' + Math.round(statSync(pageFile).mtimeMs), pageBefore, '页面文件未被错误运行改写');
+
+    // ── 律师裁决写回（底稿 JSON 写回该次运行目录且含 decisions）──
+    const baseData = JSON.parse(readFileSync(baseFile, 'utf8'));
+    baseData.decisions = [{ id: 'd1', fid: 'F02', rid: 'M2', at: 1700000000000 }];
+    baseData.changes = [{ id: 'c1', what: '采信 M2 的记载', at: 1700000000001 }];
+    const t0 = Math.round(statSync(baseFile).mtimeMs);
+    const saved1 = await api('/factboard/save', { threadId, runId, name: '合成借贷案.base.json', mime: 'application/json', baseMtime: t0, text: JSON.stringify(baseData) });
+    assert.equal(saved1.status, 200, '裁决写回 200：' + JSON.stringify(saved1.body));
+    assert.equal(saved1.body.ok, true);
+    assert.ok(saved1.body.bytes > 0 && saved1.body.baseMtime > 0, '回 {ok,name,bytes,baseMtime}');
+    const written = JSON.parse(readFileSync(baseFile, 'utf8'));
+    assert.deepEqual(written.decisions, baseData.decisions, '底稿写回该次运行目录且含 decisions');
+    assert.ok(!readdirSync(runDir).some(name => name.startsWith('.factboard-')), '无临时半成品残留');
+
+    // ── 重跑 make.py：decisions 与 changes 原样保留 ──
+    writeFileSync(join(runDir, '事实.json'), JSON.stringify(facts), 'utf8');
+    const rebuilt = await py('make.py', ['.']);
+    assert.equal(rebuilt.status, 0, '重跑 make.py 退出码 0');
+    const kept = JSON.parse(readFileSync(baseFile, 'utf8'));
+    assert.deepEqual(kept.decisions, baseData.decisions, '重跑后 decisions 原样保留');
+    assert.deepEqual(kept.changes, baseData.changes, '重跑后 changes 原样保留');
+
+    // ── 运行目录外没有任何写入（对比 make 前后：workspace 除本运行目录与技能目录零变化）──
+    const outerBefore = snap(workspace, rel => rel.startsWith('viz-runs/' + runId));
+    const skillBefore = snap(skillDir);
+    await py('make.py', ['.']);
+    const outerAfter = snap(workspace, rel => rel.startsWith('viz-runs/' + runId));
+    assert.deepEqual([...outerAfter], [...outerBefore], '运行目录外（工作区）零写入');
+    assert.deepEqual([...snap(skillDir)], [...skillBefore], '技能目录零写入');
+
+    // ── factboard/runs：枚举出该次运行 ──
+    const runs = await api('/factboard/runs?threadId=' + threadId);
+    assert.equal(runs.status, 200);
+    const row = runs.body.runs.find(item => item.runId === runId);
+    assert.ok(row, 'runs 列出该次运行');
+    assert.equal(row.title, '合成借贷案');
+    assert.equal(row.html, '合成借贷案.案件看板.html');
+    assert.equal(row.base, '合成借贷案.base.json');
+    assert.ok(Number.isFinite(row.baseMtime) && row.baseMtime > 0, 'baseMtime 为毫秒数');
+
+    // ── 底稿被重新生成后，旧裁决导出被拒（409），新底稿没有被覆盖 ──
+    utimesSync(baseFile, new Date(saved1.body.baseMtime + 5000), new Date(saved1.body.baseMtime + 5000));
+    const stale = await api('/factboard/save', { threadId, runId, name: '合成借贷案.base.json', mime: 'application/json', baseMtime: saved1.body.baseMtime, text: JSON.stringify({ schema: 'v8-base/1', stale: true }) });
+    assert.equal(stale.status, 409, '旧 baseMtime 导出被拒 409：' + JSON.stringify(stale.body));
+    assert.equal(stale.body.message, '底稿已被重新生成');
+    assert.ok(!JSON.parse(readFileSync(baseFile, 'utf8')).stale, '新底稿没有被旧裁决覆盖');
+
+    // ── 越界与校验：路径分隔符 / .. / 后缀白名单 / 坏 schema / 8MB / 404 ──
+    assert.equal((await api('/factboard/save', { threadId, runId, name: '子/目录.txt', text: 'x' })).status, 400, 'name 含路径分隔符回 400');
+    assert.equal((await api('/factboard/save', { threadId, runId, name: '../逃逸.txt', text: 'x' })).status, 400, 'name 含 .. 回 400');
+    assert.equal((await api('/factboard/save', { threadId, runId, name: '页面.exe', text: 'x' })).status, 400, '后缀不在白名单回 400');
+    assert.equal((await api('/factboard/save', { threadId, runId: 'ffffffff-ffff-4fff-8fff-ffffffffffff', name: 'x.txt', text: 'x' })).status, 404, 'runId 不在运行目录内回 404');
+    assert.equal((await api('/factboard/save', { threadId, runId, name: '坏.base.json', text: '{"schema":"wrong"}' })).status, 400, '底稿 schema 非 v8-base/1 回 400');
+    assert.equal((await api('/factboard/save', { threadId, runId, name: '大.txt', text: 'x'.repeat(8 * 1024 * 1024 + 1) })).status, 413, 'text 超过 8 MB 回 413');
+    assert.ok(!existsSync(join(runDir, '逃逸.txt')), '越界文件没有落盘');
+    assert.equal((await api('/factboard/runs?threadId=')).status, 403, '缺 threadId 拒绝');
+
+    // ── iframe 隔离（源码级）：sandbox 无 allow-same-origin ──
+    const board = readFileSync(join(rig.repo, 'plugins', 'dsh-engine', 'viz', 'client', 'upstream', 'viz-fact-board.js'), 'utf8');
+    assert.ok(board.includes("'allow-scripts allow-downloads allow-modals'"), 'sandbox 固定为 allow-scripts allow-downloads allow-modals');
+    assert.ok(!board.includes('allow-same-origin'), '不给 allow-same-origin');
+
+    // ── calc：0.1+0.2 对 0.3 对得上；2958941.00-2822040.66 对 136900.34 对得上 ──
+    const calcProbe = join(tempRoot, 'calc_probe.py');
+    writeFileSync(calcProbe, 'import sys\nsys.path.insert(0, r"' + scriptDir.split('\\').join('\\\\') + '")\nfrom make import calc\na = calc("0.1+0.2")\nb = calc("2958941.00-2822040.66")\nprint("DIFF %.10f %.10f" % (abs(float(a)-0.3), abs(float(b)-136900.34)))\n', 'utf8');
+    const calcOut = await run(process.env.JUSCITE_OFFICE_PYTHON, ['-I','-B','-X','utf8', calcProbe], { cwd: tempRoot, windowsHide: true, shell: false, maxBuffer: 1 << 20 });
+    const calcDiff = /DIFF ([\d.]+) ([\d.]+)/.exec(calcOut.stdout);
+    assert.equal(Number(calcDiff[1]), 0, '0.1+0.2 对 0.3 精确相等（Decimal，非浮点 eval）');
+    assert.equal(Number(calcDiff[2]), 0, '2958941.00-2822040.66 对 136900.34 精确相等');
+
+    // ── 页面 saveFile 已改为向宿主 postMessage（模板与源码一致；页签挂载与六种导出的端到端属构建后候选探针）──
+    for (const file of ['web/src/features.js', 'assets/template.html']) {
+      const text = readFileSync(join(skillDir, file), 'utf8');
+      assert.ok(text.includes("type:'viz-fact-board-save'"), file + ' saveFile 交宿主');
+      assert.ok(!text.includes('window.claude'), file + ' 无 window.claude 下载桥');
+    }
+
+    console.log('[P13-W182] ALL PASS ingest/make 产物+错误阻断、写回/409/400/404/413、runs 枚举、无越界写入、iframe 无同源、calc 十进制、saveFile 双载体');
+  } finally {
+    rmSync(tempRoot, { recursive: true, force: true });
+    for (const [key, value] of saved) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
+    await rig.close();
+  }
+})

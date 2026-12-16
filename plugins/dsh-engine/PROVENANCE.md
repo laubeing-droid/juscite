@@ -4388,3 +4388,7 @@ diligence 本地 20261206_克隆，Apache-2.0。续约分工六个文件原样�
 - runChronicleScript 默认 skillRoot 参数缺口（documentSkillRoot() 返回技能目录而非技能根，默认路径必 404）：P07-W03 桥的缺陷，本包以显式 skillRoot 绕开不越权修桥，具名留主审裁定。
 - A0489 文献 INH-17 三断言（月度法务工作报告.docx/报告明细.xlsx 成品、服务日口径分组、金额未知分母）：成品级桌面交付物，本轮 not_run（阶段报告聚合已按确定性口径落地；INH-17 成品挂集成验收）。
 - Electron/EXE 端到端与真实模型：not_run（合成材料+rig 隔离宿主，boot 链装载/禁用/再启用经 rig.reopen 验证）。
+
+## P13-W182 案件看板（V8：时间线、对照矩阵、事实经过、待审清单；八案由领域包）（2026-12-16）
+
+- new-litigation-visualization 3.1.0，viz，AGPL-3.0-only。本包取复制改：`packaging/assets-src/skills/viz-fact-chronology-master` 内四文件薄改（web/src/features.js 与 assets/template.html 的 saveFile 换为向宿主 postMessage（viz-fact-board-save）、scripts/make.py 算式核对 eval 改 ast+Decimal 十进制（新增 calc()，文件头注明来源与改动）、SKILL.md 运行命令改 viz_run 五处）；逐文件改动说明与原许可见该资产目录 SOURCE.md 与各文件头，原权利声明未改。viz 插件侧（client/upstream/viz-fact-board.js、viz/index.js factboard 两条路由、client-source.js 案件看板页签）为本仓独立实现，页面本体不重新打包进宿主脚本、原样装沙箱 iframe。

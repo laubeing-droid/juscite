@@ -53,10 +53,10 @@
  */
 
 import { createCaseGraphService } from './case-graph.js'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, delimiter, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -905,6 +905,54 @@ export function apply(ctx) {
   } }))
   const viz=registerNlv(ctx,{route,defineTool,chartDir:join(resolveArtifactsDir(),'chart-directory')})
   registerTimelineJobs(ctx,route,viz,join(resolveArtifactsDir(),'viz-timeline'))
+  /* P13-W182 案件看板：运行目录解析与 viz（run.js prepare）同走工作区 viz-runs/<runId>，不另写一套。 */
+  const factboardRunDir=(workspace,runId)=>{
+    if(typeof runId!=='string'||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(runId))throw vizError('未找到该次运行',404)
+    const dir=join(workspace,'viz-runs',runId)
+    if(!existsSync(dir))throw vizError('未找到该次运行',404)
+    return dir
+  }
+  route('factboard/runs',['GET','HEAD'],async request=>{
+    const input=Object.fromEntries(new URL(request.url).searchParams)
+    const {workspace}=await viz.scope(input.threadId,request)
+    const root=join(workspace,'viz-runs')
+    const runs=[]
+    if(existsSync(root)){
+      for(const row of await readdir(root,{withFileTypes:true})){
+        if(!row.isDirectory()||row.isSymbolicLink())continue
+        const dir=join(root,row.name)
+        let html
+        try{ html=(await readdir(dir)).find(name=>name.endsWith('.案件看板.html')) }catch{ continue }
+        if(!html)continue
+        const title=html.slice(0,-'.案件看板.html'.length), base=title+'.base.json'
+        const baseMtime=existsSync(join(dir,base))?Math.round((await stat(join(dir,base))).mtimeMs):0
+        runs.push({runId:row.name,title,html,base:baseMtime?base:'',baseMtime,generated:Math.round((await stat(join(dir,html))).mtimeMs)})
+      }
+    }
+    runs.sort((a,b)=>b.generated-a.generated)
+    return {ok:true,runs}
+  })
+  route('factboard/save',['POST'],async request=>{
+    const body=await request.json()
+    const {workspace}=await viz.scope(body.threadId,request)
+    const dir=factboardRunDir(workspace,body.runId)
+    if(typeof body.name!=='string'||/[\\/]/.test(body.name)||body.name.includes('..')||
+      !/\.(?:json|svg|png|csv|html|docx|txt)$/i.test(body.name))throw vizError('文件名无效',400)
+    if(typeof body.text!=='string'||Buffer.byteLength(body.text,'utf8')>8*1024*1024)throw vizError('内容超过 8 MB',413)
+    const target=join(dir,body.name)
+    if(body.name.toLowerCase().endsWith('.base.json')){
+      let parsed
+      try{ parsed=JSON.parse(body.text) }catch{ throw vizError('底稿必须是 JSON 文本',400) }
+      if(parsed?.schema!=='v8-base/1')throw vizError('底稿 schema 必须是 v8-base/1',400)
+      if(existsSync(target)&&Number(body.baseMtime)!==Math.round((await stat(target)).mtimeMs))
+        throw vizError('底稿已被重新生成',409)
+    }
+    const tmp=join(dir,'.factboard-'+randomUUID()+'.tmp')
+    await writeFile(tmp,body.text,'utf8')
+    try{ await rename(tmp,target) }
+    catch(error){ await rm(tmp,{force:true}); throw error }
+    return {ok:true,name:body.name,bytes:Buffer.byteLength(body.text,'utf8'),baseMtime:Math.round((await stat(target)).mtimeMs)}
+  })
   const graph=createCaseGraphService(join(resolveArtifactsDir(),'case-graphs'))
   async function graphRequest(action,input,requestHeaders,signal,threadId){
     const read=async path=>{
