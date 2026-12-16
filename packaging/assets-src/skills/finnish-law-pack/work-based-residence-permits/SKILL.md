@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "work-based-residence-permits"
 description: "Structure the work-based residence permit path in Finland under the Aliens Act (301/2004): permit type selection, application and annexes, scope and continuity of the right to work, extended permits, and responding to a negative decision."
 license: "MIT"

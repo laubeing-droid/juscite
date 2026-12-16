@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "tax-procedure-and-appeals"
 description: "Structure Finnish tax procedure and appeals under the Tax Procedure Act (1558/1995): responding to Tax Administration information requests, drafting claims for adjustment to the Board of Adjustment, appeals to administrative courts and the Supreme Administrative Court, and advance ruling applications."
 license: "MIT"

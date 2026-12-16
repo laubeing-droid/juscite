@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "practice-profile-setup"
 description: "Interview the user about their organization's legal practice conventions — house style, standard clauses, risk positions, applicable collective agreements — and produce a reusable practice-profile document that can be attached to future legal work."
 license: "MIT"

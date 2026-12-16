@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "real-property-transactions"
 description: "Prepare and review Finnish real property transactions under the Code of Real Estate (540/1995): mandatory formal requirements of the deed and preliminary agreement, title and encumbrance checks, post-closing registrations, defect types (quality, restriction, legal title) with remedies, and complaint drafting with deadlines."
 license: "MIT"

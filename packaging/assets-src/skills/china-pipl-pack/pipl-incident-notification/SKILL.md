@@ -1,4 +1,5 @@
 ---
+jurisdiction: "cn"
 name: "pipl-incident-notification"
 description: "Run the PIPL Article 57 incident tree for leakage, tampering, or loss of personal information, including the 'may occur' limb: take immediate remedial measures, decide whether notice to the personal-information protection department and to individuals is required, apply the Article 57 exception where measures can effectively avoid harm, and draft the department notice, the individual notice, and the internal record. Use for a leak, ransomware event, misdirected message, or lost device. The workflow drafts; a human decides and sends."
 license: "MIT"

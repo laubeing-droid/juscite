@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "ai-system-classification"
 description: "Classify an AI system under the EU AI Act (Regulation (EU) 2024/1689): prohibited practice, high-risk (Annex III or Annex I), limited-risk transparency obligations, or minimal risk, including the provider/deployer role and the Article 6(3) exception."
 license: "MIT"

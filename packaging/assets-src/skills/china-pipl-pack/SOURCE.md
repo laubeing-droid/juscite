@@ -26,3 +26,6 @@ workflows:
   - "pipl-individual-rights-requests"
   - "pipl-incident-notification"
 ```
+## P13-W45 改动登记（2026-12-17）
+
+- 全部成员 SKILL.md frontmatter 追加一行 jurisdiction: "cn"（U0106 管辖区标签；仅此一行，其余字节未动）。索引与使用边界见 ../jurisdiction-packs/README.md。

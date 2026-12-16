@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "ai-act-compliance"
 description: "Support EU AI Act (Regulation (EU) 2024/1689) compliance timing and risk assessment: phased application deadlines, maximum administrative fines under Article 99, the GPAI systemic-risk threshold, and the fundamental rights impact assessment (FRIA, Article 27)."
 license: "MIT"

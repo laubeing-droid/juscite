@@ -1,4 +1,5 @@
 ---
+jurisdiction: "de"
 name: "liquiditaetsvorschau-3-6-12-monate"
 description: "When Rollierende Liquiditätsvorschau 3/6/12 Monate mit Fortführungsprognose (Paragrafen 17. 19 InsO) in Insolvency and Restructuring Law is required: organises facts, norm, burden of proof, counter-arguments, and next step; produces a directly usable work product with check points, risks, and next step."
 license: "MIT"

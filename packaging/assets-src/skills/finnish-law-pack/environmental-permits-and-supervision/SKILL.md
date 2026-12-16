@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "environmental-permits-and-supervision"
 description: "Structure Finnish environmental permitting and supervision under the Environmental Protection Act (527/2014): assessing permit requirements, parallel procedures (water permit, EIA, Natura assessment), permit applications, objections and appeals, and responding to supervisory authority requests and administrative enforcement."
 license: "MIT"

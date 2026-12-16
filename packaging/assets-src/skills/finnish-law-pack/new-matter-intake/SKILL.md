@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "new-matter-intake"
 description: "Sequential intake of a new legal matter in Finland: inventory the materials, scan and report all deadlines first with their calculation bases, run a conflicts checklist, and produce an intake memo before any substantive analysis."
 license: "MIT"

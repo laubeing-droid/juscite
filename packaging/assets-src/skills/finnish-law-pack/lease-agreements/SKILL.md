@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "lease-agreements"
 description: "Draft and review Finnish residential and commercial lease agreements under the Act on Residential Leases (481/1995) and the Act on Commercial Leases (482/1995): lease terms, rent increases, deposits, maintenance allocation, termination, rescission, and eviction, with attention to the mandatory tenant protections in residential leases."
 license: "MIT"

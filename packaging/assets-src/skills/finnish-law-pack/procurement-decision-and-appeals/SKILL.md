@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "procurement-decision-and-appeals"
 description: "Handle the final phase of a Finnish public procurement under the Public Procurement Act (1397/2016): the procurement decision and its reasoning, standstill period, contract signature, procurement rectification, appeal to the Market Court, and the limits of contract changes during the term."
 license: "MIT"

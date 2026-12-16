@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "administrative-appeals"
 description: "Appeal a Finnish administrative decision: administrative review requests, appeals to the Administrative Court and the Supreme Administrative Court under the Administrative Judicial Procedure Act (808/2019), standing, strict deadlines, content requirements, and leave to appeal."
 license: "MIT"

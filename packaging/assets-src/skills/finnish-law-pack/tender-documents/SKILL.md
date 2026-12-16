@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "tender-documents"
 description: "Draft an invitation to tender or prepare a tender in a Finnish public procurement under the Public Procurement Act (1397/2016): suitability requirements, award criteria, handling and comparison of tenders, tender compliance, consortia, and trade secret markings."
 license: "MIT"

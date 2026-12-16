@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "procurement-planning"
 description: "Plan a Finnish public procurement under the Public Procurement Act (1397/2016): applicability, estimated value and thresholds, market consultation, choice of procedure including direct award grounds, and the notice and timetable in Hilma."
 license: "MIT"

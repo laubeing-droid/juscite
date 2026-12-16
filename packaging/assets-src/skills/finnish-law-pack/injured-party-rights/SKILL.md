@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "injured-party-rights"
 description: "Structure the rights and claims of the injured party (crime victim) in Finnish criminal proceedings: civil claims and damages, state compensation from the State Treasury, secondary right to prosecute, counsel and support person, and restraining orders."
 license: "MIT"

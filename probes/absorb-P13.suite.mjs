@@ -14127,3 +14127,298 @@ section('P13-W182','案件看板（V8：时间线、对照矩阵、事实经过�
     await rig.close();
   }
 })
+
+
+
+section('P13-W45', '本机技能/资产导入安装链：异步作业、装前预览、清单不变量、工作流包与共享可见性', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { pathToFileURL } = await import('node:url');
+  const { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, existsSync, readdirSync } = await import('node:fs');
+  const { join, dirname, resolve, delimiter } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const { randomUUID } = await import('node:crypto');
+  const { setTimeout: delay } = await import('node:timers/promises');
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  // 本段自管 env（absorb-rig 快照不含这些键），finally 全量恢复；全部落点隔离在
+  // box 下，绝不写真实 ~/.juscite 或仓库 assets 树。
+  const envKeys = ['JUSCITE_SKILLS_CUSTOM_ROOT', 'JUSCITE_SKILLS_TRASH_ROOT', 'JUSCITE_SKILLS_DIR', 'JUSCITE_SKILL_MARKET', 'JUSCITE_SKILL_TRASH', 'JUSCITE_USER_SKILL_ROOT', 'JUSCITE_SKILL_ROOTS', 'JUSCITE_SKILL_INJECTION'];
+  const savedEnv = new Map(envKeys.map((key) => [key, process.env[key]]));
+  const box = mkdtempSync(join(process.env.JUSCITE_PROBE_DATA_ROOT || join(repo, 'probes', 'out'), 'p13w45-'));
+  const skillsDir = join(box, 'skills'), marketDir = join(box, 'skill-market'), trashDir = join(box, 'skill-trash');
+  const userRoot = join(box, 'user-skills'), rootsDir = join(box, 'roots');
+  for (const dir of [skillsDir, marketDir, trashDir, userRoot, rootsDir]) mkdirSync(dir, { recursive: true });
+  Object.assign(process.env, {
+    JUSCITE_SKILLS_CUSTOM_ROOT: join(box, 'custom'),
+    JUSCITE_SKILLS_TRASH_ROOT: join(box, 'custom-trash'),
+    JUSCITE_SKILLS_DIR: skillsDir,
+    JUSCITE_SKILL_MARKET: marketDir,
+    JUSCITE_SKILL_TRASH: trashDir,
+    JUSCITE_USER_SKILL_ROOT: userRoot,
+    JUSCITE_SKILL_ROOTS: rootsDir + delimiter + skillsDir,
+    JUSCITE_SKILL_INJECTION: 'on',
+  });
+  const jobsRoot = join(box, '.install-jobs');
+  const rig = await absorbRig({ prefix: 'w45-', plugins: ['skills'], domain: 'skills', toolOwner: 'juscite.bridge.juscite-skills' });
+  // 合成夹具：A 合法技能（skill.json 中文显示名）、B 零宽字符名、T 控制字符标题、
+  // E 已装改行、pack D（2 成员，read:true 只读共享 + jurisdictions fi）、
+  // pack C 缺成员目录 / 未列成员 ZIP 两向。全部合成材料。
+  const skillJsonOf = (name, id, displayName) => ({
+    name: displayName ?? name, id, entry: 'SKILL.md', version: '1.0.0',
+    triggers: { commands: ['/' + id], promptPatterns: [], fileTypes: [] }, allowedTools: [], assets: [], priority: 0,
+  });
+  const skillMd = (name, description, body) => `---\nname: ${name}\ndescription: ${description}\n---\n\n${body}\n`;
+  const dirA = join(box, 'w45-alpha');
+  const dirB = join(box, 'w45-beta');
+  const dirT = join(box, 'w45-title');
+  const dirE = join(box, 'w45-gamma');
+  const packD = join(box, 'w45-delta-pack');
+  const packCDirMissing = join(box, 'w45-charlie-pack');
+  const packCDirExtra = join(box, 'w45-extra-pack');
+  const packCZip = join(box, 'w45-extra-pack.zip');
+  for (const dir of [dirA, dirB, dirT, dirE, packD, packCDirMissing, packCDirExtra]) mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dirA, 'skill.json'), JSON.stringify(skillJsonOf('w45-alpha', 'w45-alpha', 'w45-技能甲'), null, 2) + '\n', 'utf8');
+  writeFileSync(join(dirA, 'SKILL.md'), skillMd('w45-alpha', '合成技能甲（预览面）', 'W45-ALPHA-BODY 合成指令'), 'utf8');
+  writeFileSync(join(dirA, 'catalog.json'), JSON.stringify({ channel: 'public' }), 'utf8');
+  mkdirSync(join(dirA, 'references'), { recursive: true });
+  writeFileSync(join(dirA, 'references', 'note.md'), '引用备注', 'utf8');
+  writeFileSync(join(dirB, 'skill.json'), JSON.stringify(skillJsonOf('w45-beta', 'w45-beta', 'w45-\u200b-beta'), null, 2) + '\n', 'utf8');
+  writeFileSync(join(dirB, 'SKILL.md'), skillMd('w45-beta', '零宽字符名坏包', 'W45-BETA-BODY'), 'utf8');
+  writeFileSync(join(dirB, 'catalog.json'), JSON.stringify({ channel: 'public' }), 'utf8');
+  writeFileSync(join(dirT, 'manifest.json'), JSON.stringify({ title: '坏\u0007标题' }, null, 2) + '\n', 'utf8');
+  writeFileSync(join(dirT, 'SKILL.md'), skillMd('w45-title', '控制字符标题坏包', 'W45-TITLE-BODY'), 'utf8');
+  writeFileSync(join(dirE, 'skill.json'), JSON.stringify(skillJsonOf('w45-gamma', 'w45-gamma'), null, 2) + '\n', 'utf8');
+  writeFileSync(join(dirE, 'SKILL.md'), skillMd('w45-gamma', '已装技能改行面', 'W45-GAMMA-USER-LINE 原始行'), 'utf8');
+  writeFileSync(join(dirE, 'catalog.json'), JSON.stringify({ channel: 'public' }), 'utf8');
+  const memberMd = (name, display, description) => `---\nname: ${name}\ndescription: ${description}\nlicense: "MIT"\nmetadata:\n  version: "1.0.0"\n  author: "合成"\n  language: "zh"\n  mike-display-name: "${display}"\n  mike-type: "assistant"\n  mike-availability: "add-on"\n  practice: "合成领域"\n  jurisdictions: "fi"\n---\n\n${display}合成工作流指令。\n`;
+  const writeMember = (dir, id, display) => {
+    mkdirSync(join(dir, 'references'), { recursive: true });
+    writeFileSync(join(dir, 'SKILL.md'), memberMd(id, display, display + '（合成成员）'), 'utf8');
+    writeFileSync(join(dir, 'manifest.json'), JSON.stringify({ title: display, version: '1.0.0', availability: 'add-on' }, null, 2) + '\n', 'utf8');
+    writeFileSync(join(dir, 'references', '附件.md'), '合成附件', 'utf8');
+  };
+  writeMember(join(packD, 'w45-delta-one'), 'w45-delta-one', 'W45 Delta One');
+  writeMember(join(packD, 'w45-delta-two'), 'w45-delta-two', 'W45 Delta Two');
+  writeFileSync(join(packD, 'manifest.json'), JSON.stringify({
+    id: 'w45-delta', version: '1.0.0', members: ['w45-delta-one', 'w45-delta-two'],
+    required_connectors: [], jurisdictions: ['fi'], source: 'synthetic-w45',
+    visibility: { owner: 'read/edit', read: true, edit: false },
+  }, null, 2) + '\n', 'utf8');
+  writeMember(join(packCDirMissing, 'w45-charlie-one'), 'w45-charlie-one', 'W45 Charlie One');
+  writeFileSync(join(packCDirMissing, 'manifest.json'), JSON.stringify({ id: 'w45-charlie', version: '1.0.0', members: ['w45-charlie-one', 'w45-charlie-two'] }, null, 2) + '\n', 'utf8');
+  writeMember(join(packCDirExtra, 'w45-extra-one'), 'w45-extra-one', 'W45 Extra One');
+  writeMember(join(packCDirExtra, 'w45-extra-two'), 'w45-extra-two', 'W45 Extra Two');
+  writeMember(join(packCDirExtra, 'w45-extra-ghost'), 'w45-extra-ghost', 'W45 Extra Ghost');
+  writeFileSync(join(packCDirExtra, 'manifest.json'), JSON.stringify({ id: 'w45-extra', version: '1.0.0', members: ['w45-extra-one', 'w45-extra-two'] }, null, 2) + '\n', 'utf8');
+  // ZIP 包字节：走现 zipWrite.mjs store-only 写出器（单一真源，不自造 ZIP 编码）
+  const { writeZipEntries } = await import(pathToFileURL(join(repo, 'plugins', 'dsh-engine', 'skills', 'zipWrite.mjs')).href);
+  const zipFiles = [];
+  const walk = (dir, rel) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const childRel = rel ? rel + '/' + entry.name : entry.name;
+      if (entry.isDirectory()) walk(join(dir, entry.name), childRel);
+      else zipFiles.push({ relative: 'w45-extra-pack/' + childRel, data: readFileSync(join(dir, entry.name)) });
+    }
+  };
+  walk(packCDirExtra, '');
+  writeFileSync(packCZip, writeZipEntries(zipFiles));
+
+  try {
+    const jobFile = (jobId) => JSON.parse(readFileSync(join(jobsRoot, jobId + '.json'), 'utf8'));
+    const until = async (check, note) => {
+      for (let i = 0; i < 400; i++) {
+        const value = await check();
+        if (value) return value;
+        await delay(25);
+      }
+      assert.fail('等待超时: ' + note);
+    };
+    const skillsApi = async (path, body) => rig.request(path, body, 'skills');
+    const catalogApi = async (path, body) => rig.request(path, body, 'skills-catalog');
+
+    // ── 期望1（A0917/C097）：A 预览不装不落记录；start 立即回 jobId；五阶段真实可见；installed 与发现一致 ──
+    const previewA = await skillsApi('/preview', { path: dirA });
+    assert.equal(previewA.status, 200, JSON.stringify(previewA.body));
+    assert.equal(previewA.body.name, 'w45-alpha');
+    assert.equal(previewA.body.version, 1, '预览版本沿 inspect 面 frontmatter 数字口径');
+    assert.ok(previewA.body.fileCount >= 3 && Array.isArray(previewA.body.files), '预览带名称/版本/文件数/清单');
+    assert.equal(previewA.body.channelDeclared, true, '渠道声明如实报告');
+    assert.equal(existsSync(join(userRoot, 'w45-alpha')), false, '预览不安装不落位');
+    assert.ok(!existsSync(jobsRoot) || readdirSync(jobsRoot).length === 0, '预览不产生安装记录');
+    const startedA = await skillsApi('/install-jobs/start', { sourcePath: dirA });
+    assert.equal(startedA.status, 200, JSON.stringify(startedA.body));
+    const jobIdA = startedA.body.jobId;
+    assert.ok(/^[0-9a-f-]{36}$/.test(jobIdA), 'start 立即回 jobId');
+    assert.equal(startedA.body.status, 'queued', '启动即 queued');
+    const jobA = await until(async () => {
+      try { return jobFile(jobIdA).status === 'completed' ? jobFile(jobIdA) : null; } catch { return null; }
+    }, 'A 安装作业到 completed');
+    for (const stage of ['staging', 'validating', 'replacing', 'refreshing', 'completed']) {
+      assert.ok(jobA.stages.includes(stage), '阶段真实走过: ' + stage + ' 实测=' + JSON.stringify(jobA.stages));
+    }
+    assert.equal(jobA.installed.skillName, 'w45-alpha', 'installed 真实结果');
+    const listAfterA = await catalogApi('/list');
+    assert.ok(listAfterA.body.skills.some((skill) => skill.id === 'w45-alpha'), 'installed 结果与 catalog 发现一致');
+
+    // ── 期望2（A0700/C097）：B 零宽名具名拒（预览+安装两路）、坏 slug 具名拒、控制字符标题 400 具名报字段 ──
+    const previewB = await skillsApi('/preview', { path: dirB });
+    assert.equal(previewB.status, 400, JSON.stringify(previewB.body));
+    assert.ok(JSON.stringify(previewB.body).includes('manifest_name_invisible_unicode'), 'B 具名拒 manifest_name_invisible_unicode');
+    const startB = await skillsApi('/install-jobs/start', { sourcePath: dirB });
+    assert.equal(startB.status, 200, 'B 作业可启动（失败进作业簿）');
+    const jobB = await until(async () => {
+      try { return jobFile(startB.body.jobId).status === 'failed' ? jobFile(startB.body.jobId) : null; } catch { return null; }
+    }, 'B 作业到 failed');
+    assert.ok(String(jobB.error).includes('manifest_name_invisible_unicode'), 'B 作业 failed 具名保旧包：' + jobB.error);
+    assert.equal(existsSync(join(userRoot, 'w45-beta')), false, 'B 不落位');
+    const badSlugDir = join(box, 'W45-Bad_Slug');
+    mkdirSync(badSlugDir, { recursive: true });
+    writeFileSync(join(badSlugDir, 'catalog.json'), JSON.stringify({ channel: 'public' }), 'utf8');
+    writeFileSync(join(badSlugDir, 'SKILL.md'), skillMd('w45-badslug', '坏 slug 目录', 'X'), 'utf8');
+    const previewBadSlug = await skillsApi('/preview', { path: badSlugDir });
+    assert.equal(previewBadSlug.status, 400, JSON.stringify(previewBadSlug.body));
+    assert.ok(JSON.stringify(previewBadSlug.body).includes('manifest_bad_slug'), '坏 slug 具名拒 manifest_bad_slug');
+    const previewT = await skillsApi('/preview', { path: dirT });
+    assert.equal(previewT.status, 400, JSON.stringify(previewT.body));
+    assert.equal(previewT.body.error, 'skill_title_control_char', '控制字符标题具名错误');
+    assert.equal(previewT.body.field, 'name', '具名报字段 name');
+
+    // ── 期望3（U0107/U0109）：C 缺成员/未列成员（ZIP）具名拒且不落位不留半包 ──
+    const previewCMissing = await skillsApi('/assets/import', { sourcePath: packCDirMissing });
+    assert.equal(previewCMissing.status, 400, JSON.stringify(previewCMissing.body));
+    assert.ok(JSON.stringify(previewCMissing.body).includes('pack_missing_member'), 'manifest 列名实缺具名拒 pack_missing_member');
+    const importCZip = await skillsApi('/assets/import', { sourcePath: packCZip, confirm: true });
+    assert.equal(importCZip.status, 400, JSON.stringify(importCZip.body));
+    assert.ok(JSON.stringify(importCZip.body).includes('pack_extra_member'), 'ZIP 内 manifest 未列成员具名拒 pack_extra_member');
+    assert.equal(existsSync(join(skillsDir, 'w45-extra-one')), false, 'C 不落位');
+    assert.equal(existsSync(join(skillsDir, 'w45-extra-two')), false, 'C 不留半包');
+
+    // ── 期望4（U0109）：D 预览不 confirm 不落位；confirm 装成（嵌套附件保留）；同路径并发 start 同 jobId ──
+    const previewD = await skillsApi('/assets/import', { sourcePath: packD });
+    assert.equal(previewD.status, 200, JSON.stringify(previewD.body));
+    assert.equal(previewD.body.preview, true, '装前预览不落位');
+    assert.deepEqual(previewD.body.members.map((m) => m.assetId), ['w45-delta-one', 'w45-delta-two'], '成员按 manifest 顺序（不排序偏好重排）');
+    assert.deepEqual(previewD.body.versions, ['1.0.0'], '版本预览');
+    assert.deepEqual(previewD.body.connectorRequirements, [], '连接器需求预览');
+    assert.deepEqual(previewD.body.jurisdictions, ['fi'], 'jurisdiction 预览');
+    assert.equal(existsSync(join(skillsDir, 'w45-delta-one')), false, '不 confirm 不落位');
+    const importD = await skillsApi('/assets/import', { sourcePath: packD, confirm: true });
+    assert.equal(importD.status, 200, JSON.stringify(importD.body));
+    assert.deepEqual(importD.body.members, ['w45-delta-one', 'w45-delta-two']);
+    assert.ok(existsSync(join(skillsDir, 'w45-delta-one', 'references', '附件.md')), '成员整树落位（U0107 嵌套附件保留）');
+    const [retryD1, retryD2] = await Promise.all([
+      skillsApi('/install-jobs/start', { sourcePath: dirA, overwrite: true }),
+      skillsApi('/install-jobs/start', { sourcePath: dirA, overwrite: true }),
+    ]);
+    assert.equal(retryD1.status, 200, JSON.stringify(retryD1.body));
+    assert.equal(retryD2.status, 200, JSON.stringify(retryD2.body));
+    assert.equal(retryD1.body.jobId, retryD2.body.jobId, '同路径在途重复 start 同一 jobId 不并发第二装');
+    await until(async () => {
+      try { return jobFile(retryD1.body.jobId).status === 'completed' ? true : null; } catch { return null; }
+    }, 'A 覆盖重装完成');
+
+    // ── 期望5（U0026）：E 不带 overwrite 拒（提示 overwrite）；带 overwrite 旧包进回收站可恢复；用户行不被播种覆盖 ──
+    const firstE = await skillsApi('/install', { path: dirE });
+    assert.equal(firstE.status, 200, JSON.stringify(firstE.body));
+    const installedE = join(skillsDir, 'w45-gamma');
+    assert.ok(existsSync(installedE), 'E 已装');
+    const reE = await skillsApi('/install', { path: dirE });
+    assert.equal(reE.status, 400, JSON.stringify(reE.body));
+    assert.ok(JSON.stringify(reE.body).includes('overwrite'), '不带 overwrite 具名提示 overwrite');
+    writeFileSync(join(installedE, 'SKILL.md'), skillMd('w45-gamma', '已装技能改行面', 'W45-GAMMA-USER-LINE 用户改过的行'), 'utf8');
+    const overwriteE = await skillsApi('/install', { path: dirE, overwrite: true });
+    assert.equal(overwriteE.status, 200, JSON.stringify(overwriteE.body));
+    const trashList = await skillsApi('/trash');
+    const trashOld = trashList.body.trash.find((entry) => entry.name === 'w45-gamma');
+    assert.ok(trashOld, '旧包进回收站');
+    const uninstallFresh = await skillsApi('/uninstall', { name: 'w45-gamma' });
+    assert.equal(uninstallFresh.status, 200, '腾位以便恢复旧包');
+    const restoredE = await skillsApi('/restore', { token: trashOld.token });
+    assert.equal(restoredE.status, 200, JSON.stringify(restoredE.body));
+    assert.ok(readFileSync(join(installedE, 'SKILL.md'), 'utf8').includes('用户改过的行'), '旧包（用户改行版）可恢复');
+    await catalogApi('/refresh', {});
+    const listAfterE = await catalogApi('/list');
+    assert.ok(listAfterE.body.skills.some((skill) => skill.id === 'w45-gamma'), 'refresh 后 E 在册');
+    assert.ok(readFileSync(join(installedE, 'SKILL.md'), 'utf8').includes('用户改过的行'), '用户修改行不被播种覆盖（播种只在缺件时发生）');
+
+    // ── 期望6（K0451）：fi 只读共享资产：可执行、另存 -copy、改原文具名拒、徽标 fi ──
+    const importedList = await skillsApi('/assets/list', {});
+    assert.equal(importedList.status, 200, JSON.stringify(importedList.body));
+    const deltaOne = importedList.body.assets.find((row) => row.assetId === 'w45-delta-one');
+    assert.ok(deltaOne, '资产区列出已导入包成员');
+    assert.equal(deltaOne.read, true, 'read=只读共享字段在列');
+    assert.equal(deltaOne.owner, 'read/edit', 'owner 字段在列');
+    assert.deepEqual(deltaOne.jurisdictions, ['fi'], 'jurisdiction 徽标显示 fi');
+    const prepared = await skillsApi('/assets/prepare-role-turn', { assetId: 'w45-delta-one', jurisdiction: 'fi' });
+    assert.equal(prepared.status, 200, JSON.stringify(prepared.body));
+    assert.equal(prepared.body.status, 'prepared', '只读共享可执行');
+    const editOriginal = await skillsApi('/assets/update', { assetId: 'w45-delta-one', body: '越权改原文', expectedRevision: deltaOne.revision });
+    assert.equal(editOriginal.status, 403, JSON.stringify(editOriginal.body));
+    assert.ok(JSON.stringify(editOriginal.body).includes('asset_read_only'), '直接改原资产被 read=只读具名拒绝');
+    const originalBytes = readFileSync(join(skillsDir, 'w45-delta-one', 'SKILL.md'), 'utf8');
+    const copyOne = await skillsApi('/assets/copy', { assetId: 'w45-delta-one' });
+    assert.equal(copyOne.status, 200, JSON.stringify(copyOne.body));
+    assert.equal(copyOne.body.assetId, 'w45-delta-one-copy', '副本 = -copy 后缀');
+    assert.ok(existsSync(join(skillsDir, 'w45-delta-one-copy')), '副本落位');
+    assert.equal(readFileSync(join(skillsDir, 'w45-delta-one', 'SKILL.md'), 'utf8'), originalBytes, '原资产一个字节未改');
+    assert.ok(readFileSync(join(skillsDir, 'w45-delta-one-copy', 'SKILL.md'), 'utf8').includes('name: w45-delta-one-copy'), '副本 frontmatter 改号');
+    const copyRun = await skillsApi('/assets/prepare-role-turn', { assetId: 'w45-delta-one-copy' });
+    assert.equal(copyRun.status, 200, JSON.stringify(copyRun.body));
+    const copyEdit = await skillsApi('/assets/update', { assetId: 'w45-delta-one-copy', body: '副本可编辑', expectedRevision: 1 });
+    assert.equal(copyEdit.status, 200, JSON.stringify(copyEdit.body));
+
+    // ── 期望7（A0917）：重启后非终态 job 标 interrupted、已装目录原样、可重试 ──
+    const fakeJobId = randomUUID();
+    writeFileSync(join(jobsRoot, fakeJobId + '.json'), JSON.stringify({
+      jobId: fakeJobId, sourcePath: dirA, overwrite: false, status: 'validating', error: null, installed: null,
+      stages: ['staging', 'validating'], startedAt: '2026-12-17T00:00:00.000Z', updatedAt: '2026-12-17T00:00:00.000Z',
+    }) + '\n', 'utf8');
+    const gammaBeforeReboot = readFileSync(join(installedE, 'SKILL.md'), 'utf8');
+    await rig.reopen();
+    const jobsAfterReboot = await skillsApi('/install-jobs/status', {});
+    assert.equal(jobsAfterReboot.status, 200, JSON.stringify(jobsAfterReboot.body));
+    const rebooted = jobsAfterReboot.body.jobs.find((job) => job.jobId === fakeJobId);
+    assert.ok(rebooted, '重启后作业簿可读');
+    assert.equal(rebooted.status, 'interrupted', '非终态 job 改标 interrupted');
+    assert.equal(readFileSync(join(installedE, 'SKILL.md'), 'utf8'), gammaBeforeReboot, '已装目录原样（不回滚不假装成功）');
+    const retryAfterReboot = await skillsApi('/install-jobs/start', { sourcePath: dirA });
+    assert.equal(retryAfterReboot.status, 200, '中断作业可重试（同源再 start）');
+
+    // ── 期望8（U0026）：壳选件通道三件套在位，形状=只回 {canceled,path}、取消无副作用 ──
+    const ipcSource = readFileSync(join(repo, 'shell-source', 'src', 'main', 'ipc.ts'), 'utf8');
+    assert.ok(ipcSource.includes("put('skills:pick-install-source'"), '壳 main 通道在位');
+    assert.ok(/put\('skills:pick-install-source'[\s\S]{0,500}showOpenDialog[\s\S]{0,500}\{ canceled: true, path: null \}[\s\S]{0,300}\{ canceled: false, path: result\.filePaths\[0\]/.test(ipcSource), '通道只回传路径/取消态，无安装业务');
+    const channelsSource = readFileSync(join(repo, 'shell-source', 'src', 'shared', 'channels.ts'), 'utf8');
+    assert.ok(channelsSource.includes("'skills:pick-install-source'"), '白名单登记');
+    const preloadSource = readFileSync(join(repo, 'shell-source', 'src', 'preload', 'index.ts'), 'utf8');
+    assert.ok(preloadSource.includes("invoke('skills:pick-install-source')"), 'preload 只透传（不塞业务）');
+    const clientSource = readFileSync(join(repo, 'plugins', 'dsh-engine', 'skills', 'client-source.js'), 'utf8');
+    assert.ok(clientSource.includes('pickSkillInstallSource') && clientSource.includes('install-jobs/start') && clientSource.includes('assets/copy'), '面板接线：选件/作业轮询/另存副本');
+
+    // ── 期望9（负向 A1093，业主已砍）：学习迭代零复活 ──
+    const skillsPluginDir = join(repo, 'plugins', 'dsh-engine', 'skills');
+    for (const name of ['learning-iteration.js', 'memory-policy.js', 'atomic-write.js']) {
+      assert.equal(existsSync(join(skillsPluginDir, name)), false, '无移植件 ' + name);
+    }
+    const indexSource = readFileSync(join(skillsPluginDir, 'index.js'), 'utf8');
+    const assetsSource = readFileSync(join(skillsPluginDir, 'assets.js'), 'utf8');
+    assert.equal(/learning-iteration|memory-policy|atomic-write/.test(indexSource + assetsSource), false, '无学习迭代移植痕迹');
+    assert.equal(/['"`]\/learning\//.test(indexSource), false, '无 /learning/* 路由');
+    assert.equal(clientSource.includes('学习迭代'), false, '技能页无学习迭代区');
+
+    // ── 期望10（U0106）：六管辖区包 jurisdiction frontmatter 在册（fi/de/eu/eu/cn/intl）+ 索引 README ──
+    const assetsSkills = join(repo, 'packaging', 'assets-src', 'skills');
+    for (const [pack, code] of [['finnish-law-pack', 'fi'], ['german-liquidity-planning-pack', 'de'], ['eu-ai-governance-pack', 'eu'], ['eu-gdpr-pack', 'eu'], ['china-pipl-pack', 'cn'], ['legal-verification-pack', 'intl']]) {
+      const sample = readdirSync(join(assetsSkills, pack)).filter((name) => existsSync(join(assetsSkills, pack, name, 'SKILL.md')))[0];
+      const frontmatter = readFileSync(join(assetsSkills, pack, sample, 'SKILL.md'), 'utf8').slice(0, 200);
+      assert.ok(frontmatter.includes('jurisdiction: "' + code + '"'), pack + ' 成员 frontmatter 带 jurisdiction ' + code);
+    }
+    assert.ok(existsSync(join(assetsSkills, 'jurisdiction-packs', 'README.md')), 'jurisdiction-packs README 在册');
+
+    console.log('[P13-W45] ALL PASS 预览不装/五阶段作业簿/中断标定、不变量三拒+控制字符标题、pack 缺/多成员与预览确认、只读共享 -copy 与徽标、重启 interrupted、壳选件三件套、学习迭代零复活、六管辖区包标签');
+  } finally {
+    rmSync(box, { recursive: true, force: true });
+    for (const [key, value] of savedEnv) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
+    await rig.close();
+  }
+})

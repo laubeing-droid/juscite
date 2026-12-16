@@ -1,4 +1,5 @@
 ---
+jurisdiction: "cn"
 name: "pipl-cross-border-triage"
 description: "Select the lawful outbound path for personal information leaving the PRC under PIPL Articles 38-40 and the Provisions on Promoting and Regulating Cross-border Data Flows (CAC Order No. 16, 2024): classify the processor and the data, apply the Article 5 exemptions and FTZ negative-list route, then route to security assessment, standard contract or certification, or no three-mechanism filing. Use when a vendor, HQ, cloud region, or HR system will receive PRC personal information abroad. The workflow drafts; a human files and signs."
 license: "MIT"

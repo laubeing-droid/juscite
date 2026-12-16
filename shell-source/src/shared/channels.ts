@@ -160,7 +160,11 @@ export const INVOKE_CHANNELS = [
   // 留存在主进程 userData，Key 原文不回 renderer/不写日志）。两通道白名单
   // 追加，CHANNEL_COUNTS +2。
   'balance:get',
-  'balance:refresh'
+  'balance:refresh',
+  // P13-W45（U0026）：技能/工作流包本机导入的原生选件通道——main 进程
+  // showOpenDialog（目录或 zip）只回传本机路径，不做安装业务。白名单追加，
+  // CHANNEL_COUNTS +1。
+  'skills:pick-install-source'
 ] as const;
 
 export type InvokeChannel = (typeof INVOKE_CHANNELS)[number];

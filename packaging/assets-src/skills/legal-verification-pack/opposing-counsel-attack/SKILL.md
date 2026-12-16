@@ -1,4 +1,5 @@
 ---
+jurisdiction: "intl"
 name: "opposing-counsel-attack"
 description: "Single-pass opposing-counsel attack on a legal argument - takes on the role of experienced counsel for the other side who has been handed your submission and told to find every way to beat it. Produces a six-section result: core theory of attack, a reconstructed argument stripped of rhetoric, primary lines of attack including procedural angles (burden of proof, time limits, admissibility, appeal requirements), the view of a sceptical judge, surgical strikes for oral argument, and what the submission is trying to hide. The cheap, single-pass rung of the verification gradient, below the full adversarial debate. Use for sparring a draft submission, hearing preparation, assessing a submission received from the other side, or as a first-pass filter before deciding whether the matter deserves the full debate."
 license: "MIT"

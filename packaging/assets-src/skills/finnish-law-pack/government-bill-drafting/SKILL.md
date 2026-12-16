@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "government-bill-drafting"
 description: "Draft and structure a Finnish government bill (hallituksen esitys) following the official HELO drafting guidelines, including the standard 12-section justification structure and the variants for EU-based, treaty-based and supplementary bills."
 license: "MIT"

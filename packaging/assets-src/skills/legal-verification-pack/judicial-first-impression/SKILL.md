@@ -1,4 +1,5 @@
 ---
+jurisdiction: "intl"
 name: "judicial-first-impression"
 description: "Assess a legal submission or structured argument from the perspective of a judge reading it cold, under time pressure, with a docket of several hundred cases. Returns a structured seven-part assessment: what the case appears to be about, immediate points of confusion, what feels strong, what feels weak, what is assumed but unproved, a provisional confidence level, and what would be needed to persuade. The workflow does not rewrite, improve, or attack the submission - it reports how the text actually lands on an experienced, sceptical reader with no prior context. Works on statements of claim, appeals, skeleton arguments, motions, position statements, and pre-action letters. Use before filing, or whenever the question is how the court will read this."
 license: "MIT"

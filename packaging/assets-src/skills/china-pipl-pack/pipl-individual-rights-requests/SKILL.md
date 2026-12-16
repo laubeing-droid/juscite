@@ -1,4 +1,5 @@
 ---
+jurisdiction: "cn"
 name: "pipl-individual-rights-requests"
 description: "Handle an individual's request under PIPL Chapter IV (Articles 44-50): identify the right invoked (know and decide, access and copy, correction, deletion, explanation of processing rules, rights of close relatives of a deceased person), verify identity, apply the Article 47 deletion grounds and the Article 50 refusal-and-explanation duty, and draft the response plus a request register entry. Use when an access, deletion, or correction request arrives. The workflow drafts; a human decides, performs deletion or export, and sends the response."
 license: "MIT"

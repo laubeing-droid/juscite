@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "finnish-language-and-style"
 description: "Produce and proofread Finnish text with correct orthography, grammar, and style based on the guidance of the Institute for the Languages of Finland: compound words, comma rules, capitalization, abbreviations, numbers, dashes, and the typical AI-generated Finnish errors to avoid, with special attention to legal Finnish."
 license: "MIT"

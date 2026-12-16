@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "employer-immigration-obligations"
 description: "Build the employer's compliance process for foreign labour in Finland under the Aliens Act (301/2004) and the Posted Workers Act (447/2016): right-to-work verification, record-keeping, subcontracting and posted workers, and responding to sanctions."
 license: "MIT"

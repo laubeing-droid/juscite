@@ -1,4 +1,5 @@
 ---
+jurisdiction: "eu"
 name: "nis2-compliance-triage"
 description: "NIS2 scope and obligations triage (Directive (EU) 2022/2555) - a scope navigator in fixed order: is the entity in scope at all (Annex I and II sectors, size-cap rule, size-independent exceptions), essential versus important entity, the map of the ten risk-management measures under Article 21(2), the incident reporting clock under Article 23 (24 hours, 72 hours, one month), management body duties under Article 20, and penalty ceilings under Article 34. NIS2 is a directive: obligations bite through national transposition, and transpositions differ per member state - so the workflow puts the transposition question first and marks it for checking against the national source before anything is relied on. Output is a NIS2 card for human decision. Use when the question is whether NIS2 applies, whether the entity is essential or important, what the ten measures require, how the reporting clock runs, or what duties and liability the management body carries."
 license: "MIT"

@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "employment-termination"
 description: "Assess the grounds and procedure for terminating an employment relationship under the Finnish Employment Contracts Act (55/2001): dismissal on individual or collective grounds, summary termination, trial-period termination, and a traffic-light risk classification."
 license: "MIT"

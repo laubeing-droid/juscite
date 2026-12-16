@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "sentencing"
 description: "Structure sentencing analysis under the Finnish Criminal Code (39/1889): sentencing scales and types of punishment, aggravating and mitigating grounds, day fines, conditional versus unconditional imprisonment and community sanctions, joint punishment for multiple offences, forfeiture, and limitation periods."
 license: "MIT"

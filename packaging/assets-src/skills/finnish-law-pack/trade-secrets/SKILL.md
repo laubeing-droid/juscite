@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "trade-secrets"
 description: "Protect trade secrets and handle misappropriation cases under the Finnish Trade Secrets Act (595/2018): the three-part definition, reasonable protective measures, NDA practices, departing-employee situations, and civil remedies."
 license: "MIT"

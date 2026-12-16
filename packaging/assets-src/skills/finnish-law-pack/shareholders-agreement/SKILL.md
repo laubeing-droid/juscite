@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "shareholders-agreement"
 description: "Draft and review shareholders' agreements under Finnish law: decision-making and board composition, share transfer restrictions, drag along and tag along, vesting and leaver terms, non-compete clauses, deadlock mechanisms, and a traffic-light risk classification of existing agreements."
 license: "MIT"

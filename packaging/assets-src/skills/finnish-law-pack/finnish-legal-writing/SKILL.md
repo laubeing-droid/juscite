@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "finnish-legal-writing"
 description: "Write, interpret, and review Finnish legal text with correct statute and case citations, statutory drafting conventions, and an explicit source-verification duty. Covers section references, legal register, document structure, and a quality checklist for Finnish legal documents."
 license: "MIT"

@@ -109,7 +109,7 @@ import { load as loadYaml } from './vendor/js-yaml/dist/js-yaml.mjs'
 // （tools/skill-catalog.ts + tools/skill-injection.ts + modules/skills-custombin.ts
 // + server/skills.ts）→ 本包 catalog.js（目录/注入/自定义箱语义逐函数移植；
 // /api/juscite-skills-catalog/* 13 条 exact 路由 + 四模型工具 EXACT-NAME 出线）。
-import { NamedApiError, skillsDisabledByConfig, createSkillsCatalogService, resolveCatalogLocations, managedMethodActive, mountCatalogFace, registerCatalogTools } from './catalog.js'
+import { NamedApiError, skillsDisabledByConfig, createSkillsCatalogService, resolveCatalogLocations, managedMethodActive, mountCatalogFace, registerCatalogTools, previewSkillManifest } from './catalog.js'
 // P12-W05（A1305）：lawd 办案技能族引用验真只读面（extractCaseworkCitations
 // + casework_citation_review 工具；确认前零查、渠道不可用不出验真报告）。
 import { mountCaseworkCitationReview } from './casework-citation.mjs'
@@ -1228,6 +1228,84 @@ function seedCaseworkDefaultDisabled(locations, caseworkRoot) {
   renameSync(activationPath + '.tmp', activationPath)
 }
 
+/* ----------------------------------------------------------------- P13-W45（A0917）异步安装作业簿 -- *
+ * 任务簿存 userSkillRoot 同级隐藏目录 .install-jobs/<jobId>.json，字段
+ * {jobId,sourcePath,overwrite,status,error,installed,startedAt,updatedAt} + stages
+ * （实际走过的阶段序列，验收「阶段序列真实可见」的凭据）。start 校验技能目录存在后
+ * 立即回 jobId，异步调 catalog.installFromPath 以 onStage 回写 status；同一
+ * sourcePath 在途 job 再次 start 返回同一 jobId（不并发第二装）；重启加载把非终态
+ * job 改标 interrupted（保已装目录原样，不回滚不假装成功），可读可重试（再 start）。
+ * 写盘走 tmp+renameSync 原子替换（setEnabled 同款）。 */
+const TERMINAL_JOB_STATUSES = new Set(['completed', 'failed', 'interrupted'])
+
+function createInstallJobService({ userSkillRoot, catalog }) {
+  const jobsRoot = join(dirname(resolve(userSkillRoot)), '.install-jobs')
+  mkdirSync(jobsRoot, { recursive: true })
+  const jobs = new Map()
+  const inFlight = new Map()
+  const recordPath = (jobId) => join(jobsRoot, `${jobId}.json`)
+  const write = (record) => {
+    record.updatedAt = nowIso()
+    jobs.set(record.jobId, record)
+    writeFileSync(recordPath(record.jobId) + '.tmp', JSON.stringify(record) + '\n', 'utf8')
+    renameSync(recordPath(record.jobId) + '.tmp', recordPath(record.jobId))
+  }
+  for (const entry of readdirSync(jobsRoot, { withFileTypes: true })) {
+    if (!entry.isFile() || !entry.name.endsWith('.json')) continue
+    try {
+      const record = JSON.parse(readFileSync(join(jobsRoot, entry.name), 'utf8'))
+      if (!TERMINAL_JOB_STATUSES.has(record.status)) {
+        record.status = 'interrupted'
+        write(record)
+      } else jobs.set(record.jobId, record)
+    } catch (error) {
+      process.stderr.write(`[juscite-skills] install job record ${entry.name} unreadable: ${error instanceof Error ? error.message : String(error)}\n`)
+    }
+  }
+  const status = (jobId) => jobId
+    ? jobs.get(str(jobId)) ?? null
+    : [...jobs.values()].sort((a, b) => (a.startedAt < b.startedAt ? -1 : 1))
+  function start(sourcePath, overwrite = false) {
+    if (skillsDisabledByConfig()) throw new NamedApiError('skills_disabled', '技能面已关闭，不能启动安装', 503)
+    const resolved = resolve(str(sourcePath).trim())
+    if (!existsSync(resolved) || !statSync(resolved).isDirectory()) throw new Error(`技能目录不存在：${resolved}`)
+    const existingJobId = inFlight.get(resolved)
+    if (existingJobId) {
+      const job = jobs.get(existingJobId)
+      if (job && !TERMINAL_JOB_STATUSES.has(job.status)) return job
+    }
+    const jobId = randomUUID()
+    const record = { jobId, sourcePath: resolved, overwrite: overwrite === true, status: 'queued', error: null, installed: null, stages: [], startedAt: nowIso(), updatedAt: nowIso() }
+    write(record)
+    inFlight.set(resolved, jobId)
+    // 安装脱钩运行（start 立即回 jobId）；25ms 启动延迟保证 start 应答先落客户端
+    // （jobId/queued 可观察），同时让同路径并发 start 落在去重窗口内（同 jobId，
+    // 不并发第二装）。
+    void (async () => {
+      await new Promise((resolveTimeout) => setTimeout(resolveTimeout, 25))
+      try {
+        const installed = await catalog.installFromPath(resolved, overwrite === true, (stage, error) => {
+          if (!record.stages.includes(stage)) record.stages.push(stage)
+          record.status = stage
+          if (stage === 'failed') record.error = error instanceof Error ? error.message : String(error)
+          write(record)
+        })
+        record.status = 'completed'
+        record.installed = installed
+        write(record)
+      } catch (error) {
+        record.status = 'failed'
+        record.error = error instanceof Error ? error.message : String(error)
+        write(record)
+      } finally {
+        if (inFlight.get(resolved) === jobId) inFlight.delete(resolved)
+      }
+    })()
+    return record
+  }
+  return { start, status, jobsRoot }
+}
+
 export function apply(ctx, config = {}) {
   // Juscite 宿主 compat 补丁（批7-01，主仓 issue #19；上游基线 2eeefb3c50 原样无此段）：
   // 上游 DSH 对无 execute 的 defineTool 惰性校验（skills 七工具在 engine 内只走
@@ -1533,6 +1611,84 @@ export function apply(ctx, config = {}) {
     })))
   })
   apiRoute('/trash', ['GET', 'HEAD'], async () => json({ ok: true, trash: listTrash() }))
+  // ---- P13-W45（A0917/C097/U0107/U0109/K0451）异步安装作业簿 + 装前预览 + 资产导入 ----
+  const installJobs = createInstallJobService({ userSkillRoot: skillsCatalog.locations.userSkillRoot, catalog: skillsCatalog.catalog })
+  // start：立即回 jobId；轮询走 status。同一 sourcePath 在途再 start 返回同一 jobId。
+  apiRoute('/install-jobs/start', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    const job = installJobs.start(str(body.sourcePath), body.overwrite === true)
+    return json({ ok: true, jobId: job.jobId, status: job.status })
+  })
+  // status：{jobId} 读单个；空 body 读全清单（重启后 interrupted 标定可读）。
+  apiRoute('/install-jobs/status', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    const jobId = str(body.jobId)
+    return json(jobId === ''
+      ? { ok: true, jobs: installJobs.status() }
+      : { ok: true, job: installJobs.status(jobId) })
+  })
+  // C097 装前离线预览：只读解析 SKILL.md+manifest，返回名称/版本/文件数/清单/
+  // 风险/渠道声明，不触安装、不产生安装记录；标题（Unicode 显示文本，允许中文）
+  // 含控制字符时 400 具名报字段，日志不回显原值。
+  const channelDeclaredOf = (files) => {
+    const entry = files.find((file) => file.relative === 'catalog.json')
+    if (!entry) return false
+    try {
+      const channel = JSON.parse(entry.data.toString('utf8'))?.channel
+      return channel === 'public' || channel === 'controlled'
+    } catch {
+      return false
+    }
+  }
+  apiRoute('/preview', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    const sourcePath = resolve(str(body.path))
+    if (!existsSync(sourcePath)) return json({ ok: false, error: `技能包路径不存在：${sourcePath}` }, 400)
+    let report
+    let channelDeclared = false
+    if (sourcePath.toLowerCase().endsWith('.zip')) {
+      const buffer = readFileSync(sourcePath)
+      report = inspectZip(buffer)
+      channelDeclared = channelDeclaredOf(unzipSkillPackage(buffer).files)
+    } else {
+      // 清单三不变量（A0700）在此具名拒绝（重复显示名要对已装/市场清单，先
+      // ensureLoaded）；legacy 无清单面放行到 inspectDir。
+      await skillsCatalog.catalog.ensureLoaded()
+      previewSkillManifest(sourcePath, skillsCatalog.catalog.skills)
+      report = inspectDir(sourcePath)
+      const declarationPath = join(sourcePath, 'catalog.json')
+      channelDeclared = existsSync(declarationPath) && channelDeclaredOf([{ relative: 'catalog.json', data: readFileSync(declarationPath) }])
+    }
+    const title = str(report.title) || str(report.name)
+    if (/[\u0000-\u001F\u007F]/.test(title)) {
+      process.stderr.write('[juscite-skills] preview refused: skill_title_control_char (field name; 原值不回显)\n')
+      return json({ error: 'skill_title_control_char', field: 'name' }, 400)
+    }
+    return json({
+      ok: true,
+      name: report.name,
+      title,
+      version: report.version,
+      fileCount: report.fileCount,
+      files: report.files.slice(0, 200),
+      risks: { scripts: report.scripts, riskHints: report.riskHints },
+      channelDeclared,
+      shadowsInstalled: report.shadowsInstalled,
+    })
+  })
+  // U0107/U0109/K0451：工作流包导入——confirm 缺省 false 只回成员/版本/连接器
+  // 需求预览（不落位）；confirm:true 校验全过才按暂存整树落位，失败不留半包。
+  apiRoute('/assets/import', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    return json(await assets.importAsset(str(body.sourcePath), { overwrite: body.overwrite === true, confirm: body.confirm === true }))
+  })
+  // 已导入资产及 owner/read/edit 可见性清单（jurisdiction 徽标数据面）。
+  apiRoute('/assets/list', ['POST'], async () => json({ ok: true, assets: await assets.listImported() }))
+  // 只读资产另存副本：<id>-copy，原资产一个字节不改。
+  apiRoute('/assets/copy', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    return json(await assets.copyAsset(str(body.assetId)))
+  })
   // ---- P12-W01 六条具名路由（照现 apiRoute 写法）----
   // A0609 主项：检视（只读不落盘）——path 是 ZIP 或目录绝对路径。
   apiRoute('/inspect', ['POST'], async (request) => {

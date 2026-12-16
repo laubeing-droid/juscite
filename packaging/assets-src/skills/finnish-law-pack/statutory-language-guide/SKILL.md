@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "statutory-language-guide"
 description: "Rules for marks and inflected forms in Finnish statutory language: use of the section sign, numbers, dates, percentages, units of measurement, currency, punctuation in enumerations, and abbreviations, based on the official legislative drafting guide."
 license: "MIT"

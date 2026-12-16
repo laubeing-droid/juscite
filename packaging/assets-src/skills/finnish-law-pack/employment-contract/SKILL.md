@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "employment-contract"
 description: "Draft or review a Finnish employment contract under the Employment Contracts Act (55/2001): mandatory minimum terms, collective agreement compliance, fixed-term grounds, trial period, and non-compete restrictions."
 license: "MIT"

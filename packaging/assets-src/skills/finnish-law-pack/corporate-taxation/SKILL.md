@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "corporate-taxation"
 description: "Analyze Finnish corporate taxation under the Business Income Tax Act (360/1968): taxability of income and deductibility of expenses, group contributions, transfer pricing, tax-neutral corporate reorganizations, hidden dividends and tax avoidance risk provisions, loss carryforwards, and generational business transfers."
 license: "MIT"

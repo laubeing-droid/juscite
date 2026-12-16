@@ -1,4 +1,5 @@
 ---
+jurisdiction: "de"
 name: "grundbegriffe-cashflow"
 description: "When Liquiditaetsplanung: Grundbegriffe in Insolvency and Restructuring Law is required: checks deadline, form, jurisdiction, legal remedy, and immediate measures; produces a deadline and risk indicator with immediate action steps."
 license: "MIT"

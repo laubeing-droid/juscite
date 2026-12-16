@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "debt-collection"
 description: "Manage the life cycle of debt collection under Finnish law: voluntary collection and good collection practice (513/1999), limitation of debts and its interruption (728/2003), judicial collection, and enforcement under the Enforcement Code (705/2007), from both the creditor's and the debtor's perspective."
 license: "MIT"

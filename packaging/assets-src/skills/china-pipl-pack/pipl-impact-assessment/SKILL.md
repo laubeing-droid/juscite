@@ -1,4 +1,5 @@
 ---
+jurisdiction: "cn"
 name: "pipl-impact-assessment"
 description: "Run the personal-information protection impact assessment required by PIPL Articles 55-56: test the five mandatory triggers, then draft the three-part assessment (lawfulness, necessity and legitimacy of purpose and method; impact and security risk to individual rights; whether protective measures are lawful, effective, and matched to the risk) and the three-year record. Use before processing sensitive personal information, automated decision-making, entrusted processing, provision to another processor, public disclosure, or outbound transfer. The workflow drafts; the processor accepts residual risk and keeps the file."
 license: "MIT"

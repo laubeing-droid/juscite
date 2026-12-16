@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "evidence-and-burden-of-proof"
 description: "Plan and assess evidence in Finnish civil litigation under Chapter 17 of the Code of Judicial Procedure: burden of proof, means of evidence, evidentiary themes, restrictions on testimony and use of evidence, and a structured evidence plan."
 license: "MIT"

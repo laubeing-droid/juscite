@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "legislative-drafting-guide"
 description: "Guide for drafting Finnish statutes and decrees: statutory hierarchy, standard structure, enacting clauses, cross-references to other statutes and EU legislation, and entry-into-force and transitional provisions."
 license: "MIT"

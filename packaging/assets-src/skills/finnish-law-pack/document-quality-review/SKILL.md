@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "document-quality-review"
 description: "Systematic multi-phase quality review of a Finnish legal document before signing, sending, or filing: context, structure, language, internal integrity, legal accuracy, gap analysis, risk signals, and a readiness verdict with severity-rated findings."
 license: "MIT"

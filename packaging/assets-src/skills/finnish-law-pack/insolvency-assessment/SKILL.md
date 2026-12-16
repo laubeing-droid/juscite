@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "insolvency-assessment"
 description: "Assess a Finnish insolvency situation and compare the available procedures: voluntary arrangements, early or ordinary corporate restructuring (47/1993), bankruptcy (120/2004), and personal debt adjustment (57/1993), including a risk map for directors of a company in crisis."
 license: "MIT"

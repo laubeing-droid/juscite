@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "child-custody-and-maintenance"
 description: "Structure Finnish child law arrangements from the child's best-interest standpoint: custody, residence and visitation under the Child Custody Act (361/1983), child maintenance under Act 704/1975, and establishment of parenthood under the Parenthood Act (775/2022), with a safety-first rule for domestic violence concerns."
 license: "MIT"

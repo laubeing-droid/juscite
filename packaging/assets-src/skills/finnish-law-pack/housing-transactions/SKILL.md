@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "housing-transactions"
 description: "Support the purchase and sale of housing company shares under the Finnish Housing Transactions Act (843/1994): new-build RS protections and the annual inspection, seller disclosure and buyer inspection duties in resale transactions, defect types including economic defects, complaint drafting with deadlines, remedies, and the liability of real estate agents."
 license: "MIT"

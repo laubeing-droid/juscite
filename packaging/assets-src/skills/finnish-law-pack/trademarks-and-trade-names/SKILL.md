@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "trademarks-and-trade-names"
 description: "Plan trademark and trade name protection under Finnish law (Trademarks Act 544/2019, Trade Names Act 128/1979): clearance search strategy, distinctiveness, likelihood-of-confusion analysis, registration routes (PRH, EUIPO, Madrid), oppositions, and infringement situations."
 license: "MIT"

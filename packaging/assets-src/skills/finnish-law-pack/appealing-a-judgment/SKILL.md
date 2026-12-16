@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "appealing-a-judgment"
 description: "Guide the appeal of a Finnish civil judgment under the Code of Judicial Procedure: notice of dissatisfaction, appeal to the court of appeal and leave for continued consideration, appeal to the Supreme Court and leave to appeal, deadlines, and the contents of the appeal brief."
 license: "MIT"

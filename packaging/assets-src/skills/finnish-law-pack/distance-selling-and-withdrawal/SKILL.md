@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "distance-selling-and-withdrawal"
 description: "Assess Finnish distance and doorstep selling rules under the Consumer Protection Act (38/1978): pre-contractual information duties, the consumer's right of withdrawal and its exceptions, withdrawal notices, and the lawfulness of marketing practices."
 license: "MIT"

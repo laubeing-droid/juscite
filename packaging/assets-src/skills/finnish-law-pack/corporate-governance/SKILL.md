@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "corporate-governance"
 description: "Support Finnish limited liability company formation, governance, and director duties under the Companies Act (624/2006): articles of association, general and board meetings and minutes, distributions with the balance-sheet and solvency tests, management liability, and minority shareholder protection."
 license: "MIT"

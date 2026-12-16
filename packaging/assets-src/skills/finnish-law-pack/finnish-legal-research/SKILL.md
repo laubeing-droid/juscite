@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "finnish-legal-research"
 description: "Verify Finnish statutes, case law, and legislative history against current sources before citing them: a research method covering source hierarchy, search strategy, currency checks for amendments and transition provisions, correct citation forms, and explicit uncertainty marking when no research source is available."
 license: "MIT"

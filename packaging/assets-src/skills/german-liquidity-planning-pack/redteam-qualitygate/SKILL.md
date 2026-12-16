@@ -1,4 +1,5 @@
 ---
+jurisdiction: "de"
 name: "redteam-qualitygate"
 description: "When Red-Team Qualitygate in Insolvency and Restructuring Law is required: decomposes outcome, deadline, jurisdiction, burden of proof, and opposing position; produces a deadline and risk indicator with immediate action steps."
 license: "MIT"

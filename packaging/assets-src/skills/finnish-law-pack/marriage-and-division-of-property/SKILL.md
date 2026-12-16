@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "marriage-and-division-of-property"
 description: "Structure matrimonial property matters under the Finnish Marriage Act (234/1929): draft and review prenuptial agreements, prepare the division of matrimonial property on divorce or death, calculate marital shares and equalization payments, and handle dissolution of a cohabiting couple's joint household under Act 26/2011."
 license: "MIT"

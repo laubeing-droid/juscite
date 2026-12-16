@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "data-subject-requests"
 description: "Handle a data subject request under GDPR Articles 15-22 and the Finnish Data Protection Act: identify the right invoked, check deadlines and exceptions, and draft a compliant Finnish response for review."
 license: "MIT"

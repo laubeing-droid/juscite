@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "legal-language-translation"
 description: "Translate legal text between Finnish and Swedish using established legal terminology: verify official Swedish statute names from the parallel texts published in Finlex, source term equivalents from official term banks, flag unverified equivalents, and support drafting of bilingual documents. Prepares and reviews translations; official translations remain the task of an authorized translator."
 license: "MIT"

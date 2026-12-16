@@ -252,6 +252,89 @@ import React from 'react'
             setToken((await skillsApi('assets/delete',edit)).token);setEdit(null);await refresh()
           }),button('关闭草稿',()=>setEdit(null)))))
   }
+  // P13-W45（U0026/C097/A0917）：本机目录导入区——壳原生选件通道只回路径，
+  // 『预览』走 /preview 离线显示名称/版本/文件清单/风险（不触安装、不产生安装
+  // 记录），『开始安装』走 /install-jobs/start 拿 jobId 后每 2 秒轮询阶段至终态。
+  function LocalInstallPanel({ refresh }) {
+    const [path, setPath] = useState(''), [preview, setPreview] = useState(null), [job, setJob] = useState(null), [error, setError] = useState(''), [busy, setBusy] = useState(false)
+    const act = async work => { setBusy(true); setError(''); try { await work() } catch (e) { setError(e.message) } finally { setBusy(false) } }
+    const pick = () => act(async () => {
+      const bridge = window.dsGui
+      if (!bridge || typeof bridge.pickSkillInstallSource !== 'function') throw new Error('当前壳不支持选择技能包，请直接输入本机路径')
+      const result = await bridge.pickSkillInstallSource()
+      if (!result || result.canceled || !result.path) return
+      setPath(result.path); setPreview(null); setJob(null)
+    })
+    const runPreview = () => act(async () => { setPreview(await skillsApi('preview', { path })); setJob(null) })
+    const startInstall = () => act(async () => {
+      const started = await skillsApi('install-jobs/start', { sourcePath: path })
+      setPreview(null)
+      setJob({ jobId: started.jobId, status: started.status, stages: [], error: null, installed: null })
+    })
+    useEffect(() => {
+      if (!job?.jobId) return
+      let alive = true
+      const timer = setInterval(async () => {
+        try {
+          const value = await skillsApi('install-jobs/status', { jobId: job.jobId })
+          if (!alive || !value.job) return
+          setJob(value.job)
+          if (['completed', 'failed', 'interrupted'].includes(value.job.status)) {
+            clearInterval(timer)
+            if (value.job.status === 'completed') await refresh()
+          }
+        } catch (e) { if (alive) setError('轮询失败：' + e.message) }
+      }, 2000)
+      return () => { alive = false; clearInterval(timer) }
+    }, [job?.jobId])
+    const stageText = job ? [job.status, ...(job.stages || [])].filter((value, index, all) => all.indexOf(value) === index).join(' → ') : ''
+    return h('details', { 'data-skills-local-import': '', style: { marginBlock: 12 } },
+      h('summary', null, '本机目录导入（预览 → 异步安装）'),
+      h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBlock: 8 } },
+        h('input', { 'aria-label': '技能包路径', placeholder: '本机技能目录或 .zip 绝对路径', value: path, disabled: busy, onChange: e => setPath(e.target.value), style: { ...control, flex: 1, minWidth: 220 } }),
+        h('button', { type: 'button', disabled: busy, style: control, onClick: pick }, '选择目录/ZIP'),
+        h('button', { type: 'button', disabled: busy || !path, style: control, onClick: runPreview }, '预览'),
+        h('button', { type: 'button', disabled: busy || !path, style: control, onClick: startInstall }, '开始安装')),
+      preview && h('div', { 'data-skills-preview': '', style: { fontSize: 12, background: 'var(--ds-surface-subtle)', padding: 8, borderRadius: 6 } },
+        h('p', { style: { margin: '0 0 4px' } }, '名称 ' + (preview.title || preview.name) + ' · 版本 ' + (preview.version || '?') + ' · 文件 ' + preview.fileCount + ' 个 · 渠道声明 ' + (preview.channelDeclared ? '有' : '无') + (preview.shadowsInstalled ? ' · 同名已装（装上即覆盖）' : '')),
+        h('p', { style: { margin: '0 0 4px', color: 'var(--ds-text-muted)' } }, '风险：hooks ' + preview.risks.riskHints.hooks + ' · 脚本 ' + preview.risks.scripts.count + ' · 可执行 ' + preview.risks.riskHints.executables + ' · 外链 ' + preview.risks.riskHints.externalUrls),
+        h('details', null, h('summary', null, '文件清单（前 20 项）'), ...(preview.files || []).slice(0, 20).map(file => h('div', { key: file.relative }, file.relative + (file.isScript ? '（脚本）' : ''))))),
+      job && h('p', { 'data-skills-install-job': '', role: 'status', style: { fontSize: 12 } },
+        '安装作业 ' + job.jobId.slice(0, 8) + '：' + stageText + (job.error ? ' · ' + job.error : '') + (job.installed ? ' · 已装 ' + job.installed.skillName : '')),
+      error && h('p', { role: 'alert', style: { fontSize: 12 } }, error))
+  }
+  // P13-W45（U0107/K0451）：资产区——已导入工作流包带 owner/read/edit 徽标与
+  // jurisdiction 标签；read=只读共享项可执行、可另存副本（-copy），不可改原资产。
+  function ImportedAssetsPanel({ insertApplicationDraft }) {
+    const [rows, setRows] = useState(null), [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false)
+    const load = async () => setRows((await skillsApi('assets/list')).assets || [])
+    useEffect(() => { let alive = true; load().catch(e => { if (alive) setError(e.message) }); return () => { alive = false } }, [])
+    const act = async work => { setBusy(true); setError(''); try { await work(); await load() } catch (e) { setError(e.message) } finally { setBusy(false) } }
+    const run = row => act(async () => {
+      const result = await skillsApi('assets/prepare-role-turn', { assetId: row.assetId, jurisdiction: (row.jurisdictions || [])[0] || '' })
+      if (insertApplicationDraft) insertApplicationDraft(result.instructions)
+      setNotice('已按 ' + row.assetId + ' v' + row.revision + ' 生成执行指令')
+    })
+    const copy = row => act(async () => {
+      const result = await skillsApi('assets/copy', { assetId: row.assetId })
+      setNotice('已另存副本 ' + result.assetId + '（原资产未改动）')
+    })
+    return h('details', { 'data-skills-imported-assets': '', style: { marginBlock: 12 } },
+      h('summary', null, '资产区 · 已导入工作流包 ' + (rows ? rows.length : '…')),
+      notice && h('p', { role: 'status', style: { fontSize: 12 } }, notice),
+      error && h('p', { role: 'alert', style: { fontSize: 12 } }, error),
+      rows !== null && rows.length === 0 && h('p', { style: { fontSize: 12, color: 'var(--ds-text-muted)' } }, '还没有导入的工作流包。'),
+      (rows || []).map(row => h('div', { key: row.assetId, style: { borderTop: '1px solid var(--ds-border)', padding: '8px 0', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
+        h('strong', { style: { fontSize: 13 } }, row.title),
+        h('span', { style: { fontSize: 11, color: 'var(--ds-text-muted)' } }, row.assetId + ' · ' + row.packId),
+        h('span', { style: { fontSize: 11, background: 'var(--ds-surface-subtle)', padding: '2px 6px', borderRadius: 4 } }, 'owner ' + (row.owner || 'read/edit')),
+        h('span', { style: { fontSize: 11, background: row.readOnly ? 'var(--ds-surface-subtle)' : 'transparent', padding: '2px 6px', borderRadius: 4 } }, row.readOnly ? 'read 只读共享' : '可编辑'),
+        ...(row.jurisdictions || []).map(tag => h('span', { key: tag, 'data-jurisdiction': tag, style: { fontSize: 11, border: '1px solid var(--ds-border)', padding: '1px 6px', borderRadius: 4 } }, 'jurisdiction ' + tag)),
+        h('span', { style: { flex: 1 } }),
+        h('button', { type: 'button', disabled: busy, style: control, onClick: () => run(row) }, '执行'),
+        h('button', { type: 'button', disabled: busy, style: control, onClick: () => copy(row) }, '另存副本'),
+        row.readOnly && h('span', { style: { fontSize: 11, color: 'var(--ds-text-muted)' } }, '只读共享：可执行/另存副本，不可改原资产'))))
+  }
   function SkillsPanel({insertApplicationDraft,activeThreadId}={}) {
     const [data, setData] = useState(null), [installed, setInstalled] = useState(null), [query, setQuery] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState(''), [showHidden, setShowHidden] = useState(false), [mode, setMode] = useState('on'), [materialsOpen, setMaterialsOpen] = useState(null)
     const load = async () => {
@@ -267,6 +350,8 @@ import React from 'react'
       .filter(skill => showHidden || skill.hidden !== true)
     return h('section', { 'data-skills-panel': '', style: { font: 'inherit', color: 'var(--ds-text)', maxWidth: 960, margin: 'auto', padding: 24 } },
       h(Methods,{key:activeThreadId,sessionId:activeThreadId,insertApplicationDraft,refresh:load,state:installed,showHidden}),
+      h(ImportedAssetsPanel,{insertApplicationDraft}),
+      h(LocalInstallPanel,{refresh:load}),
       h('div', { style: { display: 'flex', justifyContent: 'space-between', gap: 16, alignItems: 'center' } }, h('div', null, h('h2', { style: { fontSize: 18, margin: '0 0 8px' } }, '本机技能'), h('p', { style: { fontSize: 13, color: 'var(--ds-text-muted)', margin: 0 } }, '启停沿同一技能目录生效。关闭后不会自动注入，也不能由加载工具重新启用。')),
         h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexShrink: 0 } },
           h('label', { style: { display: 'flex', gap: 4, alignItems: 'center', fontSize: 13 } }, '注入模式',

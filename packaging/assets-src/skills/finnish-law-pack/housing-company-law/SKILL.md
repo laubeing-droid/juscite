@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "housing-company-law"
 description: "Analyze Finnish housing company matters under the Housing Companies Act (1599/2009): allocation of maintenance responsibility between the company and a shareholder, shareholder alteration works, general meetings and challenges to their decisions, charges and payment arrears including taking an apartment into the company's possession, and the liability of the board and the building manager."
 license: "MIT"

@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "bankruptcy-proceedings"
 description: "Structure Finnish bankruptcy proceedings under the Bankruptcy Act (120/2004) from the creditor's and the debtor's perspective: petition, claim lodgement, distribution list, recovery to the estate, and priority of claims, with checklists and draft documents."
 license: "MIT"

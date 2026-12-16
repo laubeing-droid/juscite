@@ -1,4 +1,5 @@
 ---
+jurisdiction: "de"
 name: "bei-eingetretener-zahlungsunfaehigkeit"
 description: "When Liqui: eingetretene ZU in Insolvency and Restructuring Law is required: drafts the appropriate document from facts, norm, evidence, and motion; produces a usable draft with motions, reasoning, and exhibit logic."
 license: "MIT"

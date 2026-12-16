@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "consumer-sales-defect-liability"
 description: "Assess a consumer's rights when goods or services are defective under the Finnish Consumer Protection Act (38/1978): whether a defect exists, timely complaint, the hierarchy of remedies (repair, replacement, price reduction, cancellation, damages), and guarantee versus statutory liability."
 license: "MIT"

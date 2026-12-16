@@ -1,4 +1,5 @@
 ---
+jurisdiction: "de"
 name: "sondereffekt-grossauftrag"
 description: "When Sondereffekt Grossauftrag in Insolvency and Restructuring Law is required: organises facts, norm, burden of proof, counter-arguments, and next step; produces a directly usable work product with check points, risks, and next step."
 license: "MIT"

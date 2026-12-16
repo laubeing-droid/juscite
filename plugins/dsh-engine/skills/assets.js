@@ -43,7 +43,7 @@
  */
 
 import { setTimeout as delay } from 'node:timers/promises'
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 // P02-W56（U0110/U0101）：DOCX 模板资产的最小 ZIP 容器判定与 skills 包同一读取器
 // （zip.mjs 单一真源，不另起解析）。
@@ -684,7 +684,7 @@ export function installAssets(targetRoot, files) {
 // P12-W03. Persistence stays in saveCustom and the existing recycle bin.
 const RESERVED_NAMES = ["auto", "build", "plan", "general", "explore", "summary", "title", "compaction", "triage"]
 const NAME_RE = /^(?!(?:con|prn|aux|nul|com[0-9]|lpt[0-9])$)[a-z0-9][a-z0-9-]*$/
-const assetFields = ['assetType','scope','scopeId','tools','permissionRequiredTools','instructionsMode','preferredLlm','columns','language','practice','jurisdictions','practiceAreaIds','moduleScope','steps','sourceVersion','type','systemPrompt','parameters','menuGroup','replacementRules','templateIds','requiredConnectors','availability','packId','packVersion','packSource','packMembers','active','workshop']
+const assetFields = ['assetType','scope','scopeId','tools','permissionRequiredTools','instructionsMode','preferredLlm','columns','language','practice','jurisdictions','practiceAreaIds','moduleScope','steps','sourceVersion','type','systemPrompt','parameters','menuGroup','replacementRules','templateIds','requiredConnectors','availability','packId','packVersion','packSource','packMembers','active','workshop','owner','read','edit']
 const metadataOf = row => Object.fromEntries(assetFields.filter(key=>row[key]!==undefined).map(key=>[key,row[key]]))
 const bodyOf = raw => raw.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n\s*/,'').trim()
 import { presets } from './presets.js'
@@ -758,7 +758,7 @@ export function createAssetsService({personas, catalog, customBin, installed, sk
       rows.set(skill.id, {
         ...metadataOf(meta),documentBindings:meta.documentBindings,assetId:skill.id,assetType:meta.assetType||'skill',title:meta.title||skill.name,
         description:skill.description||'',revision:meta.version||skill.version||1,enabled:!skillsDisabledByConfig()&&!catalog.disabled.has(skill.id)&&meta.active!==false,
-        readOnly:!local||meta.source!=='custom',hidden:!!skill.hidden,source:meta.source||skill.source,
+        readOnly:(!local||meta.source!=='custom')||meta.read===true,hidden:!!skill.hidden,source:meta.source||skill.source,
         sourceVersion:meta.sourceVersion||skill.sourceVersion||skill.version,availability:meta.availability||skill.availability,
         updatedAt:meta.updatedAt,installedAt:meta.installedAt,
       })
@@ -1073,5 +1073,176 @@ export function createAssetsService({personas, catalog, customBin, installed, sk
       catalog.setEnabled(id,enabled)
     } finally {writing.delete(id)}
   }
-  return {read,execute,setEnabled,methodCounts,importPack,packagePath}
+  // ---- P13-W45（U0107/U0109/K0451）本机工作流包导入与共享可见性 ----
+  // 校验全过才落位、失败不留半包、装前预览（confirm 才落位）、owner/read/edit
+  // 三字段随源包声明保存（缺省 owner 可读写；read:true=只读共享——可执行、
+  // 可另存副本，不可改原资产）。availability 沿源声明透传，不做硬编码覆盖。
+  const readMemberManifest=(directory,id)=>JSON.parse(readFileSync(join(directory,id,'manifest.json'),'utf8'))
+  const packPreview=(directory,pack,members)=>({
+    ok:true,packId:pack.id,version:pack.version,preview:true,
+    members:members.map(id=>{const m=readMemberManifest(directory,id);return {assetId:id,title:m.title||id,version:m.version||pack.version}}),
+    versions:[...new Set(members.map(id=>readMemberManifest(directory,id).version||pack.version))],
+    connectorRequirements:[...new Set([pack.required_connectors??[],...members.map(id=>readMemberManifest(directory,id).required_connectors??[])].flat())],
+    jurisdictions:pack.jurisdictions||[],visibility:pack.visibility||{owner:'read/edit',read:false,edit:false},
+  })
+  const validatePackDirectory=directory=>{
+    if(!isAbsolute(directory)||!basename(directory).endsWith('-pack'))fail('asset_pack_invalid','请选择本机 -pack 目录')
+    const packFile=join(directory,'manifest.json')
+    if(!existsSync(packFile))fail('pack_missing_member','pack_missing_member: 包根缺少 manifest.json（成员与版本声明的唯一来源）')
+    let pack
+    try{pack=JSON.parse(readFileSync(packFile,'utf8'))}catch{fail('pack_bad_version','pack_bad_version: 包 manifest.json 不是有效 JSON')}
+    if(typeof pack.version!=='string'||!semver.test(pack.version))fail('pack_bad_version','pack_bad_version: 包版本不是语义版本：'+pack.version)
+    if(!NAME_RE.test(pack.id||'')||pack.id+'-pack'!==basename(directory))fail('asset_pack_invalid','包编号与目录名不符')
+    const diskDirs=readdirSync(directory,{withFileTypes:true}).filter(r=>r.isDirectory()&&r.name!=='sources').map(r=>r.name)
+    const declared=pack.members
+    if(!Array.isArray(declared)||!declared.length)fail('pack_missing_member','pack_missing_member: 包 manifest 未声明成员')
+    if(new Set(declared).size!==declared.length)fail('pack_duplicate_member','pack_duplicate_member: 包 manifest 成员重复：'+declared.filter((v,i,a)=>a.indexOf(v)!==i).join('、'))
+    const missing=declared.filter(id=>!diskDirs.includes(id))
+    if(missing.length)fail('pack_missing_member','pack_missing_member: manifest 声明的成员在包内缺失：'+missing.join('、'))
+    const extra=diskDirs.filter(id=>!declared.includes(id))
+    if(extra.length)fail('pack_extra_member','pack_extra_member: 包内存在 manifest 未列成员：'+extra.join('、'))
+    for(const id of declared){
+      if(!NAME_RE.test(id))fail('asset_pack_invalid','成员编号不合法 '+id)
+      if(!existsSync(join(directory,id,'manifest.json')))fail('pack_missing_member','pack_missing_member: 成员缺少 manifest.json：'+id)
+      const mf=readMemberManifest(directory,id)
+      if(typeof mf.version==='string'&&mf.version!==pack.version)fail('pack_bad_version','pack_bad_version: 成员 '+id+' 版本 '+mf.version+' 与包版本 '+pack.version+' 不符')
+      if(!existsSync(join(directory,id,'SKILL.md')))fail('pack_missing_member','pack_missing_member: 成员缺少 SKILL.md：'+id)
+    }
+    return {pack,members:declared}
+  }
+  // 包文件清单（校验用；与 catalog.packageFilesForValidation 同形——catalog 不导出
+  // 且反向 import 成环，此处就地表内联小走树，跳过点目录同口径）。
+  const packFilesForValidation=root=>{
+    const files=[]
+    const visit=(dir,rel)=>{
+      for(const entry of readdirSync(dir,{withFileTypes:true})){
+        if(entry.name.startsWith('.')||entry.name==='node_modules'||entry.name==='__pycache__')continue
+        const abs=join(dir,entry.name)
+        const relative=rel?`${rel}/${entry.name}`:entry.name
+        if(entry.isDirectory())visit(abs,relative)
+        else if(entry.isFile())files.push({relative,...(entry.name==='SKILL.md'||/\.docx$/i.test(entry.name)?{data:readFileSync(abs)}:{})})
+      }
+    }
+    visit(root,'')
+    return files
+  }
+  const buildPackEntry=(directory,id,pack,visibility)=>{
+    const memberRoot=join(directory,id)
+    const view=packageView(memberRoot,'manual')
+    const mf=readMemberManifest(directory,id)
+    validateMikeMetadata(view)
+    // 落位前包校验（fail-closed 不留半包）：.docx 成员最小 ZIP 校验 + SKILL.md
+    // 引用对账（未解析引用记 stderr 不拒装，与 installFromPath 同口径）。
+    const report=validateSkillPackage(packFilesForValidation(memberRoot))
+    if(report.unresolved.length>0)process.stderr.write(`[juscite-skills] pack member ${id}: ${report.unresolved.length} 个引用不在包内\n`)
+    const connectors=[pack.required_connectors??[],mf.required_connectors??[]]
+    return {input:{assetId:id,name:mf.title||id,description:view.description,instruction:bodyOf(view.content)},
+      metadata:{...metadataOf(mf),assetType:'workflow',type:mf.columns?.length?'tabular':'assistant',
+        availability:mf.availability??pack.availability??'add-on',
+        sourceVersion:mf.version||pack.version,packVersion:pack.version,packSource:pack.source,packId:pack.id,
+        requiredConnectors:[...new Set(connectors.flat())],practice:mf.practice??pack.practice,jurisdictions:mf.jurisdictions??pack.jurisdictions,
+        ...visibility}}
+  }
+  async function importAsset(sourcePath,{overwrite=false,confirm=false}={}){
+    const rows=await list()
+    const resolved=resolve(String(sourcePath??'').trim())
+    if(!existsSync(resolved))fail('asset_pack_invalid','包路径不存在：'+resolved)
+    let directory=resolved,cleanup=null
+    if(resolved.toLowerCase().endsWith('.zip')){
+      // ZIP 包：解到用户根旁隐藏暂存目录再走目录链（不落产品资产位）；条目名
+      // 就地消毒（拒绝对路径/..\\0 控字符），符号链接条目具名拒绝。
+      const staging=mkdtempSync(join(dirname(installed),'.pack-import-'))
+      cleanup=()=>rmSync(staging,{recursive:true,force:true,maxRetries:5,retryDelay:100})
+      try{
+        for(const entry of readZipEntries(readFileSync(resolved))){
+          const relative=sanitizeZipPackName(entry.name)
+          if((entry.unixMode&0o170000)===0o120000)fail('asset_pack_invalid','包不能包含符号链接：'+relative)
+          installAssets(staging,[{relative,data:entry.data}])
+        }
+      }catch(error){cleanup();throw error}
+      const children=readdirSync(staging,{withFileTypes:true}).filter(r=>r.isDirectory()).map(r=>r.name)
+      directory=children.length===1&&children[0].endsWith('-pack')?join(staging,children[0]):staging
+    }
+    try{
+      const {pack,members}=validatePackDirectory(directory)
+      if(confirm!==true)return packPreview(directory,pack,members)
+      const visibility=visibilityOf(pack)
+      const entries=members.map(id=>{
+        if((rows.has(id)||existsSync(join(installed,id)))&&overwrite!==true)fail('asset_exists','成员已装，需 overwrite '+id,409)
+        if(RESERVED_NAMES.includes(id)||id.startsWith('juscite-method-'))fail('asset_name_invalid','成员为保留名 '+id)
+        return buildPackEntry(directory,id,pack,visibility)
+      })
+      const written=[]
+      try{
+        for(const entry of entries){
+          const targetRoot=join(installed,entry.input.assetId)
+          // overwrite 重装：先清旧树再整树落位，防旧版残留文件混入新版目录。
+          if(existsSync(targetRoot))rmSync(targetRoot,{recursive:true,force:true,maxRetries:5,retryDelay:100})
+          copyMemberTree(join(directory,entry.input.assetId),targetRoot,entry)
+          written.push(entry.input.assetId)
+          writing.add(entry.input.assetId)
+        }
+        await catalog.refresh()
+        return {ok:true,packId:pack.id,members:written,visibility}
+      }catch(error){
+        for(const id of written)rmSync(join(installed,id),{recursive:true,force:true,maxRetries:5,retryDelay:100})
+        throw error
+      }finally{for(const id of written)writing.delete(id)}
+    }finally{if(cleanup)cleanup()}
+  }
+  // ZIP 包条目名消毒（index.js normalizeZipPath 的包内最小等价：拒绝对路径、
+  // ..、\0 与控制字符；目录条目 readZipEntries 已跳过）。
+  const sanitizeZipPackName=rawName=>{
+    const raw=String(rawName??'').replace(/\\/g,'/')
+    if(raw===''||raw.includes('\0')||raw.startsWith('/')||/^[A-Za-z]:\//.test(raw))fail('asset_pack_invalid','包内出现不安全的文件路径：'+raw.slice(0,40))
+    const parts=raw.split('/').filter(Boolean)
+    if(parts.length===0||parts.some(part=>part==='.'||part==='..'||/[\u0000-\u001F]/.test(part)))fail('asset_pack_invalid','包内出现越界或控制字符路径')
+    return parts.join('/')
+  }
+  // 成员整树落位：references/assets/templates 等随包文件逐字节保留（U0107 嵌套
+  // DOCX 可导入），SKILL.md/manifest.json 按本机资产惯例重写（frontmatter name
+  // 与目录一致，manifest 保 metadata 三字段），完成后过一次包校验。
+  function copyMemberTree(sourceRoot,targetRoot,entry){
+    mkdirSync(targetRoot,{recursive:true})
+    cpSync(sourceRoot,targetRoot,{recursive:true,force:true,filter:src=>{
+      const rel=src.slice(sourceRoot.length+1)
+      return !rel||!['.git','__pycache__','node_modules','.DS_Store'].includes(rel.split(/[/\\]/)[0])
+    }})
+    writeFileSync(join(targetRoot,'SKILL.md'),`---\nname: ${entry.input.assetId}\ndescription: ${JSON.stringify(String(entry.input.description||'').replace(/[\r\n]+/g,' ').slice(0,200))}\n---\n\n${entry.input.instruction}\n`,'utf8')
+    writeFileSync(join(targetRoot,'manifest.json'),`${JSON.stringify({name:entry.input.assetId,title:entry.input.name,source:'custom',version:1,sourceVersion:entry.metadata.sourceVersion,contentHash:packageView(targetRoot,'manual').contentHash,installedAt:new Date().toISOString(),...entry.metadata},null,2)}\n`,'utf8')
+    const report=validateSkillPackage(packFilesForValidation(targetRoot))
+    if(report.unresolved.length>0)process.stderr.write(`[juscite-skills] asset import ${entry.input.assetId}: ${report.unresolved.length} 个引用不在包内\n`)
+  }
+  const visibilityOf=pack=>{
+    const declared=pack.visibility??{}
+    return {owner:typeof declared.owner==='string'?declared.owner:'read/edit',
+      read:declared.read===true,edit:declared.edit===true}
+  }
+  // K0451 只读共享另存副本：原资产目录整树复制为 <id>-copy，副本 manifest 改为
+  // 个人可编辑（read/edit 清除、copiedFrom 记来源），原资产一个字节不改。
+  async function copyAsset(assetId){
+    const rows=await list()
+    const row=find(rows,String(assetId??''))
+    if(!existsSync(join(installed,row.assetId)))fail('asset_not_copyable','该资产不在本机目录，无法另存副本',400)
+    const copyId=row.assetId+'-copy'
+    if(rows.has(copyId)||existsSync(join(installed,copyId)))fail('asset_exists','副本已存在：'+copyId,409)
+    const sourceRoot=join(installed,row.assetId),targetRoot=join(installed,copyId)
+    mkdirSync(targetRoot,{recursive:true})
+    cpSync(sourceRoot,targetRoot,{recursive:true,force:true})
+    const raw=readFileSync(join(targetRoot,'SKILL.md'),'utf8')
+    if(!/^---\r?\n/.test(raw))fail('asset_pack_invalid','副本缺少 frontmatter，无法改号')
+    writeFileSync(join(targetRoot,'SKILL.md'),`---\nname: ${copyId}\ndescription: ${JSON.stringify(String(row.title+'（副本）').slice(0,200))}\n---\n\n${bodyOf(raw)}\n`,'utf8')
+    const manifest=readManifest(sourceRoot)??{}
+    writeFileSync(join(targetRoot,'manifest.json'),`${JSON.stringify({...manifest,name:copyId,title:row.title+'（副本）',source:'custom',copiedFrom:row.assetId,read:false,edit:false,contentHash:packageView(targetRoot,'manual').contentHash,updatedAt:new Date().toISOString()},null,2)}\n`,'utf8')
+    await catalog.refresh()
+    return {ok:true,assetId:copyId,copiedFrom:row.assetId}
+  }
+  // 已导入资产清单（/assets/list）：行带 owner/read/edit 与 jurisdictions 徽标。
+  async function listImported(){
+    const rows=await list()
+    return [...rows.values()].filter(row=>row.packId).map(row=>({assetId:row.assetId,title:row.title,assetType:row.assetType,
+      packId:row.packId,jurisdictions:row.jurisdictions||[],owner:row.owner||'read/edit',read:row.read===true,edit:row.edit===true,
+      readOnly:row.readOnly,enabled:row.enabled,revision:row.revision}))
+  }
+  return {read,execute,setEnabled,methodCounts,importPack,packagePath,importAsset,copyAsset,listImported}
 }

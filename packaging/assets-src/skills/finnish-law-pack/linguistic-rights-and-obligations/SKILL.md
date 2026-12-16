@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "linguistic-rights-and-obligations"
 description: "Assess which language an individual may use before Finnish authorities and what service, translation, and notification obligations the authority has under the Finnish Language Act (423/2003) and section 17 of the Constitution (731/1999), including staff language-proficiency requirements (424/2003) and the separate regime for the Sami languages (1086/2003)."
 license: "MIT"

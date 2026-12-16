@@ -1,4 +1,5 @@
 ---
+jurisdiction: "eu"
 name: "legal-syllogism"
 description: "Build the explicit legal syllogism for an issue: state the major premise (the rule and its interpretation), the minor premise (the material facts), the application subsuming each fact under each element of the rule, and the conclusion, then flag the weak links - unstated assumptions, contested facts, debatable interpretation. Forces every step of the reasoning to be said out loud and checkable instead of jumping from facts to a holding. Maps to civil-law subsumption and common-law IRAC/CREAC. Use when drafting an opinion, brief, or memo and the reasoning needs to be laid out element by element."
 license: "MIT"

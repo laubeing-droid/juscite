@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "legislative-process-guide"
 description: "Explains the Finnish legislative process from initiative to entry into force — pre-preparation, basic preparation, public consultation, finalization, government decision, parliamentary consideration and confirmation — and helps phase, schedule and track a legislative project."
 license: "MIT"

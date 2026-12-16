@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "zoning-and-construction"
 description: "Assess Finnish zoning and construction matters under the Land Use Act (132/1999) and the new Building Act (751/2023): interpreting plan provisions, participating in the planning process, building permit requirements and preconditions, deviation decisions, and appeals against plan and permit decisions."
 license: "MIT"

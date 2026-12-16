@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "anti-money-laundering"
 description: "Build and review an organization's AML/CFT compliance under the Finnish Anti-Money Laundering Act (444/2017): scope assessment, risk assessment, customer due diligence and beneficial-owner identification, PEP handling, suspicious transaction reporting to the Financial Intelligence Unit, and the compliance program framework."
 license: "MIT"

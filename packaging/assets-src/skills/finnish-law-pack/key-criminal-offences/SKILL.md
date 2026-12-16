@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "key-criminal-offences"
 description: "Identify the applicable offence definitions under the Finnish Criminal Code (39/1889): map an act to likely offence titles, distinguish basic, aggravated, and petty forms, and draw the line between neighbouring offences such as theft, embezzlement, and fraud, from a defence, injured-party, or compliance perspective."
 license: "MIT"

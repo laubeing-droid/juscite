@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "case-law-summary"
 description: "Structure and summarize a Finnish court decision (KKO, KHO, courts of appeal, Market Court and others): identifiers, legal question, facts, outcome, ratio decidendi, and precedential value, based strictly on the actual decision text."
 license: "MIT"

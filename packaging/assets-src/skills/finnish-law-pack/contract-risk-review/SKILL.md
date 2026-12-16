@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 id: fi-contract-risk-review
 name: "contract-risk-review"
 description: "Clause-by-clause contract risk review under Finnish contract law with a traffic-light classification (GREEN / YELLOW / RED): identify one-sided or unconscionable terms, liability cap problems, mandatory-law conflicts, and produce concrete amendment proposals."

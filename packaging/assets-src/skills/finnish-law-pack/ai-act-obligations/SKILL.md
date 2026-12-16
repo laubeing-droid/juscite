@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "ai-act-obligations"
 description: "Compile the obligations that apply to an AI system under the EU AI Act (Regulation (EU) 2024/1689) by role (provider/deployer) and risk class, including the Annex IV technical documentation checklist for high-risk systems and GPAI obligations."
 license: "MIT"

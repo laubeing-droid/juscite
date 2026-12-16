@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "financing-and-security-interests"
 description: "Draft and review Finnish financing agreements and security packages: promissory notes and loan agreements with covenants and acceleration clauses, pledges, real-estate mortgages, floating charges, guarantees and third-party pledges, perfection requirements, priority ranking, and clawback risk."
 license: "MIT"

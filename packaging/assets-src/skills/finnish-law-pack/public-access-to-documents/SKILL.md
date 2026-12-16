@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "public-access-to-documents"
 description: "Assess document publicity and respond to information requests under the Finnish Act on the Openness of Government Activities (621/1999): the principle of openness, grounds for secrecy, partial disclosure, response deadlines, and appealable refusal decisions."
 license: "MIT"

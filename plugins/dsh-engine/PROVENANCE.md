@@ -4424,3 +4424,22 @@ diligence 本地 20261206_克隆，Apache-2.0。续约分工六个文件原样�
 - U0030（note，跟随 A0940）：逐子差异独立验收；原 XLSX 超时或 DOCX 红字不算完整可接受修订——本包 DOCX 产物全走现 docxtpl/原件链，无红字替代路径；Electron/EXE 端到端 NOT_RUN。
 - 来源许可：element-templatesHybridSystem MIT（upstream/element-templates/LICENSE.txt 同源仓库）；doc-worker 与 cn-doc 仓库无许可文件=NONE（未授予复制权，按业主 2026-12-08 取材方式照搬，不标 MIT/宽许可；对外发布前由业主掌握）；vendor pizzip（MIT OR GPL-3.0）与 docxtemplater/@xmldom/xmldom（MIT）随包保留各自原许可文本。改动的原文件一律不加文件头来源声明（集中令）；来源义务落各自目录 SOURCE.md。
 - 资产新增后已刷 `packaging/hashes/assets.sha256` 基线（+18 文件行，本包 worktree 无 packaging/out，electron 层册未动——gen 的 electron 段按构建轮在收口树执行）。客户端 `docs/client/docs-client.js` 追加 `renderLitigationPanel`/`renderSpecializedPanel` 两导出并由构建脚本重新生成 `client/index.js`。
+## P13-W45 本机技能/资产导入安装链：异步作业、装前预览、清单不变量、工作流包与共享可见性（2026-12-17）
+
+### 来源与许可
+- mike-workflows（MIT，20261206_克隆 @ 20bed204）：U0107/U0109 的 pack 语义（显式 manifest.json 为成员/版本/连接器唯一声明、装前成员预览、四类具名成员拒绝 pack_missing_member/pack_extra_member/pack_duplicate_member/pack_bad_version、失败不留半包）为语义移植；本包未复制其任何源文件（原校验器 Python 件已由 P06-W56 以正本入册 `packaging/scripts/workflow-sources/`，本包零改动，7 测试基线沿用其登记）。
+- diligence（Apache-2.0）：A0700 清单三不变量（隐藏 Unicode/重复显示名/lowercase-hyphen slug 具名拒绝、合法项不因排序偏好重排）语义参照其 marketplace 校验约定；实现为本仓新写（catalog.js `INVISIBLE_UNICODE_RE`/`SKILL_SLUG_RE`/`assertNoDuplicateDisplayName`/`previewSkillManifest`）。cfl 参照资产（cfl-work-methods、marketplace.json/root-CLAUDE.md references）维持 P12-W04 原状，本包零改动。
+- doc-bridge（AGPL-3.0）：plugin-creator SKILL.md 维持 P12-W05 本机版原状，本包零改动。
+- upstream-doc-tools（PolyForm-Noncommercial-1.0.0）：A1093 学习迭代按业主裁定不做——本包未建 learning-iteration/memory-policy/atomic-write 移植件、未挂 /learning/* 路由与工具（负向验收在 probes P13-W45 段）。
+
+### 本包新写（非上游拷贝）
+- `skills/catalog.js`｜installFromPath 拆为阶段回调包装器 + #installFromPath（五节点 onStage：staging/validating/replacing/refreshing/completed，异常 onStage('failed',error) 后原样重抛，签名向后兼容）；readSkillManifest 追加不可见 Unicode/slug 两条具名不变量；installFromPath 追加重复显示名检查（排除同号替换）。
+- `skills/index.js`｜createInstallJobService（.install-jobs 任务簿：start 立即回 jobId、25ms 启动延迟保证 queued 可观察与同路径去重窗口、重启非终态改标 interrupted 保已装目录原样、tmp+rename 原子写）+ 七条路由（/install-jobs/start|status、/preview、/assets/import|list|copy）。
+- `skills/assets.js`｜importAsset（zip/目录工作流包：条目消毒、成员四拒、装前 {members,versions,connectorRequirements} 预览、confirm 才整树落位、失败回滚、availability 沿源声明不硬编码覆盖）+ copyAsset（只读共享另存 <id>-copy，原资产零改动）+ listImported（owner/read/edit/jurisdictions 徽标数据面）+ 行只读守卫扩展（meta.read===true→readOnly）。
+- `skills/client-source.js`｜LocalInstallPanel（壳选件→预览→jobId→2 秒轮询至终态）与 ImportedAssetsPanel（徽标+只读项仅执行/另存副本）两新组件与 SkillsPanel 两个挂载行，既有面板零改动。
+- 壳三件套：channels.ts/ipc.ts/preload 各 +1 行透传 `skills:pick-install-source`（U0026 原生选件只回路径）；tsc -p tsconfig.node.json --noEmit 通过。
+- 资产：`packaging/assets-src/skills/jurisdiction-packs/README.md` 新建（六包索引与涉外边界）；六管辖区包 115 个成员 SKILL.md 字节级插入 jurisdiction frontmatter 一行（fi/de/eu/eu/cn/intl；正本自 absorb 复原后按原 CRLF 风格插入，逐包 SOURCE.md 登记改动）；assets.sha256 基线已 gen 重出（electron-layer 基线零漂移）。
+
+### 许可义务落实
+- 本包 copied=false（mike 语义移植、cfl 约定参照，均不复制原件）；六管辖区包为既有 MIT 正本（P06-W56 入册），本包仅在成员 frontmatter 追加一行 jurisdiction 与各包 SOURCE.md 登记，原 LICENSE.txt/SOURCE.md 保留。
+- `packaging/THIRD-PARTY-NOTICES.md` 生成物不手改；新增资产文件 1 个已 gen 刷基线。

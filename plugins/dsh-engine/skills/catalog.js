@@ -390,11 +390,41 @@ function assertInsideSkillRoot(root, target, kind) {
 }
 
 /** 读+解析技能包 skill.json（同 parseManifest 契约；legacy SKILL.md 面无清单
- * = undefined）。 */
-function readSkillManifest(sourcePath) {
+ * = undefined）——纯读取，不含命名不变量（PIT #49 containment 等安全检查
+ * 需要先于卫生检查抛错，见 assertManifestNaming）。 */
+function parseSkillManifest(sourcePath) {
   const manifestPath = join(sourcePath, 'skill.json')
   if (!existsSync(manifestPath)) return undefined
   return parseManifest(JSON.parse(readFileSync(manifestPath, 'utf8')))
+}
+
+/** P13-W45（A0700）清单命名不变量：bidi/零宽不可见 Unicode 显示名与
+ * lowercase-hyphen 目录 slug，违者具名抛错 fail-closed；重复显示名检查需要
+ * 已装/市场目录上下文，由 installFromPath/preview 调 assertNoDuplicateDisplayName。
+ * 本检查只拒不排序：合法项顺序保持扫描顺序，不被任何排序偏好重排。 */
+const INVISIBLE_UNICODE_RE = /[\u{200b}-\u{200f}\u{202a}-\u{202e}\u{2066}-\u{2069}]/u
+const SKILL_SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
+
+function assertManifestNaming(sourcePath, manifest) {
+  const dirName = basename(sourcePath)
+  if (!SKILL_SLUG_RE.test(dirName)) {
+    throw new Error(`manifest_bad_slug: skill directory name must be lowercase-hyphen: ${dirName}`)
+  }
+  if (manifest && INVISIBLE_UNICODE_RE.test(manifest.name)) {
+    throw new Error('manifest_name_invisible_unicode: skill.json name carries bidi/zero-width invisible Unicode')
+  }
+}
+
+function assertNoDuplicateDisplayName(name, existingSkills, excludeId) {
+  const hit = existingSkills.find((skill) => skill.id !== excludeId && skill.name === name)
+  if (hit) throw new Error(`manifest_duplicate_name: display name "${name}" is already used by installed/market skill ${hit.id}`)
+}
+
+/** 读+解析+命名不变量（预览面与既有调用方默认口径）。 */
+function readSkillManifest(sourcePath) {
+  const manifest = parseSkillManifest(sourcePath)
+  assertManifestNaming(sourcePath, manifest)
+  return manifest
 }
 
 /** PIT #49 审批预告面（runtime approval-gate install-preview 缝件同源口径）：
@@ -404,6 +434,16 @@ export function manifestEntryPathForPreview(sourcePath) {
   const manifest = readSkillManifest(sourcePath)
   if (!manifest) return undefined
   return assertInsideSkillRoot(sourcePath, manifest.entry, 'entry')
+}
+
+/** P13-W45（C097/A0700）装前预览的清单读取面：同一 readSkillManifest（不可见
+ * Unicode/slug 不变量在此具名拒绝）+ 重复显示名检查（排除同号替换包）。
+ * legacy 无清单返回 undefined。预览只读，不落任何盘。 */
+export function previewSkillManifest(sourcePath, existingSkills = [], excludeId) {
+  const manifest = readSkillManifest(sourcePath)
+  if (!manifest) return undefined
+  assertNoDuplicateDisplayName(manifest.name, existingSkills, excludeId ?? slug(manifest.id ?? manifest.name))
+  return manifest
 }
 
 /** P02-W56（U0110/U0101）legacy 包 assets/ 发现（mike 惯例位；上限 200 文件
@@ -1067,21 +1107,40 @@ export class SkillsCatalog {
       .join('\n\n')
   }
 
+  /** P13-W45（A0917）：installFromPath 的可选阶段回调包装——异常路径统一
+   * onStage('failed', error) 后原样重抛；原有安装算法零改动（见 #installFromPath）。 */
+  async installFromPath(sourcePath, overwrite = false, onStage) {
+    try {
+      return await this.#installFromPath(sourcePath, overwrite, onStage)
+    } catch (error) {
+      onStage?.('failed', error)
+      throw error
+    }
+  }
+
   /** PIT #70 stage-verify-replace 安装（原 installFromPath 同款：渠道声明契约
    * 前置 + PIT #49 源/暂存双 containment + 整目录换装 + 回滚；覆盖=整目录替换
-   * 而非两版并档）。 */
-  async installFromPath(sourcePath, overwrite = false) {
+   * 而非两版并档）。P13-W45：第三参 onStage 在既有五个节点各回写一次阶段；
+   * 重复显示名（A0700 b 条）对已装/市场清单具名拒——排除本次要覆盖的同号包。 */
+  async #installFromPath(sourcePath, overwrite, onStage) {
     const resolvedSource = resolve(sourcePath)
     if (!(await isSkillDirectory(resolvedSource))) {
       throw new Error(`Source path is not a valid skill directory: ${resolvedSource}`)
     }
     await assertInstallChannelDeclaration(resolvedSource)
     // PIT #49 (RV-02)：复制任何东西之前先对源包验 entry/assets containment——
-    // 逃逸 entry 在此拒绝（fail-closed），用户根永不物化不安全包。
-    const sourceManifest = readSkillManifest(resolvedSource)
+    // 逃逸 entry 在此拒绝（fail-closed），用户根永不物化不安全包；安全检查先于
+    // 命名卫生检查（A0700 不变量在其后，probe-49 拒装语义原序保留）。
+    const sourceManifest = parseSkillManifest(resolvedSource)
     if (sourceManifest) {
       assertInsideSkillRoot(resolvedSource, sourceManifest.entry, 'entry')
       for (const asset of sourceManifest.assets) assertInsideSkillRoot(resolvedSource, asset, 'asset')
+      // P13-W45（A0700）：命名不变量 + 显示名与已装/市场清单撞车具名拒（排除同号替换）
+      assertManifestNaming(resolvedSource, sourceManifest)
+      await this.ensureLoaded()
+      assertNoDuplicateDisplayName(sourceManifest.name, this.skills, slug(sourceManifest.id ?? sourceManifest.name))
+    } else {
+      assertManifestNaming(resolvedSource, sourceManifest)
     }
     const skillName = basename(resolvedSource)
     const userSkillRoot = resolve(this.config.userSkillRoot)
@@ -1093,6 +1152,7 @@ export class SkillsCatalog {
     if (existsSync(targetPath) && !overwrite) {
       throw new Error(`Skill '${skillName}' is already installed. Use overwrite: true to replace it.`)
     }
+    onStage?.('staging')
     await mkdir(userSkillRoot, { recursive: true })
     const stagingBase = await mkdtemp(join(userSkillRoot, '.install-staging-'))
     const stagedPath = join(stagingBase, skillName)
@@ -1109,6 +1169,7 @@ export class SkillsCatalog {
       })
       // 对暂存包（真正会替换目标的字节）跑与源检查相同的清单+containment 契约；
       // 验证失败保旧包原样（fail-closed——尚未 rename 任何东西）
+      onStage?.('validating')
       const stagedManifest = readSkillManifest(stagedPath)
       if (stagedManifest) {
         assertInsideSkillRoot(stagedPath, stagedManifest.entry, 'entry')
@@ -1153,6 +1214,7 @@ export class SkillsCatalog {
     // 换装阶段：整目录 rename（同卷——staging 在用户根内）。rename-away 失败
     // 保旧包原样；备份已建后的 replace 失败故意留下 staging：回滚也失败时它
     // 是旧包唯一幸存副本（点目录永不被扫描）。
+    onStage?.('replacing')
     if (existsSync(targetPath)) {
       const backupPath = join(stagingBase, `${skillName}.previous`)
       try {
@@ -1183,7 +1245,9 @@ export class SkillsCatalog {
     // 成功：staging（仍持有备份副本）已是垃圾——丢弃（同失败路瞬态锁重试纪律）
     await rm(stagingBase, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
     if (!this.config.roots.includes(userSkillRoot)) this.config.roots.push(userSkillRoot)
+    onStage?.('refreshing')
     await this.refresh()
+    onStage?.('completed')
     return { skillName, sourcePath: resolvedSource, targetPath, userSkillRoot }
   }
 }

@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "prosecution-and-defence"
 description: "Structure the court phase of a Finnish criminal case: analysing the summons application, drafting the defendant's response, plea bargaining via judgment proposal, evidence, main hearing, sentencing position, and appeal."
 license: "MIT"

@@ -1,4 +1,5 @@
 ---
+jurisdiction: "de"
 name: "dokumente-intake"
 description: "When Dokumentenintake in Insolvency and Restructuring Law is required: checks deadline, form, jurisdiction, legal remedy, and immediate measures; produces a deadline and risk indicator with immediate action steps."
 license: "MIT"

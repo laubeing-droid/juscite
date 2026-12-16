@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "competition-compliance"
 description: "Build and maintain a competition law compliance program under Finnish and EU rules: risk mapping, ground rules for competitor contacts, trade associations and information exchange, dawn raid readiness, and competitive neutrality of public-sector business activity."
 license: "MIT"

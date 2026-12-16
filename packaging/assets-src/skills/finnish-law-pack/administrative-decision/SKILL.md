@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "administrative-decision"
 description: "Draft and review a Finnish administrative decision under the Administrative Procedure Act (434/2003): competence, good governance principles, hearing of parties, disqualification, reasoning, appeal instructions, and service of the decision."
 license: "MIT"

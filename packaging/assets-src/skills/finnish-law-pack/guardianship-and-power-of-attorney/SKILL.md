@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "guardianship-and-power-of-attorney"
 description: "Structure Finnish guardianship matters and advance planning: assess the need for guardianship under the Guardianship Services Act (442/1999), draft and review continuing powers of attorney under Act 648/2007, outline a guardian's duties, permit requirements and accounting obligations, and identify conflicts of interest requiring a substitute guardian."
 license: "MIT"

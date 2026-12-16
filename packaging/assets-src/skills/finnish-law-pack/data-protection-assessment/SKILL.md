@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "data-protection-assessment"
 description: "Assess planned personal data processing under the GDPR and the Finnish Data Protection Act: lawful basis, processing principles, special category data, and whether a data protection impact assessment (DPIA) is required."
 license: "MIT"

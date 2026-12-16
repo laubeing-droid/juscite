@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "damages-and-tort-liability"
 description: "Assess liability for damages under Finnish law (Tort Liability Act 412/1974) from both claimant and defendant perspectives: contractual versus non-contractual liability, negligence, causation, categories of loss, vicarious and strict liability, quantum, adjustment, and the practical claim path."
 license: "MIT"

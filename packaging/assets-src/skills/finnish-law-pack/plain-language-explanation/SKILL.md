@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "plain-language-explanation"
 description: "Explain Finnish legal text — statutes, contract clauses, decisions, or pleadings — in clear everyday language for a client or other layperson, preserving obligations, deadlines, and reservations without distorting the legal meaning."
 license: "MIT"

@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "criminal-investigation-and-coercive-measures"
 description: "Support defence counsel during the Finnish criminal pre-trial investigation: interrogation preparation, assessment of coercive measures such as detention and searches, investigation requests, and the closing statement before charge consideration."
 license: "MIT"

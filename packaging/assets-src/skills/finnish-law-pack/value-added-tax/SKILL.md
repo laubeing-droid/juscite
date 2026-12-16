@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "value-added-tax"
 description: "Analyze Finnish value added tax questions under the Value Added Tax Act (1501/1993): taxability and rates, deduction rights, reverse charge, international trade (intra-EU supplies, exports, distance selling), real estate VAT, and reporting and correction of returns."
 license: "MIT"

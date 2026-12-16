@@ -1,4 +1,5 @@
 ---
+jurisdiction: "intl"
 name: "adversarial-legal-review"
 description: "A red team for a high-stakes deliverable - takes a finished document (a legal opinion, a DD or M&A memo, a court or board submission, a recommendation) and runs an adversarial debate: a builder constructs the strongest version of the thesis, an attacker tears it apart with counter-arguments and contrary authority, a synthesizer reconciles pillar by pillar, and a verifier runs a ten-point final check. A bounded revision loop with regression-revert guarantees the delivered version is never worse than the best one seen. Cost-gated: for high-stakes work only, not every query. Use when the question is what the other side will say, where the weaknesses are, or whether a thesis survives attack - before an opinion, memo, or submission goes out."
 license: "MIT"

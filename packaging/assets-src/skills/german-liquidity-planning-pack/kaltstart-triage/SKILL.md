@@ -1,4 +1,5 @@
 ---
+jurisdiction: "de"
 name: "kaltstart-triage"
 description: "When Kaltstart Triage in Insolvency and Restructuring Law is required: clarifies role, objective, deadline, documents, and the appropriate next specialist workflow; produces a deadline and risk indicator with immediate action steps."
 license: "MIT"

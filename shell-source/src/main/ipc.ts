@@ -431,6 +431,16 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
     });
     return result.canceled || !result.filePaths.length ? { canceled: true, path: null } : { canceled: false, path: result.filePaths[0]! };
   });
+  // P13-W45（U0026）：技能/工作流包本机导入的原生选件——仅回传本机路径（目录
+  // 或 zip），不做安装业务；安装仍走现 P 安装路由。
+  put('skills:pick-install-source', async () => {
+    const result = await dialog.showOpenDialog(ctx.getMainWindow()!, {
+      title: '选择技能目录或 ZIP',
+      properties: ['openFile', 'openDirectory'],
+      filters: [{ name: '技能包', extensions: ['zip'] }]
+    });
+    return result.canceled || !result.filePaths.length ? { canceled: true, path: null } : { canceled: false, path: result.filePaths[0]! };
+  });
   put('deepseek:config:write', async payload => {
     if (!ctx.mcpConfiguration) throw new Error('mcp_configuration_owner_unavailable');
     const permission = await ctx.runtime.checkAccess(true);

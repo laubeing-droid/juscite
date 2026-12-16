@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "document-table-comparison"
 description: "Compare multiple similar legal documents side by side or extract structured tables from a single document, with every cell sourced to a document location, given a confidence score, and gaps marked explicitly instead of left blank."
 license: "MIT"

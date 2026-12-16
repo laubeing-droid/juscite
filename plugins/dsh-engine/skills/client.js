@@ -456,6 +456,141 @@ function Methods({ sessionId, insertApplicationDraft, refresh, state, showHidden
     )
   );
 }
+function LocalInstallPanel({ refresh }) {
+  const [path, setPath] = useState(""), [preview, setPreview] = useState(null), [job, setJob] = useState(null), [error, setError] = useState(""), [busy, setBusy] = useState(false);
+  const act = async (work) => {
+    setBusy(true);
+    setError("");
+    try {
+      await work();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const pick = () => act(async () => {
+    const bridge = window.dsGui;
+    if (!bridge || typeof bridge.pickSkillInstallSource !== "function") throw new Error("\u5F53\u524D\u58F3\u4E0D\u652F\u6301\u9009\u62E9\u6280\u80FD\u5305\uFF0C\u8BF7\u76F4\u63A5\u8F93\u5165\u672C\u673A\u8DEF\u5F84");
+    const result = await bridge.pickSkillInstallSource();
+    if (!result || result.canceled || !result.path) return;
+    setPath(result.path);
+    setPreview(null);
+    setJob(null);
+  });
+  const runPreview = () => act(async () => {
+    setPreview(await skillsApi("preview", { path }));
+    setJob(null);
+  });
+  const startInstall = () => act(async () => {
+    const started = await skillsApi("install-jobs/start", { sourcePath: path });
+    setPreview(null);
+    setJob({ jobId: started.jobId, status: started.status, stages: [], error: null, installed: null });
+  });
+  useEffect(() => {
+    if (!job?.jobId) return;
+    let alive = true;
+    const timer = setInterval(async () => {
+      try {
+        const value = await skillsApi("install-jobs/status", { jobId: job.jobId });
+        if (!alive || !value.job) return;
+        setJob(value.job);
+        if (["completed", "failed", "interrupted"].includes(value.job.status)) {
+          clearInterval(timer);
+          if (value.job.status === "completed") await refresh();
+        }
+      } catch (e) {
+        if (alive) setError("\u8F6E\u8BE2\u5931\u8D25\uFF1A" + e.message);
+      }
+    }, 2e3);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [job?.jobId]);
+  const stageText = job ? [job.status, ...job.stages || []].filter((value, index, all) => all.indexOf(value) === index).join(" \u2192 ") : "";
+  return h(
+    "details",
+    { "data-skills-local-import": "", style: { marginBlock: 12 } },
+    h("summary", null, "\u672C\u673A\u76EE\u5F55\u5BFC\u5165\uFF08\u9884\u89C8 \u2192 \u5F02\u6B65\u5B89\u88C5\uFF09"),
+    h(
+      "div",
+      { style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBlock: 8 } },
+      h("input", { "aria-label": "\u6280\u80FD\u5305\u8DEF\u5F84", placeholder: "\u672C\u673A\u6280\u80FD\u76EE\u5F55\u6216 .zip \u7EDD\u5BF9\u8DEF\u5F84", value: path, disabled: busy, onChange: (e) => setPath(e.target.value), style: { ...control, flex: 1, minWidth: 220 } }),
+      h("button", { type: "button", disabled: busy, style: control, onClick: pick }, "\u9009\u62E9\u76EE\u5F55/ZIP"),
+      h("button", { type: "button", disabled: busy || !path, style: control, onClick: runPreview }, "\u9884\u89C8"),
+      h("button", { type: "button", disabled: busy || !path, style: control, onClick: startInstall }, "\u5F00\u59CB\u5B89\u88C5")
+    ),
+    preview && h(
+      "div",
+      { "data-skills-preview": "", style: { fontSize: 12, background: "var(--ds-surface-subtle)", padding: 8, borderRadius: 6 } },
+      h("p", { style: { margin: "0 0 4px" } }, "\u540D\u79F0 " + (preview.title || preview.name) + " \xB7 \u7248\u672C " + (preview.version || "?") + " \xB7 \u6587\u4EF6 " + preview.fileCount + " \u4E2A \xB7 \u6E20\u9053\u58F0\u660E " + (preview.channelDeclared ? "\u6709" : "\u65E0") + (preview.shadowsInstalled ? " \xB7 \u540C\u540D\u5DF2\u88C5\uFF08\u88C5\u4E0A\u5373\u8986\u76D6\uFF09" : "")),
+      h("p", { style: { margin: "0 0 4px", color: "var(--ds-text-muted)" } }, "\u98CE\u9669\uFF1Ahooks " + preview.risks.riskHints.hooks + " \xB7 \u811A\u672C " + preview.risks.scripts.count + " \xB7 \u53EF\u6267\u884C " + preview.risks.riskHints.executables + " \xB7 \u5916\u94FE " + preview.risks.riskHints.externalUrls),
+      h("details", null, h("summary", null, "\u6587\u4EF6\u6E05\u5355\uFF08\u524D 20 \u9879\uFF09"), ...(preview.files || []).slice(0, 20).map((file) => h("div", { key: file.relative }, file.relative + (file.isScript ? "\uFF08\u811A\u672C\uFF09" : ""))))
+    ),
+    job && h(
+      "p",
+      { "data-skills-install-job": "", role: "status", style: { fontSize: 12 } },
+      "\u5B89\u88C5\u4F5C\u4E1A " + job.jobId.slice(0, 8) + "\uFF1A" + stageText + (job.error ? " \xB7 " + job.error : "") + (job.installed ? " \xB7 \u5DF2\u88C5 " + job.installed.skillName : "")
+    ),
+    error && h("p", { role: "alert", style: { fontSize: 12 } }, error)
+  );
+}
+function ImportedAssetsPanel({ insertApplicationDraft }) {
+  const [rows, setRows] = useState(null), [error, setError] = useState(""), [notice, setNotice] = useState(""), [busy, setBusy] = useState(false);
+  const load = async () => setRows((await skillsApi("assets/list")).assets || []);
+  useEffect(() => {
+    let alive = true;
+    load().catch((e) => {
+      if (alive) setError(e.message);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const act = async (work) => {
+    setBusy(true);
+    setError("");
+    try {
+      await work();
+      await load();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const run = (row) => act(async () => {
+    const result = await skillsApi("assets/prepare-role-turn", { assetId: row.assetId, jurisdiction: (row.jurisdictions || [])[0] || "" });
+    if (insertApplicationDraft) insertApplicationDraft(result.instructions);
+    setNotice("\u5DF2\u6309 " + row.assetId + " v" + row.revision + " \u751F\u6210\u6267\u884C\u6307\u4EE4");
+  });
+  const copy = (row) => act(async () => {
+    const result = await skillsApi("assets/copy", { assetId: row.assetId });
+    setNotice("\u5DF2\u53E6\u5B58\u526F\u672C " + result.assetId + "\uFF08\u539F\u8D44\u4EA7\u672A\u6539\u52A8\uFF09");
+  });
+  return h(
+    "details",
+    { "data-skills-imported-assets": "", style: { marginBlock: 12 } },
+    h("summary", null, "\u8D44\u4EA7\u533A \xB7 \u5DF2\u5BFC\u5165\u5DE5\u4F5C\u6D41\u5305 " + (rows ? rows.length : "\u2026")),
+    notice && h("p", { role: "status", style: { fontSize: 12 } }, notice),
+    error && h("p", { role: "alert", style: { fontSize: 12 } }, error),
+    rows !== null && rows.length === 0 && h("p", { style: { fontSize: 12, color: "var(--ds-text-muted)" } }, "\u8FD8\u6CA1\u6709\u5BFC\u5165\u7684\u5DE5\u4F5C\u6D41\u5305\u3002"),
+    (rows || []).map((row) => h(
+      "div",
+      { key: row.assetId, style: { borderTop: "1px solid var(--ds-border)", padding: "8px 0", display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" } },
+      h("strong", { style: { fontSize: 13 } }, row.title),
+      h("span", { style: { fontSize: 11, color: "var(--ds-text-muted)" } }, row.assetId + " \xB7 " + row.packId),
+      h("span", { style: { fontSize: 11, background: "var(--ds-surface-subtle)", padding: "2px 6px", borderRadius: 4 } }, "owner " + (row.owner || "read/edit")),
+      h("span", { style: { fontSize: 11, background: row.readOnly ? "var(--ds-surface-subtle)" : "transparent", padding: "2px 6px", borderRadius: 4 } }, row.readOnly ? "read \u53EA\u8BFB\u5171\u4EAB" : "\u53EF\u7F16\u8F91"),
+      ...(row.jurisdictions || []).map((tag) => h("span", { key: tag, "data-jurisdiction": tag, style: { fontSize: 11, border: "1px solid var(--ds-border)", padding: "1px 6px", borderRadius: 4 } }, "jurisdiction " + tag)),
+      h("span", { style: { flex: 1 } }),
+      h("button", { type: "button", disabled: busy, style: control, onClick: () => run(row) }, "\u6267\u884C"),
+      h("button", { type: "button", disabled: busy, style: control, onClick: () => copy(row) }, "\u53E6\u5B58\u526F\u672C"),
+      row.readOnly && h("span", { style: { fontSize: 11, color: "var(--ds-text-muted)" } }, "\u53EA\u8BFB\u5171\u4EAB\uFF1A\u53EF\u6267\u884C/\u53E6\u5B58\u526F\u672C\uFF0C\u4E0D\u53EF\u6539\u539F\u8D44\u4EA7")
+    ))
+  );
+}
 function SkillsPanel({ insertApplicationDraft, activeThreadId } = {}) {
   const [data, setData] = useState(null), [installed, setInstalled] = useState(null), [query, setQuery] = useState(""), [busy, setBusy] = useState(false), [error, setError] = useState(""), [showHidden, setShowHidden] = useState(false), [mode, setMode] = useState("on"), [materialsOpen, setMaterialsOpen] = useState(null);
   const load = async () => {
@@ -490,6 +625,8 @@ function SkillsPanel({ insertApplicationDraft, activeThreadId } = {}) {
     "section",
     { "data-skills-panel": "", style: { font: "inherit", color: "var(--ds-text)", maxWidth: 960, margin: "auto", padding: 24 } },
     h(Methods, { key: activeThreadId, sessionId: activeThreadId, insertApplicationDraft, refresh: load, state: installed, showHidden }),
+    h(ImportedAssetsPanel, { insertApplicationDraft }),
+    h(LocalInstallPanel, { refresh: load }),
     h(
       "div",
       { style: { display: "flex", justifyContent: "space-between", gap: 16, alignItems: "center" } },

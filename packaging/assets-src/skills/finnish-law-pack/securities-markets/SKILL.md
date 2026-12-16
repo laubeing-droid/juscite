@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "securities-markets"
 description: "Structure a Finnish listed company's securities-market obligations: inside information handling and disclosure under MAR, insider lists, managers' transactions, closed windows, flagging of major holdings, prospectus requirements, IPOs and public takeover bids under the Securities Markets Act (746/2012)."
 license: "MIT"

@@ -1,4 +1,5 @@
 ---
+jurisdiction: "eu"
 name: "contract-clause-checklist"
 description: "Walk a single contract against 41 clause categories from the CUAD taxonomy: first assess which categories this deal needs, then mark each applicable one present, absent, or risky, quoting the clause when present, so that a safeguard the deal needs does not slip through by omission. Extractive: findings come from the contract text, not paraphrase. Use before signing, in negotiation, or in due diligence of one agreement, when the question is what is missing from this contract and which clauses bite. Jurisdiction-neutral framing with common-law roots; the assessment and the recommendation stay with the lawyer."
 license: "MIT"

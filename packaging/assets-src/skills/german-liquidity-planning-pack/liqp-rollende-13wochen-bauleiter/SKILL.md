@@ -1,4 +1,5 @@
 ---
+jurisdiction: "de"
 name: "liqp-rollende-13wochen-bauleiter"
 description: "When LiqP: 13-Wochen-Plan Bauleiter in Insolvency and Restructuring Law is required: checks deadline, form, jurisdiction, legal remedy, and immediate measures; produces a deadline and risk indicator with immediate action steps."
 license: "MIT"

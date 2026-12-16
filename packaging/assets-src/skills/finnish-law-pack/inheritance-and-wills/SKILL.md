@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "inheritance-and-wills"
 description: "Structure Finnish inheritance matters under the Code of Inheritance (40/1965): statutory order of succession, drafting and interpreting wills with strict form requirements, forced heirship (lakiosa) of direct descendants, the surviving spouse's position, estate inventory and administration, and division of the estate."
 license: "MIT"

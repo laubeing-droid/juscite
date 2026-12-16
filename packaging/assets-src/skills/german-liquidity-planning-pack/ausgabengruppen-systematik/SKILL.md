@@ -1,4 +1,5 @@
 ---
+jurisdiction: "de"
 name: "ausgabengruppen-systematik"
 description: "When Liqui: Ausgabengruppen in Insolvency and Restructuring Law is required: organises facts, norm, burden of proof, counter-arguments, and next step; produces an interface map with conflict, jurisdiction, and evidence questions."
 license: "MIT"

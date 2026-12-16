@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "contract-drafting"
 description: "Draft clear, balanced contracts under Finnish contract law: gather the commercial terms, apply the established structure and key clauses, respect mandatory consumer and employment law, and produce an editable draft with open items clearly marked."
 license: "MIT"

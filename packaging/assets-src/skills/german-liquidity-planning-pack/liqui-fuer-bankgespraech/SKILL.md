@@ -1,4 +1,5 @@
 ---
+jurisdiction: "de"
 name: "liqui-fuer-bankgespraech"
 description: "When Liqui fuer Bankgespraech in Insolvency and Restructuring Law is required: organises file content, evidence, gaps, and follow-up requests; produces a directly usable work product with check points, risks, and next step."
 license: "MIT"

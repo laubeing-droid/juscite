@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "copyright-law"
 description: "Analyse Finnish copyright questions under the Copyright Act (404/1961, as amended by the DSM directive reforms): subsistence and ownership of rights, employment and commissioned works, licensing and transfers, permitted uses such as quotation and text-and-data mining, infringement assessment, and AI-related copyright issues."
 license: "MIT"

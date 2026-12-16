@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "privacy-notice"
 description: "Draft a privacy notice for data subjects (GDPR Articles 13-14) or an internal record of processing activities (GDPR Article 30) in Finnish, with all mandatory content elements and plain-language requirements."
 license: "MIT"

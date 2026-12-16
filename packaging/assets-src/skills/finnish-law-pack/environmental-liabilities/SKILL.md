@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "environmental-liabilities"
 description: "Assess Finnish environmental liabilities across three layers: public-law remediation responsibility for contaminated soil and groundwater (Environmental Protection Act 527/2014), strict civil liability for environmental damage (737/1994), environmental criminal liability, and environmental due diligence and risk allocation in transactions."
 license: "MIT"

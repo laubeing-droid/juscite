@@ -116,6 +116,8 @@ export interface DsGuiApi {
   saveSkillFile(rootPath: string, skillName: string, content: string): Promise<unknown>;
   importSkill(): Promise<unknown>;
   openSkillRoot(rootPath: string): Promise<unknown>;
+  // P13-W45（U0026）：本机技能/工作流包原生选件，只透传路径不塞业务。
+  pickSkillInstallSource(): Promise<{ canceled: boolean; path: string | null }>;
 
   // ---- deepseek config ----------------------------------------------------
   getDeepseekConfigFile(): Promise<unknown>;
@@ -296,6 +298,7 @@ const api: DsGuiApi = {
   saveSkillFile: (rootPath, skillName, content) => invoke('skill:save-file', { rootPath, skillName, content }),
   importSkill: () => invoke('skill:import'),
   openSkillRoot: (rootPath) => invoke('skill:open-root', rootPath),
+  pickSkillInstallSource: () => invoke('skills:pick-install-source'),
 
   getDeepseekConfigFile: () => invoke('deepseek:config:read'),
   getAnonymizerConfiguration: () => invoke('anonymizer:configuration:get'),

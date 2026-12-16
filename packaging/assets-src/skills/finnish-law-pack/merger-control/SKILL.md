@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "merger-control"
 description: "Assess Finnish and EU merger control obligations (Competition Act 948/2011 Chapter 4, EU Merger Regulation): notification duty, turnover thresholds, filing preparation, standstill obligation and gun jumping risk, remedies, and ancillary restraints."
 license: "MIT"

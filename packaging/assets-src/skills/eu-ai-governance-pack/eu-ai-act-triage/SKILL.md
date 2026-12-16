@@ -1,4 +1,5 @@
 ---
+jurisdiction: "eu"
 name: "eu-ai-act-triage"
 description: "Fast triage of a system under the EU AI Act (Regulation (EU) 2024/1689) - 20-40 minutes through a chain of eight questions: is it an AI system at all (Article 3(1)), is the practice prohibited (Article 5), is it high-risk (Article 6 plus Annexes I and III), is general-purpose AI in play (Chapter V), which transparency obligations apply (Article 50), what is the operator's role (provider, deployer, importer, distributor, plus requalification under Article 25), and what is the resulting obligation map with deadlines. Output is a triage card: classification, role, applicable chapters, gaps, next steps, and a confidence tag on every cited provision. This is triage, not a conformity assessment - a high-risk, GPAI, or suspected-prohibited result routes to a human and a full analysis. Use when the question is whether the AI Act applies, how a system classifies, or whether the organisation is a provider or a deployer."
 license: "MIT"

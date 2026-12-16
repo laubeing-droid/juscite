@@ -1,4 +1,5 @@
 ---
+jurisdiction: "fi"
 name: "corporate-restructurings"
 description: "Structure Finnish M&A and corporate restructurings: choosing between a share deal and an asset deal, mergers and demergers under the Companies Act (624/2006), legal due diligence checklists, transaction documents (LOI, NDA, SPA/APA), merger control, third-party consents, and closing."
 license: "MIT"
