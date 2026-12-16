@@ -288,8 +288,13 @@ export type ChatBlock =
       summary: string
       toolName?: string
       status: ApprovalStatus | 'error'
-      risk?: ApprovalRisk
+      risk?: ApprovalRisk | string
       expiresAt?: number
+      /** P13-W38 K0189：真实 DTO 透传字段（缺失时不造默认值）。 */
+      source?: string
+      lane?: string
+      reason?: string
+      preview?: string
       errorMessage?: string
       meta?: RuntimeDisclosureMetadata
     }
@@ -323,8 +328,12 @@ export type ApprovalRequestPayload = {
   approvalId: string
   status?: ApprovalStatus
   background?: boolean
-  risk?: ApprovalRisk
+  risk?: ApprovalRisk | string
   expiresAt?: number
+  source?: string
+  lane?: string
+  reason?: string
+  preview?: string
   summary: string
   toolName?: string
   meta?: RuntimeDisclosureMetadata
@@ -493,6 +502,9 @@ export interface AgentProvider {
       reasoningEffort?: string
       displayText?: string
       background?: boolean
+      /** P13-W38 K0230：空侧回合（AI 标题等）无工具/无跨案记忆。 */
+      toolPolicy?: 'none'
+      memoryPolicy?: 'none'
       guiPlan?: {
         operation: 'draft' | 'refine'
         workspaceRoot: string
@@ -620,7 +632,8 @@ export interface AgentProvider {
   submitApprovalDecision?(
     approvalId: string,
     decision: 'allow' | 'deny',
-    remember?: boolean
+    remember?: boolean,
+    reason?: string
   ): Promise<void>
   /** Runtime HTTP compatibility path for request_user_input responses. */
   submitUserInputResponse?(requestId: string, answers: UserInputAnswer[], skipped?: string[]): Promise<void>

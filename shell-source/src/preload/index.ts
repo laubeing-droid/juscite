@@ -43,6 +43,8 @@ export interface DsGuiApi {
   // ---- settings -----------------------------------------------------------
   getSettings(): Promise<unknown>;
   setSettings(partial: unknown): Promise<unknown>;
+  getBalance(): Promise<unknown>;
+  refreshBalance(): Promise<unknown>;
   getCacheState(): Promise<unknown>;
   clearHttpCache(): Promise<unknown>;
   getBundledNotices(): Promise<unknown>;
@@ -213,6 +215,8 @@ const api: DsGuiApi = {
 
   getSettings: () => invoke('settings:get'),
   setSettings: (partial) => invoke('settings:set', partial),
+  getBalance: () => invoke('balance:get'),
+  refreshBalance: () => invoke('balance:refresh'),
   getCacheState: () => invoke('app:cache:state'),
   clearHttpCache: () => invoke('app:cache:clear'),
   getBundledNotices: () => invoke('app:bundled-notices'),

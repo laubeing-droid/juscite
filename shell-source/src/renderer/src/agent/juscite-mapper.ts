@@ -469,12 +469,32 @@ function toolBlockFromItem(item: CoreTurnItemJson, child?: CoreChildRuntimeMetad
   }
 }
 
+function optionalApprovalText(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined
+}
+
+function optionalApprovalExpiry(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined
+}
+
+function optionalApprovalRisk(value: unknown): import('./types').ApprovalRisk | string | undefined {
+  if (typeof value === 'string') return value.trim() ? value.trim() : undefined
+  return value && typeof value === 'object' ? value as import('./types').ApprovalRisk : undefined
+}
+
 export function upsertApprovalBlock(blocks: ChatBlock[], req: import('./types').ApprovalRequestPayload): ChatBlock[] {
   const index = blocks.findIndex((block) => block.kind === 'approval' && block.approvalId === req.approvalId)
   const old = blocks[index]
+  const oldApproval = old?.kind === 'approval' ? old : undefined
   const status = req.status ?? 'pending'
   if (!old && status !== 'pending' && !req.background) return blocks
   if (old?.kind === 'approval' && old.status !== 'pending' && status === 'pending') return blocks
+  const source = optionalApprovalText(req.source) ?? oldApproval?.source
+  const lane = optionalApprovalText(req.lane) ?? oldApproval?.lane
+  const reason = optionalApprovalText(req.reason) ?? oldApproval?.reason
+  const preview = optionalApprovalText(req.preview) ?? oldApproval?.preview
+  const risk = optionalApprovalRisk(req.risk) ?? oldApproval?.risk
+  const expiresAt = optionalApprovalExpiry(req.expiresAt) ?? oldApproval?.expiresAt
   const block: ChatBlock = {
     kind: 'approval',
     id: old?.id ?? 'approval-' + req.approvalId,
@@ -484,8 +504,12 @@ export function upsertApprovalBlock(blocks: ChatBlock[], req: import('./types').
     toolName: req.toolName,
     status,
     ...(req.meta ? { meta: req.meta } : {}),
-    ...(req.risk ? { risk: req.risk } : {}),
-    ...(req.expiresAt ? { expiresAt: req.expiresAt } : {})
+    ...(risk ? { risk } : {}),
+    ...(expiresAt ? { expiresAt } : {}),
+    ...(source ? { source } : {}),
+    ...(lane ? { lane } : {}),
+    ...(reason ? { reason } : {}),
+    ...(preview ? { preview } : {})
   }
   return index === -1 ? [...blocks, block] : blocks.map((item, i) => i === index ? { ...item, ...block } : item)
 }
@@ -663,6 +687,12 @@ function reasoningBlockFromItem(item: CoreTurnItemJson): ChatBlock | null {
 function approvalBlockFromItem(item: CoreTurnItemJson, child?: CoreChildRuntimeMetadataJson): ChatBlock {
   const meta: Record<string, unknown> = {}
   applyRuntimeDisclosureMeta(meta, item, child)
+  const source = optionalApprovalText(item.source)
+  const lane = optionalApprovalText(item.lane)
+  const reason = optionalApprovalText(item.reason)
+  const preview = optionalApprovalText(item.preview)
+  const risk = optionalApprovalRisk(item.risk)
+  const expiresAt = optionalApprovalExpiry(item.expiresAt)
   return {
     kind: 'approval',
     id: item.id,
@@ -670,8 +700,12 @@ function approvalBlockFromItem(item: CoreTurnItemJson, child?: CoreChildRuntimeM
     approvalId: item.approvalId ?? item.id,
     summary: item.summary?.trim() || 'Approval required',
     toolName: item.toolName,
-    ...(item.risk ? { risk: item.risk } : {}),
-    ...(item.expiresAt ? { expiresAt: item.expiresAt } : {}),
+    ...(risk ? { risk } : {}),
+    ...(expiresAt ? { expiresAt } : {}),
+    ...(source ? { source } : {}),
+    ...(lane ? { lane } : {}),
+    ...(reason ? { reason } : {}),
+    ...(preview ? { preview } : {}),
     status:
       item.status === 'allowed' || item.status === 'denied' || item.status === 'expired' || item.status === 'cancelled'
         ? item.status
@@ -1189,7 +1223,11 @@ export async function dispatchJusciteRuntimeEvent(
           status: event.status,
           background: event.background,
           risk: event.risk,
-          expiresAt: event.expiresAt
+          expiresAt: event.expiresAt,
+          ...(optionalApprovalText(event.source) ? { source: optionalApprovalText(event.source) } : {}),
+          ...(optionalApprovalText(event.lane) ? { lane: optionalApprovalText(event.lane) } : {}),
+          ...(optionalApprovalText(event.reason) ? { reason: optionalApprovalText(event.reason) } : {}),
+          ...(optionalApprovalText(event.preview) ? { preview: optionalApprovalText(event.preview) } : {})
         })
       }
       return

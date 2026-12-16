@@ -631,7 +631,7 @@ export function createMaintenanceActions(
     }
   },
 
-  resolveApproval: async (blockId, decision) => {
+  resolveApproval: async (blockId, decision, reason) => {
     const { blocks, activeThreadId, sidePanel, sideConversations } = get()
     const side = sidePanel.activeSideId ? sideConversations[sidePanel.activeSideId] : undefined
     const mainBlock = blocks.find((b) => b.id === blockId)
@@ -648,7 +648,8 @@ export function createMaintenanceActions(
       await p.submitApprovalDecision(
         block.approvalId,
         decision === 'allow' ? 'allow' : 'deny',
-        false
+        false,
+        typeof reason === 'string' && reason.trim() ? reason.trim() : undefined
       )
       set((s) => {
         const status = decision === 'allow' ? 'allowed' : 'denied'

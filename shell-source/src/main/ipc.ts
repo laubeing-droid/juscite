@@ -16,6 +16,7 @@
 import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, nativeImage, shell, type IpcMainInvokeEvent, type Session } from 'electron';
 import { startMcpOauthLoopback,cancelMcpOauthLoopback,type McpLoopback } from './mcp-oauth-loopback';
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
@@ -24,7 +25,7 @@ import { fileURLToPath } from 'node:url';
 import { INVOKE_CHANNELS, type EventChannel, type InvokeChannel } from '../shared/channels.js';
 // #123 空错误横幅修复：信封整形纯函数（shared 类型+纯函数叶文件，零 app-settings
 // 连通——type-only import 图仅 editor/diagnostics-contract/write-export 三叶）。
-import { DESKTOP_COMMANDS as GUI_DESKTOP_COMMANDS, describeDataComplianceUnreachable, shapeDataComplianceStatus } from '../shared/ds-gui-api.js';
+import { DESKTOP_COMMANDS as GUI_DESKTOP_COMMANDS, describeDataComplianceUnreachable, shapeDataComplianceStatus, type BalanceSnapshot } from '../shared/ds-gui-api.js';
 import type { SettingsStore } from './settings.js';
 import { SECRET_MASK } from './settings.js';
 import { BUILTIN_MODEL_PROVIDER_PRESETS as MODEL_PROVIDER_PRESETS } from '../shared/model-providers.js';
@@ -144,6 +145,115 @@ function registerWriteIpc(ctx: ShellContext, put: (channel: InvokeChannel, handl
   });
 }
 
+// ---- P13-W38 A0441: DeepSeek 余额快照（仅官方端点显式刷新）----------------
+// 来源：case-ref src-tauri/src/deepseek/mod.rs（PolyForm-Noncommercial-1.0.0，
+// 原件留存 shell-source/src/main/upstream/case-ref；来源登记见
+// plugins/dsh-engine/PROVENANCE.md 的 P13-W38 节）。原 SQLite 快照表薄转本机
+// userData JSON：按 sha256(baseUrl + apiKey).slice(0,16) 分键（Key 原文不落文件、
+// 不回 renderer、不写日志）；当天首查为 baseline，同日只更新 current。
+const OFFICIAL_DEEPSEEK_BASE_URL = 'https://api.deepseek.com';
+const OFFICIAL_DEEPSEEK_BALANCE_URL = `${OFFICIAL_DEEPSEEK_BASE_URL}/user/balance`;
+const BALANCE_TIMEOUT_MS = 15_000;
+const BALANCE_SNAPSHOT_FILE = 'balance-snapshot.json';
+type StoredBalanceSnapshot = {
+  currency: string;
+  current: number;
+  granted: number;
+  topup: number;
+  fetchedAt: number;
+  baseline: { value: number; date: string } | null;
+};
+
+function localBalanceDate(now = new Date()): string {
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function isBalanceRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** 十进制串 → number（拒绝符号/指数/空白/空串/非有限值；缺值或畸形返回 null，不补 0）。 */
+function parseBalanceDecimal(value: unknown): number | null {
+  if (typeof value !== 'string' || !/^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value)) return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function parseDeepSeekBalanceResponse(raw: unknown): { currency: string; current: number; granted: number; topup: number } | null {
+  if (!isBalanceRecord(raw)) return null;
+  if (Object.keys(raw).some((key) => key !== 'is_available' && key !== 'balances')) return null;
+  if (raw.is_available !== true || !Array.isArray(raw.balances)) return null;
+  const cny: Record<string, unknown>[] = [];
+  for (const entry of raw.balances) {
+    if (!isBalanceRecord(entry)) return null;
+    if (Object.keys(entry).some((key) => !['currency', 'total_balance', 'granted', 'topup'].includes(key))) return null;
+    if (typeof entry.currency !== 'string' || !entry.currency.trim()) return null;
+    if (entry.currency === 'CNY') cny.push(entry);
+  }
+  if (cny.length !== 1) return null;
+  const row = cny[0]!;
+  const current = parseBalanceDecimal(row.total_balance);
+  const granted = parseBalanceDecimal(row.granted);
+  const topup = parseBalanceDecimal(row.topup);
+  if (current === null || granted === null || topup === null) return null;
+  return { currency: 'CNY', current, granted, topup };
+}
+
+function readBalanceSnapshotMap(path: string): Record<string, StoredBalanceSnapshot> {
+  if (!existsSync(path)) return {};
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(path, 'utf8'));
+    if (!isBalanceRecord(parsed)) return {};
+    const out: Record<string, StoredBalanceSnapshot> = {};
+    for (const [key, value] of Object.entries(parsed)) {
+      if (!isBalanceRecord(value)) continue;
+      const baseline = value.baseline;
+      const baselineValid = baseline === null || (isBalanceRecord(baseline)
+        && typeof baseline.value === 'number' && Number.isFinite(baseline.value) && typeof baseline.date === 'string');
+      if (typeof value.currency !== 'string' || typeof value.current !== 'number'
+        || typeof value.granted !== 'number' || typeof value.topup !== 'number'
+        || typeof value.fetchedAt !== 'number' || !baselineValid) continue;
+      out[key] = {
+        currency: value.currency,
+        current: value.current,
+        granted: value.granted,
+        topup: value.topup,
+        fetchedAt: value.fetchedAt,
+        baseline: baselineValid && baseline !== null
+          ? { value: (baseline as { value: number }).value, date: (baseline as { date: string }).date }
+          : null
+      };
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function roundBalanceDelta(value: number): number {
+  return Math.round(value * 1e6) / 1e6;
+}
+
+function shapeBalanceSnapshot(snapshot: StoredBalanceSnapshot, today: string): BalanceSnapshot {
+  const baseline = snapshot.baseline;
+  const deltaToday = baseline && baseline.date === today
+    ? roundBalanceDelta(snapshot.current - baseline.value)
+    : null;
+  return {
+    ok: true,
+    currency: snapshot.currency,
+    current: snapshot.current,
+    granted: snapshot.granted,
+    topup: snapshot.topup,
+    fetchedAt: snapshot.fetchedAt,
+    baseline,
+    deltaToday
+  };
+}
+
 export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
   const handlers = new Map<InvokeChannel, Handler>();
   const put = (channel: InvokeChannel, handler: Handler): void => {
@@ -222,6 +332,83 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
     const quickEntry = Object.hasOwn(partial, 'keyboardShortcuts') ? ctx.quickEntry?.refresh() : undefined;
     return { ...await settingsSnapshot(), ...(quickEntry ? { quickEntry } : {}), nativeAudit: await recordNative('shell.settings.changed', 'settings') };
   });
+  // P13-W38 A0441：余额读/刷新（settings 组就近实现）。仅当前配置为官方
+  // https://api.deepseek.com 且显式 refresh 时发 GET /user/balance；自定义代理
+  // 端点直接 non_official_endpoint，绝不把其 Key 发官方。失败不写快照不补 0。
+  const readBalanceSnapshot = async (force: boolean): Promise<BalanceSnapshot> => {
+    const settings = ctx.settings.get() as unknown as {
+      agents?: { juscite?: { baseUrl?: unknown; apiKey?: unknown } };
+    };
+    const rawBaseUrl = typeof settings?.agents?.juscite?.baseUrl === 'string' ? settings.agents.juscite.baseUrl.trim() : '';
+    const apiKey = typeof settings?.agents?.juscite?.apiKey === 'string' ? settings.agents.juscite.apiKey.trim() : '';
+    const baseUrl = rawBaseUrl.replace(/\/+$/, '');
+    if (baseUrl !== OFFICIAL_DEEPSEEK_BASE_URL) return { ok: false, code: 'non_official_endpoint' };
+    if (!apiKey) return { ok: false, code: 'missing_api_key' };
+    const today = localBalanceDate();
+    const snapshotPath = join(app.getPath('userData'), BALANCE_SNAPSHOT_FILE);
+    const identity = createHash('sha256').update(baseUrl + apiKey).digest('hex').slice(0, 16);
+    const stored = readBalanceSnapshotMap(snapshotPath);
+    const existing = stored[identity];
+    if (!force) {
+      if (!existing) return { ok: false, code: 'no_snapshot' };
+      return shapeBalanceSnapshot(existing, today);
+    }
+    if (typeof ctx.runtime.protectionConfigured === 'function' && ctx.runtime.protectionConfigured()) {
+      try {
+        const permission = await ctx.runtime.checkAccess(true);
+        if (!permission.ok) return { ok: false, code: permission.error || 'access_denied' };
+      } catch {
+        return { ok: false, code: 'access_denied' };
+      }
+    }
+    try {
+      await assertRuntimeOutbound(ctx.runtime, OFFICIAL_DEEPSEEK_BALANCE_URL);
+    } catch {
+      return { ok: false, code: 'outbound_blocked' };
+    }
+    let response: Response;
+    try {
+      response = await fetch(OFFICIAL_DEEPSEEK_BALANCE_URL, {
+        method: 'GET',
+        headers: { Accept: 'application/json', Authorization: `Bearer ${apiKey}`, 'Cache-Control': 'no-cache' },
+        redirect: 'manual',
+        signal: AbortSignal.timeout(BALANCE_TIMEOUT_MS)
+      });
+    } catch (error) {
+      const name = error instanceof Error ? error.name : '';
+      return { ok: false, code: name === 'TimeoutError' || name === 'AbortError' ? 'balance_timeout' : 'balance_fetch_failed' };
+    }
+    if (response.status >= 300 && response.status < 400) return { ok: false, code: 'balance_redirect_refused' };
+    if (!response.ok) return { ok: false, code: 'balance_http_error' };
+    let payload: unknown;
+    try {
+      payload = await response.json();
+    } catch {
+      return { ok: false, code: 'balance_parse_failed' };
+    }
+    const parsed = parseDeepSeekBalanceResponse(payload);
+    if (!parsed) return { ok: false, code: 'balance_parse_failed' };
+    const baseline = existing && existing.baseline && existing.baseline.date === today
+      ? existing.baseline
+      : { value: parsed.current, date: today };
+    const snapshot: StoredBalanceSnapshot = {
+      currency: parsed.currency,
+      current: parsed.current,
+      granted: parsed.granted,
+      topup: parsed.topup,
+      fetchedAt: Date.now(),
+      baseline
+    };
+    try {
+      stored[identity] = snapshot;
+      writeFileSync(snapshotPath, JSON.stringify(stored, null, 2));
+    } catch {
+      return { ok: false, code: 'balance_snapshot_write_failed' };
+    }
+    return shapeBalanceSnapshot(snapshot, today);
+  };
+  put('balance:get', () => readBalanceSnapshot(false));
+  put('balance:refresh', () => readBalanceSnapshot(true));
   put('deepseek:config:read', async () => {
     if (!ctx.mcpConfiguration) throw new Error('mcp_configuration_owner_unavailable');
     return ctx.mcpConfiguration.get((await ctx.runtime.checkAccess(true)).ok);
@@ -1440,7 +1627,7 @@ export function registerIpc(ctx: ShellContext): {
         throw new Error('ipc_sender_rejected: ' + channel);
       }
       if (!handler) throw new NotImplementedError(channel);
-      if (!['settings:get', 'settings:set', 'runtime:request', 'runtime:reconnect', 'maintenance:state', 'backup:action', 'desktop:command', 'zoom:get', 'quick-entry:ack', 'app:version', 'app:bundled-notices', 'log:error'].includes(channel)) {
+      if (!['settings:get', 'settings:set', 'balance:get', 'balance:refresh', 'runtime:request', 'runtime:reconnect', 'maintenance:state', 'backup:action', 'desktop:command', 'zoom:get', 'quick-entry:ack', 'app:version', 'app:bundled-notices', 'log:error'].includes(channel)) {
         const permission = await ctx.runtime.checkAccess(false);
         if (!permission.ok) throw new Error(permission.error || 'access_login_required');
       }

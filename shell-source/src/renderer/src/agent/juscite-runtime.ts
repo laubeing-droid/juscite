@@ -278,6 +278,9 @@ export class JusciteRuntimeProvider implements AgentProvider {
       reasoningEffort?: string
       displayText?: string
       background?: boolean
+      /** P13-W38 K0230：空侧回合（AI 标题等）无工具/无跨案记忆。 */
+      toolPolicy?: 'none'
+      memoryPolicy?: 'none'
       guiPlan?: {
         operation: 'draft' | 'refine'
         workspaceRoot: string
@@ -299,6 +302,8 @@ export class JusciteRuntimeProvider implements AgentProvider {
   ): Promise<{ turnId: string; threadId: string; userMessageItemId?: string; queued?: boolean }> {
     const body: Record<string, unknown> = { prompt: text, model: options?.model }
     if (options?.background === true) body.background = true
+    if (options?.toolPolicy === 'none') body.toolPolicy = 'none'
+    if (options?.memoryPolicy === 'none') body.memoryPolicy = 'none'
     if (options?.queue === true) {
       body.queue = true
     }
@@ -527,12 +532,16 @@ export class JusciteRuntimeProvider implements AgentProvider {
 
   async submitApprovalDecision(
     approvalId: string,
-    decision: 'allow' | 'deny'
+    decision: 'allow' | 'deny',
+    _remember?: boolean,
+    reason?: string
   ): Promise<void> {
+    const body: Record<string, unknown> = { decision }
+    if (typeof reason === 'string' && reason.trim()) body.reason = reason.trim()
     const response = await rendererRuntimeClient.runtimeRequest(
       jusciteApprovalPath(approvalId),
       'POST',
-      JSON.stringify({ decision })
+      JSON.stringify(body)
     )
     if (!response.ok) {
       throw runtimeErrorToError(readRuntimeError(response.body, 'approval decision failed'))
@@ -1004,6 +1013,10 @@ export class JusciteRuntimeProvider implements AgentProvider {
       background: event.background,
       risk: event.risk,
       expiresAt: event.expiresAt,
+      ...(event.source?.trim() ? { source: event.source.trim() } : {}),
+      ...(event.lane?.trim() ? { lane: event.lane.trim() } : {}),
+      ...(event.reason?.trim() ? { reason: event.reason.trim() } : {}),
+      ...(event.preview?.trim() ? { preview: event.preview.trim() } : {}),
       ...(event.child ? { meta: { child: event.child } } : {})
     })
   }

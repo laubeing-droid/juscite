@@ -343,7 +343,7 @@ export type ChatState = {
     options?: { model?: string; mode?: string }
   ) => Promise<string | null>
   deleteThread: (threadId: string) => Promise<void>
-  resolveApproval: (blockId: string, decision: 'allow' | 'deny') => Promise<void>
+  resolveApproval: (blockId: string, decision: 'allow' | 'deny', reason?: string) => Promise<void>
   resolveUserInput: (
     blockId: string,
     action: { kind: 'submit'; answers: UserInputAnswer[]; skipped?: string[] } | { kind: 'cancel' }

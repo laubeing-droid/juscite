@@ -1264,6 +1264,307 @@ function CitationAnswer({block,text,streaming}:{block:Extract<ChatBlock,{kind:'a
   </>
 }
 
+type ApprovalBlock = Extract<ChatBlock, { kind: 'approval' }>
+const APPROVAL_HOLD_MS = 8000
+const APPROVAL_TICK_MS = 50
+
+function approvalRiskLevel(risk: ApprovalBlock['risk']): string | undefined {
+  if (typeof risk === 'string') {
+    const level = risk.trim().toLowerCase()
+    return level || undefined
+  }
+  if (risk && typeof risk === 'object' && typeof risk.level === 'string') return risk.level
+  return undefined
+}
+
+function approvalRiskImpact(risk: ApprovalBlock['risk']): Array<{ kind: string; path: string; value: string | number }> {
+  if (!risk || typeof risk !== 'object' || !Array.isArray(risk.impact)) return []
+  return risk.impact as Array<{ kind: string; path: string; value: string | number }>
+}
+
+function isSevereApprovalRisk(level: string | undefined): boolean {
+  const normalized = (level ?? '').toLowerCase()
+  return normalized === 'critical' || normalized === 'hard-deny' || normalized === 'hard_deny'
+}
+
+/**
+ * P13-W38 K0189：审批卡（来源栏/剩余时长/严重动作 8 秒按住解锁/IME 理由防误
+ * Enter/真实正文预览确认）。审批决定仍归宿主 resolveApproval；slot 只读。
+ */
+export function ApprovalBubble({ block }: { block: ApprovalBlock }): ReactElement {
+  const { t } = useTranslation('common')
+  const resolveApproval = useChatStore((s) => s.resolveApproval)
+  const done = block.status !== 'pending'
+  const hasExpiresAt = typeof block.expiresAt === 'number' && Number.isFinite(block.expiresAt)
+  const [now, setNow] = useState(() => Date.now())
+  const [reason, setReason] = useState('')
+  const [composing, setComposing] = useState(false)
+  const composingRef = useRef(false)
+  const [previewConfirmed, setPreviewConfirmed] = useState(false)
+  const [holdProgress, setHoldProgress] = useState(0)
+  const [unlocked, setUnlocked] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
+  const holdTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const holdStartedAtRef = useRef<number | null>(null)
+  const firedRef = useRef(false)
+
+  useEffect(() => {
+    if (done || !hasExpiresAt) return
+    setNow(Date.now())
+    const timer = setInterval(() => setNow(Date.now()), 250)
+    return () => clearInterval(timer)
+  }, [done, hasExpiresAt, block.expiresAt])
+
+  const stopHold = (resetProgress: boolean): void => {
+    if (holdTimerRef.current !== null) {
+      clearInterval(holdTimerRef.current)
+      holdTimerRef.current = null
+    }
+    holdStartedAtRef.current = null
+    if (resetProgress) setHoldProgress(0)
+  }
+
+  useEffect(() => () => stopHold(false), [])
+
+  const statusLabel =
+    block.status === 'allowed'
+      ? t('approvalAllowed')
+      : block.status === 'denied'
+        ? t('approvalDenied')
+        : block.status === 'expired'
+          ? t('approvalExpired', { defaultValue: '审批已过期' })
+          : block.status === 'cancelled'
+            ? t('approvalCancelled', { defaultValue: '审批已取消' })
+            : block.status === 'error'
+              ? t('approvalFailed')
+              : t('approvalPending')
+
+  const expiresAt = hasExpiresAt ? block.expiresAt! : null
+  const remainingMs = expiresAt === null ? null : Math.max(0, expiresAt - now)
+  const remainingSeconds = remainingMs === null ? null : Math.ceil(remainingMs / 1000)
+  const locallyExpired = !done && remainingMs !== null && remainingMs <= 0
+  const riskLevel = approvalRiskLevel(block.risk)
+  const riskImpact = approvalRiskImpact(block.risk)
+  const severe = isSevereApprovalRisk(riskLevel)
+  const preview = typeof block.preview === 'string' && block.preview.trim() ? block.preview : ''
+  const needsPreviewConfirm = preview.length > 0
+  const buttonsDisabled = done || locallyExpired || submitting
+  const canAllow = !buttonsDisabled && (!severe || unlocked) && (!needsPreviewConfirm || previewConfirmed)
+
+  const submitDecision = async (decision: 'allow' | 'deny'): Promise<void> => {
+    if (buttonsDisabled || firedRef.current) return
+    if (decision === 'allow' && severe && !unlocked) return
+    if (decision === 'allow' && needsPreviewConfirm && !previewConfirmed) return
+    firedRef.current = true
+    setSubmitting(true)
+    try {
+      await resolveApproval(block.id, decision, reason.trim() || undefined)
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const beginHold = (): void => {
+    if (buttonsDisabled || unlocked || holdStartedAtRef.current !== null) return
+    holdStartedAtRef.current = Date.now()
+    setHoldProgress(0)
+    holdTimerRef.current = setInterval(() => {
+      const startedAt = holdStartedAtRef.current
+      if (startedAt === null) return
+      const elapsed = Date.now() - startedAt
+      if (elapsed >= APPROVAL_HOLD_MS) {
+        setHoldProgress(1)
+        setUnlocked(true)
+        stopHold(false)
+      } else {
+        setHoldProgress(elapsed / APPROVAL_HOLD_MS)
+      }
+    }, APPROVAL_TICK_MS)
+  }
+
+  const cancelHold = (): void => {
+    if (unlocked) return
+    stopHold(true)
+  }
+
+  return (
+    <div
+      data-approval-card
+      data-approval-status={block.status}
+      data-approval-severe={severe ? 'true' : 'false'}
+      className={`rounded-[22px] border px-4 py-4 leading-6 shadow-[0_12px_30px_rgba(86,103,136,0.04)] ${
+        block.status === 'error' || block.status === 'denied'
+          ? 'border-[color-mix(in_srgb,var(--ds-danger)_50%,transparent)] bg-[var(--ds-danger-soft)]'
+          : 'border-[color-mix(in_srgb,var(--ds-accent)_35%,transparent)] bg-[linear-gradient(180deg,var(--ds-approval-wash-from),var(--ds-approval-wash-to))] text-ds-ink'
+      }`}
+    >
+      <div className="flex flex-wrap items-center gap-2 font-semibold text-accent">
+        {t('approvalTitle')}
+        {block.source ? (
+          <span data-approval-source={block.source} className="rounded border border-ds-border bg-ds-card px-1.5 text-[11px] font-medium text-ds-muted">
+            来源：{block.source}
+          </span>
+        ) : null}
+        {block.lane ? (
+          <span data-approval-lane={block.lane} className="rounded border border-ds-border px-1.5 text-[11px] font-medium text-ds-muted">
+            通道：{block.lane}
+          </span>
+        ) : null}
+        {riskLevel ? (
+          <span data-approval-risk={riskLevel} className={severe
+            ? 'rounded border border-ds-danger px-1.5 text-[11px] text-ds-danger'
+            : 'rounded border border-ds-border px-1.5 text-[11px] text-ds-muted'}>
+            {t('approvalRisk.' + riskLevel, { defaultValue: { low: '低风险', medium: '中风险', high: '高风险', critical: '极高风险' }[riskLevel] ?? riskLevel })}
+          </span>
+        ) : null}
+        {!done && remainingSeconds !== null ? (
+          <span data-approval-remaining={remainingSeconds} className="ml-auto text-[11.5px] font-medium text-ds-muted">
+            剩余 {remainingSeconds} 秒
+          </span>
+        ) : null}
+      </div>
+      {riskImpact.length ? (
+        <dl className="mt-1 flex flex-wrap gap-x-3 text-[12px] text-ds-muted">
+          {riskImpact.map(({ kind, path, value }, index) => (
+            <div key={path + ':' + index} className="flex gap-1">
+              <dt>{t('approvalImpact.' + kind, { defaultValue: { count: '影响数量', amount: '金额', deadline: '期限', status: '变更状态' }[kind] ?? kind })}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
+      {block.toolName ? (
+        <div className="mt-1 text-[12px] text-ds-muted">
+          {t('approvalTool', { name: block.toolName })}
+        </div>
+      ) : null}
+      <MarkdownBlock text={block.summary} className="mt-2 text-[14px] text-ds-ink" />
+      {block.reason ? (
+        <div data-approval-reason-note className="mt-1 text-[12px] text-ds-muted">审批说明：{block.reason}</div>
+      ) : null}
+      {block.errorMessage ? (
+        <MarkdownBlock text={block.errorMessage} className="mt-2 text-[12px] text-ds-danger" />
+      ) : null}
+      {preview ? (
+        <div className="mt-2" data-approval-preview-section>
+          <pre data-approval-content-preview className="max-h-56 overflow-auto whitespace-pre-wrap rounded-lg border border-ds-border bg-ds-subtle p-2 text-[12px] text-ds-ink">{preview}</pre>
+          <label className="mt-1.5 flex items-center gap-2 text-[12px] text-ds-muted">
+            <input
+              type="checkbox"
+              data-approval-preview-confirm
+              checked={previewConfirmed}
+              disabled={buttonsDisabled}
+              onChange={(event) => setPreviewConfirmed(event.target.checked)}
+            />
+            已核对工具正文
+          </label>
+        </div>
+      ) : null}
+      {!done ? (
+        <>
+          {/* 批4-01（issue #4 项 1）SLOT-5 审批详情：pending 态展开区（只读
+              详情组件；审批/拒绝按钮与状态机永归宿主，插件不可代办——§7.2）。 */}
+          <SlotOutlet
+            slot="approval.detail"
+            ownerProps={{
+              approvalId: block.id,
+              toolName: block.toolName ?? null,
+              summary: block.summary
+            }}
+          />
+          <div className="mt-3">
+            <input
+              type="text"
+              data-approval-reason
+              aria-label="审批理由（可选）"
+              placeholder="审批理由（可选，回车提交拒绝）"
+              className="w-full rounded-lg border border-ds-border bg-ds-card px-2.5 py-1.5 text-[13px] text-ds-ink focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:outline-none"
+              value={reason}
+              disabled={buttonsDisabled}
+              onChange={(event) => setReason(event.target.value)}
+              onCompositionStart={() => {
+                composingRef.current = true
+                setComposing(true)
+              }}
+              onCompositionEnd={() => {
+                composingRef.current = false
+                setComposing(false)
+              }}
+              onKeyDown={(event) => {
+                if (event.key !== 'Enter') return
+                const nativeComposing = (event.nativeEvent as KeyboardEvent & { isComposing?: boolean }).isComposing === true
+                if (composingRef.current || composing || nativeComposing || event.keyCode === 229) {
+                  // P13-W38 K0189：中文输入法选词中按 Enter 不提交拒绝。
+                  event.preventDefault()
+                  return
+                }
+                event.preventDefault()
+                void submitDecision('deny')
+              }}
+            />
+          </div>
+          {severe ? (
+            <div className="mt-2" data-approval-hold-section>
+              <button
+                type="button"
+                data-approval-hold-confirm
+                disabled={buttonsDisabled || unlocked}
+                className="rounded-lg border border-ds-danger px-3 py-1.5 text-[12.5px] font-medium text-ds-danger disabled:opacity-50"
+                onPointerDown={(event) => { event.preventDefault(); beginHold() }}
+                onPointerUp={cancelHold}
+                onPointerLeave={cancelHold}
+                onPointerCancel={cancelHold}
+                onMouseDown={(event) => { event.preventDefault(); beginHold() }}
+                onMouseUp={cancelHold}
+                onMouseLeave={cancelHold}
+                onTouchStart={beginHold}
+                onTouchEnd={cancelHold}
+                onTouchCancel={cancelHold}
+              >
+                {unlocked
+                  ? '已解锁，可执行'
+                  : `按住确认 8 秒解锁（剩余 ${Math.max(0, Math.ceil((APPROVAL_HOLD_MS * (1 - holdProgress)) / 1000))} 秒）`}
+              </button>
+              <span data-approval-hold-progress={holdProgress.toFixed(2)} data-approval-unlocked={unlocked ? 'true' : 'false'} className="sr-only" />
+            </div>
+          ) : null}
+          {locallyExpired ? (
+            <p data-approval-local-expired="true" className="mt-2 text-[12px] font-medium text-ds-muted">
+              倒计时已结束，等待服务端状态
+            </p>
+          ) : null}
+          <div className="mt-3 flex flex-wrap gap-2">
+          {/* 批4-01 令牌收敛：允许钮第三族绿（emerald-600）退役，归一 ds-success 正本
+              ——审批卡是时间线里唯一实心彩按钮，色相随双主题语义令牌换血。 */}
+          <button
+            type="button"
+            data-approval-allow
+            disabled={!canAllow}
+            aria-disabled={!canAllow}
+            className="rounded-lg bg-ds-success px-3 py-1.5 text-[13px] font-medium text-white hover:bg-[color-mix(in_srgb,var(--ds-success)_85%,black)] disabled:opacity-50"
+            onClick={() => void submitDecision('allow')}
+          >
+            {t('approvalAllow')}
+          </button>
+          <button
+            type="button"
+            data-approval-deny
+            disabled={buttonsDisabled}
+            aria-disabled={buttonsDisabled}
+            className="rounded-lg border border-ds-border bg-ds-card px-3 py-1.5 text-[13px] font-medium text-ds-ink hover:bg-ds-hover disabled:opacity-50"
+            onClick={() => void submitDecision('deny')}
+          >
+            {t('approvalDeny')}
+          </button>
+          </div>
+        </>
+      ) : (
+        <p className="mt-2 text-[12px] font-medium text-ds-muted" data-approval-status-label>{statusLabel}</p>
+      )}
+    </div>
+  )
+}
+
 export function MessageBubble({ block, nested = false }: { block: ChatBlock; nested?: boolean }): ReactElement {
   const { t, i18n } = useTranslation('common')
   const resolveApproval = useChatStore((s) => s.resolveApproval)
@@ -1311,92 +1612,7 @@ export function MessageBubble({ block, nested = false }: { block: ChatBlock; nes
     return <UserInputBubble block={block} />
   }
   if (block.kind === 'approval') {
-    const done = block.status !== 'pending'
-    const statusLabel =
-      block.status === 'allowed'
-        ? t('approvalAllowed')
-        : block.status === 'denied'
-          ? t('approvalDenied')
-          : block.status === 'expired'
-            ? t('approvalExpired', { defaultValue: '审批已过期' })
-            : block.status === 'cancelled'
-              ? t('approvalCancelled', { defaultValue: '审批已取消' })
-              : block.status === 'error'
-                ? t('approvalFailed')
-                : t('approvalPending')
-    return (
-      <div
-        className={`rounded-[22px] border px-4 py-4 leading-6 shadow-[0_12px_30px_rgba(86,103,136,0.04)] ${
-          block.status === 'error' || block.status === 'denied'
-            ? 'border-[color-mix(in_srgb,var(--ds-danger)_50%,transparent)] bg-[var(--ds-danger-soft)]'
-            : 'border-[color-mix(in_srgb,var(--ds-accent)_35%,transparent)] bg-[linear-gradient(180deg,var(--ds-approval-wash-from),var(--ds-approval-wash-to))] text-ds-ink'
-        }`}
-      >
-        <div className="flex flex-wrap items-center gap-2 font-semibold text-accent">
-          {t('approvalTitle')}
-          {block.risk ? (
-            <span data-approval-risk={block.risk.level} className={block.risk.level === 'critical'
-              ? 'rounded border border-ds-danger px-1.5 text-[11px] text-ds-danger'
-              : 'rounded border border-ds-border px-1.5 text-[11px] text-ds-muted'}>
-              {t('approvalRisk.' + block.risk.level, { defaultValue: { low: '低风险', medium: '中风险', high: '高风险', critical: '极高风险' }[block.risk.level] })}
-            </span>
-          ) : null}
-        </div>
-        {block.risk?.impact.length ? (
-          <dl className="mt-1 flex flex-wrap gap-x-3 text-[12px] text-ds-muted">
-            {block.risk.impact.map(({ kind, path, value }, index) => (
-              <div key={path + ':' + index} className="flex gap-1">
-                <dt>{t('approvalImpact.' + kind, { defaultValue: { count: '影响数量', amount: '金额', deadline: '期限', status: '变更状态' }[kind] })}</dt>
-                <dd>{value}</dd>
-              </div>
-            ))}
-          </dl>
-        ) : null}
-        {block.toolName ? (
-          <div className="mt-1 text-[12px] text-ds-muted">
-            {t('approvalTool', { name: block.toolName })}
-          </div>
-        ) : null}
-        <MarkdownBlock text={block.summary} className="mt-2 text-[14px] text-ds-ink" />
-        {block.errorMessage ? (
-          <MarkdownBlock text={block.errorMessage} className="mt-2 text-[12px] text-ds-danger" />
-        ) : null}
-        {!done ? (
-          <>
-            {/* 批4-01（issue #4 项 1）SLOT-5 审批详情：pending 态展开区（只读
-                详情组件；审批/拒绝按钮与状态机永归宿主，插件不可代办——§7.2）。 */}
-            <SlotOutlet
-              slot="approval.detail"
-              ownerProps={{
-                approvalId: block.id,
-                toolName: block.toolName ?? null,
-                summary: block.summary
-              }}
-            />
-            <div className="mt-3 flex flex-wrap gap-2">
-            {/* 批4-01 令牌收敛：允许钮第三族绿（emerald-600）退役，归一 ds-success 正本
-                ——审批卡是时间线里唯一实心彩按钮，色相随双主题语义令牌换血。 */}
-            <button
-              type="button"
-              className="rounded-lg bg-ds-success px-3 py-1.5 text-[13px] font-medium text-white hover:bg-[color-mix(in_srgb,var(--ds-success)_85%,black)]"
-              onClick={() => void resolveApproval(block.id, 'allow')}
-            >
-              {t('approvalAllow')}
-            </button>
-            <button
-              type="button"
-              className="rounded-lg border border-ds-border bg-ds-card px-3 py-1.5 text-[13px] font-medium text-ds-ink hover:bg-ds-hover"
-              onClick={() => void resolveApproval(block.id, 'deny')}
-            >
-              {t('approvalDeny')}
-            </button>
-            </div>
-          </>
-        ) : (
-          <p className="mt-2 text-[12px] font-medium text-ds-muted">{statusLabel}</p>
-        )}
-      </div>
-    )
+    return <ApprovalBubble block={block} />
   }
   if (block.kind === 'compaction') {
     return (

@@ -20,6 +20,14 @@ import type { CoreRuntimeInfoJson, CoreRuntimeSkillJson } from '../agent/juscite
 import { getProvider } from '../agent/registry'
 import { rendererRuntimeClient } from '../agent/runtime-client'
 import { useChatStore } from '../store/chat-store'
+import {
+  forgetManualThreadTitle,
+  generateAndApplyThreadTitle,
+  isAutoDerivedThreadTitle,
+  isManualThreadTitle,
+  recordManualThreadTitle,
+  threadTitleFailureNotice
+} from '../lib/thread-title'
 import { threadMarks } from './chat/ThreadMarks'
 import { isClawThread, isLegalResearchThread } from '../store/chat-store-helpers'
 import { hasPendingRuntimeWork } from '../store/chat-store-runtime-helpers'
@@ -241,6 +249,155 @@ function useComposerItems<T>(key: string) {
   return [items.get(key) ?? empty, set] as const
 }
 
+// P13-W38 K0230：会话操作区的『生成标题』（手动点击才触发；空侧回合
+// toolPolicy:none + 现 renameThread；失败/取消/手改名保原标题并显示未生成）。
+const pendingGeneratedTitles = new Map<string, string>()
+
+export function ThreadTitleGenerateControl({
+  threadId,
+  className = ''
+}: {
+  threadId: string | null
+  className?: string
+}): ReactElement {
+  const thread = useChatStore((s) => (threadId ? s.threads.find((item) => item.id === threadId) : undefined))
+  const composerModel = useChatStore((s) => s.composerModel)
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState('')
+  const abortRef = useRef<AbortController | null>(null)
+
+  useEffect(() => () => abortRef.current?.abort(), [])
+
+  const startGeneration = async (): Promise<void> => {
+    if (busy || !threadId) return
+    const state = useChatStore.getState()
+    const target = state.threads.find((item) => item.id === threadId)
+    if (!target) return
+    if (state.runtimeConnection !== 'ready') {
+      setNotice(threadTitleFailureNotice('turn_failed'))
+      return
+    }
+    const firstUser = (state.activeThreadId === threadId ? state.blocks : []).find((block) => block.kind === 'user')
+    const firstText = firstUser && firstUser.kind === 'user'
+      ? (typeof firstUser.meta?.displayText === 'string' && firstUser.meta.displayText.trim()
+          ? firstUser.meta.displayText
+          : firstUser.text)
+      : ''
+    if (isManualThreadTitle(threadId, target.title)) {
+      setNotice(threadTitleFailureNotice('manual_title'))
+      return
+    }
+    if (!firstText.trim()) {
+      setNotice(threadTitleFailureNotice('empty_prompt'))
+      return
+    }
+    const abort = new AbortController()
+    abortRef.current = abort
+    setBusy(true)
+    setNotice('')
+    try {
+      const result = await generateAndApplyThreadTitle({
+        provider: getProvider(),
+        threadId,
+        currentTitle: target.title,
+        firstUserMessage: firstText,
+        ...(target.workspace ? { workspace: target.workspace } : {}),
+        ...(target.model || composerModel ? { model: target.model || composerModel } : {}),
+        signal: abort.signal,
+        isManuallyTitled: () => {
+          const latest = useChatStore.getState().threads.find((item) => item.id === threadId)
+          return isManualThreadTitle(threadId, latest?.title ?? '')
+        },
+        renameThread: async (id, title) => {
+          pendingGeneratedTitles.set(id, title)
+          try {
+            forgetManualThreadTitle(id)
+            await useChatStore.getState().renameThread(id, title)
+          } finally {
+            pendingGeneratedTitles.delete(id)
+          }
+        }
+      })
+      setNotice(result.ok ? '标题已生成' : threadTitleFailureNotice(result.code))
+    } catch {
+      setNotice(threadTitleFailureNotice('turn_failed'))
+    } finally {
+      abortRef.current = null
+      setBusy(false)
+    }
+  }
+
+  return (
+    <span className={`inline-flex shrink-0 items-center gap-1.5 ${className}`} data-thread-title-control>
+      <button
+        type="button"
+        data-thread-title-generate
+        aria-busy={busy}
+        disabled={busy || !threadId}
+        onClick={() => void startGeneration()}
+        className="shrink-0 rounded-full border border-ds-border bg-ds-card px-2.5 py-1 text-[11.5px] font-medium text-ds-muted hover:bg-ds-hover hover:text-ds-ink disabled:opacity-50"
+      >
+        {busy ? '生成中…' : '生成标题'}
+      </button>
+      {busy ? (
+        <button
+          type="button"
+          data-thread-title-cancel
+          onClick={() => abortRef.current?.abort()}
+          className="shrink-0 rounded-full border border-ds-border px-2.5 py-1 text-[11.5px] font-medium text-ds-muted hover:bg-ds-hover"
+        >
+          取消生成
+        </button>
+      ) : null}
+      {notice ? (
+        <span role="status" data-thread-title-notice className="shrink-0 text-[11.5px] text-ds-faint">{notice}</span>
+      ) : null}
+    </span>
+  )
+}
+
+// P13-W38 A0441：顶栏余额微件与设置页余额卡消费同一去密钥 IPC 快照。
+export function WorkbenchBalanceChip(): ReactElement {
+  const [state, setState] = useState<{ text: string; stale: boolean; code: string | null }>({
+    text: '余额 —', stale: false, code: null
+  })
+  useEffect(() => {
+    let active = true
+    const bridge = typeof window !== 'undefined' ? window.dsGui : undefined
+    if (!bridge || typeof bridge.getBalance !== 'function') return
+    void bridge.getBalance().then((snapshot) => {
+      if (!active) return
+      if (snapshot.ok) setState({ text: `${snapshot.currency} ${snapshot.current.toFixed(2)}`, stale: false, code: null })
+      else setState({ text: '余额未查询', stale: false, code: snapshot.code })
+    }).catch(() => {
+      if (active) setState({ text: '余额不可用', stale: false, code: 'balance_unavailable' })
+    })
+    return () => { active = false }
+  }, [])
+  const refresh = async (): Promise<void> => {
+    const bridge = typeof window !== 'undefined' ? window.dsGui : undefined
+    if (!bridge || typeof bridge.refreshBalance !== 'function') return
+    try {
+      const snapshot = await bridge.refreshBalance()
+      if (snapshot.ok) setState({ text: `${snapshot.currency} ${snapshot.current.toFixed(2)}`, stale: false, code: null })
+      else setState((prev) => ({ ...prev, stale: true, code: snapshot.code }))
+    } catch {
+      setState((prev) => ({ ...prev, stale: true, code: 'balance_unavailable' }))
+    }
+  }
+  return (
+    <button
+      type="button"
+      data-workbench-balance
+      title={state.code ?? 'DeepSeek 余额快照（点击刷新）'}
+      onClick={() => void refresh()}
+      className="shrink-0 rounded-full border border-ds-border bg-ds-card px-2.5 py-1 text-[11.5px] font-medium text-ds-muted hover:bg-ds-hover"
+    >
+      {state.text}{state.stale ? ' · 已过期' : ''}
+    </button>
+  )
+}
+
 export function Workbench(): ReactElement {
   const { t } = useTranslation('common')
   const {
@@ -409,6 +566,35 @@ export function Workbench(): ReactElement {
         }
       }
     }
+  }, [])
+  // P13-W38 K0230：观察线程标题变更——非自动首句标题且非本包生成写入的，
+  // 视为律师手改名并登记，后续『生成标题』/自动标题不得覆盖。
+  useEffect(() => {
+    let previous = new Map(useChatStore.getState().threads.map((thread) => [thread.id, thread.title]))
+    return useChatStore.subscribe((state) => {
+      const next = new Map<string, string>()
+      for (const thread of state.threads) {
+        next.set(thread.id, thread.title)
+        const old = previous.get(thread.id)
+        if (old === undefined || old === thread.title) continue
+        const pending = pendingGeneratedTitles.get(thread.id)
+        if (pending !== undefined && pending === thread.title) {
+          pendingGeneratedTitles.delete(thread.id)
+          continue
+        }
+        const firstUser = state.activeThreadId === thread.id
+          ? state.blocks.find((block) => block.kind === 'user')
+          : undefined
+        const firstText = firstUser && firstUser.kind === 'user'
+          ? (typeof firstUser.meta?.displayText === 'string' && firstUser.meta.displayText.trim()
+              ? firstUser.meta.displayText
+              : firstUser.text)
+          : ''
+        if (isAutoDerivedThreadTitle(thread.title, firstText)) continue
+        recordManualThreadTitle(thread.id, thread.title)
+      }
+      previous = next
+    })
   }, [])
   const legalResearch = useLegalResearch()
   const [composerFileReferences, setComposerFileReferences] = useComposerItems<ComposerFileReference>(inputKey)
@@ -1805,7 +1991,10 @@ export function Workbench(): ReactElement {
               onThreadSearchChange={setThreadSearch}
               onShowArchivedThreadsChange={setShowArchivedThreads}
               onSelectThread={openThread}
-              onRenameThread={renameThread}
+              onRenameThread={async (id, title) => {
+                recordManualThreadTitle(id, title)
+                await renameThread(id, title)
+              }}
               onArchiveThread={(id) => archiveThread(id, true)}
               onDeleteThread={deleteThread}
               onRestoreThread={(id) => archiveThread(id, false)}
@@ -1976,6 +2165,7 @@ export function Workbench(): ReactElement {
                     />
                   ) : null}
                   <SessionHeader compact className="min-w-0 flex-1" />
+                  <ThreadTitleGenerateControl threadId={activeThreadId} />
                 </div>
                 <div className="chat-topbar-actions flex min-w-0 flex-wrap items-center justify-end gap-2 self-start">
                   {busy ? (
@@ -1989,6 +2179,7 @@ export function Workbench(): ReactElement {
                       {t(waitingForUserInput ? 'waitingForUserInput' : 'running')}
                     </span>
                   ) : null}
+                  <WorkbenchBalanceChip />
                   <WorkbenchTopBar
                     rightPanelMode={rightPanelMode}
                     onToggleRightPanelMode={toggleRightPanelMode}

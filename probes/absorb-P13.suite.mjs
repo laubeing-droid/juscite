@@ -12163,3 +12163,1105 @@ section('P13-W154','文书版本显示名、来源列、讨论、实例日志与
     await lifecycle(rig)
   }finally{await rig.close()}
 })
+
+
+section('P13-W38', '界面小面：审批卡来源/到期/IME 防误提交、会话 AI 标题与 DeepSeek 余额快照显示', async () => {
+  const { default: assert } = await import('node:assert/strict');
+  const { createRequire } = await import('node:module');
+  const { fileURLToPath } = await import('node:url');
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const os = await import('node:os');
+  const { createHash } = await import('node:crypto');
+  const { once } = await import('node:events');
+  const { setTimeout: delay } = await import('node:timers/promises');
+
+  const shellRoot = fileURLToPath(new URL('../shell-source/', import.meta.url));
+  const shellRequire = createRequire(path.join(shellRoot, 'package.json'));
+  const esbuild = shellRequire('esbuild');
+  let React = null;
+  let createRoot = null;
+  const { JSDOM } = createRequire(import.meta.url)('jsdom');
+
+  const tmpRoot = fs.mkdtempSync(path.join(process.env.TEMP || os.tmpdir(), 'P13-W38-'));
+  console.log('ARTIFACTS=' + tmpRoot);
+
+  const stubPlugin = (stubs) => ({
+    name: 'w38-stubs',
+    setup(build) {
+      for (const [spec, contents] of Object.entries(stubs)) {
+        const escaped = spec.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        build.onResolve({ filter: new RegExp('^' + escaped + '$') }, () => ({ path: spec, namespace: 'w38-stub' }));
+        build.onLoad({ filter: /.*/, namespace: 'w38-stub' }, (args) => args.path === spec ? { contents, loader: 'js' } : undefined);
+      }
+    }
+  });
+
+  const bundleCjs = async ({ contents, loader = 'ts', stubs = {}, external = [], define = {} }) => {
+    const result = await esbuild.build({
+      stdin: { contents, resolveDir: shellRoot, loader },
+      bundle: true, platform: 'node', format: 'cjs', jsx: 'automatic', write: false,
+      external, define: { 'process.env.NODE_ENV': '"production"', 'import.meta.env': '{}', ...define },
+      alias: { '@shared': path.join(shellRoot, 'src/shared'), '@renderer': path.join(shellRoot, 'src/renderer/src') },
+      loader: { '.css': 'empty', '.woff': 'empty', '.ttf': 'empty', '.svg': 'empty', '.png': 'empty', '.jpg': 'empty', '.jpeg': 'empty', '.webp': 'empty', '.gif': 'empty' },
+      plugins: [stubPlugin(stubs)], logLevel: 'silent'
+    });
+    return result.outputFiles[0].text;
+  };
+  const loadCjs = (code, requireFn = shellRequire) => {
+    const module = { exports: {} };
+    new Function('require', 'module', 'exports', code)(requireFn, module, module.exports);
+    return module.exports;
+  };
+
+  const withDom = async (fn) => {
+    const keys = ['window', 'document', 'localStorage', 'IS_REACT_ACT_ENVIRONMENT'];
+    const saved = new Map(keys.map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+    const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
+      url: 'http://w38.invalid/', pretendToBeVisual: true
+    });
+    for (const [key, value] of [
+      ['window', dom.window], ['document', dom.window.document],
+      ['localStorage', dom.window.localStorage], ['IS_REACT_ACT_ENVIRONMENT', true]
+    ]) Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
+    // 全组同进程运行时，先清 react 家族缓存再在本次 jsdom 全局就位后重新装载，避免事件系统绑定旧 window。
+    const reactCacheRx = /[\/]node_modules[\/](react|react-dom|scheduler|react-reconciler|use-sync-external-store)[\/]/;
+    for (const cacheKey of Object.keys(shellRequire.cache ?? {})) if (reactCacheRx.test(cacheKey)) delete shellRequire.cache[cacheKey];
+    React = shellRequire('react');
+    createRoot = shellRequire('react-dom/client').createRoot;
+    try {
+      await fn(dom.window);
+    } finally {
+      dom.window.close();
+      for (const [key, descriptor] of saved) {
+        if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+        else delete globalThis[key];
+      }
+    }
+  };
+  const mountReact = async (window, Component, props) => {
+    const container = window.document.createElement('div');
+    window.document.body.appendChild(container);
+    const root = createRoot(container);
+    await React.act(async () => { root.render(React.createElement(Component, props)); });
+    return {
+      container,
+      async unmount() { await React.act(async () => root.unmount()); container.remove(); }
+    };
+  };
+
+  // ================= 1. 通道/类型/来源静态接线 =================
+  const channels = loadCjs(await bundleCjs({
+    contents: 'export { INVOKE_CHANNELS, CHANNEL_COUNTS } from "./src/shared/channels.ts";'
+  }));
+  assert.ok(channels.INVOKE_CHANNELS.includes('balance:get'), 'INVOKE_CHANNELS 含 balance:get');
+  assert.ok(channels.INVOKE_CHANNELS.includes('balance:refresh'), 'INVOKE_CHANNELS 含 balance:refresh');
+  assert.equal(channels.CHANNEL_COUNTS.invoke, channels.INVOKE_CHANNELS.length, 'CHANNEL_COUNTS.invoke 随白名单同步');
+  assert.equal(new Set(channels.INVOKE_CHANNELS).size, channels.INVOKE_CHANNELS.length, '通道无重复');
+  const preloadSource = fs.readFileSync(path.join(shellRoot, 'src/preload/index.ts'), 'utf8');
+  assert.ok(preloadSource.includes("getBalance: () => invoke('balance:get')"), 'preload getBalance 薄透传 balance:get');
+  assert.ok(preloadSource.includes("refreshBalance: () => invoke('balance:refresh')"), 'preload refreshBalance 薄透传 balance:refresh');
+  const dsGuiApiSource = fs.readFileSync(path.join(shellRoot, 'src/shared/ds-gui-api.ts'), 'utf8');
+  assert.ok(dsGuiApiSource.includes('export type BalanceSnapshot ='), 'ds-gui-api 声明 BalanceSnapshot 类型面');
+  assert.ok(dsGuiApiSource.includes('getBalance: () => Promise<BalanceSnapshot>') && dsGuiApiSource.includes('refreshBalance: () => Promise<BalanceSnapshot>'), 'ds-gui-api 声明两余额方法');
+  const ipcSource = fs.readFileSync(path.join(shellRoot, 'src/main/ipc.ts'), 'utf8');
+  assert.ok(ipcSource.includes("put('balance:get'") && ipcSource.includes("put('balance:refresh'"), 'ipc.ts 注册余额两 handler');
+  assert.ok(ipcSource.includes("'balance:get', 'balance:refresh'"), 'registerIpc 访问保护白名单含余额两通道');
+  assert.ok(ipcSource.includes('https://api.deepseek.com') && ipcSource.includes('/user/balance'), '固定官方余额端点');
+  const settingsSectionSource = fs.readFileSync(path.join(shellRoot, 'src/renderer/src/components/settings-section-agents.tsx'), 'utf8');
+  assert.ok(settingsSectionSource.includes("runtimeRequest('/v1/usage?group_by=thread', 'GET')"), '月度 Token 用量仍读现 R /usage 不变');
+  const provenance = fs.readFileSync(path.join(shellRoot, '..', 'plugins/dsh-engine/PROVENANCE.md'), 'utf8');
+  assert.ok(provenance.includes('## P13-W38 '), 'PROVENANCE.md 含 P13-W38 节');
+  assert.ok(provenance.includes('get_deepseek_balance') && provenance.includes('0007_deepseek_balance.sql') && provenance.includes('0009_deepseek_day_start_balance.sql'), 'A0441 来源逐件保留 lib.rs get_deepseek_balance + migrations 0007/0009');
+  const upstreamDir = path.join(shellRoot, 'src/main/upstream/case-ref');
+  for (const file of ['mod.rs', 'LICENSE.txt', 'NOTICE', 'SOURCE.md', 'migrations/0007_deepseek_balance.sql', 'migrations/0009_deepseek_day_start_balance.sql']) {
+    assert.ok(fs.existsSync(path.join(upstreamDir, file)), 'case-ref 原件/许可留存 ' + file);
+  }
+  const upstreamSource = fs.readFileSync(path.join(upstreamDir, 'mod.rs'), 'utf8');
+  assert.ok(upstreamSource.includes('fetch_balance_and_persist') && upstreamSource.includes('cached_balance'), 'case-ref mod.rs 原件含原算法');
+  assert.ok(fs.readFileSync(path.join(upstreamDir, 'LICENSE.txt'), 'utf8').includes('PolyForm Noncommercial License 1.0.0'), '许可保持 PolyForm Noncommercial 1.0.0');
+  console.log('[P13-W38] channels/preload/types/provenance/upstream wiring PASS');
+
+  // ================= 2. A0441 余额快照主进程行为（假 fetch 拦截） =================
+  const userDataDir = path.join(tmpRoot, 'userdata');
+  fs.mkdirSync(userDataDir, { recursive: true });
+  const fakeElectron = {
+    app: { getPath: (name) => name === 'userData' ? userDataDir : tmpRoot },
+    dialog: { showOpenDialog: async () => ({ canceled: true, filePaths: [] }), showSaveDialog: async () => ({ canceled: true }) },
+    shell: { openPath: async () => '' },
+    clipboard: {}, nativeImage: {}, BrowserWindow: class {}, ipcMain: { handle() {}, removeHandler() {}, removeAllListeners() {}, on() {} },
+    globalShortcut: { register: () => true, unregister() {} }
+  };
+  const ipcExports = loadCjs(await bundleCjs({
+    contents: 'export { buildHandlers } from "./src/main/ipc.ts";', external: ['electron']
+  }), (name) => name === 'electron' ? fakeElectron : shellRequire(name));
+
+  const balanceState = {
+    settings: { agents: { juscite: { baseUrl: 'https://api.deepseek.com', apiKey: 'KeyA' } } },
+    outboundAllowed: true,
+    outboundCalls: [],
+    logs: [],
+    protection: false,
+    accessOk: true,
+    accessError: 'access_login_required'
+  };
+  const balanceCtx = {
+    settings: { get: () => balanceState.settings, rendererSnapshot: () => balanceState.settings },
+    runtime: {
+      protectionConfigured: () => balanceState.protection,
+      checkAccess: async () => balanceState.accessOk ? { ok: true } : { ok: false, error: balanceState.accessError },
+      request: async (route, method, body) => {
+        balanceState.outboundCalls.push([route, method, body]);
+        if (!balanceState.outboundAllowed) return { ok: false, status: 403, body: JSON.stringify({ error: 'policy_blocked' }) };
+        return { ok: true, status: 200, body: JSON.stringify({ allowed: true }) };
+      }
+    },
+    logs: { append: (entry) => balanceState.logs.push(entry) },
+    getMainWindow: () => null,
+    diagnostics: { record() {} },
+    files: {}, updater: {}, templates: {}, history: {}, debugTraces: {}, broadcast() {}
+  };
+  const balanceHandlers = ipcExports.buildHandlers(balanceCtx);
+  const getBalance = () => balanceHandlers.get('balance:get')();
+  const refreshBalance = () => balanceHandlers.get('balance:refresh')();
+  const today = (() => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`; })();
+  const snapshotPath = path.join(userDataDir, 'balance-snapshot.json');
+  const identityOf = (baseUrl, apiKey) => createHash('sha256').update(baseUrl + apiKey).digest('hex').slice(0, 16);
+  const cnyBalance = (current, granted = '20.00', topup = '120.00') => ({
+    is_available: true, balances: [{ currency: 'CNY', total_balance: current, granted, topup }]
+  });
+  let fetchCalls = [];
+  let fetchImpl = async () => ({ ok: true, status: 200, json: async () => cnyBalance('95.50') });
+  const originalFetch = globalThis.fetch;
+  const originalTimeout = AbortSignal.timeout;
+  let timeoutMsSeen = null;
+  globalThis.fetch = (url, options) => { fetchCalls.push({ url, options }); return fetchImpl(url, options); };
+  globalThis.AbortSignal.timeout = (ms) => { timeoutMsSeen = ms; return originalTimeout.call(AbortSignal, ms); };
+  try {
+    // 2.1 官方端点 KeyA 首次刷新：显示快照字段 + 文件分键 + 无 Key 原文
+    balanceState.settings.agents.juscite = { baseUrl: 'https://api.deepseek.com', apiKey: 'KeyA' };
+    fetchImpl = async () => ({ ok: true, status: 200, json: async () => cnyBalance('95.50') });
+    const snapshotA = await refreshBalance();
+    assert.equal(fetchCalls.length, 1, '官方端点刷新发 1 次请求');
+    assert.equal(fetchCalls[0].url, 'https://api.deepseek.com/user/balance', '固定官方 /user/balance URL');
+    assert.equal(fetchCalls[0].options.method, 'GET');
+    assert.equal(fetchCalls[0].options.headers.Authorization, 'Bearer KeyA', 'Bearer 取当前配置 Key');
+    assert.equal(fetchCalls[0].options.redirect, 'manual', '重定向不自动跟随');
+    assert.ok(fetchCalls[0].options.signal instanceof AbortSignal, 'fetch 带超时 signal');
+    assert.equal(timeoutMsSeen, 15_000, '15 秒超时');
+    assert.deepEqual(snapshotA, {
+      ok: true, currency: 'CNY', current: 95.5, granted: 20, topup: 120,
+      fetchedAt: snapshotA.fetchedAt, baseline: { value: 95.5, date: today }, deltaToday: 0
+    });
+    assert.equal(typeof snapshotA.fetchedAt, 'number');
+    const fileAfterA = JSON.parse(fs.readFileSync(snapshotPath, 'utf8'));
+    const keyA = identityOf('https://api.deepseek.com', 'KeyA');
+    assert.deepEqual(Object.keys(fileAfterA), [keyA], '快照文件按 sha256(baseUrl+apiKey).slice(0,16) 分键');
+    assert.deepEqual(fileAfterA[keyA], {
+      currency: 'CNY', current: 95.5, granted: 20, topup: 120, fetchedAt: snapshotA.fetchedAt,
+      baseline: { value: 95.5, date: today }
+    });
+    assert.ok(!JSON.stringify(fileAfterA).includes('KeyA'), '快照 JSON 无 Key 原文');
+    const cachedA = await getBalance();
+    assert.deepEqual(cachedA, snapshotA, 'balance:get 读缓存快照且不再发请求');
+    assert.equal(fetchCalls.length, 1, 'balance:get 零网络');
+    assert.ok(!JSON.stringify(balanceState.logs).includes('KeyA'), '日志无 Key 原文');
+    console.log('[P13-W38] A0441 official balance snapshot + isolated key PASS');
+
+    // 2.2 密钥轮换 KeyB：分键互不覆盖，切回 KeyA 取回旧快照
+    balanceState.settings.agents.juscite = { baseUrl: 'https://api.deepseek.com', apiKey: 'KeyB' };
+    fetchImpl = async () => ({ ok: true, status: 200, json: async () => cnyBalance('200.00', '50.00', '150.00') });
+    const snapshotB = await refreshBalance();
+    assert.equal(snapshotB.ok, true);
+    assert.deepEqual([snapshotB.current, snapshotB.granted, snapshotB.topup, snapshotB.baseline], [200, 50, 150, { value: 200, date: today }]);
+    const fileAfterB = JSON.parse(fs.readFileSync(snapshotPath, 'utf8'));
+    const keyB = identityOf('https://api.deepseek.com', 'KeyB');
+    assert.notEqual(keyA, keyB, '不同 Key 身份键不同');
+    assert.deepEqual(Object.keys(fileAfterB).sort(), [keyA, keyB].sort(), 'KeyA/KeyB 快照各自隔离');
+    assert.equal(fileAfterB[keyA].current, 95.5, 'KeyB 不覆盖 KeyA 快照');
+    assert.equal(fileAfterB[keyB].current, 200);
+    assert.ok(!JSON.stringify(fileAfterB).includes('KeyA') && !JSON.stringify(fileAfterB).includes('KeyB'), '快照文件无两把 Key 原文');
+    const cachedB = await getBalance();
+    assert.deepEqual([cachedB.ok, cachedB.current], [true, 200], '当前 KeyB 读 KeyB 快照');
+    balanceState.settings.agents.juscite.apiKey = 'KeyA';
+    assert.deepEqual([(await getBalance()).current, (await getBalance()).baseline.value], [95.5, 95.5], '切回 KeyA 不沿用 KeyB 快照');
+    console.log('[P13-W38] A0441 key rotation isolation PASS');
+
+    // 2.3 同日 100 → 95 → 充值 120：baseline 保持首次值，delta 显示变化不冒称消耗
+    balanceState.settings.agents.juscite = { baseUrl: 'https://api.deepseek.com', apiKey: 'KeyC' };
+    const seq = [cnyBalance('100.00'), cnyBalance('95.00'), cnyBalance('120.00')];
+    let seqIndex = 0;
+    fetchImpl = async () => ({ ok: true, status: 200, json: async () => seq[seqIndex++] });
+    const day1 = await refreshBalance();
+    assert.deepEqual([day1.current, day1.baseline, day1.deltaToday], [100, { value: 100, date: today }, 0]);
+    const day2 = await refreshBalance();
+    assert.deepEqual([day2.current, day2.baseline, day2.deltaToday], [95, { value: 100, date: today }, -5], '同日第二次仅更新 current，baseline 不动');
+    const day3 = await refreshBalance();
+    assert.deepEqual([day3.current, day3.baseline, day3.deltaToday], [120, { value: 100, date: today }, 20], '充值后 delta=+20（首次查询以来变化）');
+    const fileKeyC = JSON.parse(fs.readFileSync(snapshotPath, 'utf8'))[identityOf('https://api.deepseek.com', 'KeyC')];
+    assert.deepEqual([fileKeyC.current, fileKeyC.baseline], [120, { value: 100, date: today }], '落盘 baseline 仍为当天首查值');
+    console.log('[P13-W38] A0441 same-day baseline/delta PASS');
+
+    // 2.4 昨天快照今日 delta=null；今日首查成功才重置 baseline
+    const keyD = identityOf('https://api.deepseek.com', 'KeyD');
+    const mapBeforeD = JSON.parse(fs.readFileSync(snapshotPath, 'utf8'));
+    mapBeforeD[keyD] = {
+      currency: 'CNY', current: 80, granted: 5, topup: 75, fetchedAt: 111,
+      baseline: { value: 90, date: '2000-01-01' }
+    };
+    fs.writeFileSync(snapshotPath, JSON.stringify(mapBeforeD, null, 2));
+    balanceState.settings.agents.juscite = { baseUrl: 'https://api.deepseek.com', apiKey: 'KeyD' };
+    const yesterday = await getBalance();
+    assert.deepEqual([yesterday.ok, yesterday.baseline, yesterday.deltaToday], [true, { value: 90, date: '2000-01-01' }, null], '昨天缓存快照今日 delta=null');
+    fetchImpl = async () => ({ ok: true, status: 200, json: async () => cnyBalance('80.00') });
+    const todayFirst = await refreshBalance();
+    assert.deepEqual([todayFirst.baseline, todayFirst.deltaToday], [{ value: 80, date: today }, 0], '跨日后今日首查重设 baseline');
+    console.log('[P13-W38] A0441 yesterday cache delta=null PASS');
+
+    // 2.5 畸形响应具名 balance_parse_failed 不补 0；失败不写快照
+    const fileSnapshotBeforeFailures = fs.readFileSync(snapshotPath, 'utf8');
+    const malformedBodies = [
+      null,
+      { is_available: true },
+      { is_available: false, balances: [{ currency: 'CNY', total_balance: '1.00', granted: '0.00', topup: '1.00' }] },
+      { is_available: true, balances: [] },
+      { is_available: true, balances: [{ total_balance: '1.00', granted: '0.00', topup: '1.00' }] },
+      { is_available: true, balances: [{ currency: 'USD', total_balance: '1.00', granted: '0.00', topup: '1.00' }] },
+      { is_available: true, balances: [{ currency: 'CNY', total_balance: 'abc', granted: '0.00', topup: '1.00' }] },
+      { is_available: true, balances: [{ currency: 'CNY', total_balance: '1.00', granted: '1e3', topup: '1.00' }] },
+      { is_available: true, balances: [{ currency: 'CNY', total_balance: '1.00', granted: '0.00' }] },
+      { is_available: true, balances: [{ currency: 'CNY', total_balance: '1.00', granted: '0.00', topup: '1.00', unknown_field: 'x' }] },
+      { is_available: true, balances: [{ currency: 'CNY', total_balance: '1.00', granted: '0.00', topup: '1.00' }], unknown_top: true }
+    ];
+    balanceState.settings.agents.juscite = { baseUrl: 'https://api.deepseek.com', apiKey: 'KeyE' };
+    for (const body of malformedBodies) {
+      fetchImpl = async () => ({ ok: true, status: 200, json: async () => body });
+      const failed = await refreshBalance();
+      assert.deepEqual(failed, { ok: false, code: 'balance_parse_failed' }, '畸形响应具名 balance_parse_failed: ' + JSON.stringify(body));
+    }
+    assert.equal(fs.readFileSync(snapshotPath, 'utf8'), fileSnapshotBeforeFailures, '解析失败不写快照不补 0');
+    assert.deepEqual(await getBalance(), { ok: false, code: 'no_snapshot' }, '失败不设 baseline，缓存仍为无快照');
+    console.log('[P13-W38] A0441 balance_parse_failed strict decimal/unknown fields PASS');
+
+    // 2.6 断网/超时/HTTP 错/重定向/隐私保护出站拒绝 → 具名失败，旧快照保留成 0
+    balanceState.settings.agents.juscite = { baseUrl: 'https://api.deepseek.com', apiKey: 'KeyA' };
+    const beforeNetFail = fs.readFileSync(snapshotPath, 'utf8');
+    fetchImpl = async () => { throw new TypeError('synthetic network down'); };
+    assert.deepEqual(await refreshBalance(), { ok: false, code: 'balance_fetch_failed' }, '断网刷新具名失败');
+    fetchImpl = async () => { throw Object.assign(new Error('timed out'), { name: 'TimeoutError' }); };
+    assert.deepEqual(await refreshBalance(), { ok: false, code: 'balance_timeout' }, '超时具名失败');
+    fetchImpl = async () => ({ ok: false, status: 500, json: async () => ({}) });
+    assert.deepEqual(await refreshBalance(), { ok: false, code: 'balance_http_error' }, '非 2xx 具名失败');
+    fetchImpl = async () => ({ ok: false, status: 302, json: async () => ({}) });
+    assert.deepEqual(await refreshBalance(), { ok: false, code: 'balance_redirect_refused' }, '重定向视为错误');
+    assert.equal(fs.readFileSync(snapshotPath, 'utf8'), beforeNetFail, '网络类失败不覆盖旧快照');
+    const afterNetFail = await getBalance();
+    assert.deepEqual([afterNetFail.ok, afterNetFail.current], [true, 95.5], '失败不覆盖成 0，缓存旧值仍在');
+
+    balanceState.outboundAllowed = false;
+    balanceState.outboundCalls.length = 0;
+    fetchCalls = [];
+    fetchImpl = async () => { fetchCalls.push('called'); return { ok: true, status: 200, json: async () => cnyBalance('1.00') }; };
+    assert.deepEqual(await refreshBalance(), { ok: false, code: 'outbound_blocked' }, '隐私保护开启出站许可拒绝');
+    assert.equal(fetchCalls.length, 0, '出站许可拒绝时 mock 请求 0 次');
+    assert.ok(balanceState.outboundCalls.some(([route]) => route === '/v1/juscite.airplane.gate/outbound-check'), '先过现 outbound-check 出站闸');
+    balanceState.outboundAllowed = true;
+
+    // 2.7 自定义代理端点：non_official_endpoint，不发官方请求也不带 Key
+    balanceState.settings.agents.juscite = { baseUrl: 'https://proxy.example.test/v1', apiKey: 'KeyProxy' };
+    balanceState.outboundCalls.length = 0;
+    fetchCalls = [];
+    assert.deepEqual(await refreshBalance(), { ok: false, code: 'non_official_endpoint' }, '自定义端点显示 non_official_endpoint');
+    assert.equal(fetchCalls.length, 0, '自定义端点不发官方请求');
+    assert.deepEqual(await getBalance(), { ok: false, code: 'non_official_endpoint' }, '自定义端点读缓存同样具名拒绝');
+    assert.equal(balanceState.outboundCalls.length, 0, '自定义端点不触发官方出站');
+    console.log('[P13-W38] A0441 timeout/offline/redirect/outbound/non-official PASS');
+
+    // 2.8 缺 Key / 访问保护拒绝
+    balanceState.settings.agents.juscite = { baseUrl: 'https://api.deepseek.com', apiKey: '' };
+    fetchCalls = [];
+    assert.deepEqual(await refreshBalance(), { ok: false, code: 'missing_api_key' }, '缺 Key 具名失败');
+    assert.equal(fetchCalls.length, 0);
+    balanceState.settings.agents.juscite = { baseUrl: 'https://api.deepseek.com', apiKey: 'KeyA' };
+    balanceState.protection = true;
+    balanceState.accessOk = false;
+    fetchCalls = [];
+    assert.deepEqual(await refreshBalance(), { ok: false, code: 'access_login_required' }, '访问保护拒绝');
+    assert.equal(fetchCalls.length, 0, '访问保护拒绝零请求');
+    balanceState.accessOk = true;
+    balanceState.protection = false;
+    assert.equal((await getBalance()).ok, true, '恢复后可读缓存');
+    assert.ok(!JSON.stringify(balanceState.logs).includes('KeyA') && !JSON.stringify(balanceState.logs).includes('KeyB'), '全过程诊断日志无 Key 原文');
+  } finally {
+    globalThis.fetch = originalFetch;
+    globalThis.AbortSignal.timeout = originalTimeout;
+  }
+  console.log('[P13-W38] A0441 balance handler matrix PASS');
+
+  // ================= 3. A0441 设置页余额卡显示（jsdom） =================
+  const settingsStubs = {
+    'react-i18next': `export function useTranslation(){return {t:(k)=>k, i18n:{language:'zh'}}}; export const initReactI18next={type:'3rdParty',init(){}}; export default {};`,
+    '@shared/app-settings': `export const jusciteSettingsPatch=(p)=>({juscite:p}); export const getActiveAgentApiKey=()=>''; export const getJusciteRuntimeSettings=(s)=>s?.agents?.juscite??{}; export const getModelProviderSettings=()=>({apiKey:'',baseUrl:'',providers:[]}); export const isJusciteModelAuthConfigured=()=>false; export const isJusciteRuntimeInsecure=()=>true;`,
+    '../agent/runtime-client': `export const rendererRuntimeClient={getSettings:async()=>({}),setSettings:async()=>({}),reconnectRuntime:async()=>({ready:true,port:1})};`,
+    '../agent/runtime-request': `export async function ensureStepUp(){return true}`,
+    '../agent/registry': `export function getProvider(){return {}}`,
+    '../lib/apply-theme': `export function applyTheme(){}; export function applyUiFontScale(){}`,
+    '../lib/format-workspace-picker-error': `export function formatWorkspacePickerError(e){return String(e)}`,
+    '../lib/skill-root-preference': `export function joinFsPath(...a){return a.join('/')}; export function loadPreferredSkillRootId(){return 'global-agents'}; export function savePreferredSkillRootId(){}`,
+    '../lib/workspace-path': `export function normalizeWorkspaceRoot(v){return (v||'').trim()}`,
+    '../store/chat-store': `const state={route:'general',settingsSection:'general',settingsReturnRoute:'chat',busy:false,setRoute(){},openCode(){},openIm(){},openSchedule(){},openInitialSetup(){},openPlugins(){},applyI18nFromSettings:async()=>{},reloadUiSettings:async()=>{},probeRuntime:async()=>{}}; export function useChatStore(sel){return sel(state)};`,
+    '../slots/SlotOutlet': `export function SlotOutlet(){return null}; export function useSlotEntries(){return []}`,
+    './use-settings-gui-update': `export function useSettingsGuiUpdate(){return {checkingGuiUpdate:false,checkGuiUpdate:()=>{},downloadingGuiUpdate:false,downloadGuiUpdate:()=>{},guiUpdateDownloaded:false,guiUpdateError:null,guiUpdateInfo:null,guiUpdateProgress:null,installingGuiUpdate:false,installGuiUpdate:()=>{},resetGuiUpdateState:()=>{}}}`,
+    './settings-utils': `export const DEFAULT_WORKSPACE_ROOT=''; export function coerceRendererSettings(s){return s}; export function hasValidPort(){return true}; export function listSettingsText(){return ''}; export function mergeSettings(a){return a}; export function splitSettingsList(){return []}`,
+    '../lib/load-juscite-diagnostics': `export async function loadJusciteDiagnostics(){return {errors:[]}}`,
+    '../lib/keyboard-shortcut-settings': `export function emitRendererSettingsChanged(){}`,
+    './settings-sections': `export const AgentsSettingsSection=()=>null, ClawSettingsSection=()=>null, GeneralSettingsSection=()=>null, GuiUpdateSettingsSection=()=>null, KeyboardShortcutsSettingsSection=()=>null, PersonalisationSection=()=>null, ModelGatewaySettingsSection=()=>null;`,
+    './settings-section-appearance': `export function AppearanceSettingsSection(){return null}`,
+    './settings-section-legal': `export function LegalSettingsSection(){return null}`,
+    './settings-section-maintenance': `export function CacheSettingsSection(){return null}; export function OperationLogsSettingsSection(){return null}`
+  };
+  let settingsExports = null;
+  let balanceBridge = {
+    getCalls: 0,
+    refreshCalls: 0,
+    getResult: null,
+    refreshResult: null,
+    refreshReject: null
+  };
+  const mountBalance = async (window) => {
+    window.dsGui = {
+      getBalance: async () => { balanceBridge.getCalls += 1; return balanceBridge.getResult; },
+      refreshBalance: async () => {
+        balanceBridge.refreshCalls += 1;
+        if (balanceBridge.refreshReject) throw balanceBridge.refreshReject;
+        return balanceBridge.refreshResult;
+      }
+    };
+    const mounted = await mountReact(window, settingsExports.BalanceCard, {});
+    return mounted;
+  };
+  await withDom(async (window) => {
+    settingsExports = loadCjs(await bundleCjs({
+      contents: 'export { BalanceCard, balanceErrorLabel, SettingsView } from "./src/renderer/src/components/SettingsView.tsx";',
+      loader: 'tsx',
+      stubs: settingsStubs,
+      external: ['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime']
+    }));
+    const okSnapshot = {
+      ok: true, currency: 'CNY', current: 95.5, granted: 20, topup: 120,
+      fetchedAt: Date.UTC(2026, 11, 16, 3, 4, 5),
+      baseline: { value: 100, date: today }, deltaToday: -4.5
+    };
+    balanceBridge = { getCalls: 0, refreshCalls: 0, getResult: okSnapshot, refreshResult: { ...okSnapshot, current: 120, deltaToday: 20 }, refreshReject: null };
+    let mounted = await mountBalance(window);
+    let text = mounted.container.textContent;
+    assert.equal(balanceBridge.getCalls, 1, '挂载时 getBalance() 调用一次');
+    for (const expected of ['CNY', '95.50', '20.00', '120.00', '查询时间', '本日首次查询以来余额变化', '-4.50', '缓存时效']) {
+      assert.ok(text.includes(expected), '余额卡显示 ' + expected + ' / ' + text);
+    }
+    assert.ok(!text.includes('负消耗') && !text.includes('消耗'), '不把余额变化显示成消耗');
+    await React.act(async () => { mounted.container.querySelector('[data-balance-refresh]').click(); });
+    text = mounted.container.textContent;
+    assert.equal(balanceBridge.refreshCalls, 1, '刷新按钮调 refreshBalance()');
+    assert.ok(text.includes('120.00') && text.includes('+20.00') && text.includes('本日首次查询以来余额变化'), '充值后 delta 显示 +20 并注明首次查询以来余额变化');
+    assert.equal(mounted.container.querySelector('[data-balance-card]').getAttribute('data-balance-stale'), 'false', '成功刷新清除过期标记');
+
+    // 刷新失败：保旧值并显式标已过期
+    balanceBridge.refreshResult = { ok: false, code: 'balance_fetch_failed' };
+    await React.act(async () => { mounted.container.querySelector('[data-balance-refresh]').click(); });
+    text = mounted.container.textContent;
+    assert.ok(text.includes('120.00'), '刷新失败保旧值');
+    assert.equal(mounted.container.querySelector('[data-balance-card]').getAttribute('data-balance-stale'), 'true', '刷新失败显式标已过期');
+    assert.ok(mounted.container.querySelector('[data-balance-stale-badge]')?.textContent.includes('已过期'), '显示已过期徽标');
+    assert.ok(text.includes('余额查询失败（网络不可达）'), '刷新失败显示具名原因');
+    await mounted.unmount();
+
+    // baseline=null / 昨日 delta=null 显示今天尚未建立基线
+    balanceBridge = { getCalls: 0, refreshCalls: 0, getResult: { ...okSnapshot, baseline: null, deltaToday: null }, refreshResult: okSnapshot, refreshReject: null };
+    mounted = await mountBalance(window);
+    text = mounted.container.textContent;
+    assert.ok(text.includes('今天尚未建立基线'), 'baseline 为 null 显示今天尚未建立基线');
+    await mounted.unmount();
+
+    // 自定义端点 code 具名原因
+    balanceBridge = { getCalls: 0, refreshCalls: 0, getResult: { ok: false, code: 'non_official_endpoint' }, refreshResult: { ok: false, code: 'non_official_endpoint' }, refreshReject: null };
+    mounted = await mountBalance(window);
+    text = mounted.container.textContent;
+    assert.ok(text.includes('仅官方 DeepSeek 端点支持余额显示'), 'non_official_endpoint 显示具名原因');
+    assert.equal(settingsExports.balanceErrorLabel('balance_parse_failed'), '余额响应格式异常（balance_parse_failed）');
+    await mounted.unmount();
+
+    // 余额卡绝不显示 Key：模拟 dsGui 带 key 属性也不渲染
+    balanceBridge = { getCalls: 0, refreshCalls: 0, getResult: okSnapshot, refreshResult: okSnapshot, refreshReject: null };
+    window.dsGui.apiKey = 'KeyNeverShown';
+    window.dsGui.getSettings = async () => ({ agents: { juscite: { apiKey: 'KeyNeverShown' } } });
+    mounted = await mountBalance(window);
+    assert.ok(!mounted.container.textContent.includes('KeyNeverShown'), '余额卡不显示 Key 任何片段');
+    await mounted.unmount();
+  });
+  const settingsViewSource = fs.readFileSync(path.join(shellRoot, 'src/renderer/src/components/SettingsView.tsx'), 'utf8');
+  assert.ok(settingsViewSource.includes('getBalance()') && settingsViewSource.includes('refreshBalance()'), 'SettingsView BalanceCard 真实调用余额两通道');
+  assert.ok(settingsViewSource.includes("category === 'model' || category === 'agents'") && settingsViewSource.includes('<BalanceCard />'), '余额卡挂在用量/模型设置区');
+  console.log('[P13-W38] A0441 Settings BalanceCard render/error/stale/no-key PASS');
+
+  // ================= 4. K0189 审批映射与卡片交互（jsdom） =================
+  const mapper = loadCjs(await bundleCjs({
+    contents: 'export { chatBlockFromItem, upsertApprovalBlock, dispatchJusciteRuntimeEvent } from "./src/renderer/src/agent/juscite-mapper.ts";',
+    stubs: {}
+  }));
+  const coreApprovalItem = {
+    id: 'item_appr_1', turnId: 'turn_1', threadId: 'thr_1', role: 'tool', status: 'pending',
+    createdAt: '2026-12-16T00:00:00.000Z', kind: 'approval', approvalId: 'appr_1',
+    toolName: 'doc_write', summary: 'Run doc_write(text=租赁合同)',
+    source: '案件助手A', lane: 'case-analysis', reason: '需要写入文书正文',
+    preview: '甲方应将租金支付至乙方指定账户。',
+    expiresAt: Date.now() + 60_000,
+    risk: { level: 'critical', impact: [{ kind: 'count', path: 'count', value: 2 }] }
+  };
+  const mapped = mapper.chatBlockFromItem(coreApprovalItem);
+  assert.equal(mapped.kind, 'approval');
+  assert.deepEqual(
+    [mapped.source, mapped.lane, mapped.reason, mapped.preview, mapped.expiresAt, mapped.risk],
+    ['案件助手A', 'case-analysis', '需要写入文书正文', '甲方应将租金支付至乙方指定账户。', coreApprovalItem.expiresAt, coreApprovalItem.risk],
+    'mapper 透传真实 source/expiresAt/risk/lane/reason/preview'
+  );
+  const bare = mapper.chatBlockFromItem({
+    id: 'item_appr_2', turnId: 'turn_1', threadId: 'thr_1', role: 'tool', status: 'pending',
+    createdAt: '2026-12-16T00:00:00.000Z', kind: 'approval', approvalId: 'appr_2', summary: 'Run read()'
+  });
+  assert.deepEqual([bare.source, bare.lane, bare.reason, bare.preview, bare.expiresAt, bare.risk], Array(6).fill(undefined), '字段缺失置 undefined 不造默认值');
+  assert.ok(!('source' in bare) && !('lane' in bare) && !('reason' in bare) && !('preview' in bare) && !('risk' in bare) && !('expiresAt' in bare), '缺失字段不补默认键');
+  const stringRisk = mapper.chatBlockFromItem({ ...coreApprovalItem, id: 'item_appr_3', approvalId: 'appr_3', risk: 'hard-deny' });
+  assert.equal(stringRisk.risk, 'hard-deny', 'P 侧字符串 risk 级别透传');
+  let sideBlocks = mapper.upsertApprovalBlock([], {
+    approvalId: 'appr_side_a', summary: 'A', status: 'pending', source: '案件助手A', lane: 'lane-a',
+    reason: '原因甲', preview: '预览甲', risk: { level: 'low', impact: [] }, expiresAt: 123456
+  });
+  sideBlocks = mapper.upsertApprovalBlock(sideBlocks, {
+    approvalId: 'appr_side_b', summary: 'B', status: 'pending', source: '案件助手B', lane: 'lane-b', risk: 'critical'
+  });
+  assert.deepEqual(sideBlocks.map((b) => [b.kind === 'approval' ? b.source : null, b.kind === 'approval' ? b.lane : null]),
+    [['案件助手A', 'lane-a'], ['案件助手B', 'lane-b']], '两卡并排来源字段可区分');
+  const resolvedSide = mapper.upsertApprovalBlock(sideBlocks, { approvalId: 'appr_side_a', summary: 'A', status: 'allowed' });
+  const resolvedA = resolvedSide.find((b) => b.kind === 'approval' && b.approvalId === 'appr_side_a');
+  assert.deepEqual([resolvedA.status, resolvedA.source, resolvedA.lane, resolvedA.reason, resolvedA.preview, resolvedA.expiresAt],
+    ['allowed', '案件助手A', 'lane-a', '原因甲', '预览甲', 123456], 'approval_resolved 更新状态时保留已透传的来源/到期/预览');
+  console.log('[P13-W38] K0189 mapper passthrough/upsert PASS');
+
+  const approvalStubs = {
+    'react-i18next': `export function useTranslation(){return {t:(k,o)=>{const map={approvalTitle:'需要审批',approvalPending:'等待你选择…',approvalAllow:'允许',approvalDeny:'拒绝',approvalAllowed:'已允许',approvalDenied:'已拒绝',approvalFailed:'请求失败'}; if(k==='approvalTool')return '工具：'+((o&&o.name)||''); if(k.startsWith('approvalRisk'))return (o&&o.defaultValue&&o.defaultValue[k.slice('approvalRisk.'.length)])||k; if(k.startsWith('approvalImpact'))return (o&&o.defaultValue&&o.defaultValue[k.slice('approvalImpact.'.length)])||k; if(o&&o.defaultValue)return typeof o.defaultValue==='string'?o.defaultValue:k; return map[k]||k;}, i18n:{language:'zh'}}}; export const initReactI18next={type:'3rdParty',init(){}}; export default {};`,
+    'react-markdown': `import { createElement } from 'react'; export default function ReactMarkdown({children}){return createElement('div',null,children)}`,
+    'remark-gfm': `export default function remarkGfm(){return null}`,
+    'lucide-react': `const Icon=()=>null; export const Check=Icon,ChevronDown=Icon,ChevronRight=Icon,Copy=Icon,FileEdit=Icon,ImageIcon=Icon,Loader2=Icon,MessageSquareQuote=Icon,PencilLine=Icon,Terminal=Icon,Wrench=Icon;`,
+    '../../lib/diff-stats': `export function extractUnifiedDiffText(){return ''}`,
+    '../../lib/file-type-icon': `export function FileTypeIcon(){return null}; export function fileTypeLabel(){return ''}`,
+    '../../store/chat-store': `export function useChatStore(selector){return selector(globalThis.__W38_APPROVAL_STORE__ || {resolveApproval:async()=>{}})}`,
+    '../../agent/registry': `export function getProvider(){return globalThis.__W38_PROVIDER__}`,
+    '@shared/app-settings': `export function parseClawUserPromptForDisplay(){return null}`,
+    '../../slots/SlotOutlet': `export function SlotOutlet(){return null}`,
+    '../../lib/model-protocol-content': `export function stripModelProtocolContent(t){return t}`,
+    '../DiffView': `export function DiffView(){return null}`,
+    './AssistantMarkdown': `export function AssistantMarkdown(){return null}`,
+    './message-timeline-cards': `export function ModelMetaTag(){return null}`,
+    './message-timeline-tools': `export function readNumber(){return 0}; export function formatDuration(){return ''}; export function formatToolTitle(t){return t}`,
+    '../knowledge-base/PdfJsPreview': `export function PdfJsPreview(){return null}`
+  };
+  let approvalExports = null;
+  const approvalBlock = (overrides = {}) => ({
+    kind: 'approval', id: 'approval-1', approvalId: 'appr_1', summary: 'Run doc_write',
+    status: 'pending', toolName: 'doc_write', ...overrides
+  });
+
+  await withDom(async (window) => {
+    approvalExports = loadCjs(await bundleCjs({
+      contents: 'export { MessageBubble, ApprovalBubble } from "./src/renderer/src/components/chat/message-timeline-bubbles.tsx";',
+      loader: 'tsx', stubs: approvalStubs,
+      external: ['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime']
+    }));
+    let resolveCalls = [];
+    globalThis.__W38_APPROVAL_STORE__ = {
+      resolveApproval: (...args) => { resolveCalls.push(args); return Promise.resolve(); }
+    };
+    const renderApproval = async (blocks) => {
+      const container = window.document.createElement('div');
+      window.document.body.appendChild(container);
+      const root = createRoot(container);
+      await React.act(async () => {
+        root.render(React.createElement('div', null, ...blocks.map((block, index) => React.createElement(approvalExports.MessageBubble, { key: index, block }))));
+      });
+      return {
+        container,
+        async unmount() { await React.act(async () => root.unmount()); container.remove(); }
+      };
+    };
+
+    // 4.1 两卡来源标签可区分
+    const two = await renderApproval([
+      approvalBlock({ id: 'approval-a', approvalId: 'appr_a', source: '案件助手A', lane: 'analysis' }),
+      approvalBlock({ id: 'approval-b', approvalId: 'appr_b', source: '文书助手B', lane: 'drafting' })
+    ]);
+    const cards = two.container.querySelectorAll('[data-approval-card]');
+    assert.equal(cards.length, 2);
+    assert.ok(cards[0].textContent.includes('来源：案件助手A') && !cards[0].textContent.includes('文书助手B'), '卡1 来源标签');
+    assert.ok(cards[1].textContent.includes('来源：文书助手B') && !cards[1].textContent.includes('案件助手A'), '卡2 来源标签');
+    assert.deepEqual([...cards].map((card) => card.querySelector('[data-approval-source]').getAttribute('data-approval-source')), ['案件助手A', '文书助手B']);
+    await two.unmount();
+    const noSource = await renderApproval([approvalBlock({ id: 'approval-none', approvalId: 'appr_none' })]);
+    assert.equal(noSource.container.querySelector('[data-approval-source]'), null, '无 source 不显示来源标签不造默认来源');
+    assert.equal(noSource.container.querySelector('[data-approval-lane]'), null, '无 lane 不显示通道标签');
+    await noSource.unmount();
+    const withReason = await renderApproval([approvalBlock({ id: 'approval-reason', approvalId: 'appr_reason', reason: '请核对工具正文后再批准' })]);
+    assert.ok(withReason.container.textContent.includes('审批说明：请核对工具正文后再批准'), '透传的 reason 显示为审批说明');
+    await withReason.unmount();
+
+    // 4.2 过期显示：倒计时为 0/已过按钮禁用；服务端状态优先于本地倒计时；不伪称服务器已拒
+    const realNow = Date.now;
+    let fakeNow = 1_800_000_000_000;
+    Date.now = () => fakeNow;
+    try {
+      const zero = await renderApproval([approvalBlock({ id: 'approval-zero', approvalId: 'appr_zero', expiresAt: fakeNow })]);
+      assert.match(zero.container.textContent, /剩余 0 秒/);
+      assert.equal(zero.container.querySelector('[data-approval-allow]').disabled, true, '倒计时为 0 允许钮禁用');
+      assert.equal(zero.container.querySelector('[data-approval-deny]').disabled, true, '倒计时为 0 拒绝钮禁用');
+      assert.ok(zero.container.textContent.includes('倒计时已结束，等待服务端状态'), '本地倒计时结束不伪称服务器已拒');
+      assert.ok(!zero.container.textContent.includes('审批已过期'), '服务端 pending 时不显示服务端已过期');
+      await zero.unmount();
+
+      const ticking = await renderApproval([approvalBlock({ id: 'approval-tick', approvalId: 'appr_tick', expiresAt: fakeNow + 60_000 })]);
+      assert.match(ticking.container.textContent, /剩余 60 秒/);
+      fakeNow += 61_000;
+      await React.act(async () => { await delay(320); });
+      assert.equal(ticking.container.querySelector('[data-approval-allow]').disabled, true, '等倒计时走完后按钮禁用');
+      assert.ok(ticking.container.textContent.includes('倒计时已结束，等待服务端状态'));
+      await ticking.unmount();
+
+      const serverExpired = await renderApproval([approvalBlock({ id: 'approval-sx', approvalId: 'appr_sx', status: 'expired', expiresAt: fakeNow + 60_000 })]);
+      assert.ok(serverExpired.container.textContent.includes('审批已过期'), '服务端 expired 优先显示服务端状态');
+      assert.equal(serverExpired.container.querySelector('[data-approval-allow]'), null, '已决卡无执行按钮');
+      assert.equal(serverExpired.container.querySelector('[data-approval-deny]'), null);
+      await serverExpired.unmount();
+      const serverAllowed = await renderApproval([approvalBlock({ id: 'approval-sa', approvalId: 'appr_sa', status: 'allowed', expiresAt: fakeNow - 1 })]);
+      assert.ok(serverAllowed.container.textContent.includes('已允许'), '服务端已允许优先于本地过期');
+      assert.equal(serverAllowed.container.querySelector('[data-approval-allow]'), null);
+      await serverAllowed.unmount();
+    } finally {
+      Date.now = realNow;
+    }
+    console.log('[P13-W38] K0189 source label/expiry/server-status precedence PASS');
+
+    // 4.3 IME 误提交防护：组合中 Enter 不提交拒绝；组合结束 Enter 提交拒绝带理由
+    resolveCalls = [];
+    const ime = await renderApproval([approvalBlock({ id: 'approval-ime', approvalId: 'appr_ime' })]);
+    const reasonInput = ime.container.querySelector('[data-approval-reason]');
+    assert.ok(reasonInput, '理由输入框在位');
+    await React.act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+      setter.call(reasonInput, '印章不清晰');
+      reasonInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+    });
+    await React.act(async () => { reasonInput.dispatchEvent(new window.Event('compositionstart', { bubbles: true })); });
+    await React.act(async () => {
+      reasonInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true, cancelable: true }));
+    });
+    assert.equal(resolveCalls.length, 0, 'IME 组合中 Enter 不提交拒绝');
+    await React.act(async () => { reasonInput.dispatchEvent(new window.Event('compositionend', { bubbles: true })); });
+    await React.act(async () => {
+      reasonInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true, cancelable: true }));
+    });
+    assert.equal(resolveCalls.length, 1, '组合结束 Enter 提交拒绝');
+    assert.deepEqual(resolveCalls[0].slice(0, 2), ['approval-ime', 'deny'], 'IME 正常态 Enter 调用宿主 resolveApproval deny');
+    assert.equal(resolveCalls[0][2], '印章不清晰', '拒绝理由透传给宿主');
+    await ime.unmount();
+    console.log('[P13-W38] K0189 IME reason protection PASS');
+
+    // 4.4 严重动作 8 秒按住解锁：3 秒松开失效；按满 8 秒解锁执行一次
+    resolveCalls = [];
+    const holdNow = Date.now;
+    let holdClock = 1_900_000_000_000;
+    Date.now = () => holdClock;
+    try {
+      const severe = await renderApproval([approvalBlock({
+        id: 'approval-critical', approvalId: 'appr_critical',
+        risk: { level: 'critical', impact: [{ kind: 'count', path: 'count', value: 3 }] }
+      })]);
+      const allowBtn = severe.container.querySelector('[data-approval-allow]');
+      const holdBtn = severe.container.querySelector('[data-approval-hold-confirm]');
+      assert.ok(holdBtn && severe.container.textContent.includes('按住确认 8 秒解锁'), 'critical 卡显示按住确认 8 秒钮');
+      assert.equal(allowBtn.disabled, true, 'critical 卡未解锁前允许钮禁用');
+      await React.act(async () => { holdBtn.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, cancelable: true })); });
+      holdClock += 3000;
+      await React.act(async () => { await delay(110); });
+      await React.act(async () => { holdBtn.dispatchEvent(new window.MouseEvent('mouseup', { bubbles: true, cancelable: true })); });
+      assert.equal(severe.container.querySelector('[data-approval-unlocked]').getAttribute('data-approval-unlocked'), 'false', '3 秒松开失效');
+      assert.equal(severe.container.querySelector('[data-approval-hold-progress]').getAttribute('data-approval-hold-progress'), '0.00', '3 秒松开进度清零');
+      assert.equal(allowBtn.disabled, true, '3 秒松开后仍禁用');
+      assert.equal(resolveCalls.length, 0);
+      await React.act(async () => { holdBtn.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, cancelable: true })); });
+      holdClock += 8100;
+      await React.act(async () => { await delay(120); });
+      assert.equal(severe.container.querySelector('[data-approval-unlocked]').getAttribute('data-approval-unlocked'), 'true', '按满 8 秒解锁');
+      assert.equal(allowBtn.disabled, false, '解锁后允许钮可用');
+      await React.act(async () => { allowBtn.click(); });
+      await React.act(async () => { allowBtn.click(); });
+      assert.equal(resolveCalls.length, 1, '按满 8 秒解锁后只执行一次');
+      assert.deepEqual(resolveCalls[0].slice(0, 2), ['approval-critical', 'allow']);
+      assert.ok(severe.container.textContent.includes('已解锁，可执行'));
+      await severe.unmount();
+
+      // 普通风险无需按住，直接允许且一次只执行一次
+      resolveCalls = [];
+      const normal = await renderApproval([approvalBlock({ id: 'approval-normal', approvalId: 'appr_normal', risk: { level: 'low', impact: [] } })]);
+      assert.equal(normal.container.querySelector('[data-approval-hold-confirm]'), null, '低风险卡无 8 秒二次确认');
+      const normalAllow = normal.container.querySelector('[data-approval-allow]');
+      assert.equal(normalAllow.disabled, false);
+      await React.act(async () => { normalAllow.click(); });
+      await React.act(async () => { normalAllow.click(); });
+      assert.equal(resolveCalls.length, 1, '普通卡 approve 一次只执行一次');
+      assert.deepEqual(resolveCalls[0].slice(0, 2), ['approval-normal', 'allow']);
+      await normal.unmount();
+    } finally {
+      Date.now = holdNow;
+    }
+    console.log('[P13-W38] K0189 8s hold confirm once PASS');
+
+    // 4.5 工具正文确认勾选只对带真实正文预览的写动作显示
+    resolveCalls = [];
+    const withPreview = await renderApproval([approvalBlock({
+      id: 'approval-preview', approvalId: 'appr_preview',
+      preview: '甲方应将租金支付至乙方指定账户。'
+    })]);
+    const previewEl = withPreview.container.querySelector('[data-approval-content-preview]');
+    const confirmBox = withPreview.container.querySelector('[data-approval-preview-confirm]');
+    assert.ok(previewEl && previewEl.textContent.includes('甲方应将租金'), '带真实正文预览时显示预览');
+    assert.ok(confirmBox, '带真实正文预览的写动作显示确认勾选');
+    const previewAllow = withPreview.container.querySelector('[data-approval-allow]');
+    assert.equal(previewAllow.disabled, true, '未确认工具正文前不可允许');
+    await React.act(async () => { confirmBox.click(); });
+    assert.equal(previewAllow.disabled, false, '勾选核对工具正文后允许可用');
+    await React.act(async () => { previewAllow.click(); });
+    assert.equal(resolveCalls.length, 1);
+    assert.deepEqual(resolveCalls[0].slice(0, 2), ['approval-preview', 'allow']);
+    await withPreview.unmount();
+    const withoutPreview = await renderApproval([approvalBlock({ id: 'approval-nopreview', approvalId: 'appr_nopreview' })]);
+    assert.equal(withoutPreview.container.querySelector('[data-approval-preview-confirm]'), null, '无正文预览不显示确认勾选');
+    assert.equal(withoutPreview.container.querySelector('[data-approval-content-preview]'), null);
+    await withoutPreview.unmount();
+    console.log('[P13-W38] K0189 preview confirm visibility PASS');
+  });
+  console.log('[P13-W38] K0189 approval UI matrix PASS');
+
+  // ================= 5. K0230 / A0628 / G001 会话 AI 标题 =================
+  const titleExports = loadCjs(await bundleCjs({
+    contents: [
+      'export { deriveThreadTitleFromPrompt, shouldAutoTitleThread, getDefaultThreadTitle,',
+      '  buildAiTitlePrompt, clipTitleToTokenBudget, normalizeAiGeneratedTitle,',
+      '  generateAndApplyThreadTitle, threadTitleFailureNotice, recordManualThreadTitle,',
+      '  isManualThreadTitle, forgetManualThreadTitle, resetManualThreadTitlesForTests, isAutoDerivedThreadTitle,',
+      '  AI_TITLE_PROMPT_PREFIX } from "./src/renderer/src/lib/thread-title.ts";'
+    ].join('\n'),
+    stubs: { '../i18n': `export default { t: (key) => key === 'common:untitledThread' ? '新会话' : key };` }
+  }));
+  // 5.1 现有实现（A0628/G001）：首条长中文自动 <=48 字、无模型请求、空白默认名、手改名不覆盖
+  let titleFetchCalls = 0;
+  const origFetch2 = globalThis.fetch;
+  globalThis.fetch = () => { titleFetchCalls += 1; throw new Error('should not fetch'); };
+  try {
+    const longPrompt = '帮我起草一份租赁合同，内容涉及房屋地址、租期、押金、租金支付方式、维修责任以及违约责任条款，请确保符合民法典规定';
+    const autoTitle = titleExports.deriveThreadTitleFromPrompt(longPrompt);
+    assert.ok(autoTitle.length > 0 && [...autoTitle].length <= 48, '首条中文长请求自动 48 字以内标题: ' + autoTitle + ' (' + autoTitle.length + ')');
+    assert.ok(longPrompt.includes(autoTitle.slice(0, 8)), '自动标题取首句主题');
+    assert.equal(titleExports.deriveThreadTitleFromPrompt('   \n  '), '新会话', '空白输入用本地默认名');
+    assert.equal(titleExports.shouldAutoTitleThread({ id: 'abcdef12-thread', title: '手改标题' }), false, '手工改名后下次消息不覆盖');
+    assert.equal(titleExports.shouldAutoTitleThread({ id: 'abcdef12-thread', title: '新会话' }), true);
+    assert.equal(titleExports.shouldAutoTitleThread({ id: 'abcdef12-thread', title: 'abcdef12' }), true, 'threadId 回退标题可自动命名');
+    assert.equal(titleFetchCalls, 0, '模型断网也可生成本地标题，0 额外模型请求');
+  } finally {
+    globalThis.fetch = origFetch2;
+  }
+
+  // 5.2 提示形状：固定前缀 + 首条消息截 500 字；返回截断 64 token
+  assert.equal(titleExports.buildAiTitlePrompt('帮我起草租赁合同'), '为以下法律工作会话生成不超过 16 字的标题，只输出标题本身：\n帮我起草租赁合同');
+  const longMessage = '租'.repeat(700);
+  const assemblyPrompt = titleExports.buildAiTitlePrompt(longMessage);
+  assert.equal(assemblyPrompt, titleExports.AI_TITLE_PROMPT_PREFIX + '租'.repeat(500), '首条用户消息截 500 字');
+  assert.equal(titleExports.normalizeAiGeneratedTitle('「租赁合同起草」\n多余的第二行'), '租赁合同起草', '清理引号并只取首行');
+  assert.equal(titleExports.normalizeAiGeneratedTitle('标题： 劳动合同审查。'), '劳动合同审查', '去掉标题前缀与尾标点');
+  assert.equal([...titleExports.clipTitleToTokenBudget('租'.repeat(100))].length, 64, '返回截断到 64 token（中文 64 字）');
+  assert.equal(titleExports.clipTitleToTokenBudget('a'.repeat(300)).length, 256, '返回截断到 64 token（ASCII 256 字符≈64 token）');
+  assert.ok(titleExports.threadTitleFailureNotice('turn_failed').includes('未生成'), '失败提示含未生成');
+
+  // 5.3 假 provider 全流程：只改 title、不改消息与主回合、toolPolicy none、失败保旧标题、取消可止、手改名不覆盖
+  const titleHarness = () => {
+    const calls = [];
+    let sinkRef = null;
+    let sendBehavior = 'complete';
+    const fakeProvider = {
+      createThread: async (input) => {
+        calls.push(['createThread', input]);
+        return { id: 'side-title-1', title: input.title, updatedAt: new Date().toISOString(), model: input.model ?? '', mode: 'agent', relation: 'side', parentThreadId: input.sideParentId };
+      },
+      subscribeThreadEvents: async (threadId, sinceSeq, sink, signal) => {
+        calls.push(['subscribe', threadId, sinceSeq]);
+        sinkRef = sink;
+        await new Promise((resolve) => { if (signal.aborted) resolve(); else signal.addEventListener('abort', resolve, { once: true }); });
+      },
+      sendUserMessage: async (threadId, text, options) => {
+        calls.push(['sendUserMessage', threadId, text, options]);
+        if (sendBehavior === 'throw') throw new Error('model_unavailable');
+        if (sendBehavior === 'complete') {
+          setTimeout(() => {
+            if (sinkRef) {
+              sinkRef.onDeltas([{ kind: 'agent_reasoning', text: '先想想' }]);
+              sinkRef.onDeltas([{ kind: 'agent_message', text: '建议标题：租赁合同起草' }]);
+              sinkRef.onTurnComplete('completed');
+            }
+          }, 5);
+        }
+        if (sendBehavior === 'empty') {
+          setTimeout(() => { if (sinkRef) sinkRef.onTurnComplete('completed'); }, 5);
+        }
+        return { threadId, turnId: 'side-turn-1' };
+      },
+      interruptTurn: async (...args) => { calls.push(['interruptTurn', ...args]); },
+      deleteThread: async (threadId) => { calls.push(['deleteThread', threadId]); },
+      getThreadDetail: async (threadId) => { calls.push(['getThreadDetail', threadId]); return { blocks: [], latestSeq: 0 }; }
+    };
+    return {
+      calls, fakeProvider,
+      setSendBehavior(value) { sendBehavior = value; }
+    };
+  };
+
+  titleExports.resetManualThreadTitlesForTests();
+  {
+    const harness = titleHarness();
+    const renames = [];
+    const mainBefore = { title: '新会话', messages: ['帮我起草租赁合同'], turns: ['turn-main'] };
+    const result = await titleExports.generateAndApplyThreadTitle({
+      provider: harness.fakeProvider,
+      threadId: 'main-thread',
+      currentTitle: mainBefore.title,
+      firstUserMessage: '帮我起草租赁合同',
+      workspace: 'D:/synthetic/work',
+      model: 'synthetic-model',
+      renameThread: async (id, title) => { renames.push([id, title]); mainBefore.title = title; }
+    });
+    assert.deepEqual(result, { ok: true, title: '租赁合同起草' });
+    assert.deepEqual(renames, [['main-thread', '租赁合同起草']], '只调用现 renameThread 改标题');
+    assert.deepEqual([mainBefore.messages, mainBefore.turns], [['帮我起草租赁合同'], ['turn-main']], '不改消息与主回合');
+    const createCall = harness.calls.find(([name]) => name === 'createThread');
+    assert.equal(createCall[1].sideParentId, 'main-thread');
+    assert.equal(createCall[1].workspace, 'D:/synthetic/work');
+    const sendCall = harness.calls.find(([name]) => name === 'sendUserMessage');
+    assert.equal(sendCall[1], 'side-title-1', '标题回合在空侧线程发送，不写主线程');
+    assert.equal(sendCall[2], '为以下法律工作会话生成不超过 16 字的标题，只输出标题本身：\n帮我起草租赁合同');
+    assert.deepEqual(sendCall[3], { mode: 'agent', model: 'synthetic-model', toolPolicy: 'none', memoryPolicy: 'none' }, '侧回合 toolPolicy:none + memoryPolicy:none');
+    assert.equal(harness.calls.some(([name]) => name === 'deleteThread'), false, '侧线程保留以计入现 usage，不删除');
+    assert.equal(harness.calls.some(([name]) => name === 'interruptTurn'), false);
+    console.log('[P13-W38] K0230 AI title success side-turn/rename PASS');
+  }
+  {
+    const harness = titleHarness();
+    harness.setSendBehavior('throw');
+    const renames = [];
+    const result = await titleExports.generateAndApplyThreadTitle({
+      provider: harness.fakeProvider, threadId: 'main-thread', currentTitle: '原标题',
+      firstUserMessage: '帮我起草租赁合同',
+      renameThread: async (id, title) => { renames.push([id, title]); }
+    });
+    assert.deepEqual(result, { ok: false, code: 'turn_failed' }, '无模型/失败具名失败');
+    assert.deepEqual(renames, [], '失败保旧标题不调用 rename');
+    assert.ok(titleExports.threadTitleFailureNotice(result.code).includes('未生成'), '失败显示未生成');
+  }
+  {
+    const harness = titleHarness();
+    harness.setSendBehavior('empty');
+    const renames = [];
+    const result = await titleExports.generateAndApplyThreadTitle({
+      provider: harness.fakeProvider, threadId: 'main-thread', currentTitle: '原标题',
+      firstUserMessage: '帮我起草租赁合同',
+      renameThread: async (id, title) => { renames.push([id, title]); }
+    });
+    assert.deepEqual(result, { ok: false, code: 'empty_title' }, '空结果具名失败');
+    assert.deepEqual(renames, [], '空结果保旧标题');
+  }
+  {
+    titleExports.recordManualThreadTitle('main-manual', '律师手改标题');
+    assert.equal(titleExports.isManualThreadTitle('main-manual', '律师手改标题'), true, '手改名登记按当前标题匹配');
+    assert.equal(titleExports.isManualThreadTitle('main-manual', '另一个标题'), false, '标题变化后旧登记不误判');
+    const harness = titleHarness();
+    const renames = [];
+    const result = await titleExports.generateAndApplyThreadTitle({
+      provider: harness.fakeProvider, threadId: 'main-manual', currentTitle: '律师手改标题',
+      firstUserMessage: '帮我起草租赁合同',
+      isManuallyTitled: () => titleExports.isManualThreadTitle('main-manual', '律师手改标题'),
+      renameThread: async (id, title) => { renames.push([id, title]); }
+    });
+    assert.deepEqual(result, { ok: false, code: 'manual_title' }, '手改名后生成不覆盖手改名');
+    assert.deepEqual(renames, [], '手改名场景不调用 rename');
+    assert.equal(harness.calls.length, 0, '手改名场景不发起侧回合');
+    assert.ok(titleExports.threadTitleFailureNotice('manual_title').includes('未生成') && titleExports.threadTitleFailureNotice('manual_title').includes('不覆盖'));
+    assert.equal(titleExports.isAutoDerivedThreadTitle('我的旧标题', '帮我起草租赁合同'), false, '非自动派生标题判为手改');
+    titleExports.resetManualThreadTitlesForTests();
+  }
+  {
+    const harness = titleHarness();
+    harness.setSendBehavior('hold');
+    const renames = [];
+    const controller = new AbortController();
+    const pending = titleExports.generateAndApplyThreadTitle({
+      provider: harness.fakeProvider, threadId: 'main-cancel', currentTitle: '原标题',
+      firstUserMessage: '帮我起草租赁合同',
+      signal: controller.signal,
+      renameThread: async (id, title) => { renames.push([id, title]); }
+    });
+    for (let i = 0; i < 100 && !harness.calls.some(([name]) => name === 'sendUserMessage'); i += 1) await delay(10);
+    assert.ok(harness.calls.some(([name]) => name === 'sendUserMessage'), '取消前已发起侧回合');
+    controller.abort();
+    const cancelled = await pending;
+    assert.deepEqual(cancelled, { ok: false, code: 'cancelled' }, '生成中可取消');
+    assert.deepEqual(renames, [], '取消保旧标题');
+    assert.ok(harness.calls.some(([name, id, turnId, options]) => name === 'interruptTurn' && id === 'side-title-1' && turnId === 'side-turn-1' && options.reason === 'user-stop'), '取消调用现 interruptTurn');
+    assert.ok(titleExports.threadTitleFailureNotice('cancelled').includes('未生成'));
+    console.log('[P13-W38] K0230 AI title failure/cancel/manual guards PASS');
+  }
+
+  // 5.4 JusciteRuntimeProvider 线面：sendUserMessage 透传 toolPolicy/memoryPolicy none；审批理由进 body
+  {
+    const requests = [];
+    const savedWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+    Object.defineProperty(globalThis, 'window', {
+      value: {
+        dsGui: {
+          runtimeRequest: async (route, method, body) => {
+            requests.push({ route, method, body: body ? JSON.parse(body) : undefined });
+            return { ok: true, status: 200, body: JSON.stringify({ threadId: 't1', turnId: 'turn1', userMessageItemId: 'u1' }) };
+          },
+          getSettings: async () => ({ workspaceRoot: '~', agents: { juscite: { model: 'synthetic', approvalPolicy: 'auto', sandboxMode: 'danger-full-access' } } }),
+          subscribeThreadEvents: async () => undefined
+        }
+      },
+      configurable: true, writable: true
+    });
+    try {
+      const runtimeExports = loadCjs(await bundleCjs({
+        contents: 'export { JusciteRuntimeProvider } from "./src/renderer/src/agent/juscite-runtime.ts";'
+      }));
+      const provider = new runtimeExports.JusciteRuntimeProvider();
+      await provider.sendUserMessage('t1', '合成提示', { mode: 'agent', toolPolicy: 'none', memoryPolicy: 'none' });
+      const turnRequest = requests.find((entry) => entry.route === '/v1/threads/t1/turns');
+      assert.ok(turnRequest, 'sendUserMessage 走现 threads turns 路由');
+      assert.deepEqual([turnRequest.body.prompt, turnRequest.body.mode, turnRequest.body.toolPolicy, turnRequest.body.memoryPolicy], ['合成提示', 'agent', 'none', 'none']);
+      await provider.submitApprovalDecision('appr_wire', 'deny', false, '理由文本');
+      const approvalRequest = requests.find((entry) => entry.route === '/v1/approvals/appr_wire');
+      assert.deepEqual(approvalRequest.body, { decision: 'deny', reason: '理由文本' }, '审批理由透传现有 POST /v1/approvals/:id body.reason');
+    } finally {
+      if (savedWindow) Object.defineProperty(globalThis, 'window', savedWindow);
+      else delete globalThis.window;
+    }
+    const workbenchSource = fs.readFileSync(path.join(shellRoot, 'src/renderer/src/components/Workbench.tsx'), 'utf8');
+    for (const needle of ['export function ThreadTitleGenerateControl', '生成标题', '取消生成', '生成中…', 'data-thread-title-generate', 'aria-busy', 'generateAndApplyThreadTitle', 'threadTitleFailureNotice', 'onRenameThread={async (id, title) => {', 'recordManualThreadTitle', 'export function WorkbenchBalanceChip', 'bridge.getBalance()', 'bridge.refreshBalance()']) {
+      assert.ok(workbenchSource.includes(needle), 'Workbench 接线含 ' + needle);
+    }
+    assert.ok(fs.readFileSync(path.join(shellRoot, 'src/renderer/src/lib/thread-title.ts'), 'utf8').includes('未生成'), '失败/取消/无模型提示含未生成');
+    assert.ok(workbenchSource.includes('<ThreadTitleGenerateControl threadId={activeThreadId} />'), '生成标题项挂在 Workbench 会话操作区');
+    assert.ok(workbenchSource.includes('<WorkbenchBalanceChip />'), '顶栏余额微件与设置页读同一快照通道');
+    console.log('[P13-W38] K0230 provider wire + Workbench wiring PASS');
+  }
+
+  // 5.5 真实 runtime 回合链（空侧回合 toolPolicy none → rename；usage 记账；取消中止）
+  {
+    const { openStore } = await import('../runtime/dist/store/db.js');
+    const { EventBus } = await import('../runtime/dist/server/events.js');
+    const { ApprovalGate } = await import('../runtime/dist/server/approval-gate.js');
+    const { UserInputGate } = await import('../runtime/dist/server/user-input-gate.js');
+    const { TurnManager } = await import('../runtime/dist/delegate/turn-manager.js');
+    const { createHttpServer } = await import('../runtime/dist/server/http-server.js');
+    const runtimeRoot = path.join(tmpRoot, 'runtime-title');
+    fs.mkdirSync(runtimeRoot, { recursive: true });
+    const store = openStore(runtimeRoot);
+    const bus = new EventBus(store);
+    const gate = new ApprovalGate(store, bus, { timeoutMs: 120_000 });
+    const userInputGate = new UserInputGate();
+    let holdGeneration = false;
+    const heldResolvers = new Set();
+    const delegateLog = [];
+    const delegate = {
+      name: 'w38-title-delegate',
+      async execute(input) {
+        delegateLog.push({ threadId: input.threadId, turnId: input.turnId, toolPolicy: input.toolPolicy, memoryPolicy: input.memoryPolicy, prompt: input.prompt });
+        if (holdGeneration) {
+          await new Promise((resolve) => {
+            const release = () => resolve();
+            heldResolvers.add(release);
+            input.signal.addEventListener('abort', release, { once: true });
+            setTimeout(release, 4000).unref?.();
+          });
+          if (input.signal.aborted) return;
+        }
+        const now = new Date().toISOString();
+        const text = '租赁合同起草';
+        const item = { id: input.turnId + '-assistant', threadId: input.threadId, turnId: input.turnId, role: 'assistant', status: 'completed', kind: 'assistant_text', text, createdAt: now };
+        input.emit('assistant_text_delta', { item: { ...item, status: 'running', text } }, item.id);
+        input.createItem(item);
+        input.emit('usage', { model: 'synthetic', usage: { inputTokens: 9, outputTokens: 3 } });
+      },
+      async abort() { for (const release of heldResolvers) release(); heldResolvers.clear(); }
+    };
+    const turns = new TurnManager(store, bus, delegate, 'auto');
+    const token = 'synthetic-w38-token';
+    const http = createHttpServer({
+      config: { host: '127.0.0.1', port: 0, dataDir: runtimeRoot, token, insecure: false, approvalPolicy: 'auto', startedAt: new Date() },
+      servedModel: 'synthetic', store, bus, turns, gate, userInputGate
+    });
+    http.listen(0, '127.0.0.1');
+    await once(http, 'listening');
+    const runtimeBase = 'http://127.0.0.1:' + http.address().port;
+    const sseListeners = { event: new Set(), end: new Set(), error: new Set() };
+    const sseStreams = new Map();
+    const savedWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+    Object.defineProperty(globalThis, 'window', {
+      value: {
+        dsGui: {
+          getSettings: async () => ({ workspaceRoot: runtimeRoot, agents: { juscite: { model: 'synthetic', approvalPolicy: 'auto', sandboxMode: 'danger-full-access' } } }),
+          runtimeRequest: async (route, method = 'GET', body) => {
+            const response = await fetch(runtimeBase + route, {
+              method,
+              headers: { authorization: 'Bearer ' + token, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+              ...(body === undefined ? {} : { body })
+            });
+            return { ok: response.status < 400, status: response.status, body: await response.text() };
+          },
+          startSse: async (threadId, sinceSeq, streamId) => {
+            const ac = new AbortController();
+            sseStreams.set(streamId, ac);
+            void (async () => {
+              try {
+                const response = await fetch(runtimeBase + '/v1/threads/' + encodeURIComponent(threadId) + '/events?since_seq=' + sinceSeq, {
+                  headers: { authorization: 'Bearer ' + token }, signal: ac.signal
+                });
+                const reader = response.body.getReader();
+                const decoder = new TextDecoder();
+                let buffer = '';
+                while (true) {
+                  const chunk = await reader.read();
+                  if (chunk.done) break;
+                  buffer += decoder.decode(chunk.value, { stream: true });
+                  let boundary;
+                  while ((boundary = buffer.indexOf('\n\n')) >= 0) {
+                    const frame = buffer.slice(0, boundary);
+                    buffer = buffer.slice(boundary + 2);
+                    const dataLines = frame.split('\n').filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trim());
+                    if (!dataLines.length) continue;
+                    let data;
+                    try { data = JSON.parse(dataLines.join('\n')); } catch { continue; }
+                    for (const listener of sseListeners.event) listener({ streamId, data });
+                  }
+                }
+              } catch (error) {
+                if (!ac.signal.aborted) for (const listener of sseListeners.error) listener({ streamId, status: 0, message: String(error) });
+              } finally {
+                if (!ac.signal.aborted) for (const listener of sseListeners.end) listener({ streamId });
+              }
+            })();
+            return { streamId };
+          },
+          stopSse: async (streamId) => { sseStreams.get(streamId)?.abort(); sseStreams.delete(streamId); return true; },
+          onSseEvent: (listener) => { sseListeners.event.add(listener); return () => sseListeners.event.delete(listener); },
+          onSseEnd: (listener) => { sseListeners.end.add(listener); return () => sseListeners.end.delete(listener); },
+          onSseError: (listener) => { sseListeners.error.add(listener); return () => sseListeners.error.delete(listener); }
+        }
+      },
+      configurable: true, writable: true
+    });
+    try {
+      const runtimeExports = loadCjs(await bundleCjs({
+        contents: 'export { JusciteRuntimeProvider } from "./src/renderer/src/agent/juscite-runtime.ts";'
+      }));
+      const provider = new runtimeExports.JusciteRuntimeProvider();
+      const createdThreads = [];
+      const originalCreateThread = provider.createThread.bind(provider);
+      provider.createThread = async (input) => {
+        const thread = await originalCreateThread(input);
+        createdThreads.push({ input, thread });
+        return thread;
+      };
+      const mainId = 'w38-main';
+      store.createThread({ id: mainId, title: '新会话', status: 'idle', mode: 'agent' });
+      store.createTurn({ id: 'w38-main-turn', thread_id: mainId, status: 'completed' });
+      store.createItem({ id: 'w38-main-user', turnId: 'w38-main-turn', threadId: mainId, role: 'user', kind: 'user_message', status: 'completed', text: '帮我起草租赁合同', createdAt: new Date().toISOString() });
+      const mainTurnsBefore = JSON.stringify(store.listTurnsOfThread(mainId));
+      const mainItemsBefore = JSON.stringify(store.listItemsOfThread(mainId));
+      const result = await titleExports.generateAndApplyThreadTitle({
+        provider,
+        threadId: mainId,
+        currentTitle: '新会话',
+        firstUserMessage: '帮我起草租赁合同',
+        workspace: runtimeRoot,
+        model: 'synthetic',
+        renameThread: (id, title) => provider.renameThread(id, title)
+      });
+      assert.deepEqual(result, { ok: true, title: '租赁合同起草' }, '真实 runtime 空侧回合生成标题');
+      const side = createdThreads[0];
+      assert.equal(side.input.sideParentId, mainId, '空侧线程挂在主会话 side');
+      assert.equal(side.thread.relation, 'side', 'side 线程 relation=side');
+      assert.equal(store.getThread(mainId).title, '租赁合同起草', '仅 rename 主会话 title');
+      assert.equal(JSON.stringify(store.listTurnsOfThread(mainId)), mainTurnsBefore, '主回合记录完全未变');
+      assert.equal(JSON.stringify(store.listItemsOfThread(mainId)), mainItemsBefore, '主消息记录完全未变');
+      assert.equal(delegateLog.at(-1).toolPolicy, 'none', '真实回合收到 toolPolicy=none');
+      assert.equal(delegateLog.at(-1).memoryPolicy, 'none', '真实回合收到 memoryPolicy=none');
+      assert.ok(store.usageEvents(side.thread.id).length >= 1, '生成消耗计入现 usage（side 线程 usage 事件）');
+      assert.equal(store.usageEvents(mainId).length, 0, '不把标题回合计到主线程');
+      const sideRow = store.getThread(side.thread.id);
+      assert.ok(sideRow && sideRow.relation === 'side' && sideRow.parent_thread_id === mainId, '标题侧线程 relation=side 留在库中（不进主列表）且记录 usage');
+      console.log('[P13-W38] K0230 real runtime side-turn/usage/rename PASS');
+
+      // 取消：真实 runtime 中按住回合→取消→interruptTurn 中止，标题保持旧值
+      holdGeneration = true;
+      store.createThread({ id: 'w38-cancel', title: '原标题', status: 'idle', mode: 'agent' });
+      const cancelController = new AbortController();
+      const cancelRenames = [];
+      const cancelPending = titleExports.generateAndApplyThreadTitle({
+        provider,
+        threadId: 'w38-cancel',
+        currentTitle: '原标题',
+        firstUserMessage: '帮我起草租赁合同',
+        workspace: runtimeRoot,
+        model: 'synthetic',
+        signal: cancelController.signal,
+        renameThread: async (id, title) => { cancelRenames.push([id, title]); }
+      });
+      let cancelSideId = null;
+      for (let i = 0; i < 300; i += 1) {
+        await delay(10);
+        const newest = createdThreads.at(-1);
+        if (newest && newest.input.sideParentId === 'w38-cancel' && store.listTurnsOfThread(newest.thread.id).length > 0) {
+          cancelSideId = newest.thread.id;
+          break;
+        }
+      }
+      assert.ok(cancelSideId, '取消前真实 runtime 已接纳侧回合');
+      cancelController.abort();
+      const cancelled = await cancelPending;
+      assert.deepEqual(cancelled, { ok: false, code: 'cancelled' }, '真实 runtime 生成中取消');
+      assert.deepEqual(cancelRenames, [], '取消保旧标题');
+      assert.equal(store.getThread('w38-cancel').title, '原标题', '取消不改标题');
+      for (let i = 0; i < 200; i += 1) {
+        const turn = store.listTurnsOfThread(cancelSideId).at(-1);
+        if (!turn || turn.status !== 'running' && turn.status !== 'queued') break;
+        await delay(10);
+      }
+      const cancelTurn = store.listTurnsOfThread(cancelSideId).at(-1);
+      assert.ok(!cancelTurn || (cancelTurn.status !== 'running' && cancelTurn.status !== 'queued'), '取消后侧回合已中止');
+      console.log('[P13-W38] K0230 real runtime cancel PASS');
+    } finally {
+      http.closeAllConnections();
+      await new Promise((resolve) => http.close(resolve));
+      if (savedWindow) Object.defineProperty(globalThis, 'window', savedWindow);
+      else delete globalThis.window;
+      for (const ac of sseStreams.values()) ac.abort();
+      try { store.close?.(); } catch { /* ignore */ }
+    }
+  }
+  console.log('[P13-W38] ALL PASS');
+});

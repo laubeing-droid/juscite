@@ -69,6 +69,20 @@ import type {
 } from './write-export'
 
 export type RuntimeRequestResult = { ok: boolean; status: number; body: string }
+// P13-W38 A0441：去密钥的 DeepSeek 余额快照（settings 余额卡与顶栏同读
+// 这一份 IPC 结果；Key 值不在结果与快照文件中）。
+export type BalanceSnapshot =
+  | {
+      ok: true
+      currency: string
+      current: number
+      granted: number
+      topup: number
+      fetchedAt: number
+      baseline: { value: number; date: string } | null
+      deltaToday: number | null
+    }
+  | { ok: false; code: string }
 // #97 全局离线开关（2026-11-24）：M21 出站闸 state 路由回执（body 原文由调用方
 // JSON.parse——runtime:request 同一纪律）。闸 on = 运行时全出站具名拒绝
 // （policy_blocked）；off = 恢复放行。持久真源在 runtime 模块库，壳零第二份。
@@ -292,6 +306,10 @@ export type DsGuiApi = {
   platform: string
   getSettings: () => Promise<AppSettingsV1>
   setSettings: (partial: AppSettingsPatch) => Promise<AppSettingsV1>
+  /** P13-W38 A0441：读余额快照缓存（不发网络请求）。 */
+  getBalance: () => Promise<BalanceSnapshot>
+  /** P13-W38 A0441：显式刷新官方 DeepSeek 余额快照（仅官方端点发 GET /user/balance）。 */
+  refreshBalance: () => Promise<BalanceSnapshot>
   getCacheState: () => Promise<{ bytes: number; scope: 'electron-http-cache'; lastClearedAt?: string }>
   clearHttpCache: () => Promise<{ bytesBefore: number; bytesAfter: number; clearedAt: string; audit: NativeAuditResult }>
   getBundledNotices: () => Promise<{ text: string; source: string }>

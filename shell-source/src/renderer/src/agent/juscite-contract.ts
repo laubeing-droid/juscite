@@ -350,8 +350,12 @@ export type CoreTurnItemJson = {
   output?: unknown
   isError?: boolean
   approvalId?: string
-  risk?: import('./types').ApprovalRisk
+  risk?: import('./types').ApprovalRisk | string
   expiresAt?: number
+  source?: string
+  lane?: string
+  reason?: string
+  preview?: string
   inputId?: string
   prompt?: string
   questions?: Array<{
@@ -522,8 +526,11 @@ export type CoreRuntimeEventJson = {
   itemId?: string
   item?: CoreTurnItemJson
   approvalId?: string
-  risk?: import('./types').ApprovalRisk
+  risk?: import('./types').ApprovalRisk | string
   expiresAt?: number
+  source?: string
+  lane?: string
+  preview?: string
   background?: boolean
   toolName?: string
   callId?: string

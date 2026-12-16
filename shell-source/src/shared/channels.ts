@@ -155,7 +155,12 @@ export const INVOKE_CHANNELS = [
   'diagnostics:profile',
   'diagnostics:export',
   'maintenance:state',
-  'backup:action'
+  'backup:action',
+  // P13-W38 A0441：DeepSeek 余额快照（仅官方端点显式刷新；加密钥身份分键
+  // 留存在主进程 userData，Key 原文不回 renderer/不写日志）。两通道白名单
+  // 追加，CHANNEL_COUNTS +2。
+  'balance:get',
+  'balance:refresh'
 ] as const;
 
 export type InvokeChannel = (typeof INVOKE_CHANNELS)[number];
