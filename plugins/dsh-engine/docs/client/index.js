@@ -6862,6 +6862,232 @@ function DocAiPanel({ api: api2, current, onAskAgent, onLocateSection, defaultMo
     )
   );
 }
+function renderDeliveriesPanel({ api: api2 }) {
+  const [setId, setSetId] = useState7("");
+  const [template, setTemplate] = useState7("");
+  const [list, setList] = useState7(null);
+  const [detail, setDetail] = useState7(null);
+  const [packageInfo, setPackageInfo] = useState7(null);
+  const [downloads, setDownloads] = useState7(null);
+  const [note, setNote] = useState7("");
+  const [error, setError] = useState7("");
+  const [notice, setNotice] = useState7("");
+  const [busy, setBusy] = useState7(false);
+  const run = (fn) => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    Promise.resolve().then(fn).catch((e) => setError(String(e.message || e))).finally(() => setBusy(false));
+  };
+  const refresh = (id) => run(async () => {
+    const got = await api2("deliveries/list?setId=" + encodeURIComponent(setId));
+    setList(got.deliveries || []);
+    if (got.deliverable) setNotice("\u5F53\u524D\u53EF\u6B63\u5F0F\u51FA\u4EF6\uFF1Av" + got.deliverable.version + "\uFF08\u5DF2\u6279\u51C6\u4E14\u6765\u6E90\u672A\u53D8\u5316\uFF09");
+    const target = id || got.deliverable?.deliveryId;
+    if (target) setDetail(await api2("deliveries/get?id=" + encodeURIComponent(target)).then((r) => r.delivery));
+  });
+  const act = (id, action) => run(async () => {
+    const currentRow = detail || await api2("deliveries/get?id=" + encodeURIComponent(id)).then((r) => r.delivery);
+    const result = await api2("deliveries/act", { id, action, expectedRowVersion: currentRow.rowVersion, note });
+    setDetail(result.delivery);
+    setNotice(action + " \u5B8C\u6210\uFF1A" + result.delivery.status + "\uFF08rowVersion=" + result.delivery.rowVersion + "\uFF09");
+  });
+  const exportPackage = (mode) => run(async () => {
+    if (!detail) throw new Error("\u5148\u9009\u62E9\u4EA4\u4ED8");
+    const result = await api2(mode === "preview" ? "deliveries/preview" : "deliveries/finalize", { id: detail.id, template });
+    setPackageInfo(result);
+    setNotice((mode === "preview" ? "\u9884\u89C8\u5305\uFF08finalized=false\uFF0C\u672A\u786E\u8BA4\u4E0D\u5192\u540D\u6B63\u5F0F\uFF09" : "\u6B63\u5F0F\u5305\uFF08finalized=true\uFF0C\u5DF2\u6279\u51C6\u51BB\u7ED3\u5B57\u8282\uFF09") + "\uFF1A" + result.filename);
+  });
+  return h7(
+    "section",
+    { className: "jd-stage", "aria-label": "\u4EA4\u4ED8\u7B7E\u53D1" },
+    h7(
+      "div",
+      { className: "jd-stage-head" },
+      h7("h2", null, "\u4EA4\u4ED8\u7B7E\u53D1", h7("span", null, "\u8349\u7A3F\u2192\u5F85\u590D\u6838\u2192\u5DF2\u9000\u56DE/\u6279\u51C6/\u4F5C\u5E9F")),
+      h7(
+        "div",
+        { className: "jd-actions" },
+        h7("button", { type: "button", disabled: busy || !setId.trim(), onClick: () => refresh() }, "\u5237\u65B0\u96C6\u5408"),
+        h7("button", { type: "button", disabled: busy || !setId.trim(), onClick: () => run(async () => {
+          const created = await api2("deliveries/create", { setId: setId.trim(), template: template.trim() });
+          setDetail(created.delivery);
+          setList(null);
+          setNotice("\u5DF2\u65B0\u5EFA\u8349\u7A3F " + created.delivery.title);
+        }) }, "\u65B0\u5EFA\u4EA4\u4ED8\u8349\u7A3F")
+      )
+    ),
+    h7(
+      "div",
+      { className: "jd-cr-row" },
+      h7("input", { type: "text", value: setId, placeholder: "\u4EA4\u4ED8\u96C6\u5408\uFF08deliverable_batch\uFF09", "aria-label": "\u4EA4\u4ED8\u96C6\u5408", onChange: (e) => setSetId(e.target.value) }),
+      h7("input", { type: "text", value: template, placeholder: "\u51FA\u4EF6\u6A21\u677F\uFF08\u6279\u51C6\u540E\u4E0D\u53EF\u4E34\u65F6\u6362\uFF09", "aria-label": "\u51FA\u4EF6\u6A21\u677F", onChange: (e) => setTemplate(e.target.value) }),
+      h7("input", { type: "text", value: note, placeholder: "\u9000\u56DE\u539F\u56E0/\u5907\u6CE8", "aria-label": "\u9000\u56DE\u539F\u56E0", onChange: (e) => setNote(e.target.value) })
+    ),
+    error && h7("p", { className: "jd-error", role: "alert" }, error),
+    notice && h7("p", { className: "jd-notice", role: "status" }, notice),
+    list && list.map((row) => h7(
+      "div",
+      { className: "jd-cr-row", key: row.id },
+      h7("button", { type: "button", disabled: busy, onClick: () => refresh(row.id) }, row.title + " \xB7 v" + row.version),
+      h7("span", { className: "jd-muted" }, row.status + (row.stale ? " \xB7 \u6279\u51C6\u4F9D\u636E\u5DF2\u8FC7\u65F6" : "") + (row.supersededBy ? " \xB7 \u5DF2\u88AB\u540E\u7EED\u7248\u672C\u66FF\u4EE3" : ""))
+    )),
+    detail && h7(
+      "div",
+      { className: "jd-change" },
+      h7(
+        "div",
+        { className: "jd-change-meta" },
+        h7("strong", null, detail.title + "\uFF08v" + detail.version + "\uFF09"),
+        h7("span", null, detail.status + " \xB7 rowVersion=" + detail.rowVersion + (detail.stale ? " \xB7 \u6587\u4E66\u5DF2\u6539\u52A8\uFF0C\u65E7\u786E\u8BA4\u4E0D\u81EA\u52A8\u6CBF\u7528" : ""))
+      ),
+      h7("p", { className: "jd-muted" }, "\u51C6\u5907\uFF1A" + (detail.preparedBy || "\u2014") + " \xB7 \u590D\u6838\uFF1A" + (detail.reviewedBy || "\u2014") + " \xB7 \u786E\u8BA4\uFF1A" + (detail.approvedBy || "\u2014") + (detail.returnReason ? " \xB7 \u9000\u56DE\u539F\u56E0\uFF1A" + detail.returnReason : "")),
+      h7("p", { className: "jd-muted" }, "\u51BB\u7ED3\u7248\u672C\uFF1A" + (detail.frozenVersionId || "\u2014") + " \xB7 \u6B63\u6587\u6458\u8981 " + String(detail.contentHash || "\u2014").slice(0, 16)),
+      h7(
+        "div",
+        { className: "jd-actions" },
+        h7("button", { type: "button", disabled: busy, onClick: () => act(detail.id, "submit") }, "\u63D0\u4EA4\u590D\u6838"),
+        h7("button", { type: "button", disabled: busy, onClick: () => act(detail.id, "return") }, "\u9000\u56DE\uFF08\u987B\u586B\u539F\u56E0\uFF09"),
+        h7("button", { type: "button", disabled: busy, onClick: () => act(detail.id, "approve") }, "\u6279\u51C6"),
+        h7("button", { type: "button", disabled: busy, onClick: () => act(detail.id, "void") }, "\u4F5C\u5E9F"),
+        h7("button", { type: "button", disabled: busy, onClick: () => exportPackage("preview") }, "\u4E0B\u8F7D\u9884\u89C8\u5305"),
+        h7("button", { type: "button", disabled: busy, onClick: () => exportPackage("final") }, "\u6B63\u5F0F\u7B7E\u53D1\u51FA\u4EF6"),
+        h7("button", { type: "button", disabled: busy, onClick: () => run(async () => setDownloads(await api2("deliveries/downloads?id=" + encodeURIComponent(detail.id)).then((r) => r.downloads))) }, "\u4E0B\u8F7D\u5386\u53F2")
+      ),
+      packageInfo && h7("p", { className: "jd-muted" }, "\u5305 " + packageInfo.filename + " \xB7 finalized=" + packageInfo.finalized + " \xB7 sha256 " + String(packageInfo.sha256).slice(0, 16)),
+      downloads && h7("div", null, downloads.map((row) => h7(
+        "p",
+        { className: "jd-muted", key: row.id },
+        row.filename + " \xB7 " + (row.finalized ? "\u6B63\u5F0F" : "\u9884\u89C8") + (row.superseded ? " \xB7 \u5DF2\u88AB\u65B0\u6279\u51C6\u7248\u66FF\u4EE3\uFF08\u4ECD\u53EF\u4E0B\u8F7D\uFF09" : "")
+      ))),
+      h7(
+        "details",
+        null,
+        h7("summary", null, "\u6D41\u8F6C\u4E8B\u4EF6\uFF08" + (detail.events || []).length + "\uFF09"),
+        (detail.events || []).map((event, i) => h7(
+          "p",
+          { className: "jd-muted", key: i },
+          event.created_at + " \xB7 " + event.action + " \xB7 " + (event.actor || "\u2014") + "\uFF1A" + event.from + "\u2192" + event.to + (event.note ? "\uFF08" + event.note + "\uFF09" : "")
+        ))
+      )
+    )
+  );
+}
+function renderSummaryPanel({ api: api2, current }) {
+  const [draft, setDraft] = useState7("");
+  const [context, setContext] = useState7("");
+  const [data, setData] = useState7(null);
+  const [error, setError] = useState7("");
+  const [notice, setNotice] = useState7("");
+  const [busy, setBusy] = useState7(false);
+  const run = (fn) => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    Promise.resolve().then(fn).catch((e) => setError(String(e.message || e))).finally(() => setBusy(false));
+  };
+  const refresh = () => run(async () => {
+    if (!current) throw new Error("\u5148\u6253\u5F00\u6587\u4E66");
+    setData(await api2("documents/summaries?documentId=" + encodeURIComponent(current.id)));
+  });
+  const act = (path, body) => run(async () => {
+    const latestRev = data?.latest?.revision ?? 0;
+    const result = await api2("documents/summaries/" + path, { ...body, expectedSummaryRevision: latestRev });
+    setData(result);
+    setNotice(path === "save" && result.unchanged ? "\u5185\u5BB9\u65E0\u53D8\u5316\uFF0C\u672A\u5347\u7248" : "\u5B8C\u6210\uFF1A\u6458\u8981 r" + result.summary.revision + "\uFF08" + result.summary.origin + "\uFF09" + (result.stale ? " \xB7 \u8BE5\u6458\u8981\u57FA\u4E8E\u65E7\u7248\u539F\u4EF6\uFF0C\u663E\u793A\u4E3A\u300C\u6458\u8981\u8FC7\u65F6\u300D" : ""));
+  });
+  useEffect6(() => {
+    if (current) refresh();
+  }, [current?.id]);
+  const summaries = data?.summaries ?? [];
+  return h7(
+    "section",
+    { className: "jd-stage", "aria-label": "\u6587\u6863\u6458\u8981" },
+    h7(
+      "div",
+      { className: "jd-stage-head" },
+      h7("h2", null, "\u6587\u6863\u6458\u8981", h7("span", null, "\u5019\u9009 / \u91C7\u7EB3 / \u5386\u53F2\u6062\u590D")),
+      h7("div", { className: "jd-actions" }, h7("button", { type: "button", disabled: busy || !current, onClick: refresh }, "\u5237\u65B0"))
+    ),
+    !current && h7("p", { className: "jd-muted" }, "\u5148\u6253\u5F00\u4E00\u4EFD\u6587\u4E66\u3002"),
+    error && h7("p", { className: "jd-error", role: "alert" }, error),
+    notice && h7("p", { className: "jd-notice", role: "status" }, notice),
+    current && h7(
+      "div",
+      null,
+      h7(
+        "div",
+        { className: "jd-cr-row" },
+        h7("textarea", { value: draft, rows: 3, placeholder: "AI \u5019\u9009\u6458\u8981\uFF08\u5F15\u7528\u539F\u4EF6\u9875\u6BB5\uFF1B\u65E0\u6CD5\u652F\u6491\u7684\u6CD5\u5F8B\u63A8\u65AD\u6807\u5F85\u6838\uFF1B\u4E0D\u66FF\u4EE3\u539F\u4EF6\u6216\u4E8B\u5B9E\uFF09", "aria-label": "\u5019\u9009\u6458\u8981", style: { flex: 1, minWidth: 260 }, onChange: (e) => setDraft(e.target.value) })
+      ),
+      h7(
+        "div",
+        { className: "jd-cr-row" },
+        h7("input", { type: "text", value: context, placeholder: "\u6765\u6E90\u9875\u6BB5/\u5F15\u7528\u951A", "aria-label": "\u6458\u8981\u6765\u6E90\u9875\u6BB5", onChange: (e) => setContext(e.target.value) }),
+        h7("button", { type: "button", disabled: busy, onClick: () => act("save", { documentId: current.id, content: draft, context, author: "\u5F8B\u5E08\u8349\u62DF" }) }, "\u5B58\u5019\u9009")
+      ),
+      data?.stale && h7("p", { className: "jd-error" }, "\u6700\u65B0\u6458\u8981\u57FA\u4E8E\u65E7\u7248\u539F\u4EF6\uFF08\u6458\u8981\u8FC7\u65F6\uFF09\u2014\u2014\u539F\u6587\u5DF2\u6362\u7248\uFF0C\u8BF7\u91CD\u8BFB\u540E\u66F4\u65B0\u3002"),
+      summaries.length > 0 && h7("p", { className: "jd-muted" }, "\u6700\u65B0\uFF1Ar" + data.latest.revision + "\uFF08" + data.latest.origin + " \xB7 \u539F\u4EF6 r" + data.latest.sourceRevision + "\uFF09"),
+      summaries.map((row) => h7(
+        "article",
+        { className: "jd-change", key: row.id },
+        h7("div", { className: "jd-change-meta" }, h7("strong", null, "r" + row.revision + " \xB7 " + row.origin), h7("span", null, "\u57FA\u4E8E\u539F\u4EF6 r" + row.sourceRevision + " \xB7 " + (row.author || "\u2014"))),
+        h7("p", null, String(row.content).slice(0, 300)),
+        h7(
+          "div",
+          { className: "jd-actions" },
+          h7("button", { type: "button", disabled: busy, onClick: () => act("adopt", { documentId: current.id, summaryId: row.id }) }, "\u91C7\u7EB3\u6B64\u5019\u9009"),
+          h7("button", { type: "button", disabled: busy, onClick: () => act("restore", { documentId: current.id, summaryId: row.id }) }, "\u6062\u590D\u6B64\u7248\u672C")
+        )
+      ))
+    )
+  );
+}
+function renderWorkReportPanel({ api: api2 }) {
+  const [caseId, setCaseId] = useState7("");
+  const [from, setFrom] = useState7("");
+  const [until, setUntil] = useState7("");
+  const [result, setResult] = useState7(null);
+  const [error, setError] = useState7("");
+  const [busy, setBusy] = useState7(false);
+  const run = () => {
+    setBusy(true);
+    setError("");
+    Promise.resolve().then(async () => {
+      if (!caseId.trim() || !from || !until) throw new Error("\u586B\u6848\u4EF6 ID \u4E0E\u8D77\u6B62\u65E5\u671F");
+      setResult(await api2("work-reports/generate", { caseId: caseId.trim(), from, until }));
+    }).catch((e) => setError(String(e.message || e))).finally(() => setBusy(false));
+  };
+  return h7(
+    "section",
+    { className: "jd-stage", "aria-label": "\u5DE5\u4F5C\u62A5\u544A" },
+    h7(
+      "div",
+      { className: "jd-stage-head" },
+      h7("h2", null, "\u5DE5\u4F5C\u62A5\u544A", h7("span", null, "\u9009\u65F6\u6BB5 \xB7 \u6309\u5B9E\u9645\u53D1\u751F\u65E5\u671F\u6392\u5E8F")),
+      h7("div", { className: "jd-actions" }, h7("button", { type: "button", disabled: busy, onClick: run }, "\u751F\u6210\u62A5\u544A"))
+    ),
+    h7(
+      "div",
+      { className: "jd-cr-row" },
+      h7("input", { type: "text", value: caseId, placeholder: "\u6848\u4EF6 ID", "aria-label": "\u6848\u4EF6 ID", onChange: (e) => setCaseId(e.target.value) }),
+      h7("input", { type: "date", value: from, "aria-label": "\u8D77\u59CB\u65E5\u671F", onChange: (e) => setFrom(e.target.value) }),
+      h7("input", { type: "date", value: until, "aria-label": "\u622A\u6B62\u65E5\u671F", onChange: (e) => setUntil(e.target.value) })
+    ),
+    error && h7("p", { className: "jd-error", role: "alert" }, error),
+    result && h7(
+      "div",
+      { className: "jd-change" },
+      h7(
+        "div",
+        { className: "jd-change-meta" },
+        h7("strong", null, "\u9009\u4E2D " + result.report.selected + " / \u65F6\u6BB5\u5185 " + result.report.total + " \u6761"),
+        h7("span", null, "\u4EBA\u5DE5\u4FEE\u6539 " + result.report.overrideCount + " \u6761" + (result.docx?.status === "ok" ? " \xB7 DOCX \u5DF2\u767B\u8BB0\uFF08" + result.documentId + "\uFF09" : " \xB7 " + (result.docx?.error || "")))
+      ),
+      h7("pre", { style: { whiteSpace: "pre-wrap", fontSize: 12 } }, result.markdown.slice(0, 2e3))
+    )
+  );
+}
 function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplication, selectionResult, navigationTarget, pendingIntent, ackApplicationIntent, runApplicationIntent } = {}) {
   const caseId = navigationTarget?.caseId || "";
   const caseRef = useRef6(caseId);
@@ -9072,6 +9298,11 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
     renderPlainLanguageAction({ busy, hasCurrent: !!current, plain, onPlain: setPlain, onExplain: () => act(registerPlainLanguage) }),
     // P02-W59：合规审查面板（方法选择→状态缺项→成套产物入口）。
     renderCompliancePanel({ busy, hasCurrent: !!current, form: compliance, onForm: setCompliance, onLoadManifest: () => act(loadComplianceManifest) }),
+    // P02-W08：交付签发（预览/确认/五态/包内清单与准备·复核·确认人回看）、
+    // 文档摘要（候选/采纳/历史恢复）与工作报告（选时段/排序/产物）三区块。
+    h7(renderDeliveriesPanel, { key: "deliveries-panel", api }),
+    h7(renderSummaryPanel, { key: "summary-panel-" + (current?.id || "none"), api, current }),
+    h7(renderWorkReportPanel, { key: "work-report-panel", api }),
     // P01-W14：上下文文件区（挂 2 删 1 列表操作/双边可读标示/自引用具名拒绝）、
     // AI 预览摘要区（生成中可取消/完成标「AI 生成·非事实认定」/无模型如实状态）、
     // 供应商来源详情区（ldh: 只读投影/重新读取/exact-fuzzy 分列核验标示）。
@@ -12060,7 +12291,7 @@ function renderStagingPanel({ busy = false, staging = null, fields = [], missing
   );
 }
 var css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}.jd-snapshot-row{display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:2px 0}.jd-decision-accepted{color:#277244}.jd-decision-rejected{color:#a13f3f}.jd-decision-pending{color:var(--ds-text-muted)}.jd-cr-row{display:flex;align-items:center;gap:8px;font-size:13px;flex-wrap:wrap;margin:4px 0}.jd-cr-row input,.jd-cr-row select{font:inherit;font-size:13px;padding:5px 8px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:4px;max-width:220px}.jd-neg-chip{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;border:1px solid var(--ds-border)}.jd-neg-proposed{background:#FFF7E0;border-color:#E0C97F}.jd-neg-agreed{background:#E6F4EA;border-color:#7FA98B}.jd-neg-rejected{background:#FDECEA;border-color:#D99A94}.jd-neg-parked{background:#EEF0F3;border-color:#AAB2BD}.jd-neg-suggested{outline:2px dashed #E0C97F;outline-offset:1px}.jd-neg-confirmed{outline:2px solid #7FA98B;outline-offset:1px}`;
-var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, apply(ctx) {
+var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, renderDeliveriesPanel, renderSummaryPanel, renderWorkReportPanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, apply(ctx) {
   ctx.effect(() => {
     const style = document.createElement("style");
     style.textContent = css;

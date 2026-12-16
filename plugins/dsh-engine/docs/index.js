@@ -64,7 +64,7 @@ import { createShelfService, mountShelfFace } from './shelf.js'
 // 文书域搬迁（同票）：runtime 执行器 B3-3 三文书工具承接面（EXACT-NAME 出线；
 // resolve_legal_document_template/request_document_preferences/
 // document_skill_execute；第四件 request_office_fallback 不属本票留在执行器）。
-import { registerDocTools, documentSkillExecute } from './tools.js'
+import { registerDocTools, documentSkillExecute, runChronicleScript } from './tools.js'
 import { executeDocsReview, extractJudgment, registerReviewTools } from './review.js'
 import {mountPdfTools} from './pdf-tools.js'
 import { mountDocx, inspectDocxBoundary } from './docx.js'
@@ -153,6 +153,11 @@ import { mountInlineCompletion } from './inline-completion.js'
 // P03-W06（A1285/A1000/A0963）：文档 AI 三类结构化 preset 矩阵（matrix.js）与文书专属会话宿主服务（docx-chat.js）。
 import { createMatrixService, mountMatrix, extractJsonObjectFromText, applyOutputLanguage } from './matrix.js'
 import { createDocxChatService, mountDocxChat } from './docx-chat.js'
+// P02-W08（A0382/A0392/A0389/A0489/A0244/A0413）：交付签发门与报告五态生命周期
+//（deliveries.js；vendor-registry 交付族转写+两处缺陷修正，登记见 PROVENANCE.md 本包节）
+// 与工作台证据导出族四投影（evidence-export.js；doc-heuristics导出投影转写+prefix 单次修正）。
+import { createDeliveriesService } from './deliveries.js'
+import { buildEvidenceExports, planBundleExport } from './evidence-export.js'
 // P02-W51：要素式模板与模板工具（62 类要素模板库+抽取预填+输出语言）。
 // 来源登记见 plugins/dsh-engine/PROVENANCE.md「P02-W51」节与 upstream/*/SOURCE.md。
 import { randomUUID } from 'node:crypto'
@@ -3275,7 +3280,14 @@ export function apply(ctx, config) {
   // 文书域搬迁承接面（三文书工具 EXACT-NAME；需 exec 上下文管线注入
   // threadId/turnId/workspace——runtime 侧接线见 mcp/call dsh 分支与 exec 扩展）。
   const pdfTools=mountPdfTools(ctx,{apiRoute,json,db,exportsDir:docs.exportRoot(),businessRequest,documents:()=>({docxService,governance}),documentSkillExecute})
-  registerDocTools(ctx,pdfTools)
+  registerDocTools(ctx,pdfTools,{
+    // P02-W08 A0389：document_summary 三动作的宿主面（摘要版本链读写+CAS 定义在
+    // 本文件后段；getter 惰性求值避开挂载顺序 TDZ）。
+    get saveSummary() { return appendSummary },
+    get adoptSummary() { return adoptSummary },
+    get restoreSummary() { return restoreSummary },
+    get listSummaries() { return summariesOf },
+  })
   registerReviewTools(ctx, docs)
   const docxService = mountDocx(ctx, { db, docs, dbPath, apiRoute, json, extractDocxParagraphs, defineTool })
   // P03-W06：docs 独占 ctx.modelText.document 宿主入口（无该回调时服务具名 503，
@@ -5108,6 +5120,468 @@ export function apply(ctx, config) {
         'cache-control': 'no-store',
       },
     })
+  })
+
+  /* ======================================================================
+   * P02-W08：交付签发与文档摘要。
+   *   A0382/A0392  /deliveries/*（create/list/get/act/preview/finalize/downloads/
+   *                download；五态+事件+expectedRowVersion CAS；preview/final 二态）
+   *   A0389        /documents/summaries/*（摘要版本链；候选/采纳/恢复三动作；
+   *                expectedSummaryRevision CAS；无变化不升版；原件不动）
+   *   A0489        /work-reports/*（读 A0488 公开日志读面只读+时间范围过滤；
+   *                确定性聚合时间轴/明细；成品沿现 worker 并登记）
+   *   A0244        /evidence-export（目录/质证/署名 markdown+DOCX 沿现 worker 登记）
+   *                /evidence-export/bundle（PDF 合卷走 A0252 两遍目录，缺件具名失败）
+   *   A0413        /chronicle-export（inputs→to_render→build_docx→postprocess；
+   *                桥脚本在 packaging/assets-src/skills/viz-chronicle-master/scripts，
+   *                已由 PREP-02 整目录搬入、P07-W03 完成 A0795 投影薄改，本包不再复制）
+   * ==================================================================== */
+  const deliveries = createDeliveriesService({ db, docs, exportDir: () => docs.exportRoot() })
+  // 签发人：单人本地模式明确自确认（不冒称双人复核）；团队模式走稳定 principal
+  // 面，取不到具名拒绝——不用请求体任意身份补审核人。
+  const resolveDeliveryActor = async () => {
+    if (process.env.JUSCITE_TEAM_MODE !== '1') return 'local-counsel（单人明确自确认）'
+    const auth = await businessRequest('/v1/dsh/plugin-api/api/juscite-workspace/access/authorize').catch(() => null)
+    const principal = auth?.ok && auth?.authenticated ? str(auth.principalId) : ''
+    if (principal === '') throw docsError('多人模式需要稳定 principal 才能签发', 403)
+    return principal
+  }
+  apiRoute('/deliveries/create', ['POST'], async request => {
+    const body = (await request.json()) ?? {}
+    const delivery = deliveries.createDelivery({
+      setId: str(body.setId ?? body.set_id),
+      title: str(body.title),
+      template: str(body.template),
+      actor: await resolveDeliveryActor(),
+    })
+    return json({ ok: true, delivery })
+  })
+  apiRoute('/deliveries/list', ['GET', 'HEAD'], request => {
+    const setId = new URL(request.url).searchParams.get('setId') ?? ''
+    return json({ ok: true, ...deliveries.listDeliveries({ setId }) })
+  })
+  apiRoute('/deliveries/get', ['GET', 'HEAD'], request => {
+    const id = new URL(request.url).searchParams.get('id') ?? ''
+    return json({ ok: true, delivery: deliveries.getDelivery(id) })
+  })
+  apiRoute('/deliveries/act', ['POST'], async request => {
+    const body = (await request.json()) ?? {}
+    const delivery = deliveries.actOnDelivery(str(body.id), {
+      action: str(body.action),
+      expectedRowVersion: body.expectedRowVersion ?? body.expected_row_version,
+      note: str(body.note),
+      actor: await resolveDeliveryActor(),
+    })
+    return json({ ok: true, delivery })
+  })
+  apiRoute('/deliveries/preview', ['POST'], async request => {
+    const body = (await request.json()) ?? {}
+    const packageInfo = await deliveries.buildExportPackage(str(body.id), {
+      mode: 'preview', template: str(body.template), actor: await resolveDeliveryActor(),
+    })
+    return json({ ok: true, ...packageInfo, contentBase64: readFileSync(packageInfo.path).toString('base64') })
+  })
+  apiRoute('/deliveries/finalize', ['POST'], async request => {
+    const body = (await request.json()) ?? {}
+    const packageInfo = await deliveries.buildExportPackage(str(body.id), {
+      mode: 'final', template: str(body.template), actor: await resolveDeliveryActor(),
+    })
+    return json({ ok: true, ...packageInfo, contentBase64: readFileSync(packageInfo.path).toString('base64') })
+  })
+  apiRoute('/deliveries/downloads', ['GET', 'HEAD'], request => {
+    const id = new URL(request.url).searchParams.get('id') ?? ''
+    return json({ ok: true, downloads: deliveries.listDownloads(id) })
+  })
+  apiRoute('/deliveries/download', ['GET', 'HEAD'], request => {
+    const params = new URL(request.url).searchParams
+    const downloadId = params.get('downloadId') ?? ''
+    const deliveryId = params.get('id') ?? ''
+    const download = deliveries.listDownloads(deliveryId).find(item => item.id === downloadId)
+    if (!download || !existsSync(download.package_path)) throw docsError('交付包不存在', 404)
+    const root = resolve(join(docs.exportRoot(), 'deliveries'))
+    const target = resolve(download.package_path)
+    if (!target.startsWith(root)) throw docsError('交付包路径超出数据目录', 400)
+    const bytes = readFileSync(target)
+    return new Response(bytes, {
+      status: 200,
+      headers: {
+        'content-type': 'application/zip',
+        'content-disposition': `attachment; filename="${download.filename.replace(/[^\x20-\x7e]/g, '_')}"`,
+        'cache-control': 'no-store',
+      },
+    })
+  })
+
+  // ── A0389：文档摘要小表（document_summaries；读 latest 与插入同事务）──
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS document_summaries (
+      id TEXT PRIMARY KEY,
+      document_id TEXT NOT NULL,
+      revision INTEGER NOT NULL,
+      content TEXT NOT NULL DEFAULT '',
+      context TEXT NOT NULL DEFAULT '',
+      author TEXT NOT NULL DEFAULT '',
+      origin TEXT NOT NULL DEFAULT 'candidate',
+      source_revision INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_document_summaries_doc ON document_summaries(document_id, revision);
+  `)
+  const toSummary = row => ({
+    id: row.id,
+    documentId: row.document_id,
+    revision: Number(row.revision),
+    content: row.content,
+    context: row.context,
+    author: row.author,
+    origin: row.origin,
+    sourceRevision: Number(row.source_revision),
+    createdAt: row.created_at,
+  })
+  const summariesOf = documentId => db.prepare(
+    'SELECT * FROM document_summaries WHERE document_id = ? ORDER BY revision').all(str(documentId)).map(toSummary)
+  /** 追加/采纳/恢复共用：同事务读 latest→CAS→幂等不升版→插入。原件不动。 */
+  function appendSummary({ documentId, content, context = '', author = '', origin = 'candidate', sourceRevision, expectedSummaryRevision, fromSummaryId = '' }) {
+    return transact(db, () => {
+      const document = docs.getDocument(str(documentId))
+      if (document.deleted_at) throw docsError('文书已删除，不能写摘要', 404)
+      const rows = summariesOf(documentId)
+      const latest = rows.at(-1) ?? null
+      const latestRevision = latest?.revision ?? 0
+      if (expectedSummaryRevision !== undefined && expectedSummaryRevision !== null && Number(expectedSummaryRevision) !== latestRevision) {
+        const error = docsError('摘要已过时：另一方已修改摘要，请刷新后重试（expectedSummaryRevision 不一致）', 409)
+        error.code = 'summary_stale'
+        throw error
+      }
+      // 无变化不升版：与最新版内容一致时不追加（OpenContracts md_summary_file 版本语义）。
+      if (latest && String(latest.content) === String(content ?? '') && origin !== 'accepted') {
+        return { unchanged: true, summary: latest, summaries: rows, documentRevision: document.revision }
+      }
+      const revision = latestRevision + 1
+      const id = newId('summary')
+      db.prepare(
+        'INSERT INTO document_summaries(id, document_id, revision, content, context, author, origin, source_revision, created_at) VALUES (?,?,?,?,?,?,?,?,?)',
+      ).run(id, document.id, revision, String(content ?? ''), str(context), str(author), str(origin),
+        Number.isSafeInteger(sourceRevision) ? sourceRevision : document.revision, nowIso())
+      const summary = toSummary(db.prepare('SELECT * FROM document_summaries WHERE id = ?').get(id))
+      return { unchanged: false, summary, summaries: summariesOf(documentId), documentRevision: document.revision }
+    })
+  }
+  const summaryStaleFlag = (summary, documentRevision) => Number(summary?.sourceRevision ?? 0) < Number(documentRevision ?? 1)
+  /** 律师采纳：按候选内容追加 accepted 版（expectedSummaryRevision CAS）。 */
+  const adoptSummary = ({ documentId, summaryId, author = '', expectedSummaryRevision }) => {
+    const candidate = summariesOf(str(documentId)).find(item => item.id === str(summaryId))
+    if (!candidate) throw docsError('候选摘要不存在', 404)
+    const result = appendSummary({ documentId, content: candidate.content, context: candidate.context,
+      author: str(author) || '律师采纳', origin: 'accepted', expectedSummaryRevision })
+    return { ...result, adoptedFrom: candidate.id, stale: summaryStaleFlag(result.summary, result.documentRevision) }
+  }
+  /** 恢复历史：按历史版本内容追加 restored 版；原件 DOCX 字节不动。 */
+  const restoreSummary = ({ documentId, summaryId, author = '', expectedSummaryRevision }) => {
+    const target = summariesOf(str(documentId)).find(item => item.id === str(summaryId))
+    if (!target) throw docsError('历史摘要不存在', 404)
+    const result = appendSummary({ documentId, content: target.content, context: `恢复自摘要 r${target.revision}`,
+      author: str(author) || '律师恢复', origin: 'restored', expectedSummaryRevision })
+    return { ...result, restoredFrom: target.id, stale: summaryStaleFlag(result.summary, result.documentRevision) }
+  }
+  apiRoute('/documents/summaries', ['GET', 'HEAD'], request => {
+    const documentId = new URL(request.url).searchParams.get('documentId') ?? ''
+    const rows = summariesOf(documentId)
+    const document = rows.length ? docs.getDocument(documentId) : null
+    const latest = rows.at(-1) ?? null
+    return json({ ok: true, summaries: rows, latest,
+      stale: summaryStaleFlag(latest, document?.revision),
+      documentRevision: document?.revision })
+  })
+  apiRoute('/documents/summaries/save', ['POST'], async request => {
+    const body = (await request.json()) ?? {}
+    const result = appendSummary({
+      documentId: body.documentId ?? body.document_id,
+      content: str(body.content),
+      context: str(body.context),
+      author: str(body.author),
+      origin: ['candidate', 'accepted'].includes(str(body.origin)) ? str(body.origin) : 'candidate',
+      expectedSummaryRevision: body.expectedSummaryRevision ?? body.expected_summary_revision,
+    })
+    return json({ ok: true, ...result, stale: summaryStaleFlag(result.summary, result.documentRevision) })
+  })
+  apiRoute('/documents/summaries/adopt', ['POST'], async request => {
+    const body = (await request.json()) ?? {}
+    return json({ ok: true, ...adoptSummary({
+      documentId: body.documentId ?? body.document_id,
+      summaryId: body.summaryId,
+      author: str(body.author),
+      expectedSummaryRevision: body.expectedSummaryRevision ?? body.expected_summary_revision,
+    }) })
+  })
+  apiRoute('/documents/summaries/restore', ['POST'], async request => {
+    const body = (await request.json()) ?? {}
+    return json({ ok: true, ...restoreSummary({
+      documentId: body.documentId ?? body.document_id,
+      summaryId: body.summaryId,
+      author: str(body.author),
+      expectedSummaryRevision: body.expectedSummaryRevision ?? body.expected_summary_revision,
+    }) })
+  })
+
+  // ── A0489：工作报告（确定性聚合时间轴/日志；cases 日志经公开读面只读）──
+  /** 时段过滤+稳定排序（不打散同 label/date 两事件：id 进排序键，不做去重）。 */
+  function buildWorkReportData({ logs, from, until, caseId, caseTitle = '' }) {
+    const start = Date.parse(String(from ?? ''))
+    const end = Date.parse(String(until ?? ''))
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) {
+      throw docsError('需要有效的报告时段（from ≤ until，ISO 日期）', 400)
+    }
+    const rows = (Array.isArray(logs) ? logs : [])
+      .filter(row => { const at = Number(row?.occurred); return Number.isFinite(at) && at >= start && at <= end })
+      .sort((a, b) => (Number(a.occurred) - Number(b.occurred)) || String(a.id).localeCompare(String(b.id)))
+    const timeline = rows.map(row => {
+      const candidate = (row.candidate && typeof row.candidate === 'object') ? row.candidate : null
+      const override = typeof row.raw === 'string' && row.raw !== '' && row.body !== row.raw
+      return {
+        id: row.id,
+        occurred: Number(row.occurred),
+        date: new Date(Number(row.occurred)).toISOString().slice(0, 10),
+        kind: typeof candidate?.kind === 'string' && candidate.kind.trim() !== '' ? candidate.kind : '待整理',
+        summary: typeof candidate?.summary === 'string' && candidate.summary.trim() !== '' ? candidate.summary : '待整理（无结构化摘要）',
+        progress: Array.isArray(candidate?.progress) ? candidate.progress : [],
+        todos: Array.isArray(candidate?.todos) ? candidate.todos : [],
+        deadlines: Array.isArray(candidate?.deadlines) ? candidate.deadlines : [],
+        risks: Array.isArray(candidate?.risks) ? candidate.risks : [],
+        override,
+        current: String(row.body ?? ''),
+        raw: String(row.raw ?? ''),
+        sourceRevision: row.sourceRevision ?? null,
+      }
+    })
+    const byKind = new Map()
+    for (const item of timeline) byKind.set(item.kind, (byKind.get(item.kind) ?? 0) + 1)
+    return {
+      caseId: str(caseId),
+      caseTitle: str(caseTitle),
+      from: new Date(start).toISOString().slice(0, 10),
+      until: new Date(end).toISOString().slice(0, 10),
+      total: Array.isArray(logs) ? logs.length : 0,
+      selected: timeline.length,
+      overrideCount: timeline.filter(item => item.override).length,
+      byKind: Object.fromEntries(byKind),
+      timeline,
+    }
+  }
+  function buildWorkReportMarkdown(report) {
+    const lines = [
+      `# 工作报告（${report.from} 至 ${report.until}）`, '',
+      `- 案件：${report.caseTitle || report.caseId || '待补（无案件标题）'}`,
+      `- 日志：选中 ${report.selected} 条 / 时段内全量 ${report.total} 条`,
+      `- 人工修改：${report.overrideCount} 条`, '',
+      '## 时间轴', '',
+    ]
+    if (report.timeline.length === 0) lines.push('（选定时段内无工作日志）', '')
+    for (const item of report.timeline) {
+      lines.push(`### ${item.date} · ${item.kind} · ${item.id}`, '')
+      lines.push(item.summary, '')
+      if (item.progress.length) lines.push('进展：' + item.progress.join('；'), '')
+      if (item.todos.length) lines.push('待办建议（待人工核实，不自动创建任务）：' + item.todos.join('；'), '')
+      if (item.deadlines.length) lines.push('待核期限（待人工核实）：' + item.deadlines.join('；'), '')
+      if (item.risks.length) lines.push('风险提示：' + item.risks.join('；'), '')
+      if (item.override) {
+        lines.push(`原话（人工修改前）：${item.raw.slice(0, 500)}`, '')
+        lines.push(`当前内容（人工修改后，报告采用）：${item.current.slice(0, 500)}`, '')
+      } else {
+        lines.push(`原话：${item.current.slice(0, 500)}`, '')
+      }
+    }
+    lines.push('## 记录概览', '')
+    for (const [kind, count] of Object.entries(report.byKind)) lines.push(`- ${kind}：${count} 条`)
+    if (Object.keys(report.byKind).length === 0) lines.push('-（无记录）')
+    lines.push('', '> 本报告按已登记工作日志确定性聚合；未知字段标「待整理」不自动补编。', '')
+    return lines.join('\n')
+  }
+  apiRoute('/work-reports/generate', ['POST'], async request => {
+    const body = (await request.json()) ?? {}
+    const caseId = str(body.caseId)
+    if (caseId === '') throw docsError('缺少 caseId', 400)
+    // 只读 cases 公开日志读面（A0488 /workbench/logs list）；不写其文件。
+    const result = await businessRequest('/v1/dsh/plugin-api/api/juscite-cases/workbench/logs',
+      { caseId, action: 'list' }, request.headers, request.signal)
+    const report = buildWorkReportData({ logs: result?.rows, from: body.from, until: body.until,
+      caseId, caseTitle: str(body.caseTitle) })
+    const markdown = buildWorkReportMarkdown(report)
+    const directory = mkdtempSync(join(tmpdir(), '.juscite-work-report-'))
+    try {
+      const mdPath = join(directory, 'report.md'), docxPath = join(directory, 'report.docx')
+      writeFileSync(mdPath, markdown, 'utf8')
+      const outcome = await documentSkillExecute({ kind: 'docx', operation: 'from-markdown',
+        args: ['--input', mdPath, '--output', docxPath, '--profile', str(body.profile || 'legal-default')] },
+        { workspace: docs.exportRoot(), signal: request.signal })
+      const output = outcome?.output ?? {}
+      if (output.status !== 'ok' || outcome.isError === true || !existsSync(docxPath)) {
+        // DOCX 未完成时仍返回 MD（MD 与 DOCX 都可打开；不假称 DOCX 成功）。
+        return json({ ok: true, markdown, report, docx: { status: 'failed', error: str(output.error) || 'worker 未完成' },
+          note: 'DOCX 未生成（具名失败），MD 已返回。' })
+      }
+      const bytes = readFileSync(docxPath)
+      const registered = await docxService.import({
+        filename: safeExportName('', `工作报告-${report.from}-${report.until}`, 'docx'),
+        contentBase64: bytes.toString('base64'),
+        caseId,
+        artifactRole: 'deliverable',
+        sourceOf: `work-report:${report.from}~${report.until}`,
+        deliverableBatch: `work-report-${caseId}`,
+      })
+      return json({ ok: true, markdown, report, docx: { status: 'ok' }, documentId: registered.document.id,
+        revision: registered.document.revision, contentBase64: bytes.toString('base64') })
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+  apiRoute('/work-reports/preview', ['POST'], async request => {
+    const body = (await request.json()) ?? {}
+    const caseId = str(body.caseId)
+    if (caseId === '') throw docsError('缺少 caseId', 400)
+    const result = await businessRequest('/v1/dsh/plugin-api/api/juscite-cases/workbench/logs',
+      { caseId, action: 'list' }, request.headers, request.signal)
+    const report = buildWorkReportData({ logs: result?.rows, from: body.from, until: body.until,
+      caseId, caseTitle: str(body.caseTitle) })
+    return json({ ok: true, report, markdown: buildWorkReportMarkdown(report) })
+  })
+
+  // ── A0244：工作台证据导出族（读 cases 已冻结公开导出快照，纯投影）──
+  apiRoute('/evidence-export', ['POST'], async request => {
+    const body = (await request.json()) ?? {}
+    const result = buildEvidenceExports(body.snapshot ?? {}, { kind: str(body.kind) })
+    if (str(body.format) !== 'docx') return json({ ok: true, ...result })
+    const directory = mkdtempSync(join(tmpdir(), '.juscite-evidence-export-'))
+    try {
+      const mdPath = join(directory, 'export.md'), docxPath = join(directory, 'export.docx')
+      writeFileSync(mdPath, result.markdown, 'utf8')
+      const outcome = await documentSkillExecute({ kind: 'docx', operation: 'from-markdown',
+        args: ['--input', mdPath, '--output', docxPath, '--profile', str(body.profile || 'legal-default')] },
+        { workspace: docs.exportRoot(), signal: request.signal })
+      const output = outcome?.output ?? {}
+      if (output.status !== 'ok' || outcome.isError === true || !existsSync(docxPath)) {
+        return json({ ok: false, error: str(output.error) || 'DOCX 出件未完成', markdown: result.markdown }, 502)
+      }
+      const bytes = readFileSync(docxPath)
+      const registered = await docxService.import({
+        filename: safeExportName('', str(body.title) || `证据材料-${str(body.kind)}`, 'docx'),
+        contentBase64: bytes.toString('base64'),
+        caseId: str(body.caseId),
+        artifactRole: 'deliverable',
+        sourceOf: `evidence-export:${str(body.kind)}`,
+        deliverableBatch: str(body.deliverableBatch ?? body.deliverable_batch),
+      })
+      return json({ ok: true, kind: str(body.kind), markdown: result.markdown, revision: result.revision,
+        documentId: registered.document.id, revision_registered: registered.document.revision,
+        contentBase64: bytes.toString('base64') })
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+  apiRoute('/evidence-export/bundle', ['POST'], async request => {
+    const body = (await request.json()) ?? {}
+    // 缺件不是静默全绿：planBundleExport 对缺件具名失败；跳过件进 warnings。
+    const plan = planBundleExport(body.snapshot ?? {})
+    const { pathToFileURL } = await import('node:url')
+    let runPdf
+    for (let dir = dirname(fileURLToPath(import.meta.url)); dir && dir !== dirname(dir); dir = dirname(dir)) {
+      const bridge = join(dir, 'packaging', 'assets-src', 'skills', 'legal_document_formatting', 'scripts', 'pdf-bridge.mjs')
+      if (existsSync(bridge)) { runPdf = (await import(pathToFileURL(bridge).href)).runPdf; break }
+    }
+    if (!runPdf) throw docsError('PDF_ENGINE_UNAVAILABLE（pdf-bridge 未找到）', 503)
+    const pages = []
+    for (const file of plan.files) {
+      request.signal.throwIfAborted()
+      let bytes = Buffer.from(String(file.contentBase64 ?? ''), 'base64')
+      if (file.kind === 'image') bytes = (await runPdf('images-to-pdf', [{ name: file.name, bytes }], {}, request.signal)).bytes
+      pages.push({ name: file.name, bytes })
+    }
+    // 合卷走 P01 A0252 两遍目录（pdf_worker merge-supplement）；目录页码绑定本冻结快照。
+    const { info, bytes } = await runPdf('merge-supplement', pages,
+      { sourceIds: plan.sourceIds, includeToc: body.includeToc !== false, preserveOutline: false }, request.signal)
+    const root = docs.exportRoot()
+    const sub = join(root, 'evidence-exports')
+    mkdirSync(sub, { recursive: true })
+    const filename = safeExportName('', `证据合卷-${new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '')}`, 'pdf')
+    writeFileSync(join(sub, filename), bytes, { flag: 'wx', mode: 0o600 })
+    const registered = docs.createDocument({
+      title: str(body.title) || filename.replace(/\.pdf$/, ''),
+      kind: '合卷',
+      case_id: str(body.caseId),
+      attachment_path: join(sub, filename),
+      artifact_role: 'deliverable',
+      source_of: `evidence-export:bundle${plan.revision ? `@r${plan.revision}` : ''}`,
+      deliverable_batch: str(body.deliverableBatch ?? body.deliverable_batch),
+    })
+    return json({ ok: true, documentId: registered.id, revision: registered.revision,
+      filename, records: info?.entries ?? [], pageMap: info?.pageMap ?? [], tocPages: info?.tocPages ?? 0,
+      missing: plan.missing, skipped: plan.skipped, snapshotRevision: plan.revision,
+      contentBase64: bytes.toString('base64'),
+      note: '合卷目录页码与实际页对账见 records（start/end 绑定本冻结快照 revision）。' })
+  })
+
+  // ── A0413：chronicle 出稿（inputs→to_render→build_docx→postprocess）──
+  // 脚本执行共用 P07-W03 在 tools.js 建的 runChronicleScript 白名单桥（A0792 执行桥，
+  // 不复制另一 runner）；脚本本体是 PREP-02 整目录搬入的原样件（P07-W03 已做 A0795
+  // 投影薄改），本包零再复制。skillRoot 显式给技能根（viz-chronicle-master 的父目录）。
+  const chronicleSkillRoot = () => {
+    for (let dir = dirname(fileURLToPath(import.meta.url)); dir && dir !== dirname(dir); dir = dirname(dir)) {
+      const candidate = join(dir, 'packaging', 'assets-src', 'skills')
+      if (existsSync(join(candidate, 'viz-chronicle-master', 'scripts', 'build_docx.js'))) return candidate
+    }
+    throw docsError('viz-chronicle-master 技能根未找到（packaging/assets-src/skills）', 503)
+  }
+  apiRoute('/chronicle-export', ['POST'], async request => {
+    const body = (await request.json()) ?? {}
+    const caseId = str(body.caseId)
+    if (caseId === '') throw docsError('缺少 caseId', 400)
+    const skillRoot = chronicleSkillRoot()
+    // 事实底稿快照（A0795 cases facts/export；check 仅提示不阻断出件）。
+    const factResult = await businessRequest('/v1/dsh/plugin-api/api/juscite-cases/facts/export',
+      { caseId, ...(body.expectedRevision !== undefined && body.expectedRevision !== null ? { expectedRevision: body.expectedRevision } : {}) },
+      request.headers, request.signal)
+    const casefile = factResult?.casefile
+    if (!casefile || !Array.isArray(casefile.facts)) throw docsError('事实底稿快照不可用（cases facts/export）', 404)
+    const directory = mkdtempSync(join(tmpdir(), '.juscite-chronicle-'))
+    try {
+      const casefileJson = join(directory, 'casefile.json')
+      const renderInput = join(directory, 'render-input.json')
+      const rawDocx = join(directory, 'chronicle-raw.docx')
+      const finalDocx = join(directory, 'chronicle-final.docx')
+      writeFileSync(casefileJson, JSON.stringify(casefile), 'utf8')
+      const bridge = { cwd: directory, signal: request.signal, skillRoot, timeoutMs: 120000 }
+      const toRender = await runChronicleScript('to_render.py', [casefileJson, renderInput], bridge)
+      if (toRender.error || toRender.exitCode !== 0 || !existsSync(renderInput)) {
+        throw docsError(`to_render 未完成（exit ${toRender.exitCode}${toRender.error ? '，' + toRender.error : ''}）：${String(toRender.stderr || '').slice(-200)}`, 502)
+      }
+      // build_docx.js 为 CJS，require('docx') 经 NODE_PATH（宿主环境继承）解析 docx@9.7.1。
+      const built = await runChronicleScript('build_docx.js', [renderInput, rawDocx], bridge)
+      if (built.error || built.exitCode !== 0 || !existsSync(rawDocx)) {
+        throw docsError(`build_docx 未完成（exit ${built.exitCode}${built.error ? '，' + built.error : ''}）：${String(built.stderr || '').slice(-200)}`, 502)
+      }
+      const post = await runChronicleScript('postprocess_docx.py', [rawDocx, finalDocx, str(body.fontSize ?? '23')], bridge)
+      if (post.error || post.exitCode !== 0 || !existsSync(finalDocx)) {
+        // 后处理失败不删旧产物：旧成品仍在导出目录，本次具名失败（原子发布在脚本内）。
+        throw docsError(`postprocess 未完成（exit ${post.exitCode}${post.error ? '，' + post.error : ''}）：${String(post.stderr || '').slice(-200)}`, 502)
+      }
+      const bytes = readFileSync(finalDocx)
+      const snapshotRevision = factResult?.revision ?? null
+      const registered = await docxService.import({
+        filename: safeExportName('', `案件大事记-${caseId}${snapshotRevision ? `-r${snapshotRevision}` : ''}`, 'docx'),
+        contentBase64: bytes.toString('base64'),
+        caseId,
+        artifactRole: 'deliverable',
+        sourceOf: `viz-chronicle:casefile${snapshotRevision ? `-r${snapshotRevision}` : ''}`,
+        deliverableBatch: `chronicle-${caseId}`,
+      })
+      return json({ ok: true, documentId: registered.document.id, revision: registered.document.revision,
+        contentBase64: bytes.toString('base64'), snapshotRevision,
+        toRender: toRender.stdout.trim().split(/\r?\n/).filter(Boolean).pop() ?? '',
+        check: factResult?.check ?? null,
+        note: '表内文字与 render input 一致由 to_render 只映射保证；FID 书签在 DOCX 中可程序核对。' })
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
   })
 
   // ── P07-W03（A1137）：编年史快照导出（cases/chronology.js 是状态/提案拥有者，

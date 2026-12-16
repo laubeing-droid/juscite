@@ -126,7 +126,9 @@
     "editor-context-envelope.v1.schema.json",
     "client/revision-run.js",
     "chronology-export.js",
-    "upstream/redline/chronology-docx.js"
+    "upstream/redline/chronology-docx.js",
+    "deliveries.js",
+    "evidence-export.js"
   ],
   "dependencies": {
     "@docx-editor.dev/core": "2.37.0",

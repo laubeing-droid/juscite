@@ -1112,6 +1112,149 @@ import {Conversion} from './conversion.js'
               : locators.map(row => row.status === 'located' && h('button', { key: row.index, type: 'button', disabled: busy, 'data-matrix-confirm': row.index, onClick: () => confirmMatrix(row.index) }, '确认应用建议 ' + (row.index + 1) + '（docx_edit 原生修订）')))),
         onAskAgent && !thread && h('p', { className: 'jd-muted' }, '侧会话接入就绪：可经现 onAskAgent 通道继续操作。')))
   }
+
+  // ── P02-W08 三区块：交付签发（预览/确认/五态/包内清单与准备·复核·确认人回看）、
+  // 文档摘要（候选/采纳/历史恢复）、工作报告（选时段/排序/产物）。每块自管状态，
+  // 只增不改既有面板；草稿可下载预览且未确认不冒名正式。 ──
+  function renderDeliveriesPanel({ api }) {
+    const [setId, setSetId] = useState('')
+    const [template, setTemplate] = useState('')
+    const [list, setList] = useState(null)
+    const [detail, setDetail] = useState(null)
+    const [packageInfo, setPackageInfo] = useState(null)
+    const [downloads, setDownloads] = useState(null)
+    const [note, setNote] = useState('')
+    const [error, setError] = useState('')
+    const [notice, setNotice] = useState('')
+    const [busy, setBusy] = useState(false)
+    const run = fn => { setBusy(true); setError(''); setNotice(''); Promise.resolve().then(fn).catch(e => setError(String(e.message || e))).finally(() => setBusy(false)) }
+    const refresh = id => run(async () => {
+      const got = await api('deliveries/list?setId=' + encodeURIComponent(setId))
+      setList(got.deliveries || [])
+      if (got.deliverable) setNotice('当前可正式出件：v' + got.deliverable.version + '（已批准且来源未变化）')
+      const target = id || got.deliverable?.deliveryId
+      if (target) setDetail(await api('deliveries/get?id=' + encodeURIComponent(target)).then(r => r.delivery))
+    })
+    const act = (id, action) => run(async () => {
+      const currentRow = detail || await api('deliveries/get?id=' + encodeURIComponent(id)).then(r => r.delivery)
+      const result = await api('deliveries/act', { id, action, expectedRowVersion: currentRow.rowVersion, note })
+      setDetail(result.delivery)
+      setNotice(action + ' 完成：' + result.delivery.status + '（rowVersion=' + result.delivery.rowVersion + '）')
+    })
+    const exportPackage = mode => run(async () => {
+      if (!detail) throw new Error('先选择交付')
+      const result = await api(mode === 'preview' ? 'deliveries/preview' : 'deliveries/finalize', { id: detail.id, template })
+      setPackageInfo(result)
+      setNotice((mode === 'preview' ? '预览包（finalized=false，未确认不冒名正式）' : '正式包（finalized=true，已批准冻结字节）') + '：' + result.filename)
+    })
+    return h('section', { className: 'jd-stage', 'aria-label': '交付签发' },
+      h('div', { className: 'jd-stage-head' }, h('h2', null, '交付签发', h('span', null, '草稿→待复核→已退回/批准/作废')),
+        h('div', { className: 'jd-actions' },
+          h('button', { type: 'button', disabled: busy || !setId.trim(), onClick: () => refresh() }, '刷新集合'),
+          h('button', { type: 'button', disabled: busy || !setId.trim(), onClick: () => run(async () => {
+            const created = await api('deliveries/create', { setId: setId.trim(), template: template.trim() })
+            setDetail(created.delivery); setList(null)
+            setNotice('已新建草稿 ' + created.delivery.title)
+          }) }, '新建交付草稿'))),
+      h('div', { className: 'jd-cr-row' },
+        h('input', { type: 'text', value: setId, placeholder: '交付集合（deliverable_batch）', 'aria-label': '交付集合', onChange: e => setSetId(e.target.value) }),
+        h('input', { type: 'text', value: template, placeholder: '出件模板（批准后不可临时换）', 'aria-label': '出件模板', onChange: e => setTemplate(e.target.value) }),
+        h('input', { type: 'text', value: note, placeholder: '退回原因/备注', 'aria-label': '退回原因', onChange: e => setNote(e.target.value) })),
+      error && h('p', { className: 'jd-error', role: 'alert' }, error),
+      notice && h('p', { className: 'jd-notice', role: 'status' }, notice),
+      list && list.map(row => h('div', { className: 'jd-cr-row', key: row.id },
+        h('button', { type: 'button', disabled: busy, onClick: () => refresh(row.id) }, row.title + ' · v' + row.version),
+        h('span', { className: 'jd-muted' }, row.status + (row.stale ? ' · 批准依据已过时' : '') + (row.supersededBy ? ' · 已被后续版本替代' : '')))),
+      detail && h('div', { className: 'jd-change' },
+        h('div', { className: 'jd-change-meta' }, h('strong', null, detail.title + '（v' + detail.version + '）'),
+          h('span', null, detail.status + ' · rowVersion=' + detail.rowVersion + (detail.stale ? ' · 文书已改动，旧确认不自动沿用' : ''))),
+        h('p', { className: 'jd-muted' }, '准备：' + (detail.preparedBy || '—') + ' · 复核：' + (detail.reviewedBy || '—') + ' · 确认：' + (detail.approvedBy || '—')
+          + (detail.returnReason ? ' · 退回原因：' + detail.returnReason : '')),
+        h('p', { className: 'jd-muted' }, '冻结版本：' + (detail.frozenVersionId || '—') + ' · 正文摘要 ' + String(detail.contentHash || '—').slice(0, 16)),
+        h('div', { className: 'jd-actions' },
+          h('button', { type: 'button', disabled: busy, onClick: () => act(detail.id, 'submit') }, '提交复核'),
+          h('button', { type: 'button', disabled: busy, onClick: () => act(detail.id, 'return') }, '退回（须填原因）'),
+          h('button', { type: 'button', disabled: busy, onClick: () => act(detail.id, 'approve') }, '批准'),
+          h('button', { type: 'button', disabled: busy, onClick: () => act(detail.id, 'void') }, '作废'),
+          h('button', { type: 'button', disabled: busy, onClick: () => exportPackage('preview') }, '下载预览包'),
+          h('button', { type: 'button', disabled: busy, onClick: () => exportPackage('final') }, '正式签发出件'),
+          h('button', { type: 'button', disabled: busy, onClick: () => run(async () => setDownloads(await api('deliveries/downloads?id=' + encodeURIComponent(detail.id)).then(r => r.downloads))) }, '下载历史')),
+        packageInfo && h('p', { className: 'jd-muted' }, '包 ' + packageInfo.filename + ' · finalized=' + packageInfo.finalized + ' · sha256 ' + String(packageInfo.sha256).slice(0, 16)),
+        downloads && h('div', null, downloads.map(row => h('p', { className: 'jd-muted', key: row.id },
+          row.filename + ' · ' + (row.finalized ? '正式' : '预览') + (row.superseded ? ' · 已被新批准版替代（仍可下载）' : '')))),
+        h('details', null, h('summary', null, '流转事件（' + (detail.events || []).length + '）'),
+          (detail.events || []).map((event, i) => h('p', { className: 'jd-muted', key: i },
+            event.created_at + ' · ' + event.action + ' · ' + (event.actor || '—') + '：' + event.from + '→' + event.to + (event.note ? '（' + event.note + '）' : ''))))))
+  }
+
+  function renderSummaryPanel({ api, current }) {
+    const [draft, setDraft] = useState('')
+    const [context, setContext] = useState('')
+    const [data, setData] = useState(null)
+    const [error, setError] = useState('')
+    const [notice, setNotice] = useState('')
+    const [busy, setBusy] = useState(false)
+    const run = fn => { setBusy(true); setError(''); setNotice(''); Promise.resolve().then(fn).catch(e => setError(String(e.message || e))).finally(() => setBusy(false)) }
+    const refresh = () => run(async () => {
+      if (!current) throw new Error('先打开文书')
+      setData(await api('documents/summaries?documentId=' + encodeURIComponent(current.id)))
+    })
+    const act = (path, body) => run(async () => {
+      const latestRev = data?.latest?.revision ?? 0
+      const result = await api('documents/summaries/' + path, { ...body, expectedSummaryRevision: latestRev })
+      setData(result)
+      setNotice(path === 'save' && result.unchanged ? '内容无变化，未升版' : '完成：摘要 r' + result.summary.revision + '（' + result.summary.origin + '）'
+        + (result.stale ? ' · 该摘要基于旧版原件，显示为「摘要过时」' : ''))
+    })
+    useEffect(() => { if (current) refresh() }, [current?.id])
+    const summaries = data?.summaries ?? []
+    return h('section', { className: 'jd-stage', 'aria-label': '文档摘要' },
+      h('div', { className: 'jd-stage-head' }, h('h2', null, '文档摘要', h('span', null, '候选 / 采纳 / 历史恢复')),
+        h('div', { className: 'jd-actions' }, h('button', { type: 'button', disabled: busy || !current, onClick: refresh }, '刷新'))),
+      !current && h('p', { className: 'jd-muted' }, '先打开一份文书。'),
+      error && h('p', { className: 'jd-error', role: 'alert' }, error),
+      notice && h('p', { className: 'jd-notice', role: 'status' }, notice),
+      current && h('div', null,
+        h('div', { className: 'jd-cr-row' },
+          h('textarea', { value: draft, rows: 3, placeholder: 'AI 候选摘要（引用原件页段；无法支撑的法律推断标待核；不替代原件或事实）', 'aria-label': '候选摘要', style: { flex: 1, minWidth: 260 }, onChange: e => setDraft(e.target.value) })),
+        h('div', { className: 'jd-cr-row' },
+          h('input', { type: 'text', value: context, placeholder: '来源页段/引用锚', 'aria-label': '摘要来源页段', onChange: e => setContext(e.target.value) }),
+          h('button', { type: 'button', disabled: busy, onClick: () => act('save', { documentId: current.id, content: draft, context, author: '律师草拟' }) }, '存候选')),
+        data?.stale && h('p', { className: 'jd-error' }, '最新摘要基于旧版原件（摘要过时）——原文已换版，请重读后更新。'),
+        summaries.length > 0 && h('p', { className: 'jd-muted' }, '最新：r' + data.latest.revision + '（' + data.latest.origin + ' · 原件 r' + data.latest.sourceRevision + '）'),
+        summaries.map(row => h('article', { className: 'jd-change', key: row.id },
+          h('div', { className: 'jd-change-meta' }, h('strong', null, 'r' + row.revision + ' · ' + row.origin), h('span', null, '基于原件 r' + row.sourceRevision + ' · ' + (row.author || '—'))),
+          h('p', null, String(row.content).slice(0, 300)),
+          h('div', { className: 'jd-actions' },
+            h('button', { type: 'button', disabled: busy, onClick: () => act('adopt', { documentId: current.id, summaryId: row.id }) }, '采纳此候选'),
+            h('button', { type: 'button', disabled: busy, onClick: () => act('restore', { documentId: current.id, summaryId: row.id }) }, '恢复此版本'))))))
+  }
+
+  function renderWorkReportPanel({ api }) {
+    const [caseId, setCaseId] = useState('')
+    const [from, setFrom] = useState('')
+    const [until, setUntil] = useState('')
+    const [result, setResult] = useState(null)
+    const [error, setError] = useState('')
+    const [busy, setBusy] = useState(false)
+    const run = () => { setBusy(true); setError(''); Promise.resolve().then(async () => {
+      if (!caseId.trim() || !from || !until) throw new Error('填案件 ID 与起止日期')
+      setResult(await api('work-reports/generate', { caseId: caseId.trim(), from, until }))
+    }).catch(e => setError(String(e.message || e))).finally(() => setBusy(false)) }
+    return h('section', { className: 'jd-stage', 'aria-label': '工作报告' },
+      h('div', { className: 'jd-stage-head' }, h('h2', null, '工作报告', h('span', null, '选时段 · 按实际发生日期排序')),
+        h('div', { className: 'jd-actions' }, h('button', { type: 'button', disabled: busy, onClick: run }, '生成报告'))),
+      h('div', { className: 'jd-cr-row' },
+        h('input', { type: 'text', value: caseId, placeholder: '案件 ID', 'aria-label': '案件 ID', onChange: e => setCaseId(e.target.value) }),
+        h('input', { type: 'date', value: from, 'aria-label': '起始日期', onChange: e => setFrom(e.target.value) }),
+        h('input', { type: 'date', value: until, 'aria-label': '截止日期', onChange: e => setUntil(e.target.value) })),
+      error && h('p', { className: 'jd-error', role: 'alert' }, error),
+      result && h('div', { className: 'jd-change' },
+        h('div', { className: 'jd-change-meta' }, h('strong', null, '选中 ' + result.report.selected + ' / 时段内 ' + result.report.total + ' 条'),
+          h('span', null, '人工修改 ' + result.report.overrideCount + ' 条' + (result.docx?.status === 'ok' ? ' · DOCX 已登记（' + result.documentId + '）' : ' · ' + (result.docx?.error || '')))),
+        h('pre', { style: { whiteSpace: 'pre-wrap', fontSize: 12 } }, result.markdown.slice(0, 2000))))
+  }
+
   function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplication, selectionResult, navigationTarget, pendingIntent, ackApplicationIntent, runApplicationIntent } = {}) {
     const caseId = navigationTarget?.caseId || ''
     const caseRef = useRef(caseId)
@@ -2847,6 +2990,11 @@ import {Conversion} from './conversion.js'
       renderPlainLanguageAction({ busy, hasCurrent: !!current, plain, onPlain: setPlain, onExplain: () => act(registerPlainLanguage) }),
       // P02-W59：合规审查面板（方法选择→状态缺项→成套产物入口）。
       renderCompliancePanel({ busy, hasCurrent: !!current, form: compliance, onForm: setCompliance, onLoadManifest: () => act(loadComplianceManifest) }),
+      // P02-W08：交付签发（预览/确认/五态/包内清单与准备·复核·确认人回看）、
+      // 文档摘要（候选/采纳/历史恢复）与工作报告（选时段/排序/产物）三区块。
+      h(renderDeliveriesPanel, { key: 'deliveries-panel', api }),
+      h(renderSummaryPanel, { key: 'summary-panel-' + (current?.id || 'none'), api, current }),
+      h(renderWorkReportPanel, { key: 'work-report-panel', api }),
       // P01-W14：上下文文件区（挂 2 删 1 列表操作/双边可读标示/自引用具名拒绝）、
       // AI 预览摘要区（生成中可取消/完成标「AI 生成·非事实认定」/无模型如实状态）、
       // 供应商来源详情区（ldh: 只读投影/重新读取/exact-fuzzy 分列核验标示）。
@@ -5122,7 +5270,7 @@ import {Conversion} from './conversion.js'
   }
 
   const css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}.jd-snapshot-row{display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:2px 0}.jd-decision-accepted{color:#277244}.jd-decision-rejected{color:#a13f3f}.jd-decision-pending{color:var(--ds-text-muted)}.jd-cr-row{display:flex;align-items:center;gap:8px;font-size:13px;flex-wrap:wrap;margin:4px 0}.jd-cr-row input,.jd-cr-row select{font:inherit;font-size:13px;padding:5px 8px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:4px;max-width:220px}.jd-neg-chip{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;border:1px solid var(--ds-border)}.jd-neg-proposed{background:#FFF7E0;border-color:#E0C97F}.jd-neg-agreed{background:#E6F4EA;border-color:#7FA98B}.jd-neg-rejected{background:#FDECEA;border-color:#D99A94}.jd-neg-parked{background:#EEF0F3;border-color:#AAB2BD}.jd-neg-suggested{outline:2px dashed #E0C97F;outline-offset:1px}.jd-neg-confirmed{outline:2px solid #7FA98B;outline-offset:1px}`
-  export default { name: 'juscite-docs-client', inject: ['slots'], classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, apply(ctx) {
+  export default { name: 'juscite-docs-client', inject: ['slots'], classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, renderDeliveriesPanel, renderSummaryPanel, renderWorkReportPanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, apply(ctx) {
     ctx.effect(() => { const style = document.createElement('style'); style.textContent = css; document.head.append(style); return () => style.remove() }, undefined, 'application')
     ctx.slots.register({ name: 'sidebar.pages', key: 'docs-writing', id: 'docs-writing', scope: 'application', keepAlive: true, category: 'documents', label: '文书起草', order: 20 }, props => h(DocsPage, props))
   } }

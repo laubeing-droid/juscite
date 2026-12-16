@@ -4340,3 +4340,51 @@ diligence 本地 20261206_克隆，Apache-2.0。续约分工六个文件原样�
 - P05-W19 引文坐标叶未就绪：来源锚定位用已登记源（材料 id+版本+页/段/偏移/quote 手工锚），workspace 受控全文读面接入留集成验收。
 - recentChronologyInstructions（上游读 matter 近期对话做指令）：本包 matterContext 只取案件主档标题/委托人，不读对话转写；编年史指令面留 P05-W19/后续票。
 - Electron/EXE 端到端与真实模型、LibreOffice 真链：not_run（合成 fake Pi transport 免模型）。
+
+## P02-W08 交付签发与文档摘要（正式导出门/报告生命周期/摘要版本/证据导出族/工作报告/Word 交付版）（2026-12-16）
+
+来源仓库与许可（业主 2026-12-08 取材方式：三家取复制原件综合优化成一套，不逐家堆砌）：
+
+| 来源 | 许可 | 取什么 |
+|---|---|---|
+| law-review-local（vendor-registry，2-观察/vendor-registry/20261206_克隆） | MIT（引用语义转写，copied=false 无逐字节复制件） | report_delivery.py 冻结/preview-final 二态/最终登记复查、case_reports.py 五态状态机/_event/_payload、report_basis.py basis 快照哈希 |
+| doc-heuristics（juscite-doc-heuristics-261205-v0.3.24，1-关注） | 无许可文件（未授予复制权；业主 2026-12-08 授权范围内投影转写，copied=false） | index.js EXPORT_EXECUTE 证据目录列/组/落款投影、CROSS_EXAM_EXPORT_DOCX 质证两段式、EXPORT_DISPUTE_FOCUS_DOCX/DOCUMENT_EXPORT 落款段、EXPORT_MERGE_PDF 缺件/跳件对账 |
+| new-litigation-visualization（1-关注/诉讼可视化） | AGPL-3.0（PREP-02 已整目录搬入 packaging/assets-src/skills/viz-chronicle-master） | A0413 出稿管线三脚本（to_render.py/build_docx.js/postprocess_docx.py）原样件，本包零再复制 |
+
+### 逐文件来源与改动
+
+**新建 `docs/deliveries.js`（本包主件；MIT 来源语义转写，copied=false）**
+- A0382：report_delivery.py preview/final 二态 → `buildExportPackage(id,{mode})`（preview=集合现状即时渲染 finalized=false，草稿可下载预览不冒名正式；final=只用已批准版本冻结字节，`清单.json` 进包带 finalized/report 准备·复核·确认人/documents id@revision+字节摘要/frozen 版本链）；冻结工件目录 `.writing` 临时名最后 rename（freeze_body 原语义）；`_register_delivery` 最终复查转写为 final 路径 ZIP 组装后同事务复查状态/批准版本/来源摘要——期间 void/换版本/改动集合即具名 409 delivery_changed（登记失败无假成功）；模块无任何邮件/远端投递出口（未点发送零投递）。修原件缺口：登记 attachment_path 而文件丢失 fail-closed（attachment_missing），不静默降级文本件。
+- A0392：act_on_report/_event/_payload 五态（草稿/待复核/已退回/已批准/已作废）+ 事件表转写 `actOnDelivery`；两处修正：①客户端必传 expectedRowVersion（原 ReportAction 缺失，并发 return/approve 会双双得手）——BEGIN IMMEDIATE 事务 + CAS UPDATE…WHERE row_version=?，并发同旧版本恰一个 200 一个 409 revision_conflict；②新批准只作废同一交付集合（set_id=documents.deliverable_batch）的已批准前版，不再全案清场；submit 先冻结成功才改状态（冻结失败整事务回滚停留草稿，无待复核空壳）；approve 前 verifyFrozenBody（文件在位/字节数/摘要一致）+ 来源摘要重算（文书改动旧确认不自动沿用）；退回必填理由入 return_reason+事件 note；superseded_by 标旧批准版，listDownloads 旧正式包标 superseded 仍可下载。冻结本体 freezeDeliveryBody 留为 P03-W52 接入点（主审定让路，该函数现按「原始字节+清单」落盘保状态机端到端可用）。
+- 表：doc_deliveries/doc_delivery_versions/doc_delivery_events/doc_delivery_downloads（docs.db 同库，不建第二主库）。
+
+**新建 `docs/evidence-export.js`（doc-heuristics导出投影转写，copied=false）**
+- A0244：`buildEvidenceExports` 四类闭集 catalog/cross-exam/bundle/signature；读「cases 已冻结公开导出快照」为入参纯投影（不带 Electron dialog/DB）；DOCX 出件沿现 docx_worker from-markdown（index.js 路由内 documentSkillExecute），PDF 合卷走 P01 A0252 的 pdf-bridge merge-supplement 两遍目录（bridge 由路由定位，产物经 docs.createDocument 登记 deliverable+source_of 绑定快照 revision）。修原编号 prefix 双重添加：`evidenceSerial` 已带前缀原样保留否则补一次（证据3 不再变证据证据3）；已组条目目的列不重复组行共同目的；缺件具名失败（requireComplete），跳过件进 skipped 警示。
+
+**A0389 文档摘要版本（index.js 内小表+路由；OpenContracts models.py md_summary_file 语义引用，copied=false）**
+- document_summaries(document_id,revision,content,context,author,origin(candidate|accepted|restored),source_revision,created_at)；读 latest 与插入同一 BEGIN IMMEDIATE 事务；expectedSummaryRevision CAS（不符 409 summary_stale「摘要过时」）；同内容幂等不升版（三次含无变化只两版）；恢复=按历史内容追加 restored 新版，原件 revision/字节零改动；采纳=按候选内容追加 accepted 版；摘要与原件分栏（source_revision 落账，原文换版列表标 stale），不替代原件或已核事实，工具描述强制引用页段/待核标注。
+- `docs/tools.js`｜registerDocTools：加可选第三参 docSummaries 宿主面（向后兼容），注册 `document_summary` 三动作工具（draft 存 Pi 现 turn 候选/adopt 采纳/restore 恢复，CAS 同路由）。
+
+**A0489 工作报告（index.js 挂载段；case-ref build_work_report_markdown/parse_timeline 语义转写，copied=false）**
+- /work-reports/generate|preview：经 businessRequest 只读 A0488 cases /workbench/logs list 公开读面（不写其文件），docs 侧时间范围过滤+按 occurred 稳定排序（occurred,id 排序键，同 label/date 两事件不打散）；人工 override（body≠raw）当前+原话双列进报告；candidate 缺失标「待整理」不自动编；确定性聚合无额外模型；MD 直出 + DOCX 走现 worker from-markdown 并登记 deliverable（source_of=work-report:from~until，deliverable_batch=work-report-<caseId>）。
+
+**A0413 Word 交付版（index.js /chronicle-export；脚本零复制）**
+- 主审改口落地：viz-chronicle-master 三脚本经 PREP-02 整目录已在 packaging/assets-src/skills（P07-W03 已完成 A0795 投影薄改），本包不建 docs/upstream/viz/chronicle-docx.cjs 副本；执行走 P07-W03 在 tools.js 建的 runChronicleScript 白名单桥（A0792 执行桥，本包为首个消费方；skillRoot 显式传技能根——桥默认 documentSkillRoot() 返回 legal_document_formatting 目录与其 `join(root,'viz-chronicle-master/scripts')` 拼接不合，属 P07-W03 桥默认参数缺口，本包不越权改桥，具名留主审）；链路=inputs（cases facts/export A0795 快照）→to_render→build_docx.js（CJS require('docx') 经 NODE_PATH 解析同份 docx@9.7.1）→postprocess（脚本内 verify+临时成品原子发布；后处理异常不删旧产物，路由具名 502）；产物 docxService.import 登记 deliverable（source_of=viz-chronicle:casefile-r<rev>）。
+
+**既有文件追加（共享文件表串行位=各自点名函数/段落）**
+- `docs/index.js`｜apply 尾段：deliveries/摘要/work-reports/evidence-export/chronicle-export 路由与 import（含 buildEvidenceExports/planBundleExport/createDeliveriesService/runChronicleScript）；documents/summaries 四路由与 document_summaries 表；resolveDeliveryActor=单人明确自确认 local-counsel（多人模式走 workspace 稳定 principal，取不到具名 403，不用请求体任意身份补审核人）。
+- `docs/tools.js`｜registerDocTools：第三参 docSummaries（可选）+ document_summary 工具。
+- `docs/client/docs-client.js`｜追加 renderDeliveriesPanel/renderSummaryPanel/renderWorkReportPanel 三区块（只增不改既有面板）+DocsPage 三挂载点+导出名单；交付面板：草稿→待复核→已退回/批准/作废动作、预览（finalized=false 不冒名正式）/正式签发、包内清单/准备·复核·确认人/事件回看、下载历史标已替代；摘要面板：候选/采纳/历史恢复/CAS 过时提示；工作报告面板：选时段/统计/产物。
+- `docs/package.json`：files 加 deliveries.js、evidence-export.js（upstream/viz 副本按主审改口不建）；docx@9.7.1 已在（P07-W03 先例，A0792 同一份）。
+
+### 许可义务
+- 三家来源本包均 copied=false（语义转写/投影转写），无新增 LICENSE/NOTICE 复制义务；AGPL-3.0 的 viz-chronicle 件随 PREP-02 目录 LICENSE.txt/SOURCE.md 原样在档，本包未改动任何原件（零薄改实测核验：A0413「只显式尺寸」由 docx@9.7.1 默认节属性满足——实测未显式给 size 时 pgSz 即 11906×16838 A4 竖版；「异步错误上抛」由 Node 26 未处理 rejection 非零退出 + runChronicleScript exitCode 判定满足，不再另改 PREP-02 原样件）。
+- doc-heuristics无许可文件（未授予复制权）：按业主 2026-12-08 授权范围内做投影语义转写，不标 MIT 或其他宽许可；对外发布前授权由业主掌握。
+- `packaging/THIRD-PARTY-NOTICES.md` 生成物不手改；assets 树零新增（无 gen-assets-manifest 义务）。
+
+### 已知残项（如实，不静默）
+- 冻结本体（build_export_package 的正式冻结正文）由 P03-W52 追加到 deliveries.js：freezeDeliveryBody 现按「原件字节+清单 CSV」落盘，状态机/签发门端到端已验，冻结正文渲染增强等 P03-W52 接入后按其口径补验（该路径本包如实标 not_run）。
+- P09-W05（A0792 同导出桥/打包布局）：主审定不作为前置；build_docx.js 的 docx 解析现走 NODE_PATH（宿主进程环境继承），打包态 node-runtime 布局由打包轮接（本包 not_run）。
+- runChronicleScript 默认 skillRoot 参数缺口（documentSkillRoot() 返回技能目录而非技能根，默认路径必 404）：P07-W03 桥的缺陷，本包以显式 skillRoot 绕开不越权修桥，具名留主审裁定。
+- A0489 文献 INH-17 三断言（月度法务工作报告.docx/报告明细.xlsx 成品、服务日口径分组、金额未知分母）：成品级桌面交付物，本轮 not_run（阶段报告聚合已按确定性口径落地；INH-17 成品挂集成验收）。
+- Electron/EXE 端到端与真实模型：not_run（合成材料+rig 隔离宿主，boot 链装载/禁用/再启用经 rig.reopen 验证）。

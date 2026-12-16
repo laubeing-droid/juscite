@@ -7887,3 +7887,524 @@ section('P02-W51', '要素式模板与模板工具（62 类要素模板库+抽�
     await rig.close();
   }
 });
+
+// ── P02-W08：交付签发与文档摘要。断言共用：合成 DOCX 用 python-docx 生成/读回；
+// cases 公开读面（workbench/logs、facts/export）用 rig extra 合成 stub（同 P02-W16
+// Pi stub 口径）；chronicle 脚本走随包 viz-chronicle-master（PREP-02 件）。
+section('P02-W08', '交付签发与文档摘要（正式导出门/报告生命周期/摘要版本/证据导出族/工作报告/Word 交付版）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { spawnSync } = await import('node:child_process');
+  const { createHash } = await import('node:crypto');
+  const { readFileSync, writeFileSync, mkdirSync, existsSync, unlinkSync } = await import('node:fs');
+  const { join } = await import('node:path');
+
+  const sha = value => createHash('sha256').update(value).digest('hex');
+  const python = spawnSync('py', ['-X', 'utf8', '-c', 'import sys; print(sys.executable)'], { encoding: 'utf8' }).stdout.trim();
+  assert.ok(python && existsSync(python), 'py launcher 可用（合成 DOCX/PDF 前置）');
+  const runPy = (script, args = [], timeout = 90000) => {
+    const result = spawnSync(python, ['-X', 'utf8', '-c', script, ...args], { encoding: 'utf8', timeout, windowsHide: true });
+    if (result.status !== 0) throw new Error('python 失败：' + (result.stderr || result.stdout));
+    return result.stdout;
+  };
+  const synthDocx = (path, paragraphs, tableRows, headerText) => runPy([
+    'import sys', 'from docx import Document', 'd = Document()',
+    'd.sections[0].header.paragraphs[0].text = ' + JSON.stringify(headerText || '合成页眉 P02-W08'),
+    ...paragraphs.map(text => 'd.add_paragraph(' + JSON.stringify(text) + ')'),
+    ...(tableRows && tableRows.length ? [
+      't = d.add_table(rows=' + tableRows.length + ', cols=' + tableRows[0].length + ')',
+      ...tableRows.flatMap((row, i) => row.map((cell, j) => 't.rows[' + i + '].cells[' + j + '].text = ' + JSON.stringify(cell))),
+    ] : []),
+    'd.save(sys.argv[1])',
+  ].join('\n'), [path]);
+  // 读回 DOCX：表格文本矩阵 + 全文（含页眉）+ 各表列数。
+  const readDocx = path => JSON.parse(runPy([
+    'import sys, json', 'from docx import Document', 'd = Document(sys.argv[1])',
+    'tables = [[[c.text for c in r.cells] for r in t.rows] for t in d.tables]',
+    'text = "\\n".join(p.text for p in d.paragraphs)',
+    'headers = "\\n".join(p.text for s in d.sections for p in s.header.paragraphs)',
+    'print(json.dumps({"tables": tables, "text": text, "header": headers, "tableCols": [len(t.columns) for t in d.tables]}, ensure_ascii=False))',
+  ].join('\n'), [path]));
+  const unzipRead = (zipPath, name) => runPy(
+    'import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); sys.stdout.write(z.read(sys.argv[2]).decode("utf-8"))', [zipPath, name]);
+  const unzipNames = zipPath => JSON.parse(runPy(
+    'import zipfile,sys,json; z=zipfile.ZipFile(sys.argv[1]); print(json.dumps(z.namelist()))', [zipPath]));
+  const makePdf = (path, pages) => runPy(
+    'from pypdf import PdfWriter;import sys;w=PdfWriter()\nfor _ in range(int(sys.argv[2])): w.add_blank_page(width=310,height=410)\nw.write(sys.argv[1])', [path, String(pages)]);
+  const pdfText = path => JSON.parse(runPy([
+    'import json,sys', 'from pypdf import PdfReader', 'r = PdfReader(sys.argv[1])',
+    'text = "".join((p.extract_text() or "") for p in r.pages)',
+    'print(json.dumps({"pages": len(r.pages), "text": text}, ensure_ascii=False))',
+  ].join('\n'), [path]));
+  // 1×1 PNG（定长字节，混图对账用）。
+  const PNG_BYTES = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+
+  // cases 公开读面合成 stub：workbench/logs（工作报告只读）与 facts/export（chronicle 底稿）。
+  const caseLogs = [];
+  const stubCasefile = {
+    schema: 'viz-casefile/1',
+    case: { cid: 'case-w08', title: '合成借贷纠纷大事记', program: '一审', generated_by: 'probe', generated_at: '2026-12-16T00:00:00Z' },
+    materials: [{ mid: 'M01', name: '20261216 借款合同.pdf', medium: 'text', pages: 3, submitted_by: '原告', sourceId: 'ev-001', version: 'abc123def456', materialId: 'ev-001' }],
+    parties: [{ pid: 'P1', name: '张三', roles_verbatim: ['原告'], source: [] }, { pid: 'P2', name: '李四', roles_verbatim: ['被告'], source: [] }],
+    facts: [
+      { fid: 'F001', date: '2024-01-15', date_certainty: 'exact', item: '借款交付', content: '原告通过银行转账向被告交付借款「人民币伍万元整」（50,000.00 元），备注写着"借款"。', parties: ['P1', 'P2'], mid: 'M01', locator: '第2页', evidence_no: '证据1', iid: null, relations: [], evidence_status: '有书证', new_evidence: false, medium: 'text', note: '', quotes: ['借款'], factStatus: 'material', factVersion: 1, contentHash: 'x1', anchors: [] },
+      { fid: 'F002', date: '2024-03-01/2024-06-30', date_certainty: 'range', item: '催款经过', content: '原告多次催款，被告以"资金紧张"为由拖延；中文长内容' + '催款沟通记录'.repeat(40) + '。', parties: ['P1'], mid: 'M01', locator: '第3页', evidence_no: null, iid: null, relations: ['F001'], evidence_status: '仅当事人陈述', new_evidence: false, medium: undefined, note: '', quotes: [], factStatus: 'statement', factVersion: 1, contentHash: 'x2', anchors: [] },
+      { fid: 'F003', date: '2024-08', date_certainty: 'month', item: '读图转写', content: '聊天截图显示被告承认欠款。', parties: ['P1'], mid: 'M01', locator: '待补定位', evidence_no: null, iid: null, relations: [], evidence_status: '有书证', new_evidence: true, medium: 'image', note: '', quotes: [], factStatus: 'material', factVersion: 1, contentHash: 'x3', anchors: [] },
+    ],
+    issues: [{ fid: 'F001', issue: '借款是否实际交付' }],
+    uncertainties: [{ fid: 'F002', what: '催款具体次数', why: '原始记录未逐次登记' }],
+    arithmetic_notes: ['本金按 50,000.00 元计，利息另案核算'],
+    snapshot: { revision: 7, nextFid: 4, deleted: [], pairTraces: 0, digests: null },
+  };
+  let logsReadCount = 0;
+  const extra = async (req, res, url) => {
+    const p = url.pathname;
+    if (p.endsWith('/api/juscite-cases/workbench/logs') && req.method === 'POST') {
+      const chunks = []; for await (const c of req) chunks.push(c);
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+      logsReadCount += 1;
+      const rows = caseLogs.filter(row => !body.caseId || row.caseId === body.caseId);
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ rows }));
+      return true;
+    }
+    if (p.endsWith('/api/juscite-cases/facts/export') && req.method === 'POST') {
+      const chunks = []; for await (const c of req) chunks.push(c);
+      JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, revision: 7, casefile: stubCasefile, snapshotBase64: Buffer.from(JSON.stringify(stubCasefile)).toString('base64'), check: { ok: true, violations: [] }, note: 'stub' }));
+      return true;
+    }
+    return false;
+  };
+
+  const savedSkillRoots = process.env.JUSCITE_SKILL_ROOTS;
+  const savedOfficePython = process.env.JUSCITE_OFFICE_PYTHON;
+  process.env.JUSCITE_SKILL_ROOTS = join(repo, 'packaging', 'assets-src', 'skills');
+  process.env.JUSCITE_OFFICE_PYTHON = python;
+  let rig;
+  const work = join(repo, 'probes', 'out', 'abs-p02w08-' + Date.now());
+  mkdirSync(work, { recursive: true });
+  try {
+    rig = await absorbRig({ plugins: ['docs'], domain: 'docs', extra, toolOwner: 'juscite.bridge.juscite-docs' });
+    const request = rig.request, api = rig.api;
+    const expect = async (path, body, status, code) => {
+      const result = await request(path, body);
+      assert.equal(result.status, status, path + ' → ' + status + '（实得 ' + result.status + '：' + JSON.stringify(result.body).slice(0, 200) + '）');
+      if (code) assert.equal(result.body.code, code, path + ' code=' + code);
+      return result.body;
+    };
+    void expect;
+
+    // ── 合成输入：文书 3 份（含表格/页眉 DOCX×2 + 文本×1）入同一交付集合 ──
+    const docxB = join(work, '起诉状.docx');
+    synthDocx(docxB, ['民事起诉状', '原告张三与被告李四借贷纠纷。'], [['诉讼请求', '金额'], ['本金', '50,000.00 元']]);
+    const docxC = join(work, '证据清单.docx');
+    synthDocx(docxC, ['证据清单', '共三组证据。'], null, '证据清单页眉');
+    const bytesB = readFileSync(docxB), bytesC = readFileSync(docxC);
+    const docB = (await api('/docx/import', { filename: '起诉状.docx', contentBase64: bytesB.toString('base64'), caseId: 'case-w08', artifactRole: 'deliverable', deliverableBatch: 'set-a' })).document;
+    const docC = (await api('/docx/import', { filename: '证据清单.docx', contentBase64: bytesC.toString('base64'), caseId: 'case-w08', artifactRole: 'deliverable', deliverableBatch: 'set-a' })).document;
+    const docD = (await api('/documents/create', { title: '结案说明.md', kind: '说明', case_id: 'case-w08', artifact_role: 'deliverable', deliverable_batch: 'set-a', content: '# 结案说明\n\n本案以调解结案。' })).document;
+
+    // ════ ① A0382 交付签发门：preview/final 二态、必传 CAS、换模板拒绝、冻结门 ════
+    const created = await api('/deliveries/create', { setId: 'set-a', title: '成套文书交付包', template: 'A 模板' });
+    const delivery = created.delivery;
+    assert.equal(delivery.status, '草稿', '新建交付为草稿');
+    assert.equal(delivery.version, 1, '集合内首版 v1');
+    const noCas = await request('/deliveries/act', { id: delivery.id, action: 'submit' });
+    assert.equal(noCas.status, 400, '客户端必传 expectedRowVersion（缺省具名失败）');
+    assert.ok(/expectedRowVersion/.test(noCas.body.error), '缺 CAS 具名文案（400 code 经宿主闭集归一 invalid_request）');
+
+    const preview = await api('/deliveries/preview', { id: delivery.id });
+    assert.equal(preview.finalized, false, '草稿可下载预览且 finalized=false');
+    const previewZip = join(work, 'preview.zip');
+    writeFileSync(previewZip, Buffer.from(preview.contentBase64, 'base64'));
+    const previewManifest = JSON.parse(unzipRead(previewZip, '清单.json'));
+    assert.equal(previewManifest.finalized, false, '包内清单 finalized=false');
+    assert.equal(previewManifest.documents.length, 3, '包内清单列全集合文书');
+    assert.ok(previewManifest.documents.every(d => d.id && d.revision && d.content_hash), '清单带具体来源 id/版本/字节摘要');
+    assert.equal(previewManifest.report, null, '预览包不冒名正式（无批准记录）');
+    assert.ok(unzipNames(previewZip).some(n => n.includes('起诉状')), '包内含原件字节');
+
+    // 冻结异常没有待复核空壳：登记了原件但文件被移走 → 提交具名失败，停留草稿。
+    const lostDoc = (await api('/docx/import', { filename: '会丢失.docx', contentBase64: bytesC.toString('base64'), artifactRole: 'deliverable', deliverableBatch: 'set-lost' })).document;
+    const lostDelivery = (await api('/deliveries/create', { setId: 'set-lost', template: 'A 模板' })).delivery;
+    const lostPath = (await api('/documents/get?id=' + encodeURIComponent(lostDoc.id))).document.attachment_path;
+    const lostBytes = readFileSync(lostPath);
+    unlinkSync(lostPath);
+    const lostSubmit = await request('/deliveries/act', { id: lostDelivery.id, action: 'submit', expectedRowVersion: 1 });
+    assert.equal(lostSubmit.status, 400, '原件缺失冻结失败具名拒绝');
+    assert.equal(lostSubmit.body.code, 'attachment_validation_failed', '缺失附件闭集 code（attachment_validation_failed）');
+    const lostAfter = (await api('/deliveries/get?id=' + encodeURIComponent(lostDelivery.id))).delivery;
+    assert.equal(lostAfter.status, '草稿', '冻结失败报告停留草稿态（无待复核空壳）');
+    // 原件仍缺失时动作收尾不得被回包回滚：作废须成功并如实标注 sourceError（死锁回归）。
+    const lostVoid = await request('/deliveries/act', { id: lostDelivery.id, action: 'void', expectedRowVersion: 1, note: '原件缺失收尾作废' });
+    assert.equal(lostVoid.status, 200, '原件缺失时作废仍成功（动作不被回包来源读故障回滚）');
+    assert.equal(lostVoid.body.delivery.status, '已作废', '作废落地');
+    assert.equal(lostVoid.body.delivery.sourceError, true, '回包如实标注 sourceError');
+    assert.ok(/原件缺失/.test(lostVoid.body.delivery.sourceErrorReason ?? ''), 'sourceError 带具名原因');
+    writeFileSync(lostPath, lostBytes);
+
+    const submitted = await api('/deliveries/act', { id: delivery.id, action: 'submit', expectedRowVersion: delivery.rowVersion });
+    assert.equal(submitted.delivery.status, '待复核', '提交复核（先冻结后改状态）');
+    assert.ok(submitted.delivery.frozenVersionId, '提交即有冻结版本');
+    assert.equal(submitted.delivery.rowVersion, delivery.rowVersion + 1, 'CAS 推进 rowVersion');
+    const draftFromReview = await request('/deliveries/act', { id: delivery.id, action: 'submit', expectedRowVersion: submitted.delivery.rowVersion });
+    assert.equal(draftFromReview.status, 409, '待复核不可重复提交');
+
+    const noNoteReturn = await request('/deliveries/act', { id: delivery.id, action: 'return', expectedRowVersion: submitted.delivery.rowVersion, note: '' });
+    assert.equal(noNoteReturn.status, 400, '退回必须填写原因');
+    const returned = await api('/deliveries/act', { id: delivery.id, action: 'return', expectedRowVersion: submitted.delivery.rowVersion, note: '证据清单页码待补' });
+    assert.equal(returned.delivery.status, '已退回', '退回到已退回态');
+    assert.equal(returned.delivery.returnReason, '证据清单页码待补', '退回理由保留');
+    const resubmitted = await api('/deliveries/act', { id: delivery.id, action: 'submit', expectedRowVersion: returned.delivery.rowVersion });
+    assert.equal(resubmitted.delivery.status, '待复核', '退回后重提交完整保留');
+    const approved = await api('/deliveries/act', { id: delivery.id, action: 'approve', expectedRowVersion: resubmitted.delivery.rowVersion });
+    assert.equal(approved.delivery.status, '已批准', '批准');
+    assert.equal(approved.delivery.approvedBy, 'local-counsel（单人明确自确认）', '单人明确自确认（不冒称双人复核）');
+    assert.ok(approved.delivery.events.some(e => e.action === 'approve'), '流转事件表记录批准');
+
+    // 已确认 A 模板不能临时换 B。
+    const templateSwap = await request('/deliveries/finalize', { id: delivery.id, template: 'B 模板' });
+    assert.equal(templateSwap.status, 409, '已确认 A 模板不能临时换 B（409）');
+    assert.equal(templateSwap.body.code, 'template_locked', '换模板具名 code');
+
+    const formal = await api('/deliveries/finalize', { id: delivery.id });
+    assert.equal(formal.finalized, true, '正式包 finalized=true');
+    const formalZip = join(work, 'formal.zip');
+    writeFileSync(formalZip, Buffer.from(formal.contentBase64, 'base64'));
+    const formalManifest = JSON.parse(unzipRead(formalZip, '清单.json'));
+    assert.equal(formalManifest.finalized, true, '正式包清单 finalized=true');
+    assert.equal(formalManifest.report.approved_by, 'local-counsel（单人明确自确认）', '清单确认人可回看');
+    assert.ok('prepared_by' in formalManifest.report && 'reviewed_by' in formalManifest.report, '清单准备/复核人可回看');
+    assert.equal(formalManifest.documents.length, 3, '正式包清单与集合一致（版本与包内一致）');
+    assert.equal(formalManifest.frozen.version_id, approved.delivery.approvedVersionId, '正式包绑定批准的冻结版本');
+
+    // 原件字节不变（全流程后）。
+    assert.equal(sha(readFileSync((await api('/documents/get?id=' + encodeURIComponent(docB.id))).document.attachment_path)), sha(bytesB), '签发全流程原件字节不变');
+    assert.equal(sha(readFileSync((await api('/documents/get?id=' + encodeURIComponent(docC.id))).document.attachment_path)), sha(bytesC), '证据清单原件字节不变');
+
+    // ZIP 生成期间撤回确认 → 登记失败无假成功（两请求并发：finalize 的异步组装
+    // 与 void 的同步事务自然交错，登记前复查撞上已作废状态即具名拒绝）。
+    const [racedFinalize, voided] = await Promise.all([
+      request('/deliveries/finalize', { id: delivery.id }),
+      request('/deliveries/act', { id: delivery.id, action: 'void', expectedRowVersion: approved.delivery.rowVersion, note: '导出期间撤回确认' }),
+    ]);
+    assert.equal(voided.status, 200, '撤回确认成功');
+    assert.equal(voided.body.delivery.status, '已作废', '撤回后状态已作废');
+    assert.equal(racedFinalize.status, 409, 'ZIP 生成期间撤回确认 → 登记失败无假成功（409）');
+    assert.equal(racedFinalize.body.code, 'delivery_changed', '导出期间变化具名 code');
+    const formalCountBefore = (await api('/deliveries/downloads?id=' + encodeURIComponent(delivery.id))).downloads.filter(d => d.finalized).length;
+    assert.equal(formalCountBefore, 1, '撤回后无新的正式交付登记（仍只有撤回前那一次）');
+
+    // ════ ② A0392 状态机：并发唯一成功 / 两集合互不作废 / 旧版可下载标已替代 / 改动不沿用 ════
+    const docE = (await api('/documents/create', { title: '补充说明', kind: '说明', case_id: 'case-w08', artifact_role: 'deliverable', deliverable_batch: 'set-c', content: '补充说明正文' })).document;
+    const setC = (await api('/deliveries/create', { setId: 'set-c', template: 'A 模板' })).delivery;
+    const setCSubmit = await api('/deliveries/act', { id: setC.id, action: 'submit', expectedRowVersion: 1 });
+    const concurrent = await Promise.all([
+      request('/deliveries/act', { id: setC.id, action: 'return', expectedRowVersion: setCSubmit.delivery.rowVersion, note: '并发退回' }),
+      request('/deliveries/act', { id: setC.id, action: 'approve', expectedRowVersion: setCSubmit.delivery.rowVersion }),
+    ]);
+    const statuses = concurrent.map(r => r.status).sort();
+    assert.deepEqual(statuses, [200, 409], '并发 return/approve 同旧 revision 仅一个成功');
+    const winner = concurrent.find(r => r.status === 200);
+    const setCState = (await api('/deliveries/get?id=' + encodeURIComponent(setC.id))).delivery;
+    assert.equal(setCState.status, winner.body.delivery.status, '状态与事件一致');
+    assert.equal(setCState.events.at(-1).action, winner.body.delivery.events.at(-1).action, '事件与胜者一致');
+    assert.equal(setCState.rowVersion, setCSubmit.delivery.rowVersion + 1, '产物一致：rowVersion 只推进一次');
+
+    // 两集合各有批准版本（若并发胜者是退回则先补批）。
+    if (setCState.status !== '已批准') {
+      await api('/deliveries/act', { id: setC.id, action: 'submit', expectedRowVersion: setCState.rowVersion });
+      await api('/deliveries/act', { id: setC.id, action: 'approve', expectedRowVersion: setCState.rowVersion + 1 });
+    }
+    // set-a v2：批准并正式出件（v1 已在撤回竞态中作废）。
+    const setAv2 = (await api('/deliveries/create', { setId: 'set-a', title: '成套文书交付包 v2', template: 'A 模板' })).delivery;
+    const setAv2Submit = await api('/deliveries/act', { id: setAv2.id, action: 'submit', expectedRowVersion: 1 });
+    const setAv2Approve = await api('/deliveries/act', { id: setAv2.id, action: 'approve', expectedRowVersion: setAv2Submit.delivery.rowVersion });
+    assert.equal(setAv2Approve.delivery.status, '已批准', 'set-a v2 批准');
+    await api('/deliveries/finalize', { id: setAv2.id });
+    const setCStill = (await api('/deliveries/get?id=' + encodeURIComponent(setC.id))).delivery;
+    assert.equal(setCStill.status, '已批准', '新批准 set-a v2 不作废另集合 set-c 的批准');
+    // set-a v3：批准后同集合 v2 被替代（supersededBy），v2 正式包历史标已替代仍可下载。
+    const setAv3 = (await api('/deliveries/create', { setId: 'set-a', title: '成套文书交付包 v3', template: 'A 模板' })).delivery;
+    const setAv3Submit = await api('/deliveries/act', { id: setAv3.id, action: 'submit', expectedRowVersion: 1 });
+    const setAv3Approve = await api('/deliveries/act', { id: setAv3.id, action: 'approve', expectedRowVersion: setAv3Submit.delivery.rowVersion });
+    assert.equal(setAv3Approve.delivery.status, '已批准', 'set-a v3 批准');
+    const setAv2After = (await api('/deliveries/get?id=' + encodeURIComponent(setAv2.id))).delivery;
+    assert.equal(setAv2After.status, '已作废', '同集合旧批准版被新批准替代');
+    assert.equal(setAv2After.supersededBy, setAv3.id, '旧版标 supersededBy');
+    const v2Downloads = (await api('/deliveries/downloads?id=' + encodeURIComponent(setAv2.id))).downloads;
+    assert.ok(v2Downloads.some(d => d.finalized && d.superseded === true), '同集合旧版正式包历史可下载并标已替代');
+
+    // 文书改动后旧确认不自动沿用：改 set-a 文书 → v3 标 stale 且正式出件拒绝。
+    await api('/documents/update', { id: docD.id, content: '# 结案说明\n\n本案以调解结案（修订）。' });
+    const staleApproved = (await api('/deliveries/get?id=' + encodeURIComponent(setAv3.id))).delivery;
+    assert.equal(staleApproved.stale, true, '文书改动后旧确认标 stale（不自动沿用）');
+    const staleFinalize = await request('/deliveries/finalize', { id: setAv3.id });
+    assert.equal(staleFinalize.status, 409, '依据集合已变化，正式出件拒绝');
+
+    // 事件史完整：create/submit/return/submit/approve/void 全保留。
+    const fullEvents = (await api('/deliveries/get?id=' + encodeURIComponent(delivery.id))).delivery.events.map(e => e.action);
+    for (const expectedAction of ['create', 'submit', 'return', 'submit', 'approve', 'void']) {
+      assert.ok(fullEvents.includes(expectedAction), '事件史保留 ' + expectedAction);
+    }
+
+    // ════ ③ A0389 摘要版本：三次含无变化只两版 / 恢复首版 / 并发一方冲突 / DOCX 字节不变 ════
+    const summaryDoc = (await api('/docx/import', { filename: '借款合同.docx', contentBase64: bytesB.toString('base64'), caseId: 'case-w08' })).document;
+    const first = await api('/documents/summaries/save', { documentId: summaryDoc.id, content: '合同约定借款 5 万元，约定 2024-06-01 前归还（原件第1页）', context: '原件第1页第1段', author: '律师草拟' });
+    assert.equal(first.summary.revision, 1, '首版摘要 r1');
+    const same = await api('/documents/summaries/save', { documentId: summaryDoc.id, content: '合同约定借款 5 万元，约定 2024-06-01 前归还（原件第1页）', expectedSummaryRevision: 1 });
+    assert.equal(same.unchanged, true, '无变化不升版');
+    assert.equal(same.summaries.length, 1, '幂等保存不新增版本');
+    const second = await api('/documents/summaries/save', { documentId: summaryDoc.id, content: '合同约定借款 5 万元；补充约定利息另计（原件第1-2页）', context: '原件第1-2页', expectedSummaryRevision: 1 });
+    assert.equal(second.summary.revision, 2, '变化后升 r2');
+    assert.equal(second.summaries.length, 2, '同原件三次摘要含无变化一次只产生两版');
+    const staleSave = await request('/documents/summaries/save', { documentId: summaryDoc.id, content: '并发修改一方', expectedSummaryRevision: 1 });
+    assert.equal(staleSave.status, 409, '并发修改一方 CAS 拒绝');
+    assert.equal(staleSave.body.code, 'summary_stale', '冲突具名 summary_stale（摘要过时）');
+    // 恢复首版：新增 restored 版，内容=首版；原件 DOCX 字节与 revision 不变。
+    const docxShaBefore = sha(readFileSync((await api('/documents/get?id=' + encodeURIComponent(summaryDoc.id))).document.attachment_path));
+    const restored = await api('/documents/summaries/restore', { documentId: summaryDoc.id, summaryId: first.summary.id, expectedSummaryRevision: 2 });
+    assert.equal(restored.summary.revision, 3, '恢复首版新增摘要版本 r3');
+    assert.equal(restored.summary.content, first.summary.content, '恢复内容=首版');
+    assert.equal(restored.summary.origin, 'restored', '恢复版标 restored');
+    const docxAfter = (await api('/documents/get?id=' + encodeURIComponent(summaryDoc.id))).document;
+    assert.equal(docxAfter.revision, 1, '摘要全程原件 revision 不变');
+    assert.equal(sha(readFileSync(docxAfter.attachment_path)), docxShaBefore, '恢复首版 DOCX 字节不变');
+    // 摘要基于旧原件显示过时。
+    await api('/documents/update', { id: summaryDoc.id, title: '借款合同（改名）' });
+    const summaryState = await api('/documents/summaries?documentId=' + encodeURIComponent(summaryDoc.id));
+    assert.equal(summaryState.stale, true, '原文换版后旧来源摘要显示过时');
+    assert.ok(summaryState.summaries.every(row => typeof row.sourceRevision === 'number'), '摘要带来源原件 revision');
+
+    // 工具面：draft/adopt/restore 三动作 + CAS。
+    const toolDraft = await rig.tool('document_summary', { action: 'draft', documentId: docE.id, content: '补充说明摘要（工具候选）', context: '正文第1段' });
+    assert.equal(toolDraft.output.status, 'ok', 'document_summary 工具 draft 存候选');
+    const toolAdopt = await rig.tool('document_summary', { action: 'adopt', documentId: docE.id, summaryId: toolDraft.output.summary.id });
+    assert.equal(toolAdopt.output.status, 'ok', '工具采纳成功');
+    assert.equal(toolAdopt.output.summary.origin, 'accepted', '工具采纳追加 accepted 版');
+    const toolStale = await rig.tool('document_summary', { action: 'draft', documentId: docE.id, content: '过期 CAS 草稿', expectedSummaryRevision: 0 });
+    assert.equal(toolStale.isError, true, '工具 CAS 不符具名失败');
+    // 追加不同内容新候选，恢复首版才真实升版（同内容恢复按幂等不升版语义）。
+    const toolDraft2 = await rig.tool('document_summary', { action: 'draft', documentId: docE.id, content: '补充说明摘要（第二版候选，引用正文第2段）', context: '正文第2段' });
+    assert.equal(toolDraft2.output.summary.revision, 3, '工具第二候选 r3');
+    const toolRestore = await rig.tool('document_summary', { action: 'restore', documentId: docE.id, summaryId: toolDraft.output.summary.id });
+    assert.equal(toolRestore.output.summary.origin, 'restored', '工具恢复历史版本');
+    assert.equal(toolRestore.output.summary.revision, 4, '恢复追加 r4');
+
+    // ════ ④ A0244 证据导出族：目录/质证/署名 DOCX 实开 + 合卷 PDF 两遍目录 + 冻结 revision 绑定 ════
+    const catalog = await api('/evidence-export', {
+      kind: 'catalog', format: 'docx', title: '证据目录', caseName: '张三诉李四借贷纠纷案', caseNumber: '（2026）合0104民初1号',
+      party: '张三',
+      snapshot: {
+        numberingPrefix: '证据', title: '证据目录', caseName: '张三诉李四借贷纠纷案', caseNumber: '（2026）合0104民初1号', party: '张三',
+        revision: 7,
+        entries: [
+          { serialNumber: '1', displayName: '借款合同原件', evidenceContent: '借贷合意与金额', evidenceType: '书证', evidenceSource: '原告持有', proofObject: '借贷关系成立', proofContent: '证明双方借款合意及交付', pageRange: '1-8' },
+          { serialNumber: '2', displayName: '转账凭证', evidenceContent: '交付事实', evidenceType: '电子数据', evidenceSource: '银行打印', proofObject: '款项已交付', proofContent: '', pageRange: '9' },
+          { serialNumber: '证据3', displayName: '催款记录', evidenceContent: '催款事实', evidenceType: '电子数据', evidenceSource: '微信导出', proofObject: '诉讼时效中断', proofContent: '证明持续催款', pageRange: '10-12' },
+        ],
+        groups: [{ title: '第一组：借贷事实', proofPurpose: '证明借贷合意、交付与催款事实', entryIndexes: [0, 1, 2] }],
+      },
+    });
+    assert.ok(catalog.documentId, '目录 DOCX 登记入 docs');
+    const catalogDocx = join(work, 'catalog.docx');
+    writeFileSync(catalogDocx, Buffer.from(catalog.contentBase64, 'base64'));
+    const catalogRead = readDocx(catalogDocx);
+    assert.equal(catalogRead.tableCols[0], 8, '目录表 8 列（序号/名称/内容/种类/来源/对象/目的/页码）');
+    assert.ok(catalogRead.tables[0][0].includes('序号') && catalogRead.tables[0][0].includes('页码'), '列头齐全');
+    const catalogCells = catalogRead.tables[0].flat();
+    assert.ok(catalogCells.includes('证据1') && catalogCells.includes('证据2') && catalogCells.includes('证据3'), '编号 prefix 单次生成');
+    assert.ok(!catalogCells.some(c => c.includes('证据证据')), 'prefix「证据」不出现两次（原双重添加已修）');
+    assert.ok(catalogRead.text.includes('第一组：借贷事实'), '组投影进表');
+    assert.ok(catalogRead.text.includes('证明目的：证明借贷合意、交付与催款事实'), '组共同目的单列');
+    assert.ok(catalogRead.text.includes('提交人：张三') && catalogRead.text.includes('委托诉讼代理人'), '落款进件');
+
+    const crossexam = await api('/evidence-export', {
+      kind: 'cross-exam', format: 'docx', title: '质证意见', party: '张三',
+      snapshot: { revision: 7, title: '质证意见', party: '张三', numberingPrefix: '证据', units: [{ title: '对证据1借款合同的质证', opinionText: '对真实性无异议，但合同仅证明合意，不能单独证明款项实际交付。', authenticity: '无异议', legality: '无异议', relevance: '部分异议', purpose: '请法庭结合转账凭证综合认定交付事实', entries: [{ name: '借款合同原件', originalNumber: '1', page: 2 }] }] },
+    });
+    const crossexamDocx = join(work, 'crossexam.docx');
+    writeFileSync(crossexamDocx, Buffer.from(crossexam.contentBase64, 'base64'));
+    const crossexamRead = readDocx(crossexamDocx);
+    assert.ok(crossexamRead.text.includes('【质证意见】'), '质证意见段进件');
+    assert.ok(crossexamRead.text.includes('真实性：无异议'), '三性投影');
+    assert.ok(crossexamRead.text.includes('请法庭结合转账凭证综合认定交付事实'), '证明目的两段式');
+    assert.ok(crossexamRead.text.includes('证据1 借款合同原件（第2页）'), '涉及证据带原编号/页码');
+
+    const signature = await api('/evidence-export', { kind: 'signature', format: 'docx', snapshot: { party: '张三', signatureDate: '2026年3月15日' } });
+    const signatureDocx = join(work, 'signature.docx');
+    writeFileSync(signatureDocx, Buffer.from(signature.contentBase64, 'base64'));
+    const signatureRead = readDocx(signatureDocx);
+    assert.ok(signatureRead.text.includes('提交人：张三') && signatureRead.text.includes('提交日期：2026年3月15日'), '署名页落款齐全');
+
+    // 合卷：缺件具名失败（不是静默全绿）；齐套后混图/PDF 合卷目录页码与实际一致。
+    const pdfPath = join(work, '书证.pdf');
+    makePdf(pdfPath, 2);
+    const pdfBytes = readFileSync(pdfPath);
+    const incomplete = await request('/evidence-export/bundle', { snapshot: { revision: 7, numberingPrefix: '证据', files: [
+      { name: 'photo.png', kind: 'image', title: '现场照片', serialNumber: '1', contentBase64: PNG_BYTES.toString('base64') },
+      { name: 'missing.pdf', kind: 'pdf', title: '缺失书证', serialNumber: '2' },
+    ] } });
+    assert.equal(incomplete.status, 400, '缺件具名失败（不是静默全绿）');
+    assert.ok(/缺件/.test(incomplete.body.error), '缺件错误点名缺项');
+    const bundle = await api('/evidence-export/bundle', { title: '证据合卷（冻结对账）', caseId: 'case-w08', snapshot: { revision: 7, numberingPrefix: '证据', files: [
+      { name: 'photo.png', kind: 'image', title: '现场照片', serialNumber: '1', contentBase64: PNG_BYTES.toString('base64') },
+      { name: '书证.pdf', kind: 'pdf', title: '借款合同复印件', serialNumber: '2', contentBase64: pdfBytes.toString('base64') },
+    ] } });
+    assert.equal(bundle.snapshotRevision, 7, '合卷绑定冻结 revision');
+    assert.ok(bundle.documentId, '合卷登记 deliverable');
+    const bundlePath = join(work, 'bundle.pdf');
+    writeFileSync(bundlePath, Buffer.from(bundle.contentBase64, 'base64'));
+    const bundleRead = pdfText(bundlePath);
+    assert.equal(bundle.records.length, 2, '合卷对账记录两条');
+    assert.equal(bundleRead.pages, (bundle.records[0].end - bundle.records[0].start + 1) + (bundle.records[1].end - bundle.records[1].start + 1) + 1, '总页数=目录页+各件页数');
+    assert.equal(bundle.records[0].start, 2, '目录页码与实际一致（第 1 页目录，条目从第 2 页起）');
+    assert.equal(bundle.records[1].start, bundle.records[0].end + 1, '第二件起始页码连续');
+    assert.equal(bundle.records[1].sha256, sha(pdfBytes), '原件字节不变（合卷记录 sha256 对账）');
+    // 导出中目录变更仍绑定冻结 revision：新快照（r8）出件，旧件 source_of 仍指 r7。
+    const bundle8 = await api('/evidence-export/bundle', { title: '证据合卷 r8', snapshot: { revision: 8, files: [
+      { name: 'photo.png', kind: 'image', title: '现场照片', serialNumber: '1', contentBase64: PNG_BYTES.toString('base64') },
+    ] } });
+    assert.equal(bundle8.snapshotRevision, 8, '新快照绑新 revision');
+    const bundleDoc = (await api('/documents/get?id=' + encodeURIComponent(bundle.documentId))).document;
+    assert.ok(bundleDoc.source_of.includes('r7'), '导出中目录变更：已出件仍绑定冻结 revision r7');
+
+    // ════ ⑤ A0489 工作报告：选时段过滤 / 排序 / 稳定 ID / override / 待补不编 ════
+    const at = iso => Date.parse(iso);
+    caseLogs.push(
+      { id: 'log-01', caseId: 'case-w08', occurred: at('2026-02-10T09:00:00Z'), body: '2 月会见当事人', raw: '2 月会见当事人', createdAt: 1, revision: 1, originId: null, candidate: { kind: '会见', summary: '春节前会见' }, accepted: 1, sourceRevision: 1, organizerJob: null, tasks: [] },
+      { id: 'log-02', caseId: 'case-w08', occurred: at('2026-03-05T09:00:00Z'), body: '3 月5日立案材料递交法院', raw: '3 月5日立案材料递交法院', createdAt: 2, revision: 1, originId: null, candidate: { kind: '立案', summary: '递交立案材料', progress: ['材料收齐'], todos: ['等受理通知'], deadlines: ['7 日内缴费'], risks: [] }, accepted: 1, sourceRevision: 1, organizerJob: 'job-1', tasks: [] },
+      { id: 'log-03', caseId: 'case-w08', occurred: at('2026-03-12T09:00:00Z'), body: '3 月12日开庭（人工改：改期至 3 月20日开庭）', raw: '3 月12日开庭', createdAt: 3, revision: 2, originId: null, candidate: { kind: '开庭', summary: '一审开庭' }, accepted: 1, sourceRevision: 2, organizerJob: null, tasks: [] },
+      { id: 'log-04', caseId: 'case-w08', occurred: at('2026-03-20T09:00:00Z'), body: '3 月20日开庭', raw: '3 月20日开庭', createdAt: 4, revision: 1, originId: null, candidate: null, accepted: null, sourceRevision: null, organizerJob: null, tasks: [] },
+      { id: 'log-05', caseId: 'case-w08', occurred: at('2026-03-20T15:00:00Z'), body: '3 月20日庭后整理质证意见', raw: '3 月20日庭后整理质证意见', createdAt: 5, revision: 1, originId: null, candidate: { kind: '开庭', summary: '庭后整理' }, accepted: 1, sourceRevision: 1, organizerJob: null, tasks: [] },
+      { id: 'log-06', caseId: 'case-w08', occurred: at('2026-04-02T09:00:00Z'), body: '4 月归档', raw: '4 月归档', createdAt: 6, revision: 1, originId: null, candidate: { kind: '归档', summary: '归档' }, accepted: 1, sourceRevision: 1, organizerJob: null, tasks: [] },
+    );
+    void at;
+    const report = await api('/work-reports/generate', { caseId: 'case-w08', from: '2026-03-01', until: '2026-03-31', caseTitle: '张三诉李四借贷纠纷案' });
+    assert.equal(report.report.total, 6, 'stub 全量 6 条（合成 10 条口径：4 条在时段外）');
+    assert.equal(report.report.selected, 4, '时段内仅 4 条（10 条口径中 3 条匹配 + 同日第二条）');
+    const dates = report.report.timeline.map(row => row.occurred);
+    assert.deepEqual(dates, [...dates].sort((a, b) => a - b), '按实际发生日期正确排序');
+    assert.equal(report.report.overrideCount, 1, '人工 override 计数');
+    const overrideRow = report.report.timeline.find(row => row.override);
+    assert.ok(overrideRow && overrideRow.current.includes('改期至 3 月20日') && overrideRow.raw.includes('3 月12日开庭'), '人工 override 进入报告（当前+原话双列）');
+    const sameDayRows = report.report.timeline.filter(row => row.date === '2026-03-20');
+    assert.equal(sameDayRows.length, 2, '同 label/date 两事件都在（稳定 ID 不互相删除）');
+    assert.notEqual(sameDayRows[0].id, sameDayRows[1].id, '稳定 ID 互异');
+    const unknownRow = report.report.timeline.find(row => row.id === 'log-04');
+    assert.ok(unknownRow.kind === '待整理' && unknownRow.summary === '待整理（无结构化摘要）', '未知字段留待补不自动编');
+    assert.ok(report.markdown.includes('原话（人工修改前）'), '原话可追溯');
+    assert.ok(report.markdown.includes('待办建议（待人工核实，不自动创建任务）'), '建议待人工核实语义');
+    assert.equal(report.docx.status, 'ok', 'DOCX 成品走现 worker');
+    const reportDocxPath = join(work, 'work-report.docx');
+    writeFileSync(reportDocxPath, Buffer.from(report.contentBase64, 'base64'));
+    const reportRead = readDocx(reportDocxPath);
+    assert.ok(reportRead.text.includes('张三诉李四借贷纠纷案') && reportRead.text.includes('3 月5日立案材料递交法院'), 'DOCX 打开中文与明细一致');
+    assert.ok(logsReadCount >= 1, 'cases 日志经公开读面只读');
+    const reportPreview = await api('/work-reports/preview', { caseId: 'case-w08', from: '2026-03-01', until: '2026-03-31' });
+    assert.equal(reportPreview.report.selected, report.report.selected, 'MD 预览与成品同源同数');
+
+    // ════ ⑥ A0413 chronicle：五列/FID/字体行距/后处理异常旧产物仍在 ════
+    const chronicle = await api('/chronicle-export', { caseId: 'case-w08' });
+    assert.ok(chronicle.documentId, 'chronicle 出稿登记 deliverable');
+    assert.equal(chronicle.snapshotRevision, 7, '出稿绑定事实底稿 revision');
+    const chronicleDocx = join(work, 'chronicle.docx');
+    writeFileSync(chronicleDocx, Buffer.from(chronicle.contentBase64, 'base64'));
+    const chronicleRead = readDocx(chronicleDocx);
+    const chronicleTable = chronicleRead.tables[0];
+    assert.equal(chronicleRead.tableCols[0], 5, 'A4 五列法院制式（序号/日期/事项/主要内容/备注）');
+    assert.deepEqual(chronicleTable[0], ['序号', '日期', '事项', '主要内容', '备注'], '头行五列');
+    const chronicleXml = runPy('import zipfile,sys; sys.stdout.write(zipfile.ZipFile(sys.argv[1]).read("word/document.xml").decode("utf-8"))', [chronicleDocx]);
+    const chronicleStyles = runPy('import zipfile,sys; sys.stdout.write(zipfile.ZipFile(sys.argv[1]).read("word/styles.xml").decode("utf-8"))', [chronicleDocx]);
+    assert.ok(chronicleXml.includes('w:name="F001"'), '书签 FID 与事实底稿同一编号');
+    assert.ok(chronicleXml.includes('<w:tblHeader/>'), '头行跨页重复（tblHeader）');
+    assert.ok(chronicleXml.includes('w:w="11906"') && chronicleXml.includes('w:h="16838"'), 'A4 页面尺寸');
+    assert.ok(chronicleStyles.includes('w:eastAsia="宋体"') && chronicleStyles.includes('w:ascii="Times New Roman"'), '字体三槽（宋体/Times）');
+    assert.ok(chronicleStyles.includes('<w:sz w:val="23"/>'), '11.5 磅（半磅 23）');
+    assert.ok(chronicleStyles.includes('<w:autoSpaceDE w:val="0"/>'), '中英文间不自动加空');
+    // 表内逐字符与 render input 一致：probe 侧对同一 casefile 直跑 to_render 比对。
+    writeFileSync(join(work, 'casefile.json'), JSON.stringify(stubCasefile), 'utf8');
+    const renderInputPath = join(work, 'render-input.json');
+    runPy('import json,sys,subprocess,os\nsubprocess.run([sys.executable,"-X","utf8",os.path.join(sys.argv[3],"viz-chronicle-master","scripts","to_render.py"),sys.argv[1],sys.argv[2]],check=True)',
+      [join(work, 'casefile.json'), renderInputPath, join(repo, 'packaging', 'assets-src', 'skills')], 120000);
+    const renderInputData = JSON.parse(readFileSync(renderInputPath, 'utf8'));
+    for (const [index, row] of renderInputData.rows.entries()) {
+      const tableRow = chronicleTable[index + 1];
+      assert.equal(tableRow[1], row.date, '日期列逐字符一致（r' + index + '）');
+      assert.equal(tableRow[2], row.item, '事项列逐字符一致（r' + index + '）');
+      assert.equal(tableRow[3], row.content, '内容列逐字符一致（r' + index + '）');
+    }
+    assert.ok(chronicleTable[2][4].includes('未见书证'), '无书证事实备注如实标注');
+    // 检查入口直跑：node build_docx.js 合成输入 + python 读回断言 5 列。
+    const directDocx = join(work, 'chronicle-direct.docx');
+    const directBuild = spawnSync(process.execPath, [join(repo, 'packaging', 'assets-src', 'skills', 'viz-chronicle-master', 'scripts', 'build_docx.js'), renderInputPath, directDocx], { encoding: 'utf8', timeout: 120000, windowsHide: true });
+    assert.equal(directBuild.status, 0, 'build_docx.js 直跑合成输入成功：' + (directBuild.stderr || '').slice(0, 120));
+    assert.equal(readDocx(directDocx).tableCols[0], 5, '直跑件 python-docx 读回 5 列');
+    // 后处理异常注入：坏 styles.xml 拒绝盲改；旧产物仍在。
+    const tamperedDocx = join(work, 'chronicle-tampered.docx');
+    runPy([
+      'import zipfile,shutil,sys,os', 'src,dst=sys.argv[1],sys.argv[2]', 'shutil.copyfile(src,dst)',
+      'tmp=dst+".tmpzip"', 'zin=zipfile.ZipFile(dst); zout=zipfile.ZipFile(tmp,"w",zipfile.ZIP_DEFLATED)',
+      'for item in zin.infolist():',
+      '    data=zin.read(item.filename)',
+      '    if item.filename=="word/styles.xml": data=b\'<w:styles xmlns="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault/></w:docDefaults></w:styles>\'',
+      '    zout.writestr(item,data)',
+      'zout.close(); zin.close(); os.replace(tmp,dst)',
+    ].join('\n'), [directDocx, tamperedDocx]);
+    const tamperedResult = spawnSync(python, ['-X', 'utf8', join(repo, 'packaging', 'assets-src', 'skills', 'viz-chronicle-master', 'scripts', 'postprocess_docx.py'), tamperedDocx, join(work, 'chronicle-should-not-exist.docx')], { encoding: 'utf8', timeout: 60000, windowsHide: true });
+    assert.notEqual(tamperedResult.status, 0, '后处理异常注入：坏 docDefaults 拒绝盲改（非零退出）');
+    assert.ok(!existsSync(join(work, 'chronicle-should-not-exist.docx')), '失败不产出半文件');
+    assert.ok(existsSync(directDocx), '后处理异常旧产物仍在');
+    const chronicleDoc = (await api('/documents/get?id=' + encodeURIComponent(chronicle.documentId))).document;
+    assert.equal(chronicleDoc.artifact_role, 'deliverable', 'chronicle 产物登记为 deliverable');
+
+    // ════ ⑦ A0728/K0065/K0087 随包核对：多格式导出 / 未保存不报成功 / CRUD 分流 ════
+    const formatsDoc = (await api('/docx/import', { filename: '多格式.docx', contentBase64: bytesB.toString('base64') })).document;
+    const openedDocx = await api('/docx/open?documentId=' + encodeURIComponent(formatsDoc.id));
+    assert.ok(openedDocx.contentBase64.length > 100, 'A0728 DOCX 真实可读（base64 回读）');
+    const writeExport = await api('/write/export', { format: 'docx', content: '# 研究新稿\n\n正文段落。' });
+    assert.ok(writeExport.contentBase64.length > 100, 'write/export 出件可读（K0065 新稿导出）');
+    assert.equal(writeExport.documentId, undefined, 'K0065 未保存不报成功（write/export 不冒登记）');
+    // K0087：CRUD 与两种导出对象分流——模板 render 出模板件，原件字节走 attachment。
+    const crudCreated = (await api('/documents/create', { title: 'K0087 文书', kind: '诉讼文书', case_id: 'case-w08', content: '初稿' })).document;
+    const crudUpdated = (await api('/documents/update', { id: crudCreated.id, content: '改稿' })).document;
+    assert.equal(crudUpdated.revision, 2, 'CRUD 改稿升版');
+    const crudGet = (await api('/documents/get?id=' + encodeURIComponent(crudCreated.id))).document;
+    assert.equal(crudGet.content, '改稿', '按 ID 取到改稿');
+    await api('/documents/delete', { id: crudCreated.id });
+    const crudTrash = await request('/documents/get?id=' + encodeURIComponent(crudCreated.id));
+    assert.equal(crudTrash.status, 404, '删除后正常列表不可取');
+    const crudRestore = await api('/documents/restore', { id: crudCreated.id });
+    assert.ok(crudRestore.ok, '回收恢复');
+    const rendered = await api('/render', { template_id: (await api('/state')).templates[0].id, vars: {} });
+    assert.ok(typeof rendered.content === 'string', '模板 render 出模板文本件（对象一）');
+    const originalAttachment = await api('/documents/attachment?id=' + encodeURIComponent(formatsDoc.id));
+    assert.ok(originalAttachment.bytes > 0 && originalAttachment.text.startsWith('PK'), '原件导出走 attachment 原字节（对象二，不走模板重建）');
+
+    // ════ ⑧ 重启恢复：交付/摘要/报告重开一致 + 客户端构建产物含三区块 ════
+    await rig.reopen();
+    const reopenedDelivery = (await api('/deliveries/get?id=' + encodeURIComponent(setAv3.id))).delivery;
+    assert.equal(reopenedDelivery.status, '已批准', '重启恢复：交付状态一致');
+    const reopenedSummaries = await api('/documents/summaries?documentId=' + encodeURIComponent(summaryDoc.id));
+    assert.equal(reopenedSummaries.summaries.length, 3, '重启恢复：摘要版本链一致');
+    const reopenedReport = await api('/work-reports/preview', { caseId: 'case-w08', from: '2026-03-01', until: '2026-03-31' });
+    assert.equal(reopenedReport.report.selected, 4, '重启恢复：工作报告重开一致');
+    const reopenedBundle = (await api('/documents/get?id=' + encodeURIComponent(bundle.documentId))).document;
+    assert.ok(reopenedBundle && reopenedBundle.artifact_role === 'deliverable', '重启恢复：合卷登记一致');
+    // esbuild 默认 charset=ascii 把非 ASCII 转义为 \uXXXX，断言前先如实解码（P02-W10 同款）。
+    const clientBundle = readFileSync(join(rig.repo, 'plugins/dsh-engine/docs/client/index.js'), 'utf8')
+      .replace(/\\u([0-9a-fA-F]{4})/g, (_, code) => String.fromCharCode(parseInt(code, 16)));
+    assert.ok(clientBundle.includes('renderDeliveriesPanel') && clientBundle.includes('交付签发'), '构建产物含交付签发区块');
+    assert.ok(clientBundle.includes('documents/summaries/') && clientBundle.includes('恢复此版本'), '构建产物含摘要候选/采纳/恢复区块');
+    assert.ok(clientBundle.includes('work-reports/generate'), '构建产物含工作报告区块');
+    // 未点发送不产生任何邮件/远端投递：deliveries.js 无任何邮件/网络出口（结构断言）。
+    const deliveriesSource = readFileSync(join(rig.repo, 'plugins/dsh-engine/docs/deliveries.js'), 'utf8');
+    assert.ok(!/smtp|sendmail|nodemailer|mail-transport|businessRequest|fetch\(/i.test(deliveriesSource), '交付签发无邮件/远端投递通道（未点发送零投递）');
+  } finally {
+    if (savedSkillRoots === undefined) delete process.env.JUSCITE_SKILL_ROOTS; else process.env.JUSCITE_SKILL_ROOTS = savedSkillRoots;
+    if (savedOfficePython === undefined) delete process.env.JUSCITE_OFFICE_PYTHON; else process.env.JUSCITE_OFFICE_PYTHON = savedOfficePython;
+    if (rig) await rig.close();
+  }
+});

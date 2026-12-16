@@ -1479,8 +1479,59 @@ export async function documentSkillExecute(args, exec, pdfTools) {
 // 工具注册面（EXACT-NAME；描述/schema 与原 runtime 定义逐字段同形）
 // ---------------------------------------------------------------------------
 
-/** 三工具挂载（docs apply 调用一次）。 */
-export function registerDocTools(ctx,pdfTools) {
+/** 三工具挂载（docs apply 调用一次）。P02-W08 起 docSummaries 可选注入文档摘要宿主面。 */
+export function registerDocTools(ctx,pdfTools,docSummaries) {
+  // ── P02-W08 A0389：文书摘要三动作（候选生成/采纳/恢复；expectedSummaryRevision CAS）──
+  // 候选内容来自 Pi 现 turn（模型把摘要文本作为 content 传入）；采纳/恢复按宿主面
+  // 追加版本；摘要不替代原件或已核事实，无法支撑的法律推断须标待核。
+  const summaryFace = docSummaries ?? {}
+  ctx.tools.register(defineTool({
+    name: 'document_summary',
+    description:
+      'Manage versioned AI summaries for one document. action=draft stores the summary text you produced this turn as a candidate (pass expectedSummaryRevision from the latest summary; identical content does not create a new version). action=adopt records the lawyer accepting a candidate summary by summaryId. action=restore appends a new version copying a historical summary by summaryId; the original document bytes are never modified. A summary must cite source page/paragraph anchors and never replaces the original document or verified facts; unsupported legal inferences must be marked 待核.',
+    parameters: {
+      action: { type: 'string', required: true, description: 'draft=存候选；adopt=律师采纳候选；restore=恢复历史版本.', enum: ['draft', 'adopt', 'restore'] },
+      documentId: { type: 'string', required: true, description: '目标文书 id.' },
+      content: { type: 'string', description: 'draft 必填：完整摘要文本（引用原文页段；无法支撑的法律推断标待核）。' },
+      context: { type: 'string', description: '来源页段/引用锚说明（如「第2页第3段」。不存在来源页段不能显示已核事实）。' },
+      summaryId: { type: 'string', description: 'adopt/restore 必填：目标摘要版本 id（先经 draft 返回列表或 /documents/summaries 读取）。' },
+      expectedSummaryRevision: { type: 'integer', description: 'CAS：当前最新摘要版本号；不一致则摘要过时具名失败。' },
+    },
+    policy: 'auto',
+    execute: async args => {
+      if (typeof summaryFace.saveSummary !== 'function') {
+        return { output: { status: 'error', error: '文档摘要宿主面未接线（docSummaries 缺失）' }, isError: true }
+      }
+      try {
+        if (args.action === 'draft') {
+          if (typeof args.content !== 'string' || args.content.trim() === '') throw new Error('draft 需要完整摘要文本（content）')
+          const result = summaryFace.saveSummary({
+            documentId: args.documentId, content: args.content, context: args.context,
+            author: 'pi-turn-candidate', origin: 'candidate', expectedSummaryRevision: args.expectedSummaryRevision,
+          })
+          return { output: { status: 'ok', action: 'draft', unchanged: result.unchanged, summary: result.summary, stale: result.stale, documentRevision: result.documentRevision } }
+        }
+        if (args.action === 'adopt') {
+          const result = summaryFace.adoptSummary({
+            documentId: args.documentId, summaryId: args.summaryId,
+            author: '律师采纳（Pi 工具）', expectedSummaryRevision: args.expectedSummaryRevision,
+          })
+          return { output: { status: 'ok', action: 'adopt', unchanged: result.unchanged, summary: result.summary, adoptedFrom: result.adoptedFrom, stale: result.stale } }
+        }
+        if (args.action === 'restore') {
+          const result = summaryFace.restoreSummary({
+            documentId: args.documentId, summaryId: args.summaryId,
+            author: '律师恢复（Pi 工具）', expectedSummaryRevision: args.expectedSummaryRevision,
+          })
+          return { output: { status: 'ok', action: 'restore', unchanged: result.unchanged, summary: result.summary, restoredFrom: result.restoredFrom, stale: result.stale } }
+        }
+        return { output: { status: 'error', error: `未知 action: ${args.action}` }, isError: true }
+      } catch (error) {
+        return { output: { status: 'error', error: error instanceof Error ? error.message : String(error), code: error?.code ?? 'document_summary_failed' }, isError: true }
+      }
+    },
+    presentCall: () => ({ card: 'generic', title: '文书摘要', kind: 'write' }),
+  }))
   ctx.tools.register(defineTool({
     name:'pdf_compress', policy:'on-request',
     description:'压缩当前线程工作区的单份 PDF。只在节省至少 5% 时创建独立副本，不改原件。',
