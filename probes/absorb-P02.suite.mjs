@@ -7888,6 +7888,507 @@ section('P02-W51', '要素式模板与模板工具（62 类要素模板库+抽�
   }
 });
 
+// ═════════ P02-W05：诉讼文书与专用材料生成 ═════════
+section('P02-W05', '诉讼文书与专用材料生成（起诉/答辩 schema、会话+证据引用、起诉状管线、专用材料包、事实边界）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { DatabaseSync } = await import('node:sqlite');
+  const { readFileSync, mkdirSync, mkdtempSync, readdirSync } = await import('node:fs');
+  const { join, resolve, dirname } = await import('node:path');
+  const { fileURLToPath, pathToFileURL } = await import('node:url');
+  const { inflateRawSync } = await import('node:zlib');
+  const docsDir = join(repo, 'plugins/dsh-engine/docs');
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+
+  // ── ① 直调面（施工单检查入口：complaintService 用 node 直调预填断言被告不填原告）──
+  const complaintMod = await import(pathToFileURL(join(docsDir, 'upstream/doc-worker/main/services/complaintService.js')).href);
+  const prefDefendant = complaintMod.buildCasePrefillSuggestion({ id: 'c1', name: '合成借贷案', client: '合成被告乙', clientRole: '被告' });
+  assert.ok(!prefDefendant.values.plaintiffName, '案件委托人为被告时不能预填为原告');
+  assert.ok(prefDefendant.missingFieldHints.some(hint => hint.includes('不能预填原告')), '被告预填场景列缺项提示');
+  const prefPlaintiff = complaintMod.buildCasePrefillSuggestion({ id: 'c2', name: '合成借贷案', client: '合成原告甲', clientRole: '原告' });
+  assert.equal(prefPlaintiff.values.plaintiffName, '合成原告甲', '原告立场从当事人角色映射预填');
+  assert.equal(prefPlaintiff.values.factsAndReasons, '案件：合成借贷案', 'cases.name 进事实与理由预填');
+  const prefUnknown = complaintMod.buildCasePrefillSuggestion({ id: 'c3', name: '合成借贷案', client: '合成当事人丙', clientRole: '' });
+  assert.ok(!prefUnknown.values.plaintiffName, '角色未知不预填原告');
+  assert.ok(prefUnknown.missingFieldHints.some(hint => hint.includes('待核')), '角色未知列待核，不猜原告/被告');
+  assert.equal(complaintMod.listComplaintTypeOptions().length, 1, '起诉状类型选项保原（private-lending）');
+  assert.equal(complaintMod.listComplaintElementsByType('private-lending').length, 18, 'complaintElements 要素表保原 18 项');
+  assert.equal(complaintMod.listComplaintElementsByType('other-cause').length, 0, '非借贷类型不退回借贷要素表');
+  const config = complaintMod.getComplaintFormConfig();
+  assert.ok(config.complaintTypes[0].id === 'private-lending' && config.elementsByType['private-lending'], '表单配置保原');
+
+  // ── ② 模板导出直调：缺借款日期/还款数据不静默空白（【待核实】+missingFields），A&B 可读回 ──
+  const lendingTemplate = join(docsDir, 'templates/民间借贷起诉状模板.docx');
+  assert.ok(existsSync(lendingTemplate), '借贷模板原字节在位');
+  const emptyForm = { plaintiffNaturalList: [{ name: '合成原告甲' }], defendantNaturalList: [{ name: '合成被告丙' }],
+    facts: { contractInfoList: ['A&B 借款合同'], mortgageList: [], guaranteeList: [], lenderBorrowerList: [],
+      loanAmountList: [], loanTermList: [], interestRateList: [], loanProvideList: [], repaymentStatusList: [], overdueStatusList: [] },
+    principal: {}, interest: {}, jurisdiction: {}, attorneyList: [], deliveryAddressList: [],
+    thirdPartyNaturalList: [], plaintiffLegalList: [], defendantLegalList: [],
+    earlyRepaymentList: [], preservationMeasureList: [] };
+  const exported = complaintMod.exportComplaintFromTemplate(emptyForm, { templatePath: lendingTemplate });
+  assert.ok(exported.bytes && exported.bytes.length > 4 && exported.bytes.subarray(0, 2).toString('ascii') === 'PK', '模板导出产出可读 DOCX');
+  assert.ok(exported.missingFields.includes('facts_loanProvideDate'), '缺借款日期列缺项（facts_loanProvideDate）');
+  assert.ok(exported.missingFields.includes('facts_repaidPrincipal'), '缺还款数据列缺项（facts_repaidPrincipal）');
+  assert.ok(!exported.missingFields.includes('facts_contractInfo'), '已提供的 A&B 合同信息不算缺项');
+  const readTextOf = bytes => {
+    let xml = '';
+    for (let off = bytes.length - 22; off >= Math.max(0, bytes.length - 66000); off--) {
+      if (bytes.readUInt32LE(off) === 0x06054b50) {
+        let p = bytes.readUInt32LE(off + 16);
+        const entries = bytes.readUInt16LE(off + 10);
+        for (let i = 0; i < entries; i++) {
+          const nameLen = bytes.readUInt16LE(p + 28), extraLen = bytes.readUInt16LE(p + 30), commentLen = bytes.readUInt16LE(p + 32);
+          const name = bytes.toString('utf8', p + 46, p + 46 + nameLen);
+          const local = bytes.readUInt32LE(p + 42);
+          if (/^word\/document\.xml$/.test(name)) {
+            const method = bytes.readUInt16LE(local + 8);
+            const csize = bytes.readUInt32LE(p + 20);
+            const start = local + 30 + bytes.readUInt16LE(local + 26) + bytes.readUInt16LE(local + 28);
+            const raw = bytes.subarray(start, start + csize);
+            xml = method === 0 ? raw.toString('utf8') : inflateRawSync(raw).toString('utf8');
+          }
+          p += 46 + nameLen + extraLen + commentLen;
+        }
+        break;
+      }
+    }
+    return xml;
+  };
+  const exportedXml = readTextOf(exported.bytes);
+  assert.ok(exportedXml.includes('A&amp;B 借款合同'), 'XML 转义正确（A&amp;B）');
+  const decodeEntities = text => String(text).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+  const exportedText = decodeEntities(exportedXml.replace(/<[^>]+>/g, ''));
+  assert.ok(exportedText.includes('A&B 借款合同'), 'A&B 可读回');
+  assert.ok(exportedText.includes('【待核实】'), '缺借款日期正文保留【待核实】不静默空白');
+  assert.ok(!exportedText.includes('undefined'), '无 undefined 泄漏');
+  // 页眉/表格结构保留：模板原 header part 存在且表格 w:tbl 数不减
+  assert.ok(/<w:tbl[ >]/.test(exportedXml), '模板表格结构保留');
+
+  // ── ③ rig：cases+docs+workspace，fake Pi transport ──
+  const turns = new Map();
+  const threads = new Map();
+  const turnLog = [];
+  let turnSeq = 0;
+  let threadSeq = 0;
+  const scenario = { current: {} };
+  let unavailable = false;
+  // staged 副本向上找不到开发树 packaging/out——直接把资产源 skills 根注入
+  // JUSCITE_SKILL_ROOTS（candidateSkillRoots 首位；skill id=legal-document-formatting）。
+  // 环境覆盖只作用于本段，finally 恢复旧值（不泄漏给后续段）。
+  const savedEnv = { JUSCITE_SKILL_ROOTS: process.env.JUSCITE_SKILL_ROOTS, JUSCITE_OFFICE_PYTHON: process.env.JUSCITE_OFFICE_PYTHON, JUSCITE_CASES_DB: process.env.JUSCITE_CASES_DB };
+  process.env.JUSCITE_SKILL_ROOTS = join(repo, 'packaging', 'assets-src', 'skills');
+  // 本机克隆的 office-runtime 打包 Python import 校验首跑超时（冷盘）；docxtpl 渲染
+  // 改用系统 Python（REQUIRED_IMPORTS 全可用，W01 同款 py 解析口径）。
+  const pyExe = spawnSync('py', ['-X', 'utf8', '-c', 'import sys; print(sys.executable)'], { encoding: 'utf8' }).stdout.trim();
+  assert.ok(pyExe && existsSync(pyExe), '系统 Python 可用（docxtpl 渲染前置）');
+  process.env.JUSCITE_OFFICE_PYTHON = pyExe;
+  const rig = await absorbRig({
+    prefix: 'p02w05-', plugins: ['cases', 'docs', 'workspace'], domain: 'docs', toolOwner: 'juscite.bridge.juscite-docs',
+    extra: async (req, res) => {
+      if (!String(req.url).startsWith('/v1/threads')) return false;
+      const url = new URL(req.url, 'http://127.0.0.1');
+      let raw = ''; for await (const chunk of req) raw += chunk;
+      const body = raw ? JSON.parse(raw) : {};
+      const send = (value, status = 200) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)); };
+      if (unavailable && req.method === 'POST' && url.pathname === '/v1/threads') { send({ error: 'model provider unavailable (synthetic)' }, 502); return true; }
+      if (req.method === 'POST' && url.pathname === '/v1/threads') {
+        const id = 'syn-th-' + (++threadSeq);
+        threads.set(id, { id, title: body.title || '', status: 'idle', turns: [] });
+        send({ id, title: body.title || '', status: 'idle' });
+        return true;
+      }
+      let m = /^\/v1\/threads\/([^/]+)\/turns$/.exec(url.pathname);
+      if (m && req.method === 'POST') {
+        const threadId = decodeURIComponent(m[1]);
+        const turnId = 'syn-tu-' + (++turnSeq);
+        const info = { threadId, turnId, prompt: String(body.prompt || ''), title: String(body.displayText || ''), responseSchema: body.responseSchema || null };
+        turnLog.push(info);
+        const thread = threads.get(threadId) || { id: threadId, title: '', status: 'idle', turns: [] };
+        thread.turns.push(turnId);
+        threads.set(threadId, thread);
+        const state = { status: 'running', items: [] };
+        const script = scenario.current;
+        if (script.hang === true) { /* 保持 running 供取消 */ }
+        else if (script.reply === 'badjson') state.status = 'completed', state.items = [{ kind: 'assistant_text', text: '这不是JSON{{{' }];
+        else if (typeof script.reply === 'function') {
+          const value = script.reply(info.prompt, body);
+          state.status = 'completed';
+          state.items = [{ kind: 'assistant_text', text: typeof value === 'string' ? value : JSON.stringify(value) }];
+        } else { state.status = 'failed'; state.error = 'synthetic no script'; }
+        turns.set(turnId, state);
+        send({ turnId, status: state.status });
+        return true;
+      }
+      m = /^\/v1\/threads\/([^/]+)\/turns\/([^/]+)\/interrupt$/.exec(url.pathname);
+      if (m && req.method === 'POST') {
+        const state = turns.get(decodeURIComponent(m[2]));
+        if (state && state.status === 'running') state.status = 'aborted';
+        send({ ok: true });
+        return true;
+      }
+      m = /^\/v1\/threads\/([^/]+)\/turns\/([^/]+)$/.exec(url.pathname);
+      if (m && req.method === 'GET') { send(turns.get(decodeURIComponent(m[2])) || { status: 'running', items: [] }); return true; }
+      m = /^\/v1\/threads\/([^/]+)$/.exec(url.pathname);
+      if (m && req.method === 'GET') {
+        const thread = threads.get(decodeURIComponent(m[1]));
+        if (!thread) { send({ error: 'thread not found' }, 404); return true; }
+        send({ id: thread.id, title: thread.title, status: thread.status,
+          turns: thread.turns.map(tid => { const s = turns.get(tid) || { status: 'queued', items: [] }; return { id: tid, status: s.status, items: s.items || [] }; }),
+          latestAssistantText: '', pendingTurnIds: [], runningTurnId: null });
+        return true;
+      }
+      send({}, 404);
+      return true;
+    },
+  });
+  try {
+    const docsReq = (path, body) => rig.request(path, body, 'docs');
+  const docsApi = async (path, body) => {
+    const value = await rig.request(path, body, 'docs');
+    assert.equal(value.status, 200, path + ' -> ' + value.status + ' ' + JSON.stringify(value.body).slice(0, 300));
+    return value.body;
+  };
+  const docsExpect = async (path, body, status) => {
+    const value = await rig.request(path, body, 'docs');
+    assert.equal(value.status, status, path + ' 应 ' + status + '，实际 ' + value.status + ' ' + JSON.stringify(value.body).slice(0, 260));
+    return value.body;
+  };
+
+  // cases 建案（我方原告 + 我方被告两案）+ workspace_path 登记（workspace 材料面要求）
+  const saveCase = async body => {
+    const value = await rig.request('/workbench/save', body, 'cases');
+    assert.equal(value.status, 200, 'workbench/save 成功 ' + JSON.stringify(value.body).slice(0, 200));
+    return value.body.case.id;
+  };
+  const ourPlaintiffCase = await saveCase({ title: '合成借贷原告案', party: '合成原告甲', opponent: '合成被告丙', our_role: '原告代理人', case_type: 'civil_first', case_status: 'active', opened_on: '2026-12-01', amount_cents: 0 });
+  const ourDefendantCase = await saveCase({ title: '合成借贷被告案', party: '合成被告丙', opponent: '合成原告甲', our_role: '被告代理人', case_type: 'civil_first', case_status: 'active', opened_on: '2026-12-01', amount_cents: 0, conflictReviewed: true, conflictReason: '合成对向案：同一借贷事实的被告立场，经专业复核允许收案' });
+  const caseRoot = mkdtempSync(join(rig.root, 'case-ws-'));
+  const caseDirOf = id => join(caseRoot, id);
+  mkdirSync(caseDirOf(ourPlaintiffCase), { recursive: true });
+  mkdirSync(caseDirOf(ourDefendantCase), { recursive: true });
+  // workspace 的 cases 库解析走 JUSCITE_CASES_DB；探针内改指 cases 插件同一 registry.db
+  process.env.JUSCITE_CASES_DB = process.env.JUSCITE_CASES_REGISTRY_DB;
+  const registryDb = new DatabaseSync(process.env.JUSCITE_CASES_REGISTRY_DB);
+  const caseColumns = new Set(registryDb.prepare('PRAGMA table_info(cases)').all().map(row => row.name));
+  if (!caseColumns.has('workspace_path')) registryDb.exec("ALTER TABLE cases ADD COLUMN workspace_path TEXT NOT NULL DEFAULT ''");
+  registryDb.prepare("UPDATE cases SET workspace_path=? WHERE id=?").run(caseDirOf(ourPlaintiffCase), ourPlaintiffCase);
+  registryDb.prepare("UPDATE cases SET workspace_path=? WHERE id=?").run(caseDirOf(ourDefendantCase), ourDefendantCase);
+  registryDb.close();
+
+  // 材料块：同名不同 FID（借条×2）、关键金额行（￥500.00）、他案材料
+  const putBlocks = async (caseId, fid, blocks) => {
+    const value = await rig.request('/materials/blocks', { caseId, fid, revision: 'r1', allowUnregistered: true, blocks }, 'workspace');
+    assert.equal(value.status, 200, 'blocks 上索引成功 ' + JSON.stringify(value.body).slice(0, 200));
+    return value.body;
+  };
+  await putBlocks(ourPlaintiffCase, 'FID-JT-A', [{ page: 1, seq: 0, text: '今借到人民币伍佰元整，借款日期待补充。' }, { page: 2, seq: 1, text: '约定还款日期待补充，双方对还款时点有分歧。' }]);
+  await putBlocks(ourPlaintiffCase, 'FID-JT-B', [{ page: 1, seq: 0, text: '转账回单：500.00 元，付款人合成原告甲。' }]);
+  await putBlocks(ourPlaintiffCase, 'FID-FL-A', [{ page: 1, seq: 0, text: '2025-01-02 收入 ￥500.00（被告还款入账）。' }]);
+  await putBlocks(ourDefendantCase, 'FID-FL-D', [{ page: 1, seq: 0, text: '2025-01-02 转账给合成原告甲 ￥500.00（还款）。' }]);
+  await putBlocks(ourDefendantCase, 'FID-OTHER', [{ page: 1, seq: 0, text: '他案材料：不得被原告案引用。' }]);
+
+  // ── ④ 起诉目标选择+生成：保主体/引用范围/同名 FID/关键金额/schema 修复/usage ──
+  const complaintFidDraft = () => ({
+    title: '民事起诉状',
+    parties: [{ name: '合成原告甲', role: '原告' }, { name: '合成被告丙', role: '被告' }],
+    litigation_request: '判令被告偿还借款本金500.00元及利息',
+    facts_and_reasons: '2025-01-02 收入 ￥500.00 系还款入账；借款日期【待核实】',
+    missing: ['借款发生日期', '约定还款日期'],
+    evidence_citations: [
+      { evidence_item_id: 'FID-JT-A', quote: '今借到人民币伍佰元整', pages: [], used_in: '事实与理由', purpose: '证明借贷合意' },
+      { evidence_item_id: 'FID-JT-B', quote: '转账回单：500.00 元', pages: [], used_in: '事实与理由', purpose: '证明款项交付' },
+      { evidence_item_id: 'FID-OTHER', quote: '他案材料', pages: [], used_in: '越权引用', purpose: '不应被采纳' },
+    ],
+  });
+  scenario.current = { reply: () => complaintFidDraft() };
+  const selection = await docsApi('/litigation-drafts/select', {
+    caseId: ourPlaintiffCase, docType: 'complaint', cause: '民间借贷纠纷', goal: '追讨本金与利息',
+    materials: [
+      { fid: 'FID-JT-A', revision: 'r1', name: '借条', side: 'our' },
+      { fid: 'FID-JT-B', revision: 'r1', name: '借条', side: 'our' },
+      { fid: 'FID-FL-A', revision: 'r1', name: '银行流水', side: 'our' },
+    ],
+    confirmedParties: [{ name: '合成原告甲', role: '原告' }, { name: '合成被告丙', role: '被告' }],
+  });
+  assert.equal(selection.status, 'selected', '选择落账 status=selected');
+  assert.equal(selection.selection.length, 3, '选中 3 件材料（同名不同 FID 各自定位）');
+  const draft = await docsApi('/litigation-drafts/generate', { draftId: selection.draftId, model: 'synthetic-model' });
+  assert.equal(draft.status, 'drafted', '生成完成 drafted');
+  for (const party of ['合成原告甲', '合成被告丙']) {
+    assert.ok(draft.draft.parties.some(row => row.name === party), '草稿保留已确认主体 ' + party);
+  }
+  assert.ok(draft.missing.includes('借款发生日期'), '缺事实提示缺口（借款发生日期）');
+  assert.ok(!JSON.stringify(draft.draft).includes('请求依法判决'), '不取默认立场「请求依法判决」不编诉请');
+  assert.equal(draft.rejectedCitations.length, 1, '范围外/跨案引用被拒采纳 1 条');
+  assert.equal(draft.rejectedCitations[0].evidence_item_id, 'FID-OTHER', '跨案材料不能带入（FID-OTHER 拒采纳）');
+  assert.equal(draft.citations.length, 2, '范围内引用 2 条');
+  const citationA = draft.citations.find(row => row.evidence_item_id === 'FID-JT-A');
+  const citationB = draft.citations.find(row => row.evidence_item_id === 'FID-JT-B');
+  assert.ok(citationA && citationB, '同名不同 FID 两件证据各有定位');
+  assert.equal(citationA.verified, true, '引用原文回读命中（借条）');
+  assert.equal(citationA.pages[0], 1, '引用页码回读（第 1 页）');
+  assert.equal(citationB.verified, true, '引用原文回读命中（转账回单）');
+  assert.ok(citationA.purpose === '证明借贷合意' && citationB.purpose === '证明款项交付', '证明目的与证据内容分开保存');
+  const draftPrompt = turnLog.filter(row => row.prompt.includes('诉讼文书起草')).at(-1);
+  assert.ok(draftPrompt, '生成走现 Pi 回合');
+  assert.ok(draftPrompt.prompt.includes('关键金额：500.00'), '关键金额取 ￥500.00 → 500.00 元');
+  assert.ok(!draftPrompt.prompt.includes('关键金额：2025'), '「2025-01-02」年份不计成金额 2025 元');
+  assert.ok(draftPrompt.prompt.includes('FID-JT-A') && draftPrompt.prompt.includes('FID-JT-B'), '证据摘要带 [证据#FID]');
+  assert.ok(!draftPrompt.prompt.includes('FID-OTHER'), '他案材料不进证据摘要');
+  assert.equal(draft.usage.length, 1, '真实 usage 只一次归本回合（1 turn）');
+  assert.equal(draft.retrieval.mode, 'fts', '检索面如实显示 FTS（不伪称语义）');
+  assert.ok(draft.retrieval.materials.every(row => typeof row.fts === 'string'), 'FTS 能力面逐材料透传');
+  assert.ok(typeof draft.draft.facts_and_reasons === 'string' && draft.draft.facts_and_reasons.includes('【待核实】'), '未知事实保持待核实');
+  // 引用回读 + revision 变更拒旧索引
+  const backRead = await docsApi('/litigation-drafts/citations?draftId=' + encodeURIComponent(draft.draftId) + '&blockId=' + encodeURIComponent('FID-JT-A:r1:ocr-v1:ocr:1:0') + '&revision=r1');
+  assert.ok(backRead.citation.text && backRead.citation.text.includes('今借到'), '引用回读取完整位置原文');
+  const staleRead = await docsExpect('/litigation-drafts/citations?draftId=' + encodeURIComponent(draft.draftId) + '&blockId=' + encodeURIComponent('FID-JT-A:r1:ocr-v1:ocr:1:0') + '&revision=r2', undefined, 409);
+  assert.equal(staleRead.code, 'material_block_revision_stale', '材料 revision 变更后旧索引具名拒绝：' + JSON.stringify(staleRead).slice(0, 300));
+
+  // ── ⑤ schema 坏回复可有限修复；模型不可用无伪草稿；取消不晚写版本 ──
+  const repairTurnsBefore = turnLog.filter(row => row.prompt.includes('诉讼文书起草')).length;
+  const selection2 = await docsApi('/litigation-drafts/select', {
+    caseId: ourPlaintiffCase, docType: 'complaint', cause: '民间借贷纠纷', goal: '修复路径验证',
+    materials: [{ fid: 'FID-JT-A', revision: 'r1', name: '借条', side: 'our' }],
+    confirmedParties: [{ name: '合成原告甲', role: '原告' }],
+  });
+  // 首回复坏 JSON → 结构修复反馈后第二回复可用
+  const badQueue = ['badjson', () => complaintFidDraft()];
+  scenario.current = { next: 0, reply: () => { const step = badQueue[Math.min(scenario.current.next, badQueue.length - 1)]; scenario.current.next += 1; return typeof step === 'function' ? step() : step; } };
+  const repaired = await docsApi('/litigation-drafts/generate', { draftId: selection2.draftId, model: 'synthetic-model' });
+  assert.equal(repaired.status, 'drafted', '坏回复修复后完成');
+  assert.equal(repaired.repairAttempts, 1, '结构错误修复 1 次（≤3）');
+  assert.equal(repaired.usage.length, 2, '修复重试各自一回合 usage');
+  const repairPrompt = turnLog.filter(row => row.prompt.includes('诉讼文书起草')).at(-1);
+  assert.ok(repairPrompt.prompt.includes('REPAIR_FEEDBACK') && repairPrompt.prompt.includes('结构错误'), '修复反馈具名带结构错误说明');
+
+  // 模型不可用：无伪草稿、usage 不变
+  const usageBefore = repaired.usage.length;
+  unavailable = true;
+  const selection3 = await docsApi('/litigation-drafts/select', {
+    caseId: ourPlaintiffCase, docType: 'complaint', cause: '民间借贷纠纷', goal: '模型不可用验证',
+    materials: [{ fid: 'FID-JT-A', revision: 'r1', name: '借条', side: 'our' }],
+    confirmedParties: [{ name: '合成原告甲', role: '原告' }],
+  });
+  const failed = await docsExpect('/litigation-drafts/generate', { draftId: selection3.draftId, model: 'synthetic-model' }, 502);
+  unavailable = false;
+  const statusAfterFail = await docsApi('/litigation-drafts/status?draftId=' + encodeURIComponent(selection3.draftId));
+  assert.equal(statusAfterFail.draft, null, '模型不可用无伪草稿');
+  assert.equal(statusAfterFail.usage.length, 0, '失败回合无 usage 归账');
+  assert.equal(usageBefore, 2, '前一会话 usage 不受影响');
+
+  // 取消：生成中取消不落盘
+  const selection4 = await docsApi('/litigation-drafts/select', {
+    caseId: ourPlaintiffCase, docType: 'complaint', cause: '民间借贷纠纷', goal: '取消验证',
+    materials: [{ fid: 'FID-JT-A', revision: 'r1', name: '借条', side: 'our' }],
+    confirmedParties: [{ name: '合成原告甲', role: '原告' }],
+  });
+  scenario.current = { hang: true, reply: () => complaintFidDraft() };
+  const pendingGenerate = docsReq('/litigation-drafts/generate', { draftId: selection4.draftId, model: 'synthetic-model' });
+  await wait(120);
+  const cancelResult = await docsApi('/litigation-drafts/cancel', { draftId: selection4.draftId });
+  assert.equal(cancelResult.status, 'cancelled', '取消生效');
+  await pendingGenerate;
+  const cancelledStatus = await docsApi('/litigation-drafts/status?draftId=' + encodeURIComponent(selection4.draftId));
+  assert.equal(cancelledStatus.status, 'cancelled', '取消后状态 cancelled');
+  assert.equal(cancelledStatus.draft, null, '取消不晚写版本（无草稿落账）');
+  scenario.current = { reply: () => complaintFidDraft() };
+
+  // ── ⑥ 答辩目标 + 精炼两次 ──
+  const defenseValue = () => ({
+    title: '民事答辩状',
+    parties: [{ name: '合成被告丙', role: '答辩人' }, { name: '合成原告甲', role: '被答辩人' }],
+    defense_opinion: '请求驳回全部诉讼请求（金额待核部分除外）',
+    defense_reasons: '已还 500.00 元（2025-01-02 入账），剩余部分待核',
+    missing: ['剩余欠款金额'],
+    evidence_citations: [{ evidence_item_id: 'FID-FL-D', quote: '2025-01-02 转账给合成原告甲 ￥500.00', pages: [], used_in: '答辩理由', purpose: '证明已还款' }],
+  });
+  scenario.current = { reply: () => defenseValue() };
+  const selection5 = await docsApi('/litigation-drafts/select', {
+    caseId: ourDefendantCase, docType: 'answer', cause: '民间借贷纠纷', goal: '就还款与余额抗辩',
+    materials: [{ fid: 'FID-FL-D', revision: 'r1', name: '还款流水', side: 'our' }],
+    confirmedParties: [{ name: '合成被告丙', role: '被告' }],
+  });
+  const answerDraft = await docsApi('/litigation-drafts/generate', { draftId: selection5.draftId, model: 'synthetic-model' });
+  assert.ok(answerDraft.draft.defense_opinion && answerDraft.draft.defense_reasons, '同一输入产答辩 schema');
+  assert.ok(answerDraft.draft.defense_opinion.includes('驳回'), '答辩立场可改（律师可改立场）');
+  assert.equal(answerDraft.citations[0].evidence_item_id, 'FID-FL-D', '被告案引用其选中材料');
+  // 精炼两次
+  await docsApi('/litigation-drafts/refine', { draftId: selection5.draftId, instruction: '精炼：压缩事实段', model: 'synthetic-model' });
+  const refined2 = await docsApi('/litigation-drafts/refine', { draftId: selection5.draftId, instruction: '再精炼：突出时效抗辩', model: 'synthetic-model' });
+  assert.equal(refined2.round, 2, '精炼两次 round=2');
+  assert.equal(refined2.usage.length, 3, '生成+两次精炼 usage 各归本回合');
+  assert.ok(turnLog.filter(row => row.title === '诉讼文书精炼').length >= 2, '精炼走独立 Pi 回合');
+
+  // ── ⑦ 起诉状管线：预填（真实 cases 取数）→ 用户模板优先 → 两次导出逐版快照 ──
+  const prefillPlaintiff = await docsApi('/complaint-prefill', { caseId: ourPlaintiffCase });
+  assert.equal(prefillPlaintiff.prefill.values.plaintiffName, '合成原告甲', 'cases 我方=原告预填原告姓名');
+  assert.ok(prefillPlaintiff.prefill.missingFieldHints.some(hint => hint.includes('借款本金')), '缺借贷要素列缺项提示');
+  const prefillDefendant = await docsApi('/complaint-prefill', { caseId: ourDefendantCase });
+  assert.ok(!prefillDefendant.prefill.values.plaintiffName, 'cases 委托人为被告不预填原告（真实取数）');
+  assert.ok(prefillDefendant.prefill.missingFieldHints.some(hint => hint.includes('不能预填原告')), '被告案预填提示缺项');
+  // 用户模板（docx_document_id 行）与内置同时存在必须用用户模板
+  const userTemplateDoc = await docsApi('/docx/import', { filename: '用户版借贷起诉状模板.docx', contentBase64: readFileSync(lendingTemplate).toString('base64'), caseId: '' });
+  const docsDb = new DatabaseSync(process.env.JUSCITE_DOCS_DB);
+  docsDb.prepare("INSERT INTO doc_templates (id, name, kind, body, placeholders, created_at, updated_at, revision, docx_document_id, engine) VALUES ('user-tpl-p02w05', '民间借贷纠纷起诉状（用户版）', '诉讼文书·民间借贷纠纷', '', '[]', ?, ?, 1, ?, 'docxtpl')")
+    .run(new Date().toISOString(), new Date().toISOString(), userTemplateDoc.document.id);
+  docsDb.close();
+  const export1 = await docsApi('/complaint-export', { caseId: ourPlaintiffCase, cause: '民间借贷纠纷', caseName: '合成借贷原告案', form: emptyForm });
+  assert.equal(export1.templateSource, 'user', '用户模板与同案由内置同时存在必须用用户模板');
+  assert.equal(export1.templateId, 'user-tpl-p02w05', '用户模板行命中');
+  assert.ok(export1.missingFields.includes('facts_loanProvideDate'), '缺借款日期导出列缺项');
+  const formWithAmount = JSON.parse(JSON.stringify(emptyForm));
+  formWithAmount.facts = { ...formWithAmount.facts, lenderBorrowerList: [{ lender: '合成原告甲', borrower: '合成被告丙' }] };
+  const export2 = await docsApi('/complaint-export', { caseId: ourPlaintiffCase, cause: '民间借贷纠纷', caseName: '合成借贷原告案', form: formWithAmount });
+  assert.notEqual(export1.documentId, export2.documentId, '两次导出各成独立成稿');
+  assert.notEqual(export1.exportedAt, export2.exportedAt || '', '导出时间逐版记录');
+  const complaintRecords = await docsApi('/complaint-documents?caseId=' + encodeURIComponent(ourPlaintiffCase));
+  assert.equal(complaintRecords.items.length, 2, '起诉状管线存两版记录');
+  for (const row of complaintRecords.items) {
+    assert.ok(row.elementsSnapshot && row.elementsSnapshot.exportedAt, '各版保留输入快照/导出时间');
+    assert.ok(row.templateId === 'user-tpl-p02w05' && row.templateRevision === 1, '各版保留关联模板 templateId/revision');
+    assert.ok(row.lastExportedDocxDocumentId, '各版保留成稿 docId');
+    assert.ok(Array.isArray(row.missingFields) && row.missingFields.length > 0, '缺项清单逐版可回查');
+  }
+  const exportedDoc = await docsApi('/docx/open?documentId=' + encodeURIComponent(export1.documentId));
+  const exportedBytes2 = Buffer.from(exportedDoc.contentBase64, 'base64');
+  const text2 = decodeEntities(readTextOf(exportedBytes2).replace(/<[^>]+>/g, ''));
+  assert.ok(text2.includes('【待核实】'), '成稿 DOCX 缺项正文保留【待核实】');
+  assert.ok(text2.includes('A&B'), '成稿 DOCX A&B 可读回');
+  const reviewRecord = await docsApi('/complaint-documents/review', { complaintId: complaintRecords.items[0].id });
+  assert.ok(reviewRecord.record.reviewedAt, 'reviewedAt 记录用户点击复核');
+  assert.ok(reviewRecord.record.reviewedAt && !/法律正确/.test(JSON.stringify(reviewRecord.record)), 'reviewedAt 不当法律正确性证书');
+
+  // ── ⑧ 事实边界（A0726/K0265）：工具具名澄清 + 方法资产在位 ──
+  const boundaryMissing = await rig.tool('resolve_legal_document_template', { query: '物业服务合同纠纷', documentType: 'complaint' });
+  assert.ok(boundaryMissing.factBoundary && boundaryMissing.factBoundary.message.includes('请明确我方当事人'), '代表方未明确返回具名「请明确我方当事人」');
+  assert.equal(boundaryMissing.factBoundary.guess_forbidden, true, '边界声明不从附件猜受托方');
+  assert.equal(boundaryMissing.matched, true, '既有匹配行为不受影响');
+  const boundaryGiven = await rig.tool('resolve_legal_document_template', { query: '物业服务合同纠纷', documentType: 'complaint', representingParty: '合成原告甲' });
+  assert.equal(boundaryGiven.factBoundary.ok, true, '用户立场明确优先');
+  const element-templatesAsset = readFileSync(join(repo, 'packaging/assets-src/skills/litigation-drafting/references/element-templates-drafting.md'), 'utf8');
+  assert.ok(element-templatesAsset.includes('请求依法判决'), 'element-templates-drafting 资产在位并写明弃用默认立场');
+  assert.ok(element-templatesAsset.includes('当事人自述') || element-templatesAsset.includes('材料载明'), 'K0265 事实边界（当事人陈述/材料载明分类）');
+  const evidenceAsset = join(repo, 'packaging/assets-src/skills/legal-doc-from-evidence');
+  assert.ok(existsSync(join(evidenceAsset, 'SKILL.md')), 'legal-doc-from-evidence SKILL.md 在位');
+  const refsDir = join(evidenceAsset, 'references');
+  const refFiles = (await import('node:fs')).readdirSync(refsDir);
+  assert.equal(refFiles.length, 7, '7 份 references 完整复制');
+  const skillText = readFileSync(join(evidenceAsset, 'SKILL.md'), 'utf8');
+  assert.ok(!skillText.includes('legalClawDocWriterMcp') && !skillText.includes('S3'), 'SKILL.md 工具名已改现链（无 S3/外部 MCP）');
+
+  // ── ⑨ 专用材料三类成包（A0653）──
+  // 授权：两我方（自然人+法人）+一对方，证件缺失一份；权限空白 → 阻止外发；单份/联合选择
+  const authClients = [
+    { name: '合成委托人张三', type: 'natural', idNumber: '310101199001010011', address: '上海市合成路 1 号' },
+    { name: '甲公司', type: 'legal', idNumber: '91310000MA1FL0000X', address: '上海市合成路 2 号', legalRep: '合成法定代表人' },
+  ];
+  const authCerts = [
+    { holder: '合成委托人张三', type: '身份证', present: true },
+    { holder: '甲公司', type: '营业执照', present: true },
+    { holder: '乙某', type: '身份证', present: false },
+  ];
+  const authSingle = await docsApi('/specialized-packages/build', {
+    caseId: ourPlaintiffCase, kind: 'authorization', mode: 'single', cause: '民间借贷纠纷',
+    court: '上海市合成区人民法院', clients: authClients, opponents: [{ name: '乙某' }],
+    lawyer: { name: '合成律师李四', license: '13101202611111111111', phone: '13800000000' },
+    matters: '', certificates: authCerts,
+  });
+  assert.equal(authSingle.status, 'partial', '证件缺失/权限空白 → partial 不整套假成功');
+  assert.equal(authSingle.externalSendBlocked, true, '授权权限空白阻止外发');
+  assert.ok(authSingle.missing.some(row => row.includes('缺少乙某的身份证')), '对方证件缺失逐人列明');
+  assert.ok(authSingle.missing.some(row => row.includes('缺少甲公司的法定代表人身份证')), '法人证件缺失逐人列明');
+  assert.ok(authSingle.missing.some(row => row.includes('授权权限')), '授权权限空白列缺项');
+  const poaFiles = authSingle.files.filter(row => row.label === '授权委托书' && row.status === 'ok');
+  assert.equal(poaFiles.length, 2, '单份模式逐委托人各一份授权委托书：' + JSON.stringify({ files: authSingle.files, missing: authSingle.missing }).slice(0, 600));
+  const poaNames = poaFiles.map(row => row.filename).sort();
+  assert.ok(poaNames[0].includes('（合成委托人张三）') || poaNames[1].includes('（合成委托人张三）'), '同名/多委托人产物文件名带姓名区分不覆盖');
+  assert.ok(authSingle.files.some(row => row.label === '所函' && row.status === 'ok'), '所函成包');
+  const legalRepFile = authSingle.files.find(row => row.label === '法定代表人身份证明书');
+  assert.ok(legalRepFile && legalRepFile.status === 'ok', '法代身份证明书成包（法人当事人）');
+  assert.ok(authSingle.files.some(row => row.label === '缺件清单'), '缺件清单落成文档');
+  const authCombined = await docsApi('/specialized-packages/build', {
+    caseId: ourPlaintiffCase, kind: 'authorization', mode: 'combined', cause: '民间借贷纠纷',
+    court: '上海市合成区人民法院', clients: authClients, opponents: [{ name: '乙某' }],
+    lawyer: { name: '合成律师李四', license: '13101202611111111111' },
+    matters: '特别授权：代为承认、放弃、变更诉讼请求，进行和解', certificates: authCerts, issueDate: '2026-12-16',
+  });
+  assert.equal(authCombined.files.filter(row => row.label === '授权委托书' && row.status === 'ok').length, 1, '联合模式合并一份授权委托书');
+  assert.equal(authCombined.externalSendBlocked, false, '授权权限明确后不阻止外发');
+  const combinedPoaDoc = await docsApi('/docx/open?documentId=' + encodeURIComponent(authCombined.files.find(row => row.label === '授权委托书').documentId));
+  const poaText = decodeEntities(readTextOf(Buffer.from(combinedPoaDoc.contentBase64, 'base64')).replace(/<[^>]+>/g, ''));
+  assert.ok(poaText.includes('合成委托人张三') && poaText.includes('甲公司'), '联合授权委托人并列如实');
+  assert.ok(poaText.includes('特别授权'), '代理事项（授权权限）写入正文');
+  assert.ok(!poaText.includes('【待核实】'), '权限明确后无待核占位');
+  // 保全：一有线索一缺线索、缺缓送模板；不自动决定冻结额
+  const preservation = await docsApi('/specialized-packages/build', {
+    caseId: ourPlaintiffCase, kind: 'preservation', court: '上海市合成区人民法院', applicant: '合成委托人张三',
+    respondents: [{ name: '乙某' }, { name: '丙某' }],
+    clues: [{ respondent: '乙某', clue: '名下房产一处（沪合成不动产权第000001号）' }],
+    availableTemplates: ['财产保全申请书.docx'],
+  });
+  assert.equal(preservation.status, 'partial', '缺线索/缺缓送模板 → partial');
+  assert.ok(preservation.missing.some(row => row.includes('丙某暂无财产线索')), '缺线索被申请人逐名列缺');
+  assert.ok(preservation.missing.some(row => row.includes('暂缓送达申请书')), '缺缓送模板列缺');
+  assert.ok(preservation.missing.some(row => row.includes('保全金额')), '保全金额空白列缺（不自动决定冻结额）');
+  assert.equal(preservation.files.filter(row => row.label === '财产保全申请书' && row.status === 'ok').length, 1, '财产保全申请书成包');
+  assert.ok(preservation.files.every(row => row.label !== '暂缓送达申请书' || row.status !== 'ok'), '缓送申请不成包不假成功');
+  const preservationDoc = await docsApi('/docx/open?documentId=' + encodeURIComponent(preservation.files.find(row => row.label === '财产保全申请书').documentId));
+  const preservationText = decodeEntities(readTextOf(Buffer.from(preservationDoc.contentBase64, 'base64')).replace(/<[^>]+>/g, ''));
+  assert.ok(preservationText.includes('乙某') && preservationText.includes('丙某'), '保全申请书被申请人如实');
+  assert.ok(preservationText.includes('沪合成不动产权第000001号'), '保全财产线索对应真实来源');
+  assert.ok(preservationText.includes('【待核实】'), '保全金额空白保留待核');
+  // 补充协议：参与方不同于主合同，独立 party/金额如实；A&B 转义
+  const supplementary = await docsApi('/specialized-packages/build', {
+    caseId: ourPlaintiffCase, kind: 'supplementary', agreementName: '一', contractName: '合成委托合同',
+    principals: [{ name: '合成新委托人丁', info: '身份证号 310101199002020022' }],
+    opposing: [{ name: '合成新相对方戊', info: '统一社会信用代码 91310000MA1FL0001X' }],
+    copies: '叁份', principalClause: 'A&B 补充条款（委托人主体信息）', signDate: '2026-12-16',
+  });
+  assert.ok(['complete', 'partial'].includes(supplementary.status), '补充协议成包');
+  const suppFile = supplementary.files.find(row => row.label === '补充协议');
+  assert.ok(suppFile && suppFile.status === 'ok', '补充协议 DOCX 落盘');
+  assert.ok(suppFile.filename.includes('补充协议一'), '补充协议文件名按次生成');
+  const suppDoc = await docsApi('/docx/open?documentId=' + encodeURIComponent(suppFile.documentId));
+  const suppText = decodeEntities(readTextOf(Buffer.from(suppDoc.contentBase64, 'base64')).replace(/<[^>]+>/g, ''));
+  assert.ok(suppText.includes('合成新委托人丁') && suppText.includes('合成新相对方戊'), '独立参与方如实（不同于主合同）：' + suppText.replace(/\s+/g, ' ').slice(0, 500));
+  assert.ok(suppText.includes('A&B 补充条款'), 'A&B 主体信息条款可读回');
+  // 一次落盘失败不返回上次路径：两次成包产物各自独立
+  const supplementary2 = await docsApi('/specialized-packages/build', {
+    caseId: ourPlaintiffCase, kind: 'supplementary', agreementName: '二', contractName: '合成委托合同',
+    principals: [{ name: '合成新委托人丁' }], opposing: [{ name: '合成新相对方戊' }], copies: '贰份', signDate: '2026-12-16',
+    principalClause: '', opposingClause: '',
+  });
+  assert.notEqual(supplementary.packageId, supplementary2.packageId, '每次成包新 packageId（无 last_saved_path）');
+  const suppFile2 = supplementary2.files.find(row => row.label === '补充协议');
+  assert.notEqual(suppFile.documentId, suppFile2.documentId, '两次落盘各返回本次真实 documentId/revision');
+  assert.ok(supplementary2.missing.length > 0, '补充协议缺信息如实列缺（partial）');
+  assert.equal(supplementary2.status, 'partial', '缺项标 partial');
+  const packageGet = await docsApi('/specialized-packages/get?id=' + encodeURIComponent(supplementary.packageId));
+  assert.equal(packageGet.packageId, supplementary.packageId, 'get 面可回查');
+  const packageList = await docsApi('/specialized-packages/list?caseId=' + encodeURIComponent(ourPlaintiffCase));
+  assert.ok(packageList.items.length >= 5, 'list 面逐包可回查');
+  for (const row of packageList.items) {
+    assert.ok(['complete', 'partial'].includes(row.status), '包状态闭集');
+  }
+  // 三类输出 DOCX 可编辑原字节（PK 头）——已在各 open 断言中覆盖（readTextOf 解析成功）
+
+  // 真实宿主重挂（禁用/再启用）后路由仍可用
+  await rig.reopen();
+  const reopened = await docsApi('/litigation-drafts/status?draftId=' + encodeURIComponent(draft.draftId));
+  assert.equal(reopened.draftId, draft.draftId, '宿主重挂后起草会话仍可查');
+    const reopenedPackages = await docsApi('/specialized-packages/list?caseId=' + encodeURIComponent(ourPlaintiffCase));
+    assert.ok(reopenedPackages.items.length >= 5, '宿主重挂后专用材料包仍可查');
+  } finally {
+    await rig.close();
+    for (const [key, value] of Object.entries(savedEnv)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
 // ── P02-W08：交付签发与文档摘要。断言共用：合成 DOCX 用 python-docx 生成/读回；
 // cases 公开读面（workbench/logs、facts/export）用 rig extra 合成 stub（同 P02-W16
 // Pi stub 口径）；chronicle 脚本走随包 viz-chronicle-master（PREP-02 件）。

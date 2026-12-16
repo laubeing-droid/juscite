@@ -12290,8 +12290,220 @@ function renderStagingPanel({ busy = false, staging = null, fields = [], missing
     })
   );
 }
+function renderLitigationPanel({ busy = false, docType = "complaint", goal = "", materials = [], selectedFids = [], confirmedParties = [], draft = null, citations = [], rejectedCitations = [], missing = [], retrieval = null, changes = [], notice = "", onDocTypeChange, onGoalChange, onToggleMaterial, onSelect, onGenerate, onRefine, onCancel, onCitationBack } = {}) {
+  const materialRow = (material) => {
+    const picked = selectedFids.includes(material.fid);
+    return h7(
+      "label",
+      { className: "jd-cr-row", key: material.fid + ":" + material.revision },
+      h7("input", {
+        type: "checkbox",
+        checked: picked,
+        disabled: busy,
+        onChange: () => typeof onToggleMaterial === "function" && onToggleMaterial(material)
+      }),
+      h7("span", null, (material.side === "opposing" ? "\u5BF9\u65B9" : "\u6211\u65B9") + " \xB7 " + material.name + " \xB7 FID " + material.fid + " @ r" + material.revision + (material.page ? " \xB7 \u7B2C" + material.page + "\u9875" : ""))
+    );
+  };
+  return h7(
+    "section",
+    { className: "jd-stage", "aria-label": "\u8BC9\u8BBC\u6587\u4E66\u751F\u6210" },
+    h7(
+      "div",
+      { className: "jd-stage-head" },
+      h7("h2", null, "\u8BC9\u8BBC\u6587\u4E66\u751F\u6210\uFF08\u8D77\u8BC9/\u7B54\u8FA9\uFF09"),
+      h7("p", { className: "jd-muted" }, "\u9009\u62E9\u6587\u4E66\u7C7B\u578B\u3001\u8BC9\u8BBC\u76EE\u6807\u4E0E\u53CC\u65B9\u6750\u6599\u540E\u751F\u6210\u8349\u7A3F\uFF1B\u9010\u5904\u5F15\u7528\u56DE\u67E5\u8BC1\u636E\uFF08\u540C\u540D\u4E0D\u540C FID \u5404\u81EA\u5B9A\u4F4D\uFF0C\u8DE8\u6848\u6750\u6599\u4E0D\u80FD\u5E26\u5165\uFF09\uFF1B\u8BC1\u660E\u76EE\u7684\u4E0D\u5192\u6210\u8BC1\u636E\u5185\u5BB9\uFF1B\u7F3A\u4E8B\u5B9E\u6807\u7F3A\u4E0D\u7F16\u8BC9\u8BF7\u3002")
+    ),
+    notice && h7("p", { className: "jd-notice", role: "status" }, notice),
+    h7(
+      "div",
+      { className: "jd-cr-row" },
+      h7(
+        "label",
+        null,
+        "\u6587\u4E66\u7C7B\u578B ",
+        h7(
+          "select",
+          { value: docType, disabled: busy, onChange: (event) => typeof onDocTypeChange === "function" && onDocTypeChange(event.target.value) },
+          h7("option", { value: "complaint" }, "\u6C11\u4E8B\u8D77\u8BC9\u72B6"),
+          h7("option", { value: "answer" }, "\u6C11\u4E8B\u7B54\u8FA9\u72B6")
+        )
+      ),
+      h7(
+        "label",
+        null,
+        "\u8BC9\u8BBC\u76EE\u6807 ",
+        h7("input", {
+          type: "text",
+          value: goal,
+          disabled: busy,
+          placeholder: "\u5982\uFF1A\u8FFD\u8BA8\u672C\u91D1\u4E0E\u903E\u671F\u5229\u606F\uFF08\u5F85\u6838\u5B9E\u5904\u6807\u7F3A\uFF09",
+          onChange: (event) => typeof onGoalChange === "function" && onGoalChange(event.target.value)
+        })
+      )
+    ),
+    h7(
+      "div",
+      { className: "jd-cr-row" },
+      h7("strong", null, "\u6211\u65B9\u5F53\u4E8B\u4EBA\uFF1A"),
+      confirmedParties.length ? h7("span", null, confirmedParties.map((row) => row.name + (row.role ? "\uFF08" + row.role + "\uFF09" : "\uFF08\u89D2\u8272\u5F85\u6838\uFF09")).join("\u3001")) : h7("span", { className: "jd-error" }, "\u8BF7\u660E\u786E\u6211\u65B9\u5F53\u4E8B\u4EBA\u2014\u2014\u4E0D\u4ECE\u9644\u4EF6\u731C\u53D7\u6258\u65B9")
+    ),
+    h7(
+      "div",
+      { className: "jd-actions" },
+      h7("p", { className: "jd-muted" }, "\u53CC\u65B9\u6750\u6599\uFF08\u6309 FID/revision \u51BB\u7ED3\u9009\u4E2D\u8303\u56F4\uFF09\uFF1A")
+    ),
+    materials.map(materialRow),
+    h7(
+      "div",
+      { className: "jd-actions" },
+      typeof onSelect === "function" && h7("button", { type: "button", disabled: busy || !selectedFids.length, onClick: onSelect }, "\u4FDD\u5B58\u9009\u62E9\uFF08" + selectedFids.length + " \u4EF6\u6750\u6599\uFF09"),
+      typeof onGenerate === "function" && h7("button", { type: "button", disabled: busy || !selectedFids.length, onClick: onGenerate }, busy ? "\u751F\u6210\u4E2D\u2026" : "\u751F\u6210\u8349\u7A3F"),
+      typeof onCancel === "function" && busy && h7("button", { type: "button", onClick: onCancel }, "\u53D6\u6D88\u751F\u6210")
+    ),
+    draft && h7(
+      "div",
+      { className: "jd-actions" },
+      typeof onRefine === "function" && h7("button", { type: "button", disabled: busy, onClick: onRefine }, "\u6309\u6307\u4EE4\u7CBE\u70BC"),
+      h7("p", { className: "jd-muted" }, "\u8349\u7A3F " + (draft.draftId || "") + " \xB7 \u8F6E\u6B21 " + (draft.round ?? 0) + " \xB7 \u72B6\u6001 " + (draft.status || ""))
+    ),
+    retrieval && h7("p", { className: "jd-muted" }, "\u68C0\u7D22\u9762\uFF1A" + (retrieval.mode || "fts") + (retrieval.warning ? "\uFF08" + retrieval.warning + "\uFF09" : "\uFF08FTS \u5173\u952E\u8BCD\u68C0\u7D22\uFF1B\u8BED\u4E49\u7D22\u5F15\u672A\u5C31\u7EEA\u65F6\u5982\u5B9E\u663E\u793A\uFF0C\u4E0D\u4F2A\u79F0\u8BED\u4E49\uFF09")),
+    missing.length > 0 && h7("p", { className: "jd-error", role: "alert" }, "\u7F3A\u4E8B\u5B9E\uFF08\u5F85\u6838\uFF0C\u4E0D\u7F16\u6848\u60C5/\u8BC9\u8BF7\uFF09\uFF1A" + missing.join("\u3001")),
+    rejectedCitations.length > 0 && h7(
+      "p",
+      { className: "jd-error", role: "alert" },
+      "\u62D2\u91C7\u7EB3\u5F15\u7528\uFF08\u4E0D\u5728\u9009\u4E2D\u8303\u56F4\uFF09\uFF1A" + rejectedCitations.map((row) => row.evidence_item_id).join("\u3001")
+    ),
+    citations.map((row, index) => h7(
+      "article",
+      { className: "jd-change", key: (row.evidence_item_id || "c") + ":" + index },
+      h7(
+        "div",
+        { className: "jd-change-meta" },
+        h7("strong", null, "\u5F15\u7528 [\u8BC1\u636E#" + (row.evidence_item_id || "") + "]"),
+        h7("span", null, (row.pages && row.pages.length ? "\u7B2C " + row.pages.join("/") + " \u9875" : "\u9875\u7801\u5F85\u6838") + " \xB7 " + (row.verified === true ? "\u56DE\u8BFB\u547D\u4E2D" : row.verified === false ? "\u56DE\u8BFB\u672A\u547D\u4E2D\uFF08\u62D2\u91C7\uFF09" : "\u672A\u56DE\u8BFB"))
+      ),
+      h7("p", null, "\u539F\u6587\u300C" + String(row.quote || "").slice(0, 80) + "\u300D"),
+      h7("p", { className: "jd-muted" }, "\u8BC1\u660E\u76EE\u7684\uFF08\u5F8B\u5E08\u4E3B\u5F20\uFF09\uFF1A" + String(row.purpose || "\u672A\u586B") + " \xB7 \u7528\u4E8E\uFF1A" + String(row.used_in || "")),
+      h7(
+        "div",
+        { className: "jd-actions" },
+        typeof onCitationBack === "function" && h7("button", { type: "button", disabled: busy || !row.blockId, onClick: () => onCitationBack(row) }, "\u56DE\u8BFB\u4E0A\u4E0B\u6587")
+      )
+    )),
+    changes.length > 0 && h7("p", { className: "jd-muted" }, "\u539F\u4EF6\u5B9E\u65F6\u53D8\u66F4\uFF1A" + changes.map((row) => (row.label || row.blockId || "") + (row.decision ? "\uFF08" + row.decision + "\uFF09" : "\uFF08\u5F85\u63A5\u53D7/\u62D2\u7EDD\uFF09")).join("\uFF1B"))
+  );
+}
+function renderSpecializedPanel({ busy = false, kind = "authorization", mode = "single", matters = "", preserveAmount = "", clueText = "", clients = [], result = null, notice = "", onKindChange, onModeChange, onMattersChange, onPreserveAmountChange, onClueTextChange, onBuild } = {}) {
+  const kindLabels = { authorization: "\u6388\u6743\u59D4\u6258\u6750\u6599", preservation: "\u8D22\u4EA7\u4FDD\u5168\u6750\u6599", supplementary: "\u8865\u5145\u534F\u8BAE" };
+  return h7(
+    "section",
+    { className: "jd-stage", "aria-label": "\u4E13\u7528\u6750\u6599\u6210\u5305" },
+    h7(
+      "div",
+      { className: "jd-stage-head" },
+      h7("h2", null, "\u4E13\u7528\u6750\u6599\u4E00\u952E\u6210\u5305"),
+      h7("p", { className: "jd-muted" }, "\u6388\u6743/\u4FDD\u5168/\u8865\u5145\u534F\u8BAE\u4E09\u7C7B\uFF1B\u5F8B\u5E08\u786E\u8BA4\u4EE3\u7406\u6743\u9650\u3001\u5F53\u4E8B\u4EBA\u3001\u8D22\u4EA7\u7EBF\u7D22\u4E0E\u8BF7\u6C42\u540E\u8C03\u7528\uFF1B\u7F3A\u9879\u6807 partial \u4E0D\u6574\u5957\u5047\u6210\u529F\uFF1B\u6388\u6743\u6743\u9650\u7A7A\u767D\u963B\u6B62\u5916\u53D1\uFF1B\u4E0D\u81EA\u52A8\u51B3\u5B9A\u51BB\u7ED3\u989D\u6216\u9001\u8FBE\uFF1B\u4E0D\u4EE3\u7B7E\u7AE0\u3002")
+    ),
+    notice && h7("p", { className: "jd-notice", role: "status" }, notice),
+    h7(
+      "div",
+      { className: "jd-cr-row" },
+      h7(
+        "label",
+        null,
+        "\u6750\u6599\u7C7B\u578B ",
+        h7(
+          "select",
+          { value: kind, disabled: busy, onChange: (event) => typeof onKindChange === "function" && onKindChange(event.target.value) },
+          Object.entries(kindLabels).map(([value, label]) => h7("option", { value, key: value }, label))
+        ),
+        kind === "authorization" && h7(
+          "span",
+          null,
+          " \xB7 \u6388\u6743\u9009\u62E9 ",
+          h7(
+            "select",
+            { value: mode, disabled: busy, onChange: (event) => typeof onModeChange === "function" && onModeChange(event.target.value) },
+            h7("option", { value: "single" }, "\u5355\u4EFD\uFF08\u9010\u59D4\u6258\u4EBA\uFF09"),
+            h7("option", { value: "combined" }, "\u8054\u5408\uFF08\u591A\u59D4\u6258\u4EBA\u5408\u5E76\u4E00\u4EFD\uFF09")
+          )
+        )
+      )
+    ),
+    kind === "authorization" && h7(
+      "div",
+      { className: "jd-cr-row" },
+      h7(
+        "label",
+        null,
+        "\u6388\u6743\u6743\u9650\uFF08\u4EE3\u7406\u4E8B\u9879\uFF0C\u7A7A\u767D\u4E0D\u5916\u53D1\uFF09 ",
+        h7("input", {
+          type: "text",
+          value: matters,
+          disabled: busy,
+          placeholder: "\u5982\uFF1A\u4E00\u822C\u6388\u6743/\u7279\u522B\u6388\u6743\uFF08\u5217\u660E\u6743\u9650\uFF09",
+          onChange: (event) => typeof onMattersChange === "function" && onMattersChange(event.target.value)
+        })
+      )
+    ),
+    kind === "preservation" && h7(
+      "div",
+      { className: "jd-cr-row" },
+      h7(
+        "label",
+        null,
+        "\u4FDD\u5168\u91D1\u989D\uFF08\u5F8B\u5E08\u786E\u8BA4\uFF0C\u4E0D\u81EA\u52A8\u51B3\u5B9A\u51BB\u7ED3\u989D\uFF09 ",
+        h7("input", {
+          type: "text",
+          value: preserveAmount,
+          disabled: busy,
+          placeholder: "\u5982\uFF1A\u4EBA\u6C11\u5E01 100,000 \u5143\u53CA\u5229\u606F",
+          onChange: (event) => typeof onPreserveAmountChange === "function" && onPreserveAmountChange(event.target.value)
+        })
+      ),
+      h7(
+        "label",
+        null,
+        "\u8D22\u4EA7\u7EBF\u7D22\uFF08\u9010\u88AB\u7533\u8BF7\u4EBA\uFF09 ",
+        h7("input", {
+          type: "text",
+          value: clueText,
+          disabled: busy,
+          placeholder: "\u5982\uFF1A\u5F20\u4E09\uFF1A\u540D\u4E0B\u623F\u4EA7\u4E00\u5904\uFF08\u6CAA\u4E0D\u52A8\u4EA7\u8BC1\u53F7\u2026\uFF09",
+          onChange: (event) => typeof onClueTextChange === "function" && onClueTextChange(event.target.value)
+        })
+      )
+    ),
+    clients.length > 0 && h7("p", { className: "jd-muted" }, "\u5F53\u4E8B\u4EBA\uFF1A" + clients.map((row) => row.name + (row.type === "legal" ? "\uFF08\u6CD5\u4EBA\uFF09" : "\uFF08\u81EA\u7136\u4EBA\uFF09")).join("\u3001")),
+    h7(
+      "div",
+      { className: "jd-actions" },
+      typeof onBuild === "function" && h7("button", { type: "button", disabled: busy, onClick: onBuild }, busy ? "\u6210\u5305\u4E2D\u2026" : "\u751F\u6210\u4E13\u7528\u6750\u6599\u5305")
+    ),
+    result && h7(
+      "div",
+      null,
+      h7(
+        "p",
+        { className: result.status === "complete" ? "jd-muted" : "jd-error", role: "status" },
+        "\u5305 " + (result.packageId || "") + " \xB7 \u7C7B\u578B " + (result.kind || "") + " \xB7 \u72B6\u6001 " + (result.status || "") + (result.externalSendBlocked ? " \xB7 \u6388\u6743\u6743\u9650\u7A7A\u767D\uFF0C\u5DF2\u963B\u6B62\u5916\u53D1" : "")
+      ),
+      result.missing && result.missing.length > 0 && h7(
+        "p",
+        { className: "jd-error", role: "alert" },
+        "\u7F3A\u4EF6\u6E05\u5355\uFF08\u9010\u4EBA\u5217\u660E\uFF0C\u540C\u540D\u4E0D\u8986\u76D6\uFF09\uFF1A" + result.missing.join("\uFF1B")
+      ),
+      (result.files || []).map((row) => h7(
+        "div",
+        { className: "jd-cr-row", key: row.filename },
+        h7("span", null, (row.label || "") + " \xB7 " + (row.filename || "") + (row.documentId ? " \xB7 doc " + row.documentId + " @ r" + row.revision : "") + (row.status === "failed" ? " \xB7 \u5931\u8D25\uFF1A" + (row.error || "") : ""))
+      ))
+    )
+  );
+}
 var css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}.jd-snapshot-row{display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:2px 0}.jd-decision-accepted{color:#277244}.jd-decision-rejected{color:#a13f3f}.jd-decision-pending{color:var(--ds-text-muted)}.jd-cr-row{display:flex;align-items:center;gap:8px;font-size:13px;flex-wrap:wrap;margin:4px 0}.jd-cr-row input,.jd-cr-row select{font:inherit;font-size:13px;padding:5px 8px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:4px;max-width:220px}.jd-neg-chip{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;border:1px solid var(--ds-border)}.jd-neg-proposed{background:#FFF7E0;border-color:#E0C97F}.jd-neg-agreed{background:#E6F4EA;border-color:#7FA98B}.jd-neg-rejected{background:#FDECEA;border-color:#D99A94}.jd-neg-parked{background:#EEF0F3;border-color:#AAB2BD}.jd-neg-suggested{outline:2px dashed #E0C97F;outline-offset:1px}.jd-neg-confirmed{outline:2px solid #7FA98B;outline-offset:1px}`;
-var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, renderDeliveriesPanel, renderSummaryPanel, renderWorkReportPanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, apply(ctx) {
+var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, renderDeliveriesPanel, renderSummaryPanel, renderWorkReportPanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderLitigationPanel, renderSpecializedPanel, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, apply(ctx) {
   ctx.effect(() => {
     const style = document.createElement("style");
     style.textContent = css;

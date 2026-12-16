@@ -11,10 +11,11 @@
  * 阶段顺序/部分成功/ZIP 排除失败项语义、element-templates fingerprint_service 的结构
  * 指纹纯函数（删 Django ORM/云 LLM）。 */
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { inflateRawSync } from 'node:zlib'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { read, utils } from 'xlsx'
 import { DOMParser, XMLSerializer } from '@xmldom/xmldom'
 import { autoMatch, batchDocumentName, identifyingKey, rowFill, templateBatchFields } from './upstream/redline/template-batch.js'
@@ -864,14 +865,359 @@ export function mountTemplateBatches(ctx, { db, docs, docxService, apiRoute, jso
   // skill_runner；取消经 exec.signal 透传——tools.js 的取消面）。
   const executeTemplateFill = (args, exec) => documentSkillExecute(args, exec)
   const service = createTemplateBatchesService({ db, docs, docx: docxService, executeTemplateFill })
+  // P02-W05（A0653）：专用材料包服务串行叠加在批次服务之上（授权/保全/补充协议
+  // 三类；复用同一 docxtpl worker 与 docs 登记面）。
+  const specialized = createSpecializedPackagesService({ db, docs, docx: docxService, executeTemplateFill })
   apiRoute('/template-batches/read', ['POST'], async (request) => json(await service.read(await request.json())))
   apiRoute('/template-batches/preview', ['POST'], async (request) => json(await service.preview(await request.json(), { signal: request.signal })))
-  apiRoute('/template-batches/sample', ['POST'], async (request) => json(await service.sample(await request.json())))
+  apiRoute('/template-batches/sample', ['POST'], async (request) => json(service.sample(await request.json())))
   apiRoute('/template-batches/create', ['POST'], async (request) => json(service.create(await request.json())))
   apiRoute('/template-batches/start', ['POST'], async (request) => json(service.start(await request.json())))
   apiRoute('/template-batches/cancel', ['POST'], async (request) => json(service.cancel(await request.json())))
   apiRoute('/template-batches/get', ['GET'], async (request) => json(service.get(Object.fromEntries(new URL(request.url).searchParams))))
   apiRoute('/template-batches/list', ['GET'], async (request) => json(service.list(Object.fromEntries(new URL(request.url).searchParams))))
+  apiRoute('/specialized-packages/build', ['POST'], async (request) => json(await specialized.buildSpecializedPackage(await request.json(), { signal: request.signal })))
+  apiRoute('/specialized-packages/get', ['GET'], async (request) => json(specialized.getSpecializedPackage(Object.fromEntries(new URL(request.url).searchParams))))
+  apiRoute('/specialized-packages/list', ['GET'], async (request) => json(specialized.listSpecializedPackages(Object.fromEntries(new URL(request.url).searchParams))))
   ctx.effect(() => () => service.close())
-  return service
+  return { ...service, specialized }
+}
+
+/* ─────────────────── P02-W05：专用材料包（A0653） ───────────────────
+ * element-templates authorization/preservation/supplementary 三服务函数转写：上下文选择/
+ * 模板选择/缺件清单语义保原，宿主依赖换成现 docxtpl worker + docs 登记 +
+ * 律师确认输入。六份真实模板与字段映射在 packaging/assets-src/skills/
+ * legal_document_formatting/templates/element-templates-specialized（SOURCE.md 登记）。
+ * 边界：缺项标 partial 不整套假成功；一次落盘失败不返回上次路径（每次落盘
+ * 返回本次真实 documentId/revision）；授权权限（代理事项）空白阻止外发；
+ * 保全不自动决定冻结额或送达；补充协议参与方由律师确认、可不同于主合同；
+ * 同名当事人各自独立列缺、产物文件名带姓名区分不覆盖；不代签章不代立案。
+ * retainer 独立 party 关系待 P12-W08/W12 落地后接（当前参与方=律师确认输入）。 */
+
+const SPECIALIZED_TEMPLATE_LABELS = {
+  '授权委托书.docx': '授权委托书',
+  '所函.docx': '所函',
+  '法定代表人身份证明书.docx': '法定代表人身份证明书',
+  '财产保全申请书.docx': '财产保全申请书',
+  '暂缓送达申请书.docx': '暂缓送达申请书',
+  '补充协议.docx': '补充协议',
+}
+// 原授权服务证件要求（_OUR_LEGAL_REQUIRED 等四组，label 见 _DOC_TYPE_LABELS）。
+const SPECIALIZED_REQUIRED_CERTS = {
+  our: { legal: ['营业执照', '法定代表人身份证'], natural: ['身份证'] },
+  opposing: { legal: ['营业执照'], natural: ['身份证'] },
+}
+const SPECIALIZED_KINDS = ['authorization', 'preservation', 'supplementary']
+
+/** 六份专用模板目录定位：自本文件向上找开发树 packaging/assets-src 布局
+ * （探针 staged 副本更深，同 index.js formatWorkerScript 9 级口径）；进程内缓存。 */
+let specializedTemplatesRootCache
+function specializedTemplatesRoot() {
+  if (specializedTemplatesRootCache) return specializedTemplatesRootCache
+  const relative = join('packaging', 'assets-src', 'skills', 'legal_document_formatting', 'templates', 'element-templates-specialized')
+  let dir = dirname(fileURLToPath(import.meta.url))
+  for (let level = 0; level < 9; level++) {
+    const candidate = join(dir, relative)
+    if (existsSync(candidate)) { specializedTemplatesRootCache = candidate; return candidate }
+    const parent = dirname(dir)
+    if (parent === dir) break
+    dir = parent
+  }
+  return undefined
+}
+
+function specializedFail(message, code = '', status = 400) {
+  const error = new Error(message)
+  error.docsStatus = status
+  if (code) error.code = code
+  throw error
+}
+
+const todaySpecializedStamp = () => {
+  const now = new Date()
+  const pad = (value) => String(value).padStart(2, '0')
+  return `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`
+}
+
+/** 待核占位与缺项登记：模板变量缺失处一律【待核实】（不静默空白），字段名入缺项。 */
+const PENDING_VALUE = '【待核实】'
+const fillValue = (value, missing, label) => {
+  const text = value === undefined || value === null ? '' : String(value).trim()
+  if (text === '') { if (label && !missing.includes(label)) missing.push(label); return PENDING_VALUE }
+  return text
+}
+
+/** 专用材料包服务：buildSpecializedPackage(kind) + get/list。 */
+export function createSpecializedPackagesService({ db, docs, docx, executeTemplateFill }) {
+  db.exec(`CREATE TABLE IF NOT EXISTS doc_specialized_packages(
+    id TEXT PRIMARY KEY, case_id TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL,
+    status TEXT NOT NULL, external_send_blocked INTEGER NOT NULL DEFAULT 0,
+    files_json TEXT NOT NULL DEFAULT '[]', missing_json TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`)
+
+  const rowToView = (row) => ({
+    ok: true, packageId: row.id, caseId: row.case_id, kind: row.kind, status: row.status,
+    externalSendBlocked: !!row.external_send_blocked,
+    files: JSON.parse(row.files_json || '[]'), missing: JSON.parse(row.missing_json || '[]'),
+    createdAt: row.created_at, updatedAt: row.updated_at,
+  })
+  const packageRow = (id) => db.prepare('SELECT * FROM doc_specialized_packages WHERE id = ?').get(id)
+
+  // 单模板渲染：docxtpl worker（同 W01 renderDocxtpl 口径：临时目录、取消透传、
+  // worker 失败具名）。模板名限六份白名单，路径由服务端定位，不接受客户端路径。
+  const renderSpecialized = async (templateName, values, exec) => {
+    const root = specializedTemplatesRoot()
+    if (!root) specializedFail('专用材料模板目录缺失（element-templates-specialized）', 'specialized_templates_missing', 503)
+    const available = Array.isArray(exec?.availableTemplates) ? exec.availableTemplates : null
+    if (available && !available.includes(templateName)) {
+      specializedFail(`未绑定模板「${SPECIALIZED_TEMPLATE_LABELS[templateName] ?? templateName}」`, 'specialized_template_missing', 409)
+    }
+    const dir = mkdtempSync(join(tmpdir(), 'juscite-specialized-'))
+    const src = join(dir, templateName)
+    const out = join(dir, 'out.docx')
+    const valuesPath = join(dir, 'values.json')
+    try {
+      writeFileSync(src, readFileSync(join(root, templateName)), { flag: 'wx' })
+      writeFileSync(valuesPath, JSON.stringify(values ?? {}), { flag: 'wx' })
+      const outcome = await executeTemplateFill({
+        kind: 'docx', operation: 'template-fill',
+        args: ['--engine', 'docxtpl', '--input', src, '--values', valuesPath, '--output', out],
+      }, exec?.exec)
+      if (outcome?.isError || outcome?.output?.status !== 'ok') {
+        specializedFail(String(outcome?.output?.error || outcome?.output?.reason || 'docxtpl 渲染未完成'),
+          String(outcome?.output?.code || 'specialized_render_failed'), 422)
+      }
+      const bytes = readFileSync(out)
+      if (!bytes.length || bytes.subarray(0, 2).toString('ascii') !== 'PK') {
+        specializedFail('docxtpl 未产出可读 DOCX', 'specialized_render_failed', 422)
+      }
+      return bytes
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }
+
+  // 产物登记：registerGenerated 走现 documents/doc_versions；成功后立刻读回核对。
+  const registerSpecializedFile = async (packageId, caseId, filename, bytes, label) => {
+    const written = await docx.registerGenerated({
+      filename, contentBase64: bytes.toString('base64'), caseId,
+      sourceOf: `专用材料包：${label}（${packageId}）`, deliverableBatch: packageId,
+    })
+    return { label, filename, documentId: written.document.id, revision: written.revision, status: 'ok' }
+  }
+
+  // 单文件失败不整包抛错：产物以 status:'failed' 入 files（本次真实结果，无占位成功）。
+  const tryFile = async (packageId, caseId, filename, label, renderPromise) => {
+    try {
+      const bytes = await renderPromise
+      return await registerSpecializedFile(packageId, caseId, filename, bytes, label)
+    } catch (error) {
+      return { label, filename, status: 'failed', code: String(error?.code || 'specialized_render_failed'),
+        error: error instanceof Error ? error.message : String(error) }
+    }
+  }
+
+  // 缺件清单落成文档（原 _zip_add_missing_markdown 语义：只列缺项，不编已备项）。
+  const registerMissingList = async (packageId, caseId, title, missing) => {
+    const body = `# ${title}\n\n` + missing.map((line) => `- ${line}`).join('\n') + '\n'
+    const created = docs.createDocument({ title, kind: '清单', case_id: caseId, content: body, artifact_role: 'deliverable', source_of: `专用材料包缺件清单（${packageId}）`, deliverable_batch: packageId })
+    return { label: '缺件清单', filename: `${title}.md`, documentId: created.id, revision: created.revision, status: 'ok' }
+  }
+
+  const buildAuthorization = async (input, missing, files, exec, packageId) => {
+    const clients = Array.isArray(input.clients) ? input.clients : []
+    if (!clients.length) specializedFail('没有我方当事人，无法生成授权委托材料', 'no_our_parties')
+    const opponents = Array.isArray(input.opponents) ? input.opponents : []
+    const lawyer = input.lawyer && typeof input.lawyer === 'object' ? input.lawyer : {}
+    const cause = String(input.cause ?? '').trim()
+    const court = String(input.court ?? '').trim()
+    const today = todaySpecializedStamp()
+    const caseName = String(input.caseName ?? '').trim() || '案件'
+    // 证件缺失逐人列明（我方+对方；自然人与法人要求不同，原 _zip_add_identity_docs_flat）。
+    const certificates = Array.isArray(input.certificates) ? input.certificates : []
+    const hasCert = (name, label) => certificates.some((row) => row && String(row.holder ?? '').trim() === name && String(row.type ?? '') === label && row.present === true)
+    for (const [groupKey, group] of [['our', clients], ['opposing', opponents]]) {
+      for (const party of group) {
+        const name = String(party?.name ?? '').trim()
+        if (!name) specializedFail('当事人缺少姓名/名称', 'party_name_required')
+        const kindKey = party.type === 'legal' ? 'legal' : 'natural'
+        for (const label of SPECIALIZED_REQUIRED_CERTS[groupKey][kindKey]) {
+          if (!hasCert(name, label)) missing.push(`缺少${name}的${label}`)
+        }
+      }
+    }
+    const clientNames = clients.map((party) => String(party.name).trim())
+    const opponentNames = opponents.map((party) => String(party.name).trim()).filter(Boolean)
+    const clientInfo = (party) => {
+      const bits = [String(party.name ?? '').trim()]
+      if (party.idNumber) bits.push(`身份证号/信用代码：${String(party.idNumber).trim()}`)
+      if (party.address) bits.push(`住所地：${String(party.address).trim()}`)
+      return bits.filter(Boolean).join('，')
+    }
+    const combined = input.mode === 'combined'
+    // 单份=逐委托人各一份（多委托人文件名带姓名区分，同名不覆盖，原
+    // _build_power_of_attorney_filename 规则）；联合=多委托人合并一份。
+    const poaValuesFor = (clientLabel) => ({
+      授权委托书_委托人信息: clientLabel,
+      授权委托书_受托人信息: fillValue(lawyer.name, missing, '受托律师（不得从附件猜测）') +
+        (lawyer.license ? `（执业证号：${String(lawyer.license).trim()}）` : ''),
+      案件对方当事人名称: opponentNames.join('、') || PENDING_VALUE,
+      案件案由: fillValue(cause, missing, '案件案由'),
+      授权委托书_代理事项: fillValue(input.matters, missing, '授权权限（代理事项）——空白不外发'),
+      授权委托书_委托人签名盖章信息: '（待委托人签名/盖章）',
+    })
+    if (combined) {
+      files.push(await tryFile(packageId, input.caseId, `授权委托书V1_${today}.docx`, '授权委托书',
+        renderSpecialized('授权委托书.docx', poaValuesFor(clients.map(clientInfo).join('；')), exec)))
+    } else {
+      for (const party of clients) {
+        const name = String(party.name ?? '').trim()
+        const poaName = clients.length === 1 ? `授权委托书V1_${today}.docx` : `授权委托书（${name}）V1_${today}.docx`
+        files.push(await tryFile(packageId, input.caseId, poaName, '授权委托书',
+          renderSpecialized('授权委托书.docx', poaValuesFor(clientInfo(party)), exec)))
+      }
+    }
+    const externalSendBlocked = String(input.matters ?? '').trim() === ''
+    const letterValues = {
+      年份: String(new Date().getFullYear()),
+      案件审理机构: fillValue(court, missing, '案件审理机构'),
+      案件委托人名称: clientNames.join('、') || PENDING_VALUE,
+      案件律师姓名: fillValue(lawyer.name, missing, '案件律师姓名'),
+      案件对方当事人名称: opponentNames.join('、') || PENDING_VALUE,
+      案件案由: fillValue(cause, missing, '案件案由'),
+      案件当前阶段: fillValue(input.stage, missing, '案件当前阶段'),
+      律师姓名及联系方式: fillValue(lawyer.name, missing, '案件律师姓名') + (lawyer.phone ? `，电话 ${String(lawyer.phone).trim()}` : ''),
+      指定日期: fillValue(input.issueDate, missing, '签发日期（律师确认）'),
+    }
+    files.push(await tryFile(packageId, input.caseId, `所函V1_${today}.docx`, '所函',
+      renderSpecialized('所函.docx', letterValues, exec)))
+    for (const party of clients) {
+      if (party.type !== 'legal') continue
+      const legalRepValues = {
+        法定代表人姓名: fillValue(party.legalRep, missing, `${party.name}的法定代表人姓名`),
+        法人名称: String(party.name ?? '').trim(),
+        指定日期: fillValue(input.issueDate, missing, '签发日期（律师确认）'),
+      }
+      const certName = `法定代表人身份证明书（${party.name}）V1_${today}.docx`
+      files.push(await tryFile(packageId, input.caseId, certName, '法定代表人身份证明书',
+        renderSpecialized('法定代表人身份证明书.docx', legalRepValues, exec)))
+    }
+    return { externalSendBlocked }
+  }
+
+  const buildPreservation = async (input, missing, files, exec, packageId) => {
+    const respondents = (Array.isArray(input.respondents) ? input.respondents : []).map((row) => String(row?.name ?? row ?? '').trim()).filter(Boolean)
+    if (!respondents.length) specializedFail('案件没有被申请人，无法生成财产保全材料', 'no_respondents')
+    const today = todaySpecializedStamp()
+    const court = String(input.court ?? '').trim()
+    const clues = Array.isArray(input.clues) ? input.clues : []
+    const clueText = (name) => clues.filter((row) => String(row?.respondent ?? '').trim() === name)
+      .map((row) => String(row.clue ?? '').trim()).filter(Boolean).join('；')
+    const partyInfo = (Array.isArray(input.applicants) ? input.applicants : []).map((row) => String(row ?? '').trim()).filter(Boolean).join('；')
+      || fillValue(input.applicant, missing, '申请人（我方当事人）')
+    // 原语义：被申请人无财产线索逐名列入缺项报告（get_respondents_without_clues）。
+    for (const name of respondents) {
+      if (!clueText(name)) missing.push(`被申请人${name}暂无财产线索，请补充`)
+    }
+    const preservationValues = {
+      财产保全申请书当事人信息: `申请人：${partyInfo}；被申请人：${respondents.join('、')}`,
+      // 律师确认的保全金额；不自动决定冻结额（空白→缺项【待核实】+partial）。
+      财产保全申请书保全金额: fillValue(input.preserveAmount, missing, '保全金额（律师确认，不自动决定冻结额）'),
+      审理机构: fillValue(court, missing, '案件审理机构'),
+      财产保全申请书签名盖章信息: '（待申请人签名/盖章）',
+      财产保全申请书财产线索: respondents.map((name) => `${name}：${clueText(name) || PENDING_VALUE}`).join('\n'),
+    }
+    files.push(await tryFile(packageId, input.caseId, `财产保全申请书V1_${today}.docx`, '财产保全申请书',
+      renderSpecialized('财产保全申请书.docx', preservationValues, exec)))
+    // 暂缓送达：模板未绑定（availableTemplates 限制）→ 缺项不整套假成功（原 NotFoundError 跳过留痕）。
+    const delayAvailable = !exec.availableTemplates || exec.availableTemplates.includes('暂缓送达申请书.docx')
+    if (!delayAvailable) missing.push('暂缓送达申请书（案件未绑定模板）')
+    const delayValues = {
+      财产保全申请书当事人信息: preservationValues['财产保全申请书当事人信息'],
+      审理机构: preservationValues['审理机构'],
+      财产保全申请书签名盖章信息: '（待申请人签名/盖章）',
+    }
+    files.push(await tryFile(packageId, input.caseId, `暂缓送达申请书V1_${today}.docx`, '暂缓送达申请书',
+      renderSpecialized('暂缓送达申请书.docx', delayValues, exec)))
+    return {}
+  }
+
+  const buildSupplementary = async (input, missing, files, exec, packageId) => {
+    const today = todaySpecializedStamp()
+    const agreementName = String(input.agreementName ?? '').trim()
+    if (!agreementName) specializedFail('请提供补充协议名称', 'agreement_name_required')
+    const principals = Array.isArray(input.principals) ? input.principals : []
+    const opposing = Array.isArray(input.opposing) ? input.opposing : []
+    if (!principals.length || !opposing.length) specializedFail('请确认补充协议双方参与方（独立于主合同，如实照录）', 'parties_required')
+    const principalNames = principals.map((row) => String(row?.name ?? row ?? '').trim()).filter(Boolean)
+    const opposingNames = opposing.map((row) => String(row?.name ?? row ?? '').trim()).filter(Boolean)
+    const principalInfo = principals.map((row) => typeof row === 'object' && row !== null
+      ? [String(row.name ?? '').trim(), row.info ? String(row.info).trim() : ''].filter(Boolean).join('，') : String(row ?? '')).join('；')
+    const opposingInfo = opposing.map((row) => typeof row === 'object' && row !== null
+      ? [String(row.name ?? '').trim(), row.info ? String(row.info).trim() : ''].filter(Boolean).join('，') : String(row ?? '')).join('；')
+    const contractName = String(input.contractName ?? '').trim() || '未命名合同'
+    const values = {
+      补充协议名称: agreementName,
+      年份: String(new Date().getFullYear()),
+      补充协议委托人信息: principalInfo || PENDING_VALUE,
+      补充协议委托人主体信息条款: fillValue(input.principalClause, missing, '委托人主体信息条款'),
+      // 对方条款未给时回退到律师确认的对方当事人信息（对方=合同相对方，如实照录）。
+      补充协议对方当事人主体信息条款: fillValue(input.opposingClause || opposingInfo, missing, '对方当事人主体信息条款'),
+      补充协议份数: fillValue(input.copies, missing, '补充协议份数'),
+      补充协议委托人数量: String(principalNames.length),
+      补充协议委托人签名盖章信息: '（待委托人签名/盖章）',
+      指定日期: fillValue(input.signDate, missing, '签署日期'),
+    }
+    const filename = `补充协议${agreementName}（${contractName}）V1_${today}.docx`
+    files.push(await tryFile(packageId, input.caseId, filename, '补充协议',
+      renderSpecialized('补充协议.docx', values, exec)))
+    return {}
+  }
+
+  /** 三类专用材料一键成包。缺项标 partial；单文件落盘失败不回滚整包登记状态：
+   * 失败文件以 status:'failed' 入 files，本次返回本次真实结果（无 last_saved_path）。 */
+  const buildSpecializedPackage = async (input = {}, exec = {}) => {
+    const kind = String(input.kind ?? '')
+    if (!SPECIALIZED_KINDS.includes(kind)) specializedFail(`kind 只支持 ${SPECIALIZED_KINDS.join('/')}（收到 ${kind}）`)
+    const caseId = String(input.caseId ?? '')
+    const packageId = `sp-${randomUUID()}`
+    const files = []
+    const missing = []
+    let externalSendBlocked = false
+    const startedAt = new Date().toISOString()
+    // 白名单模板可用面（模拟案件绑定差异：缺缓送模板场景由调用方声明）。
+    const renderExec = { availableTemplates: Array.isArray(input.availableTemplates) ? input.availableTemplates : null, exec: { signal: exec.signal } }
+    const builders = { authorization: buildAuthorization, preservation: buildPreservation, supplementary: buildSupplementary }
+    const builderFlags = await builders[kind](input, missing, files, renderExec, packageId)
+    externalSendBlocked = Boolean(builderFlags.externalSendBlocked)
+    // 缺项清单落成文档（三类同用；无缺项不出清单）。
+    if (missing.length) {
+      const titles = { authorization: '当前授权手续所缺材料', preservation: '当前保全手续所缺材料', supplementary: '本次补充协议所缺信息' }
+      files.push(await registerMissingList(packageId, caseId, titles[kind], missing))
+    }
+    const failed = files.filter((row) => row.status !== 'ok')
+    const status = missing.length || failed.length ? 'partial' : 'complete'
+    const stamp = new Date().toISOString()
+    db.prepare(`INSERT INTO doc_specialized_packages
+      (id, case_id, kind, status, external_send_blocked, files_json, missing_json, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(packageId, caseId, kind, status, externalSendBlocked ? 1 : 0, JSON.stringify(files), JSON.stringify(missing), startedAt, stamp)
+    return { ok: true, packageId, kind, caseId, status, externalSendBlocked, files, missing, savedAt: stamp }
+  }
+
+  const getSpecializedPackage = (query = {}) => {
+    const row = packageRow(String(query.id ?? ''))
+    if (!row) specializedFail(`专用材料包不存在: ${query.id ?? ''}`, '', 404)
+    return rowToView(row)
+  }
+
+  const listSpecializedPackages = (query = {}) => {
+    const caseId = String(query.caseId ?? '')
+    const rows = caseId === ''
+      ? db.prepare('SELECT * FROM doc_specialized_packages ORDER BY created_at DESC LIMIT 200').all()
+      : db.prepare('SELECT * FROM doc_specialized_packages WHERE case_id = ? ORDER BY created_at DESC LIMIT 200').all(caseId)
+    return { ok: true, items: rows.map(rowToView) }
+  }
+
+  return { buildSpecializedPackage, getSpecializedPackage, listSpecializedPackages }
 }

@@ -1,7 +1,7 @@
 # assets-src 正本哈希基线（issue #6 批1-01 资产正本化；sha256sum 格式，仓库根 `sha256sum -c` 可验）
 # 正本=packaging/assets-src（git 管辖）；排除 __pycache__/.pyc；单文件上限 50MB（>52428800B 拒收）
 # 公共脱敏运行依赖=vendor/anonymizer-runtime（离线stage缓存；来源与版本见packaging/anonymizer-runtime-lock.json，保留各原许可）；NER/OCR私有模型不入册不随包
-# 12271 files, 1015659753 bytes
+# 12289 files, 1015896138 bytes
 51510a6e63c59a35d8a47fbaebdfb01bcc39c4ec7c8fc914f8839e9f2428c838  packaging/assets-src/anonymizer-runtime/dsh-bundle/SOURCE.md
 7992a39d6cde5e050eb78461a8bf9ad986175a94826e835c110b3967290bd249  packaging/assets-src/anonymizer-runtime/dsh-bundle/client/client.js
 6128720f70e860f58550266318ba9ce5f46b282de6fe9adaa78b78cd0592857c  packaging/assets-src/anonymizer-runtime/dsh-bundle/cordis.patch.yml
@@ -10661,6 +10661,15 @@ b37e7d0abe84bb75230e350f23c1380f2ee00acbbab617887e54a05b99f054d7  packaging/asse
 04170d2655c36c41edec990f8d6924772e5c63158a40c4c52b9359147691fbf5  packaging/assets-src/skills/legal-case-analysis-template/skill.json
 24d6ed4d9dd791d6e21109bc96f4318fcbb3d3b656267903672cd0e0b07aab7f  packaging/assets-src/skills/legal-case-analysis/SKILL.md
 fe3bb76b61d37d325cbcb1bfcdf8636516d14e47d59731782c729b3a70587787  packaging/assets-src/skills/legal-case-analysis/skill.json
+1e9157a1326bd6a0e32f7a382e25f076ad0c0d5fb07faa2e13a665d6e331a269  packaging/assets-src/skills/legal-doc-from-evidence/SKILL.md
+430720373d4719aeceec4c7220e01aaf29c343aa2b23a7bf385be56ba41a7a63  packaging/assets-src/skills/legal-doc-from-evidence/SOURCE.md
+376666b16d5e552181dc3ff6af6a48a38524537b55681b7ea2bfbd4479b3f5c6  packaging/assets-src/skills/legal-doc-from-evidence/references/case_facts_template.md
+1536b767ae6cc9a7dad86d0077f71cc244cec94d9d5e10e5ffd748393697cb52  packaging/assets-src/skills/legal-doc-from-evidence/references/民事答辩状格式规范.md
+0c64f3cb0a97bfc031fe8e1761c4329ad6b7986830a9bff0878b740c5fa3b439  packaging/assets-src/skills/legal-doc-from-evidence/references/民事起诉状格式规范.md
+c0852b4d4917c3de76ff8eca9efe4f5dbad0672beb5275d4894a94ca14653f5f  packaging/assets-src/skills/legal-doc-from-evidence/references/法律意见书格式规范-非诉用.md
+d490fa76cbfbea6bae5c7899a4742ddfe4025c766d17961c548667ba8dda835d  packaging/assets-src/skills/legal-doc-from-evidence/references/法律意见书（诉讼用）格式规范.md
+7d00cbe39a3d77f846d15f5a51e980f11f5e623fa23fa609aed412edbc157932  packaging/assets-src/skills/legal-doc-from-evidence/references/法律意见书（非诉用）格式规范.md
+a17e77ad06934753db723c676ac7bf48eb05d02337ff21ff38ed5abd48757f0f  packaging/assets-src/skills/legal-doc-from-evidence/references/知识产权专家法律意见书格式规范.md
 e994b35a4dbf5d4e7995906f379559ea803c552ae11a9c1dfb40a35df4ef12a0  packaging/assets-src/skills/legal-memo-generator/SKILL.md
 13b4352a0cbfac4a8e3b39d964db8e803f6246ce751d1cd8414df6b9b325b6c1  packaging/assets-src/skills/legal-memo-generator/skill.json
 eaa65a329d6d30d7b478a212c3bb4cffb9da48b6b3764515b0fd790debf0b89b  packaging/assets-src/skills/legal-paper-anti-ai-traces/SKILL.md
@@ -11036,6 +11045,14 @@ aeeffd4b48bacf97f9eafb299bdc3009287ab91d2b927f261ef0ca859933acf9  packaging/asse
 42c16a69150c186c881a3e27c4bc7e6bc1fb58ce5e9856670e5f13646200b498  packaging/assets-src/skills/legal_document_formatting/templates/element-based/tagged/zxfysqs.docx
 a2e54d742a864a0a89f7dabd81ae38ad92951578fe29f6be439068f86417b0a3  packaging/assets-src/skills/legal_document_formatting/templates/element-based/tagged/zxjdsqs.docx
 99a24b7006847eb043b32481b558741f5384c02b7f56d66516920e54092472b1  packaging/assets-src/skills/legal_document_formatting/templates/element-based/tagged/zxyysqs.docx
+6b73807649fed581b54c046b25081a7b110fbbf4cffe5f1954dadc18ec0fc358  packaging/assets-src/skills/legal_document_formatting/templates/element-templates-specialized/SOURCE.md
+49ce0548e97942b0bd01ba609cae98521d2f79667be5bfa7da9abc8562866885  packaging/assets-src/skills/legal_document_formatting/templates/element-templates-specialized/field-mappings.json
+e76d5834d50bd4a43ba381bf4f27110296c0a291d46943f6dd755a734afb0583  packaging/assets-src/skills/legal_document_formatting/templates/element-templates-specialized/所函.docx
+2769f05aff8f8d887a8a9993aeccb1297eb0a408758e5812e6f6cfb7bfd45d93  packaging/assets-src/skills/legal_document_formatting/templates/element-templates-specialized/授权委托书.docx
+cf2f8a0f8355af0f6a920ea057fdd1658c8992053277e1b07201ffc68e72d35c  packaging/assets-src/skills/legal_document_formatting/templates/element-templates-specialized/暂缓送达申请书.docx
+7731e6a958ca7df9b479dce399888bdd6d708821788784ff8a647d40d96d3413  packaging/assets-src/skills/legal_document_formatting/templates/element-templates-specialized/法定代表人身份证明书.docx
+e256157edb9aa29deb227533896b8f64177151c4d1c186aaac00012a0af62ce7  packaging/assets-src/skills/legal_document_formatting/templates/element-templates-specialized/补充协议.docx
+0037219c95c669dac75ebfcb3b3be6b7b368fdda2ef0b023618f0bdf82ecd3eb  packaging/assets-src/skills/legal_document_formatting/templates/element-templates-specialized/财产保全申请书.docx
 194362e8dc1b656d2bd96682bac5127f48b1e3c723cbb7a99ee1a6eb9ffb072d  packaging/assets-src/skills/legal_document_formatting/tests/test_docx_worker.py
 6885613b2934b8a351d0f7cf88cb3e1748e7afa383c50a4abc6ebdc3653403dc  packaging/assets-src/skills/legal_document_formatting/tests/test_pdf_worker.py
 246cfe9f2013cb8e8d03d5a5fc7290bca88572bfe54062485e411c3661f42457  packaging/assets-src/skills/legal_document_formatting/tests/test_skill_runner.py
@@ -11086,6 +11103,7 @@ aa4f60b1fc6b332eb561869181b1e696ba48b1183ce8e6a39c135678ff01498e  packaging/asse
 3ddf9be5c28fe27dad143a5dc76eea25222ad1dd68934a047064e56ed2fa40c5  packaging/assets-src/skills/liquiditaetsvorschau-insolvenzrechtlich/LICENSE.txt
 c208bdf87925af64ce68e45d59b63ab2d1d6cff15f77da22ae3bf8d23c0bf3e2  packaging/assets-src/skills/liquiditaetsvorschau-insolvenzrechtlich/SKILL.md
 8f9cd6da32f71040fe51cb86cc6d6632384fc0ec206e377a485894791ca2f009  packaging/assets-src/skills/liquiditaetsvorschau-insolvenzrechtlich/SOURCE.md
+7ab0d3014e3163756859dc56a3c8e7106ec393cc3564e487b9ff9612dbe1df0e  packaging/assets-src/skills/litigation-drafting/references/element-templates-drafting.md
 ac0c57009948843fe981b5aa9b44ee1c70355c9e2928520ebb688c81d542780e  packaging/assets-src/skills/litigation-prep/SKILL.md
 7788a15cfbd53d2cb68b7b1b6af7eb144512cd988afe2da86b79ea777719149b  packaging/assets-src/skills/litigation-prep/case-database.md
 de885c8740fb0f38e17ccbdf82b01f58eb8a117cf8475310c6796003d19b7072  packaging/assets-src/skills/litigation-prep/case-intake-template.md

@@ -5269,8 +5269,104 @@ import {Conversion} from './conversion.js'
       }))
   }
 
+  // P02-W05 A1023/A1299：诉讼生成区（选类型/目标/双方材料、会话侧栏状态、生成状态、
+  // 引用回读与原件实时变更显示）。状态/动作在调用方，此处纯渲染；只新增函数。
+  function renderLitigationPanel({ busy = false, docType = 'complaint', goal = '', materials = [], selectedFids = [], confirmedParties = [], draft = null, citations = [], rejectedCitations = [], missing = [], retrieval = null, changes = [], notice = '', onDocTypeChange, onGoalChange, onToggleMaterial, onSelect, onGenerate, onRefine, onCancel, onCitationBack } = {}) {
+    const materialRow = material => {
+      const picked = selectedFids.includes(material.fid)
+      return h('label', { className: 'jd-cr-row', key: material.fid + ':' + material.revision },
+        h('input', { type: 'checkbox', checked: picked, disabled: busy,
+          onChange: () => typeof onToggleMaterial === 'function' && onToggleMaterial(material) }),
+        h('span', null, (material.side === 'opposing' ? '对方' : '我方') + ' · ' + material.name
+          + ' · FID ' + material.fid + ' @ r' + material.revision + (material.page ? ' · 第' + material.page + '页' : '')))
+    }
+    return h('section', { className: 'jd-stage', 'aria-label': '诉讼文书生成' },
+      h('div', { className: 'jd-stage-head' }, h('h2', null, '诉讼文书生成（起诉/答辩）'),
+        h('p', { className: 'jd-muted' }, '选择文书类型、诉讼目标与双方材料后生成草稿；逐处引用回查证据（同名不同 FID 各自定位，跨案材料不能带入）；证明目的不冒成证据内容；缺事实标缺不编诉请。')),
+      notice && h('p', { className: 'jd-notice', role: 'status' }, notice),
+      h('div', { className: 'jd-cr-row' },
+        h('label', null, '文书类型 ',
+          h('select', { value: docType, disabled: busy, onChange: event => typeof onDocTypeChange === 'function' && onDocTypeChange(event.target.value) },
+            h('option', { value: 'complaint' }, '民事起诉状'),
+            h('option', { value: 'answer' }, '民事答辩状'))),
+        h('label', null, '诉讼目标 ',
+          h('input', { type: 'text', value: goal, disabled: busy, placeholder: '如：追讨本金与逾期利息（待核实处标缺）',
+            onChange: event => typeof onGoalChange === 'function' && onGoalChange(event.target.value) }))),
+      h('div', { className: 'jd-cr-row' },
+        h('strong', null, '我方当事人：'),
+        confirmedParties.length
+          ? h('span', null, confirmedParties.map(row => row.name + (row.role ? '（' + row.role + '）' : '（角色待核）')).join('、'))
+          : h('span', { className: 'jd-error' }, '请明确我方当事人——不从附件猜受托方')),
+      h('div', { className: 'jd-actions' },
+        h('p', { className: 'jd-muted' }, '双方材料（按 FID/revision 冻结选中范围）：')),
+      materials.map(materialRow),
+      h('div', { className: 'jd-actions' },
+        typeof onSelect === 'function' && h('button', { type: 'button', disabled: busy || !selectedFids.length, onClick: onSelect }, '保存选择（' + selectedFids.length + ' 件材料）'),
+        typeof onGenerate === 'function' && h('button', { type: 'button', disabled: busy || !selectedFids.length, onClick: onGenerate }, busy ? '生成中…' : '生成草稿'),
+        typeof onCancel === 'function' && busy && h('button', { type: 'button', onClick: onCancel }, '取消生成')),
+      draft && h('div', { className: 'jd-actions' },
+        typeof onRefine === 'function' && h('button', { type: 'button', disabled: busy, onClick: onRefine }, '按指令精炼'),
+        h('p', { className: 'jd-muted' }, '草稿 ' + (draft.draftId || '') + ' · 轮次 ' + (draft.round ?? 0) + ' · 状态 ' + (draft.status || ''))),
+      retrieval && h('p', { className: 'jd-muted' }, '检索面：' + (retrieval.mode || 'fts')
+        + (retrieval.warning ? '（' + retrieval.warning + '）' : '（FTS 关键词检索；语义索引未就绪时如实显示，不伪称语义）')),
+      missing.length > 0 && h('p', { className: 'jd-error', role: 'alert' }, '缺事实（待核，不编案情/诉请）：' + missing.join('、')),
+      rejectedCitations.length > 0 && h('p', { className: 'jd-error', role: 'alert' },
+        '拒采纳引用（不在选中范围）：' + rejectedCitations.map(row => row.evidence_item_id).join('、')),
+      citations.map((row, index) => h('article', { className: 'jd-change', key: (row.evidence_item_id || 'c') + ':' + index },
+        h('div', { className: 'jd-change-meta' }, h('strong', null, '引用 [证据#' + (row.evidence_item_id || '') + ']'),
+          h('span', null, (row.pages && row.pages.length ? '第 ' + row.pages.join('/') + ' 页' : '页码待核') + ' · ' + (row.verified === true ? '回读命中' : row.verified === false ? '回读未命中（拒采）' : '未回读'))),
+        h('p', null, '原文「' + String(row.quote || '').slice(0, 80) + '」'),
+        h('p', { className: 'jd-muted' }, '证明目的（律师主张）：' + String(row.purpose || '未填') + ' · 用于：' + String(row.used_in || '')),
+        h('div', { className: 'jd-actions' },
+          typeof onCitationBack === 'function' && h('button', { type: 'button', disabled: busy || !row.blockId, onClick: () => onCitationBack(row) }, '回读上下文')))),
+      changes.length > 0 && h('p', { className: 'jd-muted' }, '原件实时变更：' + changes.map(row => (row.label || row.blockId || '') + (row.decision ? '（' + row.decision + '）' : '（待接受/拒绝）')).join('；')))
+  }
+
+  // P02-W05 A0653：专用材料区（确认授权/保全请求/party 与缺件清单、单份/联合授权
+  // 选择）。状态/动作在调用方，此处纯渲染；只新增函数。
+  function renderSpecializedPanel({ busy = false, kind = 'authorization', mode = 'single', matters = '', preserveAmount = '', clueText = '', clients = [], result = null, notice = '', onKindChange, onModeChange, onMattersChange, onPreserveAmountChange, onClueTextChange, onBuild } = {}) {
+    const kindLabels = { authorization: '授权委托材料', preservation: '财产保全材料', supplementary: '补充协议' }
+    return h('section', { className: 'jd-stage', 'aria-label': '专用材料成包' },
+      h('div', { className: 'jd-stage-head' }, h('h2', null, '专用材料一键成包'),
+        h('p', { className: 'jd-muted' }, '授权/保全/补充协议三类；律师确认代理权限、当事人、财产线索与请求后调用；缺项标 partial 不整套假成功；授权权限空白阻止外发；不自动决定冻结额或送达；不代签章。')),
+      notice && h('p', { className: 'jd-notice', role: 'status' }, notice),
+      h('div', { className: 'jd-cr-row' },
+        h('label', null, '材料类型 ',
+          h('select', { value: kind, disabled: busy, onChange: event => typeof onKindChange === 'function' && onKindChange(event.target.value) },
+            Object.entries(kindLabels).map(([value, label]) => h('option', { value, key: value }, label))),
+          kind === 'authorization' && h('span', null,
+            ' · 授权选择 ',
+            h('select', { value: mode, disabled: busy, onChange: event => typeof onModeChange === 'function' && onModeChange(event.target.value) },
+              h('option', { value: 'single' }, '单份（逐委托人）'),
+              h('option', { value: 'combined' }, '联合（多委托人合并一份）'))))),
+      kind === 'authorization' && h('div', { className: 'jd-cr-row' },
+        h('label', null, '授权权限（代理事项，空白不外发） ',
+          h('input', { type: 'text', value: matters, disabled: busy, placeholder: '如：一般授权/特别授权（列明权限）',
+            onChange: event => typeof onMattersChange === 'function' && onMattersChange(event.target.value) }))),
+      kind === 'preservation' && h('div', { className: 'jd-cr-row' },
+        h('label', null, '保全金额（律师确认，不自动决定冻结额） ',
+          h('input', { type: 'text', value: preserveAmount, disabled: busy, placeholder: '如：人民币 100,000 元及利息',
+            onChange: event => typeof onPreserveAmountChange === 'function' && onPreserveAmountChange(event.target.value) })),
+        h('label', null, '财产线索（逐被申请人） ',
+          h('input', { type: 'text', value: clueText, disabled: busy, placeholder: '如：张三：名下房产一处（沪不动产证号…）',
+            onChange: event => typeof onClueTextChange === 'function' && onClueTextChange(event.target.value) }))),
+      clients.length > 0 && h('p', { className: 'jd-muted' }, '当事人：' + clients.map(row => row.name + (row.type === 'legal' ? '（法人）' : '（自然人）')).join('、')),
+      h('div', { className: 'jd-actions' },
+        typeof onBuild === 'function' && h('button', { type: 'button', disabled: busy, onClick: onBuild }, busy ? '成包中…' : '生成专用材料包')),
+      result && h('div', null,
+        h('p', { className: result.status === 'complete' ? 'jd-muted' : 'jd-error', role: 'status' },
+          '包 ' + (result.packageId || '') + ' · 类型 ' + (result.kind || '') + ' · 状态 ' + (result.status || '')
+          + (result.externalSendBlocked ? ' · 授权权限空白，已阻止外发' : '')),
+        result.missing && result.missing.length > 0 && h('p', { className: 'jd-error', role: 'alert' },
+          '缺件清单（逐人列明，同名不覆盖）：' + result.missing.join('；')),
+        (result.files || []).map(row => h('div', { className: 'jd-cr-row', key: row.filename },
+          h('span', null, (row.label || '') + ' · ' + (row.filename || '')
+            + (row.documentId ? ' · doc ' + row.documentId + ' @ r' + row.revision : '')
+            + (row.status === 'failed' ? ' · 失败：' + (row.error || '') : ''))))))
+  }
+
   const css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}.jd-snapshot-row{display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:2px 0}.jd-decision-accepted{color:#277244}.jd-decision-rejected{color:#a13f3f}.jd-decision-pending{color:var(--ds-text-muted)}.jd-cr-row{display:flex;align-items:center;gap:8px;font-size:13px;flex-wrap:wrap;margin:4px 0}.jd-cr-row input,.jd-cr-row select{font:inherit;font-size:13px;padding:5px 8px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:4px;max-width:220px}.jd-neg-chip{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;border:1px solid var(--ds-border)}.jd-neg-proposed{background:#FFF7E0;border-color:#E0C97F}.jd-neg-agreed{background:#E6F4EA;border-color:#7FA98B}.jd-neg-rejected{background:#FDECEA;border-color:#D99A94}.jd-neg-parked{background:#EEF0F3;border-color:#AAB2BD}.jd-neg-suggested{outline:2px dashed #E0C97F;outline-offset:1px}.jd-neg-confirmed{outline:2px solid #7FA98B;outline-offset:1px}`
-  export default { name: 'juscite-docs-client', inject: ['slots'], classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, renderDeliveriesPanel, renderSummaryPanel, renderWorkReportPanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, apply(ctx) {
+  export default { name: 'juscite-docs-client', inject: ['slots'], classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, renderDeliveriesPanel, renderSummaryPanel, renderWorkReportPanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderLitigationPanel, renderSpecializedPanel, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, apply(ctx) {
     ctx.effect(() => { const style = document.createElement('style'); style.textContent = css; document.head.append(style); return () => style.remove() }, undefined, 'application')
     ctx.slots.register({ name: 'sidebar.pages', key: 'docs-writing', id: 'docs-writing', scope: 'application', keepAlive: true, category: 'documents', label: '文书起草', order: 20 }, props => h(DocsPage, props))
   } }

@@ -36,6 +36,13 @@ docs/internal/
 # #121 批2: vendored KS runtime closure is product payload (unpdf vendor precedent), not dev deps
 !plugins/dsh-engine/knowledge/ks/node_modules/
 !plugins/dsh-engine/knowledge/ks/node_modules/**
+
+# P02-W05: vendored pizzip/docxtemplater 的内嵌运行依赖（doc-worker 原样复制钉版，属包内资产而非安装工件；
+# pizzip/js/flate.js require pako、docxtemplater require @xmldom/xmldom——缺件即 docs 插件导入失败）
+!plugins/dsh-engine/docs/upstream/doc-worker/vendor/pizzip/node_modules/
+!plugins/dsh-engine/docs/upstream/doc-worker/vendor/pizzip/node_modules/**
+!plugins/dsh-engine/docs/upstream/doc-worker/vendor/docxtemplater/node_modules/
+!plugins/dsh-engine/docs/upstream/doc-worker/vendor/docxtemplater/node_modules/**
 .zcode/
 shell-source/public/dsh/docs/
 

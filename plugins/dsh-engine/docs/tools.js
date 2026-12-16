@@ -595,12 +595,14 @@ function resolveEmbeddedLegalDocumentTemplate(input) {
   }
 }
 
-/** Tool wrapper：非法 documentType = isError（原版 {matched:false, reason} + isError true）。 */
+/** Tool wrapper：非法 documentType = isError（原版 {matched:false, reason} + isError true）；
+ * 代表方未明确时附具名事实边界（A0726，不改变既有匹配行为）。 */
 function resolveLegalDocumentTemplateTool(args) {
   const documentType = normalizeLegalTemplateDocumentType(args?.documentType)
   if (!documentType) {
     return { output: { matched: false, reason: 'documentType 必须为 complaint 或 answer' }, isError: true }
   }
+  const factBoundary = documentFactBoundary(args, documentType)
   const query = String(args?.query ?? '').trim().slice(0, 4_000)
   const template = resolveEmbeddedLegalDocumentTemplate({ query, documentType })
   if (!template) {
@@ -609,10 +611,11 @@ function resolveLegalDocumentTemplateTool(args) {
         matched: false,
         reason: '未匹配到内置模板，可根据材料自主生成结构。',
         supportedCauses: EMBEDDED_LEGAL_DOCUMENT_CAUSES,
+        ...(factBoundary ? { factBoundary } : {}),
       },
     }
   }
-  return { output: template }
+  return { output: { ...template, ...(factBoundary ? { factBoundary } : {}) } }
 }
 
 // ---------------------------------------------------------------------------
@@ -640,6 +643,22 @@ export function normalizeDocumentPreferenceType(raw) {
   if (value.includes('contract') || value.includes('合同') || value.includes('协议')) return 'contract'
   if (value.includes('judgment') || value.includes('判决') || value.includes('裁定')) return 'judgment'
   return 'unknown'
+}
+
+// A0726/K0265（P02-W05）：文书写作事实边界——代表方（我方当事人）未明确时返回
+// 具名澄清指令，不从附件猜受托方；用户立场明确优先，未知我方主体标【待核实】
+// 不猜原告/被告。已有的事实/主张/待核边界文案保持不变。
+const REPRESENTING_PARTY_BOUNDARY =
+  '请明确我方当事人（本所受托代理的是哪一方）：材料中出现的原告/被告身份不等于我方委托人，不得从附件猜测受托方；' +
+  '用户立场明确时以其为准，未知我方主体一律标【待核实】，不猜原告/被告。'
+const REPRESENTING_PARTY_DOC_TYPES = ['complaint', 'answer', 'agency_opinion']
+function documentFactBoundary(args, documentType) {
+  const representing = typeof args?.representingParty === 'string' ? args.representingParty.trim() : ''
+  if (representing) return { representingParty: representing, ok: true }
+  if (REPRESENTING_PARTY_DOC_TYPES.includes(documentType)) {
+    return { code: 'representing_party_unknown', message: REPRESENTING_PARTY_BOUNDARY, guess_forbidden: true, required: true }
+  }
+  return undefined
 }
 
 const opt = (label, description) => ({ label, description })
@@ -825,8 +844,9 @@ async function requestDocumentPreferences(args, exec) {
     }
   }
   const resolution = (res.body ?? {})
+  const factBoundary = documentFactBoundary(args, documentType)
   return {
-    output: { documentType, label, resolution },
+    output: { documentType, label, resolution, ...(factBoundary ? { factBoundary } : {}) },
     ...(resolution.status === 'cancelled' ? { isError: true } : {}),
   }
 }
@@ -1580,6 +1600,7 @@ export function registerDocTools(ctx,pdfTools,docSummaries) {
         description: 'Type of legal document to draft. Use one of: complaint, answer, agency_opinion, legal_opinion, lawyer_letter, contract, judgment. Use "unknown" if uncertain.',
       },
       caseSummary: { type: 'string', description: 'Optional brief summary of the case or document context, used to personalize the prompt.' },
+      representingParty: { type: 'string', description: '我方当事人（本所受托代理哪一方）。诉讼类文书未给时返回具名澄清（A0726：不从附件猜受托方）。' },
     },
     policy: 'auto',
     execute: async (args, exec) => {
@@ -1596,6 +1617,7 @@ export function registerDocTools(ctx,pdfTools,docSummaries) {
     parameters: {
       documentType: { type: 'string', required: true, description: 'Use complaint for 民事起诉状 and answer for 民事答辩状.', enum: ['complaint', 'answer'] },
       query: { type: 'string', required: true, description: 'Case cause and concise task context. Include the exact or likely案由, such as 民间借贷纠纷、物业服务合同纠纷.' },
+      representingParty: { type: 'string', description: '我方当事人（本所受托代理哪一方）。未给时返回具名事实边界（A0726：不从附件猜受托方）。' },
     },
     policy: 'auto',
     execute: async (args) => {
