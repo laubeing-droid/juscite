@@ -4447,3 +4447,19 @@ diligence 本地 20261206_克隆，Apache-2.0。续约分工六个文件原样�
 ### P07-W51 技能导入和中文法研究
 
 legal-sidecar 5990687 的 plugins/legal-sidecar/skills/research-chinese-law 依 Apache-2.0 适配，见 packaging/assets-src/skills/research-chinese-law/SOURCE.md、LICENSE.txt 与 THIRD_PARTY_NOTICES.md。技能编辑说明沿已有 skill-creator，导入修复沿 P12-W01 的原生 IPC、目录和 ZIP 安装器及技能页契约，保留脚本授权、确认覆盖和风险提示。K0106 复验 P05-W15 现有实现，不复制 doc-worker。A1191 仅声明检索边界，不新增关系审核。
+
+## P13-W150 协议起草持久队列与文档 AI 断点恢复（drafting-jobs＋doc_ai_sessions＋applyAiTurn 防重复）（2026-12-17）
+
+### 来源登记（主审集中令：登记集中本档；改过的原文件一律不加文件头来源声明）
+- ms-word-addin（Apache-2.0；20261206_克隆在档 `产品\juscite线\2-观察\ms-word-addin\20261206_克隆\ms-word-addin\`；Apache-2.0 许可文本与 NOTICE 已随 `plugins/dsh-engine/docs/upstream/ms-word-addin/`（P03-W06 建档）保留在档，本包零新增 vendored 文件）：
+  - `src/api/drafting.ts:281-321` `GenerationProgress`（stepIndex/label/status/totalSteps/sections/errorCode）与 `:436-452` `generateDraftQueued` 轮询/取消协议形状：取其协议形状适配为 `docs/drafting-jobs.js` 的 `progressOf` 投影与 `cancelJob`（errorCode=CANCELLED、取消失败显式 cancel_unconfirmed）——运行核不用其 Word addin 通道/Celery，按施工单改挂现 Pi 线程回合（ensureThread/startTurn/readTurns/interruptTurn 注入，index.js apply() 接线）与 docs 同库 `doc_draft_jobs` 任务行；非逐字复制，无整文件照搬。
+- juscite-channel-261205-v0.4.2（无许可文件/NONE，未授予复制权）：K0053（同 turn 双投 applyAiTurn 双写）与 K0052/M015（文档→thread 断点链接缺失）为成员观察差异来源；本包只取行为差异在既有本仓文件上修（shelf.js applyAiTurn、index.js doc_ai_sessions bind/get），不复制其任何源文件、不设 LICENSE.txt、不标任何宽许可。
+- K0064（并发保存/版本写面）由 P03-W04 已落（docs/index.js updateDocument SAVEPOINT+expectedRevision）；本包按施工单只随验收核对，不重复实现。
+
+### 本包新写/修改
+- `docs/drafting-jobs.js`（new）：createDraftingJobsService（startJob 同库任务行+ensureThread+逐节 startTurn 推进、pollJob 逐节状态+GenerationProgress 同形投影、cancelJob 真实 interruptTurn+等真实终态+cancel_unconfirmed、retrySection 只重跑该节及后续、resumeInterrupted 启动标 interrupted 不自动重跑、dispose 供插件卸载）；逐节成品经 docs.updateDocument（CAS）落 docs 同库并记 authorities/issues/quality（节输出尾部 ```juscite-meta JSON 协议），绝不从纯文本重建 DOCX。
+- `docs/index.js`：openDocsDatabase DDL 区加 `doc_draft_jobs` 表与 `doc_ai_sessions` 链接表（后者与 P02-W04 createDocumentAiSessionsService 同表同列，提挂到 DDL 使挂载早期即存在）；createDocsService 返回对象加 bindDocAiSession/getDocAiSession（bind 前核归属 case 且未删除、base_revision 取当前 revision）；apply() 挂 createDraftingJobsService（现 Pi 回合入口 docHostDocument().turn/read/interrupt + ensureDocumentThread）并注册 /draft-jobs/start|get|cancel|retry 与 /doc-ai-session/bind|get 六条 apiRoute。
+- `docs/shelf.js`：applyAiTurn 加 applied_at 前置幂等返回（applied:'already'）、读轮次/正文/核对期望版本（可选 expected.updatedAt→409 ai_turn_conflict）/写正文与 applied_at 包进 SAVEPOINT apply_ai_turn、镜像写失败返回 {ok,mirrored:false,message:'库已存、镜像待重建'}；/documents/ai-turns/apply 路由透传 expected。
+- `docs/client/docs-client.js`：DocsPage 追加 DraftJobsPanel（起草任务区：任务列表/真实阶段/逐节状态/成品落库 revision、启动/取消/逐节重试/显式续作；轮询只在页面开着时进行，关页不停后台）与 AiSessionResumePanel（AI 恢复区：打开文档查 doc-ai-session 链接→「回到上次会话」→走现 GET /v1/threads/:id 读同 thread 显示 aborted turn 与 revision 基准；基准变更先 CAS 提示不自动重跑）两组件并挂载，既有组件零改动。
+- `docs/package.json`：files 数组加入 drafting-jobs.js（不新增依赖）。
+- 探针：`probes/absorb-P13.suite.mjs` 末尾追加 P13-W150 段（主 rig 八节任务关页重开/第五节失败重试/取消确认/双投幂等/镜像失败/并发保存/删除与串案 bind + 重启 rig 预种 running/queued 遗留行→interrupted/显式续作）；`probes/fixtures/doc-ai-turn-apply/probe.json`（K0053 合成反例，复跑入口）。

@@ -634,19 +634,69 @@ export function createShelfService(config = {}) {
       return row
     },
 
-    /** apply：AI 产出并入正文（append 语义，原版 docs:ai:apply 同款「插入文档」）。 */
-    applyAiTurn(documentId, turnId) {
-      const turn = db.prepare('SELECT * FROM doc_ai_turn WHERE id = ? AND document_id = ?').get(turnId, documentId)
-      if (!turn) throw new NamedApiError('not_found', `doc ai turn not found: ${turnId}`, 404)
-      const cur = getRow(documentId, { includeTrashed: true })
-      if (!cur) throw new NamedApiError('not_found', `document not found: ${documentId}`, 404)
-      const merged = cur.content ? `${cur.content}\n\n${turn.output}` : turn.output
-      const updated = service.updateDocumentContent(documentId, { content: merged })
-      db.prepare('UPDATE doc_ai_turn SET applied_at = ? WHERE id = ?').run(Date.now(), turnId)
-      return {
-        document: updated,
-        turn: { id: turn.id, documentId, output: turn.output, appliedAt: Date.now(), createdAt: 0 },
+    /**
+     * apply：AI 产出并入正文（append 语义，原版 docs:ai:apply 同款「插入文档」）。
+     * P13-W150（K0053）：同 turn 双投只落一次——开头先 SELECT applied_at，非 NULL
+     * 直接返回既有已应用结果（不再 append/update）；其后读轮次/正文、核对期望版本、
+     * 写正文与 applied_at 包进同库 SAVEPOINT apply_ai_turn（异常 ROLLBACK TO+RELEASE
+     * 重抛）；镜像写失败返回 {ok:true, mirrored:false, message:'库已存、镜像待重建'}
+     * ——库已是新正文，applied_at 已落，重试本函数幂等返回同一结果、不再追加。
+     * @param {string} documentId
+     * @param {string} turnId
+     * @param {{ updatedAt?: number|string }} [expected] 可选期望版本（document.updated_at）；
+     *   提供且与当前不符 → 409 ai_turn_conflict（CAS，双窗冲突提示面）。
+     */
+    applyAiTurn(documentId, turnId, expected = null) {
+      const appliedRow = db.prepare('SELECT * FROM doc_ai_turn WHERE id = ? AND document_id = ?').get(turnId, documentId)
+      if (!appliedRow) throw new NamedApiError('not_found', `doc ai turn not found: ${turnId}`, 404)
+      if (appliedRow.applied_at !== null) {
+        const current = getRow(documentId, { includeTrashed: true })
+        if (!current) throw new NamedApiError('not_found', `document not found: ${documentId}`, 404)
+        return {
+          ok: true,
+          document: current,
+          turn: { id: appliedRow.id, documentId, output: appliedRow.output, appliedAt: appliedRow.applied_at, createdAt: appliedRow.created_at },
+          applied: 'already',
+        }
       }
+      const now = Date.now()
+      db.exec('SAVEPOINT apply_ai_turn')
+      try {
+        const turn = db.prepare('SELECT * FROM doc_ai_turn WHERE id = ? AND document_id = ?').get(turnId, documentId)
+        const cur = getRow(documentId, { includeTrashed: true })
+        if (!turn) throw new NamedApiError('not_found', `doc ai turn not found: ${turnId}`, 404)
+        if (!cur) throw new NamedApiError('not_found', `document not found: ${documentId}`, 404)
+        if (expected && expected.updatedAt !== undefined && Number(expected.updatedAt) !== Number(cur.updatedAt)) {
+          const conflict = new NamedApiError('conflict', '文档已有新版本（另一窗口/会话已保存），请重读后再并入该 AI 产出', 409)
+          conflict.code = 'ai_turn_conflict'
+          throw conflict
+        }
+        const merged = cur.content ? `${cur.content}\n\n${turn.output}` : turn.output
+        if (merged.length > DOCUMENTS_MAX_CONTENT_CHARS) {
+          throw new NamedApiError('validation_error', `document content exceeds ${DOCUMENTS_MAX_CONTENT_CHARS} chars`, 400)
+        }
+        db.prepare('UPDATE document SET content = ?, updated_at = ? WHERE id = ?').run(merged, now, documentId)
+        db.prepare('UPDATE doc_ai_turn SET applied_at = ? WHERE id = ?').run(now, turnId)
+        auditAppend({ kind: 'ai_turn_applied', subject: turnId, payload: { documentId, chars: merged.length } })
+        db.exec('RELEASE apply_ai_turn')
+      } catch (error) {
+        try { db.exec('ROLLBACK TO apply_ai_turn') } catch { /* SAVEPOINT 已不存在时幂等 */ }
+        try { db.exec('RELEASE apply_ai_turn') } catch { /* 同上 */ }
+        throw error
+      }
+      // 库已提交（真源=库）；镜像为消费侧落盘，写失败不回滚库、具名返回待重建。
+      const row = getRow(documentId, { includeTrashed: true })
+      const applied = db.prepare('SELECT applied_at FROM doc_ai_turn WHERE id = ?').get(turnId)
+      let mirrored = true
+      try { writeFileSync(mirrorPath(row.id), row.content, 'utf8') } catch { mirrored = false }
+      const result = {
+        ok: true,
+        document: row,
+        turn: { id: appliedRow.id, documentId, output: appliedRow.output, appliedAt: applied?.applied_at ?? now, createdAt: appliedRow.created_at },
+        applied: 'fresh',
+      }
+      if (!mirrored) return { ...result, mirrored: false, message: '库已存、镜像待重建' }
+      return { ...result, mirrored: true }
     },
 
     clearAiTurn(documentId, turnId) {
@@ -976,7 +1026,8 @@ export function mountShelfFace(ctx, service, json) {
   })
   shelfRoute('/documents/ai-turns/apply', ['POST'], async (request) => {
     const body = await readBody(request)
-    return service.applyAiTurn(typeof body?.id === 'string' ? body.id : '', typeof body?.turnId === 'string' ? body.turnId : '')
+    return service.applyAiTurn(typeof body?.id === 'string' ? body.id : '', typeof body?.turnId === 'string' ? body.turnId : '',
+      body && typeof body === 'object' ? { updatedAt: body.updatedAt ?? body.expectedUpdatedAt } : null)
   })
   shelfRoute('/documents/ai-turns/clear', ['POST'], async (request) => {
     const body = await readBody(request)

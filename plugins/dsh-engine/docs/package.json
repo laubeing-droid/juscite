@@ -97,6 +97,7 @@
     "contract-reviews.js",
     "contract-history.js",
     "drafting-runs.js",
+    "drafting-jobs.js",
     "drafting.js",
     "inline-completion.js",
     "upstream/redline/document-amendment-legal-contract.js",

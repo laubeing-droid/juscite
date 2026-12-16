@@ -2983,6 +2983,10 @@ import {Conversion} from './conversion.js'
       renderTranslationPanel({ busy, hasCurrent: !!current, trans, onTrans: value => setTrans(value), onTranslate: () => act(translateSegments), onConfirm: (row, confirmed) => act(() => confirmSegment(row, confirmed)), onExport: () => act(exportTranslation) }),
       // P02-W04：起草运行（多阶段/问题/更新/停继续/断电恢复同线程）与答复草拟卡（partial 可编辑/批注线程插入）。
       h(DraftingRunPanel, { key: 'drafting-run-' + (current?.id || 'none'), api, current }),
+      // P13-W150：协议起草任务区（durable queue：关页后台继续/逐节状态与重试/续作）
+      // 与 AI 会话恢复区（doc-ai-session 链接命中→回到上次会话；基准变更先 CAS 提示）。
+      h(DraftJobsPanel, { key: 'draft-jobs-' + (current?.id || 'none'), api, current }),
+      h(AiSessionResumePanel, { key: 'ai-session-resume-' + (current?.id || 'none'), api, current }),
       // P02-W09：文书交付面板（草稿/待签/已登记/已发送真实状态）与白话解释派生入口。
       renderReviewDeliveryPanel({ busy, hasCurrent: !!current, form: deliveryForm, onForm: setDeliveryForm, onSnapshot: () => act(snapshotDelivery), onRegister: (mode, row) => act(() => registerDelivery(mode, row)), onReconcile: row => act(() => reconcileDelivery(row)), onSend: row => act(() => sendDelivery(row)), deliveries, reconcileResult }),
       current && h(casebriefInsertRegion, { key: current.id + '@' + current.revision, document: current,
@@ -5157,6 +5161,160 @@ import {Conversion} from './conversion.js'
       }))
   }
 
+  // P13-W150（A0154）：协议起草任务区——draft-jobs 列表（真实阶段/逐节状态/成品链接）、
+  // 启动/取消/逐节重试与 interrupted 显式续作。轮询只在页面开着时进行：关页即停轮询，
+  // 服务端任务行继续推进（不取消后台）；重开按 documentId 列出同库任务行即续接显示。
+  function DraftJobsPanel({ api, current } = {}) {
+    const docId = current ? current.id : ''
+    const [jobs, setJobs] = useState([])
+    const [active, setActive] = useState(null)
+    const [sectionsText, setSectionsText] = useState('')
+    const [busy, setBusy] = useState(false)
+    const [notice, setNotice] = useState('')
+    const refresh = async (draftId) => {
+      if (!docId) return
+      const list = await api('draft-jobs/get?documentId=' + encodeURIComponent(docId))
+      setJobs(list.items || [])
+      const chosen = draftId || (active && active.draftId) || ((list.items && list.items[0] && list.items[0].draftId) || '')
+      if (chosen) {
+        const job = await api('draft-jobs/get?draftId=' + encodeURIComponent(chosen))
+        if (job && job.ok) setActive(job)
+      }
+    }
+    useEffect(() => {
+      setActive(null); setNotice('')
+      if (docId) refresh().catch(failure => setNotice(failure.message || String(failure)))
+    }, [docId])
+    // 只对 queued/running 任务轮询（2s）；组件卸载/切文书即停，后台不受影响。
+    useEffect(() => {
+      const draftId = active && active.draftId
+      if (!draftId || !['queued', 'running'].includes(active.status)) return undefined
+      const timer = setInterval(() => {
+        api('draft-jobs/get?draftId=' + encodeURIComponent(draftId))
+          .then(job => { if (job && job.ok) setActive(job) }).catch(() => {})
+      }, 2000)
+      return () => clearInterval(timer)
+    }, [active && active.draftId, active && active.status])
+    const act = async work => {
+      setBusy(true)
+      try { const message = await work(); if (message) setNotice(message) } catch (failure) { setNotice(failure.message || String(failure)) } finally { setBusy(false) }
+    }
+    // 每行一节：`节标题|提示词` 或整行提示词（合成八节协议即逐行粘贴）。
+    const parseSections = text => String(text || '').split('\n').map(line => line.trim()).filter(Boolean).map(line => {
+      const sep = line.indexOf('|')
+      return sep > 0 ? { title: line.slice(0, sep).trim(), prompt: line.slice(sep + 1).trim() } : { title: '', prompt: line }
+    })
+    const start = () => act(async () => {
+      const sections = parseSections(sectionsText)
+      if (!sections.length) throw new Error('请先按行填写各节（节标题|提示词）')
+      const job = await api('draft-jobs/start', {
+        documentId: docId, caseId: (current && current.case_id) || '', sections,
+      })
+      await refresh(job.draftId)
+      return '起草任务已启动：' + job.draftId + '（关页后台继续；重开自动续接显示）'
+    })
+    const cancel = () => act(async () => {
+      const value = await api('draft-jobs/cancel', { draftId: active.draftId })
+      await refresh(active.draftId)
+      return value && value.cancelled ? '已确认后台停止（cancelled）' : ('取消未确认：' + (value && value.reason || 'cancel_unconfirmed') + '（后台状态以轮询为准）')
+    })
+    const retry = index => act(async () => {
+      const job = await api('draft-jobs/retry', { draftId: active.draftId, sectionIndex: index })
+      await refresh(active.draftId)
+      return '已重跑第 ' + (index + 1) + ' 节（已成品节保留不动）'
+    })
+    const resumeNext = () => act(async () => {
+      const index = (active.sections || []).findIndex(section => section.status !== 'done')
+      if (index < 0) throw new Error('没有未完成的节')
+      const job = await api('draft-jobs/retry', { draftId: active.draftId, sectionIndex: index })
+      await refresh(active.draftId)
+      return '显式续作：从第 ' + (index + 1) + ' 节继续（不自动重跑整件）'
+    })
+    const sectionStatusText = { queued: '排队', running: '进行中', done: '已成品', failed: '失败', cancelled: '已取消' }
+    return h('section', { className: 'jd-stage', 'aria-label': '协议起草任务' },
+      h('div', { className: 'jd-stage-head' }, h('h2', null, '协议起草任务（关页后台继续）'),
+        h('div', { className: 'jd-actions' },
+          h('button', { type: 'button', disabled: busy || !docId || !String(sectionsText).trim(), onClick: start }, '启动逐节起草'),
+          h('button', { type: 'button', disabled: busy || !docId, onClick: () => act(async () => { await refresh(); return '已刷新任务列表' }) }, '刷新'))),
+      h('p', { className: 'jd-muted' }, '每行一节（节标题|提示词）。任务与逐节成品落文书库同库；断开轮询不会重复启动；DOCX 原件不能作为逐节目标。'),
+      h('textarea', { rows: 3, placeholder: '第一节|起草当事人与标的条款…\n第二节|起草付款与违约条款…', value: sectionsText, onChange: event => setSectionsText(event.target.value), style: { width: '100%' } }),
+      notice && h('p', { role: 'status' }, notice),
+      h('h3', null, '任务列表 ', h('span', null, jobs.length)),
+      !jobs.length && h('p', { className: 'jd-muted' }, '当前文书还没有起草任务。'),
+      jobs.map(job => h('button', {
+        key: job.draftId, type: 'button',
+        style: { marginRight: 8, fontWeight: active && active.draftId === job.draftId ? 'bold' : 'normal' },
+        onClick: () => act(async () => { await refresh(job.draftId); return '' }),
+      }, job.draftId.slice(0, 14) + '… · ' + (job.progress ? job.progress.label : job.status) + ' · ' + job.status)),
+      active && h('div', { className: 'jd-change' },
+        h('div', { className: 'jd-change-meta' },
+          h('strong', null, '任务 ' + active.draftId),
+          h('span', null, (active.progress ? '第 ' + active.progress.stepIndex + '/' + active.progress.totalSteps + ' 步 · ' : '') + active.status + (active.threadId ? ' · thread ' + active.threadId.slice(0, 12) + '…' : ''))),
+        active.error && h('p', { className: 'jd-error', role: 'alert' }, active.error),
+        h('div', { className: 'jd-actions' },
+          ['queued', 'running'].includes(active.status) && h('button', { type: 'button', disabled: busy, onClick: cancel }, '取消（确认后台停止）'),
+          ['failed', 'interrupted', 'cancelled'].includes(active.status) && h('button', { type: 'button', disabled: busy, onClick: resumeNext }, '显式续作（首个未完成节）')),
+        (active.sections || []).map(section => h('div', { key: section.index, className: 'jd-actions' },
+          h('span', null, '第' + (section.index + 1) + '节 ' + section.title + ' · ' + (sectionStatusText[section.status] || section.status)
+            + (section.status === 'done' ? ' · ' + (section.resultChars || 0) + ' 字 · authorities ' + ((section.authorities || []).length) + ' · issues ' + ((section.issues || []).length)
+              + (section.documentRevision ? ' · 落库 r' + section.documentRevision : '') : '')
+            + (section.error ? ' · ' + section.error : '')),
+          ['failed', 'cancelled', 'interrupted'].includes(active.status) && section.status !== 'done'
+            && h('button', { type: 'button', disabled: busy, onClick: () => retry(section.index) }, '重试该节')))))
+  }
+
+  // P13-W150（K0052/M015）：AI 会话恢复区——打开文档先查 doc-ai-session 链接；命中
+  // 显示「回到上次会话」，点击走现 GET /v1/threads/:id 读同 thread，显示上一 aborted
+  // turn 与文档 revision 基准；文档已变更（base≠current）先按 CAS 提示冲突，不自动重跑。
+  function AiSessionResumePanel({ api, current } = {}) {
+    const docId = current ? current.id : ''
+    const [session, setSession] = useState(null)
+    const [thread, setThread] = useState(null)
+    const [busy, setBusy] = useState(false)
+    const [notice, setNotice] = useState('')
+    useEffect(() => {
+      setSession(null); setThread(null); setNotice('')
+      if (!docId) return
+      api('doc-ai-session/get?documentId=' + encodeURIComponent(docId))
+        .then(value => { if (value && value.ok) setSession(value) })
+        .catch(failure => setNotice(failure.message || String(failure)))
+    }, [docId])
+    const open = async () => {
+      setBusy(true)
+      try {
+        if (session.resumable === false) {
+          setNotice('冲突提示：文档基准 r' + session.link.baseRevision + '，当前 r' + session.document.revision + '——文档已变更，请先核对当前版本再合并，不自动重跑。')
+          return
+        }
+        const request = window.jusciteRuntimeRequest || (window.dsGui && window.dsGui.runtimeRequest)
+        const response = await request('/v1/threads/' + encodeURIComponent(session.link.threadId), 'GET', undefined)
+        const value = JSON.parse(response.body)
+        if (!response.ok) throw new Error(value.message || value.error || '线程读取失败')
+        setThread(value && Array.isArray(value.turns) ? value : (value && value.thread) || null)
+        setNotice('')
+      } catch (failure) { setNotice(failure.message || String(failure)) } finally { setBusy(false) }
+    }
+    const aborted = thread && (thread.turns || []).filter(row => row.status === 'aborted')
+    return h('section', { className: 'jd-stage', 'aria-label': 'AI 会话恢复' },
+      h('div', { className: 'jd-stage-head' }, h('h2', null, 'AI 会话恢复'),
+        session && session.linked && h('div', { className: 'jd-actions' },
+          h('button', { type: 'button', disabled: busy, onClick: open }, '回到上次会话'))),
+      !docId && h('p', { className: 'jd-muted' }, '先打开一份文书。'),
+      docId && !session && h('p', { className: 'jd-muted' }, '正在读取会话链接…'),
+      session && !session.linked && h('p', { className: 'jd-muted' }, '该文书还没有绑定的 AI 会话（发起起草任务或侧栏对话后自动绑定）。'),
+      session && session.linked && h('p', { className: 'jd-muted' },
+        'thread ' + session.link.threadId + ' · 基准 r' + session.link.baseRevision
+        + ' · 当前 r' + session.document.revision
+        + (session.resumable === false ? '（基准已变更：恢复前先核对冲突）' : '')),
+      notice && h('p', { role: 'status' }, notice),
+      thread && h('div', { className: 'jd-change' },
+        h('div', { className: 'jd-change-meta' }, h('strong', null, '会话 ' + (thread.id || session.link.threadId)),
+          h('span', null, '回合 ' + ((thread.turns || []).length) + ' · 基准 r' + session.link.baseRevision)),
+        (thread.turns || []).map(row => h('p', { key: row.id, className: row.status === 'aborted' ? 'jd-error' : 'jd-muted' },
+          row.id + ' · ' + row.status + (row.status === 'aborted' ? '（上次中断，可在此继续）' : ''))),
+        (!aborted || !aborted.length) && h('p', { className: 'jd-muted' }, '该会话没有 aborted 回合；已完成的回合内容在同线程继续可用。')))
+  }
+
   // P02-W51 A0844：输出语言控件（导出面；只新增函数）——常用标签选项 + BCP47 高级输入，
   // 预览后端规范 tag 与语言指令；明确模型生成需人工核对、原值可回看（IDs/原文不译）。
   function renderLanguageControl({ value = 'adapt', onChange, preview = null, disabled = false, busy = false } = {}) {
@@ -5366,7 +5524,7 @@ import {Conversion} from './conversion.js'
   }
 
   const css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}.jd-snapshot-row{display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:2px 0}.jd-decision-accepted{color:#277244}.jd-decision-rejected{color:#a13f3f}.jd-decision-pending{color:var(--ds-text-muted)}.jd-cr-row{display:flex;align-items:center;gap:8px;font-size:13px;flex-wrap:wrap;margin:4px 0}.jd-cr-row input,.jd-cr-row select{font:inherit;font-size:13px;padding:5px 8px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:4px;max-width:220px}.jd-neg-chip{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;border:1px solid var(--ds-border)}.jd-neg-proposed{background:#FFF7E0;border-color:#E0C97F}.jd-neg-agreed{background:#E6F4EA;border-color:#7FA98B}.jd-neg-rejected{background:#FDECEA;border-color:#D99A94}.jd-neg-parked{background:#EEF0F3;border-color:#AAB2BD}.jd-neg-suggested{outline:2px dashed #E0C97F;outline-offset:1px}.jd-neg-confirmed{outline:2px solid #7FA98B;outline-offset:1px}`
-  export default { name: 'juscite-docs-client', inject: ['slots'], classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, renderDeliveriesPanel, renderSummaryPanel, renderWorkReportPanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderLitigationPanel, renderSpecializedPanel, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, apply(ctx) {
+  export default { name: 'juscite-docs-client', inject: ['slots'], classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, DraftJobsPanel, AiSessionResumePanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, renderDeliveriesPanel, renderSummaryPanel, renderWorkReportPanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderLitigationPanel, renderSpecializedPanel, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, apply(ctx) {
     ctx.effect(() => { const style = document.createElement('style'); style.textContent = css; document.head.append(style); return () => style.remove() }, undefined, 'application')
     ctx.slots.register({ name: 'sidebar.pages', key: 'docs-writing', id: 'docs-writing', scope: 'application', keepAlive: true, category: 'documents', label: '文书起草', order: 20 }, props => h(DocsPage, props))
   } }

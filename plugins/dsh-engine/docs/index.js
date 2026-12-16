@@ -149,6 +149,8 @@ import { mountChronologyExport } from './chronology-export.js'
 // 答复草拟 / 行内补全 / 断电恢复文档链接；来源登记见 PROVENANCE.md 本包节）。
 import { mountDrafting } from './drafting.js'
 import { createDraftingRunsService, mountDraftingRuns, createDocumentAiSessionsService, mountDocumentAiSessions } from './drafting-runs.js'
+// P13-W150（A0154）：协议起草 durable queue（逐节推进挂现 Pi 线程回合，任务行同库 doc_draft_jobs）。
+import { createDraftingJobsService } from './drafting-jobs.js'
 import { mountInlineCompletion } from './inline-completion.js'
 // P03-W06（A1285/A1000/A0963）：文档 AI 三类结构化 preset 矩阵（matrix.js）与文书专属会话宿主服务（docx-chat.js）。
 import { createMatrixService, mountMatrix, extractJsonObjectFromText, applyOutputLanguage } from './matrix.js'
@@ -817,6 +819,13 @@ function newId(prefix) {
 function docsError(message, status = 400) {
   const error = new Error(message)
   error.docsStatus = status
+  return error
+}
+
+/** P13-W150：带具名 code 的 docsError（apiRoute 样板透传 code 字段）。 */
+function docsErrorNamed(message, status, code) {
+  const error = docsError(message, status)
+  error.code = code
   return error
 }
 
@@ -1615,6 +1624,35 @@ export function openDocsDatabase(dbPath) {
     CREATE INDEX IF NOT EXISTS idx_documents_case ON documents(case_id);
     CREATE INDEX IF NOT EXISTS idx_documents_created ON documents(created_at);
     CREATE INDEX IF NOT EXISTS idx_doc_versions_document ON doc_versions(document_id, revision);
+
+    -- P13-W150（A0154）：协议起草任务行（draftId/threadId/turnId/输入与来源版本/
+    -- 逐节完成结果/真实阶段/状态 queued|running|done|cancelled|failed|interrupted）。
+    CREATE TABLE IF NOT EXISTS doc_draft_jobs (
+      id TEXT PRIMARY KEY,
+      document_id TEXT NOT NULL,
+      case_id TEXT NOT NULL DEFAULT '',
+      thread_id TEXT NOT NULL DEFAULT '',
+      turn_id TEXT NOT NULL DEFAULT '',
+      input_json TEXT NOT NULL DEFAULT '{}',
+      sections_json TEXT NOT NULL DEFAULT '[]',
+      phase TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'queued',
+      error TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_doc_draft_jobs_document ON doc_draft_jobs(document_id);
+
+    -- P13-W150（K0052/M015）：文档→AI 会话链接表（与 P02-W04 drafting-runs.js
+    -- createDocumentAiSessionsService 同表同列；提到本 DDL 区使表在挂载早期即存在）。
+    CREATE TABLE IF NOT EXISTS doc_ai_sessions (
+      document_id TEXT PRIMARY KEY,
+      case_id TEXT NOT NULL DEFAULT '',
+      thread_id TEXT NOT NULL,
+      last_turn_id TEXT NOT NULL DEFAULT '',
+      base_revision INTEGER NOT NULL,
+      updated_at TEXT NOT NULL
+    );
   `)
   seedDefaultTemplates(db)
   migrateDocumentsSchema(db)
@@ -2510,6 +2548,69 @@ export function createDocsService(db, dbPath) {
         FROM documents WHERE ${visible}`).get(...args)
       const groups=db.prepare(`SELECT kind,count(*) n FROM documents WHERE ${visible} GROUP BY kind ORDER BY kind`).all(...args)
       return {...counts,byKind:Object.fromEntries(groups.map(row=>[row.kind,row.n])),pendingApproval:'unavailable'}
+    },
+
+    // ---- P13-W150（K0052/M015）：文档→AI 会话链接 bind/get ----
+    // 同库 doc_ai_sessions（DDL 在 openDocsDatabase，与 P02-W04 服务同表同列）。
+    // 打开文档先查链接（get）再读现 thread（GET /v1/threads/:id 由调用方走）；
+    // bind 前核 documentId 归属当前 case 且未删除，base_revision 取当前 revision。
+
+    /** Bind one AI session link: ownership checked, base_revision = current revision. */
+    bindDocAiSession(input = {}) {
+      const documentId = str(input.documentId ?? input.document_id)
+      if (documentId === '') throw docsError('缺少文书 id', 400)
+      const threadId = str(input.threadId ?? input.thread_id)
+      if (threadId === '') throw docsError('缺少线程 id（threadId）', 400)
+      const document = this.getDocument(documentId, { includeDeleted: true })
+      if (document.deleted_at !== '') throw docsErrorNamed(`文书已删除（回收站），拒绝绑定 AI 会话: ${documentId}`, 409, 'document_deleted')
+      const caseId = str(input.caseId ?? input.case_id)
+      if (caseId !== '' && document.case_id !== '' && caseId !== document.case_id) {
+        throw docsErrorNamed('案卷与文书归属不匹配，拒绝串案绑定', 403, 'case_mismatch')
+      }
+      const now = nowIso()
+      db.prepare(`INSERT INTO doc_ai_sessions (document_id, case_id, thread_id, last_turn_id, base_revision, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(document_id) DO UPDATE SET case_id=excluded.case_id, thread_id=excluded.thread_id,
+          last_turn_id=excluded.last_turn_id, base_revision=excluded.base_revision, updated_at=excluded.updated_at`)
+        .run(document.id, caseId || document.case_id || '', threadId, str(input.lastTurnId ?? input.last_turn_id), document.revision, now)
+      return { ok: true, link: this.getDocAiSessionLink(documentId) }
+    },
+
+    /** Raw link row of one document (or undefined). */
+    getDocAiSessionLink(documentId) {
+      return db.prepare('SELECT document_id AS documentId, case_id AS caseId, thread_id AS threadId, last_turn_id AS lastTurnId, base_revision AS baseRevision, updated_at AS updatedAt FROM doc_ai_sessions WHERE document_id = ?').get(str(documentId))
+    },
+
+    /**
+     * Read the AI session link of one document with the CAS hint: 基准 revision
+     * 与当前 revision 不一致时 resumable=false（客户端先按 DOCX CAS 提示冲突，
+     * 不自动重跑）。
+     */
+    getDocAiSession(input = {}) {
+      const documentId = str(input.documentId ?? input.document_id)
+      if (documentId === '') throw docsError('缺少文书 id', 400)
+      const document = this.getDocument(documentId, { includeDeleted: true })
+      if (document.deleted_at !== '') throw docsErrorNamed(`文书已删除（回收站），无 AI 会话可恢复: ${documentId}`, 409, 'document_deleted')
+      const caseId = str(input.caseId ?? input.case_id)
+      if (caseId !== '' && document.case_id !== '' && caseId !== document.case_id) {
+        throw docsErrorNamed('案卷与文书归属不匹配，拒绝串案恢复', 403, 'case_mismatch')
+      }
+      const link = this.getDocAiSessionLink(documentId)
+      if (!link) return { ok: true, linked: false, document: { id: document.id, revision: document.revision, case_id: document.case_id, title: document.title } }
+      const revisionChanged = Number(link.baseRevision) !== Number(document.revision)
+      return {
+        ok: true,
+        linked: true,
+        link,
+        resumable: !revisionChanged,
+        ...(revisionChanged ? {
+          code: 'document_revision_changed',
+          reason: '文档基准 revision 已变更：先核对当前版本再合并，不自动重跑。',
+          currentRevision: document.revision,
+          baseRevision: link.baseRevision,
+        } : {}),
+        document: { id: document.id, revision: document.revision, case_id: document.case_id, title: document.title },
+      }
     },
 
     /** Summary counts for the panel footer and `/state`. */
@@ -3865,6 +3966,51 @@ export function apply(ctx, config) {
   mountDraftingRuns(ctx, { apiRoute, json, service: draftingRuns })
   const docAiSessions = createDocumentAiSessionsService({ db, docs, request: businessRequest })
   mountDocumentAiSessions(ctx, { apiRoute, json, service: docAiSessions })
+
+  // ===== P13-W150（A0154/K0052/M015）：协议起草 durable queue =====
+  // 逐节推进挂现 Pi 线程回合（ensureDocumentThread/docHostDocument 同一入口，
+  // 不建第二模型运行核）；任务行/逐节成品落 docs 同库 doc_draft_jobs；
+  // K0064 版本写面（SAVEPOINT+expectedRevision）在 updateDocument（P03-W04）。
+  const draftJobs = createDraftingJobsService({
+    db, docs,
+    ensureThread: (document) => ensureDocumentThread(document),
+    startTurn: async ({ documentId, threadId, prompt }) => {
+      const document = docs.getDocument(documentId)
+      const started = await docHostDocument().turn({
+        documentId, threadId, prompt, displayText: `起草：${prompt.slice(0, 60)}`,
+        documentContext: {
+          documentId, revision: document.revision, title: document.title || '',
+          text: '', contentComplete: true, frozenReferences: [],
+        },
+        toolPolicy: { allow: ['docx_read', 'docx_edit'] }, memoryPolicy: 'none',
+      })
+      return started.turnId
+    },
+    readTurns: async ({ documentId, threadId }) => (await docHostDocument().read({ documentId, threadId })).turns,
+    interruptTurn: ({ documentId, threadId, turnId, reason }) => docHostDocument().interrupt({ documentId, threadId, turnId, reason }),
+  })
+  ctx.effect(() => () => draftJobs.dispose())
+  draftJobs.resumeInterrupted()
+  apiRoute('/draft-jobs/start', ['POST'], async (request) => json(await draftJobs.startJob((await request.json()) ?? {})))
+  apiRoute('/draft-jobs/get', ['GET', 'HEAD'], async (request) => {
+    const query = Object.fromEntries(new URL(request.url).searchParams)
+    const documentId = str(query.documentId ?? query.document_id)
+    if (documentId !== '') return json(draftJobs.listJobs({ documentId, caseId: str(query.caseId) }))
+    return json(draftJobs.pollJob(str(query.draftId)))
+  })
+  apiRoute('/draft-jobs/cancel', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    return json(await draftJobs.cancelJob(str(body.draftId), { settleMs: body.settleMs }))
+  })
+  apiRoute('/draft-jobs/retry', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    return json(await draftJobs.retrySection(str(body.draftId), body.sectionIndex))
+  })
+  apiRoute('/doc-ai-session/bind', ['POST'], async (request) => json(docs.bindDocAiSession((await request.json()) ?? {})))
+  apiRoute('/doc-ai-session/get', ['GET', 'HEAD'], async (request) => {
+    const query = Object.fromEntries(new URL(request.url).searchParams)
+    return json(docs.getDocAiSession({ documentId: str(query.documentId ?? query.id), caseId: str(query.caseId) }))
+  })
   // ===== P02-W05：诉讼文书与专用材料生成（A1023/A1299/A0991/A0940/A0653 路由面） =====
   // 起草：类型/目标/双方材料选择 → 生成（现 Pi responseSchema 结构化回合，schema 契约
   // 见 packaging/assets-src/skills/litigation-drafting/references/element-templates-drafting.md）

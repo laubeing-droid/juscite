@@ -1256,8 +1256,17 @@ function createInstallJobService({ userSkillRoot, catalog }) {
   const write = (record) => {
     record.updatedAt = nowIso()
     jobs.set(record.jobId, record)
-    writeFileSync(recordPath(record.jobId) + '.tmp', JSON.stringify(record) + '\n', 'utf8')
-    renameSync(recordPath(record.jobId) + '.tmp', recordPath(record.jobId))
+    // 集成反馈修复（三轮整组同点崩根因 A）：作业簿写盘失败不再外抛。异步 onStage
+    // 链里 write 抛 ENOENT（作业簿目录被清理）会穿透 installFromPath，链内 catch
+    // 二次 write 再抛，越出后台 IIFE 成未捕获 rejection 崩宿主 node 进程。内存账
+    // jobs 仍是状态真源（status() 照常可读），落盘失败具名降级；目录恢复后由下一
+    // 次 write 自愈，降级窗口经 stderr 具名可见。
+    try {
+      writeFileSync(recordPath(record.jobId) + '.tmp', JSON.stringify(record) + '\n', 'utf8')
+      renameSync(recordPath(record.jobId) + '.tmp', recordPath(record.jobId))
+    } catch (error) {
+      process.stderr.write(`[juscite-skills] install job ${record.jobId} record write degraded (status kept in memory): ${error instanceof Error ? error.message : String(error)}\n`)
+    }
   }
   for (const entry of readdirSync(jobsRoot, { withFileTypes: true })) {
     if (!entry.isFile() || !entry.name.endsWith('.json')) continue

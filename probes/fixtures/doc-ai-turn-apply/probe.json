@@ -1,0 +1,22 @@
+{
+  "id": "doc-ai-turn-apply",
+  "package": "P13-W150",
+  "record": "K0053",
+  "title": "同 turn 双投 applyAiTurn 只追加一次（合成反例，复跑入口）",
+  "note": "全部材料合成；复跑：node probes/absorb-run.mjs P13 P13-W150（本 fixture 由该段读取执行，不单独起进程）。",
+  "document": {
+    "title": "合成和解协议（K0053 反例）",
+    "caseId": "case-w150-k0053",
+    "content": "第一条 合成标的条款：双方按合成金额一次性结清。\n第二条 合成保密条款：合成信息未经合意不得外传。"
+  },
+  "aiTurn": {
+    "output": "第三条 合成补充条款：补偿金额按合成比例于十日内一次性支付。"
+  },
+  "expected": {
+    "applyCount": 2,
+    "appendCount": 1,
+    "mergedContainsOnce": "第三条 合成补充条款：补偿金额按合成比例于十日内一次性支付。",
+    "secondApplyFlag": "already",
+    "turnRowCount": 1
+  }
+}

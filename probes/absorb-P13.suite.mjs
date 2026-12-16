@@ -14383,6 +14383,17 @@ section('P13-W45', '本机技能/资产导入安装链：异步作业、装前�
     assert.equal(readFileSync(join(installedE, 'SKILL.md'), 'utf8'), gammaBeforeReboot, '已装目录原样（不回滚不假装成功）');
     const retryAfterReboot = await skillsApi('/install-jobs/start', { sourcePath: dirA });
     assert.equal(retryAfterReboot.status, 200, '中断作业可重试（同源再 start）');
+    // 集成反馈修复（三轮整组同点崩根因 B）：段内最后一次 start 的异步安装链在整组
+    // 负载下会迟到于 finally 的 rmSync(box)——作业簿目录被删后 onStage 迟到写盘
+    // ENOENT 未捕获崩宿主 node 进程（PASS 行之后崩、汇总行不出）。close/清理前
+    // 轮询作业簿到全部终态（completed/failed/interrupted），不改任何断言与超时口径。
+    for (let deadline = Date.now() + 15000; ; ) {
+      const jobsNow = await skillsApi('/install-jobs/status', {});
+      const pending = (jobsNow.body.jobs || []).filter((row) => !['completed', 'failed', 'interrupted'].includes(row.status));
+      if (pending.length === 0) break;
+      if (Date.now() > deadline) throw new Error('在途安装作业未收敛：' + pending.map((row) => row.jobId + ':' + row.status).join(','));
+      await delay(25);
+    }
 
     // ── 期望8（U0026）：壳选件通道三件套在位，形状=只回 {canceled,path}、取消无副作用 ──
     const ipcSource = readFileSync(join(repo, 'shell-source', 'src', 'main', 'ipc.ts'), 'utf8');
@@ -14421,4 +14432,292 @@ section('P13-W45', '本机技能/资产导入安装链：异步作业、装前�
     for (const [key, value] of savedEnv) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
     await rig.close();
   }
+})
+
+// P13-W150：协议起草持久队列与文档 AI 断点恢复（追加段；absorbRig 隔离 + 合成假回合 transport）。
+section('P13-W150', '协议起草持久队列与文档 AI 断点恢复（drafting-jobs＋doc_ai_sessions＋applyAiTurn 防重复）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { readFileSync, mkdirSync, rmSync, unlinkSync } = await import('node:fs');
+  const { join, dirname, resolve } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const { DatabaseSync } = await import('node:sqlite');
+  const { TurnManager } = await import('../runtime/dist/delegate/turn-manager.js');
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const tick = ms => new Promise(r => setTimeout(r, ms));
+  const until = async (fn, ms = 12000, label = 'wait timeout') => {
+    const deadline = Date.now() + ms;
+    for (;;) {
+      const value = await fn();
+      if (value) return value;
+      if (Date.now() > deadline) throw new Error(label);
+      await tick(25);
+    }
+  };
+  // 假 Pi 回合 delegate：按节 prompt 合成「表格+中文+juscite-meta（authorities/issues/quality）」成品。
+  const makeDelegate = (calls, state) => ({
+    name: 'synthetic-w150-drafting-delegate',
+    async execute(input) {
+      const prompt = String(input.prompt);
+      calls.push({ turnId: input.turnId, prompt });
+      const match = /第(\d+)节「/.exec(prompt);
+      const no = match ? Number(match[1]) : 0;
+      if (prompt.includes('WF150-FAIL-ONCE') && state.failOnceArmed) { state.failOnceArmed = false; throw new Error('合成第五节失败（一次性注入）'); }
+      if (prompt.includes('WF150-HOLD-ABORTABLE')) {
+        await new Promise((resolve) => {
+          if (input.signal.aborted) return resolve();
+          input.signal.addEventListener('abort', resolve, { once: true });
+        });
+        return; // abort 后回合行已由 interruptTurn 置 aborted，不再发成品
+      }
+      if (prompt.includes('WF150-SLOW')) await tick(120);
+      if (input.signal.aborted) return;
+      const now = new Date().toISOString();
+      const body = '## 第' + no + '节 合成条款\n\n| 条款 | 合成约定 |\n| --- | --- |\n| 甲 | 合成中文条款内容' + no + '（含表格与中文） |';
+      const meta = { authorities: ['《合成法》第' + no + '条'], issues: ['合成待确认' + no], quality: { pass: true, note: '合成' } };
+      input.createItem({ id: 'item_' + input.turnId + '_text', turnId: input.turnId, threadId: input.threadId, role: 'assistant', status: 'completed', createdAt: now, kind: 'assistant_text', text: body + '\n\n```juscite-meta\n' + JSON.stringify(meta) + '\n```' });
+    },
+    async abort() {},
+  });
+  const sectionsOf = marks => marks.map((m, i) => ({ title: '第' + (i + 1) + '节合成标题', prompt: '起草第' + (i + 1) + '节「第' + (i + 1) + '节合成标题」 ' + m }));
+
+  // ===== 主 rig：start→poll→cancel 全 HTTP 面 =====
+  const callsA = [], stateA = { failOnceArmed: true };
+  const rig = await absorbRig({ prefix: 'abs-w150-', plugins: ['docs'], domain: 'docs', toolOwner: 'juscite.bridge.juscite-docs', turns: ({ store, bus }) => new TurnManager(store, bus, makeDelegate(callsA, stateA), 'auto') });
+  try {
+    // -- 预期1：八节任务、第二节后「关页」停轮询、后台继续、重开续接；成品落原件（表格/中文/逐节来源）；authorities 不丢；重投 draftId 不重跑 --
+    const baseCalls = callsA.length;
+    const doc1 = (await rig.api('/documents/create', { title: '合成八节协议（P13-W150）', kind: '合同', case_id: 'case-w150-a', content: '合成协议头部。' })).document;
+    const job1 = await rig.api('/draft-jobs/start', { documentId: doc1.id, caseId: 'case-w150-a', sections: sectionsOf(['', '', 'WF150-SLOW', 'WF150-SLOW', 'WF150-SLOW', 'WF150-SLOW', 'WF150-SLOW', 'WF150-SLOW']) });
+    assert.ok(job1.ok && job1.draftId && job1.threadId, 'startJob 返回 draftId/threadId');
+    await until(async () => {
+      const job = await rig.request('/draft-jobs/get?draftId=' + encodeURIComponent(job1.draftId));
+      return job.status === 200 && job.body.sections && job.body.sections[1] && job.body.sections[1].status === 'done' && job.body.sections[2] && job.body.sections[2].status === 'running' ? job.body : false;
+    }, 12000, '第二节成品+第三节进行中 未出现');
+    const callsWhenClosed = callsA.length;
+    // 关页：只停轮询（不调 cancel/start），后台继续推进——期间 delegate 调用仍应增加
+    await tick(500);
+    assert.ok(callsA.length > callsWhenClosed, '关页（停轮询）后后台仍推进（Pi 调用继续增加）');
+    // 重开：同一 draftId 只读续接，不重复启动
+    const reopened = await rig.request('/draft-jobs/get?draftId=' + encodeURIComponent(job1.draftId));
+    assert.equal(reopened.status, 200, '重开后按原 draftId 可读');
+    assert.equal(reopened.body.draftId, job1.draftId, '重开后 draftId 不变（续接显示）');
+    assert.ok(reopened.body.sections.filter(s => s.status === 'done').length >= 2, '重开后已成品节（含 authorities）保留');
+    assert.ok(reopened.body.sections[0].authorities.length > 0, '重开后第1节 authorities 不丢');
+    const reStart = await rig.request('/draft-jobs/start', { documentId: doc1.id, caseId: 'case-w150-a', draftId: job1.draftId, sections: sectionsOf(['', '', 'WF150-SLOW', 'WF150-SLOW', 'WF150-SLOW', 'WF150-SLOW', 'WF150-SLOW', 'WF150-SLOW']) });
+    assert.equal(reStart.status, 200, '带同一 draftId 重投返回 200');
+    assert.equal(reStart.body.existing, true, '同 draftId 重投只回现有任务（existing:true，不重复启动）');
+    const final1 = await until(async () => {
+      const job = await rig.request('/draft-jobs/get?draftId=' + encodeURIComponent(job1.draftId));
+      return job.status === 200 && job.body.status === 'done' ? job.body : false;
+    }, 20000, '八节任务未完成');
+    assert.equal(final1.progress.stepIndex, 8, '完成时 stepIndex=8（GenerationProgress 同形）');
+    assert.equal(final1.progress.totalSteps, 8, 'totalSteps=8');
+    assert.equal(final1.progress.sections.filter(s => s.status === 'done').length, 8, '逐节状态全部 done');
+    assert.equal(final1.sections.filter(s => Array.isArray(s.authorities) && s.authorities.length > 0).length, 8, '逐节结果不丢 authorities（八节各有引证）');
+    assert.equal(final1.sections.filter(s => Array.isArray(s.issues) && s.issues.length > 0).length, 8, '逐节 issues 记录保留');
+    const finalDoc = (await rig.request('/documents/get?id=' + encodeURIComponent(doc1.id))).body.document;
+    assert.ok(finalDoc.content.includes('| 条款 | 合成约定 |'), '完成原件含表格');
+    assert.ok(finalDoc.content.includes('合成中文条款内容'), '完成原件含中文');
+    assert.equal((finalDoc.content.match(/P13-W150 逐节来源/g) || []).length, 8, '完成原件含八条逐节来源注释（thread/turn/基准）');
+    assert.ok(finalDoc.content.includes('authorities=1'), '逐节来源注释含 authorities 计数');
+    assert.equal(callsA.filter(c => c.prompt.includes('第1节「')).length, 1, '第1节 Pi 回合只启动一次（断开轮询/重投不重复启动）');
+    assert.equal(callsA.length, baseCalls + 8, '八节恰好八次 Pi 回合（轮询零额外调用）');
+    // K0052：任务线程即文档 AI 会话链接（startJob 自动 bind）
+    const link1 = await rig.api('/doc-ai-session/get?documentId=' + encodeURIComponent(doc1.id));
+    assert.equal(link1.linked, true, '起草任务自动绑定文档→thread 链接');
+    assert.equal(link1.link.threadId, job1.threadId, '链接指向任务同一线程');
+
+    // -- 预期3a：第五节一次性失败 → 只重跑该节及后续；已成品节不重跑 --
+    const doc2 = (await rig.api('/documents/create', { title: '合成第五节失败协议', kind: '合同', case_id: 'case-w150-b', content: '' })).document;
+    const job2 = await rig.api('/draft-jobs/start', { documentId: doc2.id, caseId: 'case-w150-b', sections: sectionsOf(['', '', '', '', 'WF150-FAIL-ONCE', '', '', '']) });
+    const failed2 = await until(async () => {
+      const job = await rig.request('/draft-jobs/get?draftId=' + encodeURIComponent(job2.draftId));
+      return job.status === 200 && job.body.status === 'failed' ? job.body : false;
+    }, 15000, '第五节失败未呈现');
+    assert.equal(failed2.sections[4].status, 'failed', '第五节状态 failed');
+    assert.ok(failed2.error.includes('合成第五节失败'), '失败具名（注入原文）');
+    assert.equal(failed2.sections.filter(s => s.status === 'done').length, 4, '失败时前四节成品保留');
+    const callsBeforeRetry = callsA.length;
+    const retried2 = await rig.api('/draft-jobs/retry', { draftId: job2.draftId, sectionIndex: 4 });
+    assert.ok(retried2.ok, '逐节重试受理');
+    const done2 = await until(async () => {
+      const job = await rig.request('/draft-jobs/get?draftId=' + encodeURIComponent(job2.draftId));
+      return job.status === 200 && job.body.status === 'done' ? job.body : false;
+    }, 15000, '重试后未走完');
+    assert.equal(done2.sections[4].status, 'done', '第五节重试后成品');
+    assert.equal(done2.sections.filter(s => s.status === 'done').length, 8, '重试后八节全部成品');
+    const newCalls = callsA.slice(callsBeforeRetry);
+    assert.equal(newCalls.length, 4, '重试只跑该节与后续（共4次调用）');
+    assert.ok(!newCalls.some(c => /第[1-4]节「/.test(c.prompt)), '重试不重跑已成品节（第1-4节零调用）');
+
+    // -- 预期3b：取消确认后台停止；cancelled 与 failed 区分（errorCode=CANCELLED）--
+    const doc3 = (await rig.api('/documents/create', { title: '合成取消协议', kind: '合同', case_id: 'case-w150-c', content: '' })).document;
+    const job3 = await rig.api('/draft-jobs/start', { documentId: doc3.id, caseId: 'case-w150-c', sections: sectionsOf(['', 'WF150-HOLD-ABORTABLE', '', '']) });
+    await until(async () => {
+      const job = await rig.request('/draft-jobs/get?draftId=' + encodeURIComponent(job3.draftId));
+      return job.status === 200 && job.body.sections && job.body.sections[1] && job.body.sections[1].status === 'running' ? job.body : false;
+    }, 12000, '第二节挂起未出现');
+    const callsBeforeCancel = callsA.length;
+    const cancel3 = await rig.api('/draft-jobs/cancel', { draftId: job3.draftId, settleMs: 6000 });
+    assert.equal(cancel3.cancelled, true, '取消确认后台停止（cancelled:true）');
+    const cancelled3 = await rig.api('/draft-jobs/get?draftId=' + encodeURIComponent(job3.draftId));
+    assert.equal(cancelled3.status, 'cancelled', '任务状态 cancelled');
+    assert.equal(cancelled3.progress.errorCode, 'CANCELLED', '进度 errorCode=CANCELLED（GenerationProgress 协议）');
+    assert.equal(cancelled3.sections[0].status, 'done', '已成品节取消后保留');
+    assert.equal(cancelled3.sections[1].status, 'cancelled', '被取消节状态 cancelled（与 failed 区分）');
+    await tick(500);
+    assert.equal(callsA.length, callsBeforeCancel, '取消后无新 Pi 调用（真停，不冒充）');
+
+    // -- 预期4：同 turn 双投只追加一次（K0053 反例 fixture 复跑）+ 镜像失败报库已存待重建 --
+    const fixture = JSON.parse(readFileSync(join(repo, 'probes', 'fixtures', 'doc-ai-turn-apply', 'probe.json'), 'utf8'));
+    const shelfDoc = await rig.request('/shelf/documents', { title: fixture.document.title, caseId: fixture.document.caseId, content: fixture.document.content });
+    assert.equal(shelfDoc.status, 200, 'shelf 反例文书创建');
+    const shelfId = shelfDoc.body.id;
+    const turnRow = await rig.api('/shelf/documents/ai-turns', { id: shelfId, output: fixture.aiTurn.output });
+    const apply1 = await rig.request('/shelf/documents/ai-turns/apply', { id: shelfId, turnId: turnRow.id });
+    assert.equal(apply1.status, 200, '首次 apply 成功');
+    assert.equal(apply1.body.ok, true, '首次 apply ok:true');
+    assert.equal(apply1.body.mirrored, true, '首次 apply 镜像正常（mirrored:true）');
+    const apply2 = await rig.request('/shelf/documents/ai-turns/apply', { id: shelfId, turnId: turnRow.id });
+    assert.equal(apply2.status, 200, '同 turn 双投第二次 apply 仍 200');
+    assert.equal(apply2.body.applied, fixture.expected.secondApplyFlag, '第二次 apply 幂等返回 already（不再 append/update）');
+    const after2 = await rig.api('/shelf/documents/get?id=' + encodeURIComponent(shelfId));
+    assert.equal((after2.content.match(new RegExp(fixture.expected.mergedContainsOnce.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g')) || []).length, 1, '双投后补充条款只出现一次');
+    const turnsList = await rig.request('/shelf/documents/ai-turns?id=' + encodeURIComponent(shelfId));
+    assert.equal(turnsList.body.count, fixture.expected.turnRowCount, 'turn 行数不变（无重复追加行）');
+
+    // 镜像失败：镜像文件置换为同名目录 → 写镜像 EISDIR；库已存、applied 已落；重试不重复
+    const shelfDocB = await rig.request('/shelf/documents', { title: '合成镜像失败文书', caseId: 'case-w150-mirror', content: '镜像反例原文。' });
+    const shelfIdB = shelfDocB.body.id;
+    const mirrorPath = join(rig.root, 'runtime', 'modules', 'juscite.documents.shelf', 'documents', shelfIdB + '.md');
+    unlinkSync(mirrorPath); // 去掉创建期写出的镜像文件
+    mkdirSync(mirrorPath, { recursive: true }); // 目录占位 → apply 阶段 writeFileSync EISDIR
+    const turnB = await rig.api('/shelf/documents/ai-turns', { id: shelfIdB, output: '镜像反例补充条款：合成内容。' });
+    const applyB1 = await rig.request('/shelf/documents/ai-turns/apply', { id: shelfIdB, turnId: turnB.id });
+    assert.equal(applyB1.status, 200, '镜像失败 apply 仍 200');
+    assert.equal(applyB1.body.ok, true, '镜像失败仍 ok:true（库已存）');
+    assert.equal(applyB1.body.mirrored, false, '镜像失败返回 mirrored:false');
+    assert.equal(applyB1.body.message, '库已存、镜像待重建', '具名报「库已存、镜像待重建」');
+    const applyB2 = await rig.request('/shelf/documents/ai-turns/apply', { id: shelfIdB, turnId: turnB.id });
+    assert.equal(applyB2.body.applied, 'already', '镜像失败后重试仍幂等 already');
+    const afterB = await rig.api('/shelf/documents/get?id=' + encodeURIComponent(shelfIdB));
+    assert.equal((afterB.content.match(/镜像反例补充条款：合成内容。/g) || []).length, 1, '镜像失败重试不重复追加');
+    rmSync(mirrorPath, { recursive: true, force: true });
+    // K0053 CAS：expected.updatedAt 不符 → 409 ai_turn_conflict
+    const turnC = await rig.api('/shelf/documents/ai-turns', { id: shelfId, output: 'CAS 冲突合成条款。' });
+    const conflict = await rig.request('/shelf/documents/ai-turns/apply', { id: shelfId, turnId: turnC.id, updatedAt: 1 });
+    assert.equal(conflict.status, 409, '期望版本不符返回 409');
+    assert.equal(conflict.body.code, 'ai_turn_conflict', '冲突具名 ai_turn_conflict');
+
+    // -- 预期5：并发保存一 409 一成功、无孤立快照（K0064）；回收恢复同 documentId --
+    const docC = (await rig.api('/documents/create', { title: '合成并发保存文书', kind: '合同', case_id: 'case-w150-d', content: '并发基线正文。' })).document;
+    const race = await Promise.all([
+      rig.request('/documents/update', { id: docC.id, content: '并发窗口甲正文。', expected_revision: docC.revision }),
+      rig.request('/documents/update', { id: docC.id, content: '并发窗口乙正文。', expected_revision: docC.revision }),
+    ]);
+    assert.deepEqual(race.map(r => r.status).sort((a, b) => a - b), [200, 409], '并发保存一 409 一成功');
+    const versionsC = await rig.request('/documents/versions?id=' + encodeURIComponent(docC.id));
+    assert.equal(versionsC.body.versions.length, 1, '无孤立快照（仅赢家快照一条）');
+    await rig.api('/documents/delete', { id: docC.id });
+    const restoredC = await rig.api('/documents/restore', { id: docC.id });
+    assert.equal(restoredC.document.id, docC.id, '回收恢复同 documentId');
+    assert.equal(restoredC.document.revision, 2, '恢复后版本链保留（r2）');
+
+    // -- 预期6：已删除文档 bind 被拒并具名；串案（换 caseId）bind 拒绝 --
+    const docD = (await rig.api('/documents/create', { title: '合成删除绑定文书', kind: '合同', case_id: 'case-w150-e', content: '' })).document;
+    const bindOk = await rig.api('/doc-ai-session/bind', { documentId: docD.id, caseId: 'case-w150-e', threadId: 'thread_w150_synthetic' });
+    assert.equal(bindOk.ok, true, '正常 bind 成功');
+    assert.equal(bindOk.link.baseRevision, docD.revision, 'bind base_revision 取当前 revision');
+    await rig.api('/documents/delete', { id: docD.id });
+    const bindDeleted = await rig.request('/doc-ai-session/bind', { documentId: docD.id, caseId: 'case-w150-e', threadId: 'thread_w150_synthetic' });
+    assert.equal(bindDeleted.status, 409, '已删除文档 bind 被拒');
+    assert.equal(bindDeleted.body.code, 'document_deleted', '删除 bind 具名 document_deleted');
+    const getDeleted = await rig.request('/doc-ai-session/get?documentId=' + encodeURIComponent(docD.id));
+    assert.equal(getDeleted.status, 409, '已删除文档 get 恢复信息同样被拒');
+    assert.equal(getDeleted.body.code, 'document_deleted', 'get 拒绝具名');
+    const docE = (await rig.api('/documents/create', { title: '合成串案文书', kind: '合同', case_id: 'case-w150-e1', content: '' })).document;
+    const bindCross = await rig.request('/doc-ai-session/bind', { documentId: docE.id, caseId: 'case-w150-other', threadId: 'thread_w150_x' });
+    assert.equal(bindCross.status, 403, '串案 bind 403');
+    assert.equal(bindCross.body.code, 'case_mismatch', '串案 bind 具名 case_mismatch');
+    await rig.api('/documents/restore', { id: docD.id });
+
+    // -- 预期3c（服务级合成注入）：cancel_unconfirmed 显式 + 超时 failed（与 cancelled 区分）--
+    const { createDraftingJobsService } = await import('../plugins/dsh-engine/docs/drafting-jobs.js');
+    const mkFakeDeps = (interrupt) => {
+      const db = new DatabaseSync(':memory:');
+      db.exec(`CREATE TABLE doc_draft_jobs (id TEXT PRIMARY KEY, document_id TEXT NOT NULL, case_id TEXT NOT NULL DEFAULT '', thread_id TEXT NOT NULL DEFAULT '', turn_id TEXT NOT NULL DEFAULT '', input_json TEXT NOT NULL DEFAULT '{}', sections_json TEXT NOT NULL DEFAULT '[]', phase TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'queued', error TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`);
+      const docs = {
+        getDocument: () => ({ id: 'docX', title: '合成', case_id: '', deleted_at: '', revision: 1, attachment_path: '', content: '' }),
+        updateDocument: () => ({ id: 'docX', revision: 2, deleted_at: '' }),
+      };
+      let seq = 0;
+      return createDraftingJobsService({
+        db, docs,
+        ensureThread: async () => 'thread_fake',
+        startTurn: async () => 'turn_fake_' + (++seq),
+        readTurns: async () => [],
+        interruptTurn: interrupt,
+        pollMs: 20, sectionTimeoutMs: 300,
+      });
+    };
+    const svcRefuse = mkFakeDeps(async () => { throw new Error('合成 interrupt 拒绝'); });
+    const refusedJob = await svcRefuse.startJob({ documentId: 'docX', sections: [{ title: '一', prompt: '合成一' }] });
+    const refused = await svcRefuse.cancelJob(refusedJob.draftId, { settleMs: 200 });
+    assert.equal(refused.cancelled, false, 'interrupt 拒绝 → cancelled:false');
+    assert.equal(refused.reason, 'cancel_unconfirmed', '取消失败显式 cancel_unconfirmed');
+    const svcStuck = mkFakeDeps(async () => ({}));
+    const stuckJob = await svcStuck.startJob({ documentId: 'docX', sections: [{ title: '一', prompt: '合成一' }] });
+    const stuckCancel = await svcStuck.cancelJob(stuckJob.draftId, { settleMs: 200 });
+    assert.equal(stuckCancel.cancelled, false, '终态等不到 → cancelled:false');
+    assert.equal(stuckCancel.reason, 'cancel_unconfirmed', '等不到真实终态也显式 cancel_unconfirmed');
+    const timeoutJob = await svcStuck.startJob({ documentId: 'docX', sections: [{ title: '一', prompt: '合成一' }] });
+    const timeoutState = await until(async () => {
+      const job = svcStuck.pollJob(timeoutJob.draftId);
+      return job.status === 'failed' ? job : false;
+    }, 5000, '超时未转 failed');
+    assert.ok(timeoutState.error.includes('section_turn_timeout'), '超时具名 section_turn_timeout');
+    assert.equal(timeoutState.status, 'failed', '超时→failed（与 cancelled 区分）');
+    svcRefuse.dispose(); svcStuck.dispose();
+  } finally { await rig.close(); }
+
+  // ===== 重启 rig：杀 R 遗留 running 行 → 重启标 interrupted；queued 待用户继续；显式续作不重跑整件 =====
+  const callsB = [], stateB = { failOnceArmed: false };
+  const rigB = await absorbRig({ prefix: 'abs-w150b-', plugins: ['docs'], domain: 'docs', toolOwner: 'juscite.bridge.juscite-docs', turns: ({ store, bus }) => new TurnManager(store, bus, makeDelegate(callsB, stateB), 'auto') });
+  try {
+    const docB = (await rigB.api('/documents/create', { title: '合成重启恢复文书', kind: '合同', case_id: 'case-w150-r', content: '' })).document;
+    // 预种行用真实绑定线程（杀 R 前线程与 docx_threads 绑定均已持久；假 id 会被宿主 404）
+    const threadB = await rigB.api('/docx/chat/thread', { documentId: docB.id });
+    assert.ok(threadB.threadId, '重启前真实线程已建');
+    const secs = sectionsOf(['', '', '', '', '', '', '', '']).map((s, i) => ({ ...s, status: i < 2 ? 'done' : 'queued' }));
+    const db = new DatabaseSync(join(rigB.root, 'docs.db'));
+    const now = new Date().toISOString();
+    db.prepare(`INSERT INTO doc_draft_jobs (id, document_id, case_id, thread_id, turn_id, input_json, sections_json, phase, status, error, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run('job_w150_preseed_running', docB.id, 'case-w150-r', threadB.threadId, '', '{}', JSON.stringify(secs), '', 'running', '', now, now);
+    db.prepare(`INSERT INTO doc_draft_jobs (id, document_id, case_id, thread_id, turn_id, input_json, sections_json, phase, status, error, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run('job_w150_preseed_queued', docB.id, 'case-w150-r', threadB.threadId, '', '{}', JSON.stringify(sectionsOf(['']).map(s => ({ ...s, status: 'queued' }))), '', 'queued', '', now, now);
+    db.close();
+    const callsBeforeReopen = callsB.length;
+    await rigB.reopen(); // 模拟杀 R 后重启（同库重挂；mount 即跑 resumeInterrupted）
+    const resumed = await rigB.api('/draft-jobs/get?draftId=job_w150_preseed_running');
+    assert.equal(resumed.status, 'interrupted', '重启后遗留 running 标 interrupted');
+    assert.equal(resumed.sections.filter(s => s.status === 'done').length, 2, '已成品节保留');
+    assert.equal(callsB.length, callsBeforeReopen, '重启后不自动重跑（零 Pi 调用）');
+    const queuedJob = await rigB.api('/draft-jobs/get?draftId=job_w150_preseed_queued');
+    assert.equal(queuedJob.status, 'queued', 'queued 遗留任务待用户继续（不被自动启动）');
+    assert.equal(callsB.length, callsBeforeReopen, 'queued 也不自动开跑');
+    const resumeCall = await rigB.api('/draft-jobs/retry', { draftId: 'job_w150_preseed_running', sectionIndex: 2 });
+    assert.ok(resumeCall.ok, '显式续作受理（第3节起）');
+    const doneB = await until(async () => {
+      const job = await rigB.request('/draft-jobs/get?draftId=job_w150_preseed_running');
+      return job.status === 200 && job.body.status === 'done' ? job.body : false;
+    }, 20000, '显式续作未走完');
+    assert.equal(doneB.sections.filter(s => s.status === 'done').length, 8, '续作后八节全部成品');
+    assert.equal(callsB.filter(c => /第[12]节「/.test(c.prompt)).length, 0, '已成品前两节零重跑（不自动重跑整件）');
+    assert.equal(callsB.length - callsBeforeReopen, 6, '续作恰好补跑第3-8节');
+    const docBFinal = (await rigB.request('/documents/get?id=' + encodeURIComponent(docB.id))).body.document;
+    assert.equal((docBFinal.content.match(/P13-W150 逐节来源/g) || []).length, 6, '续作落库六节来源注释');
+  } finally { await rigB.close(); }
 })
