@@ -21,6 +21,8 @@ if __name__ == "__main__":
             pass
 CF=json.load(open(sys.argv[1],encoding="utf-8-sig"))
 M={m["mid"]:m for m in CF["materials"]}
+# 律师已存争点（母表内填好后回填 issues=[{fid,issue}]）；模型初次留空不影响后填。
+ISSUES={i.get("fid"):i.get("issue") for i in (CF.get("issues") or []) if isinstance(i,dict) and i.get("fid")}
 def DATE(d,c):
     """四档精度各自的写法。区间档此前掉进 else 被错标为「仅到年」。"""
     dot=lambda x: x.replace("-",".")
@@ -75,10 +77,16 @@ for f in CF["facts"]:
     # 早先只产 note_parts，母表的主体、关联、说明三列于是一直是空的——
     # 而母表本该是四件产物里最完整的那一份。
     PM = {p["pid"]: p.get("name") or p["pid"] for p in CF.get("parties", [])}
+    # source 列带真实页/块与链接锚：登记了 sourceId/version 的材料给出可跳转锚，
+    # 页码/段落取事实 locator，未登记处如实留空不编造。
+    locator = f.get("locator") or ""
+    mat = M.get(f.get("mid")) or {}
+    anchor = mat.get("sourceId") and (f"{locator} → {mat['sourceId']}"
+             + (f"@{mat['version'][:12]}" if mat.get("version") else "")) or locator
     rows.append({"fid":f["fid"],                     # 事实编号：交付物里不显示，只作标识，供「同一件事同一编号」程序核对
                  "date":DATE(f["date"],f["date_certainty"]),"item":f["item"],
                  "content":f["content"],"note_parts":parts,
-                 "issue":"",                         # 争点由律师在母表内填（E2）
+                 "issue":ISSUES.get(f["fid"],""),    # 争点用律师已存 issue；模型初次留空不影响律师后填（E2）
                  "parties":"、".join(PM.get(p,p) for p in (f.get("parties") or [])),
                  "relation":("、".join(DATE(t["date"],t["date_certainty"]).split("（")[0]
                                       for t in CF["facts"] if t["fid"] in rel) if rel else ""),
@@ -87,7 +95,8 @@ for f in CF["facts"]:
                  "explain":"；".join(f'{u["what"]}：{u["why"]}' for u in uns),
                  "new_evidence":bool(f.get("new_evidence")),
                  "evidence_status":f["evidence_status"],
-                 "source":f"{src}（{party}）" if party else src})
+                 "source":f"{src}（{party}）" if party else src,
+                 "anchor":anchor})                    # 真实页/块与链接锚（A0795 投影契约）
 out={"case":{"title":"案件大事记","subtitle":CF["case"]["title"]},"rows":rows,"endnotes":ends,
      "arithmetic_notes":CF.get("arithmetic_notes") or []}
 json.dump(out,open(sys.argv[2],"w",encoding="utf-8"),ensure_ascii=False,indent=1)

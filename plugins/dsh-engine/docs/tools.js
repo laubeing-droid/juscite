@@ -1111,6 +1111,71 @@ async function findPython(skillRoot, signal) {
   return undefined
 }
 
+// ── P07-W03（A1155）：白名单脚本执行桥 ──
+// 仅允许执行随包 skills/viz-chronicle-master/scripts/ 清单内脚本；路径/输出限定在
+// 本次受控导出目录（cwd）；Python 取 findPython 现返回的随包 Office 解释器（同一
+// 候选序），.js 脚本用 node 现运行时。按选中格式分别执行/校验由调用方逐脚本调本桥
+// 完成（缺某库只失败该格式，不让 openpyxl 前置挡 Word/SVG）。不复制另一 runner、
+// 不加 runtime 文书业务。
+const CHRONICLE_SCRIPT_ALLOWLIST = new Set([
+  'check_facts.py',
+  'check_schema.py',
+  'to_render.py',
+  'build_docx.js',
+  'build_xlsx.py',
+  'pipeline.py',
+  'cache_formulas.py',
+  'postprocess_docx.py',
+  'build_brief.py',
+  'export_brief.py',
+  'read_doc.py',
+  'ingest.py',
+])
+
+/** 解析白名单脚本绝对路径（documentSkillRoot 定位随包技能根，只读不执行）。 */
+function chronicleScriptPath(scriptName, skillRoot) {
+  if (!CHRONICLE_SCRIPT_ALLOWLIST.has(scriptName)) {
+    throw Object.assign(new Error(`脚本不在 viz-chronicle 白名单内: ${scriptName}`), { docsStatus: 403 })
+  }
+  if (scriptName.includes('/') || scriptName.includes('\\') || scriptName.includes('..')) {
+    throw Object.assign(new Error('脚本名必须是纯文件名'), { docsStatus: 400 })
+  }
+  const path = join(skillRoot, 'viz-chronicle-master', 'scripts', scriptName)
+  const confined = resolve(path)
+  const root = resolve(join(skillRoot, 'viz-chronicle-master', 'scripts'))
+  if (confined !== root && !confined.startsWith(`${root}${sep}`)) {
+    throw Object.assign(new Error('脚本路径越出受控技能目录'), { docsStatus: 403 })
+  }
+  if (!existsSync(confined)) {
+    throw Object.assign(new Error(`白名单脚本不存在: ${scriptName}`), { docsStatus: 404 })
+  }
+  return confined
+}
+
+/**
+ * A1155 脚本桥：runChronicleScript(scriptName, args, {cwd, signal}) →
+ * {stdout, stderr, exitCode, error?}。cwd 必须落在受控导出目录内（调用方给定的
+ * 本次导出目录；本桥只做形状校验：绝对路径 + 不越 cwd 语义由调用方持根）。
+ */
+export async function runChronicleScript(scriptName, args, { cwd, signal, skillRoot, timeoutMs } = {}) {
+  if (typeof scriptName !== 'string' || !scriptName.trim()) {
+    throw Object.assign(new Error('需要脚本名'), { docsStatus: 400 })
+  }
+  if (!cwd || !isAbsolute(cwd)) {
+    throw Object.assign(new Error('需要受控导出目录（绝对路径 cwd）'), { docsStatus: 400 })
+  }
+  const root = skillRoot ?? documentSkillRoot()
+  if (!root) throw Object.assign(new Error('文书运行环境不可用，请修复 Juscite 安装'), { docsStatus: 503 })
+  const scriptPath = chronicleScriptPath(scriptName, root)
+  const list = Array.isArray(args) ? args.map(String) : []
+  if (scriptName.endsWith('.js')) {
+    return runProcess(process.execPath, [scriptPath, ...list], cwd, timeoutMs ?? WORKER_TIMEOUT_MS, { PYTHONUTF8: '1' }, signal)
+  }
+  const python = await findPython(root, signal)
+  if (!python) throw Object.assign(new Error('Office Python 无法启动，请修复 Juscite 安装'), { docsStatus: 503 })
+  return runProcess(python.command, [...python.prefix, scriptPath, ...list], cwd, timeoutMs ?? WORKER_TIMEOUT_MS, { ...python.env, PYTHONUTF8: '1' }, signal)
+}
+
 /** #127/#130: use the existing Office runtime for the plugin-owned OOXML worker. */
 export async function executeDocsReview(input, { signal, controlRoot } = {}) {
   if (signal?.aborted) throw new Error('文书处理已取消')

@@ -85,7 +85,10 @@
     "upstream/",
     "notes.js",
     "client/notes/",
-    "upstream/doc-worker/"
+    "upstream/doc-worker/",
+    "facts.js",
+    "chronology.js",
+    "upstream/redline/"
   ],
   "license": "MIT",
   "dsh": {

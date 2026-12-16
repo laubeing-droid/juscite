@@ -1542,6 +1542,226 @@
       error && h('p', { role: 'alert', style: { color: color.danger } }, error),
       notice && h('p', { role: 'status' }, notice))
   }
+  /* ── P07-W03：事实底稿面板（FID/来源锚/成对留痕/三摘要；写同一底稿） ── */
+  function FactSheetPanel({ caseId }) {
+    const [sheet, setSheet] = useState(null), [staleRefs, setStaleRefs] = useState([])
+    const [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('')
+    const [draft, setDraft] = useState({ text: '', item: '', date: '', dateCertainty: 'exact' })
+    const [filter, setFilter] = useState('')
+    const [anchorDraft, setAnchorDraft] = useState({ fid: '', sourceId: '', page: '', quote: '', relation: 'support' })
+    const [digests, setDigests] = useState(null)
+    const run = async fn => { setBusy(true); setError(''); setNotice(''); try { await fn() } catch (e) { setError(e.status === 409 ? '保存被拒（版本冲突或已变更）：' + e.message : e.message) } finally { setBusy(false) } }
+    const load = () => run(async () => {
+      const value = await api('/facts/sheet?caseId=' + encodeURIComponent(caseId))
+      setSheet(value); setStaleRefs(value.staleRefs || [])
+    })
+    useEffect(() => { load() }, [caseId])
+    if (!sheet) return h('p', { style: { color: color.muted } }, error || '正在读取底稿…')
+    const facts = (sheet.payload.facts || []).filter(f => !f.deleted)
+      .filter(f => !filter || (f.text + f.item + f.issue).includes(filter))
+      .sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0))
+    const save = ops => run(async () => {
+      const value = await api('/facts/save', { caseId, expectedRevision: sheet.revision, operations: ops, digestContext: { claims: [], defenses: [], proceduralPosture: '' } })
+      setNotice('已保存 · 底稿 r' + value.revision); await load()
+    })
+    const reorder = fid => run(async () => {
+      const rest = facts.map(f => f.fid).filter(id => id !== fid)
+      const order = [fid, ...rest]
+      await save([{ op: 'reorder', order }])
+    })
+    const downloadSnapshot = () => run(async () => {
+      const value = await api('/facts/export', { caseId, expectedRevision: sheet.revision })
+      const bytes = Uint8Array.from(atob(value.snapshotBase64), c => c.charCodeAt(0))
+      const url = URL.createObjectURL(new Blob([bytes], { type: 'application/json' }))
+      const link = document.createElement('a')
+      link.href = url; link.download = 'casefile-' + caseId + '-r' + sheet.revision + '.json'; link.click()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+      setNotice('已导出底稿快照' + (value.check && !value.check.ok ? '（判据提示 ' + value.check.violations.length + ' 条，见校验面板）' : ''))
+    })
+    const refreshDigests = () => run(async () => {
+      const value = await api('/facts/digests?caseId=' + encodeURIComponent(caseId) + '&claims=&defenses=&proceduralPosture=')
+      setDigests(value)
+    })
+    return h('div', { 'data-factsheet': true },
+      h('p', { style: { color: color.muted } }, '事实底稿：FID 一经分配不再变动、删行留墓碑不回收；原材料/原文/日期精度/事项/出处/待核并排行；增删、排序、筛选与律师填写的争点都写同一底稿。'),
+      staleRefs.length > 0 && h('div', { role: 'alert', 'data-factsheet-tombstones': true, style: { border: '1px solid ' + color.danger, borderRadius: 6, padding: 8, marginBottom: 8 } },
+        staleRefs.map((row, i) => h('p', { key: i }, '旧引用指向墓碑：' + row.message))),
+      h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 8 } },
+        h('input', { style: { ...control, flex: 1 }, placeholder: '事项（动词+宾语，≤15字）', value: draft.item, onChange: e => setDraft({ ...draft, item: e.target.value }) }),
+        h('input', { style: { ...control, flex: 2 }, placeholder: '事实文字（照录原文）', value: draft.text, onChange: e => setDraft({ ...draft, text: e.target.value }) }),
+        h('input', { style: control, type: 'date', value: draft.date, onChange: e => setDraft({ ...draft, date: e.target.value }) }),
+        h('select', { style: control, value: draft.dateCertainty, onChange: e => setDraft({ ...draft, dateCertainty: e.target.value }) },
+          ['exact', 'month', 'year', 'range'].map(v => h('option', { key: v, value: v }, v))),
+        button('新增事实', () => save([{ op: 'add', fact: draft }]), busy || !draft.text.trim() || !draft.item.trim())),
+      h('input', { style: { ...control, marginBottom: 8 }, placeholder: '筛选（文字/事项/争点）', value: filter, onChange: e => setFilter(e.target.value) }),
+      h('table', { style: { width: '100%', borderCollapse: 'collapse' }, 'aria-label': '事实底稿' },
+        h('thead', null, h('tr', null, ['FID', '序', '日期（精度）', '事项', '原文与出处', '争点/待核', '成对决定', '操作'].map(t => h('th', { key: t, style: leadCell }, t)))),
+        h('tbody', null, facts.map((f, index) => h('tr', { key: f.fid },
+          h('td', { style: leadCell }, h('strong', null, f.fid), ' v' + f.factVersion),
+          h('td', { style: leadCell }, String(f.displayOrder || index + 1)),
+          h('td', { style: leadCell }, (f.date || '未填') + '（' + f.dateCertainty + '）'),
+          h('td', { style: leadCell }, f.item),
+          h('td', { style: leadCell },
+            h('div', null, f.text),
+            (f.sources || []).map((s, i) => h('div', { key: i, style: { color: s.relation === 'conflict' ? color.danger : color.muted, marginTop: 4 } },
+              (s.relation === 'conflict' ? '⚠ 冲突两说并列：' : '出处：') + s.sourceId + '@' + String(s.sourceRevision).slice(0, 12)
+              + (s.page ? ' 第' + s.page + '页' : '') + (s.paragraph ? ' 第' + s.paragraph + '段' : '')
+              + (s.quote ? '「' + s.quote + '」' : '') + ' · ' + s.factStatus))),
+          h('td', { style: leadCell },
+            h('input', { style: { ...control, width: 120 }, placeholder: '律师填争点', defaultValue: f.issue || '', onBlur: e => { if (e.target.value !== (f.issue || '')) save([{ op: 'update', fid: f.fid, patch: { issue: e.target.value } }]) } })),
+          h('td', { style: leadCell },
+            h('details', null, h('summary', null, (f.pairTraces || []).length + ' 条留痕'),
+              (f.pairTraces || []).map((t, i) => h('div', { key: i, style: { borderTop: '1px solid ' + color.border, paddingTop: 4, marginTop: 4 } },
+                h('div', null, t.action + ' · 对象 r' + t.objectRevision + ' · ' + (t.author || '') + ' · ' + new Date(t.at).toLocaleString('sv-SE')),
+                t.aiSuggestion && h('div', { style: { color: color.muted } }, 'AI 建议：' + t.aiSuggestion),
+                t.finalText && h('div', null, '人定稿：' + t.finalText),
+                t.reason && h('div', { style: { color: color.muted } }, '理由：' + t.reason))))),
+          h('td', { style: leadCell },
+            button('置顶重排', () => reorder(f.fid), busy),
+            ' ',
+            button('删除', () => save([{ op: 'delete', fid: f.fid }]), busy))))) ),
+      h('div', { style: { marginTop: 12, display: 'flex', flexWrap: 'wrap', gap: 8 } },
+        h('input', { style: control, placeholder: 'FID', value: anchorDraft.fid, onChange: e => setAnchorDraft({ ...anchorDraft, fid: e.target.value }) }),
+        h('input', { style: control, placeholder: '材料 ID（已登记源）', value: anchorDraft.sourceId, onChange: e => setAnchorDraft({ ...anchorDraft, sourceId: e.target.value }) }),
+        h('input', { style: control, placeholder: '页码', value: anchorDraft.page, onChange: e => setAnchorDraft({ ...anchorDraft, page: e.target.value }) }),
+        h('input', { style: { ...control, flex: 1 }, placeholder: '引用原文（quote）', value: anchorDraft.quote, onChange: e => setAnchorDraft({ ...anchorDraft, quote: e.target.value }) }),
+        h('select', { style: control, value: anchorDraft.relation, onChange: e => setAnchorDraft({ ...anchorDraft, relation: e.target.value }) },
+          ['support', 'supplement', 'conflict'].map(v => h('option', { key: v, value: v }, { support: 'support 支持', supplement: 'supplement 补充', conflict: 'conflict 冲突' }[v]))),
+        button('挂来源锚', () => run(async () => {
+          await api('/facts/source', { caseId, fid: anchorDraft.fid, anchor: { sourceId: anchorDraft.sourceId.trim(), page: Number(anchorDraft.page) || null, quote: anchorDraft.quote, relation: anchorDraft.relation, factStatus: 'material' } })
+          setNotice('已挂锚'); await load()
+        }), busy || !anchorDraft.fid.trim() || !anchorDraft.sourceId.trim())),
+      h('div', { style: { marginTop: 12, display: 'flex', gap: 8, flexWrap: 'wrap' } },
+        button('导出快照（交 docs 出件）', downloadSnapshot, busy),
+        button('复算三摘要', refreshDigests, busy),
+        h('span', { style: { color: color.muted, alignSelf: 'center' } }, '当前底稿 r' + sheet.revision)),
+      digests && h('div', { 'data-factsheet-digests': true, style: { marginTop: 8, border: '1px solid ' + color.border, borderRadius: 6, padding: 8 } },
+        h('strong', null, '三重哈希（方法 ' + (digests.current?.methodVersion || digests.digests?.methodVersion || '') + '）'),
+        h('div', null, 'input_hash：' + (digests.digests?.inputHash || '（未存）')),
+        h('div', null, 'intake_digest：' + (digests.digests?.intakeDigest || '（未存）')),
+        h('div', null, 'output_digest：' + (digests.digests?.outputDigest || '（未存）')),
+        h('div', null, '当前复算 input_hash：' + digests.current.inputHash),
+        digests.stale
+          ? h('div', { style: { color: color.danger } }, '已过期原因：' + digests.stale.join('；') + '（旧意见书可读但标源版本过期，不冒充当前确认）')
+          : h('div', { style: { color: color.muted } }, '与当前输入一致（仅排序变化不影响 input_hash）')),
+      notice && h('p', { role: 'status' }, notice),
+      error && h('p', { role: 'alert' }, error))
+  }
+
+  /* ── P07-W03：编年史面板（事件/引文/覆盖/日期精度/冲突/review；Accept/Keep/Defer） ── */
+  function ChronologyPanel({ caseId }) {
+    const DOCS = '/v1/dsh/plugin-api/api/juscite-docs'
+    const [state, setState] = useState(null), [preflight, setPreflight] = useState(null)
+    const [privilege, setPrivilege] = useState(''), [runMode, setRunMode] = useState('initial')
+    const [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('')
+    const [previewRows, setPreviewRows] = useState(null)
+    const [exportState, setExportState] = useState(null)
+    const run = async fn => { setBusy(true); setError(''); try { await fn() } catch (e) { setError((e.status === 409 ? '来源或版本已变（409），已有状态保留：' : '') + e.message) } finally { setBusy(false) } }
+    const load = () => run(async () => {
+      const value = await api('/chronology/state?caseId=' + encodeURIComponent(caseId))
+      setState(value)
+    })
+    useEffect(() => { load() }, [caseId])
+    if (!state) return h('p', { style: { color: color.muted } }, error || '正在读取编年史…')
+    const events = (state.events || []).filter(e => !e.supersededBy?.length)
+    const proposals = state.proposals || []
+    const post = (path, body) => api(path, { caseId, ...body })
+    const decide = (id, decision) => run(async () => {
+      await post('/chronology/proposals/decision', { proposalId: id, decision, expectedRevision: state.revision })
+      await load()
+    })
+    const batchAdditions = () => run(async () => {
+      const ids = proposals.filter(p => p.status === 'pending' && p.kind === 'addition').map(p => p.id)
+      await post('/chronology/proposals/batch', { proposalIds: ids, expectedRevision: state.revision })
+      setNotice('批量仅简单 addition：' + ids.length + ' 条'); await load()
+    })
+    const doRun = () => run(async () => {
+      // prepare 每次清空 privilege：privilege 必须在本次显式重选（授权场景）。
+      if (!privilege) throw new Error('先重选 privilege（每次 initial/refresh/resume 都要重选）')
+      await post('/chronology/run', { expectedRevision: state.revision, privilege, mode: runMode })
+      setNotice('运行已启动（每段成功即落库）'); await load()
+    })
+    const doStop = () => run(async () => {
+      await post('/chronology/run/stop', { expectedRevision: state.revision })
+      setNotice('已请求停止；已落段保留、无伪 complete'); await load()
+    })
+    const previewTransform = action => run(async () => {
+      const value = await post('/chronology/actions', { expectedRevision: state.revision, action })
+      setPreviewRows(value.preview); setNotice('merge/split 预览（未写入）')
+    })
+    const docsApi = async (path, body) => {
+      const response = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(DOCS + path, 'POST', JSON.stringify({ caseId, ...body }))
+      let result; try { result = JSON.parse(response.body || '{}') } catch { throw new Error('未收到可读取的响应，请重试') }
+      if (!response.ok) { const err = new Error(typeof result.error === 'string' ? result.error : '操作未完成'); err.status = response.status; throw err }
+      return result
+    }
+    const exportPreview = () => run(async () => {
+      const value = await docsApi('/chronology-export/preview', { expectedRevision: state.revision, scope: 'all-visible', includeHidden: false })
+      setExportState(value.snapshot)
+      setNotice('预览已生成（' + value.snapshot.events.length + ' 条，警告 ' + value.snapshot.warnings.length + ' 条）')
+    })
+    const exportFinal = () => run(async () => {
+      const value = await docsApi('/chronology-export/export', { expectedRevision: state.revision, scope: 'all-visible', includeHidden: false })
+      const bytes = Uint8Array.from(atob(value.base64), c => c.charCodeAt(0))
+      const url = URL.createObjectURL(new Blob([bytes], { type: value.contentType }))
+      const link = document.createElement('a')
+      link.href = url; link.download = value.filename; link.click()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+      setNotice('正式导出完成：' + value.filename + '（文档 r' + value.documentRevision + '）')
+    })
+    return h('div', { 'data-chronology': true },
+      h('p', { style: { color: color.muted } }, '编年史：每条回对应精确 span；重复句无 occurrence 拒；写 proposal 不等于人批准；prepare 每次清空 privilege，失联错误可重读。'),
+      error && h('p', { role: 'alert' }, error, ' ', button('重读', load, busy)),
+      h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 8 } },
+        button('preflight', () => run(async () => setPreflight(await api('/chronology/preflight?caseId=' + encodeURIComponent(caseId))), busy)),
+        button('assess', () => run(async () => { await post('/chronology/assess', {}); await load() }), busy),
+        h('select', { style: control, value: privilege, onChange: e => setPrivilege(e.target.value) },
+          h('option', { key: 'none', value: '' }, 'privilege（每次运行前重选）'),
+          ['all-cleared', 'mixed', 'stop'].map(v => h('option', { key: v, value: v }, v))),
+        h('select', { style: control, value: runMode, onChange: e => setRunMode(e.target.value) },
+          ['initial', 'refresh', 'resume'].map(v => h('option', { key: v, value: v }, { initial: 'initial', refresh: 'refresh', resume: 'resume（仅跑失败段）' }[v]))),
+        button('run', doRun, busy || !privilege),
+        button('stop', doStop, busy),
+        button('仅简单 addition 批量', batchAdditions, busy),
+        button('预览导出', exportPreview, busy),
+        button('正式导出', exportFinal, busy),
+        h('span', { style: { color: color.muted, alignSelf: 'center' } }, '编年史 r' + state.revision + (state.run ? ' · run ' + state.run.status : ''))),
+      preflight && h('div', { style: { border: '1px solid ' + color.border, borderRadius: 6, padding: 8, marginBottom: 8 } },
+        h('strong', null, 'preflight'),
+        h('p', null, '源 ' + preflight.sources.length + ' 件 · 预计分节 ' + preflight.estimatedSections + ' · 模型 ' + (preflight.model ? preflight.model.providerID + '/' + preflight.model.modelID : '未配置')),
+        h('p', { style: { color: color.muted } }, preflight.workExplanation)),
+      exportState && h('div', { 'data-chronology-export-preview': true, style: { border: '1px solid ' + color.border, borderRadius: 6, padding: 8, marginBottom: 8 } },
+        h('strong', null, '导出预览 · ' + exportState.events.length + '/' + exportState.totalEvents + ' 条 · revision ' + exportState.revision),
+        exportState.warnings.map((w, i) => h('p', { key: i, style: { color: color.muted } }, '· ' + w))),
+      proposals.length > 0 && h('div', { style: { marginBottom: 12 } },
+        h('strong', null, '提案（律师逐条裁决；pending 不进事件）'),
+        proposals.map(p => h('div', { key: p.id, style: { borderTop: '1px solid ' + color.border, padding: '8px 0' } },
+          h('div', null, h('strong', null, p.kind), ' · ' + p.status + ' · ' + p.reason),
+          p.events.map(e => h('div', { key: e.id, style: { color: color.muted } }, '→ ' + e.title + (e.disputed ? '（冲突保留两说）' : ''))),
+          ['pending', 'deferred'].includes(p.status) && h('div', { style: { marginTop: 4 } },
+            button('Accept', () => decide(p.id, 'accept'), busy), ' ',
+            button('Keep（无改）', () => decide(p.id, 'keep'), busy), ' ',
+            button('Defer（仍待办）', () => decide(p.id, 'defer'), busy))))),
+      previewRows && h('div', { style: { border: '1px solid ' + color.border, borderRadius: 6, padding: 8, marginBottom: 8 } },
+        h('strong', null, 'merge/split 预览'), button('关闭预览', () => setPreviewRows(null), busy),
+        previewRows.map(e => h('p', { key: e.id }, e.title + ' · 账户 ' + e.accounts.length + ' 条'))),
+      h('strong', null, '事件'),
+      h('table', { style: { width: '100%', borderCollapse: 'collapse', marginTop: 6 }, 'aria-label': '编年史事件' },
+        h('thead', null, h('tr', null, ['日期（精度）', '事件/叙述', '全文引文（精确 span）', '来源覆盖/冲突/review'].map(t => h('th', { key: t, style: leadCell }, t)))),
+        h('tbody', null, events.map(e => h('tr', { key: e.id },
+          h('td', { style: leadCell }, (e.date.start || e.date.original || '未定') + '（' + e.date.precision + '）'),
+          h('td', { style: leadCell }, h('strong', null, e.title), h('div', null, e.detail), e.dispute ? h('div', { style: { color: color.danger } }, '冲突：' + e.dispute) : null),
+          h('td', { style: leadCell }, e.accounts.flatMap(a => a.evidence.map((ev, i) => h('div', { key: i, style: { borderBottom: '1px dotted ' + color.border } },
+            '「' + (ev.excerpt || '（摘录因来源变化省略）') + '」',
+            h('div', { style: { color: color.muted } }, ev.documentName + ' · 字符 ' + ev.charStart + '–' + ev.charEnd + ' · ' + ev.freshness))))),
+          h('td', { style: leadCell },
+            (state.coverage || []).filter(c => e.accounts.some(a => a.evidence.some(ev => ev.sourceId === c.sourceId))).map((c, i) => h('div', { key: i }, c.documentName + '：' + c.status)),
+            (e.reviewed ? '已 review' : '未 review'),
+            ' ',
+            button(e.reviewed ? '取消 review' : '标记 review', () => run(async () => { await post('/chronology/actions', { expectedRevision: state.revision, action: { type: 'review', eventId: e.id, reviewed: !e.reviewed } }); await load() }), busy)))))),
+      notice && h('p', { role: 'status' }, notice))
+  }
+
   function CaseApplication({ navigationTarget,onNavigateApplication,activeThreadId,onSelectThread,onAskAgent,pendingIntent,ackApplicationIntent,runApplicationIntent } = {}) {
     const [rows, setRows] = useState([]), [procedures, setProcedures] = useState({})
     const [query, setQuery] = useState(''), [status, setStatus] = useState('')
@@ -1852,7 +2072,9 @@
           h(CasePlaybook,{key:'playbook-'+selected.case.id,caseId:selected.case.id}),
           h(CaseThreads,{key:selected.case.id,caseId:selected.case.id,activeThreadId,onSelectThread}),
           h(CaseBlockersBanner,{key:'blockers-'+selected.case.id,caseId:selected.case.id}),
-          h('div', { role: 'tablist', 'aria-label': '案件资料', style: { display: 'flex',flexWrap:'wrap', gap: 8, marginBottom: 16 } }, [['nodes','工作节点'],['tasks','关联待办'],['deadlines','法律期限'],['schedule','办案日程'],['hearings','庭期'],['parties','当事人'],['evidence','证据材料'],['analysis','案件分析'],['facts','事实候选'],['interview','问卷文件'],['mail','回邮短码'],['notes','办案笔记'],['profile','画像待核'],['processing','合规登记'],['filings','实体合规'],['own-words','法官原话'],['docket','来文监查'],['syllogism','三段论']].map(([key, label]) => button(label, () => setTab(key), false, { key, role: 'tab', 'aria-selected': tab === key }))),
+          h('div', { role: 'tablist', 'aria-label': '案件资料', style: { display: 'flex',flexWrap:'wrap', gap: 8, marginBottom: 16 } }, [['nodes','工作节点'],['tasks','关联待办'],['deadlines','法律期限'],['schedule','办案日程'],['hearings','庭期'],['parties','当事人'],['evidence','证据材料'],['analysis','案件分析'],['facts','事实候选'],['factsheet','事实底稿'],['chronology','编年史'],['interview','问卷文件'],['mail','回邮短码'],['notes','办案笔记'],['profile','画像待核'],['processing','合规登记'],['filings','实体合规'],['own-words','法官原话'],['docket','来文监查'],['syllogism','三段论']].map(([key, label]) => button(label, () => setTab(key), false, { key, role: 'tab', 'aria-selected': tab === key }))),
+          tab === 'factsheet' && h(FactSheetPanel, { key: 'factsheet-' + selected.case.id, caseId: selected.case.id }),
+          tab === 'chronology' && h(ChronologyPanel, { key: 'chronology-' + selected.case.id, caseId: selected.case.id }),
           tab === 'facts' && h(CaseFactCandidates,{key:'facts-'+selected.case.id,caseId:selected.case.id}),
           tab === 'analysis' && h(CaseAnalysis,{key:selected.case.id,caseId:selected.case.id,onTab:setTab}),
           tab === 'processing' && h(ComplianceRegisterTab,{key:'register-'+selected.case.id,caseId:selected.case.id}),

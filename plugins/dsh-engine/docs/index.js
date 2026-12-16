@@ -142,6 +142,9 @@ import { mountSourceDocuments } from './source-documents.mjs'
 import { createClausesService } from './clauses.js'
 import { createDocContractReviews } from './contract-reviews.js'
 import { createContractHistoryService } from './contract-history.js'
+// P07-W03（A1137）：编年史快照导出两步面（preview→正式，序列化前后各重查
+// revision/源版本 409；只追加本挂载，不改通用 render/exportRender）。
+import { mountChronologyExport } from './chronology-export.js'
 // P02-W04：起草管线与多阶段方法（单写者 lean run / 无状态生成 / 三观四步法 /
 // 答复草拟 / 行内补全 / 断电恢复文档链接；来源登记见 PROVENANCE.md 本包节）。
 import { mountDrafting } from './drafting.js'
@@ -5105,5 +5108,16 @@ export function apply(ctx, config) {
         'cache-control': 'no-store',
       },
     })
+  })
+
+  // ── P07-W03（A1137）：编年史快照导出（cases/chronology.js 是状态/提案拥有者，
+  //    docs 侧只做 preview→正式两步出件；路由直接调 chronology-export.js 叶子）。 ──
+  mountChronologyExport(ctx, {
+    apiRoute,
+    json,
+    docs: {
+      exportsDir: () => docs.exportRoot(),
+      createDocument: (input) => docs.createDocument(input),
+    },
   })
 }

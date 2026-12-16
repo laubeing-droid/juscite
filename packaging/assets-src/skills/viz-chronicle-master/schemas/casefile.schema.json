@@ -69,7 +69,7 @@
         "additionalProperties": false,
         "properties": {
           "fid": {"type": "string", "pattern": "^F\\d{3}$",
-            "description": "顺序分配，一旦分配不再变动，删行不回收（下游已引用）"},
+            "description": "顺序分配，一旦分配不再变动，删行不回收（下游已引用）。高水号>999（如 F1000）由 cases 侧允许，本 schema 仅约束原导入格式"},
           "date": {"type": "string"},
           "date_certainty": {"enum": ["exact", "month", "year", "range"]},
           "item": {"type": "string", "maxLength": 15,

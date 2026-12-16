@@ -53,3 +53,4 @@ Docxodus 比较面）。许可与逐文件来源如下；改了什么（宿主�
 redline 提交 `23b848b43c15d718209a6598f0acfaf31efdefa1` 的 `services/engine/src/model-concurrency.ts` 和 `services/engine/src/concurrency-test.ts` 分别适配至 `runtime/src/delegate/model-admission.ts` 和 `runtime/src/delegate/model-probe.ts`，改动见 `plugins/dsh-engine/PROVENANCE.md`。上述适配对应本目录 `LICENSE.txt` 的 GPL-3.0 全文。
 
 P11-W04: `redline/lib/list-label.ts` at 23b848b43c → `list-label.js`, ESM type erasure, GPL-3.0.
+| `chronology-docx.js`（P07-W03） | redline services/ingest/src/chronology-docx.ts（199 行）+ redline/lib/chronology-export-format.ts（192 行）+ redline/lib/chronology-export.ts（45 行）三件合一 | TS→JS 合并转写；chronologyDocx/格式化族/validChronologyExportRequest/CHRONOLOGY_EXPORT_* 逐函数保留；缺省 run 字体 Calibri→SimSun（中文不缺字，尺寸/行距不变）；docx 依赖 9.7.1 入 docs/package.json（仅服务端投影快照序列化，无模型调用） |

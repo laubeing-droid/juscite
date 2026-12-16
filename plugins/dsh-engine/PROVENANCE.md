@@ -4290,3 +4290,53 @@ diligence 本地 20261206_克隆，Apache-2.0。续约分工六个文件原样�
 - 插件代码：plugins/dsh-engine/workspace/research.js 追加 export parseFactSearchIntent / runFactSearchStage / runCaseRetrievalStage（法条四步交付：意图解析/时效过滤、锁定唯一版本按原序 contentCode 选条、候选/精排全序/落库 ID/missing/topN 分开存 research-record、分页卡片；类案编排：≥2 表达路径、真实文书 ID 去重、按 case_id 关联评分/ID 错配隔离、累计批次台账三视图、扩量 8 次预算/目标/上限可调、停止原因、取消保留、保存核对）；plugins/dsh-engine/workspace/research-record.js 追加 saveDeliveryCardPage/readDeliveryCardPage/readDeliveryCardPages（同 jobId 串行原子分页）；index.js 追加 findDocumentTextCoverage + GET /api/juscite-workspace/materials/coverage；sessions.js 追加 recommendIntent（K0116 纯规则意图门），answer-envelopes.js 将可选建议写入回复元数据 suggest（不强拉检索）；client/workspace-client.js 材料检索覆盖度行与空命中说明；client/research-client.js 交付卡片 jobId 分页区（researchDeliverySummary/DeliveryCardPanel）。改过的原文件不加文件头声明。
 - 依赖复用：legal 组 P05-W01/A0299 article-lookup（外部 lookup，注入式，未接只用本地 mirror 并具名标注）；P05-W04/A0405 case-source-guard（动态导入，未就位卡片标来源未核）；P05-W16 研究记录/研究作业；P01-W01/A0636 材料状态账。
 - 验证与现状：合成探针断言在 probes/absorb-P05.suite.mjs 的 P05-W17 段（absorbRig 隔离，finally close）；真实模型/真实 MCP/真实外部 lookup 按六节回传记 NOT_RUN。
+
+## P07-W03 事实底稿（FID/来源锚/成对留痕/三重哈希）与源链接编年史（2026-12-16）
+
+来源仓库与许可（业主 2026-12-08 取材方式：redline/legal-reasoning/new-litigation-visualization 三家综合优化成一套，不逐家堆砌）：
+
+| 来源 | 许可 | 取什么 |
+|---|---|---|
+| redline（`<local>/1.法律工作区\竞品情报工作区\产品\juscite线\1-关注\redline\20261206_克隆\redline`，2026-12-06 克隆） | GPL-3.0（cases/upstream/redline/LICENSE.txt=仓库根 LICENSE 全文原样复制） | chronology 三件+routes+docx+export+format+export contract 共 4557 行 TS 的算法主体 |
+| legal-reasoning（2-观察/legal-reasoning/20261206_克隆） | 无许可文件（未授予复制权；仅作结构与语义参照做等价重写） | hashing.py:13-65 canonical_json/三摘要算法语义、models.py:230-258 FactSource 字段结构、main.py:2315-2343 record_human_trace 参数形状 |
+| new-litigation-visualization（1-关注/诉讼可视化/20261206_克隆） | AGPL-3.0（viz-chronicle-master 目录随包原样携带，LICENSE.txt/原结构保留） | casefile.schema.json/to_render.py/check_facts.py 判据（PREP-02 已整目录搬入，本包只做薄改） |
+
+### 逐文件来源与改动
+
+**新建 `cases/upstream/redline/`（GPL-3.0，目录 LICENSE.txt + SOURCE.md）**
+- `chronology-contract.js` ← redline/lib/chronology.ts（335 行）：TS→JS 类型擦除（类型标注改 JSDoc typedef）；chronologyNeedsAttention/chronologyCounters/chronologyCalendarDayOffset/supportedNameAssociationQuote/isSuppliedChronologySource/isSuppliedChronologyName 逐函数保留；无其他改动。
+- `chronology-store.js` ← services/ingest/src/chronology-store.ts（1421 行）：validChronology 六层守卫、freshChronology、chronologyEventHash、newChronologyEvent、projectChronologySources、stageChronologyProposals、decideChronologyProposal、batchChronologyProposals、actOnChronology、chronologyProposalDrafts、transformationPreview、isProvenanceOnlyCorrection 逐函数保留。仓口适配三处：①目录 .redline/chronology.json+文件锁（withArtifactMutationLock/writeDurableJson/readRegularFile）→ createChronologyStore(deps) 工厂，deps.readState/writeState 注入 registry.cases.db 单表 case_chronology(case_id,revision,state_json)（BEGIN IMMEDIATE + revision CAS 写回）；②docaus legal.db 源清单（openDb/documents/chunks/readDocumentTarget/documentRegistryIdentity）→ deps.currentSources(caseId) 受控案卷已登记源；③verifyCitation（docaus citations 插件读 docPath）→ 本地等价替换：excerpt 与 deps 源文本切片逐字一致；④首参 directory→caseId。
+- `chronology-generation.js` ← services/ingest/src/chronology-generation.ts（2190 行）：chronologySections/parseChronologyDate/normaliseChronologyDate/parseChronologyExtraction/extractionPrompt/chronologyMatchCandidates/matchingEvent/stageProposal/saveAccount/startChronologyRun/stopChronologyRun/executeChronologyRun/stageProvenanceCorrections/stageNonEventProposals/stageSavedDateCorrections/stageWithdrawnSupport/resolveRelativeDate/assessChronology 逐函数保留。适配：①deps 注入 pi.createTurn（P10-W04 空侧会话，替换 engineSessionPort/engineV2Fetch/matter-session 全家）/chronologySources/readText/matterContext（registry 案件主档，不读 chat 转写）/tokenizer；②active Map 按 caseId 键控（原按目录），卸载 disposeAll；③**修正源 1909–1911**：原式 `coverage.some(failed||partial)?failed:complete` 会把 pending/unreadable/unsupported/removed 误标 complete——改为 `coverage.length>0 && every(complete)` 才 complete，否则 failed 并保留 coverage incomplete 具名错误（零授权来源同理不得 complete）；④parseChronologyDate/normaliseChronologyDate 新增中文『YYYY年MM月DD日』原文可证归一分支（chineseWrittenDate；工作日/法定期不自动换算照旧），英文别名逐字保留；⑤extractionPrompt 增补中文日期措辞说明与注入 tokenizer 的 CJK 候选词表（原 prompts 无候选词表）；⑥findQuote/findQuotes/liveText（redline/lib/extract）→ 本地精确 indexOf 等价替换（exact occurrence 语义一致）；escapeTagOpeners（redline/lib/untrusted）→ JSON 字符串内 `</`→`<\/` 等义转义（模型可见内容不变）。
+
+**新建 `cases/facts.js`（本包主件）**
+- A0201：legal-reasoning hashing.py:13-65 六函数转写为纯函数 canonicalJson/canonicalHash/factContentHash/calculateInputHash/calculateIntakeDigest/calculateOutputDigest（键排序+紧凑分隔+sha256；事实按 fid 排序后入账=仅排序变化 input_hash 稳定）；factVersion 取事实内容版本（非底稿 revision），digestContext 持久化；digestStaleReasons 逐项具名（事实文字/版本/诉求/抗辩/程序/方法）。
+- A0206：legal-reasoning models.py:230-258 FactSource 字段结构并入 fact.sources[]（sourceId/sourceRevision/page/paragraph/startOffset/endOffset/quote/relation(support|supplement|conflict)/factStatus(material|statement|finding|counsel|ai_candidate)）；写入端经受控案卷公开面核 sourceId 存在且同案（跨案 404 具名）；修正文保留旧锚与 factVersion 递增。
+- A0207：legal-reasoning main.py:2315-2343 record_human_trace 形状并入 pair_traces[]（aiSuggestion/finalText/reason/objectType/objectId/objectRevision/resultRevision/author/at）；accept/modify 同事务落文字+留痕；reject/reopen 留痕保留；重复提交（同对象同动作同定稿同建议同理由）幂等不重放。
+- A0795：case_fact_sheets(case_id,revision,payload_json,updated_at) 唯一每案底稿于 registry.cases.db；FID 单 BEGIN IMMEDIATE 事务内 allocateFid 递增（F001…F999→F1000），删除进 deleted 墓碑不回收，重排只改 display_order，跨案同号以 case_id 主键限定；并发旧 expectedRevision → revision_conflict 409 不覆盖；appendAudit('facts.save')；importCasefile 导入旧 viz-casefile/1（占用全部 FID，>999 不被原 ^F\d{3}$ 锁死）；exportSnapshot 投影 viz-casefile/1（材料行带真实 id/version/登记状态）。
+- A1155：checkCasefile=check_facts.py 六组判据 JS 转写（词表从随包 viz-chronicle-master/references 读，词表缺失 fail-closed 拒绝出表）；D 组 stdlib 真日历（非法闰日拦截）；B 组缺 sources 具名报缺失不跳过；I 组 reconcile 页账对账；证据编号只报登记状态不定证据种类。
+
+**新建 `cases/chronology.js`（挂载面）**：mountChronology(ctx, registry)——DDL case_chronology 于 registry.cases.db；pi=contract-reviews.js execute() 同款 businessRequest（POST /v1/threads mode:agent → POST /threads/:id/turns mode:agent/toolPolicy:none/memoryPolicy:none/clientRequestId → GET turns/:id 读 assistant_text，P10-W04 口径，不绑案件）；tokenizer=cases/upstream/doc-worker/main/knowledge/retrieval/textSearch.shared.js segmentCjkForFts（与 knowledge/materials.mjs 同文件族纯函数，随包已在 cases files 白名单）；sources=本插件 evidence 公开路由回环（已登记源手工锚定=P05-W19 未就绪的施工单降级路）；版本信号=登记字节摘要+全文登记时刻（文本变更可被提案/裁决核对发现）。路由族按原 chronology-routes.ts 动词改挂 /api/juscite-cases/chronology/{state,preflight,assess,actions,proposals,proposals/batch,proposals/decision,run,run/stop}；ctx.effect 卸载 engine.disposeAll()（活动 run 取消，已落段保留）。
+
+**新建 `docs/upstream/redline/chronology-docx.js`（GPL-3.0，目录 SOURCE.md 追加行）**：chronology-docx.ts(199)+chronology-export-format.ts(192)+redline/lib/chronology-export.ts(45) 三件合一；chronologyDocx/chronologyExportDate/chronologyExportQualifications/chronologyExportEventNotes/chronologyExportCoverageNotes/validChronologyExportRequest/CHRONOLOGY_EXPORT_* 逐函数保留；缺省 run 字体 Calibri→SimSun（中文不缺字，尺寸/行距不变）；docx 依赖 9.7.1（源 bun.lock 确版）入 docs/package.json。
+
+**新建 `docs/chronology-export.js`**：chronology-export.ts（191 行）转写；snapshotFromSaved 逐行保留（revision 不符 409/scope/hidden 显式/旧摘录省略/警告族/publicCoverage）；readChronology/projectChronologySources（本地目录）→ businessRequest GET /api/juscite-cases/chronology/state（服务端投影）；writeChronologyExport 正式导出前后各重查 revision+源版本（不符 409 不发布）；writeDeliverable（matter 工件）→ docs.exportRoot() 受控唯一文件+docs.createDocument 登记版本/来源引用后回 JSON base64。
+
+**既有文件追加（共享文件表串行）**
+- `cases/index.js`｜apply：mountCouriers 之后追加 mountCaseFacts(ctx,registry)+mountChronology(ctx,registry) 两行与对应 import；不动他人段落。
+- `cases/client/cases-client-source.js`：CaseApplication tablist 追加『事实底稿』『编年史』两 tab；新增 FactSheetPanel（FID/序/日期精度/事项/原文出处并排行、增删/筛选/律师争点、重排、墓碑提示、成对留痕展开、冲突两说并列、digest 面板、导出快照 runtimeRequest→Blob）与 ChronologyPanel（preflight/assess/run/stop、privilege 每次重选、Accept/Keep/Defer、仅简单 addition 批量、merge 预览、导出预览/正式、409 保留当前态、失联重读）；React.createElement 同款。
+- `cases/package.json`：files 白名单追加 facts.js、chronology.js、upstream/redline/。
+- `docs/index.js`｜apply：路由区尾部追加 mountChronologyExport(ctx,{apiRoute,json,docs})；不改通用 render/exportRender。
+- `docs/package.json`：files 追加 chronology-export.js、upstream/redline/chronology-docx.js；dependencies 追加 docx@9.7.1（jszip/xml/xml-js/nanoid/hash.js 其真实 Node 依赖链）。
+- `docs/tools.js`：findPython/runProcess 之上追加白名单脚本执行桥 runChronicleScript（CHRONICLE_SCRIPT_ALLOWLIST 12 脚本；chronicleScriptPath 拒路径穿越；Python 取 findPython 现候选序，.js 用现 node；不复制另一 runner）。
+
+**随包技能薄改（PREP-02 原样件上）**
+- `packaging/assets-src/skills/viz-chronicle-master/schemas/casefile.schema.json`：唯一修改=fid pattern 注释补『高水号>999 由 cases 侧允许，本 schema 仅约束原导入格式』。
+- `packaging/assets-src/skills/viz-chronicle-master/scripts/to_render.py`：四处改法中的两处落地（issue 列采用律师已存 issues[fid]；source 列加真实页/块与链接锚 anchor）；另两处（登记状态原样呈现不推有书证、arithmetic_notes 逐字段保真）经与 20261206 克隆原件逐字 diff 核实已由原件满足，无代码可改（不虚改）。
+- `packaging/assets-src/skills/viz-chronicle-master/scripts/check_facts.py`：按 A1155 五项修复（B3 缺 sources 具名报缺失不跳过；D 组 stdlib 真日历 valid_calendar_day；I 组 _completeness 对实际选材页账与 reconcile 数字、unreadable 自填 0 但页账缺失具名拒；A0 重复 FID；E4 证据状态只照录登记状态不推书证种类）+ `--selftest` 六组改坏样例自验（改数字/换顺序/无 sources/重复 FID/非法闰日/页账缺失+全好样例不误拦）。
+- `packaging/assets-src/skills/timeline_generation/SKILL.md`：两处编辑——confidence 只记模型自评与来源（事实状态用 factualState 及律师决定，删除 0-1 自评当证明强度表述）；九.1/九.2 删除强制中立归类与『证言只作佐证』一刀切顺位，改为两说并列呈现、律师按法域/问题评价、未知评价独立标识；Proof Map 与空白期/多流条目保留。
+
+### 已知残项（如实，不静默）
+- legal-reasoning 无许可文件：其 hashing/models/main 三段只作字段结构/算法语义参照做等价 JS 实现（未逐字节复制），若业主取得授权后需补逐字拷贝再依许可口径重估。
+- P05-W19 引文坐标叶未就绪：来源锚定位用已登记源（材料 id+版本+页/段/偏移/quote 手工锚），workspace 受控全文读面接入留集成验收。
+- recentChronologyInstructions（上游读 matter 近期对话做指令）：本包 matterContext 只取案件主档标题/委托人，不读对话转写；编年史指令面留 P05-W19/后续票。
+- Electron/EXE 端到端与真实模型、LibreOffice 真链：not_run（合成 fake Pi transport 免模型）。

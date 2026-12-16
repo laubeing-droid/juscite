@@ -3947,3 +3947,486 @@ make(sys.argv[2], ['跨境技术服务合同','甲方：合成丙公司','乙方
     console.log('P07-W02 intake/extraction/contract/question PASS')
   } finally { await rig.close() }
 })
+
+section('P07-W03', '事实底稿（FID/来源锚/成对留痕/三重哈希）与源链接编年史', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { readFileSync, writeFileSync } = await import('node:fs')
+  const { join } = await import('node:path')
+
+  // ── 合成状态：编年史 fake Pi transport（仅回环；无真实模型/网络） ──
+  const prompts = { extract: [], match: [], assess: [] }
+  let threadSeq = 0, turnSeq = 0
+  let extractPlan = () => ({})
+  let matchPlan = () => ({ relation: 'independent', eventId: null })
+  let assessPlan = () => ({ status: 'irrelevant', reason: '合成：无需编年史' })
+  let extractGate = null
+  let gateOpen = false
+  const holdWaiters = new Map()
+  const threads = new Map()
+  const extra = async (req, res, url) => {
+    const send = (data, status = 200) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(data)); return true }
+    if (!url.pathname.startsWith('/v1/threads')) return false
+    let raw = ''; for await (const chunk of req) raw += chunk
+    const body = raw ? JSON.parse(raw) : {}
+    const parts = url.pathname.split('/').filter(Boolean)
+    if (parts.length === 2 && req.method === 'POST') {
+      const thread = { id: 'thr_' + (++threadSeq), title: body.title || '' }
+      threads.set(thread.id, thread)
+      return send(thread)
+    }
+    if (parts.length === 4 && parts[3] === 'turns' && req.method === 'POST') {
+      const prompt = String(body.prompt || '')
+      const kind = prompt.includes('Extract identifiable factual events') ? 'extract'
+        : prompt.includes('Assess ONE question') ? 'assess'
+          : prompt.includes('Decide whether one new sourced account') ? 'match' : 'other'
+      const id = 'turn_' + (++turnSeq)
+      const turn = { id, threadId: parts[2], kind }
+      if (kind === 'extract') {
+        assert.equal(body.toolPolicy, 'none', '编年史回合禁止工具')
+        assert.equal(body.memoryPolicy, 'none', '编年史空侧会话 memoryPolicy:none')
+        prompts.extract.push(prompt)
+        const sectionMatch = /"section":(\d+),/.exec(prompt)
+        const sectionNo = sectionMatch ? Number(sectionMatch[1]) : prompts.extract.length
+        const plan = extractPlan(prompt)
+        const value = plan[sectionNo] !== undefined ? plan[sectionNo] : plan.default
+        if (value === 'hold') {
+          turn.hold = true
+          if (extractGate && !gateOpen) { gateOpen = true; extractGate() }
+        } else {
+          turn.value = JSON.stringify(value ?? { complete: false, events: [], gaps: [], nonEvents: [] })
+        }
+      } else if (kind === 'match') {
+        prompts.match.push(prompt)
+        turn.value = JSON.stringify(matchPlan())
+      } else if (kind === 'assess') {
+        prompts.assess.push(prompt)
+        turn.value = JSON.stringify(assessPlan())
+      } else {
+        turn.value = JSON.stringify({ ok: true })
+      }
+      threads.get(parts[2]).turns = (threads.get(parts[2]).turns || []).concat(turn)
+      return send({ turnId: id })
+    }
+    if (parts.length === 5 && parts[3] === 'turns' && req.method === 'GET') {
+      const thread = threads.get(parts[2])
+      const turn = (thread?.turns || []).find(t => t.id === parts[4])
+      if (!turn) return send({ error: 'turn missing' }, 404)
+      if (turn.hold) {
+        // hold 门：真挂起直到测试 stop 后放行（模拟长回合被取消，客户端 fetch 已 abort）
+        await new Promise(resolve => holdWaiters.set(turn.id, resolve))
+        holdWaiters.delete(turn.id)
+        return send({ id: turn.id, threadId: turn.threadId, status: 'running', items: [] })
+      }
+      return send({ id: turn.id, threadId: turn.threadId, status: 'completed', finishReason: 'stop', items: [{ kind: 'assistant_text', text: turn.value }] })
+    }
+    return send({ error: 'unhandled synthetic route' }, 404)
+  }
+  const rig = await absorbRig({ plugins: ['cases', 'docs'], extra })
+  try {
+    const api = (path, body, domain = 'cases') => rig.api(path, body, domain)
+    const request = (path, body, domain = 'cases') => rig.request(path, body, domain)
+    const createCase = async (title) => (await api('/workbench/save', {
+      title, party: '合成委托人', opponent: '合成对方', caseNo: '', owner: '合成律师', case_type: 'civil_first',
+      cause: '买卖合同纠纷', court: '合成法院', our_role: '原告代理人', opened_on: '', closed_on: '',
+      amount_cents: 0, agency_fee_cents: '', case_status: 'draft', conflictReviewed: false, conflictReason: '',
+    })).case
+    const registerMaterial = async (caseId, name, text) => {
+      const path = join(rig.root, 'mat-' + name.replace(/[^\w.-]+/g, '_') + '.txt')
+      writeFileSync(path, text)
+      const row = await api('/evidence', { caseId, name, fromPath: path })
+      await api('/evidence/text', { evidenceId: row.id, text })
+      return row
+    }
+    const waitRun = async (caseId) => {
+      let state = await api('/chronology/state?caseId=' + encodeURIComponent(caseId))
+      for (let i = 0; i < 150 && state.run && state.run.status === 'running'; i++) {
+        await (await import('node:timers/promises')).setTimeout(200)
+        state = await api('/chronology/state?caseId=' + encodeURIComponent(caseId))
+      }
+      return state
+    }
+
+    // ════════ 预期 1（A0795/R009）：FID 只增不回收、墓碑、409、跨案不串 ════════
+    const caseA = await createCase('P07-W03 底稿案A')
+    const caseB = await createCase('P07-W03 底稿案B')
+    const matA1 = await registerMaterial(caseA.id, '合同甲.txt', '合同金额为50000.00元。张伟于2024年3月1日签署。')
+    const matA2 = await registerMaterial(caseA.id, '合同乙.txt', '合同金额为80000.00元。张伟（同名另一实体）于2024年3月2日签署。')
+    const matA3 = await registerMaterial(caseA.id, '往来.txt', '开头段落。\n双方确认：货款已付清，收到发票。此句在后面再出现一次。\n中间内容。\n双方确认：货款已付清，收到发票。结尾。')
+    let saved = await api('/facts/save', { caseId: caseA.id, expectedRevision: 1, operations: [
+      { op: 'add', fact: { item: '订立合同', text: '合同金额为50000.00元。', date: '2024-03-01', dateCertainty: 'exact' } },
+      { op: 'add', fact: { item: '变更合同', text: '合同金额变更为80000.00元。', date: '2024-03-02', dateCertainty: 'exact' } },
+    ] })
+    assert.equal(saved.touched.filter(t => t.op === 'add').map(t => t.fid).join(','), 'F001,F002', 'F001/F002 顺序分配')
+    let sheet = await api('/facts/sheet?caseId=' + encodeURIComponent(caseA.id))
+    assert.equal(sheet.revision, saved.revision, 'GET sheet 带 revision')
+    assert.ok(sheet.payload.facts.every(f => typeof f.fid === 'string'), 'sheet payload.facts 带 fid（主审改口形状）')
+    saved = await api('/facts/save', { caseId: caseA.id, expectedRevision: sheet.revision, operations: [
+      { op: 'delete', fid: 'F002' },
+      { op: 'add', fact: { item: '交付设备', text: '2024年4月1日交付设备并经张伟验收。', date: '2024-04-01', dateCertainty: 'exact' } },
+    ] })
+    assert.equal(saved.touched.find(t => t.op === 'add').fid, 'F003', '删 F002 再增得 F003（FID 只增不回收）')
+    sheet = await api('/facts/sheet?caseId=' + encodeURIComponent(caseA.id))
+    assert.ok(sheet.payload.deleted.includes('F002'), 'F002 进墓碑 deleted')
+    assert.ok(sheet.staleRefs.some(r => r.fid === 'F002' && r.message.includes('墓碑')), '旧外链到墓碑具名提示')
+    saved = await api('/facts/save', { caseId: caseA.id, expectedRevision: sheet.revision, operations: [
+      { op: 'update', fid: 'F001', patch: { date: '2024-03-01', displayOrder: 3 } },
+      { op: 'reorder', order: ['F003', 'F001'] },
+    ] })
+    assert.equal(saved.touched.some(t => t.op === 'reorder'), true, '重排只改 display_order')
+    sheet = await api('/facts/sheet?caseId=' + encodeURIComponent(caseA.id))
+    assert.deepEqual(sheet.payload.facts.filter(f => !f.deleted).map(f => f.fid).sort(), ['F001', 'F003'], '排序/修日期不换 FID')
+    const oldCasefile = { schema: 'viz-casefile/1', facts: [{ fid: 'F999', date: '2020-01-01', date_certainty: 'exact', item: '接收委托', content: '2020年1月1日律所接收委托并建立台账。', mid: '', locator: '第1页', evidence_no: null, iid: null, relations: [], evidence_status: '仅当事人陈述', new_evidence: false }] }
+    sheet = await api('/facts/sheet?caseId=' + encodeURIComponent(caseA.id))
+    saved = await api('/facts/save', { caseId: caseA.id, expectedRevision: sheet.revision, importCasefile: oldCasefile, operations: [] })
+    sheet = await api('/facts/sheet?caseId=' + encodeURIComponent(caseA.id))
+    assert.ok(sheet.payload.facts.some(f => f.fid === 'F999'), '导入 F999')
+    saved = await api('/facts/save', { caseId: caseA.id, expectedRevision: sheet.revision, operations: [{ op: 'add', fact: { item: '收到传票', text: '2026年1月5日收到法院传票。', date: '2026-01-05', dateCertainty: 'exact' } }] })
+    assert.equal(saved.touched.find(t => t.op === 'add').fid, 'F1000', 'F999 后续 F1000 不被 ^F\\d{3}$ 锁死、不回收')
+    const staleTry = await request('/facts/save', { caseId: caseA.id, expectedRevision: 1, operations: [{ op: 'delete', fid: 'F001' }] })
+    assert.equal(staleTry.status, 409, '并发旧版保存 409')
+    assert.equal(staleTry.body.code, 'revision_conflict', '具名 revision_conflict')
+    const afterConflict = await api('/facts/sheet?caseId=' + encodeURIComponent(caseA.id))
+    assert.ok(afterConflict.payload.facts.find(f => f.fid === 'F001' && !f.deleted), '409 不覆盖（F001 仍在）')
+    await api('/facts/save', { caseId: caseB.id, expectedRevision: 1, operations: [{ op: 'add', fact: { item: '订立合同', text: 'B 案事实。', date: '2024-01-01', dateCertainty: 'exact' } }] })
+    const cross = await request('/facts/source', { caseId: caseB.id, fid: 'F001', anchor: { sourceId: matA1.id, relation: 'support' } })
+    assert.equal(cross.status, 404, '跨案引用具名失败（B 案引用 A 案材料 404）')
+
+    // ════════ 预期 2（A0206）：来源锚三关系定位原版本；修正文不悄移旧锚 ════════
+    await api('/facts/source', { caseId: caseA.id, fid: 'F001', anchor: { sourceId: matA1.id, page: 1, startOffset: 0, endOffset: 14, quote: '合同金额为50000.00元。', relation: 'support', factStatus: 'material' } })
+    await api('/facts/source', { caseId: caseA.id, fid: 'F001', anchor: { sourceId: matA3.id, paragraph: 2, startOffset: 0, quote: '双方确认：货款已付清，收到发票。', relation: 'supplement', factStatus: 'statement' } })
+    await api('/facts/source', { caseId: caseA.id, fid: 'F001', anchor: { sourceId: matA2.id, page: 1, startOffset: 0, quote: '合同金额为80000.00元。', relation: 'conflict', factStatus: 'statement' } })
+    sheet = await api('/facts/sheet?caseId=' + encodeURIComponent(caseA.id))
+    const anchors = sheet.payload.facts.find(f => f.fid === 'F001').sources
+    assert.equal(anchors.length, 3, '同一事实三锚（两支持一冲突）')
+    assert.equal(anchors[0].sourceRevision, matA1.sha256, '锚定位对应原件原版本（字节摘要）')
+    assert.equal(anchors[2].relation, 'conflict', '冲突锚逐个定位到对应原件')
+    const textBefore = sheet.payload.facts.find(f => f.fid === 'F001').text
+    const anchorsBefore = JSON.stringify(anchors)
+    await api('/facts/save', { caseId: caseA.id, expectedRevision: sheet.revision, operations: [{ op: 'update', fid: 'F001', patch: { text: '合同金额为50000.00元（修正后照录不变更锚点）。' } }] })
+    sheet = await api('/facts/sheet?caseId=' + encodeURIComponent(caseA.id))
+    const factObj = sheet.payload.facts.find(f => f.fid === 'F001')
+    assert.notEqual(factObj.text, textBefore, '事实文字已修改')
+    assert.equal(JSON.stringify(factObj.sources), anchorsBefore, '当前修正文不悄移旧锚（锚原样保留）')
+    assert.ok(factObj.sources.some(s => s.factStatus === 'material') && factObj.sources.some(s => s.factStatus === 'statement'), 'factStatus 分列（material/statement 不互改）')
+    assert.equal(factObj.factVersion, 2, '修正文 factVersion 递增')
+    assert.ok(anchors[0].sourceId !== anchors[2].sourceId, '同名人物两实体的来源锚不串（同名人不同 ID）')
+
+    // ════════ 预期 3（A0207）：成对留痕三种决定 + 幂等 ════════
+    sheet = await api('/facts/sheet?caseId=' + encodeURIComponent(caseA.id))
+    await api('/facts/save', { caseId: caseA.id, expectedRevision: sheet.revision, decisions: [
+      { action: 'accept', objectType: 'fact', objectId: 'F003', aiSuggestion: 'AI：2024年4月1日交付设备', finalText: '2024年4月1日交付设备并经张伟验收。', reason: '与原件一致' },
+    ] })
+    await api('/facts/save', { caseId: caseA.id, expectedRevision: (await api('/facts/sheet?caseId=' + encodeURIComponent(caseA.id))).revision, decisions: [
+      { action: 'modify', objectType: 'fact', objectId: 'F003', aiSuggestion: 'AI：4月1日交付', finalText: '2024年4月1日交付设备并经张伟验收（定稿）。', reason: '补验收细节' },
+      { action: 'reject', objectType: 'fact', objectId: 'F1000', aiSuggestion: 'AI：推定送达', finalText: '未形成替代文本', reason: '无原件依据，不采纳' },
+    ] })
+    sheet = await api('/facts/sheet?caseId=' + encodeURIComponent(caseA.id))
+    const f003 = sheet.payload.facts.find(f => f.fid === 'F003')
+    const decisions = f003.pairTraces.filter(t => ['accept', 'modify', 'reject'].includes(t.action))
+    assert.equal(decisions.length, 2, 'accept/modify 留痕在对象上逐条可回看')
+    assert.ok(decisions.every(t => t.aiSuggestion && t.finalText && t.objectRevision >= 1 && t.author && t.at), '留痕含 AI 文本/人定稿/理由/对象 revision/作者/时间')
+    const rejectTrace = sheet.payload.pairTraces.find(t => t.action === 'reject' && t.objectId === 'F1000')
+    assert.ok(rejectTrace && rejectTrace.reason.includes('不采纳'), '驳回留痕（保留不采纳历史）')
+    const modifyTrace = f003.pairTraces.find(t => t.action === 'modify')
+    assert.ok(f003.text.includes('定稿'), 'modify 采纳人工定稿文字')
+    assert.equal(f003.factVersion, modifyTrace.resultRevision, '留痕 resultRevision 与决策后事实版本一致')
+    assert.equal(modifyTrace.objectRevision, 1, '留痕对象 revision 指被决版本')
+    const revBefore = sheet.revision
+    const textStable = f003.text
+    await api('/facts/save', { caseId: caseA.id, expectedRevision: revBefore, decisions: [
+      { action: 'modify', objectType: 'fact', objectId: 'F003', aiSuggestion: 'AI：4月1日交付', finalText: '2024年4月1日交付设备并经张伟验收（定稿）。', reason: '补验收细节' },
+    ] })
+    sheet = await api('/facts/sheet?caseId=' + encodeURIComponent(caseA.id))
+    const f003b = sheet.payload.facts.find(f => f.fid === 'F003')
+    assert.equal(f003b.text, textStable, '重复提交相同 revision 不形成矛盾终态（首次定稿保留）')
+
+    // ════════ 预期 4（A0201）：三摘要随文字/诉求/方法变化；仅排序稳定 ════════
+    const digestOf = async (caseId) => (await api('/facts/digests?caseId=' + encodeURIComponent(caseId) + '&claims=x&defenses=&proceduralPosture=')).digests
+    const sheetNow = await api('/facts/sheet?caseId=' + encodeURIComponent(caseA.id))
+    const baseDigests = await digestOf(caseA.id)
+    const oldDigestInput = (await api('/facts/digests?caseId=' + encodeURIComponent(caseA.id))).digestInput
+    assert.ok(baseDigests && baseDigests.inputHash && baseDigests.intakeDigest && baseDigests.outputDigest, '三摘要落库')
+    await api('/facts/save', { caseId: caseA.id, expectedRevision: sheetNow.revision, operations: [{ op: 'update', fid: 'F003', patch: { text: '2024年4月1日交付设备并经张伟验收（二次微调）。' } }] })
+    const afterText = await digestOf(caseA.id)
+    assert.notEqual(afterText.inputHash, baseDigests.inputHash, '事实文字变化 → input_hash 变化')
+    const sheetNow2 = await api('/facts/sheet?caseId=' + encodeURIComponent(caseA.id))
+    await api('/facts/save', { caseId: caseA.id, expectedRevision: sheetNow2.revision, operations: [], digestContext: { claims: ['给付货款5万元'], defenses: [], proceduralPosture: '' } })
+    const afterClaims = await digestOf(caseA.id)
+    assert.notEqual(afterClaims.intakeDigest, baseDigests.intakeDigest, '诉求变化 → intake_digest 变化')
+    assert.notEqual(afterClaims.outputDigest, baseDigests.outputDigest, '诉求变化 → output_digest 变化')
+    const sheetNow3 = await api('/facts/sheet?caseId=' + encodeURIComponent(caseA.id))
+    await api('/facts/save', { caseId: caseA.id, expectedRevision: sheetNow3.revision, operations: [], digestContext: { claims: ['给付货款5万元'], defenses: [], proceduralPosture: '', methodologyVersion: 'facts-digest/2' } })
+    const afterMethod = await digestOf(caseA.id)
+    assert.notEqual(afterMethod.inputHash, afterClaims.inputHash, '方法版本变化 → 摘要变化')
+    const sheetNow4 = await api('/facts/sheet?caseId=' + encodeURIComponent(caseA.id))
+    const order = sheetNow4.payload.facts.filter(f => !f.deleted).map(f => f.fid)
+    await api('/facts/save', { caseId: caseA.id, expectedRevision: sheetNow4.revision, operations: [{ op: 'reorder', order: [...order].reverse() }] })
+    const afterReorder = await digestOf(caseA.id)
+    assert.equal(afterReorder.inputHash, afterMethod.inputHash, '仅排序变化 input_hash 稳定')
+    const stale = await api('/facts/digests?caseId=' + encodeURIComponent(caseA.id) + '&compare=' + encodeURIComponent(Buffer.from(JSON.stringify(oldDigestInput), 'utf8').toString('base64')))
+    assert.ok(Array.isArray(stale.stale) && stale.stale.some(r => r.includes('诉求')), '旧意见书可读但标源版本过期（诉求变化具名 stale）')
+
+    // ════════ 预期 5（A1155）：JS 判据真实改坏拒绝出表 ════════
+    const goodCasefile = (await api('/facts/export', { caseId: caseA.id })).casefile
+    const midOfF001 = goodCasefile.facts.find(f => f.fid === 'F001')?.mid
+    const sourcesForCheck = { [midOfF001]: '合同金额为50000.00元。张伟于2024年3月1日签署。' }
+    const checkGood = await api('/facts/check', { caseId: caseA.id, casefile: goodCasefile, sources: sourcesForCheck })
+    assert.equal(typeof checkGood.ok, 'boolean', '/facts/check 出判据结果')
+    const badNumber = JSON.parse(JSON.stringify(goodCasefile))
+    const target = badNumber.facts.find(f => (f.content || '').includes('50000.00'))
+    if (target) target.content = target.content.replace('50000.00', '60000.00')
+    const checkBad = await api('/facts/check', { caseId: caseA.id, casefile: badNumber, sources: sourcesForCheck })
+    assert.equal(checkBad.ok, false, '改一个数字判据拦截')
+    assert.ok(checkBad.violations.some(v => v.group === 'B' && v.message.includes('子序列')), '改数字给具体差异（子序列断裂）')
+
+    // ════════ 预期 6（A1135/A1137）：编年史全流程 ════════
+    // ── 6a 精确 span + 中文日期归一 + 精确度未定不冒充 ──
+    const caseC = await createCase('P07-W03 编年史案C')
+    const sentence = '合同于2024年3月5日签订，金额为50000.00元。'
+    const chronMd = '# 编年史（供给）\n\n' + sentence + '\n\n2024年春天双方开始磋商合同条款。\n' + '填充'.repeat(40)
+    await registerMaterial(caseC.id, 'chronology.md', chronMd)
+    extractPlan = () => ({ default: { complete: true, events: [
+      { entryKind: 'occurrence', title: '签订合同', detail: '双方签订合同并确认金额。', quote: sentence, quoteStart: chronMd.indexOf(sentence), date: { original: '2024年3月5日', precision: 'exact' }, status: 'reported', privilege: 'uncertain', significance: 'key', people: ['张伟'], gaps: [] },
+      { entryKind: 'occurrence', title: '开始磋商', detail: '双方开始磋商。', quote: '2024年春天双方开始磋商合同条款。', quoteStart: chronMd.indexOf('2024年春天'), date: { original: '2024年春天', precision: 'approximate' }, status: 'reported', privilege: 'uncertain', significance: 'relevant', people: ['张伟'], gaps: [] },
+    ], gaps: [], nonEvents: [] } })
+    matchPlan = () => ({ relation: 'independent', eventId: null })
+    const chronState0 = await api('/chronology/state?caseId=' + encodeURIComponent(caseC.id))
+    assert.equal(chronState0.revision, 0, '编年史初始空态')
+    await api('/chronology/run', { caseId: caseC.id, expectedRevision: 0, privilege: 'all-cleared', mode: 'initial' })
+    let state = await waitRun(caseC.id)
+    assert.equal(state.run.status, 'complete', 'initial run 完成（单节全读）' + JSON.stringify({ errors: state.run?.errors, issues: state.coverage.map(c => c.issues) }))
+    const savedEvent = state.events.find(e => e.title === '签订合同')
+    assert.ok(savedEvent, '编年史事件落库')
+    const span = savedEvent.accounts[0].evidence[0]
+    assert.equal(span.charStart, chronMd.indexOf(sentence), '每条回对应精确 span（charStart）')
+    assert.equal(span.charEnd, chronMd.indexOf(sentence) + sentence.length, '精确 span（charEnd）')
+    assert.equal(savedEvent.date.start, '2024-03-05', '中文『YYYY年MM月DD日』原文可证归一')
+    assert.equal(savedEvent.date.original, '2024年3月5日', '原文保留')
+    const vague = state.events.find(e => e.title === '开始磋商')
+    assert.equal(vague.date.precision, 'approximate', '年月不完整保持 precision')
+    assert.equal(vague.date.start, undefined, '年月不完整不发明日期')
+    // 供给编年史 provenance 披露
+    assert.equal(state.coverage.find(c => c.documentName === 'chronology.md').suppliedChronology, true, 'chronology.md 识别为供给编年史')
+    assert.ok(span.issue && span.issue.includes('supplied chronology'), '供给编年史证据带披露 issue')
+
+    // ── 6b 重复句无 occurrence 拒（同句两处不指认即拒）──
+    const caseD = await createCase('P07-W03 编年史案D')
+    const dupSentence = '双方确认：货款已付清，收到发票。'
+    const dupText = '开场。\n' + dupSentence + '\n中间。\n' + dupSentence + '\n结尾。'
+    await registerMaterial(caseD.id, '对账单.txt', dupText)
+    extractPlan = () => ({ default: { complete: true, events: [
+      { entryKind: 'occurrence', title: '确认付款', detail: '确认货款付清。', quote: dupSentence, date: { original: '2024年3月8日', precision: 'exact' }, status: 'reported', privilege: 'uncertain', significance: 'relevant', people: [], gaps: [] },
+    ], gaps: [], nonEvents: [] } })
+    await api('/chronology/run', { caseId: caseD.id, expectedRevision: 0, privilege: 'mixed', mode: 'initial' })
+    state = await waitRun(caseD.id)
+    assert.equal(state.run.status, 'failed', '重复句拒绝节失败（该节不完成）')
+    assert.equal(state.events.filter(e => e.title === '确认付款').length, 0, '重复句无 occurrence 拒（未落事件）')
+    assert.ok(state.coverage[0].issues.some(i => i.includes('ambiguous repeated quotation')), '重复句拒绝给具名 issue')
+    extractPlan = () => ({ default: { complete: true, events: [
+      { entryKind: 'occurrence', title: '确认付款', detail: '确认货款付清。', quote: dupSentence, quoteStart: dupText.indexOf(dupSentence), date: { original: '2024年3月8日', precision: 'exact' }, status: 'reported', privilege: 'uncertain', significance: 'relevant', people: [], gaps: [] },
+    ], gaps: [], nonEvents: [] } })
+    await api('/chronology/run', { caseId: caseD.id, expectedRevision: state.revision, privilege: 'mixed', mode: 'resume' })
+    state = await waitRun(caseD.id)
+    assert.equal(state.events.filter(e => e.title === '确认付款').length, 1, '带 occurrence 指认后落库')
+    assert.equal(state.run.status, 'complete', 'resume 后该节补齐 → run complete')
+
+    // ── 6c 两源矛盾 → conflict 提案 → Accept 保留两说 ──
+    const caseE = await createCase('P07-W03 编年史案E')
+    const textE1 = '合同金额为50000.00元，于2024年3月1日签订。'
+    const matE1 = await registerMaterial(caseE.id, '甲报.txt', textE1)
+    extractPlan = (prompt) => ({ default: { complete: true, events: [
+      { entryKind: 'occurrence', title: '订立合同', detail: '双方订立合同并约定金额。', quote: prompt.includes('乙报') ? '合同金额为80000.00元，于2024年3月1日签订。' : '合同金额为50000.00元，于2024年3月1日签订。', quoteStart: 0, date: { original: '2024年3月1日', precision: 'exact' }, status: 'reported', privilege: 'uncertain', significance: 'key', people: [], gaps: [] },
+    ], gaps: [], nonEvents: [] } })
+    matchPlan = () => ({ relation: 'independent', eventId: null })
+    await api('/chronology/run', { caseId: caseE.id, expectedRevision: 0, privilege: 'all-cleared', mode: 'initial' })
+    state = await waitRun(caseE.id)
+    assert.equal(state.run.status, 'complete', '案E initial 完成')
+    assert.equal(state.events.filter(e => e.title === '订立合同').length, 1, '甲报先落一事件')
+    const eventE1 = state.events.find(e => e.title === '订立合同')
+    // 乙报（80000 矛盾账）后进 → refresh 提取 → match 冲突 → conflict 提案
+    await registerMaterial(caseE.id, '乙报.txt', '合同金额为80000.00元，于2024年3月1日签订。')
+    matchPlan = () => ({ eventId: eventE1.id, relation: 'conflict', reason: '同一事件金额矛盾' })
+    await api('/chronology/run', { caseId: caseE.id, expectedRevision: state.revision, privilege: 'all-cleared', mode: 'refresh' })
+    state = await waitRun(caseE.id)
+    const conflictProposal = state.proposals.find(p => p.kind === 'conflict' && p.status === 'pending')
+    assert.ok(conflictProposal, '两源矛盾生成 conflict 提案（写 proposal 不等于人批准）' + JSON.stringify({ run: state.run?.status, errors: state.run?.errors, issues: state.coverage.map(c => c.issues), proposals: state.proposals.map(x => [x.kind, x.status]) }))
+    assert.equal(state.events.find(e => e.id === eventE1.id).accounts.length, 1, '提案不改变 state（原事件未动）')
+    await api('/chronology/proposals/decision', { caseId: caseE.id, expectedRevision: state.revision, proposalId: conflictProposal.id, decision: 'accept' })
+    state = await api('/chronology/state?caseId=' + encodeURIComponent(caseE.id))
+    const merged = state.events.find(e => e.id === eventE1.id)
+    assert.equal(merged.accounts.length, 2, 'Accept 保留两说（两账户并存）')
+    assert.equal(merged.disputed, true, 'Accept conflict 后事件标争议')
+    // 仅简单 addition 批量：两条带核验账户的 addition 一次接受
+    const versionE = state.coverage.find(c => c.documentName === '甲报.txt').version
+    const accountTemplate = (evidenceId) => ({
+      id: 'a-' + evidenceId,
+      title: '账户补充',
+      detail: '同一账户材料的补充事实。',
+      date: { original: '2024年3月2日', precision: 'exact', start: '2024-03-02' },
+      evidence: [{
+        id: evidenceId,
+        documentName: '甲报.txt',
+        sourceId: matE1.id,
+        version: versionE,
+        excerpt: textE1,
+        section: 'Section 1',
+        charStart: 0,
+        charEnd: textE1.length,
+        verified: true,
+        freshness: 'current',
+        provenance: 'source',
+      }],
+      privilege: 'uncertain',
+      significance: 'background',
+      people: [],
+      status: 'reported',
+      gaps: [],
+    })
+    const staged = await api('/chronology/proposals', { caseId: caseE.id, expectedRevision: state.revision, proposals: [
+      { kind: 'addition', targetIds: [], events: [{ title: '补充事实一', detail: '其一。', date: { original: '2024年3月2日', precision: 'exact', start: '2024-03-02' }, accountIds: [], accounts: [accountTemplate('e-batch-1')] }], reason: '批量补充一', recommendation: '核对后接受' },
+      { kind: 'addition', targetIds: [], events: [{ title: '补充事实二', detail: '其二。', date: { original: '2024年3月2日', precision: 'exact', start: '2024-03-02' }, accountIds: [], accounts: [accountTemplate('e-batch-2')] }], reason: '批量补充二', recommendation: '核对后接受' },
+    ] })
+    const pendingBatch = staged.proposals.filter(p => p.status === 'pending' && p.kind === 'addition')
+    assert.equal(pendingBatch.length, 2, '两条 addition 提案待裁')
+    state = staged
+    await api('/chronology/proposals/batch', { caseId: caseE.id, expectedRevision: state.revision, proposalIds: pendingBatch.map(p => p.id) })
+    state = await api('/chronology/state?caseId=' + encodeURIComponent(caseE.id))
+    assert.ok(state.events.some(e => e.title === '补充事实一') && state.events.some(e => e.title === '补充事实二'), '批量接受两事件落库')
+    assert.ok(pendingBatch.every(p => state.proposals.find(x => x.id === p.id).status === 'accepted'), '批量后提案状态 accepted')
+
+    // ── 6d Keep 无改 / Defer 仍待办 / merge 预览 ──
+    await api('/chronology/actions', { caseId: caseE.id, expectedRevision: state.revision, action: { type: 'add', title: '律师手工事件', detail: '手工录入。', date: { original: '2024年4月1日', precision: 'exact', start: '2024-04-01' } } })
+    state = await api('/chronology/state?caseId=' + encodeURIComponent(caseE.id))
+    const manualEvent = state.events.find(e => e.title === '律师手工事件')
+    assert.ok(manualEvent && manualEvent.origin === 'manual', '律师手工 add 落库')
+    const badStaged = await request('/chronology/proposals', { caseId: caseE.id, expectedRevision: state.revision, proposals: [
+      { kind: 'amendment', targetIds: [manualEvent.id], events: [{ title: '律师手工事件（拟改）', detail: '模型建议改写。', date: manualEvent.date, accountIds: [], accounts: [] }], reason: '拟改标题', recommendation: '核对后接受' },
+    ] })
+    assert.equal(badStaged.status, 400, 'AI 提案必须带核验账户（无证据拒绝）')
+    const mergePreview = await request('/chronology/actions', { caseId: caseE.id, expectedRevision: state.revision, action: { type: 'merge', eventIds: [eventE1.id, manualEvent.id], title: '合并预览', detail: '合并两条。', date: { original: '2024年3月1日', precision: 'exact', start: '2024-03-01' }, preview: true } })
+    assert.equal(mergePreview.status, 200, 'merge 预览 200')
+    assert.ok(Array.isArray(mergePreview.body.preview) && mergePreview.body.preview[0].title === '合并预览', 'merge/split 预览返回未写入结果')
+    assert.equal(state.events.some(e => e.title === '合并预览'), false, '预览不写入 state')
+    const keepStaged = await api('/chronology/proposals', { caseId: caseE.id, expectedRevision: state.revision, proposals: [
+      { kind: 'amendment', targetIds: [eventE1.id], events: [{ title: '订立合同（拟改标题）', detail: '拟改叙述。', date: merged.date, accountIds: [], accounts: [accountTemplate('e-keep-1')] }], reason: '拟改标题', recommendation: '核对后接受' },
+    ] })
+    const keepTarget = keepStaged.proposals.find(p => p.status === 'pending')
+    const accountsBeforeKeep = JSON.stringify(state.events.find(e => e.id === eventE1.id).accounts)
+    await api('/chronology/proposals/decision', { caseId: caseE.id, expectedRevision: keepStaged.revision, proposalId: keepTarget.id, decision: 'keep' })
+    state = await api('/chronology/state?caseId=' + encodeURIComponent(caseE.id))
+    assert.equal(state.proposals.find(p => p.id === keepTarget.id).status, 'kept', 'Keep 无改（提案状态 kept）')
+    assert.equal(JSON.stringify(state.events.find(e => e.id === eventE1.id).accounts), accountsBeforeKeep, 'Keep 不改事件')
+    const deferStaged = await api('/chronology/proposals', { caseId: caseE.id, expectedRevision: state.revision, proposals: [
+      { kind: 'amendment', targetIds: [manualEvent.id], events: [{ title: '律师手工事件（拟补）', detail: '拟补叙述。', date: manualEvent.date, accountIds: [], accounts: [accountTemplate('e-defer-1')] }], reason: '拟补叙述', recommendation: '稍后核对' },
+    ] })
+    const deferTarget = deferStaged.proposals.find(p => p.status === 'pending')
+    await api('/chronology/proposals/decision', { caseId: caseE.id, expectedRevision: deferStaged.revision, proposalId: deferTarget.id, decision: 'defer' })
+    state = await api('/chronology/state?caseId=' + encodeURIComponent(caseE.id))
+    assert.equal(state.proposals.find(p => p.id === deferTarget.id).status, 'deferred', 'Defer 仍待办')
+
+    // ── 6e 暂停保成功段、resume 仅跑失败段（两节材料 + hold 门）──
+    const caseF = await createCase('P07-W03 编年史案F')
+    const longSentence = '2024年5月1日举行第一次会议。'
+    const longText = longSentence + 'x'.repeat(9600) + '\n第二段落开始。\n' + '2024年6月1日举行第二次会议。' + 'y'.repeat(400)
+    await registerMaterial(caseF.id, '会议记录.txt', longText)
+    let sectionCalls = 0
+    extractPlan = () => {
+      sectionCalls += 1
+      if (sectionCalls === 1) return { default: { complete: true, events: [ { entryKind: 'occurrence', title: '第一次会议', detail: '举行会议。', quote: longSentence, quoteStart: 0, date: { original: '2024年5月1日', precision: 'exact' }, status: 'reported', privilege: 'uncertain', significance: 'relevant', people: [], gaps: [] } ], gaps: [], nonEvents: [] } }
+      return { default: 'hold' }
+    }
+    matchPlan = () => ({ relation: 'independent', eventId: null })
+    extractGate = null
+    gateOpen = false
+    const gatePromise = new Promise(resolve => { extractGate = resolve })
+    await api('/chronology/run', { caseId: caseF.id, expectedRevision: 0, privilege: 'all-cleared', mode: 'initial' })
+    await gatePromise
+    let stateF = await api('/chronology/state?caseId=' + encodeURIComponent(caseF.id))
+    assert.equal(stateF.run.status, 'running', '第二节提取挂起时 run 仍 running')
+    assert.equal(stateF.coverage[0].processedSections.includes(0), true, '第一节已处理')
+    await api('/chronology/run/stop', { caseId: caseF.id, expectedRevision: stateF.revision })
+    for (const release of [...holdWaiters.values()]) release()
+    stateF = await api('/chronology/state?caseId=' + encodeURIComponent(caseF.id))
+    assert.equal(stateF.run.status, 'stopped', 'stop 后 run stopped')
+    assert.equal(stateF.run.completedKeys.length, 1, '暂停保成功段（第一节 completedKey 保留）')
+    assert.equal(stateF.coverage.some(c => c.status === 'complete'), false, 'stop 后无伪 complete')
+    assert.equal(stateF.events.filter(e => e.title === '第一次会议').length, 1, '已落段事件保留')
+    const extractCallsBefore = prompts.extract.length
+    extractPlan = () => ({ default: { complete: true, events: [ { entryKind: 'occurrence', title: '第二次会议', detail: '举行会议。', quote: '2024年6月1日举行第二次会议。', quoteStart: longText.indexOf('2024年6月1日举行第二次会议。'), date: { original: '2024年6月1日', precision: 'exact' }, status: 'reported', privilege: 'uncertain', significance: 'relevant', people: [], gaps: [] } ], gaps: [], nonEvents: [] } })
+    await api('/chronology/run', { caseId: caseF.id, expectedRevision: stateF.revision, privilege: 'mixed', mode: 'resume' })
+    stateF = await waitRun(caseF.id)
+    assert.equal(stateF.run.status, 'complete', 'resume 完成后 complete')
+    assert.equal(prompts.extract.length - extractCallsBefore, 1, '重启仅跑失败段（第一节缓存命中不再重读）')
+    assert.equal(stateF.events.filter(e => e.title === '第二次会议').length, 1, '第二节事件落库')
+    const noPriv = await request('/chronology/run', { caseId: caseF.id, expectedRevision: 1, privilege: '', mode: 'refresh' })
+    assert.equal(noPriv.status, 400, 'privilege 未重选拒绝（空值 400）')
+    const badPriv = await request('/chronology/run', { caseId: caseF.id, expectedRevision: 1, privilege: 'all-cleared', mode: 'bogus' })
+    assert.equal(badPriv.status, 400, '非法 mode 400')
+
+    // ── 6f 无来源/全扫描未识别不得 complete ──
+    const caseG = await createCase('P07-W03 编年史案G')
+    await api('/chronology/run', { caseId: caseG.id, expectedRevision: 0, privilege: 'all-cleared', mode: 'initial' })
+    state = await api('/chronology/state?caseId=' + encodeURIComponent(caseG.id))
+    assert.equal(state.run.status, 'failed', '无来源 run 不得 complete')
+    assert.ok(state.run.errors.some(e => e.includes('coverage is incomplete')), '无来源给 coverage 具名错误')
+    const caseH = await createCase('P07-W03 编年史案H')
+    // 全扫描未识别=已登记副本但无可读全文（登记时不带全文登记）
+    const scanPath = join(rig.root, 'scan.txt')
+    writeFileSync(scanPath, '（扫描件无可读文本层）')
+    await api('/evidence', { caseId: caseH.id, name: '空扫描.txt', fromPath: scanPath })
+    await api('/chronology/run', { caseId: caseH.id, expectedRevision: 0, privilege: 'all-cleared', mode: 'initial' })
+    state = await waitRun(caseH.id)
+    assert.equal(state.run.status, 'failed', '全扫描未识别 run 不得 complete')
+    assert.ok(['failed', 'unreadable'].includes(state.coverage[0].status), '无可读全文源 coverage 不给 complete：' + state.coverage[0].status)
+
+    // ── 6g 源后改 → 旧证据 stale、旧摘录不导出；底稿与快照导出各自 409 ──
+    const evidenceD = (await api('/evidence?caseId=' + encodeURIComponent(caseD.id))).evidence[0]
+    await api('/evidence/text', { evidenceId: evidenceD.id, text: dupText + '\n（源后改：新增一行说明。）' })
+    const stateD = await api('/chronology/state?caseId=' + encodeURIComponent(caseD.id))
+    const evidD = stateD.events[0].accounts[0].evidence[0]
+    assert.equal(evidD.freshness, 'stale', '源后改 → 旧证据标 stale（全文版本信号变化）')
+    const previewStale = await request('/chronology-export/preview', { caseId: caseD.id, expectedRevision: stateD.revision, scope: 'all-visible', includeHidden: false }, 'docs')
+    assert.equal(previewStale.status, 200, '过期来源 preview 可出（带警告）')
+    assert.equal(previewStale.body.snapshot.events[0].accounts[0].evidence[0].excerpt, '', '移除/过期来源不导出旧摘录')
+    assert.ok(previewStale.body.snapshot.warnings.some(w => w.includes('omitted')), '旧摘录省略具名警告')
+    const prevWrong = await request('/chronology-export/preview', { caseId: caseD.id, expectedRevision: Math.max(0, stateD.revision - 1), scope: 'all-visible', includeHidden: false }, 'docs')
+    assert.equal(prevWrong.status, 409, '快照导出旧 revision 409')
+    const wrongDecide = await request('/chronology/proposals/decision', { caseId: caseE.id, expectedRevision: 1, proposalId: (state.proposals[0] || { id: 'x' }).id, decision: 'accept' })
+    assert.equal(wrongDecide.status, 409, '编年旧 revision 裁决 409')
+
+    // ════════ 预期 7（A1137 导出）：DOCX 可打开，事件表/叙述/证据说明/覆盖警告齐全 ════════
+    const stateC = await api('/chronology/state?caseId=' + encodeURIComponent(caseC.id))
+    const exportFinal = await request('/chronology-export/export', { caseId: caseC.id, expectedRevision: stateC.revision, scope: 'all-visible', includeHidden: false }, 'docs')
+    assert.equal(exportFinal.status, 200, '正式导出 200')
+    assert.ok(exportFinal.body.base64 && exportFinal.body.contentType.includes('wordprocessingml'), '下载走认证 API 回 JSON base64（不裸用 URL）')
+    const { pathToFileURL } = await import('node:url')
+    const jszipModule = await import(pathToFileURL(join(rig.repo, 'plugins/dsh-engine/docs/node_modules/jszip/dist/jszip.min.js')).href)
+    const jszip = jszipModule.default
+    const zip = await jszip.loadAsync(Buffer.from(exportFinal.body.base64, 'base64'))
+    const docXml = await zip.file('word/document.xml').async('string')
+    assert.ok(docXml.includes('签订合同'), 'DOCX 可打开且含事件表（事件标题）')
+    assert.ok(docXml.includes('5 Mar 2024') || docXml.includes('2024-03-05'), 'DOCX 含归一日期')
+    assert.ok(docXml.includes('双方签订合同并确认金额'), 'DOCX 含全部叙述')
+    assert.ok(docXml.includes('chronology.md'), 'DOCX 含证据说明（来源名）')
+    assert.ok(docXml.includes('Source coverage'), 'DOCX 含覆盖节')
+    assert.ok(docXml.includes('supplied chronology') || docXml.includes('Supplied'), 'DOCX 含供给披露警告')
+    assert.ok(exportFinal.body.documentId, '导出登记为 docs 文档版本')
+
+    // ════════ 场景：重启恢复 + 构建产物标记 ════════
+    const casesBundle = readFileSync(join(rig.repo, 'plugins/dsh-engine/cases/client/cases-client.js'), 'utf8')
+    for (const marker of ['data-factsheet', 'data-chronology', 'data-factsheet-digests', 'data-chronology-export-preview']) {
+      assert.ok(casesBundle.includes(marker), 'cases 构建产物含 ' + marker)
+    }
+    const sheetBefore = await api('/facts/sheet?caseId=' + encodeURIComponent(caseA.id))
+    const chronBefore = await api('/chronology/state?caseId=' + encodeURIComponent(caseF.id))
+    await rig.reopen()
+    const sheetAfter = await api('/facts/sheet?caseId=' + encodeURIComponent(caseA.id))
+    assert.equal(sheetAfter.revision, sheetBefore.revision, '重启后 case_fact_sheets 一致')
+    assert.equal(sheetAfter.payload.facts.length, sheetBefore.payload.facts.length, '重启后底稿事实数一致')
+    const chronAfter = await api('/chronology/state?caseId=' + encodeURIComponent(caseF.id))
+    assert.equal(chronAfter.revision, chronBefore.revision, '重启后 case_chronology 一致')
+    assert.equal(chronAfter.run.status, 'complete', '重启后 run 状态保留')
+    console.log('P07-W03 facts/chronology/export PASS')
+  } finally { await rig.close() }
+})
