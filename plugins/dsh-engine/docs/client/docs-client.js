@@ -3662,6 +3662,7 @@ import {Conversion} from './conversion.js'
         h('aside', { className: 'jd-review', 'aria-label': 'Agent 与原文修订' },
           selected&&h(DocumentHistory,{id:selected,key:selected+'@'+(current?.revision||0)}),
           h(DocAiPanel, { key: 'doc-ai-' + (current ? current.id : 'none'), api, current, onAskAgent, onLocateSection: locateSection, selectionLive }),
+          h(MatrixPage, { key: 'matrix-page', api, current }),
           h(ApprovalReviewPage,{key:current?current.id+'@'+current.revision:caseId,api,current,dirty}),
           h('form', { onSubmit: event => { event.preventDefault(); act(async () => {
             const drafting = event.nativeEvent.submitter?.value === 'draft'
@@ -6348,8 +6349,134 @@ import {Conversion} from './conversion.js'
           h('p', null, row.summary)))))
   }
 
+  // ── P06-W01（A0836/A0839/A0843）：多文档矩阵抽取作业面 ──
+  // 显示真实主/备用模型名与结果来源（text_json 或 real_turn）；native_schema 且
+  // 本地校验通过才可标 strict，json_text 一律不标 strict；skipped/失败/无正文不
+  // 显示为 0 项成功；覆盖/refs/未核法同页可见。按钮调 /api/juscite-docs/matrix/*。
+  function matrixStepStrict(step) {
+    const result = (step && step.result) || {}
+    return Boolean(step && step.status === 'completed' && result.validation === 'json_validate'
+      && result.structuredOutput && result.structuredOutput.transport === 'native_schema')
+  }
+  function renderAttempt(attempt) {
+    const usage = (attempt && attempt.usage) || {}
+    const usageText = Object.keys(usage).length ? JSON.stringify(usage) : '{}'
+    const transport = (attempt && attempt.transport) || ''
+    return h('div', { className: 'jd-change', key: (attempt && attempt.step_id || '') + ':' + (attempt && attempt.attempt_no), 'data-matrix-attempt': attempt && attempt.attempt_no, 'data-attempt-model': attempt && attempt.model_id || '', 'data-attempt-transport': transport, 'data-attempt-status': attempt && attempt.status || '' },
+      h('div', { className: 'jd-change-meta' },
+        h('strong', null, '#' + (attempt && attempt.attempt_no) + ' ' + (attempt && attempt.model_id || '')),
+        h('span', null, (attempt && attempt.kind || 'llm') + ' · ' + transport + ' · ' + (attempt && attempt.status || ''))),
+      h('p', { className: 'jd-muted' }, 'usage ' + usageText
+        + (attempt && attempt.error_code ? ' · error_code ' + attempt.error_code : '')
+        + (attempt && attempt.thread_id ? ' · thread ' + attempt.thread_id : '')
+        + (attempt && attempt.turn_id ? ' · turn ' + attempt.turn_id : '')))
+  }
+  function renderRunSteps(run) {
+    const steps = (run && run.steps) || []
+    if (!steps.length) return h('p', { className: 'jd-muted' }, '尚无需执行的步骤（steps）记录。')
+    return h('div', { 'data-matrix-steps': '1' }, steps.map(step => {
+      const result = (step && step.result) || {}
+      const structured = result.structuredOutput || null
+      const strict = matrixStepStrict(step)
+      const items = result.items || []
+      const count = items.reduce((total, row) => total + ((row.extractedItems && row.extractedItems.length) || 0), 0)
+      const structuredTransport = structured && structured.transport ? structured.transport : 'json_text'
+      const resultSource = step.lane || (step.data_type === 'image' ? 'real_turn' : 'text_json')
+      const skippedReason = result.reason || step.error_code || ''
+      return h('div', { className: 'jd-change', key: step.id, 'data-matrix-step': step.id, 'data-step-status': step.status, 'data-step-stage': step.stage || '', 'data-step-aspect': step.aspect_id || '', 'data-step-source': resultSource },
+        h('div', { className: 'jd-change-meta' },
+          h('strong', null, (step.stage || '') + (step.aspect_id ? ' · 主题 ' + step.aspect_id : '') + ' · 组 ' + step.group_no + ' 片 ' + step.chunk_no + ' · 源 ' + step.source_id + '@r' + step.source_revision),
+          h('span', null, step.status + (step.error_code ? ' · ' + step.error_code : ''))),
+        h('p', { className: 'jd-muted' },
+          '结果来源 ' + resultSource + ' · ' + (structuredTransport === 'native_schema' ? 'provider-strict' : 'validated-json')
+          + (strict ? ' · strict' : ' · 非 strict')
+          + (step.status === 'completed' ? ' · 已处理 ' + count + ' 项' + (items.length ? '（' + items.length + ' 格）' : '') : '')
+          + (step.status === 'skipped' ? ' · 已跳过（' + (skippedReason || '原因未记') + '），不记为 0 项成功' : '')),
+        strict && h('span', { 'data-matrix-strict': '1' }, 'strict'),
+        structured && h('p', { className: 'jd-muted', 'data-structured-transport': structuredTransport }, 'structuredOutput: requested=' + (structured.requested || '') + ' · transport=' + structuredTransport + ' · validationOwner=' + (structured.validationOwner || '') + (structured.fallbackReason ? ' · fallback=' + structured.fallbackReason : '')),
+        ['skipped', 'failed', 'cancelled', 'interrupted'].includes(step.status) && h('p', { className: 'jd-error' }, '未完成：' + (skippedReason || step.status) + (skippedReason === 'aspect_failed' ? '（依赖主题未成功）' : '')),
+        (step.attempts || []).map(renderAttempt))
+    }))
+  }
+  function MatrixPage({ api, current } = {}) {
+    const [runs, setRuns] = useState([])
+    const [selected, setSelected] = useState(null)
+    const [runId, setRunId] = useState('')
+    const [configText, setConfigText] = useState('')
+    const [error, setError] = useState('')
+    const [notice, setNotice] = useState('')
+    const [busy, setBusy] = useState(false)
+    const refresh = async (targetId) => {
+      const listed = await api('matrix/runs')
+      setRuns(listed.runs || [])
+      const id = targetId || runId || (listed.runs && listed.runs[0] && listed.runs[0].id) || ''
+      if (id) {
+        const detail = await api('matrix/runs/item?id=' + encodeURIComponent(id))
+        setSelected(detail.run || null)
+        setRunId(id)
+      }
+    }
+    useEffect(() => { refresh().catch(failure => setError(failure.message || String(failure))) }, [])
+    useEffect(() => {
+      if (!selected || !['running', 'queued'].includes(selected.status)) return undefined
+      const timer = setInterval(() => { refresh(selected.id).catch(() => {}) }, 1200)
+      return () => clearInterval(timer)
+    }, [selected && selected.id, selected && selected.status])
+    const act = fn => {
+      setBusy(true); setError(''); setNotice('')
+      Promise.resolve().then(fn).catch(failure => setError(failure.message || String(failure))).finally(() => setBusy(false))
+    }
+    const create = () => act(async () => {
+      let parsed
+      try { parsed = JSON.parse(configText) } catch { throw new Error('配置 JSON 不合法') }
+      const result = await api('matrix/runs', parsed)
+      setSelected((result && result.run) || null)
+      setRunId((result && result.run && result.run.id) || '')
+      await refresh(result && result.run && result.run.id)
+      return '已创建并启动作业：' + ((result && result.run && result.run.id) || '')
+    })
+    const cancel = () => act(async () => {
+      if (!selected) throw new Error('先选择作业')
+      const result = await api('matrix/runs/cancel', { runId: selected.id })
+      setSelected((result && result.run) || selected)
+      return result && result.cancelled ? '已停止当前作业（已答 attempt 保留）' : '作业不在运行中'
+    })
+    const retry = () => act(async () => {
+      if (!selected) throw new Error('先选择作业')
+      const result = await api('matrix/steps/retry', { runId: selected.id })
+      setSelected((result && result.run) || selected)
+      return '已重试 ' + (((result && result.retried) || []).length) + ' 个失败/中断步骤（成功步骤不重跑）'
+    })
+    const chain = (selected && selected.modelChain) || []
+    const sources = (selected && selected.result && selected.result.sources) || []
+    return h('section', { className: 'jd-stage', 'data-matrix-page': '1', 'aria-label': '多文档矩阵审查' },
+      h('div', { className: 'jd-stage-head' }, h('h2', null, '多文档矩阵审查（ContextGem 抽取编排）'),
+        h('p', { className: 'jd-muted' }, '主题→主题概念→文档概念分片抽取；文本走共享文本完成口（text_json），图像/真实工具走真实 Pi 回合（real_turn）；主模型失败按固定回退链换备用；成功步骤重启不重跑；结果仅为候选，法律依据未核验（未核法）。')),
+      h('div', { className: 'jd-actions' },
+        h('button', { type: 'button', disabled: busy, 'data-matrix-refresh': true, onClick: () => act(() => refresh()) }, '刷新矩阵作业'),
+        h('button', { type: 'button', disabled: busy || !selected || !['running', 'queued'].includes(selected.status), 'data-matrix-cancel': true, onClick: cancel }, '停止当前作业'),
+        h('button', { type: 'button', disabled: busy || !selected, 'data-matrix-retry': true, onClick: retry }, '只重试失败段')),
+      h('textarea', { rows: 4, value: configText, 'data-matrix-config': true, 'aria-label': '矩阵作业配置 JSON', placeholder: '{"config":{"modelChain":[...],"aspects":[...],"concepts":[...]},"sources":[...]}', style: { width: '100%', font: 'inherit' }, onChange: event => setConfigText(event.target.value) }),
+      h('div', { className: 'jd-actions' },
+        h('button', { type: 'button', disabled: busy || !configText.trim(), 'data-matrix-create': true, onClick: create }, '创建并启动矩阵作业')),
+      error && h('p', { className: 'jd-error', role: 'alert', 'data-matrix-page-error': true }, error),
+      notice && h('p', { className: 'jd-notice', role: 'status' }, notice),
+      runs.length > 0 && h('div', { 'data-matrix-runs': true }, runs.map(run => h('button', { key: run.id, type: 'button', disabled: busy, 'data-matrix-run-pick': run.id, onClick: () => act(() => refresh(run.id)) },
+        run.id + ' · ' + run.status + ' · ' + (run.workflowId || '') + ' · ' + run.createdAt))),
+      selected && h('div', { 'data-matrix-selected': selected.id },
+        h('p', { className: 'jd-muted', 'data-matrix-run-status': selected.status }, '作业 ' + selected.id + ' · 状态 ' + selected.status + ' · 覆盖 ' + JSON.stringify(selected.coverage || {}) + ' · 法律状态 ' + (selected.legal_status || 'UNVERIFIED') + '（未核法）'),
+        h('p', { className: 'jd-muted', 'data-matrix-chain': true }, '真实模型链：' + (chain.map(spec => spec.modelId + (spec.isFallback ? '(备用)' : '(主)') + (spec.role ? '[' + spec.role + ']' : '')).join(' → ') || '未配置')),
+        h('p', { className: 'jd-muted', 'data-matrix-legal': true }, '法律依据未核验（未核法）：' + ((selected.result && selected.result.disclaimer) || '结果仅为候选，不构成法律意见。')),
+        h('div', { 'data-matrix-coverage': true }, sources.map(source => h('div', { key: source.sourceId, className: 'jd-muted', 'data-matrix-source': source.sourceId },
+          '源 ' + source.sourceId + '@r' + source.sourceRevision + '：'
+          + (source.aspects || []).map(aspect => aspect.id + '=' + aspect.status + (aspect.status === 'completed' ? '(' + aspect.extractedItems.length + '项)' : (aspect.error_code ? '(' + aspect.error_code + ')' : ''))).join(' · ') + ' ｜ '
+          + (source.aspectConcepts || []).map(concept => concept.id + '=' + concept.status + (concept.status === 'completed' ? (concept.zeroItems ? '(已处理0项)' : '(' + concept.extractedItems.length + '项)') : (concept.reason ? '(' + concept.reason + ')' : ''))).join(' · ') + ' ｜ '
+          + (source.documentConcepts || []).map(concept => concept.id + '=' + concept.status + (concept.status === 'completed' ? (concept.zeroItems ? '(已处理0项)' : '(' + concept.extractedItems.length + '项)') : (concept.reason ? '(' + concept.reason + ')' : ''))).join(' · ')))),
+        renderRunSteps(selected)))
+  }
+
   const css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}.jd-snapshot-row{display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:2px 0}.jd-decision-accepted{color:#277244}.jd-decision-rejected{color:#a13f3f}.jd-decision-pending{color:var(--ds-text-muted)}.jd-cr-row{display:flex;align-items:center;gap:8px;font-size:13px;flex-wrap:wrap;margin:4px 0}.jd-cr-row input,.jd-cr-row select{font:inherit;font-size:13px;padding:5px 8px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:4px;max-width:220px}.jd-neg-chip{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;border:1px solid var(--ds-border)}.jd-neg-proposed{background:#FFF7E0;border-color:#E0C97F}.jd-neg-agreed{background:#E6F4EA;border-color:#7FA98B}.jd-neg-rejected{background:#FDECEA;border-color:#D99A94}.jd-neg-parked{background:#EEF0F3;border-color:#AAB2BD}.jd-neg-suggested{outline:2px dashed #E0C97F;outline-offset:1px}.jd-neg-confirmed{outline:2px solid #7FA98B;outline-offset:1px}`
-  export default { name: 'juscite-docs-client', inject: ['slots'], classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, DraftJobsPanel, AiSessionResumePanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, officeKindOf, officeFileTypeOf, zipMagicOk, verifyFrozenLocator, buildChatAttachment, PPTX_METHOD_GUIDE, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, renderDeliveriesPanel, deliveryPane, renderSummaryPanel, renderWorkReportPanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderLitigationPanel, renderSpecializedPanel, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiButler, renderStanceConfirmPanel, renderDeliverySetPanel, renderMemoView, renderVerifyReportView, renderInsightPanel, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, apply(ctx) {
+  export default { name: 'juscite-docs-client', inject: ['slots'], classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, DraftJobsPanel, AiSessionResumePanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, officeKindOf, officeFileTypeOf, zipMagicOk, verifyFrozenLocator, buildChatAttachment, PPTX_METHOD_GUIDE, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, renderDeliveriesPanel, deliveryPane, renderSummaryPanel, renderWorkReportPanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderLitigationPanel, renderSpecializedPanel, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiButler, renderStanceConfirmPanel, renderDeliverySetPanel, renderMemoView, renderVerifyReportView, renderInsightPanel, MatrixPage, renderRunSteps, renderAttempt, matrixStepStrict, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, apply(ctx) {
     ctx.effect(() => { const style = document.createElement('style'); style.textContent = css; document.head.append(style); return () => style.remove() }, undefined, 'application')
     ctx.slots.register({ name: 'sidebar.pages', key: 'docs-writing', id: 'docs-writing', scope: 'application', keepAlive: true, category: 'documents', label: '文书起草', order: 20 }, props => h(DocsPage, props))
   } }

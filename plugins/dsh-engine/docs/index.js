@@ -164,7 +164,8 @@ import { createDraftingRunsService, mountDraftingRuns, createDocumentAiSessionsS
 import { createDraftingJobsService } from './drafting-jobs.js'
 import { mountInlineCompletion } from './inline-completion.js'
 // P03-W06（A1285/A1000/A0963）：文档 AI 三类结构化 preset 矩阵（matrix.js）与文书专属会话宿主服务（docx-chat.js）。
-import { createMatrixService, mountMatrix, extractJsonObjectFromText, applyOutputLanguage } from './matrix.js'
+// P06-W01（A0836/A0839/A0843）：追加多文档矩阵抽取作业路由/工具（matrix.js：mountMatrixRuns/registerMatrixTools）。
+import { createMatrixService, mountMatrix, extractJsonObjectFromText, applyOutputLanguage, mountMatrixRuns, registerMatrixTools, resolveModelCatalog } from './matrix.js'
 import { createDocxChatService, mountDocxChat } from './docx-chat.js'
 // P02-W08（A0382/A0392/A0389/A0489/A0244/A0413）：交付签发门与报告五态生命周期
 //（deliveries.js；vendor-registry 交付族转写+两处缺陷修正，登记见 PROVENANCE.md 本包节）
@@ -3417,8 +3418,15 @@ export function apply(ctx, config) {
   const docxService = mountDocx(ctx, { db, docs, dbPath, apiRoute, json, extractDocxParagraphs, defineTool })
   // P03-W06：docs 独占 ctx.modelText.document 宿主入口（无该回调时服务具名 503，
   // 不影响挂载）；matrix 沿现 ctx.modelText.complete 结构化输出通道 + 明确回退。
-  const matrixService = createMatrixService({ db, docs, docx: docxService, modelText: ctx.modelText })
+  // P06-W01：同服务扩多文档矩阵抽取作业——模型目录随当前环境解析，真实 Pi 回合走
+  // businessRequest 纯运输段（/v1/threads），文本 lane 走 ctx.modelText.complete。
+  const matrixService = createMatrixService({
+    db, docs, docx: docxService, modelText: ctx.modelText, http: businessRequest,
+    modelCatalog: () => resolveModelCatalog(process.env),
+  })
   mountMatrix({ apiRoute, json, service: matrixService })
+  mountMatrixRuns({ apiRoute, json, service: matrixService })
+  registerMatrixTools(ctx, { service: matrixService, defineTool })
   const docxChatService = createDocxChatService({ db, docs, docx: docxService, modelText: ctx.modelText })
   mountDocxChat({ apiRoute, json, service: docxChatService })
 

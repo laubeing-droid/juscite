@@ -2342,3 +2342,817 @@ c.save()`,pdf],{windowsHide:true,encoding:'utf8',timeout:30000})
     await rig.close()
   }
 })
+
+// ---------------------------------------------------------------------------
+// P06-W01 多文档矩阵审查：ContextGem 抽取编排＋模型回退链＋结构化输出通道
+// 合成输入：两篇合成文书（各 6 段编造文字，其中一篇含 1 张合成图片附件）；
+// 固定测试向量 synthetic-A/B/C（B invalidDataRetries=1），响应序列
+// A:confirmed_timeout、B:invalid_json、B:wrong_type、C:valid_json；
+// 无真实网络（text_json lane 注入假 complete 回调，real_turn lane 注入假 /v1/threads 传输）。
+// ---------------------------------------------------------------------------
+section('P06-W01', '多文档矩阵审查：ContextGem 抽取编排＋模型回退链＋结构化输出通道', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { readFileSync, existsSync, readdirSync } = await import('node:fs');
+  const { join, dirname, resolve } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const { createRequire } = await import('node:module');
+  const { runInNewContext } = await import('node:vm');
+  const { DatabaseSync } = await import('node:sqlite');
+
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const sentinel = '秘密哨兵值-SENTINEL-9f3c';
+
+  // 合成两篇文书（各 6 段编造文字；doc-2 含 1 张合成图片附件）
+  const sixParagraphs = [
+    '合成文书第一段：甲方应于十日内支付合同价款人民币一百元。',
+    '合成文书第二段：乙方应于二十日内交付全部标的物。',
+    '合成文书第三段：逾期付款的违约金为每日万分之一。',
+    `合成文书第四段：${sentinel} 仅用于核验错误日志不回显文档值。`,
+    '合成文书第五段：争议提交合成仲裁委员会仲裁。',
+    '合成文书第六段：本协议自双方签署之日起生效。',
+  ];
+  const syntheticImage = { id: 'synthetic-img-1', mimeType: 'image/png', name: 'synthetic-evidence.png', dataBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==' };
+  const doc1 = { sourceId: 'doc-1', sourceRevision: 3, title: '合成文书一（纯文本）', paragraphs: sixParagraphs };
+  const doc2 = { sourceId: 'doc-2', sourceRevision: 7, title: '合成文书二（含合成图片）', paragraphs: sixParagraphs, images: [syntheticImage] };
+
+  // ---- 假 /v1/threads 传输：thread → turn → turn status，支持完成/挂起/interrupt ----
+  const fake = { threadSeq: 0, turnSeq: 0, threads: [], turnRequests: [], interrupts: [], turns: new Map(), responder: null };
+  const readReqBody = req => new Promise(done => { const chunks = []; req.on('data', chunk => chunks.push(chunk)); req.on('end', () => done(Buffer.concat(chunks).toString('utf8'))); });
+  const fakeThreads = async (req, res, url) => {
+    if (!url.pathname.startsWith('/v1/threads')) return false;
+    const send = (status, body) => { res.statusCode = status; res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(body)); return true; };
+    if (req.method === 'POST' && url.pathname === '/v1/threads') {
+      const body = JSON.parse((await readReqBody(req)) || '{}');
+      const id = 'synthetic-thread-' + (++fake.threadSeq);
+      fake.threads.push({ id, title: body.title, mode: body.mode });
+      return send(200, { id });
+    }
+    const turnPost = /^\/v1\/threads\/([^/]+)\/turns$/.exec(url.pathname);
+    if (req.method === 'POST' && turnPost) {
+      const body = JSON.parse((await readReqBody(req)) || '{}');
+      const threadId = decodeURIComponent(turnPost[1]);
+      const turnId = 'synthetic-turn-' + (++fake.turnSeq);
+      const turn = { turnId, threadId, body, status: 'running', response: null, error: '' };
+      fake.turns.set(turnId, turn);
+      fake.turnRequests.push({ threadId, turnId, body });
+      const response = fake.responder ? fake.responder(turn, fake.turnRequests.length) : { text: '' };
+      if (response && response.hold) { turn.status = 'running'; turn.hold = true; }
+      else if (response && response.status) { turn.status = response.status; turn.error = response.error || ''; }
+      else { turn.status = 'completed'; turn.response = response || { text: '' }; }
+      return send(200, { turnId });
+    }
+    const turnGet = /^\/v1\/threads\/([^/]+)\/turns\/([^/]+)$/.exec(url.pathname);
+    if (req.method === 'GET' && turnGet) {
+      const turn = fake.turns.get(decodeURIComponent(turnGet[2]));
+      if (!turn) return send(404, { error: 'turn not found' });
+      if (turn.status === 'aborted' || turn.status === 'failed') return send(200, { turnId: turn.turnId, threadId: turn.threadId, status: turn.status, error: turn.error, items: [] });
+      if (turn.status === 'running') return send(200, { turnId: turn.turnId, threadId: turn.threadId, status: 'running', items: [] });
+      const response = turn.response || {};
+      return send(200, {
+        turnId: turn.turnId, threadId: turn.threadId, status: 'completed',
+        items: response.items ?? [{ kind: 'assistant_text', text: response.text ?? '' }],
+        usage: response.usage ?? {},
+        ...(response.structuredOutput ? { structuredOutput: response.structuredOutput } : {}),
+      });
+    }
+    const interruptPost = /^\/v1\/threads\/([^/]+)\/turns\/([^/]+)\/interrupt$/.exec(url.pathname);
+    if (req.method === 'POST' && interruptPost) {
+      const body = JSON.parse((await readReqBody(req)) || '{}');
+      const threadId = decodeURIComponent(interruptPost[1]);
+      const turnId = decodeURIComponent(interruptPost[2]);
+      fake.interrupts.push({ threadId, turnId, body });
+      const turn = fake.turns.get(turnId);
+      if (turn) { turn.status = 'aborted'; turn.hold = false; turn.error = 'user-stop'; }
+      return send(200, { ok: true, discard: body.discard === true });
+    }
+    return false;
+  };
+
+  // ---- 假 modelText.complete：默认由场景提供，按提示词内容生成合法 JSON ----
+  const promptOf = input => String((input.messages || []).find(message => message.role === 'user')?.content ?? '');
+  const aspectIdsIn = text => [...new Set([...text.matchAll(/<aspect_id>(A\d+)<\/aspect_id>/g)].map(match => match[1]))];
+  const conceptIdsIn = text => [...new Set([...text.matchAll(/<concept_id>(C\d+)<\/concept_id>/g)].map(match => match[1]))];
+  const paragraphIdsIn = text => [...text.matchAll(/<paragraph id="P(\d+)">/g)].map(match => Number(match[1]));
+  const validResponseForPrompt = text => {
+    const paragraphs = paragraphIdsIn(text);
+    if (conceptIdsIn(text).length) {
+      const ids = conceptIdsIn(text);
+      const withRefs = text.includes('"reference_paragraph_ids"') || text.includes('"reference_paragraphs"');
+      return {
+        items: ids.map(id => ({
+          concept_id: id,
+          extracted_items: withRefs
+            ? [{ value: '合成值-' + id, reference_paragraph_ids: paragraphs.length ? ['P' + paragraphs[0]] : [] }]
+            : ['合成值-' + id],
+        })),
+      };
+    }
+    const ids = aspectIdsIn(text);
+    return { items: ids.map((id, index) => ({ aspect_id: id, paragraph_ids: paragraphs.length ? ['P' + paragraphs[index % paragraphs.length]] : [] })) };
+  };
+
+  let completeHandler = null;
+  const modelCalls = [];
+  let usageCounter = 0;
+  const asCompletion = (input, value, extra = {}) => {
+    usageCounter += 1;
+    const usage = { promptTokens: 100 + usageCounter, completionTokens: 10 + usageCounter, totalTokens: 110 + usageCounter * 2 };
+    return {
+      text: typeof value === 'string' ? value : JSON.stringify(value),
+      model: input.model,
+      usage,
+      durationMs: 2,
+      structuredOutput: { requested: 'strict', transport: 'json_text', validationOwner: 'caller' },
+      ...extra,
+    };
+  };
+  const modelTextComplete = async input => {
+    modelCalls.push({ model: input.model, prompt: promptOf(input), schema: input.responseSchema ? input.responseSchema.name : null, hasSchema: Boolean(input.responseSchema), allowSchemaFallback: input.allowSchemaFallback, signal: input.signal });
+    if (!completeHandler) throw Object.assign(new Error('unexpected_model_call'), { code: 'unexpected_model_call' });
+    return completeHandler(input);
+  };
+
+  const envKeys = ['JUSCITE_MODEL', 'JUSCITE_MODEL_PRO', 'JUSCITE_MODEL_FLASH', 'JUSCITE_MODEL_PROVIDERS', 'JUSCITE_MODEL_PROFILE_MODELS'];
+  const savedEnv = new Map(envKeys.map(key => [key, process.env[key]]));
+  process.env.JUSCITE_MODEL = 'synthetic-A';
+  process.env.JUSCITE_MODEL_PROVIDERS = JSON.stringify({
+    providers: [{
+      providerID: 'synthetic',
+      models: [{ modelID: 'synthetic-A' }, { modelID: 'synthetic-B' }, { modelID: 'synthetic-C' }, { modelID: 'synthetic-OK' }],
+    }],
+  });
+
+  const rig = await absorbRig({
+    prefix: 'p06w01-', plugins: ['docs'], domain: 'docs', toolOwner: 'juscite.bridge.juscite-docs',
+    modelTextComplete, extra: fakeThreads,
+  });
+
+  const waitTerminal = async (runId, timeoutMs = 20000) => {
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      const detail = await rig.api('/matrix/runs/item?id=' + encodeURIComponent(runId));
+      if (['completed', 'partial', 'failed', 'cancelled', 'interrupted', 'skipped'].includes(detail.run.status)) return detail.run;
+      if (Date.now() > deadline) throw new Error('matrix run timeout: ' + runId + ' ' + detail.run.status);
+      await new Promise(done => setTimeout(done, 20));
+    }
+  };
+  const baseSource = (source = doc1) => ({ sourceId: source.sourceId, sourceRevision: source.sourceRevision, title: source.title, paragraphs: source.paragraphs, ...(source.images ? { images: source.images } : {}) });
+
+  try {
+    // ===== 1. 纯文本 lane + 固定回退向量 A,B,B,C（包级期望 1/2/5） =====
+    let bCallCount = 0;
+    let fixedCalls = [];
+    completeHandler = async input => {
+      fixedCalls.push(input.model);
+      if (input.model === 'synthetic-A') throw Object.assign(new Error('confirmed timeout'), { code: 'provider_timeout' });
+      if (input.model === 'synthetic-B') {
+        bCallCount += 1;
+        if (bCallCount === 1) return asCompletion(input, 'this is not json');
+        // wrong_type: paragraph_ids 中出现数字（不 coerce 字符串）
+        return asCompletion(input, { items: [{ aspect_id: 'A0', paragraph_ids: ['P0', 7] }] });
+      }
+      return asCompletion(input, { items: [{ aspect_id: 'A0', paragraph_ids: ['P0', 'P5'] }] });
+    };
+    const callsBefore = modelCalls.length;
+    const threadsBefore = fake.threads.length;
+    const turnsBefore = fake.turnRequests.length;
+    const createdFixed = await rig.api('/matrix/runs', {
+      workflowId: 'fixed-vector', caseId: 'case-synthetic',
+      config: {
+        modelChain: [
+          { modelId: 'synthetic-A', failedRequestRetries: 0, invalidDataRetries: 0 },
+          { modelId: 'synthetic-B', isFallback: true, failedRequestRetries: 0, invalidDataRetries: 1 },
+          { modelId: 'synthetic-C', isFallback: true, failedRequestRetries: 0, invalidDataRetries: 0 },
+        ],
+        aspects: [{ id: 'aspect-payment', name: '付款义务', description: '付款期限与违约金' }],
+        concepts: [],
+        addReferences: true,
+      },
+      sources: [baseSource(doc1)],
+    });
+    assert.equal(createdFixed.ok, true, '矩阵作业创建成功');
+    const fixedRun = await waitTerminal(createdFixed.run.id);
+    assert.equal(fixedRun.status, 'completed', '固定向量最终 completed');
+    assert.deepEqual(fixedCalls, ['synthetic-A', 'synthetic-B', 'synthetic-B', 'synthetic-C'], '回退顺序恰为 A,B,B,C');
+    assert.equal(modelCalls.length - callsBefore, 4, '完整 4 次模型调用');
+    assert.equal(fake.threads.length - threadsBefore, 0, '纯文本 lane 不创建任何 thread');
+    assert.equal(fake.turnRequests.length - turnsBefore, 0, '纯文本 lane 不创建任何 turn');
+    assert.equal(fixedRun.steps.length, 1, '单主题单分片恰 1 个 step');
+    const fixedStep = fixedRun.steps[0];
+    assert.equal(fixedStep.status, 'completed', '固定向量 step completed');
+    assert.equal(fixedStep.lane, 'text_json', '纯文本 step lane=text_json');
+    assert.equal(fixedStep.attempts.length, 4, '4 条 attempt 记录');
+    assert.deepEqual(fixedStep.attempts.map(row => row.model_id), ['synthetic-A', 'synthetic-B', 'synthetic-B', 'synthetic-C'], 'attempt 顺序 A,B,B,C');
+    assert.ok(fixedStep.attempts.every(row => row.transport === 'json_text'), '全部 attempt.transport=json_text');
+    assert.equal(fixedStep.attempts[0].error_code, 'provider_timeout', 'A 超时 error_code=provider_timeout');
+    assert.equal(fixedStep.attempts[1].error_code, 'invalid_json', 'B 首次 invalid_json');
+    assert.equal(fixedStep.attempts[2].error_code, 'schema_invalid', 'B 第二次 wrong_type 被本地校验拒绝');
+    assert.equal(fixedStep.attempts[3].error_code, '', 'C 成功 error_code 为空');
+    assert.equal(fixedStep.attempts[3].status, 'completed', 'C attempt completed');
+    assert.deepEqual(fixedStep.attempts[3].usage, { promptTokens: 100 + (usageCounter), completionTokens: 10 + usageCounter, totalTokens: 110 + usageCounter * 2 }, 'C attempt 保留实际 usage');
+    assert.ok(fixedStep.attempts[1].usage.totalTokens > 0 && fixedStep.attempts[2].usage.totalTokens > 0, 'B 两次 invalid attempt 各自保留实际 usage');
+    const fixedResult = fixedStep.result;
+    assert.equal(fixedResult.validation, 'json_validate', '本地校验通过才记 json_validate');
+    assert.equal(fixedResult.model_id, 'synthetic-C', '结果来自 C');
+    assert.deepEqual(fixedResult.structuredOutput, { requested: 'strict', transport: 'json_text', validationOwner: 'caller' }, 'R 侧 structuredOutput 诊断原样保留');
+    assert.equal(fixedResult.strict, false, 'json_text 不得标 strict');
+    const fixedAspect = fixedRun.result.sources[0].aspects[0];
+    assert.equal(fixedAspect.status, 'completed', '聚合主题 completed');
+    assert.deepEqual(fixedAspect.paragraphIndexes, [0, 5], '引用映射到原段落 0/5');
+    assert.ok(fixedAspect.refs.every(ref => ref.sourceId === 'doc-1' && ref.sourceRevision === 3), '引用指向原来源与源版本 r3');
+    assert.equal(fixedResult.source_revision, 3, 'step 结果带来源版本');
+
+    // ===== 2. A0836 编排：2 主题 + 主题概念 + 文档概念；A 主题故障→其概念 skipped，B 与 doc 仍完成 =====
+    let failAspectA = true;
+    completeHandler = async input => {
+      const prompt = promptOf(input);
+      if (failAspectA && prompt.includes('故障主题A')) throw Object.assign(new Error('A theme timeout'), { code: 'provider_timeout' });
+      return asCompletion(input, validResponseForPrompt(prompt));
+    };
+    const beforeA = modelCalls.length;
+    const createdA = await rig.api('/matrix/runs', {
+      workflowId: 'orchestration',
+      config: {
+        modelChain: [{ modelId: 'synthetic-A', failedRequestRetries: 0, invalidDataRetries: 0 }],
+        aspects: [
+          { id: 'aspect-a', name: '故障主题A', description: '合成故障主题', concepts: [{ id: 'concept-a1', name: 'A概念', description: 'A主题概念' }] },
+          { id: 'aspect-b', name: '正常主题B', description: '合成正常主题', concepts: [{ id: 'concept-b1', name: 'B概念', description: 'B主题概念' }] },
+        ],
+        concepts: [{ id: 'concept-doc', name: '文档概念', description: '文档级概念', modality: 'text' }],
+        addReferences: true,
+      },
+      sources: [baseSource(doc1), baseSource(doc2)],
+    });
+    const runA = await waitTerminal(createdA.run.id);
+    assert.equal(runA.status, 'partial', 'A 主题故障后整体 partial（非假完成）');
+    const stepsA = runA.steps;
+    const aAspectStep = stepsA.find(step => step.stage === 'aspects' && step.aspect_id === 'aspect-a' && step.source_id === 'doc-1');
+    const aConceptStep = stepsA.find(step => step.stage === 'aspect_concepts' && step.aspect_id === 'aspect-a' && step.source_id === 'doc-1');
+    const bAspectStep = stepsA.find(step => step.stage === 'aspects' && step.aspect_id === 'aspect-b' && step.source_id === 'doc-1');
+    const bConceptStep = stepsA.find(step => step.stage === 'aspect_concepts' && step.aspect_id === 'aspect-b' && step.source_id === 'doc-1');
+    const docConceptStep = stepsA.find(step => step.stage === 'document_concepts' && step.source_id === 'doc-1');
+    assert.equal(aAspectStep.status, 'failed', 'A 主题 step 失败');
+    assert.equal(aAspectStep.error_code, 'provider_timeout', 'A 主题失败保留具名错误码');
+    assert.equal(aConceptStep.status, 'skipped', 'A 主题概念 step skipped');
+    assert.equal(aConceptStep.error_code, 'aspect_failed', 'A 概念 skipped 带原因 aspect_failed');
+    assert.equal(aConceptStep.result.reason, 'aspect_failed', 'skipped result 记原因');
+    assert.equal(bAspectStep.status, 'completed', 'B 主题仍完成');
+    assert.equal(bConceptStep.status, 'completed', 'B 主题概念仍完成');
+    assert.equal(docConceptStep.status, 'completed', '文档概念仍完成（doc-1）');
+    const doc2DocStep = stepsA.find(step => step.stage === 'document_concepts' && step.source_id === 'doc-2');
+    assert.equal(doc2DocStep.status, 'completed', '文档概念仍完成（doc-2）');
+    assert.ok(!modelCalls.slice(beforeA).some(call => call.prompt.includes('</concept_id>') && call.prompt.includes('C0') && call.prompt.includes('A概念')), 'A 主题故障后其概念从未发模型调用');
+    assert.equal(runA.result.sources.length, 2, '两篇来源均有结果');
+    const source1 = runA.result.sources.find(row => row.sourceId === 'doc-1');
+    assert.equal(source1.aspects.find(row => row.id === 'aspect-a').status, 'failed', '结果聚合 A 主题 failed');
+    const aggConceptA = source1.aspectConcepts.find(row => row.id === 'concept-a1');
+    assert.equal(aggConceptA.status, 'skipped', '结果聚合 A 概念 skipped');
+    assert.equal(aggConceptA.reason, 'aspect_failed', '聚合 skipped 带原因');
+    assert.equal(aggConceptA.zeroItems, true, 'skipped 概念不记为 0 项成功（zeroItems 仅作标记，status=skipped）');
+    assert.equal(source1.aspectConcepts.find(row => row.id === 'concept-b1').status, 'completed', '结果聚合 B 概念 completed');
+    const aggDoc = source1.documentConcepts.find(row => row.id === 'concept-doc');
+    assert.equal(aggDoc.status, 'completed', '结果聚合文档概念 completed');
+    assert.ok(aggDoc.extractedItems.length >= 1 && aggDoc.refs.every(ref => ref.sourceId === 'doc-1' && ref.sourceRevision === 3), '文档概念 refs 指向原 version');
+    assert.equal(source1.legal_status, 'UNVERIFIED', '结果标未核法 UNVERIFIED');
+    assert.equal(source1.authority_status, 'UNKNOWN', 'authority UNKNOWN');
+    assert.ok(runA.result.disclaimer.includes('未核法'), '结果 disclaimer 明示未核法');
+    assert.ok(runA.coverage.skippedSteps >= 1 && runA.coverage.failedSteps >= 1 && runA.coverage.completedSteps >= 1, '覆盖计数含 skipped/failed/completed');
+
+    // 重启保留成功片、手工重试仅失败片（依赖的 skipped 概念随后补跑）
+    await rig.reopen();
+    const afterReopen = await rig.api('/matrix/runs/item?id=' + encodeURIComponent(runA.id));
+    assert.equal(afterReopen.run.status, 'partial', '重启后 partial 状态与成功片保留');
+    const bAspectBeforeRetry = afterReopen.run.steps.find(step => step.id === bAspectStep.id);
+    const bConceptBeforeRetry = afterReopen.run.steps.find(step => step.id === bConceptStep.id);
+    const docBeforeRetry = afterReopen.run.steps.find(step => step.id === docConceptStep.id);
+    assert.equal(bAspectBeforeRetry.status, 'completed', '重启后已完成 B 主题步骤保留');
+    const attemptsSnapshot = { bAspect: bAspectBeforeRetry.attempts.length, bConcept: bConceptBeforeRetry.attempts.length, doc: docBeforeRetry.attempts.length };
+    failAspectA = false;
+    const callsBeforeRetry = modelCalls.length;
+    const retryA = await rig.api('/matrix/steps/retry', { runId: runA.id });
+    assert.equal(retryA.ok, true, '手工重试路由 ok');
+    assert.ok(retryA.retried.includes(aAspectStep.id) && retryA.retried.includes(aConceptStep.id), '仅失败步骤与其 skipped 依赖概念被重试');
+    assert.ok(!retryA.retried.includes(bAspectStep.id) && !retryA.retried.includes(docConceptStep.id), '成功步骤不在重试列表（成功片不重跑）');
+    assert.equal(retryA.run.status, 'completed', '补跑后整作业 completed');
+    const bAspectAfter = retryA.run.steps.find(step => step.id === bAspectStep.id);
+    const bConceptAfter = retryA.run.steps.find(step => step.id === bConceptStep.id);
+    const docAfter = retryA.run.steps.find(step => step.id === docConceptStep.id);
+    assert.equal(bAspectAfter.attempts.length, attemptsSnapshot.bAspect, 'B 主题 attempts 未增加（未重跑）');
+    assert.equal(bConceptAfter.attempts.length, attemptsSnapshot.bConcept, 'B 概念 attempts 未增加（未重跑）');
+    assert.equal(docAfter.attempts.length, attemptsSnapshot.doc, '文档概念 attempts 未增加（未重跑）');
+    assert.ok(!modelCalls.slice(callsBeforeRetry).some(call => call.prompt.includes('正常主题B')) || modelCalls.slice(callsBeforeRetry).filter(call => call.prompt.includes('正常主题B')).length === 0, '重试未对正常主题B再发模型调用');
+    const aConceptRetried = retryA.run.steps.find(step => step.id === aConceptStep.id);
+    assert.equal(aConceptRetried.status, 'completed', 'A 主题补跑成功后其概念补跑完成');
+
+    // ===== 3. 图像 step 走真实 thread/turn（假传输）并带 thread_id/turn_id；取消发 interrupt(discard:false) =====
+    fake.responder = turn => ({ text: JSON.stringify(validResponseForPrompt(turn.body.prompt)), usage: { promptTokens: 42, completionTokens: 7, totalTokens: 49 }, structuredOutput: { requested: 'strict', transport: 'json_text', validationOwner: 'caller' } });
+    const threadsBeforeImage = fake.threads.length;
+    const createdImage = await rig.api('/matrix/runs', {
+      workflowId: 'image-lane',
+      config: {
+        modelChain: [{ modelId: 'synthetic-A', failedRequestRetries: 0, invalidDataRetries: 0 }],
+        aspects: [],
+        concepts: [{ id: 'concept-image', name: '图像概念', description: '从图片抽取', modality: 'image' }],
+        addReferences: true,
+      },
+      sources: [baseSource(doc2)],
+    });
+    const imageRun = await waitTerminal(createdImage.run.id);
+    assert.equal(imageRun.status, 'completed', '图像 lane 作业 completed');
+    const imageStep = imageRun.steps[0];
+    assert.equal(imageStep.stage, 'document_concepts_image', '图像概念生成 document_concepts_image 步骤');
+    assert.equal(imageStep.data_type, 'image', '图像步骤 data_type=image');
+    assert.equal(imageStep.lane, 'real_turn', '图像步骤 lane=real_turn');
+    assert.equal(imageStep.attempts.length, 1, '图像步骤 1 条 attempt');
+    const imageAttempt = imageStep.attempts[0];
+    assert.equal(imageAttempt.transport, 'real_turn', '图像 attempt transport=real_turn');
+    assert.ok(imageAttempt.thread_id && imageAttempt.turn_id, '图像 attempt 带真实 thread_id/turn_id');
+    assert.equal(fake.threads.length - threadsBeforeImage, 1, '图像 lane 创建 1 个真实 thread');
+    const imageTurnRequest = fake.turnRequests.find(req => req.turnId === imageAttempt.turn_id);
+    assert.ok(imageTurnRequest, 'turn 请求存在');
+    assert.deepEqual(imageTurnRequest.body.toolPolicy, 'none', '图像 lane 默认 toolPolicy none');
+    assert.equal(imageTurnRequest.body.memoryPolicy, 'none', '图像 lane memoryPolicy none');
+    assert.ok(imageTurnRequest.body.responseSchema && imageTurnRequest.body.responseSchema.strict === true, '真实 turn 保 responseSchema');
+    assert.equal(imageTurnRequest.body.clientRequestId, imageStep.id + ':1', 'clientRequestId=step.id:attemptNo');
+    assert.equal(imageAttempt.usage.totalTokens, 49, '真实 turn usage 落库');
+    assert.equal(imageStep.result.validation, 'json_validate', '图像结果经本地校验 json_validate');
+    assert.equal(imageStep.result.strict, false, 'json_text 诊断下图像结果不标 strict');
+    const imageConcept = imageRun.result.sources[0].documentConcepts[0];
+    assert.equal(imageConcept.status, 'completed', '图像概念聚合 completed');
+    assert.ok(imageConcept.refs.some(ref => ref.sourceId === 'doc-2' && ref.sourceRevision === 7 && ref.imageId === 'synthetic-img-1'), '图像引用带原 sourceRevision 与 imageId');
+
+    // 取消真实工具 lane：hold turn 后 cancel → interrupt(discard:false)
+    fake.responder = () => ({ hold: true });
+    const interruptsBefore = fake.interrupts.length;
+    const createdHold = await rig.api('/matrix/runs', {
+      workflowId: 'image-cancel',
+      config: {
+        modelChain: [{ modelId: 'synthetic-A', failedRequestRetries: 0, invalidDataRetries: 0 }],
+        concepts: [{ id: 'concept-image', name: '图像概念', description: '从图片抽取', modality: 'image' }],
+      },
+      sources: [baseSource(doc2)],
+    });
+    let heldDetail = null;
+    for (let i = 0; i < 100; i += 1) {
+      heldDetail = await rig.api('/matrix/runs/item?id=' + encodeURIComponent(createdHold.run.id));
+      const attempt = heldDetail.run.steps[0]?.attempts?.[0];
+      if (attempt && attempt.thread_id && attempt.turn_id && attempt.status === 'running') break;
+      await new Promise(done => setTimeout(done, 20));
+    }
+    const heldAttempt = heldDetail.run.steps[0].attempts[0];
+    assert.ok(heldAttempt.thread_id && heldAttempt.turn_id, '进行中真实回合已先落 thread_id/turn_id');
+    const cancelHold = await rig.api('/matrix/runs/cancel', { runId: createdHold.run.id });
+    assert.equal(cancelHold.cancelled, true, '取消运行中作业 cancelled 标记');
+    assert.equal(cancelHold.run.status, 'cancelled', '取消后 run 状态 cancelled');
+    assert.equal(cancelHold.run.steps[0].status, 'cancelled', '取消后 step 状态 cancelled');
+    assert.ok(cancelHold.interrupted.some(row => row.ok === true && row.stepId === createdHold.run.steps[0].id), '取消对存下 thread/turn 发 interrupt');
+    const interruptRecord = fake.interrupts.slice(interruptsBefore).find(row => row.turnId === heldAttempt.turn_id);
+    assert.ok(interruptRecord, 'fake transport 收到 interrupt 请求');
+    assert.deepEqual(interruptRecord.body, { discard: false, reason: 'user-stop' }, 'interrupt 载荷 discard:false + reason');
+    assert.equal(interruptRecord.threadId, heldAttempt.thread_id, 'interrupt 指向同 thread');
+    assert.equal(fake.turns.get(heldAttempt.turn_id).status, 'aborted', '真实回合被中断终态 aborted');
+
+    // ===== 4. B 阶段取消：不再发 B/C 调用，已答 attempt 保留 =====
+    fake.responder = null;
+    let cancelBCalls = [];
+    let releaseB = null;
+    completeHandler = input => {
+      cancelBCalls.push(input.model);
+      if (input.model === 'synthetic-A') throw Object.assign(new Error('timeout'), { code: 'provider_timeout' });
+      if (input.model === 'synthetic-B') {
+        return new Promise((_, reject) => {
+          releaseB = () => reject(Object.assign(new Error('aborted'), { code: 'aborted' }));
+          if (input.signal) input.signal.addEventListener('abort', releaseB, { once: true });
+        });
+      }
+      return asCompletion(input, validResponseForPrompt(promptOf(input)));
+    };
+    const createdCancelB = await rig.api('/matrix/runs', {
+      workflowId: 'cancel-at-b',
+      config: {
+        modelChain: [
+          { modelId: 'synthetic-A', failedRequestRetries: 0, invalidDataRetries: 0 },
+          { modelId: 'synthetic-B', isFallback: true, failedRequestRetries: 0, invalidDataRetries: 1 },
+          { modelId: 'synthetic-C', isFallback: true, failedRequestRetries: 0, invalidDataRetries: 0 },
+        ],
+        aspects: [{ id: 'aspect-b-cancel', name: '付款义务', description: '付款期限' }],
+      },
+      sources: [baseSource(doc1)],
+    });
+    let runningB = null;
+    for (let i = 0; i < 100; i += 1) {
+      const detail = await rig.api('/matrix/runs/item?id=' + encodeURIComponent(createdCancelB.run.id));
+      if (detail.run.steps[0]?.attempts?.length === 2 && detail.run.steps[0].attempts[1].status === 'running') { runningB = detail; break; }
+      await new Promise(done => setTimeout(done, 15));
+    }
+    assert.ok(runningB, 'B 阶段第二次调用进行中');
+    const cancelB = await rig.api('/matrix/runs/cancel', { runId: createdCancelB.run.id });
+    assert.equal(cancelB.run.status, 'cancelled', 'B 阶段取消后 run cancelled');
+    assert.deepEqual(cancelBCalls, ['synthetic-A', 'synthetic-B'], 'B 阶段取消后不再发 B/C 调用');
+    await new Promise(done => setTimeout(done, 80));
+    assert.deepEqual(cancelBCalls, ['synthetic-A', 'synthetic-B'], '取消后等待也不再发 B/C 调用');
+    const cancelBStep = cancelB.run.steps[0];
+    assert.equal(cancelBStep.status, 'cancelled', '取消后 step cancelled');
+    assert.equal(cancelBStep.attempts.length, 2, '已答 attempt 保留 2 条（A 失败 + B 取消）');
+    assert.equal(cancelBStep.attempts[0].model_id, 'synthetic-A', '已答 A attempt 保留');
+    assert.equal(cancelBStep.attempts[0].error_code, 'provider_timeout', 'A attempt 错误码保留');
+    assert.equal(cancelBStep.attempts[1].model_id, 'synthetic-B', 'B attempt 记录保留');
+    assert.equal(cancelBStep.attempts[1].error_code, 'cancelled', 'B attempt 标记 cancelled');
+    assert.notEqual(cancelBStep.result?.validation, 'json_validate', '取消不得记 json_validate');
+    assert.equal(cancelBStep.result?.items, undefined, '取消无假结果项');
+
+    // ===== 5. A0839 非回退类错误（权限拒绝/未知结果）立即停止不切备用 =====
+    for (const [errorCode, message] of [['permission_denied', 'forbidden: 401'], ['outcome_unknown', 'result unknown']]) {
+      let fallbackCalls = [];
+      completeHandler = input => {
+        fallbackCalls.push(input.model);
+        if (input.model === 'synthetic-A') throw Object.assign(new Error(message), { code: errorCode });
+        return asCompletion(input, validResponseForPrompt(promptOf(input)));
+      };
+      const createdStop = await rig.api('/matrix/runs', {
+        workflowId: 'no-fallback-' + errorCode,
+        config: {
+          modelChain: [
+            { modelId: 'synthetic-A', failedRequestRetries: 2, invalidDataRetries: 2 },
+            { modelId: 'synthetic-B', isFallback: true, failedRequestRetries: 0, invalidDataRetries: 0 },
+          ],
+          aspects: [{ id: 'aspect-stop', name: '付款义务', description: '付款期限' }],
+        },
+        sources: [baseSource(doc1)],
+      });
+      const stopRun = await waitTerminal(createdStop.run.id);
+      assert.equal(stopRun.status, 'failed', `${errorCode} 作业 failed`);
+      assert.deepEqual(fallbackCalls, ['synthetic-A'], `${errorCode} 不切备用且不重试`);
+      assert.equal(stopRun.steps[0].error_code, errorCode, `${errorCode} 具名错误码`);
+      assert.equal(stopRun.steps[0].attempts.length, 1, `${errorCode} 仅 1 条 attempt`);
+    }
+
+    // ===== 6. A0843 输出解析/严格校验：坏输出全部不接纳、不 coerce、错误不回显哨兵值 =====
+    const badCases = [
+      { name: 'NaN', promptKind: 'aspect', text: '{"items":[{"aspect_id":"A0","paragraph_ids":[NaN]}]}', expect: ['invalid_json'] },
+      { name: 'Infinity', promptKind: 'aspect', text: '{"items":[{"aspect_id":"A0","paragraph_ids":Infinity}]}', expect: ['invalid_json'] },
+      { name: 'truncated', promptKind: 'aspect', text: '{"items":[{"aspect_id":"A0","paragraph_ids":["P0"', expect: ['truncated_json', 'invalid_json'] },
+      { name: 'root_scalar', promptKind: 'aspect', text: '42', expect: ['root_not_container'] },
+      { name: 'extra_field', promptKind: 'aspect', text: '{"items":[{"aspect_id":"A0","paragraph_ids":["P0"],"extra":1}]}', expect: ['schema_invalid'] },
+      { name: 'out_of_range_id', promptKind: 'aspect', text: '{"items":[{"aspect_id":"A0","paragraph_ids":["P9"]}]}', expect: ['semantic_invalid'] },
+      { name: 'sentinel_id', promptKind: 'aspect', text: JSON.stringify({ items: [{ aspect_id: 'A0', paragraph_ids: [sentinel] }] }), expect: ['semantic_invalid', 'schema_invalid'] },
+      { name: 'string_number_no_coerce', promptKind: 'concept_int', text: '{"items":[{"concept_id":"C0","extracted_items":["42"]}]}', expect: ['schema_invalid'] },
+      { name: 'one_e400', promptKind: 'concept_int', text: '{"items":[{"concept_id":"C0","extracted_items":[1e400]}]}', expect: ['non_finite_number'] },
+      { name: 'missing_concept', promptKind: 'concept_two', text: '{"items":[{"concept_id":"C0","extracted_items":[{"value":"甲","reference_paragraph_ids":["P0"]}]}]}', expect: ['semantic_invalid'] },
+      { name: 'whitespace_content', promptKind: 'aspect', text: '   \n\t  ', expect: ['empty_output'] },
+    ];
+    for (const badCase of badCases) {
+      completeHandler = input => asCompletion(input, badCase.text);
+      const config = { modelChain: [{ modelId: 'synthetic-A', failedRequestRetries: 0, invalidDataRetries: 0 }], addReferences: true };
+      if (badCase.promptKind === 'concept_int') {
+        config.concepts = [{ id: 'c-int', name: '整数概念', description: '整数', valueType: 'int' }];
+        config.addReferences = false;
+      } else if (badCase.promptKind === 'concept_two') {
+        config.concepts = [
+          { id: 'c-one', name: '概念甲', description: '概念甲', valueType: 'str' },
+          { id: 'c-two', name: '概念乙', description: '概念乙', valueType: 'str' },
+        ];
+      } else {
+        config.aspects = [{ id: 'aspect-bad', name: '付款义务', description: '付款期限' }];
+      }
+      const createdBad = await rig.api('/matrix/runs', { workflowId: 'bad-' + badCase.name, config, sources: [baseSource(doc1)] });
+      const badRun = await waitTerminal(createdBad.run.id);
+      assert.equal(badRun.status, 'failed', `坏输出 ${badCase.name} 不接纳（run failed）`);
+      const badStep = badRun.steps[0];
+      assert.equal(badStep.status, 'failed', `坏输出 ${badCase.name} step failed`);
+      assert.ok(badCase.expect.includes(badStep.error_code), `坏输出 ${badCase.name} 具名错误码 ${badStep.error_code}`);
+      assert.ok(!String(badStep.result?.validation ?? '').includes('json_validate'), `坏输出 ${badCase.name} 未过本地校验不记 json_validate`);
+      assert.equal(badStep.attempts.length, 1, `坏输出 ${badCase.name} 无额外重试`);
+      assert.equal(badStep.attempts[0].status, 'invalid', `坏输出 ${badCase.name} attempt 记 invalid`);
+      assert.equal(badStep.attempts[0].error_code, badStep.error_code, `坏输出 ${badCase.name} attempt error_code 与实际一致`);
+      const serialized = JSON.stringify(badRun);
+      assert.ok(!serialized.includes(sentinel), `坏输出 ${badCase.name} 错误日志不回显哨兵文档值`);
+    }
+
+    // 有效 [] 显示已处理 0 项（不是 skipped/拒绝/无正文）
+    completeHandler = input => asCompletion(input, { items: [{ concept_id: 'C0', extracted_items: [] }] });
+    const createdZero = await rig.api('/matrix/runs', {
+      workflowId: 'valid-empty',
+      config: {
+        modelChain: [{ modelId: 'synthetic-A', failedRequestRetries: 0, invalidDataRetries: 0 }],
+        concepts: [{ id: 'c-empty', name: '空概念', description: '合法 0 项' }],
+        addReferences: true,
+      },
+      sources: [baseSource(doc1)],
+    });
+    const zeroRun = await waitTerminal(createdZero.run.id);
+    assert.equal(zeroRun.status, 'completed', '有效 [] 作业 completed');
+    assert.equal(zeroRun.steps[0].status, 'completed', '有效 [] step completed（非 skipped）');
+    assert.equal(zeroRun.result.sources[0].documentConcepts[0].status, 'completed', '有效 [] 概念 completed');
+    assert.equal(zeroRun.result.sources[0].documentConcepts[0].zeroItems, true, '有效 [] 显式已处理 0 项');
+    assert.equal(zeroRun.result.sources[0].documentConcepts[0].extractedItems.length, 0, '有效 [] 提取项数为 0');
+    assert.equal(zeroRun.steps[0].result.validation, 'json_validate', '有效 [] 仍过本地校验');
+
+    // 失败重试数可查（invalidDataRetries=2 → 3 条 attempt）
+    let retryCountCalls = 0;
+    completeHandler = input => { retryCountCalls += 1; return asCompletion(input, 'not-json'); };
+    const createdRetryCount = await rig.api('/matrix/runs', {
+      workflowId: 'retry-count',
+      config: {
+        modelChain: [{ modelId: 'synthetic-A', failedRequestRetries: 0, invalidDataRetries: 2 }],
+        aspects: [{ id: 'aspect-rc', name: '付款义务', description: '付款期限' }],
+      },
+      sources: [baseSource(doc1)],
+    });
+    const retryCountRun = await waitTerminal(createdRetryCount.run.id);
+    assert.equal(retryCountCalls, 3, 'invalidDataRetries=2 共调用 3 次');
+    assert.equal(retryCountRun.steps[0].attempts.length, 3, '失败重试数落 attempt 表可查');
+    assert.deepEqual(retryCountRun.steps[0].attempts.map(row => row.error_code), ['invalid_json', 'invalid_json', 'invalid_json'], '每次 invalid 记错误码');
+    assert.equal(retryCountRun.steps[0].status, 'failed', '重试耗尽后 failed');
+
+    // 供应商 content 全空格即使 Pi 回合 completed 也不当空结果，按 invalid 重试
+    let whitespaceTurnNo = 0;
+    fake.responder = turn => {
+      whitespaceTurnNo += 1;
+      if (whitespaceTurnNo === 1) return { text: '   \n\t ', usage: { promptTokens: 5, completionTokens: 1, totalTokens: 6 } };
+      return { text: JSON.stringify(validResponseForPrompt(turn.body.prompt)), usage: { promptTokens: 6, completionTokens: 2, totalTokens: 8 }, structuredOutput: { requested: 'strict', transport: 'json_text', validationOwner: 'caller' } };
+    };
+    const createdWhitespace = await rig.api('/matrix/runs', {
+      workflowId: 'whitespace-content',
+      config: {
+        modelChain: [{ modelId: 'synthetic-A', failedRequestRetries: 0, invalidDataRetries: 1 }],
+        concepts: [{ id: 'concept-image', name: '图像概念', description: '从图片抽取', modality: 'image' }],
+      },
+      sources: [baseSource(doc2)],
+    });
+    const whitespaceRun = await waitTerminal(createdWhitespace.run.id);
+    assert.equal(whitespaceRun.status, 'completed', '空空格首次后重试成功 completed');
+    const wsStep = whitespaceRun.steps[0];
+    assert.equal(wsStep.attempts.length, 2, '空空格按 invalid 计数重试（2 条 attempt）');
+    assert.equal(wsStep.attempts[0].status, 'invalid', '空空格首次 attempt invalid');
+    assert.equal(wsStep.attempts[0].error_code, 'empty_output', '空空格错误码 empty_output');
+    assert.equal(wsStep.attempts[1].status, 'completed', '重试后 completed');
+    assert.equal(wsStep.result.validation, 'json_validate', '重试成功后才 json_validate');
+
+    // ===== 7. 重启恢复：completed step 不重跑；running 在途步骤恢复为 interrupted 且可 retryStep =====
+    // 7a. completed step 重启后重试入口不重跑
+    const callsBeforeReplay = modelCalls.length;
+    const replayRetry = await rig.api('/matrix/steps/retry', { runId: fixedRun.id });
+    assert.equal(replayRetry.ok, true, 'completed 作业重试入口返回 ok');
+    assert.deepEqual(replayRetry.retried, [], '无失败/中断步骤时不重试任何步骤');
+    assert.equal(modelCalls.length, callsBeforeReplay, 'completed step 重启后不重跑（零模型调用）');
+    assert.equal(replayRetry.run.steps[0].attempts.length, 4, 'completed step attempt 数不变');
+
+    // 7b. 在途 running step 重启（插件卸载=等效崩溃）→ interrupted，不假 completed；手工 retryStep 补齐
+    let hangForever = true;
+    completeHandler = input => {
+      if (hangForever) return new Promise(() => {});
+      return asCompletion(input, validResponseForPrompt(promptOf(input)));
+    };
+    const createdInterrupt = await rig.api('/matrix/runs', {
+      workflowId: 'interrupt-restart',
+      config: {
+        modelChain: [{ modelId: 'synthetic-A', failedRequestRetries: 0, invalidDataRetries: 0 }],
+        aspects: [{ id: 'aspect-int', name: '付款义务', description: '付款期限' }],
+      },
+      sources: [baseSource(doc1)],
+    });
+    let inFlight = null;
+    for (let i = 0; i < 100; i += 1) {
+      const detail = await rig.api('/matrix/runs/item?id=' + encodeURIComponent(createdInterrupt.run.id));
+      if (detail.run.steps[0]?.status === 'running' && detail.run.steps[0]?.attempts?.[0]?.status === 'running') { inFlight = detail; break; }
+      await new Promise(done => setTimeout(done, 15));
+    }
+    assert.ok(inFlight, '在途 text_json step 进入 running');
+    await rig.reopen();
+    const recovered = await rig.api('/matrix/runs/item?id=' + encodeURIComponent(createdInterrupt.run.id));
+    assert.equal(recovered.run.status, 'interrupted', '重启后 run 状态 interrupted');
+    assert.equal(recovered.run.steps[0].status, 'interrupted', '重启后 running step→interrupted');
+    assert.equal(recovered.run.steps[0].attempts[0].status, 'interrupted', '在途 attempt 标 interrupted');
+    assert.equal(recovered.run.steps[0].attempts[0].error_code, 'interrupted_on_restart', '中断原因具名 interrupted_on_restart');
+    assert.notEqual(recovered.run.steps[0].result?.validation, 'json_validate', 'text_json 在途旧请求无有效结果不得假 completed');
+    hangForever = false;
+    const retryInterrupted = await rig.api('/matrix/steps/retry', { runId: createdInterrupt.run.id });
+    assert.equal(retryInterrupted.ok, true, 'interrupted step 可 retryStep');
+    assert.ok(retryInterrupted.retried.includes(createdInterrupt.run.steps[0].id), '重试列表含 interrupted step');
+    assert.equal(retryInterrupted.run.status, 'completed', '重试补齐后 run completed');
+    const retriedStep = retryInterrupted.run.steps[0];
+    assert.equal(retriedStep.status, 'completed', '重试后 step completed');
+    assert.equal(retriedStep.attempts.length, 2, '保留旧 interrupted attempt 并新增重试 attempt');
+    assert.equal(retriedStep.attempts[0].status, 'interrupted', '旧 attempt 仍为 interrupted');
+    assert.equal(retriedStep.attempts[1].status, 'completed', '新 attempt completed');
+    assert.equal(retriedStep.result.validation, 'json_validate', '重试成功才 json_validate');
+
+    // ===== 8. 配置错误在创建时具名拒绝、0 模型调用、不落 run =====
+    const runsBeforeInvalid = (await rig.api('/matrix/runs')).runs.length;
+    const callsBeforeInvalid = modelCalls.length;
+    const validBase = { aspects: [{ id: 'aspect-cfg', name: '付款义务', description: '付款期限' }], sources: [baseSource(doc1)] };
+    const invalidConfigs = [
+      ['unknown_model_id', { modelChain: [{ modelId: 'synthetic-Z' }], ...validBase }],
+      ['nested_fallback_forbidden', { modelChain: [{ modelId: 'synthetic-A', fallbackModels: [{ modelId: 'synthetic-B', isFallback: true }] }], ...validBase }],
+      ['fallback_config_mismatch', { modelChain: [{ modelId: 'synthetic-A', strictStructuredOutput: true }, { modelId: 'synthetic-B', isFallback: true, strictStructuredOutput: false }], ...validBase }],
+      ['invalid_fallback_flag', { modelChain: [{ modelId: 'synthetic-A', isFallback: true }], ...validBase }],
+      ['invalid_fallback_flag', { modelChain: [{ modelId: 'synthetic-A' }, { modelId: 'synthetic-B' }], ...validBase }],
+      ['role_mismatch', { modelChain: [{ modelId: 'synthetic-A', role: 'primary' }, { modelId: 'synthetic-B', isFallback: true, role: 'backup' }], ...validBase }],
+      ['invalid_role', { modelChain: [{ modelId: 'synthetic-A', role: 'x'.repeat(65) }], ...validBase }],
+      ['decision_not_ready', { modelChain: [{ modelId: 'synthetic-A', kind: 'decision' }], ...validBase }],
+      ['missing_model_chain', { modelChain: [], ...validBase }],
+      ['empty_extraction_config', { modelChain: [{ modelId: 'synthetic-A' }], aspects: [], concepts: [], sources: [baseSource(doc1)] }],
+      ['invalid_sources', { modelChain: [{ modelId: 'synthetic-A' }], aspects: [{ id: 'aspect-cfg', name: '付款义务', description: '付款期限' }], sources: [] }],
+    ];
+    for (const [expectedCode, body] of invalidConfigs) {
+      const response = await rig.request('/matrix/runs', body);
+      assert.equal(response.status, 400, `配置错误 ${expectedCode} 返回 400`);
+      assert.equal(response.body.reason_code ?? response.body.code, expectedCode, `配置错误具名 ${expectedCode}`);
+    }
+    assert.equal(modelCalls.length, callsBeforeInvalid, '配置错误 0 模型调用');
+    const runsAfterInvalid = (await rig.api('/matrix/runs')).runs.length;
+    assert.equal(runsAfterInvalid, runsBeforeInvalid, '配置错误不落 run/step');
+
+    // ===== 9. 纯函数/模板断言：分组/分片/私有推理分支不输出（直接 import extraction.js / prompts） =====
+    const extraction = await import('../plugins/dsh-engine/docs/upstream/contextgem/extraction.js');
+    const prompts = await import('../plugins/dsh-engine/docs/upstream/contextgem/extraction-prompts.js');
+    assert.deepEqual(extraction.groupInstancesByFields(['flag'], [{ id: 1, flag: true }, { id: 2, flag: false }, { id: 3, flag: true }]).map(group => group.map(row => row.id)), [[1, 3], [2]], 'groupInstancesByFields 沿用原分组顺序');
+    const chunked = extraction.prepareMessageKwargs({
+      extractedItemType: 'aspect', source: extraction.normalizeSource(doc1), aspects: [{ id: 'a', name: '付款', description: '付款义务' }],
+      maxParagraphsPerCall: 2, strictStructuredOutput: true,
+    });
+    assert.equal(chunked.length, 3, '6 段按 maxParagraphsPerCall=2 分为 3 片');
+    assert.equal(chunked[0].paragraphsChunk.length, 2, '每片 2 段');
+    assert.ok(chunked[0].prompt.includes('<aspect_id>A0</aspect_id>'), 'aspect 提示含当前 chunk 局部 ID A0');
+    assert.ok(chunked[0].prompt.includes('<paragraph id="P0">') && chunked[0].prompt.includes('<paragraph id="P1">'), 'chunk 内段落 ID 从 P0 重新编号');
+    assert.ok(!chunked[0].prompt.includes('<private_reasoning>'), '私有推理分支不输出');
+    assert.equal(chunked[0].paragraphOffset, 0, '首片偏移 0');
+    assert.equal(chunked[1].paragraphOffset, 2, '第二片偏移 2');
+    const conceptPrompt = prompts.conceptItemsPrompt({ concepts: [{ name: '付款', description: '付款义务', valueType: 'str' }], paragraphs: [{ text: '合成段落' }], addReferences: true, strictStructuredOutput: true });
+    assert.ok(conceptPrompt.includes('<concept_id>C0</concept_id>') && conceptPrompt.includes('reference_paragraph_ids'), '概念提示含 C0 与引用字段说明');
+    assert.ok(!conceptPrompt.includes('<private_reasoning>'), '概念提示不输出私有推理分支');
+    const aspectPrompt = prompts.aspectItemsPrompt({ aspects: [{ name: '付款', description: '付款义务' }], paragraphs: [{ text: '合成段落' }], strictStructuredOutput: false });
+    assert.ok(aspectPrompt.includes('paragraph_ids') && aspectPrompt.includes('JSON array'), '非 strict 模式要求 JSON 数组（validated-json）');
+
+    // ===== 10. 路由/工具面：模型工具 matrix_extract_run / matrix_extract_status 真实注册并可用 =====
+    completeHandler = input => asCompletion(input, validResponseForPrompt(promptOf(input)));
+    const toolRun = await rig.tool('matrix_extract_run', {
+      workflowId: 'via-tool',
+      config: {
+        modelChain: [{ modelId: 'synthetic-A', failedRequestRetries: 0, invalidDataRetries: 0 }],
+        aspects: [{ id: 'aspect-tool', name: '付款义务', description: '付款期限' }],
+      },
+      sources: [baseSource(doc1)],
+      autoStart: true,
+    });
+    assert.equal(toolRun.ok, true, 'matrix_extract_run 工具返回 ok');
+    assert.ok(toolRun.run && toolRun.run.id, 'matrix_extract_run 返回 runId');
+    const toolCompleted = await waitTerminal(toolRun.run.id);
+    assert.equal(toolCompleted.status, 'completed', '工具启动的作业可运行完成');
+    const toolStatus = await rig.tool('matrix_extract_status', { runId: toolRun.run.id });
+    assert.equal(toolStatus.ok, true, 'matrix_extract_status 返回 ok');
+    assert.equal(toolStatus.run.status, 'completed', 'matrix_extract_status 读取同一 run');
+    assert.equal(toolStatus.run.steps[0].status, 'completed', '状态含步骤记录');
+
+    // ===== 11. 客户端构建产物断言：单 factory、真实 loader 装载/禁用/重启用、strict 标记边界 =====
+    const builtPath = join(repo, 'plugins', 'dsh-engine', 'docs', 'client', 'index.js');
+    const built = readFileSync(builtPath, 'utf8');
+    assert.equal(built.split('window.__ModuleLoader__.load(').length, 2, '构建产物恰一个 ModuleLoader factory');
+    const escapedLiteral = text => text.replace(/[^\x00-\x7F]/g, ch => '\\u' + ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0'));
+    for (const marker of ['data-matrix-page', 'data-matrix-create', 'data-matrix-cancel', 'data-matrix-retry', 'data-matrix-steps', 'data-matrix-attempt', 'data-matrix-strict', 'data-matrix-config', 'matrix/runs', 'matrix/runs/cancel', 'matrix/steps/retry', '未核法', '只重试失败段']) {
+      assert.ok(built.includes(marker) || built.includes(escapedLiteral(marker)), '构建产物含标记：' + marker);
+    }
+    assert.ok(built.includes('require("react")') || built.includes("require('react')"), 'React 保持宿主 external（单宿主依赖，不打第二份）');
+    assert.ok(!built.includes('react.production.min'), '构建产物未内联第二份 React');
+
+    // 真实 ModuleLoader 装载插件对象：CSS 由 ctx.effect 注册并卸载；slot docs-writing 注册
+    // 构建产物在 vm 沙箱上下文中执行（document 放进同一 sandbox 全局）。
+    const styleTexts = [];
+    let styleRemoved = 0;
+    const fakeDocument = {
+      createElement: () => ({
+        dataset: {},
+        set textContent(value) { styleTexts.push(value); },
+        get textContent() { return styleTexts[styleTexts.length - 1]; },
+        remove: () => { styleRemoved += 1; },
+      }),
+      head: { append: () => {} },
+    };
+    const loadedModules = [];
+    runInNewContext(built, {
+      window: { __ModuleLoader__: { load({ id, factory }) { loadedModules.push({ id, factory }); } } },
+      console,
+      document: fakeDocument,
+    });
+    assert.equal(loadedModules.length, 1, '构建产物登记一个模块');
+    assert.equal(loadedModules[0].id, '@juscite/dsh-docs/client', '模块 ID 保持 @juscite/dsh-docs/client');
+    const slots = new Map();
+    const shellRequire = createRequire(join(repo, 'shell-source', 'package.json'));
+    const plugin = loadedModules[0].factory(shellRequire);
+    const cleanups = [];
+    plugin.apply({
+      effect: fn => { const cleanup = fn(); cleanups.push(cleanup); return cleanup; },
+      slots: { register: (descriptor, render) => slots.set(descriptor.key, { descriptor, render }) },
+    });
+    assert.ok(slots.has('docs-writing'), 'docs-writing slot 注册');
+    assert.ok(styleTexts.some(text => String(text).includes('.jd-page{')), 'CSS 经 ctx.effect 注入');
+    assert.equal(cleanups.length, 1, 'docs 插件 ctx.effect 恰注册一份样式清理');
+    assert.equal(typeof cleanups[0], 'function', 'ctx.effect 返回卸载函数');
+    cleanups[0]();
+    assert.equal(styleRemoved, 1, 'CSS 卸载函数移除注入样式');
+    // 直接渲染 MatrixPage/renderRunSteps/renderAttempt（react-dom/server）验证 strict 标记边界
+    const React = shellRequire('react');
+    const ReactDOMServer = shellRequire('react-dom/server');
+    const renderNode = element => ReactDOMServer.renderToStaticMarkup(element);
+    const stepsSample = [
+      { id: 's-json', run_id: 'r', source_id: 'doc-1', source_revision: 3, group_no: 0, chunk_no: 0, stage: 'aspects', aspect_id: 'a', data_type: 'text', lane: 'text_json', status: 'completed', error_code: '', result: { validation: 'json_validate', structuredOutput: { requested: 'strict', transport: 'json_text', validationOwner: 'caller' }, strict: false, items: [{ id: 'a', extractedItems: [{ value: 'x' }] }] }, attempts: [{ step_id: 's-json', attempt_no: 1, model_id: 'synthetic-C', kind: 'llm', thread_id: '', turn_id: '', status: 'completed', transport: 'json_text', usage: { promptTokens: 1, completionTokens: 2, totalTokens: 3 }, error_code: '' }] },
+      { id: 's-native', run_id: 'r', source_id: 'doc-1', source_revision: 3, group_no: 1, chunk_no: 0, stage: 'document_concepts', aspect_id: null, data_type: 'text', lane: 'text_json', status: 'completed', error_code: '', result: { validation: 'json_validate', structuredOutput: { requested: 'strict', transport: 'native_schema', validationOwner: 'caller' }, strict: true, items: [{ id: 'c', extractedItems: [] }] }, attempts: [] },
+      { id: 's-native-unvalidated', run_id: 'r', source_id: 'doc-1', source_revision: 3, group_no: 2, chunk_no: 0, stage: 'document_concepts', aspect_id: null, data_type: 'text', lane: 'text_json', status: 'failed', error_code: 'schema_invalid', result: { validation: 'failed', structuredOutput: { requested: 'strict', transport: 'native_schema', validationOwner: 'caller' } }, attempts: [] },
+      { id: 's-skip', run_id: 'r', source_id: 'doc-1', source_revision: 3, group_no: 3, chunk_no: 0, stage: 'aspect_concepts', aspect_id: 'a', data_type: 'text', lane: 'text_json', status: 'skipped', error_code: 'aspect_failed', result: { skipped: true, reason: 'aspect_failed' }, attempts: [] },
+    ];
+    const jsonHtml = renderNode(plugin.renderRunSteps({ steps: [stepsSample[0]] }));
+    assert.ok(jsonHtml.includes('data-step-source="text_json"') && jsonHtml.includes('validated-json'), 'json_text 结果标结果来源 text_json / validated-json');
+    assert.ok(!jsonHtml.includes('data-matrix-strict'), 'json_text 结果界面不标 strict');
+    assert.ok(jsonHtml.includes('synthetic-C') && jsonHtml.includes('json_text'), 'attempt 显示真实 model_id/transport/usage/error_code');
+    const nativeHtml = renderNode(plugin.renderRunSteps({ steps: [stepsSample[1]] }));
+    assert.ok(nativeHtml.includes('data-matrix-strict="1"'), 'native_schema 且本地校验通过才标 strict');
+    assert.ok(nativeHtml.includes('已处理 0 项') || nativeHtml.includes('已处理 0 项'), '有效 [] 显示已处理 0 项');
+    const unvalidatedHtml = renderNode(plugin.renderRunSteps({ steps: [stepsSample[2]] }));
+    assert.ok(!unvalidatedHtml.includes('data-matrix-strict'), '未过本地校验不标 strict');
+    const skipHtml = renderNode(plugin.renderRunSteps({ steps: [stepsSample[3]] }));
+    assert.ok(skipHtml.includes('aspect_failed') && skipHtml.includes('不记为 0 项成功'), 'skipped 显示原因且不记为 0 项成功');
+    const pageHtml = renderNode(React.createElement(plugin.MatrixPage, { api: async () => ({ runs: [] }), current: null }));
+    assert.ok(pageHtml.includes('data-matrix-page="1"') && pageHtml.includes('只重试失败段') && pageHtml.includes('未核法'), 'MatrixPage 渲染含启动/停止/只重试失败段/未核法');
+
+    // 真实 boot 链（Playwright + 当前 loader）：装载 docs 插件 bundle，文书起草页打开（含矩阵区）；
+    // 禁用（disposeAllAsync）→ reload 无 slot → 重新启用 → 再装载并打开。
+    {
+      const buildRepo = process.env.JUSCITE_BUILD_REPO || repo;
+      const { chromium } = createRequire(join(buildRepo, '..', '.tools', 'package.json'))('playwright-core');
+      const cache = join(process.env.LOCALAPPDATA, 'ms-playwright');
+      const executablePath = existsSync(chromium.executablePath()) ? undefined : readdirSync(cache).filter(name => name.startsWith('chromium_headless_shell-')).sort().reverse().map(name => join(cache, name, 'chrome-headless-shell-win64', 'chrome-headless-shell.exe')).find(existsSync);
+      const shell = join(buildRepo, 'shell-source');
+      const { build } = createRequire(join(shell, 'package.json'))('esbuild');
+      const harnessCode = await build({
+        stdin: {
+          resolveDir: join(shell, 'src/renderer/src'), loader: 'tsx', contents: `
+            import React from 'react'
+            import {createRoot} from 'react-dom/client'
+            import {bootPluginClientBundles} from './slots/plugin-client-boot'
+            import {SlotOutlet} from './slots/SlotOutlet'
+            import './i18n'
+            window.dsGui={runtimeRequest:async(path,method,body)=>{const r=await fetch(path,{method,body,headers:body?{'content-type':'application/json'}:{}});return {ok:r.ok,status:r.status,body:await r.text()}}}
+            const root=createRoot(document.querySelector('main'))
+            window.mount=k=>root.render(<SlotOutlet key={k} slot="sidebar.pages" keyedValue={k}/>)
+            window.boot=bootPluginClientBundles()
+          `,
+        },
+        bundle: true, platform: 'browser', write: false, jsx: 'automatic', alias: { '@shared': join(shell, 'src/shared') }, logLevel: 'error',
+      });
+      const browser = await chromium.launch({ headless: true, executablePath });
+      try {
+        const page = await browser.newPage();
+        page.setDefaultTimeout(15000);
+        const pageErrors = [];
+        page.on('pageerror', error => pageErrors.push(error.message));
+        const bundleRows = () => rig.host.clientBundles().filter(entry => entry.plugin === '@juscite/dsh-docs').map(entry => ({ plugin: entry.plugin, platform: entry.platform, code: readFileSync(entry.file, 'utf8') }));
+        await page.route('**/*', async route => {
+          const url = new URL(route.request().url());
+          if (url.origin !== rig.base) return route.abort();
+          if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: '<main></main>' });
+          if (url.pathname === '/v1/dsh/client-bundles') return route.fulfill({ json: { bundles: bundleRows() } });
+          return route.continue();
+        });
+        const launch = async expected => {
+          const rows = bundleRows();
+          assert.equal(rows.length, expected, 'clientBundles 数量 ' + expected);
+          for (const row of rows) assert.equal(row.code.split('window.__ModuleLoader__.load(').length, 2, '每插件恰一 factory：' + row.plugin);
+          await page.goto(rig.base);
+          await page.addScriptTag({ content: harnessCode.outputFiles[0].text });
+          const boot = await page.evaluate(() => window.boot);
+          assert.deepEqual(boot.failed, [], '真实 loader 装载无失败');
+          assert.equal(new Set(boot.applied).size, expected, '应用 bundle 数=' + expected);
+          if (expected === 0) assert.equal(boot.snapshot['sidebar.pages'], 0, '禁用后无 sidebar slot');
+          return boot.snapshot;
+        };
+        const openDocs = async () => {
+          await page.evaluate(() => window.mount('docs-writing'));
+          await page.getByText('文书起草', { exact: true }).first().waitFor();
+          await page.getByText('多文档矩阵审查（ContextGem 抽取编排）').first().waitFor();
+        };
+        const firstSnapshot = await launch(1);
+        await openDocs();
+        await page.goto('about:blank');
+        await rig.host.disposeAllAsync();
+        await launch(0);
+        await rig.reopen();
+        const reEnabled = await launch(1);
+        assert.deepEqual(reEnabled, firstSnapshot, '禁用/再启用后 loader snapshot 一致');
+        await openDocs();
+        assert.deepEqual(pageErrors, [], '真实 boot 链无页面错误');
+      } finally {
+        await browser.close();
+      }
+    }
+
+    console.log('PASS P06-W01 固定向量A/B/B/C 4attempt+1completed、text_json不建thread、图像真实turn+interrupt(discard:false)、B阶段取消保留已答、权限拒绝/未知不切备用、坏输出零接纳+不coerce+不回显哨兵、空空格invalid重试、有效[]已处理0项、重启interrupted可retry、配置错误具名拒绝、工具注册、strict标记边界与真实boot链');
+  } finally {
+    await rig.close();
+    for (const [key, value] of savedEnv) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
