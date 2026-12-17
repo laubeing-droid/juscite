@@ -40,12 +40,14 @@ COLS = [("序号", 140), ("日期", 380), ("事项", 460), ("主要内容", 640)
 assert sum(w for _, w in COLS) == AVAIL, "M1 列宽之和须等于可用宽"
 
 # 红只给这几个机械标记，做成小圆角红底白字，全图很少的几处
-# 主要内容在图上至多三行，**按句读边界取**：取到完整的句子为止，一句或两句。
-# 不按字截、不加省略号——这是呈报件，省略号会让人问「为什么不给我全的」。
+# 主要内容在图上常规至多三行，**只取完整原文句**：逐句累加，取到完整的句子为止。
+# 不按字截、不加省略号、不按逗号/顿号硬凑半句——这是呈报件，半句话会让人问
+# 「为什么不给我全的」。第一句本身超行就整句保留（多占行，单页放不下由 build
+# 按句读续页），不砍半句；未取部分含方向词（但/不予支持…）时整段上，免得把结论截反。
 # 每个字仍是原文，只是少取几句，所以不违反「照录、不得改写」那条红线。
-MAXL_CONTENT = 3
-SENT_END = "。；！？"
-HARD_MAX = 5                  # 极端长句的硬上限，正常不会走到
+MAX_CONTENT = 3
+SENT_END = "。！？"           # 完整句只认句末标点；分号不算完整句
+DIRECTION_RE = re.compile(r"不予|驳回|支持|判令|判决|应当|应向|赔偿|返还|支付|逾期|违约|但")
 
 CJK_PUNCT = set("　、。，；：（）《》「」【】·…—－’‘“”")
 is_cjk = lambda c: ord(c) > 0x2E80 or c in CJK_PUNCT
@@ -231,8 +233,11 @@ def wrap(s, width, fs):
 class Row:
     @staticmethod
     def _brief(text):
-        """按句读边界取：逐句累加，加不下就停，至少留一句。
-        取出来的是若干个完整句子，不是半截话，所以不需要省略号。"""
+        """按完整原文句取主要内容（不半截、不按逗号伪完整）：
+        1. 全文折行不超过 MAX_CONTENT 行就整段上；
+        2. 否则按句末标点（。！？）逐句累加，只装完整原文句且不超过 MAX_CONTENT 行；
+        3. 第一句本身超行时整句保留（多占行，单页放不下由 build 续页）；
+           未取部分含「但/不予/驳回…」等方向词时整段上，避免节录把结论截反。"""
         w = COLS[3][1] - 2 * ROW_PAD
         text = str(text).strip()
 
@@ -242,9 +247,11 @@ class Row:
             t = t.rstrip("　 ").rstrip("，、：；;,")
             if t and t[-1] not in "。！？":
                 t += "。"
-            return wrap(t, w, FS_BODY)[:HARD_MAX]
+            return wrap(t, w, FS_BODY)
 
-        if len(wrap(text, w, FS_BODY)) <= MAXL_CONTENT:
+        if not text:
+            return [""]
+        if len(wrap(text, w, FS_BODY)) <= MAX_CONTENT:
             return finish(text)
         sents, cur = [], ""
         for ch in text:
@@ -253,41 +260,18 @@ class Row:
                 sents.append(cur); cur = ""
         if cur.strip():
             sents.append(cur)
-
         kept = []
         for sn in sents:
-            if kept and len(wrap("".join(kept) + sn, w, FS_BODY)) > MAXL_CONTENT:
+            if kept and len(wrap("".join(kept) + sn, w, FS_BODY)) > MAX_CONTENT:
                 break
             kept.append(sn)
         keep = "".join(kept).strip()
-
-        if len(wrap(keep, w, FS_BODY)) > MAXL_CONTENT:
-            # 第一句本身就超过常规行数。照文件头的承诺「宁可多占一行，也不让半句话出现」：
-            #   1. 整句放得进硬上限，就整句上（多占一两行）；
-            #   2. 放不进，才在次级边界（冒号、分号、逗号、顿号）处取**最长**的一段前缀，
-            #      并且这一段至少要占满一行 —— 否则就是「综上。」「二。」这种只剩开头
-            #      几个字的碎片。真实运行记录：一整段一审判决被压成了「综上。」四个字，
-            #      原因正是旧写法遇到第一个放不下的片段就整段停下，只留下逗号前的两个字。
-            if len(wrap(keep, w, FS_BODY)) <= HARD_MAX:
-                pass
-            else:
-                # 分隔按强弱分档：冒号分号 > 逗号 > 顿号。先在强的里面找，找不到才往下退，
-                # 否则会截在「甲、乙、丙」这种列举中间，收成「…乙。」仍是半句。
-                for tier in ("：；", "，", "、"):
-                    cands = []
-                    for i, ch in enumerate(keep):
-                        if ch in tier and i > 0:
-                            pre = keep[:i]
-                            n = len(wrap(pre + "。", w, FS_BODY))
-                            if 2 <= n <= HARD_MAX:
-                                cands.append(pre)
-                    if cands:
-                        keep = max(cands, key=len).rstrip("，、：；") + "。"
-                        break
-
-        # 宁可多占一行，也不让半句话出现在呈报件上；实在收不住才让它走满硬上限
+        rest = "".join(sents[len(kept):]).strip()
+        if rest and DIRECTION_RE.search(rest):
+            # 节录会删掉方向词（但/不予支持…）→ 整段上，续页由 build 处理
+            return finish(text)
+        # 完整原文句：第一句即使超 MAX_CONTENT 行也整句保留，不截半句
         return finish(keep)
-
     def __init__(self, no, r):
         self.no = no
         self.fid = r.get("fid")       # 事实编号：只进 data-id，不画出来
@@ -367,7 +351,7 @@ def chip(o, x, y, txt, fs=FS_HEAD):
     return w
 
 
-def render_page(D, page, idx, total, first, box_top, box_bot):
+def render_page(D, page, idx, total, first, box_top, box_bot, footer=""):
     o = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{W/10:.0f}mm" height="{H/10:.0f}mm" '
          f'viewBox="0 0 {W} {H}">',
          f'<rect width="{W}" height="{H}" fill="#FFFFFF"/>']
@@ -417,6 +401,9 @@ def render_page(D, page, idx, total, first, box_top, box_bot):
     fy = H - MARGIN + 44
     o.append(rich(f'{case.get("subtitle", "")}　大事记简表', FS_FOOT, INK2, MARGIN, fy))
     o.append(rich(f'第 {idx} 页 / 共 {total} 页', FS_FOOT, INK2, W - MARGIN, fy, anchor="end"))
+    # 孤立简表页脚保来源索引与必要限制（读图转写等）；不引入内部痕迹词
+    if footer:
+        o.append(rich(footer, FS_FOOT, INK2, MARGIN, fy + 52))
     o.append("</svg>")
     return "\n".join(o)
 
@@ -448,8 +435,76 @@ def verify(pages, blocks):
         for y, b in pg:
             h = GROUP_H if b[0] == "group" else b[1].h
             assert y + h <= limit + 0.5, f"M2 第 {i} 页有块越出版心"
-    nos = [b[1].no for pg in pages for _, b in pg if b[0] == "row"]
+    # 续页块（同一条事实的后半页）不重复计入序号连号
+    nos = [b[1].no for pg in pages for _, b in pg
+           if b[0] == "row" and not getattr(b[1], "cont", False)]
     assert nos == list(range(1, len(nos) + 1)), f"N1 序号须是 1 起的连号（实为 {nos[:6]}…）"
+
+
+# 单页可用行数上限：留出标题/表头/页脚与上下 24mm 边距（40 行 × 46 + 40 = 1880
+# ≤ 首页表体 2076），超过即在句读处分成续页块，不让一行把版心撑爆。
+CONT_MAX_LINES = 40
+
+
+def split_tall_rows(blocks):
+    """超过单页容量的行按已折好的正文行分成续页块（同序号、同 data-id）。
+    拆分只切已选定的完整句行，不改字不截半句。"""
+    out = []
+    for kind, val in blocks:
+        if kind != "row":
+            out.append((kind, val)); continue
+        lines = val.cells[3][0]
+        nlines = max(sum(len(p) for p in c) for c in val.cells)
+        if nlines <= CONT_MAX_LINES and val.h <= H - MARGIN - FOOT_H - (MARGIN + HEAD_H):
+            out.append((kind, val)); continue
+        chunks = [lines[i:i + CONT_MAX_LINES] for i in range(0, max(len(lines), 1), CONT_MAX_LINES)]
+        for idx, chunk in enumerate(chunks):
+            if idx == 0:
+                val.cells[3][0] = chunk
+                n = max(sum(len(p) for p in c) for c in val.cells)
+                val.h = max(ROW_MIN, 2 * ROW_PAD + n * LH)
+                val.cont = False
+                out.append((kind, val))
+                continue
+            c = Row.__new__(Row)
+            c.no = val.no; c.fid = val.fid; c.item = val.item; c.omitted = ""; c.cont = True
+            c.cells = [[wrap(f"{val.no}续", COLS[0][1] - 2 * ROW_PAD, FS_BODY)],
+                       val.cells[1], val.cells[2], [chunk]]
+            n = max(sum(len(p) for p in cell) for cell in c.cells)
+            c.h = max(ROW_MIN, 2 * ROW_PAD + n * LH)
+            out.append((kind, c))
+    return out
+
+
+def footer_index(rs):
+    """页脚来源索引与必要限制：来源按渲染输入 note_parts/source 去重保序，
+    读图转写单独计数并在页脚明示须对照原图（不写内部痕迹词）。"""
+    sources, images = [], []
+    for i, r in enumerate(rs, 1):
+        parts = [str(x) for x in (r.get("note_parts") or []) if x]
+        label = str(r.get("source") or (parts[0] if parts else "")).strip()
+        if label and label not in sources:
+            sources.append(label)
+        if any("读图转写" in p for p in parts):
+            images.append({"no": i, "fid": r.get("fid"), "item": str(r.get("item", "")),
+                           "limitation": "读图转写须对照原图核验"})
+    limitations = [f"读图转写 {len(images)} 条（须对照原图）"] if images else []
+    prefix = "来源索引："
+    suffix = "".join("　限制：" + x for x in limitations)
+    room = AVAIL - text_w(prefix + suffix, FS_FOOT)
+    kept = []
+    for label in sources:
+        cand = "；".join(kept + [label])
+        if text_w(cand, FS_FOOT) <= room:
+            kept.append(label)
+        else:
+            break
+    if len(kept) < len(sources):
+        tail = f"等共{len(sources)}项来源" if kept else f"共{len(sources)}项（见各条序号）"
+        body = ("；".join(kept) + tail) if kept else tail
+    else:
+        body = "；".join(kept)
+    return prefix + body + suffix, sources, images, limitations
 
 
 def build(src, outdir):
@@ -475,6 +530,9 @@ def build(src, outdir):
     else:
         blocks = [("row", Row(i + 1, r)) for i, r in enumerate(rs)]
 
+    blocks = split_tall_rows(blocks)
+    footer_text, sources, images, limitations = footer_index(rs)
+
     first_top = MARGIN + TITLE_H + HEAD_H
     rest_top = MARGIN + HEAD_H
     pages = paginate(blocks, first_top, rest_top)
@@ -484,7 +542,7 @@ def build(src, outdir):
     for i, pg in enumerate(pages, 1):
         box_top = (MARGIN + TITLE_H) if i == 1 else MARGIN
         box_bot = max(y + (GROUP_H if b[0] == "group" else b[1].h) for y, b in pg) + 12
-        svg = render_page(D, pg, i, len(pages), i == 1, box_top, box_bot)
+        svg = render_page(D, pg, i, len(pages), i == 1, box_top, box_bot, footer=footer_text)
         verify_svg(svg, i)
         p = os.path.join(outdir, f"大事记简表-P{i}.svg")
         open(p, "w", encoding="utf-8").write(svg)
@@ -493,18 +551,31 @@ def build(src, outdir):
           f"（{'按争点分组' if grouped else '按时序平铺'}）")
     for p in out:
         print(f"        {p}")
-    cut = [b for k, b in blocks if k == "row" and b.omitted]
+    cut = [b for k, b in blocks if k == "row" and not getattr(b, "cont", False) and b.omitted]
     if cut:
-        key = re.compile(r"不予|驳回|支持|判令|判决|应当|应向|赔偿|返还|支付|逾期|违约|但")
         lines = [f"简表节录清单：{len(cut)} 条主要内容在简表上只取了前几句，全文在 Word 大事记与 Excel 母表同一序号。",
                  "截掉的部分含结论性用语（标 ★）的，交付前请确认简表上留下的句子不会让人读反。", ""]
         for b in cut:
-            mark = "★ " if key.search(b.omitted) else "  "
+            mark = "★ " if DIRECTION_RE.search(b.omitted) else "  "
             lines.append(f"{mark}序号 {b.no}（{b.item}）简表未载：{b.omitted}")
-        open(os.path.join(outdir, "简表节录清单.txt"), "w", encoding="utf-8").write("\n".join(lines) + "\n")
+        open(os.path.join(outdir, "简表节录清单.txt"), "w", encoding="utf-8").write(chr(10).join(lines) + chr(10))
         print("  " + lines[0])
         for l in lines[3:]:
             print("    " + l)
+    # 随同次导出可观察：遗漏清单、未核图转录限制、来源索引（docs 路由原样回传完整 JSON）
+    manifest = {
+        "case": D.get("case") or {},
+        "rows_total": len(rs),
+        "pages": len(out),
+        "sources": sources,
+        "limitations": limitations,
+        "omitted": [{"no": b.no, "fid": b.fid, "item": b.item, "omitted": b.omitted} for b in cut],
+        "unverified_image_transcriptions": images,
+        "footer": footer_text,
+        "files": [os.path.basename(x) for x in out],
+    }
+    open(os.path.join(outdir, "简表核对清单.json"), "w", encoding="utf-8").write(
+        json.dumps(manifest, ensure_ascii=False, indent=1) + chr(10))
     return out
 
 

@@ -6132,6 +6132,59 @@ function toBase64(bytes) {
   for (let index = 0; index < bytes.length; index += 32768) text2 += String.fromCharCode(...bytes.subarray(index, index + 32768));
   return btoa(text2);
 }
+var OFFICE_MIMES = {
+  docx: MIME,
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+};
+var OFFICE_LABELS = { docx: "Word", xlsx: "Excel", pptx: "PowerPoint" };
+function officeKindOf(name) {
+  const m = String(name || "").toLowerCase().match(/\.(docx|xlsx|pptx)$/);
+  return m ? m[1] : "docx";
+}
+function officeFileTypeOf(kind) {
+  return kind === "xlsx" ? "cell" : kind === "pptx" ? "slide" : "word";
+}
+function zipMagicOk(bytes) {
+  return Boolean(bytes && bytes.length >= 4 && bytes[0] === 80 && bytes[1] === 75 && bytes[2] === 3 && bytes[3] === 4);
+}
+function verifyFrozenLocator(snapshot, current, live) {
+  if (!snapshot) return "\u7F3A\u5C11\u51BB\u7ED3\u9009\u533A\u5FEB\u7167";
+  if (current && snapshot.documentId && current.id && snapshot.documentId !== current.id) return "\u6587\u4E66\u5DF2\u5207\u6362";
+  if (current && snapshot.revision != null && current.revision != null && Number(snapshot.revision) !== Number(current.revision)) return "\u6587\u4E66\u5DF2\u5347\u7248\uFF08\u51BB\u7ED3 r" + snapshot.revision + "\uFF0C\u5F53\u524D r" + current.revision + "\uFF09";
+  if (!live) return "\u5F53\u524D\u7F16\u8F91\u5668\u4E0D\u53EF\u7528\uFF0C\u65E0\u6CD5\u56DE\u8DF3\u786E\u8BA4";
+  const loc = snapshot.locator || {};
+  if (loc.type === "xlsx") {
+    if (live.sheet !== loc.sheet || live.range !== loc.range) return "\u8868\u683C\u9009\u533A\u5DF2\u53D8\u5316";
+    return null;
+  }
+  if (loc.type === "pptx") {
+    if (String(live.slide) !== String(loc.slide) || String(live.object || "") !== String(loc.object || "") || String(live.text || "") !== String(loc.text || "")) return "\u5E7B\u706F\u7247\u9009\u533A\u5DF2\u53D8\u5316";
+    return null;
+  }
+  if (live.text !== snapshot.text || live.anchor !== snapshot.anchor) return "Word \u9009\u533A\u5DF2\u53D8\u5316";
+  return null;
+}
+function buildChatAttachment(snapshot, message) {
+  if (!snapshot || !snapshot.locator) throw new Error("\u7F3A\u5C11\u51BB\u7ED3\u9009\u533A locator");
+  const { locator } = snapshot;
+  const label = locator.type === "xlsx" ? "Excel " + locator.sheet + "!" + locator.range : locator.type === "pptx" ? ("PPTX \u7B2C" + locator.slide + "\u9875 " + (locator.object || "") + " " + (locator.text || "")).trim() : "Word " + (snapshot.text || "").slice(0, 80);
+  const lines = [
+    "\u3010\u9009\u533A\u5F15\u7528\u3011" + label,
+    "\u6587\u4E66 " + (snapshot.documentId ?? locator.documentId ?? "\u672A\u8BB0\u5F55") + "@r" + (snapshot.revision ?? locator.sourceRevision ?? "?"),
+    "locator " + JSON.stringify(locator),
+    message ? "\u8981\u6C42\uFF1A" + message : ""
+  ].filter(Boolean);
+  return { documentId: snapshot.documentId ?? locator.documentId ?? null, revision: snapshot.revision ?? locator.sourceRevision ?? null, locator, text: lines.join("\n") };
+}
+var PPTX_METHOD_GUIDE = [
+  "PPTX \u65B9\u6CD5\uFF08\u672C\u673A\u6D41\u7A0B\uFF09",
+  "1. \u65B0\u5EFA\u6F14\u793A\u6587\u7A3F\uFF1A\u7EDF\u4E00\u8D70 open-kimi-ppt \u6280\u80FD\uFF08\u53EF\u7F16\u8F91 PPTD \u9879\u76EE \u2192 \u7EDF\u4E00 runner \u5BFC\u51FA\uFF09\uFF0C\u4E0D\u8981\u5728 document_skill_execute \u91CC\u65B0\u5EFA PPTX\u3002",
+  '2. \u5DF2\u6709 PPTX \u8BFB\u53D6/\u7B80\u5355\u66FF\u6362\uFF1A\u7528 document_skill_execute kind="pptx" operation="inspect" / "replace"\uFF1B\u5E94\u7528\u5185\u6253\u5F00\u7F16\u8F91\u7528\u6587\u4E66\u9875 OnlyOffice slide \u7F16\u8F91\u5668\uFF08\u4FDD\u5B58\u524D\u6821\u9A8C\u5BB9\u5668\u4E0E revision\uFF09\u3002',
+  "3. \u9875\u5E8F\u4E0E\u7F29\u7565\u56FE\uFF1A\u6309 ppt/presentation.xml \u7684 sldIdLst \u53CA rels \u771F\u5B9E\u5173\u7CFB\u987A\u5E8F\uFF08\u4E0D\u6309 slide1/slide10 \u6587\u4EF6\u540D\u987A\u5E8F\uFF09\uFF0C\u9690\u85CF\u9875\u5355\u72EC\u6807\u660E\uFF0C\u5907\u6CE8\u6309\u5BF9\u5E94 slide \u5173\u8054\u3002",
+  "4. \u6A21\u677F\u4FDD\u7559\uFF1A\u6BCD\u7248/\u7248\u5F0F/\u56FE\u8868/\u5907\u6CE8\u4FDD\u6301\u539F\u5BF9\u8C61\uFF1B\u9700\u8981\u7B80\u6D01\u6CD5\u5F8B\u56FE\u793A\u65F6\u5148\u7531 viz \u751F\u6210\u56FE\u4EF6\u518D\u5165\u7A3F\uFF0C\u4E0D\u53E6\u88C5\u7B2C\u4E8C\u5957 PPTX \u5DE5\u5177\u94FE\u3002",
+  "5. \u68C0\u67E5\uFF1A\u9010\u9875\u770B\u771F\u5B9E\u6E32\u67D3\u7684\u6587\u5B57\u906E\u6321/\u622A\u65AD/\u5360\u4F4D\uFF0C\u6709\u95EE\u9898\u53EA\u6539\u53D7\u5F71\u54CD\u9875\u5E76\u540C\u7248\u672C\u62A5\u544A\uFF1B\u6CA1\u6709\u53D1\u73B0\u95EE\u9898\u4E0D\u4EBA\u4E3A\u6539\u4E00\u5904\u5237\u68C0\u67E5\uFF1B\u539F\u6587\u5F15\u7528\u4FDD\u6765\u6E90\uFF0C\u6587\u5B57\u4E0E\u6E32\u67D3\u5206\u522B\u9A8C\u3002"
+].join("\n");
 function scheduleIdleSave({ isDirty, isBusy, save, idleMs = 5e3, onError }) {
   let timer = null;
   const arm = () => {
@@ -6265,11 +6318,16 @@ async function classifyDocxMountFailure({ assetBase: assetBase2, error, docsApiP
   if (!innerFramePresent) return { code: "vendor_missing", detail: assetBase2 + "onlyoffice/web-apps/\uFF08\u7F16\u8F91\u5668\u5185\u5C42\u6846\u67B6\u672A\u5EFA\u7ACB\uFF09" };
   return { code: "document_open_failed", detail: message };
 }
-async function createDocxEditor({ element, toolbar, bytes, filename, assetBase: assetBase2, onChange, onChanges, onError, readyTimeoutMs = 6e4 }) {
+async function createDocxEditor({ element, toolbar, bytes, filename, assetBase: assetBase2, onChange, onChanges, onError, readyTimeoutMs = 6e4, fileType = "" }) {
   const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  const declaredKind = String(fileType || "").toLowerCase();
+  const kind = ["docx", "xlsx", "pptx"].includes(declaredKind) ? declaredKind : officeKindOf(filename);
+  const isWord = kind === "docx";
+  const mimeType = OFFICE_MIMES[kind] || MIME;
+  const defaultSaveExt = kind === "xlsx" ? "XLSX" : kind === "pptx" ? "PPTX" : "DOCX";
   const frame = document.createElement("iframe"), pending = /* @__PURE__ */ new Map(), revisions = /* @__PURE__ */ new Map(), identities = /* @__PURE__ */ new WeakMap(), paragraphs = /* @__PURE__ */ new WeakMap();
   let sequence = 0, revisionSequence = 0, paragraphSequence = 0, poll;
-  frame.title = "Word \u6587\u4E66\u7F16\u8F91\u5668";
+  frame.title = (OFFICE_LABELS[kind] || "Word") + " \u6587\u4E66\u7F16\u8F91\u5668";
   frame.className = "jd-onlyoffice";
   toolbar.hidden = true;
   const inner = () => frame.contentDocument?.querySelector('iframe[name="frameEditor"]')?.contentWindow;
@@ -6311,6 +6369,7 @@ async function createDocxEditor({ element, toolbar, bytes, filename, assetBase: 
     });
   }
   function refreshChanges() {
+    if (!isWord) return [];
     const api2 = nativeApi(), constants = inner().Asc.c_oAscRevisionsChangeType;
     const wrappers = api2.GetDocument().GetAllParagraphs();
     const items = Object.values(api2.asc_GetTrackRevisionsReportByAuthors()).flat().map((change) => {
@@ -6349,22 +6408,32 @@ async function createDocxEditor({ element, toolbar, bytes, filename, assetBase: 
     frame.src = assetBase2 + "onlyoffice/index.html?embed=1&lang=zh-CN";
     element.replaceChildren(frame);
     await Promise.race([loaded, readyGate]);
-    await Promise.race([send("document:open-buffer", { fileName: /\.docx$/i.test(filename || "") ? filename : (filename || "\u6587\u4E66") + ".docx", buffer: data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength), mimeType: MIME, readonly: false }), readyGate]);
+    const openName = new RegExp("\\." + kind + "$", "i").test(filename || "") ? filename : (filename || "\u6587\u4E66") + "." + kind;
+    await Promise.race([send("document:open-buffer", { fileName: openName, buffer: data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength), mimeType, fileType: officeFileTypeOf(kind), readonly: false }), readyGate]);
     await ready;
-    nativeApi().asc_registerCallback("asc_onDocumentModifiedChanged", (modified) => {
-      if (modified) {
-        onChange?.();
-        refreshChanges();
-      }
-    });
-    refreshChanges();
-    poll = setInterval(() => {
+    if (isWord) {
+      nativeApi().asc_registerCallback("asc_onDocumentModifiedChanged", (modified) => {
+        if (modified) {
+          onChange?.();
+          refreshChanges();
+        }
+      });
+      refreshChanges();
+      poll = setInterval(() => {
+        try {
+          refreshChanges();
+        } catch (error) {
+          onError?.(error);
+        }
+      }, 500);
+    } else {
       try {
-        refreshChanges();
-      } catch (error) {
-        onError?.(error);
+        nativeApi().asc_registerCallback?.("asc_onDocumentModifiedChanged", (modified) => {
+          if (modified) onChange?.();
+        });
+      } catch {
       }
-    }, 500);
+    }
   } catch (error) {
     const facts = { docsApiPresent: Boolean(frame.contentWindow && frame.contentWindow.DocsAPI), innerFramePresent: Boolean(inner()) };
     clearTimeout(readyTimeout);
@@ -6385,7 +6454,8 @@ async function createDocxEditor({ element, toolbar, bytes, filename, assetBase: 
     searchSettings: () => new (inner()).AscCommon.CSearchSettings(),
     // P01-W12：targetExt 沿 client/index.js:104 原 document:save 通道——'DOCX' 保存
     // 工作副本，'PDF' 走 OnlyOffice/x2t 原链出普通 PDF（原件保真路径）。
-    async save(targetExt = "DOCX") {
+    // P09-W05 A0100：xlsx/pptx 默认 targetExt 跟实际格式（XLSX/PPTX），导出 bytes 不写错格式。
+    async save(targetExt = defaultSaveExt) {
       const result = await send("document:save", { targetExt });
       return new Uint8Array(await result.file.arrayBuffer());
     },
@@ -6415,7 +6485,43 @@ async function createDocxEditor({ element, toolbar, bytes, filename, assetBase: 
       throw new Error("\u5F53\u524D\u4FEE\u8BA2\u672A\u80FD\u5B9A\u4F4D\uFF0C\u8BF7\u5728\u539F\u751F\u5BA1\u9605\u83DC\u5355\u9009\u62E9\u4E0A\u4E00\u9879\u6216\u4E0B\u4E00\u9879");
     },
     setMode(mode) {
-      nativeApi().asc_SetLocalTrackRevisions(mode === "suggesting");
+      if (isWord) nativeApi().asc_SetLocalTrackRevisions(mode === "suggesting");
+    },
+    kind,
+    fileType: officeFileTypeOf(kind),
+    // P09-W05 A0100：编辑选区冻结——docx 取文本+锚；xlsx 冻结 sheet+range；pptx 冻结
+    // slide+object/text+sourceRevision；编辑器不可用/无选区即具名失败，不假成功。
+    freezeSelection(current) {
+      const api2 = nativeApi();
+      if (!api2) throw new Error("\u7F16\u8F91\u5668\u4E0D\u53EF\u7528\uFF08\u53EA\u8BFB\uFF09\uFF1A\u65E0\u6CD5\u51BB\u7ED3\u9009\u533A");
+      const documentId = current?.id ?? null, revision = current?.revision ?? null;
+      if (isWord) {
+        const snap = useSelectionSafe(api2, current);
+        if (!snap || !snap.text) throw new Error("\u5F53\u524D\u6CA1\u6709\u53EF\u51BB\u7ED3\u7684 Word \u9009\u533A");
+        return { ...snap, fileType: "word", locator: { type: "docx", documentId, sourceRevision: revision, anchor: snap.anchor } };
+      }
+      let selection = null;
+      try {
+        selection = typeof api2.asc_getSelection === "function" ? api2.asc_getSelection() : null;
+      } catch {
+        selection = null;
+      }
+      if (!selection) throw new Error((kind === "xlsx" ? "\u8868\u683C" : "\u5E7B\u706F\u7247") + "\u7F16\u8F91\u5668\u672A\u63D0\u4F9B\u53EF\u51BB\u7ED3\u9009\u533A\u63A5\u53E3\uFF08\u53EA\u8BFB\u8BB0\u5F55\uFF09");
+      const txt = (value) => String(value ?? "");
+      if (kind === "xlsx") {
+        const sheet = txt(selection?.getActiveSheet?.()?.name ?? selection?.sheet ?? selection?.sheetName ?? selection?.activeSheet ?? "");
+        const range = txt(selection?.getAddress?.() ?? selection?.asc_getAddress?.() ?? selection?.range ?? selection?.getRange?.() ?? selection?.toString?.() ?? "");
+        if (!sheet && !range) throw new Error("\u8868\u683C\u9009\u533A\u4E3A\u7A7A\uFF0C\u65E0\u6CD5\u51BB\u7ED3 sheet+range");
+        const locator2 = { type: "xlsx", documentId, sourceRevision: revision, sheet, range };
+        return { documentId, revision, fileType: "cell", text: range, sheet, range, anchor: JSON.stringify({ sheet, range }), locator: locator2 };
+      }
+      const slideRaw = selection?.getCurrentSlide?.() ?? selection?.slide ?? selection?.slideIndex ?? api2.asc_getCurrentSlide?.();
+      const slide = typeof slideRaw === "number" ? slideRaw + 1 : typeof slideRaw?.getIndex === "function" ? Number(slideRaw.getIndex()) + 1 : Number.isFinite(Number(slideRaw)) ? Number(slideRaw) + 1 : txt(slideRaw);
+      const object = txt(selection?.getObjectId?.() ?? selection?.objectId ?? selection?.id ?? "");
+      const text2 = txt(selection?.getText?.() ?? selection?.text ?? api2.asc_GetSelectedText?.() ?? "").trim();
+      if (slide === "" && !object && !text2) throw new Error("\u5E7B\u706F\u7247\u9009\u533A\u4E3A\u7A7A\uFF0C\u65E0\u6CD5\u51BB\u7ED3 slide+object/text");
+      const locator = { type: "pptx", documentId, sourceRevision: revision, slide, object, text: text2 };
+      return { documentId, revision, fileType: "slide", text: text2, slide, object, anchor: JSON.stringify({ slide, object }), locator };
     },
     destroy() {
       clearInterval(poll);
@@ -8406,6 +8512,8 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
   const [showProofread, setShowProofread] = useState7(false);
   const [showQualityReview, setShowQualityReview] = useState7(false);
   const [showAdversarial, setShowAdversarial] = useState7(false);
+  const [showPptxMethod, setShowPptxMethod] = useState7(false);
+  const [frozenSelection, setFrozenSelection] = useState7(null);
   const [stanceByDoc, setStanceByDoc] = useState7({});
   const [deliverySet, setDeliverySet] = useState7(null);
   const [reduxTable, setReduxTable] = useState7(null);
@@ -9650,15 +9758,18 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
     if (!editor.current || !documentRef.current) return;
     if (savePromise.current) return savePromise.current;
     savePromise.current = (async () => {
-      const entry = documentRef.current, sequence = changeSequence.current, bytes = await editor.current.save();
-      const result = await api("docx/save", { documentId: entry.id, expectedRevision: entry.revision, contentBase64: toBase64(bytes) });
+      const entry = documentRef.current, sequence = changeSequence.current;
+      const kind = editor.current.kind || officeKindOf(entry.title);
+      const bytes = await editor.current.save();
+      if (!zipMagicOk(bytes)) throw new Error("\u7F16\u8F91\u5668\u8FD4\u56DE\u7684\u4E0D\u662F\u6709\u6548 Office \u5BB9\u5668\uFF08ZIP \u5934\u7F3A\u5931\uFF09\uFF0C\u5DF2\u62D2\u7EDD\u4FDD\u5B58\uFF0C\u539F\u4E3B\u6863\u672A\u6539");
+      const result = await api("docx/save", { documentId: entry.id, expectedRevision: entry.revision, contentBase64: toBase64(bytes), expectedFormat: kind });
       documentRef.current = result.document || { ...entry, revision: result.revision };
       dirtyRef.current = changeSequence.current !== sequence;
       if (changeSequence.current === sequence) salvagedBytes.current = null;
       if (alive.current) {
         setCurrent(documentRef.current);
         setDirty(dirtyRef.current);
-        setNotice("\u5DF2\u4FDD\u5B58 DOCX \xB7 \u7248\u672C " + documentRef.current.revision);
+        setNotice("\u5DF2\u4FDD\u5B58 " + kind.toUpperCase() + " \xB7 \u7248\u672C " + documentRef.current.revision);
       }
     })();
     try {
@@ -9753,6 +9864,7 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
     setCurrent(result.document);
     setSelected(result.document.id);
     const salvage = salvagedBytes.current && salvagedBytes.current.id === id ? salvagedBytes.current.bytes : null;
+    const openKind = result.format || officeKindOf(result.document?.title);
     try {
       const readyTimeoutKnob = Number(window.__DOCX_READY_TIMEOUT_MS__);
       editor.current = await createDocxEditor({
@@ -9761,6 +9873,7 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
         bytes: salvage ? new Uint8Array(salvage) : fromBase64(result.contentBase64),
         filename: result.document.title,
         assetBase: assetBase2,
+        fileType: openKind,
         readyTimeoutMs: Number.isFinite(readyTimeoutKnob) && readyTimeoutKnob > 0 ? readyTimeoutKnob : 6e4,
         onChange: changed,
         onChanges: (value) => {
@@ -9783,7 +9896,7 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
       changed();
       sourceNote += "\uFF08\u5DF2\u5E26\u56DE\u91CD\u5F00\u524D\u672A\u4FDD\u5B58\u8349\u7A3F\uFF0C\u4FDD\u5B58\u540E\u843D\u5E93\uFF09";
     }
-    setNotice(sourceNote);
+    setNotice(openKind === "docx" ? sourceNote : "\u5DF2\u6309 " + OFFICE_LABELS[openKind] + "\uFF08" + officeFileTypeOf(openKind) + "\uFF09\u6253\u5F00 \xB7 \u4FDD\u5B58\u524D\u6821\u9A8C\u5BB9\u5668\u4E0E revision");
     refreshRenditions().catch(() => {
     });
     refreshDeliveries().catch(() => {
@@ -9810,13 +9923,40 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
   }
   async function saveAsCopy() {
     if (!editor.current || !documentRef.current) return;
+    const kind = editor.current.kind || officeKindOf(documentRef.current.title);
     const bytes = await editor.current.save();
-    const baseTitle = (documentRef.current.title || "\u6587\u4E66").replace(/\.docx$/i, "");
-    const result = await api("docx/import", { filename: baseTitle + "\uFF08\u672C\u5730\u526F\u672C\uFF09.docx", contentBase64: toBase64(bytes) });
+    if (!zipMagicOk(bytes)) throw new Error("\u7F16\u8F91\u5668\u8FD4\u56DE\u7684\u4E0D\u662F\u6709\u6548 Office \u5BB9\u5668\uFF08ZIP \u5934\u7F3A\u5931\uFF09\uFF0C\u672A\u53E6\u5B58");
+    const baseTitle = (documentRef.current.title || "\u6587\u4E66").replace(/\.(docx|xlsx|pptx)$/i, "");
+    const result = await api("docx/import", { filename: baseTitle + "\uFF08\u672C\u5730\u526F\u672C\uFF09." + kind, contentBase64: toBase64(bytes) });
     await refresh();
     await open(result.document.id, true);
     if (alive.current) setNotice("\u5DF2\u53E6\u5B58\u4E3A\u672C\u5730\u526F\u672C \xB7 \u7248\u672C " + result.document.revision);
   }
+  const freezeSelectionAndAttach = () => act(async () => {
+    if (!editor.current || !documentRef.current) throw new Error("\u5148\u6253\u5F00\u6587\u4E66\u5E76\u8F7D\u5165\u7F16\u8F91\u5668\uFF08\u7F16\u8F91\u5668\u4E0D\u53EF\u7528\u65F6\u4EC5\u53EA\u8BFB\uFF0C\u4E0D\u5047\u79F0\u53EF\u5F15\u7528\u9009\u533A\uFF09");
+    const snapshot = editor.current.freezeSelection?.(documentRef.current);
+    if (!snapshot) throw new Error("\u5F53\u524D\u7F16\u8F91\u5668\u4E0D\u652F\u6301\u51BB\u7ED3\u9009\u533A");
+    const attachment = buildChatAttachment(snapshot, "\u8BF7\u57FA\u4E8E\u51BB\u7ED3\u9009\u533A\u56DE\u7B54");
+    setFrozenSelection({ ...snapshot, attachment });
+    if (typeof onAskAgent === "function") await onAskAgent(attachment);
+    if (alive.current) setNotice("\u5DF2\u51BB\u7ED3\u9009\u533A\u5E76\u4F5C\u4E3A\u804A\u5929\u9644\u4EF6\u53D1\u9001\uFF08locator \u7ED1\u5B9A r" + (snapshot.revision ?? "?") + "\uFF09");
+  });
+  const locateFrozenSelection = () => act(async () => {
+    if (!frozenSelection) throw new Error("\u6CA1\u6709\u51BB\u7ED3\u9009\u533A");
+    const live = editor.current?.freezeSelection?.(documentRef.current);
+    const conflict = verifyFrozenLocator(frozenSelection, documentRef.current, live);
+    if (conflict) throw new Error("\u56DE\u8DF3\u5B9A\u4F4D\u51B2\u7A81\uFF1A" + conflict + "\uFF08\u672A\u8DF3\u8F6C\uFF0C\u4E0D\u5047\u79F0\u5B9A\u4F4D\u6B63\u786E\uFF09");
+    const locator = frozenSelection.locator;
+    if (locator.type === "docx" && typeof editor.current?.nativeApi === "function") {
+      const located = findRanges(editor.current.nativeApi, frozenSelection.text || "");
+      if (!located || located.status !== "found" || typeof located.range?.Select !== "function") throw new Error("Word \u9009\u533A\u5DF2\u65E0\u6CD5\u552F\u4E00\u56DE\u8DF3");
+      located.range.Select();
+    } else if (locator.type === "xlsx" && typeof editor.current?.nativeApi === "function") {
+      const api2 = editor.current.nativeApi();
+      if (typeof api2.asc_selectRange === "function" && locator.range) api2.asc_selectRange(locator.range);
+    }
+    if (alive.current) setNotice("\u5DF2\u5B9A\u4F4D\u5230\u51BB\u7ED3\u9009\u533A\uFF08" + (locator.type === "xlsx" ? locator.sheet + "!" + locator.range : locator.type === "pptx" ? "\u7B2C" + locator.slide + "\u9875 " + (locator.object || locator.text || "") : "Word \u9009\u533A") + "\uFF09");
+  });
   const refreshExternalEditSessions = async () => {
     if (!documentRef.current) return;
     const result = await api("external-edit/status?documentId=" + encodeURIComponent(documentRef.current.id));
@@ -10323,7 +10463,10 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
         // P04-W12：校对/质量审查/对抗评估三入口（报告独立附件；采纳才走 tracked 面）。
         button5("\u6821\u5BF9", () => setShowProofread((value) => !value), { "aria-pressed": showProofread, disabled: busy || !current }),
         button5("\u8D28\u91CF\u5BA1\u67E5", () => setShowQualityReview((value) => !value), { "aria-pressed": showQualityReview, disabled: busy || !current }),
-        button5("\u5BF9\u6297\u8BC4\u4F30", () => setShowAdversarial((value) => !value), { "aria-pressed": showAdversarial, disabled: busy || !current })
+        button5("\u5BF9\u6297\u8BC4\u4F30", () => setShowAdversarial((value) => !value), { "aria-pressed": showAdversarial, disabled: busy || !current }),
+        // P09-W05：PPTX 方法入口（A0945）与选区冻结/发聊天附件（A0100）
+        button5("PPTX \u65B9\u6CD5", () => setShowPptxMethod((value) => !value), { "aria-pressed": showPptxMethod }),
+        button5("\u51BB\u7ED3\u9009\u533A\u5E76\u53D1\u9001", () => freezeSelectionAndAttach(), { disabled: busy || !current })
       )
     ),
     h7("input", { type: "file", accept: ".docx", ref: compareInput, hidden: true, onChange: (event) => {
@@ -10337,13 +10480,14 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
       if (file) runReferenceFormat(file);
       event.target.value = "";
     } }),
-    h7("input", { type: "file", accept: ".doc,.docx", ref: fileInput, hidden: true, onChange: (event) => {
+    h7("input", { type: "file", accept: ".doc,.docx,.xlsx,.pptx", ref: fileInput, hidden: true, onChange: (event) => {
       const file = event.target.files[0];
       if (file) act(async () => {
         if (dirtyRef.current) await save();
         const result = await api("docx/import", { filename: file.name, contentBase64: toBase64(new Uint8Array(await file.arrayBuffer())) });
         await refresh();
-        await open(result.document.id, false, void 0, /\.doc$/i.test(file.name) ? "\u5DF2\u6253\u5F00 .doc \u8F6C\u6362\u7684\u5DE5\u4F5C\u526F\u672C\uFF08\u539F DOC \u6765\u6E90\u4FDD\u7559\uFF0C\u89C1 PDF \u6D3E\u751F\u533A\uFF09" : "\u5DF2\u6253\u5F00\u539F DOCX");
+        const upKind = officeKindOf(file.name);
+        await open(result.document.id, false, void 0, /\.doc$/i.test(file.name) ? "\u5DF2\u6253\u5F00 .doc \u8F6C\u6362\u7684\u5DE5\u4F5C\u526F\u672C\uFF08\u539F DOC \u6765\u6E90\u4FDD\u7559\uFF0C\u89C1 PDF \u6D3E\u751F\u533A\uFF09" : upKind === "docx" ? "\u5DF2\u6253\u5F00\u539F DOCX" : "\u5DF2\u6253\u5F00 " + upKind.toUpperCase() + "\uFF08" + OFFICE_LABELS[upKind] + " \u7F16\u8F91\uFF09");
       });
       event.target.value = "";
     } }),
@@ -10425,7 +10569,7 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
     h7(
       "div",
       { className: "jd-document-picker" },
-      h7("label", null, "\u6587\u4E66 ", h7("select", { value: selected, disabled: busy, onChange: (event) => setSelected(event.target.value) }, h7("option", { value: "" }, "\u9009\u62E9\u5DF2\u767B\u8BB0\u7684 DOCX"), documents.filter((item) => item.source_mode === "text_only" || /\.docx$/i.test(item.attachment_path || item.title || "") || item.docx_available).map((item) => h7(
+      h7("label", null, "\u6587\u4E66 ", h7("select", { value: selected, disabled: busy, onChange: (event) => setSelected(event.target.value) }, h7("option", { value: "" }, "\u9009\u62E9\u5DF2\u767B\u8BB0\u7684\u6587\u4E66"), documents.filter((item) => item.source_mode === "text_only" || /\.(docx|xlsx|pptx)$/i.test(item.attachment_path || item.title || "") || item.docx_available).map((item) => h7(
         "option",
         { value: item.id, key: item.id },
         // P02-W54：列表带业务编号 / 角色（交付物·原材料）/ 生成状态（有原件·无原件）/ 同批来源。
@@ -10449,6 +10593,27 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
       onDownloadOriginal: () => downloadOriginal(editorFailure.documentId),
       onExitToWorkspace: typeof onNavigateApplication === "function" ? () => onNavigateApplication(null) : null
     }),
+    // P09-W05 A0100：编辑器不可用时明确只读提示，不假编辑成功（可下载现原件）。
+    editorFailure && h7("p", { className: "jd-notice", role: "status", "data-readonly-fallback": "true" }, "\u7F16\u8F91\u5668\u4E0D\u53EF\u7528\uFF1A\u5F53\u524D\u6587\u4E66\u4EC5\u53EA\u8BFB\uFF08\u53EF\u4E0B\u8F7D\u73B0\u539F\u4EF6\uFF09\uFF0C\u672A\u8FDB\u5165\u7F16\u8F91\uFF0C\u4E0D\u5047\u79F0\u7F16\u8F91/\u4FDD\u5B58\u6210\u529F\u3002"),
+    // P09-W05 A0945：PPTX 方法入口（内容取自 legal_document_formatting 技能新增节）。
+    showPptxMethod && h7(
+      "section",
+      { className: "jd-stage", "aria-label": "PPTX \u65B9\u6CD5", "data-pptx-method": "true" },
+      h7("h2", null, "PPTX \u65B9\u6CD5"),
+      h7("pre", { style: { whiteSpace: "pre-wrap", font: "inherit", margin: 0 } }, PPTX_METHOD_GUIDE)
+    ),
+    // P09-W05 A0100：冻结选区卡（sheet+range / slide+object+sourceRevision / word 选区），可回跳核对。
+    frozenSelection && h7(
+      "section",
+      { className: "jd-stage", "aria-label": "\u51BB\u7ED3\u9009\u533A", "data-frozen-selection": frozenSelection.locator?.type || "" },
+      h7(
+        "div",
+        { className: "jd-stage-head" },
+        h7("h2", null, "\u51BB\u7ED3\u9009\u533A"),
+        h7("p", { className: "jd-muted" }, "\u6587\u4E66 r" + (frozenSelection.revision ?? "?") + " \xB7 locator " + JSON.stringify(frozenSelection.locator)),
+        h7("div", { className: "jd-actions" }, button5("\u56DE\u8DF3\u5B9A\u4F4D", () => locateFrozenSelection(), { disabled: busy }))
+      )
+    ),
     externalRevision && h7("div", { className: "jd-actions" }, button5("\u53E6\u5B58\u4E3A\u526F\u672C", () => act(saveAsCopy)), button5("\u8F7D\u5165\u6700\u65B0\u7248\u672C " + externalRevision, () => {
       if (!dirtyRef.current || confirm("\u8F7D\u5165\u6700\u65B0\u7248\u672C\u4F1A\u653E\u5F03\u5C1A\u672A\u4FDD\u5B58\u7684\u672C\u5730\u7F16\u8F91\u3002\u8BF7\u5148\u4E0B\u8F7D DOCX \u4FDD\u7559\u526F\u672C\u3002\u786E\u8BA4\u8F7D\u5165\uFF1F")) act(() => open(documentRef.current.id, true));
     })),
@@ -14388,7 +14553,7 @@ function renderInsightPanel({ busy, hasCurrent, insights, onGenerate, onConfirmT
   );
 }
 var css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}.jd-snapshot-row{display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:2px 0}.jd-decision-accepted{color:#277244}.jd-decision-rejected{color:#a13f3f}.jd-decision-pending{color:var(--ds-text-muted)}.jd-cr-row{display:flex;align-items:center;gap:8px;font-size:13px;flex-wrap:wrap;margin:4px 0}.jd-cr-row input,.jd-cr-row select{font:inherit;font-size:13px;padding:5px 8px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:4px;max-width:220px}.jd-neg-chip{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;border:1px solid var(--ds-border)}.jd-neg-proposed{background:#FFF7E0;border-color:#E0C97F}.jd-neg-agreed{background:#E6F4EA;border-color:#7FA98B}.jd-neg-rejected{background:#FDECEA;border-color:#D99A94}.jd-neg-parked{background:#EEF0F3;border-color:#AAB2BD}.jd-neg-suggested{outline:2px dashed #E0C97F;outline-offset:1px}.jd-neg-confirmed{outline:2px solid #7FA98B;outline-offset:1px}`;
-var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, DraftJobsPanel, AiSessionResumePanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, renderDeliveriesPanel, deliveryPane, renderSummaryPanel, renderWorkReportPanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderLitigationPanel, renderSpecializedPanel, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiButler, renderStanceConfirmPanel, renderDeliverySetPanel, renderMemoView, renderVerifyReportView, renderInsightPanel, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, apply(ctx) {
+var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, DraftJobsPanel, AiSessionResumePanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, officeKindOf, officeFileTypeOf, zipMagicOk, verifyFrozenLocator, buildChatAttachment, PPTX_METHOD_GUIDE, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, renderDeliveriesPanel, deliveryPane, renderSummaryPanel, renderWorkReportPanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderLitigationPanel, renderSpecializedPanel, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiButler, renderStanceConfirmPanel, renderDeliverySetPanel, renderMemoView, renderVerifyReportView, renderInsightPanel, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, apply(ctx) {
   ctx.effect(() => {
     const style = document.createElement("style");
     style.textContent = css;

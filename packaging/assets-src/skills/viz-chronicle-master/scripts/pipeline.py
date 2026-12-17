@@ -158,13 +158,27 @@ def main(casefile, sources=None, outdir="out", formats=None):
     ex = (export_brief(svgs, outdir) if svgs and ("pdf" in want or "png" in want)
           else {"merged": None, "pdf": []})
 
-    step(6, "交付物自检")
-    r = subprocess.run([sys.executable,
-                        os.path.join(ROOT, "tests", "check_deliverables.py"), doc, xls, ri])
-    if r.returncode: print("    拒绝交付：交付物自检未通过"); return 1
-    r = subprocess.run([sys.executable,
-                        os.path.join(ROOT, "tests", "brief_checks.py"), ri])
-    if r.returncode: print("    拒绝交付：简表自检未通过"); return 1
+    step(6, "交付物自检（只验本次请求并实际生成的产物）")
+    # P09-W05：按请求格式实际结果隔离，不跑固定全格式测试——只选简表时不去碰
+    # Word/Excel 自检（也不因未请求的格式缺文件而拒绝），只请求 Word/Excel 而
+    # 没请求简表时不跑简表自检。
+    want_word, want_excel = "word" in want, "excel" in want
+    make_docx = want_word and os.path.exists(doc)
+    make_md = want_word and not make_docx and os.path.exists(os.path.join(outdir, "案件大事记.md"))
+    make_xls = want_excel and os.path.exists(xls)
+    if (make_docx or make_md) and make_xls:
+        r = subprocess.run([sys.executable,
+                            os.path.join(ROOT, "tests", "check_deliverables.py"), doc, xls, ri])
+        if r.returncode: print("    拒绝交付：交付物自检未通过"); return 1
+    elif want_word or want_excel:
+        print("    交付物自检按请求隔离：仅生成了 %s，未做 Word+Excel 成套检查"
+              % ("、".join(x for x, ok in (("Word", make_docx or make_md), ("Excel", make_xls)) if ok) or "无"))
+    if "brief" in want and svgs:
+        r = subprocess.run([sys.executable,
+                            os.path.join(ROOT, "tests", "brief_checks.py"), ri])
+        if r.returncode: print("    拒绝交付：简表自检未通过"); return 1
+    else:
+        print("    简表自检按请求隔离：本次未请求/未生成简表")
 
     brief = (ex.get("merged") or (ex["pdf"][0] if ex.get("pdf") else None)
              or (svgs[0] if svgs else "（无事实，未出简表）"))

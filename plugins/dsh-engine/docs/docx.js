@@ -92,6 +92,180 @@ export function inspectDocxBoundary(bytes) {
   return boundary
 }
 
+// P09-W05（A0100）：同 docs 二进制 CAS 扩 xlsx/pptx——容器校验（ZIP 头 +
+// [Content_Types].xml 含 spreadsheetml/presentationml）、各自 plainText 提取
+// （xlsx 读 sharedStrings；pptx 按 slide 序号读文本框 <a:t>），不复用 DOCX
+// extractDocxParagraphs 误读；MIME 与扩展名按实际格式。
+const OFFICE_MIME = {
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+}
+const OFFICE_CONTAINER = {
+  xlsx: { marker: 'spreadsheetml', part: '/xl/workbook.xml', label: 'XLSX' },
+  pptx: { marker: 'presentationml', part: '/ppt/presentation.xml', label: 'PPTX' },
+}
+
+/** 从文件名/路径取可识别的 Office 扩展名（返回 '' 表示非本族）。 */
+export function officeFormatOf(name) {
+  const m = String(name || '').toLowerCase().match(/\.(docx|doc|xlsx|pptx)$/)
+  return m ? m[1] : ''
+}
+
+/** 读 ZIP 中央目录中一个条目的原始字节（支持 stored/deflate）。 */
+function readZipEntry(bytes, wanted) {
+  let end = -1
+  for (let offset = bytes.length - 22; offset >= Math.max(0, bytes.length - 65557); offset--) {
+    if (bytes.readUInt32LE(offset) === 0x06054B50) { end = offset; break }
+  }
+  if (end < 0) return null
+  const count = bytes.readUInt16LE(end + 10)
+  const directoryStart = bytes.readUInt32LE(end + 16)
+  let offset = directoryStart
+  for (let index = 0; index < count; index += 1) {
+    if (offset + 46 > end || bytes.readUInt32LE(offset) !== 0x02014B50) return null
+    const nameLength = bytes.readUInt16LE(offset + 28)
+    const extraLength = bytes.readUInt16LE(offset + 30)
+    const commentLength = bytes.readUInt16LE(offset + 32)
+    const name = bytes.toString('utf8', offset + 46, offset + 46 + nameLength).replace(/\\/g, '/')
+    if (name === wanted) {
+      const method = bytes.readUInt16LE(offset + 10)
+      const compressedSize = bytes.readUInt32LE(offset + 20)
+      const localOffset = bytes.readUInt32LE(offset + 42)
+      if (localOffset + 30 > directoryStart || bytes.readUInt32LE(localOffset) !== 0x04034B50) return null
+      const localName = bytes.readUInt16LE(localOffset + 26)
+      const localExtra = bytes.readUInt16LE(localOffset + 28)
+      const start = localOffset + 30 + localName + localExtra
+      const raw = bytes.subarray(start, start + compressedSize)
+      if (method === 0) return raw
+      if (method === 8) return inflateRawSync(raw)
+      return null
+    }
+    offset += 46 + nameLength + extraLength + commentLength
+  }
+  return null
+}
+
+/** 列出 ZIP 中央目录条目名（slide 顺序等用）。 */
+function listZipEntries(bytes) {
+  const names = []
+  let end = -1
+  for (let offset = bytes.length - 22; offset >= Math.max(0, bytes.length - 65557); offset--) {
+    if (bytes.readUInt32LE(offset) === 0x06054B50) { end = offset; break }
+  }
+  if (end < 0) return names
+  const count = bytes.readUInt16LE(end + 10)
+  let offset = bytes.readUInt32LE(end + 16)
+  for (let index = 0; index < count; index += 1) {
+    if (offset + 46 > end || bytes.readUInt32LE(offset) !== 0x02014B50) break
+    const nameLength = bytes.readUInt16LE(offset + 28)
+    names.push(bytes.toString('utf8', offset + 46, offset + 46 + nameLength).replace(/\\/g, '/'))
+    offset += 46 + nameLength + bytes.readUInt16LE(offset + 30) + bytes.readUInt16LE(offset + 32)
+  }
+  return names
+}
+
+function xmlUnescape(text) {
+  return String(text).replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, n) => String.fromCodePoint(parseInt(n, 16)))
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&')
+}
+
+/** xlsx/pptx 容器与扩展名核对：ZIP 头 + [Content_Types].xml 含对应标记。 */
+export function validateOfficeContainer(bytes, format) {
+  const spec = OFFICE_CONTAINER[format]
+  if (!spec) throw Object.assign(new Error(`不是可校验的 Office 格式: ${format}`), { docsStatus: 400 })
+  if (bytes.length < 4 || bytes.readUInt32LE(0) !== 0x04034B50) {
+    const error = new Error(`${spec.label} 文件不是有效 ZIP/OOXML 容器（缺少 ZIP 头）`)
+    error.docsStatus = 400; error.code = 'office_invalid_container'; throw error
+  }
+  let contentTypes = ''
+  try {
+    const entry = readZipEntry(bytes, '[Content_Types].xml')
+    if (!entry) throw new Error('missing')
+    contentTypes = entry.toString('utf8')
+  } catch {
+    const error = new Error(`${spec.label} 缺少 [Content_Types].xml，不能按 ${spec.label} 原件保存`)
+    error.docsStatus = 400; error.code = 'office_invalid_container'; throw error
+  }
+  // 只认主部件声明：pptx 内嵌图表会带 spreadsheetml 部件，只看 marker 子串会误放行。
+  if (!contentTypes.includes(spec.marker) || !contentTypes.includes(`PartName="${spec.part}"`)) {
+    const error = new Error(`实际容器与扩展名不符：[Content_Types].xml 缺 ${spec.marker} 主部件声明 ${spec.part}，拒绝写入 ${spec.label} 主档`)
+    error.docsStatus = 400; error.code = 'office_format_mismatch'; throw error
+  }
+  return true
+}
+
+/** xlsx/pptx 的 plainText 提取（不复用 DOCX 段落提取）：xlsx 读 sharedStrings，
+ * pptx 按 presentation.xml 中的真实 slide 顺序读文本框 <a:t>。 */
+export function extractOfficePlainText(bytes, format) {
+  const texts = []
+  if (format === 'xlsx') {
+    let xml = ''
+    try { xml = readZipEntry(bytes, 'xl/sharedStrings.xml')?.toString('utf8') ?? '' } catch { xml = '' }
+    for (const m of xml.matchAll(/<si\b[^>]*>([\s\S]*?)<\/si>/g)) {
+      const parts = [...m[1].matchAll(/<t\b[^>]*>([\s\S]*?)<\/t>/g)].map(x => xmlUnescape(x[1]))
+      if (parts.length) texts.push(parts.join(''))
+    }
+    if (!texts.length) {
+      // openpyxl 等写出器把字符串放 worksheet 的 inlineStr <is><t>，不写 sharedStrings；
+      // sharedStrings 缺失时按工作表 XML 提取 inlineStr（仍是独立 xlsx 提取，不复用 DOCX 段落）。
+      const sheets = listZipEntries(bytes).filter(n => /^xl\/worksheets\/sheet\d+\.xml$/.test(n))
+        .sort((a, b) => Number(a.match(/sheet(\d+)/)[1]) - Number(b.match(/sheet(\d+)/)[1]))
+      for (const name of sheets) {
+        let sheetXml = ''
+        try { sheetXml = readZipEntry(bytes, name)?.toString('utf8') ?? '' } catch { continue }
+        for (const m of sheetXml.matchAll(/<is\b[^>]*>([\s\S]*?)<\/is>/g)) {
+          const parts = [...m[1].matchAll(/<t\b[^>]*>([\s\S]*?)<\/t>/g)].map(x => xmlUnescape(x[1]))
+          if (parts.length) texts.push(parts.join(''))
+        }
+      }
+    }
+    return texts.join('\n')
+  }
+  if (format === 'pptx') {
+    const names = listZipEntries(bytes)
+    let order = []
+    try {
+      const pres = readZipEntry(bytes, 'ppt/presentation.xml')?.toString('utf8') ?? ''
+      const rels = readZipEntry(bytes, 'ppt/_rels/presentation.xml.rels')?.toString('utf8') ?? ''
+      const targets = new Map()
+      for (const m of rels.matchAll(/<Relationship\b[^>]*>/g)) {
+        const id = m[0].match(/\bId="([^"]+)"/)?.[1]
+        const target = m[0].match(/\bTarget="([^"]+)"/)?.[1]
+        if (id && target) targets.set(id, target.replace(/^\.\.\//, '').replace(/^\/+/, ''))
+      }
+      for (const m of pres.matchAll(/<p:sldId\b[^>]*r:id="([^"]+)"/g)) {
+        const target = targets.get(m[1])
+        if (target) order.push(target.startsWith('ppt/') ? target : `ppt/${target}`)
+      }
+    } catch { order = [] }
+    if (!order.length) {
+      order = names.filter(n => /^ppt\/slides\/slide\d+\.xml$/.test(n))
+        .sort((a, b) => Number(a.match(/slide(\d+)/)[1]) - Number(b.match(/slide(\d+)/)[1]))
+    }
+    for (const name of order) {
+      let xml = ''
+      try { xml = readZipEntry(bytes, name)?.toString('utf8') ?? '' } catch { continue }
+      const parts = [...xml.matchAll(/<a:t\b[^>]*>([\s\S]*?)<\/a:t>/g)].map(x => xmlUnescape(x[1]))
+      if (parts.length) texts.push(parts.join(''))
+    }
+    return texts.join('\n')
+  }
+  return ''
+}
+
+const officeExtOfDocument = document => {
+  const fromPath = officeFormatOf(document?.attachment_path)
+  if (fromPath && fromPath !== 'doc') return fromPath
+  const fromTitle = officeFormatOf(document?.title)
+  return fromTitle || 'docx'
+}
+const docFormatOfDocument = document => {
+  const ext = officeExtOfDocument(document)
+  return ext === 'xlsx' ? 'xlsx' : ext === 'pptx' ? 'pptx' : 'docx'
+}
+
 export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
   const filesDir = join(dirname(dbPath), 'docx')
   mkdirSync(filesDir, { recursive: true })
@@ -216,21 +390,39 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
   // 解锁后原未决修订仍在（docx_changes 行不因锁/解锁变动）。
   const restoreVersionWithLock = docs.restoreVersion.bind(docs)
   docs.restoreVersion = (id, versionId, expectedRevision) => { assertNotLocked(String(id || '')); return restoreVersionWithLock(id, versionId, expectedRevision) }
-  const decode = value => {
-    if (typeof value !== 'string' || !value || value.length > Math.ceil(MAX_BYTES / 3) * 4) fail('请选择不超过64MiB的DOCX原文件', 413)
+  const decodeBase64 = (value, label) => {
+    if (typeof value !== 'string' || !value || value.length > Math.ceil(MAX_BYTES / 3) * 4) fail(`请选择不超过64MiB的${label}原文件`, 413)
     const bytes = Buffer.from(value, 'base64')
-    if (!bytes.length || bytes.length > MAX_BYTES || bytes.toString('base64') !== value) fail('DOCX文件数据无效')
-    // P02-W10 U0142：导入/保存外边界预算校验（边界划分见 inspectDocxBoundary 注；
-    // 超 10000 部件/展开超 128MiB/inflate 超时限抛 OFFICE_INVALID_DOCX 同名错误，
-    // 非法 XML 声明具名拒绝；原 64MiB 与 base64 校验保留在前；原 CAS 不重写）。
-    const boundary = inspectDocxBoundary(bytes)
-    if (!boundary.legacyBackslash) validateDocx(bytes)
-    if (boundary.declarationOk === false) fail('DOCX 的 document.xml 缺少合法 XML 声明（OFFICE_INVALID_DOCX_XML_DECLARATION）')
-    // Reuse the existing ZIP/OOXML reader; JSON or a renamed text file is not a DOCX.
-    extractDocxParagraphs(bytes)
+    if (!bytes.length || bytes.length > MAX_BYTES || bytes.toString('base64') !== value) fail(`${label}文件数据无效`)
     return bytes
   }
-  const plainText = bytes => extractDocxParagraphs(bytes).map(value => value.text).join('\n')
+  const validateByFormat = (bytes, format) => {
+    if (format === 'docx') {
+      // P02-W10 U0142：导入/保存外边界预算校验（边界划分见 inspectDocxBoundary 注；
+      // 超 10000 部件/展开超 128MiB/inflate 超时限抛 OFFICE_INVALID_DOCX 同名错误，
+      // 非法 XML 声明具名拒绝；原 64MiB 与 base64 校验保留在前；原 CAS 不重写）。
+      const boundary = inspectDocxBoundary(bytes)
+      if (!boundary.legacyBackslash) validateDocx(bytes)
+      if (boundary.declarationOk === false) fail('DOCX 的 document.xml 缺少合法 XML 声明（OFFICE_INVALID_DOCX_XML_DECLARATION）')
+      // Reuse the existing ZIP/OOXML reader; JSON or a renamed text file is not a DOCX.
+      extractDocxParagraphs(bytes)
+      return bytes
+    }
+    validateOfficeContainer(bytes, format)
+    return bytes
+  }
+  const decode = value => validateByFormat(decodeBase64(value, 'DOCX'), 'docx')
+  const plainTextFor = (bytes, format) => format === 'docx'
+    ? extractDocxParagraphs(bytes).map(value => value.text).join('\n')
+    : extractOfficePlainText(bytes, format)
+  const plainText = bytes => plainTextFor(bytes, 'docx')
+  const assertDocxFormat = (document, action) => {
+    const format = docFormatOfDocument(document)
+    if (format !== 'docx') {
+      const error = new Error(`${format.toUpperCase()} 文书不能按 Word 原件打开/编辑（${action} 仅支持 DOCX）：请用对应格式编辑器或现有 xlsx 方法`)
+      error.docsStatus = 415; error.code = 'office_format_not_docx'; throw error
+    }
+  }
   const writeBlob = (bytes, extension = '.docx') => {
     const path = join(filesDir, randomUUID() + extension)
     writeFileSync(path, bytes, { flag: 'wx', mode: 0o600 })
@@ -298,7 +490,8 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
   }
   const readBytes = (document, revision) => {
     const bytes = readAttachmentBytes(document, revision)
-    extractDocxParagraphs(bytes)
+    const format = docFormatOfDocument(document)
+    validateByFormat(bytes, format)
     return bytes
   }
   const normalizeNumberedEdits = async (bytes, edits) => {
@@ -361,7 +554,23 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
     exec.authorizeWrite?.()
     // P03-W13（A0165）：锁稿后写面具名拒绝不升版（save 是 save/edit/decide 的统一写入口）
     assertNotLocked(input.documentId)
-    const bytes = decode(input.contentBase64), path = writeBlob(bytes)
+    // P09-W05 A0100：收到编辑器回传二进制后，先核实际容器与文书格式/声明格式一致，
+    // 再写同主档；源 revision 冲突仍由下方事务内 expectedRevision 校验 409 兜底。
+    const currentDoc = documentOf(input.documentId)
+    const format = docFormatOfDocument(currentDoc)
+    if (input.expectedFormat !== undefined && input.expectedFormat !== null && input.expectedFormat !== '') {
+      const declared = String(input.expectedFormat).toLowerCase().replace(/^\./, '')
+      const normalized = declared === 'word' || declared === 'docx' ? 'docx'
+        : declared === 'cell' || declared === 'xlsx' ? 'xlsx'
+        : declared === 'slide' || declared === 'pptx' ? 'pptx' : declared
+      if (normalized !== format) {
+        const error = new Error(`保存格式与文书格式不符：文书为 ${format.toUpperCase()}，收到 ${declared.toUpperCase()}；拒绝写错格式 canonical`)
+        error.docsStatus = 409; error.code = 'office_format_mismatch'; throw error
+      }
+    }
+    const bytes = validateByFormat(decodeBase64(input.contentBase64, format.toUpperCase()), format)
+    const plain = plainTextFor(bytes, format)
+    const path = writeBlob(bytes, '.' + format)
     if (exec.signal?.aborted) { unlinkSync(path); fail('保存已取消（未写入任何内容）', 499) }
     const bound = input.boundDecision && typeof input.boundDecision === 'object' ? input.boundDecision : null
     if (bound && (!['accept', 'reject'].includes(bound.action) || !Array.isArray(bound.ids) || !bound.ids.length)) fail('boundDecision 需要 ids 与 accept/reject 动作')
@@ -371,13 +580,13 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
         if (previous.revision !== input.expectedRevision) fail('文书已有新版本；当前编辑已保留，请重新读取或另存', 409)
         // Freeze an old, externally located attachment before its first in-app edit.
         if (previous.attachment_path && !resolve(previous.attachment_path).startsWith(resolve(filesDir) + sep)) {
-          const captured = writeBlob(readBytes(previous))
+          const captured = writeBlob(readBytes(previous), '.' + docFormatOfDocument(previous))
           db.prepare('UPDATE documents SET attachment_path=? WHERE id=?').run(captured, previous.id)
           previous = documentOf(previous.id)
         }
         const document = docs.updateDocument(previous.id, {
-          attachment_path: path, content: plainText(bytes), expected_revision: input.expectedRevision,
-          note: input.note || '原DOCX编辑',
+          attachment_path: path, content: plain, expected_revision: input.expectedRevision,
+          note: input.note || `原${format.toUpperCase()}编辑`,
         })
         const changes = input.changes?.length ? input.changes : [{ author: input.author, status: 'saved', reason: input.note }]
         const changeIds = changes.map(change => event(document, previous.revision, change))
@@ -514,9 +723,9 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
     const sourcePath = attachmentForRevision(source, revision, input.includeRenditions === true)
     const sourceBytes = readFileSync(sourcePath)
     if (sourceBytes.length > MAX_BYTES) fail('原件超过64MiB', 413)
-    const sourceExt = (sourcePath.match(/\.(docx|doc|pdf|xlsx)$/i) || ['.docx'])[0].toLowerCase()
-    const base = String(input.filename ?? input.newFilename ?? '').trim().replace(/\.(docx|doc|pdf|xlsx)$/i, '')
-      || `${(source.title || '文书').replace(/\.(docx|doc|pdf|xlsx)$/i, '')} 副本`
+    const sourceExt = (sourcePath.match(/\.(docx|doc|pdf|xlsx|pptx)$/i) || ['.docx'])[0].toLowerCase()
+    const base = String(input.filename ?? input.newFilename ?? '').trim().replace(/\.(docx|doc|pdf|xlsx|pptx)$/i, '')
+      || `${(source.title || '文书').replace(/\.(docx|doc|pdf|xlsx|pptx)$/i, '')} 副本`
     const provenance = `复制自 ${sourceId}@${revision}`
     const isDocxSource = sourceExt === '.docx'
     const content = isDocxSource ? plainText(sourceBytes) : ''
@@ -570,14 +779,20 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
     // P02-W54：copy-template 复用现 import 事务面——带 sourceDocId 即分流（清单接口
     // /documents/copy-template 同走这里）。
     if (input.sourceDocId !== undefined || input.sourceDocumentId !== undefined) return copyTemplate(input)
-    if (typeof input.filename !== 'string' || !/\.(docx|doc)$/i.test(input.filename)) fail('请选择 DOCX 或 DOC 文件')
-    if (/\.doc$/i.test(input.filename)) return importLegacyDoc(input)
-    const bytes = decode(input.contentBase64), path = writeBlob(bytes)
+    const declared = typeof input.filename === 'string' ? officeFormatOf(input.filename) : ''
+    if (!declared) fail('请选择 DOCX、DOC、XLSX 或 PPTX 文件')
+    if (declared === 'doc') return importLegacyDoc(input)
+    // P09-W05 A0100：xlsx/pptx 走同一 docs 二进制 CAS——各自容器校验、各自 plainText
+    // 提取（不复用 DOCX 段落提取），bytes 不被误标/误存成 .docx；XLSX/PPTX 不被
+    // docx_read/docx_edit 当 Word 打开。
+    const format = declared
+    const bytes = validateByFormat(decodeBase64(input.contentBase64, format.toUpperCase()), format)
+    const path = writeBlob(bytes, '.' + format)
     try {
       return transaction(() => {
         // P02-W54 A0036：生成 DOCX 产物入库可显式登记 deliverable 角色/生成来源/批关联
         // （不传时维持原 manual 导入语义，老数据不自动当任何证据角色）。
-        const document = docs.createDocument({ title: basename(input.filename.replaceAll('\\', '/')), content: plainText(bytes),
+        const document = docs.createDocument({ title: basename(input.filename.replaceAll('\\', '/')), content: plainTextFor(bytes, format),
           attachment_path: path, case_id: input.caseId || '', kind: '其他',
           artifact_role: input.artifactRole, source_of: input.sourceOf, deliverable_batch: input.deliverableBatch })
         event(document, 0, { status: 'imported', author: '用户' })
@@ -593,6 +808,7 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
     threadOf,
     sections(input = {}) {
       const document = documentOf(input.documentId ?? input.document_id)
+      assertDocxFormat(document, 'docx_sections')
       const revision = input.revision === undefined || input.revision === null || input.revision === ''
         ? document.revision : Number(input.revision)
       if (!Number.isSafeInteger(revision) || revision < 1) fail('分段投影版本无效')
@@ -658,13 +874,15 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
       const document = documentOf(input.documentId)
       const revision = input.revision === undefined ? document.revision : Number(input.revision)
       const bytes = readBytes(document, input.revision)
+      const format = docFormatOfDocument(document)
       // P02-W54 A0875：open 带同请求 revision 的版本化下载名——历史版本用
       // doc_versions.title，不把当前 title 套到旧 bytes；未暗建任何新 revision。
       const requestedRevision = input.revision === undefined ? document.revision : Number(input.revision)
       const versionTitle = requestedRevision !== document.revision
         ? (db.prepare('SELECT title FROM doc_versions WHERE document_id=? AND revision=? ORDER BY created_at DESC LIMIT 1')
           .get(document.id, requestedRevision)?.title ?? '') : ''
-      return { ok: true, document, documentId: document.id, revision, contentBase64: bytes.toString('base64'), mimeType: MIME,
+      return { ok: true, document, documentId: document.id, revision, contentBase64: bytes.toString('base64'),
+        mimeType: OFFICE_MIME[format] || MIME, format,
         filename: resolveDownloadFilename({ ...document, title: versionTitle || document.title }, requestedRevision) }
     },
     derivative(documentId,revision,bytes){
@@ -680,6 +898,7 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
     // body 枚举内；缺日期为 null 不伪造）。author 按作者、kinds=ins,del 按类型过滤。
     async trackedChanges(input) {
       const document = documentOf(input.document_id ?? input.documentId)
+      assertDocxFormat(document, 'docx_tracked_changes')
       const bytes = readBytes(document, input.revision)
       const kinds = String(input.kinds || '').split(',').filter(kind => ['ins', 'del'].includes(kind))
       const items = await extractTrackedChangeDetails(bytes, { author: input.author || undefined, kinds: kinds.length ? kinds : undefined })
@@ -697,6 +916,7 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
     //                         sections 投影字段名留给 P03-W06，本包不占名。
     async read(input, exec = {}) {
       const document = documentOf(input.document_id ?? input.documentId)
+      assertDocxFormat(document, 'docx_read')
       const source = original(document, input.revision, exec)
       source.scope ??= Promise.all([extractTrackedChangeIds(source.bytes), readDocxParagraphTexts(source.bytes)])
       let trackedChangeIds, editableCoordinates
@@ -790,6 +1010,7 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
     // edit 侧校验 patchId 与 edits 绑定；基线过期具名 409）。
     async preparePatch(input) {
       const document = documentOf(input.document_id)
+      assertDocxFormat(document, 'docx_edit')
       if (document.revision !== input.expected_revision) fail('文书已有新版本，请先docx_read再修改', 409)
       if (!Array.isArray(input.edits) || !input.edits.length || input.edits.length > 100) fail('请提供1至100条定向修改')
       const bytes = readBytes(document)
@@ -805,8 +1026,10 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
     },
     async edit(input, exec = {}) {
       const entry = documentOf(input.document_id)
+      assertDocxFormat(entry, 'docx_edit')
       return docLock.run(entry.id, async () => {
         const document = documentOf(input.document_id)
+        assertDocxFormat(document, 'docx_edit')
         if (document.revision !== input.expected_revision) fail('文书已有新版本，请先docx_read再修改', 409)
         if (!Array.isArray(input.edits) || !input.edits.length || input.edits.length > 100) fail('请提供1至100条定向修改')
         // P03-W50（A0969）：可选 patchId 绑定——入参带已批准 patchId 时校验它与本次
@@ -852,6 +1075,7 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
     // 均不变，成功后二者共同变化。
     async decide(input) {
       const document = documentOf(input.document_id)
+      assertDocxFormat(document, 'docx_decide')
       if (document.revision !== input.expected_revision) fail('文书已有新版本，请重新读取修订', 409)
       if (!['accept', 'reject'].includes(input.action) || !Array.isArray(input.change_ids) || !input.change_ids.length) fail('需要修订编号及accept/reject动作')
       let bytes = readBytes(document)
@@ -879,21 +1103,32 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
 export function versionedFilename(document, revision, displayTitle) {
   const explicit = typeof displayTitle === 'string' ? displayTitle.trim() : ''
   if (explicit !== '') return explicit
-  const stem = String(document?.title ?? '').trim().replace(/\.(docx|doc|pdf|xlsx)$/i, '') || '文书'
+  // P09-W05 A0100：xlsx/pptx 保留原扩展名（不把导出 bytes 标成 .docx）
+  const rawExt = (String(document?.attachment_path || document?.title || '').toLowerCase()
+    .match(/\.(xlsx|pptx|docx|doc|pdf)$/) || ['.docx'])[0]
+  const ext = rawExt === '.xlsx' ? '.xlsx' : rawExt === '.pptx' ? '.pptx' : '.docx'
+  const stem = String(document?.title ?? '').trim().replace(/\.(docx|doc|pdf|xlsx|pptx)$/i, '') || '文书'
   const rev = Number(revision)
-  if (!Number.isSafeInteger(rev) || rev < 1) return `${stem}（未保存）.docx`
+  if (!Number.isSafeInteger(rev) || rev < 1) return `${stem}（未保存）${ext}`
   // 版本 1 恒为导入原版（mike edited=false 语义）：不带 Edited 标记。
-  if (rev === 1) return `${stem}.docx`
-  return `${stem} [Edited V${rev}].docx`
+  if (rev === 1) return `${stem}${ext}`
+  return `${stem} [Edited V${rev}]${ext}`
 }
 
 export function resolveDownloadFilename(document, revision, displayTitle) {
+  const rawExt = (String(document?.attachment_path || document?.title || '').toLowerCase()
+    .match(/\.(xlsx|pptx|docx|doc|pdf)$/) || ['.docx'])[0]
+  const ext = rawExt === '.xlsx' ? 'xlsx' : rawExt === '.pptx' ? 'pptx' : 'docx'
   const explicit = typeof displayTitle === 'string' ? displayTitle.trim() : ''
   if (explicit !== '') {
-    const cleaned = safeExportName(explicit, String(document?.title ?? '') || '文书', 'docx')
-    return cleaned
+    const suffix = `.${ext}`
+    const base = explicit.toLowerCase().endsWith(suffix) ? explicit.slice(0, -suffix.length) : explicit
+    return safeExportName(base, String(document?.title ?? '') || '文书', ext)
   }
-  return safeExportName(versionedFilename(document, revision), String(document?.title ?? '') || '文书', 'docx')
+  const versioned = versionedFilename(document, revision)
+  const suffix = `.${ext}`
+  const base = versioned.toLowerCase().endsWith(suffix) ? versioned.slice(0, -suffix.length) : versioned
+  return safeExportName(base, String(document?.title ?? '') || '文书', ext)
 }
 
 export function mountDocx(ctx, options) {

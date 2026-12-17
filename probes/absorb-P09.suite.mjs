@@ -1535,3 +1535,674 @@ print('five formats reopened, native shapes and text, arrowhead pixels, alignmen
     }
   }
 })
+
+section('P09-W05', '呈报件与演示文档（A4 简表生成导出＋PPTX/XLSX 打开编辑＋PPTX 方法技能）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { spawnSync } = await import('node:child_process');
+  const { readFileSync, writeFileSync, existsSync, mkdirSync, rmSync, readdirSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { createRequire } = await import('node:module');
+
+  let repo = process.cwd();
+  const python = process.env.JUSCITE_OFFICE_PYTHON;
+  assert.ok(python && existsSync(python), '随包 Office Python 可用（简表脚本前置）');
+  const runScript = (script, args = [], timeout = 120000) =>
+    spawnSync(python, ['-X', 'utf8', script, ...args], { encoding: 'utf8', timeout, windowsHide: true });
+  const runPy = (script, args = [], timeout = 120000) =>
+    spawnSync(python, ['-X', 'utf8', '-c', script, ...args], { encoding: 'utf8', timeout, windowsHide: true });
+  const pyOk = (result, label) => { assert.equal(result.status, 0, label + '：' + (result.stderr || result.stdout).slice(-600)); return result.stdout; };
+  const scriptsDir = join(repo, 'packaging/assets-src/skills/viz-chronicle-master/scripts');
+
+  // ── 合成输入（编造文字）：12 条事实（含 240 字无句号长句、先说理后但书、读图转写）、2 组争点、每条挂来源 ──
+  const longSentence = '被告分批交付设备未附验收单据且未开具发票'.repeat(12).slice(0, 240);
+  assert.equal(longSentence.length, 240);
+  const butContent = '被告应当向原告支付货款并承担逾期付款违约金，双方对账确认尚欠货款本金及利息共计人民币若干元。被告应当支付货款的理由成立。但原告未能证明货物已经交付，故其诉讼请求不予支持。';
+  const facts = [];
+  for (let i = 1; i <= 12; i++) {
+    const fid = 'F' + String(i).padStart(3, '0');
+    let content = i === 4 ? '当日双方就设备清单进行核对并签字确认。'.repeat(6)
+      : i === 6 ? '聊天截图显示被告承认欠款。' : '第' + i + '项事实：双方签订合同并按约履行。';
+    if (i === 2) content = longSentence;
+    if (i === 3) content = butContent;
+    facts.push({
+      fid, date: i === 2 ? '2024-02' : i === 3 ? '2024-03-01/2024-06-30' : `2024-01-${String(i).padStart(2, '0')}`,
+      date_certainty: i === 2 ? 'month' : i === 3 ? 'range' : 'exact', item: '事项' + i, content,
+      parties: ['P1'], mid: i === 6 ? 'M02' : 'M01', locator: '第' + i + '页', evidence_no: '证据' + i, iid: null,
+      relations: [], evidence_status: '有书证', new_evidence: false, medium: i === 6 ? 'image' : 'text',
+      note: '', quotes: [], factStatus: 'material', factVersion: 1, contentHash: 'h' + i, anchors: [],
+    });
+  }
+  const casefile = {
+    schema: 'viz-casefile/1',
+    case: { cid: 'case-w05', title: '合成案件大事记', program: '一审', generated_by: 'probe', generated_at: '2026-12-18T00:00:00Z' },
+    materials: [
+      { mid: 'M01', name: '20261218 借款合同.pdf', medium: 'text', pages: 6, submitted_by: '原告' },
+      { mid: 'M02', name: '20261218 聊天截图.png', medium: 'image', pages: 1, submitted_by: '原告' },
+    ],
+    parties: [{ pid: 'P1', name: '张三', roles_verbatim: ['原告'], source: [] }],
+    facts,
+    issues: facts.map((f, i) => ({ fid: f.fid, issue: i < 6 ? '借款是否交付' : '是否应当支付' })),
+    uncertainties: [], arithmetic_notes: [],
+    snapshot: { revision: 7, nextFid: 13, deleted: [], pairTraces: 0, digests: null },
+  };
+
+  let factReads = 0;
+  const extra = async (req, res, url) => {
+    const p = url.pathname;
+    if (p.endsWith('/api/juscite-cases/facts/export') && req.method === 'POST') {
+      const chunks = []; for await (const c of req) chunks.push(c);
+      JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+      factReads++;
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, revision: 7, casefile, check: { ok: true, violations: [] }, note: 'synthetic' }));
+      return true;
+    }
+    const send = data => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(data)); return true; };
+    if (p === '/v1/runtime/info') return send({ sandboxMode: 'danger-full-access' });
+    if (p.endsWith('/api/juscite-cases/access/check')) return send({ ok: true, allowed: true, caseId: 'case-w05' });
+    if (p.endsWith('/api/juscite-cases/access/authorize')) return send({ ok: true, authenticated: true, localOwner: true, principalId: 'synthetic' });
+    if (p === '/v1/threads' || p.startsWith('/v1/threads/')) return send({ id: p.split('/').at(-1) || 'synthetic-thread', workspace: rigRoot, caseId: 'case-w05', status: 'idle' });
+    return false;
+  };
+  let rigRoot = '';
+
+  const rig = await absorbRig({ plugins: ['docs', 'viz'], domain: 'docs', toolOwner: 'juscite.bridge.juscite-docs', extra, prefix: 'p09w05-' });
+  rigRoot = rig.root;
+  let browser = null;
+  repo = rig.repo;
+  const savedSkillRoots = process.env.JUSCITE_SKILL_ROOTS, savedOfficePython = process.env.JUSCITE_OFFICE_PYTHON;
+  process.env.JUSCITE_SKILL_ROOTS = join(repo, 'packaging/assets-src/skills');
+  process.env.JUSCITE_OFFICE_PYTHON = python;
+  const work = join(rig.root, 'work');
+  mkdirSync(work, { recursive: true });
+  const svgText = svg => svg.replace(/<[^>]+>/g, '').replace(/\s+/g, '');
+  try {
+    // ════ ① 随包 Python 直跑：to_render → build_brief（四列/日期精度/FID/长句/但书/脚注/遗漏/读图）════
+    const direct = join(work, 'direct'); mkdirSync(direct, { recursive: true });
+    const casefilePath = join(direct, 'casefile.json');
+    writeFileSync(casefilePath, JSON.stringify(casefile), 'utf8');
+    const directRi = join(direct, 'render-input.json');
+    pyOk(runScript(join(scriptsDir, 'to_render.py'), [casefilePath, directRi]), 'to_render 直跑');
+    const directOut = join(direct, 'out');
+    pyOk(runScript(join(scriptsDir, 'build_brief.py'), [directRi, directOut]), 'build_brief 直跑');
+    const files = (await import('node:fs')).readdirSync(directOut).filter(n => /^大事记简表-P\d+\.svg$/.test(n)).sort();
+    assert.ok(files.length >= 2, '合成 12 条（含长句）跨页输出（实 ' + files.length + ' 页）');
+    const manifest = JSON.parse(readFileSync(join(directOut, '简表核对清单.json'), 'utf8'));
+    const allSvg = files.map(n => readFileSync(join(directOut, n), 'utf8')).join('\n');
+    const allText = svgText(allSvg);
+    // A4/四列/红仅争点组/页脚连号/同 FID/日期精度
+    assert.ok(files.every(n => {
+      const one = readFileSync(join(directOut, n), 'utf8');
+      const idx = Number(n.match(/P(\d+)/)[1]);
+      return /width="210mm" height="297mm"/.test(one) && svgText(one).includes(`第${idx}页/共${files.length}页`);
+    }), 'A4 竖版 210×297mm 且每页页脚连号 第 i 页 / 共 N 页');
+    for (const head of ['序号', '日期', '事项', '主要内容']) assert.ok(allText.includes(head), '四列表头存在：' + head);
+    assert.ok(!/<text[^>]*>备注/.test(allSvg), '简表不带备注列（四列原布局）');
+    assert.equal((allSvg.match(/fill="#991B1B"/g) || []).length, 2, '红只用于 2 组争点色块（全图唯一红）');
+    const fids = [...allSvg.matchAll(/<g data-id="([^"]+)">/g)].map(m => m[1]);
+    assert.deepEqual(fids, facts.map(f => f.fid), '每行 data-id 保留同 FID 且顺序一致');
+    for (const dateText of ['2024.01.01', '2024.02（仅到月）', '2024.03.01至2024.06.30']) assert.ok(allText.includes(dateText), '日期精度同渲染输入：' + dateText);
+    // 长句完整不半截（240 字无句号全上 + 句号收尾），无省略号
+    assert.ok(allText.includes(longSentence + '。'), '240 字无句号长句完整进图，不按 HARD_MAX 半截');
+    assert.ok(!allSvg.includes('……') && !allText.includes('……'), '呈报件不出现省略号');
+    // 先说理后但书：方向不反转（说理与不予支持同页可见，未被节录掉）
+    assert.ok(allText.includes('被告应当向原告支付货款') && allText.includes('不予支持'), '先说理后但书句完整，方向不反转');
+    assert.ok(!manifest.omitted.some(o => o.fid === 'F003'), '但书句未被列入遗漏清单');
+    // 长期节录清单（非方向句可节录）与未核图转录限制随同次导出可观察
+    const cut = manifest.omitted.find(o => o.fid === 'F004');
+    assert.ok(cut && cut.omitted.length > 0, '多句非方向内容按完整原句节录并进遗漏清单（F004）');
+    const cutTxt = readFileSync(join(directOut, '简表节录清单.txt'), 'utf8');
+    assert.ok(cutTxt.includes('序号 4') && cutTxt.includes('F004') === false && cutTxt.includes(cut.omitted.slice(0, 8)), '简表节录清单.txt 可查（同序号同遗漏文本）');
+    assert.equal(manifest.unverified_image_transcriptions.length, 1, '未核图转录限制清单 1 条');
+    assert.equal(manifest.unverified_image_transcriptions[0].fid, 'F006');
+    assert.ok(manifest.limitations.includes('读图转写 1 条（须对照原图）'), '限制项具名读图转写须对照原图');
+    // 孤立简表页脚保来源索引与必要限制（不写内部痕迹词）
+    assert.ok(allText.includes('来源索引：') && allText.includes('证据1（原告）') && allText.includes('限制：读图转写1条（须对照原图）'), '孤立简表页脚保留来源索引与必要限制');
+    assert.ok(!allText.includes('逐字核验') && !allText.includes('节录'), '页脚/正文不出现内部痕迹词');
+    // 续页：超单页容量的长句按句读分成续页块（同 data-id 出现两次），不越版心不半截
+    const contDir = join(work, 'cont'); mkdirSync(contDir, { recursive: true });
+    const contRi = join(contDir, 'ri.json');
+    const huge = '乙'.repeat(900);
+    writeFileSync(contRi, JSON.stringify({ case: { title: '续页测试', subtitle: '合成' }, rows: [{ fid: 'F900', date: '2024.01.01', item: '超长', content: huge, note_parts: ['证据9（原告）'], source: '证据9（原告）' }] }), 'utf8');
+    const contOut = join(contDir, 'out');
+    pyOk(runScript(join(scriptsDir, 'build_brief.py'), [contRi, contOut]), 'build_brief 续页直跑');
+    const contFiles = (await import('node:fs')).readdirSync(contOut).filter(n => /^大事记简表-P\d+\.svg$/.test(n)).sort();
+    assert.ok(contFiles.length >= 2, '超单页容量行按续页输出多页（实 ' + contFiles.length + ' 页）');
+    const contSvg = contFiles.map(n => readFileSync(join(contOut, n), 'utf8')).join('\n');
+    assert.equal((contSvg.match(/<g data-id="F900">/g) || []).length, 2, '续页块沿用同 data-id/FID（两段续页）');
+    assert.equal((svgText(contSvg).match(/乙/g) || []).length, 900, '续页保留完整原文 900 字（跨页无半截）');
+    assert.ok(contFiles.every(n => svgText(readFileSync(join(contOut, n), 'utf8')).includes('乙')), '续页每页都承载原文字符');
+
+    // ════ ② 随包 Python 直跑 export_brief：字体替换清单 / 单页 partial / pypdf 可选 / pick_font 失败隔离 ════
+    const fakeScript = `
+import sys, os, json, types, builtins, importlib.util
+outdir, scripts_dir = sys.argv[1], sys.argv[2]
+sys.path.insert(0, scripts_dir)
+import export_brief as E
+svgs = sorted(os.path.join(r'${directOut}', n) for n in os.listdir(r'${directOut}') if n.endswith('.svg'))
+assert len(svgs) >= 2
+fake = types.ModuleType('cairosvg')
+fake.svg2pdf = lambda bytestring, write_to: open(write_to, 'wb').write(b'%PDF-1.4\\n%' + bytestring[:16])
+fake.svg2png = lambda bytestring, write_to, dpi=200, output_width=None: open(write_to, 'wb').write(b'\\x89PNG\\r\\n\\x1a\\n' + bytestring[:16])
+sys.modules['cairosvg'] = fake
+# 1) 正常两页（cairo 模拟成功）：字体替换清单列原族/实际族，SVG 源不改
+ok2 = E.export(svgs, os.path.join(outdir, 'ok2'), formats=('pdf', 'png'))
+# 2) 单页转换失败保其他页 partial
+state = {'n': 0}
+def flaky(bytestring, write_to):
+    state['n'] += 1
+    if state['n'] == 2: raise RuntimeError('合成单页转换失败')
+    open(write_to, 'wb').write(b'%PDF-1.4\\n')
+fake.svg2pdf = flaky
+partial = E.export(svgs, os.path.join(outdir, 'partial'), formats=('pdf', 'png'))
+# 3) 多页缺 pypdf 按页分开不阻断（不假合并）
+real_import = builtins.__import__
+def no_pypdf(name, *a, **k):
+    if name == 'pypdf': raise ImportError('synthetic no pypdf')
+    return real_import(name, *a, **k)
+fake.svg2pdf = lambda bytestring, write_to: open(write_to, 'wb').write(b'%PDF-1.4\\n')
+builtins.__import__ = no_pypdf
+merged = E.export(svgs, os.path.join(outdir, 'merged'), formats=('pdf',))
+builtins.__import__ = real_import
+# 4) 单页不误报缺 pypdf
+single = E.export(svgs[:1], os.path.join(outdir, 'single'), formats=('pdf',))
+# 5) pick_font 失败只该格式 unavailable，不抛不拖垮 SVG
+orig = E._installed
+E._installed = lambda: ''
+nofont = E.export(svgs[:1], os.path.join(outdir, 'nofont'), formats=('pdf', 'png'))
+E._installed = orig
+print('JSONRESULT:' + json.dumps({'ok2': ok2, 'partial': partial, 'merged': merged, 'single': single, 'nofont': nofont}, ensure_ascii=False))
+`;
+    const fakeOut = pyOk(runPy(fakeScript, [join(work, 'fake'), scriptsDir]), 'export_brief 合成字体/partial/pypdf 场景');
+    const fakeLine = fakeOut.split(/\r?\n/).find(l => l.startsWith('JSONRESULT:'));
+    const fx = JSON.parse(fakeLine.slice('JSONRESULT:'.length));
+    assert.equal(fx.ok2.formats.pdf.status, 'ok', '模拟 cairo 两页 PDF 成功');
+    assert.equal(fx.ok2.formats.png.status, 'ok', '模拟 cairo PNG 成功');
+    assert.equal(fx.ok2.fonts.status, 'ok');
+    assert.ok(fx.ok2.fonts.svg_source_preserved === true, 'SVG 源保留逻辑族名栈（不改源）');
+    const subs = fx.ok2.fonts.substitutions;
+    assert.ok(Array.isArray(subs) && subs.some(s => s.original === '方正小标宋简体' && s.actual && s.actual !== s.original), '字体替换清单真实列原族/实际族（标题族）');
+    assert.ok(subs.some(s => s.original === '宋体' && s.actual), '字体替换清单含正文字族原族/实际族');
+    assert.equal(fx.partial.formats.pdf.status, 'partial', '单页转换失败保其他页 partial');
+    assert.equal(fx.partial.formats.pdf.files.length, 1);
+    assert.equal(fx.partial.formats.pdf.errors.length, 1);
+    assert.equal(fx.partial.formats.png.status, 'ok', 'PDF 单页失败不拖垮 PNG');
+    assert.equal(fx.merged.merged, null, '缺 pypdf 时多页不假合并');
+    assert.equal(fx.merged.formats.pdf.files.length, 2, '缺 pypdf 时多页 PDF 按页分开保留');
+    assert.ok(fx.merged.notes.some(n => n.includes('未装 pypdf')), '缺 pypdf 具名报出');
+    assert.equal(fx.single.merged, null);
+    assert.ok(fx.single.notes.some(n => n.includes('单页 PDF 无需合并')), '单页不误报缺 pypdf');
+    assert.equal(fx.nofont.formats.pdf.status, 'unavailable');
+    assert.equal(fx.nofont.formats.pdf.code, 'font_unavailable', 'pick_font 失败只该格式 unavailable 且具名');
+    assert.equal(fx.nofont.formats.svg.status, 'ok', 'pick_font 失败不拖垮 SVG');
+    // 真实环境缺 cairosvg：脚本层逐格式状态隔离（PDF/PNG unavailable，SVG ok）
+    const envJson = join(work, 'env-export.json');
+    const envRun = runScript(join(scriptsDir, 'export_brief.py'), [`--formats=pdf,png`, `--json=${envJson}`, ...files.map(n => join(directOut, n)), directOut]);
+    assert.equal(envRun.status, 0, envRun.stderr);
+    const envRes = JSON.parse(readFileSync(envJson, 'utf8'));
+    assert.equal(envRes.formats.svg.status, 'ok');
+    assert.equal(envRes.formats.pdf.status, 'unavailable', '真实环境缺 cairosvg：PDF 具名不可用');
+    assert.equal(envRes.formats.pdf.code, 'cairosvg_missing');
+    // pipeline 按请求格式实际结果隔离：只请求简表不跑 Word/Excel 成套自检（也不生成 docx/xlsx）
+    const pipeOut = join(work, 'pipe-brief'); mkdirSync(pipeOut, { recursive: true });
+    const pipe = runScript(join(scriptsDir, 'pipeline.py'), [join(repo, 'packaging/assets-src/skills/viz-chronicle-master/examples/case-scanned.json'), join(repo, 'packaging/assets-src/skills/viz-chronicle-master/examples/case-scanned-transcript.json'), pipeOut, 'brief'], 180000);
+    assert.equal(pipe.status, 0, 'pipeline 只选 brief 通过：' + (pipe.stderr || pipe.stdout).slice(-400));
+    assert.ok(!existsSync(join(pipeOut, '案件大事记.docx')) && !existsSync(join(pipeOut, '案件大事记母表.xlsx')), 'pipeline 未请求 Word/Excel 不生成这些格式');
+    assert.ok((await import('node:fs')).readdirSync(pipeOut).some(n => /^大事记简表-P\d+\.svg$/.test(n)), 'pipeline 只选 brief 实际产出简表 SVG');
+
+    // ════ ③ 路由端到端：/brief/build（全量 + 选择/争点覆盖）→ /brief/export（逐格式状态+Canvas PNG+Word）→ /brief/artifacts ════
+    const beforeBuild = (await rig.api('/brief/artifacts?caseId=case-w05')).items.length;
+    const build = await rig.api('/brief/build', { caseId: 'case-w05' });
+    assert.ok(build.ok && /^[a-z0-9-]{8,}$/i.test(build.buildId), 'brief/build 返回 buildId');
+    assert.equal(build.rows.length, 12, '12 条事实全部进入简表结果 JSON');
+    assert.equal(build.claims[0].claimId, 'claim:F001', '事实选择表自己生成 claimId（claim:<fid>）');
+    assert.ok(build.claims.every((c, i) => c.claimId === 'claim:' + facts[i].fid && c.fid === facts[i].fid), 'claimId 与同 FID 一一对应');
+    assert.ok(build.pages >= 2, '简表构建返回多页');
+    assert.ok(build.omitted.some(o => o.fid === 'F004'), '构建结果 JSON 回显遗漏清单');
+    assert.ok(build.unverifiedImages.some(o => o.fid === 'F006'), '构建结果 JSON 回显未核图转录限制');
+    assert.ok(build.limitations.includes('读图转写 1 条（须对照原图）') && build.sources.includes('证据1（原告）'), '构建结果 JSON 回显来源索引与限制');
+    assert.ok(build.footer.includes('来源索引：') && build.footer.includes('读图转写 1 条'), '孤立简表页脚含来源索引与限制');
+    assert.equal(build.svg.length, build.pages, '响应带每页 SVG 供页内预览/Blob 下载');
+    assert.ok(Buffer.from(build.svg[0].contentBase64, 'base64').toString('utf8').startsWith('<svg'), 'SVG contentBase64 为真实可预览 SVG');
+    assert.equal((await rig.api('/brief/artifacts?caseId=case-w05')).items.length, beforeBuild + build.pages, 'SVG 产物经 docs 同库 CAS 登记（每页一件）');
+    // 选择事实 + 覆盖争点分组
+    const selBuild = await rig.api('/brief/build', { caseId: 'case-w05', selection: { fids: ['F001', 'F004', 'F006'], issues: [{ fid: 'F001', issue: '合并争点' }, { fid: 'F004', issue: '合并争点' }, { fid: 'F006', issue: '合并争点' }] } });
+    assert.deepEqual(selBuild.rows.map(r => r.fid), ['F001', 'F004', 'F006'], '按选定事实过滤简表');
+    const selSvg = Buffer.from(selBuild.svg[0].contentBase64, 'base64').toString('utf8');
+    assert.ok(svgText(selSvg).includes('合并争点') && !svgText(selSvg).includes('借款是否交付'), '争点分组覆盖进入简表（原分组被覆盖）');
+    assert.equal((selSvg.match(/fill="#991B1B"/g) || []).length, 1, '覆盖后只剩 1 组红争点色块');
+    assert.ok(selBuild.omitted.some(o => o.fid === 'F004') && !selBuild.omitted.some(o => o.fid === 'F001'), '选定 3 条：F004 按完整句节录进遗漏清单，F001 不遗漏');
+    // 导出（当前环境缺 CairoSVG）：PDF 只该格式 unavailable，SVG/Word 可用，PNG 沿 Canvas 真出
+    const exported = await rig.api('/brief/export', { buildId: build.buildId, formats: ['svg', 'pdf', 'png', 'word'] });
+    assert.equal(exported.formats.svg.status, 'ok', '导出 SVG 可用');
+    assert.equal(exported.formats.pdf.status, 'unavailable', 'CairoSVG 缺失只 PDF 失败');
+    assert.equal(exported.formats.pdf.code, 'cairosvg_missing');
+    assert.ok(/cairosvg|cairo/.test(exported.formats.pdf.error || ''), 'PDF 缺依赖具名报出');
+    assert.equal(exported.formats.word.status, 'ok', 'CairoSVG 缺失时 Word 全文表仍可用');
+    assert.ok(exported.formats.word.note.includes('五列全文表') && exported.formats.word.note.includes('非四列简表'), 'Word 格式标注为五列全文表并说明样式差异');
+    assert.equal(exported.formats.png.status, 'ok', 'CairoSVG 缺失时 PNG 仍真出');
+    assert.equal(exported.formats.png.engine, 'canvas', 'PNG 经 Canvas（@napi-rs/canvas）光栅化');
+    assert.equal(exported.formats.png.files.length, build.pages, 'PNG 每页一张');
+    const pngBytes = Buffer.from(exported.formats.png.documentIds[0].contentBase64, 'base64');
+    assert.equal(pngBytes.subarray(1, 4).toString(), 'PNG', 'PNG 产物为真实 PNG 字节');
+    assert.equal(pngBytes.readUInt32BE(16), 1240, 'Canvas PNG 宽度 1240px（A4 150dpi）');
+    assert.ok(pngBytes.readUInt32BE(20) > 1600 && pngBytes.readUInt32BE(20) < 1800, 'Canvas PNG 高度约 1754px（A4）');
+    const fontList = exported.fonts?.canvas || [];
+    assert.ok(fontList.some(f => f.original === '宋体' && f.actual), '导出字体替换清单真实（正文字族原族→实际族）');
+    assert.ok(fontList.some(f => f.original === '方正小标宋简体' && f.actual), '导出字体替换清单真实（标题字族原族→实际族）');
+    assert.equal(exported.status, 'partial', '逐格式状态：部分格式可用标 partial 不假全绿');
+    assert.equal(exported.allRequestedOk, false);
+    assert.deepEqual(exported.omitted.find(o => o.fid === 'F004')?.fid, 'F004', '导出结果随同回显遗漏清单');
+    assert.equal(exported.unverifiedImages[0].fid, 'F006', '导出结果随同回显未核图转录限制');
+    assert.equal(exported.sources.length, 12, '导出结果随同回显来源索引');
+    // Word 全文表经 /docx/open 可重开（同 docs CAS）
+    const wordOpen = await rig.api('/docx/open?documentId=' + exported.formats.word.files[0].documentId);
+    assert.equal(wordOpen.format, 'docx');
+    const wordText = await rig.api('/docx/read?documentId=' + exported.formats.word.files[0].documentId);
+    assert.ok(wordText.text.includes('事项1') || wordText.text.includes('合成案件大事记'), 'Word 全文表重开可读');
+    // /brief/artifacts 列出构建与各格式产物
+    const arts = await rig.api('/brief/artifacts?caseId=case-w05');
+    assert.ok(arts.builds.includes(build.buildId), '产物清单列出构建编号');
+    assert.ok(arts.items.some(i => i.buildId === build.buildId && i.format === 'png' && i.documentId === exported.formats.png.documentIds[0].documentId), '产物清单含导出 PNG 文档');
+    assert.ok(arts.items.some(i => i.format === 'word' && i.documentId === exported.formats.word.files[0].documentId), '产物清单含 Word 文档');
+    const artsBuild = await rig.api('/brief/artifacts?caseId=case-w05&buildId=' + build.buildId);
+    assert.equal(artsBuild.build.buildId, build.buildId, '按 buildId 读取持久构建清单');
+
+    // ════ ④ 超时 / 取消（exec.signal）/ 重启恢复 ════
+    const artsBeforeTimeout = (await rig.api('/brief/artifacts?caseId=case-w05')).items.length;
+    const timeoutRes = await rig.tool('brief_build', { caseId: 'case-w05', timeoutMs: 1 });
+    assert.equal(timeoutRes.isError, true, 'brief 构建超时 isError');
+    assert.equal(timeoutRes.output.code, 'brief_timeout', '超时具名 brief_timeout（AbortSignal.timeout 样式）');
+    assert.match(timeoutRes.output.error, /超时/);
+    assert.equal((await rig.api('/brief/artifacts?caseId=case-w05')).items.length, artsBeforeTimeout, '超时后不落档（docs CAS 无新增）');
+    const docsTools = rig.host.moduleHost().toolsOf('juscite.bridge.juscite-docs');
+    const buildDecl = docsTools.find(t => t.name === 'brief_build');
+    assert.ok(buildDecl, 'brief_build 工具已注册');
+    const ac = new AbortController(); ac.abort();
+    rig.store.createThread({ id: 'p09w05-cancel-thread', title: 'p09w05-cancel-thread', status: 'idle', mode: 'agent' });
+    rig.store.createTurn({ id: 'turn_p09w05-cancel', thread_id: 'p09w05-cancel-thread', status: 'running' });
+    let cancelErr = null, cancelRes = null;
+    try {
+      cancelRes = await buildDecl.run({ caseId: 'case-w05' }, { threadId: 'p09w05-cancel-thread', turnId: 'turn_p09w05-cancel', callId: 'call-cancel', mode: 'agent', signal: ac.signal });
+    } catch (error) { cancelErr = error; }
+    assert.ok((cancelErr && /cancel|取消/i.test(cancelErr.message)) || (cancelRes?.isError === true && cancelRes.output?.code === 'brief_cancelled'), 'exec.signal 已取消时 brief_build 被取消（具名）');
+    assert.equal((await rig.api('/brief/artifacts?caseId=case-w05')).items.length, artsBeforeTimeout, '取消后不落档（docs CAS 无新增）');
+    // 运行中取消（exec.signal 5ms 后中止）：取消后不落档，且最终仍无新增产物
+    const ac2 = new AbortController();
+    rig.store.createThread({ id: 'p09w05-cancel2-thread', title: 'p09w05-cancel2-thread', status: 'idle', mode: 'agent' });
+    rig.store.createTurn({ id: 'turn_p09w05-cancel2', thread_id: 'p09w05-cancel2-thread', status: 'running' });
+    const canceling = buildDecl.run({ caseId: 'case-w05' }, { threadId: 'p09w05-cancel2-thread', turnId: 'turn_p09w05-cancel2', callId: 'call-cancel2', mode: 'agent', signal: ac2.signal }).catch(error => ({ hostThrown: error.message }));
+    setTimeout(() => ac2.abort(), 5);
+    const cancelMid = await canceling;
+    assert.ok((cancelMid?.hostThrown && /cancel|取消/i.test(cancelMid.hostThrown)) || (cancelMid?.isError === true && cancelMid.output?.code === 'brief_cancelled'), '运行中取消具名 brief_cancelled/取消');
+    assert.equal((await rig.api('/brief/artifacts?caseId=case-w05')).items.length, artsBeforeTimeout, '运行中取消后不落档（docs CAS 无新增）');
+    assert.ok(factReads >= 2, '事实快照经 cases facts/export 只读面');
+    // 重启恢复：host dispose/remount 后简表产物/构建清单仍在，旧 buildId 仍可导出
+    await rig.reopen();
+    const artsAfter = await rig.api('/brief/artifacts?caseId=case-w05');
+    assert.equal(artsAfter.items.length, artsBeforeTimeout, '重启后简表产物清单一致');
+    assert.ok(artsAfter.builds.includes(build.buildId), '重启后构建编号仍在');
+    const reExport = await rig.api('/brief/export', { buildId: build.buildId, formats: ['svg'] });
+    assert.equal(reExport.status, 'ok', '重启后旧 buildId 仍可导出 SVG（重开一致）');
+    assert.equal(reExport.allRequestedOk, true);
+
+    // ════ ⑤ XLSX / PPTX 同 docs 二进制 CAS：导入/容器校验/plainText/409/格式错配/并发第二窗口 ════
+    const docsDir = join(work, 'office'); mkdirSync(docsDir, { recursive: true });
+    const xlsxPath = join(docsDir, 't.xlsx'), pptxPath = join(docsDir, 't.pptx');
+    pyOk(runPy([
+      'from openpyxl import Workbook', 'from openpyxl.styles import PatternFill', 'wb=Workbook(); ws=wb.active; ws.title="明细"',
+      'ws["A1"]="甲方"; ws["B1"]="金额"; ws["A2"]="货物"; ws["B2"]=100', 'ws["C2"]="=B2*2"; ws.merge_cells("A3:B3"); ws["A3"]="合并备注"',
+      'ws["A1"].fill=PatternFill("solid", fgColor="FFFF00")', 'ws2=wb.create_sheet("汇总"); ws2["A1"]="合计"; ws2["B1"]="=明细!B2"',
+      'wb.save(__import__("sys").argv[1])',
+    ].join('\n'), [xlsxPath]), '合成 XLSX');
+    pyOk(runPy([
+      'from pptx import Presentation', 'from pptx.util import Inches', 'from pptx.chart.data import ChartData', 'from pptx.enum.chart import XL_CHART_TYPE', 'from pptx.enum.shapes import MSO_SHAPE',
+      'p=Presentation()',
+      'slides=[]',
+      'for i in range(1,13):',
+      '    s=p.slides.add_slide(p.slide_layouts[6])',
+      '    tb=s.shapes.add_textbox(Inches(1),Inches(1),Inches(4),Inches(1)); tb.text_frame.text="幻灯片"+str(i)',
+      '    slides.append(s)',
+      't=slides[0].shapes.add_table(2,2,Inches(1),Inches(3),Inches(4),Inches(1)).table; t.cell(0,0).text="字段"; t.cell(1,0).text="甲方"',
+      'cd=ChartData(); cd.categories=["甲","乙"]; cd.add_series("金额",(1,2)); slides[2].shapes.add_chart(XL_CHART_TYPE.COLUMN_CLUSTERED,Inches(1),Inches(4),Inches(4),Inches(3),cd)',
+      'sh=slides[0].shapes.add_shape(MSO_SHAPE.RECTANGLE,Inches(5),Inches(1),Inches(1),Inches(1)); sh.text="形状"',
+      'slides[2].notes_slide.notes_text_frame.text="备注3"',
+      'slides[3].notes_slide.notes_text_frame.text="备注4"',
+      'slides[9].notes_slide.notes_text_frame.text="备注10"',
+      'slides[1]._element.set("show","0")',
+      'lst=p.slides._sldIdLst; elem=list(lst)[9]; lst.remove(elem); lst.insert(0,elem)',
+      'p.save(__import__("sys").argv[1])',
+    ].join('\n'), [pptxPath]), '合成 12 页 PPTX（slide10 重排/隐藏页/备注/图表）');
+    // XLSX 导入
+    const xImport = await rig.api('/docx/import', { filename: '合成母表.xlsx', contentBase64: readFileSync(xlsxPath).toString('base64') });
+    const xId = xImport.document.id;
+    assert.equal(xImport.document.title, '合成母表.xlsx', 'XLSX 按原扩展名入库');
+    assert.ok(xImport.document.content.includes('甲方') && xImport.document.content.includes('合并备注'), 'XLSX plainText 读 sharedStrings/inlineStr 提取中文字段');
+    const xOpen = await rig.api('/docx/open?documentId=' + xId);
+    assert.equal(xOpen.mimeType, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    assert.equal(xOpen.format, 'xlsx');
+    assert.equal(xOpen.filename, '合成母表.xlsx', '下载名保留 .xlsx 不重复后缀');
+    assert.ok(Buffer.from(xOpen.contentBase64, 'base64').equals(readFileSync(xlsxPath)), 'open 返回字节与源一致');
+    const xRead = await rig.request('/docx/read?documentId=' + xId);
+    assert.equal(xRead.status, 415, 'XLSX 不被 docx_read/docx 工具打开');
+    assert.equal(xRead.body.code, 'office_format_not_docx');
+    let xToolErr = null;
+    try { await rig.tool('docx_edit', { document_id: xId, expected_revision: 1, edits: [{ find: '货物', replace: '设备' }] }); } catch (error) { xToolErr = error; }
+    assert.ok(xToolErr && /XLSX/.test(xToolErr.message) && /DOCX/.test(xToolErr.message), 'docx_edit 拒绝 XLSX（不假称 Word 同等修订能力）');
+    // XLSX 保存：改值/公式/合并/多sheet/格式 + 容器/expectedFormat/revision 校验
+    const xModPath = join(docsDir, 't-mod.xlsx');
+    pyOk(runPy([
+      'import sys', 'from openpyxl import load_workbook', 'wb=load_workbook(sys.argv[1]); ws=wb["明细"]',
+      'ws["B2"]=250; ws["C2"]="=B2*3"; ws.merge_cells("C3:D3"); ws["C3"]="新合并"', 'ws3=wb.create_sheet("第三表"); ws3["A1"]="追加"',
+      'wb.save(sys.argv[2])',
+    ].join('\n'), [xlsxPath, xModPath]), 'XLSX 改值/公式/合并/多sheet');
+    const xModB64 = readFileSync(xModPath).toString('base64');
+    const xBadFormat = await rig.request('/docx/save', { documentId: xId, expectedRevision: 1, contentBase64: readFileSync(join(docsDir, 't.pptx')).toString('base64'), expectedFormat: 'xlsx' });
+    assert.equal(xBadFormat.status, 400, '保存前容器校验拒绝错格式字节（含图表的 PPTX 冒充 XLSX 也不误放行）');
+    assert.ok(/容器|主部件|spreadsheetml/.test(xBadFormat.body.error || ''), '错格式保存具名容器不符');
+    const xDeclMismatch = await rig.request('/docx/save', { documentId: xId, expectedRevision: 1, contentBase64: xModB64, expectedFormat: 'docx' });
+    assert.equal(xDeclMismatch.status, 409, 'expectedFormat 与文书格式不符 409');
+    assert.ok(/格式/.test(xDeclMismatch.body.error || ''), 'expectedFormat 不符具名');
+    const xSave = await rig.api('/docx/save', { documentId: xId, expectedRevision: 1, contentBase64: xModB64, expectedFormat: 'xlsx' });
+    assert.equal(xSave.revision, 2, 'XLSX 保存成功升到 r2');
+    const xOpen2 = await rig.api('/docx/open?documentId=' + xId);
+    assert.ok(Buffer.from(xOpen2.contentBase64, 'base64').equals(readFileSync(xModPath)), 'XLSX 保存后重开字节一致');
+    assert.ok(xOpen2.filename.includes('[Edited V2].xlsx'), 'XLSX 版本化下载名保留 .xlsx');
+    const xSavedPath = join(work, 'x-saved.xlsx');
+    writeFileSync(xSavedPath, Buffer.from(xOpen2.contentBase64, 'base64'));
+    const xReadback = JSON.parse(pyOk(runPy([
+      'import sys, json', 'from openpyxl import load_workbook', 'wb=load_workbook(sys.argv[1]); ws=wb["明细"]',
+      'print(json.dumps({"b2":ws["B2"].value,"c2":ws["C2"].value,"sheets":wb.sheetnames,"merged":sorted(str(m) for m in ws.merged_cells.ranges),"fill":str(ws["A1"].fill.fgColor.rgb),"c3":ws["C3"].value}, ensure_ascii=False))',
+    ].join('\n'), [xSavedPath]), 'xlsx readback'));
+    assert.equal(xReadback.b2, 250, '重开 XLSX 改值存在');
+    assert.equal(xReadback.c2, '=B2*3', '重开 XLSX 公式改动存在');
+    assert.ok(xReadback.sheets.includes('第三表') && xReadback.sheets.length === 3, '重开 XLSX 多 sheet 改动存在');
+    assert.ok(xReadback.merged.includes('A3:B3') && xReadback.merged.includes('C3:D3') && xReadback.c3 === '新合并', '重开 XLSX 合并单元格改动存在');
+    assert.ok(String(xReadback.fill).endsWith('FFFF00'), '重开 XLSX 原有格式（填充）保留');
+    // 并发第二窗口保存同一文书：一成一败 409，不覆盖胜者
+    const xWinA = join(docsDir, 'x-a.xlsx'), xWinB = join(docsDir, 'x-b.xlsx');
+    for (const [path, val] of [[xWinA, 251], [xWinB, 252]]) {
+      pyOk(runPy(['import sys', 'from openpyxl import load_workbook', 'wb=load_workbook(sys.argv[1]); ws=wb["明细"]; ws["B2"]=' + val, 'wb.save(sys.argv[2])'].join('\n'), [xSavedPath, path]), 'xlsx concurrent fixture');
+    }
+    const bufA = readFileSync(xWinA), bufB = readFileSync(xWinB);
+    const [saveResA, saveResB] = await Promise.all([
+      rig.request('/docx/save', { documentId: xId, expectedRevision: 2, contentBase64: bufA.toString('base64'), expectedFormat: 'xlsx' }),
+      rig.request('/docx/save', { documentId: xId, expectedRevision: 2, contentBase64: bufB.toString('base64'), expectedFormat: 'xlsx' }),
+    ]);
+    assert.deepEqual([saveResA.status, saveResB.status].sort(), [200, 409], '并发第二窗口保存：一成一败 409 不覆盖');
+    const loser = saveResA.status === 409 ? saveResA : saveResB;
+    assert.ok(loser.body.ok === false && /新版本/.test(loser.body.error || ''), '并发冲突具名 409');
+    const winnerBuf = saveResA.status === 200 ? bufA : bufB;
+    const xOpen3 = await rig.api('/docx/open?documentId=' + xId);
+    assert.equal(xOpen3.revision, 3, '并发后版本升到 r3');
+    assert.ok(Buffer.from(xOpen3.contentBase64, 'base64').equals(winnerBuf), '胜者字节落库，败者未覆盖');
+    const staleSave = await rig.request('/docx/save', { documentId: xId, expectedRevision: 2, contentBase64: bufA.toString('base64'), expectedFormat: 'xlsx' });
+    assert.equal(staleSave.status, 409, '旧 revision 保存 409');
+    // 重启后编辑文档重开一致
+    await rig.reopen();
+    const xOpenAfter = await rig.api('/docx/open?documentId=' + xId);
+    assert.equal(xOpenAfter.revision, 3, '重启后 XLSX 版本仍 r3');
+    assert.ok(Buffer.from(xOpenAfter.contentBase64, 'base64').equals(winnerBuf), '重启后 XLSX 字节一致');
+    // Agent 用现有方法改一个表格单元格（xlsx worker replace，非 docx 修订）
+    const xAgentOut = join(docsDir, 'x-agent.xlsx');
+    const xAgent = await rig.tool('document_skill_execute', { kind: 'xlsx', operation: 'replace', args: ['--input', xSavedPath, '--output', xAgentOut, '--find', '货物', '--replace', '设备'] });
+    assert.ok(!xAgent.isError, '现有 xlsx worker replace 可用：' + JSON.stringify(xAgent).slice(0, 200));
+    const agentRead = JSON.parse(pyOk(runPy(['import sys, json', 'from openpyxl import load_workbook', 'wb=load_workbook(sys.argv[1]); print(json.dumps(load_workbook(sys.argv[1])["明细"]["A2"].value, ensure_ascii=False))'].join('\n'), [xAgentOut]), 'xlsx agent readback'));
+    assert.equal(agentRead, '设备', 'Agent 用现有 xlsx 方法改了单元格值');
+    // PPTX 导入/plainText 按 presentation.xml 关系顺序（slide10 重排在前，不按文件名）
+    const pImport = await rig.api('/docx/import', { filename: '合成演示.pptx', contentBase64: readFileSync(pptxPath).toString('base64') });
+    const pId = pImport.document.id;
+    const pText = pImport.document.content;
+    const pOrder = pText.split(String.fromCharCode(10));
+    assert.equal(pOrder.length, 12, 'PPTX 每页文本框提取 12 条');
+    assert.equal(pOrder[0], '幻灯片10', 'PPTX 页序按 presentation.xml 关系顺序（slide10 重排后在前，不按滑1..滑10文件名）');
+    assert.ok(pOrder[1].startsWith('幻灯片1') && pOrder[2] === '幻灯片2' && pOrder[3] === '幻灯片3' && pOrder[11] === '幻灯片12', 'PPTX 后续页序正确（非文件名序）');
+    const pOpen = await rig.api('/docx/open?documentId=' + pId);
+    assert.equal(pOpen.mimeType, 'application/vnd.openxmlformats-officedocument.presentationml.presentation');
+    assert.equal(pOpen.format, 'pptx');
+    assert.equal(pOpen.filename, '合成演示.pptx');
+    const pRead = await rig.request('/docx/read?documentId=' + pId);
+    assert.equal(pRead.status, 415, 'PPTX 不被 docx_read 打开');
+    let pToolErr = null;
+    try { await rig.tool('docx_edit', { document_id: pId, expected_revision: 1, edits: [{ find: '幻灯片1', replace: '改' }] }); } catch (error) { pToolErr = error; }
+    assert.ok(pToolErr && /PPTX/.test(pToolErr.message) && /DOCX/.test(pToolErr.message), 'docx_edit 拒绝 PPTX（不假称 Word 同等修订能力）');
+    // PPTX 保存：改文本框/表/形状，保存重开对象与改动存在（含隐藏页/备注/图表/顺序保持）
+    const pModPath = join(docsDir, 't-mod.pptx');
+    pyOk(runPy([
+      'import sys', 'from pptx import Presentation', 'p=Presentation(sys.argv[1])',
+      'for sh in p.slides[0].shapes:',
+      '    if sh.has_text_frame: sh.text_frame.text=sh.text_frame.text.replace("幻灯片10","幻灯片10已改")',
+      'for sh in p.slides[1].shapes:',
+      '    if sh.has_table: sh.table.cell(1,0).text="乙方"',
+      'for i,s in enumerate(p.slides,1):',
+      '    s.notes_slide.notes_text_frame.text = s.notes_slide.notes_text_frame.text or ("备注"+str(i))',
+      'p.save(sys.argv[2])',
+    ].join('\n'), [pptxPath, pModPath]), 'PPTX 改文本框/表');
+    const pSave = await rig.api('/docx/save', { documentId: pId, expectedRevision: 1, contentBase64: readFileSync(pModPath).toString('base64'), expectedFormat: 'pptx' });
+    assert.equal(pSave.revision, 2, 'PPTX 保存升到 r2');
+    const pOpen2 = await rig.api('/docx/open?documentId=' + pId);
+    const pSavedPath = join(work, 'p-saved.pptx');
+    writeFileSync(pSavedPath, Buffer.from(pOpen2.contentBase64, 'base64'));
+    const pReadback = JSON.parse(pyOk(runPy([
+      'import sys, json', 'from pptx import Presentation', 'p=Presentation(sys.argv[1])',
+      'def slide_texts(s): return [sh.text_frame.text for sh in s.shapes if sh.has_text_frame]',
+      'tables=[sh.table for s in p.slides for sh in s.shapes if sh.has_table]',
+      'charts=sum(1 for s in p.slides for sh in s.shapes if sh.has_chart)',
+      'notes=[s.notes_slide.notes_text_frame.text if s.has_notes_slide else "" for s in p.slides]',
+      'print(json.dumps({"n":len(p.slides),"first":slide_texts(p.slides[0]),"cell":tables[0].cell(1,0).text if tables else "","cell00":tables[0].cell(0,0).text if tables else "","charts":charts,"hidden2":p.slides[2]._element.get("show"),"notes3":notes[3],"notes10":notes[0]}, ensure_ascii=False))',
+    ].join('\n'), [pSavedPath]), 'pptx readback'));
+    assert.equal(pReadback.n, 12, '重开 PPTX 12 页保持');
+    assert.ok(pReadback.first.join('').includes('幻灯片10已改'), '重开 PPTX 文本框改动存在（且 slide10 重排仍在首位）');
+    assert.equal(pReadback.cell, '乙方', '重开 PPTX 表单元格改动存在');
+    assert.equal(pReadback.cell00, '字段', '重开 PPTX 表对象保留');
+    assert.equal(pReadback.charts, 1, '重开 PPTX 图表对象保留');
+    assert.equal(pReadback.hidden2, '0', '重开 PPTX 隐藏页属性保留');
+    assert.equal(pReadback.notes3, '备注3', '重开 PPTX 对应页备注保留');
+    assert.equal(pReadback.notes10, '备注10', '重开 PPTX slide10 备注保留');
+    // 保存前容器校验拒绝错格式：PPTX 伪装成 XLSX 导入
+    const badImp = await rig.request('/docx/import', { filename: '伪装.xlsx', contentBase64: readFileSync(pptxPath).toString('base64') });
+    assert.equal(badImp.status, 400, '导入容器类型与扩展名不符拒绝');
+    assert.ok(/容器|主部件|不符/.test(badImp.body.error || ''), '导入错格式具名');
+    const badTxt = await rig.request('/docx/import', { filename: '文本.docx', contentBase64: Buffer.from('不是 OOXML').toString('base64') });
+    assert.equal(badTxt.status, 400, '非 OOXML 改名文件被拒');
+    const badExt = await rig.request('/docx/import', { filename: '合成.pdf', contentBase64: Buffer.from('x').toString('base64') });
+    assert.equal(badExt.status, 400, '不支持的扩展名被拒');
+
+    // DOCX 原路径回归：新增格式分支不误伤 Word 原件导入/读/修订/保存
+    const docxPath = join(docsDir, 't.docx');
+    pyOk(runPy(['from docx import Document', 'd=Document(); d.add_paragraph("合成Word正文"); d.save(__import__("sys").argv[1])'].join(String.fromCharCode(10)), [docxPath]), '合成 DOCX');
+    const dImport = await rig.api('/docx/import', { filename: '合成文书.docx', contentBase64: readFileSync(docxPath).toString('base64') });
+    assert.ok(dImport.document.content.includes('合成Word正文'), 'DOCX 原路径导入与段落提取保持');
+    const dOpen = await rig.api('/docx/open?documentId=' + dImport.document.id);
+    assert.equal(dOpen.filename, '合成文书.docx');
+    const dSave = await rig.api('/docx/save', { documentId: dImport.document.id, expectedRevision: 1, contentBase64: readFileSync(docxPath).toString('base64'), expectedFormat: 'docx' });
+    assert.equal(dSave.revision, 2, 'DOCX 保存仍升 r2');
+    const dEdit = await rig.tool('docx_edit', { document_id: dImport.document.id, expected_revision: 2, edits: [{ find: '合成Word正文', replace: '合成Word修订' }] });
+    assert.ok(!dEdit.isError && dEdit.status === 'applied', 'DOCX docx_edit 原路径仍可用（写原 Word 修订）');
+    // ════ ⑥ 客户端构建产物：分派/选区冻结/PPTX 方法入口/呈报简表插槽（构建后 exports 文件实读）════
+    const docsClientBuilt = readFileSync(join(repo, 'plugins/dsh-engine/docs/client/index.js'), 'utf8');
+    const vizClientBuilt = readFileSync(join(repo, 'plugins/dsh-engine/viz/client.js'), 'utf8');
+    for (const [name, built, id] of [['docs', docsClientBuilt, '@juscite/dsh-docs/client'], ['viz', vizClientBuilt, '@juscite/dsh-viz/client']]) {
+      assert.ok(built.startsWith('window.__ModuleLoader__.load('), name + ' 客户端产物为单 factory 构建物');
+      assert.equal(built.split('window.__ModuleLoader__.load(').length, 2, name + ' 只注册一个 factory');
+      assert.ok(built.includes(id), name + ' 产物模块 id 正确');
+    }
+    const docsClientSrc0 = readFileSync(join(repo, 'plugins/dsh-engine/docs/client/docs-client.js'), 'utf8');
+    const vizClientSrc0 = readFileSync(join(repo, 'plugins/dsh-engine/viz/client-source.js'), 'utf8');
+    assert.ok(docsClientBuilt.includes('PPTX_METHOD_GUIDE') && docsClientBuilt.includes('sldIdLst') && docsClientSrc0.includes("button('PPTX 方法'"), 'docs 产物含 PPTX 方法入口与真实页序要义');
+    assert.ok(docsClientBuilt.includes('data-frozen-selection') && docsClientBuilt.includes('data-readonly-fallback') && docsClientSrc0.includes('冻结选区并发送'), 'docs 产物含选区冻结入口与只读回退提示');
+    assert.ok(docsClientBuilt.includes('expectedFormat') && docsClientBuilt.includes('fileType'), 'docs 产物保存带 expectedFormat、打开带 fileType');
+    assert.ok(vizClientBuilt.includes('brief/build') && vizClientBuilt.includes('brief/export') && vizClientSrc0.includes("'呈报简表'") && vizClientSrc0.includes('遗漏清单'), 'viz 产物含呈报简表入口/生成/导出/遗漏清单回显');
+    assert.ok(vizClientBuilt.includes('data-claim-id') && vizClientBuilt.includes('claim:'), 'viz 产物含事实选择表并自行生成 claimId');
+    // 以真实 __ModuleLoader__ 装载 docs 产物，验证纯函数（格式分派/容器头/选区 locator 冻结回跳/聊天附件）
+    let docsPlugin
+    const win = { __ModuleLoader__: { load: ({ factory }) => { docsPlugin = factory(id => {
+      if (id === 'react') return {
+        createElement: () => null, createContext: () => ({ Provider: () => null, Consumer: () => null }), forwardRef: c => c,
+        Fragment: Symbol('f'), useEffect: () => {}, useLayoutEffect: () => {}, useRef: v => ({ current: v }),
+        useState: v => [typeof v === 'function' ? v() : v, () => {}], useReducer: (r, i) => [i, () => {}],
+        useCallback: f => f, useMemo: f => f(), useContext: () => null, memo: c => c, Children: { map: () => [] },
+      }
+      if (id === 'react/jsx-runtime') return { jsx: () => null, jsxs: () => null, Fragment: Symbol('f') }
+      if (id === 'react-dom') return { createPortal: () => null, render: () => {} }
+      if (id === 'react-dom/client') return { createRoot: () => ({ render: () => {} }) }
+      if (id === 'qrcode.react') return {}
+      if (id === 'juscite/mermaid') return {}
+      if (id === './conversion.js') return { Conversion: () => null }
+      if (id === './pdf-assembly.js') return { PdfAssembly: () => null }
+      if (id === './approval-review.js') return { ApprovalReviewPage: () => null }
+      if (id === './actions-panel.js') return { ActionsPanel: () => null }
+      if (id === '../../legal/client/casebrief-card.js') return { CaseBriefCard: () => null }
+      if (id === './html-import.js') return { sanitizeImportedHtml: s => s }
+      if (id === './edit-cards-section.tsx') return { EditCardsSection: () => null, EditCardsSectionContext: { Provider: () => null } }
+      if (id === './playbooks.js') return { PlaybookPage: () => null }
+      if (id === '../upstream/doc-heuristics/table-quote-locator.js') return { locateTableQuote: () => null }
+      if (id === '../review-delivery.js') return { qualityStages: () => [], qualityVerdict: () => null }
+      if (id === './revision-run.js') return { createRevisionRun: () => null, createRevisionRunTransport: () => null, createClientToolCallOwner: () => null }
+      if (id === '../editor-context.mjs') return { buildEnvelope: () => null, validateEnvelope: () => null }
+      throw new Error('synthetic module missing: ' + id)
+    }) } } }
+    const vm = await import('node:vm');
+    vm.runInNewContext(docsClientBuilt, { window: win, globalThis: win, console, setTimeout, clearTimeout, URL, Blob, Uint8Array, atob: s => Buffer.from(s, 'base64').toString('binary'), btoa: s => Buffer.from(s, 'binary').toString('base64'), TextEncoder, TextDecoder, crypto: { randomUUID: () => 'x' } })
+    assert.ok(docsPlugin && typeof docsPlugin.apply === 'function', 'docs 客户端产物经 __ModuleLoader__ 装载出 plugin');
+    assert.equal(docsPlugin.officeKindOf('a.xlsx'), 'xlsx');
+    assert.equal(docsPlugin.officeKindOf('a.pptx'), 'pptx');
+    assert.equal(docsPlugin.officeKindOf('a.docx'), 'docx');
+    assert.equal(docsPlugin.officeFileTypeOf('xlsx'), 'cell', 'XLSX 按 cell 打开');
+    assert.equal(docsPlugin.officeFileTypeOf('pptx'), 'slide', 'PPTX 按 slide 打开');
+    assert.equal(docsPlugin.zipMagicOk(Uint8Array.of(0x50, 0x4b, 3, 4)), true);
+    assert.equal(docsPlugin.zipMagicOk(Uint8Array.of(1, 2, 3, 4)), false);
+    const snapX = { documentId: 'd1', revision: 2, type: 'xlsx', sheet: '明细', range: 'A1:B2', locator: { type: 'xlsx', documentId: 'd1', sourceRevision: 2, sheet: '明细', range: 'A1:B2' } };
+    assert.equal(docsPlugin.verifyFrozenLocator(snapX, { id: 'd1', revision: 2 }, { sheet: '明细', range: 'A1:B2' }), null, '冻结选区一致可回跳');
+    assert.match(docsPlugin.verifyFrozenLocator(snapX, { id: 'd1', revision: 3 }, { sheet: '明细', range: 'A1:B2' }), /升版/, '文书升版后回跳具名冲突');
+    assert.match(docsPlugin.verifyFrozenLocator(snapX, { id: 'd1', revision: 2 }, { sheet: '明细', range: 'A1:B3' }), /变化/, '选区变化后回跳具名冲突');
+    const snapP = { documentId: 'd2', revision: 5, text: '文本', locator: { type: 'pptx', documentId: 'd2', sourceRevision: 5, slide: 3, object: 'obj-1', text: '文本' } };
+    assert.equal(docsPlugin.verifyFrozenLocator(snapP, { id: 'd2', revision: 5 }, { slide: 3, object: 'obj-1', text: '文本' }), null, 'PPTX slide+object+sourceRevision 一致');
+    assert.match(docsPlugin.verifyFrozenLocator(snapP, { id: 'd2', revision: 5 }, { slide: 4, object: 'obj-1', text: '文本' }), /变化/, 'PPTX 选区变化冲突');
+    const attachment = docsPlugin.buildChatAttachment(snapX, '请核对');
+    assert.ok(attachment.text.includes('"sheet":"明细"') && attachment.text.includes('"range":"A1:B2"') && attachment.text.includes('sourceRevision') && attachment.text.includes('r2'), '选区冻结随聊天附件携带 locator 与源 revision');
+    assert.ok(docsPlugin.PPTX_METHOD_GUIDE.includes('open-kimi-ppt') && docsPlugin.PPTX_METHOD_GUIDE.includes('sldIdLst') && docsPlugin.PPTX_METHOD_GUIDE.includes('不人为'), 'PPTX 方法入口内容可取（本机流程+真实页序+不刷检查）');
+    // 静态接线：编辑方式只对 Word 显示修订模式；PPTX 方法/选区面板已在 DocsPage 渲染（源入口）
+    const docsClientSrc = readFileSync(join(repo, 'plugins/dsh-engine/docs/client/docs-client.js'), 'utf8');
+    assert.ok(docsClientSrc.includes("button('PPTX 方法'") && docsClientSrc.includes("button('冻结选区并发送'"), 'DocsPage 工具栏有 PPTX 方法/冻结选区入口');
+    assert.ok(docsClientSrc.includes("'xlsx', 'pptx'") || docsClientSrc.includes('accept: \'.doc,.docx,.xlsx,.pptx\''), '上传入口接受 xlsx/pptx');
+    // viz 产物 slot 注册保持原 key（不新增第二编辑器/第二加载器）
+    assert.ok(vizClientBuilt.includes("case-visualization") && vizClientBuilt.includes("sidebar.pages"), 'viz 客户端仍注册原 sidebar.pages / case-visualization slot');
+    assert.ok(vizClientSrcContains(), 'viz 源入口包含呈报简表按钮与 nlvTab 状态');
+
+    // ════ ⑦ 真实宿主 boot 链：装载 4 插件/禁用/再启用，文书/知识/视频页面实际打开；viz 呈报简表 + docs PPTX 方法交互 ════
+    const { chromium } = createRequire(join(repo, '../.tools/package.json'))('playwright-core');
+    const cache = join(process.env.LOCALAPPDATA, 'ms-playwright');
+    const executablePath = existsSync(chromium.executablePath()) ? undefined
+      : readdirSync(cache).filter(s => s.startsWith('chromium_headless_shell-')).sort().reverse()
+        .map(s => join(cache, s, 'chrome-headless-shell-win64/chrome-headless-shell.exe')).find(existsSync);
+    const shell = join(repo, 'shell-source');
+    const { build: esbuild } = createRequire(join(shell, 'package.json'))('esbuild');
+    const harness = await esbuild({ stdin: { resolveDir: join(shell, 'src/renderer/src'), loader: 'tsx', contents: `
+      import React from 'react'
+      import {createRoot} from 'react-dom/client'
+      import {bootPluginClientBundles} from './slots/plugin-client-boot'
+      import {SlotOutlet} from './slots/SlotOutlet'
+      import './i18n'
+      window.dsGui = { runtimeRequest: async (path, method, body) => {
+        const r = await fetch(path, { method, body, headers: body ? { 'content-type': 'application/json' } : {} })
+        return { ok: r.ok, status: r.status, body: await r.text() }
+      } }
+      const root = createRoot(document.querySelector('main'))
+      window.mount = (k, props) => root.render(<SlotOutlet key={k} slot="sidebar.pages" keyedValue={k} ownerProps={{ mode: 'access', activeThreadId: 'test-01', ...(props || {}) }} />)
+      window.boot = bootPluginClientBundles()
+    ` }, bundle: true, platform: 'browser', write: false, jsx: 'automatic', alias: { '@shared': join(shell, 'src/shared') }, logLevel: 'error' });
+    browser = await chromium.launch({ headless: true, executablePath });
+    const page = await browser.newPage();
+    page.setDefaultTimeout(20000);
+    const pageErrors = [];
+    page.on('pageerror', error => pageErrors.push(error.message));
+    const bundleEntries = () => {
+      const rows = rig.host.clientBundles().filter(row => row.plugin === '@juscite/dsh-viz');
+      if (rows.length) for (const name of ['docs', 'knowledge', 'workspace']) {
+        const directory = join(repo, 'plugins/dsh-engine', name);
+        const manifest = JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8'));
+        rows.push({ plugin: manifest.name, file: join(directory, manifest.exports['./client']) });
+      }
+      return rows.map(row => ({ plugin: row.plugin, platform: row.platform, code: readFileSync(row.file, 'utf8') }));
+    };
+    await page.route('**/*', async route => {
+      const url = new URL(route.request().url());
+      if (url.origin !== rig.base) return route.abort();
+      if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: '<main></main>' });
+      if (url.pathname === '/v1/dsh/client-bundles') return route.fulfill({ json: { bundles: bundleEntries() } });
+      return route.continue();
+    });
+    const mount = (k, props) => page.evaluate(([key, value]) => window.mount(key, value), [k, props || {}]);
+    const launch = async expected => {
+      const entries = bundleEntries();
+      assert.equal(entries.length, expected, '真实 loader 待装载客户端产物数=' + expected);
+      for (const row of entries) assert.equal(row.code.split('window.__ModuleLoader__.load(').length, 2, row.plugin + ' 单 factory');
+      await page.goto(rig.base);
+      await page.addScriptTag({ content: harness.outputFiles[0].text });
+      const boot = await page.evaluate(() => window.boot);
+      assert.deepEqual(boot.failed, [], '真实 boot 链装载无失败');
+      assert.equal(new Set(boot.applied).size, expected, '真实 boot 链应用工厂数=' + expected);
+      if (expected === 0) assert.equal(boot.snapshot['sidebar.pages'], 0, '禁用后 slot 清零');
+      return boot.snapshot;
+    };
+    const bootSlots = await launch(4);
+    const openLegacy = async () => {
+      for (const [id, label] of [['docs-writing', '文书起草'], ['juscite-knowledge', '知识库'], ['workspace-video', '视频提取']]) {
+        await mount(id, {});
+        await page.getByText(label, { exact: true }).first().waitFor();
+      }
+    };
+    await openLegacy();
+    // docs 页：PPTX 方法入口打开一次
+    await mount('docs-writing', {});
+    await page.getByRole('button', { name: 'PPTX 方法', exact: true }).click();
+    await page.locator('[data-pptx-method="true"]').waitFor();
+    const pptxMethodText = await page.locator('[data-pptx-method="true"]').innerText();
+    assert.ok(pptxMethodText.includes('open-kimi-ppt') && pptxMethodText.includes('sldIdLst') && pptxMethodText.includes('不人为'), 'PPTX 方法入口在文书页实际打开');
+    // viz 页：呈报简表页生成 → 回显遗漏清单/来源限制 → 导出显示逐格式状态与字体替换 → 内嵌预览/下载
+    await mount('case-visualization', { caseId: 'case-w05' });
+    await page.getByRole('button', { name: '呈报简表', exact: true }).click();
+    await page.locator('[data-brief-section]').waitFor();
+    await page.locator('[data-claim-id="claim:F001"]').waitFor();
+    await page.getByRole('button', { name: '生成简表', exact: true }).click();
+    await page.locator('[data-build-id]').waitFor();
+    const briefText = await page.locator('[data-brief-section]').innerText();
+    assert.ok(briefText.includes('遗漏清单') && briefText.includes('读图转写') && briefText.includes('来源索引'), '呈报简表页回显遗漏清单/未核图转录限制/来源索引');
+    assert.equal(await page.getByAltText('呈报简表预览').count(), 1, '呈报简表页内嵌 SVG 预览');
+    await page.getByRole('button', { name: '导出', exact: true }).click();
+    await page.locator('[data-export-format="png"]').waitFor();
+    const exportText = await page.locator('[data-brief-section]').innerText();
+    assert.ok(exportText.includes('pdf：unavailable') && exportText.includes('cairosvg_missing'), '导出显示 PDF 具名缺依赖状态');
+    assert.ok(exportText.includes('png：ok') && exportText.includes('word：ok'), '导出显示 PNG/Word 真实可用状态');
+    assert.ok(exportText.includes('字体替换清单'), '导出显示字体替换清单');
+    await page.getByRole('button', { name: /下载 .*\.png$/ }).first().waitFor();
+    assert.ok(exportText.includes('完整 JSON') || await page.locator('details summary').count() > 0, '结果完整 JSON 可在现有页面插槽展开');
+    // 禁用 → 再启用：slot/接口重置后重装 4 插件即回到同一登记
+    await page.goto('about:blank');
+    await rig.host.disposeAllAsync();
+    await launch(0);
+    await rig.reopen();
+    assert.deepEqual(await launch(4), bootSlots, '再启用后 4 插件登记与原 boot 一致');
+    await openLegacy();
+    await mount('case-visualization', { caseId: 'case-w05' });
+    await page.getByRole('button', { name: '呈报简表', exact: true }).waitFor();
+    assert.deepEqual(pageErrors, [], '真实页面交互无未捕获异常');
+    console.log('PASS real boot enable/disable/re-enable + docs PPTX method + viz brief UI');
+
+    console.log('P09-W05: brief/export/CAS/pptx/xlsx/selection/client assertions PASS');
+  } finally {
+    if (browser) await browser.close();
+    await rig.close();
+    if (savedSkillRoots === undefined) delete process.env.JUSCITE_SKILL_ROOTS; else process.env.JUSCITE_SKILL_ROOTS = savedSkillRoots;
+    if (savedOfficePython === undefined) delete process.env.JUSCITE_OFFICE_PYTHON; else process.env.JUSCITE_OFFICE_PYTHON = savedOfficePython;
+    try { rmSync(work, { recursive: true, force: true }); } catch { /* 临时目录清理幂等 */ }
+  }
+
+  function vizClientSrcContains() {
+    const src = readFileSync(join(repo, 'plugins/dsh-engine/viz/client-source.js'), 'utf8');
+    return src.includes("'呈报简表'") && src.includes("nlvTab==='brief'") && src.includes('BriefSection') && src.includes('遗漏清单') && src.includes('完整 JSON');
+  }
+});
+

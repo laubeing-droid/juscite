@@ -56,6 +56,68 @@ import {Conversion} from './conversion.js'
     for (let index = 0; index < bytes.length; index += 32768) text += String.fromCharCode(...bytes.subarray(index, index + 32768))
     return btoa(text)
   }
+  // ── P09-W05（A0100/A0945）：Office 容器格式分派（docx/xlsx/pptx）、选区冻结与 PPTX 方法 ──
+  const OFFICE_MIMES = {
+    docx: MIME,
+    xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  }
+  const OFFICE_LABELS = { docx: 'Word', xlsx: 'Excel', pptx: 'PowerPoint' }
+  function officeKindOf(name) {
+    const m = String(name || '').toLowerCase().match(/\.(docx|xlsx|pptx)$/)
+    return m ? m[1] : 'docx'
+  }
+  function officeFileTypeOf(kind) {
+    return kind === 'xlsx' ? 'cell' : kind === 'pptx' ? 'slide' : 'word'
+  }
+  function zipMagicOk(bytes) {
+    return Boolean(bytes && bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 3 && bytes[3] === 4)
+  }
+  // 选区 locator 校验（纯函数）：冻结后回跳/发附件前比对当前文书版本与选区位置；
+  // 返回 null 表示一致，否则返回具名冲突说明（不假称定位正确）。
+  function verifyFrozenLocator(snapshot, current, live) {
+    if (!snapshot) return '缺少冻结选区快照'
+    if (current && snapshot.documentId && current.id && snapshot.documentId !== current.id) return '文书已切换'
+    if (current && snapshot.revision != null && current.revision != null && Number(snapshot.revision) !== Number(current.revision)) return '文书已升版（冻结 r' + snapshot.revision + '，当前 r' + current.revision + '）'
+    if (!live) return '当前编辑器不可用，无法回跳确认'
+    const loc = snapshot.locator || {}
+    if (loc.type === 'xlsx') {
+      if (live.sheet !== loc.sheet || live.range !== loc.range) return '表格选区已变化'
+      return null
+    }
+    if (loc.type === 'pptx') {
+      if (String(live.slide) !== String(loc.slide) || String(live.object || '') !== String(loc.object || '') || String(live.text || '') !== String(loc.text || '')) return '幻灯片选区已变化'
+      return null
+    }
+    if (live.text !== snapshot.text || live.anchor !== snapshot.anchor) return 'Word 选区已变化'
+    return null
+  }
+  // 选区冻结后随聊天消息发附件与 locator（同聊天附件形态由 onAskAgent 携带）。
+  function buildChatAttachment(snapshot, message) {
+    if (!snapshot || !snapshot.locator) throw new Error('缺少冻结选区 locator')
+    const { locator } = snapshot
+    const label = locator.type === 'xlsx' ? ('Excel ' + locator.sheet + '!' + locator.range)
+      : locator.type === 'pptx' ? ('PPTX 第' + locator.slide + '页 ' + (locator.object || '') + ' ' + (locator.text || '')).trim()
+      : ('Word ' + (snapshot.text || '').slice(0, 80))
+    const lines = [
+      '【选区引用】' + label,
+      '文书 ' + (snapshot.documentId ?? locator.documentId ?? '未记录') + '@r' + (snapshot.revision ?? locator.sourceRevision ?? '?'),
+      'locator ' + JSON.stringify(locator),
+      message ? ('要求：' + message) : '',
+    ].filter(Boolean)
+    return { documentId: snapshot.documentId ?? locator.documentId ?? null, revision: snapshot.revision ?? locator.sourceRevision ?? null, locator, text: lines.join('\n') }
+  }
+  // PPTX 方法（A0945）：与 packaging/assets-src/skills/legal_document_formatting/SKILL.md
+  // 追加节同源的要义；cn-doc 233 行指南只作方法参照（专有许可，不复制原文）。
+  const PPTX_METHOD_GUIDE = [
+    'PPTX 方法（本机流程）',
+    '1. 新建演示文稿：统一走 open-kimi-ppt 技能（可编辑 PPTD 项目 → 统一 runner 导出），不要在 document_skill_execute 里新建 PPTX。',
+    '2. 已有 PPTX 读取/简单替换：用 document_skill_execute kind="pptx" operation="inspect" / "replace"；应用内打开编辑用文书页 OnlyOffice slide 编辑器（保存前校验容器与 revision）。',
+    '3. 页序与缩略图：按 ppt/presentation.xml 的 sldIdLst 及 rels 真实关系顺序（不按 slide1/slide10 文件名顺序），隐藏页单独标明，备注按对应 slide 关联。',
+    '4. 模板保留：母版/版式/图表/备注保持原对象；需要简洁法律图示时先由 viz 生成图件再入稿，不另装第二套 PPTX 工具链。',
+    '5. 检查：逐页看真实渲染的文字遮挡/截断/占位，有问题只改受影响页并同版本报告；没有发现问题不人为改一处刷检查；原文引用保来源，文字与渲染分别验。',
+  ].join('\n')
+
   // P03-W13（A0167）：5 秒停顿保存计时器（response-schema AutoSaveManager 的 idle-debounce 行为
   // 转写：输入重置计时；停满 idleMs 且 dirty 且无在途保存/操作时调用现 save()）。
   // 与既有 30s 周期 autosave、blur 保存并联，同一 dirty/operation 条件；卸载 cancel。
@@ -188,11 +250,16 @@ import {Conversion} from './conversion.js'
     return { code: 'document_open_failed', detail: message }
   }
   // doc-worker's shipped ranuts/document wrapper owns the complete OnlyOffice editing/conversion UI.
-  async function createDocxEditor({ element, toolbar, bytes, filename, assetBase, onChange, onChanges, onError, readyTimeoutMs = 60000 }) {
+  async function createDocxEditor({ element, toolbar, bytes, filename, assetBase, onChange, onChanges, onError, readyTimeoutMs = 60000, fileType = '' }) {
     const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)
+    const declaredKind = String(fileType || '').toLowerCase()
+    const kind = ['docx', 'xlsx', 'pptx'].includes(declaredKind) ? declaredKind : officeKindOf(filename)
+    const isWord = kind === 'docx'
+    const mimeType = OFFICE_MIMES[kind] || MIME
+    const defaultSaveExt = kind === 'xlsx' ? 'XLSX' : kind === 'pptx' ? 'PPTX' : 'DOCX'
     const frame = document.createElement('iframe'), pending = new Map(), revisions = new Map(), identities = new WeakMap(), paragraphs = new WeakMap()
     let sequence = 0, revisionSequence = 0, paragraphSequence = 0, poll
-    frame.title = 'Word 文书编辑器'; frame.className = 'jd-onlyoffice'
+    frame.title = (OFFICE_LABELS[kind] || 'Word') + ' 文书编辑器'; frame.className = 'jd-onlyoffice'
     toolbar.hidden = true
     const inner = () => frame.contentDocument?.querySelector('iframe[name="frameEditor"]')?.contentWindow
     const nativeApi = () => inner()?.Asc?.editor
@@ -226,6 +293,7 @@ import {Conversion} from './conversion.js'
       })
     }
     function refreshChanges() {
+      if (!isWord) return []
       const api = nativeApi(), constants = inner().Asc.c_oAscRevisionsChangeType
       const wrappers = api.GetDocument().GetAllParagraphs()
       const items = Object.values(api.asc_GetTrackRevisionsReportByAuthors()).flat().map(change => {
@@ -250,11 +318,18 @@ import {Conversion} from './conversion.js'
       const loaded = new Promise((resolve, reject) => { frame.onload = resolve; frame.onerror = () => reject(new Error('Word 静态资源未能加载')) })
       frame.src = assetBase + 'onlyoffice/index.html?embed=1&lang=zh-CN'; element.replaceChildren(frame)
       await Promise.race([loaded, readyGate])
-      await Promise.race([send('document:open-buffer', { fileName: /\.docx$/i.test(filename || '') ? filename : (filename || '文书') + '.docx', buffer: data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength), mimeType: MIME, readonly: false }), readyGate])
+      // P09-W05 A0100：按 fileType 分 cell/slide/word 打开（vendor wrapper 按 fileName 扩展名选 app，
+      // 同时显式带 fileType 字段与对应 MIME）；文件名保持真实格式扩展名，不把 xlsx/pptx 标成 .docx。
+      const openName = new RegExp('\\.' + kind + '$', 'i').test(filename || '') ? filename : (filename || '文书') + '.' + kind
+      await Promise.race([send('document:open-buffer', { fileName: openName, buffer: data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength), mimeType, fileType: officeFileTypeOf(kind), readonly: false }), readyGate])
       await ready
-      nativeApi().asc_registerCallback('asc_onDocumentModifiedChanged', modified => { if (modified) { onChange?.(); refreshChanges() } })
-      refreshChanges()
-      poll = setInterval(() => { try { refreshChanges() } catch (error) { onError?.(error) } }, 500)
+      if (isWord) {
+        nativeApi().asc_registerCallback('asc_onDocumentModifiedChanged', modified => { if (modified) { onChange?.(); refreshChanges() } })
+        refreshChanges()
+        poll = setInterval(() => { try { refreshChanges() } catch (error) { onError?.(error) } }, 500)
+      } else {
+        try { nativeApi().asc_registerCallback?.('asc_onDocumentModifiedChanged', modified => { if (modified) onChange?.() }) } catch { /* cell/slide 无回调时仍有外层 500ms/保存面 */ }
+      }
     } catch (error) {
       // P13-W157：挂载失败按可观察事实三分类（先取事实再清理；在途请求一并终止，
       // 不留悬挂定时器），具名 { code, detail } 上抛——回退视图按 code 显示缺项与动作。
@@ -269,7 +344,8 @@ import {Conversion} from './conversion.js'
       frame, nativeApi, refreshChanges, searchSettings: () => new (inner().AscCommon.CSearchSettings)(),
       // P01-W12：targetExt 沿 client/index.js:104 原 document:save 通道——'DOCX' 保存
       // 工作副本，'PDF' 走 OnlyOffice/x2t 原链出普通 PDF（原件保真路径）。
-      async save(targetExt = 'DOCX') { const result = await send('document:save', { targetExt }); return new Uint8Array(await result.file.arrayBuffer()) },
+      // P09-W05 A0100：xlsx/pptx 默认 targetExt 跟实际格式（XLSX/PPTX），导出 bytes 不写错格式。
+      async save(targetExt = defaultSaveExt) { const result = await send('document:save', { targetExt }); return new Uint8Array(await result.file.arrayBuffer()) },
       async decide(id, decision) {
         const change = revisions.get(id)
         if (!change) throw new Error('修订已变更，请重新载入后审阅')
@@ -295,7 +371,40 @@ import {Conversion} from './conversion.js'
         }
         throw new Error('当前修订未能定位，请在原生审阅菜单选择上一项或下一项')
       },
-      setMode(mode) { nativeApi().asc_SetLocalTrackRevisions(mode === 'suggesting') },
+      setMode(mode) { if (isWord) nativeApi().asc_SetLocalTrackRevisions(mode === 'suggesting') },
+      kind, fileType: officeFileTypeOf(kind),
+      // P09-W05 A0100：编辑选区冻结——docx 取文本+锚；xlsx 冻结 sheet+range；pptx 冻结
+      // slide+object/text+sourceRevision；编辑器不可用/无选区即具名失败，不假成功。
+      freezeSelection(current) {
+        const api = nativeApi()
+        if (!api) throw new Error('编辑器不可用（只读）：无法冻结选区')
+        const documentId = current?.id ?? null, revision = current?.revision ?? null
+        if (isWord) {
+          const snap = useSelectionSafe(api, current)
+          if (!snap || !snap.text) throw new Error('当前没有可冻结的 Word 选区')
+          return { ...snap, fileType: 'word', locator: { type: 'docx', documentId, sourceRevision: revision, anchor: snap.anchor } }
+        }
+        let selection = null
+        try { selection = typeof api.asc_getSelection === 'function' ? api.asc_getSelection() : null } catch { selection = null }
+        if (!selection) throw new Error((kind === 'xlsx' ? '表格' : '幻灯片') + '编辑器未提供可冻结选区接口（只读记录）')
+        const txt = value => String(value ?? '')
+        if (kind === 'xlsx') {
+          const sheet = txt(selection?.getActiveSheet?.()?.name ?? selection?.sheet ?? selection?.sheetName ?? selection?.activeSheet ?? '')
+          const range = txt(selection?.getAddress?.() ?? selection?.asc_getAddress?.() ?? selection?.range ?? selection?.getRange?.() ?? selection?.toString?.() ?? '')
+          if (!sheet && !range) throw new Error('表格选区为空，无法冻结 sheet+range')
+          const locator = { type: 'xlsx', documentId, sourceRevision: revision, sheet, range }
+          return { documentId, revision, fileType: 'cell', text: range, sheet, range, anchor: JSON.stringify({ sheet, range }), locator }
+        }
+        const slideRaw = selection?.getCurrentSlide?.() ?? selection?.slide ?? selection?.slideIndex ?? api.asc_getCurrentSlide?.()
+        const slide = typeof slideRaw === 'number' ? slideRaw + 1
+          : typeof slideRaw?.getIndex === 'function' ? Number(slideRaw.getIndex()) + 1
+          : Number.isFinite(Number(slideRaw)) ? Number(slideRaw) + 1 : txt(slideRaw)
+        const object = txt(selection?.getObjectId?.() ?? selection?.objectId ?? selection?.id ?? '')
+        const text = txt(selection?.getText?.() ?? selection?.text ?? api.asc_GetSelectedText?.() ?? '').trim()
+        if (slide === '' && !object && !text) throw new Error('幻灯片选区为空，无法冻结 slide+object/text')
+        const locator = { type: 'pptx', documentId, sourceRevision: revision, slide, object, text }
+        return { documentId, revision, fileType: 'slide', text, slide, object, anchor: JSON.stringify({ slide, object }), locator }
+      },
       destroy() { clearInterval(poll); clearTimeout(readyTimeout); window.removeEventListener('message', receive); pending.forEach(request => { clearTimeout(request.timeout); request.reject(new Error('文书编辑器已关闭')) }); frame.remove() },
     }
   }
@@ -1679,6 +1788,9 @@ import {Conversion} from './conversion.js'
     const [showProofread, setShowProofread] = useState(false)
     const [showQualityReview, setShowQualityReview] = useState(false)
     const [showAdversarial, setShowAdversarial] = useState(false)
+    // P09-W05：PPTX 方法入口（A0945）+ 选区冻结/聊天附件（A0100）
+    const [showPptxMethod, setShowPptxMethod] = useState(false)
+    const [frozenSelection, setFrozenSelection] = useState(null)
     // P04-W10：立场确认（按 docId 记忆五项+锁版本）/交付三卡/意见书/六闸报告/快览
     // 五面板状态（挂 docs-writing 侧栏审查区，全程同一 OnlyOffice 主界面，不加第二编辑面）。
     const [stanceByDoc, setStanceByDoc] = useState({})
@@ -2789,13 +2901,18 @@ import {Conversion} from './conversion.js'
       if (!editor.current || !documentRef.current) return
       if (savePromise.current) return savePromise.current
       savePromise.current = (async () => {
-        const entry = documentRef.current, sequence = changeSequence.current, bytes = await editor.current.save()
-        const result = await api('docx/save', { documentId: entry.id, expectedRevision: entry.revision, contentBase64: toBase64(bytes) })
+        const entry = documentRef.current, sequence = changeSequence.current
+        const kind = editor.current.kind || officeKindOf(entry.title)
+        const bytes = await editor.current.save()
+        // P09-W05 A0100：收到编辑器回传二进制后先验证实际容器（ZIP 头）再交服务端核
+        // 容器类型（[Content_Types].xml）与源 revision；不过 409 / 格式不符不写同主档。
+        if (!zipMagicOk(bytes)) throw new Error('编辑器返回的不是有效 Office 容器（ZIP 头缺失），已拒绝保存，原主档未改')
+        const result = await api('docx/save', { documentId: entry.id, expectedRevision: entry.revision, contentBase64: toBase64(bytes), expectedFormat: kind })
         documentRef.current = result.document || { ...entry, revision: result.revision }
         dirtyRef.current = changeSequence.current !== sequence
         // P13-W157：保存已落库，内存备份（salvage）作废，防旧字节盖回。
         if (changeSequence.current === sequence) salvagedBytes.current = null
-        if (alive.current) { setCurrent(documentRef.current); setDirty(dirtyRef.current); setNotice('已保存 DOCX · 版本 ' + documentRef.current.revision) }
+        if (alive.current) { setCurrent(documentRef.current); setDirty(dirtyRef.current); setNotice('已保存 ' + kind.toUpperCase() + ' · 版本 ' + documentRef.current.revision) }
       })()
       try { return await savePromise.current } finally { savePromise.current = undefined }
     }
@@ -2872,13 +2989,14 @@ import {Conversion} from './conversion.js'
       setNative([]); setExternalRevision(null); setIntentBookmarks([])
       documentRef.current = result.document; setCurrent(result.document); setSelected(result.document.id)
       const salvage = salvagedBytes.current && salvagedBytes.current.id === id ? salvagedBytes.current.bytes : null
+      const openKind = result.format || officeKindOf(result.document?.title)
       try {
         // P13-W157：ready 超时可由 window.__DOCX_READY_TIMEOUT_MS__ 缩短（探针/自动化驱动真实
-        // 失败路径用；生产缺省 60 秒不变）。
+        // 失败路径用；生产缺省 60 秒不变）。P09-W05：按 fileType 分 word/cell/slide 挂载。
         const readyTimeoutKnob = Number(window.__DOCX_READY_TIMEOUT_MS__)
         editor.current = await createDocxEditor({ element: mount.current, toolbar: toolbar.current,
           bytes: salvage ? new Uint8Array(salvage) : fromBase64(result.contentBase64), filename: result.document.title,
-          assetBase, readyTimeoutMs: Number.isFinite(readyTimeoutKnob) && readyTimeoutKnob > 0 ? readyTimeoutKnob : 60000,
+          assetBase, fileType: openKind, readyTimeoutMs: Number.isFinite(readyTimeoutKnob) && readyTimeoutKnob > 0 ? readyTimeoutKnob : 60000,
           onChange: changed, onChanges: value => { if (alive.current) setNative([...value.items]) }, onError: failure => { if (alive.current) setError(failure.message) } })
       } catch (failure) {
         // P13-W157：挂载失败分类具名 → 失败回退视图接管（重试/下载现原件/返回工作台），
@@ -2889,7 +3007,7 @@ import {Conversion} from './conversion.js'
       setEditorFailure(null)
       dirtyRef.current = false; setDirty(false); setMode('editing')
       if (salvage) { salvagedBytes.current = null; changed(); sourceNote += '（已带回重开前未保存草稿，保存后落库）' }
-      setNotice(sourceNote)
+      setNotice(openKind === 'docx' ? sourceNote : '已按 ' + OFFICE_LABELS[openKind] + '（' + officeFileTypeOf(openKind) + '）打开 · 保存前校验容器与 revision')
       refreshRenditions().catch(() => {})
       refreshDeliveries().catch(() => {})
       refreshServiceProposals().catch(() => {})
@@ -2909,13 +3027,42 @@ import {Conversion} from './conversion.js'
     }
     async function saveAsCopy() {
       if (!editor.current || !documentRef.current) return
+      const kind = editor.current.kind || officeKindOf(documentRef.current.title)
       const bytes = await editor.current.save()
-      const baseTitle = (documentRef.current.title || '文书').replace(/\.docx$/i, '')
-      const result = await api('docx/import', { filename: baseTitle + '（本地副本）.docx', contentBase64: toBase64(bytes) })
+      if (!zipMagicOk(bytes)) throw new Error('编辑器返回的不是有效 Office 容器（ZIP 头缺失），未另存')
+      const baseTitle = (documentRef.current.title || '文书').replace(/\.(docx|xlsx|pptx)$/i, '')
+      const result = await api('docx/import', { filename: baseTitle + '（本地副本）.' + kind, contentBase64: toBase64(bytes) })
       await refresh()
       await open(result.document.id, true)
       if (alive.current) setNotice('已另存为本地副本 · 版本 ' + result.document.revision)
     }
+    // P09-W05 A0100：冻结当前编辑选区并随聊天消息发附件/locator；编辑器不可用或无选区
+    // 具名失败，不假成功。回跳前按冻结快照核版本与选区是否仍一致。
+    const freezeSelectionAndAttach = () => act(async () => {
+      if (!editor.current || !documentRef.current) throw new Error('先打开文书并载入编辑器（编辑器不可用时仅只读，不假称可引用选区）')
+      const snapshot = editor.current.freezeSelection?.(documentRef.current)
+      if (!snapshot) throw new Error('当前编辑器不支持冻结选区')
+      const attachment = buildChatAttachment(snapshot, '请基于冻结选区回答')
+      setFrozenSelection({ ...snapshot, attachment })
+      if (typeof onAskAgent === 'function') await onAskAgent(attachment)
+      if (alive.current) setNotice('已冻结选区并作为聊天附件发送（locator 绑定 r' + (snapshot.revision ?? '?') + '）')
+    })
+    const locateFrozenSelection = () => act(async () => {
+      if (!frozenSelection) throw new Error('没有冻结选区')
+      const live = editor.current?.freezeSelection?.(documentRef.current)
+      const conflict = verifyFrozenLocator(frozenSelection, documentRef.current, live)
+      if (conflict) throw new Error('回跳定位冲突：' + conflict + '（未跳转，不假称定位正确）')
+      const locator = frozenSelection.locator
+      if (locator.type === 'docx' && typeof editor.current?.nativeApi === 'function') {
+        const located = findRanges(editor.current.nativeApi, frozenSelection.text || '')
+        if (!located || located.status !== 'found' || typeof located.range?.Select !== 'function') throw new Error('Word 选区已无法唯一回跳')
+        located.range.Select()
+      } else if (locator.type === 'xlsx' && typeof editor.current?.nativeApi === 'function') {
+        const api = editor.current.nativeApi()
+        if (typeof api.asc_selectRange === 'function' && locator.range) api.asc_selectRange(locator.range)
+      }
+      if (alive.current) setNotice('已定位到冻结选区（' + (locator.type === 'xlsx' ? (locator.sheet + '!' + locator.range) : locator.type === 'pptx' ? ('第' + locator.slide + '页 ' + (locator.object || locator.text || '')) : 'Word 选区') + '）')
+    })
     // P03-W13：外部编辑会话检测与恢复/丢弃动作（A0178 recovery UX 数据面）。
     const refreshExternalEditSessions = async () => {
       if (!documentRef.current) return
@@ -3287,18 +3434,23 @@ import {Conversion} from './conversion.js'
         // P04-W12：校对/质量审查/对抗评估三入口（报告独立附件；采纳才走 tracked 面）。
         button('校对', () => setShowProofread(value => !value), { 'aria-pressed': showProofread, disabled: busy || !current }),
         button('质量审查', () => setShowQualityReview(value => !value), { 'aria-pressed': showQualityReview, disabled: busy || !current }),
-        button('对抗评估', () => setShowAdversarial(value => !value), { 'aria-pressed': showAdversarial, disabled: busy || !current }))),
+        button('对抗评估', () => setShowAdversarial(value => !value), { 'aria-pressed': showAdversarial, disabled: busy || !current }),
+        // P09-W05：PPTX 方法入口（A0945）与选区冻结/发聊天附件（A0100）
+        button('PPTX 方法', () => setShowPptxMethod(value => !value), { 'aria-pressed': showPptxMethod }),
+        button('冻结选区并发送', () => freezeSelectionAndAttach(), { disabled: busy || !current }))),
       h('input', { type: 'file', accept: '.docx', ref: compareInput, hidden: true, onChange: event => { const file = event.target.files[0]; if (file) runCompare(file); event.target.value = '' } }),
       // P03-W50：格式规范化参考件选择（选件即预览对齐目标→确认调 /format/reference）。
       h('input', { type: 'file', accept: '.docx', ref: refFormatInput, hidden: true, onChange: event => { const file = event.target.files[0]; if (file) runReferenceFormat(file); event.target.value = '' } }),
-      h('input', { type: 'file', accept: '.doc,.docx', ref: fileInput, hidden: true, onChange: event => { const file = event.target.files[0]; if (file) act(async () => {
+      h('input', { type: 'file', accept: '.doc,.docx,.xlsx,.pptx', ref: fileInput, hidden: true, onChange: event => { const file = event.target.files[0]; if (file) act(async () => {
         if (dirtyRef.current) await save()
         const result = await api('docx/import', { filename: file.name, contentBase64: toBase64(new Uint8Array(await file.arrayBuffer())) })
         await refresh()
         // P01-W12：DOC 先展示转换出的工作副本（提示 + rendition 来源行），再进主编辑器。
+        // P09-W05 A0100：xlsx/pptx 按 cell/slide 打开（同一 docs CAS）。
+        const upKind = officeKindOf(file.name)
         await open(result.document.id, false, undefined, /\.doc$/i.test(file.name)
           ? '已打开 .doc 转换的工作副本（原 DOC 来源保留，见 PDF 派生区）'
-          : '已打开原 DOCX')
+          : upKind === 'docx' ? '已打开原 DOCX' : '已打开 ' + upKind.toUpperCase() + '（' + OFFICE_LABELS[upKind] + ' 编辑）')
       }); event.target.value = '' } }),
       h(ActionsPanel,{ key:caseId, libraryId:caseId, api, documents, refresh, open }),
       caseId && h('details', null, h('summary', null, '本案文书操作'),
@@ -3339,7 +3491,7 @@ import {Conversion} from './conversion.js'
           } }),
           button('整档替换', () => replacementInput.current?.click(), { disabled: busy || dirty }),
           button('在光标处插入 DOCX', () => setNotice('当前编辑器未提供整包 DOCX 光标插入。可用「下载 DOCX」或导入为新文书。'), { disabled: busy }))),
-      h('div', { className: 'jd-document-picker' }, h('label', null, '文书 ', h('select', { value: selected, disabled: busy, onChange: event => setSelected(event.target.value) }, h('option', { value: '' }, '选择已登记的 DOCX'), documents.filter(item => item.source_mode==='text_only'||/\.docx$/i.test(item.attachment_path || item.title || '') || item.docx_available).map(item => h('option', { value: item.id, key: item.id },
+      h('div', { className: 'jd-document-picker' }, h('label', null, '文书 ', h('select', { value: selected, disabled: busy, onChange: event => setSelected(event.target.value) }, h('option', { value: '' }, '选择已登记的文书'), documents.filter(item => item.source_mode==='text_only'||/\.(docx|xlsx|pptx)$/i.test(item.attachment_path || item.title || '') || item.docx_available).map(item => h('option', { value: item.id, key: item.id },
         // P02-W54：列表带业务编号 / 角色（交付物·原材料）/ 生成状态（有原件·无原件）/ 同批来源。
         item.title + (item.display_no ? ' · ' + item.display_no : '')
           + (item.artifact_role === 'deliverable' ? ' · 交付物' : item.artifact_role === 'source' ? ' · 原材料' : '')
@@ -3351,6 +3503,16 @@ import {Conversion} from './conversion.js'
       editorFailure && renderEditorFailurePane({ failure: { ...editorFailure, draftKept: Boolean(salvagedBytes.current && salvagedBytes.current.id === editorFailure.documentId) }, busy,
         onRetry: () => retryEditorMount(), onDownloadOriginal: () => downloadOriginal(editorFailure.documentId),
         onExitToWorkspace: typeof onNavigateApplication === 'function' ? () => onNavigateApplication(null) : null }),
+      // P09-W05 A0100：编辑器不可用时明确只读提示，不假编辑成功（可下载现原件）。
+      editorFailure && h('p', { className: 'jd-notice', role: 'status', 'data-readonly-fallback': 'true' }, '编辑器不可用：当前文书仅只读（可下载现原件），未进入编辑，不假称编辑/保存成功。'),
+      // P09-W05 A0945：PPTX 方法入口（内容取自 legal_document_formatting 技能新增节）。
+      showPptxMethod && h('section', { className: 'jd-stage', 'aria-label': 'PPTX 方法', 'data-pptx-method': 'true' },
+        h('h2', null, 'PPTX 方法'), h('pre', { style: { whiteSpace: 'pre-wrap', font: 'inherit', margin: 0 } }, PPTX_METHOD_GUIDE)),
+      // P09-W05 A0100：冻结选区卡（sheet+range / slide+object+sourceRevision / word 选区），可回跳核对。
+      frozenSelection && h('section', { className: 'jd-stage', 'aria-label': '冻结选区', 'data-frozen-selection': frozenSelection.locator?.type || '' },
+        h('div', { className: 'jd-stage-head' }, h('h2', null, '冻结选区'),
+          h('p', { className: 'jd-muted' }, '文书 r' + (frozenSelection.revision ?? '?') + ' · locator ' + JSON.stringify(frozenSelection.locator)),
+          h('div', { className: 'jd-actions' }, button('回跳定位', () => locateFrozenSelection(), { disabled: busy })))),
       externalRevision && h('div', { className: 'jd-actions' }, button('另存为副本', () => act(saveAsCopy)), button('载入最新版本 ' + externalRevision, () => {
         if (!dirtyRef.current || confirm('载入最新版本会放弃尚未保存的本地编辑。请先下载 DOCX 保留副本。确认载入？')) act(() => open(documentRef.current.id, true))
       })), extSessions.length > 0 && recoveryPane({ sessions: extSessions, busy, onRecover: recoverExternalSession, onDiscard: discardExternalSession }),
@@ -6187,7 +6349,7 @@ import {Conversion} from './conversion.js'
   }
 
   const css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}.jd-snapshot-row{display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:2px 0}.jd-decision-accepted{color:#277244}.jd-decision-rejected{color:#a13f3f}.jd-decision-pending{color:var(--ds-text-muted)}.jd-cr-row{display:flex;align-items:center;gap:8px;font-size:13px;flex-wrap:wrap;margin:4px 0}.jd-cr-row input,.jd-cr-row select{font:inherit;font-size:13px;padding:5px 8px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:4px;max-width:220px}.jd-neg-chip{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;border:1px solid var(--ds-border)}.jd-neg-proposed{background:#FFF7E0;border-color:#E0C97F}.jd-neg-agreed{background:#E6F4EA;border-color:#7FA98B}.jd-neg-rejected{background:#FDECEA;border-color:#D99A94}.jd-neg-parked{background:#EEF0F3;border-color:#AAB2BD}.jd-neg-suggested{outline:2px dashed #E0C97F;outline-offset:1px}.jd-neg-confirmed{outline:2px solid #7FA98B;outline-offset:1px}`
-  export default { name: 'juscite-docs-client', inject: ['slots'], classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, DraftJobsPanel, AiSessionResumePanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, renderDeliveriesPanel, deliveryPane, renderSummaryPanel, renderWorkReportPanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderLitigationPanel, renderSpecializedPanel, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiButler, renderStanceConfirmPanel, renderDeliverySetPanel, renderMemoView, renderVerifyReportView, renderInsightPanel, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, apply(ctx) {
+  export default { name: 'juscite-docs-client', inject: ['slots'], classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, DraftJobsPanel, AiSessionResumePanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, officeKindOf, officeFileTypeOf, zipMagicOk, verifyFrozenLocator, buildChatAttachment, PPTX_METHOD_GUIDE, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, renderDeliveriesPanel, deliveryPane, renderSummaryPanel, renderWorkReportPanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderLitigationPanel, renderSpecializedPanel, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiButler, renderStanceConfirmPanel, renderDeliverySetPanel, renderMemoView, renderVerifyReportView, renderInsightPanel, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, apply(ctx) {
     ctx.effect(() => { const style = document.createElement('style'); style.textContent = css; document.head.append(style); return () => style.remove() }, undefined, 'application')
     ctx.slots.register({ name: 'sidebar.pages', key: 'docs-writing', id: 'docs-writing', scope: 'application', keepAlive: true, category: 'documents', label: '文书起草', order: 20 }, props => h(DocsPage, props))
   } }

@@ -22,8 +22,17 @@ import { mountFactBoard } from './client/upstream/viz-fact-board.js'
     const [entered,setEntered]=useState('')
     const caseId=props?.navigationTarget?.caseId||props?.caseId||entered
     const [closed,setClosed]=useState(null)
-    if(caseId&&closed!==caseId)return h(case-ref,{caseId,key:caseId,onClose:()=>setClosed(caseId)})
+    // P09-W05（A0414）：在 jv-tabs nav 后加按钮「呈报简表」，置 state nlvTab='brief'，
+    // 渲染 BriefSection（事实/争点选择→生成→导出→预览/下载）；默认仍为可视化图件页。
+    const [nlvTab,setNlvTab]=useState('main')
+    const nav=h('nav',{className:'jv-tabs','aria-label':'可视化视图'},
+      h('button',{type:'button','aria-pressed':nlvTab==='main',onClick:()=>setNlvTab('main')},'可视化图件'),
+      h('button',{type:'button','aria-pressed':nlvTab==='brief',onClick:()=>setNlvTab('brief')},'呈报简表'))
+    if(caseId&&closed!==caseId&&nlvTab!=='brief')return h(React.Fragment,null,nav,h(case-ref,{caseId,key:caseId,onClose:()=>setClosed(caseId)}))
     return h(React.Fragment,null,
+      nav,
+      nlvTab==='brief'?h(BriefSection,{key:'brief-'+props?.activeThreadId,threadId:props?.activeThreadId,caseId}):
+      h(React.Fragment,null,
       props?.navigationTarget?.caseId||props?.caseId?h('button',{onClick:()=>setClosed(null)},'返回本案可视化板'):
         h('form',{className:'jv-page',onSubmit:e=>{e.preventDefault();setClosed(null);setEntered(e.currentTarget.elements.caseId.value.trim())}},
           h('label',{className:'jv-field'},'案件编号',h('input',{name:'caseId',required:true,defaultValue:entered})),
@@ -36,7 +45,117 @@ import { mountFactBoard } from './client/upstream/viz-fact-board.js'
       h(ChartDirectory,{key:'charts-'+props?.activeThreadId,threadId:props?.activeThreadId,api}),
       h(FactBoardSection,{key:'factboard-'+props?.activeThreadId,threadId:props?.activeThreadId,caseId}),
       h(AdvancedScripts,{key:props?.activeThreadId,threadId:props?.activeThreadId}),
-      h(LegacyVizPage))
+      h(LegacyVizPage)))
+  }
+  /* P09-W05（A0414/A0792）：呈报简表区块——事实/争点选择表（直接读 cases 已确认事实
+   * 快照并自行生成 claimId）→ POST /api/juscite-docs/brief/build（回显遗漏清单与来源/
+   * 未核图转录限制）→ 导出（逐格式状态/字体替换）→ 产物经认证 Blob 下载并页内预览。 */
+  function BriefSection({caseId,threadId}){
+    const [snapshot,setSnapshot]=useState(null)
+    const [claims,setClaims]=useState([])
+    const [selected,setSelected]=useState({})
+    const [issues,setIssues]=useState({})
+    const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('')
+    const [buildResult,setBuildResult]=useState(null),[exportResult,setExportResult]=useState(null),[preview,setPreview]=useState('')
+    const runtime=(path,body)=>window.jusciteRuntimeRequest||window.dsGui.runtimeRequest(path,body===undefined?'GET':'POST',body===undefined?undefined:JSON.stringify(body))
+    const docsRequest=async(path,body)=>{
+      const response=await runtime('/v1/dsh/plugin-api/api/juscite-docs/'+path,body)
+      const value=JSON.parse(response.body)
+      if(!response.ok||value.ok===false)throw new Error(value.error||value.message||'呈报简表操作未完成')
+      return value
+    }
+    async function load(){
+      if(!caseId){setError('请先打开案件（案件编号）；简表直接读 cases 已确认事实快照');return}
+      setBusy(true);setError('');setNotice('')
+      try{
+        const response=await (window.jusciteRuntimeRequest||window.dsGui.runtimeRequest)('/v1/dsh/plugin-api/api/juscite-cases/facts/export','POST',JSON.stringify({caseId}))
+        const value=JSON.parse(response.body)
+        if(!response.ok||value.ok===false)throw new Error(value.error||value.message||'事实快照读取失败')
+        const cf=value.casefile||{}
+        const mats=Object.fromEntries((cf.materials||[]).map(m=>[String(m.mid),m]))
+        const issueOf=Object.fromEntries((cf.issues||[]).filter(i=>i&&i.fid).map(i=>[String(i.fid),String(i.issue||'')]))
+        const list=(cf.facts||[]).map((f,i)=>{
+          const m=mats[String(f.mid)]||{}
+          const src=f.evidence_no||String(m.name||'').replace(/^\d{10,}[_-]/,'').replace(/\.(pdf|docx?|jpe?g|png|txt|md)$/i,'')
+          return {claimId:'claim:'+String(f.fid||i+1),fid:String(f.fid||''),date:f.date||'',date_certainty:f.date_certainty||'',
+            item:f.item||'',content:f.content||'',source:src,issue:issueOf[String(f.fid)]||'',medium:f.medium||'text',evidence_status:f.evidence_status||''}
+        })
+        setSnapshot({revision:value.revision??cf.snapshot?.revision??null,caseTitle:cf.case?.title||caseId})
+        setClaims(list)
+        setSelected(Object.fromEntries(list.map(c=>[c.claimId,true])))
+        setIssues(Object.fromEntries(list.map(c=>[c.claimId,c.issue])))
+        setBuildResult(null);setExportResult(null);setPreview('')
+      }catch(e){if(live.current)setError(e.message)}finally{if(live.current)setBusy(false)}
+    }
+    const live=useRef(true)
+    useEffect(()=>{live.current=true;void load();return()=>{live.current=false}},[caseId])
+    const act=async work=>{setBusy(true);setError('');setNotice('');try{await work()}catch(e){if(live.current)setError(e.message)}finally{if(live.current)setBusy(false)}}
+    const build=()=>act(async()=>{
+      const picked=claims.filter(c=>selected[c.claimId])
+      const fids=picked.map(c=>c.fid).filter(Boolean)
+      if(!fids.length)throw new Error('至少选择一条事实')
+      const issueRows=picked.map(c=>({fid:c.fid,issue:String(issues[c.claimId]||'').trim()})).filter(r=>r.issue)
+      const value=await docsRequest('brief/build',{caseId,selection:{fids,issues:issueRows}})
+      setBuildResult(value);setExportResult(null)
+      const first=(value.svg||[])[0]
+      setPreview(first?'data:image/svg+xml;base64,'+first.contentBase64:'')
+      setNotice('简表已生成：'+value.pages+' 页 / '+value.rows.length+' 条事实（已落档 docs 同库 CAS）')
+    })
+    const exportBrief=formats=>act(async()=>{
+      if(!buildResult)throw new Error('先生成简表')
+      const value=await docsRequest('brief/export',{caseId,buildId:buildResult.buildId,formats})
+      setExportResult(value)
+      const png=(value.formats?.png?.documentIds||[]).find(x=>x.contentBase64)
+      if(png)setPreview('data:image/png;base64,'+png.contentBase64)
+      setNotice('导出：'+Object.entries(value.formats).map(([k,v])=>k+'='+v.status).join('，'))
+    })
+    const download=item=>{
+      if(!item?.contentBase64){setError('没有可下载的产物字节');return}
+      const bytes=Uint8Array.from(atob(item.contentBase64),c=>c.charCodeAt(0))
+      const mime=/\.svg$/i.test(item.filename)?'image/svg+xml':/\.png$/i.test(item.filename)?'image/png':/\.pdf$/i.test(item.filename)?'application/pdf':'application/octet-stream'
+      const url=URL.createObjectURL(new Blob([bytes],{type:mime}))
+      const link=document.createElement('a');link.href=url;link.download=item.filename;link.click()
+      setTimeout(()=>URL.revokeObjectURL(url),2000)
+    }
+    const buildFiles=buildResult?(buildResult.svg||[]):[]
+    const exportFiles=exportResult?Object.values(exportResult.formats||{}).flatMap(v=>v.documentIds||[]):[]
+    const fontSubs=exportResult?.fonts?.substitutions||exportResult?.fonts?.canvas||[]
+    return h('section',{className:'jv-page jv-brief','aria-label':'呈报简表','data-brief-section':'true'},
+      h('header',{className:'jv-header'},h('div',null,h('h1',null,'呈报简表（A4 四列）'),
+        h('p',null,'选定事实与争点生成四列呈报简表：页脚连号、红仅争点组、遗漏清单与来源限制随同次导出可观察；导出的 PDF/PNG/Word 落档 docs 同库 CAS。')),
+        h('button',{type:'button',disabled:busy,onClick:()=>act(load)},busy?'处理中…':'重新读取事实快照')),
+      !caseId&&h('p',{className:'jv-empty'},'请先输入案件编号并打开本案可视化板（或选择已绑定案件的对话）。'),
+      error&&h('p',{role:'alert',className:'jv-error'},error),
+      notice&&h('p',{role:'status',className:'jv-notice'},notice),
+      snapshot&&h('p',{className:'jv-muted','data-snapshot-revision':String(snapshot.revision??'')},'案件：'+snapshot.caseTitle+' · 事实快照 r'+(snapshot.revision??'?')+' · '+claims.length+' 条待选'),
+      claims.length>0&&h('section',{'aria-label':'事实与争点选择'},
+        claims.map(c=>h('fieldset',{key:c.claimId,'data-claim-id':c.claimId},
+          h('legend',null,c.claimId+' · '+c.item),
+          h('label',{className:'jv-check'},h('input',{type:'checkbox',checked:!!selected[c.claimId],'aria-label':c.claimId+' 选入简表',onChange:e=>setSelected(prev=>({...prev,[c.claimId]:e.target.checked}))}),' 选入简表 '+c.fid+'（'+c.date+'）'),
+          h('label',{className:'jv-field'},'争点分组',h('input',{value:issues[c.claimId]||'','aria-label':c.claimId+' 争点分组',maxLength:80,onChange:e=>setIssues(prev=>({...prev,[c.claimId]:e.target.value}))})),
+          h('p',{className:'jv-muted'},'来源：'+(c.source||'（未挂来源）')+(c.medium==='image'?' · 读图转写（须对照原图）':'')+' · 正文：'+c.content.slice(0,60)))),
+        h('div',{className:'jv-actions'},
+          h('button',{type:'button',className:'jv-primary',disabled:busy,onClick:build},busy?'正在生成…':'生成简表'))),
+      buildResult&&h('section',{'aria-label':'简表构建结果','data-build-id':buildResult.buildId},
+        h('h2',null,'简表结果'),
+        h('p',{className:'jv-muted'},'页数 '+buildResult.pages+' · 行数 '+buildResult.rows.length+' · 遗漏 '+buildResult.omitted.length+' 项 · 来源限制：'+((buildResult.limitations||[]).join('；')||'无')),
+        h('p',{className:'jv-muted'},'遗漏清单：'+(buildResult.omitted.length?buildResult.omitted.map(o=>'序号'+o.no+'（'+o.item+'）未载：'+o.omitted).join(' / '):'无（正文为完整原文句）')),
+        buildResult.unverifiedImages&&buildResult.unverifiedImages.length>0&&h('p',{className:'jv-muted'},'未核图转录限制：'+buildResult.unverifiedImages.map(x=>'序号'+x.no+' '+x.item+'：'+x.limitation).join('；')),
+        h('p',{className:'jv-muted'},'来源索引：'+(buildResult.sources||[]).join('；')+' · 页脚：'+(buildResult.footer||'')),
+        h('div',{className:'jv-actions'},
+          h('button',{type:'button',className:'jv-primary',disabled:busy,onClick:()=>exportBrief(['svg','pdf','png','word'])},busy?'正在导出…':'导出'),
+          buildFiles.map(f=>h('button',{type:'button',key:f.filename,onClick:()=>download(f)},'下载 '+f.filename))),
+        preview&&h('div',{className:'jv-canvas'},h('img',{src:preview,alt:'呈报简表预览'})),
+        h('details',null,h('summary',null,'构建完整 JSON'),h('pre',{style:{overflow:'auto',maxHeight:260}},JSON.stringify({...buildResult,svg:undefined},null,2)))),
+      exportResult&&h('section',{'aria-label':'简表导出结果'},
+        h('h2',null,'导出结果'),
+        Object.entries(exportResult.formats||{}).map(([format,row])=>h('p',{key:format,'data-export-format':format,'data-export-status':row.status},
+          format+'：'+row.status+(row.code?'（'+row.code+'）':'')+(row.engine?' · '+row.engine:'')+(row.error?' · '+row.error:'')+
+          (row.files&&row.files.length?' · 文件 '+row.files.join('、'):''))),
+        h('p',{className:'jv-muted'},'字体替换清单：'+(fontSubs.length?fontSubs.map(f=>(f.original||'')+'→'+(f.actual||'')+(f.kind?'（'+f.kind+'）':'')).join('；'):'无（按原族可用）')),
+        (exportResult.notes||[]).map((note,i)=>h('p',{key:i,className:'jv-muted'},note)),
+        exportFiles.length>0&&h('div',{className:'jv-downloads'},exportFiles.map((f,i)=>h('button',{type:'button',key:f.filename||i,onClick:()=>download(f)},'下载 '+(f.filename||f.documentId)))),
+        h('details',null,h('summary',null,'导出完整 JSON'),h('pre',{style:{overflow:'auto',maxHeight:260}},JSON.stringify(exportResult,null,2)))))
   }
   function LegacyVizPage() {
     const [type, setType] = useState('timeline'), [title, setTitle] = useState(''), [items, setItems] = useState([emptyItem('e1')])

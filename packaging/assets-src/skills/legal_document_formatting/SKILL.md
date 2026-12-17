@@ -213,3 +213,26 @@ worker 会优先使用可用的 LibreOffice/soffice headless 转为 `.docx/.xlsx
 只有受信任执行器确认本地路径已遇到真实能力边界时才会返回 `fallback_available:true`，例如复杂 Track Changes/修订、宏、无法安全保持格式的跨-run替换，或 `.doc/.xls/.ppt` 本地转换确已失败。
 
 此时才调用 `request_office_fallback`。解锁后只补剩余小部分：禁止 `view html`，禁止反复 help，同类操作 batch，必要 validate 通过后立即结束。
+
+## PPTX 方法
+
+> P09-W05（A0945）：以下方法参照 cn-doc 的 pptx 指南要点改写为本机流程（该指南专有许可，未复制其原文）；当前由现 Office worker、open-kimi-ppt 与 OnlyOffice 承担读写与创建，不另装 markitdown/pptxgenjs 工具链。
+
+### 何时走哪条路
+
+- **新建演示文稿**：统一走 `open-kimi-ppt` 技能（PPT 设计/讲稿/导出 PPTX 与 PDF），不在 `document_skill_execute` 中新建 PPTX；受众、时长、核心主张、页数等问题写入该技能的方法配置。
+- **已有 PPTX 读取/简单替换**：`document_skill_execute` 的 `kind:"pptx"`、`operation:"inspect"` / `"replace"`；不改写母版/图表等复杂对象。
+- **应用内打开与编辑**：文书页 OnlyOffice slide 编辑器（同一 docs 二进制 CAS；保存前校验容器类型与 revision，不假称 Word native revision 同等能力）。
+- **图示素材**：法律图示优先用 viz 本地导图（SVG/PPTX）再插入或引用，不重复造第二套 PPTX 引擎。
+
+### 读取、页序与缩略图
+
+- 页序与缩略图按 `ppt/presentation.xml` 的 `sldIdLst` 和 `ppt/_rels/presentation.xml.rels` 的**关系顺序**输出，**不要按 slide1/slide10 文件名排序**（两位数页码排序会把第 10 页排到第 2 页前）。
+- 隐藏页（`show="0"`）在缩略图/清单里单独标明；演讲者备注按对应 slide 的 notesSlide 关联读取，不把备注当正文。
+- 模板版式、母版、图表与备注保持原对象，不重建；需要检查时逐页看真实渲染（文字遮挡、截断、越界、占位残留），不要只看生成返回值。
+
+### 修改与检查边界
+
+- 局部修改只改受影响页及其对应备注/讲稿，保持同版本保存并报告改动；不改无关页。
+- 没有发现问题时不人为改一处来「刷检查」；原文/引用保留来源，文字与渲染分别验证（视觉检查不等同于内容/引文正确）。
+- 不把「每页必须有图/粗体标题/至少修一次」当作硬门禁。

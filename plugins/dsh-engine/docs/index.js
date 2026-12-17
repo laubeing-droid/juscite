@@ -53,7 +53,8 @@ import { DatabaseSync } from 'node:sqlite'
 import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, openSync, closeSync, readFileSync, readSync, rmSync, statSync, writeFileSync, unlinkSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { dirname, join, resolve, sep } from 'node:path'
+import { basename, dirname, join, resolve, sep } from 'node:path'
+import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { deflateRawSync, inflateRawSync } from 'node:zlib'
 import { defineTool } from '@deepseek-ai/dsh-tools'
@@ -3407,6 +3408,10 @@ export function apply(ctx, config) {
     get adoptSummary() { return adoptSummary },
     get restoreSummary() { return restoreSummary },
     get listSummaries() { return summariesOf },
+  }, {
+    // P09-W05：brief_build/brief_export 工具共用下方同一 brief 实现（含 exec.signal 取消与超时）
+    build: (args, opts) => briefBuild(args ?? {}, { signal: opts?.signal, timeoutMs: opts?.timeoutMs }),
+    export: (args, opts) => briefExport(args ?? {}, { signal: opts?.signal, timeoutMs: opts?.timeoutMs }),
   })
   registerReviewTools(ctx, docs)
   const docxService = mountDocx(ctx, { db, docs, dbPath, apiRoute, json, extractDocxParagraphs, defineTool })
@@ -6463,6 +6468,313 @@ export function apply(ctx, config) {
     } finally {
       rmSync(directory, { recursive: true, force: true })
     }
+  })
+
+  // ── P09-W05（A0792/A0414/A0100）：呈报简表构建/导出/产物清单 ──
+  // 事实口径：只读 cases 已确认事实快照（facts/export），简表与 Word/Excel 共用同一份
+  // to_render 产出的渲染输入；不建第二事实库/第二存储，产物落 docs 同库 CAS 与工件目录。
+  const briefRepoRoot = () => {
+    for (let dir = dirname(fileURLToPath(import.meta.url)); dir && dir !== dirname(dir); dir = dirname(dir)) {
+      if (existsSync(join(dir, 'packaging', 'assets-src', 'office-fonts'))) return dir
+    }
+    return null
+  }
+  const briefDirOf = buildId => {
+    const id = str(buildId)
+    if (!/^[a-z0-9-]{8,64}$/i.test(id)) throw docsErrorNamed('无效的简表构建编号（buildId）', 400, 'brief_invalid_build')
+    return join(docs.exportRoot(), 'brief', id)
+  }
+  const briefReadJson = path => { try { return JSON.parse(readFileSync(path, 'utf8')) } catch { return null } }
+  const briefSignal = (signal, timeoutMs) => {
+    const ms = Number.isFinite(Number(timeoutMs)) && Number(timeoutMs) > 0 ? Math.min(Math.trunc(Number(timeoutMs)), 600_000) : 120_000
+    const timeout = AbortSignal.timeout(ms)
+    return { signal: signal ? AbortSignal.any([signal, timeout]) : timeout, timeoutMs: ms }
+  }
+  const briefAbortError = (callerSignal, kind) => callerSignal?.aborted
+    ? docsErrorNamed(`brief ${kind}已取消（exec.signal）：未落档`, 499, 'brief_cancelled')
+    : docsErrorNamed(`brief ${kind}超时（AbortSignal.timeout）：未完成且未落档`, 504, 'brief_timeout')
+  const briefScriptError = (stage, result, runSignal, callerSignal, kind) => {
+    if (callerSignal?.aborted) return briefAbortError(callerSignal, kind)
+    if (runSignal?.aborted || /timed out after/i.test(String(result?.error || ''))) return briefAbortError(null, kind)
+    return docsErrorNamed(`${stage} 未完成（exit ${result?.exitCode}${result?.error ? '，' + result.error : ''}）：${String(result?.stderr || '').slice(-200)}`, 502, 'brief_script_failed')
+  }
+  const briefBuild = async (body, options = {}) => {
+    const caseId = str(body.caseId)
+    if (caseId === '') throw docsErrorNamed('缺少 caseId', 400, 'brief_missing_case')
+    const { signal: runSignal, timeoutMs } = briefSignal(options.signal, options.timeoutMs)
+    if (options.signal?.aborted) throw briefAbortError(options.signal, '构建')
+    let factResult
+    try {
+      factResult = await businessRequest('/v1/dsh/plugin-api/api/juscite-cases/facts/export',
+        { caseId, ...(body.expectedRevision !== undefined && body.expectedRevision !== null ? { expectedRevision: body.expectedRevision } : {}) },
+        options.headers, runSignal)
+    } catch (error) {
+      if (options.signal?.aborted) throw briefAbortError(options.signal, '构建')
+      if (runSignal?.aborted) throw briefAbortError(null, '构建')
+      throw error
+    }
+    const raw = factResult?.casefile
+    if (!raw || !Array.isArray(raw.facts)) throw docsError('事实底稿快照不可用（cases facts/export）', 404)
+    const sel = body.selection && typeof body.selection === 'object' && !Array.isArray(body.selection) ? body.selection : {}
+    const selectedFids = Array.isArray(sel.fids) && sel.fids.length ? new Set(sel.fids.map(String)) : null
+    const facts = raw.facts.filter(f => !selectedFids || selectedFids.has(String(f.fid)))
+    if (!facts.length) throw docsErrorNamed('选定事实为空，无法生成简表', 400, 'brief_empty_selection')
+    const issueMap = new Map((raw.issues || []).filter(i => i && i.fid).map(i => [String(i.fid), String(i.issue || '')]))
+    if (Array.isArray(sel.issues)) for (const row of sel.issues) if (row && row.fid) issueMap.set(String(row.fid), String(row.issue || ''))
+    const issues = [...issueMap.entries()].filter(([fid, issue]) => issue && facts.some(f => String(f.fid) === fid)).map(([fid, issue]) => ({ fid, issue }))
+    const casefile = { ...raw, facts, issues }
+    if (str(body.title) !== '') casefile.case = { ...(raw.case || {}), title: str(body.title) }
+    const buildId = randomUUID()
+    const dir = join(docs.exportRoot(), 'brief', buildId)
+    mkdirSync(dir, { recursive: true })
+    try {
+      const casefilePath = join(dir, 'casefile.json')
+      const renderInputPath = join(dir, 'render-input.json')
+      writeFileSync(casefilePath, JSON.stringify(casefile), 'utf8')
+      const bridge = { cwd: dir, signal: runSignal, skillRoot: chronicleSkillRoot(), timeoutMs }
+      const toRender = await runChronicleScript('to_render.py', [casefilePath, renderInputPath], bridge)
+      if (toRender.error || toRender.exitCode !== 0 || !existsSync(renderInputPath)) throw briefScriptError('to_render', toRender, runSignal, options.signal, '构建')
+      const built = await runChronicleScript('build_brief.py', [renderInputPath, dir], bridge)
+      if (built.error || built.exitCode !== 0) throw briefScriptError('build_brief', built, runSignal, options.signal, '构建')
+      const manifest = briefReadJson(join(dir, '简表核对清单.json'))
+      const renderInput = briefReadJson(renderInputPath) || {}
+      const svgNames = Array.isArray(renderInput.rows) && Array.isArray(manifest?.files) ? manifest.files : []
+      if (!manifest || !svgNames.length || svgNames.some(name => !existsSync(join(dir, name)))) {
+        throw docsErrorNamed('build_brief 未产出完整简表（缺 SVG 或核对清单）', 502, 'brief_build_incomplete')
+      }
+      if (options.signal?.aborted || runSignal.aborted) throw briefAbortError(options.signal, '构建')
+      const rows = (renderInput.rows || []).map((r, i) => ({
+        no: i + 1, claimId: 'claim:' + String(r.fid ?? i + 1), fid: r.fid ?? null,
+        date: r.date ?? '', item: r.item ?? '', issue: r.issue ?? '', source: r.source ?? '',
+        note_parts: r.note_parts || [],
+      }))
+      const files = []
+      for (const name of svgNames) {
+        const created = docs.createDocument({
+          title: `${casefile.case?.title || caseId} · ${name}`, kind: '简表', case_id: caseId,
+          attachment_path: join(dir, name), artifact_role: 'deliverable',
+          source_of: `brief:${buildId}:svg`, deliverable_batch: `brief-${caseId}`,
+        })
+        files.push({ format: 'svg', filename: name, documentId: created.id, revision: created.revision })
+      }
+      const info = {
+        ok: true, status: 'built', buildId, caseId, snapshotRevision: factResult?.revision ?? null,
+        case: renderInput.case || casefile.case || {}, claims: rows, rows, pages: svgNames.length, files,
+        sources: manifest.sources || [], limitations: manifest.limitations || [],
+        omitted: manifest.omitted || [], unverifiedImages: manifest.unverified_image_transcriptions || [],
+        footer: manifest.footer || '',
+        note: '四列 A4 呈报简表（序号/日期/事项/主要内容）；遗漏清单与未核图转录限制随同次导出可观察。',
+      }
+      const svgContents = svgNames.map(name => ({ filename: name, contentBase64: readFileSync(join(dir, name)).toString('base64') }))
+      writeFileSync(join(dir, 'build.json'), JSON.stringify({ ...info, createdAt: new Date().toISOString() }), 'utf8')
+      return { ...info, svg: svgContents }
+    } catch (error) {
+      try { rmSync(dir, { recursive: true, force: true }) } catch { /* 清理幂等 */ }
+      if (options.signal?.aborted || runSignal?.aborted) throw briefAbortError(options.signal, '构建')
+      throw error
+    }
+  }
+  const briefCanvasPng = async (dir, svgNames) => {
+    const fonts = [], files = [], errors = []
+    let cn
+    try {
+      cn = createRequire(import.meta.url)('@napi-rs/canvas')
+    } catch (error) {
+      return { files, errors: [{ page: '*', error: '@napi-rs/canvas 不可用：' + error.message }], fonts }
+    }
+    const { createCanvas, loadImage, GlobalFonts } = cn
+    let zhFamily = GlobalFonts.has('SimSun') ? 'SimSun' : null
+    if (!zhFamily) {
+      const root = briefRepoRoot()
+      const noto = root && join(root, 'packaging', 'assets-src', 'office-fonts', 'NotoSerifSC-Regular.ttf')
+      if (noto && existsSync(noto)) {
+        try { GlobalFonts.registerFromPath(noto, 'JusciteSerif'); if (GlobalFonts.has('JusciteSerif')) zhFamily = 'JusciteSerif' } catch { /* 注册失败走缺字体错误 */ }
+      }
+    }
+    if (!zhFamily) return { files, errors: [{ page: '*', error: 'Canvas 光栅化缺可用中文字族' }], fonts }
+    const laFamily = GlobalFonts.has('Times New Roman') ? 'Times New Roman' : zhFamily
+    const tiFamily = zhFamily
+    fonts.push({ engine: 'canvas', kind: 'body', original: '宋体', actual: zhFamily, reason: 'Canvas 本机字族映射' })
+    if (laFamily !== 'Times New Roman') fonts.push({ engine: 'canvas', kind: 'latin', original: 'Times New Roman', actual: laFamily, reason: 'Canvas 缺 Times New Roman' })
+    fonts.push({ engine: 'canvas', kind: 'title', original: '方正小标宋简体', actual: tiFamily, reason: '本机未安装方正小标宋简体' })
+    for (const name of svgNames) {
+      try {
+        const source = readFileSync(join(dir, name), 'utf8')
+          .replace(/width="([\d.]+)mm"/, (_, mm) => `width="${Math.round(Number(mm) * 1240 / 210)}"`)
+          .replace(/height="([\d.]+)mm"/, (_, mm) => `height="${Math.round(Number(mm) * 1240 / 210)}"`)
+          .replace(/font-family="宋体"/g, `font-family="${zhFamily}"`)
+          .replace(/font-family="Times New Roman"/g, `font-family="${laFamily}"`)
+          .replace(/font-family="方正小标宋简体"/g, `font-family="${tiFamily}"`)
+        const image = await loadImage(Buffer.from(source))
+        const canvas = createCanvas(image.width, image.height)
+        canvas.getContext('2d').drawImage(image, 0, 0)
+        const bytes = canvas.toBuffer('image/png')
+        if (bytes.length < 8 || bytes.subarray(1, 4).toString() !== 'PNG') throw new Error('PNG 数据损坏')
+        const pngName = name.replace(/\.svg$/i, '.png')
+        writeFileSync(join(dir, pngName), bytes)
+        files.push({ filename: pngName, bytes: bytes.length })
+      } catch (error) { errors.push({ page: name, error: error instanceof Error ? error.message : String(error) }) }
+    }
+    return { files, errors, fonts }
+  }
+  const briefRegisterExportFiles = (dir, buildId, caseId, format, fileNames, extra = {}) => {
+    const out = []
+    for (const name of fileNames) {
+      if (!existsSync(join(dir, name))) continue
+      const created = docs.createDocument({
+        title: name, kind: '简表', case_id: caseId, attachment_path: join(dir, name),
+        artifact_role: 'deliverable', source_of: `brief:${buildId}:${format}`, deliverable_batch: `brief-${caseId}`,
+      })
+      out.push({ filename: name, format, documentId: created.id, revision: created.revision,
+        contentBase64: readFileSync(join(dir, name)).toString('base64'), ...extra })
+    }
+    return out
+  }
+  const briefExport = async (body, options = {}) => {
+    const buildId = str(body.buildId)
+    const { dir, meta } = (() => {
+      const d = briefDirOf(buildId)
+      const m = briefReadJson(join(d, 'build.json'))
+      if (!m) throw docsErrorNamed('简表构建不存在或已被清理（先调用 brief/build）', 404, 'brief_not_found')
+      return { dir: d, meta: m }
+    })()
+    const caseId = str(body.caseId) || str(meta.caseId)
+    if (str(body.caseId) && str(meta.caseId) && str(body.caseId) !== str(meta.caseId)) {
+      throw docsErrorNamed('buildId 不属于该案件（拒绝跨案导出）', 403, 'brief_case_mismatch')
+    }
+    const asked = Array.isArray(body.formats) && body.formats.length ? [...new Set(body.formats.map(String))] : ['svg', 'pdf', 'png']
+    const unknown = asked.filter(f => !['svg', 'pdf', 'png', 'word'].includes(f))
+    if (unknown.length) throw docsErrorNamed(`不支持的简表导出格式：${unknown.join('、')}`, 400, 'brief_bad_format')
+    const { signal: runSignal, timeoutMs } = briefSignal(options.signal, options.timeoutMs)
+    if (options.signal?.aborted) throw briefAbortError(options.signal, '导出')
+    const manifest = briefReadJson(join(dir, '简表核对清单.json')) || {}
+    const svgNames = Array.isArray(manifest.files) ? manifest.files.filter(n => existsSync(join(dir, n))) : []
+    const result = {
+      ok: true, buildId, caseId, status: 'ok', allRequestedOk: false, formats: {},
+      fonts: null, omitted: manifest.omitted || meta.omitted || [],
+      unverifiedImages: manifest.unverified_image_transcriptions || meta.unverifiedImages || [],
+      sources: manifest.sources || meta.sources || [], limitations: manifest.limitations || meta.limitations || [],
+      notes: [],
+    }
+    if (asked.includes('svg')) {
+      result.formats.svg = { status: svgNames.length ? 'ok' : 'unavailable', files: svgNames, note: 'SVG 为可编辑源，保留逻辑字族名栈' }
+    }
+    if (asked.includes('word')) {
+      try {
+        const renderInputPath = join(dir, 'render-input.json')
+        if (!existsSync(renderInputPath)) throw new Error('缺 render-input.json')
+        const rawDocx = join(dir, 'chronicle-raw.docx')
+        const finalDocx = join(dir, '案件大事记.docx')
+        const bridge = { cwd: dir, signal: runSignal, skillRoot: chronicleSkillRoot(), timeoutMs }
+        const built = await runChronicleScript('build_docx.js', [renderInputPath, rawDocx], bridge)
+        if (built.error || built.exitCode !== 0 || !existsSync(rawDocx)) throw briefScriptError('build_docx', built, runSignal, options.signal, '导出')
+        const post = await runChronicleScript('postprocess_docx.py', [rawDocx, finalDocx, str(body.fontSize ?? '23')], bridge)
+        if (post.error || post.exitCode !== 0 || !existsSync(finalDocx)) throw briefScriptError('postprocess_docx', post, runSignal, options.signal, '导出')
+        if (options.signal?.aborted || runSignal.aborted) throw briefAbortError(options.signal, '导出')
+        const bytes = readFileSync(finalDocx)
+        const registered = await docxService.import({
+          filename: safeExportName('', `案件大事记-${caseId}`, 'docx'),
+          contentBase64: bytes.toString('base64'), caseId, artifactRole: 'deliverable',
+          sourceOf: `brief:${buildId}:word`, deliverableBatch: `brief-${caseId}`,
+        })
+        result.formats.word = {
+          status: 'ok',
+          files: [{ filename: `案件大事记-${caseId}.docx`, format: 'word', documentId: registered.document.id, revision: registered.document.revision }],
+          note: '五列全文表 Word（非四列简表）；如需全文 PDF 可经现 Word→PDF 路径另导，样式与简表不同',
+        }
+      } catch (error) {
+        if (options.signal?.aborted || runSignal?.aborted) throw briefAbortError(options.signal, '导出')
+        if (error?.docsStatus === 499 || error?.docsStatus === 504) throw error
+        result.formats.word = { status: 'failed', code: error?.code || 'word_failed', error: error instanceof Error ? error.message : String(error) }
+      }
+    }
+    if (asked.includes('pdf') || asked.includes('png')) {
+      const want = asked.filter(f => f === 'pdf' || f === 'png')
+      const exportJson = join(dir, 'export-brief-result.json')
+      let exported = null
+      try {
+        if (svgNames.length) {
+          const bridge = { cwd: dir, signal: runSignal, skillRoot: chronicleSkillRoot(), timeoutMs }
+          const ex = await runChronicleScript('export_brief.py',
+            [`--formats=${want.join(',')}`, `--json=${exportJson}`, ...svgNames.map(n => join(dir, n)), dir], bridge)
+          if (ex.error && /timed out|已取消/.test(String(ex.error))) throw briefScriptError('export_brief', ex, runSignal, options.signal, '导出')
+          exported = briefReadJson(exportJson)
+          if (!exported) {
+            const message = `export_brief 未产出结果（exit ${ex.exitCode}${ex.error ? '，' + ex.error : ''}）：${String(ex.stderr || '').slice(-200)}`
+            exported = { formats: { pdf: { status: 'failed', code: 'export_script_failed', error: message }, png: { status: 'failed', code: 'export_script_failed', error: message } }, fonts: { status: 'unavailable', substitutions: [], error: message } }
+          }
+        } else {
+          exported = { formats: {}, fonts: { status: 'unavailable', substitutions: [] } }
+        }
+      } catch (error) {
+        if (options.signal?.aborted || runSignal?.aborted) throw briefAbortError(options.signal, '导出')
+        if (error?.docsStatus === 499 || error?.docsStatus === 504) throw error
+        exported = { formats: {}, fonts: { status: 'unavailable', substitutions: [] }, notes: [String(error?.message || error)] }
+      }
+      result.fonts = exported.fonts || { status: 'unknown', substitutions: [] }
+      if (Array.isArray(exported.notes)) result.notes.push(...exported.notes)
+      if (options.signal?.aborted || runSignal.aborted) throw briefAbortError(options.signal, '导出')
+      if (want.includes('pdf')) {
+        const status = exported.formats?.pdf || { status: 'failed', code: 'export_missing', error: 'export_brief 未返回 PDF 状态' }
+        const files = briefRegisterExportFiles(dir, buildId, caseId, 'pdf', status.files || [])
+        result.formats.pdf = { ...status, files: files.map(f => f.filename), documentIds: files }
+      }
+      if (want.includes('png')) {
+        let status = exported.formats?.png || { status: 'failed', code: 'export_missing', error: 'export_brief 未返回 PNG 状态' }
+        if (status.status !== 'ok' && svgNames.length) {
+          const canvas = await briefCanvasPng(dir, svgNames)
+          if (canvas.files.length) {
+            status = {
+              status: canvas.files.length === svgNames.length && !canvas.errors.length ? 'ok' : 'partial',
+              code: status.code || undefined, files: canvas.files.map(f => f.filename), errors: canvas.errors,
+              engine: 'canvas', fonts: canvas.fonts,
+              note: 'CairoSVG 不可用，PNG 经本机 Canvas（@napi-rs/canvas）真出；SVG 源不改',
+            }
+            result.fonts = { ...(result.fonts || {}), canvas: canvas.fonts }
+          } else if (status.status !== 'failed' || !status.error) {
+            status = { ...status, status: status.status === 'ok' ? 'ok' : 'failed', engine: 'none', error: status.error || canvas.errors[0]?.error || 'PNG 光栅化不可用', errors: canvas.errors }
+          }
+        } else if (status.status === 'ok') {
+          status = { ...status, engine: 'cairosvg' }
+        }
+        const files = briefRegisterExportFiles(dir, buildId, caseId, 'png', status.files || [])
+        result.formats.png = { ...status, files: files.map(f => f.filename), documentIds: files }
+      }
+    }
+    const requestedStatuses = asked.map(f => result.formats[f]?.status || 'failed')
+    result.status = requestedStatuses.every(s => s === 'ok') ? 'ok' : (requestedStatuses.some(s => s === 'ok' || s === 'partial') ? 'partial' : 'failed')
+    result.allRequestedOk = result.status === 'ok'
+    result.limits = {
+      brief: '带简表的是四列 A4 呈报件（不含备注列）；全文与备注见 Word 五列表/Excel 母表。',
+      word: 'Word 格式为五列全文表，不是四列简表；PDF（若缺 cairosvg）可由该 Word 经现 Word→PDF 另导，样式不同。',
+      png: result.formats.png?.engine === 'canvas' ? 'PNG 经 Canvas 真出（非 cairosvg）；字体替换见 fonts.canvas。' : undefined,
+    }
+    writeFileSync(join(dir, 'last-export.json'), JSON.stringify({ buildId, caseId, status: result.status, formats: Object.fromEntries(Object.entries(result.formats).map(([k, v]) => [k, { status: v.status, code: v.code || '' }])), fonts: result.fonts }, null, 1), 'utf8')
+    return result
+  }
+  apiRoute('/brief/build', ['POST'], async request => {
+    const body = (await request.json()) ?? {}
+    return json(await briefBuild(body, { signal: request.signal, headers: request.headers, timeoutMs: body.timeoutMs }))
+  })
+  apiRoute('/brief/export', ['POST'], async request => {
+    const body = (await request.json()) ?? {}
+    return json(await briefExport(body, { signal: request.signal, headers: request.headers, timeoutMs: body.timeoutMs }))
+  })
+  apiRoute('/brief/artifacts', ['GET', 'HEAD'], async request => {
+    const query = Object.fromEntries(new URL(request.url).searchParams)
+    const caseId = str(query.caseId)
+    const items = docs.listDocuments({ caseId, limit: 200 })
+      .filter(d => String(d.source_of || '').startsWith('brief:'))
+      .map(d => {
+        const [, buildId = '', format = ''] = String(d.source_of).split(':')
+        return { buildId, format, documentId: d.id, title: d.title, revision: d.revision,
+          created_at: d.created_at, artifact_role: d.artifact_role, source_of: d.source_of,
+          deliverable_batch: d.deliverable_batch, attachment: d.attachment_path ? basename(d.attachment_path) : '' }
+      })
+    const buildId = str(query.buildId)
+    let build = null
+    if (buildId !== '') { try { build = briefReadJson(join(briefDirOf(buildId), 'build.json')) } catch { build = null } }
+    return json({ ok: true, caseId, items, builds: [...new Set(items.map(i => i.buildId))], ...(buildId ? { build } : {}) })
   })
 
   // ── P07-W03（A1137）：编年史快照导出（cases/chronology.js 是状态/提案拥有者，

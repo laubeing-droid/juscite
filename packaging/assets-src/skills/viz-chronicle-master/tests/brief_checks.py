@@ -77,10 +77,19 @@ def run(ri):
        f"红只用在分组色块：应 {groups} 处，图上 {len(reds)} 处")
 
 
-    # 呈报件：主要内容取到完整句读为止，不出现省略号，也不带内部痕迹
+    # 呈报件：主要内容只取完整原文句，不出现省略号，也不带内部痕迹。
+    # P09-W05：删除旧 HARD_MAX 半截/逗号伪完整后，超过常规 MAX_CONTENT 行的必须是
+    # 完整原句（结尾停在句读或原文结束），不能是半句话。
+    def _whole_sentences(raw, brief):
+        raw_n = "".join(str(raw).split())
+        got = "".join("".join(brief).split()).rstrip("。")
+        if not raw_n.startswith(got):
+            return False
+        return len(got) == len(raw_n) or raw_n[len(got):len(got) + 1] in "。！？；"
     over = [r["item"][:8] for r in rows
-            if len(B.Row._brief(r.get("content", ""))) > B.HARD_MAX]
-    ck("T1", not over, f"主要内容不超过硬上限 {B.HARD_MAX} 行（超出 {over[:3]}）")
+            if len(B.Row._brief(r.get("content", ""))) > B.MAX_CONTENT
+            and not _whole_sentences(r.get("content", ""), B.Row._brief(r.get("content", "")))]
+    ck("T1", not over, f"超过常规 {B.MAX_CONTENT} 行的正文只允许完整原句续页，不半截（违规 {over[:3]}）")
 
     half = [r["item"][:8] for r in rows
             if "".join(B.Row._brief(r.get("content", ""))).strip()[-1:] not in "。！？"]

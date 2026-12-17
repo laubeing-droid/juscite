@@ -9,7 +9,7 @@ PDF 是主交付：A4 竖版天然对应纸张，法院电子提交系统收的�
 多字族栈，会静默回退到一个没有中文的字体，出来满屏豆腐块（时间轴大师踩过）。
 pypdf 有就把多页合成一个文件，没有就留分页，不作硬依赖。
 """
-import os, re, subprocess, sys
+import json, os, re, subprocess, sys
 
 CJK_CANDIDATES = ["Source Han Serif SC", "Noto Serif CJK SC", "Noto Serif CJK TC",
                   "Songti SC", "SimSun", "宋体", "Noto Sans CJK SC"]
@@ -86,51 +86,163 @@ def single_family(svg, zh, la, ti):
     return svg.replace('font-family="宋体"', f'font-family="{zh}"')
 
 
-def export(svgs, outdir, dpi=200):
-    """简表是管线末尾的一件，装不了 cairosvg 也不该把前面做好的 Word 与 Excel 拖垮：
-    SVG 已经出来了，这里只是换格式，缺依赖就跳过导出并说清楚怎么补。"""
+def font_substitutions(zh, la, ti):
+    """真实字体替换清单：原族 → 本机实际族；SVG 源不改（保留逻辑族名栈）。"""
+    out = []
+    if zh != "宋体":
+        out.append({"kind": "body", "original": "宋体", "actual": zh,
+                    "reason": "按本机可用中文字族挑选"})
+    if la != "Times New Roman":
+        out.append({"kind": "latin", "original": "Times New Roman", "actual": la,
+                    "reason": "本机未安装 Times New Roman，使用可用西文族"})
+    if ti != "方正小标宋简体":
+        out.append({"kind": "title", "original": "方正小标宋简体", "actual": ti,
+                    "reason": "本机未安装方正小标宋简体，标题以可用中文字族代替"})
+    return out
+
+
+def _fmt_status(files, errors, total):
+    if total and len(files) == total and not errors:
+        return "ok"
+    if files:
+        return "partial"
+    return "failed" if errors or total else "unavailable"
+
+
+def export(svgs, outdir, dpi=200, formats=None):
+    """简表导出：SVG 原样可用；PDF/PNG 走 cairosvg + 本机 cairo 本体。
+    逐格式真实状态隔离：缺 cairosvg/cairo → 只该格式 unavailable 并具名报出；
+    pick_font 失败或单页转换异常不中止其他页/其他格式；报告真实字体替换清单。"""
+    os.makedirs(outdir, exist_ok=True)
+    want = tuple(formats or ("pdf", "png"))
+    result = {
+        "status": "ok",
+        "formats": {"svg": {"status": "ok", "files": [os.path.basename(p) for p in svgs]}},
+        "fonts": {"status": "unknown", "substitutions": [], "svg_source_preserved": True},
+        "pdf": [], "png": [], "merged": None, "notes": [],
+    }
+    if not svgs:
+        for f in ("pdf", "png"):
+            if f in want:
+                result["formats"][f] = {"status": "unavailable", "code": "no_svg",
+                                        "error": "没有可导出的简表 SVG"}
+        result["status"] = "unavailable"
+        return result
     try:
         import cairosvg
-    except (ImportError, OSError):
-        # 缺 cairo 本体（Windows 上常见：pip 装了壳、没有 cairo-2.dll）时抛的是 OSError，
-        # 原来只捕 ImportError，于是直接崩掉，连前面做好的 Word 与 Excel 一起拖垮。
-        print("  导出跳过：本机没装 cairosvg，PDF 与 PNG 出不了。"
-              "SVG 已生成，可直接用或在装有 cairosvg 的机器上重出（pip install cairosvg）。")
-        return {"pdf": [], "png": [], "merged": None, "svg": list(svgs)}
-    zh, la, ti = pick_font()
-    pdfs, pngs = [], []
+    except (ImportError, OSError) as exc:
+        # 缺 cairo 本体（Windows 上常见：pip 装了壳、没有 cairo-2.dll）时抛的是 OSError。
+        msg = ("本机缺 cairosvg/cairo 依赖（%s）：SVG 可用；PNG 可经 Canvas 光栅化；"
+               "PDF 需装 cairosvg 与 cairo 本体" % exc.__class__.__name__)
+        for f in ("pdf", "png"):
+            if f in want:
+                result["formats"][f] = {"status": "unavailable", "code": "cairosvg_missing", "error": msg}
+        result["fonts"]["status"] = "unavailable"
+        result["fonts"]["error"] = msg
+        result["status"] = "partial"
+        print("  导出跳过：" + msg)
+        return result
+    try:
+        zh, la, ti = pick_font()
+    except Exception as exc:                      # pick_font 失败不拖垮 SVG/其他格式
+        msg = "字体挑选失败（%s）：%s" % (exc.__class__.__name__, exc)
+        for f in ("pdf", "png"):
+            if f in want:
+                result["formats"][f] = {"status": "unavailable", "code": "font_unavailable", "error": msg}
+        result["fonts"].update({"status": "unavailable", "error": msg})
+        result["status"] = "partial"
+        print("  导出跳过：" + msg)
+        return result
+    subs = font_substitutions(zh, la, ti)
+    result["fonts"] = {"status": "ok", "body": zh, "latin": la, "title": ti,
+                       "substitutions": subs, "svg_source_preserved": True}
+
+    pdfs, pngs, pdf_errors, png_errors = [], [], [], []
     for p in svgs:
-        s = single_family(open(p, encoding="utf-8-sig").read(), zh, la, ti)
         base = os.path.splitext(os.path.basename(p))[0]
-        pdf = os.path.join(outdir, base + ".pdf")
-        png = os.path.join(outdir, base + ".png")
-        cairosvg.svg2pdf(bytestring=s.encode(), write_to=pdf)
-        cairosvg.svg2png(bytestring=s.encode(), write_to=png, dpi=dpi,
-                         output_width=int(210 / 25.4 * dpi))
-        pdfs.append(pdf); pngs.append(png)
+        try:
+            s = single_family(open(p, encoding="utf-8-sig").read(), zh, la, ti)
+        except Exception as exc:
+            for f in ("pdf", "png"):
+                if f in want:
+                    (pdf_errors if f == "pdf" else png_errors).append(
+                        {"page": base, "error": "读取/换字体失败：%s: %s" % (exc.__class__.__name__, exc)})
+            continue
+        if "pdf" in want:
+            pdf = os.path.join(outdir, base + ".pdf")
+            try:
+                cairosvg.svg2pdf(bytestring=s.encode(), write_to=pdf)
+                if os.path.exists(pdf) and os.path.getsize(pdf) > 0:
+                    pdfs.append(pdf)
+                else:
+                    pdf_errors.append({"page": base, "error": "PDF 未写出或为空"})
+            except Exception as exc:                # 单页转换失败保其他页 partial
+                pdf_errors.append({"page": base, "error": "%s: %s" % (exc.__class__.__name__, exc)})
+        if "png" in want:
+            png = os.path.join(outdir, base + ".png")
+            try:
+                cairosvg.svg2png(bytestring=s.encode(), write_to=png, dpi=dpi,
+                                 output_width=int(210 / 25.4 * dpi))
+                if os.path.exists(png) and os.path.getsize(png) > 0:
+                    pngs.append(png)
+                else:
+                    png_errors.append({"page": base, "error": "PNG 未写出或为空"})
+            except Exception as exc:
+                png_errors.append({"page": base, "error": "%s: %s" % (exc.__class__.__name__, exc)})
 
     merged = None
-    if len(pdfs) > 1:
-        try:
-            from pypdf import PdfWriter
-            merged = os.path.join(outdir, "大事记简表.pdf")
-            w = PdfWriter()
-            for f in pdfs:
-                w.append(f)
-            w.write(merged); w.close()
-        except ImportError:
-            merged = None
+    if "pdf" in want:
+        if len(pdfs) > 1:
+            try:
+                from pypdf import PdfWriter
+                merged = os.path.join(outdir, "大事记简表.pdf")
+                w = PdfWriter()
+                for f in pdfs:
+                    w.append(f)
+                w.write(merged); w.close()
+            except ImportError:
+                result["notes"].append("未装 pypdf：多页 PDF 按页分开输出，不阻断")
+            except Exception as exc:
+                result["notes"].append("多页合并失败（%s）：按页分开输出" % exc.__class__.__name__)
+        elif len(pdfs) == 1:
+            # 单页不需要合并，不误报缺 pypdf
+            result["notes"].append("单页 PDF 无需合并（不依赖 pypdf）")
+
+    if "pdf" in want:
+        result["formats"]["pdf"] = {"status": _fmt_status(pdfs, pdf_errors, len(svgs)),
+                                    "files": [os.path.basename(x) for x in pdfs],
+                                    "errors": pdf_errors}
+        if pdf_errors and not pdfs:
+            result["formats"]["pdf"]["code"] = "cairo_render_failed"
+    if "png" in want:
+        result["formats"]["png"] = {"status": _fmt_status(pngs, png_errors, len(svgs)),
+                                    "files": [os.path.basename(x) for x in pngs],
+                                    "errors": png_errors}
+        if png_errors and not pngs:
+            result["formats"]["png"]["code"] = "cairo_render_failed"
+
+    result["pdf"] = pdfs
+    result["png"] = pngs
+    result["merged"] = merged
+    statuses = [result["formats"][f]["status"] for f in want if f in result["formats"]]
+    result["status"] = "ok" if all(x == "ok" for x in statuses) else ("partial" if any(x in ("ok", "partial") for x in statuses) else "failed")
 
     warn = ""
     if ti != "方正小标宋简体":
-        warn = (f"\n        注意：本机没装方正小标宋简体，标题已用 {ti} 代替。"
-                f"SVG 里写的仍是方正小标宋，在装有该字体的机器上打开或重出 PDF 即可。")
+        warn += "\n        注意：本机没装方正小标宋简体，标题已用 %s 代替。SVG 里写的仍是方正小标宋。" % ti
     if la != "Times New Roman":
-        warn += f"\n        注意：本机没装 Times New Roman，英文数字已用 {la}（metric 兼容）代替。"
-    print(f"  导出：正文 {zh}｜西文 {la}｜标题 {ti}｜PDF {len(pdfs)} 页"
-          + ("，已合并为 大事记简表.pdf" if merged else "（未装 pypdf，按页分开）")
-          + f"｜PNG {len(pngs)} 张 {dpi}dpi" + warn)
-    return {"pdf": pdfs, "png": pngs, "merged": merged}
+        warn += "\n        注意：本机没装 Times New Roman，英文数字已用 %s 代替。" % la
+    if zh != "宋体":
+        warn += "\n        注意：正文台面字体 %s 代替宋体。" % zh
+    print("  导出：正文 %s｜西文 %s｜标题 %s｜PDF %d/%d 页" % (zh, la, ti, len(pdfs), len(svgs))
+          + ("，已合并为 大事记简表.pdf" if merged else "")
+          + "｜PNG %d/%d 张 %ddpi" % (len(pngs), len(svgs), dpi)
+          + "｜字体替换 %d 项" % len(subs) + warn)
+    for note in result["notes"]:
+        print("        " + note)
+    for err in pdf_errors + png_errors:
+        print("        第 %s 页失败：%s" % (err["page"], err["error"]))
+    return result
 
 
 if __name__ == "__main__":
@@ -149,5 +261,15 @@ if __name__ == "__main__":
             _stream.reconfigure(encoding="utf-8")
         except Exception:
             pass
-    outdir = sys.argv[-1]
-    export(sys.argv[1:-1], outdir)
+    json_out, want_formats, rest = None, None, []
+    for a in sys.argv[1:]:
+        if a.startswith("--json="):
+            json_out = a[len("--json="):]
+        elif a.startswith("--formats="):
+            want_formats = [x for x in a[len("--formats="):].split(",") if x]
+        else:
+            rest.append(a)
+    outdir = rest[-1]
+    res = export(rest[:-1], outdir, formats=want_formats)
+    if json_out:
+        open(json_out, "w", encoding="utf-8").write(json.dumps(res, ensure_ascii=False, indent=1))

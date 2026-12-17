@@ -1515,7 +1515,7 @@ export async function documentSkillExecute(args, exec, pdfTools) {
 // ---------------------------------------------------------------------------
 
 /** 三工具挂载（docs apply 调用一次）。P02-W08 起 docSummaries 可选注入文档摘要宿主面。 */
-export function registerDocTools(ctx,pdfTools,docSummaries) {
+export function registerDocTools(ctx,pdfTools,docSummaries,briefFace) {
   // ── P02-W08 A0389：文书摘要三动作（候选生成/采纳/恢复；expectedSummaryRevision CAS）──
   // 候选内容来自 Pi 现 turn（模型把摘要文本作为 content 传入）；采纳/恢复按宿主面
   // 追加版本；摘要不替代原件或已核事实，无法支撑的法律推断须标待核。
@@ -1566,6 +1566,55 @@ export function registerDocTools(ctx,pdfTools,docSummaries) {
       }
     },
     presentCall: () => ({ card: 'generic', title: '文书摘要', kind: 'write' }),
+  }))
+  // ── P09-W05（A0792/A0414）：简表构建/导出两工具 ──
+  // 经 index.js 注入的 briefFace 共用同一实现：执行已落档 viz-chronicle Python 脚本
+  // （build_brief.py/export_brief.py），入参带 exec.signal 取消、AbortSignal.timeout
+  // 样式超时；返回完整 JSON（逐格式状态/字体替换/遗漏清单/未核图转录限制）。
+  const brief = briefFace ?? {}
+  const briefTimeout = args => {
+    const value = Number(args?.timeoutMs)
+    return Number.isFinite(value) && value > 0 ? Math.min(Math.max(Math.trunc(value), 1), 600_000) : 120_000
+  }
+  const briefFailure = (error, fallbackCode) => ({
+    output: { status: 'error', error: error instanceof Error ? error.message : String(error), code: error?.code || fallbackCode },
+    isError: true,
+  })
+  ctx.tools.register(defineTool({
+    name: 'brief_build',
+    description: '把选定事实与争点按现有 viz-chronicle 渲染输入生成 A4 四列呈报简表（SVG，分页/红仅争点组/页脚连号/来源索引），并落档到 docs 同库 CAS；返回完整 JSON：遗漏清单、未核图转录限制、来源索引、字号/页数、claimId。超时或取消具名报错且不落档。',
+    parameters: {
+      caseId: { type: 'string', required: true, description: '案件编号（读 cases 已确认事实快照 facts/export）。' },
+      selection: { type: 'object', additionalProperties: true, description: '可选选择：{ fids?: string[] 选定事实编号, issues?: [{fid, issue}] 争点分组 }；缺省取快照全部事实。' },
+      title: { type: 'string', description: '可选简表副标题覆盖（默认取事实底稿案名）。' },
+      timeoutMs: { type: 'integer', description: '构建超时毫秒（默认 120000，上限 600000）；超时具名报错且不落档。' },
+    },
+    policy: 'auto',
+    execute: async (args, exec) => {
+      if (typeof brief.build !== 'function') return { output: { status: 'error', error: '简表宿主面未接线（briefFace 缺失）', code: 'brief_unwired' }, isError: true }
+      try {
+        return { output: await brief.build(args ?? {}, { signal: exec?.signal, timeoutMs: briefTimeout(args) }) }
+      } catch (error) { return briefFailure(error, 'brief_build_failed') }
+    },
+    presentCall: () => ({ card: 'generic', title: '生成呈报简表', kind: 'write' }),
+  }))
+  ctx.tools.register(defineTool({
+    name: 'brief_export',
+    description: '导出已生成的呈报简表：逐格式真实状态（svg/pdf/png/word），font 替换清单、遗漏清单与未核图转录限制；缺 cairosvg 时 PDF 具名 failed/unavailable 而 SVG/Word 仍可用，PNG 走 Canvas 真出；Word 为五列全文表（非四列简表，可经现 Word→PDF 另出全文 PDF，样式不同）。',
+    parameters: {
+      caseId: { type: 'string', description: '案件编号（与 buildId 对应）。' },
+      buildId: { type: 'string', required: true, description: 'brief_build 返回的 buildId。' },
+      formats: { type: 'array', items: { type: 'string', enum: ['svg', 'pdf', 'png', 'word'] }, description: '请求格式，缺省 [svg,pdf,png]。' },
+      timeoutMs: { type: 'integer', description: '导出超时毫秒（默认 120000，上限 600000）；超时具名报错且不落档。' },
+    },
+    policy: 'auto',
+    execute: async (args, exec) => {
+      if (typeof brief.export !== 'function') return { output: { status: 'error', error: '简表宿主面未接线（briefFace 缺失）', code: 'brief_unwired' }, isError: true }
+      try {
+        return { output: await brief.export(args ?? {}, { signal: exec?.signal, timeoutMs: briefTimeout(args) }) }
+      } catch (error) { return briefFailure(error, 'brief_export_failed') }
+    },
+    presentCall: () => ({ card: 'generic', title: '导出呈报简表', kind: 'write' }),
   }))
   ctx.tools.register(defineTool({
     name:'pdf_compress', policy:'on-request',
