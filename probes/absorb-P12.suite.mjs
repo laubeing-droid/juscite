@@ -3401,3 +3401,84 @@ section('P12-W05', 'lawd 23 件发现/默认关闭、验真七场景、legal-res
     for (const [key, value] of savedCustomEnv) { if (value === undefined) delete process.env[key]; else process.env[key] = value }
   }
 })
+
+// ---------------------------------------------------------------------------
+// P12-W23 桌面输入富文本与实体提及＋插件/MCP 目录补卡：真跑 shell 侧 vitest
+// （RichMessageComposer 序列化往返/stable ids/IME 守卫/失败保草稿、@ 候选
+// 有无实体两态、FloatingComposer rich 面与斜杠技能菜单回归、三卡目录默认
+// 停用与 QCC 去重），再真跑壳 Vite 构建并核对产物无第二 React 副本；源面
+// 断言 Hermes 不兼容条目与「未配置凭据」提示。只用合成材料，不起 rig。
+// ---------------------------------------------------------------------------
+section('P12-W23', '桌面输入富文本与实体提及＋插件/MCP 目录补卡', async () => {
+  const { default: assert } = await import('node:assert/strict');
+  const { spawnSync } = await import('node:child_process');
+  const { readFileSync, existsSync, readdirSync, rmSync } = await import('node:fs');
+  const { join, dirname, resolve } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const shell = join(repo, 'shell-source');
+  const nodeExe = process.execPath;
+  const run = (args, cwd) => spawnSync(nodeExe, args, { cwd, encoding: 'utf8', windowsHide: true });
+
+  // ---- 预期 1-3 + A0722/K0290 斜杠回归：shell 侧 vitest 真跑（jsdom 真 Editor） ----
+  const testFiles = [
+    'src/renderer/src/components/chat/RichMessageComposer.test.ts',
+    'src/renderer/src/components/chat/FloatingComposer.test.ts',
+    'src/renderer/src/components/chat/composer-skill-selection.test.ts',
+    'src/renderer/src/lib/file-reference-validation.test.ts',
+    'src/renderer/src/lib/product-mcp-catalog.test.ts'
+  ];
+  const vitest = run([join(shell, 'node_modules', 'vitest', 'vitest.mjs'), 'run', '--reporter=verbose', ...testFiles], shell);
+  const vitestOut = `${vitest.stdout}\n${vitest.stderr}`;
+  assert.equal(vitest.status, 0, `shell vitest 全绿（61 用例）：${vitestOut.slice(-1200)}`);
+  // 预期 1：Markdown→编辑器→Markdown 往返 + stable ids + IME 不误提交 + 失败保草稿/成功清空。
+  assert.ok(vitestOut.includes('round-trips bold/italic/lists/links with mention stable ids') &&
+    vitestOut.includes('guards IME composition from submit and keeps draft on failure') &&
+    vitestOut.includes('clears only when host value is cleared'),
+    '往返/stable ids/IME 守卫/受控清空断言在真 Editor 上跑过');
+  // 预期 2 + A0722/K0290：斜杠技能菜单回归照旧（/ 归纳入口、近名筛选、稳定 skillId、未安装不假加载）。
+  assert.ok(vitestOut.includes('FloatingComposer.test.ts') && vitestOut.includes('composer-skill-selection.test.ts'),
+    '斜杠技能菜单回归套件真跑在案');
+  // 预期 3：@ 候选无实体只列文件、注入后六类按类目、跨库同标题上下文、无权实体不出候选。
+  assert.ok(vitestOut.includes('lists file-only candidates without entities and six-kind candidates when injected'),
+    '@ 实体候选两态断言真跑在案');
+
+  // ---- 预期 4：三张新卡默认停用零网络/真实 URL/认证提示/QCC 同 id 去重/2026 快照/Hermes 不兼容 ----
+  assert.ok(vitestOut.includes('product-mcp-catalog.test.ts'), '目录卡数据断言真跑在案');
+  const catalogSource = readFileSync(join(repo, 'shell-source/src/renderer/src/lib/product-mcp-catalog.ts'), 'utf8');
+  for (const token of [
+    'https://open.chineselaw.com/mcp',
+    'MCP_YUANDIAN_OPEN_PLATFORM_API_KEY',
+    'https://mcp.aixllaw.com/mcp',
+    'MCP_AIXLLAW_API_KEY',
+    'https://openagreements.org/api/mcp',
+    "enabled: false",
+    '额度/价格为 2026 快照，非实时承诺'
+  ]) assert.ok(catalogSource.includes(token), `三卡常量在案且默认停用：${token}`);
+  assert.ok(catalogSource.includes("existingEndpointId: 'qcc-company'") && catalogSource.includes("existingEndpointId: 'qcc-risk'"),
+    'QCC manifest 按真实 server id 去重（company/risk 不另建卡）');
+  const marketplaceSource = readFileSync(join(repo, 'shell-source/src/renderer/src/components/PluginMarketplaceView.tsx'), 'utf8');
+  assert.ok(marketplaceSource.includes('HERMES_PLUGIN_INCOMPATIBLE_NOTICE') &&
+    marketplaceSource.includes('!item.incompatibleNotice'),
+    'Hermes 条目只读展示不兼容且不渲染安装按钮');
+  const mcpSettingsSource = readFileSync(join(repo, 'shell-source/src/renderer/src/components/settings-section-mcp.tsx'), 'utf8');
+  assert.ok(mcpSettingsSource.includes('未配置凭据——启用后才会连接') &&
+    mcpSettingsSource.includes("from '../lib/product-mcp-catalog'"),
+    'MCP 设置面消费同一三卡常量并真实显示未配置凭据');
+
+  // ---- 预期 5：壳构建（现 Vite bundler）成功且产物无第二 React 副本 ----
+  const outAssets = join(shell, 'out', 'renderer', 'assets');
+  rmSync(join(shell, 'out'), { recursive: true, force: true });
+  const build = run([join(shell, 'node_modules', 'electron-vite', 'bin', 'electron-vite.js'), 'build'], shell);
+  assert.equal(build.status, 0, `壳 Vite 构建成功：${(build.stdout + build.stderr).slice(-800)}`);
+  assert.ok(existsSync(outAssets), '构建产物 assets 目录在案');
+  // React 核心运行时只注册一次（Symbol.for("react.element") 恰好 1 处 = 无第二
+  // React 副本）；既有 write/rich-text.ts 的 react-dom/server（#91 富文本复制）
+  // 是 server 渲染器入口、共享同一 react 核心，不计为第二副本。
+  const reactCoreChunks = readdirSync(outAssets)
+    .filter((file) => file.endsWith('.js'))
+    .filter((file) => readFileSync(join(outAssets, file), 'utf8').includes('Symbol.for("react.element")'));
+  assert.equal(reactCoreChunks.length, 1, `React 核心只出现在一个产物 chunk：${reactCoreChunks.join(', ')}`);
+  console.log('W23 富文本/实体提及/三卡目录/壳构建单 React 副本 通过');
+})

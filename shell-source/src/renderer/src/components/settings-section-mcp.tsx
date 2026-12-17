@@ -1,16 +1,28 @@
 import { useEffect, useState, type ReactElement } from 'react'
 import { buildPkulawMcpConfig, buildWkMcpConfig, buildQccMcpConfig, buildTycMcpConfig } from './PluginMarketplaceView'
+import { PRODUCT_MCP_CARDS, buildProductMcpServerConfig } from '../lib/product-mcp-catalog'
 import { SecretInput } from './settings-controls'
 
 type Server = Record<string, any>
 type Document = Record<string, any> & { servers: Record<string, Server> }
-const presets = [
+type Preset = { id: string; name: string; description: string; help: string; build: (token: string) => Record<string, unknown>; needsToken?: boolean }
+const presets: Preset[] = [
   { id: 'pkulaw', name: '北大法宝', description: '法规、案例与法条检索', help: 'https://mcp.pkulaw.com/docs', build: buildPkulawMcpConfig },
   { id: 'wk', name: '威科先行', description: '法规、案例与法律引用核对', help: 'https://mcp.wkinfo.com.cn/docs', build: buildWkMcpConfig },
   { id: 'qcc', name: '企查查', description: '企业、风险与司法信息', help: 'https://agent.qcc.com/guide', build: buildQccMcpConfig },
-  { id: 'tyc', name: '天眼查', description: '企业信息与风险查询', help: 'https://github.com/tyc-tech/tyc-cli', build: buildTycMcpConfig }
+  { id: 'tyc', name: '天眼查', description: '企业信息与风险查询', help: 'https://github.com/tyc-tech/tyc-cli', build: buildTycMcpConfig },
+  // P12-W23：元典/爱小律/OpenAgreements 三卡与插件目录共享同一常量模块（勿两处各写）。
+  // default disabled；未配置凭据时只显示提示，启用后才会真实连接。
+  ...PRODUCT_MCP_CARDS.map((card): Preset => ({
+    id: card.id,
+    name: card.name,
+    description: card.description,
+    help: card.source,
+    needsToken: card.needsToken,
+    build: (token: string) => buildProductMcpServerConfig(card, token)
+  }))
 ]
-const services: Record<string, string> = { 'pkulaw-law-keyword': '法规关键词', 'pkulaw-case-keyword': '案例关键词', 'pkulaw-law-search': '法规检索', 'pkulaw-case-semantic-search': '案例语义检索', 'pkulaw-law-item-keyword': '法条关键词', 'pkulaw-law-recognition': '法规识别', 'pkulaw-case-number-recognition': '案号识别', 'pkulaw-citation-validator': '引用核对', 'pkulaw-doc-link': '原文链接', 'wk-integrated': '综合服务', 'qcc-company': '企业信息', 'qcc-risk': '企业风险', 'qcc-legal-regulation': '法规', 'qcc-legal-case': '案例', 'qcc-tender': '招投标', 'tyc-mcp': '企业信息服务' }
+const services: Record<string, string> = { 'pkulaw-law-keyword': '法规关键词', 'pkulaw-case-keyword': '案例关键词', 'pkulaw-law-search': '法规检索', 'pkulaw-case-semantic-search': '案例语义检索', 'pkulaw-law-item-keyword': '法条关键词', 'pkulaw-law-recognition': '法规识别', 'pkulaw-case-number-recognition': '案号识别', 'pkulaw-citation-validator': '引用核对', 'pkulaw-doc-link': '原文链接', 'wk-integrated': '综合服务', 'qcc-company': '企业信息', 'qcc-risk': '企业风险', 'qcc-legal-regulation': '法规', 'qcc-legal-case': '案例', 'qcc-tender': '招投标', 'tyc-mcp': '企业信息服务', 'yuandian-open-platform': '元典开放平台', 'aixllaw': '爱小律', 'open-agreements': 'OpenAgreements 合同模板' }
 const button = 'rounded-md border border-ds-border bg-ds-card px-3 py-2 text-[13px] text-ds-ink hover:bg-ds-hover disabled:opacity-40'
 const input = 'w-full min-w-0 rounded-md border border-ds-border bg-ds-card px-3 py-2 text-[13px] text-ds-ink'
 const enabled = (server: Server): boolean => server.enabled !== false && server.disabled !== true
@@ -91,6 +103,7 @@ export function McpSettingsSection({ ctx }: { ctx: Record<string, any> }): React
     return <div data-mcp-connection={id} className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-[13px] text-ds-muted">{exists ? enabled(server) && document.enabled !== false ? '已启用' : '已停用' : '尚未添加，默认关闭'}{diagnostic?.status === 'connected' ? ` · ${diagnostic.toolCount ?? 0} 个工具` : ''}</span><label className="flex items-center gap-2 text-[13px]"><input type="checkbox" aria-label={'启用' + label} checked={exists && document.enabled !== false && enabled(server)} disabled={busy || ctx.mcpLoading || !!parseError} onChange={e => void act(() => update(id, server, e.target.checked ? 'on' : 'off', rawAuth))} />启用</label></div>
       <p className="break-all text-[12px] text-ds-muted">{server.url || '本机程序 · ' + String(server.command || '')}</p>
+      {needsTokenIds.has(id) && !auth(server) && tokens[id] === undefined && server.transport !== 'stdio' && <p className="text-[12px] text-ds-faint">未配置凭据——启用后才会连接。</p>}
       {server.transport !== 'stdio' && <label className="block text-[13px]">{rawAuth ? 'API Key' : builtinIds.has(id) ? 'Bearer Key' : 'Bearer Key（可选）'}<SecretInput value={tokens[id] ?? auth(server)} onChange={value => { setTokens(old => ({ ...old, [id]: value })); setNotice('') }} visible={visible[id] === true} onToggleVisibility={() => setVisible(old => ({ ...old, [id]: !old[id] }))} autoComplete="off" placeholder="粘贴此连接的 Token" showLabel={'显示' + label + '密钥'} hideLabel={'隐藏' + label + '密钥'} /></label>}
       <div className="flex flex-wrap gap-2"><button type="button" className={button} disabled={busy || ctx.mcpLoading || !!parseError} onClick={() => void act(() => update(id, server, 'save', rawAuth))}>保存{label}</button><button type="button" className={button} disabled={busy || ctx.mcpLoading || !!parseError} onClick={() => void act(() => update(id, server, 'test', rawAuth))}>启用并测试{label}</button>{exists && <button type="button" className={button} disabled={busy} onClick={() => setRemove(id)}>移除{label}</button>}</div>
       <div className="space-y-2 text-[12px] text-ds-muted" data-mcp-capability={id}>
@@ -111,6 +124,8 @@ export function McpSettingsSection({ ctx }: { ctx: Record<string, any> }): React
     </div>
   }
   const builtinIds = new Set(presets.flatMap(preset => Object.keys(preset.build('').servers as object)))
+  // P12-W23：api_key 必填的三卡（元典/爱小律）——未配 Key 时显示「未配置凭据」提示。
+  const needsTokenIds = new Set(presets.filter(preset => preset.needsToken === true).flatMap(preset => Object.keys(preset.build('').servers as object)))
   const addCustom = async (): Promise<void> => {
     const name = custom.name.trim(), url = custom.url.trim(); if (!name) throw new Error('请填写连接名称。')
     let parsed: URL; try { parsed = new URL(url) } catch { throw new Error('请填写有效的 MCP HTTP 地址。') }

@@ -60,6 +60,14 @@ import {
   type McpMarketplaceOverlay,
   type McpMarketplaceOverlayStatus
 } from './plugin-marketplace-runtime'
+// P12-W23 (A1047)：元典/爱小律/OpenAgreements 三卡与 Hermes 不兼容提示，与
+// settings-section-mcp 共享同一常量模块（勿两处各写）。
+import {
+  HERMES_PLUGIN_INCOMPATIBLE_NOTICE,
+  PRODUCT_MCP_CARDS,
+  PRODUCT_MCP_PRICING_NOTE,
+  buildProductMcpServerConfig
+} from '../lib/product-mcp-catalog'
 
 type PluginKind = 'mcp' | 'skill'
 type PluginFilter = 'all' | 'recommended' | 'installed'
@@ -99,6 +107,8 @@ type MarketplaceItem = {
   userInstalled?: boolean
   configurable?: boolean
   needsToken?: boolean
+  /** P12-W23：不兼容来源（Hermes desktop plugin.js 非 Cordis/DSH 包）——只读展示，无安装按钮。 */
+  incompatibleNotice?: string
   mcpConfig?: (workspaceRoot: string) => JsonRecord
   skillInstructions?: string
   skillRoot?: string
@@ -1424,6 +1434,33 @@ const RECOMMENDED_ITEMS: MarketplaceItem[] = [
     category: 'data',
     configurable: true
   },
+  // P12-W23 三张产品卡（agentor-ref product-mcps manifest 照抄）：
+  // default disabled 零网络，价格文案带「2026 快照」标注；QCC manifest
+  // （qcc-company/qcc-risk）按真实 server id 与上方 qcc 卡去重，不另建卡。
+  ...PRODUCT_MCP_CARDS.map((card) => ({
+    id: card.id,
+    kind: 'mcp' as const,
+    title: card.name,
+    description: `${card.description} · ${PRODUCT_MCP_PRICING_NOTE}`,
+    group: 'recommended' as const,
+    category: card.category,
+    configurable: true,
+    needsToken: card.needsToken,
+    sourceLabel: PRODUCT_MCP_PRICING_NOTE,
+    statusTone: 'default' as const,
+    mcpConfig: (token: string) => buildProductMcpServerConfig(card, token)
+  })),
+  // Hermes desktop plugin.js（@hermes/plugin-sdk）非 Cordis/DSH 包：只读展示
+  // 不兼容，不提供一键安装、不做安装器。
+  {
+    id: 'hermes-desktop-plugin-js',
+    kind: 'skill' as const,
+    title: 'Hermes desktop plugin.js（模板）',
+    description: HERMES_PLUGIN_INCOMPATIBLE_NOTICE,
+    group: 'recommended' as const,
+    category: 'coding' as const,
+    incompatibleNotice: HERMES_PLUGIN_INCOMPATIBLE_NOTICE
+  },
   {
     id: ANYSEARCH_ID,
     kind: 'mcp',
@@ -1517,6 +1554,8 @@ export function PluginMarketplaceView({
   const [wkApiKey, setWkApiKey] = useState('')
   const [qccApiKey, setQccApiKey] = useState('')
   const [tycApiKey, setTycApiKey] = useState('')
+  // P12-W23：三张产品卡（元典/爱小律/OpenAgreements）的凭据输入，按卡 id 存取。
+  const [productMcpTokens, setProductMcpTokens] = useState<Record<string, string>>({})
   const [anysearchApiKey, setAnysearchApiKey] = useState('')
   const [imaLoggedIn, setImaLoggedIn] = useState(false)
   const [imaConnectionStatus, setImaConnectionStatus] = useState<ImaConnectionStatus>('not_configured')
@@ -1941,7 +1980,21 @@ export function PluginMarketplaceView({
   }, [mcpConfigText])
 
   const addItem = async (item: MarketplaceItem): Promise<void> => {
+    // P12-W23：Hermes desktop plugin.js 非 Cordis/DSH 包——只读展示，无安装路径。
+    if (item.incompatibleNotice) {
+      setNotice({ tone: 'info', message: item.incompatibleNotice })
+      return
+    }
     if (item.configurable) {
+      const productMcpCard = PRODUCT_MCP_CARDS.find((card) => card.id === item.id)
+      if (productMcpCard) {
+        setProductMcpTokens((current) => ({
+          ...current,
+          [productMcpCard.id]: readTokenFromConfig(productMcpCard.transportUrl)
+        }))
+        setConfiguringItemId(item.id)
+        return
+      }
       if (item.id === PKULAW_MCP_GROUP_ID || item.id === WK_MCP_GROUP_ID) {
         setPrimaryLegalSource(readPrimaryLegalSourceFromConfig(mcpConfigText))
       }
@@ -2102,6 +2155,29 @@ export function PluginMarketplaceView({
       await upsertMcpConfig(TYC_MCP_GROUP_ID, buildTycMcpConfig(apiKey))
       setConfiguringItemId(null)
       setTycApiKey('')
+    } catch (e) {
+      setNotice({ tone: 'error', message: e instanceof Error ? e.message : String(e) })
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  // P12-W23：元典/爱小律/OpenAgreements 三卡统一保存（共享常量模块的同一 builder）。
+  // OpenAgreements 免密可直接保存；保存后默认停用，启用/测试在 MCP 设置面。
+  const addProductMcpCard = async (cardId: string): Promise<void> => {
+    const card = PRODUCT_MCP_CARDS.find((entry) => entry.id === cardId)
+    if (!card) return
+    const token = productMcpTokens[card.id]?.trim() ?? ''
+    if (card.needsToken && !token) {
+      setNotice({ tone: 'error', message: card.authPrompt ?? '请先配置凭据。' })
+      return
+    }
+    setBusyId(storageKey('mcp', card.id))
+    setNotice(null)
+    try {
+      await upsertMcpConfig(card.id, buildProductMcpServerConfig(card, token))
+      setConfiguringItemId(null)
+      setProductMcpTokens((current) => ({ ...current, [card.id]: '' }))
     } catch (e) {
       setNotice({ tone: 'error', message: e instanceof Error ? e.message : String(e) })
     } finally {
@@ -2385,6 +2461,24 @@ export function PluginMarketplaceView({
           <button disabled={imaLoggingIn||imaReloggingIn} onClick={()=>void changeIma('imaRefresh')}>手动核验授权</button>
           <button onClick={()=>void changeIma('imaLogout')}>注销并清除授权</button>
         </div></>
+      )
+    }
+    // P12-W23：元典/爱小律/OpenAgreements 三卡通用配置面板（同一常量模块数据）。
+    const productMcpCard = PRODUCT_MCP_CARDS.find((card) => card.id === item.id)
+    if (productMcpCard) {
+      return (
+        <ProductMcpConfigPanel
+          card={productMcpCard}
+          token={productMcpTokens[productMcpCard.id] ?? ''}
+          onTokenChange={(value) => setProductMcpTokens((current) => ({ ...current, [productMcpCard.id]: value }))}
+          onAdd={() => void addProductMcpCard(productMcpCard.id)}
+          onCancel={() => {
+            setConfiguringItemId(null)
+            setProductMcpTokens((current) => ({ ...current, [productMcpCard.id]: '' }))
+          }}
+          busy={busyId === storageKey('mcp', productMcpCard.id)}
+          t={t}
+        />
       )
     }
     return null
@@ -2949,7 +3043,7 @@ function PluginSection({
                   const needsConfiguration = installed && item.configurable && (item.needsToken || item.id === 'pkulaw' || item.id === 'yuandian' || item.id === IMA_KB_ID)
                   const busy = busyId === itemKey
                   const configuring = configuringItemId === item.id
-                  const previewable = item.kind === 'skill' && !!onPreview
+                  const previewable = item.kind === 'skill' && !!onPreview && !item.incompatibleNotice
                   const statusLabel = item.sourceLabel ??
                     (item.systemManaged ? t('pluginBuiltIn') : installed ? t('pluginAdded') : t('pluginRecommended'))
                   const statusTone = item.sourceLabel
@@ -2992,6 +3086,8 @@ function PluginSection({
                             <p className="mt-1 text-xs text-ds-muted">停用影响仅限本服务 · 工具 {item.toolCount ?? '未登记'} · 作业未登记</p>
                           )}
                         </div>
+                        {/* P12-W23：不兼容来源（Hermes desktop plugin.js）不渲染任何安装/配置按钮。 */}
+                        {!item.incompatibleNotice ? (
                         <button
                           type="button"
                           disabled={(installed && !needsConfiguration) || busy}
@@ -3027,6 +3123,7 @@ function PluginSection({
                             </>
                           )}
                         </button>
+                        ) : null}
                       </div>
                       {configuring && renderConfig ? (
                         <div className="mt-4 w-full border-t border-ds-border-muted pt-4">{renderConfig(item)}</div>
@@ -3586,6 +3683,85 @@ function QccConfigPanel({
           >
             {busy ? <Loader2 className="h-4 w-4 animate-spin" strokeWidth={2} /> : <Plus className="h-4 w-4" strokeWidth={2} />}
             {apiKey.trim() ? t('pluginMcpPkulawUpdate') : t('pluginMcpPkulawAdd')}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// P12-W23：三张产品 MCP 卡通用面板——元典/爱小律粘贴 API Key，OpenAgreements
+// 免密可直接保存；额度/价格文案带「2026 快照」标注，保存后默认停用。
+export function ProductMcpConfigPanel({
+  card,
+  token,
+  onTokenChange,
+  onAdd,
+  onCancel,
+  busy,
+  t
+}: {
+  card: import('../lib/product-mcp-catalog').ProductMcpCard
+  token: string
+  onTokenChange: (value: string) => void
+  onAdd: () => void
+  onCancel: () => void
+  busy: boolean
+  t: (key: string, values?: Record<string, unknown>) => string
+}): ReactElement {
+  const [showKey, setShowKey] = useState(false)
+  return (
+    <div className="rounded-2xl border border-ds-border bg-[color-mix(in_srgb,var(--ds-surface-card)_95%,transparent)] p-4 shadow-sm">
+      <div className="flex flex-col gap-3 md:flex-row md:items-start">
+        <div className="min-w-0 flex-1">
+          {card.authType === 'api_key' ? (
+            <>
+              <label className="block text-[12px] font-semibold text-ds-muted">{card.authPrompt}</label>
+              <div className="relative mt-1.5">
+                <input
+                  type={showKey ? 'text' : 'password'}
+                  value={token}
+                  onChange={(event) => onTokenChange(event.target.value)}
+                  placeholder={card.authEnvName ? `对应环境变量 ${card.authEnvName}（仅保存到本机凭据库）` : ''}
+                  autoComplete="off"
+                  className="w-full rounded-xl border border-ds-border bg-[color-mix(in_srgb,var(--ds-bg-main)_45%,transparent)] px-3 py-2 pr-20 text-[14px] text-ds-ink outline-none focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowKey((value) => !value)}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg px-2 py-1 text-[12px] font-medium text-ds-muted transition hover:bg-ds-hover hover:text-ds-ink"
+                >
+                  {showKey ? t('pluginMcpPkulawTokenHide') : t('pluginMcpPkulawTokenShow')}
+                </button>
+              </div>
+            </>
+          ) : (
+            <p className="text-[12px] leading-5 text-ds-muted">免账号、免密钥：保存后默认停用，启用即可连接。</p>
+          )}
+          <p className="mt-2 text-[12px] leading-5 text-ds-faint">
+            {card.description} · {PRODUCT_MCP_PRICING_NOTE} · 保存后默认停用，启用与实测在「设置 → 连接器」。
+          </p>
+          <a className="mt-1 inline-flex items-center gap-1 text-[12px] text-ds-muted underline" href={card.source} target="_blank" rel="noreferrer">
+            {card.source}
+          </a>
+        </div>
+        <div data-control-hover-root className="flex shrink-0 items-center gap-2 md:pt-5">
+          <button
+            type="button"
+            onClick={onCancel}
+            disabled={busy}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[13px] font-medium text-ds-ink shadow-sm transition hover:bg-ds-hover disabled:cursor-not-allowed disabled:opacity-55"
+          >
+            {t('pluginMcpPkulawCancel')}
+          </button>
+          <button
+            type="button"
+            onClick={onAdd}
+            disabled={busy || (card.needsToken && !token.trim())}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-ds-userbubble px-3 py-2 text-[13px] font-semibold text-ds-userbubbleFg shadow-sm transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-55"
+          >
+            {busy ? <Loader2 className="h-4 w-4 animate-spin" strokeWidth={2} /> : <Plus className="h-4 w-4" strokeWidth={2} />}
+            {token.trim() ? t('pluginMcpPkulawUpdate') : t('pluginMcpPkulawAdd')}
           </button>
         </div>
       </div>

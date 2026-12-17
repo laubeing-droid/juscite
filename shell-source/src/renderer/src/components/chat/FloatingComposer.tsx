@@ -52,9 +52,12 @@ import {
   relativeWorkspacePath,
   removeComposerFileMentionToken,
   replaceFileMentionInInput,
+  splitComposerMentionQuery,
   type ComposerFileMention,
-  type ComposerFileReference
+  type ComposerFileReference,
+  type ComposerMentionSource
 } from '../../lib/composer-file-references'
+import { RichMessageComposer } from './RichMessageComposer'
 import {
   COMPACT_COMMAND_ALIASES,
   getGoalPanelDraftObjective,
@@ -119,6 +122,10 @@ type Props = {
   attachmentUploadError?: string | null
   fileReferenceEnabled?: boolean
   fileReferences?: ComposerFileReference[]
+  /** P12-W23：富文本（Tiptap 粗斜/列表/链接 + @ 实体提及）输入面；默认 false 保持现 textarea 行为。 */
+  rich?: boolean
+  /** P12-W23：六类实体 @ 候选注入（A0912 有权读面输出 {kind,id,label,revision,context}）；未注入时纯文件候选。 */
+  suggestEntities?: (query: { category?: string; text: string }) => ComposerMentionSource[]
   webAccessAvailable?: boolean
   skillCommands?: Array<{
     id: string
@@ -598,6 +605,8 @@ export function FloatingComposer({
   attachmentUploadError = null,
   fileReferenceEnabled = false,
   fileReferences = [],
+  rich = false,
+  suggestEntities,
   skillCommands = [],
   selectedSkill = null,
   onSelectSkill,
@@ -942,9 +951,17 @@ export function FloatingComposer({
     ? null
     : highlightedSlashCommandId
   const activeFileMention = useMemo<ComposerFileMention | null>(() => {
-    if (!fileReferenceEnabled || slashQuery != null || !effectiveWorkspaceRoot) return null
+    // rich 模式 @ 候选由 Tiptap mention suggestion 接管（含实体），textarea 光标菜单不弹。
+    if (!fileReferenceEnabled || rich || slashQuery != null || !effectiveWorkspaceRoot) return null
     return getFileMentionAtCursor(input, composerCursor)
-  }, [composerCursor, effectiveWorkspaceRoot, fileReferenceEnabled, input, slashQuery])
+  }, [composerCursor, effectiveWorkspaceRoot, fileReferenceEnabled, input, rich, slashQuery])
+  // P12-W23：六类实体候选随输入刷新（suggestEntities 注入；未注入时为空 = 纯文件行为）。
+  const mentionEntities = useMemo<ComposerMentionSource[]>(() => {
+    if (!rich || !suggestEntities) return []
+    const query = getFileMentionAtCursor(input, input.length)?.query ?? ''
+    const { category, text } = splitComposerMentionQuery(query)
+    return suggestEntities({ category, text })
+  }, [input, rich, suggestEntities])
   const activeFileMentionKey = activeFileMention
     ? `${activeFileMention.start}:${activeFileMention.query}:${activeFileMention.quoted ? 'q' : 'p'}`
     : null
@@ -1384,6 +1401,42 @@ export function FloatingComposer({
     event.preventDefault()
     handlePrimaryAction()
   }
+
+  // P12-W23：富文本实例的快捷键守卫——Escape 清 slash 查询、IME 组合期（isComposing/
+  // 229）不误提交也不误清、Enter 发送走同一 handlePrimaryAction（同一 onSend 契约）。
+  // 文件提及菜单在 rich 模式由 Tiptap mention suggestion 接管，不在此处理；
+  // Ctrl/Cmd+Enter 与现 textarea 守卫一致不发送。
+  const handleRichComposerKeyDown = useCallback((event: KeyboardEvent): boolean => {
+    const composing = event.isComposing || event.keyCode === 229
+    if (!composing && slashQuery != null) {
+      if (event.key === 'ArrowDown' && filteredSlashCommands.length > 0) {
+        event.preventDefault()
+        setSelectedCommandIndex((current) => (current + 1) % filteredSlashCommands.length)
+        return true
+      }
+      if (event.key === 'ArrowUp' && filteredSlashCommands.length > 0) {
+        event.preventDefault()
+        setSelectedCommandIndex((current) =>
+          current === 0 ? filteredSlashCommands.length - 1 : current - 1
+        )
+        return true
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        setInput('')
+        return true
+      }
+    }
+    const sendByEnter =
+      event.key === 'Enter' && !event.shiftKey && !event.metaKey && !event.ctrlKey
+    if (sendByEnter && !composing) {
+      event.preventDefault()
+      handlePrimaryAction()
+      return true
+    }
+    return event.defaultPrevented
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filteredSlashCommands.length, handlePrimaryAction, setInput, slashQuery])
 
   const handleAttachmentInput = (event: ChangeEvent<HTMLInputElement>): void => {
     const files = Array.from(event.target.files ?? [])
@@ -1894,27 +1947,44 @@ export function FloatingComposer({
               </div>
             </div>
           ) : null}
-          <textarea
-            ref={draft.textareaRef}
-            rows={1}
-            className={`ds-no-drag block min-w-0 resize-none break-words bg-transparent px-1 py-0.5 text-[14.5px] leading-[1.45] text-ds-ink placeholder:text-ds-faint focus:outline-none [overflow-wrap:anywhere] ${
-              canCompose ? '' : 'opacity-80'
-            } ${compact ? 'text-[14px]' : 'min-h-[40px]'}`}
-            placeholder={placeholder}
-            value={input}
-            disabled={!canCompose}
-            onChange={(e) => {
-              setInput(e.target.value)
-              setComposerCursor(e.target.selectionStart ?? e.target.value.length)
-              setDismissedFileMentionKey(null)
-            }}
-            onSelect={(e) => syncComposerCursor(e.currentTarget)}
-            onFocus={draft.onFocus}
-            onBlur={draft.onBlur}
-            onCompositionStart={draft.onCompositionStart}
-            onCompositionEnd={draft.onCompositionEnd}
-            onKeyDown={handleComposerKeyDown}
-          />
+          {rich ? (
+            // P12-W23：富文本输入面（受控 Markdown）。提交走同一 handlePrimaryAction →
+            // onSend 链：失败时宿主不清 input，草稿与引用原样保留；成功才由受控
+            // value='' 清空编辑器。
+            <RichMessageComposer
+              value={input}
+              onChange={setInput}
+              onSubmit={() => handlePrimaryAction()}
+              disabled={!canCompose}
+              placeholder={placeholder}
+              files={fileReferenceEnabled ? fileReferences : []}
+              entities={mentionEntities}
+              onAddFileReference={onAddFileReference}
+              onKeyDown={handleRichComposerKeyDown}
+            />
+          ) : (
+            <textarea
+              ref={draft.textareaRef}
+              rows={1}
+              className={`ds-no-drag block min-w-0 resize-none break-words bg-transparent px-1 py-0.5 text-[14.5px] leading-[1.45] text-ds-ink placeholder:text-ds-faint focus:outline-none [overflow-wrap:anywhere] ${
+                canCompose ? '' : 'opacity-80'
+              } ${compact ? 'text-[14px]' : 'min-h-[40px]'}`}
+              placeholder={placeholder}
+              value={input}
+              disabled={!canCompose}
+              onChange={(e) => {
+                setInput(e.target.value)
+                setComposerCursor(e.target.selectionStart ?? e.target.value.length)
+                setDismissedFileMentionKey(null)
+              }}
+              onSelect={(e) => syncComposerCursor(e.currentTarget)}
+              onFocus={draft.onFocus}
+              onBlur={draft.onBlur}
+              onCompositionStart={draft.onCompositionStart}
+              onCompositionEnd={draft.onCompositionEnd}
+              onKeyDown={handleComposerKeyDown}
+            />
+          )}
           {quotedRefs.length > 0 ? (
             <div className="flex flex-col gap-1.5 px-1">
               {quotedRefs.map((ref, index) => (
