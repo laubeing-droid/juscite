@@ -179,9 +179,9 @@ try {
       ["items","status","batch-status","segments","split-confirm","merge","groups","batches","move","facts","links","cross-exam","units","hearing","suggest"]
         .every(op => casesRoutes.includes(API + '/evidence-workbench/' + op)),
     JSON.stringify(casesRoutes));
-  check('mount/no-tools-growth', '工具 271 个含工作台两个入口、P02-W51 模板工具两件、P06-W01 矩阵抽取两件与 P06-W02 审查矩阵两件，各自唯一',
-    externalNames.length === 271 && new Set(externalNames).size === 271 &&
-      ['evidence_workbench_read', 'evidence_workbench_write','pdf_compress','viz_check','evidence_get_page_index','material_convert','workspace_browser_open','workspace_browser_snapshot','workspace_browser_read','workspace_browser_act','workspace_image_read','workspace_image_list','workspace_image_generate','workspace_image_chroma_key','investigation_start','investigation_continue','investigation_cancel','investigation_source','review_memo_status','template_preview','template_confirm','matrix_extract_run','matrix_extract_status','matrix_review_create','matrix_review_read'].every(name => externalNames.includes(name)), `total=${externalNames.length}`);
+  check('mount/no-tools-growth', '工具 272 个含工作台两个入口、P02-W51 模板工具两件、P06-W01 矩阵抽取两件、P06-W02 审查矩阵两件与 P06-W52 电子表格 generate_excel 一件，各自唯一',
+    externalNames.length === 272 && new Set(externalNames).size === 272 &&
+      ['evidence_workbench_read', 'evidence_workbench_write','pdf_compress','viz_check','evidence_get_page_index','material_convert','workspace_browser_open','workspace_browser_snapshot','workspace_browser_read','workspace_browser_act','workspace_image_read','workspace_image_list','workspace_image_generate','workspace_image_chroma_key','investigation_start','investigation_continue','investigation_cancel','investigation_source','review_memo_status','template_preview','template_confirm','matrix_extract_run','matrix_extract_status','matrix_review_create','matrix_review_read','generate_excel'].every(name => externalNames.includes(name)), `total=${externalNames.length}`);
 } catch (err) {
   check('mount/pool', '真宿主装配抛错（具名不静默）', false, String(err?.stack ?? err).slice(0, 300));
 }

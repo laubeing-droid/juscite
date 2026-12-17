@@ -100,7 +100,14 @@ reference worker 会解析 Word 样式继承；不复制样板正文、案名、
 
 - `inspect`：只返回工作表数量、行列规模、合并单元格、冻结窗格和可选的小范围 preview，不把整本工作簿数据塞进上下文；
 - `from-json`：从结构化 JSON 一次生成 XLSX；
-- `replace`：在现有 `.xlsx/.xlsm` 中安全批量替换文本。
+- `replace`：在现有 `.xlsx/.xlsm` 中安全批量替换文本；
+- `mother-table`：大事记母表导出——`args:["--input","casefile.json","--output","母表.xlsx"]`，经 `viz-chronicle-master` 的 `to_render.py` → `build_xlsx.py` → `cache_formulas.py` 直写 OOXML 公式缓存值（不调用 LibreOffice）；失败或取消按 worker 状态返回且不产出成品。
+
+XLSX 处理三条关键要求：
+
+- **模板格式优先**：有母版/模板时保留其样式、列宽、字体与既有内容，只在对应单元格填值或做局部替换；不要另建新簿重建样式，也不覆盖原件（另存副本）。
+- **动态公式有价值但不强求全公式化**：保留 Excel 公式、可见假设与来源，新增/调整的统计列优先用可追溯公式；原始交易事实仍以原文/整数分为准，不能被公式或缓存值覆盖；历史底稿不强制把每笔金额都改成公式。
+- **读写红线**：不要用 `data_only=True` 打开后直接 `save()`——重存会永久丢失全部公式，只剩缓存值或空；读缓存用只读副本，保存公式必须保持 `data_only=False`。Windows 环境不要照搬 Linux 宏目录式重算（例如把宏装进用户全局目录），绝不修改用户全局 Standard 宏；任何重算子进程必须带 timeout，超时即停并返回具名失败，不把超时、无缓存或 `None` 当成功或 0。
 
 案件基本信息表、联系人表、案件进展表、证据目录等优先直接产出 XLSX，而不是让模型逐单元格操作 Office 工具。
 

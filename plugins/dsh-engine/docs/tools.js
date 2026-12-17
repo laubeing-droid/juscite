@@ -57,7 +57,7 @@ const OPERATIONS = {
   // P01-W12：pdf 白名单加 native-export（PDF/A-2b/tagged 本机 LibreOffice 真分支）。
   // P02-W07：refresh-toc（U0343 目录刷新副本，源 DOCX 不动；UNO 通道）。
   pdf: new Set(['merge-supplement','cert-crop','inspect','images-to-pdf','decrypt','form-inspect','form-fill','merge','split','rotate','preview','overlay','compress','from-docx', 'native-export', 'refresh-toc']),
-  xlsx: new Set(['inspect', 'from-json', 'replace']),
+  xlsx: new Set(['inspect', 'from-json', 'replace', 'mother-table']),
   pptx: new Set(['inspect', 'replace']),
   reference: new Set(['inspect', 'apply']),
   profile: new Set(['profiles', 'apply']),
@@ -891,6 +891,8 @@ function missingDocumentWorkerArgs(kind, operation, args) {
   if (kind === 'xlsx' && operation === 'inspect') required.push('--input')
   if (kind === 'xlsx' && operation === 'from-json') required.push('--spec', '--output')
   if (kind === 'xlsx' && operation === 'replace') required.push('--input', '--output', '--find', '--replace')
+  // P06-W52（A1156/A0793）：母表导出（casefile JSON → to_render → build_xlsx → cache_formulas）。
+  if (kind === 'xlsx' && operation === 'mother-table') required.push('--input', '--output')
   // P01-W12：native-export 与 from-docx 同样必须指明受控输入/输出路径。
   if (kind === 'pdf' && operation === 'native-export') required.push('--input', '--output')
   // P02-W07（U0343）：refresh-toc 同样指明受控输入/输出路径（输出=刷新后副本）。
@@ -1196,6 +1198,86 @@ export async function runChronicleScript(scriptName, args, { cwd, signal, skillR
   return runProcess(python.command, [...python.prefix, scriptPath, ...list], cwd, timeoutMs ?? WORKER_TIMEOUT_MS, { ...python.env, PYTHONUTF8: '1' }, signal)
 }
 
+/** P06-W52：定位含 viz-chronicle-master 的技能根（与 documentSkillRoot 同候选序）。 */
+export function findChronicleSkillRoot() {
+  const own = documentSkillRoot()
+  const roots = own ? [dirname(own), ...candidateSkillRoots()] : candidateSkillRoots()
+  for (const root of roots) {
+    if (root && existsSync(join(root, 'viz-chronicle-master', 'scripts', 'build_xlsx.py'))) return root
+  }
+  return undefined
+}
+
+/**
+ * P06-W52（A1156/A0793/A0946）：母表导出——casefile JSON 经 viz-chronicle-master
+ * 白名单脚本 to_render.py → build_xlsx.py → cache_formulas.py，直写 OOXML 缓存值，
+ * 不经 LibreOffice。子进程统一传 exec.signal（取消即 kill）；中间件落本次临时目录，
+ * 失败/取消不产出输出文件、不冒充成功；finally 清临时件。
+ */
+async function motherTableExecute(resolvedArgs, exec) {
+  const flag = (name) => { const index = resolvedArgs.indexOf(name); return index >= 0 ? resolvedArgs[index + 1] : undefined }
+  const inputPath = flag('--input')
+  const outputPath = flag('--output')
+  if (!inputPath || !outputPath) return errorOutcome('xlsx/mother-table requires args containing: --input, --output')
+  if (!outputPath.toLowerCase().endsWith('.xlsx')) return errorOutcome('xlsx/mother-table output must be a .xlsx file (--output)')
+  if (!existsSync(inputPath) || !statSync(inputPath).isFile()) return errorOutcome(`viz-chronicle casefile 不存在：${inputPath}`)
+  const chronicleRoot = findChronicleSkillRoot()
+  if (!chronicleRoot) return errorOutcome('viz-chronicle-master Skill 不可用')
+  const cancelled = () => ({ output: { status: 'error', kind: 'xlsx', operation: 'mother-table', stage: 'cancel', error: '文书处理已取消', office_fallback_allowed: false }, isError: true })
+  if (exec?.signal?.aborted) return cancelled()
+  const work = mkdtempSync(join(tmpdir(), '.juscite-mother-table-'))
+  const renderInput = join(work, 'render-input.json')
+  const staged = join(work, 'mother-table.xlsx')
+  const bridge = { cwd: work, signal: exec?.signal, skillRoot: chronicleRoot, timeoutMs: WORKER_TIMEOUT_MS }
+  const failure = (retryStage, result) => {
+    if (exec?.signal?.aborted) return cancelled()
+    const detail = String(result?.stderr || '').trim().slice(-800)
+    return {
+      output: {
+        status: 'error', kind: 'xlsx', operation: 'mother-table', stage: retryStage,
+        error: `${retryStage} 未完成（exit ${result?.exitCode}${result?.error ? '，' + result.error : ''}）${detail ? '：' + detail : ''}`,
+        office_fallback_allowed: false,
+      },
+      isError: true,
+    }
+  }
+  const invoke = async (script, args) => {
+    try {
+      return { result: await runChronicleScript(script, args, bridge) }
+    } catch (error) {
+      if (exec?.signal?.aborted) return { cancelled: true }
+      return { result: { stdout: '', stderr: '', exitCode: null, error: errorMessage(error) } }
+    }
+  }
+  try {
+    const toRenderRun = await invoke('to_render.py', [inputPath, renderInput])
+    if (toRenderRun.cancelled) return cancelled()
+    const toRender = toRenderRun.result
+    if (toRender.error || toRender.exitCode !== 0 || !existsSync(renderInput)) return failure('to_render', toRender)
+    const builtRun = await invoke('build_xlsx.py', [renderInput, staged])
+    if (builtRun.cancelled) return cancelled()
+    const built = builtRun.result
+    if (built.error || built.exitCode !== 0 || !existsSync(staged)) return failure('build_xlsx', built)
+    const cachedRun = await invoke('cache_formulas.py', [staged])
+    if (cachedRun.cancelled) return cancelled()
+    const cached = cachedRun.result
+    if (cached.error || cached.exitCode !== 0) return failure('cache_formulas', cached)
+    if (exec?.signal?.aborted) return cancelled()
+    mkdirSync(dirname(outputPath), { recursive: true })
+    writeFileSync(outputPath, readFileSync(staged))
+    return {
+      output: {
+        status: 'ok', kind: 'xlsx', operation: 'mother-table', skill: 'viz-chronicle-master',
+        input: inputPath, output: outputPath, bytes: statSync(outputPath).size,
+        stages: ['to_render.py', 'build_xlsx.py', 'cache_formulas.py'], libreoffice_used: false,
+      },
+      isError: false,
+    }
+  } finally {
+    rmSync(work, { recursive: true, force: true })
+  }
+}
+
 /** #127/#130: use the existing Office runtime for the plugin-owned OOXML worker. */
 export async function executeDocsReview(input, { signal, controlRoot } = {}) {
   if (signal?.aborted) throw new Error('文书处理已取消')
@@ -1396,6 +1478,11 @@ export async function documentSkillExecute(args, exec, pdfTools) {
   const missing = missingDocumentWorkerArgs(kind, operation, workerArgs)
   if (missing.length > 0) {
     return errorOutcome(`${kind}/${operation} requires args containing: ${missing.join(', ')}`)
+  }
+  // P06-W52：母表走 viz-chronicle-master 白名单桥（to_render→build_xlsx→cache_formulas），
+  // 不经 skill_runner/xlsx_worker；路径沿 workspace 解析，取消信号透传。
+  if (kind === 'xlsx' && operation === 'mother-table') {
+    return motherTableExecute(resolveWorkerPathArgs(workerArgs, workspace), exec)
   }
 
   const skillRoot = documentSkillRoot()
@@ -1631,14 +1718,14 @@ export function registerDocTools(ctx,pdfTools,docSummaries,briefFace) {
     name: 'document_skill_execute',
     description:
       'For drafting, use the existing legal document template selector before choosing template-fill or drafting from complete Markdown. ' +
-      "Create or edit Word/PDF/Excel files with Juscite's local document Skill instead of bash or Office MCP. Word uses docx/from-markdown: complete Markdown in content, outputPath=.docx. PDF from an existing Word file uses pdf/from-docx: args=[\"--input\",\"report.docx\",\"--output\",\"report.pdf\"] and is rendered only by Juscite's bundled runtime/fonts, never by user-installed LibreOffice, Office, WPS, Acrobat, Preview, or system fonts. PDF/A-2b or tagged PDF uses pdf/native-export: args=[\"--input\",\"report.docx\",\"--output\",\"report.pdf\",\"--pdfa\",\"--tagged\"] and runs the machine's own LibreOffice (named unsupported when LibreOffice is absent); it never silently substitutes the bundled renderer; add \"--refresh-toc\" to refresh a stale table of contents on a temporary copy before the conversion (the source DOCX is never written). pdf/refresh-toc: args=[\"--input\",\"report.docx\",\"--output\",\"report-refreshed.docx\"] rewrites document indexes on a copy over UNO and returns the refreshed DOCX (LibreOffice required, named unsupported otherwise). New PPT/PPTX creation is intentionally unsupported here and must use the unified open-kimi-ppt Skill. content must be complete final source; never pass cache-hygiene text, previews, ellipses, omitted/truncated markers, or placeholders. docx inspect can carry artifact-details in args (a boolean flag, omitted by default) to output the real artifact inventory — hyperlink display text with its actual relationship target, per-run font/style properties, and comment/revision/numbering locations — read-only, byte-preserving; unresolved style inheritance is reported raw/unknown. Valid pairs: docx=inspect|normalize|page|replace|from-markdown|template-fill; pdf=from-docx|native-export|refresh-toc or inspect|images-to-pdf|decrypt|form-inspect|form-fill|merge|split|rotate|preview|overlay|compress using args=['--request', JSON.stringify({files:[{name:'relative.pdf'}],options:{}})]. Never send passwords. Decrypt requires user authorization from PDF tools for this file and thread. Form changes use options.changes=[{field_id,page,widget,value}]; xlsx=inspect|from-json|replace; pptx=inspect|replace; reference=inspect|apply; profile=profiles|apply; legacy=convert. Do not probe with help/list or search for another PDF/PPT tool.",
+      "Create or edit Word/PDF/Excel files with Juscite's local document Skill instead of bash or Office MCP. Word uses docx/from-markdown: complete Markdown in content, outputPath=.docx. PDF from an existing Word file uses pdf/from-docx: args=[\"--input\",\"report.docx\",\"--output\",\"report.pdf\"] and is rendered only by Juscite's bundled runtime/fonts, never by user-installed LibreOffice, Office, WPS, Acrobat, Preview, or system fonts. PDF/A-2b or tagged PDF uses pdf/native-export: args=[\"--input\",\"report.docx\",\"--output\",\"report.pdf\",\"--pdfa\",\"--tagged\"] and runs the machine's own LibreOffice (named unsupported when LibreOffice is absent); it never silently substitutes the bundled renderer; add \"--refresh-toc\" to refresh a stale table of contents on a temporary copy before the conversion (the source DOCX is never written). pdf/refresh-toc: args=[\"--input\",\"report.docx\",\"--output\",\"report-refreshed.docx\"] rewrites document indexes on a copy over UNO and returns the refreshed DOCX (LibreOffice required, named unsupported otherwise). New PPT/PPTX creation is intentionally unsupported here and must use the unified open-kimi-ppt Skill. content must be complete final source; never pass cache-hygiene text, previews, ellipses, omitted/truncated markers, or placeholders. docx inspect can carry artifact-details in args (a boolean flag, omitted by default) to output the real artifact inventory — hyperlink display text with its actual relationship target, per-run font/style properties, and comment/revision/numbering locations — read-only, byte-preserving; unresolved style inheritance is reported raw/unknown. Valid pairs: docx=inspect|normalize|page|replace|from-markdown|template-fill; pdf=from-docx|native-export|refresh-toc or inspect|images-to-pdf|decrypt|form-inspect|form-fill|merge|split|rotate|preview|overlay|compress using args=['--request', JSON.stringify({files:[{name:'relative.pdf'}],options:{}})]. Never send passwords. Decrypt requires user authorization from PDF tools for this file and thread. Form changes use options.changes=[{field_id,page,widget,value}]; xlsx=inspect|from-json|replace|mother-table; mother-table (viz-chronicle-master 大事记母表: args=[\"--input\",\"casefile.json\",\"--output\",\"母表.xlsx\"], ROW()-HR display-number cache written directly into OOXML without LibreOffice); pptx=inspect|replace; reference=inspect|apply; profile=profiles|apply; legacy=convert. Do not probe with help/list or search for another PDF/PPT tool.",
     parameters: {
       kind: { type: 'string', required: true, description: 'Worker family.', enum: ['docx', 'pdf', 'xlsx', 'pptx', 'reference', 'profile', 'legacy'] },
       operation: {
         type: 'string',
         required: true,
         description: 'Operation must match kind. For new Word documents use docx/from-markdown; legacy/convert is only for old .doc/.xls/.ppt files.',
-        enum: ['merge-supplement','cert-crop','images-to-pdf','decrypt','form-inspect','form-fill','merge','split','rotate','preview','overlay','compress','inspect', 'normalize', 'page', 'replace', 'from-markdown', 'from-docx', 'native-export', 'refresh-toc', 'template-fill', 'from-json', 'apply', 'profiles', 'convert'],
+        enum: ['merge-supplement','cert-crop','images-to-pdf','decrypt','form-inspect','form-fill','merge','split','rotate','preview','overlay','compress','inspect', 'normalize', 'page', 'replace', 'from-markdown', 'from-docx', 'native-export', 'refresh-toc', 'template-fill', 'from-json', 'apply', 'profiles', 'convert', 'mother-table'],
       },
       content: { type: 'string', description: 'Complete final inline Markdown for docx/from-markdown. Never use a preview, ellipsis, cache-hygiene/history marker, omitted/truncated note, or placeholder.' },
       outputPath: { type: 'string', description: 'Destination .docx path for inline document creation. Relative paths resolve inside the thread workspace.' },

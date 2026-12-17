@@ -1,7 +1,7 @@
 # assets-src 正本哈希基线（issue #6 批1-01 资产正本化；sha256sum 格式，仓库根 `sha256sum -c` 可验）
 # 正本=packaging/assets-src（git 管辖）；排除 __pycache__/.pyc；单文件上限 50MB（>52428800B 拒收）
 # 公共脱敏运行依赖=vendor/anonymizer-runtime（离线stage缓存；来源与版本见packaging/anonymizer-runtime-lock.json，保留各原许可）；NER/OCR私有模型不入册不随包
-# 12308 files, 1016017618 bytes
+# 12308 files, 1016021773 bytes
 51510a6e63c59a35d8a47fbaebdfb01bcc39c4ec7c8fc914f8839e9f2428c838  packaging/assets-src/anonymizer-runtime/dsh-bundle/SOURCE.md
 7992a39d6cde5e050eb78461a8bf9ad986175a94826e835c110b3967290bd249  packaging/assets-src/anonymizer-runtime/dsh-bundle/client/client.js
 6128720f70e860f58550266318ba9ce5f46b282de6fe9adaa78b78cd0592857c  packaging/assets-src/anonymizer-runtime/dsh-bundle/cordis.patch.yml
@@ -10790,7 +10790,7 @@ b0ee15d366c16bb5d2796bae9b5b14971b0114626c86d1d30a43116c6b4e186a  packaging/asse
 f2d440fd409c6a0202bbffa11651919a63552218d613827f665f60f721402ebd  packaging/assets-src/skills/legal_article_retrieval/skill.json
 6564011dabd9361e325b14d0b87dccb586abe670e5180c79fb4cc769aef9894e  packaging/assets-src/skills/legal_concept_comprehension/SKILL.md
 9647cdab2a1fca653449ce00a925cb42935b5a7261530f4cdcf080b829d0091e  packaging/assets-src/skills/legal_concept_comprehension/skill.json
-94e13dbfc9d672a754350675b54d3407251db569224722ae0f2cb3dd9cb80f47  packaging/assets-src/skills/legal_document_formatting/SKILL.md
+8cf034468766d2c3ca0cb8feebbb32b9a18646ab44807e5ea46e4143eb5c8c04  packaging/assets-src/skills/legal_document_formatting/SKILL.md
 409527ccc7c681637486f609dc582f07a744bc3544ea825c398024c26092d132  packaging/assets-src/skills/legal_document_formatting/SOURCE.md
 3f27aa6f33892cb051931d61dbfa27bd72f6b31148c37a7f65f7897bff8b1eac  packaging/assets-src/skills/legal_document_formatting/agents/openai.yaml
 221c3fc0d0e76c6a3d77b38021cfc2e39b35060add3f31cdc4c77f36edc23cb8  packaging/assets-src/skills/legal_document_formatting/references/academic-writing.md
@@ -11127,7 +11127,7 @@ ae0ab539f58f4e7fc93a47dafd8087a4f950b6d34bc6c61b19defacb4ea171f4  packaging/asse
 8486a10c4393cee1c25392769ddd3b2d6c242d6ec7928e1414efff7dfb2f07ef  packaging/assets-src/skills/viz-chronicle-master/LICENSE.txt
 494e4a38b8b8b45ca5ae25d9ff6a50f9bc53f99a2dbca1c112938e388a44a30e  packaging/assets-src/skills/viz-chronicle-master/README.md
 1d6cc6d4181ae5b84e0b2fe403bc68deabc2b466461c900f1dc610f6f2592562  packaging/assets-src/skills/viz-chronicle-master/SKILL.md
-90a3e0767dd449b1a56719c8209ea137b40dddc534c6ceda766d3cc2e2ad487b  packaging/assets-src/skills/viz-chronicle-master/SOURCE.md
+3422829aa2525cf7a5d7150f42b0162f723136d3d20c2d3c08488495741bbdef  packaging/assets-src/skills/viz-chronicle-master/SOURCE.md
 c7c20b210baf1419e6f71d2e774f43c64e78f2099fd7235ee2a7f19b7e8cc7c5  packaging/assets-src/skills/viz-chronicle-master/docs/adr/0001-no-interaction.md
 9f4adaac17b77d4c3478e116edf0c32ce5ee16003f345dede56925ec7887e4c0  packaging/assets-src/skills/viz-chronicle-master/docs/adr/0002-model-makes-no-judgement.md
 4217700c6a9b12be016592fa4f77a9d4767f8ea70275ee69ed8bc2b81a118065  packaging/assets-src/skills/viz-chronicle-master/docs/adr/0003-evidence-status-mechanical.md
@@ -11145,8 +11145,8 @@ c702235777af378339bcf4f8056c8924d9d66bbac44d9be7d81b3d03fa643423  packaging/asse
 ae6e9ae8fbf567d8e2d10217adacb77fed5f69facd3d7bd209d5fdcec17f39f5  packaging/assets-src/skills/viz-chronicle-master/scripts/_cli_errors.py
 496e0f49e9000830a55a1752e70d8d2610ee659d1182e6e3d7e962ba1ac2ed6d  packaging/assets-src/skills/viz-chronicle-master/scripts/build_brief.py
 a9f02caf10e1f8f1036a93784f0420595bcb124bfff53f0211836f60a38df9c1  packaging/assets-src/skills/viz-chronicle-master/scripts/build_docx.js
-3c0c38fd4061c661f36f4194b61a5f0dafeba8696f40e64d682ddb582c22fcaf  packaging/assets-src/skills/viz-chronicle-master/scripts/build_xlsx.py
-25d6b47e84fb880ed00634a0fb9f9bf3ecefafa77e879956ab69a9ffb8731c76  packaging/assets-src/skills/viz-chronicle-master/scripts/cache_formulas.py
+663086628385e391bba8eb23a8056458c83c16485202d95f55d1167cd25b02bc  packaging/assets-src/skills/viz-chronicle-master/scripts/build_xlsx.py
+5b4754e1092c27b2341597e0330bd35a771d9ae5f2a09408776f375c2104e16e  packaging/assets-src/skills/viz-chronicle-master/scripts/cache_formulas.py
 2367d4b95e97b97f2b3c002771cd3b5e49a64f29cb40c36446453a2a36f93043  packaging/assets-src/skills/viz-chronicle-master/scripts/check_facts.py
 4be91a6c22916a365a9158da39cb5073ebe64af25827e77ff9d266d2941787be  packaging/assets-src/skills/viz-chronicle-master/scripts/check_schema.py
 259a1d64e0d15e17799b3af16a99478b78e2fa2e2cd361a121e84ec95949f1ff  packaging/assets-src/skills/viz-chronicle-master/scripts/export_brief.py
@@ -11154,7 +11154,7 @@ a7d550567a4d93bb8d0b1f2669b2f015df747e7480106018449c919ea540e3c4  packaging/asse
 93fee27232b9e0508752d12251ffbd713746ddd326f3cce8c75318cdc9430030  packaging/assets-src/skills/viz-chronicle-master/scripts/pipeline.py
 1135e72f8f1d99394f5d1a3f4fbb3d5a5e86f5f7543e38705ad94646b6c6f014  packaging/assets-src/skills/viz-chronicle-master/scripts/postprocess_docx.py
 111952af7874e0f2b793850a7a4f03e588c696f6f504db7047c73772e567490b  packaging/assets-src/skills/viz-chronicle-master/scripts/read_doc.py
-9b647166eb1109c42b8c19f3ba1b0204c7fcdbb87c58bd820c0be4c17e79bf75  packaging/assets-src/skills/viz-chronicle-master/scripts/to_render.py
+efc8556bf6b3a12118899c61627ecb43cdb24319b11c1f5daaaa65466d3e2a02  packaging/assets-src/skills/viz-chronicle-master/scripts/to_render.py
 870bafddbd58cff068696925eb1d5dfbf15933a672f689eba76cf4165ad6e693  packaging/assets-src/skills/viz-chronicle-master/tests/break_tests.py
 e7a6e4b73b1141bca3a1958627564c23138e791d9431ddf6741e1d30c7b1de0b  packaging/assets-src/skills/viz-chronicle-master/tests/brief_checks.py
 323da225d2d7f55a142be46ad7731652b109d5ff3ea01b7d50d7c5c50b268945  packaging/assets-src/skills/viz-chronicle-master/tests/casefile.json

@@ -104,7 +104,12 @@ for i,r in enumerate(D["rows"],start=HR+1):
           "是" if r.get("new_evidence") else "", r["evidence_status"], ""]
     for j,v in enumerate(vals,1):
         c=ws.cell(row=i,column=j)
-        c.value = v if (j==1 or not isinstance(v,str)) else rich(v)
+        if j==1:
+            c.value = v                        # 显示序号列是唯一真公式（ROW()-HR）
+        else:
+            c.value = rich(v) if isinstance(v,str) else v
+            if isinstance(v,str) and v.startswith("="):
+                c.data_type = "s"              # 原文=起首按字面文本，不执行公式（A1156）
         c.font=Font(name=font_for(v) if isinstance(v,str) else LATIN, size=10.5)
         c.alignment=Alignment(vertical="top",wrap_text=True,
                               horizontal="center" if j in (1,2,7,10,11,12) else "left")
@@ -115,9 +120,17 @@ for i,r in enumerate(D["rows"],start=HR+1):
 n=len(D["rows"])+HR
 ws.auto_filter.ref=f"A{HR}:{LAST}{n}"
 
+def arithmetic_text(t):
+    """算术备注逐字段保文本（schema 为 {where,check,result} 对象）；不把 dict 直接字符串化。"""
+    if isinstance(t, dict):
+        parts=[str(t.get(k)).strip() for k in ("where","check","result") if t.get(k) not in (None,"") and str(t.get(k)).strip()]
+        if parts: return "；".join(parts)
+        return "；".join(f"{k}：{v}" for k,v in t.items() if str(v).strip())
+    return str(t)
+
 an=D.get("arithmetic_notes") or []
 for k,t in enumerate(an):
-    c=ws.cell(row=n+1+k, column=1, value=rich(f"算术备注{k+1}：{t}"))
+    c=ws.cell(row=n+1+k, column=1, value=rich(f"算术备注{k+1}：{arithmetic_text(t)}"))
     c.font=Font(name=EA,size=10.5,color=MUTED)
     c.alignment=Alignment(vertical="top",wrap_text=True)
     ws.merge_cells(start_row=n+1+k,start_column=1,end_row=n+1+k,end_column=len(COLS))
@@ -129,4 +142,4 @@ lg=ws.cell(row=n+2,column=1,value=rich("填写说明：序号至来源各列由�
 lg.font=Font(name=EA,size=10.5,color=MUTED); lg.alignment=Alignment(vertical="top")
 ws.merge_cells(start_row=n+2,start_column=1,end_row=n+2,end_column=len(COLS))
 
-wb.save(OUT); print(f"  Excel 母表：{OUT}（{n-1} 行）")
+wb.save(OUT); print(f"  Excel 母表：{OUT}（{len(D['rows'])} 行）")

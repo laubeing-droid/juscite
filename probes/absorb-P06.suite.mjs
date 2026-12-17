@@ -3890,3 +3890,600 @@ section('P06-W02', '表格审查矩阵基座：审查 CRUD、稳定行源与列�
     }
   }
 });
+
+// ---------------------------------------------------------------------------
+// P06-W52 电子表格生成与诉讼母表导出（A0998/A1156/A0793/A0946）
+// 合成材料：多表电子表格（含重名 sheet/=起首/前导零/XML特殊字符/空白）；
+// 合成时间线 casefile JSON（12 列字段、3 条 ROW()-HR 显示序号行、一条已有解释、
+// 算术备注对象、=SUM 起首原文）；cases 底稿快照（来源锚+FID 稳定+争点回填）。
+// ---------------------------------------------------------------------------
+section('P06-W52', '电子表格生成与诉讼母表导出', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { readFileSync, writeFileSync, existsSync, mkdtempSync, rmSync, readdirSync, mkdirSync } = await import('node:fs');
+  const { join, dirname, resolve } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const { createRequire } = await import('node:module');
+  const { spawnSync } = await import('node:child_process');
+  const { tmpdir } = await import('node:os');
+  const { createHash } = await import('node:crypto');
+  const { setTimeout: delay } = await import('node:timers/promises');
+
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const xlsx = await import('../plugins/dsh-engine/docs/xlsx.mjs');
+  const { documentSkillExecute, runChronicleScript } = await import('../plugins/dsh-engine/docs/tools.js');
+  const JSZip = createRequire(join(repo, 'shell-source', 'package.json'))('jszip');
+  const python = process.env.JUSCITE_OFFICE_PYTHON || join(repo, 'packaging', 'assets-src', 'office-runtime', 'python', 'python.exe');
+  const scriptsDir = join(repo, 'packaging', 'assets-src', 'skills', 'viz-chronicle-master', 'scripts');
+  const sha = buf => createHash('sha256').update(buf).digest('hex');
+  const decXml = text => text.replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)));
+
+  const savedEnvKeys = ['JUSCITE_SKILL_ROOTS', 'JUSCITE_OFFICE_PYTHON', 'JUSCITE_SOFFICE'];
+  const savedEnv = new Map(savedEnvKeys.map(key => [key, process.env[key]]));
+  process.env.JUSCITE_SKILL_ROOTS = join(repo, 'packaging', 'assets-src', 'skills');
+  if (!process.env.JUSCITE_OFFICE_PYTHON) process.env.JUSCITE_OFFICE_PYTHON = python;
+
+  const work = mkdtempSync(join(tmpdir(), 'p06w52-'));
+  const runPy = (args, opts = {}) => spawnSync(python, ['-I', '-B', '-X', 'utf8', ...args], {
+    cwd: opts.cwd || work, windowsHide: true, encoding: 'utf8', timeout: opts.timeout ?? 120000,
+    env: { ...process.env, ...(opts.env || {}) },
+  });
+  const mustPy = (args, opts) => {
+    const r = runPy(args, opts);
+    assert.equal(r.status, 0, `python ${args[0]} 失败：${(r.stderr || r.stdout || String(r.error || '')).slice(-800)}`);
+    return r;
+  };
+
+  const INSPECT_PY = [
+    'import json, sys, zipfile',
+    'from openpyxl import load_workbook',
+    'from openpyxl.cell.rich_text import CellRichText',
+    'path = sys.argv[1]',
+    'mode = sys.argv[2] if len(sys.argv) > 2 else "full"',
+    'if mode == "data_only":',
+    '    wb = load_workbook(path, data_only=True)',
+    '    ws = wb.worksheets[0]',
+    '    rows = []',
+    '    for r in ws.iter_rows():',
+    '        rows.append([{"c": c.coordinate, "v": c.value if isinstance(c.value, (str, int, float, bool, type(None))) else str(c.value), "t": c.data_type} for c in r])',
+    '    print(json.dumps({"sheetnames": wb.sheetnames, "rows": rows}, ensure_ascii=False))',
+    '    raise SystemExit(0)',
+    'z = zipfile.ZipFile(path)',
+    'entries = {name: z.read(name) for name in z.namelist()}',
+    'wb = load_workbook(path, data_only=False, rich_text=False)',
+    'wbr = load_workbook(path, data_only=False, rich_text=True)',
+    'out = {"entries": sorted(entries.keys()), "sheetnames": wb.sheetnames, "sheets": [], "rich": [], "fonts": {}, "hidden_cols": [], "col_widths": {}, "merged": []}',
+    'for key in ("xl/workbook.xml", "xl/worksheets/sheet1.xml", "xl/styles.xml", "docProps/core.xml", "docProps/app.xml", "[Content_Types].xml"):',
+    '    out[key] = entries.get(key, b"").decode("utf-8")',
+    'for ws in wb.worksheets:',
+    '    rows = []',
+    '    for r in ws.iter_rows():',
+    '        row = []',
+    '        for c in r:',
+    '            v = c.value',
+    '            if v is not None and not isinstance(v, (str, int, float, bool)):',
+    '                v = str(v)',
+    '            row.append({"c": c.coordinate, "v": v, "t": c.data_type})',
+    '        rows.append(row)',
+    '    out["sheets"].append({"name": ws.title, "rows": rows, "freeze": ws.freeze_panes, "filter": ws.auto_filter.ref if ws.auto_filter else None, "max_row": ws.max_row, "max_column": ws.max_column})',
+    'ws1 = wb.worksheets[0]',
+    'ws1r = wbr.worksheets[0]',
+    'for r in ws1.iter_rows():',
+    '    for c in r:',
+    '        out["fonts"][c.coordinate] = c.font.name',
+    'for r in ws1r.iter_rows():',
+    '    for c in r:',
+    '        if isinstance(c.value, CellRichText):',
+    '            runs = []',
+    '            for b in c.value:',
+    '                text = getattr(b, "text", b)',
+    '                font = getattr(getattr(b, "font", None), "rFont", None)',
+    '                runs.append({"text": str(text), "font": font})',
+    '            out["rich"].append({"c": c.coordinate, "runs": runs})',
+    'for key, dim in ws1.column_dimensions.items():',
+    '    if dim.hidden:',
+    '        out["hidden_cols"].append(key)',
+    '    if dim.width is not None:',
+    '        out["col_widths"][key] = dim.width',
+    'out["title_font"] = ws1.cell(row=1, column=1).font.name',
+    'out["header_font"] = ws1.cell(row=2, column=1).font.name',
+    'out["merged"] = [str(r) for r in ws1.merged_cells.ranges]',
+    'print(json.dumps(out, ensure_ascii=False))',
+  ].join('\n');
+  const inspectPath = join(work, 'inspect_xlsx.py');
+  writeFileSync(inspectPath, INSPECT_PY, 'utf8');
+  const inspectXlsx = (path, mode) => {
+    const r = mustPy([inspectPath, path, ...(mode ? [mode] : [])]);
+    return JSON.parse(r.stdout.trim().split(/\r?\n/).filter(Boolean).pop());
+  };
+
+  let rig;
+  try {
+    // ===== A. xlsx.mjs 直调：xmlEscape/列名/行规范/重名去重/契约与上限 =====
+    assert.equal(xlsx.xmlEscape(`<&>"'\u0001\u0008\u000B\u000C\u001F\uD800`), '&lt;&amp;&gt;&quot;&apos;', 'xmlEscape 转义五字符并剔非法控制符/孤立代理项');
+    const cols = [0, 1, 25, 26, 27, 701, 702, 703].map(xlsx.excelColumnName);
+    assert.deepEqual(cols, ['A', 'B', 'Z', 'AA', 'AB', 'ZZ', 'AAA', 'AAB'], 'excelColumnName 递增列名');
+    assert.deepEqual(xlsx.normalizeRows([[1, null, true], 'skip', [2]], 2), [['1', ''], ['2', '']], 'normalizeRows 二维字符串化并跳过非数组行');
+    assert.equal(xlsx.normalizeSheetName(' a/b:c*d?e[f]g\\h ', 'S'), 'a b c d e f g h', 'normalizeSheetName 清洗 Excel 禁用字符');
+    const used = new Set();
+    assert.equal(xlsx.normalizeSheetName('汇总', 'S', used), '汇总', '首次标签名不变');
+    assert.equal(xlsx.normalizeSheetName('汇 总', 'S', used), '汇 总', '不同标签名不误去重');
+    assert.equal(xlsx.normalizeSheetName('汇总', 'S', used), '汇总 (2)', '同名自动加 (2) 后缀');
+    assert.equal(xlsx.normalizeSheetName('汇总', 'S', used), '汇总 (3)', '再次同名加 (3) 后缀');
+    const longName = '长'.repeat(31);
+    const dedupLong1 = xlsx.normalizeSheetName(longName, 'S', used);
+    const dedupLong2 = xlsx.normalizeSheetName(longName, 'S', used);
+    assert.equal(dedupLong1.length, 31, '长名截断至 31');
+    assert.ok(dedupLong2.length <= 31 && dedupLong2 !== dedupLong1 && dedupLong2.endsWith(' (2)'), '长名去重后缀后仍 ≤31');
+    assert.deepEqual(xlsx.sheetNamesOf('T', [{ name: '甲' }, { name: '甲' }]), ['甲', '甲 (2)'], 'sheetNamesOf 与建簿同口径');
+
+    const directBuf = await xlsx.buildXlsxWorkbook('合成统计表', [
+      { name: '汇总', header: ['序号', '名称', '金额'], rows: [['00123', 'A&B<C>"D"', '=SUM(E2:E3)'], ['  保留空格  ', '第一行\n第二行', '\u0001控制符']] },
+      { name: '汇总', header: ['列'], rows: [['重名表']] },
+      { name: 'illegal[a]:b*c?d/e\\f', header: ['h'], rows: [['v']] },
+    ]);
+    assert.ok(Buffer.isBuffer(directBuf) && directBuf.subarray(0, 2).toString('ascii') === 'PK', 'buildXlsxWorkbook 返回 ZIP Buffer');
+    const directZip = await JSZip.loadAsync(directBuf);
+    const directWorkbook = await directZip.file('xl/workbook.xml').async('string');
+    assert.ok(directWorkbook.includes('name="汇总"') && directWorkbook.includes('name="汇总 (2)"'), '重名 sheet 在 workbook.xml 自动去重后缀');
+    assert.ok(directWorkbook.includes('name="illegal a  b c d e f"'), '非法标签字符替换为空格后入簿');
+    const directTypes = await directZip.file('[Content_Types].xml').async('string');
+    assert.ok(directTypes.includes('/xl/worksheets/sheet3.xml'), '[Content_Types].xml 含三工作表声明');
+    const directCore = await directZip.file('docProps/core.xml').async('string');
+    const directApp = await directZip.file('docProps/app.xml').async('string');
+    assert.ok(directCore.includes('<dc:creator>Juscite</dc:creator>') && directApp.includes('<Application>Juscite</Application>'), '元数据替换为 Juscite');
+    assert.ok(!directCore.includes('Mike') && !directApp.includes('Mike'), '不残留 Mike 元数据');
+    const directSheet1 = await directZip.file('xl/worksheets/sheet1.xml').async('string');
+    assert.ok(directSheet1.includes('<c r="A2" t="inlineStr"><is><t>00123</t></is></c>'), '前导零按 inlineStr 字面保真');
+    assert.ok(directSheet1.includes('A&amp;B&lt;C&gt;&quot;D&quot;'), 'XML 特殊字符逐项转义');
+    assert.ok(directSheet1.includes('<c r="C2" t="inlineStr"><is><t>=SUM(E2:E3)</t></is></c>') && !directSheet1.includes('<f>'), '=起首原文写 inlineStr 不产生公式');
+    assert.ok(directSheet1.includes('<t xml:space="preserve">  保留空格  </t>'), '首尾空白经 xml:space="preserve" 保留');
+    assert.ok(directSheet1.includes('第一行\n第二行') && !directSheet1.includes('\u0001') && directSheet1.includes('控制符'), '换行保留、非法控制符剔除');
+    const directPath = join(work, 'direct.xlsx');
+    writeFileSync(directPath, directBuf);
+    const directInfo = inspectXlsx(directPath);
+    assert.deepEqual(directInfo.sheetnames, ['汇总', '汇总 (2)', 'illegal a  b c d e f'], 'openpyxl 读回三表与去重名');
+    const dRow2 = directInfo.sheets[0].rows[1];
+    assert.deepEqual(dRow2.map(c => c.v).slice(0, 3), ['00123', 'A&B<C>"D"', '=SUM(E2:E3)'], 'openpyxl 读回前导零/特殊字符/=起首文本保真');
+    assert.deepEqual(dRow2.map(c => c.t).slice(0, 3), ['s', 's', 's'], '=起首与数字形文本均为字符串类型（不执行公式）');
+    assert.equal(directInfo.sheets[0].rows[2][0].v, '  保留空格  ', 'openpyxl 读回首尾空白完整');
+
+    await assert.rejects(() => xlsx.buildXlsxWorkbook('超限', new Array(33).fill({ name: 's', header: ['h'], rows: [] })), err => err.code === 'xlsx_limit_exceeded' && /工作表数量超限/.test(err.message));
+    await assert.rejects(() => xlsx.buildXlsxWorkbook('超限', [{ name: 's', header: new Array(257).fill('h'), rows: [] }]), err => err.code === 'xlsx_limit_exceeded' && /列数超限/.test(err.message));
+    await assert.rejects(() => xlsx.buildXlsxWorkbook('超限', [{ name: 's', header: ['h'], rows: new Array(50001) }]), err => err.code === 'xlsx_limit_exceeded' && /行数超限/.test(err.message));
+    await assert.rejects(() => xlsx.buildXlsxWorkbook('超限', [{ name: 's', header: ['h'], rows: [['x'.repeat(32768)]] }]), err => err.code === 'xlsx_limit_exceeded' && /单元格文本超限/.test(err.message));
+    await assert.rejects(() => xlsx.buildXlsxWorkbook('坏形状', [{ name: 's', header: ['h'], rows: ['not-array'] }]), err => err.code === 'xlsx_invalid_input');
+    await assert.rejects(() => xlsx.buildXlsxWorkbook('坏形状', [{ name: 's', header: 'not-array', rows: [] }]), err => err.code === 'xlsx_invalid_input');
+
+    // ===== B. 真实挂载 cases+docs：generate_excel 工具 + /xlsx/generate 路由 =====
+    rig = await absorbRig({ prefix: 'p06w52-', plugins: ['cases', 'docs'], domain: 'docs', toolOwner: 'juscite.bridge.juscite-docs' });
+    const genRoutes = rig.host.connectionFetchRoutesList().filter(r => r.path === '/api/juscite-docs/xlsx/generate');
+    assert.equal(genRoutes.length, 1, '路由 /api/juscite-docs/xlsx/generate 在册');
+    assert.equal(genRoutes[0].methods.join(','), 'POST', 'xlsx/generate 方法 POST');
+    assert.ok(rig.names.includes('generate_excel'), '模型工具 generate_excel 在册');
+
+    const genInput = {
+      title: '合成统计表', caseId: 'case-p06w52',
+      sheets: [
+        { name: '汇总', header: ['序号', '名称', '备注'], rows: [['00123', 'A&B<C>"D"', '=SUM(B2:B3)'], ['007', '前导零', '  保留空格  ']] },
+        { name: '汇总', header: ['列'], rows: [['重名表']] },
+      ],
+    };
+    const genTool = await rig.tool('generate_excel', genInput);
+    assert.equal(genTool.ok, true, 'generate_excel 工具返回 ok');
+    assert.equal(genTool.sheetCount, 2, 'generate_excel 返回 2 表');
+    assert.deepEqual(genTool.sheetNames, ['汇总', '汇总 (2)'], '重名 sheet 自动去重后缀并回执');
+    assert.equal(genTool.filename, '合成统计表.xlsx', '文件名由 title 生成 .xlsx');
+    assert.equal(genTool.revision, 1, '文书库初始 revision 1');
+    assert.ok(typeof genTool.documentId === 'string' && genTool.documentId.length > 0, '返回文书库 documentId');
+    const gotDoc = await rig.api('/documents/get?id=' + encodeURIComponent(genTool.documentId));
+    assert.equal(gotDoc.document.artifact_role, 'deliverable', '产物登记 artifact_role=deliverable');
+    assert.equal(gotDoc.document.source_of, 'generate_excel', '产物登记 source_of=generate_excel');
+    assert.equal(gotDoc.document.case_id, 'case-p06w52', '可信 case_id 随产物登记');
+    assert.ok(gotDoc.document.attachment_path && existsSync(gotDoc.document.attachment_path), '附件落受管目录可读');
+    const att = await rig.api('/documents/attachment?id=' + encodeURIComponent(genTool.documentId));
+    assert.equal(att.document_id, genTool.documentId, '附件路由按文书 id 可读');
+    assert.ok(att.bytes > 0, '附件字节数 >0');
+    const opened = await rig.api('/docx/open?documentId=' + encodeURIComponent(genTool.documentId));
+    assert.equal(opened.format, 'xlsx', '文书库按 xlsx 打开');
+    assert.ok(String(opened.mimeType).includes('spreadsheetml'), '打开 MIME 为 xlsx');
+    const openedPath = join(work, 'opened.xlsx');
+    writeFileSync(openedPath, Buffer.from(opened.contentBase64, 'base64'));
+    const openedInfo = inspectXlsx(openedPath);
+    assert.deepEqual(openedInfo.sheetnames, ['汇总', '汇总 (2)'], '文书库打开的 xlsx 两表（去重名）');
+    assert.equal(openedInfo.sheets[0].rows[1][0].v, '00123', '文书库产物前导零保真');
+    assert.equal(openedInfo.sheets[0].rows[1][2].v, '=SUM(B2:B3)', '文书库产物 =起首文本保真');
+    assert.equal(openedInfo.sheets[0].rows[1][2].t, 's', '=起首文本在产物中类型为字符串');
+    assert.equal(openedInfo.sheets[0].rows[2][2].v, '  保留空格  ', '文书库产物空白保真');
+
+    const genRouteRes = await rig.api('/xlsx/generate', { title: '路由生成表', sheets: [{ name: '表一', header: ['A'], rows: [['1']] }], case_id: 'case-p06w52-route' });
+    assert.equal(genRouteRes.ok, true, 'POST /xlsx/generate 成功');
+    assert.equal(genRouteRes.sheetNames[0], '表一', '路由回执表名');
+    assert.equal(genRouteRes.revision, 1, '路由产物 revision 1');
+    assert.ok(genRouteRes.documentId, '路由产物有文书库 id');
+
+    const excelDocs = async () => (await rig.api('/documents?limit=200')).documents.filter(d => d.source_of === 'generate_excel');
+    const beforeFail = (await excelDocs()).length;
+    const badTitle = await rig.request('/xlsx/generate', { title: '', sheets: [] });
+    assert.equal(badTitle.status, 400, '缺 title 返回 400');
+    assert.equal(badTitle.body.ok, false, '缺 title ok=false');
+    assert.equal(badTitle.body.reason_code ?? badTitle.body.code, 'xlsx_title_required', '缺 title 具名 code');
+    const overRoute = await rig.request('/xlsx/generate', { title: '超限表', sheets: Array.from({ length: 33 }, (_, i) => ({ name: '表' + (i + 1), header: ['h'], rows: [] })) });
+    assert.equal(overRoute.status, 400, '超限返回 400');
+    assert.equal(overRoute.body.reason_code ?? overRoute.body.code, 'xlsx_limit_exceeded', '超限具名 xlsx_limit_exceeded');
+    const badShape = await rig.request('/xlsx/generate', { title: '坏表', sheets: 'not-array' });
+    assert.equal(badShape.status, 400, '非数组 sheets 返回 400');
+    assert.equal(badShape.body.reason_code ?? badShape.body.code, 'xlsx_sheets_required', '非数组 sheets 具名 code');
+    const badFilename = await rig.request('/xlsx/generate', { title: '坏名', filename: '../逃逸', sheets: [{ name: 'a', header: ['h'], rows: [] }] });
+    assert.equal(badFilename.status, 400, '路径穿越文件名被拒 400');
+    assert.equal(badFilename.body.ok, false, '路径穿越文件名 ok=false');
+    await assert.rejects(() => rig.tool('generate_excel', { title: '超限工具表', sheets: Array.from({ length: 33 }, () => ({ name: 's', header: ['h'], rows: [] })) }), err => err.code === 'xlsx_limit_exceeded');
+    assert.equal((await excelDocs()).length, beforeFail, '超限/坏输入/无授权不留下假成功条目');
+
+    // 重启：产物与登记一致
+    const beforeReopen = await rig.api('/docx/open?documentId=' + encodeURIComponent(genTool.documentId));
+    await rig.reopen();
+    const afterReopen = await rig.api('/documents/get?id=' + encodeURIComponent(genTool.documentId));
+    assert.equal(afterReopen.document.id, genTool.documentId, '重启后文书登记仍在');
+    assert.ok(existsSync(afterReopen.document.attachment_path), '重启后附件仍在受管目录');
+    const reopened = await rig.api('/docx/open?documentId=' + encodeURIComponent(genTool.documentId));
+    assert.equal(reopened.format, 'xlsx', '重启后仍可按 xlsx 打开');
+    assert.equal(sha(Buffer.from(reopened.contentBase64, 'base64')), sha(Buffer.from(beforeReopen.contentBase64, 'base64')), '重启后打开的 xlsx 与生成时字节一致');
+
+    // ===== C. 合成时间线 casefile：document_skill_execute xlsx/mother-table 母表导出 =====
+    const longContent = '出卖人甲公司与买受人乙公司签订《商品房买卖合同》，约定建筑面积128.6平方米，总价款1,286万元；第8条约定逾期交房违约金按日万分之五计。' + '（照录长引文：' + '甲'.repeat(300) + '）';
+    const eqContent = '=SUM(A1:A2) 是原文开头的等号内容，不得执行公式；文中引文照录再加长说明。';
+    const syntheticCasefile = {
+      schema: 'viz-casefile/1',
+      case: { cid: 'C-P06W52', title: '合成商品房买卖合同纠纷', program: '一审', generated_by: 'absorb probe', generated_at: '2026-12-18T00:00:00Z' },
+      materials: [
+        { mid: 'M01', name: '商品房买卖合同.pdf', medium: 'text', pages: 3, submitted_by: '原告', evidence_prefix: '原证', sourceId: 'mat-1', version: '111111111111' },
+        { mid: 'M02', name: '付款凭证.docx', medium: 'text', pages: 1, submitted_by: '原告', evidence_prefix: '原证', sourceId: 'mat-2', version: '222222222222' },
+      ],
+      reconcile: { pages_declared: 4, pages_read: 4, unreadable: 0, external_anchor: 'synthetic-p06w52' },
+      parties: [
+        { pid: 'P1', name: '甲公司', roles_verbatim: ['出卖人'], source: [] },
+        { pid: 'P2', name: '乙公司', roles_verbatim: ['买受人'], source: [] },
+      ],
+      issues: [{ fid: 'F001', issue: '合同效力' }],
+      facts: [
+        { fid: 'F001', date: '2024-03-05', date_certainty: 'exact', item: '签订《商品房买卖合同》', content: longContent, parties: ['P1', 'P2'], mid: 'M01', locator: '第6页', evidence_no: '原证3-1', iid: null, relations: ['F002'], evidence_status: '有书证', new_evidence: true, medium: 'text', quotes: [{ text: '逾期交房违约金按日万分之五计', mid: 'M01', locator: '第6页第8条' }] },
+        { fid: 'F002', date: '2024-04', date_certainty: 'month', item: '支付首付款', content: '买受人乙公司于二〇二四年四月支付首付款1,000,000元。', parties: ['P2'], mid: 'M02', locator: '第1页', evidence_no: '原证4-1', iid: null, relations: [], evidence_status: '有书证', new_evidence: false, medium: 'text' },
+        { fid: 'F003', date: '2024', date_certainty: 'year', item: '收到催告函', content: eqContent, parties: ['P2'], mid: 'M01', locator: '第7页', evidence_no: null, iid: null, relations: [], evidence_status: '仅当事人陈述', new_evidence: false, medium: 'text' },
+      ],
+      uncertainties: [{ fid: 'F002', what: '付款日期', why: '凭证未载明具体付款日，仅能确认月份' }],
+      arithmetic_notes: [{ where: '第2页第8条', check: '128.6㎡ × 10000元/㎡', result: '1,286,000元' }],
+    };
+    const casefilePath = join(work, 'synthetic-casefile.json');
+    writeFileSync(casefilePath, JSON.stringify(syntheticCasefile, null, 1), 'utf8');
+    const motherOut = join(work, '合成母表.xlsx');
+    const prevSoffice = process.env.JUSCITE_SOFFICE;
+    process.env.JUSCITE_SOFFICE = join(work, 'no-such-soffice.exe'); // 证明确实未调用 LibreOffice
+    const motherTool = await rig.tool('document_skill_execute', { kind: 'xlsx', operation: 'mother-table', args: ['--input', casefilePath, '--output', motherOut] });
+    if (prevSoffice === undefined) delete process.env.JUSCITE_SOFFICE; else process.env.JUSCITE_SOFFICE = prevSoffice;
+    assert.equal(motherTool.status, 'ok', 'xlsx/mother-table 工具成功：' + JSON.stringify(motherTool).slice(0, 300));
+    assert.equal(motherTool.skill, 'viz-chronicle-master', '母表技能 viz-chronicle-master');
+    assert.equal(motherTool.output, motherOut, '母表输出路径回执');
+    assert.equal(motherTool.libreoffice_used, false, '母表导出未运行 LibreOffice');
+    assert.deepEqual(motherTool.stages, ['to_render.py', 'build_xlsx.py', 'cache_formulas.py'], '母表三脚本执行顺序');
+    assert.ok(existsSync(motherOut), '母表 xlsx 已产出');
+
+    const mInfo = inspectXlsx(motherOut);
+    const sh = mInfo.sheets[0];
+    const mv = (row, col) => sh.rows[row - 1]?.[col - 1]?.v;
+    assert.deepEqual(mInfo.sheetnames, ['大事记母表'], '母表工作表名');
+    assert.deepEqual(sh.rows[1].slice(0, 12).map(c => c.v), ['序号', '日期', '主体', '事项', '主要内容', '来源', '争点', '关联', '说明', '新证据', '证据状态', '加黑'], '母表 12 列逐名一致');
+    assert.equal(mv(2, 13), '事实编号', '第 13 列头 事实编号');
+    assert.deepEqual(mInfo.hidden_cols, ['M'], '事实编号列（M）隐藏');
+    assert.equal(sh.freeze, 'B3', '冻结列头行+编号列 B3');
+    assert.equal(sh.filter, 'A2:L5', '筛选范围 A2:L5（不含算术备注行）');
+    assert.ok(String(mv(1, 1)).includes('合成商品房买卖合同纠纷') && String(mv(1, 1)).includes('大事记母表'), '表头标题行含案件名与母表名');
+    assert.deepEqual([3, 4, 5].map(r => mv(r, 13)), ['F001', 'F002', 'F003'], '每行带稳定事实编号（隐藏列）');
+    assert.deepEqual([3, 4, 5].map(r => mv(r, 1)), ['=ROW()-2', '=ROW()-2', '=ROW()-2'], '显示序号列为 ROW()-HR 公式');
+    assert.equal(mv(3, 2), '2024.03.05', 'exact 日期完整');
+    assert.equal(mv(4, 2), '2024.04（仅到月）', 'month 日期精度标出');
+    assert.equal(mv(5, 2), '2024（仅到年）', 'year 日期精度标出');
+    assert.equal(mv(3, 5), longContent, '长引文主要内容逐字不截');
+    assert.equal(mv(5, 5), eqContent, '=SUM 起首原文内容保真');
+    assert.equal(sh.rows[4][4].t, 's', '=SUM 起首原文在母表中类型为字符串（不执行公式）');
+    assert.equal(mv(3, 3), '甲公司、乙公司', '主体列按 parties 映射');
+    assert.ok(String(mv(3, 6)).includes('原证3-1') && String(mv(3, 6)).includes('原告'), '来源列带证据编号与提交方');
+    assert.ok(String(mv(5, 6)).includes('商品房买卖合同') && String(mv(5, 6)).includes('原告'), '无证据编号时来源列用材料名');
+    assert.equal(mv(3, 7), '合同效力', '律师已存 issue 进争点列');
+    assert.equal(mv(4, 7) ?? '', '', '无争点行为空');
+    assert.equal(mv(3, 8), '2024.04', '关联列取关联事实日期');
+    assert.equal(mv(4, 9), '付款日期：凭证未载明具体付款日，仅能确认月份', '已有解释进说明列');
+    assert.equal(mv(3, 10), '是', 'new_evidence→新证据列 是');
+    assert.equal(mv(4, 10) ?? '', '', '非新证据为空');
+    assert.equal(mv(3, 11), '有书证', '证据状态列保底稿登记状态');
+    assert.equal(mv(5, 11), '仅当事人陈述', '无书证行证据状态列');
+    const noteText = String(mv(6, 1));
+    assert.ok(noteText.includes('算术备注1：第2页第8条；128.6㎡ × 10000元/㎡；1,286,000元'), '算术备注对象逐字段保文本：' + noteText);
+    assert.ok(!noteText.includes("{'") && !noteText.includes('"where"'), '算术备注不把 dict 字符串化');
+    assert.ok(mInfo.merged.includes('A6:L6'), '算术备注跨 12 列合并');
+    assert.ok(mInfo.merged.includes('A1:L1') && mInfo.merged.includes('A8:L8'), '标题/填写说明跨列合并');
+
+    const mData = inspectXlsx(motherOut, 'data_only');
+    assert.deepEqual([3, 4, 5].map(r => Number(mData.rows[r - 1][0].v)), [1, 2, 3], '显示序号打开即显 1..3（缓存值，不需重算）');
+    assert.deepEqual([3, 4, 5].map(r => mData.rows[r - 1][12].v), ['F001', 'F002', 'F003'], 'FID 隐藏列与显示序号不是同一编号');
+    const s1xml = mInfo['xl/worksheets/sheet1.xml'];
+    assert.deepEqual([...s1xml.matchAll(/<f>([^<]*)<\/f>/g)].map(m => m[1]), ['ROW()-2', 'ROW()-2', 'ROW()-2'], '母表仅显示序号列为公式（=SUM 原文不成公式）');
+    assert.deepEqual([...s1xml.matchAll(/<f>ROW\(\)-2<\/f><v>(\d+)<\/v>/g)].map(m => m[1]), ['1', '2', '3'], 'ROW()-HR 公式带缓存值 1..3');
+    assert.equal(mInfo.title_font, '方正小标宋简体', '标题字体小标宋');
+    assert.equal(mInfo.header_font, '宋体', '表头字体宋体');
+    assert.ok(mInfo['xl/styles.xml'].includes('方正小标宋简体'), 'styles.xml 保住小标宋');
+    const rFonts = [...new Set([...decXml(s1xml).matchAll(/<rFont val="([^"]+)"\/>/g)].map(m => m[1]))].sort();
+    assert.deepEqual(rFonts, ['Times New Roman', '宋体'], '富文本字体仅宋体/新罗马');
+    assert.equal(mInfo.fonts.B3, 'Times New Roman', '日期格数字走新罗马');
+    assert.ok(mInfo.rich.some(item => item.c === 'E3' && item.runs.some(r => r.font === 'Times New Roman') && item.runs.some(r => r.font === '宋体')), '中英混排主要内容按字符集拆富文本');
+    assert.ok(mInfo.rich.some(item => item.c === 'B4' && item.runs.some(r => r.font === 'Times New Roman')), '带中文标注的日期混排富文本');
+
+    // 原 check_deliverables.py 的母表/FID/字体/公式断言实跑（合成 casefile；含 Word 交付版）
+    const riPath = join(work, 'render-input.json');
+    mustPy([join(scriptsDir, 'to_render.py'), casefilePath, riPath]);
+    const rawXlsx = join(work, 'raw-mother.xlsx');
+    const buildRes = mustPy([join(scriptsDir, 'build_xlsx.py'), riPath, rawXlsx]);
+    assert.ok(buildRes.stdout.includes('（3 行）') && !buildRes.stdout.includes('（4 行）'), 'build_xlsx 行数统计不把算术备注当事实行');
+    const rawDocx = join(work, 'chronicle-raw.docx');
+    const finalDocx = join(work, '案件大事记.docx');
+    const nodeRes = spawnSync(process.execPath, [join(scriptsDir, 'build_docx.js'), riPath, rawDocx], { cwd: work, windowsHide: true, encoding: 'utf8', timeout: 60000, env: { ...process.env } });
+    assert.equal(nodeRes.status, 0, 'build_docx.js 生成 Word 交付版：' + String(nodeRes.stderr || nodeRes.stdout || '').slice(-400));
+    mustPy([join(scriptsDir, 'postprocess_docx.py'), rawDocx, finalDocx, '23']);
+    const checkedXlsx = join(work, 'check-mother.xlsx');
+    writeFileSync(checkedXlsx, readFileSync(rawXlsx));
+    mustPy([join(scriptsDir, 'cache_formulas.py'), checkedXlsx], { env: { JUSCITE_SOFFICE: join(work, 'no-such-soffice.exe') } });
+    const deliverableRes = mustPy([join(repo, 'packaging', 'assets-src', 'skills', 'viz-chronicle-master', 'tests', 'check_deliverables.py'), finalDocx, checkedXlsx, riPath]);
+    assert.ok(deliverableRes.stdout.includes('全部通过') && !deliverableRes.stdout.includes('FAIL'), '原 check_deliverables 母表/FID/字体/公式断言全部通过');
+
+    // ===== D. cache_formulas 只改缓存值不改公式与字体；未运行 LibreOffice；写失败不损原件 =====
+    const rawZip = await JSZip.loadAsync(readFileSync(rawXlsx));
+    let rawSheet = await rawZip.file('xl/worksheets/sheet1.xml').async('string');
+    const row3Start = rawSheet.indexOf('<row r="3">');
+    const row3End = rawSheet.indexOf('</row>', row3Start);
+    assert.ok(row3Start >= 0 && row3End > row3Start, 'raw 母表可定位第 3 行以注入未匹配公式');
+    rawSheet = rawSheet.slice(0, row3End) + '<c r="N3"><f>SUM(B3:B4)</f><v></v></c>' + rawSheet.slice(row3End);
+    const formulaZip = new JSZip();
+    for (const name of Object.keys(rawZip.files)) {
+      if (rawZip.files[name].dir) continue;
+      formulaZip.file(name, await rawZip.file(name).async('nodebuffer'));
+    }
+    formulaZip.file('xl/worksheets/sheet1.xml', rawSheet);
+    const formulaTestXlsx = join(work, 'formula-test.xlsx');
+    writeFileSync(formulaTestXlsx, await formulaZip.generateAsync({ type: 'nodebuffer' }));
+    const membersBefore = {};
+    const zBefore = await JSZip.loadAsync(readFileSync(formulaTestXlsx));
+    for (const name of Object.keys(zBefore.files)) if (!zBefore.files[name].dir) membersBefore[name] = await zBefore.file(name).async('nodebuffer');
+    mustPy([join(scriptsDir, 'cache_formulas.py'), formulaTestXlsx], { env: { JUSCITE_SOFFICE: join(work, 'no-such-soffice.exe') } });
+    const zAfter = await JSZip.loadAsync(readFileSync(formulaTestXlsx));
+    const membersAfter = {};
+    for (const name of Object.keys(zAfter.files)) if (!zAfter.files[name].dir) membersAfter[name] = await zAfter.file(name).async('nodebuffer');
+    assert.deepEqual(Object.keys(membersAfter).sort(), Object.keys(membersBefore).sort(), 'cache_formulas 后 zip 成员集合不变');
+    for (const name of Object.keys(membersBefore)) {
+      if (name === 'xl/worksheets/sheet1.xml') continue;
+      assert.equal(sha(membersAfter[name]), sha(membersBefore[name]), '非工作表成员逐字节不变：' + name);
+    }
+    const normV = text => text.replace(/<v\s*\/>/g, '<v></v>').replace(/<v>\d+<\/v>/g, '<v></v>');
+    const beforeSheet = membersBefore['xl/worksheets/sheet1.xml'].toString('utf8');
+    const afterSheet = membersAfter['xl/worksheets/sheet1.xml'].toString('utf8');
+    assert.equal(normV(afterSheet), normV(beforeSheet), '工作表 XML 除缓存值外逐字不变（公式/富文本/字体引用不动）');
+    assert.deepEqual([...afterSheet.matchAll(/<f>ROW\(\)-2<\/f><v>(\d+)<\/v>/g)].map(m => m[1]), ['1', '2', '3'], 'ROW()-整数缓存直写 1..3');
+    assert.ok(afterSheet.includes('<c r="N3"><f>SUM(B3:B4)</f><v></v></c>'), '未匹配公式逐字保留（不补不删）');
+    assert.ok(/<f>SUM\(B3:B4\)<\/f>/.test(afterSheet), '未匹配 SUM 公式文本原样在');
+    assert.ok(/<rFont val="(?:宋体|Times New Roman)"\/>/.test(afterSheet), '富文本字体在缓存写回后保留');
+    const cacheSource = readFileSync(join(scriptsDir, 'cache_formulas.py'), 'utf8');
+    const buildSource = readFileSync(join(scriptsDir, 'build_xlsx.py'), 'utf8');
+    const codeOnly = text => text.replace(/"""[\s\S]*?"""/g, '').replace(/#.*$/gm, '');
+    assert.ok(!/soffice|libreoffice|subprocess/i.test(codeOnly(cacheSource)) && !/soffice|libreoffice|subprocess/i.test(codeOnly(buildSource)), '母表两脚本不调用 LibreOffice/子进程');
+
+    const badZipPath = join(work, 'bad-cache.xlsx');
+    const badZip = new JSZip();
+    badZip.file('[Content_Types].xml', '<?xml version="1.0"?><Types/>');
+    badZip.file('xl/worksheets/sheet1.xml', Buffer.from([0xff, 0xfe, 0x00, 0x01]));
+    writeFileSync(badZipPath, await badZip.generateAsync({ type: 'nodebuffer' }));
+    const badHash = sha(readFileSync(badZipPath));
+    const badRes = runPy([join(scriptsDir, 'cache_formulas.py'), badZipPath]);
+    assert.notEqual(badRes.status, 0, '坏 UTF-8 工作表写缓存失败非零退出');
+    assert.equal(sha(readFileSync(badZipPath)), badHash, '写失败不损原件');
+    assert.equal(existsSync(badZipPath + '.tmp'), false, '写失败清临时件');
+
+    // 插删行保存后明确重出缓存：显示号 1..N 且 FID 不变（A0793/A1156）
+    const rowEditScript = join(work, 'edit_rows.py');
+    writeFileSync(rowEditScript, [
+      'import sys',
+      'from openpyxl import load_workbook',
+      'wb = load_workbook(sys.argv[1])',
+      'ws = wb.active',
+      'ws.delete_rows(4)',
+      'ws.insert_rows(5)',
+      'ws.cell(row=5, column=1, value="=ROW()-2")',
+      'ws.cell(row=5, column=2, value="2024-07-01")',
+      'ws.cell(row=5, column=4, value="新插入事实")',
+      'ws.cell(row=5, column=13, value="F004")',
+      'wb.save(sys.argv[2])',
+      'print("edited")',
+    ].join('\n'), 'utf8');
+    const rowEditXlsx = join(work, 'row-edit.xlsx');
+    mustPy([rowEditScript, rawXlsx, rowEditXlsx]);
+    mustPy([join(scriptsDir, 'cache_formulas.py'), rowEditXlsx], { env: { JUSCITE_SOFFICE: join(work, 'no-such-soffice.exe') } });
+    const rowEditData = inspectXlsx(rowEditXlsx, 'data_only');
+    const rowEditFull = inspectXlsx(rowEditXlsx);
+    assert.deepEqual([3, 4, 5].map(r => Number(rowEditData.rows[r - 1][0].v)), [1, 2, 3], '删行+插行重出缓存：只读显示序号 1..3');
+    assert.deepEqual([3, 4, 5].map(r => rowEditData.rows[r - 1][12].v), ['F001', 'F003', 'F004'], '插删行后 FID 不变（F002 删除、F004 新增）');
+    assert.deepEqual([...rowEditFull['xl/worksheets/sheet1.xml'].matchAll(/<f>ROW\(\)-2<\/f><v>(\d+)<\/v>/g)].map(m => m[1]), ['1', '2', '3'], '删行+插行后 ROW()-2 缓存随行号重出 1..3');
+
+    // ===== E. data_only=True 读后 save 反例丢公式 + SKILL 红线对照 =====
+    const dataOnlyScript = join(work, 'data_only_save.py');
+    writeFileSync(dataOnlyScript, ['import sys', 'from openpyxl import load_workbook', 'wb = load_workbook(sys.argv[1], data_only=True)', 'wb.save(sys.argv[2])', 'print("saved")'].join('\n'), 'utf8');
+    const dataOnlyXlsx = join(work, 'data-only-save.xlsx');
+    mustPy([dataOnlyScript, motherOut, dataOnlyXlsx]);
+    const doInfo = inspectXlsx(dataOnlyXlsx);
+    assert.equal([...doInfo['xl/worksheets/sheet1.xml'].matchAll(/<f>([^<]*)<\/f>/g)].length, 0, 'data_only=True 读后 save：公式全部丢失');
+    assert.ok([3, 4, 5].every((r, i) => Number(doInfo.sheets[0].rows[r - 1][0].v) === i + 1), '反例重存只剩缓存数值 1..3');
+    const skillText = readFileSync(join(repo, 'packaging', 'assets-src', 'skills', 'legal_document_formatting', 'SKILL.md'), 'utf8');
+    assert.ok(skillText.includes('data_only=True') && /永久丢失全部公式|永久丢/.test(skillText), 'SKILL.md 红线载明 data_only=True 重存丢公式');
+    assert.ok(skillText.includes('模板格式优先') && skillText.includes('动态公式有价值') && /timeout/.test(skillText) && /Linux 宏目录/.test(skillText), 'SKILL.md 并入模板优先/动态公式/超时与 Linux 宏红线');
+
+    // ===== F. 失败/取消/超时：具名错误、不产成品、子进程终止 =====
+    const badCasefile = join(work, 'bad-casefile.json');
+    writeFileSync(badCasefile, JSON.stringify({ schema: 'viz-casefile/1' }), 'utf8');
+    const badOut = join(work, 'bad-mother.xlsx');
+    const badTool = await rig.tool('document_skill_execute', { kind: 'xlsx', operation: 'mother-table', args: ['--input', badCasefile, '--output', badOut] });
+    assert.equal(badTool.isError, true, '脚本异常时工具输出 isError');
+    assert.equal(badTool.status, 'error', '脚本异常时 status=error');
+    assert.equal(badTool.stage, 'to_render', '脚本异常具名阶段 to_render');
+    assert.ok(String(badTool.error).includes('to_render 未完成') && String(badTool.error).includes('exit'), '脚本异常具名错误含阶段与退出码：' + String(badTool.error).slice(0, 120));
+    assert.equal(existsSync(badOut), false, '脚本异常不产出成品文件');
+    const missingTool = await rig.tool('document_skill_execute', { kind: 'xlsx', operation: 'mother-table', args: ['--input', join(work, '不存在.json'), '--output', badOut] });
+    assert.equal(missingTool.isError, true, '缺输入文件 isError');
+    assert.ok(String(missingTool.error).includes('不存在'), '缺输入文件具名错误');
+
+    const timeoutWork = join(work, 'timeout-work');
+    mkdirSync(timeoutWork, { recursive: true });
+    const timedOut = await runChronicleScript('to_render.py', [casefilePath, join(timeoutWork, 'ri-timeout.json')], { cwd: timeoutWork, signal: new AbortController().signal, skillRoot: process.env.JUSCITE_SKILL_ROOTS, timeoutMs: 1 });
+    assert.ok(String(timedOut.error || '').includes('timed out'), 'runChronicleScript 超时具名 timed out：' + JSON.stringify(timedOut).slice(0, 200));
+    assert.ok(timedOut.exitCode === null || timedOut.exitCode !== 0, '超时不以 0 退出（不报 success）');
+
+    const bigCasefile = JSON.parse(JSON.stringify(syntheticCasefile));
+    bigCasefile.case = { ...bigCasefile.case, title: '合成大底稿（取消测试）' };
+    bigCasefile.facts = Array.from({ length: 2500 }, (_, i) => ({
+      ...syntheticCasefile.facts[0], fid: 'F' + String(i + 1).padStart(3, '0'), item: '签订《商品房买卖合同》', relations: [],
+      evidence_no: '原证' + i,
+    }));
+    bigCasefile.issues = [];
+    bigCasefile.uncertainties = [];
+    bigCasefile.arithmetic_notes = [];
+    const bigPath = join(work, 'big-casefile.json');
+    writeFileSync(bigPath, JSON.stringify(bigCasefile), 'utf8');
+    const cancelOut = join(work, 'cancel-mother.xlsx');
+    const controller = new AbortController();
+    const pending = documentSkillExecute({ kind: 'xlsx', operation: 'mother-table', args: ['--input', bigPath, '--output', cancelOut] }, { signal: controller.signal });
+    let tempSeen = false;
+    for (let i = 0; i < 150 && !tempSeen; i++) {
+      if (readdirSync(tmpdir()).some(n => n.startsWith('.juscite-mother-table-'))) { tempSeen = true; break; }
+      await delay(20);
+    }
+    assert.ok(tempSeen, '母表临时执行目录出现（子进程已启动）');
+    const abortAt = Date.now();
+    controller.abort();
+    const cancelled = await pending;
+    const abortMs = Date.now() - abortAt;
+    assert.equal(cancelled.isError, true, '取消返回 isError');
+    assert.equal(cancelled.output.status, 'error', '取消 status=error');
+    assert.equal(cancelled.output.stage, 'cancel', '取消具名 stage=cancel');
+    assert.ok(String(cancelled.output.error).includes('取消'), '取消具名错误 文书处理已取消');
+    assert.equal(existsSync(cancelOut), false, '取消不产出成品文件');
+    assert.ok(abortMs < 5000, '取消后快速返回（子进程被终止）耗时 ' + abortMs + 'ms');
+    let lingering = -1;
+    for (let i = 0; i < 30; i++) {
+      const q = spawnSync('powershell', ['-NoProfile', '-Command', "(Get-CimInstance Win32_Process -Filter \"Name='python.exe'\" | Where-Object { $_.CommandLine -like '*viz-chronicle-master*' } | Measure-Object).Count"], { encoding: 'utf8', windowsHide: true, timeout: 15000 });
+      const n = Number(String(q.stdout || '').trim());
+      lingering = Number.isFinite(n) ? n : -1;
+      if (lingering === 0) break;
+      await delay(100);
+    }
+    assert.equal(lingering, 0, '取消后无残留 viz-chronicle-master Python 子进程');
+
+    // ===== G. 版本：母表基于提交时 casefile 快照 + cases 底稿 FID 稳定/争点回填契约 =====
+    const createdCase = await rig.api('/cases', { title: 'P06-W52 合成母表案件' }, 'cases');
+    const caseId = createdCase.id;
+    const matPath = join(work, '材料-商品房买卖合同.txt');
+    const matText = longContent + '\n买受人乙公司于二〇二四年四月支付首付款1,000,000元。\n' + eqContent + '\n第二份材料补足事实来源文本。';
+    writeFileSync(matPath, matText, 'utf8');
+    const ev = await rig.api('/evidence', { caseId, name: '商品房买卖合同.txt', fromPath: matPath }, 'cases');
+    await rig.api('/evidence/text', { caseId, evidenceId: ev.id, text: matText }, 'cases');
+    const anchor = { sourceId: ev.id, page: 1, paragraph: 1, quote: longContent.slice(0, 16), relation: 'support', factStatus: 'material', sourceRevision: 'r1' };
+    const savedFacts1 = await rig.api('/facts/save', {
+      caseId, expectedRevision: 1,
+      operations: [
+        { op: 'add', fact: { item: '签订《商品房买卖合同》', text: longContent, date: '2024-03-05', dateCertainty: 'exact', parties: ['P1'] } },
+        { op: 'add', fact: { item: '支付首付款', text: '买受人乙公司支付首付款1,000,000元。', date: '2024-04-01', dateCertainty: 'month', parties: ['P1'] } },
+      ],
+      sources: [{ fid: 'F001', anchor }, { fid: 'F002', anchor }],
+    }, 'cases');
+    assert.equal(savedFacts1.ok, true, 'cases 底稿保存两条事实并挂来源锚');
+    const snap1 = await rig.api('/facts/export', { caseId }, 'cases');
+    assert.equal(snap1.ok, true, 'cases facts/export 快照可用');
+    assert.equal(snap1.casefile.snapshot.revision, savedFacts1.revision, '快照带底稿 revision');
+    assert.deepEqual(snap1.casefile.facts.map(f => f.fid), ['F001', 'F002'], '快照 FID 顺序 F001,F002');
+    assert.equal(snap1.casefile.facts[0].evidence_status, '有书证', '来源锚登记状态原样（有书证）');
+    const snap1Path = join(work, 'snap1-casefile.json');
+    writeFileSync(snap1Path, JSON.stringify(snap1.casefile), 'utf8');
+    const snap1Hash = sha(readFileSync(snap1Path));
+    const snap1Out = join(work, 'snap1-mother.xlsx');
+    const snap1Res = await rig.tool('document_skill_execute', { kind: 'xlsx', operation: 'mother-table', args: ['--input', snap1Path, '--output', snap1Out] });
+    assert.equal(snap1Res.status, 'ok', '底稿快照 1 出母表成功：' + JSON.stringify(snap1Res).slice(0, 300));
+    const snap1Info = inspectXlsx(snap1Out);
+    const sv1 = (r, c) => snap1Info.sheets[0].rows[r - 1]?.[c - 1]?.v;
+    assert.deepEqual([3, 4].map(r => sv1(r, 13)), ['F001', 'F002'], '底稿快照母表隐藏 FID = 底稿稳定 FID');
+    assert.equal(sv1(3, 7) || '', '', '初始未填争点为空');
+    assert.equal(sv1(3, 11), '有书证', '母表证据状态取底稿登记状态');
+
+    const savedFacts2 = await rig.api('/facts/save', {
+      caseId, expectedRevision: savedFacts1.revision,
+      operations: [
+        { op: 'update', fid: 'F001', patch: { issue: '合同效力争议' } },
+        { op: 'delete', fid: 'F002' },
+        { op: 'add', fact: { item: '收到催告函', text: '买受人乙公司收到催告函。', date: '2024-06-01', dateCertainty: 'exact', parties: ['P1'] } },
+      ],
+      sources: [{ fid: 'F003', anchor }],
+    }, 'cases');
+    assert.equal(savedFacts2.ok, true, '底稿更新争点/删除/新增成功');
+    const snap2 = await rig.api('/facts/export', { caseId }, 'cases');
+    assert.deepEqual(snap2.casefile.facts.map(f => f.fid), ['F001', 'F003'], '删除留墓碑后快照只含未删事实 F001,F003（FID 不漂移）');
+    assert.equal(snap2.casefile.facts[0].note, '合同效力争议', '律师已存争点经底稿投影到快照');
+    const snap2Path = join(work, 'snap2-casefile.json');
+    writeFileSync(snap2Path, JSON.stringify(snap2.casefile), 'utf8');
+    const snap2Out = join(work, 'snap2-mother.xlsx');
+    const snap2Res = await rig.tool('document_skill_execute', { kind: 'xlsx', operation: 'mother-table', args: ['--input', snap2Path, '--output', snap2Out] });
+    assert.equal(snap2Res.status, 'ok', '底稿快照 2 出母表成功');
+    const snap2Info = inspectXlsx(snap2Out);
+    const sv2 = (r, c) => snap2Info.sheets[0].rows[r - 1]?.[c - 1]?.v;
+    assert.deepEqual([3, 4].map(r => sv2(r, 13)), ['F001', 'F003'], '母表隐藏 FID 随底稿稳定（F001 不变、墓碑 F002 不出现）');
+    assert.equal(sv2(3, 7), '合同效力争议', '编辑后争点回填进母表争点列');
+    assert.equal(sv1(3, 7) || '', '', '变更前快照母表不被事后编辑改写');
+    assert.equal(sha(readFileSync(snap1Path)), snap1Hash, '已提交 casefile 快照文件未变（版本固定）');
+    assert.equal(snap2.casefile.snapshot.revision, savedFacts2.revision, '快照 2 revision 与底稿一致');
+    assert.deepEqual(snap2.casefile.snapshot.deleted, ['F002'], '墓碑 FID 留在快照 deleted 元数据但不进 facts 行');
+    assert.ok(!snap2.casefile.facts.some(f => f.fid === 'F002'), '墓碑事实不出现在新快照 facts 中');
+
+    // ===== H. 现有 xlsx 任务：from-json --text-cells 前导零/=起首保真 + template-fill values 原类型 =====
+    const specPath = join(work, 'xlsx-spec.json');
+    writeFileSync(specPath, JSON.stringify({ sheets: [{ name: '合成', rows: [['00123', '=SUM(1,2)', '-12'], ['2024-01', '中文', '  x  ']] }] }), 'utf8');
+    const fromJsonOut = join(work, 'from-json.xlsx');
+    const fromJsonRes = await rig.tool('document_skill_execute', { kind: 'xlsx', operation: 'from-json', args: ['--spec', specPath, '--output', fromJsonOut, '--text-cells'] });
+    assert.equal(fromJsonRes.status, 'ok', 'xlsx/from-json --text-cells 成功');
+    const fjInfo = inspectXlsx(fromJsonOut);
+    assert.deepEqual(fjInfo.sheets[0].rows[0].map(c => c.v), ['00123', '=SUM(1,2)', '-12'], 'from-json 前导零/=起首/-12 文本保真');
+    assert.deepEqual(fjInfo.sheets[0].rows[0].map(c => c.t), ['s', 's', 's'], 'from-json --text-cells 全为字符串类型（不执行公式）');
+
+    const tmplScript = join(work, 'make_tmpl.py');
+    writeFileSync(tmplScript, [
+      'import sys',
+      'from docx import Document',
+      'doc = Document()',
+      'p = doc.add_paragraph()',
+      'p.add_run("值:{% for x in items %}[{{ x }}]{% endfor %}|{% if flag %}真{% else %}假{% endif %}|{{ meta.kind }}|{{ count }}")',
+      'doc.save(sys.argv[1])',
+    ].join('\n'), 'utf8');
+    const tmplPath = join(work, 'tmpl.docx');
+    mustPy([tmplScript, tmplPath]);
+    const valuesPath = join(work, 'values.json');
+    writeFileSync(valuesPath, JSON.stringify({ items: ['甲', '乙'], flag: true, meta: { kind: '合成' }, count: 0 }), 'utf8');
+    const fillOut = join(work, 'filled.docx');
+    const fillRes = await rig.tool('document_skill_execute', { kind: 'docx', operation: 'template-fill', args: ['--engine', 'docxtpl', '--input', tmplPath, '--values', valuesPath, '--output', fillOut] });
+    assert.equal(fillRes.status, 'ok', 'docx/template-fill docxtpl 成功：' + JSON.stringify(fillRes).slice(0, 300));
+    const readScript = join(work, 'read_docx.py');
+    writeFileSync(readScript, ['import json, sys', 'from docx import Document', 'print(json.dumps([p.text for p in Document(sys.argv[1]).paragraphs], ensure_ascii=False))'].join('\n'), 'utf8');
+    const filledTexts = JSON.parse(mustPy([readScript, fillOut]).stdout.trim());
+    assert.ok(filledTexts.some(t => t === '值:[甲][乙]|真|合成|0'), '模板填充 values 保 list/dict/bool 原类型（未字符串化）：' + JSON.stringify(filledTexts));
+
+    console.log('PASS P06-W52 电子表格生成/母表导出：xlsx.mjs契约去重上限、generate_excel工具+路由/文书库登记/重启一致、母表12列/隐藏FID/富文本/冻结/筛选/缓存1..3/原check_deliverables、cache_formulas只改缓存不损原件、data_only反例对照SKILL红线、取消/失败/超时具名不产成品、底稿快照FID稳定与争点回填、from-json与template-fill类型保真');
+  } finally {
+    if (rig) await rig.close();
+    try { rmSync(work, { recursive: true, force: true }); } catch {}
+    for (const [key, value] of savedEnv) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});

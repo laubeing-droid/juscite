@@ -2,7 +2,7 @@
 """直接把 =ROW()-N 的缓存值写进 sheet XML，绕开 LibreOffice 重算。
 理由：recalc 走 LibreOffice 会就地重写工作簿，替换本机未装的字体、
 并把宋体那条也合并掉，富文本与字体表都保不住。"""
-import zipfile, shutil, re, sys
+import zipfile, os, re, sys
 if __name__ == "__main__":
     if {"-h", "--help"} & set(__import__("sys").argv[1:]):   # 只打印用法、什么都不做（原来会把 --help 当成文件名）
         getattr(__import__("sys").stdout, "reconfigure", lambda **k: None)(encoding="utf-8")
@@ -21,7 +21,6 @@ if __name__ == "__main__":
         except Exception:
             pass
 src=sys.argv[1]; tmp=src+".tmp"
-zin=zipfile.ZipFile(src)
 def fix(xml):
     def rep(m):
         ref, f = m.group(1), m.group(2)
@@ -35,11 +34,21 @@ def fix(xml):
     # openpyxl 写出的形态：装了 lxml 是 <f>…</f><v></v>，没装是 <f>…</f><v />（0.9.8 自检：
     # 原来只认前一种，只装 openpyxl 的电脑上序号列没有缓存值，手机与网盘预览里是空的）。两种都填上
     return re.sub(r'<c r="([A-Z]+\d+)"[^>]*><f>([^<]*)</f>(?:<v></v>|<v\s*/>)</c>', rep, xml)
-with zipfile.ZipFile(tmp,"w",zipfile.ZIP_DEFLATED) as zo:
-    for it in zin.infolist():
-        b=zin.read(it.filename)
-        if it.filename.startswith("xl/worksheets/sheet"):
-            b=fix(b.decode("utf-8")).encode("utf-8")
-        zo.writestr(it,b)
-zin.close(); shutil.move(tmp,src)
+# 只写同目录临时件→原子替换：写失败/异常不损原件，finally 清临时件（A0793/A1156）。
+try:
+    zin=zipfile.ZipFile(src)
+    try:
+        with zipfile.ZipFile(tmp,"w",zipfile.ZIP_DEFLATED) as zo:
+            for it in zin.infolist():
+                b=zin.read(it.filename)
+                if it.filename.startswith("xl/worksheets/sheet"):
+                    b=fix(b.decode("utf-8")).encode("utf-8")
+                zo.writestr(it,b)
+    finally:
+        zin.close()
+    os.replace(tmp,src)
+finally:
+    if os.path.exists(tmp):
+        try: os.remove(tmp)
+        except OSError: pass
 print("公式缓存值已写入")

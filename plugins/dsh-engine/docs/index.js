@@ -69,6 +69,8 @@ import { registerDocTools, documentSkillExecute, runChronicleScript, documentSki
 import { executeDocsReview, extractJudgment, registerReviewTools } from './review.js'
 import {mountPdfTools} from './pdf-tools.js'
 import { mountDocx, inspectDocxBoundary } from './docx.js'
+// P06-W52（A0998）：对话生成多工作表电子表格——xlsx.mjs 构建 OOXML，登记走现文书库附件链。
+import { buildXlsxWorkbook, sheetNamesOf } from './xlsx.mjs'
 import { createStructuralProposalService } from './structural-proposals.js'
 import { mountDocumentOperations } from './document-operations.js'
 import { createComparisonService } from './comparison.js'
@@ -3417,6 +3419,77 @@ export function apply(ctx, config) {
   })
   registerReviewTools(ctx, docs)
   const docxService = mountDocx(ctx, { db, docs, dbPath, apiRoute, json, extractDocxParagraphs, defineTool })
+  // ===== P06-W52（A0998）：generate_excel 对话生成多工作表电子表格 =====
+  // xlsx.mjs 构建 OOXML（inlineStr 保真/重名去重/上限）→ 现 docxService.import 同一
+  // 文书库附件链登记（xlsx 容器校验+写受管目录+createDocument+附件元数据），返回文书库
+  // documentId；任一环节失败不登记成功条目。
+  const xlsxNamedError = (message, status, code) => {
+    const error = docsErrorNamed(message, status, code)
+    error.reasonCode = code // 400 时宿主归一 code 闭集，具名 code 经 reason_code 透传
+    return error
+  }
+  const generateExcel = async (input) => {
+    const body = input && typeof input === 'object' && !Array.isArray(input) ? input : {}
+    const title = str(body.title)
+    if (title === '') throw xlsxNamedError('缺少工作簿标题（title）', 400, 'xlsx_title_required')
+    if (!Array.isArray(body.sheets)) throw xlsxNamedError('sheets 必须是工作表数组', 400, 'xlsx_sheets_required')
+    let bytes
+    try {
+      bytes = await buildXlsxWorkbook(title, body.sheets)
+    } catch (error) {
+      throw xlsxNamedError(error instanceof Error ? error.message : String(error), Number(error?.docsStatus) || 400, error?.code || 'xlsx_generate_failed')
+    }
+    const sheetNames = sheetNamesOf(title, body.sheets)
+    const providedName = str(body.filename).replace(/\.xlsx$/i, '')
+    const fallbackName = (providedName || title.replace(/\.xlsx$/i, '')).replace(/[\\/]/g, '-').replace(/\.\./g, '-').trim() || 'document'
+    const filename = safeExportName(providedName, fallbackName, 'xlsx')
+    const caseId = str(body.caseId ?? body.case_id)
+    const registered = await docxService.import({
+      filename,
+      contentBase64: bytes.toString('base64'),
+      caseId,
+      artifactRole: 'deliverable',
+      sourceOf: 'generate_excel',
+      deliverableBatch: '',
+    })
+    return {
+      ok: true,
+      documentId: registered.document.id,
+      revision: registered.document.revision,
+      filename,
+      title,
+      sheetNames,
+      sheetCount: sheetNames.length,
+      bytes: bytes.length,
+    }
+  }
+  ctx.tools.register(defineTool({
+    name: 'generate_excel',
+    description:
+      '生成多工作表 Excel（.xlsx）并存入文书库：按 sheets 给工作表名、表头（header）与二维字符串行值；'
+      + '同名工作表自动加后缀，文本按字面保存（前导零与 = 起首原文不执行公式），返回文书库 documentId。',
+    parameters: {
+      title: { type: 'string', required: true, description: '工作簿标题（同时作为文件名）.' },
+      sheets: {
+        type: 'array', required: true,
+        description: '工作表数组；每表 {name, header, rows}（columns 为 header 旧契约别名）.',
+        items: {
+          type: 'object', additionalProperties: true,
+          properties: {
+            name: { type: 'string', description: '工作表标签名（非法字符清理，重名自动加后缀）.' },
+            header: { type: 'array', items: { type: 'string' }, description: '表头列名.' },
+            columns: { type: 'array', items: { type: 'string' }, description: '可选：header 的旧契约别名.' },
+            rows: { type: 'array', items: { type: 'array', items: { type: 'string' } }, description: '二维字符串值行.' },
+          },
+        },
+      },
+      caseId: { type: 'string', description: '可选关联案件 id.' },
+      filename: { type: 'string', description: '可选输出文件名（缺省由 title 生成 .xlsx）.' },
+    },
+    execute: async (args) => generateExcel(args ?? {}),
+    presentCall: () => ({ card: 'generic', title: '生成电子表格', kind: 'write' }),
+  }))
+  apiRoute('/xlsx/generate', ['POST'], async request => json(await generateExcel((await request.json()) ?? {})))
   // P03-W06：docs 独占 ctx.modelText.document 宿主入口（无该回调时服务具名 503，
   // 不影响挂载）；matrix 沿现 ctx.modelText.complete 结构化输出通道 + 明确回退。
   // P06-W01：同服务扩多文档矩阵抽取作业——模型目录随当前环境解析，真实 Pi 回合走

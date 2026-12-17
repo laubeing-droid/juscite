@@ -23,6 +23,9 @@ CF=json.load(open(sys.argv[1],encoding="utf-8-sig"))
 M={m["mid"]:m for m in CF["materials"]}
 # 律师已存争点（母表内填好后回填 issues=[{fid,issue}]）；模型初次留空不影响后填。
 ISSUES={i.get("fid"):i.get("issue") for i in (CF.get("issues") or []) if isinstance(i,dict) and i.get("fid")}
+# cases 事实底稿快照（带 snapshot 元数据）把律师已存争点投影在 facts[].note；
+# 仅快照口径承接为争点，通用底稿的 note 是自由备注，不冒充争点（不改变简表分组）。
+NOTE_AS_ISSUE = "snapshot" in CF
 def DATE(d,c):
     """四档精度各自的写法。区间档此前掉进 else 被错标为「仅到年」。"""
     dot=lambda x: x.replace("-",".")
@@ -86,7 +89,7 @@ for f in CF["facts"]:
     rows.append({"fid":f["fid"],                     # 事实编号：交付物里不显示，只作标识，供「同一件事同一编号」程序核对
                  "date":DATE(f["date"],f["date_certainty"]),"item":f["item"],
                  "content":f["content"],"note_parts":parts,
-                 "issue":ISSUES.get(f["fid"],""),    # 争点用律师已存 issue；模型初次留空不影响律师后填（E2）
+                 "issue":ISSUES.get(f["fid"],"") or ((f.get("note") or "") if NOTE_AS_ISSUE else ""),    # 争点用律师已存 issue（cases 快照 note 亦承接回填）；模型初次留空不影响后填（E2）
                  "parties":"、".join(PM.get(p,p) for p in (f.get("parties") or [])),
                  "relation":("、".join(DATE(t["date"],t["date_certainty"]).split("（")[0]
                                       for t in CF["facts"] if t["fid"] in rel) if rel else ""),

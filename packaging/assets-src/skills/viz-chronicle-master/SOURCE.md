@@ -14,3 +14,10 @@
 - `scripts/pipeline.py`：step 6 按请求格式实际结果隔离（只请求简表时不跑 Word/Excel 成套自检；未请求简表时不跑简表自检）。
 - `tests/brief_checks.py`：T1 判据同步新契约（超过 MAX_CONTENT 行的正文只允许完整原句续页，不半截），其余判据不变。
 - 不变：脚本互相 import 与整目录结构；`LICENSE.txt`/原权利声明原样保留；本目录未新增外部文件。
+
+## P06-W52（2026-12-18）母表薄改登记（AGPL-3.0-only，原权利声明未改；按集中令改过的原文件不加文件头）
+
+- `scripts/build_xlsx.py`：按 A1156/A0793 薄改三处——①仅显示序号列保留 `=ROW()-HR` 真公式，其余文本列含 `=` 起首原文时强制 `data_type="s"` 按字面写入（原会被 openpyxl 当公式执行）；②`arithmetic_notes` 为 `{where,check,result}` 对象时逐字段取文本（不再把 dict 直接字符串化），缺失字段容错；③末行 stdout 统计改 `len(D["rows"])`，算术备注不计作事实行。列/字体/富文本/冻结/筛选/隐藏 FID 实现未改。
+- `scripts/cache_formulas.py`：按 A0793 加写失败安全——临时件 `src+".tmp"` 的写入包 `try/finally`，异常清临时件且不损原件；成功路径改同目录 `os.replace` 原子替换；`fix(xml)` 的 `ROW()-整数` 正则与补空 `<v>` 语义不变，不经 LibreOffice。
+- `scripts/to_render.py`：按 A1156 在 `issue` 投影给 `ISSUES[fid]` 后，仅对 cases 事实底稿快照口径（含 `snapshot` 元数据）承接 `facts[].note`（P07-W03 的 `exportSnapshot` 把律师已存争点写在 `note`）；通用 casefile 的 `note` 是自由备注，不冒充争点、不改简表分组；其余投影零改动。
+- 不变：脚本互相 import 与整目录结构；`LICENSE.txt`/原权利声明原样保留；本目录未新增外部文件。

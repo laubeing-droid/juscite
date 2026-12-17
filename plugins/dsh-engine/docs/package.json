@@ -16,6 +16,7 @@
   },
   "files": [
     "index.js",
+    "xlsx.mjs",
     "shelf.js",
     "citations.js",
     "upstream/citations/**",
@@ -157,7 +158,9 @@
     "chronology-export.js",
     "upstream/redline/chronology-docx.js",
     "deliveries.js",
-    "evidence-export.js"
+    "evidence-export.js",
+    "upstream/jszip/LICENSE.markdown",
+    "upstream/jszip/SOURCE.md"
   ],
   "dependencies": {
     "@docx-editor.dev/core": "2.37.0",
@@ -167,7 +170,7 @@
     "docxodus": "14.3.0",
     "fflate": "0.8.3",
     "jsonrepair": "^3.15.0",
-    "jszip": "^3.10.2",
+    "jszip": "3.10.2",
     "xlsx": "0.20.3",
     "zod": "4.6.7"
   },
