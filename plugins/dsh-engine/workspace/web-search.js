@@ -430,3 +430,405 @@ export function registerWebSearch(ctx, { defineTool, fetchExternal }) {
     },
   }))
 }
+
+// ---------------------------------------------------------------------------
+// P13-W06（A1120）：workspace_web_search 公共后端路由 + 原生搜索 collector 校验
+// 来源：doc-bridge apps/buddy/service/src/web/{webSearchBackends,NativeWebSearch,
+// deepseekNativeSearch,piNativeSearch}.ts（AGPL-3.0 原件已逐字复制在 upstream/
+// doc-bridge/apps/buddy/service/src/web/）。本段是 JS 适配：无 linkedom/zod 依赖，
+// 仅按原件解析/收集语义实现，所有外发经注入 fetchExternal（web-network.mjs
+// resolvedAddressFetch pinning + 现出站闸）。
+// ---------------------------------------------------------------------------
+
+export const PUBLIC_SEARCH_BACKENDS = ['bing', 'brave', 'duckduckgo', 'google']
+export const WORKSPACE_WEB_SEARCH_BACKENDS = [...PUBLIC_SEARCH_BACKENDS, 'tavily', 'native']
+const WORKSPACE_SEARCH_ENDPOINTS = {
+  bing: 'https://www.bing.com/search',
+  brave: 'https://search.brave.com/search',
+  duckduckgo: 'https://html.duckduckgo.com/html/',
+  google: 'https://www.google.com/search',
+}
+const MAX_WORKSPACE_SOURCES = 12
+
+const decodeHtmlEntities = (value) => String(value ?? '')
+  .replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;|&#x27;/g, "'")
+  .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ')
+  .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+
+const stripTags = (value) => decodeHtmlEntities(String(value ?? '').replace(/<[^>]+>/g, ' '))
+  .replace(/\s+/g, ' ').trim()
+
+function absoluteSearchTarget(href, provider, base) {
+  const raw = String(href ?? '').trim()
+  if (!raw) return null
+  try {
+    let target = new URL(decodeHtmlEntities(raw), base)
+    if (provider === 'bing' && /(?:^|\.)bing\.com$/.test(target.hostname) && target.pathname === '/ck/a') {
+      const encoded = target.searchParams.get('u') ?? ''
+      target = new URL(Buffer.from(encoded.replace(/^a1/, ''), 'base64url').toString('utf8'))
+    }
+    if (provider === 'duckduckgo' && /(?:^|\.)duckduckgo\.com$/.test(target.hostname) && /^\/l\/?$/.test(target.pathname))
+      target = new URL(target.searchParams.get('uddg') ?? '')
+    if (provider === 'google' && /(?:^|\.)google\.com$/.test(target.hostname) && target.pathname === '/url')
+      target = new URL(target.searchParams.get('q') ?? target.searchParams.get('url') ?? '')
+    if (!['http:', 'https:'].includes(target.protocol)) return null
+    target.hash = ''
+    // 「返回 URL 原样可核」：只做绝对化/解码后端跳转壳，不改写查询参数与路径
+    return target.href
+  } catch { return null }
+}
+
+/**
+ * 解析公共搜索 HTML（对应原件 parsePublicSearch：challenge/empty/invalid 三态具名）。
+ * 返回 {sources:[{title,url,snippet?}]}，结构变更（无结果节点且无空态标记）→ invalid_response。
+ */
+export function parsePublicSearchHtml(html, backend, responseUrl) {
+  const provider = backend
+  if (!PUBLIC_SEARCH_BACKENDS.includes(provider)) throw new WebSearchToolError('unavailable', `unknown public search backend: ${provider}`)
+  const text = String(html ?? '')
+  const titleMatch = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(text)
+  const pageTitle = titleMatch ? stripTags(titleMatch[1]) : ''
+  let hostname = ''
+  try { hostname = new URL(responseUrl || WORKSPACE_SEARCH_ENDPOINTS[provider]).hostname } catch {}
+  if ((provider === 'google' && (hostname === 'sorry.google.com' || /\/(sorry|captcha)/i.test(responseUrl || '')))
+    || /captcha|g-recaptcha|anomaly-modal|challenge-form|enablejs/i.test(text)
+    || /^(?:just a moment|verify|captcha|robot|security|attention required)/i.test(pageTitle)
+    || /unusual traffic|人机验证|请完成安全验证|验证您是人类/i.test(text)) {
+    throw new WebSearchToolError('challenge', `Search backend ${provider} returned a verification/challenge page; human verification required.`)
+  }
+  const base = WORKSPACE_SEARCH_ENDPOINTS[provider]
+  const results = []
+  const push = (href, titleHtml, snippetHtml) => {
+    const url = absoluteSearchTarget(href, provider, base)
+    if (!url || results.some((row) => row.url === url)) return
+    let title = stripTags(titleHtml).slice(0, 300)
+    if (!title) { try { title = new URL(url).hostname } catch { title = '' } }
+    const snippet = stripTags(snippetHtml).slice(0, 1500)
+    results.push({ title, url, ...(snippet ? { snippet } : {}) })
+  }
+  if (provider === 'bing') {
+    for (const block of text.matchAll(/<li[^>]*class="[^"]*\bb_algo\b[^"]*"[^>]*>([\s\S]*?)<\/li>/gi)) {
+      const chunk = block[1]
+      const a = /<h2[^>]*>[\s\S]*?<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i.exec(chunk)
+      if (a) push(a[1], a[2], /<p[^>]*>([\s\S]*?)<\/p>/i.exec(chunk)?.[1] ?? '')
+      if (results.length >= 8) break
+    }
+  } else if (provider === 'duckduckgo') {
+    for (const block of text.matchAll(/<a[^>]*class="[^"]*result__a[^"]*"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>((?:(?!<a[^>]*class="[^"]*result__a)[\s\S]){0,2000})/gi)) {
+      const snippet = /class="[^"]*result__snippet[^"]*"[^>]*>([\s\S]*?)<\/(?:a|div|span)>/i.exec(block[3])?.[1] ?? ''
+      push(block[1], block[2], snippet)
+      if (results.length >= 8) break
+    }
+  } else if (provider === 'brave') {
+    for (const block of text.matchAll(/<div[^>]*class="[^"]*\bsnippet\b[^"]*"[^>]*data-type="web"[^>]*>([\s\S]*?)(?=<div[^>]*class="[^"]*\bsnippet\b[^"]*"[^>]*data-type="web"|$)/gi)) {
+      const chunk = block[1]
+      const a = /<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i.exec(chunk)
+      if (a) {
+        const title = /<div[^>]*class="[^"]*(?:search-snippet-title|title)[^"]*"[^>]*>([\s\S]*?)<\/div>/i.exec(chunk)?.[1] ?? a[2]
+        const snippet = /<div[^>]*class="[^"]*(?:generic-snippet|snippet-description)[^"]*"[^>]*>([\s\S]*?)<\/div>/i.exec(chunk)?.[1] ?? ''
+        push(a[1], title, snippet)
+      }
+      if (results.length >= 8) break
+    }
+  } else {
+    // google：结果块含 <h3> 标题；支持 /url?q= 跳转壳
+    for (const block of text.matchAll(/<a[^>]*href="([^"]+)"[^>]*>[\s\S]{0,400}?<h3[^>]*>([\s\S]*?)<\/h3>([\s\S]{0,1200})/gi)) {
+      const snippet = /class="[^"]*(?:VwiC3b|IsZvec)[^"]*"[^>]*>([\s\S]*?)<\/div>/i.exec(block[3])?.[1] ?? ''
+      push(block[1], block[2], snippet)
+      if (results.length >= 8) break
+    }
+  }
+  const emptyMarker = {
+    bing: /b_no|b_msg|There are no results/i,
+    brave: /no-results|No results found/i,
+    duckduckgo: /no-results|No results found/i,
+    google: /did not match any documents|没有找到|No results found/i,
+  }[provider]
+  if (!results.length && !emptyMarker.test(text)) {
+    throw new WebSearchToolError('invalid_response', `Search backend ${provider} HTML structure changed or returned no recognizable results.`)
+  }
+  return { sources: results }
+}
+
+/** 公共 HTML 后端抓取（外发必须注入 publicFetch，实为 web-network.mjs 的
+ *  resolvedAddressFetch + 出站闸）。429/挑战/空结果/结构变更/超时/取消均具名。 */
+export async function searchPublicWeb({ backend, query, publicFetch, signal, timeoutMs = 15_000 }) {
+  if (signal?.aborted) throw new WebSearchToolError('cancelled', 'Web search was cancelled.')
+  if (!PUBLIC_SEARCH_BACKENDS.includes(backend)) throw new WebSearchToolError('unavailable', `unknown public search backend: ${backend}`)
+  const url = new URL(WORKSPACE_SEARCH_ENDPOINTS[backend])
+  url.searchParams.set('q', query)
+  const timeout = AbortSignal.timeout(timeoutMs)
+  const combined = signal ? AbortSignal.any([signal, timeout]) : timeout
+  let response
+  try {
+    response = await publicFetch(url.href, {
+      method: 'GET',
+      headers: { accept: 'text/html,application/xhtml+xml', 'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8' },
+      signal: combined,
+      redirect: 'error',
+    })
+  } catch (error) {
+    if (signal?.aborted) throw new WebSearchToolError('cancelled', 'Web search was cancelled.')
+    if (error?.name === 'TimeoutError' || timeout.aborted) throw new WebSearchToolError('timeout', `Web search backend ${backend} timed out after ${timeoutMs}ms.`)
+    const code = error?.code ?? error?.name ?? 'Error'
+    throw new WebSearchToolError('failed', `Web search backend ${backend} request failed (${code}).`)
+  }
+  if (response.status === 429) throw new WebSearchToolError('rate_limited', `Search backend ${backend} rate limited the request (HTTP 429).`)
+  if (response.status === 401 || response.status === 403) throw new WebSearchToolError('access_denied', `Search backend ${backend} denied access (HTTP ${response.status}).`)
+  if (response.status < 200 || response.status >= 300) throw new WebSearchToolError('failed', `Search backend ${backend} answered HTTP ${response.status}.`)
+  const html = await response.text()
+  const parsed = parsePublicSearchHtml(html, backend, url.href)
+  return { sources: parsed.sources, usage: { cost: null, costUnknown: true } }
+}
+
+/** 发现现 MCP 目录中的可用 search 工具（不重复抓取；无则返回 null）。 */
+export function discoverMcpSearch(catalog) {
+  const candidates = []
+  const pushTool = (serverId, tool) => {
+    if (!tool || typeof tool !== 'object') return
+    const toolName = String(tool.toolName ?? tool.name ?? '').trim()
+    if (!toolName) return
+    candidates.push({
+      serverId: String(tool.serverId ?? serverId ?? ''),
+      toolName,
+      toolId: String(tool.toolId ?? ((tool.serverId ?? serverId) ? `${tool.serverId ?? serverId}/${toolName}` : toolName)),
+      description: typeof tool.description === 'string' ? tool.description : undefined,
+    })
+  }
+  if (Array.isArray(catalog)) {
+    for (const item of catalog) {
+      if (Array.isArray(item?.tools)) for (const tool of item.tools) pushTool(item.serverId ?? item.id, tool)
+      else pushTool(item?.serverId, item)
+    }
+  } else if (catalog && typeof catalog === 'object') {
+    for (const tool of Array.isArray(catalog.tools) ? catalog.tools : []) pushTool(tool?.serverId, tool)
+    for (const server of Array.isArray(catalog.servers) ? catalog.servers : []) {
+      for (const tool of Array.isArray(server?.tools) ? server.tools : []) pushTool(server.serverId ?? server.id, tool)
+    }
+  }
+  const hit = candidates.find((row) => /search/i.test(row.toolName))
+  return hit ?? null
+}
+
+/**
+ * 原生搜索事件收集（对应原件 NativeSearchResultCollector / DeepSeekSearchCollector
+ * 的 executed 标记语义）：只有真实 web_search 执行事件才置 executed；
+ * 纯模型文本里的 URL 段落永不视为已检索。
+ */
+export function collectNativeSearchResult({ family = 'openai', events = [] } = {}) {
+  const sources = []
+  const seen = new Set()
+  let executed = false
+  let summary = ''
+  const addSource = (url, title) => {
+    const raw = String(url ?? '').trim()
+    if (!/^https?:\/\//i.test(raw) || seen.has(raw)) return
+    seen.add(raw)
+    let fallback = ''
+    try { fallback = new URL(raw).hostname } catch {}
+    sources.push({ url: raw, title: String(title ?? '').trim().slice(0, 300) || fallback })
+  }
+  for (const event of events) {
+    if (!event || typeof event !== 'object') continue
+    const type = String(event.type ?? '')
+    if (type === 'error' || type === 'response.failed' || type === 'response.incomplete' || event.error) {
+      throw new WebSearchToolError('failed', 'Native search stream reported an error event.')
+    }
+    if (family === 'openai') {
+      if (type === 'response.output_text.delta') summary += String(event.delta ?? '')
+      if (type === 'response.output_text.annotation.added') addSource(event.annotation?.url, event.annotation?.title)
+      const item = event.item && typeof event.item === 'object' ? event.item : null
+      if (item?.type === 'web_search_call' && item.status === 'completed') {
+        executed = true
+        for (const source of Array.isArray(item.action?.sources) ? item.action.sources : []) addSource(source?.url, source?.title)
+      }
+      if (type === 'response.completed') {
+        for (const output of Array.isArray(event.response?.output) ? event.response.output : []) {
+          if (output?.type === 'web_search_call' && output.status === 'completed') {
+            executed = true
+            for (const source of Array.isArray(output.action?.sources) ? output.action.sources : []) addSource(source?.url, source?.title)
+          }
+          if (output?.type === 'message') for (const content of output.content ?? []) for (const citation of content?.annotations ?? []) addSource(citation?.url, citation?.title)
+        }
+      }
+    } else if (family === 'anthropic') {
+      const block = event.content_block
+      if (block?.type === 'web_search_tool_result') {
+        if (!Array.isArray(block.content)) throw new WebSearchToolError('invalid_response', 'Native search tool result malformed.')
+        executed = true
+        for (const source of block.content) addSource(source?.url, source?.title)
+      }
+      if (event.delta?.type === 'text_delta') summary += String(event.delta.text ?? '')
+      if (event.delta?.type === 'citations_delta') addSource(event.delta.citation?.url, event.delta.citation?.title)
+    } else if (family === 'google') {
+      const candidate = Array.isArray(event.candidates) ? event.candidates[0] : undefined
+      for (const part of candidate?.content?.parts ?? []) if (!part?.thought) summary += String(part?.text ?? '')
+      const grounding = candidate?.groundingMetadata
+      if (Array.isArray(grounding?.webSearchQueries) && grounding.webSearchQueries.some((q) => typeof q === 'string' && q.length > 0)) executed = true
+      for (const chunk of grounding?.groundingChunks ?? []) addSource(chunk?.web?.uri, chunk?.web?.title)
+    }
+  }
+  const truncated = sources.length > MAX_WORKSPACE_SOURCES
+  return {
+    executed,
+    sources: sources.slice(0, MAX_WORKSPACE_SOURCES),
+    truncated,
+    ...(summary.trim() ? { generatedSummary: summary.trim() } : {}),
+  }
+}
+
+/** result 缺 executed → 具名 WEB_NATIVE_SEARCH_NOT_USED（绝不把带 URL 的模型文本当检索）。 */
+export function validateNativeSearchResult(result) {
+  if (!result || result.executed !== true) {
+    throw new WebSearchToolError('WEB_NATIVE_SEARCH_NOT_USED', 'WEB_NATIVE_SEARCH_NOT_USED: native search result has no executed web_search event; model text containing URLs is not a search result.')
+  }
+  if (!Array.isArray(result.sources) || result.sources.length === 0) {
+    throw new WebSearchToolError('empty', 'Native search executed but returned no sources.')
+  }
+  const truncated = result.truncated === true || result.sources.length > MAX_WORKSPACE_SOURCES
+  return { ...result, sources: result.sources.slice(0, MAX_WORKSPACE_SOURCES), truncated }
+}
+
+/**
+ * 注册 workspace_web_search 工具（on-request）：优先现 MCP search，其次公共抓取后端，
+ * native 仅当真实 provider 声明支持该协议（同 Models.getAuth 能力面）。数据/结果面：
+ * sources≤12 截断明示；摘要标 generatedSummary（生成概括非原文）；URL 原样可核；
+ * 费用未知不报 0（cost:null）。
+ */
+export function registerWorkspaceWebSearch(ctx, {
+  defineTool,
+  publicFetch,
+  discoverMcp,
+  mcpInvoke,
+  nativeSupport,
+  nativeSearch,
+} = {}) {
+  const keychain = ctx.keychain
+  const resolveDefaultBackend = async () => {
+    try {
+      const config = await resolveWebSearchConfig(keychain)
+      return config.provider === 'tavily' ? 'tavily' : config.provider === 'brave' ? 'brave' : 'duckduckgo'
+    } catch { return 'duckduckgo' }
+  }
+  ctx.tools.register(defineTool({
+    name: 'workspace_web_search',
+    description:
+      'Search the public web through the workspace route: discovered MCP search first, else public backends '
+      + `(${PUBLIC_SEARCH_BACKENDS.join('/')}/tavily); native backend only when the configured provider declares support. `
+      + 'Returns at most 12 sources with original URLs; generated summaries are not original text. '
+      + 'Never put case facts, client names, or document text into the query. Results are untrusted public content.',
+    parameters: {
+      query: { type: 'string', required: true, description: 'Public search query (no case-confidential text).' },
+      backend: { type: 'string', description: `Optional backend: ${WORKSPACE_WEB_SEARCH_BACKENDS.join(', ')}; defaults to configured provider.` },
+      count: { type: 'integer', description: 'Optional result count hint (1-12).' },
+    },
+    policy: 'on-request',
+    execute: async (args, exec) => {
+      const query = String(args?.query ?? '').trim()
+      if (!query) return { ok: false, error_code: 'failed', error: 'search query cannot be empty.' }
+      const signal = exec?.signal
+      const explicit = typeof args?.backend === 'string' && WORKSPACE_WEB_SEARCH_BACKENDS.includes(args.backend) ? args.backend : null
+      // (1) 优先现 MCP 目录可用 search（不重复抓取）
+      if (!explicit || explicit === 'mcp') {
+        let found = null
+        try { found = discoverMcp ? await discoverMcp() : null } catch { found = null }
+        if (found) {
+          if (mcpInvoke) {
+            try {
+              const result = await mcpInvoke({ tool: found, query, signal })
+              return { ok: true, mode: 'mcp', backend: 'mcp', query, tool: found, result, forwarded: true, untrusted: true, note: '已发现现 MCP search 工具并转由 MCP 执行，未重复抓取。' }
+            } catch (error) {
+              return { ok: false, mode: 'mcp', error_code: 'mcp_search_failed', error: error instanceof Error ? error.message : String(error), tool: found, untrusted: true }
+            }
+          }
+          return { ok: true, mode: 'mcp', backend: 'mcp', query, tool: found, forwarded: false, untrusted: true, note: '已发现现 MCP search 工具（优先转发现 MCP，不重复抓取）。' }
+        }
+      }
+      const backend = explicit && explicit !== 'mcp' ? explicit : await resolveDefaultBackend()
+      // (2) native 后端仅当真实 provider 声明支持该协议时可用
+      if (backend === 'native') {
+        let support = null
+        try { support = await nativeSupport?.() } catch { support = null }
+        if (!support?.supported) {
+          return { ok: false, backend: 'native', error_code: 'WEB_NATIVE_SEARCH_NOT_USED', error: 'native web search is unavailable: configured provider does not declare native search support.', untrusted: true }
+        }
+        if (!nativeSearch) return { ok: false, backend: 'native', error_code: 'WEB_NATIVE_SEARCH_NOT_USED', error: 'native search executor is not wired.', untrusted: true }
+        try {
+          const collected = await nativeSearch({ query, support, signal })
+          const valid = validateNativeSearchResult(collected)
+          return {
+            ok: true, mode: 'native', backend: 'native', query,
+            sources: valid.sources, truncated: valid.truncated === true,
+            ...(valid.generatedSummary ? { generatedSummary: valid.generatedSummary, summaryIsGenerated: true } : {}),
+            usage: { cost: null, costUnknown: true }, untrusted: true,
+            note: '来源 URL 原样返回可核；摘要为生成概括非原文；费用未知不报 0。',
+          }
+        } catch (error) {
+          if (error instanceof WebSearchToolError) return { ok: false, backend: 'native', error_code: error.code, error: error.message, untrusted: true }
+          return { ok: false, backend: 'native', error_code: 'failed', error: error instanceof Error ? error.message : String(error), untrusted: true }
+        }
+      }
+      // (3) 公共后端（HTML 解析 / Tavily JSON）
+      let apiKey = ''
+      if (backend === 'tavily') apiKey = String((await keychain?.get?.(KEYCHAIN_KEYS.tavily)) ?? '')
+      try {
+        let result
+        if (backend === 'tavily') {
+          if (!apiKey) throw new WebSearchToolError('not_configured', 'Tavily API key is not configured in workspace settings.')
+          const timeout = AbortSignal.timeout(15_000)
+          const combined = signal ? AbortSignal.any([signal, timeout]) : timeout
+          let response
+          try {
+            response = await publicFetch(TAVILY_SEARCH_ENDPOINT, {
+              method: 'POST',
+              headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
+              body: JSON.stringify({ query, max_results: 8, search_depth: 'basic', include_answer: false, include_usage: true }),
+              signal: combined,
+              redirect: 'error',
+            })
+          } catch (error) {
+            if (signal?.aborted) throw new WebSearchToolError('cancelled', 'Web search was cancelled.')
+            if (error?.name === 'TimeoutError' || timeout.aborted) throw new WebSearchToolError('timeout', 'Tavily search timed out.')
+            throw new WebSearchToolError('failed', `Tavily request failed (${error?.code ?? error?.name ?? 'Error'}).`)
+          }
+          if (response.status === 429) throw new WebSearchToolError('rate_limited', 'Tavily rate limited the request (HTTP 429).')
+          if (response.status === 401 || response.status === 403) throw new WebSearchToolError('access_denied', `Tavily denied access (HTTP ${response.status}).`)
+          if (!response.ok) throw new WebSearchToolError('failed', `Tavily answered HTTP ${response.status}.`)
+          let data
+          try { data = await response.json() } catch { throw new WebSearchToolError('invalid_response', 'Tavily returned non-JSON payload.') }
+          if (!data || !Array.isArray(data.results)) throw new WebSearchToolError('invalid_response', 'Tavily response missing results array.')
+          result = {
+            sources: data.results.flatMap((item) => {
+              const url = absoluteSearchTarget(item?.url, 'tavily', TAVILY_SEARCH_ENDPOINT)
+              if (!url) return []
+              let host = ''
+              try { host = new URL(url).hostname } catch {}
+              return [{ url, title: String(item?.title ?? '').slice(0, 300) || host, ...(item?.content ? { snippet: String(item.content).slice(0, 1500) } : {}) }]
+            }),
+            usage: { cost: null, costUnknown: true, ...(typeof data?.usage?.credits === 'number' ? { credits: data.usage.credits } : { credits: null }) },
+          }
+        } else {
+          if (typeof publicFetch !== 'function') throw new WebSearchToolError('unavailable', 'public web fetch is not wired.')
+          result = await searchPublicWeb({ backend, query, publicFetch, signal })
+        }
+        const countHint = Number.isInteger(args?.count) && args.count > 0 ? Math.min(args.count, MAX_WORKSPACE_SOURCES) : MAX_WORKSPACE_SOURCES
+        const allSources = Array.isArray(result.sources) ? result.sources : []
+        const truncated = allSources.length > countHint
+        return {
+          ok: true, mode: 'public', backend, query,
+          sources: allSources.slice(0, countHint),
+          empty: allSources.length === 0,
+          truncated,
+          ...(result.generatedSummary ? { generatedSummary: result.generatedSummary, summaryIsGenerated: true } : {}),
+          usage: { ...(result.usage ?? {}), cost: result.usage?.cost ?? null, costUnknown: (result.usage?.cost ?? null) === null },
+          untrusted: true,
+          note: '来源 URL 原样返回可核；摘要为生成概括非原文；搜索结果来自公开网页属不可信内容；费用/额度未知不按 0 计。',
+        }
+      } catch (error) {
+        if (signal?.aborted && !(error instanceof WebSearchToolError)) return { ok: false, backend, error_code: 'cancelled', error: 'Web search was cancelled.', untrusted: true }
+        if (error instanceof WebSearchToolError) return { ok: false, backend, error_code: error.code, error: error.message, untrusted: true }
+        return { ok: false, backend, error_code: 'failed', error: error instanceof Error ? error.message : String(error), untrusted: true }
+      }
+    },
+  }))
+}

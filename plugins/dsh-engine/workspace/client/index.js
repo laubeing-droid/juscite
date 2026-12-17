@@ -7910,7 +7910,7 @@ function ImageSettings() {
     h22("p", { role: "status" }, message)
   );
 }
-function Profile() {
+function Profile({ onSelectThread } = {}) {
   const [saved, setSaved] = useState25(null), [draft, setDraft] = useState25(null), [busy, setBusy] = useState25(true), [notice, setNotice] = useState25("");
   const avatarPicker = useRef21(null);
   useEffect24(() => {
@@ -8021,6 +8021,11 @@ function Profile() {
     h22(DisplayPreferences),
     h22(ImageSettings),
     h22(WebSearchPanel),
+    h22(UsageAnalyticsPanel, { onSelectThread }),
+    h22(ModelRolesPanel),
+    h22(ProviderManagementPanel),
+    h22(ServiceStatusPanel),
+    h22(UsageQuotaPanel),
     h22(CommandPermissions),
     h22(AccessPanel),
     h22(TeamPanel)
@@ -12753,6 +12758,384 @@ function WorkspaceRootsPanel() {
     setWatchEvents(value.events || []);
   }
 }
+var p13WorkspaceUrl = "juscite-workspace/";
+async function p13Request(path, body) {
+  return homeRequest(p13WorkspaceUrl + path, body);
+}
+var usageReasonLabel = { price_unknown: "\u5355\u4EF7\u672A\u77E5", currency_unknown: "\u6C47\u7387/\u5E01\u79CD\u672A\u77E5", usage_unknown: "\u7528\u91CF\u672A\u77E5", usage_partial: "\u90E8\u5206\u7528\u91CF\u672A\u77E5" };
+var fixedBillingLine = "\u91D1\u989D\u4E3A\u4F30\u7B97\uFF0C\u4EE5\u670D\u52A1\u5546\u8D26\u5355\u4E3A\u51C6\uFF1B\u53D6\u6D88\u540E\u5DF2\u53D1\u51FA\u7684\u8BF7\u6C42\u4ECD\u53EF\u80FD\u8BA1\u8D39";
+function UsageAnalyticsPanel({ onSelectThread } = {}) {
+  const [data, setData] = useState25(null), [occupancy, setOccupancy] = useState25(null), [error, setError] = useState25(""), [busy, setBusy] = useState25(false);
+  const load = useCallback2(async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const [analytics, occ] = await Promise.all([
+        p13Request("usage/analytics"),
+        p13Request("usage/task-occupancy").catch((failure) => ({ ok: false, error: failure.message }))
+      ]);
+      setData(analytics);
+      setOccupancy(occ);
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+  useEffect24(() => {
+    void load();
+  }, [load]);
+  const openThread = (threadId) => {
+    if (!threadId) return;
+    if (typeof onSelectThread === "function") onSelectThread(threadId);
+    else window.dispatchEvent(new CustomEvent("juscite:open-thread", { detail: { threadId } }));
+  };
+  const money = (estimated) => estimated && estimated.byCurrency && estimated.byCurrency.length ? estimated.byCurrency.map((row8) => row8.amount + " " + row8.currency).join(" \xB7 ") : "\u65E0\u53EF\u7D2F\u52A0\u7684\u5DF2\u5B9A\u4EF7\u8C03\u7528\uFF08\u672A\u8BA1\u5165\u9879\u5355\u5217\uFF0C\u4E0D\u663E\u793A 0 \u5143\u5408\u8BA1\uFF09";
+  const table = (title, rows, keyField) => h22(
+    "div",
+    { "data-usage-group": title },
+    h22("h4", null, title),
+    h22(
+      "table",
+      null,
+      h22("thead", null, h22("tr", null, [keyField, "\u8C03\u7528", "\u8F93\u5165", "\u8F93\u51FA", "cacheRead \u5355\u5217", "\u5408\u8BA1\uFF08\u4E0D\u542B cacheRead\uFF09", "\u672A\u8BA1\u5165"].map((label2) => h22("th", { key: label2 }, label2)))),
+      h22("tbody", null, (rows || []).map((row8, index) => h22(
+        "tr",
+        { key: String(row8[keyField] ?? index) },
+        h22("td", null, String(row8[keyField] ?? "")),
+        h22("td", null, row8.modelCalls),
+        h22("td", null, row8.inputTokens),
+        h22("td", null, row8.outputTokens),
+        h22("td", null, row8.cacheReadTokens),
+        h22("td", null, row8.totalTokens),
+        h22("td", null, row8.unknownCount)
+      )))
+    )
+  );
+  return h22(
+    "section",
+    { "data-usage-analytics": "", style: { marginTop: 24, padding: 20, border: "1px solid var(--ds-border)", borderRadius: 8 } },
+    h22("h2", { style: { fontSize: 20, fontWeight: 600 } }, "\u7528\u91CF"),
+    h22("p", { "data-billing-note": "fixed" }, fixedBillingLine),
+    h22("button", { type: "button", style: control2, disabled: busy, onClick: () => void load() }, busy ? "\u6B63\u5728\u5237\u65B0\u2026" : "\u5237\u65B0\u7528\u91CF"),
+    error && h22("p", { role: "alert", style: { color: "var(--ds-danger)" } }, error),
+    data && h22(
+      React14.Fragment,
+      null,
+      h22(
+        "div",
+        { "data-usage-estimated": "", style: { marginTop: 12 } },
+        h22("strong", null, "\u4F30\u7B97\u5408\u8BA1\uFF1A"),
+        money(data.estimatedTotal),
+        data.estimatedTotal?.mixedCurrency ? "\uFF08\u591A\u5E01\u79CD\u5206\u5217\uFF0C\u4E0D\u5408\u5E76\uFF09" : ""
+      ),
+      h22(
+        "div",
+        { "data-usage-unknown": "", style: { marginTop: 12 } },
+        h22("strong", null, "\u672A\u8BA1\u5165\uFF08" + (data.unknownCount ?? 0) + "\uFF09\uFF1A"),
+        (data.unknownItems || []).length === 0 ? "\u65E0" : h22("ul", null, data.unknownItems.map((item, index) => h22(
+          "li",
+          { key: (item.key || "") + index },
+          (item.model || "\u672A\u77E5\u6A21\u578B") + " \xB7 " + (usageReasonLabel[item.reason] || item.reason) + "\uFF08\u4E0D\u663E\u793A\u4E3A 0\uFF09"
+        )))
+      ),
+      h22("p", { style: { color: "var(--ds-text-muted)" } }, data.billingNote || ""),
+      h22("div", { "data-usage-trends": "" }, table("\u6309\u65E5", data.groups?.day, "date"), table("\u6309\u6A21\u578B", data.groups?.model, "model"), table("\u6309\u4EFB\u52A1", data.groups?.task, "purpose")),
+      h22(
+        "div",
+        { "data-usage-top-tasks": "" },
+        h22("h4", null, "Top \u4EFB\u52A1"),
+        h22("ul", null, (data.groups?.task || []).slice().sort((a, b) => b.modelCalls - a.modelCalls).map((row8) => h22(
+          "li",
+          { key: row8.purpose },
+          h22("button", { type: "button", style: control2, onClick: () => openThread(row8.threadIds?.[0]) }, "\u6253\u5F00\u771F\u5B9E\u4F1A\u8BDD\uFF1A" + row8.purpose + " \xB7 " + row8.modelCalls + " \u6B21")
+        )))
+      )
+    ),
+    occupancy && occupancy.ok && h22(
+      "div",
+      { "data-usage-occupancy": "" },
+      h22("h4", null, "\u4EFB\u52A1\u5360\u7528\u6761\uFF08\u56DE\u5408 / \u89C6\u9891 / \u89E3\u6790 / \u7D22\u5F15\uFF09"),
+      h22("ul", null, (occupancy.owners || []).map((row8) => h22("li", { key: row8.owner }, row8.owner + " \xB7 " + row8.status + " \xB7 " + row8.count + (row8.recovery ? " \xB7 \u6062\u590D\uFF1A" + row8.recovery : ""))))
+    )
+  );
+}
+function ModelRolesPanel() {
+  const [state, setState] = useState25(null), [roles2, setRoles] = useState25({}), [notice, setNotice] = useState25(""), [error, setError] = useState25("");
+  const load = useCallback2(async () => {
+    try {
+      const value = await p13Request("model-roles");
+      setState(value);
+      setRoles(value.roles || {});
+      setError("");
+    } catch (failure) {
+      setError(failure.message);
+    }
+  }, []);
+  useEffect24(() => {
+    void load();
+  }, [load]);
+  const rolesList = [["agent", "\u667A\u80FD\u4F53"], ["vision", "\u89C6\u89C9\u626B\u63CF"], ["materialAnalysis", "\u6750\u6599\u5206\u6790"]];
+  const models = state?.models || [];
+  const levels = state?.thinkingLevels || ["off", "low", "high", "max"];
+  const setRole = (role, patch) => setRoles((previous) => ({ ...previous, [role]: { modelId: null, thinkingLevel: null, ...previous?.[role] || {}, ...patch } }));
+  const save2 = async () => {
+    try {
+      const value = await p13Request("model-roles", { roles: roles2 });
+      setState((previous) => ({ ...previous, roles: value.roles }));
+      setNotice("\u89D2\u8272\u914D\u7F6E\u5DF2\u4FDD\u5B58\uFF08\u53EA\u5B58 workspace \u914D\u7F6E\u57DF\uFF0C\u4E0D\u542B\u5BC6\u94A5\uFF09");
+    } catch (failure) {
+      setError(failure.message);
+    }
+  };
+  return h22(
+    "section",
+    { "data-model-roles": "", style: { marginTop: 24, padding: 20, border: "1px solid var(--ds-border)", borderRadius: 8 } },
+    h22("h2", { style: { fontSize: 20, fontWeight: 600 } }, "\u6A21\u578B\u89D2\u8272"),
+    h22("p", { style: { color: "var(--ds-text-muted)" } }, "\u4E09\u4E2A\u89D2\u8272\u5206\u522B\u9009\u62E9\u6A21\u578B\u76EE\u5F55 ID \u4E0E\u601D\u8003\u6863\u4F4D\uFF08off/low/high/max\uFF09\uFF1B\u672A\u8BBE\u6CBF\u5F53\u524D\u6240\u9009\u6A21\u578B\uFF1B\u4E0D\u652F\u6301\u7684\u6863\u4F4D\u4E0D\u53EF\u8C03\u5E76\u4EE5 thinking_unsupported \u5177\u540D\u62A5\u9519\u3002"),
+    error && h22("p", { role: "alert", style: { color: "var(--ds-danger)" } }, error),
+    notice && h22("p", { role: "status" }, notice),
+    rolesList.map(([role, label2]) => {
+      const current = roles2?.[role] || {};
+      return h22(
+        "div",
+        { key: role, style: { marginTop: 12, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" } },
+        h22("strong", null, label2),
+        h22(
+          "select",
+          { "aria-label": label2 + " \u6A21\u578B", style: control2, value: current.modelId || "", onChange: (event) => setRole(role, { modelId: event.target.value || null }) },
+          h22("option", { value: "" }, "\u672A\u8BBE\uFF08\u6CBF\u5F53\u524D\u6240\u9009\u6A21\u578B\uFF09"),
+          models.map((model, index) => h22("option", { key: index, value: model.modelID }, (model.providerID ? model.providerID + "/" : "") + model.modelID))
+        ),
+        h22(
+          "select",
+          { "aria-label": label2 + " \u601D\u8003\u6863\u4F4D", style: control2, value: current.thinkingLevel || "", onChange: (event) => setRole(role, { thinkingLevel: event.target.value || null }) },
+          h22("option", { value: "" }, "\u7F3A\u7701\uFF08off\uFF09"),
+          levels.map((level) => h22("option", { key: level, value: level }, level))
+        )
+      );
+    }),
+    h22(
+      "div",
+      { style: { marginTop: 12 } },
+      h22("button", { type: "button", style: control2, onClick: () => void load() }, "\u5237\u65B0\u6A21\u578B\u76EE\u5F55"),
+      h22("button", { type: "button", style: { ...control2, marginLeft: 8 }, onClick: () => void save2() }, "\u4FDD\u5B58\u89D2\u8272\u914D\u7F6E")
+    )
+  );
+}
+function ProviderManagementPanel() {
+  const [data, setData] = useState25(null), [error, setError] = useState25(""), [notice, setNotice] = useState25("");
+  const [form2, setForm] = useState25({ label: "", baseUrl: "" });
+  const load = useCallback2(async () => {
+    try {
+      setData(await p13Request("providers"));
+      setError("");
+    } catch (failure) {
+      setError(failure.message);
+    }
+  }, []);
+  useEffect24(() => {
+    void load();
+  }, [load]);
+  const act = async (body) => {
+    try {
+      const value = await p13Request("providers", body);
+      setNotice("\u5DF2\u5904\u7406\uFF1A" + body.action + (value.error ? "\uFF08" + value.error + "\uFF09" : ""));
+      setError("");
+      await load();
+    } catch (failure) {
+      setError(failure.message);
+    }
+  };
+  const providers2 = [...data?.added || [], ...data?.custom || []];
+  return h22(
+    "section",
+    { "data-provider-management": "", style: { marginTop: 24, padding: 20, border: "1px solid var(--ds-border)", borderRadius: 8 } },
+    h22("h2", { style: { fontSize: 20, fontWeight: 600 } }, "\u670D\u52A1\u5546"),
+    h22("p", { style: { color: "var(--ds-text-muted)" } }, "\u670D\u52A1\u5546\u7BA1\u7406\uFF1A\u6DFB\u52A0/\u6539\u540D/\u542F\u7528\u505C\u7528/\u6A21\u578B\u542F\u505C/\u9ED8\u8BA4/\u5237\u65B0\u6765\u6E90/\u6062\u590D\u6765\u6E90\u3002\u767B\u5F55/\u53D6\u6D88/\u767B\u51FA\u6309\u94AE\u4E0E\u6311\u6218\u6587\u672C\u4E0D\u5728\u6B64\u533A\uFF08\u5F52\u300C\u8FDE\u63A5\u5668\u4E0E\u6A21\u578B\u51ED\u636E\u300D\u533A\u5757\uFF09\u3002"),
+    error && h22("p", { role: "alert", style: { color: "var(--ds-danger)" } }, error),
+    notice && h22("p", { role: "status" }, notice),
+    data && h22(
+      React14.Fragment,
+      null,
+      h22("p", null, "\u9ED8\u8BA4\u670D\u52A1\u5546\uFF1A" + (data.defaultProviderId || "\u672A\u8BBE")),
+      providers2.length === 0 ? h22("p", null, "\u5C1A\u672A\u767B\u8BB0\u670D\u52A1\u5546\uFF08\u6216 settings-book \u8BFB\u9762\u4E0D\u53EF\u7528\uFF09\u3002") : h22("ul", null, providers2.map((row8) => h22(
+        "li",
+        { key: row8.id },
+        (row8.label || row8.id) + " \xB7 " + row8.baseUrl + " \xB7 " + (row8.enabled === false ? "\u5DF2\u7981\u7528" : "\u542F\u7528"),
+        " " + h22("button", { type: "button", style: control2, onClick: () => void act({ action: row8.enabled === false ? "enable" : "disable", providerId: row8.id }) }, row8.enabled === false ? "\u542F\u7528" : "\u505C\u7528"),
+        " " + h22("button", { type: "button", style: control2, onClick: () => void act({ action: "default", providerId: row8.id }) }, "\u8BBE\u4E3A\u9ED8\u8BA4"),
+        " " + h22("button", { type: "button", style: control2, onClick: () => void act({ action: "sync", providerId: row8.id }) }, "\u5237\u65B0\u6765\u6E90"),
+        " " + h22("button", { type: "button", style: control2, onClick: () => void act({ action: "restore", providerId: row8.id }) }, "\u6062\u590D\u6765\u6E90"),
+        " " + h22("button", { type: "button", style: control2, onClick: () => void act({ action: "remove", providerId: row8.id }) }, "\u79FB\u9664"),
+        Object.entries(data.models?.[row8.id]?.models || {}).map(([modelId, model]) => h22(
+          "div",
+          { key: modelId, style: { marginLeft: 12 } },
+          modelId + " \xB7 " + (model.enabled === false ? "\u6A21\u578B\u505C\u7528" : "\u6A21\u578B\u542F\u7528"),
+          " " + h22("button", { type: "button", style: control2, onClick: () => void act({ action: model.enabled === false ? "modelEnable" : "modelDisable", providerId: row8.id, modelId }) }, model.enabled === false ? "\u542F\u7528\u6A21\u578B" : "\u505C\u7528\u6A21\u578B"),
+          Object.keys(model.manual || {}).length ? " \xB7 \u624B\u6539\u53C2\u6570\uFF08\u6765\u6E90\u5237\u65B0\u4E0D\u8986\u76D6\uFF09" : ""
+        )),
+        h22(
+          "form",
+          { key: "rename-" + row8.id, onSubmit: (event) => {
+            event.preventDefault();
+            const value = event.currentTarget.elements.label.value;
+            if (value.trim()) void act({ action: "rename", providerId: row8.id, label: value });
+          } },
+          h22("input", { name: "label", placeholder: "\u65B0\u540D\u79F0", style: control2 }),
+          h22("button", { type: "submit", style: control2 }, "\u6539\u540D")
+        )
+      )))
+    ),
+    h22(
+      "form",
+      { "aria-label": "\u6DFB\u52A0\u670D\u52A1\u5546", style: { marginTop: 12, display: "flex", gap: 8, flexWrap: "wrap" }, onSubmit: (event) => {
+        event.preventDefault();
+        void act({ action: "add", label: form2.label, baseUrl: form2.baseUrl });
+      } },
+      h22("input", { "aria-label": "\u670D\u52A1\u5546\u540D\u79F0", placeholder: "\u670D\u52A1\u5546\u540D\u79F0", style: control2, value: form2.label, onChange: (event) => setForm({ ...form2, label: event.target.value }) }),
+      h22("input", { "aria-label": "\u670D\u52A1\u5546 Base URL", placeholder: "https://\u2026", style: control2, value: form2.baseUrl, onChange: (event) => setForm({ ...form2, baseUrl: event.target.value }) }),
+      h22("button", { type: "submit", style: control2 }, "\u6DFB\u52A0\u670D\u52A1\u5546")
+    ),
+    h22("button", { type: "button", style: { ...control2, marginTop: 8 }, onClick: () => void load() }, "\u5237\u65B0\u670D\u52A1\u5546")
+  );
+}
+function ServiceStatusPanel() {
+  const [cached, setCached] = useState25(null), [month, setMonth] = useState25(null), [ocr, setOcr] = useState25(null), [readiness, setReadiness] = useState25(null), [error, setError] = useState25(""), [notice, setNotice] = useState25("");
+  const load = useCallback2(async () => {
+    const settled = await Promise.allSettled([
+      p13Request("provider-status/cached"),
+      p13Request("provider-status/month"),
+      p13Request("provider-status/ocr"),
+      p13Request("readiness")
+    ]);
+    const val = (index) => settled[index].status === "fulfilled" ? settled[index].value : { ok: false, error: settled[index].reason?.message || "unavailable" };
+    setCached(val(0));
+    setMonth(val(1));
+    setOcr(val(2));
+    setReadiness(val(3));
+    setError(settled.every((item) => item.status === "rejected") ? "\u670D\u52A1\u72B6\u6001\u8BFB\u53D6\u5931\u8D25" : "");
+  }, []);
+  useEffect24(() => {
+    void load();
+  }, [load]);
+  const refreshBalance = async () => {
+    try {
+      setNotice("");
+      const value = await p13Request("provider-status/refresh", {});
+      setCached(value);
+      setNotice(value.refresh_error ? "\u5237\u65B0\u5931\u8D25\uFF0C\u4FDD\u7559\u65E7\u503C\uFF1A" + (value.refresh_error.message || value.refresh_error.code) : "\u4F59\u989D\u5DF2\u5237\u65B0");
+      await load();
+    } catch (failure) {
+      setError(failure.message);
+    }
+  };
+  const verify = async (engine) => {
+    try {
+      setNotice("");
+      const value = await p13Request("provider-status/ocr/verify", { engine });
+      setNotice(engine + " \u63A2\u9488\uFF1A" + value.state);
+      await load();
+    } catch (failure) {
+      setError(failure.message);
+    }
+  };
+  const stateLabel = (state) => ({ authenticated: "\u5DF2\u8BA4\u8BC1", auth_denied: "\u8BA4\u8BC1\u88AB\u62D2", unknown: "\u672A\u77E5\uFF08\u672A\u7EFF\uFF09", unavailable: "\u4E0D\u53EF\u7528/\u672A\u914D\u7F6E" })[state] || state;
+  return h22(
+    "section",
+    { "data-service-status": "", style: { marginTop: 24, padding: 20, border: "1px solid var(--ds-border)", borderRadius: 8 } },
+    h22("h2", { style: { fontSize: 20, fontWeight: 600 } }, "\u670D\u52A1\u72B6\u6001"),
+    h22("p", { style: { color: "var(--ds-text-muted)" } }, "\u624B\u52A8\u5237\u65B0\uFF1A\u63A2\u9488\u53EA\u9A8C\u8BC1\u8FDE\u901A\u4E0E\u51ED\u636E\u3001\u4E0D\u643A\u5E26\u6848\u4EF6\u6570\u636E\u3001\u4E0D\u58F0\u660E\u751F\u6210\u8D28\u91CF\u6216 strict \u652F\u6301\uFF1B\u5143\u5178\u79EF\u5206\u53EA\u6765\u81EA\u771F\u5B9E MCP \u56DE\u6267\u3002"),
+    error && h22("p", { role: "alert", style: { color: "var(--ds-danger)" } }, error),
+    notice && h22("p", { role: "status" }, notice),
+    h22(
+      "div",
+      { "data-status-balance": "" },
+      h22("h4", null, "\u5143\u5178\u4F59\u989D / \u79EF\u5206\u5FEB\u7167"),
+      cached && cached.ok && cached.pointBalance !== void 0 ? h22("p", null, "\u79EF\u5206\uFF1A" + cached.pointBalance + " \xB7 \u8BA1\u6570\uFF1A" + (cached.countUnknown || cached.count === null ? "\u672A\u77E5" : cached.count) + (cached.stale ? " \xB7 \u65E7\u503C\uFF08\u5237\u65B0\u9519\u8BEF\uFF1A" + (cached.refresh_error?.message || cached.refresh_error?.code || "error") + "\uFF09" : "") + (cached.delta ? " \xB7 \u5DEE\u989D " + cached.delta + "\uFF08" + cached.deltaKind + "\uFF09" : "")) : h22("p", null, "\u5C1A\u65E0\u4F59\u989D\u5FEB\u7167\uFF1A" + (cached?.error || cached?.errorCode || "\u672A\u5237\u65B0")),
+      h22("button", { type: "button", style: control2, onClick: () => void refreshBalance() }, "\u5237\u65B0\u4F59\u989D\uFF08\u624B\u52A8\uFF09"),
+      month?.ok && h22(
+        "div",
+        { "data-status-month": "" },
+        h22("h4", null, "\u6708\u5EA6\u5DEE\u989D"),
+        (month.months || []).length === 0 ? h22("p", null, "\u672C\u6708\u6682\u65E0\u5FEB\u7167") : h22("ul", null, month.months.map((row8) => h22(
+          "li",
+          { key: row8.month },
+          row8.month + " \xB7 \u5FEB\u7167 " + row8.snapshots + " \xB7 \u5DEE\u989D " + (row8.delta ?? "\u2014") + " \xB7 \u4E0A\u5347 " + row8.increases + " / \u4E0B\u964D " + row8.decreases + " / \u91CD\u7F6E " + row8.resets + " \xB7 \u8D39\u7528 " + row8.cost
+        ))),
+        h22("p", { style: { color: "var(--ds-text-muted)" } }, month.note || "")
+      )
+    ),
+    h22(
+      "div",
+      { "data-status-ocr": "" },
+      h22("h4", null, "OCR \u670D\u52A1\u63A2\u9488"),
+      Object.entries(ocr?.probes || {}).length === 0 ? h22("p", null, "\u5C1A\u65E0\u63A2\u9488\u7ED3\u679C\uFF08\u8BF7\u5728\u70B9\u51FB\u540E\u9A8C\u8BC1\uFF09") : h22("ul", null, Object.entries(ocr.probes).map(([engine, row8]) => h22("li", { key: engine }, engine + " \xB7 " + stateLabel(row8.state) + (row8.code ? " \xB7 " + row8.code : "")))),
+      ["user-endpoint", "mineru", "paddle-vl"].map((engine) => h22("button", { key: engine, type: "button", style: { ...control2, marginRight: 8 }, onClick: () => void verify(engine) }, "\u9A8C\u8BC1 " + engine)),
+      ocr?.modelList && h22("p", { style: { color: "var(--ds-text-muted)" } }, ocr.modelList.note || "")
+    ),
+    h22(
+      "div",
+      { "data-status-readiness": "" },
+      h22("h4", null, "\u5C31\u7EEA\u5206\u7EC4\uFF08docs / knowledge / \u6CD5\u5E93 / video / \u6A21\u578B\uFF09"),
+      readiness && h22(
+        React14.Fragment,
+        null,
+        h22("p", null, "\u6574\u4F53\uFF1A" + readiness.state + (readiness.degraded ? "\uFF08degraded\uFF0C\u5176\u4F59\u5DE5\u4F5C\u533A\u4ECD\u53EF\u7528\uFF09" : "")),
+        h22("ul", null, (readiness.groups || []).map((group) => h22("li", { key: group.owner }, group.owner + " \xB7 " + group.state + (group.recovery ? " \xB7 \u6062\u590D\uFF1A" + group.recovery : ""))))
+      )
+    ),
+    h22("button", { type: "button", style: control2, onClick: () => void load() }, "\u624B\u52A8\u5237\u65B0\u72B6\u6001")
+  );
+}
+function UsageQuotaPanel() {
+  const [data, setData] = useState25(null), [error, setError] = useState25("");
+  const load = useCallback2(async () => {
+    try {
+      setData(await p13Request("usage/summary"));
+      setError("");
+    } catch (failure) {
+      setError(failure.message);
+    }
+  }, []);
+  useEffect24(() => {
+    void load();
+  }, [load]);
+  const value = (row8) => row8 === "UNKNOWN" ? "UNKNOWN\uFF08\u672A\u62A5 0\uFF09" : row8;
+  const docs = data?.docs, cases = data?.cases;
+  return h22(
+    "section",
+    { "data-usage-quota": "", style: { marginTop: 24, padding: 20, border: "1px solid var(--ds-border)", borderRadius: 8 } },
+    h22("h2", { style: { fontSize: 20, fontWeight: 600 } }, "\u7528\u91CF\u914D\u989D"),
+    h22("p", { style: { color: "var(--ds-text-muted)" } }, "\u53EA\u6C47\u603B\u5404 owner \u73B0\u6709\u4E8B\u5B9E\u8BA1\u6570\uFF0C\u4E0D\u626B\u79C1\u5BC6\u6B63\u6587\u3001\u4E0D\u590D\u5236\u4E1A\u52A1\u6570\u636E\uFF1B\u9ED8\u8BA4\u4E0D\u5F15\u5165\u8D2D\u4E70\u914D\u989D\u3002"),
+    error && h22("p", { role: "alert", style: { color: "var(--ds-danger)" } }, error),
+    h22("button", { type: "button", style: control2, onClick: () => void load() }, "\u5237\u65B0\u914D\u989D\u7EDF\u8BA1"),
+    docs && h22(
+      "div",
+      null,
+      h22("h4", null, "\u6587\u4E66 / \u6A21\u677F / \u539F\u4EF6 / \u6D3E\u751F"),
+      docs.state === "UNKNOWN" ? h22("p", null, "UNKNOWN\uFF08\u672A\u62A5 0\uFF09\uFF1A" + (docs.reason || "")) : h22(
+        "ul",
+        null,
+        h22("li", null, "\u6A21\u677F\uFF1A" + (docs.templates?.count ?? 0) + " \u4E2A \xB7 " + (docs.templates?.bytes ?? 0) + " \u5B57\u8282\uFF08" + (docs.templates?.note || "") + "\uFF09"),
+        h22("li", null, "\u539F\u4EF6\uFF1A" + (docs.originals?.count ?? 0) + " \u4E2A \xB7 " + (docs.originals?.bytes ?? 0) + " \u5B57\u8282"),
+        h22("li", null, "\u6D3E\u751F\uFF1A" + (docs.derived?.count ?? 0) + " \u4E2A \xB7 " + (docs.derived?.bytes ?? 0) + " \u5B57\u8282")
+      )
+    ),
+    cases && h22(
+      "div",
+      null,
+      h22("h4", null, "\u6848\u4EF6\u90AE\u4EF6\u53D1\u9001\u8BA1\u6570"),
+      cases.state === "UNKNOWN" ? h22("p", null, "UNKNOWN\uFF08\u672A\u62A5 0\uFF09\uFF1A" + (cases.reason || "")) : h22(
+        "p",
+        null,
+        "\u53D1\u9001\u6210\u529F " + value(cases.sent) + " \xB7 \u90E8\u5206 " + value(cases.partial) + " \xB7 unknown " + value(cases.unknown) + " \xB7 \u5931\u8D25 " + value(cases.failed)
+      ),
+      h22("p", { style: { color: "var(--ds-text-muted)" } }, cases.note || "")
+    ),
+    data?.quotaNote && h22("p", { style: { color: "var(--ds-text-muted)" } }, data.quotaNote)
+  );
+}
 var plugin = { name: "juscite-workspace-client", inject: ["slots"], apply(host) {
   const slots = [];
   const ctx = { effect: host.effect.bind(host), slots: { register: (decl, fn) => {
@@ -12794,7 +13177,7 @@ var plugin = { name: "juscite-workspace-client", inject: ["slots"], apply(host) 
   ctx.slots.register({ name: "sidebar.pages", key: "workspace-backup", id: "workspace-backup", scope: "application", category: "desktop", settingsTab: true, label: "\u5907\u4EFD\u4E0E\u6062\u590D", order: 30 }, (props) => h22(BackupPage, props));
   ctx.slots.register({ name: "sidebar.pages", key: "workspace-connectors", id: "workspace-connectors", scope: "application", category: "desktop", settingsTab: true, label: "\u8FDE\u63A5\u5668\u4E0E\u6A21\u578B\u51ED\u636E", order: 3 }, (props) => h22(ConnectorSettings, props));
   ctx.slots.register({ name: "sidebar.pages", key: "workspace-integrations", id: "workspace-integrations", scope: "application", category: "desktop", settingsTab: true, label: "\u96C6\u6210", order: 2 }, (props) => h22(IntegrationsPage, props));
-  ctx.slots.register({ name: "sidebar.pages", key: "juscite-workspace-profile", id: "juscite-workspace-profile", scope: "application", category: "desktop", settingsTab: true, accessGate: true, label: "\u6211\u7684\u8D44\u6599", order: 0 }, (props) => props.mode === "stepup" ? h22(AccessPanel, { initialStepUp: true, onVerified: props.onVerified }) : props.mode === "access" ? h22(AccessPanel) : h22(Profile));
+  ctx.slots.register({ name: "sidebar.pages", key: "juscite-workspace-profile", id: "juscite-workspace-profile", scope: "application", category: "desktop", settingsTab: true, accessGate: true, label: "\u6211\u7684\u8D44\u6599", order: 0 }, (props) => props.mode === "stepup" ? h22(AccessPanel, { initialStepUp: true, onVerified: props.onVerified }) : props.mode === "access" ? h22(AccessPanel) : h22(Profile, props));
   ctx.slots.register({ name: "sidebar.identity", id: "juscite-workspace-identity", scope: "application", order: 0 }, () => h22(Identity));
 } };
 var workspace_client_default = plugin;

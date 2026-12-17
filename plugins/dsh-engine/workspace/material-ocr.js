@@ -382,3 +382,189 @@ export function createMaterialOcrService({dataDir,keychain,authorizeExternal,fet
   close(){queue.stop()}
  }
 }
+
+// ---------------------------------------------------------------------------
+// P13-W06（A0807）：OCR 服务密钥探针（verifyOcrProvider / probeMinerU / probePaddleVl）
+// 来源：doc-bridge service/src/ocr/verify.rs 不存在 job 探针语义（AGPL-3.0，仅语义移植，
+// 未复制源码）。裁决修正：200/404 须匹配该服务『任务不存在』业务码/结构才
+// authenticated；401/403 → auth_denied；500/502/HTML/超时/未知码 → unknown（不绿）。
+// 仅用户点击时请求；不带任何案件数据（固定 bogus 探针 id）；缓存指纹包含
+// key+endpoint+disabled+config，变化即失效；模型清单不冒生成质量/strict 能力。
+// ---------------------------------------------------------------------------
+import { createHash } from 'node:crypto'
+
+const OCR_PROBE_BOGUS_ID = '00000000-0000-4000-8000-000000000000'
+export const OCR_PROBE_ENGINES = ['user-endpoint', 'mineru', 'paddle-vl']
+const OCR_PROBE_PATHS = {
+  'user-endpoint': (endpoint) => `${endpoint.replace(/\/+$/, '')}/ocr/jobs/${OCR_PROBE_BOGUS_ID}`,
+  mineru: (endpoint) => `${endpoint.replace(/\/+$/, '')}/api/v4/extract/task/${OCR_PROBE_BOGUS_ID}`,
+  'paddle-vl': (endpoint) => `${endpoint.replace(/\/+$/, '')}/api/v2/ocr/jobs/${OCR_PROBE_BOGUS_ID}`,
+}
+
+/** 业务码/结构匹配：只认明确的「任务不存在」，HTML/未知码一律不绿。 */
+export function isOcrTaskNotFoundBody(status, bodyText) {
+  const text = String(bodyText ?? '').trim()
+  if (!text || /^</.test(text)) return false
+  let data
+  try { data = JSON.parse(text) } catch { return false }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return false
+  const parts = [data.code, data.status, data.errcode, data.error_code, data.errorCode, data.type].map((v) => String(v ?? ''))
+  const messages = [data.message, data.msg, data.error, data.detail, data.error_message].map((v) => String(v ?? '')).join(' ')
+  if (/task[_\s-]*(not[_\s-]*found|missing)|任务不存在|not[_\s-]*exist|no such (task|job)/i.test(messages)) return true
+  if (parts.some((v) => /^(?:not[_\s-]*found|task[_\s-]*not[_\s-]*found|404|40400|10002|A0202)$/i.test(v.trim())) && (status === 404 || status === 200)) return true
+  return false
+}
+
+/** 构造探针请求（固定 bogus job id；不带案件正文/用户输入；仅 Bearer 认证头）。 */
+export function buildOcrProbeRequest(engine, endpoint, apiKey) {
+  const makePath = OCR_PROBE_PATHS[engine]
+  if (!makePath) throw Object.assign(new Error('ocr_probe_engine_invalid'), { code: 'ocr_probe_engine_invalid' })
+  let url
+  try { url = new URL(makePath(String(endpoint ?? ''))) } catch { throw Object.assign(new Error('ocr_probe_endpoint_invalid'), { code: 'ocr_probe_endpoint_invalid' }) }
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw Object.assign(new Error('ocr_probe_endpoint_invalid'), { code: 'ocr_probe_endpoint_invalid' })
+  const headers = { accept: 'application/json' }
+  if (apiKey) headers.authorization = 'Bearer ' + apiKey
+  return {
+    url: url.href,
+    init: { method: 'GET', headers, redirect: 'error', body: undefined },
+    probeId: OCR_PROBE_BOGUS_ID,
+    carriesCaseData: false,
+  }
+}
+
+/**
+ * 执行一次 OCR 服务探针。返回 {state:'authenticated'|'auth_denied'|'unknown'|'unavailable',
+ * engine, status?, code, checkedAt}。仅 200/404 且匹配任务不存在码/结构才 authenticated。
+ */
+export async function verifyOcrProvider({ engine = 'user-endpoint', endpoint, apiKey, fetchExternal, signal, timeoutMs = 20_000, now = () => Date.now() } = {}) {
+  const checkedAt = now()
+  if (!endpoint || !apiKey) return { state: 'unavailable', engine, code: 'ocr_probe_not_configured', checkedAt, requestSent: false }
+  let probe
+  try { probe = buildOcrProbeRequest(engine, endpoint, apiKey) }
+  catch (error) { return { state: 'unavailable', engine, code: error.code ?? 'ocr_probe_invalid', checkedAt, requestSent: false } }
+  if (typeof fetchExternal !== 'function') return { state: 'unavailable', engine, code: 'ocr_probe_transport_unavailable', checkedAt, requestSent: false }
+  const timeout = AbortSignal.timeout(timeoutMs)
+  const combined = signal ? AbortSignal.any([signal, timeout]) : timeout
+  let response
+  try {
+    response = await fetchExternal(probe.url, { ...probe.init, signal: combined })
+  } catch (error) {
+    if (signal?.aborted) return { state: 'unknown', engine, code: 'ocr_probe_cancelled', checkedAt, requestSent: true }
+    if (error?.name === 'TimeoutError' || timeout.aborted || error?.code === 'web_timeout') return { state: 'unknown', engine, code: 'ocr_probe_timeout', checkedAt, requestSent: true }
+    return { state: 'unknown', engine, code: 'ocr_probe_offline', checkedAt, requestSent: true }
+  }
+  const status = response.status
+  let bodyText = ''
+  try { bodyText = await response.text() } catch { bodyText = '' }
+  if (status === 401 || status === 403) return { state: 'auth_denied', engine, status, code: 'auth_denied', checkedAt, requestSent: true }
+  if (status === 200 || status === 404) {
+    if (isOcrTaskNotFoundBody(status, bodyText)) {
+      return { state: 'authenticated', engine, status, code: 'task_not_found_accepted', checkedAt, requestSent: true }
+    }
+    return { state: 'unknown', engine, status, code: 'ocr_probe_unknown_response', checkedAt, requestSent: true }
+  }
+  if (status >= 500) return { state: 'unknown', engine, status, code: 'ocr_probe_upstream_error', checkedAt, requestSent: true }
+  return { state: 'unknown', engine, status, code: 'ocr_probe_unknown_status', checkedAt, requestSent: true }
+}
+
+export async function probeMinerU(options = {}) {
+  return verifyOcrProvider({ ...options, engine: 'mineru' })
+}
+
+export async function probePaddleVl(options = {}) {
+  return verifyOcrProvider({ ...options, engine: 'paddle-vl' })
+}
+
+function probeFingerprint(engine, endpoint, apiKey, disabled, configVersion) {
+  return createHash('sha256').update([engine, endpoint ?? '', apiKey ?? '', disabled ? '1' : '0', configVersion ?? ''].join('\u0000')).digest('hex').slice(0, 32)
+}
+
+/**
+ * 探针缓存服务：结果缓存带 key+endpoint+disabled+config 指纹，变化即失效。
+ * deps: { dataDir, keychain, fetchExternal, authorizeExternal?, endpoints?, now? }
+ */
+export function createOcrProbes({ dataDir, keychain, fetchExternal, authorizeExternal, endpoints = {}, now } = {}) {
+  const root = join(dataDir ?? process.env.JUSCITE_DATA_DIR ?? '.', 'workspace-data', 'provider-status')
+  const cacheFile = join(root, 'ocr-probes.json')
+  mkdirSync(root, { recursive: true })
+  let memory
+  const load = () => {
+    if (memory !== undefined) return memory
+    try { memory = JSON.parse(readFileSync(cacheFile, 'utf8')) } catch { memory = {} }
+    if (!memory || typeof memory !== 'object') memory = {}
+    return memory
+  }
+  const save = () => {
+    try {
+      const tmp = cacheFile + '.tmp'
+      writeFileSync(tmp, JSON.stringify(memory ?? {}), { mode: 0o600 })
+      renameSync(tmp, cacheFile)
+    } catch { /* 缓存写失败不影响探针结果（内存兜底） */ }
+  }
+  const configFor = async (engine) => {
+    const cfgRoot = join(dataDir ?? process.env.JUSCITE_DATA_DIR ?? '.', 'workspace-data', 'material-jobs', 'ocr')
+    let settings = { version: 'initial', endpoint: '' }
+    try { settings = JSON.parse(readFileSync(join(cfgRoot, 'settings.json'), 'utf8')) } catch {}
+    if (engine === 'user-endpoint') {
+      let token = ''
+      try { token = String((await keychain?.get?.('workspace.ocr.token')) ?? '') } catch { token = '' }
+      return { endpoint: String(settings.endpoint || ''), apiKey: token, disabled: !settings.endpoint || !token, configVersion: String(settings.version ?? '') }
+    }
+    if (engine === 'mineru') {
+      let token = ''
+      try { token = String((await keychain?.get?.('workspace.ocr.mineru_token')) ?? '') } catch {}
+      const endpoint = String(endpoints.mineru ?? process.env.JUSCITE_MINERU_ENDPOINT ?? '')
+      return { endpoint, apiKey: token, disabled: !endpoint || !token, configVersion: String(settings.version ?? '') }
+    }
+    if (engine === 'paddle-vl') {
+      let token = ''
+      try { token = String((await keychain?.get?.('workspace.ocr.paddlevl_token')) ?? '') } catch {}
+      const endpoint = String(endpoints.paddleVl ?? process.env.JUSCITE_PADDLE_VL_ENDPOINT ?? '')
+      return { endpoint, apiKey: token, disabled: !endpoint || !token, configVersion: String(settings.version ?? '') }
+    }
+    return { endpoint: '', apiKey: '', disabled: true, configVersion: '' }
+  }
+  async function verify(engine, { force = false, signal } = {}) {
+    if (!OCR_PROBE_ENGINES.includes(engine)) return { state: 'unavailable', engine, code: 'ocr_probe_engine_invalid', checkedAt: (now ?? Date.now)() }
+    const config = await configFor(engine)
+    const fingerprint = probeFingerprint(engine, config.endpoint, config.apiKey, config.disabled, config.configVersion)
+    const cache = load()
+    if (!force && cache[engine]?.fingerprint === fingerprint && cache[engine]?.result) {
+      return { ...cache[engine].result, cached: true, fingerprint }
+    }
+    let result
+    if (config.disabled) {
+      result = { state: 'unavailable', engine, code: 'ocr_probe_disabled', checkedAt: (now ?? Date.now)(), requestSent: false }
+    } else {
+      try {
+        if (authorizeExternal) await authorizeExternal(new URL(config.endpoint).hostname)
+      } catch (error) {
+        result = { state: 'unavailable', engine, code: 'ocr_probe_outbound_denied', checkedAt: (now ?? Date.now)(), requestSent: false, message: error instanceof Error ? error.message : String(error) }
+      }
+      if (!result) {
+        result = await verifyOcrProvider({ engine, endpoint: config.endpoint, apiKey: config.apiKey, fetchExternal, signal, ...(now ? { now } : {}) })
+      }
+    }
+    cache[engine] = { fingerprint, result }
+    save()
+    return { ...result, cached: false, fingerprint }
+  }
+  async function readAll() {
+    const cache = load()
+    const out = {}
+    for (const engine of OCR_PROBE_ENGINES) {
+      if (!cache[engine]?.result) continue
+      const config = await configFor(engine)
+      const fingerprint = probeFingerprint(engine, config.endpoint, config.apiKey, config.disabled, config.configVersion)
+      // 指纹变化 = 旧结果失效（不再返回陈旧状态）
+      if (cache[engine].fingerprint === fingerprint) out[engine] = { ...cache[engine].result, cached: true }
+    }
+    return out
+  }
+  async function invalidate() {
+    memory = {}
+    save()
+    return true
+  }
+  return { verify, readAll, invalidate }
+}

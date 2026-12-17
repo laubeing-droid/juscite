@@ -16,10 +16,10 @@ import { isDeepStrictEqual } from 'node:util';
 import type { EventBus } from '../server/events.js';
 import type { ApprovalGate } from '../server/approval-gate.js';
 import type { Store } from '../store/db.js';
-import type { DocumentTurnContext, GuiPlanTurnContext, StartTurnResponse, TurnItem, TurnRecord } from '../contract/types.js';
+import type { DocumentTurnContext, GuiPlanTurnContext, StartTurnResponse, TurnItem, TurnRecord, TurnThinkingLevel } from '../contract/types.js';
 import { RuntimeApiError } from '../contract/types.js';
 import { requestCredentials } from '../server/request-context.js';
-import type { TurnBudget, TurnDelegate } from './types.js';
+import type { DelegateTurnInput, TurnBudget, TurnDelegate } from './types.js';
 import { validateGuiPlanContext, type GuiPlanContext } from '../shared/gui-plan.js';
 import { validateQuotedRefs, type QuotedRef } from '../shared/quoted-ref.js';
 import { effectiveAttachmentIds, type TurnAttachmentsResolution } from '../attachments/attachment-turn.js';
@@ -42,6 +42,9 @@ export interface StartTurnParams extends StructuredRequest {
   documentContext?: DocumentTurnContext;
   displayText?: string;
   model?: string;
+  /** P13-W06（A0920）：本回合思考强度档位（闭集 off/low/high/max）；缺省沿上一
+   * 角色配置（未设按 off；每回合开始复位，不跨回合残留）。 */
+  thinkingLevel?: TurnThinkingLevel;
   /** A9 计划模式: per-turn mode override ('agent' | 'plan') - overrides the
    * thread mode for this turn (original StartTurnRequest.mode). */
   mode?: string;
@@ -213,6 +216,10 @@ export class TurnManager {
     if (params.memoryPolicy !== undefined && params.memoryPolicy !== 'none') {
       throw new RuntimeApiError('validation_error', 'unsupported memoryPolicy', 400);
     }
+    // P13-W06（A0920）：thinkingLevel 闭集枚举，闭集外值具名 400（不静默忽略）。
+    if (params.thinkingLevel !== undefined && !['off', 'low', 'high', 'max'].includes(params.thinkingLevel)) {
+      throw new RuntimeApiError('validation_error', 'unsupported thinkingLevel', 400);
+    }
     if (params.background !== undefined && typeof params.background !== 'boolean') {
       throw new RuntimeApiError('validation_error', 'background must be a boolean', 400);
     }
@@ -275,7 +282,7 @@ export class TurnManager {
         contentComplete: params.documentContext.contentComplete !== false,
       }) } : {}),
     };
-    const userItem: TurnItem & { inlineRequestDigest?: string; acceptedModelSelection?: string | null } = {
+    const userItem: TurnItem & { inlineRequestDigest?: string; acceptedModelSelection?: string | null; thinkingLevel?: TurnThinkingLevel } = {
         id: `item_${turnId}_user`,
         turnId,
         threadId,
@@ -285,6 +292,7 @@ export class TurnManager {
         kind: 'user_message',
         text: params.prompt,
         displayText: params.displayText ?? params.prompt,
+        ...(params.thinkingLevel !== undefined ? { thinkingLevel: params.thinkingLevel } : {}),
         ...(params.toolPolicy ? { toolPolicy: params.toolPolicy } : {}),
         ...(params.memoryPolicy ? { memoryPolicy: params.memoryPolicy } : {}),
         ...(budget ? { budget } : {}),
@@ -345,7 +353,7 @@ export class TurnManager {
 
   existingTurnResponse(turn: TurnRecord, params: StartTurnParams, options: StartTurnOptions): StartTurnResponse {
     const item = this.store.listItemsOfTurn(turn.id).find(i => i.kind === 'user_message') as
-      (TurnItem & { inlineRequestDigest?: string; acceptedModelSelection?: string | null }) | undefined;
+      (TurnItem & { inlineRequestDigest?: string; acceptedModelSelection?: string | null; thinkingLevel?: TurnThinkingLevel }) | undefined;
     if (!item) {
       throw new RuntimeApiError('turn_request_incomplete', 'existing request has no saved user message', 409);
     }
@@ -369,6 +377,7 @@ export class TurnManager {
       || !isDeepStrictEqual(structuredRequest(params), turn.structured_request ? JSON.parse(turn.structured_request) : {})
       || !isDeepStrictEqual(params.toolPolicy, item.toolPolicy)
       || !isDeepStrictEqual(params.memoryPolicy, item.memoryPolicy)
+      || !isDeepStrictEqual(params.thinkingLevel, item.thinkingLevel)
       || !isDeepStrictEqual(params.budget, item.budget)
       || (params.background === true) !== (item.background === true)
       || digest !== item.inlineRequestDigest
@@ -439,6 +448,7 @@ export class TurnManager {
           ...(userItem.displayText ? { displayText: userItem.displayText } : {}),
           ...(userItem.attachmentIds?.length ? { attachmentIds: userItem.attachmentIds } : {}),
           ...(userItem.quoted?.length ? { quoted: userItem.quoted } : {}),
+          ...((userItem as TurnItem & { thinkingLevel?: TurnThinkingLevel }).thinkingLevel ? { thinkingLevel: (userItem as TurnItem & { thinkingLevel?: TurnThinkingLevel }).thinkingLevel } : {}),
           ...(next.model ? { model: next.model } : {}),
           ...(next.mode ? { mode: next.mode } : {}),
           ...(parseTurnGuiPlan(next) ? { guiPlan: parseTurnGuiPlan(next) } : {}),
@@ -626,7 +636,7 @@ export class TurnManager {
         ]);
         if (attachments.ids.length === 0) attachments = undefined;
       }
-      const run = this.delegate.execute({
+      const delegateInput = {
         threadId: turn.thread_id,
         turnId: turn.id,
         prompt: params.prompt,
@@ -643,6 +653,7 @@ export class TurnManager {
         ...(params.toolPolicy ? { toolPolicy: params.toolPolicy } : {}),
         ...(params.memoryPolicy ? { memoryPolicy: params.memoryPolicy } : {}),
         ...(params.documentContext ? { documentContext: params.documentContext } : {}),
+        ...(params.thinkingLevel !== undefined ? { thinkingLevel: params.thinkingLevel } : {}),
         model: params.model ?? this.store.getThread(turn.thread_id)?.model,
         // A9 计划模式: the effective mode (per-turn override, else thread) +
         // the reserved plan context ride the delegate so the kernel prompt
@@ -658,7 +669,8 @@ export class TurnManager {
         emit,
         createItem,
         signal,
-      });
+      } as DelegateTurnInput & { thinkingLevel?: TurnThinkingLevel };
+      const run = this.delegate.execute(delegateInput);
       run.catch(() => {}); // the race may already be lost to a guardrail - keep the loser handled
       await Promise.race([run, tripGuard.guardFailure]);
       // BH-20/FIX-19: a delegate that emits past EVENT_CAP in its synchronous

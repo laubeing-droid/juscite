@@ -101,7 +101,8 @@ import type { MemoryTurnResolution, MemoryTurnResolver } from '../memory/memory-
 import type { QuotedRef } from '../shared/quoted-ref.js';
 import { attachmentPromptBlocks, clampAttachmentContext, modelImageInput } from '../attachments/attachment-turn.js';
 import { isLegalResearchWorkflowPrompt, legalResearchStageInstruction } from '../mcp/research-workflow.js';
-import { routeAutoModel, resolveSelectionModel, clampProviderModel, providerIdentityForBaseUrl, type ModelCatalog } from '../server/model-face.js';
+import { routeAutoModel, resolveSelectionModel, resolveProviderSelection, clampProviderModel, providerIdentityForBaseUrl, type ModelCatalog } from '../server/model-face.js';
+import type { TurnThinkingLevel } from '../contract/types.js';
 // P05-W21（A0625）provider 原生搜索档位：纯载荷/事件转换（provider-native-search.ts，
 // mike TurnSearch 复制适配），streamFn 只接 SDK 公开 onPayload/onProviderStreamEvent。
 import { createModelAdmission, type ModelAdmissionObserver } from './model-admission.js';
@@ -215,24 +216,45 @@ export function resolvePiModelSettings(env: NodeJS.ProcessEnv): PiModelSettings 
 
 /** 服务目录（primary + pro + flash，model-face.resolveModelCatalog 同族）→
  * pi-ai Model 对象（协议=endpointFormat 单一 api；量纲沿旧 writeConfig
- * 200000/32768 惯例，unknown 供应商不冒充厂商价目=零价目）。 */
+ * 200000/32768 惯例，unknown 供应商不冒充厂商价目=零价目）。
+ * P13-W06（A1122）：能力声明随目录条目携带（vision/thinking/structured）；
+ * 未声明能力按不可用（图像输入不启、reasoning=false）。 */
+function thinkingModelFields(capabilities: { thinking?: TurnThinkingLevel[] } | undefined): { reasoning: boolean; thinkingLevelMap?: Record<string, string | null> } {
+  const levels = Array.isArray(capabilities?.thinking) ? capabilities!.thinking : [];
+  const reasoning = levels.some((level) => level !== 'off');
+  if (!reasoning) return { reasoning: false };
+  const map: Record<string, string | null> = {};
+  // off 不进 thinkingLevelMap：无显式档位时不发送任何 reasoning_effort（复位 off）
+  for (const level of ['minimal', 'low', 'medium', 'high', 'xhigh']) map[level] = levels.includes(level as TurnThinkingLevel) ? level : null;
+  if (levels.includes('max')) map.max = 'max';
+  return { reasoning: true, thinkingLevelMap: map };
+}
+
+function declaredCapabilitiesOf(catalog: ModelCatalog, providerID: string, modelID: string) {
+  const provider = catalog.providers?.find((row) => row.providerID === providerID && row.enabled !== false);
+  const model = provider?.models.find((row) => row.modelID === modelID && row.enabled !== false);
+  return model?.capabilities;
+}
+
 export function piCatalogModels(settings: PiModelSettings, catalog: ModelCatalog): Model<Api>[] {
   const api = piApiForEndpointFormat(settings.endpointFormat);
   const provider = 'juscite-pi';
-  return catalog.entries.map(
-    (id): Model<Api> => ({
+  return catalog.entries.map((id): Model<Api> => {
+    const declared = declaredCapabilitiesOf(catalog, provider, id);
+    const vision = declared ? declared.vision === true : modelImageInput(id);
+    return {
       id,
       name: id,
       api,
       provider,
       baseUrl: settings.baseUrl,
-      reasoning: false,
-      input: modelImageInput(id) ? ['text', 'image'] : ['text'],
+      ...thinkingModelFields(declared),
+      input: vision ? ['text', 'image'] : ['text'],
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
       contextWindow: 200_000,
       maxTokens: 32_768,
-    }),
-  );
+    };
+  });
 }
 
 /** P05-W21（A0625）：原生搜索帧（mapNativeEvents 转出的 turn 工具/来源事件）。 */
@@ -265,30 +287,41 @@ export function createPiModels(settings: PiModelSettings, catalog: ModelCatalog,
   const providerId = 'juscite-pi';
   const chatModels = piCatalogModels(settings, catalog);
   const admission = createModelAdmission();
-  const admissionScope = (model: Model<Api>) => JSON.stringify([settings.profileId ?? providerId, model.id, settings.endpointFormat]);
+  const admissionScope = (model: Model<Api>) => JSON.stringify([settings.profileId ?? model.provider ?? providerId, model.id, settings.endpointFormat]);
   let outboundGate: PiOutboundGate | undefined;
   let modelsPromise: Promise<MutableModels> | undefined;
+  const loadImpl = (format: PiEndpointFormat) => (async () => {
+    switch (format) {
+      case 'chat_completions':
+        return (await import('@earendil-works/pi-ai/api/openai-completions.lazy')).openAICompletionsApi();
+      case 'responses':
+        return (await import('@earendil-works/pi-ai/api/openai-responses.lazy')).openAIResponsesApi();
+      case 'messages':
+        return (await import('@earendil-works/pi-ai/api/anthropic-messages.lazy')).anthropicMessagesApi();
+      case 'google':
+        return (await import('@earendil-works/pi-ai/api/google-generative-ai.lazy')).googleGenerativeAIApi();
+    }
+  })();
   const ensureModels = (): Promise<MutableModels> => modelsPromise ??= (async () => {
     const { createModels, createProvider, createAssistantMessageEventStream } = await import('@earendil-works/pi-ai');
-    const impl = await (async () => {
-      switch (settings.endpointFormat) {
-        case 'chat_completions':
-          return (await import('@earendil-works/pi-ai/api/openai-completions.lazy')).openAICompletionsApi();
-        case 'responses':
-          return (await import('@earendil-works/pi-ai/api/openai-responses.lazy')).openAIResponsesApi();
-        case 'messages':
-          return (await import('@earendil-works/pi-ai/api/anthropic-messages.lazy')).anthropicMessagesApi();
-        case 'google':
-          return (await import('@earendil-works/pi-ai/api/google-generative-ai.lazy')).googleGenerativeAIApi();
-      }
-    })();
+    // P13-W06（A1122）：多服务商目录扩展——每个启用 provider 独立 endpoint/凭据；
+    // 旧默认 provider 保持 juscite-pi 语义不变。
+    const extraProviders = (catalog.providers ?? []).filter((entry) => entry.providerID !== providerId
+      && entry.enabled !== false && (entry.models ?? []).some((model) => model.enabled !== false));
+    const impls = new Map<PiEndpointFormat, Awaited<ReturnType<typeof loadImpl>>>();
+    impls.set(settings.endpointFormat, await loadImpl(settings.endpointFormat));
+    for (const entry of extraProviders) {
+      const format = entry.endpointFormat ? normalizeEndpointFormat(entry.endpointFormat) : settings.endpointFormat;
+      if (!impls.has(format)) impls.set(format, await loadImpl(format));
+    }
+    const impl = impls.get(settings.endpointFormat)!;
     const isLoopbackEndpoint = (value: string): boolean => {
       const url = new URL(value);
       return ['http:', 'https:'].includes(url.protocol) && ['127.0.0.1', '[::1]'].includes(url.hostname);
     };
-    const gatedStream = (model: Model<Api>, call: (fetch: typeof globalThis.fetch) => AssistantMessageEventStream): AssistantMessageEventStream => {
+    const gatedStream = (gateProviderId: string, format: PiEndpointFormat, model: Model<Api>, call: (fetch: typeof globalThis.fetch) => AssistantMessageEventStream): AssistantMessageEventStream => {
       try {
-        if (!isLoopbackEndpoint(model.baseUrl)) outboundGate?.(`model:${providerId}:${settings.endpointFormat}`);
+        if (!isLoopbackEndpoint(model.baseUrl)) outboundGate?.(`model:${gateProviderId}:${format}`);
       } catch (err) {
         // StreamFn 合同：不得 throw——闸拒绝收敛为具名错误流（stopReason error，
         // errorMessage=policy_blocked 消息），agent-loop 正常落 error 结算。
@@ -297,9 +330,9 @@ export function createPiModels(settings: PiModelSettings, catalog: ModelCatalog,
         const blocked: AssistantMessage = {
           role: 'assistant',
           content: [{ type: 'text', text: '' }],
-          api: piApiForEndpointFormat(settings.endpointFormat),
-          provider: providerId,
-          model: settings.model,
+          api: piApiForEndpointFormat(format),
+          provider: gateProviderId,
+          model: model.id,
           usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
           stopReason: 'error',
           errorMessage: message,
@@ -311,7 +344,7 @@ export function createPiModels(settings: PiModelSettings, catalog: ModelCatalog,
       }
       return call(async (input, init) => {
         const url = input instanceof Request ? input.url : String(input);
-        if (!isLoopbackEndpoint(url)) outboundGate?.(`model:${providerId}:${settings.endpointFormat}`);
+        if (!isLoopbackEndpoint(url)) outboundGate?.(`model:${gateProviderId}:${format}`);
         // Recheck the actual SDK request (including retries); a local endpoint may
         // never redirect a prompt or credential to another destination.
         const response = await globalThis.fetch(input, { ...init, redirect: 'error' });
@@ -334,12 +367,50 @@ export function createPiModels(settings: PiModelSettings, catalog: ModelCatalog,
       },
       models: chatModels,
       api: {
-        stream: (model, context, options) => gatedStream(model, fetch => impl.stream(model, context, { ...options, fetch })),
-        streamSimple: (model, context, options) => gatedStream(model, fetch => impl.streamSimple(model, context, { ...options, fetch })),
+        stream: (model, context, options) => gatedStream(providerId, settings.endpointFormat, model, fetch => impl.stream(model, context, { ...options, fetch })),
+        streamSimple: (model, context, options) => gatedStream(providerId, settings.endpointFormat, model, fetch => impl.streamSimple(model, context, { ...options, fetch })),
       },
     });
     const models = createModels(credentials ? {credentials} : undefined);
     models.setProvider(provider);
+    for (const entry of extraProviders) {
+      const format = entry.endpointFormat ? normalizeEndpointFormat(entry.endpointFormat) : settings.endpointFormat;
+      const implForEntry = impls.get(format)!;
+      const baseUrl = entry.baseUrl || settings.baseUrl;
+      const entryModels = (entry.models ?? []).filter((model) => model.enabled !== false).map((model): Model<Api> => ({
+        id: model.modelID,
+        name: model.modelID,
+        api: piApiForEndpointFormat(format),
+        provider: entry.providerID,
+        baseUrl,
+        ...thinkingModelFields(model.capabilities),
+        input: model.capabilities?.vision === true ? ['text', 'image'] : ['text'],
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        contextWindow: 200_000,
+        maxTokens: 32_768,
+      }));
+      const keyEnv = entry.apiKeyEnv;
+      const extra = createProvider({
+        id: entry.providerID,
+        name: entry.label ?? entry.providerID,
+        baseUrl,
+        auth: {
+          apiKey: {
+            name: `${entry.providerID} API key`,
+            resolve: async (): Promise<AuthResult | undefined> => {
+              const key = keyEnv ? process.env[keyEnv] : undefined;
+              return key ? { auth: { apiKey: key } } : undefined;
+            },
+          },
+        },
+        models: entryModels,
+        api: {
+          stream: (model, context, options) => gatedStream(entry.providerID, format, model, fetch => implForEntry.stream(model, context, { ...options, fetch })),
+          streamSimple: (model, context, options) => gatedStream(entry.providerID, format, model, fetch => implForEntry.streamSimple(model, context, { ...options, fetch })),
+        },
+      });
+      models.setProvider(extra);
+    }
     if (credentials) {
       const { githubCopilotProvider } = await import('@earendil-works/pi-ai/providers/github-copilot');
       const { openaiCodexProvider } = await import('@earendil-works/pi-ai/providers/openai-codex');
@@ -1232,14 +1303,33 @@ export class PiDelegate implements TurnDelegate {
     const catalog = this.opts.modelCatalog!;
     if (input.responseSchema && input.model && input.model.toLowerCase() !== 'auto' && !catalog.entries.includes(input.model))
       throw new Error('model_unavailable');
-    const modelId =
-      input.model?.trim().toLowerCase() === 'auto'
-        ? routeAutoModel(input.delegated
+    // P13-W06（A0920/A1122）：多 provider 选择 + 每回合 thinkingLevel 复位。
+    const requestedThinking = ((input as DelegateTurnInput & { thinkingLevel?: TurnThinkingLevel }).thinkingLevel ?? 'off');
+    if (!['off', 'low', 'high', 'max'].includes(requestedThinking)) {
+      throw new RuntimeApiError('validation_error', 'invalid thinkingLevel', 400);
+    }
+    const selection = input.model?.trim().toLowerCase() === 'auto'
+      ? {
+          providerID: this.bundle.providerId,
+          modelID: routeAutoModel(input.delegated
             ? this.store?.listItemsOfTurn(input.delegated.parentTurnId).find(i => i.kind === 'user_message')?.text ?? ''
-            : input.prompt, catalog)
-        : resolveSelectionModel(input.model, catalog);
-    const model = models.getModel(this.bundle.providerId, modelId);
+            : input.prompt, catalog),
+        }
+      : resolveProviderSelection(input.model, catalog);
+    const modelId = selection.modelID;
+    const model = models.getModel(selection.providerID, modelId) ?? models.getModel(this.bundle.providerId, modelId);
     if (!model) throw new Error('model_selection_unavailable');
+    // 每回合开始把生效档位复位为该回合显式值或缺省 off，不跨回合残留；
+    // 仅当该模型声明支持该档位时传 SDK reasoning，不支持具名 thinking_unsupported。
+    agent.state.thinkingLevel = 'off';
+    if (requestedThinking !== 'off') {
+      const map = model.thinkingLevelMap;
+      const supported = model.reasoning === true && (requestedThinking === 'max'
+        ? map?.max !== undefined && map?.max !== null
+        : map?.[requestedThinking] !== null);
+      if (!supported) throw new RuntimeApiError('validation_error', 'thinking_unsupported', 400);
+      agent.state.thinkingLevel = requestedThinking;
+    }
     agent.state.model = model;
     await this.restoreToolImages(agent.state.messages, input.threadId, modelId);
 

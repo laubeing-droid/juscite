@@ -33,7 +33,32 @@
  * with JUSCITE_MODEL_PRO / JUSCITE_MODEL_FLASH (see serve-entry).
  */
 
-import { RuntimeApiError } from '../contract/types.js';
+import { RuntimeApiError, type TurnThinkingLevel } from '../contract/types.js';
+
+/** P13-W06（A1122/A0920）：模型能力声明（未声明=不可用，不靠名称自报）。 */
+export interface ModelCapabilities {
+  vision?: boolean;
+  structured?: boolean;
+  thinking?: TurnThinkingLevel[];
+}
+
+/** 多服务商模型目录条目（model-face 扩展：真实 (providerID, modelID) 身份）。 */
+export interface CatalogProviderModel {
+  modelID: string;
+  enabled?: boolean;
+  capabilities?: ModelCapabilities;
+}
+
+export interface CatalogProvider {
+  providerID: string;
+  label?: string;
+  baseUrl?: string;
+  /** 独立凭据的环境变量名（凭据值永不入目录/日志）。 */
+  apiKeyEnv?: string;
+  endpointFormat?: string;
+  enabled?: boolean;
+  models: CatalogProviderModel[];
+}
 
 /** The model catalog this runtime serves (primary + pro + flash entries). */
 export interface ModelCatalog {
@@ -47,6 +72,92 @@ export interface ModelCatalog {
   /** Deduped catalog entries (旧核 writeConfig→opencode.json models 多条目
    * 写入面随 #165 S2 退役；现=服务目录去重集). Order-stable: primary first. */
   entries: string[];
+  /** P13-W06（A1122）：多服务商分组目录（缺省=单 provider 旧语义）。 */
+  providers?: CatalogProvider[];
+}
+
+const THINKING_LEVELS: readonly TurnThinkingLevel[] = ['off', 'low', 'high', 'max'];
+
+function normalizeCapabilities(raw: unknown): ModelCapabilities | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const value = raw as Record<string, unknown>;
+  const result: ModelCapabilities = {};
+  if (value.vision === true) result.vision = true;
+  if (value.structured === true) result.structured = true;
+  if (Array.isArray(value.thinking)) {
+    const levels = [...new Set(value.thinking.filter((item): item is TurnThinkingLevel =>
+      typeof item === 'string' && (THINKING_LEVELS as readonly string[]).includes(item)))];
+    result.thinking = levels;
+  }
+  return result;
+}
+
+function parseCatalogProviders(env: Record<string, string | undefined>): CatalogProvider[] | undefined {
+  const raw = env.JUSCITE_MODEL_PROVIDERS?.trim();
+  if (!raw) return undefined;
+  let parsed: unknown;
+  try { parsed = JSON.parse(raw); } catch { return undefined; }
+  const list = Array.isArray(parsed) ? parsed : (parsed && typeof parsed === 'object' && Array.isArray((parsed as { providers?: unknown }).providers) ? (parsed as { providers: unknown[] }).providers : undefined);
+  if (!list) return undefined;
+  const providers: CatalogProvider[] = [];
+  for (const entry of list) {
+    if (!entry || typeof entry !== 'object') continue;
+    const row = entry as Record<string, unknown>;
+    const providerID = typeof row.providerID === 'string' ? row.providerID.trim() : typeof row.id === 'string' ? row.id.trim() : '';
+    if (!providerID) continue;
+    const models: CatalogProviderModel[] = [];
+    for (const item of Array.isArray(row.models) ? row.models : []) {
+      if (!item || typeof item !== 'object') continue;
+      const modelRow = item as Record<string, unknown>;
+      const modelID = typeof modelRow.modelID === 'string' ? modelRow.modelID.trim() : typeof modelRow.id === 'string' ? modelRow.id.trim() : '';
+      if (!modelID) continue;
+      const capabilities = normalizeCapabilities(modelRow.capabilities);
+      models.push({
+        modelID,
+        ...(modelRow.enabled === false ? { enabled: false } : {}),
+        ...(capabilities ? { capabilities } : {}),
+      });
+    }
+    providers.push({
+      providerID,
+      ...(typeof row.label === 'string' && row.label.trim() ? { label: row.label.trim() } : {}),
+      ...(typeof row.baseUrl === 'string' && row.baseUrl.trim() ? { baseUrl: row.baseUrl.trim() } : {}),
+      ...(typeof row.apiKeyEnv === 'string' && row.apiKeyEnv.trim() ? { apiKeyEnv: row.apiKeyEnv.trim() } : {}),
+      ...(typeof row.endpointFormat === 'string' && row.endpointFormat.trim() ? { endpointFormat: row.endpointFormat.trim() } : {}),
+      ...(row.enabled === false ? { enabled: false } : {}),
+      models,
+    });
+  }
+  return providers.length ? providers : undefined;
+}
+
+/** P13-W06（A1122）：能力声明查询；未声明的能力一律按不可用返回（不启图像/结构化）。 */
+export function capabilitiesForModel(catalog: ModelCatalog, providerID: string | undefined, modelID: string): Required<Pick<ModelCapabilities, 'vision' | 'structured'>> & { thinking: TurnThinkingLevel[] } {
+  const provider = catalog.providers?.find((row) => row.providerID === (providerID ?? 'juscite-pi') && row.enabled !== false);
+  const model = provider?.models.find((row) => row.modelID === modelID && row.enabled !== false);
+  const caps = model?.capabilities;
+  return {
+    vision: caps?.vision === true,
+    structured: caps?.structured === true,
+    thinking: Array.isArray(caps?.thinking) ? [...caps.thinking] : [],
+  };
+}
+
+/** P13-W06（A1122/A0920）：选择 token → (providerID, modelID)；旧 auto/pro/flash
+ * 与 profile::model 语义不变（默认 provider），providerID::modelID 选择具名 provider。 */
+export function resolveProviderSelection(token: string | undefined, catalog: ModelCatalog): { providerID: string; modelID: string } {
+  const value = token?.trim() ?? '';
+  const separator = value.indexOf('::');
+  if (separator > 0 && catalog.providers?.length) {
+    const prefix = value.slice(0, separator);
+    const rest = value.slice(separator + 2);
+    const provider = catalog.providers.find((row) => row.providerID === prefix && row.enabled !== false
+      && row.models.some((model) => model.modelID === rest && model.enabled !== false));
+    if (provider) return { providerID: provider.providerID, modelID: rest };
+  }
+  const modelID = resolveSelectionModel(token, catalog);
+  const provider = catalog.providers?.find((row) => row.enabled !== false && row.models.some((model) => model.modelID === modelID && model.enabled !== false));
+  return { providerID: provider?.providerID ?? 'juscite-pi', modelID };
 }
 
 /** Build the catalog from the resolved primary + optional env overrides.
@@ -61,7 +172,8 @@ export function resolveModelCatalog(primary: string, env: Record<string, string 
   const saved = models?.split('\n').map(model => model.trim()).filter(Boolean) ?? [];
   const pro = env.JUSCITE_MODEL_PRO?.trim() || (scoped ? primary : 'glm-5.3');
   const flash = env.JUSCITE_MODEL_FLASH?.trim() || (scoped ? primary : 'glm-5.3-flash');
-  return { primary, pro, flash, ...(profileId ? { profileId } : {}), entries: [...new Set([primary, pro, flash, ...saved])] };
+  const providers = parseCatalogProviders(env);
+  return { primary, pro, flash, ...(profileId ? { profileId } : {}), entries: [...new Set([primary, pro, flash, ...saved])], ...(providers ? { providers } : {}) };
 }
 
 /**

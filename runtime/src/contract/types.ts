@@ -7,6 +7,8 @@
  */
 
 export type TurnStatus = 'queued' | 'running' | 'completed' | 'failed' | 'aborted';
+/** P13-W06（A0920）：回合思考强度档位闭集（Pi none→off/low/high/max 映射）。 */
+export type TurnThinkingLevel = 'off' | 'low' | 'high' | 'max';
 export type ThreadStatus = 'idle' | 'running' | 'archived';
 export type ThreadMode = 'agent' | 'plan';
 export type ApprovalPolicy = 'on-request' | 'untrusted' | 'never' | 'auto' | 'suggest';
@@ -78,8 +80,11 @@ export interface TurnRecord {
   error?: string;
   /** A9 计划模式: the turn's effective mode ('agent' | 'plan') - the per-turn
    * override when the shell sent one, otherwise the thread's mode. The
-   * gui-tool-context face serves it to the create_plan executor (mode gate). */
+   * gui-tool-call face serves it to the create_plan executor (mode gate). */
   mode?: string;
+  /** P13-W06（A0920）：回合思考强度档位（Pi thinkingLevel 薄透传）；缺省沿上一角色
+   * 配置（未设按 off；每回合开始复位，不跨回合残留）。 */
+  thinkingLevel?: TurnThinkingLevel;
   /** A9: the renderer-advertised reserved plan context (GuiPlanContext JSON;
    * null = free-form plan turn). Persisted so the MCP executor's parity
    * resolution (original resolveReservedTarget) survives process restarts. */

@@ -1642,3 +1642,44 @@ export function registerDocTools(ctx,pdfTools,docSummaries) {
     presentCall: () => ({ card: 'generic', title: '内置模板解析', kind: 'read' }),
   }))
 }
+
+// ---------------------------------------------------------------------------
+// P13-W06（A0894）：docs worker 环境真实状态只读导出（documentSkillEnvironment）
+// 复用现 findPython / documentSkillRoot / 既有 worker 路径；仅检查解释器/脚本
+// 存在与可用性，不运行识别任务、不因文件存在宣称模型推理质量/strict 支持。
+// ---------------------------------------------------------------------------
+export async function documentSkillEnvironment({ signal } = {}) {
+  const root = documentSkillRoot()
+  const missing = []
+  if (!root) missing.push('legal-document-formatting skill root')
+  let pythonAvailable = false
+  let pythonCommand = null
+  if (root) {
+    const found = await findPython(root, signal)
+    pythonAvailable = Boolean(found)
+    pythonCommand = found?.command ?? null
+    if (!found) missing.push('office python')
+  }
+  const skillRunner = root ? join(root, 'scripts', 'skill_runner.py') : null
+  const reviewWorker = join(dirname(fileURLToPath(import.meta.url)), 'review-worker.py')
+  const scripts = {
+    skillRunner: Boolean(skillRunner && existsSync(skillRunner)),
+    reviewWorker: existsSync(reviewWorker),
+    chronicleBuild: Boolean(root && existsSync(join(root, 'viz-chronicle-master', 'scripts', 'build_docx.js'))),
+  }
+  if (!scripts.skillRunner) missing.push('scripts/skill_runner.py')
+  if (!scripts.reviewWorker) missing.push('review-worker.py')
+  const bundled = Boolean(root && bundledOfficePython(root))
+  const state = !root || !pythonAvailable || !scripts.skillRunner ? 'unavailable' : (scripts.reviewWorker ? 'available' : 'degraded')
+  return {
+    ok: state === 'available',
+    state,
+    owner: 'docs',
+    officeRuntime: { python: pythonAvailable, bundled, pythonCommand },
+    scripts,
+    capabilities: { parse: scripts.skillRunner && pythonAvailable ? 'available' : 'unavailable' },
+    missing,
+    recovery: state === 'available' ? '' : '修复/重装 Juscite 文书运行环境（Office Python 与 legal-document-formatting 技能脚本）后重试',
+    note: '只读检查：worker 解释器/脚本存在性与可用性；不运行识别任务，不宣称模型推理质量或 strict 支持。',
+  }
+}

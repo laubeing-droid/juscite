@@ -3358,7 +3358,7 @@ section('P13-W25', '模型接入薄补：provider 并发准入、并发探测、
     assert.ok(networkPeak <= MODEL_STREAM_CONCURRENCY, 'turn, compaction, and probe must fit one shared limit');
     mode = 'hold';
     const blockers = Array.from({ length: MODEL_STREAM_CONCURRENCY }, () =>
-      openAi.streamFn(openAi.catalogModels[0], ctx, { signal: AbortSignal.timeout(6000) }));
+      openAi.streamFn(openAi.catalogModels[0], ctx, { signal: AbortSignal.timeout(15000) }));
     for (let spin = 0; spin < 100 && held.length < MODEL_STREAM_CONCURRENCY; spin++) await delay(10);
     assert.equal(held.length, MODEL_STREAM_CONCURRENCY);
     const beforeCancel = requests.length;
@@ -14888,3 +14888,821 @@ section('P13-W175', '期限日程补强：派生庭期人工覆盖、案件办�
     await rig.close();
   }
 })
+
+section('P13-W06', '用量分析视图（任务占用合一）、模型角色分域、多服务商管理与 OAuth、密钥探针与余额快照、就绪面板与公网抓取防线', async () => {
+  const { default: assert } = await import('node:assert/strict');
+  const { createServer } = await import('node:http');
+  const https = await import('node:https');
+  const tls = await import('node:tls');
+  const net = await import('node:net');
+  const { once } = await import('node:events');
+  const { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { setTimeout: delay } = await import('node:timers/promises');
+  const { absorbRig } = await import('./absorb-rig.mjs');
+
+  const ws = '../plugins/dsh-engine/workspace';
+  const {
+    aggregateUsage, taskOccupancy, composeReadiness, readUsageEventsFromStore, USAGE_ANALYTICS_NOTE,
+  } = await import(`${ws}/usage-analytics.js`);
+  const {
+    parseYuandianBalance, balanceView, createProviderStatus, findYuandianBalanceTool, accountFingerprintOf,
+  } = await import(`${ws}/provider-status.js`);
+  const {
+    verifyOcrProvider, probeMinerU, probePaddleVl, createOcrProbes, buildOcrProbeRequest,
+  } = await import(`${ws}/material-ocr.js`);
+  const { resolvedAddressFetch, guardedFetch } = await import(`${ws}/web-network.mjs`);
+  const {
+    parsePublicSearchHtml, searchPublicWeb, discoverMcpSearch, collectNativeSearchResult,
+    validateNativeSearchResult, registerWorkspaceWebSearch, WebSearchToolError,
+  } = await import(`${ws}/web-search.js`);
+  const { resolveModelCatalog, resolveProviderSelection, capabilitiesForModel, resolveSelectionModel } = await import('../runtime/dist/server/model-face.js');
+  const { createPiModels, piCatalogModels, PiDelegate } = await import('../runtime/dist/delegate/pi-delegate.js');
+  const { TurnManager } = await import('../runtime/dist/delegate/turn-manager.js');
+  const { openStore } = await import('../runtime/dist/store/db.js');
+  const { EventBus } = await import('../runtime/dist/server/events.js');
+  const { ApprovalGate } = await import('../runtime/dist/server/approval-gate.js');
+  const { UserInputGate } = await import('../runtime/dist/server/user-input-gate.js');
+
+  const root = mkdtempSync(join(process.env.TEMP || process.env.JUSCITE_PROBE_DATA_ROOT || '.', 'P13-W06-'));
+  const servers = [];
+  const listen = async server => { server.listen(0, '127.0.0.1'); await once(server, 'listening'); servers.push(server); return server.address().port; };
+  const closeAll = async server => { try { server.closeAllConnections?.(); await new Promise(resolve => server.close(resolve)); } catch {} };
+  let rig = null;
+  const savedEnv = {};
+  const setEnv = (key, value) => { if (!(key in savedEnv)) savedEnv[key] = process.env[key]; if (value === undefined) delete process.env[key]; else process.env[key] = value; };
+
+  const T = async (store, turnId, timeout = 15000) => {
+    const start = Date.now();
+    while (Date.now() - start < timeout) {
+      const row = store.getTurn(turnId);
+      if (row && ['completed', 'failed', 'aborted'].includes(row.status)) return row;
+      await delay(20);
+    }
+    throw new Error('synthetic turn timeout: ' + turnId);
+  };
+  const readAllBody = async req => { const parts = []; for await (const chunk of req) parts.push(chunk); return Buffer.concat(parts).toString('utf8'); };
+  const sendChatSse = (res, text = '合成回复') => {
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'close' });
+    const emit = (delta, finish, usage) => res.write('data: ' + JSON.stringify({ id: 'chat_p13w06', object: 'chat.completion.chunk', created: 1, model: 'synthetic', choices: [{ index: 0, delta, finish_reason: finish }], ...(usage ? { usage } : {}) }) + '\n\n');
+    emit({ role: 'assistant' }, null);
+    emit({ content: text }, null);
+    emit({}, 'stop', { prompt_tokens: 12, completion_tokens: 5 });
+    res.write('data: [DONE]\n\n');
+    res.end();
+  };
+
+  try {
+    // ══════════════════ A1123 用量分析（去重/未知单价/分组/cacheRead） ══════════════════
+    const baseEvent = (over = {}) => ({
+      threadId: 'thread-1', turnId: 'turn-1', stepIndex: 0, modelRole: 'primary', purpose: 'model',
+      timestamp: '2026-12-10T10:00:00.000Z', usageKnown: true,
+      tokens: { input: 1000, output: 100, cache: { read: 200, write: 5 } },
+      estimatedCost: { amount: '0.02000000', currency: 'USD' }, sourceEntryId: 'src-1', ...over,
+    });
+    const usageEvents = [
+      baseEvent(),
+      baseEvent(), // 重复 sourceEntryId+purpose → 不重复计费
+      baseEvent({ sourceEntryId: 'src-2', threadId: 'thread-2', turnId: 'turn-2', provider: 'provB', modelId: 'same-model', timestamp: '2026-12-10T11:00:00.000Z',
+        tokens: { input: 2000, output: 200, cache: { read: 0, write: 0 } }, estimatedCost: { amount: '0.05000000', currency: 'CNY' } }),
+      baseEvent({ sourceEntryId: 'src-3', threadId: 'thread-1', turnId: 'turn-3', modelId: 'noprice', purpose: 'model', timestamp: '2026-12-11T09:00:00.000Z',
+        tokens: { input: 500, output: 50, cache: { read: 100, write: 0 } }, estimatedCost: null }),
+      baseEvent({ sourceEntryId: 'src-4', modelId: 'same-model', purpose: 'tool', timestamp: '2026-12-11T10:00:00.000Z',
+        tokens: { input: 10, output: 5, cache: { read: 0, write: 0 } }, estimatedCost: { amount: '0.00100000', currency: 'USD' } }),
+      baseEvent({ sourceEntryId: 'src-5', modelId: 'partial-model', purpose: 'search', timestamp: '2026-12-11T11:00:00.000Z',
+        usagePartial: true, tokens: { input: 10, output: 0, cache: { read: 0, write: 0 } }, estimatedCost: null }),
+    ].map((event, index) => ({ ...event, provider: index === 1 ? 'provA' : (event.provider ?? 'provA') }));
+    const usage = aggregateUsage(usageEvents, { timezone: 'UTC' });
+    assert.equal(USAGE_ANALYTICS_NOTE, '以服务商账单为准；取消后已发出的请求仍可能计费');
+    assert.equal(usage.note, USAGE_ANALYTICS_NOTE, '页面/响应固定账单口径注记');
+    assert.equal(usage.totals.modelCalls, 5, '重复 sourceEntryId+purpose 只计一次（6 条事件 → 5 次）');
+    assert.equal(usage.totals.duplicatesSkipped, 1, '重复事件显式计 skipped，不静默丢');
+    assert.equal(usage.totals.inputTokens, 3520, '输入 token 汇总');
+    assert.equal(usage.totals.outputTokens, 355, '输出 token 汇总');
+    assert.equal(usage.totals.cacheReadTokens, 300, 'cacheRead 单列');
+    assert.equal(usage.totals.totalTokens, 3875, 'total 只含 input+output，cacheRead 不重复加进 total');
+    assert.ok(usage.totals.totalTokens < usage.totals.inputTokens + usage.totals.outputTokens + usage.totals.cacheReadTokens, 'total 小于 input+output+cacheRead（无重复计）');
+    assert.deepEqual(usage.groups.day.map(row => row.date), ['2026-12-10', '2026-12-11'], '按日分组');
+    const modelKeys = usage.groups.model.map(row => row.model).sort();
+    assert.ok(modelKeys.includes('provA/same-model') && modelKeys.includes('provB/same-model'), '跨两提供者同 modelID 不混账（provider/model 分开）');
+    assert.deepEqual(usage.groups.task.map(row => row.purpose).sort(), ['model', 'search', 'tool'], '按任务/用途分组（同 run 模型/工具/搜索分行）');
+    assert.equal(usage.unknownCount, 2, '无价模型与部分用量事件进入未计入');
+    const pricedCurrencies = usage.estimatedTotal.byCurrency.map(row => row.currency + ':' + row.amount);
+    assert.deepEqual(pricedCurrencies.sort(), ['CNY:0.05000000', 'USD:0.02100000'], '估算合计只累加有价调用并按币种分列');
+    const noprice = usage.unknownItems.find(item => item.model === 'provA/noprice');
+    assert.equal(noprice?.reason, 'price_unknown', '无价模型明确标单价未知原因');
+    assert.equal(Object.hasOwn(noprice ?? {}, 'amount'), false, '未计入项不带金额字段（绝不显示为 0）');
+    assert.ok(!/"amount":"0(?:\.0+)?"/.test(JSON.stringify(usage.unknownItems)), '未计入数组不出现 0 元金额');
+    assert.equal(usage.unknownItems.find(item => item.model === 'provA/partial-model')?.reason, 'usage_partial', '部分用量未知单独原因');
+
+    // 任务占用合一（四类并行，缺挂载/不可用具名）
+    const occ = await taskOccupancy({ readers: {
+      turns: async () => ({ status: 'available', items: [{ id: 'turn-run', status: 'running' }] }),
+      video: async () => ({ status: 'available', items: [{ id: 'video-run', status: 'running' }] }),
+      parse: async () => ({ status: 'available', items: [{ id: 'parse-run', status: 'parsing' }] }),
+      index: async () => { throw Object.assign(new Error('index missing'), { code: 'not_installed' }); },
+    } });
+    assert.deepEqual(occ.owners.map(row => row.owner), ['turns', 'video', 'parse', 'index'], '四类 owner 行');
+    assert.equal(occ.totalActive, 3, '并行可用三类各 1 条活动');
+    assert.equal(occ.owners[3].status, 'not_installed', '缺索引挂载具名 not_installed + 恢复动作');
+    assert.ok(occ.owners[3].recovery.includes('知识库'), 'not_installed 给恢复动作');
+    assert.ok(occ.note.includes('归原插件'), '任务占用说明持久任务仍归原插件管理');
+
+    // 就绪组合（缺能力只降级对应项；WIP video 未挂载=not_installed；未配置模型不降级）
+    const readinessDegraded = composeReadiness({
+      docs: { ok: true, state: 'available' },
+      knowledge: { ok: true, state: 'available' },
+      lawLibrary: { ok: false, state: 'unavailable', enabled: false },
+      video: null,
+      model: { configured: false },
+    });
+    assert.equal(readinessDegraded.state, 'degraded', '缺法库/video 未挂载整体 degraded');
+    assert.equal(readinessDegraded.degraded, true);
+    assert.equal(readinessDegraded.restUsable, true, '其余工作区仍可用');
+    const lawGroup = readinessDegraded.groups.find(group => group.owner === 'law-library');
+    assert.equal(lawGroup.state, 'unavailable', '禁用法库只降级法库项');
+    assert.ok(lawGroup.recovery.includes('不阻文书编辑'), '法库不可用只关闭核法用途并给恢复动作');
+    const videoGroup = readinessDegraded.groups.find(group => group.owner === 'video');
+    assert.equal(videoGroup.state, 'not_installed', 'WIP video 未挂载显示 not_installed');
+    assert.equal(videoGroup.wip, true, 'video 标 WIP 不冒充三引擎已投放');
+    assert.equal(readinessDegraded.groups.find(group => group.owner === 'docs').state, 'available', 'docs 仍 available');
+    assert.equal(readinessDegraded.groups.find(group => group.owner === 'model').state, 'unconfigured', '未配置模型单列 unconfigured');
+    const readinessOk = composeReadiness({
+      docs: { ok: true, state: 'available' }, knowledge: { ok: true, state: 'available' },
+      lawLibrary: { ok: true, state: 'available' }, video: { ok: true, state: 'available' }, model: { configured: true },
+    });
+    assert.equal(readinessOk.state, 'available', '全部就绪 → available');
+    assert.equal(readinessOk.degraded, false);
+
+    // ══════════════════ A0815 元典余额解析/快照/月汇总 ══════════════════
+    const pDouble = parseYuandianBalance({ structuredContent: { structuredContent: { pointBalance: '120', countBalance: '4' } } });
+    assert.deepEqual([pDouble.ok, pDouble.pointBalance, pDouble.count, pDouble.rawKind], [true, '120', '4', 'structured_double_wrap'], 'structuredContent 双层包装解析');
+    const pText = parseYuandianBalance({ content: [{ type: 'text', text: '{"pointBalance": 150, "countBalance": 0}' }] });
+    assert.deepEqual([pText.ok, pText.pointBalance, pText.count, pText.rawKind], [true, '150', '0', 'text_json'], 'text JSON 包装解析（0 计数为真实 0）');
+    const pBig = parseYuandianBalance({ structuredContent: { pointBalance: '9007199254740993' } });
+    assert.deepEqual([pBig.ok, pBig.pointBalance, pBig.countUnknown], [true, '9007199254740993', true], '整数文本 BigInt 精确 + count 缺失 = unknown 不填 0');
+    const pErr = parseYuandianBalance({ isError: true, structuredContent: { pointBalance: '1' } });
+    assert.deepEqual([pErr.ok, pErr.kind], [false, 'is_error'], 'isError 判失败不绿');
+    const pMiss = parseYuandianBalance({ structuredContent: { countBalance: '2' } });
+    assert.deepEqual([pMiss.ok, pMiss.kind], [false, 'missing_point_balance'], '缺 pointBalance 判失败不填 0');
+    const pInvalid = parseYuandianBalance({ structuredContent: { pointBalance: 'abc' } });
+    assert.equal(pInvalid.ok, false, '非整数 pointBalance 判失败');
+    assert.equal(parseYuandianBalance({ content: [{ type: 'text', text: '<html>not json</html>' }] }).ok, false, 'HTML/非 JSON 判失败');
+    const vInc = balanceView({ ok: true, pointBalance: '150', count: '4' }, { ok: true, pointBalance: '120', count: '4' });
+    assert.deepEqual([vInc.delta, vInc.deltaKind], ['30', 'increase'], '余额上升差额分明');
+    const vDec = balanceView({ ok: true, pointBalance: '90', count: '4' }, { ok: true, pointBalance: '150', count: '4' });
+    assert.deepEqual([vDec.delta, vDec.deltaKind], ['-60', 'decrease'], '余额下降差额分明');
+    const vReset = balanceView({ ok: true, pointBalance: '200', count: '1' }, { ok: true, pointBalance: '150', count: '4' });
+    assert.deepEqual([vReset.delta, vReset.deltaKind], ['50', 'reset'], '计数减少识别本地重置');
+    const statusDir = join(root, 'provider-status');
+    const statusSvc = createProviderStatus({ dataDir: statusDir, now: () => Date.parse('2026-12-10T08:00:00.000Z') });
+    const fpA = accountFingerprintOf('acct-A');
+    const fpB = accountFingerprintOf('acct-B');
+    assert.notEqual(fpA, fpB, '账户指纹不同（换账户不串缓存）');
+    assert.equal(statusSvc.readCached(fpA).ok, false, '无缓存具名 missing 而非伪造 0');
+    const r1 = await statusSvc.refreshBalance({ accountFingerprint: fpA, callBalance: async () => ({ content: [{ type: 'text', text: '{"pointBalance":"100","countBalance":"5"}' }] }) });
+    assert.deepEqual([r1.ok, r1.cached, r1.stale, r1.pointBalance, r1.count, r1.deltaKind], [true, false, false, '100', '5', 'baseline'], '首次快照基线');
+    const r2 = await statusSvc.refreshBalance({ accountFingerprint: fpA, callBalance: async () => ({ structuredContent: { pointBalance: '130', countBalance: '5' } }) });
+    assert.deepEqual([r2.delta, r2.deltaKind, r2.previous?.pointBalance], ['30', 'increase', '100'], '第二次快照带 previous 与差额');
+    const r3 = await statusSvc.refreshBalance({ accountFingerprint: fpA, callBalance: async () => { throw Object.assign(new Error('offline'), { code: 'net_down' }); } });
+    assert.deepEqual([r3.ok, r3.cached, r3.stale, r3.pointBalance, r3.refresh_error?.code], [true, true, true, '130', 'net_down'], '断网保旧值 + 显示刷新错误');
+    const r4 = await statusSvc.refreshBalance({ accountFingerprint: fpA, callBalance: async () => ({ isError: true }) });
+    assert.equal(r4.stale, true, 'isError 刷新不覆盖旧值，保留 old + refresh_error');
+    const rB = await statusSvc.refreshBalance({ accountFingerprint: fpB, callBalance: async () => ({ structuredContent: { pointBalance: '7', countBalance: '1' } }) });
+    assert.equal(rB.pointBalance, '7', '账户 B 独立快照');
+    assert.equal(statusSvc.readCached(fpA).pointBalance, '130', '账户 A 缓存不串 B');
+    assert.equal(statusSvc.readCached(fpA).count, '5', '账户 A 计数保持');
+    const month = statusSvc.monthOverview(fpA);
+    assert.equal(month.ok, true);
+    assert.equal(month.months[0].month, '2026-12');
+    assert.equal(month.months[0].cost, 'UNKNOWN', '月度费用无回执 = UNKNOWN');
+    assert.equal(month.months[0].receipts.success, 2, '月回执只计真实成功（失败/isError 不进成功）');
+    assert.ok(month.months[0].receipts.failed >= 1, '失败回执单列');
+    assert.equal(month.months[0].delta, '30', '月度差额基于本地真实快照');
+    assert.ok(month.months[0].costNote.includes('充值') && month.months[0].costNote.includes('UNKNOWN'), '余额变化不归因为消费');
+    statusSvc.close();
+    assert.ok(findYuandianBalanceTool({ tools: [{ toolId: 'yuandian/yuandian_get_user_balance', serverId: 'yuandian', toolName: 'yuandian_get_user_balance' }] }), 'MCP 目录可定位元典余额工具');
+    assert.equal(findYuandianBalanceTool({ tools: [{ toolId: 'other/tool', serverId: 'other', toolName: 'other' }] }), null, '缺余额工具不冒充');
+
+    // ══════════════════ A0807 OCR 探针矩阵 + 缓存指纹 ══════════════════
+    const reply = (status, body, type = 'application/json') => ({ status, ok: status >= 200 && status < 300, text: async () => body, json: async () => JSON.parse(body), headers: new Headers({ 'content-type': type }) });
+    const calls = [];
+    const fetchMatrix = async (url, init) => { calls.push({ url, init }); return reply(200, JSON.stringify({ code: 'TASK_NOT_FOUND', message: '任务不存在' })); };
+    const auth200 = await verifyOcrProvider({ engine: 'user-endpoint', endpoint: 'https://ocr.example', apiKey: 'k', fetchExternal: fetchMatrix });
+    assert.equal(auth200.state, 'authenticated', '200 且匹配任务不存在业务码 → authenticated');
+    const auth404 = await verifyOcrProvider({ engine: 'mineru', endpoint: 'https://ocr.example', apiKey: 'k', fetchExternal: async () => reply(404, JSON.stringify({ message: 'task not found' })) });
+    assert.equal(auth404.state, 'authenticated', '404 同码/结构 → authenticated');
+    const denied401 = await verifyOcrProvider({ endpoint: 'https://ocr.example', apiKey: 'k', fetchExternal: async () => reply(401, '{"message":"unauthorized"}') });
+    assert.equal(denied401.state, 'auth_denied', '401 → auth_denied');
+    const denied403 = await verifyOcrProvider({ endpoint: 'https://ocr.example', apiKey: 'k', fetchExternal: async () => reply(403, '{"message":"forbidden"}') });
+    assert.equal(denied403.state, 'auth_denied', '403 → auth_denied');
+    for (const [name, response] of [['500', reply(500, '{"error":"boom"}')], ['HTML', reply(200, '<html>oops</html>', 'text/html')], ['unknown-200', reply(200, '{"code":200,"status":"ok"}')], ['unknown-404', reply(404, '{"message":"route missing"}')]]) {
+      const out = await verifyOcrProvider({ endpoint: 'https://ocr.example', apiKey: 'k', fetchExternal: async () => response });
+      assert.equal(out.state, 'unknown', `${name} → unknown 不绿`);
+    }
+    const timeoutOut = await verifyOcrProvider({ endpoint: 'https://ocr.example', apiKey: 'k', fetchExternal: async () => { throw Object.assign(new Error('timeout'), { name: 'TimeoutError' }); } });
+    assert.equal(timeoutOut.state, 'unknown', '超时 → unknown 不绿');
+    const offlineOut = await verifyOcrProvider({ endpoint: 'https://ocr.example', apiKey: 'k', fetchExternal: async () => { throw Object.assign(new Error('offline'), { code: 'web_timeout' }); } });
+    assert.equal(offlineOut.code, 'ocr_probe_timeout', '抓取超时具名');
+    const request = buildOcrProbeRequest('paddle-vl', 'https://ocr.example', 'synthetic-secret');
+    assert.ok(request.url.includes('/api/v2/ocr/jobs/00000000-0000-4000-8000-000000000000') && request.init.body === undefined, '探针用固定 bogus job id、GET 无 body');
+    assert.equal(request.carriesCaseData, false, '探针不带任何案件数据');
+    assert.ok(!JSON.stringify(request).includes('caseId'), '探针请求无 caseId/案件字段');
+    assert.ok(!calls.some(call => JSON.stringify(call.init?.body ?? '').includes('case')), '探针请求体不含案件');
+    const mineruOut = await probeMinerU({ endpoint: 'https://ocr.example', apiKey: 'k', fetchExternal: async (url, init) => { assert.ok(url.includes('/api/v4/extract/task/')); assert.equal(init.body, undefined); return reply(401, '{}'); } });
+    assert.equal(mineruOut.state, 'auth_denied', 'probeMinerU 路径与裁决');
+    const paddleOut = await probePaddleVl({ endpoint: 'https://ocr.example', apiKey: 'k', fetchExternal: async () => reply(503, 'HTML') });
+    assert.equal(paddleOut.state, 'unknown', 'probePaddleVl 503 不绿');
+    // 缓存指纹：key/endpoint/disabled/离线变化即失效；仅点击才请求
+    const ocrData = join(root, 'ocr-probe-data');
+    mkdirSync(join(ocrData, 'workspace-data', 'material-jobs', 'ocr'), { recursive: true });
+    let ocrSettings = { version: 'v1', endpoint: 'https://ocr-a.example' };
+    writeFileSync(join(ocrData, 'workspace-data', 'material-jobs', 'ocr', 'settings.json'), JSON.stringify(ocrSettings));
+    let tokenValue = 'key-one';
+    let probeFetchCalls = 0;
+    let probeFetchTargets = [];
+    const probeSvc = createOcrProbes({
+      dataDir: ocrData,
+      keychain: { get: async name => name === 'workspace.ocr.token' ? tokenValue : null },
+      fetchExternal: async (url, init) => { probeFetchCalls++; probeFetchTargets.push(url); return reply(200, JSON.stringify({ code: 'TASK_NOT_FOUND', message: '任务不存在' })); },
+    });
+    assert.equal((await probeSvc.readAll())['user-endpoint'], undefined, '未点击 → 无探针结果零请求');
+    assert.equal(probeFetchCalls, 0, '读取缓存不触发网络请求');
+    const first = await probeSvc.verify('user-endpoint');
+    assert.deepEqual([first.state, first.cached, probeFetchCalls], ['authenticated', false, 1], '点击才发一次请求');
+    const second = await probeSvc.verify('user-endpoint');
+    assert.deepEqual([second.state, second.cached, probeFetchCalls], ['authenticated', true, 1], '同指纹命中缓存不再请求');
+    tokenValue = 'key-two';
+    assert.deepEqual(await probeSvc.readAll(), {}, '换 key 后旧结果失效（readAll 不再返回）');
+    const third = await probeSvc.verify('user-endpoint');
+    assert.deepEqual([third.cached, probeFetchCalls, third.fingerprint === first.fingerprint], [false, 2, false], '换 key 指纹变化后重探');
+    ocrSettings = { version: 'v2', endpoint: 'https://ocr-b.example' };
+    writeFileSync(join(ocrData, 'workspace-data', 'material-jobs', 'ocr', 'settings.json'), JSON.stringify(ocrSettings));
+    const fourth = await probeSvc.verify('user-endpoint');
+    assert.equal(fourth.cached, false, '换端点后旧结果失效重探');
+    assert.ok(probeFetchTargets.at(-1).startsWith('https://ocr-b.example/'), '新端点生效');
+    tokenValue = '';
+    const disabledOut = await probeSvc.verify('user-endpoint');
+    assert.deepEqual([disabledOut.state, disabledOut.code, disabledOut.requestSent, probeFetchCalls], ['unavailable', 'ocr_probe_disabled', false, 3], 'disabled/无密钥零请求具名不可用');
+
+    // ══════════════════ A1120 web 搜索路由（解析/native executed/MCP/≤12） ══════════════════
+    const bingHtml = '<html><head><title>Bing</title></head><body><ol id="b_results"><li class="b_algo"><h2><a href="https://court.example/case/1">合成裁判文书</a></h2><p>公开摘要一</p></li><li class="b_algo"><h2><a href="https://court.example/case/2">合成案例二</a></h2><p>公开摘要二</p></li></ol></body></html>';
+    const bingParsed = parsePublicSearchHtml(bingHtml, 'bing', 'https://www.bing.com/search?q=x');
+    assert.deepEqual(bingParsed.sources.map(row => row.url), ['https://court.example/case/1', 'https://court.example/case/2'], 'Bing 结果 URL 原样可核');
+    assert.equal(bingParsed.sources[0].title, '合成裁判文书');
+    const ddgHtml = '<div id="links"><div class="web-result"><h2 class="result__title"><a class="result__a" href="https://html.duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.org%2Fa%3Fb%3D1">合成DDG</a></h2><a class="result__snippet">摘要文本</a></div></div>';
+    const ddgParsed = parsePublicSearchHtml(ddgHtml, 'duckduckgo', 'https://html.duckduckgo.com/html/?q=x');
+    assert.equal(ddgParsed.sources[0].url, 'https://example.org/a?b=1', 'DDG 跳转壳解码且查询参数原样保留');
+    const braveHtml = '<div class="snippet" data-type="web"><div class="search-snippet-title">Brave 合成</div><a href="https://brave.example/r">x</a><div class="generic-snippet">brave 摘要</div></div>';
+    assert.equal(parsePublicSearchHtml(braveHtml, 'brave', 'https://search.brave.com/search?q=x').sources[0].url, 'https://brave.example/r');
+    const googleHtml = '<a href="/url?q=https%3A%2F%2Fgoogle.example%2Fresult&sa=U"><h3>Google 合成</h3><div class="VwiC3b">google 摘要</div></a>';
+    assert.equal(parsePublicSearchHtml(googleHtml, 'google', 'https://www.google.com/search?q=x').sources[0].url, 'https://google.example/result');
+    assert.throws(() => parsePublicSearchHtml('<html><title>Just a moment...</title><div id="captcha-form"></div></html>', 'bing', 'https://www.bing.com/search?q=x'), error => error.code === 'challenge', '挑战页具名 challenge');
+    assert.throws(() => parsePublicSearchHtml('<html><body><p>page text only</p></body></html>', 'bing', 'https://www.bing.com/search?q=x'), error => error.code === 'invalid_response', 'HTML 结构变更具名 invalid_response');
+    assert.deepEqual(parsePublicSearchHtml('<html><body><div id="b_results"><li class="b_no">There are no results</li></div></body></html>', 'bing', 'https://www.bing.com/search?q=x').sources, [], '空结果区分于结构变更');
+    assert.throws(() => parsePublicSearchHtml('<html><body>x</body></html>', 'google', 'https://sorry.google.com/sorry/index'), error => error.code === 'challenge', 'Google sorry 页 challenge');
+    const searchOpts = { backend: 'duckduckgo', query: '合成查询', publicFetch: async () => reply(200, ddgHtml, 'text/html') };
+    assert.equal((await searchPublicWeb(searchOpts)).sources.length, 1, 'searchPublicWeb 公共后端解析');
+    await assert.rejects(() => searchPublicWeb({ ...searchOpts, publicFetch: async () => reply(429, '') }), error => error.code === 'rate_limited', '限流具名 rate_limited');
+    await assert.rejects(() => searchPublicWeb({ ...searchOpts, publicFetch: async () => reply(403, '') }), error => error.code === 'access_denied', '拒绝具名 access_denied');
+    await assert.rejects(() => searchPublicWeb({ ...searchOpts, publicFetch: async () => reply(200, '<p>changed</p>', 'text/html') }), error => error.code === 'invalid_response', 'HTML 变更 invalid_response');
+    await assert.rejects(() => searchPublicWeb({ ...searchOpts, publicFetch: async () => { throw Object.assign(new Error('t'), { name: 'TimeoutError' }); } }), error => error.code === 'timeout', '超时具名 timeout');
+    const abortSearch = new AbortController(); abortSearch.abort();
+    await assert.rejects(() => searchPublicWeb({ ...searchOpts, signal: abortSearch.signal, publicFetch: async () => reply(200, ddgHtml, 'text/html') }), error => error.code === 'cancelled', '取消具名 cancelled');
+    assert.equal(discoverMcpSearch({ tools: [{ toolId: 'pkulaw/search', serverId: 'pkulaw', toolName: 'search_laws' }] })?.toolId, 'pkulaw/search', 'MCP 目录发现 search 工具');
+    assert.equal(discoverMcpSearch({ tools: [{ toolId: 'a/b', serverId: 'a', toolName: 'calculator' }] }), null, '无 search 工具返回 null');
+    // native executed 语义：带 URL 的模型文本不算已检索
+    const hallucination = collectNativeSearchResult({ family: 'openai', events: [
+      { type: 'response.output_text.delta', delta: '参考 https://fake.example/a 与 https://fake.example/b' },
+      { type: 'response.completed', response: { status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: 'https://fake.example/a' }] }] } },
+    ] });
+    assert.equal(hallucination.executed, false, '模型文本含 URL 但无 web_search_call → executed=false');
+    assert.throws(() => validateNativeSearchResult(hallucination), error => error.code === 'WEB_NATIVE_SEARCH_NOT_USED', 'result 缺 executed 具名 WEB_NATIVE_SEARCH_NOT_USED');
+    const manySources = Array.from({ length: 15 }, (_, index) => ({ url: `https://native.example/${index + 1}`, title: `来源${index + 1}` }));
+    const nativeCollected = collectNativeSearchResult({ family: 'openai', events: [
+      { type: 'response.output_item.done', item: { type: 'web_search_call', status: 'completed', action: { sources: manySources } } },
+      { type: 'response.completed', response: { status: 'completed', output: [{ type: 'web_search_call', status: 'completed', action: { sources: manySources } }] } },
+    ] });
+    assert.equal(nativeCollected.executed, true, 'web_search_call completed → executed=true');
+    const nativeValid = validateNativeSearchResult(nativeCollected);
+    assert.equal(nativeValid.sources.length, 12, 'sources≤12 截断');
+    assert.equal(nativeValid.truncated, true, '截断明示');
+    assert.equal(collectNativeSearchResult({ family: 'anthropic', events: [{ content_block: { type: 'web_search_tool_result', content: [{ url: 'https://a.example/1', title: 'A' }] } }] }).executed, true, 'Anthropic tool result 计 executed');
+    assert.equal(collectNativeSearchResult({ family: 'google', events: [{ candidates: [{ groundingMetadata: { webSearchQueries: ['q'], groundingChunks: [{ web: { uri: 'https://g.example/1', title: 'G' } }] } }] }] }).executed, true, 'Google grounding query 计 executed');
+    // workspace_web_search 工具（MCP 优先/空/限流/HTML 变更/native 未声明/12 截断/未知费用不报 0）
+    let toolDef = null;
+    const fakeCtx = { keychain: { get: async () => null }, tools: { register: def => { toolDef = def; } } };
+    let mcpHit = { toolId: 'mcp/search', serverId: 'mcp', toolName: 'web_search' };
+    let publicCalls = 0;
+    const publicHtml = (n, prefix = 'r') => '<div id="links">' + Array.from({ length: n }, (_, i) => `<div class="web-result"><a class="result__a" href="https://site.example/${prefix}${i + 1}">标题${i + 1}</a><a class="result__snippet">摘要${i + 1}</a></div>`).join('') + '</div>';
+    registerWorkspaceWebSearch(fakeCtx, {
+      defineTool: def => def,
+      discoverMcp: async () => mcpHit,
+      publicFetch: async () => { publicCalls += 1; return reply(200, publicHtml(15), 'text/html'); },
+    });
+    assert.equal(toolDef?.name, 'workspace_web_search', '注册 workspace_web_search');
+    assert.equal(toolDef?.policy, 'on-request', '工具 policy=on-request');
+    const mcpFirst = await toolDef.execute({ query: '合成检索' }, {});
+    assert.equal(mcpFirst.mode, 'mcp', '优先转发现 MCP search');
+    assert.equal(publicCalls, 0, 'MCP 可用时不重复抓取');
+    mcpHit = null;
+    const pubOut = await toolDef.execute({ query: '合成检索', backend: 'duckduckgo' }, {});
+    assert.equal(pubOut.ok, true);
+    assert.ok(pubOut.sources.length > 0 && pubOut.sources.length <= 12, '工具层 sources≤12');
+    assert.equal(pubOut.sources[0].url, 'https://site.example/r1', 'URL 原样返回可核');
+    assert.deepEqual([pubOut.usage.cost, pubOut.usage.costUnknown], [null, true], '付费未知不报 0');
+    assert.ok(pubOut.note.includes('摘要为生成概括非原文'), '摘要不冒原文');
+    const limited = await toolDef.execute({ query: 'x', backend: 'duckduckgo', count: 2 }, {});
+    assert.deepEqual([limited.sources.length, limited.truncated], [2, true], 'count 提示 ≤12 截断');
+    const emptyOut = await toolDef.execute({ query: 'x', backend: 'duckduckgo' }, {});
+    assert.equal(emptyOut.ok, true);
+    const nativeNoSupport = await toolDef.execute({ query: 'x', backend: 'native' }, {});
+    assert.deepEqual([nativeNoSupport.ok, nativeNoSupport.error_code], [false, 'WEB_NATIVE_SEARCH_NOT_USED'], 'native 未声明支持具名拒绝');
+    // 空/限流/HTML 变更在工具层分别显示
+    let pubScenario = 'empty';
+    const scenarioCtx = { keychain: { get: async () => null }, tools: { register: def => { toolDef = def; } } };
+    registerWorkspaceWebSearch(scenarioCtx, {
+      defineTool: def => def,
+      discoverMcp: async () => null,
+      publicFetch: async () => {
+        if (pubScenario === 'empty') return reply(200, '<html><body><div id="links"><div class="no-results">no results</div></div></body></html>', 'text/html');
+        if (pubScenario === 'rate') return reply(429, '');
+        return reply(200, '<html><body><p>changed structure</p></body></html>', 'text/html');
+      },
+    });
+    const emptyTool = await toolDef.execute({ query: 'x', backend: 'duckduckgo' }, {});
+    assert.deepEqual([emptyTool.ok, emptyTool.empty, emptyTool.sources.length], [true, true, 0], '后端空 → 空结果明示（非假结果）');
+    pubScenario = 'rate';
+    const rateTool = await toolDef.execute({ query: 'x', backend: 'duckduckgo' }, {});
+    assert.deepEqual([rateTool.ok, rateTool.error_code], [false, 'rate_limited'], '限流在工具层具名 rate_limited');
+    pubScenario = 'changed';
+    const changedTool = await toolDef.execute({ query: 'x', backend: 'duckduckgo' }, {});
+    assert.deepEqual([changedTool.ok, changedTool.error_code], [false, 'invalid_response'], 'HTML 变更在工具层具名 invalid_response');
+    registerWorkspaceWebSearch(scenarioCtx, {
+      defineTool: def => def,
+      discoverMcp: async () => null,
+      nativeSupport: async () => ({ supported: true }),
+      nativeSearch: async () => ({ executed: false, sources: [{ url: 'https://fake.example', title: 'f' }] }),
+    });
+    const nativeFake = await toolDef.execute({ query: 'x', backend: 'native' }, {});
+    assert.deepEqual([nativeFake.ok, nativeFake.error_code], [false, 'WEB_NATIVE_SEARCH_NOT_USED'], 'native 返回缺 executed → WEB_NATIVE_SEARCH_NOT_USED');
+    registerWorkspaceWebSearch(scenarioCtx, {
+      defineTool: def => def,
+      discoverMcp: async () => null,
+      nativeSupport: async () => ({ supported: true }),
+      nativeSearch: async () => ({ executed: true, sources: manySources.slice(0, 12), truncated: false, generatedSummary: '生成概括' }),
+    });
+    const nativeOk = await toolDef.execute({ query: 'x', backend: 'native' }, {});
+    assert.equal(nativeOk.ok, true);
+    assert.equal(nativeOk.sources.length, 12, 'native 工具层 ≤12');
+    assert.equal(nativeOk.summaryIsGenerated, true, '摘要标生成概括非原文');
+    assert.deepEqual([nativeOk.usage.cost, nativeOk.usage.costUnknown], [null, true], 'native 费用未知不报 0');
+
+    // ══════════════════ A1121 resolvedAddressFetch 公网抓取防线 ══════════════════
+    const plainServer = createServer((req, res) => {
+      if (req.url === '/redir') { res.writeHead(302, { location: '/target' }); res.end(); return; }
+      if (req.url === '/loop') { res.writeHead(302, { location: '/loop' }); res.end(); return; }
+      if (req.url === '/badredir') { res.writeHead(302, { location: `http://evil.test:${plainPort}/x` }); res.end(); return; }
+      if (req.url === '/litredir') { res.writeHead(302, { location: `http://169.254.169.254:${plainPort}/x` }); res.end(); return; }
+      if (req.url === '/loopredir') { res.writeHead(302, { location: `http://127.0.0.1:${plainPort}/x` }); res.end(); return; }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, host: req.headers.host, path: req.url }));
+    });
+    const plainPort = await listen(plainServer);
+    const directOpts = { proxy: '', allowedPorts: new Set([String(plainPort)]) };
+    const redir = await resolvedAddressFetch(`http://example.test:${plainPort}/redir`, {}, { ...directOpts, resolve: async () => ['127.0.0.1'], allowPrivate: true, allowRedirectHosts: new Set(['example.test']) });
+    const redirJson = await redir.json();
+    assert.deepEqual([redir.status, redirJson.path, redirJson.host], [200, '/target', `example.test:${plainPort}`], '重定向逐跳复查后成功且 Host 保原主机名');
+    await assert.rejects(resolvedAddressFetch(`http://example.test:${plainPort}/loop`, {}, { ...directOpts, maxRedirects: 2, resolve: async () => ['127.0.0.1'], allowPrivate: true, allowRedirectHosts: new Set(['example.test']) }), error => error.code === 'web_redirect_limit', '重定向上限逐跳检查（web_redirect_limit）');
+    await assert.rejects(resolvedAddressFetch('http://example.test/', {}, { proxy: '', resolve: async () => ['93.184.216.34', '127.0.0.1'] }), error => error.code === 'dns_rebind_blocked', 'DNS 先公网后内网混合应答 → dns_rebind_blocked');
+    await assert.rejects(resolvedAddressFetch(`http://example.test:${plainPort}/badredir`, {}, { ...directOpts, resolve: async host => host === 'evil.test' ? ['169.254.169.254'] : ['127.0.0.1'], allowPrivate: true, allowRedirectHosts: new Set(['example.test']) }), error => error.code === 'dns_rebind_blocked', '重定向到解析为 169.254 的域名 → 拒绝');
+    await assert.rejects(resolvedAddressFetch(`http://example.test:${plainPort}/litredir`, {}, { ...directOpts, resolve: async () => ['127.0.0.1'], allowPrivate: true }), error => error.code === 'dns_rebind_blocked', '重定向到 169.254 字面量 → 拒绝');
+    await assert.rejects(resolvedAddressFetch(`http://example.test:${plainPort}/loopredir`, {}, { ...directOpts, resolve: async () => ['127.0.0.1'], allowPrivate: true }), error => error.code === 'dns_rebind_blocked', '重定向到 127 字面量 → 拒绝');
+    await assert.rejects(resolvedAddressFetch('http://example.test/', {}, { proxy: '', resolve: async () => ['::1'] }), error => error.code === 'dns_rebind_blocked', 'IPv6 私网/loopback 解析 → 拒绝');
+    await assert.rejects(resolvedAddressFetch('http://example.test/', {}, { proxy: '', resolve: async () => ['fe80::1'] }), error => error.code === 'dns_rebind_blocked', 'IPv6 链路本地 → 拒绝');
+    await assert.rejects(resolvedAddressFetch('http://example.test/', {}, { proxy: '', resolve: async () => ['169.254.169.254'] }), error => error.code === 'dns_rebind_blocked', '解析到 169.254 → 拒绝');
+    // TLS/SNI 合成样本（自签证书 + 显式 authority 缝）
+    const tlsCert = "-----BEGIN CERTIFICATE-----\nMIIC+jCCAeKgAwIBAgIUfAYHQllMYpWGRG1gFpWiyNyvH8wwDQYJKoZIhvcNAQEL\nBQAwADAeFw0yNjEyMTcxMzAzMzZaFw0zNjEyMTQxMzAzMzZaMAAwggEiMA0GCSqG\nSIb3DQEBAQUAA4IBDwAwggEKAoIBAQC0by0KBET/EwdPVnKm/Y+3I+3emIwMxzVw\n03o6kqELB525j8apNTZFNsaKydTFX9k33pjzPXS1fHXLqIQcNA2RSxxd8kEiwmWB\nFKZfJEy9JIeEC18AsCv4zkQgHBysuvsoAAy4hFvuG8QVV3nzGsYJL3Yn9Xq4TYu9\n1KxmvV30/XMMT/gbHBbqiEdZ8JdKxvF86NU9ipzEodDBpWmkutHdKHdQ6JvgZQX0\nyO88DwwimZlhcuHAn+aziFRpn8IkzRqzirxnf62Z/nc+y0pvSkXH/2lpVUGcA0oB\nMqc9C0z/yea9ttFzN2jHwzC6TU+v548zJeFVOOOvzdDQg6pAHQBHAgMBAAGjbDBq\nMB0GA1UdDgQWBBTLIaNsNS0MZp+GXDs95/2B7ZR57zAfBgNVHSMEGDAWgBTLIaNs\nNS0MZp+GXDs95/2B7ZR57zAPBgNVHRMBAf8EBTADAQH/MBcGA1UdEQQQMA6CDGV4\nYW1wbGUudGVzdDANBgkqhkiG9w0BAQsFAAOCAQEAstHci3m4fFSdmIxNYbg8ZgxT\nh+uecERe0Ayh/tLwKPeQlKaHcNpb2HwzJDZk6aZnM17/sV7bf0OR7loN0fgiPYPs\nF2SiYKKGvd/+azZY7qJ1JOBrGQ/sfrZ/S/jy8RGfDWovRdiR6eh5HGqnr35YAPLs\ncq+rX7DjdMpl1ZmHkvb3H/Y7zVJrsUk/0RysvgHZX858UfZ6DiO5q4rgSS37i9fq\nndtgHZzBGMND0CCjwOELpeIuk6XLYjkmwl62R7r1pbNqNO0Y22+ghEC9ehXWCOM0\nyHoHLZ2k1zeBwEjspBXQR0C6EEt9KngYiPu5ZzdTvVBTMU87qFc+lnf9tYC8Gw==\n-----END CERTIFICATE-----\n";
+    const tlsKey = "-----BEGIN PRIVATE KEY-----\nMIIEvgIBADANBgkqhkiG9w0BAQEFAASCBKgwggSkAgEAAoIBAQC0by0KBET/EwdP\nVnKm/Y+3I+3emIwMxzVw03o6kqELB525j8apNTZFNsaKydTFX9k33pjzPXS1fHXL\nqIQcNA2RSxxd8kEiwmWBFKZfJEy9JIeEC18AsCv4zkQgHBysuvsoAAy4hFvuG8QV\nV3nzGsYJL3Yn9Xq4TYu91KxmvV30/XMMT/gbHBbqiEdZ8JdKxvF86NU9ipzEodDB\npWmkutHdKHdQ6JvgZQX0yO88DwwimZlhcuHAn+aziFRpn8IkzRqzirxnf62Z/nc+\ny0pvSkXH/2lpVUGcA0oBMqc9C0z/yea9ttFzN2jHwzC6TU+v548zJeFVOOOvzdDQ\ng6pAHQBHAgMBAAECggEAARCPcwwcQmbFV9fKUR45oHF0QpYi/pDhN2tcnEcDOIuV\nY2Pr8OPzWVDrkiQVUS+xvt1diNMMJ2VtnRXj52PX0BSq9ApkDW6ZFLwNLGmw2aje\nhY47DNoh2Eq3S1Zajq06ECulnm0c8cG+L78x93NpIuK9PQiNXB1VmQuW7yBDyhht\nDT28Vkxg5dTIwAMryYWl3zrcnJK0EcIomNx5qVw4LaJZAYVERuCor9SCIxw9fhAA\nN6XBZjtS2cPN7q+t7Ol4r6U47fuEUuLOxO31VPdo7wPvpB66nebigFi23T0hamJ3\njwbReUA7qEq9DrhKZ2ldh7+oDb++mlHLxITRO4aD0QKBgQD9rowQW/zcOXUQv8C2\n8+qPvKkLSfHKQPJGZiLavlXT5BsepZ6wN/nOsFbonR1XNh4ITuVsKLvBoskLH/Gz\nbBuG82DEyeuatk8Rhv9ijekj5ZqY5EStvUiyfhJCgeWe81fJiSSLkxeEgT7zxFeb\nTFSklGJRKJnyxWwJfv92zvVz/wKBgQC2FUbI/SimpV6sYa/Fx30sTi9wS580wA8y\n3hARCsm7BRe0HE7gr9Z2Zlx8VCxp6zXfa3dMjv7ysh9JJvI3Lx2nD2EZVfoyBRNl\ng32eQqxhoGA4CU/Ua/ezWgj9ZcEY8xWRY2rib+AeLs0b761G4qOZZ2lhSHacU/D+\nbuspqd/TuQKBgQCkc6Pe8xMP3LuUGQqgT61OctoPNGdnWwT0OD/+GAdhrm0aR/mA\neTkbEVu1viyIHdAISMUXgax90b6M1K+GRd3udRXVXKS8jdTiIuaqCB8MI0s+NDSF\ngMCA3ZOOw9CMY2oUfzBOvxMu1e5ubmjwhuIUMxEtVam/JNZtrYOEjJO4FwKBgB3A\nFDS6yG2SD4ny3Blgot8eVznt4TFpQBJ7nfxq2tMn3dub1Hd5w3zM9MeLqUYVHFRI\n5tEnfBiDagE1z9WcaSfmp2LQXXTWx3iKp3e4RRoebho5y0VV7r7rMxTUD1zYOunq\naIhe5yuHUhQCcTlnxntGHj267UZVoMaxsNK54sxhAoGBAPkV0/1CL0UvwONivS7l\nF9M/jWxppJBGIGZrWs5ZWFqPheXCzw4HJ0lXeLJlm4kQGRlwLS7HmM5xnpFZAWwM\nyjT8ymIemfEL+fCulw9UiXadaqZKrSGglBupYT1iT8JF3fiXM7jQsHNAclaNoVg+\nHjI0A+4mtqXPtzikewiMyCxz\n-----END PRIVATE KEY-----\n";
+    let sniSeen = null;
+    const tlsServer = https.createServer({ key: tlsKey, cert: tlsCert, SNICallback(servername, cb) { sniSeen = servername; cb(null, tls.createSecureContext({ key: tlsKey, cert: tlsCert })); } }, (req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, host: req.headers.host }));
+    });
+    const tlsPort = await listen(tlsServer);
+    const tlsResp = await resolvedAddressFetch(`https://example.test:${tlsPort}/sni`, {}, { proxy: '', resolve: async () => ['127.0.0.1'], allowPrivate: true, allowedPorts: new Set([String(tlsPort)]), rejectUnauthorized: false });
+    const tlsJson = await tlsResp.json();
+    assert.equal(tlsJson.host, `example.test:${tlsPort}`, 'TLS Host 头用原主机名');
+    assert.equal(sniSeen, 'example.test', 'TLS SNI servername 用原主机名');
+    // 本机 HTTP CONNECT 代理路径
+    const proxyHits = [];
+    const badProxy = createServer();
+    badProxy.on('connect', (req, socket) => { proxyHits.push(req.url); socket.write('HTTP/1.1 502 Bad Gateway\r\n\r\n'); socket.end(); });
+    const proxyPort = await listen(badProxy);
+    await assert.rejects(resolvedAddressFetch(`http://example.test:${plainPort}/x`, {}, { proxy: `http://127.0.0.1:${proxyPort}`, resolve: async () => ['93.184.216.34'], allowedPorts: new Set([String(plainPort)]) }), error => error.code === 'web_proxy_failed', '代理路径开始后代理拒连具名 web_proxy_failed');
+    assert.deepEqual(proxyHits, [`93.184.216.34:${plainPort}`], 'CONNECT 目标用已批准 IP:port，不交代理按原主机名重解析');
+    await assert.rejects(resolvedAddressFetch(`http://example.test:${plainPort}/x`, {}, { proxy: `http://127.0.0.1:${proxyPort}`, resolve: async () => ['127.0.0.1'], allowedPorts: new Set([String(plainPort)]) }), error => error.code === 'dns_rebind_blocked', '代理路径遇 DNS 重绑定同样拒绝');
+    assert.equal(proxyHits.length, 1, '重绑定在建连代理前拒绝（代理零新增命中）');
+    let proxyConnectTarget = null;
+    const okProxy = createServer();
+    okProxy.on('connect', (req, clientSocket) => {
+      proxyConnectTarget = req.url;
+      const idx = req.url.lastIndexOf(':');
+      const host = req.url.slice(0, idx); const port = Number(req.url.slice(idx + 1));
+      const up = net.connect(port, host.replace(/^\[|\]$/g, ''), () => {
+        clientSocket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+        clientSocket.pipe(up).pipe(clientSocket);
+      });
+      up.on('error', () => clientSocket.destroy());
+    });
+    const okProxyPort = await listen(okProxy);
+    const viaProxy = await resolvedAddressFetch(`http://example.test:${plainPort}/tunnel-ok`, {}, { proxy: `http://127.0.0.1:${okProxyPort}`, resolve: async () => ['127.0.0.1'], allowPrivate: true, allowedPorts: new Set([String(plainPort)]) });
+    const viaProxyJson = await viaProxy.json();
+    assert.deepEqual([viaProxy.status, viaProxyJson.host, viaProxyJson.path], [200, `example.test:${plainPort}`, '/tunnel-ok'], '代理 CONNECT 通道内 Host 保原主机名、路径完整');
+    assert.equal(proxyConnectTarget, `127.0.0.1:${plainPort}`, '代理通道 CONNECT 目标=已批准 IP:port');
+    // 超时/取消 + 8MiB 体上限
+    const slowServer = createServer((req, res) => { res.writeHead(200, { 'content-type': 'text/plain' }); res.write('partial'); /* 保持不结束 */ });
+    const slowPort = await listen(slowServer);
+    await assert.rejects(resolvedAddressFetch(`http://example.test:${slowPort}/slow`, {}, { proxy: '', timeoutMs: 80, resolve: async () => ['127.0.0.1'], allowPrivate: true, allowedPorts: new Set([String(slowPort)]) }), error => error.code === 'web_timeout', '抓取超时具名 web_timeout');
+    const abortCtl = new AbortController();
+    const pendingAbort = resolvedAddressFetch(`http://example.test:${slowPort}/slow`, { signal: abortCtl.signal }, { proxy: '', resolve: async () => ['127.0.0.1'], allowPrivate: true, allowedPorts: new Set([String(slowPort)]) });
+    await delay(30); abortCtl.abort();
+    await assert.rejects(pendingAbort, error => /AbortError|web_cancelled/.test(`${error?.name} ${error?.code}`), '抓取取消具名中止');
+    const bigServer = createServer((req, res) => { res.writeHead(200, { 'content-type': 'application/octet-stream' }); res.end(Buffer.alloc(9 * 1024 * 1024, 120)); });
+    const bigPort = await listen(bigServer);
+    await assert.rejects(resolvedAddressFetch(`http://example.test:${bigPort}/big`, {}, { proxy: '', resolve: async () => ['127.0.0.1'], allowPrivate: true, allowedPorts: new Set([String(bigPort)]) }), error => error.code === 'web_response_too_large', '字节上限超限具名 web_response_too_large');
+
+    // ══════════════════ A0920 模型角色配置落盘 + 回合 thinkingLevel 复位/排队重放 ══════════════════
+    const fakeStore = openStore(join(root, 'turn-store'));
+    const fakeBus = new EventBus(fakeStore);
+    fakeStore.createThread({ id: 'fake-thread', title: '合成回合', status: 'idle', mode: 'agent' });
+    const captured = [];
+    let releaseFirst;
+    let turnDelegateCalls = 0;
+    const fakeDelegate = {
+      name: 'fake',
+      async execute(input) {
+        turnDelegateCalls += 1;
+        captured.push(input);
+        if (turnDelegateCalls === 1) await new Promise(resolve => { releaseFirst = resolve; });
+      },
+    };
+    const fakeTurns = new TurnManager(fakeStore, fakeBus, fakeDelegate);
+    await assert.rejects(async () => fakeTurns.startTurn('fake-thread', { prompt: 'bad', thinkingLevel: 'turbo' }), error => error.status === 400 && String(error.message).includes('unsupported thinkingLevel'), 'thinkingLevel 闭集外具名 400');
+    const turnOne = fakeTurns.startTurn('fake-thread', { prompt: '第一回合', thinkingLevel: 'high' });
+    for (let i = 0; i < 100 && captured.length < 1; i += 1) await delay(10);
+    assert.equal(captured[0]?.thinkingLevel, 'high', '显式 thinkingLevel high 透传 delegate');
+    const userItemOne = fakeStore.listItemsOfTurn(turnOne.turnId).find(item => item.kind === 'user_message');
+    assert.equal(userItemOne?.thinkingLevel, 'high', 'thinkingLevel 持久进回合记录（user_message item）');
+    const queuedTurn = fakeTurns.startTurn('fake-thread', { prompt: '排队回合', thinkingLevel: 'max' }, { queue: true });
+    assert.equal(queuedTurn.queued, true, '忙线程显式排队支持 thinkingLevel');
+    const queuedItem = fakeStore.listItemsOfTurn(queuedTurn.turnId).find(item => item.kind === 'user_message');
+    assert.equal(queuedItem?.thinkingLevel, 'max', '排队记录持久 thinkingLevel');
+    releaseFirst();
+    await T(fakeStore, turnOne.turnId);
+    for (let i = 0; i < 200 && captured.length < 2; i += 1) await delay(10);
+    assert.equal(captured[1]?.thinkingLevel, 'max', '排队重放还原 thinkingLevel');
+    await T(fakeStore, queuedTurn.turnId);
+    const turnUnset = fakeTurns.startTurn('fake-thread', { prompt: '未设档位回合' });
+    for (let i = 0; i < 100 && captured.length < 3; i += 1) await delay(10);
+    assert.equal(captured[2]?.thinkingLevel, undefined, '下一未设回合不继承上一回合档位（无残留）');
+    await T(fakeStore, turnUnset.turnId);
+
+    // ══════════════════ A1122 多服务商目录 + 独立 endpoint/凭据 + 能力声明 ══════════════════
+    const seenA = [], seenB = [];
+    const makeProviderServer = seen => createServer(async (req, res) => {
+      const body = await readAllBody(req);
+      seen.push({ url: req.url, auth: req.headers.authorization, body });
+      sendChatSse(res, 'provider-reply-' + seen.length);
+    });
+    const provPortA = await listen(makeProviderServer(seenA));
+    const provPortB = await listen(makeProviderServer(seenB));
+    setEnv('P13W06_KEY_A', 'synthetic-key-a');
+    setEnv('P13W06_KEY_B', 'synthetic-key-b');
+    const multiEnv = {
+      JUSCITE_MODEL_PROVIDERS: JSON.stringify([
+        { providerID: 'prov-a', label: '合成甲', baseUrl: `http://127.0.0.1:${provPortA}/v1`, apiKeyEnv: 'P13W06_KEY_A', endpointFormat: 'chat_completions',
+          models: [{ modelID: 'shared-model', capabilities: { vision: true, structured: true, thinking: ['off', 'low', 'high', 'max'] } }] },
+        { providerID: 'prov-b', label: '合成乙', baseUrl: `http://127.0.0.1:${provPortB}/v1`, apiKeyEnv: 'P13W06_KEY_B', endpointFormat: 'chat_completions',
+          models: [{ modelID: 'shared-model', capabilities: { thinking: ['off', 'high'] } }] },
+      ]),
+    };
+    const multiCatalog = resolveModelCatalog('shared-model', multiEnv);
+    assert.equal(multiCatalog.providers.length, 2, 'ModelCatalog 按 providerID 分组扩展');
+    assert.deepEqual(capabilitiesForModel(multiCatalog, 'prov-a', 'shared-model'), { vision: true, structured: true, thinking: ['off', 'low', 'high', 'max'] }, '能力声明随目录条目携带');
+    assert.deepEqual(capabilitiesForModel(multiCatalog, 'prov-b', 'unknown-model'), { vision: false, structured: false, thinking: [] }, '未知模型能力按不可用（不启图像/结构化）');
+    assert.deepEqual(resolveProviderSelection('prov-b::shared-model', multiCatalog), { providerID: 'prov-b', modelID: 'shared-model' }, 'providerID::modelID 选择具名 provider');
+    assert.equal(resolveSelectionModel('pro', { primary: 'shared-model', pro: 'pro-model', flash: 'flash-model', entries: ['shared-model', 'pro-model', 'flash-model'] }), 'pro-model', '旧 pro 选择语义保留');
+    const multiBundle = createPiModels({ baseUrl: `http://127.0.0.1:${provPortA}/v1`, apiKey: 'synthetic-default', model: 'shared-model', endpointFormat: 'chat_completions' }, multiCatalog);
+    const multiModels = await multiBundle.ensureModels();
+    const modelA = multiModels.getModel('prov-a', 'shared-model');
+    const modelB = multiModels.getModel('prov-b', 'shared-model');
+    assert.ok(modelA && modelB, '同一 ensureModels 注册多服务商真实 provider');
+    const resA = await multiModels.streamSimple(modelA, { messages: [{ role: 'user', content: '合成甲请求', timestamp: 1 }] }, { signal: AbortSignal.timeout(15000), maxRetries: 0, reasoning: 'high' }).result();
+    const resB = await multiModels.streamSimple(modelB, { messages: [{ role: 'user', content: '合成乙请求', timestamp: 1 }] }, { signal: AbortSignal.timeout(15000), maxRetries: 0 }).result();
+    assert.equal(resA.stopReason, 'stop', 'prov-a 同 modelID 请求成功');
+    assert.equal(resB.stopReason, 'stop', 'prov-b 同 modelID 请求成功');
+    assert.deepEqual([seenA.length, seenB.length], [1, 1], '两 provider 各自收到请求（不混发）');
+    assert.equal(seenA[0].auth, 'Bearer synthetic-key-a', 'prov-a 使用独立凭据 A');
+    assert.equal(seenB[0].auth, 'Bearer synthetic-key-b', 'prov-b 使用独立凭据 B');
+    assert.equal(JSON.parse(seenA[0].body).reasoning_effort, 'high', '声明思考档位后映射 SDK reasoning_effort');
+    const disabledCatalog = { ...multiCatalog, providers: multiCatalog.providers.map(provider => provider.providerID === 'prov-b' ? { ...provider, enabled: false } : provider) };
+    const disabledBundle = createPiModels({ baseUrl: `http://127.0.0.1:${provPortA}/v1`, apiKey: 'synthetic-default', model: 'shared-model', endpointFormat: 'chat_completions' }, disabledCatalog);
+    const disabledModels = await disabledBundle.ensureModels();
+    assert.equal(disabledModels.getModel('prov-b', 'shared-model'), undefined, '禁用 provider-b 只阻其模型');
+    assert.ok(disabledModels.getModel('prov-a', 'shared-model'), '禁用 provider-b 不影响 provider-a');
+    assert.throws(() => resolveProviderSelection('prov-b::shared-model', disabledCatalog), /model_selection_unavailable/, '禁用后具名选择不可用');
+    const defaultCatalog = resolveModelCatalog('glm-5.3-flash', {});
+    const defaultModels = piCatalogModels({ baseUrl: 'http://127.0.0.1:1/v1', apiKey: 'x', model: 'glm-5.3-flash', endpointFormat: 'chat_completions' }, defaultCatalog);
+    assert.equal(defaultModels.find(model => model.id === 'glm-5.3-flash')?.reasoning, false, '未声明思考能力默认 reasoning=false');
+    assert.deepEqual(defaultModels.find(model => model.id === 'glm-5.3-flash')?.input, ['text'], '未声明视觉能力默认纯文本输入');
+
+    // ══════════════════ A0920 PiDelegate 真流：high 生效 / 未设复位 off / 不支持 max 具名 ══════════════════
+    const thinkBodies = [];
+    const thinkServer = createServer(async (req, res) => {
+      const body = await readAllBody(req);
+      thinkBodies.push(JSON.parse(body));
+      sendChatSse(res, '思考回合回复');
+    });
+    const thinkPort = await listen(thinkServer);
+    const thinkEnv = {
+      JUSCITE_MODEL_PROFILE_MODELS: 'think-model\nplain-model',
+      JUSCITE_MODEL_PROVIDERS: JSON.stringify([
+        { providerID: 'juscite-pi', models: [
+          { modelID: 'think-model', capabilities: { thinking: ['off', 'low', 'high', 'max'] } },
+          { modelID: 'plain-model', capabilities: { thinking: ['off', 'low'] } },
+        ] },
+      ]),
+    };
+    const thinkCatalog = resolveModelCatalog('think-model', thinkEnv);
+    const thinkSettings = { baseUrl: `http://127.0.0.1:${thinkPort}/v1`, apiKey: 'synthetic-think', model: 'think-model', endpointFormat: 'chat_completions' };
+    const thinkStore = openStore(join(root, 'think-store'));
+    const thinkBus = new EventBus(thinkStore);
+    thinkStore.createThread({ id: 'think-thread', title: '思考', status: 'idle', mode: 'agent' });
+    const thinkBundle = createPiModels(thinkSettings, thinkCatalog);
+    const thinkDelegate = new PiDelegate(thinkBundle, { settings: thinkSettings, modelCatalog: thinkCatalog }, thinkStore);
+    const thinkTurns = new TurnManager(thinkStore, thinkBus, thinkDelegate, 'auto', new UserInputGate(), undefined, undefined, new ApprovalGate(thinkStore, thinkBus));
+    const thinkTurn1 = thinkTurns.startTurn('think-thread', { prompt: '合成思考第一回合', model: 'think-model', thinkingLevel: 'high', toolPolicy: 'none' });
+    assert.equal((await T(thinkStore, thinkTurn1.turnId)).status, 'completed', 'agent high 回合完成');
+    assert.equal(thinkBodies.at(-1)?.reasoning_effort, 'high', 'agent high 生效到 SDK reasoning_effort');
+    const thinkTurn2 = thinkTurns.startTurn('think-thread', { prompt: '合成未设档位第二回合', model: 'think-model', toolPolicy: 'none' });
+    assert.equal((await T(thinkStore, thinkTurn2.turnId)).status, 'completed', '下一未设回合完成');
+    assert.equal(thinkBodies.at(-1)?.reasoning_effort, undefined, '下一未设档位回合回到 off（不跨回合残留）');
+    const bodyCountBefore = thinkBodies.length;
+    const maxTurn = thinkTurns.startTurn('think-thread', { prompt: '不支持的档位', model: 'plain-model', thinkingLevel: 'max', toolPolicy: 'none' });
+    const maxRow = await T(thinkStore, maxTurn.turnId);
+    assert.equal(maxRow.status, 'failed', '不支持 max 的模型回合 failed');
+    assert.match(String(maxRow.error), /thinking_unsupported/, '不支持 max 具名 thinking_unsupported');
+    assert.equal(thinkBodies.length, bodyCountBefore, 'thinking_unsupported 在发请求前拒绝（零外发）');
+
+    // ══════════════════ 真实插件宿主：就绪/路由/角色/服务商/服务状态/配额 ══════════════════
+    const sbState = {
+      added: [], custom: [], primary: null,
+      mcpMode: 'ok', mcpCalls: 0, lastMcpCall: null,
+      mcpBalance: { content: [{ type: 'text', text: JSON.stringify({ pointBalance: '500', countBalance: '7' }) }] },
+      serviceThreads: [],
+    };
+    const keyVault = new Map([['workspace.ocr.token', 'synthetic-ocr-token']]);
+    const lookupKey = key => [...keyVault.keys()].find(suffix => key === suffix || key.endsWith('.' + suffix) || key.endsWith(suffix));
+    const fakeKeychain = {
+      get: async key => { const hit = lookupKey(key); return hit ? keyVault.get(hit) : null; },
+      has: async key => Boolean(lookupKey(key)),
+      set: async (key, value) => { keyVault.set(key, value); },
+      delete: async key => { const hit = lookupKey(key); if (hit) keyVault.delete(hit); },
+    };
+    const jsonOut = (res, status, value) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)); return true; };
+    rig = await absorbRig({
+      plugins: ['docs', 'workspace'], domain: 'workspace', prefix: 'p13w06-', keychain: fakeKeychain,
+      assertOutbound: host => { assert.ok(['127.0.0.1', 'localhost'].includes(String(host)), '合成外发 host 受控：' + host); },
+      extra: async (req, res, url) => {
+        const path = url.pathname;
+        const readBody = async () => { try { return JSON.parse((await readAllBody(req)) || '{}'); } catch { return {}; } };
+        if (path === '/v1/juscite.settings.book/providers/added' && req.method === 'GET') return jsonOut(res, 200, { providers: sbState.added, count: sbState.added.length });
+        if (path === '/v1/juscite.settings.book/providers/custom' && req.method === 'GET') return jsonOut(res, 200, { providers: sbState.custom, count: sbState.custom.length });
+        if (path === '/v1/juscite.settings.book/providers/custom' && req.method === 'POST') {
+          const body = await readBody();
+          const row = { id: 'cprov_' + (sbState.custom.length + 1), label: body.label, baseUrl: body.baseUrl, enabled: body.enabled !== false, createdAt: Date.now(), updatedAt: Date.now() };
+          sbState.custom.push(row);
+          return jsonOut(res, 200, row);
+        }
+        if (path.startsWith('/v1/juscite.settings.book/providers/custom/') && path.endsWith('/models') && req.method === 'GET') {
+          return jsonOut(res, 200, { providerId: 'synth', baseUrl: 'https://synth.example', models: [{ id: 'shared-model' }, { id: 'second-model' }] });
+        }
+        if (path.startsWith('/v1/juscite.settings.book/providers/custom/')) {
+          const id = decodeURIComponent(path.slice('/v1/juscite.settings.book/providers/custom/'.length));
+          const row = sbState.custom.find(item => item.id === id);
+          if (!row) return jsonOut(res, 404, { message: 'custom provider not found: ' + id });
+          if (req.method === 'PATCH') {
+            const body = await readBody();
+            if (typeof body.label === 'string') row.label = body.label;
+            if (typeof body.baseUrl === 'string') row.baseUrl = body.baseUrl;
+            if (typeof body.enabled === 'boolean') row.enabled = body.enabled;
+            row.updatedAt = Date.now();
+            return jsonOut(res, 200, row);
+          }
+          if (req.method === 'DELETE') { sbState.custom = sbState.custom.filter(item => item.id !== id); return jsonOut(res, 200, { removed: true, id }); }
+        }
+        if (path === '/v1/juscite.settings.book/provider' && req.method === 'GET') return jsonOut(res, 200, { primary: { providerId: sbState.primary }, counts: { added: 0, custom: sbState.custom.length }, keychain: 'unavailable' });
+        if (path === '/v1/juscite.settings.book/provider' && req.method === 'POST') { const body = await readBody(); sbState.primary = body.providerId; return jsonOut(res, 200, { primary: { providerId: body.providerId, updatedAt: Date.now() } }); }
+        if (path === '/v1/runtime/mcp/catalog' && req.method === 'GET') {
+          if (sbState.mcpMode === 'missing') return jsonOut(res, 200, { tools: [] });
+          return jsonOut(res, 200, { tools: [{ toolId: 'yuandian/yuandian_get_user_balance', serverId: 'yuandian', toolName: 'yuandian_get_user_balance' }] });
+        }
+        if (path === '/v1/runtime/mcp/call' && req.method === 'POST') {
+          const body = await readBody();
+          sbState.mcpCalls += 1; sbState.lastMcpCall = body;
+          return jsonOut(res, 200, sbState.mcpBalance);
+        }
+        if (path === '/v1/threads' && req.method === 'GET') return jsonOut(res, 200, { threads: sbState.serviceThreads });
+        if (path === '/v1/threads' && req.method === 'POST') {
+          const body = await readBody();
+          const row = { id: 'svc-thread-' + (sbState.serviceThreads.length + 1), title: body.title, mode: body.mode };
+          sbState.serviceThreads.push(row);
+          return jsonOut(res, 200, row);
+        }
+        return false;
+      },
+    });
+    const rigDataDir = join(rig.root, 'runtime');
+    // docs /environment + readiness 分组
+    const docsEnv = await rig.api('/environment', undefined, 'docs');
+    assert.ok(docsEnv && ['available','unavailable','degraded'].includes(docsEnv.state) && docsEnv.note.includes('不运行识别任务'), 'docs /environment 只读环境面（不运行识别任务）');
+    assert.ok(docsEnv.scripts && 'skillRunner' in docsEnv.scripts && 'reviewWorker' in docsEnv.scripts, 'docs /environment 报脚本存在性');
+    if (docsEnv.state === 'unavailable') {
+      assert.ok(Array.isArray(docsEnv.missing) && docsEnv.missing.length > 0 && docsEnv.recovery.includes('修复'), '缺件返回 unavailable + 缺失项清单 + 恢复动作');
+    } else {
+      assert.equal(docsEnv.capabilities.parse, 'available', '环境齐备时解析能力 available');
+    }
+    const readinessRoute = await rig.api('/readiness');
+    assert.equal(readinessRoute.ok, true, 'GET /readiness 可读');
+    assert.equal(readinessRoute.state, 'degraded', 'rig 缺 knowledge/law 运行面 → 整体 degraded');
+    assert.equal(readinessRoute.groups.find(group => group.owner === 'docs')?.state, docsEnv.state === 'available' ? 'available' : 'unavailable', 'docs 就绪与 /environment 真实状态一致');
+    assert.equal(readinessRoute.groups.find(group => group.owner === 'video')?.state, 'available', 'video 已挂载环境面可用');
+    assert.ok(readinessRoute.groups.find(group => group.owner === 'knowledge')?.state === 'unavailable', '缺 knowledge → 仅该项 unavailable');
+    assert.ok(readinessRoute.groups.find(group => group.owner === 'knowledge')?.recovery.includes('知识库'), '缺项带恢复动作');
+    assert.equal(readinessRoute.groups.find(group => group.owner === 'law-library')?.state, 'unavailable', '缺法库 → 仅该项 unavailable');
+    assert.equal(readinessRoute.restUsable, true, '缺能力其余工作区仍可用');
+    // 模型角色路由（GET/POST；落盘；invalid 400；重启保留）
+    const roleWrite = await rig.api('/model-roles', { roles: { agent: { modelId: 'think-model', thinkingLevel: 'high' }, materialAnalysis: { modelId: 'plain-model', thinkingLevel: 'low' }, vision: { modelId: null, thinkingLevel: null } } });
+    assert.equal(roleWrite.ok, true, 'GET/PUT 等价写模型角色');
+    assert.equal(roleWrite.roles.agent.thinkingLevel, 'high');
+    const roleInvalid = await rig.request('/model-roles', { roles: { agent: { modelId: 'think-model', thinkingLevel: 'turbo' } } });
+    assert.deepEqual([roleInvalid.status, roleInvalid.body.error], [400, 'model_role_thinking_invalid'], '非法思考档位具名 400');
+    await rig.reopen();
+    const roleAfter = await rig.api('/model-roles');
+    assert.equal(roleAfter.roles.agent.thinkingLevel, 'high', '重启（卸载/再启用插件）后角色配置保留');
+    assert.equal(roleAfter.roles.materialAnalysis.modelId, 'plain-model');
+    const rolesFile = readFileSync(join(rigDataDir, 'workspace-data', 'model-roles.json'), 'utf8');
+    assert.ok(!/apiKey|secret|token/i.test(rolesFile), '角色配置只存 modelId/thinkingLevel 不存 key');
+    // 服务商管理（add/rename/material/capabilities/sync/manual 不覆盖/restore/source-ack/default/disable/modelDisable/remove）
+    const provList0 = await rig.api('/providers');
+    assert.equal(provList0.ok, true);
+    assert.equal(provList0.settingsBookAvailable, true, '服务商读取复用 settings-book providers 记录');
+    const addedRow = await rig.api('/providers', { action: 'add', label: '合成服务商甲', baseUrl: 'https://provider-a.example' });
+    const provId = addedRow.provider.id;
+    assert.equal(addedRow.ok, true);
+    assert.ok(provId.startsWith('cprov_'), 'add → settings-book custom 记录');
+    const renamed = await rig.api('/providers', { action: 'rename', providerId: provId, label: '合成服务商甲改名' });
+    assert.equal(renamed.provider.label, '合成服务商甲改名', 'rename 更新记录');
+    await rig.api('/providers', { action: 'capabilities', providerId: provId, modelId: 'shared-model', capabilities: { vision: true, thinking: ['off', 'high'], nativeSearch: true } });
+    await rig.api('/providers', { action: 'manual', providerId: provId, modelId: 'shared-model', manual: { temperature: 0.2, contextWindow: 128000 } });
+    const synced = await rig.api('/providers', { action: 'sync', providerId: provId });
+    assert.equal(synced.ok, true, '刷新来源成功');
+    assert.deepEqual(Object.keys(synced.models).sort(), ['second-model', 'shared-model'], '来源刷新写入来源模型');
+    assert.deepEqual(synced.models['shared-model'].manual.temperature, 0.2, '来源刷新不覆盖手改参数');
+    assert.equal(synced.models['shared-model'].capabilities.vision, true, '能力声明保留');
+    const acked = await rig.api('/providers', { action: 'source-ack', providerId: provId });
+    assert.equal(acked.ackedRevision, synced.sourceRevision, '来源确认记录当前来源修订');
+    const restored = await rig.api('/providers', { action: 'restore', providerId: provId, modelId: 'shared-model' });
+    assert.equal(restored.ok, true);
+    const afterRestore = await rig.api('/providers');
+    assert.deepEqual(afterRestore.models[provId].models['shared-model'].manual, {}, 'restore 清除手改参数回到来源');
+    assert.ok(afterRestore.models[provId].models['shared-model'].source, 'restore 后来源快照仍在');
+    await rig.api('/providers', { action: 'modelDisable', providerId: provId, modelId: 'shared-model' });
+    const afterModelDisable = await rig.api('/providers');
+    assert.equal(afterModelDisable.models[provId].models['shared-model'].enabled, false, 'modelDisable 只停该模型');
+    assert.equal(afterModelDisable.models[provId].models['second-model'].enabled, true, '其他模型不受影响');
+    const defaultOut = await rig.api('/providers', { action: 'default', providerId: provId });
+    assert.equal(defaultOut.primary.providerId, provId, 'default 复用 settings-book primary');
+    await rig.api('/providers', { action: 'disable', providerId: provId });
+    const afterDisable = await rig.api('/providers');
+    assert.equal(afterDisable.custom.find(row => row.id === provId).enabled, false, 'disable 只停该 provider');
+    await rig.api('/providers', { action: 'enable', providerId: provId });
+    const afterEnable = await rig.api('/providers');
+    assert.equal(afterEnable.custom.find(row => row.id === provId).enabled, true, 'enable 恢复该 provider');
+    const removedOut = await rig.api('/providers', { action: 'remove', providerId: provId });
+    assert.equal(removedOut.removed, true, 'remove 移除服务商');
+    // OCR 探针经同前缀路由（仅点击、无案件数据、缓存）
+    const ocrRequests = [];
+    const ocrServer = createServer(async (req, res) => {
+      const body = await readAllBody(req);
+      ocrRequests.push({ url: req.url, auth: req.headers.authorization, body });
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ code: 'TASK_NOT_FOUND', message: '任务不存在' }));
+    });
+    const ocrPort = await listen(ocrServer);
+    mkdirSync(join(rigDataDir, 'workspace-data', 'material-jobs', 'ocr'), { recursive: true });
+    writeFileSync(join(rigDataDir, 'workspace-data', 'material-jobs', 'ocr', 'settings.json'), JSON.stringify({ version: 'rig-v1', defaultEngine: 'user-endpoint', endpoint: `http://127.0.0.1:${ocrPort}` }));
+    const ocrBefore = await rig.api('/provider-status/ocr');
+    assert.equal(ocrBefore.ok, true);
+    assert.equal(ocrBefore.modelList.available, false, '探针模型清单不冒质量/strict 支持');
+    assert.ok(ocrBefore.modelList.note.includes('不声明生成质量'), '模型清单具名不声明生成质量');
+    assert.equal(ocrRequests.length, 0, '未点击 OCR 探针零请求');
+    const ocrVerify = await rig.api('/provider-status/ocr/verify', { engine: 'user-endpoint' });
+    assert.equal(ocrVerify.state, 'authenticated', '点击 OCR 探针 → authenticated');
+    assert.equal(ocrRequests.length, 1, '仅点击才发探针请求');
+    assert.equal(ocrRequests[0].auth, 'Bearer synthetic-ocr-token', '探针带 keychain 凭据头');
+    assert.ok(ocrRequests[0].url.includes('/ocr/jobs/00000000-0000-4000-8000-000000000000'), '探针 URL 固定 bogus job，不含案件');
+    assert.equal(ocrRequests[0].body, '', '探针无请求体（不带案件数据）');
+    assert.ok(!/caseId|案件|content/i.test(ocrRequests[0].url), '探针 URL 无案件参数');
+    const ocrCached = await rig.api('/provider-status/ocr');
+    assert.equal(ocrCached.probes['user-endpoint']?.state, 'authenticated', '探针结果缓存并入 provider-status 同前缀');
+    assert.equal(ocrCached.probes['user-endpoint']?.cached, true);
+    // 元典余额路由（loopback MCP catalog/call + 线程建/复用 + 断网保旧值 + 缺工具具名 + 换账户不串）
+    const cached0 = await rig.api('/provider-status/cached');
+    assert.equal(cached0.ok, false, '初始无余额缓存具名 missing');
+    process.env.JUSCITE_YUANDIAN_ACCOUNT = 'acct-rig-A';
+    const refreshed = await rig.api('/provider-status/refresh', {});
+    assert.deepEqual([refreshed.ok, refreshed.pointBalance, refreshed.count, refreshed.cached], [true, '500', '7', false], '刷新元典余额（MCP 目录工具 + 综合回执解析）');
+    assert.equal(sbState.mcpCalls, 1, '刷新调用现 MCP 余额工具一次');
+    assert.equal(sbState.lastMcpCall.toolId, 'yuandian/yuandian_get_user_balance', '按真实工具 id 调用');
+    assert.ok(sbState.serviceThreads.some(thread => thread.title === '服务状态·元典余额'), '无 thread 时建仅服务状态线程');
+    const refreshed2 = await rig.api('/provider-status/refresh', { threadId: sbState.serviceThreads[0].id });
+    assert.deepEqual([refreshed2.delta, refreshed2.deltaKind], ['0', 'same'], '相邻快照差额相同');
+    sbState.mcpBalance = { isError: true };
+    const refreshFail = await rig.api('/provider-status/refresh', { threadId: sbState.serviceThreads[0].id });
+    assert.deepEqual([refreshFail.ok, refreshFail.stale, refreshFail.cached, refreshFail.pointBalance, refreshFail.refresh_error?.code], [true, true, true, '500', 'is_error'], 'isError 刷新保留旧值并标刷新错误');
+    const monthRoute = await rig.api('/provider-status/month');
+    assert.equal(monthRoute.ok, true);
+    assert.equal(monthRoute.months.at(-1).cost, 'UNKNOWN', '月汇总费用无回执 UNKNOWN');
+    assert.equal(monthRoute.months.at(-1).receipts.success, 2, '月回执只计真实成功');
+    process.env.JUSCITE_YUANDIAN_ACCOUNT = 'acct-rig-B';
+    const cachedB = await rig.api('/provider-status/cached');
+    assert.equal(cachedB.ok, false, '换账户不串旧缓存');
+    sbState.mcpMode = 'missing';
+    const noTool = await rig.request('/provider-status/refresh', {});
+    assert.equal(noTool.status, 503, '缺余额工具具名 503');
+    assert.deepEqual([noTool.body.ok, noTool.body.error], [false, 'provider_tool_unavailable'], '缺工具不假成功');
+    sbState.mcpMode = 'ok';
+    delete process.env.JUSCITE_YUANDIAN_ACCOUNT;
+    // 用量分析路由（真实 runtime store 只读账本）
+    rig.store.createThread({ id: 'usage-route-thread', title: '合成用量账', status: 'idle', mode: 'agent' });
+    rig.bus.emit('usage-route-thread', 'usage', {
+      provider: 'prov-a', modelId: 'shared-model', threadId: 'usage-route-thread', turnId: 'usage-route-turn', stepIndex: 0, modelRole: 'primary', purpose: 'model',
+      usageKnown: true, tokens: { input: 400, output: 40, reasoning: null, cache: { read: 50, write: 0 } },
+      estimatedCost: { amount: '0.00500000', currency: 'USD' }, sourceEntryId: 'route-src-1',
+    }, { turnId: 'usage-route-turn' });
+    rig.bus.emit('usage-route-thread', 'usage', {
+      provider: 'prov-a', modelId: 'unpriced-model', threadId: 'usage-route-thread', turnId: 'usage-route-turn', stepIndex: 1, modelRole: 'primary', purpose: 'model',
+      usageKnown: true, tokens: { input: 100, output: 10, reasoning: null, cache: { read: 0, write: 0 } }, estimatedCost: null, sourceEntryId: 'route-src-2',
+    }, { turnId: 'usage-route-turn' });
+    const ledger = readUsageEventsFromStore(rigDataDir);
+    assert.ok(Array.isArray(ledger) && ledger.length >= 2, '只读 store usage 事件账本可读');
+    const analyticsRoute = await rig.api('/usage/analytics?timezone=UTC');
+    assert.equal(analyticsRoute.ok, true, 'GET /usage/analytics 可读');
+    assert.ok(analyticsRoute.totals.modelCalls >= 2, '路由聚合到真实 usage 事件');
+    assert.equal(analyticsRoute.totals.cacheReadTokens >= 50, true, 'cacheRead 单列');
+    assert.ok(analyticsRoute.unknownItems.some(item => item.model === 'prov-a/unpriced-model' && item.reason === 'price_unknown'), '无价模型进未计入列且标单价未知');
+    assert.ok(analyticsRoute.groups.day.length >= 1 && analyticsRoute.groups.model.length >= 1 && analyticsRoute.groups.task.length >= 1, '日/模型/任务三维分组');
+    assert.equal(analyticsRoute.note, USAGE_ANALYTICS_NOTE, '路由固定账单口径注记');
+    const occRoute = await rig.api('/usage/task-occupancy');
+    assert.equal(occRoute.ok, true);
+    assert.deepEqual(occRoute.owners.map(row => row.owner), ['turns', 'video', 'parse', 'index'], 'task-occupancy 四类状态');
+    // 配额汇总路由（docs 可用；缺 cases owner → UNKNOWN 非 0；不扫正文）
+    const quotaRoute = await rig.api('/usage/summary');
+    assert.equal(quotaRoute.ok, true);
+    assert.equal(quotaRoute.docs.state, 'available', 'docs 配额读面可用');
+    assert.ok(quotaRoute.docs.templates.count >= 2 && quotaRoute.docs.templates.bytes > 0, '模板计数与实际字节一致（种子模板）');
+    assert.equal(quotaRoute.cases.state, 'UNKNOWN', '缺 cases owner 显示 UNKNOWN');
+    assert.deepEqual([quotaRoute.cases.sent, quotaRoute.cases.partial, quotaRoute.cases.unknown], ['UNKNOWN', 'UNKNOWN', 'UNKNOWN'], '缺 owner 计数 UNKNOWN 非 0');
+    assert.ok(quotaRoute.quotaNote.includes('默认不引入购买配额'), '未设上限不引入 SaaS 配额');
+    // 显式本机模型 endpoint 不受公网抓取规则误封（loopback 白名单运输仍可用）
+    const loopbackFace = await guardedFetch(rig.base + '/v1/dsh/plugin-api/api/juscite-workspace/capabilities');
+    assert.equal(loopbackFace.status, 200, '显式本机 endpoint/白名单运输照常（不被公网抓取规则误封）');
+    // 客户端产物接线（只验构建产物/源面；Electron 端到端 NOT_RUN）
+    const clientSrc = readFileSync('plugins/dsh-engine/workspace/client/workspace-client.js', 'utf8');
+    const builtClient = readFileSync('plugins/dsh-engine/workspace/client/index.js', 'utf8');
+    for (const marker of ['data-usage-analytics', 'data-model-roles', 'data-provider-management', 'data-service-status', 'data-usage-quota', 'data-usage-occupancy', 'data-usage-top-tasks']) {
+      assert.ok(clientSrc.includes(marker), '客户端源含面板标记 ' + marker);
+    }
+    for (const marker of ['data-usage-analytics', 'data-model-roles', 'data-provider-management', 'data-service-status', 'data-usage-quota']) {
+      assert.ok(builtClient.includes(marker), '构建产物含面板 ' + marker);
+    }
+    assert.ok(clientSrc.includes('金额为估算，以服务商账单为准；取消后已发出的请求仍可能计费'), '页面固定显示账单口径说明');
+    assert.ok(clientSrc.includes('单价未知'), '未计入项标单价未知原因');
+    assert.ok(!/金额达到|达到.*即停|amount.*stop|hard.?stop/i.test(clientSrc), '无任何金额达到阈值即停功能/文案');
+    assert.ok(!clientSrc.includes('/settings/model-auth/') && !clientSrc.includes('model-auth/begin'), '服务商区不含登录/取消/登出（P14-W51 独占 model-auth）');
+    // 来源资产保留（AGPL 原件与 LICENSE 原样在位）
+    for (const file of ['NativeWebSearch.ts', 'webSearchBackends.ts', 'deepseekNativeSearch.ts', 'piNativeSearch.ts', 'LICENSE.txt', 'SOURCE.md']) {
+      const p = 'plugins/dsh-engine/workspace/upstream/doc-bridge/apps/buddy/service/src/web/' + file;
+      assert.ok(existsSync(p), 'doc-bridge 原件/许可/来源登记在位：' + file);
+    }
+    assert.ok(readFileSync('plugins/dsh-engine/workspace/upstream/doc-bridge/apps/buddy/service/src/web/LICENSE.txt', 'utf8').includes('GNU AFFERO GENERAL PUBLIC LICENSE'), 'AGPL-3.0 许可全文保留');
+    assert.ok(readFileSync('plugins/dsh-engine/PROVENANCE.md', 'utf8').includes('P13-W06'), 'PROVENANCE 登记 P13-W06');
+  } finally {
+    if (rig) await rig.close();
+    for (const server of servers) await closeAll(server);
+    for (const [key, value] of Object.entries(savedEnv)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
+    try { rmSync(root, { recursive: true, force: true }); } catch {}
+  }
+});

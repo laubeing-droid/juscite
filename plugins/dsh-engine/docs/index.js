@@ -64,7 +64,7 @@ import { createShelfService, mountShelfFace } from './shelf.js'
 // 文书域搬迁（同票）：runtime 执行器 B3-3 三文书工具承接面（EXACT-NAME 出线；
 // resolve_legal_document_template/request_document_preferences/
 // document_skill_execute；第四件 request_office_fallback 不属本票留在执行器）。
-import { registerDocTools, documentSkillExecute, runChronicleScript } from './tools.js'
+import { registerDocTools, documentSkillExecute, runChronicleScript, documentSkillEnvironment } from './tools.js'
 import { executeDocsReview, extractJudgment, registerReviewTools } from './review.js'
 import {mountPdfTools} from './pdf-tools.js'
 import { mountDocx, inspectDocxBoundary } from './docx.js'
@@ -6475,4 +6475,8 @@ export function apply(ctx, config) {
       createDocument: (input) => docs.createDocument(input),
     },
   })
+
+  // ── P13-W06（A0894）：docs worker 环境只读状态面（documentSkillEnvironment）──
+  // 只读组合：解释器/脚本存在性与当前解析能力；缺件返回 unavailable + 缺失项清单。
+  apiRoute('/environment', ['GET', 'HEAD'], async () => json({ ok: true, ...(await documentSkillEnvironment()) }))
 }

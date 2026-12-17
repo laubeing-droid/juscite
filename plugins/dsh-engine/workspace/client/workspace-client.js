@@ -254,7 +254,7 @@ import { Recording } from './voice/audio.ts'
         h('button',{type:'button',onClick:()=>update('clear')},'清除配置及凭据')),
       h('p',{role:'status'},message))
   }
-  function Profile() {
+  function Profile({ onSelectThread } = {}) {
     const [saved, setSaved] = useState(null), [draft, setDraft] = useState(null), [busy, setBusy] = useState(true), [notice, setNotice] = useState('')
     const avatarPicker = useRef(null)
     useEffect(() => { let live = true; request().then(value => { if (live) setSaved(value) }).catch(error => { if (live) setNotice(error.message) }).finally(() => { if (live) setBusy(false) }); return () => { live = false } }, [])
@@ -305,7 +305,7 @@ import { Recording } from './voice/audio.ts'
           h('div', { style: { display: 'flex', gap: 8, marginTop: 16 } }, h('button', { type: 'submit', disabled: busy, style: control }, busy ? '正在保存…' : '保存资料'),
             h('button', { type: 'button', disabled: busy, style: control, onClick: () => setDraft(null) }, '取消')))),
       h(LegacyProfileImport, { onImported: value => { setSaved(value); window.dispatchEvent(new CustomEvent(eventName, { detail: value })) } }),
-      h(DisplayPreferences), h(ImageSettings), h(WebSearchPanel), h(CommandPermissions), h(AccessPanel), h(TeamPanel))
+      h(DisplayPreferences), h(ImageSettings), h(WebSearchPanel), h(UsageAnalyticsPanel, { onSelectThread }), h(ModelRolesPanel), h(ProviderManagementPanel), h(ServiceStatusPanel), h(UsageQuotaPanel), h(CommandPermissions), h(AccessPanel), h(TeamPanel))
   }
   function TeamPanel() {
     const [data,setData]=useState(null),[message,setMessage]=useState(''),[busy,setBusy]=useState(false)
@@ -2408,6 +2408,216 @@ import { Recording } from './voice/audio.ts'
       setWatchEvents(value.events || [])
     }
   }
+  const p13WorkspaceUrl = 'juscite-workspace/'
+  async function p13Request(path, body) { return homeRequest(p13WorkspaceUrl + path, body) }
+  const usageReasonLabel = { price_unknown: '单价未知', currency_unknown: '汇率/币种未知', usage_unknown: '用量未知', usage_partial: '部分用量未知' }
+  const fixedBillingLine = '金额为估算，以服务商账单为准；取消后已发出的请求仍可能计费'
+
+  function UsageAnalyticsPanel({ onSelectThread } = {}) {
+    const [data, setData] = useState(null), [occupancy, setOccupancy] = useState(null), [error, setError] = useState(''), [busy, setBusy] = useState(false)
+    const load = useCallback(async () => {
+      setBusy(true); setError('')
+      try {
+        const [analytics, occ] = await Promise.all([
+          p13Request('usage/analytics'),
+          p13Request('usage/task-occupancy').catch(failure => ({ ok: false, error: failure.message })),
+        ])
+        setData(analytics); setOccupancy(occ)
+      } catch (failure) { setError(failure.message) } finally { setBusy(false) }
+    }, [])
+    useEffect(() => { void load() }, [load])
+    const openThread = threadId => {
+      if (!threadId) return
+      if (typeof onSelectThread === 'function') onSelectThread(threadId)
+      else window.dispatchEvent(new CustomEvent('juscite:open-thread', { detail: { threadId } }))
+    }
+    const money = estimated => (estimated && estimated.byCurrency && estimated.byCurrency.length
+      ? estimated.byCurrency.map(row => row.amount + ' ' + row.currency).join(' · ')
+      : '无可累加的已定价调用（未计入项单列，不显示 0 元合计）')
+    const table = (title, rows, keyField) => h('div', { 'data-usage-group': title }, h('h4', null, title),
+      h('table', null,
+        h('thead', null, h('tr', null, [keyField, '调用', '输入', '输出', 'cacheRead 单列', '合计（不含 cacheRead）', '未计入'].map(label => h('th', { key: label }, label)))),
+        h('tbody', null, (rows || []).map((row, index) => h('tr', { key: String(row[keyField] ?? index) },
+          h('td', null, String(row[keyField] ?? '')), h('td', null, row.modelCalls), h('td', null, row.inputTokens),
+          h('td', null, row.outputTokens), h('td', null, row.cacheReadTokens), h('td', null, row.totalTokens),
+          h('td', null, row.unknownCount))))))
+    return h('section', { 'data-usage-analytics': '', style: { marginTop: 24, padding: 20, border: '1px solid var(--ds-border)', borderRadius: 8 } },
+      h('h2', { style: { fontSize: 20, fontWeight: 600 } }, '用量'),
+      h('p', { 'data-billing-note': 'fixed' }, fixedBillingLine),
+      h('button', { type: 'button', style: control, disabled: busy, onClick: () => void load() }, busy ? '正在刷新…' : '刷新用量'),
+      error && h('p', { role: 'alert', style: { color: 'var(--ds-danger)' } }, error),
+      data && h(React.Fragment, null,
+        h('div', { 'data-usage-estimated': '', style: { marginTop: 12 } }, h('strong', null, '估算合计：'), money(data.estimatedTotal),
+          data.estimatedTotal?.mixedCurrency ? '（多币种分列，不合并）' : ''),
+        h('div', { 'data-usage-unknown': '', style: { marginTop: 12 } }, h('strong', null, '未计入（' + (data.unknownCount ?? 0) + '）：'),
+          (data.unknownItems || []).length === 0 ? '无' : h('ul', null, data.unknownItems.map((item, index) => h('li', { key: (item.key || '') + index },
+            (item.model || '未知模型') + ' · ' + (usageReasonLabel[item.reason] || item.reason) + '（不显示为 0）')))),
+        h('p', { style: { color: 'var(--ds-text-muted)' } }, data.billingNote || ''),
+        h('div', { 'data-usage-trends': '' }, table('按日', data.groups?.day, 'date'), table('按模型', data.groups?.model, 'model'), table('按任务', data.groups?.task, 'purpose')),
+        h('div', { 'data-usage-top-tasks': '' }, h('h4', null, 'Top 任务'),
+          h('ul', null, (data.groups?.task || []).slice().sort((a, b) => b.modelCalls - a.modelCalls).map(row => h('li', { key: row.purpose },
+            h('button', { type: 'button', style: control, onClick: () => openThread(row.threadIds?.[0]) }, '打开真实会话：' + row.purpose + ' · ' + row.modelCalls + ' 次')))))),
+      occupancy && occupancy.ok && h('div', { 'data-usage-occupancy': '' }, h('h4', null, '任务占用条（回合 / 视频 / 解析 / 索引）'),
+        h('ul', null, (occupancy.owners || []).map(row => h('li', { key: row.owner }, row.owner + ' · ' + row.status + ' · ' + row.count + (row.recovery ? ' · 恢复：' + row.recovery : '')))))
+    )
+  }
+
+  function ModelRolesPanel() {
+    const [state, setState] = useState(null), [roles, setRoles] = useState({}), [notice, setNotice] = useState(''), [error, setError] = useState('')
+    const load = useCallback(async () => {
+      try { const value = await p13Request('model-roles'); setState(value); setRoles(value.roles || {}); setError('') }
+      catch (failure) { setError(failure.message) }
+    }, [])
+    useEffect(() => { void load() }, [load])
+    const rolesList = [['agent', '智能体'], ['vision', '视觉扫描'], ['materialAnalysis', '材料分析']]
+    const models = state?.models || []
+    const levels = state?.thinkingLevels || ['off', 'low', 'high', 'max']
+    const setRole = (role, patch) => setRoles(previous => ({ ...previous, [role]: { modelId: null, thinkingLevel: null, ...(previous?.[role] || {}), ...patch } }))
+    const save = async () => {
+      try {
+        const value = await p13Request('model-roles', { roles })
+        setState(previous => ({ ...previous, roles: value.roles }))
+        setNotice('角色配置已保存（只存 workspace 配置域，不含密钥）')
+      } catch (failure) { setError(failure.message) }
+    }
+    return h('section', { 'data-model-roles': '', style: { marginTop: 24, padding: 20, border: '1px solid var(--ds-border)', borderRadius: 8 } },
+      h('h2', { style: { fontSize: 20, fontWeight: 600 } }, '模型角色'),
+      h('p', { style: { color: 'var(--ds-text-muted)' } }, '三个角色分别选择模型目录 ID 与思考档位（off/low/high/max）；未设沿当前所选模型；不支持的档位不可调并以 thinking_unsupported 具名报错。'),
+      error && h('p', { role: 'alert', style: { color: 'var(--ds-danger)' } }, error),
+      notice && h('p', { role: 'status' }, notice),
+      rolesList.map(([role, label]) => {
+        const current = roles?.[role] || {}
+        return h('div', { key: role, style: { marginTop: 12, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
+          h('strong', null, label),
+          h('select', { 'aria-label': label + ' 模型', style: control, value: current.modelId || '', onChange: event => setRole(role, { modelId: event.target.value || null }) },
+            h('option', { value: '' }, '未设（沿当前所选模型）'),
+            models.map((model, index) => h('option', { key: index, value: model.modelID }, (model.providerID ? model.providerID + '/' : '') + model.modelID))),
+          h('select', { 'aria-label': label + ' 思考档位', style: control, value: current.thinkingLevel || '', onChange: event => setRole(role, { thinkingLevel: event.target.value || null }) },
+            h('option', { value: '' }, '缺省（off）'),
+            levels.map(level => h('option', { key: level, value: level }, level))))
+      }),
+      h('div', { style: { marginTop: 12 } },
+        h('button', { type: 'button', style: control, onClick: () => void load() }, '刷新模型目录'),
+        h('button', { type: 'button', style: { ...control, marginLeft: 8 }, onClick: () => void save() }, '保存角色配置')))
+  }
+
+  function ProviderManagementPanel() {
+    const [data, setData] = useState(null), [error, setError] = useState(''), [notice, setNotice] = useState('')
+    const [form, setForm] = useState({ label: '', baseUrl: '' })
+    const load = useCallback(async () => {
+      try { setData(await p13Request('providers')); setError('') } catch (failure) { setError(failure.message) }
+    }, [])
+    useEffect(() => { void load() }, [load])
+    const act = async body => {
+      try {
+        const value = await p13Request('providers', body)
+        setNotice('已处理：' + body.action + (value.error ? '（' + value.error + '）' : '')); setError(''); await load()
+      } catch (failure) { setError(failure.message) }
+    }
+    const providers = [...(data?.added || []), ...(data?.custom || [])]
+    return h('section', { 'data-provider-management': '', style: { marginTop: 24, padding: 20, border: '1px solid var(--ds-border)', borderRadius: 8 } },
+      h('h2', { style: { fontSize: 20, fontWeight: 600 } }, '服务商'),
+      h('p', { style: { color: 'var(--ds-text-muted)' } }, '服务商管理：添加/改名/启用停用/模型启停/默认/刷新来源/恢复来源。登录/取消/登出按钮与挑战文本不在此区（归「连接器与模型凭据」区块）。'),
+      error && h('p', { role: 'alert', style: { color: 'var(--ds-danger)' } }, error),
+      notice && h('p', { role: 'status' }, notice),
+      data && h(React.Fragment, null,
+        h('p', null, '默认服务商：' + (data.defaultProviderId || '未设')),
+        providers.length === 0 ? h('p', null, '尚未登记服务商（或 settings-book 读面不可用）。') : h('ul', null, providers.map(row => h('li', { key: row.id },
+          (row.label || row.id) + ' · ' + row.baseUrl + ' · ' + (row.enabled === false ? '已禁用' : '启用'),
+          ' ' + h('button', { type: 'button', style: control, onClick: () => void act({ action: row.enabled === false ? 'enable' : 'disable', providerId: row.id }) }, row.enabled === false ? '启用' : '停用'),
+          ' ' + h('button', { type: 'button', style: control, onClick: () => void act({ action: 'default', providerId: row.id }) }, '设为默认'),
+          ' ' + h('button', { type: 'button', style: control, onClick: () => void act({ action: 'sync', providerId: row.id }) }, '刷新来源'),
+          ' ' + h('button', { type: 'button', style: control, onClick: () => void act({ action: 'restore', providerId: row.id }) }, '恢复来源'),
+          ' ' + h('button', { type: 'button', style: control, onClick: () => void act({ action: 'remove', providerId: row.id }) }, '移除'),
+          Object.entries(data.models?.[row.id]?.models || {}).map(([modelId, model]) => h('div', { key: modelId, style: { marginLeft: 12 } },
+            modelId + ' · ' + (model.enabled === false ? '模型停用' : '模型启用'),
+            ' ' + h('button', { type: 'button', style: control, onClick: () => void act({ action: model.enabled === false ? 'modelEnable' : 'modelDisable', providerId: row.id, modelId }) }, model.enabled === false ? '启用模型' : '停用模型'),
+            Object.keys(model.manual || {}).length ? ' · 手改参数（来源刷新不覆盖）' : '')),
+          h('form', { key: 'rename-' + row.id, onSubmit: event => { event.preventDefault(); const value = event.currentTarget.elements.label.value; if (value.trim()) void act({ action: 'rename', providerId: row.id, label: value }) } },
+            h('input', { name: 'label', placeholder: '新名称', style: control }), h('button', { type: 'submit', style: control }, '改名')))))),
+      h('form', { 'aria-label': '添加服务商', style: { marginTop: 12, display: 'flex', gap: 8, flexWrap: 'wrap' }, onSubmit: event => { event.preventDefault(); void act({ action: 'add', label: form.label, baseUrl: form.baseUrl }) } },
+        h('input', { 'aria-label': '服务商名称', placeholder: '服务商名称', style: control, value: form.label, onChange: event => setForm({ ...form, label: event.target.value }) }),
+        h('input', { 'aria-label': '服务商 Base URL', placeholder: 'https://…', style: control, value: form.baseUrl, onChange: event => setForm({ ...form, baseUrl: event.target.value }) }),
+        h('button', { type: 'submit', style: control }, '添加服务商')),
+      h('button', { type: 'button', style: { ...control, marginTop: 8 }, onClick: () => void load() }, '刷新服务商'))
+  }
+
+  function ServiceStatusPanel() {
+    const [cached, setCached] = useState(null), [month, setMonth] = useState(null), [ocr, setOcr] = useState(null), [readiness, setReadiness] = useState(null), [error, setError] = useState(''), [notice, setNotice] = useState('')
+    const load = useCallback(async () => {
+      const settled = await Promise.allSettled([
+        p13Request('provider-status/cached'), p13Request('provider-status/month'), p13Request('provider-status/ocr'), p13Request('readiness'),
+      ])
+      const val = index => settled[index].status === 'fulfilled' ? settled[index].value : { ok: false, error: settled[index].reason?.message || 'unavailable' }
+      setCached(val(0)); setMonth(val(1)); setOcr(val(2)); setReadiness(val(3))
+      setError(settled.every(item => item.status === 'rejected') ? '服务状态读取失败' : '')
+    }, [])
+    useEffect(() => { void load() }, [load])
+    const refreshBalance = async () => {
+      try {
+        setNotice('')
+        const value = await p13Request('provider-status/refresh', {})
+        setCached(value)
+        setNotice(value.refresh_error ? '刷新失败，保留旧值：' + (value.refresh_error.message || value.refresh_error.code) : '余额已刷新')
+        await load()
+      } catch (failure) { setError(failure.message) }
+    }
+    const verify = async engine => {
+      try { setNotice(''); const value = await p13Request('provider-status/ocr/verify', { engine }); setNotice(engine + ' 探针：' + value.state); await load() }
+      catch (failure) { setError(failure.message) }
+    }
+    const stateLabel = state => ({ authenticated: '已认证', auth_denied: '认证被拒', unknown: '未知（未绿）', unavailable: '不可用/未配置' }[state] || state)
+    return h('section', { 'data-service-status': '', style: { marginTop: 24, padding: 20, border: '1px solid var(--ds-border)', borderRadius: 8 } },
+      h('h2', { style: { fontSize: 20, fontWeight: 600 } }, '服务状态'),
+      h('p', { style: { color: 'var(--ds-text-muted)' } }, '手动刷新：探针只验证连通与凭据、不携带案件数据、不声明生成质量或 strict 支持；元典积分只来自真实 MCP 回执。'),
+      error && h('p', { role: 'alert', style: { color: 'var(--ds-danger)' } }, error),
+      notice && h('p', { role: 'status' }, notice),
+      h('div', { 'data-status-balance': '' }, h('h4', null, '元典余额 / 积分快照'),
+        cached && cached.ok && cached.pointBalance !== undefined
+          ? h('p', null, '积分：' + cached.pointBalance + ' · 计数：' + (cached.countUnknown || cached.count === null ? '未知' : cached.count)
+            + (cached.stale ? ' · 旧值（刷新错误：' + (cached.refresh_error?.message || cached.refresh_error?.code || 'error') + '）' : '')
+            + (cached.delta ? ' · 差额 ' + cached.delta + '（' + cached.deltaKind + '）' : ''))
+          : h('p', null, '尚无余额快照：' + (cached?.error || cached?.errorCode || '未刷新')),
+        h('button', { type: 'button', style: control, onClick: () => void refreshBalance() }, '刷新余额（手动）'),
+        month?.ok && h('div', { 'data-status-month': '' }, h('h4', null, '月度差额'),
+          (month.months || []).length === 0 ? h('p', null, '本月暂无快照') : h('ul', null, month.months.map(row => h('li', { key: row.month },
+            row.month + ' · 快照 ' + row.snapshots + ' · 差额 ' + (row.delta ?? '—') + ' · 上升 ' + row.increases + ' / 下降 ' + row.decreases + ' / 重置 ' + row.resets + ' · 费用 ' + row.cost))),
+          h('p', { style: { color: 'var(--ds-text-muted)' } }, month.note || ''))),
+      h('div', { 'data-status-ocr': '' }, h('h4', null, 'OCR 服务探针'),
+        Object.entries(ocr?.probes || {}).length === 0 ? h('p', null, '尚无探针结果（请在点击后验证）')
+          : h('ul', null, Object.entries(ocr.probes).map(([engine, row]) => h('li', { key: engine }, engine + ' · ' + stateLabel(row.state) + (row.code ? ' · ' + row.code : '')))),
+        ['user-endpoint', 'mineru', 'paddle-vl'].map(engine => h('button', { key: engine, type: 'button', style: { ...control, marginRight: 8 }, onClick: () => void verify(engine) }, '验证 ' + engine)),
+        ocr?.modelList && h('p', { style: { color: 'var(--ds-text-muted)' } }, ocr.modelList.note || '')),
+      h('div', { 'data-status-readiness': '' }, h('h4', null, '就绪分组（docs / knowledge / 法库 / video / 模型）'),
+        readiness && h(React.Fragment, null,
+          h('p', null, '整体：' + readiness.state + (readiness.degraded ? '（degraded，其余工作区仍可用）' : '')),
+          h('ul', null, (readiness.groups || []).map(group => h('li', { key: group.owner }, group.owner + ' · ' + group.state + (group.recovery ? ' · 恢复：' + group.recovery : '')))))),
+      h('button', { type: 'button', style: control, onClick: () => void load() }, '手动刷新状态'))
+  }
+
+  function UsageQuotaPanel() {
+    const [data, setData] = useState(null), [error, setError] = useState('')
+    const load = useCallback(async () => { try { setData(await p13Request('usage/summary')); setError('') } catch (failure) { setError(failure.message) } }, [])
+    useEffect(() => { void load() }, [load])
+    const value = row => row === 'UNKNOWN' ? 'UNKNOWN（未报 0）' : row
+    const docs = data?.docs, cases = data?.cases
+    return h('section', { 'data-usage-quota': '', style: { marginTop: 24, padding: 20, border: '1px solid var(--ds-border)', borderRadius: 8 } },
+      h('h2', { style: { fontSize: 20, fontWeight: 600 } }, '用量配额'),
+      h('p', { style: { color: 'var(--ds-text-muted)' } }, '只汇总各 owner 现有事实计数，不扫私密正文、不复制业务数据；默认不引入购买配额。'),
+      error && h('p', { role: 'alert', style: { color: 'var(--ds-danger)' } }, error),
+      h('button', { type: 'button', style: control, onClick: () => void load() }, '刷新配额统计'),
+      docs && h('div', null, h('h4', null, '文书 / 模板 / 原件 / 派生'),
+        docs.state === 'UNKNOWN' ? h('p', null, 'UNKNOWN（未报 0）：' + (docs.reason || '')) : h('ul', null,
+          h('li', null, '模板：' + (docs.templates?.count ?? 0) + ' 个 · ' + (docs.templates?.bytes ?? 0) + ' 字节（' + (docs.templates?.note || '') + '）'),
+          h('li', null, '原件：' + (docs.originals?.count ?? 0) + ' 个 · ' + (docs.originals?.bytes ?? 0) + ' 字节'),
+          h('li', null, '派生：' + (docs.derived?.count ?? 0) + ' 个 · ' + (docs.derived?.bytes ?? 0) + ' 字节'))),
+      cases && h('div', null, h('h4', null, '案件邮件发送计数'),
+        cases.state === 'UNKNOWN' ? h('p', null, 'UNKNOWN（未报 0）：' + (cases.reason || '')) : h('p', null,
+          '发送成功 ' + value(cases.sent) + ' · 部分 ' + value(cases.partial) + ' · unknown ' + value(cases.unknown) + ' · 失败 ' + value(cases.failed)),
+        h('p', { style: { color: 'var(--ds-text-muted)' } }, cases.note || '')),
+      data?.quotaNote && h('p', { style: { color: 'var(--ds-text-muted)' } }, data.quotaNote))
+  }
+
   const plugin = { name: 'juscite-workspace-client', inject: ['slots'], apply(host) {
     const slots=[]
     const ctx={effect:host.effect.bind(host),slots:{register:(decl,fn)=>{
@@ -2440,7 +2650,7 @@ import { Recording } from './voice/audio.ts'
     ctx.slots.register({name:'sidebar.pages',key:'workspace-backup',id:'workspace-backup',scope:'application',category:'desktop',settingsTab:true,label:'备份与恢复',order:30},props=>h(BackupPage,props))
     ctx.slots.register({ name: 'sidebar.pages', key: 'workspace-connectors', id: 'workspace-connectors', scope:'application', category:'desktop', settingsTab:true, label:'连接器与模型凭据', order:3 }, props=>h(ConnectorSettings,props))
     ctx.slots.register({ name: 'sidebar.pages', key: 'workspace-integrations', id: 'workspace-integrations', scope: 'application', category: 'desktop', settingsTab: true, label: '集成', order: 2 }, props => h(IntegrationsPage, props))
-    ctx.slots.register({ name: 'sidebar.pages', key: 'juscite-workspace-profile', id: 'juscite-workspace-profile', scope: 'application', category: 'desktop', settingsTab: true, accessGate: true, label: '我的资料', order: 0 }, props => props.mode === 'stepup' ? h(AccessPanel, { initialStepUp: true, onVerified: props.onVerified }) : props.mode === 'access' ? h(AccessPanel) : h(Profile))
+    ctx.slots.register({ name: 'sidebar.pages', key: 'juscite-workspace-profile', id: 'juscite-workspace-profile', scope: 'application', category: 'desktop', settingsTab: true, accessGate: true, label: '我的资料', order: 0 }, props => props.mode === 'stepup' ? h(AccessPanel, { initialStepUp: true, onVerified: props.onVerified }) : props.mode === 'access' ? h(AccessPanel) : h(Profile, props))
     ctx.slots.register({ name: 'sidebar.identity', id: 'juscite-workspace-identity', scope: 'application', order: 0 }, () => h(Identity))
   } }
 export default plugin

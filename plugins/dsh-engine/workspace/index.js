@@ -61,9 +61,9 @@ import { mountPrivacyControlRoutes } from './privacy-control.js'
 import { mountComplianceRoutes, registerComplianceTool } from './compliance.js'
 import { mountIntakeRoutes, createFolderWatcher, discoverWorkspaceRoots, workspaceRootStatus, readWorkspaceRootRegistry, writeWorkspaceRootRegistry, relocatePreview, relocateWorkspaceRoot, collectRootRefs } from './intake.js'
 import { officeRuntime } from './intake-document.js'
-import {createMaterialOcrService} from './material-ocr.js'
+import {createMaterialOcrService, createOcrProbes} from './material-ocr.js'
 import { registerVideo } from './video.js'
-import { guardedFetch, guardedBackupFetch } from './web-network.mjs'
+import { guardedFetch, guardedBackupFetch, resolvedAddressFetch } from './web-network.mjs'
 import { mountComposerRefineRoutes } from './composer-refine.js'
 import { mountVoiceRoutes } from './voice.js'
 import { mountFinanceSort } from './finance-sort.js'
@@ -78,7 +78,9 @@ import { layoutRecognizer } from './video/worker-client.js'
 import { pdfPageRecognizer, recognizeImageDocument, runOcrWorker } from './intake-document.js'
 import { createResearchService, createResearchJobs, mountResearchJobs, mountResearchExtensions, loopback } from './research.js'
 import { createWebResearchTools } from './web-research.mjs'
-import { registerWebSearch, createWebSearchSender } from './web-search.js'
+import { registerWebSearch, createWebSearchSender, registerWorkspaceWebSearch, discoverMcpSearch } from './web-search.js'
+import { mountProviderStatus, mountOcrStatus } from './provider-status.js'
+import { mountUsageAnalytics, composeReadiness } from './usage-analytics.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-workspace'
@@ -3193,6 +3195,329 @@ export function apply(ctx, config = {}) {
     if (init) return fetch(url, { ...init, redirect: 'error' })
   }
   registerWebSearch(ctx, { defineTool, fetchExternal: webFetchExternal })
+  // ── P13-W06（A1120/A1121/A1122/A0920/A0894/A0815/A0807/A0445）：W05 之后追加挂载 ──
+  // 公共网页抓取统一出口（resolvedAddressFetch：解析地址 pinning + 重定向逐跳复查）。
+  const webSearchPublicFetch = async (url, init) => {
+    ctx.connection.assertOutbound(new URL(url).hostname)
+    return resolvedAddressFetch(url, init)
+  }
+  const discoverMcpForWebSearch = async () => {
+    try {
+      return discoverMcpSearch(await loopback('/v1/runtime/mcp/catalog', { method: 'GET' }))
+    } catch { return null }
+  }
+  const nativeWebSearchSupport = async () => {
+    const raw = process.env.JUSCITE_MODEL_PROVIDERS
+    if (!raw) return { supported: false }
+    try {
+      const parsed = JSON.parse(raw)
+      const list = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.providers) ? parsed.providers : []
+      for (const provider of list) {
+        if (provider?.enabled === false) continue
+        for (const model of Array.isArray(provider?.models) ? provider.models : []) {
+          if (model?.enabled !== false && model?.capabilities?.nativeSearch === true)
+            return { supported: true, providerID: provider.providerID ?? provider.id ?? null }
+        }
+      }
+    } catch { /* invalid providers json → 未声明 native 支持 */ }
+    return { supported: false }
+  }
+  registerWorkspaceWebSearch(ctx, {
+    defineTool,
+    publicFetch: webSearchPublicFetch,
+    discoverMcp: discoverMcpForWebSearch,
+    nativeSupport: nativeWebSearchSupport,
+  })
+  // OCR 服务探针（仅用户点击触发；不带案件数据；缓存指纹 key+endpoint+disabled+config）。
+  const ocrProbeFetch = async (url, init) => {
+    const host = new URL(url).hostname
+    ctx.connection.assertOutbound(host)
+    // 显式配置的本机合成 OCR endpoint 属独立 authority：闸后直连；公网走 resolvedAddressFetch。
+    if (['127.0.0.1', 'localhost', '[::1]'].includes(host)) return fetch(url, init)
+    return resolvedAddressFetch(url, init)
+  }
+  const ocrProbes = createOcrProbes({
+    dataDir,
+    keychain: ctx.keychain,
+    fetchExternal: ocrProbeFetch,
+    authorizeExternal: async (host) => ctx.connection.assertOutbound(host),
+  })
+  mountProviderStatus(ctx, { dataDir })
+  mountOcrStatus(ctx, { dataDir, probes: ocrProbes })
+  mountUsageAnalytics(ctx, { dataDir, loopback })
+  // 就绪组合面（GET /readiness）：docs /environment、knowledge status、law-library 只读
+  // 目录检查（不调会写锚点的 /mirror）、video environment（未挂载=not_installed）、model。
+  apiRoute('/readiness', ['GET', 'HEAD'], async (request) => {
+    const settled = await Promise.allSettled([
+      loopback('/v1/dsh/plugin-api/api/juscite-docs/environment', { method: 'GET', signal: request.signal }),
+      loopback('/v1/dsh/plugin-api/api/juscite-knowledge/status', { method: 'POST', body: {}, signal: request.signal }),
+      loopback('/v1/juscite.law.library/documents?limit=1', { method: 'GET', signal: request.signal }),
+      Promise.resolve(materialVideo?.environment ? materialVideo.environment() : { state: 'not_installed' }),
+      loopback('/v1/juscite.settings.book/provider', { method: 'GET', signal: request.signal }),
+    ])
+    const pick = (index) => settled[index].status === 'fulfilled' ? settled[index].value : { __error: settled[index].reason }
+    const [docsRaw, knowledgeRaw, lawRaw, videoRaw, bookRaw] = [pick(0), pick(1), pick(2), pick(3), pick(4)]
+    const messageOf = (value) => value?.__error ? (value.__error instanceof Error ? value.__error.message : String(value.__error)) : ''
+    const docs = docsRaw?.__error
+      ? { ok: false, state: 'unavailable', missing: ['docs-worker'], recovery: '挂载/恢复 docs 插件后刷新' }
+      : docsRaw
+    const knowledge = knowledgeRaw?.__error
+      ? { ok: false, state: 'unavailable', message: messageOf(knowledgeRaw), recovery: '启动/恢复知识库 sidecar 与材料索引后刷新' }
+      : knowledgeRaw
+    const lawLibrary = lawRaw?.__error
+      ? { ok: false, state: 'unavailable', message: messageOf(lawRaw), recovery: '启用/更新法库镜像后重试；法库不可用只关闭核法用途，不阻文书编辑与案卷读' }
+      : { ok: true, state: 'available' }
+    let video
+    if (videoRaw?.__error || !videoRaw) video = { state: 'not_installed' }
+    else if (videoRaw.state === 'not_installed' || !videoRaw.ok) video = { state: videoRaw.state ?? 'not_installed', ok: false }
+    else {
+      const missing = []
+      if (videoRaw.ffmpeg && videoRaw.ffmpeg.available === false) missing.push('ffmpeg')
+      if (videoRaw.ocr && videoRaw.ocr.available === false) missing.push('ocr')
+      video = missing.length ? { state: 'degraded', ok: false, missing, recovery: '检查 video 运行组件（ffmpeg/OCR/转写）后刷新' } : { state: 'available', ok: true }
+    }
+    const primary = bookRaw?.primary?.providerId ?? null
+    const model = { configured: Boolean(primary), primary, state: primary ? 'available' : 'unconfigured' }
+    return json(composeReadiness({ docs, knowledge, lawLibrary, video, model }))
+  })
+  // 用量配额区汇总（A0445）：docs 模板/原件/派生字节 + cases 发送计数；缺 owner → UNKNOWN 非 0。
+  apiRoute('/usage/summary', ['GET', 'HEAD'], async (request) => {
+    const settled = await Promise.allSettled([
+      loopback('/v1/dsh/plugin-api/api/juscite-docs/state', { method: 'GET', signal: request.signal }),
+      loopback('/v1/dsh/plugin-api/api/juscite-docs/documents?limit=500', { method: 'GET', signal: request.signal }),
+      loopback('/v1/dsh/plugin-api/api/juscite-cases/mail/jobs', { method: 'GET', signal: request.signal }),
+    ])
+    const pick = (index) => settled[index].status === 'fulfilled' ? settled[index].value : null
+    const [docsState, docsDocuments, mailJobs] = [pick(0), pick(1), pick(2)]
+    const byteLength = (value) => Buffer.byteLength(typeof value === 'string' ? value : JSON.stringify(value ?? ''), 'utf8')
+    let docs
+    if (!docsState) docs = { owner: 'docs', state: 'UNKNOWN', reason: 'docs owner 读面不可用（不报 0）', templates: 'UNKNOWN', originals: 'UNKNOWN', derived: 'UNKNOWN' }
+    else {
+      const templates = Array.isArray(docsState.templates) ? docsState.templates : []
+      const templateBytes = templates.reduce((sum, row) => sum + byteLength(row?.body ?? ''), 0)
+      const stats = docsState.stats ?? {}
+      const documents = Array.isArray(docsDocuments?.documents) ? docsDocuments.documents : []
+      const derivedDocs = documents.filter((row) => row?.source === 'render' || row?.artifact_role === 'deliverable' || row?.artifactRole === 'deliverable')
+      const originalDocs = documents.filter((row) => !derivedDocs.includes(row))
+      const sumBytes = (rows) => rows.reduce((sum, row) => sum + byteLength(row?.content ?? row?.text ?? ''), 0)
+      docs = {
+        owner: 'docs',
+        state: 'available',
+        templates: { count: Number(stats.templates ?? templates.length), bytes: templateBytes, note: '模板正文实际字节（同模板重存不重复计新增模板）' },
+        originals: { count: originalDocs.length, bytes: sumBytes(originalDocs), note: '原件类文书内容字节（列表最多 500 条，超出时仅按可见面汇总）' },
+        derived: { count: derivedDocs.length, bytes: sumBytes(derivedDocs), note: '派生/交付文书字节' },
+        renders: Number(stats.renders ?? 0),
+        documents: Number(stats.documents ?? documents.length),
+      }
+    }
+    let cases
+    if (!mailJobs) cases = { owner: 'cases', state: 'UNKNOWN', reason: 'cases 邮件 owner 读面不可用（不报 0）', sent: 'UNKNOWN', partial: 'UNKNOWN', unknown: 'UNKNOWN', failed: 'UNKNOWN' }
+    else {
+      const jobs = Array.isArray(mailJobs.jobs) ? mailJobs.jobs : []
+      const count = (status) => jobs.filter((row) => row?.status === status).length
+      cases = {
+        owner: 'cases',
+        state: 'available',
+        sent: count('completed'),
+        partial: count('partial') + count('partially_sent'),
+        unknown: count('unknown'),
+        failed: count('failed'),
+        cancelled: count('cancelled'),
+        note: '统计口径：已建请求≠已发；SMTP 接纳≠送达；失败/unknown 单列；仅本地真实回执。',
+      }
+    }
+    return json({
+      ok: true,
+      docs,
+      cases,
+      quotaNote: '默认不引入购买配额；仅汇总各 owner 现有事实计数，未设上限不凭 SaaS 额度拦截律师文书。',
+    })
+  })
+  // 模型角色分域配置（A0920）：三角色 → 当前模型目录 ID + 可选思考档位；只存
+  // workspace 配置域（不存 key、不复制网关账号/第二 ModelRegistry）。
+  const modelRolesPath = join(dataDir, 'workspace-data', 'model-roles.json')
+  const readModelRoles = () => {
+    try {
+      const value = JSON.parse(readFileSync(modelRolesPath, 'utf8'))
+      return value && typeof value.roles === 'object' && value.roles ? value : { roles: {} }
+    } catch { return { roles: {} } }
+  }
+  apiRoute('/model-roles', ['GET', 'HEAD', 'POST'], async (request) => {
+    const THINKING_LEVELS = ['off', 'low', 'high', 'max']
+    const ROLE_KEYS = ['agent', 'vision', 'materialAnalysis']
+    if (request.method === 'GET' || request.method === 'HEAD') {
+      const stored = readModelRoles()
+      const models = []
+      try {
+        const catalog = await loopback('/v1/runtime/models', { method: 'GET', signal: request.signal })
+        for (const provider of Array.isArray(catalog?.providers) ? catalog.providers : []) {
+          for (const model of Array.isArray(provider?.models) ? provider.models : []) {
+            models.push({ providerID: provider.id ?? provider.providerID ?? null, modelID: String(model) })
+          }
+        }
+      } catch { /* 模型目录不可用：仍返回已存角色配置，models 空表（不伪造） */ }
+      return json({ ok: true, roles: stored.roles, thinkingLevels: THINKING_LEVELS, models })
+    }
+    const body = (await request.json().catch(() => null)) ?? {}
+    const input = body.roles && typeof body.roles === 'object' ? body.roles : body
+    const updates = {}
+    for (const role of ROLE_KEYS) {
+      if (input?.[role] === undefined) continue
+      const value = input[role]
+      if (value === null) { updates[role] = { modelId: null, thinkingLevel: null }; continue }
+      if (typeof value !== 'object') throw Object.assign(new Error('model_role_invalid'), { workspaceStatus: 400 })
+      const modelId = value.modelId === null || value.modelId === undefined || value.modelId === '' ? null : String(value.modelId).trim() || null
+      const thinkingLevel = value.thinkingLevel === undefined || value.thinkingLevel === null || value.thinkingLevel === '' ? null : String(value.thinkingLevel)
+      if (thinkingLevel !== null && !THINKING_LEVELS.includes(thinkingLevel)) throw Object.assign(new Error('model_role_thinking_invalid'), { workspaceStatus: 400 })
+      updates[role] = { modelId, thinkingLevel }
+    }
+    if (!Object.keys(updates).length) throw Object.assign(new Error('model_role_required'), { workspaceStatus: 400 })
+    const merged = { ...readModelRoles().roles, ...updates }
+    mkdirSync(dirname(modelRolesPath), { recursive: true })
+    writeFileSync(modelRolesPath + '.tmp', JSON.stringify({ roles: merged }), { mode: 0o600 })
+    renameSync(modelRolesPath + '.tmp', modelRolesPath)
+    return json({ ok: true, roles: merged })
+  })
+  // 服务商与模型管理（A1122）：复用 settings-book providers 记录（add/rename/enable/
+  // remove/default）；model 启停/手工参数/能力声明/来源刷新/恢复/来源确认落
+  // workspace provider-model-config.json（sync 永不覆盖 manual 手改参数）。
+  // 登录/取消/登出/挑战文本不在本区（P14-W51 连接器与模型凭据独占）。
+  const providerConfigPath = join(dataDir, 'workspace-data', 'provider-model-config.json')
+  const readProviderConfig = () => {
+    try {
+      const value = JSON.parse(readFileSync(providerConfigPath, 'utf8'))
+      return value && typeof value === 'object' ? value : { providers: {} }
+    } catch { return { providers: {} } }
+  }
+  const writeProviderConfig = (value) => {
+    mkdirSync(dirname(providerConfigPath), { recursive: true })
+    writeFileSync(providerConfigPath + '.tmp', JSON.stringify(value), { mode: 0o600 })
+    renameSync(providerConfigPath + '.tmp', providerConfigPath)
+  }
+  apiRoute('/providers', ['GET', 'HEAD', 'POST'], async (request) => {
+    const cfg = readProviderConfig()
+    if (request.method === 'GET' || request.method === 'HEAD') {
+      const settled = await Promise.allSettled([
+        loopback('/v1/juscite.settings.book/providers/added', { method: 'GET', signal: request.signal }),
+        loopback('/v1/juscite.settings.book/providers/custom', { method: 'GET', signal: request.signal }),
+        loopback('/v1/juscite.settings.book/provider', { method: 'GET', signal: request.signal }),
+      ])
+      return json({
+        ok: true,
+        added: settled[0].status === 'fulfilled' ? settled[0].value?.providers ?? [] : [],
+        custom: settled[1].status === 'fulfilled' ? settled[1].value?.providers ?? [] : [],
+        defaultProviderId: settled[2].status === 'fulfilled' ? settled[2].value?.primary?.providerId ?? null : null,
+        settingsBookAvailable: settled[0].status === 'fulfilled' || settled[1].status === 'fulfilled',
+        models: cfg.providers ?? {},
+        note: '服务商管理只含添加/改名/启用/模型启停/默认/刷新来源/恢复；登录/取消/登出与挑战文本归连接器与模型凭据区块。',
+      })
+    }
+    const body = (await request.json().catch(() => null)) ?? {}
+    const action = String(body.action ?? '')
+    const providerId = body.providerId ? String(body.providerId) : ''
+    const callSb = async (path, method, bodyValue) => {
+      try {
+        return await loopback(path, { method, ...(bodyValue !== undefined ? { body: bodyValue } : {}), signal: request.signal })
+      } catch (error) {
+        throw Object.assign(new Error(error.message), { workspaceStatus: error.status ?? 502, code: error.code ?? 'settings_book_failed' })
+      }
+    }
+    if (action === 'add') {
+      if (typeof body.label !== 'string' || !body.label.trim() || typeof body.baseUrl !== 'string' || !body.baseUrl.trim())
+        throw Object.assign(new Error('provider_add_invalid'), { workspaceStatus: 400 })
+      const row = await callSb('/v1/juscite.settings.book/providers/custom', 'POST', {
+        label: body.label.trim(), baseUrl: body.baseUrl.trim(), ...(body.enabled === false ? { enabled: false } : {}),
+      })
+      return json({ ok: true, provider: row })
+    }
+    if (!providerId) throw Object.assign(new Error('provider_id_required'), { workspaceStatus: 400 })
+    cfg.providers = cfg.providers ?? {}
+    const ensureEntry = () => {
+      if (!cfg.providers[providerId]) cfg.providers[providerId] = { models: {}, sourceRevision: null, ackedRevision: null }
+      return cfg.providers[providerId]
+    }
+    if (action === 'rename') {
+      const row = await callSb('/v1/juscite.settings.book/providers/custom/' + encodeURIComponent(providerId), 'PATCH', {
+        ...(typeof body.label === 'string' && body.label.trim() ? { label: body.label.trim() } : {}),
+        ...(typeof body.baseUrl === 'string' && body.baseUrl.trim() ? { baseUrl: body.baseUrl.trim() } : {}),
+      })
+      return json({ ok: true, provider: row })
+    }
+    if (action === 'enable' || action === 'disable') {
+      const row = await callSb('/v1/juscite.settings.book/providers/custom/' + encodeURIComponent(providerId), 'PATCH', { enabled: action === 'enable' })
+      return json({ ok: true, provider: row })
+    }
+    if (action === 'remove') {
+      const value = await callSb('/v1/juscite.settings.book/providers/custom/' + encodeURIComponent(providerId), 'DELETE')
+      return json({ ok: true, removed: value?.removed === true })
+    }
+    if (action === 'default') {
+      const value = await callSb('/v1/juscite.settings.book/provider', 'POST', { providerId })
+      return json({ ok: true, primary: value?.primary ?? null })
+    }
+    if (action === 'modelEnable' || action === 'modelDisable' || action === 'manual' || action === 'capabilities') {
+      const modelId = String(body.modelId ?? '').trim()
+      if (!modelId) throw Object.assign(new Error('model_id_required'), { workspaceStatus: 400 })
+      const record = ensureEntry()
+      record.models = record.models ?? {}
+      const model = record.models[modelId] ??= { source: null, manual: {}, capabilities: {}, enabled: true }
+      if (action === 'modelEnable' || action === 'modelDisable') model.enabled = action === 'modelEnable'
+      if (action === 'manual') {
+        const patch = body.manual && typeof body.manual === 'object' ? body.manual : {}
+        model.manual = { ...(model.manual ?? {}), ...patch, modifiedAt: new Date().toISOString() }
+      }
+      if (action === 'capabilities') {
+        const caps = body.capabilities && typeof body.capabilities === 'object' ? body.capabilities : {}
+        model.capabilities = {
+          ...(caps.vision === true ? { vision: true } : {}),
+          ...(caps.structured === true ? { structured: true } : {}),
+          ...(Array.isArray(caps.thinking) ? { thinking: caps.thinking.filter((level) => ['off', 'low', 'high', 'max'].includes(level)) } : {}),
+          ...(caps.nativeSearch === true ? { nativeSearch: true } : {}),
+        }
+      }
+      writeProviderConfig(cfg)
+      return json({ ok: true, providerId, model })
+    }
+    if (action === 'sync') {
+      const record = ensureEntry()
+      let models = []
+      try {
+        const value = await loopback('/v1/juscite.settings.book/providers/custom/' + encodeURIComponent(providerId) + '/models', { method: 'GET', signal: request.signal })
+        models = Array.isArray(value?.models) ? value.models : []
+      } catch (error) {
+        return json({ ok: false, error: 'provider_source_unavailable', message: error instanceof Error ? error.message : String(error), providerId }, 503)
+      }
+      const sourceIds = models.map((row) => typeof row === 'string' ? row : String(row?.id ?? row?.modelID ?? row?.name ?? '')).filter(Boolean)
+      record.sourceRevision = String(Date.now())
+      record.models = record.models ?? {}
+      for (const id of sourceIds) {
+        const model = record.models[id] ??= { manual: {}, capabilities: {}, enabled: true }
+        // 来源刷新只更新 source 字段；manual 手改参数不被覆盖
+        model.source = { id, fetchedAt: new Date().toISOString() }
+      }
+      writeProviderConfig(cfg)
+      return json({ ok: true, providerId, sourceRevision: record.sourceRevision, models: record.models })
+    }
+    if (action === 'restore') {
+      const record = ensureEntry()
+      const modelId = body.modelId ? String(body.modelId) : ''
+      if (modelId) {
+        const model = record.models?.[modelId]
+        if (model) { model.manual = {}; model.restoredAt = new Date().toISOString() }
+      } else {
+        for (const model of Object.values(record.models ?? {})) { model.manual = {}; model.restoredAt = new Date().toISOString() }
+      }
+      writeProviderConfig(cfg)
+      return json({ ok: true, providerId, restored: Boolean(modelId ? record.models?.[modelId] : true), sourceRevision: record.sourceRevision ?? null })
+    }
+    if (action === 'source-ack') {
+      const record = ensureEntry()
+      record.ackedRevision = record.sourceRevision ?? null
+      writeProviderConfig(cfg)
+      return json({ ok: true, providerId, ackedRevision: record.ackedRevision })
+    }
+    throw Object.assign(new Error('provider_action_invalid'), { workspaceStatus: 400 })
+  })
   const webQuestionThread = { current: '' }
   const webResearch = createWebResearchTools({
     confirmOutbound: async ({ kind, query }) => {
