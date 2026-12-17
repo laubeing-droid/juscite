@@ -22,9 +22,12 @@
  */
 
 import { createHash, randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { transact } from './governance.js'
+import { applyDocxEdits } from './upstream/mike/docx-edit-engine.mjs'
+import { extractTrackedChangeIds, readDocxParagraphTexts, resolveTrackedChange } from './upstream/mike/docx-tracked-changes.mjs'
+import { executeDocsReview } from './tools.js'
 import JSZip from 'jszip'
 
 const STATUS = { DRAFT: '草稿', REVIEW: '待复核', RETURNED: '已退回', APPROVED: '已批准', VOID: '已作废' }
@@ -69,6 +72,192 @@ function csvSafeCell(value) {
 
 function csvRow(cells) {
   return cells.map((cell) => `"${String(csvSafeCell(cell)).replaceAll('"', '""')}"`).join(',')
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// P03-W52：成套审查导出与交付冻结（A0067 服务端导出 corrected docx / A0116 redline
+// 批注版 / A0381 冻结交付正文+批准字节校验 / C028 服务端导出逐项核对 / WP3.2 文献）。
+// 语义来源（多来源综合优化，登记见 plugins/dsh-engine/PROVENANCE.md「docs 包 P03-W52」节）：
+//   case-ref contract_review redline.rs comment_text/build_comments_xml、report.rs
+//   build_opinion_md、analyze.rs ReviewRisk（PolyForm-NC——只作字段/顺序边界对拍，
+//   不装第二 Rust OOXML 写核；其 comment_id0/rev1000 起点与全文 find 首处缺陷不照搬：
+//   批注 id 沿 review-worker 既有链，中文重复由 occurrence 明确定位、不取第一处）；
+//   vendor-registry law-review-local report_delivery.py freeze_body/verify_body/collect_source/
+//   _register_delivery 原顺序（临时目录写完最后 rename；批准前逐文件字节校验；正式包
+//   只拷冻结字节不重渲染；其「附件只记摘要再从 live 路径取」缺陷由本实现冻结时整目录
+//   落盘修正）；红线写痕走现 mike 引擎 applyDocxEdits（docx_edit 同链，w:del/w:delText/
+//   w:ins 原生修订、定位/重叠错误逐项具名），批注与意见书文本走既有 review-worker
+//   （write_comments/opinion，Python 端按 code point 处理中文）。
+// ═══════════════════════════════════════════════════════════════════════════
+
+const REVIEW_RENDERER_VERSION = 'docs-review-deliveries/1'
+const REVIEW_SET_KINDS = ['redline', 'clean', 'opinion']
+const REVIEW_AUTHOR = 'juscite'
+/** 外发副本剥离的内部部件族（P03-W09 剥离规则：内部风险/底线/台账 part 不进交付副本）。 */
+const REVIEW_INTERNAL_PART_NS = new Set([
+  'https://juscite.app/review/1', 'https://vaquill.ai/review/1',
+  'https://juscite.app/negotiation/1', 'https://vaquill.ai/negotiation/1',
+  'https://juscite.app/governance/1', 'https://vaquill.ai/governance/1',
+])
+
+function xmlEscapeValue(value) {
+  return String(value)
+    .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;').replaceAll('\'', '&apos;')
+}
+
+async function zipEntryNames(bytes) {
+  const zip = await JSZip.loadAsync(bytes)
+  return Object.keys(zip.files).filter((name) => !zip.files[name].dir)
+}
+
+/** C028「回读修订与原包未改 part 后方发布副本」：产物不得丢原包部件。 */
+async function assertPartsCarried(originalBytes, productBytes, label) {
+  const before = await zipEntryNames(originalBytes)
+  const after = new Set(await zipEntryNames(productBytes))
+  const missing = before.filter((name) => !after.has(name))
+  if (missing.length) throw deliveryError(`${label}丢失原包部件（${missing.join(', ')}），副本拒绝发布`, 409, 'parts_missing')
+}
+
+/**
+ * P03-W09 剥离规则的交付侧执行：内部 customXml 部件（审查快照/谈判底线/治理台账，
+ * juscite+legacy Vaquill 双族）payload 置空桩——part 与关系保留（不产生悬空引用，
+ * Word 不修复），内部内容不进交付副本；剥离清单进 manifest。
+ */
+async function stripInternalParts(bytes) {
+  const zip = await JSZip.loadAsync(bytes)
+  const stripped = []
+  for (const name of Object.keys(zip.files)) {
+    if (!/^customXml\/(?:item|data)\d+\.xml$/i.test(name)) continue
+    const entry = zip.file(name)
+    if (!entry) continue
+    const text = await entry.async('string')
+    const ns = /<[^<>]*?xmlns="([^"]+)"/.exec(text)?.[1] ?? ''
+    if (!REVIEW_INTERNAL_PART_NS.has(ns)) continue
+    zip.file(name, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><data xmlns="${ns}"/>`)
+    stripped.push(name)
+  }
+  if (!stripped.length) return { bytes, stripped }
+  return { bytes: await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }), stripped }
+}
+
+/** 意见书 .docx（最小原生 OOXML 三部件，buildTrackedDocx 同款纪律：确定性、零依赖）。 */
+async function buildOpinionDocx(markdown, title) {
+  const bold = (text) => `<w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">${xmlEscapeValue(text)}</w:t></w:r>`
+  const plain = (text) => `<w:r><w:t xml:space="preserve">${xmlEscapeValue(text)}</w:t></w:r>`
+  const paragraphOf = (line) => {
+    if (/^###\s+/.test(line)) return `<w:p><w:pPr><w:outlineLvl w:val="2"/></w:pPr>${bold(line.replace(/^###\s+/, ''))}</w:p>`
+    if (/^##\s+/.test(line)) return `<w:p><w:pPr><w:outlineLvl w:val="1"/></w:pPr>${bold(line.replace(/^##\s+/, ''))}</w:p>`
+    if (/^#\s+/.test(line)) return `<w:p><w:pPr><w:outlineLvl w:val="0"/></w:pPr>${bold(line.replace(/^#\s+/, ''))}</w:p>`
+    if (/^---\s*$/.test(line)) return '<w:p/>'
+    if (/^>\s?/.test(line)) return `<w:p><w:pPr><w:ind w:left="420"/></w:pPr>${plain(line.replace(/^>\s?/, ''))}</w:p>`
+    if (/^\s*[-*]\s+/.test(line)) return `<w:p><w:pPr><w:ind w:left="420"/></w:pPr>${plain(line.replace(/^\s*[-*]\s+/, ''))}</w:p>`
+    if (line.trim() === '') return '<w:p/>'
+    return `<w:p>${plain(line)}</w:p>`
+  }
+  const body = [`<w:p><w:pPr><w:jc w:val="center"/></w:pPr>${bold(title)}</w:p>`, ...String(markdown).split(/\r?\n/).map(paragraphOf)].join('')
+  const xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+    + '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'
+    + body + '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>'
+    + '<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body></w:document>'
+  const zip = new JSZip()
+  zip.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
+  zip.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
+  zip.file('word/document.xml', xml)
+  return zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' })
+}
+
+function normalizeReviewSets(raw) {
+  if (raw === undefined || raw === null || raw === '') return [...REVIEW_SET_KINDS]
+  const sets = Array.isArray(raw) ? raw.map(String) : [String(raw)]
+  const unknown = sets.filter((kind) => !REVIEW_SET_KINDS.includes(kind))
+  if (unknown.length) throw deliveryError(`成套集合只允许 ${REVIEW_SET_KINDS.join('/')}：收到 ${unknown.join('/')}`, 400)
+  return [...new Set(sets)]
+}
+
+function normalizeReviewHeader(raw) {
+  const header = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
+  const pick = (key) => (typeof header[key] === 'string' ? header[key].trim().slice(0, 200) : '')
+  return { contract_type: pick('contract_type'), stance: pick('stance'), strictness: pick('strictness'), summary: pick('summary'), date: pick('date') }
+}
+
+/** 所选条目规范化：find/quote 逐字原文必填；replace 缺省→仅批注；occurrence 明确定位。 */
+function normalizeReviewItems(raw) {
+  if (!Array.isArray(raw) || !raw.length) throw deliveryError('请给出所选审查条目（items 非空数组）', 400)
+  if (raw.length > 100) throw deliveryError('所选条目一次最多 100 项（与 docx_edit 上限一致）', 400)
+  return raw.map((item, index) => {
+    if (!item || typeof item !== 'object') throw deliveryError(`第 ${index + 1} 项条目无效`, 400)
+    const find = typeof item.find === 'string' && item.find !== '' ? item.find : (typeof item.quote === 'string' ? item.quote : '')
+    if (!find.trim()) throw deliveryError(`第 ${index + 1} 项缺逐字原文（find/quote）`, 400)
+    const replace = typeof item.replace === 'string' ? item.replace : (typeof item.replacement === 'string' ? item.replacement : '')
+    const action = item.action === 'comment' || item.action === 'apply' ? item.action : (replace !== '' ? 'apply' : 'comment')
+    const occurrence = item.occurrence === undefined || item.occurrence === null || item.occurrence === '' ? null : Number(item.occurrence)
+    if (occurrence !== null && (!Number.isSafeInteger(occurrence) || occurrence < 1)) throw deliveryError(`第 ${index + 1} 项 occurrence 须为正整数`, 400)
+    const asString = (value) => (typeof value === 'string' ? value : '')
+    return {
+      id: asString(item.id) || `item-${index + 1}`, find, replace, action, occurrence,
+      reason: asString(item.reason), risk: asString(item.risk ?? item.severity), clause: asString(item.clause),
+    }
+  })
+}
+
+/**
+ * C028 逐项核对（调用引擎/批注链前重对原文段落，坐标=引擎同款 accepted view）：
+ *   0 处命中 → not-found（缺条款无锚，首版不落稿且明示）；
+ *   多处命中未指明 occurrence → 具名拒绝（中文重复不取第一处，不误写）；
+ *   occurrence 越界 → 具名拒绝；两所选条目同段交叠 → 整体拒绝（409）。
+ * 定位后为引擎备好 context_before/context_after（第 N 处由上下文钉住，编辑只覆盖 find）。
+ */
+function locateReviewTargets(paragraphs, items) {
+  const rows = items.map((item) => ({ ...item, status: 'located', detail: '', paraIndex: -1, start: -1, end: -1, ordinal: 0, contextBefore: '', contextAfter: '' }))
+  for (const row of rows) {
+    const matches = []
+    paragraphs.forEach((text, paraIndex) => {
+      let at = text.indexOf(row.find)
+      while (at >= 0) {
+        matches.push({ paraIndex, at })
+        at = text.indexOf(row.find, at + 1)
+      }
+    })
+    if (!matches.length) {
+      row.status = 'not-found'
+      row.detail = '原文未找到该条款（缺条款无锚：首版不落稿且明示）'
+      continue
+    }
+    let chosen
+    if (row.occurrence !== null) {
+      if (row.occurrence > matches.length) {
+        row.status = 'rejected'
+        row.detail = `occurrence=${row.occurrence} 超出命中范围（共 ${matches.length} 处），不误写`
+        continue
+      }
+      chosen = matches[row.occurrence - 1]
+    } else if (matches.length > 1) {
+      row.status = 'rejected'
+      row.detail = `原文命中 ${matches.length} 处且未指明 occurrence；中文重复不取第一处，请明确定位后重导出`
+      continue
+    } else {
+      chosen = matches[0]
+    }
+    row.paraIndex = chosen.paraIndex
+    row.start = chosen.at
+    row.end = chosen.at + row.find.length
+    row.ordinal = matches.indexOf(chosen) + 1
+    const paragraphText = paragraphs[chosen.paraIndex]
+    row.contextBefore = paragraphText.slice(0, row.start)
+    row.contextAfter = paragraphText.slice(row.end)
+  }
+  const located = rows.filter((row) => row.status === 'located')
+  for (let i = 0; i < located.length; i += 1) {
+    for (let j = i + 1; j < located.length; j += 1) {
+      const a = located[i]
+      const b = located[j]
+      if (a.paraIndex === b.paraIndex && a.start < b.end && b.start < a.end) {
+        throw deliveryError(`所选修订在第 ${a.paraIndex + 1} 段交叠（「${a.find.slice(0, 24)}…」与「${b.find.slice(0, 24)}…」）：整体拒绝，请拆分后重导出`, 409, 'review_items_overlap')
+      }
+    }
+  }
+  return rows
 }
 
 /**
@@ -131,7 +320,7 @@ function currentSourceHash(db, setId, template) {
   return sourceHash
 }
 
-export function createDeliveriesService({ db, docs, exportDir, now = () => new Date().toISOString() }) {
+export function createDeliveriesService({ db, docs, docx, exportDir, now = () => new Date().toISOString() }) {
   if (!db || typeof docs?.getDocument !== 'function' || typeof exportDir !== 'function') {
     throw deliveryError('deliveries 服务需要 { db, docs, exportDir }（exports 落盘目录）', 500)
   }
@@ -196,6 +385,21 @@ export function createDeliveriesService({ db, docs, exportDir, now = () => new D
       finalized INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL
     );
+  `)
+  // P03-W52 成套审查交付（固定 schema，施工单原文；扩展状态全在 items_json，不扩列）。
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS docx_deliveries (
+      id TEXT PRIMARY KEY,
+      document_id TEXT NOT NULL,
+      revision INTEGER NOT NULL,
+      items_json TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'draft',
+      frozen_at TEXT,
+      verified_at TEXT,
+      created_at TEXT,
+      updated_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_docx_deliveries_document ON docx_deliveries(document_id, created_at);
   `)
 
   const deliveriesRoot = () => {
@@ -423,6 +627,266 @@ export function createDeliveriesService({ db, docs, exportDir, now = () => new D
     const target = join(deliveriesRoot(), filenameStem + '.zip')
     writeFileSync(target, bytes, { flag: 'wx' })
     return { path: target, sha256: sha256Bytes(bytes), bytes: bytes.length, filename: filenameStem + '.zip' }
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // P03-W52：成套审查导出与交付冻结服务面（docx_deliveries：draft→frozen→approved）。
+  // 快照产物引用同 docs 原件固定 revision（collectReviewSource CAS：请求 revision ≠
+  // 当前 revision 具名 409，不覆新稿）；冻结临时目录写完最后 rename（写盘中断行留
+  // draft，无可批准正文）；批准前逐文件字节校验（sha256，同长换字也不通过）；正式包
+  // 只拷冻结字节（verify→zip 之间替换 live 原件不污染已冻结包）。
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  const requireDocx = () => {
+    if (!docx || typeof docx.open !== 'function') {
+      throw deliveryError('成套审查导出需要 docx 服务（读取固定 revision 原件字节）', 500)
+    }
+  }
+
+  const getReviewRow = (deliveryId) => {
+    const row = db.prepare('SELECT * FROM docx_deliveries WHERE id = ?').get(String(deliveryId ?? ''))
+    if (!row) throw deliveryError('成套审查交付不存在', 404)
+    return row
+  }
+
+  const reviewPayload = (row, stale = null) => {
+    let state = {}
+    try { state = JSON.parse(row.items_json || '{}') } catch { /* 记录损坏由动作面具名拒绝 */ }
+    return {
+      id: row.id,
+      documentId: row.document_id,
+      documentTitle: state.documentTitle ?? '',
+      revision: row.revision,
+      sourceRevision: state.sourceRevision ?? row.revision,
+      status: row.status,
+      stale: stale ? true : state.stale === true,
+      staleReason: stale?.reason ?? state.staleReason ?? null,
+      sets: state.sets ?? [],
+      items: state.items ?? [],
+      files: state.files ?? [],
+      stripped: state.stripped ?? [],
+      sourceHash: state.sourceHash ?? '',
+      artifactDir: state.artifactDir ?? '',
+      approvedAt: state.approvedAt ?? null,
+      approvedBy: state.approvedBy ?? '',
+      frozenAt: row.frozen_at,
+      verifiedAt: row.verified_at,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    }
+  }
+
+  /** 来源快照：现 docs 读所选材料固定 revision（引用不复制正文，不在正文旁建报告正文库）。 */
+  const collectReviewSource = (input = {}) => {
+    requireDocx()
+    const documentId = str(input?.documentId ?? input?.document_id)
+    if (documentId === '') throw deliveryError('缺少文书 id（documentId）')
+    const opened = docx.open({ documentId })
+    const requested = input?.revision === undefined || input?.revision === null || input?.revision === '' ? undefined : Number(input.revision)
+    if (requested !== undefined && requested !== opened.revision) {
+      throw deliveryError(`文书已升版（当前 r${opened.revision}，请求 r${requested}）：快照产物引用同 docs 原件固定 revision，拒绝旧版导出（保存 CAS 不覆新稿）`, 409, 'revision_conflict')
+    }
+    const bytes = Buffer.from(opened.contentBase64, 'base64')
+    return {
+      document: { id: opened.document.id, title: opened.document.title, revision: Number(opened.revision) },
+      bytes,
+      items: normalizeReviewItems(input?.items),
+      sets: normalizeReviewSets(input?.sets),
+      header: normalizeReviewHeader(input?.header),
+    }
+  }
+
+  /** 批准覆盖的来源投影（哈希域；bytes/正文文本不进——report_basis._hashed_source 同款边界）。 */
+  const reviewBasis = (collected) => ({
+    renderer_version: REVIEW_RENDERER_VERSION,
+    document: collected.document,
+    content_sha: sha256Bytes(collected.bytes),
+    sets: collected.sets,
+    header: collected.header,
+    items: collected.items,
+  })
+
+  const reviewStateOf = (row) => {
+    if (row.status === 'draft') throw deliveryError('该交付仍是草稿：冻结未完成（写盘中断），没有可校验/可批准正文', 409, 'not_frozen')
+    let state
+    try { state = JSON.parse(row.items_json || '') } catch { state = null }
+    if (!state || !Array.isArray(state.files) || !state.files.length || !state.artifactDir || !state.basis) {
+      throw deliveryError('冻结记录不完整，请重新冻结', 409, 'frozen_state_invalid')
+    }
+    return state
+  }
+
+  /**
+   * A0381 具名 stale：分别改材料（原件字节，同长换字也变哈希）、所选条目、成套集合、
+   * 意见书抬头/模板任一 → 批准/标正式具名拒绝；无关未选文书/chat 改变不进哈希域不失效。
+   */
+  const reviewStaleReason = (state, current = {}) => {
+    try {
+      const opened = docx.open({ documentId: state.documentId, revision: state.sourceRevision })
+      if (sha256Bytes(Buffer.from(opened.contentBase64, 'base64')) !== state.basis.content_sha) {
+        return { field: '材料', code: 'stale_material', reason: `材料《${state.documentTitle}》r${state.sourceRevision} 原件字节已变化（同长换字也不通过），请重新冻结后再批准` }
+      }
+    } catch (error) {
+      return { field: '材料', code: 'stale_material', reason: `材料原件读取失败：${error instanceof Error ? error.message : String(error)}` }
+    }
+    if (current.items !== undefined) {
+      if (sha256Json(normalizeReviewItems(current.items)) !== sha256Json(state.basis.items)) {
+        return { field: '所选条目', code: 'stale_items', reason: '所选审查条目已变化（原文引用/处置动作/次序任一不同），请重新冻结后再批准' }
+      }
+    }
+    if (current.sets !== undefined && sha256Json(normalizeReviewSets(current.sets)) !== sha256Json(state.sets)) {
+      return { field: '成套集合', code: 'stale_sets', reason: '成套集合（红线/清洁/意见书）已变化，请重新冻结后再批准' }
+    }
+    if (current.header !== undefined && sha256Json(normalizeReviewHeader(current.header)) !== sha256Json(state.header)) {
+      return { field: '模板', code: 'stale_template', reason: '意见书抬头/模板选项已变化，请重新冻结后再批准' }
+    }
+    return null
+  }
+
+  /**
+   * 成套导出管线（exportReviewSet 本体）：红线（现 docx_edit 引擎链）→ 仅批注（既有
+   * review-worker 批注链）→ 清洁（接受本次 w:id，不吞他人未决修订）→ 意见书（worker
+   * opinion 命令，build_opinion_md 字段）→ 内部部件剥离 → 回读修订与原包部件后方可发布。
+   * 未落稿项（rejected/not-found/未选集合）绝不写已改。
+   */
+  const exportReviewProducts = async (collected, { signal } = {}) => {
+    const cancelled = () => deliveryError('导出已取消（未产出任何文件）', 499, 'cancelled')
+    if (signal?.aborted) throw cancelled()
+    const resolved = locateReviewTargets((await readDocxParagraphTexts(collected.bytes)).map((text) => String(text ?? '')), collected.items)
+    const want = (kind) => collected.sets.includes(kind)
+    // ── 1) 红线版：引擎逐项具名（errors 带原因不吞；未落稿项不写已改） ──
+    const engineRows = resolved.filter((row) => row.action === 'apply' && row.status === 'located')
+    const wIdsOf = new Map()
+    const ours = []
+    let redline = collected.bytes
+    if (want('redline') && engineRows.length) {
+      if (signal?.aborted) throw cancelled()
+      const result = await applyDocxEdits(collected.bytes, engineRows.map((row) => ({
+        find: row.find, replace: row.replace,
+        ...(row.contextBefore !== '' ? { context_before: row.contextBefore } : {}),
+        ...(row.contextAfter !== '' ? { context_after: row.contextAfter } : {}),
+      })), { author: REVIEW_AUTHOR })
+      for (const error of result.errors ?? []) {
+        const row = engineRows[error.index]
+        if (row) { row.status = 'rejected'; row.detail = `未落稿：${error.reason}` }
+      }
+      for (const change of result.changes ?? []) {
+        const row = engineRows[change.index]
+        if (!row) continue
+        row.status = 'applied'
+        const wIds = (Array.isArray(change.wIds) && change.wIds.length ? change.wIds : [change.delId, change.insId]).filter(Boolean).map(String)
+        wIdsOf.set(row, wIds)
+        ours.push(...wIds)
+      }
+      redline = Buffer.from(result.bytes)
+    }
+    // ── 2) 仅批注项：既有 review-worker 批注链（保留既有批注/署名；重复不重写） ──
+    const commentRows = want('redline') ? resolved.filter((row) => row.action === 'comment' && row.status === 'located') : []
+    if (commentRows.length) {
+      if (signal?.aborted) throw cancelled()
+      const staging = join(deliveriesRoot(), 'review-sets')
+      mkdirSync(staging, { recursive: true })
+      const sourcePath = join(staging, `redline-${randomUUID().slice(0, 8)}.docx`)
+      const outputPath = join(staging, `redline-commented-${randomUUID().slice(0, 8)}.docx`)
+      try {
+        writeFileSync(sourcePath, redline, { flag: 'wx' })
+        const written = await executeDocsReview({
+          operation: 'write', path: sourcePath, output_path: outputPath, author: REVIEW_AUTHOR,
+          comments: commentRows.map((row) => ({
+            search: row.find,
+            ...(row.ordinal > 1 ? { occurrence: row.ordinal } : {}),
+            ...(row.risk !== '' && ['critical', 'high', 'medium', 'low'].includes(row.risk) ? { severity: row.risk } : {}),
+            comment: [row.clause !== '' && row.clause !== row.find ? `条款位置：${row.clause}` : '', row.reason !== '' ? row.reason : '请律师复核本条'].filter(Boolean).join('\n'),
+          })),
+        }, { signal })
+        redline = readFileSync(outputPath)
+        for (const appliedRow of written.applied ?? []) {
+          const row = commentRows[appliedRow.index]
+          if (row) row.status = 'comment-only'
+        }
+        for (const skippedRow of written.skipped ?? []) {
+          const row = commentRows[skippedRow.index]
+          if (row) { row.status = 'comment-only'; row.detail = `批注已存在（${skippedRow.reason}），不重写` }
+        }
+      } finally {
+        try { unlinkSync(sourcePath) } catch { /* 幂等 */ }
+        try { unlinkSync(outputPath) } catch { /* 幂等 */ }
+      }
+    }
+    // ── 3) 清洁版：只接受本次 w:id（他人未决修订保持未决） ──
+    let clean = redline
+    if (want('clean') && want('redline') && ours.length) {
+      for (const id of ours) {
+        if (signal?.aborted) throw cancelled()
+        const result = await resolveTrackedChange(clean, [id], 'accept')
+        if (!result.found) throw deliveryError(`清洁版生成失败：本次修订 w:id=${id} 回读缺失`, 409, 'clean_accept_failed')
+        clean = result.bytes
+      }
+    }
+    // ── 4) 内部部件剥离（P03-W09 剥离规则） ──
+    const redlineStripped = want('redline') ? await stripInternalParts(redline) : null
+    const cleanStripped = want('clean') && want('redline') ? await stripInternalParts(clean) : null
+    const stripped = [...new Set([...(redlineStripped?.stripped ?? []), ...(cleanStripped?.stripped ?? [])])]
+    // ── 5) 回读修订与原包未改 part 后方发布副本（C028） ──
+    const wIdOf = (ids) => ids.map((row) => String(row?.w_id ?? row))
+    if (redlineStripped) {
+      await assertPartsCarried(collected.bytes, redlineStripped.bytes, '红线版')
+      const redlineIds = new Set(wIdOf(await extractTrackedChangeIds(redlineStripped.bytes)))
+      for (const id of ours) {
+        if (!redlineIds.has(id)) throw deliveryError(`红线版回读缺失本次修订 w:id=${id}，副本拒绝发布`, 409, 'roundtrip_failed')
+      }
+    }
+    if (cleanStripped) {
+      await assertPartsCarried(collected.bytes, cleanStripped.bytes, '清洁版')
+      const originalIds = new Set(wIdOf(await extractTrackedChangeIds(collected.bytes)))
+      const cleanIds = new Set(wIdOf(await extractTrackedChangeIds(cleanStripped.bytes)))
+      for (const id of ours) {
+        if (cleanIds.has(id)) throw deliveryError(`清洁版未接受本次修订 w:id=${id}，副本拒绝发布`, 409, 'roundtrip_failed')
+      }
+      for (const id of originalIds) {
+        if (ours.includes(id)) continue
+        if (!cleanIds.has(id)) throw deliveryError(`他人未决修订 w:id=${id} 被吞（清洁版不吞他人未决修订），副本拒绝发布`, 409, 'pending_revision_swallowed')
+      }
+    }
+    // ── 6) 意见书（worker opinion 命令；全部 skipped 仍入意见书） ──
+    let opinion = null
+    if (want('opinion')) {
+      if (signal?.aborted) throw cancelled()
+      const statusForOpinion = (row) => {
+        if (row.status === 'applied' || row.status === 'comment-only' || row.status === 'not-found') return row.status
+        if (row.status === 'located') return row.action === 'apply' ? 'skipped' : 'skipped' // 未选对应成集合：如实未落稿
+        return 'skipped'
+      }
+      opinion = await executeDocsReview({
+        operation: 'opinion', author: REVIEW_AUTHOR, header: collected.header,
+        items: resolved.map((row) => ({
+          clause: row.clause !== '' ? row.clause : row.find, before: row.find, after: row.replace,
+          status: statusForOpinion(row), reason: row.reason !== '' ? row.reason : row.detail, risk: row.risk,
+        })),
+      }, { signal })
+    }
+    // ── 7) 产物清单（三份产物同 sourceRevision；文件名固定，写入用 wx 不覆盖） ──
+    const products = []
+    if (redlineStripped) products.push({ kind: 'redline', filename: '红线批注版.docx', bytes: redlineStripped.bytes })
+    if (cleanStripped) products.push({ kind: 'clean', filename: '清洁版.docx', bytes: cleanStripped.bytes })
+    if (opinion) {
+      products.push({ kind: 'opinion', filename: '意见书.md', bytes: Buffer.from(opinion.content, 'utf8') })
+      products.push({ kind: 'opinion', filename: '意见书.docx', bytes: await buildOpinionDocx(opinion.content, `《${collected.document.title}》审查意见书`) })
+    }
+    if (!products.length) throw deliveryError('成套集合没有可产出的产物（红线版需先于清洁版勾选）', 400)
+    return {
+      products, stripped, ours,
+      sourceRevision: collected.document.revision,
+      document: collected.document,
+      items: resolved,
+      opinionCounts: opinion?.counts ?? null,
+    }
+  }
+
+  /** 成套导出（改法点名函数）：collectSource+管线一步直出（冻结内部走同一管线）。 */
+  const exportReviewSet = async (input = {}, { signal } = {}) => {
+    const collected = collectReviewSource(input)
+    return exportReviewProducts(collected, { signal })
   }
 
   // ── 对外服务 ──
@@ -659,6 +1123,255 @@ export function createDeliveriesService({ db, docs, exportDir, now = () => new D
           && (row.superseded_by != null || item.frozen_version_id !== row.approved_version_id),
         package_path: resolve(join(exportDir(), 'deliveries', item.filename)),
       }))
+    },
+
+    // ═════════════════════════════════════════════════════════════════════════
+    // P03-W52 对外服务面：collectSource / freezeForSubmission / verifyBody /
+    // buildFrozenPackage / exportReviewSet / listReviewDeliveries（actOnReport 语义
+    // 已由上方 actOnDelivery 五态机承担，此处不重复实现）。
+    // ═════════════════════════════════════════════════════════════════════════
+
+    /** 预检（collect）：逐项重对原文段落出三态侧卡（would-apply/would-comment/
+     * not-found/rejected）+ 批准哈希域摘要；不落任何文件。 */
+    async collectSource(input = {}) {
+      const collected = collectReviewSource(input)
+      const resolved = locateReviewTargets(
+        (await readDocxParagraphTexts(collected.bytes)).map((text) => String(text ?? '')), collected.items)
+      const items = resolved.map((row) => ({
+        id: row.id, clause: row.clause !== '' ? row.clause : row.find, find: row.find, replace: row.replace,
+        action: row.action, occurrence: row.ordinal || row.occurrence,
+        paraIndex: row.paraIndex >= 0 ? row.paraIndex : null,
+        range: row.start >= 0 ? [row.start, row.end] : null,
+        status: row.status === 'located' ? (row.action === 'apply' ? 'would-apply' : 'would-comment') : row.status,
+        reason: row.reason !== '' ? row.reason : row.detail,
+      }))
+      return {
+        ok: true, document: collected.document, sourceRevision: collected.document.revision,
+        sets: collected.sets, header: collected.header, sourceHash: sha256Json(reviewBasis(collected)),
+        items,
+        counts: {
+          total: items.length,
+          applicable: items.filter((row) => row.status.startsWith('would-')).length,
+          notFound: items.filter((row) => row.status === 'not-found').length,
+          rejected: items.filter((row) => row.status === 'rejected').length,
+        },
+      }
+    },
+
+    /**
+     * 冻结（A0381 freeze_body 顺序）：登记 draft 行 → 临时目录写全部产物 → rename
+     * 完成 → 登记 frozen。任一步失败/取消：行留 draft（写盘中断仍草稿无可批准正文）、
+     * 临时目录清理、无半件；先冻结成功才允许校验/批准/打包。
+     */
+    async freezeForSubmission(input = {}, { signal, actor = '' } = {}) {
+      if (signal?.aborted) throw deliveryError('冻结已取消（未写入任何内容）', 499, 'cancelled')
+      const collected = collectReviewSource(input)
+      const id = 'review-delivery-' + randomUUID()
+      const timestamp = now()
+      transact(db, () => {
+        db.prepare(
+          `INSERT INTO docx_deliveries(id, document_id, revision, items_json, status, created_at, updated_at)
+           VALUES (?,?,?,?,'draft',?,?)`,
+        ).run(id, collected.document.id, collected.document.revision,
+          JSON.stringify({
+            documentId: collected.document.id, documentTitle: collected.document.title,
+            sourceRevision: collected.document.revision, sets: collected.sets, header: collected.header,
+            items: collected.items, staleReason: null,
+          }), timestamp, timestamp)
+      })
+      const exported = await exportReviewProducts(collected, { signal })
+      const basis = reviewBasis(collected)
+      const sourceHash = sha256Json(basis)
+      const directory = join(deliveriesRoot(), 'review-sets',
+        `${collected.document.id}-r${collected.document.revision}-${randomUUID().slice(0, 8)}`)
+      const temporary = directory + '.writing'
+      try {
+        mkdirSync(temporary, { recursive: true })
+        const files = []
+        for (const product of exported.products) {
+          writeFileSync(join(temporary, product.filename), product.bytes, { flag: 'wx' })
+          files.push({ filename: product.filename, kind: product.kind, size: product.bytes.length, sha256: sha256Bytes(product.bytes) })
+        }
+        const itemRows = exported.items.map((row) => ({
+          id: row.id, clause: row.clause !== '' ? row.clause : row.find, find: row.find, replace: row.replace,
+          action: row.action, status: row.status, reason: row.reason !== '' ? row.reason : row.detail, risk: row.risk,
+          paraIndex: row.paraIndex >= 0 ? row.paraIndex : null, range: row.start >= 0 ? [row.start, row.end] : null,
+        }))
+        const manifest = {
+          renderer_version: REVIEW_RENDERER_VERSION, delivery_id: id,
+          document: collected.document, sourceRevision: exported.sourceRevision,
+          source_hash: sourceHash, files, stripped: exported.stripped, items: itemRows,
+          sets: collected.sets, header: collected.header,
+          frozen_by: actor, frozen_at: now(), legal_assessment: 'not_performed',
+          note: '红线/清洁为派生副本；接受建议与 Word 接受修订分别记录，不表示对方同意或合同已签',
+        }
+        writeFileSync(join(temporary, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n', { flag: 'wx' })
+        if (signal?.aborted) throw deliveryError('冻结已取消（未写入任何内容）', 499, 'cancelled')
+        renameSync(temporary, directory)
+        transact(db, () => {
+          const state = {
+            documentId: collected.document.id, documentTitle: collected.document.title,
+            sourceRevision: exported.sourceRevision, sets: collected.sets, header: collected.header,
+            basis, sourceHash, files, artifactDir: relativeToExportRoot(directory), stripped: exported.stripped,
+            items: itemRows, opinionCounts: exported.opinionCounts,
+          }
+          const changed = db.prepare(
+            `UPDATE docx_deliveries SET items_json=?, status='frozen', frozen_at=?, updated_at=? WHERE id=? AND status='draft'`,
+          ).run(JSON.stringify(state), now(), now(), id)
+          if (changed.changes !== 1) throw deliveryError('交付状态已变化，请刷新后重试', 409, 'revision_conflict')
+        })
+      } catch (error) {
+        try { rmSync(temporary, { recursive: true, force: true }) } catch { /* 清理幂等 */ }
+        throw error
+      }
+      return reviewPayload(getReviewRow(id))
+    },
+
+    /**
+     * 批准前逐文件字节校验（A0381 verify_body：sha256，原字节被换且长度相同也不通过）。
+     * action='verify'：校验+陈旧标注（不阻断）；action='approve'：陈旧具名拒绝后绑定
+     * 批准字节（approvedHashes 落 items_json——批准只认这批字节）。
+     */
+    async verifyBody(id, { action = 'verify', items, sets, header, actor = '' } = {}) {
+      if (!['verify', 'approve'].includes(action)) throw deliveryError(`不支持的校验动作: ${action}`, 400)
+      const row = getReviewRow(id)
+      const state = reviewStateOf(row)
+      const directory = resolveArtifactDir(state.artifactDir)
+      const verified = []
+      for (const file of state.files) {
+        const path = join(directory, file.filename)
+        if (!existsSync(path) || !statSync(path).isFile()) {
+          throw deliveryError(`冻结产物缺失：${file.filename}`, 409, 'byte_verify_failed')
+        }
+        const bytes = readFileSync(path)
+        if (bytes.length !== file.size || sha256Bytes(bytes) !== file.sha256) {
+          throw deliveryError(`冻结产物字节校验不通过（原字节被换，长度相同也不通过）：${file.filename}`, 409, 'byte_verify_failed')
+        }
+        verified.push({ filename: file.filename, kind: file.kind, size: file.size, sha256: file.sha256 })
+      }
+      const stale = reviewStaleReason(state, { items, sets, header })
+      // 校验通过即登记 verified_at（批准时再度核验并绑定）；同事务防与动作竞争。
+      transact(db, () => {
+        const changed = db.prepare(
+          `UPDATE docx_deliveries SET verified_at=?, updated_at=? WHERE id=? AND status IN ('frozen','approved')`,
+        ).run(now(), now(), id)
+        if (changed.changes !== 1) throw deliveryError('交付状态已变化，请刷新后重试', 409, 'revision_conflict')
+      })
+      if (action === 'approve') {
+        if (stale) throw deliveryError(`批准拒绝（${stale.field}具名陈旧）：${stale.reason}`, 409, stale.code)
+        transact(db, () => {
+          const changed = db.prepare(
+            `UPDATE docx_deliveries SET status='approved', verified_at=?, updated_at=? WHERE id=? AND status IN ('frozen','approved')`,
+          ).run(now(), now(), id)
+          if (changed.changes !== 1) throw deliveryError('交付状态已变化，请刷新后重试', 409, 'revision_conflict')
+          const fresh = getReviewRow(id)
+          const nextState = { ...JSON.parse(fresh.items_json), approvedAt: now(), approvedBy: actor, approvedHashes: verified, staleReason: null }
+          db.prepare('UPDATE docx_deliveries SET items_json=? WHERE id=?').run(JSON.stringify(nextState), id)
+        })
+        return reviewPayload(getReviewRow(id))
+      }
+      const payload = reviewPayload(getReviewRow(id), stale)
+      payload.files = verified
+      return payload
+    },
+
+    /**
+     * 冻结包（A0381：正式导出只拷冻结字节不重渲染）：先逐文件字节校验，再只从冻结
+     * 目录组包——verify 与 zip 之间替换 live 原件不污染已冻结包（本函数从不读 live
+     * 路径）；包内逐文件 bytes 复核通过才登记；同名包 'wx' 不覆盖（同名冲突不产半件）。
+     * mode='preview'：复核预览包（frozen 即可，finalized=false）；mode='final'：已批准。
+     */
+    async buildFrozenPackage(id, { mode = 'final', actor = '' } = {}) {
+      if (!['preview', 'final'].includes(mode)) throw deliveryError(`不支持的打包模式: ${mode}`, 400)
+      const row = getReviewRow(id)
+      const state = reviewStateOf(row)
+      if (mode === 'final' && row.status !== 'approved') {
+        throw deliveryError('只有已批准的成套交付可以出正式包（先校验并批准）', 409, 'not_approved')
+      }
+      const directory = resolveArtifactDir(state.artifactDir)
+      const entries = []
+      for (const file of state.files) {
+        const bytes = readFileSync(join(directory, file.filename))
+        if (bytes.length !== file.size || sha256Bytes(bytes) !== file.sha256) {
+          throw deliveryError(`冻结产物字节校验不通过：${file.filename}`, 409, 'byte_verify_failed')
+        }
+        entries.push({ name: file.filename, bytes })
+      }
+      // 批准后材料如实标注（不阻断：正式包仍是批准时冻结字节——只拷冻结不重渲染）。
+      let liveStale = null
+      try {
+        const opened = docx.open({ documentId: state.documentId, revision: state.sourceRevision })
+        if (sha256Bytes(Buffer.from(opened.contentBase64, 'base64')) !== state.basis.content_sha) {
+          liveStale = `批准后材料《${state.documentTitle}》r${state.sourceRevision} 原件字节已变化；本包仍为批准时冻结字节`
+        }
+      } catch (error) {
+        liveStale = `批准后材料原件读取失败：${error instanceof Error ? error.message : String(error)}`
+      }
+      const stem = `${safePart(state.documentTitle || state.documentId)}-成套审查-${mode === 'final' ? '正式' : '复核预览'}-${now().replace(/[-:T]/g, '').slice(0, 14)}-${randomUUID().slice(0, 8)}`
+      const manifest = {
+        renderer_version: REVIEW_RENDERER_VERSION, finalized: mode === 'final', delivery_id: id,
+        document: { id: state.documentId, title: state.documentTitle }, sourceRevision: state.sourceRevision,
+        source_hash: state.sourceHash,
+        files: state.files.map((file) => ({ filename: file.filename, kind: file.kind, size: file.size, sha256: file.sha256 })),
+        stripped: state.stripped, live_stale: liveStale, legal_assessment: 'not_performed',
+        exported_by: actor, exported_at: now(),
+      }
+      const zip = new JSZip()
+      for (const entry of entries) zip.file(entry.name, entry.bytes)
+      zip.file('清单.json', JSON.stringify(manifest, null, 2))
+      const packageBytes = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' })
+      const target = join(deliveriesRoot(), stem + '.zip')
+      try {
+        writeFileSync(target, packageBytes, { flag: 'wx' })
+      } catch (error) {
+        if (error?.code === 'EEXIST') throw deliveryError('同名交付包已存在，不覆盖（请重试生成新包）', 409, 'same_name_conflict')
+        throw error
+      }
+      // 组包复核：包内逐文件 bytes 与冻结记录相同，复核失败删半件。
+      try {
+        const reread = await JSZip.loadAsync(packageBytes)
+        for (const file of state.files) {
+          const entryBytes = await reread.file(file.filename).async('nodebuffer')
+          if (!entryBytes || sha256Bytes(entryBytes) !== file.sha256) {
+            throw deliveryError(`打包复核不通过：${file.filename}`, 409, 'package_verify_failed')
+          }
+        }
+      } catch (error) {
+        try { unlinkSync(target) } catch { /* 清理幂等 */ }
+        throw error
+      }
+      return {
+        ok: true, filename: stem + '.zip', path: target, sha256: sha256Bytes(packageBytes),
+        bytes: packageBytes.length, finalized: mode === 'final', deliveryId: id,
+        sourceRevision: state.sourceRevision, files: state.files,
+        stale: liveStale, manifest,
+      }
+    },
+
+    exportReviewSet,
+
+    /** 成套审查交付清单（draft/frozen/approved；材料字节级陈旧如实标注，读取失败不炸列表）。 */
+    listReviewDeliveries({ documentId } = {}) {
+      const rows = documentId !== undefined && String(documentId) !== ''
+        ? db.prepare('SELECT * FROM docx_deliveries WHERE document_id = ? ORDER BY created_at DESC, rowid').all(String(documentId))
+        : db.prepare('SELECT * FROM docx_deliveries ORDER BY created_at DESC, rowid').all()
+      return rows.map((row) => {
+        const payload = reviewPayload(row)
+        if (row.status !== 'draft') {
+          try {
+            const state = reviewStateOf(row)
+            const opened = docx.open({ documentId: state.documentId, revision: state.sourceRevision })
+            if (sha256Bytes(Buffer.from(opened.contentBase64, 'base64')) !== state.basis.content_sha) {
+              payload.stale = true
+              payload.staleReason = `材料《${state.documentTitle}》r${state.sourceRevision} 原件字节已变化`
+            }
+          } catch (error) {
+            payload.stale = true
+            payload.sourceError = error instanceof Error ? error.message : String(error)
+          }
+        }
+        return payload
+      })
     },
   }
 }

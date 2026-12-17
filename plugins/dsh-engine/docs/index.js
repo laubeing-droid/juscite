@@ -5024,13 +5024,78 @@ export function apply(ctx, config) {
 
   apiRoute('/review/comments', ['POST'], async (request) => json(await docs.docxComments(await request.json(), { signal: request.signal })))
   apiRoute('/review/compare', ['POST'], async (request) => json(await docs.contractCompare(await request.json(), { signal: request.signal })))
+  // P03-W52（C028）：调用前逐行重新对原段核对——跨段/含换行的修订逐项具名拒绝不吞
+  //（排除后不再进入 buildTrackedDocx）；重叠/旧定位仍由 buildTrackedDocx 整体拒绝
+  //（400 具名，无文件产出）。未落稿项绝不写已改（applied_ids 只含实际落痕行）；
+  // 全部行被拒=首版不导出且明示。同一 filename 重复导出 'wx' 具名冲突不覆原件。
   apiRoute('/review/revisions', ['POST'], async (request) => {
-    const input=await request.json(),payload=buildTrackedDocx(input),filename=safeExportName(input.filename,'合同所选修订','docx')
+    const input=await request.json()
+    const text=typeof input.text==='string'?input.text:''
+    const edits=Array.isArray(input.edits)?input.edits:[]
+    const items=[],kept=[]
+    for(const edit of edits){
+      const item={id:edit&&edit.id!==undefined?edit.id:String(items.length),status:'applied',reason:'',paragraph:null}
+      const start=edit&&edit.start,end=edit&&edit.end
+      if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)){
+        item.status='rejected';item.reason='修订定位缺失（start/end 须为整数）'
+      }else{
+        let paragraph=0,crossing=false
+        for(let at=text.indexOf('\n');at>=0;at=text.indexOf('\n',at+1)){
+          if(at<start){paragraph+=1;continue}
+          if(end>at)crossing=true
+          break
+        }
+        item.paragraph=paragraph
+        if(crossing||/[\r\n]/.test(String(edit.before??''))||/[\r\n]/.test(String(edit.after??''))){
+          item.status='rejected';item.reason=`修订跨段（第 ${paragraph+1} 段）：一条修订须位于同一原文段落，请按段拆分`
+        }
+      }
+      items.push(item)
+      if(item.status==='applied')kept.push(edit)
+    }
+    if(!kept.length){
+      const empty=docsErrorNamed('所选修订无一可落痕（缺条款/跨段/定位缺失）：首版不导出且明示',400,'review_export_empty')
+      empty.reasonCode='review_export_empty'// 400 闭集归一后经 reason_code 透传（apiRoute 样板）
+      throw empty
+    }
+    const payload=buildTrackedDocx({...input,edits:kept}),filename=safeExportName(input.filename,'合同所选修订','docx')
     if(request.signal.aborted)throw docsError('导出已取消',400)
     mkdirSync(docs.exportRoot(),{recursive:true})
     const path=join(docs.exportRoot(),filename)
-    writeFileSync(path,payload,{flag:'wx'})
-    return json({ok:true,path,filename,bytes:payload.length,base64:payload.toString('base64'),applied_ids:input.edits.map(edit=>edit.id)})
+    try{
+      writeFileSync(path,payload,{flag:'wx'})
+    }catch(error){
+      if(error&&error.code==='EEXIST')throw docsErrorNamed(`同名导出文件已存在：${filename}（不覆盖已出副本，请换名或删除旧件）`,409,'same_name_conflict')
+      throw error
+    }
+    return json({ok:true,path,filename,bytes:payload.length,base64:payload.toString('base64'),applied_ids:kept.map(edit=>edit.id),items})
+  })
+  // ===== P03-W52：成套审查导出与交付冻结（A0381 冻结交付与 A0067/A0116 成套导出）。
+  // collect=逐项预检不落盘；freeze=导出+冻结（写盘中断留草稿）；verify=字节校验
+  // （action='approve' 即批准绑定）；package=只拷冻结字节（preview/final 二态）；
+  // list=清单（材料陈旧如实标注）。actOnReport 语义由 /deliveries/act（P02-W08
+  // 五态机）承担，此处不重复。
+  apiRoute('/deliveries/review/collect', ['POST'], async (request) => json(await deliveries.collectSource((await request.json()) ?? {})))
+  apiRoute('/deliveries/review/freeze', ['POST'], async (request) => {
+    const body=(await request.json())??{}
+    const delivery=await deliveries.freezeForSubmission(body,{signal:request.signal,actor:str(body.actor)})
+    return json({ok:true,delivery})
+  })
+  apiRoute('/deliveries/review/verify', ['POST'], async (request) => {
+    const body=(await request.json())??{}
+    const delivery=await deliveries.verifyBody(str(body.id),{
+      action:str(body.action)||'verify',items:body.items,sets:body.sets,header:body.header,actor:str(body.actor),
+    })
+    return json({ok:true,delivery})
+  })
+  apiRoute('/deliveries/review/package', ['POST'], async (request) => {
+    const body=(await request.json())??{}
+    const packageInfo=await deliveries.buildFrozenPackage(str(body.id),{mode:str(body.mode)||'final',actor:str(body.actor)})
+    return json({ok:true,...packageInfo,contentBase64:readFileSync(packageInfo.path).toString('base64')})
+  })
+  apiRoute('/deliveries/review/list', ['GET', 'HEAD'], (request) => {
+    const documentId=new URL(request.url).searchParams.get('documentId')??''
+    return json({ok:true,deliveries:deliveries.listReviewDeliveries({documentId})})
   })
   apiRoute('/review/judgment', ['POST'], async (request) => json(extractJudgment(await request.json())))
   apiRoute('/review/evidence', ['POST'], async (request) => {
@@ -5738,7 +5803,9 @@ export function apply(ctx, config) {
    *                桥脚本在 packaging/assets-src/skills/viz-chronicle-master/scripts，
    *                已由 PREP-02 整目录搬入、P07-W03 完成 A0795 投影薄改，本包不再复制）
    * ==================================================================== */
-  const deliveries = createDeliveriesService({ db, docs, exportDir: () => docs.exportRoot() })
+  // P03-W52：成套审查导出与交付冻结（docx_deliveries）注入 docx 服务——读取固定
+  // revision 原件字节与现 docx_edit 引擎链（applyDocxEdits）共用同一原件坐标。
+  const deliveries = createDeliveriesService({ db, docs, docx: docxService, exportDir: () => docs.exportRoot() })
   // 签发人：单人本地模式明确自确认（不冒称双人复核）；团队模式走稳定 principal
   // 面，取不到具名拒绝——不用请求体任意身份补审核人。
   const resolveDeliveryActor = async () => {

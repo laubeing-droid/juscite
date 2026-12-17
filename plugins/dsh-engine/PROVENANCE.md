@@ -4488,3 +4488,54 @@ legal-sidecar 5990687 的 plugins/legal-sidecar/skills/research-chinese-law 依 
 - `shell-source/src/renderer/src/components/settings-section-mcp.tsx`（modify，共享 serial P12-W23→P11-W52）：presets 并入同一常量模块三卡；needsTokenIds→未配 Key 显示「未配置凭据——启用后才会连接」（元典假 Key/坏网关走现保存/测试链真实报错）。
 - `shell-source/package.json`（modify，共享 serial P07-W10→P12-W23→P11-W52）：dependencies 追加 @tiptap/core|react|starter-kit|extension-link|extension-mention|extension-placeholder|pm（同 ^3.35.0 线）+ tiptap-markdown ^0.9.0（原 serializer 载体）；devDependencies 追加 jsdom ^31.1.0（组件测试环境，仓库既有口径节点环境之上按文件级 `@vitest-environment jsdom` 启用）。
 - 测试：`RichMessageComposer.test.ts`（new，jsdom 真 Editor：Markdown 往返+stable ids、entity:// 编解码、IME 组合期不误提交+失败草稿保留+受控清空、候选两态与类目限定、FloatingComposer rich 面）、`product-mcp-catalog.test.ts`（new：三卡默认停用零网络/manifest 元数据照抄/Bearer 归一/QCC 去重/Hermes/2026 快照/面板静态渲染）；探针 `probes/absorb-P12.suite.mjs` 末尾追加 P12-W23 段（真跑 shell vitest 五文件 61 用例 + 真跑 electron-vite build 断言产物 React 单副本 + 源面断言）。
+
+## P03-W52 成套审查导出与交付冻结（corrected docx 服务端导出、redline 批注版、冻结批准字节校验）（A0067 主项＋A0116/A0381/C028 并入差异；2026-12-17；来源=case-ref case-board（PolyForm-Noncommercial-1.0.0）+ vendor-registry law-review-local（MIT）+ ms-word-addin（Apache-2.0）三家综合优化成一套，copied=false 零逐字节复制）
+
+来源仓库与许可（业主 2026-12-08 取材方式：三家综合优化成一套，不逐家堆砌）：
+
+| 来源 | 许可 | 取什么 |
+|---|---|---|
+| case-board（2-观察/case-ref/20261206_克隆） | PolyForm-Noncommercial-1.0.0（字段/顺序边界对拍，copied=false） | redline.rs comment_text/build_comments_xml、report.rs build_opinion_md、analyze.rs ReviewRisk 字段清单 |
+| law-review-local（vendor-registry，2-观察/vendor-registry/20261206_克隆） | MIT（顺序语义转写，copied=false） | report_delivery.py collect_source/freeze_body/verify_body/_register_delivery 原顺序 |
+| ms-word-addin（docs/upstream/ms-word-addin 已在档） | Apache-2.0（导出/作者 stamp 语义参照，copied=false） | contract-review.ts/export.ts 选中项导出与归因如实语义（写痕走现 mike 引擎，不接远端重建） |
+
+### 逐文件改动（共享文件表串行位次；只动点名函数/段落）
+
+**`docs/deliveries.js`（追加 P03-W52 服务面；P02-W08 既有状态机零改动）**
+- 表 docx_deliveries（施工单固定 9 列 schema；扩展状态全在 items_json，不扩列）。
+- collectSource：collectReviewSource 从现 docs 读所选材料固定 revision（docx.open 引用不复制正文，不在正文旁建报告正文库）；CAS：请求 revision≠当前 revision 具名 409 revision_conflict（保存 CAS 冲突不覆新稿）；locateReviewTargets 逐项重对原文段落（引擎同款 accepted view readDocxParagraphTexts）：0 处命中→not-found（缺条款无锚）、多处命中未指明 occurrence→具名拒绝（中文重复不取第一处）、occurrence 越界→具名拒绝、两所选同段交叠→整体拒绝 409 review_items_overlap。
+- exportReviewSet（冻结与直连共用管线）：①红线=现 docx_edit 引擎链 applyDocxEdits（author 固定 juscite；errors 逐项具名不吞；未落稿项绝不写已改）；②仅批注=既有 review-worker write_comments（保留既有批注/署名，重复 already_applied 不重写）；③清洁=resolveTrackedChange 只接受本次 w:id（不吞他人未决修订）；④内部部件剥离（P03-W09 剥离规则的交付侧执行）：审查快照/谈判底线/治理台账 customXml（juscite+Vaquill 双族）payload 置空桩——part 与关系保留不产生悬空引用，剥离清单进 manifest；⑤回读修订与原包部件后方发布（assertPartsCarried 部件名集校验 + 本次 w:id 在红线/不在清洁 + 他人未决修订在两份产物都在）；⑥意见书=review-worker 'opinion' 命令（build_opinion_md 字段：抬头元信息→综合意见→风险概览→逐项详见（原条款/建议措辞/风险后果与依据/处理方式）→未落痕事项→声明；全部 skipped 仍入意见书；署名 juscite 与批注一致；Python 按 code point 处理中文，JS 侧只在 UTF-16 域内切文本不劈代理对、非 BMP 全程断言）；意见书 .docx 由本文件最小原生 OOXML 三部件写出。三份产物同 sourceRevision。
+- freezeForSubmission（A0381 freeze_body 原顺序）：登记 draft 行→临时目录写全部产物→rename 完成→登记 frozen；任一步失败/取消：行留 draft（写盘中断仍草稿无可批准正文）、.writing 清理、无半件。
+- verifyBody：逐文件字节校验（size+sha256——原字节被换且长度相同也不通过 byte_verify_failed）；action='approve' 时 stale 具名拒绝（reviewStaleReason：材料=live 原件字节哈希（同长换字也变 stale_material）、所选条目/成套集合/抬头模板=与冻结基比对具名 stale_items/stale_sets/stale_template；无关未选文书/chat 不进哈希域不失效）；批准绑定 approvedHashes 落 items_json。
+- buildFrozenPackage：先逐文件字节校验，再只从冻结目录组包（verify→zip 之间替换 live 原件不污染已冻结包——本函数从不读 live 路径）；包内逐文件 bytes 复核失败删半件；mode='preview'=复核预览（frozen 即可、finalized=false）；mode='final' 需 approved（正式导出只拷冻结字节不重渲染；批准后材料变化如实标注 live_stale 不阻断）；同名 'wx' EEXIST 具名 409 same_name_conflict。
+- listReviewDeliveries：清单+材料字节级 stale 如实标注（读取失败标 stale+sourceError 不炸列表）。
+- actOnReport 语义由既有 actOnDelivery 五态机承担（功能相同直接复用，不重复实现）。
+
+**`docs/review-worker.py`（main 追加 'opinion' 命令 + write_comments 逐项字段增补）**
+- 'opinion'：输入 {items:[{clause,before,after,status,reason,risk}]}（status∈applied/comment-only/not-found/skipped 闭集），按 build_opinion_md 字段顺序组装 Markdown 意见书；全部 skipped 仍入意见书；署名 author（默认 juscite）与批注一致；Python 字符串按 code point 处理中文（JS 端 UTF-16 域内切片，映射处只传整段文本不传 offset，代理对不劈）；--selfcheck commands 增列 opinion（P03-W09 段断言为子串匹配不受影响）。
+- write_comments 的 applied/skipped 行增补 segment/range/before 字段（additive，既有 index/id/anchor 字段不动）——tools.js items 逐项清单的数据源。
+
+**`docs/index.js`（/review/revisions 路由体逐项核对 + deliveries 注入 docx + 5 条新路由）**
+- createDeliveriesService 注入 docx: docxService（读取固定 revision 原件与 docx_edit 引擎链同一坐标空间）。
+- /review/revisions：调用前逐行重对原段（\n 边界计算段落归属）：跨段/含换行修订逐项具名拒绝不吞（排除后不进 buildTrackedDocx）；重叠/旧定位仍由 buildTrackedDocx 整体拒绝（400 具名，无文件产出）；全被拒→400 review_export_empty（首版不导出且明示）；applied_ids 只含实际落痕行（未落稿项绝不写已改）；同名重复导出 'wx' 具名 409 same_name_conflict（不覆已出副本）。
+- 新 5 条路由 /deliveries/review/collect|freeze|verify|package|list（A0381 冻结交付与 A0067/A0116 成套导出；actOnReport 语义由 /deliveries/act 五态机承担）。
+
+**`docs/tools.js`（executeDocsReview 结果 JSON 增 items）**
+- operation=write 的 payload 增 items 数组（每行 {id,segment,range,before,after,status:'applied'|'skipped',reason}）——照现工具返回 JSON 形状追加字段不改协议；整批失败仍走既有具名抛错（unsupported/无输出不当成功照现 fail 样板）。既有 /review/comments、/review/compare 两处 request.signal 透传保留不动。
+
+**`docs/client/docs-client.js`（追加 deliveryPane + DocsPage 挂载 + 导出名；既有面板零改动）**
+- deliveryPane：选 revision 与成套集合（红线/清洁/意见书）→逐项 applied/comment-only/not-found/skipped 侧卡→「冻结并校验」→冻结后显示 stale/可批准状态→「打包下载」（复核预览/正式二态）；冻结前改任一输入即时显示 stale 徽标（collect 的 sourceHash 与冻结行不一致即标）。
+
+**`docs/package.json`**：files 已含 deliveries.js（P02-W08 在册；本包核对零改动）。
+
+**`probes/absorb-P03.suite.mjs`**：末尾追加 P03-W52 段（只追加不改他段）：四处候选三态预检（would-apply/would-comment/not-found + occurrence=2 定位第二处）/CAS 409/同段交叠整体拒绝+失败冻结无半件/冻结四件产物同 sourceRevision+剥离记名/红线回读（juscite 署名、既有作者修订批注保留、𝕏 非 BMP 完整、表格样式保留、内部底线剥离空桩、尾款不写成 24 个月质保金）/清洁版不吞他人未决修订/意见书（skipped 全入、署名一致、不标完全缺失、docx 可解析）/冻结文件同长换字 byte_verify_failed/改条目与改模板具名 stale/改材料 stale_material 具名拒绝→改回批准/无关文书不失效/verify→zip 之间替换 live 不污染+复核预览与正式包逐文件 bytes 相同//review/revisions 跨段逐项拒绝+全拒 400+同名 409 不改原件/批注 items 逐项（applied+already_applied）/signal 取消具名。
+
+### 许可义务
+- 三家来源本包均 copied=false（字段/顺序/语义对拍与转写，无逐字节复制件），无新增 LICENSE/NOTICE 复制义务；case-board PolyForm-Noncommercial-1.0.0 仅限非商业使用（用于经营性产品须另获授权），实现未逐字节复制其 Rust writer（其 comment_id0/rev1000 起点与全文 find 首处缺陷不照搬：批注 id 沿 review-worker 既有链，中文重复由 occurrence 明确定位不取第一处）。
+- `packaging/THIRD-PARTY-NOTICES.md` 生成物不手改；assets 树零新增（无 gen-assets-manifest 义务）。
+
+### 已知残项（如实，不静默）
+- Word 真机打开/修复检查：NOT_RUN（合成探针到 OOXML 结构级回读；真实 Word 打开逐条接受/拒绝由成品验证环节执行）。
+- 法律正确性：UNKNOWN（尾款「验收+发票后 10 个工作日」、不写 24 个月质保金、不标完全缺失等文字路由已按文献断言验证；不构成法律效果判定）。
+- 接受建议与 Word 接受修订分别记录：红线版写入原生 tracked 修订（docx_changes 留痕）；「律师在 Word 内接受」发生在交付副本打开后，不在本包越权绑定。
+- P02-W08 freezeDeliveryBody（集合交付签发流的冻结落盘）保持其「原始字节+清单」实现不动（共享文件不覆盖他包函数）；本包冻结本体=同文件内新增的 freezeForSubmission（成套审查导出流），两流并存不混用。

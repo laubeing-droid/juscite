@@ -1250,6 +1250,21 @@ export async function executeDocsReview(input, { signal, controlRoot } = {}) {
       }
       payload.path = output
     }
+    // P03-W52（C028/WP3.2）：批注写入结果补 items 逐项清单（id/segment/range/before/
+    // after/status/reason；照现工具返回 JSON 形状追加字段，不改协议）——逐项成功/
+    // 跳过与定位段落一一对应；整批失败仍走上方具名抛错（unsupported/无输出不当成功）。
+    if (Array.isArray(payload.applied) || Array.isArray(payload.skipped)) {
+      const plan = Array.isArray(input.comments) ? input.comments : []
+      payload.items = plan.map((row, index) => {
+        const appliedRow = (payload.applied ?? []).find((item) => item.index === index)
+        const skippedRow = (payload.skipped ?? []).find((item) => item.index === index)
+        const search = typeof row?.search === 'string' ? row.search : (typeof row?.target_text === 'string' ? row.target_text : '')
+        const source = appliedRow ?? skippedRow ?? {}
+        const base = { id: source.id ?? String(index), segment: source.segment ?? '', range: source.range ?? null, before: search, after: '' }
+        if (appliedRow) return { ...base, status: 'applied', reason: '' }
+        return { ...base, status: 'skipped', reason: skippedRow?.reason || 'no_result' }
+      })
+    }
     return payload
   } finally {
     rmSync(directory, { recursive: true, force: true })

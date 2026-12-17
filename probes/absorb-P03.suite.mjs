@@ -4761,3 +4761,335 @@ section('P03-W06', '文档内 AI 会话与智能动作（每文书持久侧栏�
     await rig.close();
   }
 });
+
+
+section('P03-W52', '成套审查导出与交付冻结（corrected docx 服务端导出、redline 批注版、冻结批准字节校验）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { createRequire } = await import('node:module');
+  const { readFileSync, writeFileSync, readdirSync, existsSync } = await import('node:fs');
+  const { join, dirname, resolve } = await import('node:path');
+  const { pathToFileURL, fileURLToPath } = await import('node:url');
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const shellRequire = createRequire(join(repo, 'shell-source/package.json'));
+  const JSZip = shellRequire('jszip');
+  const { createHash } = await import('node:crypto');
+  const sha = bytes => createHash('sha256').update(bytes).digest('hex');
+  const step = label => console.log('P03W52::' + label);
+
+  const rig = await absorbRig({ prefix: 'abs-p03-w52-', plugins: ['docs'], domain: 'docs', toolOwner: 'juscite.bridge.juscite-docs' });
+  // 批注/意见书 worker 走受管 Office Python：探针自设技能根（P09 组同款先例；
+  // bundled python 位于 packaging/assets-src/office-runtime/python）。
+  const savedSkillRoots = process.env.JUSCITE_SKILL_ROOTS;
+  process.env.JUSCITE_SKILL_ROOTS = join(repo, 'packaging', 'assets-src', 'skills');
+  try {
+    // ── 合成合同 DOCX：表格/样式/既有批注（对方律师）/既有其他作者修订/内部谈判部件/
+    //    四处候选（一项可改、一项仅批注、一项找不到、一项重复中文第二处）；
+    //    尾款条款（验收+发票后 10 个工作日语义）、27 英寸/邮件通知/保修顺延在场；
+    //    非 BMP 字符 𝕏（U+1D54F）检验代理对全程不劈。 ──
+    const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+    const W14 = 'http://schemas.microsoft.com/office/word/2010/wordml';
+    const NEGOTIATION_NS = 'https://juscite.app/negotiation/1';
+    const existingDel = (id, text) => `<w:del w:id="${id}" w:author="对方律师" w:date="2026-12-08T00:00:00Z"><w:r><w:delText xml:space="preserve">${text}</w:delText></w:r></w:del>`;
+    const existingIns = (id, text) => `<w:ins w:id="${id}" w:author="对方律师" w:date="2026-12-08T00:00:00Z"><w:r><w:t xml:space="preserve">${text}</w:t></w:r></w:ins>`;
+    const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="${W}" xmlns:w14="${W14}"><w:body>`
+      + `<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>采购合同</w:t></w:r></w:p>`
+      + `<w:p><w:r><w:t xml:space="preserve">验收合格后十日内支付全部尾款。序列号𝕏1：JC-2026-A。</w:t></w:r></w:p>`
+      + `<w:p><w:r><w:t xml:space="preserve">资料保管其一：乙方应当妥善保管甲方提供的全部资料。</w:t></w:r></w:p>`
+      + `<w:p><w:r><w:t xml:space="preserve">资料保管其二：乙方应当妥善保管甲方提供的全部资料。</w:t></w:r></w:p>`
+      + `<w:p><w:r><w:t>质保期为验收合格后十二个月。</w:t></w:r></w:p>`
+      + `<w:p><w:r><w:t>卖方应提供 27 英寸显示器一台，重要事项以电子邮件通知双方联系人，保修顺延情形按附件三执行。</w:t></w:r></w:p>`
+      + `<w:p><w:r><w:t>保密条款：</w:t></w:r>${existingDel(900, '原保密条款')}${existingIns(901, '新保密条款')}</w:p>`
+      + `<w:p><w:commentRangeStart w:id="10"/><w:r><w:t>本合同适用中华人民共和国法律。</w:t></w:r><w:commentRangeEnd w:id="10"/><w:r><w:commentReference w:id="10"/></w:r></w:p>`
+      + `<w:tbl><w:tr><w:tc><w:p><w:r><w:t>标的额：壹佰万元整。</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`
+      + `<w:sectPr/></w:body></w:document>`;
+    const commentsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:comments xmlns:w="${W}" xmlns:w14="${W14}"><w:comment w:id="10" w:author="对方律师" w:date="2026-12-08T00:00:00Z" w:initials="对方"><w:p><w:r><w:t>管辖约定需核实</w:t></w:r></w:p></w:comment></w:comments>`;
+    const buildSourceBytes = async () => {
+      const zip = new JSZip();
+      zip.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/comments.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml"/><Override PartName="/customXml/item1.xml" ContentType="application/xml"/></Types>');
+      zip.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+      zip.file('word/_rels/document.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdS1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rIdC1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="comments.xml"/><Relationship Id="rIdN1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXmlProps" Target="../customXml/item1.xml"/></Relationships>');
+      zip.file('word/document.xml', documentXml);
+      zip.file('word/styles.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="${W}"><w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:pPr><w:outlineLvl w:val="0"/></w:pPr></w:style></w:styles>`);
+      zip.file('word/comments.xml', commentsXml);
+      zip.file('customXml/item1.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><data xmlns="${NEGOTIATION_NS}"><row><clause>总价条款</clause><position>conceded</position><floor>内部底线：总价可下浮8%</floor></row></data>`);
+      return zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+    };
+    const sourceBytes = await buildSourceBytes();
+    step('1 导入合成件');
+    const imported = await rig.api('/docx/import', { filename: 'P03W52合成采购合同.docx', contentBase64: sourceBytes.toString('base64') });
+    assert.equal(imported.revision, 1, '合成件应为版本 1');
+    const docId = imported.document.id;
+    const docxDir = join(rig.root, 'docx');
+    const docxBlobs = readdirSync(docxDir).filter(name => name.endsWith('.docx'));
+    assert.equal(docxBlobs.length, 1, '导入后受管目录应只有本合成件（blob 锚定）');
+    const blobPath = join(docxDir, docxBlobs[0]);
+    const ITEMS = [
+      { id: 'A-tail-pay', find: '验收合格后十日内支付全部尾款。', replace: '验收合格且收到发票后十个工作日内支付全部尾款。', action: 'apply', reason: '付款节点缺发票凭据约束，付款起算点不明确', risk: 'high', clause: '尾款支付条款' },
+      { id: 'B-warranty', find: '质保期为验收合格后十二个月。', action: 'comment', reason: '质保顺延情形未列明，建议补充附件引用', risk: 'medium', clause: '质保条款' },
+      { id: 'C-notfound', find: '本合同自双方签章并经公证机关公证后生效。', replace: '本合同自双方签字盖章之日起生效。', action: 'apply', reason: '生效条款原文未见（缺条款无锚）', risk: 'high', clause: '生效条款' },
+      { id: 'D-dup-2nd', find: '乙方应当妥善保管甲方提供的全部资料。', replace: '乙方应当妥善保管甲方提供的全部资料，并承担保管期间灭失风险。', action: 'apply', occurrence: 2, reason: '重复条款第二处补保管责任', risk: 'low', clause: '资料保管（第二处）' },
+    ];
+    const selectionOf = () => ({ documentId: docId, items: ITEMS, sets: ['redline', 'clean', 'opinion'], header: { contract_type: '采购合同', stance: '买方', strictness: '常规' } });
+
+    // ── 预期 2：collect 逐项三态预检（重复中文不取第一处，occurrence=2 明确定位第二处）──
+    step('2 collect 逐项预检');
+    const collected = await rig.api('/deliveries/review/collect', selectionOf());
+    assert.equal(collected.ok, true, 'collect 应成功');
+    assert.equal(collected.sourceRevision, 1, '预检固定 revision=r1');
+    const byId = Object.fromEntries(collected.items.map(row => [row.id, row]));
+    assert.equal(byId['A-tail-pay'].status, 'would-apply', '尾款条款应可落稿');
+    assert.equal(byId['B-warranty'].status, 'would-comment', '质保条款应仅批注');
+    assert.equal(byId['C-notfound'].status, 'not-found', '缺失条款应报 not-found');
+    assert.ok(/缺条款|未找到/.test(byId['C-notfound'].reason), 'not-found 应具名说明（缺条款无锚）');
+    assert.equal(byId['D-dup-2nd'].status, 'would-apply', '重复条款第二处应可落稿');
+    assert.equal(byId['D-dup-2nd'].occurrence, 2, '重复条款应取明确定位的第二处（occurrence=2）');
+    assert.ok(byId['D-dup-2nd'].paraIndex >= 2, '第二处应定位在其真实段落（其一之后）');
+    assert.ok(Array.isArray(byId['D-dup-2nd'].range) && byId['D-dup-2nd'].range[1] > byId['D-dup-2nd'].range[0], '第二处应有非空区间');
+    assert.equal(typeof collected.sourceHash, 'string', 'collect 应给出来源摘要哈希');
+
+    // ── 预期 3：CAS——请求旧版/未来版具名拒绝（保存 CAS 冲突不覆新稿）──
+    step('3 CAS revision 冲突');
+    const casReject = await rig.request('/deliveries/review/collect', { ...selectionOf(), revision: 99 });
+    assert.equal(casReject.status, 409, '请求未来版应 409');
+    assert.equal(casReject.body.code, 'revision_conflict', 'CAS 冲突应具名 revision_conflict');
+
+    // ── 预期 4：重叠整体拒绝 + 冻结失败无半件 ──
+    step('4 重叠整体拒绝');
+    const overlapReject = await rig.request('/deliveries/review/freeze', { ...selectionOf(),
+      items: [{ find: '验收合格后十日内', replace: 'X', action: 'apply' }, { find: '十日内支付全部尾款', replace: 'Y', action: 'apply' }] });
+    assert.equal(overlapReject.status, 409, '同段交叠应整体拒绝 409');
+    assert.equal(overlapReject.body.code, 'review_items_overlap', '交叠应具名 review_items_overlap');
+    const afterOverlapList = await rig.api('/deliveries/review/list?documentId=' + encodeURIComponent(docId));
+    assert.equal(afterOverlapList.deliveries.filter(row => row.status === 'frozen').length, 0, '失败冻结不产冻结行');
+    const reviewSetsRoot = join(rig.root, 'exports', 'deliveries', 'review-sets');
+    const noHalfDirs = !existsSync(reviewSetsRoot) || readdirSync(reviewSetsRoot).every(name => !name.endsWith('.writing'));
+    assert.ok(noHalfDirs, '失败冻结不产半件（无 .writing 残留）');
+
+    // ── 预期 5：冻结（成套导出三份产物同 sourceRevision；剥离内部部件；逐项侧卡状态）──
+    step('5 冻结成套导出');
+    const frozen = await rig.api('/deliveries/review/freeze', selectionOf());
+    const deliveryId = frozen.delivery.id;
+    assert.equal(frozen.delivery.status, 'frozen', '冻结后状态应为 frozen');
+    assert.equal(frozen.delivery.sourceRevision, 1, '三份产物同 sourceRevision=r1');
+    const fileNames = frozen.delivery.files.map(row => row.filename);
+    assert.deepEqual([...fileNames].sort(), ['清洁版.docx', '红线批注版.docx', '意见书.docx', '意见书.md'].sort(), '冻结产物应为红线/清洁/意见书四件');
+    assert.equal(frozen.delivery.items.find(row => row.id === 'A-tail-pay').status, 'applied', '尾款条款应 applied');
+    assert.equal(frozen.delivery.items.find(row => row.id === 'B-warranty').status, 'comment-only', '质保条款应 comment-only');
+    assert.equal(frozen.delivery.items.find(row => row.id === 'C-notfound').status, 'not-found', '缺失条款应 not-found（未落稿项绝不写已改）');
+    assert.equal(frozen.delivery.items.find(row => row.id === 'D-dup-2nd').status, 'applied', '重复第二处应 applied');
+    assert.ok(frozen.delivery.stripped.includes('customXml/item1.xml'), '内部谈判部件应剥离并记名');
+    const artifactDir = join(rig.root, 'exports', frozen.delivery.artifactDir);
+    assert.ok(existsSync(join(artifactDir, 'manifest.json')), '冻结目录应有 manifest');
+    assert.ok(!readdirSync(join(rig.root, 'exports', 'deliveries', 'review-sets')).some(name => name.endsWith('.writing')), '冻结完成无 .writing 残留');
+
+    // ── 预期 6：红线版回读——仅所选落痕、署名全 juscite、既有署名/批注保留、𝕏 完整 ──
+    step('6 红线版回读');
+    const readFileOf = async filename => JSZip.loadAsync(readFileSync(join(artifactDir, filename)));
+    const redZip = await readFileOf('红线批注版.docx');
+    const redDoc = await redZip.file('word/document.xml').async('string');
+    assert.ok(redDoc.includes('w:author="juscite"'), '红线版应有 juscite 署名的新修订');
+    assert.ok(redDoc.includes('w:author="对方律师"'), '红线版应保留既有作者修订');
+    const redComments = await redZip.file('word/comments.xml').async('string');
+    assert.ok(redComments.includes('w:author="对方律师"') && redComments.includes('管辖约定需核实'), '既有批注应保留');
+    assert.ok(redComments.includes('w:author="juscite"'), '仅批注项应新增 juscite 批注');
+    assert.ok(redDoc.includes('𝕏'), '非 BMP 字符 𝕏 应完整保留（代理对不劈）');
+    const redText = redDoc.replace(/<w:delText[\s\S]*?<\/w:delText>/g, '').replace(/<[^>]+>/g, '');
+    assert.ok(redText.includes('验收合格且收到发票后十个工作日内支付全部尾款'), '尾款新表述应落痕');
+    assert.ok(!redText.includes('24 个月质保金'), '尾款不得写成 24 个月质保金');
+    assert.ok((redText.match(/乙方应当妥善保管甲方提供的全部资料。/g) || []).length >= 1, '第一处重复条款应保持原文');
+    assert.ok(redText.includes('并承担保管期间灭失风险'), '第二处新增保管责任应落痕');
+    const redCustom = await redZip.file('customXml/item1.xml').async('string');
+    assert.ok(!redCustom.includes('内部底线'), '红线版内部底线内容应剥离');
+    assert.ok(redCustom.includes(NEGOTIATION_NS), '剥离以空桩保留部件与关系（不产生悬空引用）');
+    assert.ok((await redZip.file('word/styles.xml').async('string')).includes('Heading1'), '样式部件应保留');
+    assert.ok((await redZip.file('word/document.xml').async('string')).includes('<w:tbl>'), '表格应保留');
+
+    // ── 预期 7：清洁版——接受所选、不吞他人未决修订、内部部件同样剥离 ──
+    step('7 清洁版回读');
+    const cleanZip = await readFileOf('清洁版.docx');
+    const cleanDoc = await cleanZip.file('word/document.xml').async('string');
+    assert.ok(!cleanDoc.includes('w:author="juscite"'), '清洁版不应残留 juscite 修订（本次所选已接受）');
+    assert.ok(cleanDoc.includes('w:author="对方律师"'), '清洁版不吞他人未决修订（对方律师修订仍在）');
+    assert.ok(cleanDoc.includes('新保密条款'), '他人插入修订内容应在清洁版保留');
+    const cleanText = cleanDoc.replace(/<w:delText[\s\S]*?<\/w:delText>/g, '').replace(/<[^>]+>/g, '');
+    assert.ok(cleanText.includes('验收合格且收到发票后十个工作日内支付全部尾款'), '清洁版应以接受后正文呈现所选修改');
+    const cleanCustom = await cleanZip.file('customXml/item1.xml').async('string');
+    assert.ok(!cleanCustom.includes('内部底线'), '清洁版内部底线内容应剥离');
+
+    // ── 预期 8：意见书——skipped/not-found 全入、署名一致、尾款/不标完全缺失 ──
+    step('8 意见书核对');
+    const opinionMd = readFileSync(join(artifactDir, '意见书.md'), 'utf8');
+    assert.ok(/审查署名:?(\*\*)?juscite/.test(opinionMd), '意见书应署名 juscite（与批注一致）');
+    assert.ok(/Juscite（juscite）/.test(opinionMd), '意见书声明应与批注署名一致');
+    assert.ok(opinionMd.includes('十个工作日'), '意见书应引用尾款新表述');
+    assert.ok(!opinionMd.includes('24 个月质保金'), '意见书不得把尾款写成 24 个月质保金');
+    assert.ok(!opinionMd.includes('完全缺失'), '已有 27 英寸/邮件通知/保修顺延条款不得标完全缺失');
+    assert.ok(opinionMd.includes('本合同自双方签章并经公证机关公证后生效'), '全部 not-found 项仍入意见书');
+    assert.ok(opinionMd.includes('缺条款无锚') || opinionMd.includes('未在 Word 中落痕'), 'not-found 处理方式应明示');
+    assert.ok(opinionMd.includes('以批注形式提示'), 'comment-only 处理方式应明示');
+    assert.ok(opinionMd.includes('验收合格且收到发票后十个工作日内支付全部尾款'), 'applied 项应有建议措辞');
+    const opinionZip = await readFileOf('意见书.docx');
+    const opinionDoc = await opinionZip.file('word/document.xml').async('string');
+    assert.ok(opinionDoc.includes('审查意见书') && opinionDoc.includes('juscite'), '意见书 docx 可解析且带署名');
+
+    // ── 预期 9：字节校验 + 具名 stale（冻结文件同长换字 → byte_verify_failed）──
+    step('9 冻结文件同长换字节核验');
+    const redlinePath = join(artifactDir, '红线批注版.docx');
+    const originalRedline = readFileSync(redlinePath);
+    const swapped = Buffer.from(originalRedline);
+    swapped[Math.floor(swapped.length / 2)] ^= 0xff; // 同长度换字节
+    writeFileSync(redlinePath, swapped);
+    const byteFail = await rig.request('/deliveries/review/verify', { id: deliveryId, action: 'verify' });
+    assert.equal(byteFail.status, 409, '同长换字应 409');
+    assert.equal(byteFail.body.code, 'byte_verify_failed', '字节核验应具名 byte_verify_failed');
+    const approveOnSwap = await rig.request('/deliveries/review/verify', { id: deliveryId, action: 'approve' });
+    assert.equal(approveOnSwap.status, 409, '被换字节不能批准');
+    writeFileSync(redlinePath, originalRedline); // 还原
+    const verifyOk = await rig.api('/deliveries/review/verify', { id: deliveryId, action: 'verify' });
+    assert.equal(verifyOk.delivery.stale, false, '还原后校验不陈旧');
+    assert.ok(verifyOk.delivery.verifiedAt, '校验时间应登记');
+
+    // ── 预期 10：改任一被选输入批准具名拒绝 stale；无关未选改变不失效 ──
+    step('10 改材料/改条目具名 stale；无关文书不失效');
+    const itemsStale = await rig.api('/deliveries/review/verify', { id: deliveryId, action: 'verify', items: [...ITEMS, { find: '额外一条', replace: 'Y', action: 'comment', reason: 'r' }] });
+    assert.equal(itemsStale.delivery.stale, true, '改所选条目应标 stale');
+    assert.ok(/条目/.test(itemsStale.delivery.staleReason), '条目变化应具名（所选条目）');
+    const headerStale = await rig.api('/deliveries/review/verify', { id: deliveryId, action: 'verify', header: { contract_type: '其他合同', stance: '买方', strictness: '常规' } });
+    assert.ok(/模板|抬头/.test(headerStale.delivery.staleReason), '改抬头/模板应具名 stale');
+    const unrelatedDoc = await rig.api('/docx/import', { filename: '无关另案文书.docx', contentBase64: sourceBytes.toString('base64') });
+    assert.ok(unrelatedDoc.document.id !== docId, '无关未选文书已入库');
+    const unrelatedOk = await rig.api('/deliveries/review/verify', { id: deliveryId, action: 'verify', items: ITEMS, sets: ['redline', 'clean', 'opinion'], header: { contract_type: '采购合同', stance: '买方', strictness: '常规' } });
+    assert.equal(unrelatedOk.delivery.stale, false, '无关未选文书变化不使交付失效');
+
+    // ── 预期 11：改材料（live 原件同长换字）批准具名拒绝 stale_material；改回后批准 ──
+    step('11 改材料批准具名拒绝；改回批准成功');
+    const originalBlob = readFileSync(blobPath); // 本合成件的受管 blob（导入时已锚定）
+    const swappedBlob = Buffer.from(originalBlob);
+    swappedBlob[Math.floor(swappedBlob.length / 2)] ^= 0xff;
+    writeFileSync(blobPath, swappedBlob);
+    const materialStale = await rig.request('/deliveries/review/verify', { id: deliveryId, action: 'approve', items: ITEMS });
+    assert.equal(materialStale.status, 409, '改材料后批准应 409');
+    assert.equal(materialStale.body.code, 'stale_material', '材料变化应具名 stale_material');
+    assert.ok(/材料|原件/.test(materialStale.body.error), '拒绝理由应具名指向材料原件');
+    writeFileSync(blobPath, originalBlob); // 改回
+    const approved = await rig.api('/deliveries/review/verify', { id: deliveryId, action: 'approve', actor: '探针律师', items: ITEMS, sets: ['redline', 'clean', 'opinion'], header: { contract_type: '采购合同', stance: '买方', strictness: '常规' } });
+    assert.equal(approved.delivery.status, 'approved', '改回后批准成功');
+    assert.ok((approved.delivery.approvedBy || '').length > 0, '批准应记录操作者');
+    const listAfterApprove = await rig.api('/deliveries/review/list?documentId=' + encodeURIComponent(docId));
+    const approvedRow = listAfterApprove.deliveries.find(row => row.id === deliveryId);
+    assert.equal(approvedRow.status, 'approved', '清单应显示 approved');
+    assert.equal(approvedRow.stale, false, '批准后未改材料不陈旧');
+
+    // ── 预期 12：verify→zip 之间替换 live 附件不污染已冻结包；复核预览与导出包逐文件 bytes 相同 ──
+    step('12 打包：只拷冻结字节；preview/final 逐文件一致');
+    writeFileSync(blobPath, swappedBlob); // verify 与 zip 之间替换 live 原件
+    const previewPack = await rig.api('/deliveries/review/package', { id: deliveryId, mode: 'preview' });
+    assert.equal(previewPack.finalized, false, '复核预览包 finalized=false');
+    assert.ok(previewPack.stale, '批准后改材料应在包如实标注（包仍为冻结字节）');
+    const previewZip = await JSZip.loadAsync(Buffer.from(previewPack.contentBase64, 'base64'));
+    for (const file of frozen.delivery.files) {
+      const entry = await previewZip.file(file.filename).async('nodebuffer');
+      assert.equal(sha(entry), file.sha256, `包内 ${file.filename} bytes 应与冻结记录一致（live 替换不污染）`);
+    }
+    const finalPack = await rig.api('/deliveries/review/package', { id: deliveryId, mode: 'final' });
+    assert.equal(finalPack.finalized, true, '正式包 finalized=true');
+    const finalZip = await JSZip.loadAsync(Buffer.from(finalPack.contentBase64, 'base64'));
+    for (const file of frozen.delivery.files) {
+      const previewEntry = await previewZip.file(file.filename).async('nodebuffer');
+      const finalEntry = await finalZip.file(file.filename).async('nodebuffer');
+      assert.ok(previewEntry.equals(finalEntry), `复核预览与导出包逐文件 bytes 相同：${file.filename}`);
+    }
+    assert.ok(finalPack.manifest.files.every(row => row.sha256.length === 64), '正式包 manifest 应逐文件带字节摘要');
+    assert.equal(finalPack.manifest.sourceRevision, 1, '包 manifest 应记同源 revision');
+    writeFileSync(blobPath, originalBlob); // 还原 live 原件
+
+    // ── 预期 13：/review/revisions 路由逐项核对——跨段逐项具名拒绝不吞；未落稿项绝不写已改 ──
+    step('13 /review/revisions 逐项核对与同名冲突');
+    const routeText = '首段约定付款期限为十日内。\n次段约定交付地点为买方仓库。\n三段约定保密义务两年。';
+    const eStart1 = routeText.indexOf('十日内');
+    const crossStart = routeText.indexOf('仓库。');
+    const crossBefore = routeText.slice(crossStart, crossStart + 6); // 含换行：真跨段
+    const routeRes = await rig.request('/review/revisions', {
+      text: routeText, author: 'juscite', filename: 'P03W52修订逐项核对.docx',
+      edits: [
+        { id: 'ok-1', start: eStart1, end: eStart1 + 3, before: '十日内', after: '十五日内' },
+        { id: 'cross-1', start: crossStart, end: crossStart + 6, before: crossBefore, after: '仓库。三段' },
+      ],
+    });
+    assert.equal(routeRes.status, 200, '跨段混导出应整单成功（逐项拒绝不吞）');
+    const routeItems = Object.fromEntries(routeRes.body.items.map(row => [row.id, row]));
+    assert.equal(routeItems['ok-1'].status, 'applied', '段内修订应 applied');
+    assert.equal(routeItems['cross-1'].status, 'rejected', '跨段修订应逐项具名拒绝');
+    assert.ok(/跨段/.test(routeItems['cross-1'].reason), '跨段拒绝应具名跨段原因');
+    assert.deepEqual(routeRes.body.applied_ids, ['ok-1'], '未落稿项绝不写已改（applied_ids 只含实际落痕）');
+    const firstExportBytes = readFileSync(routeRes.body.path);
+    const routeEmpty = await rig.request('/review/revisions', {
+      text: routeText, author: 'juscite', filename: 'P03W52全拒.docx',
+      edits: [{ id: 'x', start: crossStart, end: crossStart + 6, before: crossBefore, after: '仓库。三段' }],
+    });
+    assert.equal(routeEmpty.status, 400, '全部被拒应 400');
+    assert.equal(routeEmpty.body.reason_code || routeEmpty.body.code, 'review_export_empty', '全拒应具名 review_export_empty（400 闭集归一后经 reason_code 透传）');
+    assert.ok(/首版不导出/.test(routeEmpty.body.error), '缺条款/无可用修订应明示首版不导出');
+    const dupExport = await rig.request('/review/revisions', {
+      text: routeText, author: 'juscite', filename: 'P03W52修订逐项核对.docx',
+      edits: [{ id: 'ok-1', start: eStart1, end: eStart1 + 3, before: '十日内', after: '十五日内' }],
+    });
+    assert.equal(dupExport.status, 409, '同名重复导出应 409');
+    assert.equal(dupExport.body.code, 'same_name_conflict', '同名冲突应具名 same_name_conflict（不覆已出副本）');
+    assert.ok(readFileSync(routeRes.body.path).equals(firstExportBytes), '同名冲突不改已出原件');
+    const overlapRoute = await rig.request('/review/revisions', {
+      text: routeText, author: 'juscite', filename: 'P03W52重叠.docx',
+      edits: [
+        { id: 'a', start: eStart1, end: eStart1 + 3, before: '十日内', after: '十五日内' },
+        { id: 'b', start: eStart1 + 1, end: eStart1 + 3, before: '日内', after: '周内' },
+      ],
+    });
+    assert.equal(overlapRoute.status, 400, '重叠修订应整体拒绝 400');
+    assert.ok(/重叠|定位失效/.test(overlapRoute.body.error), '重叠应具名（整体拒绝不产半件）');
+
+    // ── 预期 14：executeDocsReview items 逐项结果（applied/skipped；segment/range/before）──
+    step('14 批注写入 items 逐项结果');
+    const stagedPath = blobPath; // 受管原件（上方已还原）；批注输出另名不覆盖原件
+    const commentsRes = await rig.request('/review/comments', {
+      operation: 'write', path: stagedPath, author: 'juscite', filename: 'P03W52批注副本.docx',
+      comments: [
+        { search: '质保期为验收合格后十二个月。', comment: '质保顺延情形未列明', severity: 'medium' },
+        { search: '质保期为验收合格后十二个月。', comment: '质保顺延情形未列明', severity: 'medium' },
+      ],
+    });
+    assert.equal(commentsRes.status, 200, '批注写入应成功');
+    assert.ok(Array.isArray(commentsRes.body.items) && commentsRes.body.items.length === 2, '结果应带 items 逐项清单');
+    assert.equal(commentsRes.body.items[0].status, 'applied', '第一项应 applied');
+    assert.ok(commentsRes.body.items[0].segment.includes('质保期'), 'applied 行应带定位段落 segment');
+    assert.ok(Array.isArray(commentsRes.body.items[0].range), 'applied 行应带 range');
+    assert.equal(commentsRes.body.items[0].before, '质保期为验收合格后十二个月。', 'applied 行应带 before 原文');
+    assert.equal(commentsRes.body.items[1].status, 'skipped', '重复同批注应 skipped');
+    assert.equal(commentsRes.body.items[1].reason, 'already_applied', 'skipped 原因应具名 already_applied');
+    assert.ok(existsSync(stagedPath), '原件保持不变（批注只出副本）');
+
+    // ── 预期 15：取消（signal 停止无半件）──
+    step('15 取消面');
+    const { executeDocsReview } = await import(pathToFileURL(join(repo, 'plugins/dsh-engine/docs/tools.js')).href);
+    const abort = new AbortController();
+    abort.abort();
+    await assert.rejects(
+      executeDocsReview({ operation: 'opinion', items: [{ clause: 'x', status: 'applied' }] }, { signal: abort.signal }),
+      /取消|cancel/i, '已中止的信号应具名取消（冻结/导出沿同一 executeDocsReview 链）');
+    const listAfterCancel = await rig.api('/deliveries/review/list?documentId=' + encodeURIComponent(docId));
+    const liveRows = listAfterCancel.deliveries.filter(row => row.status !== 'draft');
+    assert.equal(liveRows.length, 1, '取消不新增冻结/批准交付行（失败冻结留 draft 无可批准正文）');
+    assert.equal(liveRows[0].status, 'approved', '原批准交付保持不变');
+
+    // ── 预期 16：来源登记在位 ──
+    const prov = readFileSync(join(repo, 'plugins/dsh-engine/PROVENANCE.md'), 'utf8');
+    assert.ok(prov.includes('P03-W52'), 'PROVENANCE 应登记 P03-W52');
+    assert.ok(/PolyForm-Noncommercial|PolyForm NC/.test(prov), 'PROVENANCE 应记 case-board NC 许可边界');
+    // 法律正确性 UNKNOWN：本包只验交付机制与文字路由，不判定法律效果。
+    // Word 真机打开/修复检查 NOT_RUN（无真实 Word；由成品验证环节执行）。
+  } finally {
+    if (savedSkillRoots === undefined) delete process.env.JUSCITE_SKILL_ROOTS;
+    else process.env.JUSCITE_SKILL_ROOTS = savedSkillRoots;
+    await rig.close();
+  }
+});

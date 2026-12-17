@@ -319,7 +319,11 @@ def write_comments(parts, request):
         current = inspect_comments({**parts, name: xml_part(comments), "word/document.xml": xml_part(document)})
         duplicate = next((r for r in current["comments"] if r["author"] == author and r["text"] == message and r["anchor"] == anchor), None)
         if duplicate:
-            skipped.append({"index": position, "id": duplicate["id"], "reason": "already_applied"})
+            skipped.append({"index": position, "id": duplicate["id"], "reason": "already_applied",
+                            "segment": text_content(paragraph),
+                            "range": [at if scope == "text" else 0,
+                                      at + len(target) if scope == "text" else len(anchor)],
+                            "before": target})
             continue
         cid = str(next_id)
         next_id += 1
@@ -347,7 +351,8 @@ def write_comments(parts, request):
             paragraph_node.appendChild(run)
             comment.appendChild(paragraph_node)
         comments.documentElement.appendChild(comment)
-        applied.append({"index": position, "id": cid, "anchor": anchor})
+        applied.append({"index": position, "id": cid, "anchor": anchor,
+                        "segment": text_content(paragraph), "range": [start, end], "before": target})
     if text_content(document.documentElement) != initial_text:
         raise ValueError("批注处理改变正文，产物已拒绝")
     parts[name] = xml_part(comments)
@@ -383,6 +388,101 @@ def write_package(parts, source, raw_output):
         if os.path.exists(temporary):
             os.unlink(temporary)
     return str(output)
+
+
+# ==== P03-W52（A0116/WP3.2）：审查意见书命令 ======================================
+# case-ref report.rs build_opinion_md 字段顺序转写（抬头元信息→综合意见→风险概览→
+# 逐项详见→未落痕事项→声明），只作字段/顺序边界对拍，不装第二 OOXML 写核：
+# 本命令只产 Markdown 文本，docx 由 JS 交付层沿现 buildTrackedDocx 同款最小包写出。
+# Python 字符串按 code point 处理中文（JS 端 UTF-16 代理对已在 /review/revisions
+# 与交付层映射处转成整段文本再传入，本端不收 offset、不劈代理对）。
+OPINION_STATUS = {
+    "applied": "已在修订版正文直接修改并批注",
+    "comment-only": "以批注形式提示",
+    "not-found": "未在 Word 中落痕：原文未找到（缺条款无锚，首版不落稿）",
+    "skipped": "未在 Word 中落痕，仅在本意见书提示",
+}
+OPINION_RISK = {"critical": "P0", "high": "P0", "medium": "P1", "low": "P2",
+                "P0": "P0", "P1": "P1", "P2": "P2", "高风险": "P0", "中风险": "P1", "低风险": "P2"}
+
+
+def opinion_command(request):
+    """意见书 Markdown 组装：全部 skipped 仍入意见书；署名与批注一致（author）。"""
+    author = str(request.get("author") or "juscite").strip() or "juscite"
+    items = request.get("items")
+    if not isinstance(items, list) or not items:
+        raise ValueError("意见书需要非空 items 数组")
+    rows = []
+    for position, item in enumerate(items):
+        if not isinstance(item, dict):
+            raise ValueError(f"第 {position+1} 项意见必须是对象")
+        clause = str(item.get("clause", "")).strip()
+        status = str(item.get("status", "")).strip()
+        if status not in OPINION_STATUS:
+            raise ValueError(f"第 {position+1} 项 status 只允许 {'/'.join(sorted(OPINION_STATUS))}")
+        risk = OPINION_RISK.get(str(item.get("risk", "")).strip())
+        rows.append({
+            "clause": clause or str(item.get("before", "")).strip() or f"第 {position+1} 项",
+            "before": str(item.get("before", "")),
+            "after": str(item.get("after", "")),
+            "status": status,
+            "reason": str(item.get("reason", "")).strip(),
+            "risk": risk or "P2",
+        })
+    header = request.get("header") if isinstance(request.get("header"), dict) else {}
+    counts = {status: sum(1 for row in rows if row["status"] == status) for status in OPINION_STATUS}
+    risk_counts = {level: sum(1 for row in rows if row["risk"] == level) for level in ("P0", "P1", "P2")}
+
+    md = ""
+    for key, label in (("contract_type", "合同类型"), ("stance", "审查立场"), ("strictness", "审查口径")):
+        value = str(header.get(key, "")).strip()
+        if value:
+            md += f"**{label}:**{value}\n\n"
+    md += f"**出具日期:**{str(header.get('date') or datetime.now(timezone.utc).strftime('%Y-%m-%d'))}\n\n"
+    md += f"**审查署名:**{author}（与修订/批注署名一致）\n\n"
+    md += "---\n\n"
+
+    md += "## 一、综合审查意见\n\n"
+    summary = str(header.get("summary", "")).strip()
+    if summary:
+        md += summary + "\n\n"
+    md += (f"本次所选 {len(rows)} 项：落稿修改 {counts['applied']} 项、仅批注 {counts['comment-only']} 项、"
+           f"未找到 {counts['not-found']} 项、未落痕 {counts['skipped']} 项。"
+           "未落稿项绝不写已改；接受建议与 Word 接受修订分别记录，均不表示对方同意或合同已签。\n\n")
+
+    md += "## 二、风险概览\n\n"
+    md += (f"本次共识别 **{len(rows)}** 项意见：P0(优先处理){risk_counts['P0']} 项、"
+           f"P1(建议修改){risk_counts['P1']} 项、P2(优化项){risk_counts['P2']} 项。\n\n")
+
+    md += "## 三、详细审查意见\n\n"
+    for index, row in enumerate(rows, start=1):
+        md += f"### {index}. [{row['risk']}] {row['clause']}\n\n"
+        if row["before"]:
+            md += f"- **原条款:**{row['before']}\n"
+        if row["after"]:
+            md += f"- **建议措辞:**{row['after']}\n"
+        if row["reason"]:
+            md += f"- **风险后果与依据:**{row['reason']}\n"
+        md += f"- **处理方式:**{OPINION_STATUS[row['status']]}\n\n"
+
+    pending = [row for row in rows if row["status"] in ("not-found", "skipped", "comment-only")]
+    if pending:
+        md += "## 四、未在 Word 中落痕、仅在本意见书提示的事项\n\n"
+        md += "以下事项因定位限制（原文未找到/结构不支持/仅批注提示）未在修订版正文落痕，请在本意见书中查阅：\n\n"
+        for index, row in enumerate(pending, start=1):
+            line = f"{index}. [{row['risk']}] {row['clause']}"
+            if row["reason"]:
+                line += f"（{row['reason']}）"
+            md += line + "\n"
+        md += "\n"
+
+    md += "---\n\n"
+    md += ("> **声明:** 本意见书基于所提供合同文本及现有信息出具，仅供内部决策参考，"
+           "不构成对交易最终法律判断；标注「待核实」「未提及/待补充」处需另行核实。"
+           "最终接受/签章/递交由委托方律师作出，本意见书不代其决定。\n\n")
+    md += f"> 本意见书由 Juscite（{author}）合同审查辅助生成。\n"
+    return {"ok": True, "operation": "opinion", "author": author, "counts": counts,
+            "risk_counts": risk_counts, "content": md, "legal_assessment": "not_performed"}
 
 
 def compare(request):
@@ -853,7 +953,7 @@ def _meta_selfcheck():
     """受管环境自检（P03-W09 检查入口 --selfcheck，沿 docx_worker._selfcheck 同款具名失败）。"""
     meta_docx_module()
     print(json.dumps({"ok": True, "python-docx": "ok",
-                      "commands": ["stamp", "snapshot", "negotiation", "ledger"]}, ensure_ascii=False))
+                      "commands": ["stamp", "snapshot", "negotiation", "ledger", "opinion"]}, ensure_ascii=False))
 
 
 def main(request):
@@ -864,13 +964,15 @@ def main(request):
         return sat_segment(request)
     if operation == "compare":
         return compare(request)
+    if operation == "opinion":
+        return opinion_command(request)
     if operation in ("stamp", "snapshot", "negotiation", "ledger"):
         return metadata_command(operation, request)
     source, parts = read_package(request.get("path"))
     if operation in ("read", "verify"):
         return {"ok": True, **inspect_comments(parts)}
     if operation != "write":
-        raise ValueError("operation 只允许 write/read/verify/compare")
+        raise ValueError("operation 只允许 write/read/verify/compare/opinion")
     result = write_comments(parts, request)
     path = write_package(parts, source, request.get("output_path"))
     return {"ok": True, "path": path, "date_policy": "caller" if "date" in request else "fixed_metadata", **result}

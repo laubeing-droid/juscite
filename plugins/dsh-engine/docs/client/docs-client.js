@@ -1187,6 +1187,113 @@ import {Conversion} from './conversion.js'
             event.created_at + ' · ' + event.action + ' · ' + (event.actor || '—') + '：' + event.from + '→' + event.to + (event.note ? '（' + event.note + '）' : ''))))))
   }
 
+  // P03-W52：成套审查交付面板——选 revision 与成套集合（红线/清洁/意见书）→逐项
+  // applied/comment-only/not-found/skipped 侧卡→「冻结并校验」→冻结后显示 stale/
+  // 可批准状态→「打包下载」；冻结前改任一输入即时显示 stale 徽标（collect 的
+  // sourceHash 与已冻结交付不一致即标）。走 /deliveries/review/* 五路由。
+  function deliveryPane({ api, current }) {
+    const [revision, setRevision] = useState('')
+    const [itemsText, setItemsText] = useState('')
+    const [sets, setSets] = useState({ redline: true, clean: true, opinion: true })
+    const [preview, setPreview] = useState(null)
+    const [delivery, setDelivery] = useState(null)
+    const [list, setList] = useState([])
+    const [packageInfo, setPackageInfo] = useState(null)
+    const [staleBadge, setStaleBadge] = useState(false)
+    const [busy, setBusy] = useState(false)
+    const [error, setError] = useState('')
+    const [notice, setNotice] = useState('')
+    const run = fn => { setBusy(true); setError(''); setNotice(''); Promise.resolve().then(fn).catch(e => setError(String(e.message || e))).finally(() => setBusy(false)) }
+    const parseItems = () => {
+      const text = itemsText.trim()
+      if (!text) throw new Error('请填入所选审查条目（JSON 数组：find/quote、replace、action、occurrence、reason、risk）')
+      const parsed = JSON.parse(text)
+      if (!Array.isArray(parsed) || !parsed.length) throw new Error('所选条目须为非空 JSON 数组')
+      return parsed
+    }
+    const selectedSets = () => Object.entries(sets).filter(([, on]) => on).map(([kind]) => kind)
+    const withSelection = () => ({
+      documentId: current.id,
+      revision: revision === '' ? undefined : Number(revision),
+      items: parseItems(),
+      sets: selectedSets(),
+    })
+    const collect = () => run(async () => {
+      const got = await api('deliveries/review/collect', withSelection())
+      setPreview(got)
+      setPackageInfo(null)
+      // 冻结前改任一输入即时显示 stale 徽标：现行来源摘要 ≠ 已冻结交付的 sourceHash。
+      setStaleBadge(Boolean(delivery && delivery.status !== 'draft' && got.sourceHash !== delivery.sourceHash))
+    })
+    const freeze = () => run(async () => {
+      const result = await api('deliveries/review/freeze', withSelection())
+      setDelivery(result.delivery)
+      setStaleBadge(false)
+      setPackageInfo(null)
+      setNotice('已冻结：' + result.delivery.status + '（sourceRevision r' + result.delivery.sourceRevision + '），先校验字节再批准')
+    })
+    const verifyOrApprove = action => run(async () => {
+      if (!delivery) throw new Error('先冻结成套交付')
+      const result = await api('deliveries/review/verify', { id: delivery.id, action, items: parseItems(), sets: selectedSets() })
+      setDelivery(result.delivery)
+      if (result.delivery.stale) setNotice('已标陈旧：' + (result.delivery.staleReason || '所选输入已变化'))
+      else setNotice(action === 'approve' ? '已批准（绑定冻结字节，可出正式包）' : '逐文件字节校验通过，可批准')
+    })
+    const pack = mode => run(async () => {
+      if (!delivery) throw new Error('先冻结成套交付')
+      const result = await api('deliveries/review/package', { id: delivery.id, mode })
+      setPackageInfo(result)
+      setNotice((mode === 'final' ? '正式包' : '复核预览包') + '：' + result.filename + '（包内逐文件 bytes 与冻结记录复核一致）')
+    })
+    const refreshList = () => run(async () => {
+      const got = await api('deliveries/review/list?documentId=' + encodeURIComponent(current.id))
+      setList(got.deliveries || [])
+      const currentRow = (got.deliveries || []).find(row => row.id === delivery?.id)
+      if (currentRow) setDelivery(currentRow)
+    })
+    const statusBadge = row => row.status + (row.stale ? ' · stale' : '') + (row.status === 'approved' ? ' · 可出正式包' : '')
+    const itemCard = (row, index) => h('div', { className: 'jd-change', key: (row.id || 'item') + '-' + index },
+      h('div', { className: 'jd-change-meta' }, h('strong', null, row.clause || row.find),
+        h('span', null, row.status + (row.range ? ' · 第' + ((row.paraIndex ?? 0) + 1) + '段 @' + row.range.join('-') : ''))),
+      row.replace !== undefined && row.replace !== '' && h('p', null, '→ ' + row.replace),
+      row.reason && h('small', null, row.reason))
+    return h('section', { className: 'jd-stage', 'data-review-delivery': '1', 'aria-label': '成套审查交付' },
+      h('div', { className: 'jd-stage-head' }, h('h2', null, '成套审查交付', h('span', null, '红线/清洁/意见书 · 冻结→校验→批准→打包')),
+        staleBadge && h('span', { className: 'jd-error', role: 'alert' }, 'stale：输入已变化，旧冻结不可批准，请重新冻结')),
+      h('div', { className: 'jd-cr-row' },
+        h('input', { type: 'text', value: revision, placeholder: '版本（空=当前）', 'aria-label': '成套导出版本', onChange: e => setRevision(e.target.value) }),
+        ['redline', 'clean', 'opinion'].map(kind => h('label', { key: kind },
+          h('input', { type: 'checkbox', checked: sets[kind], disabled: busy, onChange: e => setSets(state => ({ ...state, [kind]: e.target.checked })) }),
+          kind === 'redline' ? '红线批注版' : kind === 'clean' ? '清洁版' : '意见书')),
+        h('button', { type: 'button', disabled: busy || !current, onClick: () => refreshList() }, '刷新清单')),
+      h('textarea', { value: itemsText, rows: 4, 'aria-label': '所选审查条目', style: { width: '100%', fontFamily: 'monospace', fontSize: 12 },
+        placeholder: '[{"find":"逐字原文","replace":"建议措辞","action":"apply","occurrence":2,"reason":"依据/后果","risk":"high"}]',
+        onChange: e => setItemsText(e.target.value) }),
+      h('div', { className: 'jd-actions' },
+        h('button', { type: 'button', disabled: busy || !current, onClick: collect }, '逐项预检'),
+        h('button', { type: 'button', disabled: busy || !current, onClick: freeze }, busy ? '导出冻结中…' : '冻结并校验'),
+        h('button', { type: 'button', disabled: busy || !delivery, onClick: () => verifyOrApprove('verify') }, '字节校验'),
+        h('button', { type: 'button', disabled: busy || !delivery, onClick: () => verifyOrApprove('approve') }, '批准（绑定字节）'),
+        h('button', { type: 'button', disabled: busy || !delivery || delivery.status === 'draft', onClick: () => pack('preview') }, '复核预览包'),
+        h('button', { type: 'button', disabled: busy || !delivery || delivery.status !== 'approved', onClick: () => pack('final') }, '打包下载（正式）')),
+      error && h('p', { className: 'jd-error', role: 'alert' }, error),
+      notice && h('p', { className: 'jd-notice', role: 'status' }, notice),
+      preview && h('div', null,
+        h('p', { className: 'jd-muted' }, '预检 r' + preview.sourceRevision + ' · ' + preview.counts.applicable + '/' + preview.counts.total + ' 可落痕（未落稿项绝不写已改）'),
+        preview.items.map(itemCard)),
+      delivery && h('div', { className: 'jd-change' },
+        h('div', { className: 'jd-change-meta' }, h('strong', null, '交付 ' + String(delivery.id).slice(0, 22) + '…'), h('span', null, statusBadge(delivery))),
+        h('p', { className: 'jd-muted' }, '冻结 ' + (delivery.frozenAt || '—') + ' · sourceHash ' + String(delivery.sourceHash).slice(0, 16)
+          + (delivery.stripped && delivery.stripped.length ? ' · 已剥离内部部件 ' + delivery.stripped.length + ' 个' : '')),
+        (delivery.items || []).map(itemCard),
+        (delivery.files || []).map(row => h('p', { className: 'jd-muted', key: row.filename },
+          row.filename + ' · ' + row.size + 'B · sha256 ' + String(row.sha256).slice(0, 12)))),
+      packageInfo && h('p', { className: 'jd-muted' }, '包 ' + packageInfo.filename + ' · finalized=' + packageInfo.finalized
+        + ' · sha256 ' + String(packageInfo.sha256).slice(0, 16) + (packageInfo.stale ? ' · 批准后材料已变化（包仍为批准时冻结字节）' : '')),
+      list.length > 0 && h('details', null, h('summary', null, '历史交付（' + list.length + '）'),
+        list.map(row => h('p', { className: 'jd-muted', key: row.id }, String(row.id).slice(0, 24) + '… · r' + row.sourceRevision + ' · ' + statusBadge(row)))))
+  }
+
   function renderSummaryPanel({ api, current }) {
     const [draft, setDraft] = useState('')
     const [context, setContext] = useState('')
@@ -2997,6 +3104,8 @@ import {Conversion} from './conversion.js'
       // P02-W08：交付签发（预览/确认/五态/包内清单与准备·复核·确认人回看）、
       // 文档摘要（候选/采纳/历史恢复）与工作报告（选时段/排序/产物）三区块。
       h(renderDeliveriesPanel, { key: 'deliveries-panel', api }),
+      // P03-W52：成套审查交付面板（红线/清洁/意见书选集→冻结→字节校验→批准→打包）。
+      h(deliveryPane, { key: 'review-delivery-pane-' + (current?.id || 'none'), api, current }),
       h(renderSummaryPanel, { key: 'summary-panel-' + (current?.id || 'none'), api, current }),
       h(renderWorkReportPanel, { key: 'work-report-panel', api }),
       // P01-W14：上下文文件区（挂 2 删 1 列表操作/双边可读标示/自引用具名拒绝）、
@@ -5524,7 +5633,7 @@ import {Conversion} from './conversion.js'
   }
 
   const css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}.jd-snapshot-row{display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:2px 0}.jd-decision-accepted{color:#277244}.jd-decision-rejected{color:#a13f3f}.jd-decision-pending{color:var(--ds-text-muted)}.jd-cr-row{display:flex;align-items:center;gap:8px;font-size:13px;flex-wrap:wrap;margin:4px 0}.jd-cr-row input,.jd-cr-row select{font:inherit;font-size:13px;padding:5px 8px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:4px;max-width:220px}.jd-neg-chip{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;border:1px solid var(--ds-border)}.jd-neg-proposed{background:#FFF7E0;border-color:#E0C97F}.jd-neg-agreed{background:#E6F4EA;border-color:#7FA98B}.jd-neg-rejected{background:#FDECEA;border-color:#D99A94}.jd-neg-parked{background:#EEF0F3;border-color:#AAB2BD}.jd-neg-suggested{outline:2px dashed #E0C97F;outline-offset:1px}.jd-neg-confirmed{outline:2px solid #7FA98B;outline-offset:1px}`
-  export default { name: 'juscite-docs-client', inject: ['slots'], classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, DraftJobsPanel, AiSessionResumePanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, renderDeliveriesPanel, renderSummaryPanel, renderWorkReportPanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderLitigationPanel, renderSpecializedPanel, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, apply(ctx) {
+  export default { name: 'juscite-docs-client', inject: ['slots'], classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, DraftJobsPanel, AiSessionResumePanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, renderDeliveriesPanel, deliveryPane, renderSummaryPanel, renderWorkReportPanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderLitigationPanel, renderSpecializedPanel, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, apply(ctx) {
     ctx.effect(() => { const style = document.createElement('style'); style.textContent = css; document.head.append(style); return () => style.remove() }, undefined, 'application')
     ctx.slots.register({ name: 'sidebar.pages', key: 'docs-writing', id: 'docs-writing', scope: 'application', keepAlive: true, category: 'documents', label: '文书起草', order: 20 }, props => h(DocsPage, props))
   } }
