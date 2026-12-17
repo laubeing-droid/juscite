@@ -48,6 +48,7 @@
     "share-download.js",
     "upload-links.js",
     "team-access.js",
+    "upstream/review-anchor/**",
     "upstream/prism-sharing/**",
     "upstream/mike/**",
     "upstream/workflow-schema/**",

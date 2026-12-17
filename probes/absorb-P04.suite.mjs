@@ -3568,3 +3568,338 @@ section('P04-W10', '合同智审立场确认与审查结果交付（红线归约
     console.log('P04-W10 库存对账/聚类唯一/memo 分组与长理由/六闸 blocked-NA-数字绑定-保密字样/doc-insight 去重 全部通过。');
   } finally { await rig.close(); }
 })
+
+
+section('P04-W12', '文书取证校对、成稿质量审查与检索定位（Proofread/冷读/攻击/find_in_document）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { join, dirname } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const { createRequire } = await import('node:module');
+  const { readFileSync, writeFileSync, rmSync, mkdirSync, existsSync } = await import('node:fs');
+  const { spawnSync } = await import('node:child_process');
+  const { createHash } = await import('node:crypto');
+  const require2 = createRequire(new URL('../shell-source/package.json', import.meta.url));
+  const JSZip = require2('jszip');
+  // 纯函数/库直 import（离线零模型）
+  const locator = await import('../plugins/dsh-engine/docs/upstream/doc-heuristics/table-quote-locator.js');
+  const trackedMjs = await import('../plugins/dsh-engine/docs/upstream/mike/docx-tracked-changes.mjs');
+  const search = await import('../plugins/dsh-engine/workspace/upstream/review-anchor/document-search.js');
+  const rd = await import('../plugins/dsh-engine/docs/review-delivery.js');
+  const repo = dirname(dirname(fileURLToPath(import.meta.url)));
+  // 临时资料根：包号+随机后缀目录（不落 worktree；收工即删）
+  const testsRoot = '<home>//Downloads/Programs/juscite-tests-81c84f64';
+  const tmpRoot = join(testsRoot, 'P04-W12-suite-' + Math.random().toString(36).slice(2, 8));
+  mkdirSync(tmpRoot, { recursive: true });
+  process.env.JUSCITE_PROBE_DATA_ROOT = join(tmpRoot, 'probe-out');
+  // 真实技能根（P06 先例）：worktree 无 packaged 布局，documentSkillRoot 走 JUSCITE_SKILL_ROOTS
+  const previousSkillRoots = process.env.JUSCITE_SKILL_ROOTS;
+  process.env.JUSCITE_SKILL_ROOTS = join(repo, 'packaging', 'assets-src', 'skills');
+  const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
+  const officePython = process.env.JUSCITE_OFFICE_PYTHON || join(repo, 'packaging', 'assets-src', 'office-runtime', 'python', 'python.exe');
+  const workerPath = join(repo, 'packaging', 'assets-src', 'skills', 'legal_document_formatting', 'scripts', 'docx_worker.py');
+
+  // ── 夹具 1：取证校对样本（mailto 显示 .com 实际 .com.ph、局部字体、隐藏修订、编号）──
+  const fixtureMaker = [
+    'import hashlib, sys',
+    'from docx import Document',
+    'from docx.oxml import OxmlElement',
+    'from docx.oxml.ns import qn',
+    'from docx.shared import Pt',
+    'path = sys.argv[1]',
+    'doc = Document()',
+    'doc.add_paragraph("第一条 定义：本合同所称「货物」指全部设备。Acme Holdings, Inc. 与 Acme Holdings LLC 混用。")',
+    'doc.add_paragraph("第四条 通知应发送至 privacy@acme.com。")',
+    'doc.add_paragraph("第五条 通知期限。")',
+    'doc.add_paragraph("第七条 跳过了第六条。")',
+    'para = doc.paragraphs[1]',
+    'hyper = OxmlElement("w:hyperlink")',
+    'hrun = OxmlElement("w:r"); ht = OxmlElement("w:t"); ht.text = "privacy@acme.com"',
+    'hrun.append(ht); hyper.append(hrun)',
+    'para._p.append(hyper)',
+    'rel_id = doc.part.rels.get_or_add_ext_rel(',
+    '    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink",',
+    '    "mailto:privacy@acme.com.ph")',
+    'hyper.set(qn("r:id"), rel_id)',
+    'p3 = doc.add_paragraph()',
+    'run = p3.add_run("局部字体差异段 The defined term is dead here.")',
+    'run.font.name = "Times New Roman"; run.font.size = Pt(11)',
+    'ins_p = doc.add_paragraph()',
+    'ins = OxmlElement("w:ins"); ins.set(qn("w:id"), "9101")',
+    'ins.set(qn("w:author"), "对方律师"); ins.set(qn("w:date"), "2026-12-01")',
+    'irun = OxmlElement("w:r"); it = OxmlElement("w:t"); it.text = "隐藏修订插入文字"',
+    'irun.append(it); ins.append(irun); ins_p._p.append(ins)',
+    'num_p = doc.add_paragraph("列项甲。")',
+    'ppr = num_p._p.get_or_add_pPr()',
+    'numpr = OxmlElement("w:numPr")',
+    'numid = OxmlElement("w:numId"); numid.set(qn("w:val"), "3")',
+    'ilvl = OxmlElement("w:ilvl"); ilvl.set(qn("w:val"), "0")',
+    'numpr.append(ilvl); numpr.append(numid); ppr.append(numpr)',
+    'doc.save(path)',
+    'print(hashlib.sha256(open(path, "rb").read()).hexdigest())',
+  ].join('\n');
+  const rig = await absorbRig({ plugins: ['docs', 'workspace'] });
+  try {
+    const inspectDir = join(rig.root, 'inspect');
+    mkdirSync(inspectDir, { recursive: true });
+    const fixtureDocx = join(inspectDir, 'forensic.docx');
+    writeFileSync(join(inspectDir, 'make_fixture.py'), fixtureMaker);
+    const built = spawnSync(officePython, ['-I', '-B', '-X', 'utf8', join(inspectDir, 'make_fixture.py'), fixtureDocx], { encoding: 'utf8', windowsHide: true, timeout: 60000 });
+    assert.equal(built.status, 0, built.stderr || built.stdout || String(built.error));
+    const fixtureShaBefore = built.stdout.trim().split('\n').pop();
+
+    // ── 断言 1（取证读面 · 真实 docx_worker.py inspect --artifact-details）：
+    //    mailto 显示字与实际目标各成条、隐藏修订/局部字体/编号成条 ──
+    const inspectRun = spawnSync(officePython, ['-I', '-B', '-X', 'utf8', workerPath, 'inspect', '--input', fixtureDocx, '--artifact-details'], { encoding: 'utf8', windowsHide: true, timeout: 90000 });
+    assert.equal(inspectRun.status, 0, (inspectRun.stderr || inspectRun.stdout || '').slice(0, 400));
+    const inspected = JSON.parse(inspectRun.stdout);
+    assert.equal(inspected.status, 'ok');
+    const art = inspected.artifact_details;
+    const hyper = art.hyperlinks.find(row => row.target.startsWith('mailto:'));
+    assert.ok(hyper, '超链接清单缺 mailto 条目: ' + JSON.stringify(art.hyperlinks));
+    assert.equal(hyper.text, 'privacy@acme.com');             // 显示字 .com
+    assert.equal(hyper.target, 'mailto:privacy@acme.com.ph'); // 实际目标 .com.ph
+    assert.equal(hyper.target_mode, 'External');
+    const insRow = art.revisions.find(row => row.kind === 'ins');
+    assert.ok(insRow && insRow.author === '对方律师' && insRow.text_sample.includes('隐藏修订'), '隐藏修订成条: ' + JSON.stringify(art.revisions));
+    const fontRow = art.runs.find(row => row.fonts && row.fonts.ascii === 'Times New Roman');
+    assert.ok(fontRow && fontRow.size_half_points_raw === '22', '局部字体 run 成条（raw 属性）');
+    assert.equal(art.style_resolution, 'raw');                // 复杂样式继承未解析处标 raw 不伪 computed
+    assert.ok(art.numbering.some(row => row.num_id_raw === '3'), '编号位置成条');
+    console.log('P04-W12 断言1 取证读面：mailto 显示/实际目标、隐藏修订、局部字体 raw、编号 全部命中');
+
+    // ── 断言 2：inspect 只读不改字节（前后 sha256 相同）+ 缺省关闭原调用兼容 ──
+    const shaAfterInspect = sha256(readFileSync(fixtureDocx));
+    assert.equal(shaAfterInspect, fixtureShaBefore, 'inspect 改了输入字节');
+    const plainRun = spawnSync(officePython, ['-I', '-B', '-X', 'utf8', workerPath, 'inspect', '--input', fixtureDocx], { encoding: 'utf8', windowsHide: true, timeout: 60000 });
+    assert.equal(plainRun.status, 0, plainRun.stderr || '');
+    const plain = JSON.parse(plainRun.stdout);
+    assert.equal(plain.status, 'ok');
+    assert.equal(plain.artifact_details, undefined, '缺省（不带开关）不得输出 artifact_details——原调用行为必须不变');
+    assert.ok(plain.summary && plain.summary.paragraphs > 0, '缺省调用原 summary 面仍在');
+    console.log('P04-W12 断言2 字节不变 + 缺省兼容 通过');
+
+    // ── 断言 3（必补场景）：inspect 对非 DOCX 具名拒绝 ──
+    writeFileSync(join(inspectDir, 'notdocx.txt'), 'hello');
+    const reject = spawnSync(officePython, ['-I', '-B', '-X', 'utf8', workerPath, 'inspect', '--input', join(inspectDir, 'notdocx.txt'), '--artifact-details'], { encoding: 'utf8', windowsHide: true, timeout: 60000 });
+    const rejectPayload = JSON.parse(reject.stdout);
+    assert.equal(rejectPayload.status, 'unsupported');
+    assert.ok(rejectPayload.reason.includes('only .docx'), '非 DOCX 具名拒绝: ' + rejectPayload.reason);
+    console.log('P04-W12 断言3 非 DOCX 具名拒绝 通过');
+
+    // ── 断言 4（真实工具链）：document_skill_execute 透传 --artifact-details ──
+    const skillRun = await rig.tool('document_skill_execute', { kind: 'docx', operation: 'inspect', args: ['--input', fixtureDocx, '--artifact-details'] }, 'juscite.bridge.juscite-docs');
+    const skillOutput = skillRun.output ?? skillRun;
+    assert.equal(skillOutput.status, 'ok', JSON.stringify(skillOutput).slice(0, 400));
+    assert.ok(skillOutput.artifact_details && skillOutput.artifact_details.hyperlinks.some(row => row.target === 'mailto:privacy@acme.com.ph'),
+      '工具链透传 artifact-details 失败: ' + JSON.stringify(skillOutput).slice(0, 300));
+    const plainTool = await rig.tool('document_skill_execute', { kind: 'docx', operation: 'inspect', args: ['--input', fixtureDocx] }, 'juscite.bridge.juscite-docs');
+    assert.equal((plainTool.output ?? plainTool).artifact_details, undefined, '工具缺省不透传开关');
+    console.log('P04-W12 断言4 document_skill_execute 透传与缺省兼容 通过');
+
+    // ── 断言 5（表格定位 · row/cell→段落映射）：嵌套表不把内表内容归错外行 ──
+    const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+    const tableXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="' + W + '"><w:body>' +
+      '<w:p><w:r><w:t>表前段落</w:t></w:r></w:p>' +
+      '<w:tbl><w:tr>' +
+      '<w:tc><w:p><w:r><w:t>买方应于</w:t></w:r></w:p></w:tc>' +
+      '<w:tc><w:p><w:r><w:t>验收合格后</w:t></w:r></w:p><w:p><w:r><w:t>十日内支付全部货款</w:t></w:r></w:p></w:tc>' +
+      '</w:tr><w:tr>' +
+      '<w:tc><w:p><w:r><w:t>卖方保证</w:t></w:r></w:p><w:tbl><w:tr><w:tc><w:p><w:r><w:t>内表段不应归外行</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:tc>' +
+      '<w:tc><w:p><w:r><w:t>货物符合国家标准</w:t></w:r></w:p></w:tc>' +
+      '</w:tr></w:tbl>' +
+      '<w:p><w:r><w:t>表后段落</w:t></w:r></w:p></w:body></w:document>';
+    const zipTable = new JSZip();
+    zipTable.file('[Content_Types].xml', '<?xml version="1.0"?><Types/>');
+    zipTable.file('word/document.xml', tableXml);
+    const tableBytes = Buffer.from(await zipTable.generateAsync({ type: 'nodebuffer', compression: 'STORE' }));
+    const tableLines = await trackedMjs.readDocxParagraphTexts(tableBytes);
+    assert.deepEqual(tableLines, ['表前段落', '买方应于', '验收合格后', '十日内支付全部货款', '卖方保证', '内表段不应归外行', '货物符合国家标准', '表后段落']);
+    const tableMap = await trackedMjs.readDocxTableMap(tableBytes);
+    assert.deepEqual(tableMap, [
+      { rowIndex: 0, cellIndex: 0, paragraphIndexes: [1] },
+      { rowIndex: 0, cellIndex: 1, paragraphIndexes: [2, 3] },
+      { rowIndex: 1, cellIndex: 0, nested: true },
+      { rowIndex: 1, cellIndex: 1, paragraphIndexes: [6] },
+    ]);
+    console.log('P04-W12 断言5 表映射：嵌套格标 nested、内表内容不入外行映射 通过');
+
+    // ── 断言 6（表格交错 DP）：唯一行 found 区间正确；重复两行 ambiguous；13 格 limit；无匹配 not_found ──
+    const cell = (text, idx) => ({ paragraphs: [{ text, paragraphIndex: idx }] });
+    const rowsTree = {
+      rows: [
+        { cells: [cell('买方应于', 1), cell('验收合格后', 2), cell('十日内支付全部货款', 3)] },
+        { cells: [cell('卖方保证', 4), cell('货物符合', 5), cell('国家标准并承担运费', 6)] },
+      ],
+    };
+    const uniqueHit = locator.locateTableQuote(rowsTree, '买方应于验收合格后十日内支付全部货款');
+    assert.equal(uniqueHit.status, 'found');
+    assert.equal(uniqueHit.row.first, 1);
+    assert.equal(uniqueHit.row.last, 3);
+    assert.equal(locator.uniqueRowIndex(rowsTree, '买方应于验收合格后十日内支付全部货款'), 0);
+    const dupTree = { rows: [rowsTree.rows[0], { cells: [cell('买方应于', 10), cell('验收合格后', 11), cell('十日内支付全部货款', 12)] }] };
+    assert.equal(locator.locateTableQuote(dupTree, '买方应于验收合格后十日内支付全部货款').status, 'ambiguous');
+    const wide = { rows: [{ cells: Array.from({ length: 13 }, (_, i) => cell('第' + i + '格', 30 + i)) }] };
+    assert.equal(locator.locateTableQuote(wide, Array.from({ length: 13 }, (_, i) => '第' + i + '格').join('')).status, 'limit');
+    assert.equal(locator.locateTableQuote(rowsTree, '仲裁应提交贸仲并适用中国法律裁决').status, 'not_found');
+    console.log('P04-W12 断言6 表格 DP：found 区间/ambiguous/limit/not_found 通过');
+
+    // ── 夹具 2：workspace 合成案件（27 处命中文本 + İ 词）→ case_document_find ──
+    const caseFolder = join(rig.root, 'case-ws');
+    mkdirSync(caseFolder, { recursive: true });
+    const caseDbPath = join(rig.root, 'cases-p04w12.db');
+    process.env.JUSCITE_CASES_DB = caseDbPath;
+    const { DatabaseSync } = await import('node:sqlite');
+    const caseDb = new DatabaseSync(caseDbPath);
+    caseDb.exec('CREATE TABLE cases(id TEXT PRIMARY KEY, title TEXT, workspace_path TEXT)');
+    const caseId = 'case-p04w12';
+    caseDb.prepare('INSERT INTO cases VALUES(?,?,?)').run(caseId, 'P04-W12 合成检索案', caseFolder);
+    caseDb.close();
+    const searchBody27 = Array.from({ length: 27 }, (_, i) => `第${i + 1}处 借款本金应当返还。`).join('\r\n');
+    const txtPath = join(caseFolder, '合同正文.txt');
+    writeFileSync(txtPath, 'SİGORTA 条款。付款期限\r\n三十日。付款期限  三十日。' + searchBody27 + '结尾。', 'utf8');
+    const txtShaBefore = sha256(readFileSync(txtPath));
+
+    // ── 断言 7（检索）：27 真实命中 → returned=20 / total_matches=27 / truncated=true ──
+    const findRes = await rig.request('/documents/find-in-document', { case_id: caseId, doc_id: '合同正文.txt', query: '借款本金', max_results: 20, context_chars: 80 }, 'workspace');
+    assert.equal(findRes.status, 200, JSON.stringify(findRes.body).slice(0, 300));
+    assert.equal(findRes.body.total_matches, 27);
+    assert.equal(findRes.body.returned, 20);
+    assert.equal(findRes.body.truncated, true);
+    assert.equal(findRes.body.docId, '合同正文.txt');
+    assert.ok(findRes.body.revision && String(findRes.body.revision).length > 0, 'revision（内容 hash）在册');
+    console.log('P04-W12 断言7 检索计数：returned=20/total=27/truncated=true 通过');
+
+    // ── 断言 8（检索）：摘录逐字来自原文且 start/end（UTF16）可回切；İ 与 CRLF/多空白规范化命中 ──
+    const fullText = readFileSync(txtPath, 'utf8');
+    for (const hit of findRes.body.hits.slice(0, 5)) {
+      assert.equal(fullText.slice(hit.start, hit.end), hit.excerpt, '摘录不可回切');
+      assert.ok(hit.excerpt.includes('借款本金'));
+    }
+    const turk = await rig.request('/documents/find-in-document', { case_id: caseId, doc_id: '合同正文.txt', query: 'SİGORTA' }, 'workspace');
+    assert.equal(turk.body.total_matches, 1);
+    assert.equal(fullText.slice(turk.body.hits[0].start, turk.body.hits[0].end), 'SİGORTA', 'İ 命中偏移精确（原版 map 错位会右移）');
+    const crlf = await rig.request('/documents/find-in-document', { case_id: caseId, doc_id: '合同正文.txt', query: '付款期限 三十日' }, 'workspace');
+    assert.ok(crlf.body.total_matches >= 2, 'CRLF/多空白规范化命中: ' + crlf.body.total_matches);
+    const fileShaAfterFind = sha256(readFileSync(txtPath));
+    assert.equal(fileShaAfterFind, txtShaBefore, '检索定位候选改了原文（禁止自动改字）');
+    console.log('P04-W12 断言8 摘录回切/İ/CRLF/只读不改字 通过');
+
+    // ── 断言 9（必补场景）：零命中只在成功全文读取后成立——坏 doc_id/坏 case 具名拒绝，不冒 0 ──
+    const missDoc = await rig.request('/documents/find-in-document', { case_id: caseId, doc_id: '不存在的文件.txt', query: '借款本金' }, 'workspace');
+    assert.equal(missDoc.status, 404, '缺文件应 404: ' + JSON.stringify(missDoc.body));
+    const badCase = await rig.request('/documents/find-in-document', { case_id: 'case-nothing', doc_id: 'x.txt', query: '借款本金' }, 'workspace');
+    assert.equal(badCase.status, 404, '不存在案件应 404: ' + JSON.stringify(badCase.body));
+    const zeroHit = await rig.request('/documents/find-in-document', { case_id: caseId, doc_id: '合同正文.txt', query: '绝不存在的词组' }, 'workspace');
+    assert.equal(zeroHit.status, 200);
+    assert.equal(zeroHit.body.total_matches, 0, '零命中只在成功全文读取后成立（此处读取成功才允许 0）');
+    const badParams = await rig.request('/documents/find-in-document', { case_id: caseId, doc_id: '合同正文.txt', query: '借款本金', max_results: 0 }, 'workspace');
+    assert.equal(badParams.status, 400, '非正整数上限应具名拒绝');
+    console.log('P04-W12 断言9 失败/零命中/参数闸 通过');
+
+    // ── 断言 10（质量审查）：金额矛盾/同名异定义归内部一致，缺签署方归完整，计数与大缺口判定 ──
+    const stages = rd.qualityStages([
+      { stage: 'internal', severity: 'critical', location: '第3条', issue: '合同金额前后矛盾（壹佰万 vs 拾万）', gaps: ['amount_open'] },
+      { stage: 'internal', severity: 'major', location: '第1条', issue: '「货物」同名异定义' },
+      { stage: 'completeness', severity: 'major', location: '签署栏', issue: '缺签署方', gaps: ['missing_signatory'] },
+      { stage: 'external-law', severity: 'minor', location: '第8条', issue: '引用已废止条文', confidence: 'low', gaps: ['stale_law_unverified'] },
+      { stage: 'language', severity: 'minor', location: '第2条', issue: '轻微错字' },
+    ]);
+    assert.equal(stages.stages.length, 8);
+    const internalStage = stages.stages.find(s => s.key === 'internal');
+    assert.equal(internalStage.findings.length, 2, '金额矛盾与同名异定义都归内部一致');
+    const completenessStage = stages.stages.find(s => s.key === 'completeness');
+    assert.equal(completenessStage.findings.length, 1, '缺签署方归完整');
+    const verdict = rd.qualityVerdict(stages, 1);
+    assert.deepEqual(verdict.counts, { critical: 1, major: 2, minor: 2 });
+    assert.equal(verdict.verdict, 'not-ready', '大缺口（金额/签署方/旧法）不得 ready');
+    assert.equal(verdict.sourceRevision, 1, '结论附 sourceRevision 供客户端过期标记');
+    const textOnlyVerdict = rd.qualityVerdict(rd.qualityStages([{ stage: 'language', severity: 'minor', issue: '轻微错字' }], { textOnly: true }), 1);
+    assert.equal(textOnlyVerdict.verdict, 'conditional', '仅 text 输入不称全质量通过');
+    assert.ok(textOnlyVerdict.limitations.join().includes('元数据'), '仅 text 输入明确列出未检布局/修订/元数据');
+    const cleanVerdict = rd.qualityVerdict(rd.qualityStages([]), 1);
+    assert.equal(cleanVerdict.verdict, 'ready');
+    // 升版后旧报告过期标记：verdict.sourceRevision(1) ≠ 当前 revision(2) → 客户端黄条口径
+    assert.notEqual(rd.qualityVerdict(stages, 1).sourceRevision, 2);
+    console.log('P04-W12 断言10 八阶段分组/计数/大缺口 not-ready/textOnly conditional/升版过期口径 通过');
+
+    // ── 断言 11（/review-reports）：kind 枚举与 revision 校验、独立附件存档、重开回被评版本 ──
+    const createdDoc = (await rig.request('/documents/create', { title: 'P04-W12 合成诉状', content: '事实与理由：借款本金一笔，另有空白段与弱论证段。' }, 'docs')).body;
+    const sourceDocId = createdDoc.document.id;
+    const sourceRevision = createdDoc.document.revision;
+    assert.ok(sourceDocId && sourceRevision >= 1, '源文书建好: ' + JSON.stringify(createdDoc).slice(0, 200));
+    const badKind = await rig.request('/review-reports', { documentId: sourceDocId, revision: sourceRevision, kind: 'other', markdown: 'x' }, 'docs');
+    assert.equal(badKind.status, 400, 'kind 枚举校验');
+    const staleSave = await rig.request('/review-reports', { documentId: sourceDocId, revision: sourceRevision + 3, kind: 'cold-read', markdown: 'x' }, 'docs');
+    assert.equal(staleSave.status, 409, 'revision 不在位应 409');
+    const coldReadSave = await rig.request('/review-reports', {
+      documentId: sourceDocId, revision: sourceRevision, kind: 'cold-read',
+      markdown: '# 法官冷读\n\n1. WHAT I THINK THIS CASE IS ABOUT 借款返还之诉。\n5. 事实空跳（第2段）与已有弱论证（第3段）分开列出。',
+    }, 'docs');
+    assert.equal(coldReadSave.status, 200, JSON.stringify(coldReadSave.body).slice(0, 300));
+    assert.equal(coldReadSave.body.ok, true);
+    assert.equal(coldReadSave.body.kind, 'cold-read');
+    assert.ok(coldReadSave.body.documentId && coldReadSave.body.documentId !== sourceDocId, '报告是独立附件文档');
+    const attackSave = await rig.request('/review-reports', {
+      documentId: sourceDocId, revision: sourceRevision, kind: 'opposing-attack',
+      markdown: '# 对方律师攻击\n\n内部单边工作稿。程序条文 [VERIFY]；缺失不利事实：待查。',
+    }, 'docs');
+    assert.equal(attackSave.status, 200);
+    // 被评文书字节/版本不变
+    const afterSaves = (await rig.request('/documents/get?id=' + encodeURIComponent(sourceDocId), undefined, 'docs')).body;
+    assert.equal(afterSaves.document.revision, sourceRevision, '报告存档不得推进源文书版本');
+    // 列表与重开（回被评版本）
+    const list = (await rig.request('/review-reports?documentId=' + encodeURIComponent(sourceDocId), undefined, 'docs')).body;
+    assert.equal(list.items.length, 2);
+    assert.ok(list.items.every(item => item.sourceRevision === sourceRevision), '重开报告可回被评版本（sourceRevision 在册）');
+    const reopen = (await rig.request('/documents/get?id=' + encodeURIComponent(list.items[0].id), undefined, 'docs')).body;
+    assert.ok(String(reopen.document.content).includes('# 法官冷读') || String(reopen.document.content).includes('# 对方律师攻击'), '重开报告内容在');
+    console.log('P04-W12 断言11 /review-reports 存档/校验/列表/重开/源版本不变 通过');
+
+    // ── 断言 12（boot 链·装载/禁用/重启用）：case_document_find 注册在册，reopen 后仍在 ──
+    assert.ok(rig.names.includes('case_document_find'), 'case_document_find 未注册: ' + rig.names.filter(n => n.includes('document')).join(','));
+    const docToolsBefore = rig.host.moduleHost().toolsOf('juscite.bridge.juscite-docs').map(t => t.name);
+    assert.ok(docToolsBefore.includes('document_skill_execute'));
+    await rig.reopen(); // disposeAllAsync + mount = 禁用/重新启用
+    assert.ok(rig.names.includes('case_document_find'), '重启用后 case_document_find 丢失');
+    const findAfterReopen = await rig.request('/documents/find-in-document', { case_id: caseId, doc_id: '合同正文.txt', query: '借款本金', max_results: 3 }, 'workspace');
+    assert.equal(findAfterReopen.status, 200);
+    assert.equal(findAfterReopen.body.total_matches, 27);
+    console.log('P04-W12 断言12 装载/禁用/重启用后工具与路由在册 通过');
+
+    // ── 断言 13（boot 链·客户端 factory）：docs client/index.js 现真实 loader 装载，
+    //     factory id 对、DocsPage 渲染出 校对/质量审查/对抗评估 三按钮 ──
+    const { runInNewContext } = await import('node:vm');
+    const renderToString = require2('react-dom/server').renderToString; // react-dom 解析锚在 shell-source（P06 同法）
+    const React2 = require2('react');
+    const clientPath = join(repo, 'plugins', 'dsh-engine', 'docs', 'client', 'index.js');
+    assert.ok(existsSync(clientPath), 'docs client/index.js 构建产物缺失（先构建）');
+    const clientContent = readFileSync(clientPath, 'utf8');
+    assert.ok(clientContent.includes('data-p04w12-proofread') && clientContent.includes('data-p04w12-quality') && clientContent.includes('data-p04w12-adversarial') && clientContent.includes('data-p04w12-locate'), '构建产物缺 P04-W12 面板标记');
+    const slots = new Map();
+    let factoryId = '';
+    // 沙箱 DOM stub：factory.apply 注册期触到的宿主面（不渲染编辑器、不触真实 DOM）
+    const sandboxElement = () => ({ style: {}, dataset: {}, children: [], appendChild() {}, removeChild() {}, setAttribute() {}, addEventListener() {}, removeEventListener() {}, click() {} });
+    const sandboxDocument = { baseURI: 'http://127.0.0.1/', createElement: sandboxElement, addEventListener() {}, removeEventListener() {}, body: sandboxElement(), head: { ...sandboxElement(), append() {}, appendChild() {} }, documentElement: { ...sandboxElement(), append() {}, appendChild() {} } };
+    class SandboxURL extends URL { static createObjectURL() { return 'blob:p04w12-probe'; } static revokeObjectURL() {} }
+    runInNewContext(clientContent, {
+      window: { __ModuleLoader__: { load({ id, factory }) { factoryId = id; factory(require2).apply({ effect: fn => fn(), slots: { register: (descriptor, render) => slots.set(descriptor.key, render) } }); } }, document: sandboxDocument, addEventListener() {}, location: { href: 'http://127.0.0.1/' } },
+      document: sandboxDocument, navigator: { userAgent: 'p04w12-probe' }, location: { href: 'http://127.0.0.1/' },
+      URL: SandboxURL, Blob, setTimeout, clearTimeout, crypto: globalThis.crypto, performance: globalThis.performance,
+      global: globalThis, self: globalThis,
+    });
+    assert.equal(factoryId, '@juscite/dsh-docs/client');
+    assert.ok(slots.size > 0, 'docs factory 未注册任何 slot');
+    const docsSlotKey = [...slots.keys()].find(key => key.includes('docs'));
+    assert.ok(docsSlotKey, 'docs slot 缺失: ' + [...slots.keys()].join(','));
+    const rendered = renderToString(React2.createElement(slots.get(docsSlotKey), {}));
+    assert.ok(rendered.includes('校对') && rendered.includes('质量审查') && rendered.includes('对抗评估'), 'DocsPage 工具栏缺三个按钮');
+    console.log('P04-W12 断言13 客户端 factory 装载/三按钮渲染 通过（界面交互与真实模型回合 not_run，登记集成验收待办）');
+  } finally {
+    await rig.close();
+    delete process.env.JUSCITE_CASES_DB;
+    if (previousSkillRoots === undefined) delete process.env.JUSCITE_SKILL_ROOTS;
+    else process.env.JUSCITE_SKILL_ROOTS = previousSkillRoots;
+    try { rmSync(tmpRoot, { recursive: true, force: true }); } catch { /* 收工清理失败不掩盖测试结论 */ }
+  }
+})

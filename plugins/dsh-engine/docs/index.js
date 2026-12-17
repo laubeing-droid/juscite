@@ -4774,6 +4774,46 @@ export function apply(ctx, config) {
     presentCall: () => ({ card: 'generic', title: '交付核查', kind: 'read' }),
   }))
   // ===== P04-W10 结束 =====
+  // ===== P04-W12（A0640/A0641/A0644）：POST /review-reports 审查报告存档 =====
+  // 冷读/攻击/质量审查报告是独立附件文档：校验 kind 枚举与源文书 revision 在后，
+  // 调现 docs.createDocument 存为「审查报告·」前缀的独立文书（source_of 记
+  // sourceDocumentId/revision/kind），返回新 documentId；报告不改被评文书任何字节。
+  apiRoute('/review-reports', ['GET', 'POST'], async request => {
+    if (request.method === 'GET') {
+      const id = new URL(request.url).searchParams.get('documentId') ?? ''
+      const kindFilter = new URL(request.url).searchParams.get('kind') ?? ''
+      if (!id) throw docsError('需要 documentId', 400)
+      const rows = db.prepare(`SELECT id, title, revision, created_at, source_of FROM documents
+        WHERE deleted_at='' AND kind='review_report' AND source_of LIKE ? ORDER BY created_at DESC`)
+        .all(`%"sourceDocumentId":"${id}"%`)
+      const items = rows.map(row => {
+        let meta = {}
+        try { meta = JSON.parse(row.source_of) } catch { /* 旧行缺 source_of */ }
+        return { id: row.id, title: row.title, revision: row.revision, created_at: row.created_at, kind: meta.kind ?? '', sourceRevision: meta.sourceRevision ?? null }
+      }).filter(row => kindFilter === '' || row.kind === kindFilter)
+      return json({ ok: true, documentId: id, items })
+    }
+    const body = (await request.json()) ?? {}
+    const documentId = String(body.documentId ?? body.document_id ?? '')
+    const revision = Number(body.revision)
+    const kind = String(body.kind ?? '')
+    const markdown = String(body.markdown ?? '')
+    if (!['cold-read', 'opposing-attack', 'quality'].includes(kind)) throw docsError('kind 只能是 cold-read/opposing-attack/quality', 400)
+    if (!documentId) throw docsError('需要 documentId', 400)
+    if (!Number.isSafeInteger(revision) || revision < 1) throw docsError('需要有效 revision', 400)
+    if (!markdown.trim()) throw docsError('报告正文 markdown 不能为空', 400)
+    const source = await readCaseDocument(documentId, [], request.signal)
+    if (!source || source.deleted_at) throw docsError('文书不存在', 404)
+    if (Number(source.revision) !== revision) throw docsError(`文书已有新版本（当前 r${source.revision}，报告锚定 r${revision}），请回读最新版后再存档`, 409)
+    const created = docs.createDocument({
+      title: `审查报告·${source.title}`,
+      content: markdown,
+      kind: 'review_report',
+      source_of: JSON.stringify({ sourceDocumentId: documentId, sourceRevision: revision, kind }),
+    })
+    return json({ ok: true, documentId: created.id, revision: created.revision, sourceDocumentId: documentId, sourceRevision: revision, kind })
+  })
+  // ===== P04-W12 结束 =====
   // P02-W54 A0003/G045：模板复制起草路由（复用 docx import 事务与 copy-template 模式）。
   apiRoute('/documents/copy-template', ['POST'], async (request) => json(await docxService.import(await request.json())))
   // P01-W11：模板 stage 准入通道 + /templates/libreoffice 状态路由（工单接线位=mountDocx 之后）。

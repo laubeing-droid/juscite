@@ -36,6 +36,11 @@ Treat this as a forensic audit, not a quick read-through. Inconsistent numbering
 
 For document files, inspect both the rendered content and the underlying structure when supported, including paragraph text, hyperlink targets, font runs, paragraph styles, comments, and tracked changes. For PDFs, inspect the extracted text together with the rendered pages and document structure. For cloud-hosted documents, inspect the rendered document and its layout. If the file itself is unavailable and only text is in context, proceed but state that the metadata and visual-layout passes could not be completed.
 
+## Tool Bindings (Juscite)
+
+- **Read face:** run the deterministic artifact inspection first via `documentSkillExecute` with `docx inspect --artifact-details` (add `--artifact-details` to `args`). It returns the real object inventory — every `w:hyperlink` display text with its actual relationship target, per-run font/style properties, and comments, tracked revisions, and numbering with their locations — read-only, byte-preserving. Use that inventory for the mechanical passes instead of guessing from rendered text; unresolved style inheritance is reported as `raw`/`unknown` and must not be presented as computed values.
+- **Adoption face:** report findings only. A finding becomes a change solely when the lawyer adopts it item by item through the existing `docx_comments` / `docx_edit` tracked-change face (each adoption is accepted or rejected in the review sidebar). Never write to the document yourself, and never let an unadopted finding alter the body text.
+
 ## Step 2: Build Reference Maps
 
 Before reviewing individual defects, build three maps:
@@ -47,6 +52,10 @@ Before reviewing individual defects, build three maps:
 ## Step 3: Review Categories
 
 Run each category as a separate pass. Apply the **paste-fingerprint heuristic** when multiple anomalies cluster in the same paragraph or block. For example, a font variance and a defective hyperlink together may indicate that text was pasted from an external source. Widen the review across that block for related defects such as wrong names, an incorrect jurisdiction, inconsistent quotation marks, or stray spaces. Treat the cluster as a reason for closer inspection, not conclusive proof of its origin, and report related defects together where that is clearer.
+
+### Paste-fingerprint boundary
+
+The paste-fingerprint heuristic only widens the set of inspection leads in a flagged block. It never establishes that text was copied from any source, and a cluster must not be reported (or scored) as evidence of plagiarism, ghostwriting, or a specific origin. Report the individual defects found; describe the cluster, if at all, as "warrants closer review", with the origin question left to the lawyer.
 
 | Category | What to Check | Example |
 | --- | --- | --- |

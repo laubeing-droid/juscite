@@ -30,9 +30,9 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
   mod
 ));
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/process-nextick-args/index.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/process-nextick-args/index.js
 var require_process_nextick_args = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/process-nextick-args/index.js"(exports2, module) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/process-nextick-args/index.js"(exports2, module) {
     "use strict";
     if (typeof process === "undefined" || !process.version || process.version.indexOf("v0.") === 0 || process.version.indexOf("v1.") === 0 && process.version.indexOf("v1.8.") !== 0) {
       module.exports = { nextTick };
@@ -75,9 +75,9 @@ var require_process_nextick_args = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/isarray/index.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/isarray/index.js
 var require_isarray = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/isarray/index.js"(exports2, module) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/isarray/index.js"(exports2, module) {
     var toString = {}.toString;
     module.exports = Array.isArray || function(arr) {
       return toString.call(arr) == "[object Array]";
@@ -85,16 +85,16 @@ var require_isarray = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/readable-stream/lib/internal/streams/stream.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/readable-stream/lib/internal/streams/stream.js
 var require_stream = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/readable-stream/lib/internal/streams/stream.js"(exports2, module) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/readable-stream/lib/internal/streams/stream.js"(exports2, module) {
     module.exports = __require("stream");
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/safe-buffer/index.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/safe-buffer/index.js
 var require_safe_buffer = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/safe-buffer/index.js"(exports2, module) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/safe-buffer/index.js"(exports2, module) {
     var buffer = __require("buffer");
     var Buffer2 = buffer.Buffer;
     function copyProps(src, dst) {
@@ -149,9 +149,9 @@ var require_safe_buffer = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/core-util-is/lib/util.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/core-util-is/lib/util.js
 var require_util = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/core-util-is/lib/util.js"(exports2) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/core-util-is/lib/util.js"(exports2) {
     function isArray(arg) {
       if (Array.isArray) {
         return Array.isArray(arg);
@@ -219,9 +219,9 @@ var require_util = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/inherits/inherits_browser.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/inherits/inherits_browser.js
 var require_inherits_browser = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/inherits/inherits_browser.js"(exports2, module) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/inherits/inherits_browser.js"(exports2, module) {
     if (typeof Object.create === "function") {
       module.exports = function inherits(ctor, superCtor) {
         if (superCtor) {
@@ -251,9 +251,9 @@ var require_inherits_browser = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/inherits/inherits.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/inherits/inherits.js
 var require_inherits = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/inherits/inherits.js"(exports2, module) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/inherits/inherits.js"(exports2, module) {
     try {
       util = __require("util");
       if (typeof util.inherits !== "function") throw "";
@@ -265,9 +265,9 @@ var require_inherits = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/readable-stream/lib/internal/streams/BufferList.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/readable-stream/lib/internal/streams/BufferList.js
 var require_BufferList = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/readable-stream/lib/internal/streams/BufferList.js"(exports2, module) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/readable-stream/lib/internal/streams/BufferList.js"(exports2, module) {
     "use strict";
     function _classCallCheck(instance, Constructor) {
       if (!(instance instanceof Constructor)) {
@@ -343,9 +343,9 @@ var require_BufferList = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/readable-stream/lib/internal/streams/destroy.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/readable-stream/lib/internal/streams/destroy.js
 var require_destroy = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/readable-stream/lib/internal/streams/destroy.js"(exports2, module) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/readable-stream/lib/internal/streams/destroy.js"(exports2, module) {
     "use strict";
     var pna = require_process_nextick_args();
     function destroy(err, cb) {
@@ -412,16 +412,16 @@ var require_destroy = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/util-deprecate/node.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/util-deprecate/node.js
 var require_node = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/util-deprecate/node.js"(exports2, module) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/util-deprecate/node.js"(exports2, module) {
     module.exports = __require("util").deprecate;
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/readable-stream/lib/_stream_writable.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/readable-stream/lib/_stream_writable.js
 var require_stream_writable = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/readable-stream/lib/_stream_writable.js"(exports2, module) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/readable-stream/lib/_stream_writable.js"(exports2, module) {
     "use strict";
     var pna = require_process_nextick_args();
     module.exports = Writable;
@@ -859,9 +859,9 @@ var require_stream_writable = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/readable-stream/lib/_stream_duplex.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/readable-stream/lib/_stream_duplex.js
 var require_stream_duplex = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/readable-stream/lib/_stream_duplex.js"(exports2, module) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/readable-stream/lib/_stream_duplex.js"(exports2, module) {
     "use strict";
     var pna = require_process_nextick_args();
     var objectKeys = Object.keys || function(obj) {
@@ -936,9 +936,9 @@ var require_stream_duplex = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/string_decoder/lib/string_decoder.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/string_decoder/lib/string_decoder.js
 var require_string_decoder = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/string_decoder/lib/string_decoder.js"(exports2) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/string_decoder/lib/string_decoder.js"(exports2) {
     "use strict";
     var Buffer2 = require_safe_buffer().Buffer;
     var isEncoding = Buffer2.isEncoding || function(encoding) {
@@ -1174,9 +1174,9 @@ var require_string_decoder = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/readable-stream/lib/_stream_readable.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/readable-stream/lib/_stream_readable.js
 var require_stream_readable = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/readable-stream/lib/_stream_readable.js"(exports2, module) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/readable-stream/lib/_stream_readable.js"(exports2, module) {
     "use strict";
     var pna = require_process_nextick_args();
     module.exports = Readable;
@@ -1860,9 +1860,9 @@ var require_stream_readable = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/readable-stream/lib/_stream_transform.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/readable-stream/lib/_stream_transform.js
 var require_stream_transform = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/readable-stream/lib/_stream_transform.js"(exports2, module) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/readable-stream/lib/_stream_transform.js"(exports2, module) {
     "use strict";
     module.exports = Transform;
     var Duplex = require_stream_duplex();
@@ -1960,9 +1960,9 @@ var require_stream_transform = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/readable-stream/lib/_stream_passthrough.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/readable-stream/lib/_stream_passthrough.js
 var require_stream_passthrough = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/readable-stream/lib/_stream_passthrough.js"(exports2, module) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/readable-stream/lib/_stream_passthrough.js"(exports2, module) {
     "use strict";
     module.exports = PassThrough;
     var Transform = require_stream_transform();
@@ -1979,9 +1979,9 @@ var require_stream_passthrough = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/readable-stream/readable.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/readable-stream/readable.js
 var require_readable = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/readable-stream/readable.js"(exports2, module) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/readable-stream/readable.js"(exports2, module) {
     var Stream = __require("stream");
     if (process.env.READABLE_STREAM === "disable" && Stream) {
       module.exports = Stream;
@@ -2004,9 +2004,9 @@ var require_readable = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/support.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/support.js
 var require_support = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/support.js"(exports2) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/support.js"(exports2) {
     "use strict";
     exports2.base64 = true;
     exports2.array = true;
@@ -2044,9 +2044,9 @@ var require_support = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/base64.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/base64.js
 var require_base64 = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/base64.js"(exports2) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/base64.js"(exports2) {
     "use strict";
     var utils = require_utils();
     var support = require_support();
@@ -2121,9 +2121,9 @@ var require_base64 = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/nodejsUtils.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/nodejsUtils.js
 var require_nodejsUtils = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/nodejsUtils.js"(exports2, module) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/nodejsUtils.js"(exports2, module) {
     "use strict";
     module.exports = {
       /**
@@ -2177,9 +2177,9 @@ var require_nodejsUtils = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/immediate/lib/index.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/immediate/lib/index.js
 var require_lib = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/immediate/lib/index.js"(exports2, module) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/immediate/lib/index.js"(exports2, module) {
     "use strict";
     var Mutation = global.MutationObserver || global.WebKitMutationObserver;
     var scheduleDrain;
@@ -2251,9 +2251,9 @@ var require_lib = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/lie/lib/index.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/lie/lib/index.js
 var require_lib2 = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/lie/lib/index.js"(exports2, module) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/lie/lib/index.js"(exports2, module) {
     "use strict";
     var immediate = require_lib();
     function INTERNAL() {
@@ -2521,9 +2521,9 @@ var require_lib2 = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/external.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/external.js
 var require_external = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/external.js"(exports2, module) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/external.js"(exports2, module) {
     "use strict";
     var ES6Promise = null;
     if (typeof Promise !== "undefined") {
@@ -2537,9 +2537,9 @@ var require_external = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/setimmediate/setImmediate.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/setimmediate/setImmediate.js
 var require_setImmediate = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/setimmediate/setImmediate.js"(exports2) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/setimmediate/setImmediate.js"(exports2) {
     (function(global2, undefined2) {
       "use strict";
       if (global2.setImmediate) {
@@ -2685,9 +2685,9 @@ var require_setImmediate = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/utils.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/utils.js
 var require_utils = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/utils.js"(exports2) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/utils.js"(exports2) {
     "use strict";
     var support = require_support();
     var base64 = require_base64();
@@ -3010,9 +3010,9 @@ var require_utils = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/stream/GenericWorker.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/stream/GenericWorker.js
 var require_GenericWorker = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/stream/GenericWorker.js"(exports2, module) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/stream/GenericWorker.js"(exports2, module) {
     "use strict";
     function GenericWorker(name) {
       this.name = name || "default";
@@ -3237,9 +3237,9 @@ var require_GenericWorker = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/utf8.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/utf8.js
 var require_utf8 = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/utf8.js"(exports2) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/utf8.js"(exports2) {
     "use strict";
     var utils = require_utils();
     var support = require_support();
@@ -3427,9 +3427,9 @@ var require_utf8 = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/stream/ConvertWorker.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/stream/ConvertWorker.js
 var require_ConvertWorker = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/stream/ConvertWorker.js"(exports2, module) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/stream/ConvertWorker.js"(exports2, module) {
     "use strict";
     var GenericWorker = require_GenericWorker();
     var utils = require_utils();
@@ -3448,9 +3448,9 @@ var require_ConvertWorker = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/nodejs/NodejsStreamOutputAdapter.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/nodejs/NodejsStreamOutputAdapter.js
 var require_NodejsStreamOutputAdapter = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/nodejs/NodejsStreamOutputAdapter.js"(exports2, module) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/nodejs/NodejsStreamOutputAdapter.js"(exports2, module) {
     "use strict";
     var Readable = require_readable().Readable;
     var utils = require_utils();
@@ -3479,9 +3479,9 @@ var require_NodejsStreamOutputAdapter = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/stream/StreamHelper.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/stream/StreamHelper.js
 var require_StreamHelper = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/stream/StreamHelper.js"(exports2, module) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/stream/StreamHelper.js"(exports2, module) {
     "use strict";
     var utils = require_utils();
     var ConvertWorker = require_ConvertWorker();
@@ -3639,9 +3639,9 @@ var require_StreamHelper = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/defaults.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/defaults.js
 var require_defaults = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/defaults.js"(exports2) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/defaults.js"(exports2) {
     "use strict";
     exports2.base64 = false;
     exports2.binary = false;
@@ -3656,9 +3656,9 @@ var require_defaults = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/stream/DataWorker.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/stream/DataWorker.js
 var require_DataWorker = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/stream/DataWorker.js"(exports2, module) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/stream/DataWorker.js"(exports2, module) {
     "use strict";
     var utils = require_utils();
     var GenericWorker = require_GenericWorker();
@@ -3744,9 +3744,9 @@ var require_DataWorker = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/crc32.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/crc32.js
 var require_crc32 = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/crc32.js"(exports2, module) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/crc32.js"(exports2, module) {
     "use strict";
     var utils = require_utils();
     function makeTable() {
@@ -3791,9 +3791,9 @@ var require_crc32 = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/stream/Crc32Probe.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/stream/Crc32Probe.js
 var require_Crc32Probe = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/stream/Crc32Probe.js"(exports2, module) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/stream/Crc32Probe.js"(exports2, module) {
     "use strict";
     var GenericWorker = require_GenericWorker();
     var crc32 = require_crc32();
@@ -3811,9 +3811,9 @@ var require_Crc32Probe = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/stream/DataLengthProbe.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/stream/DataLengthProbe.js
 var require_DataLengthProbe = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/stream/DataLengthProbe.js"(exports2, module) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/stream/DataLengthProbe.js"(exports2, module) {
     "use strict";
     var utils = require_utils();
     var GenericWorker = require_GenericWorker();
@@ -3834,9 +3834,9 @@ var require_DataLengthProbe = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/compressedObject.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/compressedObject.js
 var require_compressedObject = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/compressedObject.js"(exports2, module) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/compressedObject.js"(exports2, module) {
     "use strict";
     var external = require_external();
     var DataWorker = require_DataWorker();
@@ -3879,9 +3879,9 @@ var require_compressedObject = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/zipObject.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/zipObject.js
 var require_zipObject = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/zipObject.js"(exports2, module) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/zipObject.js"(exports2, module) {
     "use strict";
     var StreamHelper = require_StreamHelper();
     var DataWorker = require_DataWorker();
@@ -3996,9 +3996,9 @@ var require_zipObject = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/pako/lib/utils/common.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/pako/lib/utils/common.js
 var require_common = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/pako/lib/utils/common.js"(exports2) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/pako/lib/utils/common.js"(exports2) {
     "use strict";
     var TYPED_OK = typeof Uint8Array !== "undefined" && typeof Uint16Array !== "undefined" && typeof Int32Array !== "undefined";
     function _has(obj, key) {
@@ -4087,9 +4087,9 @@ var require_common = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/pako/lib/zlib/trees.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/pako/lib/zlib/trees.js
 var require_trees = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/pako/lib/zlib/trees.js"(exports2) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/pako/lib/zlib/trees.js"(exports2) {
     "use strict";
     var utils = require_common();
     var Z_FIXED = 4;
@@ -4729,9 +4729,9 @@ var require_trees = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/pako/lib/zlib/adler32.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/pako/lib/zlib/adler32.js
 var require_adler32 = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/pako/lib/zlib/adler32.js"(exports2, module) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/pako/lib/zlib/adler32.js"(exports2, module) {
     "use strict";
     function adler32(adler, buf, len, pos) {
       var s1 = adler & 65535 | 0, s2 = adler >>> 16 & 65535 | 0, n = 0;
@@ -4751,9 +4751,9 @@ var require_adler32 = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/pako/lib/zlib/crc32.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/pako/lib/zlib/crc32.js
 var require_crc322 = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/pako/lib/zlib/crc32.js"(exports2, module) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/pako/lib/zlib/crc32.js"(exports2, module) {
     "use strict";
     function makeTable() {
       var c, table = [];
@@ -4779,9 +4779,9 @@ var require_crc322 = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/pako/lib/zlib/messages.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/pako/lib/zlib/messages.js
 var require_messages = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/pako/lib/zlib/messages.js"(exports2, module) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/pako/lib/zlib/messages.js"(exports2, module) {
     "use strict";
     module.exports = {
       2: "need dictionary",
@@ -4806,9 +4806,9 @@ var require_messages = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/pako/lib/zlib/deflate.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/pako/lib/zlib/deflate.js
 var require_deflate = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/pako/lib/zlib/deflate.js"(exports2) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/pako/lib/zlib/deflate.js"(exports2) {
     "use strict";
     var utils = require_common();
     var trees = require_trees();
@@ -5855,9 +5855,9 @@ var require_deflate = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/pako/lib/utils/strings.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/pako/lib/utils/strings.js
 var require_strings = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/pako/lib/utils/strings.js"(exports2) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/pako/lib/utils/strings.js"(exports2) {
     "use strict";
     var utils = require_common();
     var STR_APPLY_OK = true;
@@ -5997,9 +5997,9 @@ var require_strings = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/pako/lib/zlib/zstream.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/pako/lib/zlib/zstream.js
 var require_zstream = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/pako/lib/zlib/zstream.js"(exports2, module) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/pako/lib/zlib/zstream.js"(exports2, module) {
     "use strict";
     function ZStream() {
       this.input = null;
@@ -6019,9 +6019,9 @@ var require_zstream = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/pako/lib/deflate.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/pako/lib/deflate.js
 var require_deflate2 = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/pako/lib/deflate.js"(exports2) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/pako/lib/deflate.js"(exports2) {
     "use strict";
     var zlib_deflate = require_deflate();
     var utils = require_common();
@@ -6180,9 +6180,9 @@ var require_deflate2 = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/pako/lib/zlib/inffast.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/pako/lib/zlib/inffast.js
 var require_inffast = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/pako/lib/zlib/inffast.js"(exports2, module) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/pako/lib/zlib/inffast.js"(exports2, module) {
     "use strict";
     var BAD = 30;
     var TYPE = 12;
@@ -6409,9 +6409,9 @@ var require_inffast = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/pako/lib/zlib/inftrees.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/pako/lib/zlib/inftrees.js
 var require_inftrees = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/pako/lib/zlib/inftrees.js"(exports2, module) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/pako/lib/zlib/inftrees.js"(exports2, module) {
     "use strict";
     var utils = require_common();
     var MAXBITS = 15;
@@ -6725,9 +6725,9 @@ var require_inftrees = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/pako/lib/zlib/inflate.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/pako/lib/zlib/inflate.js
 var require_inflate = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/pako/lib/zlib/inflate.js"(exports2) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/pako/lib/zlib/inflate.js"(exports2) {
     "use strict";
     var utils = require_common();
     var adler32 = require_adler32();
@@ -7964,9 +7964,9 @@ var require_inflate = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/pako/lib/zlib/constants.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/pako/lib/zlib/constants.js
 var require_constants = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/pako/lib/zlib/constants.js"(exports2, module) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/pako/lib/zlib/constants.js"(exports2, module) {
     "use strict";
     module.exports = {
       /* Allowed flush values; see deflate() and inflate() below for details */
@@ -8011,9 +8011,9 @@ var require_constants = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/pako/lib/zlib/gzheader.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/pako/lib/zlib/gzheader.js
 var require_gzheader = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/pako/lib/zlib/gzheader.js"(exports2, module) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/pako/lib/zlib/gzheader.js"(exports2, module) {
     "use strict";
     function GZheader() {
       this.text = 0;
@@ -8031,9 +8031,9 @@ var require_gzheader = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/pako/lib/inflate.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/pako/lib/inflate.js
 var require_inflate2 = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/pako/lib/inflate.js"(exports2) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/pako/lib/inflate.js"(exports2) {
     "use strict";
     var zlib_inflate = require_inflate();
     var utils = require_common();
@@ -8205,9 +8205,9 @@ var require_inflate2 = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/pako/index.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/pako/index.js
 var require_pako = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/pako/index.js"(exports2, module) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/pako/index.js"(exports2, module) {
     "use strict";
     var assign = require_common().assign;
     var deflate = require_deflate2();
@@ -8219,9 +8219,9 @@ var require_pako = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/flate.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/flate.js
 var require_flate = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/flate.js"(exports2) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/flate.js"(exports2) {
     "use strict";
     var USE_TYPEDARRAY = typeof Uint8Array !== "undefined" && typeof Uint16Array !== "undefined" && typeof Uint32Array !== "undefined";
     var pako = require_pako();
@@ -8278,9 +8278,9 @@ var require_flate = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/compressions.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/compressions.js
 var require_compressions = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/compressions.js"(exports2) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/compressions.js"(exports2) {
     "use strict";
     var GenericWorker = require_GenericWorker();
     exports2.STORE = {
@@ -8296,9 +8296,9 @@ var require_compressions = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/signature.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/signature.js
 var require_signature = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/signature.js"(exports2) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/signature.js"(exports2) {
     "use strict";
     exports2.LOCAL_FILE_HEADER = "PK";
     exports2.CENTRAL_FILE_HEADER = "PK";
@@ -8309,9 +8309,9 @@ var require_signature = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/generate/ZipFileWorker.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/generate/ZipFileWorker.js
 var require_ZipFileWorker = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/generate/ZipFileWorker.js"(exports2, module) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/generate/ZipFileWorker.js"(exports2, module) {
     "use strict";
     var utils = require_utils();
     var GenericWorker = require_GenericWorker();
@@ -8593,9 +8593,9 @@ var require_ZipFileWorker = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/generate/index.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/generate/index.js
 var require_generate = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/generate/index.js"(exports2) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/generate/index.js"(exports2) {
     "use strict";
     var compressions = require_compressions();
     var ZipFileWorker = require_ZipFileWorker();
@@ -8634,9 +8634,9 @@ var require_generate = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/nodejs/NodejsStreamInputAdapter.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/nodejs/NodejsStreamInputAdapter.js
 var require_NodejsStreamInputAdapter = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/nodejs/NodejsStreamInputAdapter.js"(exports2, module) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/nodejs/NodejsStreamInputAdapter.js"(exports2, module) {
     "use strict";
     var utils = require_utils();
     var GenericWorker = require_GenericWorker();
@@ -8693,9 +8693,9 @@ var require_NodejsStreamInputAdapter = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/object.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/object.js
 var require_object = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/object.js"(exports2, module) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/object.js"(exports2, module) {
     "use strict";
     var utf8 = require_utf8();
     var utils = require_utils();
@@ -8966,9 +8966,9 @@ var require_object = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/reader/DataReader.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/reader/DataReader.js
 var require_DataReader = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/reader/DataReader.js"(exports2, module) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/reader/DataReader.js"(exports2, module) {
     "use strict";
     var utils = require_utils();
     function DataReader(data) {
@@ -9088,9 +9088,9 @@ var require_DataReader = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/reader/ArrayReader.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/reader/ArrayReader.js
 var require_ArrayReader = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/reader/ArrayReader.js"(exports2, module) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/reader/ArrayReader.js"(exports2, module) {
     "use strict";
     var DataReader = require_DataReader();
     var utils = require_utils();
@@ -9130,9 +9130,9 @@ var require_ArrayReader = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/reader/StringReader.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/reader/StringReader.js
 var require_StringReader = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/reader/StringReader.js"(exports2, module) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/reader/StringReader.js"(exports2, module) {
     "use strict";
     var DataReader = require_DataReader();
     var utils = require_utils();
@@ -9160,9 +9160,9 @@ var require_StringReader = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/reader/Uint8ArrayReader.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/reader/Uint8ArrayReader.js
 var require_Uint8ArrayReader = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/reader/Uint8ArrayReader.js"(exports2, module) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/reader/Uint8ArrayReader.js"(exports2, module) {
     "use strict";
     var ArrayReader = require_ArrayReader();
     var utils = require_utils();
@@ -9183,9 +9183,9 @@ var require_Uint8ArrayReader = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/reader/NodeBufferReader.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/reader/NodeBufferReader.js
 var require_NodeBufferReader = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/reader/NodeBufferReader.js"(exports2, module) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/reader/NodeBufferReader.js"(exports2, module) {
     "use strict";
     var Uint8ArrayReader = require_Uint8ArrayReader();
     var utils = require_utils();
@@ -9203,9 +9203,9 @@ var require_NodeBufferReader = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/reader/readerFor.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/reader/readerFor.js
 var require_readerFor = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/reader/readerFor.js"(exports2, module) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/reader/readerFor.js"(exports2, module) {
     "use strict";
     var utils = require_utils();
     var support = require_support();
@@ -9230,9 +9230,9 @@ var require_readerFor = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/zipEntry.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/zipEntry.js
 var require_zipEntry = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/zipEntry.js"(exports2, module) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/zipEntry.js"(exports2, module) {
     "use strict";
     var readerFor = require_readerFor();
     var utils = require_utils();
@@ -9448,9 +9448,9 @@ var require_zipEntry = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/zipEntries.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/zipEntries.js
 var require_zipEntries = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/zipEntries.js"(exports2, module) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/zipEntries.js"(exports2, module) {
     "use strict";
     var readerFor = require_readerFor();
     var utils = require_utils();
@@ -9646,9 +9646,9 @@ var require_zipEntries = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/load.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/load.js
 var require_load = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/load.js"(exports2, module) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/load.js"(exports2, module) {
     "use strict";
     var utils = require_utils();
     var external = require_external();
@@ -9725,9 +9725,9 @@ var require_load = __commonJS({
   }
 });
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/index.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/jszip/lib/index.js
 var require_lib3 = __commonJS({
-  "../../\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/index.js"(exports2, module) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/\u7ADE\u54C1\u60C5\u62A5\u5DE5\u4F5C\u533A/\u6D41\u7A0B/\u4EE3\u7801\u7CBE\u8BFB-20261206/\u65BD\u5DE5\u65B9\u6848-\u9010\u6761\u5F52\u4F4D/.work/docx-build/node_modules/jszip/lib/index.js"(exports2, module) {
     "use strict";
     function JSZip2() {
       if (!(this instanceof JSZip2)) {
@@ -9762,10 +9762,10 @@ var require_lib3 = __commonJS({
   }
 });
 
-// plugins/dsh-engine/docs/upstream/mike/docxTrackedChanges.ts
-var import_jszip = __toESM(require_lib3(), 1);
+// docxTrackedChanges.ts
+var import_jszip = __toESM(require_lib3());
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/fast-xml-parser/src/util.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/fast-xml-parser/src/util.js
 var nameStartChar = ":A-Za-z_\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u02FF\\u0370-\\u037D\\u037F-\\u1FFF\\u200C-\\u200D\\u2070-\\u218F\\u2C00-\\u2FEF\\u3001-\\uD7FF\\uF900-\\uFDCF\\uFDF0-\\uFFFD";
 var nameChar = nameStartChar + "\\-.\\d\\u00B7\\u0300-\\u036F\\u203F-\\u2040";
 var nameRegexp = "[" + nameStartChar + "][" + nameChar + "]*";
@@ -9806,7 +9806,7 @@ var DANGEROUS_PROPERTY_NAMES = [
 ];
 var criticalProperties = ["__proto__", "constructor", "prototype"];
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/fast-xml-parser/src/validator.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/fast-xml-parser/src/validator.js
 var defaultOptions = {
   allowBooleanAttributes: false,
   //A tag can have attributes without any value
@@ -10158,7 +10158,7 @@ function getPositionFromMatch(match) {
   return match.startIndex + match[1].length;
 }
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/@nodable/entities/src/entities.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/@nodable/entities/src/entities.js
 var CURRENCY = {
   cent: "\xA2",
   pound: "\xA3",
@@ -10206,7 +10206,7 @@ var COMMON_HTML = {
   frac34: "\xBE"
 };
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/@nodable/entities/src/EntityDecoder.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/@nodable/entities/src/EntityDecoder.js
 var ENTITY_ACTION = Object.freeze({
   /** Resolve and expand the entity normally. */
   ALLOW: "allow",
@@ -10650,7 +10650,7 @@ var EntityDecoder = class {
   }
 };
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/fast-xml-parser/src/xmlparser/OptionsBuilder.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/fast-xml-parser/src/xmlparser/OptionsBuilder.js
 var defaultOnDangerousProperty = (name) => {
   if (DANGEROUS_PROPERTY_NAMES.includes(name)) {
     return "__" + name;
@@ -10785,7 +10785,7 @@ var buildOptions = function(options) {
   return built;
 };
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/fast-xml-parser/src/xmlparser/xmlNode.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/fast-xml-parser/src/xmlparser/xmlNode.js
 var METADATA_SYMBOL;
 if (typeof Symbol !== "function") {
   METADATA_SYMBOL = "@@xmlMetadata";
@@ -10828,7 +10828,7 @@ var XmlNode = class {
   }
 };
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/xml-naming/src/index.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/xml-naming/src/index.js
 var nameStartChar10 = ":A-Za-z_\xC0-\xD6\xD8-\xF6\xF8-\u02FF\u0370-\u037D\u037F-\u0486\u0488-\u1FFF\u200C-\u200D\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD";
 var nameChar10 = nameStartChar10 + "\\-\\.\\d\xB7\u0300-\u036F\u203F-\u2040";
 var nameStartChar11 = ":A-Za-z_\xC0-\u02FF\u0370-\u037D\u037F-\u0486\u0488-\u1FFF\u200C-\u200D\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD\u{10000}-\u{EFFFF}";
@@ -10880,7 +10880,7 @@ var createValidator = (production, { xmlVersion = "1.0", asciiOnly = false, maxC
   return validator;
 };
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/fast-xml-parser/src/xmlparser/DocTypeReader.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/fast-xml-parser/src/xmlparser/DocTypeReader.js
 var DocTypeReader = class {
   constructor(options, xmlVersion) {
     this.suppressValidationErr = !options;
@@ -11171,7 +11171,7 @@ function validateEntityName2(name, xmlVersion) {
     throw new Error(`Invalid entity name ${name}`);
 }
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/anynum/digitTable.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/anynum/digitTable.js
 var SCRIPT_ZEROS = [
   // Basic Latin (ASCII) — included for completeness / pass-through
   48,
@@ -11321,7 +11321,7 @@ for (const zero of SCRIPT_ZEROS) {
   }
 }
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/anynum/anynum.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/anynum/anynum.js
 var CHAR_0 = 48;
 var CHAR_9 = 57;
 var CHAR_MINUS = 45;
@@ -11399,7 +11399,7 @@ function anynum(str) {
 }
 var anynum_default = anynum;
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/strnum/strnum.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/strnum/strnum.js
 var hexRegex = /^[-+]?0x[a-fA-F0-9]+$/;
 var binRegex = /^0b[01]+$/;
 var octRegex = /^0o[0-7]+$/;
@@ -11538,7 +11538,7 @@ function handleInfinity(str, num, options) {
   }
 }
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/fast-xml-parser/src/ignoreAttributes.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/fast-xml-parser/src/ignoreAttributes.js
 function getIgnoreAttributesFn(ignoreAttributes) {
   if (typeof ignoreAttributes === "function") {
     return ignoreAttributes;
@@ -11558,7 +11558,7 @@ function getIgnoreAttributesFn(ignoreAttributes) {
   return () => false;
 }
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/path-expression-matcher/src/Expression.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/path-expression-matcher/src/Expression.js
 var Expression = class {
   /**
    * Create a new Expression
@@ -11721,7 +11721,7 @@ var Expression = class {
   }
 };
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/path-expression-matcher/src/ExpressionSet.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/path-expression-matcher/src/ExpressionSet.js
 var ExpressionSet = class {
   constructor() {
     this._byDepthAndTag = /* @__PURE__ */ new Map();
@@ -11890,7 +11890,7 @@ var ExpressionSet = class {
   }
 };
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/path-expression-matcher/src/Matcher.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/path-expression-matcher/src/Matcher.js
 var MatcherView = class {
   /**
    * @param {Matcher} matcher - The parent Matcher instance to read from.
@@ -12407,7 +12407,7 @@ var Matcher = class {
   }
 };
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/is-unsafe/src/contexts/html.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/is-unsafe/src/contexts/html.js
 var HTML_PATTERNS = [
   {
     id: "html-script-open",
@@ -12500,7 +12500,7 @@ var HTML_PATTERNS = [
 ];
 var html_default = HTML_PATTERNS;
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/is-unsafe/src/contexts/xml.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/is-unsafe/src/contexts/xml.js
 var XML_PATTERNS = [
   {
     id: "xml-cdata-injection",
@@ -12568,7 +12568,7 @@ var XML_PATTERNS = [
 ];
 var xml_default = XML_PATTERNS;
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/is-unsafe/src/contexts/svg.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/is-unsafe/src/contexts/svg.js
 var SVG_PATTERNS = [
   {
     id: "svg-script-element",
@@ -12640,7 +12640,7 @@ var SVG_PATTERNS = [
 ];
 var svg_default = SVG_PATTERNS;
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/is-unsafe/src/contexts/sql.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/is-unsafe/src/contexts/sql.js
 var SQL_PATTERNS = [
   {
     id: "sql-block-comment-open",
@@ -12722,7 +12722,7 @@ var SQL_PATTERNS = [
 ];
 var sql_default = SQL_PATTERNS;
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/is-unsafe/src/contexts/shell.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/is-unsafe/src/contexts/shell.js
 var SHELL_PATTERNS = [
   {
     id: "shell-path-traversal-unix",
@@ -12820,7 +12820,7 @@ var SHELL_PATTERNS = [
 ];
 var shell_default = SHELL_PATTERNS;
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/is-unsafe/src/contexts/redos.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/is-unsafe/src/contexts/redos.js
 var REDOS_PATTERNS = [
   {
     id: "redos-nested-quantifier-plus",
@@ -12869,7 +12869,7 @@ var REDOS_PATTERNS = [
 ];
 var redos_default = REDOS_PATTERNS;
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/is-unsafe/src/contexts/nosql.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/is-unsafe/src/contexts/nosql.js
 var sep = `["'\\s]*:`;
 var NOSQL_PATTERNS = [
   // ─── MongoDB $ operator injection ────────────────────────────────────────
@@ -12959,7 +12959,7 @@ var NOSQL_PATTERNS = [
 ];
 var nosql_default = NOSQL_PATTERNS;
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/is-unsafe/src/contexts/log.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/is-unsafe/src/contexts/log.js
 var LOG_PATTERNS = [
   // ─── CRLF / newline injection ─────────────────────────────────────────────
   {
@@ -13033,7 +13033,7 @@ var LOG_PATTERNS = [
 ];
 var log_default = LOG_PATTERNS;
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/is-unsafe/src/contexts/sql-strict.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/is-unsafe/src/contexts/sql-strict.js
 var SQL_STRICT_EXTRA = [
   {
     id: "sql-line-comment",
@@ -13054,7 +13054,7 @@ var SQL_STRICT_EXTRA = [
 var SQL_STRICT_PATTERNS = [...sql_default, ...SQL_STRICT_EXTRA];
 var sql_strict_default = SQL_STRICT_PATTERNS;
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/is-unsafe/src/util/decode-entities.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/is-unsafe/src/util/decode-entities.js
 var NAMED = Object.freeze({
   colon: ":",
   Tab: "	",
@@ -13073,7 +13073,7 @@ function decodeEntities(input) {
   });
 }
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/is-unsafe/src/index.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/is-unsafe/src/index.js
 html_default.label = "HTML";
 xml_default.label = "XML";
 svg_default.label = "SVG";
@@ -13156,7 +13156,7 @@ function isUnsafe(value, context) {
   return false;
 }
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/fast-xml-parser/src/xmlparser/OrderedObjParser.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/fast-xml-parser/src/xmlparser/OrderedObjParser.js
 function extractRawAttributes(prefixedAttrs, options) {
   if (!prefixedAttrs) return {};
   const attrs = options.attributesGroupName ? prefixedAttrs[options.attributesGroupName] : prefixedAttrs;
@@ -13795,7 +13795,7 @@ function sanitizeName(name, options) {
   return name;
 }
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/fast-xml-parser/src/xmlparser/node2json.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/fast-xml-parser/src/xmlparser/node2json.js
 var METADATA_SYMBOL2 = XmlNode.getMetaDataSymbol();
 function stripAttributePrefix(attrs, prefix) {
   if (!attrs || typeof attrs !== "object") return {};
@@ -13907,7 +13907,7 @@ function isLeafTag(obj, options) {
   return false;
 }
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/fast-xml-parser/src/xmlparser/XMLParser.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/fast-xml-parser/src/xmlparser/XMLParser.js
 var XMLParser = class {
   constructor(options) {
     this.externalEntities = {};
@@ -13971,7 +13971,7 @@ var XMLParser = class {
   }
 };
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/fast-xml-builder/src/util.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/fast-xml-builder/src/util.js
 function valToStr(val) {
   return typeof val === "number" && Object.is(val, -0) ? "-0" : String(val);
 }
@@ -13996,7 +13996,7 @@ function resolveName(name, isAttribute2, options, matcher, validator) {
   return isPI ? "?" + result : result;
 }
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/fast-xml-builder/src/orderedJs2Xml.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/fast-xml-builder/src/orderedJs2Xml.js
 var EOL = "\n";
 function detectXmlVersionFromArray(jArray, options) {
   if (!Array.isArray(jArray) || jArray.length === 0) return "1.0";
@@ -14238,7 +14238,7 @@ function replaceEntitiesValue2(textValue, options) {
   return textValue;
 }
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/fast-xml-builder/src/ignoreAttributes.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/fast-xml-builder/src/ignoreAttributes.js
 function getIgnoreAttributesFn2(ignoreAttributes) {
   if (typeof ignoreAttributes === "function") {
     return ignoreAttributes;
@@ -14258,7 +14258,7 @@ function getIgnoreAttributesFn2(ignoreAttributes) {
   return () => false;
 }
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/fast-xml-builder/src/fxb.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/fast-xml-builder/src/fxb.js
 var defaultOptions3 = {
   attributeNamePrefix: "@_",
   attributesGroupName: false,
@@ -14705,10 +14705,10 @@ function isAttribute(name) {
   }
 }
 
-// ../../竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/fast-xml-parser/src/xmlbuilder/json2xml.js
+// <local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/.work/docx-build/node_modules/fast-xml-parser/src/xmlbuilder/json2xml.js
 var json2xml_default = Builder;
 
-// plugins/dsh-engine/docs/upstream/mike/docxTrackedChanges.ts
+// docxTrackedChanges.ts
 function getZipEntry(zip, pathSlash) {
   const direct = zip.file(pathSlash);
   if (direct) return direct;
@@ -15156,29 +15156,81 @@ async function extractDocxBodyText(bytes) {
   return (await readDocxParagraphTexts(bytes)).join("\n");
 }
 async function readDocxParagraphTexts(bytes) {
+  return (await readDocxBodyWithTableMap(bytes)).lines;
+}
+async function readDocxTableMap(bytes) {
+  return (await readDocxBodyWithTableMap(bytes)).tableMap;
+}
+async function readDocxBodyWithTableMap(bytes) {
   const zip = await import_jszip.default.loadAsync(bytes);
   const docXmlFile = getZipEntry(zip, "word/document.xml");
-  if (!docXmlFile) return [];
+  if (!docXmlFile) return { lines: [], tableMap: [] };
   const docXmlRaw = await docXmlFile.async("string");
   const parser = createParser();
   const tree = parser.parse(docXmlRaw);
   const bodyChildren = findBody(tree);
-  if (!bodyChildren) return [];
+  if (!bodyChildren) return { lines: [], tableMap: [] };
   const lines = [];
+  const tableMap = [];
+  const pendingCells = [];
+  const paragraphIndexByNode = /* @__PURE__ */ new Map();
   const collect = (nodes) => {
     for (const n of nodes) {
       const name = elName(n);
       if (!name) continue;
       if (name === "w:p") {
         const flat = flattenParagraph(elChildren(n));
+        paragraphIndexByNode.set(n, lines.length);
         lines.push(flat.paraText);
       } else if (name === "w:tbl" || name === "w:tr" || name === "w:tc" || name === "w:sdt" || name === "w:sdtContent") {
         collect(elChildren(n));
       }
     }
   };
-  collect(bodyChildren);
-  return lines;
+  const collectTable = (tblNode) => {
+    let rowIndex = 0;
+    for (const tr of elChildren(tblNode)) {
+      if (elName(tr) !== "w:tr") continue;
+      let cellIndex = 0;
+      for (const tc of elChildren(tr)) {
+        if (elName(tc) !== "w:tc") continue;
+        const paragraphs = [];
+        let nested = false;
+        const collectCell = (nodes) => {
+          for (const n of nodes) {
+            const name = elName(n);
+            if (!name) continue;
+            if (name === "w:p") paragraphs.push(n);
+            else if (name === "w:tbl") nested = true;
+            else if (name === "w:sdt" || name === "w:sdtContent") collectCell(elChildren(n));
+          }
+        };
+        collectCell(elChildren(tc));
+        pendingCells.push({ rowIndex, cellIndex, nested, paragraphs });
+        cellIndex++;
+      }
+      rowIndex++;
+    }
+  };
+  for (const n of bodyChildren) {
+    const name = elName(n);
+    if (name === "w:tbl") {
+      collectTable(n);
+      collect(elChildren(n));
+    } else {
+      collect([n]);
+    }
+  }
+  for (const cell of pendingCells) {
+    tableMap.push(
+      cell.nested ? { rowIndex: cell.rowIndex, cellIndex: cell.cellIndex, nested: true } : {
+        rowIndex: cell.rowIndex,
+        cellIndex: cell.cellIndex,
+        paragraphIndexes: cell.paragraphs.map((node) => paragraphIndexByNode.get(node)).filter((index) => index !== void 0)
+      }
+    );
+  }
+  return { lines, tableMap };
 }
 async function extractTrackedChangeIds(bytes) {
   const zip = await import_jszip.default.loadAsync(bytes);
@@ -15501,5 +15553,6 @@ export {
   extractTrackedChangeDetails,
   extractTrackedChangeIds,
   readDocxParagraphTexts,
+  readDocxTableMap,
   resolveTrackedChange
 };

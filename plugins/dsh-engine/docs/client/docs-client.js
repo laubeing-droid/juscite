@@ -11,6 +11,10 @@ import {Conversion} from './conversion.js'
   // P04-W11：规则库页组件（./playbooks.js，登记见 PROVENANCE.md「docs 包 P04-W11」节）；
   // 同 owner 内部 import，随本 factory 一并打包，React 仍宿主 external。
   const { PlaybookPage } = require('./playbooks.js')
+  // P04-W12：表格交错定位 DP（../upstream/doc-heuristics 纯函数）与八阶段质量纯函数
+  // （../review-delivery.js 无 import 依赖）；同 owner 内联打包，React 仍宿主 external。
+  const { locateTableQuote } = require('../upstream/doc-heuristics/table-quote-locator.js')
+  const { qualityStages, qualityVerdict } = require('../review-delivery.js')
   // P13-W152：侧栏运行流投影（A1298）与封闭封套（A0861/M016）同构建内联。
   import { createRevisionRun, createRevisionRunTransport, createClientToolCallOwner } from './revision-run.js'
   import { buildEnvelope, validateEnvelope } from '../editor-context.mjs'
@@ -1362,6 +1366,240 @@ import {Conversion} from './conversion.js'
         h('pre', { style: { whiteSpace: 'pre-wrap', fontSize: 12 } }, result.markdown.slice(0, 2000))))
   }
 
+  // ── P04-W12（A0648/A0640/A0641/A0644/A0964）：取证校对 / 质量审查 / 对抗评估 /
+  //    表格定位四组件。报告一律是独立附件（POST /review-reports 存档，固定源
+  //    revision），律师逐条人工采纳才走 docx_comments/docx_edit tracked 面；未采纳
+  //    不改正文；对抗报告完成前后显示 DOCX bytes(sha256)/revision 核对值，变化即示
+  //    异常。表格唯一行定位走 docs/upstream/doc-heuristics DP（唯一行才选中；失败显示
+  //    not_found/ambiguous/limit 准确原因，不返回首命中伪范围）。──
+  const P04W12_CATEGORIES = ['Definitions', 'Cross-References', 'Internal Consistency', 'Parties and Entity Names', 'Numbers, Dates, and Calculations', 'Grammar and Typos', 'Numbering', 'Formatting']
+  const P04W12_SEVERITY_ORDER = { critical: 0, high: 1, medium: 2, low: 3 }
+
+  async function p04w12Sha256Hex(bytes) {
+    if (!(globalThis.crypto && globalThis.crypto.subtle)) throw new Error('当前环境无 WebCrypto，无法计算 bytes 核对值')
+    const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes))
+    return Array.from(new Uint8Array(digest)).map(byte => byte.toString(16).padStart(2, '0')).join('')
+  }
+
+  // 表格定位控制：唯一行才滚动/选中（firstQuote 交回 DocsPage 的现 findRanges 面）；
+  // 失败显示准确原因（not_found / ambiguous / limit），绝不首命中伪定位。
+  function TableLocateControl({ quote, row, locateText }) {
+    const [state, setState] = useState(null)
+    const locate = () => {
+      try {
+        if (row && Array.isArray(row.tableRows) && row.tableRows.length) {
+          const located = locateTableQuote({ rows: row.tableRows }, quote)
+          if (located.status !== 'found') {
+            setState(located.status === 'ambiguous' ? { status: 'ambiguous', reason: '引文可对应多行，不猜位置' }
+              : located.status === 'limit' ? { status: 'limit', reason: '超出定位预算（格数/字数/状态上限）' }
+                : { status: 'not_found', reason: '引文按列交错不可复原于任何一行' })
+            return
+          }
+          setState({ status: 'found', reason: `唯一行：段落 ${located.row.first}–${located.row.last}` })
+          if (row.firstQuote && locateText) locateText(row.firstQuote)
+          return
+        }
+        const located = locateText ? locateText(quote) : { status: 'limit', reason: '无定位通道' }
+        setState(located && located.status === 'found' ? { status: 'found', reason: '已定位并选中' } : located)
+      } catch (error) {
+        setState({ status: 'limit', reason: String(error.message || error) })
+      }
+    }
+    return h('span', { className: 'jd-actions', 'data-p04w12-locate': true },
+      h('button', { type: 'button', 'data-p04w12-locate-run': true, onClick: locate }, '定位'),
+      state && h('small', { className: state.status === 'found' ? 'jd-muted' : 'jd-error', 'data-p04w12-locate-status': state.status },
+        state.status === 'found' ? '已定位：' + (state.reason || '') :
+          state.status === 'ambiguous' ? 'ambiguous：' + (state.reason || '多处命中，未唯一定位，不选首项') :
+            state.status === 'limit' ? 'limit：' + (state.reason || '超出定位预算') : 'not_found：' + (state.reason || '原文未找到')))
+  }
+
+  // 取证校对面板：8 类目分 pass（五列 Severity/Category/Location/Issue/Fix），
+  // 每条 Location 可调 TableLocateControl；人工点「采纳」才经 onAskAgent 走
+  // docx_comments/docx_edit tracked 写入；未采纳不改正文。
+  function ProofreadPanel({ current, onAskAgent, busy, act, locateText }) {
+    const [pasted, setPasted] = useState('')
+    const [report, setReport] = useState(null)
+    const [error, setError] = useState('')
+    const [notice, setNotice] = useState('')
+    const load = () => act(async () => {
+      let parsed
+      try { parsed = JSON.parse(pasted) } catch { throw new Error('报告不是合法 JSON（粘贴取证校对运行的 findings JSON）') }
+      const findings = Array.isArray(parsed) ? parsed : parsed?.findings
+      if (!Array.isArray(findings) || !findings.length) throw new Error('报告 JSON 需为非空 findings 数组（或 {findings:[…]}）')
+      for (const row of findings) {
+        if (!row || typeof row !== 'object' || !row.category || !row.issue) throw new Error('每条发现至少需要 category 与 issue 字段')
+      }
+      setError(''); setNotice('')
+      setReport({ findings, sourceRevision: current?.revision ?? null })
+    })
+    const adopt = row => act(async () => {
+      if (typeof onAskAgent !== 'function') throw new Error('当前工作台尚未接入文书对话（docx_comments/docx_edit 通道未接线），未写入')
+      if (!current) throw new Error('先打开文书')
+      const reply = await onAskAgent({
+        documentId: current.id, revision: current.revision,
+        text: `docx_comments 采纳取证校对发现（${row.category} @ ${row.location || '未指明位置'}）：${row.issue}${row.fix ? ' 建议修复：' + row.fix : ''}。该条为律师人工点选采纳；请以批注/修订落到对应位置，其余未点选发现不得改动正文。`,
+      })
+      setNotice('已提交采纳意图（' + row.category + '）；写入仍需在修订审阅逐条接受/拒绝，未采纳条目不改正文。')
+      return reply
+    })
+    const grouped = report ? P04W12_CATEGORIES.map(category => ({
+      category,
+      rows: report.findings.filter(row => row.category === category)
+        .slice().sort((a, b) => (P04W12_SEVERITY_ORDER[a.severity] ?? 9) - (P04W12_SEVERITY_ORDER[b.severity] ?? 9)),
+    })) : []
+    const stale = report && current && report.sourceRevision != null && Number(current.revision) > Number(report.sourceRevision)
+    return h('section', { className: 'jd-stage', 'data-p04w12-proofread': true, 'aria-label': '取证校对' },
+      h('div', { className: 'jd-stage-head' }, h('h2', null, '取证校对（8 类目分 pass · 四档严重度）'),
+        h('p', { className: 'jd-muted' }, '粘贴校对运行输出的 findings JSON；报告只是附件，人工逐条采纳才写 tracked 修订。只粘贴文本运行时报告会列明未检链接/字体/修订/元数据。')),
+      h('textarea', { rows: 3, value: pasted, 'aria-label': '校对报告 JSON', 'data-p04w12-proofread-paste': true, placeholder: '{"findings":[{"severity":"critical","category":"Formatting","location":"第2段","issue":"mailto 显示 .com 实际 .com.ph","fix":"改正隐藏目标"}]}', style: { width: '100%', font: 'inherit' }, onChange: event => setPasted(event.target.value) }),
+      h('div', { className: 'jd-actions' },
+        h('button', { type: 'button', disabled: busy || !pasted.trim(), 'data-p04w12-proofread-load': true, onClick: load }, '载入报告'),
+        current && h('small', { className: 'jd-muted' }, '当前文书 r' + current.revision)),
+      error && h('p', { className: 'jd-error', role: 'alert' }, error),
+      notice && h('p', { className: 'jd-notice', role: 'status' }, notice),
+      stale && h('p', { className: 'jd-error', role: 'status', 'data-p04w12-proofread-stale': true }, '报告出自 r' + report.sourceRevision + '，当前文书已是 r' + current.revision + '——已过时，请重跑取证校对。'),
+      report && grouped.map(group => group.rows.length && h('div', { className: 'jd-change', key: group.category, 'data-p04w12-pass': group.category },
+        h('div', { className: 'jd-change-meta' }, h('strong', null, group.category + ' · ' + group.rows.length + ' 条'),
+          h('span', null, '重点：' + (group.rows.slice(0, 5).map(row => row.issue).join('；') || '无'))),
+        h('table', null,
+          h('thead', null, h('tr', null, ['Severity', 'Category', 'Location', 'Issue', 'Fix'].map(title => h('th', { key: title }, title)))),
+          h('tbody', null, group.rows.map((row, index) => h('tr', { key: index, 'data-p04w12-finding': index },
+            h('td', null, row.severity || 'low'), h('td', null, row.category), h('td', null, row.location || ''),
+            h('td', null, row.issue), h('td', null, row.fix || ''),
+            h('td', null,
+              h(TableLocateControl, { quote: row.locationQuote || row.quote || row.issue, row, locateText }),
+              h('button', { type: 'button', disabled: busy, 'data-p04w12-adopt': index, onClick: () => adopt(row) }, '采纳')))))))))
+  }
+
+  // 质量审查面板：八阶段分组 + critical/major/minor 计数 + ready 判定与逐发现确认；
+  // 报告显示 sourceRevision，当前版本更高时黄条标「已过时」；仅 text 输入明确未检
+  // 布局/修订/元数据，不称全质量通过。
+  function QualityReviewPanel({ current, busy, act }) {
+    const [pasted, setPasted] = useState('')
+    const [textOnly, setTextOnly] = useState(false)
+    const [result, setResult] = useState(null)
+    const [error, setError] = useState('')
+    const [notice, setNotice] = useState('')
+    const run = () => act(async () => {
+      let parsed
+      try { parsed = JSON.parse(pasted) } catch { throw new Error('发现 JSON 不合法（需 [{stage,severity,location,issue,suggestion,confidence,gaps?}]）') }
+      const findings = Array.isArray(parsed) ? parsed : parsed?.findings
+      const stages = qualityStages(findings ?? [], { textOnly })
+      const verdict = qualityVerdict(stages, current?.revision ?? null)
+      setError(''); setNotice('')
+      setResult({ stages, verdict, confirmed: {} })
+    })
+    const archive = () => act(async () => {
+      if (!current) throw new Error('先打开文书')
+      if (!result) throw new Error('先跑八阶段审查')
+      const lines = ['# 成稿质量审查（八阶段）', '', 'verdict: ' + result.verdict.verdict, '',
+        'critical/major/minor: ' + result.verdict.counts.critical + '/' + result.verdict.counts.major + '/' + result.verdict.counts.minor, '']
+      for (const stage of result.stages.stages) {
+        if (!stage.findings.length) continue
+        lines.push('## ' + stage.label)
+        for (const finding of stage.findings) {
+          lines.push('- [' + finding.severity + '] ' + (finding.location || '') + ' ' + finding.issue + (finding.suggestion ? '（建议：' + finding.suggestion + '）' : '') + ' · 置信 ' + finding.confidence)
+        }
+      }
+      const markdown = lines.join('\n')
+      const saved = await api('review-reports', { documentId: current.id, revision: current.revision, kind: 'quality', markdown })
+      if (!saved.ok) throw new Error(saved.error || '存档失败')
+      setNotice('已存档为独立报告附件：' + saved.documentId + '（锚定 r' + saved.sourceRevision + '）。')
+      return saved
+    })
+    const confirmFinding = key => setResult(previous => ({ ...previous, confirmed: { ...previous.confirmed, [key]: !previous.confirmed[key] } }))
+    const stale = result && current && result.verdict.sourceRevision != null && Number(current.revision) > Number(result.verdict.sourceRevision)
+    return h('section', { className: 'jd-stage', 'data-p04w12-quality': true, 'aria-label': '成稿质量审查' },
+      h('div', { className: 'jd-stage-head' }, h('h2', null, '成稿质量审查（八阶段 · ready 判定）'),
+        h('p', { className: 'jd-muted' }, '内部计算/编号/引用与外部现行法源分列证据；未核权威保 low confidence；大缺口（未决关键金额/缺签署方/旧法引用未核）不得 ready。')),
+      h('textarea', { rows: 3, value: pasted, 'aria-label': '质量发现 JSON', 'data-p04w12-quality-paste': true, placeholder: '[{"stage":"internal","severity":"critical","location":"第3条","issue":"金额前后矛盾","gaps":["amount_open"]}]', style: { width: '100%', font: 'inherit' }, onChange: event => setPasted(event.target.value) }),
+      h('div', { className: 'jd-actions' },
+        h('label', null, h('input', { type: 'checkbox', checked: textOnly, 'data-p04w12-quality-textonly': true, onChange: event => setTextOnly(event.target.checked) }), ' 仅文本输入（未检布局/修订/元数据）'),
+        h('button', { type: 'button', disabled: busy || !pasted.trim(), 'data-p04w12-quality-run': true, onClick: run }, '跑八阶段审查'),
+        result && h('button', { type: 'button', disabled: busy || !current, 'data-p04w12-quality-archive': true, onClick: archive }, '存档为独立报告附件')),
+      error && h('p', { className: 'jd-error', role: 'alert' }, error),
+      notice && h('p', { className: 'jd-notice', role: 'status' }, notice),
+      stale && h('p', { className: 'jd-error', role: 'status', 'data-p04w12-quality-stale': true }, '报告出自 r' + result.verdict.sourceRevision + '，当前文书已是 r' + current.revision + '——已过时。'),
+      result && h('div', { 'data-p04w12-quality-result': true },
+        h('p', { 'data-p04w12-quality-verdict': result.verdict.verdict },
+          '判定：' + result.verdict.verdict + ' · critical ' + result.verdict.counts.critical + ' / major ' + result.verdict.counts.major + ' / minor ' + result.verdict.counts.minor +
+          ' · sourceRevision r' + result.verdict.sourceRevision +
+          (result.verdict.hardGaps.length ? ' · 大缺口：' + result.verdict.hardGaps.join('、') : '') +
+          (result.verdict.limitations.length ? ' · ' + result.verdict.limitations.join('；') : '')),
+        result.stages.stages.map(stage => stage.findings.length && h('div', { key: stage.key, 'data-p04w12-stage': stage.key },
+          h('strong', null, stage.label + ' · ' + stage.findings.length),
+          stage.findings.map((finding, index) => h('label', { key: index, style: { display: 'block' } },
+            h('input', { type: 'checkbox', checked: !!result.confirmed[stage.key + ':' + index], onChange: () => confirmFinding(stage.key + ':' + index) }),
+            ' [' + finding.severity + '] ' + (finding.location || '') + ' ' + finding.issue +
+            (finding.suggestion ? '（建议：' + finding.suggestion + '）' : '') + ' · 置信 ' + finding.confidence))))))
+  }
+
+  // 对抗评估面板：「法官冷读」「对方律师攻击」两个动作（经现 onAskAgent 固定
+  // revision，仅给原稿文本不加律师未给背景）；报告渲染为独立附件并存档
+  // POST /review-reports；完成前后 DOCX bytes(sha256)/revision 不变显示核对值；
+  // 重开报告回被评版本。
+  function AdversarialPanel({ current, onAskAgent, editor, busy, act, api }) {
+    const [kind, setKind] = useState('')
+    const [report, setReport] = useState(null)
+    const [error, setError] = useState('')
+    const [notice, setNotice] = useState('')
+    const [archived, setArchived] = useState([])
+    const [audience, setAudience] = useState('怀疑法官')
+    const refreshArchived = () => act(async () => {
+      if (!current) throw new Error('先打开文书')
+      const list = await api('review-reports?documentId=' + encodeURIComponent(current.id))
+      setArchived(list.items ?? [])
+    })
+    const run = wanted => act(async () => {
+      if (typeof onAskAgent !== 'function') throw new Error('当前工作台尚未接入文书对话（onAskAgent 通道未接线）')
+      if (!current) throw new Error('先打开文书')
+      setError(''); setNotice(''); setReport(null)
+      const bytesBefore = await editor.current.save()
+      const shaBefore = await p04w12Sha256Hex(bytesBefore)
+      const revisionBefore = current.revision
+      setKind(wanted); setNotice('已提交（' + (wanted === 'cold-read' ? '法官冷读' : '对方律师攻击') + ' · 固定 r' + revisionBefore + '）……完成后将核对 bytes/revision。')
+      const prompt = wanted === 'cold-read'
+        ? '法官冷读评估（judicial-first-impression 方法）：只给原稿文本，不引入律师未给背景。七段输出（看似何案/困惑点/强感/弱感/未证假设/初判置信/说服所需），事实空跳与已有弱论证分开；「已存在但说服不足」与「缺失未证假设」不得混写；无问题段不强凑缺陷；低中高为主观沟通评估不显示胜诉率；无必要权威只指出缺口不编法条；不预测真实法官态度。被评文书：' + current.title + '（id=' + current.id + '，固定 revision=' + revisionBefore + '，受众：' + audience + '）。'
+        : '对方律师单轮六段攻击（opposing-counsel-attack 方法）：固定被评 revision=' + revisionBefore + '，攻击方立场与程序阶段按当前文书；六段（核心理论/公平重构/主攻/怀疑法官/庭审点/缺失主题）按有内容输出，保原文与材料 ID 定位；「未见证据」不得改写为事实不存在；无根据措辞标事实/法源未核 UNKNOWN；这是内部单边攻击工作稿，不当平衡评估或对外发出。被评文书：' + current.title + '（id=' + current.id + '）。'
+      const reply = await onAskAgent({ documentId: current.id, revision: revisionBefore, text: prompt })
+      const markdown = typeof reply === 'string' ? reply
+        : String(reply?.text ?? reply?.payload?.text ?? reply?.markdown ?? (reply?.payload && typeof reply.payload === 'object' ? JSON.stringify(reply.payload, null, 2) : JSON.stringify(reply, null, 2)))
+      const bytesAfter = await editor.current.save()
+      const shaAfter = await p04w12Sha256Hex(bytesAfter)
+      const unchanged = shaBefore === shaAfter && Number(current.revision) === Number(revisionBefore)
+      const archivedReport = await api('review-reports', { documentId: current.id, revision: revisionBefore, kind: wanted, markdown })
+      if (!archivedReport.ok) throw new Error(archivedReport.error || '报告存档失败')
+      setNotice('完成：DOCX bytes ' + (unchanged ? '未变（核对一致 ' + shaBefore.slice(0, 12) + '…）' : '已变化（异常！前 ' + shaBefore.slice(0, 8) + ' 后 ' + shaAfter.slice(0, 8) + '）') + ' · revision 保持 r' + revisionBefore + ' · 已存档 ' + archivedReport.documentId + '。')
+      setReport({ kind: wanted, markdown, shaBefore, shaAfter, unchanged, revisionBefore, documentId: archivedReport.documentId, sourceRevision: archivedReport.sourceRevision })
+      const list = await api('review-reports?documentId=' + encodeURIComponent(current.id))
+      setArchived(list.items ?? [])
+    })
+    const reopen = item => act(async () => {
+      const loaded = await api('documents/get?id=' + encodeURIComponent(item.id))
+      const content = loaded?.document?.content ?? loaded?.content ?? ''
+      if (!String(content).trim()) throw new Error('报告内容为空或读取失败')
+      setReport({ kind: item.kind, markdown: String(content), shaBefore: null, shaAfter: null, unchanged: null, revisionBefore: item.sourceRevision, documentId: item.id, sourceRevision: item.sourceRevision, reopened: true })
+      setNotice('已重开报告 ' + item.id + '（被评版本 r' + item.sourceRevision + '）。')
+    })
+    return h('section', { className: 'jd-stage', 'data-p04w12-adversarial': true, 'aria-label': '对抗评估' },
+      h('div', { className: 'jd-stage-head' }, h('h2', null, '对抗评估（法官冷读 · 对方律师攻击）'),
+        h('p', { className: 'jd-muted' }, '冷读只给原稿文本不加律师未给背景；攻击是内部单边工作稿，不发客户/法庭；报告为独立附件，不改被评文书任何字节。')),
+      current && h('div', { className: 'jd-actions' },
+        h('label', null, '受众 ', h('input', { type: 'text', value: audience, onChange: event => setAudience(event.target.value), style: { width: 120 } })),
+        h('button', { type: 'button', disabled: busy, 'data-p04w12-cold-read': true, onClick: () => run('cold-read') }, '法官冷读'),
+        h('button', { type: 'button', disabled: busy, 'data-p04w12-attack': true, onClick: () => run('opposing-attack') }, '对方律师攻击'),
+        h('button', { type: 'button', disabled: busy || !current, 'data-p04w12-archived-refresh': true, onClick: refreshArchived }, '刷新报告列表')),
+      error && h('p', { className: 'jd-error', role: 'alert' }, error),
+      notice && h('p', { className: 'jd-notice', role: 'status', 'data-p04w12-adversarial-notice': true }, notice),
+      report && h('div', { className: 'jd-change', 'data-p04w12-adversarial-report': report.kind },
+        h('div', { className: 'jd-change-meta' }, h('strong', null, (report.kind === 'cold-read' ? '法官冷读' : '对方律师攻击') + (report.reopened ? '（重开）' : '')),
+          h('span', null, '被评 r' + report.revisionBefore + (report.unchanged === null ? '' : report.unchanged ? ' · bytes 核对一致' : ' · bytes 已变化（异常）'))),
+        h('pre', { style: { whiteSpace: 'pre-wrap', fontSize: 12 } }, report.markdown.slice(0, 4000))),
+      archived.length > 0 && h('div', { 'data-p04w12-archived': true },
+        archived.map(item => h('div', { className: 'jd-actions', key: item.id },
+          h('button', { type: 'button', disabled: busy, 'data-p04w12-reopen': item.id, onClick: () => reopen(item) }, '重开 ' + (item.kind === 'cold-read' ? '冷读' : item.kind === 'opposing-attack' ? '攻击' : '质量') + '（r' + item.sourceRevision + '）')))))
+  }
+
   function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplication, selectionResult, navigationTarget, pendingIntent, ackApplicationIntent, runApplicationIntent } = {}) {
     const caseId = navigationTarget?.caseId || ''
     const caseRef = useRef(caseId)
@@ -1437,6 +1675,10 @@ import {Conversion} from './conversion.js'
     // P04-W11：规则库页开关——工具栏「规则库」按钮切到 PlaybookPage（源文档仍同原件
     // 编辑器，切回即恢复；不新增页面插槽）。
     const [showPlaybooks, setShowPlaybooks] = useState(false)
+    // P04-W12：取证校对/质量审查/对抗评估三面板开关（报告独立附件，采纳才走 tracked）。
+    const [showProofread, setShowProofread] = useState(false)
+    const [showQualityReview, setShowQualityReview] = useState(false)
+    const [showAdversarial, setShowAdversarial] = useState(false)
     // P04-W10：立场确认（按 docId 记忆五项+锁版本）/交付三卡/意见书/六闸报告/快览
     // 五面板状态（挂 docs-writing 侧栏审查区，全程同一 OnlyOffice 主界面，不加第二编辑面）。
     const [stanceByDoc, setStanceByDoc] = useState({})
@@ -3006,6 +3248,21 @@ import {Conversion} from './conversion.js'
       if (typeof located.range?.Select === 'function') located.range.Select()
       if (alive.current) setNotice('已定位分段 #' + (section.seq + 1) + ' · ' + section.title + '（r' + section.baseRevision + '）')
     })
+    // P04-W12：校对/审查面板的回定位通道——现 findRanges 面的只读包装（状态返回
+    // {status:'found'|'ambiguous'|'not_found', reason}，唯一命中才选中，不抛页级错误）。
+    const p04w12LocateText = quote => {
+      if (!editor.current?.nativeApi) return { status: 'limit', reason: '编辑器未就绪（先打开文书）' }
+      const query = String(quote ?? '').trim()
+      if (!query) return { status: 'not_found', reason: '该发现没有可定位原文' }
+      const located = findRanges(editor.current.nativeApi, query)
+      if (located.status === 'found') {
+        if (typeof located.range?.Select === 'function') located.range.Select()
+        return { status: 'found' }
+      }
+      return located.status === 'ambiguous'
+        ? { status: 'ambiguous', reason: '原文出现 ' + located.candidates.length + ' 处，未唯一定位（不选首项）' }
+        : { status: 'not_found', reason: '原文未找到' }
+    }
     return h('main', { className: 'jd-page' }, h('header', { className: 'jd-header' }, h('div', null, h('h1', null, '文书起草'), h(DocsStats,{documents}), h('p', null, current ? current.title + ' · 版本 ' + current.revision + (dirty ? ' · 尚未保存' : ' · 已保存') : '打开 DOCX，在原文中编辑并逐项审阅 Agent 修改。')),
       h('div', { className: 'jd-actions' }, button('导入 DOCX/DOC', () => fileInput.current.click()), button('保存', () => act(save), { disabled: busy || !current }),
         h('input', { type: 'text', value: downloadAs, disabled: busy || !current, placeholder: '本次下载名（可选）', 'aria-label': '本次下载名', style: { width: 160 }, onChange: event => setDownloadAs(event.target.value) }),
@@ -3026,7 +3283,11 @@ import {Conversion} from './conversion.js'
           const url = URL.createObjectURL(new Blob([bytes], { type: MIME })), anchor = document.createElement('a'); anchor.href = url; anchor.download = name; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
         }), { disabled: busy || !current }), button('导出 PDF', () => exportPdf(), { disabled: busy || !current }), button('对比参考版本', () => act(compareReference), { disabled: busy || !current }), button('格式规范化', () => act(pickReferenceFormat), { disabled: busy || !current }),
         // P04-W11：规则库入口——在本页内渲染 PlaybookPage（导入指南编译/运行审查/规则簿生成）。
-        button('规则库', () => setShowPlaybooks(value => !value), { 'aria-pressed': showPlaybooks }))),
+        button('规则库', () => setShowPlaybooks(value => !value), { 'aria-pressed': showPlaybooks }),
+        // P04-W12：校对/质量审查/对抗评估三入口（报告独立附件；采纳才走 tracked 面）。
+        button('校对', () => setShowProofread(value => !value), { 'aria-pressed': showProofread, disabled: busy || !current }),
+        button('质量审查', () => setShowQualityReview(value => !value), { 'aria-pressed': showQualityReview, disabled: busy || !current }),
+        button('对抗评估', () => setShowAdversarial(value => !value), { 'aria-pressed': showAdversarial, disabled: busy || !current }))),
       h('input', { type: 'file', accept: '.docx', ref: compareInput, hidden: true, onChange: event => { const file = event.target.files[0]; if (file) runCompare(file); event.target.value = '' } }),
       // P03-W50：格式规范化参考件选择（选件即预览对齐目标→确认调 /format/reference）。
       h('input', { type: 'file', accept: '.docx', ref: refFormatInput, hidden: true, onChange: event => { const file = event.target.files[0]; if (file) runReferenceFormat(file); event.target.value = '' } }),
@@ -3366,6 +3627,11 @@ import {Conversion} from './conversion.js'
           renderMemoView({ busy, hasCurrent: !!current, current, memo: memoView, onJump: jumpToMemoAnchor }),
           renderVerifyReportView({ busy, hasCurrent: !!current, report: verifyReport, onRun: runVerifyGates }),
           renderInsightPanel({ busy, hasCurrent: !!current, insights: insightState, onGenerate: generateInsights, onConfirmTask: confirmInsightTask }),
+          // P04-W12：取证校对/质量审查/对抗评估三面板（工具栏三按钮开关；报告独立
+          // 附件，采纳才走现 docx_comments/docx_edit tracked 面）。
+          showProofread && current && h(ProofreadPanel, { key: 'p04w12-proofread', current, onAskAgent, busy, act, locateText: p04w12LocateText }),
+          showQualityReview && current && h(QualityReviewPanel, { key: 'p04w12-quality', current, busy, act }),
+          showAdversarial && current && h(AdversarialPanel, { key: 'p04w12-adversarial', current, onAskAgent, editor, busy, act, api }),
           // P03-W09：审查快照（决定集入内部部件+外发提示+恢复预览）、请求复核流与谈判
           // 状态三面板（谈判主档在 cases 合同行，docs 只存便携投影）。
           renderReviewSnapshotPanel({ busy, hasCurrent: !!current, snap, onWrite: writeReviewSnapshot, onRead: readReviewSnapshotState }),

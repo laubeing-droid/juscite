@@ -755,3 +755,67 @@ export function memoToMarkdown(groups, meta = {}) {
   if (meta.unreviewedScope) lines.push(`未审范围：${str(meta.unreviewedScope)}`)
   return lines.join('\n').trim() + '\n'
 }
+
+/* ── P04-W12（A0644/G043）：八阶段成稿质量审查纯函数（分组 + 就绪判定）──
+ * 输入 findings 每条：{stage, severity: 'critical'|'major'|'minor', location, issue,
+ * suggestion, confidence: 'high'|'medium'|'low', gaps?: string[]}。stage 取八阶段
+ * key；severity 按影响定（不按字符大小）。qualityVerdict 输出计数与
+ * ready|conditional|not-ready：任一 critical 或大缺口（amount_open 未决关键金额 /
+ * missing_signatory 缺签署方 / stale_law_unverified 旧法引用未核）→ not-ready；
+ * 仅 text 输入（limitations 非空：未检布局/修订/元数据）或 major>0 或外部法源低
+ * 置信 → conditional；结论附 sourceRevision 供客户端过期标记。 */
+export const QUALITY_STAGES = [
+  { key: 'context', label: '上下文' },
+  { key: 'structure', label: '结构' },
+  { key: 'language', label: '语言' },
+  { key: 'internal', label: '内部一致' },
+  { key: 'external-law', label: '外部法源' },
+  { key: 'completeness', label: '完整' },
+  { key: 'risk', label: '风险' },
+  { key: 'readiness', label: '就绪' },
+]
+
+export function qualityStages(findings, { textOnly = false } = {}) {
+  const stages = QUALITY_STAGES.map(stage => ({ ...stage, findings: [] }))
+  const byKey = new Map(stages.map(stage => [stage.key, stage]))
+  for (const finding of Array.isArray(findings) ? findings : []) {
+    const stage = byKey.get(String(finding?.stage ?? ''))
+    if (!stage) continue // 未知阶段不入组（不静默改挂 risk）
+    stage.findings.push({
+      severity: ['critical', 'major', 'minor'].includes(finding.severity) ? finding.severity : 'minor',
+      location: String(finding.location ?? ''),
+      issue: String(finding.issue ?? ''),
+      suggestion: String(finding.suggestion ?? ''),
+      confidence: ['high', 'medium', 'low'].includes(finding.confidence) ? finding.confidence : 'medium',
+      ...(Array.isArray(finding.gaps) && finding.gaps.length ? { gaps: finding.gaps.map(String) } : {}),
+    })
+  }
+  return {
+    stages,
+    limitations: textOnly ? ['仅文本输入：布局、修订（tracked changes）与元数据（含超链接目标）未检，不构成全量质量通过'] : [],
+  }
+}
+
+const QUALITY_HARD_GAPS = new Set(['amount_open', 'missing_signatory', 'stale_law_unverified'])
+
+export function qualityVerdict(stages, sourceRevision) {
+  const all = (Array.isArray(stages?.stages) ? stages.stages : [])
+    .flatMap(stage => (stage.findings ?? []).map(finding => ({ ...finding, stage: stage.key })))
+  const counts = { critical: 0, major: 0, minor: 0 }
+  for (const finding of all) counts[finding.severity] += 1
+  const hardGaps = [...new Set(all.flatMap(finding => finding.gaps ?? []).filter(gap => QUALITY_HARD_GAPS.has(gap)))]
+  const limitations = Array.isArray(stages?.limitations) ? stages.limitations : []
+  const unverifiedExternal = all.some(finding => finding.stage === 'external-law' && finding.confidence === 'low')
+  const verdict = (counts.critical > 0 || hardGaps.length > 0) ? 'not-ready'
+    : (counts.major > 0 || limitations.length > 0 || unverifiedExternal) ? 'conditional'
+      : 'ready'
+  return {
+    verdict,
+    ready: verdict === 'ready',
+    counts,
+    hardGaps,
+    limitations,
+    unverifiedExternal,
+    sourceRevision,
+  }
+}

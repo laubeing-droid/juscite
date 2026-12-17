@@ -328,6 +328,177 @@ def detect_complex_features(path: Path) -> dict[str, bool]:
     return features
 
 
+# P04-W12（A0648/G043）：--artifact-details 取证读面。只读 ZIP + 标准库 XML 遍历
+# 正文/页眉脚/脚注尾注及各自 rels，输出真实对象清单——每个 w:hyperlink 的显示
+# 文字与 r:id 实际 Target、每个 run 的 font/style 属性（原样 raw，不做样式继承
+# 解析，未解析处一律 raw/unknown 不伪 computed）、comments/revisions/numbering
+# 及其位置。不改任何 OOXML，不写输出 DOCX；缺省关闭（cmd_inspect 原调用行为
+# 完全不变）。沿现 fail/emit 报错与输出，不新增验证框架。
+_W_NS = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+_R_NS = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
+_PKG_REL_NS = "{http://schemas.openxmlformats.org/package/2006/relationships}"
+_ARTIFACT_CAPS = {"runs": 400, "revisions": 200, "numbering": 200, "comments": 100}
+
+
+def _text_of(element: Any) -> str:
+    return "".join(node.text or "" for node in element.iter(f"{_W_NS}t"))
+
+
+def _attr(element: Any, name: str) -> str:
+    return element.get(f"{_W_NS}{name}") or ""
+
+
+def _read_part_rels(zf: zipfile.ZipFile, part: str) -> dict[str, dict[str, str]]:
+    base = part.rsplit("/", 1)
+    rels_name = f"{base[0]}/_rels/{base[1]}.rels" if len(base) == 2 else f"_rels/{part}.rels"
+    table: dict[str, dict[str, str]] = {}
+    try:
+        payload = zf.read(rels_name)
+    except KeyError:
+        return table
+    import xml.etree.ElementTree as etree
+
+    root = etree.fromstring(payload)
+    for rel in root.iter(f"{_PKG_REL_NS}Relationship"):
+        entry = {
+            "target": rel.get("Target") or "",
+            "mode": rel.get("TargetMode") or "internal",
+        }
+        table[rel.get("Id") or ""] = entry
+    return table
+
+
+def _scan_part_artifacts(
+    part: str,
+    payload: bytes,
+    rels: dict[str, dict[str, str]],
+    details: dict[str, Any],
+    where: dict[str, int],
+) -> None:
+    import xml.etree.ElementTree as etree
+
+    try:
+        root = etree.fromstring(payload)
+    except etree.ParseError:
+        details.setdefault("unparsable_parts", []).append(part)
+        return
+    paragraph_index = 0
+    run_index = 0
+    for paragraph in root.iter(f"{_W_NS}p"):
+        paragraph_index += 1
+        run_index = 0
+        for child in paragraph.iter():
+            tag = child.tag
+            if tag == f"{_W_NS}hyperlink":
+                relationship_id = child.get(f"{_R_NS}id") or ""
+                rel = rels.get(relationship_id)
+                details["hyperlinks"].append({
+                    "part": part,
+                    "paragraph": paragraph_index,
+                    "text": _text_of(child),
+                    "r_id": relationship_id,
+                    "target": rel["target"] if rel else "unknown",
+                    "target_mode": rel["mode"] if rel else "missing_relationship",
+                })
+            elif tag == f"{_W_NS}r":
+                run_index += 1
+                text = _text_of(child)
+                rpr = child.find(f"{_W_NS}rPr")
+                fonts: dict[str, str] = {}
+                size = None
+                style = None
+                if rpr is not None:
+                    rfonts = rpr.find(f"{_W_NS}rFonts")
+                    if rfonts is not None:
+                        for key in ("ascii", "hAnsi", "eastAsia", "cs"):
+                            value = rfonts.get(f"{_W_NS}{key}")
+                            if value:
+                                fonts[key] = value
+                    size_value = rpr.find(f"{_W_NS}sz")
+                    size = size_value.get(f"{_W_NS}val") if size_value is not None else None
+                    style_value = rpr.find(f"{_W_NS}rStyle")
+                    style = style_value.get(f"{_W_NS}val") if style_value is not None else None
+                where["runs"] += 1
+                entry = {
+                    "part": part, "paragraph": paragraph_index, "run": run_index,
+                    "fonts": fonts,
+                    "size_half_points_raw": size,
+                    "style_raw": style,
+                    "text_sample": text[:120],
+                }
+                if where["runs"] <= _ARTIFACT_CAPS["runs"]:
+                    details["runs"].append(entry)
+            elif tag in (f"{_W_NS}ins", f"{_W_NS}del"):
+                where["revisions"] += 1
+                if where["revisions"] <= _ARTIFACT_CAPS["revisions"]:
+                    details["revisions"].append({
+                        "part": part, "paragraph": paragraph_index,
+                        "kind": tag.rsplit("}", 1)[-1],
+                        "id_raw": child.get(f"{_W_NS}id") or "",
+                        "author": child.get(f"{_W_NS}author") or "",
+                        "date_raw": child.get(f"{_W_NS}date") or "",
+                        "text_sample": _text_of(child)[:120],
+                    })
+            elif tag == f"{_W_NS}numPr":
+                num_id = child.find(f"{_W_NS}numId")
+                ilvl = child.find(f"{_W_NS}ilvl")
+                where["numbering"] += 1
+                if where["numbering"] <= _ARTIFACT_CAPS["numbering"]:
+                    details["numbering"].append({
+                        "part": part, "paragraph": paragraph_index,
+                        "num_id_raw": num_id.get(f"{_W_NS}val") if num_id is not None else "unknown",
+                        "ilvl_raw": ilvl.get(f"{_W_NS}val") if ilvl is not None else "unknown",
+                    })
+    details["paragraphs_total"] = details.get("paragraphs_total", 0) + paragraph_index
+
+
+def collect_artifact_details(path: Path) -> dict[str, Any]:
+    details: dict[str, Any] = {
+        "style_resolution": "raw",
+        "note": "run/style values are raw OOXML attribute values; style inheritance is not resolved (unknown)",
+        "hyperlinks": [], "runs": [], "revisions": [], "numbering": [], "comments": [],
+        "paragraphs_total": 0,
+    }
+    where = {"runs": 0, "revisions": 0, "numbering": 0}
+    scanned: list[str] = []
+    with zipfile.ZipFile(path) as zf:
+        names = set(zf.namelist())
+        for part in sorted(
+            name for name in names
+            if name in ("word/document.xml", "word/footnotes.xml", "word/endnotes.xml")
+            or (name.startswith("word/header") or name.startswith("word/footer")) and name.endswith(".xml")
+        ):
+            rels = _read_part_rels(zf, part)
+            _scan_part_artifacts(part, zf.read(part), rels, details, where)
+            scanned.append(part)
+        if "word/comments.xml" in names:
+            import xml.etree.ElementTree as etree
+
+            try:
+                comments_root = etree.fromstring(zf.read("word/comments.xml"))
+                for comment in comments_root.iter(f"{_W_NS}comment"):
+                    if len(details["comments"]) < _ARTIFACT_CAPS["comments"]:
+                        details["comments"].append({
+                            "id_raw": comment.get(f"{_W_NS}id") or "",
+                            "author": comment.get(f"{_W_NS}author") or "",
+                            "date_raw": comment.get(f"{_W_NS}date") or "",
+                            "text_sample": _text_of(comment)[:120],
+                        })
+                    where["comments"] = where.get("comments", 0) + 1
+            except etree.ParseError:
+                details.setdefault("unparsable_parts", []).append("word/comments.xml")
+    details["parts_scanned"] = scanned
+    details["runs_total"] = where["runs"]
+    details["runs_truncated"] = where["runs"] > _ARTIFACT_CAPS["runs"]
+    details["revisions_total"] = where["revisions"]
+    details["revisions_truncated"] = where["revisions"] > _ARTIFACT_CAPS["revisions"]
+    details["numbering_total"] = where["numbering"]
+    details["numbering_truncated"] = where["numbering"] > _ARTIFACT_CAPS["numbering"]
+    details["comments_total"] = where.get("comments", len(details["comments"]))
+    details["comments_truncated"] = where.get("comments", 0) > _ARTIFACT_CAPS["comments"]
+    return details
+
+
 def east_asia_font(run_or_style: Any) -> str | None:
     try:
         rpr = run_or_style._element.get_or_add_rPr()
@@ -871,7 +1042,11 @@ def cmd_inspect(args: argparse.Namespace) -> None:
     require_docx(operation)
     path = ensure_docx_path(args.input, operation)
     try:
-        emit({"status": "ok", "operation": operation, "summary": summarize(Document(str(path)), path)})
+        payload: dict[str, Any] = {"status": "ok", "operation": operation, "summary": summarize(Document(str(path)), path)}
+        # P04-W12：可选取证读面，缺省关闭；只读，不改输入字节。
+        if getattr(args, "artifact_details", False):
+            payload["artifact_details"] = collect_artifact_details(path)
+        emit(payload)
     except SystemExit:
         raise
     except Exception as exc:
@@ -4332,6 +4507,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("inspect")
     p.add_argument("--input", required=True)
+    # P04-W12（A0648/G043）：可选取证读面——超链接目标/字体 run/批注修订清单；缺省关闭。
+    p.add_argument("--artifact-details", action="store_true")
     p.set_defaults(func=cmd_inspect)
 
     p = sub.add_parser("normalize")

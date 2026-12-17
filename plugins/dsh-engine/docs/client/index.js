@@ -3534,6 +3534,823 @@ var init_playbooks = __esm({
   }
 });
 
+// plugins/dsh-engine/docs/upstream/doc-heuristics/table-quote-locator.js
+var table_quote_locator_exports = {};
+__export(table_quote_locator_exports, {
+  compactQuote: () => compactQuote,
+  interleaves: () => interleaves,
+  locateTableQuote: () => locateTableQuote,
+  looseComparable: () => looseComparable,
+  uniqueRowIndex: () => uniqueRowIndex
+});
+function compactQuote(text2) {
+  return String(text2 ?? "").replace(/\s/g, "").replace(/[“”＂]/g, '"').replace(/[‘’＇]/g, "'");
+}
+function looseComparable(text2) {
+  return compactQuote(text2).replace(/[，。；：、,.;:！？!?（）()【】\[\]]/g, "");
+}
+function interleaves(quote, cells) {
+  if (cells.length < 2 || cells.reduce((sum, cell) => sum + cell.length, 0) !== quote.length) return false;
+  if (cells.length > 12 || quote.length > 4e3) return void 0;
+  let states = [cells.map(() => 0)], transitions = 0;
+  for (let position = 0; position < quote.length; position++) {
+    const next = /* @__PURE__ */ new Map();
+    for (const state2 of states) for (let cell = 0; cell < cells.length; cell++) {
+      if (++transitions > 15e4) return void 0;
+      if (cells[cell][state2[cell]] !== quote[position]) continue;
+      const advanced = [...state2];
+      advanced[cell]++;
+      next.set(advanced.join(","), advanced);
+      if (next.size > 4096) return void 0;
+    }
+    if (!next.size) return false;
+    states = [...next.values()];
+  }
+  return true;
+}
+function locateTableQuote(table, quote) {
+  const rows = Array.isArray(table?.rows) ? table.rows : [];
+  const compact = compactQuote(quote);
+  const loose = looseComparable(quote);
+  if (loose.length < 12) return { status: "not_found" };
+  const matches = /* @__PURE__ */ new Map();
+  for (let rowIndex = 0; rowIndex < rows.length; rowIndex++) {
+    const row = rows[rowIndex];
+    const paragraphs = (row.cells || []).flatMap((cell) => (cell.paragraphs || []).map((p2) => ({
+      text: String(p2?.text ?? ""),
+      paragraphIndex: Number(p2?.paragraphIndex)
+    }))).filter((p2) => Number.isFinite(p2.paragraphIndex));
+    for (const [normalize, needle] of [[compactQuote, compact], [looseComparable, loose]]) {
+      const cells = (row.cells || []).map((cell) => (cell.paragraphs || []).map((p2) => normalize(p2?.text ?? "")).join("")).filter(Boolean);
+      const matched = interleaves(needle, cells);
+      if (matched === void 0) return { status: "limit" };
+      if (!matched) continue;
+      const indexes = paragraphs.filter((p2) => normalize(p2.text) !== "").map((p2) => p2.paragraphIndex);
+      if (!indexes.length) continue;
+      const first = indexes[0], last = indexes[indexes.length - 1];
+      matches.set(`${first}:${last}`, { rowIndex, first, last });
+      if (matches.size > 1) return { status: "ambiguous" };
+    }
+  }
+  return matches.size === 1 ? { status: "found", row: [...matches.values()][0] } : { status: "not_found" };
+}
+function uniqueRowIndex(table, quote) {
+  const located = locateTableQuote(table, quote);
+  return located.status === "found" ? located.row.rowIndex : null;
+}
+var init_table_quote_locator = __esm({
+  "plugins/dsh-engine/docs/upstream/doc-heuristics/table-quote-locator.js"() {
+    init_define_import_meta_env();
+  }
+});
+
+// plugins/dsh-engine/docs/review-delivery.js
+var review_delivery_exports = {};
+__export(review_delivery_exports, {
+  QUALITY_STAGES: () => QUALITY_STAGES,
+  assessConsentGate: () => assessConsentGate,
+  assessPiaOutcome: () => assessPiaOutcome,
+  attachComplianceManifest: () => attachComplianceManifest,
+  attendanceFromInvites: () => attendanceFromInvites,
+  buildGroups: () => buildGroups,
+  buildNativeInventory: () => buildNativeInventory,
+  checkLength: () => checkLength,
+  classifyEffect: () => classifyEffect,
+  clusterPositions: () => clusterPositions,
+  countWords: () => countWords,
+  createReviewDeliveryService: () => createReviewDeliveryService,
+  memoToMarkdown: () => memoToMarkdown,
+  mountReviewDelivery: () => mountReviewDelivery,
+  natureOf: () => natureOf,
+  onePageTable: () => onePageTable,
+  qualityStages: () => qualityStages,
+  qualityVerdict: () => qualityVerdict,
+  reconcileCounts: () => reconcileCounts,
+  reconcileRecipients: () => reconcileRecipients,
+  tallyItem: () => tallyItem
+});
+function countWords(text2) {
+  const body = str(text2);
+  if (body === "") return 0;
+  let words = 0;
+  for (const token of body.split(/\s+/)) {
+    if (!token) continue;
+    let cjk = 0, alnum = 0;
+    for (const ch of token) {
+      if (CJK_PATTERN.test(ch)) cjk += 1;
+      else if (/[\p{L}\p{N}]/u.test(ch)) alnum += 1;
+    }
+    if (cjk > 0) words += cjk;
+    else if (alnum > 0) words += 1;
+  }
+  return words;
+}
+function checkLength({ text: text2, channel = "email", limit } = {}) {
+  const cap = Number.isInteger(limit) && limit > 0 ? limit : CHANNEL_LENGTH_CAPS[str(channel)] ?? 200;
+  const words = countWords(text2);
+  return {
+    words,
+    cap,
+    channel: str(channel) || "email",
+    pass: words < cap,
+    message: words < cap ? `\u957F\u5EA6\u6838\u9500\u901A\u8FC7\uFF1A${words} \u8BCD < \u4E0A\u9650 ${cap}` : `\u957F\u5EA6\u8D85\u9650\uFF1A${words} \u8BCD \u2265 \u4E0A\u9650 ${cap}\uFF0C\u62D2\u6536\u540E\u518D\u538B\u7F29`
+  };
+}
+function reconcileRecipients({ targets, produced } = {}) {
+  const normalize = (list) => [...new Set((Array.isArray(list) ? list : []).map((item) => str(typeof item === "string" ? item : item?.name ?? item?.audience)).filter((name) => name !== ""))];
+  const want = normalize(targets), got = new Set(normalize(produced));
+  const missing = want.filter((name) => !got.has(name));
+  return {
+    targets: want,
+    matched: want.filter((name) => got.has(name)),
+    missing,
+    complete: want.length > 0 && missing.length === 0
+  };
+}
+function assessConsentGate({ category = "", sameDay = false, hasSeed = false, hasRepository = false } = {}) {
+  const major = MAJOR_ONE_OFF_CATEGORIES.includes(str(category).toLowerCase());
+  const unverified = [
+    "state-law notice\uFF08\u5DDE\u6CD5\u4E66\u9762\u51B3\u8BAE\u8981\u4EF6\u672A\u9010\u6761\u786E\u8BA4\uFF09",
+    "outside counsel review\uFF08\u91CD\u5927\u52A8\u4F5C\u5916\u8BF7\u5F8B\u5E08\u5BA1\u9605\uFF09",
+    "signatory conflicts\uFF08\u5229\u76CA\u51B2\u7A81\u62AB\u9732/\u56DE\u907F\u786E\u8BA4\uFF09"
+  ];
+  if (!hasSeed && !hasRepository) return { gate: "no-precedent", houseFormat: false, readyToSign: false, unverified };
+  if (major && sameDay) return { gate: "stop", houseFormat: true, readyToSign: false, canDraft: true, unverified };
+  if (major) return { gate: "flag", houseFormat: true, readyToSign: false, canDraft: true, unverified };
+  return { gate: "clear", houseFormat: hasSeed || hasRepository, readyToSign: true, unverified: [] };
+}
+function attendanceFromInvites({ invitees = [], attended = [] } = {}) {
+  const unique = (list) => [...new Set((Array.isArray(list) ? list : []).map((name) => str(name)).filter((name) => name !== ""))];
+  const invited = unique(invitees), present = unique(attended);
+  const presentSet = new Set(present);
+  return { invited, present, absentees: invited.filter((name) => !presentSet.has(name)), coveredFromInvites: true };
+}
+function tallyItem({ present = 0, recused = 0, abstained = 0, quorumKnown = false } = {}) {
+  const total = Number(present) || 0, recusedN = Number(recused) || 0, abstainedN = Number(abstained) || 0;
+  if (total < 0 || recusedN < 0 || abstainedN < 0) fail3("\u51FA\u5E2D/\u56DE\u907F/\u5F03\u6743\u4EBA\u6570\u4E0D\u80FD\u4E3A\u8D1F");
+  if (recusedN + abstainedN > total) fail3("\u56DE\u907F+\u5F03\u6743\u4EBA\u6570\u4E0D\u80FD\u8D85\u8FC7\u51FA\u5E2D\u4EBA\u6570");
+  return {
+    present: total,
+    recused: recusedN,
+    abstained: abstainedN,
+    voting: total - recusedN - abstainedN,
+    quorumConfirmed: quorumKnown === true,
+    note: quorumKnown === true ? "quorum \u5DF2\u786E\u8BA4" : "quorum \u672A\u77E5\uFF0C\u4E0D\u5199 confirmed"
+  };
+}
+function assessPiaOutcome({ triage_risk = "", mitigations = [], conclusion = "", explanation = "" } = {}) {
+  const risk = ["high", "medium", "low"].includes(str(triage_risk).toLowerCase()) ? str(triage_risk).toLowerCase() : "";
+  const defaults = [];
+  if (risk === "") defaults.push("triage \u98CE\u9669\u7EA7\u672A\u63D0\u4F9B\uFF1A\u6309\u672A\u5206\u7EA7\u9ED8\u8BA4\u5904\u7406\u5E76\u6CE8\u660E\uFF08\u4E0D\u5728\u65E0\u8F93\u5165\u65F6\u6CBF\u7528\u4EFB\u4F55\u8BC4\u7EA7\uFF09");
+  const rows = (Array.isArray(mitigations) ? mitigations : []).map((row) => ({
+    item: str(row?.item ?? row?.risk) || "\uFF08\u672A\u5177\u540D\u63AA\u65BD\uFF09",
+    status: ["done", "planned", "gap"].includes(str(row?.status).toLowerCase()) ? str(row?.status).toLowerCase() : "gap",
+    evidence: str(row?.evidence)
+  }));
+  const unfinished = rows.filter((row) => row.status !== "done").map((row) => ({ item: row.item, status: row.status }));
+  const missingEvidence = rows.filter((row) => row.status === "done" && row.evidence === "").map((row) => row.item);
+  const unverified = missingEvidence.map((item) => `\u63AA\u65BD\u300C${item}\u300D\u6807 done \u4F46\u7F3A\u5B8C\u6210\u51ED\u636E\uFF08\u65E0\u51ED\u636E\u4E0D\u6309\u5DF2\u5B8C\u6210\u6838\u9500\uFF09`);
+  const normalized = str(conclusion).toLowerCase();
+  const claimingResolved = ["approved", "approved-with-conditions", "low"].includes(normalized);
+  const blocked = risk === "high" || unfinished.length > 0 || missingEvidence.length > 0;
+  let verdict;
+  if (claimingResolved && blocked) {
+    if (str(explanation) === "") {
+      verdict = "blocked";
+      unverified.push(`triage=${risk || "\u672A\u5206\u7EA7"} \u4E14\u6709 ${unfinished.length + missingEvidence.length} \u9879\u672A\u95ED\u73AF\u63AA\u65BD\uFF1A\u4E0D\u5F97\u65E0\u89E3\u91CA\u964D\u4E3A ${normalized}\uFF08severity floor\uFF09`);
+    } else verdict = "downgraded-with-explanation";
+  } else verdict = "ok";
+  return {
+    verdict,
+    conclusion: str(conclusion),
+    triage_risk: risk || "unrated(default noted)",
+    unfinished,
+    missing_evidence: missingEvidence,
+    defaults,
+    unverified,
+    note: verdict === "blocked" ? "PIA \u4E0D\u5F97\u65E0\u89E3\u91CA\u964D\u5230\u4F4E\u98CE\u9669\u6216 approved" : verdict === "downgraded-with-explanation" ? "\u964D\u7EA7\u5DF2\u9644\u89E3\u91CA\uFF1A\u65B0\u7248\u672C\u987B\u8BF4\u660E\u53D8\u66F4\u539F\u56E0" : "\u7ED3\u8BBA\u4E0E\u63AA\u65BD\u72B6\u6001\u4E00\u81F4"
+  };
+}
+function createReviewDeliveryService({ db, docs } = {}) {
+  if (!db || typeof docs?.createDocument !== "function") fail3("review-delivery \u9700\u8981 docs \u5E93\u4E0E\u6587\u4E66\u670D\u52A1\u6CE8\u5165", 500);
+  db.exec(`CREATE TABLE IF NOT EXISTS review_deliveries (
+    id TEXT PRIMARY KEY, review_id TEXT NOT NULL, review_revision INTEGER NOT NULL DEFAULT 0,
+    kind TEXT NOT NULL, audience TEXT NOT NULL DEFAULT '', channel TEXT NOT NULL DEFAULT '',
+    language TEXT NOT NULL DEFAULT '',
+    internal_notes TEXT NOT NULL DEFAULT '', clean_copy TEXT NOT NULL DEFAULT '',
+    length_cap INTEGER NOT NULL DEFAULT 0, length_words INTEGER NOT NULL DEFAULT 0,
+    length_pass INTEGER NOT NULL DEFAULT 1,
+    recipients TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'draft',
+    document_id TEXT NOT NULL DEFAULT '', sent_evidence TEXT NOT NULL DEFAULT '',
+    gate TEXT NOT NULL DEFAULT '', source_of TEXT NOT NULL DEFAULT '',
+    conditions TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS idx_review_deliveries_review ON review_deliveries(review_id, kind)`);
+  if (!db.prepare("PRAGMA table_info(review_deliveries)").all().some((column) => column.name === "conditions")) {
+    db.exec("ALTER TABLE review_deliveries ADD COLUMN conditions TEXT NOT NULL DEFAULT '[]'");
+  }
+  const newId = (prefix) => `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  const rowById = (id) => db.prepare("SELECT * FROM review_deliveries WHERE id = ?").get(str(id));
+  const toDelivery = (row) => row === void 0 ? void 0 : {
+    id: row.id,
+    review_id: row.review_id,
+    review_revision: Number(row.review_revision),
+    kind: row.kind,
+    audience: row.audience,
+    channel: row.channel,
+    language: row.language,
+    internal_notes: row.internal_notes,
+    clean_copy: row.clean_copy,
+    length: { cap: Number(row.length_cap), words: Number(row.length_words), pass: Number(row.length_pass) === 1 },
+    recipients: JSON.parse(row.recipients || "[]"),
+    status: row.status,
+    document_id: row.document_id,
+    sent_evidence: row.sent_evidence,
+    gate: row.gate,
+    source_of: row.source_of,
+    conditions: JSON.parse(row.conditions || "[]"),
+    created_at: row.created_at,
+    updated_at: row.updated_at
+  };
+  const requireDelivery = (id) => {
+    const delivery = toDelivery(rowById(id));
+    if (delivery === void 0) fail3(`\u4EA4\u4ED8\u8349\u7A3F\u4E0D\u5B58\u5728: ${str(id)}`, 404);
+    return delivery;
+  };
+  const assertNotAborted = (signal) => {
+    if (signal?.aborted) fail3("\u8D77\u8349\u5DF2\u53D6\u6D88\uFF1A\u672A\u4EA7\u51FA\u4EFB\u4F55\u4EA4\u4ED8\u8BB0\u5F55\uFF0C\u65E0\u534A\u6210\u54C1");
+  };
+  const sourceDocument = (reviewId, revision) => {
+    const documentId = str(reviewId);
+    if (documentId === "") fail3("\u7F3A\u5C11\u6765\u6E90\u5BA1\u67E5/\u6587\u4E66 id\uFF08\u7F3A seed \u4E0D\u7F16\u9020\uFF09");
+    let document2;
+    try {
+      document2 = docs.getDocument(documentId);
+    } catch {
+      fail3(`\u6765\u6E90\u5BA1\u67E5/\u6587\u4E66\u4E0D\u5B58\u5728: ${documentId}`, 404);
+    }
+    const expected = Number(revision);
+    if (Number.isSafeInteger(expected) && expected > 0 && expected !== Number(document2.revision)) {
+      fail3(`\u6765\u6E90\u5DF2\u6709\u65B0\u7248\u672C\uFF08\u5F53\u524D r${document2.revision}\uFF0C\u8BF7\u6C42 r${expected}\uFF09\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6\u540E\u518D\u4EA4\u4ED8`, 409);
+    }
+    return document2;
+  };
+  return {
+    /** 草稿快照：内部说明/清洁稿分离存行；缺受众不编造（audience 必填）。 */
+    createSnapshot(input = {}) {
+      assertNotAborted(input.signal);
+      const kind = str(input.kind);
+      if (!DELIVERY_KINDS.includes(kind)) fail3(`kind \u53EA\u80FD\u662F ${DELIVERY_KINDS.join("/")}: ${kind}`);
+      const audience = str(input.audience);
+      if (audience === "") fail3("\u7F3A\u5C11\u53D7\u4F17/\u4F1A\u8BAE/\u51B3\u8BAE\u7F3A\u9879\u8BF4\u660E\uFF08\u7F3A\u53D7\u4F17\u4E0D\u7F16\u9020\uFF09");
+      const document2 = sourceDocument(input.review_id ?? input.reviewId, input.revision);
+      const channel = str(input.channel) || "email";
+      const cleanCopy = str(input.clean_copy ?? input.cleanCopy);
+      const check = checkLength({ text: cleanCopy, channel });
+      const timestamp = nowIso(), id = newId("delivery");
+      const gate = kind === "written-consent" ? assessConsentGate({ category: input.category, sameDay: input.same_day ?? input.sameDay, hasSeed: input.has_seed ?? input.hasSeed, hasRepository: input.has_repository ?? input.hasRepository }).gate : "";
+      db.prepare(`INSERT INTO review_deliveries
+        (id, review_id, review_revision, kind, audience, channel, language, internal_notes, clean_copy,
+         length_cap, length_words, length_pass, recipients, status, gate, source_of, conditions, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?)`).run(
+        id,
+        document2.id,
+        Number(document2.revision),
+        kind,
+        audience,
+        channel,
+        str(input.language),
+        str(input.internal_notes ?? input.internalNotes),
+        cleanCopy,
+        check.cap,
+        check.words,
+        check.pass ? 1 : 0,
+        JSON.stringify(Array.isArray(input.recipients) ? input.recipients : []),
+        gate,
+        `review:${document2.id}@${document2.revision}`,
+        JSON.stringify(Array.isArray(input.conditions) ? input.conditions : []),
+        timestamp,
+        timestamp
+      );
+      return { ok: true, delivery: toDelivery(rowById(id)), length: check };
+    },
+    /** 决议/纪要待签态（未收签字仍是草稿/待签；不从 pending_signature 跳到已发送）。 */
+    markPendingSignature(input = {}) {
+      assertNotAborted(input.signal);
+      const delivery = requireDelivery(input.id ?? input.delivery_id);
+      if (delivery.status !== "draft") fail3(`\u53EA\u6709\u8349\u7A3F\u53EF\u8F6C\u5F85\u7B7E\uFF0C\u5F53\u524D ${delivery.status}`);
+      db.prepare(`UPDATE review_deliveries SET status = 'pending_signature', updated_at = ? WHERE id = ?`).run(nowIso(), delivery.id);
+      return { ok: true, delivery: toDelivery(rowById(delivery.id)) };
+    },
+    /**
+     * 交付登记（确定性核销后）：清洁稿必填、长度核销须先过；登记走现 documents 库
+     * （docs.createDocument artifact_role='deliverable'，source_of=review:<id>@<rev>），
+     * 同一 SAVEPOINT 语义由 createDocument 承担；版本冲突（expected_revision 不符）409。
+     */
+    registerDelivery(input = {}) {
+      assertNotAborted(input.signal);
+      const delivery = requireDelivery(input.id ?? input.delivery_id);
+      if (delivery.status === "registered" || delivery.status === "sent") fail3(`\u8BE5\u4EA4\u4ED8\u5DF2\u767B\u8BB0\uFF08${delivery.status}\uFF09\uFF0C\u4E0D\u91CD\u590D\u767B\u8BB0`);
+      if (delivery.clean_copy === "") fail3("\u6E05\u6D01\u7A3F\u4E3A\u7A7A\uFF0C\u4E0D\u767B\u8BB0\u7A7A\u4EA4\u4ED8");
+      const document2 = sourceDocument(delivery.review_id, input.expected_revision ?? input.expectedRevision);
+      const lengthPass = Number.isInteger(input.limit) && input.limit > 0 ? checkLength({ text: delivery.clean_copy, channel: delivery.channel, limit: input.limit }) : checkLength({ text: delivery.clean_copy, channel: delivery.channel });
+      if (!lengthPass.pass) fail3(`\u957F\u5EA6\u6838\u9500\u672A\u8FC7\uFF08${lengthPass.message}\uFF09\uFF0C\u62D2\u6536\u540E\u518D\u538B\u7F29`);
+      const registered = docs.createDocument({
+        title: input.title || `${delivery.audience} \xB7 ${delivery.kind}`,
+        kind: delivery.kind,
+        content: delivery.clean_copy,
+        artifact_role: "deliverable",
+        source_of: `review:${delivery.review_id}@${delivery.review_revision}`,
+        deliverable_batch: delivery.id,
+        case_id: input.case_id ?? input.caseId
+      });
+      db.prepare(`UPDATE review_deliveries SET status = 'registered', document_id = ?,
+        length_cap = ?, length_words = ?, length_pass = 1, updated_at = ? WHERE id = ?`).run(registered.id, lengthPass.cap, lengthPass.words, nowIso(), delivery.id);
+      return { ok: true, delivery: toDelivery(rowById(delivery.id)), document: registered, length: lengthPass };
+    },
+    /**
+     * 已发送：仅在真实登记后、且带非空证据注记才可标（草稿不显示已发送；
+     * 状态机不含 delivered——SMTP 接纳不写已送达，证据原文随行存档）。
+     */
+    markSent(input = {}) {
+      assertNotAborted(input.signal);
+      const delivery = requireDelivery(input.id ?? input.delivery_id);
+      const evidence = str(input.evidence);
+      if (delivery.status !== "registered") fail3(`\u53EA\u6709\u5DF2\u767B\u8BB0\u7684\u4EA4\u4ED8\u53EF\u6807\u5DF2\u53D1\u9001\uFF0C\u5F53\u524D ${delivery.status}\uFF08\u672A\u771F\u5B9E\u767B\u8BB0\u4E0D\u5199 tracked/\u5DF2\u53D1\u9001\uFF09`);
+      if (evidence === "") fail3("\u7F3A\u5C11\u53D1\u9001\u8BC1\u636E\u6CE8\u8BB0\uFF08\u5982 SMTP message id / \u6536\u4EF6\u56DE\u6267\u7F16\u53F7\uFF09\uFF1B\u65E0\u8BC1\u636E\u4E0D\u5199\u5DF2\u53D1\u9001");
+      db.prepare(`UPDATE review_deliveries SET status = 'sent', sent_evidence = ?, updated_at = ? WHERE id = ?`).run(evidence, nowIso(), delivery.id);
+      return { ok: true, delivery: toDelivery(rowById(delivery.id)) };
+    },
+    /** 核销：确定性长度核销 + 收件人核对 + 断言权限（未真实登记不写 tracked）。 */
+    reconcile(input = {}) {
+      const delivery = requireDelivery(input.id ?? input.delivery_id);
+      const length = checkLength({ text: delivery.clean_copy, channel: delivery.channel });
+      const recipients = reconcileRecipients({
+        targets: delivery.recipients,
+        produced: [delivery.audience]
+      });
+      const registeredDocument = delivery.document_id === "" ? void 0 : docs.getDocument(delivery.document_id);
+      return {
+        ok: true,
+        delivery_id: delivery.id,
+        length,
+        recipients,
+        canClaimTracked: delivery.status === "registered" && recipients.complete,
+        canClaimSent: delivery.status === "sent",
+        unverified: [
+          ...!length.pass ? [`\u957F\u5EA6\u672A\u8FC7\u6838\u9500\uFF1A${length.message}`] : [],
+          ...recipients.missing.length > 0 ? [`\u6536\u4EF6\u4EBA\u672A\u8986\u76D6\uFF1A${recipients.missing.join("\u3001")}`] : [],
+          ...delivery.status !== "registered" && delivery.status !== "sent" ? ["\u672A\u771F\u5B9E\u767B\u8BB0\uFF1A\u4E0D\u5F97\u5199 tracked/\u5DF2\u53D1\u9001"] : []
+        ],
+        registered_document: registeredDocument === void 0 ? void 0 : { id: registeredDocument.id, revision: registeredDocument.revision, artifact_role: registeredDocument.artifact_role }
+      };
+    },
+    /**
+     * 白话解释派生文档（A0643）：解释文本由既有 Pi 侧会话产出，本路由只登记派生件
+     * （artifact_role='deliverable'，source_of=derived:<id>@<rev>），canonical 不反写。
+     */
+    createPlainLanguageDerived(input = {}) {
+      assertNotAborted(input.signal);
+      const document2 = sourceDocument(input.document_id ?? input.documentId, input.revision);
+      const explanation = str(input.explanation ?? input.content);
+      if (explanation === "") fail3("\u7F3A\u5C11\u767D\u8BDD\u89E3\u91CA\u6587\u672C\uFF08\u7531\u6A21\u578B\u4F1A\u8BDD\u4EA7\u51FA\u540E\u4F20\u5165\uFF0C\u4E0D\u5728\u6B64\u751F\u6210\uFF09");
+      const derived = docs.createDocument({
+        title: input.title || `${document2.title} \u767D\u8BDD\u89E3\u91CA`,
+        kind: "plain-language-explanation",
+        content: explanation,
+        artifact_role: "deliverable",
+        source_of: `derived:${document2.id}@${document2.revision}`,
+        deliverable_batch: input.deliverable_batch ?? input.deliverableBatch,
+        case_id: input.case_id ?? input.caseId
+      });
+      return { ok: true, derived, canonical: { id: document2.id, revision: document2.revision, unchanged: true } };
+    },
+    listDeliveries(input = {}) {
+      const reviewId = str(input.review_id ?? input.reviewId);
+      const kind = str(input.kind);
+      const rows = reviewId !== "" && kind !== "" ? db.prepare("SELECT * FROM review_deliveries WHERE review_id = ? AND kind = ? ORDER BY updated_at DESC LIMIT 200").all(reviewId, kind) : reviewId !== "" ? db.prepare("SELECT * FROM review_deliveries WHERE review_id = ? ORDER BY updated_at DESC LIMIT 200").all(reviewId) : db.prepare("SELECT * FROM review_deliveries ORDER BY updated_at DESC LIMIT 200").all();
+      return { ok: true, items: rows.map(toDelivery) };
+    },
+    getDelivery(input = {}) {
+      return { ok: true, delivery: requireDelivery(input.id ?? input.delivery_id) };
+    }
+  };
+}
+function attachComplianceManifest(service2, { db, docs } = {}) {
+  if (!service2 || typeof db?.prepare !== "function" || typeof docs?.getDocument !== "function") {
+    fail3("attachComplianceManifest \u9700\u8981\u4EA4\u4ED8\u670D\u52A1\u4E0E db/docs \u6CE8\u5165", 500);
+  }
+  const placeholders = COMPLIANCE_KINDS.map(() => "?").join(", ");
+  service2.complianceManifest = (input = {}) => {
+    const reviewId = str(input.review_id ?? input.reviewId);
+    if (reviewId === "") fail3("\u7F3A\u5C11\u6765\u6E90\u5BA1\u67E5/\u6587\u4E66 id\uFF08\u7F3A id \u4E0D\u51FA manifest\uFF09");
+    let current;
+    try {
+      current = docs.getDocument(reviewId);
+    } catch {
+      fail3(`\u6765\u6E90\u5BA1\u67E5/\u6587\u4E66\u4E0D\u5B58\u5728: ${reviewId}`, 404);
+    }
+    const expected = Number(input.revision);
+    if (Number.isSafeInteger(expected) && expected > 0 && expected !== Number(current.revision)) {
+      fail3(`\u6765\u6E90\u5DF2\u6709\u65B0\u7248\u672C\uFF08\u5F53\u524D r${current.revision}\uFF0C\u8BF7\u6C42 r${expected}\uFF09\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6\u540E\u518D\u51FA manifest`, 409);
+    }
+    const currentRevision = Number(current.revision);
+    const rows = db.prepare(`SELECT * FROM review_deliveries WHERE review_id = ? AND kind IN (${placeholders}) ORDER BY created_at`).all(reviewId, ...COMPLIANCE_KINDS);
+    const toManifestRow = (row) => ({
+      id: row.id,
+      kind: row.kind,
+      status: row.status,
+      audience: row.audience,
+      review_revision: Number(row.review_revision),
+      stale: Number(row.review_revision) < currentRevision,
+      document_id: row.document_id,
+      source_of: row.source_of,
+      has_internal_notes: str(row.internal_notes) !== "",
+      conditions: JSON.parse(row.conditions || "[]")
+    });
+    const items = rows.map(toManifestRow);
+    const separationChecks = rows.filter((row) => str(row.internal_notes) !== "" && row.document_id !== "").map((row) => {
+      let registered;
+      try {
+        registered = docs.getDocument(row.document_id);
+      } catch {
+        registered = void 0;
+      }
+      const leaked = registered !== void 0 && typeof registered.content === "string" && registered.content.includes(str(row.internal_notes));
+      return { delivery_id: row.id, document_id: row.document_id, internal_notes_separated: !leaked };
+    });
+    return {
+      ok: true,
+      review_id: reviewId,
+      current_revision: currentRevision,
+      manifest: {
+        pia: items.filter((row) => row.kind === "pia"),
+        policy_core: items.filter((row) => row.kind === "policy-core"),
+        policy_supplements: items.filter((row) => row.kind === "policy-supplement"),
+        internal_notes: rows.filter((row) => str(row.internal_notes) !== "").map((row) => ({ delivery_id: row.id, kind: row.kind, internal_notes: str(row.internal_notes), internal_only: true })),
+        conditions: items.filter((row) => row.conditions.length > 0).map((row) => ({ delivery_id: row.id, items: row.conditions }))
+      },
+      same_revision: items.length > 0 && items.every((row) => row.review_revision === items[0].review_revision),
+      stale_ids: items.filter((row) => row.stale).map((row) => row.id),
+      separation_ok: separationChecks.every((row) => row.internal_notes_separated),
+      separation_checks: separationChecks
+    };
+  };
+  return service2;
+}
+function mountReviewDelivery(ctx, { db, docs, apiRoute, json }) {
+  const service2 = attachComplianceManifest(createReviewDeliveryService({ db, docs }), { db, docs });
+  const query = (request) => Object.fromEntries(new URL(request.url).searchParams);
+  apiRoute("/review-deliveries/snapshot", ["POST"], async (request) => json(service2.createSnapshot({ ...await request.json(), signal: request.signal })));
+  apiRoute("/review-deliveries/register", ["POST"], async (request) => json(service2.registerDelivery({ ...await request.json(), signal: request.signal })));
+  apiRoute("/review-deliveries/sign-pending", ["POST"], async (request) => json(service2.markPendingSignature(await request.json())));
+  apiRoute("/review-deliveries/send", ["POST"], async (request) => json(service2.markSent(await request.json())));
+  apiRoute("/review-deliveries/reconcile", ["POST"], async (request) => json(service2.reconcile(await request.json())));
+  apiRoute("/review-deliveries/plain-language", ["POST"], async (request) => json(service2.createPlainLanguageDerived({ ...await request.json(), signal: request.signal })));
+  apiRoute("/review-deliveries", ["GET", "HEAD"], async (request) => json(service2.listDeliveries(query(request))));
+  apiRoute("/review-deliveries/get", ["GET", "HEAD"], async (request) => json(service2.getDelivery(query(request))));
+  apiRoute("/review-deliveries/compliance-manifest", ["GET", "HEAD"], async (request) => json(service2.complianceManifest(query(request))));
+  return service2;
+}
+function classifyEffect(text2, clauseHint = "") {
+  const haystack = `${str(text2)}
+${str(clauseHint)}`;
+  for (const { effect, pattern } of EFFECT_MATCHERS) {
+    if (pattern.test(haystack)) return effect;
+  }
+  return "procedural";
+}
+function buildNativeInventory(changeRows = [], nativeReport = []) {
+  const rows = Array.isArray(changeRows) ? changeRows : [];
+  const items = Array.isArray(nativeReport) ? nativeReport : [];
+  const statusByChangeId = /* @__PURE__ */ new Map();
+  for (const row of rows) {
+    const ids = Array.isArray(row?.changeIds) ? row.changeIds : Array.isArray(row?.change_ids) ? row.change_ids : [];
+    for (const id of ids) statusByChangeId.set(String(id), row);
+  }
+  const inventory = [], comments = [], unattached = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const item of items) {
+    const id = str(item?.id);
+    if (id === "") {
+      unattached.push({ reason: "\u7F3A native id", item });
+      continue;
+    }
+    if (str(item?.kind).toLowerCase() === "comment") {
+      comments.push(item);
+      continue;
+    }
+    if (seen.has(id)) {
+      unattached.push({ reason: `native id \u91CD\u590D\uFF1A${id}`, item });
+      continue;
+    }
+    seen.add(id);
+    const rawType = str(item?.kind ?? item?.rawType).toLowerCase() || "unknown";
+    const row = statusByChangeId.get(id);
+    const cosmetic = COSMETIC_RAW_TYPES.has(rawType) || rawType !== "ins" && rawType !== "del" && rawType !== "move";
+    inventory.push({
+      id,
+      rawType,
+      bucket: cosmetic ? "cosmetic" : "text",
+      author: str(item?.author ?? row?.author),
+      date: str(item?.date ?? ""),
+      text: typeof item?.text === "string" ? item.text : "",
+      paragraphIndex: item?.paragraphIndex ?? null,
+      nearestClause: str(item?.nearestClause ?? item?.clause),
+      status: str(row?.status ?? item?.status),
+      changeSeq: row?.seq ?? null,
+      sourceRevision: item?.revision ?? row?.revision ?? null
+    });
+  }
+  for (const row of rows) {
+    if (str(row?.kind).toLowerCase() === "comment" || /^批注|comment/i.test(str(row?.reason))) comments.push(row);
+  }
+  return {
+    inventory,
+    comments,
+    unattached,
+    textCount: inventory.filter((row) => row.bucket === "text").length,
+    cosmeticCount: inventory.filter((row) => row.bucket === "cosmetic").length,
+    commentCount: comments.length
+  };
+}
+function clusterPositions(inventory = []) {
+  const items = Array.isArray(inventory) ? inventory : inventory?.inventory ?? [];
+  const positions = [];
+  const byPositionKey = /* @__PURE__ */ new Map();
+  const cosmetic = [], mechanical = [];
+  const seenIds = /* @__PURE__ */ new Set();
+  for (const item of items) {
+    if (seenIds.has(item.id)) continue;
+    seenIds.add(item.id);
+    if (item.bucket === "cosmetic") {
+      if (/^(renumber|xref|mechanical)$/i.test(str(item.rawType)) || /机械|renumber|cross-reference/i.test(str(item.nearestClause))) mechanical.push(item);
+      else cosmetic.push(item);
+      continue;
+    }
+    const effect = classifyEffect(item.text, item.nearestClause);
+    const positionKey = str(item.positionKey);
+    let position;
+    if (positionKey !== "") {
+      position = byPositionKey.get(positionKey);
+      if (!position) {
+        position = {
+          positionId: `pos-${positions.length + 1}`,
+          effect: effectOfPositionKey(positionKey, effect),
+          title: str(item.positionTitle) || positionTitle(effectOfPositionKey(positionKey, effect)),
+          items: [],
+          clauseRefs: /* @__PURE__ */ new Set()
+        };
+        byPositionKey.set(positionKey, position);
+        positions.push(position);
+      }
+    } else {
+      position = { positionId: `pos-${positions.length + 1}`, effect, title: positionTitle(effect), items: [], clauseRefs: /* @__PURE__ */ new Set() };
+      positions.push(position);
+    }
+    position.items.push(item.id);
+    if (item.nearestClause) position.clauseRefs.add(item.nearestClause);
+  }
+  return {
+    positions: positions.map((position) => ({ ...position, clauseRefs: [...position.clauseRefs], editCount: position.items.length })),
+    buckets: { cosmetic, mechanical },
+    textConsumed: positions.reduce((sum, position) => sum + position.items.length, 0)
+  };
+}
+function reconcileCounts(inventory = [], clusters = null) {
+  const items = Array.isArray(inventory) ? inventory : inventory?.inventory ?? [];
+  const clustersOut = clusters ?? clusterPositions(items);
+  const total = new Set(items.map((item) => item.id)).size;
+  const consumedIds = new Set(clustersOut.positions.flatMap((position) => position.items));
+  const bucketIds = new Set([...clustersOut.buckets.cosmetic, ...clustersOut.buckets.mechanical].map((item) => item.id));
+  const duplicated = items.filter((item) => consumedIds.has(item.id) && bucketIds.has(item.id)).map((item) => item.id);
+  const assigned = /* @__PURE__ */ new Set([...consumedIds, ...bucketIds]);
+  const unaccounted = items.filter((item) => !assigned.has(item.id)).map((item) => item.id);
+  return {
+    total,
+    consumed: consumedIds.size,
+    cosmetic: clustersOut.buckets.cosmetic.length,
+    mechanical: clustersOut.buckets.mechanical.length,
+    unaccounted,
+    duplicated,
+    arithmetic: `${total} changes \xB7 ${clustersOut.positions.length} positions consuming ${consumedIds.size} \xB7 ${clustersOut.buckets.cosmetic.length} cosmetic \xB7 ${clustersOut.buckets.mechanical.length} mechanical \xB7 ${unaccounted.length} unaccounted`
+  };
+}
+function onePageTable(clusters, reconciliation, options = {}) {
+  const positions = Array.isArray(clusters) ? clusters : clusters?.positions ?? [];
+  const recon = reconciliation ?? reconcileCounts([], Array.isArray(clusters) ? [] : clusters);
+  const inventory = options.inventory ?? [];
+  const comments = options.comments ?? [];
+  const authors = [...new Set(inventory.map((item) => item.author).filter((name) => name !== ""))];
+  const dates = inventory.map((item) => item.date).filter((date) => date !== "").sort();
+  return {
+    complete: recon.unaccounted.length === 0 && recon.duplicated.length === 0,
+    arithmetic: recon.arithmetic,
+    unaccounted: recon.unaccounted,
+    duplicated: recon.duplicated,
+    rows: positions.map((position) => ({
+      position: position.positionId,
+      title: position.title,
+      effect: position.effect,
+      whatChanges: position.items.map((id) => {
+        const item = inventory.find((row) => row.id === id);
+        return str(item?.text) || `native ${id}`;
+      }).join("\uFF1B").slice(0, 4e3),
+      clauseRefs: position.clauseRefs,
+      editCount: position.editCount,
+      effectIfAccepted: effectIfAccepted(position.effect),
+      response: ""
+      // 恒空：律师决定栏，本面永不代填
+    })),
+    tail: {
+      cosmeticAndMechanical: `${recon.cosmetic} cosmetic \xB7 ${recon.mechanical} mechanical`,
+      commentsNotReproduced: comments.length,
+      authorsAndDateRange: `${authors.join("\u3001") || "\uFF08\u672A\u8BB0\u4F5C\u8005\uFF09"} \xB7 ${dates[0] ?? "\uFF08\u672A\u8BB0\u65E5\u671F\uFF09"} ~ ${dates[dates.length - 1] ?? "\uFF08\u672A\u8BB0\u65E5\u671F\uFF09"}`
+    }
+  };
+}
+function natureOf(finding = {}) {
+  const nature = str(finding.nature).toLowerCase();
+  if (nature === "substantive" || nature === "housekeeping") return nature;
+  return finding.isDealBreaker === true || str(finding.severity).toLowerCase() === "high" ? "substantive" : "housekeeping";
+}
+function buildGroups(findings = [], flags = []) {
+  const rows = Array.isArray(findings) ? findings : [];
+  const flagRows = Array.isArray(flags) ? flags : [];
+  if (rows.length === 0 && flagRows.length === 0) return [];
+  const substantive = [], housekeeping = [];
+  rows.forEach((row, index) => {
+    const item = memoItem(row, index + 1);
+    if (natureOf(row) === "substantive") substantive.push(item);
+    else housekeeping.push(item);
+  });
+  const flagItems = flagRows.map((row, index) => memoItem(row, rows.length + index + 1));
+  const groups = [
+    { key: "substantive", title: "Substantive", tone: "red", blurb: "\u91CD\u5927\u4E0E\u9AD8\u98CE\u9669\u4FEE\u6539\uFF0C\u5148\u5BA1\u8FD9\u7EC4\u3002", items: substantive },
+    { key: "housekeeping", title: "Housekeeping", tone: "green", blurb: "\u5E38\u89C4\u6536\u7D27\u4E0E\u4F4E\u98CE\u9669\u6E05\u7406\u3002", items: housekeeping },
+    { key: "flags", title: "Flag for discussion", tone: "yellow", blurb: "\u5DF2\u6CE8\u610F\u4F46\u672A\u6539\u52A8\uFF1B\u53D1\u51FA\u524D\u8BF7\u786E\u8BA4\u3002", items: flagItems }
+  ];
+  return groups.filter((group) => group.items.length > 0);
+}
+function memoToMarkdown(groups, meta = {}) {
+  const lines = [`# ${str(meta.title) || "Review memo"}`, ""];
+  if (meta.sourceDocumentId) {
+    lines.push(`\u6765\u6E90\u6587\u4E66\uFF1A${meta.sourceDocumentId}${meta.sourceRevision !== void 0 && meta.sourceRevision !== null ? ` @ r${meta.sourceRevision}` : ""}${meta.jobID ? ` \xB7 job ${meta.jobID}` : ""}`);
+  }
+  if (meta.stale) lines.push(`**\u6765\u6E90\u7248\u63D0\u793A**\uFF1A${str(meta.stale) || "\u6E90\u6587\u4E66\u5DF2\u6709\u65B0\u7248\u672C\uFF0C\u672C\u610F\u89C1\u4E66\u51FA\u81EA\u65E7\u7248\u6B21\uFF0C\u8DF3\u8F6C\u524D\u8BF7\u6838\u5BF9\u6761\u6B3E\u4ECD\u5728\u3002"}`);
+  lines.push("");
+  const rows = Array.isArray(groups) ? groups : [];
+  for (const group of rows) {
+    lines.push(`## ${group.title} (${group.items.length})`);
+    for (const item of group.items) {
+      const section = item.sectionReference ? `\uFF08${item.sectionReference}\uFF09` : "";
+      const anchor = item.locate?.anchor ? `[\u2192${item.locate.anchor}]` : item.locate?.text ? "[\u2192\u5B9A\u4F4D\u539F\u6587]" : "";
+      lines.push(`- [${item.footnote}] **${item.clauseName}**${section} ${anchor} ${item.takeaway}`);
+      if (item.reason && item.reason !== item.takeaway) lines.push(`  \u7406\u7531\uFF1A${item.reason}`);
+      if (item.risk) lines.push(`  \u98CE\u9669\uFF1A${item.risk}`);
+      if (item.suggestion) lines.push(`  \u5EFA\u8BAE\uFF1A${item.suggestion}`);
+      lines.push(`  \u4EBA\u5DE5\u51B3\u5B9A\uFF1A${item.decision === "accepted" ? "\u63A5\u53D7" : item.decision === "rejected" ? "\u5426\u51B3" : "\u5F85\u51B3"}`);
+      if (item.verification) lines.push(`  \u6765\u6E90\u6838\u9A8C\uFF1A${item.verification}`);
+    }
+    lines.push("");
+  }
+  if (rows.length === 0) lines.push("\uFF08\u672C\u8F6E\u65E0\u7EA2\u7EBF\u4FEE\u6539\u4E14\u65E0 flags\uFF1A\u7EAF\u589E\u91CF\u5BA1\u67E5\uFF0C\u610F\u89C1\u4E66\u4E3A\u7A7A\u3002\uFF09", "");
+  if (meta.verification) lines.push(`\u6765\u6E90\u6838\u9A8C\u72B6\u6001\uFF1A${str(meta.verification)}`);
+  if (meta.unreviewedScope) lines.push(`\u672A\u5BA1\u8303\u56F4\uFF1A${str(meta.unreviewedScope)}`);
+  return lines.join("\n").trim() + "\n";
+}
+function qualityStages(findings, { textOnly = false } = {}) {
+  const stages = QUALITY_STAGES.map((stage) => ({ ...stage, findings: [] }));
+  const byKey = new Map(stages.map((stage) => [stage.key, stage]));
+  for (const finding of Array.isArray(findings) ? findings : []) {
+    const stage = byKey.get(String(finding?.stage ?? ""));
+    if (!stage) continue;
+    stage.findings.push({
+      severity: ["critical", "major", "minor"].includes(finding.severity) ? finding.severity : "minor",
+      location: String(finding.location ?? ""),
+      issue: String(finding.issue ?? ""),
+      suggestion: String(finding.suggestion ?? ""),
+      confidence: ["high", "medium", "low"].includes(finding.confidence) ? finding.confidence : "medium",
+      ...Array.isArray(finding.gaps) && finding.gaps.length ? { gaps: finding.gaps.map(String) } : {}
+    });
+  }
+  return {
+    stages,
+    limitations: textOnly ? ["\u4EC5\u6587\u672C\u8F93\u5165\uFF1A\u5E03\u5C40\u3001\u4FEE\u8BA2\uFF08tracked changes\uFF09\u4E0E\u5143\u6570\u636E\uFF08\u542B\u8D85\u94FE\u63A5\u76EE\u6807\uFF09\u672A\u68C0\uFF0C\u4E0D\u6784\u6210\u5168\u91CF\u8D28\u91CF\u901A\u8FC7"] : []
+  };
+}
+function qualityVerdict(stages, sourceRevision) {
+  const all = (Array.isArray(stages?.stages) ? stages.stages : []).flatMap((stage) => (stage.findings ?? []).map((finding) => ({ ...finding, stage: stage.key })));
+  const counts = { critical: 0, major: 0, minor: 0 };
+  for (const finding of all) counts[finding.severity] += 1;
+  const hardGaps = [...new Set(all.flatMap((finding) => finding.gaps ?? []).filter((gap) => QUALITY_HARD_GAPS.has(gap)))];
+  const limitations = Array.isArray(stages?.limitations) ? stages.limitations : [];
+  const unverifiedExternal = all.some((finding) => finding.stage === "external-law" && finding.confidence === "low");
+  const verdict = counts.critical > 0 || hardGaps.length > 0 ? "not-ready" : counts.major > 0 || limitations.length > 0 || unverifiedExternal ? "conditional" : "ready";
+  return {
+    verdict,
+    ready: verdict === "ready",
+    counts,
+    hardGaps,
+    limitations,
+    unverifiedExternal,
+    sourceRevision
+  };
+}
+var fail3, str, nowIso, DELIVERY_KINDS, COMPLIANCE_KINDS, MAJOR_ONE_OFF_CATEGORIES, CHANNEL_LENGTH_CAPS, CJK_PATTERN, COSMETIC_RAW_TYPES, EFFECT_MATCHERS, effectOfPositionKey, EFFECT_TITLES, positionTitle, EFFECT_ACCEPTED, effectIfAccepted, memoItem, QUALITY_STAGES, QUALITY_HARD_GAPS;
+var init_review_delivery = __esm({
+  "plugins/dsh-engine/docs/review-delivery.js"() {
+    init_define_import_meta_env();
+    fail3 = (message, status2 = 400) => {
+      const error = new Error(message);
+      error.docsStatus = status2;
+      throw error;
+    };
+    str = (value, fallback = "") => typeof value === "string" ? value.trim() : fallback;
+    nowIso = () => (/* @__PURE__ */ new Date()).toISOString();
+    DELIVERY_KINDS = [
+      "stakeholder-summary",
+      "written-consent",
+      "board-minutes",
+      "plain-language-explanation",
+      "pia",
+      "policy-core",
+      "policy-supplement"
+    ];
+    COMPLIANCE_KINDS = ["pia", "policy-core", "policy-supplement"];
+    MAJOR_ONE_OFF_CATEGORIES = [
+      "m&a",
+      "merger",
+      "acquisition",
+      "asset-purchase",
+      "stock-purchase",
+      "investment",
+      "financing",
+      "debt-facility",
+      "equity-issuance",
+      "change-of-control",
+      "capital-structure",
+      "director-election",
+      "dissolution",
+      "material-real-estate"
+    ];
+    CHANNEL_LENGTH_CAPS = { email: 200, slack: 150 };
+    CJK_PATTERN = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u3040-\u30ff\uac00-\ud7af]/;
+    COSMETIC_RAW_TYPES = /* @__PURE__ */ new Set(["format", "rPr", "pPr", "tblPr", "moveMark", "moveMarkRange", "style"]);
+    EFFECT_MATCHERS = [
+      { effect: "risk", pattern: /(indemnif|liabilit|warrant|保险|赔偿|责任|保证|知识产权|intellectual|termination|终止|独占|exclusiv|违约金)/i },
+      { effect: "number", pattern: /(上限|封顶|免赔|金额|期限|天数|工作日|日内|通知期|补救期|存续|cure|survival|cap|basket|threshold)/i },
+      { effect: "definition", pattern: /(定义|系指|指：|是指|含义|应解释为|definition|shall mean|refers to)/i },
+      { effect: "directionality", pattern: /(双方|互相|相互|彼此|mutual|each party|equally)/i },
+      { effect: "procedural", pattern: /(通知|送达|管辖|法律适用|适用法律|转让|份数|副本|争议解决|仲裁|诉讼|counterparts|order of precedence)/i }
+    ];
+    effectOfPositionKey = (positionKey, fallback) => {
+      const preset = /^(risk|number|definition|directionality|procedural):/.exec(positionKey);
+      return preset ? preset[1] : fallback;
+    };
+    EFFECT_TITLES = { risk: "\u98CE\u9669\u5206\u914D", number: "\u6570\u5B57\u6216\u671F\u9650", definition: "\u5B9A\u4E49\u8303\u56F4", directionality: "\u5355\u5411\u6539\u53CC\u5411", procedural: "\u7A0B\u5E8F\u4E8B\u9879" };
+    positionTitle = (effect) => EFFECT_TITLES[effect] ?? "\u5F85\u5F52\u7C7B\uFF08\u4FDD\u5B88\u5F52\u7A0B\u5E8F\u7C7B\uFF0C\u8BF7\u4EBA\u5DE5\u590D\u6838\uFF09";
+    EFFECT_ACCEPTED = {
+      risk: "\u8BE5\u6539\u52A8\u82E5\u88AB\u63A5\u53D7\u5C06\u6539\u53D8\u98CE\u9669\u627F\u62C5\u6761\u6B3E\u7684\u6548\u529B",
+      number: "\u8BE5\u6539\u52A8\u82E5\u88AB\u63A5\u53D7\u5C06\u6539\u53D8\u6570\u5B57/\u671F\u9650\u503C",
+      definition: "\u8BE5\u6539\u52A8\u82E5\u88AB\u63A5\u53D7\u5C06\u6539\u53D8\u5B9A\u4E49\u8986\u76D6\u8303\u56F4\u5E76\u53CA\u4E8E\u5168\u90E8\u4F7F\u7528\u5904",
+      directionality: "\u8BE5\u6539\u52A8\u82E5\u88AB\u63A5\u53D7\u5C06\u6539\u53D8\u6743\u5229\u4E49\u52A1\u65B9\u5411",
+      procedural: "\u8BE5\u6539\u52A8\u82E5\u88AB\u63A5\u53D7\u5C06\u6539\u53D8\u7A0B\u5E8F\u6027\u5B89\u6392"
+    };
+    effectIfAccepted = (effect) => EFFECT_ACCEPTED[effect] ?? "\u8BE5\u6539\u52A8\u82E5\u88AB\u63A5\u53D7\u5C06\u5F71\u54CD\u5BF9\u5E94\u6761\u6B3E\u6548\u529B";
+    memoItem = (finding, footnote) => {
+      const quote = str(finding.currentLanguage ?? finding.quote);
+      const anchor = str(finding.anchor);
+      return {
+        footnote,
+        clauseName: str(finding.clauseName ?? finding.clause ?? finding.location) || "\uFF08\u672A\u5177\u540D\u6761\u6B3E\uFF09",
+        sectionReference: str(finding.sectionReference ?? finding.section) || void 0,
+        takeaway: str(finding.takeaway ?? finding.summary),
+        reason: typeof finding.reason === "string" ? finding.reason : str(finding.reason ?? finding.summary),
+        // 完整理由，不 160 截断
+        risk: str(finding.severity ?? finding.risk) || void 0,
+        suggestion: str(finding.suggestion ?? finding.replacement) || void 0,
+        decision: str(finding.decision) || "open",
+        // 人工决定：accepted/open/rejected
+        verification: str(finding.verification ?? finding.sourceStatus) || void 0,
+        // 来源核验状态
+        locate: anchor !== "" ? { anchor, text: quote || void 0 } : quote !== "" ? { text: quote } : void 0
+      };
+    };
+    QUALITY_STAGES = [
+      { key: "context", label: "\u4E0A\u4E0B\u6587" },
+      { key: "structure", label: "\u7ED3\u6784" },
+      { key: "language", label: "\u8BED\u8A00" },
+      { key: "internal", label: "\u5185\u90E8\u4E00\u81F4" },
+      { key: "external-law", label: "\u5916\u90E8\u6CD5\u6E90" },
+      { key: "completeness", label: "\u5B8C\u6574" },
+      { key: "risk", label: "\u98CE\u9669" },
+      { key: "readiness", label: "\u5C31\u7EEA" }
+    ];
+    QUALITY_HARD_GAPS = /* @__PURE__ */ new Set(["amount_open", "missing_signatory", "stale_law_unverified"]);
+  }
+});
+
 // plugins/dsh-engine/docs/client/docs-client.js
 var docs_client_exports = {};
 __export(docs_client_exports, {
@@ -5269,6 +6086,8 @@ var { useEffect: useEffect6, useRef: useRef6, useState: useState7 } = React5;
 var { sanitizeImportedHtml: sanitizeImportedHtml2 } = (init_html_import(), __toCommonJS(html_import_exports));
 var { EditCardsSection: EditCardsSection2, EditCardsSectionContext: EditCardsSectionContext2 } = (init_edit_cards_section(), __toCommonJS(edit_cards_section_exports));
 var { PlaybookPage: PlaybookPage2 } = (init_playbooks(), __toCommonJS(playbooks_exports));
+var { locateTableQuote: locateTableQuote2 } = (init_table_quote_locator(), __toCommonJS(table_quote_locator_exports));
+var { qualityStages: qualityStages2, qualityVerdict: qualityVerdict2 } = (init_review_delivery(), __toCommonJS(review_delivery_exports));
 var MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 var API2 = "/v1/dsh/plugin-api/api/juscite-docs/";
 async function api(action, body) {
@@ -7233,6 +8052,304 @@ function renderWorkReportPanel({ api: api2 }) {
     )
   );
 }
+var P04W12_CATEGORIES = ["Definitions", "Cross-References", "Internal Consistency", "Parties and Entity Names", "Numbers, Dates, and Calculations", "Grammar and Typos", "Numbering", "Formatting"];
+var P04W12_SEVERITY_ORDER = { critical: 0, high: 1, medium: 2, low: 3 };
+async function p04w12Sha256Hex(bytes) {
+  if (!(globalThis.crypto && globalThis.crypto.subtle)) throw new Error("\u5F53\u524D\u73AF\u5883\u65E0 WebCrypto\uFF0C\u65E0\u6CD5\u8BA1\u7B97 bytes \u6838\u5BF9\u503C");
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes));
+  return Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+function TableLocateControl({ quote, row, locateText }) {
+  const [state2, setState] = useState7(null);
+  const locate = () => {
+    try {
+      if (row && Array.isArray(row.tableRows) && row.tableRows.length) {
+        const located2 = locateTableQuote2({ rows: row.tableRows }, quote);
+        if (located2.status !== "found") {
+          setState(located2.status === "ambiguous" ? { status: "ambiguous", reason: "\u5F15\u6587\u53EF\u5BF9\u5E94\u591A\u884C\uFF0C\u4E0D\u731C\u4F4D\u7F6E" } : located2.status === "limit" ? { status: "limit", reason: "\u8D85\u51FA\u5B9A\u4F4D\u9884\u7B97\uFF08\u683C\u6570/\u5B57\u6570/\u72B6\u6001\u4E0A\u9650\uFF09" } : { status: "not_found", reason: "\u5F15\u6587\u6309\u5217\u4EA4\u9519\u4E0D\u53EF\u590D\u539F\u4E8E\u4EFB\u4F55\u4E00\u884C" });
+          return;
+        }
+        setState({ status: "found", reason: `\u552F\u4E00\u884C\uFF1A\u6BB5\u843D ${located2.row.first}\u2013${located2.row.last}` });
+        if (row.firstQuote && locateText) locateText(row.firstQuote);
+        return;
+      }
+      const located = locateText ? locateText(quote) : { status: "limit", reason: "\u65E0\u5B9A\u4F4D\u901A\u9053" };
+      setState(located && located.status === "found" ? { status: "found", reason: "\u5DF2\u5B9A\u4F4D\u5E76\u9009\u4E2D" } : located);
+    } catch (error) {
+      setState({ status: "limit", reason: String(error.message || error) });
+    }
+  };
+  return h7(
+    "span",
+    { className: "jd-actions", "data-p04w12-locate": true },
+    h7("button", { type: "button", "data-p04w12-locate-run": true, onClick: locate }, "\u5B9A\u4F4D"),
+    state2 && h7(
+      "small",
+      { className: state2.status === "found" ? "jd-muted" : "jd-error", "data-p04w12-locate-status": state2.status },
+      state2.status === "found" ? "\u5DF2\u5B9A\u4F4D\uFF1A" + (state2.reason || "") : state2.status === "ambiguous" ? "ambiguous\uFF1A" + (state2.reason || "\u591A\u5904\u547D\u4E2D\uFF0C\u672A\u552F\u4E00\u5B9A\u4F4D\uFF0C\u4E0D\u9009\u9996\u9879") : state2.status === "limit" ? "limit\uFF1A" + (state2.reason || "\u8D85\u51FA\u5B9A\u4F4D\u9884\u7B97") : "not_found\uFF1A" + (state2.reason || "\u539F\u6587\u672A\u627E\u5230")
+    )
+  );
+}
+function ProofreadPanel({ current, onAskAgent, busy, act, locateText }) {
+  const [pasted, setPasted] = useState7("");
+  const [report, setReport] = useState7(null);
+  const [error, setError] = useState7("");
+  const [notice, setNotice] = useState7("");
+  const load = () => act(async () => {
+    let parsed;
+    try {
+      parsed = JSON.parse(pasted);
+    } catch {
+      throw new Error("\u62A5\u544A\u4E0D\u662F\u5408\u6CD5 JSON\uFF08\u7C98\u8D34\u53D6\u8BC1\u6821\u5BF9\u8FD0\u884C\u7684 findings JSON\uFF09");
+    }
+    const findings = Array.isArray(parsed) ? parsed : parsed?.findings;
+    if (!Array.isArray(findings) || !findings.length) throw new Error("\u62A5\u544A JSON \u9700\u4E3A\u975E\u7A7A findings \u6570\u7EC4\uFF08\u6216 {findings:[\u2026]}\uFF09");
+    for (const row of findings) {
+      if (!row || typeof row !== "object" || !row.category || !row.issue) throw new Error("\u6BCF\u6761\u53D1\u73B0\u81F3\u5C11\u9700\u8981 category \u4E0E issue \u5B57\u6BB5");
+    }
+    setError("");
+    setNotice("");
+    setReport({ findings, sourceRevision: current?.revision ?? null });
+  });
+  const adopt = (row) => act(async () => {
+    if (typeof onAskAgent !== "function") throw new Error("\u5F53\u524D\u5DE5\u4F5C\u53F0\u5C1A\u672A\u63A5\u5165\u6587\u4E66\u5BF9\u8BDD\uFF08docx_comments/docx_edit \u901A\u9053\u672A\u63A5\u7EBF\uFF09\uFF0C\u672A\u5199\u5165");
+    if (!current) throw new Error("\u5148\u6253\u5F00\u6587\u4E66");
+    const reply = await onAskAgent({
+      documentId: current.id,
+      revision: current.revision,
+      text: `docx_comments \u91C7\u7EB3\u53D6\u8BC1\u6821\u5BF9\u53D1\u73B0\uFF08${row.category} @ ${row.location || "\u672A\u6307\u660E\u4F4D\u7F6E"}\uFF09\uFF1A${row.issue}${row.fix ? " \u5EFA\u8BAE\u4FEE\u590D\uFF1A" + row.fix : ""}\u3002\u8BE5\u6761\u4E3A\u5F8B\u5E08\u4EBA\u5DE5\u70B9\u9009\u91C7\u7EB3\uFF1B\u8BF7\u4EE5\u6279\u6CE8/\u4FEE\u8BA2\u843D\u5230\u5BF9\u5E94\u4F4D\u7F6E\uFF0C\u5176\u4F59\u672A\u70B9\u9009\u53D1\u73B0\u4E0D\u5F97\u6539\u52A8\u6B63\u6587\u3002`
+    });
+    setNotice("\u5DF2\u63D0\u4EA4\u91C7\u7EB3\u610F\u56FE\uFF08" + row.category + "\uFF09\uFF1B\u5199\u5165\u4ECD\u9700\u5728\u4FEE\u8BA2\u5BA1\u9605\u9010\u6761\u63A5\u53D7/\u62D2\u7EDD\uFF0C\u672A\u91C7\u7EB3\u6761\u76EE\u4E0D\u6539\u6B63\u6587\u3002");
+    return reply;
+  });
+  const grouped = report ? P04W12_CATEGORIES.map((category) => ({
+    category,
+    rows: report.findings.filter((row) => row.category === category).slice().sort((a, b) => (P04W12_SEVERITY_ORDER[a.severity] ?? 9) - (P04W12_SEVERITY_ORDER[b.severity] ?? 9))
+  })) : [];
+  const stale = report && current && report.sourceRevision != null && Number(current.revision) > Number(report.sourceRevision);
+  return h7(
+    "section",
+    { className: "jd-stage", "data-p04w12-proofread": true, "aria-label": "\u53D6\u8BC1\u6821\u5BF9" },
+    h7(
+      "div",
+      { className: "jd-stage-head" },
+      h7("h2", null, "\u53D6\u8BC1\u6821\u5BF9\uFF088 \u7C7B\u76EE\u5206 pass \xB7 \u56DB\u6863\u4E25\u91CD\u5EA6\uFF09"),
+      h7("p", { className: "jd-muted" }, "\u7C98\u8D34\u6821\u5BF9\u8FD0\u884C\u8F93\u51FA\u7684 findings JSON\uFF1B\u62A5\u544A\u53EA\u662F\u9644\u4EF6\uFF0C\u4EBA\u5DE5\u9010\u6761\u91C7\u7EB3\u624D\u5199 tracked \u4FEE\u8BA2\u3002\u53EA\u7C98\u8D34\u6587\u672C\u8FD0\u884C\u65F6\u62A5\u544A\u4F1A\u5217\u660E\u672A\u68C0\u94FE\u63A5/\u5B57\u4F53/\u4FEE\u8BA2/\u5143\u6570\u636E\u3002")
+    ),
+    h7("textarea", { rows: 3, value: pasted, "aria-label": "\u6821\u5BF9\u62A5\u544A JSON", "data-p04w12-proofread-paste": true, placeholder: '{"findings":[{"severity":"critical","category":"Formatting","location":"\u7B2C2\u6BB5","issue":"mailto \u663E\u793A .com \u5B9E\u9645 .com.ph","fix":"\u6539\u6B63\u9690\u85CF\u76EE\u6807"}]}', style: { width: "100%", font: "inherit" }, onChange: (event) => setPasted(event.target.value) }),
+    h7(
+      "div",
+      { className: "jd-actions" },
+      h7("button", { type: "button", disabled: busy || !pasted.trim(), "data-p04w12-proofread-load": true, onClick: load }, "\u8F7D\u5165\u62A5\u544A"),
+      current && h7("small", { className: "jd-muted" }, "\u5F53\u524D\u6587\u4E66 r" + current.revision)
+    ),
+    error && h7("p", { className: "jd-error", role: "alert" }, error),
+    notice && h7("p", { className: "jd-notice", role: "status" }, notice),
+    stale && h7("p", { className: "jd-error", role: "status", "data-p04w12-proofread-stale": true }, "\u62A5\u544A\u51FA\u81EA r" + report.sourceRevision + "\uFF0C\u5F53\u524D\u6587\u4E66\u5DF2\u662F r" + current.revision + "\u2014\u2014\u5DF2\u8FC7\u65F6\uFF0C\u8BF7\u91CD\u8DD1\u53D6\u8BC1\u6821\u5BF9\u3002"),
+    report && grouped.map((group) => group.rows.length && h7(
+      "div",
+      { className: "jd-change", key: group.category, "data-p04w12-pass": group.category },
+      h7(
+        "div",
+        { className: "jd-change-meta" },
+        h7("strong", null, group.category + " \xB7 " + group.rows.length + " \u6761"),
+        h7("span", null, "\u91CD\u70B9\uFF1A" + (group.rows.slice(0, 5).map((row) => row.issue).join("\uFF1B") || "\u65E0"))
+      ),
+      h7(
+        "table",
+        null,
+        h7("thead", null, h7("tr", null, ["Severity", "Category", "Location", "Issue", "Fix"].map((title) => h7("th", { key: title }, title)))),
+        h7("tbody", null, group.rows.map((row, index) => h7(
+          "tr",
+          { key: index, "data-p04w12-finding": index },
+          h7("td", null, row.severity || "low"),
+          h7("td", null, row.category),
+          h7("td", null, row.location || ""),
+          h7("td", null, row.issue),
+          h7("td", null, row.fix || ""),
+          h7(
+            "td",
+            null,
+            h7(TableLocateControl, { quote: row.locationQuote || row.quote || row.issue, row, locateText }),
+            h7("button", { type: "button", disabled: busy, "data-p04w12-adopt": index, onClick: () => adopt(row) }, "\u91C7\u7EB3")
+          )
+        )))
+      )
+    ))
+  );
+}
+function QualityReviewPanel({ current, busy, act }) {
+  const [pasted, setPasted] = useState7("");
+  const [textOnly, setTextOnly] = useState7(false);
+  const [result, setResult] = useState7(null);
+  const [error, setError] = useState7("");
+  const [notice, setNotice] = useState7("");
+  const run = () => act(async () => {
+    let parsed;
+    try {
+      parsed = JSON.parse(pasted);
+    } catch {
+      throw new Error("\u53D1\u73B0 JSON \u4E0D\u5408\u6CD5\uFF08\u9700 [{stage,severity,location,issue,suggestion,confidence,gaps?}]\uFF09");
+    }
+    const findings = Array.isArray(parsed) ? parsed : parsed?.findings;
+    const stages = qualityStages2(findings ?? [], { textOnly });
+    const verdict = qualityVerdict2(stages, current?.revision ?? null);
+    setError("");
+    setNotice("");
+    setResult({ stages, verdict, confirmed: {} });
+  });
+  const archive = () => act(async () => {
+    if (!current) throw new Error("\u5148\u6253\u5F00\u6587\u4E66");
+    if (!result) throw new Error("\u5148\u8DD1\u516B\u9636\u6BB5\u5BA1\u67E5");
+    const lines = [
+      "# \u6210\u7A3F\u8D28\u91CF\u5BA1\u67E5\uFF08\u516B\u9636\u6BB5\uFF09",
+      "",
+      "verdict: " + result.verdict.verdict,
+      "",
+      "critical/major/minor: " + result.verdict.counts.critical + "/" + result.verdict.counts.major + "/" + result.verdict.counts.minor,
+      ""
+    ];
+    for (const stage of result.stages.stages) {
+      if (!stage.findings.length) continue;
+      lines.push("## " + stage.label);
+      for (const finding of stage.findings) {
+        lines.push("- [" + finding.severity + "] " + (finding.location || "") + " " + finding.issue + (finding.suggestion ? "\uFF08\u5EFA\u8BAE\uFF1A" + finding.suggestion + "\uFF09" : "") + " \xB7 \u7F6E\u4FE1 " + finding.confidence);
+      }
+    }
+    const markdown = lines.join("\n");
+    const saved = await api("review-reports", { documentId: current.id, revision: current.revision, kind: "quality", markdown });
+    if (!saved.ok) throw new Error(saved.error || "\u5B58\u6863\u5931\u8D25");
+    setNotice("\u5DF2\u5B58\u6863\u4E3A\u72EC\u7ACB\u62A5\u544A\u9644\u4EF6\uFF1A" + saved.documentId + "\uFF08\u951A\u5B9A r" + saved.sourceRevision + "\uFF09\u3002");
+    return saved;
+  });
+  const confirmFinding = (key) => setResult((previous) => ({ ...previous, confirmed: { ...previous.confirmed, [key]: !previous.confirmed[key] } }));
+  const stale = result && current && result.verdict.sourceRevision != null && Number(current.revision) > Number(result.verdict.sourceRevision);
+  return h7(
+    "section",
+    { className: "jd-stage", "data-p04w12-quality": true, "aria-label": "\u6210\u7A3F\u8D28\u91CF\u5BA1\u67E5" },
+    h7(
+      "div",
+      { className: "jd-stage-head" },
+      h7("h2", null, "\u6210\u7A3F\u8D28\u91CF\u5BA1\u67E5\uFF08\u516B\u9636\u6BB5 \xB7 ready \u5224\u5B9A\uFF09"),
+      h7("p", { className: "jd-muted" }, "\u5185\u90E8\u8BA1\u7B97/\u7F16\u53F7/\u5F15\u7528\u4E0E\u5916\u90E8\u73B0\u884C\u6CD5\u6E90\u5206\u5217\u8BC1\u636E\uFF1B\u672A\u6838\u6743\u5A01\u4FDD low confidence\uFF1B\u5927\u7F3A\u53E3\uFF08\u672A\u51B3\u5173\u952E\u91D1\u989D/\u7F3A\u7B7E\u7F72\u65B9/\u65E7\u6CD5\u5F15\u7528\u672A\u6838\uFF09\u4E0D\u5F97 ready\u3002")
+    ),
+    h7("textarea", { rows: 3, value: pasted, "aria-label": "\u8D28\u91CF\u53D1\u73B0 JSON", "data-p04w12-quality-paste": true, placeholder: '[{"stage":"internal","severity":"critical","location":"\u7B2C3\u6761","issue":"\u91D1\u989D\u524D\u540E\u77DB\u76FE","gaps":["amount_open"]}]', style: { width: "100%", font: "inherit" }, onChange: (event) => setPasted(event.target.value) }),
+    h7(
+      "div",
+      { className: "jd-actions" },
+      h7("label", null, h7("input", { type: "checkbox", checked: textOnly, "data-p04w12-quality-textonly": true, onChange: (event) => setTextOnly(event.target.checked) }), " \u4EC5\u6587\u672C\u8F93\u5165\uFF08\u672A\u68C0\u5E03\u5C40/\u4FEE\u8BA2/\u5143\u6570\u636E\uFF09"),
+      h7("button", { type: "button", disabled: busy || !pasted.trim(), "data-p04w12-quality-run": true, onClick: run }, "\u8DD1\u516B\u9636\u6BB5\u5BA1\u67E5"),
+      result && h7("button", { type: "button", disabled: busy || !current, "data-p04w12-quality-archive": true, onClick: archive }, "\u5B58\u6863\u4E3A\u72EC\u7ACB\u62A5\u544A\u9644\u4EF6")
+    ),
+    error && h7("p", { className: "jd-error", role: "alert" }, error),
+    notice && h7("p", { className: "jd-notice", role: "status" }, notice),
+    stale && h7("p", { className: "jd-error", role: "status", "data-p04w12-quality-stale": true }, "\u62A5\u544A\u51FA\u81EA r" + result.verdict.sourceRevision + "\uFF0C\u5F53\u524D\u6587\u4E66\u5DF2\u662F r" + current.revision + "\u2014\u2014\u5DF2\u8FC7\u65F6\u3002"),
+    result && h7(
+      "div",
+      { "data-p04w12-quality-result": true },
+      h7(
+        "p",
+        { "data-p04w12-quality-verdict": result.verdict.verdict },
+        "\u5224\u5B9A\uFF1A" + result.verdict.verdict + " \xB7 critical " + result.verdict.counts.critical + " / major " + result.verdict.counts.major + " / minor " + result.verdict.counts.minor + " \xB7 sourceRevision r" + result.verdict.sourceRevision + (result.verdict.hardGaps.length ? " \xB7 \u5927\u7F3A\u53E3\uFF1A" + result.verdict.hardGaps.join("\u3001") : "") + (result.verdict.limitations.length ? " \xB7 " + result.verdict.limitations.join("\uFF1B") : "")
+      ),
+      result.stages.stages.map((stage) => stage.findings.length && h7(
+        "div",
+        { key: stage.key, "data-p04w12-stage": stage.key },
+        h7("strong", null, stage.label + " \xB7 " + stage.findings.length),
+        stage.findings.map((finding, index) => h7(
+          "label",
+          { key: index, style: { display: "block" } },
+          h7("input", { type: "checkbox", checked: !!result.confirmed[stage.key + ":" + index], onChange: () => confirmFinding(stage.key + ":" + index) }),
+          " [" + finding.severity + "] " + (finding.location || "") + " " + finding.issue + (finding.suggestion ? "\uFF08\u5EFA\u8BAE\uFF1A" + finding.suggestion + "\uFF09" : "") + " \xB7 \u7F6E\u4FE1 " + finding.confidence
+        ))
+      ))
+    )
+  );
+}
+function AdversarialPanel({ current, onAskAgent, editor, busy, act, api: api2 }) {
+  const [kind, setKind] = useState7("");
+  const [report, setReport] = useState7(null);
+  const [error, setError] = useState7("");
+  const [notice, setNotice] = useState7("");
+  const [archived, setArchived] = useState7([]);
+  const [audience, setAudience] = useState7("\u6000\u7591\u6CD5\u5B98");
+  const refreshArchived = () => act(async () => {
+    if (!current) throw new Error("\u5148\u6253\u5F00\u6587\u4E66");
+    const list = await api2("review-reports?documentId=" + encodeURIComponent(current.id));
+    setArchived(list.items ?? []);
+  });
+  const run = (wanted) => act(async () => {
+    if (typeof onAskAgent !== "function") throw new Error("\u5F53\u524D\u5DE5\u4F5C\u53F0\u5C1A\u672A\u63A5\u5165\u6587\u4E66\u5BF9\u8BDD\uFF08onAskAgent \u901A\u9053\u672A\u63A5\u7EBF\uFF09");
+    if (!current) throw new Error("\u5148\u6253\u5F00\u6587\u4E66");
+    setError("");
+    setNotice("");
+    setReport(null);
+    const bytesBefore = await editor.current.save();
+    const shaBefore = await p04w12Sha256Hex(bytesBefore);
+    const revisionBefore = current.revision;
+    setKind(wanted);
+    setNotice("\u5DF2\u63D0\u4EA4\uFF08" + (wanted === "cold-read" ? "\u6CD5\u5B98\u51B7\u8BFB" : "\u5BF9\u65B9\u5F8B\u5E08\u653B\u51FB") + " \xB7 \u56FA\u5B9A r" + revisionBefore + "\uFF09\u2026\u2026\u5B8C\u6210\u540E\u5C06\u6838\u5BF9 bytes/revision\u3002");
+    const prompt2 = wanted === "cold-read" ? "\u6CD5\u5B98\u51B7\u8BFB\u8BC4\u4F30\uFF08judicial-first-impression \u65B9\u6CD5\uFF09\uFF1A\u53EA\u7ED9\u539F\u7A3F\u6587\u672C\uFF0C\u4E0D\u5F15\u5165\u5F8B\u5E08\u672A\u7ED9\u80CC\u666F\u3002\u4E03\u6BB5\u8F93\u51FA\uFF08\u770B\u4F3C\u4F55\u6848/\u56F0\u60D1\u70B9/\u5F3A\u611F/\u5F31\u611F/\u672A\u8BC1\u5047\u8BBE/\u521D\u5224\u7F6E\u4FE1/\u8BF4\u670D\u6240\u9700\uFF09\uFF0C\u4E8B\u5B9E\u7A7A\u8DF3\u4E0E\u5DF2\u6709\u5F31\u8BBA\u8BC1\u5206\u5F00\uFF1B\u300C\u5DF2\u5B58\u5728\u4F46\u8BF4\u670D\u4E0D\u8DB3\u300D\u4E0E\u300C\u7F3A\u5931\u672A\u8BC1\u5047\u8BBE\u300D\u4E0D\u5F97\u6DF7\u5199\uFF1B\u65E0\u95EE\u9898\u6BB5\u4E0D\u5F3A\u51D1\u7F3A\u9677\uFF1B\u4F4E\u4E2D\u9AD8\u4E3A\u4E3B\u89C2\u6C9F\u901A\u8BC4\u4F30\u4E0D\u663E\u793A\u80DC\u8BC9\u7387\uFF1B\u65E0\u5FC5\u8981\u6743\u5A01\u53EA\u6307\u51FA\u7F3A\u53E3\u4E0D\u7F16\u6CD5\u6761\uFF1B\u4E0D\u9884\u6D4B\u771F\u5B9E\u6CD5\u5B98\u6001\u5EA6\u3002\u88AB\u8BC4\u6587\u4E66\uFF1A" + current.title + "\uFF08id=" + current.id + "\uFF0C\u56FA\u5B9A revision=" + revisionBefore + "\uFF0C\u53D7\u4F17\uFF1A" + audience + "\uFF09\u3002" : "\u5BF9\u65B9\u5F8B\u5E08\u5355\u8F6E\u516D\u6BB5\u653B\u51FB\uFF08opposing-counsel-attack \u65B9\u6CD5\uFF09\uFF1A\u56FA\u5B9A\u88AB\u8BC4 revision=" + revisionBefore + "\uFF0C\u653B\u51FB\u65B9\u7ACB\u573A\u4E0E\u7A0B\u5E8F\u9636\u6BB5\u6309\u5F53\u524D\u6587\u4E66\uFF1B\u516D\u6BB5\uFF08\u6838\u5FC3\u7406\u8BBA/\u516C\u5E73\u91CD\u6784/\u4E3B\u653B/\u6000\u7591\u6CD5\u5B98/\u5EAD\u5BA1\u70B9/\u7F3A\u5931\u4E3B\u9898\uFF09\u6309\u6709\u5185\u5BB9\u8F93\u51FA\uFF0C\u4FDD\u539F\u6587\u4E0E\u6750\u6599 ID \u5B9A\u4F4D\uFF1B\u300C\u672A\u89C1\u8BC1\u636E\u300D\u4E0D\u5F97\u6539\u5199\u4E3A\u4E8B\u5B9E\u4E0D\u5B58\u5728\uFF1B\u65E0\u6839\u636E\u63AA\u8F9E\u6807\u4E8B\u5B9E/\u6CD5\u6E90\u672A\u6838 UNKNOWN\uFF1B\u8FD9\u662F\u5185\u90E8\u5355\u8FB9\u653B\u51FB\u5DE5\u4F5C\u7A3F\uFF0C\u4E0D\u5F53\u5E73\u8861\u8BC4\u4F30\u6216\u5BF9\u5916\u53D1\u51FA\u3002\u88AB\u8BC4\u6587\u4E66\uFF1A" + current.title + "\uFF08id=" + current.id + "\uFF09\u3002";
+    const reply = await onAskAgent({ documentId: current.id, revision: revisionBefore, text: prompt2 });
+    const markdown = typeof reply === "string" ? reply : String(reply?.text ?? reply?.payload?.text ?? reply?.markdown ?? (reply?.payload && typeof reply.payload === "object" ? JSON.stringify(reply.payload, null, 2) : JSON.stringify(reply, null, 2)));
+    const bytesAfter = await editor.current.save();
+    const shaAfter = await p04w12Sha256Hex(bytesAfter);
+    const unchanged = shaBefore === shaAfter && Number(current.revision) === Number(revisionBefore);
+    const archivedReport = await api2("review-reports", { documentId: current.id, revision: revisionBefore, kind: wanted, markdown });
+    if (!archivedReport.ok) throw new Error(archivedReport.error || "\u62A5\u544A\u5B58\u6863\u5931\u8D25");
+    setNotice("\u5B8C\u6210\uFF1ADOCX bytes " + (unchanged ? "\u672A\u53D8\uFF08\u6838\u5BF9\u4E00\u81F4 " + shaBefore.slice(0, 12) + "\u2026\uFF09" : "\u5DF2\u53D8\u5316\uFF08\u5F02\u5E38\uFF01\u524D " + shaBefore.slice(0, 8) + " \u540E " + shaAfter.slice(0, 8) + "\uFF09") + " \xB7 revision \u4FDD\u6301 r" + revisionBefore + " \xB7 \u5DF2\u5B58\u6863 " + archivedReport.documentId + "\u3002");
+    setReport({ kind: wanted, markdown, shaBefore, shaAfter, unchanged, revisionBefore, documentId: archivedReport.documentId, sourceRevision: archivedReport.sourceRevision });
+    const list = await api2("review-reports?documentId=" + encodeURIComponent(current.id));
+    setArchived(list.items ?? []);
+  });
+  const reopen = (item) => act(async () => {
+    const loaded = await api2("documents/get?id=" + encodeURIComponent(item.id));
+    const content = loaded?.document?.content ?? loaded?.content ?? "";
+    if (!String(content).trim()) throw new Error("\u62A5\u544A\u5185\u5BB9\u4E3A\u7A7A\u6216\u8BFB\u53D6\u5931\u8D25");
+    setReport({ kind: item.kind, markdown: String(content), shaBefore: null, shaAfter: null, unchanged: null, revisionBefore: item.sourceRevision, documentId: item.id, sourceRevision: item.sourceRevision, reopened: true });
+    setNotice("\u5DF2\u91CD\u5F00\u62A5\u544A " + item.id + "\uFF08\u88AB\u8BC4\u7248\u672C r" + item.sourceRevision + "\uFF09\u3002");
+  });
+  return h7(
+    "section",
+    { className: "jd-stage", "data-p04w12-adversarial": true, "aria-label": "\u5BF9\u6297\u8BC4\u4F30" },
+    h7(
+      "div",
+      { className: "jd-stage-head" },
+      h7("h2", null, "\u5BF9\u6297\u8BC4\u4F30\uFF08\u6CD5\u5B98\u51B7\u8BFB \xB7 \u5BF9\u65B9\u5F8B\u5E08\u653B\u51FB\uFF09"),
+      h7("p", { className: "jd-muted" }, "\u51B7\u8BFB\u53EA\u7ED9\u539F\u7A3F\u6587\u672C\u4E0D\u52A0\u5F8B\u5E08\u672A\u7ED9\u80CC\u666F\uFF1B\u653B\u51FB\u662F\u5185\u90E8\u5355\u8FB9\u5DE5\u4F5C\u7A3F\uFF0C\u4E0D\u53D1\u5BA2\u6237/\u6CD5\u5EAD\uFF1B\u62A5\u544A\u4E3A\u72EC\u7ACB\u9644\u4EF6\uFF0C\u4E0D\u6539\u88AB\u8BC4\u6587\u4E66\u4EFB\u4F55\u5B57\u8282\u3002")
+    ),
+    current && h7(
+      "div",
+      { className: "jd-actions" },
+      h7("label", null, "\u53D7\u4F17 ", h7("input", { type: "text", value: audience, onChange: (event) => setAudience(event.target.value), style: { width: 120 } })),
+      h7("button", { type: "button", disabled: busy, "data-p04w12-cold-read": true, onClick: () => run("cold-read") }, "\u6CD5\u5B98\u51B7\u8BFB"),
+      h7("button", { type: "button", disabled: busy, "data-p04w12-attack": true, onClick: () => run("opposing-attack") }, "\u5BF9\u65B9\u5F8B\u5E08\u653B\u51FB"),
+      h7("button", { type: "button", disabled: busy || !current, "data-p04w12-archived-refresh": true, onClick: refreshArchived }, "\u5237\u65B0\u62A5\u544A\u5217\u8868")
+    ),
+    error && h7("p", { className: "jd-error", role: "alert" }, error),
+    notice && h7("p", { className: "jd-notice", role: "status", "data-p04w12-adversarial-notice": true }, notice),
+    report && h7(
+      "div",
+      { className: "jd-change", "data-p04w12-adversarial-report": report.kind },
+      h7(
+        "div",
+        { className: "jd-change-meta" },
+        h7("strong", null, (report.kind === "cold-read" ? "\u6CD5\u5B98\u51B7\u8BFB" : "\u5BF9\u65B9\u5F8B\u5E08\u653B\u51FB") + (report.reopened ? "\uFF08\u91CD\u5F00\uFF09" : "")),
+        h7("span", null, "\u88AB\u8BC4 r" + report.revisionBefore + (report.unchanged === null ? "" : report.unchanged ? " \xB7 bytes \u6838\u5BF9\u4E00\u81F4" : " \xB7 bytes \u5DF2\u53D8\u5316\uFF08\u5F02\u5E38\uFF09"))
+      ),
+      h7("pre", { style: { whiteSpace: "pre-wrap", fontSize: 12 } }, report.markdown.slice(0, 4e3))
+    ),
+    archived.length > 0 && h7(
+      "div",
+      { "data-p04w12-archived": true },
+      archived.map((item) => h7(
+        "div",
+        { className: "jd-actions", key: item.id },
+        h7("button", { type: "button", disabled: busy, "data-p04w12-reopen": item.id, onClick: () => reopen(item) }, "\u91CD\u5F00 " + (item.kind === "cold-read" ? "\u51B7\u8BFB" : item.kind === "opposing-attack" ? "\u653B\u51FB" : "\u8D28\u91CF") + "\uFF08r" + item.sourceRevision + "\uFF09")
+      ))
+    )
+  );
+}
 function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplication, selectionResult, navigationTarget, pendingIntent, ackApplicationIntent, runApplicationIntent } = {}) {
   const caseId = navigationTarget?.caseId || "";
   const caseRef = useRef6(caseId);
@@ -7286,6 +8403,9 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
   const [reviewInput, setReviewInput] = useState7({ find: "", context: "", suggestion: "", replace: "", precheck: null, review: null });
   const [contractReviewStale, setContractReviewStale] = useState7(null);
   const [showPlaybooks, setShowPlaybooks] = useState7(false);
+  const [showProofread, setShowProofread] = useState7(false);
+  const [showQualityReview, setShowQualityReview] = useState7(false);
+  const [showAdversarial, setShowAdversarial] = useState7(false);
   const [stanceByDoc, setStanceByDoc] = useState7({});
   const [deliverySet, setDeliverySet] = useState7(null);
   const [reduxTable, setReduxTable] = useState7(null);
@@ -9154,6 +10274,17 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
     if (typeof located.range?.Select === "function") located.range.Select();
     if (alive.current) setNotice("\u5DF2\u5B9A\u4F4D\u5206\u6BB5 #" + (section.seq + 1) + " \xB7 " + section.title + "\uFF08r" + section.baseRevision + "\uFF09");
   });
+  const p04w12LocateText = (quote) => {
+    if (!editor.current?.nativeApi) return { status: "limit", reason: "\u7F16\u8F91\u5668\u672A\u5C31\u7EEA\uFF08\u5148\u6253\u5F00\u6587\u4E66\uFF09" };
+    const query = String(quote ?? "").trim();
+    if (!query) return { status: "not_found", reason: "\u8BE5\u53D1\u73B0\u6CA1\u6709\u53EF\u5B9A\u4F4D\u539F\u6587" };
+    const located = findRanges(editor.current.nativeApi, query);
+    if (located.status === "found") {
+      if (typeof located.range?.Select === "function") located.range.Select();
+      return { status: "found" };
+    }
+    return located.status === "ambiguous" ? { status: "ambiguous", reason: "\u539F\u6587\u51FA\u73B0 " + located.candidates.length + " \u5904\uFF0C\u672A\u552F\u4E00\u5B9A\u4F4D\uFF08\u4E0D\u9009\u9996\u9879\uFF09" } : { status: "not_found", reason: "\u539F\u6587\u672A\u627E\u5230" };
+  };
   return h7(
     "main",
     { className: "jd-page" },
@@ -9188,7 +10319,11 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
         button5("\u5BF9\u6BD4\u53C2\u8003\u7248\u672C", () => act(compareReference), { disabled: busy || !current }),
         button5("\u683C\u5F0F\u89C4\u8303\u5316", () => act(pickReferenceFormat), { disabled: busy || !current }),
         // P04-W11：规则库入口——在本页内渲染 PlaybookPage（导入指南编译/运行审查/规则簿生成）。
-        button5("\u89C4\u5219\u5E93", () => setShowPlaybooks((value) => !value), { "aria-pressed": showPlaybooks })
+        button5("\u89C4\u5219\u5E93", () => setShowPlaybooks((value) => !value), { "aria-pressed": showPlaybooks }),
+        // P04-W12：校对/质量审查/对抗评估三入口（报告独立附件；采纳才走 tracked 面）。
+        button5("\u6821\u5BF9", () => setShowProofread((value) => !value), { "aria-pressed": showProofread, disabled: busy || !current }),
+        button5("\u8D28\u91CF\u5BA1\u67E5", () => setShowQualityReview((value) => !value), { "aria-pressed": showQualityReview, disabled: busy || !current }),
+        button5("\u5BF9\u6297\u8BC4\u4F30", () => setShowAdversarial((value) => !value), { "aria-pressed": showAdversarial, disabled: busy || !current })
       )
     ),
     h7("input", { type: "file", accept: ".docx", ref: compareInput, hidden: true, onChange: (event) => {
@@ -9792,6 +10927,11 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
         renderMemoView({ busy, hasCurrent: !!current, current, memo: memoView, onJump: jumpToMemoAnchor }),
         renderVerifyReportView({ busy, hasCurrent: !!current, report: verifyReport, onRun: runVerifyGates }),
         renderInsightPanel({ busy, hasCurrent: !!current, insights: insightState, onGenerate: generateInsights, onConfirmTask: confirmInsightTask }),
+        // P04-W12：取证校对/质量审查/对抗评估三面板（工具栏三按钮开关；报告独立
+        // 附件，采纳才走现 docx_comments/docx_edit tracked 面）。
+        showProofread && current && h7(ProofreadPanel, { key: "p04w12-proofread", current, onAskAgent, busy, act, locateText: p04w12LocateText }),
+        showQualityReview && current && h7(QualityReviewPanel, { key: "p04w12-quality", current, busy, act }),
+        showAdversarial && current && h7(AdversarialPanel, { key: "p04w12-adversarial", current, onAskAgent, editor, busy, act, api }),
         // P03-W09：审查快照（决定集入内部部件+外发提示+恢复预览）、请求复核流与谈判
         // 状态三面板（谈判主档在 cases 合同行，docs 只存便携投影）。
         renderReviewSnapshotPanel({ busy, hasCurrent: !!current, snap, onWrite: writeReviewSnapshot, onRead: readReviewSnapshotState }),

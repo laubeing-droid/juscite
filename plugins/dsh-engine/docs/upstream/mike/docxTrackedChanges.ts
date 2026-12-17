@@ -829,22 +829,53 @@ export async function extractDocxBodyText(bytes: Buffer): Promise<string> {
  * coordinate space `createEditLocator` answers in.
  */
 export async function readDocxParagraphTexts(bytes: Buffer): Promise<string[]> {
+    return (await readDocxBodyWithTableMap(bytes)).lines;
+}
+
+/**
+ * P04-W12（A0964）：row/cell→段落编号映射。与 readDocxParagraphTexts 同一遍树
+ * 走法、同一个段落序号源（收集变量与段落序号同源）；顶层表的每格返回其直接
+ * 段落的全局编号（普通段/连续段不计入）。含嵌套表的格子未建立确定映射，标
+ * {nested:true}；嵌套表内部不再展开（不把内表内容归错外行）。
+ */
+export interface DocxTableCellMap {
+    rowIndex: number;
+    cellIndex: number;
+    paragraphIndexes?: number[];
+    nested?: boolean;
+}
+
+export async function readDocxTableMap(bytes: Buffer): Promise<DocxTableCellMap[]> {
+    return (await readDocxBodyWithTableMap(bytes)).tableMap;
+}
+
+/** 共享内部：一遍走法同时产出段文本数组与 row/cell→段落编号映射。 */
+async function readDocxBodyWithTableMap(bytes: Buffer): Promise<{
+    lines: string[];
+    tableMap: DocxTableCellMap[];
+}> {
     const zip = await JSZip.loadAsync(bytes);
     const docXmlFile = getZipEntry(zip, "word/document.xml");
-    if (!docXmlFile) return [];
+    if (!docXmlFile) return { lines: [], tableMap: [] };
     const docXmlRaw = await docXmlFile.async("string");
     const parser = createParser();
     const tree = parser.parse(docXmlRaw) as XNode[];
     const bodyChildren = findBody(tree);
-    if (!bodyChildren) return [];
+    if (!bodyChildren) return { lines: [], tableMap: [] };
 
     const lines: string[] = [];
+    const tableMap: DocxTableCellMap[] = [];
+    // 格→其直接 w:p 节点引用（collectTable 登记，collect 回填全局序号——
+    // 两者同源同一个 lines 计数，序号不会错位）。
+    const pendingCells: { rowIndex: number; cellIndex: number; nested: boolean; paragraphs: XNode[] }[] = [];
+    const paragraphIndexByNode = new Map<XNode, number>();
     const collect = (nodes: XNode[]) => {
         for (const n of nodes) {
             const name = elName(n);
             if (!name) continue;
             if (name === "w:p") {
                 const flat = flattenParagraph(elChildren(n));
+                paragraphIndexByNode.set(n, lines.length);
                 lines.push(flat.paraText);
             } else if (
                 name === "w:tbl" ||
@@ -857,8 +888,56 @@ export async function readDocxParagraphTexts(bytes: Buffer): Promise<string[]> {
             }
         }
     };
-    collect(bodyChildren);
-    return lines;
+    // 顶层表收集：只对 body 直接子级的 w:tbl 建 row/cell 映射；格内嵌套 w:tbl
+    // 时该格标 nested（嵌套表内部不展开，不把内表内容归错外行）。
+    const collectTable = (tblNode: XNode) => {
+        let rowIndex = 0;
+        for (const tr of elChildren(tblNode)) {
+            if (elName(tr) !== "w:tr") continue;
+            let cellIndex = 0;
+            for (const tc of elChildren(tr)) {
+                if (elName(tc) !== "w:tc") continue;
+                const paragraphs: XNode[] = [];
+                let nested = false;
+                const collectCell = (nodes: XNode[]) => {
+                    for (const n of nodes) {
+                        const name = elName(n);
+                        if (!name) continue;
+                        if (name === "w:p") paragraphs.push(n);
+                        else if (name === "w:tbl") nested = true;
+                        else if (name === "w:sdt" || name === "w:sdtContent") collectCell(elChildren(n));
+                    }
+                };
+                collectCell(elChildren(tc));
+                pendingCells.push({ rowIndex, cellIndex, nested, paragraphs });
+                cellIndex++;
+            }
+            rowIndex++;
+        }
+    };
+    for (const n of bodyChildren) {
+        const name = elName(n);
+        if (name === "w:tbl") {
+            collectTable(n);
+            collect(elChildren(n)); // 段落序照旧全局计入
+        } else {
+            collect([n]);
+        }
+    }
+    for (const cell of pendingCells) {
+        tableMap.push(
+            cell.nested
+                ? { rowIndex: cell.rowIndex, cellIndex: cell.cellIndex, nested: true }
+                : {
+                    rowIndex: cell.rowIndex,
+                    cellIndex: cell.cellIndex,
+                    paragraphIndexes: cell.paragraphs
+                        .map(node => paragraphIndexByNode.get(node))
+                        .filter((index): index is number => index !== undefined),
+                },
+        );
+    }
+    return { lines, tableMap };
 }
 
 /**
