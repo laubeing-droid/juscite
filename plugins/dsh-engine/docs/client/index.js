@@ -14558,19 +14558,34 @@ function matrixStepStrict(step) {
   const result = step && step.result || {};
   return Boolean(step && step.status === "completed" && result.validation === "json_validate" && result.structuredOutput && result.structuredOutput.transport === "native_schema");
 }
+function matrixIsTruncatedRaw(raw) {
+  const code = String(raw || "").trim().toLowerCase();
+  return code === "length" || code === "max_tokens" || code === "max_output_tokens" || code === "max_output_token" || code === "incomplete.length" || code === "incomplete.max_output_tokens" || code === "max_tokens_exceeded";
+}
+function matrixStopSummary(record, fallbackResult) {
+  const result = fallbackResult || {};
+  const stopReason = record && (record.stop_reason || record.stopReason) || result.stopReason || "";
+  const rawStopReason = record && (record.raw_stop_reason || record.rawStopReason) || result.rawStopReason || "";
+  const retries = Number((record && (record.transport_retries ?? record.transportRetries)) ?? result.transportRetries ?? 0) || 0;
+  const truncated = Boolean(record && (record.truncated === true || record.status === "truncated") || result.truncated === true || matrixIsTruncatedRaw(rawStopReason));
+  const model = record && (record.model_id || record.modelId || record.model) || result.model_id || "";
+  return { stopReason, rawStopReason, retries, truncated, model };
+}
 function renderAttempt(attempt) {
   const usage = attempt && attempt.usage || {};
   const usageText = Object.keys(usage).length ? JSON.stringify(usage) : "{}";
   const transport = attempt && attempt.transport || "";
+  const stop = matrixStopSummary(attempt, null);
   return h7(
     "div",
-    { className: "jd-change", key: (attempt && attempt.step_id || "") + ":" + (attempt && attempt.attempt_no), "data-matrix-attempt": attempt && attempt.attempt_no, "data-attempt-model": attempt && attempt.model_id || "", "data-attempt-transport": transport, "data-attempt-status": attempt && attempt.status || "" },
+    { className: "jd-change", key: (attempt && attempt.step_id || "") + ":" + (attempt && attempt.attempt_no), "data-matrix-attempt": attempt && attempt.attempt_no, "data-attempt-model": attempt && attempt.model_id || "", "data-attempt-transport": transport, "data-attempt-status": attempt && attempt.status || "", "data-attempt-stop-reason": stop.stopReason, "data-attempt-raw-stop-reason": stop.rawStopReason, "data-attempt-retries": String(stop.retries), ...stop.truncated ? { "data-attempt-truncated": "1" } : {} },
     h7(
       "div",
       { className: "jd-change-meta" },
       h7("strong", null, "#" + (attempt && attempt.attempt_no) + " " + (attempt && attempt.model_id || "")),
       h7("span", null, (attempt && attempt.kind || "llm") + " \xB7 " + transport + " \xB7 " + (attempt && attempt.status || ""))
     ),
+    h7("p", { className: "jd-muted", "data-attempt-stop": "1" }, "\u5B9E\u9645\u6A21\u578B " + (stop.model || "\u672A\u8BB0") + " \xB7 stopReason " + (stop.stopReason || "\u672A\u8BB0") + " \xB7 rawStopReason " + (stop.rawStopReason || "\u672A\u8BB0") + (stop.truncated ? " \xB7 \u622A\u65AD\uFF08\u4E0D\u539F\u6837\u91CD\u53D1\uFF09" : "") + " \xB7 \u8FD0\u8F93\u77AC\u65F6\u91CD\u8BD5 " + stop.retries + " \u6B21"),
     h7("p", { className: "jd-muted" }, "usage " + usageText + (attempt && attempt.error_code ? " \xB7 error_code " + attempt.error_code : "") + (attempt && attempt.thread_id ? " \xB7 thread " + attempt.thread_id : "") + (attempt && attempt.turn_id ? " \xB7 turn " + attempt.turn_id : ""))
   );
 }
@@ -14586,24 +14601,29 @@ function renderRunSteps(run) {
     const structuredTransport = structured && structured.transport ? structured.transport : "json_text";
     const resultSource = step.lane || (step.data_type === "image" ? "real_turn" : "text_json");
     const skippedReason = result.reason || step.error_code || "";
+    const stop = matrixStopSummary(step, result);
+    const attempts = step.attempts || [];
+    const lastModel = stop.model || (attempts.length ? attempts[attempts.length - 1].model_id : "") || "";
+    const totalRetries = stop.retries || attempts.reduce((total, row) => total + (Number(row.transport_retries ?? row.transportRetries ?? 0) || 0), 0);
     return h7(
       "div",
-      { className: "jd-change", key: step.id, "data-matrix-step": step.id, "data-step-status": step.status, "data-step-stage": step.stage || "", "data-step-aspect": step.aspect_id || "", "data-step-source": resultSource },
+      { className: "jd-change", key: step.id, "data-matrix-step": step.id, "data-step-status": step.status, "data-step-stage": step.stage || "", "data-step-aspect": step.aspect_id || "", "data-step-source": resultSource, "data-step-model": lastModel, "data-step-stop-reason": stop.stopReason, "data-step-raw-stop-reason": stop.rawStopReason, "data-step-retries": String(totalRetries), ...stop.truncated ? { "data-step-truncated": "1" } : {} },
       h7(
         "div",
         { className: "jd-change-meta" },
         h7("strong", null, (step.stage || "") + (step.aspect_id ? " \xB7 \u4E3B\u9898 " + step.aspect_id : "") + " \xB7 \u7EC4 " + step.group_no + " \u7247 " + step.chunk_no + " \xB7 \u6E90 " + step.source_id + "@r" + step.source_revision),
         h7("span", null, step.status + (step.error_code ? " \xB7 " + step.error_code : ""))
       ),
+      h7("p", { className: "jd-muted", "data-step-stop": "1" }, "\u5B9E\u9645\u6A21\u578B " + (lastModel || "\u672A\u8BB0") + " \xB7 stopReason " + (stop.stopReason || "\u672A\u8BB0") + " \xB7 rawStopReason " + (stop.rawStopReason || "\u672A\u8BB0") + (stop.truncated ? " \xB7 \u622A\u65AD\uFF08\u4E0D\u539F\u6837\u91CD\u53D1\uFF09" : "") + " \xB7 \u8FD0\u8F93\u77AC\u65F6\u91CD\u8BD5 " + totalRetries + " \u6B21"),
       h7(
         "p",
         { className: "jd-muted" },
-        "\u7ED3\u679C\u6765\u6E90 " + resultSource + " \xB7 " + (structuredTransport === "native_schema" ? "provider-strict" : "validated-json") + (strict ? " \xB7 strict" : " \xB7 \u975E strict") + (step.status === "completed" ? " \xB7 \u5DF2\u5904\u7406 " + count + " \u9879" + (items.length ? "\uFF08" + items.length + " \u683C\uFF09" : "") : "") + (step.status === "skipped" ? " \xB7 \u5DF2\u8DF3\u8FC7\uFF08" + (skippedReason || "\u539F\u56E0\u672A\u8BB0") + "\uFF09\uFF0C\u4E0D\u8BB0\u4E3A 0 \u9879\u6210\u529F" : "")
+        "\u7ED3\u679C\u6765\u6E90 " + resultSource + " \xB7 " + (structuredTransport === "native_schema" ? "provider-strict" : "validated-json") + (strict ? " \xB7 strict" : " \xB7 \u975E strict") + (step.status === "completed" ? " \xB7 \u5DF2\u5904\u7406 " + count + " \u9879" + (items.length ? "\uFF08" + items.length + " \u683C\uFF09" : "") : "") + (stop.truncated ? " \xB7 \u622A\u65AD\uFF08\u4E0D\u539F\u6837\u91CD\u53D1\uFF09" : "") + (step.status === "skipped" ? " \xB7 \u5DF2\u8DF3\u8FC7\uFF08" + (skippedReason || "\u539F\u56E0\u672A\u8BB0") + "\uFF09\uFF0C\u4E0D\u8BB0\u4E3A 0 \u9879\u6210\u529F" : "")
       ),
       strict && h7("span", { "data-matrix-strict": "1" }, "strict"),
       structured && h7("p", { className: "jd-muted", "data-structured-transport": structuredTransport }, "structuredOutput: requested=" + (structured.requested || "") + " \xB7 transport=" + structuredTransport + " \xB7 validationOwner=" + (structured.validationOwner || "") + (structured.fallbackReason ? " \xB7 fallback=" + structured.fallbackReason : "")),
       ["skipped", "failed", "cancelled", "interrupted"].includes(step.status) && h7("p", { className: "jd-error" }, "\u672A\u5B8C\u6210\uFF1A" + (skippedReason || step.status) + (skippedReason === "aspect_failed" ? "\uFF08\u4F9D\u8D56\u4E3B\u9898\u672A\u6210\u529F\uFF09" : "")),
-      (step.attempts || []).map(renderAttempt)
+      attempts.map(renderAttempt)
     );
   }));
 }
@@ -14612,6 +14632,8 @@ function MatrixPage({ api: api2, current } = {}) {
   const [selected, setSelected] = useState7(null);
   const [runId, setRunId] = useState7("");
   const [configText, setConfigText] = useState7("");
+  const [prefMatrix, setPrefMatrix] = useState7("");
+  const [prefReport, setPrefReport] = useState7("");
   const [error, setError] = useState7("");
   const [notice, setNotice] = useState7("");
   const [busy, setBusy] = useState7(false);
@@ -14628,6 +14650,23 @@ function MatrixPage({ api: api2, current } = {}) {
   useEffect6(() => {
     refresh().catch((failure) => setError(failure.message || String(failure)));
   }, []);
+  useEffect6(() => {
+    api2("ai/preferences").then((result) => {
+      const prefs = result && result.preferences || {};
+      setPrefMatrix(prefs["review.matrix"] || "");
+      setPrefReport(prefs["review.report"] || "");
+    }).catch(() => {
+    });
+  }, []);
+  const savePreference = (task) => act(async () => {
+    const model = String(task === "review.matrix" ? prefMatrix : prefReport || "").trim();
+    if (!model) throw new Error("\u8BF7\u586B\u5199\u6A21\u578B ID\uFF08\u53EA\u5B58\u6A21\u578B\u5F15\u7528\uFF0C\u4E0D\u5B58\u5BC6\u94A5\uFF09");
+    const result = await api2("ai/preferences", { task, model });
+    const prefs = result && result.preferences || {};
+    setPrefMatrix(prefs["review.matrix"] || "");
+    setPrefReport(prefs["review.report"] || "");
+    return "\u5DF2\u4FDD\u5B58\u4EFB\u52A1\u504F\u597D " + task + " = " + (result.model || model);
+  });
   useEffect6(() => {
     if (!selected || !["running", "queued"].includes(selected.status)) return void 0;
     const timer = setInterval(() => {
@@ -14669,6 +14708,8 @@ function MatrixPage({ api: api2, current } = {}) {
   });
   const chain = selected && selected.modelChain || [];
   const sources = selected && selected.result && selected.result.sources || [];
+  const sourceStates = selected && selected.sources || [];
+  const selection = selected && selected.modelSelection || null;
   return h7(
     "section",
     { className: "jd-stage", "data-matrix-page": "1", "aria-label": "\u591A\u6587\u6863\u77E9\u9635\u5BA1\u67E5" },
@@ -14684,6 +14725,21 @@ function MatrixPage({ api: api2, current } = {}) {
       h7("button", { type: "button", disabled: busy, "data-matrix-refresh": true, onClick: () => act(() => refresh()) }, "\u5237\u65B0\u77E9\u9635\u4F5C\u4E1A"),
       h7("button", { type: "button", disabled: busy || !selected || !["running", "queued"].includes(selected.status), "data-matrix-cancel": true, onClick: cancel }, "\u505C\u6B62\u5F53\u524D\u4F5C\u4E1A"),
       h7("button", { type: "button", disabled: busy || !selected, "data-matrix-retry": true, onClick: retry }, "\u53EA\u91CD\u8BD5\u5931\u8D25\u6BB5")
+    ),
+    // P13-W153（G021）：任务级模型偏好（review.matrix / review.report 两键；只存模型 ID 不存密钥）。
+    h7(
+      "div",
+      { "data-matrix-task-preferences": "1" },
+      h7("p", { className: "jd-muted" }, "\u4EFB\u52A1\u7EA7\u6A21\u578B\u504F\u597D\uFF08\u53EA\u4FDD\u5B58\u6A21\u578B ID \u5F15\u7528\uFF0C\u4E0D\u4FDD\u5B58\u5BC6\u94A5\uFF1B\u663E\u5F0F\u5165\u53C2\u4F18\u5148\uFF0C\u5176\u6B21\u4EFB\u52A1\u504F\u597D\uFF0C\u672B\u5168\u5C40\u9009\u62E9\uFF1B\u5DF2\u79FB\u9664\u6A21\u578B\u5177\u540D model_removed\uFF09"),
+      h7(
+        "div",
+        { className: "jd-actions" },
+        h7("label", null, "\u77E9\u9635 review.matrix ", h7("input", { type: "text", value: prefMatrix, "data-pref-task": "review.matrix", "aria-label": "\u77E9\u9635\u4EFB\u52A1\u6A21\u578B\u504F\u597D", onChange: (event) => setPrefMatrix(event.target.value) })),
+        h7("label", null, "\u5BA1\u67E5\u62A5\u544A review.report ", h7("input", { type: "text", value: prefReport, "data-pref-task": "review.report", "aria-label": "\u62A5\u544A\u4EFB\u52A1\u6A21\u578B\u504F\u597D", onChange: (event) => setPrefReport(event.target.value) })),
+        h7("button", { type: "button", disabled: busy, "data-matrix-pref-save": "review.matrix", onClick: () => savePreference("review.matrix") }, "\u4FDD\u5B58\u77E9\u9635\u6A21\u578B\u504F\u597D"),
+        h7("button", { type: "button", disabled: busy, "data-matrix-pref-save": "review.report", onClick: () => savePreference("review.report") }, "\u4FDD\u5B58\u62A5\u544A\u6A21\u578B\u504F\u597D")
+      ),
+      h7("p", { className: "jd-muted", "data-matrix-preferences-current": "1" }, "\u5F53\u524D\u6301\u4E45\u504F\u597D\uFF1Areview.matrix=" + (prefMatrix || "\u672A\u8BBE\u7F6E") + " \xB7 review.report=" + (prefReport || "\u672A\u8BBE\u7F6E"))
     ),
     h7("textarea", { rows: 4, value: configText, "data-matrix-config": true, "aria-label": "\u77E9\u9635\u4F5C\u4E1A\u914D\u7F6E JSON", placeholder: '{"config":{"modelChain":[...],"aspects":[...],"concepts":[...]},"sources":[...]}', style: { width: "100%", font: "inherit" }, onChange: (event) => setConfigText(event.target.value) }),
     h7(
@@ -14703,7 +14759,30 @@ function MatrixPage({ api: api2, current } = {}) {
       { "data-matrix-selected": selected.id },
       h7("p", { className: "jd-muted", "data-matrix-run-status": selected.status }, "\u4F5C\u4E1A " + selected.id + " \xB7 \u72B6\u6001 " + selected.status + " \xB7 \u8986\u76D6 " + JSON.stringify(selected.coverage || {}) + " \xB7 \u6CD5\u5F8B\u72B6\u6001 " + (selected.legal_status || "UNVERIFIED") + "\uFF08\u672A\u6838\u6CD5\uFF09"),
       h7("p", { className: "jd-muted", "data-matrix-chain": true }, "\u771F\u5B9E\u6A21\u578B\u94FE\uFF1A" + (chain.map((spec) => spec.modelId + (spec.isFallback ? "(\u5907\u7528)" : "(\u4E3B)") + (spec.role ? "[" + spec.role + "]" : "")).join(" \u2192 ") || "\u672A\u914D\u7F6E")),
+      h7("p", { className: "jd-muted", "data-matrix-job-model": "1" }, "\u5B9E\u9645\u4F5C\u4E1A\u6A21\u578B\uFF1A" + (selected.confirmedModel || chain[0] && chain[0].modelId || "\u672A\u914D\u7F6E") + (selection ? " \xB7 \u6765\u6E90 " + selection.source + " \xB7 \u4EFB\u52A1 " + selection.task : "") + (selection && selection.skipped && selection.skipped.length ? " \xB7 \u5DF2\u8DF3\u8FC7\u5907\u7528\uFF1A" + selection.skipped.map((row) => row.modelId + "(" + row.code + ")").join(", ") : "")),
       h7("p", { className: "jd-muted", "data-matrix-legal": true }, "\u6CD5\u5F8B\u4F9D\u636E\u672A\u6838\u9A8C\uFF08\u672A\u6838\u6CD5\uFF09\uFF1A" + (selected.result && selected.result.disclaimer || "\u7ED3\u679C\u4EC5\u4E3A\u5019\u9009\uFF0C\u4E0D\u6784\u6210\u6CD5\u5F8B\u610F\u89C1\u3002")),
+      // P13-W153（U0270）：上传三态分别显示（原件保存/可开 PDF 预览/解析覆盖含失败行）。
+      sourceStates.length > 0 && h7("div", { "data-matrix-source-states": "1" }, sourceStates.map((source) => {
+        const coverage = source.parsedCoverage || { totalRows: 0, parsedRows: 0, failedRows: 0, rows: [] };
+        const failedRows = (coverage.rows || []).filter((row) => !row.parsed);
+        return h7(
+          "div",
+          { key: "state-" + source.sourceId + "@" + source.sourceRevision, className: "jd-change", "data-matrix-source-state": source.sourceId, "data-source-original-saved": source.originalSaved ? "1" : "0", "data-source-preview-ready": source.previewReady ? "1" : "0", "data-source-failed-rows": String(coverage.failedRows || 0) },
+          h7(
+            "div",
+            { className: "jd-change-meta" },
+            h7("strong", null, "\u6E90 " + source.sourceId + "@r" + source.sourceRevision + (source.fileName ? " \xB7 " + source.fileName : "")),
+            h7("span", null, "\u539F\u4EF6 " + (source.originalSaved ? "\u5DF2\u4FDD\u5B58" : "\u672A\u4FDD\u5B58") + " \xB7 \u9884\u89C8 " + (source.previewReady ? "\u53EF\u6253\u5F00" : "\u672A\u5C31\u7EEA") + " \xB7 \u89E3\u6790\u8986\u76D6 " + (coverage.parsedRows || 0) + "/" + (coverage.totalRows || 0) + ((coverage.failedRows || 0) > 0 ? "\uFF08\u5931\u8D25\u884C " + coverage.failedRows + "\uFF0C\u4E0D\u5192 0 \u9879\u6210\u529F\uFF09" : ""))
+          ),
+          source.parseError && h7("p", { className: "jd-muted", "data-source-gap": source.parseError }, "\u5177\u4F53\u7F3A\u53E3\uFF1A" + source.parseError),
+          failedRows.length > 0 && h7("div", { "data-matrix-failed-rows": "1" }, failedRows.map((row) => h7(
+            "p",
+            { key: "failed-" + row.row, className: "jd-error", "data-matrix-failed-row": row.sourceId, "data-failed-status": row.status, "data-failed-error": row.error || "" },
+            "\u5931\u8D25\u884C #" + row.row + " \xB7 " + (row.fileName || row.sourceId) + " \xB7 " + row.status + " \xB7 \u7F3A\u53E3 " + (row.error || "\u672A\u660E") + " \xB7 \u4E0D\u5F53 0 \u9879\u6210\u529F"
+          ))),
+          source.originalDownloadUrl && h7("a", { href: API2 + String(source.originalDownloadUrl).replace(/^\//, ""), "data-matrix-original-download": source.sourceId, download: source.fileName || "original" }, "\u4E0B\u8F7D\u539F\u4EF6")
+        );
+      })),
       h7("div", { "data-matrix-coverage": true }, sources.map((source) => h7(
         "div",
         { key: source.sourceId, className: "jd-muted", "data-matrix-source": source.sourceId },

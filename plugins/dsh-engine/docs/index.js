@@ -66,7 +66,8 @@ import { createShelfService, mountShelfFace } from './shelf.js'
 // resolve_legal_document_template/request_document_preferences/
 // document_skill_execute；第四件 request_office_fallback 不属本票留在执行器）。
 import { registerDocTools, documentSkillExecute, runChronicleScript, documentSkillEnvironment } from './tools.js'
-import { executeDocsReview, extractJudgment, registerReviewTools } from './review.js'
+// P13-W153（G021）：文书审查任务级模型偏好（docs 同库小表；review.matrix/review.report）。
+import { executeDocsReview, extractJudgment, registerReviewTools, createReviewModelPreferences } from './review.js'
 import {mountPdfTools} from './pdf-tools.js'
 import { mountDocx, inspectDocxBoundary } from './docx.js'
 // P06-W52（A0998）：对话生成多工作表电子表格——xlsx.mjs 构建 OOXML，登记走现文书库附件链。
@@ -3417,7 +3418,28 @@ export function apply(ctx, config) {
     build: (args, opts) => briefBuild(args ?? {}, { signal: opts?.signal, timeoutMs: opts?.timeoutMs }),
     export: (args, opts) => briefExport(args ?? {}, { signal: opts?.signal, timeoutMs: opts?.timeoutMs }),
   })
-  registerReviewTools(ctx, docs)
+  // P13-W153（G021）：审查/矩阵任务级模型偏好（固定任务键 review.matrix/review.report；
+  // 只存模型 ID 引用不存密钥；显式入参优先→任务偏好→既有全局选择；移除模型具名 model_removed）。
+  const reviewModelPreferences = createReviewModelPreferences({ db })
+  const reviewModelCatalog = () => resolveModelCatalog(process.env)
+  apiRoute('/ai/preferences', ['GET', 'HEAD', 'POST'], async request => {
+    if (request.method === 'POST') {
+      const body = (await request.json()) ?? {}
+      const result = reviewModelPreferences.set(body.task ?? body.taskKey, body.model ?? body.modelId)
+      return json(result.ok ? { ...result, preferences: reviewModelPreferences.all() } : { ...result, reason_code: result.code }, result.ok ? 200 : 400)
+    }
+    const url = new URL(request.url)
+    const task = url.searchParams.get('task')
+    const explicit = url.searchParams.get('explicitModel') ?? ''
+    const confirmed = url.searchParams.get('confirmedModel') ?? ''
+    const preferences = reviewModelPreferences.all()
+    if (task) {
+      const resolved = reviewModelPreferences.resolve({ task, explicitModel: explicit, confirmedModel: confirmed, catalog: reviewModelCatalog() })
+      return json({ ok: resolved.ok, ...(resolved.ok ? {} : { code: resolved.code, error: resolved.error }), task, preference: reviewModelPreferences.get(task), resolved, preferences }, resolved.ok ? 200 : 409)
+    }
+    return json({ ok: true, tasks: reviewModelPreferences.tasks, preferences })
+  })
+  registerReviewTools(ctx, docs, { preferences: reviewModelPreferences, catalog: reviewModelCatalog })
   const docxService = mountDocx(ctx, { db, docs, dbPath, apiRoute, json, extractDocxParagraphs, defineTool })
   // ===== P06-W52（A0998）：generate_excel 对话生成多工作表电子表格 =====
   // xlsx.mjs 构建 OOXML（inlineStr 保真/重名去重/上限）→ 现 docxService.import 同一
@@ -3497,6 +3519,10 @@ export function apply(ctx, config) {
   const matrixService = createMatrixService({
     db, docs, docx: docxService, modelText: ctx.modelText, http: businessRequest,
     modelCatalog: () => resolveModelCatalog(process.env),
+    // P13-W153（A1174/G021）：挂载时一次订阅 pipeline_stage（ctx.on 随插件生命周期
+    // 退订）持久 rawStopReason；任务级模型偏好读 review.matrix / review.report。
+    subscribePipeline: handler => ctx.on('pipeline_stage', handler),
+    taskPreferences: reviewModelPreferences,
   })
   mountMatrix({ apiRoute, json, service: matrixService })
   mountMatrixRuns({ apiRoute, json, service: matrixService })

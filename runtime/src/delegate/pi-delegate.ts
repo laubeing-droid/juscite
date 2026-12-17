@@ -342,7 +342,9 @@ export function createPiModels(settings: PiModelSettings, catalog: ModelCatalog,
         stream.end(blocked);
         return stream;
       }
-      return call(async (input, init) => {
+      let transportAttempts = 0;
+      const stream = call(async (input, init) => {
+        transportAttempts += 1;
         const url = input instanceof Request ? input.url : String(input);
         if (!isLoopbackEndpoint(url)) outboundGate?.(`model:${gateProviderId}:${format}`);
         // Recheck the actual SDK request (including retries); a local endpoint may
@@ -351,6 +353,18 @@ export function createPiModels(settings: PiModelSettings, catalog: ModelCatalog,
         if (response.status === 429) admission.defer(admissionScope(model), response.headers.get('retry-after'));
         return response;
       });
+      // P13-W153（A1174）：SDK provider-retry 实际重试次数随最终消息透出（仅真实
+      // 重试时出现；消费方据此显示运输层重试次数，不另造计数服务）。挂在 push
+      // 上使 lazyStream 包装的 done/error 事件消息已带字段。
+      const originalPush = stream.push.bind(stream);
+      stream.push = (event: Parameters<typeof stream.push>[0]) => {
+        const target = event && (event.type === 'done' ? event.message : event.type === 'error' ? event.error : undefined);
+        if (target && typeof target === 'object' && transportAttempts > 1) {
+          (target as AssistantMessage & { transportRetries?: number }).transportRetries = transportAttempts - 1;
+        }
+        return originalPush(event);
+      };
+      return stream;
     };
     const provider = createProvider({
       id: providerId,
@@ -479,15 +493,22 @@ export function createPiModels(settings: PiModelSettings, catalog: ModelCatalog,
         },
       };
     };
+    // P13-W153（A1174）：瞬时失败重试交给已装 SDK provider-retry（Retry-After/
+    // 抖动/AbortSignal），默认 maxRetries=3；显式传入值优先（结构化输出通道
+    // 自己管理 schema 回退时传 0，这里的 ?? 保留其语义）。
+    const withMaxRetries = (opts: SimpleStreamOptions): SimpleStreamOptions => ({
+      ...opts,
+      maxRetries: opts.maxRetries ?? options?.maxRetries ?? 3,
+    });
     const send = (opts: SimpleStreamOptions) => {
-      const patched = ensureEncryptedReasoning(opts);
+      const patched = ensureEncryptedReasoning(withMaxRetries(opts));
       return call.responseSchema
-        ? structuredStream(model, patched, call, async next => models.streamSimple(model, context, next))
+        ? structuredStream(model, patched, call, async next => models.streamSimple(model, context, withMaxRetries(next)))
         : models.streamSimple(model, context, patched);
     };
     if (model.provider !== providerId && credentials) {
       outboundGate?.('model:' + model.provider + ':oauth');
-      return models.streamSimple(model,context,options);
+      return models.streamSimple(model, context, withMaxRetries(options));
     }
     if (!nativeKind || call.disableNativeSearch) {
       // The SDK encodes an aborted signal as an aborted stream, never a rejected StreamFn promise.
@@ -1109,6 +1130,7 @@ export class PiDelegate implements TurnDelegate {
     usage: { promptTokens: number; completionTokens: number; totalTokens: number; costUsd?: number };
     durationMs: number;
     structuredOutput?: StructuredOutput;
+    transportRetries?: number;
   }> {
     const spec = structuredRequest(input);
     let structuredOutput: StructuredOutput | undefined;
@@ -1196,6 +1218,8 @@ export class PiDelegate implements TurnDelegate {
         },
         durationMs: Date.now() - startedAt,
         ...(structuredOutput ? { structuredOutput } : {}),
+        ...(typeof (final as AssistantMessage & { transportRetries?: number }).transportRetries === 'number'
+          ? { transportRetries: (final as AssistantMessage & { transportRetries?: number }).transportRetries } : {}),
       };
     } finally {
       if (timeoutTimer !== null) clearTimeout(timeoutTimer);
@@ -1756,11 +1780,18 @@ export class PiDelegate implements TurnDelegate {
     };
   }
 
-  /** response_received：每个模型步一次（turn_end 驱动）。 */
-  private responseReceived(live: LiveTurn, stopReason: string): void {
+  /** response_received：每个模型步一次（turn_end 驱动）。P13-W153（A1174）：
+   * rawStopReason 原样透出（不丢 length/refusal/content_filter 等细分），并在
+   * SDK 实际重试时带上 transportRetries。 */
+  private responseReceived(live: LiveTurn, stopReason: string, rawStopReason?: string, transportRetries?: number): void {
     if (live.responseStageStep === live.stepNo) return;
     live.responseStageStep = live.stepNo;
-    this.stage(live, 'response_received', { stopReason, toolCallCount: live.toolItems.size });
+    this.stage(live, 'response_received', {
+      stopReason,
+      ...(rawStopReason !== undefined ? { rawStopReason } : {}),
+      ...(typeof transportRetries === 'number' && transportRetries > 0 ? { transportRetries } : {}),
+      toolCallCount: live.toolItems.size,
+    });
   }
 
   private emitModelUsage(live: LiveTurn, message?: ModelUsageMessage): void {
@@ -1897,7 +1928,8 @@ export class PiDelegate implements TurnDelegate {
           live.reasoningTokens += msg.usage.reasoning ?? 0;
           this.emitModelUsage(live, msg);
         }
-        this.responseReceived(live, msg.stopReason);
+        this.responseReceived(live, msg.stopReason, msg.rawStopReason,
+          (msg as AssistantMessage & { transportRetries?: number }).transportRetries);
         // error/aborted 在此只记录——结算等 prompt() 全部落账后判（方案 S2 结
         // 算纪律：turn_end 只是一组模型步骤）。
         live.finalAssistant = msg;
@@ -1906,7 +1938,8 @@ export class PiDelegate implements TurnDelegate {
       case 'turn_end': {
         const msg = ev.message;
         if (msg.role === 'assistant' && (msg.stopReason === 'stop' || msg.stopReason === 'length')) {
-          this.responseReceived(live, msg.stopReason);
+          this.responseReceived(live, msg.stopReason, msg.rawStopReason,
+            (msg as AssistantMessage & { transportRetries?: number }).transportRetries);
         }
         break;
       }

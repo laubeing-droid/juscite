@@ -5,6 +5,9 @@
 // 不移植 Elixir/Phoenix/Jido/ReqLLM/模型表/凭据；结果先为候选草稿/定位信息，确认后才走
 // 现 docs CANONICAL 或 docx_edit（不自动覆盖原件）。
 import { randomUUID } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { inflateRawSync } from 'node:zlib'
 import { setTimeout as delay } from 'node:timers/promises'
 // P02-W51 A0844：output_language 规范化/语言指令（contextgem validators.py 转写件）。
 import { adaptOutputLanguage, languageInstruction } from './upstream/contextgem/extraction-prompts.js'
@@ -214,7 +217,111 @@ export function extractJsonObjectFromText(text) {
   try { return JSON.parse(source.slice(start, end + 1)) } catch { return null }
 }
 
-export function createMatrixService({ db, docs, docx, modelText, http, modelCatalog }) {
+// ===========================================================================
+// P13-W153（U0270）：上传源三态（originalSaved / previewReady / parsedCoverage）
+// 原件保存成功即 originalSaved；只有真实产出可开 PDF（%PDF- 头且文件在位）才
+// previewReady；解析覆盖率逐源记行（含失败行），扫描 PDF/损坏 DOCX 等异常空串
+// 标 needs_review（不当 0 项成功、不漏行）。
+// ===========================================================================
+const MATRIX_UPLOAD_TEXT_EXT = new Set(['.txt', '.md', '.markdown', '.csv', '.json', '.xml', '.html', '.htm'])
+const uploadExtOf = fileName => {
+  const match = /\.[A-Za-z0-9]+$/.exec(String(fileName ?? ''))
+  return match ? match[0].toLowerCase() : ''
+}
+const decodeUploadText = bytes => {
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes) } catch {
+    try { return new TextDecoder('gb18030').decode(bytes) } catch { return bytes.toString('utf8') }
+  }
+}
+const isOpenablePdfBytes = bytes => Boolean(bytes && bytes.length >= 5 && bytes.subarray(0, 5).toString('ascii') === '%PDF-')
+const openablePdfPath = path => {
+  try { return Boolean(path) && existsSync(path) && isOpenablePdfBytes(readFileSync(path)) } catch { return false }
+}
+const hasOpenablePdfRendition = (db, documentId, revision) => {
+  try {
+    const rows = db.prepare("SELECT pdf_path FROM doc_renditions WHERE document_id=? AND revision=? AND status='ok' ORDER BY seq DESC LIMIT 20")
+      .all(String(documentId), Number(revision))
+    return rows.some(row => openablePdfPath(row.pdf_path))
+  } catch { return false }
+}
+/** 最小 OOXML word/document.xml 文本抽取（仅上传源解析用；损坏/缺部件具名失败）。 */
+function extractDocxUploadText(bytes) {
+  let end = -1
+  for (let offset = bytes.length - 22; offset >= Math.max(0, bytes.length - 65557); offset -= 1) {
+    if (bytes.readUInt32LE(offset) === 0x06054b50) { end = offset; break }
+  }
+  if (end < 0) throw Object.assign(new Error('docx_invalid'), { code: 'docx_invalid' })
+  const count = bytes.readUInt16LE(end + 10)
+  let offset = bytes.readUInt32LE(end + 16)
+  for (let index = 0; index < count; index += 1) {
+    if (offset + 46 > end || bytes.readUInt32LE(offset) !== 0x02014b50) break
+    const nameLen = bytes.readUInt16LE(offset + 28)
+    const extraLen = bytes.readUInt16LE(offset + 30)
+    const commentLen = bytes.readUInt16LE(offset + 32)
+    const name = bytes.toString('utf8', offset + 46, offset + 46 + nameLen).replace(/\\/g, '/')
+    if (name === 'word/document.xml') {
+      const method = bytes.readUInt16LE(offset + 10)
+      const compressedSize = bytes.readUInt32LE(offset + 20)
+      const localOffset = bytes.readUInt32LE(offset + 42)
+      if (localOffset + 30 > end || bytes.readUInt32LE(localOffset) !== 0x04034b50) {
+        throw Object.assign(new Error('docx_invalid'), { code: 'docx_invalid' })
+      }
+      const localName = bytes.readUInt16LE(localOffset + 26)
+      const localExtra = bytes.readUInt16LE(localOffset + 28)
+      const start = localOffset + 30 + localName + localExtra
+      const raw = bytes.subarray(start, start + compressedSize)
+      const xml = method === 0 ? raw : method === 8 ? inflateRawSync(raw) : null
+      if (!xml) throw Object.assign(new Error('docx_invalid'), { code: 'docx_invalid' })
+      const text = xml.toString('utf8')
+      const lines = []
+      const decodeXml = value => value.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
+        .replace(/&apos;/g, "'").replace(/&amp;/g, '&')
+        .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+        .replace(/&#x([0-9a-fA-F]+);/g, (_, n) => String.fromCodePoint(parseInt(n, 16)))
+      for (const paragraph of text.matchAll(/<w:p\b[^>]*(?:\/>|>[\s\S]*?<\/w:p>)/g)) {
+        const line = [...paragraph[0].matchAll(/<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>|<w:(tab|br|cr)\b[^>]*\/?>/g)]
+          .map(match => match[1] !== undefined ? decodeXml(match[1]) : match[2] === 'tab' ? '\t' : '\n').join('')
+        if (line.trim()) lines.push(line)
+      }
+      return lines
+    }
+    offset += 46 + nameLen + extraLen + commentLen
+  }
+  throw Object.assign(new Error('docx_invalid'), { code: 'docx_invalid' })
+}
+function parseUploadPayload(bytes, fileName, explicitText, providedParagraphs) {
+  if (Array.isArray(providedParagraphs) && providedParagraphs.length) return { status: 'parsed', paragraphs: providedParagraphs }
+  const ext = uploadExtOf(fileName)
+  if (MATRIX_UPLOAD_TEXT_EXT.has(ext)) {
+    const text = decodeUploadText(bytes)
+    const paragraphs = text.replace(/\r\n?/g, '\n').split('\n').filter(line => line.trim() !== '')
+      .map((line, index) => normalizeParagraphInput({ text: line }, index))
+    if (!paragraphs.length) return { status: 'needs_review', paragraphs: [], error: 'text_empty' }
+    return { status: 'parsed', paragraphs }
+  }
+  if (ext === '.docx') {
+    if (!(bytes.length >= 4 && bytes.readUInt32LE(0) === 0x04034b50)) return { status: 'needs_review', paragraphs: [], error: 'docx_invalid' }
+    try {
+      const paragraphs = extractDocxUploadText(bytes).map((line, index) => normalizeParagraphInput({ text: line }, index))
+      if (!paragraphs.length) return { status: 'needs_review', paragraphs: [], error: 'docx_empty' }
+      return { status: 'parsed', paragraphs }
+    } catch (error) {
+      return { status: 'needs_review', paragraphs: [], error: error?.code || 'docx_parse_failed' }
+    }
+  }
+  if (ext === '.pdf') {
+    // 扫描 PDF（无正文/无文本层）→ 抽取空串，保 needs_review；原件仍 originalSaved。
+    return { status: 'needs_review', paragraphs: [], error: isOpenablePdfBytes(bytes) ? 'pdf_no_text_layer' : 'pdf_invalid' }
+  }
+  if (typeof explicitText === 'string' && explicitText.trim()) {
+    const paragraphs = explicitText.replace(/\r\n?/g, '\n').split('\n').filter(line => line.trim() !== '')
+      .map((line, index) => normalizeParagraphInput({ text: line }, index))
+    if (paragraphs.length) return { status: 'parsed', paragraphs }
+  }
+  return { status: 'needs_review', paragraphs: [], error: 'unsupported_format' }
+}
+
+export function createMatrixService({ db, docs, docx, modelText, http, modelCatalog, subscribePipeline, taskPreferences }) {
   // P06-W01：三张固定表按 DOCS-MATRIX-FALLBACK-01 fixed_contract.sql 原文建；
   // P03-W06 旧 doc_matrix_runs 列以 ALTER 补列共存（旧 preset 运行不改语义）。
   ensureMatrixTables(db)
@@ -495,6 +602,58 @@ export function createMatrixService({ db, docs, docx, modelText, http, modelCata
   // =========================================================================
   const activeRuns = new Map()
   let recoveryPromise = null
+  // P13-W153（A1174）：pipeline_stage 订阅（挂载时一次；ctx.on 由宿主生命周期退订）。
+  // response_received 的 stopReason/rawStopReason/transportRetries 持久到步骤/尝试表；
+  // POST turn 前先登记 thread 映射避免先来事件丢失；取消/已结束步骤不接纳迟到事件。
+  const pipelineThreads = new Map()
+  const pipelineTurns = new Map()
+  const stepStopInfo = new Map()
+  const turnRegistry = {
+    bindThread(threadId, stepId) {
+      if (threadId) pipelineThreads.set(String(threadId), { stepId: String(stepId), turnId: '' })
+    },
+    bindTurn(threadId, turnId, stepId) {
+      const key = String(turnId ?? '')
+      if (key) pipelineTurns.set(key, { stepId: String(stepId), threadId: String(threadId ?? '') })
+      const binding = threadId ? pipelineThreads.get(String(threadId)) : null
+      if (binding && binding.stepId === String(stepId) && key) binding.turnId = key
+    },
+    release(stepId) {
+      const id = String(stepId)
+      for (const [key, value] of pipelineThreads) if (value.stepId === id) pipelineThreads.delete(key)
+      for (const [key, value] of pipelineTurns) if (value.stepId === id) pipelineTurns.delete(key)
+    },
+  }
+  const stopPipelineWatch = typeof subscribePipeline === 'function' ? subscribePipeline((ev, eventThreadId) => {
+    try {
+      if (!ev || typeof ev !== 'object') return
+      const payload = ev.data && typeof ev.data === 'object' ? ev.data : ev
+      if (payload.stage !== 'response_received') return
+      const turnId = String(ev.turnId ?? payload.turnId ?? '')
+      const threadId = String(ev.threadId ?? eventThreadId ?? '')
+      let binding = turnId ? pipelineTurns.get(turnId) : null
+      if (!binding && threadId) {
+        const byThread = pipelineThreads.get(threadId)
+        if (byThread && (byThread.turnId === '' || turnId === '' || byThread.turnId === turnId)) binding = byThread
+      }
+      if (!binding) return
+      if (binding.turnId && turnId && binding.turnId !== turnId) return
+      const step = db.prepare('SELECT id, run_id, status FROM doc_matrix_steps WHERE id=?').get(binding.stepId)
+      if (!step || step.status !== 'running') return
+      const active = activeRuns.get(step.run_id)
+      if (!active || active.controller.signal.aborted) return
+      const details = (payload.details ?? ev.details ?? {})
+      const stopReason = typeof details.stopReason === 'string' ? details.stopReason : ''
+      const rawStopReason = typeof details.rawStopReason === 'string' ? details.rawStopReason : ''
+      const retries = Number(details.transportRetries)
+      const transportRetries = Number.isFinite(retries) && retries > 0 ? Math.trunc(retries) : 0
+      stepStopInfo.set(step.id, { stopReason, rawStopReason, transportRetries })
+      db.prepare("UPDATE doc_matrix_steps SET stop_reason=?, raw_stop_reason=?, transport_retries=? WHERE id=? AND status='running'")
+        .run(stopReason, rawStopReason, transportRetries, step.id)
+      db.prepare("UPDATE doc_matrix_attempts SET raw_stop_reason=?, transport_retries=? WHERE step_id=? AND status='running'")
+        .run(rawStopReason, transportRetries, step.id)
+    } catch { /* 宿主退役后 DB 已关闭：迟到事件忽略，不反噬事件总线 */ }
+  }) : undefined
   const catalogResolver = () => {
     try {
       const value = typeof modelCatalog === 'function' ? modelCatalog() : (modelCatalog ?? resolveModelCatalog(process.env))
@@ -504,6 +663,110 @@ export function createMatrixService({ db, docs, docx, modelText, http, modelCata
     }
   }
   const isoNow = () => now()
+
+  function uploadsBase() {
+    const base = process.env.JUSCITE_DATA_DIR || (typeof docs?.exportRoot === 'function' ? docs.exportRoot() : '')
+    return base ? join(base, 'docs-matrix-uploads') : ''
+  }
+
+  function prepareUploadSource(source, runId) {
+    const isUpload = typeof source.fileName === 'string' || typeof source.filename === 'string'
+      || typeof source.contentBase64 === 'string' || typeof source.content_base64 === 'string'
+    if (!isUpload) return source
+    const fileName = String(source.fileName ?? source.filename ?? source.sourceId ?? 'upload').trim()
+    const base64 = typeof source.contentBase64 === 'string' ? source.contentBase64 : (typeof source.content_base64 === 'string' ? source.content_base64 : '')
+    const bytes = base64 !== '' ? Buffer.from(base64, 'base64') : Buffer.from(typeof source.text === 'string' ? source.text : '', 'utf8')
+    const root = uploadsBase()
+    let originalPath = ''
+    if (root) {
+      const dir = join(root, runId)
+      mkdirSync(dir, { recursive: true })
+      const safeName = fileName.replace(/[\\/:*?"<>|\x00-\x1F]/g, '_').slice(0, 80) || 'upload'
+      originalPath = join(dir, `${randomUUID().slice(0, 8)}-${safeName}`)
+      writeFileSync(originalPath, bytes)
+    }
+    const explicitText = base64 === '' && typeof source.text === 'string' ? source.text : ''
+    const parsed = parseUploadPayload(bytes, fileName, explicitText, source.paragraphs)
+    const useParsedParagraphs = parsed.status === 'parsed' && (!Array.isArray(source.paragraphs) || source.paragraphs.length === 0)
+    return {
+      ...source,
+      fileName,
+      originalSaved: Boolean(originalPath && existsSync(originalPath) && statSync(originalPath).size > 0),
+      paragraphs: useParsedParagraphs ? parsed.paragraphs : (source.paragraphs ?? []),
+      images: Array.isArray(source.images) ? source.images : [],
+      upload: {
+        fileName, bytes: bytes.length, status: parsed.status,
+        ...(parsed.error ? { error: parsed.error } : {}),
+        ...(originalPath ? { originalPath } : {}),
+        ...(typeof source.previewPath === 'string' && source.previewPath ? { previewPath: source.previewPath } : {}),
+      },
+    }
+  }
+
+  function serializeSources(runId, manifest) {
+    return (manifest ?? []).map((source, index) => {
+      const upload = source.upload ?? null
+      const textLength = Array.isArray(source.paragraphs)
+        ? source.paragraphs.reduce((total, row) => total + String(row?.text ?? row ?? '').length, 0) : 0
+      let originalSaved = false
+      if (upload?.originalPath) {
+        try { originalSaved = existsSync(upload.originalPath) && statSync(upload.originalPath).size > 0 } catch { originalSaved = false }
+      }
+      if (!originalSaved && source.originalSaved === true) originalSaved = true
+      if (!originalSaved && (textLength > 0 || (source.images?.length ?? 0) > 0)) originalSaved = true
+      if (!originalSaved && source.documentId) {
+        try {
+          const doc = docs?.getDocument?.(String(source.documentId))
+          originalSaved = Boolean(doc && (doc.attachment_path ? existsSync(doc.attachment_path) : String(doc.content ?? '').trim()))
+        } catch { originalSaved = false }
+      }
+      let previewReady = false
+      if (upload?.previewPath) previewReady = openablePdfPath(upload.previewPath)
+      else if (source.documentId) previewReady = hasOpenablePdfRendition(db, source.documentId, source.sourceRevision)
+      else if (source.sourceId && typeof docs?.getDocument === 'function') {
+        try {
+          const doc = docs.getDocument(String(source.sourceId))
+          if (doc) previewReady = hasOpenablePdfRendition(db, doc.id, source.sourceRevision)
+        } catch { /* 非文书库来源（内联合成源）：无 rendition，previewReady=false */ }
+      }
+      const parsed = upload ? upload.status === 'parsed' : (textLength > 0 || (source.images?.length ?? 0) > 0)
+      const row = {
+        row: index, sourceId: source.sourceId, sourceRevision: source.sourceRevision,
+        status: parsed ? 'parsed' : 'needs_review', parsed: Boolean(parsed), textLength,
+        originalSaved: Boolean(originalSaved), previewReady: Boolean(previewReady),
+        ...(upload?.fileName ? { fileName: upload.fileName } : {}),
+        ...(upload?.error ? { error: upload.error } : {}),
+      }
+      return {
+        sourceId: source.sourceId, sourceRevision: source.sourceRevision, title: source.title ?? '',
+        paragraphCount: source.paragraphs?.length ?? 0, imageCount: source.images?.length ?? 0,
+        ...(upload?.fileName ? { fileName: upload.fileName } : {}),
+        originalSaved: Boolean(originalSaved),
+        previewReady: Boolean(previewReady),
+        parsedCoverage: {
+          totalRows: 1, parsedRows: parsed ? 1 : 0, failedRows: parsed ? 0 : 1, rows: [row],
+        },
+        ...(upload ? {
+          originalDownloadUrl: `/matrix/uploads/original?runId=${encodeURIComponent(runId)}&sourceId=${encodeURIComponent(source.sourceId)}&revision=${encodeURIComponent(source.sourceRevision)}`,
+          parseStatus: upload.status,
+          ...(upload.error ? { parseError: upload.error } : {}),
+        } : {}),
+      }
+    })
+  }
+
+  function aggregateParsedCoverage(projection) {
+    const rows = projection.flatMap(source => source.parsedCoverage?.rows ?? [])
+    const failed = rows.filter(row => !row.parsed)
+    return {
+      totalRows: rows.length,
+      parsedRows: rows.length - failed.length,
+      failedRows: failed.length,
+      coverage: rows.length ? (rows.length - failed.length) / rows.length : 0,
+      rows,
+      failed,
+    }
+  }
 
   function loadRunRow(runId) {
     return db.prepare('SELECT * FROM doc_matrix_runs WHERE id=?').get(String(runId ?? ''))
@@ -536,6 +799,24 @@ export function createMatrixService({ db, docs, docx, modelText, http, modelCata
     try { return JSON.parse(JSON.stringify(raw)) } catch { return {} }
   }
 
+  /** P13-W153（A1174）：只按明确结构码认截断/拒答；未知码不误归类、不空成功。 */
+  function classifyRawStop(reason) {
+    const code = typeof reason === 'string' ? reason.trim() : ''
+    if (code === '') return null
+    const lower = code.toLowerCase()
+    if (lower === 'length' || lower === 'max_tokens' || lower === 'max_output_tokens'
+      || lower === 'max_output_token' || lower === 'incomplete.length' || lower === 'incomplete.max_output_tokens'
+      || lower === 'max_tokens_exceeded') return { kind: 'truncated', rawStopReason: code }
+    if (lower === 'refusal' || lower === 'content_filter' || lower === 'sensitive' || lower === 'safety'
+      || lower === 'blocked' || lower === 'recitation'
+      || lower.startsWith('content_filter') || lower.startsWith('refusal') || lower.startsWith('sensitive')) {
+      return { kind: 'refused', rawStopReason: code }
+    }
+    if (lower === 'stop' || lower === 'end_turn' || lower === 'stop_sequence' || lower === 'tool_use'
+      || lower === 'tool_calls' || lower === 'function_call' || lower === 'complete' || lower === 'eos') return null
+    return { kind: 'unknown', rawStopReason: code }
+  }
+
   function classifyThrown(error, signal) {
     if (signal?.aborted) return { kind: 'cancelled', errorCode: 'cancelled' }
     const code = String(error?.code ?? error?.name ?? '')
@@ -546,6 +827,7 @@ export function createMatrixService({ db, docs, docx, modelText, http, modelCata
     if (/model_not_found|model_unavailable|unknown_model/i.test(code) || /model .*not found|unknown model/i.test(message)) return { kind: 'nonretryable', errorCode: 'model_not_found' }
     if (/invalid_response_schema|validation_error|invalid_request|bad_request/i.test(code) || /invalid schema|unsupported keyword|unknown parameter|unsupported parameter/i.test(message)) return { kind: 'nonretryable', errorCode: 'incompatible_params' }
     if (/structured_output_unavailable/i.test(code)) return { kind: 'nonretryable', errorCode: 'structured_output_unavailable' }
+    if (/unknown_stop_reason/i.test(code)) return { kind: 'nonretryable', errorCode: 'unknown_stop_reason' }
     if (/provider_http_4\d\d/i.test(code)) return { kind: 'nonretryable', errorCode: 'provider_rejected' }
     if (/truncat|length/i.test(code) || /truncat|max_tokens|max output token/i.test(message)) return { kind: 'truncated', errorCode: 'output_truncated' }
     if (/refus|policy_blocked/i.test(code)) return { kind: 'refused', errorCode: 'model_refused' }
@@ -570,9 +852,20 @@ export function createMatrixService({ db, docs, docx, modelText, http, modelCata
     })
     if (signal?.aborted) throw Object.assign(new Error('cancelled'), { code: 'aborted' })
     if (!completion || typeof completion !== 'object') throw Object.assign(new Error('empty completion'), { code: 'invalid_response' })
-    if (completion.finishReason === 'length' || completion.stopReason === 'length') {
-      throw Object.assign(new Error('output truncated'), { code: 'output_truncated' })
+    const rawStopReason = typeof completion.rawStopReason === 'string' ? completion.rawStopReason : ''
+    const stopReason = typeof completion.stopReason === 'string' ? completion.stopReason
+      : (typeof completion.finishReason === 'string' ? completion.finishReason : '')
+    const stopClass = classifyRawStop(rawStopReason || stopReason)
+    if (stopClass?.kind === 'truncated' || completion.finishReason === 'length' || completion.stopReason === 'length') {
+      throw Object.assign(new Error('output truncated'), { code: 'output_truncated', rawStopReason: rawStopReason || stopReason, stopReason })
     }
+    if (stopClass?.kind === 'refused') {
+      throw Object.assign(new Error('model refused (' + (rawStopReason || stopReason) + ')'), { code: 'model_refused', rawStopReason: rawStopReason || stopReason, stopReason })
+    }
+    if (stopClass?.kind === 'unknown') {
+      throw Object.assign(new Error('unknown stop reason: ' + (rawStopReason || stopReason)), { code: 'unknown_stop_reason', rawStopReason: rawStopReason || stopReason, stopReason })
+    }
+    const retries = Number(completion.transportRetries)
     return {
       ok: true,
       text: completion.text === undefined || completion.text === null ? '' : String(completion.text),
@@ -580,11 +873,14 @@ export function createMatrixService({ db, docs, docx, modelText, http, modelCata
       structuredOutput: normalizeStructuredOutput(completion.structuredOutput, 'json_text'),
       model: typeof completion.model === 'string' ? completion.model : spec.modelId,
       durationMs: Number.isFinite(completion.durationMs) ? completion.durationMs : 0,
+      ...(stopReason ? { stopReason } : {}),
+      ...(rawStopReason ? { rawStopReason } : {}),
+      ...(Number.isFinite(retries) && retries > 0 ? { transportRetries: Math.trunc(retries) } : {}),
     }
   }
 
   /** real_turn lane：真实 Pi thread/turn（图像 chunk 或显式非空业务工具）。 */
-  async function callRealTurn({ step, attemptNo, spec, prompt, responseSchema, tools, toolChoice, parallelToolCalls, signal, http: httpDep, config, onAttemptPatch, pollMs = 40 }) {
+  async function callRealTurn({ step, attemptNo, spec, prompt, responseSchema, tools, toolChoice, parallelToolCalls, signal, http: httpDep, config, onAttemptPatch, pollMs = 40, env }) {
     const request = httpDep ?? http
     if (typeof request !== 'function') {
       throw Object.assign(new Error('本机业务接口未接通'), { code: 'http_unavailable' })
@@ -595,7 +891,9 @@ export function createMatrixService({ db, docs, docx, modelText, http, modelCata
     if (!thread || typeof thread.id !== 'string' || !thread.id) {
       throw Object.assign(new Error('Pi会话接口未返回真实ID'), { code: 'invalid_turn_response' })
     }
+    // P13-W153（A1174）：POST turn 前先登记 thread 映射，避免先到事件的 turnId 尚不可知时丢失。
     onAttemptPatch?.({ thread_id: thread.id })
+    env?.turnRegistry?.bindThread?.(thread.id, step.id)
     const turnBody = {
       prompt, displayText: title, mode: 'agent',
       toolPolicy: Array.isArray(tools) && tools.length ? { allow: tools } : 'none',
@@ -612,6 +910,7 @@ export function createMatrixService({ db, docs, docx, modelText, http, modelCata
       throw Object.assign(new Error('Pi回合接口未返回真实ID'), { code: 'invalid_turn_response' })
     }
     onAttemptPatch?.({ turn_id: turn.turnId })
+    env?.turnRegistry?.bindTurn?.(thread.id, turn.turnId, step.id)
     const deadline = Date.now() + (spec.timeoutMs ?? config.timeoutMs ?? 600000)
     while (Date.now() < deadline) {
       if (signal?.aborted) throw Object.assign(new Error('cancelled'), { code: 'aborted' })
@@ -633,6 +932,9 @@ export function createMatrixService({ db, docs, docx, modelText, http, modelCata
         const texts = Array.isArray(value.items)
           ? value.items.filter(item => item?.kind === 'assistant_text').map(item => item?.text ?? '').filter(text => typeof text === 'string' && text.length)
           : []
+        const stopReason = typeof value.stopReason === 'string' ? value.stopReason : ''
+        const rawStopReason = typeof value.rawStopReason === 'string' ? value.rawStopReason : ''
+        const retries = Number(value.transportRetries)
         return {
           ok: true,
           text: texts.length ? texts[texts.length - 1] : '',
@@ -642,6 +944,9 @@ export function createMatrixService({ db, docs, docx, modelText, http, modelCata
           durationMs: 0,
           threadId: thread.id,
           turnId: turn.turnId,
+          ...(stopReason ? { stopReason } : {}),
+          ...(rawStopReason ? { rawStopReason } : {}),
+          ...(Number.isFinite(retries) && retries > 0 ? { transportRetries: Math.trunc(retries) } : {}),
         }
       }
       try {
@@ -686,10 +991,17 @@ export function createMatrixService({ db, docs, docx, modelText, http, modelCata
     let lastErrorCode = 'failed'
     let lastStructuredOutput = null
     let lastValidation = null
+    let lastStopReason = ''
+    let lastRawStopReason = ''
+    let lastTransportRetries = 0
+    let truncated = false
     let attemptNo = Number(db.prepare('SELECT COALESCE(MAX(attempt_no),0) AS n FROM doc_matrix_attempts WHERE step_id=?').get(stepRow.id)?.n ?? 0)
-    db.prepare("UPDATE doc_matrix_steps SET status='running', error_code='' WHERE id=?").run(stepRow.id)
+    stepStopInfo.delete(stepRow.id)
+    db.prepare("UPDATE doc_matrix_steps SET status='running', error_code='', stop_reason='', raw_stop_reason='', transport_retries=0 WHERE id=?").run(stepRow.id)
 
     const finishStep = (status, errorCode, resultJson, results = []) => {
+      env?.turnRegistry?.release?.(stepRow.id)
+      stepStopInfo.delete(stepRow.id)
       db.prepare('UPDATE doc_matrix_steps SET status=?, error_code=?, result_json=? WHERE id=?')
         .run(status, errorCode, JSON.stringify(resultJson ?? null), stepRow.id)
       return { ok: status === 'completed', status, errorCode, results }
@@ -710,7 +1022,7 @@ export function createMatrixService({ db, docs, docx, modelText, http, modelCata
         const patchAttempt = patch => {
           const sets = []
           const values = []
-          for (const [key, column] of [['thread_id', 'thread_id'], ['turn_id', 'turn_id'], ['status', 'status'], ['transport', 'transport'], ['usage_json', 'usage_json'], ['error_code', 'error_code'], ['ended_at', 'ended_at']]) {
+          for (const [key, column] of [['thread_id', 'thread_id'], ['turn_id', 'turn_id'], ['status', 'status'], ['transport', 'transport'], ['usage_json', 'usage_json'], ['error_code', 'error_code'], ['ended_at', 'ended_at'], ['stop_reason', 'stop_reason'], ['raw_stop_reason', 'raw_stop_reason'], ['transport_retries', 'transport_retries']]) {
             if (patch[key] !== undefined) { sets.push(`${column}=?`); values.push(patch[key]) }
           }
           if (sets.length) db.prepare(`UPDATE doc_matrix_attempts SET ${sets.join(',')} WHERE step_id=? AND attempt_no=?`).run(...values, stepRow.id, currentAttempt)
@@ -721,20 +1033,30 @@ export function createMatrixService({ db, docs, docx, modelText, http, modelCata
             outcome = await callRealTurn({
               step: stepRow, attemptNo: currentAttempt, spec, prompt, responseSchema,
               tools: config.tools, toolChoice: spec.toolChoice, parallelToolCalls: spec.parallelToolCalls,
-              signal, http: env.http, config, onAttemptPatch: patchAttempt,
+              signal, http: env.http, config, onAttemptPatch: patchAttempt, env,
             })
           } else {
             outcome = await callTextJson({ spec, messages, responseSchema, signal, modelText: env.modelText, timeoutMs: spec.timeoutMs ?? config.timeoutMs })
           }
         } catch (error) {
           const classified = classifyThrown(error, signal)
-          patchAttempt({ status: classified.errorCode, error_code: classified.errorCode, ended_at: isoNow() })
+          const errRaw = typeof error?.rawStopReason === 'string' ? error.rawStopReason : ''
+          const errStop = typeof error?.stopReason === 'string' ? error.stopReason : ''
+          const errRetries = Number.isFinite(Number(error?.transportRetries)) && Number(error.transportRetries) > 0 ? Math.trunc(Number(error.transportRetries)) : 0
+          if (errRaw) lastRawStopReason = errRaw
+          if (errStop) lastStopReason = errStop
+          if (errRetries) lastTransportRetries = errRetries
+          patchAttempt({
+            status: classified.errorCode, error_code: classified.errorCode, ended_at: isoNow(),
+            ...(errStop ? { stop_reason: errStop } : {}), ...(errRaw ? { raw_stop_reason: errRaw } : {}), ...(errRetries ? { transport_retries: errRetries } : {}),
+          })
           lastErrorCode = classified.errorCode
           if (classified.kind === 'cancelled') return finishStep('cancelled', 'cancelled', { cancelled: true, reason: 'cancelled' })
           if (classified.kind === 'nonretryable') {
-            return finishStep('failed', classified.errorCode, { validation: 'failed', error_code: classified.errorCode, structuredOutput: lastStructuredOutput })
+            return finishStep('failed', classified.errorCode, { validation: 'failed', error_code: classified.errorCode, structuredOutput: lastStructuredOutput,
+              ...(lastRawStopReason ? { rawStopReason: lastRawStopReason } : {}), ...(lastStopReason ? { stopReason: lastStopReason } : {}) })
           }
-          if (classified.kind === 'truncated') { moveNext = true; break }
+          if (classified.kind === 'truncated') { truncated = true; moveNext = true; break }
           if (classified.kind === 'refused') {
             invalidUsed += 1
             if (invalidUsed <= spec.invalidDataRetries) continue
@@ -745,6 +1067,51 @@ export function createMatrixService({ db, docs, docx, modelText, http, modelCata
           if (failedUsed <= spec.failedRequestRetries) continue
           moveNext = true
           break
+        }
+        // P13-W153（A1174）：合并 pipeline_stage 持久化与调用结果里的 stop 细分。
+        const liveStop = stepStopInfo.get(stepRow.id) ?? {}
+        const persistedStop = db.prepare('SELECT stop_reason, raw_stop_reason, transport_retries FROM doc_matrix_steps WHERE id=?').get(stepRow.id) ?? {}
+        const stopReason = String(outcome.stopReason ?? liveStop.stopReason ?? persistedStop.stop_reason ?? '')
+        const rawStopReason = String(outcome.rawStopReason ?? liveStop.rawStopReason ?? persistedStop.raw_stop_reason ?? '')
+        const outcomeRetries = Number(outcome.transportRetries)
+        const transportRetries = Number.isFinite(outcomeRetries) && outcomeRetries > 0
+          ? Math.trunc(outcomeRetries) : Number(liveStop.transportRetries ?? persistedStop.transport_retries ?? 0) || 0
+        if (stopReason || rawStopReason || transportRetries) {
+          db.prepare('UPDATE doc_matrix_steps SET stop_reason=?, raw_stop_reason=?, transport_retries=? WHERE id=?')
+            .run(stopReason, rawStopReason, transportRetries, stepRow.id)
+          stepStopInfo.set(stepRow.id, { stopReason, rawStopReason, transportRetries })
+          patchAttempt({ stop_reason: stopReason, raw_stop_reason: rawStopReason, transport_retries: transportRetries })
+        }
+        lastStopReason = stopReason
+        lastRawStopReason = rawStopReason
+        lastTransportRetries = transportRetries
+        const stopClass = classifyRawStop(rawStopReason || stopReason)
+        if (stopClass?.kind === 'truncated') {
+          // 截断：标 truncated、不原样重发（同一模型不重试；显式备用链继续）。
+          truncated = true
+          lastErrorCode = 'output_truncated'
+          patchAttempt({ status: 'truncated', error_code: 'output_truncated', raw_stop_reason: rawStopReason || stopReason,
+            transport_retries: transportRetries, usage_json: JSON.stringify(outcome.usage ?? {}), ended_at: isoNow() })
+          moveNext = true
+          break
+        }
+        if (stopClass?.kind === 'refused') {
+          lastErrorCode = 'model_refused'
+          patchAttempt({ status: 'model_refused', error_code: 'model_refused', raw_stop_reason: rawStopReason || stopReason,
+            transport_retries: transportRetries, usage_json: JSON.stringify(outcome.usage ?? {}), ended_at: isoNow() })
+          invalidUsed += 1
+          if (invalidUsed <= spec.invalidDataRetries) continue
+          moveNext = true
+          break
+        }
+        if (stopClass?.kind === 'unknown') {
+          lastErrorCode = 'unknown_stop_reason'
+          patchAttempt({ status: 'unknown_stop_reason', error_code: 'unknown_stop_reason', raw_stop_reason: rawStopReason || stopReason,
+            transport_retries: transportRetries, usage_json: JSON.stringify(outcome.usage ?? {}), ended_at: isoNow() })
+          return finishStep('failed', 'unknown_stop_reason', {
+            validation: 'failed', error_code: 'unknown_stop_reason', rawStopReason: rawStopReason || stopReason,
+            ...(stopReason ? { stopReason } : {}), structuredOutput: lastStructuredOutput,
+          })
         }
         lastStructuredOutput = outcome.structuredOutput
         const validation = validateExtractionOutput({
@@ -781,9 +1148,14 @@ export function createMatrixService({ db, docs, docx, modelText, http, modelCata
             attempt_no: currentAttempt,
             source_id: stepRow.source_id,
             source_revision: stepRow.source_revision,
+            ...(stopReason ? { stopReason } : {}),
+            ...(rawStopReason ? { rawStopReason } : {}),
+            ...(transportRetries ? { transportRetries } : {}),
           }
           db.prepare('UPDATE doc_matrix_attempts SET status=?, transport=?, usage_json=?, error_code=?, ended_at=? WHERE step_id=? AND attempt_no=?')
             .run('completed', attemptTransport, JSON.stringify(outcome.usage ?? {}), '', isoNow(), stepRow.id, currentAttempt)
+          env?.turnRegistry?.release?.(stepRow.id)
+          stepStopInfo.delete(stepRow.id)
           db.prepare("UPDATE doc_matrix_steps SET status='completed', result_json=?, error_code='' WHERE id=?").run(JSON.stringify(resultJson), stepRow.id)
           return { ok: true, status: 'completed', errorCode: '', results: mapped, validation: 'json_validate', structuredOutput: outcome.structuredOutput }
         }
@@ -797,9 +1169,13 @@ export function createMatrixService({ db, docs, docx, modelText, http, modelCata
       }
     }
     const failureResult = {
-      validation: 'failed',
+      validation: truncated ? 'truncated' : 'failed',
+      ...(truncated ? { truncated: true } : {}),
       error_code: lastErrorCode,
       structuredOutput: lastStructuredOutput,
+      ...(lastStopReason ? { stopReason: lastStopReason } : {}),
+      ...(lastRawStopReason ? { rawStopReason: lastRawStopReason } : {}),
+      ...(lastTransportRetries ? { transportRetries: lastTransportRetries } : {}),
       ...(lastValidation ? { errors: lastValidation.errors ?? [] } : {}),
     }
     return finishStep('failed', lastErrorCode, failureResult)
@@ -818,10 +1194,14 @@ export function createMatrixService({ db, docs, docx, modelText, http, modelCata
       transport: attempt.transport,
       usage: parseRowJson(attempt.usage_json, {}),
       error_code: attempt.error_code,
+      stop_reason: attempt.stop_reason ?? '',
+      raw_stop_reason: attempt.raw_stop_reason ?? '',
+      transport_retries: Number(attempt.transport_retries ?? 0) || 0,
       started_at: attempt.started_at,
       ended_at: attempt.ended_at,
     }))
     const lane = (meta.dataType === 'image') || ((config.tools?.length ?? 0) > 0) ? 'real_turn' : 'text_json'
+    const parsedResult = parseRowJson(row.result_json, null)
     return {
       id: row.id, run_id: row.run_id, source_id: row.source_id, source_revision: row.source_revision,
       group_no: row.group_no, chunk_no: row.chunk_no, role: row.role,
@@ -829,7 +1209,13 @@ export function createMatrixService({ db, docs, docx, modelText, http, modelCata
       stage: meta.stage ?? '', aspect_id: meta.aspectId ?? null, data_type: meta.dataType ?? 'text',
       identifiers: meta.identifiers ?? [], parameters: meta.parameters ?? {},
       lane, status: row.status, error_code: row.error_code,
-      result: parseRowJson(row.result_json, null),
+      stop_reason: row.stop_reason ?? '',
+      raw_stop_reason: row.raw_stop_reason ?? '',
+      stopReason: row.stop_reason ?? '',
+      rawStopReason: row.raw_stop_reason ?? '',
+      transport_retries: Number(row.transport_retries ?? 0) || 0,
+      truncated: row.error_code === 'output_truncated' || parsedResult?.truncated === true,
+      result: parsedResult,
       attempts,
     }
   }
@@ -950,24 +1336,41 @@ export function createMatrixService({ db, docs, docx, modelText, http, modelCata
     }
   }
 
+  function attachSourceState(result, projection) {
+    for (let index = 0; index < (result.sources ?? []).length; index += 1) {
+      const state = projection[index]
+      if (!state) continue
+      Object.assign(result.sources[index], {
+        originalSaved: state.originalSaved, previewReady: state.previewReady,
+        parsedCoverage: state.parsedCoverage,
+        ...(state.fileName ? { fileName: state.fileName } : {}),
+      })
+    }
+    return result
+  }
+
   function serializeRun(runId) {
     const row = loadRunRow(runId)
     if (!row) throw matrixError('run_not_found', '矩阵作业不存在', 404)
     const config = parseRowJson(row.config_json, {}) ?? {}
     const manifest = parseRowJson(row.source_manifest_json, []) ?? []
     const steps = db.prepare('SELECT * FROM doc_matrix_steps WHERE run_id=? ORDER BY rowid').all(row.id).map(step => serializeStep(step, config))
-    const result = aggregateRunResult(config, manifest, steps)
+    const projection = serializeSources(row.id, manifest)
+    const result = attachSourceState(aggregateRunResult(config, manifest, steps), projection)
     const counts = {}
     for (const step of steps) counts[step.status] = (counts[step.status] ?? 0) + 1
+    const parsedCoverage = aggregateParsedCoverage(projection)
     return {
       id: row.id, caseId: row.case_id, workflowId: row.workflow_id, workflowRevision: row.workflow_revision,
       status: row.status, revision: row.revision, createdAt: row.created_at, updatedAt: row.updated_at,
       modelChain: config.modelChain ?? [],
+      ...(config.modelSelection ? { modelSelection: config.modelSelection } : {}),
+      ...(config.confirmedModel ? { confirmedModel: config.confirmedModel } : {}),
       config,
-      sources: manifest.map(source => ({
-        sourceId: source.sourceId, sourceRevision: source.sourceRevision, title: source.title ?? '',
-        paragraphCount: source.paragraphs?.length ?? 0, imageCount: source.images?.length ?? 0,
-      })),
+      sources: projection,
+      originalSaved: projection.length > 0 && projection.every(source => source.originalSaved),
+      previewReady: projection.length > 0 && projection.every(source => source.previewReady),
+      parsedCoverage,
       steps, coverage: result.coverage, result,
       legal_status: 'UNVERIFIED', authority_status: 'UNKNOWN',
     }
@@ -980,18 +1383,20 @@ export function createMatrixService({ db, docs, docx, modelText, http, modelCata
     const counts = { queued: 0, running: 0, completed: 0, failed: 0, skipped: 0, cancelled: 0, interrupted: 0 }
     for (const step of steps) counts[step.status] = (counts[step.status] ?? 0) + 1
     if (counts.running > 0) return
+    const config = parseRowJson(row.config_json, {}) ?? {}
+    const manifest = parseRowJson(row.source_manifest_json, []) ?? []
+    const projection = serializeSources(runId, manifest)
+    const failedSourceRows = projection.filter(source => (source.parsedCoverage?.failedRows ?? 0) > 0).length
     let status
     if (counts.interrupted > 0) status = 'interrupted'
     else if (counts.cancelled > 0) status = 'cancelled'
-    else if (counts.failed > 0) status = counts.completed > 0 ? 'partial' : 'failed'
+    else if (counts.failed > 0 || failedSourceRows > 0) status = counts.completed > 0 ? 'partial' : 'failed'
     else if (counts.skipped > 0) status = counts.completed > 0 ? 'partial' : 'skipped'
     else if (counts.completed > 0) status = 'completed'
     else if (counts.queued > 0) status = 'queued'
     else status = 'failed'
-    const config = parseRowJson(row.config_json, {}) ?? {}
-    const manifest = parseRowJson(row.source_manifest_json, []) ?? []
     const serialized = db.prepare('SELECT * FROM doc_matrix_steps WHERE run_id=? ORDER BY rowid').all(runId).map(step => serializeStep(step, config))
-    const result = aggregateRunResult(config, manifest, serialized)
+    const result = attachSourceState(aggregateRunResult(config, manifest, serialized), projection)
     db.prepare('UPDATE doc_matrix_runs SET status=?, result_json=?, updated_at=? WHERE id=?').run(status, JSON.stringify(result), isoNow(), runId)
     return status
   }
@@ -1052,10 +1457,14 @@ export function createMatrixService({ db, docs, docx, modelText, http, modelCata
       const config = parseRowJson(row.config_json, {}) ?? {}
       const manifest = parseRowJson(row.source_manifest_json, []) ?? []
       db.prepare("UPDATE doc_matrix_runs SET status='running', updated_at=? WHERE id=?").run(isoNow(), runId)
-      const env = { modelText, http }
+      const env = { modelText, http, turnRegistry }
       for (const rawSource of manifest) {
         if (controller.signal.aborted) break
         const source = normalizeSource(rawSource)
+        const plannedSteps = Number(db.prepare('SELECT count(*) AS n FROM doc_matrix_steps WHERE run_id=? AND source_id=? AND source_revision=?')
+          .get(runId, String(source.sourceId), Number(source.sourceRevision))?.n ?? 0)
+        // 上传源解析失败（needs_review）：保留失败行/原件，不生成 0 项成功步骤。
+        if (plannedSteps === 0) continue
         const lookup = buildStepLookup(runId, source)
         const deps = makeDeps({ runId, source, config, lookup, controller, env })
         await extractAll(deps, { source, config })
@@ -1195,6 +1604,9 @@ export function createMatrixService({ db, docs, docx, modelText, http, modelCata
     if (queued > 0) {
       const promise = launchRun(runId, options)
       await promise
+    } else {
+      const totalSteps = db.prepare('SELECT count(*) AS n FROM doc_matrix_steps WHERE run_id=?').get(runId).n
+      if (totalSteps === 0) finalizeRunStatus(runId)
     }
     return serializeRun(runId)
   }
@@ -1295,12 +1707,18 @@ export function createMatrixService({ db, docs, docx, modelText, http, modelCata
   function createRun(input = {}) {
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw matrixError('invalid_request', '请求体必须为对象', 400)
     const rawConfig = input.config && typeof input.config === 'object' && !Array.isArray(input.config) ? input.config : input
-    const normalized = normalizeRunConfig(rawConfig, input, catalogResolver())
+    const normalized = normalizeRunConfig(rawConfig, input, catalogResolver(), { preferences: taskPreferences?.all?.() ?? {} })
     const runId = `mrow-${randomUUID()}`
     const createdAt = isoNow()
+    // P13-W153（U0270）：上传源落原件并解析三态；解析失败源保留在任务记录与
+    // parsedCoverage 失败行里，不静默丢弃、不当 0 项成功。
+    normalized.sources = normalized.sources.map(source => prepareUploadSource(source, runId))
     let plannedSources
     try {
-      plannedSources = normalized.sources.map(source => ({ source, plans: planExtractionSteps({ source, config: normalized.config }).plans }))
+      plannedSources = normalized.sources.map(source => {
+        const hasContent = (source.paragraphs?.length ?? 0) > 0 || (source.images?.length ?? 0) > 0
+        return { source, plans: hasContent ? planExtractionSteps({ source, config: normalized.config }).plans : [] }
+      })
     } catch (error) {
       if (error?.docsStatus) throw error
       throw matrixError(error?.code || 'invalid_source', error?.message || '来源无法按配置分片', 400)
@@ -1373,8 +1791,47 @@ export function createMatrixService({ db, docs, docx, modelText, http, modelCata
   service.callTextJson = callTextJson
   service.callRealTurn = callRealTurn
   service.interruptStepTurn = interruptStepTurn
+  service.stopPipelineEvents = () => { try { stopPipelineWatch?.() } catch { /* 退订幂等 */ } }
+  service.resolveFallbackChain = (task, explicitModel, options = {}) => resolveFallbackChain(task, explicitModel, {
+    catalog: catalogResolver(), preferences: taskPreferences?.all?.() ?? {}, ...options,
+  })
   service.getRun = getRun
   service.listRuns = listRuns
+  // P13-W153（U0270）：上传源原件下载与真实 PDF 预览登记（校验 %PDF- 头才置 previewReady）。
+  service.getSourceOriginal = (input = {}) => {
+    const runId = String(input.runId ?? input.id ?? '')
+    const sourceId = String(input.sourceId ?? '')
+    const row = loadRunRow(runId)
+    if (!row) throw matrixError('run_not_found', '矩阵作业不存在', 404)
+    const manifest = parseRowJson(row.source_manifest_json, []) ?? []
+    const source = manifest.find(item => String(item.sourceId) === sourceId
+      && (input.revision === undefined || input.revision === null || input.revision === '' || Number(item.sourceRevision) === Number(input.revision)))
+    const originalPath = source?.upload?.originalPath
+    if (!source || !originalPath || !existsSync(originalPath)) throw matrixError('original_not_found', '原件不存在或未保存', 404)
+    return { ok: true, sourceId: source.sourceId, revision: source.sourceRevision,
+      fileName: source.upload.fileName || source.fileName || 'original', bytes: readFileSync(originalPath) }
+  }
+  service.recordSourcePreview = (input = {}) => {
+    const runId = String(input.runId ?? input.id ?? '')
+    const sourceId = String(input.sourceId ?? '')
+    const row = loadRunRow(runId)
+    if (!row) throw matrixError('run_not_found', '矩阵作业不存在', 404)
+    const manifest = parseRowJson(row.source_manifest_json, []) ?? []
+    const source = manifest.find(item => String(item.sourceId) === sourceId
+      && (input.revision === undefined || input.revision === null || input.revision === '' || Number(item.sourceRevision) === Number(input.revision)))
+    if (!source) throw matrixError('source_not_found', '矩阵来源不存在', 404)
+    const bytes = Buffer.from(String(input.previewBase64 ?? input.pdfBase64 ?? ''), 'base64')
+    if (!isOpenablePdfBytes(bytes)) return { ok: false, code: 'preview_not_openable_pdf', error: '只有实际可打开的 PDF（%PDF- 头）才置 previewReady' }
+    const root = uploadsBase()
+    if (!root) throw matrixError('upload_storage_unavailable', '矩阵上传目录不可用', 503)
+    const dir = join(root, runId)
+    mkdirSync(dir, { recursive: true })
+    const previewPath = join(dir, `preview-${randomUUID().slice(0, 8)}.pdf`)
+    writeFileSync(previewPath, bytes)
+    source.upload = { ...(source.upload ?? { fileName: source.fileName ?? '' }), previewPath }
+    db.prepare('UPDATE doc_matrix_runs SET source_manifest_json=?, updated_at=? WHERE id=?').run(JSON.stringify(manifest), isoNow(), runId)
+    return { ok: true, sourceId, previewReady: true, run: serializeRun(runId) }
+  }
 
   // P06-W02：审查矩阵基座（导出并入 createMatrixService 返回对象）。
   service.listReviews = matrixReviews.listReviews
@@ -1460,6 +1917,13 @@ function ensureMatrixTables(db) {
   const columns = new Set(db.prepare('PRAGMA table_info(doc_matrix_runs)').all().map(row => row.name))
   for (const [name, ddl] of [...LEGACY_RUN_COLUMNS, ...FIXED_RUN_COLUMNS]) {
     if (!columns.has(name)) db.exec(`ALTER TABLE doc_matrix_runs ADD COLUMN ${name} ${ddl}`)
+  }
+  // P13-W153（A1174）：stopReason/rawStopReason/运输重试次数持久列（就近 ALTER，可重启）。
+  for (const table of ['doc_matrix_steps', 'doc_matrix_attempts']) {
+    const existing = new Set(db.prepare(`PRAGMA table_info(${table})`).all().map(row => row.name))
+    for (const [name, ddl] of [['stop_reason', "TEXT NOT NULL DEFAULT ''"], ['raw_stop_reason', "TEXT NOT NULL DEFAULT ''"], ['transport_retries', 'INTEGER NOT NULL DEFAULT 0']]) {
+      if (!existing.has(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${ddl}`)
+    }
   }
 }
 
@@ -1615,6 +2079,148 @@ export function validateModelChain(chain, catalog, defaults = {}) {
   return { ok: true, models }
 }
 
+function catalogModelVision(catalog, modelId) {
+  const providers = Array.isArray(catalog?.providers) ? catalog.providers : []
+  for (const provider of providers) {
+    if (!provider || provider.enabled === false) continue
+    for (const model of Array.isArray(provider.models) ? provider.models : []) {
+      const id = typeof model === 'string' ? model : (model?.modelID ?? model?.modelId ?? model?.id)
+      if (id === modelId) return typeof model === 'object' && model?.capabilities?.vision === true
+    }
+  }
+  return false
+}
+
+/**
+ * P13-W153（A0840/G021）：任务级回退链解析入口。
+ * 顺序：显式所选模型（explicitModel）→ 任务偏好（preferences[task]）→ 任务级
+ * fallback_models 列表 → 既有全局选择（catalog.primary）。逐项做兼容校验（同
+ * role/strictStructuredOutput/tools/outputLanguage/systemMessage/toolChoice/
+ * parallelToolCalls）；不兼容备用具名跳过并记入 skipped；陌生 modelId 报
+ * unknown_model 不落 primary；任务偏好指向已移除模型报 model_removed；
+ * chat 任务跳过/拒绝 decision 模型；图像任务要求模型声明 vision 能力。
+ * task 可为任务键字符串或 { task, explicitModel, fallback_models, mode,
+ * requiresImage, catalog, preferences, defaults } 对象。
+ */
+export function resolveFallbackChain(task = {}, explicitModel, options = {}) {
+  const reject = (code, error, extra = {}) => ({ ok: false, code, error, ...extra })
+  const spec = typeof task === 'string' ? { task } : (task && typeof task === 'object' ? task : {})
+  const taskKey = String(spec.task ?? spec.taskKey ?? spec.key ?? 'review.matrix')
+  const catalog = options.catalog ?? spec.catalog ?? resolveModelCatalog(process.env)
+  const catalogIds = catalogModelIds(catalog)
+  const defaults = {
+    ...(options.defaults && typeof options.defaults === 'object' ? options.defaults : {}),
+    ...(spec.defaults && typeof spec.defaults === 'object' ? spec.defaults : {}),
+    ...(spec.role !== undefined ? { role: spec.role } : {}),
+  }
+  const preferences = options.preferences ?? spec.preferences ?? {}
+  const explicitRaw = explicitModel ?? spec.explicitModel ?? spec.model ?? ''
+  if (explicitRaw && typeof explicitRaw === 'object') return reject('invalid_model_spec', '显式模型必须为模型 ID 字符串')
+  const explicit = typeof explicitRaw === 'string' ? explicitRaw.trim() : ''
+  const preferenceRaw = preferences && typeof preferences === 'object' ? (preferences[taskKey] ?? '') : ''
+  const preference = typeof preferenceRaw === 'string' ? preferenceRaw.trim() : ''
+  const rawFallback = spec.fallback_models ?? spec.fallbackModels ?? options.fallback_models ?? options.fallbackModels
+  if (rawFallback !== undefined && rawFallback !== null && !Array.isArray(rawFallback)) return reject('invalid_model_spec', 'fallback_models 必须是数组')
+  const fallbackSpecs = (Array.isArray(rawFallback) ? rawFallback : []).map(item => {
+    if (typeof item === 'string') return { modelId: item.trim() }
+    if (item && typeof item === 'object' && !Array.isArray(item)) {
+      const modelId = typeof item.modelId === 'string' ? item.modelId.trim()
+        : (typeof item.model_id === 'string' ? item.model_id.trim() : (typeof item.id === 'string' ? item.id.trim() : ''))
+      return { ...item, modelId }
+    }
+    return null
+  })
+  if (fallbackSpecs.some(item => !item)) return reject('invalid_model_spec', 'fallback_models 项必须是模型 ID 字符串或对象')
+  const seenConfig = new Set()
+  for (const item of fallbackSpecs) {
+    if (!item.modelId) return reject('invalid_model_id', 'fallback_models 项缺 modelId')
+    if (seenConfig.has(item.modelId)) return reject('duplicate_model', `模型 ${item.modelId} 在 fallback_models 中重复`)
+    seenConfig.add(item.modelId)
+  }
+  const candidates = []
+  let source
+  if (explicit) {
+    const tuned = fallbackSpecs.find(item => item.modelId === explicit)
+    candidates.push({ raw: { ...(tuned ?? {}), modelId: explicit }, source: 'explicit' }); source = 'explicit'
+  } else if (preference) {
+    const tuned = fallbackSpecs.find(item => item.modelId === preference)
+    candidates.push({ raw: { ...(tuned ?? {}), modelId: preference }, source: 'task_preference' }); source = 'task_preference'
+  } else if (fallbackSpecs.length) { candidates.push({ raw: { ...fallbackSpecs[0] }, source: 'task_fallback_models' }); source = 'task_fallback_models' }
+  else {
+    const global = typeof (spec.globalModel ?? catalog?.primary) === 'string' ? String(spec.globalModel ?? catalog?.primary).trim() : ''
+    if (!global) return reject('missing_model_chain', '缺少模型配置且无全局选择')
+    candidates.push({ raw: { modelId: global }, source: 'global' }); source = 'global'
+  }
+  const start = source === 'task_fallback_models' ? 1 : 0
+  for (let index = start; index < fallbackSpecs.length; index += 1) {
+    const item = fallbackSpecs[index]
+    if (item.modelId === candidates[0].raw.modelId) continue
+    candidates.push({ raw: { ...item, isFallback: true }, source: 'task_fallback_models' })
+  }
+  const requiresImage = options.requiresImage === true || spec.requiresImage === true || spec.modality === 'image' || spec.modality === 'multimodal'
+  const mode = String(spec.mode ?? spec.taskMode ?? options.mode ?? '').toLowerCase()
+  const chatMode = mode === 'chat' || spec.chat === true
+  const compatFields = ['role', 'outputLanguage', 'systemMessage', 'strictStructuredOutput', 'tools', 'toolChoice', 'parallelToolCalls']
+  const accepted = []
+  const skipped = []
+  for (const candidate of candidates) {
+    const modelId = candidate.raw.modelId
+    if (!catalogIds.has(modelId)) {
+      if (candidate.source === 'task_preference') {
+        return reject('model_removed', `任务 ${taskKey} 预置模型 ${modelId} 已从模型目录移除（不落 primary、不静默换提供方）`, { modelId, source: candidate.source })
+      }
+      return reject('unknown_model', `模型 ${modelId} 不在当前模型目录中（拒绝未知 ID 兜底落 primary）`, { modelId, source: candidate.source })
+    }
+    if (accepted.some(model => model.modelId === modelId)) {
+      skipped.push({ modelId, code: 'duplicate_model', error: `模型 ${modelId} 重复，已跳过` })
+      continue
+    }
+    const nested = (Array.isArray(candidate.raw.fallbackModels) && candidate.raw.fallbackModels.length)
+      || (Array.isArray(candidate.raw.fallback_models) && candidate.raw.fallback_models.length)
+    if (nested) return reject('nested_fallback_forbidden', `模型 ${modelId} 不允许嵌套 fallback 链`, { modelId })
+    const kind = candidate.raw.kind ?? 'llm'
+    if (kind === 'decision') {
+      if (chatMode) {
+        if (accepted.length > 0) { skipped.push({ modelId, code: 'decision_not_allowed_in_chat', error: 'chat 任务不送 decision 模型' }); continue }
+        return reject('decision_not_allowed_in_chat', 'chat 任务不送 decision 模型', { modelId })
+      }
+      return reject('decision_not_ready', 'decision 模型配置尚未就绪（A1177 未接线），拒绝创建', { modelId })
+    }
+    if (kind !== 'llm') return reject('invalid_model_kind', `模型 ${modelId} 的 kind 只允许 llm`, { modelId })
+    if (requiresImage && !catalogModelVision(catalog, modelId)) {
+      if (accepted.length === 0) return reject('model_image_unsupported', `模型 ${modelId} 未声明图像输入能力（图像任务启动前具名拒绝）`, { modelId })
+      skipped.push({ modelId, code: 'model_image_unsupported', error: `模型 ${modelId} 未声明图像输入能力，已跳过` })
+      continue
+    }
+    const normalized = validateModelChain([{
+      ...candidate.raw,
+      ...(candidate.raw.role === undefined && defaults.role !== undefined ? { role: defaults.role } : {}),
+      isFallback: false,
+    }], catalog, defaults)
+    if (!normalized.ok) {
+      const code = normalized.code === 'unknown_model_id' ? 'unknown_model' : normalized.code
+      return reject(code, normalized.error, { modelId })
+    }
+    const modelSpec = normalized.models[0]
+    if (accepted.length === 0) { accepted.push(modelSpec); continue }
+    const primary = accepted[0]
+    let mismatch = ''
+    for (const field of compatFields) {
+      const left = primary[field]
+      const right = modelSpec[field]
+      const same = Array.isArray(left) ? JSON.stringify(left) === JSON.stringify(right) : left === right
+      if (!same) { mismatch = field; break }
+    }
+    if (mismatch) {
+      skipped.push({ modelId, code: 'incompatible_fallback', field: mismatch, error: `备用模型 ${modelId} 的 ${mismatch} 与主模型不一致，已跳过` })
+      continue
+    }
+    modelSpec.isFallback = true
+    accepted.push(modelSpec)
+  }
+  return { ok: true, task: taskKey, chain: accepted, primary: accepted[0], skipped, source }
+}
+
 /** lane 选择：有图像 chunk 或 tools 非空 → 真实 Pi 回合；否则共享文本完成口。 */
 export function pickLane(step) {
   const parsed = typeof step === 'string' ? (() => { try { return JSON.parse(step) } catch { return {} } })() : (step ?? {})
@@ -1667,7 +2273,7 @@ function normalizeAspectSpec(raw, index) {
   return { id, name, description, concepts }
 }
 
-function normalizeRunConfig(rawConfig, input, catalog) {
+function normalizeRunConfig(rawConfig, input, catalog, context = {}) {
   if (!rawConfig || typeof rawConfig !== 'object' || Array.isArray(rawConfig)) throw matrixError('invalid_config', 'config 必须为对象')
   const aspectsRaw = Array.isArray(rawConfig.aspects) ? rawConfig.aspects : []
   const aspects = aspectsRaw.map((aspect, index) => normalizeAspectSpec(aspect, index))
@@ -1701,7 +2307,34 @@ function normalizeRunConfig(rawConfig, input, catalog) {
     ...(rawConfig.maxTokens !== undefined ? { maxTokens: rawConfig.maxTokens } : {}),
     ...(rawConfig.temperature !== undefined ? { temperature: rawConfig.temperature } : {}),
   }
-  const chainRaw = rawConfig.modelChain ?? rawConfig.models ?? input.modelChain ?? input.models
+  // P13-W153（A0840/G021）：未显式给 modelChain 时由任务级解析入口组链
+  // （显式模型 → 任务偏好 → 任务级 fallback_models → 既有全局选择）。
+  const chainProvided = rawConfig.modelChain !== undefined || rawConfig.models !== undefined
+    || input.modelChain !== undefined || input.models !== undefined
+  let chainRaw = rawConfig.modelChain ?? rawConfig.models ?? input.modelChain ?? input.models
+  let modelSelection = null
+  if (!chainProvided) {
+    const preferenceMap = typeof context.preferences === 'function' ? context.preferences() : (context.preferences ?? {})
+    const taskKey = String(rawConfig.task ?? rawConfig.taskKey ?? rawConfig.reviewTask ?? input.task ?? input.taskKey ?? 'review.matrix')
+    const explicitModel = input.explicitModel ?? rawConfig.explicitModel ?? input.model ?? rawConfig.model
+    const fallbackModels = rawConfig.fallback_models ?? rawConfig.fallbackModels ?? input.fallback_models ?? input.fallbackModels
+    const requiresImage = rawConfig.requiresImage === true
+      || concepts.some(concept => concept.modality === 'image' || concept.modality === 'multimodal')
+    const resolved = resolveFallbackChain({
+      task: taskKey,
+      ...(typeof explicitModel === 'string' && explicitModel.trim() ? { explicitModel: explicitModel.trim() } : {}),
+      ...(fallbackModels !== undefined ? { fallback_models: fallbackModels } : {}),
+      mode: rawConfig.mode ?? rawConfig.taskMode ?? input.mode ?? 'extract',
+      ...(requiresImage ? { requiresImage: true } : {}),
+    }, undefined, { catalog, preferences: preferenceMap, defaults })
+    if (!resolved.ok) throw matrixError(resolved.code, resolved.error, 400, { modelId: resolved.modelId, field: resolved.field })
+    chainRaw = resolved.chain
+    modelSelection = {
+      task: resolved.task, model: resolved.primary.modelId, source: resolved.source,
+      ...(resolved.skipped?.length ? { skipped: resolved.skipped } : {}),
+      ...(typeof explicitModel === 'string' && explicitModel.trim() ? { explicitModel: explicitModel.trim() } : {}),
+    }
+  }
   const validation = validateModelChain(chainRaw, catalog, defaults)
   if (!validation.ok) throw matrixError(validation.code, validation.error, 400)
 
@@ -1725,6 +2358,7 @@ function normalizeRunConfig(rawConfig, input, catalog) {
     maxParagraphsPerCall: Number.isSafeInteger(rawConfig.maxParagraphsPerCall) && rawConfig.maxParagraphsPerCall > 0 ? rawConfig.maxParagraphsPerCall : 0,
     maxImagesPerCall: Number.isSafeInteger(rawConfig.maxImagesPerCall) && rawConfig.maxImagesPerCall > 0 ? rawConfig.maxImagesPerCall : 0,
     modelChain: validation.models,
+    ...(modelSelection ? { taskKey: modelSelection.task, modelSelection, confirmedModel: validation.models[0].modelId } : {}),
     aspects,
     concepts,
   }
@@ -1744,7 +2378,9 @@ function normalizeRunConfig(rawConfig, input, catalog) {
     if (rawSource.paragraphs !== undefined && !Array.isArray(rawSource.paragraphs)) throw matrixError('invalid_sources', `来源 ${sourceId} 的 paragraphs 必须是数组`)
     if (rawSource.images !== undefined && !Array.isArray(rawSource.images)) throw matrixError('invalid_sources', `来源 ${sourceId} 的 images 必须是数组`)
     const normalizedSource = normalizeSource({ ...rawSource, sourceId, sourceRevision })
-    if (!normalizedSource.paragraphs.length && !normalizedSource.images.length) throw matrixError('empty_source', `来源 ${sourceId} 既无正文段落也无图片（无正文不得当 0 项成功）`)
+    const isUploadSource = typeof rawSource.fileName === 'string' || typeof rawSource.filename === 'string'
+      || typeof rawSource.contentBase64 === 'string' || typeof rawSource.content_base64 === 'string'
+    if (!normalizedSource.paragraphs.length && !normalizedSource.images.length && !isUploadSource) throw matrixError('empty_source', `来源 ${sourceId} 既无正文段落也无图片（无正文不得当 0 项成功）`)
     return normalizedSource
   })
 
@@ -1794,6 +2430,29 @@ export function mountMatrixRuns({ apiRoute, json, service }) {
     if (!runId) throw matrixError('invalid_request', '缺少 runId', 400)
     const result = await service.retryStep(runId, body.stepId ? String(body.stepId) : undefined, {})
     return json({ ok: true, retried: result.retried, run: result.run })
+  })
+  // P13-W153（U0270）：上传原件下载（已有原件仍可下载）与真实可开 PDF 预览登记。
+  apiRoute('/matrix/uploads/original', ['GET', 'HEAD'], async request => {
+    const url = new URL(request.url)
+    const result = service.getSourceOriginal({
+      runId: url.searchParams.get('runId') ?? url.searchParams.get('id') ?? '',
+      sourceId: url.searchParams.get('sourceId') ?? '',
+      revision: url.searchParams.get('revision') ?? undefined,
+    })
+    const filename = String(result.fileName).replace(/[^\w.\-]+/g, '_') || 'original'
+    return new Response(result.bytes, {
+      status: 200,
+      headers: {
+        'content-type': 'application/octet-stream',
+        'content-disposition': `attachment; filename="${filename}"`,
+        'cache-control': 'no-store',
+      },
+    })
+  })
+  apiRoute('/matrix/uploads/preview', ['POST'], async request => {
+    const body = (await request.json()) ?? {}
+    const result = service.recordSourcePreview(body)
+    return json(result.ok ? result : { ...result, reason_code: result.code }, result.ok ? 200 : 400)
   })
   return service
 }
@@ -2386,6 +3045,39 @@ export function createMatrixReviews({ db, docs = null, docx = null } = {}) {
     }))
   }
 
+  // P13-W153（U0270）：审查矩阵来源文书的三态（原件保存/可开 PDF 预览/解析覆盖），
+  // 只挂在行/来源投影，不改 P06-W02 的初始 cell 状态（queued 契约保留）。
+  function sourceUploadState(documentId, revisionInput) {
+    let doc = null
+    try { doc = docs?.getDocument?.(String(documentId)) } catch { doc = null }
+    let originalSaved = false
+    let textLength = 0
+    if (doc) {
+      textLength = String(doc.content ?? '').trim().length
+      if (doc.attachment_path) {
+        try { originalSaved = existsSync(doc.attachment_path) } catch { originalSaved = false }
+        if (originalSaved && /\.(txt|md|markdown|csv)$/i.test(doc.attachment_path)) {
+          try { textLength = Math.max(textLength, decodeUploadText(readFileSync(doc.attachment_path)).trim().length) } catch { /* 读不到按现 textLength 记 */ }
+        }
+      }
+      if (!originalSaved) originalSaved = textLength > 0
+    }
+    const revision = Number.isSafeInteger(Number(revisionInput)) && Number(revisionInput) > 0
+      ? Number(revisionInput) : Number(doc?.revision ?? 0)
+    const previewReady = doc ? hasOpenablePdfRendition(db, doc.id, revision) : false
+    const parsed = originalSaved && textLength > 0
+    const row = {
+      documentId: String(documentId), sourceRevision: revision,
+      status: parsed ? 'parsed' : 'needs_review', parsed: Boolean(parsed),
+      originalSaved: Boolean(originalSaved), previewReady: Boolean(previewReady), textLength,
+      ...(parsed ? {} : { error: originalSaved ? 'text_unavailable' : 'original_missing' }),
+    }
+    return {
+      originalSaved: Boolean(originalSaved), previewReady: Boolean(previewReady),
+      parsedCoverage: { totalRows: 1, parsedRows: parsed ? 1 : 0, failedRows: parsed ? 0 : 1, rows: [row] },
+    }
+  }
+
   function serializeReview(row) {
     return {
       id: row.id, title: row.title, model: row.model ?? '', revision: row.revision,
@@ -2421,6 +3113,22 @@ export function createMatrixReviews({ db, docs = null, docx = null } = {}) {
     const columns = loadReviewColumns(review.id)
     const rows = loadReviewRows(review.id)
     const cells = loadReviewCells(review.id)
+    const rowsWithUploadState = rows.map(row => {
+      const sources = row.sources.map(source => ({ ...source, ...sourceUploadState(source.documentId, source.sourceRevision) }))
+      const covered = sources.flatMap(source => source.parsedCoverage.rows)
+      const failed = covered.filter(item => !item.parsed)
+      return {
+        ...row,
+        sources,
+        originalSaved: sources.length > 0 && sources.every(source => source.originalSaved),
+        previewReady: sources.length > 0 && sources.every(source => source.previewReady),
+        parsedCoverage: {
+          totalRows: covered.length, parsedRows: covered.length - failed.length, failedRows: failed.length,
+          coverage: covered.length ? (covered.length - failed.length) / covered.length : 0,
+          rows: covered,
+        },
+      }
+    })
     const byStatus = {}
     for (const cell of cells) byStatus[cell.status] = (byStatus[cell.status] ?? 0) + 1
     const expectedCells = rows.length * columns.length
@@ -2433,7 +3141,7 @@ export function createMatrixReviews({ db, docs = null, docx = null } = {}) {
       queuedCells: byStatus.queued ?? 0,
       updatedAt: review.updatedAt,
     }
-    return { ok: true, review, columns, rows, cells, diff }
+    return { ok: true, review, columns, rows: rowsWithUploadState, cells, diff }
   }
 
   function prepareIncomingColumns(input, { allowId = true } = {}) {

@@ -2,6 +2,88 @@ import { readFileSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { executeDocsReview } from './tools.js'
+import { catalogModelIds, resolveModelCatalog } from './matrix.js'
+
+/** P13-W153（G021）：docs 业务设置里的固定任务键（只作模型引用，不存密钥）。 */
+export const REVIEW_TASK_KEYS = Object.freeze(['review.matrix', 'review.report'])
+
+/**
+ * P13-W153（G021/A0840）：文书审查任务级模型偏好存储（docs 同库小表，不复制通用
+ * 用户偏好库）。只存模型 ID 引用；写入只取 task/model 两个字段，任何密钥/凭据
+ * 字段都不会落库。读取/解析顺序：续跑已确认模型 → 显式入参 → 任务偏好 → 全局选择；
+ * 已从目录移除的模型返回具名 model_removed，不静默换外网提供方。
+ */
+export function createReviewModelPreferences({ db } = {}) {
+  if (!db || typeof db.exec !== 'function') throw new Error('review model preferences require docs db')
+  db.exec(`CREATE TABLE IF NOT EXISTS doc_review_model_preferences (
+    task_key TEXT PRIMARY KEY,
+    model_id TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`)
+  const cleanModel = (value) => {
+    if (typeof value !== 'string') return ''
+    const model = value.trim()
+    if (model === '' || model.length > 200 || /[\x00-\x1F\x7F]/.test(model)) return ''
+    return model
+  }
+  const validTask = task => typeof task === 'string' && REVIEW_TASK_KEYS.includes(task)
+  const preferences = {
+    tasks: REVIEW_TASK_KEYS,
+    get(task) {
+      if (!validTask(task)) return ''
+      return db.prepare('SELECT model_id FROM doc_review_model_preferences WHERE task_key=?').get(task)?.model_id ?? ''
+    },
+    all() {
+      const out = {}
+      for (const row of db.prepare('SELECT task_key, model_id FROM doc_review_model_preferences ORDER BY task_key').all()) {
+        out[row.task_key] = row.model_id
+      }
+      return out
+    },
+    set(task, model) {
+      if (!validTask(task)) return { ok: false, code: 'invalid_task_key', error: `任务键只允许 ${REVIEW_TASK_KEYS.join(' / ')}` }
+      const cleaned = cleanModel(model)
+      if (cleaned === '') return { ok: false, code: 'invalid_model_id', error: '模型引用必须是非空模型 ID（不保存密钥或任意对象）' }
+      db.prepare(`INSERT INTO doc_review_model_preferences(task_key, model_id, updated_at) VALUES(?,?,?)
+        ON CONFLICT(task_key) DO UPDATE SET model_id=excluded.model_id, updated_at=excluded.updated_at`)
+        .run(task, cleaned, new Date().toISOString())
+      return { ok: true, task, model: cleaned, preference: cleaned }
+    },
+    /**
+     * 解析本任务实际生效模型：confirmedModel（续跑沿用已确认实际模型）→ explicitModel
+     * （本次显式覆盖，不改持久偏好）→ 任务偏好 → 全局选择（catalog.primary）。
+     * 偏好或已确认模型不在当前目录 = model_removed；显式陌生 ID = unknown_model。
+     */
+    resolve({ task, explicitModel, confirmedModel, catalog, globalModel } = {}) {
+      const taskKey = typeof task === 'string' ? task : ''
+      if (!validTask(taskKey)) return { ok: false, code: 'invalid_task_key', error: `任务键只允许 ${REVIEW_TASK_KEYS.join(' / ')}` }
+      const value = catalog ?? resolveModelCatalog(process.env)
+      const ids = catalogModelIds(value)
+      const check = (model, source) => {
+        if (!ids.has(model)) {
+          if (source === 'explicit') {
+            return { ok: false, code: 'unknown_model', error: `显式模型 ${model} 不在当前模型目录中`, task: taskKey, model, source }
+          }
+          if (source === 'task_preference' || source === 'confirmed') {
+            return { ok: false, code: 'model_removed', error: `模型 ${model} 已从模型目录移除（不静默换外网提供方）`, task: taskKey, model, source, removed: true }
+          }
+          return { ok: false, code: 'model_removed', error: `全局模型 ${model} 不在当前模型目录中`, task: taskKey, model, source }
+        }
+        return { ok: true, task: taskKey, model, source }
+      }
+      const confirmed = cleanModel(confirmedModel)
+      if (confirmed !== '') return check(confirmed, 'confirmed')
+      const explicit = cleanModel(explicitModel)
+      if (explicit !== '') return check(explicit, 'explicit')
+      const preferred = preferences.get(taskKey)
+      if (preferred !== '') return check(preferred, 'task_preference')
+      const global = cleanModel(globalModel) || cleanModel(value?.primary)
+      if (global === '') return { ok: false, code: 'model_unavailable', error: '当前无可用模型', task: taskKey }
+      return check(global, 'global')
+    },
+  }
+  return preferences
+}
 
 const patterns = JSON.parse(readFileSync(new URL('./judgment-patterns.json', import.meta.url), 'utf8'))
 const str = (value) => typeof value === 'string' ? value.trim() : ''
@@ -103,7 +185,31 @@ export function extractJudgment(input = {}) {
   }
 }
 
-export function registerReviewTools(ctx, docs) {
+export function registerReviewTools(ctx, docs, options = {}) {
+  const preferences = options.preferences ?? null
+  const catalogOf = () => (typeof options.catalog === 'function' ? options.catalog() : (options.catalog ?? resolveModelCatalog(process.env)))
+  if (preferences) {
+    ctx.tools.register(defineTool({
+      name: 'review_model_preference',
+      description: '读取或绑定文书审查任务级模型偏好（固定任务键 review.matrix / review.report）。只保存模型 ID 引用，不保存密钥；解析顺序：续跑已确认模型 → 显式入参 → 任务偏好 → 全局选择；已从目录移除的模型返回具名 model_removed，不静默换提供方。',
+      parameters: {
+        task: { type: 'string', required: true, enum: [...REVIEW_TASK_KEYS], description: '固定任务键：review.matrix（矩阵抽取）或 review.report（审查报告）。' },
+        model: { type: 'string', description: '可选：绑定到该任务的模型 ID（只存引用，不存密钥）；省略则只读取偏好与生效模型。' },
+        explicitModel: { type: 'string', description: '可选：本次显式覆盖模型（不写入持久偏好）。' },
+      },
+      execute: (args) => Promise.resolve().then(() => {
+        const task = String(args?.task ?? '')
+        if (args?.model !== undefined && args?.model !== null) {
+          const stored = preferences.set(task, args.model)
+          if (!stored.ok) return stored
+          return { ...stored, preferences: preferences.all() }
+        }
+        const resolved = preferences.resolve({ task, explicitModel: args?.explicitModel, catalog: catalogOf() })
+        return { ...resolved, preference: preferences.get(task), preferences: preferences.all() }
+      }),
+      presentCall: () => ({ card: 'generic', title: '审查任务模型偏好', kind: 'write' }),
+    }))
+  }
   ctx.tools.register(defineTool({
     name: 'docx_comments',
     description: '对 .docx 写入、读取或校验批注。写入另存副本，原件不改；text 范围可跨 run，paragraph 挂整段。定位无匹配或多匹配拒绝，须用 occurrence 指定。不推断法律结论。',

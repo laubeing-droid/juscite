@@ -16230,3 +16230,879 @@ section('P13-W110', '提供商凭据与模型目录显示、MCP 预设暴露显�
   }
   console.log('P13-W110 四态徽标、模型目录状态行、条件注册/取消断流/脱敏/诊断无密钥 通过');
 });
+
+// ---------------------------------------------------------------------------
+// P13-W153 矩阵模型链增量：SDK 瞬时重试与 rawStopReason、任务级 fallback_models
+// 与预览状态拆分（A0840/A1174/G021/U0270）。
+// 合成材料：假 fetch 错误序列（401×1/400×1/408、409、429、500 各 2 次后成功）、
+// rawStopReason 序列（incomplete.max_output_tokens/length/content_filter/sensitive/
+// 未知码）、任务级 fallback=[A,B,B,C]（A 超时、B 两次无效、C 成功）、扫描 PDF 与
+// 损坏 DOCX 上传、真实宿主挂载/重挂 docs 插件与构建产物 jsdom/SSR 渲染。
+// ---------------------------------------------------------------------------
+section('P13-W153', '矩阵模型链增量：SDK 瞬时重试与 rawStopReason、任务级 fallback_models 与预览状态拆分', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { createRequire } = await import('node:module');
+  const { join, dirname, resolve } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const { runInNewContext } = await import('node:vm');
+  const { readFileSync } = await import('node:fs');
+
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const shellRequire = createRequire(join(repo, 'shell-source', 'package.json'));
+  const JSZip = shellRequire('jszip');
+  const { createPiModels, PiDelegate } = await import('../runtime/dist/delegate/pi-delegate.js');
+  const { resolveFallbackChain } = await import('../plugins/dsh-engine/docs/matrix.js');
+
+  const tick = ms => new Promise(done => setTimeout(done, ms));
+  const nativeFetch = globalThis.fetch;
+  const envKeys = ['JUSCITE_MODEL', 'JUSCITE_MODEL_PRO', 'JUSCITE_MODEL_FLASH', 'JUSCITE_MODEL_PROVIDERS', 'JUSCITE_MODEL_PROFILE_MODELS'];
+  const savedEnv = new Map(envKeys.map(key => [key, process.env[key]]));
+
+  try {
+    // =====================================================================
+    // 1) A1174：SDK provider-retry 瞬时重试（假 fetch 错误矩阵，每次 fetch 过 M21 闸）
+    // =====================================================================
+    {
+      const sdkSettings = { baseUrl: 'https://synthetic-p13.invalid/v1', apiKey: 'synthetic-key', model: 'synthetic-m1', endpointFormat: 'chat_completions' };
+      const sdkCatalog = { primary: 'synthetic-m1', entries: ['synthetic-m1'] };
+      const bundle = createPiModels(sdkSettings, sdkCatalog);
+      const gateCalls = [];
+      bundle.setOutboundGate(domain => gateCalls.push(domain));
+      const model = bundle.catalogModels[0];
+      const sseOk = () => new Response([
+        'data: ' + JSON.stringify({ id: 'chatcmpl-p13', object: 'chat.completion.chunk', created: 1, model: 'synthetic-m1', choices: [{ index: 0, delta: { role: 'assistant', content: 'ok' }, finish_reason: null }] }),
+        'data: ' + JSON.stringify({ id: 'chatcmpl-p13', object: 'chat.completion.chunk', created: 1, model: 'synthetic-m1', choices: [{ index: 0, delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } }),
+        'data: [DONE]',
+      ].join('\n\n') + '\n\n', { headers: { 'content-type': 'text/event-stream' } });
+      const errorResponse = (status, extraHeaders = {}) => new Response(JSON.stringify({ error: { message: 'synthetic-status-' + status } }), { status, headers: { 'content-type': 'application/json', ...extraHeaders } });
+      let fetchLog = [];
+      let script = [];
+      globalThis.fetch = async (input, init) => {
+        const url = input instanceof Request ? input.url : String(input);
+        fetchLog.push({ url, redirect: init?.redirect, method: init?.method });
+        const next = script.shift();
+        if (!next) throw new Error('unexpected fetch attempt');
+        return next();
+      };
+      const runStream = async (options = {}) => {
+        fetchLog = [];
+        gateCalls.length = 0;
+        const stream = await bundle.streamFn(model, { messages: [{ role: 'user', content: '合成请求', timestamp: Date.now() }] }, options);
+        const final = await stream.result();
+        return final;
+      };
+      // 401 / 400 不重试
+      for (const status of [401, 400]) {
+        script = [() => errorResponse(status)];
+        const final = await runStream();
+        assert.equal(fetchLog.length, 1, `${status} 不重试（恰 1 次 fetch）`);
+        assert.equal(final.stopReason, 'error', `${status} 收敛为具名错误流`);
+        assert.equal(fetchLog[0].redirect, 'error', `${status} 请求保持 redirect:error`);
+        assert.equal(gateCalls.length, fetchLog.length + 1, `${status} 每次 fetch 过 M21 闸（含入口检查）`);
+        assert.ok(gateCalls.every(domain => domain === 'model:juscite-pi:chat_completions'), `${status} 闸域名为真实 provider/协议`);
+      }
+      // 408 / 409 / 429 / 500 各 2 次后成功（SDK 策略重试；Retry-After 0 保持秒级以内）
+      for (const status of [408, 409, 429, 500]) {
+        script = [() => errorResponse(status, { 'retry-after-ms': '0' }), () => errorResponse(status, { 'retry-after-ms': '0' }), () => sseOk()];
+        const final = await runStream();
+        assert.equal(fetchLog.length, 3, `${status} 重试 2 次后成功（共 3 次 fetch）`);
+        assert.equal(final.stopReason, 'stop', `${status} 重试后最终成功`);
+        assert.equal(final.rawStopReason, 'stop', `${status} rawStopReason 随消息可读`);
+        assert.equal(final.transportRetries, 2, `${status} 运输瞬时重试次数=2 可见`);
+        assert.equal(fetchLog[0].redirect, 'error', `${status} 重试每次 fetch 保持 redirect:error`);
+        assert.equal(gateCalls.length, fetchLog.length + 1, `${status} 重试每次 fetch 过 M21 闸`);
+      }
+      // 持续 500：SDK ≤3 次重试（共 4 次 fetch），不无限重试
+      script = Array.from({ length: 4 }, () => () => errorResponse(500, { 'retry-after-ms': '0' }));
+      const exhausted = await runStream();
+      assert.equal(fetchLog.length, 4, '持续 500 共 1+3=4 次 fetch（≤3 次重试）');
+      assert.equal(exhausted.stopReason, 'error', '重试耗尽具名错误');
+      assert.equal(gateCalls.length, fetchLog.length + 1, '持续 500 每次 fetch 仍过 M21 闸');
+      // 显式 maxRetries=0 尊重调用方（结构化输出通道语义）
+      script = [() => errorResponse(500, { 'retry-after-ms': '0' })];
+      const noRetry = await runStream({ maxRetries: 0 });
+      assert.equal(fetchLog.length, 1, '显式 maxRetries=0 不重试');
+      assert.equal(noRetry.stopReason, 'error', 'maxRetries=0 失败具名');
+      // 取消：Retry-After 等待中 abort 立即停止（不真实等待 5s）
+      script = [() => errorResponse(429, { 'retry-after': '5' })];
+      const controller = new AbortController();
+      const startedAt = Date.now();
+      const abortPromise = runStream({ signal: controller.signal });
+      setTimeout(() => controller.abort(), 40);
+      const aborted = await abortPromise;
+      const elapsed = Date.now() - startedAt;
+      assert.ok(elapsed < 1500, `Retry-After 等待中取消立即返回（实测 ${elapsed}ms）`);
+      assert.equal(fetchLog.length, 1, '取消后不再发后续 fetch');
+      assert.ok(aborted.stopReason === 'error' || aborted.stopReason === 'aborted', '取消收敛为具名终态');
+      globalThis.fetch = nativeFetch;
+    }
+
+    // =====================================================================
+    // 2) A1174：rawStopReason / transportRetries 随 response_received.details 透出
+    // =====================================================================
+    {
+      const pi = new PiDelegate(undefined, {});
+      const frames = [];
+      const live = { stepNo: 1, responseStageStep: 0, toolItems: new Map(), input: { emit(kind, fields) { frames.push({ kind, fields }); } } };
+      pi.responseReceived(live, 'length', 'incomplete.max_output_tokens', 2);
+      assert.equal(frames.length, 1, 'response_received 每模型步一次');
+      assert.equal(frames[0].kind, 'pipeline_stage', '沿用既有 pipeline_stage 事件（不加事件种类）');
+      assert.equal(frames[0].fields.stage, 'response_received', 'stage=response_received');
+      assert.equal(frames[0].fields.details.stopReason, 'length', 'stopReason 原样保留');
+      assert.equal(frames[0].fields.details.rawStopReason, 'incomplete.max_output_tokens', 'rawStopReason 原样透出不丢细分');
+      assert.equal(frames[0].fields.details.transportRetries, 2, 'transportRetries 透出');
+      pi.responseReceived(live, 'error', 'content_filter', 0);
+      assert.equal(frames.length, 1, '同一步不重复发 response_received');
+      const live2 = { stepNo: 2, responseStageStep: 0, toolItems: new Map(), input: { emit(kind, fields) { frames.push({ kind, fields }); } } };
+      pi.responseReceived(live2, 'stop', 'refusal');
+      assert.equal(frames[1].fields.details.rawStopReason, 'refusal', 'refusal 原样透出');
+      assert.equal(frames[1].fields.details.transportRetries, undefined, '无重试时不伪造 transportRetries');
+    }
+
+    // =====================================================================
+    // 3) A0840：resolveFallbackChain 纯函数（优先级/兼容/重复/未知/图像/chat decision）
+    // =====================================================================
+    {
+      const catalog = {
+        primary: 'synthetic-A',
+        entries: ['synthetic-A', 'synthetic-B', 'synthetic-C', 'local-vllm-7b'],
+        providers: [{ providerID: 'p', models: [
+          { modelID: 'synthetic-A' },
+          { modelID: 'synthetic-B' },
+          { modelID: 'synthetic-C', capabilities: { vision: true } },
+          { modelID: 'local-vllm-7b' },
+        ] }],
+      };
+      const prefs = { 'review.matrix': 'synthetic-A' };
+      const explicitWin = resolveFallbackChain({ task: 'review.matrix', fallback_models: ['synthetic-B'] }, 'synthetic-C', { catalog, preferences: prefs });
+      assert.equal(explicitWin.ok, true, '显式模型优先解析成功');
+      assert.equal(explicitWin.source, 'explicit', '显式所选模型优先');
+      assert.deepEqual(explicitWin.chain.map(spec => spec.modelId), ['synthetic-C', 'synthetic-B'], '显式 C 为主，fallback B 在后');
+      const prefWin = resolveFallbackChain({ task: 'review.matrix', fallback_models: ['synthetic-B'] }, undefined, { catalog, preferences: prefs });
+      assert.equal(prefWin.source, 'task_preference', '无显式时次选任务偏好');
+      assert.deepEqual(prefWin.chain.map(spec => spec.modelId), ['synthetic-A', 'synthetic-B'], '任务偏好 A 为主，fallback B 在后');
+      const listWin = resolveFallbackChain({ task: 'review.matrix', fallback_models: ['synthetic-A', 'synthetic-B'] }, undefined, { catalog, preferences: {} });
+      assert.equal(listWin.source, 'task_fallback_models', '无偏好时用任务级 fallback_models 列表');
+      assert.deepEqual(listWin.chain.map(spec => spec.modelId), ['synthetic-A', 'synthetic-B'], 'fallback 列表首项为主');
+      const globalWin = resolveFallbackChain({ task: 'review.matrix' }, undefined, { catalog, preferences: {} });
+      assert.equal(globalWin.source, 'global', '最后回退既有全局选择');
+      assert.equal(globalWin.primary.modelId, 'synthetic-A', '全局选择取 catalog.primary');
+      const vllm = resolveFallbackChain({ task: 'review.matrix' }, 'local-vllm-7b', { catalog, preferences: {} });
+      assert.equal(vllm.ok, true, 'vLLM 型号不由名称枚举否决（目录声明即可用）');
+      assert.equal(vllm.primary.modelId, 'local-vllm-7b', '任意声明模型 ID 可作显式模型');
+      // 重复模型
+      const dup = resolveFallbackChain({ task: 'review.matrix', fallback_models: ['synthetic-A', 'synthetic-A'] }, undefined, { catalog, preferences: {} });
+      assert.equal(dup.ok, false, '重复模型配置被拒');
+      assert.equal(dup.code, 'duplicate_model', '重复模型具名 duplicate_model');
+      // 陌生 ID 不落 primary
+      const unknown = resolveFallbackChain({ task: 'review.matrix' }, 'ghost-model', { catalog, preferences: {} });
+      assert.equal(unknown.ok, false, '陌生显式 modelId 具名拒');
+      assert.equal(unknown.code, 'unknown_model', '陌生 modelId 报 unknown_model 不落 primary');
+      const removed = resolveFallbackChain({ task: 'review.matrix' }, undefined, { catalog, preferences: { 'review.matrix': 'ghost-model' } });
+      assert.equal(removed.ok, false, '偏好指向已移除模型具名拒');
+      assert.equal(removed.code, 'model_removed', '已移除偏好模型报 model_removed');
+      // 不兼容备用跳过并具名
+      const incompatible = resolveFallbackChain({
+        task: 'review.matrix', role: 'matrix-primary',
+        fallback_models: [
+          { modelId: 'synthetic-A' },
+          { modelId: 'synthetic-B', strictStructuredOutput: false },
+          { modelId: 'synthetic-C', outputLanguage: 'en', role: 'matrix-primary' },
+        ],
+      }, undefined, { catalog, preferences: {} });
+      assert.equal(incompatible.ok, true, '不兼容备用跳过不拖垮整链');
+      assert.deepEqual(incompatible.chain.map(spec => spec.modelId), ['synthetic-A'], '仅保留兼容主模型');
+      assert.ok(incompatible.skipped.some(row => row.modelId === 'synthetic-B' && row.code === 'incompatible_fallback' && row.field === 'strictStructuredOutput'), '严格度不兼容备用具名跳过');
+      assert.ok(incompatible.skipped.some(row => row.modelId === 'synthetic-C' && row.code === 'incompatible_fallback' && row.field === 'outputLanguage'), '输出语言不兼容备用具名跳过');
+      // 图像无能力在启动前具名拒
+      const imageFail = resolveFallbackChain({ task: 'review.matrix', requiresImage: true }, 'synthetic-A', { catalog, preferences: {} });
+      assert.equal(imageFail.ok, false, '图像任务模型无 vision 能力被拒');
+      assert.equal(imageFail.code, 'model_image_unsupported', '图像无能力具名 model_image_unsupported');
+      const imageFallback = resolveFallbackChain({ task: 'review.matrix', requiresImage: true, fallback_models: ['synthetic-A'] }, 'synthetic-C', { catalog, preferences: {} });
+      assert.equal(imageFallback.ok, true, '有 vision 主模型可搭配跳过无 vision 备用');
+      assert.ok(imageFallback.skipped.some(row => row.modelId === 'synthetic-A' && row.code === 'model_image_unsupported'), '备用无图像能力具名跳过');
+      // chat 不送 Decision
+      const chat = resolveFallbackChain({ task: 'review.report', mode: 'chat', fallback_models: [{ modelId: 'synthetic-A' }, { modelId: 'synthetic-B', kind: 'decision' }] }, undefined, { catalog, preferences: {} });
+      assert.equal(chat.ok, true, 'chat 任务跳过 decision 备用');
+      assert.ok(chat.skipped.some(row => row.modelId === 'synthetic-B' && row.code === 'decision_not_allowed_in_chat'), 'chat 不送 Decision 具名');
+      const decision = resolveFallbackChain({ task: 'review.matrix' }, 'synthetic-A', { catalog, preferences: {} });
+      assert.equal(decision.ok, true, '普通 llm 任务正常');
+      const decisionOnly = resolveFallbackChain({ task: 'review.report', mode: 'chat' }, undefined, { catalog: { ...catalog, primary: 'synthetic-B' }, preferences: {}, fallback_models: [{ modelId: 'synthetic-B', kind: 'decision' }] });
+      assert.equal(decisionOnly.ok, false, 'chat 主模型为 decision 具名拒');
+      assert.equal(decisionOnly.code, 'decision_not_allowed_in_chat', 'chat decision 主模型具名');
+    }
+
+    // =====================================================================
+    // 4) 真实挂载 docs（absorbRig 隔离）：任务偏好 / A,B,B,C / rawStopReason /
+    //    取消 / 上传三态 / 重启 / 真实宿主重挂
+    // =====================================================================
+    process.env.JUSCITE_MODEL = 'synthetic-A';
+    process.env.JUSCITE_MODEL_PRO = 'synthetic-A';
+    process.env.JUSCITE_MODEL_FLASH = 'synthetic-A';
+    process.env.JUSCITE_MODEL_PROVIDERS = JSON.stringify({
+      providers: [{ providerID: 'synthetic', models: [
+        { modelID: 'synthetic-A' },
+        { modelID: 'synthetic-B' },
+        { modelID: 'synthetic-C', capabilities: { vision: true } },
+      ] }],
+    });
+
+    const doc1 = { sourceId: 'p13-doc-1', sourceRevision: 3, title: '合成文书一（纯文本）', paragraphs: [
+      '合成文书第一段：甲方应于十日内支付合同价款人民币一百元。',
+      '合成文书第二段：乙方应于二十日内交付全部标的物。',
+      '合成文书第三段：逾期付款的违约金为每日万分之一。',
+    ] };
+    const doc2 = { sourceId: 'p13-doc-2', sourceRevision: 5, title: '合成文书二（含合成图片）', paragraphs: [
+      '合成文书第一段：甲方应于十日内支付合同价款人民币一百元。',
+      '合成文书第二段：乙方应于二十日内交付全部标的物。',
+    ], images: [{ id: 'synthetic-img-p13', mimeType: 'image/png', name: 'synthetic-evidence.png', dataBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==' }] };
+    const baseSource = (source = doc1) => ({ sourceId: source.sourceId, sourceRevision: source.sourceRevision, title: source.title, paragraphs: source.paragraphs, ...(source.images ? { images: source.images } : {}) });
+
+    let rigRef = null;
+    const fake = { threadSeq: 0, turnSeq: 0, threads: [], turnRequests: [], interrupts: [], turns: new Map(), responder: null };
+    const readReqBody = req => new Promise(done => { const chunks = []; req.on('data', chunk => chunks.push(chunk)); req.on('end', () => done(Buffer.concat(chunks).toString('utf8'))); });
+    const emitStage = (threadId, turnId, details) => {
+      rigRef.bus.emit(threadId, 'pipeline_stage', { stage: 'response_received', label: 'Response Received', details }, { turnId });
+    };
+    const fakeThreads = async (req, res, url) => {
+      if (!url.pathname.startsWith('/v1/threads')) return false;
+      const send = (status, body) => { res.statusCode = status; res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(body)); return true; };
+      if (req.method === 'POST' && url.pathname === '/v1/threads') {
+        const body = JSON.parse((await readReqBody(req)) || '{}');
+        const id = 'synthetic-thread-' + (++fake.threadSeq);
+        fake.threads.push({ id, title: body.title, mode: body.mode });
+        return send(200, { id });
+      }
+      const turnPost = /^\/v1\/threads\/([^/]+)\/turns$/.exec(url.pathname);
+      if (req.method === 'POST' && turnPost) {
+        const body = JSON.parse((await readReqBody(req)) || '{}');
+        const threadId = decodeURIComponent(turnPost[1]);
+        const turnId = 'synthetic-turn-' + (++fake.turnSeq);
+        const turn = { turnId, threadId, body, status: 'running', response: null, error: '' };
+        fake.turns.set(turnId, turn);
+        fake.turnRequests.push({ threadId, turnId, body });
+        const response = fake.responder ? fake.responder(turn, fake.turnRequests.length) : { text: '' };
+        // POST turn 响应返回前先发 pipeline_stage（验证先登记 thread 映射不丢事件）
+        if (response && response.emitBefore && rigRef) emitStage(threadId, turnId, response.emitBefore);
+        if (response && response.hold) { turn.status = 'running'; turn.hold = true; }
+        else if (response && response.status) { turn.status = response.status; turn.error = response.error || ''; }
+        else { turn.status = 'completed'; turn.response = response || { text: '' }; }
+        if (response && response.emitAfter && rigRef) emitStage(threadId, turnId, response.emitAfter);
+        return send(200, { turnId });
+      }
+      const turnGet = /^\/v1\/threads\/([^/]+)\/turns\/([^/]+)$/.exec(url.pathname);
+      if (req.method === 'GET' && turnGet) {
+        const turn = fake.turns.get(decodeURIComponent(turnGet[2]));
+        if (!turn) return send(404, { error: 'turn not found' });
+        if (turn.status === 'aborted' || turn.status === 'failed') return send(200, { turnId: turn.turnId, threadId: turn.threadId, status: turn.status, error: turn.error, items: [] });
+        if (turn.status === 'running') return send(200, { turnId: turn.turnId, threadId: turn.threadId, status: 'running', items: [] });
+        const response = turn.response || {};
+        return send(200, {
+          turnId: turn.turnId, threadId: turn.threadId, status: 'completed',
+          items: response.items ?? [{ kind: 'assistant_text', text: response.text ?? '' }],
+          usage: response.usage ?? {},
+          ...(response.structuredOutput ? { structuredOutput: response.structuredOutput } : {}),
+        });
+      }
+      const interruptPost = /^\/v1\/threads\/([^/]+)\/turns\/([^/]+)\/interrupt$/.exec(url.pathname);
+      if (req.method === 'POST' && interruptPost) {
+        const body = JSON.parse((await readReqBody(req)) || '{}');
+        const threadId = decodeURIComponent(interruptPost[1]);
+        const turnId = decodeURIComponent(interruptPost[2]);
+        fake.interrupts.push({ threadId, turnId, body });
+        const turn = fake.turns.get(turnId);
+        if (turn) { turn.status = 'aborted'; turn.hold = false; turn.error = 'user-stop'; }
+        return send(200, { ok: true, discard: body.discard === true });
+      }
+      return false;
+    };
+
+    const promptOf = input => String((input.messages || []).find(message => message.role === 'user')?.content ?? '');
+    const aspectIdsIn = text => [...new Set([...text.matchAll(/<aspect_id>(A\d+)<\/aspect_id>/g)].map(match => match[1]))];
+    const paragraphIdsIn = text => [...text.matchAll(/<paragraph id="P(\d+)">/g)].map(match => Number(match[1]));
+    const validAspectResponse = text => ({ items: aspectIdsIn(text).map((id, index) => ({ aspect_id: id, paragraph_ids: paragraphIdsIn(text).length ? ['P' + paragraphIdsIn(text)[index % paragraphIdsIn(text).length]] : [] })) });
+    let completeHandler = null;
+    const modelCalls = [];
+    const asCompletion = (input, value, extra = {}) => ({
+      text: typeof value === 'string' ? value : JSON.stringify(value),
+      model: input.model,
+      usage: { promptTokens: 10, completionTokens: 5, totalTokens: 15 },
+      durationMs: 1,
+      structuredOutput: { requested: 'strict', transport: 'json_text', validationOwner: 'caller' },
+      ...extra,
+    });
+    const modelTextComplete = async input => {
+      modelCalls.push({ model: input.model, prompt: promptOf(input), schema: input.responseSchema ? input.responseSchema.name : null });
+      if (!completeHandler) throw Object.assign(new Error('unexpected_model_call'), { code: 'unexpected_model_call' });
+      return completeHandler(input);
+    };
+
+    const rig = await absorbRig({ prefix: 'p13w153-', plugins: ['docs'], domain: 'docs', toolOwner: 'juscite.bridge.juscite-docs', modelTextComplete, extra: fakeThreads });
+    rigRef = rig;
+    const waitTerminal = async (runId, timeoutMs = 15000) => {
+      const deadline = Date.now() + timeoutMs;
+      for (;;) {
+        const detail = await rig.api('/matrix/runs/item?id=' + encodeURIComponent(runId));
+        if (['completed', 'partial', 'failed', 'cancelled', 'interrupted', 'skipped'].includes(detail.run.status)) return detail.run;
+        if (Date.now() > deadline) throw new Error('matrix run timeout: ' + runId + ' ' + detail.run.status);
+        await tick(20);
+      }
+    };
+    const aspectConfig = extra => ({ aspects: [{ id: 'aspect-payment', name: '付款义务', description: '付款期限与违约金' }], concepts: [], addReferences: true, ...extra });
+    try {
+      // ---- 4.1 G021：任务偏好读写（只存模型 ID 不存密钥）+ 重启保留 + 显式覆盖 ----
+      const pref0 = await rig.api('/ai/preferences');
+      assert.equal(pref0.ok, true, 'GET /ai/preferences 可用');
+      assert.deepEqual(pref0.tasks, ['review.matrix', 'review.report'], '固定任务键 review.matrix / review.report');
+      assert.equal(JSON.stringify(pref0).includes('apiKey'), false, '偏好响应不含密钥字段');
+      const setMatrix = await rig.api('/ai/preferences', { task: 'review.matrix', model: 'synthetic-A', apiKey: 'SECRET-SHOULD-NOT-STORE', key: 'x' });
+      assert.equal(setMatrix.ok, true, '设置矩阵任务偏好成功');
+      assert.equal(setMatrix.preference, 'synthetic-A', '只存模型 ID 引用');
+      const setReport = await rig.api('/ai/preferences', { task: 'review.report', model: 'synthetic-B' });
+      assert.equal(setReport.ok, true, '设置报告任务偏好成功');
+      const badTask = await rig.request('/ai/preferences', { task: 'other.task', model: 'synthetic-A' });
+      assert.equal(badTask.status, 400, '非固定任务键被拒');
+      assert.equal(badTask.body.reason_code ?? badTask.body.code, 'invalid_task_key', '非法任务键具名 invalid_task_key');
+      const prefAfter = await rig.api('/ai/preferences');
+      assert.deepEqual(prefAfter.preferences, { 'review.matrix': 'synthetic-A', 'review.report': 'synthetic-B' }, '两任务键分别存储互不串');
+      assert.equal(JSON.stringify(prefAfter).includes('SECRET-SHOULD-NOT-STORE'), false, '额外密钥字段不落库不回显');
+      const resolvedReport = await rig.api('/ai/preferences?task=review.report');
+      assert.equal(resolvedReport.ok, true, '任务偏好解析接口可用');
+      assert.deepEqual([resolvedReport.resolved.model, resolvedReport.resolved.source], ['synthetic-B', 'task_preference'], '其他任务保持 B');
+
+      // 矩阵任务不显式给模型：按 review.matrix 偏好 A
+      completeHandler = input => asCompletion(input, validAspectResponse(promptOf(input)));
+      const callsBeforePref = modelCalls.length;
+      const prefRunCreated = await rig.api('/matrix/runs', {
+        workflowId: 'w153-pref-matrix',
+        config: aspectConfig({ task: 'review.matrix' }),
+        sources: [baseSource(doc1)],
+      });
+      const prefRun = await waitTerminal(prefRunCreated.run.id);
+      assert.equal(prefRun.status, 'completed', '偏好驱动矩阵作业 completed');
+      assert.equal(modelCalls.slice(callsBeforePref).every(call => call.model === 'synthetic-A'), true, '矩阵实际调用仍为任务偏好 A');
+      assert.equal(prefRun.modelSelection.model, 'synthetic-A', 'run.modelSelection 记录实际模型 A');
+      assert.equal(prefRun.modelSelection.source, 'task_preference', '来源 task_preference');
+      assert.equal(prefRun.modelSelection.task, 'review.matrix', '任务键 review.matrix');
+      assert.equal(prefRun.confirmedModel, 'synthetic-A', '作业确认实际 model 落任务记录');
+
+      // 同次显式 C 覆盖但不改持久偏好
+      const callsBeforeExplicit = modelCalls.length;
+      const explicitCreated = await rig.api('/matrix/runs', {
+        workflowId: 'w153-explicit-c',
+        config: aspectConfig({ task: 'review.matrix', explicitModel: 'synthetic-C' }),
+        sources: [baseSource(doc1)],
+      });
+      const explicitRun = await waitTerminal(explicitCreated.run.id);
+      assert.equal(explicitRun.status, 'completed', '显式选 C 作业 completed');
+      assert.equal(modelCalls.slice(callsBeforeExplicit).every(call => call.model === 'synthetic-C'), true, '同次显式选 C 覆盖实际调用');
+      assert.equal(explicitRun.modelSelection.source, 'explicit', '显式覆盖来源 explicit');
+      const prefUnchanged = await rig.api('/ai/preferences');
+      assert.equal(prefUnchanged.preferences['review.matrix'], 'synthetic-A', '显式覆盖不改持久偏好 A');
+
+      // 续跑沿用该作业已确认的实际 model：A 作业失败后改偏好为 C，重试仍用 A
+      let failOnceForResume = 0;
+      completeHandler = input => {
+        failOnceForResume += 1;
+        if (failOnceForResume === 1) return asCompletion(input, 'not-json');
+        return asCompletion(input, validAspectResponse(promptOf(input)));
+      };
+      const resumeCreated = await rig.api('/matrix/runs', {
+        workflowId: 'w153-resume-confirmed',
+        config: aspectConfig({ task: 'review.matrix', invalidDataRetries: 0 }),
+        sources: [baseSource(doc1)],
+      });
+      const resumeFailed = await waitTerminal(resumeCreated.run.id);
+      assert.equal(resumeFailed.status, 'failed', 'A 作业首次失败');
+      await rig.api('/ai/preferences', { task: 'review.matrix', model: 'synthetic-C' });
+      const resumeCallsBefore = modelCalls.length;
+      const retried = await rig.api('/matrix/steps/retry', { runId: resumeCreated.run.id });
+      assert.equal(retried.ok, true, '失败作业可重试');
+      assert.equal(retried.run.status, 'completed', '续跑重试后 completed');
+      assert.equal(modelCalls.slice(resumeCallsBefore).every(call => call.model === 'synthetic-A'), true, '续跑沿该作业已确认的实际 model=synthetic-A（不随偏好改 C）');
+      assert.equal(retried.run.confirmedModel, 'synthetic-A', '续跑后 confirmedModel 保持 A');
+      await rig.api('/ai/preferences', { task: 'review.matrix', model: 'synthetic-A' });
+
+      // ---- 4.2 重启（真实宿主禁用/重新启用）后偏好仍 A/B，矩阵实际调用仍 A ----
+      await rig.reopen();
+      const prefAfterReopen = await rig.api('/ai/preferences');
+      assert.deepEqual(prefAfterReopen.preferences, { 'review.matrix': 'synthetic-A', 'review.report': 'synthetic-B' }, '重启后任务偏好持久保留 A/B');
+      const reportAfterReopen = await rig.api('/ai/preferences?task=review.report');
+      assert.equal(reportAfterReopen.resolved.model, 'synthetic-B', '重启后其他任务仍为 B');
+      completeHandler = input => asCompletion(input, validAspectResponse(promptOf(input)));
+      const callsAfterReopen = modelCalls.length;
+      const reopenedRunCreated = await rig.api('/matrix/runs', { workflowId: 'w153-reopen', config: aspectConfig({ task: 'review.matrix' }), sources: [baseSource(doc1)] });
+      const reopenedRun = await waitTerminal(reopenedRunCreated.run.id);
+      assert.equal(reopenedRun.status, 'completed', '真实宿主重挂后矩阵作业可用（启用/禁用/重新启用）');
+      assert.equal(modelCalls.slice(callsAfterReopen).every(call => call.model === 'synthetic-A'), true, '重启后实际矩阵调用仍为 A');
+      assert.equal(reopenedRun.steps[0].result.model_id, 'synthetic-A', '每步结果保实际模型 A');
+      assert.equal(reopenedRun.steps[0].result.source_id, doc1.sourceId, '每步结果保逐格来源 source_id');
+      assert.equal(reopenedRun.steps[0].result.source_revision, doc1.sourceRevision, '每步结果保源 revision');
+      assert.ok(reopenedRun.steps[0].result.usage && Object.keys(reopenedRun.steps[0].result.usage).length > 0, '每步结果保 usage');
+      assert.equal(reopenedRun.steps[0].result.structuredOutput.transport, 'json_text', 'text_json 通道 transport=json_text');
+      assert.equal(reopenedRun.steps[0].result.structuredOutput.validationOwner, 'caller', '本地校验责任 validationOwner=caller');
+
+      // ---- 4.3 A,B,B,C 固定向量（任务级 fallback_models）+ 4 attempt / 1 completed ----
+      let bCount = 0;
+      const vectorCalls = [];
+      const threadsBeforeText = fake.threads.length;
+      const turnsBeforeText = fake.turnRequests.length;
+      completeHandler = input => {
+        vectorCalls.push(input.model);
+        if (input.model === 'synthetic-A') throw Object.assign(new Error('confirmed timeout'), { code: 'provider_timeout' });
+        if (input.model === 'synthetic-B') {
+          bCount += 1;
+          if (bCount === 1) return asCompletion(input, 'this is not json');
+          return asCompletion(input, { items: [{ aspect_id: 'A0', paragraph_ids: ['P0', 7] }] });
+        }
+        return asCompletion(input, validAspectResponse(promptOf(input)));
+      };
+      const vectorCreated = await rig.api('/matrix/runs', {
+        workflowId: 'w153-vector-abbc',
+        config: aspectConfig({
+          task: 'review.matrix',
+          fallback_models: [
+            { modelId: 'synthetic-A', failedRequestRetries: 0, invalidDataRetries: 0 },
+            { modelId: 'synthetic-B', failedRequestRetries: 0, invalidDataRetries: 1 },
+            { modelId: 'synthetic-C', failedRequestRetries: 0, invalidDataRetries: 0 },
+          ],
+        }),
+        sources: [baseSource(doc1)],
+      });
+      const vectorRun = await waitTerminal(vectorCreated.run.id);
+      assert.equal(vectorRun.status, 'completed', 'A,B,B,C 向量最终 completed');
+      assert.deepEqual(vectorCalls, ['synthetic-A', 'synthetic-B', 'synthetic-B', 'synthetic-C'], '任务级 fallback 向量产生 A,B,B,C 4 次调用');
+      assert.equal(vectorRun.steps.length, 1, '一格抽取 1 步');
+      assert.equal(vectorRun.steps[0].attempts.length, 4, '4 attempt');
+      assert.equal(vectorRun.steps[0].attempts.filter(row => row.status === 'completed').length, 1, '1 completed');
+      assert.deepEqual(vectorRun.steps[0].attempts.map(row => row.model_id), ['synthetic-A', 'synthetic-B', 'synthetic-B', 'synthetic-C'], '每 attempt 实际模型准确');
+      assert.deepEqual(vectorRun.steps[0].attempts.map(row => row.status), ['provider_timeout', 'invalid', 'invalid', 'completed'], '每 attempt 状态与各自 retry 预算准确');
+      assert.equal(fake.threads.length - threadsBeforeText, 0, '纯文本 lane 走共享文本完成口不建临时聊天（thread=0）');
+      assert.equal(fake.turnRequests.length - turnsBeforeText, 0, '纯文本 lane 走共享文本完成口不建临时 turn');
+      // 成功格重启/重试不重跑（已答不再付费重发）
+      const callsBeforeReplay = modelCalls.length;
+      const replay = await rig.api('/matrix/steps/retry', { runId: vectorRun.id });
+      assert.deepEqual(replay.retried, [], '成功格不重跑');
+      assert.equal(modelCalls.length, callsBeforeReplay, '成功格重启不重跑（零模型调用）');
+
+      // 取消/权限拒绝/未知结果不切备用（P06-W01 引擎复核）
+      const permissionCalls = [];
+      completeHandler = input => {
+        permissionCalls.push(input.model);
+        throw Object.assign(new Error('permission denied'), { code: 'permission_denied' });
+      };
+      const permCreated = await rig.api('/matrix/runs', {
+        workflowId: 'w153-perm-no-fallback',
+        config: aspectConfig({ modelChain: [{ modelId: 'synthetic-A', failedRequestRetries: 2, invalidDataRetries: 2 }, { modelId: 'synthetic-B', isFallback: true }] }),
+        sources: [baseSource(doc1)],
+      });
+      const permRun = await waitTerminal(permCreated.run.id);
+      assert.equal(permRun.status, 'failed', '权限拒绝 failed');
+      assert.deepEqual(permissionCalls, ['synthetic-A'], '权限拒绝不重试不切备用');
+      assert.equal(permRun.steps[0].attempts.length, 1, '权限拒绝仅 1 attempt');
+
+      // 显式传入不兼容备用：具名跳过并记录 skipped（配置面不静默换）
+      completeHandler = input => asCompletion(input, validAspectResponse(promptOf(input)));
+      const skipCreated = await rig.api('/matrix/runs', {
+        workflowId: 'w153-skip-incompatible',
+        config: aspectConfig({ task: 'review.matrix', explicitModel: 'synthetic-A', fallback_models: [{ modelId: 'synthetic-B', strictStructuredOutput: false }] }),
+        sources: [baseSource(doc1)],
+      });
+      const skipRun = await waitTerminal(skipCreated.run.id);
+      assert.equal(skipRun.status, 'completed', '不兼容备用跳过后主模型可完成');
+      assert.deepEqual(skipRun.modelChain.map(spec => spec.modelId), ['synthetic-A'], '只保留兼容主模型');
+      assert.equal(skipRun.modelSelection.skipped[0].modelId, 'synthetic-B', 'skipped 列明被跳过备用');
+      assert.equal(skipRun.modelSelection.skipped[0].code, 'incompatible_fallback', ' skipped 具名 incompatible_fallback');
+      assert.equal(skipRun.modelSelection.skipped[0].field, 'strictStructuredOutput', ' skipped 指出不兼容字段');
+
+      // 陌生 modelId 启动前具名拒（不落 primary、不建 run）
+      const runsBeforeUnknown = (await rig.api('/matrix/runs')).runs.length;
+      const unknownResp = await rig.request('/matrix/runs', {
+        workflowId: 'w153-unknown-model',
+        config: aspectConfig({ task: 'review.matrix', explicitModel: 'ghost-model' }),
+        sources: [baseSource(doc1)],
+      });
+      assert.equal(unknownResp.status, 400, '陌生 modelId 请求 400');
+      assert.equal(unknownResp.body.reason_code ?? unknownResp.body.code, 'unknown_model', '陌生 modelId 具名 unknown_model');
+      assert.equal((await rig.api('/matrix/runs')).runs.length, runsBeforeUnknown, '陌生 modelId 启动前拒，不创建任务');
+
+      // 已移除模型偏好：发布目录变更后任务偏好解析具名 model_removed 不静默换外网
+      await rig.api('/ai/preferences', { task: 'review.matrix', model: 'synthetic-REMOVED' });
+      const removedPref = await rig.request('/ai/preferences?task=review.matrix');
+      assert.equal(removedPref.status, 409, '已移除偏好模型解析返回具名 409');
+      assert.equal(removedPref.body.code, 'model_removed', '已移除模型具名 model_removed');
+      const removedRun = await rig.request('/matrix/runs', { workflowId: 'w153-removed-model', config: aspectConfig({ task: 'review.matrix' }), sources: [baseSource(doc1)] });
+      assert.equal(removedRun.status, 400, '已移除偏好模型建任务被拒');
+      assert.equal(removedRun.body.reason_code ?? removedRun.body.code, 'model_removed', '建任务具名 model_removed（不静默换外网/primary）');
+      await rig.api('/ai/preferences', { task: 'review.matrix', model: 'synthetic-A' });
+
+      // ---- 4.4 A1174：矩阵任务跑完看步骤表 rawStopReason 持久化；截断不原样重发 ----
+      fake.responder = turn => ({
+        text: '   ',
+        emitBefore: { stopReason: 'length', rawStopReason: 'incomplete.max_output_tokens', transportRetries: 2 },
+      });
+      const truncCreated = await rig.api('/matrix/runs', {
+        workflowId: 'w153-truncated',
+        config: aspectConfig({ tools: ['docx_read'], modelChain: [{ modelId: 'synthetic-A', failedRequestRetries: 3, invalidDataRetries: 3 }] }),
+        sources: [baseSource(doc2)],
+      });
+      const truncRun = await waitTerminal(truncCreated.run.id);
+      const truncStep = truncRun.steps[0];
+      assert.equal(truncRun.status, 'failed', '截断不空成功（run failed）');
+      assert.equal(truncStep.status, 'failed', '截断 step failed');
+      assert.equal(truncStep.error_code, 'output_truncated', '截断 error_code=output_truncated');
+      assert.equal(truncStep.raw_stop_reason, 'incomplete.max_output_tokens', '步骤表持久 rawStopReason=incomplete.max_output_tokens');
+      assert.equal(truncStep.stop_reason, 'length', '步骤表持久 stopReason=length');
+      assert.equal(truncStep.transport_retries, 2, '步骤表持久运输瞬时重试次数=2');
+      assert.equal(truncStep.truncated, true, '步骤标记 truncated');
+      assert.equal(truncStep.attempts.length, 1, '截断不原样重发（即使 failedRequestRetries=3 也只 1 attempt）');
+      assert.equal(truncStep.attempts[0].raw_stop_reason, 'incomplete.max_output_tokens', 'attempt 表存 rawStopReason');
+      assert.equal(truncStep.attempts[0].error_code, 'output_truncated', 'attempt 记 output_truncated');
+      assert.equal(truncStep.result.truncated, true, '步骤结果标 truncated');
+      assert.equal(truncStep.result.validation, 'truncated', '未过校验不记 json_validate（validation=truncated）');
+
+      // 拒答（content_filter/sensitive 真实 raw 码）有限重试 + 显式备用
+      let refusalCalls = 0;
+      fake.responder = turn => {
+        refusalCalls += 1;
+        const promptText = String(turn.body.prompt ?? '');
+        if (refusalCalls === 1) return { text: '', emitBefore: { stopReason: 'error', rawStopReason: 'content_filter' } };
+        if (refusalCalls === 2) return { text: '', emitBefore: { stopReason: 'error', rawStopReason: 'sensitive' } };
+        return { text: JSON.stringify(validAspectResponse(promptText)), emitAfter: { stopReason: 'stop', rawStopReason: 'stop' } };
+      };
+      const refuseCreated = await rig.api('/matrix/runs', {
+        workflowId: 'w153-refusal-fallback',
+        config: aspectConfig({ tools: ['docx_read'], modelChain: [
+          { modelId: 'synthetic-A', invalidDataRetries: 1, failedRequestRetries: 0 },
+          { modelId: 'synthetic-B', isFallback: true, invalidDataRetries: 0, failedRequestRetries: 0 },
+        ] }),
+        sources: [baseSource(doc2)],
+      });
+      const refuseRun = await waitTerminal(refuseCreated.run.id);
+      assert.equal(refuseRun.status, 'completed', '拒答后显式备用成功 completed');
+      assert.deepEqual(refuseRun.steps[0].attempts.map(row => [row.model_id, row.status, row.raw_stop_reason]), [
+        ['synthetic-A', 'model_refused', 'content_filter'],
+        ['synthetic-A', 'model_refused', 'sensitive'],
+        ['synthetic-B', 'completed', 'stop'],
+      ], '拒答按真实 raw 码记 model_refused 有限重试后经显式备用成功');
+      assert.equal(refusalCalls, 3, '拒答 1 次重试预算后切备用（A 重试 1 次 + B 成功）');
+      assert.equal(refuseRun.steps[0].raw_stop_reason, 'stop', '最终步骤 rawStopReason 更新为成功备用');
+
+      // 未知 raw 码：不误归类、不空成功、不切备用
+      fake.responder = () => ({
+        text: JSON.stringify({ items: [{ aspect_id: 'A0', paragraph_ids: ['P0'] }] }),
+        emitBefore: { stopReason: 'stop', rawStopReason: 'weird_vendor_code' },
+      });
+      const unknownStopCreated = await rig.api('/matrix/runs', {
+        workflowId: 'w153-unknown-stop',
+        config: aspectConfig({ tools: ['docx_read'], modelChain: [
+          { modelId: 'synthetic-A', failedRequestRetries: 2, invalidDataRetries: 2 },
+          { modelId: 'synthetic-B', isFallback: true },
+        ] }),
+        sources: [baseSource(doc2)],
+      });
+      const unknownStopRun = await waitTerminal(unknownStopCreated.run.id);
+      assert.equal(unknownStopRun.status, 'failed', '未知 raw 码不空成功');
+      assert.equal(unknownStopRun.steps[0].error_code, 'unknown_stop_reason', '未知 raw 码具名 unknown_stop_reason');
+      assert.equal(unknownStopRun.steps[0].raw_stop_reason, 'weird_vendor_code', '未知 raw 码原样保存（不误归类）');
+      assert.equal(unknownStopRun.steps[0].attempts.length, 1, '未知结果不切备用');
+      assert.equal(unknownStopRun.steps[0].error_code !== 'model_refused' && unknownStopRun.steps[0].error_code !== 'output_truncated', true, '未知码不被误归为拒答/截断');
+
+      // 取消：回退链中止，已答不再付费重发；迟到流水事件不接纳
+      // 第一回合挂起等待取消
+      fake.responder = () => ({ hold: true });
+      const cancelCreated = await rig.api('/matrix/runs', {
+        workflowId: 'w153-cancel-chain',
+        config: aspectConfig({ tools: ['docx_read'], modelChain: [
+          { modelId: 'synthetic-A', failedRequestRetries: 2, invalidDataRetries: 2 },
+          { modelId: 'synthetic-B', isFallback: true },
+        ] }),
+        sources: [baseSource(doc2)],
+      });
+      const cancelRunId = cancelCreated.run.id;
+      // 等到 attempt 已登记 thread/turn 并在跑
+      let runningDetail = null;
+      for (let i = 0; i < 400; i += 1) {
+        const detail = await rig.api('/matrix/runs/item?id=' + encodeURIComponent(cancelRunId));
+        if (detail.run.steps[0]?.attempts?.[0]?.status === 'running' && detail.run.steps[0]?.attempts?.[0]?.turn_id) { runningDetail = detail.run; break; }
+        await tick(20);
+      }
+      assert.ok(runningDetail, '真实回合进入 running 状态（含 thread_id/turn_id）');
+      const cancelResult = await rig.api('/matrix/runs/cancel', { runId: cancelRunId });
+      assert.equal(cancelResult.cancelled, true, '取消返回 cancelled=true');
+      assert.equal(cancelResult.run.status, 'cancelled', '回退链中止 run=cancelled');
+      assert.equal(cancelResult.run.steps[0].attempts.length, 1, '取消后不再尝试后续备用模型（仅 1 attempt）');
+      assert.equal(cancelResult.interrupted.length, 1, '取消对在途真实回合发 interrupt');
+      assert.equal(cancelResult.interrupted[0].ok, true, 'interrupt 成功');
+      assert.equal(fake.interrupts.length >= 1 && fake.interrupts.at(-1).body.discard === false, true, 'interrupt 使用 discard:false');
+      const lateThread = runningDetail.steps[0].attempts[0].thread_id;
+      const lateTurn = runningDetail.steps[0].attempts[0].turn_id;
+      emitStage(lateThread, lateTurn, { stopReason: 'length', rawStopReason: 'late_after_cancel', transportRetries: 9 });
+      await tick(80);
+      const afterLate = (await rig.api('/matrix/runs/item?id=' + encodeURIComponent(cancelRunId))).run;
+      assert.equal(afterLate.steps[0].status, 'cancelled', '取消后步骤保持 cancelled');
+      assert.notEqual(afterLate.steps[0].raw_stop_reason, 'late_after_cancel', '取消不接纳迟到事件（rawStopReason 不写入）');
+      assert.notEqual(afterLate.steps[0].transport_retries, 9, '取消不接纳迟到事件（retry 计数不写入）');
+
+      // 恢复默认 responder 供后续上传/运行测试
+      fake.responder = null;
+      completeHandler = input => asCompletion(input, validAspectResponse(promptOf(input)));
+
+      // ---- 4.5 U0270：上传三态（扫描 PDF / 损坏 DOCX / 正常 DOCX/文本 / 预览登记 / 原件下载）----
+      const scanPdf = Buffer.from('%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n', 'latin1');
+      const scanPdfBase64 = scanPdf.toString('base64');
+      const scanCreated = await rig.api('/matrix/runs', {
+        workflowId: 'w153-scan-pdf',
+        config: aspectConfig({ task: 'review.matrix' }),
+        sources: [{ sourceId: 'upload-scan-pdf', sourceRevision: 1, fileName: '合成扫描.pdf', contentBase64: scanPdfBase64 }],
+      });
+      const scanRun = await waitTerminal(scanCreated.run.id);
+      assert.equal(scanRun.status, 'failed', '扫描 PDF 源无正文不当 0 项成功（run failed）');
+      assert.equal(scanRun.sources[0].originalSaved, true, '扫描 PDF originalSaved=true（原件保存成功）');
+      assert.equal(scanRun.sources[0].previewReady, false, '扫描 PDF previewReady=false（未产出真实可开 PDF）');
+      assert.equal(scanRun.parsedCoverage.totalRows, 1, 'parsedCoverage 记全行');
+      assert.equal(scanRun.parsedCoverage.parsedRows, 0, '扫描 PDF 不冒解析成功');
+      assert.equal(scanRun.parsedCoverage.failedRows, 1, 'parsedCoverage 失败行计数 1');
+      assert.equal(scanRun.parsedCoverage.rows[0].status, 'needs_review', '扫描 PDF 抽取异常空串标 needs_review');
+      assert.equal(scanRun.parsedCoverage.rows[0].error, 'pdf_no_text_layer', '扫描 PDF 具体缺口 pdf_no_text_layer');
+      assert.equal(scanRun.result.sources.length, 1, '矩阵结果不漏失败行（result.sources 含该源）');
+      assert.equal(scanRun.result.sources[0].parsedCoverage.failedRows, 1, '结果来源亦带 parsedCoverage 失败行');
+      assert.equal(scanRun.steps.length, 0, '失败源不生成 0 项成功步骤');
+      // 已有原件仍可下载
+      const originalResp = await nativeFetch(rig.base + '/v1/dsh/plugin-api/api/juscite-docs/matrix/uploads/original?runId=' + encodeURIComponent(scanRun.id) + '&sourceId=upload-scan-pdf&revision=1');
+      assert.equal(originalResp.status, 200, '上传原件下载路由可用');
+      assert.deepEqual(Buffer.from(await originalResp.arrayBuffer()), scanPdf, '已有原件字节仍可下载且逐字节一致');
+      // 只有真实可开 PDF 才置 previewReady
+      const notPdfPreview = await rig.request('/matrix/uploads/preview', { runId: scanRun.id, sourceId: 'upload-scan-pdf', previewBase64: Buffer.from('not a pdf').toString('base64') });
+      assert.equal(notPdfPreview.status, 400, '非 PDF 预览登记被拒');
+      assert.equal(notPdfPreview.body.reason_code ?? notPdfPreview.body.code, 'preview_not_openable_pdf', '不可开 PDF 具名拒绝');
+      assert.equal((await rig.api('/matrix/runs/item?id=' + encodeURIComponent(scanRun.id))).run.sources[0].previewReady, false, '非法 PDF 不置 previewReady');
+      const realPreview = await rig.api('/matrix/uploads/preview', { runId: scanRun.id, sourceId: 'upload-scan-pdf', previewBase64: scanPdfBase64 });
+      assert.equal(realPreview.ok, true, '真实可开 PDF 预览登记成功');
+      assert.equal(realPreview.run.sources[0].previewReady, true, '实际产出可开 PDF 后 previewReady=true');
+      assert.equal(realPreview.run.previewReady, true, '任务记录 previewReady 同步置位');
+
+      const brokenDocx = Buffer.from('PK damaged DOCX', 'utf8');
+      const brokenCreated = await rig.api('/matrix/runs', {
+        workflowId: 'w153-broken-docx',
+        config: aspectConfig({ task: 'review.matrix' }),
+        sources: [{ sourceId: 'upload-broken-docx', sourceRevision: 1, fileName: '损坏.docx', contentBase64: brokenDocx.toString('base64') }],
+      });
+      const brokenRun = await waitTerminal(brokenCreated.run.id);
+      assert.equal(brokenRun.sources[0].originalSaved, true, '损坏 DOCX originalSaved=true 保原件');
+      assert.equal(brokenRun.sources[0].previewReady, false, '损坏 DOCX previewReady=false');
+      assert.equal(brokenRun.sources[0].parsedCoverage.rows[0].status, 'needs_review', '损坏 DOCX 失败行 needs_review');
+      assert.equal(brokenRun.sources[0].parsedCoverage.rows[0].error, 'docx_invalid', '损坏 DOCX 具体缺口 docx_invalid');
+      assert.equal(brokenRun.parsedCoverage.failedRows, 1, '损坏 DOCX parsedCoverage 失败行不漏');
+      const brokenDownload = await nativeFetch(rig.base + '/v1/dsh/plugin-api/api/juscite-docs/matrix/uploads/original?runId=' + encodeURIComponent(brokenRun.id) + '&sourceId=upload-broken-docx&revision=1');
+      assert.deepEqual(Buffer.from(await brokenDownload.arrayBuffer()), brokenDocx, '损坏 DOCX 原件仍可下载');
+      // 不支持模型具名缺口（建任务前拒）
+      const unsupportedModel = await rig.request('/matrix/runs', { workflowId: 'w153-unsupported-model', config: aspectConfig({ task: 'review.matrix', explicitModel: 'model-not-supported' }), sources: [baseSource(doc1)] });
+      assert.equal(unsupportedModel.status, 400, '不支持/陌生模型建任务前具名拒');
+      assert.equal(unsupportedModel.body.reason_code ?? unsupportedModel.body.code, 'unknown_model', '不支持模型具名 unknown_model');
+
+      // 正常 DOCX 上传 + 扫描 PDF 混合矩阵：解析覆盖率含成功/失败行，矩阵不漏失败行
+      const docxZip = new JSZip();
+      docxZip.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
+      docxZip.file('word/document.xml', '<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>合成合同第一段：甲方应于十日内支付一百元。</w:t></w:r></w:p><w:p><w:r><w:t>合成合同第二段：乙方应依约交付标的物。</w:t></w:r></w:p></w:body></w:document>');
+      const docxBytes = await docxZip.generateAsync({ type: 'nodebuffer' });
+      const callsBeforeMixed = modelCalls.length;
+      const mixedCreated = await rig.api('/matrix/runs', {
+        workflowId: 'w153-mixed-upload',
+        config: aspectConfig({ task: 'review.matrix' }),
+        sources: [
+          { sourceId: 'upload-good-docx', sourceRevision: 4, fileName: '合成上传.docx', contentBase64: docxBytes.toString('base64') },
+          { sourceId: 'upload-scan-pdf-2', sourceRevision: 2, fileName: '合成扫描2.pdf', contentBase64: scanPdfBase64 },
+        ],
+      });
+      const mixedRun = await waitTerminal(mixedCreated.run.id);
+      assert.equal(mixedRun.status, 'partial', '混合源（成功+失败）run=partial 不冒全绿');
+      assert.equal(mixedRun.parsedCoverage.totalRows, 2, 'parsedCoverage 含全部 2 行');
+      assert.equal(mixedRun.parsedCoverage.parsedRows, 1, 'parsedCoverage 成功 1 行');
+      assert.equal(mixedRun.parsedCoverage.failedRows, 1, 'parsedCoverage 失败行 1 不遗漏');
+      assert.equal(mixedRun.sources.length, 2, '矩阵不漏失败行（2 源均在任务记录）');
+      assert.equal(mixedRun.result.sources.length, 2, '矩阵结果不漏失败行（2 源均在结果）');
+      assert.equal(mixedRun.sources[0].parsedCoverage.rows[0].status, 'parsed', '正常 DOCX 解析成功行 parsed');
+      assert.equal(mixedRun.sources[1].parsedCoverage.rows[0].status, 'needs_review', '扫描 PDF 失败行 needs_review');
+      assert.equal(mixedRun.steps.length, 1, '仅可解析源生成步骤（失败源不冒 0 项成功）');
+      assert.equal(mixedRun.steps[0].source_id, 'upload-good-docx', '步骤来源为正常上传源');
+      assert.equal(mixedRun.steps[0].source_revision, 4, '步骤保留源 revision');
+      assert.equal(modelCalls.slice(callsBeforeMixed).map(call => call.model).join(','), 'synthetic-A', '上传源矩阵使用任务偏好 A 调用');
+      assert.equal(mixedRun.steps[0].result.model_id, 'synthetic-A', '每步保实际模型');
+      assert.ok(mixedRun.steps[0].result.usage && Object.keys(mixedRun.steps[0].result.usage).length > 0, '每步保 usage');
+
+      // ---- 4.6 U0270：审查矩阵行来源三态（原/预览/解析覆盖，失败行保留）----
+      const goodDoc = (await rig.api('/documents/create', { title: '合成矩阵源文档（有正文）', kind: '合同', content: '合成正文：甲方付款，乙方交付。' })).document;
+      const emptyDoc = (await rig.api('/documents/create', { title: '合成矩阵源文档（无正文）', kind: '合同', content: '' })).document;
+      const reviewCreated = await rig.api('/matrix/reviews', {
+        title: 'P13-W153 三态矩阵',
+        documentIds: [goodDoc.id, emptyDoc.id],
+        columns_config: [{ index: 0, name: '付款方', format: 'text', prompt: '提取付款方' }],
+      });
+      assert.equal(reviewCreated.ok, true, '审查矩阵创建成功');
+      assert.equal(reviewCreated.rows.length, 2, '矩阵行不漏失败行（2 文档 2 行）');
+      const goodRow = reviewCreated.rows.find(row => row.documentId === goodDoc.id);
+      const emptyRow = reviewCreated.rows.find(row => row.documentId === emptyDoc.id);
+      assert.ok(goodRow && emptyRow, '两行均在册');
+      assert.equal(goodRow.originalSaved, true, '有正文文书行 originalSaved=true');
+      assert.equal(goodRow.previewReady, false, '无真实 PDF 产物 previewReady=false');
+      assert.equal(goodRow.parsedCoverage.rows[0].status, 'parsed', '有正文行 parsed');
+      assert.equal(emptyRow.parsedCoverage.failedRows, 1, '无正文行 parsedCoverage 记失败行');
+      assert.equal(emptyRow.parsedCoverage.rows[0].status, 'needs_review', '无正文行 needs_review 不冒 0 项成功');
+      assert.ok(reviewCreated.cells.every(cell => cell.status === 'queued'), 'P06-W02 初始格 queued 契约保留');
+
+      // ---- 4.7 真实宿主重挂后 + 客户端构建产物断言 ----
+      await rig.reopen();
+      const afterReopenRun = await rig.api('/matrix/runs/item?id=' + encodeURIComponent(scanRun.id));
+      assert.equal(afterReopenRun.run.sources[0].originalSaved, true, '重挂后上传原件记录仍在');
+      assert.equal(afterReopenRun.run.sources[0].previewReady, true, '重挂后 previewReady 持久保留');
+      const truncAfterReopen = (await rig.api('/matrix/runs/item?id=' + encodeURIComponent(truncRun.id))).run.steps[0];
+      assert.equal(truncAfterReopen.raw_stop_reason, 'incomplete.max_output_tokens', '重启后步骤表 rawStopReason 仍持久可查');
+
+      const builtPath = join(repo, 'plugins', 'dsh-engine', 'docs', 'client', 'index.js');
+      const built = readFileSync(builtPath, 'utf8');
+      assert.equal(built.split('window.__ModuleLoader__.load(').length, 2, '构建产物恰一个 ModuleLoader factory');
+      const escapedLiteral = text => text.replace(/[^\x00-\x7F]/g, ch => '\\u' + ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0'));
+      for (const marker of ['data-matrix-task-preferences', 'data-matrix-pref-save', 'data-matrix-job-model', 'data-matrix-source-states', 'data-matrix-failed-rows', 'data-matrix-original-download', 'data-step-raw-stop-reason', 'data-attempt-retries', '截断（不原样重发）', '运输瞬时重试', 'ai/preferences', 'model_removed']) {
+        assert.ok(built.includes(marker) || built.includes(escapedLiteral(marker)), '构建产物含本包显示标记：' + marker);
+      }
+      assert.ok(built.includes('require("react")') || built.includes("require('react')"), 'React 保持宿主 external');
+      assert.ok(!built.includes('react.production.min'), '未内联第二份 React');
+
+      // 真实 ModuleLoader 装载插件对象：CSS 由 ctx.effect 注册并卸载；slot docs-writing 注册
+      const styleTexts = [];
+      let styleRemoved = 0;
+      const fakeDocument = {
+        createElement: () => ({
+          dataset: {},
+          set textContent(value) { styleTexts.push(value); },
+          get textContent() { return styleTexts[styleTexts.length - 1]; },
+          remove: () => { styleRemoved += 1; },
+        }),
+        head: { append: () => {} },
+      };
+      const loadedModules = [];
+      runInNewContext(built, {
+        window: { __ModuleLoader__: { load({ id, factory }) { loadedModules.push({ id, factory }); } } },
+        console,
+        document: fakeDocument,
+      });
+      assert.equal(loadedModules.length, 1, '构建产物登记一个模块');
+      assert.equal(loadedModules[0].id, '@juscite/dsh-docs/client', '模块 ID 保持 @juscite/dsh-docs/client');
+      const slots = new Map();
+      const plugin = loadedModules[0].factory(shellRequire);
+      const cleanups = [];
+      plugin.apply({
+        effect: fn => { const cleanup = fn(); cleanups.push(cleanup); return cleanup; },
+        slots: { register: (descriptor, render) => slots.set(descriptor.key, { descriptor, render }) },
+      });
+      assert.ok(slots.has('docs-writing'), 'docs-writing slot 注册');
+      assert.ok(styleTexts.some(text => String(text).includes('.jd-page{')), 'CSS 经 ctx.effect 注入');
+      cleanups[0]();
+      assert.equal(styleRemoved, 1, 'CSS 卸载函数移除注入样式');
+
+      const React = shellRequire('react');
+      const ReactDOMServer = shellRequire('react-dom/server');
+      const renderToStaticMarkup = ReactDOMServer.renderToStaticMarkup;
+      const stepSample = {
+        id: 'step-trunc', run_id: 'run-1', source_id: 'doc-2', source_revision: 5, group_no: 0, chunk_no: 0,
+        stage: 'aspects', aspect_id: 'aspect-payment', data_type: 'image', lane: 'real_turn', status: 'failed', error_code: 'output_truncated',
+        stop_reason: 'length', raw_stop_reason: 'incomplete.max_output_tokens', transport_retries: 2, truncated: true,
+        result: { validation: 'truncated', truncated: true, error_code: 'output_truncated', rawStopReason: 'incomplete.max_output_tokens', model_id: 'synthetic-A', structuredOutput: { requested: 'strict', transport: 'json_text', validationOwner: 'caller' } },
+        attempts: [{ step_id: 'step-trunc', attempt_no: 1, model_id: 'synthetic-A', kind: 'llm', status: 'truncated', transport: 'real_turn', usage: { promptTokens: 3, completionTokens: 1 }, error_code: 'output_truncated', stop_reason: 'length', raw_stop_reason: 'incomplete.max_output_tokens', transport_retries: 2, thread_id: 't1', turn_id: 'u1' }],
+      };
+      const stepHtml = renderToStaticMarkup(plugin.renderRunSteps({ steps: [stepSample] }));
+      assert.ok(stepHtml.includes('data-step-raw-stop-reason="incomplete.max_output_tokens"'), '每步显示 rawStopReason');
+      assert.ok(stepHtml.includes('data-step-stop-reason="length"') && stepHtml.includes('data-step-model="synthetic-A"'), '每步显示实际模型与 stopReason');
+      assert.ok(stepHtml.includes('data-step-truncated="1"') && stepHtml.includes('截断（不原样重发）'), '截断标「截断（不原样重发）」');
+      assert.ok(stepHtml.includes('运输瞬时重试 2 次'), '运输瞬时重试次数可见');
+      assert.ok(!stepHtml.includes('data-matrix-strict'), 'json_text/未校验结果不标 strict');
+      const attemptHtml = renderToStaticMarkup(plugin.renderAttempt(stepSample.attempts[0]));
+      assert.ok(attemptHtml.includes('data-attempt-model="synthetic-A"') && attemptHtml.includes('data-attempt-raw-stop-reason="incomplete.max_output_tokens"') && attemptHtml.includes('data-attempt-retries="2"'), 'attempt 显示模型/rawStopReason/重试次数');
+      assert.ok(attemptHtml.includes('截断（不原样重发）'), 'attempt 截断标记');
+
+      // jsdom 客户端真实渲染 MatrixPage：任务偏好/实际作业模型/上传三态/失败行缺口/原件下载/截断
+      const { JSDOM } = await import('jsdom');
+      const priorActEnv = globalThis.IS_REACT_ACT_ENVIRONMENT;
+      globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+      const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { url: 'http://localhost' });
+      const savedGlobals = new Map();
+      for (const key of ['window', 'document', 'navigator', 'HTMLElement', 'Node', 'Event', 'MouseEvent']) {
+        savedGlobals.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+        if (key !== 'window' && key !== 'document' && key !== 'navigator') continue;
+        Object.defineProperty(globalThis, key, { configurable: true, writable: true, value: dom.window[key] });
+      }
+      Object.defineProperty(globalThis, 'window', { configurable: true, writable: true, value: dom.window });
+      Object.defineProperty(globalThis, 'document', { configurable: true, writable: true, value: dom.window.document });
+      Object.defineProperty(globalThis, 'navigator', { configurable: true, writable: true, value: dom.window.navigator });
+      const prefPosts = [];
+      const mockRun = {
+        id: 'run-mock', status: 'partial', workflowId: 'w153-mock', createdAt: '2026-12-18T00:00:00Z', caseId: '',
+        modelChain: [{ modelId: 'synthetic-A' }, { modelId: 'synthetic-B', isFallback: true }],
+        modelSelection: { task: 'review.matrix', model: 'synthetic-A', source: 'task_preference', skipped: [{ modelId: 'synthetic-B', code: 'incompatible_fallback', field: 'strictStructuredOutput' }] },
+        confirmedModel: 'synthetic-A',
+        sources: [{
+          sourceId: 'upload-scan-pdf', sourceRevision: 1, title: '合成扫描.pdf', fileName: '合成扫描.pdf', paragraphCount: 0, imageCount: 0,
+          originalSaved: true, previewReady: false,
+          parsedCoverage: { totalRows: 1, parsedRows: 0, failedRows: 1, rows: [{ row: 0, sourceId: 'upload-scan-pdf', sourceRevision: 1, status: 'needs_review', parsed: false, originalSaved: true, previewReady: false, fileName: '合成扫描.pdf', error: 'pdf_no_text_layer' }] },
+          originalDownloadUrl: '/matrix/uploads/original?runId=run-mock&sourceId=upload-scan-pdf&revision=1',
+          parseStatus: 'needs_review', parseError: 'pdf_no_text_layer',
+        }],
+        coverage: {}, legal_status: 'UNVERIFIED', result: { disclaimer: '不构成法律意见', sources: [] }, steps: [stepSample],
+      };
+      const mockApi = async (action, body) => {
+        if (action === 'matrix/runs') return { runs: [mockRun] };
+        if (action.startsWith('matrix/runs/item')) return { run: mockRun };
+        if (action === 'ai/preferences') {
+          if (body && body.task) { prefPosts.push(body); return { ok: true, task: body.task, model: body.model, preference: body.model, preferences: { 'review.matrix': body.task === 'review.matrix' ? body.model : 'synthetic-A', 'review.report': body.task === 'review.report' ? body.model : 'synthetic-B' } }; }
+          return { ok: true, tasks: ['review.matrix', 'review.report'], preferences: { 'review.matrix': 'synthetic-A', 'review.report': 'synthetic-B' } };
+        }
+        return {};
+      };
+      const { createRoot } = shellRequire('react-dom/client');
+      const act = React.act || (async fn => { await fn(); await tick(20); });
+      const root = createRoot(dom.window.document.getElementById('root'));
+      try {
+        await act(async () => { root.render(React.createElement(plugin.MatrixPage, { api: mockApi, current: null })); });
+        await act(async () => { await tick(40); });
+        const pageText = dom.window.document.body.textContent || '';
+        assert.ok(pageText.includes('任务级模型偏好') && pageText.includes('保存矩阵模型偏好') && pageText.includes('保存报告模型偏好'), 'MatrixPage 显示任务偏好设置项（矩阵/报告两键）');
+        assert.ok(pageText.includes('实际作业模型：synthetic-A') && pageText.includes('任务偏好'), 'MatrixPage 显示实际作业模型与结果来源');
+        assert.ok(pageText.includes('原件 已保存') && pageText.includes('预览 未就绪') && pageText.includes('解析覆盖 0/1') && pageText.includes('失败行 1'), 'MatrixPage 上传三态分别显示（originalSaved/previewReady/parsedCoverage）');
+        assert.ok(pageText.includes('失败行 #0') && pageText.includes('pdf_no_text_layer') && pageText.includes('不当 0 项成功'), '扫描 PDF 失败行具体缺口显示且不冒 0 项成功');
+        assert.ok(dom.window.document.querySelector('[data-matrix-original-download="upload-scan-pdf"]')?.getAttribute('href')?.includes('matrix/uploads/original'), '已有原件仍可下载（下载链接显示）');
+        assert.ok(pageText.includes('截断（不原样重发）') && pageText.includes('运输瞬时重试 2 次'), 'MatrixPage 显示每步截断与运输瞬时重试次数');
+        assert.ok(pageText.includes('已跳过备用：synthetic-B(incompatible_fallback)'), 'MatrixPage 显示真实跳过备用与具名原因');
+        const prefInput = dom.window.document.querySelector('[data-pref-task="review.report"]');
+        assert.ok(prefInput, '报告任务偏好输入框存在');
+        await act(async () => {
+          const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set;
+          setter.call(prefInput, 'synthetic-C');
+          prefInput.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+        });
+        const saveReport = dom.window.document.querySelector('[data-matrix-pref-save="review.report"]');
+        await act(async () => { saveReport.click(); await tick(30); });
+        assert.ok(prefPosts.some(body => body.task === 'review.report' && body.model === 'synthetic-C'), '任务偏好设置项保存调用 ai/preferences（任务键+模型 ID）');
+      } finally {
+        try { root.unmount(); } catch { /* 卸载幂等 */ }
+        dom.window.close();
+        if (priorActEnv === undefined) delete globalThis.IS_REACT_ACT_ENVIRONMENT; else globalThis.IS_REACT_ACT_ENVIRONMENT = priorActEnv;
+        for (const [key, descriptor] of savedGlobals) {
+          if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+          else delete globalThis[key];
+        }
+      }
+      console.log('PASS P13-W153 SDK 重试矩阵/rawStopReason 透出、A,B,B,C 4attempt+1completed、任务级偏好/显式覆盖/重启沿用/移除模型、上传三态/失败行/预览与原件下载、真实宿主重挂与客户端显示');
+    } finally {
+      await rig.close();
+      rigRef = null;
+    }
+  } finally {
+    globalThis.fetch = nativeFetch;
+    for (const key of ['JUSCITE_MODEL', 'JUSCITE_MODEL_PRO', 'JUSCITE_MODEL_FLASH', 'JUSCITE_MODEL_PROVIDERS', 'JUSCITE_MODEL_PROFILE_MODELS']) {
+      if (savedEnv.get(key) === undefined) delete process.env[key];
+      else process.env[key] = savedEnv.get(key);
+    }
+  }
+});
