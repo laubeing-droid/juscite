@@ -529,6 +529,23 @@ function CalendarModal({ title, close, children }) {
     }
   } }, h("section", { ref: panel, role: "dialog", "aria-modal": true, "aria-label": title, className: "juscite-calendar-modal" + (full ? " fullscreen" : "") }, h("header", { className: "juscite-schedule-heading" }, h("h2", null, title), h("div", { className: "juscite-schedule-actions" }, button(full ? "\u9000\u51FA\u5168\u5C4F" : "\u5168\u5C4F\u7F16\u8F91", () => setFull(!full)), button("\u5173\u95ED", close))), children));
 }
+function RescheduleModal({ initial, save, close, busy, error }) {
+  const [value, setValue] = useState(initial);
+  const set = (key, next) => setValue((previous) => ({ ...previous, [key]: next }));
+  return h(CalendarModal, { title: "\u4EBA\u5DE5\u6539\u671F \xB7 " + ((value.hearing.caseTitle || "\u672A\u5173\u8054\u6848\u4EF6") + " \xB7 " + (value.hearing.type || "\u5EAD\u671F")), close: () => {
+    if (!busy) close();
+  } }, h(
+    "form",
+    { onSubmit: (event) => {
+      event.preventDefault();
+      save(value);
+    } },
+    h("p", { className: "muted" }, "\u4EBA\u5DE5\u65E5\u671F\u4EC5\u5728\u672C\u673A\u751F\u6548\uFF1A\u62BD\u53D6\u5237\u65B0\u540E\u4E0D\u88AB\u8986\u76D6\uFF0C\u53EF\u968F\u65F6\u6062\u590D\u62BD\u53D6\u6E90\u503C\u3002\u4EE5\u6CD5\u9662\u901A\u77E5\u4E3A\u51C6\u3002"),
+    h("div", { className: "juscite-schedule-grid" }, h(Field, { label: "\u4EBA\u5DE5\u65E5\u671F", type: "date", required: true, value: value.date, onChange: (event) => set("date", event.target.value) }), h(Field, { label: "\u65F6\u95F4\uFF08\u5317\u4EAC\u65F6\u95F4\uFF0C\u53EF\u6CBF\u7528\u539F\u65F6\u523B\uFF09", type: "time", required: true, value: value.time, onChange: (event) => set("time", event.target.value) })),
+    error && h("p", { role: "alert", className: "error" }, error),
+    h("div", { className: "juscite-schedule-actions" }, h("button", { type: "submit", className: "juscite-schedule-button primary", disabled: busy }, busy ? "\u4FDD\u5B58\u4E2D\u2026" : "\u786E\u8BA4\u4EBA\u5DE5\u6539\u671F"), button("\u53D6\u6D88", close, { disabled: busy }))
+  ));
+}
 function HearingEditor({ initial, cases, save, close, busy, error }) {
   const [value, setValue] = useState(initial), [query, setQuery] = useState("");
   const set = (key, next) => setValue((previous) => ({ ...previous, [key]: next, ...previous.externalId && key !== "courtNoticeConfirmed" ? { courtNoticeConfirmed: false } : {} }));
@@ -627,6 +644,15 @@ function HearingCalendarPage({ navigationTarget, onNavigateApplication } = {}) {
   const [now, setNow] = useState(Date.now()), today = dateOf(new Date(now)), [month, setMonth] = useState(today.slice(0, 7)), [selected, setSelected] = useState(today), [view, setView] = useState("month");
   const [data, setData] = useState(null), [listing, setListing] = useState(null), [status, setStatus] = useState("all"), [query, setQuery] = useState(""), [sort, setSort] = useState("start"), [direction, setDirection] = useState("asc"), [page, setPage] = useState(1);
   const [form, setForm] = useState(null), [detail, setDetail] = useState(null), [connections, setConnections] = useState(false), [cases, setCases] = useState([]), [error, setError] = useState(""), [notice, setNotice] = useState(""), [busy, setBusy] = useState(false), [loading, setLoading] = useState(true);
+  const [overrides, setOverrides] = useState({}), [reschedule, setReschedule] = useState(null);
+  const loadOverrides = async () => {
+    try {
+      const value = await request("/hearings/overrides");
+      setOverrides(Object.fromEntries((value.items || []).map((row) => [row.id, row])));
+    } catch {
+      setOverrides({});
+    }
+  };
   const calendarSerial = useRef(0), listSerial = useRef(0), file = useRef(null), first = month + "-01", from = shiftDay(first, -(/* @__PURE__ */ new Date(first + "T12:00:00Z")).getUTCDay()), last = shiftDay(from, 41), to = last > shiftDay(selected, 6) ? last : shiftDay(selected, 6);
   async function loadCalendar() {
     const seq = ++calendarSerial.current;
@@ -670,6 +696,7 @@ function HearingCalendarPage({ navigationTarget, onNavigateApplication } = {}) {
   }, [month, selected]);
   useEffect(() => {
     void loadList();
+    void loadOverrides();
     return () => {
       listSerial.current++;
     };
@@ -678,6 +705,7 @@ function HearingCalendarPage({ navigationTarget, onNavigateApplication } = {}) {
     const refresh = () => {
       void loadCalendar();
       void loadList();
+      void loadOverrides();
     };
     window.addEventListener("juscite-business-facts-changed", refresh);
     const timer = setInterval(() => {
@@ -788,9 +816,43 @@ function HearingCalendarPage({ navigationTarget, onNavigateApplication } = {}) {
     choose(next);
     requestAnimationFrame(() => document.querySelector('[data-calendar-date="' + next + '"]')?.focus());
   };
+  const overrideRun = (work, message) => run(async () => {
+    await work();
+    await loadOverrides();
+    factsChanged();
+  }, message);
+  const overrideKeys = (id) => overrides[id] || null;
+  const overrideActions = (hearing) => {
+    const current = overrideKeys(hearing.id);
+    return [
+      button("\u6539\u671F\u2026", () => {
+        if (!current) {
+          setError("\u6765\u6E90\u952E\u672A\u5C31\u7EEA\uFF0C\u8BF7\u5237\u65B0\u540E\u518D\u6539\u671F");
+          return;
+        }
+        setReschedule({ hearing, date: current.manualDate && !current.manualDate.includes("T") ? current.manualDate : hearing.date, time: current.manualDate && current.manualDate.includes("T") ? current.manualDate.slice(11, 16) : hearing.time });
+      }, { disabled: busy || !current }),
+      !current?.manualDeleted && button("\u6807\u8BB0\u5220\u9664", () => {
+        if (!current) {
+          setError("\u6765\u6E90\u952E\u672A\u5C31\u7EEA\uFF0C\u8BF7\u5237\u65B0\u540E\u518D\u64CD\u4F5C");
+          return;
+        }
+        void overrideRun(() => request("/hearings/override", { id: hearing.id, manualDeleted: true, expectedSourceKey: current.sourceKey }), "\u5DF2\u6807\u8BB0\u5220\u9664\uFF1B\u62BD\u53D6\u5237\u65B0\u540E\u4E0D\u4F1A\u88AB\u8986\u76D6\uFF0C\u6062\u590D\u6E90\u503C\u53EF\u56DE\u9000\u3002");
+      }, { disabled: busy || !current }),
+      current && (current.manualDate || current.manualDeleted) && button("\u6062\u590D\u6E90\u503C", () => {
+        void overrideRun(() => request("/hearings/clear-override", { id: hearing.id }), "\u5DF2\u6062\u590D\u62BD\u53D6\u6E90\u503C\uFF1B\u4EBA\u5DE5\u6807\u8BB0\u5DF2\u6E05\u9664\u3002");
+      }, { disabled: busy })
+    ];
+  };
+  const saveReschedule = (value) => {
+    void overrideRun(async () => {
+      await request("/hearings/override", { id: value.hearing.id, manualDate: value.date + "T" + value.time, expectedSourceKey: overrideKeys(value.hearing.id)?.sourceKey });
+      setReschedule(null);
+    }, "\u5DF2\u6309\u4EBA\u5DE5\u65E5\u671F\u8986\u76D6\uFF1B\u62BD\u53D6\u5237\u65B0\u540E\u4E0D\u4F1A\u88AB\u8986\u76D6\uFF0C\u6062\u590D\u6E90\u503C\u53EF\u56DE\u9000\u3002");
+  };
   const actions = (hearing) => h("div", { className: "juscite-schedule-actions" }, button("\u8BE6\u60C5", () => {
     void show(hearing.id);
-  }), button("\u7F16\u8F91", () => open(hearing), { disabled: busy }), ...transitions[hearing.status].map((next) => button(hearingStates[next], () => changeState(hearing, next), { key: next, disabled: busy })), hearing.caseId && button("\u5173\u8054\u6848\u4EF6", () => navigate("juscite-cases-workbench", { caseId: hearing.caseId })));
+  }), button("\u7F16\u8F91", () => open(hearing), { disabled: busy }), ...transitions[hearing.status].map((next) => button(hearingStates[next], () => changeState(hearing, next), { key: next, disabled: busy })), ...overrideActions(hearing), hearing.caseId && button("\u5173\u8054\u6848\u4EF6", () => navigate("juscite-cases-workbench", { caseId: hearing.caseId })));
   const other = [...data?.tasks || [], ...data?.deadlines || [], ...data?.external || [], ...data?.events || []], items = (date) => [...(data?.hearings || []).filter((row) => row.date === date), ...other.filter((row) => row.date === date)];
   const itemView = (item, key) => h(
     "article",
@@ -869,7 +931,7 @@ function HearingCalendarPage({ navigationTarget, onNavigateApplication } = {}) {
         setListing(null);
       }
     }, { key, role: "tab", "aria-selected": status === key }))),
-    h("div", { className: "juscite-schedule-table-wrap" }, !listing ? h("p", { role: "status", className: "juscite-schedule-empty" }, error ? "\u6392\u671F\u6682\u4E0D\u53EF\u8BFB\u53D6\uFF0C\u8BF7\u5237\u65B0\u91CD\u8BD5\u3002" : "\u6B63\u5728\u8BFB\u53D6\u6392\u671F\u2026") : !listing.hearings.length ? h("p", { className: "juscite-schedule-empty" }, "\u6682\u65E0\u5F00\u5EAD\u8BB0\u5F55\u2014\u2014\u70B9\u51FB\u53F3\u4E0A\u89D2\u300C\u65B0\u589E\u5F00\u5EAD\u300D\u5F55\u5165\u4F20\u7968\u4FE1\u606F") : h("table", null, h("thead", null, h("tr", null, [["start", "\u5F00\u5EAD\u65F6\u95F4"], ["type", "\u7C7B\u578B"], ["case", "\u6848\u4EF6"], ["court", "\u627F\u529E\u6CD5\u9662"], ["courtroom", "\u6CD5\u5EAD"], ["chiefJudge", "\u5BA1\u5224\u957F"], ["status", "\u72B6\u6001"], ["countdown", "\u5012\u8BA1\u65F6"], ["actions", "\u64CD\u4F5C"]].map(([key, label]) => h("th", { key }, sortButton(key, label))))), h("tbody", null, listing.hearings.map((row) => h("tr", { key: row.id, "data-hearing-id": row.id }, h("td", { "data-label": "\u5F00\u5EAD\u65F6\u95F4" }, row.date, h("small", null, row.time)), h("td", { "data-label": "\u7C7B\u578B" }, row.type), h("td", { "data-label": "\u6848\u4EF6" }, row.caseTitle || "\u672A\u5173\u8054\u6848\u4EF6", h("small", null, row.caseNo)), h("td", { "data-label": "\u627F\u529E\u6CD5\u9662" }, row.court || "\u672A\u767B\u8BB0"), h("td", { "data-label": "\u6CD5\u5EAD" }, row.courtroom || "\u672A\u767B\u8BB0"), h("td", { "data-label": "\u5BA1\u5224\u957F" }, row.chiefJudge || "\u672A\u767B\u8BB0"), h("td", { "data-label": "\u72B6\u6001" }, hearingStates[row.status]), h("td", { "data-label": "\u5012\u8BA1\u65F6" }, countdown(row)), h("td", { "data-label": "\u64CD\u4F5C" }, actions(row))))))),
+    h("div", { className: "juscite-schedule-table-wrap" }, !listing ? h("p", { role: "status", className: "juscite-schedule-empty" }, error ? "\u6392\u671F\u6682\u4E0D\u53EF\u8BFB\u53D6\uFF0C\u8BF7\u5237\u65B0\u91CD\u8BD5\u3002" : "\u6B63\u5728\u8BFB\u53D6\u6392\u671F\u2026") : !listing.hearings.length ? h("p", { className: "juscite-schedule-empty" }, "\u6682\u65E0\u5F00\u5EAD\u8BB0\u5F55\u2014\u2014\u70B9\u51FB\u53F3\u4E0A\u89D2\u300C\u65B0\u589E\u5F00\u5EAD\u300D\u5F55\u5165\u4F20\u7968\u4FE1\u606F") : h("table", null, h("thead", null, h("tr", null, [["start", "\u5F00\u5EAD\u65F6\u95F4"], ["type", "\u7C7B\u578B"], ["case", "\u6848\u4EF6"], ["court", "\u627F\u529E\u6CD5\u9662"], ["courtroom", "\u6CD5\u5EAD"], ["chiefJudge", "\u5BA1\u5224\u957F"], ["status", "\u72B6\u6001"], ["countdown", "\u5012\u8BA1\u65F6"], ["actions", "\u64CD\u4F5C"]].map(([key, label]) => h("th", { key }, sortButton(key, label))))), h("tbody", null, listing.hearings.map((row) => h("tr", { key: row.id, "data-hearing-id": row.id }, h("td", { "data-label": "\u5F00\u5EAD\u65F6\u95F4" }, row.date, h("small", null, row.time)), h("td", { "data-label": "\u7C7B\u578B" }, row.type), h("td", { "data-label": "\u6848\u4EF6" }, row.caseTitle || "\u672A\u5173\u8054\u6848\u4EF6", h("small", null, row.caseNo)), h("td", { "data-label": "\u627F\u529E\u6CD5\u9662" }, row.court || "\u672A\u767B\u8BB0"), h("td", { "data-label": "\u6CD5\u5EAD" }, row.courtroom || "\u672A\u767B\u8BB0"), h("td", { "data-label": "\u5BA1\u5224\u957F" }, row.chiefJudge || "\u672A\u767B\u8BB0"), h("td", { "data-label": "\u72B6\u6001" }, hearingStates[row.status], overrides[row.id]?.manualDeleted ? h("small", null, "\u4EBA\u5DE5\u5220\u9664") : overrides[row.id]?.manualDate ? h("small", null, "\u4EBA\u5DE5 " + overrides[row.id].manualDate.replace("T", " ")) : null), h("td", { "data-label": "\u5012\u8BA1\u65F6" }, countdown(row)), h("td", { "data-label": "\u64CD\u4F5C" }, actions(row))))))),
     h("footer", { className: "juscite-schedule-footer" }, h("span", null, listing ? `\u5171 ${listing.total} \u573A \xB7 \u7B2C ${page} / ${pages} \u9875` : "\u6392\u671F\u603B\u6570\u6682\u4E0D\u53EF\u8BFB\u53D6"), h("div", { className: "juscite-schedule-actions" }, button("\u4E0A\u4E00\u9875", () => {
       setPage(page - 1);
       setListing(null);
@@ -901,7 +963,8 @@ function HearingCalendarPage({ navigationTarget, onNavigateApplication } = {}) {
     detail && h("article", { "aria-label": "\u5EAD\u671F\u8BE6\u60C5", className: "juscite-schedule-detail" }, h("header", { className: "juscite-schedule-heading" }, h("h2", null, detail.hearing?.title || detail.legacyEvent.title), button("\u6536\u8D77\u8BE6\u60C5", () => setDetail(null))), detail.hearing ? h(import_react.default.Fragment, null, h("p", null, `${detail.hearing.date} ${detail.hearing.time}\uFF08\u5317\u4EAC\u65F6\u95F4\uFF09 \xB7 ${hearingStates[detail.hearing.status]} \xB7 ${countdown(detail.hearing)}`), h("p", null, `${detail.hearing.court} ${detail.hearing.courtroom} \xB7 \u5BA1\u5224\u957F ${detail.hearing.chiefJudge || "\u672A\u767B\u8BB0"} \xB7 \u627F\u529E\u6CD5\u5B98 ${detail.hearing.judge || "\u672A\u767B\u8BB0"} \xB7 \u4E66\u8BB0\u5458 ${detail.hearing.clerk || "\u672A\u767B\u8BB0"}`), h("p", null, detail.hearing.notes), actions(detail.hearing), h("details", null, h("summary", null, "\u4FEE\u6539\u4E0E\u72B6\u6001\u5386\u53F2\uFF08" + detail.history.length + "\uFF09"), detail.history.map((entry, index) => h("p", { key: index }, new Date(entry.at).toLocaleString() + " \xB7 " + entry.kind + " \xB7 " + (entry.before?.date || "\u672A\u767B\u8BB0") + " \u2192 " + entry.after.date + " " + hearingStates[entry.after.status])))) : h("p", null, detail.note + " \u539F\u65E5\u7A0B\u65F6\u95F4\uFF1A" + detail.legacyEvent.start)),
     bottom,
     form && h(HearingEditor, { initial: form, cases, busy, error, save, close: () => setForm(null) }),
-    connections && h(CalendarConnections, { close: () => setConnections(false) })
+    connections && h(CalendarConnections, { close: () => setConnections(false) }),
+    reschedule && h(RescheduleModal, { initial: reschedule, busy, error, save: saveReschedule, close: () => setReschedule(null) })
   );
 }
 var jobKinds = [["manual", "\u624B\u52A8\u8FD0\u884C"], ["at", "\u4E00\u6B21\u6027"], ["interval", "\u56FA\u5B9A\u95F4\u9694"], ["daily", "\u6BCF\u5929"], ["cron", "Cron \u8868\u8FBE\u5F0F"]];
@@ -1380,6 +1443,9 @@ function CaseScheduleTab({ caseId, setCaseId, cases, nameOfCase, onNavigateAppli
     "div",
     { className: "juscite-schedule-actions" },
     row.meta.state === "proposed" ? button("\u786E\u8BA4\u751F\u6548", () => confirm(row), { disabled: busy }) : row.done ? button("\u64A4\u9500\u5B8C\u6210", () => undo(row), { disabled: busy }) : button("\u5B8C\u6210", () => done(row), { disabled: busy }),
+    // P13-W175（K0465）：候选驳回——不进正式列表；走现有删除面（候选记录本身
+    // 移除，来源材料与原文不回收）。
+    row.meta.state === "proposed" && button("\u9A73\u56DE", () => run(() => request("/reminders/delete", { id: row.id }), "\u5DF2\u9A73\u56DE\u8BE5\u5019\u9009\uFF1B\u4E0D\u8FDB\u6B63\u5F0F\u5217\u8868\uFF0C\u6765\u6E90\u6750\u6599\u4FDD\u7559\u4E0D\u53D8\u3002"), { disabled: busy }),
     button("\u8BE6\u60C5 / \u7F16\u8F91", () => {
       void detailRow(row);
     }, { disabled: busy }),

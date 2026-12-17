@@ -14721,3 +14721,170 @@ section('P13-W150', '协议起草持久队列与文档 AI 断点恢复（draftin
     assert.equal((docBFinal.content.match(/P13-W150 逐节来源/g) || []).length, 6, '续作落库六节来源注释');
   } finally { await rigB.close(); }
 })
+section('P13-W175', '期限日程补强：派生庭期人工覆盖、案件办案日程入口与托盘常驻', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { readFileSync, writeFileSync } = await import('node:fs');
+  const { join, resolve, dirname } = await import('node:path');
+  const { fileURLToPath, pathToFileURL } = await import('node:url');
+  const { DatabaseSync } = await import('node:sqlite');
+  const { createRequire } = await import('node:module');
+
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const rig = await absorbRig({ plugins: ['cases', 'schedule-links'] });
+  let db;
+  try {
+    const linksDomain = 'schedule-links';
+    db = new DatabaseSync(join(rig.root, 'runtime', 'modules', 'juscite.schedule.board.db'));
+    // -- 预置：挂载期迁移已把 override 三列补齐（存量行回 NULL/0）--
+    const columns = new Set(db.prepare('PRAGMA table_info(schedule_event)').all().map(r => String(r.name)));
+    assert.ok(columns.has('source_key') && columns.has('manual_date') && columns.has('manual_deleted'), 'override 三列（source_key/manual_date/manual_deleted）挂载期迁移在位');
+
+    // ===== 同日两庭期各自独立；人工改期与标记删除（K0377）=====
+    const savedA = await rig.api('/hearings/save', { type: '开庭', date: '2026-03-10', time: '09:00', court: '合成市第一人民法院', notes: '合成庭期A' }, linksDomain);
+    const savedB = await rig.api('/hearings/save', { type: '开庭', date: '2026-03-10', time: '15:00', court: '合成市第二人民法院', notes: '合成庭期B' }, linksDomain);
+    assert.ok(savedA.ok && savedB.ok, '同日两庭期登记成功');
+    const hearingA = savedA.hearing, hearingB = savedB.hearing;
+    assert.notEqual(hearingA.id, hearingB.id, '同日两庭期各自独立（不同 id 不误合）');
+    const { setHearingOverride, clearHearingOverride, hearingRowSourceKey, createCalendarService } = await import('../plugins/dsh-engine/schedule-links/calendar.js');
+    const rowOf = id => db.prepare("SELECT id,revision,hearing_json,source_key,manual_date,manual_deleted FROM schedule_event WHERE kind='hearing' AND id=?").get(id);
+    const keyA = hearingRowSourceKey(rowOf(hearingA.id));
+    assert.equal(keyA, 'hearing:' + hearingA.id + ':' + hearingA.revision, '来源键=自身版本键（A1169 稳定键命名口径）');
+    const applied = setHearingOverride(db, hearingA.id, { manualDate: '2026-03-12T14:30' }, keyA);
+    assert.equal(applied.ok, true, '人工改期（manual_date）写入');
+    const appliedB = setHearingOverride(db, hearingB.id, { manualDeleted: true }, hearingRowSourceKey(rowOf(hearingB.id)));
+    assert.equal(appliedB.manualDeleted, true, '标记删除（manual_deleted）写入');
+
+    // -- 场景冲突：CAS 覆盖冲突具名 hearing_override_conflict，零写入 --
+    let conflictCode = '';
+    const beforeConflict = JSON.stringify(rowOf(hearingA.id));
+    try { setHearingOverride(db, hearingA.id, { manualDate: '2026-04-01T10:00' }, keyA); } catch (error) { conflictCode = error.code || ''; }
+    assert.equal(conflictCode, 'hearing_override_conflict', '来源键变更后旧请求具名 hearing_override_conflict');
+    assert.equal(JSON.stringify(rowOf(hearingA.id)), beforeConflict, 'CAS 冲突零写入');
+    const conflictHttp = await rig.request('/hearings/override', { id: hearingA.id, manualDate: '2026-04-01T10:00', expectedSourceKey: keyA }, linksDomain);
+    assert.equal(conflictHttp.status, 409, 'HTTP override 冲突 409');
+
+    // -- 场景刷新：抽取同步链重写（同 hearings.save 的 UPDATE 列集）后人工值保留 --
+    const rewrite = id => db.prepare("UPDATE schedule_event SET title=?,start=?,case_id=?,status=?,hearing_json=?,revision=revision+1,updated_at=? WHERE kind='hearing' AND id=?")
+      .run('重抽回写 · 开庭', '2026-03-10T09:00:00+08:00', null, 'planned', JSON.stringify({ type: '开庭', court: '重抽法院', notes: '抽取刷新回写' }), Date.now(), id);
+    rewrite(hearingA.id); rewrite(hearingB.id);
+    const keptA = rowOf(hearingA.id), keptB = rowOf(hearingB.id);
+    assert.equal(keptA.manual_date, '2026-03-12T14:30', '刷新后人工日期保留（不被重抽覆盖）');
+    assert.equal(keptA.manual_deleted, 0, 'A 删除标记列不受刷新影响');
+    assert.equal(keptB.manual_deleted, 1, '刷新后删除标记保留（不被重抽覆盖）');
+    assert.equal(keptB.manual_date, null, 'B 人工日期列不受刷新影响');
+
+    // -- ICS 导出映射：manual_date 替换抽取日期；manual_deleted 跳过该条 --
+    const requireFromRuntime = createRequire(join(repo, 'runtime', 'package.json'));
+    const ICAL = (await import(pathToFileURL(requireFromRuntime.resolve('ical.js')).href)).default;
+    const syntheticHearings = { get: id => {
+      const row = db.prepare("SELECT * FROM schedule_event WHERE kind='hearing' AND id=?").get(id);
+      if (!row) return undefined;
+      const fields = JSON.parse(row.hearing_json || '{}');
+      return { id: row.id, uid: row.ical_uid, revision: row.revision, start: row.start, updatedAt: row.updated_at, status: row.status, title: row.title, notes: fields.notes || '', court: fields.court || '', courtroom: fields.courtroom || '', type: fields.type || '开庭' };
+    } };
+    const calendar = createCalendarService({ db, hearings: syntheticHearings, ICAL });
+    const ics = calendar.exportIcs();
+    assert.ok(ics.includes('20260312T063000'), '人工改期进 ICS 导出（14:30+08:00 → 06:30Z 浮动串）');
+    assert.ok(!ics.includes(String(hearingB.uid)), '标记删除庭期从 ICS 导出跳过');
+
+    // -- HTTP 映射面与恢复源值（回抽取日期且标记清除）--
+    const map = await rig.api('/hearings/overrides', undefined, linksDomain);
+    const entryB = map.items.find(row => row.id === hearingB.id);
+    assert.equal(entryB.manualDeleted, true, '/hearings/overrides 回显覆盖与当前来源键');
+    assert.ok(String(entryB.sourceKey).startsWith('hearing:'), '映射面来源键可作 expectedSourceKey');
+    const restored = await rig.api('/hearings/clear-override', { id: hearingB.id }, linksDomain);
+    assert.equal(restored.restored, true, '恢复源值（clear-override 路由）');
+    const clearedB = rowOf(hearingB.id);
+    assert.equal(clearedB.manual_deleted, 0 && clearedB.manual_date, null, '恢复源值后标记清除（NULL/0）');
+    const icsAfter = calendar.exportIcs();
+    assert.ok(icsAfter.includes(String(hearingB.uid)) && icsAfter.includes('20260310T010000'), '恢复源值后 ICS 回当前抽取日期（重抽回写 09:00+08:00 → 01:00Z），不再跳过');
+    assert.ok(await rig.api('/hearings/overrides', undefined, linksDomain).then(m => m.items.find(row => row.id === hearingB.id).manualDeleted === false), '映射面回显已恢复');
+
+    // ===== K0465：案件管理 meta／proposed 筛选与 confirm／日期失效／规则版本 =====
+    const caseId = 'case-w175-synthetic';
+    const empty = await rig.api('/case-schedule/meta?caseId=' + encodeURIComponent(caseId), undefined, linksDomain);
+    assert.equal(empty.exists, false, 'meta 未建时空面（不编造默认管理字段）');
+    const savedMeta = await rig.api('/case-schedule/meta', { caseId, origin: 'manual', meta: { contacts: '张三（合成）', handler: '李律师', dates: [{ label: '举证期限', date: '2026-03-01' }], ruleVersion: 'holidays-2026-synthetic' } }, linksDomain);
+    assert.equal(savedMeta.ok && savedMeta.revision, 1, 'meta 保存 revision=1（联系人/承办/日期透传）');
+    const reread = await rig.api('/case-schedule/meta?caseId=' + encodeURIComponent(caseId), undefined, linksDomain);
+    assert.equal(reread.ruleVersion, 'holidays-2026-synthetic', '法律日规则版本随行存可回查');
+    const metaConflict = await rig.request('/case-schedule/meta', { caseId, meta: {}, expectedRevision: 0 }, linksDomain);
+    assert.equal(metaConflict.status, 409, 'meta CAS 过期保存具名 409');
+
+    // -- 日期改动失效对应未送提醒（queued 删），历史已送达（sent）不变 --
+    const evId = 'evt_w175_date';
+    db.prepare("INSERT INTO schedule_event(id,title,start,remind_lead_minutes,created_at,updated_at,kind,case_id,status,due_date) VALUES(?,?,?,0,?,?,'event',?,'queued','2026-03-01')")
+      .run(evId, '合成举证日程', '2026-03-01T09:00:00+08:00', Date.now(), Date.now(), caseId);
+    db.prepare("INSERT INTO reminder_delivery(event_id,window_key,channel,status,queued_at) VALUES(?,'w1','system','queued',?)").run(evId, Date.now());
+    db.prepare("INSERT INTO reminder_delivery(event_id,window_key,channel,status,queued_at,sent_at) VALUES(?,'w2','system','sent',?,?)").run(evId, Date.now(), Date.now());
+    const expiredSave = await rig.api('/case-schedule/meta', { caseId, expectedRevision: 1, meta: { contacts: '张三（合成）', handler: '李律师', dates: [], ruleVersion: 'holidays-2026-synthetic' } }, linksDomain);
+    assert.equal(expiredSave.ok, true, 'meta 日期改动保存生效');
+    assert.deepEqual(expiredSave.changedDates, ['2026-03-01'], '被移除旧日期具名回显');
+    assert.equal(db.prepare("SELECT COUNT(*) n FROM reminder_delivery WHERE event_id=? AND status='queued'").get(evId).n, 0, '对应未送提醒失效（queued 清除）');
+    assert.equal(db.prepare("SELECT COUNT(*) n FROM reminder_delivery WHERE event_id=? AND status='sent'").get(evId).n, 1, '历史已送达记录不变（sent 保留）');
+
+    // -- proposed 经 confirm 才入正式列表；驳回候选不进列表 --
+    const proposed = await rig.api('/case-schedule/propose', { caseId, title: '合成材料提取候选', due_at: '2026-03-05 10:00', source_ref: '合成材料 rev1 第3段', kind: 'deadline' }, linksDomain);
+    assert.equal(proposed.reminder.meta.state, 'proposed', 'propose 落候选（proposed）');
+    assert.equal((await rig.api('/reminders?caseId=' + caseId, undefined, linksDomain)).count, 0, '候选不进正式列表');
+    assert.equal((await rig.api('/reminders?caseId=' + caseId + '&includeProposed=1', undefined, linksDomain)).count, 1, '待确认面可筛 proposed');
+    const confirmed = await rig.api('/case-schedule/confirm', { id: proposed.reminder.id, expectedRevision: proposed.reminder.revision }, linksDomain);
+    assert.equal(confirmed.reminder.meta.state, 'confirmed', 'confirm 短事务后生效');
+    assert.equal((await rig.api('/reminders?caseId=' + caseId, undefined, linksDomain)).count, 1, '经 confirm 才入正式列表');
+    const second = await rig.api('/case-schedule/propose', { caseId, title: '合成候选二', source_ref: '合成材料 rev2 第1段' }, linksDomain);
+    assert.equal((await rig.api('/reminders/delete', { id: second.reminder.id }, linksDomain)).ok, true, '驳回候选移除');
+    assert.equal((await rig.api('/reminders?caseId=' + caseId + '&includeProposed=1', undefined, linksDomain)).reminders.filter(row => row.meta.state === 'proposed').length, 0, '驳回后不剩候选（已确认条目保留）');
+
+    // -- 场景重启：真实宿主卸载→重新启用，路由重注册且人工覆盖数据保留 --
+    await rig.reopen();
+    const mapAfter = await rig.api('/hearings/overrides', undefined, linksDomain);
+    assert.equal(mapAfter.items.find(row => row.id === hearingA.id)?.manualDate, '2026-03-12T14:30', '重启（卸载/再启用）后人工覆盖保留、路由重新注册');
+    const restoreAgain = await rig.api('/hearings/clear-override', { id: hearingA.id }, linksDomain);
+    assert.equal(restoreAgain.restored, true, '重启后 override 面仍可操作（恢复源值幂等）');
+
+    // -- 壳托盘：假 Tray 桩跑真实状态机（set/clear 生命周期；计数 3 与计数 0）--
+    const traySrc = readFileSync(join(repo, 'shell-source', 'src', 'main', 'tray-status.ts'), 'utf8');
+    assert.ok(traySrc.includes('export function setTrayStatus') && traySrc.includes('export function clearTrayStatus'), '施工单点名 setTrayStatus/clearTrayStatus 导出在位');
+    const stubPath = join(rig.root, 'tray-status.stub.ts');
+    writeFileSync(stubPath, traySrc.replace(/^import \{[^}]*\} from 'electron';$/m, "const nativeImage: { createEmpty(): unknown } = { createEmpty: () => null };"));
+    const trayModule = await import(pathToFileURL(stubPath).href);
+    const calls = [];
+    const fakeTray = { setImage(icon) { calls.push(['image', icon === null || icon === undefined ? 'empty' : 'base']); }, setToolTip(text) { calls.push(['tooltip', text]); }, isDestroyed() { return false; } };
+    trayModule.bindTrayInstance(fakeTray, { mark: 'base' });
+    trayModule.setTrayStatus({ unreadCount: 3, enabled: true });
+    assert.ok(String(calls.filter(row => row[0] === 'tooltip').at(-1)[1]).startsWith('3 '), '托盘显示未读计数 3');
+    await new Promise(r => setTimeout(r, 600));
+    assert.ok(calls.filter(row => row[0] === 'image').length > 0, '有未读时图标状态切换（闪烁）');
+    trayModule.setTrayStatus({ unreadCount: 0, enabled: true });
+    assert.equal(calls.filter(row => row[0] === 'tooltip').at(-1)[1], 'Juscite', '计数 0 换回常驻（灰态 tooltip 回应用名）');
+    const beforeClear = calls.length;
+    trayModule.clearTrayStatus();
+    await new Promise(r => setTimeout(r, 650));
+    assert.equal(calls.length, beforeClear, '退出清 timer（clear 后闪烁不再继续）');
+    trayModule.clearTrayStatus();
+    trayModule.setTrayStatus({ unreadCount: 0, enabled: false });
+    assert.ok(true, 'clearTrayStatus 幂等不悬挂');
+
+    // -- 入口与壳接线源码面（UI 经构建后候选探针；此处断言源与产物含新面）--
+    const indexTs = readFileSync(join(repo, 'shell-source', 'src', 'main', 'index.ts'), 'utf8');
+    assert.ok(indexTs.includes('clearTrayStatus();') && indexTs.includes('tray?.destroy()'), '退出钩子清 tray 与 timer（不悬挂）');
+    assert.ok(indexTs.includes('function ensureTray') && indexTs.includes("tray.on('click'"), '托盘按需注册可重启重建（ensureTray 幂等+左键恢复主窗）');
+    const ipcTs = readFileSync(join(repo, 'shell-source', 'src', 'main', 'ipc.ts'), 'utf8');
+    assert.ok(ipcTs.includes("ipcMain.on('schedule:tray-status'"), '窄状态通道在位（只收数字与开关，不开放原生操作）');
+    const preloadTs = readFileSync(join(repo, 'shell-source', 'src', 'preload', 'index.ts'), 'utf8');
+    assert.ok(preloadTs.includes('setReminderTrayStatus'), 'preload 仅计数/开关透传');
+    const casesSrc = readFileSync(join(repo, 'plugins', 'dsh-engine', 'cases', 'client', 'cases-client-source.js'), 'utf8');
+    assert.ok(casesSrc.includes("'butler-deadlines', { caseId: selected.case.id, view: 'case-schedule' }"), '案件页『办案日程』入口跳期限页 view=case-schedule 且带本案 caseId');
+    assert.ok(readFileSync(join(repo, 'plugins', 'dsh-engine', 'cases', 'client', 'cases-client.js'), 'utf8').includes('case-schedule-deadlines-entry'), '入口已构建进产物');
+    const schedSrc = readFileSync(join(repo, 'plugins', 'dsh-engine', 'schedule-links', 'client', 'schedule-client-source.js'), 'utf8');
+    assert.ok(schedSrc.includes("target?.view === 'case-schedule'") && schedSrc.includes("setTab('case-schedule')"), '期限页接 view=case-schedule 定位办案日程子面');
+    assert.ok(schedSrc.includes("'/hearings/override'") && schedSrc.includes("'/hearings/clear-override'") && schedSrc.includes("'/hearings/overrides'"), '庭期行改期/标记删除/恢复源值接 override 面');
+    assert.ok(schedSrc.includes("button('驳回'"), '办案日程 tab 候选行带驳回按钮');
+    const built = readFileSync(join(repo, 'plugins', 'dsh-engine', 'schedule-links', 'client', 'schedule-client.js'), 'utf8');
+    assert.ok(built.includes("\"/hearings/override\"") && built.includes("\"/reminders/confirm\"") && readFileSync(join(repo, 'plugins', 'dsh-engine', 'schedule-links', 'index.js'), 'utf8').includes('/case-schedule/confirm'), 'override/confirm 面已构建进产物且服务端 confirm 路由在位');
+  } finally {
+    try { if (db) db.close(); } catch {}
+    await rig.close();
+  }
+})

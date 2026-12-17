@@ -2055,6 +2055,13 @@
               if (onNavigateApplication?.('butler-deadlines', { caseId: selected.case.id, view: 'case-schedule' })) { setNotice('已打开本案办案日程（案卷目标 ' + selected.case.id + '）。'); return }
               setError('本案日程入口暂不可用，请刷新应用入口。')
             }, busy, { key: 'case-schedule-entry', 'data-case-action': 'case-schedule', 'aria-label': '同案动作 本案日程' }),
+            /* P13-W175（K0465）：『办案日程』直达入口——跳期限页并带
+               view=case-schedule&caseId=<本案id>（现跨页导航通道；P08-W02 的
+               『本案日程』日历优先入口保留不动，本按钮直达办案日程子面）。 */
+            button('办案日程', () => {
+              if (onNavigateApplication?.('butler-deadlines', { caseId: selected.case.id, view: 'case-schedule' })) { setNotice('已打开本案办案日程（案卷目标 ' + selected.case.id + '）。'); return }
+              setError('办案日程入口暂不可用，请刷新应用入口。')
+            }, busy, { key: 'case-schedule-deadlines-entry', 'data-case-action': 'case-schedule-deadlines', 'aria-label': '同案动作 办案日程' }),
             /* P15-W02（C011）：把当前会话绑定到本案——绑定后新线程召回本案背景；
                成功后给「打开记忆库」（进 memory-library 插件页）。 */
             h('span', { key: 'bind-memory-group', style: { display: 'inline-flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' } },

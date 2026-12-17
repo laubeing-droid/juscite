@@ -58,9 +58,9 @@ var init_improve_shared = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/orderedmap/dist/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/runtime/node_modules/orderedmap/dist/index.cjs
 var require_dist = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/orderedmap/dist/index.cjs"(exports, module2) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/runtime/node_modules/orderedmap/dist/index.cjs"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     function OrderedMap(content2) {
@@ -183,9 +183,9 @@ var require_dist = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-model/dist/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/runtime/node_modules/prosemirror-model/dist/index.cjs
 var require_dist2 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-model/dist/index.cjs"(exports) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/runtime/node_modules/prosemirror-model/dist/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     function _createForOfIteratorHelper(r, e) {
@@ -3161,9 +3161,9 @@ var require_dist2 = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-transform/dist/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/runtime/node_modules/prosemirror-transform/dist/index.cjs
 var require_dist3 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-transform/dist/index.cjs"(exports) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/runtime/node_modules/prosemirror-transform/dist/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     function _wrapNativeSuper(t2) {
@@ -5210,9 +5210,9 @@ var require_dist3 = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/transform/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/runtime/node_modules/@tiptap/pm/dist/transform/index.cjs
 var require_transform = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/transform/index.cjs"(exports) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/runtime/node_modules/@tiptap/pm/dist/transform/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -5229,9 +5229,9 @@ var require_transform = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-state/dist/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/runtime/node_modules/prosemirror-state/dist/index.cjs
 var require_dist4 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-state/dist/index.cjs"(exports) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/runtime/node_modules/prosemirror-state/dist/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     function _get() {
@@ -6208,9 +6208,9 @@ var require_dist4 = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-commands/dist/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/runtime/node_modules/prosemirror-commands/dist/index.cjs
 var require_dist5 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-commands/dist/index.cjs"(exports) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/runtime/node_modules/prosemirror-commands/dist/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     var prosemirrorTransform = require_dist3();
@@ -6833,9 +6833,9 @@ var require_dist5 = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/commands/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/runtime/node_modules/@tiptap/pm/dist/commands/index.cjs
 var require_commands = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/commands/index.cjs"(exports) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/runtime/node_modules/@tiptap/pm/dist/commands/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -6852,9 +6852,9 @@ var require_commands = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/state/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/runtime/node_modules/@tiptap/pm/dist/state/index.cjs
 var require_state = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/state/index.cjs"(exports) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/runtime/node_modules/@tiptap/pm/dist/state/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -6871,9 +6871,9 @@ var require_state = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/model/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/runtime/node_modules/@tiptap/pm/dist/model/index.cjs
 var require_model = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/model/index.cjs"(exports) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/runtime/node_modules/@tiptap/pm/dist/model/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -6890,9 +6890,9 @@ var require_model = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-schema-list/dist/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/runtime/node_modules/prosemirror-schema-list/dist/index.cjs
 var require_dist6 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-schema-list/dist/index.cjs"(exports) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/runtime/node_modules/prosemirror-schema-list/dist/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     var prosemirrorTransform = require_dist3();
@@ -7133,9 +7133,9 @@ var require_dist6 = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/schema-list/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/runtime/node_modules/@tiptap/pm/dist/schema-list/index.cjs
 var require_schema_list = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/schema-list/index.cjs"(exports) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/runtime/node_modules/@tiptap/pm/dist/schema-list/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -7152,9 +7152,9 @@ var require_schema_list = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-view/dist/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/runtime/node_modules/prosemirror-view/dist/index.cjs
 var require_dist7 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-view/dist/index.cjs"(exports) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/runtime/node_modules/prosemirror-view/dist/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     function _typeof(o) {
@@ -12806,9 +12806,9 @@ var require_dist7 = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/view/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/runtime/node_modules/@tiptap/pm/dist/view/index.cjs
 var require_view = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/view/index.cjs"(exports) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/runtime/node_modules/@tiptap/pm/dist/view/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -12825,9 +12825,9 @@ var require_view = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/w3c-keyname/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/runtime/node_modules/w3c-keyname/index.cjs
 var require_w3c_keyname = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/w3c-keyname/index.cjs"(exports) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/runtime/node_modules/w3c-keyname/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -12941,9 +12941,9 @@ var require_w3c_keyname = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-keymap/dist/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/runtime/node_modules/prosemirror-keymap/dist/index.cjs
 var require_dist8 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-keymap/dist/index.cjs"(exports) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/runtime/node_modules/prosemirror-keymap/dist/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     var w3cKeyname = require_w3c_keyname();
@@ -13014,9 +13014,9 @@ var require_dist8 = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/keymap/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/runtime/node_modules/@tiptap/pm/dist/keymap/index.cjs
 var require_keymap = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/keymap/index.cjs"(exports) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/runtime/node_modules/@tiptap/pm/dist/keymap/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -13033,9 +13033,9 @@ var require_keymap = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/core/dist/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/runtime/node_modules/@tiptap/core/dist/index.cjs
 var require_dist9 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/core/dist/index.cjs"(exports, module2) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/runtime/node_modules/@tiptap/core/dist/index.cjs"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     var __defProp2 = Object.defineProperty;
@@ -20102,9 +20102,9 @@ img.ProseMirror-separator {
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-document/dist/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/runtime/node_modules/@tiptap/extension-document/dist/index.cjs
 var require_dist10 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-document/dist/index.cjs"(exports, module2) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/runtime/node_modules/@tiptap/extension-document/dist/index.cjs"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     var __defProp2 = Object.defineProperty;
@@ -20146,9 +20146,9 @@ var require_dist10 = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-paragraph/dist/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/runtime/node_modules/@tiptap/extension-paragraph/dist/index.cjs
 var require_dist11 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-paragraph/dist/index.cjs"(exports, module2) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/runtime/node_modules/@tiptap/extension-paragraph/dist/index.cjs"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     var __defProp2 = Object.defineProperty;
@@ -20235,9 +20235,9 @@ var require_dist11 = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-text/dist/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/runtime/node_modules/@tiptap/extension-text/dist/index.cjs
 var require_dist12 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-text/dist/index.cjs"(exports, module2) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/runtime/node_modules/@tiptap/extension-text/dist/index.cjs"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     var __defProp2 = Object.defineProperty;
@@ -20279,9 +20279,9 @@ var require_dist12 = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-hard-break/dist/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/runtime/node_modules/@tiptap/extension-hard-break/dist/index.cjs
 var require_dist13 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-hard-break/dist/index.cjs"(exports, module2) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/runtime/node_modules/@tiptap/extension-hard-break/dist/index.cjs"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     var __defProp2 = Object.defineProperty;
@@ -20375,9 +20375,9 @@ var require_dist13 = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/core/dist/jsx-runtime/jsx-runtime.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/runtime/node_modules/@tiptap/core/dist/jsx-runtime/jsx-runtime.cjs
 var require_jsx_runtime = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/core/dist/jsx-runtime/jsx-runtime.cjs"(exports, module2) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/runtime/node_modules/@tiptap/core/dist/jsx-runtime/jsx-runtime.cjs"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     var __defProp2 = Object.defineProperty;
@@ -20428,17 +20428,17 @@ var require_jsx_runtime = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/core/jsx-runtime/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/runtime/node_modules/@tiptap/core/jsx-runtime/index.cjs
 var require_jsx_runtime2 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/core/jsx-runtime/index.cjs"(exports, module2) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/runtime/node_modules/@tiptap/core/jsx-runtime/index.cjs"(exports, module2) {
     init_define_import_meta_env();
     module2.exports = require_jsx_runtime();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-bold/dist/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/runtime/node_modules/@tiptap/extension-bold/dist/index.cjs
 var require_dist14 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-bold/dist/index.cjs"(exports, module2) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/runtime/node_modules/@tiptap/extension-bold/dist/index.cjs"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     var __defProp2 = Object.defineProperty;
@@ -20564,9 +20564,9 @@ var require_dist14 = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-italic/dist/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/runtime/node_modules/@tiptap/extension-italic/dist/index.cjs
 var require_dist15 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-italic/dist/index.cjs"(exports, module2) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/runtime/node_modules/@tiptap/extension-italic/dist/index.cjs"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     var __defProp2 = Object.defineProperty;
@@ -20690,9 +20690,9 @@ var require_dist15 = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-strike/dist/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/runtime/node_modules/@tiptap/extension-strike/dist/index.cjs
 var require_dist16 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-strike/dist/index.cjs"(exports, module2) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/runtime/node_modules/@tiptap/extension-strike/dist/index.cjs"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     var __defProp2 = Object.defineProperty;
@@ -20797,9 +20797,9 @@ var require_dist16 = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-blockquote/dist/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/runtime/node_modules/@tiptap/extension-blockquote/dist/index.cjs
 var require_dist17 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-blockquote/dist/index.cjs"(exports, module2) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/runtime/node_modules/@tiptap/extension-blockquote/dist/index.cjs"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     var __defProp2 = Object.defineProperty;
@@ -20933,9 +20933,9 @@ ${prefix}
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-code-block/dist/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/runtime/node_modules/@tiptap/extension-code-block/dist/index.cjs
 var require_dist18 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-code-block/dist/index.cjs"(exports, module2) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/runtime/node_modules/@tiptap/extension-code-block/dist/index.cjs"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     var __defProp2 = Object.defineProperty;
@@ -21301,9 +21301,9 @@ var require_dist18 = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-horizontal-rule/dist/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/runtime/node_modules/@tiptap/extension-horizontal-rule/dist/index.cjs
 var require_dist19 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-horizontal-rule/dist/index.cjs"(exports, module2) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/runtime/node_modules/@tiptap/extension-horizontal-rule/dist/index.cjs"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     var __defProp2 = Object.defineProperty;
@@ -21409,9 +21409,9 @@ var require_dist19 = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-list/dist/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/runtime/node_modules/@tiptap/extension-list/dist/index.cjs
 var require_dist20 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-list/dist/index.cjs"(exports, module2) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/runtime/node_modules/@tiptap/extension-list/dist/index.cjs"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     var __defProp2 = Object.defineProperty;
@@ -23011,9 +23011,9 @@ var require_dist20 = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/linkifyjs/dist/linkify.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/runtime/node_modules/linkifyjs/dist/linkify.cjs
 var require_linkify = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/linkifyjs/dist/linkify.cjs"(exports) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/runtime/node_modules/linkifyjs/dist/linkify.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     var encodedTlds = "aaa1rp3bb0ott3vie4c1le2ogado5udhabi7c0ademy5centure6ountant0s9o1tor4d0s1ult4e0g1ro2tna4f0l1rica5g0akhan5ency5i0g1rbus3force5tel5kdn3l0ibaba4pay4lfinanz6state5y2sace3tom5m0azon4ericanexpress7family11x2fam3ica3sterdam8nalytics7droid5quan4z2o0l2partments8p0le4q0uarelle8r0ab1mco4chi3my2pa2t0e3s0da2ia2sociates9t0hleta5torney7u0ction5di0ble3o3spost5thor3o0s4w0s2x0a2z0ure5ba0by2idu3namex4d1k2r0celona5laycard4s5efoot5gains6seball5ketball8uhaus5yern5b0c1t1va3cg1n2d1e0ats2uty4er2rlin4st0buy5t2f1g1h0arti5i0ble3d1ke2ng0o3o1z2j1lack0friday9ockbuster8g1omberg7ue3m0s1w2n0pparibas9o0ats3ehringer8fa2m1nd2o0k0ing5sch2tik2on4t1utique6x2r0adesco6idgestone9oadway5ker3ther5ussels7s1t1uild0ers6siness6y1zz3v1w1y1z0h3ca0b1fe2l0l1vinklein9m0era3p2non3petown5ital0one8r0avan4ds2e0er0s4s2sa1e1h1ino4t0ering5holic7ba1n1re3c1d1enter4o1rn3f0a1d2g1h0anel2nel4rity4se2t2eap3intai5ristmas6ome4urch5i0priani6rcle4sco3tadel4i0c2y3k1l0aims4eaning6ick2nic1que6othing5ud3ub0med6m1n1o0ach3des3ffee4llege4ogne5m0mbank4unity6pany2re3uter5sec4ndos3struction8ulting7tact3ractors9oking4l1p2rsica5untry4pon0s4rses6pa2r0edit0card4union9icket5own3s1uise0s6u0isinella9v1w1x1y0mru3ou3z2dad1nce3ta1e1ing3sun4y2clk3ds2e0al0er2s3gree4livery5l1oitte5ta3mocrat6ntal2ist5si0gn4v2hl2iamonds6et2gital5rect0ory7scount3ver5h2y2j1k1m1np2o0cs1tor4g1mains5t1wnload7rive4tv2ubai3pont4rban5vag2r2z2earth3t2c0o2deka3u0cation8e1g1mail3erck5nergy4gineer0ing9terprises10pson4quipment8r0icsson6ni3s0q1tate5t1u0rovision8s2vents5xchange6pert3osed4ress5traspace10fage2il1rwinds6th3mily4n0s2rm0ers5shion4t3edex3edback6rrari3ero6i0delity5o2lm2nal1nce1ial7re0stone6mdale6sh0ing5t0ness6j1k1lickr3ghts4r2orist4wers5y2m1o0o0d1tball6rd1ex2sale4um3undation8x2r0ee1senius7l1ogans4ntier7tr2ujitsu5n0d2rniture7tbol5yi3ga0l0lery3o1up4me0s3p1rden4y2b0iz3d0n2e0a1nt0ing5orge5f1g0ee3h1i0ft0s3ves2ing5l0ass3e1obal2o4m0ail3bh2o1x2n1odaddy5ld0point6f2odyear5g0le4p1t1v2p1q1r0ainger5phics5tis4een3ipe3ocery4up4s1t1u0cci3ge2ide2tars5ru3w1y2hair2mburg5ngout5us3bo2dfc0bank7ealth0care8lp1sinki6re1mes5iphop4samitsu7tachi5v2k0t2m1n1ockey4ldings5iday5medepot5goods5s0ense7nda3rse3spital5t0ing5t0els3mail5use3w2r1sbc3t1u0ghes5yatt3undai7ibm2cbc2e1u2d1e0ee3fm2kano4l1m0amat4db2mo0bilien9n0c1dustries8finiti5o2g1k1stitute6urance4e4t0ernational10uit4vestments10o1piranga7q1r0ish4s0maili5t0anbul7t0au2v3jaguar4va3cb2e0ep2tzt3welry6io2ll2m0p2nj2o0bs1urg4t1y2p0morgan6rs3uegos6kaufen5ddi3e0rryhotels6properties14fh2g1h1i0a1ds2m1ndle4tchen5wi3m1n1oeln3matsu5sher5p0mg2n2r0d1ed3uokgroup8w1y0oto4z2la0caixa5mborghini8er3nd0rover6xess5salle5t0ino3robe5w0yer5b1c1ds2ease3clerc5frak4gal2o2xus4gbt3i0dl2fe0insurance9style7ghting6ke2lly3mited4o2ncoln4k2ve1ing5k1lc1p2oan0s3cker3us3l1ndon4tte1o3ve3pl0financial11r1s1t0d0a3u0ndbeck6xe1ury5v1y2ma0drid4if1son4keup4n0agement7go3p1rket0ing3s4riott5shalls7ttel5ba2c0kinsey7d1e0d0ia3et2lbourne7me1orial6n0u2rck0msd7g1h1iami3crosoft7l1ni1t2t0subishi9k1l0b1s2m0a2n1o0bi0le4da2e1i1m1nash3ey2ster5rmon3tgage6scow4to0rcycles9v0ie4p1q1r1s0d2t0n1r2u0seum3ic4v1w1x1y1z2na0b1goya4me2vy3ba2c1e0c1t0bank4flix4work5ustar5w0s2xt0direct7us4f0l2g0o2hk2i0co2ke1on3nja3ssan1y5l1o0kia3rton4w0ruz3tv4p1r0a1w2tt2u1yc2z2obi1server7ffice5kinawa6layan0group9lo3m0ega4ne1g1l0ine5oo2pen3racle3nge4g0anic5igins6saka4tsuka4t2vh3pa0ge2nasonic7ris2s1tners4s1y3y2ccw3e0t2f0izer5g1h0armacy6d1ilips5one2to0graphy6s4ysio5ics1tet2ures6d1n0g1k2oneer5zza4k1l0ace2y0station9umbing5s3m1n0c2ohl2ker3litie5rn2st3r0axi3ess3ime3o0d0uctions8f1gressive8mo2perties3y5tection8u0dential9s1t1ub2w0c2y2qa1pon3uebec3st5racing4dio4e0ad1lestate6tor2y4cipes5d0umbrella9hab3ise0n3t2liance6n0t0als5pair3ort3ublican8st0aurant8view0s5xroth6ich0ardli6oh3l1o1p2o0cks3deo3gers4om3s0vp3u0gby3hr2n2w0e2yukyu6sa0arland6fe0ty4kura4le1on3msclub4ung5ndvik0coromant12ofi4p1rl2s1ve2xo3b0i1s2c0b1haeffler7midt4olarships8ol3ule3warz5ience5ot3d1e0arch3t2cure1ity6ek2lect4ner3rvices6ven3w1x0y3fr2g1h0angrila6rp3ell3ia1ksha5oes2p0ping5uji3w3i0lk2na1gles5te3j1k0i0n2y0pe4l0ing4m0art3ile4n0cf3o0ccer3ial4ftbank4ware6hu2lar2utions7ng1y2y2pa0ce3ort2t3r0l2s1t0ada2ples4r1tebank4farm7c0group6ockholm6rage3e3ream4udio2y3yle4u0cks3pplies3y2ort5rf1gery5zuki5v1watch4iss4x1y0dney4stems6z2tab1ipei4lk2obao4rget4tamotors6r2too4x0i3c0i2d0k2eam2ch0nology8l1masek5nnis4va3f1g1h0d1eater2re6iaa2ckets5enda4ps2res2ol4j0maxx4x2k0maxx5l1m0all4n1o0day3kyo3ols3p1ray3shiba5tal3urs3wn2yota3s3r0ade1ing4ining5vel0ers0insurance16ust3v2t1ube2i1nes3shu4v0s2w1z2ua1bank3s2g1k1nicom3versity8o2ol2ps2s1y1z2va0cations7na1guard7c1e0gas3ntures6risign5m\xF6gensberater2ung14sicherung10t2g1i0ajes4deo3g1king4llas4n1p1rgin4sa1ion4va1o3laanderen9n1odka3lvo3te1ing3o2yage5u2wales2mart4ter4ng0gou5tch0es6eather0channel12b0cam3er2site5d0ding5ibo2r3f1hoswho6ien2ki2lliamhill9n0dows4e1ners6me2oodside6rk0s2ld3w2s1tc1f3xbox3erox4ihuan4n2xx2yz3yachts4hoo3maxun5ndex5e1odobashi7ga2kohama6u0tube6t1un3za0ppos4ra3ero3ip2m1one3uerich6w2";
@@ -24291,9 +24291,9 @@ var require_linkify = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-link/dist/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/runtime/node_modules/@tiptap/extension-link/dist/index.cjs
 var require_dist21 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-link/dist/index.cjs"(exports, module2) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/runtime/node_modules/@tiptap/extension-link/dist/index.cjs"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     var __defProp2 = Object.defineProperty;
@@ -24934,9 +24934,9 @@ var require_dist21 = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-dropcursor/dist/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/runtime/node_modules/prosemirror-dropcursor/dist/index.cjs
 var require_dist22 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-dropcursor/dist/index.cjs"(exports) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/runtime/node_modules/prosemirror-dropcursor/dist/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     function _typeof(o) {
@@ -25171,9 +25171,9 @@ var require_dist22 = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/dropcursor/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/runtime/node_modules/@tiptap/pm/dist/dropcursor/index.cjs
 var require_dropcursor = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/dropcursor/index.cjs"(exports) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/runtime/node_modules/@tiptap/pm/dist/dropcursor/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -25190,9 +25190,9 @@ var require_dropcursor = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-gapcursor/dist/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/runtime/node_modules/prosemirror-gapcursor/dist/index.cjs
 var require_dist23 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-gapcursor/dist/index.cjs"(exports) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/runtime/node_modules/prosemirror-gapcursor/dist/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     function _typeof(o) {
@@ -25520,9 +25520,9 @@ var require_dist23 = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/gapcursor/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/runtime/node_modules/@tiptap/pm/dist/gapcursor/index.cjs
 var require_gapcursor = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/gapcursor/index.cjs"(exports) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/runtime/node_modules/@tiptap/pm/dist/gapcursor/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -25539,9 +25539,9 @@ var require_gapcursor = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/rope-sequence/dist/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/runtime/node_modules/rope-sequence/dist/index.cjs
 var require_dist24 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/rope-sequence/dist/index.cjs"(exports, module2) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/runtime/node_modules/rope-sequence/dist/index.cjs"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     var GOOD_LEAF_SIZE = 200;
@@ -25728,9 +25728,9 @@ var require_dist24 = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-history/dist/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/runtime/node_modules/prosemirror-history/dist/index.cjs
 var require_dist25 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-history/dist/index.cjs"(exports) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/runtime/node_modules/prosemirror-history/dist/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     function _typeof(o) {
@@ -26155,9 +26155,9 @@ var require_dist25 = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/history/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/runtime/node_modules/@tiptap/pm/dist/history/index.cjs
 var require_history = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/history/index.cjs"(exports) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/runtime/node_modules/@tiptap/pm/dist/history/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -26174,9 +26174,9 @@ var require_history = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extensions/dist/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/runtime/node_modules/@tiptap/extensions/dist/index.cjs
 var require_dist26 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extensions/dist/index.cjs"(exports, module2) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/runtime/node_modules/@tiptap/extensions/dist/index.cjs"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     var __defProp2 = Object.defineProperty;
@@ -78656,6 +78656,16 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
               }
               setError("\u672C\u6848\u65E5\u7A0B\u5165\u53E3\u6682\u4E0D\u53EF\u7528\uFF0C\u8BF7\u5237\u65B0\u5E94\u7528\u5165\u53E3\u3002");
             }, busy, { key: "case-schedule-entry", "data-case-action": "case-schedule", "aria-label": "\u540C\u6848\u52A8\u4F5C \u672C\u6848\u65E5\u7A0B" }),
+            /* P13-W175（K0465）：『办案日程』直达入口——跳期限页并带
+               view=case-schedule&caseId=<本案id>（现跨页导航通道；P08-W02 的
+               『本案日程』日历优先入口保留不动，本按钮直达办案日程子面）。 */
+            button8("\u529E\u6848\u65E5\u7A0B", () => {
+              if (onNavigateApplication?.("butler-deadlines", { caseId: selected2.case.id, view: "case-schedule" })) {
+                setNotice("\u5DF2\u6253\u5F00\u672C\u6848\u529E\u6848\u65E5\u7A0B\uFF08\u6848\u5377\u76EE\u6807 " + selected2.case.id + "\uFF09\u3002");
+                return;
+              }
+              setError("\u529E\u6848\u65E5\u7A0B\u5165\u53E3\u6682\u4E0D\u53EF\u7528\uFF0C\u8BF7\u5237\u65B0\u5E94\u7528\u5165\u53E3\u3002");
+            }, busy, { key: "case-schedule-deadlines-entry", "data-case-action": "case-schedule-deadlines", "aria-label": "\u540C\u6848\u52A8\u4F5C \u529E\u6848\u65E5\u7A0B" }),
             /* P15-W02（C011）：把当前会话绑定到本案——绑定后新线程召回本案背景；
                成功后给「打开记忆库」（进 memory-library 插件页）。 */
             h20(

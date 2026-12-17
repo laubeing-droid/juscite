@@ -8,6 +8,8 @@
  *   移除原 db/reminderService/deadlineService/settingsService/SQL 依赖，
  *   改为纯 OS 显示状态机（只接收 { count, enabled } 与当前 Electron Tray 实例），
  *   macOS 分支保持 tooltip 且不闪烁，新增 disposeTrayStatus() 清理定时器。
+ * - P13-W175（K0043）追加：施工单点名接线面 setTrayStatus／clearTrayStatus
+ *   （薄委托既有状态机，未新增第二套实现）。
  */
 import { nativeImage, type NativeImage, type Tray } from 'electron';
 
@@ -99,4 +101,20 @@ export function disposeTrayStatus(): void {
   stopFlash(activeTray);
   activeTray = null;
   baseIcon = null;
+}
+
+/**
+ * P13-W175（K0043）接线面：施工单点名的 setTrayStatus／clearTrayStatus 导出。
+ * 功能与既有 syncTrayState／disposeTrayState 相同，按施工单「功能相同的直接
+ * 复用不重复写」薄委托，不另起第二套状态机：
+ * - setTrayStatus({ unreadCount, enabled }) 只改 tooltip 与图标（含未读闪烁）；
+ * - clearTrayStatus() 清 timer 与模块内 Tray 引用（Tray 本体 destroy 仍由
+ *   宿主 index.ts 退出钩子完成）。
+ */
+export function setTrayStatus(status: { unreadCount: number; enabled: boolean }): void {
+  syncTrayState({ count: Number(status?.unreadCount), enabled: status?.enabled === true });
+}
+
+export function clearTrayStatus(): void {
+  disposeTrayStatus();
 }

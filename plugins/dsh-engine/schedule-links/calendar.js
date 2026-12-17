@@ -16,6 +16,53 @@ export function calendarCulture(date,Solar){
   return{date,lunar:{year:lunar.getYear(),month:lunar.getMonth(),day:lunar.getDay(),monthText:lunar.getMonthInChinese()+'月',dayText:lunar.getDayInChinese(),yearGanZhi:lunar.getYearInGanZhi(),zodiac:lunar.getYearShengXiao(),dayGanZhi:lunar.getDayInGanZhi()},hexagram:{name:hex[lower][upper],changedName:hex[nextLower][nextUpper],upper:names[upper],lower:names[lower],movingLine:moving},yi:lunar.getDayYi(),ji:lunar.getDayJi(),rule:cultureRule,disclaimer:cultureNotice,source:{name:'lunar-javascript 1.7.8（独立传统历书数据；不是法定节假日源）',url:'https://github.com/6tail/lunar-javascript'}}
 }
 
+/* ---- P13-W175（K0377）派生庭期人工覆盖：来源 key／人工日期／删除标记 ----
+ * 同 schedule_event 庭期行追加三列（ALTER 逐列迁移，存量行回 NULL/0）：
+ *   source_key     覆盖基线（写入时核对过的抽取来源键快照）
+ *   manual_date    人工日期（YYYY-MM-DD 或 YYYY-MM-DDTHH:mm）
+ *   manual_deleted 人工删除标记（1=律师标记删除）
+ * 抽取刷新（原同步链 importIcs/CalDAV pull）只 UPDATE 抽取字段，不列这三列
+ * ——人工值不被重抽覆盖；来源键随抽取版本现算，键变后旧覆盖请求被 CAS 具名
+ * 拒绝（hearing_override_conflict）零写入。来源键命名对齐 P07-W02/A1169
+ * 稳定实体键口径：external:<registeredFromExternalId>:<sourceReview.externalRevision>，
+ * 无外部来源的庭期退自身版本键 hearing:<id>:<revision>。 */
+export function ensureHearingOverrideColumns(db){
+  const columns=new Set(db.prepare('PRAGMA table_info(schedule_event)').all().map(row=>String(row.name)))
+  for(const [name,type] of [['source_key','TEXT'],['manual_date','TEXT'],['manual_deleted','INTEGER NOT NULL DEFAULT 0']])if(!columns.has(name))db.exec(`ALTER TABLE schedule_event ADD COLUMN ${name} ${type}`)
+}
+/** 当前抽取来源键（现算，不落列）：有外部来源的庭期按其登记时的外部行与版本，
+ * 否则按自身版本。expectedSourceKey 与此不符即 CAS 冲突。 */
+export function hearingRowSourceKey(row){
+  const fields=(()=>{try{return JSON.parse(row.hearing_json||'{}')}catch{return {}}})()
+  const externalId=typeof fields.registeredFromExternalId==='string'&&fields.registeredFromExternalId?fields.registeredFromExternalId:null
+  if(externalId)return `external:${externalId}:${Number(fields.sourceReview?.externalRevision ?? -1)}`
+  return `hearing:${row.id}:${Number(row.revision)}`
+}
+const manualOverrideDateOk=value=>typeof value==='string'&&(dateOk(value)||(/^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d$/.test(value)&&dateOk(value.slice(0,10))))
+/** 人工日期 → 行 start 形（YYYY-MM-DD 只换日期保留原时刻；THH:mm 全换）。 */
+const manualStartOf=(manualDate,previous)=>/^\d{4}-\d{2}-\d{2}T/.test(manualDate)?manualDate+':00+08:00':manualDate+previous.slice(10)
+/** 覆盖一条庭期（CAS）：expectedSourceKey 与当前抽取来源键不符时抛
+ * hearing_override_conflict，零写入。manualDate/manualDeleted 至少其一。 */
+export function setHearingOverride(db,hearingId,{manualDate='',manualDeleted=false}={},expectedSourceKey){
+  const row=db.prepare("SELECT id,revision,hearing_json FROM schedule_event WHERE kind='hearing' AND id=?").get(hearingId)
+  if(!row)fail('not_found','庭期不存在，未写入人工覆盖',404)
+  const date=typeof manualDate==='string'?manualDate.trim():''
+  if(!date&&manualDeleted!==true)fail('validation_error','请填写人工日期，或明确标记删除')
+  if(date&&!manualOverrideDateOk(date))fail('validation_error','人工日期须为真实日期（YYYY-MM-DD 或 YYYY-MM-DDTHH:mm）')
+  const currentKey=hearingRowSourceKey(row)
+  if(currentKey!==expectedSourceKey)fail('hearing_override_conflict','该庭期的抽取来源已更新（来源键不符），本次覆盖未写入；请刷新后按当前来源核对重填',409)
+  db.prepare("UPDATE schedule_event SET source_key=?,manual_date=?,manual_deleted=?,revision=revision+1,updated_at=? WHERE kind='hearing' AND id=?")
+    .run(expectedSourceKey,date===''?null:date,manualDeleted===true?1:0,Date.now(),hearingId)
+  return{ok:true,hearingId,sourceKey:currentKey,manualDate:date===''?null:date,manualDeleted:manualDeleted===true}
+}
+/** 清除覆盖回抽取源值：三列归 NULL/NULL/0（幂等；行不存在具名 404）。 */
+export function clearHearingOverride(db,hearingId){
+  const row=db.prepare("SELECT id FROM schedule_event WHERE kind='hearing' AND id=?").get(hearingId)
+  if(!row)fail('not_found','庭期不存在，未恢复源值',404)
+  db.prepare("UPDATE schedule_event SET source_key=NULL,manual_date=NULL,manual_deleted=0,revision=revision+1,updated_at=? WHERE kind='hearing' AND id=?").run(Date.now(),hearingId)
+  return{ok:true,hearingId,restored:true}
+}
+
 /** RFC5545 library parser. Imported events remain external until an explicit court-notice registration. */
 export function createCalendarService({db,hearings,ICAL,now=()=>new Date()}){
   const transaction=action=>{db.exec('BEGIN IMMEDIATE');try{const value=action();db.exec('COMMIT');return value}catch(error){db.exec('ROLLBACK');throw error}}
@@ -48,7 +95,14 @@ export function createCalendarService({db,hearings,ICAL,now=()=>new Date()}){
     const calendar=new ICAL.Component(['vcalendar',[],[]]);calendar.updatePropertyWithValue('version','2.0');calendar.updatePropertyWithValue('prodid','-//Juscite//Calendar//ZH-CN');calendar.updatePropertyWithValue('calscale','GREGORIAN')
     const hearingRows=ids?ids.map(id=>hearings.get(id)).filter(Boolean):db.prepare("SELECT id FROM schedule_event WHERE kind='hearing' ORDER BY start,id").all().map(row=>hearings.get(row.id))
     const used=new Set(hearingRows.map(row=>row.uid)),zones=new Map()
-    for(const hearing of hearingRows)calendar.addSubcomponent(componentForHearing(hearing))
+    // P13-W175（K0377）：导出映射读人工覆盖——manual_deleted=1 跳过该条；
+    // manual_date 非空用人工日期替换抽取日期（uid/属性不变，SEQUENCE 随 revision 前进）。
+    const overrides=new Map(db.prepare("SELECT id,manual_date,manual_deleted FROM schedule_event WHERE kind='hearing' AND (manual_deleted=1 OR manual_date IS NOT NULL)").all().map(row=>[row.id,row]))
+    for(const hearing of hearingRows){
+      const override=overrides.get(hearing.id)
+      if(override?.manual_deleted===1)continue
+      calendar.addSubcomponent(componentForHearing(override?.manual_date?{...hearing,start:manualStartOf(override.manual_date,hearing.start)}:hearing))
+    }
     if(!ids)for(const row of db.prepare("SELECT ical_uid,calendar_json FROM schedule_event WHERE kind='external' ORDER BY start,id").all()){
       if(used.has(row.ical_uid))continue
       const source=new ICAL.Component(JSON.parse(row.calendar_json))
@@ -178,6 +232,9 @@ export function createCalendarConnections({db,hearings,calendar,dav,keychain,aut
 /** Leaf routes append after the original board/deadline routes, preserving their contracts. */
 export function mountCalendarFace(ctx,options){
   const {db,hearings,deadlines,boardRoute,readBody,ownerRead}=options
+  // P13-W175（K0377）：override 三列挂载期迁移（幂等 ALTER，存量行回 NULL/0）——
+  // 在任何 /hearings、/calendar 路由可用前就绪。
+  ensureHearingOverrideColumns(db)
   let libraries
   const deps=async()=>libraries||(libraries=options.libraries?Promise.resolve(options.libraries):Promise.all([import('ical.js'),import('lunar-javascript')]).then(([ical,lunar])=>({ICAL:ical.default,Solar:(lunar.default||lunar).Solar})).catch(()=>{libraries=null;fail('calendar_dependency_unavailable','本机日历依赖尚未配置',503)}))
   const calendar=async()=>createCalendarService({db,hearings,...await deps(),...(options.now?{now:options.now}:{})})

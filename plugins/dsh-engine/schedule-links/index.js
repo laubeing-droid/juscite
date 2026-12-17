@@ -55,6 +55,8 @@ import { dirname, join } from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { mountBoardFace, REMINDER_CATEGORIES } from './board.js'
 import { createScheduledJobsService, prepareFromText } from './scheduled-jobs.js'
+// P13-W175（K0377）：派生庭期人工覆盖 CAS 面（迁移/覆盖/恢复/来源键现算）。
+import { ensureHearingOverrideColumns, setHearingOverride, clearHearingOverride, hearingRowSourceKey } from './calendar.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-schedule-links'
@@ -360,6 +362,16 @@ CREATE INDEX IF NOT EXISTS scheduled_job_runs_status ON scheduled_job_runs(statu
   }
   db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_case_reminders_origin
     ON case_reminders(origin_key) WHERE origin_key IS NOT NULL`)
+  // P13-W175（K0465）案件管理面：同库（links.db）一案一条管理 meta——联系人/
+  // 承办/自定义日期/法律日规则版本随行存（meta_json 透传，revision 乐观锁）。
+  // origin=行来源标记；UNIQUE(case_id,origin) 与 case_id 主键并存=同案同来源唯一。
+  db.exec(`CREATE TABLE IF NOT EXISTS case_schedule_meta(
+    case_id TEXT PRIMARY KEY,
+    meta_json TEXT NOT NULL DEFAULT '',
+    revision INTEGER NOT NULL DEFAULT 0,
+    origin TEXT,
+    UNIQUE(case_id,origin)
+  );`)
   return db
 }
 
@@ -936,6 +948,90 @@ export function createScheduleLinksService(db, resolveSchedule = () => null) {
 }
 
 /**
+ * P13-W175（K0465）案件管理 meta 面：case_schedule_meta 一案一行的读/写事务。
+ *
+ * meta_json 透传（联系人 contacts、承办 handler、自定义日期 dates、法律日规则
+ * 版本 ruleVersion 等按原样保存——通用管理日期不是法律期限，不进期限轨迹）；
+ * dates 项须真实日历日期（round-trip）；写入走 SAVEPOINT 短事务（同库、不跨
+ * await），expectedRevision CAS 不符具名 409 零写入；日期字段变更时回调
+ * expireDateReminders(caseId, changedDates) 作废对应未送提醒（历史已送达不
+ * 改——由回调实现决定，本服务不直接触碰投递账）。
+ * @param {DatabaseSync} db - links.db handle.
+ * @param {(caseId: string, changedDates: string[]) => number} [expireDateReminders]
+ */
+export function createCaseScheduleMetaService(db, expireDateReminders = () => 0) {
+  const getMeta = (caseId) => {
+    const caseKey = str(caseId)
+    if (caseKey === '') throw scheduleLinksError('案件 id 不能为空', 400)
+    const row = db.prepare('SELECT case_id, meta_json, revision, origin FROM case_schedule_meta WHERE case_id = ?').get(caseKey)
+    if (row === undefined) {
+      return { ok: true, caseId: caseKey, exists: false, meta: {}, revision: 0, origin: '', ruleVersion: '' }
+    }
+    let meta = {}
+    let metaError = ''
+    try {
+      const value = JSON.parse(row.meta_json)
+      if (value !== null && typeof value === 'object' && !Array.isArray(value)) meta = value
+      else metaError = 'case_schedule_meta.meta_json 不是 JSON 对象'
+    } catch { metaError = 'case_schedule_meta.meta_json 解析失败' }
+    return {
+      ok: true,
+      caseId: caseKey,
+      exists: true,
+      meta,
+      revision: Number(row.revision ?? 0),
+      origin: row.origin ?? '',
+      // 法律日规则版本随行存可回查（meta_json.ruleVersion）。
+      ruleVersion: str(meta.ruleVersion),
+      ...(metaError === '' ? {} : { meta_error: metaError }),
+    }
+  }
+  const saveMeta = (input = {}) => {
+    const caseKey = str(input.caseId ?? input.case_id)
+    if (caseKey === '') throw scheduleLinksError('案件 id 不能为空', 400)
+    if (input.meta === undefined || input.meta === null || typeof input.meta !== 'object' || Array.isArray(input.meta)) {
+      throw scheduleLinksError('meta 须为对象（联系人/承办/自定义日期/规则版本等按原样透传）', 400)
+    }
+    const dates = Array.isArray(input.meta.dates) ? input.meta.dates : []
+    for (const item of dates) {
+      if (item !== null && typeof item === 'object' && str(item.date) !== '') {
+        reminderDateValue(item.date, 'meta.dates[].date')
+      }
+    }
+    const previous = getMeta(caseKey)
+    const expected = Number(input.expectedRevision ?? input.expected_revision ?? previous.revision)
+    if (!Number.isFinite(expected) || expected !== previous.revision) {
+      throw scheduleLinksError(
+        `保存未生效：管理信息已被其他窗口修改（当前版本 ${previous.revision}，请求版本 ${expected}），请重取后再保存`, 409,
+      )
+    }
+    const origin = str(input.origin, previous.origin)
+    const metaJson = JSON.stringify(input.meta)
+    // 日期字段变更检测：旧 dates 里“被移除或改值”的真实日期 → 作废对应未送提醒。
+    const newDates = new Set(dates.map(item => (item !== null && typeof item === 'object' ? str(item.date) : '')).filter(Boolean))
+    const oldPairs = Array.isArray(previous.meta.dates) ? previous.meta.dates : []
+    const changedDates = [...new Set(oldPairs
+      .map(item => (item !== null && typeof item === 'object' ? str(item.date) : ''))
+      .filter(Boolean)
+      .filter(date => !newDates.has(date)))]
+    db.exec('SAVEPOINT case_schedule_meta_save')
+    try {
+      db.prepare(`INSERT INTO case_schedule_meta(case_id, meta_json, revision, origin) VALUES (?, ?, 1, ?)
+        ON CONFLICT(case_id) DO UPDATE SET meta_json = excluded.meta_json, revision = revision + 1, origin = excluded.origin`)
+        .run(caseKey, metaJson, origin === '' ? null : origin)
+      const expired = changedDates.length > 0 ? Number(expireDateReminders(caseKey, changedDates)) : 0
+      db.exec('RELEASE case_schedule_meta_save')
+      return { ...getMeta(caseKey), ...(changedDates.length > 0 ? { expiredUndelivered: expired, changedDates } : {}) }
+    } catch (error) {
+      db.exec('ROLLBACK TO case_schedule_meta_save')
+      db.exec('RELEASE case_schedule_meta_save')
+      throw error
+    }
+  }
+  return { getMeta, saveMeta }
+}
+
+/**
  * Register the schedule-link plugin: the tools and the HTTP API.
  * @param {import('@deepseek-ai/cordis').Context} ctx - registrant context.
  * @param {{ dbPath?: string }} [config] - optional database path override.
@@ -944,7 +1040,10 @@ export function apply(ctx, config) {
   // 日程待办域搬迁（2026-11-25）：M09 日程承接面先挂（board.js；存储定位链
   // config.boardDbPath > JUSCITE_SCHEDULE_BOARD_DB > JUSCITE_DATA_DIR，全链
   // 无着落=挂载期具名抛错 fail-closed）。
-  mountBoardFace(ctx, config)
+  // P13-W175：接住 board face 返回值——庭期 override 与投递失效都落在同一份
+  // schedule_event/reminder_delivery 库（board db），不另开第二份数据面。
+  const boardFace = mountBoardFace(ctx, config)
+  const boardDb = boardFace.db
   const dbPath = resolveDbPath(config)
   const db = openScheduleLinksDatabase(dbPath)
 
@@ -993,6 +1092,21 @@ export function apply(ctx, config) {
   })
 
   const links = createScheduleLinksService(db, resolveSchedule)
+
+  // P13-W175（K0465）：案件管理 meta 面与“日期改动失效对应未送提醒”。
+  // 失效口径：被移除/改值的旧日期 → 同案 schedule_event 中 start（日期部分）或
+  // due_date 等于该日期的事件 → 删除其 reminder_delivery 中 status='queued' 的
+  // 未送投递行（sent/viewed 历史已送达记录不动）。投递账与庭期主档同在 board db。
+  const expireDateReminders = (caseId, changedDates) => {
+    if (!Array.isArray(changedDates) || changedDates.length === 0) return 0
+    const placeholders = changedDates.map(() => '?').join(',')
+    return Number(boardDb.prepare(
+      `DELETE FROM reminder_delivery WHERE status = 'queued' AND event_id IN (
+         SELECT id FROM schedule_event WHERE case_id = ?
+           AND (substr(start,1,10) IN (${placeholders}) OR due_date IN (${placeholders})))`,
+    ).run(caseId, ...changedDates, ...changedDates).changes)
+  }
+  const caseSchedule = createCaseScheduleMetaService(db, expireDateReminders)
 
   // Engine-owned resources are released with this plugin fiber（调度器先于库关闭：
   // 清 ticker、abort 轮询、擦除已收凭据，不把未结束回合谎写为已取消）。
@@ -1455,7 +1569,9 @@ export function apply(ctx, config) {
       try {
         return await handler(request)
       } catch (error) {
-        const status = Number(error?.scheduleLinksStatus) || 400
+        // P13-W175：override 面复用 calendar.js 的 BoardApiError（.status）——
+        // 两者取其一；scheduleLinksError 语义不变。
+        const status = Number(error?.scheduleLinksStatus ?? error?.status) || 400
         return json({ ok: false, error: error instanceof Error ? error.message : String(error) }, status)
       }
     },
@@ -1611,4 +1727,66 @@ export function apply(ctx, config) {
     }
     return json({ ok: true, ...prepareFromText(text, Date.now()) })
   })
+
+  /* ------------------- P13-W175：案件管理面 + 庭期人工覆盖（K0465/K0377） -- */
+
+  // GET/POST /case-schedule/meta：一案一条管理 meta（联系人/承办/自定义日期/
+  // 法律日规则版本透传；POST 带 expectedRevision CAS，日期改动失效对应未送提醒）。
+  apiRoute('/case-schedule/meta', ['GET', 'HEAD', 'POST'], async (request) => {
+    if (request.method === 'POST') {
+      const body = await readBody(request)
+      return json(caseSchedule.saveMeta(body))
+    }
+    const caseId = new URL(request.url).searchParams.get('caseId')
+      ?? new URL(request.url).searchParams.get('case_id') ?? ''
+    return json(caseSchedule.getMeta(caseId))
+  })
+  // POST /case-schedule/propose：提交候选（state=proposed，字段透传到现有
+  // createReminder；律师确认前不进正式列表/统计）。
+  apiRoute('/case-schedule/propose', ['POST'], async (request) => {
+    const body = await readBody(request)
+    return json({ ok: true, reminder: links.createReminder({ ...body, state: 'proposed' }) })
+  })
+  // POST /case-schedule/confirm：候选确认生效——SAVEPOINT 短事务（同库、不跨
+  // await）包住现有 confirmReminder（expectedRevision 409/缺 source_ref 具名拒绝
+  // 语义不变）；冲突回滚零写入。
+  apiRoute('/case-schedule/confirm', ['POST'], async (request) => {
+    const body = await readBody(request)
+    db.exec('SAVEPOINT case_schedule_confirm')
+    try {
+      const reminder = links.confirmReminder(body)
+      db.exec('RELEASE case_schedule_confirm')
+      return json({ ok: true, reminder })
+    } catch (error) {
+      db.exec('ROLLBACK TO case_schedule_confirm')
+      db.exec('RELEASE case_schedule_confirm')
+      throw error
+    }
+  })
+  // POST /hearings/override：人工改期/标记删除（CAS：expectedSourceKey 与当前
+  // 抽取来源键不符 → 具名 hearing_override_conflict 零写入；刷新后人工值保留）。
+  apiRoute('/hearings/override', ['POST'], async (request) => {
+    const body = await readBody(request)
+    return json(setHearingOverride(boardDb, String(body?.id ?? ''),
+      { manualDate: body?.manualDate, manualDeleted: body?.manualDeleted === true },
+      typeof body?.expectedSourceKey === 'string' ? body.expectedSourceKey : undefined))
+  })
+  // POST /hearings/clear-override：恢复抽取源值（清三列；幂等）。
+  apiRoute('/hearings/clear-override', ['POST'], async (request) => {
+    const body = await readBody(request)
+    return json(clearHearingOverride(boardDb, String(body?.id ?? '')))
+  })
+  // GET /hearings/overrides：庭期覆盖状态与当前来源键映射（客户端贴『人工』徽标、
+  // 携 expectedSourceKey 提交覆盖；上限 2000 条，超出按 start,id 取前段）。
+  apiRoute('/hearings/overrides', ['GET', 'HEAD'], () => json({
+    ok: true,
+    items: boardDb.prepare(`SELECT id, revision, hearing_json, source_key, manual_date, manual_deleted
+      FROM schedule_event WHERE kind='hearing' ORDER BY start, id LIMIT 2000`).all()
+      .map(row => ({
+        id: row.id,
+        sourceKey: hearingRowSourceKey(row),
+        manualDate: row.manual_date ?? null,
+        manualDeleted: Number(row.manual_deleted ?? 0) === 1,
+      })),
+  }))
 }

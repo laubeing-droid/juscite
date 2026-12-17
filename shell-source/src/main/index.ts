@@ -50,7 +50,7 @@ import { JsonCollection } from './local-store.js';
 import { Updater } from './updater.js';
 import { DiagnosticsHub } from './diagnostics.js';
 import { registerIpc, registerShellLog, type ShellContext } from './ipc.js';
-import { bindTrayInstance, disposeTrayStatus } from './tray-status.js';
+import { bindTrayInstance, clearTrayStatus } from './tray-status.js';
 import { importTemplatesOnce } from './template-library.js';
 import {
   resolveDataRoot,
@@ -893,7 +893,9 @@ if (!app.requestSingleInstanceLock()) {
 
   app.on('will-quit', () => {
     quickEntryController?.dispose();
-    disposeTrayStatus();
+    // P13-W175（K0043）：退出钩子走施工单点名的 clearTrayStatus（清闪烁 timer
+    // 与状态机 Tray 引用；本体 destroy 仍在此处，两步合起来 tray 与 timer 全清）。
+    clearTrayStatus();
     tray?.destroy();
     tray = null;
     files.disposeAll();
