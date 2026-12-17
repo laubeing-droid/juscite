@@ -432,11 +432,130 @@ export function createResearchRecordStore({ dataDir, patchResearchNotes } = {}) 
       }
     },
 
+    /** P07-W13（A0898）：草稿线索索引存取（复用本主档根目录，不复制原材料/FID
+     *  正文、不建第二记忆库）。每条线索只保留白名单字段：id/content/trust/
+     *  sourceRun/reportDocId/paragraphRef/validation/curation。 */
+    readMemoryClues(caseId) {
+      const doc = readMemoryClueDocument(root, caseId)
+      return { caseId: doc.caseId, clues: doc.clues, switches: doc.switches }
+    },
+    saveMemoryClues(caseId, clues) {
+      if (!Array.isArray(clues)) throw new Error('草稿线索列表无效')
+      if (clues.length > 200) throw new Error('草稿线索列表过长')
+      const doc = readMemoryClueDocument(root, caseId)
+      doc.clues = clues.map((item, index) => normalizeMemoryClue(item, index))
+      writeMemoryClueDocument(root, caseId, doc)
+      return { caseId: doc.caseId, clues: doc.clues, stored: doc.clues.length }
+    },
+    setMemoryClueSwitch(caseId, { conversationId = '', enabled } = {}) {
+      if (typeof enabled !== 'boolean') throw new Error('草稿线索开关必须为布尔值')
+      const key = normalizeConversationKey(conversationId)
+      const doc = readMemoryClueDocument(root, caseId)
+      const entry = { enabled, updatedAt: new Date().toISOString() }
+      doc.switches[key] = entry
+      writeMemoryClueDocument(root, caseId, doc)
+      return { caseId: doc.caseId, conversationId: key, ...entry }
+    },
+    memoryClueSwitchState(caseId, conversationId = '') {
+      const key = normalizeConversationKey(conversationId)
+      const doc = readMemoryClueDocument(root, caseId)
+      const entry = doc.switches[key] ?? doc.switches[''] ?? null
+      return { caseId: doc.caseId, conversationId: key, enabled: entry?.enabled === true, updatedAt: entry?.updatedAt ?? null }
+    },
+    readMemoryClueSwitch(caseId, conversationId = '') {
+      return this.memoryClueSwitchState(caseId, conversationId).enabled === true
+    },
+    /** P07-W13（K0114）：搜索证据记录（search_executed 类字段，落本主档根下
+     *  search-records/，source-aware：标记 untrusted/notLegalAuthority）。 */
+    appendSearchRecord(record) {
+      if (!record || typeof record !== 'object' || Array.isArray(record)) throw new Error('搜索记录无效')
+      const id = typeof record.id === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(record.id) ? record.id : randomUUID()
+      const safe = {
+        id, type: 'search_executed', action: 'search_executed',
+        tool: String(record.tool ?? 'workspace_web_search'),
+        query: typeof record.query === 'string' ? record.query.slice(0, 2000) : '',
+        engine: typeof record.engine === 'string' ? record.engine : '',
+        scope: record.scope && typeof record.scope === 'object' ? record.scope : { kind: 'public-web' },
+        executed: record.executed === true,
+        ok: record.ok === true,
+        empty: record.empty === true,
+        ...(record.error_code ? { error_code: String(record.error_code) } : {}),
+        resultCount: Number.isSafeInteger(record.resultCount) ? record.resultCount : 0,
+        sources: Array.isArray(record.sources)
+          ? record.sources.slice(0, 12).map((source) => ({ url: String(source?.url ?? ''), title: String(source?.title ?? '').slice(0, 300) }))
+          : [],
+        untrusted: true, notLegalAuthority: true,
+        at: typeof record.at === 'string' && record.at ? record.at : new Date().toISOString(),
+      }
+      const directory = join(root, 'search-records')
+      mkdirSync(directory, { recursive: true })
+      atomicJson(join(directory, `${id}.json`), safe)
+      return safe
+    },
+    listSearchRecords(limit = 50) {
+      const directory = join(root, 'search-records')
+      if (!existsSync(directory)) return []
+      const rows = readdirSync(directory).filter((name) => /^[a-zA-Z0-9_-]{1,80}\.json$/.test(name))
+        .map((name) => load(join(directory, name)))
+        .sort((a, b) => String(b.at).localeCompare(String(a.at)))
+      const count = Number.isSafeInteger(limit) ? Math.max(1, Math.min(limit, 500)) : 50
+      return rows.slice(0, count)
+    },
+
     /** dispose：等待在途串行写收尾（不再接新任务）。 */
     async dispose() {
       const pending = [...writers.values(), ...deliveryWriters.values()]
       await Promise.allSettled(pending)
     },
+  }
+}
+
+function memoryClueDocumentPath(root, caseId) {
+  if (typeof caseId !== 'string' || !caseId.trim() || caseId.length > 256) throw new Error('草稿线索案件标识无效')
+  return join(root, 'memory-clues', `${createHash('sha256').update(caseId).digest('hex')}.json`)
+}
+
+function readMemoryClueDocument(root, caseId) {
+  const file = memoryClueDocumentPath(root, caseId)
+  if (!existsSync(file)) return { caseId, switches: {}, clues: [] }
+  const doc = load(file)
+  if (!doc || typeof doc !== 'object' || doc.caseId !== caseId) return { caseId, switches: {}, clues: [] }
+  return {
+    caseId,
+    switches: doc.switches && typeof doc.switches === 'object' && !Array.isArray(doc.switches) ? doc.switches : {},
+    clues: Array.isArray(doc.clues) ? doc.clues : [],
+  }
+}
+
+function writeMemoryClueDocument(root, caseId, doc) {
+  const file = memoryClueDocumentPath(root, caseId)
+  mkdirSync(join(root, 'memory-clues'), { recursive: true })
+  atomicJson(file, { caseId, switches: doc.switches ?? {}, clues: doc.clues ?? [], updatedAt: new Date().toISOString() })
+}
+
+function normalizeConversationKey(conversationId) {
+  if (conversationId === undefined || conversationId === null) return ''
+  if (typeof conversationId !== 'string' || conversationId.length > 256) throw new Error('草稿线索会话标识无效')
+  return conversationId
+}
+
+function normalizeMemoryClue(item, index) {
+  if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error('草稿线索条目无效')
+  const id = typeof item.id === 'string' && item.id.trim() ? item.id.trim().slice(0, 160) : `clue-${index + 1}`
+  const content = typeof item.content === 'string' ? item.content : ''
+  if (!content.trim()) throw new Error('草稿线索正文不能为空')
+  if ([...content].length > 20000) throw new Error('草稿线索正文过长')
+  const clone = (value) => value === undefined ? undefined : JSON.parse(JSON.stringify(value))
+  return {
+    id,
+    content,
+    trust: typeof item.trust === 'string' ? item.trust : '',
+    sourceRun: typeof item.sourceRun === 'string' || typeof item.sourceRun === 'number' ? item.sourceRun : null,
+    reportDocId: typeof item.reportDocId === 'string' ? item.reportDocId.slice(0, 200) : '',
+    paragraphRef: item.paragraphRef && typeof item.paragraphRef === 'object' ? clone(item.paragraphRef) : (typeof item.paragraphRef === 'string' ? item.paragraphRef.slice(0, 300) : null),
+    validation: item.validation && typeof item.validation === 'object' ? clone(item.validation) : null,
+    curation: item.curation && typeof item.curation === 'object' ? clone(item.curation) : (typeof item.curation === 'string' ? item.curation.slice(0, 80) : null),
+    updatedAt: new Date().toISOString(),
   }
 }
 

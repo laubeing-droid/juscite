@@ -184,6 +184,7 @@ export function createSessionLibrary(db) {
           sql('DELETE FROM reference_snapshots WHERE thread=?',thread)
           sql('DELETE FROM drafts WHERE threadId=?',thread)
           sql('DELETE FROM question_refs WHERE threadId=?',thread)
+          if(get("SELECT 1 FROM sqlite_master WHERE type='table' AND name='pending_messages'"))sql('DELETE FROM pending_messages WHERE threadId=?',thread)
           sql('DELETE FROM acknowledged_drafts WHERE thread=?',thread)
           for(const [table,field] of [['workspace_quotes','thread'],['workspace_tool_scope','thread'],
             ['confirmations','thread_id'],['confirmation_preferences','thread_id'],['answer_envelopes','thread']]){

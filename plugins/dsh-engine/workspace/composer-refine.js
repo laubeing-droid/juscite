@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { privacyRequestOwner } from './privacy.js'
 import { createSessionsService, fail } from './sessions.js'
+import { loopback } from './research.js'
 
 export async function refineComposerInput({ modelText, model, text, signal }) {
   const result = await modelText.complete({
@@ -56,9 +57,26 @@ export function mountComposerRefineRoutes(ctx, {dataDir,defineTool}) {
   }
   route('sessions/drafts',['GET','POST'],(req,input) => req.method === 'GET'
     ? sessions.listDrafts(input.threadId) : sessions.saveDraft(input))
-  for (const action of ['list','resolve','retry','refresh']) {
+  for(const action of ['list','resolve','retry','refresh']) {
     route('sessions/questions/'+action,['POST'],(req,input) => sessions.question(req,action,input))
   }
+  // P07-W13（K0303）：会话待发队列——停止/失败等待发消息只入队，用户明确续跑才按 FIFO 消费；
+  // accepted 只代表入队不代表模型已读；同 clientRequestId 幂等不双发。
+  const queueDeliver = (request) => async (row) => {
+    const response = await loopback('/v1/threads/' + encodeURIComponent(row.threadId) + '/turns', {
+      method: 'POST',
+      body: { prompt: row.text, clientRequestId: row.clientRequestId,
+        ...(Array.isArray(row.resourceIds) && row.resourceIds.length ? { attachmentIds: row.resourceIds } : {}) },
+      requestHeaders: request.headers, signal: request.signal,
+    })
+    return { turnId: response?.turnId ?? response?.turn?.id ?? response?.id ?? '' }
+  }
+  route('sessions/queue', ['GET','POST'], (request, input) => {
+    if (request.method === 'GET' || input.action === 'list') return sessions.listQueue(input.threadId)
+    if (input.action === 'enqueue') return sessions.enqueueMessage(input)
+    if (input.action === 'resume') return sessions.resumeQueue(input.threadId, { deliver: queueDeliver(request) })
+    return sessions.sendMessage(input, { deliver: queueDeliver(request), requestHeaders: request.headers, signal: request.signal })
+  })
   route('composer/refine',['POST'],async (request,{threadId,text,model,confirmed}) => {
     if (typeof text !== 'string' || !text.trim()) fail('refine_empty_input')
     if (Array.from(text).length > 5000) fail('refine_text_too_long')

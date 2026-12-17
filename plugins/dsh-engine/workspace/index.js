@@ -79,7 +79,8 @@ import { layoutRecognizer } from './video/worker-client.js'
 import { pdfPageRecognizer, recognizeImageDocument, runOcrWorker } from './intake-document.js'
 import { createResearchService, createResearchJobs, mountResearchJobs, mountResearchExtensions, loopback } from './research.js'
 import { createWebResearchTools } from './web-research.mjs'
-import { registerWebSearch, createWebSearchSender, registerWorkspaceWebSearch, discoverMcpSearch } from './web-search.js'
+import { registerWebSearch, createWebSearchSender, discoverMcpSearch, PUBLIC_SEARCH_BACKENDS } from './web-search.js'
+import { workspaceWebSearch, availableWebSearchEngines } from './web-search.mjs'
 import { mountProviderStatus, mountOcrStatus } from './provider-status.js'
 import { mountUsageAnalytics, composeReadiness } from './usage-analytics.js'
 
@@ -2446,6 +2447,33 @@ export async function apply(ctx, config = {}) {
     if (result?.code === 'record_changed') return json({ ok: false, code: 'record_changed', revision: result.revision }, 409)
     return json({ ok: true, ...result })
   })
+  // ── P07-W13（A0898）：草稿线索显式开关与索引路由（默认值恒为 disabled；
+  // 开关状态与线索索引复用现 ResearchRecordStore 主档根；不建第二记忆库）。──
+  apiRoute('/research/memory-clues', ['GET', 'HEAD', 'POST'], async (request) => {
+    if (request.method === 'GET' || request.method === 'HEAD') {
+      const q = new URL(request.url).searchParams
+      const caseId = str(q.get('caseId') ?? q.get('case_id') ?? '')
+      if (!caseId) throw workspaceError('缺少案件 id', 400)
+      return json({ ok: true, switch: researchService.memoryClueSwitchState(caseId, str(q.get('conversationId') ?? q.get('conversation_id') ?? '')) })
+    }
+    const body = (await request.json()) ?? {}
+    const caseId = str(body.caseId ?? body.case_id ?? '')
+    if (!caseId) throw workspaceError('缺少案件 id', 400)
+    if (Array.isArray(body.clues)) researchService.saveMemoryClues(caseId, body.clues)
+    const conversationId = str(body.conversationId ?? body.conversation_id ?? '')
+    const switchState = body.enabled !== undefined
+      ? researchService.setMemoryClueSwitch({ caseId, conversationId, enabled: body.enabled === true })
+      : researchService.memoryClueSwitchState(caseId, conversationId)
+    return json({ ok: true, switch: switchState,
+      ...(Array.isArray(body.clues) ? { cluesStored: researchService.listMemoryClues(caseId).clues.length } : {}) })
+  })
+  // ── P07-W13（K0020）：任务历史（同 taskId 恢复所选问题/原件版本；不建第二会话库）──
+  apiRoute('/research/tasks', ['GET', 'HEAD'], async (request) => {
+    const q = new URL(request.url).searchParams
+    const taskId = str(q.get('taskId') ?? q.get('id') ?? '')
+    if (taskId) return json({ ok: true, task: researchService.getTaskHistory(taskId) })
+    return json({ ok: true, tasks: researchService.listTaskHistory({ caseId: str(q.get('caseId') ?? q.get('case_id') ?? '') }) })
+  })
   // ── P02-W16 A0906：同 P 公开 /improve-prompt 叶子（chat/legalTool/docs 起草页
   // 三处复用本端点；docs 起草页按钮接线归 docs 代理包）。取消走同一叶子的
   // cancelRequestId 分支（requestId 取消登记在 research.js 模块内）。──
@@ -3245,12 +3273,57 @@ export async function apply(ctx, config = {}) {
     } catch { /* invalid providers json → 未声明 native 支持 */ }
     return { supported: false }
   }
-  registerWorkspaceWebSearch(ctx, {
-    defineTool,
+  // ── P07-W13（K0114）：多引擎联网搜索运行面接线（web-search.mjs）。
+  // 引擎可用性按真实配置显示（无 Key/未声明 native/MCP 未发现均具名）；执行只
+  // 报告真实结果；每次真实尝试经 owner 记录 search_executed 证据字段（source-aware）。
+  const webSearchDeps = {
+    keychain: ctx.keychain,
+    fetchExternal: webSearchPublicFetch,
     publicFetch: webSearchPublicFetch,
     discoverMcp: discoverMcpForWebSearch,
     nativeSupport: nativeWebSearchSupport,
+    recordSearch: (event) => researchService.recordSearchEvent({ ...event, tool: 'workspace_web_search' }),
+  }
+  apiRoute('/websearch', ['GET', 'HEAD', 'POST'], async (request) => {
+    if (request.method === 'GET' || request.method === 'HEAD') {
+      return json({ ok: true, ...(await availableWebSearchEngines(webSearchDeps)) })
+    }
+    const body = (await request.json()) ?? {}
+    const timeout = AbortSignal.timeout(15_000)
+    const signal = request.signal ? AbortSignal.any([request.signal, timeout]) : timeout
+    const result = await workspaceWebSearch(
+      { query: body.query, engine: body.backend ?? body.engine, count: body.count },
+      { ...webSearchDeps, signal },
+    )
+    return json(result)
   })
+  ctx.tools.register(defineTool({
+    name: 'workspace_web_search',
+    description:
+      'Search the public web through the workspace route (web-search.mjs): public HTML backends '
+      + `(${PUBLIC_SEARCH_BACKENDS.join('/')}), Tavily API when a key is configured, discovered MCP search first, `
+      + 'or native search only when the configured provider declares support. Returns real engine/sources/scope; '
+      + 'no key, HTTP 429, empty results and not-executed are named; generated summaries are not original text or statute; '
+      + 'never put case facts, client names, or document text into the query.',
+    parameters: {
+      query: { type: 'string', required: true, description: 'Public search query (no case-confidential text).' },
+      backend: { type: 'string', description: 'Optional engine: bing, brave, duckduckgo, google, tavily, native, mcp.' },
+      count: { type: 'integer', description: 'Optional result count hint (1-12).' },
+    },
+    policy: 'on-request',
+    execute: async (args, exec) => {
+      const timeout = AbortSignal.timeout(15_000)
+      const signal = exec?.signal ? AbortSignal.any([exec.signal, timeout]) : timeout
+      const result = await workspaceWebSearch(
+        { query: args?.query, engine: args?.backend ?? args?.engine, count: args?.count },
+        { ...webSearchDeps, signal },
+      )
+      if (Number.isInteger(args?.count) && args.count > 0 && Array.isArray(result.sources) && result.sources.length > args.count) {
+        return { ...result, sources: result.sources.slice(0, Math.min(args.count, 12)), truncated: true }
+      }
+      return result
+    },
+  }))
   // OCR 服务探针（仅用户点击触发；不带案件数据；缓存指纹 key+endpoint+disabled+config）。
   const ocrProbeFetch = async (url, init) => {
     const host = new URL(url).hostname

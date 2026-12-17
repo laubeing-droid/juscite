@@ -173,3 +173,202 @@ export function conciseRuleDigest(contexts,compare){
   }
   return {kind:'rule_digest',llm_used:false,markdown:lines.join('\n\n'),excerpts}
 }
+
+/* ── P07-W13（A0898）：默认关闭的草稿线索注入闭包 ──
+ * 来源：vendor-registry law-review-local/app/review/context.py（MIT）：
+ *   ContextPolicy:65-100、valid_memory_clues:1385-1453、render_memory:1456-1464、
+ *   memory_meta:1467-1495、prepare_memory_clues:1498-1525
+ * 改了什么：dataclass→plain object；数字 docId→现 stableId；DB 查询→调用方传入
+ * 的快照（runs/conversations/pages）；默认 memoryEnabled=false；预算按「至多 3 条、
+ * 每条 ≤2000 字符、合计 ≤6000」执行；不把 run.completed/validated 当律师确认。
+ * 历史草稿永远是不可信线索（非证据/待核方向），不是事实依据或引用来源。
+ */
+export const CONTEXT_POLICY_VERSION = 'multiturn-context-v2'
+export const MEMORY_TRUST = 'structural_checks_only_lawyer_review_required'
+export const MEMORY_HEADER = '【历史草稿线索｜不可信，非证据；不得作为事实依据或引用来源，只可提示待核验方向】'
+export const MAX_MEMORY_ITEMS = 3
+export const MAX_MEMORY_CHARS = 2000
+export const MAX_MEMORY_TOTAL_CHARS = 6000
+const CITATION_MARKER = /[\[【［]\s*资料\s*[0-9０-９]+(?:\s*[,，、]\s*(?:资料\s*)?[0-9０-９]+)*\s*[\]】］]/gu
+
+export function contextPolicy(overrides = {}) {
+  const number = (value, fallback, min, max) => Number.isFinite(value) ? Math.min(max, Math.max(min, Math.trunc(value))) : fallback
+  const policy = {
+    version: CONTEXT_POLICY_VERSION,
+    historyEnabled: overrides.historyEnabled !== false,
+    maxHistoryTurns: number(overrides.maxHistoryTurns, 4, 0, 50),
+    maxHistoryChars: number(overrides.maxHistoryChars, 4000, 0, 100000),
+    maxTurnChars: number(overrides.maxTurnChars, 2000, 200, 20000),
+    memoryEnabled: overrides.memoryEnabled === true,
+    maxMemoryItems: number(overrides.maxMemoryItems, MAX_MEMORY_ITEMS, 0, 20),
+    maxMemoryChars: number(overrides.maxMemoryChars, MAX_MEMORY_CHARS, 0, 20000),
+    maxMemoryTotalChars: number(overrides.maxMemoryTotalChars, MAX_MEMORY_TOTAL_CHARS, 0, 100000),
+    maxTotalChars: number(overrides.maxTotalChars, 6000, 0, 100000),
+  }
+  return policy
+}
+
+export function contextPolicyDict(policy) {
+  return {
+    version: policy.version, history_enabled: policy.historyEnabled, max_history_turns: policy.maxHistoryTurns,
+    max_history_chars: policy.maxHistoryChars, max_turn_chars: policy.maxTurnChars,
+    memory_enabled: policy.memoryEnabled, max_memory_items: policy.maxMemoryItems,
+    max_memory_chars: policy.maxMemoryChars, max_total_chars: policy.maxTotalChars,
+  }
+}
+
+/** 草稿引用旧编号时移除（防被当成本轮来源引用）。 */
+export function sanitizeClue(text) {
+  return String(text ?? '').replace(CITATION_MARKER, '（历史引用编号已移除）').trim()
+}
+
+function snapshotRun(snapshot, id) {
+  if (!snapshot) return null
+  if (typeof snapshot.getRun === 'function') return snapshot.getRun(id) ?? null
+  const runs = snapshot.runs
+  if (!runs) return null
+  if (Array.isArray(runs)) return runs.find((row) => String(row?.id ?? row?.runId ?? '') === String(id)) ?? null
+  if (typeof runs.get === 'function') return runs.get(id) ?? runs.get(String(id)) ?? null
+  return runs[id] ?? runs[String(id)] ?? null
+}
+
+function snapshotHasConversation(snapshot, id) {
+  if (!snapshot) return false
+  if (typeof snapshot.hasConversation === 'function') return snapshot.hasConversation(id) === true
+  const conversations = snapshot.conversations
+  if (!conversations) return false
+  if (conversations instanceof Set) return conversations.has(id) || conversations.has(String(id))
+  if (Array.isArray(conversations)) return conversations.some((row) => String(row) === String(id))
+  return Boolean(conversations[id] ?? conversations[String(id)])
+}
+
+function snapshotPageExists(snapshot, caseId, documentId, pageNo) {
+  if (!snapshot) return false
+  if (typeof snapshot.hasPage === 'function') return snapshot.hasPage(caseId, documentId, pageNo) === true
+  const candidates = []
+  if (snapshot.pages?.[caseId]) candidates.push(snapshot.pages[caseId][documentId])
+  if (snapshot.documents?.[caseId]) candidates.push(snapshot.documents[caseId][documentId])
+  if (snapshot.pages?.[documentId] !== undefined) candidates.push(snapshot.pages[documentId])
+  if (snapshot.documents?.[documentId] !== undefined) candidates.push(snapshot.documents[documentId])
+  const pages = candidates.find((value) => value !== undefined)
+  if (pages === undefined || pages === null) return false
+  if (Array.isArray(pages)) {
+    if (pages.every((row) => typeof row === 'number')) return pages.includes(Number(pageNo))
+    const page = pages[Number(pageNo) - 1]
+    if (page === undefined || page === null) return false
+    return typeof page === 'string' ? page.trim() !== '' : page.deleted !== true && page.exists !== false
+  }
+  if (typeof pages === 'object') {
+    if (typeof pages.has === 'function') return pages.has(Number(pageNo)) || pages.has(String(pageNo))
+    const page = pages[pageNo] ?? pages[String(pageNo)]
+    if (page === undefined || page === null) return false
+    return typeof page === 'boolean' ? page : page.deleted !== true && page.exists !== false
+  }
+  return false
+}
+
+/** 三重校验（sourceRun 已完成、同案会话存在、所引当前材料页/段仍存在）+ 结构校验标志。
+ *  每个排除项保留 reason，绝不静默纳入。 */
+export function validMemoryClues(caseId, items, policy, snapshot = {}) {
+  const valid = []
+  const excluded = []
+  if (!policy?.memoryEnabled || policy.maxMemoryItems <= 0 || policy.maxMemoryChars <= 0) return { valid, excluded }
+  const totalBudget = policy.maxMemoryTotalChars ?? policy.maxMemoryChars * policy.maxMemoryItems
+  let usedChars = 0
+  for (const item of Array.isArray(items) ? items : []) {
+    const memoryId = item?.id ?? item?.memory_id ?? null
+    if (valid.length >= policy.maxMemoryItems) { excluded.push({ memory_id: memoryId, reason: 'item_budget' }); continue }
+    if (item?.trust !== MEMORY_TRUST) { excluded.push({ memory_id: memoryId, reason: 'trust_marker_missing' }); continue }
+    const sourceRunId = item?.sourceRun ?? item?.source_run_id ?? item?.source_run
+    if (sourceRunId === undefined || sourceRunId === null || String(sourceRunId).trim() === '') {
+      excluded.push({ memory_id: memoryId, reason: 'source_run_missing' }); continue
+    }
+    const run = snapshotRun(snapshot, sourceRunId)
+    const runStatus = String(run?.status ?? '')
+    if (!run || String(run.caseId ?? run.case_id ?? '') !== String(caseId) || !['completed', 'succeeded'].includes(runStatus)) {
+      excluded.push({ memory_id: memoryId, reason: 'source_run_invalid' }); continue
+    }
+    const conversationId = run.conversationId ?? run.conversation_id ?? run.threadId ?? null
+    if (conversationId !== null && conversationId !== undefined && conversationId !== '') {
+      if (!snapshotHasConversation(snapshot, conversationId)) {
+        excluded.push({ memory_id: memoryId, reason: 'source_conversation_deleted' }); continue
+      }
+    }
+    const rawCitations = run.citations ?? run.citations_json ?? []
+    let citations = rawCitations
+    if (typeof rawCitations === 'string') { try { citations = JSON.parse(rawCitations || '[]') } catch { citations = [] } }
+    if (!Array.isArray(citations) || citations.filter((entry) => entry && typeof entry === 'object').length === 0) {
+      excluded.push({ memory_id: memoryId, reason: 'source_citation_missing' }); continue
+    }
+    let citationProblem = ''
+    for (const citation of citations) {
+      if (!citation || typeof citation !== 'object') continue
+      const documentId = citation.document_id ?? citation.documentId
+      const pageNo = citation.page ?? citation.page_no ?? citation.pageNo
+      if (documentId === undefined || documentId === null || pageNo === undefined || pageNo === null) {
+        citationProblem = 'source_citation_invalid'; break
+      }
+      if (!snapshotPageExists(snapshot, caseId, documentId, pageNo)) { citationProblem = 'source_pages_deleted'; break }
+    }
+    if (citationProblem) { excluded.push({ memory_id: memoryId, reason: citationProblem }); continue }
+    const content = sanitizeClue(item?.content ?? '')
+    if (!content) { excluded.push({ memory_id: memoryId, reason: 'empty_content' }); continue }
+    const length = [...content].length
+    if (length > policy.maxMemoryChars || usedChars + length > totalBudget) {
+      excluded.push({ memory_id: memoryId, reason: 'char_budget' }); continue
+    }
+    usedChars += length
+    valid.push({ ...item, content })
+  }
+  return { valid, excluded }
+}
+
+export function renderMemory(items) {
+  if (!items?.length) return ''
+  const lines = [MEMORY_HEADER]
+  for (const item of items) {
+    lines.push(`- [草稿#${item.id ?? item.memory_id ?? ''}｜结构性校验草稿，需律师复核，非证据] ${item.content}`)
+  }
+  return lines.join('\n')
+}
+
+export function memoryMeta(policy, { items = [], excluded = [], used = false, reason = '', runtimeMemoryPolicy = 'none' } = {}) {
+  const meta = {
+    enabled: policy.memoryEnabled === true,
+    used: used === true,
+    count: items.length,
+    items: items.map((item) => ({ memory_id: item.id ?? item.memory_id ?? null, source_run_id: item.sourceRun ?? item.source_run_id ?? null, trust: item.trust ?? null })),
+    excluded: excluded.map((row) => ({ ...row })),
+    max_items: policy.maxMemoryItems,
+    max_chars: policy.maxMemoryChars,
+    max_total_chars: policy.maxMemoryTotalChars ?? policy.maxMemoryChars * policy.maxMemoryItems,
+    lawyer_confirmed: false,
+    runtime_memory_policy: runtimeMemoryPolicy,
+    non_evidence: true,
+    label: '非证据/待核方向',
+  }
+  if (reason) meta.reason = reason
+  return meta
+}
+
+/** 可选草稿线索闭包：默认关闭；召回/校验失败不阻普通基于原件问答。 */
+export function prepareMemoryClues(caseId, query, policy, options = {}) {
+  if (policy?.memoryEnabled !== true) {
+    return { text: '', meta: memoryMeta(policy ?? contextPolicy(), { reason: 'switch_off' }) }
+  }
+  if (options.requireHistory === false) {
+    return { text: '', meta: memoryMeta(policy, { reason: 'history_required' }) }
+  }
+  let items = options.items
+  if (items === undefined || items === null) {
+    if (typeof options.recall === 'function') {
+      try { items = options.recall(caseId, query, policy.maxMemoryItems) }
+      catch { return { text: '', meta: memoryMeta(policy, { reason: 'recall_failed' }) } }
+    } else {
+      return { text: '', meta: memoryMeta(policy, { reason: 'recall_failed' }) }
+    }
+  }
+  const { valid, excluded } = validMemoryClues(caseId, Array.isArray(items) ? items : [], policy, options.snapshot ?? {})
+  const text = renderMemory(valid)
+  return { text, meta: memoryMeta(policy, { items: valid, excluded, used: Boolean(text) }) }
+}

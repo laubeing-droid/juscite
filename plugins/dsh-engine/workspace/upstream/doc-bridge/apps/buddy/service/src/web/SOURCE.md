@@ -15,3 +15,12 @@
 结果校验/workspace_web_search 工具注册）与 `plugins/dsh-engine/workspace/web-network.mjs`（resolvedAddressFetch
 解析地址 pinning + 重定向逐跳复查 + 本机 HTTP CONNECT 代理）另行实现并接线。AGPL-3.0 强著佐权：对外分发或联网
 提供服务须以同一许可公开相应源码或另获授权。
+
+## P07-W13（K0114）运行面移植（不复制本目录原件，适配实现另落 web-search.mjs）
+
+本包不改本目录任何原件（AGPL-3.0 原件仍保持 P13-W06 逐字节状态）：`plugins/dsh-engine/workspace/web-search.mjs`
+把四件原件的后端/collector 逻辑机械转 JS（NativeSearchResultCollector、DeepSeekSearchCollector、nativeWebSearch、
+buildNativeSearchRequest、piNativeSearch、deepSeekSearchPayload、publicWebSearch/tavilySearch），改四处边界：
+fetch→本机出站面、模型调用→现 Models、凭据→现插件 config/keychain、搜索记录→owner 的 source-aware 记录
+（search_executed 字段）。该派生文件沿用 AGPL-3.0 来源义务，不得标 MIT 或其他宽许可；public HTML 解析/空态/
+限流等原语复用同包 `web-search.js`，不重复实现第二套。

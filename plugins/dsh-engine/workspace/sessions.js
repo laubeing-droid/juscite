@@ -36,7 +36,13 @@ export function createSessionsService({ dataDir }) {
     threadId TEXT PRIMARY KEY, text TEXT NOT NULL, revision INTEGER NOT NULL, updatedAt TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS question_refs (
     threadId TEXT, inputId TEXT, turnId TEXT, itemId TEXT, status TEXT, delivered INTEGER,
-    PRIMARY KEY(threadId, inputId))`)
+    PRIMARY KEY(threadId, inputId));
+    CREATE TABLE IF NOT EXISTS pending_messages (
+    threadId TEXT NOT NULL, clientRequestId TEXT NOT NULL, text TEXT NOT NULL,
+    resourceIds TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'queued',
+    turnId TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '',
+    createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL,
+    PRIMARY KEY(threadId, clientRequestId))`)
   if (!db.prepare("PRAGMA table_info(drafts)").all().some(column => column.name==='resources'))
     db.exec("ALTER TABLE drafts ADD COLUMN resources TEXT NOT NULL DEFAULT '[]'")
   // P13-W07（A1295）：本插件为自己发起的 turn/worker 记真 ID；停止/删案按该案任务
@@ -57,10 +63,115 @@ export function createSessionsService({ dataDir }) {
   const receipt = db.prepare('SELECT delivered FROM question_refs WHERE threadId=? AND inputId=?')
   const draftKey = key => typeof key==='string' && key.startsWith('new:') && key.length<=4096 ? key : id(key)
   const get = key => read.get(draftKey(key)) ?? { threadId:key, text:'', revision:0 }
+  // P07-W13（K0303）：停止/失败期间新消息只入队不发送（同一 turn 队列，不造第二队列）；
+  // accepted 只代表入队不代表模型已读；用户明确续跑才按 FIFO 消费；同 clientRequestId 幂等不双发。
+  const pendingKey = value => {
+    if (typeof value !== 'string' || !/^[\w:.-]{1,160}$/.test(value)) fail('session_invalid_id')
+    return value
+  }
+  const readPending = db.prepare('SELECT * FROM pending_messages WHERE threadId=? AND clientRequestId=?')
+  const listPendingRows = db.prepare('SELECT * FROM pending_messages WHERE threadId=? ORDER BY createdAt, rowid')
+  const queueLabel = status => status === 'queued' ? '已入队待续跑' : status === 'consumed' ? '已续跑' : status === 'failed' ? '续跑失败' : '已入队'
+  const pendingRow = row => row && ({
+    threadId: row.threadId, clientRequestId: row.clientRequestId, text: row.text,
+    resourceIds: (() => { try { const value = JSON.parse(row.resourceIds ?? '[]'); return Array.isArray(value) ? value : [] } catch { return [] } })(),
+    status: row.status, statusLabel: queueLabel(row.status), turnId: row.turnId, detail: row.detail,
+    createdAt: row.createdAt, updatedAt: row.updatedAt,
+  })
+  const nowIso = () => new Date().toISOString()
+  function queueResponse(row, extra = {}) {
+    return { accepted: true, read: false, sent: row.status === 'consumed', duplicate: false,
+      status: row.status, statusLabel: queueLabel(row.status), message: pendingRow(row), ...extra }
+  }
+  function enqueueMessage(input = {}) {
+    const threadId = id(input.threadId)
+    const clientRequestId = pendingKey(input.clientRequestId)
+    if (typeof input.text !== 'string' || !input.text.trim() || input.text.length > 20000) fail('invalid_draft')
+    const resourceIds = Array.isArray(input.resourceIds) ? input.resourceIds.filter((v) => typeof v === 'string' && v) : []
+    const existing = readPending.get(threadId, clientRequestId)
+    if (existing) return { ...queueResponse(existing, { duplicate: true }), accepted: true }
+    const at = nowIso()
+    db.prepare(`INSERT INTO pending_messages(threadId,clientRequestId,text,resourceIds,status,createdAt,updatedAt)
+      VALUES(?,?,?,?, 'queued', ?,?)`).run(threadId, clientRequestId, input.text, JSON.stringify(resourceIds), at, at)
+    return queueResponse(readPending.get(threadId, clientRequestId))
+  }
+  function listQueue(threadId) {
+    const key = id(threadId)
+    const items = listPendingRows.all(key).map(pendingRow)
+    return { threadId: key, items, queued: items.filter((row) => row.status === 'queued').length }
+  }
+  async function threadTurnState(threadId, { requestHeaders, signal } = {}) {
+    let thread
+    try {
+      thread = await loopback('/v1/threads/' + encodeURIComponent(threadId), { requestHeaders, signal })
+    } catch (error) {
+      if (error?.status === 404 || error?.workspaceStatus === 404) fail('session_not_found', 404)
+      throw error
+    }
+    const turns = Array.isArray(thread?.turns) ? thread.turns : []
+    const active = turns.some((turn) => ['running', 'queued'].includes(turn?.status))
+    const lastStatus = turns.at(-1)?.status ?? thread?.status ?? ''
+    const stoppedOrFailed = ['cancelled', 'failed', 'aborted', 'interrupted', 'stopping'].includes(lastStatus)
+    return { active, stoppedOrFailed, lastStatus }
+  }
+  async function sendMessage(input = {}, { deliver, requestHeaders, signal } = {}) {
+    const threadId = id(input.threadId)
+    const clientRequestId = pendingKey(input.clientRequestId)
+    const existing = readPending.get(threadId, clientRequestId)
+    if (existing) return queueResponse(existing, { duplicate: true })
+    const state = await threadTurnState(threadId, { requestHeaders, signal })
+    if (state.active || state.stoppedOrFailed || typeof deliver !== 'function') {
+      const queued = enqueueMessage(input)
+      return { ...queued, held: true, reason: state.active ? 'turn_active' : state.stoppedOrFailed ? 'turn_stopped_or_failed' : 'deliver_unavailable' }
+    }
+    if (typeof input.text !== 'string' || !input.text.trim() || input.text.length > 20000) fail('invalid_draft')
+    const resourceIds = Array.isArray(input.resourceIds) ? input.resourceIds.filter((v) => typeof v === 'string' && v) : []
+    const at = nowIso()
+    db.prepare(`INSERT INTO pending_messages(threadId,clientRequestId,text,resourceIds,status,createdAt,updatedAt)
+      VALUES(?,?,?,?, 'delivering', ?,?)`).run(threadId, clientRequestId, input.text, JSON.stringify(resourceIds), at, at)
+    try {
+      const receipt = await deliver({ threadId, clientRequestId, text: input.text, resourceIds })
+      db.prepare(`UPDATE pending_messages SET status='consumed', turnId=?, updatedAt=? WHERE threadId=? AND clientRequestId=? AND status='delivering'`)
+        .run(String(receipt?.turnId ?? ''), nowIso(), threadId, clientRequestId)
+      return { ...queueResponse(readPending.get(threadId, clientRequestId)), sent: true }
+    } catch (error) {
+      db.prepare(`UPDATE pending_messages SET status='failed', detail=?, updatedAt=? WHERE threadId=? AND clientRequestId=? AND status='delivering'`)
+        .run(String(error?.message ?? error), nowIso(), threadId, clientRequestId)
+      return { ...queueResponse(readPending.get(threadId, clientRequestId)), sent: false, error_code: 'send_failed' }
+    }
+  }
+  async function resumeQueue(threadId, { deliver } = {}) {
+    const key = id(threadId)
+    if (typeof deliver !== 'function') fail('queue_deliver_unavailable', 503)
+    const delivered = [], failed = []
+    for (const row of listPendingRows.all(key)) {
+      if (row.status !== 'queued') continue
+      const claim = db.prepare(`UPDATE pending_messages SET status='delivering', updatedAt=? WHERE threadId=? AND clientRequestId=? AND status='queued'`)
+        .run(nowIso(), key, row.clientRequestId)
+      if (claim.changes !== 1) continue
+      try {
+        const receipt = await deliver({ ...pendingRow(row) })
+        db.prepare(`UPDATE pending_messages SET status='consumed', turnId=?, updatedAt=? WHERE threadId=? AND clientRequestId=?`)
+          .run(String(receipt?.turnId ?? ''), nowIso(), key, row.clientRequestId)
+        delivered.push(pendingRow(readPending.get(key, row.clientRequestId)))
+      } catch (error) {
+        db.prepare(`UPDATE pending_messages SET status='failed', detail=?, updatedAt=? WHERE threadId=? AND clientRequestId=?`)
+          .run(String(error?.message ?? error), nowIso(), key, row.clientRequestId)
+        failed.push({ clientRequestId: row.clientRequestId, error: String(error?.message ?? error) })
+        break
+      }
+    }
+    const queue = listQueue(key)
+    return { threadId: key, ok: failed.length === 0, delivered, failed, remaining: queue.items.filter((row) => row.status === 'queued') }
+  }
   return {
     db,
     close: () => db.close(),
     perform:library.perform,
+    enqueueMessage,
+    sendMessage,
+    resumeQueue,
+    listQueue,
     /** 登记本服务发起的任务（供按案取消/收尾）；返回任务记录。 */
     registerTask(threadId, caseId, kind = 'task', turnId = '') {
       if (typeof threadId !== 'string' || !threadId || typeof caseId !== 'string' || !caseId || typeof kind !== 'string' || !kind) fail('session_invalid_id')

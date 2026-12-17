@@ -4658,3 +4658,635 @@ section('P07-W51','中文技能目录、ZIP、按需读件与法源边界',async
   }finally{await knowledge.close()}
 })
 
+
+section('P07-W13', '工作台会话与检索：会话队列/任务历史、草稿线索（默认关）、多引擎联网搜索与页族回归', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join, resolve, dirname } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const { createRequire } = await import('node:module');
+  const { execFileSync } = await import('node:child_process');
+  const { DatabaseSync } = await import('node:sqlite');
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const rc = await import('../plugins/dsh-engine/workspace/review-context.js');
+  const webSearchMod = await import('../plugins/dsh-engine/workspace/web-search.mjs');
+  const { createResearchRecordStore } = await import('../plugins/dsh-engine/workspace/research-record.js');
+
+  // ══════════ A. review-context：草稿线索闭包（默认关/预算/三重校验/排除理由） ══════════
+  const defaultPolicy = rc.contextPolicy();
+  assert.equal(defaultPolicy.memoryEnabled, false, '默认 memoryEnabled=false（开关关闭）');
+  assert.deepEqual([defaultPolicy.maxMemoryItems, defaultPolicy.maxMemoryChars], [3, 2000], '预算 3 条 / 每条 2000 字符');
+  assert.equal(rc.contextPolicyDict(defaultPolicy).memory_enabled, false, 'policy dict memory_enabled=false');
+  const clueSnapshot = {
+    runs: {
+      ok: { id: 'ok', caseId: 'caseA', status: 'succeeded', conversationId: 'conv-a', citations: [{ document_id: 'doc-a', page: 1 }] },
+      running: { id: 'running', caseId: 'caseA', status: 'running', conversationId: 'conv-a', citations: [{ document_id: 'doc-a', page: 1 }] },
+      cross: { id: 'cross', caseId: 'caseB', status: 'succeeded', conversationId: 'conv-a', citations: [{ document_id: 'doc-a', page: 1 }] },
+      deletedConv: { id: 'deletedConv', caseId: 'caseA', status: 'succeeded', conversationId: 'conv-gone', citations: [{ document_id: 'doc-a', page: 1 }] },
+      deletedPage: { id: 'deletedPage', caseId: 'caseA', status: 'succeeded', conversationId: 'conv-a', citations: [{ document_id: 'doc-a', page: 9 }] },
+    },
+    conversations: ['conv-a'],
+    hasPage: (_caseId, documentId, pageNo) => documentId === 'doc-a' && pageNo === 1,
+  };
+  const clueItems = [
+    { id: 'c-running', trust: rc.MEMORY_TRUST, sourceRun: 'running', content: '失效运行线索' },
+    { id: 'c-cross', trust: rc.MEMORY_TRUST, sourceRun: 'cross', content: '跨案线索' },
+    { id: 'c-deleted-conv', trust: rc.MEMORY_TRUST, sourceRun: 'deletedConv', content: '已删会话线索' },
+    { id: 'c-deleted-page', trust: rc.MEMORY_TRUST, sourceRun: 'deletedPage', content: '已删来源页线索' },
+    { id: 'c-over-2000', trust: rc.MEMORY_TRUST, sourceRun: 'ok', content: '字'.repeat(2001) },
+    { id: 'c-no-trust', sourceRun: 'ok', content: '缺结构校验标志线索' },
+    { id: 'c-ok-1', trust: rc.MEMORY_TRUST, sourceRun: 'ok', content: '草稿甲 [资料1] 甲确认金额100元' },
+    { id: 'c-ok-2', trust: rc.MEMORY_TRUST, sourceRun: 'ok', content: '草稿乙 约定解除日期待核' },
+    { id: 'c-ok-3', trust: rc.MEMORY_TRUST, sourceRun: 'ok', content: '草稿丙 第二页提示' },
+    { id: 'c-overflow', trust: rc.MEMORY_TRUST, sourceRun: 'ok', content: '草稿丁 第4条预算外线索' },
+  ];
+  const offClues = rc.prepareMemoryClues('caseA', '金额', defaultPolicy, { items: clueItems, snapshot: clueSnapshot });
+  assert.equal(offClues.text, '', '默认关闭零注入');
+  assert.equal(offClues.meta.reason, 'switch_off', '默认关闭 reason=switch_off');
+  const enabledClues = rc.prepareMemoryClues('caseA', '金额', rc.contextPolicy({ memoryEnabled: true }), { items: clueItems, snapshot: clueSnapshot });
+  assert.equal(enabledClues.meta.count, 3, '显式开启后至多 3 条');
+  assert.equal(enabledClues.meta.items.length, 3, 'meta.items 3 条');
+  const renderedLines = enabledClues.text.split('\n');
+  assert.equal(renderedLines[0], rc.MEMORY_HEADER, '首行固定非证据/待核方向提示');
+  assert.match(renderedLines[0], /非证据/, '标注非证据');
+  assert.match(renderedLines[0], /待核验方向/, '标注待核验方向');
+  assert.ok(renderedLines.length === 4, '表头 + 3 条线索');
+  for (const line of renderedLines.slice(1)) {
+    assert.ok([...line].length <= 2000 + 80, '每条线索内容预算 ≤2000 字符（含前缀）');
+  }
+  assert.ok(enabledClues.text.includes('甲确认金额100元') && enabledClues.text.includes('草稿乙') && enabledClues.text.includes('草稿丙'), '有效同案线索进入');
+  assert.ok(!enabledClues.text.includes('资料1]') && enabledClues.text.includes('（历史引用编号已移除）'), '历史[资料N]编号被移除');
+  assert.ok(!enabledClues.text.includes('法律已核'), '不出现法律已核类宣称');
+  const excludedReasons = enabledClues.meta.excluded.map((row) => row.reason).sort();
+  for (const reason of ['source_run_invalid', 'source_conversation_deleted', 'source_pages_deleted', 'char_budget', 'trust_marker_missing', 'item_budget']) {
+    assert.ok(excludedReasons.includes(reason), '排除理由可见: ' + reason + ' ' + JSON.stringify(excludedReasons));
+  }
+  assert.equal(enabledClues.meta.excluded.find((row) => row.memory_id === 'c-cross')?.reason, 'source_run_invalid', '跨案线索 reason=source_run_invalid');
+  assert.equal(enabledClues.meta.excluded.find((row) => row.memory_id === 'c-over-2000')?.reason, 'char_budget', '超 2000 字符线索被 char_budget 排除');
+  assert.equal(enabledClues.meta.excluded.find((row) => row.memory_id === 'c-deleted-page')?.reason, 'source_pages_deleted', '已删来源页 reason=source_pages_deleted');
+  assert.equal(enabledClues.meta.lawyer_confirmed, false, '不把 run.completed/validated 当律师确认');
+  assert.equal(enabledClues.meta.non_evidence, true, '非证据标志');
+  const recallFailed = rc.prepareMemoryClues('caseA', '金额', rc.contextPolicy({ memoryEnabled: true }), { recall() { throw new Error('synthetic recall down') } });
+  assert.equal(recallFailed.text, '', '召回失败零注入');
+  assert.equal(recallFailed.meta.reason, 'recall_failed', '召回失败不抛错且 reason=recall_failed');
+
+  // ══════════ B. web-search.mjs：collector/后端移植 + fake 搜索 transport 三态 ══════════
+  const fakeKeychain = (value) => ({ get: async (key) => key === 'websearch.tavily.api_key' ? value : (key === 'websearch.provider' ? 'tavily' : null) });
+  const noKeyEngines = await webSearchMod.availableWebSearchEngines({ keychain: fakeKeychain(null) });
+  assert.equal(noKeyEngines.engines.find((e) => e.id === 'tavily').available, false, '无 Key tavily 显示不可用');
+  assert.equal(noKeyEngines.engines.find((e) => e.id === 'tavily').reason, 'not_configured', '无 Key reason=not_configured');
+  assert.equal(noKeyEngines.engines.find((e) => e.id === 'duckduckgo').available, true, '公共网页引擎可用（无需 Key）');
+  assert.equal(noKeyEngines.scope.kind, 'public-web', '范围标公开网页');
+  const keyEngines = await webSearchMod.availableWebSearchEngines({ keychain: fakeKeychain('synthetic-key') });
+  assert.equal(keyEngines.engines.find((e) => e.id === 'tavily').available, true, '有 Key tavily 显示可用');
+  const records = [];
+  const recordSearch = async (record) => { records.push(record); };
+  const fakeTavily = (payload) => async () => new Response(JSON.stringify(payload), { status: 200, headers: { 'content-type': 'application/json' } });
+  const noKeyResult = await webSearchMod.workspaceWebSearch({ query: '合成检索', engine: 'tavily' }, { keychain: fakeKeychain(null), recordSearch });
+  assert.deepEqual([noKeyResult.ok, noKeyResult.executed, noKeyResult.searched, noKeyResult.error_code], [false, false, false, 'not_configured'], '无 Key 具名 not_configured 且未执行');
+  assert.match(noKeyResult.error, /Key/i, '无 Key 错误信息可读');
+  const okResult = await webSearchMod.workspaceWebSearch({ query: '合成检索', engine: 'tavily' }, {
+    keychain: fakeKeychain('synthetic-key'), recordSearch,
+    fetchExternal: fakeTavily({ results: [{ title: '合成来源一', url: 'https://example.invalid/a', content: '合成摘要一' }], usage: { credits: 1 } }),
+  });
+  assert.equal(okResult.ok, true, '有效 Key 搜索成功');
+  assert.equal(okResult.executed, true, 'executed=true');
+  assert.equal(okResult.searched, true, 'searched=true');
+  assert.equal(okResult.engine, 'tavily', '显示实际引擎');
+  assert.equal(okResult.engineLabel, 'Tavily API', '引擎显示标签');
+  assert.equal(okResult.sources.length, 1, '返回来源');
+  assert.equal(okResult.sources[0].url, 'https://example.invalid/a', '来源 URL 原样可核');
+  assert.equal(okResult.scope.kind, 'public-web', '范围公开网页');
+  assert.equal(okResult.scope.notLegalAuthority, true, '网络摘要不冒充法条原文');
+  assert.equal(okResult.notLegalAuthority, true, '结果标 notLegalAuthority');
+  assert.equal(okResult.usage.cost, null, '费用未知不报 0');
+  assert.equal(records.at(-1).type, 'search_executed', '搜索记录类型 search_executed');
+  assert.equal(records.at(-1).executed, true, '记录 executed=true');
+  assert.equal(records.at(-1).untrusted, true, '记录 source-aware untrusted');
+  assert.ok(!JSON.stringify(records.at(-1)).includes('synthetic-key'), '搜索记录不含密钥');
+  const rateResult = await webSearchMod.workspaceWebSearch({ query: '合成检索', engine: 'tavily' }, {
+    config: { tavilyApiKey: 'synthetic-key' }, recordSearch,
+    fetchExternal: async () => new Response('', { status: 429 }),
+  });
+  assert.deepEqual([rateResult.ok, rateResult.executed, rateResult.error_code], [false, false, 'rate_limited'], '429 具名 rate_limited');
+  const emptyResult = await webSearchMod.workspaceWebSearch({ query: '合成检索', engine: 'tavily' }, {
+    config: { tavilyApiKey: 'synthetic-key' }, recordSearch,
+    fetchExternal: fakeTavily({ results: [] }),
+  });
+  assert.deepEqual([emptyResult.ok, emptyResult.executed, emptyResult.empty, emptyResult.sources.length], [true, true, true, 0], '空结果明示 empty=true');
+  const emptyQuery = await webSearchMod.workspaceWebSearch({ query: '' }, { recordSearch });
+  assert.deepEqual([emptyQuery.ok, emptyQuery.executed, emptyQuery.searched, emptyQuery.error_code], [false, false, false, 'invalid_query'], '未执行（空查询）不宣称已搜');
+  const nativeUnsupported = await webSearchMod.workspaceWebSearch({ query: '合成', engine: 'native' }, { nativeSupport: async () => ({ supported: false }), recordSearch });
+  assert.deepEqual([nativeUnsupported.ok, nativeUnsupported.executed, nativeUnsupported.error_code], [false, false, 'WEB_NATIVE_SEARCH_NOT_USED'], 'native 未声明支持具名拒绝');
+  // 公共 HTML 后端假 transport（无 Key）
+  const ddgHtml = '<html><body><div id="links"><div class="web-result"><a class="result__a" href="https://site.example/r1">合成标题</a><a class="result__snippet">合成摘要</a></div></div></body></html>';
+  const publicResult = await webSearchMod.workspaceWebSearch({ query: '合成检索', engine: 'duckduckgo' }, {
+    recordSearch, fetchExternal: async () => new Response(ddgHtml, { status: 200, headers: { 'content-type': 'text/html' } }),
+  });
+  assert.equal(publicResult.ok, true, '公共网页后端可搜');
+  assert.equal(publicResult.sources[0].url, 'https://site.example/r1', '公共后端来源 URL 保留');
+  assert.equal(publicResult.engine, 'duckduckgo', '引擎显示 duckduckgo');
+  // collector 移植：只有真实 web_search 执行事件才 executed；模型文本带 URL 不算
+  const hallucinationCollector = new webSearchMod.NativeSearchResultCollector('openai');
+  hallucinationCollector.accept({ type: 'response.completed', response: { status: 'completed', output: [{ type: 'message', content: [{ type: 'text', text: '见 https://fake.example/not-search' }] }] } });
+  assert.throws(() => hallucinationCollector.result(), (error) => error.code === 'WEB_NATIVE_SEARCH_NOT_USED', '模型文本带 URL 不视为已检索');
+  const nativeCollector = new webSearchMod.NativeSearchResultCollector('openai');
+  const done = nativeCollector.accept({ type: 'response.completed', response: { status: 'completed', output: [{ type: 'web_search_call', status: 'completed', action: { sources: [{ url: 'https://native.example/1', title: '原生来源' }] } }] } });
+  assert.equal(done, true, 'response.completed 返回完成');
+  assert.equal(nativeCollector.result().sources[0].url, 'https://native.example/1', 'NativeSearchResultCollector 聚合来源');
+  const deepseekCollector = new webSearchMod.DeepSeekSearchCollector();
+  deepseekCollector.accept({ choices: [{ index: 0, delta: { content: '无搜索' }, finish_reason: 'stop' }] });
+  assert.throws(() => deepseekCollector.result(), (error) => error.code === 'WEB_NATIVE_SEARCH_NOT_USED', 'DeepSeek 未调用搜索工具具名 WEB_NATIVE_SEARCH_NOT_USED');
+  assert.equal(webSearchMod.isDeepSeekSearchModel({ api: 'openai-completions', id: 'deepseek-flash', baseUrl: 'https://api.deepseek.com' }), true, 'isDeepSeekSearchModel');
+  assert.equal(webSearchMod.deepSeekSearchPayload({ model: 'deepseek-flash', tool_choice: 'auto', stream: true }).tools[0].type, 'deepseek_web_search', 'deepSeekSearchPayload 注入搜索工具');
+  const sseBody = [
+    'data: {"type":"response.output_text.delta","delta":"概括"}',
+    'data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"web_search_call","status":"completed","action":{"sources":[{"url":"https://native.example/2","title":"SSE来源"}]}}]}}',
+    '',
+  ].join('\n\n');
+  const fakeNativeModels = {
+    getAuth: async () => ({ auth: { apiKey: 'synthetic', headers: {}, baseUrl: 'https://api.example.invalid' } }),
+  };
+  const nativeRun = await webSearchMod.nativeWebSearch(
+    async () => new Response(sseBody, { status: 200, headers: { 'content-type': 'text/event-stream' } }),
+    fakeNativeModels,
+    { api: 'openai-responses', id: 'gpt-synthetic', baseUrl: 'https://api.example.invalid', headers: {}, maxTokens: 2048 },
+    '合成检索', undefined,
+  );
+  assert.equal(nativeRun.sources[0].url, 'https://native.example/2', 'nativeWebSearch SSE 构建/聚合来源');
+  assert.equal(nativeRun.generatedSummary, '概括', 'nativeWebSearch 生成概括明示');
+  let piStreamed = false;
+  const piResult = await webSearchMod.piNativeSearch(
+    async () => new Response('', { status: 200 }),
+    { completeSimple: async (_model, _req, options) => { piStreamed = true; await options.fetch('https://api.example.invalid/responses', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }); options.onProviderStreamEvent({ type: 'response.completed', response: { status: 'completed', output: [{ type: 'web_search_call', status: 'completed', action: { sources: [{ url: 'https://native.example/3', title: 'Pi来源' }] } }] } }); return { stopReason: 'stop' }; } },
+    { api: 'openai-responses', id: 'gpt-synthetic', baseUrl: 'https://api.example.invalid', headers: {}, maxTokens: 2048 },
+    '合成检索', undefined, new webSearchMod.NativeSearchResultCollector('openai'), (payload) => payload,
+  );
+  assert.equal(piStreamed, true, 'piNativeSearch 经现 Models completeSimple 入口');
+  assert.equal(piResult.sources[0].url, 'https://native.example/3', 'piNativeSearch 入口形状返回来源');
+
+  // ══════════ C. 合成会话/搜索/线索/五页面：真实插件 rig ══════════
+  const skillsIsolation = mkdtempSync(join(tmpdir(), 'p07w13-skills-'));
+  const skillsRoot = join(skillsIsolation, 'roots');
+  const skillDir = join(skillsRoot, 'demo-skill');
+  mkdirSync(skillDir, { recursive: true });
+  mkdirSync(join(skillsIsolation, 'skills'), { recursive: true });
+  mkdirSync(join(skillsIsolation, 'market'), { recursive: true });
+  mkdirSync(join(skillsIsolation, 'trash'), { recursive: true });
+  writeFileSync(join(skillDir, 'SKILL.md'), '---\nname: demo-skill\ndescription: 合成技能说明\n---\n\n合成技能正文\n', 'utf8');
+  const savedSkillEnv = new Map();
+  const skillEnv = {
+    JUSCITE_SKILL_ROOTS: skillsRoot, JUSCITE_SKILLS_DIR: join(skillsIsolation, 'skills'),
+    JUSCITE_SKILL_MARKET: join(skillsIsolation, 'market'), JUSCITE_SKILL_TRASH: join(skillsIsolation, 'trash'),
+    JUSCITE_SKILLS_CUSTOM_ROOT: join(skillsIsolation, 'custom'), JUSCITE_SKILLS_TRASH_ROOT: join(skillsIsolation, 'trash2'),
+    JUSCITE_USER_SKILL_ROOT: join(skillsIsolation, 'user'), JUSCITE_NATIVE_SKILL_ROOTS: join(skillsIsolation, 'native'),
+    JUSCITE_ASSETS_SKILL_ROOT: join(skillsIsolation, 'assets'),
+  };
+  for (const [key, value] of Object.entries(skillEnv)) { savedSkillEnv.set(key, process.env[key]); process.env[key] = value; }
+
+  const docsByCase = {
+    case18: [
+      { id: 'doc0', case_id: 'case18', title: '材料甲.txt', revision: 1, content: '甲确认金额100元\f第二页内容' },
+      { id: 'doc1', case_id: 'case18', title: '材料乙.txt', revision: 1, content: '合同解除条款\f第三页内容' },
+    ],
+    case19: [
+      { id: 'doc9', case_id: 'case19', title: '材料丙.txt', revision: 1, content: '另一案金额记录\f另一案第二页' },
+    ],
+  };
+  let threadSeq = 0;
+  const threads = new Map();
+  const turnPosts = [];
+  const queuePosts = [{ threadId: 'thread-q', prompts: [], ids: [] }, { threadId: 'thread-f', prompts: [], ids: [] }];
+  const findQueueLog = (threadId) => queuePosts.find((row) => row.threadId === threadId);
+  const sseResponseText = JSON.stringify({ decision: 'supported', reason: '按本轮原文', findings: [{ text: '甲确认金额100元', sources: [1] }] });
+  const extra = async (req, res, url) => {
+    const p = url.pathname;
+    const send = (data, status = 200) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(data)); return true; };
+    if (p.endsWith('/workbench/case')) {
+      const id = url.searchParams.get('id');
+      if (id === 'case18' || id === 'case19') return send({ case: { id } });
+      return send({ case: { id: 'not-authorized' } }, 403);
+    }
+    if (p === '/v1/dsh/plugin-api/api/juscite-docs/documents' && (url.searchParams.get('caseId') === 'case18' || url.searchParams.get('caseId') === 'case19')) {
+      return send({ documents: docsByCase[url.searchParams.get('caseId')] });
+    }
+    if (p === '/v1/dsh/plugin-api/api/juscite-docs/documents/get' && ['doc0', 'doc1', 'doc9'].includes(url.searchParams.get('id'))) {
+      const doc = [...docsByCase.case18, ...docsByCase.case19].find((row) => row.id === url.searchParams.get('id'));
+      return send({ document: doc });
+    }
+    if (p === '/v1/threads/thread-q' || p === '/v1/threads/thread-f' || p === '/v1/threads/thread-q/turns' || p === '/v1/threads/thread-f/turns') {
+      const tid = p.includes('thread-q') ? 'thread-q' : 'thread-f';
+      if (req.method === 'POST') {
+        let data = ''; for await (const chunk of req) data += chunk;
+        const body = JSON.parse(data || '{}');
+        const log = findQueueLog(tid);
+        log.prompts.push(body.prompt); log.ids.push(body.clientRequestId);
+        return send({ turnId: tid + '-turn-' + log.prompts.length });
+      }
+      return send({ id: tid, caseId: 'case18', turns: [{ id: tid + '-last', status: tid === 'thread-q' ? 'cancelled' : 'failed', items: [] }] });
+    }
+    if (p === '/v1/threads' && req.method === 'POST') {
+      const thread = { id: 'thread-p07w13-' + (++threadSeq), caseId: '', turns: [] };
+      threads.set(thread.id, thread);
+      return send(thread);
+    }
+    if (p.startsWith('/v1/threads/')) {
+      const rest = p.slice('/v1/threads/'.length);
+      const slash = rest.indexOf('/');
+      const tid = slash < 0 ? rest : rest.slice(0, slash);
+      const tail = slash < 0 ? '' : rest.slice(slash + 1);
+      const thread = threads.get(tid);
+      if (!thread) return send({ error: 'thread not found' }, 404);
+      if (!tail) {
+        if (req.method === 'PATCH') {
+          let data = ''; for await (const chunk of req) data += chunk;
+          const body = JSON.parse(data || '{}');
+          thread.caseId = body.caseId ?? thread.caseId;
+        }
+        return send({ id: thread.id, caseId: thread.caseId, turns: thread.turns });
+      }
+      if (tail === 'turns' && req.method === 'POST') {
+        let data = ''; for await (const chunk of req) data += chunk;
+        const body = JSON.parse(data || '{}');
+        const turnId = 'turn-' + tid + '-' + (thread.turns.length + 1);
+        thread.turns.push({
+          id: turnId, threadId: tid, status: 'completed', items: [
+            { kind: 'user_message', id: 'um-' + turnId, text: body.prompt || '', status: 'completed' },
+            { kind: 'assistant_text', id: 'as-' + turnId, text: sseResponseText, status: 'completed' },
+          ],
+        });
+        thread.lastResponseText = sseResponseText;
+        turnPosts.push({ threadId: tid, body });
+        return send({ turnId });
+      }
+      if (tail === 'events') {
+        const turnId = thread.turns.at(-1)?.id;
+        const frame = (seq, kind, data) => ({ threadId: tid, turnId, seq, kind, data });
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.end('data: ' + JSON.stringify([frame(1, 'assistant_text_delta', { item: { id: 'answer', text: thread.lastResponseText || '' } }), frame(2, 'turn_completed', {})]) + '\n\n');
+        return true;
+      }
+      if (tail.startsWith('turn')) return send({ ok: true });
+      return send({ id: tid, caseId: thread.caseId, turns: thread.turns });
+    }
+    return false;
+  };
+  let rig;
+  try {
+    rig = await absorbRig({ plugins: ['workspace', 'docs', 'skills'], domain: 'workspace', toolOwner: 'juscite.bridge.juscite-workspace', extra });
+    // ── B2. research-record 草稿线索索引 + 搜索记录 ──
+    const storeDir = join(rig.root, 'p07w13-records');
+    mkdirSync(storeDir, { recursive: true });
+    const store = createResearchRecordStore({ dataDir: storeDir });
+    assert.equal(store.readMemoryClueSwitch('caseA'), false, '线索开关默认 false');
+    store.setMemoryClueSwitch('caseA', { enabled: true });
+    assert.equal(store.readMemoryClueSwitch('caseA'), true, '显式开启后开关 true');
+    const store2 = createResearchRecordStore({ dataDir: storeDir });
+    assert.equal(store2.readMemoryClueSwitch('caseA'), true, '重启（新实例）开关状态保持');
+    const saved = store.saveMemoryClues('caseA', [{
+      id: 'clue-1', content: '草稿线索正文', trust: rc.MEMORY_TRUST, sourceRun: 'run-1', reportDocId: 'rr-1',
+      paragraphRef: { documentId: 'doc-a', pageNo: 1 }, validation: { structureChecked: true, reason: '' },
+      curation: { state: 'draft' }, body: 'RAW-MATERIAL-BODY', fid: 'FID-BODY', rawBody: 'RAW',
+    }]);
+    assert.equal(saved.clues[0].sourceRun, 'run-1', '线索索引保存 sourceRun');
+    assert.equal(saved.clues[0].reportDocId, 'rr-1', '线索索引保存 reportDocId');
+    assert.deepEqual(saved.clues[0].paragraphRef, { documentId: 'doc-a', pageNo: 1 }, '线索索引保存 paragraphRef');
+    assert.deepEqual(saved.clues[0].validation, { structureChecked: true, reason: '' }, '线索索引保存 validation');
+    assert.deepEqual(saved.clues[0].curation, { state: 'draft' }, '线索索引保存 curation');
+    assert.ok(!JSON.stringify(saved.clues[0]).includes('RAW-MATERIAL-BODY') && !JSON.stringify(saved.clues[0]).includes('FID-BODY'), '线索索引不复制原材料/FID 正文');
+    const storedSearch = store.appendSearchRecord({ type: 'search_executed', query: '合成', engine: 'tavily', executed: true, ok: true, resultCount: 1, sources: [{ url: 'https://example.invalid/a', title: 'T' }], scope: { kind: 'public-web' }, apiKey: 'SHOULD-NOT-STORE' });
+    assert.equal(storedSearch.type, 'search_executed', '搜索记录 type=search_executed');
+    assert.equal(storedSearch.untrusted, true, '搜索记录 untrusted');
+    assert.equal(storedSearch.notLegalAuthority, true, '搜索记录 notLegalAuthority');
+    assert.ok(!JSON.stringify(storedSearch).includes('SHOULD-NOT-STORE'), '搜索记录不存密钥');
+    assert.equal(store.listSearchRecords(5)[0].query, '合成', '搜索记录可读回');
+
+    // ── C1. A0898 草稿线索：默认零注入 → 显式开启 → 换案/删页 ──
+    const ask = async (body) => {
+      let { run } = await rig.api('/research/run', { mode: 'material-question', caseId: 'case18', documentIds: ['doc0', 'doc1'], scope: { caseMaterials: true }, request: '金额是多少', ...body });
+      for (let i = 0; i < 300 && run.status === 'running'; i++) {
+        await new Promise((done) => setTimeout(done, 50));
+        run = (await rig.api('/research/run?id=' + run.id)).run;
+      }
+      return run;
+    };
+    const defaultRun = await ask({});
+    assert.equal(defaultRun.status, 'succeeded', '默认问答照常完成（无线索开关不阻问答）: ' + JSON.stringify(defaultRun.error || defaultRun.notice || ''));
+    assert.equal(defaultRun.memoryClues?.enabled, false, '默认零注入 enabled=false');
+    assert.equal(defaultRun.memoryClues?.reason, 'switch_off', '默认 reason=switch_off');
+    assert.equal(defaultRun.memoryClues?.count, 0, '默认注入量 0');
+    assert.ok(defaultRun.envelope?.decision === 'supported' || defaultRun.envelope?.answer, '默认问答信封有效');
+    const defaultPrompt = turnPosts.at(-1)?.body?.prompt || '';
+    assert.ok(!defaultPrompt.includes('历史草稿线索'), '默认 prompt 无草稿线索');
+    assert.equal(turnPosts.at(-1).body.toolPolicy, 'none', '严格仅选材料 toolPolicy:none');
+    assert.equal(turnPosts.at(-1).body.memoryPolicy, 'none', '严格仅选材料 memoryPolicy:none（A1050 隔离）');
+    const validThreadId = defaultRun.threadId && threads.has(defaultRun.threadId) ? defaultRun.threadId : [...threads.keys()][0];
+    assert.ok(validThreadId, '默认问答存在真实会话');
+    // 合成 run 文件：未完成/跨案/删会话
+    const runsDir = join(process.env.JUSCITE_DATA_DIR, 'workspace-data', 'legal-research', 'runs');
+    mkdirSync(runsDir, { recursive: true });
+    const writeRun = (id, row) => writeFileSync(join(runsDir, id + '.json'), JSON.stringify({ id, mode: 'material-question', createdAt: new Date().toISOString(), ...row }), 'utf8');
+    const runRunning = 'deadbeef-0000-4000-8000-000000000001';
+    const runCross = 'deadbeef-0000-4000-8000-000000000002';
+    const runDeletedConv = 'deadbeef-0000-4000-8000-000000000003';
+    const runDeletedPage = 'deadbeef-0000-4000-8000-000000000004';
+    const runUnknown = 'deadbeef-0000-4000-8000-000000000005';
+    writeRun(runRunning, { caseId: 'case18', status: 'running', threadId: validThreadId, request: '未完成运行', excerpts: [{ document_id: 'doc0', page_no: 1, revision: 1 }] });
+    writeRun(runCross, { caseId: 'case19', status: 'succeeded', threadId: validThreadId, request: '跨案运行', excerpts: [{ document_id: 'doc0', page_no: 1, revision: 1 }] });
+    writeRun(runDeletedConv, { caseId: 'case18', status: 'succeeded', threadId: 'thread-deleted-absent', request: '删会话运行', excerpts: [{ document_id: 'doc0', page_no: 1, revision: 1 }] });
+    writeRun(runDeletedPage, { caseId: 'case18', status: 'succeeded', threadId: validThreadId, request: '删页运行', excerpts: [{ document_id: 'doc1', page_no: 2, revision: 1 }] });
+    writeRun(runUnknown, { caseId: 'case18', request: '' });
+    const clueList = [
+      { id: 'clue-running', trust: rc.MEMORY_TRUST, sourceRun: runRunning, content: '失效运行线索不可注入' },
+      { id: 'clue-cross', trust: rc.MEMORY_TRUST, sourceRun: runCross, content: '跨案线索不可注入' },
+      { id: 'clue-deleted-conv', trust: rc.MEMORY_TRUST, sourceRun: runDeletedConv, content: '删会话线索不可注入' },
+      { id: 'clue-over-2000', trust: rc.MEMORY_TRUST, sourceRun: defaultRun.id, content: '字'.repeat(2001) },
+      { id: 'clue-notrust', sourceRun: defaultRun.id, content: '缺结构标志线索不可注入' },
+      { id: 'clue-ok-1', trust: rc.MEMORY_TRUST, sourceRun: defaultRun.id, content: '历史草稿甲：[资料1] 甲确认金额100元', reportDocId: 'rr-demo', paragraphRef: { documentId: 'doc0', pageNo: 1 }, validation: { structureChecked: true }, curation: { state: 'draft' } },
+      { id: 'clue-page', trust: rc.MEMORY_TRUST, sourceRun: runDeletedPage, content: '历史草稿丙：已删页来源线索' },
+      { id: 'clue-ok-2', trust: rc.MEMORY_TRUST, sourceRun: defaultRun.id, content: '历史草稿乙：解除日期待核' },
+      { id: 'clue-overflow', trust: rc.MEMORY_TRUST, sourceRun: defaultRun.id, content: '历史草稿丁：第四条预算外线索' },
+    ];
+    const switchRes = await rig.api('/research/memory-clues', { caseId: 'case18', enabled: true, clues: clueList });
+    assert.equal(switchRes.switch.enabled, true, '显式开启开关落盘');
+    assert.equal(switchRes.cluesStored, clueList.length, '草稿线索索引写入');
+    const enabledRun = await ask({});
+    assert.equal(enabledRun.status, 'succeeded', '显式开启后同案问答成功');
+    assert.equal(enabledRun.memoryClues?.enabled, true, 'enabled=true');
+    assert.equal(enabledRun.memoryClues?.count, 3, '注入 ≤3 条');
+    assert.equal(enabledRun.memoryClues?.used, true, 'used=true');
+    assert.equal(enabledRun.memoryClues?.lawyer_confirmed, false, '不宣称律师已确认');
+    assert.equal(enabledRun.memoryClues?.isolation?.memoryPolicy, 'none', 'isolation.memoryPolicy=none');
+    const enabledPrompt = turnPosts.at(-1).body.prompt;
+    assert.equal(turnPosts.at(-1).body.memoryPolicy, 'none', '严格仅选材料 prompt 回合 memoryPolicy:none');
+    assert.equal(turnPosts.at(-1).body.toolPolicy, 'none', '严格仅选材料 prompt 回合 toolPolicy:none');
+    assert.ok(enabledPrompt.includes('历史草稿甲') && enabledPrompt.includes('历史草稿乙') && enabledPrompt.includes('历史草稿丙'), '3 条有效同案线索进入本轮 prompt');
+    assert.ok(!enabledPrompt.includes('资料1]') && enabledPrompt.includes('（历史引用编号已移除）'), '注入内容移除[资料N]编号');
+    assert.ok(enabledPrompt.includes('非证据') && enabledPrompt.includes('待核'), '注入标非证据/待核方向');
+    assert.ok(!enabledPrompt.includes('法律已核'), '不出现法律已核类宣称');
+    assert.ok(!enabledPrompt.includes('失效运行线索不可注入') && !enabledPrompt.includes('跨案线索不可注入') && !enabledPrompt.includes('删会话线索不可注入'), '失效 run/跨案/删会话线索不进 prompt');
+    assert.ok(!enabledPrompt.includes('第四条预算外线索'), '第 4 条有效线索因 item_budget 不进 prompt');
+    assert.ok(!/字{500}/.test(enabledPrompt), '超 2000 字符线索不进 prompt');
+    const excludedEnabled = enabledRun.memoryClues.excluded;
+    for (const reason of ['source_run_invalid', 'source_conversation_deleted', 'char_budget', 'trust_marker_missing', 'item_budget']) {
+      assert.ok(excludedEnabled.some((row) => row.reason === reason), '运行 meta 排除理由保留 ' + reason);
+    }
+    assert.ok(excludedEnabled.some((row) => row.memory_id === 'clue-cross' && row.reason === 'source_run_invalid'), '跨案线索具名排除');
+    assert.ok(excludedEnabled.some((row) => row.memory_id === 'clue-deleted-conv' && row.reason === 'source_conversation_deleted'), '删会话线索具名排除');
+    // 本轮引用仍回原件定位
+    const cited = enabledRun.envelope?.answer_sources?.[0];
+    assert.ok(cited >= 1 && enabledRun.excerpts?.[cited - 1]?.document_id === 'doc0', '本轮引用仍回到原件 doc0 定位');
+    assert.equal(enabledRun.excerpts?.[cited - 1]?.revision, 1, '引用带原件版本');
+    // 换另一案会话再问（默认开关仍关闭；不混入前案线索）
+    let { run: case19Run } = await rig.api('/research/run', { mode: 'material-question', caseId: 'case19', documentIds: ['doc9'], scope: { caseMaterials: true }, request: '金额是多少' });
+    for (let i = 0; i < 300 && case19Run.status === 'running'; i++) { await new Promise((done) => setTimeout(done, 50)); case19Run = (await rig.api('/research/run?id=' + case19Run.id)).run; }
+    assert.equal(case19Run.status, 'succeeded', '另一案问答成功');
+    assert.equal(case19Run.memoryClues?.enabled, false, '另一案默认开关关闭');
+    assert.equal(case19Run.memoryClues?.reason, 'switch_off', '另一案 reason=switch_off');
+    assert.ok(!(turnPosts.at(-1).body.prompt || '').includes('历史草稿'), '另一案 prompt 无前案线索');
+    assert.equal(turnPosts.at(-1).body.memoryPolicy, 'none', '另一案回合仍 memoryPolicy:none');
+    // 删来源页后重复（doc1 第 2 页清空）
+    docsByCase.case18[1].content = '合同解除条款\f';
+    const afterDelete = await ask({});
+    assert.equal(afterDelete.status, 'succeeded', '删来源页后同案问答仍成功');
+    assert.equal(afterDelete.memoryClues?.count, 3, '删页后仍注入 ≤3 条');
+    assert.ok(afterDelete.memoryClues.excluded.some((row) => row.memory_id === 'clue-page' && row.reason === 'source_pages_deleted'), '删来源页线索排除理由=source_pages_deleted');
+    const deletedPrompt = turnPosts.at(-1).body.prompt;
+    assert.ok(!deletedPrompt.includes('已删页来源线索'), '已删来源页线索不进 prompt');
+    assert.ok(deletedPrompt.includes('历史草稿乙') && deletedPrompt.includes('历史草稿丁'), '删页后预算内剩余有效线索进入');
+    docsByCase.case18[1].content = '合同解除条款\f第三页内容';
+
+    // ── C2. K0020 任务历史（同 taskId 恢复问题/原件版本；未知状态缺口；不建第二会话库） ──
+    const tasksList = await rig.request('/research/tasks?caseId=case18', undefined, 'workspace');
+    assert.equal(tasksList.status, 200, '任务历史列表 200');
+    assert.ok(tasksList.body.tasks.some((row) => row.taskId === defaultRun.id), '列表包含真实 run');
+    const taskDetail = await rig.request('/research/tasks?taskId=' + encodeURIComponent(defaultRun.id), undefined, 'workspace');
+    assert.equal(taskDetail.body.task.question, '金额是多少', '同 taskId 恢复所选问题');
+    assert.equal(taskDetail.body.task.documents[0].documentId, 'doc0', '同 taskId 恢复原件 ID');
+    assert.equal(taskDetail.body.task.documents[0].revision, 1, '同 taskId 恢复原件版本');
+    assert.equal(taskDetail.body.task.status, 'succeeded', '已完成态保留');
+    const runningTask = await rig.request('/research/tasks?taskId=' + runRunning, undefined, 'workspace');
+    assert.equal(runningTask.body.task.status, 'running', '进行中任务保留 running（客户端显示状态卡）');
+    const unknownTask = await rig.request('/research/tasks?taskId=' + runUnknown, undefined, 'workspace');
+    assert.equal(unknownTask.body.task.status, 'unknown', '未知状态读回 unknown（不当完成）');
+    assert.equal(unknownTask.body.task.hasBody, false, '无正文标 hasBody=false（显示正文缺口）');
+    const missingTask = await rig.request('/research/tasks?taskId=00000000-0000-4000-8000-000000000000', undefined, 'workspace');
+    assert.equal(missingTask.status, 404, '不存在 taskId 返回 404');
+
+    // ── C3. K0303 会话待发队列 + session_links 正文权威 ──
+    const sendA = await rig.request('/sessions/queue', { action: 'send', threadId: 'thread-q', clientRequestId: 'req-1', text: '停止后新消息A' }, 'workspace');
+    assert.equal(sendA.status, 200, '排队发送 200');
+    assert.deepEqual([sendA.body.accepted, sendA.body.sent, sendA.body.status, sendA.body.statusLabel, sendA.body.read], [true, false, 'queued', '已入队待续跑', false], '停止时新消息只入队不发送且 accepted 只代表入队');
+    assert.equal(findQueueLog('thread-q').prompts.length, 0, '停止时未向 runtime 发送回合');
+    const sendADup = await rig.request('/sessions/queue', { action: 'send', threadId: 'thread-q', clientRequestId: 'req-1', text: '停止后新消息A' }, 'workspace');
+    assert.equal(sendADup.body.duplicate, true, '同 clientRequestId 幂等命中');
+    const sendB = await rig.request('/sessions/queue', { action: 'send', threadId: 'thread-q', clientRequestId: 'req-2', text: '停止后新消息B' }, 'workspace');
+    assert.equal(sendB.body.status, 'queued', '第二条同样入队');
+    const queueList = await rig.request('/sessions/queue?threadId=thread-q', undefined, 'workspace');
+    assert.deepEqual(queueList.body.items.filter((row) => row.status === 'queued').map((row) => row.clientRequestId), ['req-1', 'req-2'], '队列保持 FIFO 顺序');
+    assert.equal(findQueueLog('thread-q').prompts.length, 0, '未续跑前零发送');
+    const resumed = await rig.request('/sessions/queue', { action: 'resume', threadId: 'thread-q' }, 'workspace');
+    assert.equal(resumed.body.ok, true, '续跑成功');
+    assert.equal(resumed.body.delivered.length, 2, '续跑消费 2 条');
+    assert.deepEqual(findQueueLog('thread-q').prompts, ['停止后新消息A', '停止后新消息B'], '续跑按 FIFO 消费');
+    assert.deepEqual(findQueueLog('thread-q').ids, ['req-1', 'req-2'], '续跑透传 clientRequestId');
+    const retryAfter = await rig.request('/sessions/queue', { action: 'send', threadId: 'thread-q', clientRequestId: 'req-1', text: '停止后新消息A' }, 'workspace');
+    assert.equal(retryAfter.body.duplicate, true, '已消费后重试仍幂等');
+    assert.equal(findQueueLog('thread-q').prompts.length, 2, '重试不双发');
+    const sendFailed = await rig.request('/sessions/queue', { action: 'send', threadId: 'thread-f', clientRequestId: 'req-f', text: '失败期间新消息' }, 'workspace');
+    assert.deepEqual([sendFailed.body.sent, sendFailed.body.status, sendFailed.body.reason], [false, 'queued', 'turn_stopped_or_failed'], '失败期间新消息只入队');
+    assert.equal(findQueueLog('thread-f').prompts.length, 0, '失败期间未发送');
+    const resumeFailed = await rig.request('/sessions/queue', { action: 'resume', threadId: 'thread-f' }, 'workspace');
+    assert.equal(resumeFailed.body.delivered.length, 1, '续跑后消费失败期间消息');
+    assert.equal(findQueueLog('thread-f').prompts.length, 1, '失败期间消息只发一次');
+    const sessionDb = new DatabaseSync(join(process.env.JUSCITE_DATA_DIR, 'sessions', 'composer.sqlite'));
+    try {
+      const tables = sessionDb.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((row) => row.name);
+      for (const table of ['session_links', 'session_refs', 'reference_snapshots', 'drafts', 'pending_messages']) assert.ok(tables.includes(table), '会话库表在册: ' + table);
+      const linkColumns = sessionDb.prepare('PRAGMA table_info(session_links)').all().map((row) => row.name);
+      assert.ok(linkColumns.every((name) => ['thread', 'caseId', 'pin', 'tags', 'deleted', 'revision', 'scope', 'locked', 'context'].includes(name)), 'session_links 只存引用/归档元数据不复制聊天正文库');
+      const pendingRows = sessionDb.prepare("SELECT status, text FROM pending_messages WHERE threadId='thread-q' ORDER BY createdAt, rowid").all();
+      assert.deepEqual(pendingRows.map((row) => row.status), ['consumed', 'consumed'], '队列持久消费状态');
+    } finally { sessionDb.close(); }
+
+    // ── C4. K0114 workspace_web_search 工具与 /websearch 路由（true config 显示/具名失败） ──
+    assert.ok(rig.names.includes('workspace_web_search'), 'workspace_web_search 工具在 apply 注册');
+    const policyRow = rig.policies.find((entry) => Array.isArray(entry) && entry[0] === 'workspace_web_search');
+    assert.equal(policyRow?.[1], 'on-request', 'workspace_web_search policy=on-request');
+    const toolEmpty = await rig.tool('workspace_web_search', { query: '' });
+    assert.deepEqual([toolEmpty.ok, toolEmpty.executed, toolEmpty.searched, toolEmpty.error_code], [false, false, false, 'invalid_query'], '工具空查询不宣称已搜');
+    const toolNative = await rig.tool('workspace_web_search', { query: '合成检索', backend: 'native' });
+    assert.deepEqual([toolNative.ok, toolNative.executed, toolNative.error_code], [false, false, 'WEB_NATIVE_SEARCH_NOT_USED'], '工具 native 未声明支持具名');
+    const engineList = await rig.api('/websearch');
+    assert.equal(engineList.ok, true, '/websearch GET 200');
+    assert.equal(engineList.engines.find((e) => e.id === 'duckduckgo').available, true, '可用引擎按真实配置显示（公共网页可用）');
+    assert.equal(engineList.engines.find((e) => e.id === 'tavily').available, false, '无 Key tavily 不可用');
+    assert.equal(engineList.engines.find((e) => e.id === 'tavily').reason, 'not_configured', 'tavily 不可用原因 not_configured');
+    assert.match(engineList.scope.note, /公开网页/, '引擎列表带范围说明');
+    const routeSearchEmpty = await rig.api('/websearch', { query: '' });
+    assert.deepEqual([routeSearchEmpty.ok, routeSearchEmpty.executed, routeSearchEmpty.searched, routeSearchEmpty.error_code], [false, false, false, 'invalid_query'], '路由未执行不宣称已搜');
+    const routeNative = await rig.api('/websearch', { query: '合成', engine: 'native' });
+    assert.deepEqual([routeNative.ok, routeNative.error_code], [false, 'WEB_NATIVE_SEARCH_NOT_USED'], '路由 native 具名拒绝');
+    const searchRecordDir = join(process.env.JUSCITE_DATA_DIR, 'workspace-data', 'legal-research', 'search-records');
+    assert.ok(existsSync(searchRecordDir), 'owner 搜索证据目录存在');
+    const searchRecordFiles = (await import('node:fs')).readdirSync(searchRecordDir).filter((name) => name.endsWith('.json'));
+    assert.ok(searchRecordFiles.length >= 1, '搜索尝试落 owner 记录');
+    const searchRecord = JSON.parse(readFileSync(join(searchRecordDir, searchRecordFiles[0]), 'utf8'));
+    assert.equal(searchRecord.type, 'search_executed', '搜索记录 search_executed 类字段');
+    assert.equal(searchRecord.tool, 'workspace_web_search', '搜索记录工具名');
+    assert.equal(searchRecord.untrusted, true, '搜索记录 untrusted');
+    assert.equal(searchRecord.notLegalAuthority, true, '搜索记录 notLegalAuthority');
+
+    // ── C5. 页族回归 K0197：五页真实动作（设置保存重开/产物真实输出/工作区回原案/技能本机列表/定时任务定位或明示不可用） ──
+    const profileBody = { name: '合成律师', role: '执业律师', firm: '合成律所', license: '', phone: '', city: '', email: '', wechat: '' };
+    const savedProfile = await rig.request('/profile', profileBody, 'workspace');
+    assert.equal(savedProfile.status, 200, '设置保存成功');
+    const docCreate = await rig.request('/documents/create', { title: '合成输出文书', caseId: 'case18', content: '合成产物正文' }, 'docs');
+    assert.equal(docCreate.status, 200, '产物创建成功: ' + JSON.stringify(docCreate.body).slice(0, 120));
+    const docId = docCreate.body.document?.id ?? docCreate.body.id;
+    const docGet = await rig.request('/documents/get?id=' + encodeURIComponent(docId), undefined, 'docs');
+    assert.equal(docGet.status, 200, '产物打开返回真实输出');
+    assert.equal(docGet.body.document?.content, '合成产物正文', '产物正文真实可读');
+    const rootA = join(rig.root, 'ws-root-a'), rootB = join(rig.root, 'ws-root-b');
+    mkdirSync(rootA, { recursive: true }); mkdirSync(rootB, { recursive: true });
+    const regA = await rig.api('/roots/register', { root: rootA, label: '甲案工作区', active: true });
+    const regB = await rig.api('/roots/register', { root: rootB, label: '乙案工作区' });
+    const switchedB = await rig.api('/roots/switch', { workspaceId: regB.workspace.workspaceId });
+    assert.equal(switchedB.activeWorkspaceId, regB.workspace.workspaceId, '切到乙案工作区');
+    const switchedBack = await rig.api('/roots/switch', { workspaceId: regA.workspace.workspaceId });
+    assert.equal(switchedBack.activeWorkspaceId, regA.workspace.workspaceId, '工作区返回原案');
+    assert.deepEqual([switchedBack.preserved.threads, switchedBack.preserved.materialIds], [true, true], '切回保留线程/材料 ID');
+    const skillsState = await fetch(rig.base + '/v1/dsh/plugin-api/api/juscite-skills-catalog/list').then((res) => res.json());
+    assert.equal(skillsState.enabled, true, '技能本机列表可读（enabled）');
+    assert.ok(Array.isArray(skillsState.skills) && skillsState.skills.some((row) => row.name === 'demo-skill'), '技能列表含合成本机技能 ' + JSON.stringify(skillsState.skills?.slice(0, 3)));
+    const wsClientSource = readFileSync(join(repo, 'plugins/dsh-engine/workspace/client/workspace-client.js'), 'utf8');
+    const butlerClient = readFileSync(join(repo, 'plugins/dsh-engine/butler/client/butler-client.js'), 'utf8');
+    assert.ok(wsClientSource.includes("navigate('butler-tasks'") && wsClientSource.includes('目标页面尚未注册，未跳转。'), '定时/待办入口定位真实任务管理页；页面未注册时明示不可用');
+    assert.ok(butlerClient.includes('butler-tasks'), '任务管理页由 butler 真实注册');
+    // 重启（真实宿主卸载再启用）后：设置保持 + 线索开关保持 + 队列持久
+    await rig.reopen();
+    const profileAfter = await rig.request('/profile', undefined, 'workspace');
+    assert.equal(profileAfter.body.profile.firm, '合成律所', '重启后设置保存重开仍在');
+    const switchAfter = await rig.request('/research/memory-clues?caseId=case18', undefined, 'workspace');
+    assert.equal(switchAfter.body.switch.enabled, true, '重启后线索开关状态保持');
+    const queueAfter = await rig.request('/sessions/queue?threadId=thread-q', undefined, 'workspace');
+    assert.deepEqual(queueAfter.body.items.map((row) => row.status), ['consumed', 'consumed'], '重启后队列记录保持');
+    const taskAfter = await rig.request('/research/tasks?taskId=' + encodeURIComponent(defaultRun.id), undefined, 'workspace');
+    assert.equal(taskAfter.body.task.question, '金额是多少', '重启后任务历史仍可恢复');
+
+    // ── C6. K0117 通用对话空间（未选案聊/存草稿；导出不串最近案；切案不把通用材料自动合入案件） ──
+    const draftNew = await rig.request('/sessions/drafts', { threadId: 'new:', text: '通用对话草稿', revision: 0, resourceIds: [] }, 'workspace');
+    assert.equal(draftNew.status, 200, '未选案（new:）能保存草稿');
+    const draftRead = await rig.request('/sessions/drafts?threadId=' + encodeURIComponent('new:'), undefined, 'workspace');
+    assert.equal(draftRead.body.draft.text, '通用对话草稿', '未选案草稿可读回');
+    assert.equal('caseId' in draftRead.body.draft, false, '通用草稿不绑最近案');
+    const caseDraft = await rig.request('/sessions/drafts', { threadId: 'case-thread-x', text: '案件草稿', revision: 0, resourceIds: [] }, 'workspace');
+    assert.equal(caseDraft.status, 200, '案件草稿另存');
+    const draftNewAgain = await rig.request('/sessions/drafts?threadId=' + encodeURIComponent('new:'), undefined, 'workspace');
+    assert.equal(draftNewAgain.body.draft.text, '通用对话草稿', '存案件草稿不串通用空间/最近案');
+    const scopedAsk = await ask({});
+    assert.deepEqual(scopedAsk.documentIds, ['doc0', 'doc1'], '切案/问答只用显式所选材料，不把通用材料自动合入案件');
+    assert.ok((scopedAsk.manifest || []).every((row) => ['doc0', 'doc1'].includes(row.documentId)), 'manifest 仅本案所选材料');
+
+    // ── C7. K0495 引导清单（不做清单也能工作台；完成幂等/重启保持；不存在步骤拒绝；无自动切页或法规库阻断） ──
+    const { Router } = await import('../runtime/dist/server/router.js');
+    const { mountOnboardingChecklistModule } = await import('../runtime/dist/modules/onboarding-checklist.js');
+    const checklistDb = join(rig.root, 'modules', 'p07w13-onboarding.db');
+    const checklistRouter = new Router();
+    mountOnboardingChecklistModule(checklistRouter, { dbPath: checklistDb });
+    const callStep = async (method, path) => {
+      const resolved = checklistRouter.resolve(method, path);
+      if (!resolved || resolved === 'method_mismatch') return { noRoute: true };
+      try { return await resolved.handler({}, { params: resolved.params ?? {}, query: new URLSearchParams() }, undefined, undefined); }
+      catch (error) { return { thrown: true, code: error.code, status: error.status, message: error.message }; }
+    };
+    const state0 = await callStep('GET', '/v1/juscite.onboarding.checklist/state');
+    assert.deepEqual(state0.steps.map((step) => step.stepId), ['workspace', 'first-case', 'law-library'], '清单默认 3 步');
+    const complete1 = await callStep('POST', '/v1/juscite.onboarding.checklist/steps/workspace/complete');
+    const complete2 = await callStep('POST', '/v1/juscite.onboarding.checklist/steps/workspace/complete');
+    assert.equal(complete1.done, true, '完成 workspace 步');
+    assert.equal(complete2.doneAt, complete1.doneAt, '两次完成 doneAt 不变（幂等）');
+    const ghostStep = await callStep('POST', '/v1/juscite.onboarding.checklist/steps/not-a-step/complete');
+    assert.deepEqual([ghostStep.status, ghostStep.code], [404, 'not_found'], '不存在的 step 拒绝 404');
+    const checklistRouter2 = new Router();
+    mountOnboardingChecklistModule(checklistRouter2, { dbPath: checklistDb });
+    const stateRestart = await (async () => {
+      const resolved = checklistRouter2.resolve('GET', '/v1/juscite.onboarding.checklist/state');
+      return resolved.handler({}, { params: resolved.params ?? {}, query: new URLSearchParams() }, undefined, undefined);
+    })();
+    assert.equal(stateRestart.steps.find((step) => step.stepId === 'workspace').doneAt, complete1.doneAt, '重启后 workspace 完成态保持');
+    assert.equal((await rig.api('/capabilities')).model !== undefined, true, '未做清单仍可进入工作台（capabilities 可读，不被法规库阻断）');
+    assert.ok(!wsClientSource.includes('law-library') || !/localStorage\.getItem\([^)]*law-library/.test(wsClientSource), '无因未配置法规库阻断/自动切页');
+    assert.ok(wsClientSource.includes("localStorage.setItem(guideDismissKey,'dismissed')"), '引导可跳过持久化，不强制遮挡');
+
+    // ── C8. 客户端构建产物 + 界面 helpers/面板渲染（K0020/K0303/K0114） ──
+    const builtClient = readFileSync(join(repo, 'plugins/dsh-engine/workspace/client/index.js'), 'utf8');
+    for (const marker of ['data-task-history', 'data-session-activity', 'data-search-results']) {
+      assert.ok(builtClient.includes(marker), '构建产物含本包界面标记: ' + marker);
+    }
+    for (const text of ['已入队待续跑', '状态未知/正文缺口', '尚未执行搜索（不宣称已搜）']) {
+      assert.ok(wsClientSource.includes(text), '客户端源含验收字面: ' + text);
+    }
+    const uiWork = join(rig.root, 'ui-p07w13');
+    mkdirSync(uiWork, { recursive: true });
+    const entry = join(uiWork, 'entry.mjs');
+    writeFileSync(entry, [
+      `import React from 'react'`,
+      `import { renderToStaticMarkup } from 'react-dom/server'`,
+      `import { taskHistoryView, sessionActivityView, searchDisplay, searchEnginesView, WorkspaceTaskHistoryPanel, SessionActivityPanel, WorkspaceSearchPanel } from ${JSON.stringify(join(repo, 'plugins/dsh-engine/workspace/client/workspace-client.js'))}`,
+      `const views = {`,
+      `  unknown: taskHistoryView({ status: 'unknown', question: '' }),`,
+      `  running: taskHistoryView({ status: 'running', question: '问题甲', documents: [] }),`,
+      `  succeeded: taskHistoryView({ status: 'succeeded', question: '问题乙', documents: [{ documentId: 'doc0', revision: 2, title: '材料甲' }] }),`,
+      `  activity: sessionActivityView([{ action: 'turn', turnId: 't1', status: 'completed', at: '2026-12-17T01:00:00Z' }, { action: 'document_create', status: 'completed', documentId: 'doc9', revision: 3, at: '2026-12-17T01:01:00Z' }, { action: 'doc_export', status: 'failed', at: '2026-12-17T01:02:00Z' }], [{ clientRequestId: 'r1', status: 'queued', text: '待发消息', createdAt: '2026-12-17T01:03:00Z' }]),`,
+      `  engines: searchEnginesView([{ id: 'duckduckgo', label: 'DuckDuckGo 网页', available: true }, { id: 'tavily', label: 'Tavily API', available: false, reason: 'not_configured', requiresKey: true }]),`,
+      `  notExecuted: searchDisplay(null, []),`,
+      `  searched: searchDisplay({ ok: true, executed: true, searched: true, engine: 'tavily', engineLabel: 'Tavily API', scope: { note: '公开网页范围说明' }, sources: [{ url: 'https://example.invalid/a', title: '来源甲' }], empty: false }, []),`,
+      `  failed: searchDisplay({ ok: false, executed: false, searched: false, engine: 'tavily', engineLabel: 'Tavily API', error_code: 'not_configured', error: 'Tavily API Key 未配置' }, []),`,
+      `}`,
+      `const html = renderToStaticMarkup(React.createElement('div', null,`,
+      `  React.createElement(WorkspaceTaskHistoryPanel, { request: async () => ({ tasks: [] }) }),`,
+      `  React.createElement(SessionActivityPanel, { request: async () => ({ events: [], items: [] }), threadId: '' }),`,
+      `  React.createElement(WorkspaceSearchPanel, { request: async () => ({ engines: [], defaultEngine: '' }) })))`,
+      `process.stdout.write(JSON.stringify({ views, html }))`,
+    ].join('\n'), 'utf8');
+    const out = join(uiWork, 'out.cjs');
+    const shellRequire = createRequire(join(repo, 'shell-source/package.json'));
+    const { build } = shellRequire('esbuild');
+    await build({
+      entryPoints: [entry], outfile: out, bundle: true, format: 'cjs', platform: 'node', jsx: 'automatic',
+      nodePaths: [join(repo, 'shell-source/node_modules')], loader: { '.css': 'empty' }, logLevel: 'silent',
+      external: ['react', 'react-dom', 'react/jsx-runtime'],
+    });
+    const rendered = JSON.parse(execFileSync(process.execPath, [out], {
+      encoding: 'utf8', windowsHide: true,
+      env: { ...process.env, NODE_PATH: [join(repo, 'shell-source/node_modules'), join(repo, 'runtime/node_modules'), process.env.NODE_PATH ?? ''].join(';') },
+    }));
+    assert.equal(rendered.views.unknown.statusLabel, '状态未知/正文缺口', 'K0020 未知状态显示缺口不当完成');
+    assert.equal(rendered.views.unknown.gap, true, 'K0020 未知状态 gap=true');
+    assert.match(rendered.views.running.statusLabel, /进行中/, 'K0020 进行中显示状态卡');
+    assert.equal(rendered.views.succeeded.done, true, 'K0020 已完成态不当成果但标待律师复核');
+    assert.match(rendered.views.succeeded.statusLabel, /待律师复核/, 'K0020 已完成需律师复核');
+    assert.deepEqual(rendered.views.succeeded.documents, [{ documentId: 'doc0', title: '材料甲', revision: 2 }], 'K0020 原件版本展示');
+    const actKinds = rendered.views.activity.rows.map((row) => row.kind);
+    assert.ok(actKinds.includes('generation') && actKinds.includes('save') && actKinds.includes('export'), 'K0303 三类回执齐备');
+    assert.ok(rendered.views.activity.rows.some((row) => row.kind === 'save' && row.detail.includes('DOCS 版本 doc9@r3')), 'K0303 实际保存带 DOCS 版本');
+    assert.ok(rendered.views.activity.rows.some((row) => row.kind === 'export' && row.failed === true && row.label === '导出'), 'K0303 失败项标失败不当成果');
+    assert.equal(rendered.views.activity.queued[0].label, '已入队待续跑', 'K0303 停止期间待发消息显示已入队待续跑');
+    assert.equal(rendered.views.engines.find((row) => row.id === 'tavily').statusText, '不可用（not_configured）', 'K0114 可用引擎按真实配置显示');
+    assert.match(rendered.views.notExecuted.headline, /尚未执行搜索（不宣称已搜）/, 'K0114 未执行不宣称已搜');
+    assert.equal(rendered.views.searched.searched, true, 'K0114 已执行才显示已搜');
+    assert.equal(rendered.views.searched.engineLabel, 'Tavily API', 'K0114 显示实际引擎');
+    assert.equal(rendered.views.searched.scopeNote, '公开网页范围说明', 'K0114 显示来源范围说明');
+    assert.match(rendered.views.failed.error, /not_configured/, 'K0114 无 Key 具名');
+    for (const marker of ['data-task-history', 'data-session-activity', 'data-search-panel', '尚未执行搜索（不宣称已搜）']) {
+      assert.ok(rendered.html.includes(marker), '面板首屏渲染含 ' + marker);
+    }
+    console.log('PASS P07-W13 clue closure/budget/isolation, task history, queue FIFO/idempotent, multi-engine fake transport named failures, five pages, UI helpers');
+  } finally {
+    await rig?.close();
+    for (const [key, value] of savedSkillEnv) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
+  }
+});

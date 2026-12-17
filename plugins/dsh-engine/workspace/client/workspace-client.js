@@ -1674,6 +1674,223 @@ import { Recording } from './voice/audio.ts'
           hit.content&&h('p',null,hit.content)))))
   }
 
+  /* ── P07-W13：工作台会话与检索三处界面（K0020 任务历史 / K0303 会话活动与待发队列 /
+     K0114 搜索结果与引擎显示）。只追加组件与挂载点，不复制其他包组件。 ── */
+  const TASK_KNOWN_STATUS = ['running','stopping','queued','succeeded','completed','failed','cancelled','aborted','interrupted','draft','partial','stale']
+  export function taskHistoryView(task) {
+    const status = String(task?.status ?? '')
+    const question = typeof task?.question === 'string' ? task.question.trim() : ''
+    const hasBody = question !== '' && (task?.hasBody === undefined || task?.hasBody === true)
+    const gap = !task || !TASK_KNOWN_STATUS.includes(status) || !hasBody
+    let statusLabel = '状态未知/正文缺口'
+    if (!gap) {
+      if (status === 'running' || status === 'queued') statusLabel = '进行中 · 状态卡'
+      else if (status === 'stopping') statusLabel = '停止中 · 状态卡'
+      else if (status === 'succeeded' || status === 'completed') statusLabel = '已完成 · 待律师复核'
+      else if (status === 'failed') statusLabel = '失败 · 未完成'
+      else if (status === 'cancelled' || status === 'aborted') statusLabel = '已停止 · 未完成'
+      else if (status === 'interrupted') statusLabel = '已中断 · 未完成'
+      else statusLabel = '未完成 · ' + status
+    }
+    const documents = (Array.isArray(task?.documents) ? task.documents : []).map((doc) => ({
+      documentId: String(doc?.documentId ?? doc?.document_id ?? doc?.id ?? ''),
+      title: String(doc?.title ?? doc?.filename ?? ''),
+      revision: doc?.revision ?? null,
+    }))
+    return { status, statusLabel, gap, done: !gap && (status === 'succeeded' || status === 'completed'), documents, question }
+  }
+
+  export function sessionActivityView(events = [], queueItems = []) {
+    const failedStatus = (status) => ['failed','error','aborted','cancelled'].includes(String(status ?? ''))
+    const rows = []
+    for (const event of Array.isArray(events) ? events : []) {
+      if (!event || typeof event !== 'object') continue
+      const action = String(event.action ?? '')
+      const failed = failedStatus(event.status)
+      if (action === 'turn') {
+        rows.push({ kind: 'generation', label: '生成', detail: 'thread/turn · ' + String(event.turnId ?? ''),
+          failed, status: String(event.status ?? ''), at: event.at ?? '' })
+      } else if (/^document_(?:create|update|restore_version)$/.test(action)) {
+        const documentId = event.documentId ?? ''
+        const revision = event.revision ?? null
+        rows.push({ kind: 'save', label: '实际保存', detail: 'DOCS 版本 ' + String(documentId || '未知文书') + '@r' + String(revision ?? '未知'),
+          failed, status: String(event.status ?? ''), at: event.at ?? '', documentId, revision })
+      } else if (/export/i.test(action)) {
+        rows.push({ kind: 'export', label: '导出', detail: (event.documentId ? 'DOCS 版本 ' + event.documentId + '@r' + (event.revision ?? '未知') : action)
+          + ' · ' + String(event.status ?? ''), failed, status: String(event.status ?? ''), at: event.at ?? '' })
+      } else {
+        rows.push({ kind: 'other', label: action || '活动', detail: String(event.status ?? ''), failed, status: String(event.status ?? ''), at: event.at ?? '' })
+      }
+    }
+    rows.sort((a, b) => String(b.at).localeCompare(String(a.at)))
+    const queued = []
+    for (const item of Array.isArray(queueItems) ? queueItems : []) {
+      if (!item || item.status !== 'queued') continue
+      queued.push({ kind: 'queued', label: '已入队待续跑', detail: String(item.text ?? '').slice(0, 80),
+        clientRequestId: item.clientRequestId ?? '', status: 'queued', at: item.createdAt ?? '' })
+    }
+    return { rows, queued }
+  }
+
+  const SEARCH_SCOPE_NOTE = '公开网页联网搜索 · 来源与摘要属不可信外部内容 · 摘要为生成概括非原文 · 不等于法条原文或法律结论（本地法律库/授权案卷另行读取）'
+  export function searchEnginesView(engines = []) {
+    return (Array.isArray(engines) ? engines : []).map((engine) => ({
+      id: String(engine?.id ?? ''),
+      label: String(engine?.label ?? engine?.id ?? ''),
+      available: engine?.available === true,
+      statusText: engine?.available === true ? '可用' : '不可用（' + String(engine?.reason || 'unavailable') + '）',
+      requiresKey: engine?.requiresKey === true,
+    }))
+  }
+  export function searchDisplay(result, engines = []) {
+    const engineList = searchEnginesView(engines)
+    if (!result) return {
+      executed: false, searched: false, headline: '尚未执行搜索（不宣称已搜）',
+      engineLabel: '', scopeNote: SEARCH_SCOPE_NOTE, sources: [], empty: false, error: '', generatedSummary: '', engineList,
+    }
+    const executed = result.executed === true && result.searched !== false
+    const engineLabel = String(result.engineLabel || result.engine || '')
+    const sources = Array.isArray(result.sources) ? result.sources : []
+    const error = result.ok === false ? '未执行/失败：' + String(result.error_code || 'failed') + (result.error ? ' · ' + String(result.error) : '') : ''
+    return {
+      executed, searched: executed, headline: (executed ? '已搜索' : '未执行搜索（不宣称已搜）') + ' · 引擎：' + engineLabel,
+      engineLabel, scopeNote: result.scope?.note || SEARCH_SCOPE_NOTE, sources, empty: result.empty === true,
+      error, generatedSummary: typeof result.generatedSummary === 'string' ? result.generatedSummary : '',
+      truncated: result.truncated === true, engineList,
+    }
+  }
+
+  export function WorkspaceTaskHistoryPanel({ request = homeRequest, caseId = '', onNavigateApplication } = {}) {
+    const [tasks, setTasks] = useState(null), [selected, setSelected] = useState(null), [error, setError] = useState('')
+    const load = async () => {
+      try {
+        const value = await request('juscite-workspace/research/tasks' + (caseId ? '?caseId=' + encodeURIComponent(caseId) : ''))
+        setTasks(Array.isArray(value.tasks) ? value.tasks : []); setError('')
+      } catch (failure) { setError(failure.message) }
+    }
+    useEffect(() => { void load() }, [caseId])
+    const open = async (taskId) => {
+      try {
+        const value = await request('juscite-workspace/research/tasks?taskId=' + encodeURIComponent(taskId))
+        setSelected(value.task || null); setError('')
+      } catch (failure) { setError(failure.message) }
+    }
+    return h('section', { className: 'juscite-home-card', 'aria-label': '任务历史', 'data-task-history': '' },
+      h('header', { className: 'juscite-home-row' }, h('h2', null, '任务历史'),
+        h('button', { type: 'button', className: 'juscite-home-button', onClick: () => void load() }, '刷新任务历史')),
+      h('p', { className: 'juscite-home-muted' }, '按 taskId 恢复所选问题与原件版本；沿用现有运行记录，不生成第二会话库。'),
+      error && h('p', { role: 'alert', className: 'juscite-home-error' }, error),
+      tasks === null ? h('p', { className: 'juscite-home-muted' }, '正在读取任务历史…')
+        : tasks.length === 0 ? h('p', { className: 'juscite-home-muted' }, '暂无任务记录。')
+          : h('ul', null, tasks.map((task) => {
+            const view = taskHistoryView(task)
+            return h('li', { key: task.taskId, 'data-task-id': task.taskId, 'data-task-status': task.status },
+              h('button', { type: 'button', className: 'juscite-home-button', onClick: () => void open(task.taskId) },
+                (task.question || '（无问题正文）').slice(0, 80)),
+              h('span', { 'data-task-status-label': '' }, view.statusLabel),
+              view.gap && h('span', { 'data-task-gap': '' }, ' · 状态未知/正文缺口'))
+          })),
+      selected && (() => {
+        const view = taskHistoryView(selected)
+        return h('article', { 'data-task-detail': selected.taskId, 'data-task-detail-status': view.statusLabel },
+          h('h3', null, '任务 ' + selected.taskId + ' · ' + view.statusLabel),
+          h('p', null, '所选问题：' + (view.question || '（正文缺口）')),
+          view.gap && h('p', { role: 'status' }, '状态未知/正文缺口（不当完成）'),
+          view.documents.length === 0 ? h('p', null, '原件版本缺口：未记录所选原件或版本。')
+            : h('ul', null, view.documents.map((doc) => h('li', { key: doc.documentId, 'data-task-document': doc.documentId },
+              (doc.title || doc.documentId) + ' · 版本 ' + (doc.revision ?? '未知'),
+              onNavigateApplication && h('button', { type: 'button', className: 'juscite-home-button',
+                onClick: () => onNavigateApplication('docs-writing', { caseId: selected.caseId || caseId },
+                  { id: crypto.randomUUID(), kind: 'draft', payload: { docId: doc.documentId, revision: doc.revision } }) }, '打开原件版本')))))
+      })())
+  }
+
+  export function SessionActivityPanel({ request = homeRequest, threadId = '' } = {}) {
+    const [tid, setTid] = useState(threadId || '')
+    const [events, setEvents] = useState(null), [queue, setQueue] = useState([]), [notice, setNotice] = useState('')
+    const load = async (idValue = tid) => {
+      if (!idValue) { setEvents(null); setQueue([]); return }
+      try {
+        const [timeline, queueValue] = await Promise.all([
+          request('juscite-workspace/sessions/timeline', { threadId: idValue }),
+          request('juscite-workspace/sessions/queue?threadId=' + encodeURIComponent(idValue)),
+        ])
+        setEvents(Array.isArray(timeline.events) ? timeline.events : [])
+        setQueue(Array.isArray(queueValue.items) ? queueValue.items : [])
+        setNotice('')
+      } catch (failure) { setNotice(failure.message) }
+    }
+    useEffect(() => { void load(threadId || tid) }, [threadId])
+    const resume = async () => {
+      if (!tid) return
+      try {
+        const value = await request('juscite-workspace/sessions/queue', { action: 'resume', threadId: tid })
+        setNotice('已按 FIFO 续跑 ' + (value.delivered?.length ?? 0) + ' 条' + (value.failed?.length ? '；失败 ' + value.failed.length + ' 条（不自动重发）' : ''))
+        await load(tid)
+      } catch (failure) { setNotice(failure.message) }
+    }
+    const view = sessionActivityView(events || [], queue)
+    return h('section', { className: 'juscite-home-card', 'aria-label': '会话活动', 'data-session-activity': '' },
+      h('header', { className: 'juscite-home-row' }, h('h2', null, '会话活动与待发队列'),
+        h('button', { type: 'button', className: 'juscite-home-button', onClick: () => void load() }, '刷新活动')),
+      h('label', null, '会话 ID', h('input', { value: tid, onChange: (event) => setTid(event.target.value), 'aria-label': '会话活动 ID' }),
+        h('button', { type: 'button', className: 'juscite-home-button', onClick: () => void load() }, '读取该会话活动')),
+      h('p', { className: 'juscite-home-muted' }, '按时间显示生成（thread/turn）、实际保存与导出（DOCS 版本）回执；失败项标失败不当成果。'),
+      notice && h('p', { role: 'status' }, notice),
+      view.queued.length > 0 && h('div', { 'data-pending-queue': '' },
+        h('h3', null, '待发消息'),
+        view.queued.map((row) => h('p', { key: row.clientRequestId, 'data-queue-item': row.clientRequestId },
+          h('strong', null, row.label + '：') , row.detail)),
+        h('button', { type: 'button', className: 'juscite-home-button', onClick: () => void resume() }, '续跑队列（FIFO）')),
+      view.rows.length === 0 ? h('p', { className: 'juscite-home-muted' }, events === null ? '填写会话 ID 后读取活动回执。' : '暂无活动回执。')
+        : h('ul', null, view.rows.map((row, index) => h('li', { key: row.at + '-' + index, 'data-activity-kind': row.kind, 'data-activity-failed': row.failed ? '1' : '0' },
+          h('strong', null, row.label + (row.failed ? ' · 失败（不当成果）' : '')), ' · ', row.detail, row.at ? ' · ' + row.at : ''))))
+  }
+
+  export function WorkspaceSearchPanel({ request = homeRequest } = {}) {
+    const [engines, setEngines] = useState([]), [engine, setEngine] = useState(''), [query, setQuery] = useState('')
+    const [result, setResult] = useState(null), [error, setError] = useState(''), [busy, setBusy] = useState(false)
+    const load = async () => {
+      try {
+        const value = await request('juscite-workspace/websearch')
+        setEngines(Array.isArray(value.engines) ? value.engines : [])
+        setEngine((previous) => previous || value.defaultEngine || '')
+      } catch (failure) { setError(failure.message) }
+    }
+    useEffect(() => { void load() }, [])
+    const run = async (event) => {
+      event.preventDefault(); setBusy(true); setError(''); setResult(null)
+      try { setResult(await request('juscite-workspace/websearch', { query, engine })) }
+      catch (failure) { setError(failure.message) }
+      finally { setBusy(false) }
+    }
+    const display = searchDisplay(result, engines)
+    return h('section', { className: 'juscite-home-card', 'aria-label': '联网搜索', 'data-search-panel': '' },
+      h('header', { className: 'juscite-home-row' }, h('h2', null, '联网搜索'),
+        h('button', { type: 'button', className: 'juscite-home-button', onClick: () => void load() }, '刷新可用引擎')),
+      display.engineList.length === 0 ? h('p', { className: 'juscite-home-muted' }, '正在读取可用引擎配置…')
+        : h('ul', { 'data-search-engines': '' }, display.engineList.map((item) => h('li', { key: item.id, 'data-search-engine': item.id, 'data-engine-available': item.available ? '1' : '0' },
+          item.label + '（' + item.id + '）· ' + item.statusText))),
+      h('form', { onSubmit: run },
+        h('label', null, '引擎', h('select', { value: engine, onChange: (event) => setEngine(event.target.value), 'aria-label': '联网搜索引擎' },
+          display.engineList.map((item) => h('option', { key: item.id, value: item.id, disabled: !item.available },
+            item.label + (item.available ? '' : ' · 不可用（' + item.statusText.replace(/^不可用（|）$/g, '') + '）'))))),
+        h('label', null, '查询词（不得含案件秘密）', h('input', { value: query, required: true, maxLength: 2000, onChange: (event) => setQuery(event.target.value), 'aria-label': '联网搜索查询词' })),
+        h('button', { type: 'submit', className: 'juscite-home-button', disabled: busy || !query.trim() }, busy ? '搜索中…' : '执行搜索')),
+      error && h('p', { role: 'alert', className: 'juscite-home-error' }, error),
+      !result && h('p', { 'data-search-not-executed': '', className: 'juscite-home-muted' }, display.headline),
+      result && h('section', { 'data-search-results': '', 'data-search-engine-used': String(result.engine ?? ''), 'data-search-executed': display.executed ? '1' : '0' },
+        h('p', { role: 'status' }, display.headline),
+        h('p', { 'data-search-scope': '', className: 'juscite-home-muted' }, display.scopeNote),
+        display.error && h('p', { role: 'alert', 'data-search-error': String(result.error_code ?? '') }, display.error),
+        display.empty && h('p', { 'data-search-empty': '' }, '空结果（该引擎未返回来源）。'),
+        display.generatedSummary && h('p', { 'data-search-summary': '' }, '生成概括（非原文，非法律结论）：' + display.generatedSummary),
+        display.truncated && h('p', null, '结果超过 12 条已截断明示。'),
+        display.sources.length > 0 && h('ul', { 'data-search-sources': '' }, display.sources.map((source, index) => h('li', { key: source.url + index },
+          h('a', { href: source.url, target: '_blank', rel: 'noreferrer' }, source.title || source.url),
+          h('span', null, ' · ' + source.url), source.snippet && h('p', null, source.snippet))))))
+  }
+
   const composerRequest = (path,body) => homeRequest('juscite-workspace/'+path,body)
   function HomePage({activeThreadId,openDraftThread,onNavigateApplication,navigationTarget,pendingIntent,ackApplicationIntent,runApplicationIntent,insertApplicationDraft}={}) {
     const [intentDraft,setIntentDraft]=useState('')
@@ -1776,6 +1993,9 @@ import { Recording } from './voice/audio.ts'
         h('button',{type:'button',className:'juscite-home-button',onClick:()=>window.dispatchEvent(new Event('juscite:access-changed'))},'去登录')),
       accessUnavailable&&h('p',{role:'status','data-access-unavailable':'',className:'juscite-home-muted'},'访问保护服务暂不可用，请稍后重试。登录状态未改变。'),
       !expired&&h(MaterialSearch,{caseId:navigationTarget?.caseId,onNavigate:navigate}),
+      !expired&&h(WorkspaceTaskHistoryPanel,{key:'task-history',caseId:navigationTarget?.caseId,onNavigateApplication}),
+      !expired&&h(SessionActivityPanel,{key:'session-activity',threadId:activeThreadId}),
+      !expired&&h(WorkspaceSearchPanel,{key:'workspace-web-search'}),
       !guideDismissed&&h('section',{className:'juscite-home-card','data-onboarding-guide':'',style:{marginBottom:18}},
         h('header',{className:'juscite-home-row'},h('h2',null,'开始使用'),button('跳过引导',dismissGuide)),
         h('p',{className:'juscite-home-muted'},'三项能力按真实就绪状态显示；实际可用后自动登记引导进度，随时可跳过，不再打扰。'),

@@ -91,6 +91,7 @@
     "web-network.mjs",
     "network-research.js",
     "web-search.js",
+    "web-search.mjs",
     "docx-redact.mjs",
     "parsing/doc-worker/**",
     "vendor/doc-worker-worker/**",
