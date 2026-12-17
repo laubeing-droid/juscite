@@ -103,5 +103,36 @@ export function createCitationsService({ readWorkspacePath, extractDetailed = ex
     verifyQuote(caseId,relPath,quote,anchor,signal) {
       return inspect(caseId,relPath,quote,{...anchor,near:anchor?.near ?? anchor?.rawSpan?.start},signal)
     },
+    // P10-W54（A0766）：批量锚定——逐条走同一 inspect，rejected 保留在结果里
+    // （分母/失败原因/UTF16 位置/原件路径不静默删），未命中的候选建议随条返回。
+    // 路径参数：按案卷相对路径 relPath（docPath 为同义别名，沿现 readWorkspacePath root）。
+    async anchorCitations({caseId,docPath,relPath=docPath,quotes=[]},{signal}={}) {
+      if (!Array.isArray(quotes) || quotes.length > 200) return rejected('citation_batch_invalid',{total:0})
+      const results = []
+      for (const entry of quotes) {
+        signal?.throwIfAborted()
+        const quote = typeof entry === 'string' ? entry : entry?.quote
+        const anchor = typeof entry === 'object' && entry ? {near:entry.near,occurrence:entry.occurrence,revision:entry.revision} : {}
+        results.push(await inspect(caseId,relPath,quote,anchor,signal))
+      }
+      const verified = results.filter(row=>row.status==='verbatim_verified')
+      return { total:results.length, verified:verified.length, rejected:results.length-verified.length,
+        results, formatted:formatCitations(verified) }
+    },
+    // P10-W54（A0766）：以当前版本复核既有锚定，产出可引用集合；verdict 非
+    // verbatim_verified（旧版过期/未明选歧义/未命中）一律不进 citable。
+    async verifyQuotes({citations=[]},{signal}={}) {
+      if (!Array.isArray(citations) || citations.length > 200) return rejected('citation_batch_invalid',{total:0})
+      const results = []
+      for (const citation of citations) {
+        signal?.throwIfAborted()
+        if (!citation || typeof citation !== 'object') { results.push(rejected('citation_row_invalid',{})); continue }
+        const {caseId,relPath=citation.docPath,quote} = citation
+        results.push(await inspect(caseId,relPath,quote,{near:citation.rawSpan?.start,occurrence:citation.occurrence,revision:citation.revision},signal))
+      }
+      const citable = results.filter(row=>row.status==='verbatim_verified')
+      return { total:results.length, citable:citable.length, stale:results.filter(r=>r.status==='version_stale').length,
+        rejected:results.length-citable.length, results, citableSet:citable.map(row=>({sourceID:row.sourceID,revision:row.revision,start:row.rawSpan.start,end:row.rawSpan.end,occurrence:row.occurrence,excerpt:row.excerpt,page:row.rawSpan.page})) }
+    },
   }
 }

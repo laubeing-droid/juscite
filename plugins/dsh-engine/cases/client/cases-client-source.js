@@ -875,6 +875,7 @@
     })
     return h('div', { 'data-interview-files': true },
       h('p', { style: { color: color.muted } }, '问卷会话：按 DAFile 单件/集合/列表三形态登记与打开；会话强租约内单人可写，冲突时草稿保留。'),
+      h(CaseInterviewCrypto, { api, actor }),
       lease && h('p', { style: { color: color.muted } }, `当前版本 ${revision} · 租约持有者 ${lease.actor} · 至 ${new Date(lease.leaseUntil).toLocaleTimeString()}`),
       error && h('div', { role: 'alert', style: { color: color.danger, marginBottom: 8 } }, error, error.includes('租约') || error.includes('另一窗口') ? '（草稿已保留，请核对版本后重试）' : ''),
       notice && h('div', { role: 'status', style: { color: color.muted, marginBottom: 8 } }, notice),
@@ -1452,6 +1453,160 @@
         h('p', { style: { color: color.muted } }, '分析会话已建立并绑定本案，产出草稿先落该会话。'),
         button('采纳到本案', () => { void adopt() }, busy || localBusy),
         adopted && h('p', { role: 'status' }, adopted)))
+  }
+
+  /* ── P10-W54（A0766）：引用/摘录区——引用卡片显示匹配 span、来源版本、
+     rejected 分母与「继续读」clip 提示；结论始终待律师核验（不冒 verified）。── */
+  function CitationAnchorPanel({ caseId, evidence }) {
+    const workspaceApi = async (path, body) => {
+      const request = window.jusciteRuntimeRequest || window.dsGui.runtimeRequest
+      const response = await request('/v1/dsh/plugin-api/api/juscite-workspace' + path, body === undefined ? 'GET' : 'POST', body === undefined ? undefined : JSON.stringify(body))
+      let result; try { result = JSON.parse(response.body || '{}') } catch { throw new Error('未收到可读取的响应，请重试') }
+      if (!response.ok) { const error = new Error(result.message || '引用锚定未完成'); error.status = response.status; error.payload = result; throw error }
+      return result
+    }
+    const [draft, setDraft] = useState({ relPath: '', quote: '', occurrence: '' })
+    const [result, setResult] = useState(null)
+    const [fullText, setFullText] = useState(null)
+    const [error, setError] = useState(''), [busy, setBusy] = useState(false)
+    const run = async (fn) => { setBusy(true); setError(''); try { await fn() } catch (e) { setError((e.payload?.code ? e.payload.code + ' · ' : '') + e.message) } finally { setBusy(false) } }
+    const anchor = () => run(async () => {
+      setFullText(null)
+      const value = await workspaceApi('/citations/anchor', {
+        caseId, relPath: draft.relPath.trim(), quote: draft.quote,
+        ...(Number(draft.occurrence) > 0 ? { occurrence: Number(draft.occurrence) } : {}),
+      })
+      setResult(value)
+    })
+    const continueRead = () => run(async () => {
+      const value = await workspaceApi('/citations/verify', {
+        caseId, relPath: draft.relPath.trim(), readForVerification: true, readForLocator: true, preview: true,
+      })
+      setFullText(value)
+    })
+    const row = result && typeof result === 'object' && 'status' in result ? result : null
+    const batch = result && Array.isArray(result?.results) ? result : null
+    return h('section', { 'data-citation-anchor': true, 'aria-label': '引用锚定（不可信摘录）', style: { borderTop: `1px solid ${color.border}`, marginTop: 14, paddingTop: 12 } },
+      h('h3', null, '引用锚定（不可信摘录框架）'),
+      h('p', { style: { color: color.muted } }, '逐字引语按真实 span 锚定：仅 verbatim_verified 可引用；歧义/未命中/旧版本都会具名列出，结论始终待律师核验。'),
+      evidence.length ? h('select', { style: control, 'aria-label': '选择案卷材料', value: draft.relPath, onChange: (e) => setDraft({ ...draft, relPath: e.target.value }) },
+        h('option', { value: '' }, '选择已登记材料…'),
+        evidence.map((item) => h('option', { key: item.id, value: 'cases/' + caseId + '/evidence/' + item.fileName }, item.name + '（' + item.id + '）'))) : null,
+      h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 } },
+        !evidence.length ? h('input', { style: { ...control, flex: '1 1 220px' }, placeholder: '案卷相对路径（cases/<案>/evidence/<文件>）', value: draft.relPath, onChange: (e) => setDraft({ ...draft, relPath: e.target.value }) }) : null,
+        h('input', { style: { ...control, flex: '2 1 260px' }, placeholder: '原文逐字引语（quote）', value: draft.quote, onChange: (e) => setDraft({ ...draft, quote: e.target.value }) }),
+        h('input', { style: { ...control, width: 120 }, placeholder: '第几次出现（可选）', value: draft.occurrence, onChange: (e) => setDraft({ ...draft, occurrence: e.target.value }) }),
+        button('锚定', () => { void anchor() }, busy || !draft.relPath.trim() || !draft.quote.trim(), { 'data-citation-anchor-run': true })),
+      error && h('p', { role: 'alert', style: { color: color.danger } }, error),
+      row && h('div', { 'data-citation-result': true, style: { border: `1px solid ${color.border}`, borderRadius: 6, padding: 10, marginTop: 10 } },
+        row.status === 'verbatim_verified' ? h('div', null,
+          h('strong', null, 'verbatim_verified（可引用）'),
+          h('div', { style: { color: color.muted, marginTop: 4 } }, '匹配 span：UTF16 ' + row.rawSpan.start + '–' + row.rawSpan.end + (row.rawSpan.page ? ' · 第 ' + row.rawSpan.page + ' 页' : '') + ' · 来源版本 ' + String(row.revision).slice(0, 12) + (row.occurrence > 1 ? ' · 第 ' + row.occurrence + ' 次出现' : '') + (row.reanchored ? ' · 已重锚（原 near 已漂移）' : '')),
+          h('div', { style: { marginTop: 4 } }, '原件路径：' + row.documentName),
+          h('pre', { 'data-citation-formatted': true, style: { whiteSpace: 'pre-wrap', font: 'inherit', background: 'var(--ds-bg,transparent)', padding: 8, borderRadius: 4, marginTop: 8, maxHeight: 220, overflow: 'auto' } }, row.formatted),
+          (row.formatted || '').includes('passage preview clipped') || row.degradedExtraction ? button('继续读（取全文，不截主文）', () => { void continueRead() }, busy, { 'data-citation-continue': true }) : null)
+        : h('div', null,
+          h('strong', { style: { color: color.danger } }, row.status + '：' + (row.reason ?? '')),
+          row.notice ? h('p', { style: { color: color.danger } }, row.notice) : null,
+          Array.isArray(row.candidates) ? h('div', { style: { marginTop: 6 } },
+            '未明选（共 ' + row.total + ' 处命中，均已计入分母）；候选建议（nearest 仅建议，不冒 verified）：',
+            row.candidates.map((c, i) => h('div', { key: i, style: { color: color.muted } }, 'occurrence ' + c.occurrence + ' · UTF16 ' + c.start + '–' + c.end)),
+            h('div', { style: { color: color.muted } }, '在「第几次出现」填 1–' + row.total + ' 后重新锚定。')) : null)),
+      fullText && h('div', { 'data-citation-fulltext': true, style: { marginTop: 8 } },
+        fullText.text ? h('pre', { style: { whiteSpace: 'pre-wrap', font: 'inherit', maxHeight: 260, overflow: 'auto', border: `1px solid ${color.border}`, borderRadius: 4, padding: 8 } }, fullText.text) : h('p', { style: { color: color.muted } }, '该件无文本层（PDF 预览字节已返回 ' + (fullText.pdfBase64 ? String(fullText.pdfBase64.length) + ' 字符' : '否') + '），须对照原件。'),
+        fullText.degradedExtraction ? h('p', { style: { color: color.danger } }, '提取降级：' + fullText.degradedExtraction.join('；')) : null),
+      batch ? h('div', { style: { marginTop: 8 } }, '批量：' + batch.verified + '/' + batch.total + ' verified，rejected ' + batch.rejected + '（分母保留）') : null)
+  }
+
+  /* ── P10-W54（A0190）：证据页「当庭呈示」——选材料+party 呈示独占公开副本、
+     呈示记录列表与撤回；非自动公开整目录，撤回只改可见性，记录可追溯。── */
+  function CourtPresentPanel({ caseId, evidence, api }) {
+    const [party, setParty] = useState('原告')
+    const [selected, setSelected] = useState('')
+    const [presentations, setPresentations] = useState(null)
+    const [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false)
+    const run = async (fn) => { setBusy(true); setError(''); try { await fn() } catch (e) { setError((e.payload?.code ? e.payload.code + ' · ' : '') + e.message) } finally { setBusy(false) } }
+    const load = () => run(async () => setPresentations(await api('/workbench/evidence/presented?caseId=' + encodeURIComponent(caseId))))
+    useEffect(() => { setSelected(''); setPresentations(null); setError(''); setNotice('') }, [caseId])
+    useEffect(() => { if (caseId) load() }, [caseId])
+    const present = () => run(async () => {
+      const row = evidence.find((item) => item.id === selected)
+      if (!row) throw new Error('请选择要呈示的材料')
+      const value = await api('/workbench/evidence/present', {
+        caseId, materialId: row.id, party,
+        relativePath: 'cases/' + caseId + '/evidence/' + row.fileName,
+        ...(row.sha256 ? { sourceSha256: row.sha256 } : {}),
+        sessionNode: 'workbench-evidence',
+      })
+      setNotice('已呈示：公开副本 ' + value.publicName + (value.publicAvailable ? '' : '（公开文件暂不可读，记录保留可追溯）'))
+      await load()
+    })
+    const retract = (id) => run(async () => {
+      await api('/workbench/evidence/retract', { caseId, id })
+      setNotice('已撤回（只改可见性；来源与呈示历史保留）。')
+      await load()
+    })
+    return h('section', { 'data-court-present': true, 'aria-label': '当庭呈示', style: { borderTop: `1px solid ${color.border}`, marginTop: 14, paddingTop: 12 } },
+      h('h3', null, '当庭呈示（公开副本）'),
+      h('p', { style: { color: color.muted } }, '只公开选定材料的独占公开副本（原件不移动）；对方视角只读公开副本；重复呈示不复制第二份；撤回只改可见性。'),
+      h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8 } },
+        h('select', { style: control, 'aria-label': '选择呈示材料', value: selected, onChange: (e) => setSelected(e.target.value) },
+          h('option', { value: '' }, '选择材料…'),
+          evidence.map((item) => h('option', { key: item.id, value: item.id }, item.name + '（' + item.id + '）'))),
+        h('select', { style: control, 'aria-label': '呈示方 party', value: party, onChange: (e) => setParty(e.target.value) },
+          ['原告', '被告', '法官'].map((v) => h('option', { key: v, value: v }, v))),
+        button('当庭呈示', () => { void present() }, busy || !selected, { 'data-court-present-run': true }),
+        button('刷新', () => { void load() }, busy)),
+      error && h('p', { role: 'alert', style: { color: color.danger } }, error),
+      notice && h('p', { role: 'status' }, notice),
+      presentations && h('div', { style: { marginTop: 10, overflowX: 'auto' } },
+        h('table', { style: { width: '100%', borderCollapse: 'collapse' }, 'aria-label': '呈示记录' },
+          h('thead', null, h('tr', null, ['呈示记录 ID', '材料', '方', '来源版本', '公开副本', '状态', '操作'].map((t) => h('th', { key: t, style: { textAlign: 'left', padding: 6, color: color.muted, fontWeight: 500, borderBottom: `1px solid ${color.border}` } }, t)))),
+          h('tbody', null, presentations.presentations.map((p) => h('tr', { key: p.presentedMaterialId },
+            h('td', { style: { padding: 6, borderBottom: `1px solid ${color.border}` } }, p.presentedMaterialId),
+            h('td', { style: { padding: 6, borderBottom: `1px solid ${color.border}` } }, p.sourceMaterialId),
+            h('td', { style: { padding: 6, borderBottom: `1px solid ${color.border}` } }, p.party),
+            h('td', { style: { padding: 6, borderBottom: `1px solid ${color.border}` } }, String(p.sourceRevision).slice(0, 12)),
+            h('td', { style: { padding: 6, borderBottom: `1px solid ${color.border}` } }, p.publicName + (p.publicAvailable ? '' : '（文件缺失，记录可追溯）')),
+            h('td', { style: { padding: 6, borderBottom: `1px solid ${color.border}` } }, p.retractedAt ? '已撤回（' + new Date(p.retractedAt).toLocaleString() + '）' : '公开可见'),
+            h('td', { style: { padding: 6, borderBottom: `1px solid ${color.border}` } }, p.retractedAt ? null : button('撤回', () => { void retract(p.presentedMaterialId) }, busy, { 'data-court-retract': p.presentedMaterialId })))))),
+        presentations.count === 0 ? h('p', { style: { color: color.muted, padding: '8px 0' } }, '本案还没有呈示记录。') : null))
+  }
+
+  /* ── P10-W54（A0279）：问卷页 owner 内容加密开关/轮换按钮与进度表；
+     第 2 组起失败时显示待处理对象；未接线组如实标 not_wired，不冒全量加密。── */
+  function CaseInterviewCrypto({ api, actor }) {
+    const [status, setStatus] = useState(null)
+    const [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false)
+    const run = async (fn) => { setBusy(true); setError(''); try { await fn() } catch (e) { setError((e.payload?.code ? e.payload.code + ' · ' : '') + e.message) } finally { setBusy(false) } }
+    const load = () => run(async () => setStatus(await api('/interviews/crypto')))
+    useEffect(() => { load() }, [])
+    const act = (action) => run(async () => {
+      const value = await api('/interviews/crypto', { action, actor, ownerConfirm: true })
+      setStatus(value)
+      setNotice(action === 'enable'
+        ? '已启用：旧明文答案原位迁移并核验（' + (value.groups?.find((g) => g.group === 'answers')?.plaintext ?? 0) + ' 条明文待迁移后为 0）。'
+        : value.ok ? '轮换完成：旧 key 已清（全部成功才清旧 key），现行 key ' + value.activeKeyId + '。'
+          : '轮换未完成：待处理对象 ' + value.pending?.length + ' 条（见下），旧 key 保留；修复后重试续跑。')
+    })
+    return h('section', { 'data-interview-crypto': true, 'aria-label': '问卷内容加密', style: { borderTop: `1px solid ${color.border}`, marginTop: 14, paddingTop: 12 } },
+      h('h3', null, '内容加密（owner）'),
+      h('p', { style: { color: color.muted } }, '问卷答案/历史/协作 chat 落盘即加密（AES-GCM 信封，内容密钥只进宿主 keychain）；登录改密只更身份凭据，换内容密钥走轮换。'),
+      h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' } },
+        status ? h('span', { style: { color: color.muted } }, status.enabled ? '已启用 · 现行 key ' + status.activeKeyId + (status.rotating ? ' · 轮换进行中（' + status.rotationKeyId + '）' : '') : '未启用') : h('span', { style: { color: color.muted } }, '读取状态…'),
+        button(status?.enabled ? '轮换内容密钥' : '启用加密', () => { void act(status?.enabled ? 'rotate' : 'enable') }, busy, { 'data-interview-crypto-run': true, 'data-interview-crypto-action': status?.enabled ? 'rotate' : 'enable' }),
+        button('刷新', () => { void load() }, busy)),
+      error && h('p', { role: 'alert', style: { color: color.danger } }, error),
+      notice && h('p', { role: 'status' }, notice),
+      status?.groups ? h('table', { style: { marginTop: 8, width: '100%', borderCollapse: 'collapse' }, 'aria-label': '加密进度表' },
+        h('thead', null, h('tr', null, ['组', '接线', '对象数', '密文', '明文'].map((t) => h('th', { key: t, style: { textAlign: 'left', padding: 6, color: color.muted, fontWeight: 500, borderBottom: `1px solid ${color.border}` } }, t)))),
+        h('tbody', null, status.groups.map((g) => h('tr', { key: g.group },
+          h('td', { style: { padding: 6, borderBottom: `1px solid ${color.border}` } }, g.group),
+          h('td', { style: { padding: 6, borderBottom: `1px solid ${color.border}` } }, g.wired ? '已接线' : 'not_wired（写入点在协作面，明文不冒全量加密）'),
+          h('td', { style: { padding: 6, borderBottom: `1px solid ${color.border}` } }, String(g.rows)),
+          h('td', { style: { padding: 6, borderBottom: `1px solid ${color.border}` } }, String(g.encrypted)),
+          h('td', { style: { padding: 6, borderBottom: `1px solid ${color.border}` } }, String(g.plaintext)))))) : null,
+      status?.rotating ? h('p', { style: { color: color.danger, marginTop: 6 } }, '轮换进行中：修复待处理对象后点「轮换内容密钥」续跑；全部成功才清旧 key。') : null)
   }
 
   // P03-W06（A1279）：AI 快捷动作面板——分组菜单（AssistantAccess 交互规则适配）→
@@ -2117,7 +2272,7 @@
               item.name+' · '+item.id+' · '+item.sourcePath+' · '+item.size+' 字节'+(item.sha256?' · 完整性已记录':''),
               item.sourceAvailable===false&&h('span',null,'来源不可用。请在登记框填写一条新路径。',button('复核恢复',()=>{
                 if(window.confirm('保留原记录 '+item.id+'，从以下新路径另行登记材料？\n'+source.trim()))registerFiles([source.trim()])
-              },busy||!source.trim()||source.trim().includes('\n'))))), h(CaseMaterialJobs, { key:selected.case.id, caseId: selected.case.id }), h(EvidenceWorkbenchPanel,{key:'evidence-work-'+selected.case.id,caseId:selected.case.id,api:caseRequest,navigate:navigateCaseLink}), h(MaterialPages,{key:'pages-'+selected.case.id,caseId:selected.case.id,api:caseRequest,evidence,onAskAgent}), h(MaterialVolume,{key:'materials-'+selected.case.id,caseId:selected.case.id,api:caseRequest}), h(EvidencePanel,{key:'volume-'+selected.case.id,caseId:selected.case.id,api:caseRequest,button,control}), h(PartyCertificates,{key:'cert-'+selected.case.id,caseId:selected.case.id}), h(CaseReviewPanel, { caseId: selected.case.id, evidence, notes: selected.notes, onChanged: () => open(selected.case.id), busy }), h(SelectedMaterialsAnalysis, { caseId: selected.case.id, caseNo: selected.case.case_no || selected.case.caseNo || '', evidence, api: caseRequest, busy })),
+              },busy||!source.trim()||source.trim().includes('\n'))))), h(CaseMaterialJobs, { key:selected.case.id, caseId: selected.case.id }), h(EvidenceWorkbenchPanel,{key:'evidence-work-'+selected.case.id,caseId:selected.case.id,api:caseRequest,navigate:navigateCaseLink}), h(MaterialPages,{key:'pages-'+selected.case.id,caseId:selected.case.id,api:caseRequest,evidence,onAskAgent}), h(MaterialVolume,{key:'materials-'+selected.case.id,caseId:selected.case.id,api:caseRequest}), h(EvidencePanel,{key:'volume-'+selected.case.id,caseId:selected.case.id,api:caseRequest,button,control}), h(PartyCertificates,{key:'cert-'+selected.case.id,caseId:selected.case.id}), h(CaseReviewPanel, { caseId: selected.case.id, evidence, notes: selected.notes, onChanged: () => open(selected.case.id), busy }), h(SelectedMaterialsAnalysis, { caseId: selected.case.id, caseNo: selected.case.case_no || selected.case.caseNo || '', evidence, api: caseRequest, busy }), h(CitationAnchorPanel, { caseId: selected.case.id, evidence }), h(CourtPresentPanel, { caseId: selected.case.id, evidence, api: caseRequest })),
           tab === 'interview' && h(InterviewsPanel, {key:selected.case.id,caseId:selected.case.id,api,button,evidence,download:downloadContractFile}),
           tab === 'interview' && h(CaseInterviewFiles, { caseId: selected.case.id, owner: selected.case.owner }),
           /* P01-W53 回邮短码 tab：短码地址管理 + 待核草稿确认/驳回 + 签名/解析失败如实标注。 */

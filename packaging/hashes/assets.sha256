@@ -1,7 +1,7 @@
 # assets-src 正本哈希基线（issue #6 批1-01 资产正本化；sha256sum 格式，仓库根 `sha256sum -c` 可验）
 # 正本=packaging/assets-src（git 管辖）；排除 __pycache__/.pyc；单文件上限 50MB（>52428800B 拒收）
 # 公共脱敏运行依赖=vendor/anonymizer-runtime（离线stage缓存；来源与版本见packaging/anonymizer-runtime-lock.json，保留各原许可）；NER/OCR私有模型不入册不随包
-# 12297 files, 1015957835 bytes
+# 12299 files, 1015962711 bytes
 51510a6e63c59a35d8a47fbaebdfb01bcc39c4ec7c8fc914f8839e9f2428c838  packaging/assets-src/anonymizer-runtime/dsh-bundle/SOURCE.md
 7992a39d6cde5e050eb78461a8bf9ad986175a94826e835c110b3967290bd249  packaging/assets-src/anonymizer-runtime/dsh-bundle/client/client.js
 6128720f70e860f58550266318ba9ce5f46b282de6fe9adaa78b78cd0592857c  packaging/assets-src/anonymizer-runtime/dsh-bundle/cordis.patch.yml
@@ -10104,6 +10104,8 @@ c1a6c2f75ebaf5845305ecc9868b1e66d3c22757fb4112fe3dc5efe4a8a7bbf5  packaging/asse
 88ab345d286c9bfdec45f8677898f918667ecf0fc49220846fc6f6bcfd0e2861  packaging/assets-src/skills/bpo-agreement-review/SOURCE.md
 539fb20a2b25e3793cc221ca30de8841f5c197f1ddf64e667b7126057706283b  packaging/assets-src/skills/calc-execution-contract/SKILL.md
 7b3eb13d7cf530639bd9e0fc64b14047c429a299a1353ad49a12f6c9e9c0d967  packaging/assets-src/skills/calc-execution-contract/skill.json
+c86a50fe822672fe906252b4158a1534a21306037d78fce6b855a5422a7a2fd9  packaging/assets-src/skills/case-node-review/SKILL.md
+f5f7e8e9c48eba94630bf45a6fb960b7ffe60978528fd82485168be051eeb030  packaging/assets-src/skills/case-node-review/SOURCE.md
 f26ab820de8d0a8b036e9462006f1ab34485246ad7d887e242bfa0bc4ae8f454  packaging/assets-src/skills/case_lifecycle_planning/SKILL.md
 d85fb6ab2229e4073a8d08636dedf33123cad5b3488bee932fcd4569eae62689  packaging/assets-src/skills/case_lifecycle_planning/skill.json
 846c9c950198380f7850b9e86cea35a0c33fc0c61bdf2963eef5d8f90443f370  packaging/assets-src/skills/case_management/SKILL.md

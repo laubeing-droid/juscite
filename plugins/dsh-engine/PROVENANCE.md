@@ -4559,3 +4559,38 @@ legal-sidecar 5990687 的 plugins/legal-sidecar/skills/research-chinese-law 依 
   - `probes/absorb-P04.suite.mjs`（modify，共享文件按共享序 P04-W10 位次）：末尾追加 P04-W10 段（只追加不改他段；absorbRig({plugins:['butler','docs']})+fake /v1/threads 零模型）：库存对账（84 项 text/cosmetic/批注计数逐项对上）、机械对账（总=消费+未归；故意漏一条 unaccounted=1 且 complete=false 不标全量）、聚类唯一性（84 条恰归一处无双归；定义+conforming 同 positionKey 同 position；无关两限额各一项；response 恒空）、memo 分组与长理由（三组各 1/footnote 唯一/锚正确/300 字理由逐字保留）、无锚 flag 不可点、六闸 blocked 四态（空输入/缺 revision/空 gates/坏 ledger）、NA（无引用纯文本 citation-anchors not-applicable 已核范围=0）、数字绑定（合同甲付款 100 过；quote 不在版次 fail；合同乙有同数字不背书 fail）、保密字样（无外发 NA/缺人审 blocked/人审未标特权 pass 不读字符串）、doc-insight 去重（再生成同风险不堆行/item DTO 元数据/butler 派生 created/重复派生 created=false/确认后 409/medium 可派生/redux 不推进 revision）。跑法 `node probes/absorb-run.mjs P04 P04-W10`。
 - **资产基线**：新增 packaging/assets-src/skills/cn-doc-contract-review/{SKILL.md,SOURCE.md} 两件。`node packaging/scripts/gen-assets-manifest.mjs gen` 实跑过（ASSETS-MANIFEST-GEN-OK，electron-layer.sha256 零漂移）；但工作树缺 gitignored 产物（office-runtime pyc/dsh-bundle/vendor 子集等 352 件），整册 gen 会把这些在册条目误删（12295→11947），故回退 gen 产物、按基线同格式（sha256sum 行+计数头）外科追加本包两件新资产（12295→12297 files，+104241B）；deal-redux 两件在册缺失属 P06-W56/P07-W51 先前基线漂移（同因），留主审统一处置，本包不代改。
 - **许可义务**：cn-doc NONE（无许可文件可迁，不设 LICENSE.txt 不标宽许可）；mike-workflows MIT（deal-redux 目录 LICENSE.txt P06-W56 已在册）；ms-word-addin Apache-2.0（upstream/ms-word-addin/LICENSE.txt 在册）；redline GPL-3.0（upstream/redline/ 在册目录；verify.js 为编排骨架转写非逐字节复制件）；doc-bridge MIT material-review.md 本包 copied=false 只作记录卡线索未复制。`packaging/THIRD-PARTY-NOTICES.md` 生成物不手改。
+## P10-W54 案件摘录锚定、当庭出示、会话加密与办案检查表
+
+### 来源与取材方式（业主 2026-12-08：两家取复制原件→综合优化成一套）
+
+- **redline**（GPL-3.0，取复制原件）：`redline/lib/extract.ts:56-97` 的 findQuote/findQuotes/quoteRegExp 与 `redline/lib/citations.ts` 的 formatCitations/UNTRUSTED_EXCERPT_NOTICE/FLAGGED_PASSAGE_NOTE/SUPERSEDED_PASSAGE_NOTE/DEGRADED_EXTRACTION_NOTE/displayExcerpt/supersededReadHint/citationExcerptDisplayChars、`quote-verify.ts` 支撑段——P05-W19 已按同源复制为 `workspace/upstream/redline/quote-matcher.js`（findQuote/findQuotes/quoteRegExp+normalizeWithMap/sourceReadings/quotePlaces 全链，与 extract.ts 56-97 逐行对拍一致，limit 参数为本仓新增安全上限）与 `workspace/upstream/redline/citation-format.js`（formatCitations=原 formatCitations 同名同义、UNTRUSTED_EXCERPT_NOTICE=原 untrusted 框架提示、degradedExtractions 适配 parsed.quality）。本包核对：功能相同、已有实现直接复用，未重复实现、未改动原件文件（目录内 LICENSE.txt/SOURCE.md 沿 P05-W19 原样保留）。
+- **juscite-agentor-ref-261206-v3.0.6**（无许可文件＝未授予复制权；业主授权照搬+综合优化，对外发布前由业主掌握授权）：`source/dist/electron-main.mjs:1250-1321` 的 CASE_EVIDENCE_PARTIES/isParty/partyDir/CASE_EVIDENCE_PUBLIC_DIR（公开/证据）/uniqueDest/presentCaseEvidence——本包新写 `cases/case-files.js`（新文件，独占）。逐件登记：partyDir 白名单（原告/被告/法官）原样保留；公开/证据目录名原样保留；uniqueDest 序号规则（`stem (n)ext`）沿原，但独占创建（open 'wx'）替代原 existsSync 探测+copyFileSync 后写的同名并发覆盖竞态；presentCaseEvidence 适配（来源卡 A0190 修正项）：入口拒绝绝对路径与 ..（原版未拒）、realpath 后须在证据板根内（symlink/junction 越界拒，原版只做词法 relative 检查）、材料绑定 evidence 板 materialId+sha256 内容核验、登记 presentedMaterialId→sourceMaterialId/sourceRevision/party/time/sessionNode（原版只返回副本路径不登记）、重复呈示不复制第二份、retract 只改可见性不删来源历史（原版无撤回）。
+- **docassemble**（MIT，只引用文件不复制）：docassemble_webapp/docassemble/webapp/interview/helpers.py:407,392,422 的加密会话/全量枚举/迁移进度语义——本包 `cases/interviews.js` 新增 createInterviewCrypto/rotateContentKey 按其枚举-迁移-进度行为重写为 node:crypto AES-256-GCM+宿主 keychain（原文 CBC/pickle/可预测 SSO secret 不复制，来源卡 A0279 裁定）。无逐字节复制件，无 LICENSE 拷贝义务（上游 docassemble 基目录已有登记）。
+- **agentor-ref case_system/core.py（U0181）**：截至本包施工材料集内不存在该文件（记录卡原验收即记「未读」；全库检索 CourtAIPredictor/CaseAIOrchestrator 无命中）。`packaging/assets-src/skills/case-node-review/SKILL.md` 按记录卡 U0181 的结构描述新写（六检查节点/证据缺口、「来源/律师判断/缺证」三栏；不取概率打分、不写 confidence、prepared 骨架标「未分析」），并在该目录 SOURCE.md 如实记录来源缺件事实；若后继拿到 core.py 原件须按原件复核并回改。
+
+### 本包改动清单
+
+- `workspace/citations.js`（追加，共享序 P05-W19→P10-W54）：createCitationsService 返回面追加 anchorCitations({caseId,relPath/docPath,quotes})（批量逐条走同一 inspect；rejected 保分母/失败原因/UTF16 位置/原件路径；per-entry occurrence/near/revision）与 verifyQuotes({citations})（当前版本可引用集合；stale/歧义/未命中一律不进 citable）。单条 anchorQuote/verifyQuote 合同零改动。
+- `workspace/index.js`（追加，共享热点）：citationRequest 批量分派两行（quotes 数组→anchorCitations、citations 数组→verifyQuotes）；workspace_cite/workspace_verify_quote 两工具与 /citations/{anchor,verify} 两路由为 P05-W19 已挂载，本包核对零重复。
+- `workspace/package.json`：files 已含 citations.js 与 upstream/redline/**（P05-W19 在册），本包核对零改动。
+- `cases/case-files.js`（新文件，独占）：uniqueDest/presentCaseEvidence/retract/list/isParty/CASE_EVIDENCE_PARTIES/CASE_EVIDENCE_PUBLIC_DIR；表 case_evidence_presentations（registry 同库）。
+- `cases/workbench.js`（mountCaseWorkbench 追加三路由）：/workbench/evidence/present（POST，调 presentCaseEvidence）、/workbench/evidence/presented（GET，公开副本列表，只读该面不外显私有材料）、/workbench/evidence/retract（POST，只改可见性）。权限闸走 cases.access.team 条件调 must（本地单用户直过、团队模式按案校验；access.route 路径闭集未含这三条——团队模式经 gate 具名 403，与 /workbench/note-source 同为集成验收核对项）。
+- `cases/interviews.js`（追加 createInterviewCrypto + 透明编解码接线）：信封 {v,key_id,iv,tag,ct}（AES-256-GCM，node:crypto）；内容 dataKey 只进宿主 per-plugin keychain 命名空间；已登录读写点透明编解码（answers 提交/快照读/回邮草稿合并）；/interviews/crypto 路由（GET status / POST enable|rotate，ownerConfirm 显式确认）；轮换按组事务推进（answers/history/chat/files 组序）、进度表持久、断点续跑、任一失败保旧 key 报待处理对象、全部成功才清旧 key（先删 keychain 料再翻 state）；enable 原位迁移逐条核验回滚保护；缺钥/篡改具名拒读（interview_crypto_key_missing/interview_crypto_tampered），明文不进审计/通知/异常。
+- `cases/client/cases-client-source.js`（三处追加）：CitationAnchorPanel（引用卡片：匹配 span/来源版本/rejected 分母/「继续读」clip 提示）、CourtPresentPanel（当庭呈示按钮+party 选择+呈示记录列表+撤回）、CaseInterviewCrypto（owner 加密开关/轮换按钮/进度表，not_wired 组如实标注）；evidence 页与问卷页各挂一处；两客户端按 PREP-01 脚本各重建一次。
+- `packaging/assets-src/skills/case-node-review/`（新资产目录）：SKILL.md + SOURCE.md；assets.sha256 基线按「HEAD 基线+2 条新资产行」合成（本 worktree 无完整分发树/electron app-dir，整跑 gen 的先例=P01-W12 同法），2 行经 sha256sum -c 回验通过。
+- `probes/absorb-P10.suite.mjs`：末尾追加 P10-W54 段（只追加不改他段）。
+
+### 许可义务
+
+- redline（GPL-3.0）：复制件驻 `workspace/upstream/redline/`（LICENSE.txt/SOURCE.md 原样保留，未加文件头）；本包未新增 redline 复制件，仅追加仓内适配层。
+- agentor-ref（无许可文件）：case-files.js 为新写适配（结构逐件登记如上），非逐字节复制件；对外发布前授权由业主掌握。
+- docassemble（MIT）：只引用行为语义，无复制件。
+- `packaging/THIRD-PARTY-NOTICES.md` 生成物不手改；本包新增 2 个资产文件已刷 assets.sha256 基线（合成法，回验 0 失配）。
+
+### 已知残项（如实，不静默）
+
+- 协作面（interview-collaboration.js，非本包点名文件）的 interview_sessions.answers_json/answers_history_json/snapshot、interview_chat.body、interview_media 写入点未接加密编解码——本引擎对这三组只盘点（status 如实标 not_wired），不冒「全量加密」；rotator 对无密钥覆盖的明文不迁移不删钥。接线落点=interviews.js 串序中的后继包（P06-W09/P12-W53 等）。
+- 团队模式下 /workbench/evidence/* 三路由会被 access.route 路径闭集闸在 handler 之前具名拒绝（与 /workbench/note-source 同型）；接入 allowlist 留集成验收核对。
+- A0189（P12-W07，主审改口不作为前置）的 caseId→案件根目录与公开目录子集稳定化：本包选定根=证据板根（与 cases/index.js resolveEvidencePaths 同链），公开副本相对路径按案目录记录；对接核对留集成验收。
+- Electron/EXE 端到端与真实桌面窗：NOT_RUN（探针到真实 DshPluginHost 装载/禁用/再启用+路由面/工具面/持久面级）。
+- 法律正确性：UNKNOWN（检查表只作律师核查清单，不构成法律效果判定）。

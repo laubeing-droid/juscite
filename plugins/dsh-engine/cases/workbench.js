@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { NamedApiError } from './index.js'
+import { createCaseFiles } from './case-files.js'
 import { rowToCase } from './registry.js'
 import { businessRequest } from './leads.js'
 
@@ -479,6 +480,24 @@ export function mountCaseWorkbench(ctx, { cases, clients }) {
     const result=service.detail(new URL(request.url).searchParams.get('id')),row=result.case
     try{const records=(await businessRequest('/v1/dsh/plugin-api/api/juscite-calc/fees',undefined,requestHeaders,signal)).records,fee=records.find(value=>value.source_key===`case:${row.id}:closed`);return{fee:fee||null,fee_deleted:row.closureFee.sync==='deleted',...(fee&&row.agency_fee_cents!==''&&BigInt(fee.amount_cents)!==BigInt(row.agency_fee_cents)?{partial:{fee:'实际台账金额与当前约定不同，本次保留原费用，变更请在唯一台账复核。'}}:!fee&&['closed','archived'].includes(row.case_status)?{partial:{fee:row.closureFee.sync==='deleted'?'来源费用已删除，重复结案不会恢复。':row.closureFee.error||'结案来源费用尚未补记或已移出台账，请复核或重试。'}}:{})}}
     catch(error){return{fee:null,partial:{fee:'案件可读取，实际费用读面暂不可用：'+error.message}}}
+  })
+  // ── P10-W54（A0190）：显式「当庭呈示」面——只公开选定材料的独占公开副本，
+  //    非自动公开整目录；公开副本列表与撤回数据由本服务返回。路由闸在 handler
+  //    内经 cases.access.must 落地（团队模式按案校验，本地模式恒过）；呈现入参
+  //    caseId+materialId+party，材料归属走 access.ownerCaseOf 共享真源。 ──
+  const caseFiles = createCaseFiles({ cases })
+  route('/evidence/present', ['POST'], async (request) => caseFiles.presentCaseEvidence(await request.json() ?? {}))
+  route('/evidence/presented', ['GET', 'HEAD'], async (request) => {
+    const q = new URL(request.url).searchParams
+    const caseId = q.get('caseId') ?? ''
+    if (!caseId.trim()) throw invalid('请指定案件')
+    if (cases.access?.team) await cases.access.must(caseId, 'view')
+    return caseFiles.list(caseId, { includeRettracted: q.get('includeRettracted') !== '0' })
+  })
+  route('/evidence/retract', ['POST'], async (request) => {
+    const input = await request.json() ?? {}
+    if (typeof input?.id !== 'string' || !input.id) throw invalid('请指定呈示记录 ID')
+    return caseFiles.retract(input.id, { caseId: typeof input.caseId === 'string' ? input.caseId : undefined, actor: input.actor })
   })
   ctx.effect(()=>async()=>{closing=true;for(const controller of controllers)controller.abort();await Promise.all([...requests])})
   return service

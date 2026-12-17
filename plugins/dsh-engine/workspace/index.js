@@ -2001,6 +2001,10 @@ export function apply(ctx, config = {}) {
       return citationsService.readSource(caseId,relPath,revision,signal,
         args.readForLocator===true ? (args.preview===true?'preview':'verify') : undefined)
     }
+    // P10-W54（A0766）：批量入口——quotes 数组走 anchorCitations（保分母），
+    // citations 数组走 verifyQuotes（当前版本可引用集合）；单条合同不变。
+    if (action==='anchor' && Array.isArray(args.quotes)) return citationsService.anchorCitations(args,{signal})
+    if (action==='verify' && Array.isArray(args.citations)) return citationsService.verifyQuotes(args,{signal})
     const method = action==='anchor' ? 'anchorQuote' : 'verifyQuote'
     return citationsService[method](caseId,relPath,quote,{near,occurrence,revision},signal)
   }

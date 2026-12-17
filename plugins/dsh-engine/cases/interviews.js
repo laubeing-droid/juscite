@@ -43,7 +43,7 @@ import { NamedApiError } from './index.js'
 import {mountCollaboration} from './interview-collaboration.js'
 import {mountGuest} from './interview-guest.js'
 import {businessRequest} from './leads.js'
-import {createHash} from 'node:crypto'
+import {createHash, createCipheriv, createDecipheriv, randomBytes, randomUUID} from 'node:crypto'
 
 const workerPath = fileURLToPath(new URL('./interview-worker.py', import.meta.url))
 
@@ -103,6 +103,336 @@ const resolveWorkerPython = () => {
 }
 
 import {mountQuestionnaires} from './questionnaire.js'
+
+// ═══ P10-W54（A0279）：问卷内容加密与密钥轮换 ═══
+// 信封 = {v:1,key_id,iv,tag,ct}（base64）；AES-256-GCM（node:crypto）；内容
+// dataKey 只进宿主 keychain（per-plugin 命名空间），不落盘、不进审计/通知/异常。
+// 接线面=本文件拥有的 interview_answers.answers_json 读写点（保存/快照读/回邮
+// 草稿合并），已登录读写点透明编解码；协作面（interview-collaboration.js，非本
+// 包点名文件）与文件面的会话/聊天/媒体写入点未接编解码——本引擎对其表只盘点、
+// 不冒「全量加密」：无密钥覆盖的明文不属轮换清单，status 如实标 not_wired。
+
+const INTERVIEW_KEY_PREFIX = 'interview-content-key-'
+
+/** 信封识别（非信封文本一律按旧明文行处理，enable 迁移时原位加密）。 */
+const interviewEnvelope = (text) => {
+  if (typeof text !== 'string' || !text) return null
+  try {
+    const value = JSON.parse(text)
+    return value && value.v === 1 && typeof value.key_id === 'string' && value.key_id
+      && typeof value.iv === 'string' && typeof value.tag === 'string' && typeof value.ct === 'string' ? value : null
+  } catch { return null }
+}
+
+/** 同步编解码器（key material 由调用方缓存，事务内纯同步使用）。 */
+const interviewCodec = (material) => {
+  const keyBytes = Buffer.from(material, 'base64')
+  return {
+    encrypt: (text, keyId) => {
+      const iv = randomBytes(12)
+      const cipher = createCipheriv('aes-256-gcm', keyBytes, iv)
+      const ct = Buffer.concat([cipher.update(text, 'utf8'), cipher.final()])
+      return JSON.stringify({ v: 1, key_id: keyId, iv: iv.toString('base64'), tag: cipher.getAuthTag().toString('base64'), ct: ct.toString('base64') })
+    },
+    decrypt: (env) => {
+      const decipher = createDecipheriv('aes-256-gcm', keyBytes, Buffer.from(env.iv, 'base64'))
+      decipher.setAuthTag(Buffer.from(env.tag, 'base64'))
+      return Buffer.concat([decipher.update(Buffer.from(env.ct, 'base64')), decipher.final()]).toString('utf8')
+    },
+  }
+}
+
+/**
+ * 问卷内容加密引擎（owner 全局启用 + 内容密钥轮换）。
+ * @param {{ keychain: object|undefined, db: import('node:sqlite').DatabaseSync, audit?: Function }} deps -
+ *   keychain=宿主 per-plugin face（has/get/set/delete，异步）；db=cases registry 同库；
+ *   audit=(kind,subject,payload) 审计落点（payload 只带计数与 keyId，不带内容）。
+ */
+export function createInterviewCrypto({ keychain, db, audit }) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS interview_crypto_state (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      enabled INTEGER NOT NULL DEFAULT 0,
+      active_key_id TEXT NOT NULL DEFAULT '',
+      rotating INTEGER NOT NULL DEFAULT 0,
+      rotation_key_id TEXT NOT NULL DEFAULT ''
+    );
+    CREATE TABLE IF NOT EXISTS interview_crypto_keys (
+      key_id TEXT PRIMARY KEY,
+      created_at INTEGER NOT NULL,
+      retired_at INTEGER
+    );
+    CREATE TABLE IF NOT EXISTS interview_crypto_progress (
+      group_name TEXT PRIMARY KEY,
+      done INTEGER NOT NULL DEFAULT 0,
+      total INTEGER NOT NULL DEFAULT 0,
+      updated_at INTEGER NOT NULL
+    );
+  `)
+  if (!db.prepare('SELECT 1 FROM interview_crypto_state WHERE id = 1').get()) {
+    db.prepare("INSERT INTO interview_crypto_state (id, enabled, active_key_id, rotating, rotation_key_id) VALUES (1, 0, '', 0, '')").run()
+  }
+
+  const transaction = (fn) => {
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      const result = fn()
+      db.exec('COMMIT')
+      return result
+    } catch (error) {
+      db.exec('ROLLBACK')
+      throw error
+    }
+  }
+  const stateRow = () => db.prepare('SELECT * FROM interview_crypto_state WHERE id = 1').get()
+  const kc = (op, name, value) => {
+    if (!keychain || typeof keychain[op] !== 'function') {
+      throw new NamedApiError('interview_keychain_unavailable',
+        '密钥链不可用：内容密钥只存宿主 keychain，无 keychain 不启用加密、不解密（fail-closed）', 503)
+    }
+    return Promise.resolve(keychain[op](name, ...(value === undefined ? [] : [value]))).catch((error) => {
+      throw new NamedApiError('interview_keychain_unavailable', '密钥链操作未完成：' + (error?.message ?? '未知错误'), 503)
+    })
+  }
+  const keyName = (keyId) => INTERVIEW_KEY_PREFIX + keyId
+  const mintKey = async () => {
+    const keyId = 'k_' + randomUUID()
+    await kc('set', keyName(keyId), randomBytes(32).toString('base64'))
+    db.prepare('INSERT INTO interview_crypto_keys (key_id, created_at, retired_at) VALUES (?, ?, NULL) ON CONFLICT(key_id) DO NOTHING')
+      .run(keyId, Date.now())
+    return keyId
+  }
+
+  // 组清单（轮换枚举次序与写相位）：answers=已接线（本文件读写点）；history/chat/
+  // files=协作面/文件面存储（写入点不在本包点名文件内）——明文不属加密清单，
+  // 只盘点、如实标 not_wired，不冒「全量加密」。
+  const GROUPS = [
+    {
+      name: 'answers', wired: true, table: 'interview_answers', key: 'session_id, revision',
+      columns: ['answers_json'],
+      rows: () => db.prepare('SELECT session_id, revision, answers_json FROM interview_answers ORDER BY session_id, revision').all(),
+    },
+    {
+      name: 'history', wired: false, table: 'interview_sessions', key: 'id',
+      columns: ['answers_json', 'answers_history_json', 'snapshot'],
+      rows: () => db.prepare('SELECT id, answers_json, answers_history_json, snapshot FROM interview_sessions').all(),
+    },
+    {
+      name: 'chat', wired: false, table: 'interview_chat', key: 'message_id',
+      columns: ['body'],
+      rows: () => db.prepare('SELECT message_id, body FROM interview_chat').all(),
+    },
+    {
+      name: 'files', wired: false, table: 'interview_files', key: 'session_id, number',
+      columns: [],
+      rows: () => db.prepare('SELECT session_id, number, filename FROM interview_files').all(),
+    },
+  ]
+  const saveProgress = (group, done, total) => {
+    db.prepare(
+      `INSERT INTO interview_crypto_progress (group_name, done, total, updated_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT(group_name) DO UPDATE SET done = excluded.done, total = excluded.total, updated_at = excluded.updated_at`,
+    ).run(group, done, total, Date.now())
+  }
+
+  const enabled = () => !!stateRow().enabled
+
+  /** 透明编码（启用后落盘前套信封；未启用原样，旧会话保持明文直到 enable 迁移）。
+   *  写面现行信封钥：轮换进行中即落目标钥（rotation_key_id）——否则轮换扫描之后、
+   *  旧钥删除之前新落的行带旧 key_id，旧钥一清即成不可读孤儿密文。
+   *  encodeWithKey 连同实际使用的 key_id 一起返回，供落账事务做漂移复核。 */
+  const encodeWithKey = async (text) => {
+    const state = stateRow()
+    if (!state.enabled) return { text, keyId: null }
+    const keyId = state.rotating && state.rotation_key_id ? state.rotation_key_id : state.active_key_id
+    if (!keyId) return { text, keyId: null }
+    const material = await kc('get', keyName(keyId))
+    if (!material) throw new NamedApiError('interview_crypto_key_missing', '现行内容密钥不可读：拒写密文（不自动换钥）', 503)
+    return { text: interviewCodec(material).encrypt(text, keyId), keyId }
+  }
+  const encodeText = async (text) => (await encodeWithKey(text)).text
+  /** 写面现行信封钥 id（与 encodeWithKey 同口径；轮换中=目标钥，未启用=null）——
+   *  供落账事务做漂移复核。 */
+  const writeKeyIdOf = () => {
+    const state = stateRow()
+    if (!state.enabled) return null
+    return state.rotating && state.rotation_key_id ? state.rotation_key_id : state.active_key_id
+  }
+
+  /** 透明解码：信封→解密（缺钥/篡改具名拒读，不返回空内容）；旧明文行原样。 */
+  const decodeText = async (text) => {
+    const env = interviewEnvelope(text)
+    if (!env) return text
+    const material = await kc('get', keyName(env.key_id))
+    if (material === null || material === undefined) {
+      throw new NamedApiError('interview_crypto_key_missing',
+        '内容密钥不可读（keychain 丢失或未解锁）：按 key_id 拒读，不返回空内容', 503)
+    }
+    try {
+      return interviewCodec(material).decrypt(env)
+    } catch {
+      throw new NamedApiError('interview_crypto_tampered', '密文校验失败（被篡改或密钥不符）：拒读，不返回空内容', 422)
+    }
+  }
+
+  /** 明文原位迁移（单轮事务）：逐条套现行钥信封、写后回读核验，任一失配整轮回滚。
+   *  返回本轮迁移条数；0 条=已收敛（无明文可迁）。 */
+  const migratePlaintextRound = (material, activeKey) => {
+    const codec = interviewCodec(material)
+    return transaction(() => {
+      const rows = GROUPS[0].rows().filter((row) => !interviewEnvelope(row.answers_json))
+      saveProgress(GROUPS[0].name, 0, rows.length)
+      let done = 0
+      for (const row of rows) {
+        db.prepare('UPDATE interview_answers SET answers_json = ? WHERE session_id = ? AND revision = ?')
+          .run(codec.encrypt(row.answers_json, activeKey), row.session_id, row.revision)
+        const back = db.prepare('SELECT answers_json FROM interview_answers WHERE session_id = ? AND revision = ?')
+          .get(row.session_id, row.revision)
+        const env = interviewEnvelope(back?.answers_json)
+        if (!env || codec.decrypt(env) !== row.answers_json) {
+          throw new NamedApiError('interview_crypto_migration_failed', '明文原位迁移核验失败：该轮已回滚', 500)
+        }
+        done++
+      }
+      saveProgress(GROUPS[0].name, done, rows.length)
+      return done
+    })
+  }
+
+  /** 启用（owner）：备妥现行 key 后**先翻开关再迁移**——翻转后并发写入即走信封，
+   *  存量明文集合单调收敛，迁移循环至 0 收敛；杜绝「迁移提交与开关翻转之间并发
+   *  保存落明文」的窗口。迁移中断（已启用但仍有明文）时重调 enable 只补迁移
+   *  （幂等）；key 失配/丢失一律不自动换钥（fail-closed）。 */
+  const enable = async ({ actor = '' } = {}) => {
+    const state = stateRow()
+    let activeKey = state.active_key_id
+    if (state.enabled) {
+      // 已启用：仅当已接线组仍有明文（上轮迁移中断）时补迁移；否则真重复。
+      const material = await kc('get', keyName(activeKey))
+      if (!material) throw new NamedApiError('interview_crypto_key_missing',
+        '现行内容密钥不可读（keychain 丢失或未解锁）：不自动生成新 key 覆盖，请先恢复 keychain', 503)
+      const migrated = await migratePlaintextRound(material, activeKey)
+      if (migrated === 0) throw new NamedApiError('interview_crypto_already_enabled', '内容加密已启用（无待迁移明文）', 409)
+      audit?.('interview.crypto.enabled', null, { actor, keyId: activeKey, migrated, resumed: true })
+      return status()
+    }
+    if (activeKey) {
+      const material = await kc('get', keyName(activeKey))
+      const hasCipher = db.prepare("SELECT 1 FROM interview_answers WHERE answers_json LIKE '{\"v\":1,\"key_id\":%' LIMIT 1").get()
+      if (!material && hasCipher) {
+        throw new NamedApiError('interview_crypto_key_missing',
+          '现行内容密钥不可读（keychain 丢失或未解锁）且已有密文对象：不自动生成新 key 覆盖，请先恢复 keychain', 503)
+      }
+      if (!material) activeKey = '' // 无任何密文对象：丢钥不构成覆盖风险，重备现行 key
+    }
+    if (!activeKey) {
+      activeKey = await mintKey()
+      db.prepare('UPDATE interview_crypto_state SET active_key_id = ? WHERE id = 1').run(activeKey)
+    }
+    const material = await kc('get', keyName(activeKey))
+    if (!material) throw new NamedApiError('interview_crypto_key_missing', '现行内容密钥不可读：不自动生成新 key 覆盖', 503)
+    db.prepare('UPDATE interview_crypto_state SET enabled = 1 WHERE id = 1').run()
+    let migrated = 0
+    for (;;) {
+      const round = await migratePlaintextRound(material, activeKey)
+      migrated += round
+      if (round === 0) break
+    }
+    audit?.('interview.crypto.enabled', null, { actor, keyId: activeKey, migrated })
+    return status()
+  }
+
+  /** 轮换（owner）：新 key 先进 keychain，按组事务推进重加密并保存进度；
+   *  任一失败保旧 key 并报待处理对象；全部成功才清旧 key。断点可续。 */
+  const rotate = async ({ actor = '' } = {}) => {
+    const state = stateRow()
+    if (!state.enabled) throw new NamedApiError('interview_crypto_not_enabled', '尚未启用内容加密，无需轮换', 409)
+    const oldKey = state.active_key_id
+    if (!oldKey) throw new NamedApiError('interview_crypto_key_missing', '无现行内容密钥：轮换不可能安全推进', 503)
+    let targetKey = state.rotation_key_id
+    if (!state.rotating || !targetKey) {
+      targetKey = await mintKey()
+      db.prepare('UPDATE interview_crypto_state SET rotating = 1, rotation_key_id = ? WHERE id = 1').run(targetKey)
+    } else if (!db.prepare('SELECT 1 FROM interview_crypto_keys WHERE key_id = ?').get(targetKey)) {
+      throw new NamedApiError('interview_crypto_key_missing', '轮换目标密钥记录缺失：不另起钥覆盖，请核实 keychain 后重试', 503)
+    }
+    const oldMaterial = await kc('get', keyName(oldKey))
+    if (!oldMaterial) {
+      throw new NamedApiError('interview_crypto_key_missing', '旧内容密钥不可读：旧密文无法解出，轮换中止并保留旧 key', 503)
+    }
+    const targetMaterial = await kc('get', keyName(targetKey))
+    if (!targetMaterial) throw new NamedApiError('interview_crypto_key_missing', '轮换目标密钥不可读：中止并保留旧 key（断点已存）', 503)
+    const oldCodec = interviewCodec(oldMaterial), targetCodec = interviewCodec(targetMaterial)
+    const pending = []
+    for (const group of GROUPS) {
+      const writes = []
+      let done = 0, total = 0
+      for (const row of group.rows()) {
+        for (const column of group.columns) {
+          const env = interviewEnvelope(row[column])
+          if (!env) continue // 明文：非密钥覆盖对象（未接线面如实盘点在 status，不冒迁移）
+          total++
+          if (env.key_id === targetKey) { done++; continue }
+          if (env.key_id !== oldKey) {
+            pending.push({ group: group.name, column, reason: 'foreign_key_id', keyId: env.key_id })
+            continue
+          }
+          let plain
+          try {
+            plain = oldCodec.decrypt(env)
+          } catch {
+            pending.push({ group: group.name, column, reason: 'decrypt_failed', keyId: env.key_id })
+            continue
+          }
+          writes.push({ row, column, envelopeText: targetCodec.encrypt(plain, targetKey) })
+        }
+      }
+      transaction(() => {
+        for (const write of writes) {
+          const keyArgs = group.key.split(', ').map((part) => write.row[part])
+          db.prepare(`UPDATE ${group.table} SET ${write.column} = ? WHERE ${group.key.split(', ').map((part) => `${part} = ?`).join(' AND ')}`)
+            .run(write.envelopeText, ...keyArgs)
+        }
+      })
+      done += writes.length
+      saveProgress(group.name, done, total)
+    }
+    if (pending.length) {
+      audit?.('interview.crypto.rotate_pending', null, { actor, targetKey, pendingCount: pending.length })
+      return { ok: false, pending, activeKeyId: oldKey, targetKey,
+        message: '轮换未完成：待处理对象已列出，旧 key 保留（全部成功才清旧 key）。' }
+    }
+    // 全部成功才清旧 key：先删 keychain 旧料，再翻 state（中断可安全续跑）。
+    await kc('delete', keyName(oldKey))
+    db.prepare('UPDATE interview_crypto_keys SET retired_at = ? WHERE key_id = ?').run(Date.now(), oldKey)
+    db.prepare("UPDATE interview_crypto_state SET active_key_id = ?, rotating = 0, rotation_key_id = '' WHERE id = 1").run(targetKey)
+    db.exec('DELETE FROM interview_crypto_progress')
+    audit?.('interview.crypto.rotated', null, { actor, oldKeyId: oldKey, newKeyId: targetKey })
+    return { ok: true, activeKeyId: targetKey, retiredKeyId: oldKey }
+  }
+
+  /** 状态盘点：各组总数/密文/明文；未接线组如实标 not_wired（不冒全量加密）。 */
+  const status = () => {
+    const state = stateRow()
+    const groups = GROUPS.map((group) => {
+      const rows = group.rows()
+      let encrypted = 0, plaintext = 0
+      for (const row of rows) {
+        for (const column of group.columns) {
+          if (interviewEnvelope(row[column])) encrypted++
+          else if (row[column]) plaintext++
+        }
+      }
+      return { group: group.name, wired: group.wired, rows: rows.length, encrypted, plaintext,
+        ...(group.wired ? {} : { note: 'not_wired：写入点不在本包点名文件内，明文不属加密清单，不冒全量加密' }) }
+    })
+    return { enabled: enabled(), activeKeyId: state.active_key_id, rotating: !!state.rotating,
+      rotationKeyId: state.rotation_key_id, groups }
+  }
+
+  return { encodeText, encodeWithKey, writeKeyIdOf, decodeText, enable, rotate, rotateContentKey: rotate, status, enabled }
+}
+
 
 /**
  * 挂载问卷会话文件面：两（+快照）表、原子租约、授权下载、AJAX token 幂等。
@@ -169,6 +499,18 @@ export function mountInterviews(ctx, { db, apiRoute, json, cases, comms, defineT
     }
   }
 
+  // ── P10-W54（A0279）：内容加密引擎 + 已登录读写点透明编解码。落盘前套信封、
+  //    读取时解信封；明文只在本函数内存态存在，不进审计/通知/异常。 ──
+  const contentCrypto = createInterviewCrypto({
+    keychain: ctx.keychain, db,
+    audit: (kind, subject, payload) => cases?.appendAudit?.(kind, subject ?? 'interview-content', payload),
+  })
+  /** 写面信封钥漂移哨兵：轮换在编码与落账之间完成时由 commitSnapshot 事务内抛出、
+   *  事务外捕获后用现行钥重编码重试。 */
+  const KEY_DRIFT = Symbol('interview_crypto_key_drift')
+  /** 读回解码：信封解密/旧明文原样；缺钥与篡改具名拒读（不返回空答案）。 */
+  const answersIn = (text) => contentCrypto.decodeText(text)
+
   const leaseRow = (session) => db.prepare('SELECT * FROM interview_leases WHERE session_id = ?').get(session) ?? null
 
   /** 会话成员（server 侧真源）：文件 owner ∪ 租约持有者 ∪ 答案提交者。 */
@@ -223,14 +565,30 @@ export function mountInterviews(ctx, { db, apiRoute, json, cases, comms, defineT
 
   /** 原子提交（答案快照/重置）：租约闸 + 快照落账 + revision+1 同一事务；
    * 冲突即整体回滚 = 草稿保留。 */
-  const commitSnapshot = (session, actor, expectedRevision, ttlMs, answersJson) => transaction(() => {
-    const revision = leaseGate(session, actor, expectedRevision)
-    const nextRevision = revision + 1
-    renewLease(session, actor, ttlMs, nextRevision)
-    db.prepare('INSERT INTO interview_answers (session_id, revision, answers_json, actor, created_at) VALUES (?, ?, ?, ?, ?)')
-      .run(session, nextRevision, answersJson, actor, Date.now())
-    return nextRevision
-  })
+  /** 原子提交（答案快照/重置）：编码（启用后套信封）+ 租约/revision 校验 + 快照落账
+   *  + revision+1 同一事务。事务内复核「落账信封钥=现行写面钥」：轮换在编码与落账
+   *  之间完成会清旧钥，落账行带已删钥即永久不可读——漂移即整轮回滚、用现行钥重编
+   *  码重试（至多 3 轮）；租约/版本冲突仍按原样具名抛出（草稿保留）。 */
+  const commitSnapshot = async (session, actor, expectedRevision, ttlMs, plainJson) => {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const { text: answersJson, keyId: usedKey } = await contentCrypto.encodeWithKey(plainJson)
+      try {
+        return transaction(() => {
+          if (contentCrypto.writeKeyIdOf() !== usedKey) throw KEY_DRIFT
+          const revision = leaseGate(session, actor, expectedRevision)
+          const nextRevision = revision + 1
+          renewLease(session, actor, ttlMs, nextRevision)
+          db.prepare('INSERT INTO interview_answers (session_id, revision, answers_json, actor, created_at) VALUES (?, ?, ?, ?, ?)')
+            .run(session, nextRevision, answersJson, actor, Date.now())
+          return nextRevision
+        })
+      } catch (error) {
+        if (error === KEY_DRIFT) continue
+        throw error
+      }
+    }
+    throw new NamedApiError('interview_crypto_key_drift', '内容密钥切换与本次保存竞争：请重试保存', 409)
+  }
 
   /** 请求者身份：body/query actor 或 x-juscite-actor 头；缺 = 未认证具名 401
    * （private=false 仍需认证的 server 侧闸）。 */
@@ -426,10 +784,11 @@ export function mountInterviews(ctx, { db, apiRoute, json, cases, comms, defineT
       const lease = leaseRow(session)
       const current = lease?.revision ?? null
       if (revisionParam !== null) {
-        // 快照读（回退可恢复原快照）：旧 revision 快照自带 stale 标记（旧派生值失效）。
+        // 快照读（回退可恢复原快照）：旧 revision 快照自带 stale 标记（旧派生值失效）；
+        // 加密会话在此透明解码，缺钥/篡改具名拒读（不返回空答案）。
         const snapshot = db.prepare('SELECT * FROM interview_answers WHERE session_id = ? AND revision = ?').get(session, Number(revisionParam))
         if (!snapshot) throw new NamedApiError('not_found', `该版本不存在快照: ${revisionParam}`, 404)
-        const answers = readJsonBuffer(snapshot.answers_json) ?? {}
+        const answers = readJsonBuffer(await answersIn(snapshot.answers_json)) ?? {}
         return {
           ok: true,
           session,
@@ -469,7 +828,8 @@ export function mountInterviews(ctx, { db, apiRoute, json, cases, comms, defineT
         }
         const tokenKey = session + '\u0000answers\u0000' + action.token
         if (tokens.has(tokenKey)) return tokens.get(tokenKey)
-        const nextRevision = commitSnapshot(session, actor, body.expectedRevision, ttlMs, JSON.stringify(action.answers))
+        const nextRevision = await commitSnapshot(session, actor, body.expectedRevision, ttlMs,
+          JSON.stringify(action.answers))
         const response = {
           ok: true,
           action: 'answers',
@@ -484,7 +844,7 @@ export function mountInterviews(ctx, { db, apiRoute, json, cases, comms, defineT
       }
       if (action.kind === 'reinitialize') {
         // 重置答案=新 revision 空答案快照；原材料与旧 docs 版本/快照一律不删。
-        const nextRevision = commitSnapshot(session, actor, body.expectedRevision, ttlMs, '{}')
+        const nextRevision = await commitSnapshot(session, actor, body.expectedRevision, ttlMs, '{}')
         cases?.appendAudit?.('interview.reinitialize', session, { actor, revision: nextRevision })
         return { ok: true, action: 'reinitialize', revision: nextRevision, reinitialized: true, filesKept: filesOf(session).length }
       }
@@ -549,6 +909,22 @@ export function mountInterviews(ctx, { db, apiRoute, json, cases, comms, defineT
     const lease = leaseRow(session)
     cases?.appendAudit?.('interview.lease', session, { actor, revision, until: lease.lease_until })
     return { ok: true, lease: { actor: lease.actor, leaseUntil: lease.lease_until, revision: lease.revision } }
+  })
+
+  // ── GET/POST /interviews/crypto：内容加密状态 / owner 启用 / owner 轮换 ──
+  // 启用与轮换是 owner 动作：body.ownerConfirm=true 显式确认（归属核验沿 actorOf
+  // 认证身份；强 owner 绑定待 access 面集成，审计带 actor/keyId/计数，不带内容）。
+  route('/interviews/crypto', ['GET', 'HEAD', 'POST'], async (request) => {
+    if (request.method === 'GET' || request.method === 'HEAD') return contentCrypto.status()
+    const body = await readBody(request)
+    if (!body || typeof body !== 'object') throw new NamedApiError('validation_error', 'body must be an object')
+    const actor = actorOf(request, body)
+    if (body.ownerConfirm !== true) {
+      throw new NamedApiError('interview_crypto_owner_required', '内容加密/轮换是 owner 动作：请显式携带 ownerConfirm=true 确认后执行', 403)
+    }
+    if (body.action === 'enable') return contentCrypto.enable({ actor })
+    if (body.action === 'rotate') return contentCrypto.rotate({ actor })
+    throw new NamedApiError('validation_error', 'action 只允许 enable/rotate')
   })
 
   route('/interviews/ocr-result', ['GET'], async request=>{
@@ -831,10 +1207,11 @@ export function mountInterviews(ctx, { db, apiRoute, json, cases, comms, defineT
     const content = JSON.parse(mailRow.content_json)
     const draftKey = 'incoming_mail:' + row.mail_id
     const current = db.prepare('SELECT * FROM interview_answers WHERE session_id = ? ORDER BY revision DESC LIMIT 1').get(row.session_id)
-    const answers = current ? (readJsonBuffer(current.answers_json) ?? {}) : {}
+    const answers = current ? (readJsonBuffer(await answersIn(current.answers_json)) ?? {}) : {}
     // 确认=待核草稿写入问卷答案新 revision（合并既有答案，不动原材料）；驳回路径不改 revision。
     const merged = { ...answers, [draftKey]: { mailId: row.mail_id, subject: mailRow.subject, text: content.text ?? '', attachments: (content.attachments ?? []).map((item) => item.name), alias: row.alias, declaredFrom: row.declared_from, signatureIntegrity: content.signatureIntegrity ?? null, certificateTrust: content.certificateTrust ?? null } }
-    const nextRevision = commitSnapshot(row.session_id, actor, body.expectedRevision, LEASE_TTL_MS_DEFAULT, JSON.stringify(merged))
+    const nextRevision = await commitSnapshot(row.session_id, actor, body.expectedRevision, LEASE_TTL_MS_DEFAULT,
+      JSON.stringify(merged))
     db.prepare("UPDATE case_mail_incoming SET status = 'confirmed', revision_applied = ?, decided_at = ?, decided_by = ? WHERE id = ?")
       .run(nextRevision, Date.now(), actor, row.id)
     cases?.appendAudit?.('interview.incoming.confirm', row.session_id, { actor, id: row.id, mailId: row.mail_id, revision: nextRevision })
