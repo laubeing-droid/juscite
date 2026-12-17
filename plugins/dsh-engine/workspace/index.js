@@ -64,6 +64,7 @@ import { officeRuntime } from './intake-document.js'
 import {createMaterialOcrService, createOcrProbes} from './material-ocr.js'
 import { registerVideo } from './video.js'
 import { guardedFetch, guardedBackupFetch, resolvedAddressFetch } from './web-network.mjs'
+import { registerNetworkResearchTools } from './network-research.js'
 import { mountComposerRefineRoutes } from './composer-refine.js'
 import { mountVoiceRoutes } from './voice.js'
 import { mountFinanceSort } from './finance-sort.js'
@@ -1210,7 +1211,7 @@ export const registerHandler = (provider, handler) => integrations.registerHandl
 export const receiveIntegrationEvent = (provider, event, profileId) => integrations.inbound(provider, event, profileId)
 export const webhookEmitter = (event, payload) => hooks.emitEvent(event, payload)
 
-export function apply(ctx, config = {}) {
+export async function apply(ctx, config = {}) {
   // 重启恢复：loadMaterialStates 内部已处理读写失败（不 reject），不阻塞插件注册
   void loadMaterialStates()
   mountProfileRoutes(ctx)
@@ -1313,7 +1314,8 @@ export function apply(ctx, config = {}) {
   ctx.effect(() => () => folderWatcher.close())
   const intake = mountIntakeRoutes(ctx, config, { team, access, loopback, folderWatcher })
   mountExchange(ctx, { team, access, privacyService, intake, dataDir, resolveInside })
-  const { sources } = mountPrivacyControlRoutes(ctx, { dataDir, documentReview, privacyService })
+  const privacyControl = mountPrivacyControlRoutes(ctx, { dataDir, documentReview, privacyService })
+  const { sources } = privacyControl
   const complianceService = mountComplianceRoutes(ctx, { dataDir, compliance: config.compliance, sources })
   registerComplianceTool(ctx, complianceService, { dataDir, defineTool })
   const materialVideo = registerVideo(ctx, { materialScope:(...args)=>materials.scope(...args), dataDir, defineTool, access, privacyService, video: config.video,
@@ -1324,6 +1326,27 @@ export function apply(ctx, config = {}) {
       //（URL 规整/私网策略/DNS 解析后固定 IP 建连防重绑定/8MiB 读体上限）。
       return guardedFetch(url, init)
     },
+  })
+  // ── P13-W110（K0392）：Exa/Firecrawl 条件注册 5 工具（缺 Key 不注册，无假可用）。
+  // 全部外呼经 guardedFetch；查询词外发前经现隐私出站点（privacy-control preflight 的
+  // sanitizeTexts）：联网隐私保护（airplane gate）开启或状态不可读时脱敏，未开启原样传。──
+  const sanitizeOutboundQuery = async (text) => {
+    const value = String(text ?? '')
+    let privacyEnabled = true
+    try {
+      const gate = await loopback('/v1/juscite.airplane.gate/state', { method: 'GET' })
+      privacyEnabled = gate?.enabled !== false
+    } catch { privacyEnabled = true }
+    if (!privacyEnabled) return value
+    const result = await privacyControl.service.preflight({ texts: [value] })
+    const sanitized = Array.isArray(result?.texts) ? result.texts[0] : undefined
+    if (typeof sanitized !== 'string' || !sanitized.trim()) throw new Error('network_research_sanitize_unavailable')
+    return sanitized
+  }
+  await registerNetworkResearchTools(ctx, {
+    guardedFetch,
+    keychain: ctx.keychain,
+    sanitize: sanitizeOutboundQuery,
   })
   mountBackupRoutes(ctx,{manifestPath:config.backupManifestPath,access,
     busy:()=>materialVideo.list().jobs.some(job=>['running','cancelling'].includes(job.status)),

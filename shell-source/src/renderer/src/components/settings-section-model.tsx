@@ -23,6 +23,49 @@ const blankPrice = {
   currency: 'USD', inputPerMillion: '', outputPerMillion: '', cacheReadPerMillion: '',
   unitTokens: '1000000', source: '', version: '',
 }
+// ── P13-W110（K0314）：模型目录快照显示（GET /v1/juscite.settings.book/catalog）──
+export const MODEL_CATALOG_STALE_MS = 24 * 60 * 60 * 1000
+export type ModelCatalogStatus = { updatedAt?: number | string | null; customCount?: number | null }
+export function formatCatalogTime(updatedAt: unknown): string {
+  if (updatedAt === null || updatedAt === undefined || updatedAt === '') return '未请求'
+  const date = new Date(updatedAt as string | number)
+  if (Number.isNaN(date.getTime())) return '未请求'
+  const pad = (value: number): string => String(value).padStart(2, '0')
+  return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())} ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())} UTC`
+}
+export function normalizeModelCatalog(value: unknown): ModelCatalogStatus | null {
+  if (!value || typeof value !== 'object') return null
+  const record = value as Record<string, any>
+  const source = record.catalog && typeof record.catalog === 'object' ? record.catalog
+    : record.snapshot && typeof record.snapshot === 'object' ? record.snapshot : record
+  const rawCount = source.customCount
+  const customCount = typeof rawCount === 'number' && Number.isFinite(rawCount) && rawCount >= 0 ? rawCount
+    : Array.isArray(source.customModels) ? source.customModels.length
+      : typeof rawCount === 'string' && /^\d+$/.test(rawCount) ? Number(rawCount) : null
+  const updatedAt = typeof source.updatedAt === 'number' || typeof source.updatedAt === 'string' ? source.updatedAt : null
+  if (updatedAt === null && customCount === null) return null
+  return { updatedAt, customCount }
+}
+export function modelCatalogStatusLine(catalog: ModelCatalogStatus | null, options: { now?: number; failed?: boolean } = {}): { text: string; stale: boolean } {
+  const now = options.now ?? Date.now()
+  if (!catalog) {
+    return options.failed
+      ? { text: '目录陈旧，上次刷新 未请求（刷新失败）', stale: true }
+      : { text: '目录状态：未请求', stale: false }
+  }
+  const updatedMs = catalog.updatedAt === null || catalog.updatedAt === undefined ? NaN : new Date(catalog.updatedAt as string | number).getTime()
+  const countText = typeof catalog.customCount === 'number' && Number.isFinite(catalog.customCount)
+    ? `自定义模型 ${catalog.customCount} 个` : '自定义模型 未请求'
+  if (Number.isNaN(updatedMs)) {
+    return { text: `上次刷新 未请求 · ${countText}`, stale: options.failed === true }
+  }
+  const label = formatCatalogTime(catalog.updatedAt)
+  const stale = options.failed === true || now - updatedMs > MODEL_CATALOG_STALE_MS
+  return {
+    text: `上次刷新 ${label} · ${countText}` + (stale ? ` · 目录陈旧，上次刷新 ${label}` : ''),
+    stale,
+  }
+}
 
 
 export function ModelGatewaySettingsSection({ ctx }: { ctx: Record<string, any> }): ReactElement {
@@ -52,6 +95,42 @@ export function ModelSettingsSection({ ctx }: { ctx: Record<string, any> }): Rea
   const [busy, setBusy] = useState(false), [notice, setNotice] = useState(''), [error, setError] = useState('')
   const [pricing, setPricing] = useState(blankPrice)
   const [probeResult, setProbeResult] = useState<ProbeResult | null>(null)
+  const [catalog, setCatalog] = useState<ModelCatalogStatus | null>(null)
+  const [catalogStale, setCatalogStale] = useState(false)
+  const [catalogError, setCatalogError] = useState('')
+  const [catalogRefreshing, setCatalogRefreshing] = useState(false)
+  async function loadCatalog(): Promise<void> {
+    if (typeof window === 'undefined' || !window.dsGui?.runtimeRequest) return
+    try {
+      const reply = await rendererRuntimeClient.runtimeRequest('/v1/juscite.settings.book/catalog', 'GET')
+      if (!reply.ok) throw new Error('目录状态请求未完成（HTTP ' + reply.status + '）')
+      let value: unknown = null
+      try { value = JSON.parse(reply.body || '{}') } catch { value = null }
+      const next = normalizeModelCatalog(value)
+      if (!next) throw new Error('目录状态缺少 updatedAt/customCount')
+      setCatalog(next)
+      setCatalogError('')
+      setCatalogStale(false)
+    } catch (error) {
+      // 目录刷新失败：保留上次快照与列表，保留陈旧标记（不清空用户自定义模型）。
+      setCatalogError(error instanceof Error ? error.message : String(error))
+      setCatalogStale(true)
+    }
+  }
+  useEffect(() => { void loadCatalog() }, [])
+  async function refreshCatalog(): Promise<void> {
+    setCatalogRefreshing(true)
+    try {
+      await test()
+      await loadCatalog()
+    } catch (error) {
+      setCatalogStale(true)
+      setCatalogError(error instanceof Error ? error.message : String(error))
+      throw error
+    } finally {
+      setCatalogRefreshing(false)
+    }
+  }
   async function testConcurrency(): Promise<void> {
     const state = await rendererRuntimeClient.runtimeRequest(modelProbeRoute, 'GET')
     if (!state.ok) throw new Error('运行配置不可用，请先连接运行时。')
@@ -80,6 +159,8 @@ export function ModelSettingsSection({ ctx }: { ctx: Record<string, any> }): Rea
 
   const preset = getBuiltinModelProviderPreset(selected), local = selected === 'ollama'
   const options = [...new Set([...models, ...draft.models])]
+  const customModelIds = new Set(draft.models.filter(model => !models.includes(model)))
+  const catalogLine = modelCatalogStatusLine(catalog, { failed: catalogStale })
   const choose = (id: string): void => {
     setSelected(id); setDraft(editable(id)); setModels([])
     setDefaultModel(id === active.id ? juscite.model : ''); setNotice(''); setError('')
@@ -133,7 +214,7 @@ export function ModelSettingsSection({ ctx }: { ctx: Record<string, any> }): Rea
     if (!result.ok) throw new Error(`${name}：${result.message || '未取得模型清单'}`)
     const available = result.modelIds || []
     if (!available.length) throw new Error(`${name}：服务没有返回可选的对话模型`)
-    setModels(available); setDraft(previous => ({ ...previous, models: available }))
+    setModels(available); setDraft(previous => ({ ...previous, models: [...new Set([...previous.models, ...available])] }))
     setDefaultModel(current => available.includes(current) ? current : available[0])
     setNotice('已读取实际模型清单；选择模型并应用后生效。')
   }
@@ -175,7 +256,12 @@ export function ModelSettingsSection({ ctx }: { ctx: Record<string, any> }): Rea
       {probeResult && <p role="status" className="mt-2 text-[13px] text-ds-muted">请求 {probeResult.count} · 成功 {probeResult.succeeded} · 失败 {probeResult.failed} · 超时 {probeResult.errors.timeout} · 本地并发峰值 {probeResult.peak}</p>}
     </section>
     <section aria-label="选择默认模型"><h2 className="mb-3 text-[16px] font-semibold text-ds-ink">3 · 选择默认对话模型</h2>
-      <select aria-label="默认对话模型" className={inputClass} value={defaultModel} disabled={busy || !options.length} onChange={event => setDefaultModel(event.target.value)}><option value="">{options.length ? '请选择清单中的模型' : '先测试连接，读取实际清单'}</option>{options.map(model => <option key={model} value={model}>{model}</option>)}</select>
+      <div data-model-catalog-status className="mb-3 flex flex-wrap items-center gap-2 rounded-md border border-ds-border p-3 text-[12px] text-ds-muted">
+        <p role="status" className="min-w-0 flex-1">{catalogLine.text}</p>
+        <button type="button" className={buttonClass} disabled={busy || catalogRefreshing} onClick={() => void act(refreshCatalog)}>{catalogRefreshing ? '刷新中…' : '刷新目录'}</button>
+      </div>
+      {catalogError && <p className="mb-3 break-words text-[12px] text-ds-muted">目录状态：{catalogError}</p>}
+      <select aria-label="默认对话模型" className={inputClass} value={defaultModel} disabled={busy || !options.length} onChange={event => setDefaultModel(event.target.value)}><option value="">{options.length ? '请选择清单中的模型' : '先测试连接，读取实际清单'}</option>{options.map(model => <option key={model} value={model}>{model}{customModelIds.has(model) ? '（自定义）' : ''}</option>)}</select>
       <button type="button" className={'mt-2 ' + buttonClass} disabled={busy || !defaultModel || !options.includes(defaultModel)} onClick={() => void act(async () => {
         await save({ ...draft, models: draft.models.filter(model => model !== defaultModel) })
         setModels(current => current.filter(model => model !== defaultModel))

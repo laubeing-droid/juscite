@@ -89,6 +89,7 @@
     "upstream/vendor-registry/**",
     "web-research.mjs",
     "web-network.mjs",
+    "network-research.js",
     "web-search.js",
     "docx-redact.mjs",
     "parsing/doc-worker/**",

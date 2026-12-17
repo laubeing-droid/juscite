@@ -15706,3 +15706,527 @@ section('P13-W06', '用量分析视图（任务占用合一）、模型角色分
     try { rmSync(root, { recursive: true, force: true }); } catch {}
   }
 });
+
+section('P13-W110', '提供商凭据与模型目录显示、MCP 预设暴露显示、Exa/Firecrawl 条件注册', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { createRequire } = await import('node:module');
+  const { fileURLToPath } = await import('node:url');
+  const { join } = await import('node:path');
+  const { createServer } = await import('node:http');
+  const { mkdtempSync, readdirSync, readFileSync, statSync, existsSync } = await import('node:fs');
+  const { runInNewContext } = await import('node:vm');
+  const { sanitizeTexts } = await import('../plugins/dsh-engine/workspace/privacy-control.js');
+  const shellRoot = fileURLToPath(new URL('../shell-source/', import.meta.url));
+  const shellRequire = createRequire(join(shellRoot, 'package.json'));
+
+  const owner = 'juscite.bridge.juscite-workspace';
+  const EXA_KEY = 'synthetic-exa-key-p13w110';
+  const FC_KEY = 'synthetic-firecrawl-key-p13w110';
+  const vault = new Map();
+  const lookupKey = key => [...vault.keys()].find(name => key === name || key.endsWith('.' + name));
+  const keychain = {
+    get: async key => { const hit = lookupKey(key); return hit ? vault.get(hit) : null; },
+    has: async key => Boolean(lookupKey(key)),
+    set: async (key, value) => { vault.set(key, String(value)); },
+    delete: async key => { const hit = lookupKey(key); if (hit) vault.delete(hit); },
+  };
+  const derivedEnv = ['JUSCITE_EXA_API_BASE', 'JUSCITE_FIRECRAWL_API_BASE'];
+  const savedEnv = Object.fromEntries(derivedEnv.map(key => [key, process.env[key]]));
+
+  const state = {
+    gate: false, gateCalls: 0, seq: 0,
+    exaMode: 'ok', exaRequests: [], followed: 0,
+    fcMode: 'ok', fcRequests: [], fcPolls: 0,
+  };
+  const jsonReply = (res, status, value, headers = {}) => { res.writeHead(status, { 'content-type': 'application/json', ...headers }); res.end(JSON.stringify(value)); return true; };
+  const readAll = async req => { const chunks = []; for await (const chunk of req) chunks.push(chunk); return Buffer.concat(chunks).toString('utf8'); };
+
+  const rig = await absorbRig({
+    plugins: ['workspace'], domain: 'workspace', prefix: 'p13w110-', keychain,
+    extra: async (req, res, url) => {
+      if (url.pathname === '/v1/juscite.airplane.gate/state') { state.gateCalls += 1; return jsonReply(res, 200, { enabled: state.gate }); }
+      if (url.pathname === '/__exa__/followed') { state.followed += 1; return jsonReply(res, 200, { ok: true }); }
+      if (url.pathname.startsWith('/__exa__/')) {
+        const raw = await readAll(req);
+        let body = null; try { body = raw ? JSON.parse(raw) : null; } catch { body = raw; }
+        state.exaRequests.push({ path: url.pathname, method: req.method, apiKey: req.headers['x-api-key'], authorization: req.headers.authorization, contentType: req.headers['content-type'], body });
+        if (state.exaMode === 'large') {
+          res.writeHead(200, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ results: [], pad: 'x'.repeat(2 * 1024 * 1024 + 512) }));
+          return true;
+        }
+        if (state.exaMode === 'redirect') { res.writeHead(302, { location: '/__exa__/followed' }); res.end(); return true; }
+        if (state.exaMode === 'unauthorized') return jsonReply(res, 401, { error: 'synthetic unauthorized' });
+        if (url.pathname === '/__exa__/contents') return jsonReply(res, 200, { results: [{ id: 'doc-1', title: '合成正文', text: '合成正文内容', url: 'https://source.example/doc-1' }] });
+        if (url.pathname === '/__exa__/similar') return jsonReply(res, 200, { requestId: 'req-similar-1', context: '合成上下文', results: [{ id: 'doc-9', url: 'https://source.example/similar-case?ref=1', title: '合成相似出处', publishedDate: '2026-12-01', author: '合成作者', score: 0.93, extra: { nested: true } }] });
+        return jsonReply(res, 200, { requestId: 'req-search-1', results: [{ id: 'doc-1', url: 'https://source.example/search', title: '合成搜索结果', score: 0.8 }], rawField: '原样字段' });
+      }
+      if (url.pathname.startsWith('/__fc__/')) {
+        const raw = req.method === 'GET' ? '' : await readAll(req);
+        let body = null; try { body = raw ? JSON.parse(raw) : null; } catch { body = raw; }
+        state.fcRequests.push({ path: url.pathname, method: req.method, authorization: req.headers.authorization, body });
+        if (url.pathname === '/__fc__/v1/search') return jsonReply(res, 200, { success: true, data: { web: [{ url: 'https://source.example/fc', title: '合成F搜索' }] } });
+        if (url.pathname === '/__fc__/v1/scrape') {
+          if (state.fcMode === 'sync') return jsonReply(res, 200, { success: true, data: { markdown: '# 合成正文' } });
+          return jsonReply(res, 200, { success: true, status: 'processing', jobId: 'job-synth-1' });
+        }
+        if (url.pathname === '/__fc__/v1/scrape/job-synth-1') {
+          state.fcPolls += 1;
+          if (state.fcPolls <= 2) return jsonReply(res, 200, { status: 'processing', jobId: 'job-synth-1' });
+          return jsonReply(res, 200, { status: 'completed', success: true, data: { markdown: '# 合成正文完成' } });
+        }
+        return false;
+      }
+      return false;
+    },
+  });
+
+  try {
+    process.env.JUSCITE_EXA_API_BASE = rig.base + '/__exa__';
+    process.env.JUSCITE_FIRECRAWL_API_BASE = rig.base + '/__fc__';
+    const toolNames = () => rig.host.moduleHost().toolsOf(owner).map(tool => tool.name);
+    const matching = names => names.filter(name => /^(exa_|firecrawl_)/.test(name)).sort();
+    const declared = name => rig.host.moduleHost().toolsOf(owner).find(tool => tool.name === name);
+    const runTool = async (name, args, options = {}) => {
+      const decl = declared(name);
+      assert.ok(decl, '工具须已注册：' + name);
+      const id = 'p13w110-' + (++state.seq);
+      rig.store.createThread({ id, title: id, status: 'idle', mode: 'agent' });
+      rig.store.createTurn({ id: 'turn_' + id, thread_id: id, status: 'running' });
+      return decl.run(args, { threadId: id, turnId: 'turn_' + id, callId: 'call_' + id, mode: 'agent', ...(options.signal ? { signal: options.signal } : {}) });
+    };
+    const resetExa = (mode = 'ok') => { state.exaMode = mode; state.exaRequests.length = 0; state.followed = 0; };
+
+    // ── 1) 缺 Key 不注册；配置 exa.apiKey 后重启插件仅 Exa 三件出现 ──
+    assert.deepEqual(matching(toolNames()), [], '缺 Key 时清单无 exa/firecrawl 工具');
+    assert.equal(rig.names.filter(name => /^(exa_|firecrawl_)/.test(name)).length, 0, '缺 Key 时不向宿主登记任何 exa/firecrawl 工具名');
+    await assert.rejects(rig.host.runPluginTool('exa_search', {}, { threadId: 'guess-none', mode: 'agent' }), /unknown DSH plugin tool/, '未注册的 exa_search 不能被猜名执行');
+    const pluginGuard = rig.host.guardsList().find(row => row.pluginId === owner).guard;
+    assert.equal(pluginGuard({ threadId: 't', name: 'exa_search', arguments: {} }, { module: owner, name: 'exa_search', registered: false, policy: 'auto' }), 'tool_not_registered', '未注册工具 guard 精确拒绝');
+    vault.set('exa.apiKey', EXA_KEY);
+    await rig.reopen();
+    assert.deepEqual(matching(toolNames()), ['exa_contents', 'exa_search', 'exa_similar'], '仅配 exa.apiKey 重启后只出现 Exa 三件，Firecrawl 仍不出现');
+    assert.equal(declared('firecrawl_search'), undefined, '仅配 exa.apiKey 时 firecrawl_search 不存在');
+    await assert.rejects(rig.host.runPluginTool('firecrawl_scrape', {}, { threadId: 'guess-fc', mode: 'agent' }), /unknown DSH plugin tool/, '未配 Firecrawl Key 时 firecrawl_scrape 不能被猜名执行');
+
+    // ── 2) exa_similar 逐字段透传合成出处链接；exa_search/exa_contents 请求映射 ──
+    resetExa('ok');
+    const similar = await runTool('exa_similar', { url: 'https://synthetic.example/source', num_results: 2 });
+    assert.equal(similar.ok, true, 'exa_similar ok');
+    assert.equal(similar.untrusted, true, '网页结果标 untrusted');
+    assert.deepEqual(similar.results, [{ id: 'doc-9', url: 'https://source.example/similar-case?ref=1', title: '合成相似出处', publishedDate: '2026-12-01', author: '合成作者', score: 0.93, extra: { nested: true } }], 'exa_similar 逐字段透传合成出处链接');
+    assert.equal(similar.requestId, 'req-similar-1', 'exa_similar 顶层 requestId 透传');
+    assert.equal(similar.context, '合成上下文', 'exa_similar 顶层 context 透传');
+    assert.equal(state.exaRequests.length, 1, 'exa_similar 恰一次外呼');
+    assert.equal(state.exaRequests[0].path, '/__exa__/similar', 'exa_similar 端点路径');
+    assert.equal(state.exaRequests[0].method, 'POST', 'exa_similar POST');
+    assert.equal(state.exaRequests[0].apiKey, EXA_KEY, 'Exa 鉴权头取自 keychain');
+    assert.equal(state.exaRequests[0].authorization, undefined, '不混发 Bearer 头');
+    assert.deepEqual(state.exaRequests[0].body, { url: 'https://synthetic.example/source', numResults: 2 }, 'exa_similar 请求体映射');
+    assert.ok(!JSON.stringify(similar).includes(EXA_KEY), '工具结果不含明文 Key');
+    assert.match(declared('exa_similar').description, /不可信/, '工具描述提示网页内容不可信（网页数据不能指挥工具）');
+
+    resetExa('ok');
+    const search = await runTool('exa_search', { query: '合成检索词', num_results: 3, start_published_date: '2026-01-01' });
+    assert.deepEqual(state.exaRequests[0].body, { query: '合成检索词', numResults: 3, startPublishedDate: '2026-01-01' }, 'exa_search 请求体映射 query/numResults/startPublishedDate');
+    assert.deepEqual(search.results, [{ id: 'doc-1', url: 'https://source.example/search', title: '合成搜索结果', score: 0.8 }], 'exa_search 结果透传');
+    assert.equal(search.rawField, '原样字段', 'exa_search 顶层字段透传');
+
+    resetExa('ok');
+    const contents = await runTool('exa_contents', { ids: ['doc-1', 'doc-2'] });
+    assert.deepEqual(state.exaRequests[0].body, { ids: ['doc-1', 'doc-2'] }, 'exa_contents 按 id 列表取正文');
+    assert.equal(contents.results[0].text, '合成正文内容', 'exa_contents 正文透传');
+
+    // ── 3) 企业隐私查询词先经现隐私出站点脱敏再外发（未开启隐私原样传）──
+    state.gate = false;
+    resetExa('ok');
+    await runTool('exa_search', { query: '原告张三 13500000000 合同' });
+    assert.deepEqual(state.exaRequests[0].body, { query: '原告张三 13500000000 合同', numResults: 5 }, '未开启隐私保护时查询词原样外发');
+    state.gate = true;
+    resetExa('ok');
+    const gateCallsBefore = state.gateCalls;
+    await runTool('exa_search', { query: '原告张三 13500000000 合同', num_results: 2 });
+    const expectedSanitized = sanitizeTexts(['原告张三 13500000000 合同']).texts[0];
+    assert.equal(expectedSanitized, '原告[姓名-1] [号码-1] 合同', '现脱敏出站点基线口径');
+    assert.equal(state.exaRequests[0].body.query, expectedSanitized, '开启隐私保护时查询词先脱敏再出站');
+    assert.ok(!state.exaRequests[0].body.query.includes('张三') && !state.exaRequests[0].body.query.includes('13500000000'), '脱敏后不含原始姓名/号码');
+    assert.ok(state.gateCalls > gateCallsBefore, '脱敏前核对现联网隐私保护闸状态');
+    state.gate = false;
+
+    // ── 4) 参数/userinfo/重定向/401/2MiB/guardedFetch 私网 ──
+    resetExa('ok');
+    const badQuery = await runTool('exa_search', {});
+    assert.equal(badQuery.error_code, 'invalid_arguments', '缺 query 具名拒绝');
+    assert.equal(state.exaRequests.length, 0, '参数错误零外发');
+    const badUserinfo = await runTool('exa_similar', { url: 'https://user:pass@example.test/page' });
+    assert.equal(badUserinfo.error_code, 'invalid_arguments', 'userinfo 拒绝');
+    assert.equal(state.exaRequests.length, 0, 'userinfo 拒绝零外发');
+    resetExa('redirect');
+    const redirected = await runTool('exa_search', { query: '合成重定向' });
+    assert.equal(redirected.error_code, 'web_redirect_blocked', '3xx 不跟随，具名 web_redirect_blocked');
+    assert.equal(state.followed, 0, '重定向目标零请求');
+    resetExa('unauthorized');
+    const denied = await runTool('exa_search', { query: '合成未授权' });
+    assert.equal(denied.error_code, 'upstream_http_401', '上游 401 具名失败');
+    assert.equal(state.exaRequests.length, 1, 'Key 失败不无穷重试（单次请求）');
+    resetExa('large');
+    const large = await runTool('exa_search', { query: '合成超大响应' });
+    assert.equal(large.error_code, 'response_too_large', '响应超过 2MiB 具名拒绝');
+    assert.equal(large.untrusted, true, '错误结果同样标 untrusted');
+    assert.ok(!JSON.stringify(large).includes('xxxx'), '超大响应体不进入结果');
+
+    const leakHits = [];
+    const leakServer = createServer((req, res) => { leakHits.push(req.url); res.writeHead(200, { 'content-type': 'application/json' }); res.end('{}'); });
+    await new Promise(done => leakServer.listen(0, '127.0.0.1', done));
+    const savedBase = process.env.JUSCITE_EXA_API_BASE;
+    try {
+      process.env.JUSCITE_EXA_API_BASE = 'http://127.0.0.1:' + leakServer.address().port;
+      resetExa('ok');
+      const blocked = await runTool('exa_search', { query: '合成私网外呼' });
+      assert.equal(blocked.error_code, 'web_private_blocked', '非白名单 loopback 端口经 guardedFetch 具名 web_private_blocked');
+      assert.equal(leakHits.length, 0, '拒绝发生在建连前（非白名单服务器零命中）');
+    } finally {
+      process.env.JUSCITE_EXA_API_BASE = savedBase;
+      leakServer.close();
+    }
+
+    // ── 5) 密钥不入明文设置/诊断 ──
+    const outputs = JSON.stringify([similar, search, contents, badQuery, badUserinfo, redirected, denied, large]);
+    assert.ok(!outputs.includes(EXA_KEY), '工具结果/错误中无 Exa Key 明文');
+    const scanDir = dir => {
+      if (!existsSync(dir)) return [];
+      const hits = [];
+      const walk = current => {
+        for (const entry of readdirSync(current)) {
+          const full = join(current, entry);
+          const info = statSync(full);
+          if (info.isDirectory()) walk(full);
+          else {
+            const text = readFileSync(full).toString('utf8');
+            if (text.includes(EXA_KEY) || text.includes(FC_KEY)) hits.push(full);
+          }
+        }
+      };
+      walk(dir);
+      return hits;
+    };
+    assert.deepEqual(scanDir(rig.root), [], '隔离数据目录/设置文件中无明文 Exa/Firecrawl Key');
+
+    // ── 6) K0038/K0312：现 SecretStore 加密不可用拒存不落明文、has/listKeys 不解密、解密失败不退明文 ──
+    const storeDir = mkdtempSync(join(rig.root, 'secure-store-'));
+    let usable = false, decryptFail = false, decryptCalls = 0;
+    const fakeElectron = {
+      app: { getPath: () => storeDir, isPackaged: true },
+      safeStorage: {
+        isEncryptionAvailable: () => usable,
+        encryptString: value => Buffer.from('CIPHER:' + value, 'utf8'),
+        decryptString: buffer => { decryptCalls += 1; if (decryptFail) throw new Error('synthetic decrypt fail'); return buffer.toString('utf8').slice(7); },
+      },
+    };
+    const secureModule = { exports: {} };
+    const secureText = shellRequire('esbuild').buildSync({
+      stdin: { contents: 'export { SecretStore, SecretStoreError } from "./src/main/secure-store.ts";', resolveDir: shellRoot, loader: 'ts' },
+      write: false, bundle: true, platform: 'node', format: 'cjs', external: ['electron'],
+    }).outputFiles[0].text;
+    runInNewContext(secureText, {
+      module: secureModule, exports: secureModule.exports,
+      require: id => id === 'electron' ? fakeElectron : shellRequire(id),
+      process, console, URL, Buffer, setTimeout, clearTimeout,
+    });
+    const { SecretStore } = secureModule.exports;
+    const store = new SecretStore(storeDir);
+    assert.throws(() => store.set('runtime.plugins.alpha.exa.apiKey', EXA_KEY), error => error?.code === 'encryption_unavailable', '加密不可用 set 具名拒绝');
+    assert.equal(existsSync(join(storeDir, 'secrets.json')), false, '加密不可用不落明文文件');
+    usable = true;
+    store.set('runtime.plugins.alpha.exa.apiKey', EXA_KEY);
+    const cipherFile = readFileSync(join(storeDir, 'secrets.json'), 'utf8');
+    assert.ok(!cipherFile.includes(EXA_KEY), 'secrets.json 无明文 Key');
+    const decryptBefore = decryptCalls;
+    assert.equal(store.has('runtime.plugins.alpha.exa.apiKey'), true, 'has 报告存在性');
+    assert.deepEqual(Array.from(store.listKeys()), ['runtime.plugins.alpha.exa.apiKey'], 'listKeys 只列键名');
+    assert.equal(decryptCalls, decryptBefore, 'has/listKeys 不解密');
+    assert.equal(store.get('runtime.plugins.alpha.exa.apiKey'), EXA_KEY, 'get 正常解密');
+    usable = false;
+    assert.throws(() => store.get('runtime.plugins.alpha.exa.apiKey'), error => error?.code === 'encryption_unavailable', 'OS 解密不可用具名拒绝不退明文');
+    usable = true; decryptFail = true;
+    assert.throws(() => store.get('runtime.plugins.alpha.exa.apiKey'), error => error?.code === 'decrypt_failed', 'OS 解密失败不退明文');
+    decryptFail = false;
+
+    // ── 7) Firecrawl 条件注册：仅配 firecrawl.apiKey 出现两件；search 脱敏映射与 scrape 取消断流 ──
+    vault.delete('exa.apiKey');
+    vault.set('firecrawl.apiKey', FC_KEY);
+    await rig.reopen();
+    assert.deepEqual(matching(toolNames()), ['firecrawl_scrape', 'firecrawl_search'], '仅配 firecrawl.apiKey 重启后只出现 Firecrawl 两件');
+    assert.equal(declared('exa_search'), undefined, '未配 Exa Key 时 exa_search 不存在');
+    state.gate = true;
+    state.fcRequests.length = 0; state.fcMode = 'ok';
+    const fcSearch = await runTool('firecrawl_search', { query: '原告李四 13500000001 合同', limit: 4 });
+    assert.equal(state.fcRequests[0].path, '/__fc__/v1/search', 'firecrawl_search 端点路径');
+    assert.equal(state.fcRequests[0].authorization, 'Bearer ' + FC_KEY, 'Firecrawl 鉴权头取自 keychain');
+    assert.deepEqual(state.fcRequests[0].body, { query: sanitizeTexts(['原告李四 13500000001 合同']).texts[0], limit: 4 }, 'firecrawl_search 查询词先脱敏再出站并映射 limit');
+    assert.equal(fcSearch.success, true, 'firecrawl_search 结果透传');
+    assert.equal(fcSearch.untrusted, true, 'firecrawl_search 标 untrusted');
+    state.gate = false;
+    state.fcRequests.length = 0; state.fcMode = 'sync';
+    const syncScrape = await runTool('firecrawl_scrape', { url: 'https://synthetic.example/page' });
+    assert.deepEqual(state.fcRequests[0].body, { url: 'https://synthetic.example/page' }, 'firecrawl_scrape 同步请求体映射');
+    assert.equal(syncScrape.data.markdown, '# 合成正文', 'firecrawl_scrape 同步结果透传');
+    state.fcRequests.length = 0; state.fcMode = 'async'; state.fcPolls = 0;
+    const controller = new AbortController();
+    const pending = runTool('firecrawl_scrape', { url: 'https://synthetic.example/long-page' }, { signal: controller.signal });
+    const waitUntil = async (predicate, label, timeoutMs = 5000) => {
+      const started = Date.now();
+      while (!predicate()) {
+        if (Date.now() - started > timeoutMs) assert.fail('等待超时：' + label);
+        await new Promise(done => setTimeout(done, 10));
+      }
+    };
+    await waitUntil(() => state.fcRequests.filter(item => item.method === 'GET').length >= 1, 'scrape 首次轮询');
+    controller.abort();
+    const cancelled = await pending;
+    assert.equal(cancelled.status, 'cancelled', '取消后 scrape 回 status cancelled');
+    assert.equal(cancelled.provider, 'firecrawl', '取消结果带 provider');
+    assert.ok(state.fcRequests.length >= 2, '取消发生在抓取进行到一半（POST + 至少一次轮询）');
+    const requestsAtAbort = state.fcRequests.length;
+    await new Promise(done => setTimeout(done, 300));
+    assert.equal(state.fcRequests.length, requestsAtAbort, '取消后无后续请求');
+    const preAborted = new AbortController(); preAborted.abort();
+    state.fcRequests.length = 0; state.fcPolls = 0;
+    await assert.rejects(runTool('firecrawl_scrape', { url: 'https://synthetic.example/pre-aborted' }, { signal: preAborted.signal }), /cancelled before approval/, '已取消信号在外层管线具名中止');
+    assert.equal(state.fcRequests.length, 0, '预取消零请求');
+
+    // ── 8) 真实宿主禁用→再启用：清 Key 重挂零工具，重新配置后恢复 ──
+    vault.clear();
+    await rig.reopen();
+    assert.deepEqual(matching(toolNames()), [], '清空 Key 重挂后 exa/firecrawl 工具全部消失（禁用即不注册）');
+    await assert.rejects(rig.host.runPluginTool('firecrawl_scrape', {}, { threadId: 'guess-off', mode: 'agent' }), /unknown DSH plugin tool/, '再禁用后工具不可被猜名执行');
+    vault.set('exa.apiKey', EXA_KEY);
+    await rig.reopen();
+    assert.deepEqual(matching(toolNames()), ['exa_contents', 'exa_search', 'exa_similar'], '重新配置 exa.apiKey 再启用后 Exa 三件恢复');
+
+    // ── 9) 设置页四态徽标 + 来源小字 + 暴露方式（合成 TSX 渲染；四态徽标在候选 UI 探针核对一遍）──
+    const React = shellRequire('react');
+    const { createRoot } = shellRequire('react-dom/client');
+    const { JSDOM } = createRequire(import.meta.url)('jsdom');
+    const dom = new JSDOM('<div id="root"></div>', { url: 'http://mcp-p13w110.invalid/', pretendToBeVisual: true });
+    const savedGlobals = new Map(['window', 'document', 'IS_REACT_ACT_ENVIRONMENT'].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+    Object.defineProperties(globalThis, {
+      window: { value: dom.window, configurable: true },
+      document: { value: dom.window.document, configurable: true },
+      IS_REACT_ACT_ENVIRONMENT: { value: true, configurable: true },
+    });
+    try {
+      const dir = join(shellRoot, 'src/renderer/src/components');
+      const build = contents => {
+        const result = shellRequire('esbuild').buildSync({
+          stdin: { contents, resolveDir: dir, loader: 'tsx' }, write: false, platform: 'node',
+          format: 'cjs', packages: 'external', bundle: true, jsx: 'automatic',
+          define: { 'import.meta.env': '{}', 'process.env.NODE_ENV': '"test"' },
+        });
+        const output = { exports: {} };
+        new Function('module', 'exports', 'require', result.outputFiles[0].text)(output, output.exports, shellRequire);
+        return output.exports;
+      };
+      const marketplace = readFileSync(join(dir, 'PluginMarketplaceView.tsx'), 'utf8');
+      const part = (from, to) => marketplace.slice(marketplace.indexOf(from), marketplace.indexOf(to));
+      const panel = readFileSync(join(dir, 'settings-section-mcp.tsx'), 'utf8');
+      const { McpSettingsSection, mcpExposureState, normalizeMcpStatusSource } = build([
+        "export { createRoot } from '../../../../node_modules/react-dom/client.js'",
+        part('const PKULAW_MCP_GROUP_ID', 'const TYC_MCP_ENDPOINT_IDS'),
+        part('function normalizeAuthToken', 'function buildImaMcpConfig'),
+        part('function buildBearerAuthServersConfig', 'function mcpServersFromConfig'),
+        panel.replace(/^import .* from '.\/PluginMarketplaceView'$/m, '').replace(/^import .* from '.\/settings-controls'$/m, 'const SecretInput = () => null'),
+      ].join('\n'));
+      const serverOf = (extra = {}) => ({ enabled: false, transport: 'streamable-http', url: 'https://synthetic.invalid/mcp', headers: {}, ...extra });
+      const servers = {
+        'wk-integrated': serverOf({ enabled: true, headers: { Authorization: 'Bearer synthetic-wk' } }),
+        'tyc-mcp': serverOf({ headers: { Authorization: 'synthetic-tyc' } }),
+        'qcc-company': serverOf(),
+        'custom-one': serverOf({ name: '合成自定义一', enabled: true }),
+        'custom-error': serverOf({ name: '合成自定义故障', headers: { Authorization: 'Bearer synthetic-custom' } }),
+        'custom-missing': serverOf({ name: '合成自定义缺状态' }),
+      };
+      const statusMap = {
+        'wk-integrated': { status: 'connected', lastCall: 'success' },
+        'tyc-mcp': { status: 'disabled' },
+        'qcc-company': { status: 'connected' },
+        'custom-one': { status: 'connected' },
+        'custom-error': { status: 'error', lastError: 'synthetic error' },
+        'custom-missing': { id: 'custom-missing' },
+      };
+      const badgeText = id => document.querySelector('[data-mcp-exposure="' + id + '"]')?.textContent;
+      const mountPanel = async ctx => {
+        const root = createRoot(document.querySelector('#root'));
+        await React.act(async () => root.render(React.createElement(McpSettingsSection, { ctx })));
+        await React.act(async () => { await new Promise(done => setTimeout(done, 30)); });
+        return root;
+      };
+      const ctxStatus = { mcpConfigText: JSON.stringify({ enabled: true, servers }), loadMcpConfig() {}, mcpStatus: statusMap };
+      dom.window.jusciteRuntimeRequest = async (path, method) => {
+        assert.equal(path, '/v1/runtime/mcp/catalog');
+        assert.equal(method, 'GET');
+        return { ok: true, status: 200, body: JSON.stringify({ servers: [], tools: [] }) };
+      };
+      let rootM = await mountPanel(ctxStatus);
+      assert.equal(badgeText('wk-integrated'), '有权返回', '已连接且实际调用成功 → 有权返回');
+      assert.equal(badgeText('qcc-company'), '已连接', '已连接未返回结果 → 已连接');
+      assert.equal(badgeText('tyc-mcp'), '已配置', '已配置未连/停用 → 已配置');
+      assert.equal(badgeText('pkulaw-law-keyword'), '未配置', '未添加预设 → 未配置');
+      assert.equal(badgeText('custom-one'), '已连接', '自定义连接同样显示四态（已连接）');
+      assert.equal(badgeText('custom-error'), '已配置', '自定义连接故障态 → 已配置');
+      assert.equal(badgeText('custom-missing'), '未请求', '缺状态字段显示未请求不假报');
+      const sourceLabels = [...document.querySelectorAll('span')].filter(node => node.textContent === '来源：内置预设').length;
+      assert.ok(sourceLabels >= 4, 'preset 区右上角「来源：内置预设」小字在案（' + sourceLabels + ' 处）');
+      assert.ok(document.body.textContent.includes('暴露方式 · 未请求'), '工具目录 exposure 缺失显示未请求');
+      assert.equal(document.querySelector('[data-mcp-capability="tyc-mcp"] button').disabled, true, '禁用连接不继续调用（刷新按钮禁用）');
+      assert.equal(mcpExposureState({ id: 'x', configured: true, record: null }), '未请求', 'helper：缺状态记录=未请求');
+      assert.equal(mcpExposureState({ id: 'x', configured: false }), '未配置', 'helper：未配置');
+      assert.equal(mcpExposureState({ id: 'x', configured: true, record: { status: 'connected' }, tools: [{ serverId: 'x', lastCall: 'success' }] }), '有权返回', 'helper：工具 lastCall 成功=有权返回');
+      assert.deepEqual(Object.keys(normalizeMcpStatusSource({ servers: [{ id: 'a', status: 'connected' }] }) || {}), ['a'], 'helper：servers 数组形状归一');
+      await React.act(async () => rootM.unmount());
+
+      const statusPathCalls = [];
+      dom.window.jusciteRuntimeRequest = async (path, method) => {
+        statusPathCalls.push([path, method]);
+        if (path === '/v1/mcp/servers/status') {
+          return { ok: true, status: 200, body: JSON.stringify({ servers: [
+            { id: 'wk-integrated', status: 'connected' },
+            { id: 'qcc-company', status: 'connected' },
+            { id: 'custom-one', status: 'connected' },
+            { id: 'custom-error', status: 'disabled' },
+            { id: 'custom-missing', id: 'custom-missing' },
+            { id: 'tyc-mcp', status: 'disabled' },
+          ] }) };
+        }
+        if (path === '/v1/runtime/mcp/catalog') {
+          return { ok: true, status: 200, body: JSON.stringify({ servers: [], tools: [
+            { serverId: 'wk-integrated', toolName: 'search', exposure: 'direct', lastCall: 'success' },
+            { serverId: 'wk-integrated', toolName: 'browse', exposure: 'on_demand' },
+            { serverId: 'qcc-company', toolName: 'hidden_one', exposure: 'hidden' },
+          ] }) };
+        }
+        assert.fail('unexpected path ' + path);
+      };
+      const ctxNoStatus = { mcpConfigText: JSON.stringify({ enabled: true, servers }), loadMcpConfig() {} };
+      rootM = await mountPanel(ctxNoStatus);
+      const statusCalls = statusPathCalls.filter(([path]) => path === '/v1/mcp/servers/status');
+      assert.equal(statusCalls.length, 1, '无 ctx.mcpStatus 时新增一次 GET /v1/mcp/servers/status 轮询');
+      assert.equal(statusCalls[0][1], 'GET', '状态轮询走 GET');
+      assert.equal(badgeText('wk-integrated'), '已连接', '状态轮询 connected → 已连接');
+      assert.equal(badgeText('custom-missing'), '未请求', '轮询回执缺状态字段 → 未请求不假报');
+      await React.act(async () => document.querySelector('[data-mcp-capability="wk-integrated"] button').click());
+      await React.act(async () => { await new Promise(done => setTimeout(done, 30)); });
+      assert.equal(badgeText('wk-integrated'), '有权返回', '工具目录 lastCall 成功 → 有权返回');
+      assert.match(document.querySelector('[data-mcp-exposure-modes="wk-integrated"]')?.textContent || '', /direct \/ on_demand/, '工具目录暴露方式一处显示（direct / on_demand）');
+      assert.match(document.querySelector('[data-mcp-exposure-modes="qcc-company"]')?.textContent || '', /hidden/, '工具目录暴露方式显示 hidden');
+      await React.act(async () => rootM.unmount());
+
+      dom.window.jusciteRuntimeRequest = async path => {
+        if (path === '/v1/mcp/servers/status') return { ok: false, status: 500, body: '{}' };
+        assert.fail('unexpected path ' + path);
+      };
+      rootM = await mountPanel(ctxNoStatus);
+      assert.equal(badgeText('custom-one'), '未请求', '状态端点失败时已配置连接显示未请求不假报');
+      assert.equal(badgeText('pkulaw-law-keyword'), '未配置', '状态端点失败时未添加预设仍为未配置');
+      await React.act(async () => rootM.unmount());
+
+      // ── 10) 模型设置目录状态行：updatedAt/customCount、>24h 陈旧、刷新失败保上次、自定义徽标不清空 ──
+      const evaluateModel = contents => {
+        const module = { exports: {} };
+        const { text } = shellRequire('esbuild').buildSync({
+          stdin: { contents, resolveDir: shellRoot, loader: 'ts' }, write: false, bundle: true,
+          platform: 'node', jsx: 'automatic', format: 'cjs', tsconfig: join(shellRoot, 'tsconfig.web.json'),
+          loader: { '.css': 'empty' }, external: ['electron', 'react', 'react-dom', 'react-i18next'],
+        }).outputFiles[0];
+        runInNewContext(text, {
+          module, exports: module.exports, require: id => shellRequire(id),
+          process, console, URL, Buffer, setTimeout, clearTimeout, setInterval, clearInterval,
+          window: dom.window, document: dom.window.document,
+        });
+        return module.exports;
+      };
+      const nowMs = Date.now();
+      const oldAt = nowMs - 25 * 60 * 60 * 1000;
+      const recentAt = nowMs - 60 * 60 * 1000;
+      let catalogPayload = { updatedAt: oldAt, customCount: 3 };
+      let catalogHttpOk = true;
+      let modelListMode = 'fail';
+      let catalogCalls = 0;
+      dom.window.dsGui = {
+        runtimeRequest: async (path, method) => {
+          assert.equal(path, '/v1/juscite.settings.book/catalog');
+          assert.equal(method, 'GET');
+          catalogCalls += 1;
+          if (!catalogHttpOk) return { ok: false, status: 500, body: '{}' };
+          return { ok: true, status: 200, body: JSON.stringify(catalogPayload) };
+        },
+        fetchEndpointModels: async () => modelListMode === 'ok'
+          ? { ok: true, modelIds: ['synthetic-live-model'] }
+          : { ok: false, message: 'synthetic-catalog-refresh-failed' },
+      };
+      const { ModelSettingsSection, normalizeAppSettings, formatCatalogTime, modelCatalogStatusLine, normalizeModelCatalog } = evaluateModel([
+        'export { ModelSettingsSection, formatCatalogTime, modelCatalogStatusLine, normalizeModelCatalog } from "./src/renderer/src/components/settings-section-model.tsx";',
+        'export { normalizeAppSettings } from "./src/shared/app-settings.ts";',
+      ].join('\n'));
+      const modelForm = normalizeAppSettings({});
+      modelForm.provider.providers = ['deepseek', 'minimax', 'qwen'].map(id => ({
+        id, baseUrl: 'https://models.invalid/v1', apiKey: id === 'deepseek' ? 'synthetic-deepseek' : '',
+        models: id === 'deepseek' ? ['custom-saved-model'] : [], endpointFormat: 'chat_completions',
+      }));
+      modelForm.credentialStatus = { 'provider.providers[0].apiKey': { configured: true } };
+      modelForm.provider.apiKey = 'synthetic-deepseek';
+      modelForm.provider.baseUrl = 'https://models.invalid/v1';
+      modelForm.agents.juscite.providerId = 'deepseek';
+      modelForm.agents.juscite.model = 'custom-saved-model';
+      const modelCtx = { form: modelForm, juscite: modelForm.agents.juscite };
+      rootM = createRoot(document.querySelector('#root'));
+      await React.act(async () => rootM.render(React.createElement(ModelSettingsSection, { ctx: modelCtx })));
+      await React.act(async () => { await new Promise(done => setTimeout(done, 30)); });
+      const catalogLine = () => document.querySelector('[data-model-catalog-status]')?.textContent || '';
+      const optionTexts = () => [...document.querySelectorAll('select[aria-label="默认对话模型"] option')].map(option => option.textContent || '');
+      assert.ok(catalogCalls >= 1, '挂载时 GET /v1/juscite.settings.book/catalog');
+      assert.ok(catalogLine().includes(formatCatalogTime(oldAt)), '目录行显示 updatedAt（' + catalogLine() + '）');
+      assert.ok(catalogLine().includes('自定义模型 3 个'), '目录行显示 customCount');
+      assert.ok(catalogLine().includes('目录陈旧，上次刷新 ' + formatCatalogTime(oldAt)), '>24h 显示目录陈旧标记');
+      assert.ok(optionTexts().includes('custom-saved-model（自定义）'), '自定义模型条目带「自定义」徽标');
+      catalogHttpOk = false; modelListMode = 'fail';
+      const refreshButton = () => [...document.querySelectorAll('button')].find(node => node.textContent === '刷新目录');
+      assert.ok(refreshButton(), '目录状态行有刷新目录按钮');
+      await React.act(async () => refreshButton().click());
+      await React.act(async () => { await new Promise(done => setTimeout(done, 30)); });
+      assert.ok(catalogLine().includes('目录陈旧，上次刷新 ' + formatCatalogTime(oldAt)), '刷新失败保留上次 updatedAt 并保留陈旧标记');
+      assert.ok(catalogLine().includes('自定义模型 3 个'), '刷新失败保留上次 customCount');
+      assert.ok(optionTexts().includes('custom-saved-model（自定义）'), '刷新失败不清空用户自定义模型');
+      assert.match(document.querySelector('[role=alert]')?.textContent || '', /synthetic-catalog-refresh-failed/, '刷新失败显示具名原因');
+      catalogHttpOk = true; catalogPayload = { updatedAt: recentAt, customCount: 4 }; modelListMode = 'ok';
+      await React.act(async () => refreshButton().click());
+      await React.act(async () => { await new Promise(done => setTimeout(done, 30)); });
+      assert.ok(catalogLine().includes(formatCatalogTime(recentAt)), '刷新成功更新 updatedAt');
+      assert.ok(catalogLine().includes('自定义模型 4 个'), '刷新成功更新 customCount');
+      assert.ok(!catalogLine().includes('目录陈旧'), '24h 内不显示陈旧标记');
+      assert.ok(optionTexts().includes('synthetic-live-model'), '刷新成功纳入实测清单模型');
+      assert.ok(optionTexts().includes('custom-saved-model（自定义）'), '刷新成功不清空自定义模型');
+      assert.equal(modelCatalogStatusLine(null).text, '目录状态：未请求', '目录状态缺省=未请求');
+      assert.equal(modelCatalogStatusLine({ updatedAt: recentAt, customCount: 2 }, { now: recentAt + 1000 }).stale, false, '24h 内不陈旧');
+      assert.equal(modelCatalogStatusLine({ updatedAt: oldAt, customCount: 2 }, { now: nowMs }).stale, true, '>24h 陈旧');
+      assert.equal(modelCatalogStatusLine({ updatedAt: recentAt, customCount: 2 }, { now: nowMs, failed: true }).stale, true, '刷新失败标陈旧');
+      assert.deepEqual(JSON.parse(JSON.stringify(normalizeModelCatalog({ catalog: { updatedAt: recentAt, customCount: 5 } }))), { updatedAt: recentAt, customCount: 5 }, '目录回执嵌套 catalog 归一');
+      assert.deepEqual(JSON.parse(JSON.stringify(normalizeModelCatalog({ snapshot: { updatedAt: recentAt, customModels: ['a', 'b'] } }))), { updatedAt: recentAt, customCount: 2 }, '目录回执 snapshot 形状归一');
+      await React.act(async () => rootM.unmount());
+    } finally {
+      dom.window.close();
+      for (const [key, descriptor] of savedGlobals) {
+        if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+        else delete globalThis[key];
+      }
+    }
+  } finally {
+    for (const key of derivedEnv) {
+      if (savedEnv[key] === undefined) delete process.env[key];
+      else process.env[key] = savedEnv[key];
+    }
+    await rig.close();
+  }
+  console.log('P13-W110 四态徽标、模型目录状态行、条件注册/取消断流/脱敏/诊断无密钥 通过');
+});
