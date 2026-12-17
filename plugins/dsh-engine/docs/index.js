@@ -120,6 +120,16 @@ import { mountTranslation } from './translation.js'
 // 核销/待签/已发送 + 白话解释派生文档路由）；登记走现 documents/doc_versions，
 // 不另起文书主库；确定性长度/收件人核销函数在 review-delivery.js。
 import { mountReviewDelivery } from './review-delivery.js'
+// P04-W10 A0083/A0146：红线归约与 review memo 纯函数（deal-redux 六类效应/守恒对账/
+// response 恒空 + ReviewMemo.tsx Substantive/Housekeeping/Flag 分组语义；纯函数体在
+// review-delivery.js 同文件尾部，登记见 PROVENANCE.md「docs 包 P04-W10」节）。
+import { buildNativeInventory, clusterPositions, reconcileCounts, onePageTable, buildGroups, memoToMarkdown } from './review-delivery.js'
+// P04-W10 A0105：交付前核查六闸（redline verification-loop.ts 编排骨架转写，六闸接
+// 现仓真实产物；空输入/坏 ledger 一律 blocked，报告只列已核范围不宣称法律有效）。
+import { runVerificationGates } from './verify.js'
+// P04-W10 A0089：文档快览（parseRisks 15k/2–5、缺模型/读取失败标未分析；原件未定位，
+// 以记录卡行为规格实现，登记见 PROVENANCE.md）。
+import { createInsightsService } from './insights.js'
 // P02-W01：模板批处理面（/template-batches/* 8 条固定路由；doc_templates 六列
 // 迁移与三张批次表在其挂载时执行；legacy 叶子/docxtpl worker 分派在模块内）。
 import { mountTemplateBatches } from './template-batches.js'
@@ -4602,6 +4612,168 @@ export function apply(ctx, config) {
   // apiRoute；交付物登记走现 documents/doc_versions（artifact_role='deliverable'）；
   // 白话解释派生文档路由（A0643）不反写 canonical。W59 合规包串行在本模块加 PIA manifest。
   mountReviewDelivery(ctx, { db, docs, apiRoute, json })
+  // ===== P04-W10（A0083/A0146/A0105/A0089）：红线归约、review memo、交付前六闸、文档快览 =====
+  // 立场确认在 cases 合同审查流水线收口（contract-reviews.js 已收 stance/reviewScale
+  // 输入）；本包落 docs 侧四组挂载（接线位=mountReviewDelivery 之后，全部现 apiRoute/
+  // json/defineTool 闭包样式；不新增系统 gate 服务）：
+  //   POST /review/redux   红线归约表（deal-redux：库存=现 /docx/changes+原生修订报表，
+  //                        守恒对账打印在面；unaccounted≠0 → complete=false 不发全量页）
+  //   POST /review/memo    意见书（ReviewMemo 分组语义+完整理由不截断；memo DOCX 走现
+  //                        documentSkillExecute docx from-markdown，abort 无半截文件）
+  //   POST /verify/run     交付前六闸（redline 骨架接现仓真实产物；只在用户要求交付
+  //                        检查或导出动作需要时运行一次；报告含 verification-report.md 文本）
+  //   GET  /insights       文档快览清单（15k/2–5；缺模型/读取失败标未分析不冒充无风险）
+  //   POST /insights/generate  快览生成（模型回合走现 Pi completeViaPi；同轮同风险
+  //                        关联更新不重复登记；无权限上下文不读取）
+  //   GET  /insights/item  单条来源事实 DTO（butler doc-insight 分支读；只给元数据不给正文）
+  //   verify_delivery 工具 policy:'on-request'，execute 调 runVerificationGates 传 exec.signal
+  const insights = createInsightsService({
+    db,
+    completeTurn: completeViaPi,
+    readContext: async ({ documentId, revision, signal }) => {
+      const document = await readCaseDocument(documentId, [], signal)
+      if (!document || document.deleted_at) return null
+      if (revision !== undefined && revision !== null && Number(document.revision) !== Number(revision)) return null
+      if (document.attachment_path) {
+        const read = await docxService.read({ document_id: documentId, revision: document.revision }, { signal })
+        return { text: String(read.text ?? ''), title: document.title || '' }
+      }
+      return { text: String(document.content ?? ''), title: document.title || '' }
+    },
+  })
+  apiRoute('/review/redux', ['POST'], async request => {
+    const body = (await request.json()) ?? {}
+    const documentId = String(body.documentId ?? body.document_id ?? '')
+    const revision = Number(body.revision)
+    if (!documentId || !Number.isSafeInteger(revision) || revision < 1) throw docsError('红线归约需要 documentId 与有效 revision', 400)
+    const document = await readCaseDocument(documentId, [], request.signal)
+    if (!document || document.deleted_at) throw docsError('文书不存在', 404)
+    if (Number(document.revision) !== revision) throw docsError(`文书已有新版本（当前 r${document.revision}，请求 r${revision}），请回读最新版再归约`, 409)
+    // 库存读面＝现 /docx/changes 变更行 + /docx/tracked-changes 原生修订报表（A0083 take）。
+    const changeRows = docxService.changes({ documentId, after: 0 }).items ?? []
+    const native = await docxService.trackedChanges({ document_id: documentId, revision })
+    const built = buildNativeInventory(changeRows, native?.items ?? [])
+    const clusters = clusterPositions(built.inventory)
+    const recon = reconcileCounts(built.inventory, clusters)
+    const table = onePageTable(clusters, recon, { inventory: built.inventory, comments: built.comments })
+    return json({ ok: true, documentId, revision, nativeReportScope: native?.scope ?? '',
+      inventory: { text: built.textCount, cosmetic: built.cosmeticCount, comments: built.commentCount, unattached: built.unattached },
+      positions: clusters.positions, buckets: { cosmetic: clusters.buckets.cosmetic.length, mechanical: clusters.buckets.mechanical.length },
+      reconciliation: recon, table, sourceUnchanged: { documentId, revision: document.revision } })
+  })
+  apiRoute('/review/memo', ['POST'], async request => {
+    const body = (await request.json()) ?? {}
+    const documentId = String(body.documentId ?? body.document_id ?? '')
+    const revision = Number(body.revision)
+    if (!documentId || !Number.isSafeInteger(revision) || revision < 1) throw docsError('意见书需要 documentId 与有效 revision', 400)
+    const document = await readCaseDocument(documentId, [], request.signal)
+    if (!document || document.deleted_at) throw docsError('文书不存在', 404)
+    if (Number(document.revision) !== revision) throw docsError(`文书已有新版本（当前 r${document.revision}，请求 r${revision}），旧意见书标来源版后再出`, 409)
+    const findings = Array.isArray(body.findings) ? body.findings : []
+    const flags = Array.isArray(body.flags) ? body.flags : []
+    const groups = buildGroups(findings, flags)
+    const meta = {
+      title: String(body.title ?? 'Review memo'),
+      sourceDocumentId: documentId, sourceRevision: revision,
+      jobID: body.jobID ?? body.jobId,
+      stale: Number(document.revision) !== revision ? '源文书已有新版本' : '',
+      verification: body.verification, unreviewedScope: body.unreviewedScope,
+    }
+    const memoMarkdown = memoToMarkdown(groups, meta)
+    if (body.generateDocx === false) return json({ ok: true, documentId, revision, memo: memoMarkdown, groups, meta })
+    // memo DOCX：现 documentSkillExecute docx from-markdown（不照原 onDownload 导出红线
+    // 合同——A0146 take）。取消面：request.signal 透传 exec.signal（worker 子进程真实
+    // kill）；临时输出在 exports 目录、成功即注册、finally 即删——abort 后无半截文件。
+    const tmpPath = join(docs.exportRoot(), `memo-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}.tmp.docx`)
+    try {
+      const result = await documentSkillExecute(
+        { kind: 'docx', operation: 'from-markdown', content: memoMarkdown, outputPath: tmpPath },
+        { signal: request.signal },
+      )
+      if (result?.isError) throw docsError(`memo DOCX 生成失败：${result.output?.error ?? 'worker 错误'}`, 502)
+      if (!existsSync(tmpPath)) throw docsError('memo DOCX 未产出（worker 无输出文件）——无半截文件', 502)
+      const bytes = readFileSync(tmpPath)
+      const registered = await docxService.import({
+        filename: safeExportName('', `审查意见书-${documentId}-r${revision}`, 'docx'),
+        contentBase64: bytes.toString('base64'),
+        caseId: body.caseId,
+        artifactRole: 'deliverable',
+        sourceOf: `review-memo:${documentId}@${revision}`,
+        deliverableBatch: meta.jobID ?? `memo-${documentId}-r${revision}`,
+      })
+      return json({ ok: true, documentId, revision, memo: memoMarkdown, groups, meta,
+        memoDocx: { documentId: registered.document.id, revision: registered.document.revision,
+          contentBase64: bytes.toString('base64'), filename: registered.document.filename ?? '' } })
+    } finally {
+      try { rmSync(tmpPath, { force: true }) } catch {}
+    }
+  })
+  const verifyDeps = {
+    textOf: async ({ documentId, revision }) => {
+      const document = docs.getDocument(documentId)
+      if (!document || document.deleted_at || Number(document.revision) !== Number(revision)) return null
+      if (document.attachment_path) {
+        try { const read = await docxService.read({ document_id: documentId, revision }, {}) ; return String(read.text ?? '') }
+        catch { return null }
+      }
+      return String(document.content ?? '')
+    },
+    renderCheck: async ({ deliverable }) => {
+      try {
+        const opened = docxService.open({ documentId: deliverable.documentId, revision: deliverable.revision })
+        const bytes = Buffer.from(String(opened.contentBase64 ?? ''), 'base64')
+        if (bytes.byteLength === 0) return { ok: false, gap: '成品字节为空' }
+        validateDocx(bytes)
+        return { ok: true, missing: [] }
+      } catch (error) {
+        return { ok: false, gap: `成品不可读：${error instanceof Error ? error.message : String(error)}`, missing: [] }
+      }
+    },
+    nativeChanges: async ({ documentId, revision }) => {
+      try {
+        const native = await docxService.trackedChanges({ document_id: documentId, revision })
+        return native?.items ?? null
+      } catch { return null }
+    },
+  }
+  apiRoute('/verify/run', ['POST'], async request => {
+    const body = (await request.json()) ?? {}
+    // 只在用户要求交付检查或导出动作需要时运行一次（本路由即该唯一入口）；
+    // 传 request.signal——取消真实中断六闸。
+    const report = await runVerificationGates(body, verifyDeps)
+    return json({ ...report, runAt: new Date().toISOString() })
+  })
+  apiRoute('/insights/generate', ['POST'], async request => json(await insights.generateInsights((await request.json()) ?? {}, { signal: request.signal })))
+  apiRoute('/insights', ['GET', 'HEAD'], request => json(insights.listInsights(Object.fromEntries(new URL(request.url).searchParams))))
+  apiRoute('/insights/item', ['GET', 'HEAD'], request => {
+    const item = insights.getInsightItem(Object.fromEntries(new URL(request.url).searchParams))
+    if (item.ok === false) throw docsError('洞察条目不存在', 404)
+    return json(item)
+  })
+  apiRoute('/insights/confirm', ['POST'], async request => json(insights.confirmInsight((await request.json()) ?? {})))
+  // verify_delivery 工具（policy:'on-request'）：对话内交付检查入口；execute 调六闸并传
+  // exec.signal（DSH-REAL-01：取消接原 worker/进程面；失败给原 NamedApiError 不造占位）。
+  ctx.tools.register(defineTool({
+    name: 'verify_delivery',
+    description: '交付前对成品跑六道核查闸（引用绑定/数字绑定/渲染就绪/红线定位/保密外发/占位符清查）。用户说「交付前检查一下」「跑交付核查」时使用；只在用户要求交付检查或导出动作需要时运行一次，产出 verification-report（含已核范围与缺项，匹配成功不自动宣称法律有效）。',
+    parameters: {
+      deliverable_document_id: { type: 'string', required: true, description: '成品文书 id（memo/红线/清洁版等派生件的 documentId）.' },
+      deliverable_revision: { type: 'integer', required: true, description: '成品版次 revision.' },
+      source_document_id: { type: 'string', required: true, description: '来源合同文书 id.' },
+      source_revision: { type: 'integer', required: true, description: '来源合同版次 revision（报告对应同一源版本）.' },
+    },
+    policy: 'on-request',
+    output: {
+      schema: { type: 'object', additionalProperties: true, properties: {} },
+      render: (_args, value) => [{ type: 'text', text: `交付核查：${value?.status ?? 'BLOCKED'}\n${value?.reportText ?? ''}` }],
+    },
+    execute: (args, exec) => runVerificationGates({
+      deliverable: { documentId: args?.deliverable_document_id, revision: args?.deliverable_revision },
+      sourceDocument: { documentId: args?.source_document_id, revision: args?.source_revision },
+    }, { ...verifyDeps, signal: exec?.signal }),
+    presentCall: () => ({ card: 'generic', title: '交付核查', kind: 'read' }),
+  }))
+  // ===== P04-W10 结束 =====
   // P02-W54 A0003/G045：模板复制起草路由（复用 docx import 事务与 copy-template 模式）。
   apiRoute('/documents/copy-template', ['POST'], async (request) => json(await docxService.import(await request.json())))
   // P01-W11：模板 stage 准入通道 + /templates/libreoffice 状态路由（工单接线位=mountDocx 之后）。

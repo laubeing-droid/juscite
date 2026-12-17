@@ -450,3 +450,308 @@ export function mountReviewDelivery(ctx, { db, docs, apiRoute, json }) {
   apiRoute('/review-deliveries/compliance-manifest', ['GET', 'HEAD'], async request => json(service.complianceManifest(query(request))))
   return service
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * P04-W10 A0083：红线→谈判立场归约（deal-redux 方法转写，纯函数可 node 直调）+
+ * P04-W10 A0146：review memo 分组与意见书 markdown（ms-word-addin ReviewMemo.tsx
+ * natureOf/buildGroups/toMarkdown 分组语义转写）。语义来源（函数级引用非逐字节
+ * 复制）：mike-workflows assistant-workflows/deal-redux/SKILL.md（MIT；六类效应、
+ * 最小同进退集合、守恒算术、response 列恒空、未检逐项列明）；
+ * ms-word-addin src/features/review/ReviewMemo.tsx（Apache-2.0；Substantive/
+ * Housekeeping/Flag 三组、nature 优先、severity 只作 heuristic、footnote 跳转锚）。
+ * 资产登记见 packaging/assets-src/skills/deal-redux/ 与本插件 PROVENANCE.md。
+ * 全部纯函数：不写库、不发 HTTP、不改任何文书字节；由 index.js 调用组装报告。
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+/** 纯外观类型（deal-redux：纯格式/段属性/表行属性/移动标记充数 → cosmetic 桶，不入文字桶）。 */
+const COSMETIC_RAW_TYPES = new Set(['format', 'rPr', 'pPr', 'tblPr', 'moveMark', 'moveMarkRange', 'style'])
+
+/** 六类效应（deal-redux Classify by effect 1–5 的确定性启发式；cosmetic 是第 6 类，走外观桶）。 */
+const EFFECT_MATCHERS = [
+  { effect: 'risk', pattern: /(indemnif|liabilit|warrant|保险|赔偿|责任|保证|知识产权|intellectual|termination|终止|独占|exclusiv|违约金)/i },
+  { effect: 'number', pattern: /(上限|封顶|免赔|金额|期限|天数|工作日|日内|通知期|补救期|存续|cure|survival|cap|basket|threshold)/i },
+  { effect: 'definition', pattern: /(定义|系指|指：|是指|含义|应解释为|definition|shall mean|refers to)/i },
+  { effect: 'directionality', pattern: /(双方|互相|相互|彼此|mutual|each party|equally)/i },
+  { effect: 'procedural', pattern: /(通知|送达|管辖|法律适用|适用法律|转让|份数|副本|争议解决|仲裁|诉讼|counterparts|order of precedence)/i },
+]
+
+/**
+ * classifyEffect：文字桶条目的六类效应判定（deal-redux「Itemise the first four」
+ * 优先级顺序匹配 risk→number→definition→directionality→procedural；正文启发式 +
+ * 条款提示。未命中任何模式时保守归 procedural 并在 position 标注待人工复核语义——
+ * 不假装已归类，position 标题仍可读）。
+ */
+export function classifyEffect(text, clauseHint = '') {
+  const haystack = `${str(text)}\n${str(clauseHint)}`
+  for (const { effect, pattern } of EFFECT_MATCHERS) {
+    if (pattern.test(haystack)) return effect
+  }
+  return 'procedural'
+}
+
+/**
+ * A0083 库存组装：把现 /docx/changes 行（changeIds/status/author/reason）与原生修订报表
+ * （/docx/tracked-changes 的 {id,kind,author,date,text,paragraphIndex}）组装为库存数组。
+ * 保 native id / raw type / 作者 / 时间 / 起止（paragraphIndex）/ 最近条款（nearestClause，
+ * 可由调用方按段落坐标回填，纯函数原样保留传入值）；MoveMark/段落/表行属性与纯格式
+ * （COSMETIC_RAW_TYPES，以及一切非 ins/del/move 的 rawType）不入文字桶——bucket:'cosmetic'；
+ * 批注不入库存（批注独立，changeRows 中 comment 行单独计数）。同一 native id 只归一条
+ * 库存行（重复报表行记 unattached，不静默吞）。
+ */
+export function buildNativeInventory(changeRows = [], nativeReport = []) {
+  const rows = Array.isArray(changeRows) ? changeRows : []
+  const items = Array.isArray(nativeReport) ? nativeReport : []
+  const statusByChangeId = new Map()
+  for (const row of rows) {
+    const ids = Array.isArray(row?.changeIds) ? row.changeIds : Array.isArray(row?.change_ids) ? row.change_ids : []
+    for (const id of ids) statusByChangeId.set(String(id), row)
+  }
+  const inventory = [], comments = [], unattached = []
+  const seen = new Set()
+  for (const item of items) {
+    const id = str(item?.id)
+    if (id === '') { unattached.push({ reason: '缺 native id', item }); continue }
+    if (str(item?.kind).toLowerCase() === 'comment') { comments.push(item); continue }
+    if (seen.has(id)) { unattached.push({ reason: `native id 重复：${id}`, item }); continue }
+    seen.add(id)
+    const rawType = str(item?.kind ?? item?.rawType).toLowerCase() || 'unknown'
+    const row = statusByChangeId.get(id)
+    const cosmetic = COSMETIC_RAW_TYPES.has(rawType) || (rawType !== 'ins' && rawType !== 'del' && rawType !== 'move')
+    inventory.push({
+      id, rawType, bucket: cosmetic ? 'cosmetic' : 'text',
+      author: str(item?.author ?? row?.author), date: str(item?.date ?? ''),
+      text: typeof item?.text === 'string' ? item.text : '',
+      paragraphIndex: item?.paragraphIndex ?? null,
+      nearestClause: str(item?.nearestClause ?? item?.clause),
+      status: str(row?.status ?? item?.status), changeSeq: row?.seq ?? null,
+      sourceRevision: item?.revision ?? row?.revision ?? null,
+    })
+  }
+  for (const row of rows) {
+    if (str(row?.kind).toLowerCase() === 'comment' || /^批注|comment/i.test(str(row?.reason))) comments.push(row)
+  }
+  return {
+    inventory,
+    comments, unattached,
+    textCount: inventory.filter(row => row.bucket === 'text').length,
+    cosmeticCount: inventory.filter(row => row.bucket === 'cosmetic').length,
+    commentCount: comments.length,
+  }
+}
+
+const effectOfPositionKey = (positionKey, fallback) => {
+  const preset = /^(risk|number|definition|directionality|procedural):/.exec(positionKey)
+  return preset ? preset[1] : fallback
+}
+const EFFECT_TITLES = { risk: '风险分配', number: '数字或期限', definition: '定义范围', directionality: '单向改双向', procedural: '程序事项' }
+const positionTitle = effect => EFFECT_TITLES[effect] ?? '待归类（保守归程序类，请人工复核）'
+const EFFECT_ACCEPTED = {
+  risk: '该改动若被接受将改变风险承担条款的效力',
+  number: '该改动若被接受将改变数字/期限值',
+  definition: '该改动若被接受将改变定义覆盖范围并及于全部使用处',
+  directionality: '该改动若被接受将改变权利义务方向',
+  procedural: '该改动若被接受将改变程序性安排',
+}
+const effectIfAccepted = effect => EFFECT_ACCEPTED[effect] ?? '该改动若被接受将影响对应条款效力'
+
+/**
+ * A0083 聚类：六类效应 + 最小同进退集合（deal-redux Cluster into positions）。
+ * 每条文字桶库存恰归一 position；外观桶/机械桶独立计数，批注独立。
+ * 同进退键：item.positionKey 显式给出时同键同 position（如定义修改+其 conforming
+ * 使用、单方改双方的多条款同轮改动——"accepting one and rejecting another would
+ * leave the document incoherent"的集合由上游按语义给键，纯函数不猜语义）；
+ * 未给键时每条独立成 position（保守：不假装无关改动同进退）。
+ * 纯格式与段属性绝不进 position（deal-redux：formatting-only inflate every raw count）。
+ * 返回 {positions, buckets:{cosmetic,mechanical}, textConsumed}；程序机械桶
+ * （renumber/xref/mechanical 标记）与 cosmetic 分开计数。
+ */
+export function clusterPositions(inventory = []) {
+  const items = Array.isArray(inventory) ? inventory : (inventory?.inventory ?? [])
+  const positions = []
+  const byPositionKey = new Map()
+  const cosmetic = [], mechanical = []
+  const seenIds = new Set()
+  for (const item of items) {
+    if (seenIds.has(item.id)) continue // 同一 id 只归一处（重复 id 的对账走 reconcileCounts.duplicated）
+    seenIds.add(item.id)
+    if (item.bucket === 'cosmetic') {
+      if (/^(renumber|xref|mechanical)$/i.test(str(item.rawType)) || /机械|renumber|cross-reference/i.test(str(item.nearestClause))) mechanical.push(item)
+      else cosmetic.push(item)
+      continue
+    }
+    const effect = classifyEffect(item.text, item.nearestClause)
+    const positionKey = str(item.positionKey)
+    let position
+    if (positionKey !== '') {
+      position = byPositionKey.get(positionKey)
+      if (!position) {
+        position = { positionId: `pos-${positions.length + 1}`, effect: effectOfPositionKey(positionKey, effect),
+          title: str(item.positionTitle) || positionTitle(effectOfPositionKey(positionKey, effect)), items: [], clauseRefs: new Set() }
+        byPositionKey.set(positionKey, position)
+        positions.push(position)
+      }
+    } else {
+      position = { positionId: `pos-${positions.length + 1}`, effect, title: positionTitle(effect), items: [], clauseRefs: new Set() }
+      positions.push(position)
+    }
+    position.items.push(item.id)
+    if (item.nearestClause) position.clauseRefs.add(item.nearestClause)
+  }
+  return {
+    positions: positions.map(position => ({ ...position, clauseRefs: [...position.clauseRefs], editCount: position.items.length })),
+    buckets: { cosmetic, mechanical },
+    textConsumed: positions.reduce((sum, position) => sum + position.items.length, 0),
+  }
+}
+
+/**
+ * A0083 机械对账（deal-redux The conservation check）：total = consumed + cosmetic +
+ * mechanical + unaccounted；duplicated 记同一 id 同时出现在 position 与桶（故意漏/重
+ * 必须浮出）。unaccounted≠0 时归约未完成，调用方不得发「全量」页。
+ */
+export function reconcileCounts(inventory = [], clusters = null) {
+  const items = Array.isArray(inventory) ? inventory : (inventory?.inventory ?? [])
+  const clustersOut = clusters ?? clusterPositions(items)
+  const total = new Set(items.map(item => item.id)).size
+  const consumedIds = new Set(clustersOut.positions.flatMap(position => position.items))
+  const bucketIds = new Set([...clustersOut.buckets.cosmetic, ...clustersOut.buckets.mechanical].map(item => item.id))
+  const duplicated = items.filter(item => consumedIds.has(item.id) && bucketIds.has(item.id)).map(item => item.id)
+  const assigned = new Set([...consumedIds, ...bucketIds])
+  const unaccounted = items.filter(item => !assigned.has(item.id)).map(item => item.id)
+  return {
+    total, consumed: consumedIds.size,
+    cosmetic: clustersOut.buckets.cosmetic.length, mechanical: clustersOut.buckets.mechanical.length,
+    unaccounted, duplicated,
+    arithmetic: `${total} changes · ${clustersOut.positions.length} positions consuming ${consumedIds.size} · ${clustersOut.buckets.cosmetic.length} cosmetic · ${clustersOut.buckets.mechanical.length} mechanical · ${unaccounted.length} unaccounted`,
+  }
+}
+
+/**
+ * A0083 一页谈判立场表 DTO（deal-redux Return one table）：position/whatChanges/
+ * clauseRefs/editCount/effectIfAccepted/response——response 列恒为空（''），不代答、
+ * 不评合理与否。unaccounted≠0 或 duplicated≠0 → complete=false（不发「全量」页）；
+ * 尾注三行：cosmetic/mechanical 计数、批注未复现数、作者与日期范围（deal-redux）。
+ */
+export function onePageTable(clusters, reconciliation, options = {}) {
+  const positions = Array.isArray(clusters) ? clusters : (clusters?.positions ?? [])
+  const recon = reconciliation ?? reconcileCounts([], Array.isArray(clusters) ? [] : clusters)
+  const inventory = options.inventory ?? []
+  const comments = options.comments ?? []
+  const authors = [...new Set(inventory.map(item => item.author).filter(name => name !== ''))]
+  const dates = inventory.map(item => item.date).filter(date => date !== '').sort()
+  return {
+    complete: recon.unaccounted.length === 0 && recon.duplicated.length === 0,
+    arithmetic: recon.arithmetic,
+    unaccounted: recon.unaccounted,
+    duplicated: recon.duplicated,
+    rows: positions.map(position => ({
+      position: position.positionId,
+      title: position.title,
+      effect: position.effect,
+      whatChanges: position.items.map(id => {
+        const item = inventory.find(row => row.id === id)
+        return str(item?.text) || `native ${id}`
+      }).join('；').slice(0, 4000),
+      clauseRefs: position.clauseRefs,
+      editCount: position.editCount,
+      effectIfAccepted: effectIfAccepted(position.effect),
+      response: '', // 恒空：律师决定栏，本面永不代填
+    })),
+    tail: {
+      cosmeticAndMechanical: `${recon.cosmetic} cosmetic · ${recon.mechanical} mechanical`,
+      commentsNotReproduced: comments.length,
+      authorsAndDateRange: `${authors.join('、') || '（未记作者）'} · ${dates[0] ?? '（未记日期）'} ~ ${dates[dates.length - 1] ?? '（未记日期）'}`,
+    },
+  }
+}
+
+/* ── A0146 review memo（ReviewMemo.tsx 分组语义转写）────────────────────────── */
+
+/**
+ * natureOf：nature 显式标签优先（substantive/housekeeping 原样取）；无标签回退
+ * severity heuristic——isDealBreaker 或 high = substantive，否则 housekeeping。
+ * severity 只作 heuristic：低 severity 不必判形式事项，medium 及以下在无 nature
+ * 标签时回 housekeeping（语义与原 ReviewMemo.tsx natureOf 一致）。
+ */
+export function natureOf(finding = {}) {
+  const nature = str(finding.nature).toLowerCase()
+  if (nature === 'substantive' || nature === 'housekeeping') return nature
+  return (finding.isDealBreaker === true || str(finding.severity).toLowerCase() === 'high') ? 'substantive' : 'housekeeping'
+}
+
+/** memo 条目：A0061 稳定条款 bookmark 锚优先（anchor 由调用方按条款书签名回填），
+ * 无锚条目 locate 为 undefined（footnote 不可点——MemoView 按此渲染普通序号）。 */
+const memoItem = (finding, footnote) => {
+  const quote = str(finding.currentLanguage ?? finding.quote)
+  const anchor = str(finding.anchor)
+  return {
+    footnote,
+    clauseName: str(finding.clauseName ?? finding.clause ?? finding.location) || '（未具名条款）',
+    sectionReference: str(finding.sectionReference ?? finding.section) || undefined,
+    takeaway: str(finding.takeaway ?? finding.summary),
+    reason: typeof finding.reason === 'string' ? finding.reason : str(finding.reason ?? finding.summary), // 完整理由，不 160 截断
+    risk: str(finding.severity ?? finding.risk) || undefined,
+    suggestion: str(finding.suggestion ?? finding.replacement) || undefined,
+    decision: str(finding.decision) || 'open', // 人工决定：accepted/open/rejected
+    verification: str(finding.verification ?? finding.sourceStatus) || undefined, // 来源核验状态
+    locate: anchor !== '' ? { anchor, text: quote || undefined } : (quote !== '' ? { text: quote } : undefined),
+  }
+}
+
+/**
+ * buildGroups：发现分 Substantive/Housekeeping/Flag 三组（nature 优先、severity 只作
+ * heuristic）；flags 编号续在 findings 之后（footnote 全 memo 唯一）；空组过滤；
+ * 无红线无 flags 时返回 []（纯增量：渲染为空）。
+ */
+export function buildGroups(findings = [], flags = []) {
+  const rows = Array.isArray(findings) ? findings : []
+  const flagRows = Array.isArray(flags) ? flags : []
+  if (rows.length === 0 && flagRows.length === 0) return []
+  const substantive = [], housekeeping = []
+  rows.forEach((row, index) => {
+    const item = memoItem(row, index + 1)
+    if (natureOf(row) === 'substantive') substantive.push(item)
+    else housekeeping.push(item)
+  })
+  const flagItems = flagRows.map((row, index) => memoItem(row, rows.length + index + 1))
+  const groups = [
+    { key: 'substantive', title: 'Substantive', tone: 'red', blurb: '重大与高风险修改，先审这组。', items: substantive },
+    { key: 'housekeeping', title: 'Housekeeping', tone: 'green', blurb: '常规收紧与低风险清理。', items: housekeeping },
+    { key: 'flags', title: 'Flag for discussion', tone: 'yellow', blurb: '已注意但未改动；发出前请确认。', items: flagItems },
+  ]
+  return groups.filter(group => group.items.length > 0)
+}
+
+/**
+ * memoToMarkdown：完整意见书 markdown（A0146——正文长理由完整展示，无 160 字截断）。
+ * meta：{title, sourceDocumentId, sourceRevision, jobID?, stale?, unreviewedScope?,
+ * verification?}。每条含理由/原文位置/风险/建议/人工决定/来源核验状态；尾部带
+ * 来源核验状态与未审范围；源版本改动后由调用方置 meta.stale（旧 memo 标来源版）。
+ */
+export function memoToMarkdown(groups, meta = {}) {
+  const lines = [`# ${str(meta.title) || 'Review memo'}`, '']
+  if (meta.sourceDocumentId) {
+    lines.push(`来源文书：${meta.sourceDocumentId}${meta.sourceRevision !== undefined && meta.sourceRevision !== null ? ` @ r${meta.sourceRevision}` : ''}${meta.jobID ? ` · job ${meta.jobID}` : ''}`)
+  }
+  if (meta.stale) lines.push(`**来源版提示**：${str(meta.stale) || '源文书已有新版本，本意见书出自旧版次，跳转前请核对条款仍在。'}`)
+  lines.push('')
+  const rows = Array.isArray(groups) ? groups : []
+  for (const group of rows) {
+    lines.push(`## ${group.title} (${group.items.length})`)
+    for (const item of group.items) {
+      const section = item.sectionReference ? `（${item.sectionReference}）` : ''
+      const anchor = item.locate?.anchor ? `[→${item.locate.anchor}]` : (item.locate?.text ? '[→定位原文]' : '')
+      lines.push(`- [${item.footnote}] **${item.clauseName}**${section} ${anchor} ${item.takeaway}`)
+      if (item.reason && item.reason !== item.takeaway) lines.push(`  理由：${item.reason}`) // 完整理由逐字保留
+      if (item.risk) lines.push(`  风险：${item.risk}`)
+      if (item.suggestion) lines.push(`  建议：${item.suggestion}`)
+      lines.push(`  人工决定：${item.decision === 'accepted' ? '接受' : item.decision === 'rejected' ? '否决' : '待决'}`)
+      if (item.verification) lines.push(`  来源核验：${item.verification}`)
+    }
+    lines.push('')
+  }
+  if (rows.length === 0) lines.push('（本轮无红线修改且无 flags：纯增量审查，意见书为空。）', '')
+  if (meta.verification) lines.push(`来源核验状态：${str(meta.verification)}`)
+  if (meta.unreviewedScope) lines.push(`未审范围：${str(meta.unreviewedScope)}`)
+  return lines.join('\n').trim() + '\n'
+}

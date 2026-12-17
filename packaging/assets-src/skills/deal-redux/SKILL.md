@@ -92,3 +92,28 @@ When the next markup arrives, run it again and report what moved: positions conc
 ## Out of scope
 
 Do not advise. Do not fill the response column or propose fallback language. Do not accuse anyone of using AI. Do not open the document and read it in order — that is the failure this replaces. This workflow cannot see side letters, prior drafts, or what was agreed on a call, and those change which position matters most.
+
+## 现仓工具接线（P04-W10 适配）
+
+本方法在本产品执行时使用现真实工具，不读渲染顺序稿：
+
+- **库存读面**：`docx_read`（锁定 revision 的正文与段落坐标）+ `/docx/changes`（变更事件行：
+  作者/状态/changeIds/原因）+ `/docx/tracked-changes`（原生修订报表：w:id/ins|del/作者/
+  时间/文字/段序）。 MoveMark、段落属性、表行属性与纯格式不入文字桶，直接归 cosmetic。
+- **批注**：`docx_comments`（作者/时间显式，写另存副本）——批注独立计数，不用批注内容
+  分类它所附的修订。
+- **对照面**：`contract_compare` / `/compare`（双版本比较）核对第二轮 markup 与上一轮
+  立场的差异；报告不自动接受任何修订，对象操作仍走 OnlyOffice 同原件链。
+
+## 库存来源与 response 列（P04-W10 适配）
+
+库存来源＝现 `/docx/changes` 变更行 + `/docx/tracked-changes` 原生修订报表组装（保
+native id、raw type、作者、时间、起止、最近条款）；一页立场表的 **response 列恒为空**——
+本产品只归约、不代答。第二轮才对位置重复/让步/新增：下一份 markup 到达后重新归约，
+报告 conceded / repeated / newly raised，未答前不在首轮表内预填。
+
+## 未检对象如实列明（P04-W10 适配）
+
+inventory 读面覆盖不了的对象（页眉/页脚修订、文本框、域内修订、侧信道改动）必须
+**逐项列未检**，不得把未知计 cosmetic 凑 0；unaccounted≠0 时归约未完成，不出稿。
+机械对账打印在输出表面：`总库存 = 消费 + 未归`，故意漏一条/重复归一条必须浮出。

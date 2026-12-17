@@ -260,7 +260,12 @@ async function readTaskOrigin(config, origin, caseId, request) {
   if (!origin || typeof origin.id !== 'string' || !origin.id.trim()) throw new TasksApiError('validation_error', '派生待办需要稳定来源标识')
   const remedy = origin.kind === 'compliance-remedy' && origin.action === 'execute'
   const obligation = origin.kind === 'contract-obligation' && origin.action === 'execute'
-  if (!(origin.kind === 'lead-action' && origin.action === 'retainer') && !(origin.kind === 'case-node' && origin.action === 'execute') && !obligation && !remedy) {
+  // P04-W10（A0089）：doc-insight 来源分支——文档快览 high/medium 注意项「确认为待办」
+  // 落 butler 任务；按现 lead-action 分支同样式校验 origin.id 对应 docs 洞察条目存在且
+  // 未确认（读 docs 插件 GET /insights/item，只给元数据不给正文），通过才放行；
+  // 重复登记由 tasks_origin_unique 唯一索引自动防重。
+  const docInsight = origin.kind === 'doc-insight' && origin.action === 'confirm'
+  if (!(origin.kind === 'lead-action' && origin.action === 'retainer') && !(origin.kind === 'case-node' && origin.action === 'execute') && !obligation && !remedy && !docInsight) {
     throw new TasksApiError('task_origin_action_unavailable', '来源尚无实际已接通的待办动作', 409)
   }
   if (origin.kind === 'case-node' && (typeof caseId !== 'string' || !caseId.trim())) throw new TasksApiError('validation_error', '程序节点派生待办必须指定所属案件')
@@ -273,6 +278,8 @@ async function readTaskOrigin(config, origin, caseId, request) {
     if (!anchor || typeof caseId !== 'string' || !caseId.trim()) throw new TasksApiError('validation_error', '派生义务待办需要同案合同、表版本及义务行')
     path = '/v1/dsh/plugin-api/api/juscite-cases/contracts/obligations/task-source?' +
       new URLSearchParams({ contractId: anchor[1], revision: anchor[2], index: anchor[3] })
+  } else if (docInsight) {
+    path = '/v1/dsh/plugin-api/api/juscite-docs/insights/item?' + new URLSearchParams({ id: origin.id })
   } else {
     path = origin.kind === 'lead-action' ? '/v1/dsh/plugin-api/api/juscite-cases/leads/item?id=' + encodeURIComponent(origin.id)
       : '/v1/dsh/plugin-api/api/juscite-cases/workbench/case?id=' + encodeURIComponent(caseId)
@@ -289,6 +296,13 @@ async function readTaskOrigin(config, origin, caseId, request) {
       throw new TasksApiError('validation_error', '已确认义务与关联案件不一致')
     }
     return { caseId, title: row.title }
+  }
+  if (docInsight) {
+    const item = source.body?.source
+    if (item?.id !== origin.id) throw new TasksApiError('not_found', '洞察条目不存在', 404)
+    if (item.analyzed !== 'yes') throw new TasksApiError('conflict', '快览未分析成功（缺模型/读取失败），未确认风险不生成任务', 409)
+    if (item.confirmed !== false) throw new TasksApiError('conflict', '洞察条目已确认过，不重复派生待办', 409)
+    return { caseId, title: `文档注意项核办：${item.summary || item.location || origin.id}` }
   }
   if (origin.kind === 'lead-action') {
     const lead = source.body?.lead

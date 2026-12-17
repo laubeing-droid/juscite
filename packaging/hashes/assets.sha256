@@ -1,7 +1,7 @@
 # assets-src 正本哈希基线（issue #6 批1-01 资产正本化；sha256sum 格式，仓库根 `sha256sum -c` 可验）
 # 正本=packaging/assets-src（git 管辖）；排除 __pycache__/.pyc；单文件上限 50MB（>52428800B 拒收）
 # 公共脱敏运行依赖=vendor/anonymizer-runtime（离线stage缓存；来源与版本见packaging/anonymizer-runtime-lock.json，保留各原许可）；NER/OCR私有模型不入册不随包
-# 12295 files, 1015945090 bytes
+# 12297 files, 1015957835 bytes
 51510a6e63c59a35d8a47fbaebdfb01bcc39c4ec7c8fc914f8839e9f2428c838  packaging/assets-src/anonymizer-runtime/dsh-bundle/SOURCE.md
 7992a39d6cde5e050eb78461a8bf9ad986175a94826e835c110b3967290bd249  packaging/assets-src/anonymizer-runtime/dsh-bundle/client/client.js
 6128720f70e860f58550266318ba9ce5f46b282de6fe9adaa78b78cd0592857c  packaging/assets-src/anonymizer-runtime/dsh-bundle/cordis.patch.yml
@@ -10327,8 +10327,8 @@ b589c24d15a118ee518b26a72468694eef89f83634a8b7e47cc61416d908527d  packaging/asse
 f9e5dd93f43fb467a44e2ca57d67b6cf22a011cf56978b45e762b83fdb13d4ae  packaging/assets-src/skills/data-compliance-ai-rd/SKILL.md
 716226e78d4c4f7f668931ee6ef322c74b45a47431865664e9a193cf50ba75ae  packaging/assets-src/skills/data-compliance-ai-rd/skill.json
 c1a6c2f75ebaf5845305ecc9868b1e66d3c22757fb4112fe3dc5efe4a8a7bbf5  packaging/assets-src/skills/deal-redux/LICENSE.txt
-c73df953509b073835a34c1fbf7fa67455cc8c9a02d64b167b53a16a574df89e  packaging/assets-src/skills/deal-redux/SKILL.md
-7672e5ed887123a31b9e76832be26f5dbbb0e56e45158aef6aa524c7820fb8b2  packaging/assets-src/skills/deal-redux/SOURCE.md
+1c2409fa93990b1d8e438fb15e3f210767f62b49d3749882a3af60a84f8e1ef4  packaging/assets-src/skills/deal-redux/SKILL.md
+1bfc1a677064dbcfacbdd49a94ff5feac2c105723654717823595aedcd85ea65  packaging/assets-src/skills/deal-redux/SOURCE.md
 d5a78d5274530adbd477734eb001590a836e2e8de406db23abd2f1fcebfca15a  packaging/assets-src/skills/deductive_reasoning/SKILL.md
 fa3eb20b4711c42895ec066963633e3374f845b5e97bdb502510e4cbcb491ece  packaging/assets-src/skills/deductive_reasoning/skill.json
 03aeeca7d70637a807558de0262455ab8cc9244290581eed23f5e64d9a718b5a  packaging/assets-src/skills/deep-research/SKILL.md
@@ -11093,6 +11093,8 @@ b260204bfc6930b1b0af61e21613db9d0b4091c54dc6b8f02fc55b2c4a33b7b1  packaging/asse
 7baf3978727f82fa9d11bed5dbbd7fc375abff94397ae35b02e7fd76a949bedd  packaging/assets-src/skills/legal_terminology/skill.json
 400e53ffb1910e57e4f3b76966150b46040b966dfebcf08fd8b2c2fae8d8ff26  packaging/assets-src/skills/legal_time_management/SKILL.md
 104e63b34bb162865b326e9d3e9d649d91a7ae52f3b3c16fbf67400a6019dfca  packaging/assets-src/skills/legal_time_management/skill.json
+c869f3d85384b7837ac7cd2953e86fc34b11de23a58b76b3042c5a73a773e0ea  packaging/assets-src/skills/cn-doc-contract-review/SKILL.md
+b3e5b4c58ebdce5d2dcf4e2cf7110627f50d86de0a7773ae33ac091df44b8b2e  packaging/assets-src/skills/cn-doc-contract-review/SOURCE.md
 5f4280e8f1d5e3ed057d5ea9c9d21d14640715f1253f006a5db51655ae3f56d4  packaging/assets-src/skills/cn-doc-doc-writer/SKILL.md
 74c0d9c41731d9eb093e7d714e18eeaf46293538c2810fe86ce1001ea938474e  packaging/assets-src/skills/cn-doc-doc-writer/SOURCE.md
 241e91a461fe5744b5b10a3d1eed65352d1eb1263b1454103c862728ea86dfea  packaging/assets-src/skills/cn-doc-legal-consult/LICENSE.txt

@@ -1437,6 +1437,14 @@ import {Conversion} from './conversion.js'
     // P04-W11：规则库页开关——工具栏「规则库」按钮切到 PlaybookPage（源文档仍同原件
     // 编辑器，切回即恢复；不新增页面插槽）。
     const [showPlaybooks, setShowPlaybooks] = useState(false)
+    // P04-W10：立场确认（按 docId 记忆五项+锁版本）/交付三卡/意见书/六闸报告/快览
+    // 五面板状态（挂 docs-writing 侧栏审查区，全程同一 OnlyOffice 主界面，不加第二编辑面）。
+    const [stanceByDoc, setStanceByDoc] = useState({})
+    const [deliverySet, setDeliverySet] = useState(null)
+    const [reduxTable, setReduxTable] = useState(null)
+    const [memoView, setMemoView] = useState(null)
+    const [verifyReport, setVerifyReport] = useState(null)
+    const [insightState, setInsightState] = useState(null)
     const bulkRunning = useRef(false)
     // P02-W01：模板批处理（导入数据→列映射→逐行结果）状态与文件输入。
     const [batch, setBatch] = useState({ phase: 'idle', templateId: '', encoding: 'utf-8', read: null, mapping: {}, preview: null, batchId: null, batchStatus: '', rows: [], notice: '' })
@@ -1868,6 +1876,114 @@ import {Conversion} from './conversion.js'
       })) return setError('合同审查项目入口不可用')
       if (alive.current) setNotice('已转到合同审查项目，正在定位 ' + reviewId)
     }
+    // ═══ P04-W10 五面板动作（A0073 立场/A0083 归约/A0146 意见书/A0105 六闸/A0089 快览）═══
+    // 立场：五项一次问全、按 docId 记忆；确认即锁 revision 并经 sessionStorage
+    // （'jc.contractStance'）交接给 cases 合同审查创建；已有立场直接显示不重复问。
+    const onStanceChange = (documentId, patch) => setStanceByDoc(state => ({ ...state, [documentId]: { ...(state[documentId] ?? {}), ...patch, locked: false } }))
+    const onStanceConfirm = documentId => {
+      const document = documentRef.current
+      if (!document || document.id !== documentId) return setError('请先打开要确认立场的文书')
+      const draft = stanceByDoc[documentId] ?? {}
+      const empty = ['partyId', 'role'].filter(key => !(draft[key] ?? '').trim())
+      if (empty.length) return setError('立场当事人与角色未确认（角色与实际当事人分开；空/多候选保持待确认，不代选）')
+      const locked = { ...draft, documentId, revision: document.revision, locked: true, confirmedAt: new Date().toISOString() }
+      setStanceByDoc(state => ({ ...state, [documentId]: locked }))
+      try { sessionStorage.setItem('jc.contractStance', JSON.stringify(locked)) } catch {}
+      if (alive.current) setNotice('立场已确认（锁 r' + document.revision + '）：'
+        + [['partyId', '当事人'], ['role', '角色'], ['purpose', '目的'], ['type', '类型'], ['riskScale', '尺度']].map(([key, label]) => label + '=' + (locked[key] || '待确认')).join(' · '))
+    }
+    // 交付三卡导出：调 P03 交付族 /deliveries/review/freeze（同 sourceRevision+选定条目
+    // 派生红线/清洁/意见书）；items 取当前智审意见中已采纳行（未采纳意见不改正文，
+    // 不把他人未决修订隐式接受）；一修改失败三卡同列该失败（items rejected 行）。
+    const exportDeliverySet = () => act(async () => {
+      if (!documentRef.current) throw new Error('先打开文书')
+      const reviewId = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('jc.lastReviewId') : null
+      if (!reviewId) throw new Error('本版还没有合同智审意见：先在合同审查项目跑智审，三套产物出自同一审查改动集')
+      const detail = await apiCases('nonlit/reviews/item?id=' + encodeURIComponent(reviewId))
+      const accepted = (detail.issues ?? []).filter(row => row.decision === 'accepted')
+      if (!accepted.length) throw new Error('没有已采纳的审查意见：未采纳意见不改正文，导出只含已选定改动集')
+      const result = await api('deliveries/review/freeze', {
+        documentId: documentRef.current.id, revision: documentRef.current.revision,
+        sets: ['redline', 'clean', 'memo'],
+        header: { title: '审查意见书', sourceDocumentId: documentRef.current.id, sourceRevision: documentRef.current.revision },
+        items: accepted.map(row => ({ id: row.id, find: row.quote, replace: row.replacement ?? '',
+          action: (row.replacement ?? '') !== '' ? 'apply' : 'comment', occurrence: row.occurrence,
+          reason: row.reason, severity: row.severity })),
+      })
+      setDeliverySet(result.delivery ?? result)
+      const failed = (result.delivery?.items ?? []).filter(row => row.status === 'rejected' || row.status === 'not-found').length
+      if (alive.current) setNotice('三套产物已冻结导出（同 r' + documentRef.current.revision + '）' + (failed ? '；失败 ' + failed + ' 条三卡同列' : ''))
+    })
+    // 红线归约（deal-redux）：POST /review/redux——库存=现 /docx/changes+原生修订报表；
+    // 守恒对账打印在面；unaccounted≠0 → complete=false 不发全量页。
+    const runRedlineReduction = () => act(async () => {
+      if (!documentRef.current) throw new Error('先打开文书')
+      const result = await api('review/redux', { documentId: documentRef.current.id, revision: documentRef.current.revision })
+      setReduxTable(result)
+      if (alive.current) setNotice('归约：' + result.table.arithmetic + (result.table.complete ? '（全量）' : '（未归 ' + result.table.unaccounted.length + ' 条，不发全量页）'))
+    })
+    // 意见书：POST /review/memo（markdown + memo DOCX 走 documentSkillExecute docx
+    // from-markdown；取消无半截文件）；意见行带 A0061 书签锚（clauseKey→bookmark）。
+    const generateMemo = () => act(async () => {
+      if (!documentRef.current) throw new Error('先打开文书')
+      const reviewId = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('jc.lastReviewId') : null
+      const detail = reviewId ? await apiCases('nonlit/reviews/item?id=' + encodeURIComponent(reviewId)).catch(() => null) : null
+      const issues = (detail?.issues ?? []).slice(0, 50)
+      const flags = (detail?.issues ?? []).filter(row => row.decision === 'open' && (row.severity ?? '') === 'low').slice(0, 20)
+      const result = await api('review/memo', {
+        documentId: documentRef.current.id, revision: documentRef.current.revision,
+        title: '审查意见书 · ' + (documentRef.current.title || ''),
+        findings: issues.map((row, index) => ({ clauseName: row.clause ?? row.quote?.slice(0, 24) ?? '条款', severity: row.severity,
+          reason: row.reason, quote: row.quote, anchor: row.clauseKey ? bookmarkNameFor(row.clauseKey, index) : undefined,
+          decision: row.decision === 'accepted' ? 'accepted' : row.decision === 'rejected' ? 'rejected' : 'open' })),
+        flags: flags.map(row => ({ clauseName: row.clause ?? row.quote?.slice(0, 24) ?? '注意项', takeaway: row.reason, severity: row.severity })),
+        unreviewedScope: '快览/归约面之外段落未审；全文审查走合同审查流水线',
+      })
+      setMemoView(result)
+      if (alive.current) setNotice('意见书已生成' + (result.memoDocx ? '（DOCX doc ' + result.memoDocx.documentId + '）' : '（仅 Markdown）'))
+    })
+    // 六闸核查：POST /verify/run（引用绑定=修订原文逐字；红线定位=tracked w:id；取消传 signal）。
+    const runVerifyGates = () => act(async () => {
+      if (!documentRef.current) throw new Error('先打开文书')
+      const document = documentRef.current
+      const citations = reviewRows.filter(row => String(row.text ?? '').trim() !== '').slice(0, 50)
+        .map(row => ({ documentId: document.id, revision: document.revision, quote: String(row.text).slice(0, 400) }))
+      const redlines = tracked.slice(0, 100).map(row => ({ changeId: row.id, revision: document.revision }))
+      const report = await api('verify/run', {
+        deliverable: { documentId: document.id, revision: document.revision, title: document.title ?? '', kind: 'docx' },
+        sourceDocument: { documentId: document.id, revision: document.revision },
+        citations, values: [], redlines,
+      })
+      setVerifyReport(report)
+      if (alive.current) setNotice('六闸核查：' + report.status + '（详见报告卡）')
+    })
+    // 快览：POST /insights/generate（15k/2–5；缺模型/读取失败标未分析）。
+    const generateInsights = () => act(async () => {
+      if (!documentRef.current) throw new Error('先打开文书')
+      const document = documentRef.current
+      const result = await api('insights/generate', { documentId: document.id, revision: document.revision, contextIds: [] })
+      const list = await api('insights?documentId=' + encodeURIComponent(document.id))
+      setInsightState({ ...result, items: (list.items ?? []).filter(row => row.roundId === result.roundId) })
+      if (alive.current) setNotice('快览：' + (result.note || result.parseNote || (result.risks?.length ?? 0) + ' 条注意项'))
+    })
+    // 注意项确认为待办：butler /tasks/derive（origin={kind:'doc-insight',id,action:'confirm'}，
+    // 服务端读 docs /insights/item 核存在且未确认）→ 成功回写 /insights/confirm 关联任务。
+    const confirmInsightTask = row => act(async () => {
+      if (!documentRef.current) throw new Error('先打开文书')
+      const derived = await apiButler('tasks/derive', { origin: { kind: 'doc-insight', id: row.id, action: 'confirm' }, confirmCreateTask: true })
+      const taskId = derived.task?.id ?? derived.id ?? ''
+      await api('insights/confirm', { id: row.id, linkedTaskId: taskId })
+      const list = await api('insights?documentId=' + encodeURIComponent(documentRef.current.id))
+      setInsightState(state => ({ ...(state ?? {}), items: list.items ?? [] }))
+      if (alive.current) setNotice('注意项已确认为待办' + (taskId ? '（task ' + taskId + '）' : ''))
+    })
+    // memo 锚点跳回正文：A0061 稳定条款书签（现意图导航面 focusClause）。
+    const jumpToMemoAnchor = (anchor, text) => {
+      const document = documentRef.current
+      if (!document) return setError('请先选择文书')
+      navigateDocumentIntent('focusClause', { clauseId: anchor, bookmark: anchor, fallbackText: text })
+    }
+
     // P03-W04（G012）：三种粒度批量审阅确认——把勾选的 w:id 集合 POST /docx/decide；
     // 空字面/空作者筛不出工作集（空子串不许隐式全选）；编辑器先保存当前工作再发；
     // 成功后重开当前文书读取新版本。
@@ -3244,6 +3360,12 @@ import {Conversion} from './conversion.js'
               onNavigateApplication?.('workspace-home', { caseId }, { id: crypto.randomUUID(), kind: 'selectionTool',
                 payload: { selection: selectionLive.text, reference: { docId: current.id, revision: current.revision } } }) }, '把选区带入工作台')),
           renderReviewsPanel({ busy, hasCurrent: !!current, reviewInput, onReviewInput: value => setReviewInput(value), onPrecheck: precheckReview, onSubmit: submitReviewInputs, onUndo: undoReview, contractStale: contractReviewStale }),
+          // P04-W10：立场确认/交付三卡/意见书/六闸/快览五面板（同侧栏审查区，入口按钮在各面板内）。
+          renderStanceConfirmPanel({ busy, hasCurrent: !!current, current, stance: current ? stanceByDoc[current.id] : null, onStanceChange, onStanceConfirm }),
+          renderDeliverySetPanel({ busy, hasCurrent: !!current, current, delivery: deliverySet, selectedCount: tracked.filter(row => bulk.checked[row.id]).length, onExport: exportDeliverySet, onRedux: runRedlineReduction, redux: reduxTable }),
+          renderMemoView({ busy, hasCurrent: !!current, current, memo: memoView, onJump: jumpToMemoAnchor }),
+          renderVerifyReportView({ busy, hasCurrent: !!current, report: verifyReport, onRun: runVerifyGates }),
+          renderInsightPanel({ busy, hasCurrent: !!current, insights: insightState, onGenerate: generateInsights, onConfirmTask: confirmInsightTask }),
           // P03-W09：审查快照（决定集入内部部件+外发提示+恢复预览）、请求复核流与谈判
           // 状态三面板（谈判主档在 cases 合同行，docs 只存便携投影）。
           renderReviewSnapshotPanel({ busy, hasCurrent: !!current, snap, onWrite: writeReviewSnapshot, onRead: readReviewSnapshotState }),
@@ -5632,8 +5754,174 @@ import {Conversion} from './conversion.js'
             + (row.status === 'failed' ? ' · 失败：' + (row.error || '') : ''))))))
   }
 
+
+  // ═══════ P04-W10（A0073/A0083/A0146/A0105/A0089）：立场确认/交付三卡/意见书/六闸/快览 ═══════
+  // 全程挂现 docs-writing 侧栏审查区（同 OnlyOffice 主界面，不加第二编辑面）；交付三卡
+  // 导出调 P03 交付族服务端点（/deliveries/review/freeze），快览确认走 butler
+  // /tasks/derive（doc-insight origin，docx-side 交 /insights/item 核存在且未确认）。
+  // 跨插件运输与 apiCases 同样式（DSH-REAL-01 纯运输段）。
+  async function apiButler(path, body) {
+    const response = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)('/v1/dsh/plugin-api/api/juscite-butler/' + path, body === undefined ? 'GET' : 'POST', body === undefined ? undefined : JSON.stringify(body))
+    const value = JSON.parse(response.body)
+    if (!response.ok || value.ok === false) throw new Error(value.message || value.error || '待办操作未完成')
+    return value
+  }
+
+  // (1) StanceConfirmPanel——审查前一次问全 partyId/role/purpose/type/风险尺度并显示
+  // 将锁定的 revision；已有立场（同文书同版本已确认）直接显示不重复问；角色与实际
+  // 当事人分开，空/多候选保持待确认（placeholder=待确认，不代选）。
+  function renderStanceConfirmPanel({ busy, hasCurrent, current, stance, onStanceChange, onStanceConfirm } = {}) {
+    const locked = stance && stance.locked === true
+    const fields = [['partyId', '立场当事人'], ['role', '角色'], ['purpose', '审查目的'], ['type', '合同类型'], ['riskScale', '风险尺度']]
+    return h('section', { className: 'jd-stage', 'aria-label': '首轮立场确认', 'data-stance-panel': '1' },
+      h('div', { className: 'jd-stage-head' }, h('h2', null, '首轮立场确认'),
+        h('p', { className: 'jd-muted' }, '五项一次问全并锁 revision；已有立场直接采用，再审同版不再追问；角色与实际当事人分开，空/多候选保持待确认。')),
+      !hasCurrent && h('p', { className: 'jd-muted' }, '先打开文书再确认立场。'),
+      hasCurrent && locked && h('div', { 'data-stance-locked': '1' },
+        h('p', { className: 'jd-muted', role: 'status' }, '已有立场（不再追问）：'
+          + fields.map(([key, label]) => label + '=' + (stance[key] || '（待确认）')).join(' · ')
+          + ' · 已锁 r' + stance.revision)),
+      hasCurrent && h('div', null,
+        h('p', { className: 'jd-muted' }, '将锁定：' + (current.title || '') + ' @ r' + current.revision),
+        h('div', { className: 'jd-actions' }, fields.map(([key, label]) =>
+          h('label', { key }, label + ' ',
+            key === 'riskScale'
+              ? h('select', { value: (stance && stance[key]) || '均衡', disabled: busy, 'aria-label': label,
+                  onChange: event => onStanceChange(current.id, { [key]: event.target.value }) },
+                ['严格', '均衡', '快速'].map(value => h('option', { value, key: value }, value)))
+              : h('input', { value: (stance && stance[key]) || '', disabled: busy, placeholder: '待确认（不代选）', 'aria-label': label, style: { width: 140 },
+                  onChange: event => onStanceChange(current.id, { [key]: event.target.value }) })))),
+        h('div', { className: 'jd-actions' },
+          h('button', { type: 'button', disabled: busy, 'data-stance-confirm': '1', onClick: () => onStanceConfirm(current.id) }, '确认立场（锁本版）'))))
+  }
+
+  // (2) DeliverySetPanel——三卡（红线/清洁/意见书）+ 同一 sourceRevision/选定 changeIDs；
+  // 导出按钮调 P03 交付族 /deliveries/review/freeze（服务端成套导出）；一修改失败三卡
+  // 同列该失败；另含 deal-redux 一页立场表入口（POST /review/redux，response 列恒空）。
+  function renderDeliverySetPanel({ busy, hasCurrent, current, delivery, selectedCount, onExport, onRedux, redux } = {}) {
+    const cards = [['redline', '红线'], ['clean', '清洁'], ['memo', '意见书']]
+    const failures = (delivery?.items ?? []).filter(row => row.status === 'rejected' || row.status === 'not-found')
+    return h('section', { className: 'jd-stage', 'aria-label': '交付三卡', 'data-delivery-set-panel': '1' },
+      h('div', { className: 'jd-stage-head' }, h('h2', null, '交付三卡（红线/清洁/意见书）'),
+        h('p', { className: 'jd-muted' }, '三套产物出自同一 sourceRevision 与同一选定改动集；既有他人未决修订不被隐式接受（只导已选定条目）；一修改失败三卡同列该失败。')),
+      !hasCurrent && h('p', { className: 'jd-muted' }, '先打开文书再导出成套交付。'),
+      hasCurrent && h('div', null,
+        h('p', { className: 'jd-muted', 'data-delivery-basis': '1' }, '同源：' + (current.title || '') + ' @ r' + current.revision
+          + ' · 选定改动 ' + (delivery?.items?.length ?? selectedCount) + ' 条'
+          + (delivery ? ' · job ' + (delivery.id || '') : '')),
+        h('div', { className: 'jd-actions' },
+          h('button', { type: 'button', disabled: busy, 'data-delivery-export': '1', onClick: onExport }, busy ? '导出中…' : '导出三套产物'),
+          h('button', { type: 'button', disabled: busy, 'data-redux-run': '1', onClick: onRedux }, '运行红线归约（deal-redux）')),
+        delivery && h('div', { className: 'jd-actions' }, cards.map(([key, label]) => {
+          const file = (delivery.files ?? []).find(row => row.kind === key)
+          return h('article', { key, className: 'jd-change', 'data-delivery-card': key, style: { minWidth: 180 } },
+            h('strong', null, label),
+            h('p', { className: 'jd-muted' }, file ? file.filename + ' · ' + file.size + 'B' : (delivery.sets ?? []).includes(key) ? '未产出（见失败列）' : '未选'),
+            failures.length > 0 && h('p', { className: 'jd-error', role: 'alert', 'data-delivery-failed': '1' },
+              '失败同列：' + failures.map(row => row.reason || row.detail || row.id).join('；')))
+        }))
+        ,
+        redux && h('div', { 'data-redux-table': '1' },
+          h('h3', null, '一页谈判立场表（deal-redux）'),
+          h('p', { className: redux.table?.complete ? 'jd-muted' : 'jd-error', role: 'status', 'data-redux-arithmetic': '1' },
+            redux.table.arithmetic + (redux.table.complete ? '（全量）' : '（unaccounted≠0 不发全量页）')),
+          h('table', { style: { fontSize: 12, borderCollapse: 'collapse', width: '100%' } },
+            h('thead', null, h('tr', null, ['position', '改动', '条款', '数', '若接受'].map(label => h('th', { key: label, style: { textAlign: 'left', borderBottom: '1px solid var(--ds-border)' } }, label)),
+              h('th', { style: { textAlign: 'left', borderBottom: '1px solid var(--ds-border)' } }, 'response'))),
+            h('tbody', null, (redux.table.rows ?? []).map(row => h('tr', { key: row.position },
+              h('td', null, row.position + ' ' + row.title),
+              h('td', null, row.whatChanges.slice(0, 80)),
+              h('td', null, (row.clauseRefs ?? []).join('、')),
+              h('td', null, String(row.editCount)),
+              h('td', null, row.effectIfAccepted),
+              h('td', { 'data-redux-response': '1' }, row.response))))),
+          h('p', { className: 'jd-muted' }, '尾注：' + redux.table.tail.cosmeticAndMechanical
+            + ' · 批注未复现 ' + redux.table.tail.commentsNotReproduced + ' 条 · ' + redux.table.tail.authorsAndDateRange))))
+  }
+
+  // (3) MemoView——渲染 review-delivery memo；长理由完整展示（不 160 截断）；锚点跳回
+  // 正文（A0061 稳定条款 bookmark）；无锚 flag 序号不可点（渲染普通序号）。
+  function renderMemoView({ busy, hasCurrent, current, memo, onJump } = {}) {
+    return h('section', { className: 'jd-stage', 'aria-label': '审查意见书', 'data-memo-view': '1' },
+      h('div', { className: 'jd-stage-head' }, h('h2', null, '审查意见书（MemoView）'),
+        h('p', { className: 'jd-muted' }, '长理由完整展示；锚点跳回正文；无锚 flag 序号不可点；源版本改动后旧 memo 标来源版。')),
+      !memo && h('p', { className: 'jd-muted' }, '尚未生成意见书——在交付三卡导出成套产物后在此查看。'),
+      memo && h('div', null,
+        hasCurrent && memo.meta?.sourceRevision !== undefined && Number(memo.meta.sourceRevision) < Number(current?.revision ?? 0) && h('p', { className: 'jd-error', role: 'status', 'data-memo-stale': '1' }, '来源版提示：本意见书出自 r' + memo.meta.sourceRevision + '，当前文书已到 r' + current.revision + '（旧 memo 标来源版，跳转前请核对条款仍在）'),
+        memo.meta?.stale && h('p', { className: 'jd-error', role: 'status', 'data-memo-stale-meta': '1' }, '来源版提示：' + memo.meta.stale),
+        memo.memoDocx && h('p', { className: 'jd-muted' }, '意见书 DOCX 已登记：doc ' + memo.memoDocx.documentId + ' @ r' + memo.memoDocx.revision),
+        (memo.groups ?? []).length === 0 && h('p', { className: 'jd-muted' }, '本轮无红线修改且无 flags：意见书为空（纯增量）。'),
+        (memo.groups ?? []).map(group => h('div', { key: group.key },
+          h('h3', null, group.title + ' (' + group.items.length + ')'),
+          group.items.map(item => h('div', { key: item.footnote, className: 'jd-change' },
+            h('div', { className: 'jd-change-meta' },
+              h('span', null, '[' + item.footnote + '] ' + item.clauseName + (item.sectionReference ? '（' + item.sectionReference + '）' : '')),
+              item.locate?.anchor
+                ? h('button', { type: 'button', 'data-memo-anchor': item.locate.anchor, disabled: busy, onClick: () => onJump(item.locate.anchor, item.locate.text) }, '跳回正文')
+                : h('span', { className: 'jd-muted', 'data-memo-noanchor': '1' }, '无锚序号（不可点）')),
+            h('p', null, item.takeaway),
+            item.reason && item.reason !== item.takeaway && h('p', { className: 'jd-muted', 'data-memo-reason': '1' }, '理由：' + item.reason),
+            item.risk && h('p', { className: 'jd-muted' }, '风险：' + item.risk),
+            item.suggestion && h('p', { className: 'jd-muted' }, '建议：' + item.suggestion),
+            h('p', { className: 'jd-muted' }, '人工决定：' + (item.decision === 'accepted' ? '接受' : item.decision === 'rejected' ? '否决' : '待决') + (item.verification ? ' · 来源核验：' + item.verification : '')))))),
+        h('details', null, h('summary', null, '意见书全文（Markdown）'),
+          h('pre', { style: { whiteSpace: 'pre-wrap', fontSize: 12 } }, memo.memo ?? ''))))
+  }
+
+  // (4) VerifyReportView——六闸逐项显示真实范围/缺件/失败；按源定位回当前文书
+  //（报告头显示产物与源 docID@revision 对应）。
+  function renderVerifyReportView({ busy, hasCurrent, report, onRun } = {}) {
+    const statusLabel = { pass: '通过', fail: '未通过', blocked: '阻断', 'not-applicable': '不适用' }
+    return h('section', { className: 'jd-stage', 'aria-label': '交付前核查', 'data-verify-panel': '1' },
+      h('div', { className: 'jd-stage-head' }, h('h2', null, '交付前核查（六闸）'),
+        h('p', { className: 'jd-muted' }, '引用绑定/数字绑定/渲染就绪/红线定位/保密外发/占位符清查；报告逐项列已核范围与缺件；匹配成功不自动宣称法律有效。')),
+      !hasCurrent && h('p', { className: 'jd-muted' }, '先打开文书再跑核查。'),
+      hasCurrent && h('div', null,
+        h('div', { className: 'jd-actions' },
+          h('button', { type: 'button', disabled: busy, 'data-verify-run': '1', onClick: onRun }, busy ? '核查中…' : '运行六闸核查')),
+        report && h('div', { 'data-verify-report': '1' },
+          h('p', { className: report.status === 'PASS' ? 'jd-muted' : 'jd-error', role: 'status', 'data-verify-status': report.status },
+            '总状态 ' + report.status + ' · 产物 ' + (report.deliverable?.documentId ?? '') + ' @ r' + (report.deliverable?.revision ?? '')
+            + ' · 源 ' + (report.source?.documentId ?? '') + ' @ r' + (report.source?.revision ?? '')),
+          Object.values(report.gates ?? {}).map(gate => h('div', { key: gate.id, className: 'jd-change', 'data-verify-gate': gate.id },
+            h('div', { className: 'jd-change-meta' },
+              h('strong', null, gate.id),
+              h('span', { className: gate.status === 'pass' ? 'jd-decision-accepted' : gate.status === 'fail' || gate.status === 'blocked' ? 'jd-decision-rejected' : 'jd-decision-pending' },
+                statusLabel[gate.status] ?? gate.status)),
+            h('p', { className: 'jd-muted' }, gate.summary),
+            (gate.findings ?? []).map((row, index) => h('p', { key: index, className: 'jd-error' }, '- ' + (row.detail ?? row.description))))))))
+  }
+
+  // (5) InsightPanel——显示 15k/2–5 范围与高中低风险；high/medium 提供「确认为待办」
+  // 按钮（调 butler 现任务创建，带 doc-insight origin）；low 不出按钮；重复打开不重复
+  // 堆登记（同轮同风险关联更新；已确认行不再出按钮）。
+  function renderInsightPanel({ busy, hasCurrent, insights, onGenerate, onConfirmTask } = {}) {
+    const items = insights?.items ?? []
+    const levelLabel = { high: '高', medium: '中', low: '低' }
+    return h('section', { className: 'jd-stage', 'aria-label': '文档快览', 'data-insight-panel': '1' },
+      h('div', { className: 'jd-stage-head' }, h('h2', null, '文档快览（注意项）'),
+        h('p', { className: 'jd-muted' }, '全文上限 15000 字符、注意项 2–5 条，超限显式标截取范围；快览不是全文审查（全文审查走合同审查流水线）。')),
+      !hasCurrent && h('p', { className: 'jd-muted' }, '先打开文书再生成快览。'),
+      hasCurrent && h('div', null,
+        h('div', { className: 'jd-actions' },
+          h('button', { type: 'button', disabled: busy, 'data-insight-generate': '1', onClick: onGenerate }, busy ? '快览生成中…' : '生成本版快览')),
+        insights?.quickSight?.truncated && h('p', { className: 'jd-error', role: 'status', 'data-quick-sight-range': '1' },
+          'quick-sight 截取范围：' + insights.quickSight.range + '（共 ' + insights.quickSight.totalChars + ' 字符），范围之外未读'),
+        insights?.note && h('p', { className: 'jd-notice', role: 'status', 'data-insight-note': '1' }, insights.note),
+        items.map(row => h('div', { key: row.id, className: 'jd-change', 'data-insight-level': row.level, 'data-insight-id': row.id },
+          h('div', { className: 'jd-change-meta' },
+            h('span', null, (levelLabel[row.level] ?? row.level) + ' · ' + row.category + (row.location ? ' · ' + row.location : '')),
+            row.analyzed !== 'yes' && h('span', { className: 'jd-error' }, '未分析'),
+            row.confirmed
+              ? h('span', { className: 'jd-muted', 'data-insight-confirmed': '1' }, '已确认为待办' + (row.linkedTaskId ? '（task ' + row.linkedTaskId + '）' : ''))
+              : (row.level === 'high' || row.level === 'medium') && row.analyzed === 'yes'
+                ? h('button', { type: 'button', disabled: busy, 'data-insight-confirm': '1', onClick: () => onConfirmTask(row) }, '确认为待办')
+                : null),
+          h('p', null, row.summary)))))
+  }
+
   const css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}.jd-snapshot-row{display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:2px 0}.jd-decision-accepted{color:#277244}.jd-decision-rejected{color:#a13f3f}.jd-decision-pending{color:var(--ds-text-muted)}.jd-cr-row{display:flex;align-items:center;gap:8px;font-size:13px;flex-wrap:wrap;margin:4px 0}.jd-cr-row input,.jd-cr-row select{font:inherit;font-size:13px;padding:5px 8px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:4px;max-width:220px}.jd-neg-chip{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;border:1px solid var(--ds-border)}.jd-neg-proposed{background:#FFF7E0;border-color:#E0C97F}.jd-neg-agreed{background:#E6F4EA;border-color:#7FA98B}.jd-neg-rejected{background:#FDECEA;border-color:#D99A94}.jd-neg-parked{background:#EEF0F3;border-color:#AAB2BD}.jd-neg-suggested{outline:2px dashed #E0C97F;outline-offset:1px}.jd-neg-confirmed{outline:2px solid #7FA98B;outline-offset:1px}`
-  export default { name: 'juscite-docs-client', inject: ['slots'], classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, DraftJobsPanel, AiSessionResumePanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, renderDeliveriesPanel, deliveryPane, renderSummaryPanel, renderWorkReportPanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderLitigationPanel, renderSpecializedPanel, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, apply(ctx) {
+  export default { name: 'juscite-docs-client', inject: ['slots'], classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, DraftJobsPanel, AiSessionResumePanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, renderDeliveriesPanel, deliveryPane, renderSummaryPanel, renderWorkReportPanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderLitigationPanel, renderSpecializedPanel, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiButler, renderStanceConfirmPanel, renderDeliverySetPanel, renderMemoView, renderVerifyReportView, renderInsightPanel, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, apply(ctx) {
     ctx.effect(() => { const style = document.createElement('style'); style.textContent = css; document.head.append(style); return () => style.remove() }, undefined, 'application')
     ctx.slots.register({ name: 'sidebar.pages', key: 'docs-writing', id: 'docs-writing', scope: 'application', keepAlive: true, category: 'documents', label: '文书起草', order: 20 }, props => h(DocsPage, props))
   } }

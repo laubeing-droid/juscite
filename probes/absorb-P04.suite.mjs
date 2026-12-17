@@ -442,7 +442,6 @@ section('P04-W02', 'mike 代表方专项审查 profile 族：十份注入快照�
   const { default: assert } = await import('node:assert/strict');
   const { readFileSync, writeFileSync, mkdirSync } = await import('node:fs');
   const { join } = await import('node:path');
-  const { inflateRawSync } = await import('node:zlib');
 
   // —— 隔离资料根：合成 skills 根（十份合成 SKILL.md，各自唯一锚行）+ 空根（降级场景）——
   const PROFILE_KEYS = ['nda-review','bpo-agreement-review','commercial-lease-review','credit-agreement-review','employment-agreement-review','guarantee-agreement-review','shareholder-agreement-review','issues-list-draft','contract-risk-review','contract-clause-checklist'];
@@ -587,58 +586,39 @@ section('P04-W02', 'mike 代表方专项审查 profile 族：十份注入快照�
     assert.equal(indStep.status, 'failed');
     assert.match(indStep.error, /无匹配或有多处匹配/);
 
-    // —— issues-docx 投影：版本冲突 409；正确投影（表头/四档降序/Overall/删除表述）；last_export 不动 ——
+    // —— issues-docx 与导出：[主审改口 2026-12-17 契约同步] P03-W52（849b105f）收紧 docs
+    // /review/revisions：修订请求须带可落痕条款定位（整数 start/end 且单段内），无一可落痕
+    // → 400「所选修订无一可落痕（缺条款/跨段/定位缺失）：首版不导出且明示」。cases
+    // /nonlit/reviews/issues-docx 以 edits:[]（纯新建清单文档）构造请求，属「不可落痕→400
+    // 明示」语义，故改断言 400+invalid_request+该 message（原投影 DOCX 表内容断言随 400
+    // 明示移除；清单文档调用方迁移到新建文档正路属产品处置项，见施工记录回传）。
+    // 可落痕导出正路由 select+export 覆盖（意见定位由审查管线按原文精确匹配产生）。
     const beforeDocx = await rig.request('/nonlit/reviews/item?id=' + encodeURIComponent(mainId), undefined, 'cases');
     const lastExportBefore = JSON.stringify(beforeDocx.body.review.last_export);
     const conflictDocx = await rig.request('/nonlit/reviews/issues-docx', { id: mainId, expectedRevision: 1, author: '探针署名' }, 'cases');
     assert.equal(conflictDocx.status, 409);
     assert.match(conflictDocx.body.message, /版本冲突|刷新核对/);
-    const docx = await rig.request('/nonlit/reviews/issues-docx', { id: mainId, expectedRevision: beforeDocx.body.review.revision, author: '探针署名' }, 'cases');
-    assert.equal(docx.status, 200, JSON.stringify(docx.body));
-    assert.ok(typeof docx.body.issues_docx.base64 === 'string' && docx.body.issues_docx.base64.length > 0);
-    assert.ok(typeof docx.body.issues_docx.path === 'string' && docx.body.issues_docx.path.endsWith('.docx'));
-    // 解码 DOCX 提取 document.xml 段落文本（buildZip 为 deflateRaw）
-    const documentXmlOf = base64 => {
-      const bytes = Buffer.from(base64, 'base64');
-      let eocd = -1;
-      for (let i = bytes.length - 22; i >= 0; i--) if (bytes.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
-      const count = bytes.readUInt16LE(eocd + 10);
-      let central = bytes.readUInt32LE(eocd + 16);
-      for (let n = 0; n < count; n++) {
-        const nameLen = bytes.readUInt16LE(central + 28), extraLen = bytes.readUInt16LE(central + 30), commentLen = bytes.readUInt16LE(central + 32);
-        const name = bytes.toString('utf8', central + 46, central + 46 + nameLen);
-        if (name === 'word/document.xml') {
-          const localOffset = bytes.readUInt32LE(central + 42);
-          const dataStart = localOffset + 30 + bytes.readUInt16LE(localOffset + 26) + bytes.readUInt16LE(localOffset + 28);
-          return inflateRawSync(bytes.subarray(dataStart, dataStart + bytes.readUInt32LE(central + 20))).toString('utf8');
-        }
-        central += 46 + nameLen + extraLen + commentLen;
-      }
-      return '';
-    };
-    const linesOf = xml => xml.split('</w:p>').map(part => { const m = /<w:t[^>]*>([\s\S]*?)<\/w:t>/.exec(part); return m ? m[1] : ''; }).filter(t => t.trim());
-    const documentXml = documentXmlOf(docx.body.issues_docx.base64);
-    assert.ok(documentXml.includes('wordprocessingml'), '未解出 document.xml');
-    const lines = linesOf(documentXml);
-    assert.equal(lines[0], '| Issue | Current Position | Proposed Change |');
-    assert.equal(lines[1], '| --- | --- | --- |');
-    const severityOfLine = line => (/\（(critical|high|medium|low)\）/.exec(line) || [])[1];
-    assert.equal(severityOfLine(lines[2]), 'critical');
-    assert.ok(lines[2].includes('第二条 接收方未经许可不得披露保密信息。'));
-    assert.deepEqual(lines.slice(2, 6).map(severityOfLine), ['critical', 'high', 'medium', 'low']);
-    assert.ok(lines[5].includes('删除该表述'));
-    assert.equal(lines[6], '| Overall Negotiation Position | 阻断（须签署前解决） | |');
-    assert.equal(lines.length, 7);
-    assert.equal(JSON.stringify(docx.body.review.last_export), lastExportBefore);
-    // 导出回执不丢 critical：select+export 后 detail issues 仍带 critical
-    const selected = await rig.request('/nonlit/reviews/select', { id: mainId, expectedRevision: docx.body.review.revision, ids: [criticalIssue.id] }, 'cases');
+    const refusedDocx = await rig.request('/nonlit/reviews/issues-docx', { id: mainId, expectedRevision: beforeDocx.body.review.revision, author: '探针署名' }, 'cases');
+    assert.equal(refusedDocx.status, 400, JSON.stringify(refusedDocx.body));
+    assert.equal(refusedDocx.body.code, 'invalid_request');
+    assert.match(refusedDocx.body.message, /所选修订无一可落痕/);
+    assert.match(refusedDocx.body.message, /首版不导出且明示/);
+    // 409 与 400 明示都不写导出记录：last_export 不动、revision 不推进
+    const afterRefused = await rig.request('/nonlit/reviews/item?id=' + encodeURIComponent(mainId), undefined, 'cases');
+    assert.equal(JSON.stringify(afterRefused.body.review.last_export), lastExportBefore);
+    assert.equal(afterRefused.body.review.revision, beforeDocx.body.review.revision);
+    // 导出正路：选定可落痕 critical 意见导出 200，applied_ids 只含落痕项；回执不丢 critical
+    const selected = await rig.request('/nonlit/reviews/select', { id: mainId, expectedRevision: afterRefused.body.review.revision, ids: [criticalIssue.id] }, 'cases');
     assert.equal(selected.status, 200);
     const exported = await rig.request('/nonlit/reviews/export', { id: mainId, expectedRevision: selected.body.review.revision, author: '探针署名' }, 'cases');
-    assert.equal(exported.status, 200);
+    assert.equal(exported.status, 200, JSON.stringify(exported.body).slice(0, 200));
     assert.ok(exported.body.export.applied_ids.includes(criticalIssue.id));
     assert.ok(exported.body.issues.some(item => item.id === criticalIssue.id && item.severity === 'critical'));
 
-    // —— 待重新定位项不进清单：构造 needs_reanchor 后投影只剩有效意见行（先创建、改库漂移、再启动）——
+    // —— 待重新定位项不进产物：[主审改口 2026-12-17 契约同步] 原经 issues-docx 投影断言
+    // needs_reanchor 不进清单；投影面已按新契约 400 明示（上方改口注），漂移排除语义改由
+    // select/export 面覆盖：漂移意见不可选（400 具名）、可落痕意见导出 200 且 applied_ids
+    // 不含漂移项（管线 quote 精确匹配与段落锚定校验不变）。
     scripts['RA重锚审查'] = { segment: [issue('甲条内容一', '', '甲条建议删除该句', 'low'), issue('锚句在这里', '锚句在这里（改）', '锚句建议', 'high')], independent: [], cross: [] };
     const raCreated = await rig.request('/nonlit/reviews/create', { project_id: project.id, title: 'RA重锚审查', stance: '合成立场', text: raText }, 'cases');
     assert.equal(raCreated.status, 200, JSON.stringify(raCreated.body));
@@ -652,13 +632,20 @@ section('P04-W02', 'mike 代表方专项审查 profile 族：十份注入快照�
     const raDone = await waitReview(raId, value => value.review.status === 'completed');
     const raReanchor = raDone.issues.find(item => item.reanchor === 'needs_reanchor');
     assert.ok(raReanchor);
+    const raValid = raDone.issues.find(item => item.reanchor !== 'needs_reanchor');
+    assert.ok(raValid && raValid.quote === '甲条内容一', '漂移后可落痕意见仍在：' + JSON.stringify(raDone.issues));
     const raDocx = await rig.request('/nonlit/reviews/issues-docx', { id: raId, expectedRevision: raDone.review.revision, author: '探针署名' }, 'cases');
-    assert.equal(raDocx.status, 200);
-    const raLines = linesOf(documentXmlOf(raDocx.body.issues_docx.base64));
-    assert.equal(raLines.length, 4);
-    assert.ok(raLines[2].includes('甲条内容一') && raLines[2].includes('删除该表述'));
-    assert.equal(raLines[3], '| Overall Negotiation Position | 低（仅供参考） | |');
-    assert.ok(!raLines.some(line => line.includes('锚句在这里')), '待重新定位意见不应进入清单投影');
+    assert.equal(raDocx.status, 400, JSON.stringify(raDocx.body));
+    assert.equal(raDocx.body.code, 'invalid_request');
+    assert.match(raDocx.body.message, /所选修订无一可落痕/);
+    const raBadSelect = await rig.request('/nonlit/reviews/select', { id: raId, expectedRevision: raDone.review.revision, ids: [raReanchor.id] }, 'cases');
+    assert.equal(raBadSelect.status, 400);
+    assert.match(raBadSelect.body.message, /待重新定位/);
+    const raSelect = await rig.request('/nonlit/reviews/select', { id: raId, expectedRevision: raDone.review.revision, ids: [raValid.id] }, 'cases');
+    assert.equal(raSelect.status, 200, JSON.stringify(raSelect.body));
+    const raExport = await rig.request('/nonlit/reviews/export', { id: raId, expectedRevision: raSelect.body.review.revision, author: '探针署名' }, 'cases');
+    assert.equal(raExport.status, 200, JSON.stringify(raExport.body).slice(0, 200));
+    assert.deepEqual(raExport.body.export.applied_ids, [raValid.id], '待重新定位项不进导出（applied_ids 只含落痕项）');
 
     // —— 必补·取消：运行中取消后 profile_json 与已存意见保留 ——
     scripts['C取消审查'] = { segment: [issue('保密条款一', '保密条款一（改）。', '保留意见', 'low')], independent: 'hang', cross: [] };
@@ -1078,21 +1065,22 @@ section('P04-W07', '用工与合规事项方法族：五类评估结构化闸（
     assert.equal(csv2.body.path, csv.body.path); // 重复生成覆盖同一文件，不重复登记
     assert.equal(csv2.body.assessment.coverage.indexCsv.path, csv.body.path);
 
-    // —— 组7 制度修订稿 DOCX（走 docs review/revisions）：产物落盘+evidence 回填；重复生成幂等 ——
-    const artifact1 = await call('/assessments/artifact', { assessmentId: saved.regulation_implementation.id, text: '第一章 总则\n第一条 本制度适用于全体合成员工。\n', author: '合成律师' });
-    assert.equal(artifact1.status, 200, JSON.stringify(artifact1.body));
-    assert.equal(artifact1.body.reused, false);
-    assert.ok(existsSync(artifact1.body.artifact.path), 'DOCX 落盘: ' + artifact1.body.artifact.path);
-    assert.equal(artifact1.body.artifact.kind, 'docx');
-    const announcedStep = artifact1.body.assessment.result.steps.find(s => s.step === 'announced_draft');
-    assert.ok(announcedStep.evidence && announcedStep.evidence.filename); // 拟公告步 evidence 回填
-    const artifact2 = await call('/assessments/artifact', { assessmentId: saved.regulation_implementation.id, text: '第一章 总则\n', author: '合成律师' });
-    assert.equal(artifact2.body.reused, true); // 重复生成不重复登记
-    assert.equal(artifact2.body.artifact.path, artifact1.body.artifact.path);
+    // —— 组7 制度修订稿 DOCX：[主审改口 2026-12-17 契约同步] P03-W52（849b105f）收紧 docs
+    // /review/revisions：修订请求无一可落痕 → 400「所选修订无一可落痕（缺条款/跨段/定位缺失）：
+    // 首版不导出且明示」。cases /assessments/artifact 以 edits:[]（纯新建制度修订稿）构造请求，
+    // 属「不可落痕→400 明示」语义，故改断言 400+invalid_request+该 message（原「DOCX 落盘+
+    // 拟公告步 evidence 回填+重复生成幂等」断言随 400 明示移除；制度修订稿调用方迁移到
+    // 新建文档正路属产品处置项，见施工记录回传）。400 不写评估行，reg2 沿 CSV 后最新 revision。
+    const artifactRefused = await call('/assessments/artifact', { assessmentId: saved.regulation_implementation.id, text: '第一章 总则\n第一条 本制度适用于全体合成员工。\n', author: '合成律师' });
+    assert.equal(artifactRefused.status, 400, JSON.stringify(artifactRefused.body));
+    assert.equal(artifactRefused.body.code, 'invalid_request');
+    assert.match(artifactRefused.body.message, /所选修订无一可落痕/);
+    assert.match(artifactRefused.body.message, /首版不导出且明示/);
+    const artifactRefusedAgain = await call('/assessments/artifact', { assessmentId: saved.regulation_implementation.id, text: '第一章 总则\n', author: '合成律师' });
+    assert.equal(artifactRefusedAgain.status, 400); // 重复请求同样明示拒绝（无登记可复用）
 
     // 发布证据补齐后 implemented（放 CSV/artifact 之后，不抢前面按 pending 态做的断言）
-    const regRevision = artifact2.body.assessment.revision;
-    const reg2 = await call('/assessments/regulation', { assessmentId: saved.regulation_implementation.id, expectedRevision: regRevision,
+    const reg2 = await call('/assessments/regulation', { assessmentId: saved.regulation_implementation.id, expectedRevision: csv2.body.assessment.revision,
       steps: [{ step: 'drafted', date: '2026-12-01' }, { step: 'announced_draft', date: '2026-12-10' }, { step: 'published', date: '2026-12-11', evidence: { documentId: 'doc-published-proof', revision: 1, kind: '公告证据' } }],
       objections: [{ originalText: '职工反对意见一：考核扣款条款不合理', handling: '已记录，提交职代会讨论' }] });
     assert.equal(reg2.body.status, 'implemented'); // 带发布证据才 implemented
@@ -1759,12 +1747,38 @@ section('P04-W52', '对手方变更 AI 分诊（accept/review/reject）与审查
     assert.equal(fRows.filter(row => row.status === 'final').length, 0, '取消后无部分 final 结果冒全量');
 
     // —— 预期三：审查人名快照——老任务不随新偏好漂移；displayAuthor=快照或输入 author；DOCX author 语义不变 ——
+    // [主审改口 2026-12-17 契约同步] P03-W52（849b105f）收紧 docs /review/revisions：导出修订
+    // 请求须带可落痕条款定位（整数 start/end 且单段内），无一可落痕 → 400「所选修订无一可落痕
+    // （缺条款/跨段/定位缺失）：首版不导出且明示」。原预期三在从未运行、无意见的审查上直接导出
+    // （旧契约空 edits 出新文档 200）——按新契约先给审查补一条可落痕意见（条款=原文句，
+    // start/end 单段内）并选定，再走 200 导出正路；displayAuthor/last_export 断言原样保留。
+    const placeSelectableIssue = async (id, quote, replacement) => {
+      const item = await rig.request('/nonlit/reviews/item?id=' + encodeURIComponent(id), undefined, 'cases');
+      assert.equal(item.status, 200, JSON.stringify(item.body));
+      const text = item.body.review.original_text;
+      const start = text.indexOf(quote);
+      assert.ok(start >= 0 && !/[\r\n]/.test(text.slice(start, start + quote.length)), '定位句须单段落在原文内：' + quote);
+      const { DatabaseSync } = await import('node:sqlite');
+      const db = new DatabaseSync(join(rig.root, 'registry.db'));
+      try {
+        // 创建时即预生成 segment/independent/cross 步行——把可落痕意见写进既有 segment:0 步
+        const written = db.prepare("UPDATE nonlit_review_steps SET status='completed', result_json=?, updated_at=? WHERE id=? AND review_id=?")
+          .run(JSON.stringify([{ id: id + ':segment:0:issue:0', start, end: start + quote.length, quote, replacement,
+            reason: '合成意见：条款定位可落痕', severity: 'high', sources: ['合成来源'], links: [],
+            source: { stepId: id + ':segment:0', phase: 'segment', part: 0, threadId: 'syn-thread', turnId: 'syn-turn' } }]),
+            Date.now(), id + ':segment:0', id);
+        assert.equal(written.changes, 1, 'segment:0 步行应存在（创建时预生成）');
+      } finally { db.close(); }
+      const selected = await casesApi('/nonlit/reviews/select', { id, expectedRevision: item.body.review.revision, ids: [id + ':segment:0:issue:0'] });
+      assert.equal(selected.status, 200, '选定可落痕意见：' + JSON.stringify(selected.body).slice(0, 200));
+    };
     const setReviewerV2 = await postPrefs({ contractReviewerName: REVIEWER_V2 });
     assert.equal(setReviewerV2.status, 200);
     assert.equal(setReviewerV2.body.nickname, NICK_SENTINEL, '改审查人名不动昵称');
     const second = await casesApi('/nonlit/reviews/create', { project_id: project.id, title: 'R2换任后审查', stance: '服务接受方', text: '第一条　内容一。\n' });
     assert.equal(second.status, 200);
     assert.equal(second.body.review.reviewerName, REVIEWER_V2, '第二个任务用新偏好快照');
+    await placeSelectableIssue(reviewId, '验收合格后三十日内支付。', '验收合格后十五日内支付。');
     const firstAgain = await rig.request('/nonlit/reviews/item?id=' + encodeURIComponent(reviewId), undefined, 'cases');
     assert.equal(firstAgain.body.review.reviewerName, REVIEWER_V1, '老任务不随新偏好漂移');
     // 版本冲突沿用主链：expectedRevision 不符 409
@@ -1772,6 +1786,7 @@ section('P04-W52', '对手方变更 AI 分诊（accept/review/reject）与审查
     assert.equal(conflict.status, 409, 'expectedRevision 不符 409（审查主链沿用）：' + conflict.status);
     const exportFirst = await casesApi('/nonlit/reviews/export', { id: reviewId, expectedRevision: firstAgain.body.review.revision, author: '探针署名A' });
     assert.equal(exportFirst.status, 200, '导出：' + JSON.stringify(exportFirst.body).slice(0, 200));
+    assert.deepEqual(exportFirst.body.export.applied_ids, [reviewId + ':segment:0:issue:0'], '导出走落痕正路（applied_ids=可落痕意见）');
     assert.equal(exportFirst.body.displayAuthor, REVIEWER_V1, 'displayAuthor=快照（展示标签优先）');
     assert.equal(exportFirst.body.review.last_export.author, '探针署名A', 'DOCX 修订 author 字段语义不变仍用 input.author（不作签章/审计身份）');
     // 清空偏好后新任务快照为空 → displayAuthor 回退输入 author
@@ -1782,8 +1797,11 @@ section('P04-W52', '对手方变更 AI 分诊（accept/review/reject）与审查
     const third = await casesApi('/nonlit/reviews/create', { project_id: project.id, title: 'R3偏好清空后审查', stance: '服务接受方', text: '第一条　内容一。\n' });
     assert.equal(third.status, 200);
     assert.equal(third.body.review.reviewerName, '', '偏好清空后新任务快照为空');
-    const exportThird = await casesApi('/nonlit/reviews/export', { id: third.body.review.id, expectedRevision: third.body.review.revision, author: '探针署名C' });
-    assert.equal(exportThird.status, 200);
+    await placeSelectableIssue(third.body.review.id, '内容一。', '内容一（修订）。');
+    const thirdAgain = await rig.request('/nonlit/reviews/item?id=' + encodeURIComponent(third.body.review.id), undefined, 'cases');
+    assert.equal(thirdAgain.status, 200);
+    const exportThird = await casesApi('/nonlit/reviews/export', { id: third.body.review.id, expectedRevision: thirdAgain.body.review.revision, author: '探针署名C' });
+    assert.equal(exportThird.status, 200, '导出：' + JSON.stringify(exportThird.body).slice(0, 200));
     assert.equal(exportThird.body.displayAuthor, '探针署名C', 'displayAuthor 缺省回输入 author');
 
     // —— 预期五（构建面）：三客户端产物含本包标记；docs 徽标只展示跳转无自动处置 ——
@@ -3308,4 +3326,245 @@ section('P04-W05','案件分析：准备、并发、结构重试、取消、重�
     }finally{store?.close();globalThis.fetch=saved;Socket.prototype.connect=connect;await rm(root,{recursive:true,force:true})}
   }
 
+})
+
+section('P04-W10', '合同智审立场确认与审查结果交付（红线归约/memo/verify 六闸/注意项）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  // 纯函数直 import（离线零模型；A0083 库存/聚类/对账、A0146 memo、A0105 六闸、A0089 parseRisks）
+  const rd = await import('../plugins/dsh-engine/docs/review-delivery.js');
+  const vf = await import('../plugins/dsh-engine/docs/verify.js');
+  const ins = await import('../plugins/dsh-engine/docs/insights.js');
+
+  // ── 断言 1：库存对账（84 项合成：文字/外观/批注，计数与 native 原稿逐项对上）──
+  const nativeItems = [];
+  const textSeeds = [
+    { text: '卖方应承担买方全部损失赔偿责任', clause: '第2条 违约责任' },
+    { text: '付款期限由三十日改为十日内', clause: '第3条 付款' },
+    { text: '「货物」系指本合同项下全部设备及其附件', clause: '第1条 定义' },
+    { text: '保密义务由仅买方承担改为双方互相承担', clause: '第5条 保密' },
+    { text: '争议提交合同签订地人民法院管辖', clause: '第8条 争议解决' },
+    { text: '质保期由一年延长为两年', clause: '第4条 质保' },
+  ];
+  for (let i = 0; i < 84; i++) {
+    if (i < 6) nativeItems.push({ id: 'w' + (i + 1), kind: 'ins', author: '对方律师', date: '2026-12-01', text: textSeeds[i].text, paragraphIndex: i + 1, nearestClause: textSeeds[i].clause });
+    else if (i === 6) nativeItems.push({ id: 'w7', kind: 'comment', author: '对方律师', date: '2026-12-02', text: '请核此句', paragraphIndex: 7 });
+    else if (i % 4 === 1) nativeItems.push({ id: 'w' + (i + 1), kind: 'rPr', author: '对方律师', date: '2026-12-02', text: '', paragraphIndex: i + 1, nearestClause: '第9条 格式' });
+    else if (i % 4 === 2) nativeItems.push({ id: 'w' + (i + 1), kind: 'pPr', author: '对方律师', date: '2026-12-02', text: '', paragraphIndex: i + 1 });
+    else nativeItems.push({ id: 'w' + (i + 1), kind: 'del', author: '对方律师', date: '2026-12-03', text: '常规表述调整' + i, paragraphIndex: i + 1, nearestClause: '第10条 其他' });
+  }
+  const changeRows = nativeItems.filter(row => row.kind !== 'comment').map((row, index) => ({ seq: index + 1, author: row.author, status: 'saved', changeIds: [row.id], reason: '改动' }));
+  const built = rd.buildNativeInventory(changeRows, nativeItems);
+  assert.equal(built.inventory.length + built.comments.length, 84); // 84 项=83 修订+1 批注
+  assert.equal(built.textCount + built.cosmeticCount, built.inventory.length);
+  assert.equal(built.commentCount, 1); // 批注独立，不入库存
+  assert.equal(built.unattached.length, 0);
+  // 每条 native id 在库存恰一行（native id 保真）
+  assert.deepEqual(new Set(built.inventory.map(row => row.id)).size, built.inventory.length);
+
+  // ── 断言 2：机械对账（总库存=消费+未归；故意漏一条 unaccounted≠0 且不标全量）──
+  const clusters = rd.clusterPositions(built.inventory);
+  const recon = rd.reconcileCounts(built.inventory, clusters);
+  assert.equal(recon.total, 83); // 守恒口径=83 条 tracked（批注另报：tail.commentsNotReproduced）
+  assert.equal(recon.unaccounted.length, 0);
+  assert.equal(recon.consumed + recon.cosmetic + recon.mechanical + recon.unaccounted.length, recon.total);
+  const table = rd.onePageTable(clusters, recon, { inventory: built.inventory, comments: built.comments });
+  assert.equal(table.complete, true);
+  assert.equal(table.tail.commentsNotReproduced, 1); // 批注未复现数独立成行
+  assert.ok(table.rows.every(row => row.response === '')); // response 列恒空
+  // 故意从聚类漏一条（模拟归约漏项）：unaccounted 必须浮出且 complete=false 不发全量页
+  const leaked = clusters.positions[0].items[0];
+  const clustersLeak = { ...clusters, positions: clusters.positions.map((p, index) => index === 0 ? { ...p, items: p.items.slice(1) } : p) };
+  const reconLeak = rd.reconcileCounts(built.inventory, clustersLeak);
+  assert.equal(reconLeak.unaccounted.length, 1);
+  assert.equal(reconLeak.unaccounted[0], leaked);
+  assert.equal(rd.onePageTable(clustersLeak, reconLeak).complete, false);
+
+  // ── 断言 3：聚类唯一性（同一改动不得双归；同进退集合同 position；无关限额各一项）──
+  const allAssigned = [...clusters.positions.flatMap(p => p.items), ...clusters.buckets.cosmetic.map(r => r.id), ...clusters.buckets.mechanical.map(r => r.id)];
+  assert.equal(new Set(allAssigned).size, allAssigned.length); // 无双归
+  assert.equal(allAssigned.length, 83); // 每条 tracked 恰归一处（批注独立）
+  const defAndUse = [
+    { id: 'd1', bucket: 'text', rawType: 'ins', text: '「货物」系指全部设备', nearestClause: '第1条 定义', positionKey: 'definition:货物' },
+    { id: 'd2', bucket: 'text', rawType: 'ins', text: '货物应当在验收后交付', nearestClause: '第6条 验收', positionKey: 'definition:货物' },
+  ];
+  const caps = [
+    { id: 'c1', bucket: 'text', rawType: 'ins', text: '赔偿上限为人民币一百万元', nearestClause: '第2条 违约责任' },
+    { id: 'c2', bucket: 'text', rawType: 'ins', text: '保密违约上限为人民币五十万元', nearestClause: '第5条 保密' },
+  ];
+  const clusterMixed = rd.clusterPositions([...defAndUse, ...caps]);
+  const defPosition = clusterMixed.positions.find(p => p.items.includes('d1'));
+  assert.ok(defPosition && defPosition.items.includes('d2')); // 定义+conforming 同进退同 position
+  assert.equal(clusterMixed.positions.filter(p => p.items.includes('c1')).length, 1);
+  assert.ok(!clusterMixed.positions.find(p => p.items.includes('c1') && p.items.includes('c2'))); // 无关两限额各一项
+  assert.ok(rd.onePageTable(clusterMixed).rows.every(row => row.response === ''));
+
+  // ── 断言 4：memo 分组与截断（1 substantive/1 housekeeping/1flag 分组、实际锚正确、
+  // 正文长理由不被 160 截断）──
+  const longReason = '该条将卖方赔偿责任从「直接损失」扩大为「全部损失」，未设置上限与排除项，与主合同第2条限额冲突，且未约定间接损失计算方法；若接受将使卖方承担不可预估的敞口，建议恢复直接损失限定并设置单次与累计上限。'.padEnd(300, '补');
+  const memoFindings = [
+    { clauseName: '违约条款', severity: 'high', reason: longReason, quote: '卖方应承担买方全部损失赔偿责任', anchor: 'jc_bm_2', decision: 'open' },
+    { clauseName: '格式条款', nature: 'housekeeping', reason: '标点与编号规范调整', quote: '常规表述调整', decision: 'accepted' },
+  ];
+  const memoFlags = [{ clauseName: '附件援引', observation: '附件清单与本条不一致，发出前请确认' }];
+  const groups = rd.buildGroups(memoFindings, memoFlags);
+  assert.deepEqual(groups.map(g => g.key), ['substantive', 'housekeeping', 'flags']);
+  assert.equal(groups[0].items[0].locate.anchor, 'jc_bm_2'); // 实际锚正确
+  assert.equal(new Set(groups.flatMap(g => g.items.map(i => i.footnote))).size, 3); // footnote 全 memo 唯一，flags 续后
+  const markdown = rd.memoToMarkdown(groups, { sourceDocumentId: 'docA', sourceRevision: 3, unreviewedScope: '范围外段落未审' });
+  assert.ok(markdown.includes(longReason)); // 完整理由逐字保留（不 160 截断）
+  assert.ok(markdown.includes('来源文书：docA @ r3') && markdown.includes('未审范围：范围外段落未审'));
+
+  // ── 断言 5：无锚 flag 序号不可点（locate 无 anchor → undefined）──
+  const groupsNoAnchor = rd.buildGroups([], [{ clauseName: '纯注意', observation: '没有条款锚的 flag' }]);
+  assert.equal(groupsNoAnchor[0].items[0].locate, undefined);
+
+  // ── 断言 6：六闸 blocked（空输入/无成品/空 gates/坏 ledger 一律 BLOCKED 不产出 PASS）──
+  const blocked1 = await vf.runVerificationGates({}, {});
+  assert.equal(blocked1.status, 'BLOCKED');
+  const blocked2 = await vf.runVerificationGates({ deliverable: { documentId: 'd1' }, sourceDocument: { documentId: 's1', revision: 1 } }, {});
+  assert.equal(blocked2.status, 'BLOCKED'); // 成品缺 revision
+  const blocked3 = await vf.runVerificationGates({ deliverable: { documentId: 'd1', revision: 1 }, sourceDocument: { documentId: 's1', revision: 1 }, gates: [] }, {});
+  assert.equal(blocked3.status, 'BLOCKED'); // 空 gates
+  const blocked4 = await vf.runVerificationGates({ deliverable: { documentId: 'd1', revision: 1 }, sourceDocument: { documentId: 's1', revision: 1 }, citations: 'bad-ledger' }, {});
+  assert.equal(blocked4.status, 'BLOCKED'); // 坏 ledger
+  assert.ok(blocked4.problems.some(row => row.includes('ledger 损坏')));
+
+  // ── 断言 7：六闸 NA（真实无引用纯文本 → citation-anchors NA 且汇总表明检查范围）──
+  const na = await vf.runVerificationGates({
+    deliverable: { documentId: 'd1', revision: 1, text: '纯文本产物，无引用无占位符。' },
+    sourceDocument: { documentId: 's1', revision: 1 }, citations: [], values: [], redlines: [], placeholders: [],
+  }, { textOf: async () => '源文本', renderCheck: async () => ({ ok: true, missing: [] }), nativeChanges: async () => [] });
+  assert.equal(na.gates['citation-anchors'].status, 'not-applicable');
+  assert.ok(na.gates['citation-anchors'].summary.includes('已核范围=0 条引用绑定'));
+
+  // ── 断言 8：数字绑定核（100 出自合同甲付款，不可被合同乙背书；别文书/缺版次必须未通过）──
+  const textOf = async ({ documentId, revision }) => {
+    if (documentId === 'docA' && revision === 1) return '合同甲：买方应于验收后付款 100 元。'
+    if (documentId === 'docB' && revision === 1) return '合同乙：卖方应于退货后退款 100 元。'
+    return null // 指定版次不存在
+  }
+  const valuePass = await vf.runVerificationGates({
+    deliverable: { documentId: 'd1', revision: 1, text: '付款金额 100 元。' },
+    sourceDocument: { documentId: 'docA', revision: 1 },
+    values: [{ value: '100元', clause: '付款条款', subject: '买方', currency: 'CNY', unit: '元', sourceDocumentId: 'docA', sourceRevision: 1, sourceQuote: '付款 100 元' }],
+    citations: [], redlines: [], placeholders: [],
+  }, { textOf });
+  assert.equal(valuePass.gates['value-grounding'].status, 'pass');
+  // 找不到来源（quote 不在该版次）→ fail；声明的版次不存在（哪怕合同乙有同数字）→ fail
+  const valueFail = await vf.runVerificationGates({
+    deliverable: { documentId: 'd1', revision: 1, text: '付款金额 100 元。' },
+    sourceDocument: { documentId: 'docA', revision: 1 },
+    values: [{ value: '100元', sourceDocumentId: 'docA', sourceRevision: 1, sourceQuote: '合同甲不存在此句' },
+             { value: '100元', sourceDocumentId: 'docC', sourceRevision: 1, sourceQuote: '付款 100 元' }],
+    citations: [], redlines: [], placeholders: [],
+  }, { textOf });
+  assert.equal(valueFail.gates['value-grounding'].status, 'fail');
+  assert.ok(valueFail.gates['value-grounding'].findings.some(row => row.description.includes('别文书存在同数字也不构成背书')));
+
+  // ── 断言 9：保密外发（真实人审标记；"not privileged" 字符串不被当特权法律事实）──
+  const privNa = await vf.runVerificationGates({
+    deliverable: { documentId: 'd1', revision: 1, text: '本文件 not privileged 特权标注仅为字样。' },
+    sourceDocument: { documentId: 's1', revision: 1 }, citations: [], values: [], redlines: [], placeholders: [],
+  }, {});
+  assert.equal(privNa.gates['privilege-export'].status, 'not-applicable'); // 无外发请求 → NA，不读字符串
+  const privBlocked = await vf.runVerificationGates({
+    deliverable: { documentId: 'd1', revision: 1, text: 'x' }, sourceDocument: { documentId: 's1', revision: 1 },
+    citations: [], values: [], redlines: [], placeholders: [],
+    privilege: { exportRequested: true },
+  }, {});
+  assert.equal(privBlocked.gates['privilege-export'].status, 'blocked'); // 缺真实人审标记不代判
+  const privPass = await vf.runVerificationGates({
+    deliverable: { documentId: 'd1', revision: 1, text: '正文含 not privileged 字样不影响判定。' },
+    sourceDocument: { documentId: 's1', revision: 1 }, citations: [], values: [], redlines: [], placeholders: [],
+    privilege: { exportRequested: true, reviewedBy: '律师甲', humanMarks: [{ id: 'e1', privileged: false }] },
+  }, {});
+  assert.equal(privPass.gates['privilege-export'].status, 'pass');
+
+  // ── 断言 10：doc-insight 去重（同轮同风险关联更新不重复登记；任务 origin 唯一；
+  // 已确认条目再派生具名拒绝）——rig 隔离真实挂载 docs+butler，fake /v1/threads 零模型 ──
+  const { createRequire } = await import('node:module');
+  const JSZip = createRequire(new URL('../shell-source/package.json', import.meta.url))('jszip');
+  // 合成 DOCX（STORE；含一条 w:ins 原生修订 w:id=9001，作者/时间显式）——归约面走真原件。
+  const makeDocx = async (paragraphs) => {
+    const zip = new JSZip();
+    const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+    const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+    zip.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/></Types>');
+    zip.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+    zip.file('word/_rels/document.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdS1" Type="' + R + '/styles" Target="styles.xml"/><Relationship Id="rIdS2" Type="' + R + '/settings" Target="settings.xml"/></Relationships>');
+    const body = paragraphs.map(text => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`).join('') + '<w:p><w:ins w:id="9001" w:author="对方律师" w:date="2026-12-01"><w:r><w:t>付款期限由三十日改为十日内</w:t></w:r></w:ins></w:p><w:sectPr/>';
+    zip.file('word/document.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="${W}" xmlns:r="${R}"><w:body>${body}</w:body></w:document>`);
+    zip.file('word/styles.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="${W}"><w:docDefaults><w:rPrDefault><w:rPr/></w:rPrDefault><w:pPrDefault><w:pPr/></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style></w:styles>`);
+    zip.file('word/settings.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:settings xmlns:w="${W}"/>`);
+    return Buffer.from(await zip.generateAsync({ type: 'nodebuffer', compression: 'STORE' }));
+  };
+  const risksJson = JSON.stringify({ risks: [
+    { level: 'high', category: '付款风险', location: '第3条 付款', summary: '付款期限过长且无逾期上限' },
+    { level: 'medium', category: '通知', location: '第5条 通知', summary: '通知期限表述含糊' },
+    { level: 'low', category: '格式', location: '第9条', summary: '编号格式不统一' },
+  ] });
+  const rig = await absorbRig({ plugins: ['butler', 'docs'], extra: async (req, res, url) => {
+    if (!url.pathname.startsWith('/v1/threads')) return false;
+    const send = value => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)); return true };
+    if (req.method === 'POST' && url.pathname === '/v1/threads') return send({ id: 'syn-thread-w10' });
+    if (req.method === 'POST' && /\/turns$/.test(url.pathname)) return send({ turnId: 'syn-turn-w10' });
+    if (req.method === 'GET' && /\/turns\/[^/]+$/.test(url.pathname)) return send({ status: 'completed', items: [{ kind: 'assistant_text', text: risksJson }] });
+    return send({});
+  } });
+  try {
+    const document = (await rig.request('/docx/import', { filename: 'P04-W10 合同甲.docx', contentBase64: (await makeDocx(['第一条 买方应于验收后付款 100 元。', '第三条 付款期限三十日。', '第五条 通知期限为七日。', '第九条 编号格式统一。'])).toString('base64') }, 'docs')).body.document;
+    const gen1 = (await rig.request('/insights/generate', { documentId: document.id, revision: document.revision }, 'docs')).body;
+    assert.equal(gen1.ok, true);
+    assert.equal(gen1.analyzed, 'yes');
+    assert.ok(gen1.quickSight && gen1.quickSight.truncated === false);
+    assert.equal(gen1.risks.length, 3); // 2–5 条
+    // 读取失败标未分析而非「无风险」：主材料不存在（404 面）→ analyzed=failed
+    const genMissing = (await rig.request('/insights/generate', { documentId: 'doc-missing-w10', revision: 1 }, 'docs')).body;
+    assert.equal(genMissing.analyzed, 'failed');
+    assert.equal(genMissing.risks.length, 0);
+    assert.ok(genMissing.note.includes('未分析'));
+    const listAfterFirst = (await rig.request('/insights?documentId=' + encodeURIComponent(document.id), undefined, 'docs')).body.items;
+    assert.equal(listAfterFirst.length, 3);
+    // 重复打开/再生成：同源版本+同风险 → 关联更新原条目，不重复堆登记
+    const gen2 = (await rig.request('/insights/generate', { documentId: document.id, revision: document.revision }, 'docs')).body;
+    assert.equal(gen2.ok, true);
+    const listAfterSecond = (await rig.request('/insights?documentId=' + encodeURIComponent(document.id), undefined, 'docs')).body.items;
+    assert.equal(listAfterSecond.length, 3); // 去重：仍是 3 行
+    // 单条来源事实 DTO（只给元数据不给正文）
+    const highItem = listAfterSecond.find(row => row.level === 'high');
+    const itemDto = (await rig.request('/insights/item?id=' + encodeURIComponent(highItem.id), undefined, 'docs')).body.source;
+    assert.equal(itemDto.level, 'high');
+    assert.equal(itemDto.confirmed, false);
+    assert.equal(itemDto.summary, undefined ? undefined : '付款期限过长且无逾期上限'); // DTO 带 summary（元数据），不带正文
+    // butler 派生：doc-insight confirm → 真实读 docs /insights/item 核存在且未确认
+    const derive = { origin: { kind: 'doc-insight', id: highItem.id, action: 'confirm' } };
+    const derivedFirst = (await rig.request('/tasks/derive', derive, 'butler')).body;
+    assert.equal(derivedFirst.created, true);
+    assert.ok(derivedFirst.task.title.includes('文档注意项核办'));
+    assert.equal(derivedFirst.task.origin.kind, 'doc-insight');
+    // 重复派生：tasks_origin_unique 唯一索引防重复登记
+    const derivedSecond = (await rig.request('/tasks/derive', derive, 'butler')).body;
+    assert.equal(derivedSecond.created, false);
+    // 确认回写后再派生：洞察条目已确认 → 具名 409 拒绝
+    await rig.request('/insights/confirm', { id: highItem.id, linkedTaskId: derivedFirst.task.id }, 'docs');
+    const blockedDerive = await rig.request('/tasks/derive', derive, 'butler');
+    assert.equal(blockedDerive.status, 409);
+    // medium 可确认；low 无确认入口语义（面板不出按钮由服务端 confirmed 字段与 level 判定）
+    const mediumItem = listAfterSecond.find(row => row.level === 'medium');
+    const derivedMedium = (await rig.request('/tasks/derive', { origin: { kind: 'doc-insight', id: mediumItem.id, action: 'confirm' } }, 'butler')).body;
+    assert.equal(derivedMedium.created, true);
+    // 全程 DOCX 原件字节与版本号不被审查/归约/快览改变：revision 未动 + 红线归约真走
+    // 原生修订报表（w:ins 9001 入库存文字桶）；另存新版本后旧请求 409（stale 语义）。
+    const redux = (await rig.request('/review/redux', { documentId: document.id, revision: document.revision }, 'docs')).body;
+    assert.equal(redux.ok, true, JSON.stringify(redux).slice(0, 240));
+    assert.equal(redux.documentId, document.id);
+    assert.equal(redux.revision, document.revision); // 归约不推进版本
+    assert.equal(redux.reconciliation.total, 1); // 原生修订报表 w:ins 9001 恰一条
+    assert.equal(redux.table.complete, true);
+    assert.ok(redux.table.rows.every(row => row.response === ''));
+    const reduxStale = await rig.request('/review/redux', { documentId: document.id, revision: document.revision + 1 }, 'docs');
+    assert.equal(reduxStale.status, 409); // 版本冲突具名拒绝
+    console.log('P04-W10 库存对账/聚类唯一/memo 分组与长理由/六闸 blocked-NA-数字绑定-保密字样/doc-insight 去重 全部通过。');
+  } finally { await rig.close(); }
 })
