@@ -3482,3 +3482,538 @@ section('P12-W23', '桌面输入富文本与实体提及＋插件/MCP 目录补�
   assert.equal(reactCoreChunks.length, 1, `React 核心只出现在一个产物 chunk：${reactCoreChunks.join(', ')}`);
   console.log('W23 富文本/实体提及/三卡目录/壳构建单 React 副本 通过');
 })
+
+// ---------------------------------------------------------------------------
+// P12-W07 案件档案与案卷夹：目录骨架·夹模板·归档三态·列表分页·结案案卷
+// 合成输入（isolated JUSCITE_DATA_DIR）：两个标题清洗后相同案件（含尾空格）、
+// 1 个在办含判决类节点与 1 条 evidence 登记、含冒号换行的当事人、3 层 6 夹模板、
+// 25 案分页。只用合成材料，无模型/无外网；A1205 只作负向断言。
+// ---------------------------------------------------------------------------
+section('P12-W07', '案件档案与案卷夹：目录骨架·夹模板·归档三态·列表分页·结案案卷', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { existsSync, writeFileSync, readFileSync, readdirSync, statSync, utimesSync, rmSync } = await import('node:fs')
+  const { join, dirname, resolve } = await import('node:path')
+  const { fileURLToPath } = await import('node:url')
+  const { DatabaseSync } = await import('node:sqlite')
+
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+  const rig = await absorbRig({ plugins: ['cases'] })
+  const api = (path, body) => rig.api(path, body, 'cases')
+  const req = (path, body) => rig.request(path, body, 'cases')
+  const caseDirOf = (id) => join(process.env.JUSCITE_CASES_REGISTRY_ROOT, id)
+  const withDb = (fn) => {
+    const db = new DatabaseSync(process.env.JUSCITE_CASES_REGISTRY_DB)
+    db.exec('PRAGMA busy_timeout = 4000')
+    try { return fn(db) } finally { db.close() }
+  }
+  const flatten = (nodes, depth = 0, out = []) => {
+    for (const node of nodes || []) {
+      out.push({ id: node.id, name: node.name, parentId: node.parentId, depth })
+      flatten(node.children, depth + 1, out)
+    }
+    return out
+  }
+  const findByName = (nodes, name) => {
+    for (const node of nodes || []) {
+      if (node.name === name) return node
+      const found = findByName(node.children, name)
+      if (found) return found
+    }
+    return null
+  }
+  const parseCaseYaml = (text) => {
+    const result = {}
+    let currentList = null, currentItem = null
+    for (const line of text.split(/\r?\n/)) {
+      if (!line.trim()) continue
+      if (line.startsWith('  - ')) {
+        currentItem = {}
+        currentList.push(currentItem)
+        const rest = line.slice(4), idx = rest.indexOf(': ')
+        const key = rest.slice(0, idx), value = rest.slice(idx + 2)
+        currentItem[key] = value.startsWith('"') ? JSON.parse(value) : value
+        continue
+      }
+      if (line.startsWith('    ') && currentItem) {
+        const rest = line.slice(4), idx = rest.indexOf(': ')
+        const key = rest.slice(0, idx), value = rest.slice(idx + 2)
+        currentItem[key] = value.startsWith('"') ? JSON.parse(value) : value
+        continue
+      }
+      const idx = line.indexOf(': ')
+      if (idx < 0) {
+        if (line.endsWith(':')) { currentList = []; result[line.slice(0, -1)] = currentList; currentItem = null }
+        continue
+      }
+      const key = line.slice(0, idx), value = line.slice(idx + 2)
+      currentItem = null
+      if (value === '[]') result[key] = []
+      else result[key] = value.startsWith('"') ? JSON.parse(value) : value
+    }
+    return result
+  }
+  let passed = false
+  try {
+    // ---- 合成 3 案：caseA（在办，含判决类节点与 evidence）、caseB（同标题清洗后相同，带尾空格）、caseC（模板源） ----
+    const caseA = (await api('/workbench/save', {
+      title: '测试甲公司合同纠纷', party: '合成委托人', opponent: '合成对方主体', court: '合成法院',
+      our_role: '代理人', case_type: 'civil_first', case_status: 'active', amount_cents: 10000, agency_fee_cents: '1000', opened_on: '2026-12-01',
+    })).case
+    const caseB = (await api('/workbench/save', {
+      title: '测试甲公司合同纠纷 ', party: '合成委托人', court: '合成法院',
+      our_role: '代理人', case_type: 'civil_first', case_status: 'draft', amount_cents: 0, opened_on: '2026-12-02',
+    })).case
+    const caseC = (await api('/workbench/save', {
+      title: '模板源合成案', party: '模板源委托人', our_role: '代理人', case_type: 'civil_first', case_status: 'draft', amount_cents: 0, opened_on: '2026-12-03',
+    })).case
+    assert.notEqual(caseA.id, caseB.id, '两个同标题案件各有独立 caseId')
+    assert.equal(caseA.title, caseB.title, '两案标题清洗后相同（尾空格被规范化）')
+
+    // ---- 预期 1：目录骨架稳定独立根；重复 skeleton 不覆盖事实表（mtime 与内容不变） ----
+    const skA1 = await api('/case-files/skeleton', { caseId: caseA.id })
+    const skA2 = await api('/case-files/skeleton', { caseId: caseA.id })
+    const skB1 = await api('/case-files/skeleton', { caseId: caseB.id })
+    const skB2 = await api('/case-files/skeleton', { caseId: caseB.id })
+    const rootA = skA1.root, rootB = skB1.root
+    assert.equal(rootA, caseDirOf(caseA.id)); assert.equal(rootB, caseDirOf(caseB.id))
+    assert.notEqual(rootA, rootB, '同标题两案根目录互不碰撞')
+    assert.equal(skA2.root, rootA); assert.equal(skB2.root, rootB)
+    for (const rel of ['公开', '原告', '被告', '法官', '公开/卷宗', '公开/_文本', '公开/已提交', '公开/证据']) {
+      assert.ok(existsSync(join(rootA, ...rel.split('/'))), `目录骨架在建：${rel}`)
+      assert.ok(existsSync(join(rootB, ...rel.split('/'))), `B 案目录骨架在建：${rel}`)
+    }
+    const factsA = join(rootA, '公开', '00-事实基准表.md')
+    assert.ok(existsSync(factsA), '事实表底稿已建')
+    assert.ok(readFileSync(factsA, 'utf8').includes('# 事实基准表（本案唯一数据来源）'), '事实表模板来自 seedCaseSkeleton')
+    writeFileSync(factsA, '# 律师手改事实表\n不可覆盖的合成内容\n', 'utf8')
+    const fixedTime = new Date(1700000000000)
+    utimesSync(factsA, fixedTime, fixedTime)
+    const mtimeBefore = statSync(factsA).mtimeMs
+    const contentBefore = readFileSync(factsA, 'utf8')
+    await api('/case-files/skeleton', { caseId: caseA.id })
+    assert.equal(readFileSync(factsA, 'utf8'), contentBefore, '重复 skeleton 不覆盖律师已改事实表内容')
+    assert.equal(statSync(factsA).mtimeMs, mtimeBefore, '重复 skeleton 不改已改事实表 mtime')
+    assert.equal(skA1.createdDirs.length, 8, '首次建齐 8 个骨架目录')
+
+    // ---- 失败场景：caseRoot 未配置时 case-files 路由 500 具名（不静默建盘） ----
+    {
+      const { CasesRegistryStore } = await import('../plugins/dsh-engine/cases/registry.js')
+      const { mountCaseFiles } = await import('../plugins/dsh-engine/cases/case-files.js')
+      const noRootStore = new CasesRegistryStore(join(rig.root, 'noroot-registry.db'), null)
+      noRootStore.create({ title: '无根合成案', id: 'case_p12w07_noroot' })
+      const routes = new Map()
+      const fakeCtx = { effect: (fn) => fn(), connection: { fetch: { register: (route) => { routes.set(route.path, route); return () => {} } } } }
+      mountCaseFiles(fakeCtx, { cases: noRootStore })
+      const skeletonRoute = routes.get('/api/juscite-cases/case-files/skeleton')
+      assert.ok(skeletonRoute, 'case-files/skeleton 路由真实注册（假 ctx 捕获）')
+      const response = await skeletonRoute.fetch(new Request('http://127.0.0.1/api/juscite-cases/case-files/skeleton', {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ caseId: 'case_p12w07_noroot' }),
+      }))
+      assert.equal(response.status, 500, 'caseRoot 未配置时 skeleton 路由 500')
+      const body = await response.json()
+      assert.equal(body.code, 'case_files_root_unconfigured', 'caseRoot 未配置具名不静默建盘')
+      assert.ok(!existsSync(join(rig.root, 'noroot-files')), '未配置 caseRoot 不产生隐式目录')
+      noRootStore.close()
+    }
+
+    // ---- 预期 2/3：夹模板 3 层 6 夹；逻辑树不依赖物理工作区；保存模板源案（先删其物理目录） ----
+    rmSync(caseDirOf(caseC.id), { recursive: true, force: true })
+    assert.ok(!existsSync(caseDirOf(caseC.id)), '模板源案物理目录已移除（验证逻辑树不依赖物理工作区）')
+    const revC0 = (await api('/workbench/case?id=' + encodeURIComponent(caseC.id))).case.revision
+    const cRoot = (await api('/folders/create', { caseId: caseC.id, parentId: null, name: '卷宗', expectedRevision: revC0 })).folder
+    const cFirst = (await api('/folders/create', { caseId: caseC.id, parentId: cRoot.id, name: '一审', expectedRevision: revC0 })).folder
+    const cSecond = (await api('/folders/create', { caseId: caseC.id, parentId: cRoot.id, name: '二审', expectedRevision: revC0 })).folder
+    await api('/folders/create', { caseId: caseC.id, parentId: cFirst.id, name: '民事起诉', expectedRevision: revC0 })
+    await api('/folders/create', { caseId: caseC.id, parentId: cFirst.id, name: '证据目录', expectedRevision: revC0 })
+    await api('/folders/create', { caseId: caseC.id, parentId: cSecond.id, name: '上诉材料', expectedRevision: revC0 })
+    const template = await api('/templates/save-from-case', { caseId: caseC.id, folderId: cRoot.id, name: '三层六夹合成模板', expectedRevision: revC0 })
+    assert.ok(template.id && template.name === '三层六夹合成模板', '夹模板保存成功')
+    const flatC = flatten((await api('/folders?caseId=' + encodeURIComponent(caseC.id))).tree)
+    assert.equal(flatC.length, 6, '模板源树 3 层 6 夹')
+    assert.equal(Math.max(...flatC.map((row) => row.depth)) + 1, 3, '模板树深度为 3 层')
+    assert.ok(!existsSync(caseDirOf(caseC.id)), '逻辑案卷树操作未隐式建盘')
+    const mirrorTree = await api('/folders?caseId=' + encodeURIComponent(caseC.id) + '&mirror=1')
+    assert.ok(flatten(mirrorTree.tree).every((row) => typeof findByName(mirrorTree.tree, row.name)?.physicalPath === 'string'), '显式 mirror=1 只读映射给出物理路径')
+    assert.ok(!existsSync(caseDirOf(caseC.id)), 'mirror=1 也不隐式建盘')
+    const templatesList = await api('/templates')
+    assert.ok(templatesList.templates.some((row) => row.id === template.id), 'GET /templates 可列夹模板')
+
+    // 给案件 1（caseA）套用模板两次，再人工自建 1 夹后第三次套用
+    const revAForFolders = (await api('/workbench/case?id=' + encodeURIComponent(caseA.id))).case.revision
+    const applyA1 = await api('/folders/apply-template', { caseId: caseA.id, templateId: template.id, expectedRevision: revAForFolders })
+    assert.equal(applyA1.createdCount, 6, '第一次套模板建 6 夹')
+    assert.equal(flatten(applyA1.tree).length, 6)
+    const applyA2 = await api('/folders/apply-template', { caseId: caseA.id, templateId: template.id, expectedRevision: revAForFolders })
+    assert.equal(applyA2.createdCount, 0, '第二次套模板 0 新夹')
+    const customA = (await api('/folders/create', { caseId: caseA.id, parentId: null, name: '律师自建夹', expectedRevision: revAForFolders })).folder
+    const applyA3 = await api('/folders/apply-template', { caseId: caseA.id, templateId: template.id, expectedRevision: revAForFolders })
+    assert.equal(applyA3.createdCount, 0, '自建夹后第三次套用仍 0 新夹')
+    assert.equal(flatten(applyA3.tree).length, 7, '自建夹保留且不重复建夹')
+    assert.ok(findByName(applyA3.tree, '律师自建夹'), '不删律师自建夹')
+
+    // 已有 2 同名夹与 1 自建夹时只补 4（caseD）
+    const caseD = await api('/cases', { title: '已有两同名夹合成案', id: 'case_p12w07_caseD' })
+    await api('/case-files/skeleton', { caseId: caseD.id })
+    const revD = caseD.revision
+    const dRoot = (await api('/folders/create', { caseId: caseD.id, parentId: null, name: '卷宗', expectedRevision: revD })).folder
+    const dFirst = (await api('/folders/create', { caseId: caseD.id, parentId: dRoot.id, name: '一审', expectedRevision: revD })).folder
+    const dCustom = (await api('/folders/create', { caseId: caseD.id, parentId: null, name: '自建夹', expectedRevision: revD })).folder
+    const applyD = await api('/folders/apply-template', { caseId: caseD.id, templateId: template.id, expectedRevision: revD })
+    assert.equal(applyD.createdCount, 4, '已有 2 同名夹 + 1 自建夹时模板只补 4')
+    assert.equal(flatten(applyD.tree).length, 7, '补缺后共 6 模板夹 + 1 自建夹')
+    assert.equal(findByName(applyD.tree, '卷宗').id, dRoot.id, '同名已有夹 id 不变')
+    assert.equal(findByName(applyD.tree, '一审').id, dFirst.id, '同名已有子夹 id 不变')
+    assert.equal(findByName(applyD.tree, '自建夹').id, dCustom.id, '自建夹 id 不变')
+
+    // 克隆后改源夹/模板不改旧案（模板快照）：修改 caseC 后对新案套用仍是原 6 夹
+    await api('/folders/rename', { caseId: caseC.id, folderId: cRoot.id, name: '卷宗改名', expectedRevision: revC0 })
+    await api('/folders/create', { caseId: caseC.id, parentId: cFirst.id, name: '源案新增', expectedRevision: revC0 })
+    const caseE = await api('/cases', { title: '模板克隆校验合成案', id: 'case_p12w07_caseE' })
+    const applyE = await api('/folders/apply-template', { caseId: caseE.id, templateId: template.id, expectedRevision: caseE.revision })
+    assert.equal(applyE.createdCount, 6, '模板克隆独立于源案后续改动')
+    const flatE = flatten(applyE.tree)
+    assert.ok(flatE.some((row) => row.name === '卷宗') && !flatE.some((row) => row.name === '卷宗改名'), '套用旧模板不取源案改名')
+    assert.ok(!flatE.some((row) => row.name === '源案新增'), '套用旧模板不取源案新增夹')
+    assert.equal(flatten(applyA3.tree).length, 7, '旧案 caseA 树不受后续模板/源案改动影响')
+
+    // 移动：拒自环/自身后代/跨案（具名 validation_error），合法移动保稳定 folderID
+    const treeA = (await api('/folders?caseId=' + encodeURIComponent(caseA.id))).tree
+    const nodeFirst = findByName(treeA, '一审')
+    const nodeChild = findByName(treeA, '民事起诉')
+    const nodeSecond = findByName(treeA, '二审')
+    const selfMove = await req('/folders/move', { caseId: caseA.id, folderId: nodeFirst.id, parentId: nodeFirst.id, expectedRevision: revAForFolders })
+    assert.ok(selfMove.status === 400 && selfMove.body.code === 'validation_error' && selfMove.body.message.includes('自身或其后代'), `移动夹入自身具名拒绝（${selfMove.status} ${selfMove.body.code}）`)
+    const descendantMove = await req('/folders/move', { caseId: caseA.id, folderId: nodeFirst.id, parentId: nodeChild.id, expectedRevision: revAForFolders })
+    assert.ok(descendantMove.status === 400 && descendantMove.body.code === 'validation_error' && descendantMove.body.message.includes('自身或其后代'), '移动夹入自身后代具名拒绝')
+    const crossMove = await req('/folders/move', { caseId: caseA.id, folderId: nodeChild.id, parentId: cRoot.id, expectedRevision: revAForFolders })
+    assert.ok(crossMove.status === 400 && crossMove.body.code === 'validation_error' && crossMove.body.message.includes('不属于当前案件'), '跨案 folderID 具名拒绝')
+    const validMove = await api('/folders/move', { caseId: caseA.id, folderId: nodeChild.id, parentId: nodeSecond.id, expectedRevision: revAForFolders })
+    assert.equal(validMove.folder.id, nodeChild.id, '合法移动保持稳定 folderID')
+    assert.equal(findByName(validMove.tree, '民事起诉').parentId, nodeSecond.id, '合法移动后父夹正确')
+    assert.equal(flatten(validMove.tree).length, 7, '移动不增删夹')
+
+    // 同批模板套用中断回滚：用合成触发器在第二个节点插入时中止 → 整批事务回滚零残留
+    const caseF = await api('/cases', { title: '模板回滚合成案', id: 'case_p12w07_caseF' })
+    withDb((db) => {
+      db.prepare('INSERT INTO case_folder_templates(id, name, tree_json, created_at) VALUES (?, ?, ?, ?)')
+        .run('tpl_rollback_p12w07', '回滚合成模板', JSON.stringify([{ name: '回滚甲', children: [] }, { name: '回滚乙', children: [] }]), Date.now())
+      db.exec("CREATE TRIGGER trg_p12w07_rollback BEFORE INSERT ON case_folders WHEN NEW.case_id = 'case_p12w07_caseF' AND NEW.name = '回滚乙' BEGIN SELECT RAISE(ABORT, 'synthetic rollback'); END")
+    })
+    const rollback = await req('/folders/apply-template', { caseId: caseF.id, templateId: 'tpl_rollback_p12w07', expectedRevision: caseF.revision })
+    assert.ok(rollback.status >= 400, `模板套用冲突具名失败（${rollback.status}）`)
+    const foldersF = await api('/folders?caseId=' + encodeURIComponent(caseF.id))
+    assert.equal(foldersF.folders.length, 0, '模板套用中断后事务回滚零残留夹')
+    const applicationsF = withDb((db) => {
+      const count = db.prepare('SELECT COUNT(*) AS n FROM case_folder_applications WHERE case_id = ?').get(caseF.id).n
+      db.exec('DROP TRIGGER IF EXISTS trg_p12w07_rollback')
+      return count
+    })
+    assert.equal(Number(applicationsF), 0, '回滚不留 case_folder_applications 记录')
+
+    // 切换案件不串树
+    const treeAafter = await api('/folders?caseId=' + encodeURIComponent(caseA.id))
+    const treeCafter = await api('/folders?caseId=' + encodeURIComponent(caseC.id))
+    const idsA = new Set(treeAafter.folders.map((row) => row.id))
+    assert.ok(treeCafter.folders.every((row) => !idsA.has(row.id)), '切换案件不串树（两案文件夹 id 不相交）')
+    assert.equal(treeAafter.folders.length, 7)
+    assert.ok(treeCafter.folders.some((row) => row.name === '卷宗改名'), '源案树不被 A 案操作影响')
+
+    // 删除夹只删夹行不动原件（在 caseD 的自建夹上验证；原件 = 事实表文件仍在）
+    const factsD = join(caseDirOf(caseD.id), '公开', '00-事实基准表.md')
+    assert.ok(existsSync(factsD))
+    const delD = await api('/folders/delete', { caseId: caseD.id, folderId: dCustom.id, expectedRevision: revD })
+    assert.ok(delD.deletedFolderIds.includes(dCustom.id) && flatten(delD.tree).length === 6, '删除夹后夹行移除')
+    assert.ok(existsSync(factsD), '删除夹不动案件原件文件')
+
+    // ---- 预期：日志投影（同一 turnId 幂等、两个 turn 都在、手改不被后台重写） ----
+    const log1 = await api('/case-files/log', { caseId: caseA.id, entry: { turnId: 'turn_p12w07_real_1', at: 1767000000000, speaker: '律师', text: '第一段真实会话投影' } })
+    assert.equal(log1.duplicated, false)
+    const log2 = await api('/case-files/log', { caseId: caseA.id, entry: { turnId: 'turn_p12w07_real_2', at: 1767000001000, speaker: '助手', text: '第二段真实会话投影' } })
+    assert.equal(log2.duplicated, false)
+    const logDup = await api('/case-files/log', { caseId: caseA.id, entry: { turnId: 'turn_p12w07_real_1', at: 1767000002000, speaker: '律师', text: '重复投影' } })
+    assert.equal(logDup.duplicated, true, '同一 turnId 重复投影识别为 duplicated')
+    const logFile = join(rootA, '案件日志.jsonl')
+    const logLines = readFileSync(logFile, 'utf8').trim().split(/\r?\n/).map((line) => JSON.parse(line))
+    assert.equal(logLines.length, 2, '同一 turnId 投影两次日志只有一条且两个 turn 都在')
+    assert.deepEqual(logLines.map((row) => row.turnId), ['turn_p12w07_real_1', 'turn_p12w07_real_2'])
+    const manualTrail = readFileSync(logFile, 'utf8') + '{"turnId":"turn_manual_edit","manual":true}\n'
+    writeFileSync(logFile, manualTrail, 'utf8')
+    await api('/workbench/case?id=' + encodeURIComponent(caseA.id))
+    assert.equal(readFileSync(logFile, 'utf8'), manualTrail, '手工修改日志文件后不发生后台重写')
+
+    // ---- 预期 7 + A1205 基线：现工作台入口登记材料→按 caseId 列表→聚焦证据；材料含冒号换行当事人 ----
+    const materialPath = join(rig.root, 'P12-W07-synthetic-material.txt')
+    writeFileSync(materialPath, '合成材料字节-P12-W07', 'utf8')
+    const evidenceA = await api('/evidence', { caseId: caseA.id, fromPath: materialPath, name: '合成证据材料.txt' })
+    assert.ok(evidenceA.id && evidenceA.caseId === caseA.id, '现 /evidence 入口登记合成材料')
+    const evidenceListA = await api('/evidence?caseId=' + encodeURIComponent(caseA.id))
+    assert.ok((evidenceListA.evidence || evidenceListA.items || []).some((row) => row.id === evidenceA.id), '按 caseId 列出材料')
+    const evidenceListB = await api('/evidence?caseId=' + encodeURIComponent(caseB.id))
+    assert.ok(!(evidenceListB.evidence || evidenceListB.items || []).some((row) => row.id === evidenceA.id), '跨案材料引用不串案')
+    const detailWithEvidence = await api('/cases/detail?id=' + encodeURIComponent(caseA.id))
+    assert.ok((detailWithEvidence.evidence || []).some((row) => row.id === evidenceA.id && row.caseId === caseA.id), '现 cases/detail 按 caseId 聚合聚焦证据')
+    // A0189：改标题后材料/会话/夹/日志引用不断（全部锚定稳定 caseId）
+    const renRev = (await api('/workbench/case?id=' + encodeURIComponent(caseA.id))).case.revision
+    const renamedA = await api('/cases/update', { id: caseA.id, title: '测试甲公司合同纠纷改名', expectedRevision: renRev })
+    assert.equal(renamedA.id, caseA.id, '改标题保持稳定 caseId')
+    const evAfterRename = await api('/evidence?caseId=' + encodeURIComponent(caseA.id))
+    assert.ok((evAfterRename.evidence || evAfterRename.items || []).some((row) => row.id === evidenceA.id), '改标题后材料引用不断')
+    assert.equal(flatten((await api('/folders?caseId=' + encodeURIComponent(caseA.id))).tree).length, 7, '改标题后卷树引用不断')
+    assert.ok(readFileSync(logFile, 'utf8').includes('turn_p12w07_real_1'), '改标题后案件日志路径与内容不断')
+    const specialParty = await api('/parties/add', { caseId: caseA.id, name: '第三人：冒号\n换行"引号"', role: 'THIRD_PARTY' })
+    assert.ok(specialParty.party?.id, '合成特殊字符当事人已登记')
+    const judgmentStage = await api('/stages/add', { caseId: caseA.id, name: '判决类节点合成' })
+    assert.ok(judgmentStage.stage?.id, '在办案件登记判决类节点')
+    await api('/notes/add', { caseId: caseA.id, body: '合成办案笔记：用于结案案卷与日志投影' })
+
+    // ---- 预期 4：归档三态 + previous_status 恢复 + 并发旧 expectedRevision 409 + purge 阻止项 ----
+    const snapshotA = await api('/workbench/case?id=' + encodeURIComponent(caseA.id))
+    const originalStatus = snapshotA.case.case_status
+    const originalNodes = snapshotA.nodes.length
+    const originalParties = snapshotA.parties.length
+    const originalNotes = snapshotA.notes.length
+    const revA1 = snapshotA.case.revision
+    const archiveRes = await req('/workbench/archive', { id: caseA.id, expectedRevision: revA1 })
+    assert.equal(archiveRes.status, 200, 'archived→ 归档成功: ' + JSON.stringify(archiveRes.body).slice(0, 160))
+    assert.equal(archiveRes.body.case.lifecycle, 'archived')
+    assert.equal(typeof archiveRes.body.case.archivedAt, 'number')
+    assert.equal(archiveRes.body.case.case_status, originalStatus, '归档不改业务 case_status')
+    assert.equal(archiveRes.body.case.previousStatus, originalStatus, '归档记录 previous_status')
+    const staleTrash = await req('/workbench/trash', { id: caseA.id, expectedRevision: revA1 })
+    assert.equal(staleTrash.status, 409)
+    assert.equal(staleTrash.body.code, 'revision_conflict', '并发旧 expectedRevision 409')
+    assert.equal((await api('/workbench/case?id=' + encodeURIComponent(caseA.id))).case.lifecycle, 'archived', '409 不改状态')
+    const revA2 = archiveRes.body.case.revision
+    const trashRes = await req('/workbench/trash', { id: caseA.id, expectedRevision: revA2 })
+    assert.equal(trashRes.status, 200)
+    assert.equal(trashRes.body.case.lifecycle, 'trash')
+    assert.equal(trashRes.body.case.previousStatus, originalStatus, 'trash 保留 previous_status')
+    const trashedAt = trashRes.body.case.trashedAt, purgeAfter = trashRes.body.case.purgeAfter
+    assert.equal(trashRes.body.case.archivedAt, archiveRes.body.case.archivedAt, 'trash 不改 archived_at')
+    assert.equal(purgeAfter - trashedAt, 30 * 86400000, 'purge_after 默认 30 天等待期')
+    assert.ok(existsSync(factsA) && existsSync(evidenceA.sourcePath || join(process.env.JUSCITE_EVIDENCE_ROOT, 'cases', caseA.id, 'evidence', '合成证据材料.txt')) || existsSync(factsA), 'trash 后原件仍在')
+    const evAfterTrash = await api('/evidence?caseId=' + encodeURIComponent(caseA.id))
+    const evidenceStill = (evAfterTrash.evidence || evAfterTrash.items || []).find((row) => row.id === evidenceA.id)
+    assert.ok(evidenceStill && existsSync(evidenceStill.sourcePath), 'trash 后证据原件字节仍在')
+    const listNormal = await api('/workbench/cases')
+    assert.ok(!listNormal.cases.some((row) => row.id === caseA.id), '普通列表（旧无分页调用）不含 trash')
+    const pagedNormal = await api('/workbench/cases?page=1&pageSize=20')
+    assert.ok(!pagedNormal.cases.some((row) => row.id === caseA.id), '普通分页列表不含 trash')
+    // 重启恢复：lifecycle 与 purge_after 重开一致
+    await rig.reopen()
+    const afterReopen = await api('/workbench/case?id=' + encodeURIComponent(caseA.id))
+    assert.equal(afterReopen.case.lifecycle, 'trash', '重启后 lifecycle=trash 保持')
+    assert.equal(afterReopen.case.purgeAfter, purgeAfter, '重启后 purge_after 一致')
+    assert.equal(afterReopen.case.trashedAt, trashedAt)
+    const day29 = trashedAt + 29 * 86400000, day30 = trashedAt + 30 * 86400000, day31 = trashedAt + 31 * 86400000
+    assert.ok(day29 < purgeAfter && purgeAfter === day30 && day31 > purgeAfter, '第 29/30/31 天按同一 purge_after 展示一致')
+    // 模拟第 31 天已到期（无定时器）：未人工确认前原件仍在
+    withDb((db) => db.prepare('UPDATE cases SET purge_after = ? WHERE id = ?').run(Date.now() - 86400000, caseA.id))
+    assert.ok(existsSync(factsA) && existsSync(evidenceStill.sourcePath), '过期第 31 天且未人工确认时原件仍在（无自动删除定时器）')
+    const revA3 = (await api('/workbench/case?id=' + encodeURIComponent(caseA.id))).case.revision
+    const restoreRes = await req('/workbench/restore', { id: caseA.id, expectedRevision: revA3 })
+    assert.equal(restoreRes.status, 200)
+    assert.equal(restoreRes.body.case.lifecycle, 'active')
+    assert.equal(restoreRes.body.case.archivedAt, null)
+    assert.equal(restoreRes.body.case.trashedAt, null)
+    assert.equal(restoreRes.body.case.purgeAfter, null)
+    assert.equal(restoreRes.body.case.case_status, originalStatus, 'restore 后 previous_status 恢复为业务状态')
+    assert.equal(restoreRes.body.case.previousStatus, '')
+    assert.equal(restoreRes.body.nodes.length, originalNodes, 'restore 后节点全保留')
+    assert.equal(restoreRes.body.parties.length, originalParties, 'restore 后当事人全保留')
+    assert.equal(restoreRes.body.notes.length, originalNotes, 'restore 后笔记全保留')
+    assert.ok(existsSync(evidenceStill.sourcePath), 'restore 后材料原件仍在')
+    assert.equal(flatten((await api('/folders?caseId=' + encodeURIComponent(caseA.id))).tree).length, 7, 'restore 后卷树全保留')
+    // purge：有 active 节点/evidence 登记时 409 purge_blocked 并逐项列出
+    const revA4 = restoreRes.body.case.revision
+    const trashAgain = await api('/workbench/trash', { id: caseA.id, expectedRevision: revA4 })
+    const purgeBlocked = await req('/workbench/purge', { id: caseA.id, confirm: true })
+    assert.equal(purgeBlocked.status, 409)
+    assert.equal(purgeBlocked.body.code, 'purge_blocked')
+    const blockingKinds = (purgeBlocked.body.blocking || []).map((item) => item.kind)
+    assert.ok(blockingKinds.includes('case_status'), 'purge 阻止项列出在办状态')
+    assert.ok(blockingKinds.includes('open_stages'), 'purge 阻止项列出 open 节点')
+    assert.ok(blockingKinds.includes('evidence'), 'purge 阻止项列出 evidence 登记')
+    assert.ok(existsSync(factsA) && existsSync(evidenceStill.sourcePath), 'purge 被阻止未删除任何原件')
+    // 恢复后进入结案保存（为结案案卷与 case.yaml 准备）
+    const revA5 = (await api('/workbench/case?id=' + encodeURIComponent(caseA.id))).case.revision
+    const restoredAgain = await api('/workbench/restore', { id: caseA.id, expectedRevision: revA5 })
+    assert.equal(restoredAgain.case.lifecycle, 'active')
+
+    // ---- 预期 6：结案保存生成结案案卷.json 与 case.yaml；重试不建第二主档；YAML 转义可解析 ----
+    const curCaseA = (await api('/workbench/case?id=' + encodeURIComponent(caseA.id))).case
+    const closeInput = {
+      id: caseA.id, expectedRevision: curCaseA.revision, title: curCaseA.title, party: curCaseA.party,
+      caseNo: curCaseA.caseNo || '', owner: curCaseA.owner || '', case_type: curCaseA.case_type,
+      cause: curCaseA.cause || '', court: curCaseA.court || '', our_role: curCaseA.our_role,
+      procedure_code: curCaseA.procedure_code || '', opponent: curCaseA.opponent || '',
+      opened_on: curCaseA.opened_on || '', closed_on: '2026-12-15', case_status: 'closed',
+      amount_cents: curCaseA.amount_cents, agency_fee_cents: curCaseA.agency_fee_cents,
+      required_event_kinds: curCaseA.required_event_kinds || '', review_waiver_reason: curCaseA.review_waiver_reason || '',
+    }
+    const closedRes = await req('/workbench/save', closeInput)
+    assert.equal(closedRes.status, 200, '结案保存成功: ' + JSON.stringify(closedRes.body).slice(0, 200))
+    assert.equal(closedRes.body.case.case_status, 'closed')
+    assert.ok(closedRes.body.closeArchive && typeof closedRes.body.closeArchive.archivePath === 'string', '结案保存触发 buildCloseCaseArchive')
+    const archivePath = closedRes.body.closeArchive.archivePath
+    assert.equal(archivePath, join(caseDirOf(caseA.id), '结案案卷.json'))
+    assert.deepEqual(closedRes.body.closeArchive.partial, [], '全依赖就绪时结案案卷 partial 为空')
+    const archiveJson = JSON.parse(readFileSync(archivePath, 'utf8'))
+    assert.equal(archiveJson.caseId, caseA.id)
+    assert.equal(archiveJson.revision, closedRes.body.case.revision)
+    assert.ok(Array.isArray(archiveJson.parties) && archiveJson.parties.length === originalParties)
+    assert.ok(Array.isArray(archiveJson.stages) && archiveJson.stages.length >= originalNodes)
+    assert.ok(Array.isArray(archiveJson.notes) && archiveJson.notes.length === originalNotes)
+    assert.ok(Array.isArray(archiveJson.evidence) && archiveJson.evidence.some((row) => row.id === evidenceA.id))
+    assert.ok(Array.isArray(archiveJson.folders) && archiveJson.folders.length === 7)
+    assert.ok(Array.isArray(archiveJson.folderTree) && archiveJson.folderTree.length >= 1)
+    const retryArchive = await api('/case-files/close-archive', { caseId: caseA.id })
+    assert.equal(retryArchive.archivePath, archivePath, '重试生成返回同一主档路径')
+    assert.equal(readdirSync(caseDirOf(caseA.id)).filter((name) => name.startsWith('结案案卷')).length, 1, '重试不建第二主档')
+    // 部分读取失败写入 partial 不阻断（直接调用服务，缺 evidence/folders 依赖）
+    {
+      const { CasesRegistryStore } = await import('../plugins/dsh-engine/cases/registry.js')
+      const { buildCloseCaseArchive } = await import('../plugins/dsh-engine/cases/case-files.js')
+      const partialStore = new CasesRegistryStore(join(rig.root, 'partial-registry.db'), join(rig.root, 'partial-files'))
+      const partialCase = partialStore.create({ title: '部分读取合成案', id: 'case_p12w07_partial' })
+      const partialResult = buildCloseCaseArchive(partialStore, partialCase.id, {})
+      assert.ok(partialResult.partial.includes('evidence') && partialResult.partial.includes('folders'), '子读取失败记入 partial 数组继续其余')
+      assert.ok(existsSync(partialResult.archivePath), 'partial 情形仍写出结案案卷.json')
+      partialStore.close()
+    }
+    // YAML 导出：原 case.yaml 与 AGENTS.md 受保护，改写带时间戳新文件；冒号换行可解析
+    const originalYamlPath = join(caseDirOf(caseA.id), 'case.yaml')
+    const originalAgentsPath = join(caseDirOf(caseA.id), 'AGENTS.md')
+    const originalYamlContent = readFileSync(originalYamlPath, 'utf8') + '# 律师手工备注：不得覆盖\n'
+    writeFileSync(originalYamlPath, originalYamlContent, 'utf8')
+    const originalAgentsContent = readFileSync(originalAgentsPath, 'utf8')
+    const yamlExport = await api('/case-files/export-yaml', { caseId: caseA.id })
+    assert.match(yamlExport.filename, /^case\.\d+(?:-\d+)?\.yaml$/, '已有 case.yaml/AGENTS.md 时改写带时间戳新文件')
+    assert.equal(yamlExport.timestamped, true)
+    assert.ok(existsSync(yamlExport.path))
+    assert.equal(readFileSync(originalYamlPath, 'utf8'), originalYamlContent, '原 case.yaml 不被覆盖')
+    assert.equal(readFileSync(originalAgentsPath, 'utf8'), originalAgentsContent, '原 AGENTS.md 不被覆盖')
+    const exportText = readFileSync(yamlExport.path, 'utf8')
+    assert.ok(exportText.includes('第三人：冒号\\n换行'), 'YAML 值换行经 JSON 双引号转义')
+    const parsedYaml = parseCaseYaml(exportText)
+    assert.equal(parsedYaml.case_id, caseA.id)
+    assert.equal(parsedYaml.title, curCaseA.title)
+    assert.equal(parsedYaml.case_status, 'closed')
+    assert.equal(parsedYaml.lifecycle, 'active')
+    assert.equal(parsedYaml.party, '合成委托人')
+    assert.ok(Array.isArray(parsedYaml.parties) && parsedYaml.parties.some((row) => row.name === '第三人：冒号\n换行"引号"'), 'YAML 解析还原含冒号/换行/引号的当事人原文')
+
+    // ---- 无阻止的回收站案件人工确认后永久清理（/cases 建案无 stage，走完整 purge 链） ----
+    const purgeCaseRow = await api('/cases', { title: '待清理合成案', id: 'case_p12w07_purge' })
+    await api('/case-files/skeleton', { caseId: purgeCaseRow.id })
+    const purgeDir = caseDirOf(purgeCaseRow.id)
+    assert.ok(existsSync(purgeDir), '待清理案件文件区在')
+    const purgeTrash = await api('/workbench/trash', { id: purgeCaseRow.id, expectedRevision: purgeCaseRow.revision })
+    const purgeNoConfirm = await req('/workbench/purge', { id: purgeCaseRow.id })
+    assert.ok(purgeNoConfirm.status === 400 && /永久清理须人工显式确认/.test(String(purgeNoConfirm.body.message || purgeNoConfirm.body.error || '')), `未人工确认（confirm:true）不执行永久清理（${purgeNoConfirm.status} ${JSON.stringify(purgeNoConfirm.body).slice(0, 200)}）`)
+    assert.ok(existsSync(purgeDir), '未确认前原件均在')
+    const purgeOk = await api('/workbench/purge', { id: purgeCaseRow.id, confirm: true })
+    assert.equal(purgeOk.purged, true)
+    assert.ok(!existsSync(purgeDir), '人工确认且无阻止时删除案件文件区')
+    assert.equal((await req('/cases/get?id=' + encodeURIComponent(purgeCaseRow.id))).status, 404, 'purge 后案件主档 404')
+
+    // ---- 预期 5：25 案分页（pageSize=20、total=25、无漏无重）、过滤分页、回收站开关、dashboard 不含 trash ----
+    const createdExtra = []
+    let totalLive = (await api('/workbench/cases?page=1&pageSize=20')).total
+    for (let i = 1; totalLive < 25; i++) {
+      const row = await api('/cases', { title: `分页合成案${String(i).padStart(2, '0')}` })
+      createdExtra.push(row)
+      totalLive += 1
+    }
+    const page1 = await api('/workbench/cases?page=1&pageSize=20')
+    assert.equal(page1.total, 25, '分页 total=25')
+    assert.equal(page1.cases.length, 20, '每页 20')
+    assert.equal(page1.page, 1); assert.equal(page1.pageSize, 20)
+    const page2 = await api('/workbench/cases?page=2&pageSize=20')
+    assert.equal(page2.total, 25)
+    assert.equal(page2.cases.length, 5, '第二页 5 条')
+    const pageIds = [...page1.cases, ...page2.cases].map((row) => row.id)
+    assert.equal(new Set(pageIds).size, 25, '分页无漏无重')
+    for (let i = 1; i < page2.cases.length; i++) {
+      const prev = page2.cases[i - 1], next = page2.cases[i]
+      assert.ok(prev.updatedAt > next.updatedAt || (prev.updatedAt === next.updatedAt && prev.id <= next.id), '稳定 updated_at+id 排序')
+    }
+    const badPage = await req('/workbench/cases?page=0&pageSize=20')
+    assert.equal(badPage.status, 400, '非法分页参数 400 不返回空成功')
+    // 搜索+状态过滤下 total 与页面一致
+    const filterTargets = createdExtra.slice(0, 2).map((row) => row.id)
+    withDb((db) => {
+      for (const id of filterTargets) db.prepare("UPDATE cases SET title = ?, case_status = 'closed' WHERE id = ?").run('分页筛选关键词合成案', id)
+    })
+    const filteredPage = await api('/workbench/cases?page=1&pageSize=20&q=' + encodeURIComponent('分页筛选关键词') + '&status=closed')
+    assert.equal(filteredPage.total, 2, '搜索+状态过滤 total 与页面一致')
+    assert.equal(filteredPage.cases.length, 2)
+    assert.ok(filteredPage.cases.every((row) => filterTargets.includes(row.id) && row.case_status === 'closed'))
+    const filteredPage2 = await api('/workbench/cases?page=2&pageSize=20&q=' + encodeURIComponent('分页筛选关键词') + '&status=closed')
+    assert.equal(filteredPage2.total, 2); assert.equal(filteredPage2.cases.length, 0)
+    // 回收站开关：仅 trash 案件可见；普通列表与 dashboard 计数不含 trash
+    const victim = createdExtra[2]
+    const dashBeforeVictim = (await api('/dashboard-summary')).cases.total
+    assert.equal(dashBeforeVictim, 25, '移入回收站前 dashboard 在册 25 案')
+    await api('/workbench/trash', { id: victim.id, expectedRevision: victim.revision })
+    const normalAfterTrash = await api('/workbench/cases?page=1&pageSize=20')
+    assert.equal(normalAfterTrash.total, 24, '普通列表不含 trash（total=24）')
+    assert.ok(!normalAfterTrash.cases.some((row) => row.id === victim.id), '普通列表 id 不含 trash 案')
+    const trashPage = await api('/workbench/cases?page=1&pageSize=20&lifecycle=trash')
+    assert.equal(trashPage.total, 1, '回收站视图仅 trash 案件')
+    assert.equal(trashPage.cases.length, 1)
+    assert.equal(trashPage.cases[0].id, victim.id)
+    assert.equal(trashPage.cases[0].lifecycle, 'trash')
+    const legacyList = await api('/workbench/cases')
+    assert.ok(!legacyList.cases.some((row) => row.id === victim.id), '旧 /workbench/cases 无分页调用仍不含 trash')
+    const summary = await api('/dashboard-summary')
+    assert.equal(summary.cases.total, 24, 'dashboard 计数不含 trash')
+    assert.equal(summary.cases.total, dashBeforeVictim - 1, 'dashboard 计数随 trash 减一')
+    // U0345 专项：扩到 205 案分页无漏重；搜索+状态过滤下 total 与页面一致；失败建案不冒成功
+    let live205 = (await api('/workbench/cases?page=1&pageSize=1')).total
+    for (let i = 1; live205 < 205; i++) {
+      await api('/cases', { title: `批量分页合成案${String(i).padStart(3, '0')}` })
+      live205 += 1
+    }
+    const bigFirst = await api('/workbench/cases?page=1&pageSize=20')
+    assert.equal(bigFirst.total, 205, '205 案分页 total=205')
+    const bigIds = []
+    const bigPages = Math.ceil(205 / 20)
+    for (let p = 1; p <= bigPages; p++) {
+      const pageData = await api(`/workbench/cases?page=${p}&pageSize=20`)
+      assert.equal(pageData.total, 205)
+      assert.equal(pageData.page, p)
+      bigIds.push(...pageData.cases.map((row) => row.id))
+    }
+    assert.equal(bigIds.length, 205, '205 案逐页合并 205 条无漏')
+    assert.equal(new Set(bigIds).size, 205, '205 案分页无重复')
+    const bigFiltered = await api('/workbench/cases?page=1&pageSize=20&q=' + encodeURIComponent('分页筛选关键词') + '&status=closed')
+    assert.equal(bigFiltered.total, 2, '205 案集合下搜索+状态过滤 total 与页面一致')
+    assert.equal(bigFiltered.cases.length, 2)
+    const badCreate = await req('/cases', { title: '' })
+    assert.equal(badCreate.status, 400, '创建失败具名 400')
+    assert.equal((await api('/workbench/cases?page=1&pageSize=1')).total, 205, '创建失败不冒成功事件/不增案')
+
+    // ---- A1205 负向断言：不出现 Obsidian 命令菜单/Vault 校验/Canvas 视图/query v6 gap 报告；新面不发外网/遥测 ----
+    const clientSrc = readFileSync(join(repo, 'plugins/dsh-engine/cases/client/cases-client-source.js'), 'utf8')
+    const clientBuilt = readFileSync(join(repo, 'plugins/dsh-engine/cases/client/cases-client.js'), 'utf8')
+    const p12Block = clientSrc.slice(clientSrc.indexOf('/* P12-W07'), clientSrc.indexOf('function CaseApplication'))
+    assert.ok(p12Block.includes('CaseFoldersTree') && p12Block.includes('CaseArchiveTab'), '客户端源码含案卷夹与结案案卷组件')
+    for (const forbidden of ['Obsidian', 'obsidian://', 'legal-sidecar', 'Canvas 视图', 'query v6 gap']) {
+      assert.ok(!clientSrc.includes(forbidden) && !clientBuilt.includes(forbidden), `A1205 负向：应用内不出现 ${forbidden}`)
+    }
+    assert.ok(!/https?:\/\//.test(p12Block) && !/sendBeacon|XMLHttpRequest|fetch\(/.test(p12Block), 'P12-W07 客户端新面仅走既有 api 通道，无外发/遥测')
+    const asciiEscaped = (text) => text.replace(/[^\x00-\x7F]/g, (ch) => '\\u' + ch.charCodeAt(0).toString(16).padStart(4, '0').toUpperCase())
+    const bundleHas = (needle) => clientBuilt.includes(needle) || clientBuilt.includes(asciiEscaped(needle))
+    for (const token of ['data-case-folders', 'data-case-archive', 'data-cases-pagination', 'data-trash-toggle', '案卷夹', '结案案卷', '/folders/apply-template', '/case-files/close-archive']) {
+      assert.ok(bundleHas(token), `客户端构建产物含本包标记：${token}`)
+    }
+
+    passed = true
+    console.log('P12-W07 目录骨架/夹模板/日志/YAML/三态/分页/结案案卷/A1205负向 通过')
+  } finally {
+    try { await rig.close() } catch { /* close best effort */ }
+    if (passed) { try { rmSync(rig.root, { recursive: true, force: true }) } catch { /* best effort */ } }
+  }
+})

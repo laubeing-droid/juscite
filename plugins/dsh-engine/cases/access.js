@@ -124,7 +124,7 @@ export function createCaseAccess(db,registry,ctx) {
       } else if (path==='/cases'&&post || path==='/workbench/save'&&!b.id) {
         if (b.id) throw invalid()
         await register()
-      } else if (['/cases','/cases/search','/workbench/cases','/workbench/meta','/workbench/attention','/evidence/search','/audit-events','/notification-sources'].includes(path) || path.startsWith('/conflicts')) {
+      } else if (['/cases','/cases/search','/workbench/cases','/workbench/meta','/workbench/attention','/evidence/search','/audit-events','/notification-sources','/templates'].includes(path) || path.startsWith('/conflicts')) {
         s.visible=await visibleCaseIds(actor)
         if(path==='/conflicts/records' && b.export==='1') {
           for(const id of s.visible) if (!await canAccessCase(actor,id,'export')) s.visible.delete(id)
@@ -138,7 +138,8 @@ export function createCaseAccess(db,registry,ctx) {
         }
       } else {
         let id
-        if (['/cases/get','/cases/detail','/cases/update','/cases/delete','/workbench/case','/workbench/save','/workbench/closure-fee'].includes(path)) id=b.id
+        if (['/cases/get','/cases/detail','/cases/update','/cases/delete','/workbench/case','/workbench/save','/workbench/closure-fee','/workbench/archive','/workbench/restore','/workbench/trash','/workbench/purge'].includes(path)) id=b.id
+        else if (['/case-files/skeleton','/case-files/log','/case-files/close-archive','/case-files/export-yaml','/folders','/folders/create','/folders/rename','/folders/move','/folders/delete','/folders/apply-template','/templates/save-from-case'].includes(path)) id=b.caseId
         else if (path==='/notes/item') id=await ownerCaseOf('note',b.id)
         else if (path==='/evidence') {
           if(post) throw forbidden()
@@ -163,7 +164,7 @@ export function createCaseAccess(db,registry,ctx) {
         else if (['/parties/add','/parties/list','/parties/update','/parties/delete','/notes/add','/notes/materials','/notes/save-version','/stages/add','/stages/complete','/stages/date','/manifest','/workbench/node','/workbench/node-state','/workbench/node-task','/workbench/links','/workbench/closure-preflight'].includes(path)) id=b.caseId
         else throw missing()
         if (b.caseId && id!==b.caseId || q.has('caseId') && id!==q.get('caseId')) throw missing()
-        await must(id,!post?'view':path==='/cases/delete'||path==='/evidence/delete'?'delete':'edit')
+        await must(id,!post?'view':path==='/cases/delete'||path==='/evidence/delete'||path==='/workbench/purge'?'delete':'edit')
         if (b.partyId && await ownerCaseOf('party',b.partyId)!==id) throw missing()
       }
       req.signal.throwIfAborted()

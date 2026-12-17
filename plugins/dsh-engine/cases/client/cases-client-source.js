@@ -1917,6 +1917,142 @@
       notice && h('p', { role: 'status' }, notice))
   }
 
+  /* P12-W07（A0533/A0501/N013/M020）：案卷夹页签（逻辑树 CRUD + 套用夹模板）与
+     结案案卷页签（lifecycle 三态/人工永久清理/结案案卷与 case.yaml 导出）。
+     只走本插件既有 api 通道（/folders*、/workbench/*、/case-files/*），不发外网。 */
+  function CaseFoldersTree({ caseId, expectedRevision, api: requestApi, onChanged, busy }) {
+    const call = requestApi || api
+    const [data, setData] = useState(null)
+    const [templates, setTemplates] = useState([])
+    const [templateId, setTemplateId] = useState('')
+    const [name, setName] = useState('')
+    const [parentId, setParentId] = useState('')
+    const [editing, setEditing] = useState(null)
+    const [editName, setEditName] = useState('')
+    const [moveTo, setMoveTo] = useState('')
+    const [error, setError] = useState('')
+    const [notice, setNotice] = useState('')
+    const [localBusy, setLocalBusy] = useState(false)
+    const load = async () => {
+      try { const value = await call('/folders?caseId=' + encodeURIComponent(caseId)); setData(value); setError('') } catch (e) { setError(e.message) }
+    }
+    const loadTemplates = async () => {
+      try { const value = await call('/templates'); setTemplates(value.templates || []) } catch (e) { setError(e.message) }
+    }
+    useEffect(() => { setData(null); setEditing(null); setError(''); setNotice(''); load(); loadTemplates() }, [caseId])
+    const run = async (fn, ok) => {
+      setLocalBusy(true); setError(''); setNotice('')
+      try {
+        const value = await fn()
+        if (value && value.tree) setData(value)
+        if (ok) setNotice(typeof ok === 'function' ? ok(value) : ok)
+        setEditing(null)
+        if (onChanged) await onChanged()
+      } catch (e) {
+        if (e.status === 409 || e.payload?.code === 'revision_conflict') { setError('案件版本已变化，请刷新后重试：' + e.message); if (onChanged) await onChanged() }
+        else setError(e.message)
+      } finally { setLocalBusy(false) }
+    }
+    const disabled = busy || localBusy
+    const folders = data?.folders || []
+    const optionsFor = (excludeId) => [h('option', { key: 'root', value: '' }, '顶层')].concat(folders.filter((row) => row.id !== excludeId).map((row) => h('option', { key: row.id, value: row.id }, row.name + ' · ' + row.id.slice(-6))))
+    const renderTree = (nodes, depth = 0) => (nodes || []).map((node) => h('div', { key: node.id, style: { marginLeft: depth * 16, padding: '6px 0', borderBottom: '1px solid var(--ds-border)' } },
+      h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' } },
+        h('span', { 'data-folder-id': node.id, 'data-folder-name': node.name }, node.name),
+        h('small', { style: { color: color.muted } }, node.id),
+        button('新建子夹', () => { setParentId(node.id); setName(''); setEditing(null); setError('') }, disabled, { 'data-folder-create-child': node.id }),
+        button('重命名', () => { setEditing({ id: node.id, mode: 'rename' }); setEditName(node.name); setError('') }, disabled, { 'data-folder-rename': node.id }),
+        button('移动', () => { setEditing({ id: node.id, mode: 'move' }); setMoveTo(node.parentId || ''); setError('') }, disabled, { 'data-folder-move': node.id }),
+        button('删除', () => run(() => call('/folders/delete', { caseId, folderId: node.id, expectedRevision }), '文件夹已删除（夹内原件未动）'), disabled, { 'data-folder-delete': node.id })),
+      editing?.id === node.id && editing.mode === 'rename' && h('form', { style: { display: 'flex', gap: 8, marginTop: 6 }, onSubmit: (e) => { e.preventDefault(); if (!editName.trim()) return; run(() => call('/folders/rename', { caseId, folderId: node.id, name: editName, expectedRevision }), '文件夹已重命名') } },
+        h('input', { 'aria-label': '文件夹新名称', value: editName, onChange: (e) => setEditName(e.target.value), style: control, required: true }),
+        h('button', { type: 'submit', disabled: disabled, style: primaryControl }, '保存名称'),
+        button('取消', () => setEditing(null), disabled)),
+      editing?.id === node.id && editing.mode === 'move' && h('form', { style: { display: 'flex', gap: 8, marginTop: 6 }, onSubmit: (e) => { e.preventDefault(); run(() => call('/folders/move', { caseId, folderId: node.id, parentId: moveTo || null, expectedRevision }), '文件夹已移动，folderID 不变') } },
+        h('select', { 'aria-label': '目标父文件夹', value: moveTo, onChange: (e) => setMoveTo(e.target.value), style: control }, optionsFor(node.id)),
+        h('button', { type: 'submit', disabled: disabled, style: primaryControl }, '保存移动'),
+        button('取消', () => setEditing(null), disabled)),
+      renderTree(node.children, depth + 1)))
+    return h('section', { 'data-case-folders': true, style: { padding: '8px 0' } },
+      h('h3', { style: { margin: '0 0 8px', fontSize: 14 } }, '案卷夹'),
+      h('p', { style: { color: color.muted } }, `逻辑案卷树（${folders.length} 夹）；同父下同名唯一，套用模板只补缺，不删自建夹、不动原件。`),
+      error && h('p', { role: 'alert', style: { color: color.danger } }, error),
+      notice && h('p', { role: 'status' }, notice),
+      h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginBottom: 8 } },
+        h('input', { 'aria-label': '新文件夹名称', placeholder: '新文件夹名称', value: name, onChange: (e) => setName(e.target.value), style: control }),
+        h('select', { 'aria-label': '新建父文件夹', value: parentId, onChange: (e) => setParentId(e.target.value), style: control }, optionsFor(null)),
+        button('新建文件夹', () => { if (!name.trim()) { setError('请填写文件夹名称'); return } run(() => call('/folders/create', { caseId, parentId: parentId || null, name: name.trim(), expectedRevision }), '文件夹已新建') }, disabled || !name.trim(), { 'data-folder-create-root': true }),
+        h('select', { 'aria-label': '选择夹模板', value: templateId, onChange: (e) => setTemplateId(e.target.value), style: control }, [h('option', { key: 'none', value: '' }, '选择夹模板')].concat(templates.map((tpl) => h('option', { key: tpl.id, value: tpl.id }, tpl.name)))),
+        button('套用模板', () => { if (!templateId) { setError('请先选择夹模板'); return } run(() => call('/folders/apply-template', { caseId, templateId, expectedRevision }), (value) => `模板已套用：新增 ${value?.createdCount ?? 0} 夹`) }, disabled || !templateId, { 'data-folder-apply-template': true })),
+      !data ? h('p', { style: { color: color.muted } }, '正在读取案卷夹…') : folders.length === 0 ? h('p', { style: { color: color.muted } }, '暂无案卷夹。') : renderTree(data.tree || []))
+  }
+  function CaseArchiveTab({ caseRow, api: requestApi, onChanged, busy }) {
+    const call = requestApi || api
+    const row = caseRow || {}
+    const lifecycle = row.lifecycle || 'active'
+    const lifecycleLabel = { active: '在办（active）', archived: '已归档（archived）', trash: '回收站（trash）' }[lifecycle] || lifecycle
+    const [error, setError] = useState('')
+    const [notice, setNotice] = useState('')
+    const [localBusy, setLocalBusy] = useState(false)
+    const [blocking, setBlocking] = useState(null)
+    const [archive, setArchive] = useState(null)
+    const [yaml, setYaml] = useState(null)
+    const disabled = busy || localBusy
+    const act = async (fn, ok) => {
+      setLocalBusy(true); setError(''); setNotice('')
+      try {
+        const value = await fn()
+        setNotice(typeof ok === 'function' ? ok(value) : ok)
+        if (onChanged) await onChanged()
+        return value
+      } catch (e) {
+        const stale = e.status === 409 || e.payload?.code === 'revision_conflict'
+        setError(stale && e.payload?.code !== 'purge_blocked' ? '案件版本已变化，请刷新后重试：' + e.message : e.message)
+        if (stale && e.payload?.code !== 'purge_blocked' && onChanged) await onChanged()
+      } finally { setLocalBusy(false) }
+    }
+    const changeLifecycle = (path, label) => act(() => call('/workbench/' + path, { id: row.id, expectedRevision: row.revision }), label)
+    const probePurge = async () => {
+      setLocalBusy(true); setError(''); setNotice(''); setBlocking(null)
+      try {
+        await call('/workbench/purge', { id: row.id })
+      } catch (e) {
+        if (e.payload?.code === 'purge_blocked' || (Array.isArray(e.payload?.blocking) && e.payload.blocking.length)) {
+          setBlocking(e.payload?.blocking || []); setError(e.message || '存在阻止永久清理的事项'); setLocalBusy(false); return
+        }
+        if (e.payload?.code !== 'purge_unconfirmed' && e.status !== 400) { setError(e.message); setLocalBusy(false); return }
+      }
+      const confirmed = window.confirm(`无阻止项。确认永久清理案件「${row.title}」？此操作删除案件主档与文件区，不可恢复。`)
+      if (!confirmed) { setNotice('已取消永久清理，未删除任何数据。'); setLocalBusy(false); return }
+      try {
+        await call('/workbench/purge', { id: row.id, confirm: true })
+        setNotice('案件已永久清理')
+        if (onChanged) await onChanged()
+      } catch (e) { setError(e.message) } finally { setLocalBusy(false) }
+    }
+    const purgeAfter = row.purgeAfter ?? row.purge_after
+    return h('section', { 'data-case-archive': true, style: { padding: '8px 0' } },
+      h('h3', { style: { margin: '0 0 8px', fontSize: 14 } }, '结案案卷'),
+      h('p', null, '案件生命周期：', h('strong', { 'data-case-lifecycle': lifecycle }, lifecycleLabel), row.previousStatus ? `（恢复前状态 ${row.previousStatus}）` : '', ' · 业务状态：', ({ draft: '草稿', active: '在办', closed: '已结案', archived: '已归档' }[row.case_status] || row.case_status || '未知')),
+      error && h('p', { role: 'alert', style: { color: color.danger } }, error),
+      notice && h('p', { role: 'status' }, notice),
+      h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, margin: '8px 0' } },
+        lifecycle === 'active' && button('归档', () => changeLifecycle('archive', '案件已归档（lifecycle=archived）'), disabled, { 'data-lifecycle-action': 'archive' }),
+        lifecycle !== 'trash' && button('移入回收站', () => changeLifecycle('trash', '案件已移入回收站（可恢复）'), disabled, { 'data-lifecycle-action': 'trash' }),
+        lifecycle !== 'active' && button('恢复', () => changeLifecycle('restore', '案件已恢复到在办（lifecycle=active）'), disabled, { 'data-lifecycle-action': 'restore' }),
+        lifecycle === 'trash' && button('永久清理', probePurge, disabled, { 'data-lifecycle-action': 'purge' })),
+      lifecycle === 'trash' && h('p', { 'data-purge-after': String(purgeAfter ?? '') }, '可清理时间（purge_after，仅提示不自动删除）：' + (purgeAfter ? new Date(purgeAfter).toLocaleString() : '未登记') + '；到期仍需人工确认，原件在确认前均在。'),
+      blocking && blocking.length > 0 && h('div', { 'data-purge-blocking': true, role: 'note' },
+        h('p', null, '永久清理被以下事项阻止，未删除任何数据：'),
+        h('ul', null, blocking.map((item, index) => h('li', { key: index, 'data-blocking-kind': item.kind }, item.message || JSON.stringify(item))))),
+      h('div', { style: { borderTop: '1px solid var(--ds-border)', paddingTop: 10, marginTop: 10 } },
+        h('p', null, '案卷产物：', archive?.archivePath ? h('strong', null, archive.archivePath) : '尚未生成（结案保存时自动生成，或点击重新生成）'),
+        archive && archive.partial && archive.partial.length > 0 && h('p', { role: 'note', 'data-archive-partial': true }, '部分子项读取失败（partial）：' + archive.partial.join('、')),
+        h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, margin: '8px 0' } },
+          button('重新生成', () => act(async () => { const value = await call('/case-files/close-archive', { caseId: row.id }); setArchive(value); return value }, (value) => '结案案卷已生成：' + value.archivePath), disabled, { 'data-archive-regenerate': true }),
+          button('导出 case.yaml', () => act(async () => { const value = await call('/case-files/export-yaml', { caseId: row.id }); setYaml(value); return value }, (value) => 'case.yaml 已导出：' + value.path), disabled, { 'data-export-case-yaml': true })),
+        yaml && h('p', { 'data-yaml-path': yaml.path }, '最近导出：' + yaml.filename + (yaml.timestamped ? '（原 case.yaml/AGENTS.md 受保护，改写带时间戳新文件）' : ''))))
+  }
   function CaseApplication({ navigationTarget,onNavigateApplication,activeThreadId,onSelectThread,onAskAgent,pendingIntent,ackApplicationIntent,runApplicationIntent } = {}) {
     const [rows, setRows] = useState([]), [procedures, setProcedures] = useState({})
     const [query, setQuery] = useState(''), [status, setStatus] = useState('')
@@ -1940,6 +2076,8 @@
     const targetEvidenceRef=useRef(null)
     const [filters,setFilters]=useState({sort:'updated',order:'desc',asOf:new Date().toLocaleDateString('sv-SE')})
     const [applied,setApplied]=useState(null),[receipts,setReceipts]=useState([]),[localNode,setLocalNode]=useState('')
+    // P12-W07：列表分页（pageSize=20）与回收站开关
+    const [page,setPage]=useState(1),[total,setTotal]=useState(0),[trashMode,setTrashMode]=useState(false)
     const listSeq=useRef(0)
     const filterCases=next=>{
       viewRequest.current++;setSelected(null);setForm(null);setTrashRows(null);setLinks(null);setQuery('');setStatus('');setCourtFilter('');setRoleFilter('')
@@ -1950,9 +2088,11 @@
     useEffect(()=>{if(targetNodeId)targetEvidenceRef.current?.scrollIntoView({block:'center'})},[targetNodeId,selected?.case.id,tab])
     const refresh = async () => {
       const seq=++listSeq.current
-      const result=await api('/workbench/cases?'+new URLSearchParams(filters))
-      if(seq===listSeq.current){setRows(result.cases);setApplied(result.applied)}
+      const params={...filters,page:String(page),pageSize:'20',...(query?{q:query}:{}),...(status?{status}:{}),...(courtFilter?{court:courtFilter}:{}),...(roleFilter?{our_role:roleFilter}:{}),...(trashMode?{lifecycle:'trash'}:{})}
+      const result=await api('/workbench/cases?'+new URLSearchParams(params))
+      if(seq===listSeq.current){setRows(result.cases);setApplied(result.applied);setTotal(typeof result.total==='number'?result.total:result.cases.length)}
     }
+    useEffect(()=>{setPage(1)},[query,status,courtFilter,roleFilter,trashMode,filters])
     useEffect(()=>{
       let active=true
       setRows([]);setApplied(null)
@@ -1960,7 +2100,7 @@
         if(active){setProcedures(meta.procedures);setBusy(false)}
       }).catch(e=>{if(active){setError(e.message);setBusy(false)}})
       return ()=>{active=false;listSeq.current++}
-    },[filters])
+    },[filters,page,trashMode,query,status,courtFilter,roleFilter])
     const run = async (fn) => {
       const intent=navigationTarget,runId=++runRequest.current;setBusy(true); setError(''); setNotice('');setConflictCheck(null)
       try { await fn() } catch (e) { if(e.code!=='view_superseded'&&navigationRef.current===intent&&runId===runRequest.current){setError(e.message);setConflictCheck(e.payload?.check||null)} } finally { if(navigationRef.current===intent&&runId===runRequest.current)setBusy(false) }
@@ -2077,6 +2217,7 @@
     const selectField = (label, key, values) => h('label', { style: { display: 'grid', gap: 5 } }, h('span', null, label),
       h('select', { 'aria-label':label,style: control, value: form[key], onChange: (e) => setForm({ ...form, [key]: e.target.value }) }, Object.entries(values).map(([value, text]) => h('option', { key: value, value }, text))))
     const visible = rows.filter((r) => (!status || r.case_status === status) && (!courtFilter||r.court===courtFilter) && (!roleFilter||r.our_role===roleFilter) && (!query || [r.title, r.caseNo, r.party, r.court, r.owner].some((v) => String(v || '').toLowerCase().includes(query.toLowerCase()))))
+    const listTotal = total || rows.length, totalPages = Math.max(1, Math.ceil(listTotal / 20))
     const th = (text) => h('th', { key: text, style: { textAlign: 'left', padding: 10, color: color.muted, fontWeight: 500, borderBottom: `1px solid ${color.border}` } }, text)
     const td = (content, props = {}) => h('td', { style: { padding: 10, borderBottom: `1px solid ${color.border}` }, ...props }, content)
     return h('section', { 'data-cases-workbench': true, style: { padding: 24, color: color.text, height: '100%', overflow: 'auto', background: color.background, fontSize: 13 } },
@@ -2109,7 +2250,8 @@
           (courtFilter||roleFilter)&&button('清除法院与角色筛选',()=>{setCourtFilter('');setRoleFilter('')},busy),
           h('input', { 'aria-label': '搜索案件', placeholder: '搜索案名、案号、当事人、机关', value: query, onChange: (e) => setQuery(e.target.value), style: { ...control, flex: '1 1 230px' } }),
           h('select', { 'aria-label': '案件状态', style: control, value: status, onChange: (e) => setStatus(e.target.value) }, h('option', { value: '' }, '全部状态'), Object.entries(statusNames).map(([key, label]) => h('option', { key, value: key }, label))),
-          button('回收站', () => run(async () => { const value = await caseRequest('/cases/trash'); setTrashRows(value.cases); setError(''); setNotice('') }), busy, { 'data-open-trash': true, 'aria-label': '打开回收站' })),
+          button('回收站', () => run(async () => { const value = await caseRequest('/cases/trash'); setTrashRows(value.cases); setError(''); setNotice('') }), busy, { 'data-open-trash': true, 'aria-label': '打开回收站' }),
+          h('label', { 'data-trash-toggle': true, style: { display: 'inline-flex', gap: 6, alignItems: 'center' } }, h('input', { type: 'checkbox', checked: trashMode, onChange: (e) => { setTrashMode(e.target.checked); setPage(1); setTrashRows(null); setError(''); setNotice('') } }), '回收站')),
         !trashRows&&h(AttentionStrip,{key:(selected?.case.id||'all')+filters.asOf+listSeq.current,caseId:selected?.case.id,asOf:filters.asOf,busy,onFilter:filterCases,onJump:row=>{
           if(row.kind==='node')run(()=>open(row.caseId,row.id))
           else if(!onNavigateApplication?.(row.kind==='deadline'?'butler-deadlines':'hearing-calendar',{caseId:row.caseId,sourceId:row.id}))setError('来源入口不可用')
@@ -2118,6 +2260,10 @@
         h('div', { style: { overflowX: 'auto' } }, h('table', { style: { width: '100%', borderCollapse: 'collapse' } },
           h('thead', null, h('tr', null, ['案名 / 案号', '委托人', '程序 / 机关', '标的额（元）', '命中节点', '状态', '操作'].map(th))),
           h('tbody', null, visible.map((r) => h('tr', { key: r.id }, td(h('div', null, h('strong', { style: { fontWeight: 500 } }, r.title), h('div', { style: { color: color.muted, marginTop: 4 } }, r.caseNo || '尚无案号'))), td(r.party || '待补充'), td(h('div', null, procedures[r.case_type] || '待确认程序', h('div', { style: { color: color.muted } }, r.court))), td(money(r.amount_cents)), td(r.attentionCount), td(statusNames[r.case_status] || '待确认'), td(button('打开', () => run(() => open(r.id)), busy))))))),
+        h('div', { 'data-cases-pagination': true, style: { display: 'flex', gap: 8, alignItems: 'center', margin: '10px 0' } },
+          button('上一页', () => setPage((p) => Math.max(1, p - 1)), busy || page <= 1, { 'data-page-prev': true }),
+          h('span', { 'data-page-info': true }, `页 ${page}／共 ${totalPages} 页（${listTotal} 件）`),
+          button('下一页', () => setPage((p) => p + 1), busy || page >= totalPages, { 'data-page-next': true })),
         visible.length === 0 && h('p', { style: { padding: '28px 0', color: color.muted } }, rows.length ? '没有符合条件的案件，调整筛选后重试。' : '还没有案件。点击“新建案件”建立第一份案卷。')) : h('div', { 'data-trash-view': true },
           h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', marginBottom: 10 } }, button('返回案件列表', () => setTrashRows(null), busy), h('span', { style: { color: color.muted } }, `回收站 ${trashRows.length} 件（恢复回原状态；彻底删除需先解除来件/案源等关联）`)),
           trashRows.length ? h('div', { style: { overflowX: 'auto' } }, h('table', { style: { width: '100%', borderCollapse: 'collapse' } },
@@ -2234,7 +2380,7 @@
           h(CasePlaybook,{key:'playbook-'+selected.case.id,caseId:selected.case.id}),
           h(CaseThreads,{key:selected.case.id,caseId:selected.case.id,activeThreadId,onSelectThread}),
           h(CaseBlockersBanner,{key:'blockers-'+selected.case.id,caseId:selected.case.id}),
-          h('div', { role: 'tablist', 'aria-label': '案件资料', style: { display: 'flex',flexWrap:'wrap', gap: 8, marginBottom: 16 } }, [['nodes','工作节点'],['tasks','关联待办'],['deadlines','法律期限'],['schedule','办案日程'],['hearings','庭期'],['parties','当事人'],['evidence','证据材料'],['analysis','案件分析'],['facts','事实候选'],['factsheet','事实底稿'],['chronology','编年史'],['interview','问卷文件'],['mail','回邮短码'],['notes','办案笔记'],['profile','画像待核'],['processing','合规登记'],['filings','实体合规'],['own-words','法官原话'],['docket','来文监查'],['syllogism','三段论']].map(([key, label]) => button(label, () => setTab(key), false, { key, role: 'tab', 'aria-selected': tab === key }))),
+          h('div', { role: 'tablist', 'aria-label': '案件资料', style: { display: 'flex',flexWrap:'wrap', gap: 8, marginBottom: 16 } }, [['nodes','工作节点'],['tasks','关联待办'],['deadlines','法律期限'],['schedule','办案日程'],['hearings','庭期'],['parties','当事人'],['evidence','证据材料'],['analysis','案件分析'],['facts','事实候选'],['factsheet','事实底稿'],['chronology','编年史'],['interview','问卷文件'],['mail','回邮短码'],['notes','办案笔记'],['profile','画像待核'],['processing','合规登记'],['filings','实体合规'],['own-words','法官原话'],['docket','来文监查'],['syllogism','三段论'],['folders','案卷夹'],['archive','结案案卷']].map(([key, label]) => button(label, () => setTab(key), false, { key, role: 'tab', 'aria-selected': tab === key }))),
           tab === 'factsheet' && h(FactSheetPanel, { key: 'factsheet-' + selected.case.id, caseId: selected.case.id }),
           tab === 'chronology' && h(ChronologyPanel, { key: 'chronology-' + selected.case.id, caseId: selected.case.id }),
           tab === 'facts' && h(CaseFactCandidates,{key:'facts-'+selected.case.id,caseId:selected.case.id}),
@@ -2295,7 +2441,9 @@
           /* P08-W06（A0399）：来文监查页签——feed 检查记录/文书候选/deadline lead 待核列表。 */
           tab === 'docket' && h(DocketWatchPanel, { caseId: selected.case.id, onChanged: () => open(selected.case.id) }),
           /* P04-W07（A0642）：显式法律三段论 tab——四步结构登记+weakLinks 转补件任务（走现 /workbench/node-task）。 */
-          tab === 'syllogism' && h(SyllogismPanel, { caseId: selected.case.id, evidence, onAskAgent }))
+          tab === 'syllogism' && h(SyllogismPanel, { caseId: selected.case.id, evidence, onAskAgent }),
+          tab === 'folders' && h(CaseFoldersTree, { key: 'folders-' + selected.case.id, caseId: selected.case.id, expectedRevision: selected.case.revision, api: caseRequest, onChanged: () => open(selected.case.id), busy }),
+          tab === 'archive' && h(CaseArchiveTab, { key: 'archive-' + selected.case.id, caseRow: selected.case, api: caseRequest, onChanged: () => open(selected.case.id), busy }))
   }
   const leadStyles = `.jc-leads{height:100%;overflow:auto;padding:24px;color:var(--ds-text);background:var(--ds-background)}.jc-leads *{box-sizing:border-box}.jc-leads input,.jc-leads select,.jc-leads textarea{font:inherit;color:inherit;background:var(--ds-panel);border:1px solid var(--ds-border);border-radius:6px;padding:8px 10px;min-height:36px}.jc-leads label{display:grid;gap:6px}.jc-leads .muted{color:var(--ds-text-muted);line-height:1.6}.jc-leads .actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.jc-leads .fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}.jc-leads .board{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-top:22px}.jc-leads .column{min-width:0;border-top:2px solid var(--ds-border);padding-top:12px}.jc-leads .lead{border-bottom:1px solid var(--ds-border);padding:15px 0}.jc-leads h1{font-size:24px;margin:0;font-weight:600}.jc-leads h2{font-size:18px;font-weight:550}.jc-leads .danger{color:var(--ds-danger)}.jc-leads .primary{background:var(--ds-accent);color:var(--ds-accent-foreground);border-color:var(--ds-accent)}@media(max-width:1000px){.jc-leads .board{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:650px){.jc-leads{padding:16px}.jc-leads .board,.jc-leads .fields{grid-template-columns:1fr}}`
   const leadStages = { lead: '潜在线索', prospect: '意向沟通', converted: '已委托', lost: '已流失' }

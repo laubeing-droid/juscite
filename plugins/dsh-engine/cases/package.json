@@ -17,6 +17,8 @@
   "files": [
     "index.js",
     "registry.js",
+    "case-files.js",
+    "folders.js",
     "access.js",
     "assignments.js",
     "walls.js",

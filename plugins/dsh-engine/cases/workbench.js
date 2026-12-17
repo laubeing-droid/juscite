@@ -170,22 +170,35 @@ export function createCaseWorkbench(cases, clients) {
       const data=detail(id)
       return {...data,fees,parties:data.parties.map(p=>({...p,client:p.clientId?clients.get(p.clientId):null}))}
     },
-    list({ query = '', status = '', court = '', our_role = '', caseId='',day='',sort='updated', order='desc', dueWindow='', month='', monthField='', asOf=today(), workspaceId='' } = {}) {
+    list({ query = '', status = '', court = '', our_role = '', caseId='',day='',sort='updated', order='desc', dueWindow='', month='', monthField='', asOf=today(), workspaceId='', page, pageSize, lifecycle='' } = {}) {
       const match=matchesCase({caseId,query,status,court,our_role})
       const key=sort==='created'?'created_at':'updated_at',direction=order==='asc'?'ASC':'DESC'
-      const rows=db.prepare("SELECT * FROM cases WHERE deleted_at='' ORDER BY "+key+' '+direction+', id').all().filter(row=>!cases.access||cases.access.visible(row.id)).map(rowToCase)
-      const counts=new Map(),dated=new Set(),end=endOfWindow(asOf)
-      for(const node of db.prepare(activeNodes+" AND n.status='open'").all()){
-        const bucket=windowOf(node.due_date,asOf,end)
-        if(!bucket)continue
-        dated.add(node.case_id)
-        if(bucket!=='later'&&(!dueWindow||dueWindow==='all'||dueWindow===bucket))counts.set(node.case_id,(counts.get(node.case_id)||0)+1)
+      const buildRows=()=>{
+        const baseWhere=lifecycle==='trash'?"lifecycle='trash'":"deleted_at='' AND lifecycle<>'trash'"
+        const rows=db.prepare('SELECT * FROM cases WHERE '+baseWhere+' ORDER BY '+key+' '+direction+', id').all().filter(row=>!cases.access||cases.access.visible(row.id)).map(rowToCase)
+        const counts=new Map(),dated=new Set(),end=endOfWindow(asOf)
+        for(const node of db.prepare(activeNodes+" AND n.status='open'").all()){
+          const bucket=windowOf(node.due_date,asOf,end)
+          if(!bucket)continue
+          dated.add(node.case_id)
+          if(bucket!=='later'&&(!dueWindow||dueWindow==='all'||dueWindow===bucket))counts.set(node.case_id,(counts.get(node.case_id)||0)+1)
+        }
+        const fields=monthField==='opened'?['opened_on']:monthField==='closed'?['closed_on']:['opened_on','closed_on']
+        for(const row of rows)row.attentionCount=counts.get(row.id)||0
+        return rows.filter(match).filter(r=>(!month||fields.some(k=>validDate(r[k])&&r[k]<=asOf&&r[k].startsWith(month)))&&
+          (!day||fields.some(k=>r[k]===day&&day<=asOf))&&(!dueWindow||(dueWindow==='none'?!dated.has(r.id):r.attentionCount>0))&&
+          caseBelongsToWorkspace(db,r.id,workspaceId))
       }
-      const fields=monthField==='opened'?['opened_on']:monthField==='closed'?['closed_on']:['opened_on','closed_on']
-      for(const row of rows)row.attentionCount=counts.get(row.id)||0
-      return rows.filter(match).filter(r=>(!month||fields.some(k=>validDate(r[k])&&r[k]<=asOf&&r[k].startsWith(month)))&&
-        (!day||fields.some(k=>r[k]===day&&day<=asOf))&&(!dueWindow||(dueWindow==='none'?!dated.has(r.id):r.attentionCount>0))&&
-        caseBelongsToWorkspace(db,r.id,workspaceId))
+      const paged=Number.isSafeInteger(page)&&page>0&&Number.isSafeInteger(pageSize)&&pageSize>0
+      if(!paged)return buildRows()
+      const advanced=Boolean(caseId||day||dueWindow||month||workspaceId||sort!=='updated'||order!=='desc')
+      if(advanced){
+        const all=buildRows(),total=all.length
+        return {cases:all.slice((page-1)*pageSize,page*pageSize),total,page,pageSize}
+      }
+      const result=cases.pageCases({query,status,court,our_role,lifecycle:lifecycle==='trash'?'trash':'active',page,pageSize})
+      const rows=result.ids.map(id=>cases.get(id)).filter(Boolean)
+      return {cases:rows,total:result.total,page,pageSize}
     },
     /** P12-W14（A0965）：relocate 提交沿现 CaseRegistry 公共根字段做 CAS 更新；旧值不符 409。 */
     relocateWorkspace(input = {}) {
@@ -301,7 +314,7 @@ export function createCaseWorkbench(cases, clients) {
   }
 }
 
-export function mountCaseWorkbench(ctx, { cases, clients }) {
+export function mountCaseWorkbench(ctx, { cases, clients, caseFiles }) {
   const service = createCaseWorkbench(cases, clients)
   const requests=new Set(),controllers=new Set();let closing=false
   const headers=()=>({...ctx.connection.requestHeaders?.()??{}})
@@ -344,12 +357,23 @@ export function mountCaseWorkbench(ctx, { cases, clients }) {
   route('/cases', ['GET', 'HEAD'], (request) => {
     const q = new URL(request.url).searchParams
     const workspaceId = q.get('workspaceId') || ''
-    const applied={...caseFilters(q),...(workspaceId?{workspaceId}:{}),...(q.has('day')?{day:requireCalendarDate(q.get('day'),'日报日期')}:{}),sort:q.get('sort')==='created'?'created':'updated',order:q.get('order')==='asc'?'asc':'desc',
+    const pageRaw = q.get('page'), pageSizeRaw = q.get('pageSize')
+    let page, pageSize
+    if (pageRaw !== null || pageSizeRaw !== null) {
+      page = Number(pageRaw ?? '1'); pageSize = Number(pageSizeRaw ?? '20')
+      if (!Number.isSafeInteger(page) || page < 1 || !Number.isSafeInteger(pageSize) || pageSize < 1 || pageSize > 500) {
+        throw invalid('分页参数 page/pageSize 必须为正整数（pageSize 1..500）')
+      }
+    }
+    const lifecycleRaw = q.get('lifecycle') || ''
+    if (lifecycleRaw && !['active', 'archived', 'trash'].includes(lifecycleRaw)) throw invalid('lifecycle 仅支持 active/archived/trash')
+    const applied={...caseFilters(q),...(lifecycleRaw?{lifecycle:lifecycleRaw}:{}),...(workspaceId?{workspaceId}:{}),...(q.has('day')?{day:requireCalendarDate(q.get('day'),'日报日期')}:{}),sort:q.get('sort')==='created'?'created':'updated',order:q.get('order')==='asc'?'asc':'desc',
       dueWindow:['overdue','today','next7','none','all'].includes(q.get('dueWindow'))?q.get('dueWindow'):'',
       month:/^\d{4}-(0[1-9]|1[0-2])$/.test(q.get('month'))?q.get('month'):'',
       monthField:['opened','closed'].includes(q.get('monthField'))?q.get('monthField'):'',asOf:requireCalendarDate(q.get('asOf')||today(),'汇总日期')}
-    const rows = service.list({ ...applied, query: applied.q })
-    return { cases: rows, count: rows.length, applied }
+    const result = service.list({ ...applied, query: applied.q, ...(page !== undefined ? { page, pageSize } : {}), ...(lifecycleRaw ? { lifecycle: lifecycleRaw } : {}) })
+    if (Array.isArray(result)) return { cases: result, count: result.length, applied }
+    return { cases: result.cases, count: result.cases.length, total: result.total, page: result.page, pageSize: result.pageSize, applied }
   })
   route('/case', ['GET', 'HEAD'], (request) => {
     const q = new URL(request.url).searchParams
@@ -451,7 +475,40 @@ export function mountCaseWorkbench(ctx, { cases, clients }) {
       return{...service.detail(input.caseId),task:result.task,taskSync:{status:'ready',applied:result.applied,reason:result.reason}}
     }catch(error){return{...service.detail(input.caseId),taskSync:{status:'pending'},partial:{task:'节点状态已保存，待办关联或状态尚待同步：'+error.message+'；可重试同一状态，不重写节点事实。'}}}
   })
-  route('/save', ['POST'], async(request,signal)=>{const requestHeaders=headers(),result=service.save(await request.json());return['closed','archived'].includes(result.case.case_status)&&result.case.closed_on?syncFee(result.case.id,requestHeaders,signal):result})
+  route('/save', ['POST'], async(request,signal)=>{
+    const requestHeaders=headers(),input=await request.json()
+    const previous=!input?.id?null:cases.get(input.id)
+    const result=service.save(input)
+    if(input?.id&&previous&&previous.case_status!=='closed'&&input.case_status==='closed'&&typeof caseFiles?.buildCloseCaseArchive==='function'){
+      try{result.closeArchive=caseFiles.buildCloseCaseArchive(result.case.id)}
+      catch(error){result.closeArchiveError=error?.message??String(error)}
+    }
+    if(['closed','archived'].includes(result.case.case_status)&&result.case.closed_on){
+      const synced=await syncFee(result.case.id,requestHeaders,signal)
+      if(result.closeArchive!==undefined)synced.closeArchive=result.closeArchive
+      if(result.closeArchiveError!==undefined)synced.closeArchiveError=result.closeArchiveError
+      return synced
+    }
+    return result
+  })
+  // P12-W07 A0501：lifecycle 三态路由（归档/移入回收站/恢复/永久清理），均经 mutateCase(expectedRevision)；
+  // 永久清理需人工 confirm:true，阻止项由 purgeCase 逐项列出（purge_blocked 409）。
+  const lifecycleRoute = (path, method) => route(path, ['POST'], async (request) => {
+    const input = await request.json() ?? {}
+    if (typeof input.id !== 'string' || !input.id.trim()) throw invalid('请指定案件 id')
+    if (!Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 1) throw invalid('请携带案件 expectedRevision 正整数')
+    const updated = cases[method](input.id, input.expectedRevision, method === 'trashCase' ? { retentionDays: input.retentionDays } : undefined)
+    if (!updated) throw new NamedApiError('not_found', '案件不存在', 404)
+    return service.detail(input.id)
+  })
+  lifecycleRoute('/archive', 'archiveCase')
+  lifecycleRoute('/trash', 'trashCase')
+  lifecycleRoute('/restore', 'restoreCase')
+  route('/purge', ['POST'], async (request) => {
+    const input = await request.json() ?? {}
+    if (typeof input.id !== 'string' || !input.id.trim()) throw invalid('请指定案件 id')
+    return cases.purgeCase(input.id, { confirm: input.confirm === true })
+  })
   // P08-W06（A0536）：日程覆盖读面路由——query caseIds 逗号分隔；schedule 读面不可达
   // 时该案返回 coverage unavailable，不把全案判缺失。
   route('/calendar-coverage', ['GET', 'HEAD'], (request, signal) => {
@@ -485,19 +542,19 @@ export function mountCaseWorkbench(ctx, { cases, clients }) {
   //    非自动公开整目录；公开副本列表与撤回数据由本服务返回。路由闸在 handler
   //    内经 cases.access.must 落地（团队模式按案校验，本地模式恒过）；呈现入参
   //    caseId+materialId+party，材料归属走 access.ownerCaseOf 共享真源。 ──
-  const caseFiles = createCaseFiles({ cases })
-  route('/evidence/present', ['POST'], async (request) => caseFiles.presentCaseEvidence(await request.json() ?? {}))
+  const presentations = createCaseFiles({ cases })
+  route('/evidence/present', ['POST'], async (request) => presentations.presentCaseEvidence(await request.json() ?? {}))
   route('/evidence/presented', ['GET', 'HEAD'], async (request) => {
     const q = new URL(request.url).searchParams
     const caseId = q.get('caseId') ?? ''
     if (!caseId.trim()) throw invalid('请指定案件')
     if (cases.access?.team) await cases.access.must(caseId, 'view')
-    return caseFiles.list(caseId, { includeRettracted: q.get('includeRettracted') !== '0' })
+    return presentations.list(caseId, { includeRettracted: q.get('includeRettracted') !== '0' })
   })
   route('/evidence/retract', ['POST'], async (request) => {
     const input = await request.json() ?? {}
     if (typeof input?.id !== 'string' || !input.id) throw invalid('请指定呈示记录 ID')
-    return caseFiles.retract(input.id, { caseId: typeof input.caseId === 'string' ? input.caseId : undefined, actor: input.actor })
+    return presentations.retract(input.id, { caseId: typeof input.caseId === 'string' ? input.caseId : undefined, actor: input.actor })
   })
   ctx.effect(()=>async()=>{closing=true;for(const controller of controllers)controller.abort();await Promise.all([...requests])})
   return service

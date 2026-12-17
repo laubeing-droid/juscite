@@ -617,6 +617,12 @@ export function rowToCase(r) {
     stage: r.stage, summary: r.summary, strategies: r.strategies, risk: r.risk,
     revision: r.revision, createdAt: r.created_at, updatedAt: r.updated_at,
     ...Object.fromEntries(Object.keys(CASE_COLUMNS).map((key) => [key, r[key]])),
+    // P12-W07 A0501：lifecycle 三态与 case_status 业务状态分开两列体系。
+    lifecycle: r.lifecycle || 'active',
+    archivedAt: r.archived_at ?? null,
+    trashedAt: r.trashed_at ?? null,
+    purgeAfter: r.purge_after ?? null,
+    previousStatus: r.previous_status || '',
     closureFee:{id:r.closure_fee_id||'',sync:r.closure_fee_sync||'',error:r.closure_fee_error||''},
   }
 }
@@ -905,6 +911,14 @@ export class CasesRegistryStore {
     for(const column of ['closure_fee_id','closure_fee_sync','closure_fee_error'])if(!caseColumns.has(column))this.db.exec(`ALTER TABLE cases ADD COLUMN ${column} TEXT NOT NULL DEFAULT ''`)
     // P13-W17 K0461 回收站两列：ISO 日期字符串，空串=未删。
     for(const column of ['deleted_at','deleted_from_status'])if(!caseColumns.has(column))this.db.exec(`ALTER TABLE cases ADD COLUMN ${column} TEXT NOT NULL DEFAULT ''`)
+    // P12-W07 A0501：lifecycle 三态（active|archived|trash）与 purge_after 五列，沿缺列即 ALTER 迁移。
+    for (const [column, ddl] of Object.entries({
+      lifecycle: "TEXT NOT NULL DEFAULT 'active'",
+      archived_at: 'INTEGER',
+      trashed_at: 'INTEGER',
+      purge_after: 'INTEGER',
+      previous_status: "TEXT NOT NULL DEFAULT ''",
+    })) if (!caseColumns.has(column)) this.db.exec(`ALTER TABLE cases ADD COLUMN ${column} ${ddl}`)
     // P13-W17 K0173（主审改口 2026-12-10）：日志版本与材料账落本库两张新表
     //（不改 cases/notes.js、不动 notes 主档表结构；解绑只删本表行，不动证据面）。
     this.db.exec(`
@@ -926,6 +940,8 @@ export class CasesRegistryStore {
     this.db.exec("CREATE UNIQUE INDEX IF NOT EXISTS case_stage_template_unique ON case_stage_events(case_id,template_key) WHERE template_key<>''")
     this.db.exec('CREATE TABLE IF NOT EXISTS case_import_batches(token TEXT PRIMARY KEY,actor TEXT,source TEXT,mode TEXT,case_id TEXT,digest TEXT,previous TEXT,saved TEXT,response TEXT); CREATE INDEX IF NOT EXISTS case_import_source ON case_import_batches(actor,source,mode)')
     this.caseRoot = caseRoot ?? null
+    this.evidenceStore = null
+    this.caseFolders = null
   }
 
   // ---- 案件 CRUD ----
@@ -1168,9 +1184,11 @@ export class CasesRegistryStore {
     const row = this.db.prepare('SELECT * FROM cases WHERE id = ?').get(id)
     if (!row) return false
     if (row.deleted_at) return true
+    const now = Date.now()
+    const purgeAfter = now + 30 * 86400000
     const result = this.db
-      .prepare("UPDATE cases SET deleted_at = ?, deleted_from_status = ?, case_status = 'archived', updated_at = ?, revision = revision + 1 WHERE id = ? AND deleted_at = ''")
-      .run(new Date().toISOString().slice(0, 10), row.case_status, Date.now(), id)
+      .prepare("UPDATE cases SET deleted_at = ?, deleted_from_status = ?, case_status = 'archived', lifecycle = 'trash', trashed_at = ?, purge_after = ?, previous_status = ?, updated_at = ?, revision = revision + 1 WHERE id = ? AND deleted_at = ''")
+      .run(new Date(now).toISOString().slice(0, 10), row.case_status, now, purgeAfter, row.case_status, now, id)
     if (!result.changes) {
       // 并发窗已先删：重读一次，已删则 true 否则 false。
       return Boolean(this.db.prepare('SELECT deleted_at FROM cases WHERE id = ?').get(id)?.deleted_at)
@@ -1186,7 +1204,7 @@ export class CasesRegistryStore {
       const row = this.db.prepare('SELECT * FROM cases WHERE id = ?').get(id)
       if (!row || !row.deleted_at) throw new NamedApiError('not_found', '回收站中不存在该案件', 404)
       this.db
-        .prepare("UPDATE cases SET case_status = deleted_from_status, deleted_at = '', deleted_from_status = '', updated_at = ?, revision = revision + 1 WHERE id = ? AND deleted_at <> ''")
+        .prepare("UPDATE cases SET case_status = deleted_from_status, deleted_at = '', deleted_from_status = '', lifecycle = 'active', archived_at = NULL, trashed_at = NULL, purge_after = NULL, previous_status = '', updated_at = ?, revision = revision + 1 WHERE id = ? AND deleted_at <> ''")
         .run(Date.now(), id)
       this.appendAudit('case.restore', id, { toStatus: row.deleted_from_status })
       return this.get(id)
@@ -1204,6 +1222,172 @@ export class CasesRegistryStore {
       }
     }
     return this.remove(id)
+  }
+
+  // ---- P12-W07 A0501 归档三态（lifecycle=active|archived|trash，与业务 case_status 分开）----
+  // 三态迁移全走 mutateCase(expectedRevision) 并 appendAudit；无任何定时器自动删除。
+
+  archiveCase(id, expectedRevision) {
+    return this.mutateCase(id, expectedRevision, () => {
+      const row = this.db.prepare('SELECT * FROM cases WHERE id = ?').get(id)
+      if (!row) throw new NamedApiError('not_found', `案件不存在: ${id}`, 404)
+      const currentLifecycle = row.lifecycle || 'active'
+      if (currentLifecycle !== 'active') {
+        throw new NamedApiError('lifecycle_conflict', `仅 active 案件可归档（当前 ${currentLifecycle}）`, 409, { lifecycle: currentLifecycle })
+      }
+      const now = Date.now()
+      const previous = row.previous_status || row.case_status || ''
+      this.db.prepare("UPDATE cases SET previous_status = ?, lifecycle = 'archived', archived_at = ?, updated_at = ?, revision = revision + 1 WHERE id = ?")
+        .run(previous, now, now, id)
+      this.appendAudit('case.lifecycle.archive', id, { from: row.case_status || '' })
+      return this.get(id)
+    })
+  }
+
+  trashCase(id, expectedRevision, options = {}) {
+    return this.mutateCase(id, expectedRevision, () => {
+      const row = this.db.prepare('SELECT * FROM cases WHERE id = ?').get(id)
+      if (!row) throw new NamedApiError('not_found', `案件不存在: ${id}`, 404)
+      const currentLifecycle = row.lifecycle || 'active'
+      if (currentLifecycle === 'trash') {
+        throw new NamedApiError('lifecycle_conflict', '案件已在回收站', 409, { lifecycle: 'trash' })
+      }
+      if (!['active', 'archived'].includes(currentLifecycle)) {
+        throw new NamedApiError('lifecycle_conflict', `当前状态不可移入回收站（${currentLifecycle}）`, 409, { lifecycle: currentLifecycle })
+      }
+      // 30 天默认为用户可配置等待期，不是法律保管结论；仅作 purge_after 展示/门槛。
+      const retentionDays = options?.retentionDays === undefined ? 30 : Number(options.retentionDays)
+      if (!Number.isSafeInteger(retentionDays) || retentionDays < 1 || retentionDays > 3650) {
+        throw new NamedApiError('validation_error', 'retentionDays 须为 1..3650 的整数', 400)
+      }
+      const now = Date.now()
+      const purgeAfter = now + retentionDays * 86400000
+      const previous = row.previous_status || row.case_status || ''
+      // 同步旧 deleted_at/deleted_from_status 两列，使旧列表/dashboard 过滤与 P13-W17 回收站视图同步。
+      this.db.prepare("UPDATE cases SET lifecycle = 'trash', trashed_at = ?, purge_after = ?, previous_status = ?, deleted_at = ?, deleted_from_status = ?, updated_at = ?, revision = revision + 1 WHERE id = ?")
+        .run(now, purgeAfter, previous, new Date(now).toISOString().slice(0, 10), row.case_status || '', now, id)
+      this.appendAudit('case.lifecycle.trash', id, { from: currentLifecycle, purgeAfter, retentionDays })
+      return this.get(id)
+    })
+  }
+
+  restoreCase(id, expectedRevision) {
+    return this.mutateCase(id, expectedRevision, () => {
+      const row = this.db.prepare('SELECT * FROM cases WHERE id = ?').get(id)
+      if (!row) throw new NamedApiError('not_found', `案件不存在: ${id}`, 404)
+      const currentLifecycle = row.lifecycle || 'active'
+      if (currentLifecycle !== 'archived' && currentLifecycle !== 'trash') {
+        throw new NamedApiError('lifecycle_conflict', `当前状态不可恢复（${currentLifecycle}）`, 409, { lifecycle: currentLifecycle })
+      }
+      const restoredStatus = row.previous_status || row.case_status || ''
+      const now = Date.now()
+      this.db.prepare("UPDATE cases SET lifecycle = 'active', archived_at = NULL, trashed_at = NULL, purge_after = NULL, case_status = ?, deleted_at = '', deleted_from_status = '', previous_status = '', updated_at = ?, revision = revision + 1 WHERE id = ?")
+        .run(restoredStatus, now, id)
+      this.appendAudit('case.lifecycle.restore', id, { to: restoredStatus, from: currentLifecycle })
+      return this.get(id)
+    })
+  }
+
+  /**
+   * 永久清理（P12-W07 A0501）：仅 lifecycle=trash 且人工显式 confirm:true 才执行。
+   * 先逐项列出四类阻止项（case_status=active / open 工作节点 / evidence 登记 / open 利冲行），
+   * 命中抛 purge_blocked 409 {blocking:[...]}；无阻止才走现 remove() 链并记审计。
+   * 无定时器：不到点自动调用。
+   */
+  purgeCase(id, options = {}) {
+    const row = this.db.prepare('SELECT * FROM cases WHERE id = ?').get(id)
+    if (!row) throw new NamedApiError('not_found', `案件不存在: ${id}`, 404)
+    if ((row.lifecycle || 'active') !== 'trash') {
+      throw new NamedApiError('conflict', '物理删除只允许对回收站中的案件执行', 409)
+    }
+    const blocking = []
+    if (row.case_status === 'active') {
+      blocking.push({ kind: 'case_status', code: 'active_case', message: '案件仍在办（case_status=active）' })
+    }
+    const openStages = this.db.prepare("SELECT id, name FROM case_stage_events WHERE case_id = ? AND status = 'open' ORDER BY position ASC, created_at ASC, id ASC").all(id)
+    if (openStages.length) {
+      blocking.push({
+        kind: 'open_stages', code: 'open_stage_events', count: openStages.length,
+        items: openStages.map((item) => ({ id: item.id, name: item.name })),
+        message: `存在 ${openStages.length} 个未完成工作节点`,
+      })
+    }
+    let evidenceCount = 0
+    if (typeof this.evidenceStore?.listByCase === 'function') {
+      try {
+        evidenceCount = this.evidenceStore.listByCase(id).length
+      } catch (error) {
+        blocking.push({ kind: 'evidence', code: 'evidence_unreadable', message: '证据登记无法读取：' + (error?.message ?? '未知错误') })
+      }
+    }
+    if (evidenceCount > 0) {
+      blocking.push({ kind: 'evidence', code: 'evidence_registered', count: evidenceCount, message: `存在 ${evidenceCount} 项证据登记` })
+    }
+    const openConflicts = this.db.prepare("SELECT id, query_name FROM conflict_checks WHERE hit_case_id = ? AND status = 'open' ORDER BY created_at ASC, id ASC").all(id)
+    if (openConflicts.length) {
+      blocking.push({
+        kind: 'conflict_checks', code: 'open_conflict_check', count: openConflicts.length,
+        items: openConflicts.map((item) => ({ id: item.id, queryName: item.query_name })),
+        message: `存在 ${openConflicts.length} 条待核对利冲记录`,
+      })
+    }
+    if (blocking.length) {
+      throw new NamedApiError('purge_blocked', '存在阻止永久清理的事项，未删除任何数据', 409, { blocking })
+    }
+    if (options?.confirm !== true) {
+      throw new NamedApiError('purge_unconfirmed', '永久清理须人工显式确认（confirm:true）', 400)
+    }
+    const removed = this.remove(id)
+    if (!removed) throw new NamedApiError('not_found', `案件不存在: ${id}`, 404)
+    this.appendAudit('case.lifecycle.purge', id, {})
+    return { purged: true, id }
+  }
+
+  /**
+   * 列表分页（U0345/U0348）：参数化 SQL + LIKE 字面转义 + 稳定 updated_at DESC,id 排序，
+   * 返回 {ids,total}；默认 lifecycle<>'trash'（并滤旧软删），显式 lifecycle='trash' 只查回收站。
+   */
+  pageCases({ query = '', status = '', court = '', our_role = '', lifecycle = '', page = 1, pageSize = 20 } = {}) {
+    if (!Number.isSafeInteger(page) || page < 1) throw new NamedApiError('validation_error', 'page 必须为正整数', 400)
+    if (!Number.isSafeInteger(pageSize) || pageSize < 1 || pageSize > 500) {
+      throw new NamedApiError('validation_error', 'pageSize 必须为 1..500 的正整数', 400)
+    }
+    const where = []
+    const params = []
+    if (lifecycle === 'trash') {
+      where.push("lifecycle = 'trash'")
+    } else if (lifecycle === 'archived') {
+      where.push("lifecycle = 'archived' AND deleted_at = ''")
+    } else {
+      where.push("lifecycle <> 'trash' AND deleted_at = ''")
+    }
+    const needle = typeof query === 'string' ? query.trim() : ''
+    if (needle) {
+      const like = `%${needle.replace(/[\\%_]/g, (match) => `\\${match}`)}%`
+      where.push("(title LIKE ? ESCAPE '\\' OR case_no LIKE ? ESCAPE '\\' OR party LIKE ? ESCAPE '\\' OR owner LIKE ? ESCAPE '\\' OR case_status LIKE ? ESCAPE '\\')")
+      params.push(like, like, like, like, like)
+    }
+    if (typeof status === 'string' && status.trim()) {
+      if (!['draft', 'active', 'closed', 'archived'].includes(status.trim())) {
+        throw new NamedApiError('validation_error', '案件状态筛选值无效', 400)
+      }
+      where.push('case_status = ?')
+      params.push(status.trim())
+    }
+    if (typeof court === 'string' && court.trim()) {
+      where.push('court = ?')
+      params.push(court.trim())
+    }
+    if (typeof our_role === 'string' && our_role.trim()) {
+      where.push('our_role = ?')
+      params.push(our_role.trim())
+    }
+    const whereSql = `WHERE ${where.join(' AND ')}`
+    const total = Number(this.db.prepare(`SELECT COUNT(*) AS total FROM cases ${whereSql}`).get(...params).total)
+    const rows = this.db.prepare(
+      `SELECT id FROM cases ${whereSql} ORDER BY updated_at DESC, id ASC LIMIT ? OFFSET ?`,
+    ).all(...params, pageSize, (page - 1) * pageSize)
+    return { ids: rows.map((row) => row.id), total }
   }
 
   /** cases:setSummary / setStrategies / setRisk。P13-W17 A0213：值全等（isDeepStrictEqual）
@@ -1993,6 +2177,7 @@ async function tasksByCaseLoopback(caseId, requestHeaders = {}) {
 export function mountRegistryFace(ctx, config, deps = {}) {
   const paths = resolveRegistryPaths(config)
   const cases = new CasesRegistryStore(paths.casesDb, paths.caseRoot)
+  cases.evidenceStore = deps.evidenceStore ?? null
   const clients = new ClientsBookStore(paths.clientsDb)
   const access = cases.access = createCaseAccess(cases.db,{cases,clients,evidenceStore:deps.evidenceStore},ctx)
   ctx.effect(() => () => cases.close())

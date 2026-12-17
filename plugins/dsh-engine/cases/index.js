@@ -90,6 +90,8 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import { openCaseDatabase, createCaseService } from './upstream/index.js'
 import { createCaseAssetBindings, mountCaseAssetBindings } from './asset-bindings.js'
 import { mountRegistryFace } from './registry.js'
+import { mountCaseFiles } from './case-files.js'
+import { mountCaseFolders } from './folders.js'
 import { mountCaseWorkbench, mountCaseDashboard } from './workbench.js'
 import { mountLeadWorkspace, businessRequest } from './leads.js'
 // P10-W04（A1050 主项）：严格分析选料装配叶子（独占文件）与注入扫描/数据
@@ -273,6 +275,8 @@ export function apply(ctx, config) {
   const evidenceStore = new EvidenceStore(evPaths.dbPath)
   ctx.effect(() => () => evidenceStore.close())
   const registry = mountRegistryFace(ctx, config, { evidenceStore })
+  const caseFiles = mountCaseFiles(ctx, registry, { evidenceStore })
+  mountCaseFolders(ctx, registry)
   apiRoute('/workbench/workspace-root',['GET'],async request=>{
     const id=new URL(request.url).searchParams.get('id')
     return registry.access.asActor(request.signal,async()=>{
@@ -545,7 +549,7 @@ export function apply(ctx, config) {
       catch{process.emitWarning('upload_timeout_restore_failed')}
     }
   })
-  const workbench = mountCaseWorkbench(ctx, registry)
+  const workbench = mountCaseWorkbench(ctx, { ...registry, caseFiles })
   registry.setWorkbench?.(workbench)
   mountEvidenceGaps(ctx,{comms,evidenceStore,evPaths,sourcePages})
   mountPageVision(ctx,{comms,evidenceStore,evPaths})
