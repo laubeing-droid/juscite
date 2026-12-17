@@ -205,21 +205,21 @@ console.log('[p115] M 挂载段');
   const allVizTools=['render_timeline','render_relation_graph','render_flowchart','get_case_visualization','propose_case_visual_update','viz_run','viz_status','viz_check']
   check('M3/viz八工具', '原三工具、案件图与 viz 工具逐名匹配',
     JSON.stringify(vizTools.sort())===JSON.stringify(allVizTools.sort()),vizTools.join(','))
-  check('M4/出线面', 'viz 八工具与全池 269 个唯一工具（P06-W01：docs 矩阵抽取 +2）',
+  check('M4/出线面', 'viz 八工具与全池 271 个唯一工具（P06-W01：docs 矩阵抽取 +2；P06-W02：docs 审查矩阵 +2）',
     allVizTools.every(n=>externalNames.filter(x=>x===n).length===1) && externalPolicies.some(([k,p])=>k==='viz_check'&&p==='auto') && externalNames.filter(x=>x==='evidence_get_page_index').length===1 &&
-    externalNames.length===269 && new Set(externalNames).size===269,
+    externalNames.length===271 && new Set(externalNames).size===271,
     'pool='+externalNames.length)
   check('M5/策略面', '#115 三新工具策略随出线（缺省 on-request=写面过审批门的宿主口径）',
     VIZ_TOOLS.every((n) => externalPolicies.some(([k, p]) => k === n && p === 'on-request')),
     JSON.stringify(VIZ_TOOLS.map((n) => externalPolicies.find(([k]) => k === n))));
   const routes=host.connectionFetchRoutesList().filter(r=>r.path.startsWith('/api/juscite-viz/')).map(r=>r.path.slice('/api/juscite-viz/'.length)+' '+r.methods.join(',')).sort()
-  check('M6/vizHTTP面', '20 条 viz 路由逐名逐法，合计 1545 条（含 P13-W152 docs 侧栏/事件 +4；P13-W154 docs 版本/评论/历史/统计 +4；P06-W01 docs 矩阵抽取 +4）',
+  check('M6/vizHTTP面', '20 条 viz 路由逐名逐法，合计 1550 条（含 P13-W152 docs 侧栏/事件 +4；P13-W154 docs 版本/评论/历史/统计 +4；P06-W01 docs 矩阵抽取 +4；P06-W02 docs 审查矩阵 +5）',
     JSON.stringify(routes)===JSON.stringify(['artifact GET,HEAD','artifacts GET,HEAD','backup-scope GET,HEAD','cancel POST','render POST',
     'case-graph/get POST','case-graph/save POST','case-graph/proposals POST','case-graph/resolve POST','case-graph/restore POST','case-graph/export POST',
     'viz/start POST','viz/cancel POST','viz/status GET','viz/artifact GET','viz-timeline/start POST','viz-timeline/command POST','viz-timeline/status GET,POST','viz-timeline/artifact GET,POST','charts POST'].sort()) &&
     ['catalog','pages','read-error','layer','excerpts','split','merge','reclassify','batch'].every(op=>
       host.connectionFetchRoutesList().filter(r=>r.path==='/api/juscite-cases/materials/'+op&&r.methods.join(',')==='POST').length===1) &&
-    host.connectionFetchRoutesList().length === 1545,
+    host.connectionFetchRoutesList().length === 1550,
     JSON.stringify({routes,total:host.connectionFetchRoutesList().length}));
 }
 

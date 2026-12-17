@@ -10889,6 +10889,7 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
         selected && h7(DocumentHistory, { id: selected, key: selected + "@" + (current?.revision || 0) }),
         h7(DocAiPanel, { key: "doc-ai-" + (current ? current.id : "none"), api, current, onAskAgent, onLocateSection: locateSection, selectionLive }),
         h7(MatrixPage, { key: "matrix-page", api, current }),
+        h7(MatrixReviewPage, { key: "matrix-review-page", api, current }),
         h7(ApprovalReviewPage, { key: current ? current.id + "@" + current.revision : caseId, api, current, dirty }),
         h7(
           "form",
@@ -14712,8 +14713,273 @@ function MatrixPage({ api: api2, current } = {}) {
     )
   );
 }
-var css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}.jd-snapshot-row{display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:2px 0}.jd-decision-accepted{color:#277244}.jd-decision-rejected{color:#a13f3f}.jd-decision-pending{color:var(--ds-text-muted)}.jd-cr-row{display:flex;align-items:center;gap:8px;font-size:13px;flex-wrap:wrap;margin:4px 0}.jd-cr-row input,.jd-cr-row select{font:inherit;font-size:13px;padding:5px 8px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:4px;max-width:220px}.jd-neg-chip{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;border:1px solid var(--ds-border)}.jd-neg-proposed{background:#FFF7E0;border-color:#E0C97F}.jd-neg-agreed{background:#E6F4EA;border-color:#7FA98B}.jd-neg-rejected{background:#FDECEA;border-color:#D99A94}.jd-neg-parked{background:#EEF0F3;border-color:#AAB2BD}.jd-neg-suggested{outline:2px dashed #E0C97F;outline-offset:1px}.jd-neg-confirmed{outline:2px solid #7FA98B;outline-offset:1px}`;
-var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, DraftJobsPanel, AiSessionResumePanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, officeKindOf, officeFileTypeOf, zipMagicOk, verifyFrozenLocator, buildChatAttachment, PPTX_METHOD_GUIDE, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, renderDeliveriesPanel, deliveryPane, renderSummaryPanel, renderWorkReportPanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderLitigationPanel, renderSpecializedPanel, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiButler, renderStanceConfirmPanel, renderDeliverySetPanel, renderMemoView, renderVerifyReportView, renderInsightPanel, MatrixPage, renderRunSteps, renderAttempt, matrixStepStrict, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, apply(ctx) {
+var MATRIX_COLUMN_FORMATS = ["text", "date", "monetary_amount", "percentage", "bulleted_list", "yes_no", "tag", "number", "currency"];
+var MATRIX_COLUMN_ASSETS = [
+  { id: "nda-tabular-review", label: "NDA \u5BA1\u67E5\u5217\u7EC4\uFF089 \u5217 \xB7 mike-workflows\uFF09" },
+  { id: "commercial-agreement-tabular-review", label: "\u5546\u4E1A\u5408\u540C\u5BA1\u67E5\u5217\u7EC4\uFF0818 \u5217 \xB7 workflow-schema-workflows\uFF09" },
+  { id: "diligence/ma-diligence", label: "M&A \u5C3D\u8C03\u6807\u51C6\u5217\u7EC4\uFF0821 \u5217 \xB7 diligence\uFF09" },
+  { id: "diligence/ma-diligence-quick", label: "M&A \u5C3D\u8C03\u5FEB\u901F\u5217\u7EC4\uFF086 \u5217 \xB7 diligence\uFF09" }
+];
+function renderMatrixTable({ columns = [], rows = [], cells = [], selectedRows = [], onToggleRow, onLoadMore, visibleRows = 20 } = {}) {
+  const lookup = /* @__PURE__ */ new Map();
+  for (const cell of cells || []) lookup.set((cell.rowId || "") + "::" + (cell.columnId || ""), cell);
+  const shown = rows.slice(0, Math.max(1, visibleRows));
+  const onScroll = (event) => {
+    const target = event.currentTarget;
+    if (onLoadMore && rows.length > shown.length && target.scrollTop + target.clientHeight >= target.scrollHeight - 24) onLoadMore();
+  };
+  const headerCells = [
+    h7("th", { key: "__select", style: { minWidth: 64 } }, "\u9009"),
+    h7("th", { key: "__row", style: { minWidth: 150 } }, "\u884C / \u6765\u6E90"),
+    ...columns.map((column) => h7(
+      "th",
+      { key: column.id, "data-column-id": column.id, style: { minWidth: 140, maxWidth: 320 } },
+      column.name + "\uFF08" + column.format + "\uFF09"
+    ))
+  ];
+  const bodyRows = shown.map((row) => {
+    const rowSelect = h7("td", { key: "__select" }, h7("input", { type: "checkbox", "data-matrix-row-select": row.id, checked: selectedRows.includes(row.id), "aria-label": "\u9009\u62E9\u884C " + row.label, onChange: () => onToggleRow && onToggleRow(row.id) }));
+    const rowMeta = h7(
+      "td",
+      { key: "__row" },
+      h7("div", null, row.label),
+      h7("div", { className: "jd-muted" }, (row.rowType === "folder" ? "\u6587\u4EF6\u5939" + (row.folderId ? "\uFF1A" + row.folderId : "") : "\u6587\u4E66") + " \xB7 \u6E90 " + ((row.sourceIds || []).join(", ") || "\u2014"))
+    );
+    const rowCells = columns.map((column) => {
+      const cell = lookup.get(row.id + "::" + column.id);
+      return h7(
+        "td",
+        {
+          key: row.id + ":" + column.id,
+          className: cell && cell.stale ? "jd-matrix-cell-stale" : "",
+          "data-matrix-cell": cell ? cell.id : "",
+          "data-cell-row": row.id,
+          "data-cell-column": column.id,
+          "data-cell-status": cell ? cell.status : "missing",
+          "data-cell-generation": cell ? cell.generation : ""
+        },
+        cell ? cell.content || "" : "\uFF08\u7F3A\u683C\uFF09",
+        cell && cell.generation > 0 ? h7("small", { className: "jd-muted" }, " \xB7 gen " + cell.generation) : null,
+        cell && cell.stale ? h7("small", { className: "jd-error", "data-cell-stale": "1" }, " \xB7 \u5F85\u590D\u6838(stale)") : null
+      );
+    });
+    return h7("tr", { key: row.id, "data-row-id": row.id, "data-row-type": row.rowType || "document" }, rowSelect, rowMeta, ...rowCells);
+  });
+  return h7(
+    "div",
+    { className: "jd-matrix-table-wrap", "data-matrix-table": "1", onScroll },
+    h7("table", { className: "jd-matrix-table" }, h7("thead", null, h7("tr", null, ...headerCells)), h7("tbody", null, ...bodyRows)),
+    rows.length > shown.length && h7("button", { type: "button", "data-matrix-load-more": "1", onClick: () => onLoadMore && onLoadMore() }, "\u6EDA\u52A8\u52A0\u8F7D\u66F4\u591A\uFF08\u5DF2\u663E\u793A " + shown.length + " / " + rows.length + " \u884C\uFF09")
+  );
+}
+function renderColumnEditor({ columns = [], onChange, onSave, error = "", busy = false, dirty = false } = {}) {
+  const update = (index, patch) => onChange && onChange(columns.map((column, i) => i === index ? { ...column, ...patch } : column).map((column, i) => ({ ...column, index: i })));
+  const move = (index, delta) => {
+    const target = index + delta;
+    if (target < 0 || target >= columns.length) return;
+    const next = columns.slice();
+    const [item] = next.splice(index, 1);
+    next.splice(target, 0, item);
+    if (onChange) onChange(next.map((column, i) => ({ ...column, index: i })));
+  };
+  const remove = (index) => onChange && onChange(columns.filter((_, i) => i !== index).map((column, i) => ({ ...column, index: i })));
+  const add = () => onChange && onChange([...columns, { index: columns.length, name: "\u65B0\u5217 " + (columns.length + 1), format: "text", prompt: "" }]);
+  return h7(
+    "div",
+    { className: "jd-column-editor", "data-matrix-column-editor": "1" },
+    h7("div", { className: "jd-change-meta" }, h7("strong", null, "\u5217\u5B9A\u4E49\u7F16\u8F91\u5668"), h7("span", null, columns.length + " \u5217")),
+    columns.map((column, index) => h7(
+      "div",
+      { key: column.id || "new-" + index, className: "jd-change", "data-matrix-column": index, "data-column-name": column.name || "" },
+      h7(
+        "div",
+        { className: "jd-change-meta" },
+        h7("strong", null, "#" + index + " " + (column.name || "")),
+        h7("span", null, column.id ? "id " + String(column.id).slice(0, 14) + "\u2026" : "\u65B0\u5217")
+      ),
+      h7("input", { type: "text", value: column.name || "", "data-matrix-column-name": index, "aria-label": "\u5217\u540D " + index, placeholder: "\u5217\u540D", onChange: (event) => update(index, { name: event.target.value }) }),
+      h7(
+        "select",
+        {
+          value: column.format || "text",
+          "data-matrix-column-format": index,
+          "aria-label": "\u5217\u683C\u5F0F " + index,
+          onChange: (event) => update(index, { format: event.target.value, ...event.target.value === "tag" ? { tags: Array.isArray(column.tags) ? column.tags : [] } : {} })
+        },
+        MATRIX_COLUMN_FORMATS.map((format2) => h7("option", { key: format2, value: format2 }, format2))
+      ),
+      h7("textarea", { rows: 2, value: column.prompt || "", "data-matrix-column-prompt": index, "aria-label": "\u5217\u63D0\u793A " + index, placeholder: "\u63D0\u53D6\u95EE\u9898 / \u63D0\u793A\u8BCD", onChange: (event) => update(index, { prompt: event.target.value }) }),
+      column.format === "tag" && h7("input", { type: "text", value: Array.isArray(column.tags) ? column.tags.join(", ") : "", "data-matrix-column-tags": index, "aria-label": "\u6807\u7B7E\uFF08\u9017\u53F7\u5206\u9694\uFF09", placeholder: "tag \u53D6\u503C\uFF0C\u9017\u53F7\u5206\u9694", onChange: (event) => update(index, { tags: event.target.value.split(/[,，]/).map((value) => value.trim()).filter(Boolean) }) }),
+      h7(
+        "div",
+        { className: "jd-actions" },
+        h7("button", { type: "button", disabled: busy || index === 0, "data-matrix-column-up": index, onClick: () => move(index, -1) }, "\u4E0A\u79FB"),
+        h7("button", { type: "button", disabled: busy || index === columns.length - 1, "data-matrix-column-down": index, onClick: () => move(index, 1) }, "\u4E0B\u79FB"),
+        h7("button", { type: "button", disabled: busy, "data-matrix-column-remove": index, onClick: () => remove(index) }, "\u5220\u9664\u5217")
+      )
+    )),
+    h7(
+      "div",
+      { className: "jd-actions" },
+      h7("button", { type: "button", disabled: busy, "data-matrix-column-add": "1", onClick: add }, "\u65B0\u589E\u5217"),
+      h7("button", { type: "button", disabled: busy || !dirty, "data-matrix-column-save": "1", onClick: () => onSave && onSave(columns) }, "\u4FDD\u5B58\u5217\u5B9A\u4E49")
+    ),
+    error && h7("p", { className: "jd-error", role: "alert", "data-matrix-column-error": "1" }, error)
+  );
+}
+function MatrixReviewPage({ api: api2 } = {}) {
+  const [reviews, setReviews] = useState7([]);
+  const [detail, setDetail] = useState7(null);
+  const [documents, setDocuments] = useState7([]);
+  const [title, setTitle] = useState7("");
+  const [pickedDocs, setPickedDocs] = useState7([]);
+  const [grouping, setGrouping] = useState7("document");
+  const [assetId, setAssetId] = useState7(MATRIX_COLUMN_ASSETS[0].id);
+  const [columns, setColumns] = useState7([]);
+  const [columnsDirty, setColumnsDirty] = useState7(false);
+  const [selectedRows, setSelectedRows] = useState7([]);
+  const [visibleRows, setVisibleRows] = useState7(20);
+  const [error, setError] = useState7("");
+  const [notice, setNotice] = useState7("");
+  const [busy, setBusy] = useState7(false);
+  const refresh = async (targetId) => {
+    const listed = await api2("matrix/reviews");
+    const items = listed.reviews || [];
+    setReviews(items);
+    const id = targetId || detail && detail.review && detail.review.id || items[0] && items[0].id || "";
+    if (id) {
+      const next = await api2("matrix/reviews/item?id=" + encodeURIComponent(id));
+      setDetail(next);
+      setColumns((next.columns || []).map((column) => ({ ...column })));
+      setColumnsDirty(false);
+      setTitle(next.review.title);
+      setPickedDocs(next.review.documentIds || []);
+      setGrouping(next.review.documentGrouping || "document");
+      setSelectedRows([]);
+      setVisibleRows(20);
+    }
+  };
+  useEffect6(() => {
+    refresh().catch((failure) => setError(failure.message || String(failure)));
+    api2("documents").then((result) => setDocuments(result.documents || [])).catch(() => {
+    });
+  }, []);
+  const act = (fn) => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    Promise.resolve().then(fn).then((result) => {
+      if (typeof result === "string" && result) setNotice(result);
+    }).catch((failure) => setError(failure.message || String(failure))).finally(() => setBusy(false));
+  };
+  const importColumns = () => act(async () => {
+    const result = await api2("matrix/columns/import-workflow", { assetId });
+    setColumns((result.columns || []).map((column, index) => ({ ...column, index })));
+    setColumnsDirty(true);
+    return "\u5DF2\u5BFC\u5165\u5217\u7EC4 " + (result.assetId || assetId) + "\uFF08" + (result.columnCount || 0) + " \u5217\uFF09\uFF0C\u4FDD\u5B58\u540E\u5165\u5E93";
+  });
+  const create2 = () => act(async () => {
+    const result = await api2("matrix/reviews", { title, documentIds: pickedDocs, documentGrouping: grouping, columns_config: columns.map((column, index) => ({ ...column, index })) });
+    await refresh(result.review.id);
+    return "\u5DF2\u521B\u5EFA\u5BA1\u67E5\u77E9\u9635 " + result.review.id + "\uFF08" + result.rows.length + " \u884C \xD7 " + result.columns.length + " \u5217 = " + result.cells.length + " \u683C\uFF09";
+  });
+  const save = () => act(async () => {
+    if (!detail) throw new Error("\u5148\u9009\u62E9\u4E00\u4E2A\u77E9\u9635");
+    let result;
+    try {
+      result = await api2("matrix/reviews/update", { reviewId: detail.review.id, expectedRevision: detail.review.revision, title, columns_config: columns.map((column, index) => ({ ...column, index })) });
+    } catch (failure) {
+      if (/revision|其他窗口|冲突/i.test(failure.message || "")) throw new Error("\u77E9\u9635\u5DF2\u88AB\u5176\u4ED6\u7A97\u53E3\u66F4\u65B0\uFF08expectedRevision \u4E0D\u7B26\uFF09\uFF1A\u8BF7\u5237\u65B0\u540E\u518D\u4FDD\u5B58\uFF0C\u672A\u63D0\u4EA4\u7F16\u8F91\u4FDD\u7559\u5728\u7F16\u8F91\u5668");
+      throw failure;
+    }
+    await refresh(result.review.id);
+    return "\u5DF2\u4FDD\u5B58\u5217\u5B9A\u4E49\uFF08r" + result.review.revision + "\uFF09";
+  });
+  const removeReview = () => act(async () => {
+    if (!detail) throw new Error("\u5148\u9009\u62E9\u4E00\u4E2A\u77E9\u9635");
+    await api2("matrix/reviews/delete", { reviewId: detail.review.id, expectedRevision: detail.review.revision });
+    setDetail(null);
+    setColumns([]);
+    setTitle("");
+    setPickedDocs([]);
+    setSelectedRows([]);
+    await refresh("");
+    return "\u5DF2\u5220\u9664\u77E9\u9635";
+  });
+  const toggleDoc = (id) => setPickedDocs((list) => list.includes(id) ? list.filter((item) => item !== id) : [...list, id]);
+  const toggleRow = (id) => setSelectedRows((list) => list.includes(id) ? list.filter((item) => item !== id) : [...list, id]);
+  const columnError = error && /列定义|columns\[|index|name|prompt|format|tags/i.test(error) ? error : "";
+  return h7(
+    "section",
+    { className: "jd-stage", "data-matrix-review-page": "1", "aria-label": "\u591A\u6587\u6863\u5BA1\u67E5\u77E9\u9635" },
+    h7(
+      "div",
+      { className: "jd-stage-head" },
+      h7("h2", null, "\u591A\u6587\u6863\u5BA1\u67E5\u77E9\u9635\uFF08\u5217\u9A71\u52A8\uFF09"),
+      h7("p", { className: "jd-muted" }, "\u9009\u6587\u4E66/\u6587\u4EF6\u5939\u4E0E\u5217\u7EC4\uFF08\u53EF\u5BFC\u5165\u968F\u5305\u5DE5\u4F5C\u6D41\u5217\u8D44\u4EA7\uFF09\u5EFA\u77E9\u9635\uFF1B\u884C\u6709\u7A33\u5B9A\u6765\u6E90\u6E05\u5355\uFF0C\u683C\u6709\u7A33\u5B9A (row_id,column_id) \u8EAB\u4EFD\uFF1B\u5217\u589E\u5220/\u6392\u5E8F/\u6539\u63D0\u793A\u8D70 update \u8DEF\u7531\u5E76\u663E\u793A\u6821\u9A8C\u5B57\u6BB5\u9519\u8BEF\uFF1B\u7ED3\u679C\u4EC5\u4E3A\u5BA1\u67E5\u5E95\u7A3F\uFF0C\u4E0D\u6784\u6210\u6CD5\u5F8B\u610F\u89C1\u3002")
+    ),
+    h7(
+      "div",
+      { "data-matrix-review-form": "1" },
+      h7(
+        "div",
+        { className: "jd-actions" },
+        h7("input", { type: "text", value: title, "data-matrix-review-title": "1", "aria-label": "\u77E9\u9635\u6807\u9898", placeholder: "\u77E9\u9635\u6807\u9898", onChange: (event) => setTitle(event.target.value) }),
+        h7(
+          "select",
+          { value: grouping, "data-matrix-grouping": "1", "aria-label": "\u5206\u7EC4\u65B9\u5F0F", onChange: (event) => setGrouping(event.target.value) },
+          h7("option", { value: "document" }, "\u6309\u6587\u4E66\u5206\u7EC4"),
+          h7("option", { value: "folder" }, "\u6309\u6587\u4EF6\u5939\u5206\u7EC4")
+        )
+      ),
+      documents.length > 0 && h7("div", { "data-matrix-doc-picker": "1" }, documents.map((document2) => h7(
+        "label",
+        { key: document2.id, className: "jd-muted" },
+        h7("input", { type: "checkbox", "data-matrix-doc": document2.id, checked: pickedDocs.includes(document2.id), onChange: () => toggleDoc(document2.id) }),
+        document2.title + " (r" + document2.revision + ")"
+      ))),
+      h7(
+        "div",
+        { className: "jd-actions" },
+        h7(
+          "select",
+          { value: assetId, "data-matrix-asset": "1", "aria-label": "\u968F\u5305\u5217\u7EC4\u8D44\u4EA7", onChange: (event) => setAssetId(event.target.value) },
+          MATRIX_COLUMN_ASSETS.map((asset) => h7("option", { key: asset.id, value: asset.id }, asset.label))
+        ),
+        h7("button", { type: "button", disabled: busy, "data-matrix-import-workflow": "1", onClick: importColumns }, "\u5BFC\u5165\u5217\u7EC4"),
+        h7("button", { type: "button", disabled: busy || !title.trim() || pickedDocs.length === 0 || columns.length === 0, "data-matrix-review-create": "1", onClick: create2 }, "\u521B\u5EFA\u5BA1\u67E5\u77E9\u9635"),
+        detail && h7("button", { type: "button", disabled: busy, "data-matrix-review-delete": "1", onClick: removeReview }, "\u5220\u9664\u5F53\u524D\u77E9\u9635"),
+        h7("button", { type: "button", disabled: busy, "data-matrix-review-refresh": "1", onClick: () => act(() => refresh()) }, "\u5237\u65B0\u77E9\u9635\u5217\u8868")
+      )
+    ),
+    error && h7("p", { className: "jd-error", role: "alert", "data-matrix-review-error": "1" }, error),
+    notice && h7("p", { className: "jd-notice", role: "status", "data-matrix-review-notice": "1" }, notice),
+    reviews.length > 0 && h7("div", { "data-matrix-review-list": "1" }, reviews.map((review) => h7(
+      "button",
+      { key: review.id, type: "button", disabled: busy, "data-matrix-review-pick": review.id, onClick: () => act(() => refresh(review.id)) },
+      review.title + " \xB7 r" + review.revision + " \xB7 " + review.rowCount + " \u884C \xD7 " + review.columnCount + " \u5217 \xB7 " + (review.documentGrouping === "folder" ? "\u6587\u4EF6\u5939\u5206\u7EC4" : "\u6587\u4E66\u5206\u7EC4")
+    ))),
+    columns.length > 0 && renderColumnEditor({
+      columns,
+      busy,
+      error: columnError,
+      dirty: columnsDirty || Boolean(detail && columns.length !== detail.columns.length),
+      onChange: (next) => {
+        setColumns(next);
+        setColumnsDirty(true);
+      },
+      onSave: () => save()
+    }),
+    detail && h7(
+      "div",
+      { "data-matrix-review-detail": detail.review.id },
+      h7("p", { className: "jd-muted", "data-matrix-review-diff": "1" }, "\u77E9\u9635 " + detail.review.id + " \xB7 r" + detail.review.revision + " \xB7 \u5217 " + detail.diff.columns + " \xB7 \u884C " + detail.diff.rows + " \xB7 \u683C " + detail.diff.cells + "/" + detail.diff.expectedCells + " \xB7 \u7F3A\u683C " + detail.diff.missingCells + " \xB7 \u72B6\u6001 " + JSON.stringify(detail.diff.byStatus || {}) + " \xB7 stale " + detail.diff.staleCells),
+      renderMatrixTable({ columns: detail.columns, rows: detail.rows, cells: detail.cells, selectedRows, visibleRows, onToggleRow: toggleRow, onLoadMore: () => setVisibleRows((count) => count + 20) })
+    )
+  );
+}
+var css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}.jd-snapshot-row{display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:2px 0}.jd-decision-accepted{color:#277244}.jd-decision-rejected{color:#a13f3f}.jd-decision-pending{color:var(--ds-text-muted)}.jd-cr-row{display:flex;align-items:center;gap:8px;font-size:13px;flex-wrap:wrap;margin:4px 0}.jd-cr-row input,.jd-cr-row select{font:inherit;font-size:13px;padding:5px 8px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:4px;max-width:220px}.jd-neg-chip{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;border:1px solid var(--ds-border)}.jd-neg-proposed{background:#FFF7E0;border-color:#E0C97F}.jd-neg-agreed{background:#E6F4EA;border-color:#7FA98B}.jd-neg-rejected{background:#FDECEA;border-color:#D99A94}.jd-neg-parked{background:#EEF0F3;border-color:#AAB2BD}.jd-neg-suggested{outline:2px dashed #E0C97F;outline-offset:1px}.jd-neg-confirmed{outline:2px solid #7FA98B;outline-offset:1px}.jd-matrix-table-wrap{max-height:420px;overflow:auto;margin:8px 0}.jd-matrix-table{border-collapse:collapse;width:100%;font-size:12px}.jd-matrix-table th,.jd-matrix-table td{border:1px solid var(--ds-border);padding:4px 6px;vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere}.jd-matrix-table th{position:sticky;top:0;background:var(--ds-surface-card)}.jd-column-editor input,.jd-column-editor select,.jd-column-editor textarea{font:inherit;font-size:12px;margin:2px 4px 2px 0;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:4px}.jd-column-editor textarea{width:100%}.jd-matrix-cell-stale{background:#FFF7E0}`;
+var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, DraftJobsPanel, AiSessionResumePanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, officeKindOf, officeFileTypeOf, zipMagicOk, verifyFrozenLocator, buildChatAttachment, PPTX_METHOD_GUIDE, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, renderDeliveriesPanel, deliveryPane, renderSummaryPanel, renderWorkReportPanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderLitigationPanel, renderSpecializedPanel, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiButler, renderStanceConfirmPanel, renderDeliverySetPanel, renderMemoView, renderVerifyReportView, renderInsightPanel, MatrixPage, renderRunSteps, renderAttempt, matrixStepStrict, MatrixReviewPage, renderMatrixTable, renderColumnEditor, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, apply(ctx) {
   ctx.effect(() => {
     const style = document.createElement("style");
     style.textContent = css;

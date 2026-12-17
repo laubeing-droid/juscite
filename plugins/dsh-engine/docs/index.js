@@ -165,7 +165,8 @@ import { createDraftingJobsService } from './drafting-jobs.js'
 import { mountInlineCompletion } from './inline-completion.js'
 // P03-W06（A1285/A1000/A0963）：文档 AI 三类结构化 preset 矩阵（matrix.js）与文书专属会话宿主服务（docx-chat.js）。
 // P06-W01（A0836/A0839/A0843）：追加多文档矩阵抽取作业路由/工具（matrix.js：mountMatrixRuns/registerMatrixTools）。
-import { createMatrixService, mountMatrix, extractJsonObjectFromText, applyOutputLanguage, mountMatrixRuns, registerMatrixTools, resolveModelCatalog } from './matrix.js'
+// P06-W02（A0084/A0174/A0650/G008/G009）：审查矩阵基座路由/工具（matrix.js：mountMatrixReviews/registerMatrixReviewTools）。
+import { createMatrixService, mountMatrix, extractJsonObjectFromText, applyOutputLanguage, mountMatrixRuns, registerMatrixTools, mountMatrixReviews, registerMatrixReviewTools, resolveModelCatalog } from './matrix.js'
 import { createDocxChatService, mountDocxChat } from './docx-chat.js'
 // P02-W08（A0382/A0392/A0389/A0489/A0244/A0413）：交付签发门与报告五态生命周期
 //（deliveries.js；vendor-registry 交付族转写+两处缺陷修正，登记见 PROVENANCE.md 本包节）
@@ -3427,6 +3428,9 @@ export function apply(ctx, config) {
   mountMatrix({ apiRoute, json, service: matrixService })
   mountMatrixRuns({ apiRoute, json, service: matrixService })
   registerMatrixTools(ctx, { service: matrixService, defineTool })
+  // P06-W02：审查矩阵基座（/matrix/reviews* + /matrix/columns/import-workflow + 两工具）。
+  mountMatrixReviews({ apiRoute, json, service: matrixService })
+  registerMatrixReviewTools(ctx, { service: matrixService, defineTool })
   const docxChatService = createDocxChatService({ db, docs, docx: docxService, modelText: ctx.modelText })
   mountDocxChat({ apiRoute, json, service: docxChatService })
 

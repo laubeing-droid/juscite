@@ -28,6 +28,11 @@ import {
   validateExtractionOutput,
   mapRefsToLocalIds,
 } from './upstream/contextgem/extraction-output.js'
+// P06-W02（A0084/G008/A0650/U0167）：随包预编译列资产（源 YAML 原样随包在
+// upstream/ 同目录；运行时无 YAML 解析器依赖，静态 import 预编译 JSON）。
+import NDA_TABULAR_COLUMNS from './upstream/mike-workflows/nda-tabular-review/table-columns.json' with { type: 'json' }
+import COMMERCIAL_AGREEMENT_COLUMNS from './upstream/workflow-schema-workflows/commercial-agreement-tabular-review/table-columns.json' with { type: 'json' }
+import MA_DILIGENCE_COLUMNS from './upstream/diligence/ma-diligence.json' with { type: 'json' }
 
 /**
  * P02-W51 A0844：给同一矩阵列/任务配置挂 outputLanguage 规范 tag 与语言约束。
@@ -213,6 +218,8 @@ export function createMatrixService({ db, docs, docx, modelText, http, modelCata
   // P06-W01：三张固定表按 DOCS-MATRIX-FALLBACK-01 fixed_contract.sql 原文建；
   // P03-W06 旧 doc_matrix_runs 列以 ALTER 补列共存（旧 preset 运行不改语义）。
   ensureMatrixTables(db)
+  // P06-W02：审查矩阵基座（五表 CRUD + 稳定行源 + 列驱动）。
+  const matrixReviews = createMatrixReviews({ db, docs, docx })
   const now = () => new Date().toISOString()
   const documentOf = id => {
     const value = id ? docs.getDocument(String(id)) : undefined
@@ -1369,6 +1376,16 @@ export function createMatrixService({ db, docs, docx, modelText, http, modelCata
   service.getRun = getRun
   service.listRuns = listRuns
 
+  // P06-W02：审查矩阵基座（导出并入 createMatrixService 返回对象）。
+  service.listReviews = matrixReviews.listReviews
+  service.createReview = matrixReviews.createReview
+  service.updateReview = matrixReviews.updateReview
+  service.deleteReview = matrixReviews.deleteReview
+  service.reviewDetail = matrixReviews.reviewDetail
+  service.importWorkflowColumns = matrixReviews.importWorkflowColumns
+  service.validateWorkflowColumns = matrixReviews.validateWorkflowColumns
+  service.syncRowsForDocumentChange = matrixReviews.syncRowsForDocumentChange
+
   service._readSource = readSource
   return service
 }
@@ -1405,12 +1422,13 @@ export function mountMatrix({ apiRoute, json, service }) {
 // P06-W01 / DOCS-MATRIX-FALLBACK-01 模块级实现
 // ===========================================================================
 
-function matrixError(code, message, status = 400) {
+function matrixError(code, message, status = 400, extra = {}) {
   const error = new Error(message)
   error.code = code
   // P02-W01 既有约定：400 时宿主把 code 归一到闭集，具名 code 经 reason_code 透传。
   error.reasonCode = code
   error.docsStatus = status
+  Object.assign(error, extra)
   return error
 }
 
@@ -1438,6 +1456,7 @@ const FIXED_RUN_COLUMNS = [
 function ensureMatrixTables(db) {
   db.exec(DOC_MATRIX_FIXED_SQL)
   db.exec(DOC_MATRIX_DRAFTS_SQL)
+  ensureMatrixReviewTables(db)
   const columns = new Set(db.prepare('PRAGMA table_info(doc_matrix_runs)').all().map(row => row.name))
   for (const [name, ddl] of [...LEGACY_RUN_COLUMNS, ...FIXED_RUN_COLUMNS]) {
     if (!columns.has(name)) db.exec(`ALTER TABLE doc_matrix_runs ADD COLUMN ${name} ${ddl}`)
@@ -1819,5 +1838,1016 @@ export function registerMatrixTools(ctx, { service, defineTool }) {
       return Promise.resolve().then(() => service.getRun(String(args?.runId ?? '')).then(run => ({ ok: true, run })))
     },
     presentCall: () => ({ card: 'generic', title: '矩阵抽取状态', kind: 'read' }),
+  }))
+}
+
+// ===========================================================================
+// P06-W02（A0084/A0174/A0650/G008/G009/U0099/U0103/U0163/U0167）
+// 表格审查矩阵基座：审查 CRUD、稳定行源与列驱动机制。
+// 来源与适配：
+// - mike backend/src/modules/tabular/{tabular.reviews.ts,tabular.rows.ts}（MIT）：
+//   createRowsForReview / insertRows 的 row_sources 稳定行来源算法、loadReviewRows /
+//   loadReviewCells 排序读取、syncRowsForDocumentChange 保未变行/重建变源行、
+//   syncCellsForReviewRows 补缺格/删移除列格。表结构按 mike backend/schema.sql
+//   2894–3288 的 tabular 表块转 node:sqlite，去掉 user_id/org_id/email 多租户列。
+// - review-anchor backend/src/routes/tabular.ts PATCH（AGPL-3.0，仅取行列变更语义，未复制源码）：
+//   同列索引旧格保留、仅 prompt 变化不失效已生成格（附 stale 标记供 W51 提示）；
+//   原实现多 SQL 非事务，本包把列/源变更与行格重建放同一 SAVEPOINT 短事务。
+// - workflow-schema-workflows workflow-schema/validate-workflows.py:218-260 + table-columns.schema.yaml
+//   （Apache-2.0）：列校验循环（未知顶层/列键拒绝、index 连续、唯一 name、非空 prompt、
+//   7 格式枚举、tag 必带唯一非空 tags、非 tag 禁 tags）；列资产原件随包 upstream/。
+// - diligence ma-diligence-columns.md（Apache-2.0）：21 标准列 + 6 快速列转
+//   upstream/diligence/ma-diligence.json；与 mike-workflows nda 9 列、
+//   workflow-schema-workflows commercial-agreement 18 列同走 importWorkflowColumns 校验器。
+// ===========================================================================
+
+/** 工作流列资产 schema 的 7 格式枚举（table-columns.schema.yaml）。 */
+export const WORKFLOW_COLUMN_FORMATS = Object.freeze(['text', 'date', 'monetary_amount', 'percentage', 'bulleted_list', 'yes_no', 'tag'])
+/** 审查矩阵扩展 9 格式（A0174：文本/列表/数字/百分比/金额/币种/是否/日期/标签）。 */
+export const MATRIX_COLUMN_FORMATS = Object.freeze([...WORKFLOW_COLUMN_FORMATS, 'number', 'currency'])
+
+const REVIEW_ROOT_KEYS = new Set(['$schema', 'columns'])
+const REVIEW_COLUMN_KEYS = new Set(['index', 'name', 'format', 'prompt', 'tags'])
+const REVIEW_COLUMN_ID_KEYS = new Set(['id', 'column_id', 'columnId'])
+
+/** P06-W02 五张审查矩阵表（CREATE TABLE IF NOT EXISTS；无多租户列）。 */
+const DOC_MATRIX_REVIEW_SQL = `CREATE TABLE IF NOT EXISTS doc_matrix_reviews(
+  id TEXT PRIMARY KEY, title TEXT NOT NULL, model TEXT NOT NULL DEFAULT '',
+  columns_json TEXT NOT NULL DEFAULT '[]', document_ids_json TEXT NOT NULL DEFAULT '[]',
+  folders_json TEXT NOT NULL DEFAULT '{}', document_grouping TEXT NOT NULL DEFAULT 'document',
+  revision INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS doc_matrix_columns(
+  id TEXT PRIMARY KEY, review_id TEXT NOT NULL, idx INTEGER NOT NULL,
+  name TEXT NOT NULL, format TEXT NOT NULL, prompt TEXT NOT NULL,
+  tags_json TEXT NOT NULL DEFAULT '[]', created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_doc_matrix_columns_review ON doc_matrix_columns(review_id, idx);
+CREATE TABLE IF NOT EXISTS doc_matrix_rows(
+  id TEXT PRIMARY KEY, review_id TEXT NOT NULL, label TEXT NOT NULL,
+  row_type TEXT NOT NULL DEFAULT 'document', document_id TEXT NOT NULL DEFAULT '',
+  folder_id TEXT NOT NULL DEFAULT '', sort_index INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_doc_matrix_rows_review ON doc_matrix_rows(review_id, sort_index);
+CREATE TABLE IF NOT EXISTS doc_matrix_row_sources(
+  row_id TEXT NOT NULL, document_id TEXT NOT NULL, sort_index INTEGER NOT NULL DEFAULT 0,
+  source_revision INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, PRIMARY KEY(row_id, document_id));
+CREATE INDEX IF NOT EXISTS idx_doc_matrix_row_sources_document ON doc_matrix_row_sources(document_id);
+CREATE TABLE IF NOT EXISTS doc_matrix_cells(
+  id TEXT PRIMARY KEY, review_id TEXT NOT NULL, row_id TEXT NOT NULL, column_id TEXT NOT NULL,
+  document_id TEXT NOT NULL DEFAULT '', generation INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'queued', content TEXT NOT NULL DEFAULT '',
+  source_revision INTEGER NOT NULL DEFAULT 0, stale INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(review_id, row_id, column_id));
+CREATE INDEX IF NOT EXISTS idx_doc_matrix_cells_review ON doc_matrix_cells(review_id, row_id, column_id);`
+
+function ensureMatrixReviewTables(db) {
+  db.exec(DOC_MATRIX_REVIEW_SQL)
+}
+
+function reviewIssue(code, field, message, extra = {}) {
+  return { code, field, message, ...extra }
+}
+
+function columnFailure(issues) {
+  const summary = issues.slice(0, 6).map(item => item.message).join('；')
+  return { ok: false, code: 'columns_invalid', error: `列定义校验失败：${summary}`, issues }
+}
+
+/**
+ * 列定义校验器（照 validate-workflows.py:218-260 循环 + table-columns.schema.yaml）：
+ * 未知顶层键/列键拒绝、index 从 0 连续、唯一 name、非空 prompt、format 枚举、
+ * tag 列必带唯一非空 tags、非 tag 列禁带 tags。默认 7 格式（工作流资产），
+ * options.extended 允许矩阵 9 格式；options.allowId 允许携带稳定列 id（编辑保存面）。
+ */
+export function validateWorkflowColumns(input, options = {}) {
+  const extended = options.extended === true
+  const allowId = options.allowId === true
+  const formats = extended ? MATRIX_COLUMN_FORMATS : WORKFLOW_COLUMN_FORMATS
+  const allowedKeys = allowId ? new Set([...REVIEW_COLUMN_KEYS, ...REVIEW_COLUMN_ID_KEYS]) : REVIEW_COLUMN_KEYS
+  let data = input
+  if (Array.isArray(data)) data = { columns: data }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    return columnFailure([reviewIssue('invalid_root', '$', '列定义必须是对象或数组')])
+  }
+  const issues = []
+  for (const key of Object.keys(data)) {
+    if (!REVIEW_ROOT_KEYS.has(key)) {
+      issues.push(reviewIssue('unknown_root_field', key, `未知顶层字段：${key}（仅允许 $schema/columns）`))
+    }
+  }
+  const columns = data.columns
+  if (!Array.isArray(columns) || columns.length === 0) {
+    issues.push(reviewIssue('empty_columns', 'columns', 'columns 必须是非空数组'))
+    return columnFailure(issues)
+  }
+  const namesSeen = new Map()
+  const idsSeen = new Map()
+  columns.forEach((column, position) => {
+    const pointer = `columns[${position}]`
+    if (!column || typeof column !== 'object' || Array.isArray(column)) {
+      issues.push(reviewIssue('column_not_object', pointer, `${pointer} 必须是对象`))
+      return
+    }
+    if (!Number.isInteger(column.index) || column.index !== position) {
+      issues.push(reviewIssue('non_contiguous_index', `${pointer}.index`,
+        `列 index 必须从 0 连续（断号/乱序）：${pointer}.index=${JSON.stringify(column.index)}（应为 ${position}）`,
+        { columnIndex: position, value: column.index, expected: position }))
+    }
+    for (const key of Object.keys(column)) {
+      if (!allowedKeys.has(key)) issues.push(reviewIssue('unknown_column_field', `${pointer}.${key}`, `${pointer} 含未知字段：${key}`))
+    }
+    const name = column.name
+    if (typeof name !== 'string' || name.trim() === '') {
+      issues.push(reviewIssue('empty_name', `${pointer}.name`, `${pointer}.name 必须是非空字符串`))
+    } else if (namesSeen.has(name)) {
+      issues.push(reviewIssue('duplicate_name', `${pointer}.name`,
+        `列 name 重复：${name}（首次出现于 columns[${namesSeen.get(name)}].name）`,
+        { columnIndex: position, name, firstIndex: namesSeen.get(name) }))
+    } else namesSeen.set(name, position)
+    if (typeof column.prompt !== 'string' || column.prompt.trim() === '') {
+      issues.push(reviewIssue('empty_prompt', `${pointer}.prompt`, `${pointer}.prompt 必须是非空字符串（列名 ${String(name ?? '')}）`))
+    }
+    if (!formats.includes(column.format)) {
+      issues.push(reviewIssue('unsupported_format', `${pointer}.format`,
+        `${pointer}.format 不受支持：${JSON.stringify(column.format)}（允许：${formats.join('/')}）`))
+    }
+    const tags = column.tags
+    if (column.format === 'tag') {
+      if (!Array.isArray(tags) || tags.length === 0) {
+        issues.push(reviewIssue('missing_tags', `${pointer}.tags`, `${pointer}.tags：tag 列必须带非空 tags 数组`))
+      } else {
+        if (tags.some(tag => typeof tag !== 'string' || tag.trim() === '')) {
+          issues.push(reviewIssue('invalid_tags', `${pointer}.tags`, `${pointer}.tags：tag 值必须是非空字符串`))
+        }
+        if (new Set(tags).size !== tags.length) {
+          issues.push(reviewIssue('duplicate_tags', `${pointer}.tags`, `${pointer}.tags：tag 值不得重复`))
+        }
+      }
+    } else if (tags !== undefined) {
+      issues.push(reviewIssue('unexpected_tags', `${pointer}.tags`, `${pointer}.tags：仅 format=tag 的列可定义 tags`))
+    }
+    if (allowId) {
+      const rawId = column.id ?? column.column_id ?? column.columnId
+      if (rawId !== undefined && rawId !== null && rawId !== '') {
+        if (typeof rawId !== 'string') issues.push(reviewIssue('invalid_column_id', `${pointer}.id`, `${pointer}.id 必须是字符串`))
+        else if (idsSeen.has(rawId)) {
+          issues.push(reviewIssue('duplicate_column_id', `${pointer}.id`,
+            `${pointer}.id 重复：${rawId}（首次出现于 columns[${idsSeen.get(rawId)}].id）`))
+        } else idsSeen.set(rawId, position)
+      }
+    }
+  })
+  if (issues.length) return columnFailure(issues)
+  const normalized = columns.map((column, position) => {
+    const result = { index: position, name: column.name, format: column.format, prompt: column.prompt }
+    if (column.tags !== undefined) result.tags = [...column.tags]
+    if (allowId) {
+      const rawId = column.id ?? column.column_id ?? column.columnId
+      if (typeof rawId === 'string' && rawId !== '') result.id = rawId
+    }
+    return result
+  })
+  return { ok: true, columns: normalized }
+}
+
+function parseYamlScalar(raw) {
+  const value = String(raw ?? '').trim()
+  if (value === '') return ''
+  if (value.startsWith('"') && value.endsWith('"')) {
+    try { return JSON.parse(value) } catch { return value.slice(1, -1) }
+  }
+  if (value.startsWith("'") && value.endsWith("'")) return value.slice(1, -1).replace(/''/g, "'")
+  if (value === 'null' || value === '~') return null
+  if (value === 'true') return true
+  if (value === 'false') return false
+  if (/^-?\d+$/.test(value)) return Number(value)
+  if (/^-?\d+\.\d+$/.test(value)) return Number(value)
+  return value
+}
+
+/**
+ * 随包 table-columns.yaml 的最小 YAML 子集解析器（仅支持本资产结构：根标量/列表、
+ * 列映射、tags 列表、prompt 折叠/字面块标量）。完整 YAML 语义由 schema 校验器兜底；
+ * JSON 文本直接按 JSON 解析。坏结构抛具名 yaml_parse_error（不静默吞）。
+ */
+export function parseColumnsYaml(text) {
+  const source = String(text ?? '').replace(/^\uFEFF/, '')
+  const trimmed = source.trim()
+  if (trimmed === '') throw matrixError('yaml_parse_error', 'YAML 内容为空', 422)
+  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+    try { return JSON.parse(trimmed) } catch (error) { throw matrixError('yaml_parse_error', `JSON 解析失败：${error.message}`, 422) }
+  }
+  const lines = source.split(/\r?\n/)
+  const root = {}
+  let current = null
+  let inColumns = false
+  const blockInfo = raw => {
+    const match = /^([>|])([+-]?)$/.exec(raw.trim())
+    return match ? { style: match[1], chomp: match[2] } : null
+  }
+  const readBlock = (keyIndent, style, chomp, startLine) => {
+    const collected = []
+    let j = startLine
+    let blockIndent = null
+    while (j < lines.length) {
+      const row = lines[j]
+      if (row.trim() === '') { collected.push(''); j += 1; continue }
+      const indent = row.match(/^ */)[0].length
+      if (indent <= keyIndent) break
+      if (blockIndent === null) blockIndent = indent
+      if (indent < blockIndent) break
+      collected.push(row.slice(blockIndent))
+      j += 1
+    }
+    while (collected.length && collected[collected.length - 1] === '') collected.pop()
+    let body
+    if (style === '|') body = collected.join('\n')
+    else {
+      let out = ''
+      let prevBlank = true
+      for (const row of collected) {
+        if (row === '') { out += '\n'; prevBlank = true } else {
+          if (!prevBlank) out += ' '
+          out += row.trim()
+          prevBlank = false
+        }
+      }
+      body = out
+    }
+    if (chomp !== '+' && chomp !== '-') body += '\n'
+    return { value: body, next: j }
+  }
+  let i = 0
+  while (i < lines.length) {
+    const line = lines[i].replace(/\r$/, '')
+    if (line.trim() === '' || line.trim().startsWith('#')) { i += 1; continue }
+    if (/^\t/.test(line)) throw matrixError('yaml_parse_error', `YAML 不支持制表符缩进（第 ${i + 1} 行）`, 422)
+    const indent = line.match(/^ */)[0].length
+    const content = line.slice(indent)
+    if (indent === 0) {
+      const match = /^([A-Za-z0-9_$.-]+):(.*)$/.exec(content)
+      if (!match) throw matrixError('yaml_parse_error', `YAML 顶层无法解析（第 ${i + 1} 行）：${content}`, 422)
+      const key = match[1]
+      const rest = match[2].trim()
+      if (key === 'columns' && rest === '') { inColumns = true; root.columns = []; current = null; i += 1; continue }
+      const block = blockInfo(rest)
+      if (block) { const { value, next } = readBlock(indent, block.style, block.chomp, i + 1); root[key] = value; i = next; continue }
+      root[key] = parseYamlScalar(rest)
+      i += 1
+      continue
+    }
+    if (!inColumns) throw matrixError('yaml_parse_error', `YAML 无法解析（第 ${i + 1} 行）：${content}`, 422)
+    const itemMatch = /^-\s+([A-Za-z0-9_$.-]+):(.*)$/.exec(content)
+    if (itemMatch && indent <= 4) {
+      current = {}
+      root.columns.push(current)
+      const key = itemMatch[1]
+      const rest = itemMatch[2].trim()
+      const block = blockInfo(rest)
+      if (block) { const { value, next } = readBlock(indent, block.style, block.chomp, i + 1); current[key] = value; i = next; continue }
+      current[key] = parseYamlScalar(rest)
+      i += 1
+      continue
+    }
+    const fieldMatch = /^([A-Za-z0-9_$.-]+):(.*)$/.exec(content)
+    if (!fieldMatch || !current) throw matrixError('yaml_parse_error', `YAML 列项无法解析（第 ${i + 1} 行）：${content}`, 422)
+    const key = fieldMatch[1]
+    const rest = fieldMatch[2].trim()
+    if (rest === '') {
+      const nextLine = i + 1 < lines.length ? lines[i + 1] : ''
+      if (nextLine.trim().startsWith('- ')) {
+        const items = []
+        let j = i + 1
+        while (j < lines.length) {
+          const row = lines[j]
+          if (row.trim() === '') { j += 1; continue }
+          const ind = row.match(/^ */)[0].length
+          if (ind <= indent) break
+          const item = /^\s*-\s+(.*)$/.exec(row)
+          if (!item) break
+          items.push(parseYamlScalar(item[1]))
+          j += 1
+        }
+        current[key] = items
+        i = j
+        continue
+      }
+      current[key] = ''
+      i += 1
+      continue
+    }
+    if (rest.startsWith('[') && rest.endsWith(']')) {
+      current[key] = rest.slice(1, -1).split(',').map(part => parseYamlScalar(part)).filter(part => part !== '')
+      i += 1
+      continue
+    }
+    const block = blockInfo(rest)
+    if (block) { const { value, next } = readBlock(indent, block.style, block.chomp, i + 1); current[key] = value; i = next; continue }
+    current[key] = parseYamlScalar(rest)
+    i += 1
+  }
+  return root
+}
+
+const COLUMN_ASSET_DEFS = [
+  { id: 'nda-tabular-review', kind: 'workflow', aliases: ['nda-tabular-review', 'mike-workflows/nda-tabular-review', 'nda'] },
+  { id: 'commercial-agreement-tabular-review', kind: 'workflow', aliases: ['commercial-agreement-tabular-review', 'workflow-schema-workflows/commercial-agreement-tabular-review', 'commercial-agreement'] },
+  { id: 'diligence/ma-diligence', kind: 'ma', variant: 'standard', aliases: ['diligence/ma-diligence', 'ma-diligence', 'ma-diligence-standard'] },
+  { id: 'diligence/ma-diligence-quick', kind: 'ma', variant: 'quick', aliases: ['diligence/ma-diligence-quick', 'ma-diligence-quick'] },
+]
+
+function resolveColumnAssetDef(assetId) {
+  const key = String(assetId ?? '').trim().toLowerCase()
+  if (key === '') return null
+  for (const def of COLUMN_ASSET_DEFS) {
+    if (def.id.toLowerCase() === key) return def
+    if (def.aliases.some(alias => {
+      const lower = alias.toLowerCase()
+      return lower === key || (key.includes('/') && lower === key) || lower.endsWith('/' + key)
+    })) return def
+  }
+  return null
+}
+
+function loadColumnAsset(assetId) {
+  const def = resolveColumnAssetDef(assetId)
+  if (!def) throw matrixError('asset_not_found', `未知列资产：${String(assetId ?? '')}`, 404)
+  if (def.kind === 'workflow') {
+    const data = def.id === 'nda-tabular-review' ? NDA_TABULAR_COLUMNS : COMMERCIAL_AGREEMENT_COLUMNS
+    return { id: def.id, kind: def.kind, variant: 'standard', root: { ...(data.$schema ? { $schema: data.$schema } : {}), columns: data.columns }, columns: data.columns }
+  }
+  const source = def.variant === 'quick' ? MA_DILIGENCE_COLUMNS.quick?.columns : MA_DILIGENCE_COLUMNS.columns
+  return { id: def.id, kind: def.kind, variant: def.variant, root: { columns: source }, columns: source }
+}
+
+function reviewStatusOf(result) {
+  const code = result?.code
+  if (code === 'revision_conflict' || code === 'column_id_conflict' || code === 'column_duplicate_id') return 409
+  if (code === 'review_not_found' || code === 'document_not_found' || code === 'asset_not_found') return 404
+  if (code === 'aborted') return 499
+  if (code === 'columns_invalid' || code === 'yaml_parse_error' || code === 'docs_unavailable') return 422
+  return 400
+}
+
+/**
+ * 审查矩阵基座服务（也可直接以 { db, docs } 调用，供隔离探针直调）。
+ * 返回对象并入 createMatrixService 的 service。
+ */
+export function createMatrixReviews({ db, docs = null, docx = null } = {}) {
+  ensureMatrixReviewTables(db)
+  void docx
+  const nowIso = () => new Date().toISOString()
+  const newId = prefix => `${prefix}-${randomUUID()}`
+  const J = value => JSON.stringify(value ?? null)
+  const parseJson = (text, fallback) => {
+    try { const parsed = JSON.parse(text); return parsed ?? fallback } catch { return fallback }
+  }
+  const EXPECTED_CODES = new Set(['document_not_found', 'review_not_found', 'column_id_conflict', 'revision_conflict', 'columns_invalid',
+    'yaml_parse_error', 'asset_not_found', 'docs_unavailable', 'invalid_title', 'invalid_grouping', 'empty_documents', 'empty_columns'])
+
+  function reviewFailureFromError(error) {
+    const code = error?.code
+    if (code && EXPECTED_CODES.has(code)) {
+      const extra = {}
+      for (const key of ['issues', 'expectedRevision', 'currentRevision']) if (error[key] !== undefined) extra[key] = error[key]
+      return { ok: false, code, error: error instanceof Error ? error.message : String(error), ...extra }
+    }
+    throw error
+  }
+
+  function withSavepoint(name, fn) {
+    db.exec(`SAVEPOINT ${name}`)
+    try {
+      const value = fn()
+      db.exec(`RELEASE ${name}`)
+      return value
+    } catch (error) {
+      try { db.exec(`ROLLBACK TO ${name}`) } catch { /* SAVEPOINT 已消失时幂等 */ }
+      try { db.exec(`RELEASE ${name}`) } catch { /* 同上 */ }
+      throw error
+    }
+  }
+
+  function findDocument(id) {
+    const docId = String(id ?? '')
+    if (docId === '') throw matrixError('document_not_found', '缺少文书 id', 404)
+    if (!docs || typeof docs.getDocument !== 'function') throw matrixError('docs_unavailable', '文书服务不可用，无法读取文书', 503)
+    let doc = null
+    try { doc = docs.getDocument(docId) } catch { doc = null }
+    if (!doc || doc.deleted_at) throw matrixError('document_not_found', `文书不存在或已删除：${docId}`, 404)
+    const revision = Number(doc.revision)
+    return {
+      id: String(doc.id),
+      title: String(doc.title ?? '').trim() || 'Untitled document',
+      revision: Number.isSafeInteger(revision) && revision >= 1 ? revision : 1,
+      caseId: String(doc.case_id ?? doc.caseId ?? ''),
+      folderId: String(doc.folder_id ?? doc.folderId ?? ''),
+    }
+  }
+
+  function normalizeSelectionInput(input = {}) {
+    const rawList = input.documentIds ?? input.document_ids ?? input.documents
+    const explicitFolders = input.folders ?? input.document_folders ?? input.documentFolders ?? null
+    const entries = []
+    if (Array.isArray(rawList)) {
+      for (const item of rawList) {
+        if (typeof item === 'string' && item.trim() !== '') entries.push({ id: item.trim(), folderId: '', label: '' })
+        else if (item && typeof item === 'object') {
+          const id = item.id ?? item.documentId ?? item.document_id
+          if (typeof id !== 'string' || id.trim() === '') continue
+          entries.push({
+            id: id.trim(),
+            folderId: String(item.folderId ?? item.folder_id ?? ''),
+            label: String(item.label ?? item.folderLabel ?? item.groupLabel ?? ''),
+          })
+        }
+      }
+    }
+    const folders = {}
+    if (explicitFolders && typeof explicitFolders === 'object' && !Array.isArray(explicitFolders)) {
+      for (const [docId, value] of Object.entries(explicitFolders)) {
+        if (value && typeof value === 'object') folders[String(docId)] = { folderId: String(value.folderId ?? value.folder_id ?? value.id ?? ''), label: String(value.label ?? value.name ?? '') }
+        else if (typeof value === 'string') folders[String(docId)] = { folderId: value, label: '' }
+      }
+    }
+    const seen = new Set()
+    const selection = []
+    for (const entry of entries) {
+      if (seen.has(entry.id)) continue
+      seen.add(entry.id)
+      selection.push(entry)
+    }
+    const nextFolders = {}
+    for (const entry of selection) {
+      const folder = folders[entry.id] ?? { folderId: '', label: '' }
+      nextFolders[entry.id] = { folderId: entry.folderId || folder.folderId || '', label: entry.label || folder.label || '' }
+    }
+    return { selection, folders: nextFolders }
+  }
+
+  function resolveSelection(selection, storedFolders = {}) {
+    return selection.map(entry => {
+      const doc = findDocument(entry.id)
+      const stored = storedFolders[entry.id] ?? {}
+      const folderId = String(entry.folderId || stored.folderId || doc.folderId || doc.caseId || 'default')
+      const folderLabel = String(entry.label || stored.label || (stored.folderId || entry.folderId ? folderId : '') || doc.caseId || '未分组')
+      return { ...doc, folderId, folderLabel }
+    })
+  }
+
+  function buildRowInputs(documents, grouping) {
+    if (grouping === 'folder') {
+      const groups = new Map()
+      for (const doc of documents) {
+        const key = `folder:${doc.folderId}`
+        if (!groups.has(key)) {
+          groups.set(key, { key, label: doc.folderLabel || doc.folderId || '未分组', rowType: 'folder', documentId: '', folderId: doc.folderId, sourceIds: [] })
+        }
+        groups.get(key).sourceIds.push(doc.id)
+      }
+      return [...groups.values()].sort((a, b) => a.label.localeCompare(b.label) || a.key.localeCompare(b.key))
+    }
+    return documents.map(doc => ({
+      key: `document:${doc.id}`, label: doc.title || 'Untitled document', rowType: 'document',
+      documentId: doc.id, folderId: '', sourceIds: [doc.id],
+    })).sort((a, b) => a.label.localeCompare(b.label) || a.key.localeCompare(b.key))
+  }
+
+  const primarySourceOfRow = row => {
+    const source = db.prepare('SELECT document_id, source_revision FROM doc_matrix_row_sources WHERE row_id=? ORDER BY sort_index LIMIT 1').get(row.id)
+    return { documentId: row.document_id || source?.document_id || '', sourceRevision: source?.source_revision ?? 0 }
+  }
+
+  function insertRowWithSourcesAndCells(reviewId, input, columns, documentsById, sortIndex, timestamp) {
+    const rowId = newId('row')
+    db.prepare('INSERT INTO doc_matrix_rows(id,review_id,label,row_type,document_id,folder_id,sort_index,created_at) VALUES(?,?,?,?,?,?,?,?)')
+      .run(rowId, reviewId, input.label, input.rowType, input.documentId ?? '', input.folderId ?? '', sortIndex, timestamp)
+    input.sourceIds.forEach((documentId, sourceIndex) => {
+      const revision = documentsById.get(documentId)?.revision ?? 0
+      db.prepare('INSERT INTO doc_matrix_row_sources(row_id,document_id,sort_index,source_revision,created_at) VALUES(?,?,?,?,?)')
+        .run(rowId, documentId, sourceIndex, revision, timestamp)
+    })
+    const primaryId = input.documentId || input.sourceIds[0] || ''
+    const primaryRev = documentsById.get(primaryId)?.revision ?? 0
+    for (const column of columns) {
+      db.prepare(`INSERT INTO doc_matrix_cells(id,review_id,row_id,column_id,document_id,generation,status,content,source_revision,stale,created_at,updated_at)
+        VALUES(?,?,?,?,?,0,'queued','',?,0,?,?)`).run(newId('cell'), reviewId, rowId, column.id, primaryId, primaryRev, timestamp, timestamp)
+    }
+    return rowId
+  }
+
+  function insertCellsForColumn(reviewId, columnId, timestamp) {
+    const rows = db.prepare('SELECT * FROM doc_matrix_rows WHERE review_id=? ORDER BY sort_index, id').all(reviewId)
+    for (const row of rows) {
+      const exists = db.prepare('SELECT id FROM doc_matrix_cells WHERE review_id=? AND row_id=? AND column_id=?').get(reviewId, row.id, columnId)
+      if (exists) continue
+      const primary = primarySourceOfRow(row)
+      db.prepare(`INSERT INTO doc_matrix_cells(id,review_id,row_id,column_id,document_id,generation,status,content,source_revision,stale,created_at,updated_at)
+        VALUES(?,?,?,?,?,0,'queued','',?,0,?,?)`).run(newId('cell'), reviewId, row.id, columnId, primary.documentId, primary.sourceRevision, timestamp, timestamp)
+    }
+  }
+
+  const loadReviewRow = reviewId => (reviewId ? db.prepare('SELECT * FROM doc_matrix_reviews WHERE id=?').get(String(reviewId)) ?? null : null)
+
+  function loadReviewColumns(reviewId) {
+    return db.prepare('SELECT * FROM doc_matrix_columns WHERE review_id=? ORDER BY idx, id').all(reviewId).map(row => {
+      const tags = parseJson(row.tags_json, [])
+      return { id: row.id, index: row.idx, name: row.name, format: row.format, prompt: row.prompt, ...(tags.length ? { tags } : {}) }
+    })
+  }
+
+  function loadReviewRows(reviewId) {
+    const rows = db.prepare('SELECT * FROM doc_matrix_rows WHERE review_id=? ORDER BY sort_index, id').all(reviewId)
+    const sources = db.prepare(`SELECT s.row_id, s.document_id, s.sort_index, s.source_revision FROM doc_matrix_row_sources s
+      JOIN doc_matrix_rows r ON r.id=s.row_id WHERE r.review_id=? ORDER BY s.row_id, s.sort_index`).all(reviewId)
+    const byRow = new Map()
+    for (const source of sources) {
+      if (!byRow.has(source.row_id)) byRow.set(source.row_id, [])
+      byRow.get(source.row_id).push({ documentId: source.document_id, sourceRevision: source.source_revision, sortIndex: source.sort_index })
+    }
+    return rows.map(row => {
+      const list = byRow.get(row.id) ?? []
+      return {
+        id: row.id, reviewId: row.review_id, label: row.label, rowType: row.row_type,
+        documentId: row.document_id || null, folderId: row.folder_id || null, sortIndex: row.sort_index,
+        sourceIds: list.map(item => item.documentId), sources: list, createdAt: row.created_at,
+      }
+    })
+  }
+
+  function loadReviewCells(reviewId) {
+    const rows = db.prepare(`SELECT c.*, r.sort_index AS row_sort, col.idx AS col_idx
+      FROM doc_matrix_cells c LEFT JOIN doc_matrix_rows r ON r.id=c.row_id LEFT JOIN doc_matrix_columns col ON col.id=c.column_id
+      WHERE c.review_id=? ORDER BY COALESCE(r.sort_index,0), COALESCE(col.idx,0), c.id`).all(reviewId)
+    return rows.map(row => ({
+      id: row.id, reviewId: row.review_id, rowId: row.row_id, columnId: row.column_id,
+      columnIndex: row.col_idx ?? null, documentId: row.document_id || null,
+      generation: row.generation, status: row.status, content: row.content,
+      sourceRevision: row.source_revision, stale: row.stale === 1,
+      createdAt: row.created_at, updatedAt: row.updated_at,
+    }))
+  }
+
+  function serializeReview(row) {
+    return {
+      id: row.id, title: row.title, model: row.model ?? '', revision: row.revision,
+      columns: parseJson(row.columns_json, []), documentIds: parseJson(row.document_ids_json, []),
+      folders: parseJson(row.folders_json, {}), documentGrouping: row.document_grouping,
+      createdAt: row.created_at, updatedAt: row.updated_at,
+    }
+  }
+
+  function listReviews(options = {}) {
+    if (options.signal?.aborted) return { ok: false, code: 'aborted', error: '已取消' }
+    const rows = db.prepare('SELECT * FROM doc_matrix_reviews ORDER BY created_at DESC, rowid DESC').all()
+    const reviews = rows.map(row => {
+      const rowCount = db.prepare('SELECT COUNT(*) AS n FROM doc_matrix_rows WHERE review_id=?').get(row.id).n
+      const columnCount = db.prepare('SELECT COUNT(*) AS n FROM doc_matrix_columns WHERE review_id=?').get(row.id).n
+      const cellCount = db.prepare('SELECT COUNT(*) AS n FROM doc_matrix_cells WHERE review_id=?').get(row.id).n
+      return {
+        id: row.id, title: row.title, model: row.model ?? '', revision: row.revision,
+        documentGrouping: row.document_grouping, documentIds: parseJson(row.document_ids_json, []),
+        rowCount, columnCount, cellCount, createdAt: row.created_at, updatedAt: row.updated_at,
+        columns: parseJson(row.columns_json, []),
+      }
+    })
+    return { ok: true, reviews, items: reviews, count: reviews.length }
+  }
+
+  function reviewDetail(input = {}, options = {}) {
+    if (options.signal?.aborted) return { ok: false, code: 'aborted', error: '已取消' }
+    const reviewId = typeof input === 'string' ? input : (input.id ?? input.reviewId ?? input.review_id ?? '')
+    const row = loadReviewRow(reviewId)
+    if (!row) return { ok: false, code: 'review_not_found', error: `审查矩阵不存在：${String(reviewId ?? '')}` }
+    const review = serializeReview(row)
+    const columns = loadReviewColumns(review.id)
+    const rows = loadReviewRows(review.id)
+    const cells = loadReviewCells(review.id)
+    const byStatus = {}
+    for (const cell of cells) byStatus[cell.status] = (byStatus[cell.status] ?? 0) + 1
+    const expectedCells = rows.length * columns.length
+    const diff = {
+      revision: review.revision,
+      columns: columns.length, rows: rows.length, cells: cells.length,
+      expectedCells, missingCells: Math.max(0, expectedCells - cells.length),
+      staleCells: cells.filter(cell => cell.stale).length,
+      byStatus,
+      queuedCells: byStatus.queued ?? 0,
+      updatedAt: review.updatedAt,
+    }
+    return { ok: true, review, columns, rows, cells, diff }
+  }
+
+  function prepareIncomingColumns(input, { allowId = true } = {}) {
+    const assetKey = input.columnAssetId ?? input.column_asset_id ?? input.columnAsset
+    if (assetKey !== undefined) {
+      const loaded = loadColumnAsset(assetKey)
+      const validated = validateWorkflowColumns(loaded.root, { extended: false })
+      if (!validated.ok) return validated
+      return { ok: true, columns: validated.columns, assetId: loaded.id, variant: loaded.variant }
+    }
+    const rawColumns = input.columns_config ?? input.columnsConfig ?? input.columns
+    if (rawColumns === undefined || rawColumns === null) return { ok: true, columns: null, assetId: null }
+    if (!Array.isArray(rawColumns)) return columnFailure([reviewIssue('empty_columns', 'columns', 'columns 必须是非空数组')])
+    const indexes = rawColumns.map(col => (col && typeof col === 'object' ? col.index : undefined))
+    const isPermutation = indexes.length > 0 && indexes.every(v => Number.isInteger(v) && v >= 0 && v < rawColumns.length)
+      && new Set(indexes).size === indexes.length
+    const ordered = isPermutation ? rawColumns.map((col, position) => ({ ...col, index: position })) : rawColumns
+    const validated = validateWorkflowColumns({ columns: ordered }, { extended: true, allowId })
+    if (!validated.ok) return validated
+    return { ok: true, columns: validated.columns, assetId: null }
+  }
+
+  function createReview(input = {}, options = {}) {
+    if (options.signal?.aborted) return { ok: false, code: 'aborted', error: '已取消' }
+    const title = typeof input.title === 'string' ? input.title.trim() : ''
+    if (title === '') return { ok: false, code: 'invalid_title', error: '矩阵标题不能为空' }
+    const grouping = input.documentGrouping ?? input.document_grouping ?? 'document'
+    if (grouping !== 'document' && grouping !== 'folder') return { ok: false, code: 'invalid_grouping', error: 'document_grouping 只能是 document 或 folder' }
+    const { selection, folders } = normalizeSelectionInput(input)
+    if (selection.length === 0) return { ok: false, code: 'empty_documents', error: '至少选择一篇文书' }
+    const prepared = prepareIncomingColumns(input, { allowId: true })
+    if (!prepared.ok) return prepared
+    if (!prepared.columns || prepared.columns.length === 0) return { ok: false, code: 'empty_columns', error: '至少选择或导入一列（columns_config 或 columnAssetId）' }
+    let docsResolved
+    try { docsResolved = resolveSelection(selection, folders) } catch (error) { return reviewFailureFromError(error) }
+    const documentsById = new Map(docsResolved.map(doc => [doc.id, doc]))
+    const storedFolders = {}
+    for (const doc of docsResolved) storedFolders[doc.id] = { folderId: doc.folderId, label: doc.folderLabel }
+    const reviewId = newId('review')
+    const timestamp = nowIso()
+    try {
+      withSavepoint('matrix_review_create', () => {
+        db.prepare(`INSERT INTO doc_matrix_reviews(id,title,model,columns_json,document_ids_json,folders_json,document_grouping,revision,created_at,updated_at)
+          VALUES(?,?,?,?,?,?,?,1,?,?)`).run(reviewId, title, typeof input.model === 'string' ? input.model.trim() : '', '[]',
+          J(selection.map(entry => entry.id)), J(storedFolders), grouping, timestamp, timestamp)
+        const columns = []
+        for (const column of prepared.columns) {
+          const id = typeof column.id === 'string' && column.id !== '' ? column.id : newId('col')
+          const existing = db.prepare('SELECT review_id FROM doc_matrix_columns WHERE id=?').get(id)
+          if (existing && existing.review_id !== reviewId) throw matrixError('column_id_conflict', `列 id 冲突：${id} 已被其他矩阵使用`, 409)
+          db.prepare('INSERT INTO doc_matrix_columns(id,review_id,idx,name,format,prompt,tags_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)')
+            .run(id, reviewId, column.index, column.name, column.format, column.prompt, J(column.tags ?? []), timestamp, timestamp)
+          columns.push({ id, index: column.index, name: column.name, format: column.format, prompt: column.prompt, ...(column.tags?.length ? { tags: [...column.tags] } : {}) })
+        }
+        db.prepare('UPDATE doc_matrix_reviews SET columns_json=? WHERE id=?').run(J(columns), reviewId)
+        const inputs = buildRowInputs(docsResolved, grouping)
+        inputs.forEach((rowInput, sortIndex) => insertRowWithSourcesAndCells(reviewId, rowInput, columns, documentsById, sortIndex, timestamp))
+      })
+    } catch (error) { return reviewFailureFromError(error) }
+    return reviewDetail({ id: reviewId })
+  }
+
+  function syncRowsCore(reviewId, docsResolved, columns, grouping, timestamp) {
+    const documentsById = new Map(docsResolved.map(doc => [doc.id, doc]))
+    const desired = buildRowInputs(docsResolved, grouping)
+    const existingRows = loadReviewRows(reviewId)
+    const keptByKey = new Map()
+    const dropped = []
+    const expectsType = grouping === 'folder' ? 'folder' : 'document'
+    for (const row of existingRows) {
+      const key = row.rowType === 'folder' ? `folder:${row.folderId ?? ''}` : `document:${row.documentId ?? ''}`
+      const match = desired.find(input => input.key === key)
+      let unchanged = false
+      if (match && row.rowType === expectsType && row.label === match.label) {
+        const sourceSet = new Set(row.sources.map(source => source.documentId))
+        unchanged = sourceSet.size === match.sourceIds.length
+          && match.sourceIds.every(id => sourceSet.has(id))
+          && row.sources.every(source => documentsById.get(source.documentId)?.revision === source.sourceRevision)
+      }
+      if (unchanged && !keptByKey.has(key)) keptByKey.set(key, row)
+      else dropped.push(row)
+    }
+    const droppedIds = new Set(dropped.map(row => row.id))
+    for (const id of droppedIds) {
+      db.prepare('DELETE FROM doc_matrix_cells WHERE review_id=? AND row_id=?').run(reviewId, id)
+      db.prepare('DELETE FROM doc_matrix_row_sources WHERE row_id=?').run(id)
+      db.prepare('DELETE FROM doc_matrix_rows WHERE id=?').run(id)
+    }
+    const result = { kept: [], added: [], rebuilt: [], removed: [...droppedIds] }
+    desired.forEach((input, sortIndex) => {
+      const kept = keptByKey.get(input.key)
+      if (kept) {
+        result.kept.push(kept.id)
+        if (kept.sortIndex !== sortIndex) db.prepare('UPDATE doc_matrix_rows SET sort_index=? WHERE id=?').run(sortIndex, kept.id)
+        return
+      }
+      const rowId = insertRowWithSourcesAndCells(reviewId, input, columns, documentsById, sortIndex, timestamp)
+      result.added.push(rowId)
+      result.rebuilt.push(rowId)
+    })
+    return result
+  }
+
+  function syncRowsForDocumentChange(input = {}, options = {}) {
+    if (options.signal?.aborted) return { ok: false, code: 'aborted', error: '已取消' }
+    const reviewId = input.reviewId ?? input.review_id ?? input.id ?? ''
+    const row = loadReviewRow(reviewId)
+    if (!row) return { ok: false, code: 'review_not_found', error: `审查矩阵不存在：${String(reviewId)}` }
+    const existing = serializeReview(row)
+    let nextDocumentIds = [...existing.documentIds]
+    let nextFolders = { ...(existing.folders ?? {}) }
+    if (input.documentIds !== undefined || input.document_ids !== undefined || input.documents !== undefined) {
+      const normalized = normalizeSelectionInput(input)
+      if (normalized.selection.length === 0) return { ok: false, code: 'empty_documents', error: '至少选择一篇文书' }
+      nextDocumentIds = normalized.selection.map(entry => entry.id)
+      nextFolders = normalized.folders
+    } else if (input.folders !== undefined || input.document_folders !== undefined || input.documentFolders !== undefined) {
+      const normalized = normalizeSelectionInput({ documentIds: existing.documentIds, folders: input.folders ?? input.document_folders ?? input.documentFolders })
+      nextFolders = normalized.folders
+    }
+    const grouping = input.documentGrouping ?? input.document_grouping ?? existing.documentGrouping
+    if (grouping !== 'document' && grouping !== 'folder') return { ok: false, code: 'invalid_grouping', error: 'document_grouping 只能是 document 或 folder' }
+    let docsResolved
+    try {
+      docsResolved = resolveSelection(nextDocumentIds.map(id => ({ id, folderId: nextFolders[id]?.folderId ?? '', label: nextFolders[id]?.label ?? '' })), nextFolders)
+    } catch (error) { return reviewFailureFromError(error) }
+    const documentsById = new Map(docsResolved.map(doc => [doc.id, doc]))
+    const storedFolders = {}
+    for (const doc of docsResolved) storedFolders[doc.id] = { folderId: doc.folderId, label: doc.folderLabel }
+    const columns = loadReviewColumns(reviewId)
+    const timestamp = nowIso()
+    let result
+    try {
+      withSavepoint('matrix_review_sync', () => {
+        if (grouping !== existing.documentGrouping) {
+          db.prepare('DELETE FROM doc_matrix_cells WHERE review_id=?').run(reviewId)
+          db.prepare('DELETE FROM doc_matrix_row_sources WHERE row_id IN (SELECT id FROM doc_matrix_rows WHERE review_id=?)').run(reviewId)
+          db.prepare('DELETE FROM doc_matrix_rows WHERE review_id=?').run(reviewId)
+          const inputs = buildRowInputs(docsResolved, grouping)
+          const added = inputs.map((rowInput, sortIndex) => insertRowWithSourcesAndCells(reviewId, rowInput, columns, documentsById, sortIndex, timestamp))
+          result = { kept: [], added, rebuilt: added, removed: [] }
+        } else {
+          result = syncRowsCore(reviewId, docsResolved, columns, grouping, timestamp)
+        }
+        db.prepare('UPDATE doc_matrix_reviews SET document_ids_json=?, folders_json=?, document_grouping=?, revision=revision+1, updated_at=? WHERE id=? AND revision=?')
+          .run(J(nextDocumentIds), J(storedFolders), grouping, timestamp, reviewId, existing.revision)
+      })
+    } catch (error) { return reviewFailureFromError(error) }
+    return { ok: true, reviewId, revision: existing.revision + 1, grouping, documentIds: nextDocumentIds, ...result }
+  }
+
+  function updateReview(input = {}, options = {}) {
+    if (options.signal?.aborted) return { ok: false, code: 'aborted', error: '已取消' }
+    const reviewId = input.reviewId ?? input.review_id ?? input.id ?? ''
+    const existingRow = loadReviewRow(reviewId)
+    if (!existingRow) return { ok: false, code: 'review_not_found', error: `审查矩阵不存在：${String(reviewId)}` }
+    const existing = serializeReview(existingRow)
+    const expectedProvided = input.expectedRevision !== undefined || input.expected_revision !== undefined
+    const expectedRevision = input.expectedRevision !== undefined ? input.expectedRevision : input.expected_revision
+    if (expectedProvided) {
+      if (!Number.isSafeInteger(Number(expectedRevision))) return { ok: false, code: 'invalid_revision', error: 'expectedRevision 必须是整数' }
+      if (Number(expectedRevision) !== existing.revision) {
+        return {
+          ok: false, code: 'revision_conflict',
+          error: `矩阵已被其他窗口更新（当前 r${existing.revision}，提交基于 r${Number(expectedRevision)}），请刷新后重试`,
+          expectedRevision: Number(expectedRevision), currentRevision: existing.revision,
+        }
+      }
+    }
+    let nextTitle = existing.title
+    if (input.title !== undefined) {
+      if (typeof input.title !== 'string' || input.title.trim() === '') return { ok: false, code: 'invalid_title', error: '矩阵标题不能为空' }
+      nextTitle = input.title.trim()
+    }
+    let nextGrouping = existing.documentGrouping
+    const groupingRaw = input.documentGrouping ?? input.document_grouping
+    if (groupingRaw !== undefined) {
+      if (groupingRaw !== 'document' && groupingRaw !== 'folder') return { ok: false, code: 'invalid_grouping', error: 'document_grouping 只能是 document 或 folder' }
+      nextGrouping = groupingRaw
+    }
+    let nextDocumentIds = [...existing.documentIds]
+    let nextFolders = { ...(existing.folders ?? {}) }
+    if (input.documentIds !== undefined || input.document_ids !== undefined || input.documents !== undefined) {
+      const normalized = normalizeSelectionInput(input)
+      if (normalized.selection.length === 0) return { ok: false, code: 'empty_documents', error: '至少选择一篇文书' }
+      nextDocumentIds = normalized.selection.map(entry => entry.id)
+      nextFolders = normalized.folders
+    } else if (input.folders !== undefined || input.document_folders !== undefined || input.documentFolders !== undefined) {
+      const normalized = normalizeSelectionInput({ documentIds: existing.documentIds, folders: input.folders ?? input.document_folders ?? input.documentFolders })
+      nextFolders = normalized.folders
+    }
+    const columnsProvided = ['columns_config', 'columnsConfig', 'columns', 'columnAssetId', 'column_asset_id', 'columnAsset'].some(key => input[key] !== undefined)
+    let incomingColumns = null
+    if (columnsProvided) {
+      const prepared = prepareIncomingColumns(input, { allowId: true })
+      if (!prepared.ok) return prepared
+      if (!prepared.columns || prepared.columns.length === 0) return { ok: false, code: 'empty_columns', error: '列定义不能为空' }
+      incomingColumns = prepared.columns
+    }
+    let docsResolved
+    try {
+      docsResolved = resolveSelection(nextDocumentIds.map(id => ({ id, folderId: nextFolders[id]?.folderId ?? '', label: nextFolders[id]?.label ?? '' })), nextFolders)
+    } catch (error) { return reviewFailureFromError(error) }
+    const documentsById = new Map(docsResolved.map(doc => [doc.id, doc]))
+    const storedFolders = {}
+    for (const doc of docsResolved) storedFolders[doc.id] = { folderId: doc.folderId, label: doc.folderLabel }
+    const timestamp = nowIso()
+    try {
+      withSavepoint('matrix_review_update', () => {
+        const existingColumns = loadReviewColumns(reviewId)
+        let activeColumns
+        if (incomingColumns) {
+          const existingById = new Map(existingColumns.map(col => [col.id, col]))
+          const claimed = new Set()
+          const nextColumns = []
+          for (const incoming of incomingColumns) {
+            const rawId = incoming.id
+            let matched = null
+            if (rawId && existingById.has(rawId) && !claimed.has(rawId)) matched = existingById.get(rawId)
+            else if (!rawId) {
+              matched = existingColumns.find(col => !claimed.has(col.id) && col.name === incoming.name)
+                ?? existingColumns.find(col => !claimed.has(col.id) && col.index === incoming.index)
+                ?? null
+            }
+            let columnId
+            if (matched) { claimed.add(matched.id); columnId = matched.id }
+            else {
+              columnId = rawId || newId('col')
+              const foreign = db.prepare('SELECT review_id FROM doc_matrix_columns WHERE id=?').get(columnId)
+              if (foreign) throw matrixError('column_id_conflict', `列 id 冲突：${columnId} 已被其他矩阵使用`, 409)
+            }
+            const tags = incoming.tags ?? []
+            const changed = matched && (matched.prompt !== incoming.prompt || matched.format !== incoming.format || JSON.stringify(matched.tags ?? []) !== JSON.stringify(tags))
+            if (matched) {
+              db.prepare('UPDATE doc_matrix_columns SET idx=?, name=?, format=?, prompt=?, tags_json=?, updated_at=? WHERE id=?')
+                .run(incoming.index, incoming.name, incoming.format, incoming.prompt, J(tags), timestamp, columnId)
+              if (changed) {
+                // 仅 prompt/格式/tags 变化：旧格内容与 generation 保留，只标 stale（不失效已生成格）。
+                db.prepare('UPDATE doc_matrix_cells SET stale=1, updated_at=? WHERE review_id=? AND column_id=?').run(timestamp, reviewId, columnId)
+              }
+            } else {
+              db.prepare('INSERT INTO doc_matrix_columns(id,review_id,idx,name,format,prompt,tags_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)')
+                .run(columnId, reviewId, incoming.index, incoming.name, incoming.format, incoming.prompt, J(tags), timestamp, timestamp)
+            }
+            nextColumns.push({ id: columnId, index: incoming.index, name: incoming.name, format: incoming.format, prompt: incoming.prompt, ...(tags.length ? { tags: [...tags] } : {}) })
+          }
+          const nextIds = new Set(nextColumns.map(col => col.id))
+          for (const col of existingColumns) {
+            if (nextIds.has(col.id)) continue
+            db.prepare('DELETE FROM doc_matrix_cells WHERE review_id=? AND column_id=?').run(reviewId, col.id)
+            db.prepare('DELETE FROM doc_matrix_columns WHERE id=?').run(col.id)
+          }
+          const priorIds = new Set(existingColumns.map(col => col.id))
+          for (const col of nextColumns) if (!priorIds.has(col.id)) insertCellsForColumn(reviewId, col.id, timestamp)
+          activeColumns = nextColumns
+        } else {
+          activeColumns = existingColumns
+        }
+        let syncResult
+        if (nextGrouping !== existing.documentGrouping) {
+          db.prepare('DELETE FROM doc_matrix_cells WHERE review_id=?').run(reviewId)
+          db.prepare('DELETE FROM doc_matrix_row_sources WHERE row_id IN (SELECT id FROM doc_matrix_rows WHERE review_id=?)').run(reviewId)
+          db.prepare('DELETE FROM doc_matrix_rows WHERE review_id=?').run(reviewId)
+          const inputs = buildRowInputs(docsResolved, nextGrouping)
+          const added = inputs.map((rowInput, sortIndex) => insertRowWithSourcesAndCells(reviewId, rowInput, activeColumns, documentsById, sortIndex, timestamp))
+          syncResult = { kept: [], added, rebuilt: added, removed: [] }
+        } else {
+          syncResult = syncRowsCore(reviewId, docsResolved, activeColumns, nextGrouping, timestamp)
+        }
+        const result = db.prepare(`UPDATE doc_matrix_reviews SET title=?, model=?, columns_json=?, document_ids_json=?, folders_json=?, document_grouping=?, revision=revision+1, updated_at=? WHERE id=? AND revision=?`)
+          .run(nextTitle, input.model !== undefined && typeof input.model === 'string' ? input.model.trim() : existing.model,
+            J(activeColumns), J(nextDocumentIds), J(storedFolders), nextGrouping, timestamp, reviewId, existing.revision)
+        if (result.changes !== 1) {
+          throw matrixError('revision_conflict', '矩阵已被其他窗口更新，请刷新后重试', 409,
+            { expectedRevision: existing.revision, currentRevision: loadReviewRow(reviewId)?.revision ?? existing.revision })
+        }
+        void syncResult
+      })
+    } catch (error) { return reviewFailureFromError(error) }
+    return reviewDetail({ id: reviewId })
+  }
+
+  function deleteReview(input = {}, options = {}) {
+    if (options.signal?.aborted) return { ok: false, code: 'aborted', error: '已取消' }
+    const reviewId = typeof input === 'string' ? input : (input.reviewId ?? input.review_id ?? input.id ?? '')
+    const row = loadReviewRow(reviewId)
+    if (!row) return { ok: false, code: 'review_not_found', error: `审查矩阵不存在：${String(reviewId)}` }
+    const expectedProvided = input && typeof input === 'object' && (input.expectedRevision !== undefined || input.expected_revision !== undefined)
+    const expectedRevision = input && typeof input === 'object' ? (input.expectedRevision ?? input.expected_revision) : undefined
+    if (expectedProvided && Number(expectedRevision) !== row.revision) {
+      return { ok: false, code: 'revision_conflict', error: `矩阵已被其他窗口更新（当前 r${row.revision}，提交基于 r${Number(expectedRevision)}）`, expectedRevision: Number(expectedRevision), currentRevision: row.revision }
+    }
+    try {
+      withSavepoint('matrix_review_delete', () => {
+        db.prepare('DELETE FROM doc_matrix_cells WHERE review_id=?').run(row.id)
+        db.prepare('DELETE FROM doc_matrix_row_sources WHERE row_id IN (SELECT id FROM doc_matrix_rows WHERE review_id=?)').run(row.id)
+        db.prepare('DELETE FROM doc_matrix_rows WHERE review_id=?').run(row.id)
+        db.prepare('DELETE FROM doc_matrix_columns WHERE review_id=?').run(row.id)
+        const result = db.prepare('DELETE FROM doc_matrix_reviews WHERE id=? AND revision=?').run(row.id, row.revision)
+        if (result.changes !== 1) throw matrixError('revision_conflict', '矩阵已被其他窗口更新，删除被拒绝', 409)
+      })
+    } catch (error) { return reviewFailureFromError(error) }
+    return { ok: true, deleted: true, reviewId: row.id, title: row.title }
+  }
+
+  function importWorkflowColumns(input = {}, options = {}) {
+    if (options.signal?.aborted) return { ok: false, code: 'aborted', error: '已取消' }
+    let raw = null
+    let assetId = null
+    let variant = 'standard'
+    try {
+      const yamlText = input.yaml ?? input.yamlText ?? input.yaml_text ?? input.text
+      if (typeof yamlText === 'string') {
+        raw = parseColumnsYaml(yamlText)
+      } else if (Array.isArray(input.columns)) {
+        raw = { columns: input.columns }
+      } else if (input.assetId !== undefined || input.asset_id !== undefined || input.asset !== undefined) {
+        const loaded = loadColumnAsset(input.assetId ?? input.asset_id ?? input.asset)
+        assetId = loaded.id
+        variant = loaded.variant ?? 'standard'
+        raw = { columns: loaded.columns }
+      } else if (input.data && typeof input.data === 'object') {
+        raw = input.data
+      } else {
+        return { ok: false, code: 'asset_required', error: '需要 assetId、yaml 或 columns' }
+      }
+    } catch (error) {
+      if (['yaml_parse_error', 'asset_not_found'].includes(error?.code)) return reviewFailureFromError(error)
+      throw error
+    }
+    const validated = validateWorkflowColumns(raw, { extended: false })
+    if (!validated.ok) return validated
+    const columns = validated.columns
+    if (input.reviewId !== undefined || input.review_id !== undefined) {
+      const updated = updateReview({
+        reviewId: input.reviewId ?? input.review_id,
+        expectedRevision: input.expectedRevision ?? input.expected_revision,
+        columns_config: columns,
+      }, options)
+      if (!updated.ok) return updated
+      return { ...updated, assetId: assetId ?? undefined, variant, columnCount: columns.length, persisted: true }
+    }
+    return { ok: true, assetId: assetId ?? undefined, variant, columnCount: columns.length, columns, persisted: false }
+  }
+
+  return {
+    ensureTables: () => ensureMatrixReviewTables(db),
+    listReviews, createReview, updateReview, deleteReview, reviewDetail,
+    importWorkflowColumns, validateWorkflowColumns, syncRowsForDocumentChange,
+    parseColumnsYaml, loadColumnAsset,
+  }
+}
+
+/** P06-W02 审查矩阵路由（挂在 docs apply 的 apiRoute 上）。 */
+export function mountMatrixReviews({ apiRoute, json, service }) {
+  const finish = result => json(result, result?.ok ? 200 : reviewStatusOf(result))
+  apiRoute('/matrix/reviews', ['GET', 'HEAD', 'POST'], async request => {
+    if (request.method === 'POST') {
+      const body = (await request.json()) ?? {}
+      return finish(service.createReview(body, { signal: request.signal }))
+    }
+    return finish(service.listReviews({ signal: request.signal }))
+  })
+  apiRoute('/matrix/reviews/item', ['GET', 'HEAD'], async request => {
+    const url = new URL(request.url)
+    const id = url.searchParams.get('id') ?? url.searchParams.get('reviewId') ?? url.searchParams.get('review_id') ?? ''
+    return finish(service.reviewDetail({ id }, { signal: request.signal }))
+  })
+  apiRoute('/matrix/reviews/update', ['POST'], async request => {
+    const body = (await request.json()) ?? {}
+    return finish(service.updateReview(body, { signal: request.signal }))
+  })
+  apiRoute('/matrix/reviews/delete', ['POST'], async request => {
+    const body = (await request.json()) ?? {}
+    return finish(service.deleteReview(body, { signal: request.signal }))
+  })
+  apiRoute('/matrix/columns/import-workflow', ['POST'], async request => {
+    const body = (await request.json()) ?? {}
+    return finish(service.importWorkflowColumns(body, { signal: request.signal }))
+  })
+  return service
+}
+
+/** P06-W02 审查矩阵工具（matrix_review_create / matrix_review_read；两处都传 exec.signal）。 */
+export function registerMatrixReviewTools(ctx, { service, defineTool }) {
+  ctx.tools.register(defineTool({
+    name: 'matrix_review_create',
+    description: '创建多文档审查矩阵：选定文书/文件夹与列组（可按 columnAssetId 导入随包工作流列资产），生成稳定行与逐格 (row_id, column_id) 身份。结果仅为审查工作底稿，不构成法律意见。',
+    parameters: {
+      title: { type: 'string', required: true, description: '矩阵标题。' },
+      documentIds: { type: 'array', required: true, items: { type: 'string' }, description: '所选文书 id 列表。' },
+      documentGrouping: { type: 'string', description: 'document（默认）或 folder。' },
+      columnsConfig: { type: 'array', items: { type: 'object', additionalProperties: true }, description: '列定义（index/name/format/prompt/tags?）。' },
+      columnAssetId: { type: 'string', description: '从随包列资产导入列组：nda-tabular-review / commercial-agreement-tabular-review / diligence/ma-diligence。' },
+      folders: { type: 'object', additionalProperties: true, description: '可选：documentId → folderId 映射（folder 分组）。' },
+      model: { type: 'string', description: '可选模型标识。' },
+    },
+    execute(args, exec) {
+      return Promise.resolve().then(() => service.createReview(args ?? {}, { signal: exec?.signal }))
+    },
+    presentCall: () => ({ card: 'generic', title: '创建审查矩阵', kind: 'write' }),
+  }))
+  ctx.tools.register(defineTool({
+    name: 'matrix_review_read',
+    description: '读取审查矩阵详情（列/行/格与差量统计）；不传 reviewId 时列出全部矩阵。',
+    parameters: {
+      reviewId: { type: 'string', description: '矩阵 id（matrix_review_create 返回）；省略则列出矩阵。' },
+    },
+    execute(args, exec) {
+      return Promise.resolve().then(() => {
+        const id = args?.reviewId ?? args?.id
+        return id ? service.reviewDetail({ id }, { signal: exec?.signal }) : service.listReviews({ signal: exec?.signal })
+      })
+    },
+    presentCall: () => ({ card: 'generic', title: '读取审查矩阵', kind: 'read' }),
   }))
 }

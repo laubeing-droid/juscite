@@ -3156,3 +3156,737 @@ section('P06-W01', '多文档矩阵审查：ContextGem 抽取编排＋模型回�
     }
   }
 });
+
+// ---------------------------------------------------------------------------
+// P06-W02 表格审查矩阵基座：审查 CRUD、稳定行源与列驱动机制。
+// 合成材料：三篇合成合同 DOCX（A/B 同源不同版本；C 后续升 v2）+ nda 9 列 /
+// commercial 18 列 / ma-diligence 21+6 列资产 + 坏 YAML（断号 index + 重复 name）。
+// 直调 createMatrixReviews 断言五表 CRUD/列校验/同步/原子回滚；再走 absorbRig 真实
+// 挂载 docs 的六路由/两工具、并发 409、列表不串行、重启恢复、删除重建；客户端
+// 构建产物 + SSR + 真实 loader 装载/禁用/重启用 boot 链。
+// ---------------------------------------------------------------------------
+section('P06-W02', '表格审查矩阵基座：审查 CRUD、稳定行源与列驱动机制', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { readFileSync, existsSync, readdirSync } = await import('node:fs');
+  const { join, dirname, resolve } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const { createRequire } = await import('node:module');
+  const { runInNewContext } = await import('node:vm');
+  const { DatabaseSync } = await import('node:sqlite');
+
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const { createMatrixReviews, validateWorkflowColumns, parseColumnsYaml, WORKFLOW_COLUMN_FORMATS, MATRIX_COLUMN_FORMATS } = await import('../plugins/dsh-engine/docs/matrix.js');
+
+  // ===== 0. 随包列资产：源 YAML 原样随包、预编译 JSON 与源 YAML 逐列一致、许可/来源在册 =====
+  const asset = rel => join(repo, 'plugins', 'dsh-engine', 'docs', 'upstream', ...rel.split('/'));
+  const ndaYamlPath = asset('mike-workflows/nda-tabular-review/table-columns.yaml');
+  const ndaJsonPath = asset('mike-workflows/nda-tabular-review/table-columns.json');
+  const commYamlPath = asset('workflow-schema-workflows/commercial-agreement-tabular-review/table-columns.yaml');
+  const commJsonPath = asset('workflow-schema-workflows/commercial-agreement-tabular-review/table-columns.json');
+  const schemaYamlPath = asset('workflow-schema-workflows/workflow-schema/table-columns.schema.yaml');
+  const maJsonPath = asset('diligence/ma-diligence.json');
+  for (const path of [ndaYamlPath, ndaJsonPath, commYamlPath, commJsonPath, schemaYamlPath, maJsonPath]) assert.ok(existsSync(path), '随包列资产存在：' + path);
+  const ndaSource = parseColumnsYaml(readFileSync(ndaYamlPath, 'utf8'));
+  const commSource = parseColumnsYaml(readFileSync(commYamlPath, 'utf8'));
+  assert.equal(ndaSource.columns.length, 9, 'NDA 源 YAML 9 列');
+  assert.equal(commSource.columns.length, 18, 'commercial 源 YAML 18 列');
+  assert.deepEqual(JSON.parse(readFileSync(ndaJsonPath, 'utf8')).columns, ndaSource.columns, 'NDA 预编译 JSON 与源 YAML 逐列一致（顺序/name/format/prompt）');
+  assert.deepEqual(JSON.parse(readFileSync(commJsonPath, 'utf8')).columns, commSource.columns, 'commercial 预编译 JSON 与源 YAML 逐列一致');
+  assert.ok(readFileSync(schemaYamlPath, 'utf8').includes('table-columns.schema.yaml') || readFileSync(schemaYamlPath, 'utf8').includes('monetary_amount'), '列 schema yaml 随包');
+  for (const rel of [
+    'mike-workflows/nda-tabular-review/LICENSE.txt', 'mike-workflows/nda-tabular-review/SOURCE.md',
+    'workflow-schema-workflows/commercial-agreement-tabular-review/LICENSE.txt', 'workflow-schema-workflows/commercial-agreement-tabular-review/NOTICE.txt', 'workflow-schema-workflows/commercial-agreement-tabular-review/SOURCE.md',
+    'workflow-schema-workflows/workflow-schema/LICENSE.txt', 'workflow-schema-workflows/workflow-schema/NOTICE.txt', 'workflow-schema-workflows/workflow-schema/SOURCE.md',
+    'diligence/LICENSE.txt', 'diligence/SOURCE.md',
+  ]) assert.ok(existsSync(asset(rel)) && readFileSync(asset(rel), 'utf8').trim().length > 0, '许可/来源文件保留：' + rel);
+  const maAsset = JSON.parse(readFileSync(maJsonPath, 'utf8'));
+  assert.equal(maAsset.columns.length, 21, 'ma-diligence 标准 21 列');
+  assert.equal(maAsset.quick.columns.length, 6, 'ma-diligence 快速 6 列');
+  assert.deepEqual(maAsset.quick.columns.map(column => column.name), ['Counterparty', 'Effective Date', 'Term', 'Change of Control', 'Assignment', 'Termination for Convenience'], 'ma-diligence 快速 6 列逐名');
+  for (const column of [...maAsset.columns, ...maAsset.quick.columns]) {
+    assert.ok(MATRIX_COLUMN_FORMATS.includes(column.format), 'ma-diligence 列格式在 9 格式枚举内：' + column.name);
+    if (column.format === 'tag') assert.ok(Array.isArray(column.tags) && column.tags.length > 0 && new Set(column.tags).size === column.tags.length, 'ma-diligence tag 列带唯一非空 tags：' + column.name);
+    else assert.equal(column.tags, undefined, 'ma-diligence 非 tag 列不带 tags：' + column.name);
+  }
+
+  // ===== 1. 直调 createMatrixReviews（隔离 :memory: DB）：五表 / 列校验 / CRUD / 同步 / 原子回滚 =====
+  const memDb = new DatabaseSync(':memory:');
+  const memDocsMap = new Map([
+    ['d1', { id: 'd1', title: 'A-合同甲', revision: 1, case_id: 'case-1' }],
+    ['d2', { id: 'd2', title: 'B-合同乙', revision: 1, case_id: 'case-1' }],
+    ['d3', { id: 'd3', title: 'C-合同丙', revision: 1, case_id: 'case-2' }],
+  ]);
+  const memDocs = { getDocument(id) { const doc = memDocsMap.get(id); if (!doc) { const error = new Error('missing doc'); error.code = 'not_found'; throw error; } return doc; } };
+  const reviews = createMatrixReviews({ db: memDb, docs: memDocs });
+  const memTables = memDb.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'doc_matrix_%' ORDER BY name").all().map(row => row.name);
+  for (const table of ['doc_matrix_reviews', 'doc_matrix_columns', 'doc_matrix_rows', 'doc_matrix_row_sources', 'doc_matrix_cells']) assert.ok(memTables.includes(table), '五表建表：' + table);
+  assert.deepEqual(WORKFLOW_COLUMN_FORMATS, ['text', 'date', 'monetary_amount', 'percentage', 'bulleted_list', 'yes_no', 'tag'], '工作流列格式 7 枚举');
+  assert.equal(MATRIX_COLUMN_FORMATS.length, 9, '矩阵扩展 9 格式（增 number/currency）');
+  assert.ok(MATRIX_COLUMN_FORMATS.includes('number') && MATRIX_COLUMN_FORMATS.includes('currency'), '矩阵 9 格式含 number/currency');
+
+  // 六组非法列定义逐组指明字段
+  const col = (patch = {}) => ({ index: 0, name: 'A', format: 'text', prompt: 'p', ...patch });
+  const invalidGroups = [
+    ['duplicate_index', { columns: [col(), col({ index: 0, name: 'B' })] }, 'non_contiguous_index', 'columns[1].index'],
+    ['duplicate_name', { columns: [col(), col({ index: 1 })] }, 'duplicate_name', 'columns[1].name'],
+    ['empty_prompt', { columns: [col({ prompt: '   ' })] }, 'empty_prompt', 'columns[0].prompt'],
+    ['tag_missing', { columns: [col({ format: 'tag' })] }, 'missing_tags', 'columns[0].tags'],
+    ['tag_duplicate', { columns: [col({ format: 'tag', tags: ['x', 'x'] })] }, 'duplicate_tags', 'columns[0].tags'],
+    ['non_tag_tags', { columns: [col({ tags: ['x'] })] }, 'unexpected_tags', 'columns[0].tags'],
+  ];
+  for (const [label, input, code, field] of invalidGroups) {
+    const verdict = validateWorkflowColumns(input);
+    assert.equal(verdict.ok, false, label + ' 拒绝');
+    assert.equal(verdict.code, 'columns_invalid', label + ' 具名 code');
+    assert.ok(verdict.issues.some(issue => issue.code === code && issue.field === field), label + ' 指明字段 ' + field + '：' + JSON.stringify(verdict.issues));
+  }
+  assert.ok(validateWorkflowColumns({ columns: [col()], extra: 1 }).issues.some(issue => issue.code === 'unknown_root_field'), '未知顶层键拒绝');
+  assert.ok(validateWorkflowColumns({ columns: [col({ extra: 1 })] }).issues.some(issue => issue.code === 'unknown_column_field'), '未知列字段拒绝');
+  assert.ok(validateWorkflowColumns({ columns: [col({ format: 'currency' })] }).issues.some(issue => issue.code === 'unsupported_format'), '工作流资产 7 格式外（currency）拒绝');
+  assert.equal(validateWorkflowColumns({ columns: [col({ format: 'currency' })] }, { extended: true }).ok, true, '矩阵编辑面允许扩展 currency');
+  assert.equal(validateWorkflowColumns({ columns: [col({ format: 'number' })] }, { extended: true }).ok, true, '矩阵编辑面允许扩展 number');
+
+  // 随包资产导入（nda / commercial / ma-diligence）
+  const importedNda = reviews.importWorkflowColumns({ assetId: 'nda-tabular-review' });
+  assert.equal(importedNda.ok, true, 'nda 资产导入成功');
+  assert.equal(importedNda.columnCount, 9, 'nda 9 列');
+  assert.deepEqual(importedNda.columns.map(column => column.index), [0, 1, 2, 3, 4, 5, 6, 7, 8], 'nda index 连续 0–8');
+  assert.deepEqual(importedNda.columns.map(column => column.name), ndaSource.columns.map(column => column.name), 'nda 9 列逐名与源 YAML 一致');
+  assert.deepEqual(importedNda.columns.map(column => column.prompt), ndaSource.columns.map(column => column.prompt), 'nda 9 列 prompt 与源 YAML 逐字一致');
+  const importedComm = reviews.importWorkflowColumns({ assetId: 'commercial-agreement-tabular-review' });
+  assert.equal(importedComm.ok, true, 'commercial 资产导入成功');
+  assert.equal(importedComm.columnCount, 18, 'commercial 18 列');
+  assert.deepEqual(importedComm.columns.map(column => column.name), commSource.columns.map(column => column.name), '18/18 列逐名与源 YAML 一致');
+  assert.deepEqual(importedComm.columns.map(column => column.format), commSource.columns.map(column => column.format), '18/18 列 format 与源 YAML 一致');
+  assert.deepEqual(importedComm.columns.map(column => column.prompt), commSource.columns.map(column => column.prompt), '18/18 列 prompt 与源 YAML 逐字一致');
+  const importedMa = reviews.importWorkflowColumns({ assetId: 'diligence/ma-diligence' });
+  assert.equal(importedMa.ok, true, 'ma-diligence 标准 21 列可导');
+  assert.equal(importedMa.columnCount, 21, 'ma-diligence 21 列');
+  const importedMaQuick = reviews.importWorkflowColumns({ assetId: 'diligence/ma-diligence-quick' });
+  assert.equal(importedMaQuick.ok, true, 'ma-diligence 快速 6 列可导');
+  assert.equal(importedMaQuick.columnCount, 6, 'ma-diligence 6 列');
+  assert.equal(reviews.importWorkflowColumns({ assetId: 'no-such-asset' }).code, 'asset_not_found', '未知资产具名拒绝');
+
+  // 坏 YAML（断号 + 重复 name）被具名拒绝并指出字段
+  const badYaml = [
+    'columns:',
+    '  - index: 0',
+    '    name: "Direction"',
+    '    format: "text"',
+    '    prompt: "合成列提示 0"',
+    '  - index: 1',
+    '    name: "Direction"',
+    '    format: "text"',
+    '    prompt: "合成列提示 1"',
+    '  - index: 3',
+    '    name: "Term"',
+    '    format: "text"',
+    '    prompt: "合成列提示 2"',
+  ].join('\n');
+  const badVerdict = reviews.importWorkflowColumns({ yaml: badYaml });
+  assert.equal(badVerdict.ok, false, '坏 YAML 拒绝');
+  assert.equal(badVerdict.code, 'columns_invalid', '坏 YAML 具名 columns_invalid');
+  assert.ok(badVerdict.issues.some(issue => issue.code === 'non_contiguous_index' && issue.field === 'columns[2].index'), '坏 YAML 指出断号列 columns[2].index');
+  assert.ok(badVerdict.issues.some(issue => issue.code === 'duplicate_name' && issue.field === 'columns[1].name' && issue.message.includes('Direction')), '坏 YAML 指出重复 name Direction');
+  assert.ok(badVerdict.error.includes('index') && badVerdict.error.includes('Direction'), '坏 YAML 拒绝消息同时指出断号列与重复 name');
+
+  // 创建审查矩阵（3 文书 × nda 9 列）
+  const direct = reviews.createReview({ title: '直调矩阵甲', documentIds: ['d1', 'd2', 'd3'], columns_config: importedNda.columns });
+  assert.equal(direct.ok, true, '直调创建矩阵成功');
+  assert.equal(direct.review.revision, 1, '初始 revision=1');
+  assert.equal(direct.rows.length, 3, '行数=3');
+  assert.equal(direct.columns.length, 9, '列数=9');
+  assert.equal(direct.cells.length, 27, '格数=3×9=27');
+  assert.deepEqual(direct.rows.map(row => row.label), ['A-合同甲', 'B-合同乙', 'C-合同丙'], '行按标签稳定排序');
+  for (const [index, row] of direct.rows.entries()) {
+    assert.deepEqual(row.sourceIds, ['d' + (index + 1)], '行 row_sources 完整有序：' + row.label);
+    assert.deepEqual(row.sources.map(source => source.sourceRevision), [1], '行来源带原版本 r1');
+  }
+  assert.equal(new Set(direct.cells.map(cell => cell.rowId + ':' + cell.columnId)).size, 27, '每格有唯一 (row_id,column_id) 身份');
+  assert.ok(direct.cells.every(cell => cell.id && cell.status === 'queued' && cell.generation === 0 && cell.sourceRevision === 1), '初始 27 格 queued / generation 0 / 原版本 r1');
+  assert.equal(direct.diff.columns, 9, 'diff 列数 9');
+  assert.equal(direct.diff.rows, 3, 'diff 行数 3');
+  assert.equal(direct.diff.cells, 27, 'diff 格数 27');
+  assert.equal(direct.diff.expectedCells, 27, 'diff 期望格数 27');
+  assert.equal(direct.diff.missingCells, 0, 'diff 缺格 0');
+  assert.equal(direct.diff.byStatus.queued, 27, 'diff 状态 queued=27');
+  const tableCounts = reviewId => ({
+    reviews: memDb.prepare('SELECT COUNT(*) AS n FROM doc_matrix_reviews WHERE id=?').get(reviewId).n,
+    columns: memDb.prepare('SELECT COUNT(*) AS n FROM doc_matrix_columns WHERE review_id=?').get(reviewId).n,
+    rows: memDb.prepare('SELECT COUNT(*) AS n FROM doc_matrix_rows WHERE review_id=?').get(reviewId).n,
+    sources: memDb.prepare('SELECT COUNT(*) AS n FROM doc_matrix_row_sources WHERE row_id IN (SELECT id FROM doc_matrix_rows WHERE review_id=?)').get(reviewId).n,
+    cells: memDb.prepare('SELECT COUNT(*) AS n FROM doc_matrix_cells WHERE review_id=?').get(reviewId).n,
+  });
+  assert.deepEqual(tableCounts(direct.review.id), { reviews: 1, columns: 9, rows: 3, sources: 3, cells: 27 }, '五表落库计数');
+
+  // 模拟已生成格后做列变更：删一列（中间）、换序（1↔2）、改一列 prompt、末尾增一列
+  memDb.prepare("UPDATE doc_matrix_cells SET status='done', content='已生成|' || row_id || '|' || column_id, generation=3 WHERE review_id=?").run(direct.review.id);
+  const seededBefore = reviews.reviewDetail({ id: direct.review.id });
+  const baseCols = seededBefore.columns.map(column => ({ ...column }));
+  const removedCol = baseCols[4];
+  const changedCol = baseCols[0];
+  const keptCols = baseCols.filter((_, index) => index !== 4);
+  const nextCols = [keptCols[0], keptCols[2], keptCols[1], ...keptCols.slice(3), { name: '合成新增列', format: 'text', prompt: '合成新增列提示' }];
+  nextCols.forEach((column, index) => { column.index = index; if (index === 0) column.prompt += '（修改后的提示）'; });
+  const updated = reviews.updateReview({ reviewId: direct.review.id, expectedRevision: 1, columns_config: nextCols });
+  assert.equal(updated.ok, true, '列变更保存成功');
+  assert.equal(updated.review.revision, 2, 'revision 递增到 2');
+  assert.equal(updated.columns.length, 9, '增一列删一列后仍 9 列');
+  assert.deepEqual(updated.columns.map(column => column.name), nextCols.map(column => column.name), '列顺序按保存顺序（调换列序生效）');
+  assert.ok(!updated.columns.some(column => column.id === removedCol.id), '删列后列定义移除');
+  assert.ok(!updated.cells.some(cell => cell.columnId === removedCol.id), '删列后旧格删除');
+  const baseIdByName = new Map(baseCols.map(column => [column.name, column.id]));
+  for (const column of updated.columns.filter(column => column.name !== '合成新增列')) assert.equal(column.id, baseIdByName.get(column.name), '未变列保持稳定 column_id：' + column.name);
+  const newColumn = updated.columns.find(column => column.name === '合成新增列');
+  assert.ok(newColumn && !baseCols.some(column => column.id === newColumn.id), '新增列获得新 column_id');
+  const oldCellById = new Map(seededBefore.cells.map(cell => [cell.id, cell]));
+  const keptCells = updated.cells.filter(cell => cell.columnId !== newColumn.id && cell.columnId !== changedCol.id);
+  assert.equal(keptCells.length, 21, '未变列保留 3 行 × 7 列 = 21 格');
+  for (const cell of keptCells) {
+    const before = oldCellById.get(cell.id);
+    assert.ok(before, '未变列旧格 id 保留：' + cell.columnId);
+    assert.equal(cell.status, 'done', '未变列旧格 status 保留');
+    assert.equal(cell.generation, 3, '未变列旧格 generation 保留');
+    assert.equal(cell.content, before.content, '未变列旧格内容保留');
+    assert.equal(cell.stale, false, '未变列旧格不标 stale');
+  }
+  const changedCells = updated.cells.filter(cell => cell.columnId === changedCol.id);
+  assert.equal(changedCells.length, 3, '仅 prompt 变化列仍 3 格旧格');
+  assert.ok(changedCells.every(cell => { const before = oldCellById.get(cell.id); return before && cell.status === 'done' && cell.generation === 3 && cell.content === before.content; }), '仅 prompt 变化不失效已生成格（内容/generation/status 保留）');
+  assert.ok(changedCells.every(cell => cell.stale === true), '仅 prompt 变化列旧答案标 stale（供复核）');
+  const newCells = updated.cells.filter(cell => cell.columnId === newColumn.id);
+  assert.equal(newCells.length, 3, '新增列为每行补 1 格');
+  assert.ok(newCells.every(cell => cell.status === 'queued' && cell.generation === 0 && cell.content === ''), '新增列新格 status=queued / generation 0 / 空内容');
+  assert.equal(updated.diff.staleCells, 3, 'diff staleCells 仅 prompt 变化列的 3 格');
+
+  // 并发：expectedRevision 过期被拒
+  const conflict = reviews.updateReview({ reviewId: direct.review.id, expectedRevision: 1, title: '过期窗口保存' });
+  assert.equal(conflict.ok, false, '过期 expectedRevision 拒绝');
+  assert.equal(conflict.code, 'revision_conflict', '并发冲突具名 revision_conflict');
+  assert.equal(conflict.currentRevision, 2, '冲突回报当前 revision');
+  assert.equal(reviews.reviewDetail({ id: direct.review.id }).review.title, '直调矩阵甲', '被拒保存不改标题');
+
+  // 行同步：d3 升 r2 → 变源行重建（新格 queued），未变行原格不动
+  const beforeSync = reviews.reviewDetail({ id: direct.review.id });
+  const rowOfDoc = docId => beforeSync.rows.find(row => row.documentId === docId);
+  const oldRowA = rowOfDoc('d1'), oldRowB = rowOfDoc('d2'), oldRowC = rowOfDoc('d3');
+  const cellsOfRow = (detail, rowId) => detail.cells.filter(cell => cell.rowId === rowId);
+  const oldCellsA = cellsOfRow(beforeSync, oldRowA.id);
+  const oldCellsC = cellsOfRow(beforeSync, oldRowC.id);
+  memDocsMap.get('d3').revision = 2;
+  const synced = reviews.syncRowsForDocumentChange({ reviewId: direct.review.id });
+  assert.equal(synced.ok, true, '行同步成功');
+  assert.equal(synced.revision, 3, '同步后 revision=3');
+  assert.equal(synced.kept.length, 2, '未变两行保留');
+  assert.equal(synced.rebuilt.length, 1, '变源一行重建');
+  const afterSync = reviews.reviewDetail({ id: direct.review.id });
+  const newRowA = afterSync.rows.find(row => row.label === 'A-合同甲');
+  const newRowC = afterSync.rows.find(row => row.label === 'C-合同丙');
+  assert.equal(newRowA.id, oldRowA.id, '未变行 A 行 id 不变');
+  assert.equal(afterSync.rows.find(row => row.label === 'B-合同乙').id, oldRowB.id, '未变行 B 行 id 不变');
+  assert.notEqual(newRowC.id, oldRowC.id, '变源行 C 行被重建（新 row_id）');
+  assert.deepEqual(newRowC.sources.map(source => source.sourceRevision), [2], '重建行来源版本 r2');
+  const newCellsC = cellsOfRow(afterSync, newRowC.id);
+  assert.equal(newCellsC.length, 9, '重建行 9 格');
+  assert.ok(newCellsC.every(cell => cell.status === 'queued' && cell.generation === 0 && cell.content === '' && cell.sourceRevision === 2), '变源行新格 status=queued / r2');
+  assert.ok(newCellsC.every(cell => !oldCellsC.some(old => old.id === cell.id)), '重建行格身份为新');
+  const keptCellsA = cellsOfRow(afterSync, newRowA.id);
+  assert.deepEqual(keptCellsA.map(cell => [cell.id, cell.status, cell.generation, cell.content, cell.stale]), oldCellsA.map(cell => [cell.id, cell.status, cell.generation, cell.content, cell.stale]), '未变行原格 id/内容/generation/stale 不动');
+
+  // 文件夹分组：两夹两行，各保完整有序 source_ids
+  const folderReview = reviews.createReview({
+    title: '直调文件夹矩阵', documentGrouping: 'folder',
+    documentIds: [{ id: 'd1', folderId: 'f1', label: '文件夹一' }, { id: 'd2', folderId: 'f1', label: '文件夹一' }, { id: 'd3', folderId: 'f2', label: '文件夹二' }],
+    columns_config: importedComm.columns.slice(0, 3),
+  });
+  assert.equal(folderReview.ok, true, 'folder 分组创建成功');
+  assert.equal(folderReview.rows.length, 2, 'folder 分组形成 2 行');
+  const folderOne = folderReview.rows.find(row => row.label === '文件夹一');
+  const folderTwo = folderReview.rows.find(row => row.label === '文件夹二');
+  assert.equal(folderOne.rowType, 'folder', 'folder 行 row_type=folder');
+  assert.deepEqual(folderOne.sourceIds, ['d1', 'd2'], '文件夹一保留有序 source_ids [d1,d2]');
+  assert.deepEqual(folderTwo.sourceIds, ['d3'], '文件夹二保留有序 source_ids [d3]');
+  assert.equal(folderReview.cells.length, 6, 'folder 分组 2 行 × 3 列 = 6 格');
+
+  // 校验不过不入库；创建失败回滚无残留
+  const badCreate = reviews.createReview({ title: '坏列矩阵', documentIds: ['d1'], columns_config: [{ index: 0, name: 'X', format: 'tag', prompt: 'p' }] });
+  assert.equal(badCreate.ok, false, '列校验不过创建失败');
+  assert.equal(badCreate.code, 'columns_invalid', '创建列校验失败具名');
+  const reviewsBeforeFail = memDb.prepare('SELECT COUNT(*) AS n FROM doc_matrix_reviews').get().n;
+  const missingDocCreate = reviews.createReview({ title: '缺文档矩阵', documentIds: ['d1', 'missing-doc'], columns_config: importedNda.columns });
+  assert.equal(missingDocCreate.ok, false, '缺失文书创建失败');
+  assert.equal(missingDocCreate.code, 'document_not_found', '缺失文书具名');
+  const foreignColumnId = folderReview.columns[0].id;
+  const conflictCreate = reviews.createReview({ title: '冲突列矩阵', documentIds: ['d1'], columns_config: [{ id: foreignColumnId, name: '冲突', format: 'text', prompt: 'p', index: 0 }] });
+  assert.equal(conflictCreate.ok, false, '列 id 冲突创建失败');
+  assert.equal(conflictCreate.code, 'column_id_conflict', '列 id 冲突具名');
+  assert.equal(memDb.prepare('SELECT COUNT(*) AS n FROM doc_matrix_reviews').get().n, reviewsBeforeFail, '创建失败回滚后无残留矩阵');
+  assert.equal(memDb.prepare("SELECT COUNT(*) AS n FROM doc_matrix_columns WHERE review_id NOT IN (SELECT id FROM doc_matrix_reviews)").get().n, 0, '无孤儿列');
+
+  // 更新整体原子：中途失败回滚后旧列/旧格仍在
+  const rollbackReview = reviews.createReview({ title: '回滚矩阵', documentIds: ['d1', 'd2'], columns_config: importedNda.columns.slice(0, 2) });
+  memDb.prepare("UPDATE doc_matrix_cells SET status='done', content='旧格内容', generation=2 WHERE review_id=?").run(rollbackReview.review.id);
+  const rollbackBefore = reviews.reviewDetail({ id: rollbackReview.review.id });
+  const foreignTechId = direct.columns[0].id;
+  const badUpdateCols = [
+    { ...rollbackBefore.columns[0], index: 0, prompt: rollbackBefore.columns[0].prompt + '（改）' },
+    { ...rollbackBefore.columns[1], index: 1 },
+    { name: '冲突新列', format: 'text', prompt: 'p', index: 2, id: foreignTechId },
+  ];
+  const rollbackAttempt = reviews.updateReview({ reviewId: rollbackReview.review.id, expectedRevision: 1, title: '回滚改名未提交', columns_config: badUpdateCols });
+  assert.equal(rollbackAttempt.ok, false, '中途失败更新被拒');
+  assert.equal(rollbackAttempt.code, 'column_id_conflict', '更新失败具名 column_id_conflict');
+  const rollbackAfter = reviews.reviewDetail({ id: rollbackReview.review.id });
+  assert.equal(rollbackAfter.review.revision, 1, '回滚后 revision 不变');
+  assert.equal(rollbackAfter.review.title, '回滚矩阵', '回滚后标题不变');
+  assert.deepEqual(rollbackAfter.columns, rollbackBefore.columns, '回滚后列定义不变');
+  assert.deepEqual(rollbackAfter.cells.map(cell => [cell.id, cell.status, cell.generation, cell.content, cell.stale]), rollbackBefore.cells.map(cell => [cell.id, cell.status, cell.generation, cell.content, cell.stale]), '回滚后旧格仍在（内容/generation 不变）');
+  const staleDelete = reviews.deleteReview({ reviewId: rollbackReview.review.id, expectedRevision: 99 });
+  assert.equal(staleDelete.code, 'revision_conflict', '删除 wrong expectedRevision 拒绝');
+  assert.equal(reviews.reviewDetail({ id: rollbackReview.review.id }).ok, true, '拒绝删除后矩阵仍在');
+  const aborted = reviews.createReview({ title: '中止调用', documentIds: ['d1'], columns_config: importedNda.columns }, { signal: AbortSignal.abort() });
+  assert.equal(aborted.code, 'aborted', 'exec.signal 中止返回具名 aborted');
+
+  // 删除：五表清零
+  const deleteOk = reviews.deleteReview({ reviewId: direct.review.id, expectedRevision: 3 });
+  assert.equal(deleteOk.ok, true, '删除矩阵成功');
+  assert.equal(reviews.reviewDetail({ id: direct.review.id }).code, 'review_not_found', '删除后详情 review_not_found');
+  assert.deepEqual(tableCounts(direct.review.id), { reviews: 0, columns: 0, rows: 0, sources: 0, cells: 0 }, '删除后五表清零');
+  memDb.close();
+
+  // ===== 2. 真实挂载 docs（absorbRig 隔离）：三篇合成合同 DOCX + 审查矩阵全流程 =====
+  const envKeys = ['JUSCITE_DOCS_DB'];
+  const savedEnv = new Map(envKeys.map(key => [key, process.env[key]]));
+  const rig = await absorbRig({ prefix: 'p06w02-', plugins: ['docs'], domain: 'docs', toolOwner: 'juscite.bridge.juscite-docs' });
+  try {
+    const { Document, Packer, Paragraph, TextRun } = createRequire(join(repo, 'plugins', 'dsh-engine', 'docs', 'package.json'))('docx');
+    const makeContractDocxBase64 = async clauses => {
+      const doc = new Document({ sections: [{ children: clauses.map(text => new Paragraph({ children: [new TextRun(text)] })) }] });
+      return (await Packer.toBuffer(doc)).toString('base64');
+    };
+    const sharedClauses = [
+      '第一条 合同双方于二〇二六年一月一日订立本合成协议（编造条款，仅用于测试）。',
+      '第二条 付款期限为验收后三十日内，逾期按日万分之五计违约金。',
+      '第三条 保密信息指披露方以书面标记为保密的信息。',
+      '第四条 争议由合成仲裁委员会仲裁解决。',
+    ];
+    const clausesA = [...sharedClauses, '第五条 标的物交付地点为合成仓库甲。'];
+    const clausesB = sharedClauses.map((text, index) => index === 1 ? '第二条 付款期限为验收后四十五日内，逾期按日万分之三计违约金（同源不同版本）。' : text).concat(['第五条 标的物交付地点为合成仓库乙（版本差异）。']);
+    const clausesCv1 = ['第一条 保密义务自披露之日起持续三年。', '第二条 接收方仅可为评估目的使用保密信息。', '第三条 违约方应赔偿守约方全部直接损失。'];
+    const clausesCv2 = ['第一条 保密义务自披露之日起持续五年（新版本）。', '第二条 接收方仅可为评估目的使用保密信息。', '第三条 违约方应赔偿守约方全部直接损失及合理费用（新版本）。'];
+    const importDocx = async (filename, clauses) => {
+      const result = await rig.api('/docx/import', { filename, contentBase64: await makeContractDocxBase64(clauses) }, 'docs');
+      assert.equal(result.ok, true, '合成 DOCX 导入成功：' + filename);
+      return result.document;
+    };
+    const docA = await importDocx('A-合成采购合同-甲.docx', clausesA);
+    const docB = await importDocx('B-合成采购合同-乙.docx', clausesB);
+    const docC = await importDocx('C-合成保密合同-丙.docx', clausesCv1);
+    assert.equal(docA.revision, 1, '文书甲初始 r1');
+    assert.equal(docB.revision, 1, '文书乙初始 r1');
+    assert.equal(docC.revision, 1, '文书丙初始 r1');
+
+    const docsDbPath = process.env.JUSCITE_DOCS_DB;
+    const withDocsDb = fn => { const handle = new DatabaseSync(docsDbPath); try { handle.exec('PRAGMA busy_timeout=5000'); return fn(handle); } finally { handle.close(); } };
+
+    // 列表初始为空 + 五路由与两工具在册
+    const list0 = await rig.api('/matrix/reviews');
+    assert.equal(list0.ok, true, '矩阵列表路由可用');
+    assert.equal(list0.count, 0, '初始矩阵列表为空');
+    const routeSpec = [
+      ['/api/juscite-docs/matrix/reviews', 'GET,HEAD,POST'],
+      ['/api/juscite-docs/matrix/reviews/item', 'GET,HEAD'],
+      ['/api/juscite-docs/matrix/reviews/update', 'POST'],
+      ['/api/juscite-docs/matrix/reviews/delete', 'POST'],
+      ['/api/juscite-docs/matrix/columns/import-workflow', 'POST'],
+    ];
+    const allRoutes = rig.host.connectionFetchRoutesList();
+    for (const [path, methods] of routeSpec) {
+      const matched = allRoutes.filter(route => route.path === path);
+      assert.equal(matched.length, 1, '矩阵路由在册：' + path);
+      assert.equal(matched[0].methods.join(','), methods, '矩阵路由方法：' + path);
+    }
+    assert.ok(rig.names.includes('matrix_review_create') && rig.names.includes('matrix_review_read'), '审查矩阵两工具在册');
+
+    // 1) 导入 nda 列组（不写库）→ 用其创建三文书审查矩阵
+    const workflowImported = await rig.api('/matrix/columns/import-workflow', { assetId: 'nda-tabular-review' });
+    assert.equal(workflowImported.ok, true, 'import-workflow 导入 nda 成功');
+    assert.equal(workflowImported.columnCount, 9, 'import-workflow 返回 9 列');
+    assert.deepEqual(workflowImported.columns.map(column => column.name), ndaSource.columns.map(column => column.name), '路由导入 9 列逐名与源 YAML 一致');
+    assert.deepEqual(workflowImported.columns.map(column => column.prompt), ndaSource.columns.map(column => column.prompt), '路由导入 9 列 prompt 与源 YAML 一致');
+    assert.equal(workflowImported.persisted, false, '未给 reviewId 时只校验返回不写库');
+    const created = await rig.api('/matrix/reviews', {
+      title: '合成审查矩阵甲',
+      documentIds: [docA.id, docB.id, docC.id],
+      documentGrouping: 'document',
+      columns_config: workflowImported.columns,
+    });
+    assert.equal(created.ok, true, '创建审查矩阵成功');
+    const reviewA = created.review;
+    assert.equal(reviewA.revision, 1, '矩阵初始 revision 1');
+    assert.equal(created.rows.length, 3, '矩阵创建成功：行数=3');
+    assert.equal(created.columns.length, 9, '矩阵列数=9');
+    assert.equal(created.cells.length, 27, '格数=3×9=27');
+    assert.deepEqual(created.rows.map(row => row.label), ['A-合成采购合同-甲.docx', 'B-合成采购合同-乙.docx', 'C-合成保密合同-丙.docx'], '三行按文书标签有序');
+    for (const [index, row] of created.rows.entries()) {
+      const expectedId = [docA.id, docB.id, docC.id][index];
+      assert.deepEqual(row.sourceIds, [expectedId], '每行 row_sources 完整有序：' + row.label);
+      assert.equal(row.sources.length, 1, '每行 1 条来源记录：' + row.label);
+      assert.equal(row.sources[0].sourceRevision, 1, '来源版本快照 r1');
+    }
+    assert.equal(new Set(created.cells.map(cell => cell.rowId + ':' + cell.columnId)).size, 27, '每格稳定唯一 (row_id,column_id) 身份');
+    assert.ok(created.cells.every(cell => cell.id && cell.status === 'queued' && cell.generation === 0), '初始 27 格 queued');
+    assert.equal(created.diff.columns, 9, '详情 diff 列数 9');
+    assert.equal(created.diff.rows, 3, '详情 diff 行数 3');
+    assert.equal(created.diff.cells, 27, '详情 diff 格数 27');
+    assert.equal(created.diff.expectedCells, 27, '详情 diff 期望格数 27');
+    assert.equal(created.diff.missingCells, 0, '详情 diff 缺格 0');
+    assert.equal(created.diff.queuedCells, 27, '详情 diff queuedCells 27');
+
+    // 模拟 W51 已生成格：直接在同库写入 done/generation=3/内容
+    const stamp = new Date().toISOString();
+    withDocsDb(handle => {
+      const cells = handle.prepare('SELECT id, row_id, column_id, source_revision FROM doc_matrix_cells WHERE review_id=?').all(reviewA.id);
+      assert.equal(cells.length, 27, 'DB 内 27 格');
+      const update = handle.prepare("UPDATE doc_matrix_cells SET status='done', content=?, generation=3, updated_at=? WHERE id=?");
+      for (const cell of cells) update.run('已生成|' + cell.row_id + '|' + cell.column_id + '|r' + cell.source_revision, stamp, cell.id);
+    });
+    const seededDetail = await rig.api('/matrix/reviews/item?id=' + encodeURIComponent(reviewA.id));
+    assert.ok(seededDetail.cells.every(cell => cell.status === 'done' && cell.generation === 3 && cell.content.startsWith('已生成|')), '旧格内容与 generation 已就位（模拟已生成格）');
+
+    // 2) 增一列、删一列、调换列序、改一列 prompt 并保存
+    const baseCols = seededDetail.columns.map(column => ({ ...column }));
+    const removedCol = baseCols[4];
+    const changedCol = baseCols[0];
+    const keptForUpdate = baseCols.filter((_, index) => index !== 4);
+    const columnPlan = [keptForUpdate[0], keptForUpdate[2], keptForUpdate[1], ...keptForUpdate.slice(3), { name: '合成新增列', format: 'text', prompt: '合成新增列提示' }];
+    columnPlan.forEach((column, index) => { column.index = index; if (index === 0) column.prompt = column.prompt + '（合成改写的提示）'; });
+    const updated = await rig.api('/matrix/reviews/update', { reviewId: reviewA.id, expectedRevision: 1, columns_config: columnPlan });
+    assert.equal(updated.ok, true, '列变更保存成功');
+    assert.equal(updated.review.revision, 2, '列变更后 revision=2');
+    assert.equal(updated.columns.length, 9, '增一列删一列后 9 列');
+    assert.deepEqual(updated.columns.map(column => column.name), columnPlan.map(column => column.name), '列顺序与保存一致（调换列序生效）');
+    assert.ok(updated.columns.some(column => column.prompt.endsWith('（合成改写的提示）')), '改写的 prompt 已落库');
+    const oldCells = new Map(seededDetail.cells.map(cell => [cell.id, cell]));
+    assert.ok(!updated.columns.some(column => column.id === removedCol.id), '删除列已移除');
+    assert.ok(!updated.cells.some(cell => cell.columnId === removedCol.id), '删除列的旧格已删除');
+    const newCol = updated.columns.find(column => column.name === '合成新增列');
+    assert.ok(newCol && !baseCols.some(column => column.id === newCol.id), '新增列获得稳定新 column_id');
+    const baseIdByName = new Map(baseCols.map(column => [column.name, column.id]));
+    for (const column of updated.columns.filter(column => column.name !== '合成新增列')) assert.equal(column.id, baseIdByName.get(column.name), '未变列保持 column_id：' + column.name);
+    const preserved = updated.cells.filter(cell => cell.columnId !== changedCol.id && cell.columnId !== newCol.id);
+    assert.equal(preserved.length, 21, '未变列保留 3×7=21 格');
+    for (const cell of preserved) {
+      const before = oldCells.get(cell.id);
+      assert.ok(before, '未变列旧格 id 保留');
+      assert.equal(cell.status, 'done', '未变列旧格 status 保留');
+      assert.equal(cell.generation, 3, '未变列旧格 generation 保留');
+      assert.equal(cell.content, before.content, '未变列旧格内容保留');
+      assert.equal(cell.stale, false, '未变列旧格未标 stale');
+    }
+    const changedCells = updated.cells.filter(cell => cell.columnId === changedCol.id);
+    assert.equal(changedCells.length, 3, '仅 prompt 变化列 3 格');
+    assert.ok(changedCells.every(cell => { const before = oldCells.get(cell.id); return before && cell.status === 'done' && cell.generation === 3 && cell.content === before.content; }), '仅 prompt 变化不失效已生成格（内容/generation 保留）');
+    assert.ok(changedCells.every(cell => cell.stale === true), '仅 prompt 变化列旧答案标 stale');
+    const addedCells = updated.cells.filter(cell => cell.columnId === newCol.id);
+    assert.equal(addedCells.length, 3, '新增列补 3 格');
+    assert.ok(addedCells.every(cell => cell.status === 'queued' && cell.generation === 0 && cell.content === ''), '新增列格 status=queued');
+    assert.equal(updated.diff.staleCells, 3, 'diff staleCells=3');
+    assert.equal(updated.diff.missingCells, 0, 'diff missingCells=0');
+
+    // 3) 第三篇替换为新版本（docx/save 升 r2）后触发行同步
+    const beforeDocSync = await rig.api('/matrix/reviews/item?id=' + encodeURIComponent(reviewA.id));
+    const rowA = beforeDocSync.rows.find(row => row.documentId === docA.id);
+    const rowB = beforeDocSync.rows.find(row => row.documentId === docB.id);
+    const rowC = beforeDocSync.rows.find(row => row.documentId === docC.id);
+    const cellsOf = (detail, rowId) => detail.cells.filter(cell => cell.rowId === rowId);
+    const oldCellsA = cellsOf(beforeDocSync, rowA.id);
+    const oldCellsB = cellsOf(beforeDocSync, rowB.id);
+    const oldCellsC = cellsOf(beforeDocSync, rowC.id);
+    const savedV2 = await rig.api('/docx/save', { documentId: docC.id, expectedRevision: 1, contentBase64: await makeContractDocxBase64(clausesCv2), note: '合成合同丙升 v2' }, 'docs');
+    assert.equal(savedV2.ok, true, '第三篇替换为新版本成功');
+    assert.equal(savedV2.revision, 2, '第三篇 revision 升到 2');
+    const synced = await rig.api('/matrix/reviews/update', { reviewId: reviewA.id, expectedRevision: 2 });
+    assert.equal(synced.ok, true, '触发行同步保存成功');
+    assert.equal(synced.review.revision, 3, '行同步后 revision=3');
+    assert.equal(synced.rows.length, 3, '行数仍为 3');
+    const nextRowA = synced.rows.find(row => row.documentId === docA.id);
+    const nextRowB = synced.rows.find(row => row.documentId === docB.id);
+    const nextRowC = synced.rows.find(row => row.documentId === docC.id);
+    assert.equal(nextRowA.id, rowA.id, '未变行 A 行 id 不变');
+    assert.equal(nextRowB.id, rowB.id, '未变行 B 行 id 不变');
+    assert.notEqual(nextRowC.id, rowC.id, '变源行 C 被重建（新 row_id）');
+    assert.deepEqual(nextRowC.sources.map(source => source.sourceRevision), [2], '重建行来源版本 r2');
+    const nextCellsC = cellsOf(synced, nextRowC.id);
+    assert.equal(nextCellsC.length, 9, '重建行 9 格');
+    assert.ok(nextCellsC.every(cell => cell.status === 'queued' && cell.generation === 0 && cell.content === '' && cell.sourceRevision === 2), '变源行新格 status=queued 且来源 r2');
+    assert.ok(nextCellsC.every(cell => !oldCellsC.some(old => old.id === cell.id)), '重建行新格身份不与旧格复用');
+    assert.deepEqual(cellsOf(synced, nextRowA.id).map(cell => [cell.id, cell.status, cell.generation, cell.content, cell.stale]), oldCellsA.map(cell => [cell.id, cell.status, cell.generation, cell.content, cell.stale]), '未变行 A 原格不动');
+    assert.deepEqual(cellsOf(synced, nextRowB.id).map(cell => [cell.id, cell.status, cell.generation, cell.content, cell.stale]), oldCellsB.map(cell => [cell.id, cell.status, cell.generation, cell.content, cell.stale]), '未变行 B 原格不动');
+    assert.equal(synced.diff.byStatus.done, 16, '行同步后未变两行 2×8 保留列仍 16 格 done');
+    assert.equal(synced.diff.byStatus.queued, 11, '行同步后 9 格重建行 + 2 格未变行新增列 = 11 格 queued');
+
+    // 4) 坏 YAML 走 import-workflow：具名拒绝 + 指出断号列与重复 name + 不入库
+    const badYamlRoute = await rig.request('/matrix/columns/import-workflow', { yaml: badYaml, reviewId: reviewA.id, expectedRevision: 3 });
+    assert.equal(badYamlRoute.status, 422, '坏 YAML 返回 422');
+    assert.equal(badYamlRoute.body.ok, false, '坏 YAML 拒绝');
+    assert.equal(badYamlRoute.body.code, 'columns_invalid', '坏 YAML 具名 columns_invalid');
+    assert.ok(badYamlRoute.body.issues.some(issue => issue.code === 'non_contiguous_index' && String(issue.field).includes('.index')), '坏 YAML 指出断号列字段');
+    assert.ok(badYamlRoute.body.issues.some(issue => issue.code === 'duplicate_name' && String(issue.field).includes('.name') && String(issue.message).includes('Direction')), '坏 YAML 指出重复 name 字段');
+    assert.ok(badYamlRoute.body.error.includes('index') && badYamlRoute.body.error.includes('Direction'), '坏 YAML 错误消息含断号与重复 name');
+    const afterBadYaml = await rig.api('/matrix/reviews/item?id=' + encodeURIComponent(reviewA.id));
+    assert.equal(afterBadYaml.review.revision, 3, '坏 YAML 不入库：revision 不变');
+    assert.deepEqual(afterBadYaml.columns.map(column => column.id), synced.columns.map(column => column.id), '坏 YAML 不入库：列定义不变');
+    withDocsDb(handle => {
+      assert.equal(handle.prepare('SELECT COUNT(*) AS n FROM doc_matrix_columns WHERE review_id=?').get(reviewA.id).n, 9, '坏 YAML 后 DB 列定义数仍 9');
+      assert.equal(handle.prepare('SELECT COUNT(*) AS n FROM doc_matrix_cells WHERE review_id=?').get(reviewA.id).n, 27, '坏 YAML 后 DB 格数仍 27');
+    });
+    // 好资产：commercial 18 列逐名/format/prompt 与源 YAML 一致；按资产建档 + 带 reviewId 导入落库
+    const commImported = await rig.api('/matrix/columns/import-workflow', { assetId: 'commercial-agreement-tabular-review' });
+    assert.equal(commImported.ok, true, 'commercial 资产校验通过');
+    assert.equal(commImported.columnCount, 18, 'commercial 18 列');
+    assert.deepEqual(commImported.columns.map(column => column.name), commSource.columns.map(column => column.name), '18/18 列逐名与源 YAML 一致');
+    assert.deepEqual(commImported.columns.map(column => column.prompt), commSource.columns.map(column => column.prompt), '18/18 列 prompt 与源 YAML 逐字一致');
+    const ma21 = await rig.api('/matrix/columns/import-workflow', { assetId: 'diligence/ma-diligence' });
+    assert.equal(ma21.columnCount, 21, 'ma-diligence 21 列可经路由导入');
+    const ma6 = await rig.api('/matrix/columns/import-workflow', { assetId: 'diligence/ma-diligence-quick' });
+    assert.equal(ma6.columnCount, 6, 'ma-diligence 快速 6 列可经路由导入');
+    const reviewB = await rig.api('/matrix/reviews', { title: '合成审查矩阵乙', documentIds: [docA.id], columnAssetId: 'commercial-agreement-tabular-review' });
+    assert.equal(reviewB.ok, true, '按资产创建矩阵乙成功');
+    assert.equal(reviewB.columns.length, 18, '矩阵乙 18 列');
+    assert.deepEqual(reviewB.columns.map(column => column.name), commSource.columns.map(column => column.name), '矩阵乙列逐名与 commercial 源 YAML 一致');
+    assert.equal(reviewB.rows.length, 1, '矩阵乙 1 行（仅 docA）');
+    assert.equal(reviewB.cells.length, 18, '矩阵乙 18 格');
+    const persistedImport = await rig.api('/matrix/columns/import-workflow', { assetId: 'commercial-agreement-tabular-review', reviewId: reviewB.review.id, expectedRevision: 1 });
+    assert.equal(persistedImport.ok, true, '带 reviewId 的导入成功');
+    assert.equal(persistedImport.persisted, true, '带 reviewId 导入持久化');
+    assert.equal(persistedImport.columns.length, 18, '持久化导入 18 列');
+    withDocsDb(handle => assert.equal(handle.prepare('SELECT COUNT(*) AS n FROM doc_matrix_columns WHERE review_id=?').get(reviewB.review.id).n, 18, 'DB 落库 18 列'));
+
+    // 5) 删除整个矩阵后重建同名矩阵
+    const oldIds = { review: reviewA.id, rows: synced.rows.map(row => row.id), cells: synced.cells.map(cell => cell.id) };
+    const deleted = await rig.api('/matrix/reviews/delete', { reviewId: reviewA.id, expectedRevision: 3 });
+    assert.equal(deleted.ok, true, '删除矩阵成功');
+    const gone = await rig.request('/matrix/reviews/item?id=' + encodeURIComponent(reviewA.id));
+    assert.equal(gone.status, 404, '删除后详情 404');
+    assert.equal(gone.body.code, 'review_not_found', '删除后详情具名 review_not_found');
+    withDocsDb(handle => {
+      assert.equal(handle.prepare('SELECT COUNT(*) AS n FROM doc_matrix_reviews WHERE id=?').get(oldIds.review).n, 0, '删除后 reviews 清零');
+      assert.equal(handle.prepare('SELECT COUNT(*) AS n FROM doc_matrix_columns WHERE review_id=?').get(oldIds.review).n, 0, '删除后 columns 清零');
+      assert.equal(handle.prepare('SELECT COUNT(*) AS n FROM doc_matrix_rows WHERE review_id=?').get(oldIds.review).n, 0, '删除后 rows 清零');
+      assert.equal(handle.prepare('SELECT COUNT(*) AS n FROM doc_matrix_cells WHERE review_id=?').get(oldIds.review).n, 0, '删除后 cells 清零');
+      const placeholders = oldIds.rows.map(() => '?').join(',');
+      assert.equal(handle.prepare(`SELECT COUNT(*) AS n FROM doc_matrix_row_sources WHERE row_id IN (${placeholders})`).get(...oldIds.rows).n, 0, '删除后 row_sources 清零');
+    });
+    const rebuilt = await rig.api('/matrix/reviews', { title: '合成审查矩阵甲', documentIds: [docA.id, docB.id, docC.id], columns_config: workflowImported.columns });
+    assert.equal(rebuilt.ok, true, '删除后重建同名矩阵成功');
+    assert.notEqual(rebuilt.review.id, oldIds.review, '重建矩阵获得新 review id');
+    assert.equal(rebuilt.review.title, '合成审查矩阵甲', '重建矩阵同名');
+    assert.equal(rebuilt.rows.length, 3, '重建后 3 行');
+    assert.equal(rebuilt.cells.length, 27, '重建后 27 格');
+    assert.ok(rebuilt.cells.every(cell => cell.status === 'queued' && cell.generation === 0 && cell.content === ''), '重建后全 queued 无旧内容残留');
+    const oldCellSet = new Set(oldIds.cells);
+    assert.ok(rebuilt.cells.every(cell => !oldCellSet.has(cell.id)), '重建后格身份不复用旧矩阵');
+    assert.ok(rebuilt.rows.every(row => !oldIds.rows.includes(row.id)), '重建后行身份不复用旧矩阵');
+    withDocsDb(handle => {
+      assert.equal(handle.prepare('SELECT COUNT(*) AS n FROM doc_matrix_cells WHERE review_id=?').get(oldIds.review).n, 0, '重建后旧矩阵仍零残留');
+      assert.equal(handle.prepare('SELECT COUNT(*) AS n FROM doc_matrix_cells WHERE review_id=?').get(rebuilt.review.id).n, 27, '重建矩阵 27 格落库');
+    });
+
+    // 并发：同矩阵两窗口同时保存，后到者 expectedRevision 不符被拒（409）
+    const window1 = await rig.api('/matrix/reviews/update', { reviewId: rebuilt.review.id, expectedRevision: 1, title: '合成审查矩阵甲（窗口一）' });
+    assert.equal(window1.ok, true, '窗口一保存成功');
+    assert.equal(window1.review.revision, 2, '窗口一后 revision=2');
+    const window2 = await rig.request('/matrix/reviews/update', { reviewId: rebuilt.review.id, expectedRevision: 1, title: '合成审查矩阵甲（窗口二）', columns_config: [] });
+    assert.equal(window2.status, 409, '窗口二过期 expectedRevision 返回 409');
+    assert.equal(window2.body.code, 'revision_conflict', '窗口二具名 revision_conflict');
+    assert.equal(window2.body.currentRevision, 2, '窗口二回报 currentRevision=2');
+    const afterConflict = await rig.api('/matrix/reviews/item?id=' + encodeURIComponent(rebuilt.review.id));
+    assert.equal(afterConflict.review.revision, 2, '冲突后 revision 不变');
+    assert.equal(afterConflict.review.title, '合成审查矩阵甲（窗口一）', '冲突保存未覆盖窗口一标题');
+
+    // 切换文书：矩阵列表不串行（多矩阵各自独立、列表稳定、不随当前文书过滤）
+    const listAll = await rig.api('/matrix/reviews');
+    const listedIds = listAll.reviews.map(review => review.id);
+    assert.ok(listedIds.includes(rebuilt.review.id) && listedIds.includes(reviewB.review.id), '列表含两个矩阵');
+    assert.equal(new Set(listedIds).size, listedIds.length, '列表 id 唯一');
+    const listAgain = await rig.api('/matrix/reviews');
+    assert.deepEqual(listAgain.reviews.map(review => review.id), listedIds, '列表顺序稳定');
+    const detailRebuilt = await rig.api('/matrix/reviews/item?id=' + encodeURIComponent(rebuilt.review.id));
+    const detailB = await rig.api('/matrix/reviews/item?id=' + encodeURIComponent(reviewB.review.id));
+    assert.equal(detailRebuilt.rows.length, 3, '重建矩阵仍 3 行');
+    assert.equal(detailRebuilt.columns.length, 9, '重建矩阵仍 9 列');
+    assert.equal(detailB.rows.length, 1, '矩阵乙 1 行');
+    assert.equal(detailB.columns.length, 18, '矩阵乙 18 列');
+    assert.ok(detailRebuilt.rows.every(row => detailB.rows.every(other => other.id !== row.id)), '两矩阵行身份不串');
+    assert.ok(detailRebuilt.cells.every(cell => detailB.cells.every(other => other.id !== cell.id)), '两矩阵格身份不串');
+    assert.ok(detailRebuilt.rows.every(row => row.documentId !== null), '重建矩阵行均来自文书');
+    assert.deepEqual(detailB.rows.map(row => row.documentId), [docA.id], '矩阵乙仅 docA 一行');
+
+    // 重启恢复：reopen 后详情（列/行/格身份与内容）一致
+    const canonical = detail => JSON.stringify({ review: { id: detail.review.id, revision: detail.review.revision, title: detail.review.title }, columns: detail.columns, rows: detail.rows, cells: detail.cells, diff: detail.diff });
+    const beforeReopenA = canonical(detailRebuilt);
+    const beforeReopenB = canonical(detailB);
+    await rig.reopen();
+    const reopenedA = await rig.api('/matrix/reviews/item?id=' + encodeURIComponent(rebuilt.review.id));
+    const reopenedB = await rig.api('/matrix/reviews/item?id=' + encodeURIComponent(reviewB.review.id));
+    assert.equal(canonical(reopenedA), beforeReopenA, '重启后重建矩阵列/行/格身份与内容一致');
+    assert.equal(canonical(reopenedB), beforeReopenB, '重启后矩阵乙列/行/格身份与内容一致');
+
+    // 工具面：matrix_review_create / matrix_review_read 真实注册并可用
+    const toolCreated = await rig.tool('matrix_review_create', { title: '工具审查矩阵', documentIds: [docA.id], columnsConfig: workflowImported.columns });
+    assert.equal(toolCreated.ok, true, 'matrix_review_create 工具返回 ok');
+    assert.ok(toolCreated.review && toolCreated.review.id, '工具创建返回 reviewId');
+    assert.equal(toolCreated.rows.length, 1, '工具创建 1 行');
+    assert.equal(toolCreated.cells.length, 9, '工具创建 9 格');
+    const toolRead = await rig.tool('matrix_review_read', { reviewId: toolCreated.review.id });
+    assert.equal(toolRead.ok, true, 'matrix_review_read 工具返回 ok');
+    assert.equal(toolRead.review.id, toolCreated.review.id, '工具读到同一矩阵');
+    assert.equal(toolRead.rows.length, 1, '工具详情返回行');
+    const toolList = await rig.tool('matrix_review_read', {});
+    assert.equal(toolList.ok, true, 'matrix_review_read 无参列出矩阵');
+    assert.ok(toolList.reviews.some(review => review.id === toolCreated.review.id), '工具列表含新建矩阵');
+
+    // ===== 3. 客户端构建产物：单 factory、React external、标记、SSR、真实 loader 与 boot 链 =====
+    const builtPath = join(repo, 'plugins', 'dsh-engine', 'docs', 'client', 'index.js');
+    const built = readFileSync(builtPath, 'utf8');
+    assert.equal(built.split('window.__ModuleLoader__.load(').length, 2, '构建产物恰一个 ModuleLoader factory');
+    for (const marker of ['data-matrix-review-page', 'data-matrix-review-form', 'data-matrix-review-title', 'data-matrix-import-workflow', 'data-matrix-table', 'data-matrix-column-editor', 'data-matrix-cell', 'data-matrix-row-select', 'data-matrix-column-add', 'data-matrix-column-remove', 'data-matrix-column-save', 'matrix/reviews', 'matrix/reviews/item', 'matrix/reviews/update', 'matrix/reviews/delete', 'matrix/columns/import-workflow']) {
+      assert.ok(built.includes(marker), '构建产物含标记：' + marker);
+    }
+    assert.ok(built.includes('require("react")') || built.includes("require('react')"), 'React 保持宿主 external');
+    assert.ok(!built.includes('react.production.min'), '构建产物未内联第二份 React');
+
+    // 真实 ModuleLoader 装载 + ctx.effect 样式清理
+    const styleTexts = [];
+    let styleRemoved = 0;
+    const fakeDocument = { createElement: () => ({ dataset: {}, set textContent(value) { styleTexts.push(value); }, get textContent() { return styleTexts[styleTexts.length - 1]; }, remove: () => { styleRemoved += 1; } }), head: { append: () => {} } };
+    const loadedModules = [];
+    runInNewContext(built, { window: { __ModuleLoader__: { load({ id, factory }) { loadedModules.push({ id, factory }); } } }, console, document: fakeDocument });
+    assert.equal(loadedModules.length, 1, '构建产物登记一个模块');
+    assert.equal(loadedModules[0].id, '@juscite/dsh-docs/client', '模块 ID 保持 @juscite/dsh-docs/client');
+    const slots = new Map();
+    const shellRequire = createRequire(join(repo, 'shell-source', 'package.json'));
+    const plugin = loadedModules[0].factory(shellRequire);
+    const cleanups = [];
+    plugin.apply({ effect: fn => { const cleanup = fn(); cleanups.push(cleanup); return cleanup; }, slots: { register: (descriptor, render) => slots.set(descriptor.key, { descriptor, render }) } });
+    assert.ok(slots.has('docs-writing'), 'docs-writing slot 注册');
+    assert.ok(styleTexts.some(text => String(text).includes('.jd-matrix-table')), '矩阵样式经 ctx.effect 注入');
+    assert.equal(typeof cleanups[0], 'function', 'ctx.effect 返回卸载函数');
+    cleanups[0]();
+    assert.equal(styleRemoved, 1, 'CSS 卸载函数移除注入样式');
+    const React = shellRequire('react');
+    const ReactDOMServer = shellRequire('react-dom/server');
+    const renderNode = element => ReactDOMServer.renderToStaticMarkup(element);
+    assert.equal(typeof plugin.MatrixReviewPage, 'function', '导出 MatrixReviewPage');
+    assert.equal(typeof plugin.renderMatrixTable, 'function', '导出 renderMatrixTable');
+    assert.equal(typeof plugin.renderColumnEditor, 'function', '导出 renderColumnEditor');
+    const pageHtml = renderNode(React.createElement(plugin.MatrixReviewPage, { api: async () => ({ reviews: [], documents: [] }) }));
+    assert.ok(pageHtml.includes('data-matrix-review-page="1"') && pageHtml.includes('data-matrix-review-title') && pageHtml.includes('data-matrix-import-workflow') && pageHtml.includes('data-matrix-review-create'), 'MatrixReviewPage 渲染新建表单/导入列组/建档按钮');
+    assert.ok(pageHtml.includes('多文档审查矩阵（列驱动）'), 'MatrixReviewPage 标题可见');
+    const sampleColumns = [
+      { id: 'c1', index: 0, name: 'Direction', format: 'text', prompt: 'p' },
+      { id: 'c2', index: 1, name: 'Risk', format: 'tag', prompt: 'p', tags: ['high', 'low'] },
+    ];
+    const sampleRows = [
+      { id: 'r1', label: 'A-合同', rowType: 'document', documentId: 'd1', sourceIds: ['d1'] },
+      { id: 'r2', label: 'B-夹', rowType: 'folder', folderId: 'f2', sourceIds: ['d2', 'd3'] },
+    ];
+    const sampleCells = [
+      { id: 'cell1', rowId: 'r1', columnId: 'c1', status: 'done', generation: 3, content: '互惠 NDA', stale: false, sourceRevision: 1 },
+      { id: 'cell2', rowId: 'r1', columnId: 'c2', status: 'done', generation: 2, content: 'high', stale: true, sourceRevision: 1 },
+    ];
+    const tableHtml = renderNode(plugin.renderMatrixTable({ columns: sampleColumns, rows: sampleRows, cells: sampleCells, selectedRows: ['r1'] }));
+    assert.ok(tableHtml.includes('data-matrix-table="1"') && tableHtml.includes('data-matrix-cell="cell1"') && tableHtml.includes('互惠 NDA'), 'renderMatrixTable 渲染动态列/格纯文本内容');
+    assert.ok(tableHtml.includes('data-cell-status="done"') && tableHtml.includes('data-cell-generation="3"'), 'renderMatrixTable 带格状态与 generation');
+    assert.ok(tableHtml.includes('data-matrix-row-select="r1"') && tableHtml.includes('checked'), 'renderMatrixTable 行多选');
+    assert.ok(tableHtml.includes('data-cell-stale="1"') && tableHtml.includes('待复核(stale)'), 'renderMatrixTable 标 stale');
+    assert.ok(tableHtml.includes('文件夹：f2') && tableHtml.includes('源 d2, d3'), 'renderMatrixTable 文件夹来源分组');
+    const manyRows = Array.from({ length: 25 }, (_, index) => ({ id: 'r' + index, label: '行' + index, rowType: 'document', sourceIds: ['d'] }));
+    const manyHtml = renderNode(plugin.renderMatrixTable({ columns: sampleColumns.slice(0, 1), rows: manyRows, cells: [], visibleRows: 20 }));
+    assert.ok(manyHtml.includes('data-matrix-load-more="1"') && manyHtml.includes('已显示 20 / 25 行'), 'renderMatrixTable 滚动加载更多');
+    const editorHtml = renderNode(plugin.renderColumnEditor({ columns: sampleColumns, error: '列定义校验失败：columns[1].name 重复' }));
+    assert.ok(editorHtml.includes('data-matrix-column-editor="1"') && editorHtml.includes('data-matrix-column-add="1"') && editorHtml.includes('data-matrix-column-save="1"'), 'renderColumnEditor 渲染增删/保存');
+    assert.ok(editorHtml.includes('data-matrix-column-up="0"') && editorHtml.includes('data-matrix-column-remove="1"') && editorHtml.includes('data-matrix-column-format="1"') && editorHtml.includes('data-matrix-column-tags="1"'), 'renderColumnEditor 提供排序/删除/格式/tag 编辑');
+    assert.ok(editorHtml.includes('data-matrix-column-error="1"') && editorHtml.includes('columns[1].name 重复'), 'renderColumnEditor 显示服务端校验错误');
+
+    // 真实 boot 链（Playwright + 当前 loader）：装载 docs 插件 bundle，文书起草页打开（含审查矩阵区）；
+    // 禁用（disposeAllAsync）→ reload 无 slot → 重新启用 → 再装载并打开。
+    {
+      const buildRepo = process.env.JUSCITE_BUILD_REPO || repo;
+      const { chromium } = createRequire(join(buildRepo, '..', '.tools', 'package.json'))('playwright-core');
+      const cache = join(process.env.LOCALAPPDATA, 'ms-playwright');
+      const executablePath = existsSync(chromium.executablePath()) ? undefined : readdirSync(cache).filter(name => name.startsWith('chromium_headless_shell-')).sort().reverse().map(name => join(cache, name, 'chrome-headless-shell-win64', 'chrome-headless-shell.exe')).find(existsSync);
+      const shell = join(buildRepo, 'shell-source');
+      const { build } = createRequire(join(shell, 'package.json'))('esbuild');
+      const harnessCode = await build({
+        stdin: { resolveDir: join(shell, 'src/renderer/src'), loader: 'tsx', contents: `
+          import React from 'react'
+          import {createRoot} from 'react-dom/client'
+          import {bootPluginClientBundles} from './slots/plugin-client-boot'
+          import {SlotOutlet} from './slots/SlotOutlet'
+          import './i18n'
+          window.dsGui={runtimeRequest:async(path,method,body)=>{const r=await fetch(path,{method,body,headers:body?{'content-type':'application/json'}:{}});return {ok:r.ok,status:r.status,body:await r.text()}}}
+          const root=createRoot(document.querySelector('main'))
+          window.mount=k=>root.render(<SlotOutlet key={k} slot="sidebar.pages" keyedValue={k}/>)
+          window.boot=bootPluginClientBundles()
+        ` },
+        bundle: true, platform: 'browser', write: false, jsx: 'automatic', alias: { '@shared': join(shell, 'src/shared') }, logLevel: 'error',
+      });
+      const browser = await chromium.launch({ headless: true, executablePath });
+      try {
+        const page = await browser.newPage();
+        page.setDefaultTimeout(15000);
+        const pageErrors = [];
+        page.on('pageerror', error => pageErrors.push(error.message));
+        const bundleRows = () => rig.host.clientBundles().filter(entry => entry.plugin === '@juscite/dsh-docs').map(entry => ({ plugin: entry.plugin, platform: entry.platform, code: readFileSync(entry.file, 'utf8') }));
+        await page.route('**/*', async route => {
+          const url = new URL(route.request().url());
+          if (url.origin !== rig.base) return route.abort();
+          if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: '<main></main>' });
+          if (url.pathname === '/v1/dsh/client-bundles') return route.fulfill({ json: { bundles: bundleRows() } });
+          return route.continue();
+        });
+        const launch = async expected => {
+          const rows = bundleRows();
+          assert.equal(rows.length, expected, 'clientBundles 数量 ' + expected);
+          for (const row of rows) assert.equal(row.code.split('window.__ModuleLoader__.load(').length, 2, '每插件恰一 factory：' + row.plugin);
+          await page.goto(rig.base);
+          await page.addScriptTag({ content: harnessCode.outputFiles[0].text });
+          const boot = await page.evaluate(() => window.boot);
+          assert.deepEqual(boot.failed, [], '真实 loader 装载无失败');
+          assert.equal(new Set(boot.applied).size, expected, '应用 bundle 数=' + expected);
+          if (expected === 0) assert.equal(boot.snapshot['sidebar.pages'], 0, '禁用后无 sidebar slot');
+          return boot.snapshot;
+        };
+        const openDocs = async () => {
+          await page.evaluate(() => window.mount('docs-writing'));
+          await page.getByText('文书起草', { exact: true }).first().waitFor();
+          await page.getByText('多文档矩阵审查（ContextGem 抽取编排）').first().waitFor();
+          await page.getByText('多文档审查矩阵（列驱动）').first().waitFor();
+        };
+        const firstSnapshot = await launch(1);
+        await openDocs();
+        await page.goto('about:blank');
+        await rig.host.disposeAllAsync();
+        await launch(0);
+        await rig.reopen();
+        const reEnabled = await launch(1);
+        assert.deepEqual(reEnabled, firstSnapshot, '禁用/再启用后 loader snapshot 一致');
+        await openDocs();
+        assert.deepEqual(pageErrors, [], '真实 boot 链无页面错误');
+      } finally {
+        await browser.close();
+      }
+    }
+
+    console.log('PASS P06-W02 随包列资产逐列核对+坏YAML具名拒绝、直调五表CRUD/列校验六组/同步/原子回滚、三DOCX审查矩阵创建/增删列换序/版本行同步/并发409/列表不串行/重启恢复/删除重建+工具注册+客户端构建与真实boot链');
+  } finally {
+    await rig.close();
+    for (const [key, value] of savedEnv) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
