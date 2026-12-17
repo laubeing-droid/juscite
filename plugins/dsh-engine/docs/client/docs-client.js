@@ -8,6 +8,8 @@ import {Conversion} from './conversion.js'
   const { sanitizeImportedHtml } = require('./html-import.js')
   // P13-W157（K0144）：共享组卡组件（mike EditCardsSection 同构建落地；契约缺失渲染空态）。
   const { EditCardsSection, EditCardsSectionContext } = require('./edit-cards-section.tsx')
+  // P06-W51（A0048）：矩阵单元格组件（review-anchor TabularCell 复制适配，同构建内联；React 宿主 external）。
+  const { MatrixCell } = require('./matrix-cell.tsx')
   // P04-W11：规则库页组件（./playbooks.js，登记见 PROVENANCE.md「docs 包 P04-W11」节）；
   // 同 owner 内部 import，随本 factory 一并打包，React 仍宿主 external。
   const { PlaybookPage } = require('./playbooks.js')
@@ -6582,7 +6584,7 @@ import {Conversion} from './conversion.js'
         return h('td', { key: row.id + ':' + column.id, className: cell && cell.stale ? 'jd-matrix-cell-stale' : '',
           'data-matrix-cell': cell ? cell.id : '', 'data-cell-row': row.id, 'data-cell-column': column.id,
           'data-cell-status': cell ? cell.status : 'missing', 'data-cell-generation': cell ? cell.generation : '' },
-          cell ? (cell.content || '') : '（缺格）',
+          cell ? renderCellByDto(cell, { column }) : '（缺格）',
           cell && cell.generation > 0 ? h('small', { className: 'jd-muted' }, ' · gen ' + cell.generation) : null,
           cell && cell.stale ? h('small', { className: 'jd-error', 'data-cell-stale': '1' }, ' · 待复核(stale)') : null)
       })
@@ -6592,8 +6594,60 @@ import {Conversion} from './conversion.js'
       h('table', { className: 'jd-matrix-table' }, h('thead', null, h('tr', null, ...headerCells)), h('tbody', null, ...bodyRows)),
       rows.length > shown.length && h('button', { type: 'button', 'data-matrix-load-more': '1', onClick: () => onLoadMore && onLoadMore() }, '滚动加载更多（已显示 ' + shown.length + ' / ' + rows.length + ' 行）'))
   }
-  function renderColumnEditor({ columns = [], onChange, onSave, error = '', busy = false, dirty = false } = {}) {
+  // P06-W51（A0048）：格 DTO → MatrixCell 组件（四色/pill/引文/折叠/generating/error）。
+  function renderCellByDto(cell, { column, onExpand, onCitationClick } = {}) {
+    if (!cell) return h(MatrixCell, { cell: { status: 'pending', content: '' }, column, onExpand, onCitationClick })
+    return h(MatrixCell, { cell, column, onExpand, onCitationClick })
+  }
+  // P06-W51（A0052）：导出 XLSX 按钮。
+  function renderExportButton({ onExport, busy = false, disabled = false } = {}) {
+    return h('button', { type: 'button', 'data-matrix-export': '1', 'aria-label': '导出矩阵 XLSX', disabled: busy || disabled, onClick: () => onExport && onExport() }, '导出 XLSX')
+  }
+  // P06-W51（A0050）：列标题命中预设（英文正则原样 + 中文别名表，均来自同源 GET presets）。
+  function presetForTitle(title, presets = []) {
+    const trimmed = String(title || '').trim()
+    if (!trimmed) return null
+    for (const preset of presets || []) {
+      try {
+        if (preset.pattern && new RegExp(preset.pattern, preset.flags || 'i').test(trimmed)) return { preset, matched_by: 'title' }
+      } catch { /* 非法正则按不命中 */ }
+      const alias = (preset.zh_aliases || []).find(value => trimmed.includes(value))
+      if (alias) return { preset, matched_by: 'zh_alias', matched_alias: alias }
+    }
+    return null
+  }
+  // P06-W51（A0050）：列名变化时的预设填充规则——只在 prompt 为空时预填，人工
+  // prompt/format/tag 不被标题自动识别重置（主审验收；探针直测本函数）。
+  function matrixApplyPresetOnRename(column, name, presets = []) {
+    const hit = presetForTitle(name, presets)
+    const canFill = Boolean(hit) && !String((column && column.prompt) || '').trim()
+    return {
+      hit,
+      patch: {
+        name,
+        ...(canFill ? {
+          prompt: hit.preset.prompt || '',
+          format: hit.preset.format || (column && column.format) || 'text',
+          ...(hit.preset.format === 'tag' ? { tags: Array.isArray(hit.preset.tags) ? hit.preset.tags : [] } : {}),
+        } : {}),
+      },
+    }
+  }
+  function renderColumnEditor({ columns = [], onChange, onSave, error = '', busy = false, dirty = false, presets = [], onDraftPrompt, drafting = -1, draftMeta = {} } = {}) {
     const update = (index, patch) => onChange && onChange(columns.map((column, i) => (i === index ? { ...column, ...patch } : column)).map((column, i) => ({ ...column, index: i })))
+    const applyPreset = (index, presetName) => {
+      const preset = (presets || []).find(item => item.name === presetName)
+      if (!preset) return
+      update(index, {
+        prompt: preset.prompt || '',
+        format: preset.format || 'text',
+        ...(preset.format === 'tag' ? { tags: Array.isArray(preset.tags) ? preset.tags : [] } : {}),
+      })
+    }
+    // 未手写 prompt 时才用预设预填；已手写/模板带来的 prompt 改列名不覆盖。
+    const changeName = (index, name) => {
+      update(index, matrixApplyPresetOnRename(columns[index] || {}, name, presets).patch)
+    }
     const move = (index, delta) => {
       const target = index + delta
       if (target < 0 || target >= columns.length) return
@@ -6605,20 +6659,34 @@ import {Conversion} from './conversion.js'
     const remove = index => onChange && onChange(columns.filter((_, i) => i !== index).map((column, i) => ({ ...column, index: i })))
     const add = () => onChange && onChange([...columns, { index: columns.length, name: '新列 ' + (columns.length + 1), format: 'text', prompt: '' }])
     return h('div', { className: 'jd-column-editor', 'data-matrix-column-editor': '1' },
-      h('div', { className: 'jd-change-meta' }, h('strong', null, '列定义编辑器'), h('span', null, columns.length + ' 列')),
-      columns.map((column, index) => h('div', { key: column.id || ('new-' + index), className: 'jd-change', 'data-matrix-column': index, 'data-column-name': column.name || '' },
-        h('div', { className: 'jd-change-meta' }, h('strong', null, '#' + index + ' ' + (column.name || '')),
-          h('span', null, column.id ? 'id ' + String(column.id).slice(0, 14) + '…' : '新列')),
-        h('input', { type: 'text', value: column.name || '', 'data-matrix-column-name': index, 'aria-label': '列名 ' + index, placeholder: '列名', onChange: event => update(index, { name: event.target.value }) }),
-        h('select', { value: column.format || 'text', 'data-matrix-column-format': index, 'aria-label': '列格式 ' + index,
-          onChange: event => update(index, { format: event.target.value, ...(event.target.value === 'tag' ? { tags: Array.isArray(column.tags) ? column.tags : [] } : {}) }) },
-          MATRIX_COLUMN_FORMATS.map(format => h('option', { key: format, value: format }, format))),
-        h('textarea', { rows: 2, value: column.prompt || '', 'data-matrix-column-prompt': index, 'aria-label': '列提示 ' + index, placeholder: '提取问题 / 提示词', onChange: event => update(index, { prompt: event.target.value }) }),
-        column.format === 'tag' && h('input', { type: 'text', value: Array.isArray(column.tags) ? column.tags.join(', ') : '', 'data-matrix-column-tags': index, 'aria-label': '标签（逗号分隔）', placeholder: 'tag 取值，逗号分隔', onChange: event => update(index, { tags: event.target.value.split(/[,，]/).map(value => value.trim()).filter(Boolean) }) }),
-        h('div', { className: 'jd-actions' },
-          h('button', { type: 'button', disabled: busy || index === 0, 'data-matrix-column-up': index, onClick: () => move(index, -1) }, '上移'),
-          h('button', { type: 'button', disabled: busy || index === columns.length - 1, 'data-matrix-column-down': index, onClick: () => move(index, 1) }, '下移'),
-          h('button', { type: 'button', disabled: busy, 'data-matrix-column-remove': index, onClick: () => remove(index) }, '删除列')))),
+      h('div', { className: 'jd-change-meta' }, h('strong', null, '列定义编辑器'), h('span', null, columns.length + ' 列（13 预设法务列可选/可由模型起草提示）')),
+      columns.map((column, index) => {
+        const hit = presetForTitle(column.name, presets)
+        const meta = draftMeta[index] || null
+        return h('div', { key: column.id || ('new-' + index), className: 'jd-change', 'data-matrix-column': index, 'data-column-name': column.name || '' },
+          h('div', { className: 'jd-change-meta' }, h('strong', null, '#' + index + ' ' + (column.name || '')),
+            h('span', null, column.id ? 'id ' + String(column.id).slice(0, 14) + '…' : '新列')),
+          h('input', { type: 'text', value: column.name || '', 'data-matrix-column-name': index, 'aria-label': '列名 ' + index, placeholder: '列名', onChange: event => changeName(index, event.target.value) }),
+          presets.length > 0 && h('select', { value: '', 'data-matrix-preset-select': index, 'aria-label': '预设法务列 ' + index,
+            onChange: event => { if (event.target.value) applyPreset(index, event.target.value) } },
+            h('option', { value: '' }, '选择 13 个预设法务列…'),
+            presets.map(preset => h('option', { key: preset.name, value: preset.name }, preset.name + (preset.zh_aliases && preset.zh_aliases.length ? ' / ' + preset.zh_aliases.join('、') : '')))),
+          hit && h('div', { className: 'jd-muted', 'data-matrix-preset-hit': index, 'data-preset-name': hit.preset.name, 'data-preset-match': hit.matched_by },
+            '命中预设：' + hit.preset.name + (hit.matched_alias ? '（中文别名：' + hit.matched_alias + '）' : '') + ' · 可手改提示/格式/标签'),
+          h('select', { value: column.format || 'text', 'data-matrix-column-format': index, 'aria-label': '列格式 ' + index,
+            onChange: event => update(index, { format: event.target.value, ...(event.target.value === 'tag' ? { tags: Array.isArray(column.tags) ? column.tags : [] } : {}) }) },
+            MATRIX_COLUMN_FORMATS.map(format => h('option', { key: format, value: format }, format))),
+          h('textarea', { rows: 2, value: column.prompt || '', 'data-matrix-column-prompt': index, 'aria-label': '列提示 ' + index, placeholder: '提取问题 / 提示词', onChange: event => update(index, { prompt: event.target.value }) }),
+          column.format === 'tag' && h('input', { type: 'text', value: Array.isArray(column.tags) ? column.tags.join(', ') : '', 'data-matrix-column-tags': index, 'aria-label': '标签（逗号分隔）', placeholder: 'tag 取值，逗号分隔', onChange: event => update(index, { tags: event.target.value.split(/[,，]/).map(value => value.trim()).filter(Boolean) }) }),
+          meta && h('div', { className: 'jd-muted', 'data-matrix-draft-result': index, 'data-draft-source': meta.source || 'llm' },
+            '已起草列提示（可手改后保存）· 来源 ' + (meta.source || 'llm') + (meta.format_suffix ? ' · 格式指令由 formatPromptSuffix 另路追加，不重复进 prompt 正文' : '')),
+          meta && meta.format_suffix && h('code', { 'data-matrix-format-suffix': index }, meta.format_suffix),
+          h('div', { className: 'jd-actions' },
+            h('button', { type: 'button', disabled: busy || drafting === index, 'data-matrix-column-draft': index, onClick: () => onDraftPrompt && onDraftPrompt(index) }, drafting === index ? '起草中…' : '起草列提示'),
+            h('button', { type: 'button', disabled: busy || index === 0, 'data-matrix-column-up': index, onClick: () => move(index, -1) }, '上移'),
+            h('button', { type: 'button', disabled: busy || index === columns.length - 1, 'data-matrix-column-down': index, onClick: () => move(index, 1) }, '下移'),
+            h('button', { type: 'button', disabled: busy, 'data-matrix-column-remove': index, onClick: () => remove(index) }, '删除列')))
+      }),
       h('div', { className: 'jd-actions' },
         h('button', { type: 'button', disabled: busy, 'data-matrix-column-add': '1', onClick: add }, '新增列'),
         h('button', { type: 'button', disabled: busy || !dirty, 'data-matrix-column-save': '1', onClick: () => onSave && onSave(columns) }, '保存列定义')),
@@ -6639,6 +6707,10 @@ import {Conversion} from './conversion.js'
     const [error, setError] = useState('')
     const [notice, setNotice] = useState('')
     const [busy, setBusy] = useState(false)
+    const [presets, setPresets] = useState([])
+    const [drafting, setDrafting] = useState(-1)
+    const [draftMeta, setDraftMeta] = useState({})
+    const [exportResult, setExportResult] = useState(null)
     const refresh = async targetId => {
       const listed = await api('matrix/reviews')
       const items = listed.reviews || []
@@ -6659,6 +6731,7 @@ import {Conversion} from './conversion.js'
     useEffect(() => {
       refresh().catch(failure => setError(failure.message || String(failure)))
       api('documents').then(result => setDocuments(result.documents || [])).catch(() => {})
+      api('matrix/columns/draft-prompt').then(result => setPresets(result.presets || [])).catch(() => {})
     }, [])
     const act = fn => {
       setBusy(true); setError(''); setNotice('')
@@ -6697,6 +6770,36 @@ import {Conversion} from './conversion.js'
       await refresh('')
       return '已删除矩阵'
     })
+    // P06-W51（A0051）：起草列提示（draft-prompt 路由，纯文本口；失败 502 不写列；
+    // 返回 prompt 落 textarea 可手改，格式指令由 formatPromptSuffix 另路追加）。
+    const draftPrompt = index => {
+      const column = columns[index]
+      if (!column) return
+      setDrafting(index)
+      return act(async () => {
+        try {
+          const result = await api('matrix/columns/draft-prompt', {
+            title: column.name,
+            format: column.format || 'text',
+            tags: Array.isArray(column.tags) ? column.tags : [],
+            documentName: (detail && detail.review && detail.review.title) || title || '',
+          })
+          setColumns(list => list.map((item, i) => (i === index ? { ...item, prompt: result.prompt } : item)))
+          setColumnsDirty(true)
+          setDraftMeta(prev => ({ ...prev, [index]: { prompt: result.prompt, format_suffix: result.format_suffix || '', source: result.source || 'llm' } }))
+          return '已起草列提示（可手改后保存）：' + result.prompt
+        } finally {
+          setDrafting(-1)
+        }
+      })
+    }
+    // P06-W51（A0052）：导出 XLSX（服务端基于当前 revision 快照写簿并登记生成文书）。
+    const exportXlsx = () => act(async () => {
+      if (!detail) throw new Error('先选择一个矩阵')
+      const result = await api('matrix/reviews/export', { reviewId: detail.review.id, expectedRevision: detail.review.revision })
+      setExportResult(result)
+      return '已导出 XLSX：' + result.fileName + '（生成文书 ID ' + result.documentId + '，可在文书库打开；表 ' + (result.sheetNames || []).join('/') + '，' + result.rowCount + ' 行）'
+    })
     const toggleDoc = id => setPickedDocs(list => (list.includes(id) ? list.filter(item => item !== id) : [...list, id]))
     const toggleRow = id => setSelectedRows(list => (list.includes(id) ? list.filter(item => item !== id) : [...list, id]))
     const columnError = error && /列定义|columns\[|index|name|prompt|format|tags/i.test(error) ? error : ''
@@ -6717,24 +6820,28 @@ import {Conversion} from './conversion.js'
           h('button', { type: 'button', disabled: busy, 'data-matrix-import-workflow': '1', onClick: importColumns }, '导入列组'),
           h('button', { type: 'button', disabled: busy || !title.trim() || pickedDocs.length === 0 || columns.length === 0, 'data-matrix-review-create': '1', onClick: create }, '创建审查矩阵'),
           detail && h('button', { type: 'button', disabled: busy, 'data-matrix-review-delete': '1', onClick: removeReview }, '删除当前矩阵'),
+          detail && renderExportButton({ onExport: exportXlsx, busy }),
           h('button', { type: 'button', disabled: busy, 'data-matrix-review-refresh': '1', onClick: () => act(() => refresh()) }, '刷新矩阵列表'))),
       error && h('p', { className: 'jd-error', role: 'alert', 'data-matrix-review-error': '1' }, error),
       notice && h('p', { className: 'jd-notice', role: 'status', 'data-matrix-review-notice': '1' }, notice),
+      exportResult && h('p', { className: 'jd-notice', role: 'status', 'data-matrix-export-result': String(exportResult.documentId || '1') },
+        '已导出 ' + exportResult.fileName + '（生成文书 ID ' + exportResult.documentId + '，可在文书库打开）'),
       reviews.length > 0 && h('div', { 'data-matrix-review-list': '1' }, reviews.map(review => h('button', { key: review.id, type: 'button', disabled: busy, 'data-matrix-review-pick': review.id, onClick: () => act(() => refresh(review.id)) },
         review.title + ' · r' + review.revision + ' · ' + review.rowCount + ' 行 × ' + review.columnCount + ' 列 · ' + (review.documentGrouping === 'folder' ? '文件夹分组' : '文书分组')))),
       columns.length > 0 && renderColumnEditor({
-        columns, busy, error: columnError,
+        columns, busy, error: columnError, presets, drafting, draftMeta,
         dirty: columnsDirty || Boolean(detail && columns.length !== detail.columns.length),
         onChange: next => { setColumns(next); setColumnsDirty(true) },
         onSave: () => save(),
+        onDraftPrompt: index => draftPrompt(index),
       }),
       detail && h('div', { 'data-matrix-review-detail': detail.review.id },
         h('p', { className: 'jd-muted', 'data-matrix-review-diff': '1' }, '矩阵 ' + detail.review.id + ' · r' + detail.review.revision + ' · 列 ' + detail.diff.columns + ' · 行 ' + detail.diff.rows + ' · 格 ' + detail.diff.cells + '/' + detail.diff.expectedCells + ' · 缺格 ' + detail.diff.missingCells + ' · 状态 ' + JSON.stringify(detail.diff.byStatus || {}) + ' · stale ' + detail.diff.staleCells),
         renderMatrixTable({ columns: detail.columns, rows: detail.rows, cells: detail.cells, selectedRows, visibleRows, onToggleRow: toggleRow, onLoadMore: () => setVisibleRows(count => count + 20) })))
   }
 
-  const css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}.jd-snapshot-row{display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:2px 0}.jd-decision-accepted{color:#277244}.jd-decision-rejected{color:#a13f3f}.jd-decision-pending{color:var(--ds-text-muted)}.jd-cr-row{display:flex;align-items:center;gap:8px;font-size:13px;flex-wrap:wrap;margin:4px 0}.jd-cr-row input,.jd-cr-row select{font:inherit;font-size:13px;padding:5px 8px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:4px;max-width:220px}.jd-neg-chip{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;border:1px solid var(--ds-border)}.jd-neg-proposed{background:#FFF7E0;border-color:#E0C97F}.jd-neg-agreed{background:#E6F4EA;border-color:#7FA98B}.jd-neg-rejected{background:#FDECEA;border-color:#D99A94}.jd-neg-parked{background:#EEF0F3;border-color:#AAB2BD}.jd-neg-suggested{outline:2px dashed #E0C97F;outline-offset:1px}.jd-neg-confirmed{outline:2px solid #7FA98B;outline-offset:1px}.jd-matrix-table-wrap{max-height:420px;overflow:auto;margin:8px 0}.jd-matrix-table{border-collapse:collapse;width:100%;font-size:12px}.jd-matrix-table th,.jd-matrix-table td{border:1px solid var(--ds-border);padding:4px 6px;vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere}.jd-matrix-table th{position:sticky;top:0;background:var(--ds-surface-card)}.jd-column-editor input,.jd-column-editor select,.jd-column-editor textarea{font:inherit;font-size:12px;margin:2px 4px 2px 0;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:4px}.jd-column-editor textarea{width:100%}.jd-matrix-cell-stale{background:#FFF7E0}`
-  export default { name: 'juscite-docs-client', inject: ['slots'], classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, DraftJobsPanel, AiSessionResumePanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, officeKindOf, officeFileTypeOf, zipMagicOk, verifyFrozenLocator, buildChatAttachment, PPTX_METHOD_GUIDE, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, renderDeliveriesPanel, deliveryPane, renderSummaryPanel, renderWorkReportPanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderLitigationPanel, renderSpecializedPanel, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiButler, renderStanceConfirmPanel, renderDeliverySetPanel, renderMemoView, renderVerifyReportView, renderInsightPanel, MatrixPage, renderRunSteps, renderAttempt, matrixStepStrict, MatrixReviewPage, renderMatrixTable, renderColumnEditor, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, apply(ctx) {
+  const css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}.jd-snapshot-row{display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:2px 0}.jd-decision-accepted{color:#277244}.jd-decision-rejected{color:#a13f3f}.jd-decision-pending{color:var(--ds-text-muted)}.jd-cr-row{display:flex;align-items:center;gap:8px;font-size:13px;flex-wrap:wrap;margin:4px 0}.jd-cr-row input,.jd-cr-row select{font:inherit;font-size:13px;padding:5px 8px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:4px;max-width:220px}.jd-neg-chip{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;border:1px solid var(--ds-border)}.jd-neg-proposed{background:#FFF7E0;border-color:#E0C97F}.jd-neg-agreed{background:#E6F4EA;border-color:#7FA98B}.jd-neg-rejected{background:#FDECEA;border-color:#D99A94}.jd-neg-parked{background:#EEF0F3;border-color:#AAB2BD}.jd-neg-suggested{outline:2px dashed #E0C97F;outline-offset:1px}.jd-neg-confirmed{outline:2px solid #7FA98B;outline-offset:1px}.jd-matrix-table-wrap{max-height:420px;overflow:auto;margin:8px 0}.jd-matrix-table{border-collapse:collapse;width:100%;font-size:12px}.jd-matrix-table th,.jd-matrix-table td{border:1px solid var(--ds-border);padding:4px 6px;vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere}.jd-matrix-table th{position:sticky;top:0;background:var(--ds-surface-card)}.jd-column-editor input,.jd-column-editor select,.jd-column-editor textarea{font:inherit;font-size:12px;margin:2px 4px 2px 0;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:4px}.jd-column-editor textarea{width:100%}.jd-matrix-cell-stale{background:#FFF7E0}.mc-cell{position:relative;font-size:12px;line-height:1.5}.mc-cell-row{display:flex;align-items:center;gap:6px;min-height:24px;cursor:pointer;padding:2px 4px;border-radius:4px}.mc-cell-row:hover{background:var(--ds-surface-subtle)}.mc-cell-collapsed{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mc-flag{display:inline-flex;align-items:center;gap:2px;font-size:10px;padding:1px 5px;border-radius:9px;border:1px solid transparent;flex:none}.mc-flag-green{background:#E6F4EA;border-color:#7FA98B;color:#1F5E35}.mc-flag-grey{background:#EEF0F3;border-color:#AAB2BD;color:#4A5563}.mc-flag-yellow{background:#FFF7E0;border-color:#E0C97F;color:#6E5510}.mc-flag-red{background:#FDECEA;border-color:#D99A94;color:#8E2620}.mc-flag-label{font-weight:600}.mc-cell-overlay{position:absolute;left:0;top:0;z-index:50;min-width:260px;max-width:520px;background:var(--ds-surface-card);border:1px solid var(--ds-border);border-radius:5px;box-shadow:0 6px 18px rgba(0,0,0,.14)}.mc-cell-overlay-body{position:relative;padding:8px 12px 8px 8px;max-height:320px;overflow:auto}.mc-cell-overlay-footer{display:flex;justify-content:flex-end;padding:4px 8px;border-top:1px solid var(--ds-border)}.mc-see-details{display:inline-flex;align-items:center;gap:4px;font:inherit;font-size:11px;background:transparent;border:0;color:var(--ds-text-muted);cursor:pointer}.mc-expand-icon{width:12px;height:12px}.mc-pill{display:inline-block;padding:1px 6px;border-radius:9px;font-size:10px;font-weight:600;line-height:1.4;margin:0 2px}.mc-pill-yes{background:#E6F4EA;color:#1F5E35}.mc-pill-no{background:#FDECEA;color:#8E2620}.mc-pill-muted{background:#EEF0F3;color:#4A5563}.mc-pill-currency{background:#E8F0FE;color:#1B4B9A}.mc-pill-tag-0{background:#E8F0FE;color:#1B4B9A}.mc-pill-tag-1{background:#F3E8FD;color:#5B2A86}.mc-pill-tag-2{background:#FDE8F1;color:#8E2663}.mc-pill-tag-3{background:#FFF0E0;color:#8A4A12}.mc-pill-tag-4{background:#E0F5F2;color:#1F6057}.mc-pill-tag-5{background:#FFF7E0;color:#6E5510}.mc-pill-tag-6{background:#E8E9FD;color:#33347E}.mc-pill-tag-7{background:#FDE8E8;color:#8E2620}.mc-citation-marker{display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:50%;background:#E3E6EA;color:#3C4652;font-size:9px;font-weight:600;margin:0 2px;vertical-align:super;cursor:pointer}.mc-citation-marker:hover{background:#CDD2D8}.mc-md-p{margin:0 0 4px}.mc-md-ul{list-style:disc;padding-left:16px;margin:2px 0}.mc-md-ol{list-style:decimal;padding-left:16px;margin:2px 0}.mc-md-code{background:#EEF0F3;padding:1px 3px;border-radius:3px;font-family:ui-monospace,monospace;font-size:11px}.mc-md-link{color:#1B4B9A;text-decoration:underline}.mc-cell-generating .mc-skeleton,.mc-skeleton{height:14px;width:100%;border-radius:4px;background:#EEF0F3;animation:mc-pulse 1.4s ease-in-out infinite}@keyframes mc-pulse{0%,100%{opacity:1}50%{opacity:.45}}.mc-cell-error{display:flex;align-items:center;gap:4px;color:#8E2620}.mc-error-icon{width:14px;height:14px}.mc-cell-pending,.mc-cell-empty{min-height:18px}.mc-verification{font-size:10px;padding:1px 5px;border-radius:4px;border:1px solid var(--ds-border);color:var(--ds-text-muted);flex:none}.mc-verification-needs_review{background:#FFF7E0;border-color:#E0C97F;color:#6E5510}.mc-verification-ok{background:#E6F4EA;border-color:#7FA98B;color:#1F5E35}.mc-reasoning{margin-top:6px;font-size:11px;color:var(--ds-text-muted)}.mc-reasoning summary{cursor:pointer}.mc-stale{color:#8E2620}.mc-cell-citations-row{margin-top:4px}`
+  export default { name: 'juscite-docs-client', inject: ['slots'], classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, DraftJobsPanel, AiSessionResumePanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, officeKindOf, officeFileTypeOf, zipMagicOk, verifyFrozenLocator, buildChatAttachment, PPTX_METHOD_GUIDE, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, renderDeliveriesPanel, deliveryPane, renderSummaryPanel, renderWorkReportPanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderLitigationPanel, renderSpecializedPanel, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiButler, renderStanceConfirmPanel, renderDeliverySetPanel, renderMemoView, renderVerifyReportView, renderInsightPanel, MatrixPage, renderRunSteps, renderAttempt, matrixStepStrict, MatrixReviewPage, renderMatrixTable, renderColumnEditor, renderCellByDto, renderExportButton, matrixApplyPresetOnRename, presetForTitle, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, apply(ctx) {
     ctx.effect(() => { const style = document.createElement('style'); style.textContent = css; document.head.append(style); return () => style.remove() }, undefined, 'application')
     ctx.slots.register({ name: 'sidebar.pages', key: 'docs-writing', id: 'docs-writing', scope: 'application', keepAlive: true, category: 'documents', label: '文书起草', order: 20 }, props => h(DocsPage, props))
   } }

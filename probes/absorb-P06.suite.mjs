@@ -4487,3 +4487,1103 @@ section('P06-W52', '电子表格生成与诉讼母表导出', async () => {
     }
   }
 });
+
+// ---------------------------------------------------------------------------
+// P06-W51 矩阵列内容层：格式后缀、列预设、列提示生成、单元格协议、
+// COL/ROW 引用与 XLSX 导出（A0047/A0048/A0050/A0051/A0052/A0057/A0082）
+// 合成输入：合成矩阵（3 行×5 列：text/date/monetary_amount/tag/bulleted_list 各一）；
+// 13 预设资产；合成流两条合法 NDJSON 行夹一条坏 JSON 行；一段含「第 3 条」真实出现
+// 两次的合成条款。
+// ---------------------------------------------------------------------------
+section('P06-W51', '矩阵列内容层：格式后缀、列预设、列提示生成、单元格协议、COL/ROW 引用与 XLSX 导出', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { readFileSync, existsSync, writeFileSync, mkdtempSync, rmSync } = await import('node:fs');
+  const { join, dirname, resolve } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const { createRequire } = await import('node:module');
+  const { createHash } = await import('node:crypto');
+  const { runInNewContext } = await import('node:vm');
+  const { DatabaseSync } = await import('node:sqlite');
+  const { spawnSync } = await import('node:child_process');
+  const { tmpdir } = await import('node:os');
+
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const matrix = await import('../plugins/dsh-engine/docs/matrix.js');
+  const citations = await import('../plugins/dsh-engine/docs/matrix-citations.js');
+  const presetsAsset = await import('../plugins/dsh-engine/docs/upstream/review-anchor/column-presets.js');
+  const {
+    parseCellContent, parseGeneratedCellContent, formatPromptSuffix, draftColumnPrompt,
+    sanitizeFilename, stripCitationsForExport, formatCellForExport, checkCellFormat,
+    importColumnPresets, listColumnPresets, consumeCellResultLines, extractCitationMarkers,
+    createMatrixReviews,
+  } = matrix;
+  const {
+    CITE_TABLE_CELLS_TOOL, CITE_TABLE_CELLS_TOOL_NAME, buildCitationStore, tabularCitations,
+    createCitationRecorder, parseTabularCitations, verifyQuoteBack, matchedExcerptOf,
+  } = citations;
+
+  // ===== 0. 资产与许可在册 =====
+  const assetFile = rel => join(repo, 'plugins', 'dsh-engine', 'docs', 'upstream', ...rel.split('/'));
+  assert.equal(presetsAsset.PROMPT_PRESETS.length, 13, '13 列预设在册');
+  assert.ok(existsSync(assetFile('review-anchor/LICENSE.txt')) && readFileSync(assetFile('review-anchor/LICENSE.txt'), 'utf8').includes('GNU AFFERO GENERAL PUBLIC LICENSE'), 'review-anchor LICENSE.txt = AGPL-3.0 全文保留');
+  assert.ok(existsSync(assetFile('review-anchor/SOURCE.md')) && readFileSync(assetFile('review-anchor/SOURCE.md'), 'utf8').includes('column-presets.js'), 'review-anchor SOURCE.md 登记 column-presets.js');
+  assert.ok(existsSync(assetFile('review-anchor/column-presets.js')) && readFileSync(assetFile('review-anchor/column-presets.js'), 'utf8').includes('COLUMN_PRESETS_ZH_ALIASES'), 'column-presets.js 含中文别名表');
+
+  const skillDir = join(repo, 'packaging', 'assets-src', 'skills', 'document-table-comparison');
+  const skillPath = join(skillDir, 'SKILL.md');
+  assert.ok(existsSync(skillPath), 'document-table-comparison/SKILL.md 随包资产存在');
+  const skillHash = createHash('sha256').update(readFileSync(skillPath)).digest('hex');
+  assert.equal(skillHash, '6202c4c75ca932d9281585378692aa0ef8ada723e74bc3535e3cd3bacbc57e37', 'SKILL.md 与原 md 逐字节一致（sha256）');
+  assert.ok(readFileSync(skillPath, 'utf8').includes('Taulukkokatsaus') && readFileSync(skillPath, 'utf8').includes('ei mainittu'), 'SKILL.md 保原芬兰法方法原文（逐格溯源/置信 0.7 待核/缺失标 ei mainittu）');
+  assert.ok(existsSync(join(skillDir, 'LICENSE.txt')) && readFileSync(join(skillDir, 'LICENSE.txt'), 'utf8').includes('MIT'), '随包资产 LICENSE.txt 保留（MIT）');
+  assert.ok(existsSync(join(skillDir, 'SOURCE.md')) && readFileSync(join(skillDir, 'SOURCE.md'), 'utf8').includes('document-table-comparison'), '随包资产 SOURCE.md 在册');
+
+  // ===== 1. 13 列预设与中文别名（A0050） =====
+  const expectedNames = ['Parties', 'Governing Law', 'Effective Date', 'Term', 'Termination', 'Change of Control', 'Confidentiality', 'Assignment', 'Payment & Fees', 'Amendment', 'Indemnity', 'Warranties', 'Force Majeure'];
+  assert.deepEqual(presetsAsset.PROMPT_PRESETS.map(p => p.name), expectedNames, '原 13 列预设逐名保序');
+  const expectedFormats = ['bulleted_list', 'text', 'date', 'text', 'text', 'text', 'text', 'yes_no', 'text', 'text', 'text', 'text', 'yes_no'];
+  assert.deepEqual(presetsAsset.PROMPT_PRESETS.map(p => p.format), expectedFormats, '原 13 列预设 format 保序');
+  for (const preset of presetsAsset.PROMPT_PRESETS) {
+    const config = presetsAsset.getPresetConfig(preset.name);
+    assert.equal(config.prompt, preset.prompt, '英文标题命中原 prompt：' + preset.name);
+    assert.equal(config.format, preset.format, '英文标题命中原 format：' + preset.name);
+    assert.equal(presetsAsset.getPresetPrompt(preset.name), preset.prompt, 'getPresetPrompt 英文命中：' + preset.name);
+    const aliases = presetsAsset.COLUMN_PRESETS_ZH_ALIASES[preset.name];
+    assert.ok(Array.isArray(aliases) && aliases.length > 0, '每列有中文别名：' + preset.name);
+    for (const alias of aliases) {
+      const zh = presetsAsset.getPresetConfig(alias);
+      assert.equal(zh.prompt, preset.prompt, '中文别名命中同一 prompt：' + alias);
+      assert.equal(zh.format, preset.format, '中文别名命中同一 format：' + alias);
+      assert.equal(zh.matched_by, 'zh_alias', '中文别名命中标记 zh_alias：' + alias);
+    }
+  }
+  assert.equal(presetsAsset.getPresetConfig(''), null, '空标题返回空');
+  assert.equal(presetsAsset.getPresetConfig('   '), null, '纯空白标题返回空');
+  assert.equal(presetsAsset.getPresetConfig('完全无关的标题'), null, '无命中返回空');
+  assert.equal(presetsAsset.getPresetPrompt('无关标题'), null, 'getPresetPrompt 无命中返回 null');
+  const compound = presetsAsset.getPresetConfig('合同期限与终止条款');
+  assert.equal(compound.name, 'Term', '复合标题取首个命中（预设顺序 Term 在 Termination 前）');
+  assert.equal(compound.format, 'text', '复合标题命中格式');
+  const imported = importColumnPresets('控制权变更同意条件');
+  assert.equal(imported.ok, true, 'importColumnPresets 返回 ok');
+  assert.equal(imported.matched, true, '控制权变更同意条件命中');
+  assert.equal(imported.name, 'Change of Control', '命中 Change of Control 原列含义');
+  assert.equal(imported.matched_alias, '控制权变更', '命中中文别名可见');
+  assert.equal(imported.format, 'text', '预设 format 原值');
+  assert.ok(imported.prompt.includes('change of control'), '预设 prompt 原值');
+  assert.equal(importColumnPresets('Parties').matched_by, 'title', '英文标题命中 title 正则');
+  assert.equal(importColumnPresets('随机列名').matched, false, '无命中 matched false');
+  const listed = listColumnPresets();
+  assert.equal(listed.length, 13, 'listColumnPresets 13 条');
+  assert.ok(listed.every(p => p.prompt && p.format && p.pattern && Array.isArray(p.zh_aliases) && p.zh_aliases.length > 0), '列表含 prompt/format/pattern/中文别名（同源给页面与 Agent）');
+  assert.ok(listed.find(p => p.name === 'Governing Law').zh_aliases.includes('准据法'), 'Governing Law 含准据法别名（准据法/争议法院须分列）');
+
+  // ===== 2. 九类格式约束后缀（A0047） =====
+  const suffixChecks = {
+    bulleted_list: ['bulleted list', '* First item', '"summary" field'],
+    number: ['single number only', 'No units'],
+    percentage: ['percentage value', '42%'],
+    monetary_amount: ['monetary value', 'including currency symbol', '$1,234.56'],
+    currency: ['currency code', '[[USD]]', '[[EUR]]'],
+    yes_no: ['[[Yes]] or [[No]]', 'reasoning', '[[document:SOURCE_DOCUMENT_ID||page:N||quote:'],
+    date: ['DD Month YYYY', 'reasoning', '[[document:SOURCE_DOCUMENT_ID||page:N||quote:'],
+    tag: ['Available tags: [[高]], [[低]]', 'double square brackets', 'reasoning', '[[document:SOURCE_DOCUMENT_ID||page:N||quote:'],
+  };
+  for (const [format, needles] of Object.entries(suffixChecks)) {
+    const suffix = formatPromptSuffix(format, format === 'tag' ? ['高', '低'] : undefined);
+    assert.ok(suffix.length > 0, '格式后缀非空：' + format);
+    for (const needle of needles) assert.ok(suffix.includes(needle), `${format} 后缀含「${needle}」`);
+  }
+  assert.equal(formatPromptSuffix('text'), '', 'text 不追加格式后缀');
+  assert.equal(formatPromptSuffix('monetary'), '', '不发明 monetary 别名（旧条目 monetary→monetary_amount，不另设键）');
+  assert.equal(formatPromptSuffix('unknown-format'), '', '未知格式不加后缀');
+  assert.equal(formatPromptSuffix('tag', []), '', 'tag 无枚举时后缀为空');
+  assert.equal(formatPromptSuffix('tag', undefined), '', 'tag 缺 tags 时后缀为空');
+  assert.ok(!formatPromptSuffix('percentage').includes('monetary'), 'percentage 与 monetary 指令分开');
+  assert.ok(formatPromptSuffix('monetary_amount').includes('currency symbol') && formatPromptSuffix('currency').includes('[[USD]]'), '金额与币种后缀分开');
+
+  // ===== 3. parseCellContent 兼容分支 + 生成回退 500 截断 vs 历史读面不截断（A0048） =====
+  for (const flag of ['green', 'grey', 'yellow', 'red']) {
+    const parsed = parseCellContent({ summary: '值-' + flag, flag, reasoning: '原因' });
+    assert.equal(parsed.summary, '值-' + flag, '对象四 flag 解析：' + flag);
+    assert.equal(parsed.flag, flag, '四 flag 保留：' + flag);
+    assert.equal(parsed.reasoning, '原因', '对象 reasoning 保留');
+  }
+  const badFlagObj = parseCellContent({ summary: '值', flag: 'purple', reasoning: 7 });
+  assert.equal(badFlagObj.flag, undefined, '非法 flag 对象不作为合法色标（undefined）');
+  assert.equal(badFlagObj.summary, '值', '非法 flag 对象仍保 summary 原文');
+  assert.equal(badFlagObj.reasoning, '', '非字符串 reasoning 归一空');
+  const jsonObj = parseCellContent(JSON.stringify({ summary: '  JSON 值  ', flag: 'yellow', reasoning: '解释' }));
+  assert.deepEqual([jsonObj.summary, jsonObj.flag, jsonObj.reasoning], ['JSON 值', 'yellow', '解释'], 'JSON 字符串 summary 分支');
+  const legacyValue = parseCellContent(JSON.stringify({ value: '旧 value 字段', flag: 'green' }));
+  assert.equal(legacyValue.summary, '旧 value 字段', 'JSON 字符串 value 旧字段兼容');
+  assert.equal(legacyValue.flag, 'green', 'value 旧字段分支 flag 保留');
+  assert.equal(parseCellContent(JSON.stringify({ summary: 'x', flag: 'blue' })).flag, undefined, 'JSON 字符串非法 flag → undefined');
+  assert.equal(parseCellContent(''), null, '空字符串 → null（不当作 0/没有）');
+  assert.equal(parseCellContent(null), null, 'null → null');
+  assert.equal(parseCellContent(undefined), null, 'undefined → null');
+  assert.equal(parseCellContent(123), null, '数字 → null');
+  const badJsonLong = '{这不是合法 JSON：' + '甲'.repeat(800);
+  const badParsed = parseCellContent(badJsonLong);
+  assert.equal(badParsed.summary, badJsonLong, '坏 JSON 历史读面原样保原文（不截断，长度 > 500）');
+  assert.ok(badParsed.summary.length > 800, '坏 JSON 历史读面未截断');
+  assert.equal(badParsed.flag, 'grey', '坏 JSON flag=grey');
+  assert.equal(badParsed.reasoning, '', '坏 JSON reasoning 空');
+  assert.equal(parseCellContent('[1,2,3]').summary, '[1,2,3]', '非对象 JSON 原样保原文 grey');
+  const generatedBad = parseGeneratedCellContent(badJsonLong);
+  assert.equal(generatedBad.summary.length, 500, '生成坏 JSON 回退恰 ≤500 字符（截 500）');
+  assert.equal(generatedBad.flag, 'grey', '生成坏 JSON 回退 grey');
+  assert.equal(parseGeneratedCellContent('   '), null, '生成空输出 → null');
+  const generatedFenced = parseGeneratedCellContent('```json\n{"summary":"带围栏值","flag":"green","reasoning":"r"}\n```');
+  assert.deepEqual([generatedFenced.summary, generatedFenced.flag, generatedFenced.reasoning], ['带围栏值', 'green', 'r'], '生成带 codefence JSON 正确提取');
+  const generatedEmptySummary = parseGeneratedCellContent('{"summary":""}');
+  assert.equal(generatedEmptySummary.summary, 'Not addressed', '有效 JSON 空 summary 归 Not addressed（不造 Yes/0）');
+  assert.equal(parseGeneratedCellContent('{"summary":"x","flag":"purple"}').flag, 'grey', '生成非法 flag 落 grey');
+  const generatedArray = parseGeneratedCellContent('["a","b"]');
+  assert.equal(generatedArray.summary, '["a","b"]', '生成非对象 JSON 按坏 JSON 回退 ≤500');
+  assert.ok(generatedArray.summary.length <= 500, '坏形状回退 ≤500');
+  const confidenceParsed = parseCellContent(JSON.stringify({ summary: '值', reported_confidence: 0.69 }));
+  assert.equal(confidenceParsed.confidence, 0.69, 'reported_confidence 透出');
+  const sourceParsed = parseCellContent(JSON.stringify({ summary: '值', source: { documentId: 'd1', revision: 2 } }));
+  assert.deepEqual(sourceParsed.source, { documentId: 'd1', revision: 2 }, 'source 对象透出');
+
+  // ===== 4. 格式边界核对（A0047/A0082） =====
+  const citedYes = '依据 [[document:d1||page:2||quote:第 3 条]]';
+  const tagInvalid = checkCellFormat({ summary: '[[extreme]]', reasoning: citedYes, format: 'tag', tags: ['high', 'low'], hasSource: true });
+  assert.equal(tagInvalid.status, 'needs_review', 'tag 不在枚举 → needs_review');
+  assert.ok(tagInvalid.reasons.includes('tag_not_in_enum'), 'tag 不在枚举具名原因');
+  assert.equal(tagInvalid.format_guaranteed, false, 'tag 越枚举不得标格式已保证');
+  const tagOk = checkCellFormat({ summary: '[[high]]', reasoning: citedYes, format: 'tag', tags: ['high', 'low'] });
+  assert.equal(tagOk.status, 'ok', 'tag 枚举内+有引文 → ok');
+  assert.equal(tagOk.format_guaranteed, true, 'tag ok 才标格式已保证');
+  const yesNoNoCite = checkCellFormat({ summary: '[[Yes]]', reasoning: '无引文', format: 'yes_no' });
+  assert.equal(yesNoNoCite.status, 'needs_review', 'yes_no 无引文 → needs_review');
+  assert.ok(yesNoNoCite.reasons.includes('missing_citation'), 'yes_no 无引文具名 missing_citation');
+  assert.equal(yesNoNoCite.format_guaranteed, false, '无引文 yes_no 不得标格式已保证');
+  assert.equal(checkCellFormat({ summary: '[[No]]', reasoning: citedYes, format: 'yes_no' }).status, 'ok', 'yes_no 带引文 ok');
+  assert.equal(checkCellFormat({ summary: '10%', reasoning: '', format: 'number' }).reasons.includes('unparseable_number'), true, '10% 不误当 number 10');
+  assert.equal(checkCellFormat({ summary: '10%', reasoning: '', format: 'percentage' }).status, 'ok', '10% percentage ok');
+  assert.equal(checkCellFormat({ summary: '10', reasoning: '', format: 'percentage' }).status, 'needs_review', '10 不误当 percentage');
+  assert.equal(checkCellFormat({ summary: '123.45', reasoning: '', format: 'monetary_amount' }).reasons.includes('unparseable_monetary'), true, '金额 123.45 缺币种 → needs_review（金额与币种分开）');
+  assert.equal(checkCellFormat({ summary: 'USD 123.45', reasoning: '', format: 'monetary_amount' }).status, 'ok', 'USD 123.45 金额 ok');
+  assert.equal(checkCellFormat({ summary: 'CNY', reasoning: '', format: 'currency' }).reasons.includes('invalid_currency'), true, '币种未包 [[CNY]] → needs_review');
+  assert.equal(checkCellFormat({ summary: '[[CNY]]', reasoning: '', format: 'currency' }).status, 'ok', '[[CNY]] 币种 ok');
+  assert.equal(checkCellFormat({ summary: '无法解析日期', reasoning: citedYes, format: 'date' }).reasons.includes('unparseable_date'), true, '不可解析日期 → needs_review');
+  assert.equal(checkCellFormat({ summary: '2 Jan 2026', reasoning: citedYes, format: 'date' }).status, 'ok', 'DD Mon YYYY + 引文 date ok');
+  assert.equal(checkCellFormat({ summary: '2 Jan 2026', reasoning: '', format: 'date' }).reasons.includes('missing_citation'), true, 'date 无引文 → needs_review');
+  assert.equal(checkCellFormat({ summary: '* 甲\n* 乙', reasoning: '', format: 'bulleted_list' }).status, 'ok', '项目符号列表 ok');
+  assert.equal(checkCellFormat({ summary: '甲；乙', reasoning: '', format: 'bulleted_list' }).reasons.includes('not_bulleted_list'), true, '非列表 → needs_review');
+  assert.equal(checkCellFormat({ summary: '纯文本值', reasoning: '', format: 'text' }).format_guaranteed, false, 'text 无格式保证');
+  const lowConf = checkCellFormat({ summary: '纯文本', reasoning: '', format: 'text', confidence: 0.69, hasSource: true });
+  assert.equal(lowConf.status, 'needs_review', '0.69 格必出待核');
+  assert.ok(lowConf.reasons.includes('low_confidence'), '0.69 具名 low_confidence');
+  const highNoSource = checkCellFormat({ summary: '纯文本', reasoning: '', format: 'text', confidence: 0.95, hasSource: false });
+  assert.equal(highNoSource.status, 'needs_review', '高置信但无源不能已确认');
+  assert.ok(highNoSource.reasons.includes('missing_source'), '高置信无源具名 missing_source');
+  assert.equal(checkCellFormat({ summary: '纯文本', reasoning: '', format: 'text', confidence: 0.95, hasSource: true }).status, 'ok', '高置信有源 text ok');
+  const emptyCheck = checkCellFormat({ summary: '', reasoning: '', format: 'text' });
+  assert.equal(emptyCheck.status, 'unverified', '空 summary 为 unverified（非格式保证）');
+  assert.equal(emptyCheck.format_guaranteed, false, '空 summary 不标格式保证');
+
+  // ===== 5. draftColumnPrompt（A0051）：注入 complete / 失败 502 / 取消 / codefence =====
+  let captured = null;
+  const okComplete = async input => {
+    captured = input;
+    return { text: '{"prompt":"是否约定控制权变更须经对方同意？"}', model: input.model, usage: {}, durationMs: 1 };
+  };
+  const draftOk = await draftColumnPrompt({ title: '控制权变更同意条件', format: 'yes_no', documentName: '供货合同', tags: [], model: 'synthetic-A' }, { complete: okComplete });
+  assert.equal(draftOk.ok, true, '起草成功 ok');
+  assert.equal(draftOk.prompt, '是否约定控制权变更须经对方同意？', '起草返回 prompt');
+  assert.equal(draftOk.data.prompt, draftOk.prompt, '返回 {prompt}（data 同值）');
+  assert.equal(draftOk.data.source, 'llm', '来源 llm');
+  assert.equal(draftOk.format_suffix, formatPromptSuffix('yes_no'), '返回格式后缀 = formatPromptSuffix(yes_no)');
+  assert.ok(!draftOk.prompt.includes('[[Yes]] or [[No]]'), '格式指令不在 prompt 正文里重复');
+  assert.ok(draftOk.prompt + draftOk.format_suffix === '是否约定控制权变更须经对方同意？' + formatPromptSuffix('yes_no'), '最终请求格式后缀恰追加一次');
+  assert.equal(captured.model, 'synthetic-A', '模型用传入选择（不复制原 user model setting）');
+  assert.equal(captured.messages[0].role, 'system', '注入 system 提示');
+  assert.ok(captured.messages[0].content.includes('{"prompt": string}'), 'system 提示要求 {"prompt": string}');
+  const userText = captured.messages[1].content;
+  assert.ok(userText.includes('Column title: 控制权变更同意条件') && userText.includes('Document type/name: 供货合同') && userText.includes('Expected response format: Yes or No'), '用户提示含标题/文档类型/格式说明');
+  assert.ok(userText.includes('Do NOT include any instruction about the response format'), '明令格式指令不混入 prompt 正文');
+  const draftFenced = await draftColumnPrompt({ title: 'X', format: 'text' }, { complete: async () => ({ text: '```json\n{"prompt":" 带围栏提示 "}\n```' }) });
+  assert.equal(draftFenced.ok, true, '带 codefence JSON 正确提取');
+  assert.equal(draftFenced.prompt, '带围栏提示', 'codefence prompt trim');
+  const draftEmpty = await draftColumnPrompt({ title: 'X' }, { complete: async () => ({ text: '{"prompt":"  "}' }) });
+  assert.equal(draftEmpty.ok, false, '空 prompt 失败');
+  assert.equal(draftEmpty.status, 502, '空 prompt 502 语义');
+  assert.equal(draftEmpty.code, 'prompt_empty', '空 prompt 具名 prompt_empty');
+  const draftBad = await draftColumnPrompt({ title: 'X' }, { complete: async () => ({ text: 'not json at all' }) });
+  assert.equal(draftBad.status, 502, '坏 JSON 502');
+  assert.equal(draftBad.code, 'prompt_failed', '坏 JSON 具名 prompt_failed');
+  const draftRefused = await draftColumnPrompt({ title: 'X' }, { complete: async () => { throw Object.assign(new Error('refused'), { code: 'model_refused' }); } });
+  assert.equal(draftRefused.status, 502, '模型拒绝 502');
+  const draftTimeout = await draftColumnPrompt({ title: 'X' }, { complete: async () => { throw Object.assign(new Error('provider timeout'), { code: 'provider_timeout' }); } });
+  assert.equal(draftTimeout.status, 502, '超时 502');
+  assert.equal(draftTimeout.code, 'prompt_timeout', '超时具名 prompt_timeout');
+  const draftMissing = await draftColumnPrompt({ title: '   ' }, { complete: okComplete });
+  assert.equal(draftMissing.status, 400, '缺 title 400');
+  assert.equal(draftMissing.code, 'validation_error', '缺 title validation_error');
+  // 取消：exec.signal 中止 → cancelled；complete 收到的 signal 即传入 signal
+  const abortController = new AbortController();
+  const abortSeen = { signal: null };
+  const cancellingComplete = input => {
+    abortSeen.signal = input.signal;
+    return new Promise((_, reject) => {
+      input.signal?.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { code: 'aborted' })), { once: true });
+      setTimeout(() => reject(Object.assign(new Error('aborted'), { code: 'aborted' })), 200);
+    });
+  };
+  const pendingDraft = draftColumnPrompt({ title: '取消测试' }, { complete: cancellingComplete, signal: abortController.signal });
+  await new Promise(done => setTimeout(done, 5));
+  abortController.abort();
+  const cancelledDraft = await pendingDraft;
+  assert.equal(abortSeen.signal, abortController.signal, 'complete 收到 exec.signal');
+  assert.equal(cancelledDraft.ok, false, '中止后起草非成功');
+  assert.equal(cancelledDraft.status, 499, '中止 499');
+  assert.equal(cancelledDraft.code, 'cancelled', '中止具名 cancelled');
+  const preAborted = await draftColumnPrompt({ title: '预取消' }, { complete: okComplete, signal: AbortSignal.abort() });
+  assert.equal(preAborted.code, 'cancelled', '预中止直接 cancelled（零模型调用）');
+  assert.equal(preAborted.status, 499, '预中止 499');
+
+  // ===== 6. 导出投影纯函数规则（A0052） =====
+  const exportCell = (status, summary, extra = {}) => ({ status, content: summary === undefined ? '' : JSON.stringify({ summary, flag: 'green', reasoning: '' }), ...extra });
+  assert.equal(formatCellForExport(undefined), '', '缺格导出空');
+  assert.equal(formatCellForExport(exportCell('pending', 'x')), '', 'pending 导出空');
+  assert.equal(formatCellForExport(exportCell('generating', 'x')), '', 'generating 导出空');
+  assert.equal(formatCellForExport(exportCell('queued', 'x')), '', 'queued 导出空');
+  assert.equal(formatCellForExport(exportCell('error', '上游超时')), 'Error', 'error 写 Error');
+  assert.equal(formatCellForExport(exportCell('done', '')), '', 'done 空值导出空');
+  assert.equal(formatCellForExport(exportCell('done', '中文  值\n第二行')), '中文 值\n第二行', '中文/换行/空白折叠保真');
+  assert.equal(
+    formatCellForExport(exportCell('done', '第 3 条 付款期限为验收后三十日内 [[document:doc-a||page:2||quote:付款期限为验收后三十日内]] 逾期计息')),
+    '第 3 条 付款期限为验收后三十日内 逾期计息',
+    '真实 document/page 引用剥除',
+  );
+  assert.equal(formatCellForExport(exportCell('done', '见 [[page:3||quote:某引文]] 与 [[document:d2||sheet:S1||cell:A1||quote:q]] 完')), '见 与 完', 'page 与 sheet/cell 引用剥除');
+  assert.equal(formatCellForExport(exportCell('done', '正文普通 [2026] 数字保留')), '正文普通 [2026] 数字保留', '普通 [2026] 数字保留');
+  assert.equal(formatCellForExport(exportCell('done', '[[Yes]]')), 'Yes', '[[Yes]] 输出 Yes');
+  assert.equal(formatCellForExport(exportCell('done', '标签 [[high]] 文本')), '标签 high 文本', 'tag 保文本（去双括号）');
+  assert.equal(formatCellForExport(exportCell('done', '占位§0§残留')), '占位残留', '§N§ 引用占位剥除');
+  assert.equal(formatCellForExport(exportCell('done', '=SUM(1,2)')), '=SUM(1,2)', '= 起首摘要原文保留（字面文本由写簿层处理）');
+  assert.equal(sanitizeFilename('合成矩阵/审查:甲?  乙*'), '合成矩阵审查甲 乙', '文件名经 sanitizeFilename（去非法字符/折叠空白）');
+  assert.equal(sanitizeFilename('///'), 'Tabular Review', '文件名全非法回退 Tabular Review');
+  assert.equal(sanitizeFilename('甲'.repeat(100)).length, 80, '文件名截 80 字符');
+  assert.deepEqual(
+    extractCitationMarkers('第 3 条 [[document:doc-a||page:2||quote:付款期限]] 与 [2026]').map(m => [m.page, m.quote]),
+    [['2', '付款期限']],
+    '引文标记抽取只认真实 page/quote，不认普通 [2026]',
+  );
+
+  // ===== 7. NDJSON 逐行落格原语（两条合法行夹一条坏 JSON 行；持久化回调失败保首格） =====
+  const streamLines = [
+    JSON.stringify({ row_id: 'r1', column_id: 'c1', summary: '合成值一', flag: 'green', reasoning: '' }),
+    '{坏 JSON 行（夹在两条合法行之间）',
+    JSON.stringify({ row_id: 'r1', column_id: 'c2', summary: '合成值二', flag: 'yellow', reasoning: '需复核' }),
+  ];
+  const landed = new Map();
+  const streamResult = await consumeCellResultLines(streamLines.join('\n'), async record => {
+    const parsed = parseGeneratedCellContent(JSON.stringify(record));
+    landed.set(record.row_id + ':' + record.column_id, parsed);
+    return record.column_id;
+  });
+  assert.equal(streamResult.persisted.length, 2, '坏 JSON 行仅跳过该行，两条合法行落格（持久化 2 条）');
+  assert.equal(streamResult.skipped.length, 1, '坏 JSON 行恰跳过 1 行');
+  assert.equal(streamResult.skipped[0].reason, 'invalid_json', '跳过行具名 invalid_json');
+  assert.equal(streamResult.skipped[0].index, 1, '跳过行位置 index=1');
+  assert.equal(landed.get('r1:c1').summary, '合成值一', '首合法行落格内容');
+  assert.equal(landed.get('r1:c2').flag, 'yellow', '次合法行落格内容');
+  const failLanded = new Map();
+  let persistCount = 0;
+  let persistError = null;
+  try {
+    await consumeCellResultLines(streamLines.join('\n'), async record => {
+      persistCount += 1;
+      if (persistCount === 2) throw new Error('模拟磁盘写失败');
+      failLanded.set(record.row_id + ':' + record.column_id, record.summary);
+      return record.column_id;
+    });
+  } catch (error) {
+    persistError = error;
+  }
+  assert.ok(persistError instanceof Error, '持久化回调失败时作业报错');
+  assert.equal(persistError.code, 'cell_persist_failed', '持久化失败具名 cell_persist_failed');
+  assert.ok(persistError.message.includes('第 2 行') || persistError.message.includes('持久化回调失败'), '错误消息指明持久化行');
+  assert.equal(persistError.persisted.length, 1, '持久化失败前已落首格保留（persisted 1 条）');
+  assert.equal(failLanded.get('r1:c1'), '合成值一', '首格落格结果保留');
+  assert.equal(failLanded.size, 1, '失败后不再落第二格');
+  assert.equal(persistError.skipped.length, 1, '失败错误同时保留坏行跳过记录');
+
+  // ===== 8. COL/ROW 引用协议单元（假 quote_back_verify = flow/quote-back.mjs 纯校验） =====
+  const { verifyQuoteBack: flowVerifyQuoteBack } = await import('../plugins/dsh-engine/flow/quote-back.mjs');
+  const fakeFlowCaller = async entries => flowVerifyQuoteBack(entries);
+  const summaryWithCitations = '第 3 条 付款期限为验收后三十日内 [[document:doc-a||page:2||quote:付款期限为验收后三十日内]]；定于 2 Jan 2026。';
+  const detailFixture = {
+    review: { id: 'review-fixture', revision: 4 },
+    columns: [
+      { id: 'col-0', index: 0, name: 'Direction', format: 'text', prompt: 'p' },
+      { id: 'col-1', index: 1, name: 'Effective Date', format: 'date', prompt: 'p' },
+      { id: 'col-2', index: 2, name: 'Risk', format: 'tag', prompt: 'p', tags: ['high', 'low'] },
+    ],
+    rows: [
+      { id: 'row-0', label: '合同甲', sortIndex: 0, documentId: 'doc-a', sources: [{ documentId: 'doc-a', sourceRevision: 3 }] },
+      { id: 'row-1', label: '合同乙', sortIndex: 1, documentId: 'doc-b', sources: [{ documentId: 'doc-b', sourceRevision: 1 }] },
+    ],
+    cells: [
+      { id: 'cell-00', rowId: 'row-0', columnId: 'col-0', status: 'done', generation: 2, sourceRevision: 3, content: JSON.stringify({ summary: summaryWithCitations, flag: 'green', reasoning: '依据 [[document:doc-a||page:2||quote:付款期限为验收后三十日内]]' }) },
+      { id: 'cell-10', rowId: 'row-1', columnId: 'col-0', status: 'done', generation: 1, sourceRevision: 1, content: JSON.stringify({ summary: '甲方（乙方）\n应当  支付 100 元', flag: 'green', reasoning: '' }) },
+      { id: 'cell-20', rowId: 'row-2', columnId: 'col-0', status: 'done', generation: 1, sourceRevision: 1, content: JSON.stringify({ summary: '甲方（乙方）应当支付', flag: 'green', reasoning: '' }) },
+      { id: 'cell-01', rowId: 'row-0', columnId: 'col-1', status: 'queued', generation: 0, sourceRevision: 3, content: '' },
+      { id: 'cell-11', rowId: 'row-1', columnId: 'col-1', status: 'done', generation: 1, sourceRevision: 1, content: JSON.stringify({ summary: '', flag: 'grey', reasoning: '' }) },
+      { id: 'cell-02', rowId: 'row-0', columnId: 'col-2', status: 'error', generation: 1, sourceRevision: 3, content: '上游超时' },
+    ],
+  };
+  detailFixture.rows.push({ id: 'row-2', label: '合同丙', sortIndex: 2, documentId: 'doc-c', sources: [{ documentId: 'doc-c', sourceRevision: 1 }] });
+  const store = buildCitationStore(detailFixture, parseCellContent);
+  assert.equal(store.columns.length, 3, 'store 列数 3');
+  assert.equal(store.rows.length, 3, 'store 行数 3');
+  // 正确格名高亮且 matched_excerpt 与格内逐字一致
+  const correctPairs = await verifyQuoteBack([
+    { ref: 1, model_quote: '付款期限为验收后三十日内', source_excerpt: summaryWithCitations },
+    { ref: 2, model_quote: '付款期限为验收后六十日内', source_excerpt: summaryWithCitations },
+  ], { callTool: fakeFlowCaller });
+  const correctR = correctPairs.results.find(r => r.ref === 1);
+  const wrongR = correctPairs.results.find(r => r.ref === 2);
+  assert.equal(correctR.verified, true, '正确引文回核 verified');
+  assert.equal(correctR.status, 'verified', '正确引文 status=verified');
+  assert.equal(correctR.matched_excerpt, '付款期限为验收后三十日内', 'matched_excerpt 与格内逐字一致');
+  assert.ok(summaryWithCitations.includes(correctR.matched_excerpt), 'matched_excerpt 是格 summary 的逐字子串（可高亮）');
+  assert.equal(wrongR.verified, false, '错引文不 verified');
+  assert.equal(wrongR.status, 'not_found', '错引文具名 not_found');
+  assert.equal(wrongR.code, 'not_found', '错引文 code=not_found');
+  assert.equal(wrongR.matched_excerpt, null, '错引文 matched_excerpt=null（不高亮）');
+  assert.equal(wrongR.model_quote, '付款期限为验收后六十日内', '错引文 model_quote 保留原值（不自动替换）');
+  assert.equal(correctPairs.counts.verified, 1, 'verified 计数 1');
+  assert.equal(correctPairs.counts.not_found, 1, 'not_found 计数 1');
+  // 中文全半角/换行可回验且 matched_excerpt 逐字来自格内
+  const zhPairs = await verifyQuoteBack([
+    { ref: 1, model_quote: '甲方(乙方)应当支付', source_excerpt: '甲方（乙方）\n应当  支付 100 元' },
+  ], { callTool: fakeFlowCaller });
+  assert.equal(zhPairs.results[0].verified, true, '中文全半角/换行归一后可回验');
+  assert.equal(zhPairs.results[0].matched_excerpt, '甲方（乙方）\n应当  支付', '全半角引文 matched_excerpt 为格内逐字切片');
+  assert.ok('甲方（乙方）\n应当  支付 100 元'.includes(zhPairs.results[0].matched_excerpt), 'matched_excerpt 逐字在格内');
+  // 模型转述/拼接不标逐字已核
+  const spliced = await verifyQuoteBack([
+    { ref: 1, model_quote: '付款期限为验收后三十日内；定于 2 Jan 2026', source_excerpt: '付款期限为验收后三十日内' },
+    { ref: 2, model_quote: '验收后四十五日内', source_excerpt: '付款期限为验收后三十日内' },
+  ], { callTool: fakeFlowCaller });
+  assert.ok(spliced.results.every(r => r.verified === false && r.status === 'not_found'), '转述/拼接/截断引文不标逐字已核');
+  assert.ok(spliced.results.every(r => r.matched_excerpt === null && r.model_quote.length > 0), '转述引文 model_quote 保留、matched_excerpt 空并存');
+  const emptyQuote = await verifyQuoteBack([{ ref: 1, model_quote: '   ', source_excerpt: summaryWithCitations }], { callTool: fakeFlowCaller });
+  assert.equal(emptyQuote.results[0].verified, false, '空引文不通过');
+  assert.equal(emptyQuote.results[0].status, 'not_found', '空引文具名 not_found');
+  assert.equal(matchedExcerptOf('甲乙丙', '乙'), '乙', 'matchedExcerptOf 直接子串');
+  assert.equal(matchedExcerptOf('甲乙丙', '丁'), null, 'matchedExcerptOf 找不到 null');
+
+  // tabularCitations build：稳定 (row_id,column_id) 身份 / 未读格 / 越界 / 空态区分
+  const kind = tabularCitations(store);
+  const builtStable = kind.build({ ref: 1, row_id: 'row-0', column_id: 'col-0', quote: '付款期限为验收后三十日内' });
+  assert.ok(builtStable.citation, 'row_id/column_id 身份引用可构建');
+  assert.equal(builtStable.citation.row_id, 'row-0', '引用保稳定 row_id');
+  assert.equal(builtStable.citation.column_id, 'col-0', '引用保稳定 column_id');
+  assert.equal(builtStable.citation.cell_id, 'cell-00', '引用保稳定 cell_id');
+  assert.equal(builtStable.citation.source_revision, 3, '引用保来源 revision');
+  assert.equal(builtStable.citation.review_revision, 4, '引用保矩阵 revision 快照');
+  assert.equal(builtStable.citation.col_name, 'Direction', '引用保列名');
+  assert.equal(builtStable.citation.doc_name, '合同甲', '引用保文档/行名');
+  const builtLegacyIndex = kind.build({ ref: 2, col_index: 0, row_index: 0, quote: '付款期限为验收后三十日内' });
+  assert.equal(builtLegacyIndex.citation.row_id, 'row-0', '0-based 快照索引兼容映射到稳定身份');
+  assert.equal(kind.build({ ref: 3, col_index: 9, row_index: 0, quote: 'q' }).code, 'out_of_range', '越界列具名 out_of_range');
+  assert.equal(kind.build({ ref: 3, col_index: 0, row_index: 9, quote: 'q' }).code, 'out_of_range', '越界行具名 out_of_range');
+  const notGen = kind.build({ ref: 4, row_id: 'row-0', column_id: 'col-1', quote: 'q' });
+  assert.equal(notGen.code, 'not_yet_generated', '未生成格具名 not_yet_generated');
+  assert.ok(notGen.error.includes('not yet generated'), '未生成格答 not yet generated');
+  const emptyFact = kind.build({ ref: 5, row_id: 'row-1', column_id: 'col-1', quote: 'q' });
+  assert.equal(emptyFact.code, 'cell_empty', '已生成空值具名 cell_empty（与未生成分开）');
+  assert.ok(emptyFact.error.includes('empty') && !emptyFact.error.includes('not yet generated'), '空值答 empty 非 not yet generated');
+  const errCell = kind.build({ ref: 6, row_id: 'row-0', column_id: 'col-2', quote: 'q' });
+  assert.equal(errCell.code, 'cell_error', '错误格具名 cell_error');
+  const limitedStore = buildCitationStore(detailFixture, parseCellContent, { readCells: new Set(['row-0:col-0']) });
+  const limitedKind = tabularCitations(limitedStore);
+  assert.ok(limitedKind.build({ ref: 1, row_id: 'row-0', column_id: 'col-0', quote: 'q' }).citation, '已读格可引用');
+  const unread = limitedKind.build({ ref: 2, row_id: 'row-1', column_id: 'col-0', quote: 'q' });
+  assert.equal(unread.code, 'not_read', '未读格具名 not_read');
+  assert.ok(unread.error.includes('Read COL:'), '未读格提示先读');
+
+  // createCitationRecorder：同 ref 更正/撤销保历史与最终版本；重复 ref 拒绝；gap 提示
+  const recorder = createCitationRecorder(tabularCitations(store));
+  const rec1 = await recorder.record({
+    citations: [
+      { ref: 1, row_id: 'row-0', column_id: 'col-0', quote: '付款期限为验收后三十日内' },
+      { ref: 2, row_id: 'row-0', column_id: 'col-0', quote: '付款期限为验收后六十日内' },
+    ],
+  }, { callTool: fakeFlowCaller });
+  assert.deepEqual(rec1.recorded_refs, [1, 2], '两条引用记录 refs [1,2]');
+  assert.equal(rec1.committed.find(c => c.ref === 1).verified, true, 'ref1 逐字已核');
+  assert.equal(rec1.committed.find(c => c.ref === 1).matched_excerpt, '付款期限为验收后三十日内', 'ref1 matched_excerpt 逐字一致');
+  assert.equal(rec1.committed.find(c => c.ref === 2).verified, false, 'ref2 错引文 not_found');
+  assert.equal(rec1.committed.find(c => c.ref === 2).verification, 'not_found', 'ref2 标 not_found');
+  assert.equal(rec1.committed.find(c => c.ref === 2).matched_excerpt, null, 'ref2 不高亮（matched_excerpt null）');
+  assert.equal(rec1.committed.find(c => c.ref === 2).model_quote, '付款期限为验收后六十日内', 'ref2 model_quote 与 source_excerpt 并存且不自动修');
+  assert.ok(rec1.committed.find(c => c.ref === 2).source_excerpt.includes('付款期限为验收后三十日内'), 'ref2 source_excerpt 为格内原文');
+  assert.deepEqual(rec1.quotes_not_found.map(n => [n.ref, n.code]), [[2, 'not_found']], 'quotes_not_found 具名 not_found');
+  assert.ok(rec1.content.includes('not_found'), '模型可读 content 含 not_found 提示');
+  const recFix = await recorder.record({ citations: [{ ref: 2, row_id: 'row-0', column_id: 'col-0', quote: '付款期限为验收后三十日内' }] }, { callTool: fakeFlowCaller });
+  assert.equal(recFix.citations.find(c => c.ref === 2).verified, true, '同 ref 更正后最终版本 verified');
+  assert.ok(recFix.history.some(h => h.action === 'replace' && h.ref === 2 && h.previous.verified === false), '同 ref 更正保历史（previous 未核）');
+  assert.deepEqual(recFix.recorded_refs, [1, 2], '更正后 refs 仍 [1,2]');
+  const recDrop = await recorder.record({ citations: [], drop_refs: [2] }, { callTool: fakeFlowCaller });
+  assert.deepEqual(recDrop.removed_refs, [2], '撤销 ref 2');
+  assert.deepEqual(recDrop.recorded_refs, [1], '撤销后 refs [1]');
+  assert.ok(recDrop.history.some(h => h.action === 'drop' && h.ref === 2), '撤销保历史 drop');
+  assert.equal(recDrop.quotes_not_found.length, 0, '撤销调用无新增 not_found');
+  const recDup = await recorder.record({
+    citations: [
+      { ref: 3, row_id: 'row-0', column_id: 'col-0', quote: '付款期限为验收后三十日内' },
+      { ref: 3, row_id: 'row-0', column_id: 'col-0', quote: '第 3 条' },
+    ],
+  }, { callTool: fakeFlowCaller });
+  assert.ok(recDup.rejected.some(r => r.ref === 3 && r.code === 'duplicate_ref'), '同调用重复 ref 具名拒绝');
+  assert.equal(recDup.committed.filter(c => c.ref === 3).length, 1, '重复 ref 仅保留首条');
+  const recGap = await recorder.record({ citations: [{ ref: 5, row_id: 'row-0', column_id: 'col-0', quote: '付款期限为验收后三十日内' }] }, { callTool: fakeFlowCaller });
+  assert.ok(recGap.content.includes('gaps'), 'refs 有缺口时提示 gaps');
+  const recNotGen = await recorder.record({ citations: [{ ref: 6, row_id: 'row-0', column_id: 'col-1', quote: 'q' }] }, { callTool: fakeFlowCaller });
+  assert.ok(recNotGen.rejected.some(r => r.code === 'not_yet_generated'), '引用未生成格具名 not_yet_generated');
+  const recBadReq = await recorder.record({ citations: [], drop_refs: [] }, { callTool: fakeFlowCaller });
+  assert.ok(recBadReq.rejected.some(r => r.code === 'invalid_request'), '空 citations+空 drop_refs 具名 invalid_request');
+  assert.equal(recBadReq.recorded_refs.length, recorder.citations().length, '无效请求不改已记录引用');
+
+  // parseTabularCitations 旧 CITATIONS 尾块：存量兼容 / 坏尾块 / 越界 / 未读格 / 重复 ref 具名拒绝且合法项保留
+  const legacyText = '回答正文 [1][2][3]\n<CITATIONS>\n[{"ref":1,"col_index":0,"row_index":0,"quote":"付款期限为验收后三十日内"},{"ref":1,"col_index":1,"row_index":0,"quote":"重复"},{"ref":2,"col_index":9,"row_index":0,"quote":"越界"},{"ref":3,"col_index":1,"row_index":2,"quote":"缺格"}]';
+  // 注意：追加闭合标签
+  const legacyFull = legacyText + '\n</CITATIONS>';
+  const legacyParsed = parseTabularCitations(legacyFull, store);
+  assert.equal(legacyParsed.block_found, true, '旧尾块识别');
+  assert.equal(legacyParsed.citations.length, 1, '旧尾块保留合法引用 1 条');
+  assert.equal(legacyParsed.citations[0].ref, 1, '合法引用 ref 1');
+  assert.equal(legacyParsed.citations[0].row_id, 'row-0', '旧尾块映到稳定 row_id');
+  assert.equal(legacyParsed.citations[0].column_id, 'col-0', '旧尾块映到稳定 column_id');
+  assert.equal(legacyParsed.citations[0].source_revision, 3, '旧尾块引用保来源 revision 快照');
+  assert.ok(legacyParsed.rejected.some(r => r.code === 'duplicate_ref' && r.ref === 1), '重复 ref 具名拒绝');
+  assert.ok(legacyParsed.rejected.some(r => r.code === 'out_of_range' && r.ref === 2), '越界引用具名拒绝');
+  assert.equal(legacyParsed.rejected.length, 3, '坏尾块内 3 条被具名拒绝（重复/越界/缺格）且不吞其他行');
+  const legacyRead = parseTabularCitations('<CITATIONS>[{"ref":1,"col_index":0,"row_index":1,"quote":"甲方"}]</CITATIONS>', limitedStore);
+  assert.equal(legacyRead.citations.length, 0, '未读格旧引用不采纳');
+  assert.ok(legacyRead.rejected.some(r => r.code === 'not_read'), '未读格旧引用具名 not_read');
+  const legacyBadBlock = parseTabularCitations('正文\n<CITATIONS>{bad json</CITATIONS>', store);
+  assert.equal(legacyBadBlock.citations.length, 0, '坏尾块 0 引用');
+  assert.equal(legacyBadBlock.rejected[0].code, 'bad_tail_block', '坏尾块具名 bad_tail_block');
+  const legacyNonArray = parseTabularCitations('<CITATIONS>{"ref":1}</CITATIONS>', store);
+  assert.equal(legacyNonArray.rejected[0].code, 'bad_tail_block', '非数组尾块具名 bad_tail_block');
+  const legacyInvalidEntry = parseTabularCitations('<CITATIONS>[{"ref":0,"col_index":0,"row_index":0,"quote":"x"},{"ref":2,"col_index":"甲","row_index":0,"quote":"x"}]</CITATIONS>', store);
+  assert.ok(legacyInvalidEntry.rejected.every(r => r.code === 'invalid_entry'), '非法条目具名 invalid_entry');
+  const legacyNone = parseTabularCitations('没有尾块', store);
+  assert.equal(legacyNone.block_found, false, '无尾块返回空');
+  // 交换行列/刷新后旧引用仍到原稳定格：新 store 行列重排（sortIndex/idx 变化）按 row_id/column_id 找格
+  const reordered = JSON.parse(JSON.stringify(detailFixture));
+  reordered.rows.reverse(); reordered.rows.forEach((r, i) => { r.sortIndex = i; });
+  reordered.columns.reverse(); reordered.columns.forEach((c, i) => { c.index = i; });
+  const oldCitation = legacyParsed.citations[0];
+  const reorderedStore = buildCitationStore(reordered, parseCellContent);
+  const reorderedCell = reorderedStore.cells.get(oldCitation.row_id + ':' + oldCitation.column_id);
+  assert.ok(reorderedCell, '行列交换/刷新后旧引用仍按稳定 (row_id,column_id) 定位到原格');
+  assert.equal(reorderedCell.id, 'cell-00', '重排后旧引用仍到原 cell id');
+  assert.equal(reorderedCell.sourceRevision, 3, '重排后仍带原来源版本');
+  assert.equal(reorderedCell.generation, 2, '重排后仍带原格 generation 快照');
+  // 格后来重生成：旧引用快照不覆盖
+  const regenDetail = JSON.parse(JSON.stringify(detailFixture));
+  regenDetail.cells.find(c => c.id === 'cell-00').content = JSON.stringify({ summary: '重生成后的新值', flag: 'green', reasoning: '' });
+  regenDetail.cells.find(c => c.id === 'cell-00').generation = 3;
+  const regenStore = buildCitationStore(regenDetail, parseCellContent);
+  assert.equal(oldCitation.quote, '付款期限为验收后三十日内', '旧回答引用快照不被重生成覆盖');
+  assert.equal(regenStore.cells.get('row-0:col-0').summary, '重生成后的新值', '源格已变更（可标 stale/变更）');
+  // 假 quote_back_verify 失败时不得假通过
+  let bridgeError = null;
+  try {
+    await verifyQuoteBack([{ ref: 1, model_quote: 'x', source_excerpt: 'x' }], { callTool: async () => { throw Object.assign(new Error('bridge down'), { code: 'quote_back_verify_unavailable' }); } });
+  } catch (error) { bridgeError = error; }
+  assert.ok(bridgeError && bridgeError.code === 'quote_back_verify_unavailable', '回核桥失败具名抛错不假通过');
+
+  // ===== 9. 真实挂载 docs（absorbRig 隔离 + 假 quote_back_verify MCP 端点 + 假 modelText） =====
+  const envKeys = ['JUSCITE_MODEL', 'JUSCITE_MODEL_PROVIDERS', 'JUSCITE_SKILL_ROOTS'];
+  const savedEnv = new Map(envKeys.map(key => [key, process.env[key]]));
+  process.env.JUSCITE_MODEL = 'synthetic-W51';
+  process.env.JUSCITE_MODEL_PROVIDERS = JSON.stringify({ providers: [{ providerID: 'synthetic', models: [{ modelID: 'synthetic-W51' }] }] });
+  process.env.JUSCITE_SKILL_ROOTS = join(repo, 'packaging', 'assets-src', 'skills');
+
+  const quoteBackCalls = [];
+  let quoteBackError = null;
+  const fakeQuoteBack = async (req, res, url) => {
+    if (url.pathname !== '/v1/runtime/mcp/call') return false;
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    quoteBackCalls.push(body);
+    if (quoteBackError) {
+      res.writeHead(500, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: quoteBackError }));
+      return true;
+    }
+    if (body.toolId !== 'juscite-dsh/quote_back_verify') {
+      res.writeHead(404, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: 'unknown MCP tool: ' + body.toolId }));
+      return true;
+    }
+    const flow = await import('../plugins/dsh-engine/flow/quote-back.mjs');
+    const result = flow.verifyQuoteBack(Array.isArray(body.arguments?.entries) ? body.arguments.entries : []);
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ serverId: 'juscite-dsh', toolName: 'quote_back_verify', toolId: body.toolId, module: 'juscite.flow', result }));
+    return true;
+  };
+
+  const completeCalls = [];
+  let completeHandler = async input => ({ text: '{"prompt":"合成列提示"}', model: input.model, usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2 }, durationMs: 1 });
+  const modelTextComplete = async input => {
+    completeCalls.push({ model: input.model, messages: input.messages, maxTokens: input.maxTokens, timeoutMs: input.timeoutMs, hasSchema: Boolean(input.responseSchema), signal: input.signal });
+    return completeHandler(input);
+  };
+
+  const rig = await absorbRig({ prefix: 'p06w51-', plugins: ['docs'], domain: 'docs', toolOwner: 'juscite.bridge.juscite-docs', modelTextComplete, extra: fakeQuoteBack });
+  let work = null;
+  try {
+    const { Document, Packer, Paragraph, TextRun } = createRequire(join(repo, 'plugins', 'dsh-engine', 'docs', 'package.json'))('docx');
+    const makeDocx = async lines => {
+      const doc = new Document({ sections: [{ children: lines.map(text => new Paragraph({ children: [new TextRun(text)] })) }] });
+      return (await Packer.toBuffer(doc)).toString('base64');
+    };
+    const importDocx = async (filename, lines) => {
+      const result = await rig.api('/docx/import', { filename, contentBase64: await makeDocx(lines) }, 'docs');
+      assert.equal(result.ok, true, '合成 DOCX 导入成功：' + filename);
+      return result.document;
+    };
+    const docA = await importDocx('A-合成供货合同-甲.docx', [
+      '第 1 条 本合成供货合同仅用于测试（编造条款）。',
+      '第 3 条 付款期限为验收后三十日内，逾期按日万分之五计违约金。',
+      '第 3 条 付款期限为验收后四十五日内，逾期按日万分之三计违约金。',
+      '第 4 条 争议由合成仲裁委员会仲裁解决。',
+    ]);
+    const docB = await importDocx('B-合成供货合同-乙.docx', ['第 1 条 合成合同乙。', '第 3 条 付款期限为验收后三十日内。']);
+    const docC = await importDocx('C-合成供货合同-丙.docx', ['第 1 条 合成合同丙。', '第 2 条 单价按币种另计。']);
+    const docsDbPath = process.env.JUSCITE_DOCS_DB;
+    const withDocsDb = fn => { const handle = new DatabaseSync(docsDbPath); try { handle.exec('PRAGMA busy_timeout=5000'); return fn(handle); } finally { handle.close(); } };
+
+    // 路由与工具在册
+    const allRoutes = rig.host.connectionFetchRoutesList();
+    for (const [path, methods] of [['/api/juscite-docs/matrix/columns/draft-prompt', 'GET,HEAD,POST'], ['/api/juscite-docs/matrix/reviews/export', 'POST']]) {
+      const matched = allRoutes.filter(route => route.path === path);
+      assert.equal(matched.length, 1, 'P06-W51 路由注册：' + path);
+      assert.equal(matched[0].methods.join(','), methods, '路由方法契约：' + path);
+    }
+    assert.ok(rig.names.includes('cite_table_cells'), 'cite_table_cells 工具在册');
+    const citeDecl = rig.host.moduleHost().toolsOf('juscite.bridge.juscite-docs').find(tool => tool.name === 'cite_table_cells');
+    assert.ok(citeDecl, 'cite_table_cells 工具声明可取');
+    assert.equal(CITE_TABLE_CELLS_TOOL_NAME, 'cite_table_cells', '工具名与 schema 同源');
+
+    // 合成矩阵：3 行 × 5 列（text/date/monetary_amount/tag/bulleted_list 各一）
+    const reviewColumns = [
+      { index: 0, name: 'Direction', format: 'text', prompt: '列明合同方向与关键事实' },
+      { index: 1, name: 'Effective Date', format: 'date', prompt: '列明生效日期' },
+      { index: 2, name: 'Payment Amount', format: 'monetary_amount', prompt: '列明付款金额与币种' },
+      { index: 3, name: 'Risk', format: 'tag', prompt: '选择风险标签', tags: ['high', 'low'] },
+      { index: 4, name: 'Parties', format: 'bulleted_list', prompt: '列明合同当事人' },
+    ];
+    const created = await rig.api('/matrix/reviews', { title: '合成矩阵/审查:甲?  2026', documentIds: [docA.id, docB.id, docC.id], columns_config: reviewColumns });
+    assert.equal(created.ok, true, '创建 3 行×5 列合成矩阵');
+    assert.equal(created.rows.length, 3, '合成矩阵 3 行');
+    assert.equal(created.columns.length, 5, '合成矩阵 5 列');
+    const reviewId = created.review.id;
+    const initialDetail = await rig.api('/matrix/reviews/item?id=' + encodeURIComponent(reviewId));
+    const cols = [...initialDetail.columns].sort((a, b) => a.index - b.index);
+    const rows = initialDetail.rows;
+    assert.deepEqual(cols.map(column => column.format), ['text', 'date', 'monetary_amount', 'tag', 'bulleted_list'], '5 列格式：text/date/monetary_amount/tag/bulleted_list 各一');
+    const [row0, row1, row2] = rows;
+    const contentJson = obj => JSON.stringify(obj);
+    const docACite = `[[document:${docA.id}||page:2||quote:付款期限为验收后三十日内]]`;
+    const summaryA0 = `采购方：合成公司甲；供货方：合成公司乙。第 3 条 付款期限为验收后三十日内 ${docACite}`;
+    const seedPlan = [
+      [row0, cols[0], { status: 'done', content: contentJson({ summary: summaryA0, flag: 'green', reasoning: `依据 ${docACite}` }), generation: 2, source_revision: 1 }],
+      [row0, cols[1], { status: 'done', content: contentJson({ summary: '2 Jan 2026', flag: 'green', reasoning: `生效 [[document:${docA.id}||page:1||quote:2 Jan 2026]]` }), generation: 1, source_revision: 1 }],
+      [row0, cols[2], { status: 'done', content: contentJson({ summary: 'USD 123.45', flag: 'green', reasoning: '付款 [[page:3||quote:USD 123.45]]' }), generation: 1, source_revision: 1 }],
+      [row0, cols[3], { status: 'done', content: contentJson({ summary: '[[high]]', flag: 'yellow', reasoning: '没有引文' }), generation: 1, source_revision: 1 }],
+      [row0, cols[4], { status: 'done', content: contentJson({ summary: '* 合成公司甲\n* 合成公司乙', flag: 'green', reasoning: '' }), generation: 1, source_revision: 1 }],
+      [row1, cols[0], { status: 'done', content: contentJson({ summary: '第 3 条 付款期限为验收后四十五日内；[[Yes]] 标签示例；[2026] 保留。', flag: 'green', reasoning: '' }), generation: 1, source_revision: 1 }],
+      [row1, cols[1], { status: 'done', content: contentJson({ summary: '无法解析的日期', flag: 'yellow', reasoning: '日期 [[page:1||quote:无法解析的日期]]' }), generation: 1, source_revision: 1 }],
+      [row1, cols[2], { status: 'done', content: contentJson({ summary: '=SUM(1,2)', flag: 'grey', reasoning: '' }), generation: 1, source_revision: 1 }],
+      [row1, cols[3], { status: 'done', content: contentJson({ summary: '[[extreme]]', flag: 'red', reasoning: '标签 [[page:2||quote:extreme]]' }), generation: 1, source_revision: 1 }],
+      [row1, cols[4], { status: 'done', content: contentJson({ summary: '', flag: 'grey', reasoning: '' }), generation: 1, source_revision: 1 }],
+      [row2, cols[0], { status: 'done', content: contentJson({ summary: '高置信低分格', flag: 'green', reasoning: '', reported_confidence: 0.69 }), generation: 1, source_revision: 1 }],
+      [row2, cols[2], { status: 'done', content: contentJson({ summary: 'CNY 88.00', flag: 'green', reasoning: '', reported_confidence: 0.95 }), generation: 1, source_revision: 0 }],
+      [row2, cols[3], { status: 'error', content: '上游模型超时（error）', generation: 1, source_revision: 1 }],
+      [row2, cols[4], { status: 'generating', content: '', generation: 1, source_revision: 1 }],
+      // row2 cols[1] 保持初始 queued（未生成）
+    ];
+    withDocsDb(handle => {
+      const stmt = handle.prepare(`UPDATE doc_matrix_cells SET status=?, content=?, generation=?, source_revision=?, stale=0, updated_at=? WHERE review_id=? AND row_id=? AND column_id=?`);
+      const ts = new Date().toISOString();
+      for (const [row, column, patch] of seedPlan) {
+        const info = stmt.run(patch.status, patch.content, patch.generation, patch.source_revision, ts, reviewId, row.id, column.id);
+        assert.equal(info.changes, 1, '合成种子格写入：' + row.id + ':' + column.id);
+      }
+    });
+
+    // 格 DTO 扩展（status/error/source/version/verification）+ 未生成与空值/失败分开
+    const detail = await rig.api('/matrix/reviews/item?id=' + encodeURIComponent(reviewId));
+    const findCell = (row, column) => detail.cells.find(cell => cell.rowId === row.id && cell.columnId === column.id);
+    const cellA0 = findCell(row0, cols[0]);
+    assert.equal(cellA0.status, 'done', '格 DTO status=done');
+    assert.equal(cellA0.parsedInfo.summary, summaryA0, '格 DTO parsedInfo.summary 保留原文');
+    assert.equal(cellA0.parsedInfo.flag, 'green', '格 DTO parsedInfo.flag');
+    assert.equal(cellA0.source.documentId, docA.id, '格 DTO source.documentId');
+    assert.equal(cellA0.version.generation, 2, '格 DTO version.generation');
+    assert.equal(cellA0.version.sourceRevision, 1, '格 DTO version.sourceRevision');
+    assert.equal(cellA0.verification.status, 'ok', '有源 text 格 verification ok');
+    assert.equal(cellA0.error, '', '正常格 error 空');
+    const tagNoCite = findCell(row0, cols[3]);
+    assert.equal(tagNoCite.verification.status, 'needs_review', 'tag 有枚举无引文 → needs_review');
+    assert.ok(tagNoCite.verification.reasons.includes('missing_citation'), 'tag 无引文原因 missing_citation');
+    assert.equal(tagNoCite.verification.format_guaranteed, false, '无引文 tag 不标格式已保证');
+    assert.equal(tagNoCite.parsedInfo.summary, '[[high]]', '原 summary 保留 [[high]] 不改值');
+    const tagOut = findCell(row1, cols[3]);
+    assert.ok(tagOut.verification.reasons.includes('tag_not_in_enum'), 'tag 越枚举原因 tag_not_in_enum');
+    const dateBad = findCell(row1, cols[1]);
+    assert.ok(dateBad.verification.reasons.includes('unparseable_date'), '不可解析日期原因 unparseable_date');
+    const queuedCell = findCell(row2, cols[1]);
+    assert.equal(queuedCell.status, 'queued', '未生成格 status=queued');
+    assert.equal(queuedCell.verification, null, '未生成格 verification=null');
+    assert.equal(queuedCell.parsedInfo, null, '未生成格 parsedInfo=null（不伪造成空事实）');
+    const errorCell = findCell(row2, cols[3]);
+    assert.equal(errorCell.status, 'error', '错误格 status=error');
+    assert.equal(errorCell.error, '上游模型超时（error）', '错误格 error 可见原因（不冒事实未提）');
+    assert.equal(errorCell.verification, null, '错误格无格式 verification');
+    const lowConfCell = findCell(row2, cols[0]);
+    assert.ok(lowConfCell.verification && lowConfCell.verification.reasons.includes('low_confidence'), '0.69 格 DTO needs_review(low_confidence)');
+    assert.ok(detail.needsReviewCells.some(cell => cell.cellId === lowConfCell.id && cell.confidence === 0.69), 'needsReviewCells 列出 0.69 格');
+    const noSourceHigh = findCell(row2, cols[2]);
+    assert.ok(noSourceHigh.verification && noSourceHigh.verification.reasons.includes('missing_source'), '高置信无源格 needs_review(missing_source) 不能已确认');
+    assert.ok(detail.needsReviewCells.some(cell => cell.cellId === noSourceHigh.id), '高置信无源格进入人工复核列表');
+    const emptyFactCell = findCell(row1, cols[4]);
+    assert.equal(emptyFactCell.parsedInfo.summary, '', '已生成空值 summary 空');
+    assert.equal(emptyFactCell.verification.status, 'unverified', '已生成空值 verification unverified（非 not yet generated）');
+
+    // 无来源版本字段的老格不显示 verification 徽标
+    withDocsDb(handle => {
+      handle.prepare("UPDATE doc_matrix_cells SET status='done', content=?, source_revision=0, generation=0 WHERE review_id=? AND row_id=? AND column_id=?").run(contentJson({ summary: '旧格纯文本', flag: 'green', reasoning: '' }), reviewId, row2.id, cols[1].id);
+    });
+    const legacyDetail = await rig.api('/matrix/reviews/item?id=' + encodeURIComponent(reviewId));
+    const legacyCell = legacyDetail.cells.find(cell => cell.rowId === row2.id && cell.columnId === cols[1].id);
+    assert.equal(legacyCell.verification, null, '无来源版本字段的老格不显示 verification 徽标');
+    assert.equal(legacyCell.parsedInfo.summary, '旧格纯文本', '老格仍可读原文');
+    withDocsDb(handle => {
+      handle.prepare("UPDATE doc_matrix_cells SET status='queued', content='', source_revision=1, generation=0 WHERE review_id=? AND row_id=? AND column_id=?").run(reviewId, row2.id, cols[1].id);
+    });
+
+    // ===== 10. 列提示起草路由：预设 / 起草 {prompt} / 后缀不在正文 / 空 JSON 502 不写列 =====
+    const presetsRoute = await rig.api('/matrix/columns/draft-prompt');
+    assert.equal(presetsRoute.ok, true, 'GET draft-prompt 返回预设列表');
+    assert.equal(presetsRoute.presets.length, 13, 'GET 返回 13 列预设');
+    assert.ok(presetsRoute.presets.every(preset => preset.prompt && preset.format && preset.pattern && Array.isArray(preset.zh_aliases) && preset.zh_aliases.length), 'GET 预设同源含 prompt/format/pattern/中文别名');
+    const getPresetRoute = await rig.request('/matrix/columns/draft-prompt');
+    assert.equal(getPresetRoute.status, 200, 'GET draft-prompt 200');
+    const draftCallStart = completeCalls.length;
+    completeHandler = async input => ({ text: '```json\n{"prompt":"是否约定控制权变更须经对方同意？"}\n```', model: input.model, usage: {}, durationMs: 1 });
+    const draftRes = await rig.api('/matrix/columns/draft-prompt', { title: '控制权变更同意条件', format: 'yes_no', tags: [], documentName: '供货合同' });
+    assert.equal(draftRes.ok, true, 'POST draft-prompt 成功');
+    assert.equal(draftRes.prompt, '是否约定控制权变更须经对方同意？', '起草返回可编辑 prompt（带 codefence 正确提取）');
+    assert.equal(draftRes.data.prompt, draftRes.prompt, 'data.prompt 同值');
+    assert.equal(draftRes.format_suffix, formatPromptSuffix('yes_no'), '格式后缀由 formatPromptSuffix 追加');
+    assert.ok(!draftRes.prompt.includes('[[Yes]] or [[No]]'), '格式指令不在 prompt 正文重复');
+    assert.equal(completeCalls.length - draftCallStart, 1, '起草恰一次模型调用（纯文本口，不建回合）');
+    const draftCall = completeCalls[completeCalls.length - 1];
+    assert.equal(draftCall.model, 'synthetic-W51', '模型按当前目录全局选择解析（synthetic-W51）');
+    assert.equal(draftCall.hasSchema, false, '纯文本口不带 responseSchema');
+    assert.equal(draftCall.maxTokens, 512, 'maxTokens 512 沿用原语义');
+    assert.ok(draftCall.messages[1].content.includes('控制权变更同意条件') && draftCall.messages[1].content.includes('供货合同'), '用户提示含标题与文档类型');
+    const missingTitle = await rig.request('/matrix/columns/draft-prompt', { title: '   ' });
+    assert.equal(missingTitle.status, 400, '缺 title 起草路由 400');
+    const columnsBeforeFail = (await rig.api('/matrix/reviews/item?id=' + encodeURIComponent(reviewId))).columns;
+    completeHandler = async input => ({ text: '{"prompt":""}', model: input.model, usage: {}, durationMs: 1 });
+    const emptyDraft = await rig.request('/matrix/columns/draft-prompt', { title: '控制权变更同意条件', format: 'yes_no' });
+    assert.equal(emptyDraft.status, 502, '模型返回空 JSON → 具名 502');
+    assert.notEqual(emptyDraft.body.ok, true, '空 JSON 起草非成功');
+    assert.equal(emptyDraft.body.code, 'prompt_empty', '空 JSON 具名 prompt_empty');
+    assert.ok(String(emptyDraft.body.message || emptyDraft.body.error || '').includes('empty prompt'), '空 JSON 502 原因可见');
+    const badDraft = await rig.request('/matrix/columns/draft-prompt', { title: '控制权变更同意条件', format: 'yes_no', model: 'no-such-model' });
+    assert.equal(badDraft.status, 502, '陌生模型起草 502 语义');
+    assert.notEqual(badDraft.body.ok, true, '陌生模型起草非成功');
+    assert.equal(badDraft.body.code, 'unknown_model', '陌生模型具名 unknown_model');
+    completeHandler = async () => { throw Object.assign(new Error('provider timeout'), { code: 'provider_timeout' }); };
+    const timeoutDraft = await rig.request('/matrix/columns/draft-prompt', { title: '超时列', format: 'text' });
+    assert.equal(timeoutDraft.status, 502, '模型超时起草 502');
+    assert.equal(timeoutDraft.body.code, 'prompt_timeout', '超时具名 prompt_timeout');
+    const columnsAfterFail = (await rig.api('/matrix/reviews/item?id=' + encodeURIComponent(reviewId))).columns;
+    assert.deepEqual(columnsAfterFail, columnsBeforeFail, '起草失败（空/超时/坏选择）不写列（列定义不变）');
+
+    // ===== 11. 导出 XLSX 路由：投影 → 真实 xlsx_worker --header-style → 文书库登记 =====
+    const exportRes = await rig.api('/matrix/reviews/export', { reviewId, expectedRevision: 1 });
+    assert.equal(exportRes.ok, true, '导出 XLSX 路由成功');
+    assert.ok(exportRes.documentId, '导出返回生成文书 ID');
+    assert.equal(exportRes.fileName, '合成矩阵审查甲 2026.xlsx', '文件名经 sanitizeFilename');
+    assert.equal(exportRes.revision, 1, '导出基于当前 revision 快照 r1');
+    assert.deepEqual(exportRes.sheetNames, ['Review', 'Sources'], '导出含主表 + 来源附页');
+    assert.equal(exportRes.rowCount, 3, '导出数据 3 行');
+    assert.deepEqual(exportRes.columns.map(column => column.name), ['Direction', 'Effective Date', 'Payment Amount', 'Risk', 'Parties'], '动态列按 index 排序');
+
+    work = mkdtempSync(join(tmpdir(), 'p06w51-'));
+    const python = process.env.JUSCITE_OFFICE_PYTHON || process.env.JUSCITE_SKILL_PYTHON || 'py';
+    const runPy = (scriptPath, args) => {
+      const res = spawnSync(python, [scriptPath, ...args], { encoding: 'utf8', windowsHide: true });
+      if (res.status !== 0) throw new Error('python failed: ' + String(res.stderr || res.stdout || '').slice(-800));
+      return res.stdout.trim();
+    };
+    const inspectScript = join(work, 'inspect_xlsx.py');
+    writeFileSync(inspectScript, [
+      'import json, sys',
+      'from openpyxl import load_workbook',
+      'wb = load_workbook(sys.argv[1], data_only=False)',
+      'out = {"sheets": []}',
+      'for ws in wb.worksheets:',
+      '    rows = []',
+      '    for row in ws.iter_rows():',
+      '        rows.append([{"v": c.value, "t": c.data_type, "bold": bool(c.font and c.font.bold), "fill": (c.fill.fgColor.rgb if c.fill and c.fill.fill_type else None), "wrap": bool(c.alignment and c.alignment.wrap_text), "valign": (c.alignment.vertical if c.alignment else None)} for c in row])',
+      '    widths = {k: v.width for k, v in ws.column_dimensions.items() if v.width}',
+      '    out["sheets"].append({"title": ws.title, "rows": rows, "widths": widths})',
+      'print(json.dumps(out, ensure_ascii=False))',
+    ].join('\n'), 'utf8');
+    const attachmentOf = documentId => withDocsDb(handle => handle.prepare('SELECT attachment_path, artifact_role, source_of, title FROM documents WHERE id=?').get(documentId));
+    const exportedRow = attachmentOf(exportRes.documentId);
+    assert.equal(exportedRow.artifact_role, 'deliverable', '导出文书登记 artifact_role=deliverable');
+    assert.equal(exportedRow.source_of, 'matrix_export', '导出文书 source_of=matrix_export');
+    assert.ok(existsSync(exportedRow.attachment_path), '导出文书附件真实落盘');
+    const book1 = JSON.parse(runPy(inspectScript, [exportedRow.attachment_path]));
+    assert.deepEqual(book1.sheets.map(sheet => sheet.title), ['Review', 'Sources'], '工作簿含 Review + Sources 两页');
+    const reviewSheet = book1.sheets[0];
+    assert.deepEqual(reviewSheet.rows[0].map(cell => cell.v), ['Document', 'Direction', 'Effective Date', 'Payment Amount', 'Risk', 'Parties'], '表头：Document + 5 列（动态列排序）');
+    assert.ok(reviewSheet.rows[0].every(cell => cell.bold === true), '表头真加粗');
+    assert.ok(reviewSheet.rows[0].every(cell => String(cell.fill || '').endsWith('F3F4F6')), '表头灰底 F3F4F6');
+    assert.ok(reviewSheet.rows[0].every(cell => cell.wrap === true), '表头 wrap');
+    assert.ok(reviewSheet.rows[0].every(cell => cell.valign === 'center'), '表头垂直居中（openpyxl center = ExcelJS middle）');
+    assert.ok(Object.values(reviewSheet.widths).length >= 6 && Object.values(reviewSheet.widths).every(width => Math.abs(width - 40) < 0.01), '列宽 40（全部 6 列）');
+    assert.equal(reviewSheet.rows.length, 4, 'Review 页 1 表头 + 3 数据行');
+    const dataRows = reviewSheet.rows.slice(1);
+    assert.ok(dataRows.every(row => row.every(cell => cell.wrap === true && cell.valign === 'top')), '数据行 wrap + 顶对齐');
+    const rowOfDoc = marker => dataRows.find(row => String(row[0].v).includes(marker));
+    const rowA = rowOfDoc('甲'); const rowB = rowOfDoc('乙'); const rowC = rowOfDoc('丙');
+    assert.ok(rowA && rowB && rowC, '3 文书行均在导出表中');
+    assert.equal(rowA[1].v, '采购方：合成公司甲；供货方：合成公司乙。第 3 条 付款期限为验收后三十日内', '真实 document/page 引用剥除且正文保留');
+    assert.ok(!String(rowA[1].v).includes('document:'), '导出值不含引用源文本');
+    assert.equal(rowA[2].v, '2 Jan 2026', 'date 值导出');
+    assert.equal(rowA[3].v, 'USD 123.45', 'monetary_amount 原文导出（金额与币种分开）');
+    assert.equal(rowA[4].v, 'high', 'tag 保文本（[[high]]→high）');
+    assert.equal(rowA[5].v, '* 合成公司甲\n* 合成公司乙', 'bulleted_list 换行保留');
+    assert.equal(rowB[1].v, '第 3 条 付款期限为验收后四十五日内；Yes 标签示例；[2026] 保留。', '[[Yes]] 输出 Yes；普通 [2026] 数字保留');
+    assert.equal(rowB[2].v, '无法解析的日期', '不可解析日期原文导出');
+    assert.equal(rowB[3].v, '=SUM(1,2)', '= 起首摘要原文保留');
+    assert.equal(rowB[3].t, 's', '= 起首摘要以字面字符串写入（data_type=s，不执行公式）');
+    assert.equal(rowB[4].v, 'extreme', '未列 tag 仍保文本');
+    assert.equal(rowB[5].v, null, '已生成空值导出为空（非 Error 非编造）');
+    assert.equal(rowC[1].v, '高置信低分格', 'C 行 Direction 值导出');
+    assert.equal(rowC[2].v, null, 'queued 未生成列导出为空');
+    assert.equal(rowC[3].v, 'CNY 88.00', '高置信无源格值原样导出（不伪造空事实）');
+    assert.equal(rowC[4].v, 'Error', 'error 格写 Error');
+    assert.equal(rowC[5].v, null, 'generating 格导出为空');
+    const sourceSheet = book1.sheets[1];
+    assert.equal(sourceSheet.title, 'Sources', '附页名 Sources');
+    assert.deepEqual(sourceSheet.rows[0].map(cell => cell.v), ['Row ID', 'Row', 'Document ID', 'Source Revision', 'Column ID', 'Column', 'Format', 'Status', 'Stale', 'Cell Revision', 'Value', 'Reasoning', 'Citations'], '附页表头含来源 ID/revision/状态/引用');
+    const sourceRows = sourceSheet.rows.slice(1);
+    assert.equal(sourceRows.length, 15, '附页 3 行×5 列 = 15 条来源记录');
+    const sA0 = sourceRows.find(row => row[0].v === row0.id && row[4].v === cols[0].id);
+    assert.equal(sA0[2].v, docA.id, '附页 Document ID 可回原件');
+    assert.equal(sA0[3].v, '1', '附页 Source Revision 记录原版本');
+    assert.ok(String(sA0[12].v).includes('document:' + docA.id), '附页 Citations 保留引用清单');
+    assert.ok(String(sA0[11].v).includes('依据'), '附页 Reasoning 保留解释');
+    const sQueued = sourceRows.find(row => row[0].v === row2.id && row[4].v === cols[1].id);
+    assert.equal(sQueued[7].v, 'queued', '附页状态记录 queued（未返回列不伪造）');
+    assert.equal(sQueued[10].v, null, '附页未生成格 Value 空');
+
+    // 版本快照：更新矩阵后重新导出，旧文件不被改写；重命名列后已完成格仍同一列 ID
+    const updateRes = await rig.api('/matrix/reviews/update', { reviewId, expectedRevision: 1, columns_config: [
+      { id: cols[4].id, index: 0, name: 'Parties 重命名', format: 'bulleted_list', prompt: '列明合同当事人' },
+      { id: cols[0].id, index: 1, name: 'Direction', format: 'text', prompt: '列明合同方向与关键事实' },
+      { id: cols[1].id, index: 2, name: 'Effective Date', format: 'date', prompt: '列明生效日期' },
+      { id: cols[2].id, index: 3, name: 'Payment Amount', format: 'monetary_amount', prompt: '列明付款金额与币种' },
+      { id: cols[3].id, index: 4, name: 'Risk', format: 'tag', prompt: '选择风险标签', tags: ['high', 'low'] },
+    ] });
+    assert.equal(updateRes.ok, true, '列重排/重命名保存成功');
+    assert.equal(updateRes.review.revision, 2, '更新后 revision=2');
+    assert.equal(updateRes.columns.find(column => column.id === cols[4].id).name, 'Parties 重命名', '重命名列保持同一列 ID');
+    const renamedCells = updateRes.cells.filter(cell => cell.rowId === row0.id && cell.columnId === cols[4].id);
+    assert.equal(renamedCells.length, 1, '重命名列旧格仍按同一列ID存在');
+    assert.equal(renamedCells[0].id, findCell(row0, cols[4]).id, '重命名后已完成格仍同一 cell id');
+    assert.equal(renamedCells[0].stale, false, '重命名/换序不失效已生成旧格（stale false）');
+    assert.equal(renamedCells[0].sourceRevision, findCell(row0, cols[4]).sourceRevision, '改格式/改列名不丢已确认来源版本');
+    const export2 = await rig.api('/matrix/reviews/export', { reviewId, expectedRevision: 2 });
+    assert.equal(export2.ok, true, 'rev 2 导出成功');
+    assert.equal(export2.revision, 2, '第二次导出对应 revision 2');
+    const book2 = JSON.parse(runPy(inspectScript, [attachmentOf(export2.documentId).attachment_path]));
+    assert.deepEqual(book2.sheets[0].rows[0].map(cell => cell.v), ['Document', 'Parties 重命名', 'Direction', 'Effective Date', 'Payment Amount', 'Risk'], '第二次导出反映新列顺序/列名');
+    const book1Again = JSON.parse(runPy(inspectScript, [attachmentOf(exportRes.documentId).attachment_path]));
+    assert.deepEqual(book1Again.sheets[0].rows[0].map(cell => cell.v), ['Document', 'Direction', 'Effective Date', 'Payment Amount', 'Risk', 'Parties'], '第一次导出文件不被后续更新改写（版本快照）');
+    const docCountBefore = withDocsDb(handle => handle.prepare('SELECT COUNT(*) AS n FROM documents').get().n);
+    const staleExport = await rig.request('/matrix/reviews/export', { reviewId, expectedRevision: 1 });
+    assert.equal(staleExport.status, 409, '过期 expectedRevision 导出 409');
+    assert.equal(staleExport.body.code, 'revision_conflict', '导出冲突具名 revision_conflict');
+    const missingExport = await rig.request('/matrix/reviews/export', { reviewId: 'no-such-review' });
+    assert.equal(missingExport.status, 404, '缺失矩阵导出 404');
+    assert.equal(missingExport.body.code, 'review_not_found', '缺失矩阵具名 review_not_found');
+    assert.equal(withDocsDb(handle => handle.prepare('SELECT COUNT(*) AS n FROM documents').get().n), docCountBefore, '导出失败不新增生成文书');
+    // 导出与更新并发：导出文件与回报 revision 一致（不混版本）
+    const concurrentUpdate = rig.api('/matrix/reviews/update', { reviewId, expectedRevision: 2, title: '合成矩阵/审查:甲?  2026（改名）', columns_config: [
+      { id: cols[0].id, index: 0, name: 'Direction V3', format: 'text', prompt: '列明合同方向与关键事实' },
+      { id: cols[4].id, index: 1, name: 'Parties 重命名', format: 'bulleted_list', prompt: '列明合同当事人' },
+      { id: cols[1].id, index: 2, name: 'Effective Date', format: 'date', prompt: '列明生效日期' },
+      { id: cols[2].id, index: 3, name: 'Payment Amount', format: 'monetary_amount', prompt: '列明付款金额与币种' },
+      { id: cols[3].id, index: 4, name: 'Risk', format: 'tag', prompt: '选择风险标签', tags: ['high', 'low'] },
+    ] });
+    const concurrentExport = rig.request('/matrix/reviews/export', { reviewId });
+    const [updResult, expResult] = await Promise.all([concurrentUpdate, concurrentExport]);
+    assert.equal(updResult.ok, true, '并发更新成功（rev 3）');
+    assert.equal(expResult.status, 200, '并发导出成功');
+    const expBody = expResult.body;
+    assert.ok([2, 3].includes(expBody.revision), '并发导出基于 r2 或 r3 完整快照');
+    const concurrentBook = JSON.parse(runPy(inspectScript, [attachmentOf(expBody.documentId).attachment_path]));
+    const concurrentHeader = concurrentBook.sheets[0].rows[0].map(cell => cell.v);
+    if (expBody.revision === 2) assert.deepEqual(concurrentHeader, ['Document', 'Parties 重命名', 'Direction', 'Effective Date', 'Payment Amount', 'Risk'], '并发导出 rev 2 快照内容一致');
+    else assert.deepEqual(concurrentHeader, ['Document', 'Direction V3', 'Parties 重命名', 'Effective Date', 'Payment Amount', 'Risk'], '并发导出 rev 3 快照内容一致');
+    const detailAfter = await rig.api('/matrix/reviews/item?id=' + encodeURIComponent(reviewId));
+    assert.equal(detailAfter.review.revision, 3, '并发更新后矩阵 revision=3');
+    assert.equal(detailAfter.review.title, '合成矩阵/审查:甲?  2026（改名）', '并发更新标题生效（导出未改写矩阵）');
+
+    // ===== 12. cite_table_cells 工具（真实注册）+ 假 quote_back_verify MCP 桥 =====
+    // 同一 threadId 下多次调用（记录器按 threadId+reviewId 持久，同 ref 更正/撤销才可验）。
+    const citeThreadId = 'p06w51-cite-thread';
+    rig.store.createThread({ id: citeThreadId, title: citeThreadId, status: 'idle', mode: 'agent' });
+    rig.store.createTurn({ id: 'turn_' + citeThreadId, thread_id: citeThreadId, status: 'running' });
+    let citeCallSeq = 0;
+    const runCite = args => citeDecl.run(args, { threadId: citeThreadId, turnId: 'turn_' + citeThreadId, callId: 'p06w51-call-' + (++citeCallSeq), mode: 'agent' });
+    const citeCorrect = await runCite({
+      reviewId,
+      citations: [{ ref: 1, row_id: row0.id, column_id: cols[0].id, quote: '付款期限为验收后三十日内' }],
+    });
+    assert.equal(citeCorrect.ok, true, 'cite_table_cells 工具返回 ok');
+    assert.ok(quoteBackCalls.length >= 1, '经 MCP 桥调用假 quote_back_verify');
+    const lastQuoteCall = quoteBackCalls[quoteBackCalls.length - 1];
+    assert.equal(lastQuoteCall.toolId, 'juscite-dsh/quote_back_verify', '回核走现 flow 工具 toolId=juscite-dsh/quote_back_verify');
+    assert.equal(lastQuoteCall.threadId, citeThreadId, 'MCP 调用带当前线程上下文');
+    const c1 = citeCorrect.committed.find(citation => citation.ref === 1);
+    assert.ok(c1, '正确引用已记录');
+    assert.equal(c1.verified, true, '正确引文 verified');
+    assert.equal(c1.matched_excerpt, '付款期限为验收后三十日内', 'matched_excerpt 与格内逐字一致');
+    const currentDirectionName = detailAfter.columns.find(column => column.id === cols[0].id).name;
+    assert.equal(c1.col_name, currentDirectionName, '正确格名返回（高亮定位用）');
+    assert.equal(c1.doc_name, row0.label, '正确文档名返回');
+    assert.equal(c1.row_id, row0.id, '引用落稳定 row_id');
+    assert.equal(c1.column_id, cols[0].id, '引用落稳定 column_id');
+    assert.deepEqual(citeCorrect.quotes_not_found, [], '正确引文无 not_found');
+    const cellInfo1 = citeCorrect.cells.find(cell => cell.row_id === row0.id && cell.column_id === cols[0].id);
+    assert.ok(cellInfo1 && cellInfo1.summary.includes('付款期限为验收后三十日内') && cellInfo1.flag === 'green' && cellInfo1.reasoning, '读格返回 Summary/Flag/Reasoning');
+
+    const citeWrong = await runCite({
+      reviewId,
+      citations: [{ ref: 2, row_id: row0.id, column_id: cols[0].id, quote: '付款期限为验收后六十日内' }],
+    });
+    assert.equal(citeWrong.ok, true, '错引文调用仍返回结构化结果');
+    assert.equal(citeWrong.quotes_not_found.length, 1, '错引文进 quotes_not_found');
+    assert.equal(citeWrong.quotes_not_found[0].ref, 2, 'not_found ref 2');
+    assert.equal(citeWrong.quotes_not_found[0].code, 'not_found', 'not_found 具名');
+    const c2 = citeWrong.committed.find(citation => citation.ref === 2);
+    assert.equal(c2.verified, false, '错引文 verified=false（不高亮）');
+    assert.equal(c2.verification, 'not_found', '错引文 verification=not_found');
+    assert.equal(c2.matched_excerpt, null, '错引文 matched_excerpt=null');
+    assert.equal(c2.model_quote, '付款期限为验收后六十日内', 'model_quote 保留模型原错引文');
+    assert.equal(c2.quote, '付款期限为验收后六十日内', 'quote 不被自动替换成真引文');
+    assert.ok(c2.source_excerpt.includes('付款期限为验收后三十日内'), 'source_excerpt 与 model_quote 并存');
+    assert.ok(citeWrong.content.includes('not_found') && citeWrong.content.includes('NOT replaced'), '模型可读提示说明不自动替换');
+
+    const citeStates = await runCite({
+      reviewId,
+      citations: [
+        { ref: 3, row_id: row2.id, column_id: cols[1].id, quote: '任意' },
+        { ref: 4, row_id: row1.id, column_id: cols[4].id, quote: '任意' },
+        { ref: 5, row_id: row2.id, column_id: cols[3].id, quote: '任意' },
+        { ref: 6, col_index: 9, row_index: 0, quote: '越界' },
+      ],
+    });
+    const r3 = citeStates.rejected.find(entry => entry.ref === 3);
+    assert.ok(r3 && r3.code === 'not_yet_generated', 'queued 空格具名 not_yet_generated');
+    assert.ok(r3.error.includes('not yet generated'), '空格答 not yet generated');
+    const notGenInfo = citeStates.cells.find(cell => cell.ref === 3);
+    assert.equal(notGenInfo.not_yet_generated, true, '空格 cells 标 not_yet_generated');
+    assert.equal(notGenInfo.content, 'not yet generated', '空格答 not yet generated 而非「没有」');
+    assert.equal(notGenInfo.summary, undefined, '空格不伪造 summary');
+    const r4 = citeStates.rejected.find(entry => entry.ref === 4);
+    assert.ok(r4 && r4.code === 'cell_empty', '已生成空值具名 cell_empty（与未生成分开）');
+    assert.ok(r4.error.includes('empty') && !r4.error.includes('not yet generated'), '空值答 empty 非 not yet generated');
+    const emptyInfo = citeStates.cells.find(cell => cell.ref === 4);
+    assert.equal(emptyInfo.empty_value, true, '已生成空值 cells 标 empty_value');
+    assert.equal(emptyInfo.content, 'empty', '已生成空值答 empty');
+    assert.ok(citeStates.rejected.some(entry => entry.ref === 5 && entry.code === 'cell_error'), 'error 格具名 cell_error');
+    assert.ok(citeStates.rejected.some(entry => entry.ref === 6 && entry.code === 'out_of_range'), '越界格具名 out_of_range');
+
+    const citeFix = await runCite({
+      reviewId,
+      citations: [{ ref: 2, row_id: row0.id, column_id: cols[0].id, quote: '付款期限为验收后三十日内' }],
+    });
+    assert.equal(citeFix.citations.find(citation => citation.ref === 2).verified, true, '同 ref 更正后最终版本已核');
+    assert.ok(citeFix.history.some(entry => entry.action === 'replace' && entry.ref === 2), '同 ref 更正保历史（旧版本可查）');
+    const citeDrop = await runCite({ reviewId, citations: [], drop_refs: [2] });
+    assert.deepEqual(citeDrop.removed_refs, [2], '同 ref 撤销');
+    assert.ok(!citeDrop.citations.some(citation => citation.ref === 2), '撤销后最终引用不含 ref 2');
+    assert.deepEqual(citeDrop.recorded_refs, [1], '撤销后仅余 ref 1（正文与引用卡一致）');
+
+    // 回核桥失败不得假通过
+    quoteBackError = 'synthetic bridge down';
+    let bridgeThrown = null;
+    let bridgeReturned = null;
+    try {
+      bridgeReturned = await runCite({ reviewId, citations: [{ ref: 7, row_id: row0.id, column_id: cols[0].id, quote: '付款期限为验收后三十日内' }] });
+    } catch (error) { bridgeThrown = error; }
+    quoteBackError = null;
+    assert.ok(bridgeThrown || bridgeReturned?.isError === true || bridgeReturned?.ok === false || /quote_back_verify|bridge|500|失败/i.test(JSON.stringify(bridgeReturned)), '回核桥失败时工具报错不假 verified');
+    const afterBridgeFail = await runCite({ reviewId, citations: [], drop_refs: [] });
+    assert.ok(!afterBridgeFail.recorded_refs.includes(7), '回核桥失败后 ref 7 未被记录');
+
+    // 重启：矩阵页重开后格状态一致（reopen 后 DTO/状态/内容与验证一致）
+    const beforeReopen = await rig.api('/matrix/reviews/item?id=' + encodeURIComponent(reviewId));
+    await rig.reopen();
+    const afterReopen = await rig.api('/matrix/reviews/item?id=' + encodeURIComponent(reviewId));
+    const cellSnapshot = detail => detail.cells.map(cell => [cell.id, cell.status, cell.content, cell.generation, cell.sourceRevision, cell.stale, cell.verification ? cell.verification.status : null]);
+    assert.deepEqual(cellSnapshot(afterReopen), cellSnapshot(beforeReopen), '重启后矩阵格状态/内容/verification 一致');
+    assert.deepEqual(afterReopen.needsReviewCells, beforeReopen.needsReviewCells, '重启后 needsReviewCells 一致');
+
+    // ===== 13. 客户端构建产物：MatrixCell 四色/pill/引文/折叠、列编辑器预设/起草/导出 =====
+    const builtPath = join(repo, 'plugins', 'dsh-engine', 'docs', 'client', 'index.js');
+    const built = readFileSync(builtPath, 'utf8');
+    assert.equal(built.split('window.__ModuleLoader__.load(').length, 2, '构建产物恰一个 ModuleLoader factory');
+    for (const marker of ['data-matrix-export', 'data-matrix-column-draft', 'data-matrix-preset-hit', 'data-matrix-preset-select', 'data-cell-verification', 'data-cell-state', 'data-cell-pill', 'data-cell-overlay', 'data-cell-reasoning', 'data-citation-marker']) {
+      assert.ok(built.includes(marker), '构建产物含 P06-W51 标记：' + marker);
+    }
+    assert.ok(built.includes('require("react")') || built.includes("require('react')"), 'React 保持宿主 external');
+    assert.ok(!built.includes('react.production.min'), '构建产物未内联第二份 React');
+    assert.ok(built.includes('matrix/reviews/export') && built.includes('matrix/columns/draft-prompt'), '构建产物接线 draft-prompt/export 路由');
+    const styleTexts = [];
+    let styleRemoved = 0;
+    const fakeDocument = { createElement: () => ({ dataset: {}, set textContent(value) { styleTexts.push(value); }, get textContent() { return styleTexts[styleTexts.length - 1]; }, remove: () => { styleRemoved += 1; } }), head: { append: () => {} }, addEventListener: () => {}, removeEventListener: () => {} };
+    const loadedModules = [];
+    runInNewContext(built, { window: { __ModuleLoader__: { load({ id, factory }) { loadedModules.push({ id, factory }); } } }, console, document: fakeDocument, setTimeout, clearTimeout, queueMicrotask });
+    assert.equal(loadedModules.length, 1, '构建产物登记一个模块');
+    assert.equal(loadedModules[0].id, '@juscite/dsh-docs/client', '模块 ID 保持 @juscite/dsh-docs/client');
+    const shellRequire = createRequire(join(repo, 'shell-source', 'package.json'));
+    const plugin = loadedModules[0].factory(shellRequire);
+    const slots = new Map();
+    const cleanups = [];
+    plugin.apply({ effect: fn => { const cleanup = fn(); cleanups.push(cleanup); return cleanup; }, slots: { register: (descriptor, render) => slots.set(descriptor.key, { descriptor, render }) } });
+    assert.ok(styleTexts.some(text => String(text).includes('.mc-cell')), 'MatrixCell 样式经 ctx.effect 注入');
+    assert.equal(typeof cleanups[0], 'function', 'ctx.effect 返回卸载函数');
+    cleanups[0]();
+    assert.equal(styleRemoved, 1, 'CSS 卸载函数移除注入样式');
+    const React = shellRequire('react');
+    const ReactDOMServer = shellRequire('react-dom/server');
+    const renderNode = element => ReactDOMServer.renderToStaticMarkup(element);
+    assert.equal(typeof plugin.renderCellByDto, 'function', '导出 renderCellByDto');
+    assert.equal(typeof plugin.renderExportButton, 'function', '导出 renderExportButton');
+    assert.equal(typeof plugin.matrixApplyPresetOnRename, 'function', '导出 matrixApplyPresetOnRename');
+    const exportBtnHtml = renderNode(plugin.renderExportButton({ onExport: () => {} }));
+    assert.ok(exportBtnHtml.includes('data-matrix-export="1"') && exportBtnHtml.includes('导出 XLSX'), '导出按钮渲染');
+    // 四色（附文字，不唯颜色）+ pill + 引文 + verification 徽标边界 + 状态区分（SSR）
+    const makeUiCell = (summary, flag, extra = {}) => ({ id: 'ui-' + flag, status: 'done', generation: 1, sourceRevision: 1, content: JSON.stringify({ summary, flag, reasoning: '依据说明' }), ...extra });
+    for (const [flag, label] of [['green', '已确认'], ['grey', '待核'], ['yellow', '需复核'], ['red', '风险']]) {
+      const html = renderNode(plugin.renderCellByDto(makeUiCell('四色值-' + flag, flag), { column: { name: 'Direction', format: 'text' } }));
+      assert.ok(html.includes(`data-flag="${flag}"`) && html.includes(`data-flag-label="${flag}"`) && html.includes(label), '四色 flag + 文字：' + flag);
+      assert.ok(html.includes('四色值-' + flag), 'summary 值渲染：' + flag);
+    }
+    const pillHtml = renderNode(plugin.renderCellByDto(makeUiCell('[[high]] 标签值', 'yellow'), { column: { name: 'Risk', format: 'tag', tags: ['high', 'low'] } }));
+    assert.ok(pillHtml.includes('data-cell-pill="high"') && !pillHtml.includes('[[high]]'), '打标 [[high]] 渲染为 pill 且不显示原始双括号');
+    const citeHtml = renderNode(plugin.renderCellByDto(makeUiCell('付款期限 [[document:doc-a||page:2||quote:付款期限]] 完成', 'green'), { column: { name: 'Direction', format: 'text' } }));
+    assert.ok(citeHtml.includes('data-citation-marker="1"') && citeHtml.includes('data-citation-page="2"'), '引文渲染为可点 marker（页/引文数据）');
+    const legacyUiHtml = renderNode(plugin.renderCellByDto({ id: 'old', status: 'done', content: '互惠 NDA', sourceRevision: 1 }, {}));
+    assert.ok(legacyUiHtml.includes('互惠 NDA'), '老格纯文本可渲染');
+    assert.ok(!legacyUiHtml.includes('data-cell-verification'), '无 verification 字段的老格不显示 verification 徽标');
+    const verifiedHtml = renderNode(plugin.renderCellByDto({ ...makeUiCell('低分格', 'green'), verification: { status: 'needs_review', reasons: ['low_confidence'] } }, {}));
+    assert.ok(verifiedHtml.includes('data-cell-verification="needs_review"') && verifiedHtml.includes('需复核') && verifiedHtml.includes('low_confidence'), '带 verification 的新格显示徽标与原因');
+    const generatingHtml = renderNode(plugin.renderCellByDto({ id: 'g', status: 'generating', content: '' }, {}));
+    assert.ok(generatingHtml.includes('data-matrix-cell-render="generating"') && generatingHtml.includes('mc-skeleton'), 'generating 骨架态');
+    const errorHtml = renderNode(plugin.renderCellByDto({ id: 'e', status: 'error', content: '模型超时原因', error: '模型超时原因' }, {}));
+    assert.ok(errorHtml.includes('data-matrix-cell-render="error"') && errorHtml.includes('模型超时原因'), 'error 态显示可见原因');
+    const pendingHtml = renderNode(plugin.renderCellByDto({ id: 'p', status: 'queued', content: '' }, {}));
+    assert.ok(pendingHtml.includes('data-matrix-cell-render="pending"') && pendingHtml.includes('data-cell-not-generated="1"'), 'pending 空态（未生成）');
+    const staleHtml = renderNode(plugin.renderCellByDto(makeUiCell('过期值', 'yellow', { stale: true }), {}));
+    assert.ok(staleHtml.includes('data-cell-stale="1"') && staleHtml.includes('待复核(stale)'), 'stale 格显示待复核');
+    // 列编辑器：13 预设下拉 + 中文别名命中可见 + 起草按钮 + 人工内容不被覆盖
+    const uiPresets = listColumnPresets();
+    const editorPresetHtml = renderNode(plugin.renderColumnEditor({
+      columns: [{ id: 'c1', index: 0, name: '控制权变更同意条件', format: 'text', prompt: '' }],
+      presets: uiPresets,
+    }));
+    assert.ok(editorPresetHtml.includes('data-matrix-preset-select="0"') && editorPresetHtml.includes('Governing Law / 适用法律'), '列编辑器渲染 13 预设下拉（含中文别名）');
+    assert.ok(editorPresetHtml.includes('data-matrix-preset-hit="0"') && editorPresetHtml.includes('data-preset-name="Change of Control"') && editorPresetHtml.includes('data-preset-match="zh_alias"'), '中文别名命中预设可见');
+    assert.ok(editorPresetHtml.includes('data-matrix-column-draft="0"'), '列编辑器渲染起草列提示按钮');
+    const renameDate = plugin.matrixApplyPresetOnRename({ name: '旧', format: 'text', prompt: '' }, '生效日期', uiPresets);
+    assert.equal(renameDate.patch.format, 'date', '命中预设预填 format（生效日期→date）');
+    const renameEmpty = plugin.matrixApplyPresetOnRename({ name: '旧', format: 'text', prompt: '' }, '控制权变更同意条件', uiPresets);
+    assert.equal(renameEmpty.patch.prompt, uiPresets.find(preset => preset.name === 'Change of Control').prompt, '未手写 prompt 时命中预设预填 prompt');
+    assert.equal(renameEmpty.patch.format, 'text', '命中预设预填 format');
+    const manualPrompt = '律师手写的抽取问题';
+    const renameManual = plugin.matrixApplyPresetOnRename({ name: '旧', format: 'text', prompt: manualPrompt, tags: [] }, '控制权变更同意条件', uiPresets);
+    assert.equal(renameManual.patch.name, '控制权变更同意条件', '改列名生效');
+    assert.equal(renameManual.patch.prompt, undefined, '已手写 prompt 不被标题自动识别重置');
+    assert.equal(renameManual.patch.format, undefined, '已手写格式不被标题自动识别重置');
+    assert.equal(plugin.matrixApplyPresetOnRename({ name: '旧', format: 'tag', prompt: 'p', tags: ['甲'] }, '控制权变更同意条件', uiPresets).patch.tags, undefined, '人工 tag 不被重置');
+
+    // jsdom 交互：点击展开悬浮层 / 首行折叠 / reasoning 展开 / 引文点击定位
+    const { JSDOM } = createRequire(join(repo, 'package.json'))('jsdom');
+    const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>');
+    const prevGlobals = { window: globalThis.window, document: globalThis.document, HTMLElement: globalThis.HTMLElement, Node: globalThis.Node, MouseEvent: globalThis.MouseEvent };
+    globalThis.window = dom.window; globalThis.document = dom.window.document;
+    globalThis.HTMLElement = dom.window.HTMLElement; globalThis.Node = dom.window.Node; globalThis.MouseEvent = dom.window.MouseEvent;
+    try {
+      const ReactDOMClient = shellRequire('react-dom/client');
+      const container = dom.window.document.getElementById('root');
+      const root = ReactDOMClient.createRoot(container);
+      const citationClicks = [];
+      root.render(plugin.renderCellByDto({
+        id: 'cell-ui', status: 'done', generation: 2, sourceRevision: 1, stale: true,
+        content: JSON.stringify({ summary: '* 第一项值 [[document:doc-a||page:2||quote:第一项值]]\n* 第二项值', flag: 'green', reasoning: '依据说明 [[page:2||quote:依据]]' }),
+      }, { column: { name: 'Direction', format: 'text' }, onCitationClick: (page, quote) => citationClicks.push([page, quote]) }));
+      await new Promise(done => setTimeout(done, 60));
+      const collapsedHtml = container.innerHTML;
+      assert.ok(collapsedHtml.includes('第一项值'), 'jsdom 挂载：首行折叠可见第一项');
+      assert.ok(!collapsedHtml.includes('第二项值'), '折叠态不显示第二行');
+      assert.ok(collapsedHtml.includes('data-flag="green"'), 'jsdom：四色 flag 绿');
+      assert.equal(container.querySelector('[data-cell-overlay]'), null, '折叠态无悬浮层');
+      assert.equal(container.querySelector('[data-cell-reasoning]'), null, '折叠态不展示 reasoning');
+      container.querySelector('[data-cell-toggle]').dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+      await new Promise(done => setTimeout(done, 60));
+      assert.ok(container.querySelector('[data-cell-overlay]'), '点击展开悬浮层');
+      assert.ok(container.innerHTML.includes('第二项值'), '展开后显示完整内容（第二项）');
+      assert.ok(container.querySelector('[data-cell-reasoning]'), '展开后 reasoning 可展开');
+      assert.ok(container.querySelector('[data-cell-reasoning]').textContent.includes('依据说明'), 'reasoning 解释在可展开 details');
+      const markers = container.querySelectorAll('[data-citation-marker]');
+      assert.ok(markers.length >= 1, '引文 marker 可点');
+      markers[0].dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+      await new Promise(done => setTimeout(done, 60));
+      assert.equal(citationClicks.length, 1, '点击引文触发 onCitationClick');
+      assert.equal(citationClicks[0][0], 2, '引文点击定位页码');
+      assert.equal(citationClicks[0][1], '第一项值', '引文点击 quote 正确');
+      root.unmount();
+    } finally {
+      for (const [key, value] of Object.entries(prevGlobals)) {
+        if (value === undefined) delete globalThis[key];
+        else globalThis[key] = value;
+      }
+    }
+
+    console.log('PASS P06-W51 矩阵列内容层：13预设/中文别名+9格式后缀、parseCellContent兼容与500回退/历史不截断、格式边界核对、列提示起草（codefence/空502/取消/不写列）、导出投影规则+真实xlsx --header-style（加粗灰底wrap列宽40/literal/引用剥除/tag文本/附页来源快照/版本隔离）、NDJSON坏行跳过与持久化失败保首格、COL/ROW引用稳定身份+逐字回核两态(model_quote/matched_excerpt不自动替换)+旧尾块兼容、cite_table_cells工具（not yet generated/空/error/更正撤销）+假quote_back_verify、MatrixCell四色/pill/引文/折叠/展开/reasoning交互+列编辑器预设/起草/导出按钮+重启一致');
+  } finally {
+    if (rig) await rig.close();
+    try { if (work) rmSync(work, { recursive: true, force: true }); } catch { /* 临时目录清理幂等 */ }
+    for (const [key, value] of savedEnv) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});

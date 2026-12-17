@@ -1,7 +1,7 @@
 # assets-src 正本哈希基线（issue #6 批1-01 资产正本化；sha256sum 格式，仓库根 `sha256sum -c` 可验）
 # 正本=packaging/assets-src（git 管辖）；排除 __pycache__/.pyc；单文件上限 50MB（>52428800B 拒收）
 # 公共脱敏运行依赖=vendor/anonymizer-runtime（离线stage缓存；来源与版本见packaging/anonymizer-runtime-lock.json，保留各原许可）；NER/OCR私有模型不入册不随包
-# 12308 files, 1016021773 bytes
+# 12311 files, 1016030638 bytes
 51510a6e63c59a35d8a47fbaebdfb01bcc39c4ec7c8fc914f8839e9f2428c838  packaging/assets-src/anonymizer-runtime/dsh-bundle/SOURCE.md
 7992a39d6cde5e050eb78461a8bf9ad986175a94826e835c110b3967290bd249  packaging/assets-src/anonymizer-runtime/dsh-bundle/client/client.js
 6128720f70e860f58550266318ba9ce5f46b282de6fe9adaa78b78cd0592857c  packaging/assets-src/anonymizer-runtime/dsh-bundle/cordis.patch.yml
@@ -10369,6 +10369,9 @@ b589c24d15a118ee518b26a72468694eef89f83634a8b7e47cc61416d908527d  packaging/asse
 770abb98b51e2f45c19581c92782da309b269fa129720a8d0b8d353d17118329  packaging/assets-src/skills/document-quality-review/LICENSE.txt
 61b9f4befeaea1837b17bb1fa2e78acf092627d54561714efbf2dae929602ffe  packaging/assets-src/skills/document-quality-review/SKILL.md
 74a54c538d701d0a927fd90c3166d847f4a5a49e952011a28d0393fe4ea59ec0  packaging/assets-src/skills/document-quality-review/SOURCE.md
+770abb98b51e2f45c19581c92782da309b269fa129720a8d0b8d353d17118329  packaging/assets-src/skills/document-table-comparison/LICENSE.txt
+6202c4c75ca932d9281585378692aa0ef8ada723e74bc3535e3cd3bacbc57e37  packaging/assets-src/skills/document-table-comparison/SKILL.md
+4d7b2c9b7f6f830a8639e4d3f66eb31285fa63c8b39db7905adee26e7907f611  packaging/assets-src/skills/document-table-comparison/SOURCE.md
 c5bcb851c3d6885f016e4d9f118fce6ece3c2ecd11d3f095f4b8e64ac020e2a0  packaging/assets-src/skills/document_drafting/SKILL.md
 ba4d6cf2ab755fdd118233259673d9153ba7301a30e963f226e291110ce9f72c  packaging/assets-src/skills/document_drafting/skill.json
 53a8b211d6c0c24956649812ca832fc517198f221336e4bbda6ddacae0210214  packaging/assets-src/skills/docx_clause_fix/LICENSE.txt
@@ -10813,7 +10816,7 @@ faf6774e82650c30bbada86641cdc32bf6f7f2109cb8881c7974c269ab1e75e6  packaging/asse
 456b7552307dd04f238d8af1a7a4b90134f717e2a11f20ffb622449557d391d2  packaging/assets-src/skills/legal_document_formatting/scripts/pptx_worker.py
 64b919e4e07705058a2d055e8be9500e5b83bd26240f8b56480f7724917fd708  packaging/assets-src/skills/legal_document_formatting/scripts/reference_profile_worker.py
 45bdf3f063876b378d6b71a69aea0c37d50b63bde1129d342e8cd3a7e61965d5  packaging/assets-src/skills/legal_document_formatting/scripts/skill_runner.py
-347d053b7edb985b8bd9e263a396431c7255067a9da5ed8eaab46c82bf7336d8  packaging/assets-src/skills/legal_document_formatting/scripts/xlsx_worker.py
+1cda737bcb3168314973ab78873f41942d7dbb05432ddb9e66009d117dbaa273  packaging/assets-src/skills/legal_document_formatting/scripts/xlsx_worker.py
 ac89a9fae87ad913d8b215471410381d1218cbd3680bdb1873972d5d9b7e4030  packaging/assets-src/skills/legal_document_formatting/skill.json
 fb12d04ab0bf3bd719a6ea6d385574f2f570843fd0082e5cf4f7069950281976  packaging/assets-src/skills/legal_document_formatting/templates/element-based/LICENSE.txt
 71fb9c671c07c62907586dcd96fcd038aaf9a806da50538f2cda4417c4b17068  packaging/assets-src/skills/legal_document_formatting/templates/element-based/SOURCE.md

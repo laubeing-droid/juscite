@@ -8,9 +8,12 @@ var __hasOwnProp = Object.prototype.hasOwnProperty;
 var __esm = (fn, res) => function __init() {
   return fn && (res = (0, fn[__getOwnPropNames(fn)[0]])(fn = 0)), res;
 };
-var __export = (target, all) => {
-  for (var name in all)
-    __defProp(target, name, { get: all[name], enumerable: true });
+var __commonJS = (cb, mod) => function __require() {
+  return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
+};
+var __export = (target, all2) => {
+  for (var name2 in all2)
+    __defProp(target, name2, { get: all2[name2], enumerable: true });
 };
 var __copyProps = (to, from, except, desc) => {
   if (from && typeof from === "object" || typeof from === "function") {
@@ -136,20 +139,20 @@ function addToSet(set, array) {
   if (!arrayIsArray(array)) return set;
   let l = array.length;
   while (l--) {
-    let element = array[l];
-    if (typeof element === "string") {
-      const lcElement = transformCaseFunc(element);
-      if (lcElement !== element) {
+    let element3 = array[l];
+    if (typeof element3 === "string") {
+      const lcElement = transformCaseFunc(element3);
+      if (lcElement !== element3) {
         if (!isFrozen(array)) array[l] = lcElement;
-        element = lcElement;
+        element3 = lcElement;
       }
     }
-    set[element] = true;
+    set[element3] = true;
   }
   return set;
 }
 function cleanArray(array) {
-  for (let index = 0; index < array.length; index++) if (!objectHasOwnProperty(array, index)) array[index] = null;
+  for (let index3 = 0; index3 < array.length; index3++) if (!objectHasOwnProperty(array, index3)) array[index3] = null;
   return array;
 }
 function clone(object) {
@@ -168,9 +171,9 @@ function clone(object) {
 }
 function cloneSet(set) {
   const newSet = create(null);
-  const keys = objectKeys(set);
-  let l = keys.length;
-  while (l--) newSet[keys[l]] = set[keys[l]];
+  const keys2 = objectKeys(set);
+  let l = keys2.length;
+  while (l--) newSet[keys2[l]] = set[keys2[l]];
   return newSet;
 }
 function stringifyValue(value) {
@@ -235,15 +238,15 @@ function isRegex(value) {
 }
 function createDOMPurify() {
   let window2 = arguments.length > 0 && arguments[0] !== void 0 ? arguments[0] : getGlobal();
-  const DOMPurify = (root) => createDOMPurify(root);
+  const DOMPurify = (root4) => createDOMPurify(root4);
   DOMPurify.version = "3.5.1";
   DOMPurify.removed = [];
   if (!window2 || !window2.document || window2.document.nodeType !== NODE_TYPE.document || !window2.Element) {
     DOMPurify.isSupported = false;
     return DOMPurify;
   }
-  let document2 = window2.document;
-  const originalDocument = document2;
+  let document4 = window2.document;
+  const originalDocument = document4;
   const currentScript = originalDocument.currentScript;
   const HTMLTemplateElement = window2.HTMLTemplateElement, Node = window2.Node, Element = window2.Element, NodeFilter = window2.NodeFilter, DOMParser = window2.DOMParser, MutationObserver = window2.MutationObserver, trustedTypes = window2.trustedTypes;
   const ElementPrototype = Element.prototype;
@@ -258,22 +261,22 @@ function createDOMPurify() {
   const getNodeType = Node && Node.prototype ? lookupGetter(Node.prototype, "nodeType") : null;
   const getNodeName = Node && Node.prototype ? lookupGetter(Node.prototype, "nodeName") : null;
   const getOwnerDocument = Node && Node.prototype ? lookupGetter(Node.prototype, "ownerDocument") : null;
-  const _readNodeType = function _readNodeType2(node) {
-    return getNodeType ? getNodeType(node) : node.nodeType;
+  const _readNodeType = function _readNodeType2(node2) {
+    return getNodeType ? getNodeType(node2) : node2.nodeType;
   };
-  const _readNodeName = function _readNodeName2(node) {
-    return getNodeName ? getNodeName(node) : node.nodeName;
+  const _readNodeName = function _readNodeName2(node2) {
+    return getNodeName ? getNodeName(node2) : node2.nodeName;
   };
   const getNamespaceURI = lookupAccessor(ElementPrototype, "namespaceURI");
-  const _readNamespaceURI = function _readNamespaceURI2(element) {
-    return getNamespaceURI ? getNamespaceURI(element) : element.namespaceURI;
+  const _readNamespaceURI = function _readNamespaceURI2(element3) {
+    return getNamespaceURI ? getNamespaceURI(element3) : element3.namespaceURI;
   };
-  const _readAttributes = function _readAttributes2(node) {
-    return _readNodeType(node) === NODE_TYPE.element ? getAttributes(node) : null;
+  const _readAttributes = function _readAttributes2(node2) {
+    return _readNodeType(node2) === NODE_TYPE.element ? getAttributes(node2) : null;
   };
   if (typeof HTMLTemplateElement === "function") {
-    const template = document2.createElement("template");
-    if (template.content && template.content.ownerDocument) document2 = template.content.ownerDocument;
+    const template = document4.createElement("template");
+    if (template.content && template.content.ownerDocument) document4 = template.content.ownerDocument;
   }
   let trustedTypesPolicy;
   let emptyHTML = "";
@@ -283,17 +286,17 @@ function createDOMPurify() {
   const _assertNotInTrustedTypesPolicy = function _assertNotInTrustedTypesPolicy2() {
     if (IN_TRUSTED_TYPES_POLICY > 0) throw typeErrorCreate('A configured TRUSTED_TYPES_POLICY callback (createHTML or createScriptURL) must not call DOMPurify.sanitize, as that causes infinite recursion. Do not pass a policy whose callbacks wrap DOMPurify as TRUSTED_TYPES_POLICY; see the "DOMPurify and Trusted Types" section of the README.');
   };
-  const _createTrustedHTML = function _createTrustedHTML2(html2) {
+  const _createTrustedHTML = function _createTrustedHTML2(html6) {
     _assertNotInTrustedTypesPolicy();
     IN_TRUSTED_TYPES_POLICY++;
     try {
-      return trustedTypesPolicy.createHTML(html2);
+      return trustedTypesPolicy.createHTML(html6);
     } finally {
       IN_TRUSTED_TYPES_POLICY--;
     }
   };
-  const _signOutput = function _signOutput2(html2) {
-    return trustedTypesPolicy && RETURN_TRUSTED_TYPE ? _createTrustedHTML(html2) : html2;
+  const _signOutput = function _signOutput2(html6) {
+    return trustedTypesPolicy && RETURN_TRUSTED_TYPE ? _createTrustedHTML(html6) : html6;
   };
   const _createTrustedScriptURL = function _createTrustedScriptURL2(scriptUrl) {
     _assertNotInTrustedTypesPolicy();
@@ -311,7 +314,7 @@ function createDOMPurify() {
     }
     return defaultTrustedTypesPolicy;
   };
-  const _document = document2, implementation = _document.implementation, createNodeIterator = _document.createNodeIterator, createDocumentFragment = _document.createDocumentFragment, getElementsByTagName = _document.getElementsByTagName;
+  const _document = document4, implementation = _document.implementation, createNodeIterator = _document.createNodeIterator, createDocumentFragment = _document.createDocumentFragment, getElementsByTagName = _document.getElementsByTagName;
   const importNode = originalDocument.importNode;
   let hooks = _createHooksMap();
   DOMPurify.isSupported = typeof entries === "function" && typeof getParentNode === "function" && implementation && implementation.createHTMLDocument !== void 0;
@@ -461,7 +464,7 @@ function createDOMPurify() {
   let transformCaseFunc = null;
   let CONFIG = null;
   let ACTIVE_CONFIG = null;
-  const formElement = document2.createElement("form");
+  const formElement = document4.createElement("form");
   const isRegexOrFunction = function isRegexOrFunction2(testValue) {
     return testValue instanceof RegExp || testValue instanceof Function;
   };
@@ -608,10 +611,10 @@ function createDOMPurify() {
     if (parentNamespace === MATHML_NAMESPACE && !MATHML_TEXT_INTEGRATION_POINTS[parentTagName]) return false;
     return !ALL_MATHML_TAGS[tagName] && (COMMON_SVG_AND_HTML_ELEMENTS[tagName] || !ALL_SVG_TAGS[tagName]);
   };
-  const _checkValidNamespace = function _checkValidNamespace2(element) {
-    const elementNamespace = _readNamespaceURI(element);
-    const tagName = stringToLowerCase(_readNodeName(element));
-    const parentNode = getParentNode(element);
+  const _checkValidNamespace = function _checkValidNamespace2(element3) {
+    const elementNamespace = _readNamespaceURI(element3);
+    const tagName = stringToLowerCase(_readNodeName(element3));
+    const parentNode = getParentNode(element3);
     let parentNamespace = NAMESPACE;
     let parentTagName = "template";
     if (parentNode && _readNodeType(parentNode) === NODE_TYPE.element) {
@@ -624,105 +627,105 @@ function createDOMPurify() {
     if (elementNamespace === HTML_NAMESPACE) return _checkHtmlNamespace(tagName, parentNamespace, parentTagName);
     return PARSER_MEDIA_TYPE === "application/xhtml+xml";
   };
-  const _forceRemove = function _forceRemove2(node) {
-    arrayPush(DOMPurify.removed, { element: node });
-    _unmarkVisited(node);
+  const _forceRemove = function _forceRemove2(node2) {
+    arrayPush(DOMPurify.removed, { element: node2 });
+    _unmarkVisited(node2);
     try {
-      getParentNode(node).removeChild(node);
+      getParentNode(node2).removeChild(node2);
     } catch (_) {
-      remove(node);
-      if (!getParentNode(node)) throw typeErrorCreate("a node selected for removal could not be detached from its tree and cannot be safely returned; refusing to sanitize in place");
+      remove(node2);
+      if (!getParentNode(node2)) throw typeErrorCreate("a node selected for removal could not be detached from its tree and cannot be safely returned; refusing to sanitize in place");
     }
   };
-  const _stripAttributeNode = function _stripAttributeNode2(element, attribute, name) {
+  const _stripAttributeNode = function _stripAttributeNode2(element3, attribute, name2) {
     try {
-      removeAttributeNode(element, attribute);
+      removeAttributeNode(element3, attribute);
     } catch (_) {
       try {
-        element.removeAttribute(name);
+        element3.removeAttribute(name2);
       } catch (_2) {
       }
     }
   };
-  const _neutralizeRoot = function _neutralizeRoot2(root) {
-    _neutralizeSubtree(root);
-    const childNodes = getChildNodes(root);
+  const _neutralizeRoot = function _neutralizeRoot2(root4) {
+    _neutralizeSubtree(root4);
+    const childNodes = getChildNodes(root4);
     if (childNodes) arrayForEach(arraySlice(childNodes), (child) => {
       try {
-        removeChild(root, child);
+        removeChild(root4, child);
       } catch (_) {
       }
     });
-    if (_readNodeType(root) === NODE_TYPE.element) _stripAttributes(root, false);
+    if (_readNodeType(root4) === NODE_TYPE.element) _stripAttributes(root4, false);
   };
-  const _removeAttribute = function _removeAttribute2(name, element, attr) {
+  const _removeAttribute = function _removeAttribute2(name2, element3, attr) {
     if (!attr) try {
-      attr = element.getAttributeNode(name);
+      attr = element3.getAttributeNode(name2);
     } catch (_) {
       attr = null;
     }
     arrayPush(DOMPurify.removed, {
       attribute: attr || null,
-      from: element
+      from: element3
     });
-    if (attr) _stripAttributeNode(element, attr, name);
+    if (attr) _stripAttributeNode(element3, attr, name2);
     else try {
-      element.removeAttribute(name);
+      element3.removeAttribute(name2);
     } catch (_) {
     }
-    if (name === "is") {
+    if (name2 === "is") {
       if (RETURN_DOM || RETURN_DOM_FRAGMENT) try {
-        _forceRemove(element);
+        _forceRemove(element3);
       } catch (_) {
       }
       else try {
-        element.setAttribute(name, "");
+        element3.setAttribute(name2, "");
       } catch (_) {
       }
     }
   };
-  const _stripAttributes = function _stripAttributes2(element, keepAllowed) {
-    const attributes = getAttributes(element);
+  const _stripAttributes = function _stripAttributes2(element3, keepAllowed) {
+    const attributes = getAttributes(element3);
     if (!attributes) return;
     for (let i = attributes.length - 1; i >= 0; --i) {
       const attribute = attributes[i];
-      const name = attribute && attribute.name;
-      if (typeof name === "string" && !(keepAllowed && ALLOWED_ATTR[transformCaseFunc(name)])) _stripAttributeNode(element, attribute, name);
+      const name2 = attribute && attribute.name;
+      if (typeof name2 === "string" && !(keepAllowed && ALLOWED_ATTR[transformCaseFunc(name2)])) _stripAttributeNode(element3, attribute, name2);
     }
   };
-  const _walkTree = function _walkTree2(root, visit) {
+  const _walkTree = function _walkTree2(root4, visit2) {
     let intoShadow = arguments.length > 2 && arguments[2] !== void 0 ? arguments[2] : false;
-    const stack = [root];
+    const stack = [root4];
     while (stack.length > 0) {
-      const node = stack.pop();
-      if (visit(node) === false) continue;
-      if (intoShadow && _readNodeType(node) === NODE_TYPE.element) {
-        const shadowRoot = getShadowRoot(node);
+      const node2 = stack.pop();
+      if (visit2(node2) === false) continue;
+      if (intoShadow && _readNodeType(node2) === NODE_TYPE.element) {
+        const shadowRoot = getShadowRoot(node2);
         if (_isDocumentFragment(shadowRoot)) stack.push(shadowRoot);
       }
-      const childNodes = getChildNodes(node);
+      const childNodes = getChildNodes(node2);
       if (childNodes) for (let i = childNodes.length - 1; i >= 0; --i) stack.push(childNodes[i]);
     }
   };
-  const _neutralizeSubtree = function _neutralizeSubtree2(root) {
-    _walkTree(root, (node) => {
-      if (_readNodeType(node) === NODE_TYPE.element) _stripAttributes(node, true);
+  const _neutralizeSubtree = function _neutralizeSubtree2(root4) {
+    _walkTree(root4, (node2) => {
+      if (_readNodeType(node2) === NODE_TYPE.element) _stripAttributes(node2, true);
     });
   };
-  const _collectLiveNodes = function _collectLiveNodes2(root) {
+  const _collectLiveNodes = function _collectLiveNodes2(root4) {
     const nodes = [];
-    _walkTree(root, (node) => {
-      nodes.push(node);
+    _walkTree(root4, (node2) => {
+      nodes.push(node2);
     }, true);
     return nodes;
   };
   const _observeMirrorTargets = function _observeMirrorTargets2(before) {
     let observer = null;
     if (!MutationObserver) return observer;
-    arrayForEach(before, (node) => {
-      if (_readNodeType(node) === NODE_TYPE.element && transformCaseFunc(_readNodeName(node)) === "selectedcontent") {
+    arrayForEach(before, (node2) => {
+      if (_readNodeType(node2) === NODE_TYPE.element && transformCaseFunc(_readNodeName(node2)) === "selectedcontent") {
         observer = observer || new MutationObserver(() => void 0);
-        observer.observe(node, { childList: true });
+        observer.observe(node2, { childList: true });
       }
     });
     return observer;
@@ -734,32 +737,32 @@ function createDOMPurify() {
     });
     observer.disconnect();
   };
-  const _neutralizeEscapedElements = function _neutralizeEscapedElements2(root, before) {
+  const _neutralizeEscapedElements = function _neutralizeEscapedElements2(root4, before) {
     const reachable = setCreate();
-    arrayForEach(_collectLiveNodes(root), (node) => {
-      if (_readNodeType(node) === NODE_TYPE.element) setAdd(reachable, node);
+    arrayForEach(_collectLiveNodes(root4), (node2) => {
+      if (_readNodeType(node2) === NODE_TYPE.element) setAdd(reachable, node2);
     });
-    arrayForEach(before, (node) => {
-      if (_readNodeType(node) === NODE_TYPE.element && !setHas(reachable, node)) _stripAttributes(node, true);
+    arrayForEach(before, (node2) => {
+      if (_readNodeType(node2) === NODE_TYPE.element && !setHas(reachable, node2)) _stripAttributes(node2, true);
     });
   };
-  const _neutralizeDiscarded = function _neutralizeDiscarded2(root, before) {
+  const _neutralizeDiscarded = function _neutralizeDiscarded2(root4, before) {
     let rootRemoved = false;
     arrayForEach(DOMPurify.removed, (entry) => {
       if (entry.element) {
-        rootRemoved = rootRemoved || entry.element === root;
+        rootRemoved = rootRemoved || entry.element === root4;
         _neutralizeSubtree(entry.element);
       }
     });
-    _neutralizeEscapedElements(root, before);
+    _neutralizeEscapedElements(root4, before);
     return rootRemoved;
   };
-  const _failClosed = function _failClosed2(root, before) {
-    _neutralizeRoot(root);
-    _neutralizeDiscarded(root, before);
+  const _failClosed = function _failClosed2(root4, before) {
+    _neutralizeRoot(root4);
+    _neutralizeDiscarded(root4, before);
   };
   const MAX_UNVISITED_ROUNDS = 8;
-  const _sanitizeUnvisitedNodes = function _sanitizeUnvisitedNodes2(root, before) {
+  const _sanitizeUnvisitedNodes = function _sanitizeUnvisitedNodes2(root4, before) {
     const visited = IN_PLACE_VISITED;
     let original = null;
     const getOriginal = () => {
@@ -772,64 +775,64 @@ function createDOMPurify() {
       return original;
     };
     for (let round = 0; ; round++) {
-      const live = _collectLiveNodes(root);
-      const containers = [root];
+      const live = _collectLiveNodes(root4);
+      const containers = [root4];
       let pending = false;
-      arrayForEach(live, (node) => {
-        if (_readNodeType(node) === NODE_TYPE.documentFragment) arrayPush(containers, node);
-        else if (!pending && !setHas(visited, node)) pending = setHas(getOriginal(), node);
+      arrayForEach(live, (node2) => {
+        if (_readNodeType(node2) === NODE_TYPE.documentFragment) arrayPush(containers, node2);
+        else if (!pending && !setHas(visited, node2)) pending = setHas(getOriginal(), node2);
       });
       if (!pending) return;
       if (round >= MAX_UNVISITED_ROUNDS) throw typeErrorCreate("the tree kept changing during in-place sanitization; refusing to return it");
-      arrayForEach(containers, (container, index) => {
-        _sanitizeUnvisitedIn(container, index > 0, root, getOriginal());
+      arrayForEach(containers, (container, index3) => {
+        _sanitizeUnvisitedIn(container, index3 > 0, root4, getOriginal());
       });
     }
   };
-  const _sanitizeUnvisitedIn = function _sanitizeUnvisitedIn2(container, inShadow, root, original) {
+  const _sanitizeUnvisitedIn = function _sanitizeUnvisitedIn2(container, inShadow, root4, original) {
     const iterator = _createNodeIterator(container);
-    let node;
-    while (node = iterator.nextNode()) {
-      if (!setHas(original, node) || setHas(IN_PLACE_VISITED, node)) continue;
-      if (inShadow) _executeHooks(hooks.uponSanitizeShadowNode, node, null);
-      _sanitizeNode(node, root);
+    let node2;
+    while (node2 = iterator.nextNode()) {
+      if (!setHas(original, node2) || setHas(IN_PLACE_VISITED, node2)) continue;
+      if (inShadow) _executeHooks(hooks.uponSanitizeShadowNode, node2, null);
+      _sanitizeNode(node2, root4);
     }
   };
-  const _markVisited = function _markVisited2(node) {
+  const _markVisited = function _markVisited2(node2) {
     if (!IN_PLACE_VISITED) return;
-    setAdd(IN_PLACE_VISITED, node);
-    const returns = mapGet(IN_PLACE_RETURNS, node);
+    setAdd(IN_PLACE_VISITED, node2);
+    const returns = mapGet(IN_PLACE_RETURNS, node2);
     if (returns === void 0) return;
     if (returns >= MAX_UNVISITED_ROUNDS) throw typeErrorCreate("the tree kept changing during in-place sanitization; refusing to return it");
-    mapSet(IN_PLACE_RETURNS, node, returns + 1);
+    mapSet(IN_PLACE_RETURNS, node2, returns + 1);
   };
-  const _unmarkVisited = function _unmarkVisited2(node) {
+  const _unmarkVisited = function _unmarkVisited2(node2) {
     if (!IN_PLACE_VISITED) return;
-    setDelete(IN_PLACE_VISITED, node);
-    if (mapGet(IN_PLACE_RETURNS, node) === void 0) mapSet(IN_PLACE_RETURNS, node, 0);
+    setDelete(IN_PLACE_VISITED, node2);
+    if (mapGet(IN_PLACE_RETURNS, node2) === void 0) mapSet(IN_PLACE_RETURNS, node2, 0);
   };
   const _isPatchLinkageAttribute = function _isPatchLinkageAttribute2(lcName, lcTag) {
     if (!SAFE_FOR_XML) return false;
     if (lcName === "patchsrc") return true;
     return lcName === "for" && lcTag !== "label" && lcTag !== "output";
   };
-  const _neutralizePatchLinkage = function _neutralizePatchLinkage2(root) {
+  const _neutralizePatchLinkage = function _neutralizePatchLinkage2(root4) {
     if (!SAFE_FOR_XML) return;
-    _walkTree(root, (node) => {
-      const nodeType = _readNodeType(node);
-      if (nodeType === NODE_TYPE.processingInstruction || nodeType === NODE_TYPE.comment && regExpTest(COMMENT_MARKUP_PROBE, node.data)) {
+    _walkTree(root4, (node2) => {
+      const nodeType = _readNodeType(node2);
+      if (nodeType === NODE_TYPE.processingInstruction || nodeType === NODE_TYPE.comment && regExpTest(COMMENT_MARKUP_PROBE, node2.data)) {
         try {
-          remove(node);
+          remove(node2);
         } catch (_) {
         }
         return false;
       }
       if (nodeType === NODE_TYPE.element) {
-        const element = node;
-        const lcTag = transformCaseFunc(_readNodeName(node));
+        const element3 = node2;
+        const lcTag = transformCaseFunc(_readNodeName(node2));
         try {
-          if (element.hasAttribute && element.hasAttribute("patchsrc")) element.removeAttribute("patchsrc");
-          if (element.hasAttribute && element.hasAttribute("for") && _isPatchLinkageAttribute("for", lcTag)) element.removeAttribute("for");
+          if (element3.hasAttribute && element3.hasAttribute("patchsrc")) element3.removeAttribute("patchsrc");
+          if (element3.hasAttribute && element3.hasAttribute("for") && _isPatchLinkageAttribute("for", lcTag)) element3.removeAttribute("for");
         } catch (_) {
         }
       }
@@ -858,14 +861,14 @@ function createDOMPurify() {
       }
     }
     const body = doc.body || doc.documentElement;
-    if (dirty && leadingWhitespace) body.insertBefore(document2.createTextNode(leadingWhitespace), body.childNodes[0] || null);
+    if (dirty && leadingWhitespace) body.insertBefore(document4.createTextNode(leadingWhitespace), body.childNodes[0] || null);
     if (NAMESPACE === HTML_NAMESPACE) return getElementsByTagName.call(doc, WHOLE_DOCUMENT ? "html" : "body")[0];
     return WHOLE_DOCUMENT ? doc.documentElement : body;
   };
-  const _createNodeIterator = function _createNodeIterator2(root) {
+  const _createNodeIterator = function _createNodeIterator2(root4) {
     let characterDataOnly = arguments.length > 1 && arguments[1] !== void 0 ? arguments[1] : false;
-    const doc = getOwnerDocument ? getOwnerDocument(root) : root.ownerDocument;
-    return createNodeIterator.call(doc || root, root, (characterDataOnly ? 0 : NodeFilter.SHOW_ELEMENT) | NodeFilter.SHOW_COMMENT | NodeFilter.SHOW_TEXT | NodeFilter.SHOW_PROCESSING_INSTRUCTION | NodeFilter.SHOW_CDATA_SECTION, null);
+    const doc = getOwnerDocument ? getOwnerDocument(root4) : root4.ownerDocument;
+    return createNodeIterator.call(doc || root4, root4, (characterDataOnly ? 0 : NodeFilter.SHOW_ELEMENT) | NodeFilter.SHOW_COMMENT | NodeFilter.SHOW_TEXT | NodeFilter.SHOW_PROCESSING_INSTRUCTION | NodeFilter.SHOW_CDATA_SECTION, null);
   };
   const _stripTemplateExpressions = function _stripTemplateExpressions2(value) {
     value = stringReplace(value, MUSTACHE_EXPR$1, " ");
@@ -873,10 +876,10 @@ function createDOMPurify() {
     value = stringReplace(value, TMPLIT_EXPR$1, " ");
     return value;
   };
-  const _scrubTemplateExpressions2 = function _scrubTemplateExpressions(node) {
+  const _scrubTemplateExpressions2 = function _scrubTemplateExpressions(node2) {
     var _node$querySelectorAl;
-    _scrubOwnCharacterData(node);
-    const templates = (_node$querySelectorAl = node.querySelectorAll) === null || _node$querySelectorAl === void 0 ? void 0 : _node$querySelectorAl.call(node, "template");
+    _scrubOwnCharacterData(node2);
+    const templates = (_node$querySelectorAl = node2.querySelectorAll) === null || _node$querySelectorAl === void 0 ? void 0 : _node$querySelectorAl.call(node2, "template");
     if (templates) arrayForEach(templates, (tmpl) => {
       if (_isDocumentFragment(tmpl.content)) _scrubTemplateExpressions2(tmpl.content);
     });
@@ -896,29 +899,29 @@ function createDOMPurify() {
     "script",
     "template"
   ]);
-  const _fosterTableContent = function _fosterTableContent2(root) {
+  const _fosterTableContent = function _fosterTableContent2(root4) {
     var _root$querySelectorAl;
     if (PARSER_MEDIA_TYPE === "application/xhtml+xml") return;
-    const structures = (_root$querySelectorAl = root.querySelectorAll) === null || _root$querySelectorAl === void 0 ? void 0 : _root$querySelectorAl.call(root, TABLE_STRUCTURE);
+    const structures = (_root$querySelectorAl = root4.querySelectorAll) === null || _root$querySelectorAl === void 0 ? void 0 : _root$querySelectorAl.call(root4, TABLE_STRUCTURE);
     if (!structures || structures.length === 0) return;
     arrayForEach(structures, (structure) => {
       arrayForEach(arraySlice(getChildNodes(structure)), (child) => {
         const nodeType = _readNodeType(child);
         if (!(nodeType === NODE_TYPE.text ? regExpTest(NON_WHITESPACE, child.data) : nodeType === NODE_TYPE.element && !TABLE_CONTENT[stringToLowerCase(_readNodeName(child))])) return;
-        let table = structure;
-        while (table && stringToLowerCase(_readNodeName(table)) !== "table") table = table === root ? null : getParentNode(table);
-        const tableParent = table && table !== root ? getParentNode(table) : null;
+        let table2 = structure;
+        while (table2 && stringToLowerCase(_readNodeName(table2)) !== "table") table2 = table2 === root4 ? null : getParentNode(table2);
+        const tableParent = table2 && table2 !== root4 ? getParentNode(table2) : null;
         if (tableParent) try {
-          tableParent.insertBefore(child, table);
+          tableParent.insertBefore(child, table2);
         } catch (_) {
         }
       });
     });
   };
-  const _scrubOwnCharacterData = function _scrubOwnCharacterData2(node) {
-    _fosterTableContent(node);
-    node.normalize();
-    const walker = _createNodeIterator(node, true);
+  const _scrubOwnCharacterData = function _scrubOwnCharacterData2(node2) {
+    _fosterTableContent(node2);
+    node2.normalize();
+    const walker = _createNodeIterator(node2, true);
     let previousText = null;
     let currentNode = walker.nextNode();
     while (currentNode) {
@@ -942,11 +945,11 @@ function createDOMPurify() {
       currentNode = walker.nextNode();
     }
   };
-  const _isClobbered = function _isClobbered2(element) {
-    const realTagName = getNodeName ? getNodeName(element) : null;
+  const _isClobbered = function _isClobbered2(element3) {
+    const realTagName = getNodeName ? getNodeName(element3) : null;
     if (typeof realTagName !== "string") return false;
     if (transformCaseFunc(realTagName) !== "form") return false;
-    return typeof element.nodeName !== "string" || typeof element.textContent !== "string" || typeof element.removeChild !== "function" || element.attributes !== getAttributes(element) || typeof element.removeAttribute !== "function" || typeof element.removeAttributeNode !== "function" || typeof element.getAttributeNode !== "function" || typeof element.setAttribute !== "function" || typeof element.namespaceURI !== "string" || typeof element.insertBefore !== "function" || typeof element.hasChildNodes !== "function" || element.nodeType !== getNodeType(element) || element.childNodes !== getChildNodes(element);
+    return typeof element3.nodeName !== "string" || typeof element3.textContent !== "string" || typeof element3.removeChild !== "function" || element3.attributes !== getAttributes(element3) || typeof element3.removeAttribute !== "function" || typeof element3.removeAttributeNode !== "function" || typeof element3.getAttributeNode !== "function" || typeof element3.setAttribute !== "function" || typeof element3.namespaceURI !== "string" || typeof element3.insertBefore !== "function" || typeof element3.hasChildNodes !== "function" || element3.nodeType !== getNodeType(element3) || element3.childNodes !== getChildNodes(element3);
   };
   const _nodeTypeOf = function _nodeTypeOf2(value) {
     if (!getNodeType || typeof value !== "object" || value === null) return null;
@@ -978,27 +981,27 @@ function createDOMPurify() {
     if (_isNode(currentNode.firstElementChild)) return true;
     return literal && typeof currentNode.textContent === "string" && regExpTest(ELEMENT_MARKUP_PROBE, currentNode.textContent);
   };
-  const _isUnsafeNode = function _isUnsafeNode2(currentNode, tagName, nodeType, root) {
-    if (SAFE_FOR_XML && nodeType === NODE_TYPE.element && !(tagName === "body" && getParentNode(currentNode) === root) && currentNode.hasChildNodes() && !_isNode(currentNode.firstElementChild) && regExpTest(ELEMENT_MARKUP_PROBE, currentNode.textContent) && regExpTest(ELEMENT_MARKUP_PROBE, currentNode.innerHTML)) return true;
+  const _isUnsafeNode = function _isUnsafeNode2(currentNode, tagName, nodeType, root4) {
+    if (SAFE_FOR_XML && nodeType === NODE_TYPE.element && !(tagName === "body" && getParentNode(currentNode) === root4) && currentNode.hasChildNodes() && !_isNode(currentNode.firstElementChild) && regExpTest(ELEMENT_MARKUP_PROBE, currentNode.textContent) && regExpTest(ELEMENT_MARKUP_PROBE, currentNode.innerHTML)) return true;
     if (SAFE_FOR_XML && nodeType === NODE_TYPE.element && _isMalformedElement(currentNode, tagName)) return true;
     if (nodeType === NODE_TYPE.processingInstruction) return true;
     if (SAFE_FOR_XML && nodeType === NODE_TYPE.comment && regExpTest(COMMENT_UNSAFE, currentNode.data)) return true;
     return false;
   };
-  const _matchesNameCheck = function _matchesNameCheck2(check, name) {
-    if (check instanceof RegExp) return regExpTest(check, name);
-    if (check instanceof Function) {
+  const _matchesNameCheck = function _matchesNameCheck2(check2, name2) {
+    if (check2 instanceof RegExp) return regExpTest(check2, name2);
+    if (check2 instanceof Function) {
       for (var _len = arguments.length, args = new Array(_len > 2 ? _len - 2 : 0), _key = 2; _key < _len; _key++) args[_key - 2] = arguments[_key];
-      return Boolean(check(name, ...args));
+      return Boolean(check2(name2, ...args));
     }
     return false;
   };
-  const _sanitizeDisallowedNode = function _sanitizeDisallowedNode2(currentNode, tagName, root) {
+  const _sanitizeDisallowedNode = function _sanitizeDisallowedNode2(currentNode, tagName, root4) {
     if (!FORBID_TAGS[tagName] && _isBasicCustomElement(tagName) && _matchesNameCheck(CUSTOM_ELEMENT_HANDLING.tagNameCheck, tagName)) return false;
     if (KEEP_CONTENT && !FORBID_CONTENTS[tagName] && !FORBID_CONTENTS[stringToLowerCase(tagName)]) {
       const parentNode = getParentNode(currentNode);
       const childNodes = getChildNodes(currentNode);
-      if (childNodes && parentNode && currentNode !== root) {
+      if (childNodes && parentNode && currentNode !== root4) {
         const childCount = childNodes.length;
         for (let i = childCount - 1; i >= 0; --i) parentNode.insertBefore(childNodes[i], getNextSibling(currentNode));
       }
@@ -1010,16 +1013,16 @@ function createDOMPurify() {
     if (hookList.length === 0) return set;
     return set === defaultSet || set === setConfigSet ? cloneSet(set) : set;
   };
-  const _handleHookDetachedNode = function _handleHookDetachedNode2(currentNode, root) {
-    if (currentNode === root || getParentNode(currentNode) !== null) return false;
+  const _handleHookDetachedNode = function _handleHookDetachedNode2(currentNode, root4) {
+    if (currentNode === root4 || getParentNode(currentNode) !== null) return false;
     if (IN_PLACE) _neutralizeSubtree(currentNode);
     _unmarkVisited(currentNode);
     return true;
   };
-  const _sanitizeElements = function _sanitizeElements2(currentNode, root) {
+  const _sanitizeElements = function _sanitizeElements2(currentNode, root4) {
     _markVisited(currentNode);
     _executeHooks(hooks.beforeSanitizeElements, currentNode, null);
-    if (_handleHookDetachedNode(currentNode, root)) return true;
+    if (_handleHookDetachedNode(currentNode, root4)) return true;
     if (_isClobbered(currentNode)) {
       _forceRemove(currentNode);
       return true;
@@ -1031,12 +1034,12 @@ function createDOMPurify() {
       tagName,
       allowedTags: ALLOWED_TAGS2
     });
-    if (_handleHookDetachedNode(currentNode, root)) return true;
-    if (_isUnsafeNode(currentNode, tagName, nodeType, root)) {
+    if (_handleHookDetachedNode(currentNode, root4)) return true;
+    if (_isUnsafeNode(currentNode, tagName, nodeType, root4)) {
       _forceRemove(currentNode);
       return true;
     }
-    if ((FORBID_TAGS[tagName] || !(EXTRA_ELEMENT_HANDLING.tagCheck instanceof Function && EXTRA_ELEMENT_HANDLING.tagCheck(tagName)) && !ALLOWED_TAGS2[tagName]) && _sanitizeDisallowedNode(currentNode, tagName, root)) return true;
+    if ((FORBID_TAGS[tagName] || !(EXTRA_ELEMENT_HANDLING.tagCheck instanceof Function && EXTRA_ELEMENT_HANDLING.tagCheck(tagName)) && !ALLOWED_TAGS2[tagName]) && _sanitizeDisallowedNode(currentNode, tagName, root4)) return true;
     if (nodeType === NODE_TYPE.element && !_checkValidNamespace(currentNode)) {
       _forceRemove(currentNode);
       return true;
@@ -1046,20 +1049,20 @@ function createDOMPurify() {
       return true;
     }
     if (SAFE_FOR_TEMPLATES && nodeType === NODE_TYPE.text) {
-      const text2 = currentNode.textContent;
-      const content = _stripTemplateExpressions(text2);
-      if (text2 !== content) {
+      const text8 = currentNode.textContent;
+      const content3 = _stripTemplateExpressions(text8);
+      if (text8 !== content3) {
         arrayPush(DOMPurify.removed, { element: currentNode.cloneNode() });
-        currentNode.textContent = content;
+        currentNode.textContent = content3;
       }
     }
     _executeHooks(hooks.afterSanitizeElements, currentNode, null);
-    return _handleHookDetachedNode(currentNode, root);
+    return _handleHookDetachedNode(currentNode, root4);
   };
   const _isValidAttribute = function _isValidAttribute2(lcTag, lcName, value) {
     if (FORBID_ATTR[lcName]) return false;
     if (_isPatchLinkageAttribute(lcName, lcTag)) return false;
-    if (SANITIZE_DOM && (lcName === "id" || lcName === "name") && (value in document2 || value in formElement)) return false;
+    if (SANITIZE_DOM && (lcName === "id" || lcName === "name") && (value in document4 || value in formElement)) return false;
     const nameIsPermitted = ALLOWED_ATTR[lcName] || EXTRA_ELEMENT_HANDLING.attributeCheck instanceof Function && EXTRA_ELEMENT_HANDLING.attributeCheck(lcName, lcTag);
     if (ALLOW_DATA_ATTR && regExpTest(DATA_ATTR$1, lcName)) return true;
     if (ALLOW_ARIA_ATTR && regExpTest(ARIA_ATTR$1, lcName)) return true;
@@ -1093,27 +1096,27 @@ function createDOMPurify() {
     }
     return value;
   };
-  const _setAttributeValue = function _setAttributeValue2(currentNode, name, namespaceURI, value) {
+  const _setAttributeValue = function _setAttributeValue2(currentNode, name2, namespaceURI, value) {
     try {
-      if (namespaceURI) currentNode.setAttributeNS(namespaceURI, name, value);
-      else currentNode.setAttribute(name, value);
+      if (namespaceURI) currentNode.setAttributeNS(namespaceURI, name2, value);
+      else currentNode.setAttribute(name2, value);
       if (_isClobbered(currentNode)) {
         _forceRemove(currentNode);
         return false;
       }
       return true;
     } catch (_) {
-      _removeAttribute(name, currentNode);
+      _removeAttribute(name2, currentNode);
       return false;
     }
   };
-  const _isUnsafeAttributeValue = function _isUnsafeAttributeValue2(name, value) {
+  const _isUnsafeAttributeValue = function _isUnsafeAttributeValue2(name2, value) {
     if (SAFE_FOR_XML && regExpTest(ATTR_VALUE_BREAKOUT, value)) return true;
-    return stringToLowerCase(name) === "attributename" && stringIndexOf(value, "href") !== -1;
+    return stringToLowerCase(name2) === "attributename" && stringIndexOf(value, "href") !== -1;
   };
-  const _sanitizeAttributes = function _sanitizeAttributes2(currentNode, root) {
+  const _sanitizeAttributes = function _sanitizeAttributes2(currentNode, root4) {
     _executeHooks(hooks.beforeSanitizeAttributes, currentNode, null);
-    if (_handleHookDetachedNode(currentNode, root)) return;
+    if (_handleHookDetachedNode(currentNode, root4)) return;
     const attributes = _readAttributes(currentNode);
     if (!attributes || _isClobbered(currentNode)) return;
     ALLOWED_ATTR = _forkSharedAllowlist(hooks.uponSanitizeAttribute, ALLOWED_ATTR, DEFAULT_ALLOWED_ATTR, SET_CONFIG_ALLOWED_ATTR);
@@ -1129,10 +1132,10 @@ function createDOMPurify() {
     while (l--) {
       const attr = attributes[l];
       if (!attr) continue;
-      const name = attr.name, namespaceURI = attr.namespaceURI, attrValue = attr.value;
-      const lcName = transformCaseFunc(name);
+      const name2 = attr.name, namespaceURI = attr.namespaceURI, attrValue = attr.value;
+      const lcName = transformCaseFunc(name2);
       const initValue = attrValue;
-      let value = name === "value" ? initValue : stringTrim(initValue);
+      let value = name2 === "value" ? initValue : stringTrim(initValue);
       let recreatedNamedProp = false;
       hookEvent.attrName = lcName;
       hookEvent.attrValue = value;
@@ -1141,40 +1144,40 @@ function createDOMPurify() {
       _executeHooks(hooks.uponSanitizeAttribute, currentNode, hookEvent);
       value = hookEvent.attrValue;
       if (SANITIZE_NAMED_PROPS && (lcName === "id" || lcName === "name") && stringIndexOf(value, SANITIZE_NAMED_PROPS_PREFIX) !== 0) {
-        _removeAttribute(name, currentNode, attr);
+        _removeAttribute(name2, currentNode, attr);
         value = SANITIZE_NAMED_PROPS_PREFIX + value;
         recreatedNamedProp = true;
       }
-      if (_isUnsafeAttributeValue(name, value)) {
-        _removeAttribute(name, currentNode, attr);
+      if (_isUnsafeAttributeValue(name2, value)) {
+        _removeAttribute(name2, currentNode, attr);
         continue;
       }
       if (hookEvent.forceKeepAttr) continue;
       if (!hookEvent.keepAttr) {
-        _removeAttribute(name, currentNode, attr);
+        _removeAttribute(name2, currentNode, attr);
         continue;
       }
       if (!ALLOW_SELF_CLOSE_IN_ATTR && regExpTest(SELF_CLOSING_TAG, value)) {
-        _removeAttribute(name, currentNode, attr);
+        _removeAttribute(name2, currentNode, attr);
         continue;
       }
       if (SAFE_FOR_TEMPLATES) value = _stripTemplateExpressions(value);
       if (!_isValidAttribute(lcTag, lcName, value)) {
-        _removeAttribute(name, currentNode, attr);
+        _removeAttribute(name2, currentNode, attr);
         continue;
       }
       value = _applyTrustedTypesToAttribute(lcTag, lcName, namespaceURI, value);
       if (value !== initValue) {
-        if (_setAttributeValue(currentNode, name, namespaceURI, value) && recreatedNamedProp) arrayPop(DOMPurify.removed);
+        if (_setAttributeValue(currentNode, name2, namespaceURI, value) && recreatedNamedProp) arrayPop(DOMPurify.removed);
       }
     }
     _executeHooks(hooks.afterSanitizeAttributes, currentNode, null);
-    _handleHookDetachedNode(currentNode, root);
+    _handleHookDetachedNode(currentNode, root4);
   };
-  const _sanitizeNode = function _sanitizeNode2(node, root) {
-    _sanitizeElements(node, root);
-    _sanitizeAttributes(node, root);
-    if (_isDocumentFragment(node.content)) _sanitizeShadowDOM2(node.content);
+  const _sanitizeNode = function _sanitizeNode2(node2, root4) {
+    _sanitizeElements(node2, root4);
+    _sanitizeAttributes(node2, root4);
+    if (_isDocumentFragment(node2.content)) _sanitizeShadowDOM2(node2.content);
   };
   const _sanitizeShadowDOM2 = function _sanitizeShadowDOM(fragment) {
     let shadowNode = null;
@@ -1194,9 +1197,9 @@ function createDOMPurify() {
     if (SAFE_FOR_TEMPLATES) _scrubOwnCharacterData(fragment);
     _executeHooks(hooks.afterSanitizeShadowDOM, fragment, null);
   };
-  const _sanitizeAttachedShadowRoots = function _sanitizeAttachedShadowRoots2(root) {
+  const _sanitizeAttachedShadowRoots = function _sanitizeAttachedShadowRoots2(root4) {
     const stack = [{
-      node: root,
+      node: root4,
       shadow: null
     }];
     while (stack.length > 0) {
@@ -1205,25 +1208,25 @@ function createDOMPurify() {
         _sanitizeShadowDOM2(item.shadow);
         continue;
       }
-      const node = item.node;
-      const isElement = _readNodeType(node) === NODE_TYPE.element;
-      const childNodes = getChildNodes(node);
+      const node2 = item.node;
+      const isElement = _readNodeType(node2) === NODE_TYPE.element;
+      const childNodes = getChildNodes(node2);
       if (childNodes) for (let i = childNodes.length - 1; i >= 0; --i) stack.push({
         node: childNodes[i],
         shadow: null
       });
       if (isElement) {
-        const rootName = getNodeName ? getNodeName(node) : null;
+        const rootName = getNodeName ? getNodeName(node2) : null;
         if (typeof rootName === "string" && transformCaseFunc(rootName) === "template") {
-          const content = node.content;
-          if (_isDocumentFragment(content)) stack.push({
-            node: content,
+          const content3 = node2.content;
+          if (_isDocumentFragment(content3)) stack.push({
+            node: content3,
             shadow: null
           });
         }
       }
       if (isElement) {
-        const sr = getShadowRoot(node);
+        const sr = getShadowRoot(node2);
         if (_isDocumentFragment(sr)) stack.push({
           node: null,
           shadow: sr
@@ -1379,8 +1382,8 @@ function createDOMPurify() {
   DOMPurify.removeHook = function(entryPoint, hookFunction) {
     if (!objectHasOwnProperty(hooks, entryPoint)) return;
     if (hookFunction !== void 0) {
-      const index = arrayLastIndexOf(hooks[entryPoint], hookFunction);
-      return index === -1 ? void 0 : arraySplice(hooks[entryPoint], index, 1)[0];
+      const index3 = arrayLastIndexOf(hooks[entryPoint], hookFunction);
+      return index3 === -1 ? void 0 : arraySplice(hooks[entryPoint], index3, 1)[0];
     }
     return arrayPop(hooks[entryPoint]);
   };
@@ -2178,8 +2181,8 @@ var init_purify_es = __esm({
       const policyName = "dompurify" + (suffix ? "#" + suffix : "");
       try {
         return trustedTypes.createPolicy(policyName, {
-          createHTML(html2) {
-            return html2;
+          createHTML(html6) {
+            return html6;
           },
           createScriptURL(scriptUrl) {
             return scriptUrl;
@@ -2221,13 +2224,13 @@ __export(html_import_exports, {
   DOC_LAYOUT_CLASSES: () => DOC_LAYOUT_CLASSES,
   sanitizeImportedHtml: () => sanitizeImportedHtml
 });
-function enforceAttributeWhitelist(node, data) {
-  const tag = node.nodeName.toLowerCase();
-  const name = String(data.attrName || "").toLowerCase();
+function enforceAttributeWhitelist(node2, data) {
+  const tag = node2.nodeName.toLowerCase();
+  const name2 = String(data.attrName || "").toLowerCase();
   const value = String(data.attrValue ?? "");
   data.keepAttr = false;
-  if (name.startsWith("on")) return;
-  if (name === "class") {
+  if (name2.startsWith("on")) return;
+  if (name2 === "class") {
     const keep = value.split(/\s+/).filter((c) => DOC_LAYOUT_CLASSES.includes(c));
     if (keep.length) {
       data.attrValue = keep.join(" ");
@@ -2235,56 +2238,56 @@ function enforceAttributeWhitelist(node, data) {
     }
     return;
   }
-  if (name === "style") {
+  if (name2 === "style") {
     if (!UNSAFE_STYLE.test(value) && value.trim() !== "") {
       data.attrValue = value;
       data.keepAttr = true;
     }
     return;
   }
-  if (name === "href" && tag === "a") {
+  if (name2 === "href" && tag === "a") {
     if (/^https:\/\//i.test(value)) {
       data.attrValue = value;
       data.keepAttr = true;
     }
     return;
   }
-  if (name === "src" && tag === "img") {
+  if (name2 === "src" && tag === "img") {
     if (/^data:image\//i.test(value)) {
       data.attrValue = value;
       data.keepAttr = true;
-      node.setAttribute(IMPORT_ORIGIN_ATTR, "local-data");
+      node2.setAttribute(IMPORT_ORIGIN_ATTR, "local-data");
     } else if (/^https:\/\//i.test(value)) {
       data.attrValue = value;
       data.keepAttr = true;
-      node.setAttribute(IMPORT_ORIGIN_ATTR, "remote-https");
+      node2.setAttribute(IMPORT_ORIGIN_ATTR, "remote-https");
     }
     return;
   }
-  if ((tag === "td" || tag === "th") && (name === "colspan" || name === "rowspan") && /^\d+$/.test(value)) {
+  if ((tag === "td" || tag === "th") && (name2 === "colspan" || name2 === "rowspan") && /^\d+$/.test(value)) {
     data.attrValue = value;
     data.keepAttr = true;
     return;
   }
-  if (tag === "ol" && name === "start" && /^\d{1,6}$/.test(value)) {
+  if (tag === "ol" && name2 === "start" && /^\d{1,6}$/.test(value)) {
     data.attrValue = value;
     data.keepAttr = true;
   }
 }
-function purifyFor(root) {
-  const cached = instances.get(root);
+function purifyFor(root4) {
+  const cached = instances.get(root4);
   if (cached) return cached;
-  const purify = root ? purify_default(root) : purify_default;
+  const purify = root4 ? purify_default(root4) : purify_default;
   purify.addHook("uponSanitizeAttribute", enforceAttributeWhitelist);
-  instances.set(root, purify);
+  instances.set(root4, purify);
   return purify;
 }
-function sanitizeImportedHtml(html2, options = {}) {
-  if (typeof html2 !== "string") return "";
-  const root = options.window ?? globalThis.window;
-  if (!root) throw new Error("HTML_IMPORT_NO_DOM: \u9700\u8981\u6D4F\u89C8\u5668 window \u6216 jsdom window\uFF08\u51C0\u5316\u5728\u672C\u5730 DOM \u5B8C\u6210\uFF0C\u4E0D\u53D1\u7F51\u7EDC\u8BF7\u6C42\uFF09");
-  const withoutComments = html2.replace(/<!--[\s\S]*?-->/g, "");
-  const purify = purifyFor(root);
+function sanitizeImportedHtml(html6, options = {}) {
+  if (typeof html6 !== "string") return "";
+  const root4 = options.window ?? globalThis.window;
+  if (!root4) throw new Error("HTML_IMPORT_NO_DOM: \u9700\u8981\u6D4F\u89C8\u5668 window \u6216 jsdom window\uFF08\u51C0\u5316\u5728\u672C\u5730 DOM \u5B8C\u6210\uFF0C\u4E0D\u53D1\u7F51\u7EDC\u8BF7\u6C42\uFF09");
+  const withoutComments = html6.replace(/<!--[\s\S]*?-->/g, "");
+  const purify = purifyFor(root4);
   return purify.sanitize(withoutComments, {
     ALLOWED_TAGS,
     ALLOWED_ATTR: ALLOWED_ATTRS,
@@ -2425,6 +2428,15925 @@ var init_edit_cards_section = __esm({
   }
 });
 
+// shell-source/node_modules/devlop/lib/default.js
+function ok() {
+}
+function unreachable() {
+}
+var init_default = __esm({
+  "shell-source/node_modules/devlop/lib/default.js"() {
+    init_define_import_meta_env();
+  }
+});
+
+// shell-source/node_modules/comma-separated-tokens/index.js
+function stringify(values, options) {
+  const settings = options || {};
+  const input = values[values.length - 1] === "" ? [...values, ""] : values;
+  return input.join(
+    (settings.padRight ? " " : "") + "," + (settings.padLeft === false ? "" : " ")
+  ).trim();
+}
+var init_comma_separated_tokens = __esm({
+  "shell-source/node_modules/comma-separated-tokens/index.js"() {
+    init_define_import_meta_env();
+  }
+});
+
+// shell-source/node_modules/estree-util-is-identifier-name/lib/index.js
+function name(name2, options) {
+  const settings = options || emptyOptions;
+  const re2 = settings.jsx ? nameReJsx : nameRe;
+  return re2.test(name2);
+}
+var nameRe, nameReJsx, emptyOptions;
+var init_lib = __esm({
+  "shell-source/node_modules/estree-util-is-identifier-name/lib/index.js"() {
+    init_define_import_meta_env();
+    nameRe = /^[$_\p{ID_Start}][$_\u{200C}\u{200D}\p{ID_Continue}]*$/u;
+    nameReJsx = /^[$_\p{ID_Start}][-$_\u{200C}\u{200D}\p{ID_Continue}]*$/u;
+    emptyOptions = {};
+  }
+});
+
+// shell-source/node_modules/estree-util-is-identifier-name/index.js
+var init_estree_util_is_identifier_name = __esm({
+  "shell-source/node_modules/estree-util-is-identifier-name/index.js"() {
+    init_define_import_meta_env();
+    init_lib();
+  }
+});
+
+// shell-source/node_modules/hast-util-whitespace/lib/index.js
+function whitespace(thing) {
+  return typeof thing === "object" ? thing.type === "text" ? empty(thing.value) : false : empty(thing);
+}
+function empty(value) {
+  return value.replace(re, "") === "";
+}
+var re;
+var init_lib2 = __esm({
+  "shell-source/node_modules/hast-util-whitespace/lib/index.js"() {
+    init_define_import_meta_env();
+    re = /[ \t\n\f\r]/g;
+  }
+});
+
+// shell-source/node_modules/hast-util-whitespace/index.js
+var init_hast_util_whitespace = __esm({
+  "shell-source/node_modules/hast-util-whitespace/index.js"() {
+    init_define_import_meta_env();
+    init_lib2();
+  }
+});
+
+// shell-source/node_modules/property-information/lib/util/schema.js
+var Schema;
+var init_schema = __esm({
+  "shell-source/node_modules/property-information/lib/util/schema.js"() {
+    init_define_import_meta_env();
+    Schema = class {
+      /**
+       * @param {SchemaType['property']} property
+       *   Property.
+       * @param {SchemaType['normal']} normal
+       *   Normal.
+       * @param {Space | undefined} [space]
+       *   Space.
+       * @returns
+       *   Schema.
+       */
+      constructor(property, normal, space2) {
+        this.normal = normal;
+        this.property = property;
+        if (space2) {
+          this.space = space2;
+        }
+      }
+    };
+    Schema.prototype.normal = {};
+    Schema.prototype.property = {};
+    Schema.prototype.space = void 0;
+  }
+});
+
+// shell-source/node_modules/property-information/lib/util/merge.js
+function merge(definitions, space2) {
+  const property = {};
+  const normal = {};
+  for (const definition3 of definitions) {
+    Object.assign(property, definition3.property);
+    Object.assign(normal, definition3.normal);
+  }
+  return new Schema(property, normal, space2);
+}
+var init_merge = __esm({
+  "shell-source/node_modules/property-information/lib/util/merge.js"() {
+    init_define_import_meta_env();
+    init_schema();
+  }
+});
+
+// shell-source/node_modules/property-information/lib/normalize.js
+function normalize(value) {
+  return value.toLowerCase();
+}
+var init_normalize = __esm({
+  "shell-source/node_modules/property-information/lib/normalize.js"() {
+    init_define_import_meta_env();
+  }
+});
+
+// shell-source/node_modules/property-information/lib/util/info.js
+var Info;
+var init_info = __esm({
+  "shell-source/node_modules/property-information/lib/util/info.js"() {
+    init_define_import_meta_env();
+    Info = class {
+      /**
+       * @param {string} property
+       *   Property.
+       * @param {string} attribute
+       *   Attribute.
+       * @returns
+       *   Info.
+       */
+      constructor(property, attribute) {
+        this.attribute = attribute;
+        this.property = property;
+      }
+    };
+    Info.prototype.attribute = "";
+    Info.prototype.booleanish = false;
+    Info.prototype.boolean = false;
+    Info.prototype.commaOrSpaceSeparated = false;
+    Info.prototype.commaSeparated = false;
+    Info.prototype.defined = false;
+    Info.prototype.mustUseProperty = false;
+    Info.prototype.number = false;
+    Info.prototype.overloadedBoolean = false;
+    Info.prototype.property = "";
+    Info.prototype.spaceSeparated = false;
+    Info.prototype.space = void 0;
+  }
+});
+
+// shell-source/node_modules/property-information/lib/util/types.js
+var types_exports = {};
+__export(types_exports, {
+  boolean: () => boolean,
+  booleanish: () => booleanish,
+  commaOrSpaceSeparated: () => commaOrSpaceSeparated,
+  commaSeparated: () => commaSeparated,
+  number: () => number,
+  overloadedBoolean: () => overloadedBoolean,
+  spaceSeparated: () => spaceSeparated
+});
+function increment() {
+  return 2 ** ++powers;
+}
+var powers, boolean, booleanish, overloadedBoolean, number, spaceSeparated, commaSeparated, commaOrSpaceSeparated;
+var init_types = __esm({
+  "shell-source/node_modules/property-information/lib/util/types.js"() {
+    init_define_import_meta_env();
+    powers = 0;
+    boolean = increment();
+    booleanish = increment();
+    overloadedBoolean = increment();
+    number = increment();
+    spaceSeparated = increment();
+    commaSeparated = increment();
+    commaOrSpaceSeparated = increment();
+  }
+});
+
+// shell-source/node_modules/property-information/lib/util/defined-info.js
+function mark(values, key, value) {
+  if (value) {
+    values[key] = value;
+  }
+}
+var checks, DefinedInfo;
+var init_defined_info = __esm({
+  "shell-source/node_modules/property-information/lib/util/defined-info.js"() {
+    init_define_import_meta_env();
+    init_info();
+    init_types();
+    checks = /** @type {ReadonlyArray<keyof typeof types>} */
+    Object.keys(types_exports);
+    DefinedInfo = class extends Info {
+      /**
+       * @constructor
+       * @param {string} property
+       *   Property.
+       * @param {string} attribute
+       *   Attribute.
+       * @param {number | null | undefined} [mask]
+       *   Mask.
+       * @param {Space | undefined} [space]
+       *   Space.
+       * @returns
+       *   Info.
+       */
+      constructor(property, attribute, mask, space2) {
+        let index3 = -1;
+        super(property, attribute);
+        mark(this, "space", space2);
+        if (typeof mask === "number") {
+          while (++index3 < checks.length) {
+            const check2 = checks[index3];
+            mark(this, checks[index3], (mask & types_exports[check2]) === types_exports[check2]);
+          }
+        }
+      }
+    };
+    DefinedInfo.prototype.defined = true;
+  }
+});
+
+// shell-source/node_modules/property-information/lib/util/create.js
+function create2(definition3) {
+  const properties = {};
+  const normals = {};
+  for (const [property, value] of Object.entries(definition3.properties)) {
+    const info = new DefinedInfo(
+      property,
+      definition3.transform(definition3.attributes || {}, property),
+      value,
+      definition3.space
+    );
+    if (definition3.mustUseProperty && definition3.mustUseProperty.includes(property)) {
+      info.mustUseProperty = true;
+    }
+    properties[property] = info;
+    normals[normalize(property)] = property;
+    normals[normalize(info.attribute)] = property;
+  }
+  return new Schema(properties, normals, definition3.space);
+}
+var init_create = __esm({
+  "shell-source/node_modules/property-information/lib/util/create.js"() {
+    init_define_import_meta_env();
+    init_normalize();
+    init_defined_info();
+    init_schema();
+  }
+});
+
+// shell-source/node_modules/property-information/lib/aria.js
+var aria;
+var init_aria = __esm({
+  "shell-source/node_modules/property-information/lib/aria.js"() {
+    init_define_import_meta_env();
+    init_create();
+    init_types();
+    aria = create2({
+      properties: {
+        ariaActiveDescendant: null,
+        ariaAtomic: booleanish,
+        ariaAutoComplete: null,
+        ariaBusy: booleanish,
+        ariaChecked: booleanish,
+        ariaColCount: number,
+        ariaColIndex: number,
+        ariaColSpan: number,
+        ariaControls: spaceSeparated,
+        ariaCurrent: null,
+        ariaDescribedBy: spaceSeparated,
+        ariaDetails: null,
+        ariaDisabled: booleanish,
+        ariaDropEffect: spaceSeparated,
+        ariaErrorMessage: null,
+        ariaExpanded: booleanish,
+        ariaFlowTo: spaceSeparated,
+        ariaGrabbed: booleanish,
+        ariaHasPopup: null,
+        ariaHidden: booleanish,
+        ariaInvalid: null,
+        ariaKeyShortcuts: null,
+        ariaLabel: null,
+        ariaLabelledBy: spaceSeparated,
+        ariaLevel: number,
+        ariaLive: null,
+        ariaModal: booleanish,
+        ariaMultiLine: booleanish,
+        ariaMultiSelectable: booleanish,
+        ariaOrientation: null,
+        ariaOwns: spaceSeparated,
+        ariaPlaceholder: null,
+        ariaPosInSet: number,
+        ariaPressed: booleanish,
+        ariaReadOnly: booleanish,
+        ariaRelevant: null,
+        ariaRequired: booleanish,
+        ariaRoleDescription: spaceSeparated,
+        ariaRowCount: number,
+        ariaRowIndex: number,
+        ariaRowSpan: number,
+        ariaSelected: booleanish,
+        ariaSetSize: number,
+        ariaSort: null,
+        ariaValueMax: number,
+        ariaValueMin: number,
+        ariaValueNow: number,
+        ariaValueText: null,
+        role: null
+      },
+      transform(_, property) {
+        return property === "role" ? property : "aria-" + property.slice(4).toLowerCase();
+      }
+    });
+  }
+});
+
+// shell-source/node_modules/property-information/lib/util/case-sensitive-transform.js
+function caseSensitiveTransform(attributes, attribute) {
+  return attribute in attributes ? attributes[attribute] : attribute;
+}
+var init_case_sensitive_transform = __esm({
+  "shell-source/node_modules/property-information/lib/util/case-sensitive-transform.js"() {
+    init_define_import_meta_env();
+  }
+});
+
+// shell-source/node_modules/property-information/lib/util/case-insensitive-transform.js
+function caseInsensitiveTransform(attributes, property) {
+  return caseSensitiveTransform(attributes, property.toLowerCase());
+}
+var init_case_insensitive_transform = __esm({
+  "shell-source/node_modules/property-information/lib/util/case-insensitive-transform.js"() {
+    init_define_import_meta_env();
+    init_case_sensitive_transform();
+  }
+});
+
+// shell-source/node_modules/property-information/lib/html.js
+var html2;
+var init_html = __esm({
+  "shell-source/node_modules/property-information/lib/html.js"() {
+    init_define_import_meta_env();
+    init_case_insensitive_transform();
+    init_create();
+    init_types();
+    html2 = create2({
+      attributes: {
+        acceptcharset: "accept-charset",
+        classname: "class",
+        htmlfor: "for",
+        httpequiv: "http-equiv"
+      },
+      mustUseProperty: ["checked", "multiple", "muted", "selected"],
+      properties: {
+        // Standard Properties.
+        abbr: null,
+        accept: commaSeparated,
+        acceptCharset: spaceSeparated,
+        accessKey: spaceSeparated,
+        action: null,
+        allow: null,
+        allowFullScreen: boolean,
+        allowPaymentRequest: boolean,
+        allowUserMedia: boolean,
+        alpha: boolean,
+        alt: null,
+        as: null,
+        async: boolean,
+        autoCapitalize: null,
+        autoComplete: spaceSeparated,
+        autoFocus: boolean,
+        autoPlay: boolean,
+        blocking: spaceSeparated,
+        capture: null,
+        charSet: null,
+        checked: boolean,
+        cite: null,
+        className: spaceSeparated,
+        closedBy: null,
+        colorSpace: null,
+        cols: number,
+        colSpan: number,
+        command: null,
+        commandFor: null,
+        content: null,
+        contentEditable: booleanish,
+        controls: boolean,
+        controlsList: spaceSeparated,
+        coords: number | commaSeparated,
+        crossOrigin: null,
+        data: null,
+        dateTime: null,
+        decoding: null,
+        default: boolean,
+        defer: boolean,
+        dir: null,
+        dirName: null,
+        disabled: boolean,
+        download: overloadedBoolean,
+        draggable: booleanish,
+        encType: null,
+        enterKeyHint: null,
+        fetchPriority: null,
+        form: null,
+        formAction: null,
+        formEncType: null,
+        formMethod: null,
+        formNoValidate: boolean,
+        formTarget: null,
+        headers: spaceSeparated,
+        height: number,
+        hidden: overloadedBoolean,
+        high: number,
+        href: null,
+        hrefLang: null,
+        htmlFor: spaceSeparated,
+        httpEquiv: spaceSeparated,
+        id: null,
+        imageSizes: null,
+        imageSrcSet: null,
+        inert: boolean,
+        inputMode: null,
+        integrity: null,
+        is: null,
+        isMap: boolean,
+        itemId: null,
+        itemProp: spaceSeparated,
+        itemRef: spaceSeparated,
+        itemScope: boolean,
+        itemType: spaceSeparated,
+        kind: null,
+        label: null,
+        lang: null,
+        language: null,
+        list: null,
+        loading: null,
+        loop: boolean,
+        low: number,
+        manifest: null,
+        max: null,
+        maxLength: number,
+        media: null,
+        method: null,
+        min: null,
+        minLength: number,
+        multiple: boolean,
+        muted: boolean,
+        name: null,
+        nonce: null,
+        noModule: boolean,
+        noValidate: boolean,
+        onAbort: null,
+        onAfterPrint: null,
+        onAuxClick: null,
+        onBeforeMatch: null,
+        onBeforePrint: null,
+        onBeforeToggle: null,
+        onBeforeUnload: null,
+        onBlur: null,
+        onCancel: null,
+        onCanPlay: null,
+        onCanPlayThrough: null,
+        onChange: null,
+        onClick: null,
+        onClose: null,
+        onContextLost: null,
+        onContextMenu: null,
+        onContextRestored: null,
+        onCopy: null,
+        onCueChange: null,
+        onCut: null,
+        onDblClick: null,
+        onDrag: null,
+        onDragEnd: null,
+        onDragEnter: null,
+        onDragExit: null,
+        onDragLeave: null,
+        onDragOver: null,
+        onDragStart: null,
+        onDrop: null,
+        onDurationChange: null,
+        onEmptied: null,
+        onEnded: null,
+        onError: null,
+        onFocus: null,
+        onFormData: null,
+        onHashChange: null,
+        onInput: null,
+        onInvalid: null,
+        onKeyDown: null,
+        onKeyPress: null,
+        onKeyUp: null,
+        onLanguageChange: null,
+        onLoad: null,
+        onLoadedData: null,
+        onLoadedMetadata: null,
+        onLoadEnd: null,
+        onLoadStart: null,
+        onMessage: null,
+        onMessageError: null,
+        onMouseDown: null,
+        onMouseEnter: null,
+        onMouseLeave: null,
+        onMouseMove: null,
+        onMouseOut: null,
+        onMouseOver: null,
+        onMouseUp: null,
+        onOffline: null,
+        onOnline: null,
+        onPageHide: null,
+        onPageShow: null,
+        onPaste: null,
+        onPause: null,
+        onPlay: null,
+        onPlaying: null,
+        onPopState: null,
+        onProgress: null,
+        onRateChange: null,
+        onRejectionHandled: null,
+        onReset: null,
+        onResize: null,
+        onScroll: null,
+        onScrollEnd: null,
+        onSecurityPolicyViolation: null,
+        onSeeked: null,
+        onSeeking: null,
+        onSelect: null,
+        onSlotChange: null,
+        onStalled: null,
+        onStorage: null,
+        onSubmit: null,
+        onSuspend: null,
+        onTimeUpdate: null,
+        onToggle: null,
+        onUnhandledRejection: null,
+        onUnload: null,
+        onVolumeChange: null,
+        onWaiting: null,
+        onWheel: null,
+        open: boolean,
+        optimum: number,
+        pattern: null,
+        ping: spaceSeparated,
+        placeholder: null,
+        playsInline: boolean,
+        popover: null,
+        popoverTarget: null,
+        popoverTargetAction: null,
+        poster: null,
+        preload: null,
+        readOnly: boolean,
+        referrerPolicy: null,
+        rel: spaceSeparated,
+        required: boolean,
+        reversed: boolean,
+        rows: number,
+        rowSpan: number,
+        sandbox: spaceSeparated,
+        scope: null,
+        scoped: boolean,
+        seamless: boolean,
+        selected: boolean,
+        shadowRootClonable: boolean,
+        shadowRootCustomElementRegistry: boolean,
+        shadowRootDelegatesFocus: boolean,
+        shadowRootMode: null,
+        shadowRootSerializable: boolean,
+        shape: null,
+        size: number,
+        sizes: null,
+        slot: null,
+        span: number,
+        spellCheck: booleanish,
+        src: null,
+        srcDoc: null,
+        srcLang: null,
+        srcSet: null,
+        start: number,
+        step: null,
+        style: null,
+        tabIndex: number,
+        target: null,
+        title: null,
+        translate: null,
+        type: null,
+        typeMustMatch: boolean,
+        useMap: null,
+        value: booleanish,
+        width: number,
+        wrap: null,
+        writingSuggestions: null,
+        // Legacy.
+        // See: https://html.spec.whatwg.org/#other-elements,-attributes-and-apis
+        align: null,
+        // Several. Use CSS `text-align` instead,
+        aLink: null,
+        // `<body>`. Use CSS `a:active {color}` instead
+        archive: spaceSeparated,
+        // `<object>`. List of URIs to archives
+        axis: null,
+        // `<td>` and `<th>`. Use `scope` on `<th>`
+        background: null,
+        // `<body>`. Use CSS `background-image` instead
+        bgColor: null,
+        // `<body>` and table elements. Use CSS `background-color` instead
+        border: number,
+        // `<table>`. Use CSS `border-width` instead,
+        borderColor: null,
+        // `<table>`. Use CSS `border-color` instead,
+        bottomMargin: number,
+        // `<body>`
+        cellPadding: null,
+        // `<table>`
+        cellSpacing: null,
+        // `<table>`
+        char: null,
+        // Several table elements. When `align=char`, sets the character to align on
+        charOff: null,
+        // Several table elements. When `char`, offsets the alignment
+        classId: null,
+        // `<object>`
+        clear: null,
+        // `<br>`. Use CSS `clear` instead
+        code: null,
+        // `<object>`
+        codeBase: null,
+        // `<object>`
+        codeType: null,
+        // `<object>`
+        color: null,
+        // `<font>` and `<hr>`. Use CSS instead
+        compact: boolean,
+        // Lists. Use CSS to reduce space between items instead
+        declare: boolean,
+        // `<object>`
+        event: null,
+        // `<script>`
+        face: null,
+        // `<font>`. Use CSS instead
+        frame: null,
+        // `<table>`
+        frameBorder: null,
+        // `<iframe>`. Use CSS `border` instead
+        hSpace: number,
+        // `<img>` and `<object>`
+        leftMargin: number,
+        // `<body>`
+        link: null,
+        // `<body>`. Use CSS `a:link {color: *}` instead
+        longDesc: null,
+        // `<frame>`, `<iframe>`, and `<img>`. Use an `<a>`
+        lowSrc: null,
+        // `<img>`. Use a `<picture>`
+        marginHeight: number,
+        // `<body>`
+        marginWidth: number,
+        // `<body>`
+        noResize: boolean,
+        // `<frame>`
+        noHref: boolean,
+        // `<area>`. Use no href instead of an explicit `nohref`
+        noShade: boolean,
+        // `<hr>`. Use background-color and height instead of borders
+        noWrap: boolean,
+        // `<td>` and `<th>`
+        object: null,
+        // `<applet>`
+        profile: null,
+        // `<head>`
+        prompt: null,
+        // `<isindex>`
+        rev: null,
+        // `<link>`
+        rightMargin: number,
+        // `<body>`
+        rules: null,
+        // `<table>`
+        scheme: null,
+        // `<meta>`
+        scrolling: booleanish,
+        // `<frame>`. Use overflow in the child context
+        standby: null,
+        // `<object>`
+        summary: null,
+        // `<table>`
+        text: null,
+        // `<body>`. Use CSS `color` instead
+        topMargin: number,
+        // `<body>`
+        valueType: null,
+        // `<param>`
+        version: null,
+        // `<html>`. Use a doctype.
+        vAlign: null,
+        // Several. Use CSS `vertical-align` instead
+        vLink: null,
+        // `<body>`. Use CSS `a:visited {color}` instead
+        vSpace: number,
+        // `<img>` and `<object>`
+        // Non-standard Properties.
+        allowTransparency: null,
+        autoCorrect: null,
+        autoSave: null,
+        credentialless: boolean,
+        disablePictureInPicture: boolean,
+        disableRemotePlayback: boolean,
+        exportParts: commaSeparated,
+        part: spaceSeparated,
+        prefix: null,
+        property: null,
+        results: number,
+        security: null,
+        unselectable: null
+      },
+      space: "html",
+      transform: caseInsensitiveTransform
+    });
+  }
+});
+
+// shell-source/node_modules/property-information/lib/svg.js
+var svg2;
+var init_svg = __esm({
+  "shell-source/node_modules/property-information/lib/svg.js"() {
+    init_define_import_meta_env();
+    init_case_sensitive_transform();
+    init_create();
+    init_types();
+    svg2 = create2({
+      attributes: {
+        accentHeight: "accent-height",
+        alignmentBaseline: "alignment-baseline",
+        arabicForm: "arabic-form",
+        baselineShift: "baseline-shift",
+        capHeight: "cap-height",
+        className: "class",
+        clipPath: "clip-path",
+        clipRule: "clip-rule",
+        colorInterpolation: "color-interpolation",
+        colorInterpolationFilters: "color-interpolation-filters",
+        colorProfile: "color-profile",
+        colorRendering: "color-rendering",
+        crossOrigin: "crossorigin",
+        dataType: "datatype",
+        dominantBaseline: "dominant-baseline",
+        enableBackground: "enable-background",
+        fillOpacity: "fill-opacity",
+        fillRule: "fill-rule",
+        floodColor: "flood-color",
+        floodOpacity: "flood-opacity",
+        fontFamily: "font-family",
+        fontSize: "font-size",
+        fontSizeAdjust: "font-size-adjust",
+        fontStretch: "font-stretch",
+        fontStyle: "font-style",
+        fontVariant: "font-variant",
+        fontWeight: "font-weight",
+        glyphName: "glyph-name",
+        glyphOrientationHorizontal: "glyph-orientation-horizontal",
+        glyphOrientationVertical: "glyph-orientation-vertical",
+        hrefLang: "hreflang",
+        horizAdvX: "horiz-adv-x",
+        horizOriginX: "horiz-origin-x",
+        horizOriginY: "horiz-origin-y",
+        imageRendering: "image-rendering",
+        letterSpacing: "letter-spacing",
+        lightingColor: "lighting-color",
+        markerEnd: "marker-end",
+        markerMid: "marker-mid",
+        markerStart: "marker-start",
+        maskType: "mask-type",
+        navDown: "nav-down",
+        navDownLeft: "nav-down-left",
+        navDownRight: "nav-down-right",
+        navLeft: "nav-left",
+        navNext: "nav-next",
+        navPrev: "nav-prev",
+        navRight: "nav-right",
+        navUp: "nav-up",
+        navUpLeft: "nav-up-left",
+        navUpRight: "nav-up-right",
+        onAbort: "onabort",
+        onActivate: "onactivate",
+        onAfterPrint: "onafterprint",
+        onBeforePrint: "onbeforeprint",
+        onBegin: "onbegin",
+        onCancel: "oncancel",
+        onCanPlay: "oncanplay",
+        onCanPlayThrough: "oncanplaythrough",
+        onChange: "onchange",
+        onClick: "onclick",
+        onClose: "onclose",
+        onCopy: "oncopy",
+        onCueChange: "oncuechange",
+        onCut: "oncut",
+        onDblClick: "ondblclick",
+        onDrag: "ondrag",
+        onDragEnd: "ondragend",
+        onDragEnter: "ondragenter",
+        onDragExit: "ondragexit",
+        onDragLeave: "ondragleave",
+        onDragOver: "ondragover",
+        onDragStart: "ondragstart",
+        onDrop: "ondrop",
+        onDurationChange: "ondurationchange",
+        onEmptied: "onemptied",
+        onEnd: "onend",
+        onEnded: "onended",
+        onError: "onerror",
+        onFocus: "onfocus",
+        onFocusIn: "onfocusin",
+        onFocusOut: "onfocusout",
+        onHashChange: "onhashchange",
+        onInput: "oninput",
+        onInvalid: "oninvalid",
+        onKeyDown: "onkeydown",
+        onKeyPress: "onkeypress",
+        onKeyUp: "onkeyup",
+        onLoad: "onload",
+        onLoadedData: "onloadeddata",
+        onLoadedMetadata: "onloadedmetadata",
+        onLoadStart: "onloadstart",
+        onMessage: "onmessage",
+        onMouseDown: "onmousedown",
+        onMouseEnter: "onmouseenter",
+        onMouseLeave: "onmouseleave",
+        onMouseMove: "onmousemove",
+        onMouseOut: "onmouseout",
+        onMouseOver: "onmouseover",
+        onMouseUp: "onmouseup",
+        onMouseWheel: "onmousewheel",
+        onOffline: "onoffline",
+        onOnline: "ononline",
+        onPageHide: "onpagehide",
+        onPageShow: "onpageshow",
+        onPaste: "onpaste",
+        onPause: "onpause",
+        onPlay: "onplay",
+        onPlaying: "onplaying",
+        onPopState: "onpopstate",
+        onProgress: "onprogress",
+        onRateChange: "onratechange",
+        onRepeat: "onrepeat",
+        onReset: "onreset",
+        onResize: "onresize",
+        onScroll: "onscroll",
+        onSeeked: "onseeked",
+        onSeeking: "onseeking",
+        onSelect: "onselect",
+        onShow: "onshow",
+        onStalled: "onstalled",
+        onStorage: "onstorage",
+        onSubmit: "onsubmit",
+        onSuspend: "onsuspend",
+        onTimeUpdate: "ontimeupdate",
+        onToggle: "ontoggle",
+        onUnload: "onunload",
+        onVolumeChange: "onvolumechange",
+        onWaiting: "onwaiting",
+        onZoom: "onzoom",
+        overlinePosition: "overline-position",
+        overlineThickness: "overline-thickness",
+        paintOrder: "paint-order",
+        panose1: "panose-1",
+        pointerEvents: "pointer-events",
+        referrerPolicy: "referrerpolicy",
+        renderingIntent: "rendering-intent",
+        shapeRendering: "shape-rendering",
+        stopColor: "stop-color",
+        stopOpacity: "stop-opacity",
+        strikethroughPosition: "strikethrough-position",
+        strikethroughThickness: "strikethrough-thickness",
+        strokeDashArray: "stroke-dasharray",
+        strokeDashOffset: "stroke-dashoffset",
+        strokeLineCap: "stroke-linecap",
+        strokeLineJoin: "stroke-linejoin",
+        strokeMiterLimit: "stroke-miterlimit",
+        strokeOpacity: "stroke-opacity",
+        strokeWidth: "stroke-width",
+        tabIndex: "tabindex",
+        textAnchor: "text-anchor",
+        textDecoration: "text-decoration",
+        textRendering: "text-rendering",
+        transformOrigin: "transform-origin",
+        typeOf: "typeof",
+        underlinePosition: "underline-position",
+        underlineThickness: "underline-thickness",
+        unicodeBidi: "unicode-bidi",
+        unicodeRange: "unicode-range",
+        unitsPerEm: "units-per-em",
+        vAlphabetic: "v-alphabetic",
+        vHanging: "v-hanging",
+        vIdeographic: "v-ideographic",
+        vMathematical: "v-mathematical",
+        vectorEffect: "vector-effect",
+        vertAdvY: "vert-adv-y",
+        vertOriginX: "vert-origin-x",
+        vertOriginY: "vert-origin-y",
+        wordSpacing: "word-spacing",
+        writingMode: "writing-mode",
+        xHeight: "x-height",
+        // These were camelcased in Tiny. Now lowercased in SVG 2
+        playbackOrder: "playbackorder",
+        timelineBegin: "timelinebegin"
+      },
+      properties: {
+        about: commaOrSpaceSeparated,
+        accentHeight: number,
+        accumulate: null,
+        additive: null,
+        alignmentBaseline: null,
+        alphabetic: number,
+        amplitude: number,
+        arabicForm: null,
+        ascent: number,
+        attributeName: null,
+        attributeType: null,
+        azimuth: number,
+        bandwidth: null,
+        baselineShift: null,
+        baseFrequency: null,
+        baseProfile: null,
+        bbox: null,
+        begin: null,
+        bias: number,
+        by: null,
+        calcMode: null,
+        capHeight: number,
+        className: spaceSeparated,
+        clip: null,
+        clipPath: null,
+        clipPathUnits: null,
+        clipRule: null,
+        color: null,
+        colorInterpolation: null,
+        colorInterpolationFilters: null,
+        colorProfile: null,
+        colorRendering: null,
+        content: null,
+        contentScriptType: null,
+        contentStyleType: null,
+        crossOrigin: null,
+        cursor: null,
+        cx: null,
+        cy: null,
+        d: null,
+        dataType: null,
+        defaultAction: null,
+        descent: number,
+        diffuseConstant: number,
+        direction: null,
+        display: null,
+        dur: null,
+        divisor: number,
+        dominantBaseline: null,
+        download: boolean,
+        dx: null,
+        dy: null,
+        edgeMode: null,
+        editable: null,
+        elevation: number,
+        enableBackground: null,
+        end: null,
+        event: null,
+        exponent: number,
+        externalResourcesRequired: null,
+        fill: null,
+        fillOpacity: number,
+        fillRule: null,
+        filter: null,
+        filterRes: null,
+        filterUnits: null,
+        floodColor: null,
+        floodOpacity: null,
+        focusable: null,
+        focusHighlight: null,
+        fontFamily: null,
+        fontSize: null,
+        fontSizeAdjust: null,
+        fontStretch: null,
+        fontStyle: null,
+        fontVariant: null,
+        fontWeight: null,
+        format: null,
+        fr: null,
+        from: null,
+        fx: null,
+        fy: null,
+        g1: commaSeparated,
+        g2: commaSeparated,
+        glyphName: commaSeparated,
+        glyphOrientationHorizontal: null,
+        glyphOrientationVertical: null,
+        glyphRef: null,
+        gradientTransform: null,
+        gradientUnits: null,
+        handler: null,
+        hanging: number,
+        hatchContentUnits: null,
+        hatchUnits: null,
+        height: null,
+        href: null,
+        hrefLang: null,
+        horizAdvX: number,
+        horizOriginX: number,
+        horizOriginY: number,
+        id: null,
+        ideographic: number,
+        imageRendering: null,
+        initialVisibility: null,
+        in: null,
+        in2: null,
+        intercept: number,
+        k: number,
+        k1: number,
+        k2: number,
+        k3: number,
+        k4: number,
+        kernelMatrix: commaOrSpaceSeparated,
+        kernelUnitLength: null,
+        keyPoints: null,
+        // SEMI_COLON_SEPARATED
+        keySplines: null,
+        // SEMI_COLON_SEPARATED
+        keyTimes: null,
+        // SEMI_COLON_SEPARATED
+        kerning: null,
+        lang: null,
+        lengthAdjust: null,
+        letterSpacing: null,
+        lightingColor: null,
+        limitingConeAngle: number,
+        local: null,
+        markerEnd: null,
+        markerMid: null,
+        markerStart: null,
+        markerHeight: null,
+        markerUnits: null,
+        markerWidth: null,
+        mask: null,
+        maskContentUnits: null,
+        maskType: null,
+        maskUnits: null,
+        mathematical: null,
+        max: null,
+        media: null,
+        mediaCharacterEncoding: null,
+        mediaContentEncodings: null,
+        mediaSize: number,
+        mediaTime: null,
+        method: null,
+        min: null,
+        mode: null,
+        name: null,
+        navDown: null,
+        navDownLeft: null,
+        navDownRight: null,
+        navLeft: null,
+        navNext: null,
+        navPrev: null,
+        navRight: null,
+        navUp: null,
+        navUpLeft: null,
+        navUpRight: null,
+        numOctaves: null,
+        observer: null,
+        offset: null,
+        onAbort: null,
+        onActivate: null,
+        onAfterPrint: null,
+        onBeforePrint: null,
+        onBegin: null,
+        onCancel: null,
+        onCanPlay: null,
+        onCanPlayThrough: null,
+        onChange: null,
+        onClick: null,
+        onClose: null,
+        onCopy: null,
+        onCueChange: null,
+        onCut: null,
+        onDblClick: null,
+        onDrag: null,
+        onDragEnd: null,
+        onDragEnter: null,
+        onDragExit: null,
+        onDragLeave: null,
+        onDragOver: null,
+        onDragStart: null,
+        onDrop: null,
+        onDurationChange: null,
+        onEmptied: null,
+        onEnd: null,
+        onEnded: null,
+        onError: null,
+        onFocus: null,
+        onFocusIn: null,
+        onFocusOut: null,
+        onHashChange: null,
+        onInput: null,
+        onInvalid: null,
+        onKeyDown: null,
+        onKeyPress: null,
+        onKeyUp: null,
+        onLoad: null,
+        onLoadedData: null,
+        onLoadedMetadata: null,
+        onLoadStart: null,
+        onMessage: null,
+        onMouseDown: null,
+        onMouseEnter: null,
+        onMouseLeave: null,
+        onMouseMove: null,
+        onMouseOut: null,
+        onMouseOver: null,
+        onMouseUp: null,
+        onMouseWheel: null,
+        onOffline: null,
+        onOnline: null,
+        onPageHide: null,
+        onPageShow: null,
+        onPaste: null,
+        onPause: null,
+        onPlay: null,
+        onPlaying: null,
+        onPopState: null,
+        onProgress: null,
+        onRateChange: null,
+        onRepeat: null,
+        onReset: null,
+        onResize: null,
+        onScroll: null,
+        onSeeked: null,
+        onSeeking: null,
+        onSelect: null,
+        onShow: null,
+        onStalled: null,
+        onStorage: null,
+        onSubmit: null,
+        onSuspend: null,
+        onTimeUpdate: null,
+        onToggle: null,
+        onUnload: null,
+        onVolumeChange: null,
+        onWaiting: null,
+        onZoom: null,
+        opacity: null,
+        operator: null,
+        order: null,
+        orient: null,
+        orientation: null,
+        origin: null,
+        overflow: null,
+        overlay: null,
+        overlinePosition: number,
+        overlineThickness: number,
+        paintOrder: null,
+        panose1: null,
+        path: null,
+        pathLength: number,
+        patternContentUnits: null,
+        patternTransform: null,
+        patternUnits: null,
+        phase: null,
+        ping: spaceSeparated,
+        pitch: null,
+        playbackOrder: null,
+        pointerEvents: null,
+        points: null,
+        pointsAtX: number,
+        pointsAtY: number,
+        pointsAtZ: number,
+        preserveAlpha: null,
+        preserveAspectRatio: null,
+        primitiveUnits: null,
+        propagate: null,
+        property: commaOrSpaceSeparated,
+        r: null,
+        radius: null,
+        referrerPolicy: null,
+        refX: null,
+        refY: null,
+        rel: commaOrSpaceSeparated,
+        rev: commaOrSpaceSeparated,
+        renderingIntent: null,
+        repeatCount: null,
+        repeatDur: null,
+        requiredExtensions: commaOrSpaceSeparated,
+        requiredFeatures: commaOrSpaceSeparated,
+        requiredFonts: commaOrSpaceSeparated,
+        requiredFormats: commaOrSpaceSeparated,
+        resource: null,
+        restart: null,
+        result: null,
+        rotate: null,
+        rx: null,
+        ry: null,
+        scale: null,
+        seed: null,
+        shapeRendering: null,
+        side: null,
+        slope: null,
+        snapshotTime: null,
+        specularConstant: number,
+        specularExponent: number,
+        spreadMethod: null,
+        spacing: null,
+        startOffset: null,
+        stdDeviation: null,
+        stemh: null,
+        stemv: null,
+        stitchTiles: null,
+        stopColor: null,
+        stopOpacity: null,
+        strikethroughPosition: number,
+        strikethroughThickness: number,
+        string: null,
+        stroke: null,
+        strokeDashArray: commaOrSpaceSeparated,
+        strokeDashOffset: null,
+        strokeLineCap: null,
+        strokeLineJoin: null,
+        strokeMiterLimit: number,
+        strokeOpacity: number,
+        strokeWidth: null,
+        style: null,
+        surfaceScale: number,
+        syncBehavior: null,
+        syncBehaviorDefault: null,
+        syncMaster: null,
+        syncTolerance: null,
+        syncToleranceDefault: null,
+        systemLanguage: commaOrSpaceSeparated,
+        tabIndex: number,
+        tableValues: null,
+        target: null,
+        targetX: number,
+        targetY: number,
+        textAnchor: null,
+        textDecoration: null,
+        textRendering: null,
+        textLength: null,
+        timelineBegin: null,
+        title: null,
+        transformBehavior: null,
+        type: null,
+        typeOf: commaOrSpaceSeparated,
+        to: null,
+        transform: null,
+        transformOrigin: null,
+        u1: null,
+        u2: null,
+        underlinePosition: number,
+        underlineThickness: number,
+        unicode: null,
+        unicodeBidi: null,
+        unicodeRange: null,
+        unitsPerEm: number,
+        values: null,
+        vAlphabetic: number,
+        vMathematical: number,
+        vectorEffect: null,
+        vHanging: number,
+        vIdeographic: number,
+        version: null,
+        vertAdvY: number,
+        vertOriginX: number,
+        vertOriginY: number,
+        viewBox: null,
+        viewTarget: null,
+        visibility: null,
+        width: null,
+        widths: null,
+        wordSpacing: null,
+        writingMode: null,
+        x: null,
+        x1: null,
+        x2: null,
+        xChannelSelector: null,
+        xHeight: number,
+        y: null,
+        y1: null,
+        y2: null,
+        yChannelSelector: null,
+        z: null,
+        zoomAndPan: null
+      },
+      space: "svg",
+      transform: caseSensitiveTransform
+    });
+  }
+});
+
+// shell-source/node_modules/property-information/lib/xlink.js
+var xlink;
+var init_xlink = __esm({
+  "shell-source/node_modules/property-information/lib/xlink.js"() {
+    init_define_import_meta_env();
+    init_create();
+    xlink = create2({
+      properties: {
+        xLinkActuate: null,
+        xLinkArcRole: null,
+        xLinkHref: null,
+        xLinkRole: null,
+        xLinkShow: null,
+        xLinkTitle: null,
+        xLinkType: null
+      },
+      space: "xlink",
+      transform(_, property) {
+        return "xlink:" + property.slice(5).toLowerCase();
+      }
+    });
+  }
+});
+
+// shell-source/node_modules/property-information/lib/xmlns.js
+var xmlns;
+var init_xmlns = __esm({
+  "shell-source/node_modules/property-information/lib/xmlns.js"() {
+    init_define_import_meta_env();
+    init_create();
+    init_case_insensitive_transform();
+    xmlns = create2({
+      attributes: { xmlnsxlink: "xmlns:xlink" },
+      properties: { xmlnsXLink: null, xmlns: null },
+      space: "xmlns",
+      transform: caseInsensitiveTransform
+    });
+  }
+});
+
+// shell-source/node_modules/property-information/lib/xml.js
+var xml2;
+var init_xml = __esm({
+  "shell-source/node_modules/property-information/lib/xml.js"() {
+    init_define_import_meta_env();
+    init_create();
+    xml2 = create2({
+      properties: { xmlBase: null, xmlLang: null, xmlSpace: null },
+      space: "xml",
+      transform(_, property) {
+        return "xml:" + property.slice(3).toLowerCase();
+      }
+    });
+  }
+});
+
+// shell-source/node_modules/property-information/lib/hast-to-react.js
+var hastToReact;
+var init_hast_to_react = __esm({
+  "shell-source/node_modules/property-information/lib/hast-to-react.js"() {
+    init_define_import_meta_env();
+    hastToReact = {
+      classId: "classID",
+      dataType: "datatype",
+      itemId: "itemID",
+      strokeDashArray: "strokeDasharray",
+      strokeDashOffset: "strokeDashoffset",
+      strokeLineCap: "strokeLinecap",
+      strokeLineJoin: "strokeLinejoin",
+      strokeMiterLimit: "strokeMiterlimit",
+      typeOf: "typeof",
+      xLinkActuate: "xlinkActuate",
+      xLinkArcRole: "xlinkArcrole",
+      xLinkHref: "xlinkHref",
+      xLinkRole: "xlinkRole",
+      xLinkShow: "xlinkShow",
+      xLinkTitle: "xlinkTitle",
+      xLinkType: "xlinkType",
+      xmlnsXLink: "xmlnsXlink"
+    };
+  }
+});
+
+// shell-source/node_modules/property-information/lib/find.js
+function find(schema, value) {
+  const normal = normalize(value);
+  let property = value;
+  let Type = Info;
+  if (normal in schema.normal) {
+    return schema.property[schema.normal[normal]];
+  }
+  if (normal.length > 4 && normal.slice(0, 4) === "data" && valid.test(value)) {
+    if (value.charAt(4) === "-") {
+      const rest = value.slice(5).replace(dash, camelcase);
+      property = "data" + rest.charAt(0).toUpperCase() + rest.slice(1);
+    } else {
+      const rest = value.slice(4);
+      if (!dash.test(rest)) {
+        let dashes = rest.replace(cap, kebab);
+        if (dashes.charAt(0) !== "-") {
+          dashes = "-" + dashes;
+        }
+        value = "data" + dashes;
+      }
+    }
+    Type = DefinedInfo;
+  }
+  return new Type(property, value);
+}
+function kebab($0) {
+  return "-" + $0.toLowerCase();
+}
+function camelcase($0) {
+  return $0.charAt(1).toUpperCase();
+}
+var cap, dash, valid;
+var init_find = __esm({
+  "shell-source/node_modules/property-information/lib/find.js"() {
+    init_define_import_meta_env();
+    init_defined_info();
+    init_info();
+    init_normalize();
+    cap = /[A-Z]/g;
+    dash = /-[a-z]/g;
+    valid = /^data[-\w.:]+$/i;
+  }
+});
+
+// shell-source/node_modules/property-information/index.js
+var html3, svg3;
+var init_property_information = __esm({
+  "shell-source/node_modules/property-information/index.js"() {
+    init_define_import_meta_env();
+    init_merge();
+    init_aria();
+    init_html();
+    init_svg();
+    init_xlink();
+    init_xmlns();
+    init_xml();
+    init_hast_to_react();
+    init_find();
+    html3 = merge([aria, html2, xlink, xmlns, xml2], "html");
+    svg3 = merge([aria, svg2, xlink, xmlns, xml2], "svg");
+  }
+});
+
+// shell-source/node_modules/space-separated-tokens/index.js
+function stringify2(values) {
+  return values.join(" ").trim();
+}
+var init_space_separated_tokens = __esm({
+  "shell-source/node_modules/space-separated-tokens/index.js"() {
+    init_define_import_meta_env();
+  }
+});
+
+// shell-source/node_modules/inline-style-parser/esm/index.mjs
+function index(style, options) {
+  if (typeof style !== "string") {
+    throw new TypeError("First argument must be a string");
+  }
+  if (!style) return [];
+  options = options || {};
+  var lineno = 1;
+  var column = 1;
+  function updatePosition(str2) {
+    var lines = str2.match(NEWLINE_REGEX);
+    if (lines) lineno += lines.length;
+    var i = str2.lastIndexOf(NEWLINE);
+    column = ~i ? str2.length - i : column + str2.length;
+  }
+  function position3() {
+    var start2 = { line: lineno, column };
+    return function(node2) {
+      node2.position = new Position(start2);
+      whitespace2();
+      return node2;
+    };
+  }
+  function Position(start2) {
+    this.start = start2;
+    this.end = { line: lineno, column };
+    this.source = options.source;
+  }
+  Position.prototype.content = style;
+  function error(msg) {
+    var err = new Error(
+      options.source + ":" + lineno + ":" + column + ": " + msg
+    );
+    err.reason = msg;
+    err.filename = options.source;
+    err.line = lineno;
+    err.column = column;
+    err.source = style;
+    if (options.silent) ;
+    else {
+      throw err;
+    }
+  }
+  function match(re2) {
+    var m = re2.exec(style);
+    if (!m) return;
+    var str2 = m[0];
+    updatePosition(str2);
+    style = style.slice(str2.length);
+    return m;
+  }
+  function whitespace2() {
+    match(WHITESPACE_REGEX);
+  }
+  function comments(rules) {
+    var c;
+    while (c = comment()) {
+      rules.push(c);
+    }
+    return rules;
+  }
+  function comment() {
+    var pos = position3();
+    if (FORWARD_SLASH != style.charAt(0) || ASTERISK != style.charAt(1)) return;
+    var i = 2;
+    while (EMPTY_STRING != style.charAt(i) && (ASTERISK != style.charAt(i) || FORWARD_SLASH != style.charAt(i + 1))) {
+      ++i;
+    }
+    i += 2;
+    if (EMPTY_STRING === style.charAt(i - 1)) {
+      return error("End of comment missing");
+    }
+    var str2 = style.slice(2, i - 2);
+    column += 2;
+    updatePosition(str2);
+    style = style.slice(i);
+    column += 2;
+    return pos({
+      type: TYPE_COMMENT,
+      comment: str2
+    });
+  }
+  function declaration() {
+    var pos = position3();
+    var prop = match(PROPERTY_REGEX);
+    if (!prop) return;
+    comment();
+    if (!match(COLON_REGEX)) return error("property missing ':'");
+    var val = match(VALUE_REGEX);
+    var ret = pos({
+      type: TYPE_DECLARATION,
+      property: prop[0].replace(COMMENT_REGEX, EMPTY_STRING).trim(),
+      value: val ? val[0].replace(COMMENT_REGEX, EMPTY_STRING).trim() : EMPTY_STRING
+    });
+    match(SEMICOLON_REGEX);
+    return ret;
+  }
+  function declarations() {
+    var decls = [];
+    comments(decls);
+    var decl;
+    while (decl = declaration()) {
+      decls.push(decl);
+      comments(decls);
+    }
+    return decls;
+  }
+  whitespace2();
+  return declarations();
+}
+var COMMENT_REGEX, NEWLINE_REGEX, WHITESPACE_REGEX, PROPERTY_REGEX, COLON_REGEX, VALUE_REGEX, SEMICOLON_REGEX, NEWLINE, FORWARD_SLASH, ASTERISK, EMPTY_STRING, TYPE_COMMENT, TYPE_DECLARATION;
+var init_esm = __esm({
+  "shell-source/node_modules/inline-style-parser/esm/index.mjs"() {
+    init_define_import_meta_env();
+    COMMENT_REGEX = /\/\*(?:[^*]|\*(?!\/))*\*\//g;
+    NEWLINE_REGEX = /\n/g;
+    WHITESPACE_REGEX = /^\s*/;
+    PROPERTY_REGEX = /^(\*?[-#/*\\\w]+(\[[0-9a-z_-]+\])?)\s*/;
+    COLON_REGEX = /^:\s*/;
+    VALUE_REGEX = /^((?:'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|url\((?:'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|[^)]*)\)|[^};])+)/;
+    SEMICOLON_REGEX = /^[;\s]*/;
+    NEWLINE = "\n";
+    FORWARD_SLASH = "/";
+    ASTERISK = "*";
+    EMPTY_STRING = "";
+    TYPE_COMMENT = "comment";
+    TYPE_DECLARATION = "declaration";
+  }
+});
+
+// shell-source/node_modules/style-to-object/esm/index.mjs
+function StyleToObject(style, iterator) {
+  let styleObject = null;
+  if (!style || typeof style !== "string") return styleObject;
+  const declarations = index(style);
+  const hasIterator = typeof iterator === "function";
+  declarations.forEach((declaration) => {
+    if (declaration.type !== "declaration") return;
+    const { property, value } = declaration;
+    if (hasIterator) iterator(property, value, declaration);
+    else if (value) {
+      styleObject = styleObject ?? {};
+      styleObject[property] = value;
+    }
+  });
+  return styleObject;
+}
+var init_esm2 = __esm({
+  "shell-source/node_modules/style-to-object/esm/index.mjs"() {
+    init_define_import_meta_env();
+    init_esm();
+  }
+});
+
+// shell-source/node_modules/unist-util-position/lib/index.js
+function point(type) {
+  return point4;
+  function point4(node2) {
+    const point5 = node2 && node2.position && node2.position[type] || {};
+    if (typeof point5.line === "number" && point5.line > 0 && typeof point5.column === "number" && point5.column > 0) {
+      return {
+        line: point5.line,
+        column: point5.column,
+        offset: typeof point5.offset === "number" && point5.offset > -1 ? point5.offset : void 0
+      };
+    }
+  }
+}
+function position(node2) {
+  const start2 = pointStart(node2);
+  const end = pointEnd(node2);
+  if (start2 && end) {
+    return { start: start2, end };
+  }
+}
+var pointEnd, pointStart;
+var init_lib3 = __esm({
+  "shell-source/node_modules/unist-util-position/lib/index.js"() {
+    init_define_import_meta_env();
+    pointEnd = point("end");
+    pointStart = point("start");
+  }
+});
+
+// shell-source/node_modules/unist-util-position/index.js
+var init_unist_util_position = __esm({
+  "shell-source/node_modules/unist-util-position/index.js"() {
+    init_define_import_meta_env();
+    init_lib3();
+  }
+});
+
+// shell-source/node_modules/unist-util-stringify-position/lib/index.js
+function stringifyPosition(value) {
+  if (!value || typeof value !== "object") {
+    return "";
+  }
+  if ("position" in value || "type" in value) {
+    return position2(value.position);
+  }
+  if ("start" in value || "end" in value) {
+    return position2(value);
+  }
+  if ("line" in value || "column" in value) {
+    return point2(value);
+  }
+  return "";
+}
+function point2(point4) {
+  return index2(point4 && point4.line) + ":" + index2(point4 && point4.column);
+}
+function position2(pos) {
+  return point2(pos && pos.start) + "-" + point2(pos && pos.end);
+}
+function index2(value) {
+  return value && typeof value === "number" ? value : 1;
+}
+var init_lib4 = __esm({
+  "shell-source/node_modules/unist-util-stringify-position/lib/index.js"() {
+    init_define_import_meta_env();
+  }
+});
+
+// shell-source/node_modules/unist-util-stringify-position/index.js
+var init_unist_util_stringify_position = __esm({
+  "shell-source/node_modules/unist-util-stringify-position/index.js"() {
+    init_define_import_meta_env();
+    init_lib4();
+  }
+});
+
+// shell-source/node_modules/vfile-message/lib/index.js
+var VFileMessage;
+var init_lib5 = __esm({
+  "shell-source/node_modules/vfile-message/lib/index.js"() {
+    init_define_import_meta_env();
+    init_unist_util_stringify_position();
+    VFileMessage = class extends Error {
+      /**
+       * Create a message for `reason`.
+       *
+       * > 🪦 **Note**: also has obsolete signatures.
+       *
+       * @overload
+       * @param {string} reason
+       *   Reason for message, should use markdown.
+       * @param {Options | null | undefined} [options]
+       *   Configuration (optional).
+       * @returns
+       *   Instance of `VFileMessage`.
+       *
+       * @overload
+       * @param {string} reason
+       *   Reason for message, should use markdown.
+       * @param {Node | NodeLike | null | undefined} parent
+       *   Node or node-like, used for `ancestors` and `place`.
+       * @param {string | null | undefined} [origin]
+       *   Place in code where the message originates (optional).
+       * @returns
+       *   Instance of `VFileMessage`.
+       *
+       * @overload
+       * @param {string} reason
+       *   Reason for message, should use markdown.
+       * @param {Point | Position | null | undefined} place
+       *   Place of message.
+       * @param {string | null | undefined} [origin]
+       *   Place in code where the message originates (optional).
+       * @returns
+       *   Instance of `VFileMessage`.
+       *
+       * @overload
+       * @param {string} reason
+       *   Reason for message, should use markdown.
+       * @param {string | null | undefined} [origin]
+       *   Place in code where the message originates (optional).
+       * @returns
+       *   Instance of `VFileMessage`.
+       *
+       * @overload
+       * @param {Error | VFileMessage} cause
+       *   Original error cause of the message.
+       * @param {Node | NodeLike | null | undefined} parent
+       *   Node or node-like, used for `ancestors` and `place`.
+       * @param {string | null | undefined} [origin]
+       *   Place in code where the message originates (optional).
+       * @returns
+       *   Instance of `VFileMessage`.
+       *
+       * @overload
+       * @param {Error | VFileMessage} cause
+       *   Original error cause of the message.
+       * @param {Point | Position | null | undefined} place
+       *   Place of message.
+       * @param {string | null | undefined} [origin]
+       *   Place in code where the message originates (optional).
+       * @returns
+       *   Instance of `VFileMessage`.
+       *
+       * @overload
+       * @param {Error | VFileMessage} cause
+       *   Original error cause of the message.
+       * @param {string | null | undefined} [origin]
+       *   Place in code where the message originates (optional).
+       * @returns
+       *   Instance of `VFileMessage`.
+       *
+       * @param {Error | VFileMessage | string} causeOrReason
+       *   Reason for message, should use markdown.
+       * @param {Node | NodeLike | Options | Point | Position | string | null | undefined} [optionsOrParentOrPlace]
+       *   Configuration (optional).
+       * @param {string | null | undefined} [origin]
+       *   Place in code where the message originates (example:
+       *   `'my-package:my-rule'` or `'my-rule'`).
+       * @returns
+       *   Instance of `VFileMessage`.
+       */
+      // eslint-disable-next-line complexity
+      constructor(causeOrReason, optionsOrParentOrPlace, origin) {
+        super();
+        if (typeof optionsOrParentOrPlace === "string") {
+          origin = optionsOrParentOrPlace;
+          optionsOrParentOrPlace = void 0;
+        }
+        let reason = "";
+        let options = {};
+        let legacyCause = false;
+        if (optionsOrParentOrPlace) {
+          if ("line" in optionsOrParentOrPlace && "column" in optionsOrParentOrPlace) {
+            options = { place: optionsOrParentOrPlace };
+          } else if ("start" in optionsOrParentOrPlace && "end" in optionsOrParentOrPlace) {
+            options = { place: optionsOrParentOrPlace };
+          } else if ("type" in optionsOrParentOrPlace) {
+            options = {
+              ancestors: [optionsOrParentOrPlace],
+              place: optionsOrParentOrPlace.position
+            };
+          } else {
+            options = { ...optionsOrParentOrPlace };
+          }
+        }
+        if (typeof causeOrReason === "string") {
+          reason = causeOrReason;
+        } else if (!options.cause && causeOrReason) {
+          legacyCause = true;
+          reason = causeOrReason.message;
+          options.cause = causeOrReason;
+        }
+        if (!options.ruleId && !options.source && typeof origin === "string") {
+          const index3 = origin.indexOf(":");
+          if (index3 === -1) {
+            options.ruleId = origin;
+          } else {
+            options.source = origin.slice(0, index3);
+            options.ruleId = origin.slice(index3 + 1);
+          }
+        }
+        if (!options.place && options.ancestors) {
+          const parent = options.ancestors[options.ancestors.length - 1];
+          if (parent) {
+            options.place = parent.position;
+          }
+        }
+        const start2 = options.place && "start" in options.place ? options.place.start : options.place;
+        this.ancestors = options.ancestors || void 0;
+        this.cause = options.cause || void 0;
+        this.column = start2 ? start2.column : void 0;
+        this.fatal = void 0;
+        this.file = "";
+        this.message = reason;
+        this.line = start2 ? start2.line : void 0;
+        this.name = stringifyPosition(options.place) || "1:1";
+        this.place = options.place || void 0;
+        this.reason = this.message;
+        this.ruleId = options.ruleId || void 0;
+        this.source = options.source || void 0;
+        this.stack = legacyCause && options.cause && typeof options.cause.stack === "string" ? options.cause.stack : "";
+        this.actual = void 0;
+        this.expected = void 0;
+        this.note = void 0;
+        this.url = void 0;
+      }
+    };
+    Object.defineProperties(VFileMessage.prototype, {
+      file: { configurable: true, enumerable: true, value: "", writable: true },
+      name: { configurable: true, enumerable: true, value: "", writable: true },
+      reason: { configurable: true, enumerable: true, value: "", writable: true },
+      message: { configurable: true, enumerable: true, value: "", writable: true },
+      stack: { configurable: true, enumerable: true, value: "", writable: true },
+      column: { configurable: true, enumerable: true, writable: true },
+      line: { configurable: true, enumerable: true, writable: true },
+      ancestors: { configurable: true, enumerable: true, writable: true },
+      cause: { configurable: true, enumerable: true, writable: true },
+      fatal: { configurable: true, enumerable: true, writable: true },
+      place: { configurable: true, enumerable: true, writable: true },
+      ruleId: { configurable: true, enumerable: true, writable: true },
+      source: { configurable: true, enumerable: true, writable: true }
+    });
+  }
+});
+
+// shell-source/node_modules/vfile-message/index.js
+var init_vfile_message = __esm({
+  "shell-source/node_modules/vfile-message/index.js"() {
+    init_define_import_meta_env();
+    init_lib5();
+  }
+});
+
+// shell-source/node_modules/hast-util-to-jsx-runtime/lib/index.js
+function toJsxRuntime(tree, options) {
+  if (!options || options.Fragment === void 0) {
+    throw new TypeError("Expected `Fragment` in options");
+  }
+  const filePath = options.filePath || void 0;
+  let create3;
+  if (options.development) {
+    if (typeof options.jsxDEV !== "function") {
+      throw new TypeError(
+        "Expected `jsxDEV` in options when `development: true`"
+      );
+    }
+    create3 = developmentCreate(filePath, options.jsxDEV);
+  } else {
+    if (typeof options.jsx !== "function") {
+      throw new TypeError("Expected `jsx` in production options");
+    }
+    if (typeof options.jsxs !== "function") {
+      throw new TypeError("Expected `jsxs` in production options");
+    }
+    create3 = productionCreate(filePath, options.jsx, options.jsxs);
+  }
+  const state2 = {
+    Fragment: options.Fragment,
+    ancestors: [],
+    components: options.components || {},
+    create: create3,
+    elementAttributeNameCase: options.elementAttributeNameCase || "react",
+    evaluater: options.createEvaluater ? options.createEvaluater() : void 0,
+    filePath,
+    ignoreInvalidStyle: options.ignoreInvalidStyle || false,
+    passKeys: options.passKeys !== false,
+    passNode: options.passNode || false,
+    schema: options.space === "svg" ? svg3 : html3,
+    stylePropertyNameCase: options.stylePropertyNameCase || "dom",
+    tableCellAlignToStyle: options.tableCellAlignToStyle !== false
+  };
+  const result = one(state2, tree, void 0);
+  if (result && typeof result !== "string") {
+    return result;
+  }
+  return state2.create(
+    tree,
+    state2.Fragment,
+    { children: result || void 0 },
+    void 0
+  );
+}
+function one(state2, node2, key) {
+  if (node2.type === "element") {
+    return element(state2, node2, key);
+  }
+  if (node2.type === "mdxFlowExpression" || node2.type === "mdxTextExpression") {
+    return mdxExpression(state2, node2);
+  }
+  if (node2.type === "mdxJsxFlowElement" || node2.type === "mdxJsxTextElement") {
+    return mdxJsxElement(state2, node2, key);
+  }
+  if (node2.type === "mdxjsEsm") {
+    return mdxEsm(state2, node2);
+  }
+  if (node2.type === "root") {
+    return root(state2, node2, key);
+  }
+  if (node2.type === "text") {
+    return text2(state2, node2);
+  }
+}
+function element(state2, node2, key) {
+  const parentSchema = state2.schema;
+  let schema = parentSchema;
+  if (node2.tagName.toLowerCase() === "svg" && parentSchema.space === "html") {
+    schema = svg3;
+    state2.schema = schema;
+  }
+  state2.ancestors.push(node2);
+  const type = findComponentFromName(state2, node2.tagName, false);
+  const props = createElementProps(state2, node2);
+  let children = createChildren(state2, node2);
+  if (tableElements.has(node2.tagName)) {
+    children = children.filter(function(child) {
+      return typeof child === "string" ? !whitespace(child) : true;
+    });
+  }
+  addNode(state2, props, type, node2);
+  addChildren(props, children);
+  state2.ancestors.pop();
+  state2.schema = parentSchema;
+  return state2.create(node2, type, props, key);
+}
+function mdxExpression(state2, node2) {
+  if (node2.data && node2.data.estree && state2.evaluater) {
+    const program = node2.data.estree;
+    const expression = program.body[0];
+    ok(expression.type === "ExpressionStatement");
+    return (
+      /** @type {Child | undefined} */
+      state2.evaluater.evaluateExpression(expression.expression)
+    );
+  }
+  crashEstree(state2, node2.position);
+}
+function mdxEsm(state2, node2) {
+  if (node2.data && node2.data.estree && state2.evaluater) {
+    return (
+      /** @type {Child | undefined} */
+      state2.evaluater.evaluateProgram(node2.data.estree)
+    );
+  }
+  crashEstree(state2, node2.position);
+}
+function mdxJsxElement(state2, node2, key) {
+  const parentSchema = state2.schema;
+  let schema = parentSchema;
+  if (node2.name === "svg" && parentSchema.space === "html") {
+    schema = svg3;
+    state2.schema = schema;
+  }
+  state2.ancestors.push(node2);
+  const type = node2.name === null ? state2.Fragment : findComponentFromName(state2, node2.name, true);
+  const props = createJsxElementProps(state2, node2);
+  const children = createChildren(state2, node2);
+  addNode(state2, props, type, node2);
+  addChildren(props, children);
+  state2.ancestors.pop();
+  state2.schema = parentSchema;
+  return state2.create(node2, type, props, key);
+}
+function root(state2, node2, key) {
+  const props = {};
+  addChildren(props, createChildren(state2, node2));
+  return state2.create(node2, state2.Fragment, props, key);
+}
+function text2(_, node2) {
+  return node2.value;
+}
+function addNode(state2, props, type, node2) {
+  if (typeof type !== "string" && type !== state2.Fragment && state2.passNode) {
+    props.node = node2;
+  }
+}
+function addChildren(props, children) {
+  if (children.length > 0) {
+    const value = children.length > 1 ? children : children[0];
+    if (value) {
+      props.children = value;
+    }
+  }
+}
+function productionCreate(_, jsx4, jsxs4) {
+  return create3;
+  function create3(_2, type, props, key) {
+    const isStaticChildren = Array.isArray(props.children);
+    const fn = isStaticChildren ? jsxs4 : jsx4;
+    return key ? fn(type, props, key) : fn(type, props);
+  }
+}
+function developmentCreate(filePath, jsxDEV) {
+  return create3;
+  function create3(node2, type, props, key) {
+    const isStaticChildren = Array.isArray(props.children);
+    const point4 = pointStart(node2);
+    return jsxDEV(
+      type,
+      props,
+      key,
+      isStaticChildren,
+      {
+        columnNumber: point4 ? point4.column - 1 : void 0,
+        fileName: filePath,
+        lineNumber: point4 ? point4.line : void 0
+      },
+      void 0
+    );
+  }
+}
+function createElementProps(state2, node2) {
+  const props = {};
+  let alignValue;
+  let prop;
+  for (prop in node2.properties) {
+    if (prop !== "children" && own.call(node2.properties, prop)) {
+      const result = createProperty(state2, prop, node2.properties[prop]);
+      if (result) {
+        const [key, value] = result;
+        if (state2.tableCellAlignToStyle && key === "align" && typeof value === "string" && tableCellElement.has(node2.tagName)) {
+          alignValue = value;
+        } else {
+          props[key] = value;
+        }
+      }
+    }
+  }
+  if (alignValue) {
+    const style = (
+      /** @type {Style} */
+      props.style || (props.style = {})
+    );
+    style[state2.stylePropertyNameCase === "css" ? "text-align" : "textAlign"] = alignValue;
+  }
+  return props;
+}
+function createJsxElementProps(state2, node2) {
+  const props = {};
+  for (const attribute of node2.attributes) {
+    if (attribute.type === "mdxJsxExpressionAttribute") {
+      if (attribute.data && attribute.data.estree && state2.evaluater) {
+        const program = attribute.data.estree;
+        const expression = program.body[0];
+        ok(expression.type === "ExpressionStatement");
+        const objectExpression = expression.expression;
+        ok(objectExpression.type === "ObjectExpression");
+        const property = objectExpression.properties[0];
+        ok(property.type === "SpreadElement");
+        Object.assign(
+          props,
+          state2.evaluater.evaluateExpression(property.argument)
+        );
+      } else {
+        crashEstree(state2, node2.position);
+      }
+    } else {
+      const { name: name2 } = attribute;
+      let value;
+      if (attribute.value && typeof attribute.value === "object") {
+        if (attribute.value.data && attribute.value.data.estree && state2.evaluater) {
+          const program = attribute.value.data.estree;
+          const expression = program.body[0];
+          ok(expression.type === "ExpressionStatement");
+          value = state2.evaluater.evaluateExpression(expression.expression);
+        } else {
+          crashEstree(state2, node2.position);
+        }
+      } else {
+        value = attribute.value === null ? true : attribute.value;
+      }
+      props[name2] = /** @type {Props[keyof Props]} */
+      value;
+    }
+  }
+  return props;
+}
+function createChildren(state2, node2) {
+  const children = [];
+  let index3 = -1;
+  const countsByName = state2.passKeys ? /* @__PURE__ */ new Map() : emptyMap;
+  while (++index3 < node2.children.length) {
+    const child = node2.children[index3];
+    let key;
+    if (state2.passKeys) {
+      const name2 = child.type === "element" ? child.tagName : child.type === "mdxJsxFlowElement" || child.type === "mdxJsxTextElement" ? child.name : void 0;
+      if (name2) {
+        const count = countsByName.get(name2) || 0;
+        key = name2 + "-" + count;
+        countsByName.set(name2, count + 1);
+      }
+    }
+    const result = one(state2, child, key);
+    if (result !== void 0) children.push(result);
+  }
+  return children;
+}
+function createProperty(state2, prop, value) {
+  if (value === null || value === void 0 || typeof value === "number" && Number.isNaN(value)) {
+    return;
+  }
+  const info = find(state2.schema, prop);
+  if (Array.isArray(value)) {
+    value = info.commaSeparated ? stringify(value) : stringify2(value);
+  }
+  if (info.property === "style") {
+    const styleObject = typeof value === "object" ? state2.stylePropertyNameCase === "dom" ? value : transformStylesToCssCasing(value) : parseStyle(state2, String(value));
+    return ["style", styleObject];
+  }
+  return [
+    state2.elementAttributeNameCase === "react" && info.space ? hastToReact[info.property] || info.property : info.attribute,
+    value
+  ];
+}
+function parseStyle(state2, value) {
+  const result = {};
+  try {
+    StyleToObject(value, function(property, value2) {
+      if (property && value2) {
+        let name2 = property;
+        if (name2.slice(0, 2) !== "--") {
+          name2 = name2.toLowerCase();
+          if (state2.stylePropertyNameCase === "dom") {
+            if (name2.slice(0, 4) === "-ms-") name2 = name2.slice(1);
+            name2 = name2.replace(dashLetter, toCamel);
+          }
+        }
+        result[name2] = value2;
+      }
+    });
+  } catch (error) {
+    if (state2.ignoreInvalidStyle) {
+      return {};
+    }
+    const cause = (
+      /** @type {Error} */
+      error
+    );
+    const message = new VFileMessage("Cannot parse `style` attribute", {
+      ancestors: state2.ancestors,
+      cause,
+      ruleId: "style",
+      source: "hast-util-to-jsx-runtime"
+    });
+    message.file = state2.filePath || void 0;
+    message.url = docs + "#cannot-parse-style-attribute";
+    throw message;
+  }
+  return result;
+}
+function findComponentFromName(state2, name2, allowExpression) {
+  let result;
+  if (!allowExpression) {
+    result = { type: "Literal", value: name2 };
+  } else if (name2.includes(".")) {
+    const identifiers = name2.split(".");
+    let index3 = -1;
+    let node2;
+    while (++index3 < identifiers.length) {
+      const prop = name(identifiers[index3]) ? { type: "Identifier", name: identifiers[index3] } : { type: "Literal", value: identifiers[index3] };
+      node2 = node2 ? {
+        type: "MemberExpression",
+        object: node2,
+        property: prop,
+        computed: Boolean(index3 && prop.type === "Literal"),
+        optional: false
+      } : prop;
+    }
+    ok(node2, "always a result");
+    result = node2;
+  } else {
+    result = name(name2) && !/^[a-z]/.test(name2) ? { type: "Identifier", name: name2 } : { type: "Literal", value: name2 };
+  }
+  if (result.type === "Literal") {
+    const name3 = (
+      /** @type {string | number} */
+      result.value
+    );
+    return own.call(state2.components, name3) ? state2.components[name3] : name3;
+  }
+  if (state2.evaluater) {
+    return state2.evaluater.evaluateExpression(result);
+  }
+  crashEstree(state2);
+}
+function crashEstree(state2, place) {
+  const message = new VFileMessage(
+    "Cannot handle MDX estrees without `createEvaluater`",
+    {
+      ancestors: state2.ancestors,
+      place,
+      ruleId: "mdx-estree",
+      source: "hast-util-to-jsx-runtime"
+    }
+  );
+  message.file = state2.filePath || void 0;
+  message.url = docs + "#cannot-handle-mdx-estrees-without-createevaluater";
+  throw message;
+}
+function transformStylesToCssCasing(domCasing) {
+  const cssCasing = {};
+  let from;
+  for (from in domCasing) {
+    if (own.call(domCasing, from)) {
+      cssCasing[transformStyleToCssCasing(from)] = domCasing[from];
+    }
+  }
+  return cssCasing;
+}
+function transformStyleToCssCasing(from) {
+  if (from.slice(0, 2) === "--") return from;
+  let to = from.replace(cap2, toDash);
+  if (to.slice(0, 3) === "ms-") to = "-" + to;
+  return to;
+}
+function toDash($0) {
+  return "-" + $0.toLowerCase();
+}
+function toCamel(_, $1) {
+  return $1.toUpperCase();
+}
+var own, emptyMap, cap2, dashLetter, tableElements, tableCellElement, docs;
+var init_lib6 = __esm({
+  "shell-source/node_modules/hast-util-to-jsx-runtime/lib/index.js"() {
+    init_define_import_meta_env();
+    init_comma_separated_tokens();
+    init_default();
+    init_estree_util_is_identifier_name();
+    init_hast_util_whitespace();
+    init_property_information();
+    init_space_separated_tokens();
+    init_esm2();
+    init_unist_util_position();
+    init_vfile_message();
+    own = {}.hasOwnProperty;
+    emptyMap = /* @__PURE__ */ new Map();
+    cap2 = /[A-Z]/g;
+    dashLetter = /-([a-z])/g;
+    tableElements = /* @__PURE__ */ new Set(["table", "tbody", "thead", "tfoot", "tr"]);
+    tableCellElement = /* @__PURE__ */ new Set(["td", "th"]);
+    docs = "https://github.com/syntax-tree/hast-util-to-jsx-runtime";
+  }
+});
+
+// shell-source/node_modules/hast-util-to-jsx-runtime/index.js
+var init_hast_util_to_jsx_runtime = __esm({
+  "shell-source/node_modules/hast-util-to-jsx-runtime/index.js"() {
+    init_define_import_meta_env();
+    init_lib6();
+  }
+});
+
+// shell-source/node_modules/html-url-attributes/lib/index.js
+var urlAttributes;
+var init_lib7 = __esm({
+  "shell-source/node_modules/html-url-attributes/lib/index.js"() {
+    init_define_import_meta_env();
+    urlAttributes = {
+      action: ["form"],
+      cite: ["blockquote", "del", "ins", "q"],
+      data: ["object"],
+      formAction: ["button", "input"],
+      href: ["a", "area", "base", "link"],
+      icon: ["menuitem"],
+      itemId: null,
+      manifest: ["html"],
+      ping: ["a", "area"],
+      poster: ["video"],
+      src: [
+        "audio",
+        "embed",
+        "iframe",
+        "img",
+        "input",
+        "script",
+        "source",
+        "track",
+        "video"
+      ]
+    };
+  }
+});
+
+// shell-source/node_modules/html-url-attributes/index.js
+var init_html_url_attributes = __esm({
+  "shell-source/node_modules/html-url-attributes/index.js"() {
+    init_define_import_meta_env();
+    init_lib7();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-string/lib/index.js
+function toString(value, options) {
+  const settings = options || emptyOptions2;
+  const includeImageAlt = typeof settings.includeImageAlt === "boolean" ? settings.includeImageAlt : true;
+  const includeHtml = typeof settings.includeHtml === "boolean" ? settings.includeHtml : true;
+  return one2(value, includeImageAlt, includeHtml);
+}
+function one2(value, includeImageAlt, includeHtml) {
+  if (node(value)) {
+    if ("value" in value) {
+      return value.type === "html" && !includeHtml ? "" : value.value;
+    }
+    if (includeImageAlt && "alt" in value && value.alt) {
+      return value.alt;
+    }
+    if ("children" in value) {
+      return all(value.children, includeImageAlt, includeHtml);
+    }
+  }
+  if (Array.isArray(value)) {
+    return all(value, includeImageAlt, includeHtml);
+  }
+  return "";
+}
+function all(values, includeImageAlt, includeHtml) {
+  const result = [];
+  let index3 = -1;
+  while (++index3 < values.length) {
+    result[index3] = one2(values[index3], includeImageAlt, includeHtml);
+  }
+  return result.join("");
+}
+function node(value) {
+  return Boolean(value && typeof value === "object");
+}
+var emptyOptions2;
+var init_lib8 = __esm({
+  "shell-source/node_modules/mdast-util-to-string/lib/index.js"() {
+    init_define_import_meta_env();
+    emptyOptions2 = {};
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-string/index.js
+var init_mdast_util_to_string = __esm({
+  "shell-source/node_modules/mdast-util-to-string/index.js"() {
+    init_define_import_meta_env();
+    init_lib8();
+  }
+});
+
+// shell-source/node_modules/decode-named-character-reference/index.dom.js
+function decodeNamedCharacterReference(value) {
+  const characterReference2 = "&" + value + ";";
+  element2.innerHTML = characterReference2;
+  const character = element2.textContent;
+  if (character.charCodeAt(character.length - 1) === 59 && value !== "semi") {
+    return false;
+  }
+  return character === characterReference2 ? false : character;
+}
+var element2;
+var init_index_dom = __esm({
+  "shell-source/node_modules/decode-named-character-reference/index.dom.js"() {
+    init_define_import_meta_env();
+    element2 = document.createElement("i");
+  }
+});
+
+// shell-source/node_modules/micromark-util-chunked/index.js
+function splice(list4, start2, remove, items) {
+  const end = list4.length;
+  let chunkStart = 0;
+  let parameters;
+  if (start2 < 0) {
+    start2 = -start2 > end ? 0 : end + start2;
+  } else {
+    start2 = start2 > end ? end : start2;
+  }
+  remove = remove > 0 ? remove : 0;
+  if (items.length < 1e4) {
+    parameters = Array.from(items);
+    parameters.unshift(start2, remove);
+    list4.splice(...parameters);
+  } else {
+    if (remove) list4.splice(start2, remove);
+    while (chunkStart < items.length) {
+      parameters = items.slice(chunkStart, chunkStart + 1e4);
+      parameters.unshift(start2, 0);
+      list4.splice(...parameters);
+      chunkStart += 1e4;
+      start2 += 1e4;
+    }
+  }
+}
+function push(list4, items) {
+  if (list4.length > 0) {
+    splice(list4, list4.length, 0, items);
+    return list4;
+  }
+  return items;
+}
+var init_micromark_util_chunked = __esm({
+  "shell-source/node_modules/micromark-util-chunked/index.js"() {
+    init_define_import_meta_env();
+  }
+});
+
+// shell-source/node_modules/micromark-util-combine-extensions/index.js
+function combineExtensions(extensions) {
+  const all2 = {};
+  let index3 = -1;
+  while (++index3 < extensions.length) {
+    syntaxExtension(all2, extensions[index3]);
+  }
+  return all2;
+}
+function syntaxExtension(all2, extension2) {
+  let hook;
+  for (hook in extension2) {
+    const maybe = hasOwnProperty.call(all2, hook) ? all2[hook] : void 0;
+    const left = maybe || (all2[hook] = {});
+    const right = extension2[hook];
+    let code4;
+    if (right) {
+      for (code4 in right) {
+        if (!hasOwnProperty.call(left, code4)) left[code4] = [];
+        const value = right[code4];
+        constructs(
+          // @ts-expect-error Looks like a list.
+          left[code4],
+          Array.isArray(value) ? value : value ? [value] : []
+        );
+      }
+    }
+  }
+}
+function constructs(existing, list4) {
+  let index3 = -1;
+  const before = [];
+  while (++index3 < list4.length) {
+    ;
+    (list4[index3].add === "after" ? existing : before).push(list4[index3]);
+  }
+  splice(existing, 0, 0, before);
+}
+var hasOwnProperty;
+var init_micromark_util_combine_extensions = __esm({
+  "shell-source/node_modules/micromark-util-combine-extensions/index.js"() {
+    init_define_import_meta_env();
+    init_micromark_util_chunked();
+    hasOwnProperty = {}.hasOwnProperty;
+  }
+});
+
+// shell-source/node_modules/micromark-util-decode-numeric-character-reference/index.js
+function decodeNumericCharacterReference(value, base) {
+  const code4 = Number.parseInt(value, base);
+  if (
+    // C0 except for HT, LF, FF, CR, space.
+    code4 < 9 || code4 === 11 || code4 > 13 && code4 < 32 || // Control character (DEL) of C0, and C1 controls.
+    code4 > 126 && code4 < 160 || // Lone high surrogates and low surrogates.
+    code4 > 55295 && code4 < 57344 || // Noncharacters.
+    code4 > 64975 && code4 < 65008 || /* eslint-disable no-bitwise */
+    (code4 & 65535) === 65535 || (code4 & 65535) === 65534 || /* eslint-enable no-bitwise */
+    // Out of range
+    code4 > 1114111
+  ) {
+    return "\uFFFD";
+  }
+  return String.fromCodePoint(code4);
+}
+var init_micromark_util_decode_numeric_character_reference = __esm({
+  "shell-source/node_modules/micromark-util-decode-numeric-character-reference/index.js"() {
+    init_define_import_meta_env();
+  }
+});
+
+// shell-source/node_modules/micromark-util-normalize-identifier/index.js
+function normalizeIdentifier(value) {
+  return value.replace(/[\t\n\r ]+/g, " ").replace(/^ | $/g, "").toLowerCase().toUpperCase();
+}
+var init_micromark_util_normalize_identifier = __esm({
+  "shell-source/node_modules/micromark-util-normalize-identifier/index.js"() {
+    init_define_import_meta_env();
+  }
+});
+
+// shell-source/node_modules/micromark-util-character/index.js
+function asciiControl(code4) {
+  return (
+    // Special whitespace codes (which have negative values), C0 and Control
+    // character DEL
+    code4 !== null && (code4 < 32 || code4 === 127)
+  );
+}
+function markdownLineEnding(code4) {
+  return code4 !== null && code4 < -2;
+}
+function markdownLineEndingOrSpace(code4) {
+  return code4 !== null && (code4 < 0 || code4 === 32);
+}
+function markdownSpace(code4) {
+  return code4 === -2 || code4 === -1 || code4 === 32;
+}
+function regexCheck(regex) {
+  return check2;
+  function check2(code4) {
+    return code4 !== null && code4 > -1 && regex.test(String.fromCharCode(code4));
+  }
+}
+var asciiAlpha, asciiAlphanumeric, asciiAtext, asciiDigit, asciiHexDigit, asciiPunctuation, unicodePunctuation, unicodeWhitespace;
+var init_micromark_util_character = __esm({
+  "shell-source/node_modules/micromark-util-character/index.js"() {
+    init_define_import_meta_env();
+    asciiAlpha = regexCheck(/[A-Za-z]/);
+    asciiAlphanumeric = regexCheck(/[\dA-Za-z]/);
+    asciiAtext = regexCheck(/[#-'*+\--9=?A-Z^-~]/);
+    asciiDigit = regexCheck(/\d/);
+    asciiHexDigit = regexCheck(/[\dA-Fa-f]/);
+    asciiPunctuation = regexCheck(/[!-/:-@[-`{-~]/);
+    unicodePunctuation = regexCheck(/\p{P}|\p{S}/u);
+    unicodeWhitespace = regexCheck(/\s/);
+  }
+});
+
+// shell-source/node_modules/micromark-util-sanitize-uri/index.js
+function normalizeUri(value) {
+  const result = [];
+  let index3 = -1;
+  let start2 = 0;
+  let skip = 0;
+  while (++index3 < value.length) {
+    const code4 = value.charCodeAt(index3);
+    let replace2 = "";
+    if (code4 === 37 && asciiAlphanumeric(value.charCodeAt(index3 + 1)) && asciiAlphanumeric(value.charCodeAt(index3 + 2))) {
+      skip = 2;
+    } else if (code4 < 128) {
+      if (!/[!#$&-;=?-Z_a-z~]/.test(String.fromCharCode(code4))) {
+        replace2 = String.fromCharCode(code4);
+      }
+    } else if (code4 > 55295 && code4 < 57344) {
+      const next = value.charCodeAt(index3 + 1);
+      if (code4 < 56320 && next > 56319 && next < 57344) {
+        replace2 = String.fromCharCode(code4, next);
+        skip = 1;
+      } else {
+        replace2 = "\uFFFD";
+      }
+    } else {
+      replace2 = String.fromCharCode(code4);
+    }
+    if (replace2) {
+      result.push(value.slice(start2, index3), encodeURIComponent(replace2));
+      start2 = index3 + skip + 1;
+      replace2 = "";
+    }
+    if (skip) {
+      index3 += skip;
+      skip = 0;
+    }
+  }
+  return result.join("") + value.slice(start2);
+}
+var init_micromark_util_sanitize_uri = __esm({
+  "shell-source/node_modules/micromark-util-sanitize-uri/index.js"() {
+    init_define_import_meta_env();
+    init_micromark_util_character();
+  }
+});
+
+// shell-source/node_modules/micromark-factory-space/index.js
+function factorySpace(effects, ok3, type, max) {
+  const limit = max ? max - 1 : Infinity;
+  let size = 0;
+  return start2;
+  function start2(code4) {
+    if (markdownSpace(code4)) {
+      effects.enter(type);
+      return prefix(code4);
+    }
+    return ok3(code4);
+  }
+  function prefix(code4) {
+    if (markdownSpace(code4) && size++ < limit) {
+      effects.consume(code4);
+      return prefix;
+    }
+    effects.exit(type);
+    return ok3(code4);
+  }
+}
+function factorySpaceMinMax(effects, ok3, nok, type, min, max) {
+  let size = 0;
+  return start2;
+  function start2(code4) {
+    if (max > 0 && markdownSpace(code4)) {
+      effects.enter(type);
+      return prefix(code4);
+    }
+    return after(code4);
+  }
+  function prefix(code4) {
+    if (markdownSpace(code4) && size < max) {
+      effects.consume(code4);
+      size++;
+      return prefix;
+    }
+    effects.exit(type);
+    return after(code4);
+  }
+  function after(code4) {
+    return size >= min ? ok3(code4) : nok(code4);
+  }
+}
+var init_micromark_factory_space = __esm({
+  "shell-source/node_modules/micromark-factory-space/index.js"() {
+    init_define_import_meta_env();
+    init_micromark_util_character();
+  }
+});
+
+// shell-source/node_modules/micromark/lib/initialize/content.js
+function initializeContent(effects) {
+  const contentStart = effects.attempt(this.parser.constructs.contentInitial, afterContentStartConstruct, paragraphInitial);
+  let previous3;
+  return contentStart;
+  function afterContentStartConstruct(code4) {
+    if (code4 === null) {
+      effects.consume(code4);
+      return;
+    }
+    effects.enter("lineEnding");
+    effects.consume(code4);
+    effects.exit("lineEnding");
+    return factorySpace(effects, contentStart, "linePrefix");
+  }
+  function paragraphInitial(code4) {
+    effects.enter("paragraph");
+    return lineStart(code4);
+  }
+  function lineStart(code4) {
+    const token = effects.enter("chunkText", {
+      contentType: "text",
+      previous: previous3
+    });
+    if (previous3) {
+      previous3.next = token;
+    }
+    previous3 = token;
+    return data(code4);
+  }
+  function data(code4) {
+    if (code4 === null) {
+      effects.exit("chunkText");
+      effects.exit("paragraph");
+      effects.consume(code4);
+      return;
+    }
+    if (markdownLineEnding(code4)) {
+      effects.consume(code4);
+      effects.exit("chunkText");
+      return lineStart;
+    }
+    effects.consume(code4);
+    return data;
+  }
+}
+var content;
+var init_content = __esm({
+  "shell-source/node_modules/micromark/lib/initialize/content.js"() {
+    init_define_import_meta_env();
+    init_micromark_factory_space();
+    init_micromark_util_character();
+    content = {
+      tokenize: initializeContent
+    };
+  }
+});
+
+// shell-source/node_modules/micromark-util-edit-map/index.js
+function addImplementation(editMap, at, remove, add, before) {
+  if (remove === 0 && add.length === 0) {
+    return;
+  }
+  const existing = editMap.index.get(at);
+  if (existing) {
+    existing[1] += remove;
+    if (before) {
+      add.push(...existing[2]);
+      existing[2] = add;
+    } else {
+      existing[2].push(...add);
+    }
+    return;
+  }
+  const change = [at, remove, add];
+  editMap.map.push(change);
+  editMap.index.set(at, change);
+}
+var EditMap;
+var init_micromark_util_edit_map = __esm({
+  "shell-source/node_modules/micromark-util-edit-map/index.js"() {
+    init_define_import_meta_env();
+    EditMap = class {
+      /**
+       * Create a new edit map.
+       *
+       * @returns
+       *   New instance.
+       */
+      constructor() {
+        this.index = /* @__PURE__ */ new Map();
+        this.map = [];
+      }
+      /**
+       * Create an edit: a remove and/or add at a certain place.
+       *
+       * @param {number} index
+       *   Index at which to apply the edit.
+       * @param {number} remove
+       *   Count of items to remove at the index.
+       * @param {Array<Event>} add
+       *   Items to add at the index.
+       * @returns {undefined}
+       *   Nothing.
+       */
+      add(index3, remove, add) {
+        addImplementation(this, index3, remove, add, false);
+      }
+      /**
+       * Create an edit: but insert `add` before existing additions, instead of
+       * after them.
+       *
+       * @param {number} index
+       *   Index at which to apply the edit.
+       * @param {number} remove
+       *   Count of items to remove at the index.
+       * @param {Array<Event>} add
+       *   Items to add at the index.
+       * @returns {undefined}
+       *   Nothing.
+       */
+      addBefore(index3, remove, add) {
+        addImplementation(this, index3, remove, add, true);
+      }
+      /**
+       * Done, change the events.
+       *
+       * @param {Array<Event>} events
+       *   List of events to apply the edits to.
+       * @returns {undefined}
+       *   Nothing.
+       */
+      consume(events2) {
+        this.map.sort(function(a, b) {
+          return a[0] - b[0];
+        });
+        if (this.map.length === 0) {
+          return;
+        }
+        let index3 = this.map.length;
+        const vecs = [];
+        while (index3 > 0) {
+          index3 -= 1;
+          vecs.push(events2.slice(this.map[index3][0] + this.map[index3][1]), this.map[index3][2]);
+          events2.length = this.map[index3][0];
+        }
+        vecs.push(events2.slice());
+        events2.length = 0;
+        let slice = vecs.pop();
+        while (slice) {
+          for (const element3 of slice) {
+            events2.push(element3);
+          }
+          slice = vecs.pop();
+        }
+        this.map.length = 0;
+        this.index.clear();
+      }
+    };
+  }
+});
+
+// shell-source/node_modules/micromark/lib/initialize/document.js
+function initializeDocument(effects) {
+  const self2 = this;
+  const stack = [];
+  let continued = 0;
+  let childFlow;
+  let childToken;
+  let lineStartOffset;
+  return start2;
+  function start2(code4) {
+    if (continued < stack.length) {
+      const item = stack[continued];
+      self2.containerState = item[1];
+      return effects.attempt(item[0].continuation, documentContinue, checkNewContainers)(code4);
+    }
+    return checkNewContainers(code4);
+  }
+  function documentContinue(code4) {
+    continued++;
+    if (self2.containerState._closeFlow) {
+      self2.containerState._closeFlow = void 0;
+      if (childFlow) {
+        closeFlow();
+      }
+      const indexBeforeExits = self2.events.length;
+      let indexBeforeFlow = indexBeforeExits;
+      let point4;
+      while (indexBeforeFlow--) {
+        if (self2.events[indexBeforeFlow][0] === "exit" && self2.events[indexBeforeFlow][1].type === "chunkFlow") {
+          point4 = self2.events[indexBeforeFlow][1].end;
+          break;
+        }
+      }
+      exitContainers(continued);
+      let index3 = indexBeforeExits;
+      while (index3 < self2.events.length) {
+        self2.events[index3][1].end = {
+          ...point4
+        };
+        index3++;
+      }
+      const editMap = new EditMap();
+      editMap.add(indexBeforeFlow + 1, 0, self2.events.slice(indexBeforeExits));
+      editMap.add(indexBeforeExits, index3 - indexBeforeExits, []);
+      editMap.consume(self2.events);
+      return checkNewContainers(code4);
+    }
+    return start2(code4);
+  }
+  function checkNewContainers(code4) {
+    if (continued === stack.length) {
+      if (!childFlow) {
+        return documentContinued(code4);
+      }
+      if (childFlow.currentConstruct && childFlow.currentConstruct.concrete) {
+        return flowStart(code4);
+      }
+      self2.interrupt = Boolean(childFlow.currentConstruct && !childFlow._gfmTableDynamicInterruptHack);
+    }
+    self2.containerState = {};
+    return effects.check(containerConstruct, thereIsANewContainer, thereIsNoNewContainer)(code4);
+  }
+  function thereIsANewContainer(code4) {
+    if (childFlow) {
+      closeFlow();
+    }
+    exitContainers(continued);
+    return documentContinued(code4);
+  }
+  function thereIsNoNewContainer(code4) {
+    self2.parser.lazy[self2.now().line] = continued !== stack.length;
+    lineStartOffset = self2.now().offset;
+    return flowStart(code4);
+  }
+  function documentContinued(code4) {
+    self2.containerState = {};
+    return effects.attempt(containerConstruct, containerContinue, flowStart)(code4);
+  }
+  function containerContinue(code4) {
+    continued++;
+    stack.push([self2.currentConstruct, self2.containerState]);
+    return documentContinued(code4);
+  }
+  function flowStart(code4) {
+    if (code4 === null) {
+      if (childFlow) {
+        closeFlow();
+      }
+      exitContainers(0);
+      effects.consume(code4);
+      return;
+    }
+    childFlow = childFlow || self2.parser.flow(self2.now());
+    effects.enter("chunkFlow", {
+      _tokenizer: childFlow,
+      contentType: "flow",
+      previous: childToken
+    });
+    return flowContinue(code4);
+  }
+  function flowContinue(code4) {
+    if (code4 === null) {
+      writeToChild(effects.exit("chunkFlow"), true);
+      exitContainers(0);
+      effects.consume(code4);
+      return;
+    }
+    if (markdownLineEnding(code4)) {
+      effects.consume(code4);
+      writeToChild(effects.exit("chunkFlow"));
+      continued = 0;
+      self2.interrupt = void 0;
+      return start2;
+    }
+    effects.consume(code4);
+    return flowContinue;
+  }
+  function writeToChild(token, endOfFile) {
+    const stream = self2.sliceStream(token);
+    if (endOfFile) {
+      stream.push(null);
+    }
+    token.previous = childToken;
+    if (childToken) {
+      childToken.next = token;
+    }
+    childToken = token;
+    childFlow.defineSkip(token.start);
+    childFlow.write(stream);
+    if (self2.parser.lazy[token.start.line]) {
+      let index3 = childFlow.events.length;
+      while (index3--) {
+        if (
+          // The token starts before the line ending…
+          childFlow.events[index3][1].start.offset < lineStartOffset && // …and either is not ended yet…
+          (!childFlow.events[index3][1].end || // …or ends after it.
+          childFlow.events[index3][1].end.offset > lineStartOffset)
+        ) {
+          return;
+        }
+      }
+      const indexBeforeExits = self2.events.length;
+      let indexBeforeFlow = indexBeforeExits;
+      let seen;
+      let point4;
+      while (indexBeforeFlow--) {
+        if (self2.events[indexBeforeFlow][0] === "exit" && self2.events[indexBeforeFlow][1].type === "chunkFlow") {
+          if (seen) {
+            point4 = self2.events[indexBeforeFlow][1].end;
+            break;
+          }
+          seen = true;
+        }
+      }
+      exitContainers(continued);
+      index3 = indexBeforeExits;
+      while (index3 < self2.events.length) {
+        self2.events[index3][1].end = {
+          ...point4
+        };
+        index3++;
+      }
+      const editMap = new EditMap();
+      editMap.add(indexBeforeFlow + 1, 0, self2.events.slice(indexBeforeExits));
+      editMap.add(indexBeforeExits, index3 - indexBeforeExits, []);
+      editMap.consume(self2.events);
+    }
+  }
+  function exitContainers(size) {
+    let index3 = stack.length;
+    while (index3-- > size) {
+      const entry = stack[index3];
+      self2.containerState = entry[1];
+      entry[0].exit.call(self2, effects);
+    }
+    stack.length = size;
+  }
+  function closeFlow() {
+    childFlow.write([null]);
+    childToken = void 0;
+    childFlow = void 0;
+    self2.containerState._closeFlow = void 0;
+  }
+}
+function tokenizeContainer(effects, ok3, nok) {
+  return factorySpace(effects, effects.attempt(this.parser.constructs.document, ok3, nok), "linePrefix", this.parser.constructs.disable.null.includes("codeIndented") ? void 0 : 4);
+}
+var document2, containerConstruct;
+var init_document = __esm({
+  "shell-source/node_modules/micromark/lib/initialize/document.js"() {
+    init_define_import_meta_env();
+    init_micromark_factory_space();
+    init_micromark_util_character();
+    init_micromark_util_edit_map();
+    document2 = {
+      tokenize: initializeDocument
+    };
+    containerConstruct = {
+      tokenize: tokenizeContainer
+    };
+  }
+});
+
+// shell-source/node_modules/micromark-util-classify-character/index.js
+function classifyCharacter(code4) {
+  if (code4 === null || markdownLineEndingOrSpace(code4) || unicodeWhitespace(code4)) {
+    return 1;
+  }
+  if (unicodePunctuation(code4)) {
+    return 2;
+  }
+}
+var init_micromark_util_classify_character = __esm({
+  "shell-source/node_modules/micromark-util-classify-character/index.js"() {
+    init_define_import_meta_env();
+    init_micromark_util_character();
+  }
+});
+
+// shell-source/node_modules/micromark-util-resolve-all/index.js
+function resolveAll(constructs2, events2, context) {
+  const called = [];
+  let index3 = -1;
+  while (++index3 < constructs2.length) {
+    const resolve = constructs2[index3].resolveAll;
+    if (resolve && !called.includes(resolve)) {
+      events2 = resolve(events2, context);
+      called.push(resolve);
+    }
+  }
+  return events2;
+}
+var init_micromark_util_resolve_all = __esm({
+  "shell-source/node_modules/micromark-util-resolve-all/index.js"() {
+    init_define_import_meta_env();
+  }
+});
+
+// shell-source/node_modules/micromark-core-commonmark/lib/attention.js
+function resolveAllAttention(events2, context) {
+  let index3 = -1;
+  let nextEvents;
+  while (++index3 < events2.length) {
+    if (events2[index3][0] === "enter" && events2[index3][1].type === "attentionSequence" && events2[index3][1]._close) {
+      let open = index3;
+      while (open--) {
+        if (events2[open][0] === "exit" && events2[open][1].type === "attentionSequence" && events2[open][1]._open && // If the markers are the same:
+        context.sliceSerialize(events2[open][1]).charCodeAt(0) === context.sliceSerialize(events2[index3][1]).charCodeAt(0)) {
+          if ((events2[open][1]._close || events2[index3][1]._open) && (events2[index3][1].end.offset - events2[index3][1].start.offset) % 3 && !((events2[open][1].end.offset - events2[open][1].start.offset + events2[index3][1].end.offset - events2[index3][1].start.offset) % 3)) {
+            continue;
+          }
+          const use = events2[open][1].end.offset - events2[open][1].start.offset > 1 && events2[index3][1].end.offset - events2[index3][1].start.offset > 1 ? 2 : 1;
+          const start2 = {
+            ...events2[open][1].end
+          };
+          const end = {
+            ...events2[index3][1].start
+          };
+          movePoint(start2, -use);
+          movePoint(end, use);
+          const openingSequence = {
+            type: use > 1 ? "strongSequence" : "emphasisSequence",
+            start: start2,
+            end: {
+              ...events2[open][1].end
+            }
+          };
+          const closingSequence = {
+            type: use > 1 ? "strongSequence" : "emphasisSequence",
+            start: {
+              ...events2[index3][1].start
+            },
+            end
+          };
+          const text8 = {
+            type: use > 1 ? "strongText" : "emphasisText",
+            start: {
+              ...events2[open][1].end
+            },
+            end: {
+              ...events2[index3][1].start
+            }
+          };
+          const group = {
+            type: use > 1 ? "strong" : "emphasis",
+            start: {
+              ...openingSequence.start
+            },
+            end: {
+              ...closingSequence.end
+            }
+          };
+          events2[open][1].end = {
+            ...openingSequence.start
+          };
+          events2[index3][1].start = {
+            ...closingSequence.end
+          };
+          nextEvents = [];
+          if (events2[open][1].end.offset - events2[open][1].start.offset) {
+            nextEvents = push(nextEvents, [["enter", events2[open][1], context], ["exit", events2[open][1], context]]);
+          }
+          nextEvents = push(nextEvents, [["enter", group, context], ["enter", openingSequence, context], ["exit", openingSequence, context], ["enter", text8, context]]);
+          nextEvents = push(nextEvents, resolveAll(context.parser.constructs.insideSpan.null, events2.slice(open + 1, index3), context));
+          nextEvents = push(nextEvents, [["exit", text8, context], ["enter", closingSequence, context], ["exit", closingSequence, context], ["exit", group, context]]);
+          let offset = 0;
+          if (events2[index3][1].end.offset - events2[index3][1].start.offset) {
+            offset = 2;
+            nextEvents = push(nextEvents, [["enter", events2[index3][1], context], ["exit", events2[index3][1], context]]);
+          }
+          splice(events2, open - 1, index3 - open + 3, nextEvents);
+          index3 = open + nextEvents.length - offset - 2;
+          break;
+        }
+      }
+    }
+  }
+  index3 = -1;
+  while (++index3 < events2.length) {
+    if (events2[index3][1].type === "attentionSequence") {
+      events2[index3][1].type = "data";
+    }
+  }
+  return events2;
+}
+function tokenizeAttention(effects, ok3) {
+  const attentionMarkers2 = this.parser.constructs.attentionMarkers.null;
+  const previous3 = this.previous;
+  const before = classifyCharacter(previous3);
+  let marker;
+  return start2;
+  function start2(code4) {
+    marker = code4;
+    effects.enter("attentionSequence");
+    return inside(code4);
+  }
+  function inside(code4) {
+    if (code4 === marker) {
+      effects.consume(code4);
+      return inside;
+    }
+    const token = effects.exit("attentionSequence");
+    const after = classifyCharacter(code4);
+    const open = !after || after === 2 && before || attentionMarkers2.includes(code4) && code4 !== 42 && code4 !== 95;
+    const close = !before || before === 2 && after || attentionMarkers2.includes(previous3) && previous3 !== 42 && previous3 !== 95;
+    token._open = Boolean(marker === 42 ? open : open && (before || !close));
+    token._close = Boolean(marker === 42 ? close : close && (after || !open));
+    return ok3(code4);
+  }
+}
+function movePoint(point4, offset) {
+  point4.column += offset;
+  point4.offset += offset;
+  point4._bufferIndex += offset;
+}
+var attention;
+var init_attention = __esm({
+  "shell-source/node_modules/micromark-core-commonmark/lib/attention.js"() {
+    init_define_import_meta_env();
+    init_micromark_util_chunked();
+    init_micromark_util_classify_character();
+    init_micromark_util_resolve_all();
+    attention = {
+      name: "attention",
+      resolveAll: resolveAllAttention,
+      tokenize: tokenizeAttention
+    };
+  }
+});
+
+// shell-source/node_modules/micromark-core-commonmark/lib/autolink.js
+function tokenizeAutolink(effects, ok3, nok) {
+  let size = 0;
+  return start2;
+  function start2(code4) {
+    effects.enter("autolink");
+    effects.enter("autolinkMarker");
+    effects.consume(code4);
+    effects.exit("autolinkMarker");
+    effects.enter("autolinkProtocol");
+    return open;
+  }
+  function open(code4) {
+    if (asciiAlpha(code4)) {
+      effects.consume(code4);
+      return schemeOrEmailAtext;
+    }
+    if (code4 === 64) {
+      return nok(code4);
+    }
+    return emailAtext(code4);
+  }
+  function schemeOrEmailAtext(code4) {
+    if (code4 === 43 || code4 === 45 || code4 === 46 || asciiAlphanumeric(code4)) {
+      size = 1;
+      return schemeInsideOrEmailAtext(code4);
+    }
+    return emailAtext(code4);
+  }
+  function schemeInsideOrEmailAtext(code4) {
+    if (code4 === 58) {
+      effects.consume(code4);
+      size = 0;
+      return urlInside;
+    }
+    if ((code4 === 43 || code4 === 45 || code4 === 46 || asciiAlphanumeric(code4)) && size++ < 32) {
+      effects.consume(code4);
+      return schemeInsideOrEmailAtext;
+    }
+    size = 0;
+    return emailAtext(code4);
+  }
+  function urlInside(code4) {
+    if (code4 === 62) {
+      effects.exit("autolinkProtocol");
+      effects.enter("autolinkMarker");
+      effects.consume(code4);
+      effects.exit("autolinkMarker");
+      effects.exit("autolink");
+      return ok3;
+    }
+    if (code4 === null || code4 === 32 || code4 === 60 || asciiControl(code4)) {
+      return nok(code4);
+    }
+    effects.consume(code4);
+    return urlInside;
+  }
+  function emailAtext(code4) {
+    if (code4 === 64) {
+      effects.consume(code4);
+      return emailAtSignOrDot;
+    }
+    if (asciiAtext(code4)) {
+      effects.consume(code4);
+      return emailAtext;
+    }
+    return nok(code4);
+  }
+  function emailAtSignOrDot(code4) {
+    return asciiAlphanumeric(code4) ? emailLabel(code4) : nok(code4);
+  }
+  function emailLabel(code4) {
+    if (code4 === 46) {
+      effects.consume(code4);
+      size = 0;
+      return emailAtSignOrDot;
+    }
+    if (code4 === 62) {
+      effects.exit("autolinkProtocol").type = "autolinkEmail";
+      effects.enter("autolinkMarker");
+      effects.consume(code4);
+      effects.exit("autolinkMarker");
+      effects.exit("autolink");
+      return ok3;
+    }
+    return emailValue(code4);
+  }
+  function emailValue(code4) {
+    if ((code4 === 45 || asciiAlphanumeric(code4)) && size++ < 63) {
+      const next = code4 === 45 ? emailValue : emailLabel;
+      effects.consume(code4);
+      return next;
+    }
+    return nok(code4);
+  }
+}
+var autolink;
+var init_autolink = __esm({
+  "shell-source/node_modules/micromark-core-commonmark/lib/autolink.js"() {
+    init_define_import_meta_env();
+    init_micromark_util_character();
+    autolink = {
+      name: "autolink",
+      tokenize: tokenizeAutolink
+    };
+  }
+});
+
+// shell-source/node_modules/micromark-core-commonmark/lib/blank-line.js
+function tokenizeBlankLine(effects, ok3, nok) {
+  return start2;
+  function start2(code4) {
+    return markdownSpace(code4) ? factorySpace(effects, after, "linePrefix")(code4) : after(code4);
+  }
+  function after(code4) {
+    return code4 === null || markdownLineEnding(code4) ? ok3(code4) : nok(code4);
+  }
+}
+var blankLine;
+var init_blank_line = __esm({
+  "shell-source/node_modules/micromark-core-commonmark/lib/blank-line.js"() {
+    init_define_import_meta_env();
+    init_micromark_factory_space();
+    init_micromark_util_character();
+    blankLine = {
+      partial: true,
+      tokenize: tokenizeBlankLine
+    };
+  }
+});
+
+// shell-source/node_modules/micromark-core-commonmark/lib/block-quote.js
+function tokenizeBlockQuoteStart(effects, ok3, nok) {
+  const self2 = this;
+  return start2;
+  function start2(code4) {
+    if (code4 === 62) {
+      const state2 = self2.containerState;
+      if (!state2.open) {
+        effects.enter("blockQuote", {
+          _container: true
+        });
+        state2.open = true;
+      }
+      effects.enter("blockQuotePrefix");
+      effects.enter("blockQuoteMarker");
+      effects.consume(code4);
+      effects.exit("blockQuoteMarker");
+      return after;
+    }
+    return nok(code4);
+  }
+  function after(code4) {
+    if (markdownSpace(code4)) {
+      effects.enter("blockQuotePrefixWhitespace");
+      effects.consume(code4);
+      effects.exit("blockQuotePrefixWhitespace");
+      effects.exit("blockQuotePrefix");
+      return ok3;
+    }
+    effects.exit("blockQuotePrefix");
+    return ok3(code4);
+  }
+}
+function tokenizeBlockQuoteContinuation(effects, ok3, nok) {
+  const self2 = this;
+  return contStart;
+  function contStart(code4) {
+    if (markdownSpace(code4)) {
+      return factorySpace(effects, contBefore, "linePrefix", self2.parser.constructs.disable.null.includes("codeIndented") ? void 0 : 4)(code4);
+    }
+    return contBefore(code4);
+  }
+  function contBefore(code4) {
+    return effects.attempt(blockQuote, ok3, nok)(code4);
+  }
+}
+function exit(effects) {
+  effects.exit("blockQuote");
+}
+var blockQuote;
+var init_block_quote = __esm({
+  "shell-source/node_modules/micromark-core-commonmark/lib/block-quote.js"() {
+    init_define_import_meta_env();
+    init_micromark_factory_space();
+    init_micromark_util_character();
+    blockQuote = {
+      continuation: {
+        tokenize: tokenizeBlockQuoteContinuation
+      },
+      exit,
+      name: "blockQuote",
+      tokenize: tokenizeBlockQuoteStart
+    };
+  }
+});
+
+// shell-source/node_modules/micromark-core-commonmark/lib/character-escape.js
+function tokenizeCharacterEscape(effects, ok3, nok) {
+  return start2;
+  function start2(code4) {
+    effects.enter("characterEscape");
+    effects.enter("escapeMarker");
+    effects.consume(code4);
+    effects.exit("escapeMarker");
+    return inside;
+  }
+  function inside(code4) {
+    if (asciiPunctuation(code4)) {
+      effects.enter("characterEscapeValue");
+      effects.consume(code4);
+      effects.exit("characterEscapeValue");
+      effects.exit("characterEscape");
+      return ok3;
+    }
+    return nok(code4);
+  }
+}
+var characterEscape;
+var init_character_escape = __esm({
+  "shell-source/node_modules/micromark-core-commonmark/lib/character-escape.js"() {
+    init_define_import_meta_env();
+    init_micromark_util_character();
+    characterEscape = {
+      name: "characterEscape",
+      tokenize: tokenizeCharacterEscape
+    };
+  }
+});
+
+// shell-source/node_modules/micromark-core-commonmark/lib/character-reference.js
+function tokenizeCharacterReference(effects, ok3, nok) {
+  const self2 = this;
+  let size = 0;
+  let max;
+  let test;
+  return start2;
+  function start2(code4) {
+    effects.enter("characterReference");
+    effects.enter("characterReferenceMarker");
+    effects.consume(code4);
+    effects.exit("characterReferenceMarker");
+    return open;
+  }
+  function open(code4) {
+    if (code4 === 35) {
+      effects.enter("characterReferenceMarkerNumeric");
+      effects.consume(code4);
+      effects.exit("characterReferenceMarkerNumeric");
+      return numeric;
+    }
+    effects.enter("characterReferenceValue");
+    max = 31;
+    test = asciiAlphanumeric;
+    return value(code4);
+  }
+  function numeric(code4) {
+    if (code4 === 88 || code4 === 120) {
+      effects.enter("characterReferenceMarkerHexadecimal");
+      effects.consume(code4);
+      effects.exit("characterReferenceMarkerHexadecimal");
+      effects.enter("characterReferenceValue");
+      max = 6;
+      test = asciiHexDigit;
+      return value;
+    }
+    effects.enter("characterReferenceValue");
+    max = 7;
+    test = asciiDigit;
+    return value(code4);
+  }
+  function value(code4) {
+    if (code4 === 59 && size) {
+      const token = effects.exit("characterReferenceValue");
+      if (test === asciiAlphanumeric && !decodeNamedCharacterReference(self2.sliceSerialize(token))) {
+        return nok(code4);
+      }
+      effects.enter("characterReferenceMarker");
+      effects.consume(code4);
+      effects.exit("characterReferenceMarker");
+      effects.exit("characterReference");
+      return ok3;
+    }
+    if (test(code4) && size++ < max) {
+      effects.consume(code4);
+      return value;
+    }
+    return nok(code4);
+  }
+}
+var characterReference;
+var init_character_reference = __esm({
+  "shell-source/node_modules/micromark-core-commonmark/lib/character-reference.js"() {
+    init_define_import_meta_env();
+    init_index_dom();
+    init_micromark_util_character();
+    characterReference = {
+      name: "characterReference",
+      tokenize: tokenizeCharacterReference
+    };
+  }
+});
+
+// shell-source/node_modules/micromark-core-commonmark/lib/partial-non-lazy-continuation.js
+function tokenizeNonLazyContinuation(effects, ok3, nok) {
+  const self2 = this;
+  return start2;
+  function start2(code4) {
+    if (code4 === null) {
+      return nok(code4);
+    }
+    effects.enter("lineEnding");
+    effects.consume(code4);
+    effects.exit("lineEnding");
+    return after;
+  }
+  function after(code4) {
+    return self2.parser.lazy[self2.now().line] ? nok(code4) : ok3(code4);
+  }
+}
+var nonLazyContinuation;
+var init_partial_non_lazy_continuation = __esm({
+  "shell-source/node_modules/micromark-core-commonmark/lib/partial-non-lazy-continuation.js"() {
+    init_define_import_meta_env();
+    nonLazyContinuation = {
+      partial: true,
+      tokenize: tokenizeNonLazyContinuation
+    };
+  }
+});
+
+// shell-source/node_modules/micromark-core-commonmark/lib/code-fenced.js
+function tokenizeCodeFenced(effects, ok3, nok) {
+  const self2 = this;
+  const closeStart = {
+    partial: true,
+    tokenize: tokenizeCloseStart
+  };
+  let initialPrefix = 0;
+  let sizeOpen = 0;
+  let marker;
+  return start2;
+  function start2(code4) {
+    return beforeSequenceOpen(code4);
+  }
+  function beforeSequenceOpen(code4) {
+    const tail = self2.events[self2.events.length - 1];
+    initialPrefix = tail && tail[1].type === "linePrefix" ? tail[2].sliceSerialize(tail[1], true).length : 0;
+    marker = code4;
+    effects.enter("codeFenced");
+    effects.enter("codeFencedFence");
+    effects.enter("codeFencedFenceSequence");
+    return sequenceOpen(code4);
+  }
+  function sequenceOpen(code4) {
+    if (code4 === marker) {
+      sizeOpen++;
+      effects.consume(code4);
+      return sequenceOpen;
+    }
+    if (sizeOpen < 3) {
+      return nok(code4);
+    }
+    effects.exit("codeFencedFenceSequence");
+    return markdownSpace(code4) ? factorySpace(effects, infoBefore, "whitespace")(code4) : infoBefore(code4);
+  }
+  function infoBefore(code4) {
+    if (code4 === null || markdownLineEnding(code4)) {
+      effects.exit("codeFencedFence");
+      return self2.interrupt ? ok3(code4) : effects.check(nonLazyContinuation, atNonLazyBreak, after)(code4);
+    }
+    effects.enter("codeFencedFenceInfo");
+    effects.enter("chunkString", {
+      contentType: "string"
+    });
+    return info(code4);
+  }
+  function info(code4) {
+    if (code4 === null || markdownLineEnding(code4)) {
+      effects.exit("chunkString");
+      effects.exit("codeFencedFenceInfo");
+      return infoBefore(code4);
+    }
+    if (markdownSpace(code4)) {
+      effects.exit("chunkString");
+      effects.exit("codeFencedFenceInfo");
+      return factorySpace(effects, metaBefore, "whitespace")(code4);
+    }
+    if (code4 === 96 && code4 === marker) {
+      return nok(code4);
+    }
+    effects.consume(code4);
+    return info;
+  }
+  function metaBefore(code4) {
+    if (code4 === null || markdownLineEnding(code4)) {
+      return infoBefore(code4);
+    }
+    effects.enter("codeFencedFenceMeta");
+    effects.enter("chunkString", {
+      contentType: "string"
+    });
+    return meta(code4);
+  }
+  function meta(code4) {
+    if (code4 === null || markdownLineEnding(code4)) {
+      effects.exit("chunkString");
+      effects.exit("codeFencedFenceMeta");
+      return infoBefore(code4);
+    }
+    if (code4 === 96 && code4 === marker) {
+      return nok(code4);
+    }
+    effects.consume(code4);
+    return meta;
+  }
+  function atNonLazyBreak(code4) {
+    return effects.attempt(closeStart, after, contentBefore)(code4);
+  }
+  function contentBefore(code4) {
+    effects.enter("lineEnding");
+    effects.consume(code4);
+    effects.exit("lineEnding");
+    return contentStart;
+  }
+  function contentStart(code4) {
+    return initialPrefix > 0 && markdownSpace(code4) ? factorySpace(effects, beforeContentChunk, "linePrefix", initialPrefix + 1)(code4) : beforeContentChunk(code4);
+  }
+  function beforeContentChunk(code4) {
+    if (code4 === null || markdownLineEnding(code4)) {
+      return effects.check(nonLazyContinuation, atNonLazyBreak, after)(code4);
+    }
+    effects.enter("codeFlowValue");
+    return contentChunk(code4);
+  }
+  function contentChunk(code4) {
+    if (code4 === null || markdownLineEnding(code4)) {
+      effects.exit("codeFlowValue");
+      return beforeContentChunk(code4);
+    }
+    effects.consume(code4);
+    return contentChunk;
+  }
+  function after(code4) {
+    effects.exit("codeFenced");
+    return ok3(code4);
+  }
+  function tokenizeCloseStart(effects2, ok4, nok2) {
+    let size = 0;
+    return startBefore;
+    function startBefore(code4) {
+      effects2.enter("lineEnding");
+      effects2.consume(code4);
+      effects2.exit("lineEnding");
+      return start3;
+    }
+    function start3(code4) {
+      effects2.enter("codeFencedFence");
+      return markdownSpace(code4) ? factorySpace(effects2, beforeSequenceClose, "linePrefix", self2.parser.constructs.disable.null.includes("codeIndented") ? void 0 : 4)(code4) : beforeSequenceClose(code4);
+    }
+    function beforeSequenceClose(code4) {
+      if (code4 === marker) {
+        effects2.enter("codeFencedFenceSequence");
+        return sequenceClose(code4);
+      }
+      return nok2(code4);
+    }
+    function sequenceClose(code4) {
+      if (code4 === marker) {
+        size++;
+        effects2.consume(code4);
+        return sequenceClose;
+      }
+      if (size >= sizeOpen) {
+        effects2.exit("codeFencedFenceSequence");
+        return markdownSpace(code4) ? factorySpace(effects2, sequenceCloseAfter, "whitespace")(code4) : sequenceCloseAfter(code4);
+      }
+      return nok2(code4);
+    }
+    function sequenceCloseAfter(code4) {
+      if (code4 === null || markdownLineEnding(code4)) {
+        effects2.exit("codeFencedFence");
+        return ok4(code4);
+      }
+      return nok2(code4);
+    }
+  }
+}
+var codeFenced;
+var init_code_fenced = __esm({
+  "shell-source/node_modules/micromark-core-commonmark/lib/code-fenced.js"() {
+    init_define_import_meta_env();
+    init_micromark_factory_space();
+    init_micromark_util_character();
+    init_partial_non_lazy_continuation();
+    codeFenced = {
+      concrete: true,
+      name: "codeFenced",
+      tokenize: tokenizeCodeFenced
+    };
+  }
+});
+
+// shell-source/node_modules/micromark-core-commonmark/lib/code-indented.js
+function tokenizeCodeIndented(effects, ok3, nok) {
+  return start2;
+  function start2(code4) {
+    effects.enter("codeIndented");
+    return factorySpaceMinMax(effects, atBreak, nok, "linePrefix", 4, 4)(code4);
+  }
+  function atBreak(code4) {
+    if (code4 === null) {
+      return after(code4);
+    }
+    if (markdownLineEnding(code4)) {
+      return effects.attempt(furtherStart, atBreak, after)(code4);
+    }
+    effects.enter("codeFlowValue");
+    return inside(code4);
+  }
+  function inside(code4) {
+    if (code4 === null || markdownLineEnding(code4)) {
+      effects.exit("codeFlowValue");
+      return atBreak(code4);
+    }
+    effects.consume(code4);
+    return inside;
+  }
+  function after(code4) {
+    effects.exit("codeIndented");
+    return ok3(code4);
+  }
+}
+function tokenizeFurtherStart(effects, ok3, nok) {
+  const self2 = this;
+  return furtherStart2;
+  function furtherStart2(code4) {
+    if (self2.parser.lazy[self2.now().line]) {
+      return nok(code4);
+    }
+    if (markdownLineEnding(code4)) {
+      effects.enter("lineEnding");
+      effects.consume(code4);
+      effects.exit("lineEnding");
+      return furtherStart2;
+    }
+    return factorySpaceMinMax(effects, ok3, onNotEnoughPrefix, "linePrefix", 4, 4)(code4);
+  }
+  function onNotEnoughPrefix(code4) {
+    return markdownLineEnding(code4) ? furtherStart2(code4) : nok(code4);
+  }
+}
+var codeIndented, furtherStart;
+var init_code_indented = __esm({
+  "shell-source/node_modules/micromark-core-commonmark/lib/code-indented.js"() {
+    init_define_import_meta_env();
+    init_micromark_factory_space();
+    init_micromark_util_character();
+    codeIndented = {
+      name: "codeIndented",
+      tokenize: tokenizeCodeIndented
+    };
+    furtherStart = {
+      partial: true,
+      tokenize: tokenizeFurtherStart
+    };
+  }
+});
+
+// shell-source/node_modules/micromark-core-commonmark/lib/code-text.js
+function resolveCodeText(events2) {
+  let tailExitIndex = events2.length - 4;
+  let headEnterIndex = 3;
+  let index3;
+  let enter;
+  if ((events2[headEnterIndex][1].type === "lineEnding" || events2[headEnterIndex][1].type === "space") && (events2[tailExitIndex][1].type === "lineEnding" || events2[tailExitIndex][1].type === "space")) {
+    index3 = headEnterIndex;
+    while (++index3 < tailExitIndex) {
+      if (events2[index3][1].type === "codeTextData") {
+        events2[headEnterIndex][1].type = "codeTextPadding";
+        events2[tailExitIndex][1].type = "codeTextPadding";
+        headEnterIndex += 2;
+        tailExitIndex -= 2;
+        break;
+      }
+    }
+  }
+  index3 = headEnterIndex - 1;
+  tailExitIndex++;
+  while (++index3 <= tailExitIndex) {
+    if (enter === void 0) {
+      if (index3 !== tailExitIndex && events2[index3][1].type !== "lineEnding") {
+        enter = index3;
+      }
+    } else if (index3 === tailExitIndex || events2[index3][1].type === "lineEnding") {
+      events2[enter][1].type = "codeTextData";
+      if (index3 !== enter + 2) {
+        events2[enter][1].end = events2[index3 - 1][1].end;
+        events2.splice(enter + 2, index3 - enter - 2);
+        tailExitIndex -= index3 - enter - 2;
+        index3 = enter + 2;
+      }
+      enter = void 0;
+    }
+  }
+  return events2;
+}
+function previous(code4) {
+  return code4 !== 96 || this.events[this.events.length - 1][1].type === "characterEscape";
+}
+function tokenizeCodeText(effects, ok3, nok) {
+  const self2 = this;
+  let sizeOpen = 0;
+  let size;
+  let token;
+  return start2;
+  function start2(code4) {
+    effects.enter("codeText");
+    effects.enter("codeTextSequence");
+    return sequenceOpen(code4);
+  }
+  function sequenceOpen(code4) {
+    if (code4 === 96) {
+      effects.consume(code4);
+      sizeOpen++;
+      return sequenceOpen;
+    }
+    effects.exit("codeTextSequence");
+    return between(code4);
+  }
+  function between(code4) {
+    if (code4 === null) {
+      return nok(code4);
+    }
+    if (code4 === 32) {
+      effects.enter("space");
+      effects.consume(code4);
+      effects.exit("space");
+      return between;
+    }
+    if (code4 === 96) {
+      token = effects.enter("codeTextSequence");
+      size = 0;
+      return sequenceClose(code4);
+    }
+    if (markdownLineEnding(code4)) {
+      effects.enter("lineEnding");
+      effects.consume(code4);
+      effects.exit("lineEnding");
+      return between;
+    }
+    effects.enter("codeTextData");
+    return data(code4);
+  }
+  function data(code4) {
+    if (code4 === null || code4 === 32 || code4 === 96 || markdownLineEnding(code4)) {
+      effects.exit("codeTextData");
+      return between(code4);
+    }
+    effects.consume(code4);
+    return data;
+  }
+  function sequenceClose(code4) {
+    if (code4 === 96) {
+      effects.consume(code4);
+      size++;
+      return sequenceClose;
+    }
+    if (size === sizeOpen) {
+      effects.exit("codeTextSequence");
+      effects.exit("codeText");
+      return ok3(code4);
+    }
+    token.type = "codeTextData";
+    return data(code4);
+  }
+}
+var codeText;
+var init_code_text = __esm({
+  "shell-source/node_modules/micromark-core-commonmark/lib/code-text.js"() {
+    init_define_import_meta_env();
+    init_micromark_util_character();
+    codeText = {
+      name: "codeText",
+      previous,
+      resolve: resolveCodeText,
+      tokenize: tokenizeCodeText
+    };
+  }
+});
+
+// shell-source/node_modules/micromark-util-subtokenize/lib/splice-buffer.js
+function chunkedPush(list4, right) {
+  let chunkStart = 0;
+  if (right.length < 1e4) {
+    list4.push(...right);
+  } else {
+    while (chunkStart < right.length) {
+      list4.push(...right.slice(chunkStart, chunkStart + 1e4));
+      chunkStart += 1e4;
+    }
+  }
+}
+var SpliceBuffer;
+var init_splice_buffer = __esm({
+  "shell-source/node_modules/micromark-util-subtokenize/lib/splice-buffer.js"() {
+    init_define_import_meta_env();
+    SpliceBuffer = class {
+      /**
+       * @param {ReadonlyArray<T> | null | undefined} [initial]
+       *   Initial items (optional).
+       * @returns
+       *   Splice buffer.
+       */
+      constructor(initial2) {
+        this.left = initial2 ? [...initial2] : [];
+        this.right = [];
+      }
+      /**
+       * Array access;
+       * does not move the cursor.
+       *
+       * @param {number} index
+       *   Index.
+       * @return {T}
+       *   Item.
+       */
+      get(index3) {
+        if (index3 < 0 || index3 >= this.left.length + this.right.length) {
+          throw new RangeError("Cannot access index `" + index3 + "` in a splice buffer of size `" + (this.left.length + this.right.length) + "`");
+        }
+        if (index3 < this.left.length) return this.left[index3];
+        return this.right[this.right.length - index3 + this.left.length - 1];
+      }
+      /**
+       * The length of the splice buffer, one greater than the largest index in the
+       * array.
+       */
+      get length() {
+        return this.left.length + this.right.length;
+      }
+      /**
+       * Remove and return `list[0]`;
+       * moves the cursor to `0`.
+       *
+       * @returns {T | undefined}
+       *   Item, optional.
+       */
+      shift() {
+        this.setCursor(0);
+        return this.right.pop();
+      }
+      /**
+       * Slice the buffer to get an array;
+       * does not move the cursor.
+       *
+       * @param {number} start
+       *   Start.
+       * @param {number | null | undefined} [end]
+       *   End (optional).
+       * @returns {Array<T>}
+       *   Array of items.
+       */
+      slice(start2, end) {
+        const stop = end === null || end === void 0 ? Number.POSITIVE_INFINITY : end;
+        if (stop < this.left.length) {
+          return this.left.slice(start2, stop);
+        }
+        if (start2 > this.left.length) {
+          return this.right.slice(this.right.length - stop + this.left.length, this.right.length - start2 + this.left.length).reverse();
+        }
+        return this.left.slice(start2).concat(this.right.slice(this.right.length - stop + this.left.length).reverse());
+      }
+      /**
+       * Mimics the behavior of Array.prototype.splice() except for the change of
+       * interface necessary to avoid segfaults when patching in very large arrays.
+       *
+       * This operation moves cursor is moved to `start` and results in the cursor
+       * placed after any inserted items.
+       *
+       * @param {number} start
+       *   Start;
+       *   zero-based index at which to start changing the array;
+       *   negative numbers count backwards from the end of the array and values
+       *   that are out-of bounds are clamped to the appropriate end of the array.
+       * @param {number | null | undefined} [deleteCount=0]
+       *   Delete count (default: `0`);
+       *   maximum number of elements to delete, starting from start.
+       * @param {Array<T> | null | undefined} [items=[]]
+       *   Items to include in place of the deleted items (default: `[]`).
+       * @return {Array<T>}
+       *   Any removed items.
+       */
+      splice(start2, deleteCount, items) {
+        const count = deleteCount || 0;
+        this.setCursor(Math.trunc(start2));
+        const removed = this.right.splice(this.right.length - count, Number.POSITIVE_INFINITY);
+        if (items) chunkedPush(this.left, items);
+        return removed.reverse();
+      }
+      /**
+       * Remove and return the highest-numbered item in the array, so
+       * `list[list.length - 1]`;
+       * Moves the cursor to `length`.
+       *
+       * @returns {T | undefined}
+       *   Item, optional.
+       */
+      pop() {
+        this.setCursor(Number.POSITIVE_INFINITY);
+        return this.left.pop();
+      }
+      /**
+       * Inserts a single item to the high-numbered side of the array;
+       * moves the cursor to `length`.
+       *
+       * @param {T} item
+       *   Item.
+       * @returns {undefined}
+       *   Nothing.
+       */
+      push(item) {
+        this.setCursor(Number.POSITIVE_INFINITY);
+        this.left.push(item);
+      }
+      /**
+       * Inserts many items to the high-numbered side of the array.
+       * Moves the cursor to `length`.
+       *
+       * @param {Array<T>} items
+       *   Items.
+       * @returns {undefined}
+       *   Nothing.
+       */
+      pushMany(items) {
+        this.setCursor(Number.POSITIVE_INFINITY);
+        chunkedPush(this.left, items);
+      }
+      /**
+       * Inserts a single item to the low-numbered side of the array;
+       * Moves the cursor to `0`.
+       *
+       * @param {T} item
+       *   Item.
+       * @returns {undefined}
+       *   Nothing.
+       */
+      unshift(item) {
+        this.setCursor(0);
+        this.right.push(item);
+      }
+      /**
+       * Inserts many items to the low-numbered side of the array;
+       * moves the cursor to `0`.
+       *
+       * @param {Array<T>} items
+       *   Items.
+       * @returns {undefined}
+       *   Nothing.
+       */
+      unshiftMany(items) {
+        this.setCursor(0);
+        chunkedPush(this.right, items.reverse());
+      }
+      /**
+       * Move the cursor to a specific position in the array. Requires
+       * time proportional to the distance moved.
+       *
+       * If `n < 0`, the cursor will end up at the beginning.
+       * If `n > length`, the cursor will end up at the end.
+       *
+       * @param {number} n
+       *   Position.
+       * @return {undefined}
+       *   Nothing.
+       */
+      setCursor(n) {
+        if (n === this.left.length || n > this.left.length && this.right.length === 0 || n < 0 && this.left.length === 0) return;
+        if (n < this.left.length) {
+          const removed = this.left.splice(n, Number.POSITIVE_INFINITY);
+          chunkedPush(this.right, removed.reverse());
+        } else {
+          const removed = this.right.splice(this.left.length + this.right.length - n, Number.POSITIVE_INFINITY);
+          chunkedPush(this.left, removed.reverse());
+        }
+      }
+    };
+  }
+});
+
+// shell-source/node_modules/micromark-util-subtokenize/index.js
+function subtokenize(eventsArray) {
+  const jumps = {};
+  let index3 = -1;
+  let event;
+  let lineIndex;
+  let otherIndex;
+  let otherEvent;
+  let parameters;
+  let subevents;
+  let more;
+  const events2 = new SpliceBuffer(eventsArray);
+  while (++index3 < events2.length) {
+    while (index3 in jumps) {
+      index3 = jumps[index3];
+    }
+    event = events2.get(index3);
+    if (index3 && event[1].type === "chunkFlow" && events2.get(index3 - 1)[1].type === "listItemPrefix") {
+      subevents = event[1]._tokenizer.events;
+      otherIndex = 0;
+      if (otherIndex < subevents.length && subevents[otherIndex][1].type === "lineEndingBlank") {
+        otherIndex += 2;
+      }
+      if (otherIndex < subevents.length && subevents[otherIndex][1].type === "content") {
+        while (++otherIndex < subevents.length) {
+          if (subevents[otherIndex][1].type === "content") {
+            break;
+          }
+          if (subevents[otherIndex][1].type === "chunkText") {
+            subevents[otherIndex][1]._isInFirstContentOfListItem = true;
+            otherIndex++;
+          }
+        }
+      }
+    }
+    if (event[0] === "enter") {
+      if (event[1].contentType) {
+        Object.assign(jumps, subcontent(events2, index3));
+        index3 = jumps[index3];
+        more = true;
+      }
+    } else if (event[1]._container) {
+      otherIndex = index3;
+      lineIndex = void 0;
+      while (otherIndex--) {
+        otherEvent = events2.get(otherIndex);
+        if (otherEvent[1].type === "lineEnding" || otherEvent[1].type === "lineEndingBlank") {
+          if (otherEvent[0] === "enter") {
+            if (lineIndex) {
+              events2.get(lineIndex)[1].type = "lineEndingBlank";
+            }
+            otherEvent[1].type = "lineEnding";
+            lineIndex = otherIndex;
+          }
+        } else if (otherEvent[1].type === "linePrefix" || otherEvent[1].type === "listItemIndent") {
+        } else {
+          break;
+        }
+      }
+      if (lineIndex) {
+        event[1].end = {
+          ...events2.get(lineIndex)[1].start
+        };
+        parameters = events2.slice(lineIndex, index3);
+        parameters.unshift(event);
+        events2.splice(lineIndex, index3 - lineIndex + 1, parameters);
+      }
+    }
+  }
+  splice(eventsArray, 0, Number.POSITIVE_INFINITY, events2.slice(0));
+  return !more;
+}
+function subcontent(events2, eventIndex) {
+  const token = events2.get(eventIndex)[1];
+  const context = events2.get(eventIndex)[2];
+  let startPosition = eventIndex - 1;
+  const startPositions = [];
+  let tokenizer = token._tokenizer;
+  if (!tokenizer) {
+    tokenizer = context.parser[token.contentType](token.start);
+    if (token._contentTypeTextTrailing) {
+      tokenizer._contentTypeTextTrailing = true;
+    }
+  }
+  const childEvents = tokenizer.events;
+  const jumps = [];
+  const gaps = {};
+  let stream;
+  let previous3;
+  let index3 = -1;
+  let current = token;
+  let adjust = 0;
+  let start2 = 0;
+  const breaks = [start2];
+  while (current) {
+    while (events2.get(++startPosition)[1] !== current) {
+    }
+    startPositions.push(startPosition);
+    if (!current._tokenizer) {
+      stream = context.sliceStream(current);
+      if (!current.next) {
+        stream.push(null);
+      }
+      if (previous3) {
+        tokenizer.defineSkip(current.start);
+      }
+      if (current._isInFirstContentOfListItem) {
+        tokenizer._gfmTasklistFirstContentOfListItem = true;
+      }
+      tokenizer.write(stream);
+      if (current._isInFirstContentOfListItem) {
+        tokenizer._gfmTasklistFirstContentOfListItem = void 0;
+      }
+    }
+    previous3 = current;
+    current = current.next;
+  }
+  current = token;
+  while (++index3 < childEvents.length) {
+    if (
+      // Find a void token that includes a break.
+      childEvents[index3][0] === "exit" && childEvents[index3 - 1][0] === "enter" && childEvents[index3][1].type === childEvents[index3 - 1][1].type && childEvents[index3][1].start.line !== childEvents[index3][1].end.line
+    ) {
+      start2 = index3 + 1;
+      breaks.push(start2);
+      current._tokenizer = void 0;
+      current.previous = void 0;
+      current = current.next;
+    }
+  }
+  tokenizer.events = [];
+  if (current) {
+    current._tokenizer = void 0;
+    current.previous = void 0;
+  } else {
+    breaks.pop();
+  }
+  index3 = breaks.length;
+  while (index3--) {
+    const slice = childEvents.slice(breaks[index3], breaks[index3 + 1]);
+    const start3 = startPositions.pop();
+    jumps.push([start3, start3 + slice.length - 1]);
+    events2.splice(start3, 2, slice);
+  }
+  jumps.reverse();
+  index3 = -1;
+  while (++index3 < jumps.length) {
+    gaps[adjust + jumps[index3][0]] = adjust + jumps[index3][1];
+    adjust += jumps[index3][1] - jumps[index3][0] - 1;
+  }
+  return gaps;
+}
+var init_micromark_util_subtokenize = __esm({
+  "shell-source/node_modules/micromark-util-subtokenize/index.js"() {
+    init_define_import_meta_env();
+    init_micromark_util_chunked();
+    init_splice_buffer();
+  }
+});
+
+// shell-source/node_modules/micromark-core-commonmark/lib/content.js
+function resolveContent(events2) {
+  subtokenize(events2);
+  return events2;
+}
+function tokenizeContent(effects, ok3) {
+  let previous3;
+  return chunkStart;
+  function chunkStart(code4) {
+    effects.enter("content");
+    previous3 = effects.enter("chunkContent", {
+      contentType: "content"
+    });
+    return chunkInside(code4);
+  }
+  function chunkInside(code4) {
+    if (code4 === null) {
+      return contentEnd(code4);
+    }
+    if (markdownLineEnding(code4)) {
+      return effects.check(continuationConstruct, contentContinue, contentEnd)(code4);
+    }
+    effects.consume(code4);
+    return chunkInside;
+  }
+  function contentEnd(code4) {
+    effects.exit("chunkContent");
+    effects.exit("content");
+    return ok3(code4);
+  }
+  function contentContinue(code4) {
+    effects.consume(code4);
+    effects.exit("chunkContent");
+    previous3.next = effects.enter("chunkContent", {
+      contentType: "content",
+      previous: previous3
+    });
+    previous3 = previous3.next;
+    return chunkInside;
+  }
+}
+function tokenizeContinuation(effects, ok3, nok) {
+  const self2 = this;
+  return startLookahead;
+  function startLookahead(code4) {
+    effects.exit("chunkContent");
+    effects.enter("lineEnding");
+    effects.consume(code4);
+    effects.exit("lineEnding");
+    return factorySpace(effects, prefixed, "linePrefix");
+  }
+  function prefixed(code4) {
+    if (code4 === null || markdownLineEnding(code4)) {
+      return nok(code4);
+    }
+    const tail = self2.events[self2.events.length - 1];
+    if (!self2.parser.constructs.disable.null.includes("codeIndented") && tail && tail[1].type === "linePrefix" && tail[2].sliceSerialize(tail[1], true).length >= 4) {
+      return ok3(code4);
+    }
+    return effects.interrupt(self2.parser.constructs.flow, nok, ok3)(code4);
+  }
+}
+var content2, continuationConstruct;
+var init_content2 = __esm({
+  "shell-source/node_modules/micromark-core-commonmark/lib/content.js"() {
+    init_define_import_meta_env();
+    init_micromark_factory_space();
+    init_micromark_util_character();
+    init_micromark_util_subtokenize();
+    content2 = {
+      resolve: resolveContent,
+      tokenize: tokenizeContent
+    };
+    continuationConstruct = {
+      partial: true,
+      tokenize: tokenizeContinuation
+    };
+  }
+});
+
+// shell-source/node_modules/micromark-factory-destination/index.js
+function factoryDestination(effects, ok3, nok, type, literalType, literalMarkerType, rawType, stringType, max) {
+  const limit = max || Number.POSITIVE_INFINITY;
+  let balance = 0;
+  return start2;
+  function start2(code4) {
+    if (code4 === 60) {
+      effects.enter(type);
+      effects.enter(literalType);
+      effects.enter(literalMarkerType);
+      effects.consume(code4);
+      effects.exit(literalMarkerType);
+      return enclosedBefore;
+    }
+    if (code4 === null || code4 === 32 || code4 === 41 || asciiControl(code4)) {
+      return nok(code4);
+    }
+    effects.enter(type);
+    effects.enter(rawType);
+    effects.enter(stringType);
+    effects.enter("chunkString", {
+      contentType: "string"
+    });
+    return raw(code4);
+  }
+  function enclosedBefore(code4) {
+    if (code4 === 62) {
+      effects.enter(literalMarkerType);
+      effects.consume(code4);
+      effects.exit(literalMarkerType);
+      effects.exit(literalType);
+      effects.exit(type);
+      return ok3;
+    }
+    effects.enter(stringType);
+    effects.enter("chunkString", {
+      contentType: "string"
+    });
+    return enclosed(code4);
+  }
+  function enclosed(code4) {
+    if (code4 === 62) {
+      effects.exit("chunkString");
+      effects.exit(stringType);
+      return enclosedBefore(code4);
+    }
+    if (code4 === null || code4 === 60 || markdownLineEnding(code4)) {
+      return nok(code4);
+    }
+    effects.consume(code4);
+    return code4 === 92 ? enclosedEscape : enclosed;
+  }
+  function enclosedEscape(code4) {
+    if (code4 === 60 || code4 === 62 || code4 === 92) {
+      effects.consume(code4);
+      return enclosed;
+    }
+    return enclosed(code4);
+  }
+  function raw(code4) {
+    if (!balance && (code4 === null || code4 === 41 || markdownLineEndingOrSpace(code4))) {
+      effects.exit("chunkString");
+      effects.exit(stringType);
+      effects.exit(rawType);
+      effects.exit(type);
+      return ok3(code4);
+    }
+    if (balance < limit && code4 === 40) {
+      effects.consume(code4);
+      balance++;
+      return raw;
+    }
+    if (code4 === 41) {
+      effects.consume(code4);
+      balance--;
+      return raw;
+    }
+    if (code4 === null || code4 === 32 || code4 === 40 || asciiControl(code4)) {
+      return nok(code4);
+    }
+    effects.consume(code4);
+    return code4 === 92 ? rawEscape : raw;
+  }
+  function rawEscape(code4) {
+    if (code4 === 40 || code4 === 41 || code4 === 92) {
+      effects.consume(code4);
+      return raw;
+    }
+    return raw(code4);
+  }
+}
+var init_micromark_factory_destination = __esm({
+  "shell-source/node_modules/micromark-factory-destination/index.js"() {
+    init_define_import_meta_env();
+    init_micromark_util_character();
+  }
+});
+
+// shell-source/node_modules/micromark-factory-label/index.js
+function factoryLabel(effects, ok3, nok, type, markerType, stringType) {
+  const self2 = this;
+  let size = 0;
+  let seen;
+  return start2;
+  function start2(code4) {
+    effects.enter(type);
+    effects.enter(markerType);
+    effects.consume(code4);
+    effects.exit(markerType);
+    effects.enter(stringType);
+    return atBreak;
+  }
+  function atBreak(code4) {
+    if (size > 999 || code4 === null || code4 === 91 || code4 === 93 && !seen || // To do: remove in the future once we’ve switched from
+    // `micromark-extension-footnote` to `micromark-extension-gfm-footnote`,
+    // which doesn’t need this.
+    // Hidden footnotes hook.
+    /* c8 ignore next 3 */
+    code4 === 94 && !size && "_hiddenFootnoteSupport" in self2.parser.constructs) {
+      return nok(code4);
+    }
+    if (code4 === 93) {
+      effects.exit(stringType);
+      effects.enter(markerType);
+      effects.consume(code4);
+      effects.exit(markerType);
+      effects.exit(type);
+      return ok3;
+    }
+    if (markdownLineEnding(code4)) {
+      effects.enter("lineEnding");
+      effects.consume(code4);
+      effects.exit("lineEnding");
+      return atBreak;
+    }
+    effects.enter("chunkString", {
+      contentType: "string"
+    });
+    return labelInside(code4);
+  }
+  function labelInside(code4) {
+    if (code4 === null || code4 === 91 || code4 === 93 || markdownLineEnding(code4) || size++ > 999) {
+      effects.exit("chunkString");
+      return atBreak(code4);
+    }
+    effects.consume(code4);
+    if (!seen) seen = !markdownSpace(code4);
+    return code4 === 92 ? labelEscape : labelInside;
+  }
+  function labelEscape(code4) {
+    if (code4 === 91 || code4 === 92 || code4 === 93) {
+      effects.consume(code4);
+      size++;
+      return labelInside;
+    }
+    return labelInside(code4);
+  }
+}
+var init_micromark_factory_label = __esm({
+  "shell-source/node_modules/micromark-factory-label/index.js"() {
+    init_define_import_meta_env();
+    init_micromark_util_character();
+  }
+});
+
+// shell-source/node_modules/micromark-factory-title/index.js
+function factoryTitle(effects, ok3, nok, type, markerType, stringType) {
+  let marker;
+  return start2;
+  function start2(code4) {
+    if (code4 === 34 || code4 === 39 || code4 === 40) {
+      effects.enter(type);
+      effects.enter(markerType);
+      effects.consume(code4);
+      effects.exit(markerType);
+      marker = code4 === 40 ? 41 : code4;
+      return begin;
+    }
+    return nok(code4);
+  }
+  function begin(code4) {
+    if (code4 === marker) {
+      effects.enter(markerType);
+      effects.consume(code4);
+      effects.exit(markerType);
+      effects.exit(type);
+      return ok3;
+    }
+    effects.enter(stringType);
+    return atBreak(code4);
+  }
+  function atBreak(code4) {
+    if (code4 === marker) {
+      effects.exit(stringType);
+      return begin(marker);
+    }
+    if (code4 === null) {
+      return nok(code4);
+    }
+    if (markdownLineEnding(code4)) {
+      effects.enter("lineEnding");
+      effects.consume(code4);
+      effects.exit("lineEnding");
+      return factorySpace(effects, atBreak, "linePrefix");
+    }
+    effects.enter("chunkString", {
+      contentType: "string"
+    });
+    return inside(code4);
+  }
+  function inside(code4) {
+    if (code4 === marker || code4 === null || markdownLineEnding(code4)) {
+      effects.exit("chunkString");
+      return atBreak(code4);
+    }
+    effects.consume(code4);
+    return code4 === 92 ? escape : inside;
+  }
+  function escape(code4) {
+    if (code4 === marker || code4 === 92) {
+      effects.consume(code4);
+      return inside;
+    }
+    return inside(code4);
+  }
+}
+var init_micromark_factory_title = __esm({
+  "shell-source/node_modules/micromark-factory-title/index.js"() {
+    init_define_import_meta_env();
+    init_micromark_factory_space();
+    init_micromark_util_character();
+  }
+});
+
+// shell-source/node_modules/micromark-factory-whitespace/index.js
+function factoryWhitespace(effects, ok3) {
+  let seen;
+  return start2;
+  function start2(code4) {
+    if (markdownLineEnding(code4)) {
+      effects.enter("lineEnding");
+      effects.consume(code4);
+      effects.exit("lineEnding");
+      seen = true;
+      return start2;
+    }
+    if (markdownSpace(code4)) {
+      return factorySpace(effects, start2, seen ? "linePrefix" : "lineSuffix")(code4);
+    }
+    return ok3(code4);
+  }
+}
+var init_micromark_factory_whitespace = __esm({
+  "shell-source/node_modules/micromark-factory-whitespace/index.js"() {
+    init_define_import_meta_env();
+    init_micromark_factory_space();
+    init_micromark_util_character();
+  }
+});
+
+// shell-source/node_modules/micromark-core-commonmark/lib/definition.js
+function tokenizeDefinition(effects, ok3, nok) {
+  const self2 = this;
+  let identifier;
+  return start2;
+  function start2(code4) {
+    effects.enter("definition");
+    return before(code4);
+  }
+  function before(code4) {
+    return factoryLabel.call(
+      self2,
+      effects,
+      labelAfter,
+      // Note: we don’t need to reset the way `markdown-rs` does.
+      nok,
+      "definitionLabel",
+      "definitionLabelMarker",
+      "definitionLabelString"
+    )(code4);
+  }
+  function labelAfter(code4) {
+    identifier = normalizeIdentifier(self2.sliceSerialize(self2.events[self2.events.length - 1][1]).slice(1, -1));
+    if (code4 === 58) {
+      effects.enter("definitionMarker");
+      effects.consume(code4);
+      effects.exit("definitionMarker");
+      return markerAfter;
+    }
+    return nok(code4);
+  }
+  function markerAfter(code4) {
+    return markdownLineEndingOrSpace(code4) ? factoryWhitespace(effects, destinationBefore)(code4) : destinationBefore(code4);
+  }
+  function destinationBefore(code4) {
+    return factoryDestination(
+      effects,
+      destinationAfter,
+      // Note: we don’t need to reset the way `markdown-rs` does.
+      nok,
+      "definitionDestination",
+      "definitionDestinationLiteral",
+      "definitionDestinationLiteralMarker",
+      "definitionDestinationRaw",
+      "definitionDestinationString"
+    )(code4);
+  }
+  function destinationAfter(code4) {
+    return effects.attempt(titleBefore, after, after)(code4);
+  }
+  function after(code4) {
+    return markdownSpace(code4) ? factorySpace(effects, afterWhitespace, "whitespace")(code4) : afterWhitespace(code4);
+  }
+  function afterWhitespace(code4) {
+    if (code4 === null || markdownLineEnding(code4)) {
+      effects.exit("definition");
+      self2.parser.defined.push(identifier);
+      return ok3(code4);
+    }
+    return nok(code4);
+  }
+}
+function tokenizeTitleBefore(effects, ok3, nok) {
+  return titleBefore2;
+  function titleBefore2(code4) {
+    return markdownLineEndingOrSpace(code4) ? factoryWhitespace(effects, beforeMarker)(code4) : nok(code4);
+  }
+  function beforeMarker(code4) {
+    return factoryTitle(effects, titleAfter, nok, "definitionTitle", "definitionTitleMarker", "definitionTitleString")(code4);
+  }
+  function titleAfter(code4) {
+    return markdownSpace(code4) ? factorySpace(effects, titleAfterOptionalWhitespace, "whitespace")(code4) : titleAfterOptionalWhitespace(code4);
+  }
+  function titleAfterOptionalWhitespace(code4) {
+    return code4 === null || markdownLineEnding(code4) ? ok3(code4) : nok(code4);
+  }
+}
+var definition, titleBefore;
+var init_definition = __esm({
+  "shell-source/node_modules/micromark-core-commonmark/lib/definition.js"() {
+    init_define_import_meta_env();
+    init_micromark_factory_destination();
+    init_micromark_factory_label();
+    init_micromark_factory_space();
+    init_micromark_factory_title();
+    init_micromark_factory_whitespace();
+    init_micromark_util_character();
+    init_micromark_util_normalize_identifier();
+    definition = {
+      name: "definition",
+      tokenize: tokenizeDefinition
+    };
+    titleBefore = {
+      partial: true,
+      tokenize: tokenizeTitleBefore
+    };
+  }
+});
+
+// shell-source/node_modules/micromark-core-commonmark/lib/hard-break-escape.js
+function tokenizeHardBreakEscape(effects, ok3, nok) {
+  return start2;
+  function start2(code4) {
+    effects.enter("hardBreakEscape");
+    effects.consume(code4);
+    return after;
+  }
+  function after(code4) {
+    if (markdownLineEnding(code4)) {
+      effects.exit("hardBreakEscape");
+      return ok3(code4);
+    }
+    return nok(code4);
+  }
+}
+var hardBreakEscape;
+var init_hard_break_escape = __esm({
+  "shell-source/node_modules/micromark-core-commonmark/lib/hard-break-escape.js"() {
+    init_define_import_meta_env();
+    init_micromark_util_character();
+    hardBreakEscape = {
+      name: "hardBreakEscape",
+      tokenize: tokenizeHardBreakEscape
+    };
+  }
+});
+
+// shell-source/node_modules/micromark-core-commonmark/lib/heading-atx.js
+function resolveHeadingAtx(events2, context) {
+  let contentEnd = events2.length - 2;
+  let contentStart = 3;
+  if (events2[contentStart][1].type === "whitespace") {
+    contentStart += 2;
+  }
+  if (contentEnd - 2 > contentStart && events2[contentEnd][1].type === "whitespace") {
+    contentEnd -= 2;
+  }
+  if (events2[contentEnd][1].type === "atxHeadingSequence" && (contentStart === contentEnd - 1 || contentEnd - 4 > contentStart && events2[contentEnd - 2][1].type === "whitespace")) {
+    contentEnd -= contentStart + 1 === contentEnd ? 2 : 4;
+  }
+  if (contentEnd > contentStart) {
+    const content3 = {
+      type: "atxHeadingText",
+      start: events2[contentStart][1].start,
+      end: events2[contentEnd][1].end
+    };
+    const text8 = {
+      type: "chunkText",
+      start: events2[contentStart][1].start,
+      end: events2[contentEnd][1].end,
+      contentType: "text"
+    };
+    splice(events2, contentStart, contentEnd - contentStart + 1, [["enter", content3, context], ["enter", text8, context], ["exit", text8, context], ["exit", content3, context]]);
+  }
+  return events2;
+}
+function tokenizeHeadingAtx(effects, ok3, nok) {
+  let size = 0;
+  return start2;
+  function start2(code4) {
+    effects.enter("atxHeading");
+    return before(code4);
+  }
+  function before(code4) {
+    effects.enter("atxHeadingSequence");
+    return sequenceOpen(code4);
+  }
+  function sequenceOpen(code4) {
+    if (code4 === 35 && size++ < 6) {
+      effects.consume(code4);
+      return sequenceOpen;
+    }
+    if (code4 === null || markdownLineEndingOrSpace(code4)) {
+      effects.exit("atxHeadingSequence");
+      return atBreak(code4);
+    }
+    return nok(code4);
+  }
+  function atBreak(code4) {
+    if (code4 === 35) {
+      effects.enter("atxHeadingSequence");
+      return sequenceFurther(code4);
+    }
+    if (code4 === null || markdownLineEnding(code4)) {
+      effects.exit("atxHeading");
+      return ok3(code4);
+    }
+    if (markdownSpace(code4)) {
+      return factorySpace(effects, atBreak, "whitespace")(code4);
+    }
+    effects.enter("atxHeadingText");
+    return data(code4);
+  }
+  function sequenceFurther(code4) {
+    if (code4 === 35) {
+      effects.consume(code4);
+      return sequenceFurther;
+    }
+    effects.exit("atxHeadingSequence");
+    return atBreak(code4);
+  }
+  function data(code4) {
+    if (code4 === null || code4 === 35 || markdownLineEndingOrSpace(code4)) {
+      effects.exit("atxHeadingText");
+      return atBreak(code4);
+    }
+    effects.consume(code4);
+    return data;
+  }
+}
+var headingAtx;
+var init_heading_atx = __esm({
+  "shell-source/node_modules/micromark-core-commonmark/lib/heading-atx.js"() {
+    init_define_import_meta_env();
+    init_micromark_factory_space();
+    init_micromark_util_character();
+    init_micromark_util_chunked();
+    headingAtx = {
+      name: "headingAtx",
+      resolve: resolveHeadingAtx,
+      tokenize: tokenizeHeadingAtx
+    };
+  }
+});
+
+// shell-source/node_modules/micromark-util-html-tag-name/index.js
+var htmlBlockNames, htmlRawNames;
+var init_micromark_util_html_tag_name = __esm({
+  "shell-source/node_modules/micromark-util-html-tag-name/index.js"() {
+    init_define_import_meta_env();
+    htmlBlockNames = [
+      "address",
+      "article",
+      "aside",
+      "base",
+      "basefont",
+      "blockquote",
+      "body",
+      "caption",
+      "center",
+      "col",
+      "colgroup",
+      "dd",
+      "details",
+      "dialog",
+      "dir",
+      "div",
+      "dl",
+      "dt",
+      "fieldset",
+      "figcaption",
+      "figure",
+      "footer",
+      "form",
+      "frame",
+      "frameset",
+      "h1",
+      "h2",
+      "h3",
+      "h4",
+      "h5",
+      "h6",
+      "head",
+      "header",
+      "hr",
+      "html",
+      "iframe",
+      "legend",
+      "li",
+      "link",
+      "main",
+      "menu",
+      "menuitem",
+      "nav",
+      "noframes",
+      "ol",
+      "optgroup",
+      "option",
+      "p",
+      "param",
+      "search",
+      "section",
+      "summary",
+      "table",
+      "tbody",
+      "td",
+      "tfoot",
+      "th",
+      "thead",
+      "title",
+      "tr",
+      "track",
+      "ul"
+    ];
+    htmlRawNames = ["pre", "script", "style", "textarea"];
+  }
+});
+
+// shell-source/node_modules/micromark-core-commonmark/lib/html-flow.js
+function resolveToHtmlFlow(events2) {
+  let index3 = events2.length;
+  while (index3--) {
+    if (events2[index3][0] === "enter" && events2[index3][1].type === "htmlFlow") {
+      break;
+    }
+  }
+  if (index3 > 1 && events2[index3 - 2][1].type === "linePrefix") {
+    events2[index3][1].start = events2[index3 - 2][1].start;
+    events2[index3 + 1][1].start = events2[index3 - 2][1].start;
+    events2.splice(index3 - 2, 2);
+  }
+  return events2;
+}
+function tokenizeHtmlFlow(effects, ok3, nok) {
+  const self2 = this;
+  let marker;
+  let closingTag;
+  let buffer;
+  let index3;
+  let markerB;
+  return start2;
+  function start2(code4) {
+    return before(code4);
+  }
+  function before(code4) {
+    effects.enter("htmlFlow");
+    effects.enter("htmlFlowData");
+    effects.consume(code4);
+    return open;
+  }
+  function open(code4) {
+    if (code4 === 33) {
+      effects.consume(code4);
+      return declarationOpen;
+    }
+    if (code4 === 47) {
+      effects.consume(code4);
+      closingTag = true;
+      return tagCloseStart;
+    }
+    if (code4 === 63) {
+      effects.consume(code4);
+      marker = 3;
+      return self2.interrupt ? ok3 : continuationDeclarationInside;
+    }
+    if (asciiAlpha(code4)) {
+      effects.consume(code4);
+      buffer = String.fromCharCode(code4);
+      return tagName;
+    }
+    return nok(code4);
+  }
+  function declarationOpen(code4) {
+    if (code4 === 45) {
+      effects.consume(code4);
+      marker = 2;
+      return commentOpenInside;
+    }
+    if (code4 === 91) {
+      effects.consume(code4);
+      marker = 5;
+      index3 = 0;
+      return cdataOpenInside;
+    }
+    if (asciiAlpha(code4)) {
+      effects.consume(code4);
+      marker = 4;
+      return self2.interrupt ? ok3 : continuationDeclarationInside;
+    }
+    return nok(code4);
+  }
+  function commentOpenInside(code4) {
+    if (code4 === 45) {
+      effects.consume(code4);
+      return self2.interrupt ? ok3 : continuationDeclarationInside;
+    }
+    return nok(code4);
+  }
+  function cdataOpenInside(code4) {
+    const value = "CDATA[";
+    if (code4 === value.charCodeAt(index3++)) {
+      effects.consume(code4);
+      if (index3 === value.length) {
+        return self2.interrupt ? ok3 : continuation;
+      }
+      return cdataOpenInside;
+    }
+    return nok(code4);
+  }
+  function tagCloseStart(code4) {
+    if (asciiAlpha(code4)) {
+      effects.consume(code4);
+      buffer = String.fromCharCode(code4);
+      return tagName;
+    }
+    return nok(code4);
+  }
+  function tagName(code4) {
+    if (code4 === null || code4 === 47 || code4 === 62 || markdownLineEndingOrSpace(code4)) {
+      const slash = code4 === 47;
+      const name2 = buffer.toLowerCase();
+      if (!slash && !closingTag && htmlRawNames.includes(name2)) {
+        marker = 1;
+        return self2.interrupt ? ok3(code4) : continuation(code4);
+      }
+      if (htmlBlockNames.includes(buffer.toLowerCase())) {
+        marker = 6;
+        if (slash) {
+          effects.consume(code4);
+          return basicSelfClosing;
+        }
+        return self2.interrupt ? ok3(code4) : continuation(code4);
+      }
+      marker = 7;
+      return self2.interrupt && !self2.parser.lazy[self2.now().line] ? nok(code4) : closingTag ? completeClosingTagAfter(code4) : completeAttributeNameBefore(code4);
+    }
+    if (code4 === 45 || asciiAlphanumeric(code4)) {
+      effects.consume(code4);
+      buffer += String.fromCharCode(code4);
+      return tagName;
+    }
+    return nok(code4);
+  }
+  function basicSelfClosing(code4) {
+    if (code4 === 62) {
+      effects.consume(code4);
+      return self2.interrupt ? ok3 : continuation;
+    }
+    return nok(code4);
+  }
+  function completeClosingTagAfter(code4) {
+    if (markdownSpace(code4)) {
+      effects.consume(code4);
+      return completeClosingTagAfter;
+    }
+    return completeEnd(code4);
+  }
+  function completeAttributeNameBefore(code4) {
+    if (code4 === 47) {
+      effects.consume(code4);
+      return completeEnd;
+    }
+    if (code4 === 58 || code4 === 95 || asciiAlpha(code4)) {
+      effects.consume(code4);
+      return completeAttributeName;
+    }
+    if (markdownSpace(code4)) {
+      effects.consume(code4);
+      return completeAttributeNameBefore;
+    }
+    return completeEnd(code4);
+  }
+  function completeAttributeName(code4) {
+    if (code4 === 45 || code4 === 46 || code4 === 58 || code4 === 95 || asciiAlphanumeric(code4)) {
+      effects.consume(code4);
+      return completeAttributeName;
+    }
+    return completeAttributeNameAfter(code4);
+  }
+  function completeAttributeNameAfter(code4) {
+    if (code4 === 61) {
+      effects.consume(code4);
+      return completeAttributeValueBefore;
+    }
+    if (markdownSpace(code4)) {
+      effects.consume(code4);
+      return completeAttributeNameAfter;
+    }
+    return completeAttributeNameBefore(code4);
+  }
+  function completeAttributeValueBefore(code4) {
+    if (code4 === null || code4 === 60 || code4 === 61 || code4 === 62 || code4 === 96) {
+      return nok(code4);
+    }
+    if (code4 === 34 || code4 === 39) {
+      effects.consume(code4);
+      markerB = code4;
+      return completeAttributeValueQuoted;
+    }
+    if (markdownSpace(code4)) {
+      effects.consume(code4);
+      return completeAttributeValueBefore;
+    }
+    return completeAttributeValueUnquoted(code4);
+  }
+  function completeAttributeValueQuoted(code4) {
+    if (code4 === markerB) {
+      effects.consume(code4);
+      markerB = null;
+      return completeAttributeValueQuotedAfter;
+    }
+    if (code4 === null || markdownLineEnding(code4)) {
+      return nok(code4);
+    }
+    effects.consume(code4);
+    return completeAttributeValueQuoted;
+  }
+  function completeAttributeValueUnquoted(code4) {
+    if (code4 === null || code4 === 34 || code4 === 39 || code4 === 47 || code4 === 60 || code4 === 61 || code4 === 62 || code4 === 96 || markdownLineEndingOrSpace(code4)) {
+      return completeAttributeNameAfter(code4);
+    }
+    effects.consume(code4);
+    return completeAttributeValueUnquoted;
+  }
+  function completeAttributeValueQuotedAfter(code4) {
+    if (code4 === 47 || code4 === 62 || markdownSpace(code4)) {
+      return completeAttributeNameBefore(code4);
+    }
+    return nok(code4);
+  }
+  function completeEnd(code4) {
+    if (code4 === 62) {
+      effects.consume(code4);
+      return completeAfter;
+    }
+    return nok(code4);
+  }
+  function completeAfter(code4) {
+    if (code4 === null || markdownLineEnding(code4)) {
+      return continuation(code4);
+    }
+    if (markdownSpace(code4)) {
+      effects.consume(code4);
+      return completeAfter;
+    }
+    return nok(code4);
+  }
+  function continuation(code4) {
+    if (code4 === 45 && marker === 2) {
+      effects.consume(code4);
+      return continuationCommentInside;
+    }
+    if (code4 === 60 && marker === 1) {
+      effects.consume(code4);
+      return continuationRawTagOpen;
+    }
+    if (code4 === 62 && marker === 4) {
+      effects.consume(code4);
+      return continuationClose;
+    }
+    if (code4 === 63 && marker === 3) {
+      effects.consume(code4);
+      return continuationDeclarationInside;
+    }
+    if (code4 === 93 && marker === 5) {
+      effects.consume(code4);
+      return continuationCdataInside;
+    }
+    if (markdownLineEnding(code4) && (marker === 6 || marker === 7)) {
+      effects.exit("htmlFlowData");
+      return effects.check(blankLineBefore, continuationAfter, continuationStart)(code4);
+    }
+    if (code4 === null || markdownLineEnding(code4)) {
+      effects.exit("htmlFlowData");
+      return continuationStart(code4);
+    }
+    effects.consume(code4);
+    return continuation;
+  }
+  function continuationStart(code4) {
+    return effects.check(nonLazyContinuation, continuationStartNonLazy, continuationAfter)(code4);
+  }
+  function continuationStartNonLazy(code4) {
+    effects.enter("lineEnding");
+    effects.consume(code4);
+    effects.exit("lineEnding");
+    return continuationBefore;
+  }
+  function continuationBefore(code4) {
+    if (code4 === null || markdownLineEnding(code4)) {
+      return continuationStart(code4);
+    }
+    effects.enter("htmlFlowData");
+    return continuation(code4);
+  }
+  function continuationCommentInside(code4) {
+    if (code4 === 45) {
+      effects.consume(code4);
+      return continuationDeclarationInside;
+    }
+    return continuation(code4);
+  }
+  function continuationRawTagOpen(code4) {
+    if (code4 === 47) {
+      effects.consume(code4);
+      buffer = "";
+      return continuationRawEndTag;
+    }
+    return continuation(code4);
+  }
+  function continuationRawEndTag(code4) {
+    if (code4 === 62) {
+      const name2 = buffer.toLowerCase();
+      if (htmlRawNames.includes(name2)) {
+        effects.consume(code4);
+        return continuationClose;
+      }
+      return continuation(code4);
+    }
+    if (asciiAlpha(code4) && buffer.length < 8) {
+      effects.consume(code4);
+      buffer += String.fromCharCode(code4);
+      return continuationRawEndTag;
+    }
+    return continuation(code4);
+  }
+  function continuationCdataInside(code4) {
+    if (code4 === 93) {
+      effects.consume(code4);
+      return continuationDeclarationInside;
+    }
+    return continuation(code4);
+  }
+  function continuationDeclarationInside(code4) {
+    if (code4 === 62) {
+      effects.consume(code4);
+      return continuationClose;
+    }
+    if (code4 === 45 && marker === 2) {
+      effects.consume(code4);
+      return continuationDeclarationInside;
+    }
+    return continuation(code4);
+  }
+  function continuationClose(code4) {
+    if (code4 === null || markdownLineEnding(code4)) {
+      effects.exit("htmlFlowData");
+      return continuationAfter(code4);
+    }
+    effects.consume(code4);
+    return continuationClose;
+  }
+  function continuationAfter(code4) {
+    effects.exit("htmlFlow");
+    return ok3(code4);
+  }
+}
+function tokenizeBlankLineBefore(effects, ok3, nok) {
+  return start2;
+  function start2(code4) {
+    effects.enter("lineEnding");
+    effects.consume(code4);
+    effects.exit("lineEnding");
+    return effects.attempt(blankLine, ok3, nok);
+  }
+}
+var htmlFlow, blankLineBefore;
+var init_html_flow = __esm({
+  "shell-source/node_modules/micromark-core-commonmark/lib/html-flow.js"() {
+    init_define_import_meta_env();
+    init_micromark_util_character();
+    init_micromark_util_html_tag_name();
+    init_blank_line();
+    init_partial_non_lazy_continuation();
+    htmlFlow = {
+      concrete: true,
+      name: "htmlFlow",
+      resolveTo: resolveToHtmlFlow,
+      tokenize: tokenizeHtmlFlow
+    };
+    blankLineBefore = {
+      partial: true,
+      tokenize: tokenizeBlankLineBefore
+    };
+  }
+});
+
+// shell-source/node_modules/micromark-core-commonmark/lib/html-text.js
+function tokenizeHtmlText(effects, ok3, nok) {
+  const self2 = this;
+  let marker;
+  let index3;
+  let returnState;
+  return start2;
+  function start2(code4) {
+    effects.enter("htmlText");
+    effects.enter("htmlTextData");
+    effects.consume(code4);
+    return open;
+  }
+  function open(code4) {
+    if (code4 === 33) {
+      effects.consume(code4);
+      return declarationOpen;
+    }
+    if (code4 === 47) {
+      effects.consume(code4);
+      return tagCloseStart;
+    }
+    if (code4 === 63) {
+      effects.consume(code4);
+      return instruction;
+    }
+    if (asciiAlpha(code4)) {
+      effects.consume(code4);
+      return tagOpen;
+    }
+    return nok(code4);
+  }
+  function declarationOpen(code4) {
+    if (code4 === 45) {
+      effects.consume(code4);
+      return commentOpenInside;
+    }
+    if (code4 === 91) {
+      effects.consume(code4);
+      index3 = 0;
+      return cdataOpenInside;
+    }
+    if (asciiAlpha(code4)) {
+      effects.consume(code4);
+      return declaration;
+    }
+    return nok(code4);
+  }
+  function commentOpenInside(code4) {
+    if (code4 === 45) {
+      effects.consume(code4);
+      return commentEnd;
+    }
+    return nok(code4);
+  }
+  function comment(code4) {
+    if (code4 === null) {
+      return nok(code4);
+    }
+    if (code4 === 45) {
+      effects.consume(code4);
+      return commentClose;
+    }
+    if (markdownLineEnding(code4)) {
+      returnState = comment;
+      return lineEndingBefore(code4);
+    }
+    effects.consume(code4);
+    return comment;
+  }
+  function commentClose(code4) {
+    if (code4 === 45) {
+      effects.consume(code4);
+      return commentEnd;
+    }
+    return comment(code4);
+  }
+  function commentEnd(code4) {
+    return code4 === 62 ? end(code4) : code4 === 45 ? commentClose(code4) : comment(code4);
+  }
+  function cdataOpenInside(code4) {
+    const value = "CDATA[";
+    if (code4 === value.charCodeAt(index3++)) {
+      effects.consume(code4);
+      return index3 === value.length ? cdata : cdataOpenInside;
+    }
+    return nok(code4);
+  }
+  function cdata(code4) {
+    if (code4 === null) {
+      return nok(code4);
+    }
+    if (code4 === 93) {
+      effects.consume(code4);
+      return cdataClose;
+    }
+    if (markdownLineEnding(code4)) {
+      returnState = cdata;
+      return lineEndingBefore(code4);
+    }
+    effects.consume(code4);
+    return cdata;
+  }
+  function cdataClose(code4) {
+    if (code4 === 93) {
+      effects.consume(code4);
+      return cdataEnd;
+    }
+    return cdata(code4);
+  }
+  function cdataEnd(code4) {
+    if (code4 === 62) {
+      return end(code4);
+    }
+    if (code4 === 93) {
+      effects.consume(code4);
+      return cdataEnd;
+    }
+    return cdata(code4);
+  }
+  function declaration(code4) {
+    if (code4 === null || code4 === 62) {
+      return end(code4);
+    }
+    if (markdownLineEnding(code4)) {
+      returnState = declaration;
+      return lineEndingBefore(code4);
+    }
+    effects.consume(code4);
+    return declaration;
+  }
+  function instruction(code4) {
+    if (code4 === null) {
+      return nok(code4);
+    }
+    if (code4 === 63) {
+      effects.consume(code4);
+      return instructionClose;
+    }
+    if (markdownLineEnding(code4)) {
+      returnState = instruction;
+      return lineEndingBefore(code4);
+    }
+    effects.consume(code4);
+    return instruction;
+  }
+  function instructionClose(code4) {
+    return code4 === 62 ? end(code4) : instruction(code4);
+  }
+  function tagCloseStart(code4) {
+    if (asciiAlpha(code4)) {
+      effects.consume(code4);
+      return tagClose;
+    }
+    return nok(code4);
+  }
+  function tagClose(code4) {
+    if (code4 === 45 || asciiAlphanumeric(code4)) {
+      effects.consume(code4);
+      return tagClose;
+    }
+    return tagCloseBetween(code4);
+  }
+  function tagCloseBetween(code4) {
+    if (markdownLineEnding(code4)) {
+      returnState = tagCloseBetween;
+      return lineEndingBefore(code4);
+    }
+    if (markdownSpace(code4)) {
+      effects.consume(code4);
+      return tagCloseBetween;
+    }
+    return end(code4);
+  }
+  function tagOpen(code4) {
+    if (code4 === 45 || asciiAlphanumeric(code4)) {
+      effects.consume(code4);
+      return tagOpen;
+    }
+    if (code4 === 47 || code4 === 62 || markdownLineEndingOrSpace(code4)) {
+      return tagOpenBetween(code4);
+    }
+    return nok(code4);
+  }
+  function tagOpenBetween(code4) {
+    if (code4 === 47) {
+      effects.consume(code4);
+      return end;
+    }
+    if (code4 === 58 || code4 === 95 || asciiAlpha(code4)) {
+      effects.consume(code4);
+      return tagOpenAttributeName;
+    }
+    if (markdownLineEnding(code4)) {
+      returnState = tagOpenBetween;
+      return lineEndingBefore(code4);
+    }
+    if (markdownSpace(code4)) {
+      effects.consume(code4);
+      return tagOpenBetween;
+    }
+    return end(code4);
+  }
+  function tagOpenAttributeName(code4) {
+    if (code4 === 45 || code4 === 46 || code4 === 58 || code4 === 95 || asciiAlphanumeric(code4)) {
+      effects.consume(code4);
+      return tagOpenAttributeName;
+    }
+    return tagOpenAttributeNameAfter(code4);
+  }
+  function tagOpenAttributeNameAfter(code4) {
+    if (code4 === 61) {
+      effects.consume(code4);
+      return tagOpenAttributeValueBefore;
+    }
+    if (markdownLineEnding(code4)) {
+      returnState = tagOpenAttributeNameAfter;
+      return lineEndingBefore(code4);
+    }
+    if (markdownSpace(code4)) {
+      effects.consume(code4);
+      return tagOpenAttributeNameAfter;
+    }
+    return tagOpenBetween(code4);
+  }
+  function tagOpenAttributeValueBefore(code4) {
+    if (code4 === null || code4 === 60 || code4 === 61 || code4 === 62 || code4 === 96) {
+      return nok(code4);
+    }
+    if (code4 === 34 || code4 === 39) {
+      effects.consume(code4);
+      marker = code4;
+      return tagOpenAttributeValueQuoted;
+    }
+    if (markdownLineEnding(code4)) {
+      returnState = tagOpenAttributeValueBefore;
+      return lineEndingBefore(code4);
+    }
+    if (markdownSpace(code4)) {
+      effects.consume(code4);
+      return tagOpenAttributeValueBefore;
+    }
+    effects.consume(code4);
+    return tagOpenAttributeValueUnquoted;
+  }
+  function tagOpenAttributeValueQuoted(code4) {
+    if (code4 === marker) {
+      effects.consume(code4);
+      marker = void 0;
+      return tagOpenAttributeValueQuotedAfter;
+    }
+    if (code4 === null) {
+      return nok(code4);
+    }
+    if (markdownLineEnding(code4)) {
+      returnState = tagOpenAttributeValueQuoted;
+      return lineEndingBefore(code4);
+    }
+    effects.consume(code4);
+    return tagOpenAttributeValueQuoted;
+  }
+  function tagOpenAttributeValueUnquoted(code4) {
+    if (code4 === null || code4 === 34 || code4 === 39 || code4 === 60 || code4 === 61 || code4 === 96) {
+      return nok(code4);
+    }
+    if (code4 === 47 || code4 === 62 || markdownLineEndingOrSpace(code4)) {
+      return tagOpenBetween(code4);
+    }
+    effects.consume(code4);
+    return tagOpenAttributeValueUnquoted;
+  }
+  function tagOpenAttributeValueQuotedAfter(code4) {
+    if (code4 === 47 || code4 === 62 || markdownLineEndingOrSpace(code4)) {
+      return tagOpenBetween(code4);
+    }
+    return nok(code4);
+  }
+  function end(code4) {
+    if (code4 === 62) {
+      effects.consume(code4);
+      effects.exit("htmlTextData");
+      effects.exit("htmlText");
+      return ok3;
+    }
+    return nok(code4);
+  }
+  function lineEndingBefore(code4) {
+    effects.exit("htmlTextData");
+    effects.enter("lineEnding");
+    effects.consume(code4);
+    effects.exit("lineEnding");
+    return lineEndingAfter;
+  }
+  function lineEndingAfter(code4) {
+    return markdownSpace(code4) ? factorySpace(effects, lineEndingAfterPrefix, "linePrefix", self2.parser.constructs.disable.null.includes("codeIndented") ? void 0 : 4)(code4) : lineEndingAfterPrefix(code4);
+  }
+  function lineEndingAfterPrefix(code4) {
+    effects.enter("htmlTextData");
+    return returnState(code4);
+  }
+}
+var htmlText;
+var init_html_text = __esm({
+  "shell-source/node_modules/micromark-core-commonmark/lib/html-text.js"() {
+    init_define_import_meta_env();
+    init_micromark_factory_space();
+    init_micromark_util_character();
+    htmlText = {
+      name: "htmlText",
+      tokenize: tokenizeHtmlText
+    };
+  }
+});
+
+// shell-source/node_modules/micromark-core-commonmark/lib/label-end.js
+function resolveAllLabelEnd(events2) {
+  let index3 = -1;
+  const newEvents = [];
+  while (++index3 < events2.length) {
+    const token = events2[index3][1];
+    newEvents.push(events2[index3]);
+    if (token.type === "labelImage" || token.type === "labelLink" || token.type === "labelEnd") {
+      const offset = token.type === "labelImage" ? 4 : 2;
+      token.type = "data";
+      index3 += offset;
+    }
+  }
+  if (events2.length !== newEvents.length) {
+    splice(events2, 0, events2.length, newEvents);
+  }
+  return events2;
+}
+function resolveToLabelEnd(events2, context) {
+  let index3 = events2.length;
+  let offset = 0;
+  let open;
+  let close;
+  let media;
+  while (index3--) {
+    const token = events2[index3][1];
+    if (open) {
+      if (token.type === "link" || token.type === "labelLink" && token._inactive) {
+        break;
+      }
+      if (events2[index3][0] === "enter" && token.type === "labelLink") {
+        token._inactive = true;
+      }
+    } else if (close) {
+      if (events2[index3][0] === "enter" && (token.type === "labelImage" || token.type === "labelLink") && !token._balanced) {
+        open = index3;
+        if (token.type !== "labelLink") {
+          offset = 2;
+          break;
+        }
+      }
+    } else if (token.type === "labelEnd") {
+      close = index3;
+    }
+  }
+  const group = {
+    type: events2[open][1].type === "labelLink" ? "link" : "image",
+    start: {
+      ...events2[open][1].start
+    },
+    end: {
+      ...events2[events2.length - 1][1].end
+    }
+  };
+  const label = {
+    type: "label",
+    start: {
+      ...events2[open][1].start
+    },
+    end: {
+      ...events2[close][1].end
+    }
+  };
+  const text8 = {
+    type: "labelText",
+    start: {
+      ...events2[open + offset + 2][1].end
+    },
+    end: {
+      ...events2[close - 2][1].start
+    }
+  };
+  media = [["enter", group, context], ["enter", label, context]];
+  media = push(media, events2.slice(open + 1, open + offset + 3));
+  media = push(media, [["enter", text8, context]]);
+  media = push(media, resolveAll(context.parser.constructs.insideSpan.null, events2.slice(open + offset + 4, close - 3), context));
+  media = push(media, [["exit", text8, context], events2[close - 2], events2[close - 1], ["exit", label, context]]);
+  media = push(media, events2.slice(close + 1));
+  media = push(media, [["exit", group, context]]);
+  splice(events2, open, events2.length, media);
+  return events2;
+}
+function tokenizeLabelEnd(effects, ok3, nok) {
+  const self2 = this;
+  const labelStarts = self2._labelStarts;
+  let labelStart;
+  let defined;
+  if (labelStarts) {
+    while (labelStarts.length > 0 && labelStarts[labelStarts.length - 1]._balanced) {
+      labelStarts.pop();
+    }
+    labelStart = labelStarts[labelStarts.length - 1];
+  }
+  return start2;
+  function start2(code4) {
+    if (!labelStart) {
+      return nok(code4);
+    }
+    if (labelStart._inactive) {
+      return labelEndNok(code4);
+    }
+    defined = self2.parser.defined.includes(normalizeIdentifier(self2.sliceSerialize({
+      start: labelStart.end,
+      end: self2.now()
+    })));
+    effects.enter("labelEnd");
+    effects.enter("labelMarker");
+    effects.consume(code4);
+    effects.exit("labelMarker");
+    effects.exit("labelEnd");
+    return after;
+  }
+  function after(code4) {
+    if (code4 === 40) {
+      return effects.attempt(resourceConstruct, labelEndOk, defined ? labelEndOk : labelEndNok)(code4);
+    }
+    if (code4 === 91) {
+      return effects.attempt(referenceFullConstruct, labelEndOk, defined ? referenceNotFull : labelEndNok)(code4);
+    }
+    return defined ? labelEndOk(code4) : labelEndNok(code4);
+  }
+  function referenceNotFull(code4) {
+    return effects.attempt(referenceCollapsedConstruct, labelEndOk, labelEndNok)(code4);
+  }
+  function labelEndOk(code4) {
+    labelStarts.pop();
+    return ok3(code4);
+  }
+  function labelEndNok(code4) {
+    labelStart._balanced = true;
+    return nok(code4);
+  }
+}
+function tokenizeResource(effects, ok3, nok) {
+  return resourceStart;
+  function resourceStart(code4) {
+    effects.enter("resource");
+    effects.enter("resourceMarker");
+    effects.consume(code4);
+    effects.exit("resourceMarker");
+    return resourceBefore;
+  }
+  function resourceBefore(code4) {
+    return markdownLineEndingOrSpace(code4) ? factoryWhitespace(effects, resourceOpen)(code4) : resourceOpen(code4);
+  }
+  function resourceOpen(code4) {
+    if (code4 === 41) {
+      return resourceEnd(code4);
+    }
+    return factoryDestination(effects, resourceDestinationAfter, resourceDestinationMissing, "resourceDestination", "resourceDestinationLiteral", "resourceDestinationLiteralMarker", "resourceDestinationRaw", "resourceDestinationString", 32)(code4);
+  }
+  function resourceDestinationAfter(code4) {
+    return markdownLineEndingOrSpace(code4) ? factoryWhitespace(effects, resourceBetween)(code4) : resourceEnd(code4);
+  }
+  function resourceDestinationMissing(code4) {
+    return nok(code4);
+  }
+  function resourceBetween(code4) {
+    if (code4 === 34 || code4 === 39 || code4 === 40) {
+      return factoryTitle(effects, resourceTitleAfter, nok, "resourceTitle", "resourceTitleMarker", "resourceTitleString")(code4);
+    }
+    return resourceEnd(code4);
+  }
+  function resourceTitleAfter(code4) {
+    return markdownLineEndingOrSpace(code4) ? factoryWhitespace(effects, resourceEnd)(code4) : resourceEnd(code4);
+  }
+  function resourceEnd(code4) {
+    if (code4 === 41) {
+      effects.enter("resourceMarker");
+      effects.consume(code4);
+      effects.exit("resourceMarker");
+      effects.exit("resource");
+      return ok3;
+    }
+    return nok(code4);
+  }
+}
+function tokenizeReferenceFull(effects, ok3, nok) {
+  const self2 = this;
+  return referenceFull;
+  function referenceFull(code4) {
+    return factoryLabel.call(self2, effects, referenceFullAfter, referenceFullMissing, "reference", "referenceMarker", "referenceString")(code4);
+  }
+  function referenceFullAfter(code4) {
+    return self2.parser.defined.includes(normalizeIdentifier(self2.sliceSerialize(self2.events[self2.events.length - 1][1]).slice(1, -1))) ? ok3(code4) : nok(code4);
+  }
+  function referenceFullMissing(code4) {
+    return nok(code4);
+  }
+}
+function tokenizeReferenceCollapsed(effects, ok3, nok) {
+  return referenceCollapsedStart;
+  function referenceCollapsedStart(code4) {
+    effects.enter("reference");
+    effects.enter("referenceMarker");
+    effects.consume(code4);
+    effects.exit("referenceMarker");
+    return referenceCollapsedOpen;
+  }
+  function referenceCollapsedOpen(code4) {
+    if (code4 === 93) {
+      effects.enter("referenceMarker");
+      effects.consume(code4);
+      effects.exit("referenceMarker");
+      effects.exit("reference");
+      return ok3;
+    }
+    return nok(code4);
+  }
+}
+var labelEnd, resourceConstruct, referenceFullConstruct, referenceCollapsedConstruct;
+var init_label_end = __esm({
+  "shell-source/node_modules/micromark-core-commonmark/lib/label-end.js"() {
+    init_define_import_meta_env();
+    init_micromark_factory_destination();
+    init_micromark_factory_label();
+    init_micromark_factory_title();
+    init_micromark_factory_whitespace();
+    init_micromark_util_character();
+    init_micromark_util_chunked();
+    init_micromark_util_normalize_identifier();
+    init_micromark_util_resolve_all();
+    labelEnd = {
+      name: "labelEnd",
+      resolveAll: resolveAllLabelEnd,
+      resolveTo: resolveToLabelEnd,
+      tokenize: tokenizeLabelEnd
+    };
+    resourceConstruct = {
+      tokenize: tokenizeResource
+    };
+    referenceFullConstruct = {
+      tokenize: tokenizeReferenceFull
+    };
+    referenceCollapsedConstruct = {
+      tokenize: tokenizeReferenceCollapsed
+    };
+  }
+});
+
+// shell-source/node_modules/micromark-core-commonmark/lib/label-start-image.js
+function tokenizeLabelStartImage(effects, ok3, nok) {
+  const self2 = this;
+  let labelImage;
+  return start2;
+  function start2(code4) {
+    effects.enter("labelImage");
+    effects.enter("labelImageMarker");
+    effects.consume(code4);
+    effects.exit("labelImageMarker");
+    return open;
+  }
+  function open(code4) {
+    if (code4 === 91) {
+      effects.enter("labelMarker");
+      effects.consume(code4);
+      effects.exit("labelMarker");
+      labelImage = effects.exit("labelImage");
+      return after;
+    }
+    return nok(code4);
+  }
+  function after(code4) {
+    if (code4 === 94 && "_hiddenFootnoteSupport" in self2.parser.constructs) {
+      return nok(code4);
+    }
+    self2._labelStarts = self2._labelStarts || [];
+    self2._labelStarts.push(labelImage);
+    return ok3(code4);
+  }
+}
+var labelStartImage;
+var init_label_start_image = __esm({
+  "shell-source/node_modules/micromark-core-commonmark/lib/label-start-image.js"() {
+    init_define_import_meta_env();
+    init_label_end();
+    labelStartImage = {
+      name: "labelStartImage",
+      resolveAll: labelEnd.resolveAll,
+      tokenize: tokenizeLabelStartImage
+    };
+  }
+});
+
+// shell-source/node_modules/micromark-core-commonmark/lib/label-start-link.js
+function tokenizeLabelStartLink(effects, ok3, nok) {
+  const self2 = this;
+  let labelLink;
+  return start2;
+  function start2(code4) {
+    effects.enter("labelLink");
+    effects.enter("labelMarker");
+    effects.consume(code4);
+    effects.exit("labelMarker");
+    labelLink = effects.exit("labelLink");
+    return after;
+  }
+  function after(code4) {
+    if (code4 === 94 && "_hiddenFootnoteSupport" in self2.parser.constructs) {
+      return nok(code4);
+    }
+    self2._labelStarts = self2._labelStarts || [];
+    self2._labelStarts.push(labelLink);
+    return ok3(code4);
+  }
+}
+var labelStartLink;
+var init_label_start_link = __esm({
+  "shell-source/node_modules/micromark-core-commonmark/lib/label-start-link.js"() {
+    init_define_import_meta_env();
+    init_label_end();
+    labelStartLink = {
+      name: "labelStartLink",
+      resolveAll: labelEnd.resolveAll,
+      tokenize: tokenizeLabelStartLink
+    };
+  }
+});
+
+// shell-source/node_modules/micromark-core-commonmark/lib/line-ending.js
+function tokenizeLineEnding(effects, ok3) {
+  return start2;
+  function start2(code4) {
+    effects.enter("lineEnding");
+    effects.consume(code4);
+    effects.exit("lineEnding");
+    return factorySpace(effects, ok3, "linePrefix");
+  }
+}
+var lineEnding;
+var init_line_ending = __esm({
+  "shell-source/node_modules/micromark-core-commonmark/lib/line-ending.js"() {
+    init_define_import_meta_env();
+    init_micromark_factory_space();
+    lineEnding = {
+      name: "lineEnding",
+      tokenize: tokenizeLineEnding
+    };
+  }
+});
+
+// shell-source/node_modules/micromark-core-commonmark/lib/thematic-break.js
+function tokenizeThematicBreak(effects, ok3, nok) {
+  let size = 0;
+  let marker;
+  return start2;
+  function start2(code4) {
+    effects.enter("thematicBreak");
+    return before(code4);
+  }
+  function before(code4) {
+    marker = code4;
+    return atBreak(code4);
+  }
+  function atBreak(code4) {
+    if (code4 === marker) {
+      effects.enter("thematicBreakSequence");
+      return sequence(code4);
+    }
+    if (size >= 3 && (code4 === null || markdownLineEnding(code4))) {
+      effects.exit("thematicBreak");
+      return ok3(code4);
+    }
+    return nok(code4);
+  }
+  function sequence(code4) {
+    if (code4 === marker) {
+      effects.consume(code4);
+      size++;
+      return sequence;
+    }
+    effects.exit("thematicBreakSequence");
+    return markdownSpace(code4) ? factorySpace(effects, atBreak, "whitespace")(code4) : atBreak(code4);
+  }
+}
+var thematicBreak;
+var init_thematic_break = __esm({
+  "shell-source/node_modules/micromark-core-commonmark/lib/thematic-break.js"() {
+    init_define_import_meta_env();
+    init_micromark_factory_space();
+    init_micromark_util_character();
+    thematicBreak = {
+      name: "thematicBreak",
+      tokenize: tokenizeThematicBreak
+    };
+  }
+});
+
+// shell-source/node_modules/micromark-core-commonmark/lib/list.js
+function tokenizeListStart(effects, ok3, nok) {
+  const self2 = this;
+  const tail = self2.events[self2.events.length - 1];
+  let initialSize = tail && tail[1].type === "linePrefix" ? tail[2].sliceSerialize(tail[1], true).length : 0;
+  let size = 0;
+  return start2;
+  function start2(code4) {
+    const kind = self2.containerState.type || (code4 === 42 || code4 === 43 || code4 === 45 ? "listUnordered" : "listOrdered");
+    if (kind === "listUnordered" ? !self2.containerState.marker || code4 === self2.containerState.marker : asciiDigit(code4)) {
+      if (!self2.containerState.type) {
+        self2.containerState.type = kind;
+        effects.enter(kind, {
+          _container: true
+        });
+      }
+      if (kind === "listUnordered") {
+        effects.enter("listItemPrefix");
+        return code4 === 42 || code4 === 45 ? effects.check(thematicBreak, nok, atMarker)(code4) : atMarker(code4);
+      }
+      if (!self2.interrupt || code4 === 49) {
+        effects.enter("listItemPrefix");
+        effects.enter("listItemValue");
+        return inside(code4);
+      }
+    }
+    return nok(code4);
+  }
+  function inside(code4) {
+    if (asciiDigit(code4) && ++size < 10) {
+      effects.consume(code4);
+      return inside;
+    }
+    if ((!self2.interrupt || size < 2) && (self2.containerState.marker ? code4 === self2.containerState.marker : code4 === 41 || code4 === 46)) {
+      effects.exit("listItemValue");
+      return atMarker(code4);
+    }
+    return nok(code4);
+  }
+  function atMarker(code4) {
+    effects.enter("listItemMarker");
+    effects.consume(code4);
+    effects.exit("listItemMarker");
+    self2.containerState.marker = self2.containerState.marker || code4;
+    return effects.check(
+      blankLine,
+      // Can’t be empty when interrupting.
+      self2.interrupt ? nok : onBlank,
+      effects.attempt(listItemPrefixWhitespaceConstruct, endOfPrefix, otherPrefix)
+    );
+  }
+  function onBlank(code4) {
+    self2.containerState.initialBlankLine = true;
+    initialSize++;
+    return endOfPrefix(code4);
+  }
+  function otherPrefix(code4) {
+    if (markdownSpace(code4)) {
+      effects.enter("listItemPrefixWhitespace");
+      effects.consume(code4);
+      effects.exit("listItemPrefixWhitespace");
+      return endOfPrefix;
+    }
+    return nok(code4);
+  }
+  function endOfPrefix(code4) {
+    self2.containerState.size = initialSize + self2.sliceSerialize(effects.exit("listItemPrefix"), true).length;
+    return ok3(code4);
+  }
+}
+function tokenizeListContinuation(effects, ok3, nok) {
+  const self2 = this;
+  self2.containerState._closeFlow = void 0;
+  return effects.check(blankLine, onBlank, notBlank);
+  function onBlank(code4) {
+    self2.containerState.furtherBlankLines = self2.containerState.furtherBlankLines || self2.containerState.initialBlankLine;
+    return factorySpace(effects, ok3, "listItemIndent", self2.containerState.size + 1)(code4);
+  }
+  function notBlank(code4) {
+    if (self2.containerState.furtherBlankLines || !markdownSpace(code4)) {
+      self2.containerState.furtherBlankLines = void 0;
+      self2.containerState.initialBlankLine = void 0;
+      return notInCurrentItem(code4);
+    }
+    self2.containerState.furtherBlankLines = void 0;
+    self2.containerState.initialBlankLine = void 0;
+    return effects.attempt(indentConstruct, ok3, notInCurrentItem)(code4);
+  }
+  function notInCurrentItem(code4) {
+    self2.containerState._closeFlow = true;
+    self2.interrupt = void 0;
+    return factorySpace(effects, effects.attempt(list, ok3, nok), "linePrefix", self2.parser.constructs.disable.null.includes("codeIndented") ? void 0 : 4)(code4);
+  }
+}
+function tokenizeIndent(effects, ok3, nok) {
+  const self2 = this;
+  return factorySpace(effects, afterPrefix, "listItemIndent", self2.containerState.size + 1);
+  function afterPrefix(code4) {
+    const tail = self2.events[self2.events.length - 1];
+    return tail && tail[1].type === "listItemIndent" && tail[2].sliceSerialize(tail[1], true).length === self2.containerState.size ? ok3(code4) : nok(code4);
+  }
+}
+function tokenizeListEnd(effects) {
+  effects.exit(this.containerState.type);
+}
+function tokenizeListItemPrefixWhitespace(effects, ok3, nok) {
+  const self2 = this;
+  return factorySpace(effects, afterPrefix, "listItemPrefixWhitespace", self2.parser.constructs.disable.null.includes("codeIndented") ? void 0 : 4 + 1);
+  function afterPrefix(code4) {
+    const tail = self2.events[self2.events.length - 1];
+    return !markdownSpace(code4) && tail && tail[1].type === "listItemPrefixWhitespace" ? ok3(code4) : nok(code4);
+  }
+}
+var list, listItemPrefixWhitespaceConstruct, indentConstruct;
+var init_list = __esm({
+  "shell-source/node_modules/micromark-core-commonmark/lib/list.js"() {
+    init_define_import_meta_env();
+    init_micromark_factory_space();
+    init_micromark_util_character();
+    init_blank_line();
+    init_thematic_break();
+    list = {
+      continuation: {
+        tokenize: tokenizeListContinuation
+      },
+      exit: tokenizeListEnd,
+      name: "list",
+      tokenize: tokenizeListStart
+    };
+    listItemPrefixWhitespaceConstruct = {
+      partial: true,
+      tokenize: tokenizeListItemPrefixWhitespace
+    };
+    indentConstruct = {
+      partial: true,
+      tokenize: tokenizeIndent
+    };
+  }
+});
+
+// shell-source/node_modules/micromark-core-commonmark/lib/setext-underline.js
+function resolveToSetextUnderline(events2, context) {
+  const editMap = new EditMap();
+  let index3 = events2.length;
+  let content3;
+  let text8;
+  let definition3;
+  while (index3--) {
+    if (events2[index3][0] === "enter") {
+      if (events2[index3][1].type === "content") {
+        content3 = index3;
+        break;
+      }
+      if (events2[index3][1].type === "paragraph") {
+        text8 = index3;
+      }
+    } else {
+      if (events2[index3][1].type === "content") {
+        editMap.add(index3, 1, []);
+      }
+      if (!definition3 && events2[index3][1].type === "definition") {
+        definition3 = index3;
+      }
+    }
+  }
+  const heading3 = {
+    type: "setextHeading",
+    start: {
+      ...events2[content3][1].start
+    },
+    end: {
+      ...events2[events2.length - 1][1].end
+    }
+  };
+  events2[text8][1].type = "setextHeadingText";
+  if (definition3) {
+    editMap.add(text8, 0, [["enter", heading3, context]]);
+    editMap.add(definition3 + 1, 0, [["exit", events2[content3][1], context]]);
+    events2[content3][1].end = {
+      ...events2[definition3][1].end
+    };
+  } else {
+    events2[content3][1] = heading3;
+  }
+  editMap.add(events2.length, 0, [["exit", heading3, context]]);
+  editMap.consume(events2);
+  return events2;
+}
+function tokenizeSetextUnderline(effects, ok3, nok) {
+  const self2 = this;
+  let marker;
+  return start2;
+  function start2(code4) {
+    let index3 = self2.events.length;
+    let paragraph3;
+    while (index3--) {
+      if (self2.events[index3][1].type !== "lineEnding" && self2.events[index3][1].type !== "linePrefix" && self2.events[index3][1].type !== "content") {
+        paragraph3 = self2.events[index3][1].type === "paragraph";
+        break;
+      }
+    }
+    if (!self2.parser.lazy[self2.now().line] && (self2.interrupt || paragraph3)) {
+      effects.enter("setextHeadingLine");
+      marker = code4;
+      return before(code4);
+    }
+    return nok(code4);
+  }
+  function before(code4) {
+    effects.enter("setextHeadingLineSequence");
+    return inside(code4);
+  }
+  function inside(code4) {
+    if (code4 === marker) {
+      effects.consume(code4);
+      return inside;
+    }
+    effects.exit("setextHeadingLineSequence");
+    return markdownSpace(code4) ? factorySpace(effects, after, "lineSuffix")(code4) : after(code4);
+  }
+  function after(code4) {
+    if (code4 === null || markdownLineEnding(code4)) {
+      effects.exit("setextHeadingLine");
+      return ok3(code4);
+    }
+    return nok(code4);
+  }
+}
+var setextUnderline;
+var init_setext_underline = __esm({
+  "shell-source/node_modules/micromark-core-commonmark/lib/setext-underline.js"() {
+    init_define_import_meta_env();
+    init_micromark_factory_space();
+    init_micromark_util_character();
+    init_micromark_util_edit_map();
+    setextUnderline = {
+      name: "setextUnderline",
+      resolveTo: resolveToSetextUnderline,
+      tokenize: tokenizeSetextUnderline
+    };
+  }
+});
+
+// shell-source/node_modules/micromark-core-commonmark/index.js
+var init_micromark_core_commonmark = __esm({
+  "shell-source/node_modules/micromark-core-commonmark/index.js"() {
+    init_define_import_meta_env();
+    init_attention();
+    init_autolink();
+    init_blank_line();
+    init_block_quote();
+    init_character_escape();
+    init_character_reference();
+    init_code_fenced();
+    init_code_indented();
+    init_code_text();
+    init_content2();
+    init_definition();
+    init_hard_break_escape();
+    init_heading_atx();
+    init_html_flow();
+    init_html_text();
+    init_label_end();
+    init_label_start_image();
+    init_label_start_link();
+    init_line_ending();
+    init_list();
+    init_setext_underline();
+    init_thematic_break();
+  }
+});
+
+// shell-source/node_modules/micromark/lib/initialize/flow.js
+function initializeFlow(effects) {
+  const self2 = this;
+  const initial2 = effects.attempt(
+    // Try to parse a blank line.
+    blankLine,
+    atBlankEnding,
+    // Try to parse initial flow (essentially, only code).
+    effects.attempt(this.parser.constructs.flowInitial, afterConstruct, factorySpace(effects, effects.attempt(this.parser.constructs.flow, afterConstruct, effects.attempt(content2, afterConstruct)), "linePrefix"))
+  );
+  return initial2;
+  function atBlankEnding(code4) {
+    if (code4 === null) {
+      effects.consume(code4);
+      return;
+    }
+    effects.enter("lineEndingBlank");
+    effects.consume(code4);
+    effects.exit("lineEndingBlank");
+    self2.currentConstruct = void 0;
+    return initial2;
+  }
+  function afterConstruct(code4) {
+    if (code4 === null) {
+      effects.consume(code4);
+      return;
+    }
+    effects.enter("lineEnding");
+    effects.consume(code4);
+    effects.exit("lineEnding");
+    self2.currentConstruct = void 0;
+    return initial2;
+  }
+}
+var flow;
+var init_flow = __esm({
+  "shell-source/node_modules/micromark/lib/initialize/flow.js"() {
+    init_define_import_meta_env();
+    init_micromark_core_commonmark();
+    init_micromark_factory_space();
+    flow = {
+      tokenize: initializeFlow
+    };
+  }
+});
+
+// shell-source/node_modules/micromark/lib/initialize/text.js
+function initializeFactory(field3) {
+  return {
+    resolveAll: createResolver(field3 === "text" ? resolveAllLineSuffixes : void 0),
+    tokenize: initializeText
+  };
+  function initializeText(effects) {
+    const self2 = this;
+    const constructs2 = this.parser.constructs[field3];
+    const text8 = effects.attempt(constructs2, start2, notText);
+    return start2;
+    function start2(code4) {
+      return atBreak(code4) ? text8(code4) : notText(code4);
+    }
+    function notText(code4) {
+      if (code4 === null) {
+        effects.consume(code4);
+        return;
+      }
+      effects.enter("data");
+      effects.consume(code4);
+      return data;
+    }
+    function data(code4) {
+      if (atBreak(code4)) {
+        effects.exit("data");
+        return text8(code4);
+      }
+      effects.consume(code4);
+      return data;
+    }
+    function atBreak(code4) {
+      if (code4 === null) {
+        return true;
+      }
+      const list4 = constructs2[code4];
+      let index3 = -1;
+      if (list4) {
+        while (++index3 < list4.length) {
+          const item = list4[index3];
+          if (!item.previous || item.previous.call(self2, self2.previous)) {
+            return true;
+          }
+        }
+      }
+      return false;
+    }
+  }
+}
+function createResolver(extraResolver) {
+  return resolveAllText;
+  function resolveAllText(events2, context) {
+    let index3 = -1;
+    let enter;
+    while (++index3 <= events2.length) {
+      if (enter === void 0) {
+        if (events2[index3] && events2[index3][1].type === "data") {
+          enter = index3;
+          index3++;
+        }
+      } else if (!events2[index3] || events2[index3][1].type !== "data") {
+        if (index3 !== enter + 2) {
+          events2[enter][1].end = events2[index3 - 1][1].end;
+          events2.splice(enter + 2, index3 - enter - 2);
+          index3 = enter + 2;
+        }
+        enter = void 0;
+      }
+    }
+    return extraResolver ? extraResolver(events2, context) : events2;
+  }
+}
+function resolveAllLineSuffixes(events2, context) {
+  const editMap = new EditMap();
+  let eventIndex = 0;
+  while (++eventIndex <= events2.length) {
+    if ((eventIndex === events2.length || events2[eventIndex][1].type === "lineEnding") && events2[eventIndex - 1][1].type === "data") {
+      const data = events2[eventIndex - 1][1];
+      const chunks = context.sliceStream(data);
+      let index3 = chunks.length;
+      let bufferIndex = -1;
+      let size = 0;
+      let tabs;
+      while (index3--) {
+        const chunk = chunks[index3];
+        if (typeof chunk === "string") {
+          bufferIndex = chunk.length;
+          while (chunk.charCodeAt(bufferIndex - 1) === 32) {
+            size++;
+            bufferIndex--;
+          }
+          if (bufferIndex) {
+            break;
+          }
+          bufferIndex = -1;
+        } else if (chunk === -2) {
+          tabs = true;
+          size++;
+        } else if (chunk === -1) {
+        } else {
+          index3++;
+          break;
+        }
+      }
+      if (context._contentTypeTextTrailing && eventIndex === events2.length) {
+        size = 0;
+      }
+      if (size) {
+        const token = {
+          type: eventIndex === events2.length || tabs || size < 2 ? "lineSuffix" : "hardBreakTrailing",
+          start: {
+            _bufferIndex: index3 ? bufferIndex : data.start._bufferIndex + bufferIndex,
+            _index: data.start._index + index3,
+            line: data.end.line,
+            column: data.end.column - size,
+            offset: data.end.offset - size
+          },
+          end: {
+            ...data.end
+          }
+        };
+        data.end = {
+          ...token.start
+        };
+        if (data.start.offset === data.end.offset) {
+          Object.assign(data, token);
+        } else {
+          editMap.add(eventIndex, 0, [["enter", token, context], ["exit", token, context]]);
+        }
+      }
+      eventIndex++;
+    }
+  }
+  editMap.consume(events2);
+  return events2;
+}
+var resolver, string, text3;
+var init_text = __esm({
+  "shell-source/node_modules/micromark/lib/initialize/text.js"() {
+    init_define_import_meta_env();
+    init_micromark_util_edit_map();
+    resolver = {
+      resolveAll: createResolver()
+    };
+    string = initializeFactory("string");
+    text3 = initializeFactory("text");
+  }
+});
+
+// shell-source/node_modules/micromark/lib/constructs.js
+var constructs_exports = {};
+__export(constructs_exports, {
+  attentionMarkers: () => attentionMarkers,
+  contentInitial: () => contentInitial,
+  disable: () => disable,
+  document: () => document3,
+  flow: () => flow2,
+  flowInitial: () => flowInitial,
+  insideSpan: () => insideSpan,
+  string: () => string2,
+  text: () => text4
+});
+var document3, contentInitial, flowInitial, flow2, string2, text4, insideSpan, attentionMarkers, disable;
+var init_constructs = __esm({
+  "shell-source/node_modules/micromark/lib/constructs.js"() {
+    init_define_import_meta_env();
+    init_micromark_core_commonmark();
+    init_text();
+    document3 = {
+      [42]: list,
+      [43]: list,
+      [45]: list,
+      [48]: list,
+      [49]: list,
+      [50]: list,
+      [51]: list,
+      [52]: list,
+      [53]: list,
+      [54]: list,
+      [55]: list,
+      [56]: list,
+      [57]: list,
+      [62]: blockQuote
+    };
+    contentInitial = {
+      [91]: definition
+    };
+    flowInitial = {
+      [-2]: codeIndented,
+      [-1]: codeIndented,
+      [32]: codeIndented
+    };
+    flow2 = {
+      [35]: headingAtx,
+      [42]: thematicBreak,
+      [45]: [setextUnderline, thematicBreak],
+      [60]: htmlFlow,
+      [61]: setextUnderline,
+      [95]: thematicBreak,
+      [96]: codeFenced,
+      [126]: codeFenced
+    };
+    string2 = {
+      [38]: characterReference,
+      [92]: characterEscape
+    };
+    text4 = {
+      [-5]: lineEnding,
+      [-4]: lineEnding,
+      [-3]: lineEnding,
+      [33]: labelStartImage,
+      [38]: characterReference,
+      [42]: attention,
+      [60]: [autolink, htmlText],
+      [91]: labelStartLink,
+      [92]: [hardBreakEscape, characterEscape],
+      [93]: labelEnd,
+      [95]: attention,
+      [96]: codeText
+    };
+    insideSpan = {
+      null: [attention, resolver]
+    };
+    attentionMarkers = {
+      null: [42, 95]
+    };
+    disable = {
+      null: []
+    };
+  }
+});
+
+// shell-source/node_modules/micromark/lib/create-tokenizer.js
+function createTokenizer(parser, initialize, from) {
+  let point4 = {
+    _bufferIndex: -1,
+    _index: 0,
+    line: from && from.line || 1,
+    column: from && from.column || 1,
+    offset: from && from.offset || 0
+  };
+  const columnStart = {};
+  const resolveAllConstructs = [];
+  let chunks = [];
+  let stack = [];
+  let consumed = true;
+  const effects = {
+    attempt: constructFactory(onsuccessfulconstruct),
+    check: constructFactory(onsuccessfulcheck),
+    consume,
+    enter,
+    exit: exit3,
+    interrupt: constructFactory(onsuccessfulcheck, {
+      interrupt: true
+    })
+  };
+  const context = {
+    code: null,
+    containerState: {},
+    defineSkip,
+    events: [],
+    now,
+    parser,
+    previous: null,
+    sliceSerialize,
+    sliceStream,
+    write
+  };
+  let state2 = initialize.tokenize.call(context, effects);
+  let expectedCode;
+  if (initialize.resolveAll) {
+    resolveAllConstructs.push(initialize);
+  }
+  return context;
+  function write(slice) {
+    chunks = push(chunks, slice);
+    main();
+    if (chunks[chunks.length - 1] !== null) {
+      return [];
+    }
+    addResult(initialize, 0);
+    context.events = resolveAll(resolveAllConstructs, context.events, context);
+    return context.events;
+  }
+  function sliceSerialize(token, expandTabs) {
+    return serializeChunks(sliceStream(token), expandTabs);
+  }
+  function sliceStream(token) {
+    return sliceChunks(chunks, token);
+  }
+  function now() {
+    const {
+      _bufferIndex,
+      _index,
+      line,
+      column,
+      offset
+    } = point4;
+    return {
+      _bufferIndex,
+      _index,
+      line,
+      column,
+      offset
+    };
+  }
+  function defineSkip(value) {
+    columnStart[value.line] = value.column;
+    accountForPotentialSkip();
+  }
+  function main() {
+    while (point4._index < chunks.length) {
+      const chunk = chunks[point4._index];
+      if (typeof chunk === "string") {
+        const chunkIndex = point4._index;
+        if (point4._bufferIndex < 0) {
+          point4._bufferIndex = 0;
+        }
+        while (point4._index === chunkIndex && point4._bufferIndex < chunk.length) {
+          go(chunk.charCodeAt(point4._bufferIndex));
+        }
+      } else {
+        go(chunk);
+      }
+    }
+  }
+  function go(code4) {
+    consumed = void 0;
+    expectedCode = code4;
+    state2 = state2(code4);
+  }
+  function consume(code4) {
+    if (markdownLineEnding(code4)) {
+      point4.line++;
+      point4.column = 1;
+      point4.offset += code4 === -3 ? 2 : 1;
+      accountForPotentialSkip();
+    } else if (code4 !== -1) {
+      point4.column++;
+      point4.offset++;
+    }
+    if (point4._bufferIndex < 0) {
+      point4._index++;
+    } else {
+      point4._bufferIndex++;
+      if (point4._bufferIndex === // Points w/ non-negative `_bufferIndex` reference
+      // strings.
+      /** @type {string} */
+      chunks[point4._index].length) {
+        point4._bufferIndex = -1;
+        point4._index++;
+      }
+    }
+    context.previous = code4;
+    consumed = true;
+  }
+  function enter(type, fields) {
+    const token = fields || {};
+    token.type = type;
+    token.start = now();
+    context.events.push(["enter", token, context]);
+    stack.push(token);
+    return token;
+  }
+  function exit3(type) {
+    const token = stack.pop();
+    token.end = now();
+    context.events.push(["exit", token, context]);
+    return token;
+  }
+  function onsuccessfulconstruct(construct3, info) {
+    addResult(construct3, info.from);
+  }
+  function onsuccessfulcheck(_, info) {
+    info.restore();
+  }
+  function constructFactory(onreturn, fields) {
+    return hook;
+    function hook(constructs2, returnState, bogusState) {
+      let listOfConstructs;
+      let constructIndex;
+      let currentConstruct;
+      let info;
+      return Array.isArray(constructs2) ? (
+        /* c8 ignore next 1 */
+        handleListOfConstructs(constructs2)
+      ) : "tokenize" in constructs2 ? (
+        // Looks like a construct.
+        handleListOfConstructs([
+          /** @type {Construct} */
+          constructs2
+        ])
+      ) : handleMapOfConstructs(constructs2);
+      function handleMapOfConstructs(map3) {
+        return start2;
+        function start2(code4) {
+          const left = code4 !== null && map3[code4];
+          const all2 = code4 !== null && map3.null;
+          const list4 = [
+            // To do: add more extension tests.
+            /* c8 ignore next 2 */
+            ...Array.isArray(left) ? left : left ? [left] : [],
+            ...Array.isArray(all2) ? all2 : all2 ? [all2] : []
+          ];
+          return handleListOfConstructs(list4)(code4);
+        }
+      }
+      function handleListOfConstructs(list4) {
+        listOfConstructs = list4;
+        constructIndex = 0;
+        if (list4.length === 0) {
+          return bogusState;
+        }
+        return handleConstruct(list4[constructIndex]);
+      }
+      function handleConstruct(construct3) {
+        return start2;
+        function start2(code4) {
+          info = store();
+          currentConstruct = construct3;
+          if (!construct3.partial) {
+            context.currentConstruct = construct3;
+          }
+          if (construct3.name && context.parser.constructs.disable.null.includes(construct3.name)) {
+            return nok(code4);
+          }
+          return construct3.tokenize.call(
+            // If we do have fields, create an object w/ `context` as its
+            // prototype.
+            // This allows a “live binding”, which is needed for `interrupt`.
+            fields ? Object.assign(Object.create(context), fields) : context,
+            effects,
+            ok3,
+            nok
+          )(code4);
+        }
+      }
+      function ok3(code4) {
+        consumed = true;
+        onreturn(currentConstruct, info);
+        return returnState;
+      }
+      function nok(code4) {
+        consumed = true;
+        info.restore();
+        if (++constructIndex < listOfConstructs.length) {
+          return handleConstruct(listOfConstructs[constructIndex]);
+        }
+        return bogusState;
+      }
+    }
+  }
+  function addResult(construct3, from2) {
+    if (construct3.resolveAll && !resolveAllConstructs.includes(construct3)) {
+      resolveAllConstructs.push(construct3);
+    }
+    if (construct3.resolve) {
+      splice(context.events, from2, context.events.length - from2, construct3.resolve(context.events.slice(from2), context));
+    }
+    if (construct3.resolveTo) {
+      context.events = construct3.resolveTo(context.events, context);
+    }
+  }
+  function store() {
+    const startPoint = now();
+    const startPrevious = context.previous;
+    const startCurrentConstruct = context.currentConstruct;
+    const startEventsIndex = context.events.length;
+    const startStack = Array.from(stack);
+    return {
+      from: startEventsIndex,
+      restore
+    };
+    function restore() {
+      point4 = startPoint;
+      context.previous = startPrevious;
+      context.currentConstruct = startCurrentConstruct;
+      context.events.length = startEventsIndex;
+      stack = startStack;
+      accountForPotentialSkip();
+    }
+  }
+  function accountForPotentialSkip() {
+    if (point4.line in columnStart && point4.column < 2) {
+      point4.column = columnStart[point4.line];
+      point4.offset += columnStart[point4.line] - 1;
+    }
+  }
+}
+function sliceChunks(chunks, token) {
+  const startIndex = token.start._index;
+  const startBufferIndex = token.start._bufferIndex;
+  const endIndex = token.end._index;
+  const endBufferIndex = token.end._bufferIndex;
+  let view;
+  if (startIndex === endIndex) {
+    view = [chunks[startIndex].slice(startBufferIndex, endBufferIndex)];
+  } else {
+    view = chunks.slice(startIndex, endIndex);
+    if (startBufferIndex > -1) {
+      const head = view[0];
+      if (typeof head === "string") {
+        view[0] = head.slice(startBufferIndex);
+      } else {
+        view.shift();
+      }
+    }
+    if (endBufferIndex > 0) {
+      view.push(chunks[endIndex].slice(0, endBufferIndex));
+    }
+  }
+  return view;
+}
+function serializeChunks(chunks, expandTabs) {
+  let index3 = -1;
+  const result = [];
+  let atTab;
+  while (++index3 < chunks.length) {
+    const chunk = chunks[index3];
+    let value;
+    if (typeof chunk === "string") {
+      value = chunk;
+    } else {
+      switch (chunk) {
+        case -5: {
+          value = "\r";
+          break;
+        }
+        case -4: {
+          value = "\n";
+          break;
+        }
+        case -3: {
+          value = "\r\n";
+          break;
+        }
+        case -2: {
+          value = expandTabs ? " " : "	";
+          break;
+        }
+        case -1: {
+          if (!expandTabs && atTab) {
+            continue;
+          }
+          value = " ";
+          break;
+        }
+        default: {
+          value = String.fromCharCode(chunk);
+        }
+      }
+    }
+    atTab = chunk === -2;
+    result.push(value);
+  }
+  return result.join("");
+}
+var init_create_tokenizer = __esm({
+  "shell-source/node_modules/micromark/lib/create-tokenizer.js"() {
+    init_define_import_meta_env();
+    init_micromark_util_character();
+    init_micromark_util_chunked();
+    init_micromark_util_resolve_all();
+  }
+});
+
+// shell-source/node_modules/micromark/lib/parse.js
+function parse(options) {
+  const settings = options || {};
+  const constructs2 = (
+    /** @type {FullNormalizedExtension} */
+    combineExtensions([constructs_exports, ...settings.extensions || []])
+  );
+  const parser = {
+    constructs: constructs2,
+    content: create3(content),
+    defined: [],
+    document: create3(document2),
+    flow: create3(flow),
+    lazy: {},
+    string: create3(string),
+    text: create3(text3)
+  };
+  return parser;
+  function create3(initial2) {
+    return creator;
+    function creator(from) {
+      return createTokenizer(parser, initial2, from);
+    }
+  }
+}
+var init_parse = __esm({
+  "shell-source/node_modules/micromark/lib/parse.js"() {
+    init_define_import_meta_env();
+    init_micromark_util_combine_extensions();
+    init_content();
+    init_document();
+    init_flow();
+    init_text();
+    init_constructs();
+    init_create_tokenizer();
+  }
+});
+
+// shell-source/node_modules/micromark/lib/postprocess.js
+function postprocess(events2) {
+  while (!subtokenize(events2)) {
+  }
+  return events2;
+}
+var init_postprocess = __esm({
+  "shell-source/node_modules/micromark/lib/postprocess.js"() {
+    init_define_import_meta_env();
+    init_micromark_util_subtokenize();
+  }
+});
+
+// shell-source/node_modules/micromark/lib/preprocess.js
+function preprocess() {
+  let column = 1;
+  let buffer = "";
+  let start2 = true;
+  let atCarriageReturn;
+  return preprocessor;
+  function preprocessor(value, encoding, end) {
+    value = buffer + (typeof value === "string" ? value.toString() : new TextDecoder(encoding || void 0).decode(value));
+    const chunks = [];
+    let startPosition = 0;
+    buffer = "";
+    if (start2) {
+      if (value.charCodeAt(0) === 65279) {
+        startPosition++;
+      }
+      start2 = void 0;
+    }
+    while (startPosition < value.length) {
+      search.lastIndex = startPosition;
+      const match = search.exec(value);
+      const endPosition = match && match.index !== void 0 ? match.index : value.length;
+      const code4 = value.charCodeAt(endPosition);
+      if (!match) {
+        buffer = value.slice(startPosition);
+        break;
+      }
+      if (code4 === 10 && startPosition === endPosition && atCarriageReturn) {
+        chunks.push(-3);
+        atCarriageReturn = void 0;
+      } else {
+        if (atCarriageReturn) {
+          chunks.push(-5);
+          atCarriageReturn = void 0;
+        }
+        if (startPosition < endPosition) {
+          chunks.push(value.slice(startPosition, endPosition));
+          column += endPosition - startPosition;
+        }
+        switch (code4) {
+          case 0: {
+            chunks.push(65533);
+            column++;
+            break;
+          }
+          case 9: {
+            const next = Math.ceil(column / 4) * 4;
+            chunks.push(-2);
+            while (column++ < next) {
+              chunks.push(-1);
+            }
+            break;
+          }
+          case 10: {
+            chunks.push(-4);
+            column = 1;
+            break;
+          }
+          default: {
+            atCarriageReturn = true;
+            column = 1;
+          }
+        }
+      }
+      startPosition = endPosition + 1;
+    }
+    if (end) {
+      if (atCarriageReturn) {
+        chunks.push(-5);
+      }
+      if (buffer) {
+        chunks.push(buffer);
+      }
+      chunks.push(null);
+    }
+    return chunks;
+  }
+}
+var search;
+var init_preprocess = __esm({
+  "shell-source/node_modules/micromark/lib/preprocess.js"() {
+    init_define_import_meta_env();
+    search = /[\0\t\n\r]/g;
+  }
+});
+
+// shell-source/node_modules/micromark/index.js
+var init_micromark = __esm({
+  "shell-source/node_modules/micromark/index.js"() {
+    init_define_import_meta_env();
+    init_parse();
+    init_postprocess();
+    init_preprocess();
+  }
+});
+
+// shell-source/node_modules/micromark-util-decode-string/index.js
+function decodeString(value) {
+  return value.replace(characterEscapeOrReference, decode);
+}
+function decode($0, $1, $2) {
+  if ($1) {
+    return $1;
+  }
+  const head = $2.charCodeAt(0);
+  if (head === 35) {
+    const head2 = $2.charCodeAt(1);
+    const hex = head2 === 120 || head2 === 88;
+    return decodeNumericCharacterReference($2.slice(hex ? 2 : 1), hex ? 16 : 10);
+  }
+  return decodeNamedCharacterReference($2) || $0;
+}
+var characterEscapeOrReference;
+var init_micromark_util_decode_string = __esm({
+  "shell-source/node_modules/micromark-util-decode-string/index.js"() {
+    init_define_import_meta_env();
+    init_index_dom();
+    init_micromark_util_decode_numeric_character_reference();
+    characterEscapeOrReference = /\\([!-/:-@[-`{-~])|&(#(?:\d{1,7}|x[\da-f]{1,6})|[\da-z]{1,31});/gi;
+  }
+});
+
+// shell-source/node_modules/mdast-util-from-markdown/lib/index.js
+function fromMarkdown(value, encoding, options) {
+  if (encoding && typeof encoding === "object") {
+    options = encoding;
+    encoding = void 0;
+  }
+  return compiler(options)(postprocess(parse(options).document().write(preprocess()(value, encoding, true))));
+}
+function compiler(options) {
+  const config = {
+    afterExit: [],
+    beforeEnter: [],
+    transforms: [],
+    canContainEols: ["emphasis", "fragment", "heading", "paragraph", "strong"],
+    enter: {
+      autolink: opener(link3),
+      autolinkProtocol: onenterdata,
+      autolinkEmail: onenterdata,
+      atxHeading: opener(heading3),
+      blockQuote: opener(blockQuote2),
+      characterEscape: onenterdata,
+      characterReference: onenterdata,
+      codeFenced: opener(codeFlow),
+      codeFencedFenceInfo: buffer,
+      codeFencedFenceMeta: buffer,
+      codeIndented: opener(codeFlow, buffer),
+      codeText: opener(codeText2, buffer),
+      codeTextData: onenterdata,
+      data: onenterdata,
+      codeFlowValue: onenterdata,
+      definition: opener(definition3),
+      definitionDestinationString: buffer,
+      definitionLabelString: buffer,
+      definitionTitleString: buffer,
+      emphasis: opener(emphasis3),
+      hardBreakEscape: opener(hardBreak3),
+      hardBreakTrailing: opener(hardBreak3),
+      htmlFlow: opener(html6, buffer),
+      htmlFlowData: onenterdata,
+      htmlText: opener(html6, buffer),
+      htmlTextData: onenterdata,
+      image: opener(image3),
+      label: buffer,
+      link: opener(link3),
+      listItem: opener(listItem3),
+      listItemValue: onenterlistitemvalue,
+      listOrdered: opener(list4, onenterlistordered),
+      listUnordered: opener(list4),
+      paragraph: opener(paragraph3),
+      reference: onenterreference,
+      referenceString: buffer,
+      resourceDestinationString: buffer,
+      resourceTitleString: buffer,
+      setextHeading: opener(heading3),
+      strong: opener(strong3),
+      thematicBreak: opener(thematicBreak4)
+    },
+    exit: {
+      atxHeading: closer(),
+      atxHeadingSequence: onexitatxheadingsequence,
+      autolink: closer(),
+      autolinkEmail: onexitautolinkemail,
+      autolinkProtocol: onexitautolinkprotocol,
+      blockQuote: closer(),
+      characterEscapeValue: onexitdata,
+      characterReferenceMarkerHexadecimal: onexitcharacterreferencemarker,
+      characterReferenceMarkerNumeric: onexitcharacterreferencemarker,
+      characterReferenceValue: onexitcharacterreferencevalue,
+      characterReference: onexitcharacterreference,
+      codeFenced: closer(onexitcodefenced),
+      codeFencedFence: onexitcodefencedfence,
+      codeFencedFenceInfo: onexitcodefencedfenceinfo,
+      codeFencedFenceMeta: onexitcodefencedfencemeta,
+      codeFlowValue: onexitdata,
+      codeIndented: closer(onexitcodeindented),
+      codeText: closer(onexitcodetext),
+      codeTextData: onexitdata,
+      data: onexitdata,
+      definition: closer(),
+      definitionDestinationString: onexitdefinitiondestinationstring,
+      definitionLabelString: onexitdefinitionlabelstring,
+      definitionTitleString: onexitdefinitiontitlestring,
+      emphasis: closer(),
+      hardBreakEscape: closer(onexithardbreak),
+      hardBreakTrailing: closer(onexithardbreak),
+      htmlFlow: closer(onexithtmlflow),
+      htmlFlowData: onexitdata,
+      htmlText: closer(onexithtmltext),
+      htmlTextData: onexitdata,
+      image: closer(onexitimage),
+      label: onexitlabel,
+      labelText: onexitlabeltext,
+      lineEnding: onexitlineending,
+      link: closer(onexitlink),
+      listItem: closer(),
+      listOrdered: closer(),
+      listUnordered: closer(),
+      paragraph: closer(),
+      referenceString: onexitreferencestring,
+      resourceDestinationString: onexitresourcedestinationstring,
+      resourceTitleString: onexitresourcetitlestring,
+      resource: onexitresource,
+      setextHeading: closer(onexitsetextheading),
+      setextHeadingLineSequence: onexitsetextheadinglinesequence,
+      setextHeadingText: onexitsetextheadingtext,
+      strong: closer(),
+      thematicBreak: closer()
+    }
+  };
+  configure(config, (options || {}).mdastExtensions || []);
+  const data = {};
+  return compile;
+  function compile(events2) {
+    let tree = {
+      type: "root",
+      children: [],
+      position: void 0
+    };
+    const context = {
+      stack: [tree],
+      tokenStack: [],
+      config,
+      enter,
+      exit: exit3,
+      buffer,
+      resume,
+      data
+    };
+    const listStack = [];
+    const prepared = [];
+    let index3 = -1;
+    while (++index3 < events2.length) {
+      prepared.push(events2[index3]);
+      if (events2[index3][1].type === "listOrdered" || events2[index3][1].type === "listUnordered") {
+        if (events2[index3][0] === "enter") {
+          listStack.push(prepared.length - 1);
+        } else {
+          const tail = listStack.pop();
+          prepareList(prepared, tail);
+        }
+      }
+    }
+    events2 = prepared;
+    index3 = -1;
+    while (++index3 < events2.length) {
+      const handler = config[events2[index3][0]];
+      if (events2[index3][0] === "enter" && config.beforeEnter.length > 0) {
+        callListeners(config.beforeEnter, {
+          ...context,
+          sliceSerialize: events2[index3][2].sliceSerialize
+        }, events2[index3][1]);
+      }
+      if (own2.call(handler, events2[index3][1].type)) {
+        handler[events2[index3][1].type].call({
+          ...context,
+          sliceSerialize: events2[index3][2].sliceSerialize
+        }, events2[index3][1]);
+      }
+      if (events2[index3][0] === "exit" && config.afterExit.length > 0) {
+        callListeners(config.afterExit, {
+          ...context,
+          sliceSerialize: events2[index3][2].sliceSerialize
+        }, events2[index3][1]);
+      }
+    }
+    if (context.tokenStack.length > 0) {
+      const tail = context.tokenStack[context.tokenStack.length - 1];
+      const handler = tail[1] || defaultOnError;
+      handler.call(context, void 0, tail[0]);
+    }
+    tree.position = {
+      start: point3(events2.length > 0 ? events2[0][1].start : {
+        line: 1,
+        column: 1,
+        offset: 0
+      }),
+      end: point3(events2.length > 0 ? events2[events2.length - 2][1].end : {
+        line: 1,
+        column: 1,
+        offset: 0
+      })
+    };
+    index3 = -1;
+    while (++index3 < config.transforms.length) {
+      tree = config.transforms[index3](tree) || tree;
+    }
+    return tree;
+  }
+  function callListeners(listeners, context, token) {
+    let index3 = -1;
+    while (++index3 < listeners.length) {
+      listeners[index3].call(context, token);
+    }
+  }
+  function prepareList(events2, start2) {
+    const end = events2.length - 1;
+    let index3 = start2 - 1;
+    let containerBalance = -1;
+    let listSpread = false;
+    let listItem4;
+    let lineIndex;
+    let firstBlankLineIndex;
+    let atMarker;
+    const insertions = [];
+    while (++index3 <= end) {
+      const event = events2[index3];
+      switch (event[1].type) {
+        case "listUnordered":
+        case "listOrdered":
+        case "blockQuote": {
+          if (event[0] === "enter") {
+            containerBalance++;
+          } else {
+            containerBalance--;
+          }
+          atMarker = void 0;
+          break;
+        }
+        case "lineEndingBlank": {
+          if (event[0] === "enter") {
+            if (listItem4 && !atMarker && !containerBalance && !firstBlankLineIndex) {
+              firstBlankLineIndex = index3;
+            }
+            atMarker = void 0;
+          }
+          break;
+        }
+        case "linePrefix":
+        case "listItemValue":
+        case "listItemMarker":
+        case "listItemPrefix":
+        case "listItemPrefixWhitespace": {
+          break;
+        }
+        default: {
+          atMarker = void 0;
+        }
+      }
+      if (!containerBalance && event[0] === "enter" && event[1].type === "listItemPrefix" || containerBalance === -1 && event[0] === "exit" && (event[1].type === "listUnordered" || event[1].type === "listOrdered")) {
+        if (listItem4) {
+          let tailIndex = index3;
+          lineIndex = void 0;
+          while (tailIndex--) {
+            const tailEvent = events2[tailIndex];
+            if (tailEvent[1].type === "lineEnding" || tailEvent[1].type === "lineEndingBlank") {
+              if (tailEvent[0] === "exit") continue;
+              if (lineIndex) {
+                events2[lineIndex][1].type = "lineEndingBlank";
+                listSpread = true;
+              }
+              tailEvent[1].type = "lineEnding";
+              lineIndex = tailIndex;
+            } else if (tailEvent[1].type === "linePrefix" || tailEvent[1].type === "blockQuotePrefix" || tailEvent[1].type === "blockQuotePrefixWhitespace" || tailEvent[1].type === "blockQuoteMarker" || tailEvent[1].type === "listItemIndent") {
+            } else {
+              break;
+            }
+          }
+          if (firstBlankLineIndex && (!lineIndex || firstBlankLineIndex < lineIndex)) {
+            listItem4._spread = true;
+          }
+          listItem4.end = Object.assign({}, lineIndex ? events2[lineIndex][1].start : event[1].end);
+          insertions.push({
+            at: lineIndex || index3,
+            event: ["exit", listItem4, event[2]]
+          });
+        }
+        if (event[1].type === "listItemPrefix") {
+          const item = {
+            type: "listItem",
+            _spread: false,
+            start: Object.assign({}, event[1].start),
+            // @ts-expect-error: we’ll add `end` in a second.
+            end: void 0
+          };
+          listItem4 = item;
+          insertions.push({
+            at: index3,
+            event: ["enter", item, event[2]]
+          });
+          firstBlankLineIndex = void 0;
+          atMarker = true;
+        }
+      }
+    }
+    const listEvents = events2.splice(start2);
+    let insertion = 0;
+    index3 = -1;
+    while (++index3 < listEvents.length) {
+      while (insertion < insertions.length && insertions[insertion].at === start2 + index3) {
+        events2.push(insertions[insertion++].event);
+      }
+      events2.push(listEvents[index3]);
+    }
+    events2[start2][1]._spread = listSpread;
+  }
+  function opener(create3, and) {
+    return open;
+    function open(token) {
+      enter.call(this, create3(token), token);
+      if (and) and.call(this, token);
+    }
+  }
+  function buffer() {
+    this.stack.push({
+      type: "fragment",
+      children: []
+    });
+  }
+  function enter(node2, token, errorHandler) {
+    const parent = this.stack[this.stack.length - 1];
+    const siblings = parent.children;
+    siblings.push(node2);
+    this.stack.push(node2);
+    this.tokenStack.push([token, errorHandler || void 0]);
+    node2.position = {
+      start: point3(token.start),
+      // @ts-expect-error: `end` will be patched later.
+      end: void 0
+    };
+  }
+  function closer(and) {
+    return close;
+    function close(token) {
+      if (and) and.call(this, token);
+      exit3.call(this, token);
+    }
+  }
+  function exit3(token, onExitError) {
+    const node2 = this.stack.pop();
+    const open = this.tokenStack.pop();
+    if (!open) {
+      throw new Error("Cannot close `" + token.type + "` (" + stringifyPosition({
+        start: token.start,
+        end: token.end
+      }) + "): it\u2019s not open");
+    }
+    if (open[0].type !== token.type) {
+      if (onExitError) {
+        onExitError.call(this, token, open[0]);
+      } else {
+        const handler = open[1] || defaultOnError;
+        handler.call(this, token, open[0]);
+      }
+    }
+    node2.position.end = point3(token.end);
+  }
+  function resume() {
+    return toString(this.stack.pop());
+  }
+  function onenterlistordered() {
+    this.data.expectingFirstListItemValue = true;
+  }
+  function onenterlistitemvalue(token) {
+    if (this.data.expectingFirstListItemValue) {
+      const ancestor = this.stack[this.stack.length - 2];
+      ancestor.start = Number.parseInt(this.sliceSerialize(token), 10);
+      this.data.expectingFirstListItemValue = void 0;
+    }
+  }
+  function onexitcodefencedfenceinfo() {
+    const data2 = this.resume();
+    const node2 = this.stack[this.stack.length - 1];
+    node2.lang = data2;
+  }
+  function onexitcodefencedfencemeta() {
+    const data2 = this.resume();
+    const node2 = this.stack[this.stack.length - 1];
+    node2.meta = data2;
+  }
+  function onexitcodefencedfence() {
+    if (this.data.flowCodeInside) return;
+    this.buffer();
+    this.data.flowCodeInside = true;
+  }
+  function onexitcodefenced() {
+    const data2 = this.resume();
+    const node2 = this.stack[this.stack.length - 1];
+    node2.value = data2.replace(/^(\r?\n|\r)|(\r?\n|\r)$/g, "");
+    this.data.flowCodeInside = void 0;
+  }
+  function onexitcodeindented() {
+    const data2 = this.resume();
+    const node2 = this.stack[this.stack.length - 1];
+    node2.value = data2.replace(/(\r?\n|\r)$/g, "");
+  }
+  function onexitdefinitionlabelstring(token) {
+    const label = this.resume();
+    const node2 = this.stack[this.stack.length - 1];
+    node2.label = label;
+    node2.identifier = normalizeIdentifier(this.sliceSerialize(token)).toLowerCase();
+  }
+  function onexitdefinitiontitlestring() {
+    const data2 = this.resume();
+    const node2 = this.stack[this.stack.length - 1];
+    node2.title = data2;
+  }
+  function onexitdefinitiondestinationstring() {
+    const data2 = this.resume();
+    const node2 = this.stack[this.stack.length - 1];
+    node2.url = data2;
+  }
+  function onexitatxheadingsequence(token) {
+    const node2 = this.stack[this.stack.length - 1];
+    if (!node2.depth) {
+      const depth = this.sliceSerialize(token).length;
+      node2.depth = depth;
+    }
+  }
+  function onexitsetextheadingtext() {
+    this.data.setextHeadingSlurpLineEnding = true;
+  }
+  function onexitsetextheadinglinesequence(token) {
+    const node2 = this.stack[this.stack.length - 1];
+    node2.depth = this.sliceSerialize(token).codePointAt(0) === 61 ? 1 : 2;
+  }
+  function onexitsetextheading() {
+    this.data.setextHeadingSlurpLineEnding = void 0;
+  }
+  function onenterdata(token) {
+    const node2 = this.stack[this.stack.length - 1];
+    const siblings = node2.children;
+    let tail = siblings[siblings.length - 1];
+    if (!tail || tail.type !== "text") {
+      tail = text8();
+      tail.position = {
+        start: point3(token.start),
+        // @ts-expect-error: we’ll add `end` later.
+        end: void 0
+      };
+      siblings.push(tail);
+    }
+    this.stack.push(tail);
+  }
+  function onexitdata(token) {
+    const tail = this.stack.pop();
+    tail.value += this.sliceSerialize(token);
+    tail.position.end = point3(token.end);
+  }
+  function onexitlineending(token) {
+    const context = this.stack[this.stack.length - 1];
+    if (this.data.atHardBreak) {
+      const tail = context.children[context.children.length - 1];
+      tail.position.end = point3(token.end);
+      this.data.atHardBreak = void 0;
+      return;
+    }
+    if (!this.data.setextHeadingSlurpLineEnding && config.canContainEols.includes(context.type)) {
+      onenterdata.call(this, token);
+      onexitdata.call(this, token);
+    }
+  }
+  function onexithardbreak() {
+    this.data.atHardBreak = true;
+  }
+  function onexithtmlflow() {
+    const data2 = this.resume();
+    const node2 = this.stack[this.stack.length - 1];
+    node2.value = data2;
+  }
+  function onexithtmltext() {
+    const data2 = this.resume();
+    const node2 = this.stack[this.stack.length - 1];
+    node2.value = data2;
+  }
+  function onexitcodetext() {
+    const data2 = this.resume();
+    const node2 = this.stack[this.stack.length - 1];
+    node2.value = data2;
+  }
+  function onexitlink() {
+    const node2 = this.stack[this.stack.length - 1];
+    if (this.data.inReference) {
+      const referenceType = this.data.referenceType || "shortcut";
+      node2.type += "Reference";
+      node2.referenceType = referenceType;
+      delete node2.url;
+      delete node2.title;
+    } else {
+      delete node2.identifier;
+      delete node2.label;
+    }
+    this.data.referenceType = void 0;
+  }
+  function onexitimage() {
+    const node2 = this.stack[this.stack.length - 1];
+    if (this.data.inReference) {
+      const referenceType = this.data.referenceType || "shortcut";
+      node2.type += "Reference";
+      node2.referenceType = referenceType;
+      delete node2.url;
+      delete node2.title;
+    } else {
+      delete node2.identifier;
+      delete node2.label;
+    }
+    this.data.referenceType = void 0;
+  }
+  function onexitlabeltext(token) {
+    const string3 = this.sliceSerialize(token);
+    const ancestor = this.stack[this.stack.length - 2];
+    ancestor.label = decodeString(string3);
+    ancestor.identifier = normalizeIdentifier(string3).toLowerCase();
+  }
+  function onexitlabel() {
+    const fragment = this.stack[this.stack.length - 1];
+    const value = this.resume();
+    const node2 = this.stack[this.stack.length - 1];
+    this.data.inReference = true;
+    if (node2.type === "link") {
+      const children = fragment.children;
+      node2.children = children;
+    } else {
+      node2.alt = value;
+    }
+  }
+  function onexitresourcedestinationstring() {
+    const data2 = this.resume();
+    const node2 = this.stack[this.stack.length - 1];
+    node2.url = data2;
+  }
+  function onexitresourcetitlestring() {
+    const data2 = this.resume();
+    const node2 = this.stack[this.stack.length - 1];
+    node2.title = data2;
+  }
+  function onexitresource() {
+    this.data.inReference = void 0;
+  }
+  function onenterreference() {
+    this.data.referenceType = "collapsed";
+  }
+  function onexitreferencestring(token) {
+    const label = this.resume();
+    const node2 = this.stack[this.stack.length - 1];
+    node2.label = label;
+    node2.identifier = normalizeIdentifier(this.sliceSerialize(token)).toLowerCase();
+    this.data.referenceType = "full";
+  }
+  function onexitcharacterreferencemarker(token) {
+    this.data.characterReferenceType = token.type;
+  }
+  function onexitcharacterreferencevalue(token) {
+    const data2 = this.sliceSerialize(token);
+    const type = this.data.characterReferenceType;
+    let value;
+    if (type) {
+      value = decodeNumericCharacterReference(data2, type === "characterReferenceMarkerNumeric" ? 10 : 16);
+      this.data.characterReferenceType = void 0;
+    } else {
+      const result = decodeNamedCharacterReference(data2);
+      value = result;
+    }
+    const tail = this.stack[this.stack.length - 1];
+    tail.value += value;
+  }
+  function onexitcharacterreference(token) {
+    const tail = this.stack.pop();
+    tail.position.end = point3(token.end);
+  }
+  function onexitautolinkprotocol(token) {
+    onexitdata.call(this, token);
+    const node2 = this.stack[this.stack.length - 1];
+    node2.url = this.sliceSerialize(token);
+  }
+  function onexitautolinkemail(token) {
+    onexitdata.call(this, token);
+    const node2 = this.stack[this.stack.length - 1];
+    node2.url = "mailto:" + this.sliceSerialize(token);
+  }
+  function blockQuote2() {
+    return {
+      type: "blockquote",
+      children: [],
+      position: void 0
+    };
+  }
+  function codeFlow() {
+    return {
+      type: "code",
+      lang: null,
+      meta: null,
+      value: "",
+      position: void 0
+    };
+  }
+  function codeText2() {
+    return {
+      type: "inlineCode",
+      value: "",
+      position: void 0
+    };
+  }
+  function definition3() {
+    return {
+      type: "definition",
+      identifier: "",
+      label: null,
+      title: null,
+      url: "",
+      position: void 0
+    };
+  }
+  function emphasis3() {
+    return {
+      type: "emphasis",
+      children: [],
+      position: void 0
+    };
+  }
+  function heading3() {
+    return {
+      type: "heading",
+      // @ts-expect-error `depth` will be set later.
+      depth: 0,
+      children: [],
+      position: void 0
+    };
+  }
+  function hardBreak3() {
+    return {
+      type: "break",
+      position: void 0
+    };
+  }
+  function html6() {
+    return {
+      type: "html",
+      value: "",
+      position: void 0
+    };
+  }
+  function image3() {
+    return {
+      type: "image",
+      title: null,
+      url: "",
+      alt: null,
+      position: void 0
+    };
+  }
+  function link3() {
+    return {
+      type: "link",
+      title: null,
+      url: "",
+      children: [],
+      position: void 0
+    };
+  }
+  function list4(token) {
+    return {
+      type: "list",
+      ordered: token.type === "listOrdered",
+      start: null,
+      spread: token._spread,
+      children: [],
+      position: void 0
+    };
+  }
+  function listItem3(token) {
+    return {
+      type: "listItem",
+      spread: token._spread,
+      checked: null,
+      children: [],
+      position: void 0
+    };
+  }
+  function paragraph3() {
+    return {
+      type: "paragraph",
+      children: [],
+      position: void 0
+    };
+  }
+  function strong3() {
+    return {
+      type: "strong",
+      children: [],
+      position: void 0
+    };
+  }
+  function text8() {
+    return {
+      type: "text",
+      value: "",
+      position: void 0
+    };
+  }
+  function thematicBreak4() {
+    return {
+      type: "thematicBreak",
+      position: void 0
+    };
+  }
+}
+function point3(d) {
+  return {
+    line: d.line,
+    column: d.column,
+    offset: d.offset
+  };
+}
+function configure(combined, extensions) {
+  let index3 = -1;
+  while (++index3 < extensions.length) {
+    const value = extensions[index3];
+    if (Array.isArray(value)) {
+      configure(combined, value);
+    } else {
+      extension(combined, value);
+    }
+  }
+}
+function extension(combined, extension2) {
+  let key;
+  for (key in extension2) {
+    if (own2.call(extension2, key)) {
+      switch (key) {
+        case "canContainEols": {
+          const right = extension2[key];
+          if (right) {
+            combined[key].push(...right);
+          }
+          break;
+        }
+        case "transforms": {
+          const right = extension2[key];
+          if (right) {
+            combined[key].push(...right);
+          }
+          break;
+        }
+        case "afterExit":
+        case "beforeEnter": {
+          const right = extension2[key];
+          if (right) {
+            combined[key].push(right);
+          }
+          break;
+        }
+        case "enter":
+        case "exit": {
+          const right = extension2[key];
+          if (right) {
+            Object.assign(combined[key], right);
+          }
+          break;
+        }
+      }
+    }
+  }
+}
+function defaultOnError(left, right) {
+  if (left) {
+    throw new Error("Cannot close `" + left.type + "` (" + stringifyPosition({
+      start: left.start,
+      end: left.end
+    }) + "): a different token (`" + right.type + "`, " + stringifyPosition({
+      start: right.start,
+      end: right.end
+    }) + ") is open");
+  }
+  throw new Error("Cannot close document, a token (`" + right.type + "`, " + stringifyPosition({
+    start: right.start,
+    end: right.end
+  }) + ") is still open");
+}
+var own2;
+var init_lib9 = __esm({
+  "shell-source/node_modules/mdast-util-from-markdown/lib/index.js"() {
+    init_define_import_meta_env();
+    init_mdast_util_to_string();
+    init_micromark();
+    init_micromark_util_decode_numeric_character_reference();
+    init_micromark_util_decode_string();
+    init_micromark_util_normalize_identifier();
+    init_index_dom();
+    init_unist_util_stringify_position();
+    own2 = {}.hasOwnProperty;
+  }
+});
+
+// shell-source/node_modules/mdast-util-from-markdown/index.js
+var init_mdast_util_from_markdown = __esm({
+  "shell-source/node_modules/mdast-util-from-markdown/index.js"() {
+    init_define_import_meta_env();
+    init_lib9();
+  }
+});
+
+// shell-source/node_modules/remark-parse/lib/index.js
+function remarkParse(options) {
+  const self2 = this;
+  self2.parser = parser;
+  function parser(doc) {
+    return fromMarkdown(doc, {
+      ...self2.data("settings"),
+      ...options,
+      // Note: these options are not in the readme.
+      // The goal is for them to be set by plugins on `data` instead of being
+      // passed by users.
+      extensions: self2.data("micromarkExtensions") || [],
+      mdastExtensions: self2.data("fromMarkdownExtensions") || []
+    });
+  }
+}
+var init_lib10 = __esm({
+  "shell-source/node_modules/remark-parse/lib/index.js"() {
+    init_define_import_meta_env();
+    init_mdast_util_from_markdown();
+  }
+});
+
+// shell-source/node_modules/remark-parse/index.js
+var init_remark_parse = __esm({
+  "shell-source/node_modules/remark-parse/index.js"() {
+    init_define_import_meta_env();
+    init_lib10();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-hast/lib/handlers/blockquote.js
+function blockquote(state2, node2) {
+  const result = {
+    type: "element",
+    tagName: "blockquote",
+    properties: {},
+    children: state2.wrap(state2.all(node2), true)
+  };
+  state2.patch(node2, result);
+  return state2.applyData(node2, result);
+}
+var init_blockquote = __esm({
+  "shell-source/node_modules/mdast-util-to-hast/lib/handlers/blockquote.js"() {
+    init_define_import_meta_env();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-hast/lib/handlers/break.js
+function hardBreak(state2, node2) {
+  const result = { type: "element", tagName: "br", properties: {}, children: [] };
+  state2.patch(node2, result);
+  return [state2.applyData(node2, result), { type: "text", value: "\n" }];
+}
+var init_break = __esm({
+  "shell-source/node_modules/mdast-util-to-hast/lib/handlers/break.js"() {
+    init_define_import_meta_env();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-hast/lib/handlers/code.js
+function code(state2, node2) {
+  const value = node2.value ? node2.value + "\n" : "";
+  const properties = {};
+  const language = node2.lang ? node2.lang.split(/\s+/) : [];
+  if (language.length > 0) {
+    properties.className = ["language-" + language[0]];
+  }
+  let result = {
+    type: "element",
+    tagName: "code",
+    properties,
+    children: [{ type: "text", value }]
+  };
+  if (node2.meta) {
+    result.data = { meta: node2.meta };
+  }
+  state2.patch(node2, result);
+  result = state2.applyData(node2, result);
+  result = { type: "element", tagName: "pre", properties: {}, children: [result] };
+  state2.patch(node2, result);
+  return result;
+}
+var init_code = __esm({
+  "shell-source/node_modules/mdast-util-to-hast/lib/handlers/code.js"() {
+    init_define_import_meta_env();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-hast/lib/handlers/delete.js
+function strikethrough(state2, node2) {
+  const result = {
+    type: "element",
+    tagName: "del",
+    properties: {},
+    children: state2.all(node2)
+  };
+  state2.patch(node2, result);
+  return state2.applyData(node2, result);
+}
+var init_delete = __esm({
+  "shell-source/node_modules/mdast-util-to-hast/lib/handlers/delete.js"() {
+    init_define_import_meta_env();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-hast/lib/handlers/emphasis.js
+function emphasis(state2, node2) {
+  const result = {
+    type: "element",
+    tagName: "em",
+    properties: {},
+    children: state2.all(node2)
+  };
+  state2.patch(node2, result);
+  return state2.applyData(node2, result);
+}
+var init_emphasis = __esm({
+  "shell-source/node_modules/mdast-util-to-hast/lib/handlers/emphasis.js"() {
+    init_define_import_meta_env();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-hast/lib/handlers/footnote-reference.js
+function footnoteReference(state2, node2) {
+  const clobberPrefix = typeof state2.options.clobberPrefix === "string" ? state2.options.clobberPrefix : "user-content-";
+  const id = String(node2.identifier).toUpperCase();
+  const safeId = normalizeUri(id.toLowerCase());
+  const index3 = state2.footnoteOrder.indexOf(id);
+  let counter;
+  let reuseCounter = state2.footnoteCounts.get(id);
+  if (reuseCounter === void 0) {
+    reuseCounter = 0;
+    state2.footnoteOrder.push(id);
+    counter = state2.footnoteOrder.length;
+  } else {
+    counter = index3 + 1;
+  }
+  reuseCounter += 1;
+  state2.footnoteCounts.set(id, reuseCounter);
+  const link3 = {
+    type: "element",
+    tagName: "a",
+    properties: {
+      href: "#" + clobberPrefix + "fn-" + safeId,
+      id: clobberPrefix + "fnref-" + safeId + (reuseCounter > 1 ? "-" + reuseCounter : ""),
+      dataFootnoteRef: true,
+      ariaDescribedBy: ["footnote-label"]
+    },
+    children: [{ type: "text", value: String(counter) }]
+  };
+  state2.patch(node2, link3);
+  const sup = {
+    type: "element",
+    tagName: "sup",
+    properties: {},
+    children: [link3]
+  };
+  state2.patch(node2, sup);
+  return state2.applyData(node2, sup);
+}
+var init_footnote_reference = __esm({
+  "shell-source/node_modules/mdast-util-to-hast/lib/handlers/footnote-reference.js"() {
+    init_define_import_meta_env();
+    init_micromark_util_sanitize_uri();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-hast/lib/handlers/heading.js
+function heading(state2, node2) {
+  const result = {
+    type: "element",
+    tagName: "h" + node2.depth,
+    properties: {},
+    children: state2.all(node2)
+  };
+  state2.patch(node2, result);
+  return state2.applyData(node2, result);
+}
+var init_heading = __esm({
+  "shell-source/node_modules/mdast-util-to-hast/lib/handlers/heading.js"() {
+    init_define_import_meta_env();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-hast/lib/handlers/html.js
+function html4(state2, node2) {
+  if (state2.options.allowDangerousHtml) {
+    const result = { type: "raw", value: node2.value };
+    state2.patch(node2, result);
+    return state2.applyData(node2, result);
+  }
+  return void 0;
+}
+var init_html2 = __esm({
+  "shell-source/node_modules/mdast-util-to-hast/lib/handlers/html.js"() {
+    init_define_import_meta_env();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-hast/lib/revert.js
+function revert(state2, node2) {
+  const subtype = node2.referenceType;
+  let suffix = "]";
+  if (subtype === "collapsed") {
+    suffix += "[]";
+  } else if (subtype === "full") {
+    suffix += "[" + (node2.label || node2.identifier) + "]";
+  }
+  if (node2.type === "imageReference") {
+    return [{ type: "text", value: "![" + node2.alt + suffix }];
+  }
+  const contents = state2.all(node2);
+  const head = contents[0];
+  if (head && head.type === "text") {
+    head.value = "[" + head.value;
+  } else {
+    contents.unshift({ type: "text", value: "[" });
+  }
+  const tail = contents[contents.length - 1];
+  if (tail && tail.type === "text") {
+    tail.value += suffix;
+  } else {
+    contents.push({ type: "text", value: suffix });
+  }
+  return contents;
+}
+var init_revert = __esm({
+  "shell-source/node_modules/mdast-util-to-hast/lib/revert.js"() {
+    init_define_import_meta_env();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-hast/lib/handlers/image-reference.js
+function imageReference(state2, node2) {
+  const id = String(node2.identifier).toUpperCase();
+  const definition3 = state2.definitionById.get(id);
+  if (!definition3) {
+    return revert(state2, node2);
+  }
+  const properties = { src: normalizeUri(definition3.url || "") };
+  if (node2.alt !== null && node2.alt !== void 0) {
+    properties.alt = node2.alt;
+  }
+  if (definition3.title !== null && definition3.title !== void 0) {
+    properties.title = definition3.title;
+  }
+  const result = { type: "element", tagName: "img", properties, children: [] };
+  state2.patch(node2, result);
+  return state2.applyData(node2, result);
+}
+var init_image_reference = __esm({
+  "shell-source/node_modules/mdast-util-to-hast/lib/handlers/image-reference.js"() {
+    init_define_import_meta_env();
+    init_micromark_util_sanitize_uri();
+    init_revert();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-hast/lib/handlers/image.js
+function image(state2, node2) {
+  const properties = { src: normalizeUri(node2.url) };
+  if (node2.alt !== null && node2.alt !== void 0) {
+    properties.alt = node2.alt;
+  }
+  if (node2.title !== null && node2.title !== void 0) {
+    properties.title = node2.title;
+  }
+  const result = { type: "element", tagName: "img", properties, children: [] };
+  state2.patch(node2, result);
+  return state2.applyData(node2, result);
+}
+var init_image = __esm({
+  "shell-source/node_modules/mdast-util-to-hast/lib/handlers/image.js"() {
+    init_define_import_meta_env();
+    init_micromark_util_sanitize_uri();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-hast/lib/handlers/inline-code.js
+function inlineCode(state2, node2) {
+  const text8 = { type: "text", value: node2.value.replace(/\r?\n|\r/g, " ") };
+  state2.patch(node2, text8);
+  const result = {
+    type: "element",
+    tagName: "code",
+    properties: {},
+    children: [text8]
+  };
+  state2.patch(node2, result);
+  return state2.applyData(node2, result);
+}
+var init_inline_code = __esm({
+  "shell-source/node_modules/mdast-util-to-hast/lib/handlers/inline-code.js"() {
+    init_define_import_meta_env();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-hast/lib/handlers/link-reference.js
+function linkReference(state2, node2) {
+  const id = String(node2.identifier).toUpperCase();
+  const definition3 = state2.definitionById.get(id);
+  if (!definition3) {
+    return revert(state2, node2);
+  }
+  const properties = { href: normalizeUri(definition3.url || "") };
+  if (definition3.title !== null && definition3.title !== void 0) {
+    properties.title = definition3.title;
+  }
+  const result = {
+    type: "element",
+    tagName: "a",
+    properties,
+    children: state2.all(node2)
+  };
+  state2.patch(node2, result);
+  return state2.applyData(node2, result);
+}
+var init_link_reference = __esm({
+  "shell-source/node_modules/mdast-util-to-hast/lib/handlers/link-reference.js"() {
+    init_define_import_meta_env();
+    init_micromark_util_sanitize_uri();
+    init_revert();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-hast/lib/handlers/link.js
+function link(state2, node2) {
+  const properties = { href: normalizeUri(node2.url) };
+  if (node2.title !== null && node2.title !== void 0) {
+    properties.title = node2.title;
+  }
+  const result = {
+    type: "element",
+    tagName: "a",
+    properties,
+    children: state2.all(node2)
+  };
+  state2.patch(node2, result);
+  return state2.applyData(node2, result);
+}
+var init_link = __esm({
+  "shell-source/node_modules/mdast-util-to-hast/lib/handlers/link.js"() {
+    init_define_import_meta_env();
+    init_micromark_util_sanitize_uri();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-hast/lib/handlers/list-item.js
+function listItem(state2, node2, parent) {
+  const results = state2.all(node2);
+  const loose = parent ? listLoose(parent) : listItemLoose(node2);
+  const properties = {};
+  const children = [];
+  if (typeof node2.checked === "boolean") {
+    const head = results[0];
+    let paragraph3;
+    if (head && head.type === "element" && head.tagName === "p") {
+      paragraph3 = head;
+    } else {
+      paragraph3 = { type: "element", tagName: "p", properties: {}, children: [] };
+      results.unshift(paragraph3);
+    }
+    if (paragraph3.children.length > 0) {
+      paragraph3.children.unshift({ type: "text", value: " " });
+    }
+    paragraph3.children.unshift({
+      type: "element",
+      tagName: "input",
+      properties: { type: "checkbox", checked: node2.checked, disabled: true },
+      children: []
+    });
+    properties.className = ["task-list-item"];
+  }
+  let index3 = -1;
+  while (++index3 < results.length) {
+    const child = results[index3];
+    if (loose || index3 !== 0 || child.type !== "element" || child.tagName !== "p") {
+      children.push({ type: "text", value: "\n" });
+    }
+    if (child.type === "element" && child.tagName === "p" && !loose) {
+      children.push(...child.children);
+    } else {
+      children.push(child);
+    }
+  }
+  const tail = results[results.length - 1];
+  if (tail && (loose || tail.type !== "element" || tail.tagName !== "p")) {
+    children.push({ type: "text", value: "\n" });
+  }
+  const result = { type: "element", tagName: "li", properties, children };
+  state2.patch(node2, result);
+  return state2.applyData(node2, result);
+}
+function listLoose(node2) {
+  let loose = false;
+  if (node2.type === "list") {
+    loose = node2.spread || false;
+    const { children } = node2;
+    let index3 = -1;
+    while (!loose && ++index3 < children.length) {
+      loose = listItemLoose(children[index3]);
+    }
+  }
+  return loose;
+}
+function listItemLoose(node2) {
+  const { spread } = node2;
+  return spread === null || spread === void 0 ? node2.children.length > 1 : spread;
+}
+var init_list_item = __esm({
+  "shell-source/node_modules/mdast-util-to-hast/lib/handlers/list-item.js"() {
+    init_define_import_meta_env();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-hast/lib/handlers/list.js
+function list2(state2, node2) {
+  const properties = {};
+  const results = state2.all(node2);
+  let index3 = -1;
+  if (typeof node2.start === "number" && node2.start !== 1) {
+    properties.start = node2.start;
+  }
+  while (++index3 < results.length) {
+    const child = results[index3];
+    if (child.type === "element" && child.tagName === "li" && child.properties && Array.isArray(child.properties.className) && child.properties.className.includes("task-list-item")) {
+      properties.className = ["contains-task-list"];
+      break;
+    }
+  }
+  const result = {
+    type: "element",
+    tagName: node2.ordered ? "ol" : "ul",
+    properties,
+    children: state2.wrap(results, true)
+  };
+  state2.patch(node2, result);
+  return state2.applyData(node2, result);
+}
+var init_list2 = __esm({
+  "shell-source/node_modules/mdast-util-to-hast/lib/handlers/list.js"() {
+    init_define_import_meta_env();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-hast/lib/handlers/paragraph.js
+function paragraph(state2, node2) {
+  const result = {
+    type: "element",
+    tagName: "p",
+    properties: {},
+    children: state2.all(node2)
+  };
+  state2.patch(node2, result);
+  return state2.applyData(node2, result);
+}
+var init_paragraph = __esm({
+  "shell-source/node_modules/mdast-util-to-hast/lib/handlers/paragraph.js"() {
+    init_define_import_meta_env();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-hast/lib/handlers/root.js
+function root2(state2, node2) {
+  const result = { type: "root", children: state2.wrap(state2.all(node2)) };
+  state2.patch(node2, result);
+  return state2.applyData(node2, result);
+}
+var init_root = __esm({
+  "shell-source/node_modules/mdast-util-to-hast/lib/handlers/root.js"() {
+    init_define_import_meta_env();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-hast/lib/handlers/strong.js
+function strong(state2, node2) {
+  const result = {
+    type: "element",
+    tagName: "strong",
+    properties: {},
+    children: state2.all(node2)
+  };
+  state2.patch(node2, result);
+  return state2.applyData(node2, result);
+}
+var init_strong = __esm({
+  "shell-source/node_modules/mdast-util-to-hast/lib/handlers/strong.js"() {
+    init_define_import_meta_env();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-hast/lib/handlers/table.js
+function table(state2, node2) {
+  const rows = state2.all(node2);
+  const firstRow = rows.shift();
+  const tableContent = [];
+  if (firstRow) {
+    const head = {
+      type: "element",
+      tagName: "thead",
+      properties: {},
+      children: state2.wrap([firstRow], true)
+    };
+    state2.patch(node2.children[0], head);
+    tableContent.push(head);
+  }
+  if (rows.length > 0) {
+    const body = {
+      type: "element",
+      tagName: "tbody",
+      properties: {},
+      children: state2.wrap(rows, true)
+    };
+    const start2 = pointStart(node2.children[1]);
+    const end = pointEnd(node2.children[node2.children.length - 1]);
+    if (start2 && end) body.position = { start: start2, end };
+    tableContent.push(body);
+  }
+  const result = {
+    type: "element",
+    tagName: "table",
+    properties: {},
+    children: state2.wrap(tableContent, true)
+  };
+  state2.patch(node2, result);
+  return state2.applyData(node2, result);
+}
+var init_table = __esm({
+  "shell-source/node_modules/mdast-util-to-hast/lib/handlers/table.js"() {
+    init_define_import_meta_env();
+    init_unist_util_position();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-hast/lib/handlers/table-row.js
+function tableRow(state2, node2, parent) {
+  const siblings = parent ? parent.children : void 0;
+  const rowIndex = siblings ? siblings.indexOf(node2) : 1;
+  const tagName = rowIndex === 0 ? "th" : "td";
+  const align = parent && parent.type === "table" ? parent.align : void 0;
+  const length = align ? align.length : node2.children.length;
+  let cellIndex = -1;
+  const cells = [];
+  while (++cellIndex < length) {
+    const cell = node2.children[cellIndex];
+    const properties = {};
+    const alignValue = align ? align[cellIndex] : void 0;
+    if (alignValue) {
+      properties.align = alignValue;
+    }
+    let result2 = { type: "element", tagName, properties, children: [] };
+    if (cell) {
+      result2.children = state2.all(cell);
+      state2.patch(cell, result2);
+      result2 = state2.applyData(cell, result2);
+    }
+    cells.push(result2);
+  }
+  const result = {
+    type: "element",
+    tagName: "tr",
+    properties: {},
+    children: state2.wrap(cells, true)
+  };
+  state2.patch(node2, result);
+  return state2.applyData(node2, result);
+}
+var init_table_row = __esm({
+  "shell-source/node_modules/mdast-util-to-hast/lib/handlers/table-row.js"() {
+    init_define_import_meta_env();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-hast/lib/handlers/table-cell.js
+function tableCell(state2, node2) {
+  const result = {
+    type: "element",
+    tagName: "td",
+    // Assume body cell.
+    properties: {},
+    children: state2.all(node2)
+  };
+  state2.patch(node2, result);
+  return state2.applyData(node2, result);
+}
+var init_table_cell = __esm({
+  "shell-source/node_modules/mdast-util-to-hast/lib/handlers/table-cell.js"() {
+    init_define_import_meta_env();
+  }
+});
+
+// shell-source/node_modules/trim-lines/index.js
+function trimLines(value) {
+  const source = String(value);
+  const search2 = /\r?\n|\r/g;
+  let match = search2.exec(source);
+  let last = 0;
+  const lines = [];
+  while (match) {
+    lines.push(
+      trimLine(source.slice(last, match.index), last > 0, true),
+      match[0]
+    );
+    last = match.index + match[0].length;
+    match = search2.exec(source);
+  }
+  lines.push(trimLine(source.slice(last), last > 0, false));
+  return lines.join("");
+}
+function trimLine(value, start2, end) {
+  let startIndex = 0;
+  let endIndex = value.length;
+  if (start2) {
+    let code4 = value.codePointAt(startIndex);
+    while (code4 === tab || code4 === space) {
+      startIndex++;
+      code4 = value.codePointAt(startIndex);
+    }
+  }
+  if (end) {
+    let code4 = value.codePointAt(endIndex - 1);
+    while (code4 === tab || code4 === space) {
+      endIndex--;
+      code4 = value.codePointAt(endIndex - 1);
+    }
+  }
+  return endIndex > startIndex ? value.slice(startIndex, endIndex) : "";
+}
+var tab, space;
+var init_trim_lines = __esm({
+  "shell-source/node_modules/trim-lines/index.js"() {
+    init_define_import_meta_env();
+    tab = 9;
+    space = 32;
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-hast/lib/handlers/text.js
+function text5(state2, node2) {
+  const result = { type: "text", value: trimLines(String(node2.value)) };
+  state2.patch(node2, result);
+  return state2.applyData(node2, result);
+}
+var init_text2 = __esm({
+  "shell-source/node_modules/mdast-util-to-hast/lib/handlers/text.js"() {
+    init_define_import_meta_env();
+    init_trim_lines();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-hast/lib/handlers/thematic-break.js
+function thematicBreak2(state2, node2) {
+  const result = {
+    type: "element",
+    tagName: "hr",
+    properties: {},
+    children: []
+  };
+  state2.patch(node2, result);
+  return state2.applyData(node2, result);
+}
+var init_thematic_break2 = __esm({
+  "shell-source/node_modules/mdast-util-to-hast/lib/handlers/thematic-break.js"() {
+    init_define_import_meta_env();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-hast/lib/handlers/index.js
+function ignore() {
+  return void 0;
+}
+var handlers;
+var init_handlers = __esm({
+  "shell-source/node_modules/mdast-util-to-hast/lib/handlers/index.js"() {
+    init_define_import_meta_env();
+    init_blockquote();
+    init_break();
+    init_code();
+    init_delete();
+    init_emphasis();
+    init_footnote_reference();
+    init_heading();
+    init_html2();
+    init_image_reference();
+    init_image();
+    init_inline_code();
+    init_link_reference();
+    init_link();
+    init_list_item();
+    init_list2();
+    init_paragraph();
+    init_root();
+    init_strong();
+    init_table();
+    init_table_row();
+    init_table_cell();
+    init_text2();
+    init_thematic_break2();
+    handlers = {
+      blockquote,
+      break: hardBreak,
+      code,
+      delete: strikethrough,
+      emphasis,
+      footnoteReference,
+      heading,
+      html: html4,
+      imageReference,
+      image,
+      inlineCode,
+      linkReference,
+      link,
+      listItem,
+      list: list2,
+      paragraph,
+      // @ts-expect-error: root is different, but hard to type.
+      root: root2,
+      strong,
+      table,
+      tableCell,
+      tableRow,
+      text: text5,
+      thematicBreak: thematicBreak2,
+      toml: ignore,
+      yaml: ignore,
+      definition: ignore,
+      footnoteDefinition: ignore
+    };
+  }
+});
+
+// shell-source/node_modules/@ungap/structured-clone/esm/types.js
+var VOID, PRIMITIVE, ARRAY, OBJECT, DATE, REGEXP, MAP, SET, ERROR, BIGINT;
+var init_types2 = __esm({
+  "shell-source/node_modules/@ungap/structured-clone/esm/types.js"() {
+    init_define_import_meta_env();
+    VOID = -1;
+    PRIMITIVE = 0;
+    ARRAY = 1;
+    OBJECT = 2;
+    DATE = 3;
+    REGEXP = 4;
+    MAP = 5;
+    SET = 6;
+    ERROR = 7;
+    BIGINT = 8;
+  }
+});
+
+// shell-source/node_modules/@ungap/structured-clone/esm/deserialize.js
+var defineProperty, env, guard, deserializer, deserialize;
+var init_deserialize = __esm({
+  "shell-source/node_modules/@ungap/structured-clone/esm/deserialize.js"() {
+    init_define_import_meta_env();
+    init_types2();
+    ({ defineProperty } = Object);
+    env = typeof self === "object" ? self : globalThis;
+    guard = (name2, init) => {
+      switch (name2) {
+        case "Function":
+        case "SharedWorker":
+        case "Worker":
+        case "eval":
+        case "setInterval":
+        case "setTimeout":
+          throw new TypeError("unable to deserialize " + name2);
+      }
+      return new env[name2](init);
+    };
+    deserializer = ($, _) => {
+      const as = (out, index3) => {
+        $.set(index3, out);
+        return out;
+      };
+      const unpair = (index3) => {
+        if ($.has(index3))
+          return $.get(index3);
+        const [type, value] = _[index3];
+        switch (type) {
+          case PRIMITIVE:
+          case VOID:
+            return as(value, index3);
+          case ARRAY: {
+            const arr = as([], index3);
+            for (const index4 of value)
+              arr.push(unpair(index4));
+            return arr;
+          }
+          case OBJECT: {
+            const object = as({}, index3);
+            for (const [key, index4] of value) {
+              const k = unpair(key), value2 = unpair(index4);
+              if (k === "__proto__") defineProperty(object, k, {
+                value: value2,
+                configurable: true,
+                enumerable: true,
+                writable: true
+              });
+              else object[k] = value2;
+            }
+            return object;
+          }
+          case DATE:
+            return as(new Date(value), index3);
+          case REGEXP: {
+            const { source, flags } = value;
+            return as(new RegExp(source, flags), index3);
+          }
+          case MAP: {
+            const map3 = as(/* @__PURE__ */ new Map(), index3);
+            for (const [key, index4] of value)
+              map3.set(unpair(key), unpair(index4));
+            return map3;
+          }
+          case SET: {
+            const set = as(/* @__PURE__ */ new Set(), index3);
+            for (const index4 of value)
+              set.add(unpair(index4));
+            return set;
+          }
+          case ERROR: {
+            const { name: name2, message } = value;
+            return as(
+              typeof env[name2] === "function" ? guard(name2, message) : new Error(message),
+              index3
+            );
+          }
+          case BIGINT:
+            return as(BigInt(value), index3);
+          case "BigInt":
+            return as(Object(BigInt(value)), index3);
+          case "ArrayBuffer":
+            return as(new Uint8Array(value).buffer, value);
+          case "DataView": {
+            const { buffer } = new Uint8Array(value);
+            return as(new DataView(buffer), value);
+          }
+          case "-0":
+            return -0;
+        }
+        return as(guard(type, value), index3);
+      };
+      return unpair;
+    };
+    deserialize = (serialized) => deserializer(/* @__PURE__ */ new Map(), serialized)(0);
+  }
+});
+
+// shell-source/node_modules/@ungap/structured-clone/esm/serialize.js
+var EMPTY, toString2, keys, is, typeOf, shouldSkip, serializer, serialize;
+var init_serialize = __esm({
+  "shell-source/node_modules/@ungap/structured-clone/esm/serialize.js"() {
+    init_define_import_meta_env();
+    init_types2();
+    EMPTY = "";
+    ({ toString: toString2 } = {});
+    ({ keys, is } = Object);
+    typeOf = (value) => {
+      const type = typeof value;
+      if (type !== "object" || !value)
+        return [PRIMITIVE, type];
+      const asString = toString2.call(value).slice(8, -1);
+      switch (asString) {
+        case "Array":
+          return [ARRAY, EMPTY];
+        case "Object":
+          return [OBJECT, EMPTY];
+        case "Date":
+          return [DATE, EMPTY];
+        case "RegExp":
+          return [REGEXP, EMPTY];
+        case "Map":
+          return [MAP, EMPTY];
+        case "Set":
+          return [SET, EMPTY];
+        case "DataView":
+          return [ARRAY, asString];
+      }
+      if (asString.includes("Array"))
+        return [ARRAY, asString];
+      if (value instanceof Error)
+        return [ERROR, value.name || "Error"];
+      return [OBJECT, asString];
+    };
+    shouldSkip = ([TYPE, type]) => TYPE === PRIMITIVE && (type === "function" || type === "symbol");
+    serializer = (strict, json, $, _) => {
+      const as = (out, value) => {
+        const index3 = _.push(out) - 1;
+        $.set(value, index3);
+        return index3;
+      };
+      const pair2 = (value) => {
+        if ($.has(value))
+          return $.get(value);
+        let [TYPE, type] = typeOf(value);
+        switch (TYPE) {
+          case PRIMITIVE: {
+            let entry = value;
+            switch (type) {
+              case "bigint":
+                TYPE = BIGINT;
+                entry = value.toString();
+                break;
+              case "number":
+                if (!value && is(value, -0))
+                  return _.push(["-0"]) - 1;
+                break;
+              case "function":
+              case "symbol":
+                if (strict)
+                  throw new TypeError("unable to serialize " + type);
+                entry = null;
+                break;
+              case "undefined":
+                return as([VOID], value);
+            }
+            return as([TYPE, entry], value);
+          }
+          case ARRAY: {
+            if (type) {
+              let spread = value;
+              if (type === "DataView") {
+                spread = new Uint8Array(value.buffer);
+              } else if (type === "ArrayBuffer") {
+                spread = new Uint8Array(value);
+              }
+              return as([type, [...spread]], value);
+            }
+            const arr = [];
+            const index3 = as([TYPE, arr], value);
+            for (const entry of value)
+              arr.push(pair2(entry));
+            return index3;
+          }
+          case OBJECT: {
+            if (type) {
+              switch (type) {
+                case "BigInt":
+                  return as([type, value.toString()], value);
+                case "Boolean":
+                case "Number":
+                case "String":
+                  return as([type, value.valueOf()], value);
+              }
+            }
+            if (json && "toJSON" in value)
+              return pair2(value.toJSON());
+            const entries2 = [];
+            const index3 = as([TYPE, entries2], value);
+            for (const key of keys(value)) {
+              if (strict || !shouldSkip(typeOf(value[key])))
+                entries2.push([pair2(key), pair2(value[key])]);
+            }
+            return index3;
+          }
+          case DATE:
+            return as([TYPE, isNaN(value.getTime()) ? EMPTY : value.toISOString()], value);
+          case REGEXP: {
+            const { source, flags } = value;
+            return as([TYPE, { source, flags }], value);
+          }
+          case MAP: {
+            const entries2 = [];
+            const index3 = as([TYPE, entries2], value);
+            for (const [key, entry] of value) {
+              if (strict || !(shouldSkip(typeOf(key)) || shouldSkip(typeOf(entry))))
+                entries2.push([pair2(key), pair2(entry)]);
+            }
+            return index3;
+          }
+          case SET: {
+            const entries2 = [];
+            const index3 = as([TYPE, entries2], value);
+            for (const entry of value) {
+              if (strict || !shouldSkip(typeOf(entry)))
+                entries2.push(pair2(entry));
+            }
+            return index3;
+          }
+        }
+        const { message } = value;
+        return as([TYPE, { name: type, message }], value);
+      };
+      return pair2;
+    };
+    serialize = (value, { json, lossy } = {}) => {
+      const _ = [];
+      return serializer(!(json || lossy), !!json, /* @__PURE__ */ new Map(), _)(value), _;
+    };
+  }
+});
+
+// shell-source/node_modules/@ungap/structured-clone/esm/index.js
+var esm_default;
+var init_esm3 = __esm({
+  "shell-source/node_modules/@ungap/structured-clone/esm/index.js"() {
+    init_define_import_meta_env();
+    init_deserialize();
+    init_serialize();
+    esm_default = typeof structuredClone === "function" ? (
+      /* c8 ignore start */
+      (any, options) => options && ("json" in options || "lossy" in options) ? deserialize(serialize(any, options)) : structuredClone(any)
+    ) : (any, options) => deserialize(serialize(any, options));
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-hast/lib/footer.js
+function defaultFootnoteBackContent(_, rereferenceIndex) {
+  const result = [{ type: "text", value: "\u21A9" }];
+  if (rereferenceIndex > 1) {
+    result.push({
+      type: "element",
+      tagName: "sup",
+      properties: {},
+      children: [{ type: "text", value: String(rereferenceIndex) }]
+    });
+  }
+  return result;
+}
+function defaultFootnoteBackLabel(referenceIndex, rereferenceIndex) {
+  return "Back to reference " + (referenceIndex + 1) + (rereferenceIndex > 1 ? "-" + rereferenceIndex : "");
+}
+function footer(state2) {
+  const clobberPrefix = typeof state2.options.clobberPrefix === "string" ? state2.options.clobberPrefix : "user-content-";
+  const footnoteBackContent = state2.options.footnoteBackContent || defaultFootnoteBackContent;
+  const footnoteBackLabel = state2.options.footnoteBackLabel || defaultFootnoteBackLabel;
+  const footnoteLabel = state2.options.footnoteLabel || "Footnotes";
+  const footnoteLabelTagName = state2.options.footnoteLabelTagName || "h2";
+  const footnoteLabelProperties = state2.options.footnoteLabelProperties || {
+    className: ["sr-only"]
+  };
+  const contents = [];
+  const listItems = [];
+  let referenceIndex = -1;
+  while (++referenceIndex < state2.footnoteOrder.length) {
+    const definition3 = state2.footnoteById.get(
+      state2.footnoteOrder[referenceIndex]
+    );
+    if (definition3) {
+      contents[referenceIndex] = state2.all(definition3);
+    }
+  }
+  referenceIndex = -1;
+  while (++referenceIndex < state2.footnoteOrder.length) {
+    const definition3 = state2.footnoteById.get(
+      state2.footnoteOrder[referenceIndex]
+    );
+    if (!definition3) {
+      continue;
+    }
+    const content3 = contents[referenceIndex];
+    const id = String(definition3.identifier).toUpperCase();
+    const safeId = normalizeUri(id.toLowerCase());
+    let rereferenceIndex = 0;
+    const backReferences = [];
+    const counts = state2.footnoteCounts.get(id);
+    while (counts !== void 0 && ++rereferenceIndex <= counts) {
+      if (backReferences.length > 0) {
+        backReferences.push({ type: "text", value: " " });
+      }
+      let children = typeof footnoteBackContent === "string" ? footnoteBackContent : footnoteBackContent(referenceIndex, rereferenceIndex);
+      if (typeof children === "string") {
+        children = { type: "text", value: children };
+      }
+      backReferences.push({
+        type: "element",
+        tagName: "a",
+        properties: {
+          href: "#" + clobberPrefix + "fnref-" + safeId + (rereferenceIndex > 1 ? "-" + rereferenceIndex : ""),
+          dataFootnoteBackref: "",
+          ariaLabel: typeof footnoteBackLabel === "string" ? footnoteBackLabel : footnoteBackLabel(referenceIndex, rereferenceIndex),
+          className: ["data-footnote-backref"]
+        },
+        children: Array.isArray(children) ? children : [children]
+      });
+    }
+    const tail = content3[content3.length - 1];
+    if (tail && tail.type === "element" && tail.tagName === "p") {
+      const tailTail = tail.children[tail.children.length - 1];
+      if (tailTail && tailTail.type === "text") {
+        tailTail.value += " ";
+      } else {
+        tail.children.push({ type: "text", value: " " });
+      }
+      tail.children.push(...backReferences);
+    } else {
+      content3.push(...backReferences);
+    }
+    const listItem3 = {
+      type: "element",
+      tagName: "li",
+      properties: { id: clobberPrefix + "fn-" + safeId },
+      children: state2.wrap(content3, true)
+    };
+    state2.patch(definition3, listItem3);
+    listItems.push(listItem3);
+  }
+  if (listItems.length === 0) {
+    return;
+  }
+  return {
+    type: "element",
+    tagName: "section",
+    properties: { dataFootnotes: true, className: ["footnotes"] },
+    children: [
+      {
+        type: "element",
+        tagName: footnoteLabelTagName,
+        properties: {
+          ...esm_default(footnoteLabelProperties),
+          id: "footnote-label"
+        },
+        children: [{ type: "text", value: footnoteLabel }]
+      },
+      { type: "text", value: "\n" },
+      {
+        type: "element",
+        tagName: "ol",
+        properties: {},
+        children: state2.wrap(listItems, true)
+      },
+      { type: "text", value: "\n" }
+    ]
+  };
+}
+var init_footer = __esm({
+  "shell-source/node_modules/mdast-util-to-hast/lib/footer.js"() {
+    init_define_import_meta_env();
+    init_esm3();
+    init_micromark_util_sanitize_uri();
+  }
+});
+
+// shell-source/node_modules/unist-util-is/lib/index.js
+function anyFactory(tests) {
+  const checks2 = [];
+  let index3 = -1;
+  while (++index3 < tests.length) {
+    checks2[index3] = convert(tests[index3]);
+  }
+  return castFactory(any);
+  function any(...parameters) {
+    let index4 = -1;
+    while (++index4 < checks2.length) {
+      if (checks2[index4].apply(this, parameters)) return true;
+    }
+    return false;
+  }
+}
+function propertiesFactory(check2) {
+  const checkAsRecord = (
+    /** @type {Record<string, unknown>} */
+    check2
+  );
+  return castFactory(all2);
+  function all2(node2) {
+    const nodeAsRecord = (
+      /** @type {Record<string, unknown>} */
+      /** @type {unknown} */
+      node2
+    );
+    let key;
+    for (key in check2) {
+      if (nodeAsRecord[key] !== checkAsRecord[key]) return false;
+    }
+    return true;
+  }
+}
+function typeFactory(check2) {
+  return castFactory(type);
+  function type(node2) {
+    return node2 && node2.type === check2;
+  }
+}
+function castFactory(testFunction) {
+  return check2;
+  function check2(value, index3, parent) {
+    return Boolean(
+      looksLikeANode(value) && testFunction.call(
+        this,
+        value,
+        typeof index3 === "number" ? index3 : void 0,
+        parent || void 0
+      )
+    );
+  }
+}
+function ok2() {
+  return true;
+}
+function looksLikeANode(value) {
+  return value !== null && typeof value === "object" && "type" in value;
+}
+var convert;
+var init_lib11 = __esm({
+  "shell-source/node_modules/unist-util-is/lib/index.js"() {
+    init_define_import_meta_env();
+    convert = // Note: overloads in JSDoc can’t yet use different `@template`s.
+    /**
+     * @type {(
+     *   (<Condition extends string>(test: Condition) => (node: unknown, index?: number | null | undefined, parent?: Parent | null | undefined, context?: unknown) => node is Node & {type: Condition}) &
+     *   (<Condition extends Props>(test: Condition) => (node: unknown, index?: number | null | undefined, parent?: Parent | null | undefined, context?: unknown) => node is Node & Condition) &
+     *   (<Condition extends TestFunction>(test: Condition) => (node: unknown, index?: number | null | undefined, parent?: Parent | null | undefined, context?: unknown) => node is Node & Predicate<Condition, Node>) &
+     *   ((test?: null | undefined) => (node?: unknown, index?: number | null | undefined, parent?: Parent | null | undefined, context?: unknown) => node is Node) &
+     *   ((test?: Test) => Check)
+     * )}
+     */
+    /**
+     * @param {Test} [test]
+     * @returns {Check}
+     */
+    (function(test) {
+      if (test === null || test === void 0) {
+        return ok2;
+      }
+      if (typeof test === "function") {
+        return castFactory(test);
+      }
+      if (typeof test === "object") {
+        return Array.isArray(test) ? anyFactory(test) : (
+          // Cast because `ReadonlyArray` goes into the above but `isArray`
+          // narrows to `Array`.
+          propertiesFactory(
+            /** @type {Props} */
+            test
+          )
+        );
+      }
+      if (typeof test === "string") {
+        return typeFactory(test);
+      }
+      throw new Error("Expected function, string, or object as test");
+    });
+  }
+});
+
+// shell-source/node_modules/unist-util-is/index.js
+var init_unist_util_is = __esm({
+  "shell-source/node_modules/unist-util-is/index.js"() {
+    init_define_import_meta_env();
+    init_lib11();
+  }
+});
+
+// shell-source/node_modules/unist-util-visit-parents/lib/color.js
+function color(d) {
+  return d;
+}
+var init_color = __esm({
+  "shell-source/node_modules/unist-util-visit-parents/lib/color.js"() {
+    init_define_import_meta_env();
+  }
+});
+
+// shell-source/node_modules/unist-util-visit-parents/lib/index.js
+function visitParents(tree, testOrEnterOrVisitors, enterOrVisitorsOrReverse, reverse) {
+  if (!tree || typeof tree !== "object") {
+    throw new Error("Unexpected value `" + tree + "` for `tree`, expected node");
+  }
+  let preorder = true;
+  let check2;
+  let visitors;
+  let enter;
+  let exit3;
+  if (typeof enterOrVisitorsOrReverse === "function" || enterOrVisitorsOrReverse && typeof enterOrVisitorsOrReverse === "object") {
+    check2 = /** @type {Test} */
+    testOrEnterOrVisitors;
+    visitors = enterOrVisitorsOrReverse;
+    if (reverse) preorder = false;
+  } else {
+    visitors = /** @type {Visitors | Visitor} */
+    testOrEnterOrVisitors;
+    if (enterOrVisitorsOrReverse) preorder = false;
+  }
+  if (typeof visitors === "function") {
+    enter = visitors;
+  } else if (visitors && typeof visitors === "object") {
+    if (visitors.enter === null || visitors.enter === void 0) {
+    } else if (typeof visitors.enter === "function") {
+      enter = visitors.enter;
+    } else {
+      throw new Error(
+        "Unexpected value `" + visitors.enter + "` for `visitors.enter`, expected optional visitor"
+      );
+    }
+    if (typeof visitors.exit === "function") {
+      exit3 = visitors.exit;
+    } else {
+      throw new Error(
+        "Unexpected value `" + visitors.exit + "` for `visitors.exit`, expected visitor (pass a visitor directly if you only want an enter visitor)"
+      );
+    }
+  } else {
+    throw new Error(
+      "Unexpected value `" + visitors + "` for `enter` or `visitors`, expected visitor or object with visitors"
+    );
+  }
+  const is3 = convert(check2);
+  const step = preorder ? 1 : -1;
+  factory(tree, void 0, [])();
+  function factory(node2, index3, parents) {
+    const value = (
+      /** @type {Record<string, unknown>} */
+      node2 && typeof node2 === "object" ? node2 : {}
+    );
+    if (typeof value.type === "string") {
+      const name2 = (
+        // `hast`
+        typeof value.tagName === "string" ? value.tagName : (
+          // `xast`
+          typeof value.name === "string" ? value.name : void 0
+        )
+      );
+      Object.defineProperty(visit2, "name", {
+        value: "node (" + color(node2.type + (name2 ? "<" + name2 + ">" : "")) + ")"
+      });
+    }
+    return visit2;
+    function visit2() {
+      const matches = !check2 || is3(node2, index3, parents[parents.length - 1] || void 0);
+      let result = empty2;
+      if (enter && matches) {
+        result = toResult(enter(node2, parents, index3));
+        if (result[0] === EXIT) {
+          return result;
+        }
+      }
+      if ("children" in node2 && node2.children) {
+        const nodeAsParent = (
+          /** @type {UnistParent} */
+          node2
+        );
+        if (nodeAsParent.children && result[0] !== SKIP) {
+          let offset = (preorder ? -1 : nodeAsParent.children.length) + step;
+          const grandparents = [...parents, nodeAsParent];
+          while (offset > -1 && offset < nodeAsParent.children.length) {
+            const child = nodeAsParent.children[offset];
+            const subresult = factory(child, offset, grandparents)();
+            if (subresult[0] === EXIT) {
+              return subresult;
+            }
+            offset = typeof subresult[1] === "number" ? subresult[1] : offset + step;
+          }
+        }
+      }
+      if (exit3 && matches) {
+        const exitResult = toResult(exit3(node2, parents, index3));
+        if (exitResult[0] === SKIP) {
+          throw new Error(
+            "Unexpected value `" + exitResult[0] + "` from `exit`, expected `CONTINUE`, `EXIT`, index, or nothing"
+          );
+        }
+        if (exitResult[0] === EXIT || typeof exitResult[1] === "number") {
+          return exitResult;
+        }
+      }
+      return result;
+    }
+  }
+}
+function toResult(value) {
+  if (Array.isArray(value)) {
+    return value;
+  }
+  if (typeof value === "number") {
+    return [CONTINUE, value];
+  }
+  return value === null || value === void 0 ? empty2 : [value];
+}
+var empty2, CONTINUE, EXIT, SKIP;
+var init_lib12 = __esm({
+  "shell-source/node_modules/unist-util-visit-parents/lib/index.js"() {
+    init_define_import_meta_env();
+    init_unist_util_is();
+    init_color();
+    empty2 = [];
+    CONTINUE = true;
+    EXIT = false;
+    SKIP = "skip";
+  }
+});
+
+// shell-source/node_modules/unist-util-visit-parents/index.js
+var init_unist_util_visit_parents = __esm({
+  "shell-source/node_modules/unist-util-visit-parents/index.js"() {
+    init_define_import_meta_env();
+    init_lib12();
+  }
+});
+
+// shell-source/node_modules/unist-util-visit/lib/index.js
+function visit(tree, testOrEnterOrVisitors, enterOrVisitorsOrReverse, maybeReverse) {
+  let check2;
+  let visitors;
+  let reverse;
+  if (typeof enterOrVisitorsOrReverse === "function" || enterOrVisitorsOrReverse && typeof enterOrVisitorsOrReverse === "object") {
+    check2 = /** @type {Test} */
+    testOrEnterOrVisitors;
+    visitors = enterOrVisitorsOrReverse;
+    reverse = maybeReverse;
+  } else {
+    visitors = /** @type {Visitor | Visitors} */
+    testOrEnterOrVisitors;
+    reverse = enterOrVisitorsOrReverse;
+  }
+  if (typeof visitors === "function") {
+    visitParents(tree, check2, wrap(visitors), reverse);
+  } else {
+    visitParents(tree, check2, wrapVisitors(visitors), reverse);
+  }
+}
+function wrapVisitors(visitors) {
+  if (!visitors || typeof visitors !== "object") return visitors;
+  return {
+    enter: typeof visitors.enter === "function" ? wrap(visitors.enter) : visitors.enter,
+    exit: typeof visitors.exit === "function" ? wrap(visitors.exit) : visitors.exit
+  };
+}
+function wrap(visitor) {
+  return overload;
+  function overload(node2, parents, index3) {
+    return visitor(node2, index3, parents[parents.length - 1]);
+  }
+}
+var init_lib13 = __esm({
+  "shell-source/node_modules/unist-util-visit/lib/index.js"() {
+    init_define_import_meta_env();
+    init_unist_util_visit_parents();
+    init_unist_util_visit_parents();
+  }
+});
+
+// shell-source/node_modules/unist-util-visit/index.js
+var init_unist_util_visit = __esm({
+  "shell-source/node_modules/unist-util-visit/index.js"() {
+    init_define_import_meta_env();
+    init_lib13();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-hast/lib/state.js
+function createState(tree, options) {
+  const settings = options || emptyOptions3;
+  const definitionById = /* @__PURE__ */ new Map();
+  const footnoteById = /* @__PURE__ */ new Map();
+  const footnoteCounts = /* @__PURE__ */ new Map();
+  const handlers2 = { ...handlers, ...settings.handlers };
+  const state2 = {
+    all: all2,
+    applyData,
+    definitionById,
+    footnoteById,
+    footnoteCounts,
+    footnoteOrder: [],
+    handlers: handlers2,
+    one: one3,
+    options: settings,
+    patch,
+    wrap: wrap2
+  };
+  visit(tree, function(node2) {
+    if (node2.type === "definition" || node2.type === "footnoteDefinition") {
+      const id = String(node2.identifier).toUpperCase();
+      if (node2.type === "definition") {
+        if (!definitionById.has(id)) {
+          definitionById.set(id, node2);
+        }
+      } else if (!footnoteById.has(id)) {
+        footnoteById.set(id, node2);
+      }
+    }
+  });
+  return state2;
+  function one3(node2, parent) {
+    const { type } = node2;
+    const handle2 = state2.handlers[type];
+    if (own3.call(state2.handlers, type) && handle2) {
+      return handle2(state2, node2, parent);
+    }
+    if (state2.options.passThrough && state2.options.passThrough.includes(type)) {
+      if ("children" in node2) {
+        const { children, ...shallow } = node2;
+        return { ...esm_default(shallow), children: state2.all(node2) };
+      }
+      return esm_default(node2);
+    }
+    const unknown = state2.options.unknownHandler || defaultUnknownHandler;
+    return unknown(state2, node2, parent);
+  }
+  function all2(parent) {
+    const values = [];
+    if ("children" in parent) {
+      const nodes = parent.children;
+      let index3 = -1;
+      while (++index3 < nodes.length) {
+        const result = state2.one(nodes[index3], parent);
+        if (result) {
+          if (index3 && nodes[index3 - 1].type === "break") {
+            if (!Array.isArray(result) && result.type === "text") {
+              result.value = trimMarkdownSpaceStart(result.value);
+            }
+            if (!Array.isArray(result) && result.type === "element") {
+              const head = result.children[0];
+              if (head && head.type === "text") {
+                head.value = trimMarkdownSpaceStart(head.value);
+              }
+            }
+          }
+          if (Array.isArray(result)) {
+            values.push(...result);
+          } else {
+            values.push(result);
+          }
+        }
+      }
+    }
+    return values;
+  }
+}
+function patch(from, to) {
+  if (from.position) to.position = position(from);
+}
+function applyData(from, to) {
+  let result = to;
+  if (from && from.data) {
+    const { hChildren, hName, hProperties } = from.data;
+    if (typeof hName === "string") {
+      if (result.type === "element") {
+        result.tagName = hName;
+      } else {
+        const children = "children" in result ? result.children : [result];
+        result = { type: "element", tagName: hName, properties: {}, children };
+      }
+    }
+    if (result.type === "element" && hProperties) {
+      Object.assign(result.properties, esm_default(hProperties));
+    }
+    if ("children" in result && result.children && hChildren !== null && hChildren !== void 0) {
+      result.children = hChildren;
+    }
+  }
+  return result;
+}
+function defaultUnknownHandler(state2, node2) {
+  const data = node2.data || {};
+  const result = "value" in node2 && !(own3.call(data, "hProperties") || own3.call(data, "hChildren")) ? { type: "text", value: node2.value } : {
+    type: "element",
+    tagName: "div",
+    properties: {},
+    children: state2.all(node2)
+  };
+  state2.patch(node2, result);
+  return state2.applyData(node2, result);
+}
+function wrap2(nodes, loose) {
+  const result = [];
+  let index3 = -1;
+  if (loose) {
+    result.push({ type: "text", value: "\n" });
+  }
+  while (++index3 < nodes.length) {
+    if (index3) result.push({ type: "text", value: "\n" });
+    result.push(nodes[index3]);
+  }
+  if (loose && nodes.length > 0) {
+    result.push({ type: "text", value: "\n" });
+  }
+  return result;
+}
+function trimMarkdownSpaceStart(value) {
+  let index3 = 0;
+  let code4 = value.charCodeAt(index3);
+  while (code4 === 9 || code4 === 32) {
+    index3++;
+    code4 = value.charCodeAt(index3);
+  }
+  return value.slice(index3);
+}
+var own3, emptyOptions3;
+var init_state = __esm({
+  "shell-source/node_modules/mdast-util-to-hast/lib/state.js"() {
+    init_define_import_meta_env();
+    init_esm3();
+    init_unist_util_visit();
+    init_unist_util_position();
+    init_handlers();
+    own3 = {}.hasOwnProperty;
+    emptyOptions3 = {};
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-hast/lib/index.js
+function toHast(tree, options) {
+  const state2 = createState(tree, options);
+  const node2 = state2.one(tree, void 0);
+  const foot = footer(state2);
+  const result = Array.isArray(node2) ? { type: "root", children: node2 } : node2 || { type: "root", children: [] };
+  if (foot) {
+    ok("children" in result);
+    result.children.push({ type: "text", value: "\n" }, foot);
+  }
+  return result;
+}
+var init_lib14 = __esm({
+  "shell-source/node_modules/mdast-util-to-hast/lib/index.js"() {
+    init_define_import_meta_env();
+    init_default();
+    init_footer();
+    init_state();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-hast/index.js
+var init_mdast_util_to_hast = __esm({
+  "shell-source/node_modules/mdast-util-to-hast/index.js"() {
+    init_define_import_meta_env();
+    init_lib14();
+  }
+});
+
+// shell-source/node_modules/remark-rehype/lib/index.js
+function remarkRehype(destination, options) {
+  if (destination && "run" in destination) {
+    return async function(tree, file) {
+      const hastTree = (
+        /** @type {HastRoot} */
+        toHast(tree, { file, ...options })
+      );
+      await destination.run(hastTree, file);
+    };
+  }
+  return function(tree, file) {
+    return (
+      /** @type {HastRoot} */
+      toHast(tree, { file, ...destination || options })
+    );
+  };
+}
+var init_lib15 = __esm({
+  "shell-source/node_modules/remark-rehype/lib/index.js"() {
+    init_define_import_meta_env();
+    init_mdast_util_to_hast();
+  }
+});
+
+// shell-source/node_modules/remark-rehype/index.js
+var init_remark_rehype = __esm({
+  "shell-source/node_modules/remark-rehype/index.js"() {
+    init_define_import_meta_env();
+    init_lib15();
+  }
+});
+
+// shell-source/node_modules/bail/index.js
+function bail(error) {
+  if (error) {
+    throw error;
+  }
+}
+var init_bail = __esm({
+  "shell-source/node_modules/bail/index.js"() {
+    init_define_import_meta_env();
+  }
+});
+
+// shell-source/node_modules/extend/index.js
+var require_extend = __commonJS({
+  "shell-source/node_modules/extend/index.js"(exports, module2) {
+    "use strict";
+    init_define_import_meta_env();
+    var hasOwn = Object.prototype.hasOwnProperty;
+    var toStr = Object.prototype.toString;
+    var defineProperty2 = Object.defineProperty;
+    var gOPD = Object.getOwnPropertyDescriptor;
+    var isArray = function isArray2(arr) {
+      if (typeof Array.isArray === "function") {
+        return Array.isArray(arr);
+      }
+      return toStr.call(arr) === "[object Array]";
+    };
+    var isPlainObject2 = function isPlainObject3(obj) {
+      if (!obj || toStr.call(obj) !== "[object Object]") {
+        return false;
+      }
+      var hasOwnConstructor = hasOwn.call(obj, "constructor");
+      var hasIsPrototypeOf = obj.constructor && obj.constructor.prototype && hasOwn.call(obj.constructor.prototype, "isPrototypeOf");
+      if (obj.constructor && !hasOwnConstructor && !hasIsPrototypeOf) {
+        return false;
+      }
+      var key;
+      for (key in obj) {
+      }
+      return typeof key === "undefined" || hasOwn.call(obj, key);
+    };
+    var setProperty = function setProperty2(target, options) {
+      if (defineProperty2 && options.name === "__proto__") {
+        defineProperty2(target, options.name, {
+          enumerable: true,
+          configurable: true,
+          value: options.newValue,
+          writable: true
+        });
+      } else {
+        target[options.name] = options.newValue;
+      }
+    };
+    var getProperty = function getProperty2(obj, name2) {
+      if (name2 === "__proto__") {
+        if (!hasOwn.call(obj, name2)) {
+          return void 0;
+        } else if (gOPD) {
+          return gOPD(obj, name2).value;
+        }
+      }
+      return obj[name2];
+    };
+    module2.exports = function extend2() {
+      var options, name2, src, copy, copyIsArray, clone2;
+      var target = arguments[0];
+      var i = 1;
+      var length = arguments.length;
+      var deep = false;
+      if (typeof target === "boolean") {
+        deep = target;
+        target = arguments[1] || {};
+        i = 2;
+      }
+      if (target == null || typeof target !== "object" && typeof target !== "function") {
+        target = {};
+      }
+      for (; i < length; ++i) {
+        options = arguments[i];
+        if (options != null) {
+          for (name2 in options) {
+            src = getProperty(target, name2);
+            copy = getProperty(options, name2);
+            if (target !== copy) {
+              if (deep && copy && (isPlainObject2(copy) || (copyIsArray = isArray(copy)))) {
+                if (copyIsArray) {
+                  copyIsArray = false;
+                  clone2 = src && isArray(src) ? src : [];
+                } else {
+                  clone2 = src && isPlainObject2(src) ? src : {};
+                }
+                setProperty(target, { name: name2, newValue: extend2(deep, clone2, copy) });
+              } else if (typeof copy !== "undefined") {
+                setProperty(target, { name: name2, newValue: copy });
+              }
+            }
+          }
+        }
+      }
+      return target;
+    };
+  }
+});
+
+// shell-source/node_modules/is-plain-obj/index.js
+function isPlainObject(value) {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  const prototype = Object.getPrototypeOf(value);
+  return (prototype === null || prototype === Object.prototype || Object.getPrototypeOf(prototype) === null) && !(Symbol.toStringTag in value) && !(Symbol.iterator in value);
+}
+var init_is_plain_obj = __esm({
+  "shell-source/node_modules/is-plain-obj/index.js"() {
+    init_define_import_meta_env();
+  }
+});
+
+// shell-source/node_modules/trough/lib/index.js
+function trough() {
+  const fns = [];
+  const pipeline = { run, use };
+  return pipeline;
+  function run(...values) {
+    let middlewareIndex = -1;
+    const callback = values.pop();
+    if (typeof callback !== "function") {
+      throw new TypeError("Expected function as last argument, not " + callback);
+    }
+    next(null, ...values);
+    function next(error, ...output) {
+      const fn = fns[++middlewareIndex];
+      let index3 = -1;
+      if (error) {
+        callback(error);
+        return;
+      }
+      while (++index3 < values.length) {
+        if (output[index3] === null || output[index3] === void 0) {
+          output[index3] = values[index3];
+        }
+      }
+      values = output;
+      if (fn) {
+        wrap3(fn, next)(...output);
+      } else {
+        callback(null, ...output);
+      }
+    }
+  }
+  function use(middelware) {
+    if (typeof middelware !== "function") {
+      throw new TypeError(
+        "Expected `middelware` to be a function, not " + middelware
+      );
+    }
+    fns.push(middelware);
+    return pipeline;
+  }
+}
+function wrap3(middleware, callback) {
+  let called;
+  return wrapped;
+  function wrapped(...parameters) {
+    const fnExpectsCallback = middleware.length > parameters.length;
+    let result;
+    if (fnExpectsCallback) {
+      parameters.push(done);
+    }
+    try {
+      result = middleware.apply(this, parameters);
+    } catch (error) {
+      const exception = (
+        /** @type {Error} */
+        error
+      );
+      if (fnExpectsCallback && called) {
+        throw exception;
+      }
+      return done(exception);
+    }
+    if (!fnExpectsCallback) {
+      if (result && result.then && typeof result.then === "function") {
+        result.then(then, done);
+      } else if (result instanceof Error) {
+        done(result);
+      } else {
+        then(result);
+      }
+    }
+  }
+  function done(error, ...output) {
+    if (!called) {
+      called = true;
+      callback(error, ...output);
+    }
+  }
+  function then(value) {
+    done(null, value);
+  }
+}
+var init_lib16 = __esm({
+  "shell-source/node_modules/trough/lib/index.js"() {
+    init_define_import_meta_env();
+  }
+});
+
+// shell-source/node_modules/trough/index.js
+var init_trough = __esm({
+  "shell-source/node_modules/trough/index.js"() {
+    init_define_import_meta_env();
+    init_lib16();
+  }
+});
+
+// shell-source/node_modules/vfile/lib/minpath.browser.js
+function basename(path2, extname2) {
+  if (extname2 !== void 0 && typeof extname2 !== "string") {
+    throw new TypeError('"ext" argument must be a string');
+  }
+  assertPath(path2);
+  let start2 = 0;
+  let end = -1;
+  let index3 = path2.length;
+  let seenNonSlash;
+  if (extname2 === void 0 || extname2.length === 0 || extname2.length > path2.length) {
+    while (index3--) {
+      if (path2.codePointAt(index3) === 47) {
+        if (seenNonSlash) {
+          start2 = index3 + 1;
+          break;
+        }
+      } else if (end < 0) {
+        seenNonSlash = true;
+        end = index3 + 1;
+      }
+    }
+    return end < 0 ? "" : path2.slice(start2, end);
+  }
+  if (extname2 === path2) {
+    return "";
+  }
+  let firstNonSlashEnd = -1;
+  let extnameIndex = extname2.length - 1;
+  while (index3--) {
+    if (path2.codePointAt(index3) === 47) {
+      if (seenNonSlash) {
+        start2 = index3 + 1;
+        break;
+      }
+    } else {
+      if (firstNonSlashEnd < 0) {
+        seenNonSlash = true;
+        firstNonSlashEnd = index3 + 1;
+      }
+      if (extnameIndex > -1) {
+        if (path2.codePointAt(index3) === extname2.codePointAt(extnameIndex--)) {
+          if (extnameIndex < 0) {
+            end = index3;
+          }
+        } else {
+          extnameIndex = -1;
+          end = firstNonSlashEnd;
+        }
+      }
+    }
+  }
+  if (start2 === end) {
+    end = firstNonSlashEnd;
+  } else if (end < 0) {
+    end = path2.length;
+  }
+  return path2.slice(start2, end);
+}
+function dirname(path2) {
+  assertPath(path2);
+  if (path2.length === 0) {
+    return ".";
+  }
+  let end = -1;
+  let index3 = path2.length;
+  let unmatchedSlash;
+  while (--index3) {
+    if (path2.codePointAt(index3) === 47) {
+      if (unmatchedSlash) {
+        end = index3;
+        break;
+      }
+    } else if (!unmatchedSlash) {
+      unmatchedSlash = true;
+    }
+  }
+  return end < 0 ? path2.codePointAt(0) === 47 ? "/" : "." : end === 1 && path2.codePointAt(0) === 47 ? "//" : path2.slice(0, end);
+}
+function extname(path2) {
+  assertPath(path2);
+  let index3 = path2.length;
+  let end = -1;
+  let startPart = 0;
+  let startDot = -1;
+  let preDotState = 0;
+  let unmatchedSlash;
+  while (index3--) {
+    const code4 = path2.codePointAt(index3);
+    if (code4 === 47) {
+      if (unmatchedSlash) {
+        startPart = index3 + 1;
+        break;
+      }
+      continue;
+    }
+    if (end < 0) {
+      unmatchedSlash = true;
+      end = index3 + 1;
+    }
+    if (code4 === 46) {
+      if (startDot < 0) {
+        startDot = index3;
+      } else if (preDotState !== 1) {
+        preDotState = 1;
+      }
+    } else if (startDot > -1) {
+      preDotState = -1;
+    }
+  }
+  if (startDot < 0 || end < 0 || // We saw a non-dot character immediately before the dot.
+  preDotState === 0 || // The (right-most) trimmed path component is exactly `..`.
+  preDotState === 1 && startDot === end - 1 && startDot === startPart + 1) {
+    return "";
+  }
+  return path2.slice(startDot, end);
+}
+function join(...segments) {
+  let index3 = -1;
+  let joined;
+  while (++index3 < segments.length) {
+    assertPath(segments[index3]);
+    if (segments[index3]) {
+      joined = joined === void 0 ? segments[index3] : joined + "/" + segments[index3];
+    }
+  }
+  return joined === void 0 ? "." : normalize2(joined);
+}
+function normalize2(path2) {
+  assertPath(path2);
+  const absolute = path2.codePointAt(0) === 47;
+  let value = normalizeString(path2, !absolute);
+  if (value.length === 0 && !absolute) {
+    value = ".";
+  }
+  if (value.length > 0 && path2.codePointAt(path2.length - 1) === 47) {
+    value += "/";
+  }
+  return absolute ? "/" + value : value;
+}
+function normalizeString(path2, allowAboveRoot) {
+  let result = "";
+  let lastSegmentLength = 0;
+  let lastSlash = -1;
+  let dots = 0;
+  let index3 = -1;
+  let code4;
+  let lastSlashIndex;
+  while (++index3 <= path2.length) {
+    if (index3 < path2.length) {
+      code4 = path2.codePointAt(index3);
+    } else if (code4 === 47) {
+      break;
+    } else {
+      code4 = 47;
+    }
+    if (code4 === 47) {
+      if (lastSlash === index3 - 1 || dots === 1) {
+      } else if (lastSlash !== index3 - 1 && dots === 2) {
+        if (result.length < 2 || lastSegmentLength !== 2 || result.codePointAt(result.length - 1) !== 46 || result.codePointAt(result.length - 2) !== 46) {
+          if (result.length > 2) {
+            lastSlashIndex = result.lastIndexOf("/");
+            if (lastSlashIndex !== result.length - 1) {
+              if (lastSlashIndex < 0) {
+                result = "";
+                lastSegmentLength = 0;
+              } else {
+                result = result.slice(0, lastSlashIndex);
+                lastSegmentLength = result.length - 1 - result.lastIndexOf("/");
+              }
+              lastSlash = index3;
+              dots = 0;
+              continue;
+            }
+          } else if (result.length > 0) {
+            result = "";
+            lastSegmentLength = 0;
+            lastSlash = index3;
+            dots = 0;
+            continue;
+          }
+        }
+        if (allowAboveRoot) {
+          result = result.length > 0 ? result + "/.." : "..";
+          lastSegmentLength = 2;
+        }
+      } else {
+        if (result.length > 0) {
+          result += "/" + path2.slice(lastSlash + 1, index3);
+        } else {
+          result = path2.slice(lastSlash + 1, index3);
+        }
+        lastSegmentLength = index3 - lastSlash - 1;
+      }
+      lastSlash = index3;
+      dots = 0;
+    } else if (code4 === 46 && dots > -1) {
+      dots++;
+    } else {
+      dots = -1;
+    }
+  }
+  return result;
+}
+function assertPath(path2) {
+  if (typeof path2 !== "string") {
+    throw new TypeError(
+      "Path must be a string. Received " + JSON.stringify(path2)
+    );
+  }
+}
+var minpath;
+var init_minpath_browser = __esm({
+  "shell-source/node_modules/vfile/lib/minpath.browser.js"() {
+    init_define_import_meta_env();
+    minpath = { basename, dirname, extname, join, sep: "/" };
+  }
+});
+
+// shell-source/node_modules/vfile/lib/minproc.browser.js
+function cwd() {
+  return "/";
+}
+var minproc;
+var init_minproc_browser = __esm({
+  "shell-source/node_modules/vfile/lib/minproc.browser.js"() {
+    init_define_import_meta_env();
+    minproc = { cwd };
+  }
+});
+
+// shell-source/node_modules/vfile/lib/minurl.shared.js
+function isUrl(fileUrlOrPath) {
+  return Boolean(
+    fileUrlOrPath !== null && typeof fileUrlOrPath === "object" && "href" in fileUrlOrPath && fileUrlOrPath.href && "protocol" in fileUrlOrPath && fileUrlOrPath.protocol && // @ts-expect-error: indexing is fine.
+    fileUrlOrPath.auth === void 0
+  );
+}
+var init_minurl_shared = __esm({
+  "shell-source/node_modules/vfile/lib/minurl.shared.js"() {
+    init_define_import_meta_env();
+  }
+});
+
+// shell-source/node_modules/vfile/lib/minurl.browser.js
+function urlToPath(path2) {
+  if (typeof path2 === "string") {
+    path2 = new URL(path2);
+  } else if (!isUrl(path2)) {
+    const error = new TypeError(
+      'The "path" argument must be of type string or an instance of URL. Received `' + path2 + "`"
+    );
+    error.code = "ERR_INVALID_ARG_TYPE";
+    throw error;
+  }
+  if (path2.protocol !== "file:") {
+    const error = new TypeError("The URL must be of scheme file");
+    error.code = "ERR_INVALID_URL_SCHEME";
+    throw error;
+  }
+  return getPathFromURLPosix(path2);
+}
+function getPathFromURLPosix(url) {
+  if (url.hostname !== "") {
+    const error = new TypeError(
+      'File URL host must be "localhost" or empty on darwin'
+    );
+    error.code = "ERR_INVALID_FILE_URL_HOST";
+    throw error;
+  }
+  const pathname = url.pathname;
+  let index3 = -1;
+  while (++index3 < pathname.length) {
+    if (pathname.codePointAt(index3) === 37 && pathname.codePointAt(index3 + 1) === 50) {
+      const third = pathname.codePointAt(index3 + 2);
+      if (third === 70 || third === 102) {
+        const error = new TypeError(
+          "File URL path must not include encoded / characters"
+        );
+        error.code = "ERR_INVALID_FILE_URL_PATH";
+        throw error;
+      }
+    }
+  }
+  return decodeURIComponent(pathname);
+}
+var init_minurl_browser = __esm({
+  "shell-source/node_modules/vfile/lib/minurl.browser.js"() {
+    init_define_import_meta_env();
+    init_minurl_shared();
+    init_minurl_shared();
+  }
+});
+
+// shell-source/node_modules/vfile/lib/index.js
+function assertPart(part, name2) {
+  if (part && part.includes(minpath.sep)) {
+    throw new Error(
+      "`" + name2 + "` cannot be a path: did not expect `" + minpath.sep + "`"
+    );
+  }
+}
+function assertNonEmpty(part, name2) {
+  if (!part) {
+    throw new Error("`" + name2 + "` cannot be empty");
+  }
+}
+function assertPath2(path2, name2) {
+  if (!path2) {
+    throw new Error("Setting `" + name2 + "` requires `path` to be set too");
+  }
+}
+function isUint8Array(value) {
+  return Boolean(
+    value && typeof value === "object" && "byteLength" in value && "byteOffset" in value
+  );
+}
+var order, VFile;
+var init_lib17 = __esm({
+  "shell-source/node_modules/vfile/lib/index.js"() {
+    init_define_import_meta_env();
+    init_vfile_message();
+    init_minpath_browser();
+    init_minproc_browser();
+    init_minurl_browser();
+    order = /** @type {const} */
+    [
+      "history",
+      "path",
+      "basename",
+      "stem",
+      "extname",
+      "dirname"
+    ];
+    VFile = class {
+      /**
+       * Create a new virtual file.
+       *
+       * `options` is treated as:
+       *
+       * *   `string` or `Uint8Array` — `{value: options}`
+       * *   `URL` — `{path: options}`
+       * *   `VFile` — shallow copies its data over to the new file
+       * *   `object` — all fields are shallow copied over to the new file
+       *
+       * Path related fields are set in the following order (least specific to
+       * most specific): `history`, `path`, `basename`, `stem`, `extname`,
+       * `dirname`.
+       *
+       * You cannot set `dirname` or `extname` without setting either `history`,
+       * `path`, `basename`, or `stem` too.
+       *
+       * @param {Compatible | null | undefined} [value]
+       *   File value.
+       * @returns
+       *   New instance.
+       */
+      constructor(value) {
+        let options;
+        if (!value) {
+          options = {};
+        } else if (isUrl(value)) {
+          options = { path: value };
+        } else if (typeof value === "string" || isUint8Array(value)) {
+          options = { value };
+        } else {
+          options = value;
+        }
+        this.cwd = "cwd" in options ? "" : minproc.cwd();
+        this.data = {};
+        this.history = [];
+        this.messages = [];
+        this.value;
+        this.map;
+        this.result;
+        this.stored;
+        let index3 = -1;
+        while (++index3 < order.length) {
+          const field4 = order[index3];
+          if (field4 in options && options[field4] !== void 0 && options[field4] !== null) {
+            this[field4] = field4 === "history" ? [...options[field4]] : options[field4];
+          }
+        }
+        let field3;
+        for (field3 in options) {
+          if (!order.includes(field3)) {
+            this[field3] = options[field3];
+          }
+        }
+      }
+      /**
+       * Get the basename (including extname) (example: `'index.min.js'`).
+       *
+       * @returns {string | undefined}
+       *   Basename.
+       */
+      get basename() {
+        return typeof this.path === "string" ? minpath.basename(this.path) : void 0;
+      }
+      /**
+       * Set basename (including extname) (`'index.min.js'`).
+       *
+       * Cannot contain path separators (`'/'` on unix, macOS, and browsers, `'\'`
+       * on windows).
+       * Cannot be nullified (use `file.path = file.dirname` instead).
+       *
+       * @param {string} basename
+       *   Basename.
+       * @returns {undefined}
+       *   Nothing.
+       */
+      set basename(basename2) {
+        assertNonEmpty(basename2, "basename");
+        assertPart(basename2, "basename");
+        this.path = minpath.join(this.dirname || "", basename2);
+      }
+      /**
+       * Get the parent path (example: `'~'`).
+       *
+       * @returns {string | undefined}
+       *   Dirname.
+       */
+      get dirname() {
+        return typeof this.path === "string" ? minpath.dirname(this.path) : void 0;
+      }
+      /**
+       * Set the parent path (example: `'~'`).
+       *
+       * Cannot be set if there’s no `path` yet.
+       *
+       * @param {string | undefined} dirname
+       *   Dirname.
+       * @returns {undefined}
+       *   Nothing.
+       */
+      set dirname(dirname2) {
+        assertPath2(this.basename, "dirname");
+        this.path = minpath.join(dirname2 || "", this.basename);
+      }
+      /**
+       * Get the extname (including dot) (example: `'.js'`).
+       *
+       * @returns {string | undefined}
+       *   Extname.
+       */
+      get extname() {
+        return typeof this.path === "string" ? minpath.extname(this.path) : void 0;
+      }
+      /**
+       * Set the extname (including dot) (example: `'.js'`).
+       *
+       * Cannot contain path separators (`'/'` on unix, macOS, and browsers, `'\'`
+       * on windows).
+       * Cannot be set if there’s no `path` yet.
+       *
+       * @param {string | undefined} extname
+       *   Extname.
+       * @returns {undefined}
+       *   Nothing.
+       */
+      set extname(extname2) {
+        assertPart(extname2, "extname");
+        assertPath2(this.dirname, "extname");
+        if (extname2) {
+          if (extname2.codePointAt(0) !== 46) {
+            throw new Error("`extname` must start with `.`");
+          }
+          if (extname2.includes(".", 1)) {
+            throw new Error("`extname` cannot contain multiple dots");
+          }
+        }
+        this.path = minpath.join(this.dirname, this.stem + (extname2 || ""));
+      }
+      /**
+       * Get the full path (example: `'~/index.min.js'`).
+       *
+       * @returns {string}
+       *   Path.
+       */
+      get path() {
+        return this.history[this.history.length - 1];
+      }
+      /**
+       * Set the full path (example: `'~/index.min.js'`).
+       *
+       * Cannot be nullified.
+       * You can set a file URL (a `URL` object with a `file:` protocol) which will
+       * be turned into a path with `url.fileURLToPath`.
+       *
+       * @param {URL | string} path
+       *   Path.
+       * @returns {undefined}
+       *   Nothing.
+       */
+      set path(path2) {
+        if (isUrl(path2)) {
+          path2 = urlToPath(path2);
+        }
+        assertNonEmpty(path2, "path");
+        if (this.path !== path2) {
+          this.history.push(path2);
+        }
+      }
+      /**
+       * Get the stem (basename w/o extname) (example: `'index.min'`).
+       *
+       * @returns {string | undefined}
+       *   Stem.
+       */
+      get stem() {
+        return typeof this.path === "string" ? minpath.basename(this.path, this.extname) : void 0;
+      }
+      /**
+       * Set the stem (basename w/o extname) (example: `'index.min'`).
+       *
+       * Cannot contain path separators (`'/'` on unix, macOS, and browsers, `'\'`
+       * on windows).
+       * Cannot be nullified (use `file.path = file.dirname` instead).
+       *
+       * @param {string} stem
+       *   Stem.
+       * @returns {undefined}
+       *   Nothing.
+       */
+      set stem(stem) {
+        assertNonEmpty(stem, "stem");
+        assertPart(stem, "stem");
+        this.path = minpath.join(this.dirname || "", stem + (this.extname || ""));
+      }
+      // Normal prototypal methods.
+      /**
+       * Create a fatal message for `reason` associated with the file.
+       *
+       * The `fatal` field of the message is set to `true` (error; file not usable)
+       * and the `file` field is set to the current file path.
+       * The message is added to the `messages` field on `file`.
+       *
+       * > 🪦 **Note**: also has obsolete signatures.
+       *
+       * @overload
+       * @param {string} reason
+       * @param {MessageOptions | null | undefined} [options]
+       * @returns {never}
+       *
+       * @overload
+       * @param {string} reason
+       * @param {Node | NodeLike | null | undefined} parent
+       * @param {string | null | undefined} [origin]
+       * @returns {never}
+       *
+       * @overload
+       * @param {string} reason
+       * @param {Point | Position | null | undefined} place
+       * @param {string | null | undefined} [origin]
+       * @returns {never}
+       *
+       * @overload
+       * @param {string} reason
+       * @param {string | null | undefined} [origin]
+       * @returns {never}
+       *
+       * @overload
+       * @param {Error | VFileMessage} cause
+       * @param {Node | NodeLike | null | undefined} parent
+       * @param {string | null | undefined} [origin]
+       * @returns {never}
+       *
+       * @overload
+       * @param {Error | VFileMessage} cause
+       * @param {Point | Position | null | undefined} place
+       * @param {string | null | undefined} [origin]
+       * @returns {never}
+       *
+       * @overload
+       * @param {Error | VFileMessage} cause
+       * @param {string | null | undefined} [origin]
+       * @returns {never}
+       *
+       * @param {Error | VFileMessage | string} causeOrReason
+       *   Reason for message, should use markdown.
+       * @param {Node | NodeLike | MessageOptions | Point | Position | string | null | undefined} [optionsOrParentOrPlace]
+       *   Configuration (optional).
+       * @param {string | null | undefined} [origin]
+       *   Place in code where the message originates (example:
+       *   `'my-package:my-rule'` or `'my-rule'`).
+       * @returns {never}
+       *   Never.
+       * @throws {VFileMessage}
+       *   Message.
+       */
+      fail(causeOrReason, optionsOrParentOrPlace, origin) {
+        const message = this.message(causeOrReason, optionsOrParentOrPlace, origin);
+        message.fatal = true;
+        throw message;
+      }
+      /**
+       * Create an info message for `reason` associated with the file.
+       *
+       * The `fatal` field of the message is set to `undefined` (info; change
+       * likely not needed) and the `file` field is set to the current file path.
+       * The message is added to the `messages` field on `file`.
+       *
+       * > 🪦 **Note**: also has obsolete signatures.
+       *
+       * @overload
+       * @param {string} reason
+       * @param {MessageOptions | null | undefined} [options]
+       * @returns {VFileMessage}
+       *
+       * @overload
+       * @param {string} reason
+       * @param {Node | NodeLike | null | undefined} parent
+       * @param {string | null | undefined} [origin]
+       * @returns {VFileMessage}
+       *
+       * @overload
+       * @param {string} reason
+       * @param {Point | Position | null | undefined} place
+       * @param {string | null | undefined} [origin]
+       * @returns {VFileMessage}
+       *
+       * @overload
+       * @param {string} reason
+       * @param {string | null | undefined} [origin]
+       * @returns {VFileMessage}
+       *
+       * @overload
+       * @param {Error | VFileMessage} cause
+       * @param {Node | NodeLike | null | undefined} parent
+       * @param {string | null | undefined} [origin]
+       * @returns {VFileMessage}
+       *
+       * @overload
+       * @param {Error | VFileMessage} cause
+       * @param {Point | Position | null | undefined} place
+       * @param {string | null | undefined} [origin]
+       * @returns {VFileMessage}
+       *
+       * @overload
+       * @param {Error | VFileMessage} cause
+       * @param {string | null | undefined} [origin]
+       * @returns {VFileMessage}
+       *
+       * @param {Error | VFileMessage | string} causeOrReason
+       *   Reason for message, should use markdown.
+       * @param {Node | NodeLike | MessageOptions | Point | Position | string | null | undefined} [optionsOrParentOrPlace]
+       *   Configuration (optional).
+       * @param {string | null | undefined} [origin]
+       *   Place in code where the message originates (example:
+       *   `'my-package:my-rule'` or `'my-rule'`).
+       * @returns {VFileMessage}
+       *   Message.
+       */
+      info(causeOrReason, optionsOrParentOrPlace, origin) {
+        const message = this.message(causeOrReason, optionsOrParentOrPlace, origin);
+        message.fatal = void 0;
+        return message;
+      }
+      /**
+       * Create a message for `reason` associated with the file.
+       *
+       * The `fatal` field of the message is set to `false` (warning; change may be
+       * needed) and the `file` field is set to the current file path.
+       * The message is added to the `messages` field on `file`.
+       *
+       * > 🪦 **Note**: also has obsolete signatures.
+       *
+       * @overload
+       * @param {string} reason
+       * @param {MessageOptions | null | undefined} [options]
+       * @returns {VFileMessage}
+       *
+       * @overload
+       * @param {string} reason
+       * @param {Node | NodeLike | null | undefined} parent
+       * @param {string | null | undefined} [origin]
+       * @returns {VFileMessage}
+       *
+       * @overload
+       * @param {string} reason
+       * @param {Point | Position | null | undefined} place
+       * @param {string | null | undefined} [origin]
+       * @returns {VFileMessage}
+       *
+       * @overload
+       * @param {string} reason
+       * @param {string | null | undefined} [origin]
+       * @returns {VFileMessage}
+       *
+       * @overload
+       * @param {Error | VFileMessage} cause
+       * @param {Node | NodeLike | null | undefined} parent
+       * @param {string | null | undefined} [origin]
+       * @returns {VFileMessage}
+       *
+       * @overload
+       * @param {Error | VFileMessage} cause
+       * @param {Point | Position | null | undefined} place
+       * @param {string | null | undefined} [origin]
+       * @returns {VFileMessage}
+       *
+       * @overload
+       * @param {Error | VFileMessage} cause
+       * @param {string | null | undefined} [origin]
+       * @returns {VFileMessage}
+       *
+       * @param {Error | VFileMessage | string} causeOrReason
+       *   Reason for message, should use markdown.
+       * @param {Node | NodeLike | MessageOptions | Point | Position | string | null | undefined} [optionsOrParentOrPlace]
+       *   Configuration (optional).
+       * @param {string | null | undefined} [origin]
+       *   Place in code where the message originates (example:
+       *   `'my-package:my-rule'` or `'my-rule'`).
+       * @returns {VFileMessage}
+       *   Message.
+       */
+      message(causeOrReason, optionsOrParentOrPlace, origin) {
+        const message = new VFileMessage(
+          // @ts-expect-error: the overloads are fine.
+          causeOrReason,
+          optionsOrParentOrPlace,
+          origin
+        );
+        if (this.path) {
+          message.name = this.path + ":" + message.name;
+          message.file = this.path;
+        }
+        message.fatal = false;
+        this.messages.push(message);
+        return message;
+      }
+      /**
+       * Serialize the file.
+       *
+       * > **Note**: which encodings are supported depends on the engine.
+       * > For info on Node.js, see:
+       * > <https://nodejs.org/api/util.html#whatwg-supported-encodings>.
+       *
+       * @param {string | null | undefined} [encoding='utf8']
+       *   Character encoding to understand `value` as when it’s a `Uint8Array`
+       *   (default: `'utf-8'`).
+       * @returns {string}
+       *   Serialized file.
+       */
+      toString(encoding) {
+        if (this.value === void 0) {
+          return "";
+        }
+        if (typeof this.value === "string") {
+          return this.value;
+        }
+        const decoder = new TextDecoder(encoding || void 0);
+        return decoder.decode(this.value);
+      }
+    };
+  }
+});
+
+// shell-source/node_modules/vfile/index.js
+var init_vfile = __esm({
+  "shell-source/node_modules/vfile/index.js"() {
+    init_define_import_meta_env();
+    init_lib17();
+  }
+});
+
+// shell-source/node_modules/unified/lib/callable-instance.js
+var CallableInstance;
+var init_callable_instance = __esm({
+  "shell-source/node_modules/unified/lib/callable-instance.js"() {
+    init_define_import_meta_env();
+    CallableInstance = /**
+     * @type {new <Parameters extends Array<unknown>, Result>(property: string | symbol) => (...parameters: Parameters) => Result}
+     */
+    /** @type {unknown} */
+    /**
+     * @this {Function}
+     * @param {string | symbol} property
+     * @returns {(...parameters: Array<unknown>) => unknown}
+     */
+    (function(property) {
+      const self2 = this;
+      const constr = self2.constructor;
+      const proto = (
+        /** @type {Record<string | symbol, Function>} */
+        // Prototypes do exist.
+        // type-coverage:ignore-next-line
+        constr.prototype
+      );
+      const value = proto[property];
+      const apply3 = function() {
+        return value.apply(apply3, arguments);
+      };
+      Object.setPrototypeOf(apply3, proto);
+      return apply3;
+    });
+  }
+});
+
+// shell-source/node_modules/unified/lib/index.js
+function assertParser(name2, value) {
+  if (typeof value !== "function") {
+    throw new TypeError("Cannot `" + name2 + "` without `parser`");
+  }
+}
+function assertCompiler(name2, value) {
+  if (typeof value !== "function") {
+    throw new TypeError("Cannot `" + name2 + "` without `compiler`");
+  }
+}
+function assertUnfrozen(name2, frozen) {
+  if (frozen) {
+    throw new Error(
+      "Cannot call `" + name2 + "` on a frozen processor.\nCreate a new processor first, by calling it: use `processor()` instead of `processor`."
+    );
+  }
+}
+function assertNode(node2) {
+  if (!isPlainObject(node2) || typeof node2.type !== "string") {
+    throw new TypeError("Expected node, got `" + node2 + "`");
+  }
+}
+function assertDone(name2, asyncName, complete) {
+  if (!complete) {
+    throw new Error(
+      "`" + name2 + "` finished async. Use `" + asyncName + "` instead"
+    );
+  }
+}
+function vfile(value) {
+  return looksLikeAVFile(value) ? value : new VFile(value);
+}
+function looksLikeAVFile(value) {
+  return Boolean(
+    value && typeof value === "object" && "message" in value && "messages" in value
+  );
+}
+function looksLikeAValue(value) {
+  return typeof value === "string" || isUint8Array2(value);
+}
+function isUint8Array2(value) {
+  return Boolean(
+    value && typeof value === "object" && "byteLength" in value && "byteOffset" in value
+  );
+}
+var import_extend, own4, Processor, unified;
+var init_lib18 = __esm({
+  "shell-source/node_modules/unified/lib/index.js"() {
+    init_define_import_meta_env();
+    init_bail();
+    import_extend = __toESM(require_extend(), 1);
+    init_default();
+    init_is_plain_obj();
+    init_trough();
+    init_vfile();
+    init_callable_instance();
+    own4 = {}.hasOwnProperty;
+    Processor = class _Processor extends CallableInstance {
+      /**
+       * Create a processor.
+       */
+      constructor() {
+        super("copy");
+        this.Compiler = void 0;
+        this.Parser = void 0;
+        this.attachers = [];
+        this.compiler = void 0;
+        this.freezeIndex = -1;
+        this.frozen = void 0;
+        this.namespace = {};
+        this.parser = void 0;
+        this.transformers = trough();
+      }
+      /**
+       * Copy a processor.
+       *
+       * @deprecated
+       *   This is a private internal method and should not be used.
+       * @returns {Processor<ParseTree, HeadTree, TailTree, CompileTree, CompileResult>}
+       *   New *unfrozen* processor ({@linkcode Processor}) that is
+       *   configured to work the same as its ancestor.
+       *   When the descendant processor is configured in the future it does not
+       *   affect the ancestral processor.
+       */
+      copy() {
+        const destination = (
+          /** @type {Processor<ParseTree, HeadTree, TailTree, CompileTree, CompileResult>} */
+          new _Processor()
+        );
+        let index3 = -1;
+        while (++index3 < this.attachers.length) {
+          const attacher = this.attachers[index3];
+          destination.use(...attacher);
+        }
+        destination.data((0, import_extend.default)(true, {}, this.namespace));
+        return destination;
+      }
+      /**
+       * Configure the processor with info available to all plugins.
+       * Information is stored in an object.
+       *
+       * Typically, options can be given to a specific plugin, but sometimes it
+       * makes sense to have information shared with several plugins.
+       * For example, a list of HTML elements that are self-closing, which is
+       * needed during all phases.
+       *
+       * > **Note**: setting information cannot occur on *frozen* processors.
+       * > Call the processor first to create a new unfrozen processor.
+       *
+       * > **Note**: to register custom data in TypeScript, augment the
+       * > {@linkcode Data} interface.
+       *
+       * @example
+       *   This example show how to get and set info:
+       *
+       *   ```js
+       *   import {unified} from 'unified'
+       *
+       *   const processor = unified().data('alpha', 'bravo')
+       *
+       *   processor.data('alpha') // => 'bravo'
+       *
+       *   processor.data() // => {alpha: 'bravo'}
+       *
+       *   processor.data({charlie: 'delta'})
+       *
+       *   processor.data() // => {charlie: 'delta'}
+       *   ```
+       *
+       * @template {keyof Data} Key
+       *
+       * @overload
+       * @returns {Data}
+       *
+       * @overload
+       * @param {Data} dataset
+       * @returns {Processor<ParseTree, HeadTree, TailTree, CompileTree, CompileResult>}
+       *
+       * @overload
+       * @param {Key} key
+       * @returns {Data[Key]}
+       *
+       * @overload
+       * @param {Key} key
+       * @param {Data[Key]} value
+       * @returns {Processor<ParseTree, HeadTree, TailTree, CompileTree, CompileResult>}
+       *
+       * @param {Data | Key} [key]
+       *   Key to get or set, or entire dataset to set, or nothing to get the
+       *   entire dataset (optional).
+       * @param {Data[Key]} [value]
+       *   Value to set (optional).
+       * @returns {unknown}
+       *   The current processor when setting, the value at `key` when getting, or
+       *   the entire dataset when getting without key.
+       */
+      data(key, value) {
+        if (typeof key === "string") {
+          if (arguments.length === 2) {
+            assertUnfrozen("data", this.frozen);
+            this.namespace[key] = value;
+            return this;
+          }
+          return own4.call(this.namespace, key) && this.namespace[key] || void 0;
+        }
+        if (key) {
+          assertUnfrozen("data", this.frozen);
+          this.namespace = key;
+          return this;
+        }
+        return this.namespace;
+      }
+      /**
+       * Freeze a processor.
+       *
+       * Frozen processors are meant to be extended and not to be configured
+       * directly.
+       *
+       * When a processor is frozen it cannot be unfrozen.
+       * New processors working the same way can be created by calling the
+       * processor.
+       *
+       * It’s possible to freeze processors explicitly by calling `.freeze()`.
+       * Processors freeze automatically when `.parse()`, `.run()`, `.runSync()`,
+       * `.stringify()`, `.process()`, or `.processSync()` are called.
+       *
+       * @returns {Processor<ParseTree, HeadTree, TailTree, CompileTree, CompileResult>}
+       *   The current processor.
+       */
+      freeze() {
+        if (this.frozen) {
+          return this;
+        }
+        const self2 = (
+          /** @type {Processor} */
+          /** @type {unknown} */
+          this
+        );
+        while (++this.freezeIndex < this.attachers.length) {
+          const [attacher, ...options] = this.attachers[this.freezeIndex];
+          if (options[0] === false) {
+            continue;
+          }
+          if (options[0] === true) {
+            options[0] = void 0;
+          }
+          const transformer = attacher.call(self2, ...options);
+          if (typeof transformer === "function") {
+            this.transformers.use(transformer);
+          }
+        }
+        this.frozen = true;
+        this.freezeIndex = Number.POSITIVE_INFINITY;
+        return this;
+      }
+      /**
+       * Parse text to a syntax tree.
+       *
+       * > **Note**: `parse` freezes the processor if not already *frozen*.
+       *
+       * > **Note**: `parse` performs the parse phase, not the run phase or other
+       * > phases.
+       *
+       * @param {Compatible | undefined} [file]
+       *   file to parse (optional); typically `string` or `VFile`; any value
+       *   accepted as `x` in `new VFile(x)`.
+       * @returns {ParseTree extends undefined ? Node : ParseTree}
+       *   Syntax tree representing `file`.
+       */
+      parse(file) {
+        this.freeze();
+        const realFile = vfile(file);
+        const parser = this.parser || this.Parser;
+        assertParser("parse", parser);
+        return parser(String(realFile), realFile);
+      }
+      /**
+       * Process the given file as configured on the processor.
+       *
+       * > **Note**: `process` freezes the processor if not already *frozen*.
+       *
+       * > **Note**: `process` performs the parse, run, and stringify phases.
+       *
+       * @overload
+       * @param {Compatible | undefined} file
+       * @param {ProcessCallback<VFileWithOutput<CompileResult>>} done
+       * @returns {undefined}
+       *
+       * @overload
+       * @param {Compatible | undefined} [file]
+       * @returns {Promise<VFileWithOutput<CompileResult>>}
+       *
+       * @param {Compatible | undefined} [file]
+       *   File (optional); typically `string` or `VFile`]; any value accepted as
+       *   `x` in `new VFile(x)`.
+       * @param {ProcessCallback<VFileWithOutput<CompileResult>> | undefined} [done]
+       *   Callback (optional).
+       * @returns {Promise<VFile> | undefined}
+       *   Nothing if `done` is given.
+       *   Otherwise a promise, rejected with a fatal error or resolved with the
+       *   processed file.
+       *
+       *   The parsed, transformed, and compiled value is available at
+       *   `file.value` (see note).
+       *
+       *   > **Note**: unified typically compiles by serializing: most
+       *   > compilers return `string` (or `Uint8Array`).
+       *   > Some compilers, such as the one configured with
+       *   > [`rehype-react`][rehype-react], return other values (in this case, a
+       *   > React tree).
+       *   > If you’re using a compiler that doesn’t serialize, expect different
+       *   > result values.
+       *   >
+       *   > To register custom results in TypeScript, add them to
+       *   > {@linkcode CompileResultMap}.
+       *
+       *   [rehype-react]: https://github.com/rehypejs/rehype-react
+       */
+      process(file, done) {
+        const self2 = this;
+        this.freeze();
+        assertParser("process", this.parser || this.Parser);
+        assertCompiler("process", this.compiler || this.Compiler);
+        return done ? executor(void 0, done) : new Promise(executor);
+        function executor(resolve, reject) {
+          const realFile = vfile(file);
+          const parseTree = (
+            /** @type {HeadTree extends undefined ? Node : HeadTree} */
+            /** @type {unknown} */
+            self2.parse(realFile)
+          );
+          self2.run(parseTree, realFile, function(error, tree, file2) {
+            if (error || !tree || !file2) {
+              return realDone(error);
+            }
+            const compileTree = (
+              /** @type {CompileTree extends undefined ? Node : CompileTree} */
+              /** @type {unknown} */
+              tree
+            );
+            const compileResult = self2.stringify(compileTree, file2);
+            if (looksLikeAValue(compileResult)) {
+              file2.value = compileResult;
+            } else {
+              file2.result = compileResult;
+            }
+            realDone(
+              error,
+              /** @type {VFileWithOutput<CompileResult>} */
+              file2
+            );
+          });
+          function realDone(error, file2) {
+            if (error || !file2) {
+              reject(error);
+            } else if (resolve) {
+              resolve(file2);
+            } else {
+              ok(done, "`done` is defined if `resolve` is not");
+              done(void 0, file2);
+            }
+          }
+        }
+      }
+      /**
+       * Process the given file as configured on the processor.
+       *
+       * An error is thrown if asynchronous transforms are configured.
+       *
+       * > **Note**: `processSync` freezes the processor if not already *frozen*.
+       *
+       * > **Note**: `processSync` performs the parse, run, and stringify phases.
+       *
+       * @param {Compatible | undefined} [file]
+       *   File (optional); typically `string` or `VFile`; any value accepted as
+       *   `x` in `new VFile(x)`.
+       * @returns {VFileWithOutput<CompileResult>}
+       *   The processed file.
+       *
+       *   The parsed, transformed, and compiled value is available at
+       *   `file.value` (see note).
+       *
+       *   > **Note**: unified typically compiles by serializing: most
+       *   > compilers return `string` (or `Uint8Array`).
+       *   > Some compilers, such as the one configured with
+       *   > [`rehype-react`][rehype-react], return other values (in this case, a
+       *   > React tree).
+       *   > If you’re using a compiler that doesn’t serialize, expect different
+       *   > result values.
+       *   >
+       *   > To register custom results in TypeScript, add them to
+       *   > {@linkcode CompileResultMap}.
+       *
+       *   [rehype-react]: https://github.com/rehypejs/rehype-react
+       */
+      processSync(file) {
+        let complete = false;
+        let result;
+        this.freeze();
+        assertParser("processSync", this.parser || this.Parser);
+        assertCompiler("processSync", this.compiler || this.Compiler);
+        this.process(file, realDone);
+        assertDone("processSync", "process", complete);
+        ok(result, "we either bailed on an error or have a tree");
+        return result;
+        function realDone(error, file2) {
+          complete = true;
+          bail(error);
+          result = file2;
+        }
+      }
+      /**
+       * Run *transformers* on a syntax tree.
+       *
+       * > **Note**: `run` freezes the processor if not already *frozen*.
+       *
+       * > **Note**: `run` performs the run phase, not other phases.
+       *
+       * @overload
+       * @param {HeadTree extends undefined ? Node : HeadTree} tree
+       * @param {RunCallback<TailTree extends undefined ? Node : TailTree>} done
+       * @returns {undefined}
+       *
+       * @overload
+       * @param {HeadTree extends undefined ? Node : HeadTree} tree
+       * @param {Compatible | undefined} file
+       * @param {RunCallback<TailTree extends undefined ? Node : TailTree>} done
+       * @returns {undefined}
+       *
+       * @overload
+       * @param {HeadTree extends undefined ? Node : HeadTree} tree
+       * @param {Compatible | undefined} [file]
+       * @returns {Promise<TailTree extends undefined ? Node : TailTree>}
+       *
+       * @param {HeadTree extends undefined ? Node : HeadTree} tree
+       *   Tree to transform and inspect.
+       * @param {(
+       *   RunCallback<TailTree extends undefined ? Node : TailTree> |
+       *   Compatible
+       * )} [file]
+       *   File associated with `node` (optional); any value accepted as `x` in
+       *   `new VFile(x)`.
+       * @param {RunCallback<TailTree extends undefined ? Node : TailTree>} [done]
+       *   Callback (optional).
+       * @returns {Promise<TailTree extends undefined ? Node : TailTree> | undefined}
+       *   Nothing if `done` is given.
+       *   Otherwise, a promise rejected with a fatal error or resolved with the
+       *   transformed tree.
+       */
+      run(tree, file, done) {
+        assertNode(tree);
+        this.freeze();
+        const transformers = this.transformers;
+        if (!done && typeof file === "function") {
+          done = file;
+          file = void 0;
+        }
+        return done ? executor(void 0, done) : new Promise(executor);
+        function executor(resolve, reject) {
+          ok(
+            typeof file !== "function",
+            "`file` can\u2019t be a `done` anymore, we checked"
+          );
+          const realFile = vfile(file);
+          transformers.run(tree, realFile, realDone);
+          function realDone(error, outputTree, file2) {
+            const resultingTree = (
+              /** @type {TailTree extends undefined ? Node : TailTree} */
+              outputTree || tree
+            );
+            if (error) {
+              reject(error);
+            } else if (resolve) {
+              resolve(resultingTree);
+            } else {
+              ok(done, "`done` is defined if `resolve` is not");
+              done(void 0, resultingTree, file2);
+            }
+          }
+        }
+      }
+      /**
+       * Run *transformers* on a syntax tree.
+       *
+       * An error is thrown if asynchronous transforms are configured.
+       *
+       * > **Note**: `runSync` freezes the processor if not already *frozen*.
+       *
+       * > **Note**: `runSync` performs the run phase, not other phases.
+       *
+       * @param {HeadTree extends undefined ? Node : HeadTree} tree
+       *   Tree to transform and inspect.
+       * @param {Compatible | undefined} [file]
+       *   File associated with `node` (optional); any value accepted as `x` in
+       *   `new VFile(x)`.
+       * @returns {TailTree extends undefined ? Node : TailTree}
+       *   Transformed tree.
+       */
+      runSync(tree, file) {
+        let complete = false;
+        let result;
+        this.run(tree, file, realDone);
+        assertDone("runSync", "run", complete);
+        ok(result, "we either bailed on an error or have a tree");
+        return result;
+        function realDone(error, tree2) {
+          bail(error);
+          result = tree2;
+          complete = true;
+        }
+      }
+      /**
+       * Compile a syntax tree.
+       *
+       * > **Note**: `stringify` freezes the processor if not already *frozen*.
+       *
+       * > **Note**: `stringify` performs the stringify phase, not the run phase
+       * > or other phases.
+       *
+       * @param {CompileTree extends undefined ? Node : CompileTree} tree
+       *   Tree to compile.
+       * @param {Compatible | undefined} [file]
+       *   File associated with `node` (optional); any value accepted as `x` in
+       *   `new VFile(x)`.
+       * @returns {CompileResult extends undefined ? Value : CompileResult}
+       *   Textual representation of the tree (see note).
+       *
+       *   > **Note**: unified typically compiles by serializing: most compilers
+       *   > return `string` (or `Uint8Array`).
+       *   > Some compilers, such as the one configured with
+       *   > [`rehype-react`][rehype-react], return other values (in this case, a
+       *   > React tree).
+       *   > If you’re using a compiler that doesn’t serialize, expect different
+       *   > result values.
+       *   >
+       *   > To register custom results in TypeScript, add them to
+       *   > {@linkcode CompileResultMap}.
+       *
+       *   [rehype-react]: https://github.com/rehypejs/rehype-react
+       */
+      stringify(tree, file) {
+        this.freeze();
+        const realFile = vfile(file);
+        const compiler2 = this.compiler || this.Compiler;
+        assertCompiler("stringify", compiler2);
+        assertNode(tree);
+        return compiler2(tree, realFile);
+      }
+      /**
+       * Configure the processor to use a plugin, a list of usable values, or a
+       * preset.
+       *
+       * If the processor is already using a plugin, the previous plugin
+       * configuration is changed based on the options that are passed in.
+       * In other words, the plugin is not added a second time.
+       *
+       * > **Note**: `use` cannot be called on *frozen* processors.
+       * > Call the processor first to create a new unfrozen processor.
+       *
+       * @example
+       *   There are many ways to pass plugins to `.use()`.
+       *   This example gives an overview:
+       *
+       *   ```js
+       *   import {unified} from 'unified'
+       *
+       *   unified()
+       *     // Plugin with options:
+       *     .use(pluginA, {x: true, y: true})
+       *     // Passing the same plugin again merges configuration (to `{x: true, y: false, z: true}`):
+       *     .use(pluginA, {y: false, z: true})
+       *     // Plugins:
+       *     .use([pluginB, pluginC])
+       *     // Two plugins, the second with options:
+       *     .use([pluginD, [pluginE, {}]])
+       *     // Preset with plugins and settings:
+       *     .use({plugins: [pluginF, [pluginG, {}]], settings: {position: false}})
+       *     // Settings only:
+       *     .use({settings: {position: false}})
+       *   ```
+       *
+       * @template {Array<unknown>} [Parameters=[]]
+       * @template {Node | string | undefined} [Input=undefined]
+       * @template [Output=Input]
+       *
+       * @overload
+       * @param {Preset | null | undefined} [preset]
+       * @returns {Processor<ParseTree, HeadTree, TailTree, CompileTree, CompileResult>}
+       *
+       * @overload
+       * @param {PluggableList} list
+       * @returns {Processor<ParseTree, HeadTree, TailTree, CompileTree, CompileResult>}
+       *
+       * @overload
+       * @param {Plugin<Parameters, Input, Output>} plugin
+       * @param {...(Parameters | [boolean])} parameters
+       * @returns {UsePlugin<ParseTree, HeadTree, TailTree, CompileTree, CompileResult, Input, Output>}
+       *
+       * @param {PluggableList | Plugin | Preset | null | undefined} value
+       *   Usable value.
+       * @param {...unknown} parameters
+       *   Parameters, when a plugin is given as a usable value.
+       * @returns {Processor<ParseTree, HeadTree, TailTree, CompileTree, CompileResult>}
+       *   Current processor.
+       */
+      use(value, ...parameters) {
+        const attachers = this.attachers;
+        const namespace = this.namespace;
+        assertUnfrozen("use", this.frozen);
+        if (value === null || value === void 0) {
+        } else if (typeof value === "function") {
+          addPlugin(value, parameters);
+        } else if (typeof value === "object") {
+          if (Array.isArray(value)) {
+            addList(value);
+          } else {
+            addPreset(value);
+          }
+        } else {
+          throw new TypeError("Expected usable value, not `" + value + "`");
+        }
+        return this;
+        function add(value2) {
+          if (typeof value2 === "function") {
+            addPlugin(value2, []);
+          } else if (typeof value2 === "object") {
+            if (Array.isArray(value2)) {
+              const [plugin, ...parameters2] = (
+                /** @type {PluginTuple<Array<unknown>>} */
+                value2
+              );
+              addPlugin(plugin, parameters2);
+            } else {
+              addPreset(value2);
+            }
+          } else {
+            throw new TypeError("Expected usable value, not `" + value2 + "`");
+          }
+        }
+        function addPreset(result) {
+          if (!("plugins" in result) && !("settings" in result)) {
+            throw new Error(
+              "Expected usable value but received an empty preset, which is probably a mistake: presets typically come with `plugins` and sometimes with `settings`, but this has neither"
+            );
+          }
+          addList(result.plugins);
+          if (result.settings) {
+            namespace.settings = (0, import_extend.default)(true, namespace.settings, result.settings);
+          }
+        }
+        function addList(plugins) {
+          let index3 = -1;
+          if (plugins === null || plugins === void 0) {
+          } else if (Array.isArray(plugins)) {
+            while (++index3 < plugins.length) {
+              const thing = plugins[index3];
+              add(thing);
+            }
+          } else {
+            throw new TypeError("Expected a list of plugins, not `" + plugins + "`");
+          }
+        }
+        function addPlugin(plugin, parameters2) {
+          let index3 = -1;
+          let entryIndex = -1;
+          while (++index3 < attachers.length) {
+            if (attachers[index3][0] === plugin) {
+              entryIndex = index3;
+              break;
+            }
+          }
+          if (entryIndex === -1) {
+            attachers.push([plugin, ...parameters2]);
+          } else if (parameters2.length > 0) {
+            let [primary, ...rest] = parameters2;
+            const currentPrimary = attachers[entryIndex][1];
+            if (isPlainObject(currentPrimary) && isPlainObject(primary)) {
+              primary = (0, import_extend.default)(true, currentPrimary, primary);
+            }
+            attachers[entryIndex] = [plugin, primary, ...rest];
+          }
+        }
+      }
+    };
+    unified = new Processor().freeze();
+  }
+});
+
+// shell-source/node_modules/unified/index.js
+var init_unified = __esm({
+  "shell-source/node_modules/unified/index.js"() {
+    init_define_import_meta_env();
+    init_lib18();
+  }
+});
+
+// shell-source/node_modules/react-markdown/lib/index.js
+function Markdown(options) {
+  const processor = createProcessor(options);
+  const file = createFile(options);
+  return post(processor.runSync(processor.parse(file), file), options);
+}
+function createProcessor(options) {
+  const rehypePlugins = options.rehypePlugins || emptyPlugins;
+  const remarkPlugins = options.remarkPlugins || emptyPlugins;
+  const remarkRehypeOptions = options.remarkRehypeOptions ? { ...options.remarkRehypeOptions, ...emptyRemarkRehypeOptions } : emptyRemarkRehypeOptions;
+  const processor = unified().use(remarkParse).use(remarkPlugins).use(remarkRehype, remarkRehypeOptions).use(rehypePlugins);
+  return processor;
+}
+function createFile(options) {
+  const children = options.children || "";
+  const file = new VFile();
+  if (typeof children === "string") {
+    file.value = children;
+  } else {
+    unreachable(
+      "Unexpected value `" + children + "` for `children` prop, expected `string`"
+    );
+  }
+  return file;
+}
+function post(tree, options) {
+  const allowedElements = options.allowedElements;
+  const allowElement = options.allowElement;
+  const components = options.components;
+  const disallowedElements = options.disallowedElements;
+  const skipHtml = options.skipHtml;
+  const unwrapDisallowed = options.unwrapDisallowed;
+  const urlTransform = options.urlTransform || defaultUrlTransform;
+  for (const deprecation of deprecations) {
+    if (Object.hasOwn(options, deprecation.from)) {
+      unreachable(
+        "Unexpected `" + deprecation.from + "` prop, " + (deprecation.to ? "use `" + deprecation.to + "` instead" : "remove it") + " (see <" + changelog + "#" + deprecation.id + "> for more info)"
+      );
+    }
+  }
+  if (allowedElements && disallowedElements) {
+    unreachable(
+      "Unexpected combined `allowedElements` and `disallowedElements`, expected one or the other"
+    );
+  }
+  visit(tree, transform);
+  return toJsxRuntime(tree, {
+    Fragment: import_jsx_runtime2.Fragment,
+    components,
+    ignoreInvalidStyle: true,
+    jsx: import_jsx_runtime2.jsx,
+    jsxs: import_jsx_runtime2.jsxs,
+    passKeys: true,
+    passNode: true
+  });
+  function transform(node2, index3, parent) {
+    if (node2.type === "raw" && parent && typeof index3 === "number") {
+      if (skipHtml) {
+        parent.children.splice(index3, 1);
+      } else {
+        parent.children[index3] = { type: "text", value: node2.value };
+      }
+      return index3;
+    }
+    if (node2.type === "element") {
+      let key;
+      for (key in urlAttributes) {
+        if (Object.hasOwn(urlAttributes, key) && Object.hasOwn(node2.properties, key)) {
+          const value = node2.properties[key];
+          const test = urlAttributes[key];
+          if (test === null || test.includes(node2.tagName)) {
+            node2.properties[key] = urlTransform(String(value || ""), key, node2);
+          }
+        }
+      }
+    }
+    if (node2.type === "element") {
+      let remove = allowedElements ? !allowedElements.includes(node2.tagName) : disallowedElements ? disallowedElements.includes(node2.tagName) : false;
+      if (!remove && allowElement && typeof index3 === "number") {
+        remove = !allowElement(node2, index3, parent);
+      }
+      if (remove && parent && typeof index3 === "number") {
+        if (unwrapDisallowed && node2.children) {
+          parent.children.splice(index3, 1, ...node2.children);
+        } else {
+          parent.children.splice(index3, 1);
+        }
+        return index3;
+      }
+    }
+  }
+}
+function defaultUrlTransform(value) {
+  const colon = value.indexOf(":");
+  const questionMark = value.indexOf("?");
+  const numberSign = value.indexOf("#");
+  const slash = value.indexOf("/");
+  if (
+    // If there is no protocol, it’s relative.
+    colon === -1 || // If the first colon is after a `?`, `#`, or `/`, it’s not a protocol.
+    slash !== -1 && colon > slash || questionMark !== -1 && colon > questionMark || numberSign !== -1 && colon > numberSign || // It is a protocol, it should be allowed.
+    safeProtocol.test(value.slice(0, colon))
+  ) {
+    return value;
+  }
+  return "";
+}
+var import_jsx_runtime2, import_react6, changelog, emptyPlugins, emptyRemarkRehypeOptions, safeProtocol, deprecations;
+var init_lib19 = __esm({
+  "shell-source/node_modules/react-markdown/lib/index.js"() {
+    init_define_import_meta_env();
+    init_default();
+    init_hast_util_to_jsx_runtime();
+    init_html_url_attributes();
+    import_jsx_runtime2 = require("react/jsx-runtime");
+    import_react6 = require("react");
+    init_remark_parse();
+    init_remark_rehype();
+    init_unified();
+    init_unist_util_visit();
+    init_vfile();
+    changelog = "https://github.com/remarkjs/react-markdown/blob/main/changelog.md";
+    emptyPlugins = [];
+    emptyRemarkRehypeOptions = { allowDangerousHtml: true };
+    safeProtocol = /^(https?|ircs?|mailto|xmpp)$/i;
+    deprecations = [
+      { from: "astPlugins", id: "remove-buggy-html-in-markdown-parser" },
+      { from: "allowDangerousHtml", id: "remove-buggy-html-in-markdown-parser" },
+      {
+        from: "allowNode",
+        id: "replace-allownode-allowedtypes-and-disallowedtypes",
+        to: "allowElement"
+      },
+      {
+        from: "allowedTypes",
+        id: "replace-allownode-allowedtypes-and-disallowedtypes",
+        to: "allowedElements"
+      },
+      { from: "className", id: "remove-classname" },
+      {
+        from: "disallowedTypes",
+        id: "replace-allownode-allowedtypes-and-disallowedtypes",
+        to: "disallowedElements"
+      },
+      { from: "escapeHtml", id: "remove-buggy-html-in-markdown-parser" },
+      { from: "includeElementIndex", id: "#remove-includeelementindex" },
+      {
+        from: "includeNodeIndex",
+        id: "change-includenodeindex-to-includeelementindex"
+      },
+      { from: "linkTarget", id: "remove-linktarget" },
+      { from: "plugins", id: "change-plugins-to-remarkplugins", to: "remarkPlugins" },
+      { from: "rawSourcePos", id: "#remove-rawsourcepos" },
+      { from: "renderers", id: "change-renderers-to-components", to: "components" },
+      { from: "source", id: "change-source-to-children", to: "children" },
+      { from: "sourcePos", id: "#remove-sourcepos" },
+      { from: "transformImageUri", id: "#add-urltransform", to: "urlTransform" },
+      { from: "transformLinkUri", id: "#add-urltransform", to: "urlTransform" }
+    ];
+  }
+});
+
+// shell-source/node_modules/react-markdown/index.js
+var init_react_markdown = __esm({
+  "shell-source/node_modules/react-markdown/index.js"() {
+    init_define_import_meta_env();
+    init_lib19();
+  }
+});
+
+// shell-source/node_modules/ccount/index.js
+function ccount(value, character) {
+  const source = String(value);
+  if (typeof character !== "string") {
+    throw new TypeError("Expected character");
+  }
+  let count = 0;
+  let index3 = source.indexOf(character);
+  while (index3 !== -1) {
+    count++;
+    index3 = source.indexOf(character, index3 + character.length);
+  }
+  return count;
+}
+var init_ccount = __esm({
+  "shell-source/node_modules/ccount/index.js"() {
+    init_define_import_meta_env();
+  }
+});
+
+// shell-source/node_modules/escape-string-regexp/index.js
+function escapeStringRegexp(string3) {
+  if (typeof string3 !== "string") {
+    throw new TypeError("Expected a string");
+  }
+  return string3.replace(/[|\\{}()[\]^$+*?.]/g, "\\$&").replace(/-/g, "\\x2d");
+}
+var init_escape_string_regexp = __esm({
+  "shell-source/node_modules/escape-string-regexp/index.js"() {
+    init_define_import_meta_env();
+  }
+});
+
+// shell-source/node_modules/mdast-util-find-and-replace/lib/index.js
+function findAndReplace(tree, list4, options) {
+  const settings = options || {};
+  const ignored = convert(settings.ignore || []);
+  const pairs = toPairs(list4);
+  let pairIndex = -1;
+  while (++pairIndex < pairs.length) {
+    visitParents(tree, visitor);
+  }
+  function visitor(node2, parents, index3) {
+    if (node2.type === "text" && typeof index3 === "number") {
+      return handler(node2, parents, index3);
+    }
+    if (ignored(node2, index3, parents[parents.length - 1])) return SKIP;
+  }
+  function handler(node2, parents, index3) {
+    const parent = parents[parents.length - 1];
+    const find2 = pairs[pairIndex][0];
+    const replace2 = pairs[pairIndex][1];
+    let start2 = 0;
+    let change = false;
+    let nodes = [];
+    find2.lastIndex = 0;
+    let match = find2.exec(node2.value);
+    while (match) {
+      const position3 = match.index;
+      const matchObject = {
+        index: match.index,
+        input: match.input,
+        stack: [...parents, node2]
+      };
+      let value = replace2(...match, matchObject);
+      if (typeof value === "string") {
+        value = value.length > 0 ? { type: "text", value } : void 0;
+      }
+      if (value !== false) {
+        if (start2 !== position3) {
+          add({ type: "text", value: node2.value.slice(start2, position3) });
+        }
+        if (Array.isArray(value)) {
+          for (const child of value) add(child);
+        } else if (value) {
+          add(value);
+        }
+        start2 = position3 + match[0].length;
+        change = true;
+      }
+      if (value === false || match[0].length === 0) {
+        const code4 = node2.value.codePointAt(position3) || 0;
+        find2.lastIndex = position3 + (/[uv]/.test(find2.flags) && code4 > 65535 ? 2 : 1);
+      }
+      if (!find2.global) {
+        break;
+      }
+      match = find2.exec(node2.value);
+    }
+    if (change) {
+      if (start2 < node2.value.length) {
+        add({ type: "text", value: node2.value.slice(start2) });
+      }
+      parent.children.splice(index3, 1, ...nodes);
+    } else {
+      nodes = [node2];
+    }
+    return index3 + nodes.length;
+    function add(child) {
+      const previous3 = nodes[nodes.length - 1];
+      if (previous3 && previous3.type === "text" && child.type === "text") {
+        previous3.value += child.value;
+      } else {
+        nodes.push(child);
+      }
+    }
+  }
+}
+function toPairs(tupleOrList) {
+  if (!Array.isArray(tupleOrList)) {
+    throw new TypeError("Expected find and replace tuple or list of tuples");
+  }
+  const result = [];
+  const list4 = !tupleOrList[0] || Array.isArray(tupleOrList[0]) ? (
+    /** @type {FindAndReplaceList} */
+    tupleOrList
+  ) : [
+    /** @type {FindAndReplaceTuple} */
+    tupleOrList
+  ];
+  let index3 = -1;
+  while (++index3 < list4.length) {
+    const tuple = list4[index3];
+    result.push([toExpression(tuple[0]), toFunction(tuple[1])]);
+  }
+  return result;
+}
+function toExpression(find2) {
+  return typeof find2 === "string" ? new RegExp(escapeStringRegexp(find2), "g") : find2;
+}
+function toFunction(replace2) {
+  return typeof replace2 === "function" ? replace2 : function() {
+    return replace2;
+  };
+}
+var init_lib20 = __esm({
+  "shell-source/node_modules/mdast-util-find-and-replace/lib/index.js"() {
+    init_define_import_meta_env();
+    init_escape_string_regexp();
+    init_unist_util_visit_parents();
+    init_unist_util_is();
+  }
+});
+
+// shell-source/node_modules/mdast-util-find-and-replace/index.js
+var init_mdast_util_find_and_replace = __esm({
+  "shell-source/node_modules/mdast-util-find-and-replace/index.js"() {
+    init_define_import_meta_env();
+    init_lib20();
+  }
+});
+
+// shell-source/node_modules/mdast-util-gfm-autolink-literal/lib/index.js
+function gfmAutolinkLiteralFromMarkdown() {
+  return {
+    transforms: [transformGfmAutolinkLiterals],
+    enter: {
+      literalAutolink: enterLiteralAutolink,
+      literalAutolinkEmail: enterLiteralAutolinkValue,
+      literalAutolinkHttp: enterLiteralAutolinkValue,
+      literalAutolinkWww: enterLiteralAutolinkValue
+    },
+    exit: {
+      literalAutolink: exitLiteralAutolink,
+      literalAutolinkEmail: exitLiteralAutolinkEmail,
+      literalAutolinkHttp: exitLiteralAutolinkHttp,
+      literalAutolinkWww: exitLiteralAutolinkWww
+    }
+  };
+}
+function gfmAutolinkLiteralToMarkdown() {
+  return {
+    unsafe: [
+      {
+        character: "@",
+        before: "[+\\-.\\w]",
+        after: "[\\-.\\w]",
+        inConstruct,
+        notInConstruct
+      },
+      {
+        character: ".",
+        before: "[Ww]{3}",
+        inConstruct,
+        notInConstruct
+      },
+      {
+        character: ":",
+        before: "[PSps]",
+        after: "\\/",
+        inConstruct,
+        notInConstruct
+      }
+    ]
+  };
+}
+function enterLiteralAutolink(token) {
+  this.enter(
+    { type: "link", title: null, url: "", children: [], position: void 0 },
+    token
+  );
+}
+function enterLiteralAutolinkValue(token) {
+  this.config.enter.autolinkProtocol.call(this, token);
+}
+function exitLiteralAutolinkHttp(token) {
+  this.config.exit.autolinkProtocol.call(this, token);
+}
+function exitLiteralAutolinkWww(token) {
+  this.config.exit.data.call(this, token);
+  const node2 = this.stack[this.stack.length - 1];
+  ok(node2.type === "link");
+  node2.url = "http://" + this.sliceSerialize(token);
+}
+function exitLiteralAutolinkEmail(token) {
+  this.config.exit.autolinkEmail.call(this, token);
+}
+function exitLiteralAutolink(token) {
+  this.exit(token);
+}
+function transformGfmAutolinkLiterals(tree) {
+  findAndReplace(
+    tree,
+    [
+      [
+        /(?<![\da-z])(https?:\/\/|www(?=\.))([\w-]*\.[\w\-.]*)([^\t\n\r ]*)/gi,
+        findUrl
+      ],
+      [
+        /(?<![\w+\-.@])xmpp:([\w+\-.]+)@([\w-]+(?:\.[\w-]+)+)(\/(?:[\w\-/]|\.(?=[\dA-Za-z]))*)?/g,
+        findXmpp
+      ],
+      [/(?<![\w+\-.@])mailto:([\w+\-.]+)@([\w-]+(?:\.[\w-]+)+)/g, findMailto],
+      [
+        /(?<![\w+\-.]|(?:^|[^\d@A-Za-z])(?:mailto|xmpp):)([\w+\-.]+)@([\w-]+(?:\.[\w-]+)+)/g,
+        findEmail
+      ]
+    ],
+    { ignore: ["link", "linkReference"] }
+  );
+}
+function findUrl(_, protocol, domain2, path2, match) {
+  if (!previous2(match)) {
+    return false;
+  }
+  let prefix = "";
+  if (/^w/i.test(protocol)) {
+    domain2 = protocol + domain2;
+    protocol = "";
+    prefix = "http://";
+  }
+  if (unicodePunctuation(domain2.charCodeAt(0)) || !isCorrectDomain(domain2)) {
+    return false;
+  }
+  const parts = splitUrl(domain2 + path2);
+  const result = {
+    type: "link",
+    title: null,
+    url: prefix + protocol + parts[0],
+    children: [{ type: "text", value: protocol + parts[0], position: void 0 }],
+    position: void 0
+  };
+  if (parts[1]) {
+    return [result, { type: "text", value: parts[1], position: void 0 }];
+  }
+  return result;
+}
+function findEmail(_, atext, label) {
+  if (/[\d\-_]$/.test(label)) {
+    return false;
+  }
+  return {
+    type: "link",
+    title: null,
+    url: "mailto:" + atext + "@" + label,
+    children: [{ type: "text", value: atext + "@" + label, position: void 0 }],
+    position: void 0
+  };
+}
+function findMailto(_, atext, label) {
+  if (/[\d\-_]$/.test(label)) {
+    return false;
+  }
+  const value = "mailto:" + atext + "@" + label;
+  return {
+    type: "link",
+    title: null,
+    url: value,
+    children: [{ type: "text", value, position: void 0 }],
+    position: void 0
+  };
+}
+function findXmpp(matchValue, atext, label, resource, match) {
+  if (/[\d\-_]$/.test(label) || resource && (!/[A-Za-z]$/.test(resource) || match.input.charAt(match.index + matchValue.length) === "@")) {
+    return false;
+  }
+  const value = "xmpp:" + atext + "@" + label + (resource || "");
+  return {
+    type: "link",
+    title: null,
+    url: value,
+    children: [{ type: "text", value, position: void 0 }],
+    position: void 0
+  };
+}
+function isCorrectDomain(domain2) {
+  const parts = domain2.split(".");
+  if (parts.length < 2 || parts[parts.length - 1] && (/_/.test(parts[parts.length - 1]) || !/[\dA-Za-z]/.test(parts[parts.length - 1])) || parts[parts.length - 2] && (/_/.test(parts[parts.length - 2]) || !/[\dA-Za-z]/.test(parts[parts.length - 2]))) {
+    return false;
+  }
+  return true;
+}
+function splitUrl(url) {
+  let index3 = url.length;
+  while (index3 > 0) {
+    const code4 = url.charCodeAt(index3 - 1);
+    if (code4 === 33 || code4 === 34 || code4 === 38 || code4 === 39 || code4 === 41 || code4 === 44 || code4 === 46 || code4 === 58 || code4 === 59 || code4 === 60 || code4 === 62 || code4 === 63 || code4 === 93 || code4 === 125) {
+      index3--;
+    } else {
+      break;
+    }
+  }
+  if (index3 === url.length) {
+    return [url, void 0];
+  }
+  let trail2 = url.slice(index3);
+  url = url.slice(0, index3);
+  let closingParenIndex = trail2.indexOf(")");
+  const openingParens = ccount(url, "(");
+  let closingParens = ccount(url, ")");
+  while (closingParenIndex !== -1 && openingParens > closingParens) {
+    url += trail2.slice(0, closingParenIndex + 1);
+    trail2 = trail2.slice(closingParenIndex + 1);
+    closingParenIndex = trail2.indexOf(")");
+    closingParens++;
+  }
+  return [url, trail2];
+}
+function previous2(match) {
+  const code4 = match.input.charCodeAt(match.index - 1);
+  return match.index === 0 || unicodeWhitespace(code4) || unicodePunctuation(code4);
+}
+var inConstruct, notInConstruct;
+var init_lib21 = __esm({
+  "shell-source/node_modules/mdast-util-gfm-autolink-literal/lib/index.js"() {
+    init_define_import_meta_env();
+    init_ccount();
+    init_default();
+    init_micromark_util_character();
+    init_mdast_util_find_and_replace();
+    inConstruct = "phrasing";
+    notInConstruct = ["autolink", "link", "image", "label"];
+  }
+});
+
+// shell-source/node_modules/mdast-util-gfm-autolink-literal/index.js
+var init_mdast_util_gfm_autolink_literal = __esm({
+  "shell-source/node_modules/mdast-util-gfm-autolink-literal/index.js"() {
+    init_define_import_meta_env();
+    init_lib21();
+  }
+});
+
+// shell-source/node_modules/mdast-util-gfm-footnote/lib/index.js
+function enterFootnoteCallString() {
+  this.buffer();
+}
+function enterFootnoteCall(token) {
+  this.enter({ type: "footnoteReference", identifier: "", label: "" }, token);
+}
+function enterFootnoteDefinitionLabelString() {
+  this.buffer();
+}
+function enterFootnoteDefinition(token) {
+  this.enter(
+    { type: "footnoteDefinition", identifier: "", label: "", children: [] },
+    token
+  );
+}
+function exitFootnoteCallString(token) {
+  const label = this.resume();
+  const node2 = this.stack[this.stack.length - 1];
+  ok(node2.type === "footnoteReference");
+  node2.identifier = normalizeIdentifier(
+    this.sliceSerialize(token)
+  ).toLowerCase();
+  node2.label = label;
+}
+function exitFootnoteCall(token) {
+  this.exit(token);
+}
+function exitFootnoteDefinitionLabelString(token) {
+  const label = this.resume();
+  const node2 = this.stack[this.stack.length - 1];
+  ok(node2.type === "footnoteDefinition");
+  node2.identifier = normalizeIdentifier(
+    this.sliceSerialize(token)
+  ).toLowerCase();
+  node2.label = label;
+}
+function exitFootnoteDefinition(token) {
+  this.exit(token);
+}
+function footnoteReferencePeek() {
+  return "[";
+}
+function footnoteReference2(node2, _, state2, info) {
+  const tracker = state2.createTracker(info);
+  let value = tracker.move("[^");
+  const exit3 = state2.enter("footnoteReference");
+  const subexit = state2.enter("reference");
+  value += tracker.move(
+    state2.safe(state2.associationId(node2), { after: "]", before: value })
+  );
+  subexit();
+  exit3();
+  value += tracker.move("]");
+  return value;
+}
+function gfmFootnoteFromMarkdown() {
+  return {
+    enter: {
+      gfmFootnoteCallString: enterFootnoteCallString,
+      gfmFootnoteCall: enterFootnoteCall,
+      gfmFootnoteDefinitionLabelString: enterFootnoteDefinitionLabelString,
+      gfmFootnoteDefinition: enterFootnoteDefinition
+    },
+    exit: {
+      gfmFootnoteCallString: exitFootnoteCallString,
+      gfmFootnoteCall: exitFootnoteCall,
+      gfmFootnoteDefinitionLabelString: exitFootnoteDefinitionLabelString,
+      gfmFootnoteDefinition: exitFootnoteDefinition
+    }
+  };
+}
+function gfmFootnoteToMarkdown(options) {
+  let firstLineBlank = false;
+  if (options && options.firstLineBlank) {
+    firstLineBlank = true;
+  }
+  return {
+    handlers: { footnoteDefinition, footnoteReference: footnoteReference2 },
+    // This is on by default already.
+    unsafe: [{ character: "[", inConstruct: ["label", "phrasing", "reference"] }]
+  };
+  function footnoteDefinition(node2, _, state2, info) {
+    const tracker = state2.createTracker(info);
+    let value = tracker.move("[^");
+    const exit3 = state2.enter("footnoteDefinition");
+    const subexit = state2.enter("label");
+    value += tracker.move(
+      state2.safe(state2.associationId(node2), { before: value, after: "]" })
+    );
+    subexit();
+    value += tracker.move("]:");
+    if (node2.children && node2.children.length > 0) {
+      tracker.shift(4);
+      value += tracker.move(
+        (firstLineBlank ? "\n" : " ") + state2.indentLines(
+          state2.containerFlow(node2, tracker.current()),
+          firstLineBlank ? mapAll : mapExceptFirst
+        )
+      );
+    }
+    exit3();
+    return value;
+  }
+}
+function mapExceptFirst(line, index3, blank) {
+  return index3 === 0 ? line : mapAll(line, index3, blank);
+}
+function mapAll(line, index3, blank) {
+  return (blank ? "" : "    ") + line;
+}
+var init_lib22 = __esm({
+  "shell-source/node_modules/mdast-util-gfm-footnote/lib/index.js"() {
+    init_define_import_meta_env();
+    init_default();
+    init_micromark_util_normalize_identifier();
+    footnoteReference2.peek = footnoteReferencePeek;
+  }
+});
+
+// shell-source/node_modules/mdast-util-gfm-footnote/index.js
+var init_mdast_util_gfm_footnote = __esm({
+  "shell-source/node_modules/mdast-util-gfm-footnote/index.js"() {
+    init_define_import_meta_env();
+    init_lib22();
+  }
+});
+
+// shell-source/node_modules/mdast-util-gfm-strikethrough/lib/index.js
+function gfmStrikethroughFromMarkdown() {
+  return {
+    canContainEols: ["delete"],
+    enter: { strikethrough: enterStrikethrough },
+    exit: { strikethrough: exitStrikethrough }
+  };
+}
+function gfmStrikethroughToMarkdown() {
+  return {
+    handlers: { delete: handleDelete },
+    unsafe: [
+      {
+        character: "~",
+        inConstruct: "phrasing",
+        notInConstruct: constructsWithoutStrikethrough
+      }
+    ]
+  };
+}
+function enterStrikethrough(token) {
+  this.enter({ type: "delete", children: [], position: void 0 }, token);
+}
+function exitStrikethrough(token) {
+  this.exit(token);
+}
+function handleDelete(node2, _, state2, info) {
+  const tracker = state2.createTracker(info);
+  const sequence = state2.stack.includes("strikethrough") ? "~" : "~~";
+  const exit3 = state2.enter("strikethrough");
+  let value = tracker.move(sequence);
+  value += state2.containerPhrasing(node2, {
+    ...tracker.current(),
+    before: value,
+    after: "~"
+  });
+  value += tracker.move(sequence);
+  exit3();
+  return value;
+}
+function attentionDelete() {
+  return { construct: "strikethrough", markers: ["~"], sizes: [2, 1] };
+}
+function peekDelete() {
+  return "~";
+}
+var constructsWithoutStrikethrough;
+var init_lib23 = __esm({
+  "shell-source/node_modules/mdast-util-gfm-strikethrough/lib/index.js"() {
+    init_define_import_meta_env();
+    constructsWithoutStrikethrough = [
+      "autolink",
+      "destinationLiteral",
+      "destinationRaw",
+      "reference",
+      "titleQuote",
+      "titleApostrophe"
+    ];
+    handleDelete.attention = attentionDelete;
+    handleDelete.peek = peekDelete;
+  }
+});
+
+// shell-source/node_modules/mdast-util-gfm-strikethrough/index.js
+var init_mdast_util_gfm_strikethrough = __esm({
+  "shell-source/node_modules/mdast-util-gfm-strikethrough/index.js"() {
+    init_define_import_meta_env();
+    init_lib23();
+  }
+});
+
+// shell-source/node_modules/markdown-table/index.js
+function defaultStringLength(value) {
+  return value.length;
+}
+function markdownTable(table2, options) {
+  const settings = options || {};
+  const align = (settings.align || []).concat();
+  const stringLength = settings.stringLength || defaultStringLength;
+  const alignments = [];
+  const cellMatrix = [];
+  const sizeMatrix = [];
+  const longestCellByColumn = [];
+  let mostCellsPerRow = 0;
+  let rowIndex = -1;
+  while (++rowIndex < table2.length) {
+    const row2 = [];
+    const sizes2 = [];
+    let columnIndex2 = -1;
+    if (table2[rowIndex].length > mostCellsPerRow) {
+      mostCellsPerRow = table2[rowIndex].length;
+    }
+    while (++columnIndex2 < table2[rowIndex].length) {
+      const cell = serialize2(table2[rowIndex][columnIndex2]);
+      if (settings.alignDelimiters !== false) {
+        const size = stringLength(cell);
+        sizes2[columnIndex2] = size;
+        if (longestCellByColumn[columnIndex2] === void 0 || size > longestCellByColumn[columnIndex2]) {
+          longestCellByColumn[columnIndex2] = size;
+        }
+      }
+      row2.push(cell);
+    }
+    cellMatrix[rowIndex] = row2;
+    sizeMatrix[rowIndex] = sizes2;
+  }
+  let columnIndex = -1;
+  if (typeof align === "object" && "length" in align) {
+    while (++columnIndex < mostCellsPerRow) {
+      alignments[columnIndex] = toAlignment(align[columnIndex]);
+    }
+  } else {
+    const code4 = toAlignment(align);
+    while (++columnIndex < mostCellsPerRow) {
+      alignments[columnIndex] = code4;
+    }
+  }
+  columnIndex = -1;
+  const row = [];
+  const sizes = [];
+  while (++columnIndex < mostCellsPerRow) {
+    const code4 = alignments[columnIndex];
+    let before = "";
+    let after = "";
+    if (code4 === 99) {
+      before = ":";
+      after = ":";
+    } else if (code4 === 108) {
+      before = ":";
+    } else if (code4 === 114) {
+      after = ":";
+    }
+    let size = settings.alignDelimiters === false ? 1 : Math.max(
+      1,
+      longestCellByColumn[columnIndex] - before.length - after.length
+    );
+    const cell = before + "-".repeat(size) + after;
+    if (settings.alignDelimiters !== false) {
+      size = before.length + size + after.length;
+      if (size > longestCellByColumn[columnIndex]) {
+        longestCellByColumn[columnIndex] = size;
+      }
+      sizes[columnIndex] = size;
+    }
+    row[columnIndex] = cell;
+  }
+  cellMatrix.splice(1, 0, row);
+  sizeMatrix.splice(1, 0, sizes);
+  rowIndex = -1;
+  const lines = [];
+  while (++rowIndex < cellMatrix.length) {
+    const row2 = cellMatrix[rowIndex];
+    const sizes2 = sizeMatrix[rowIndex];
+    const cellsInRow = settings.fillRows === false ? Math.max(1, cellMatrix[rowIndex === 1 ? 0 : rowIndex].length) : mostCellsPerRow;
+    columnIndex = -1;
+    const line = [];
+    while (++columnIndex < cellsInRow) {
+      const cell = row2[columnIndex] || "";
+      let before = "";
+      let after = "";
+      if (settings.alignDelimiters !== false) {
+        const size = longestCellByColumn[columnIndex] - (sizes2[columnIndex] || 0);
+        const code4 = alignments[columnIndex];
+        if (code4 === 114) {
+          before = " ".repeat(size);
+        } else if (code4 === 99) {
+          const half = size / 2;
+          if (size % 2) {
+            before = " ".repeat(half + 0.5);
+            after = " ".repeat(half - 0.5);
+          } else {
+            before = " ".repeat(half);
+            after = before;
+          }
+        } else {
+          after = " ".repeat(size);
+        }
+      }
+      if (settings.delimiterStart !== false && !columnIndex) {
+        line.push("|");
+      }
+      if (settings.padding !== false && // Don’t add the opening space if we’re not aligning and the cell is
+      // empty: there will be a closing space.
+      !(settings.alignDelimiters === false && cell === "") && (settings.delimiterStart !== false || columnIndex)) {
+        line.push(" ");
+      }
+      if (settings.alignDelimiters !== false) {
+        line.push(before);
+      }
+      line.push(cell);
+      if (settings.alignDelimiters !== false) {
+        line.push(after);
+      }
+      if (settings.padding !== false) {
+        line.push(" ");
+      }
+      if (settings.delimiterEnd !== false || columnIndex !== cellsInRow - 1) {
+        line.push("|");
+      }
+    }
+    lines.push(
+      settings.delimiterEnd === false ? line.join("").replace(/ +$/, "") : line.join("")
+    );
+  }
+  return lines.join("\n");
+}
+function serialize2(value) {
+  return value === null || value === void 0 ? "" : String(value);
+}
+function toAlignment(value) {
+  const code4 = typeof value === "string" ? value.codePointAt(0) : 0;
+  return code4 === 67 || code4 === 99 ? 99 : code4 === 76 || code4 === 108 ? 108 : code4 === 82 || code4 === 114 ? 114 : 0;
+}
+var init_markdown_table = __esm({
+  "shell-source/node_modules/markdown-table/index.js"() {
+    init_define_import_meta_env();
+  }
+});
+
+// shell-source/node_modules/mdast-util-phrasing/lib/index.js
+var phrasing;
+var init_lib24 = __esm({
+  "shell-source/node_modules/mdast-util-phrasing/lib/index.js"() {
+    init_define_import_meta_env();
+    init_unist_util_is();
+    phrasing = /** @type {(node?: unknown) => node is Exclude<PhrasingContent, Html>} */
+    convert([
+      "break",
+      "delete",
+      "emphasis",
+      // To do: next major: removed since footnotes were added to GFM.
+      "footnote",
+      "footnoteReference",
+      "image",
+      "imageReference",
+      "inlineCode",
+      // Enabled by `mdast-util-math`:
+      "inlineMath",
+      "link",
+      "linkReference",
+      // Enabled by `mdast-util-mdx`:
+      "mdxJsxTextElement",
+      // Enabled by `mdast-util-mdx`:
+      "mdxTextExpression",
+      "strong",
+      "text",
+      // Enabled by `mdast-util-directive`:
+      "textDirective"
+    ]);
+  }
+});
+
+// shell-source/node_modules/mdast-util-phrasing/index.js
+var init_mdast_util_phrasing = __esm({
+  "shell-source/node_modules/mdast-util-phrasing/index.js"() {
+    init_define_import_meta_env();
+    init_lib24();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-markdown/lib/handle/blockquote.js
+function blockquote2(node2, _, state2, info) {
+  const exit3 = state2.enter("blockquote");
+  const tracker = state2.createTracker(info);
+  tracker.move("> ");
+  tracker.shift(2);
+  const value = state2.indentLines(
+    state2.containerFlow(node2, tracker.current()),
+    map
+  );
+  exit3();
+  return value;
+}
+function map(line, _, blank) {
+  return ">" + (blank ? "" : " ") + line;
+}
+var init_blockquote2 = __esm({
+  "shell-source/node_modules/mdast-util-to-markdown/lib/handle/blockquote.js"() {
+    init_define_import_meta_env();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-markdown/lib/util/pattern-in-scope.js
+function patternInScope(stack, pattern) {
+  return listInScope(stack, pattern.inConstruct, true) && !listInScope(stack, pattern.notInConstruct, false);
+}
+function listInScope(stack, list4, none) {
+  if (typeof list4 === "string") {
+    list4 = [list4];
+  }
+  if (!list4 || list4.length === 0) {
+    return none;
+  }
+  let index3 = -1;
+  while (++index3 < list4.length) {
+    if (stack.includes(list4[index3])) {
+      return true;
+    }
+  }
+  return false;
+}
+var init_pattern_in_scope = __esm({
+  "shell-source/node_modules/mdast-util-to-markdown/lib/util/pattern-in-scope.js"() {
+    init_define_import_meta_env();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-markdown/lib/handle/break.js
+function hardBreak2(_, _1, state2, info) {
+  let index3 = -1;
+  while (++index3 < state2.unsafe.length) {
+    const pattern = state2.unsafe[index3];
+    if (pattern.character === "\n" && !pattern.before && !pattern.after && patternInScope(state2.stack, pattern)) {
+      return /[\t ]/.test(info.before) ? "" : " ";
+    }
+  }
+  return "\\\n";
+}
+var init_break2 = __esm({
+  "shell-source/node_modules/mdast-util-to-markdown/lib/handle/break.js"() {
+    init_define_import_meta_env();
+    init_pattern_in_scope();
+  }
+});
+
+// shell-source/node_modules/longest-streak/index.js
+function longestStreak(value, substring) {
+  const source = String(value);
+  let index3 = source.indexOf(substring);
+  let expected = index3;
+  let count = 0;
+  let max = 0;
+  if (typeof substring !== "string") {
+    throw new TypeError("Expected substring");
+  }
+  while (index3 !== -1) {
+    if (index3 === expected) {
+      if (++count > max) {
+        max = count;
+      }
+    } else {
+      count = 1;
+    }
+    expected = index3 + substring.length;
+    index3 = source.indexOf(substring, expected);
+  }
+  return max;
+}
+var init_longest_streak = __esm({
+  "shell-source/node_modules/longest-streak/index.js"() {
+    init_define_import_meta_env();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-markdown/lib/util/format-code-as-indented.js
+function formatCodeAsIndented(node2, state2) {
+  return Boolean(
+    state2.options.fences === false && node2.value && // If there’s no info…
+    !node2.lang && // And there’s a non-whitespace character…
+    /[^\n\r ]/.test(node2.value) && // And the value doesn’t start or end in a blank…
+    !/^[\t ]*(?:[\n\r]|$)|(?:^|[\n\r])[\t ]*$/.test(node2.value)
+  );
+}
+var init_format_code_as_indented = __esm({
+  "shell-source/node_modules/mdast-util-to-markdown/lib/util/format-code-as-indented.js"() {
+    init_define_import_meta_env();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-markdown/lib/util/check-fence.js
+function checkFence(state2) {
+  const marker = state2.options.fence || "`";
+  if (marker !== "`" && marker !== "~") {
+    throw new Error(
+      "Cannot serialize code with `" + marker + "` for `options.fence`, expected `` ` `` or `~`"
+    );
+  }
+  return marker;
+}
+var init_check_fence = __esm({
+  "shell-source/node_modules/mdast-util-to-markdown/lib/util/check-fence.js"() {
+    init_define_import_meta_env();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-markdown/lib/handle/code.js
+function code2(node2, _, state2, info) {
+  const marker = checkFence(state2);
+  const raw = node2.value || "";
+  if (formatCodeAsIndented(node2, state2)) {
+    const exit4 = state2.enter("codeIndented");
+    const value2 = state2.indentLines(raw, map2);
+    exit4();
+    return value2;
+  }
+  const tracker = state2.createTracker(info);
+  const sequence = marker.repeat(Math.max(longestStreak(raw, marker) + 1, 3));
+  const exit3 = state2.enter("codeFenced");
+  const suffix = marker === "`" ? "GraveAccent" : "Tilde";
+  let value = tracker.move(sequence);
+  if (node2.lang) {
+    const subexit = state2.enter(`codeFencedLang${suffix}`);
+    value += tracker.move(
+      state2.safe(node2.lang, {
+        before: value,
+        after: " ",
+        encode: ["`"],
+        ...tracker.current()
+      })
+    );
+    subexit();
+  }
+  if (node2.lang && node2.meta) {
+    const subexit = state2.enter(`codeFencedMeta${suffix}`);
+    value += tracker.move(" ");
+    value += tracker.move(
+      state2.safe(node2.meta, {
+        before: value,
+        after: "\n",
+        encode: ["`"],
+        ...tracker.current()
+      })
+    );
+    subexit();
+  }
+  value += tracker.move("\n");
+  if (raw) {
+    value += tracker.move(raw + "\n");
+  }
+  value += tracker.move(sequence);
+  exit3();
+  return value;
+}
+function map2(line, _, blank) {
+  return (blank ? "" : "    ") + line;
+}
+var init_code2 = __esm({
+  "shell-source/node_modules/mdast-util-to-markdown/lib/handle/code.js"() {
+    init_define_import_meta_env();
+    init_longest_streak();
+    init_format_code_as_indented();
+    init_check_fence();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-markdown/lib/util/check-quote.js
+function checkQuote(state2) {
+  const marker = state2.options.quote || '"';
+  if (marker !== '"' && marker !== "'") {
+    throw new Error(
+      "Cannot serialize title with `" + marker + "` for `options.quote`, expected `\"`, or `'`"
+    );
+  }
+  return marker;
+}
+var init_check_quote = __esm({
+  "shell-source/node_modules/mdast-util-to-markdown/lib/util/check-quote.js"() {
+    init_define_import_meta_env();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-markdown/lib/handle/definition.js
+function definition2(node2, _, state2, info) {
+  const quote = checkQuote(state2);
+  const suffix = quote === '"' ? "Quote" : "Apostrophe";
+  const exit3 = state2.enter("definition");
+  let subexit = state2.enter("label");
+  const tracker = state2.createTracker(info);
+  let value = tracker.move("[");
+  value += tracker.move(
+    state2.safe(state2.associationId(node2), {
+      before: value,
+      after: "]",
+      ...tracker.current()
+    })
+  );
+  value += tracker.move("]: ");
+  subexit();
+  if (
+    // If there’s no url, or…
+    !node2.url || // If there are control characters, whitespace, or a leading `<`.
+    /^<|[\0- \u007F]/.test(node2.url)
+  ) {
+    subexit = state2.enter("destinationLiteral");
+    value += tracker.move("<");
+    value += tracker.move(
+      state2.safe(node2.url, { before: value, after: ">", ...tracker.current() })
+    );
+    value += tracker.move(">");
+  } else {
+    subexit = state2.enter("destinationRaw");
+    value += tracker.move(
+      state2.safe(node2.url, {
+        before: value,
+        after: node2.title ? " " : "\n",
+        ...tracker.current()
+      })
+    );
+  }
+  subexit();
+  if (node2.title) {
+    subexit = state2.enter(`title${suffix}`);
+    value += tracker.move(" " + quote);
+    value += tracker.move(
+      state2.safe(node2.title, {
+        before: value,
+        after: quote,
+        ...tracker.current()
+      })
+    );
+    value += tracker.move(quote);
+    subexit();
+  }
+  exit3();
+  return value;
+}
+var init_definition2 = __esm({
+  "shell-source/node_modules/mdast-util-to-markdown/lib/handle/definition.js"() {
+    init_define_import_meta_env();
+    init_check_quote();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-markdown/lib/util/check-emphasis.js
+function checkEmphasis(state2) {
+  const marker = state2.options.emphasis || "*";
+  if (marker !== "*" && marker !== "_") {
+    throw new Error(
+      "Cannot serialize emphasis with `" + marker + "` for `options.emphasis`, expected `*`, or `_`"
+    );
+  }
+  return marker;
+}
+var init_check_emphasis = __esm({
+  "shell-source/node_modules/mdast-util-to-markdown/lib/util/check-emphasis.js"() {
+    init_define_import_meta_env();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-markdown/lib/util/character.js
+function firstCharacter(value) {
+  const code4 = value.codePointAt(0);
+  return code4 === void 0 ? "" : String.fromCodePoint(code4);
+}
+function lastCharacter(value) {
+  const code4 = value.codePointAt(value.length - 2);
+  return code4 !== void 0 && code4 > 65535 ? value.slice(-2) : value.slice(-1);
+}
+var init_character = __esm({
+  "shell-source/node_modules/mdast-util-to-markdown/lib/util/character.js"() {
+    init_define_import_meta_env();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-markdown/lib/util/encode-character-reference.js
+function encodeCharacterReference(code4) {
+  return "&#x" + code4.toString(16).toUpperCase() + ";";
+}
+var init_encode_character_reference = __esm({
+  "shell-source/node_modules/mdast-util-to-markdown/lib/util/encode-character-reference.js"() {
+    init_define_import_meta_env();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-markdown/lib/util/encode-info.js
+function encodeInfo(outside, inside, marker) {
+  const outsideKind = classifyCharacter(outside);
+  const insideKind = classifyCharacter(inside);
+  if (outsideKind === void 0) {
+    return insideKind === void 0 ? (
+      // Letter inside:
+      // we have to encode *both* letters for `_` as it is looser.
+      // it already forms for `*` (and GFMs `~`).
+      marker === "_" ? { inside: true, outside: true } : { inside: false, outside: false }
+    ) : insideKind === 1 ? (
+      // Whitespace inside: encode both (letter, whitespace).
+      { inside: true, outside: true }
+    ) : (
+      // Punctuation inside: encode outer (letter)
+      { inside: false, outside: true }
+    );
+  }
+  if (outsideKind === 1) {
+    return insideKind === void 0 ? (
+      // Letter inside: already forms.
+      { inside: false, outside: false }
+    ) : insideKind === 1 ? (
+      // Whitespace inside: encode both (whitespace).
+      { inside: true, outside: true }
+    ) : (
+      // Punctuation inside: already forms.
+      { inside: false, outside: false }
+    );
+  }
+  return insideKind === void 0 ? (
+    // Letter inside: already forms.
+    { inside: false, outside: false }
+  ) : insideKind === 1 ? (
+    // Whitespace inside: encode inner (whitespace).
+    { inside: true, outside: false }
+  ) : (
+    // Punctuation inside: already forms.
+    { inside: false, outside: false }
+  );
+}
+var init_encode_info = __esm({
+  "shell-source/node_modules/mdast-util-to-markdown/lib/util/encode-info.js"() {
+    init_define_import_meta_env();
+    init_micromark_util_classify_character();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-markdown/lib/util/html-kind.js
+function htmlKind(value) {
+  let index3 = 0;
+  let code4 = value.charCodeAt(index3);
+  while (code4 === 9 || code4 === 32) {
+    code4 = value.charCodeAt(++index3);
+  }
+  if (code4 !== 60) return;
+  code4 = value.charCodeAt(++index3);
+  if (code4 === 33) {
+    code4 = value.charCodeAt(++index3);
+    if (code4 === 45) return 2;
+    if (code4 === 91) return 5;
+    if (asciiAlpha(code4)) return 4;
+    return;
+  }
+  if (code4 === 63) return 3;
+  const closing = code4 === 47;
+  if (closing) code4 = value.charCodeAt(++index3);
+  if (!asciiAlpha(code4)) return;
+  const start2 = index3;
+  while (code4 === 45 || asciiAlphanumeric(code4)) {
+    code4 = value.charCodeAt(++index3);
+  }
+  const name2 = value.slice(start2, index3).toLowerCase();
+  if (!closing && code4 !== 47 && htmlRawNames.includes(name2)) {
+    return 1;
+  }
+  return htmlBlockNames.includes(name2) ? 6 : 7;
+}
+var init_html_kind = __esm({
+  "shell-source/node_modules/mdast-util-to-markdown/lib/util/html-kind.js"() {
+    init_define_import_meta_env();
+    init_micromark_util_character();
+    init_micromark_util_html_tag_name();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-markdown/lib/util/container-phrasing.js
+function candidates(tokens, involved, runOf) {
+  const related = /* @__PURE__ */ new Set();
+  for (const token of tokens) {
+    const siblings = runOf.get(token);
+    if (siblings && token.attention && involved.some((d) => d.attention === token.attention)) {
+      for (const sibling of siblings.tokens) {
+        related.add(sibling.attention);
+      }
+    }
+  }
+  const ordered = [];
+  for (const token of tokens) {
+    if (token.attention && related.delete(token.attention)) {
+      ordered.push(token.attention);
+    }
+  }
+  ordered.reverse();
+  return ordered;
+}
+function check(tokens, before, after) {
+  const runs = [];
+  const wrong = /* @__PURE__ */ new Map();
+  const runOf = /* @__PURE__ */ new Map();
+  let index3 = 0;
+  while (index3 < tokens.length) {
+    if (!tokens[index3].attention) {
+      index3++;
+      continue;
+    }
+    const marker = tokens[index3].value.charAt(0);
+    const strict = builtins.get(marker);
+    let end = index3 + 1;
+    while (end < tokens.length && tokens[end].attention && tokens[end].value.charAt(0) === marker) {
+      end++;
+    }
+    const head = index3 ? tokens[index3 - 1].value : before;
+    const previous3 = classifyCharacter(head.charCodeAt(head.length - 1));
+    const next = classifyCharacter(
+      (end < tokens.length ? tokens[end].value : after).charCodeAt(0)
+    );
+    const open = !next || next === 2 && Boolean(previous3);
+    const close = !previous3 || previous3 === 2 && Boolean(next);
+    const run = {
+      tokens: tokens.slice(index3, end),
+      markers: [],
+      start: 0,
+      end: 0,
+      // Underscores are strict, they cannot open or close inside words.
+      open: strict ? open && (Boolean(previous3) || !close) : open,
+      close: strict ? close && (Boolean(next) || !open) : close,
+      // All builtins can split runs.
+      split: strict !== void 0
+    };
+    for (const token of run.tokens) {
+      wrong.set(token, [...run.tokens]);
+      runOf.set(token, run);
+      let size = token.value.length;
+      while (size--) run.markers.push(token);
+    }
+    run.end = run.markers.length;
+    runs.push(run);
+    index3 = end;
+  }
+  pair(runs, wrong);
+  index3 = -1;
+  while (++index3 < tokens.length) {
+    const involved = wrong.get(tokens[index3]);
+    if (involved) return { attention: candidates(tokens, involved, runOf), index: index3 };
+  }
+}
+function encode(tokens, start2) {
+  const token = tokens[start2 ? 0 : tokens.length - 1];
+  if (!token || token.attention) return;
+  const character = start2 ? firstCharacter(token.value) : lastCharacter(token.value);
+  const reference = encodeCharacterReference(
+    /** @type {number} */
+    character.codePointAt(0)
+  );
+  if (start2) {
+    token.value = reference + token.value.slice(character.length);
+  } else {
+    let value = token.value.slice(0, token.value.length - character.length);
+    let escapes = 0;
+    while (value.charCodeAt(value.length - 1 - escapes) === 92) {
+      escapes++;
+    }
+    if (escapes % 2) value += "\\";
+    token.value = value + reference;
+  }
+}
+function improve(items, chosen, mistake, before, after) {
+  for (const attention4 of mistake.attention) {
+    const current = chosen.get(attention4) || attention4.sequences[0];
+    for (const sequence of attention4.sequences) {
+      if (sequence === current) continue;
+      const trial = new Map(chosen);
+      trial.set(attention4, sequence);
+      const tokens = render(items, trial, before, after);
+      const next = check(tokens, before, after);
+      if (!next || next.index > mistake.index) {
+        return { chosen: trial, mistake: next, tokens };
+      }
+    }
+  }
+}
+function pair(runs, wrong) {
+  const openersByMarker = /* @__PURE__ */ new Map();
+  for (const closer of runs) {
+    const marker = closer.tokens[0].value.charAt(0);
+    let openers = openersByMarker.get(marker);
+    if (!openers) {
+      openers = [];
+      openersByMarker.set(marker, openers);
+    }
+    let open = closer.close ? openers.length : 0;
+    while (open-- && closer.start < closer.end) {
+      const opener = openers[open];
+      const openerSize = opener.end - opener.start;
+      const closerSize = closer.end - closer.start;
+      if (closer.split ? (
+        // The rule of 3, on the sizes that are left.
+        (opener.close || closer.open) && closerSize % 3 && !((openerSize + closerSize) % 3)
+      ) : (
+        // Others pair whole runs of the same size.
+        openerSize !== opener.markers.length || openerSize !== closerSize
+      )) {
+        continue;
+      }
+      const size = closer.split ? openerSize > 1 && closerSize > 1 ? 2 : 1 : closerSize;
+      const opening = opener.markers.slice(opener.end - size, opener.end);
+      const closing = closer.markers.slice(closer.start, closer.start + size);
+      const openToken = opening[0];
+      const closeToken = closing[0];
+      if (
+        // Whole sequences:
+        // the markers of a sequence are next to each other,
+        // so if the first and last marker are of one sequence of that size,
+        // all markers are exactly that sequence.
+        openToken === opening[size - 1] && openToken.value.length === size && closeToken === closing[size - 1] && closeToken.value.length === size && // Of the same attention, so its opening and closing sequence.
+        openToken.attention === closeToken.attention
+      ) {
+        wrong.delete(openToken);
+        wrong.delete(closeToken);
+      } else {
+        const involved = [.../* @__PURE__ */ new Set([...opening, ...closing])];
+        for (const token of involved) {
+          const list4 = wrong.get(token);
+          if (list4) list4.push(...involved);
+        }
+      }
+      opener.end -= size;
+      closer.start += size;
+      if (opener.start === opener.end) openers.splice(open, 1);
+      open = openers.length;
+    }
+    if (closer.open && closer.start < closer.end) openers.push(closer);
+  }
+}
+function attentionSequences(type, markers, sizes) {
+  if (markers.length === 0) {
+    throw new Error(
+      "Cannot serialize `" + type + "` as attention without markers, expected one or more markers"
+    );
+  }
+  if (sizes.length === 0) {
+    throw new Error(
+      "Cannot serialize `" + type + "` as attention without sizes, expected one or more sizes"
+    );
+  }
+  for (const size of sizes) {
+    if (!Number.isSafeInteger(size) || size < 1) {
+      throw new Error(
+        "Cannot serialize `" + type + "` as attention with `" + size + "` as size, expected positive integer"
+      );
+    }
+  }
+  const sequences = [];
+  for (const marker of markers) {
+    if (marker.length !== 1) {
+      throw new Error(
+        "Cannot serialize `" + type + "` as attention with `" + marker + "` as marker, expected a single ascii character"
+      );
+    }
+    if (!asciiPunctuation(marker.charCodeAt(0))) {
+      throw new Error(
+        "Cannot serialize `" + type + "` as attention with `" + marker + "` as marker, expected ascii punctuation"
+      );
+    }
+    for (const size of sizes) {
+      sequences.push(marker.repeat(size));
+    }
+  }
+  return sequences;
+}
+function phrasing2(parent, state2, info) {
+  const indexStack = state2.indexStack;
+  const children = parent.children || [];
+  const results = [];
+  let index3 = -1;
+  let before = info.before;
+  indexStack.push(-1);
+  let tracker = state2.createTracker(info);
+  while (++index3 < children.length) {
+    const child = children[index3];
+    let after;
+    indexStack[indexStack.length - 1] = index3;
+    if (index3 + 1 < children.length) {
+      let handle3 = state2.handle.handlers[children[index3 + 1].type];
+      if (handle3 && handle3.peek) handle3 = handle3.peek;
+      after = handle3 ? firstCharacter(
+        handle3(children[index3 + 1], parent, state2, {
+          before: "",
+          after: "",
+          ...tracker.current()
+        })
+      ) : "";
+    } else {
+      after = info.after;
+    }
+    const previous3 = results[results.length - 1];
+    if (typeof previous3 === "string" && (before === "\r" || before === "\n") && child.type === "html" && htmlKind(child.value) !== 7) {
+      results[results.length - 1] = previous3.replace(/(\r?\n|\r)$/, " ");
+      before = " ";
+      tracker = state2.createTracker(info);
+      tracker.move(serialize3(results, info.before, info.after));
+    }
+    const handle2 = state2.handle.handlers[child.type];
+    if (handle2 && handle2.attention) {
+      const item = attentionItem(
+        /** @type {PhrasingParents} */
+        child,
+        handle2.attention,
+        state2,
+        tracker
+      );
+      if (!item) continue;
+      results.push(item);
+      before = lastCharacter(item.sequences[0]);
+    } else {
+      const value = state2.handle(child, parent, state2, {
+        ...tracker.current(),
+        after,
+        before
+      });
+      if (!value) continue;
+      tracker.move(value);
+      results.push(value);
+      before = lastCharacter(value);
+    }
+  }
+  indexStack.pop();
+  return results;
+}
+function attentionItem(node2, attention4, state2, tracker) {
+  const { construct: construct3, markers, sizes } = attention4(node2, state2);
+  const sequences = attentionSequences(node2.type, markers, sizes);
+  const sequence = sequences[0];
+  const exit3 = state2.enter(construct3);
+  const inside = state2.createTracker(tracker.current());
+  inside.move(sequence);
+  const children = phrasing2(node2, state2, {
+    ...inside.current(),
+    before: sequence,
+    after: sequence
+  });
+  exit3();
+  if (children.length === 0) return;
+  tracker.move(sequence);
+  tracker.move(serialize3(children, sequence, sequence));
+  tracker.move(sequence);
+  return { children, sequences };
+}
+function fix(items, chosen, before, after) {
+  let tokens = render(items, chosen, before, after);
+  let mistake = check(tokens, before, after);
+  while (mistake) {
+    const next = improve(items, chosen, mistake, before, after);
+    if (!next) return;
+    chosen = next.chosen;
+    tokens = next.tokens;
+    mistake = next.mistake;
+  }
+  return tokens;
+}
+function guess(items, chosen, before, after) {
+  let previous3 = before;
+  let index3 = -1;
+  while (++index3 < items.length) {
+    const item = items[index3];
+    if (typeof item === "string") {
+      previous3 = "";
+      continue;
+    }
+    const next = index3 === items.length - 1 ? after : "";
+    const sequence = item.sequences.find(function(value) {
+      const marker = value.charAt(0);
+      return marker !== previous3.charAt(0) && marker !== next.charAt(0) || items.length === 1 && builtins.has(marker) && value.length > before.length;
+    }) || item.sequences[0];
+    if (sequence !== item.sequences[0]) chosen.set(item, sequence);
+    guess(item.children, chosen, sequence, sequence);
+    previous3 = sequence;
+  }
+}
+function render(items, chosen, before, after) {
+  const tokens = [];
+  let encodeAfter;
+  let previous3 = lastCharacter(before);
+  let index3 = -1;
+  while (++index3 < items.length) {
+    const item = items[index3];
+    if (typeof item === "string") {
+      const token = { value: item, attention: void 0 };
+      if (encodeAfter && encodeAfter === firstCharacter(item)) {
+        encode([token], true);
+      }
+      encodeAfter = void 0;
+      tokens.push(token);
+      if (token.value) previous3 = lastCharacter(token.value);
+      continue;
+    }
+    const sequence = chosen.get(item) || item.sequences[0];
+    const marker = sequence.charAt(0);
+    const next = items[index3 + 1];
+    const outsideBefore = previous3;
+    let outsideAfter = firstCharacter(
+      next === void 0 ? after : typeof next === "string" ? next : chosen.get(next) || next.sequences[0]
+    );
+    const inside = render(item.children, chosen, sequence, sequence);
+    let end = inside.length;
+    while (end && inside[end - 1].value === "\\\n") end--;
+    const breaks = inside.splice(end);
+    if (breaks.length > 0) outsideAfter = "\\";
+    if (inside.length === 0) {
+      tokens.push(...breaks);
+      previous3 = "\n";
+      continue;
+    }
+    const head = inside[0].value;
+    const open = encodeInfo(
+      outsideBefore.charCodeAt(outsideBefore.length - 1),
+      head.charCodeAt(0),
+      marker
+    );
+    if (open.inside) encode(inside, true);
+    const tail = lastCharacter(inside[inside.length - 1].value);
+    const close = encodeInfo(
+      outsideAfter.charCodeAt(0),
+      tail.charCodeAt(tail.length - 1),
+      marker
+    );
+    if (close.inside) encode(inside, false);
+    if (open.outside && outsideBefore !== "\n" && outsideBefore !== "\r") {
+      encode(tokens, false);
+    }
+    if (close.outside) encodeAfter = outsideAfter;
+    tokens.push(
+      { value: sequence, attention: item },
+      ...inside,
+      { value: sequence, attention: item },
+      ...breaks
+    );
+    previous3 = breaks.length > 0 ? "\n" : sequence.charAt(sequence.length - 1);
+  }
+  return tokens;
+}
+function serialize3(items, before, after) {
+  const guessed = /* @__PURE__ */ new Map();
+  guess(items, guessed, before, after);
+  const tokens = (
+    // Start from guesses (based on the preferred sequences).
+    (guessed.size > 0 ? fix(items, guessed, before, after) : void 0) || // If stuck, start from the preferred sequences instead.
+    fix(items, /* @__PURE__ */ new Map(), before, after) || // If stuck again, use the preferred sequences as they are.
+    render(items, /* @__PURE__ */ new Map(), before, after)
+  );
+  let result = "";
+  for (const token of tokens) result += token.value;
+  return result;
+}
+var builtins;
+var init_container_phrasing = __esm({
+  "shell-source/node_modules/mdast-util-to-markdown/lib/util/container-phrasing.js"() {
+    init_define_import_meta_env();
+    init_micromark_util_character();
+    init_micromark_util_classify_character();
+    init_character();
+    init_encode_character_reference();
+    init_encode_info();
+    init_html_kind();
+    builtins = /* @__PURE__ */ new Map([
+      ["*", false],
+      ["_", true]
+    ]);
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-markdown/lib/handle/emphasis.js
+function emphasis2(node2, _, state2, info) {
+  const exit3 = state2.enter("phrasing");
+  const item = attentionItem(node2, attention2, state2, state2.createTracker(info));
+  const value = item ? serialize3([item], info.before, info.after) : "";
+  exit3();
+  return value;
+}
+function attention2(_, state2) {
+  const marker = checkEmphasis(state2);
+  return {
+    construct: "emphasis",
+    markers: marker === "*" ? ["*", "_"] : ["_", "*"],
+    sizes: [1]
+  };
+}
+function peek(_, _1, state2) {
+  return state2.options.emphasis || "*";
+}
+var init_emphasis2 = __esm({
+  "shell-source/node_modules/mdast-util-to-markdown/lib/handle/emphasis.js"() {
+    init_define_import_meta_env();
+    init_check_emphasis();
+    init_container_phrasing();
+    emphasis2.attention = attention2;
+    emphasis2.peek = peek;
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-markdown/lib/util/format-heading-as-setext.js
+function formatHeadingAsSetext(node2, state2) {
+  let literalWithBreak = false;
+  visit(node2, function(node3) {
+    if ("value" in node3 && /\r?\n|\r/.test(node3.value) || node3.type === "break") {
+      literalWithBreak = true;
+      return EXIT;
+    }
+  });
+  return Boolean(
+    (!node2.depth || node2.depth < 3) && toString(node2) && (state2.options.setext || literalWithBreak)
+  );
+}
+var init_format_heading_as_setext = __esm({
+  "shell-source/node_modules/mdast-util-to-markdown/lib/util/format-heading-as-setext.js"() {
+    init_define_import_meta_env();
+    init_unist_util_visit();
+    init_mdast_util_to_string();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-markdown/lib/handle/heading.js
+function heading2(node2, _, state2, info) {
+  const rank = Math.max(Math.min(6, node2.depth || 1), 1);
+  const tracker = state2.createTracker(info);
+  if (formatHeadingAsSetext(node2, state2)) {
+    const exit4 = state2.enter("headingSetext");
+    const subexit2 = state2.enter("phrasing");
+    const value2 = state2.containerPhrasing(node2, {
+      ...tracker.current(),
+      before: "\n",
+      after: "\n"
+    });
+    subexit2();
+    exit4();
+    return value2 + "\n" + (rank === 1 ? "=" : "-").repeat(
+      // The whole size…
+      value2.length - // Minus the position of the character after the last EOL (or
+      // 0 if there is none)…
+      (Math.max(value2.lastIndexOf("\r"), value2.lastIndexOf("\n")) + 1)
+    );
+  }
+  const sequence = "#".repeat(rank);
+  const exit3 = state2.enter("headingAtx");
+  const subexit = state2.enter("phrasing");
+  tracker.move(sequence + " ");
+  let value = state2.containerPhrasing(node2, {
+    before: "# ",
+    after: "\n",
+    ...tracker.current()
+  });
+  const head = value.charCodeAt(0);
+  if (head === 9 || head === 32) {
+    value = encodeCharacterReference(head) + value.slice(1);
+  }
+  value = value ? sequence + " " + value : sequence;
+  if (state2.options.closeAtx) {
+    value += " " + sequence;
+  }
+  subexit();
+  exit3();
+  return value;
+}
+var init_heading2 = __esm({
+  "shell-source/node_modules/mdast-util-to-markdown/lib/handle/heading.js"() {
+    init_define_import_meta_env();
+    init_encode_character_reference();
+    init_format_heading_as_setext();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-markdown/lib/handle/html.js
+function html5(node2) {
+  return node2.value || "";
+}
+function htmlPeek() {
+  return "<";
+}
+var init_html3 = __esm({
+  "shell-source/node_modules/mdast-util-to-markdown/lib/handle/html.js"() {
+    init_define_import_meta_env();
+    html5.peek = htmlPeek;
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-markdown/lib/handle/image.js
+function image2(node2, _, state2, info) {
+  const quote = checkQuote(state2);
+  const suffix = quote === '"' ? "Quote" : "Apostrophe";
+  const exit3 = state2.enter("image");
+  let subexit = state2.enter("label");
+  const tracker = state2.createTracker(info);
+  let value = tracker.move("![");
+  value += tracker.move(
+    state2.safe(node2.alt, { before: value, after: "]", ...tracker.current() })
+  );
+  value += tracker.move("](");
+  subexit();
+  if (
+    // If there’s no url but there is a title…
+    !node2.url && node2.title || // If there are control characters, whitespace, or a leading `<`.
+    /^<|[\0- \u007F]/.test(node2.url)
+  ) {
+    subexit = state2.enter("destinationLiteral");
+    value += tracker.move("<");
+    value += tracker.move(
+      state2.safe(node2.url, { before: value, after: ">", ...tracker.current() })
+    );
+    value += tracker.move(">");
+  } else {
+    subexit = state2.enter("destinationRaw");
+    value += tracker.move(
+      state2.safe(node2.url, {
+        before: value,
+        after: node2.title ? " " : ")",
+        ...tracker.current()
+      })
+    );
+  }
+  subexit();
+  if (node2.title) {
+    subexit = state2.enter(`title${suffix}`);
+    value += tracker.move(" " + quote);
+    value += tracker.move(
+      state2.safe(node2.title, {
+        before: value,
+        after: quote,
+        ...tracker.current()
+      })
+    );
+    value += tracker.move(quote);
+    subexit();
+  }
+  value += tracker.move(")");
+  exit3();
+  return value;
+}
+function imagePeek() {
+  return "!";
+}
+var init_image2 = __esm({
+  "shell-source/node_modules/mdast-util-to-markdown/lib/handle/image.js"() {
+    init_define_import_meta_env();
+    init_check_quote();
+    image2.peek = imagePeek;
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-markdown/lib/handle/image-reference.js
+function imageReference2(node2, _, state2, info) {
+  const type = node2.referenceType;
+  const exit3 = state2.enter("imageReference");
+  let subexit = state2.enter("label");
+  const tracker = state2.createTracker(info);
+  let value = tracker.move("![");
+  const alt = state2.safe(node2.alt, {
+    before: value,
+    after: "]",
+    ...tracker.current()
+  });
+  value += tracker.move(alt + "][");
+  subexit();
+  const stack = state2.stack;
+  state2.stack = stack.filter(function(d) {
+    return d !== "phrasing";
+  });
+  subexit = state2.enter("reference");
+  const reference = state2.safe(state2.associationId(node2), {
+    before: value,
+    after: "]",
+    ...tracker.current()
+  });
+  subexit();
+  state2.stack = stack;
+  exit3();
+  if (type === "full" || !alt || alt !== reference) {
+    value += tracker.move(reference + "]");
+  } else if (type === "shortcut") {
+    value = value.slice(0, -1);
+  } else {
+    value += tracker.move("]");
+  }
+  return value;
+}
+function imageReferencePeek() {
+  return "!";
+}
+var init_image_reference2 = __esm({
+  "shell-source/node_modules/mdast-util-to-markdown/lib/handle/image-reference.js"() {
+    init_define_import_meta_env();
+    imageReference2.peek = imageReferencePeek;
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-markdown/lib/handle/inline-code.js
+function inlineCode2(node2, _, state2) {
+  let value = node2.value || "";
+  let sequence = "`";
+  let index3 = -1;
+  while (new RegExp("(^|[^`])" + sequence + "([^`]|$)").test(value)) {
+    sequence += "`";
+  }
+  if (/[^\n\r ]/.test(value) && (/^[\n\r ]/.test(value) && /[\n\r ]$/.test(value) || /^`|`$/.test(value))) {
+    value = " " + value + " ";
+  }
+  while (++index3 < state2.unsafe.length) {
+    const pattern = state2.unsafe[index3];
+    const expression = state2.compilePattern(pattern);
+    if (!pattern.atBreak) continue;
+    let match;
+    while (match = expression.exec(value)) {
+      let position3 = match.index;
+      if (value.charCodeAt(position3) === 10 && value.charCodeAt(position3 - 1) === 13) {
+        position3--;
+      }
+      value = value.slice(0, position3) + " " + value.slice(match.index + 1);
+    }
+  }
+  return sequence + value + sequence;
+}
+function inlineCodePeek() {
+  return "`";
+}
+var init_inline_code2 = __esm({
+  "shell-source/node_modules/mdast-util-to-markdown/lib/handle/inline-code.js"() {
+    init_define_import_meta_env();
+    inlineCode2.peek = inlineCodePeek;
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-markdown/lib/util/format-link-as-autolink.js
+function formatLinkAsAutolink(node2, state2) {
+  const raw = toString(node2);
+  return Boolean(
+    !state2.options.resourceLink && // If there’s a url…
+    node2.url && // And there’s no title…
+    !node2.title && // And the content of `node` is a single text node…
+    node2.children && node2.children.length === 1 && node2.children[0].type === "text" && // And if the url is the same as the content…
+    (raw === node2.url || "mailto:" + raw === node2.url) && // And that starts w/ a protocol…
+    /^[a-z][+\-.a-z]+:/i.test(node2.url) && // And that doesn’t contain ASCII control codes (character escapes and
+    // references don’t work), space, or angle brackets…
+    !/[\0- <>\u007F]/.test(node2.url)
+  );
+}
+var init_format_link_as_autolink = __esm({
+  "shell-source/node_modules/mdast-util-to-markdown/lib/util/format-link-as-autolink.js"() {
+    init_define_import_meta_env();
+    init_mdast_util_to_string();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-markdown/lib/handle/link.js
+function link2(node2, _, state2, info) {
+  const quote = checkQuote(state2);
+  const suffix = quote === '"' ? "Quote" : "Apostrophe";
+  const tracker = state2.createTracker(info);
+  if (formatLinkAsAutolink(node2, state2)) {
+    const stack = state2.stack;
+    state2.stack = stack.filter(function(d) {
+      return d !== "phrasing";
+    });
+    const exit4 = state2.enter("autolink");
+    let value2 = tracker.move("<");
+    value2 += tracker.move(
+      state2.containerPhrasing(node2, {
+        before: value2,
+        after: ">",
+        ...tracker.current()
+      })
+    );
+    value2 += tracker.move(">");
+    exit4();
+    state2.stack = stack;
+    return value2;
+  }
+  const exit3 = state2.enter("link");
+  let subexit = state2.enter("label");
+  let value = tracker.move("[");
+  const text8 = state2.containerPhrasing(node2, {
+    before: value,
+    after: "](",
+    ...tracker.current()
+  });
+  value += tracker.move(text8);
+  subexit();
+  value += tracker.move("](");
+  const enclose = /^<|[\0- \u007F]/.test(node2.url);
+  const last = info.before.charAt(info.before.length - 1);
+  let title = node2.title || void 0;
+  if (!title && !enclose && (last === "\n" || last === "\r")) {
+    let index3 = 0;
+    while (index3 < text8.length && text8.charCodeAt(index3) !== 93) {
+      index3 += text8.charCodeAt(index3) === 92 ? 2 : 1;
+    }
+    if (text8.charCodeAt(index3 + 1) === 58) title = "";
+  }
+  if (
+    // If there’s no url but there is a title…
+    !node2.url && typeof title === "string" || // If there are control characters or whitespace.
+    enclose
+  ) {
+    subexit = state2.enter("destinationLiteral");
+    value += tracker.move("<");
+    value += tracker.move(
+      state2.safe(node2.url, { before: value, after: ">", ...tracker.current() })
+    );
+    value += tracker.move(">");
+  } else {
+    subexit = state2.enter("destinationRaw");
+    value += tracker.move(
+      state2.safe(node2.url, {
+        before: value,
+        after: typeof title === "string" ? " " : ")",
+        ...tracker.current()
+      })
+    );
+  }
+  subexit();
+  if (typeof title === "string") {
+    subexit = state2.enter(`title${suffix}`);
+    value += tracker.move(" " + quote);
+    value += tracker.move(
+      state2.safe(title, {
+        before: value,
+        after: quote,
+        ...tracker.current()
+      })
+    );
+    value += tracker.move(quote);
+    subexit();
+  }
+  value += tracker.move(")");
+  exit3();
+  return value;
+}
+function linkPeek(node2, _, state2) {
+  return formatLinkAsAutolink(node2, state2) ? "<" : "[";
+}
+var init_link2 = __esm({
+  "shell-source/node_modules/mdast-util-to-markdown/lib/handle/link.js"() {
+    init_define_import_meta_env();
+    init_check_quote();
+    init_format_link_as_autolink();
+    link2.peek = linkPeek;
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-markdown/lib/handle/link-reference.js
+function linkReference2(node2, _, state2, info) {
+  const type = node2.referenceType;
+  const exit3 = state2.enter("linkReference");
+  let subexit = state2.enter("label");
+  const tracker = state2.createTracker(info);
+  let value = tracker.move("[");
+  const text8 = state2.containerPhrasing(node2, {
+    before: value,
+    after: "]",
+    ...tracker.current()
+  });
+  value += tracker.move(text8 + "][");
+  subexit();
+  const stack = state2.stack;
+  state2.stack = stack.filter(function(d) {
+    return d !== "phrasing";
+  });
+  subexit = state2.enter("reference");
+  const reference = state2.safe(state2.associationId(node2), {
+    before: value,
+    after: "]",
+    ...tracker.current()
+  });
+  subexit();
+  state2.stack = stack;
+  exit3();
+  if (type === "full" || !text8 || text8 !== reference) {
+    value += tracker.move(reference + "]");
+  } else if (type === "shortcut") {
+    value = value.slice(0, -1);
+  } else {
+    value += tracker.move("]");
+  }
+  return value;
+}
+function linkReferencePeek() {
+  return "[";
+}
+var init_link_reference2 = __esm({
+  "shell-source/node_modules/mdast-util-to-markdown/lib/handle/link-reference.js"() {
+    init_define_import_meta_env();
+    linkReference2.peek = linkReferencePeek;
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-markdown/lib/util/check-bullet.js
+function checkBullet(state2) {
+  const marker = state2.options.bullet || "*";
+  if (marker !== "*" && marker !== "+" && marker !== "-") {
+    throw new Error(
+      "Cannot serialize items with `" + marker + "` for `options.bullet`, expected `*`, `+`, or `-`"
+    );
+  }
+  return marker;
+}
+var init_check_bullet = __esm({
+  "shell-source/node_modules/mdast-util-to-markdown/lib/util/check-bullet.js"() {
+    init_define_import_meta_env();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-markdown/lib/util/check-bullet-other.js
+function checkBulletOther(state2) {
+  const bullet = checkBullet(state2);
+  const bulletOther = state2.options.bulletOther;
+  if (!bulletOther) {
+    return bullet === "*" ? "-" : "*";
+  }
+  if (bulletOther !== "*" && bulletOther !== "+" && bulletOther !== "-") {
+    throw new Error(
+      "Cannot serialize items with `" + bulletOther + "` for `options.bulletOther`, expected `*`, `+`, or `-`"
+    );
+  }
+  if (bulletOther === bullet) {
+    throw new Error(
+      "Expected `bullet` (`" + bullet + "`) and `bulletOther` (`" + bulletOther + "`) to be different"
+    );
+  }
+  return bulletOther;
+}
+var init_check_bullet_other = __esm({
+  "shell-source/node_modules/mdast-util-to-markdown/lib/util/check-bullet-other.js"() {
+    init_define_import_meta_env();
+    init_check_bullet();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-markdown/lib/util/check-bullet-ordered.js
+function checkBulletOrdered(state2) {
+  const marker = state2.options.bulletOrdered || ".";
+  if (marker !== "." && marker !== ")") {
+    throw new Error(
+      "Cannot serialize items with `" + marker + "` for `options.bulletOrdered`, expected `.` or `)`"
+    );
+  }
+  return marker;
+}
+var init_check_bullet_ordered = __esm({
+  "shell-source/node_modules/mdast-util-to-markdown/lib/util/check-bullet-ordered.js"() {
+    init_define_import_meta_env();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-markdown/lib/util/check-rule.js
+function checkRule(state2) {
+  const marker = state2.options.rule || "*";
+  if (marker !== "*" && marker !== "-" && marker !== "_") {
+    throw new Error(
+      "Cannot serialize rules with `" + marker + "` for `options.rule`, expected `*`, `-`, or `_`"
+    );
+  }
+  return marker;
+}
+var init_check_rule = __esm({
+  "shell-source/node_modules/mdast-util-to-markdown/lib/util/check-rule.js"() {
+    init_define_import_meta_env();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-markdown/lib/handle/list.js
+function list3(node2, parent, state2, info) {
+  const exit3 = state2.enter("list");
+  const bulletCurrent = state2.bulletCurrent;
+  let bullet = node2.ordered ? checkBulletOrdered(state2) : checkBullet(state2);
+  const bulletOther = node2.ordered ? bullet === "." ? ")" : "." : checkBulletOther(state2);
+  let useDifferentMarker = parent && state2.bulletLastUsed ? bullet === state2.bulletLastUsed : false;
+  if (!node2.ordered) {
+    const firstListItem = node2.children ? node2.children[0] : void 0;
+    if (
+      // Bullet could be used as a thematic break marker:
+      (bullet === "*" || bullet === "-") && // Empty first list item:
+      firstListItem && (!firstListItem.children || !firstListItem.children[0]) && // Directly in two other list items:
+      state2.stack[state2.stack.length - 1] === "list" && state2.stack[state2.stack.length - 2] === "listItem" && state2.stack[state2.stack.length - 3] === "list" && state2.stack[state2.stack.length - 4] === "listItem" && // That are each the first child.
+      state2.indexStack[state2.indexStack.length - 1] === 0 && state2.indexStack[state2.indexStack.length - 2] === 0 && state2.indexStack[state2.indexStack.length - 3] === 0
+    ) {
+      useDifferentMarker = true;
+    }
+    if (checkRule(state2) === bullet && firstListItem) {
+      let index3 = -1;
+      while (++index3 < node2.children.length) {
+        const item = node2.children[index3];
+        if (item && item.type === "listItem" && item.children && item.children[0] && item.children[0].type === "thematicBreak") {
+          useDifferentMarker = true;
+          break;
+        }
+      }
+    }
+  }
+  if (useDifferentMarker) {
+    bullet = bulletOther;
+  }
+  state2.bulletCurrent = bullet;
+  const value = state2.containerFlow(node2, info);
+  state2.bulletLastUsed = bullet;
+  state2.bulletCurrent = bulletCurrent;
+  exit3();
+  return value;
+}
+var init_list3 = __esm({
+  "shell-source/node_modules/mdast-util-to-markdown/lib/handle/list.js"() {
+    init_define_import_meta_env();
+    init_check_bullet();
+    init_check_bullet_other();
+    init_check_bullet_ordered();
+    init_check_rule();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-markdown/lib/util/check-list-item-indent.js
+function checkListItemIndent(state2) {
+  const style = state2.options.listItemIndent || "one";
+  if (style !== "tab" && style !== "one" && style !== "mixed") {
+    throw new Error(
+      "Cannot serialize items with `" + style + "` for `options.listItemIndent`, expected `tab`, `one`, or `mixed`"
+    );
+  }
+  return style;
+}
+var init_check_list_item_indent = __esm({
+  "shell-source/node_modules/mdast-util-to-markdown/lib/util/check-list-item-indent.js"() {
+    init_define_import_meta_env();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-markdown/lib/handle/list-item.js
+function listItem2(node2, parent, state2, info) {
+  const listItemIndent = checkListItemIndent(state2);
+  let bullet = state2.bulletCurrent || checkBullet(state2);
+  if (parent && parent.type === "list" && parent.ordered) {
+    bullet = (typeof parent.start === "number" && parent.start > -1 ? parent.start : 1) + (state2.options.incrementListMarker === false ? 0 : parent.children.indexOf(node2)) + bullet;
+  }
+  let size = bullet.length + 1;
+  if (listItemIndent === "tab" || listItemIndent === "mixed" && (parent && parent.type === "list" && parent.spread || node2.spread)) {
+    size = Math.ceil(size / 4) * 4;
+  }
+  const tracker = state2.createTracker(info);
+  tracker.move(bullet + " ".repeat(size - bullet.length));
+  tracker.shift(size);
+  const exit3 = state2.enter("listItem");
+  const value = state2.indentLines(
+    state2.containerFlow(node2, tracker.current()),
+    map3
+  );
+  exit3();
+  return value;
+  function map3(line, index3, blank) {
+    if (index3) {
+      return (blank ? "" : " ".repeat(size)) + line;
+    }
+    return (blank ? bullet : bullet + " ".repeat(size - bullet.length)) + line;
+  }
+}
+var init_list_item2 = __esm({
+  "shell-source/node_modules/mdast-util-to-markdown/lib/handle/list-item.js"() {
+    init_define_import_meta_env();
+    init_check_bullet();
+    init_check_list_item_indent();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-markdown/lib/handle/paragraph.js
+function paragraph2(node2, _, state2, info) {
+  const exit3 = state2.enter("paragraph");
+  const subexit = state2.enter("phrasing");
+  const value = state2.containerPhrasing(node2, info);
+  subexit();
+  exit3();
+  return value;
+}
+var init_paragraph2 = __esm({
+  "shell-source/node_modules/mdast-util-to-markdown/lib/handle/paragraph.js"() {
+    init_define_import_meta_env();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-markdown/lib/handle/root.js
+function root3(node2, _, state2, info) {
+  const hasPhrasing = node2.children.some(function(d) {
+    return phrasing(d);
+  });
+  if (!hasPhrasing) return state2.containerFlow(node2, info);
+  const exit3 = state2.enter("phrasing");
+  const value = state2.containerPhrasing(node2, info);
+  exit3();
+  return value;
+}
+var init_root2 = __esm({
+  "shell-source/node_modules/mdast-util-to-markdown/lib/handle/root.js"() {
+    init_define_import_meta_env();
+    init_mdast_util_phrasing();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-markdown/lib/util/check-strong.js
+function checkStrong(state2) {
+  const marker = state2.options.strong || "*";
+  if (marker !== "*" && marker !== "_") {
+    throw new Error(
+      "Cannot serialize strong with `" + marker + "` for `options.strong`, expected `*`, or `_`"
+    );
+  }
+  return marker;
+}
+var init_check_strong = __esm({
+  "shell-source/node_modules/mdast-util-to-markdown/lib/util/check-strong.js"() {
+    init_define_import_meta_env();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-markdown/lib/handle/strong.js
+function strong2(node2, _, state2, info) {
+  const exit3 = state2.enter("phrasing");
+  const item = attentionItem(node2, attention3, state2, state2.createTracker(info));
+  const value = item ? serialize3([item], info.before, info.after) : "";
+  exit3();
+  return value;
+}
+function attention3(_, state2) {
+  const marker = checkStrong(state2);
+  return {
+    construct: "strong",
+    markers: marker === "*" ? ["*", "_"] : ["_", "*"],
+    sizes: [2]
+  };
+}
+function peek2(_, _1, state2) {
+  return state2.options.strong || "*";
+}
+var init_strong2 = __esm({
+  "shell-source/node_modules/mdast-util-to-markdown/lib/handle/strong.js"() {
+    init_define_import_meta_env();
+    init_check_strong();
+    init_container_phrasing();
+    strong2.attention = attention3;
+    strong2.peek = peek2;
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-markdown/lib/handle/text.js
+function text6(node2, parent, state2, info) {
+  const siblings = parent ? parent.children : [];
+  const index3 = state2.indexStack[state2.indexStack.length - 1];
+  return state2.safe(node2.value, {
+    ...info,
+    afterNode: siblings[index3 + 1],
+    beforeNode: siblings[index3 - 1]
+  });
+}
+var init_text3 = __esm({
+  "shell-source/node_modules/mdast-util-to-markdown/lib/handle/text.js"() {
+    init_define_import_meta_env();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-markdown/lib/util/check-rule-repetition.js
+function checkRuleRepetition(state2) {
+  const repetition = state2.options.ruleRepetition || 3;
+  if (repetition < 3) {
+    throw new Error(
+      "Cannot serialize rules with repetition `" + repetition + "` for `options.ruleRepetition`, expected `3` or more"
+    );
+  }
+  return repetition;
+}
+var init_check_rule_repetition = __esm({
+  "shell-source/node_modules/mdast-util-to-markdown/lib/util/check-rule-repetition.js"() {
+    init_define_import_meta_env();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-markdown/lib/handle/thematic-break.js
+function thematicBreak3(_, _1, state2) {
+  const value = (checkRule(state2) + (state2.options.ruleSpaces ? " " : "")).repeat(checkRuleRepetition(state2));
+  return state2.options.ruleSpaces ? value.slice(0, -1) : value;
+}
+var init_thematic_break3 = __esm({
+  "shell-source/node_modules/mdast-util-to-markdown/lib/handle/thematic-break.js"() {
+    init_define_import_meta_env();
+    init_check_rule_repetition();
+    init_check_rule();
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-markdown/lib/handle/index.js
+var handle;
+var init_handle = __esm({
+  "shell-source/node_modules/mdast-util-to-markdown/lib/handle/index.js"() {
+    init_define_import_meta_env();
+    init_blockquote2();
+    init_break2();
+    init_code2();
+    init_definition2();
+    init_emphasis2();
+    init_heading2();
+    init_html3();
+    init_image2();
+    init_image_reference2();
+    init_inline_code2();
+    init_link2();
+    init_link_reference2();
+    init_list3();
+    init_list_item2();
+    init_paragraph2();
+    init_root2();
+    init_strong2();
+    init_text3();
+    init_thematic_break3();
+    handle = {
+      blockquote: blockquote2,
+      break: hardBreak2,
+      code: code2,
+      definition: definition2,
+      emphasis: emphasis2,
+      hardBreak: hardBreak2,
+      heading: heading2,
+      html: html5,
+      image: image2,
+      imageReference: imageReference2,
+      inlineCode: inlineCode2,
+      link: link2,
+      linkReference: linkReference2,
+      list: list3,
+      listItem: listItem2,
+      paragraph: paragraph2,
+      root: root3,
+      strong: strong2,
+      text: text6,
+      thematicBreak: thematicBreak3
+    };
+  }
+});
+
+// shell-source/node_modules/mdast-util-to-markdown/index.js
+var init_mdast_util_to_markdown = __esm({
+  "shell-source/node_modules/mdast-util-to-markdown/index.js"() {
+    init_define_import_meta_env();
+    init_handle();
+  }
+});
+
+// shell-source/node_modules/mdast-util-gfm-table/lib/index.js
+function gfmTableFromMarkdown() {
+  return {
+    enter: {
+      table: enterTable,
+      tableData: enterCell,
+      tableHeader: enterCell,
+      tableRow: enterRow
+    },
+    exit: {
+      codeText: exitCodeText,
+      table: exitTable,
+      tableData: exit2,
+      tableHeader: exit2,
+      tableRow: exit2
+    }
+  };
+}
+function enterTable(token) {
+  const align = token._align;
+  ok(align, "expected `_align` on table");
+  this.enter(
+    {
+      type: "table",
+      align: align.map(function(d) {
+        return d === "none" ? null : d;
+      }),
+      children: [],
+      position: void 0
+    },
+    token
+  );
+  this.data.inTable = true;
+}
+function exitTable(token) {
+  this.exit(token);
+  this.data.inTable = void 0;
+}
+function enterRow(token) {
+  this.enter({ type: "tableRow", children: [], position: void 0 }, token);
+}
+function exit2(token) {
+  this.exit(token);
+}
+function enterCell(token) {
+  this.enter({ type: "tableCell", children: [], position: void 0 }, token);
+}
+function exitCodeText(token) {
+  let value = this.resume();
+  if (this.data.inTable) {
+    value = value.replace(/\\([\\|])/g, replace);
+  }
+  const node2 = this.stack[this.stack.length - 1];
+  ok(node2.type === "inlineCode");
+  node2.value = value;
+  this.exit(token);
+}
+function replace($0, $1) {
+  return $1 === "|" ? $1 : $0;
+}
+function gfmTableToMarkdown(options) {
+  const settings = options || {};
+  const {
+    tableCellPadding: padding,
+    tablePipeAlign: alignDelimiters,
+    stringLength
+  } = settings;
+  const around = padding ? " " : "|";
+  return {
+    handlers: {
+      inlineCode: inlineCodeWithTable,
+      table: handleTable,
+      tableCell: handleTableCell,
+      tableRow: handleTableRow
+    },
+    join: [joinTable],
+    unsafe: [
+      { character: "\r", inConstruct: "tableCell" },
+      { character: "\n", inConstruct: "tableCell" },
+      // A pipe, when followed by a tab or space (padding), or a dash or colon
+      // (unpadded delimiter row), could result in a table.
+      { atBreak: true, character: "|", after: "[	 :-]" },
+      // A pipe in a cell must be encoded.
+      { character: "|", inConstruct: "tableCell" },
+      // A colon must be followed by a dash, in which case it could start a
+      // delimiter row.
+      { atBreak: true, character: ":", after: "-" },
+      // A delimiter row can also start with a dash, when followed by more
+      // dashes, a colon, or a pipe.
+      // This is a stricter version than the built in check for lists, thematic
+      // breaks, and setex heading underlines though:
+      // <https://github.com/syntax-tree/mdast-util-to-markdown/blob/51a2038/lib/unsafe.js#L57>
+      { atBreak: true, character: "-", after: "[:|-]" }
+    ]
+  };
+  function handleTable(node2, _, state2, info) {
+    const matrix = handleTableAsData(node2, state2, info);
+    const head = matrix[0];
+    if (head) {
+      let columns = node2.align ? node2.align.length : 0;
+      let index3 = -1;
+      if (!columns) {
+        while (++index3 < matrix.length) {
+          if (matrix[index3].length > columns) columns = matrix[index3].length;
+        }
+      }
+      while (head.length < columns) head.push("");
+    }
+    return serializeData(matrix, node2.align);
+  }
+  function handleTableRow(node2, _, state2, info) {
+    const row = handleTableRowAsData(node2, state2, info);
+    const value = serializeData([row]);
+    return value.slice(0, value.indexOf("\n"));
+  }
+  function handleTableCell(node2, _, state2, info) {
+    const exit3 = state2.enter("tableCell");
+    const subexit = state2.enter("phrasing");
+    const value = state2.containerPhrasing(node2, {
+      ...info,
+      before: around,
+      after: around
+    });
+    subexit();
+    exit3();
+    return value;
+  }
+  function serializeData(matrix, align) {
+    return markdownTable(matrix, {
+      align,
+      alignDelimiters,
+      fillRows: false,
+      padding,
+      stringLength
+    });
+  }
+  function handleTableAsData(node2, state2, info) {
+    const { children } = node2;
+    let index3 = -1;
+    const result = [];
+    const subexit = state2.enter("table");
+    while (++index3 < children.length) {
+      result[index3] = handleTableRowAsData(children[index3], state2, info);
+    }
+    subexit();
+    return result;
+  }
+  function handleTableRowAsData(node2, state2, info) {
+    const { children } = node2;
+    let index3 = -1;
+    const result = [];
+    const subexit = state2.enter("tableRow");
+    while (++index3 < children.length) {
+      result[index3] = handleTableCell(children[index3], node2, state2, info);
+    }
+    subexit();
+    return result;
+  }
+  function inlineCodeWithTable(node2, parent, state2) {
+    const value = handle.inlineCode(node2, parent, state2);
+    if (!state2.stack.includes("tableCell")) return value;
+    const result = [];
+    let start2 = 0;
+    let index3 = value.indexOf("|");
+    while (index3 !== -1) {
+      let before = index3;
+      while (before > start2 && value.charCodeAt(before - 1) === 92) {
+        before--;
+      }
+      result.push(value.slice(start2, index3));
+      if ((index3 - before) % 2 === 0) result.push("\\");
+      start2 = index3;
+      index3 = value.indexOf("|", index3 + 1);
+    }
+    result.push(value.slice(start2));
+    return result.join("");
+  }
+}
+function joinTable(left, right, parent, state2) {
+  if (left.type === "table" && parent.type === "listItem" && parent.spread === false && (right.type === "definition" || right.type === "heading" && formatHeadingAsSetext2(right, state2) || right.type === "paragraph" || right.type === "table")) {
+    return 1;
+  }
+}
+function formatHeadingAsSetext2(node2, state2) {
+  let literalWithBreak = false;
+  visit(node2, function(node3) {
+    if (node3.type === "break" || "value" in node3 && /\r?\n|\r/.test(node3.value)) {
+      literalWithBreak = true;
+      return EXIT;
+    }
+  });
+  return Boolean(
+    (!node2.depth || node2.depth < 3) && toString(node2) && (state2.options.setext || literalWithBreak)
+  );
+}
+var init_lib25 = __esm({
+  "shell-source/node_modules/mdast-util-gfm-table/lib/index.js"() {
+    init_define_import_meta_env();
+    init_default();
+    init_markdown_table();
+    init_mdast_util_to_markdown();
+    init_mdast_util_to_string();
+    init_unist_util_visit();
+  }
+});
+
+// shell-source/node_modules/mdast-util-gfm-table/index.js
+var init_mdast_util_gfm_table = __esm({
+  "shell-source/node_modules/mdast-util-gfm-table/index.js"() {
+    init_define_import_meta_env();
+    init_lib25();
+  }
+});
+
+// shell-source/node_modules/mdast-util-gfm-task-list-item/lib/index.js
+function gfmTaskListItemFromMarkdown() {
+  return {
+    exit: {
+      taskListCheckValueChecked: exitCheck,
+      taskListCheckValueUnchecked: exitCheck,
+      paragraph: exitParagraphWithTaskListItem
+    }
+  };
+}
+function gfmTaskListItemToMarkdown() {
+  return {
+    handlers: { paragraph: paragraphWithTaskListItem },
+    join: [joinDefinitionsBeforeTaskListItemParagraph]
+  };
+}
+function exitCheck(token) {
+  const node2 = this.stack[this.stack.length - 2];
+  ok(node2.type === "listItem");
+  node2.checked = token.type === "taskListCheckValueChecked";
+}
+function exitParagraphWithTaskListItem(token) {
+  const parent = this.stack[this.stack.length - 2];
+  if (parent && parent.type === "listItem" && typeof parent.checked === "boolean") {
+    const node2 = this.stack[this.stack.length - 1];
+    ok(node2.type === "paragraph");
+    const head = node2.children[0];
+    if (head && head.type === "text") {
+      const siblings = parent.children;
+      let index3 = -1;
+      let firstParagraph;
+      while (++index3 < siblings.length) {
+        const sibling = siblings[index3];
+        if (sibling.type === "paragraph") {
+          firstParagraph = sibling;
+          break;
+        }
+      }
+      if (firstParagraph === node2) {
+        head.value = head.value.slice(1);
+        if (head.value.length === 0) {
+          node2.children.shift();
+        } else if (node2.position && head.position && typeof head.position.start.offset === "number") {
+          head.position.start.column++;
+          head.position.start.offset++;
+          node2.position.start = { ...head.position.start };
+        }
+      }
+    }
+  }
+  this.exit(token);
+}
+function paragraphWithTaskListItem(node2, parent, state2, info) {
+  if (!parent || parent.type !== "listItem" || taskListItemParagraph(parent) !== node2) {
+    return handle.paragraph(node2, parent, state2, info);
+  }
+  const checkbox = "[" + (parent.checked ? "x" : " ") + "] ";
+  const tracker = state2.createTracker(info);
+  tracker.move(checkbox);
+  const value = handle.paragraph(
+    node2.children.length > 0 ? node2 : { type: "paragraph", children: [{ type: "text", value: " " }] },
+    parent,
+    state2,
+    { ...info, ...tracker.current() }
+  );
+  return checkbox + value;
+}
+function joinDefinitionsBeforeTaskListItemParagraph(left, _, parent) {
+  if (!(left.type === "definition" && parent.type === "listItem")) {
+    return;
+  }
+  const paragraph3 = taskListItemParagraph(parent);
+  if (paragraph3 && parent.children.indexOf(left) < parent.children.indexOf(paragraph3)) {
+    return 0;
+  }
+}
+function taskListItemParagraph(node2) {
+  if (typeof node2.checked !== "boolean") {
+    return;
+  }
+  for (const child of node2.children) {
+    if (child.type === "paragraph") {
+      return child;
+    }
+    if (child.type !== "definition") {
+      return;
+    }
+  }
+}
+var init_lib26 = __esm({
+  "shell-source/node_modules/mdast-util-gfm-task-list-item/lib/index.js"() {
+    init_define_import_meta_env();
+    init_default();
+    init_mdast_util_to_markdown();
+  }
+});
+
+// shell-source/node_modules/mdast-util-gfm-task-list-item/index.js
+var init_mdast_util_gfm_task_list_item = __esm({
+  "shell-source/node_modules/mdast-util-gfm-task-list-item/index.js"() {
+    init_define_import_meta_env();
+    init_lib26();
+  }
+});
+
+// shell-source/node_modules/mdast-util-gfm/lib/index.js
+function gfmFromMarkdown() {
+  return [
+    gfmAutolinkLiteralFromMarkdown(),
+    gfmFootnoteFromMarkdown(),
+    gfmStrikethroughFromMarkdown(),
+    gfmTableFromMarkdown(),
+    gfmTaskListItemFromMarkdown()
+  ];
+}
+function gfmToMarkdown(options) {
+  return {
+    extensions: [
+      gfmAutolinkLiteralToMarkdown(),
+      gfmFootnoteToMarkdown(options),
+      gfmStrikethroughToMarkdown(),
+      gfmTableToMarkdown(options),
+      gfmTaskListItemToMarkdown()
+    ]
+  };
+}
+var init_lib27 = __esm({
+  "shell-source/node_modules/mdast-util-gfm/lib/index.js"() {
+    init_define_import_meta_env();
+    init_mdast_util_gfm_autolink_literal();
+    init_mdast_util_gfm_footnote();
+    init_mdast_util_gfm_strikethrough();
+    init_mdast_util_gfm_table();
+    init_mdast_util_gfm_task_list_item();
+  }
+});
+
+// shell-source/node_modules/mdast-util-gfm/index.js
+var init_mdast_util_gfm = __esm({
+  "shell-source/node_modules/mdast-util-gfm/index.js"() {
+    init_define_import_meta_env();
+    init_lib27();
+  }
+});
+
+// shell-source/node_modules/micromark-extension-gfm-autolink-literal/lib/syntax.js
+function gfmAutolinkLiteral() {
+  return {
+    text: text7
+  };
+}
+function tokenizeEmailAutolink(effects, ok3, nok) {
+  const self2 = this;
+  let dot;
+  let data;
+  return start2;
+  function start2(code4) {
+    if (!gfmAtext(code4) || !previousEmail.call(self2, self2.previous) || previousUnbalanced(self2.events)) {
+      return nok(code4);
+    }
+    effects.enter("literalAutolink");
+    effects.enter("literalAutolinkEmail");
+    return atext(code4);
+  }
+  function atext(code4) {
+    if (gfmAtext(code4)) {
+      effects.consume(code4);
+      return atext;
+    }
+    if (code4 === 64) {
+      effects.consume(code4);
+      return emailDomain;
+    }
+    return nok(code4);
+  }
+  function emailDomain(code4) {
+    if (code4 === 46) {
+      return effects.check(emailDomainDotTrail, emailDomainAfter, emailDomainDot)(code4);
+    }
+    if (code4 === 45 || code4 === 95 || asciiAlphanumeric(code4)) {
+      data = true;
+      effects.consume(code4);
+      return emailDomain;
+    }
+    return emailDomainAfter(code4);
+  }
+  function emailDomainDot(code4) {
+    effects.consume(code4);
+    dot = true;
+    return emailDomain;
+  }
+  function emailDomainAfter(code4) {
+    if (data && dot && asciiAlpha(self2.previous)) {
+      effects.exit("literalAutolinkEmail");
+      effects.exit("literalAutolink");
+      return ok3(code4);
+    }
+    return nok(code4);
+  }
+}
+function tokenizeWwwAutolink(effects, ok3, nok) {
+  const self2 = this;
+  return wwwStart;
+  function wwwStart(code4) {
+    if (code4 !== 87 && code4 !== 119 || !previousWww.call(self2, self2.previous) || previousUnbalanced(self2.events)) {
+      return nok(code4);
+    }
+    effects.enter("literalAutolink");
+    effects.enter("literalAutolinkWww");
+    return effects.check(wwwPrefix, effects.attempt(domain, effects.attempt(path, wwwAfter), nok), nok)(code4);
+  }
+  function wwwAfter(code4) {
+    effects.exit("literalAutolinkWww");
+    effects.exit("literalAutolink");
+    return ok3(code4);
+  }
+}
+function tokenizeProtocolAutolink(effects, ok3, nok) {
+  const self2 = this;
+  let buffer = "";
+  let seen = false;
+  return protocolStart;
+  function protocolStart(code4) {
+    if ((code4 === 72 || code4 === 104) && previousProtocol.call(self2, self2.previous) && !previousUnbalanced(self2.events)) {
+      effects.enter("literalAutolink");
+      effects.enter("literalAutolinkHttp");
+      buffer += String.fromCodePoint(code4);
+      effects.consume(code4);
+      return protocolPrefixInside;
+    }
+    return nok(code4);
+  }
+  function protocolPrefixInside(code4) {
+    if (asciiAlpha(code4) && buffer.length < 5) {
+      buffer += String.fromCodePoint(code4);
+      effects.consume(code4);
+      return protocolPrefixInside;
+    }
+    if (code4 === 58) {
+      const protocol = buffer.toLowerCase();
+      if (protocol === "http" || protocol === "https") {
+        effects.consume(code4);
+        return protocolSlashesInside;
+      }
+    }
+    return nok(code4);
+  }
+  function protocolSlashesInside(code4) {
+    if (code4 === 47) {
+      effects.consume(code4);
+      if (seen) {
+        return afterProtocol;
+      }
+      seen = true;
+      return protocolSlashesInside;
+    }
+    return nok(code4);
+  }
+  function afterProtocol(code4) {
+    return code4 === null || asciiControl(code4) || markdownLineEndingOrSpace(code4) || unicodeWhitespace(code4) || unicodePunctuation(code4) ? nok(code4) : effects.attempt(domain, effects.attempt(path, protocolAfter), nok)(code4);
+  }
+  function protocolAfter(code4) {
+    effects.exit("literalAutolinkHttp");
+    effects.exit("literalAutolink");
+    return ok3(code4);
+  }
+}
+function tokenizeWwwPrefix(effects, ok3, nok) {
+  let size = 0;
+  return wwwPrefixInside;
+  function wwwPrefixInside(code4) {
+    if ((code4 === 87 || code4 === 119) && size < 3) {
+      size++;
+      effects.consume(code4);
+      return wwwPrefixInside;
+    }
+    if (code4 === 46 && size === 3) {
+      effects.consume(code4);
+      return wwwPrefixAfter;
+    }
+    return nok(code4);
+  }
+  function wwwPrefixAfter(code4) {
+    return code4 === null ? nok(code4) : ok3(code4);
+  }
+}
+function tokenizeDomain(effects, ok3, nok) {
+  let underscoreInLastSegment;
+  let underscoreInLastLastSegment;
+  let seen;
+  return domainInside;
+  function domainInside(code4) {
+    if (code4 === 46 || code4 === 95) {
+      return effects.check(trail, domainAfter, domainAtPunctuation)(code4);
+    }
+    if (code4 === null || markdownLineEndingOrSpace(code4) || unicodeWhitespace(code4) || code4 !== 45 && unicodePunctuation(code4)) {
+      return domainAfter(code4);
+    }
+    seen = true;
+    effects.consume(code4);
+    return domainInside;
+  }
+  function domainAtPunctuation(code4) {
+    if (code4 === 95) {
+      underscoreInLastSegment = true;
+    } else {
+      underscoreInLastLastSegment = underscoreInLastSegment;
+      underscoreInLastSegment = void 0;
+    }
+    effects.consume(code4);
+    return domainInside;
+  }
+  function domainAfter(code4) {
+    if (underscoreInLastLastSegment || underscoreInLastSegment || !seen) {
+      return nok(code4);
+    }
+    return ok3(code4);
+  }
+}
+function tokenizePath(effects, ok3) {
+  let sizeOpen = 0;
+  let sizeClose = 0;
+  return pathInside;
+  function pathInside(code4) {
+    if (code4 === 40) {
+      sizeOpen++;
+      effects.consume(code4);
+      return pathInside;
+    }
+    if (code4 === 41 && sizeClose < sizeOpen) {
+      return pathAtPunctuation(code4);
+    }
+    if (code4 === 33 || code4 === 34 || code4 === 38 || code4 === 39 || code4 === 41 || code4 === 42 || code4 === 44 || code4 === 46 || code4 === 58 || code4 === 59 || code4 === 60 || code4 === 63 || code4 === 93 || code4 === 95 || code4 === 126) {
+      return effects.check(trail, ok3, pathAtPunctuation)(code4);
+    }
+    if (code4 === null || markdownLineEndingOrSpace(code4) || unicodeWhitespace(code4)) {
+      return ok3(code4);
+    }
+    effects.consume(code4);
+    return pathInside;
+  }
+  function pathAtPunctuation(code4) {
+    if (code4 === 41) {
+      sizeClose++;
+    }
+    effects.consume(code4);
+    return pathInside;
+  }
+}
+function tokenizeTrail(effects, ok3, nok) {
+  return trail2;
+  function trail2(code4) {
+    if (code4 === 33 || code4 === 34 || code4 === 39 || code4 === 41 || code4 === 42 || code4 === 44 || code4 === 46 || code4 === 58 || code4 === 59 || code4 === 63 || code4 === 95 || code4 === 126) {
+      effects.consume(code4);
+      return trail2;
+    }
+    if (code4 === 38) {
+      effects.consume(code4);
+      return trailCharacterReferenceStart;
+    }
+    if (code4 === 93) {
+      effects.consume(code4);
+      return trailBracketAfter;
+    }
+    if (
+      // `<` is an end.
+      code4 === 60 || // So is whitespace.
+      code4 === null || markdownLineEndingOrSpace(code4) || unicodeWhitespace(code4)
+    ) {
+      return ok3(code4);
+    }
+    return nok(code4);
+  }
+  function trailBracketAfter(code4) {
+    if (code4 === null || code4 === 40 || code4 === 91 || markdownLineEndingOrSpace(code4) || unicodeWhitespace(code4)) {
+      return ok3(code4);
+    }
+    return trail2(code4);
+  }
+  function trailCharacterReferenceStart(code4) {
+    return asciiAlpha(code4) ? trailCharacterReferenceInside(code4) : nok(code4);
+  }
+  function trailCharacterReferenceInside(code4) {
+    if (code4 === 59) {
+      effects.consume(code4);
+      return trail2;
+    }
+    if (asciiAlpha(code4)) {
+      effects.consume(code4);
+      return trailCharacterReferenceInside;
+    }
+    return nok(code4);
+  }
+}
+function tokenizeEmailDomainDotTrail(effects, ok3, nok) {
+  return start2;
+  function start2(code4) {
+    effects.consume(code4);
+    return after;
+  }
+  function after(code4) {
+    return asciiAlphanumeric(code4) ? nok(code4) : ok3(code4);
+  }
+}
+function previousWww(code4) {
+  return code4 === null || code4 === 40 || code4 === 42 || code4 === 95 || code4 === 91 || code4 === 93 || code4 === 126 || markdownLineEndingOrSpace(code4);
+}
+function previousProtocol(code4) {
+  return !asciiAlpha(code4);
+}
+function previousEmail(code4) {
+  return !(code4 === 47 || gfmAtext(code4));
+}
+function gfmAtext(code4) {
+  return code4 === 43 || code4 === 45 || code4 === 46 || code4 === 95 || asciiAlphanumeric(code4);
+}
+function previousUnbalanced(events2) {
+  let index3 = events2.length;
+  let result = false;
+  while (index3--) {
+    const token = events2[index3][1];
+    if ((token.type === "labelLink" || token.type === "labelImage") && !token._balanced) {
+      result = true;
+      break;
+    }
+    if (token._gfmAutolinkLiteralWalkedInto) {
+      result = false;
+      break;
+    }
+  }
+  if (events2.length > 0 && !result) {
+    events2[events2.length - 1][1]._gfmAutolinkLiteralWalkedInto = true;
+  }
+  return result;
+}
+var wwwPrefix, domain, path, trail, emailDomainDotTrail, wwwAutolink, protocolAutolink, emailAutolink, text7, code3;
+var init_syntax = __esm({
+  "shell-source/node_modules/micromark-extension-gfm-autolink-literal/lib/syntax.js"() {
+    init_define_import_meta_env();
+    init_micromark_util_character();
+    wwwPrefix = {
+      tokenize: tokenizeWwwPrefix,
+      partial: true
+    };
+    domain = {
+      tokenize: tokenizeDomain,
+      partial: true
+    };
+    path = {
+      tokenize: tokenizePath,
+      partial: true
+    };
+    trail = {
+      tokenize: tokenizeTrail,
+      partial: true
+    };
+    emailDomainDotTrail = {
+      tokenize: tokenizeEmailDomainDotTrail,
+      partial: true
+    };
+    wwwAutolink = {
+      name: "wwwAutolink",
+      tokenize: tokenizeWwwAutolink,
+      previous: previousWww
+    };
+    protocolAutolink = {
+      name: "protocolAutolink",
+      tokenize: tokenizeProtocolAutolink,
+      previous: previousProtocol
+    };
+    emailAutolink = {
+      name: "emailAutolink",
+      tokenize: tokenizeEmailAutolink,
+      previous: previousEmail
+    };
+    text7 = {};
+    code3 = 48;
+    while (code3 < 123) {
+      text7[code3] = emailAutolink;
+      code3++;
+      if (code3 === 58) code3 = 65;
+      else if (code3 === 91) code3 = 97;
+    }
+    text7[43] = emailAutolink;
+    text7[45] = emailAutolink;
+    text7[46] = emailAutolink;
+    text7[95] = emailAutolink;
+    text7[72] = [emailAutolink, protocolAutolink];
+    text7[104] = [emailAutolink, protocolAutolink];
+    text7[87] = [emailAutolink, wwwAutolink];
+    text7[119] = [emailAutolink, wwwAutolink];
+  }
+});
+
+// shell-source/node_modules/micromark-extension-gfm-autolink-literal/index.js
+var init_micromark_extension_gfm_autolink_literal = __esm({
+  "shell-source/node_modules/micromark-extension-gfm-autolink-literal/index.js"() {
+    init_define_import_meta_env();
+    init_syntax();
+  }
+});
+
+// shell-source/node_modules/micromark-extension-gfm-footnote/lib/syntax.js
+function gfmFootnote() {
+  return {
+    document: {
+      [91]: {
+        name: "gfmFootnoteDefinition",
+        tokenize: tokenizeDefinitionStart,
+        continuation: {
+          tokenize: tokenizeDefinitionContinuation
+        },
+        exit: gfmFootnoteDefinitionEnd
+      }
+    },
+    text: {
+      [91]: {
+        name: "gfmFootnoteCall",
+        tokenize: tokenizeGfmFootnoteCall
+      },
+      [93]: {
+        name: "gfmPotentialFootnoteCall",
+        add: "after",
+        tokenize: tokenizePotentialGfmFootnoteCall,
+        resolveTo: resolveToPotentialGfmFootnoteCall
+      }
+    }
+  };
+}
+function tokenizePotentialGfmFootnoteCall(effects, ok3, nok) {
+  const self2 = this;
+  let index3 = self2.events.length;
+  const defined = self2.parser.gfmFootnotes || (self2.parser.gfmFootnotes = []);
+  let labelStart;
+  while (index3--) {
+    const token = self2.events[index3][1];
+    if (token.type === "labelImage") {
+      labelStart = token;
+      break;
+    }
+    if (token.type === "gfmFootnoteCall" || token.type === "labelLink" || token.type === "label" || token.type === "image" || token.type === "link") {
+      break;
+    }
+  }
+  return start2;
+  function start2(code4) {
+    if (!labelStart || !labelStart._balanced) {
+      return nok(code4);
+    }
+    const id = normalizeIdentifier(self2.sliceSerialize({
+      start: labelStart.end,
+      end: self2.now()
+    }));
+    if (id.codePointAt(0) !== 94 || !defined.includes(id.slice(1))) {
+      return nok(code4);
+    }
+    effects.enter("gfmFootnoteCallLabelMarker");
+    effects.consume(code4);
+    effects.exit("gfmFootnoteCallLabelMarker");
+    return ok3(code4);
+  }
+}
+function resolveToPotentialGfmFootnoteCall(events2, context) {
+  let index3 = events2.length;
+  let labelStart;
+  while (index3--) {
+    if (events2[index3][1].type === "labelImage" && events2[index3][0] === "enter") {
+      labelStart = events2[index3][1];
+      break;
+    }
+  }
+  events2[index3 + 1][1].type = "data";
+  events2[index3 + 3][1].type = "gfmFootnoteCallLabelMarker";
+  const call = {
+    type: "gfmFootnoteCall",
+    start: Object.assign({}, events2[index3 + 3][1].start),
+    end: Object.assign({}, events2[events2.length - 1][1].end)
+  };
+  const marker = {
+    type: "gfmFootnoteCallMarker",
+    start: Object.assign({}, events2[index3 + 3][1].end),
+    end: Object.assign({}, events2[index3 + 3][1].end)
+  };
+  marker.end.column++;
+  marker.end.offset++;
+  marker.end._bufferIndex++;
+  const string3 = {
+    type: "gfmFootnoteCallString",
+    start: Object.assign({}, marker.end),
+    end: Object.assign({}, events2[events2.length - 1][1].start)
+  };
+  const chunk = {
+    type: "chunkString",
+    contentType: "string",
+    start: Object.assign({}, string3.start),
+    end: Object.assign({}, string3.end)
+  };
+  const replacement = [
+    // Take the `labelImageMarker` (now `data`, the `!`)
+    events2[index3 + 1],
+    events2[index3 + 2],
+    ["enter", call, context],
+    // The `[`
+    events2[index3 + 3],
+    events2[index3 + 4],
+    // The `^`.
+    ["enter", marker, context],
+    ["exit", marker, context],
+    // Everything in between.
+    ["enter", string3, context],
+    ["enter", chunk, context],
+    ["exit", chunk, context],
+    ["exit", string3, context],
+    // The ending (`]`, properly parsed and labelled).
+    events2[events2.length - 2],
+    events2[events2.length - 1],
+    ["exit", call, context]
+  ];
+  events2.splice(index3, events2.length - index3 + 1, ...replacement);
+  return events2;
+}
+function tokenizeGfmFootnoteCall(effects, ok3, nok) {
+  const self2 = this;
+  const defined = self2.parser.gfmFootnotes || (self2.parser.gfmFootnotes = []);
+  let size = 0;
+  let data;
+  return start2;
+  function start2(code4) {
+    effects.enter("gfmFootnoteCall");
+    effects.enter("gfmFootnoteCallLabelMarker");
+    effects.consume(code4);
+    effects.exit("gfmFootnoteCallLabelMarker");
+    return callStart;
+  }
+  function callStart(code4) {
+    if (code4 !== 94) return nok(code4);
+    effects.enter("gfmFootnoteCallMarker");
+    effects.consume(code4);
+    effects.exit("gfmFootnoteCallMarker");
+    effects.enter("gfmFootnoteCallString");
+    effects.enter("chunkString").contentType = "string";
+    return callData;
+  }
+  function callData(code4) {
+    if (
+      // Too long.
+      size > 999 || // Closing brace with nothing.
+      code4 === 93 && !data || // Space or tab is not supported by GFM for some reason.
+      // `\n` and `[` not being supported makes sense.
+      code4 === null || code4 === 91 || markdownLineEndingOrSpace(code4)
+    ) {
+      return nok(code4);
+    }
+    if (code4 === 93) {
+      effects.exit("chunkString");
+      const token = effects.exit("gfmFootnoteCallString");
+      if (!defined.includes(normalizeIdentifier(self2.sliceSerialize(token)))) {
+        return nok(code4);
+      }
+      effects.enter("gfmFootnoteCallLabelMarker");
+      effects.consume(code4);
+      effects.exit("gfmFootnoteCallLabelMarker");
+      effects.exit("gfmFootnoteCall");
+      return ok3;
+    }
+    if (!markdownLineEndingOrSpace(code4)) {
+      data = true;
+    }
+    size++;
+    effects.consume(code4);
+    return code4 === 92 ? callEscape : callData;
+  }
+  function callEscape(code4) {
+    if (code4 === 91 || code4 === 92 || code4 === 93) {
+      effects.consume(code4);
+      size++;
+      return callData;
+    }
+    return callData(code4);
+  }
+}
+function tokenizeDefinitionStart(effects, ok3, nok) {
+  const self2 = this;
+  const defined = self2.parser.gfmFootnotes || (self2.parser.gfmFootnotes = []);
+  let identifier;
+  let size = 0;
+  let data;
+  return start2;
+  function start2(code4) {
+    effects.enter("gfmFootnoteDefinition")._container = true;
+    effects.enter("gfmFootnoteDefinitionLabel");
+    effects.enter("gfmFootnoteDefinitionLabelMarker");
+    effects.consume(code4);
+    effects.exit("gfmFootnoteDefinitionLabelMarker");
+    return labelAtMarker;
+  }
+  function labelAtMarker(code4) {
+    if (code4 === 94) {
+      effects.enter("gfmFootnoteDefinitionMarker");
+      effects.consume(code4);
+      effects.exit("gfmFootnoteDefinitionMarker");
+      effects.enter("gfmFootnoteDefinitionLabelString");
+      effects.enter("chunkString").contentType = "string";
+      return labelInside;
+    }
+    return nok(code4);
+  }
+  function labelInside(code4) {
+    if (
+      // Too long.
+      size > 999 || // Closing brace with nothing.
+      code4 === 93 && !data || // Space or tab is not supported by GFM for some reason.
+      // `\n` and `[` not being supported makes sense.
+      code4 === null || code4 === 91 || markdownLineEndingOrSpace(code4)
+    ) {
+      return nok(code4);
+    }
+    if (code4 === 93) {
+      effects.exit("chunkString");
+      const token = effects.exit("gfmFootnoteDefinitionLabelString");
+      identifier = normalizeIdentifier(self2.sliceSerialize(token));
+      effects.enter("gfmFootnoteDefinitionLabelMarker");
+      effects.consume(code4);
+      effects.exit("gfmFootnoteDefinitionLabelMarker");
+      effects.exit("gfmFootnoteDefinitionLabel");
+      return labelAfter;
+    }
+    if (!markdownLineEndingOrSpace(code4)) {
+      data = true;
+    }
+    size++;
+    effects.consume(code4);
+    return code4 === 92 ? labelEscape : labelInside;
+  }
+  function labelEscape(code4) {
+    if (code4 === 91 || code4 === 92 || code4 === 93) {
+      effects.consume(code4);
+      size++;
+      return labelInside;
+    }
+    return labelInside(code4);
+  }
+  function labelAfter(code4) {
+    if (code4 === 58) {
+      effects.enter("definitionMarker");
+      effects.consume(code4);
+      effects.exit("definitionMarker");
+      if (!defined.includes(identifier)) {
+        defined.push(identifier);
+      }
+      return factorySpace(effects, whitespaceAfter, "gfmFootnoteDefinitionWhitespace");
+    }
+    return nok(code4);
+  }
+  function whitespaceAfter(code4) {
+    return ok3(code4);
+  }
+}
+function tokenizeDefinitionContinuation(effects, ok3, nok) {
+  return effects.check(blankLine, ok3, effects.attempt(indent, ok3, nok));
+}
+function gfmFootnoteDefinitionEnd(effects) {
+  effects.exit("gfmFootnoteDefinition");
+}
+function tokenizeIndent2(effects, ok3, nok) {
+  const self2 = this;
+  return factorySpace(effects, afterPrefix, "gfmFootnoteDefinitionIndent", 4 + 1);
+  function afterPrefix(code4) {
+    const tail = self2.events[self2.events.length - 1];
+    return tail && tail[1].type === "gfmFootnoteDefinitionIndent" && tail[2].sliceSerialize(tail[1], true).length === 4 ? ok3(code4) : nok(code4);
+  }
+}
+var indent;
+var init_syntax2 = __esm({
+  "shell-source/node_modules/micromark-extension-gfm-footnote/lib/syntax.js"() {
+    init_define_import_meta_env();
+    init_micromark_core_commonmark();
+    init_micromark_factory_space();
+    init_micromark_util_character();
+    init_micromark_util_normalize_identifier();
+    indent = {
+      tokenize: tokenizeIndent2,
+      partial: true
+    };
+  }
+});
+
+// shell-source/node_modules/micromark-extension-gfm-footnote/index.js
+var init_micromark_extension_gfm_footnote = __esm({
+  "shell-source/node_modules/micromark-extension-gfm-footnote/index.js"() {
+    init_define_import_meta_env();
+    init_syntax2();
+  }
+});
+
+// shell-source/node_modules/micromark-extension-gfm-strikethrough/lib/syntax.js
+function gfmStrikethrough(options) {
+  const options_ = options || {};
+  let single = options_.singleTilde;
+  const tokenizer = {
+    name: "strikethrough",
+    tokenize: tokenizeStrikethrough,
+    resolveAll: resolveAllStrikethrough
+  };
+  if (single === null || single === void 0) {
+    single = true;
+  }
+  return {
+    text: {
+      [126]: tokenizer
+    },
+    insideSpan: {
+      null: [tokenizer]
+    },
+    attentionMarkers: {
+      null: [126]
+    }
+  };
+  function resolveAllStrikethrough(events2, context) {
+    let index3 = -1;
+    while (++index3 < events2.length) {
+      if (events2[index3][0] === "enter" && events2[index3][1].type === "strikethroughSequenceTemporary" && events2[index3][1]._close) {
+        let open = index3;
+        while (open--) {
+          if (events2[open][0] === "exit" && events2[open][1].type === "strikethroughSequenceTemporary" && events2[open][1]._open && // If the sizes are the same:
+          events2[index3][1].end.offset - events2[index3][1].start.offset === events2[open][1].end.offset - events2[open][1].start.offset) {
+            events2[index3][1].type = "strikethroughSequence";
+            events2[open][1].type = "strikethroughSequence";
+            const strikethrough2 = {
+              type: "strikethrough",
+              start: Object.assign({}, events2[open][1].start),
+              end: Object.assign({}, events2[index3][1].end)
+            };
+            const text8 = {
+              type: "strikethroughText",
+              start: Object.assign({}, events2[open][1].end),
+              end: Object.assign({}, events2[index3][1].start)
+            };
+            const nextEvents = [["enter", strikethrough2, context], ["enter", events2[open][1], context], ["exit", events2[open][1], context], ["enter", text8, context]];
+            const insideSpan2 = context.parser.constructs.insideSpan.null;
+            if (insideSpan2) {
+              splice(nextEvents, nextEvents.length, 0, resolveAll(insideSpan2, events2.slice(open + 1, index3), context));
+            }
+            splice(nextEvents, nextEvents.length, 0, [["exit", text8, context], ["enter", events2[index3][1], context], ["exit", events2[index3][1], context], ["exit", strikethrough2, context]]);
+            splice(events2, open - 1, index3 - open + 3, nextEvents);
+            index3 = open + nextEvents.length - 2;
+            break;
+          }
+        }
+      }
+    }
+    index3 = -1;
+    while (++index3 < events2.length) {
+      if (events2[index3][1].type === "strikethroughSequenceTemporary") {
+        events2[index3][1].type = "data";
+      }
+    }
+    return events2;
+  }
+  function tokenizeStrikethrough(effects, ok3, nok) {
+    const previous3 = this.previous;
+    const events2 = this.events;
+    let size = 0;
+    return start2;
+    function start2(code4) {
+      if (previous3 === 126 && events2[events2.length - 1][1].type !== "characterEscape") {
+        return nok(code4);
+      }
+      effects.enter("strikethroughSequenceTemporary");
+      return more(code4);
+    }
+    function more(code4) {
+      const before = classifyCharacter(previous3);
+      if (code4 === 126) {
+        if (size > 1) return nok(code4);
+        effects.consume(code4);
+        size++;
+        return more;
+      }
+      if (size < 2 && !single) return nok(code4);
+      const token = effects.exit("strikethroughSequenceTemporary");
+      const after = classifyCharacter(code4);
+      token._open = !after || after === 2 && Boolean(before);
+      token._close = !before || before === 2 && Boolean(after);
+      return ok3(code4);
+    }
+  }
+}
+var init_syntax3 = __esm({
+  "shell-source/node_modules/micromark-extension-gfm-strikethrough/lib/syntax.js"() {
+    init_define_import_meta_env();
+    init_micromark_util_chunked();
+    init_micromark_util_classify_character();
+    init_micromark_util_resolve_all();
+  }
+});
+
+// shell-source/node_modules/micromark-extension-gfm-strikethrough/index.js
+var init_micromark_extension_gfm_strikethrough = __esm({
+  "shell-source/node_modules/micromark-extension-gfm-strikethrough/index.js"() {
+    init_define_import_meta_env();
+    init_syntax3();
+  }
+});
+
+// shell-source/node_modules/micromark-extension-gfm-table/lib/edit-map.js
+function addImplementation2(editMap, at, remove, add) {
+  if (remove === 0 && add.length === 0) {
+    return;
+  }
+  const existing = editMap.index.get(at);
+  if (existing) {
+    existing[1] += remove;
+    existing[2].push(...add);
+    return;
+  }
+  const change = [at, remove, add];
+  editMap.map.push(change);
+  editMap.index.set(at, change);
+}
+var EditMap2;
+var init_edit_map = __esm({
+  "shell-source/node_modules/micromark-extension-gfm-table/lib/edit-map.js"() {
+    init_define_import_meta_env();
+    EditMap2 = class {
+      /**
+       * Create a new edit map.
+       */
+      constructor() {
+        this.map = [];
+        this.index = /* @__PURE__ */ new Map();
+      }
+      /**
+       * Create an edit: a remove and/or add at a certain place.
+       *
+       * @param {number} index
+       *   Index at which to apply the edit.
+       * @param {number} remove
+       *   Count of items to remove at the index.
+       * @param {Array<Event>} add
+       *   Items to add at the index.
+       * @returns {undefined}
+       *   Nothing.
+       */
+      add(index3, remove, add) {
+        addImplementation2(this, index3, remove, add);
+      }
+      // To do: add this when moving to `micromark`.
+      // /**
+      //  * Create an edit: but insert `add` before existing additions.
+      //  *
+      //  * @param {number} index
+      //  * @param {number} remove
+      //  * @param {Array<Event>} add
+      //  * @returns {undefined}
+      //  */
+      // addBefore(index, remove, add) {
+      //   addImplementation(this, index, remove, add, true)
+      // }
+      /**
+       * Done, change the events.
+       *
+       * @param {Array<Event>} events
+       *   List of events to apply the edits to.
+       * @returns {undefined}
+       *   Nothing.
+       */
+      consume(events2) {
+        this.map.sort(function(a, b) {
+          return a[0] - b[0];
+        });
+        if (this.map.length === 0) {
+          return;
+        }
+        let index3 = this.map.length;
+        const vecs = [];
+        while (index3 > 0) {
+          index3 -= 1;
+          vecs.push(events2.slice(this.map[index3][0] + this.map[index3][1]), this.map[index3][2]);
+          events2.length = this.map[index3][0];
+        }
+        vecs.push(events2.slice());
+        events2.length = 0;
+        let slice = vecs.pop();
+        while (slice) {
+          for (const element3 of slice) {
+            events2.push(element3);
+          }
+          slice = vecs.pop();
+        }
+        this.map.length = 0;
+        this.index.clear();
+      }
+    };
+  }
+});
+
+// shell-source/node_modules/micromark-extension-gfm-table/lib/infer.js
+function gfmTableAlign(events2, index3) {
+  let inDelimiterRow = false;
+  const align = [];
+  while (index3 < events2.length) {
+    const event = events2[index3];
+    if (inDelimiterRow) {
+      if (event[0] === "enter") {
+        if (event[1].type === "tableContent") {
+          align.push(events2[index3 + 1][1].type === "tableDelimiterMarker" ? "left" : "none");
+        }
+      } else if (event[1].type === "tableContent") {
+        if (events2[index3 - 1][1].type === "tableDelimiterMarker") {
+          const alignIndex = align.length - 1;
+          align[alignIndex] = align[alignIndex] === "left" ? "center" : "right";
+        }
+      } else if (event[1].type === "tableDelimiterRow") {
+        break;
+      }
+    } else if (event[0] === "enter" && event[1].type === "tableDelimiterRow") {
+      inDelimiterRow = true;
+    }
+    index3 += 1;
+  }
+  return align;
+}
+var init_infer = __esm({
+  "shell-source/node_modules/micromark-extension-gfm-table/lib/infer.js"() {
+    init_define_import_meta_env();
+  }
+});
+
+// shell-source/node_modules/micromark-extension-gfm-table/lib/syntax.js
+function gfmTable() {
+  return {
+    flow: {
+      null: {
+        name: "table",
+        tokenize: tokenizeTable,
+        resolveAll: resolveTable
+      }
+    }
+  };
+}
+function tokenizeTable(effects, ok3, nok) {
+  const self2 = this;
+  let size = 0;
+  let sizeB = 0;
+  let seen;
+  return start2;
+  function start2(code4) {
+    let index3 = self2.events.length - 1;
+    while (index3 > -1) {
+      const {
+        type
+      } = self2.events[index3][1];
+      if (type === "lineEnding" || // Note: markdown-rs uses `whitespace` instead of `linePrefix`
+      type === "linePrefix") {
+        index3--;
+      } else {
+        break;
+      }
+    }
+    const tail = index3 > -1 ? self2.events[index3][1].type : null;
+    const next = tail === "tableHead" || tail === "tableRow" ? bodyRowStart : headRowBefore;
+    if (next === bodyRowStart && self2.parser.lazy[self2.now().line]) {
+      return nok(code4);
+    }
+    return next(code4);
+  }
+  function headRowBefore(code4) {
+    effects.enter("tableHead");
+    effects.enter("tableRow");
+    return headRowStart(code4);
+  }
+  function headRowStart(code4) {
+    if (code4 === 124) {
+      return headRowBreak(code4);
+    }
+    seen = true;
+    sizeB += 1;
+    return headRowBreak(code4);
+  }
+  function headRowBreak(code4) {
+    if (code4 === null) {
+      return nok(code4);
+    }
+    if (markdownLineEnding(code4)) {
+      if (sizeB > 1) {
+        sizeB = 0;
+        self2.interrupt = true;
+        effects.exit("tableRow");
+        effects.enter("lineEnding");
+        effects.consume(code4);
+        effects.exit("lineEnding");
+        return headDelimiterStart;
+      }
+      return nok(code4);
+    }
+    if (markdownSpace(code4)) {
+      return factorySpace(effects, headRowBreak, "whitespace")(code4);
+    }
+    sizeB += 1;
+    if (seen) {
+      seen = false;
+      size += 1;
+    }
+    if (code4 === 124) {
+      effects.enter("tableCellDivider");
+      effects.consume(code4);
+      effects.exit("tableCellDivider");
+      seen = true;
+      return headRowBreak;
+    }
+    effects.enter("data");
+    return headRowData(code4);
+  }
+  function headRowData(code4) {
+    if (code4 === null || code4 === 124 || markdownLineEndingOrSpace(code4)) {
+      effects.exit("data");
+      return headRowBreak(code4);
+    }
+    effects.consume(code4);
+    return code4 === 92 ? headRowEscape : headRowData;
+  }
+  function headRowEscape(code4) {
+    if (code4 === 92 || code4 === 124) {
+      effects.consume(code4);
+      return headRowData;
+    }
+    return headRowData(code4);
+  }
+  function headDelimiterStart(code4) {
+    self2.interrupt = false;
+    if (self2.parser.lazy[self2.now().line]) {
+      return nok(code4);
+    }
+    effects.enter("tableDelimiterRow");
+    seen = false;
+    if (markdownSpace(code4)) {
+      return factorySpace(effects, headDelimiterBefore, "linePrefix", self2.parser.constructs.disable.null.includes("codeIndented") ? void 0 : 4)(code4);
+    }
+    return headDelimiterBefore(code4);
+  }
+  function headDelimiterBefore(code4) {
+    if (code4 === 45 || code4 === 58) {
+      return headDelimiterValueBefore(code4);
+    }
+    if (code4 === 124) {
+      seen = true;
+      effects.enter("tableCellDivider");
+      effects.consume(code4);
+      effects.exit("tableCellDivider");
+      return headDelimiterCellBefore;
+    }
+    return headDelimiterNok(code4);
+  }
+  function headDelimiterCellBefore(code4) {
+    if (markdownSpace(code4)) {
+      return factorySpace(effects, headDelimiterValueBefore, "whitespace")(code4);
+    }
+    return headDelimiterValueBefore(code4);
+  }
+  function headDelimiterValueBefore(code4) {
+    if (code4 === 58) {
+      sizeB += 1;
+      seen = true;
+      effects.enter("tableDelimiterMarker");
+      effects.consume(code4);
+      effects.exit("tableDelimiterMarker");
+      return headDelimiterLeftAlignmentAfter;
+    }
+    if (code4 === 45) {
+      sizeB += 1;
+      return headDelimiterLeftAlignmentAfter(code4);
+    }
+    if (code4 === null || markdownLineEnding(code4)) {
+      return headDelimiterCellAfter(code4);
+    }
+    return headDelimiterNok(code4);
+  }
+  function headDelimiterLeftAlignmentAfter(code4) {
+    if (code4 === 45) {
+      effects.enter("tableDelimiterFiller");
+      return headDelimiterFiller(code4);
+    }
+    return headDelimiterNok(code4);
+  }
+  function headDelimiterFiller(code4) {
+    if (code4 === 45) {
+      effects.consume(code4);
+      return headDelimiterFiller;
+    }
+    if (code4 === 58) {
+      seen = true;
+      effects.exit("tableDelimiterFiller");
+      effects.enter("tableDelimiterMarker");
+      effects.consume(code4);
+      effects.exit("tableDelimiterMarker");
+      return headDelimiterRightAlignmentAfter;
+    }
+    effects.exit("tableDelimiterFiller");
+    return headDelimiterRightAlignmentAfter(code4);
+  }
+  function headDelimiterRightAlignmentAfter(code4) {
+    if (markdownSpace(code4)) {
+      return factorySpace(effects, headDelimiterCellAfter, "whitespace")(code4);
+    }
+    return headDelimiterCellAfter(code4);
+  }
+  function headDelimiterCellAfter(code4) {
+    if (code4 === 124) {
+      return headDelimiterBefore(code4);
+    }
+    if (code4 === null || markdownLineEnding(code4)) {
+      if (!seen || size !== sizeB) {
+        return headDelimiterNok(code4);
+      }
+      effects.exit("tableDelimiterRow");
+      effects.exit("tableHead");
+      return ok3(code4);
+    }
+    return headDelimiterNok(code4);
+  }
+  function headDelimiterNok(code4) {
+    return nok(code4);
+  }
+  function bodyRowStart(code4) {
+    effects.enter("tableRow");
+    return bodyRowBreak(code4);
+  }
+  function bodyRowBreak(code4) {
+    if (code4 === 124) {
+      effects.enter("tableCellDivider");
+      effects.consume(code4);
+      effects.exit("tableCellDivider");
+      return bodyRowBreak;
+    }
+    if (code4 === null || markdownLineEnding(code4)) {
+      effects.exit("tableRow");
+      return ok3(code4);
+    }
+    if (markdownSpace(code4)) {
+      return factorySpace(effects, bodyRowBreak, "whitespace")(code4);
+    }
+    effects.enter("data");
+    return bodyRowData(code4);
+  }
+  function bodyRowData(code4) {
+    if (code4 === null || code4 === 124 || markdownLineEndingOrSpace(code4)) {
+      effects.exit("data");
+      return bodyRowBreak(code4);
+    }
+    effects.consume(code4);
+    return code4 === 92 ? bodyRowEscape : bodyRowData;
+  }
+  function bodyRowEscape(code4) {
+    if (code4 === 92 || code4 === 124) {
+      effects.consume(code4);
+      return bodyRowData;
+    }
+    return bodyRowData(code4);
+  }
+}
+function resolveTable(events2, context) {
+  let index3 = -1;
+  let inFirstCellAwaitingPipe = true;
+  let rowKind = 0;
+  let lastCell = [0, 0, 0, 0];
+  let cell = [0, 0, 0, 0];
+  let afterHeadAwaitingFirstBodyRow = false;
+  let lastTableEnd = 0;
+  let currentTable;
+  let currentBody;
+  let currentCell;
+  const map3 = new EditMap2();
+  while (++index3 < events2.length) {
+    const event = events2[index3];
+    const token = event[1];
+    if (event[0] === "enter") {
+      if (token.type === "tableHead") {
+        afterHeadAwaitingFirstBodyRow = false;
+        if (lastTableEnd !== 0) {
+          flushTableEnd(map3, context, lastTableEnd, currentTable, currentBody);
+          currentBody = void 0;
+          lastTableEnd = 0;
+        }
+        currentTable = {
+          type: "table",
+          start: Object.assign({}, token.start),
+          // Note: correct end is set later.
+          end: Object.assign({}, token.end)
+        };
+        map3.add(index3, 0, [["enter", currentTable, context]]);
+      } else if (token.type === "tableRow" || token.type === "tableDelimiterRow") {
+        inFirstCellAwaitingPipe = true;
+        currentCell = void 0;
+        lastCell = [0, 0, 0, 0];
+        cell = [0, index3 + 1, 0, 0];
+        if (afterHeadAwaitingFirstBodyRow) {
+          afterHeadAwaitingFirstBodyRow = false;
+          currentBody = {
+            type: "tableBody",
+            start: Object.assign({}, token.start),
+            // Note: correct end is set later.
+            end: Object.assign({}, token.end)
+          };
+          map3.add(index3, 0, [["enter", currentBody, context]]);
+        }
+        rowKind = token.type === "tableDelimiterRow" ? 2 : currentBody ? 3 : 1;
+      } else if (rowKind && (token.type === "data" || token.type === "tableDelimiterMarker" || token.type === "tableDelimiterFiller")) {
+        inFirstCellAwaitingPipe = false;
+        if (cell[2] === 0) {
+          if (lastCell[1] !== 0) {
+            cell[0] = cell[1];
+            currentCell = flushCell(map3, context, lastCell, rowKind, void 0, currentCell);
+            lastCell = [0, 0, 0, 0];
+          }
+          cell[2] = index3;
+        }
+      } else if (token.type === "tableCellDivider") {
+        if (inFirstCellAwaitingPipe) {
+          inFirstCellAwaitingPipe = false;
+        } else {
+          if (lastCell[1] !== 0) {
+            cell[0] = cell[1];
+            currentCell = flushCell(map3, context, lastCell, rowKind, void 0, currentCell);
+          }
+          lastCell = cell;
+          cell = [lastCell[1], index3, 0, 0];
+        }
+      }
+    } else if (token.type === "tableHead") {
+      afterHeadAwaitingFirstBodyRow = true;
+      lastTableEnd = index3;
+    } else if (token.type === "tableRow" || token.type === "tableDelimiterRow") {
+      lastTableEnd = index3;
+      if (lastCell[1] !== 0) {
+        cell[0] = cell[1];
+        currentCell = flushCell(map3, context, lastCell, rowKind, index3, currentCell);
+      } else if (cell[1] !== 0) {
+        currentCell = flushCell(map3, context, cell, rowKind, index3, currentCell);
+      }
+      rowKind = 0;
+    } else if (rowKind && (token.type === "data" || token.type === "tableDelimiterMarker" || token.type === "tableDelimiterFiller")) {
+      cell[3] = index3;
+    }
+  }
+  if (lastTableEnd !== 0) {
+    flushTableEnd(map3, context, lastTableEnd, currentTable, currentBody);
+  }
+  map3.consume(context.events);
+  index3 = -1;
+  while (++index3 < context.events.length) {
+    const event = context.events[index3];
+    if (event[0] === "enter" && event[1].type === "table") {
+      event[1]._align = gfmTableAlign(context.events, index3);
+    }
+  }
+  return events2;
+}
+function flushCell(map3, context, range, rowKind, rowEnd, previousCell) {
+  const groupName = rowKind === 1 ? "tableHeader" : rowKind === 2 ? "tableDelimiter" : "tableData";
+  const valueName = "tableContent";
+  if (range[0] !== 0) {
+    previousCell.end = Object.assign({}, getPoint(context.events, range[0]));
+    map3.add(range[0], 0, [["exit", previousCell, context]]);
+  }
+  const now = getPoint(context.events, range[1]);
+  previousCell = {
+    type: groupName,
+    start: Object.assign({}, now),
+    // Note: correct end is set later.
+    end: Object.assign({}, now)
+  };
+  map3.add(range[1], 0, [["enter", previousCell, context]]);
+  if (range[2] !== 0) {
+    const relatedStart = getPoint(context.events, range[2]);
+    const relatedEnd = getPoint(context.events, range[3]);
+    const valueToken = {
+      type: valueName,
+      start: Object.assign({}, relatedStart),
+      end: Object.assign({}, relatedEnd)
+    };
+    map3.add(range[2], 0, [["enter", valueToken, context]]);
+    if (rowKind !== 2) {
+      const start2 = context.events[range[2]];
+      const end = context.events[range[3]];
+      start2[1].end = Object.assign({}, end[1].end);
+      start2[1].type = "chunkText";
+      start2[1].contentType = "text";
+      if (range[3] > range[2] + 1) {
+        const a = range[2] + 1;
+        const b = range[3] - range[2] - 1;
+        map3.add(a, b, []);
+      }
+    }
+    map3.add(range[3] + 1, 0, [["exit", valueToken, context]]);
+  }
+  if (rowEnd !== void 0) {
+    previousCell.end = Object.assign({}, getPoint(context.events, rowEnd));
+    map3.add(rowEnd, 0, [["exit", previousCell, context]]);
+    previousCell = void 0;
+  }
+  return previousCell;
+}
+function flushTableEnd(map3, context, index3, table2, tableBody) {
+  const exits = [];
+  const related = getPoint(context.events, index3);
+  if (tableBody) {
+    tableBody.end = Object.assign({}, related);
+    exits.push(["exit", tableBody, context]);
+  }
+  table2.end = Object.assign({}, related);
+  exits.push(["exit", table2, context]);
+  map3.add(index3 + 1, 0, exits);
+}
+function getPoint(events2, index3) {
+  const event = events2[index3];
+  const side = event[0] === "enter" ? "start" : "end";
+  return event[1][side];
+}
+var init_syntax4 = __esm({
+  "shell-source/node_modules/micromark-extension-gfm-table/lib/syntax.js"() {
+    init_define_import_meta_env();
+    init_micromark_factory_space();
+    init_micromark_util_character();
+    init_edit_map();
+    init_infer();
+  }
+});
+
+// shell-source/node_modules/micromark-extension-gfm-table/index.js
+var init_micromark_extension_gfm_table = __esm({
+  "shell-source/node_modules/micromark-extension-gfm-table/index.js"() {
+    init_define_import_meta_env();
+    init_syntax4();
+  }
+});
+
+// shell-source/node_modules/micromark-extension-gfm-task-list-item/lib/syntax.js
+function gfmTaskListItem() {
+  return {
+    text: {
+      [91]: tasklistCheck
+    }
+  };
+}
+function tokenizeTasklistCheck(effects, ok3, nok) {
+  const self2 = this;
+  return open;
+  function open(code4) {
+    if (
+      // Exit if there’s stuff before.
+      self2.previous !== null || // Exit if not in the first content that is the first child of a list
+      // item.
+      !self2._gfmTasklistFirstContentOfListItem
+    ) {
+      return nok(code4);
+    }
+    effects.enter("taskListCheck");
+    effects.enter("taskListCheckMarker");
+    effects.consume(code4);
+    effects.exit("taskListCheckMarker");
+    return inside;
+  }
+  function inside(code4) {
+    if (markdownLineEndingOrSpace(code4)) {
+      effects.enter("taskListCheckValueUnchecked");
+      effects.consume(code4);
+      effects.exit("taskListCheckValueUnchecked");
+      return close;
+    }
+    if (code4 === 88 || code4 === 120) {
+      effects.enter("taskListCheckValueChecked");
+      effects.consume(code4);
+      effects.exit("taskListCheckValueChecked");
+      return close;
+    }
+    return nok(code4);
+  }
+  function close(code4) {
+    if (code4 === 93) {
+      effects.enter("taskListCheckMarker");
+      effects.consume(code4);
+      effects.exit("taskListCheckMarker");
+      effects.exit("taskListCheck");
+      return after;
+    }
+    return nok(code4);
+  }
+  function after(code4) {
+    if (markdownLineEnding(code4)) {
+      return ok3(code4);
+    }
+    if (markdownSpace(code4)) {
+      return effects.check({
+        tokenize: spaceThenNonSpace
+      }, ok3, nok)(code4);
+    }
+    return nok(code4);
+  }
+}
+function spaceThenNonSpace(effects, ok3, nok) {
+  return factorySpace(effects, after, "whitespace");
+  function after(code4) {
+    return code4 === null ? nok(code4) : ok3(code4);
+  }
+}
+var tasklistCheck;
+var init_syntax5 = __esm({
+  "shell-source/node_modules/micromark-extension-gfm-task-list-item/lib/syntax.js"() {
+    init_define_import_meta_env();
+    init_micromark_factory_space();
+    init_micromark_util_character();
+    tasklistCheck = {
+      name: "tasklistCheck",
+      tokenize: tokenizeTasklistCheck
+    };
+  }
+});
+
+// shell-source/node_modules/micromark-extension-gfm-task-list-item/index.js
+var init_micromark_extension_gfm_task_list_item = __esm({
+  "shell-source/node_modules/micromark-extension-gfm-task-list-item/index.js"() {
+    init_define_import_meta_env();
+    init_syntax5();
+  }
+});
+
+// shell-source/node_modules/micromark-extension-gfm/index.js
+function gfm(options) {
+  return combineExtensions([
+    gfmAutolinkLiteral(),
+    gfmFootnote(),
+    gfmStrikethrough(options),
+    gfmTable(),
+    gfmTaskListItem()
+  ]);
+}
+var init_micromark_extension_gfm = __esm({
+  "shell-source/node_modules/micromark-extension-gfm/index.js"() {
+    init_define_import_meta_env();
+    init_micromark_util_combine_extensions();
+    init_micromark_extension_gfm_autolink_literal();
+    init_micromark_extension_gfm_footnote();
+    init_micromark_extension_gfm_strikethrough();
+    init_micromark_extension_gfm_table();
+    init_micromark_extension_gfm_task_list_item();
+  }
+});
+
+// shell-source/node_modules/remark-gfm/lib/index.js
+function remarkGfm(options) {
+  const self2 = (
+    /** @type {Processor<Root>} */
+    this
+  );
+  const settings = options || emptyOptions4;
+  const data = self2.data();
+  const micromarkExtensions = data.micromarkExtensions || (data.micromarkExtensions = []);
+  const fromMarkdownExtensions = data.fromMarkdownExtensions || (data.fromMarkdownExtensions = []);
+  const toMarkdownExtensions = data.toMarkdownExtensions || (data.toMarkdownExtensions = []);
+  micromarkExtensions.push(gfm(settings));
+  fromMarkdownExtensions.push(gfmFromMarkdown());
+  toMarkdownExtensions.push(gfmToMarkdown(settings));
+}
+var emptyOptions4;
+var init_lib28 = __esm({
+  "shell-source/node_modules/remark-gfm/lib/index.js"() {
+    init_define_import_meta_env();
+    init_mdast_util_gfm();
+    init_micromark_extension_gfm();
+    emptyOptions4 = {};
+  }
+});
+
+// shell-source/node_modules/remark-gfm/index.js
+var init_remark_gfm = __esm({
+  "shell-source/node_modules/remark-gfm/index.js"() {
+    init_define_import_meta_env();
+    init_lib28();
+  }
+});
+
+// shell-source/node_modules/lucide-react/dist/esm/shared/src/utils.js
+var toKebabCase, toCamelCase, toPascalCase, mergeClasses, hasA11yProp;
+var init_utils = __esm({
+  "shell-source/node_modules/lucide-react/dist/esm/shared/src/utils.js"() {
+    init_define_import_meta_env();
+    toKebabCase = (string3) => string3.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase();
+    toCamelCase = (string3) => string3.replace(
+      /^([A-Z])|[\s-_]+(\w)/g,
+      (match, p1, p2) => p2 ? p2.toUpperCase() : p1.toLowerCase()
+    );
+    toPascalCase = (string3) => {
+      const camelCase = toCamelCase(string3);
+      return camelCase.charAt(0).toUpperCase() + camelCase.slice(1);
+    };
+    mergeClasses = (...classes) => classes.filter((className, index3, array) => {
+      return Boolean(className) && className.trim() !== "" && array.indexOf(className) === index3;
+    }).join(" ").trim();
+    hasA11yProp = (props) => {
+      for (const prop in props) {
+        if (prop.startsWith("aria-") || prop === "role" || prop === "title") {
+          return true;
+        }
+      }
+    };
+  }
+});
+
+// shell-source/node_modules/lucide-react/dist/esm/defaultAttributes.js
+var defaultAttributes;
+var init_defaultAttributes = __esm({
+  "shell-source/node_modules/lucide-react/dist/esm/defaultAttributes.js"() {
+    init_define_import_meta_env();
+    defaultAttributes = {
+      xmlns: "http://www.w3.org/2000/svg",
+      width: 24,
+      height: 24,
+      viewBox: "0 0 24 24",
+      fill: "none",
+      stroke: "currentColor",
+      strokeWidth: 2,
+      strokeLinecap: "round",
+      strokeLinejoin: "round"
+    };
+  }
+});
+
+// shell-source/node_modules/lucide-react/dist/esm/Icon.js
+var import_react7, Icon;
+var init_Icon = __esm({
+  "shell-source/node_modules/lucide-react/dist/esm/Icon.js"() {
+    init_define_import_meta_env();
+    import_react7 = require("react");
+    init_defaultAttributes();
+    init_utils();
+    Icon = (0, import_react7.forwardRef)(
+      ({
+        color: color2 = "currentColor",
+        size = 24,
+        strokeWidth = 2,
+        absoluteStrokeWidth,
+        className = "",
+        children,
+        iconNode,
+        ...rest
+      }, ref) => (0, import_react7.createElement)(
+        "svg",
+        {
+          ref,
+          ...defaultAttributes,
+          width: size,
+          height: size,
+          stroke: color2,
+          strokeWidth: absoluteStrokeWidth ? Number(strokeWidth) * 24 / Number(size) : strokeWidth,
+          className: mergeClasses("lucide", className),
+          ...!children && !hasA11yProp(rest) && { "aria-hidden": "true" },
+          ...rest
+        },
+        [
+          ...iconNode.map(([tag, attrs]) => (0, import_react7.createElement)(tag, attrs)),
+          ...Array.isArray(children) ? children : [children]
+        ]
+      )
+    );
+  }
+});
+
+// shell-source/node_modules/lucide-react/dist/esm/createLucideIcon.js
+var import_react8, createLucideIcon;
+var init_createLucideIcon = __esm({
+  "shell-source/node_modules/lucide-react/dist/esm/createLucideIcon.js"() {
+    init_define_import_meta_env();
+    import_react8 = require("react");
+    init_utils();
+    init_Icon();
+    createLucideIcon = (iconName, iconNode) => {
+      const Component = (0, import_react8.forwardRef)(
+        ({ className, ...props }, ref) => (0, import_react8.createElement)(Icon, {
+          ref,
+          iconNode,
+          className: mergeClasses(
+            `lucide-${toKebabCase(toPascalCase(iconName))}`,
+            `lucide-${iconName}`,
+            className
+          ),
+          ...props
+        })
+      );
+      Component.displayName = toPascalCase(iconName);
+      return Component;
+    };
+  }
+});
+
+// shell-source/node_modules/lucide-react/dist/esm/icons/circle-alert.js
+var __iconNode, CircleAlert;
+var init_circle_alert = __esm({
+  "shell-source/node_modules/lucide-react/dist/esm/icons/circle-alert.js"() {
+    init_define_import_meta_env();
+    init_createLucideIcon();
+    __iconNode = [
+      ["circle", { cx: "12", cy: "12", r: "10", key: "1mglay" }],
+      ["line", { x1: "12", x2: "12", y1: "8", y2: "12", key: "1pkeuh" }],
+      ["line", { x1: "12", x2: "12.01", y1: "16", y2: "16", key: "4dfq90" }]
+    ];
+    CircleAlert = createLucideIcon("circle-alert", __iconNode);
+  }
+});
+
+// shell-source/node_modules/lucide-react/dist/esm/icons/expand.js
+var __iconNode2, Expand;
+var init_expand = __esm({
+  "shell-source/node_modules/lucide-react/dist/esm/icons/expand.js"() {
+    init_define_import_meta_env();
+    init_createLucideIcon();
+    __iconNode2 = [
+      ["path", { d: "m15 15 6 6", key: "1s409w" }],
+      ["path", { d: "m15 9 6-6", key: "ko1vev" }],
+      ["path", { d: "M21 16v5h-5", key: "1ck2sf" }],
+      ["path", { d: "M21 8V3h-5", key: "1qoq8a" }],
+      ["path", { d: "M3 16v5h5", key: "1t08am" }],
+      ["path", { d: "m3 21 6-6", key: "wwnumi" }],
+      ["path", { d: "M3 8V3h5", key: "1ln10m" }],
+      ["path", { d: "M9 9 3 3", key: "v551iv" }]
+    ];
+    Expand = createLucideIcon("expand", __iconNode2);
+  }
+});
+
+// shell-source/node_modules/lucide-react/dist/esm/lucide-react.js
+var init_lucide_react = __esm({
+  "shell-source/node_modules/lucide-react/dist/esm/lucide-react.js"() {
+    init_define_import_meta_env();
+    init_circle_alert();
+    init_expand();
+  }
+});
+
+// plugins/dsh-engine/docs/client/matrix-cell.tsx
+var matrix_cell_exports = {};
+__export(matrix_cell_exports, {
+  CellCitations: () => CellCitations,
+  CellMarkdown: () => CellMarkdown,
+  CellPills: () => CellPills,
+  FLAG_LABELS: () => FLAG_LABELS,
+  FLAG_STYLES: () => FLAG_STYLES,
+  FLAG_VALUES: () => FLAG_VALUES,
+  MatrixCell: () => MatrixCell,
+  default: () => matrix_cell_default,
+  getPillClass: () => getPillClass,
+  parseCellContentForUi: () => parseCellContentForUi,
+  preprocessCellMarkdown: () => preprocessCellMarkdown
+});
+function validFlag(value) {
+  return typeof value === "string" && FLAG_VALUES.includes(value) ? value : void 0;
+}
+function preprocessCitations(text8) {
+  const citations = [];
+  const processed = String(text8 ?? "").replace(/\[\[([^\]]+)\]\]/g, (raw, content3) => {
+    const body = content3.trim();
+    const isCitation = /\|\|\s*page\s*:/i.test(body) || /\|\|\s*quote\s*:/i.test(body) || /^document\s*:/i.test(body) || /^page\s*:/i.test(body);
+    if (!isCitation) return raw;
+    const parts = body.split("||").map((part) => part.trim());
+    let page = "";
+    let quote = "";
+    let document4;
+    let sheet;
+    let cell;
+    let quoteSeen = false;
+    for (const part of parts) {
+      if (/^document\s*:/i.test(part)) document4 = part.replace(/^document\s*:\s*/i, "");
+      else if (/^page\s*:/i.test(part)) {
+        const value = part.replace(/^page\s*:\s*/i, "");
+        page = /^\d+$/.test(value) ? parseInt(value, 10) : value;
+      } else if (/^quote\s*:/i.test(part)) {
+        quote = part.replace(/^quote\s*:\s*/i, "");
+        quoteSeen = true;
+      } else if (quoteSeen) quote = `${quote}||${part}`;
+      else if (/^sheet\s*:/i.test(part)) sheet = part.replace(/^sheet\s*:\s*/i, "");
+      else if (/^cell\s*:/i.test(part)) cell = part.replace(/^cell\s*:\s*/i, "");
+    }
+    if (!quoteSeen && !page) return raw;
+    const idx = citations.length;
+    citations.push({ page, quote: quote.trim(), document: document4, sheet, cell, raw });
+    return `\xA7${idx}\xA7`;
+  });
+  return { processed, citations };
+}
+function preprocessCellMarkdown(text8) {
+  const { processed: withCits, citations } = preprocessCitations(text8);
+  const pills = [];
+  let out = withCits.replace(/\[\[([^\]]+)\]\]/g, (_, content3) => {
+    const idx = pills.length;
+    pills.push(content3);
+    return `\`\xA7p${idx}\xA7\`\u200B`;
+  });
+  out = out.replace(/§(\d+)§/g, (_, idx) => `\`\xA7c${idx}\xA7\`\u200B`);
+  return { processed: out, citations, pills };
+}
+function getPillClass(content3, column) {
+  const value = String(content3 ?? "");
+  if (column?.format === "yes_no") {
+    const lower = value.toLowerCase();
+    if (lower === "yes") return "mc-pill mc-pill-yes";
+    if (lower === "no") return "mc-pill mc-pill-no";
+    return "mc-pill mc-pill-muted";
+  }
+  if (column?.format === "currency") return "mc-pill mc-pill-currency";
+  if (column?.format === "tag" && Array.isArray(column.tags) && column.tags.length) {
+    const idx = column.tags.findIndex((tag) => tag.toLowerCase() === value.toLowerCase());
+    if (idx >= 0) return `mc-pill ${TAG_COLORS[idx % TAG_COLORS.length]}`;
+  }
+  return "mc-pill mc-pill-muted";
+}
+function CellPills({ pills = [], column }) {
+  if (!Array.isArray(pills) || pills.length === 0) return null;
+  return /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "mc-pills", "data-cell-pills": "1", children: pills.map((content3, idx) => /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: getPillClass(content3, column), "data-cell-pill": content3, children: content3 }, `${idx}-${content3}`)) });
+}
+function CellCitations({
+  citations = [],
+  onCitationClick,
+  onExpand
+}) {
+  if (!Array.isArray(citations) || citations.length === 0) return null;
+  return /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "mc-citations", "data-cell-citations": String(citations.length), children: citations.map((citation, idx) => /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+    "span",
+    {
+      role: "button",
+      tabIndex: 0,
+      className: "mc-citation-marker",
+      "data-citation-marker": String(idx + 1),
+      "data-citation-page": String(citation.page ?? ""),
+      "data-citation-quote": citation.quote,
+      title: `Page ${citation.page}: "${citation.quote}"`,
+      onClick: (event) => {
+        event.stopPropagation();
+        if (onCitationClick) onCitationClick(Number(citation.page) || 0, citation.quote, citation);
+        else onExpand?.();
+      },
+      children: idx + 1
+    },
+    idx
+  )) });
+}
+function CellMarkdown({
+  text: text8,
+  citations,
+  pills,
+  column,
+  onCitationClick,
+  onExpand,
+  inline
+}) {
+  const components = {
+    p: ({ children, ...props }) => inline ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { ...props, children }) : /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("p", { className: "mc-md-p", ...props, children }),
+    ul: ({ children, ...props }) => /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("ul", { className: "mc-md-ul", ...props, children }),
+    ol: ({ children, ...props }) => /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("ol", { className: "mc-md-ol", ...props, children }),
+    li: ({ children, ...props }) => /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("li", { ...props, children }),
+    strong: ({ children, ...props }) => /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("strong", { className: "mc-md-strong", ...props, children }),
+    em: ({ children, ...props }) => /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("em", { className: "mc-md-em", ...props, children }),
+    a: ({ href, children, ...props }) => /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("a", { href, target: "_blank", rel: "noopener noreferrer", className: "mc-md-link", ...props, children }),
+    code: ({ children, ...props }) => {
+      const t = String(children);
+      const citMatch = t.match(/^§c(\d+)§$/);
+      if (citMatch) {
+        const idx = parseInt(citMatch[1], 10);
+        const citation = citations[idx];
+        if (citation) {
+          return /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+            "span",
+            {
+              role: "button",
+              tabIndex: 0,
+              title: `Page ${citation.page}: "${citation.quote}"`,
+              "data-citation-marker": String(idx + 1),
+              "data-citation-page": String(citation.page ?? ""),
+              "data-citation-quote": citation.quote,
+              onClick: (event) => {
+                event.stopPropagation();
+                if (onCitationClick) onCitationClick(Number(citation.page) || 0, citation.quote, citation);
+                else onExpand?.();
+              },
+              className: "mc-citation-marker",
+              children: idx + 1
+            }
+          );
+        }
+      }
+      const pillMatch = t.match(/^§p(\d+)§$/);
+      if (pillMatch) {
+        const content3 = pills[parseInt(pillMatch[1], 10)];
+        if (content3 !== void 0) {
+          return /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: getPillClass(content3, column), "data-cell-pill": content3, children: content3 });
+        }
+      }
+      return /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("code", { className: "mc-md-code", ...props, children });
+    }
+  };
+  return /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(Markdown, { remarkPlugins: [remarkGfm], components, children: String(text8 ?? "") });
+}
+function parseCellContentForUi(raw) {
+  if (raw === void 0 || raw === null || raw === "") return null;
+  if (typeof raw === "object") {
+    const value = raw;
+    if ("summary" in value || "value" in value) {
+      const confidence = typeof value.reported_confidence === "number" ? value.reported_confidence : typeof value.confidence === "number" ? value.confidence : void 0;
+      return {
+        summary: String(value.summary ?? value.value ?? ""),
+        flag: validFlag(value.flag),
+        reasoning: typeof value.reasoning === "string" ? value.reasoning : "",
+        ...confidence !== void 0 ? { confidence } : {}
+      };
+    }
+    return null;
+  }
+  if (typeof raw === "string") {
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        const value = parsed;
+        const confidence = typeof value.reported_confidence === "number" ? value.reported_confidence : typeof value.confidence === "number" ? value.confidence : void 0;
+        return {
+          summary: String(value.summary ?? value.value ?? "").trim(),
+          flag: validFlag(value.flag),
+          reasoning: typeof value.reasoning === "string" ? value.reasoning : "",
+          ...confidence !== void 0 ? { confidence } : {}
+        };
+      }
+      return { summary: raw, flag: "grey", reasoning: "", legacyRaw: true };
+    } catch {
+      return { summary: raw, flag: "grey", reasoning: "", legacyRaw: true };
+    }
+  }
+  return null;
+}
+function normalizeVerification(value) {
+  if (!value) return null;
+  if (typeof value === "string") return { status: value, reasons: [] };
+  if (typeof value === "object") {
+    return {
+      status: String(value.status ?? "unverified"),
+      reasons: Array.isArray(value.reasons) ? value.reasons.map(String) : [],
+      ...value.format_guaranteed !== void 0 ? { format_guaranteed: Boolean(value.format_guaranteed) } : {}
+    };
+  }
+  return null;
+}
+function MatrixCell({
+  cell,
+  column,
+  onExpand,
+  onCitationClick
+}) {
+  const [inlineExpanded, setInlineExpanded] = (0, import_react9.useState)(false);
+  const containerRef = (0, import_react9.useRef)(null);
+  (0, import_react9.useEffect)(() => {
+    if (!inlineExpanded) return void 0;
+    function handleClickOutside(event) {
+      if (containerRef.current && !containerRef.current.contains(event.target)) setInlineExpanded(false);
+    }
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, [inlineExpanded]);
+  const status2 = String(cell?.status ?? (cell?.content ? "done" : "pending"));
+  const parsed = parseCellContentForUi(cell?.content ?? (cell?.summary !== void 0 ? { summary: cell.summary, flag: cell.flag, reasoning: cell.reasoning } : null));
+  const verification = normalizeVerification(cell?.verification);
+  const flag = parsed?.flag;
+  const errorText = cell?.error || (status2 === "error" ? parsed?.summary || "\u751F\u6210\u5931\u8D25" : "");
+  if (status2 === "generating") {
+    return /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { className: "mc-cell mc-cell-generating", "data-cell-state": "generating", "data-matrix-cell-render": "generating", children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { className: "mc-skeleton", "aria-label": "\u751F\u6210\u4E2D" }) });
+  }
+  if (status2 === "error") {
+    return /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { className: "mc-cell mc-cell-error", "data-cell-state": "error", "data-matrix-cell-render": "error", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(CircleAlert, { className: "mc-error-icon", "aria-hidden": "true" }),
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "mc-error-reason", "data-cell-error-reason": "1", children: errorText || "\u751F\u6210\u5931\u8D25" })
+    ] });
+  }
+  if (status2 === "pending" || status2 === "queued") {
+    return /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { className: "mc-cell mc-cell-pending", "data-cell-state": "pending", "data-matrix-cell-render": "pending", "data-cell-not-generated": "1" });
+  }
+  const summaryText = parsed?.summary ?? "";
+  if (!summaryText) {
+    if (status2 === "done") {
+      return /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { className: "mc-cell mc-cell-empty", "data-cell-state": "empty-fact", "data-matrix-cell-render": "empty-fact", "data-cell-empty-fact": "1" });
+    }
+    return /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { className: "mc-cell mc-cell-pending", "data-cell-state": "pending", "data-matrix-cell-render": "pending", "data-cell-not-generated": "1" });
+  }
+  const { processed, citations, pills } = preprocessCellMarkdown(summaryText);
+  const reasoning = parsed?.reasoning ? preprocessCellMarkdown(parsed.reasoning) : null;
+  const firstLine = processed.split("\n").find((length) => length.trim()) ?? processed;
+  const collapsedDisplay = firstLine.replace(/^[-*•]\s+/, "");
+  function handleCitationClickInOverlay(page, quote, citation) {
+    setInlineExpanded(false);
+    onCitationClick?.(page, quote, citation);
+  }
+  function handleSeeDetails() {
+    setInlineExpanded(false);
+    onExpand?.();
+  }
+  const flagDot = flag ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: `mc-flag ${FLAG_STYLES[flag]}`, "data-flag": flag, title: flag, children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "mc-flag-label", "data-flag-label": flag, children: FLAG_LABELS[flag] }) }) : null;
+  const verificationBadge = verification ? /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+    "span",
+    {
+      className: `mc-verification mc-verification-${verification.status}`,
+      "data-cell-verification": verification.status,
+      title: verification.reasons.join("\uFF1B"),
+      children: [
+        verification.status === "ok" ? "\u683C\u5F0F\u5DF2\u6838" : verification.status === "needs_review" ? "\u9700\u590D\u6838" : "\u672A\u6838",
+        verification.reasons.length ? `: ${verification.reasons.join(", ")}` : ""
+      ]
+    }
+  ) : null;
+  return /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { ref: containerRef, className: "mc-cell mc-cell-ready", "data-cell-state": "done", "data-matrix-cell-render": "ready", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+      "div",
+      {
+        className: "mc-cell-row",
+        "data-cell-toggle": "1",
+        onClick: () => setInlineExpanded((value) => !value),
+        children: [
+          flagDot,
+          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { className: "mc-cell-collapsed", children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+            CellMarkdown,
+            {
+              text: collapsedDisplay,
+              citations,
+              pills,
+              column,
+              onCitationClick,
+              onExpand,
+              inline: true
+            }
+          ) }),
+          verificationBadge,
+          cell?.stale ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("small", { className: "mc-stale", "data-cell-stale": "1", children: "\u5F85\u590D\u6838(stale)" }) : null
+        ]
+      }
+    ),
+    inlineExpanded && /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { className: "mc-cell-overlay", "data-cell-overlay": "1", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { className: "mc-cell-overlay-body", children: [
+        flagDot,
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+          CellMarkdown,
+          {
+            text: processed,
+            citations,
+            pills,
+            column,
+            onCitationClick: handleCitationClickInOverlay,
+            onExpand: handleSeeDetails
+          }
+        ),
+        reasoning ? /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("details", { className: "mc-reasoning", "data-cell-reasoning": "1", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("summary", { children: "\u89E3\u91CA\u4E0E\u4F9D\u636E" }),
+          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+            CellMarkdown,
+            {
+              text: reasoning.processed,
+              citations: reasoning.citations,
+              pills: reasoning.pills,
+              column,
+              onCitationClick: handleCitationClickInOverlay,
+              onExpand: handleSeeDetails
+            }
+          )
+        ] }) : null,
+        citations.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { className: "mc-cell-citations-row", children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(CellCitations, { citations, onCitationClick: handleCitationClickInOverlay, onExpand: handleSeeDetails }) }) : null,
+        errorText ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("p", { className: "mc-error-reason", "data-cell-error-reason": "1", children: errorText }) : null
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { className: "mc-cell-overlay-footer", children: /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("button", { type: "button", className: "mc-see-details", onClick: handleSeeDetails, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(Expand, { className: "mc-expand-icon", "aria-hidden": "true" }),
+        "\u67E5\u770B\u8BE6\u60C5"
+      ] }) })
+    ] })
+  ] });
+}
+var import_react9, import_jsx_runtime3, FLAG_VALUES, FLAG_STYLES, FLAG_LABELS, TAG_COLORS, matrix_cell_default;
+var init_matrix_cell = __esm({
+  "plugins/dsh-engine/docs/client/matrix-cell.tsx"() {
+    init_define_import_meta_env();
+    import_react9 = require("react");
+    init_react_markdown();
+    init_remark_gfm();
+    init_lucide_react();
+    import_jsx_runtime3 = require("react/jsx-runtime");
+    FLAG_VALUES = ["green", "grey", "yellow", "red"];
+    FLAG_STYLES = {
+      green: "mc-flag-green",
+      grey: "mc-flag-grey",
+      yellow: "mc-flag-yellow",
+      red: "mc-flag-red"
+    };
+    FLAG_LABELS = {
+      green: "\u5DF2\u786E\u8BA4",
+      grey: "\u5F85\u6838",
+      yellow: "\u9700\u590D\u6838",
+      red: "\u98CE\u9669"
+    };
+    TAG_COLORS = ["mc-pill-tag-0", "mc-pill-tag-1", "mc-pill-tag-2", "mc-pill-tag-3", "mc-pill-tag-4", "mc-pill-tag-5", "mc-pill-tag-6", "mc-pill-tag-7"];
+    matrix_cell_default = MatrixCell;
+  }
+});
+
 // plugins/dsh-engine/docs/client/playbooks.js
 var playbooks_exports = {};
 __export(playbooks_exports, {
@@ -2444,29 +18366,29 @@ async function playbooksApi(action, body) {
   if (!response.ok || value.ok === false) throw new Error(value.error || value.message || "\u89C4\u5219\u5E93\u64CD\u4F5C\u672A\u5B8C\u6210");
   return value;
 }
-function movePlaybookRule(content, ruleId, target) {
-  const rootRules = content.rules ?? [];
-  const rule = [...rootRules, ...content.topics.flatMap((topic) => topic.rules)].find((entry) => entry.id === ruleId);
-  const destination = target.topicId === null ? rootRules : content.topics.find((topic) => topic.id === target.topicId)?.rules;
-  if (!rule || !destination || target.ruleId === ruleId) return content;
-  if (target.ruleId && !destination.some((entry) => entry.id === target.ruleId)) return content;
+function movePlaybookRule(content3, ruleId, target) {
+  const rootRules = content3.rules ?? [];
+  const rule = [...rootRules, ...content3.topics.flatMap((topic) => topic.rules)].find((entry) => entry.id === ruleId);
+  const destination = target.topicId === null ? rootRules : content3.topics.find((topic) => topic.id === target.topicId)?.rules;
+  if (!rule || !destination || target.ruleId === ruleId) return content3;
+  if (target.ruleId && !destination.some((entry) => entry.id === target.ruleId)) return content3;
   const next = destination.filter((entry) => entry.id !== ruleId);
-  const index = target.ruleId ? next.findIndex((entry) => entry.id === target.ruleId) + (target.position === "after" ? 1 : 0) : next.length;
-  next.splice(index, 0, rule);
-  if (next.length === destination.length && next.every((entry, i) => entry === destination[i])) return content;
+  const index3 = target.ruleId ? next.findIndex((entry) => entry.id === target.ruleId) + (target.position === "after" ? 1 : 0) : next.length;
+  next.splice(index3, 0, rule);
+  if (next.length === destination.length && next.every((entry, i) => entry === destination[i])) return content3;
   return {
-    ...content,
+    ...content3,
     rules: target.topicId === null ? next : rootRules.filter((entry) => entry.id !== ruleId),
-    topics: content.topics.map((topic) => ({
+    topics: content3.topics.map((topic) => ({
       ...topic,
       rules: topic.id === target.topicId ? next : topic.rules.filter((entry) => entry.id !== ruleId)
     }))
   };
 }
-function createPlaybookRule(index) {
+function createPlaybookRule(index3) {
   return {
     id: `rule-${crypto.randomUUID()}`,
-    name: `\u65B0\u89C4\u5219 ${index}`,
+    name: `\u65B0\u89C4\u5219 ${index3}`,
     // 内容 schema 在首次编辑前也要求 concept。
     concept: "\u63CF\u8FF0\u8FD9\u6761\u89C4\u5219\u8981\u627E\u7684\u5408\u540C\u6761\u6B3E\u3002",
     scope: "clause",
@@ -2487,8 +18409,8 @@ function clauseUsageConflict(kind, usage) {
 }
 function describeSourceRefs(refs) {
   return refs.map((ref) => {
-    const paragraph = /^P(\d+)$/.exec(ref);
-    if (paragraph) return `\u6BB5\u843D ${paragraph[1]}`;
+    const paragraph3 = /^P(\d+)$/.exec(ref);
+    if (paragraph3) return `\u6BB5\u843D ${paragraph3[1]}`;
     const cell = /^T(\d+)R(\d+)C(\d+)$/.exec(ref);
     if (cell) return `\u8868\u683C ${cell[1]}\uFF0C\u884C ${cell[2]}\uFF0C\u5355\u5143\u683C ${cell[3]}`;
     return ref;
@@ -2498,7 +18420,7 @@ function locateSourceRef(ref) {
   window.dispatchEvent(new CustomEvent("juscite-docs-locate-source", { detail: { sourceRef: ref } }));
 }
 function Field({ label, help, value, onChange, multiline, rows = 2 }) {
-  const id = useRef5(`jb-f-${Math.random().toString(36).slice(2)}`).current;
+  const id = useRef6(`jb-f-${Math.random().toString(36).slice(2)}`).current;
   return h(
     "div",
     { style: jbField },
@@ -2508,7 +18430,7 @@ function Field({ label, help, value, onChange, multiline, rows = 2 }) {
   );
 }
 function SelectField({ label, help, value, options, onChange }) {
-  const id = useRef5(`jb-s-${Math.random().toString(36).slice(2)}`).current;
+  const id = useRef6(`jb-s-${Math.random().toString(36).slice(2)}`).current;
   return h(
     "div",
     { style: jbField },
@@ -2525,8 +18447,8 @@ function parseLines(textValue) {
   return textValue.split("\n").map((line) => line.trim()).filter(Boolean);
 }
 function ConditionsField({ value, onChange }) {
-  const [textValue, setTextValue] = useState6(() => value.join("\n"));
-  const [synced, setSynced] = useState6(value);
+  const [textValue, setTextValue] = useState8(() => value.join("\n"));
+  const [synced, setSynced] = useState8(value);
   if (synced !== value) {
     setSynced(value);
     if (parseLines(textValue).join("\n") !== value.join("\n")) setTextValue(value.join("\n"));
@@ -2549,8 +18471,8 @@ function ConditionsField({ value, onChange }) {
   );
 }
 function EscalationField({ value, onChange, disabled }) {
-  const [rows, setRows] = useState6(value);
-  const [synced, setSynced] = useState6(value);
+  const [rows, setRows] = useState8(value);
+  const [synced, setSynced] = useState8(value);
   if (synced !== value) {
     setSynced(value);
     if (!sameActions(savedActions(rows), value)) setRows(value);
@@ -2571,18 +18493,18 @@ function EscalationField({ value, onChange, disabled }) {
   return h(
     "div",
     null,
-    rows.map((row, index) => h(
+    rows.map((row, index3) => h(
       "fieldset",
-      { key: index, style: jbCard },
-      h("legend", null, `\u5347\u7EA7 ${index + 1}`),
+      { key: index3, style: jbCard },
+      h("legend", null, `\u5347\u7EA7 ${index3 + 1}`),
       h(
         "div",
         { style: { display: "flex", gap: 6, justifyContent: "flex-end", marginBottom: 6 } },
-        h("button", { style: jbBtn, disabled, onClick: () => commit([...rows.slice(0, index + 1), { ...row }, ...rows.slice(index + 1)]) }, "\u590D\u5236"),
-        h("button", { style: jbBtn, disabled, onClick: () => commit(rows.filter((_, i) => i !== index)) }, "\u5220\u9664")
+        h("button", { style: jbBtn, disabled, onClick: () => commit([...rows.slice(0, index3 + 1), { ...row }, ...rows.slice(index3 + 1)]) }, "\u590D\u5236"),
+        h("button", { style: jbBtn, disabled, onClick: () => commit(rows.filter((_, i) => i !== index3)) }, "\u5220\u9664")
       ),
-      h(Field, { label: "\u5F53", value: row.scenario, onChange: (scenario) => commit(rows.map((r, i) => i === index ? { ...r, scenario } : r)) }),
-      h(Field, { label: "\u90A3\u4E48", value: row.instruction, onChange: (instruction) => commit(rows.map((r, i) => i === index ? { ...r, instruction } : r)), multiline: true })
+      h(Field, { label: "\u5F53", value: row.scenario, onChange: (scenario) => commit(rows.map((r, i) => i === index3 ? { ...r, scenario } : r)) }),
+      h(Field, { label: "\u90A3\u4E48", value: row.instruction, onChange: (instruction) => commit(rows.map((r, i) => i === index3 ? { ...r, instruction } : r)), multiline: true })
     )),
     h("button", { style: jbBtn, disabled, onClick: addEscalation }, "+ \u6DFB\u52A0\u5347\u7EA7\u52A8\u4F5C")
   );
@@ -2592,27 +18514,27 @@ function PositionGroup({ kind, rule, onChange, onUndoableChange, disabled }) {
   const positions = positionsOf(rule, kind);
   const canAdd = kind !== "standard" || positions.length === 0;
   const setPositions = (next) => onChange(withPositions(rule, kind, next));
-  const removePosition = (index) => {
-    const removed = positions[index];
-    const next = withPositions(rule, kind, positions.filter((_, i) => i !== index));
+  const removePosition = (index3) => {
+    const removed = positions[index3];
+    const next = withPositions(rule, kind, positions.filter((_, i) => i !== index3));
     if (!removed.criteria.trim() && removed.sampleClauses.length === 0) {
       onChange(next);
       return;
     }
-    onUndoableChange(next, `\u5DF2\u5220\u9664${positionLabel(kind, index)}\u3002`, (latest) => {
+    onUndoableChange(next, `\u5DF2\u5220\u9664${positionLabel(kind, index3)}\u3002`, (latest) => {
       const current = positionsOf(latest, kind);
       if (kind === "standard" && current.length) return latest;
-      return withPositions(latest, kind, insertAt(current, index, removed));
+      return withPositions(latest, kind, insertAt(current, index3, removed));
     });
   };
-  const movePosition = (index, offset) => {
+  const movePosition = (index3, offset) => {
     const next = [...positions];
-    [next[index], next[index + offset]] = [next[index + offset], next[index]];
+    [next[index3], next[index3 + offset]] = [next[index3 + offset], next[index3]];
     setPositions(next);
   };
   const removeClause = (positionIndex, clauseIndex) => {
-    const position = positions[positionIndex];
-    const removed = position.sampleClauses[clauseIndex];
+    const position3 = positions[positionIndex];
+    const removed = position3.sampleClauses[clauseIndex];
     const next = withPositions(rule, kind, positions.map((entry, i) => i === positionIndex ? { ...entry, sampleClauses: entry.sampleClauses.filter((_, j) => j !== clauseIndex) } : entry));
     if (!removed.text.trim()) {
       onChange(next);
@@ -2638,25 +18560,25 @@ function PositionGroup({ kind, rule, onChange, onUndoableChange, disabled }) {
       ),
       canAdd && h("button", { style: jbBtn, disabled, onClick: () => setPositions([...positions, { name: group.label, criteria: "", sampleClauses: [] }]) }, "+ \u6DFB\u52A0")
     ),
-    positions.length === 0 ? h("p", { style: jbHelp }, group.empty) : positions.map((position, index) => h(
+    positions.length === 0 ? h("p", { style: jbHelp }, group.empty) : positions.map((position3, index3) => h(
       "div",
-      { key: index, style: { ...jbCard, marginBottom: 8 } },
+      { key: index3, style: { ...jbCard, marginBottom: 8 } },
       h(
         "div",
         { style: { display: "flex", alignItems: "center", gap: 6 } },
-        kind !== "standard" && h("span", { style: { fontSize: 12, color: "var(--ds-text-muted,#5f6368)" } }, `${index + 1}.`),
+        kind !== "standard" && h("span", { style: { fontSize: 12, color: "var(--ds-text-muted,#5f6368)" } }, `${index3 + 1}.`),
         h("input", {
-          "aria-label": `${positionLabel(kind, index)}\u540D\u79F0`,
-          value: position.name,
-          placeholder: positionLabel(kind, index),
+          "aria-label": `${positionLabel(kind, index3)}\u540D\u79F0`,
+          value: position3.name,
+          placeholder: positionLabel(kind, index3),
           style: { ...jbInput, fontWeight: 600 },
-          onChange: (event) => onChange(withPositions(rule, kind, positions.map((p2, i) => i === index ? { ...position, name: event.target.value } : p2)))
+          onChange: (event) => onChange(withPositions(rule, kind, positions.map((p2, i) => i === index3 ? { ...position3, name: event.target.value } : p2)))
         }),
-        h("button", { style: jbBtn, disabled: disabled || index === 0, onClick: () => movePosition(index, -1) }, "\u2191"),
-        h("button", { style: jbBtn, disabled: disabled || index === positions.length - 1, onClick: () => movePosition(index, 1) }, "\u2193"),
-        h("button", { style: jbBtn, disabled, onClick: () => removePosition(index) }, "\u5220\u9664")
+        h("button", { style: jbBtn, disabled: disabled || index3 === 0, onClick: () => movePosition(index3, -1) }, "\u2191"),
+        h("button", { style: jbBtn, disabled: disabled || index3 === positions.length - 1, onClick: () => movePosition(index3, 1) }, "\u2193"),
+        h("button", { style: jbBtn, disabled, onClick: () => removePosition(index3) }, "\u5220\u9664")
       ),
-      h(Field, { label: "\u5224\u5B9A\u6807\u51C6", value: position.criteria, onChange: (criteria) => setPositions(positions.map((p2, i) => i === index ? { ...position, criteria } : p2)), multiline: true }),
+      h(Field, { label: "\u5224\u5B9A\u6807\u51C6", value: position3.criteria, onChange: (criteria) => setPositions(positions.map((p2, i) => i === index3 ? { ...position3, criteria } : p2)), multiline: true }),
       h(
         "div",
         null,
@@ -2664,9 +18586,9 @@ function PositionGroup({ kind, rule, onChange, onUndoableChange, disabled }) {
           "div",
           { style: { display: "flex", alignItems: "center", justifyContent: "space-between" } },
           h("span", { style: jbLabel }, "\u6837\u4F8B\u6761\u6B3E"),
-          h("button", { style: jbBtn, disabled, onClick: () => onChange(withPositions(rule, kind, positions.map((p2, i) => i === index ? { ...position, sampleClauses: [...position.sampleClauses, { text: "", usage: group.usage, sourceRefs: [] }] } : p2))) }, "+ \u6DFB\u52A0\u6761\u6B3E")
+          h("button", { style: jbBtn, disabled, onClick: () => onChange(withPositions(rule, kind, positions.map((p2, i) => i === index3 ? { ...position3, sampleClauses: [...position3.sampleClauses, { text: "", usage: group.usage, sourceRefs: [] }] } : p2))) }, "+ \u6DFB\u52A0\u6761\u6B3E")
         ),
-        position.sampleClauses.map((clause, clauseIndex) => {
+        position3.sampleClauses.map((clause, clauseIndex) => {
           const conflict = clauseUsageConflict(kind, clause.usage);
           return h(
             "div",
@@ -2681,17 +18603,17 @@ function PositionGroup({ kind, rule, onChange, onUndoableChange, disabled }) {
                   "aria-label": `\u6761\u6B3E ${clauseIndex + 1} \u7528\u6CD5`,
                   value: clause.usage,
                   style: { ...jbInput, width: "auto" },
-                  onChange: (event) => onChange(withPositions(rule, kind, positions.map((p2, i) => i === index ? { ...position, sampleClauses: position.sampleClauses.map((entry, j) => j === clauseIndex ? { ...clause, usage: event.target.value } : entry) } : p2)))
+                  onChange: (event) => onChange(withPositions(rule, kind, positions.map((p2, i) => i === index3 ? { ...position3, sampleClauses: position3.sampleClauses.map((entry, j) => j === clauseIndex ? { ...clause, usage: event.target.value } : entry) } : p2)))
                 },
                 USAGE_OPTIONS.map((option) => h("option", { value: option.value, key: option.value }, option.label))
               ),
-              h("button", { style: jbBtn, "aria-label": `\u5220\u9664\u6761\u6B3E ${clauseIndex + 1}`, disabled, onClick: () => removeClause(index, clauseIndex) }, "\xD7")
+              h("button", { style: jbBtn, "aria-label": `\u5220\u9664\u6761\u6B3E ${clauseIndex + 1}`, disabled, onClick: () => removeClause(index3, clauseIndex) }, "\xD7")
             ),
             h("textarea", {
               value: clause.text,
               rows: 3,
               style: { ...jbInput, resize: "vertical" },
-              onChange: (event) => onChange(withPositions(rule, kind, positions.map((p2, i) => i === index ? { ...position, sampleClauses: position.sampleClauses.map((entry, j) => j === clauseIndex ? { ...clause, text: event.target.value } : entry) } : p2)))
+              onChange: (event) => onChange(withPositions(rule, kind, positions.map((p2, i) => i === index3 ? { ...position3, sampleClauses: position3.sampleClauses.map((entry, j) => j === clauseIndex ? { ...clause, text: event.target.value } : entry) } : p2)))
             }),
             conflict && h("p", { style: { fontSize: 12, color: "#92400e", margin: "4px 0 0" } }, conflict)
           );
@@ -2700,10 +18622,10 @@ function PositionGroup({ kind, rule, onChange, onUndoableChange, disabled }) {
     ))
   );
 }
-function PlaybookRuleForm({ tab, rule, onChange, onUndoableChange, disabled }) {
-  if (tab === "positions")
+function PlaybookRuleForm({ tab: tab2, rule, onChange, onUndoableChange, disabled }) {
+  if (tab2 === "positions")
     return h("div", null, ["standard", "fallbacks", "unacceptable"].map((kind) => h(PositionGroup, { key: kind, kind, rule, onChange, onUndoableChange, disabled })));
-  if (tab === "escalation")
+  if (tab2 === "escalation")
     return h(EscalationField, { value: rule.actions, onChange: (actions) => onChange({ ...rule, actions }), disabled });
   return h(
     "div",
@@ -2739,14 +18661,14 @@ function PlaybookRuleForm({ tab, rule, onChange, onUndoableChange, disabled }) {
   );
 }
 function useUndoNotice() {
-  const [notice, setNotice] = useState6(null);
-  const timer = useRef5(null);
+  const [notice, setNotice] = useState8(null);
+  const timer = useRef6(null);
   const show = useCallback((message, undo) => {
     if (timer.current) clearTimeout(timer.current);
     setNotice({ message, undo });
     timer.current = setTimeout(() => setNotice(null), 8e3);
   }, []);
-  useEffect5(() => () => {
+  useEffect7(() => () => {
     if (timer.current) clearTimeout(timer.current);
   }, []);
   const dismiss = () => {
@@ -2756,15 +18678,15 @@ function useUndoNotice() {
   return { notice, show, dismiss };
 }
 function usePlaybookAutosave(onSaved) {
-  const [status2, setStatus] = useState6("idle");
-  const pending = useRef5(/* @__PURE__ */ new Map());
-  const running = useRef5(null);
-  const timer = useRef5(null);
-  const savedCallback = useRef5(onSaved);
-  useEffect5(() => {
+  const [status2, setStatus] = useState8("idle");
+  const pending = useRef6(/* @__PURE__ */ new Map());
+  const running = useRef6(null);
+  const timer = useRef6(null);
+  const savedCallback = useRef6(onSaved);
+  useEffect7(() => {
     savedCallback.current = onSaved;
   }, [onSaved]);
-  useEffect5(() => {
+  useEffect7(() => {
     if (status2 !== "saved") return;
     const timeout = setTimeout(() => setStatus("idle"), 2e3);
     return () => clearTimeout(timeout);
@@ -2814,20 +18736,20 @@ function usePlaybookAutosave(onSaved) {
 function ruleDisplayName(rule) {
   return rule.name.trim() || "\u672A\u547D\u540D\u89C4\u5219";
 }
-function PlaybookEditor({ content, onChange, selectedRuleId, onSelectRule, disabled }) {
-  const [expandedTopics, setExpandedTopics] = useState6(() => new Set(content.topics.map((topic) => topic.id)));
-  const [ruleTab, setRuleTab] = useState6("details");
-  const ungroupedRules = content.rules ?? [];
-  const rules = [...ungroupedRules, ...content.topics.flatMap((topic) => topic.rules)];
+function PlaybookEditor({ content: content3, onChange, selectedRuleId, onSelectRule, disabled }) {
+  const [expandedTopics, setExpandedTopics] = useState8(() => new Set(content3.topics.map((topic) => topic.id)));
+  const [ruleTab, setRuleTab] = useState8("details");
+  const ungroupedRules = content3.rules ?? [];
+  const rules = [...ungroupedRules, ...content3.topics.flatMap((topic) => topic.rules)];
   const selectedRule = rules.find((rule) => rule.id === selectedRuleId) ?? rules[0];
   const { notice, show, dismiss } = useUndoNotice();
   const addRule = (topicId) => {
     if (disabled) return;
     const rule = createPlaybookRule(rules.length + 1);
     onChange({
-      ...content,
+      ...content3,
       rules: topicId ? ungroupedRules : [...ungroupedRules, rule],
-      topics: topicId ? content.topics.map((topic) => topic.id === topicId ? { ...topic, rules: [...topic.rules, rule] } : topic) : content.topics
+      topics: topicId ? content3.topics.map((topic) => topic.id === topicId ? { ...topic, rules: [...topic.rules, rule] } : topic) : content3.topics
     });
     if (topicId) setExpandedTopics((current) => /* @__PURE__ */ new Set([...current, topicId]));
     onSelectRule(rule.id);
@@ -2835,13 +18757,13 @@ function PlaybookEditor({ content, onChange, selectedRuleId, onSelectRule, disab
   const addTopic = () => {
     if (disabled) return;
     const id = `topic-${crypto.randomUUID()}`;
-    onChange({ ...content, topics: [...content.topics, { id, name: "\u65B0\u4E3B\u9898", rules: [] }] });
+    onChange({ ...content3, topics: [...content3.topics, { id, name: "\u65B0\u4E3B\u9898", rules: [] }] });
     setExpandedTopics((current) => /* @__PURE__ */ new Set([...current, id]));
   };
   const moveRule = (ruleId, target) => {
     if (disabled) return;
-    const next = movePlaybookRule(content, ruleId, target);
-    if (next === content) return;
+    const next = movePlaybookRule(content3, ruleId, target);
+    if (next === content3) return;
     onChange(next);
     onSelectRule(ruleId);
     if (target.topicId) setExpandedTopics((current) => /* @__PURE__ */ new Set([...current, target.topicId]));
@@ -2849,8 +18771,8 @@ function PlaybookEditor({ content, onChange, selectedRuleId, onSelectRule, disab
   const deleteRule = (ruleId) => {
     if (disabled) return;
     const remainingRules = ungroupedRules.filter((rule) => rule.id !== ruleId);
-    const topics = content.topics.map((topic) => ({ ...topic, rules: topic.rules.filter((rule) => rule.id !== ruleId) }));
-    onChange({ ...content, rules: remainingRules, topics });
+    const topics = content3.topics.map((topic) => ({ ...topic, rules: topic.rules.filter((rule) => rule.id !== ruleId) }));
+    onChange({ ...content3, rules: remainingRules, topics });
     if (selectedRule?.id !== ruleId) return;
     const nextTopic = topics.find((topic) => topic.rules.length > 0);
     onSelectRule(remainingRules[0]?.id ?? nextTopic?.rules[0]?.id ?? null);
@@ -2861,32 +18783,32 @@ function PlaybookEditor({ content, onChange, selectedRuleId, onSelectRule, disab
     if (!source) return;
     const copy = { ...JSON.parse(JSON.stringify(source)), id: `rule-${crypto.randomUUID()}`, name: `${ruleDisplayName(source)}\uFF08\u526F\u672C\uFF09` };
     const insertCopy = (siblings) => siblings.flatMap((rule) => rule.id === ruleId ? [rule, copy] : [rule]);
-    onChange({ ...content, rules: insertCopy(ungroupedRules), topics: content.topics.map((topic2) => ({ ...topic2, rules: insertCopy(topic2.rules) })) });
-    const topic = content.topics.find((entry) => entry.rules.some((rule) => rule.id === ruleId));
+    onChange({ ...content3, rules: insertCopy(ungroupedRules), topics: content3.topics.map((topic2) => ({ ...topic2, rules: insertCopy(topic2.rules) })) });
+    const topic = content3.topics.find((entry) => entry.rules.some((rule) => rule.id === ruleId));
     if (topic) setExpandedTopics((current) => /* @__PURE__ */ new Set([...current, topic.id]));
     onSelectRule(copy.id);
   };
   const removeTopic = (topicId) => {
     if (disabled) return;
-    const topic = content.topics.find((entry) => entry.id === topicId);
+    const topic = content3.topics.find((entry) => entry.id === topicId);
     if (!topic) return;
-    onChange({ ...content, rules: [...ungroupedRules, ...topic.rules], topics: content.topics.filter((entry) => entry.id !== topicId) });
+    onChange({ ...content3, rules: [...ungroupedRules, ...topic.rules], topics: content3.topics.filter((entry) => entry.id !== topicId) });
   };
   const moveOutOfTopic = (ruleId) => moveRule(ruleId, { topicId: null });
   const replaceRule = (next) => onChange({
-    ...content,
+    ...content3,
     rules: ungroupedRules.map((rule) => rule.id === next.id ? next : rule),
-    topics: content.topics.map((topic) => ({ ...topic, rules: topic.rules.map((rule) => rule.id === next.id ? next : rule) }))
+    topics: content3.topics.map((topic) => ({ ...topic, rules: topic.rules.map((rule) => rule.id === next.id ? next : rule) }))
   });
-  const latest = useRef5({ content, onChange, onSelectRule, disabled });
-  useEffect5(() => {
-    latest.current = { content, onChange, onSelectRule, disabled };
+  const latest = useRef6({ content: content3, onChange, onSelectRule, disabled });
+  useEffect7(() => {
+    latest.current = { content: content3, onChange, onSelectRule, disabled };
   });
   const updateRule = (ruleId, recipe) => {
     const current = latest.current;
     if (current.disabled) return;
     let found = false;
-    const apply3 = (list) => list.map((rule) => {
+    const apply3 = (list4) => list4.map((rule) => {
       if (rule.id !== ruleId) return rule;
       found = true;
       return recipe(rule);
@@ -2981,9 +18903,9 @@ function PlaybookEditor({ content, onChange, selectedRuleId, onSelectRule, disab
             h("button", { style: jbBtn, disabled, onClick: addTopic }, "+ \u4E3B\u9898")
           )
         ),
-        rules.length === 0 && content.topics.length === 0 && h("p", { style: jbHelp }, "\u6DFB\u52A0\u4E00\u6761\u89C4\u5219\u5F00\u59CB\u3002"),
+        rules.length === 0 && content3.topics.length === 0 && h("p", { style: jbHelp }, "\u6DFB\u52A0\u4E00\u6761\u89C4\u5219\u5F00\u59CB\u3002"),
         ungroupedRules.map((rule) => ruleButton(rule)),
-        content.topics.map((topic) => h(
+        content3.topics.map((topic) => h(
           "div",
           { key: topic.id, style: { marginTop: 6 } },
           h(
@@ -3008,7 +18930,7 @@ function PlaybookEditor({ content, onChange, selectedRuleId, onSelectRule, disab
               "aria-label": "\u4E3B\u9898\u540D\u79F0",
               disabled,
               style: { ...jbInput, fontWeight: 600 },
-              onChange: (event) => onChange({ ...content, topics: content.topics.map((item) => item.id === topic.id ? { ...item, name: event.target.value } : item) })
+              onChange: (event) => onChange({ ...content3, topics: content3.topics.map((item) => item.id === topic.id ? { ...item, name: event.target.value } : item) })
             }),
             h("button", { style: { ...jbBtn, padding: "2px 5px" }, title: "\u6DFB\u52A0\u89C4\u5219\u5230\u4E3B\u9898", disabled, onClick: () => addRule(topic.id) }, "+"),
             h("button", { style: { ...jbBtn, padding: "2px 5px" }, title: "\u5220\u9664\u4E3B\u9898\uFF08\u4FDD\u7559\u89C4\u5219\uFF09", disabled, onClick: () => removeTopic(topic.id) }, "\u{1F5D1}")
@@ -3069,11 +18991,11 @@ function PlaybookEditor({ content, onChange, selectedRuleId, onSelectRule, disab
   );
 }
 function RulebookDraftPanel({ documents, onSaved }) {
-  const [form, setForm] = useState6({ documentType: "\u5408\u540C", sampleDocumentId: "", revision: "", count: 8, extraRequirements: "" });
-  const [draft, setDraft] = useState6(null);
-  const [busy, setBusy] = useState6(false);
-  const [error, setError] = useState6("");
-  const [notice, setNotice] = useState6("");
+  const [form, setForm] = useState8({ documentType: "\u5408\u540C", sampleDocumentId: "", revision: "", count: 8, extraRequirements: "" });
+  const [draft, setDraft] = useState8(null);
+  const [busy, setBusy] = useState8(false);
+  const [error, setError] = useState8("");
+  const [notice, setNotice] = useState8("");
   const generate = async () => {
     setBusy(true);
     setError("");
@@ -3093,7 +19015,7 @@ function RulebookDraftPanel({ documents, onSaved }) {
       setBusy(false);
     }
   };
-  const patchFaq = (index, patch) => setDraft((current) => ({ ...current, faqs: current.faqs.map((faq, i) => i === index ? { ...faq, ...patch } : faq) }));
+  const patchFaq = (index3, patch2) => setDraft((current) => ({ ...current, faqs: current.faqs.map((faq, i) => i === index3 ? { ...faq, ...patch2 } : faq) }));
   const confirm2 = async () => {
     setBusy(true);
     setError("");
@@ -3150,22 +19072,22 @@ function RulebookDraftPanel({ documents, onSaved }) {
         draft.sample_range && draft.sample_range.total > 0 ? ` \xB7 \u6837\u672C\u8BFB\u53D6 0-${draft.sample_range.used} / ${draft.sample_range.total} \u5B57\u7B26\uFF08\u8D85\u51FA\u90E8\u5206\u672A\u8BFB\u53D6\uFF09` : " \xB7 \u65E0\u6837\u672C"
       ),
       h(Field, { label: "\u89C4\u5219\u7C3F\u6807\u9898", value: draft.title, onChange: (title) => setDraft((current) => ({ ...current, title })) }),
-      draft.faqs.map((faq, index) => h(
+      draft.faqs.map((faq, index3) => h(
         "fieldset",
         { key: faq.id, style: { ...jbCard, marginBottom: 8 } },
-        h("legend", null, `\u6761\u76EE ${index + 1}${faq.formatWasUnknown ? "\uFF08\u672A\u77E5\u683C\u5F0F\u5DF2\u56DE\u9000\u4E3A\u6587\u672C\uFF0C\u53EF\u7F16\u8F91\uFF09" : ""}`),
+        h("legend", null, `\u6761\u76EE ${index3 + 1}${faq.formatWasUnknown ? "\uFF08\u672A\u77E5\u683C\u5F0F\u5DF2\u56DE\u9000\u4E3A\u6587\u672C\uFF0C\u53EF\u7F16\u8F91\uFF09" : ""}`),
         h(
           "div",
           { style: { display: "grid", gap: 8, gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))" } },
-          h(Field, { label: "\u95EE\u9898", value: faq.question, onChange: (question) => patchFaq(index, { question }) }),
-          h(Field, { label: "\u5217\u540D\uFF08\u4E2D\u6587\u4E0D\u622A\u65AD\uFF09", value: faq.column_name, onChange: (column_name) => patchFaq(index, { column_name }) }),
+          h(Field, { label: "\u95EE\u9898", value: faq.question, onChange: (question) => patchFaq(index3, { question }) }),
+          h(Field, { label: "\u5217\u540D\uFF08\u4E2D\u6587\u4E0D\u622A\u65AD\uFF09", value: faq.column_name, onChange: (column_name) => patchFaq(index3, { column_name }) }),
           h(
             "div",
             { style: jbField },
             h("label", { style: jbLabel }, "\u683C\u5F0F"),
             h(
               "select",
-              { value: faq.format, style: jbInput, onChange: (event) => patchFaq(index, { format: event.target.value }) },
+              { value: faq.format, style: jbInput, onChange: (event) => patchFaq(index3, { format: event.target.value }) },
               FORMATS.map((formatItem) => h("option", { value: formatItem, key: formatItem }, formatItem))
             )
           ),
@@ -3175,42 +19097,42 @@ function RulebookDraftPanel({ documents, onSaved }) {
             h("label", { style: jbLabel }, "\u4E25\u91CD\u5EA6"),
             h(
               "select",
-              { value: faq.severity, style: jbInput, onChange: (event) => patchFaq(index, { severity: event.target.value }) },
+              { value: faq.severity, style: jbInput, onChange: (event) => patchFaq(index3, { severity: event.target.value }) },
               ["info", "warning", "error"].map((severity) => h("option", { value: severity, key: severity }, severity))
             )
           ),
-          h(Field, { label: "\u7C7B\u522B", value: faq.category, onChange: (category) => patchFaq(index, { category }) }),
-          h(Field, { label: "tags\uFF08\u9017\u53F7\u5206\u9694\uFF09", value: (faq.tags || []).join(", "), onChange: (value) => patchFaq(index, { tags: value.split(",").map((tag) => tag.trim()).filter(Boolean) }) })
+          h(Field, { label: "\u7C7B\u522B", value: faq.category, onChange: (category) => patchFaq(index3, { category }) }),
+          h(Field, { label: "tags\uFF08\u9017\u53F7\u5206\u9694\uFF09", value: (faq.tags || []).join(", "), onChange: (value) => patchFaq(index3, { tags: value.split(",").map((tag) => tag.trim()).filter(Boolean) }) })
         ),
-        h(Field, { label: "prompt", value: faq.prompt, onChange: (prompt2) => patchFaq(index, { prompt: prompt2 }), multiline: true }),
-        h(Field, { label: "rationale", value: faq.rationale, onChange: (rationale) => patchFaq(index, { rationale }), multiline: true })
+        h(Field, { label: "prompt", value: faq.prompt, onChange: (prompt2) => patchFaq(index3, { prompt: prompt2 }), multiline: true }),
+        h(Field, { label: "rationale", value: faq.rationale, onChange: (rationale) => patchFaq(index3, { rationale }), multiline: true })
       ))
     )
   );
 }
 function PlaybookPage() {
-  const [items, setItems] = useState6([]);
-  const [documents, setDocuments] = useState6([]);
-  const [selected, setSelected] = useState6(null);
-  const [notice, setNotice] = useState6(""), [error, setError] = useState6("");
-  const [busy, setBusy] = useState6(false);
-  const [importForm, setImportForm] = useState6({ documentId: "", revision: "", name: "" });
-  const [importJob, setImportJob] = useState6(null);
-  const [runForm, setRunForm] = useState6({ playbookId: "", documentId: "", reviewMode: "strict", reviewScope: "full" });
-  const [runJob, setRunJob] = useState6(null);
-  const [runs, setRuns] = useState6([]);
-  const [showRulebook, setShowRulebook] = useState6(false);
+  const [items, setItems] = useState8([]);
+  const [documents, setDocuments] = useState8([]);
+  const [selected, setSelected] = useState8(null);
+  const [notice, setNotice] = useState8(""), [error, setError] = useState8("");
+  const [busy, setBusy] = useState8(false);
+  const [importForm, setImportForm] = useState8({ documentId: "", revision: "", name: "" });
+  const [importJob, setImportJob] = useState8(null);
+  const [runForm, setRunForm] = useState8({ playbookId: "", documentId: "", reviewMode: "strict", reviewScope: "full" });
+  const [runJob, setRunJob] = useState8(null);
+  const [runs, setRuns] = useState8([]);
+  const [showRulebook, setShowRulebook] = useState8(false);
   const autosave = usePlaybookAutosave((saved) => {
     setSelected((current) => current && current.id === saved.id ? saved : current);
     setItems((current) => current.map((item) => item.id === saved.id ? saved : item));
   });
   const refresh = useCallback(async () => {
-    const [list, docs] = await Promise.all([playbooksApi("playbooks/list"), playbooksApi("documents")]);
-    setItems(list);
-    setDocuments((docs.documents || []).filter((item) => /\.docx$/i.test(item.attachment_path || item.title || "") || item.docx_available));
-    return list;
+    const [list4, docs2] = await Promise.all([playbooksApi("playbooks/list"), playbooksApi("documents")]);
+    setItems(list4);
+    setDocuments((docs2.documents || []).filter((item) => /\.docx$/i.test(item.attachment_path || item.title || "") || item.docx_available));
+    return list4;
   }, []);
-  useEffect5(() => {
+  useEffect7(() => {
     refresh().catch((failure) => setError(failure.message));
   }, [refresh]);
   const pollImport = async (importId) => {
@@ -3490,11 +19412,11 @@ function PlaybookPage() {
     )
   );
 }
-var useEffect5, useRef5, useState6, useCallback, API, POSITION_GROUPS, USAGE_OPTIONS, RULE_FORM_TABS, jbField, jbLabel, jbInput, jbHelp, jbBtn, jbCard, savedActions, sameActions, positionsOf, withPositions, insertAt, positionLabel, jbPane, PLAYBOOK_FORMATS;
+var useEffect7, useRef6, useState8, useCallback, API, POSITION_GROUPS, USAGE_OPTIONS, RULE_FORM_TABS, jbField, jbLabel, jbInput, jbHelp, jbBtn, jbCard, savedActions, sameActions, positionsOf, withPositions, insertAt, positionLabel, jbPane, PLAYBOOK_FORMATS;
 var init_playbooks = __esm({
   "plugins/dsh-engine/docs/client/playbooks.js"() {
     init_define_import_meta_env();
-    ({ useEffect: useEffect5, useRef: useRef5, useState: useState6, useCallback } = require("react"));
+    ({ useEffect: useEffect7, useRef: useRef6, useState: useState8, useCallback } = require("react"));
     API = "/v1/dsh/plugin-api/api/juscite-docs/";
     POSITION_GROUPS = {
       standard: { dot: "#10b981", title: "\u6807\u51C6\u7ACB\u573A", label: "\u6807\u51C6", empty: "\u6682\u65E0\u3002", usage: "preferred" },
@@ -3520,15 +19442,15 @@ var init_playbooks = __esm({
     jbBtn = { font: "inherit", fontSize: 12, padding: "5px 10px", border: "1px solid var(--ds-border, #dadce0)", borderRadius: 5, background: "var(--ds-surface-card, #fff)", color: "var(--ds-text, #202124)", cursor: "pointer" };
     jbCard = { border: "1px solid var(--ds-border, #dadce0)", borderRadius: 8, padding: 12, marginBottom: 12 };
     savedActions = (rows) => rows.filter((row) => row.instruction.trim());
-    sameActions = (a, b) => a.length === b.length && a.every((row, index) => row.scenario === b[index].scenario && row.instruction === b[index].instruction);
+    sameActions = (a, b) => a.length === b.length && a.every((row, index3) => row.scenario === b[index3].scenario && row.instruction === b[index3].instruction);
     positionsOf = (rule, kind) => kind === "standard" ? rule.standard ? [rule.standard] : [] : rule[kind];
     withPositions = (rule, kind, positions) => kind === "standard" ? { ...rule, standard: positions[0] ?? null } : { ...rule, [kind]: positions };
-    insertAt = (items, index, item) => {
+    insertAt = (items, index3, item) => {
       const next = [...items];
-      next.splice(Math.min(index, next.length), 0, item);
+      next.splice(Math.min(index3, next.length), 0, item);
       return next;
     };
-    positionLabel = (kind, index) => kind === "standard" ? POSITION_GROUPS[kind].label : `${POSITION_GROUPS[kind].label} ${index + 1}`;
+    positionLabel = (kind, index3) => kind === "standard" ? POSITION_GROUPS[kind].label : `${POSITION_GROUPS[kind].label} ${index3 + 1}`;
     jbPane = { display: "grid", gridTemplateColumns: "minmax(220px, 300px) minmax(0, 1fr)", gap: 16, alignItems: "start" };
     PLAYBOOK_FORMATS = ["text", "bulleted_list", "number", "currency", "yes_no", "date", "tag", "percentage"];
   }
@@ -3543,21 +19465,21 @@ __export(table_quote_locator_exports, {
   looseComparable: () => looseComparable,
   uniqueRowIndex: () => uniqueRowIndex
 });
-function compactQuote(text2) {
-  return String(text2 ?? "").replace(/\s/g, "").replace(/[“”＂]/g, '"').replace(/[‘’＇]/g, "'");
+function compactQuote(text8) {
+  return String(text8 ?? "").replace(/\s/g, "").replace(/[“”＂]/g, '"').replace(/[‘’＇]/g, "'");
 }
-function looseComparable(text2) {
-  return compactQuote(text2).replace(/[，。；：、,.;:！？!?（）()【】\[\]]/g, "");
+function looseComparable(text8) {
+  return compactQuote(text8).replace(/[，。；：、,.;:！？!?（）()【】\[\]]/g, "");
 }
 function interleaves(quote, cells) {
   if (cells.length < 2 || cells.reduce((sum, cell) => sum + cell.length, 0) !== quote.length) return false;
   if (cells.length > 12 || quote.length > 4e3) return void 0;
   let states = [cells.map(() => 0)], transitions = 0;
-  for (let position = 0; position < quote.length; position++) {
+  for (let position3 = 0; position3 < quote.length; position3++) {
     const next = /* @__PURE__ */ new Map();
     for (const state2 of states) for (let cell = 0; cell < cells.length; cell++) {
       if (++transitions > 15e4) return void 0;
-      if (cells[cell][state2[cell]] !== quote[position]) continue;
+      if (cells[cell][state2[cell]] !== quote[position3]) continue;
       const advanced = [...state2];
       advanced[cell]++;
       next.set(advanced.join(","), advanced);
@@ -3568,8 +19490,8 @@ function interleaves(quote, cells) {
   }
   return true;
 }
-function locateTableQuote(table, quote) {
-  const rows = Array.isArray(table?.rows) ? table.rows : [];
+function locateTableQuote(table2, quote) {
+  const rows = Array.isArray(table2?.rows) ? table2.rows : [];
   const compact = compactQuote(quote);
   const loose = looseComparable(quote);
   if (loose.length < 12) return { status: "not_found" };
@@ -3580,12 +19502,12 @@ function locateTableQuote(table, quote) {
       text: String(p2?.text ?? ""),
       paragraphIndex: Number(p2?.paragraphIndex)
     }))).filter((p2) => Number.isFinite(p2.paragraphIndex));
-    for (const [normalize, needle] of [[compactQuote, compact], [looseComparable, loose]]) {
-      const cells = (row.cells || []).map((cell) => (cell.paragraphs || []).map((p2) => normalize(p2?.text ?? "")).join("")).filter(Boolean);
+    for (const [normalize3, needle] of [[compactQuote, compact], [looseComparable, loose]]) {
+      const cells = (row.cells || []).map((cell) => (cell.paragraphs || []).map((p2) => normalize3(p2?.text ?? "")).join("")).filter(Boolean);
       const matched = interleaves(needle, cells);
       if (matched === void 0) return { status: "limit" };
       if (!matched) continue;
-      const indexes = paragraphs.filter((p2) => normalize(p2.text) !== "").map((p2) => p2.paragraphIndex);
+      const indexes = paragraphs.filter((p2) => normalize3(p2.text) !== "").map((p2) => p2.paragraphIndex);
       if (!indexes.length) continue;
       const first = indexes[0], last = indexes[indexes.length - 1];
       matches.set(`${first}:${last}`, { rowIndex, first, last });
@@ -3594,8 +19516,8 @@ function locateTableQuote(table, quote) {
   }
   return matches.size === 1 ? { status: "found", row: [...matches.values()][0] } : { status: "not_found" };
 }
-function uniqueRowIndex(table, quote) {
-  const located = locateTableQuote(table, quote);
+function uniqueRowIndex(table2, quote) {
+  const located = locateTableQuote(table2, quote);
   return located.status === "found" ? located.row.rowIndex : null;
 }
 var init_table_quote_locator = __esm({
@@ -3629,8 +19551,8 @@ __export(review_delivery_exports, {
   reconcileRecipients: () => reconcileRecipients,
   tallyItem: () => tallyItem
 });
-function countWords(text2) {
-  const body = str(text2);
+function countWords(text8) {
+  const body = str(text8);
   if (body === "") return 0;
   let words = 0;
   for (const token of body.split(/\s+/)) {
@@ -3645,24 +19567,24 @@ function countWords(text2) {
   }
   return words;
 }
-function checkLength({ text: text2, channel = "email", limit } = {}) {
-  const cap = Number.isInteger(limit) && limit > 0 ? limit : CHANNEL_LENGTH_CAPS[str(channel)] ?? 200;
-  const words = countWords(text2);
+function checkLength({ text: text8, channel = "email", limit } = {}) {
+  const cap3 = Number.isInteger(limit) && limit > 0 ? limit : CHANNEL_LENGTH_CAPS[str(channel)] ?? 200;
+  const words = countWords(text8);
   return {
     words,
-    cap,
+    cap: cap3,
     channel: str(channel) || "email",
-    pass: words < cap,
-    message: words < cap ? `\u957F\u5EA6\u6838\u9500\u901A\u8FC7\uFF1A${words} \u8BCD < \u4E0A\u9650 ${cap}` : `\u957F\u5EA6\u8D85\u9650\uFF1A${words} \u8BCD \u2265 \u4E0A\u9650 ${cap}\uFF0C\u62D2\u6536\u540E\u518D\u538B\u7F29`
+    pass: words < cap3,
+    message: words < cap3 ? `\u957F\u5EA6\u6838\u9500\u901A\u8FC7\uFF1A${words} \u8BCD < \u4E0A\u9650 ${cap3}` : `\u957F\u5EA6\u8D85\u9650\uFF1A${words} \u8BCD \u2265 \u4E0A\u9650 ${cap3}\uFF0C\u62D2\u6536\u540E\u518D\u538B\u7F29`
   };
 }
 function reconcileRecipients({ targets, produced } = {}) {
-  const normalize = (list) => [...new Set((Array.isArray(list) ? list : []).map((item) => str(typeof item === "string" ? item : item?.name ?? item?.audience)).filter((name) => name !== ""))];
-  const want = normalize(targets), got = new Set(normalize(produced));
-  const missing = want.filter((name) => !got.has(name));
+  const normalize3 = (list4) => [...new Set((Array.isArray(list4) ? list4 : []).map((item) => str(typeof item === "string" ? item : item?.name ?? item?.audience)).filter((name2) => name2 !== ""))];
+  const want = normalize3(targets), got = new Set(normalize3(produced));
+  const missing = want.filter((name2) => !got.has(name2));
   return {
     targets: want,
-    matched: want.filter((name) => got.has(name)),
+    matched: want.filter((name2) => got.has(name2)),
     missing,
     complete: want.length > 0 && missing.length === 0
   };
@@ -3680,10 +19602,10 @@ function assessConsentGate({ category = "", sameDay = false, hasSeed = false, ha
   return { gate: "clear", houseFormat: hasSeed || hasRepository, readyToSign: true, unverified: [] };
 }
 function attendanceFromInvites({ invitees = [], attended = [] } = {}) {
-  const unique = (list) => [...new Set((Array.isArray(list) ? list : []).map((name) => str(name)).filter((name) => name !== ""))];
+  const unique = (list4) => [...new Set((Array.isArray(list4) ? list4 : []).map((name2) => str(name2)).filter((name2) => name2 !== ""))];
   const invited = unique(invitees), present = unique(attended);
   const presentSet = new Set(present);
-  return { invited, present, absentees: invited.filter((name) => !presentSet.has(name)), coveredFromInvites: true };
+  return { invited, present, absentees: invited.filter((name2) => !presentSet.has(name2)), coveredFromInvites: true };
 }
 function tallyItem({ present = 0, recused = 0, abstained = 0, quorumKnown = false } = {}) {
   const total = Number(present) || 0, recusedN = Number(recused) || 0, abstainedN = Number(abstained) || 0;
@@ -3731,8 +19653,8 @@ function assessPiaOutcome({ triage_risk = "", mitigations = [], conclusion = "",
     note: verdict === "blocked" ? "PIA \u4E0D\u5F97\u65E0\u89E3\u91CA\u964D\u5230\u4F4E\u98CE\u9669\u6216 approved" : verdict === "downgraded-with-explanation" ? "\u964D\u7EA7\u5DF2\u9644\u89E3\u91CA\uFF1A\u65B0\u7248\u672C\u987B\u8BF4\u660E\u53D8\u66F4\u539F\u56E0" : "\u7ED3\u8BBA\u4E0E\u63AA\u65BD\u72B6\u6001\u4E00\u81F4"
   };
 }
-function createReviewDeliveryService({ db, docs } = {}) {
-  if (!db || typeof docs?.createDocument !== "function") fail3("review-delivery \u9700\u8981 docs \u5E93\u4E0E\u6587\u4E66\u670D\u52A1\u6CE8\u5165", 500);
+function createReviewDeliveryService({ db, docs: docs2 } = {}) {
+  if (!db || typeof docs2?.createDocument !== "function") fail3("review-delivery \u9700\u8981 docs \u5E93\u4E0E\u6587\u4E66\u670D\u52A1\u6CE8\u5165", 500);
   db.exec(`CREATE TABLE IF NOT EXISTS review_deliveries (
     id TEXT PRIMARY KEY, review_id TEXT NOT NULL, review_revision INTEGER NOT NULL DEFAULT 0,
     kind TEXT NOT NULL, audience TEXT NOT NULL DEFAULT '', channel TEXT NOT NULL DEFAULT '',
@@ -3783,17 +19705,17 @@ function createReviewDeliveryService({ db, docs } = {}) {
   const sourceDocument = (reviewId, revision) => {
     const documentId = str(reviewId);
     if (documentId === "") fail3("\u7F3A\u5C11\u6765\u6E90\u5BA1\u67E5/\u6587\u4E66 id\uFF08\u7F3A seed \u4E0D\u7F16\u9020\uFF09");
-    let document2;
+    let document4;
     try {
-      document2 = docs.getDocument(documentId);
+      document4 = docs2.getDocument(documentId);
     } catch {
       fail3(`\u6765\u6E90\u5BA1\u67E5/\u6587\u4E66\u4E0D\u5B58\u5728: ${documentId}`, 404);
     }
     const expected = Number(revision);
-    if (Number.isSafeInteger(expected) && expected > 0 && expected !== Number(document2.revision)) {
-      fail3(`\u6765\u6E90\u5DF2\u6709\u65B0\u7248\u672C\uFF08\u5F53\u524D r${document2.revision}\uFF0C\u8BF7\u6C42 r${expected}\uFF09\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6\u540E\u518D\u4EA4\u4ED8`, 409);
+    if (Number.isSafeInteger(expected) && expected > 0 && expected !== Number(document4.revision)) {
+      fail3(`\u6765\u6E90\u5DF2\u6709\u65B0\u7248\u672C\uFF08\u5F53\u524D r${document4.revision}\uFF0C\u8BF7\u6C42 r${expected}\uFF09\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6\u540E\u518D\u4EA4\u4ED8`, 409);
     }
-    return document2;
+    return document4;
   };
   return {
     /** 草稿快照：内部说明/清洁稿分离存行；缺受众不编造（audience 必填）。 */
@@ -3803,10 +19725,10 @@ function createReviewDeliveryService({ db, docs } = {}) {
       if (!DELIVERY_KINDS.includes(kind)) fail3(`kind \u53EA\u80FD\u662F ${DELIVERY_KINDS.join("/")}: ${kind}`);
       const audience = str(input.audience);
       if (audience === "") fail3("\u7F3A\u5C11\u53D7\u4F17/\u4F1A\u8BAE/\u51B3\u8BAE\u7F3A\u9879\u8BF4\u660E\uFF08\u7F3A\u53D7\u4F17\u4E0D\u7F16\u9020\uFF09");
-      const document2 = sourceDocument(input.review_id ?? input.reviewId, input.revision);
+      const document4 = sourceDocument(input.review_id ?? input.reviewId, input.revision);
       const channel = str(input.channel) || "email";
       const cleanCopy = str(input.clean_copy ?? input.cleanCopy);
-      const check = checkLength({ text: cleanCopy, channel });
+      const check2 = checkLength({ text: cleanCopy, channel });
       const timestamp = nowIso(), id = newId("delivery");
       const gate = kind === "written-consent" ? assessConsentGate({ category: input.category, sameDay: input.same_day ?? input.sameDay, hasSeed: input.has_seed ?? input.hasSeed, hasRepository: input.has_repository ?? input.hasRepository }).gate : "";
       db.prepare(`INSERT INTO review_deliveries
@@ -3814,25 +19736,25 @@ function createReviewDeliveryService({ db, docs } = {}) {
          length_cap, length_words, length_pass, recipients, status, gate, source_of, conditions, created_at, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?)`).run(
         id,
-        document2.id,
-        Number(document2.revision),
+        document4.id,
+        Number(document4.revision),
         kind,
         audience,
         channel,
         str(input.language),
         str(input.internal_notes ?? input.internalNotes),
         cleanCopy,
-        check.cap,
-        check.words,
-        check.pass ? 1 : 0,
+        check2.cap,
+        check2.words,
+        check2.pass ? 1 : 0,
         JSON.stringify(Array.isArray(input.recipients) ? input.recipients : []),
         gate,
-        `review:${document2.id}@${document2.revision}`,
+        `review:${document4.id}@${document4.revision}`,
         JSON.stringify(Array.isArray(input.conditions) ? input.conditions : []),
         timestamp,
         timestamp
       );
-      return { ok: true, delivery: toDelivery(rowById(id)), length: check };
+      return { ok: true, delivery: toDelivery(rowById(id)), length: check2 };
     },
     /** 决议/纪要待签态（未收签字仍是草稿/待签；不从 pending_signature 跳到已发送）。 */
     markPendingSignature(input = {}) {
@@ -3852,10 +19774,10 @@ function createReviewDeliveryService({ db, docs } = {}) {
       const delivery = requireDelivery(input.id ?? input.delivery_id);
       if (delivery.status === "registered" || delivery.status === "sent") fail3(`\u8BE5\u4EA4\u4ED8\u5DF2\u767B\u8BB0\uFF08${delivery.status}\uFF09\uFF0C\u4E0D\u91CD\u590D\u767B\u8BB0`);
       if (delivery.clean_copy === "") fail3("\u6E05\u6D01\u7A3F\u4E3A\u7A7A\uFF0C\u4E0D\u767B\u8BB0\u7A7A\u4EA4\u4ED8");
-      const document2 = sourceDocument(delivery.review_id, input.expected_revision ?? input.expectedRevision);
+      const document4 = sourceDocument(delivery.review_id, input.expected_revision ?? input.expectedRevision);
       const lengthPass = Number.isInteger(input.limit) && input.limit > 0 ? checkLength({ text: delivery.clean_copy, channel: delivery.channel, limit: input.limit }) : checkLength({ text: delivery.clean_copy, channel: delivery.channel });
       if (!lengthPass.pass) fail3(`\u957F\u5EA6\u6838\u9500\u672A\u8FC7\uFF08${lengthPass.message}\uFF09\uFF0C\u62D2\u6536\u540E\u518D\u538B\u7F29`);
-      const registered = docs.createDocument({
+      const registered = docs2.createDocument({
         title: input.title || `${delivery.audience} \xB7 ${delivery.kind}`,
         kind: delivery.kind,
         content: delivery.clean_copy,
@@ -3889,7 +19811,7 @@ function createReviewDeliveryService({ db, docs } = {}) {
         targets: delivery.recipients,
         produced: [delivery.audience]
       });
-      const registeredDocument = delivery.document_id === "" ? void 0 : docs.getDocument(delivery.document_id);
+      const registeredDocument = delivery.document_id === "" ? void 0 : docs2.getDocument(delivery.document_id);
       return {
         ok: true,
         delivery_id: delivery.id,
@@ -3911,19 +19833,19 @@ function createReviewDeliveryService({ db, docs } = {}) {
      */
     createPlainLanguageDerived(input = {}) {
       assertNotAborted(input.signal);
-      const document2 = sourceDocument(input.document_id ?? input.documentId, input.revision);
+      const document4 = sourceDocument(input.document_id ?? input.documentId, input.revision);
       const explanation = str(input.explanation ?? input.content);
       if (explanation === "") fail3("\u7F3A\u5C11\u767D\u8BDD\u89E3\u91CA\u6587\u672C\uFF08\u7531\u6A21\u578B\u4F1A\u8BDD\u4EA7\u51FA\u540E\u4F20\u5165\uFF0C\u4E0D\u5728\u6B64\u751F\u6210\uFF09");
-      const derived = docs.createDocument({
-        title: input.title || `${document2.title} \u767D\u8BDD\u89E3\u91CA`,
+      const derived = docs2.createDocument({
+        title: input.title || `${document4.title} \u767D\u8BDD\u89E3\u91CA`,
         kind: "plain-language-explanation",
         content: explanation,
         artifact_role: "deliverable",
-        source_of: `derived:${document2.id}@${document2.revision}`,
+        source_of: `derived:${document4.id}@${document4.revision}`,
         deliverable_batch: input.deliverable_batch ?? input.deliverableBatch,
         case_id: input.case_id ?? input.caseId
       });
-      return { ok: true, derived, canonical: { id: document2.id, revision: document2.revision, unchanged: true } };
+      return { ok: true, derived, canonical: { id: document4.id, revision: document4.revision, unchanged: true } };
     },
     listDeliveries(input = {}) {
       const reviewId = str(input.review_id ?? input.reviewId);
@@ -3936,8 +19858,8 @@ function createReviewDeliveryService({ db, docs } = {}) {
     }
   };
 }
-function attachComplianceManifest(service2, { db, docs } = {}) {
-  if (!service2 || typeof db?.prepare !== "function" || typeof docs?.getDocument !== "function") {
+function attachComplianceManifest(service2, { db, docs: docs2 } = {}) {
+  if (!service2 || typeof db?.prepare !== "function" || typeof docs2?.getDocument !== "function") {
     fail3("attachComplianceManifest \u9700\u8981\u4EA4\u4ED8\u670D\u52A1\u4E0E db/docs \u6CE8\u5165", 500);
   }
   const placeholders = COMPLIANCE_KINDS.map(() => "?").join(", ");
@@ -3946,7 +19868,7 @@ function attachComplianceManifest(service2, { db, docs } = {}) {
     if (reviewId === "") fail3("\u7F3A\u5C11\u6765\u6E90\u5BA1\u67E5/\u6587\u4E66 id\uFF08\u7F3A id \u4E0D\u51FA manifest\uFF09");
     let current;
     try {
-      current = docs.getDocument(reviewId);
+      current = docs2.getDocument(reviewId);
     } catch {
       fail3(`\u6765\u6E90\u5BA1\u67E5/\u6587\u4E66\u4E0D\u5B58\u5728: ${reviewId}`, 404);
     }
@@ -3972,7 +19894,7 @@ function attachComplianceManifest(service2, { db, docs } = {}) {
     const separationChecks = rows.filter((row) => str(row.internal_notes) !== "" && row.document_id !== "").map((row) => {
       let registered;
       try {
-        registered = docs.getDocument(row.document_id);
+        registered = docs2.getDocument(row.document_id);
       } catch {
         registered = void 0;
       }
@@ -3998,8 +19920,8 @@ function attachComplianceManifest(service2, { db, docs } = {}) {
   };
   return service2;
 }
-function mountReviewDelivery(ctx, { db, docs, apiRoute, json }) {
-  const service2 = attachComplianceManifest(createReviewDeliveryService({ db, docs }), { db, docs });
+function mountReviewDelivery(ctx, { db, docs: docs2, apiRoute, json }) {
+  const service2 = attachComplianceManifest(createReviewDeliveryService({ db, docs: docs2 }), { db, docs: docs2 });
   const query = (request) => Object.fromEntries(new URL(request.url).searchParams);
   apiRoute("/review-deliveries/snapshot", ["POST"], async (request) => json(service2.createSnapshot({ ...await request.json(), signal: request.signal })));
   apiRoute("/review-deliveries/register", ["POST"], async (request) => json(service2.registerDelivery({ ...await request.json(), signal: request.signal })));
@@ -4012,8 +19934,8 @@ function mountReviewDelivery(ctx, { db, docs, apiRoute, json }) {
   apiRoute("/review-deliveries/compliance-manifest", ["GET", "HEAD"], async (request) => json(service2.complianceManifest(query(request))));
   return service2;
 }
-function classifyEffect(text2, clauseHint = "") {
-  const haystack = `${str(text2)}
+function classifyEffect(text8, clauseHint = "") {
+  const haystack = `${str(text8)}
 ${str(clauseHint)}`;
   for (const { effect, pattern } of EFFECT_MATCHERS) {
     if (pattern.test(haystack)) return effect;
@@ -4090,38 +20012,38 @@ function clusterPositions(inventory = []) {
     }
     const effect = classifyEffect(item.text, item.nearestClause);
     const positionKey = str(item.positionKey);
-    let position;
+    let position3;
     if (positionKey !== "") {
-      position = byPositionKey.get(positionKey);
-      if (!position) {
-        position = {
+      position3 = byPositionKey.get(positionKey);
+      if (!position3) {
+        position3 = {
           positionId: `pos-${positions.length + 1}`,
           effect: effectOfPositionKey(positionKey, effect),
           title: str(item.positionTitle) || positionTitle(effectOfPositionKey(positionKey, effect)),
           items: [],
           clauseRefs: /* @__PURE__ */ new Set()
         };
-        byPositionKey.set(positionKey, position);
-        positions.push(position);
+        byPositionKey.set(positionKey, position3);
+        positions.push(position3);
       }
     } else {
-      position = { positionId: `pos-${positions.length + 1}`, effect, title: positionTitle(effect), items: [], clauseRefs: /* @__PURE__ */ new Set() };
-      positions.push(position);
+      position3 = { positionId: `pos-${positions.length + 1}`, effect, title: positionTitle(effect), items: [], clauseRefs: /* @__PURE__ */ new Set() };
+      positions.push(position3);
     }
-    position.items.push(item.id);
-    if (item.nearestClause) position.clauseRefs.add(item.nearestClause);
+    position3.items.push(item.id);
+    if (item.nearestClause) position3.clauseRefs.add(item.nearestClause);
   }
   return {
-    positions: positions.map((position) => ({ ...position, clauseRefs: [...position.clauseRefs], editCount: position.items.length })),
+    positions: positions.map((position3) => ({ ...position3, clauseRefs: [...position3.clauseRefs], editCount: position3.items.length })),
     buckets: { cosmetic, mechanical },
-    textConsumed: positions.reduce((sum, position) => sum + position.items.length, 0)
+    textConsumed: positions.reduce((sum, position3) => sum + position3.items.length, 0)
   };
 }
 function reconcileCounts(inventory = [], clusters = null) {
   const items = Array.isArray(inventory) ? inventory : inventory?.inventory ?? [];
   const clustersOut = clusters ?? clusterPositions(items);
   const total = new Set(items.map((item) => item.id)).size;
-  const consumedIds = new Set(clustersOut.positions.flatMap((position) => position.items));
+  const consumedIds = new Set(clustersOut.positions.flatMap((position3) => position3.items));
   const bucketIds = new Set([...clustersOut.buckets.cosmetic, ...clustersOut.buckets.mechanical].map((item) => item.id));
   const duplicated = items.filter((item) => consumedIds.has(item.id) && bucketIds.has(item.id)).map((item) => item.id);
   const assigned = /* @__PURE__ */ new Set([...consumedIds, ...bucketIds]);
@@ -4141,24 +20063,24 @@ function onePageTable(clusters, reconciliation, options = {}) {
   const recon = reconciliation ?? reconcileCounts([], Array.isArray(clusters) ? [] : clusters);
   const inventory = options.inventory ?? [];
   const comments = options.comments ?? [];
-  const authors = [...new Set(inventory.map((item) => item.author).filter((name) => name !== ""))];
+  const authors = [...new Set(inventory.map((item) => item.author).filter((name2) => name2 !== ""))];
   const dates = inventory.map((item) => item.date).filter((date) => date !== "").sort();
   return {
     complete: recon.unaccounted.length === 0 && recon.duplicated.length === 0,
     arithmetic: recon.arithmetic,
     unaccounted: recon.unaccounted,
     duplicated: recon.duplicated,
-    rows: positions.map((position) => ({
-      position: position.positionId,
-      title: position.title,
-      effect: position.effect,
-      whatChanges: position.items.map((id) => {
+    rows: positions.map((position3) => ({
+      position: position3.positionId,
+      title: position3.title,
+      effect: position3.effect,
+      whatChanges: position3.items.map((id) => {
         const item = inventory.find((row) => row.id === id);
         return str(item?.text) || `native ${id}`;
       }).join("\uFF1B").slice(0, 4e3),
-      clauseRefs: position.clauseRefs,
-      editCount: position.editCount,
-      effectIfAccepted: effectIfAccepted(position.effect),
+      clauseRefs: position3.clauseRefs,
+      editCount: position3.editCount,
+      effectIfAccepted: effectIfAccepted(position3.effect),
       response: ""
       // 恒空：律师决定栏，本面永不代填
     })),
@@ -4179,12 +20101,12 @@ function buildGroups(findings = [], flags = []) {
   const flagRows = Array.isArray(flags) ? flags : [];
   if (rows.length === 0 && flagRows.length === 0) return [];
   const substantive = [], housekeeping = [];
-  rows.forEach((row, index) => {
-    const item = memoItem(row, index + 1);
+  rows.forEach((row, index3) => {
+    const item = memoItem(row, index3 + 1);
     if (natureOf(row) === "substantive") substantive.push(item);
     else housekeeping.push(item);
   });
-  const flagItems = flagRows.map((row, index) => memoItem(row, rows.length + index + 1));
+  const flagItems = flagRows.map((row, index3) => memoItem(row, rows.length + index3 + 1));
   const groups = [
     { key: "substantive", title: "Substantive", tone: "red", blurb: "\u91CD\u5927\u4E0E\u9AD8\u98CE\u9669\u4FEE\u6539\uFF0C\u5148\u5BA1\u8FD9\u7EC4\u3002", items: substantive },
     { key: "housekeeping", title: "Housekeeping", tone: "green", blurb: "\u5E38\u89C4\u6536\u7D27\u4E0E\u4F4E\u98CE\u9669\u6E05\u7406\u3002", items: housekeeping },
@@ -4240,12 +20162,12 @@ function qualityStages(findings, { textOnly = false } = {}) {
   };
 }
 function qualityVerdict(stages, sourceRevision) {
-  const all = (Array.isArray(stages?.stages) ? stages.stages : []).flatMap((stage) => (stage.findings ?? []).map((finding) => ({ ...finding, stage: stage.key })));
+  const all2 = (Array.isArray(stages?.stages) ? stages.stages : []).flatMap((stage) => (stage.findings ?? []).map((finding) => ({ ...finding, stage: stage.key })));
   const counts = { critical: 0, major: 0, minor: 0 };
-  for (const finding of all) counts[finding.severity] += 1;
-  const hardGaps = [...new Set(all.flatMap((finding) => finding.gaps ?? []).filter((gap) => QUALITY_HARD_GAPS.has(gap)))];
+  for (const finding of all2) counts[finding.severity] += 1;
+  const hardGaps = [...new Set(all2.flatMap((finding) => finding.gaps ?? []).filter((gap) => QUALITY_HARD_GAPS.has(gap)))];
   const limitations = Array.isArray(stages?.limitations) ? stages.limitations : [];
-  const unverifiedExternal = all.some((finding) => finding.stage === "external-law" && finding.confidence === "low");
+  const unverifiedExternal = all2.some((finding) => finding.stage === "external-law" && finding.confidence === "low");
   const verdict = counts.critical > 0 || hardGaps.length > 0 ? "not-ready" : counts.major > 0 || limitations.length > 0 || unverifiedExternal ? "conditional" : "ready";
   return {
     verdict,
@@ -4364,16 +20286,16 @@ init_define_import_meta_env();
 var import_react = __toESM(require("react"), 1);
 var h2 = import_react.default.createElement;
 var service = { gotenberg: "Gotenberg", cloudconvert: "CloudConvert", convertapi: "ConvertAPI" };
-var button = (name, fn, disabled = false) => h2("button", { type: "button", onClick: fn, disabled }, name);
-function download(name, data) {
-  const link = document.createElement("a");
-  link.href = URL.createObjectURL(new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))]));
-  link.download = name;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 2e3);
+var button = (name2, fn, disabled = false) => h2("button", { type: "button", onClick: fn, disabled }, name2);
+function download(name2, data) {
+  const link3 = document.createElement("a");
+  link3.href = URL.createObjectURL(new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))]));
+  link3.download = name2;
+  link3.click();
+  setTimeout(() => URL.revokeObjectURL(link3.href), 2e3);
 }
 function Conversion({ current, api: api2 }) {
-  const [result, set] = (0, import_react.useState)(), [order, select] = (0, import_react.useState)([]), [checked, check] = (0, import_react.useState)(false);
+  const [result, set] = (0, import_react.useState)(), [order2, select] = (0, import_react.useState)([]), [checked, check2] = (0, import_react.useState)(false);
   const [busy, lock] = (0, import_react.useState)(false), [notice, msg] = (0, import_react.useState)(""), [backend, choose2] = (0, import_react.useState)("cloudconvert");
   const active = (0, import_react.useRef)(), secret = (0, import_react.useRef)();
   const payload = { documentId: current.id, caseId: current.case_id, revision: current.revision, target: "pdf" };
@@ -4387,7 +20309,7 @@ function Conversion({ current, api: api2 }) {
     lock(true);
     msg("");
     set(null);
-    check(false);
+    check2(false);
     try {
       const r = await api2("convert", { ...payload, requestId: active.current, ...q });
       if (r.configured) msg("\u5DF2\u66F4\u65B0 \xB7 \u53EF\u7528 " + (r.configured.map((k) => service[k]).join("\u3001") || "\u65E0"));
@@ -4422,11 +20344,11 @@ function Conversion({ current, api: api2 }) {
         h2("p", null, "\u6309\u70B9\u51FB\u987A\u5E8F\u9009\u62E9\u670D\u52A1\uFF0C\u4EC5\u77AC\u6001\u5931\u8D25\u4F1A\u6362\u4E0B\u4E00\u9879\u3002"),
         result.available.map((k) => h2("label", { key: k }, h2("input", {
           type: "checkbox",
-          checked: order.includes(k),
-          onChange: (e) => select(e.target.checked ? [...order, k] : order.filter((v) => v !== k))
+          checked: order2.includes(k),
+          onChange: (e) => select(e.target.checked ? [...order2, k] : order2.filter((v) => v !== k))
         }), service[k])),
-        h2("p", null, order.map((k) => service[k]).join(" \u2192 ")),
-        button("\u9884\u68C0\u6240\u9009\u4E91\u670D\u52A1", () => invoke({ action: "review", ticket: result.ticket, cloud: order }), !order.length)
+        h2("p", null, order2.map((k) => service[k]).join(" \u2192 ")),
+        button("\u9884\u68C0\u6240\u9009\u4E91\u670D\u52A1", () => invoke({ action: "review", ticket: result.ticket, cloud: order2 }), !order2.length)
       ),
       result.original && h2(
         "div",
@@ -4434,7 +20356,7 @@ function Conversion({ current, api: api2 }) {
         h2("p", null, "\u539F\u4EF6\u672A\u7ECF\u81EA\u52A8\u8131\u654F\uFF0C\u5305\u542B\u6B63\u6587\u3001\u6279\u6CE8\u53CA\u9690\u85CF\u4FE1\u606F\u3002\u5C06\u6309\u5E8F\u53D1\u5F80 " + result.cloud.map((k) => service[k]).join(" \u2192 ") + "\u3002"),
         button("\u4E0B\u8F7D\u5E76\u6838\u5BF9\u672C\u6B21\u5F85\u53D1\u539F\u4EF6", () => download(result.filename, result.original)),
         h2("p", null, "SHA256 " + result.sha),
-        h2("label", null, h2("input", { type: "checkbox", checked, onChange: (e) => check(e.target.checked) }), "\u5DF2\u6838\u5BF9\u5B8C\u6574\u539F\u4EF6\u5E76\u83B7\u51C6\u672C\u6B21\u5916\u53D1"),
+        h2("label", null, h2("input", { type: "checkbox", checked, onChange: (e) => check2(e.target.checked) }), "\u5DF2\u6838\u5BF9\u5B8C\u6574\u539F\u4EF6\u5E76\u83B7\u51C6\u672C\u6B21\u5916\u53D1"),
         button("\u4F7F\u7528\u5DF2\u914D\u7F6E\u7684\u4E91\u540E\u7AEF\u91CD\u8BD5", () => invoke({ ticket: result.ticket, cloud: result.cloud, allowCloud: true, confirmed: true }), !checked)
       )
     ),
@@ -4468,7 +20390,7 @@ function Conversion({ current, api: api2 }) {
 init_define_import_meta_env();
 var import_react2 = __toESM(require("react"), 1);
 var { createElement: h3, useState: useState2, useRef: useRef2, useEffect: useEffect2 } = import_react2.default;
-var button2 = (text2, onClick, disabled = false) => h3("button", { type: "button", onClick, disabled }, text2);
+var button2 = (text8, onClick, disabled = false) => h3("button", { type: "button", onClick, disabled }, text8);
 async function fileData(file) {
   if (!file || file.size > 32 * 1024 * 1024) throw Error("\u8BF7\u9009\u53D6 32 MiB \u5185\u7684\u6587\u4EF6");
   const bytes = new Uint8Array(await file.arrayBuffer());
@@ -4663,23 +20585,23 @@ function PdfAssembly({ api: api2, documents, current }) {
 init_define_import_meta_env();
 var import_react3 = require("react");
 var button3 = (label, onClick, disabled = false) => (0, import_react3.createElement)("button", { type: "button", onClick, disabled }, label);
-var field = (name, label, value = "", type = "text") => (0, import_react3.createElement)("label", null, label, (0, import_react3.createElement)("input", { name, type, defaultValue: value, required: true, style: { width: "96%" } }));
+var field = (name2, label, value = "", type = "text") => (0, import_react3.createElement)("label", null, label, (0, import_react3.createElement)("input", { name: name2, type, defaultValue: value, required: true, style: { width: "96%" } }));
 var block = (title, ...items) => (0, import_react3.createElement)("details", { className: "jd-change" }, (0, import_react3.createElement)("summary", null, title), ...items);
 var p = (...args) => (0, import_react3.createElement)("p", null, ...args);
 var pretty = (data) => JSON.stringify(data, null, 2);
 var state = { pending: "\u5F85\u590D\u6838", draft: "\u8349\u7A3F", approved: "\u5DF2\u901A\u8FC7", awaiting: "\u590D\u6838\u4E2D", rejected: "\u5DF2\u9000\u56DE", cancelled: "\u5DF2\u53D6\u6D88", needs_review: "\u5F53\u524D\u7248\u672C\u5F85\u590D\u6838", open: "\u53EF\u590D\u6838", decided: "\u5DF2\u51B3\u5B9A", revoked: "\u5DF2\u64A4\u9500", expired: "\u5DF2\u8FC7\u671F", stale: "\u7248\u672C\u5DF2\u5931\u6548" };
 var roles = { owner: "\u7BA1\u7406\u4EBA", viewer: "\u53EA\u8BFB", reviewer: "\u590D\u6838\u8BC4\u8BED", approver: "\u5BA1\u6279\u4EBA", exporter: "\u5BFC\u51FA", drafter: "\u8D77\u8349\u4EBA" };
-function choose(name, value) {
-  return (0, import_react3.createElement)("select", { name, defaultValue: value }, Object.entries(roles).filter(([k]) => k !== "owner").map(([k, label]) => (0, import_react3.createElement)("option", { key: k, value: k }, label)));
+function choose(name2, value) {
+  return (0, import_react3.createElement)("select", { name: name2, defaultValue: value }, Object.entries(roles).filter(([k]) => k !== "owner").map(([k, label]) => (0, import_react3.createElement)("option", { key: k, value: k }, label)));
 }
 function ApprovalReviewPage({ api: api2, current, dirty }) {
-  const [key, select] = (0, import_react3.useState)(current?.id || ""), [row, set] = (0, import_react3.useState)(), [notice, warn] = (0, import_react3.useState)(""), [link, expose] = (0, import_react3.useState)("");
+  const [key, select] = (0, import_react3.useState)(current?.id || ""), [row, set] = (0, import_react3.useState)(), [notice, warn] = (0, import_react3.useState)(""), [link3, expose] = (0, import_react3.useState)("");
   const [working, busy] = (0, import_react3.useState)(false), epoch = (0, import_react3.useRef)(0);
   const id = current?.id || key;
   async function refresh() {
     if (!id) return;
     const stamp = ++epoch.current;
-    const get = (path) => api2(path + "?documentId=" + encodeURIComponent(id));
+    const get = (path2) => api2(path2 + "?documentId=" + encodeURIComponent(id));
     try {
       const members2 = await get("governance/members");
       const [review, events2, publicState] = await Promise.all([
@@ -4705,12 +20627,12 @@ function ApprovalReviewPage({ api: api2, current, dirty }) {
       epoch.current++;
     };
   }, [id]);
-  async function send(path, q) {
+  async function send(path2, q) {
     const stamp = epoch.current;
     busy(true);
     warn("");
     try {
-      const result = await api2(path, { documentId: id, revision: row.revision, ...q });
+      const result = await api2(path2, { documentId: id, revision: row.revision, ...q });
       if (stamp !== epoch.current) return;
       if (result.url) expose(result.url);
       if (q.action === "revoke") expose("");
@@ -4722,11 +20644,11 @@ function ApprovalReviewPage({ api: api2, current, dirty }) {
       busy(false);
     }
   }
-  function form(label, handle, ...fields) {
+  function form(label, handle2, ...fields) {
     return (0, import_react3.createElement)("form", { onSubmit: (e) => {
       e.preventDefault();
       try {
-        handle(Object.fromEntries(new window.FormData(e.currentTarget)));
+        handle2(Object.fromEntries(new window.FormData(e.currentTarget)));
       } catch {
         warn("\u8BF7\u68C0\u67E5 JSON \u683C\u5F0F");
       }
@@ -4735,7 +20657,7 @@ function ApprovalReviewPage({ api: api2, current, dirty }) {
   const owner = row?.role === "owner", local = row?.basis === "local_single_user", grant = "governance/members/grant", revoke = "governance/members/revoke";
   const jsonField = (label, value) => (0, import_react3.createElement)("label", null, label, (0, import_react3.createElement)("textarea", { name: "data", rows: 8, style: { width: "96%" }, defaultValue: pretty(value) }));
   function setup() {
-    const example = ["Draft", "Review", "Publish"].map((name) => ({ name, approvers: [row.principal] }));
+    const example = ["Draft", "Review", "Publish"].map((name2) => ({ name: name2, approvers: [row.principal] }));
     const policy = row.policy ? JSON.parse(row.policy.policy_json) : { roles: [{ key: "legal", approvers: [row.principal] }], rules: [{ key: "terms", roleKey: "legal", pattern: "liability", flags: "i" }] };
     return block(
       "\u8282\u70B9\u4E0E\u5BA1\u6279\u89C4\u5219",
@@ -4779,7 +20701,7 @@ function ApprovalReviewPage({ api: api2, current, dirty }) {
         jsonField("\u516C\u5F00\u6761\u76EE", [{ title: "", reason: "" }]),
         field("hours", "\u5C0F\u65F6", "24", "number")
       ) : p("\u516C\u5F00\u590D\u6838\u7F51\u5173\u6216\u7BA1\u7406\u6743\u9650\u4E0D\u53EF\u7528 \xB7 public_egress_unavailable"),
-      link && (0, import_react3.createElement)("div", null, (0, import_react3.createElement)("textarea", { value: link, readOnly: true, "aria-label": "\u4EC5\u5C55\u793A\u4E00\u6B21\u7684\u590D\u6838\u94FE\u63A5" }), button3("\u9690\u85CF\u94FE\u63A5", () => expose(""))),
+      link3 && (0, import_react3.createElement)("div", null, (0, import_react3.createElement)("textarea", { value: link3, readOnly: true, "aria-label": "\u4EC5\u5C55\u793A\u4E00\u6B21\u7684\u590D\u6838\u94FE\u63A5" }), button3("\u9690\u85CF\u94FE\u63A5", () => expose(""))),
       row.publicState.items.map((m) => (0, import_react3.createElement)(
         "div",
         { key: m.id },
@@ -4818,8 +20740,8 @@ function ApprovalReviewPage({ api: api2, current, dirty }) {
         { key: r.id },
         p("r" + r.document_revision + " \xB7 " + state[r.state] + " \xB7 " + r.reason),
         owner && r.state === "draft" && r.document_revision === row.revision && form(local ? "\u53D1\u8D77\u672C\u673A\u81EA\u67E5" : "\u53D1\u8D77\u4EBA\u5DE5\u590D\u6838", (q) => {
-          const flow = row.flows.find((f) => f.id === q.flowId);
-          send("approvals/instances/create", { ...q, flowRevision: flow?.revision, policyRevision: row.policy?.revision, requestId: r.id, requestRevision: r.revision, localReview: local });
+          const flow3 = row.flows.find((f) => f.id === q.flowId);
+          send("approvals/instances/create", { ...q, flowRevision: flow3?.revision, policyRevision: row.policy?.revision, requestId: r.id, requestRevision: r.revision, localReview: local });
         }, (0, import_react3.createElement)("select", { name: "flowId" }, (0, import_react3.createElement)("option", { value: "" }, "\u6309\u5DF2\u914D\u7F6E\u89C4\u5219"), row.flows.map((f) => (0, import_react3.createElement)("option", { key: f.id, value: f.id }, f.name))))
       )),
       row.instances.map((v) => (0, import_react3.createElement)(
@@ -4871,11 +20793,11 @@ function ActionsPanel({ api: api2, libraryId, documents, refresh, open }) {
   const [preview, setPreview] = useState4(null);
   const [analyzer, setAnalyzer] = useState4({ name: "", toolId: "", labels: "\u98CE\u9669", description: "" });
   const [expanded, setExpanded] = useState4(false);
-  const [all, setAll] = useState4(false);
+  const [all2, setAll] = useState4(false);
   const [pi, setPi] = useState4(false);
   const [external, setExternal] = useState4(false);
   const alive = useRef4(false);
-  const query = (path, input2 = {}) => api2(path, { ...input2, libraryId });
+  const query = (path2, input2 = {}) => api2(path2, { ...input2, libraryId });
   const reload = async () => {
     const next = await query("actions/state");
     if (alive.current) setData(next);
@@ -4925,7 +20847,7 @@ function ActionsPanel({ api: api2, libraryId, documents, refresh, open }) {
     label,
     h5(large ? "textarea" : "input", { value: source[key] || "", onChange: (e) => write({ ...source, [key]: e.target.value }) })
   );
-  const check = (label, value, change) => h5(
+  const check2 = (label, value, change) => h5(
     "label",
     { style: { display: "block" } },
     h5("input", { type: "checkbox", checked: value, onChange: (e) => change(e.target.checked) }),
@@ -4936,7 +20858,7 @@ function ActionsPanel({ api: api2, libraryId, documents, refresh, open }) {
     { value: form[key] || "", onChange: (e) => setForm({ ...form, [key]: e.target.value }) },
     Object.entries(choices).map(([value, label]) => h5("option", { value, key: value }, label))
   ));
-  const input = { documentIds: selected, wholeLibrary: all };
+  const input = { documentIds: selected, wholeLibrary: all2 };
   const inspect = async (documentId, revision, page) => {
     const row = await query("actions/read", { documentId, revision });
     setInspected({ ...row, page, documentId });
@@ -4945,7 +20867,7 @@ function ActionsPanel({ api: api2, libraryId, documents, refresh, open }) {
     const labels = analyzer.labels.split(/[,，]/).map((label) => ({ id: label.trim(), text: label.trim() }));
     await query("analyzer/register", { ...analyzer, labels });
   };
-  const configure = async () => {
+  const configure2 = async () => {
     const roles2 = form.roles.split(/[,，]/).map((r) => r.trim());
     await query("actions/define", {
       ...input,
@@ -4977,11 +20899,11 @@ function ActionsPanel({ api: api2, libraryId, documents, refresh, open }) {
       documents.filter((d) => d.case_id === libraryId).map((d) => h5(
         "div",
         { key: d.id },
-        check(d.title + " \xB7 V" + d.revision, selected.includes(d.id), (on) => setSelected(on ? [...selected, d.id] : selected.filter((id) => id !== d.id)))
+        check2(d.title + " \xB7 V" + d.revision, selected.includes(d.id), (on) => setSelected(on ? [...selected, d.id] : selected.filter((id) => id !== d.id)))
       )),
-      check("\u6574\u5E93\u5904\u7406\uFF08\u542B\u672A\u5217\u51FA\u9879\uFF09", all, setAll)
+      check2("\u6574\u5E93\u5904\u7406\uFF08\u542B\u672A\u5217\u51FA\u9879\uFF09", all2, setAll)
     ),
-    check("\u540C\u610F\u5C06\u672C\u6B21\u6750\u6599\u4EA4\u7ED9\u5F53\u524D Pi \u6A21\u578B\uFF1B\u81EA\u52A8\u89C4\u5219\u6301\u7EED\u751F\u6548\u81F3\u5173\u95ED", pi, setPi),
+    check2("\u540C\u610F\u5C06\u672C\u6B21\u6750\u6599\u4EA4\u7ED9\u5F53\u524D Pi \u6A21\u578B\uFF1B\u81EA\u52A8\u89C4\u5219\u6301\u7EED\u751F\u6548\u81F3\u5173\u95ED", pi, setPi),
     h5(
       "fieldset",
       null,
@@ -4990,16 +20912,16 @@ function ActionsPanel({ api: api2, libraryId, documents, refresh, open }) {
       choose2("\u4EFB\u52A1", "task", { agent: "\u4F1A\u8BDD\u5916\u4EFB\u52A1", extract: "\u5224\u51B3\u4E66\u8981\u7D20\u62BD\u53D6", analysis: "\u4EBA\u5DE5\u4EA4\u6362\u5206\u6790" }),
       choose2("\u89E6\u53D1\u6761\u4EF6", "event", events),
       form.event === "thread_message" && field3("\u540C\u6848\u4F1A\u8BDD ID", "threadId"),
-      form.event !== "manual" && check("\u660E\u786E\u542F\u7528\u6B64\u5E93\u81EA\u52A8\u89E6\u53D1\uFF08\u5355\u673A\uFF09", form.enabled, (v) => setForm({ ...form, enabled: v })),
+      form.event !== "manual" && check2("\u660E\u786E\u542F\u7528\u6B64\u5E93\u81EA\u52A8\u89E6\u53D1\uFF08\u5355\u673A\uFF09", form.enabled, (v) => setForm({ ...form, enabled: v })),
       form.task === "agent" && h5(
         React3.Fragment,
         null,
         field3("\u6307\u4EE4", "instructions", form, setForm, true),
         field3("\u89D2\u8272\uFF08\u9017\u53F7\u5206\u9694\uFF09", "roles"),
-        check("\u4EC5\u5141\u8BB8\u6587\u4E66\u8BC1\u636E\u6E05\u5355\u5DE5\u5177\uFF1B\u4E0D\u52FE\u9009\u65F6\u65E0\u5DE5\u5177", form.tool, (v) => setForm({ ...form, tool: v }))
+        check2("\u4EC5\u5141\u8BB8\u6587\u4E66\u8BC1\u636E\u6E05\u5355\u5DE5\u5177\uFF1B\u4E0D\u52FE\u9009\u65F6\u65E0\u5DE5\u5177", form.tool, (v) => setForm({ ...form, tool: v }))
       ),
       form.task === "analysis" && choose2("\u5206\u6790\u5668", "analyzerId", { "": "\u8BF7\u9009\u62E9", ...Object.fromEntries(analyzers.filter((a) => !a.toolId).map((a) => [a.id, a.name])) }),
-      button5("\u4FDD\u5B58\u52A8\u4F5C", configure),
+      button5("\u4FDD\u5B58\u52A8\u4F5C", configure2),
       button5("\u91CD\u7F6E", () => setForm(initial))
     ),
     actions.map((a) => h5(
@@ -5014,7 +20936,7 @@ function ActionsPanel({ api: api2, libraryId, documents, refresh, open }) {
         }
       }),
       button5("\u590D\u5236\u6A21\u677F", () => query("actions/define", { cloneId: a.id, name: a.name + " \u526F\u672C" })),
-      button5("\u6267\u884C\u6240\u9009", () => query("actions/run", { ...input, actionId: a.id, version: a.version, eventId: crypto.randomUUID(), confirmPi: pi }), !all && !selected.length)
+      button5("\u6267\u884C\u6240\u9009", () => query("actions/run", { ...input, actionId: a.id, version: a.version, eventId: crypto.randomUUID(), confirmPi: pi }), !all2 && !selected.length)
     )),
     data.batches.map((b) => h5(
       "details",
@@ -5045,7 +20967,7 @@ function ActionsPanel({ api: api2, libraryId, documents, refresh, open }) {
       field3("\u6587\u672C\u6807\u7B7E\uFF08\u9017\u53F7\u5206\u9694\uFF09", "labels", analyzer, setAnalyzer),
       field3("\u5DF2\u767B\u8BB0 MCP toolId\uFF0C\u7559\u7A7A\u4EBA\u5DE5\u4EA4\u6362", "toolId", analyzer, setAnalyzer),
       button5("\u767B\u8BB0\u5206\u6790\u5668", register),
-      check("\u540C\u610F\u5411\u6240\u9009 MCP \u5DE5\u5177\u53D1\u9001\u672C\u6279\u6587\u4E66\u5168\u6587", external, setExternal)
+      check2("\u540C\u610F\u5411\u6240\u9009 MCP \u5DE5\u5177\u53D1\u9001\u672C\u6279\u6587\u4E66\u5168\u6587", external, setExternal)
     ),
     analyzers.map((a) => h5(
       "article",
@@ -5055,7 +20977,7 @@ function ActionsPanel({ api: api2, libraryId, documents, refresh, open }) {
         const result = await query("analyzer/run", { ...input, analyzerId: a.id, version: a.version, confirmExternal: external });
         setExternal(false);
         setPreview(result.rows ? result : null);
-      }, !all && !selected.length)
+      }, !all2 && !selected.length)
     )),
     h5(
       "label",
@@ -5176,7 +21098,7 @@ function CaseBriefCard({ request, onInsert }) {
     h6("label", null, "\u6CD5\u57DF", h6(
       "select",
       { value: form.jurisdiction, onChange: (event) => update("jurisdiction", event.target.value) },
-      ...["US", "EU", "CN"].map((domain) => h6("option", { key: domain }, domain))
+      ...["US", "EU", "CN"].map((domain2) => h6("option", { key: domain2 }, domain2))
     )),
     input("citation", "\u6848\u4F8B\u5F15\u6CE8"),
     input("sourceRef", "\u9009\u5B9A\u539F\u6587\uFF08\u6587\u4E66\u7F16\u53F7@\u7248\u672C\uFF09"),
@@ -5215,7 +21137,7 @@ function CaseBriefCard({ request, onInsert }) {
       "article",
       null,
       h6("p", null, brief.sourceVersion.title, " \xB7 r", brief.sourceVersion.revision),
-      ...Object.entries(brief.sections).map(([name, text2]) => h6("p", { key: name }, h6("strong", null, name), " ", text2)),
+      ...Object.entries(brief.sections).map(([name2, text8]) => h6("p", { key: name2 }, h6("strong", null, name2), " ", text8)),
       onInsert && h6("button", {
         type: "button",
         className: button4,
@@ -5228,9 +21150,9 @@ function CaseBriefCard({ request, onInsert }) {
 // plugins/dsh-engine/docs/client/revision-run.js
 init_define_import_meta_env();
 var USER_CANCEL_REASONS = /* @__PURE__ */ new Set(["user-stop", "user_stop", "user-cancel", "user_cancel", "cancelled_by_user"]);
-var fail = (code, message) => {
+var fail = (code4, message) => {
   const error = new Error(message);
-  error.code = code;
+  error.code = code4;
   return error;
 };
 function normalizeFrame(raw) {
@@ -5267,9 +21189,9 @@ function createSseParser(onFrame) {
     const dataLines = [];
     for (const line of block2.split(/\r?\n/)) {
       if (!line || line.startsWith(":")) continue;
-      const index = line.indexOf(":");
-      const field3 = index < 0 ? line : line.slice(0, index);
-      let value = index < 0 ? "" : line.slice(index + 1);
+      const index3 = line.indexOf(":");
+      const field3 = index3 < 0 ? line : line.slice(0, index3);
+      let value = index3 < 0 ? "" : line.slice(index3 + 1);
       if (value.startsWith(" ")) value = value.slice(1);
       if (field3 === "data") dataLines.push(value);
       else if (field3 === "id") frame.id = value;
@@ -5336,8 +21258,8 @@ function createClientToolCallOwner({ now = () => Date.now(), timeoutMs = 3e4, ex
       return { callId, documentId, turnId, status: "answered", duplicate: false, executed: true, receipt };
     },
     resolve(callId, status2 = "answered", extra = {}, documentId = void 0) {
-      const keys = documentId === void 0 ? [...calls.keys()].filter((key) => key.endsWith(":" + callId)) : [keyOf({ documentId, callId })];
-      for (const key of keys) {
+      const keys2 = documentId === void 0 ? [...calls.keys()].filter((key) => key.endsWith(":" + callId)) : [keyOf({ documentId, callId })];
+      for (const key of keys2) {
         const record = calls.get(key);
         if (!record) {
           calls.set(key, { status: status2, createdAt: now(), expiresAt: now() + timeoutMs, receipt: extra.receipt, promise: Promise.resolve(extra.receipt ?? null) });
@@ -5369,14 +21291,14 @@ function createRevisionRunTransport({ basePath = "/v1/dsh/plugin-api/api/juscite
   };
   return {
     async fetchEvents(binding) {
-      const path = eventUrl({ ...binding, format: "json" });
-      if (requestJson) return requestJson(path, "GET");
+      const path2 = eventUrl({ ...binding, format: "json" });
+      if (requestJson) return requestJson(path2, "GET");
       if (!doFetch) throw fail("revision_run_transport_missing", "\u7F3A\u5C11\u4E8B\u4EF6\u56DE\u653E\u4F20\u8F93\uFF08fetch/requestJson\uFF09");
-      const response = await doFetch(path, { method: "GET", headers: { accept: "application/json" } });
+      const response = await doFetch(path2, { method: "GET", headers: { accept: "application/json" } });
       if (!response.ok) throw fail("revision_run_replay_failed", `\u4E8B\u4EF6\u56DE\u653E\u5931\u8D25 HTTP ${response.status}`);
       return response.json();
     },
-    subscribe(binding, handlers) {
+    subscribe(binding, handlers2) {
       if (!doFetch) {
         if (requestJson) {
           let stopped = false;
@@ -5384,25 +21306,25 @@ function createRevisionRunTransport({ basePath = "/v1/dsh/plugin-api/api/juscite
             if (stopped) return;
             try {
               const page = await requestJson(eventUrl({ ...binding, format: "json" }), "GET");
-              for (const ev of page?.events ?? page?.frames ?? []) handlers.onFrame(ev);
+              for (const ev of page?.events ?? page?.frames ?? []) handlers2.onFrame(ev);
             } catch (error) {
-              handlers.onError?.(error);
+              handlers2.onError?.(error);
             }
           }, binding.pollMs ?? 500);
           return () => {
             stopped = true;
             clearInterval(timer);
-            handlers.onClose?.();
+            handlers2.onClose?.();
           };
         }
         throw fail("revision_run_transport_missing", "\u7F3A\u5C11\u4E8B\u4EF6\u8BA2\u9605\u4F20\u8F93");
       }
       const controller = new AbortController();
       let closed = false;
-      const parser = createSseParser((frame) => handlers.onFrame(frame));
+      const parser = createSseParser((frame) => handlers2.onFrame(frame));
       doFetch(eventUrl(binding), { method: "GET", headers: { accept: "text/event-stream" }, signal: controller.signal }).then(async (response) => {
         if (!response.ok) {
-          handlers.onError?.(fail("revision_run_stream_failed", `\u4E8B\u4EF6\u6D41\u5931\u8D25 HTTP ${response.status}`));
+          handlers2.onError?.(fail("revision_run_stream_failed", `\u4E8B\u4EF6\u6D41\u5931\u8D25 HTTP ${response.status}`));
           return;
         }
         if (!response.body) return;
@@ -5415,14 +21337,14 @@ function createRevisionRunTransport({ basePath = "/v1/dsh/plugin-api/api/juscite
         }
         parser.end();
       }).catch((error) => {
-        if (!closed && error?.name !== "AbortError") handlers.onError?.(error);
+        if (!closed && error?.name !== "AbortError") handlers2.onError?.(error);
       }).finally(() => {
-        if (!closed) handlers.onClose?.();
+        if (!closed) handlers2.onClose?.();
       });
       return () => {
         closed = true;
         controller.abort();
-        handlers.onClose?.();
+        handlers2.onClose?.();
       };
     }
   };
@@ -5453,7 +21375,7 @@ function createRevisionRun({
   let flushing = false;
   let terminal = null;
   let status2 = "pending";
-  let text2 = "";
+  let text8 = "";
   let detached = true;
   let disposed = false;
   let activeTransport = transport;
@@ -5545,7 +21467,7 @@ function createRevisionRun({
     appliedFrames.push(bound);
     if (bound.kind === "assistant_text_delta") {
       const delta = bound.text ?? bound.delta ?? bound.data?.delta ?? bound.data?.text ?? bound.item?.text ?? "";
-      if (typeof delta === "string") text2 += delta;
+      if (typeof delta === "string") text8 += delta;
     }
     if (status2 === "pending" || status2 === "running") status2 = "running";
     handlePending(bound);
@@ -5601,9 +21523,9 @@ function createRevisionRun({
     }
   };
   const replay = (frames) => {
-    const list = Array.isArray(frames) ? frames : Array.isArray(frames?.events) ? frames.events : Array.isArray(frames?.frames) ? frames.frames : [];
+    const list4 = Array.isArray(frames) ? frames : Array.isArray(frames?.events) ? frames.events : Array.isArray(frames?.frames) ? frames.frames : [];
     const results = [];
-    for (const raw of list) {
+    for (const raw of list4) {
       const normalized = normalizeFrame(raw);
       if (!normalized) continue;
       const bound = attachBinding(normalized);
@@ -5696,7 +21618,7 @@ function createRevisionRun({
     clearReconnect();
     if (typeof subscribe === "function") {
       const priorFetch = activeTransport?.fetchEvents;
-      activeTransport = { subscribe: (binding, handlers) => subscribe(binding, handlers), ...priorFetch ? { fetchEvents: priorFetch } : {} };
+      activeTransport = { subscribe: (binding, handlers2) => subscribe(binding, handlers2), ...priorFetch ? { fetchEvents: priorFetch } : {} };
     }
     if (terminal) return { detach: () => {
     }, resume: async () => 0, unsubscribe: () => {
@@ -5721,7 +21643,7 @@ function createRevisionRun({
     lastAppliedSeq,
     appliedSeqs: [...appliedSeqs].sort((a, b) => a - b),
     appliedCount: appliedFrames.length,
-    text: text2,
+    text: text8,
     detached
   });
   return {
@@ -5858,30 +21780,30 @@ var FORBIDDEN_CASE_KEYS = /* @__PURE__ */ new Set([
   "outlinks"
 ]);
 var EditorContextError = class extends Error {
-  constructor(code, message) {
-    super(message || code);
+  constructor(code4, message) {
+    super(message || code4);
     this.name = "EditorContextError";
-    this.code = code;
+    this.code = code4;
   }
 };
-var fail2 = (code, message) => {
-  throw new EditorContextError(code, message);
+var fail2 = (code4, message) => {
+  throw new EditorContextError(code4, message);
 };
-function hasLoneSurrogate(text2) {
-  if (typeof text2 !== "string") return false;
-  for (let i = 0; i < text2.length; i++) {
-    const unit = text2.charCodeAt(i);
+function hasLoneSurrogate(text8) {
+  if (typeof text8 !== "string") return false;
+  for (let i = 0; i < text8.length; i++) {
+    const unit = text8.charCodeAt(i);
     if (unit >= 55296 && unit <= 56319) {
-      const next = text2.charCodeAt(i + 1);
+      const next = text8.charCodeAt(i + 1);
       if (!(next >= 56320 && next <= 57343)) return true;
       i += 1;
     } else if (unit >= 56320 && unit <= 57343) return true;
   }
   return false;
 }
-function unicodeLength(text2) {
-  if (typeof text2 !== "string") return 0;
-  return Array.from(text2).length;
+function unicodeLength(text8) {
+  if (typeof text8 !== "string") return 0;
+  return Array.from(text8).length;
 }
 function normalizeBudgets(raw) {
   if (raw !== void 0 && raw !== null && (typeof raw !== "object" || Array.isArray(raw))) {
@@ -5933,23 +21855,23 @@ function buildEnvelope({
     if (boundRevision !== void 0 && Number(boundRevision) !== revision) {
       fail2("editor_context_stale_selection", "\u9009\u533A\u7ED1\u5B9A\u7684 revision \u4E0D\u662F\u5F53\u524D\u6587\u4E66\u7248\u672C");
     }
-    const text2 = selection.text;
-    if (typeof text2 !== "string") fail2("editor_context_selection_invalid", "\u9009\u533A\u7F3A\u5C11 text");
-    const start = selection.start, end = selection.end;
-    if (text2.trim() === "" || start === end || !text2.length) {
+    const text8 = selection.text;
+    if (typeof text8 !== "string") fail2("editor_context_selection_invalid", "\u9009\u533A\u7F3A\u5C11 text");
+    const start2 = selection.start, end = selection.end;
+    if (text8.trim() === "" || start2 === end || !text8.length) {
       fail2("editor_context_empty_selection", "\u7A7A\u9009\u533A\u4E0D\u80FD\u8FDB\u5165\u5C01\u5957");
     }
-    if (hasLoneSurrogate(text2)) {
+    if (hasLoneSurrogate(text8)) {
       fail2("editor_context_invalid_unicode", "\u9009\u533A\u542B\u6B8B\u7F3A\u4EE3\u7406\u5BF9\uFF08\u975E\u6CD5 Unicode\uFF09");
     }
-    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end < 0 || end <= start || start > 1e7 || end > 1e7) {
+    if (!Number.isSafeInteger(start2) || !Number.isSafeInteger(end) || start2 < 0 || end < 0 || end <= start2 || start2 > 1e7 || end > 1e7) {
       fail2("editor_context_selection_range_invalid", "\u9009\u533A\u533A\u95F4\u65E0\u6548");
     }
-    const points = unicodeLength(text2);
+    const points = unicodeLength(text8);
     if (points > normalizedBudgets.max_selected_characters) {
       fail2("editor_context_selection_over_budget", `\u9009\u533A ${points} \u5B57\u7B26\u8D85\u8FC7\u9884\u7B97 ${normalizedBudgets.max_selected_characters}`);
     }
-    if (end - start !== points) {
+    if (end - start2 !== points) {
       fail2("editor_context_selection_range_mismatch", "\u9009\u533A\u533A\u95F4\u957F\u5EA6\u5FC5\u987B\u7B49\u4E8E\u9009\u533A Unicode \u7801\u70B9\u6570");
     }
     const anchorId = selection.anchorId;
@@ -5959,8 +21881,8 @@ function buildEnvelope({
       }
       selectionAnchor = { anchor_id: anchorId.trim(), revision };
     }
-    selectedText = text2;
-    selectionRange = { start, end };
+    selectedText = text8;
+    selectionRange = { start: start2, end };
   }
   const envelope = {
     schema_version: EDITOR_CONTEXT_SCHEMA_VERSION,
@@ -5978,62 +21900,62 @@ function buildEnvelope({
   };
   return validateEnvelope(envelope, { expectedDocumentId: docId, currentRevision: revision });
 }
-function validateSchema(value, schema, path, errors) {
-  const typeOf = (v) => v === null ? "null" : Array.isArray(v) ? "array" : Number.isInteger(v) ? "integer" : typeof v;
+function validateSchema(value, schema, path2, errors) {
+  const typeOf2 = (v) => v === null ? "null" : Array.isArray(v) ? "array" : Number.isInteger(v) ? "integer" : typeof v;
   if (schema.const !== void 0 && value !== schema.const) {
-    errors.push(`${path} \u5FC5\u987B\u7B49\u4E8E ${JSON.stringify(schema.const)}`);
+    errors.push(`${path2} \u5FC5\u987B\u7B49\u4E8E ${JSON.stringify(schema.const)}`);
     return;
   }
   if (schema.type !== void 0) {
     const allowed = Array.isArray(schema.type) ? schema.type : [schema.type];
-    const actual = typeOf(value);
+    const actual = typeOf2(value);
     const matches = allowed.some((t) => t === actual || t === "number" && actual === "integer");
     if (!matches) {
-      errors.push(`${path} \u7C7B\u578B\u5E94\u4E3A ${allowed.join("|")}`);
+      errors.push(`${path2} \u7C7B\u578B\u5E94\u4E3A ${allowed.join("|")}`);
       return;
     }
   }
   if (typeof value === "string") {
-    if (schema.minLength !== void 0 && value.length < schema.minLength) errors.push(`${path} \u8FC7\u77ED`);
-    if (schema.maxLength !== void 0 && value.length > schema.maxLength) errors.push(`${path} \u8FC7\u957F`);
+    if (schema.minLength !== void 0 && value.length < schema.minLength) errors.push(`${path2} \u8FC7\u77ED`);
+    if (schema.maxLength !== void 0 && value.length > schema.maxLength) errors.push(`${path2} \u8FC7\u957F`);
   }
   if (typeof value === "number") {
-    if (schema.minimum !== void 0 && value < schema.minimum) errors.push(`${path} \u5C0F\u4E8E\u6700\u5C0F\u5141\u8BB8\u503C`);
-    if (schema.maximum !== void 0 && value > schema.maximum) errors.push(`${path} \u5927\u4E8E\u6700\u5927\u5141\u8BB8\u503C`);
+    if (schema.minimum !== void 0 && value < schema.minimum) errors.push(`${path2} \u5C0F\u4E8E\u6700\u5C0F\u5141\u8BB8\u503C`);
+    if (schema.maximum !== void 0 && value > schema.maximum) errors.push(`${path2} \u5927\u4E8E\u6700\u5927\u5141\u8BB8\u503C`);
   }
   if (Array.isArray(value)) {
-    if (schema.maxItems !== void 0 && value.length > schema.maxItems) errors.push(`${path} \u6761\u76EE\u8FC7\u591A`);
-    if (schema.items) value.forEach((item, index) => validateSchema(item, schema.items, `${path}[${index}]`, errors));
+    if (schema.maxItems !== void 0 && value.length > schema.maxItems) errors.push(`${path2} \u6761\u76EE\u8FC7\u591A`);
+    if (schema.items) value.forEach((item, index3) => validateSchema(item, schema.items, `${path2}[${index3}]`, errors));
   }
   if (value !== null && typeof value === "object" && !Array.isArray(value)) {
     if (schema.required) for (const key of schema.required) {
-      if (!Object.prototype.hasOwnProperty.call(value, key)) errors.push(`${path}.${key} \u7F3A\u5931`);
+      if (!Object.prototype.hasOwnProperty.call(value, key)) errors.push(`${path2}.${key} \u7F3A\u5931`);
     }
     const properties = schema.properties || {};
     for (const [key, child] of Object.entries(value)) {
       if (schema.additionalProperties === false && !Object.prototype.hasOwnProperty.call(properties, key)) {
-        errors.push(`${path}.${key} \u662F\u5C01\u95ED\u5C01\u5957\u4E4B\u5916\u7684\u5B57\u6BB5`);
+        errors.push(`${path2}.${key} \u662F\u5C01\u95ED\u5C01\u5957\u4E4B\u5916\u7684\u5B57\u6BB5`);
         continue;
       }
-      if (Object.prototype.hasOwnProperty.call(properties, key)) validateSchema(child, properties[key], `${path}.${key}`, errors);
+      if (Object.prototype.hasOwnProperty.call(properties, key)) validateSchema(child, properties[key], `${path2}.${key}`, errors);
     }
   }
 }
-function assertNoCaseData(value, path, seen = /* @__PURE__ */ new Set()) {
+function assertNoCaseData(value, path2, seen = /* @__PURE__ */ new Set()) {
   if (value === null || typeof value !== "object") return;
   if (seen.has(value)) return;
   seen.add(value);
   if (Array.isArray(value)) {
-    value.forEach((child, index) => assertNoCaseData(child, `${path}[${index}]`, seen));
+    value.forEach((child, index3) => assertNoCaseData(child, `${path2}[${index3}]`, seen));
     return;
   }
   for (const [key, child] of Object.entries(value)) {
     const normalized = key.replace(/([a-z])([A-Z])/g, "$1_$2").toLowerCase();
     if (normalized === "confirm_no_case_data") continue;
     if (FORBIDDEN_CASE_KEYS.has(normalized) || /(^|_)(case_?(data|facts|name|summary|file)|full_?text|document_?(text|body|content)|client_?name)(_|$)/.test(normalized)) {
-      fail2("editor_context_case_data_forbidden", `no-case-data \u5408\u540C\uFF1A\u5C01\u5957\u7981\u6B62\u643A\u5E26\u6B63\u6587/\u6848\u60C5\u5B57\u6BB5 ${path}.${key}`);
+      fail2("editor_context_case_data_forbidden", `no-case-data \u5408\u540C\uFF1A\u5C01\u5957\u7981\u6B62\u643A\u5E26\u6B63\u6587/\u6848\u60C5\u5B57\u6BB5 ${path2}.${key}`);
     }
-    assertNoCaseData(child, `${path}.${key}`, seen);
+    assertNoCaseData(child, `${path2}.${key}`, seen);
   }
 }
 function validateEnvelope(envelope, options = {}) {
@@ -6082,9 +22004,10 @@ function validateEnvelope(envelope, options = {}) {
 // plugins/dsh-engine/docs/client/docs-client.js
 var React5 = require("react");
 var h7 = React5.createElement;
-var { useEffect: useEffect6, useRef: useRef6, useState: useState7 } = React5;
+var { useEffect: useEffect8, useRef: useRef7, useState: useState9 } = React5;
 var { sanitizeImportedHtml: sanitizeImportedHtml2 } = (init_html_import(), __toCommonJS(html_import_exports));
 var { EditCardsSection: EditCardsSection2, EditCardsSectionContext: EditCardsSectionContext2 } = (init_edit_cards_section(), __toCommonJS(edit_cards_section_exports));
+var { MatrixCell: MatrixCell2 } = (init_matrix_cell(), __toCommonJS(matrix_cell_exports));
 var { PlaybookPage: PlaybookPage2 } = (init_playbooks(), __toCommonJS(playbooks_exports));
 var { locateTableQuote: locateTableQuote2 } = (init_table_quote_locator(), __toCommonJS(table_quote_locator_exports));
 var { qualityStages: qualityStages2, qualityVerdict: qualityVerdict2 } = (init_review_delivery(), __toCommonJS(review_delivery_exports));
@@ -6115,8 +22038,8 @@ function fetchDocxOpen(documentId, revision, fetcher = api, clientRequestId) {
   if (hasRevision && docxBytesCache.has(key)) return Promise.resolve(docxBytesCache.get(key));
   if (docxBytesInFlight.has(key)) return docxBytesInFlight.get(key);
   const query = "docx/open?documentId=" + encodeURIComponent(documentId) + (hasRevision ? "&revision=" + encodeURIComponent(revision) : "");
-  const path = clientRequestId ? query + "&clientRequestId=" + encodeURIComponent(clientRequestId) : query;
-  const pending = Promise.resolve().then(() => fetcher(path)).then((result) => {
+  const path2 = clientRequestId ? query + "&clientRequestId=" + encodeURIComponent(clientRequestId) : query;
+  const pending = Promise.resolve().then(() => fetcher(path2)).then((result) => {
     const resolvedRev = result?.revision ?? result?.document?.revision;
     if (resolvedRev !== void 0 && resolvedRev !== null) docxBytesCache.set(docxCacheKey(documentId, resolvedRev), result);
     return result;
@@ -6126,11 +22049,11 @@ function fetchDocxOpen(documentId, revision, fetcher = api, clientRequestId) {
   docxBytesInFlight.set(key, pending);
   return pending;
 }
-var fromBase64 = (text2) => Uint8Array.from(atob(text2), (value) => value.charCodeAt(0));
+var fromBase64 = (text8) => Uint8Array.from(atob(text8), (value) => value.charCodeAt(0));
 function toBase64(bytes) {
-  let text2 = "";
-  for (let index = 0; index < bytes.length; index += 32768) text2 += String.fromCharCode(...bytes.subarray(index, index + 32768));
-  return btoa(text2);
+  let text8 = "";
+  for (let index3 = 0; index3 < bytes.length; index3 += 32768) text8 += String.fromCharCode(...bytes.subarray(index3, index3 + 32768));
+  return btoa(text8);
 }
 var OFFICE_MIMES = {
   docx: MIME,
@@ -6138,8 +22061,8 @@ var OFFICE_MIMES = {
   pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 };
 var OFFICE_LABELS = { docx: "Word", xlsx: "Excel", pptx: "PowerPoint" };
-function officeKindOf(name) {
-  const m = String(name || "").toLowerCase().match(/\.(docx|xlsx|pptx)$/);
+function officeKindOf(name2) {
+  const m = String(name2 || "").toLowerCase().match(/\.(docx|xlsx|pptx)$/);
   return m ? m[1] : "docx";
 }
 function officeFileTypeOf(kind) {
@@ -6240,28 +22163,28 @@ function groupAgentChanges(native, proposals) {
   const grouped = [], paired = /* @__PURE__ */ new Set();
   const compare = (a, b) => {
     for (let i = 0; i < Math.max(a.length, b.length); i++) {
-      const order = (a[i] ?? -1) - (b[i] ?? -1);
-      if (order) return order;
+      const order2 = (a[i] ?? -1) - (b[i] ?? -1);
+      if (order2) return order2;
     }
     return 0;
   };
   const adjacent = (a, b) => JSON.stringify(a.end) === JSON.stringify(b.start) || a.end?.length === 2 && b.start?.length === 2 && a.end[0] + 1 === b.start[0] && b.start[1] === 0;
   for (const proposal of proposals.filter((row) => row.status === "applied")) {
     const matches = (type) => native.filter((row) => !paired.has(row.id) && row.author === proposal.author && row.type === type && (type === "deletion" ? row.deletedText === proposal.before : row.insertedText === proposal.after) && (proposal.paragraphIndex === void 0 || row.paragraphIndex === proposal.paragraphIndex));
-    const removed = proposal.before ? matches("deletion") : [null], added = proposal.after ? matches("insertion") : [null], candidates = [];
+    const removed = proposal.before ? matches("deletion") : [null], added = proposal.after ? matches("insertion") : [null], candidates2 = [];
     for (const deletion of removed) for (const insertion of added) {
       const rows = [deletion, insertion].filter(Boolean).sort((a, b) => compare(a.start || [], b.start || []));
       if (!rows.length || rows.length === 2 && (rows[0].paragraphId !== rows[1].paragraphId || !adjacent(rows[0], rows[1]))) continue;
       const before = rows[0].contextBefore || "", after = rows.at(-1).contextAfter || "";
       const beforeAt = proposal.contextBefore ? before.lastIndexOf(proposal.contextBefore) : before.length, afterAt = proposal.contextAfter ? after.indexOf(proposal.contextAfter) : 0;
       if (beforeAt < 0 || afterAt < 0) continue;
-      candidates.push({ rows, distance: before.length - beforeAt - (proposal.contextBefore?.length || 0) + afterAt });
+      candidates2.push({ rows, distance: before.length - beforeAt - (proposal.contextBefore?.length || 0) + afterAt });
     }
-    candidates.sort((a, b) => a.distance - b.distance);
-    if (!candidates.length || candidates.length > 1 && candidates[0].distance === candidates[1].distance) continue;
-    const nativeIds = [...candidates[0].rows].sort((a, b) => (a.type === "deletion" ? 0 : 1) - (b.type === "deletion" ? 0 : 1)).map((row) => row.id);
+    candidates2.sort((a, b) => a.distance - b.distance);
+    if (!candidates2.length || candidates2.length > 1 && candidates2[0].distance === candidates2[1].distance) continue;
+    const nativeIds = [...candidates2[0].rows].sort((a, b) => (a.type === "deletion" ? 0 : 1) - (b.type === "deletion" ? 0 : 1)).map((row) => row.id);
     nativeIds.forEach((id) => paired.add(id));
-    const firstRow = candidates[0].rows[0];
+    const firstRow = candidates2[0].rows[0];
     grouped.push({ id: "agent-" + proposal.id, proposalId: proposal.id, nativeIds, author: proposal.author, deletedText: proposal.before, insertedText: proposal.after, paragraphIndex: proposal.paragraphIndex ?? firstRow?.paragraphIndex, baseRevision: proposal.base_revision ?? proposal.revision });
   }
   return [...grouped, ...native.filter((row) => !paired.has(row.id))];
@@ -6318,7 +22241,7 @@ async function classifyDocxMountFailure({ assetBase: assetBase2, error, docsApiP
   if (!innerFramePresent) return { code: "vendor_missing", detail: assetBase2 + "onlyoffice/web-apps/\uFF08\u7F16\u8F91\u5668\u5185\u5C42\u6846\u67B6\u672A\u5EFA\u7ACB\uFF09" };
   return { code: "document_open_failed", detail: message };
 }
-async function createDocxEditor({ element, toolbar, bytes, filename, assetBase: assetBase2, onChange, onChanges, onError, readyTimeoutMs = 6e4, fileType = "" }) {
+async function createDocxEditor({ element: element3, toolbar, bytes, filename, assetBase: assetBase2, onChange, onChanges, onError, readyTimeoutMs = 6e4, fileType = "" }) {
   const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   const declaredKind = String(fileType || "").toLowerCase();
   const kind = ["docx", "xlsx", "pptx"].includes(declaredKind) ? declaredKind : officeKindOf(filename);
@@ -6375,25 +22298,25 @@ async function createDocxEditor({ element, toolbar, bytes, filename, assetBase: 
     const items = Object.values(api2.asc_GetTrackRevisionsReportByAuthors()).flat().map((change) => {
       if (!identities.has(change)) identities.set(change, "revision-" + ++revisionSequence);
       const id = identities.get(change), type = change.get_Type(), raw = change.get_Value();
-      const text2 = Array.isArray(raw) ? raw.filter((value) => typeof value === "string").join("") : typeof raw === "string" ? raw : "";
+      const text8 = Array.isArray(raw) ? raw.filter((value) => typeof value === "string").join("") : typeof raw === "string" ? raw : "";
       revisions.set(id, change);
-      const position = (value) => value ? value.ub.slice(0, value.Zq) : [], start = position(change.get_StartPos()), end = position(change.get_EndPos());
+      const position3 = (value) => value ? value.ub.slice(0, value.Zq) : [], start2 = position3(change.get_StartPos()), end = position3(change.get_EndPos());
       const paragraphIndex = wrappers.findIndex((wrapper2) => wrapper2.Ha === change.Element), wrapper = wrappers[paragraphIndex];
       if (change.Element && !paragraphs.has(change.Element)) paragraphs.set(change.Element, "paragraph-" + ++paragraphSequence);
-      const elements = wrapper ? Array.from({ length: wrapper.GetElementsCount() }, (_, index) => wrapper.GetElement(index)?.GetText?.() || "") : [];
+      const elements = wrapper ? Array.from({ length: wrapper.GetElementsCount() }, (_, index3) => wrapper.GetElement(index3)?.GetText?.() || "") : [];
       return {
         id,
         type: type === constants.TextAdd ? "insertion" : type === constants.TextRem ? "deletion" : "formatting",
         author: change.get_UserName(),
         date: change.get_DateTime(),
-        deletedText: type === constants.TextRem ? text2 : "",
-        insertedText: type === constants.TextAdd ? text2 : "",
-        excerpt: text2,
+        deletedText: type === constants.TextRem ? text8 : "",
+        insertedText: type === constants.TextAdd ? text8 : "",
+        excerpt: text8,
         paragraphId: paragraphs.get(change.Element),
         paragraphIndex,
-        start,
+        start: start2,
         end,
-        contextBefore: start.length === 2 ? elements.slice(0, start[0]).join("") + (elements[start[0]] || "").slice(0, start[1]) : "",
+        contextBefore: start2.length === 2 ? elements.slice(0, start2[0]).join("") + (elements[start2[0]] || "").slice(0, start2[1]) : "",
         contextAfter: end.length === 2 ? (elements[end[0]] || "").slice(end[1]) + elements.slice(end[0] + 1).join("") : ""
       };
     });
@@ -6406,7 +22329,7 @@ async function createDocxEditor({ element, toolbar, bytes, filename, assetBase: 
       frame.onerror = () => reject(new Error("Word \u9759\u6001\u8D44\u6E90\u672A\u80FD\u52A0\u8F7D"));
     });
     frame.src = assetBase2 + "onlyoffice/index.html?embed=1&lang=zh-CN";
-    element.replaceChildren(frame);
+    element3.replaceChildren(frame);
     await Promise.race([loaded, readyGate]);
     const openName = new RegExp("\\." + kind + "$", "i").test(filename || "") ? filename : (filename || "\u6587\u4E66") + "." + kind;
     await Promise.race([send("document:open-buffer", { fileName: openName, buffer: data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength), mimeType, fileType: officeFileTypeOf(kind), readonly: false }), readyGate]);
@@ -6465,12 +22388,12 @@ async function createDocxEditor({ element, toolbar, bytes, filename, assetBase: 
       const api2 = nativeApi();
       const signature = (value) => JSON.stringify([value.get_Type(), value.get_UserName(), value.get_DateTime(), value.get_Value()]);
       const key = signature(change), active = Object.values(api2.asc_GetTrackRevisionsReportByAuthors()).flat();
-      const position = (value) => JSON.stringify(value.get_StartPos());
-      const candidates = active.includes(change) ? [change] : active.filter((value) => signature(value) === key && value.Element === change.Element && position(value) === position(change));
-      if (candidates.length !== 1) throw new Error("\u4FEE\u8BA2\u5B9A\u4F4D\u5DF2\u53D8\u5316\uFF0C\u65E0\u6CD5\u552F\u4E00\u51B3\u5B9A\u6B64\u9879\uFF0C\u8BF7\u91CD\u65B0\u8F7D\u5165\u540E\u5BA1\u9605");
+      const position3 = (value) => JSON.stringify(value.get_StartPos());
+      const candidates2 = active.includes(change) ? [change] : active.filter((value) => signature(value) === key && value.Element === change.Element && position3(value) === position3(change));
+      if (candidates2.length !== 1) throw new Error("\u4FEE\u8BA2\u5B9A\u4F4D\u5DF2\u53D8\u5316\uFF0C\u65E0\u6CD5\u552F\u4E00\u51B3\u5B9A\u6B64\u9879\uFF0C\u8BF7\u91CD\u65B0\u8F7D\u5165\u540E\u5BA1\u9605");
       const beforeCount = active.filter((value) => signature(value) === key).length;
-      if (decision === "accept") api2.asc_AcceptChanges(candidates[0]);
-      else api2.asc_RejectChanges(candidates[0]);
+      if (decision === "accept") api2.asc_AcceptChanges(candidates2[0]);
+      else api2.asc_RejectChanges(candidates2[0]);
       const remaining = Object.values(api2.asc_GetTrackRevisionsReportByAuthors()).flat().filter((value) => signature(value) === key).length;
       if (remaining >= beforeCount) throw new Error("\u7F16\u8F91\u5668\u672A\u5B8C\u6210\u4FEE\u8BA2\u51B3\u5B9A\uFF0C\u8BF7\u5728\u539F\u751F\u5BA1\u9605\u83DC\u5355\u6838\u5BF9");
       refreshChanges();
@@ -6518,10 +22441,10 @@ async function createDocxEditor({ element, toolbar, bytes, filename, assetBase: 
       const slideRaw = selection?.getCurrentSlide?.() ?? selection?.slide ?? selection?.slideIndex ?? api2.asc_getCurrentSlide?.();
       const slide = typeof slideRaw === "number" ? slideRaw + 1 : typeof slideRaw?.getIndex === "function" ? Number(slideRaw.getIndex()) + 1 : Number.isFinite(Number(slideRaw)) ? Number(slideRaw) + 1 : txt(slideRaw);
       const object = txt(selection?.getObjectId?.() ?? selection?.objectId ?? selection?.id ?? "");
-      const text2 = txt(selection?.getText?.() ?? selection?.text ?? api2.asc_GetSelectedText?.() ?? "").trim();
-      if (slide === "" && !object && !text2) throw new Error("\u5E7B\u706F\u7247\u9009\u533A\u4E3A\u7A7A\uFF0C\u65E0\u6CD5\u51BB\u7ED3 slide+object/text");
-      const locator = { type: "pptx", documentId, sourceRevision: revision, slide, object, text: text2 };
-      return { documentId, revision, fileType: "slide", text: text2, slide, object, anchor: JSON.stringify({ slide, object }), locator };
+      const text8 = txt(selection?.getText?.() ?? selection?.text ?? api2.asc_GetSelectedText?.() ?? "").trim();
+      if (slide === "" && !object && !text8) throw new Error("\u5E7B\u706F\u7247\u9009\u533A\u4E3A\u7A7A\uFF0C\u65E0\u6CD5\u51BB\u7ED3 slide+object/text");
+      const locator = { type: "pptx", documentId, sourceRevision: revision, slide, object, text: text8 };
+      return { documentId, revision, fileType: "slide", text: text8, slide, object, anchor: JSON.stringify({ slide, object }), locator };
     },
     destroy() {
       clearInterval(poll);
@@ -6619,7 +22542,7 @@ function renderCopyTemplateDialog({ documents, busy, form, onForm, onCopy, resul
         "div",
         null,
         h7("p", { className: "jd-muted" }, "\u7F3A\u503C\u5360\u4F4D\u6E05\u5355\uFF08" + result.placeholders.length + " \u9879\uFF0C\u586B\u5199\u524D\u8BF7\u9010\u9879\u786E\u8BA4\u6765\u6E90\uFF09\uFF1A"),
-        result.placeholders.map((name) => h7("span", { key: name, className: "jd-muted" }, "{{" + name + "}} "))
+        result.placeholders.map((name2) => h7("span", { key: name2, className: "jd-muted" }, "{{" + name2 + "}} "))
       ) : h7("p", { className: "jd-muted" }, "\u526F\u672C\u6CA1\u6709\u68C0\u6D4B\u5230\u7F3A\u503C\u5360\u4F4D\u3002")
     )
   );
@@ -6644,9 +22567,9 @@ function renderTranslationPanel({ busy, hasCurrent, trans, onTrans, onTranslate,
       )
     ),
     trans.notice && h7("p", { className: "jd-muted", role: "status" }, trans.notice),
-    trans.warnings.map((row, index) => h7(
+    trans.warnings.map((row, index3) => h7(
       "p",
-      { className: "jd-error", key: index, role: "alert" },
+      { className: "jd-error", key: index3, role: "alert" },
       (row.paragraphIndex !== void 0 ? "\u6BB5 " + row.paragraphIndex + "\uFF1A" : "") + row.message
     )),
     segments.length > 0 && h7("div", null, segments.map((row) => h7(
@@ -6713,7 +22636,7 @@ function renderReviewDeliveryPanel({ busy, hasCurrent, form, onForm, onSnapshot,
       "div",
       null,
       h7("p", { className: "jd-muted" }, "\u957F\u5EA6\u6838\u9500\uFF1A" + reconcileResult.length.words + "/" + reconcileResult.length.cap + "\uFF08" + (reconcileResult.length.pass ? "\u8FC7" : "\u62D2") + "\uFF09 \xB7 \u6536\u4EF6\u4EBA\uFF1A" + (reconcileResult.recipients.complete ? "\u9F50" : "\u7F3A " + reconcileResult.recipients.missing.join("\u3001")) + " \xB7 \u53EF\u5199 tracked\uFF1A" + (reconcileResult.canClaimTracked ? "\u662F" : "\u5426\uFF08\u672A\u771F\u5B9E\u767B\u8BB0\u6216\u6536\u4EF6\u4EBA\u672A\u9F50\uFF09")),
-      reconcileResult.unverified.map((row, index) => h7("p", { className: "jd-error", key: index }, row))
+      reconcileResult.unverified.map((row, index3) => h7("p", { className: "jd-error", key: index3 }, row))
     ),
     h7("h2", null, "\u4EA4\u4ED8\u8BB0\u5F55 ", h7("span", null, deliveries.length)),
     !deliveries.length && h7("p", { className: "jd-muted" }, "\u5F53\u524D\u6587\u4E66\u8FD8\u6CA1\u6709\u4EA4\u4ED8\u8BB0\u5F55\u3002"),
@@ -6801,7 +22724,7 @@ function renderCompliancePanel({ busy, hasCurrent, form, onForm, onLoadManifest 
         h7(
           "select",
           { value: form.steps[id] || "unknown", disabled: busy, "aria-label": label + " \u72B6\u6001", onChange: (event) => onForm({ ...form, steps: { ...form.steps, [id]: event.target.value } }) },
-          [["covered", "covered"], ["unknown", "unknown"], ["not_applicable", "not_applicable"]].map(([value, text2]) => h7("option", { value, key: value }, text2))
+          [["covered", "covered"], ["unknown", "unknown"], ["not_applicable", "not_applicable"]].map(([value, text8]) => h7("option", { value, key: value }, text8))
         )
       )
     )),
@@ -6907,7 +22830,7 @@ function renderPreviewPanel({ busy, hasCurrent, form, onForm, preview, onGenerat
       "div",
       null,
       h7("p", { className: "jd-muted" }, "AI \u751F\u6210\xB7\u975E\u4E8B\u5B9E\u8BA4\u5B9A"),
-      (preview.summary || []).map((line, index) => h7("p", { key: index, className: "jd-muted" }, "- " + line))
+      (preview.summary || []).map((line, index3) => h7("p", { key: index3, className: "jd-muted" }, "- " + line))
     )
   );
 }
@@ -6951,8 +22874,8 @@ function renderSourceDocumentPanel({ busy, form, onForm, result, verification, o
   );
 }
 function DocsStats({ documents }) {
-  const [stats, show] = useState7();
-  useEffect6(() => {
+  const [stats, show] = useState9();
+  useEffect8(() => {
     let active = true;
     api("documents/stats").then((r) => {
       if (active) show(r);
@@ -6968,14 +22891,14 @@ function DocsStats({ documents }) {
   return h7("div", { className: "jd-muted", "aria-label": "\u6587\u4E66\u7EDF\u8BA1" }, "\u6587\u4E66 " + stats.total + " \u4EFD \xB7 \u4ECA\u65E5\u65B0\u589E " + stats.today + Object.entries(stats.byKind).map(([k, n]) => " \xB7 " + (k || "\u672A\u5206\u7C7B") + " " + n).join("") + " \xB7 \u5BA1\u6279\uFF1A\u672A\u63D0\u4F9B");
 }
 function DocumentHistory({ id }) {
-  const [data, show] = useState7(), [busy, setBusy] = useState7(false), [error, report] = useState7("");
-  const [preview, view] = useState7(), [reply, to] = useState7(null);
-  const [audit, setAudit] = useState7(null);
-  const request = useRef6(0);
-  useEffect6(() => () => {
+  const [data, show] = useState9(), [busy, setBusy] = useState9(false), [error, report] = useState9("");
+  const [preview, view] = useState9(), [reply, to] = useState9(null);
+  const [audit, setAudit] = useState9(null);
+  const request = useRef7(0);
+  useEffect8(() => () => {
     request.current++;
   }, []);
-  useEffect6(() => {
+  useEffect8(() => {
     let active = true;
     api("shelf/audit-events?subject=" + encodeURIComponent(id) + "&limit=20").then((r) => {
       if (active) setAudit(r.events || []);
@@ -7009,7 +22932,7 @@ function DocumentHistory({ id }) {
     }
   });
   const button5 = (title, fn, disabled = false) => h7("button", { type: "button", disabled: busy || disabled, onClick: fn }, title);
-  const post = (action, params) => api("documents/comments", { documentId: id, revision: data.revision, action, ...params });
+  const post2 = (action, params) => api("documents/comments", { documentId: id, revision: data.revision, action, ...params });
   const inspect = (revision, download3) => run(async (live) => {
     const file = await get({ revision, ...download3 ? { download: 1 } : { preview: 1 } });
     if (!live()) return;
@@ -7040,7 +22963,7 @@ function DocumentHistory({ id }) {
     "p",
     { key: c.id },
     c.deleted ? "\u539F\u8BC4\u8BBA\u5DF2\u5220" : c.author + " \xB7 " + c.body,
-    !c.deleted && button5("\u5220\u9664\u8BC4\u8BBA", () => refresh(data.revision, () => post("remove", { commentId: c.id })))
+    !c.deleted && button5("\u5220\u9664\u8BC4\u8BBA", () => refresh(data.revision, () => post2("remove", { commentId: c.id })))
   );
   return h7(
     "details",
@@ -7077,7 +23000,7 @@ function DocumentHistory({ id }) {
         "section",
         null,
         h7("h4", null, "\u539F\u4EF6\u53EA\u8BFB \xB7 r" + preview.revision),
-        preview.paragraphs.map((text2, i) => h7("p", { key: i }, text2)),
+        preview.paragraphs.map((text8, i) => h7("p", { key: i }, text8)),
         button5("\u5173\u95ED\u539F\u4EF6", () => view(null))
       ),
       h7("h4", null, "\u7248\u672C\u8BA8\u8BBA \xB7 r" + data.revision + "\uFF08\u4E0D\u5199\u5165 Word \u6279\u6CE8\uFF09"),
@@ -7088,7 +23011,7 @@ function DocumentHistory({ id }) {
         c.anchor_text && h7("blockquote", null, (c.page ? "\u7B2C " + c.page + " \u9875 \xB7 " : "") + (c.section || "") + " " + c.anchor_text + (c.located ? "" : " \xB7 \u672A\u5B9A\u4F4D\u5230\u5F53\u524D\u6BB5\u843D")),
         c.replies.map(line),
         !c.deleted && !c.resolved && button5("\u56DE\u590D", () => to(c.id)),
-        !c.deleted && button5(c.resolved ? "\u5DF2\u89E3\u51B3 \xB7 \u91CD\u5F00" : "\u89E3\u51B3", () => refresh(data.revision, () => post("resolve", { commentId: c.id, resolved: !c.resolved })))
+        !c.deleted && button5(c.resolved ? "\u5DF2\u89E3\u51B3 \xB7 \u91CD\u5F00" : "\u89E3\u51B3", () => refresh(data.revision, () => post2("resolve", { commentId: c.id, resolved: !c.resolved })))
       )),
       h7(
         "form",
@@ -7096,7 +23019,7 @@ function DocumentHistory({ id }) {
           e.preventDefault();
           const form = e.currentTarget, values = Object.fromEntries(new FormData(form));
           refresh(data.revision, async () => {
-            await post(reply ? "reply" : "add", { ...values, commentId: reply });
+            await post2(reply ? "reply" : "add", { ...values, commentId: reply });
             form.reset();
           });
         } },
@@ -7117,14 +23040,14 @@ function DocumentHistory({ id }) {
   );
 }
 function PdfTools() {
-  const [files, setFiles] = useState7([]), [result, setResult] = useState7(), [fields, setFields] = useState7([]);
-  const [values, setValues] = useState7({}), [request, setRequest] = useState7(""), [error, setError] = useState7("");
-  const [signed, setSigned] = useState7(false), [confirm2, setConfirm] = useState7(false), [manual, setManual] = useState7(false);
-  const [pages, setPages] = useState7("1"), [angle, setAngle] = useState7(90), [page, setPage] = useState7(1);
-  const [box, setBox] = useState7("30,30,180,24"), [text2, setText] = useState7(""), [thread, setThread] = useState7("");
-  const [allowance, setAllowance] = useState7("");
-  const secret = useRef6(null), live = useRef6(true), active = useRef6("");
-  useEffect6(() => {
+  const [files, setFiles] = useState9([]), [result, setResult] = useState9(), [fields, setFields] = useState9([]);
+  const [values, setValues] = useState9({}), [request, setRequest] = useState9(""), [error, setError] = useState9("");
+  const [signed, setSigned] = useState9(false), [confirm2, setConfirm] = useState9(false), [manual, setManual] = useState9(false);
+  const [pages, setPages] = useState9("1"), [angle, setAngle] = useState9(90), [page, setPage] = useState9(1);
+  const [box, setBox] = useState9("30,30,180,24"), [text8, setText] = useState9(""), [thread, setThread] = useState9("");
+  const [allowance, setAllowance] = useState9("");
+  const secret = useRef7(null), live = useRef7(true), active = useRef7("");
+  useEffect8(() => {
     live.current = true;
     return () => {
       live.current = false;
@@ -7166,7 +23089,7 @@ function PdfTools() {
     });
     if (op === "preview" || op === "overlay") {
       options.page = page;
-      if (text2) options.boxes = [{ page, rect: box.split(/[,，]/).map(Number), text: text2 }];
+      if (text8) options.boxes = [{ page, rect: box.split(/[,，]/).map(Number), text: text8 }];
     }
     const previewId = result?.previewId;
     setResult();
@@ -7207,13 +23130,13 @@ function PdfTools() {
     }
   }
   const button5 = (title, op, disabled = false) => h7("button", { type: "button", disabled: !files.length || disabled, onClick: () => run(op) }, title);
-  const change = (index, value) => {
-    const copy = { ...values }, f = fields[index];
+  const change = (index3, value) => {
+    const copy = { ...values }, f = fields[index3];
     if (f.type === "radio") {
       for (const i in copy) if (fields[i].field_id === f.field_id) delete copy[i];
     }
-    if (value === void 0) delete copy[index];
-    else copy[index] = value;
+    if (value === void 0) delete copy[index3];
+    else copy[index3] = value;
     setValues(copy);
   };
   return h7(
@@ -7295,7 +23218,7 @@ function PdfTools() {
           setBox(e.target.value);
           setResult();
         } })),
-        h7("label", null, "\u53E0\u5199\u6587\u5B57\uFF08\u7559\u7A7A\u53EA\u9884\u89C8\uFF09", h7("input", { value: text2, onChange: (e) => {
+        h7("label", null, "\u53E0\u5199\u6587\u5B57\uFF08\u7559\u7A7A\u53EA\u9884\u89C8\uFF09", h7("input", { value: text8, onChange: (e) => {
           setText(e.target.value);
           setResult();
         } })),
@@ -7345,8 +23268,8 @@ var ZH_NAV_CUE = /^\s*(?:请)?(?:定位|跳转到?|转到|找到|查找|搜索|�
 var ZH_EDIT_CUE = /^\s*(?:请)?(?:修改|改写|改成|改为|替换|删除|删掉|去掉|删去|插入|增加|添加|补上|调整|润色|精简|缩短|扩写)/;
 var ZH_EDIT_BA = /(?:把|将).{1,60}?(?:改成|改为|替换为|换成|修改为|调整为|调成|变更为|删除|删掉|去掉|删去)/;
 var INTENT_VAGUE_TARGET = /^(?:任何|所有|全部|一些)?\s*(?:问题|风险|毛病|隐患|漏洞|疑点|事项|issues?|problems?|risks?|concerns?|anything|everything)(?:吗|呢)?[？?。]?$/i;
-function classifyIntent(text2) {
-  const t = String(text2 == null ? "" : text2).trim();
+function classifyIntent(text8) {
+  const t = String(text8 == null ? "" : text8).trim();
   if (!t) return { action: "ask" };
   const lower = t.toLowerCase();
   if (INTENT_CLEAN_CUE.test(lower) || ZH_CLEAN_CUE.test(t)) return { action: "cleanCopy" };
@@ -7388,8 +23311,8 @@ function classifyIntent(text2) {
   if (ZH_EDIT_BA.test(t) || ZH_EDIT_CUE.test(t)) return { action: "edit" };
   return { action: "ask" };
 }
-function intentChips(text2) {
-  const intent = classifyIntent(text2);
+function intentChips(text8) {
+  const intent = classifyIntent(text8);
   if (intent.action === "edit") return [{ ...intent, label: "\u4FEE\u6539\uFF08docx_edit \u5199\u539F\u751F\u4FEE\u8BA2\uFF0C\u9700\u786E\u8BA4\uFF09", tool: "docx_edit", requiresConfirm: true }];
   if (intent.action === "navigate") return [{ ...intent, label: "\u5B9A\u4F4D\u300C" + intent.target + "\u300D\uFF08docx_read\uFF09", tool: "docx_read", requiresConfirm: false }];
   if (intent.action === "comment") return [{ ...intent, label: "\u6279\u6CE8\u300C" + intent.target + "\u300D\uFF08markup \u56DE\u590D\uFF0C\u9700\u786E\u8BA4\uFF09", tool: "markup-replies", requiresConfirm: true }];
@@ -7409,28 +23332,28 @@ function intentChipRequest(chip, context = {}) {
   return null;
 }
 function DocAiPanel({ api: api2, current, onAskAgent, onLocateSection, defaultModel, selectionLive }) {
-  const [thread, setThread] = useState7(null);
-  const [sections, setSections] = useState7([]);
-  const [question, setQuestion] = useState7("");
-  const [status2, setStatus] = useState7("idle");
-  const [busy, setBusy] = useState7(false);
-  const [notice, setNotice] = useState7("");
-  const [error, setError] = useState7("");
-  const [turnId, setTurnId] = useState7("");
-  const [modelId, setModelId] = useState7(defaultModel || "");
-  const [matrix, setMatrix] = useState7({ type: "extraction", result: null, draft: null, error: "", busy: false });
-  const [attachedFreeze, setAttachedFreeze] = useState7(null);
-  const [sideMode, setSideMode] = useState7("read_only");
-  const [runProjection, setRunProjection] = useState7(null);
-  const attachedFreezeRef = useRef6(null);
-  const revisionRunRef = useRef6(null);
-  const toolOwnerRef = useRef6(null);
+  const [thread, setThread] = useState9(null);
+  const [sections, setSections] = useState9([]);
+  const [question, setQuestion] = useState9("");
+  const [status2, setStatus] = useState9("idle");
+  const [busy, setBusy] = useState9(false);
+  const [notice, setNotice] = useState9("");
+  const [error, setError] = useState9("");
+  const [turnId, setTurnId] = useState9("");
+  const [modelId, setModelId] = useState9(defaultModel || "");
+  const [matrix, setMatrix] = useState9({ type: "extraction", result: null, draft: null, error: "", busy: false });
+  const [attachedFreeze, setAttachedFreeze] = useState9(null);
+  const [sideMode, setSideMode] = useState9("read_only");
+  const [runProjection, setRunProjection] = useState9(null);
+  const attachedFreezeRef = useRef7(null);
+  const revisionRunRef = useRef7(null);
+  const toolOwnerRef = useRef7(null);
   const docId = current ? current.id : "";
   const revision = current ? current.revision : void 0;
   const activeTurnId = turnId || ((thread && thread.turns || []).find((row) => row.status === "running" || row.status === "queued") || {}).id || "";
-  const refreshThread = async (create2) => {
+  const refreshThread = async (create3) => {
     if (!docId) return;
-    const result = create2 ? await api2("docx/chat/thread", { documentId: docId }) : await api2("docx/chat/state?documentId=" + encodeURIComponent(docId));
+    const result = create3 ? await api2("docx/chat/thread", { documentId: docId }) : await api2("docx/chat/state?documentId=" + encodeURIComponent(docId));
     if (result && result.ok !== false) {
       setThread(result);
       setStatus(result.status || "idle");
@@ -7445,7 +23368,7 @@ function DocAiPanel({ api: api2, current, onAskAgent, onLocateSection, defaultMo
       setSections([]);
     }
   };
-  useEffect6(() => {
+  useEffect8(() => {
     setThread(null);
     setSections([]);
     setNotice("");
@@ -7480,7 +23403,7 @@ function DocAiPanel({ api: api2, current, onAskAgent, onLocateSection, defaultMo
       }
     };
   }, [docId]);
-  useEffect6(() => {
+  useEffect8(() => {
     if (!docId || status2 !== "running") return void 0;
     const timer = setInterval(() => {
       refreshThread(false).catch(() => {
@@ -7488,7 +23411,7 @@ function DocAiPanel({ api: api2, current, onAskAgent, onLocateSection, defaultMo
     }, 500);
     return () => clearInterval(timer);
   }, [docId, status2]);
-  useEffect6(() => {
+  useEffect8(() => {
     const threadId = thread && thread.threadId;
     if (!docId || !threadId || !activeTurnId) return void 0;
     if (status2 !== "running" && status2 !== "queued" && status2 !== "running" && !turnId) return void 0;
@@ -7502,8 +23425,8 @@ function DocAiPanel({ api: api2, current, onAskAgent, onLocateSection, defaultMo
     if (!toolOwnerRef.current) toolOwnerRef.current = createClientToolCallOwner({
       execute: async ({ callId }) => ({ callId, acknowledged: true })
     });
-    const requestJson = async (path, method) => {
-      const response = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(path, method, void 0);
+    const requestJson = async (path2, method) => {
+      const response = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(path2, method, void 0);
       const value = JSON.parse(response.body);
       if (!response.ok || value.ok === false) throw new Error(value.error || value.message || "\u8FD0\u884C\u6D41\u4E8B\u4EF6\u56DE\u653E\u5931\u8D25");
       return value;
@@ -7567,34 +23490,34 @@ function DocAiPanel({ api: api2, current, onAskAgent, onLocateSection, defaultMo
     const first = full.indexOf(target);
     if (first < 0) throw new Error("\u5F53\u524D\u7248\u672C\u6B63\u6587\u672A\u627E\u5230\u8BE5\u9009\u533A\u6587\u5B57\uFF0C\u62D2\u7EDD\u9001\u5165");
     if (full.indexOf(target, first + 1) >= 0) throw new Error("\u9009\u533A\u6587\u5B57\u5728\u5F53\u524D\u7248\u672C\u51FA\u73B0\u591A\u5904\uFF0C\u672A\u552F\u4E00\u5B9A\u4F4D\uFF0C\u62D2\u7EDD\u9001\u5165");
-    const start = Array.from(full.slice(0, first)).length;
-    const end = start + Array.from(target).length;
+    const start2 = Array.from(full.slice(0, first)).length;
+    const end = start2 + Array.from(target).length;
     const anchorSeed = String(selectionLive.anchor || "");
     let anchorHash = 5381;
     for (let i = 0; i < anchorSeed.length; i++) anchorHash = (anchorHash * 33 ^ anchorSeed.charCodeAt(i)) >>> 0;
-    const anchorId = "sel_" + revision + "_" + anchorHash.toString(16) + "_" + start + "_" + end;
+    const anchorId = "sel_" + revision + "_" + anchorHash.toString(16) + "_" + start2 + "_" + end;
     const envelope = buildEnvelope({
       documentId: docId,
       revision,
       intent: "\u5206\u6790\u6240\u9009\u6750\u6599",
-      selection: { anchorId, start, end, text: target, documentId: docId, revision }
+      selection: { anchorId, start: start2, end, text: target, documentId: docId, revision }
     });
     validateEnvelope(envelope, { expectedDocumentId: docId, currentRevision: revision });
-    const previous = attachedFreezeRef.current;
-    if (previous && previous.frozenRefId) api2("docx/side/cancel", { documentId: docId, frozenRefId: previous.frozenRefId }).catch(() => {
+    const previous3 = attachedFreezeRef.current;
+    if (previous3 && previous3.frozenRefId) api2("docx/side/cancel", { documentId: docId, frozenRefId: previous3.frozenRefId }).catch(() => {
     });
-    const result = await api2("docx/side/prepare", { documentId: docId, baseRevision: revision, intent: "\u5206\u6790\u6240\u9009\u6750\u6599", selection: { anchorId, start, end, text: target } });
+    const result = await api2("docx/side/prepare", { documentId: docId, baseRevision: revision, intent: "\u5206\u6790\u6240\u9009\u6750\u6599", selection: { anchorId, start: start2, end, text: target } });
     if (result.ok === false) throw new Error(result.error || "\u5C01\u5957\u9001\u5165\u5931\u8D25");
-    const attached = { frozenRefId: result.frozenRefId, envelope: result.envelope || envelope, start, end, anchorId, revision };
+    const attached = { frozenRefId: result.frozenRefId, envelope: result.envelope || envelope, start: start2, end, anchorId, revision };
     attachedFreezeRef.current = attached;
     setAttachedFreeze(attached);
-    return "\u5DF2\u9001\u5165\u5F53\u524D\u4FA7\u680F\uFF08\u5355\u6B21\u5C01\u5957\uFF1A\u9009\u533A " + start + "\u2013" + end + "\uFF0C\u5207\u6587\u4E66/\u53D6\u6D88\u5373\u4E22\u5F03\uFF09";
+    return "\u5DF2\u9001\u5165\u5F53\u524D\u4FA7\u680F\uFF08\u5355\u6B21\u5C01\u5957\uFF1A\u9009\u533A " + start2 + "\u2013" + end + "\uFF0C\u5207\u6587\u4E66/\u53D6\u6D88\u5373\u4E22\u5F03\uFF09";
   });
   const discardAttached = () => run(async () => {
-    const previous = attachedFreezeRef.current;
+    const previous3 = attachedFreezeRef.current;
     attachedFreezeRef.current = null;
     setAttachedFreeze(null);
-    if (previous && previous.frozenRefId) await api2("docx/side/cancel", { documentId: docId, frozenRefId: previous.frozenRefId });
+    if (previous3 && previous3.frozenRefId) await api2("docx/side/cancel", { documentId: docId, frozenRefId: previous3.frozenRefId });
     return "\u5DF2\u64A4\u9500\u9644\u9001\u5E76\u4E22\u5F03\u672C\u6B21\u5C01\u5957";
   });
   const ask = () => run(async () => {
@@ -7664,9 +23587,9 @@ function DocAiPanel({ api: api2, current, onAskAgent, onLocateSection, defaultMo
       return null;
     }
   });
-  const confirmMatrix = (index) => run(async () => {
+  const confirmMatrix = (index3) => run(async () => {
     const type = matrix.result && matrix.result.type || matrix.type;
-    const result = await api2("matrix/confirm", { type, documentId: docId, expectedRevision: revision, ...index !== void 0 ? { index } : {} });
+    const result = await api2("matrix/confirm", { type, documentId: docId, expectedRevision: revision, ...index3 !== void 0 ? { index: index3 } : {} });
     if (result.ok === false) throw new Error(result.error || "\u786E\u8BA4\u5931\u8D25");
     await refreshSections();
     return "\u5DF2\u786E\u8BA4\u5E94\u7528\uFF1A" + (result.action || "applied") + " \xB7 \u65B0\u7248\u672C r" + result.revision;
@@ -7788,16 +23711,16 @@ function DocAiPanel({ api: api2, current, onAskAgent, onLocateSection, defaultMo
   );
 }
 function renderDeliveriesPanel({ api: api2 }) {
-  const [setId, setSetId] = useState7("");
-  const [template, setTemplate] = useState7("");
-  const [list, setList] = useState7(null);
-  const [detail, setDetail] = useState7(null);
-  const [packageInfo, setPackageInfo] = useState7(null);
-  const [downloads, setDownloads] = useState7(null);
-  const [note, setNote] = useState7("");
-  const [error, setError] = useState7("");
-  const [notice, setNotice] = useState7("");
-  const [busy, setBusy] = useState7(false);
+  const [setId, setSetId] = useState9("");
+  const [template, setTemplate] = useState9("");
+  const [list4, setList] = useState9(null);
+  const [detail, setDetail] = useState9(null);
+  const [packageInfo, setPackageInfo] = useState9(null);
+  const [downloads, setDownloads] = useState9(null);
+  const [note, setNote] = useState9("");
+  const [error, setError] = useState9("");
+  const [notice, setNotice] = useState9("");
+  const [busy, setBusy] = useState9(false);
   const run = (fn) => {
     setBusy(true);
     setError("");
@@ -7851,7 +23774,7 @@ function renderDeliveriesPanel({ api: api2 }) {
     ),
     error && h7("p", { className: "jd-error", role: "alert" }, error),
     notice && h7("p", { className: "jd-notice", role: "status" }, notice),
-    list && list.map((row) => h7(
+    list4 && list4.map((row) => h7(
       "div",
       { className: "jd-cr-row", key: row.id },
       h7("button", { type: "button", disabled: busy, onClick: () => refresh(row.id) }, row.title + " \xB7 v" + row.version),
@@ -7899,17 +23822,17 @@ function renderDeliveriesPanel({ api: api2 }) {
   );
 }
 function deliveryPane({ api: api2, current }) {
-  const [revision, setRevision] = useState7("");
-  const [itemsText, setItemsText] = useState7("");
-  const [sets, setSets] = useState7({ redline: true, clean: true, opinion: true });
-  const [preview, setPreview] = useState7(null);
-  const [delivery, setDelivery] = useState7(null);
-  const [list, setList] = useState7([]);
-  const [packageInfo, setPackageInfo] = useState7(null);
-  const [staleBadge, setStaleBadge] = useState7(false);
-  const [busy, setBusy] = useState7(false);
-  const [error, setError] = useState7("");
-  const [notice, setNotice] = useState7("");
+  const [revision, setRevision] = useState9("");
+  const [itemsText, setItemsText] = useState9("");
+  const [sets, setSets] = useState9({ redline: true, clean: true, opinion: true });
+  const [preview, setPreview] = useState9(null);
+  const [delivery, setDelivery] = useState9(null);
+  const [list4, setList] = useState9([]);
+  const [packageInfo, setPackageInfo] = useState9(null);
+  const [staleBadge, setStaleBadge] = useState9(false);
+  const [busy, setBusy] = useState9(false);
+  const [error, setError] = useState9("");
+  const [notice, setNotice] = useState9("");
   const run = (fn) => {
     setBusy(true);
     setError("");
@@ -7917,9 +23840,9 @@ function deliveryPane({ api: api2, current }) {
     Promise.resolve().then(fn).catch((e) => setError(String(e.message || e))).finally(() => setBusy(false));
   };
   const parseItems = () => {
-    const text2 = itemsText.trim();
-    if (!text2) throw new Error("\u8BF7\u586B\u5165\u6240\u9009\u5BA1\u67E5\u6761\u76EE\uFF08JSON \u6570\u7EC4\uFF1Afind/quote\u3001replace\u3001action\u3001occurrence\u3001reason\u3001risk\uFF09");
-    const parsed = JSON.parse(text2);
+    const text8 = itemsText.trim();
+    if (!text8) throw new Error("\u8BF7\u586B\u5165\u6240\u9009\u5BA1\u67E5\u6761\u76EE\uFF08JSON \u6570\u7EC4\uFF1Afind/quote\u3001replace\u3001action\u3001occurrence\u3001reason\u3001risk\uFF09");
+    const parsed = JSON.parse(text8);
     if (!Array.isArray(parsed) || !parsed.length) throw new Error("\u6240\u9009\u6761\u76EE\u987B\u4E3A\u975E\u7A7A JSON \u6570\u7EC4");
     return parsed;
   };
@@ -7963,9 +23886,9 @@ function deliveryPane({ api: api2, current }) {
     if (currentRow) setDelivery(currentRow);
   });
   const statusBadge = (row) => row.status + (row.stale ? " \xB7 stale" : "") + (row.status === "approved" ? " \xB7 \u53EF\u51FA\u6B63\u5F0F\u5305" : "");
-  const itemCard = (row, index) => h7(
+  const itemCard = (row, index3) => h7(
     "div",
-    { className: "jd-change", key: (row.id || "item") + "-" + index },
+    { className: "jd-change", key: (row.id || "item") + "-" + index3 },
     h7(
       "div",
       { className: "jd-change-meta" },
@@ -8035,21 +23958,21 @@ function deliveryPane({ api: api2, current }) {
       ))
     ),
     packageInfo && h7("p", { className: "jd-muted" }, "\u5305 " + packageInfo.filename + " \xB7 finalized=" + packageInfo.finalized + " \xB7 sha256 " + String(packageInfo.sha256).slice(0, 16) + (packageInfo.stale ? " \xB7 \u6279\u51C6\u540E\u6750\u6599\u5DF2\u53D8\u5316\uFF08\u5305\u4ECD\u4E3A\u6279\u51C6\u65F6\u51BB\u7ED3\u5B57\u8282\uFF09" : "")),
-    list.length > 0 && h7(
+    list4.length > 0 && h7(
       "details",
       null,
-      h7("summary", null, "\u5386\u53F2\u4EA4\u4ED8\uFF08" + list.length + "\uFF09"),
-      list.map((row) => h7("p", { className: "jd-muted", key: row.id }, String(row.id).slice(0, 24) + "\u2026 \xB7 r" + row.sourceRevision + " \xB7 " + statusBadge(row)))
+      h7("summary", null, "\u5386\u53F2\u4EA4\u4ED8\uFF08" + list4.length + "\uFF09"),
+      list4.map((row) => h7("p", { className: "jd-muted", key: row.id }, String(row.id).slice(0, 24) + "\u2026 \xB7 r" + row.sourceRevision + " \xB7 " + statusBadge(row)))
     )
   );
 }
 function renderSummaryPanel({ api: api2, current }) {
-  const [draft, setDraft] = useState7("");
-  const [context, setContext] = useState7("");
-  const [data, setData] = useState7(null);
-  const [error, setError] = useState7("");
-  const [notice, setNotice] = useState7("");
-  const [busy, setBusy] = useState7(false);
+  const [draft, setDraft] = useState9("");
+  const [context, setContext] = useState9("");
+  const [data, setData] = useState9(null);
+  const [error, setError] = useState9("");
+  const [notice, setNotice] = useState9("");
+  const [busy, setBusy] = useState9(false);
   const run = (fn) => {
     setBusy(true);
     setError("");
@@ -8060,13 +23983,13 @@ function renderSummaryPanel({ api: api2, current }) {
     if (!current) throw new Error("\u5148\u6253\u5F00\u6587\u4E66");
     setData(await api2("documents/summaries?documentId=" + encodeURIComponent(current.id)));
   });
-  const act = (path, body) => run(async () => {
+  const act = (path2, body) => run(async () => {
     const latestRev = data?.latest?.revision ?? 0;
-    const result = await api2("documents/summaries/" + path, { ...body, expectedSummaryRevision: latestRev });
+    const result = await api2("documents/summaries/" + path2, { ...body, expectedSummaryRevision: latestRev });
     setData(result);
-    setNotice(path === "save" && result.unchanged ? "\u5185\u5BB9\u65E0\u53D8\u5316\uFF0C\u672A\u5347\u7248" : "\u5B8C\u6210\uFF1A\u6458\u8981 r" + result.summary.revision + "\uFF08" + result.summary.origin + "\uFF09" + (result.stale ? " \xB7 \u8BE5\u6458\u8981\u57FA\u4E8E\u65E7\u7248\u539F\u4EF6\uFF0C\u663E\u793A\u4E3A\u300C\u6458\u8981\u8FC7\u65F6\u300D" : ""));
+    setNotice(path2 === "save" && result.unchanged ? "\u5185\u5BB9\u65E0\u53D8\u5316\uFF0C\u672A\u5347\u7248" : "\u5B8C\u6210\uFF1A\u6458\u8981 r" + result.summary.revision + "\uFF08" + result.summary.origin + "\uFF09" + (result.stale ? " \xB7 \u8BE5\u6458\u8981\u57FA\u4E8E\u65E7\u7248\u539F\u4EF6\uFF0C\u663E\u793A\u4E3A\u300C\u6458\u8981\u8FC7\u65F6\u300D" : ""));
   });
-  useEffect6(() => {
+  useEffect8(() => {
     if (current) refresh();
   }, [current?.id]);
   const summaries = data?.summaries ?? [];
@@ -8114,12 +24037,12 @@ function renderSummaryPanel({ api: api2, current }) {
   );
 }
 function renderWorkReportPanel({ api: api2 }) {
-  const [caseId, setCaseId] = useState7("");
-  const [from, setFrom] = useState7("");
-  const [until, setUntil] = useState7("");
-  const [result, setResult] = useState7(null);
-  const [error, setError] = useState7("");
-  const [busy, setBusy] = useState7(false);
+  const [caseId, setCaseId] = useState9("");
+  const [from, setFrom] = useState9("");
+  const [until, setUntil] = useState9("");
+  const [result, setResult] = useState9(null);
+  const [error, setError] = useState9("");
+  const [busy, setBusy] = useState9(false);
   const run = () => {
     setBusy(true);
     setError("");
@@ -8166,7 +24089,7 @@ async function p04w12Sha256Hex(bytes) {
   return Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 function TableLocateControl({ quote, row, locateText }) {
-  const [state2, setState] = useState7(null);
+  const [state2, setState] = useState9(null);
   const locate = () => {
     try {
       if (row && Array.isArray(row.tableRows) && row.tableRows.length) {
@@ -8197,10 +24120,10 @@ function TableLocateControl({ quote, row, locateText }) {
   );
 }
 function ProofreadPanel({ current, onAskAgent, busy, act, locateText }) {
-  const [pasted, setPasted] = useState7("");
-  const [report, setReport] = useState7(null);
-  const [error, setError] = useState7("");
-  const [notice, setNotice] = useState7("");
+  const [pasted, setPasted] = useState9("");
+  const [report, setReport] = useState9(null);
+  const [error, setError] = useState9("");
+  const [notice, setNotice] = useState9("");
   const load = () => act(async () => {
     let parsed;
     try {
@@ -8265,9 +24188,9 @@ function ProofreadPanel({ current, onAskAgent, busy, act, locateText }) {
         "table",
         null,
         h7("thead", null, h7("tr", null, ["Severity", "Category", "Location", "Issue", "Fix"].map((title) => h7("th", { key: title }, title)))),
-        h7("tbody", null, group.rows.map((row, index) => h7(
+        h7("tbody", null, group.rows.map((row, index3) => h7(
           "tr",
-          { key: index, "data-p04w12-finding": index },
+          { key: index3, "data-p04w12-finding": index3 },
           h7("td", null, row.severity || "low"),
           h7("td", null, row.category),
           h7("td", null, row.location || ""),
@@ -8277,7 +24200,7 @@ function ProofreadPanel({ current, onAskAgent, busy, act, locateText }) {
             "td",
             null,
             h7(TableLocateControl, { quote: row.locationQuote || row.quote || row.issue, row, locateText }),
-            h7("button", { type: "button", disabled: busy, "data-p04w12-adopt": index, onClick: () => adopt(row) }, "\u91C7\u7EB3")
+            h7("button", { type: "button", disabled: busy, "data-p04w12-adopt": index3, onClick: () => adopt(row) }, "\u91C7\u7EB3")
           )
         )))
       )
@@ -8285,11 +24208,11 @@ function ProofreadPanel({ current, onAskAgent, busy, act, locateText }) {
   );
 }
 function QualityReviewPanel({ current, busy, act }) {
-  const [pasted, setPasted] = useState7("");
-  const [textOnly, setTextOnly] = useState7(false);
-  const [result, setResult] = useState7(null);
-  const [error, setError] = useState7("");
-  const [notice, setNotice] = useState7("");
+  const [pasted, setPasted] = useState9("");
+  const [textOnly, setTextOnly] = useState9(false);
+  const [result, setResult] = useState9(null);
+  const [error, setError] = useState9("");
+  const [notice, setNotice] = useState9("");
   const run = () => act(async () => {
     let parsed;
     try {
@@ -8328,7 +24251,7 @@ function QualityReviewPanel({ current, busy, act }) {
     setNotice("\u5DF2\u5B58\u6863\u4E3A\u72EC\u7ACB\u62A5\u544A\u9644\u4EF6\uFF1A" + saved.documentId + "\uFF08\u951A\u5B9A r" + saved.sourceRevision + "\uFF09\u3002");
     return saved;
   });
-  const confirmFinding = (key) => setResult((previous) => ({ ...previous, confirmed: { ...previous.confirmed, [key]: !previous.confirmed[key] } }));
+  const confirmFinding = (key) => setResult((previous3) => ({ ...previous3, confirmed: { ...previous3.confirmed, [key]: !previous3.confirmed[key] } }));
   const stale = result && current && result.verdict.sourceRevision != null && Number(current.revision) > Number(result.verdict.sourceRevision);
   return h7(
     "section",
@@ -8362,10 +24285,10 @@ function QualityReviewPanel({ current, busy, act }) {
         "div",
         { key: stage.key, "data-p04w12-stage": stage.key },
         h7("strong", null, stage.label + " \xB7 " + stage.findings.length),
-        stage.findings.map((finding, index) => h7(
+        stage.findings.map((finding, index3) => h7(
           "label",
-          { key: index, style: { display: "block" } },
-          h7("input", { type: "checkbox", checked: !!result.confirmed[stage.key + ":" + index], onChange: () => confirmFinding(stage.key + ":" + index) }),
+          { key: index3, style: { display: "block" } },
+          h7("input", { type: "checkbox", checked: !!result.confirmed[stage.key + ":" + index3], onChange: () => confirmFinding(stage.key + ":" + index3) }),
           " [" + finding.severity + "] " + (finding.location || "") + " " + finding.issue + (finding.suggestion ? "\uFF08\u5EFA\u8BAE\uFF1A" + finding.suggestion + "\uFF09" : "") + " \xB7 \u7F6E\u4FE1 " + finding.confidence
         ))
       ))
@@ -8373,16 +24296,16 @@ function QualityReviewPanel({ current, busy, act }) {
   );
 }
 function AdversarialPanel({ current, onAskAgent, editor, busy, act, api: api2 }) {
-  const [kind, setKind] = useState7("");
-  const [report, setReport] = useState7(null);
-  const [error, setError] = useState7("");
-  const [notice, setNotice] = useState7("");
-  const [archived, setArchived] = useState7([]);
-  const [audience, setAudience] = useState7("\u6000\u7591\u6CD5\u5B98");
+  const [kind, setKind] = useState9("");
+  const [report, setReport] = useState9(null);
+  const [error, setError] = useState9("");
+  const [notice, setNotice] = useState9("");
+  const [archived, setArchived] = useState9([]);
+  const [audience, setAudience] = useState9("\u6000\u7591\u6CD5\u5B98");
   const refreshArchived = () => act(async () => {
     if (!current) throw new Error("\u5148\u6253\u5F00\u6587\u4E66");
-    const list = await api2("review-reports?documentId=" + encodeURIComponent(current.id));
-    setArchived(list.items ?? []);
+    const list4 = await api2("review-reports?documentId=" + encodeURIComponent(current.id));
+    setArchived(list4.items ?? []);
   });
   const run = (wanted) => act(async () => {
     if (typeof onAskAgent !== "function") throw new Error("\u5F53\u524D\u5DE5\u4F5C\u53F0\u5C1A\u672A\u63A5\u5165\u6587\u4E66\u5BF9\u8BDD\uFF08onAskAgent \u901A\u9053\u672A\u63A5\u7EBF\uFF09");
@@ -8405,14 +24328,14 @@ function AdversarialPanel({ current, onAskAgent, editor, busy, act, api: api2 })
     if (!archivedReport.ok) throw new Error(archivedReport.error || "\u62A5\u544A\u5B58\u6863\u5931\u8D25");
     setNotice("\u5B8C\u6210\uFF1ADOCX bytes " + (unchanged ? "\u672A\u53D8\uFF08\u6838\u5BF9\u4E00\u81F4 " + shaBefore.slice(0, 12) + "\u2026\uFF09" : "\u5DF2\u53D8\u5316\uFF08\u5F02\u5E38\uFF01\u524D " + shaBefore.slice(0, 8) + " \u540E " + shaAfter.slice(0, 8) + "\uFF09") + " \xB7 revision \u4FDD\u6301 r" + revisionBefore + " \xB7 \u5DF2\u5B58\u6863 " + archivedReport.documentId + "\u3002");
     setReport({ kind: wanted, markdown, shaBefore, shaAfter, unchanged, revisionBefore, documentId: archivedReport.documentId, sourceRevision: archivedReport.sourceRevision });
-    const list = await api2("review-reports?documentId=" + encodeURIComponent(current.id));
-    setArchived(list.items ?? []);
+    const list4 = await api2("review-reports?documentId=" + encodeURIComponent(current.id));
+    setArchived(list4.items ?? []);
   });
   const reopen = (item) => act(async () => {
     const loaded = await api2("documents/get?id=" + encodeURIComponent(item.id));
-    const content = loaded?.document?.content ?? loaded?.content ?? "";
-    if (!String(content).trim()) throw new Error("\u62A5\u544A\u5185\u5BB9\u4E3A\u7A7A\u6216\u8BFB\u53D6\u5931\u8D25");
-    setReport({ kind: item.kind, markdown: String(content), shaBefore: null, shaAfter: null, unchanged: null, revisionBefore: item.sourceRevision, documentId: item.id, sourceRevision: item.sourceRevision, reopened: true });
+    const content3 = loaded?.document?.content ?? loaded?.content ?? "";
+    if (!String(content3).trim()) throw new Error("\u62A5\u544A\u5185\u5BB9\u4E3A\u7A7A\u6216\u8BFB\u53D6\u5931\u8D25");
+    setReport({ kind: item.kind, markdown: String(content3), shaBefore: null, shaAfter: null, unchanged: null, revisionBefore: item.sourceRevision, documentId: item.id, sourceRevision: item.sourceRevision, reopened: true });
     setNotice("\u5DF2\u91CD\u5F00\u62A5\u544A " + item.id + "\uFF08\u88AB\u8BC4\u7248\u672C r" + item.sourceRevision + "\uFF09\u3002");
   });
   return h7(
@@ -8458,94 +24381,94 @@ function AdversarialPanel({ current, onAskAgent, editor, busy, act, api: api2 })
 }
 function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplication, selectionResult, navigationTarget, pendingIntent, ackApplicationIntent, runApplicationIntent } = {}) {
   const caseId = navigationTarget?.caseId || "";
-  const caseRef = useRef6(caseId);
+  const caseRef = useRef7(caseId);
   caseRef.current = caseId;
-  const [batchIds, setBatchIds] = useState7([]), [zipMode, setZipMode] = useState7("partial"), [batchResult, setBatchResult] = useState7(null);
-  const [copyCount, setCopyCount] = useState7(1), [copyTitle, setCopyTitle] = useState7(""), [copyResponse, setCopyResponse] = useState7(null);
-  const [comparisonPage, setComparisonPage] = useState7(null);
-  const zipRequest = useRef6(null);
-  const replacementInput = useRef6(null);
-  const [agentRequest, setAgentRequest] = useState7("");
-  const [intentDismissed, setIntentDismissed] = useState7(false);
-  const [intentPending, setIntentPending] = useState7(null);
-  const [draftModel, setDraftModel] = useState7("");
-  const [generatedDraft, setGeneratedDraft] = useState7(null);
-  const draftScope = useRef6(0);
-  const [documents, setDocuments] = useState7([]), [selected, setSelected] = useState7(""), [current, setCurrent] = useState7(null);
+  const [batchIds, setBatchIds] = useState9([]), [zipMode, setZipMode] = useState9("partial"), [batchResult, setBatchResult] = useState9(null);
+  const [copyCount, setCopyCount] = useState9(1), [copyTitle, setCopyTitle] = useState9(""), [copyResponse, setCopyResponse] = useState9(null);
+  const [comparisonPage, setComparisonPage] = useState9(null);
+  const zipRequest = useRef7(null);
+  const replacementInput = useRef7(null);
+  const [agentRequest, setAgentRequest] = useState9("");
+  const [intentDismissed, setIntentDismissed] = useState9(false);
+  const [intentPending, setIntentPending] = useState9(null);
+  const [draftModel, setDraftModel] = useState9("");
+  const [generatedDraft, setGeneratedDraft] = useState9(null);
+  const draftScope = useRef7(0);
+  const [documents, setDocuments] = useState9([]), [selected, setSelected] = useState9(""), [current, setCurrent] = useState9(null);
   React5.useLayoutEffect(() => {
     draftScope.current++;
     setGeneratedDraft(null);
     setAgentRequest("");
   }, [caseId, current?.id]);
-  const [native, setNative] = useState7([]), [proposals, setProposals] = useState7([]), [history, setHistory] = useState7([]);
-  const [triageMarks, setTriageMarks] = useState7(/* @__PURE__ */ new Map());
-  const [error, setError] = useState7(""), [notice, setNotice] = useState7(""), [busy, setBusy] = useState7(false), [dirty, setDirty] = useState7(false), [mode, setMode] = useState7("editing"), [externalRevision, setExternalRevision] = useState7(null);
-  const mount = useRef6(), toolbar = useRef6(), fileInput = useRef6(), editor = useRef6(), documentRef = useRef6(), dirtyRef = useRef6(false), changeSequence = useRef6(0), alive = useRef6(true), operation = useRef6(false), savePromise = useRef6(), cursor = useRef6("0"), openSequence = useRef6(0);
-  const [staged, setStaged] = useState7([]), [templates, setTemplates] = useState7([]), [office, setOffice] = useState7(null);
-  const stageInput = useRef6();
-  const [ocrEngines, setOcrEngines] = useState7(null), [ocrJobs, setOcrJobs] = useState7([]), [ocrPaths, setOcrPaths] = useState7([]), [ocrMode, setOcrMode] = useState7("pipeline");
-  const [doclingReport, setDoclingReport] = useState7(null);
-  const ocrInput = useRef6(), doclingInput = useRef6(), runningOcr = useRef6(/* @__PURE__ */ new Set());
-  const [renditions, setRenditions] = useState7([]), [pdfArchive, setPdfArchive] = useState7({ pdfa: false, tagged: false });
-  const [ann, setAnn] = useState7({ page: 1, pageUrl: "", pageSource: null, items: [], structural: [], region: null, drawing: null, box: null, boxPt: null });
-  const [copyForm, setCopyForm] = useState7({ sourceId: "", count: 1, name: "" }), [copyResult, setCopyResult] = useState7(null);
-  const [trans, setTrans] = useState7({ target: "", jurisdiction: "", segments: "", draft: null, warnings: [], notice: "" });
-  const [deliveryForm, setDeliveryForm] = useState7({ kind: "stakeholder-summary", audience: "", channel: "email", text: "" }), [deliveries, setDeliveries] = useState7([]), [reconcileResult, setReconcileResult] = useState7(null);
-  const [plain, setPlain] = useState7({ audience: "", explanation: "", result: null });
-  const [compliance, setCompliance] = useState7({ method: "hiring-review", steps: {}, unverified_jurisdictions: "", manifest: null });
-  const [contextForm, setContextForm] = useState7({ contextId: "" }), [contexts, setContexts] = useState7([]);
-  const [previewForm, setPreviewForm] = useState7({ model: "" }), [preview, setPreview] = useState7({});
-  const [sourceForm, setSourceForm] = useState7({ id: "", quote: "" }), [sourceResult, setSourceResult] = useState7(null), [sourceVerification, setSourceVerification] = useState7(null);
-  const [downloadAs, setDownloadAs] = useState7("");
-  const [serviceProposals, setServiceProposals] = useState7([]), [htmlPreview, setHtmlPreview] = useState7(null);
-  const [structuralItems, setStructuralItems] = useState7([]);
-  const [compare, setCompare] = useState7({ running: false, otherName: "", documentTitle: "", baseRevision: null, currentRevision: null, preview: null, notice: "", limitation: "" });
-  const compareInput = useRef6(), compareWorker = useRef6(null);
-  const [tracked, setTracked] = useState7([]), [trackedScope, setTrackedScope] = useState7("");
-  const [bulk, setBulk] = useState7({ grain: "literal", literal: "", author: "", checked: {} });
-  const [bulkProgress, setBulkProgress] = useState7(null), [authorFilter, setAuthorFilter] = useState7("");
-  const reviewIntentTarget = useRef6(null);
-  const [intentBookmarks, setIntentBookmarks] = useState7([]);
-  const [reviewInput, setReviewInput] = useState7({ find: "", context: "", suggestion: "", replace: "", precheck: null, review: null });
-  const [contractReviewStale, setContractReviewStale] = useState7(null);
-  const [showPlaybooks, setShowPlaybooks] = useState7(false);
-  const [showProofread, setShowProofread] = useState7(false);
-  const [showQualityReview, setShowQualityReview] = useState7(false);
-  const [showAdversarial, setShowAdversarial] = useState7(false);
-  const [showPptxMethod, setShowPptxMethod] = useState7(false);
-  const [frozenSelection, setFrozenSelection] = useState7(null);
-  const [stanceByDoc, setStanceByDoc] = useState7({});
-  const [deliverySet, setDeliverySet] = useState7(null);
-  const [reduxTable, setReduxTable] = useState7(null);
-  const [memoView, setMemoView] = useState7(null);
-  const [verifyReport, setVerifyReport] = useState7(null);
-  const [insightState, setInsightState] = useState7(null);
-  const bulkRunning = useRef6(false);
-  const [batch, setBatch] = useState7({ phase: "idle", templateId: "", encoding: "utf-8", read: null, mapping: {}, preview: null, batchId: null, batchStatus: "", rows: [], notice: "" });
-  const batchInput = useRef6();
-  const [refFormat, setRefFormat] = useState7({ scope: "all", name: "", result: null });
-  const refFormatInput = useRef6();
-  const [exchanges, setExchanges] = useState7({ prepared: null, inspection: null, receipt: null, items: [] });
-  const [exchangeForm, setExchangeForm] = useState7({ requestId: "", party: "", baseRevision: "" });
-  const exchangeInput = useRef6();
-  const [historyQuery, setHistoryQuery] = useState7({ text: "", result: null, source: null });
-  const [markupItems, setMarkupItems] = useState7([]), [markupDecide, setMarkupDecide] = useState7({});
-  const [registry, setRegistry] = useState7({ form: { target: "", before: "", after: "", reason: "" }, status: null });
-  const [extSessions, setExtSessions] = useState7([]);
-  const idleSave = useRef6(null);
-  const [editorFailure, setEditorFailure] = useState7(null);
-  const salvagedBytes = useRef6(null), salvageTimer = useRef6(null);
-  const [selectionTool, setSelectionTool] = useState7({ tool: "rewrite", busy: false, cancelled: false, error: "", snapshot: null, result: null, conflict: null });
-  const [selectionLive, setSelectionLive] = useState7(null);
-  const [snap, setSnap] = useState7(null);
-  const [crForm, setCrForm] = useState7({ reviewer: "", scope: "", category: "\u5B9E\u8D28", note: "" }), [crPending, setCrPending] = useState7([]);
-  const [negForm, setNegForm] = useState7({ dealId: "", contractId: "", clauseKey: "", status: "proposed", actor: "", source: "lawyer", basis: "" });
-  const [negRows, setNegRows] = useState7([]), [negContracts, setNegContracts] = useState7([]), [negCandidate, setNegCandidate] = useState7(null);
-  const [redlineEdits, setRedlineEdits] = useState7({});
-  const [redlineFeedback, setRedlineFeedback] = useState7({});
-  const [cardNote, setCardNote] = useState7({});
-  const [clauseSaved, setClauseSaved] = useState7(null);
-  const [ladderBusy, setLadderBusy] = useState7(false);
+  const [native, setNative] = useState9([]), [proposals, setProposals] = useState9([]), [history, setHistory] = useState9([]);
+  const [triageMarks, setTriageMarks] = useState9(/* @__PURE__ */ new Map());
+  const [error, setError] = useState9(""), [notice, setNotice] = useState9(""), [busy, setBusy] = useState9(false), [dirty, setDirty] = useState9(false), [mode, setMode] = useState9("editing"), [externalRevision, setExternalRevision] = useState9(null);
+  const mount = useRef7(), toolbar = useRef7(), fileInput = useRef7(), editor = useRef7(), documentRef = useRef7(), dirtyRef = useRef7(false), changeSequence = useRef7(0), alive = useRef7(true), operation = useRef7(false), savePromise = useRef7(), cursor = useRef7("0"), openSequence = useRef7(0);
+  const [staged, setStaged] = useState9([]), [templates, setTemplates] = useState9([]), [office, setOffice] = useState9(null);
+  const stageInput = useRef7();
+  const [ocrEngines, setOcrEngines] = useState9(null), [ocrJobs, setOcrJobs] = useState9([]), [ocrPaths, setOcrPaths] = useState9([]), [ocrMode, setOcrMode] = useState9("pipeline");
+  const [doclingReport, setDoclingReport] = useState9(null);
+  const ocrInput = useRef7(), doclingInput = useRef7(), runningOcr = useRef7(/* @__PURE__ */ new Set());
+  const [renditions, setRenditions] = useState9([]), [pdfArchive, setPdfArchive] = useState9({ pdfa: false, tagged: false });
+  const [ann, setAnn] = useState9({ page: 1, pageUrl: "", pageSource: null, items: [], structural: [], region: null, drawing: null, box: null, boxPt: null });
+  const [copyForm, setCopyForm] = useState9({ sourceId: "", count: 1, name: "" }), [copyResult, setCopyResult] = useState9(null);
+  const [trans, setTrans] = useState9({ target: "", jurisdiction: "", segments: "", draft: null, warnings: [], notice: "" });
+  const [deliveryForm, setDeliveryForm] = useState9({ kind: "stakeholder-summary", audience: "", channel: "email", text: "" }), [deliveries, setDeliveries] = useState9([]), [reconcileResult, setReconcileResult] = useState9(null);
+  const [plain, setPlain] = useState9({ audience: "", explanation: "", result: null });
+  const [compliance, setCompliance] = useState9({ method: "hiring-review", steps: {}, unverified_jurisdictions: "", manifest: null });
+  const [contextForm, setContextForm] = useState9({ contextId: "" }), [contexts, setContexts] = useState9([]);
+  const [previewForm, setPreviewForm] = useState9({ model: "" }), [preview, setPreview] = useState9({});
+  const [sourceForm, setSourceForm] = useState9({ id: "", quote: "" }), [sourceResult, setSourceResult] = useState9(null), [sourceVerification, setSourceVerification] = useState9(null);
+  const [downloadAs, setDownloadAs] = useState9("");
+  const [serviceProposals, setServiceProposals] = useState9([]), [htmlPreview, setHtmlPreview] = useState9(null);
+  const [structuralItems, setStructuralItems] = useState9([]);
+  const [compare, setCompare] = useState9({ running: false, otherName: "", documentTitle: "", baseRevision: null, currentRevision: null, preview: null, notice: "", limitation: "" });
+  const compareInput = useRef7(), compareWorker = useRef7(null);
+  const [tracked, setTracked] = useState9([]), [trackedScope, setTrackedScope] = useState9("");
+  const [bulk, setBulk] = useState9({ grain: "literal", literal: "", author: "", checked: {} });
+  const [bulkProgress, setBulkProgress] = useState9(null), [authorFilter, setAuthorFilter] = useState9("");
+  const reviewIntentTarget = useRef7(null);
+  const [intentBookmarks, setIntentBookmarks] = useState9([]);
+  const [reviewInput, setReviewInput] = useState9({ find: "", context: "", suggestion: "", replace: "", precheck: null, review: null });
+  const [contractReviewStale, setContractReviewStale] = useState9(null);
+  const [showPlaybooks, setShowPlaybooks] = useState9(false);
+  const [showProofread, setShowProofread] = useState9(false);
+  const [showQualityReview, setShowQualityReview] = useState9(false);
+  const [showAdversarial, setShowAdversarial] = useState9(false);
+  const [showPptxMethod, setShowPptxMethod] = useState9(false);
+  const [frozenSelection, setFrozenSelection] = useState9(null);
+  const [stanceByDoc, setStanceByDoc] = useState9({});
+  const [deliverySet, setDeliverySet] = useState9(null);
+  const [reduxTable, setReduxTable] = useState9(null);
+  const [memoView, setMemoView] = useState9(null);
+  const [verifyReport, setVerifyReport] = useState9(null);
+  const [insightState, setInsightState] = useState9(null);
+  const bulkRunning = useRef7(false);
+  const [batch, setBatch] = useState9({ phase: "idle", templateId: "", encoding: "utf-8", read: null, mapping: {}, preview: null, batchId: null, batchStatus: "", rows: [], notice: "" });
+  const batchInput = useRef7();
+  const [refFormat, setRefFormat] = useState9({ scope: "all", name: "", result: null });
+  const refFormatInput = useRef7();
+  const [exchanges, setExchanges] = useState9({ prepared: null, inspection: null, receipt: null, items: [] });
+  const [exchangeForm, setExchangeForm] = useState9({ requestId: "", party: "", baseRevision: "" });
+  const exchangeInput = useRef7();
+  const [historyQuery, setHistoryQuery] = useState9({ text: "", result: null, source: null });
+  const [markupItems, setMarkupItems] = useState9([]), [markupDecide, setMarkupDecide] = useState9({});
+  const [registry, setRegistry] = useState9({ form: { target: "", before: "", after: "", reason: "" }, status: null });
+  const [extSessions, setExtSessions] = useState9([]);
+  const idleSave = useRef7(null);
+  const [editorFailure, setEditorFailure] = useState9(null);
+  const salvagedBytes = useRef7(null), salvageTimer = useRef7(null);
+  const [selectionTool, setSelectionTool] = useState9({ tool: "rewrite", busy: false, cancelled: false, error: "", snapshot: null, result: null, conflict: null });
+  const [selectionLive, setSelectionLive] = useState9(null);
+  const [snap, setSnap] = useState9(null);
+  const [crForm, setCrForm] = useState9({ reviewer: "", scope: "", category: "\u5B9E\u8D28", note: "" }), [crPending, setCrPending] = useState9([]);
+  const [negForm, setNegForm] = useState9({ dealId: "", contractId: "", clauseKey: "", status: "proposed", actor: "", source: "lawyer", basis: "" });
+  const [negRows, setNegRows] = useState9([]), [negContracts, setNegContracts] = useState9([]), [negCandidate, setNegCandidate] = useState9(null);
+  const [redlineEdits, setRedlineEdits] = useState9({});
+  const [redlineFeedback, setRedlineFeedback] = useState9({});
+  const [cardNote, setCardNote] = useState9({});
+  const [clauseSaved, setClauseSaved] = useState9(null);
+  const [ladderBusy, setLadderBusy] = useState9(false);
   const salvageSnapshot = async () => {
     salvageTimer.current = null;
     if (!editor.current || !dirtyRef.current || !documentRef.current) return;
@@ -8566,7 +24489,7 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
     const result = await api("documents" + (requestedCase ? "?caseId=" + encodeURIComponent(requestedCase) : ""));
     if (alive.current && caseRef.current === requestedCase) setDocuments(result.documents || result.items || []);
   };
-  useEffect6(() => {
+  useEffect8(() => {
     setSelected("");
     setDocuments([]);
     setBatchIds([]);
@@ -8670,7 +24593,7 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
     if (alive.current) setNotice("\u5DF2\u4E0B\u8F7D\u7248\u672C r" + row.revision + " \u7684\u771F\u5B9E\u6D3E\u751F PDF\uFF08" + row.kind + "\uFF09");
   });
   const act = async (work) => {
-    const previous = operation.current;
+    const previous3 = operation.current;
     operation.current = true;
     setBusy(true);
     setError("");
@@ -8679,7 +24602,7 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
     } catch (failure) {
       if (alive.current) setError(failure.message);
     } finally {
-      operation.current = previous;
+      operation.current = previous3;
       if (alive.current) setBusy(false);
     }
   };
@@ -9006,20 +24929,20 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
     })) return setError("\u5408\u540C\u5BA1\u67E5\u9879\u76EE\u5165\u53E3\u4E0D\u53EF\u7528");
     if (alive.current) setNotice("\u5DF2\u8F6C\u5230\u5408\u540C\u5BA1\u67E5\u9879\u76EE\uFF0C\u6B63\u5728\u5B9A\u4F4D " + reviewId);
   };
-  const onStanceChange = (documentId, patch) => setStanceByDoc((state2) => ({ ...state2, [documentId]: { ...state2[documentId] ?? {}, ...patch, locked: false } }));
+  const onStanceChange = (documentId, patch2) => setStanceByDoc((state2) => ({ ...state2, [documentId]: { ...state2[documentId] ?? {}, ...patch2, locked: false } }));
   const onStanceConfirm = (documentId) => {
-    const document2 = documentRef.current;
-    if (!document2 || document2.id !== documentId) return setError("\u8BF7\u5148\u6253\u5F00\u8981\u786E\u8BA4\u7ACB\u573A\u7684\u6587\u4E66");
+    const document4 = documentRef.current;
+    if (!document4 || document4.id !== documentId) return setError("\u8BF7\u5148\u6253\u5F00\u8981\u786E\u8BA4\u7ACB\u573A\u7684\u6587\u4E66");
     const draft = stanceByDoc[documentId] ?? {};
-    const empty = ["partyId", "role"].filter((key) => !(draft[key] ?? "").trim());
-    if (empty.length) return setError("\u7ACB\u573A\u5F53\u4E8B\u4EBA\u4E0E\u89D2\u8272\u672A\u786E\u8BA4\uFF08\u89D2\u8272\u4E0E\u5B9E\u9645\u5F53\u4E8B\u4EBA\u5206\u5F00\uFF1B\u7A7A/\u591A\u5019\u9009\u4FDD\u6301\u5F85\u786E\u8BA4\uFF0C\u4E0D\u4EE3\u9009\uFF09");
-    const locked = { ...draft, documentId, revision: document2.revision, locked: true, confirmedAt: (/* @__PURE__ */ new Date()).toISOString() };
+    const empty3 = ["partyId", "role"].filter((key) => !(draft[key] ?? "").trim());
+    if (empty3.length) return setError("\u7ACB\u573A\u5F53\u4E8B\u4EBA\u4E0E\u89D2\u8272\u672A\u786E\u8BA4\uFF08\u89D2\u8272\u4E0E\u5B9E\u9645\u5F53\u4E8B\u4EBA\u5206\u5F00\uFF1B\u7A7A/\u591A\u5019\u9009\u4FDD\u6301\u5F85\u786E\u8BA4\uFF0C\u4E0D\u4EE3\u9009\uFF09");
+    const locked = { ...draft, documentId, revision: document4.revision, locked: true, confirmedAt: (/* @__PURE__ */ new Date()).toISOString() };
     setStanceByDoc((state2) => ({ ...state2, [documentId]: locked }));
     try {
       sessionStorage.setItem("jc.contractStance", JSON.stringify(locked));
     } catch {
     }
-    if (alive.current) setNotice("\u7ACB\u573A\u5DF2\u786E\u8BA4\uFF08\u9501 r" + document2.revision + "\uFF09\uFF1A" + [["partyId", "\u5F53\u4E8B\u4EBA"], ["role", "\u89D2\u8272"], ["purpose", "\u76EE\u7684"], ["type", "\u7C7B\u578B"], ["riskScale", "\u5C3A\u5EA6"]].map(([key, label]) => label + "=" + (locked[key] || "\u5F85\u786E\u8BA4")).join(" \xB7 "));
+    if (alive.current) setNotice("\u7ACB\u573A\u5DF2\u786E\u8BA4\uFF08\u9501 r" + document4.revision + "\uFF09\uFF1A" + [["partyId", "\u5F53\u4E8B\u4EBA"], ["role", "\u89D2\u8272"], ["purpose", "\u76EE\u7684"], ["type", "\u7C7B\u578B"], ["riskScale", "\u5C3A\u5EA6"]].map(([key, label]) => label + "=" + (locked[key] || "\u5F85\u786E\u8BA4")).join(" \xB7 "));
   };
   const exportDeliverySet = () => act(async () => {
     if (!documentRef.current) throw new Error("\u5148\u6253\u5F00\u6587\u4E66");
@@ -9063,12 +24986,12 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
       documentId: documentRef.current.id,
       revision: documentRef.current.revision,
       title: "\u5BA1\u67E5\u610F\u89C1\u4E66 \xB7 " + (documentRef.current.title || ""),
-      findings: issues.map((row, index) => ({
+      findings: issues.map((row, index3) => ({
         clauseName: row.clause ?? row.quote?.slice(0, 24) ?? "\u6761\u6B3E",
         severity: row.severity,
         reason: row.reason,
         quote: row.quote,
-        anchor: row.clauseKey ? bookmarkNameFor(row.clauseKey, index) : void 0,
+        anchor: row.clauseKey ? bookmarkNameFor(row.clauseKey, index3) : void 0,
         decision: row.decision === "accepted" ? "accepted" : row.decision === "rejected" ? "rejected" : "open"
       })),
       flags: flags.map((row) => ({ clauseName: row.clause ?? row.quote?.slice(0, 24) ?? "\u6CE8\u610F\u9879", takeaway: row.reason, severity: row.severity })),
@@ -9079,12 +25002,12 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
   });
   const runVerifyGates = () => act(async () => {
     if (!documentRef.current) throw new Error("\u5148\u6253\u5F00\u6587\u4E66");
-    const document2 = documentRef.current;
-    const citations = reviewRows.filter((row) => String(row.text ?? "").trim() !== "").slice(0, 50).map((row) => ({ documentId: document2.id, revision: document2.revision, quote: String(row.text).slice(0, 400) }));
-    const redlines = tracked.slice(0, 100).map((row) => ({ changeId: row.id, revision: document2.revision }));
+    const document4 = documentRef.current;
+    const citations = reviewRows.filter((row) => String(row.text ?? "").trim() !== "").slice(0, 50).map((row) => ({ documentId: document4.id, revision: document4.revision, quote: String(row.text).slice(0, 400) }));
+    const redlines = tracked.slice(0, 100).map((row) => ({ changeId: row.id, revision: document4.revision }));
     const report = await api("verify/run", {
-      deliverable: { documentId: document2.id, revision: document2.revision, title: document2.title ?? "", kind: "docx" },
-      sourceDocument: { documentId: document2.id, revision: document2.revision },
+      deliverable: { documentId: document4.id, revision: document4.revision, title: document4.title ?? "", kind: "docx" },
+      sourceDocument: { documentId: document4.id, revision: document4.revision },
       citations,
       values: [],
       redlines
@@ -9094,10 +25017,10 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
   });
   const generateInsights = () => act(async () => {
     if (!documentRef.current) throw new Error("\u5148\u6253\u5F00\u6587\u4E66");
-    const document2 = documentRef.current;
-    const result = await api("insights/generate", { documentId: document2.id, revision: document2.revision, contextIds: [] });
-    const list = await api("insights?documentId=" + encodeURIComponent(document2.id));
-    setInsightState({ ...result, items: (list.items ?? []).filter((row) => row.roundId === result.roundId) });
+    const document4 = documentRef.current;
+    const result = await api("insights/generate", { documentId: document4.id, revision: document4.revision, contextIds: [] });
+    const list4 = await api("insights?documentId=" + encodeURIComponent(document4.id));
+    setInsightState({ ...result, items: (list4.items ?? []).filter((row) => row.roundId === result.roundId) });
     if (alive.current) setNotice("\u5FEB\u89C8\uFF1A" + (result.note || result.parseNote || (result.risks?.length ?? 0) + " \u6761\u6CE8\u610F\u9879"));
   });
   const confirmInsightTask = (row) => act(async () => {
@@ -9105,14 +25028,14 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
     const derived = await apiButler("tasks/derive", { origin: { kind: "doc-insight", id: row.id, action: "confirm" }, confirmCreateTask: true });
     const taskId = derived.task?.id ?? derived.id ?? "";
     await api("insights/confirm", { id: row.id, linkedTaskId: taskId });
-    const list = await api("insights?documentId=" + encodeURIComponent(documentRef.current.id));
-    setInsightState((state2) => ({ ...state2 ?? {}, items: list.items ?? [] }));
+    const list4 = await api("insights?documentId=" + encodeURIComponent(documentRef.current.id));
+    setInsightState((state2) => ({ ...state2 ?? {}, items: list4.items ?? [] }));
     if (alive.current) setNotice("\u6CE8\u610F\u9879\u5DF2\u786E\u8BA4\u4E3A\u5F85\u529E" + (taskId ? "\uFF08task " + taskId + "\uFF09" : ""));
   });
-  const jumpToMemoAnchor = (anchor, text2) => {
-    const document2 = documentRef.current;
-    if (!document2) return setError("\u8BF7\u5148\u9009\u62E9\u6587\u4E66");
-    navigateDocumentIntent("focusClause", { clauseId: anchor, bookmark: anchor, fallbackText: text2 });
+  const jumpToMemoAnchor = (anchor, text8) => {
+    const document4 = documentRef.current;
+    if (!document4) return setError("\u8BF7\u5148\u9009\u62E9\u6587\u4E66");
+    navigateDocumentIntent("focusClause", { clauseId: anchor, bookmark: anchor, fallbackText: text8 });
   };
   const bulkDecide = (action) => act(async () => {
     if (!documentRef.current) throw new Error("\u5148\u6253\u5F00\u6587\u4E66");
@@ -9223,14 +25146,14 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
     if (!hit || hit.revision === void 0 || hit.revision === null || Number(hit.revision) === Number(currentRevision)) return null;
     return "\u8BE5\u5BA1\u67E5\u57FA\u4E8E\u65E7\u7248\u672C revision " + hit.revision + "\uFF08\u5F53\u524D r" + currentRevision + "\uFF09\uFF0C\u610F\u89C1\u53EF\u80FD\u4E0D\u518D\u5BF9\u5E94\u73B0\u6587\u3002";
   };
-  useEffect6(() => {
+  useEffect8(() => {
     let cancelled = false;
     if (!current) {
       setContractReviewStale(null);
       return;
     }
-    readContractReviewStale(current.id).then((text2) => {
-      if (!cancelled) setContractReviewStale(text2);
+    readContractReviewStale(current.id).then((text8) => {
+      if (!cancelled) setContractReviewStale(text8);
     }).catch(() => {
       if (!cancelled) setContractReviewStale(null);
     });
@@ -9405,15 +25328,15 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
     await refreshRegistry();
     if (alive.current) setNotice("\u63D0\u6848\u5DF2\u6210\u5957\u5E94\u7528 \xB7 r" + result.revision + "\uFF08applied_native_pending\uFF09");
   });
-  const selectionRunner = useRef6(null);
+  const selectionRunner = useRef7(null);
   if (!selectionRunner.current) selectionRunner.current = createSelectionToolRunner({
     askAgent: onAskAgent,
     readSnapshot: () => {
       const native2 = editor.current?.nativeApi;
       return native2 ? useSelectionSafe(native2, documentRef.current) : null;
     },
-    notify: (patch) => {
-      if (alive.current) setSelectionTool((state2) => ({ ...state2, ...patch }));
+    notify: (patch2) => {
+      if (alive.current) setSelectionTool((state2) => ({ ...state2, ...patch2 }));
     }
   });
   const runSelectionTool = (tool) => act(() => selectionRunner.current.run(tool));
@@ -9423,8 +25346,8 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
       const native2 = editor.current?.nativeApi;
       return native2 ? useSelectionSafe(native2, documentRef.current) : null;
     },
-    notify: (patch) => {
-      if (alive.current) setSelectionTool((state2) => ({ ...state2, ...patch }));
+    notify: (patch2) => {
+      if (alive.current) setSelectionTool((state2) => ({ ...state2, ...patch2 }));
     },
     entry: documentRef.current
   }).then((applied) => {
@@ -9432,15 +25355,15 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
   }));
   const applySelectionComment = (result) => act(async () => {
     if (!documentRef.current) throw new Error("\u5148\u6253\u5F00\u6587\u4E66");
-    const list = await api("markup-list?documentId=" + encodeURIComponent(documentRef.current.id));
+    const list4 = await api("markup-list?documentId=" + encodeURIComponent(documentRef.current.id));
     const outcome = await replySelectionComment({
-      comments: list.comments || [],
+      comments: list4.comments || [],
       result: result ?? selectionTool.result,
-      reply: async ({ thread, text: text2 }) => {
+      reply: async ({ thread, text: text8 }) => {
         const written = await api("markup-replies", {
           documentId: documentRef.current.id,
           baseRevision: documentRef.current.revision,
-          replies: [{ thread, text: text2 }]
+          replies: [{ thread, text: text8 }]
         });
         return { id: written.replies?.[0]?.id ?? thread, status: "inserted", reason: "", revision: written.revision };
       }
@@ -9592,11 +25515,11 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
       if (alive.current) setLadderBusy(false);
     }
   });
-  useEffect6(() => {
+  useEffect8(() => {
     if (!selectionResult) return;
     setSelectionTool((state2) => ({ ...state2, busy: false, result: selectionResult }));
   }, [selectionResult]);
-  useEffect6(() => {
+  useEffect8(() => {
     const poll = setInterval(() => {
       const native2 = editor.current?.nativeApi;
       if (!native2) {
@@ -9604,7 +25527,7 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
         return;
       }
       const next = useSelectionSafe(native2, documentRef.current);
-      setSelectionLive((previous) => previous && next && previous.documentId === next.documentId && previous.revision === next.revision && previous.text === next.text && previous.anchor === next.anchor ? previous : next);
+      setSelectionLive((previous3) => previous3 && next && previous3.documentId === next.documentId && previous3.revision === next.revision && previous3.text === next.text && previous3.anchor === next.anchor ? previous3 : next);
     }, 500);
     if (poll && poll.unref) poll.unref();
     return () => clearInterval(poll);
@@ -9778,7 +25701,7 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
       savePromise.current = void 0;
     }
   }
-  useEffect6(() => {
+  useEffect8(() => {
     if (!pendingIntent) return;
     runApplicationIntent?.(pendingIntent, () => {
       const { id, kind, payload } = pendingIntent;
@@ -9803,10 +25726,10 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
             throw new Error("\u65E0\u6CD5\u6253\u5F00\u6240\u9009\u6587\u4E66\u7248\u672C\u3002\u53EF\u5728\u5F53\u524D\u6587\u4E66\u9875\u65B0\u5EFA\u8349\u7A3F\u3002");
           }
           if (kind === "draft" && payload.quote) {
-            const text2 = payload.quote;
-            if (typeof text2 !== "string" || !payload.revision || !text2.trim()) throw new Error("\u5F15\u7528\u7248\u672C\u65E0\u6548");
-            const located = findRanges(editor.current.nativeApi, text2);
-            if (located.status !== "found" || typeof located.range?.Select !== "function" || safeRangeText(located.range) !== text2) throw new Error("\u539F\u6587\u7F3A\u5931\u3001\u5339\u914D\u4E0D\u552F\u4E00\u6216\u5185\u5BB9\u5DF2\u6539\u53D8");
+            const text8 = payload.quote;
+            if (typeof text8 !== "string" || !payload.revision || !text8.trim()) throw new Error("\u5F15\u7528\u7248\u672C\u65E0\u6548");
+            const located = findRanges(editor.current.nativeApi, text8);
+            if (located.status !== "found" || typeof located.range?.Select !== "function" || safeRangeText(located.range) !== text8) throw new Error("\u539F\u6587\u7F3A\u5931\u3001\u5339\u914D\u4E0D\u552F\u4E00\u6216\u5185\u5BB9\u5DF2\u6539\u53D8");
             located.range.Select();
             setNotice("\u5DF2\u5B9A\u4F4D\u672C\u7248\u6587\u4E66\u9009\u533A");
           }
@@ -10011,7 +25934,7 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
       operation.current = false;
     }
   }
-  useEffect6(() => {
+  useEffect8(() => {
     alive.current = true;
     refreshStaged().catch((failure) => {
       if (alive.current) setError(failure.message);
@@ -10099,8 +26022,8 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
       changed();
       await save();
       const sourceIds = [row.id, row.sourceIds?.wordIdInsert, row.sourceIds?.wordIdDelete, ...row.sourceIds?.wordIdOther || []];
-      const candidates = proposals.filter((item) => item.id === row.proposalId || (item.changeIds || item.change_ids || []).some((id) => sourceIds.includes(String(id))));
-      const proposal = candidates.length === 1 ? candidates[0] : void 0;
+      const candidates2 = proposals.filter((item) => item.id === row.proposalId || (item.changeIds || item.change_ids || []).some((id) => sourceIds.includes(String(id))));
+      const proposal = candidates2.length === 1 ? candidates2[0] : void 0;
       if (proposal) {
         await api("docx/changes/ack", { documentId: documentRef.current.id, id: proposal.id, status: decision === "accept" ? "accepted" : "rejected", revision: documentRef.current.revision, changeIds: proposal.changeIds || proposal.change_ids });
         setProposals((rows) => rows.map((item) => item.id === proposal.id ? { ...item, status: decision === "accept" ? "accepted" : "rejected" } : item));
@@ -10134,14 +26057,14 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
     else window.open(url, "_blank", "noopener");
   };
   const localPathOf = (file) => {
-    const path = window.dsGui && typeof window.dsGui.getLocalFilePath === "function" ? window.dsGui.getLocalFilePath(file) : null;
-    if (!path) throw new Error("\u65E0\u6CD5\u53D6\u5F97\u672C\u673A\u6587\u4EF6\u8DEF\u5F84\uFF0C\u8BF7\u4ECE\u684C\u9762\u6587\u4EF6\u9009\u62E9\u5668\u9009\u62E9");
-    return path;
+    const path2 = window.dsGui && typeof window.dsGui.getLocalFilePath === "function" ? window.dsGui.getLocalFilePath(file) : null;
+    if (!path2) throw new Error("\u65E0\u6CD5\u53D6\u5F97\u672C\u673A\u6587\u4EF6\u8DEF\u5F84\uFF0C\u8BF7\u4ECE\u684C\u9762\u6587\u4EF6\u9009\u62E9\u5668\u9009\u62E9");
+    return path2;
   };
   const refreshEngines = () => api("ocr/engines").then((value) => {
     if (alive.current) setOcrEngines(value);
   });
-  const patchJob = (id, patch) => setOcrJobs((rows) => rows.map((row) => row.id === id ? { ...row, ...patch } : row));
+  const patchJob = (id, patch2) => setOcrJobs((rows) => rows.map((row) => row.id === id ? { ...row, ...patch2 } : row));
   const startOcr = () => act(async () => {
     if (!ocrPaths.length) throw new Error("\u5148\u9009\u62E9\u8981\u89E3\u6790\u7684\u6587\u4EF6");
     const result = await api("ocr/start", { paths: ocrPaths, mode: ocrMode });
@@ -10161,11 +26084,11 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
     const result = await api("ocr/artifacts?id=" + encodeURIComponent(job.id));
     patchJob(job.id, { artifacts: result.files });
   });
-  const downloadArtifact = (job, name) => act(async () => {
-    const result = await api("ocr/artifacts?id=" + encodeURIComponent(job.id) + "&name=" + encodeURIComponent(name));
-    const blob = new Blob([result.content], { type: /\.md$/i.test(name) ? "text/markdown" : "application/json" }), url = URL.createObjectURL(blob), anchor = document.createElement("a");
+  const downloadArtifact = (job, name2) => act(async () => {
+    const result = await api("ocr/artifacts?id=" + encodeURIComponent(job.id) + "&name=" + encodeURIComponent(name2));
+    const blob = new Blob([result.content], { type: /\.md$/i.test(name2) ? "text/markdown" : "application/json" }), url = URL.createObjectURL(blob), anchor = document.createElement("a");
     anchor.href = url;
-    anchor.download = name.split("/").pop();
+    anchor.download = name2.split("/").pop();
     anchor.click();
     setTimeout(() => URL.revokeObjectURL(url), 1e3);
   });
@@ -10230,20 +26153,20 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
   };
   const annotationMove = (event) => {
     if (!ann.drawing) return;
-    const point = annotationPoint(event.currentTarget, event);
+    const point4 = annotationPoint(event.currentTarget, event);
     const drawing = ann.drawing;
-    setAnn((state2) => ({ ...state2, box: { left: Math.min(drawing.x, point.x), top: Math.min(drawing.y, point.y), width: Math.abs(point.x - drawing.x), height: Math.abs(point.y - drawing.y) } }));
+    setAnn((state2) => ({ ...state2, box: { left: Math.min(drawing.x, point4.x), top: Math.min(drawing.y, point4.y), width: Math.abs(point4.x - drawing.x), height: Math.abs(point4.y - drawing.y) } }));
   };
   const annotationStart = (event) => {
-    const point = annotationPoint(event.currentTarget, event);
-    setAnn((state2) => ({ ...state2, drawing: point, box: null, boxPt: null }));
+    const point4 = annotationPoint(event.currentTarget, event);
+    setAnn((state2) => ({ ...state2, drawing: point4, box: null, boxPt: null }));
   };
   const annotationEnd = (event) => {
     if (!ann.drawing) return;
-    const point = annotationPoint(event.currentTarget, event);
+    const point4 = annotationPoint(event.currentTarget, event);
     const drawing = ann.drawing;
     const source = ann.pageSource;
-    const box = { left: Math.min(drawing.x, point.x), top: Math.min(drawing.y, point.y), width: Math.abs(point.x - drawing.x), height: Math.abs(point.y - drawing.y) };
+    const box = { left: Math.min(drawing.x, point4.x), top: Math.min(drawing.y, point4.y), width: Math.abs(point4.x - drawing.x), height: Math.abs(point4.y - drawing.y) };
     const boxPt = source ? [round2(box.left * source.page_width), round2(box.top * source.page_height), round2((box.left + box.width) * source.page_width), round2((box.top + box.height) * source.page_height)] : null;
     setAnn((state2) => ({ ...state2, drawing: null, box, boxPt }));
   };
@@ -10260,7 +26183,7 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
     if (alive.current) setAnn((state2) => ({ ...state2, region: result.images ? { empty: true, row } : { url: "data:image/png;base64," + result.image_base64, source: result.source } }));
   });
   const regionLocator = (source) => source ? "\u6765\u6E90 r" + source.revision + " \xB7 \u7B2C " + source.page + " \u9875 \xB7 \u9009\u533A [" + (source.bbox || []).join(", ") + "]" + (source.parser_version ? " \xB7 \u89E3\u6790 " + source.parser_version : " \xB7 \u7528\u6237\u6CE8") : "";
-  const button5 = (text2, callback, props = {}) => h7("button", { type: "button", disabled: busy, onClick: callback, ...props }, text2);
+  const button5 = (text8, callback, props = {}) => h7("button", { type: "button", disabled: busy, onClick: callback, ...props }, text8);
   const before = (row) => row.deletedText ?? row.replacement?.deleted?.excerpt ?? "";
   const after = (row) => row.insertedText ?? row.replacement?.inserted?.excerpt ?? "";
   const reviewRows = groupAgentChanges(native, proposals);
@@ -10270,18 +26193,18 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
   const triageBadgeFor = (row) => {
     const proposal = proposals.find((item) => item.id === row.proposalId);
     const ids = (proposal && (proposal.changeIds || proposal.change_ids) || []).map(String);
-    const mark = ids.map((id) => triageMarks.get(id)).find(Boolean);
-    if (!mark) return null;
+    const mark2 = ids.map((id) => triageMarks.get(id)).find(Boolean);
+    if (!mark2) return null;
     return h7(
       "button",
       {
         type: "button",
-        "data-triage-verdict": mark.verdict,
-        title: mark.reason || "cases \u5206\u8BCA\u7ED3\u8BBA",
+        "data-triage-verdict": mark2.verdict,
+        title: mark2.reason || "cases \u5206\u8BCA\u7ED3\u8BBA",
         onClick: openTriageReview,
-        style: { border: "1px solid " + (verdictStyles[mark.verdict] || "var(--ds-border)"), color: verdictStyles[mark.verdict] || "inherit", borderRadius: 4, padding: "0 6px", fontSize: 12, marginLeft: 8, cursor: "pointer" }
+        style: { border: "1px solid " + (verdictStyles[mark2.verdict] || "var(--ds-border)"), color: verdictStyles[mark2.verdict] || "inherit", borderRadius: 4, padding: "0 6px", fontSize: 12, marginLeft: 8, cursor: "pointer" }
       },
-      "AI:" + (verdictLabels[mark.verdict] || mark.verdict)
+      "AI:" + (verdictLabels[mark2.verdict] || mark2.verdict)
     );
   };
   const cardLocation = (row) => {
@@ -10442,16 +26365,16 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
           const bytes = await editor.current.save();
           const stem = (current.title || "\u6587\u4E66").replace(/\.(docx|doc|pdf|xlsx)$/i, "");
           const explicit = downloadAs.trim();
-          let name;
-          if (explicit !== "") name = explicit.toLowerCase().endsWith(".docx") ? explicit : explicit + ".docx";
-          else if (dirtyRef.current) name = stem + "\uFF08\u672A\u4FDD\u5B58\uFF09.docx";
+          let name2;
+          if (explicit !== "") name2 = explicit.toLowerCase().endsWith(".docx") ? explicit : explicit + ".docx";
+          else if (dirtyRef.current) name2 = stem + "\uFF08\u672A\u4FDD\u5B58\uFF09.docx";
           else {
             const opened = await fetchDocxOpen(current.id, current.revision).catch(() => null);
-            name = opened && opened.filename || stem + " [Edited V" + current.revision + "].docx";
+            name2 = opened && opened.filename || stem + " [Edited V" + current.revision + "].docx";
           }
           const url = URL.createObjectURL(new Blob([bytes], { type: MIME })), anchor = document.createElement("a");
           anchor.href = url;
-          anchor.download = name;
+          anchor.download = name2;
           anchor.click();
           setTimeout(() => URL.revokeObjectURL(url), 1e3);
         }), { disabled: busy || !current }),
@@ -10697,7 +26620,7 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
         button5("\u9009\u62E9\u6587\u4EF6", () => ocrInput.current.click()),
         button5("\u542F\u52A8\u4F5C\u4E1A", startOcr, { disabled: busy || !ocrPaths.length })
       ),
-      ocrPaths.length > 0 && h7("p", { className: "jd-muted" }, "\u5DF2\u9009 " + ocrPaths.length + " \u9879\uFF1A" + ocrPaths.map((path) => path.split(/[\\/]/).pop()).join("\u3001") + " ", button5("\u6E05\u7A7A", () => setOcrPaths([]))),
+      ocrPaths.length > 0 && h7("p", { className: "jd-muted" }, "\u5DF2\u9009 " + ocrPaths.length + " \u9879\uFF1A" + ocrPaths.map((path2) => path2.split(/[\\/]/).pop()).join("\u3001") + " ", button5("\u6E05\u7A7A", () => setOcrPaths([]))),
       ocrJobs.map((job) => h7(
         "article",
         { className: "jd-change", key: job.id },
@@ -10724,7 +26647,7 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
         event.target.value = "";
         if (files.length) act(async () => {
           const paths = files.map(localPathOf);
-          if (alive.current) setOcrPaths((previous) => [...previous, ...paths]);
+          if (alive.current) setOcrPaths((previous3) => [...previous3, ...paths]);
         });
       } }),
       h7("h2", null, "\u5BFC\u5165 Docling JSON"),
@@ -10734,9 +26657,9 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
         "div",
         null,
         h7("p", { className: "jd-muted" }, "\u6BB5\u843D " + doclingReport.paragraph_count + " \xB7 \u56FE " + doclingReport.image_count + " \xB7 \u7F3A\u56FE\u6309\u539F\u56E0\uFF1A" + JSON.stringify(doclingReport.unattached && doclingReport.unattached.missing_by_reason || {}) + "\u3000" + (doclingReport.unattached && doclingReport.unattached.note || "")),
-        doclingReport.paragraphs.slice(0, 50).map((row, index) => h7(
+        doclingReport.paragraphs.slice(0, 50).map((row, index3) => h7(
           "p",
-          { className: "jd-muted", key: index },
+          { className: "jd-muted", key: index3 },
           "[p" + (row.page_numbers || []).join(",") + "] " + (row.additional_context ? row.additional_context + " \xB7 " : "") + row.raw_text.slice(0, 120) + "\u3000self_ref=" + (row.custom_data && row.custom_data.docling && row.custom_data.docling.self_ref || "-")
         ))
       ),
@@ -10939,10 +26862,10 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
           agentRequest.trim() && !intentDismissed && h7(
             "div",
             { "data-intent-chips": true, className: "jd-actions", "aria-label": "\u610F\u56FE\u5EFA\u8BAE" },
-            intentChips(agentRequest).map((chip, index) => h7(
+            intentChips(agentRequest).map((chip, index3) => h7(
               "button",
               {
-                key: index,
+                key: index3,
                 type: "button",
                 "data-intent-action": chip.action,
                 "data-intent-tool": chip.tool,
@@ -11135,7 +27058,7 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
             "select",
             { value: authorFilter, disabled: busy, "aria-label": "\u6309\u4F5C\u8005\u7B5B\u9009\u4FEE\u8BA2", onChange: (event) => setAuthorFilter(event.target.value) },
             h7("option", { value: "", key: "" }, "\u5168\u90E8\u4F5C\u8005\uFF08" + reviewRows.length + "\uFF09"),
-            [...new Set(reviewRows.map((row) => row.author || "\u672A\u8BB0\u4F5C\u8005"))].map((name) => h7("option", { value: name, key: name }, name + "\uFF08" + reviewRows.filter((row) => (row.author || "\u672A\u8BB0\u4F5C\u8005") === name).length + "\uFF09"))
+            [...new Set(reviewRows.map((row) => row.author || "\u672A\u8BB0\u4F5C\u8005"))].map((name2) => h7("option", { value: name2, key: name2 }, name2 + "\uFF08" + reviewRows.filter((row) => (row.author || "\u672A\u8BB0\u4F5C\u8005") === name2).length + "\uFF09"))
           ),
           h7("span", { className: "jd-muted", "data-review-count": visibleReviewRows.length + "/" + reviewRows.length }, "\u663E\u793A " + visibleReviewRows.length + "/" + reviewRows.length + " \u9879")
         ),
@@ -11157,8 +27080,8 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
     )
   );
 }
-async function importHtmlToSession({ html: html2, documentId, revision } = {}) {
-  const cleaned = sanitizeImportedHtml2(String(html2 ?? ""));
+async function importHtmlToSession({ html: html6, documentId, revision } = {}) {
+  const cleaned = sanitizeImportedHtml2(String(html6 ?? ""));
   if (cleaned.trim() === "") throw new Error("\u51C0\u5316\u540E\u6CA1\u6709\u53EF\u5BFC\u5165\u5185\u5BB9\uFF08\u6D3B\u52A8\u5185\u5BB9\u4E0E\u975E\u767D\u540D\u5355\u5C5E\u6027\u5DF2\u5265\u9664\uFF09");
   const localData = (cleaned.match(/data-import-origin="local-data"/g) || []).length;
   const remoteHttps = (cleaned.match(/data-import-origin="remote-https"/g) || []).length;
@@ -11250,9 +27173,9 @@ function renderPatchPreview({ preview, busy, onDecide } = {}) {
       h7("p", { className: "jd-muted" }, "\u6587\u4E66 " + (preview.documentId ?? preview.docId ?? "\u672A\u8BB0\u5F55") + " \xB7 \u57FA\u7EBF\u7248\u672C " + (preview.baseRevision ?? preview.base_revision ?? "\u672A\u8BB0\u5F55") + " \xB7 " + items.length + " \u6761\u4FEE\u6539")
     ),
     h7("p", { className: "jd-muted", "data-patch-notice": "1" }, "\u672C\u6B21\u51B3\u5B9A\uFF1A\u6279\u51C6\u540E\u6309\u73B0\u6709 docx_edit \u5199\u5165\u539F\u751F\u4FEE\u8BA2\uFF1B\u5386\u53F2\u6388\u6743\u4E0D\u8DF3\u8FC7\u672C\u9884\u89C8\u3002"),
-    items.map((row, index) => h7(
+    items.map((row, index3) => h7(
       "article",
-      { className: "jd-change", key: index, "data-patch-item": String(row.index ?? index) },
+      { className: "jd-change", key: index3, "data-patch-item": String(row.index ?? index3) },
       h7(
         "div",
         { className: "jd-change-meta" },
@@ -11348,9 +27271,9 @@ function renderComparePanel({ busy, hasCurrent, compare, onCompare, onSaveResult
       "div",
       null,
       h7("p", { className: "jd-muted" }, "\u9884\u89C8\u4FEE\u8BA2 " + compare.preview.revisions.length + " \u6761\uFF08\u4E0E\u5BFC\u51FA/\u53E6\u5B58\u4E3A\u540C\u4E00\u5B57\u8282\uFF09"),
-      compare.preview.revisions.slice(0, 50).map((row, index) => h7(
+      compare.preview.revisions.slice(0, 50).map((row, index3) => h7(
         "p",
-        { className: "jd-muted", key: index },
+        { className: "jd-muted", key: index3 },
         (row.author ? row.author + " \xB7 " : "") + (row.type || row.revisionType || "revision") + "\uFF1A" + String(row.text || "").slice(0, 120)
       )),
       h7(
@@ -11487,9 +27410,9 @@ function renderClauseHistoryPanel({ busy, hasCurrent, query, onQuery, onSearch, 
         { className: "jd-change", key: round.version.id, "data-history-round": round.version.id },
         h7("div", { className: "jd-change-meta" }, h7("strong", null, "r" + round.version.number + (round.version.linkedReturn ? "\uFF08\u56DE\u7A3F\u5206\u652F\uFF09" : "")), h7("span", null, round.status + (round.evidence ? " \xB7 " + round.evidence : ""))),
         round.reason && h7("p", { className: "jd-muted" }, round.reason),
-        round.status === "verified" && (round.reasons || []).map((reason, index) => h7(
+        round.status === "verified" && (round.reasons || []).map((reason, index3) => h7(
           "p",
-          { className: "jd-muted", key: index },
+          { className: "jd-muted", key: index3 },
           (reason.kind === "comment" ? "\u6279\u6CE8" : reason.kind === "decision" ? "\u51B3\u5B9A" : "\u8BB0\u5F55") + "\uFF1A" + (reason.text || "\uFF08\u65E0\u6587\u5B57\u8BB0\u5F55\uFF09") + " \xB7 \u4F5C\u8005 " + (reason.author || "\u672A\u8BB0\u5F55") + " \xB7 \u65E5\u671F " + (reason.date || "\u672A\u8BB0\u5F55") + " \xB7 \u6E90 " + (reason.source?.versionId || "\u672A\u8BB0\u5F55") + (reason.source?.id ? " \xB7 ID " + reason.source.id : "")
         )),
         round.status === "verified" && !(round.reasons || []).length && h7("p", { className: "jd-muted" }, "\u672A\u8BB0\u5F55\uFF08\u672C\u7248\u6CA1\u6709\u5BF9\u5E94\u6279\u6CE8/\u51B3\u5B9A\uFF0C\u4E0D\u7F16\u9020\u52A8\u673A\uFF09"),
@@ -11585,7 +27508,7 @@ function renderRegistryPanel({ busy, hasCurrent, registry, onForm, onRefresh, on
 }
 function renderProposalsPanel({ proposals, nativeRows, onAccept, onReject, busy } = {}) {
   const pending = (proposals || []).filter((row) => row.status === "pending" || row.status === "recheck");
-  const actionButton = (text2, onClick, props = {}) => h7("button", { type: "button", disabled: !!busy, onClick, ...props }, text2);
+  const actionButton = (text8, onClick, props = {}) => h7("button", { type: "button", disabled: !!busy, onClick, ...props }, text8);
   return h7(
     "div",
     { className: "jd-proposals", "aria-label": "\u53D8\u66F4\u63D0\u6848" },
@@ -11686,7 +27609,7 @@ function renderTemplateBatchArea({ busy, batch, templates, onTemplate, onEncodin
   );
 }
 function renderFieldsPanel({ busy, fields, fieldTypes, onCreate, onUpdate, onRemove, defaultValueDraft, onDefaultValueDraft } = {}) {
-  const list = fields || [];
+  const list4 = fields || [];
   const types = fieldTypes || [];
   return h7(
     "section",
@@ -11694,7 +27617,7 @@ function renderFieldsPanel({ busy, fields, fieldTypes, onCreate, onUpdate, onRem
     h7(
       "div",
       { className: "jd-stage-head" },
-      h7("h2", null, "\u6A21\u677F\u5B57\u6BB5 ", h7("span", null, list.length + " \u4E2A\u5B57\u6BB5 \xB7 " + types.length + " \u79CD\u7C7B\u578B")),
+      h7("h2", null, "\u6A21\u677F\u5B57\u6BB5 ", h7("span", null, list4.length + " \u4E2A\u5B57\u6BB5 \xB7 " + types.length + " \u79CD\u7C7B\u578B")),
       h7("p", { className: "jd-muted" }, "\u5B57\u6BB5\u7C7B\u578B / \u987A\u5E8F / \u5FC5\u586B / \u5171\u4EAB\u9ED8\u8BA4\u503C\u3002machineName \u662F\u6620\u5C04\u7A33\u5B9A\u952E\u4E0D\u53EF\u6539\uFF1B\u5C55\u793A\u540D\u53EF\u6539\uFF0C\u6539\u540E\u6620\u5C04\u4E0D\u53D8\u3002")
     ),
     h7(
@@ -11702,8 +27625,8 @@ function renderFieldsPanel({ busy, fields, fieldTypes, onCreate, onUpdate, onRem
       { className: "jd-actions" },
       h7("button", { type: "button", disabled: busy, onClick: () => onCreate?.() }, "\u65B0\u5EFA\u5B57\u6BB5")
     ),
-    !list.length && h7("p", { className: "jd-muted" }, "\u8BE5\u5185\u5BB9\u7C7B\u578B\u8FD8\u6CA1\u6709\u7ED1\u5B9A\u5B57\u6BB5\u3002"),
-    list.map((field3) => h7(
+    !list4.length && h7("p", { className: "jd-muted" }, "\u8BE5\u5185\u5BB9\u7C7B\u578B\u8FD8\u6CA1\u6709\u7ED1\u5B9A\u5B57\u6BB5\u3002"),
+    list4.map((field3) => h7(
       "article",
       { className: "jd-change", key: field3.id, "data-ct-field-id": field3.id },
       h7(
@@ -11867,7 +27790,7 @@ function renderTrackedPanel({ busy, items, scope, bulk, onBulk, onDecide }) {
         "select",
         { value: bulk.author, disabled: busy, "aria-label": "\u6309\u4F5C\u8005\u7B5B\u9009", onChange: (event) => onBulk({ ...bulk, author: event.target.value, checked: {} }) },
         h7("option", { value: "", key: "" }, "\u9009\u62E9\u4F5C\u8005\uFF08\u7A7A=\u4E0D\u9009\uFF09"),
-        authors.map((name) => h7("option", { value: name, key: name }, name))
+        authors.map((name2) => h7("option", { value: name2, key: name2 }, name2))
       ),
       workset.length > 0 && h7("label", null, h7("input", { type: "checkbox", checked: allChecked, disabled: busy, "aria-label": "\u5168\u9009\u5DE5\u4F5C\u96C6", onChange: (event) => onBulk({ ...bulk, checked: Object.fromEntries(workset.map((row) => [row.id, event.target.checked])) }) }), "\u5168\u9009\u5DE5\u4F5C\u96C6"),
       h7("button", { type: "button", disabled: busy || !someChecked, onClick: () => onDecide("accept") }, "\u63A5\u53D7\u6240\u9009"),
@@ -11906,7 +27829,7 @@ function renderTurnGroups({ busy, proposals, onDownload }) {
   )));
 }
 function renderBlocksPanel({ busy, blocks, importResult, renderError, onInsert, onRender, onImportFile, onImportStart, importInput, importMapping, onImportMapping } = {}) {
-  const list = blocks || [];
+  const list4 = blocks || [];
   const kindLabel = { content: "\u6B63\u6587\u7247\u6BB5", dataset: "\u6570\u636E\u96C6\u56FE\u8868" };
   return h7(
     "section",
@@ -11914,7 +27837,7 @@ function renderBlocksPanel({ busy, blocks, importResult, renderError, onInsert, 
     h7(
       "div",
       { className: "jd-stage-head" },
-      h7("h2", null, "\u5757\u5E93 ", h7("span", null, list.length + " \u4E2A\u5757")),
+      h7("h2", null, "\u5757\u5E93 ", h7("span", null, list4.length + " \u4E2A\u5757")),
       h7("p", { className: "jd-muted" }, "\u6B63\u6587\u7247\u6BB5\u4E0E\u6570\u636E\u96C6\u56FE\u8868\u5206\u7C7B\u578B\u5C55\u793A\uFF1B\u63D2\u5165\u751F\u6210\u72EC\u7ACB\u526F\u672C\u4E0D\u6539\u5757\u5E93\uFF1BCSV \u6279\u91CF\u5BFC\u5165\u6309\u884C\u56DE\u6267\u3002")
     ),
     h7(
@@ -11938,7 +27861,7 @@ function renderBlocksPanel({ busy, blocks, importResult, renderError, onInsert, 
       { className: row.ok ? "jd-muted" : "jd-error", key: row.row, "data-import-row": row.row },
       "\u7B2C " + row.row + " \u884C\uFF1A" + (row.ok ? "\u6210\u529F\uFF08" + row.title + "\uFF09" : row.error || "\u5931\u8D25")
     )),
-    list.map((block2) => h7(
+    list4.map((block2) => h7(
       "article",
       { className: "jd-change", key: block2.id, "data-block-id": block2.id, "data-block-kind": block2.kind },
       h7("div", { className: "jd-change-meta" }, h7("strong", null, block2.title), h7("span", null, (kindLabel[block2.kind] || block2.kind) + " \xB7 v" + block2.version)),
@@ -12021,10 +27944,10 @@ function gatherExtraScopes(doc) {
     const texts = [];
     try {
       const count = container.GetElementsCount();
-      for (let index = 0; index < count; index++) {
-        const element = container.GetElement(index);
-        const text2 = element && typeof element.GetText === "function" ? element.GetText() : "";
-        if (text2 && text2.trim()) texts.push(text2.trim());
+      for (let index3 = 0; index3 < count; index3++) {
+        const element3 = container.GetElement(index3);
+        const text8 = element3 && typeof element3.GetText === "function" ? element3.GetText() : "";
+        if (text8 && text8.trim()) texts.push(text8.trim());
       }
     } catch {
       texts.length = 0;
@@ -12032,19 +27955,19 @@ function gatherExtraScopes(doc) {
     if (texts.length > 0) scopes.push({ scope, texts, ranges: null });
   };
   for (const section of sections) {
-    let header = null, footer = null;
+    let header = null, footer2 = null;
     try {
       header = section.GetHeader("default", false);
     } catch {
       header = null;
     }
     try {
-      footer = section.GetFooter("default", false);
+      footer2 = section.GetFooter("default", false);
     } catch {
-      footer = null;
+      footer2 = null;
     }
     if (header) scanElements(header, "\u9875\u7709");
-    if (footer) scanElements(footer, "\u9875\u811A");
+    if (footer2) scanElements(footer2, "\u9875\u811A");
   }
   for (const [method, scope] of [["GetFootnotesFirstParagraphs", "\u811A\u6CE8"], ["GetEndNotesFirstParagraphs", "\u5C3E\u6CE8"]]) {
     try {
@@ -12055,7 +27978,7 @@ function gatherExtraScopes(doc) {
         } catch {
           return "";
         }
-      }).filter((text2) => text2 && text2.trim());
+      }).filter((text8) => text8 && text8.trim());
       if (texts.length > 0) scopes.push({ scope, texts, ranges });
     } catch {
     }
@@ -12088,7 +28011,7 @@ function searchExtraScope(doc, scopeKey, variants) {
       }
     } else {
       for (const variant of variants) {
-        const texts = extra.texts.filter((text2) => collapseSpace(text2).includes(collapseSpace(variant.needle)));
+        const texts = extra.texts.filter((text8) => collapseSpace(text8).includes(collapseSpace(variant.needle)));
         if (texts.length > 0) return { status: texts.length > 1 ? "ambiguous" : "found", needle: variant.needle, scope: extra.scope, texts };
       }
     }
@@ -12134,7 +28057,7 @@ function findRanges(native, query, options = {}) {
     { needle: normalizeFull(needle), matchCase: false, verify: collapseSpace },
     { needle: collapseSpace(needle), matchCase: false, verify: collapseSpace }
   ].filter((variant) => variant.needle && variant.needle.trim());
-  const candidateOf = (hit, index, scopeLabel) => ({ index, scope: scopeLabel, ...hit.range !== void 0 ? { range: hit.range, text: safeRangeText(hit.range) } : { text: hit.text, range: null } });
+  const candidateOf = (hit, index3, scopeLabel) => ({ index: index3, scope: scopeLabel, ...hit.range !== void 0 ? { range: hit.range, text: safeRangeText(hit.range) } : { text: hit.text, range: null } });
   for (const attempt of attempts) {
     const needle = searchWindow(attempt);
     const variants = variantsFor(needle);
@@ -12142,7 +28065,7 @@ function findRanges(native, query, options = {}) {
       const result = searchExtraScope(doc, scope, variants);
       if (result.status !== "not_found") {
         log.push({ attempt, scope, hits: result.status === "found" ? 1 : result.hits.length ?? result.texts?.length ?? 1 });
-        return result.status === "found" ? { status: "found", needle: result.needle, scope: result.scope, ...result.hits ? { range: result.hits[0] } : { text: result.texts[0], range: null }, attempts: log } : { status: "ambiguous", needle: result.needle, candidates: (result.hits || result.texts.map((text2) => ({ text: text2 }))).map((hit, index) => candidateOf(hit, index, result.scope)), attempts: log };
+        return result.status === "found" ? { status: "found", needle: result.needle, scope: result.scope, ...result.hits ? { range: result.hits[0] } : { text: result.texts[0], range: null }, attempts: log } : { status: "ambiguous", needle: result.needle, candidates: (result.hits || result.texts.map((text8) => ({ text: text8 }))).map((hit, index3) => candidateOf(hit, index3, result.scope)), attempts: log };
       }
       log.push({ attempt, scope, hits: 0 });
       continue;
@@ -12154,10 +28077,10 @@ function findRanges(native, query, options = {}) {
       for (const key of Object.keys(EXTRA_SCOPE_KEYS)) {
         const extraResult = searchExtraScope(doc, key, variants);
         if (extraResult.status === "found") collected.push(extraResult.hits ? { range: extraResult.hits[0], scope: extraResult.scope } : { text: extraResult.texts[0], scope: extraResult.scope });
-        else if (extraResult.status === "ambiguous") collected.push(...(extraResult.hits || extraResult.texts.map((text2) => ({ text: text2 }))).map((hit) => ({ ...hit, scope: extraResult.scope })));
+        else if (extraResult.status === "ambiguous") collected.push(...(extraResult.hits || extraResult.texts.map((text8) => ({ text: text8 }))).map((hit) => ({ ...hit, scope: extraResult.scope })));
       }
       if (collected.length === 1) return { status: "found", needle: variants[0].needle, ...collected[0].range !== void 0 ? { range: collected[0].range } : { text: collected[0].text, range: null }, scope: collected[0].scope, attempts: log };
-      if (collected.length > 1) return { status: "ambiguous", needle: variants[0].needle, candidates: collected.map((hit, index) => candidateOf(hit, index, hit.scope)), attempts: log };
+      if (collected.length > 1) return { status: "ambiguous", needle: variants[0].needle, candidates: collected.map((hit, index3) => candidateOf(hit, index3, hit.scope)), attempts: log };
       log.push({ attempt, scope, hits: 0 });
       continue;
     }
@@ -12168,7 +28091,7 @@ function findRanges(native, query, options = {}) {
     }
     if (bodyResult.status === "ambiguous") {
       log.push({ attempt, variant: "body", hits: bodyResult.hits.length });
-      return { status: "ambiguous", needle: bodyResult.needle, candidates: bodyResult.hits.map((range, index) => candidateOf({ range }, index, "body")), attempts: log };
+      return { status: "ambiguous", needle: bodyResult.needle, candidates: bodyResult.hits.map((range, index3) => candidateOf({ range }, index3, "body")), attempts: log };
     }
     for (const key of Object.keys(EXTRA_SCOPE_KEYS)) {
       const extraResult = searchExtraScope(doc, key, variants);
@@ -12178,7 +28101,7 @@ function findRanges(native, query, options = {}) {
       }
       if (extraResult.status === "ambiguous") {
         log.push({ attempt, variant: key, hits: (extraResult.hits || extraResult.texts).length });
-        return { status: "ambiguous", needle: extraResult.needle, candidates: (extraResult.hits || extraResult.texts.map((text2) => ({ text: text2 }))).map((hit, index) => candidateOf(hit, index, extraResult.scope)), attempts: log };
+        return { status: "ambiguous", needle: extraResult.needle, candidates: (extraResult.hits || extraResult.texts.map((text8) => ({ text: text8 }))).map((hit, index3) => candidateOf(hit, index3, extraResult.scope)), attempts: log };
       }
     }
     log.push({ attempt, variant: "none", hits: 0 });
@@ -12203,10 +28126,10 @@ async function bookmarkClauses(native, items) {
   if (protection) throw officeError(protection.kind, protection.reason);
   const created = [], failed = [];
   for (const item of Array.isArray(items) ? items : []) {
-    const name = typeof item.name === "string" && item.name.trim() ? item.name.trim() : bookmarkNameFor(item.id);
+    const name2 = typeof item.name === "string" && item.name.trim() ? item.name.trim() : bookmarkNameFor(item.id);
     const query = String(item.query ?? item.text ?? "").trim();
     if (!query) {
-      failed.push({ id: item.id, name, reason: "\u6761\u6B3E\u67E5\u8BE2\u4E3A\u7A7A" });
+      failed.push({ id: item.id, name: name2, reason: "\u6761\u6B3E\u67E5\u8BE2\u4E3A\u7A7A" });
       continue;
     }
     try {
@@ -12219,23 +28142,23 @@ async function bookmarkClauses(native, items) {
         }
       }
       if (located.status !== "found") {
-        failed.push({ id: item.id, name, reason: located.status === "ambiguous" ? "\u76EE\u6807\u6587\u672C\u51FA\u73B0 " + located.candidates.length + " \u5904\uFF0C\u672A\u552F\u4E00\u5B9A\u4F4D\uFF08\u4E0D\u9009\u9996\u9879\uFF09" : "\u76EE\u6807\u6587\u672C\u672A\u627E\u5230" });
+        failed.push({ id: item.id, name: name2, reason: located.status === "ambiguous" ? "\u76EE\u6807\u6587\u672C\u51FA\u73B0 " + located.candidates.length + " \u5904\uFF0C\u672A\u552F\u4E00\u5B9A\u4F4D\uFF08\u4E0D\u9009\u9996\u9879\uFF09" : "\u76EE\u6807\u6587\u672C\u672A\u627E\u5230" });
         continue;
       }
       const range = located.range;
       if (!range || typeof range.AddBookmark !== "function") {
-        failed.push({ id: item.id, name, reason: "\u7F16\u8F91\u5668\u672A\u63D0\u4F9B ApiRange.AddBookmark \u9762" });
+        failed.push({ id: item.id, name: name2, reason: "\u7F16\u8F91\u5668\u672A\u63D0\u4F9B ApiRange.AddBookmark \u9762" });
         continue;
       }
-      range.AddBookmark(name);
-      created.push({ id: item.id, name, query, scope: located.scope, documentId: item.documentId ?? null, revision: item.revision ?? null });
+      range.AddBookmark(name2);
+      created.push({ id: item.id, name: name2, query, scope: located.scope, documentId: item.documentId ?? null, revision: item.revision ?? null });
     } catch (failure) {
-      failed.push({ id: item.id, name, reason: String(failure && failure.message || failure || "\u4E66\u7B7E\u521B\u5EFA\u5931\u8D25") });
+      failed.push({ id: item.id, name: name2, reason: String(failure && failure.message || failure || "\u4E66\u7B7E\u521B\u5EFA\u5931\u8D25") });
     }
   }
   return { created, failed };
 }
-function goToBookmark(native, name) {
+function goToBookmark(native, name2) {
   const api2 = typeof native === "function" ? native() : native;
   if (!api2 || typeof api2.GetDocument !== "function") throw officeError("unsupported", "\u7F16\u8F91\u5668\u672A\u5C31\u7EEA");
   const doc = api2.GetDocument();
@@ -12245,20 +28168,20 @@ function goToBookmark(native, name) {
   } catch {
     names = [];
   }
-  if (!names.includes(name)) return { status: "gone", name };
+  if (!names.includes(name2)) return { status: "gone", name: name2 };
   let range = null;
   try {
-    range = doc.GetBookmarkRange(name);
+    range = doc.GetBookmarkRange(name2);
   } catch {
     range = null;
   }
-  if (!range) return { status: "gone", name };
+  if (!range) return { status: "gone", name: name2 };
   try {
     range.Select();
   } catch (failure) {
     throw officeUnknownError("\u4E66\u7B7E\u8DF3\u8F6C", failure);
   }
-  return { status: "jumped", name, text: safeRangeText(range) };
+  return { status: "jumped", name: name2, text: safeRangeText(range) };
 }
 function watchDocumentChanges(native, { onParagraph, onComment, onSelection } = {}, options = {}) {
   const api2 = typeof native === "function" ? native() : native;
@@ -12299,12 +28222,12 @@ function watchDocumentChanges(native, { onParagraph, onComment, onSelection } = 
     unregisterAll();
   };
 }
-function useSelectionSafe(native, document2) {
+function useSelectionSafe(native, document4) {
   const api2 = typeof native === "function" ? native() : native;
   if (!api2 || typeof api2.asc_GetSelectedText !== "function") return null;
-  let text2 = "";
+  let text8 = "";
   try {
-    text2 = String(api2.asc_GetSelectedText() ?? "");
+    text8 = String(api2.asc_GetSelectedText() ?? "");
   } catch {
     return null;
   }
@@ -12314,7 +28237,7 @@ function useSelectionSafe(native, document2) {
   } catch {
     bounds = null;
   }
-  return { documentId: document2?.id ?? null, revision: document2?.revision ?? null, text: text2.trim(), anchor: JSON.stringify(bounds ?? null) };
+  return { documentId: document4?.id ?? null, revision: document4?.revision ?? null, text: text8.trim(), anchor: JSON.stringify(bounds ?? null) };
 }
 function selectionConflict(current, snapshot) {
   if (!snapshot) return "\u7F3A\u5C11\u5206\u6790\u65F6\u9009\u533A\u5FEB\u7167";
@@ -12418,11 +28341,11 @@ function selectionResultBody(result) {
   if (result.tool === "plain") return h7("p", null, payload.text ?? "");
   if (result.tool === "risk") return [
     h7("p", { className: "jd-muted" }, "\u98CE\u9669\u7B49\u7EA7\uFF1A" + (payload.level ?? "unknown") + "\uFF08\u5EFA\u8BAE\u975E\u6982\u7387\uFF09"),
-    (payload.findings || []).map((row, index) => h7("p", { className: "jd-muted", key: index }, "\xB7 " + (row.name || "\u98CE\u9669") + "\uFF1A" + (row.description || "") + (row.severity ? "\uFF08\u4E25\u91CD\u5EA6\u5EFA\u8BAE\uFF1A" + row.severity + "\uFF09" : "")))
+    (payload.findings || []).map((row, index3) => h7("p", { className: "jd-muted", key: index3 }, "\xB7 " + (row.name || "\u98CE\u9669") + "\uFF1A" + (row.description || "") + (row.severity ? "\uFF08\u4E25\u91CD\u5EA6\u5EFA\u8BAE\uFF1A" + row.severity + "\uFF09" : "")))
   ];
   if (result.tool === "compliance") return [
     h7("p", { className: "jd-muted" }, "\u5408\u89C4\u72B6\u6001\uFF1A" + (payload.status ?? "unknown")),
-    (payload.items || []).map((row, index) => h7("p", { className: "jd-muted", key: index }, "\xB7 " + (row.name || "\u68C0\u67E5\u9879") + "\uFF1A" + (row.status || "unknown") + (row.reference ? " \xB7 \u4F9D\u636E " + row.reference : "") + (row.finding ? " \xB7 " + row.finding : "")))
+    (payload.items || []).map((row, index3) => h7("p", { className: "jd-muted", key: index3 }, "\xB7 " + (row.name || "\u68C0\u67E5\u9879") + "\uFF1A" + (row.status || "unknown") + (row.reference ? " \xB7 \u4F9D\u636E " + row.reference : "") + (row.finding ? " \xB7 " + row.finding : "")))
   ];
   return h7("p", { className: "jd-muted" }, "\u672A\u77E5\u7ED3\u679C\u5F62\u72B6");
 }
@@ -12527,17 +28450,17 @@ function highlightIssues(native, ids, { mode = "issue", originals } = {}) {
       continue;
     }
     const level = String((item && item.level) ?? (item && item.isDealBreaker ? "deal-breaker" : "issue"));
-    const color = level === "deal-breaker" ? DEAL_BREAKER_COLOR : ISSUE_COLOR;
+    const color2 = level === "deal-breaker" ? DEAL_BREAKER_COLOR : ISSUE_COLOR;
     const original = originals instanceof Map ? originals.get(id) ?? null : originals && originals[id] != null ? originals[id] : null;
     try {
-      range.SetHighlight(color);
+      range.SetHighlight(color2);
       range.Select();
     } catch (failure) {
       skipped.push({ id, reason: "\u9AD8\u4EAE\u5199\u5165\u5931\u8D25\uFF1A" + String(failure && failure.message || failure) });
       continue;
     }
-    records.push({ id, mode, range, color, original });
-    painted.push({ id, mode, color, scope: located.scope, painted: true, original });
+    records.push({ id, mode, range, color: color2, original });
+    painted.push({ id, mode, color: color2, scope: located.scope, painted: true, original });
   }
   highlightRecords.set(api2, records);
   return { painted: painted.filter((row) => row.painted).length, items: painted, skipped };
@@ -12598,8 +28521,8 @@ function critiqueHint(item, { locate: locateNative } = {}) {
   }
   return hint;
 }
-function insertBriefAtCursor({ brief, document: document2, expected, native }) {
-  if (!document2?.id || document2.id !== expected?.id || document2.revision !== expected?.revision) {
+function insertBriefAtCursor({ brief, document: document4, expected, native }) {
+  if (!document4?.id || document4.id !== expected?.id || document4.revision !== expected?.revision) {
     throw new Error("\u6587\u4E66\u6216\u7248\u672C\u5DF2\u7ECF\u5207\u6362\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u7B80\u62A5\u533A\u57DF");
   }
   const api2 = typeof native === "function" ? native() : native;
@@ -12615,14 +28538,14 @@ function insertBriefAtCursor({ brief, document: document2, expected, native }) {
   ];
   api2.pluginMethod_PasteHtml(paragraphs.join(""));
 }
-function casebriefInsertRegion({ document: document2, onInsert }) {
-  const [sources, setSources] = useState7("");
-  const [report, setReport] = useState7(null);
-  const [error, setError] = useState7("");
-  const [busy, setBusy] = useState7(false);
-  const legal = React5.useCallback(async (path, body) => {
+function casebriefInsertRegion({ document: document4, onInsert }) {
+  const [sources, setSources] = useState9("");
+  const [report, setReport] = useState9(null);
+  const [error, setError] = useState9("");
+  const [busy, setBusy] = useState9(false);
+  const legal = React5.useCallback(async (path2, body) => {
     const response = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(
-      "/v1/dsh/plugin-api/api/juscite-legal/" + path,
+      "/v1/dsh/plugin-api/api/juscite-legal/" + path2,
       body === void 0 ? "GET" : "POST",
       body === void 0 ? void 0 : JSON.stringify(body)
     );
@@ -12630,7 +28553,7 @@ function casebriefInsertRegion({ document: document2, onInsert }) {
     if (!response.ok) throw new Error(value.message || "\u5F15\u7528\u6838\u5BF9\u672A\u5B8C\u6210");
     return value;
   }, []);
-  useEffect6(() => {
+  useEffect8(() => {
     if (report?.status !== "running") return;
     let live = true;
     const timer = setTimeout(() => {
@@ -12650,8 +28573,8 @@ function casebriefInsertRegion({ document: document2, onInsert }) {
     setError("");
     try {
       setReport(await legal("citation-audits/start", {
-        documentId: document2.id,
-        revision: document2.revision,
+        documentId: document4.id,
+        revision: document4.revision,
         mode: "citations",
         jurisdiction: "mixed",
         sourceRefs: sources.split("\n").map((ref) => ref.trim()).filter(Boolean)
@@ -12684,9 +28607,9 @@ function casebriefInsertRegion({ document: document2, onInsert }) {
       report.status !== "running" && h7("button", { type: "button", disabled: Boolean(report.docsReportId), onClick: () => {
         legal("citation-audits/export", { runId: report.id }).then((value) => setReport((current) => ({ ...current, docsReportId: value.documentId }))).catch((error2) => setError(error2.message));
       } }, report.docsReportId ? "\u5DF2\u53E6\u5B58\u6587\u4E66\u5E93 \xB7 " + report.docsReportId : "\u53E6\u5B58\u6838\u5BF9\u62A5\u544A"),
-      ...(report.objective.coverage ?? []).map((source, index) => h7(
+      ...(report.objective.coverage ?? []).map((source, index3) => h7(
         "p",
-        { key: index },
+        { key: index3 },
         source.sourceRef,
         " \xB7 ",
         source.status === "obtained" ? "\u5DF2\u53D6\u5F97" : "\u672A\u53D6\u5F97",
@@ -12716,9 +28639,9 @@ function casebriefInsertRegion({ document: document2, onInsert }) {
 function escapeHtml(s) {
   return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
-function clauseBlocks(text2) {
-  const blocks = String(text2 ?? "").split(/\n\s*\n/).map((p2) => p2.trim()).filter((p2) => p2.length > 0);
-  return blocks.length > 0 ? blocks : [String(text2 ?? "").trim()];
+function clauseBlocks(text8) {
+  const blocks = String(text8 ?? "").split(/\n\s*\n/).map((p2) => p2.trim()).filter((p2) => p2.length > 0);
+  return blocks.length > 0 ? blocks : [String(text8 ?? "").trim()];
 }
 function buildDraftHtml(draft) {
   const body = clauseBlocks(draft.body).map((p2) => `<p>${escapeHtml(p2)}</p>`).join("");
@@ -12729,10 +28652,10 @@ async function richInsert(native, block2, { anchorTable = "inner", save: saveCur
   if (!api2 || typeof api2.GetDocument !== "function") throw officeError("unsupported", "\u7F16\u8F91\u5668\u672A\u5C31\u7EEA");
   const protection = documentProtectionState(api2);
   if (protection) throw officeError(protection.kind, protection.reason);
-  const name = String(block2?.name ?? "").trim();
+  const name2 = String(block2?.name ?? "").trim();
   const bodyText = String(block2?.body ?? "").trim();
   const anchorQuery = String(block2?.anchor ?? "").trim();
-  if (!name) throw officeError("unsupported", "richInsert \u9700\u8981\u6761\u6B3E\u540D\uFF08name\uFF09");
+  if (!name2) throw officeError("unsupported", "richInsert \u9700\u8981\u6761\u6B3E\u540D\uFF08name\uFF09");
   if (!anchorQuery) throw officeError("unsupported", "richInsert \u9700\u8981\u951A\u70B9\u67E5\u8BE2\uFF08anchor\uFF09");
   const located = findRanges(api2, anchorQuery);
   if (located.status !== "found") {
@@ -12743,10 +28666,10 @@ async function richInsert(native, block2, { anchorTable = "inner", save: saveCur
   if (!anchorParagraph || typeof anchorParagraph.InsertParagraph !== "function") throw officeError("unsupported", "\u7F16\u8F91\u5668\u672A\u63D0\u4F9B ApiParagraph.InsertParagraph \u9762");
   let anchor = anchorParagraph;
   if (typeof anchor.GetParentTable === "function") {
-    let table = anchor.GetParentTable();
-    if (table) {
-      if (anchorTable === "outer") while (typeof table.GetParentTable === "function" && table.GetParentTable()) table = table.GetParentTable();
-      const after = typeof table.GetNext === "function" ? table.GetNext() : null;
+    let table2 = anchor.GetParentTable();
+    if (table2) {
+      if (anchorTable === "outer") while (typeof table2.GetParentTable === "function" && table2.GetParentTable()) table2 = table2.GetParentTable();
+      const after = typeof table2.GetNext === "function" ? table2.GetNext() : null;
       const isParagraph = after && typeof after.GetClassType === "function" && after.GetClassType() === "paragraph";
       if (!isParagraph) throw officeError("unsupported", "\u8868\u4E4B\u540E\u6CA1\u6709\u53EF\u951A\u5B9A\u7684\u6B63\u6587\u6BB5\uFF08\u4E0D\u63D2\u5165\uFF0C\u907F\u514D\u7834\u574F\u8868\u683C\u51E0\u4F55\uFF09");
       anchor = after;
@@ -12760,7 +28683,7 @@ async function richInsert(native, block2, { anchorTable = "inner", save: saveCur
   const created = await serializeTrackChanges(api2, "suggesting", async () => {
     const inserted = [];
     let cursor = anchor;
-    const lines = [name, ...blocks];
+    const lines = [name2, ...blocks];
     for (const line of lines) {
       const next = cursor.InsertParagraph(line, "after", true);
       if (!next) throw officeUnknownError("\u6761\u6B3E\u63D2\u5165", new Error("\u7F16\u8F91\u5668\u672A\u8FD4\u56DE\u65B0\u6BB5\u843D"));
@@ -12769,12 +28692,12 @@ async function richInsert(native, block2, { anchorTable = "inner", save: saveCur
     }
     if (numbering && typeof inserted[0].SetNumbering === "function") inserted[0].SetNumbering(numbering);
     if (typeof inserted[0].SetBold === "function") inserted[0].SetBold(true);
-    if (font && typeof inserted[0].SetFontFamily === "function") for (const paragraph of inserted) paragraph.SetFontFamily(font);
+    if (font && typeof inserted[0].SetFontFamily === "function") for (const paragraph3 of inserted) paragraph3.SetFontFamily(font);
     if (typeof cursor.Select === "function") cursor.Select();
     return inserted;
   });
   if (typeof saveCurrent === "function") await saveCurrent();
-  return { ok: true, inserted: created.length, numbered: Boolean(numbering), font, tracked: true, anchorScope: "body", html: buildDraftHtml({ name, body: bodyText }) };
+  return { ok: true, inserted: created.length, numbered: Boolean(numbering), font, tracked: true, anchorScope: "body", html: buildDraftHtml({ name: name2, body: bodyText }) };
 }
 function headWindow(s) {
   const t = String(s ?? "").trim();
@@ -12848,17 +28771,17 @@ function ladderCard(clause, { onInsert, busy } = {}) {
       h7("span", null, priorityBadge(clause?.priority)[0] + (clause?.clauseKey ? " \xB7 " + clause.clauseKey : ""))
     ),
     !rungs.length && h7("p", { className: "jd-muted" }, "\u8BE5\u6761\u6B3E\u8FD8\u6CA1\u6709\u8BA9\u6B65\u68AF\u7EA7\u3002"),
-    rungs.map((rung, index) => {
+    rungs.map((rung, index3) => {
       const [label, tone] = priorityBadge(rung.priority);
       const insertable = rung.priority !== "dealBreaker" && typeof onInsert === "function";
       return h7(
         "div",
-        { className: "jd-rung", key: index, "data-rung-priority": rung.priority || "fallback", "data-rung-insertable": insertable ? "1" : "0", style: { borderTop: "1px solid var(--ds-border)", paddingTop: 8, marginTop: 8 } },
+        { className: "jd-rung", key: index3, "data-rung-priority": rung.priority || "fallback", "data-rung-insertable": insertable ? "1" : "0", style: { borderTop: "1px solid var(--ds-border)", paddingTop: 8, marginTop: 8 } },
         h7(
           "div",
           { className: "jd-change-meta" },
-          h7("span", { style: { color: tone } }, "\u68AF\u7EA7 " + (index + 1) + " \xB7 " + label),
-          insertable ? h7("button", { type: "button", disabled: Boolean(busy), "data-rung-insert": String(index), onClick: () => onInsert(rung) }, "\u63D2\u5165\uFF08\u5199\u4E3A\u72EC\u7ACB\u4FEE\u8BA2\uFF09") : h7("button", { type: "button", disabled: true, title: "\u5E95\u7EBF\u53EA\u5448\u73B0\uFF0C\u4E0D\u63D0\u4F9B\u6B63\u6587\u63D2\u5165" }, "\u5E95\u7EBF\uFF08\u4E0D\u53EF\u63D2\u5165\uFF09")
+          h7("span", { style: { color: tone } }, "\u68AF\u7EA7 " + (index3 + 1) + " \xB7 " + label),
+          insertable ? h7("button", { type: "button", disabled: Boolean(busy), "data-rung-insert": String(index3), onClick: () => onInsert(rung) }, "\u63D2\u5165\uFF08\u5199\u4E3A\u72EC\u7ACB\u4FEE\u8BA2\uFF09") : h7("button", { type: "button", disabled: true, title: "\u5E95\u7EBF\u53EA\u5448\u73B0\uFF0C\u4E0D\u63D0\u4F9B\u6B63\u6587\u63D2\u5165" }, "\u5E95\u7EBF\uFF08\u4E0D\u53EF\u63D2\u5165\uFF09")
         ),
         h7("p", null, rung.text || "")
       );
@@ -12901,11 +28824,11 @@ function fillExactRanges(api2, needle) {
       } catch {
         count = 0;
       }
-      for (let index = 0; index < count; index++) {
-        const paragraph = container.GetElement(index);
-        if (!paragraph || typeof paragraph.Search !== "function") continue;
+      for (let index3 = 0; index3 < count; index3++) {
+        const paragraph3 = container.GetElement(index3);
+        if (!paragraph3 || typeof paragraph3.Search !== "function") continue;
         try {
-          hits.push(...(paragraph.Search(needle, true) || []).filter(verbatim));
+          hits.push(...(paragraph3.Search(needle, true) || []).filter(verbatim));
         } catch {
         }
       }
@@ -13021,26 +28944,26 @@ function tagControls(native, rules, { tag = JUSCITE_CONTROL_TAG } = {}) {
   const perType = {}, counters = /* @__PURE__ */ new Map(), items = [];
   let tagged = 0, skippedThirdParty = 0, already = 0;
   for (const kind of wanted) perType[kind] = 0;
-  for (let index = 0; index < controls.length; index++) {
-    const control = controls[index];
-    const text2 = typeof control.GetText === "function" ? String(control.GetText() ?? "") : "";
+  for (let index3 = 0; index3 < controls.length; index3++) {
+    const control = controls[index3];
+    const text8 = typeof control.GetText === "function" ? String(control.GetText() ?? "") : "";
     const currentTag = typeof control.GetTag === "function" ? String(control.GetTag() ?? "") : "";
     if (currentTag === tag) {
       already += 1;
-      items.push({ index, status: "already", tag });
+      items.push({ index: index3, status: "already", tag });
       continue;
     }
     if (currentTag) {
       skippedThirdParty += 1;
-      items.push({ index, status: "skipped_third_party", tag: currentTag, reason: "\u7B2C\u4E09\u65B9\u63A7\u4EF6\u4E0D\u6539" });
+      items.push({ index: index3, status: "skipped_third_party", tag: currentTag, reason: "\u7B2C\u4E09\u65B9\u63A7\u4EF6\u4E0D\u6539" });
       continue;
     }
     const match = wanted.find((kind) => {
       if ((counters.get(kind) || 0) >= MAX_PER_TYPE) return false;
-      return (CONTROL_FIELD_PATTERNS[kind] || []).some((pattern) => new RegExp(pattern.source, pattern.flags).test(text2));
+      return (CONTROL_FIELD_PATTERNS[kind] || []).some((pattern) => new RegExp(pattern.source, pattern.flags).test(text8));
     });
     if (!match) {
-      items.push({ index, status: "skipped_unmatched", reason: "\u65E0\u5339\u914D\u5B57\u6BB5\u7C7B\u578B" });
+      items.push({ index: index3, status: "skipped_unmatched", reason: "\u65E0\u5339\u914D\u5B57\u6BB5\u7C7B\u578B" });
       continue;
     }
     const alias = "juscite-" + match + "-" + ((counters.get(match) || 0) + 1);
@@ -13048,13 +28971,13 @@ function tagControls(native, rules, { tag = JUSCITE_CONTROL_TAG } = {}) {
       control.SetTag(tag);
       if (typeof control.SetAlias === "function") control.SetAlias(alias);
     } catch (failure) {
-      items.push({ index, status: "failed", reason: "SetTag \u5931\u8D25\uFF1A" + String(failure && failure.message || failure) });
+      items.push({ index: index3, status: "failed", reason: "SetTag \u5931\u8D25\uFF1A" + String(failure && failure.message || failure) });
       continue;
     }
     counters.set(match, (counters.get(match) || 0) + 1);
     perType[match] += 1;
     tagged += 1;
-    items.push({ index, status: "tagged", kind: match, tag, alias });
+    items.push({ index: index3, status: "tagged", kind: match, tag, alias });
   }
   return { tagged, skippedThirdParty, already, perType, items, tag };
 }
@@ -13095,11 +29018,11 @@ function resolveCommentThreadForSelection(comments, selectionText) {
   const normalized = collapseSpace(String(selectionText ?? ""));
   if (!normalized) return { status: "empty" };
   const roots = (Array.isArray(comments) ? comments : []).filter((row) => row && row.parent === null && !row.detached && row.resolved !== true);
-  const candidates = roots.filter((row) => {
+  const candidates2 = roots.filter((row) => {
     const quote = collapseSpace(String(row.quote ?? ""));
     return quote && (quote === normalized || quote.includes(normalized) || normalized.includes(quote));
   });
-  const threadIds = [...new Set(candidates.map((row) => String(row.id)))];
+  const threadIds = [...new Set(candidates2.map((row) => String(row.id)))];
   if (threadIds.length === 1) return { status: "found", commentId: threadIds[0] };
   if (threadIds.length === 0) return { status: "not_found" };
   return { status: "ambiguous", candidates: threadIds.length };
@@ -13119,8 +29042,8 @@ async function replySelectionComment({ comments, result, reply }) {
     return { id: String(thread.commentId), status: "failed_target", reason: String(failure && failure.message || failure || "\u56DE\u590D\u65E0\u6CD5\u5199\u5165") };
   }
 }
-async function apiCases(path, body) {
-  const response = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)("/v1/dsh/plugin-api/api/juscite-cases/" + path, body === void 0 ? "GET" : "POST", body === void 0 ? void 0 : JSON.stringify(body));
+async function apiCases(path2, body) {
+  const response = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)("/v1/dsh/plugin-api/api/juscite-cases/" + path2, body === void 0 ? "GET" : "POST", body === void 0 ? void 0 : JSON.stringify(body));
   const value = JSON.parse(response.body);
   if (!response.ok || value.ok === false) throw new Error(value.message || value.error || "\u6848\u4EF6\u57DF\u64CD\u4F5C\u672A\u5B8C\u6210");
   return value;
@@ -13284,9 +29207,9 @@ function insertCitationFootnote(native, row, action = "footnote") {
   if (!row?.verified || !row.quoteSupported) throw new Error("\u8BF7\u5148\u56DE\u8BFB\u539F\u4EF6\u9010\u5B57\u6838\u9A8C\u5F15\u6587");
   if (native.Mo !== false || documentProtectionState(native)) throw new Error("\u5F53\u524D\u6587\u4E66\u4E0D\u53EF\u5199");
   const doc = native.GetDocument(), range = doc.GetRangeBySelect();
-  const text2 = citationText(row);
+  const text8 = citationText(row);
   if (action === "comment") {
-    if (!range?.GetText()?.trim() || !range.AddComment(text2, "Juscite")) throw new Error("\u8BF7\u9009\u62E9\u8981\u6279\u6CE8\u7684\u6587\u5B57");
+    if (!range?.GetText()?.trim() || !range.AddComment(text8, "Juscite")) throw new Error("\u8BF7\u9009\u62E9\u8981\u6279\u6CE8\u7684\u6587\u5B57");
     return;
   }
   if (range) {
@@ -13294,14 +29217,14 @@ function insertCitationFootnote(native, row, action = "footnote") {
     if (doc.GetRangeBySelect()) throw new Error("\u9009\u533A\u65E0\u6CD5\u6536\u8D77\uFF0C\u672A\u63D2\u5165\u5F15\u6587");
   }
   if (action === "body") {
-    const paragraph2 = native.CreateParagraph();
-    paragraph2.AddText(text2);
-    if (doc.InsertContent([paragraph2]) === false) throw new Error("\u6B63\u6587\u63D2\u5165\u5931\u8D25");
+    const paragraph4 = native.CreateParagraph();
+    paragraph4.AddText(text8);
+    if (doc.InsertContent([paragraph4]) === false) throw new Error("\u6B63\u6587\u63D2\u5165\u5931\u8D25");
     return;
   }
   const note = doc.AddFootnote();
-  const paragraph = note?.GetElement(0);
-  if (!paragraph || paragraph.AddText(" " + text2) === false) throw new Error("\u811A\u6CE8\u6B63\u6587\u672A\u80FD\u5199\u5165\uFF0C\u8BF7\u5728\u7F16\u8F91\u5668\u6838\u5BF9\u5E76\u6309\u9700\u64A4\u9500");
+  const paragraph3 = note?.GetElement(0);
+  if (!paragraph3 || paragraph3.AddText(" " + text8) === false) throw new Error("\u811A\u6CE8\u6B63\u6587\u672A\u80FD\u5199\u5165\uFF0C\u8BF7\u5728\u7F16\u8F91\u5668\u6838\u5BF9\u5E76\u6309\u9700\u64A4\u9500");
 }
 function insertCitationTable(native, rows) {
   if (native.Mo !== false || documentProtectionState(native)) throw new Error("\u5F53\u524D\u6587\u4E66\u4E0D\u53EF\u5199");
@@ -13315,16 +29238,16 @@ function insertCitationTable(native, rows) {
     anchor = parent;
     if (depth === 31) throw new Error("\u65E0\u6CD5\u786E\u5B9A\u6700\u5916\u5C42\u8868\u683C");
   }
-  const position = anchor.GetPosInParent();
-  if (!Number.isInteger(position) || position < 0 || doc.GetElement(position)?.GetClassType() !== anchor.GetClassType()) throw new Error("\u4EC5\u652F\u6301\u6B63\u6587\u548C\u6B63\u6587\u5185\u8868\u683C");
+  const position3 = anchor.GetPosInParent();
+  if (!Number.isInteger(position3) || position3 < 0 || doc.GetElement(position3)?.GetClassType() !== anchor.GetClassType()) throw new Error("\u4EC5\u652F\u6301\u6B63\u6587\u548C\u6B63\u6587\u5185\u8868\u683C");
   const lines = ["\u5F15\u8BC1\u76EE\u5F55\uFF08\u9759\u6001\uFF0C\u6539\u9875\u540E\u8BF7\u91CD\u65B0\u6838\u5BF9\uFF09", ...[...rows].sort((a, b) => String(a.title || a.sourceID).localeCompare(String(b.title || b.sourceID), "zh-CN")).map(citationText)];
-  const paragraphs = lines.map((text2) => {
+  const paragraphs = lines.map((text8) => {
     const p2 = native.CreateParagraph();
-    p2.AddText(text2);
+    p2.AddText(text8);
     return p2;
   });
   paragraphs.forEach((p2, i) => {
-    if (doc.AddElement(position + i + 1, p2) === false) throw new Error("\u76EE\u5F55\u672A\u5B8C\u6574\u63D2\u5165\uFF0C\u8BF7\u6838\u5BF9\u5E76\u6309\u9700\u64A4\u9500");
+    if (doc.AddElement(position3 + i + 1, p2) === false) throw new Error("\u76EE\u5F55\u672A\u5B8C\u6574\u63D2\u5165\uFF0C\u8BF7\u6838\u5BF9\u5E76\u6309\u9700\u64A4\u9500");
   });
 }
 function locateCitation(editor, query) {
@@ -13358,8 +29281,8 @@ function locateCitation(editor, query) {
   });
 }
 function CitationPanel({ editor, caseId, busy, changed }) {
-  const [input, setInput] = useState7(""), [rows, setRows] = useState7([]), [notice, setNotice] = useState7("");
-  const [hits, setHits] = useState7([]), [pending, setPending] = useState7(false), [query, setQuery] = useState7("");
+  const [input, setInput] = useState9(""), [rows, setRows] = useState9([]), [notice, setNotice] = useState9("");
+  const [hits, setHits] = useState9([]), [pending, setPending] = useState9(false), [query, setQuery] = useState9("");
   const run = async (fn) => {
     setPending(true);
     setNotice("");
@@ -13379,7 +29302,7 @@ function CitationPanel({ editor, caseId, busy, changed }) {
     setRows(result.refs);
     return result.refs;
   };
-  const insert = (action, index) => run(async () => {
+  const insert = (action, index3) => run(async () => {
     const target = editor.current;
     const checked = await verify();
     if (!target || target !== editor.current) throw new Error("\u6587\u4E66\u5DF2\u66F4\u6362\uFF0C\u8BF7\u91CD\u65B0\u6838\u5BF9");
@@ -13387,7 +29310,7 @@ function CitationPanel({ editor, caseId, busy, changed }) {
     await serializeTrackChanges(target.nativeApi, null, () => {
       if (target !== editor.current) throw new Error("\u7F16\u8F91\u5668\u5DF2\u5207\u6362");
       if (action === "table") insertCitationTable(target.nativeApi(), checked);
-      else insertCitationFootnote(target.nativeApi(), checked[index], action);
+      else insertCitationFootnote(target.nativeApi(), checked[index3], action);
       changed();
       setNotice("\u5DF2\u5199\u5165\u7F16\u8F91\u5668\uFF0C\u8BF7\u6838\u5BF9\u5E76\u4FDD\u5B58 DOCX");
     });
@@ -13522,7 +29445,7 @@ function counterReplyOutgoingText(draft) {
   return String(draft.text ?? "").replace(/\r\n?/g, "\n").trim();
 }
 function renderCounterReplyCard({ draft, changeText = "", onChangeText, onDraft, onChange, onInsert, busy = false, commentId = "", onCommentIdChange, playbookText = "", onPlaybookText, documentId = "" } = {}) {
-  const text2 = counterReplyOutgoingText(draft);
+  const text8 = counterReplyOutgoingText(draft);
   return h7(
     "section",
     { className: "jd-stage", "aria-label": "\u7B54\u590D\u8349\u62DF\u5361" },
@@ -13534,7 +29457,7 @@ function renderCounterReplyCard({ draft, changeText = "", onChangeText, onDraft,
         "div",
         { className: "jd-actions" },
         h7("button", { type: "button", disabled: busy || !String(changeText).trim(), onClick: () => onDraft && onDraft({ changeText, playbookText }) }, "\u8349\u62DF margin \u56DE\u590D"),
-        h7("button", { type: "button", disabled: busy || !text2 || !String(commentId).trim() || !documentId, onClick: () => onInsert && onInsert({ documentId, commentId, text: text2 }) }, "\u63D2\u5165\u771F\u5B9E\u6279\u6CE8\u7EBF\u7A0B\uFF08\u4E0D\u6539\u6B63\u6587\uFF09")
+        h7("button", { type: "button", disabled: busy || !text8 || !String(commentId).trim() || !documentId, onClick: () => onInsert && onInsert({ documentId, commentId, text: text8 }) }, "\u63D2\u5165\u771F\u5B9E\u6279\u6CE8\u7EBF\u7A0B\uFF08\u4E0D\u6539\u6B63\u6587\uFF09")
       )
     ),
     h7("p", { className: "jd-muted" }, "\u53EA\u5199\u6279\u6CE8\u4E0D\u6539\u6B63\u6587\uFF1B\u5185\u90E8\u5E95\u7EBF\u5907\u6CE8\u4E0D\u8FDB\u5165\u5916\u53D1\u6587\u672C\uFF1B\u65E0\u5B8C\u6574\u6388\u6743\u89C4\u5219\u5FEB\u7167\u65F6\u4E0D\u58F0\u79F0 grounded\u3002"),
@@ -13559,17 +29482,17 @@ function renderCounterReplyCard({ draft, changeText = "", onChangeText, onDraft,
   );
 }
 function DraftingRunPanel({ api: api2, current } = {}) {
-  const [runs, setRuns] = useState7([]);
-  const [run, setRun] = useState7(null);
-  const [recovery, setRecovery] = useState7(null);
-  const [requestText, setRequestText] = useState7("");
-  const [caseId, setCaseId] = useState7(current && current.case_id || "");
-  const [counterChange, setCounterChange] = useState7("");
-  const [counterPlaybook, setCounterPlaybook] = useState7("");
-  const [counterCommentId, setCounterCommentId] = useState7("");
-  const [counterDraft, setCounterDraft] = useState7(null);
-  const [notice, setNotice] = useState7("");
-  const [busy, setBusy] = useState7(false);
+  const [runs, setRuns] = useState9([]);
+  const [run, setRun] = useState9(null);
+  const [recovery, setRecovery] = useState9(null);
+  const [requestText, setRequestText] = useState9("");
+  const [caseId, setCaseId] = useState9(current && current.case_id || "");
+  const [counterChange, setCounterChange] = useState9("");
+  const [counterPlaybook, setCounterPlaybook] = useState9("");
+  const [counterCommentId, setCounterCommentId] = useState9("");
+  const [counterDraft, setCounterDraft] = useState9(null);
+  const [notice, setNotice] = useState9("");
+  const [busy, setBusy] = useState9(false);
   const draftKey = "juscite:counter-draft:" + (current && current.id || "none");
   const refreshStatus = async (id) => {
     if (!id) return null;
@@ -13579,9 +29502,9 @@ function DraftingRunPanel({ api: api2, current } = {}) {
   };
   const refreshAll = async (targetId) => {
     try {
-      const list = await api2("drafting-runs/list" + (caseId ? "?caseId=" + encodeURIComponent(caseId) : ""));
-      setRuns(list.items || []);
-      const chosen = targetId || run && run.runId || list.items && list.items[0] && list.items[0].runId || "";
+      const list4 = await api2("drafting-runs/list" + (caseId ? "?caseId=" + encodeURIComponent(caseId) : ""));
+      setRuns(list4.items || []);
+      const chosen = targetId || run && run.runId || list4.items && list4.items[0] && list4.items[0].runId || "";
       if (chosen) await refreshStatus(chosen);
       if (current && current.id) {
         const value = await api2("drafting/ai-sessions/get?documentId=" + encodeURIComponent(current.id));
@@ -13591,7 +29514,7 @@ function DraftingRunPanel({ api: api2, current } = {}) {
       setNotice(error.message || String(error));
     }
   };
-  useEffect6(() => {
+  useEffect8(() => {
     try {
       const saved = sessionStorage.getItem(draftKey);
       if (saved) setCounterDraft(JSON.parse(saved));
@@ -13601,7 +29524,7 @@ function DraftingRunPanel({ api: api2, current } = {}) {
     return () => {
     };
   }, [current && current.id]);
-  useEffect6(() => {
+  useEffect8(() => {
     if (!run || !run.in_flight) return void 0;
     const timer = setInterval(() => {
       refreshStatus(run.runId).catch(() => {
@@ -13703,27 +29626,27 @@ function DraftingRunPanel({ api: api2, current } = {}) {
 }
 function DraftJobsPanel({ api: api2, current } = {}) {
   const docId = current ? current.id : "";
-  const [jobs, setJobs] = useState7([]);
-  const [active, setActive] = useState7(null);
-  const [sectionsText, setSectionsText] = useState7("");
-  const [busy, setBusy] = useState7(false);
-  const [notice, setNotice] = useState7("");
+  const [jobs, setJobs] = useState9([]);
+  const [active, setActive] = useState9(null);
+  const [sectionsText, setSectionsText] = useState9("");
+  const [busy, setBusy] = useState9(false);
+  const [notice, setNotice] = useState9("");
   const refresh = async (draftId) => {
     if (!docId) return;
-    const list = await api2("draft-jobs/get?documentId=" + encodeURIComponent(docId));
-    setJobs(list.items || []);
-    const chosen = draftId || active && active.draftId || (list.items && list.items[0] && list.items[0].draftId || "");
+    const list4 = await api2("draft-jobs/get?documentId=" + encodeURIComponent(docId));
+    setJobs(list4.items || []);
+    const chosen = draftId || active && active.draftId || (list4.items && list4.items[0] && list4.items[0].draftId || "");
     if (chosen) {
       const job = await api2("draft-jobs/get?draftId=" + encodeURIComponent(chosen));
       if (job && job.ok) setActive(job);
     }
   };
-  useEffect6(() => {
+  useEffect8(() => {
     setActive(null);
     setNotice("");
     if (docId) refresh().catch((failure) => setNotice(failure.message || String(failure)));
   }, [docId]);
-  useEffect6(() => {
+  useEffect8(() => {
     const draftId = active && active.draftId;
     if (!draftId || !["queued", "running"].includes(active.status)) return void 0;
     const timer = setInterval(() => {
@@ -13745,11 +29668,11 @@ function DraftJobsPanel({ api: api2, current } = {}) {
       setBusy(false);
     }
   };
-  const parseSections = (text2) => String(text2 || "").split("\n").map((line) => line.trim()).filter(Boolean).map((line) => {
+  const parseSections = (text8) => String(text8 || "").split("\n").map((line) => line.trim()).filter(Boolean).map((line) => {
     const sep = line.indexOf("|");
     return sep > 0 ? { title: line.slice(0, sep).trim(), prompt: line.slice(sep + 1).trim() } : { title: "", prompt: line };
   });
-  const start = () => act(async () => {
+  const start2 = () => act(async () => {
     const sections = parseSections(sectionsText);
     if (!sections.length) throw new Error("\u8BF7\u5148\u6309\u884C\u586B\u5199\u5404\u8282\uFF08\u8282\u6807\u9898|\u63D0\u793A\u8BCD\uFF09");
     const job = await api2("draft-jobs/start", {
@@ -13765,17 +29688,17 @@ function DraftJobsPanel({ api: api2, current } = {}) {
     await refresh(active.draftId);
     return value && value.cancelled ? "\u5DF2\u786E\u8BA4\u540E\u53F0\u505C\u6B62\uFF08cancelled\uFF09" : "\u53D6\u6D88\u672A\u786E\u8BA4\uFF1A" + (value && value.reason || "cancel_unconfirmed") + "\uFF08\u540E\u53F0\u72B6\u6001\u4EE5\u8F6E\u8BE2\u4E3A\u51C6\uFF09";
   });
-  const retry = (index) => act(async () => {
-    const job = await api2("draft-jobs/retry", { draftId: active.draftId, sectionIndex: index });
+  const retry = (index3) => act(async () => {
+    const job = await api2("draft-jobs/retry", { draftId: active.draftId, sectionIndex: index3 });
     await refresh(active.draftId);
-    return "\u5DF2\u91CD\u8DD1\u7B2C " + (index + 1) + " \u8282\uFF08\u5DF2\u6210\u54C1\u8282\u4FDD\u7559\u4E0D\u52A8\uFF09";
+    return "\u5DF2\u91CD\u8DD1\u7B2C " + (index3 + 1) + " \u8282\uFF08\u5DF2\u6210\u54C1\u8282\u4FDD\u7559\u4E0D\u52A8\uFF09";
   });
   const resumeNext = () => act(async () => {
-    const index = (active.sections || []).findIndex((section) => section.status !== "done");
-    if (index < 0) throw new Error("\u6CA1\u6709\u672A\u5B8C\u6210\u7684\u8282");
-    const job = await api2("draft-jobs/retry", { draftId: active.draftId, sectionIndex: index });
+    const index3 = (active.sections || []).findIndex((section) => section.status !== "done");
+    if (index3 < 0) throw new Error("\u6CA1\u6709\u672A\u5B8C\u6210\u7684\u8282");
+    const job = await api2("draft-jobs/retry", { draftId: active.draftId, sectionIndex: index3 });
     await refresh(active.draftId);
-    return "\u663E\u5F0F\u7EED\u4F5C\uFF1A\u4ECE\u7B2C " + (index + 1) + " \u8282\u7EE7\u7EED\uFF08\u4E0D\u81EA\u52A8\u91CD\u8DD1\u6574\u4EF6\uFF09";
+    return "\u663E\u5F0F\u7EED\u4F5C\uFF1A\u4ECE\u7B2C " + (index3 + 1) + " \u8282\u7EE7\u7EED\uFF08\u4E0D\u81EA\u52A8\u91CD\u8DD1\u6574\u4EF6\uFF09";
   });
   const sectionStatusText = { queued: "\u6392\u961F", running: "\u8FDB\u884C\u4E2D", done: "\u5DF2\u6210\u54C1", failed: "\u5931\u8D25", cancelled: "\u5DF2\u53D6\u6D88" };
   return h7(
@@ -13788,7 +29711,7 @@ function DraftJobsPanel({ api: api2, current } = {}) {
       h7(
         "div",
         { className: "jd-actions" },
-        h7("button", { type: "button", disabled: busy || !docId || !String(sectionsText).trim(), onClick: start }, "\u542F\u52A8\u9010\u8282\u8D77\u8349"),
+        h7("button", { type: "button", disabled: busy || !docId || !String(sectionsText).trim(), onClick: start2 }, "\u542F\u52A8\u9010\u8282\u8D77\u8349"),
         h7("button", { type: "button", disabled: busy || !docId, onClick: () => act(async () => {
           await refresh();
           return "\u5DF2\u5237\u65B0\u4EFB\u52A1\u5217\u8868";
@@ -13836,11 +29759,11 @@ function DraftJobsPanel({ api: api2, current } = {}) {
 }
 function AiSessionResumePanel({ api: api2, current } = {}) {
   const docId = current ? current.id : "";
-  const [session, setSession] = useState7(null);
-  const [thread, setThread] = useState7(null);
-  const [busy, setBusy] = useState7(false);
-  const [notice, setNotice] = useState7("");
-  useEffect6(() => {
+  const [session, setSession] = useState9(null);
+  const [thread, setThread] = useState9(null);
+  const [busy, setBusy] = useState9(false);
+  const [notice, setNotice] = useState9("");
+  useEffect8(() => {
     setSession(null);
     setThread(null);
     setNotice("");
@@ -14160,9 +30083,9 @@ function renderLitigationPanel({ busy = false, docType = "complaint", goal = "",
       { className: "jd-error", role: "alert" },
       "\u62D2\u91C7\u7EB3\u5F15\u7528\uFF08\u4E0D\u5728\u9009\u4E2D\u8303\u56F4\uFF09\uFF1A" + rejectedCitations.map((row) => row.evidence_item_id).join("\u3001")
     ),
-    citations.map((row, index) => h7(
+    citations.map((row, index3) => h7(
       "article",
-      { className: "jd-change", key: (row.evidence_item_id || "c") + ":" + index },
+      { className: "jd-change", key: (row.evidence_item_id || "c") + ":" + index3 },
       h7(
         "div",
         { className: "jd-change-meta" },
@@ -14288,8 +30211,8 @@ function renderSpecializedPanel({ busy = false, kind = "authorization", mode = "
     )
   );
 }
-async function apiButler(path, body) {
-  const response = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)("/v1/dsh/plugin-api/api/juscite-butler/" + path, body === void 0 ? "GET" : "POST", body === void 0 ? void 0 : JSON.stringify(body));
+async function apiButler(path2, body) {
+  const response = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)("/v1/dsh/plugin-api/api/juscite-butler/" + path2, body === void 0 ? "GET" : "POST", body === void 0 ? void 0 : JSON.stringify(body));
   const value = JSON.parse(response.body);
   if (!response.ok || value.ok === false) throw new Error(value.message || value.error || "\u5F85\u529E\u64CD\u4F5C\u672A\u5B8C\u6210");
   return value;
@@ -14506,7 +30429,7 @@ function renderVerifyReportView({ busy, hasCurrent, report, onRun } = {}) {
             )
           ),
           h7("p", { className: "jd-muted" }, gate.summary),
-          (gate.findings ?? []).map((row, index) => h7("p", { key: index, className: "jd-error" }, "- " + (row.detail ?? row.description)))
+          (gate.findings ?? []).map((row, index3) => h7("p", { key: index3, className: "jd-error" }, "- " + (row.detail ?? row.description)))
         ))
       )
     )
@@ -14559,8 +30482,8 @@ function matrixStepStrict(step) {
   return Boolean(step && step.status === "completed" && result.validation === "json_validate" && result.structuredOutput && result.structuredOutput.transport === "native_schema");
 }
 function matrixIsTruncatedRaw(raw) {
-  const code = String(raw || "").trim().toLowerCase();
-  return code === "length" || code === "max_tokens" || code === "max_output_tokens" || code === "max_output_token" || code === "incomplete.length" || code === "incomplete.max_output_tokens" || code === "max_tokens_exceeded";
+  const code4 = String(raw || "").trim().toLowerCase();
+  return code4 === "length" || code4 === "max_tokens" || code4 === "max_output_tokens" || code4 === "max_output_token" || code4 === "incomplete.length" || code4 === "incomplete.max_output_tokens" || code4 === "max_tokens_exceeded";
 }
 function matrixStopSummary(record, fallbackResult) {
   const result = fallbackResult || {};
@@ -14628,15 +30551,15 @@ function renderRunSteps(run) {
   }));
 }
 function MatrixPage({ api: api2, current } = {}) {
-  const [runs, setRuns] = useState7([]);
-  const [selected, setSelected] = useState7(null);
-  const [runId, setRunId] = useState7("");
-  const [configText, setConfigText] = useState7("");
-  const [prefMatrix, setPrefMatrix] = useState7("");
-  const [prefReport, setPrefReport] = useState7("");
-  const [error, setError] = useState7("");
-  const [notice, setNotice] = useState7("");
-  const [busy, setBusy] = useState7(false);
+  const [runs, setRuns] = useState9([]);
+  const [selected, setSelected] = useState9(null);
+  const [runId, setRunId] = useState9("");
+  const [configText, setConfigText] = useState9("");
+  const [prefMatrix, setPrefMatrix] = useState9("");
+  const [prefReport, setPrefReport] = useState9("");
+  const [error, setError] = useState9("");
+  const [notice, setNotice] = useState9("");
+  const [busy, setBusy] = useState9(false);
   const refresh = async (targetId) => {
     const listed = await api2("matrix/runs");
     setRuns(listed.runs || []);
@@ -14647,10 +30570,10 @@ function MatrixPage({ api: api2, current } = {}) {
       setRunId(id);
     }
   };
-  useEffect6(() => {
+  useEffect8(() => {
     refresh().catch((failure) => setError(failure.message || String(failure)));
   }, []);
-  useEffect6(() => {
+  useEffect8(() => {
     api2("ai/preferences").then((result) => {
       const prefs = result && result.preferences || {};
       setPrefMatrix(prefs["review.matrix"] || "");
@@ -14667,7 +30590,7 @@ function MatrixPage({ api: api2, current } = {}) {
     setPrefReport(prefs["review.report"] || "");
     return "\u5DF2\u4FDD\u5B58\u4EFB\u52A1\u504F\u597D " + task + " = " + (result.model || model);
   });
-  useEffect6(() => {
+  useEffect8(() => {
     if (!selected || !["running", "queued"].includes(selected.status)) return void 0;
     const timer = setInterval(() => {
       refresh(selected.id).catch(() => {
@@ -14681,7 +30604,7 @@ function MatrixPage({ api: api2, current } = {}) {
     setNotice("");
     Promise.resolve().then(fn).catch((failure) => setError(failure.message || String(failure))).finally(() => setBusy(false));
   };
-  const create2 = () => act(async () => {
+  const create3 = () => act(async () => {
     let parsed;
     try {
       parsed = JSON.parse(configText);
@@ -14745,7 +30668,7 @@ function MatrixPage({ api: api2, current } = {}) {
     h7(
       "div",
       { className: "jd-actions" },
-      h7("button", { type: "button", disabled: busy || !configText.trim(), "data-matrix-create": true, onClick: create2 }, "\u521B\u5EFA\u5E76\u542F\u52A8\u77E9\u9635\u4F5C\u4E1A")
+      h7("button", { type: "button", disabled: busy || !configText.trim(), "data-matrix-create": true, onClick: create3 }, "\u521B\u5EFA\u5E76\u542F\u52A8\u77E9\u9635\u4F5C\u4E1A")
     ),
     error && h7("p", { className: "jd-error", role: "alert", "data-matrix-page-error": true }, error),
     notice && h7("p", { className: "jd-notice", role: "status" }, notice),
@@ -14837,7 +30760,7 @@ function renderMatrixTable({ columns = [], rows = [], cells = [], selectedRows =
           "data-cell-status": cell ? cell.status : "missing",
           "data-cell-generation": cell ? cell.generation : ""
         },
-        cell ? cell.content || "" : "\uFF08\u7F3A\u683C\uFF09",
+        cell ? renderCellByDto(cell, { column }) : "\uFF08\u7F3A\u683C\uFF09",
         cell && cell.generation > 0 ? h7("small", { className: "jd-muted" }, " \xB7 gen " + cell.generation) : null,
         cell && cell.stale ? h7("small", { className: "jd-error", "data-cell-stale": "1" }, " \xB7 \u5F85\u590D\u6838(stale)") : null
       );
@@ -14851,52 +30774,128 @@ function renderMatrixTable({ columns = [], rows = [], cells = [], selectedRows =
     rows.length > shown.length && h7("button", { type: "button", "data-matrix-load-more": "1", onClick: () => onLoadMore && onLoadMore() }, "\u6EDA\u52A8\u52A0\u8F7D\u66F4\u591A\uFF08\u5DF2\u663E\u793A " + shown.length + " / " + rows.length + " \u884C\uFF09")
   );
 }
-function renderColumnEditor({ columns = [], onChange, onSave, error = "", busy = false, dirty = false } = {}) {
-  const update = (index, patch) => onChange && onChange(columns.map((column, i) => i === index ? { ...column, ...patch } : column).map((column, i) => ({ ...column, index: i })));
-  const move = (index, delta) => {
-    const target = index + delta;
+function renderCellByDto(cell, { column, onExpand, onCitationClick } = {}) {
+  if (!cell) return h7(MatrixCell2, { cell: { status: "pending", content: "" }, column, onExpand, onCitationClick });
+  return h7(MatrixCell2, { cell, column, onExpand, onCitationClick });
+}
+function renderExportButton({ onExport, busy = false, disabled = false } = {}) {
+  return h7("button", { type: "button", "data-matrix-export": "1", "aria-label": "\u5BFC\u51FA\u77E9\u9635 XLSX", disabled: busy || disabled, onClick: () => onExport && onExport() }, "\u5BFC\u51FA XLSX");
+}
+function presetForTitle(title, presets = []) {
+  const trimmed = String(title || "").trim();
+  if (!trimmed) return null;
+  for (const preset of presets || []) {
+    try {
+      if (preset.pattern && new RegExp(preset.pattern, preset.flags || "i").test(trimmed)) return { preset, matched_by: "title" };
+    } catch {
+    }
+    const alias = (preset.zh_aliases || []).find((value) => trimmed.includes(value));
+    if (alias) return { preset, matched_by: "zh_alias", matched_alias: alias };
+  }
+  return null;
+}
+function matrixApplyPresetOnRename(column, name2, presets = []) {
+  const hit = presetForTitle(name2, presets);
+  const canFill = Boolean(hit) && !String(column && column.prompt || "").trim();
+  return {
+    hit,
+    patch: {
+      name: name2,
+      ...canFill ? {
+        prompt: hit.preset.prompt || "",
+        format: hit.preset.format || column && column.format || "text",
+        ...hit.preset.format === "tag" ? { tags: Array.isArray(hit.preset.tags) ? hit.preset.tags : [] } : {}
+      } : {}
+    }
+  };
+}
+function renderColumnEditor({ columns = [], onChange, onSave, error = "", busy = false, dirty = false, presets = [], onDraftPrompt, drafting = -1, draftMeta = {} } = {}) {
+  const update = (index3, patch2) => onChange && onChange(columns.map((column, i) => i === index3 ? { ...column, ...patch2 } : column).map((column, i) => ({ ...column, index: i })));
+  const applyPreset = (index3, presetName) => {
+    const preset = (presets || []).find((item) => item.name === presetName);
+    if (!preset) return;
+    update(index3, {
+      prompt: preset.prompt || "",
+      format: preset.format || "text",
+      ...preset.format === "tag" ? { tags: Array.isArray(preset.tags) ? preset.tags : [] } : {}
+    });
+  };
+  const changeName = (index3, name2) => {
+    update(index3, matrixApplyPresetOnRename(columns[index3] || {}, name2, presets).patch);
+  };
+  const move = (index3, delta) => {
+    const target = index3 + delta;
     if (target < 0 || target >= columns.length) return;
     const next = columns.slice();
-    const [item] = next.splice(index, 1);
+    const [item] = next.splice(index3, 1);
     next.splice(target, 0, item);
     if (onChange) onChange(next.map((column, i) => ({ ...column, index: i })));
   };
-  const remove = (index) => onChange && onChange(columns.filter((_, i) => i !== index).map((column, i) => ({ ...column, index: i })));
+  const remove = (index3) => onChange && onChange(columns.filter((_, i) => i !== index3).map((column, i) => ({ ...column, index: i })));
   const add = () => onChange && onChange([...columns, { index: columns.length, name: "\u65B0\u5217 " + (columns.length + 1), format: "text", prompt: "" }]);
   return h7(
     "div",
     { className: "jd-column-editor", "data-matrix-column-editor": "1" },
-    h7("div", { className: "jd-change-meta" }, h7("strong", null, "\u5217\u5B9A\u4E49\u7F16\u8F91\u5668"), h7("span", null, columns.length + " \u5217")),
-    columns.map((column, index) => h7(
-      "div",
-      { key: column.id || "new-" + index, className: "jd-change", "data-matrix-column": index, "data-column-name": column.name || "" },
-      h7(
+    h7("div", { className: "jd-change-meta" }, h7("strong", null, "\u5217\u5B9A\u4E49\u7F16\u8F91\u5668"), h7("span", null, columns.length + " \u5217\uFF0813 \u9884\u8BBE\u6CD5\u52A1\u5217\u53EF\u9009/\u53EF\u7531\u6A21\u578B\u8D77\u8349\u63D0\u793A\uFF09")),
+    columns.map((column, index3) => {
+      const hit = presetForTitle(column.name, presets);
+      const meta = draftMeta[index3] || null;
+      return h7(
         "div",
-        { className: "jd-change-meta" },
-        h7("strong", null, "#" + index + " " + (column.name || "")),
-        h7("span", null, column.id ? "id " + String(column.id).slice(0, 14) + "\u2026" : "\u65B0\u5217")
-      ),
-      h7("input", { type: "text", value: column.name || "", "data-matrix-column-name": index, "aria-label": "\u5217\u540D " + index, placeholder: "\u5217\u540D", onChange: (event) => update(index, { name: event.target.value }) }),
-      h7(
-        "select",
-        {
-          value: column.format || "text",
-          "data-matrix-column-format": index,
-          "aria-label": "\u5217\u683C\u5F0F " + index,
-          onChange: (event) => update(index, { format: event.target.value, ...event.target.value === "tag" ? { tags: Array.isArray(column.tags) ? column.tags : [] } : {} })
-        },
-        MATRIX_COLUMN_FORMATS.map((format2) => h7("option", { key: format2, value: format2 }, format2))
-      ),
-      h7("textarea", { rows: 2, value: column.prompt || "", "data-matrix-column-prompt": index, "aria-label": "\u5217\u63D0\u793A " + index, placeholder: "\u63D0\u53D6\u95EE\u9898 / \u63D0\u793A\u8BCD", onChange: (event) => update(index, { prompt: event.target.value }) }),
-      column.format === "tag" && h7("input", { type: "text", value: Array.isArray(column.tags) ? column.tags.join(", ") : "", "data-matrix-column-tags": index, "aria-label": "\u6807\u7B7E\uFF08\u9017\u53F7\u5206\u9694\uFF09", placeholder: "tag \u53D6\u503C\uFF0C\u9017\u53F7\u5206\u9694", onChange: (event) => update(index, { tags: event.target.value.split(/[,，]/).map((value) => value.trim()).filter(Boolean) }) }),
-      h7(
-        "div",
-        { className: "jd-actions" },
-        h7("button", { type: "button", disabled: busy || index === 0, "data-matrix-column-up": index, onClick: () => move(index, -1) }, "\u4E0A\u79FB"),
-        h7("button", { type: "button", disabled: busy || index === columns.length - 1, "data-matrix-column-down": index, onClick: () => move(index, 1) }, "\u4E0B\u79FB"),
-        h7("button", { type: "button", disabled: busy, "data-matrix-column-remove": index, onClick: () => remove(index) }, "\u5220\u9664\u5217")
-      )
-    )),
+        { key: column.id || "new-" + index3, className: "jd-change", "data-matrix-column": index3, "data-column-name": column.name || "" },
+        h7(
+          "div",
+          { className: "jd-change-meta" },
+          h7("strong", null, "#" + index3 + " " + (column.name || "")),
+          h7("span", null, column.id ? "id " + String(column.id).slice(0, 14) + "\u2026" : "\u65B0\u5217")
+        ),
+        h7("input", { type: "text", value: column.name || "", "data-matrix-column-name": index3, "aria-label": "\u5217\u540D " + index3, placeholder: "\u5217\u540D", onChange: (event) => changeName(index3, event.target.value) }),
+        presets.length > 0 && h7(
+          "select",
+          {
+            value: "",
+            "data-matrix-preset-select": index3,
+            "aria-label": "\u9884\u8BBE\u6CD5\u52A1\u5217 " + index3,
+            onChange: (event) => {
+              if (event.target.value) applyPreset(index3, event.target.value);
+            }
+          },
+          h7("option", { value: "" }, "\u9009\u62E9 13 \u4E2A\u9884\u8BBE\u6CD5\u52A1\u5217\u2026"),
+          presets.map((preset) => h7("option", { key: preset.name, value: preset.name }, preset.name + (preset.zh_aliases && preset.zh_aliases.length ? " / " + preset.zh_aliases.join("\u3001") : "")))
+        ),
+        hit && h7(
+          "div",
+          { className: "jd-muted", "data-matrix-preset-hit": index3, "data-preset-name": hit.preset.name, "data-preset-match": hit.matched_by },
+          "\u547D\u4E2D\u9884\u8BBE\uFF1A" + hit.preset.name + (hit.matched_alias ? "\uFF08\u4E2D\u6587\u522B\u540D\uFF1A" + hit.matched_alias + "\uFF09" : "") + " \xB7 \u53EF\u624B\u6539\u63D0\u793A/\u683C\u5F0F/\u6807\u7B7E"
+        ),
+        h7(
+          "select",
+          {
+            value: column.format || "text",
+            "data-matrix-column-format": index3,
+            "aria-label": "\u5217\u683C\u5F0F " + index3,
+            onChange: (event) => update(index3, { format: event.target.value, ...event.target.value === "tag" ? { tags: Array.isArray(column.tags) ? column.tags : [] } : {} })
+          },
+          MATRIX_COLUMN_FORMATS.map((format2) => h7("option", { key: format2, value: format2 }, format2))
+        ),
+        h7("textarea", { rows: 2, value: column.prompt || "", "data-matrix-column-prompt": index3, "aria-label": "\u5217\u63D0\u793A " + index3, placeholder: "\u63D0\u53D6\u95EE\u9898 / \u63D0\u793A\u8BCD", onChange: (event) => update(index3, { prompt: event.target.value }) }),
+        column.format === "tag" && h7("input", { type: "text", value: Array.isArray(column.tags) ? column.tags.join(", ") : "", "data-matrix-column-tags": index3, "aria-label": "\u6807\u7B7E\uFF08\u9017\u53F7\u5206\u9694\uFF09", placeholder: "tag \u53D6\u503C\uFF0C\u9017\u53F7\u5206\u9694", onChange: (event) => update(index3, { tags: event.target.value.split(/[,，]/).map((value) => value.trim()).filter(Boolean) }) }),
+        meta && h7(
+          "div",
+          { className: "jd-muted", "data-matrix-draft-result": index3, "data-draft-source": meta.source || "llm" },
+          "\u5DF2\u8D77\u8349\u5217\u63D0\u793A\uFF08\u53EF\u624B\u6539\u540E\u4FDD\u5B58\uFF09\xB7 \u6765\u6E90 " + (meta.source || "llm") + (meta.format_suffix ? " \xB7 \u683C\u5F0F\u6307\u4EE4\u7531 formatPromptSuffix \u53E6\u8DEF\u8FFD\u52A0\uFF0C\u4E0D\u91CD\u590D\u8FDB prompt \u6B63\u6587" : "")
+        ),
+        meta && meta.format_suffix && h7("code", { "data-matrix-format-suffix": index3 }, meta.format_suffix),
+        h7(
+          "div",
+          { className: "jd-actions" },
+          h7("button", { type: "button", disabled: busy || drafting === index3, "data-matrix-column-draft": index3, onClick: () => onDraftPrompt && onDraftPrompt(index3) }, drafting === index3 ? "\u8D77\u8349\u4E2D\u2026" : "\u8D77\u8349\u5217\u63D0\u793A"),
+          h7("button", { type: "button", disabled: busy || index3 === 0, "data-matrix-column-up": index3, onClick: () => move(index3, -1) }, "\u4E0A\u79FB"),
+          h7("button", { type: "button", disabled: busy || index3 === columns.length - 1, "data-matrix-column-down": index3, onClick: () => move(index3, 1) }, "\u4E0B\u79FB"),
+          h7("button", { type: "button", disabled: busy, "data-matrix-column-remove": index3, onClick: () => remove(index3) }, "\u5220\u9664\u5217")
+        )
+      );
+    }),
     h7(
       "div",
       { className: "jd-actions" },
@@ -14907,20 +30906,24 @@ function renderColumnEditor({ columns = [], onChange, onSave, error = "", busy =
   );
 }
 function MatrixReviewPage({ api: api2 } = {}) {
-  const [reviews, setReviews] = useState7([]);
-  const [detail, setDetail] = useState7(null);
-  const [documents, setDocuments] = useState7([]);
-  const [title, setTitle] = useState7("");
-  const [pickedDocs, setPickedDocs] = useState7([]);
-  const [grouping, setGrouping] = useState7("document");
-  const [assetId, setAssetId] = useState7(MATRIX_COLUMN_ASSETS[0].id);
-  const [columns, setColumns] = useState7([]);
-  const [columnsDirty, setColumnsDirty] = useState7(false);
-  const [selectedRows, setSelectedRows] = useState7([]);
-  const [visibleRows, setVisibleRows] = useState7(20);
-  const [error, setError] = useState7("");
-  const [notice, setNotice] = useState7("");
-  const [busy, setBusy] = useState7(false);
+  const [reviews, setReviews] = useState9([]);
+  const [detail, setDetail] = useState9(null);
+  const [documents, setDocuments] = useState9([]);
+  const [title, setTitle] = useState9("");
+  const [pickedDocs, setPickedDocs] = useState9([]);
+  const [grouping, setGrouping] = useState9("document");
+  const [assetId, setAssetId] = useState9(MATRIX_COLUMN_ASSETS[0].id);
+  const [columns, setColumns] = useState9([]);
+  const [columnsDirty, setColumnsDirty] = useState9(false);
+  const [selectedRows, setSelectedRows] = useState9([]);
+  const [visibleRows, setVisibleRows] = useState9(20);
+  const [error, setError] = useState9("");
+  const [notice, setNotice] = useState9("");
+  const [busy, setBusy] = useState9(false);
+  const [presets, setPresets] = useState9([]);
+  const [drafting, setDrafting] = useState9(-1);
+  const [draftMeta, setDraftMeta] = useState9({});
+  const [exportResult, setExportResult] = useState9(null);
   const refresh = async (targetId) => {
     const listed = await api2("matrix/reviews");
     const items = listed.reviews || [];
@@ -14938,9 +30941,11 @@ function MatrixReviewPage({ api: api2 } = {}) {
       setVisibleRows(20);
     }
   };
-  useEffect6(() => {
+  useEffect8(() => {
     refresh().catch((failure) => setError(failure.message || String(failure)));
     api2("documents").then((result) => setDocuments(result.documents || [])).catch(() => {
+    });
+    api2("matrix/columns/draft-prompt").then((result) => setPresets(result.presets || [])).catch(() => {
     });
   }, []);
   const act = (fn) => {
@@ -14953,12 +30958,12 @@ function MatrixReviewPage({ api: api2 } = {}) {
   };
   const importColumns = () => act(async () => {
     const result = await api2("matrix/columns/import-workflow", { assetId });
-    setColumns((result.columns || []).map((column, index) => ({ ...column, index })));
+    setColumns((result.columns || []).map((column, index3) => ({ ...column, index: index3 })));
     setColumnsDirty(true);
     return "\u5DF2\u5BFC\u5165\u5217\u7EC4 " + (result.assetId || assetId) + "\uFF08" + (result.columnCount || 0) + " \u5217\uFF09\uFF0C\u4FDD\u5B58\u540E\u5165\u5E93";
   });
-  const create2 = () => act(async () => {
-    const result = await api2("matrix/reviews", { title, documentIds: pickedDocs, documentGrouping: grouping, columns_config: columns.map((column, index) => ({ ...column, index })) });
+  const create3 = () => act(async () => {
+    const result = await api2("matrix/reviews", { title, documentIds: pickedDocs, documentGrouping: grouping, columns_config: columns.map((column, index3) => ({ ...column, index: index3 })) });
     await refresh(result.review.id);
     return "\u5DF2\u521B\u5EFA\u5BA1\u67E5\u77E9\u9635 " + result.review.id + "\uFF08" + result.rows.length + " \u884C \xD7 " + result.columns.length + " \u5217 = " + result.cells.length + " \u683C\uFF09";
   });
@@ -14966,7 +30971,7 @@ function MatrixReviewPage({ api: api2 } = {}) {
     if (!detail) throw new Error("\u5148\u9009\u62E9\u4E00\u4E2A\u77E9\u9635");
     let result;
     try {
-      result = await api2("matrix/reviews/update", { reviewId: detail.review.id, expectedRevision: detail.review.revision, title, columns_config: columns.map((column, index) => ({ ...column, index })) });
+      result = await api2("matrix/reviews/update", { reviewId: detail.review.id, expectedRevision: detail.review.revision, title, columns_config: columns.map((column, index3) => ({ ...column, index: index3 })) });
     } catch (failure) {
       if (/revision|其他窗口|冲突/i.test(failure.message || "")) throw new Error("\u77E9\u9635\u5DF2\u88AB\u5176\u4ED6\u7A97\u53E3\u66F4\u65B0\uFF08expectedRevision \u4E0D\u7B26\uFF09\uFF1A\u8BF7\u5237\u65B0\u540E\u518D\u4FDD\u5B58\uFF0C\u672A\u63D0\u4EA4\u7F16\u8F91\u4FDD\u7559\u5728\u7F16\u8F91\u5668");
       throw failure;
@@ -14985,8 +30990,35 @@ function MatrixReviewPage({ api: api2 } = {}) {
     await refresh("");
     return "\u5DF2\u5220\u9664\u77E9\u9635";
   });
-  const toggleDoc = (id) => setPickedDocs((list) => list.includes(id) ? list.filter((item) => item !== id) : [...list, id]);
-  const toggleRow = (id) => setSelectedRows((list) => list.includes(id) ? list.filter((item) => item !== id) : [...list, id]);
+  const draftPrompt = (index3) => {
+    const column = columns[index3];
+    if (!column) return;
+    setDrafting(index3);
+    return act(async () => {
+      try {
+        const result = await api2("matrix/columns/draft-prompt", {
+          title: column.name,
+          format: column.format || "text",
+          tags: Array.isArray(column.tags) ? column.tags : [],
+          documentName: detail && detail.review && detail.review.title || title || ""
+        });
+        setColumns((list4) => list4.map((item, i) => i === index3 ? { ...item, prompt: result.prompt } : item));
+        setColumnsDirty(true);
+        setDraftMeta((prev) => ({ ...prev, [index3]: { prompt: result.prompt, format_suffix: result.format_suffix || "", source: result.source || "llm" } }));
+        return "\u5DF2\u8D77\u8349\u5217\u63D0\u793A\uFF08\u53EF\u624B\u6539\u540E\u4FDD\u5B58\uFF09\uFF1A" + result.prompt;
+      } finally {
+        setDrafting(-1);
+      }
+    });
+  };
+  const exportXlsx = () => act(async () => {
+    if (!detail) throw new Error("\u5148\u9009\u62E9\u4E00\u4E2A\u77E9\u9635");
+    const result = await api2("matrix/reviews/export", { reviewId: detail.review.id, expectedRevision: detail.review.revision });
+    setExportResult(result);
+    return "\u5DF2\u5BFC\u51FA XLSX\uFF1A" + result.fileName + "\uFF08\u751F\u6210\u6587\u4E66 ID " + result.documentId + "\uFF0C\u53EF\u5728\u6587\u4E66\u5E93\u6253\u5F00\uFF1B\u8868 " + (result.sheetNames || []).join("/") + "\uFF0C" + result.rowCount + " \u884C\uFF09";
+  });
+  const toggleDoc = (id) => setPickedDocs((list4) => list4.includes(id) ? list4.filter((item) => item !== id) : [...list4, id]);
+  const toggleRow = (id) => setSelectedRows((list4) => list4.includes(id) ? list4.filter((item) => item !== id) : [...list4, id]);
   const columnError = error && /列定义|columns\[|index|name|prompt|format|tags/i.test(error) ? error : "";
   return h7(
     "section",
@@ -15011,11 +31043,11 @@ function MatrixReviewPage({ api: api2 } = {}) {
           h7("option", { value: "folder" }, "\u6309\u6587\u4EF6\u5939\u5206\u7EC4")
         )
       ),
-      documents.length > 0 && h7("div", { "data-matrix-doc-picker": "1" }, documents.map((document2) => h7(
+      documents.length > 0 && h7("div", { "data-matrix-doc-picker": "1" }, documents.map((document4) => h7(
         "label",
-        { key: document2.id, className: "jd-muted" },
-        h7("input", { type: "checkbox", "data-matrix-doc": document2.id, checked: pickedDocs.includes(document2.id), onChange: () => toggleDoc(document2.id) }),
-        document2.title + " (r" + document2.revision + ")"
+        { key: document4.id, className: "jd-muted" },
+        h7("input", { type: "checkbox", "data-matrix-doc": document4.id, checked: pickedDocs.includes(document4.id), onChange: () => toggleDoc(document4.id) }),
+        document4.title + " (r" + document4.revision + ")"
       ))),
       h7(
         "div",
@@ -15026,13 +31058,19 @@ function MatrixReviewPage({ api: api2 } = {}) {
           MATRIX_COLUMN_ASSETS.map((asset) => h7("option", { key: asset.id, value: asset.id }, asset.label))
         ),
         h7("button", { type: "button", disabled: busy, "data-matrix-import-workflow": "1", onClick: importColumns }, "\u5BFC\u5165\u5217\u7EC4"),
-        h7("button", { type: "button", disabled: busy || !title.trim() || pickedDocs.length === 0 || columns.length === 0, "data-matrix-review-create": "1", onClick: create2 }, "\u521B\u5EFA\u5BA1\u67E5\u77E9\u9635"),
+        h7("button", { type: "button", disabled: busy || !title.trim() || pickedDocs.length === 0 || columns.length === 0, "data-matrix-review-create": "1", onClick: create3 }, "\u521B\u5EFA\u5BA1\u67E5\u77E9\u9635"),
         detail && h7("button", { type: "button", disabled: busy, "data-matrix-review-delete": "1", onClick: removeReview }, "\u5220\u9664\u5F53\u524D\u77E9\u9635"),
+        detail && renderExportButton({ onExport: exportXlsx, busy }),
         h7("button", { type: "button", disabled: busy, "data-matrix-review-refresh": "1", onClick: () => act(() => refresh()) }, "\u5237\u65B0\u77E9\u9635\u5217\u8868")
       )
     ),
     error && h7("p", { className: "jd-error", role: "alert", "data-matrix-review-error": "1" }, error),
     notice && h7("p", { className: "jd-notice", role: "status", "data-matrix-review-notice": "1" }, notice),
+    exportResult && h7(
+      "p",
+      { className: "jd-notice", role: "status", "data-matrix-export-result": String(exportResult.documentId || "1") },
+      "\u5DF2\u5BFC\u51FA " + exportResult.fileName + "\uFF08\u751F\u6210\u6587\u4E66 ID " + exportResult.documentId + "\uFF0C\u53EF\u5728\u6587\u4E66\u5E93\u6253\u5F00\uFF09"
+    ),
     reviews.length > 0 && h7("div", { "data-matrix-review-list": "1" }, reviews.map((review) => h7(
       "button",
       { key: review.id, type: "button", disabled: busy, "data-matrix-review-pick": review.id, onClick: () => act(() => refresh(review.id)) },
@@ -15042,12 +31080,16 @@ function MatrixReviewPage({ api: api2 } = {}) {
       columns,
       busy,
       error: columnError,
+      presets,
+      drafting,
+      draftMeta,
       dirty: columnsDirty || Boolean(detail && columns.length !== detail.columns.length),
       onChange: (next) => {
         setColumns(next);
         setColumnsDirty(true);
       },
-      onSave: () => save()
+      onSave: () => save(),
+      onDraftPrompt: (index3) => draftPrompt(index3)
     }),
     detail && h7(
       "div",
@@ -15057,8 +31099,8 @@ function MatrixReviewPage({ api: api2 } = {}) {
     )
   );
 }
-var css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}.jd-snapshot-row{display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:2px 0}.jd-decision-accepted{color:#277244}.jd-decision-rejected{color:#a13f3f}.jd-decision-pending{color:var(--ds-text-muted)}.jd-cr-row{display:flex;align-items:center;gap:8px;font-size:13px;flex-wrap:wrap;margin:4px 0}.jd-cr-row input,.jd-cr-row select{font:inherit;font-size:13px;padding:5px 8px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:4px;max-width:220px}.jd-neg-chip{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;border:1px solid var(--ds-border)}.jd-neg-proposed{background:#FFF7E0;border-color:#E0C97F}.jd-neg-agreed{background:#E6F4EA;border-color:#7FA98B}.jd-neg-rejected{background:#FDECEA;border-color:#D99A94}.jd-neg-parked{background:#EEF0F3;border-color:#AAB2BD}.jd-neg-suggested{outline:2px dashed #E0C97F;outline-offset:1px}.jd-neg-confirmed{outline:2px solid #7FA98B;outline-offset:1px}.jd-matrix-table-wrap{max-height:420px;overflow:auto;margin:8px 0}.jd-matrix-table{border-collapse:collapse;width:100%;font-size:12px}.jd-matrix-table th,.jd-matrix-table td{border:1px solid var(--ds-border);padding:4px 6px;vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere}.jd-matrix-table th{position:sticky;top:0;background:var(--ds-surface-card)}.jd-column-editor input,.jd-column-editor select,.jd-column-editor textarea{font:inherit;font-size:12px;margin:2px 4px 2px 0;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:4px}.jd-column-editor textarea{width:100%}.jd-matrix-cell-stale{background:#FFF7E0}`;
-var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, DraftJobsPanel, AiSessionResumePanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, officeKindOf, officeFileTypeOf, zipMagicOk, verifyFrozenLocator, buildChatAttachment, PPTX_METHOD_GUIDE, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, renderDeliveriesPanel, deliveryPane, renderSummaryPanel, renderWorkReportPanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderLitigationPanel, renderSpecializedPanel, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiButler, renderStanceConfirmPanel, renderDeliverySetPanel, renderMemoView, renderVerifyReportView, renderInsightPanel, MatrixPage, renderRunSteps, renderAttempt, matrixStepStrict, MatrixReviewPage, renderMatrixTable, renderColumnEditor, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, apply(ctx) {
+var css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}.jd-snapshot-row{display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:2px 0}.jd-decision-accepted{color:#277244}.jd-decision-rejected{color:#a13f3f}.jd-decision-pending{color:var(--ds-text-muted)}.jd-cr-row{display:flex;align-items:center;gap:8px;font-size:13px;flex-wrap:wrap;margin:4px 0}.jd-cr-row input,.jd-cr-row select{font:inherit;font-size:13px;padding:5px 8px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:4px;max-width:220px}.jd-neg-chip{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;border:1px solid var(--ds-border)}.jd-neg-proposed{background:#FFF7E0;border-color:#E0C97F}.jd-neg-agreed{background:#E6F4EA;border-color:#7FA98B}.jd-neg-rejected{background:#FDECEA;border-color:#D99A94}.jd-neg-parked{background:#EEF0F3;border-color:#AAB2BD}.jd-neg-suggested{outline:2px dashed #E0C97F;outline-offset:1px}.jd-neg-confirmed{outline:2px solid #7FA98B;outline-offset:1px}.jd-matrix-table-wrap{max-height:420px;overflow:auto;margin:8px 0}.jd-matrix-table{border-collapse:collapse;width:100%;font-size:12px}.jd-matrix-table th,.jd-matrix-table td{border:1px solid var(--ds-border);padding:4px 6px;vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere}.jd-matrix-table th{position:sticky;top:0;background:var(--ds-surface-card)}.jd-column-editor input,.jd-column-editor select,.jd-column-editor textarea{font:inherit;font-size:12px;margin:2px 4px 2px 0;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:4px}.jd-column-editor textarea{width:100%}.jd-matrix-cell-stale{background:#FFF7E0}.mc-cell{position:relative;font-size:12px;line-height:1.5}.mc-cell-row{display:flex;align-items:center;gap:6px;min-height:24px;cursor:pointer;padding:2px 4px;border-radius:4px}.mc-cell-row:hover{background:var(--ds-surface-subtle)}.mc-cell-collapsed{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mc-flag{display:inline-flex;align-items:center;gap:2px;font-size:10px;padding:1px 5px;border-radius:9px;border:1px solid transparent;flex:none}.mc-flag-green{background:#E6F4EA;border-color:#7FA98B;color:#1F5E35}.mc-flag-grey{background:#EEF0F3;border-color:#AAB2BD;color:#4A5563}.mc-flag-yellow{background:#FFF7E0;border-color:#E0C97F;color:#6E5510}.mc-flag-red{background:#FDECEA;border-color:#D99A94;color:#8E2620}.mc-flag-label{font-weight:600}.mc-cell-overlay{position:absolute;left:0;top:0;z-index:50;min-width:260px;max-width:520px;background:var(--ds-surface-card);border:1px solid var(--ds-border);border-radius:5px;box-shadow:0 6px 18px rgba(0,0,0,.14)}.mc-cell-overlay-body{position:relative;padding:8px 12px 8px 8px;max-height:320px;overflow:auto}.mc-cell-overlay-footer{display:flex;justify-content:flex-end;padding:4px 8px;border-top:1px solid var(--ds-border)}.mc-see-details{display:inline-flex;align-items:center;gap:4px;font:inherit;font-size:11px;background:transparent;border:0;color:var(--ds-text-muted);cursor:pointer}.mc-expand-icon{width:12px;height:12px}.mc-pill{display:inline-block;padding:1px 6px;border-radius:9px;font-size:10px;font-weight:600;line-height:1.4;margin:0 2px}.mc-pill-yes{background:#E6F4EA;color:#1F5E35}.mc-pill-no{background:#FDECEA;color:#8E2620}.mc-pill-muted{background:#EEF0F3;color:#4A5563}.mc-pill-currency{background:#E8F0FE;color:#1B4B9A}.mc-pill-tag-0{background:#E8F0FE;color:#1B4B9A}.mc-pill-tag-1{background:#F3E8FD;color:#5B2A86}.mc-pill-tag-2{background:#FDE8F1;color:#8E2663}.mc-pill-tag-3{background:#FFF0E0;color:#8A4A12}.mc-pill-tag-4{background:#E0F5F2;color:#1F6057}.mc-pill-tag-5{background:#FFF7E0;color:#6E5510}.mc-pill-tag-6{background:#E8E9FD;color:#33347E}.mc-pill-tag-7{background:#FDE8E8;color:#8E2620}.mc-citation-marker{display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:50%;background:#E3E6EA;color:#3C4652;font-size:9px;font-weight:600;margin:0 2px;vertical-align:super;cursor:pointer}.mc-citation-marker:hover{background:#CDD2D8}.mc-md-p{margin:0 0 4px}.mc-md-ul{list-style:disc;padding-left:16px;margin:2px 0}.mc-md-ol{list-style:decimal;padding-left:16px;margin:2px 0}.mc-md-code{background:#EEF0F3;padding:1px 3px;border-radius:3px;font-family:ui-monospace,monospace;font-size:11px}.mc-md-link{color:#1B4B9A;text-decoration:underline}.mc-cell-generating .mc-skeleton,.mc-skeleton{height:14px;width:100%;border-radius:4px;background:#EEF0F3;animation:mc-pulse 1.4s ease-in-out infinite}@keyframes mc-pulse{0%,100%{opacity:1}50%{opacity:.45}}.mc-cell-error{display:flex;align-items:center;gap:4px;color:#8E2620}.mc-error-icon{width:14px;height:14px}.mc-cell-pending,.mc-cell-empty{min-height:18px}.mc-verification{font-size:10px;padding:1px 5px;border-radius:4px;border:1px solid var(--ds-border);color:var(--ds-text-muted);flex:none}.mc-verification-needs_review{background:#FFF7E0;border-color:#E0C97F;color:#6E5510}.mc-verification-ok{background:#E6F4EA;border-color:#7FA98B;color:#1F5E35}.mc-reasoning{margin-top:6px;font-size:11px;color:var(--ds-text-muted)}.mc-reasoning summary{cursor:pointer}.mc-stale{color:#8E2620}.mc-cell-citations-row{margin-top:4px}`;
+var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, DraftJobsPanel, AiSessionResumePanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, officeKindOf, officeFileTypeOf, zipMagicOk, verifyFrozenLocator, buildChatAttachment, PPTX_METHOD_GUIDE, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, renderDeliveriesPanel, deliveryPane, renderSummaryPanel, renderWorkReportPanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderLitigationPanel, renderSpecializedPanel, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiButler, renderStanceConfirmPanel, renderDeliverySetPanel, renderMemoView, renderVerifyReportView, renderInsightPanel, MatrixPage, renderRunSteps, renderAttempt, matrixStepStrict, MatrixReviewPage, renderMatrixTable, renderColumnEditor, renderCellByDto, renderExportButton, matrixApplyPresetOnRename, presetForTitle, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, apply(ctx) {
   ctx.effect(() => {
     const style = document.createElement("style");
     style.textContent = css;
@@ -15069,5 +31111,21 @@ var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], clas
 } };
 /*! @license DOMPurify 3.5.1 | (c) Cure53 and other contributors | Released under the Apache license 2.0 and Mozilla Public License 2.0 | github.com/cure53/DOMPurify/blob/3.5.1/LICENSE */
 /*! regenerator-runtime -- Copyright (c) 2014-present, Facebook, Inc. -- license (MIT): https://github.com/babel/babel/blob/main/packages/babel-helpers/LICENSE */
+/*! Bundled license information:
+
+lucide-react/dist/esm/shared/src/utils.js:
+lucide-react/dist/esm/defaultAttributes.js:
+lucide-react/dist/esm/Icon.js:
+lucide-react/dist/esm/createLucideIcon.js:
+lucide-react/dist/esm/icons/circle-alert.js:
+lucide-react/dist/esm/icons/expand.js:
+lucide-react/dist/esm/lucide-react.js:
+  (**
+   * @license lucide-react v0.544.0 - ISC
+   *
+   * This source code is licensed under the ISC license.
+   * See the LICENSE file in the root directory of this source tree.
+   *)
+*/
 
 const __plugin=module.exports.default??module.exports;return __plugin;}});

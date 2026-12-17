@@ -14,7 +14,7 @@ from typing import Any
 
 try:
     from openpyxl import Workbook, load_workbook
-    from openpyxl.styles import PatternFill
+    from openpyxl.styles import Alignment, Font, PatternFill
 except Exception as exc:  # pragma: no cover
     Workbook = None  # type: ignore[assignment]
     IMPORT_ERROR = str(exc)
@@ -116,11 +116,27 @@ def cmd_from_json(args: argparse.Namespace) -> None:
                 if not isinstance(row, list):
                     continue
                 sheet.append(row)
-                if args.text_cells and row:
+                if (args.text_cells or args.header_style) and row:
                     for cell in sheet[sheet.max_row]:
                         if isinstance(cell.value, str):
                             cell.data_type = "s"
                 written_cells += len(row)
+        # P06-W51：from-json 可选导出样式（仅 --header-style 时启用；原调用行为不变）。
+        if args.header_style:
+            header_fill = PatternFill(fill_type="solid", fgColor="FFF3F4F6")
+            header_font = Font(bold=True)
+            header_align = Alignment(vertical="center", wrap_text=True)
+            body_align = Alignment(vertical="top", wrap_text=True)
+            if sheet.max_row >= 1:
+                for cell in sheet[1]:
+                    cell.font = header_font
+                    cell.fill = header_fill
+                    cell.alignment = header_align
+            for data_row in range(2, sheet.max_row + 1):
+                for cell in sheet[data_row]:
+                    cell.alignment = body_align
+            for col_idx in range(1, sheet.max_column + 1):
+                sheet.column_dimensions[sheet.cell(row=1, column=col_idx).column_letter].width = 40
         if args.text_cells:
             highlighted = sheet_spec.get("highlight_rows", [])
             if not isinstance(highlighted, list) or any(type(n) is not int or n < 2 or n > sheet.max_row for n in highlighted):
@@ -242,6 +258,7 @@ def build_parser() -> argparse.ArgumentParser:
     create.add_argument("--spec", required=True)
     create.add_argument("--output", required=True)
     create.add_argument("--text-cells", action="store_true", help="以文本类型写入所有字符串")
+    create.add_argument("--header-style", action="store_true", help="P06-W51：首行加粗灰底+wrap+列宽40，字符串按字面文本写入")
     create.set_defaults(func=cmd_from_json)
 
     replace = sub.add_parser("replace")

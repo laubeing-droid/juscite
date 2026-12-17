@@ -5,7 +5,8 @@
 // 不移植 Elixir/Phoenix/Jido/ReqLLM/模型表/凭据；结果先为候选草稿/定位信息，确认后才走
 // 现 docs CANONICAL 或 docx_edit（不自动覆盖原件）。
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { inflateRawSync } from 'node:zlib'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -36,6 +37,21 @@ import {
 import NDA_TABULAR_COLUMNS from './upstream/mike-workflows/nda-tabular-review/table-columns.json' with { type: 'json' }
 import COMMERCIAL_AGREEMENT_COLUMNS from './upstream/workflow-schema-workflows/commercial-agreement-tabular-review/table-columns.json' with { type: 'json' }
 import MA_DILIGENCE_COLUMNS from './upstream/diligence/ma-diligence.json' with { type: 'json' }
+// P06-W51（A0050/A0057）：review-anchor 13 列预设资产（含中文别名表，AGPL-3.0）与
+// 表格引用协议闭包（mike citeSources 适配；逐字回核经 flow quote_back_verify）。
+import {
+  PROMPT_PRESETS as review-anchor_COLUMN_PRESETS,
+  COLUMN_PRESETS_ZH_ALIASES,
+  getPresetConfig as review-anchorGetPresetConfig,
+} from './upstream/review-anchor/column-presets.js'
+import {
+  CITE_TABLE_CELLS_TOOL,
+  MAX_CITATIONS,
+  buildCitationStore,
+  tabularCitations,
+  createCitationRecorder,
+  resolveCellTarget,
+} from './matrix-citations.js'
 
 /**
  * P02-W51 A0844：给同一矩阵列/任务配置挂 outputLanguage 规范 tag 与语言约束。
@@ -1842,6 +1858,39 @@ export function createMatrixService({ db, docs, docx, modelText, http, modelCata
   service.importWorkflowColumns = matrixReviews.importWorkflowColumns
   service.validateWorkflowColumns = matrixReviews.validateWorkflowColumns
   service.syncRowsForDocumentChange = matrixReviews.syncRowsForDocumentChange
+  // P06-W51：矩阵内容层（列预设 / 列提示起草 / XLSX 导出投影 / 引用协议）。
+  const citationRecorders = new Map()
+  service.listColumnPresets = listColumnPresets
+  service.importColumnPresets = importColumnPresets
+  service.buildMatrixExportProjection = matrixReviews.buildMatrixExportProjection
+  service.formatPromptSuffix = formatPromptSuffix
+  service.draftColumnPrompt = async (input = {}, options = {}) => {
+    const rawModel = typeof input?.model === 'string' ? input.model.trim() : ''
+    let model = rawModel
+    if (model !== '' && taskPreferences && typeof taskPreferences.resolve === 'function') {
+      const catalog = typeof modelCatalog === 'function' ? modelCatalog() : resolveModelCatalog(process.env)
+      const resolved = taskPreferences.resolve({ task: 'review.matrix', explicitModel: rawModel, catalog })
+      if (!resolved?.ok) return { ok: false, status: 502, code: resolved?.code || 'model_unavailable', error: resolved?.error || '模型不可用', reason_code: resolved?.code || 'model_unavailable' }
+      model = resolved.model
+    }
+    if (!model) {
+      const catalog = typeof modelCatalog === 'function' ? modelCatalog() : resolveModelCatalog(process.env)
+      if (taskPreferences && typeof taskPreferences.resolve === 'function') {
+        const resolved = taskPreferences.resolve({ task: 'review.matrix', explicitModel: '', catalog })
+        if (resolved?.ok) model = resolved.model
+        else if (resolved?.code === 'model_removed') return { ok: false, status: 502, code: 'model_unavailable', error: resolved.error, reason_code: 'model_removed' }
+      }
+      if (!model) {
+        const resolved = resolveFallbackChain({ task: 'review.matrix' }, undefined, { catalog, preferences: taskPreferences?.all?.() ?? {} })
+        if (resolved?.ok) model = resolved.primary.modelId
+      }
+    }
+    if (!model) return { ok: false, status: 502, code: 'model_unavailable', error: '未配置可用模型，无法起草列提示（未修改列）' }
+    const complete = typeof modelText?.complete === 'function' ? modelText.complete.bind(modelText) : undefined
+    return draftColumnPrompt({ ...input, model }, { complete, signal: options.signal, timeoutMs: options.timeoutMs })
+  }
+  service.exportReview = async (input = {}, options = {}) => exportMatrixReview(service, input, { ...options, docx, executeSkill: options.executeSkill })
+  service.citeTableCells = async (input = {}, context = {}) => citeReviewCells(service, input, context, citationRecorders)
 
   service._readSource = readSource
   return service
@@ -3033,16 +3082,47 @@ export function createMatrixReviews({ db, docs = null, docx = null } = {}) {
   }
 
   function loadReviewCells(reviewId) {
+    const columnsById = new Map(loadReviewColumns(reviewId).map(column => [column.id, column]))
     const rows = db.prepare(`SELECT c.*, r.sort_index AS row_sort, col.idx AS col_idx
       FROM doc_matrix_cells c LEFT JOIN doc_matrix_rows r ON r.id=c.row_id LEFT JOIN doc_matrix_columns col ON col.id=c.column_id
       WHERE c.review_id=? ORDER BY COALESCE(r.sort_index,0), COALESCE(col.idx,0), c.id`).all(reviewId)
-    return rows.map(row => ({
-      id: row.id, reviewId: row.review_id, rowId: row.row_id, columnId: row.column_id,
-      columnIndex: row.col_idx ?? null, documentId: row.document_id || null,
-      generation: row.generation, status: row.status, content: row.content,
-      sourceRevision: row.source_revision, stale: row.stale === 1,
-      createdAt: row.created_at, updatedAt: row.updated_at,
-    }))
+    return rows.map(row => {
+      // P06-W51（A0048/A0082）：格 DTO 扩展 status/error/source/version/verification；
+      // 解析失败/坏 JSON 原样保原文不截断；未生成（queued/pending/generating）与
+      // 已生成空值分开；无来源版本字段的老格 verification 保持 null（不显示徽标）。
+      const parsed = parseCellContent(row.content)
+      const column = columnsById.get(row.column_id) ?? null
+      const isError = row.status === 'error'
+      const errorText = isError ? ((parsed?.summary ?? '') || String(row.content ?? '').trim() || '') : ''
+      const hasSourceVersion = Boolean((Number(row.source_revision) || 0) > 0 || (Number(row.generation) || 0) > 0)
+      const hasSource = Boolean((Number(row.source_revision) || 0) > 0 || parsed?.source)
+      const verification = hasSourceVersion && parsed && row.status === 'done'
+        ? checkCellFormat({
+          summary: parsed.summary,
+          reasoning: parsed.reasoning,
+          format: column?.format ?? '',
+          tags: column?.tags ?? [],
+          confidence: parsed.confidence,
+          hasSource,
+        })
+        : null
+      return {
+        id: row.id, reviewId: row.review_id, rowId: row.row_id, columnId: row.column_id,
+        columnIndex: row.col_idx ?? null, documentId: row.document_id || null,
+        generation: row.generation, status: row.status, content: row.content,
+        sourceRevision: row.source_revision, stale: row.stale === 1,
+        createdAt: row.created_at, updatedAt: row.updated_at,
+        parsedInfo: parsed ? {
+          summary: parsed.summary, flag: parsed.flag ?? null, reasoning: parsed.reasoning,
+          ...(parsed.confidence !== undefined ? { confidence: parsed.confidence } : {}),
+          ...(parsed.source ? { source: parsed.source } : {}),
+        } : null,
+        error: errorText,
+        source: { documentId: row.document_id || null, sourceRevision: row.source_revision ?? 0 },
+        version: { generation: row.generation, sourceRevision: row.source_revision ?? 0, updatedAt: row.updated_at },
+        verification,
+      }
+    })
   }
 
   // P13-W153（U0270）：审查矩阵来源文书的三态（原件保存/可开 PDF 预览/解析覆盖），
@@ -3141,7 +3221,16 @@ export function createMatrixReviews({ db, docs = null, docx = null } = {}) {
       queuedCells: byStatus.queued ?? 0,
       updatedAt: review.updatedAt,
     }
-    return { ok: true, review, columns, rows: rowsWithUploadState, cells, diff }
+    // P06-W51（A0082）：reported confidence < 0.7 或需复核的格单列，供人工复核列表；
+    // 这是模型自报分，不是校准概率，也不把「抽取有效」当法律效力结论。
+    const needsReviewCells = cells
+      .filter(cell => cell.verification && cell.verification.status === 'needs_review')
+      .map(cell => ({
+        cellId: cell.id, rowId: cell.rowId, columnId: cell.columnId,
+        confidence: cell.parsedInfo?.confidence ?? null,
+        reasons: cell.verification.reasons,
+      }))
+    return { ok: true, review, columns, rows: rowsWithUploadState, cells, diff, needsReviewCells }
   }
 
   function prepareIncomingColumns(input, { allowId = true } = {}) {
@@ -3487,11 +3576,79 @@ export function createMatrixReviews({ db, docs = null, docx = null } = {}) {
     return { ok: true, assetId: assetId ?? undefined, variant, columnCount: columns.length, columns, persisted: false }
   }
 
+  // P06-W51（A0052）：审查矩阵 XLSX 导出投影（照 review-anchor exportToExcel.ts 规则：
+  // 动态列排序、文书行×列、pending/generating/queued 空、error 写 Error、
+  // 引用剥除、[[tag]]/[[Yes]] 保文本、普通 [2026] 保留、文件名 sanitizeFilename）。
+  // 同步读取当时的 review revision 快照；导出中途的变更不影响本次文件。
+  function buildMatrixExportProjection(input = {}, options = {}) {
+    if (options.signal?.aborted) return { ok: false, code: 'aborted', error: '已取消' }
+    const reviewId = typeof input === 'string' ? input : (input.reviewId ?? input.review_id ?? input.id ?? '')
+    const row = loadReviewRow(reviewId)
+    if (!row) return { ok: false, code: 'review_not_found', error: `审查矩阵不存在：${String(reviewId)}` }
+    const expectedRaw = input && typeof input === 'object' ? (input.expectedRevision ?? input.expected_revision) : undefined
+    if (expectedRaw !== undefined && expectedRaw !== null) {
+      if (!Number.isSafeInteger(Number(expectedRaw))) return { ok: false, code: 'invalid_revision', error: 'expectedRevision 必须是整数' }
+      if (Number(expectedRaw) !== row.revision) {
+        return { ok: false, code: 'revision_conflict', error: `矩阵已被其他窗口更新（当前 r${row.revision}，请求基于 r${Number(expectedRaw)}）`, expectedRevision: Number(expectedRaw), currentRevision: row.revision }
+      }
+    }
+    const review = serializeReview(row)
+    const columns = [...loadReviewColumns(review.id)].sort((a, b) => a.index - b.index || String(a.id).localeCompare(String(b.id)))
+    const rows = loadReviewRows(review.id)
+    const cells = loadReviewCells(review.id)
+    const cellByKey = new Map(cells.map(cell => [`${cell.rowId}:${cell.columnId}`, cell]))
+    const labelOf = rowItem => {
+      if (rowItem.documentId) {
+        try {
+          const doc = docs?.getDocument?.(String(rowItem.documentId))
+          if (doc && !doc.deleted_at) return String(doc.filename || doc.title || rowItem.label || doc.id)
+        } catch { /* 文书读不到时退回行标签，不伪造空 */ }
+      }
+      return String(rowItem.label ?? rowItem.id ?? '')
+    }
+    const header = ['Document', ...columns.map(column => column.name)]
+    const dataRows = rows.map(rowItem => [
+      labelOf(rowItem),
+      ...columns.map(column => formatCellForExport(cellByKey.get(`${rowItem.id}:${column.id}`))),
+    ])
+    const sourceHeader = ['Row ID', 'Row', 'Document ID', 'Source Revision', 'Column ID', 'Column', 'Format', 'Status', 'Stale', 'Cell Revision', 'Value', 'Reasoning', 'Citations']
+    const sourceRows = []
+    for (const rowItem of rows) {
+      const documentId = rowItem.documentId || rowItem.sourceIds?.[0] || ''
+      const sourceRevision = String(rowItem.sources?.[0]?.sourceRevision ?? '')
+      for (const column of columns) {
+        const cell = cellByKey.get(`${rowItem.id}:${column.id}`) ?? null
+        const parsed = cell?.parsedInfo ?? parseCellContent(cell?.content)
+        const citations = parsed ? extractCitationMarkers(parsed.summary).map(item => item.raw) : []
+        sourceRows.push([
+          rowItem.id, labelOf(rowItem), String(documentId), sourceRevision,
+          column.id, column.name, column.format, cell?.status ?? 'missing',
+          cell?.stale ? '1' : '0', String(cell?.generation ?? ''),
+          formatCellForExport(cell), parsed?.reasoning ?? '', citations.length ? JSON.stringify(citations) : '',
+        ])
+      }
+    }
+    return {
+      ok: true,
+      reviewId: review.id,
+      revision: review.revision,
+      title: review.title,
+      fileName: `${sanitizeFilename(review.title)}.xlsx`,
+      columns: columns.map(column => ({
+        id: column.id, index: column.index, name: column.name, format: column.format,
+        ...(column.tags ? { tags: [...column.tags] } : {}),
+      })),
+      header,
+      rows: dataRows,
+      sourceSheet: { name: 'Sources', header: sourceHeader, rows: sourceRows },
+    }
+  }
+
   return {
     ensureTables: () => ensureMatrixReviewTables(db),
     listReviews, createReview, updateReview, deleteReview, reviewDetail,
     importWorkflowColumns, validateWorkflowColumns, syncRowsForDocumentChange,
-    parseColumnsYaml, loadColumnAsset,
+    parseColumnsYaml, loadColumnAsset, buildMatrixExportProjection,
   }
 }
 
@@ -3557,5 +3714,661 @@ export function registerMatrixReviewTools(ctx, { service, defineTool }) {
       })
     },
     presentCall: () => ({ card: 'generic', title: '读取审查矩阵', kind: 'read' }),
+  }))
+}
+
+
+// ===========================================================================
+// P06-W51（A0047/A0048/A0050/A0051/A0052/A0057/A0082）矩阵列内容层：
+// 格式后缀、列预设、列提示生成、单元格协议、COL/ROW 引用与 XLSX 导出。
+// 来源（均已逐件登记于 plugins/dsh-engine/PROVENANCE.md 本包节）：
+// - mike backend/src/modules/tabular/tabular.shared.ts:256-315（MIT）：
+//   parseCellContent 读面闭包（对象/JSON 字符串/value 旧字段；坏 JSON 原样 grey 不截断）；
+// - mike backend/src/modules/tabular/tabular.prompt.ts:19-42（MIT）：
+//   formatPromptSuffix 九类格式指令与 yes_no/date/tag reasoning 引文指令照搬；
+// - mike tabular.prompt.ts:60-166（MIT）：draftColumnPrompt 提示构造/JSON 提取/
+//   非空失败语义；模型调用改注入的 modelText.complete 纯文本口（不建回合）；
+// - review-anchor frontend .../exportToExcel.ts（AGPL-3.0）：formatCellForExport/
+//   sanitizeFilename 与列×格投影；写簿换现 xlsx_worker from-json（--header-style）；
+// - review-anchor columnPresets.ts（AGPL-3.0）：整模块落在 upstream/review-anchor/column-presets.js；
+// - review-anchor backend tabular.ts:910-945（AGPL-3.0）：旧 CITATIONS 尾块兼容（matrix-citations.js）。
+// 改过的原文件一律不加文件头来源声明（集中令）。
+// ===========================================================================
+
+const CELL_FLAGS = ['green', 'grey', 'yellow', 'red']
+
+function numberOrUndefined(value) {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined
+}
+
+/**
+ * 单元格结构化协议读取面（mike tabular.shared.ts parseCellContent 照搬 + 扩展）：
+ * - 对象：有 summary/value 字段即按结构读取；合法 flag 才保留，非法 flag → undefined；
+ * - JSON 字符串：summary ?? value（trim）；合法 flag 才保留；
+ * - 坏 JSON / 非对象 JSON：原样保原文（不截断）flag=grey；
+ * - 空串/null/undefined/数字/布尔 → null。
+ * 扩展字段（A0048/A0082）：reported_confidence/confidence 数值与 source 对象随结构透出。
+ */
+export function parseCellContent(raw) {
+  if (raw === undefined || raw === null || raw === '') return null
+  if (typeof raw === 'object') {
+    const c = raw
+    if (c !== null && !Array.isArray(c) && ('summary' in c || 'value' in c)) {
+      const confidence = numberOrUndefined(c.reported_confidence ?? c.confidence)
+      return {
+        summary: String(c.summary ?? c.value ?? ''),
+        flag: CELL_FLAGS.includes(c.flag) ? c.flag : undefined,
+        reasoning: typeof c.reasoning === 'string' ? c.reasoning : '',
+        ...(confidence !== undefined ? { confidence } : {}),
+        ...(c.source && typeof c.source === 'object' ? { source: c.source } : {}),
+      }
+    }
+    return null
+  }
+  if (typeof raw === 'string') {
+    let parsed
+    try { parsed = JSON.parse(raw) } catch { return { summary: raw, flag: 'grey', reasoning: '' } }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { summary: raw, flag: 'grey', reasoning: '' }
+    const confidence = numberOrUndefined(parsed.reported_confidence ?? parsed.confidence)
+    return {
+      summary: String(parsed.summary ?? parsed.value ?? '').trim(),
+      flag: CELL_FLAGS.includes(parsed.flag) ? parsed.flag : undefined,
+      reasoning: typeof parsed.reasoning === 'string' ? parsed.reasoning : '',
+      ...(confidence !== undefined ? { confidence } : {}),
+      ...(parsed.source && typeof parsed.source === 'object' ? { source: parsed.source } : {}),
+    }
+  }
+  return null
+}
+
+/**
+ * 生成侧解析（mike tabular.extract.ts queryTabularCell 失败语义）：模型输出合法 JSON
+ * → 取 summary/value（空则 Not addressed）、合法 flag、reasoning；坏 JSON/坏形状 →
+ * 原文 trim().slice(0, 500) + flag=grey（恰 ≤500 字符）。历史读面 parseCellContent
+ * 不截断既有内容。空输出 → null。
+ */
+export function parseGeneratedCellContent(rawText) {
+  const trimmed = String(rawText ?? '').trim()
+  if (!trimmed) return null
+  const unfenced = trimmed.replace(/^```(?:json)?\s*\n?/i, '').replace(/\n?```$/, '').trim()
+  let parsed
+  try { parsed = JSON.parse(unfenced) } catch {
+    return { summary: trimmed.slice(0, 500), flag: 'grey', reasoning: '' }
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return { summary: trimmed.slice(0, 500), flag: 'grey', reasoning: '' }
+  }
+  const summary = String(parsed.summary ?? parsed.value ?? '').trim()
+  const confidence = numberOrUndefined(parsed.reported_confidence ?? parsed.confidence)
+  return {
+    summary: summary || 'Not addressed',
+    flag: CELL_FLAGS.includes(parsed.flag) ? parsed.flag : 'grey',
+    reasoning: String(parsed.reasoning ?? ''),
+    ...(confidence !== undefined ? { confidence } : {}),
+    ...(parsed.source && typeof parsed.source === 'object' ? { source: parsed.source } : {}),
+  }
+}
+
+/**
+ * 九类格式约束后缀（mike tabular.prompt.ts:19-42 逐字照搬）：
+ * bulleted_list/number/percentage/monetary_amount/currency/yes_no/date/tag 各注入；
+ * text/未知/空返回 ''（不发明 monetary 别名；monetary_amount 为唯一金额键）。
+ * yes_no/date/tag 强制 reasoning 携带 [[document:...||page:N||quote:...]] 行内引用；
+ * tag 限定枚举（tags 为空时返回 ''）。
+ */
+export function formatPromptSuffix(format, tags) {
+  switch (format) {
+    case 'bulleted_list':
+      return ' The "summary" field in your JSON response must be a markdown bulleted list only — no prose. Format: each item on its own line, prefixed with "* " (asterisk + single space), e.g.\n* First item\n* Second item\n* Third item'
+    case 'number':
+      return ' The "summary" field in your JSON response must be a single number only. No units or explanation.'
+    case 'percentage':
+      return ' The "summary" field in your JSON response must be a single percentage value only (e.g. 42%). No explanation.'
+    case 'monetary_amount':
+      return ' The "summary" field in your JSON response must be the monetary value only, including currency symbol (e.g. $1,234.56). No explanation.'
+    case 'currency':
+      return ' The "summary" field in your JSON response must contain only the currency code(s). Wrap each code in double square brackets, e.g. [[USD]] or [[EUR]]. No other text.'
+    case 'yes_no':
+      return ' The "summary" field in your JSON response must be [[Yes]] or [[No]] only. The "reasoning" field MUST include an inline citation [[document:SOURCE_DOCUMENT_ID||page:N||quote:verbatim excerpt ≤25 words]] pointing to the exact language in the document that supports the Yes/No answer.'
+    case 'date':
+      return ' The "summary" field in your JSON response must be the date only in DD Month YYYY format (e.g. 1 January 2024). If a range, give both dates separated by an em dash. The "reasoning" field MUST include an inline citation [[document:SOURCE_DOCUMENT_ID||page:N||quote:verbatim excerpt ≤25 words]] pointing to the exact place in the document where the date is found.'
+    case 'tag':
+      return tags?.length
+        ? ` The "summary" field in your JSON response must contain exactly one tag wrapped in double square brackets. Available tags: ${tags.map(t => `[[${t}]]`).join(', ')}. No other text. The "reasoning" field MUST include an inline citation [[document:SOURCE_DOCUMENT_ID||page:N||quote:verbatim excerpt ≤25 words]] pointing to the exact language in the document that supports the chosen tag.`
+        : ''
+    default:
+      return ''
+  }
+}
+
+/**
+ * 列提示起草（mike tabular.prompt.ts draftColumnPrompt 改签名）：
+ * input={title, format, documentName, tags, model?}；options={complete, signal, timeoutMs}，
+ * complete = ctx.modelText.complete 纯文本口（不建 Pi 回合/不写第二会话库）。
+ * 系统/用户提示照搬原构造；格式指令不写进 prompt 正文，由 formatPromptSuffix 另路追加。
+ * 失败语义：缺 title→400 validation_error；模型拒绝/空/坏 JSON/空 prompt→502 具名
+ * （prompt_failed / prompt_empty / prompt_timeout）；取消→499 cancelled。纯函数不写列。
+ */
+export async function draftColumnPrompt(input = {}, options = {}) {
+  const complete = options.complete
+  const title = typeof input?.title === 'string' ? input.title.trim() : ''
+  if (!title) return { ok: false, status: 400, code: 'validation_error', error: 'title is required' }
+  if (typeof complete !== 'function') return { ok: false, status: 503, code: 'model_unavailable', error: '模型通道不可用（modelText.complete 未接线）' }
+  const format = typeof input.format === 'string' && input.format.trim() ? input.format.trim() : 'text'
+  const tags = Array.isArray(input.tags) ? input.tags.map(tag => String(tag)).filter(Boolean) : []
+  const documentName = typeof input.documentName === 'string' ? input.documentName.trim()
+    : typeof input.document_name === 'string' ? input.document_name.trim() : ''
+  const formatDescriptions = {
+    text: 'free-form text',
+    bulleted_list: 'a bulleted list',
+    number: 'a single number',
+    percentage: 'a percentage value',
+    monetary_amount: 'a monetary amount',
+    currency: 'a currency code',
+    yes_no: 'Yes or No',
+    date: 'a date',
+    tag: tags.length ? `one of these tags: ${tags.join(', ')}` : 'a tag',
+  }
+  const formatHint = formatDescriptions[format] ?? 'free-form text'
+  const tagsNote = format === 'tag' && tags.length ? `\nAvailable tags: ${tags.join(', ')}` : ''
+  const docNote = documentName ? `\nDocument type/name: ${documentName}` : ''
+  const userMessage =
+    `Column title: ${title}` +
+    docNote +
+    `\nExpected response format: ${formatHint}` +
+    tagsNote +
+    `\n\nWrite the best extraction prompt for a legal tabular review column with this title. ` +
+    `Do NOT include any instruction about the response format in the prompt — ` +
+    `format handling is applied separately and must not be duplicated inside the prompt text.`
+  const systemPrompt = 'You write high-quality column prompts for legal tabular review workflows. Return only valid JSON with a single field: {"prompt": string}. The prompt you write must focus solely on what to extract — never on how to format the response.'
+  const model = typeof input.model === 'string' && input.model.trim() ? input.model.trim() : 'auto'
+  const signal = options.signal
+  const cancelled = () => ({ ok: false, status: 499, code: 'cancelled', error: '已取消（未生成提示，未修改列）' })
+  if (signal?.aborted) return cancelled()
+  let completion
+  try {
+    completion = await complete({
+      model,
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userMessage },
+      ],
+      maxTokens: 512,
+      timeoutMs: options.timeoutMs ?? input.timeoutMs ?? 60_000,
+      signal,
+    })
+  } catch (error) {
+    if (signal?.aborted || error?.code === 'aborted' || error?.name === 'AbortError' || error?.code === 'model_text_aborted') return cancelled()
+    const message = String(error?.message ?? error)
+    const timedOut = error?.code === 'provider_timeout' || error?.code === 'timeout' || error?.name === 'TimeoutError' || /timeout|timed out/i.test(message)
+    return timedOut
+      ? { ok: false, status: 502, code: 'prompt_timeout', error: '起草列提示超时（未修改列）' }
+      : { ok: false, status: 502, code: 'prompt_failed', error: `Failed to generate prompt from LLM: ${message}` }
+  }
+  if (signal?.aborted) return cancelled()
+  const raw = String(completion?.text ?? '').trim()
+  const unfenced = raw.replace(/^```(?:json)?\s*\n?/i, '').replace(/\n?```$/, '').trim()
+  let parsed
+  try { parsed = JSON.parse(unfenced) } catch {
+    return { ok: false, status: 502, code: 'prompt_failed', error: 'Failed to generate prompt from LLM' }
+  }
+  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && typeof parsed.prompt === 'string' && parsed.prompt.trim()) {
+    const prompt = parsed.prompt.trim()
+    return {
+      ok: true,
+      data: { prompt, source: 'llm' },
+      prompt,
+      source: 'llm',
+      format,
+      ...(tags.length ? { tags: [...tags] } : {}),
+      format_suffix: formatPromptSuffix(format, tags),
+    }
+  }
+  return { ok: false, status: 502, code: 'prompt_empty', error: 'LLM returned an empty prompt' }
+}
+
+/** review-anchor exportToExcel.ts sanitizeFilename 照搬：去非法文件名字符/折叠空白/截 80 字符。 */
+export function sanitizeFilename(name) {
+  return (
+    String(name ?? '')
+      .replace(/[\\/:*?"<>|]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 80) || 'Tabular Review'
+  )
+}
+
+/** 抽取 summary 中的真实引文标记（page/sheet/cell + quote 携带 ||）；普通 [2026] 不算。 */
+export function extractCitationMarkers(text) {
+  const markers = []
+  const source = String(text ?? '')
+  const pattern = /\[\[([^\[\]]*\|\|[^\[\]]*)\]\]/g
+  let match
+  while ((match = pattern.exec(source)) !== null) {
+    const body = match[1]
+    if (!/\b(?:page|quote|sheet|cell)\s*:/i.test(body)) continue
+    const parts = body.split('||').map(part => part.trim())
+    const pagePart = parts.find(part => /^page\s*:/i.test(part))
+    const quotePart = parts.find(part => /^quote\s*:/i.test(part))
+    markers.push({
+      raw: match[0],
+      page: pagePart ? pagePart.replace(/^page\s*:\s*/i, '') : '',
+      quote: quotePart ? quotePart.replace(/^quote\s*:\s*/i, '') : '',
+    })
+  }
+  return markers
+}
+
+/**
+ * 导出文本清洗（review-anchor formatCellForExport 规则）：真实 page/document 引文去掉、
+ * §N§ 引用占位去掉、[[标签]] 去双括号保文本（[[Yes]]→Yes、tag 保文本），
+ * 普通 [2026] 数字保留；空白折叠不改换行。
+ */
+export function stripCitationsForExport(text) {
+  let out = String(text ?? '')
+  out = out.replace(/\[\[(?:document:[^\[\]|]*\|\|)?(?:page\s*:\s*[^\[\]|]+|sheet\s*:[^\[\]|[]+\|\|cell\s*:[^\[\]|]+)\|\|[^\[\]]*\]\]/gi, '')
+  out = out.replace(/\[\[[^\[\]]*\|\|[^\[\]]*\]\]/g, '')
+  out = out.replace(/§\d+§/g, '')
+  out = out.replace(/\[\[([^\]]+)\]\]/g, '$1')
+  return out.replace(/[ \t]+/g, ' ').trim()
+}
+
+/** 单格导出值（review-anchor formatCellForExport）：pending/generating/queued 空、error→Error、其余清洗。 */
+export function formatCellForExport(cell) {
+  if (!cell) return ''
+  const status = String(cell.status ?? '')
+  if (status === 'pending' || status === 'generating' || status === 'queued') return ''
+  if (status === 'error') return 'Error'
+  const parsed = cell.parsedInfo ?? parseCellContent(cell.content)
+  const summary = parsed?.summary ?? ''
+  if (!summary) return ''
+  return stripCitationsForExport(summary)
+}
+
+/** 行内引文判定（yes_no/date/tag 的 reasoning 必须携带 page 或 sheet/cell 引文）。 */
+export function hasInlineCitation(text) {
+  return /\[\[[^\[\]]*(?:page\s*:\s*\d+|sheet\s*:[^\[\]|]+\|\|\s*cell\s*:[^\[\]|]+)[^\[\]]*\]\]/i.test(String(text ?? ''))
+}
+
+function isSingleDateText(value) {
+  const text = String(value ?? '').trim()
+  return /^\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4}$/.test(text) || /^\d{4}-\d{2}-\d{2}$/.test(text)
+}
+
+function isParseableDateSummary(summary) {
+  const text = String(summary ?? '').trim()
+  if (!text) return false
+  if (/^(not\s+specified|not\s+found|not\s+addressed)$/i.test(text)) return true
+  if (isSingleDateText(text)) return true
+  const parts = text.split(/\s*(?:—|–|\s+to\s+)\s*/i).map(part => part.trim()).filter(Boolean)
+  return parts.length === 2 && parts.every(isSingleDateText)
+}
+
+/**
+ * 格式边界核对（A0047/A0082）：只对对外声明有保证的列型做核对，不静默改值、
+ * 原 summary/reasoning 保留；不达标标 needs_review 并给出具名原因。
+ * - tag：必须是 [[枚举值]] 且 reasoning 带行内引文；
+ * - yes_no：[[Yes]]/[[No]]（或裸 Yes/No）且 reasoning 带引文；
+ * - date：可解析日期（或范围）且 reasoning 带引文；
+ * - number/percentage/monetary_amount/currency/bulleted_list：形状核对；
+ * - confidence < 0.7 → needs_review(low_confidence)；hasSource=false → needs_review(missing_source)。
+ */
+export function checkCellFormat(input = {}) {
+  const summary = String(input.summary ?? '').trim()
+  const reasoning = String(input.reasoning ?? '')
+  const format = String(input.format ?? '')
+  const tags = Array.isArray(input.tags) ? input.tags : []
+  const reasons = []
+  if (!summary) {
+    reasons.push('empty_summary')
+  } else {
+    const tagMatch = summary.match(/^\[\[([^\[\]]+)\]\]$/)
+    if (format === 'tag') {
+      const found = tagMatch ? tagMatch[1].trim() : null
+      if (!found) reasons.push('tag_not_wrapped')
+      else if (!tags.some(tag => tag === found)) reasons.push('tag_not_in_enum')
+      if (!hasInlineCitation(reasoning)) reasons.push('missing_citation')
+    } else if (format === 'yes_no') {
+      const normalized = tagMatch ? tagMatch[1].trim().toLowerCase() : summary.toLowerCase()
+      if (normalized !== 'yes' && normalized !== 'no') reasons.push('invalid_yes_no')
+      if (!hasInlineCitation(reasoning)) reasons.push('missing_citation')
+    } else if (format === 'date') {
+      if (!isParseableDateSummary(summary)) reasons.push('unparseable_date')
+      if (!hasInlineCitation(reasoning)) reasons.push('missing_citation')
+    } else if (format === 'number') {
+      if (!/^-?\d+(?:[.,]\d+)?$/.test(summary)) reasons.push('unparseable_number')
+    } else if (format === 'percentage') {
+      if (!/^-?\d+(?:[.,]\d+)?\s*%$/.test(summary)) reasons.push('unparseable_percentage')
+    } else if (format === 'monetary_amount') {
+      const hasCurrency = /[¥$€£₹]/.test(summary) || /\b(?:USD|EUR|CNY|RMB|GBP|JPY|HKD|SGD|AUD|CAD|CHF)\b/i.test(summary)
+      if (!hasCurrency || !/\d/.test(summary)) reasons.push('unparseable_monetary')
+    } else if (format === 'currency') {
+      if (!/^(?:\[\[[A-Z]{3}\]\])(?:\s*\[\[[A-Z]{3}\]\])*$/.test(summary)) reasons.push('invalid_currency')
+    } else if (format === 'bulleted_list') {
+      const lines = summary.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
+      if (!lines.length || !lines.every(line => /^[*-]\s+/.test(line))) reasons.push('not_bulleted_list')
+    }
+    if (typeof input.confidence === 'number' && Number.isFinite(input.confidence) && input.confidence < 0.7) reasons.push('low_confidence')
+    if (input.hasSource === false) reasons.push('missing_source')
+  }
+  const status = reasons.length === 0 ? 'ok' : (reasons.length === 1 && reasons[0] === 'empty_summary' ? 'unverified' : 'needs_review')
+  return {
+    status,
+    reasons,
+    format,
+    format_guaranteed: status === 'ok' && ['bulleted_list', 'number', 'percentage', 'monetary_amount', 'currency', 'yes_no', 'date', 'tag'].includes(format),
+    confidence: typeof input.confidence === 'number' ? input.confidence : null,
+    has_source: input.hasSource !== false,
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 列预设资产（review-anchor columnPresets.ts 13 列 + 中文别名）
+// ---------------------------------------------------------------------------
+
+export function listColumnPresets() {
+  return review-anchor_COLUMN_PRESETS.map(preset => ({
+    name: preset.name,
+    format: preset.format,
+    prompt: preset.prompt,
+    pattern: preset.matches?.source ?? '',
+    flags: preset.matches?.flags ?? 'i',
+    ...(preset.tags ? { tags: [...preset.tags] } : {}),
+    zh_aliases: [...(COLUMN_PRESETS_ZH_ALIASES[preset.name] ?? [])],
+  }))
+}
+
+/**
+ * 列预设命中（A0050）：读 upstream/review-anchor/column-presets.js 的 PROMPT_PRESETS
+ * 与中文别名表，命中返回原 getPresetConfig 内容（prompt/format/tags + name/命中方式）。
+ * 空标题/无命中返回 matched:false；复合标题取首个命中并回传 matched_by/matched_alias
+ * 供界面显示可改；不动原 13 列含义。
+ */
+export function importColumnPresets(input) {
+  if (input && typeof input === 'object' && (input.list === true || input.action === 'list')) {
+    return { ok: true, presets: listColumnPresets() }
+  }
+  const title = typeof input === 'string' ? input : String(input?.title ?? input?.name ?? '')
+  const config = review-anchorGetPresetConfig(title)
+  if (!config) return { ok: true, title, matched: false, preset: null }
+  return {
+    ok: true,
+    title,
+    matched: true,
+    name: config.name,
+    matched_by: config.matched_by,
+    ...(config.matched_alias ? { matched_alias: config.matched_alias } : {}),
+    prompt: config.prompt,
+    format: config.format,
+    ...(config.tags ? { tags: [...config.tags] } : {}),
+    preset: {
+      name: config.name,
+      prompt: config.prompt,
+      format: config.format,
+      ...(config.tags ? { tags: [...config.tags] } : {}),
+    },
+  }
+}
+
+// ---------------------------------------------------------------------------
+// NDJSON 逐行落格原语（A0046 包级场景；供 P06-W03 全表/单格生成复用）
+// ---------------------------------------------------------------------------
+
+/**
+ * 逐行消费 NDJSON 文本/行数组：坏 JSON 行仅跳过该行并记入 skipped，其余合法行按顺序
+ * 交 persist 落格；persist 抛错时以具名 cell_persist_failed 报错（error.persisted 保留
+ * 已落格的项，error.skipped 保留跳过项），不吞错、不假成功。
+ */
+export async function consumeCellResultLines(input, persist) {
+  const lines = Array.isArray(input) ? input : String(input ?? '').split(/\r?\n/)
+  const persisted = []
+  const skipped = []
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = String(lines[index] ?? '').trim()
+    if (!line) continue
+    let parsed
+    try { parsed = JSON.parse(line) } catch (error) {
+      skipped.push({ index, reason: 'invalid_json', error: String(error?.message ?? error), line })
+      continue
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      skipped.push({ index, reason: 'invalid_shape', error: 'NDJSON 行必须是 JSON 对象', line })
+      continue
+    }
+    if (typeof persist !== 'function') {
+      skipped.push({ index, reason: 'invalid_persist', error: '缺少持久化回调', line })
+      continue
+    }
+    try {
+      const value = await persist(parsed)
+      persisted.push({ index, value })
+    } catch (error) {
+      const failure = new Error(`持久化回调失败（第 ${index + 1} 行）：${error?.message ?? error}`)
+      failure.code = 'cell_persist_failed'
+      failure.cause = error
+      failure.persisted = persisted
+      failure.skipped = skipped
+      throw failure
+    }
+  }
+  return { persisted, skipped }
+}
+
+// ---------------------------------------------------------------------------
+// COL/ROW 引用工具服务（cite_table_cells）：读格返回 Summary/Flag/Reasoning，
+// 空格答 not yet generated（与已生成空值分开）；逐字回核走 flow quote_back_verify。
+// ---------------------------------------------------------------------------
+
+function citationRecorderKey(threadId, reviewId) {
+  return `${threadId || 'no-thread'}::${reviewId}`
+}
+
+export async function citeReviewCells(service, input = {}, context = {}, recorders = new Map()) {
+  const reviewId = typeof input?.reviewId === 'string' ? input.reviewId.trim()
+    : typeof input?.review_id === 'string' ? input.review_id.trim()
+      : typeof input?.id === 'string' ? input.id.trim() : ''
+  if (!reviewId) return { ok: false, code: 'invalid_request', error: 'reviewId is required' }
+  const detail = service.reviewDetail({ id: reviewId })
+  if (!detail?.ok) return { ok: false, code: detail?.code || 'review_not_found', error: detail?.error || 'review not found' }
+  const store = buildCitationStore(detail, parseCellContent)
+  const requested = Array.isArray(input.citations) ? input.citations : []
+  const cells = []
+  const seenCells = new Set()
+  for (const entry of requested) {
+    const target = resolveCellTarget(entry, store)
+    const cellKey = `${target.row_index}:${target.col_index}:${target.row?.id ?? ''}:${target.column?.id ?? ''}`
+    if (seenCells.has(cellKey)) continue
+    seenCells.add(cellKey)
+    const base = {
+      ref: target.ref ?? null,
+      col_index: target.col_index, row_index: target.row_index,
+      col_name: target.column?.name ?? null, doc_name: target.row?.label ?? target.row?.filename ?? null,
+      row_id: target.row?.id ?? null, column_id: target.column?.id ?? null,
+    }
+    if (!target.ok) { cells.push({ ...base, error: target.error, code: target.code }); continue }
+    const cell = target.cell
+    if (!cell) { cells.push({ ...base, status: 'missing', error: 'cell not found' }); continue }
+    if (cell.not_yet_generated) {
+      cells.push({ ...base, status: cell.status, not_yet_generated: true, content: 'not yet generated' })
+      continue
+    }
+    if (cell.status === 'error') {
+      cells.push({ ...base, status: cell.status, error: cell.error_text || 'error', content: 'error' })
+      continue
+    }
+    cells.push({
+      ...base,
+      status: cell.status,
+      cell_id: cell.id ?? null,
+      summary: cell.summary,
+      flag: cell.flag ?? null,
+      reasoning: cell.reasoning,
+      ...(cell.summary ? {} : { empty_value: true, content: 'empty' }),
+      source_revision: cell.sourceRevision ?? 0,
+      cell_revision: cell.generation ?? 0,
+    })
+  }
+  const key = citationRecorderKey(context.threadId, reviewId)
+  let holder = recorders.get(key)
+  if (!holder) {
+    holder = { store, recorder: null }
+    recorders.set(key, holder)
+  }
+  holder.store = store
+  if (!holder.recorder) {
+    const delegatingKind = {
+      tool: CITE_TABLE_CELLS_TOOL,
+      entryShape: 'ref, row_id (or col_index), column_id (or row_index), and quote',
+      build(raw) { return tabularCitations(holder.store).build(raw) },
+      verify(built, ctx) { return tabularCitations(holder.store).verify(built, ctx) },
+      sourceOf(citation) { return tabularCitations(holder.store).sourceOf(citation) },
+    }
+    holder.recorder = createCitationRecorder(delegatingKind)
+  }
+  const result = await holder.recorder.record(input, {
+    callTool: context.callTool,
+    threadId: context.threadId,
+    turnId: context.turnId,
+    callId: context.callId,
+    signal: context.signal,
+    requestHeaders: context.requestHeaders,
+  })
+  return {
+    ok: true,
+    reviewId,
+    review_revision: store.revision,
+    ...result,
+    cells,
+  }
+}
+
+// ---------------------------------------------------------------------------
+// XLSX 导出：投影 → 现 documentSkillExecute xlsx/from-json（--header-style）→
+// 文书库 import 登记为 deliverable，返回生成文书 ID；失败不改矩阵/不报假完成。
+// ---------------------------------------------------------------------------
+
+export async function exportMatrixReview(service, input = {}, deps = {}) {
+  const projection = service.buildMatrixExportProjection(input, { signal: deps.signal })
+  if (!projection?.ok) {
+    const code = projection?.code || 'export_failed'
+    const status = code === 'review_not_found' ? 404 : code === 'revision_conflict' ? 409 : code === 'aborted' ? 499 : 400
+    return { ...projection, code, status }
+  }
+  const executeSkill = deps.executeSkill
+  const docx = deps.docx
+  if (typeof executeSkill !== 'function') {
+    return { ok: false, code: 'export_unavailable', status: 503, error: '文档技能执行口不可用（documentSkillExecute 未接线）', reviewId: projection.reviewId, revision: projection.revision }
+  }
+  if (!docx || typeof docx.import !== 'function') {
+    return { ok: false, code: 'export_unavailable', status: 503, error: '文书库导入口不可用（无法登记生成的 XLSX）', reviewId: projection.reviewId, revision: projection.revision }
+  }
+  const work = mkdtempSync(join(tmpdir(), 'juscite-matrix-export-'))
+  try {
+    const specPath = join(work, 'matrix-export.spec.json')
+    const outPath = join(work, 'matrix-export.xlsx')
+    const spec = {
+      sheets: [
+        { name: 'Review', rows: [projection.header, ...projection.rows] },
+        { name: 'Sources', rows: [projection.sourceSheet.header, ...projection.sourceSheet.rows] },
+      ],
+    }
+    writeFileSync(specPath, JSON.stringify(spec), 'utf8')
+    const outcome = await executeSkill(
+      { kind: 'xlsx', operation: 'from-json', args: ['--spec', specPath, '--output', outPath, '--header-style'] },
+      { signal: deps.signal },
+    )
+    if (!outcome || outcome.isError || outcome.output?.status !== 'ok') {
+      const reason = outcome?.output?.error || 'xlsx from-json 失败'
+      return { ok: false, code: 'export_failed', status: 502, error: `导出 XLSX 失败：${reason}`, reviewId: projection.reviewId, revision: projection.revision }
+    }
+    if (!existsSync(outPath)) {
+      return { ok: false, code: 'export_failed', status: 502, error: '导出未生成实际 .xlsx 文件', reviewId: projection.reviewId, revision: projection.revision }
+    }
+    const bytes = readFileSync(outPath)
+    if (bytes.length < 4 || bytes[0] !== 0x50 || bytes[1] !== 0x4b) {
+      return { ok: false, code: 'export_failed', status: 502, error: '导出文件不是有效 XLSX（缺 PK 头）', reviewId: projection.reviewId, revision: projection.revision }
+    }
+    const imported = await docx.import({
+      filename: projection.fileName,
+      contentBase64: bytes.toString('base64'),
+      caseId: typeof input.caseId === 'string' ? input.caseId : '',
+      artifactRole: 'deliverable',
+      sourceOf: 'matrix_export',
+      deliverableBatch: '',
+    })
+    const document = imported?.document ?? imported
+    return {
+      ok: true,
+      reviewId: projection.reviewId,
+      revision: projection.revision,
+      fileName: projection.fileName,
+      documentId: document?.id ?? imported?.documentId ?? null,
+      documentRevision: document?.revision ?? imported?.revision ?? null,
+      bytes: bytes.length,
+      sheetNames: ['Review', 'Sources'],
+      columns: projection.columns,
+      rowCount: projection.rows.length,
+      snapshot: { reviewRevision: projection.revision, rowCount: projection.rows.length, columnCount: projection.columns.length },
+    }
+  } catch (error) {
+    return {
+      ok: false,
+      code: error?.code || 'export_failed',
+      status: Number(error?.docsStatus) || 502,
+      error: `导出 XLSX 失败：${error?.message ?? error}`,
+      reviewId: projection.reviewId,
+      revision: projection.revision,
+    }
+  } finally {
+    try { rmSync(work, { recursive: true, force: true }) } catch { /* 临时目录清理幂等 */ }
+  }
+}
+
+/** P06-W51 路由：/matrix/columns/draft-prompt（GET 预设列表 / POST 起草）+ /matrix/reviews/export（POST）。 */
+export function mountMatrixContent({ apiRoute, json, service, deps = {} }) {
+  apiRoute('/matrix/columns/draft-prompt', ['GET', 'HEAD', 'POST'], async request => {
+    if (request.method === 'GET' || request.method === 'HEAD') {
+      return json({ ok: true, presets: listColumnPresets() })
+    }
+    const body = (await request.json()) ?? {}
+    const result = await service.draftColumnPrompt(body, { signal: request.signal })
+    const status = result.ok ? 200 : (result.status || (result.code === 'cancelled' ? 499 : 502))
+    return json(result, status)
+  })
+  apiRoute('/matrix/reviews/export', ['POST'], async request => {
+    const body = (await request.json()) ?? {}
+    const result = await service.exportReview(body, { signal: request.signal, executeSkill: deps.executeSkill })
+    const status = result.ok ? 200 : (result.status || 500)
+    return json(result, status)
+  })
+  return service
+}
+
+/** P06-W51 工具：cite_table_cells（读格返回 Summary/Flag/Reasoning，空格答 not yet generated）。 */
+export function registerMatrixContentTools(ctx, { service, defineTool, requestHeaders }) {
+  ctx.tools.register(defineTool({
+    name: 'cite_table_cells',
+    description: CITE_TABLE_CELLS_TOOL.function.description +
+      ` Each call accepts up to ${MAX_CITATIONS} citation entries. Review cells are addressed by stable row_id/column_id (or 0-based col_index/row_index in the current snapshot); a cell that is not yet generated answers "not yet generated" instead of an empty fact.`,
+    parameters: {
+      reviewId: { type: 'string', required: true, description: '审查矩阵 id（matrix_review_create 返回）。' },
+      citations: {
+        type: 'array', required: true,
+        items: { type: 'object', additionalProperties: true },
+        description: '引用项数组：[{ref, row_id?, column_id?, col_index?, row_index?, quote}]；quote 必须逐字来自格 summary。',
+      },
+      drop_refs: { type: 'array', items: { type: 'integer' }, description: '可选：撤销已记录的 ref（citations 传 [] 可只撤销）。' },
+    },
+    execute(args, exec) {
+      const headers = typeof requestHeaders === 'function' ? requestHeaders() : undefined
+      return service.citeTableCells(args ?? {}, {
+        threadId: exec?.threadId,
+        turnId: exec?.turnId,
+        callId: exec?.callId,
+        signal: exec?.signal,
+        requestHeaders: headers,
+      })
+    },
+    presentCall: () => ({ card: 'generic', title: '引用表格单元格', kind: 'read' }),
   }))
 }
