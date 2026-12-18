@@ -8,13 +8,17 @@
 | `extraction-output.js` | contextgem 1.7.0（Apache-2.0），20261206_克隆 | `contextgem/internal/llm_output_structs/strict_structured_output.py`（全 260 行）、`internal/utils.py`（1107–1419）、`internal/llm_output_structs/aspect_structs.py`（22–116）、`internal/llm_output_structs/concept_structs.py`（1–141） | P06-W01 A0839/A0843 复制适配：strict schema 组合/$defs/identifier enum/根 items 包装与解包、thinking 剥除、JSON 解析（拒 NaN/Infinity/1e400/截断/超安全整数/根标量）、严格位置 ID 与无输入值错误描述、concept labels 值模型；Pydantic 边界改已装 `@earendil-works/pi-schema` 1.7.0 compile 校验（无 coerce）；新增 mapRefsToLocalIds 映射回本仓 sourceId/sourceRevision/段落/图片锚点。 |
 | `extraction-prompts.js`（P06-W01 追加节） | contextgem 1.7.0（Apache-2.0），20261206_克隆 | `contextgem/internal/prompts/extract_aspect_items.j2`（308 行）、`extract_concept_items.j2`（496 行） | P06-W01 A0836/A0839：同一文件追加 aspectItemsPrompt/conceptItemsPrompt（renderAspectPrompt/renderConceptPrompt 同实现别名），Jinja 动态分支薄转 JS 条件拼接、占位改参数替换；私有推理分支不输出；P02-W51 output_language 规范化/语言指令部分原样保留。 |
 | `LICENSE.txt` | contextgem 仓库根 LICENSE 全文原样复制（Apache-2.0；原 converters 目录无 LICENSE/NOTICE）。 |
+| `NOTICE.txt` | contextgem 仓库根 NOTICE 全文原样复制（P06-W04 补随复制件保留原有通知；含第三方组件声明）。 |
 | `requirements-docling.txt` | 本仓新写（依赖清单取自源 uv.lock 1177–1194 行 `docling-core==2.108.0` 及其传递依赖；仅 docling-import 可选入口使用）。 |
+| `concept-values.js` | contextgem 1.7.0（Apache-2.0），20261206_克隆 | `contextgem/internal/base/concepts.py`（`_Concept` 68–169、`_StringConcept` 173–215、`_BooleanConcept` 218–267、`_NumericalConcept` 270–326、`_RatingConcept` 329–475、`_JsonObjectConcept` 478–882、`_DateConcept` 884–970、`_LabelConcept` 972–1162）、`internal/items.py`（25–284）、`internal/typings/types.py` 38–40、`internal/utils.py` 1651–1668 | P06-W04 A0829-A0835/A1171 复制适配：七类概念值约束转纯函数 `validateStringConceptValue`/`validateBooleanConceptValue`/`validateNumericalConceptValue`/`validateRatingConceptValue`/`validateDateConceptValue`/`validateLabelConceptValue`/`validateJsonObjectConceptValue`＋`CONCEPT_VALUE_TYPES`；`groupInstancesByFields` 直接复用 `extraction.js` 同实现（不重复写）；JSON 对象结构白名单解析转 JSON Schema 后经已装 `@earendil-works/pi-schema` compile 校验（无 eval、错误描述不含输入值）；布尔三态显式未答，日期 DD-MM-YYYY→ISO 保留原文，标签枚举/多选规则，评分区间校验。 |
+| `sentence_segmentation.py` | contextgem 1.7.0（Apache-2.0），20261206_克隆 | `contextgem/internal/utils.py` 1422–1648（SaT 模型加载/缓存锁/批排序）、utils.py 93/101/405–427/500–512/1714–1743、`internal/base/documents.py` 535–711、`internal/base/paras_and_sents.py` 90–144 | P06-W04 A1180 复制适配：`load_sat`/`release_sat`/`segment_sentences`/`segment_paragraphs`；wtpsplit_lite 惰性导入；仅本地权重目录（含 tokenizer.json）可加载，缺依赖/权重抛具名 `sat_unavailable`（不自动下载、不静默降级）；分段结果逐字匹配原文且顺序一致否则 `segmentation_mismatch`；句子继承段落页码/上下文与 custom_data 深拷贝。 |
+| `requirements-sat.txt` | 本仓新写（钉版取自源 uv.lock 6131–6140 `wtpsplit-lite==0.2.0`；仅可选 SaT 分段启用时安装，不进默认依赖）。 |
 
-许可义务：本目录复制件与由其改成的文件（含 P06-W01 追加的 extraction.js/extraction-output.js/extraction-prompts.js 追加节）按 Apache-2.0 保持，不标 MIT；登记同步
-`plugins/dsh-engine/PROVENANCE.md`（docs 包 P01-W10 节）与
+许可义务：本目录复制件与由其改成的文件（含 P06-W01 追加的 extraction.js/extraction-output.js/extraction-prompts.js 追加节、P06-W04 追加的 concept-values.js/sentence_segmentation.py/requirements-sat.txt 及 extraction-prompts.js 的 P06-W04 深度/类型分支）按 Apache-2.0 保持，不标 MIT；登记同步
+`plugins/dsh-engine/PROVENANCE.md`（docs 包 P01-W10 节＋P06-W04 节）与
 `packaging/THIRD-PARTY-NOTICES.md` 生成面（`gen-notices.mjs` 不手改）。
 
-调用链：`review-worker.py` operation `docling-import` / `sat-segment` 按文件路径
-lazy import 本模块（`spec_from_file_location("juscite_docling", …)`，避开 pip `docling`
-包撞名）；未装 `docling-core`（≥2.106.0，模块内 `_check_docling_core`）时仅此入口
-具名不可用，其余文书/OCR 路径不受影响。iCalendar 内容不在本转换器（归 schedule-links）。
+调用链：`review-worker.py` operation `docling-import` / `sat-segment` / `segment-sat`（及 CLI `--segment-sat`）按文件路径
+lazy import 本目录模块（`spec_from_file_location("juscite_docling"/"juscite_sentence_segmentation", …)`，避开 pip `docling`
+包撞名）；未装 `docling-core`（≥2.106.0，模块内 `_check_docling_core`）或未装 `wtpsplit-lite`/缺本机权重时仅对应入口
+具名不可用（`sat_unavailable`），其余文书/OCR 路径不受影响。iCalendar 内容不在本转换器（归 schedule-links）。

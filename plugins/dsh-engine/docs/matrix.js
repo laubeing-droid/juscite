@@ -5,9 +5,11 @@
 // 不移植 Elixir/Phoenix/Jido/ReqLLM/模型表/凭据；结果先为候选草稿/定位信息，确认后才走
 // 现 docs CANONICAL 或 docx_edit（不自动覆盖原件）。
 import { randomUUID } from 'node:crypto'
+import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { inflateRawSync } from 'node:zlib'
 import { setTimeout as delay } from 'node:timers/promises'
 // P02-W51 A0844：output_language 规范化/语言指令（contextgem validators.py 转写件）。
@@ -31,7 +33,18 @@ import {
   buildStrictExtractionResponseFormat,
   validateExtractionOutput,
   mapRefsToLocalIds,
+  parseExtractionText,
 } from './upstream/contextgem/extraction-output.js'
+// P06-W04（A0829-A0835/A1171）：七类概念值严格校验层（contextgem concepts/items 复制适配）。
+import {
+  CONCEPT_VALUE_TYPES as CONCEPT_VALIDATORS,
+  normalizeConceptType,
+  numericTypeFromRawType,
+  normalizeConceptStructure,
+  normalizeRatingScale,
+  normalizeLabelConfig,
+  validateConceptValue,
+} from './upstream/contextgem/concept-values.js'
 // P06-W02（A0084/G008/A0650/U0167）：随包预编译列资产（源 YAML 原样随包在
 // upstream/ 同目录；运行时无 YAML 解析器依赖，静态 import 预编译 JSON）。
 import NDA_TABULAR_COLUMNS from './upstream/mike-workflows/nda-tabular-review/table-columns.json' with { type: 'json' }
@@ -1806,6 +1819,21 @@ export function createMatrixService({ db, docs, docx, modelText, http, modelCata
   service.validateModelChain = (chain, catalog, defaults) => validateModelChain(chain, catalog ?? catalogResolver(), defaults)
   service.callTextJson = callTextJson
   service.callRealTurn = callRealTurn
+  // P06-W04：类型化概念列定义/三模态抽取/可选 SaT 分段（真实接线复用 W01 文本/回合通道与 review-worker）。
+  service.defineConceptColumn = defineConceptColumn
+  service.extractConceptsForColumn = (input = {}, options = {}) => extractConceptsForColumn(input, {
+    callTextJson,
+    callRealTurn,
+    http,
+    resolveModel: () => {
+      try {
+        const resolved = service.resolveFallbackChain?.('review.matrix')
+        return resolved?.ok && resolved.primary?.modelId ? resolved.primary.modelId : ''
+      } catch { return '' }
+    },
+    ...options,
+  })
+  service.segmentSourceText = segmentSourceText
   service.interruptStepTurn = interruptStepTurn
   service.stopPipelineEvents = () => { try { stopPipelineWatch?.() } catch { /* 退订幂等 */ } }
   service.resolveFallbackChain = (task, explicitModel, options = {}) => resolveFallbackChain(task, explicitModel, {
@@ -4463,6 +4491,43 @@ export async function exportMatrixReview(service, input = {}, deps = {}) {
 
 /** P06-W51 路由：/matrix/columns/draft-prompt（GET 预设列表 / POST 起草）+ /matrix/reviews/export（POST）。 */
 export function mountMatrixContent({ apiRoute, json, service, deps = {} }) {
+  // P06-W04：/matrix/columns/concept（概念列定义与重抽取入口；define/extract/segment）。
+  apiRoute('/matrix/columns/concept', ['POST'], async request => {
+    const body = (await request.json()) ?? {}
+    const action = String(body.action ?? (body.source !== undefined || body.sources !== undefined || body.text !== undefined ? 'extract' : 'define')).trim().toLowerCase()
+    try {
+      if (action === 'define') {
+        const column = defineConceptColumn(body.column ?? body.columnDef ?? body)
+        return json({ ok: true, column, types: Object.keys(CONCEPT_VALIDATORS) }, 200)
+      }
+      if (action === 'extract') {
+        const result = await service.extractConceptsForColumn(body, { signal: request.signal })
+        const status = result.ok ? 200 : result.cancelled ? 499
+          : (['invalid_concept_spec', 'invalid_concept_type', 'invalid_concept_modality', 'invalid_structure', 'empty_structure', 'invalid_structure_key', 'invalid_structure_type', 'invalid_optional_type', 'unsupported_structure_type', 'invalid_structure_list', 'invalid_literal_value', 'invalid_structure_schema', 'invalid_rating_scale', 'invalid_label_config', 'invalid_reference_mode', 'invalid_numeric_type', 'invalid_justification_depth'].includes(result.code) ? 400 : 422)
+        return json({ ...result, ...(result.ok ? {} : { ...(result.code ? { reason_code: result.code } : {}) }) }, status)
+      }
+      if (action === 'segment') {
+        try {
+          const result = await service.segmentSourceText(body.source ?? body.text ?? '', {
+            mode: body.mode ?? 'newlines',
+            granularity: body.granularity,
+            modelDir: body.modelDir ?? body.model_dir,
+            modelId: body.modelId ?? body.model_id,
+            signal: request.signal,
+            timeoutMs: body.timeoutMs,
+          })
+          return json(result, 200)
+        } catch (error) {
+          const code = error?.code || 'segmentation_failed'
+          return json({ ok: false, code, reason_code: code, error: String(error?.message ?? error) }, code === 'sat_unavailable' ? 503 : (code === 'cancelled' ? 499 : 400))
+        }
+      }
+      return json({ ok: false, code: 'invalid_action', reason_code: 'invalid_action', error: 'action 只允许 define/extract/segment' }, 400)
+    } catch (error) {
+      const code = error?.code || 'invalid_concept_spec'
+      return json({ ok: false, code, reason_code: code, error: String(error?.message ?? error) }, Number(error?.docsStatus) || 400)
+    }
+  })
   apiRoute('/matrix/columns/draft-prompt', ['GET', 'HEAD', 'POST'], async request => {
     if (request.method === 'GET' || request.method === 'HEAD') {
       return json({ ok: true, presets: listColumnPresets() })
@@ -5873,4 +5938,984 @@ export function registerMatrixLifecycleTools(ctx, { service, defineTool }) {
     },
     presentCall: () => ({ card: 'generic', title: '读取审查矩阵单元格', kind: 'read' }),
   }))
+}
+
+// ===========================================================================
+// P06-W04（A0829-A0835/A1171/A1173/A1175/A1180）：类型化概念列、三模态抽取、可选 SaT 分段
+// 来源：contextgem 1.7.0（Apache-2.0，20261206_克隆）；复制适配件见
+// upstream/contextgem/concept-values.js 与 sentence_segmentation.py（SOURCE.md/PROVENANCE.md 登记）。
+// ===========================================================================
+
+const CONCEPT_COLUMN_MODALITIES = ['text', 'image', 'multimodal']
+const CONCEPT_JUSTIFICATION_DEPTHS = ['brief', 'balanced', 'comprehensive']
+
+function conceptStableStringify(value) {
+  if (Array.isArray(value)) return `[${value.map(conceptStableStringify).join(',')}]`
+  if (value && typeof value === 'object') {
+    return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${conceptStableStringify(value[key])}`).join(',')}}`
+  }
+  return JSON.stringify(value)
+}
+
+function conceptDeepFreeze(value) {
+  if (Array.isArray(value)) { value.forEach(conceptDeepFreeze); return Object.freeze(value) }
+  if (value && typeof value === 'object') {
+    for (const key of Object.keys(value)) conceptDeepFreeze(value[key])
+    return Object.freeze(value)
+  }
+  return value
+}
+
+function conceptColumnError(code, message, status = 400) {
+  return matrixError(code, message, status)
+}
+
+/**
+ * A0829-A0835/A1171：定义并冻结一个概念列（type∈CONCEPT_VALUE_TYPES）。
+ * 校验类型专属参数（numericType/ratingScale/labels/classificationType/structure）、
+ * 控制参数（justification/refs/singular/modelRole/customData）与 image 禁 references；
+ * 返回深度冻结对象（同 run 内不可改），附 fingerprint 供重启/不重抽比对。
+ */
+export function defineConceptColumn(columnDef = {}) {
+  if (!columnDef || typeof columnDef !== 'object' || Array.isArray(columnDef)) {
+    throw conceptColumnError('invalid_concept_spec', '概念列定义必须是对象')
+  }
+  const rawType = columnDef.type ?? columnDef.valueType ?? columnDef.value_type ?? ''
+  const type = normalizeConceptType(rawType)
+  if (!type || !Object.prototype.hasOwnProperty.call(CONCEPT_VALIDATORS, type)) {
+    throw conceptColumnError('invalid_concept_type', `概念列 type 必须是 ${Object.keys(CONCEPT_VALIDATORS).join('/')} 之一`)
+  }
+  const name = typeof columnDef.name === 'string' ? columnDef.name.trim() : ''
+  if (!name) throw conceptColumnError('invalid_concept_spec', '概念列须包含非空 name')
+  const descriptionRaw = columnDef.description ?? columnDef.prompt
+  const description = typeof descriptionRaw === 'string' ? descriptionRaw.trim() : ''
+  if (!description) throw conceptColumnError('invalid_concept_spec', '概念列须包含非空 description（或 prompt）')
+  const id = typeof columnDef.id === 'string' && columnDef.id.trim() ? columnDef.id.trim() : `concept-${name}`
+  const modality = String(columnDef.modality ?? 'text').trim().toLowerCase() || 'text'
+  if (!CONCEPT_COLUMN_MODALITIES.includes(modality)) {
+    throw conceptColumnError('invalid_concept_modality', '概念列 modality 只允许 text/image/multimodal')
+  }
+  const addJustifications = (columnDef.addJustifications ?? columnDef.add_justifications) === true
+  const addReferences = (columnDef.addReferences ?? columnDef.add_references) === true
+  if (modality === 'image' && addReferences) {
+    throw conceptColumnError('invalid_reference_mode', '图像概念列不支持 references（原规则保留）')
+  }
+  const justificationDepth = String(columnDef.justificationDepth ?? columnDef.justification_depth ?? 'brief').trim()
+  if (!CONCEPT_JUSTIFICATION_DEPTHS.includes(justificationDepth)) {
+    throw conceptColumnError('invalid_justification_depth', 'justificationDepth 只允许 brief/balanced/comprehensive')
+  }
+  const maxSentsRaw = columnDef.justificationMaxSents ?? columnDef.justification_max_sents ?? 2
+  const justificationMaxSents = Number.isSafeInteger(Number(maxSentsRaw)) && Number(maxSentsRaw) > 0 ? Number(maxSentsRaw) : 2
+  const referenceDepth = (columnDef.referenceDepth ?? columnDef.reference_depth) === 'sentences' ? 'sentences' : 'paragraphs'
+  const singularOccurrence = (columnDef.singularOccurrence ?? columnDef.singular_occurrence) === true
+  const modelRoleRaw = columnDef.modelRole ?? columnDef.model_role
+  const modelRole = typeof modelRoleRaw === 'string' && modelRoleRaw.trim() ? modelRoleRaw.trim() : null
+  if (modelRole && modelRole.length > 64) {
+    throw conceptColumnError('invalid_concept_spec', 'modelRole 长度不能超过 64 字符')
+  }
+  const customData = columnDef.customData ?? columnDef.custom_data
+  let numericType = null
+  let ratingScale = null
+  let labels = null
+  let classificationType = null
+  let structure = null
+  let dynamicStructureKeys = false
+  if (type === 'numeric') {
+    const rawNumeric = columnDef.numericType ?? columnDef.numeric_type
+    const fallback = numericTypeFromRawType(rawType) || 'any'
+    const candidate = String(rawNumeric ?? fallback).trim().toLowerCase()
+    numericType = candidate === 'integer' ? 'int' : (candidate === 'number' ? 'float' : candidate)
+    if (!['int', 'float', 'any'].includes(numericType)) {
+      throw conceptColumnError('invalid_numeric_type', '数值概念 numericType 只允许 int/float/any')
+    }
+  } else if (type === 'rating') {
+    const scale = normalizeRatingScale(columnDef.ratingScale ?? columnDef.rating_scale)
+    if (!scale.ok) throw conceptColumnError(scale.code || 'invalid_rating_scale', scale.error || '评分量表无效')
+    ratingScale = scale.value
+  } else if (type === 'labels') {
+    const config = normalizeLabelConfig(columnDef)
+    if (!config.ok) throw conceptColumnError(config.code || 'invalid_label_config', config.error || '标签配置无效')
+    labels = config.value.labels
+    classificationType = config.value.classificationType
+  } else if (type === 'json') {
+    const normalized = normalizeConceptStructure(columnDef.structure)
+    if (!normalized.ok) throw conceptColumnError(normalized.code || 'invalid_structure', normalized.error || '对象结构无效')
+    structure = normalized.schema
+    dynamicStructureKeys = normalized.dynamicKeys === true
+  }
+  const examples = Array.isArray(columnDef.examples) ? JSON.parse(JSON.stringify(columnDef.examples)) : []
+  const normalizedColumn = {
+    __conceptColumn: true,
+    id, name, description, type,
+    modality, addJustifications, justificationDepth, justificationMaxSents, addReferences, referenceDepth,
+    singularOccurrence,
+    ...(modelRole ? { modelRole } : {}),
+    ...(customData !== undefined ? { customData } : {}),
+    ...(numericType ? { numericType } : {}),
+    ...(ratingScale ? { ratingScale } : {}),
+    ...(labels ? { labels, classificationType } : {}),
+    ...(structure ? { structure } : {}),
+    ...(dynamicStructureKeys ? { dynamicStructureKeys: true } : {}),
+    examples,
+  }
+  normalizedColumn.fingerprint = conceptStableStringify(normalizedColumn)
+  return conceptDeepFreeze(normalizedColumn)
+}
+
+function resolveConceptColumn(rawColumn) {
+  if (rawColumn && typeof rawColumn === 'object' && rawColumn.__conceptColumn === true) return rawColumn
+  return defineConceptColumn(rawColumn)
+}
+
+function w01ConceptOfColumn(column) {
+  const base = {
+    id: column.id, name: column.name, description: column.description, modality: column.modality,
+    singularOccurrence: column.singularOccurrence,
+    addJustifications: column.addJustifications, addReferences: column.addReferences, referenceDepth: column.referenceDepth,
+    ...(column.examples?.length ? { examples: column.examples } : {}),
+  }
+  if (column.type === 'str') return { ...base, valueType: 'str' }
+  if (column.type === 'bool') return { ...base, valueType: 'bool' }
+  if (column.type === 'numeric') return { ...base, valueType: column.numericType === 'int' ? 'int' : 'float' }
+  if (column.type === 'rating') return { ...base, valueType: 'int' }
+  if (column.type === 'date') return { ...base, valueType: 'str' }
+  if (column.type === 'labels') return { ...base, valueType: 'labels', labels: [...column.labels], classificationType: column.classificationType }
+  if (column.type === 'json') return { ...base, valueType: 'json', structure: column.structure }
+  throw conceptColumnError('invalid_concept_type', '概念列类型不受支持')
+}
+
+function promptConceptOfColumn(column) {
+  // customData/modelRole 只本地保存，不进提示词/供应商载荷。
+  return {
+    id: column.id, name: column.name, description: column.description, valueType: column.type,
+    ...(column.type === 'numeric' ? { numericType: column.numericType } : {}),
+    ...(column.type === 'rating' ? { ratingScale: column.ratingScale } : {}),
+    ...(column.type === 'labels' ? { labels: [...column.labels], classificationType: column.classificationType } : {}),
+    ...(column.type === 'json' ? { structure: column.structure } : {}),
+    ...(column.examples?.length ? { examples: column.examples } : {}),
+    ...(column.singularOccurrence ? { singularOccurrence: true } : {}),
+  }
+}
+
+function sanitizeConceptErrors(errors) {
+  return (Array.isArray(errors) ? errors : []).slice(0, 8).map(error => ({
+    path: typeof error?.path === 'string' ? error.path : '$',
+    keyword: typeof error?.keyword === 'string' ? error.keyword : 'invalid',
+  }))
+}
+
+function normalizeCompleteOutcome(raw, model) {
+  const finish = String(raw?.finishReason ?? raw?.stopReason ?? '')
+  if (finish === 'length' || finish === 'max_tokens') throw matrixError('output_truncated', '模型输出被截断')
+  if (finish === 'refusal' || finish === 'content_filter') throw matrixError('model_refused', '模型拒绝输出')
+  const text = raw?.text === undefined || raw?.text === null ? '' : String(raw.text)
+  return {
+    text,
+    usage: raw?.usage && typeof raw.usage === 'object' ? raw.usage : {},
+    model: typeof raw?.model === 'string' && raw.model ? raw.model : model,
+    structuredOutput: raw?.structuredOutput ?? null,
+  }
+}
+
+async function conceptTextLane({ options, model, messages, responseSchema, signal, timeoutMs }) {
+  if (typeof options.callTextJson === 'function') {
+    return options.callTextJson({ spec: { modelId: model, timeoutMs }, messages, responseSchema, signal, timeoutMs })
+  }
+  const source = options.modelText ?? options.modelTextComplete
+  if (typeof source !== 'function' && typeof source?.complete !== 'function') {
+    throw matrixError('model_unavailable', '模型通道不可用（modelText.complete 未接线）', 503)
+  }
+  const complete = typeof source === 'function' ? source : source.complete.bind(source)
+  const raw = await complete({
+    model, messages, signal, timeoutMs: timeoutMs ?? 600000,
+    ...(responseSchema ? { responseSchema, allowSchemaFallback: true } : {}),
+  })
+  if (signal?.aborted) throw matrixError('cancelled', '已取消')
+  return normalizeCompleteOutcome(raw, model)
+}
+
+async function interruptConceptTurn(httpFn, state) {
+  if (typeof httpFn !== 'function' || !state?.threadId || !state?.turnId) return false
+  try {
+    await httpFn(`/v1/threads/${encodeURIComponent(state.threadId)}/turns/${encodeURIComponent(state.turnId)}/interrupt`, { discard: false, reason: 'user-stop' }, undefined, undefined)
+    state.interrupted = true
+    return true
+  } catch { return false }
+}
+
+/** 图像 chunk 走真实 Pi 回合（与 W01 同端点契约；取消发 discard:false 中断）。 */
+async function conceptTurnLane({ options, model, prompt, responseSchema, signal, timeoutMs, column, chunk }) {
+  const httpFn = options.http
+  const state = { threadId: '', turnId: '', interrupted: false }
+  if (typeof options.callRealTurn === 'function') {
+    try {
+      const outcome = await options.callRealTurn({
+        step: { id: `${column.id}:${chunk.dataType}:${chunk.chunkNo ?? 0}`, source_id: '' },
+        attemptNo: 1,
+        spec: { modelId: model, timeoutMs: timeoutMs ?? 600000 },
+        prompt, responseSchema,
+        tools: [], toolChoice: null, parallelToolCalls: false,
+        signal, http: httpFn,
+        config: { workflowId: 'matrix-concept-column', timeoutMs: timeoutMs ?? 600000 },
+        onAttemptPatch: patch => {
+          if (patch?.thread_id) state.threadId = patch.thread_id
+          if (patch?.turn_id) state.turnId = patch.turn_id
+        },
+      })
+      return { ...outcome, threadId: outcome?.threadId ?? state.threadId, turnId: outcome?.turnId ?? state.turnId, interrupted: state.interrupted }
+    } catch (error) {
+      if (signal?.aborted || error?.code === 'cancelled' || error?.code === 'aborted' || error?.name === 'AbortError') {
+        await interruptConceptTurn(httpFn, state)
+        throw matrixError('cancelled', '已取消')
+      }
+      throw error
+    }
+  }
+  if (typeof httpFn !== 'function') throw matrixError('turn_unavailable', '真实回合通道不可用（callRealTurn/http 未接线）', 503)
+  const thread = await httpFn('/v1/threads', { title: `概念列抽取 · ${column.name}`, mode: 'agent' }, undefined, signal)
+  if (!thread?.id) throw matrixError('invalid_turn_response', 'Pi 会话接口未返回真实 ID')
+  state.threadId = thread.id
+  const turnBody = {
+    prompt, displayText: `概念列抽取 · ${column.name}`, mode: 'agent', toolPolicy: 'none', memoryPolicy: 'none',
+    clientRequestId: `${column.id}:${chunk.dataType}:${chunk.chunkNo ?? 0}`, model,
+    ...(responseSchema ? { responseSchema, allowSchemaFallback: true } : {}),
+  }
+  const turn = await httpFn(`/v1/threads/${encodeURIComponent(thread.id)}/turns`, turnBody, undefined, signal)
+  if (!turn?.turnId) throw matrixError('invalid_turn_response', 'Pi 回合接口未返回真实 ID')
+  state.turnId = turn.turnId
+  const deadline = Date.now() + (timeoutMs ?? 600000)
+  while (Date.now() < deadline) {
+    if (signal?.aborted) {
+      await interruptConceptTurn(httpFn, state)
+      throw matrixError('cancelled', '已取消')
+    }
+    let value
+    try {
+      value = await httpFn(`/v1/threads/${encodeURIComponent(thread.id)}/turns/${encodeURIComponent(turn.turnId)}`, undefined, undefined, signal)
+    } catch (error) {
+      if (signal?.aborted || error?.code === 'aborted' || error?.name === 'AbortError') {
+        await interruptConceptTurn(httpFn, state)
+        throw matrixError('cancelled', '已取消')
+      }
+      throw error
+    }
+    if (value?.status === 'completed') {
+      const texts = Array.isArray(value.items)
+        ? value.items.filter(item => item?.kind === 'assistant_text').map(item => String(item?.text ?? ''))
+        : []
+      return {
+        text: texts.length ? texts[texts.length - 1] : '',
+        usage: value.usage ?? {}, model: typeof value.model === 'string' ? value.model : model,
+        structuredOutput: value.structuredOutput ?? null,
+        threadId: thread.id, turnId: turn.turnId, interrupted: state.interrupted,
+      }
+    }
+    if (value?.status === 'aborted') throw matrixError('cancelled', '回合已中止')
+    if (value?.status === 'failed') throw matrixError('provider_turn_failed', String(value?.error ?? '回合失败'))
+    try { await delay(25, undefined, { signal }) } catch {
+      if (signal?.aborted) { await interruptConceptTurn(httpFn, state); throw matrixError('cancelled', '已取消') }
+    }
+  }
+  throw matrixError('provider_timeout', '回合轮询超时')
+}
+
+function evaluateConceptChunk({ outcome, column, chunk, w01Concept, effectiveReferences, strictStructuredOutput }) {
+  const text = String(outcome?.text ?? '')
+  if (text.trim() === '') {
+    return { ok: false, code: 'empty_output', error: '模型输出为空（空白内容按 invalid 重试，不当空结果）' }
+  }
+  let validation
+  try {
+    validation = validateExtractionOutput({
+      extractedItemType: 'concept', text, identifiers: ['C0'], concepts: [w01Concept],
+      addJustifications: column.addJustifications, addReferences: effectiveReferences, referencesApply: effectiveReferences,
+      referenceDepth: column.referenceDepth,
+      paragraphCount: Array.isArray(chunk?.paragraphsChunk) ? chunk.paragraphsChunk.length : 0,
+      sentenceCounts: Array.isArray(chunk?.sentenceCounts) ? chunk.sentenceCounts : [],
+      strictStructuredOutput,
+    })
+  } catch (error) {
+    return { ok: false, code: error?.code || 'invalid_output', error: String(error?.message ?? error) }
+  }
+  if (!validation.ok) {
+    const parsedForReason = parseExtractionText(text)
+    // 布尔列显式未答：模型不提供该字段（省略 concept 条目或空 extracted_items）保持未答态，不当 False/invalid。
+    if (column.type === 'bool' && parsedForReason.ok) {
+      const container = parsedForReason.value
+      const items = Array.isArray(container) ? container
+        : (container && typeof container === 'object' && Array.isArray(container.items) ? container.items : null)
+      if (items) {
+        const entries = items.filter(item => item && item.concept_id === 'C0')
+        const allEmpty = entries.length === 0
+          || entries.every(item => Array.isArray(item.extracted_items) && item.extracted_items.length === 0)
+        if (allEmpty) return { ok: true, unanswered: true, rawItems: items, items: [] }
+      }
+    }
+    // 优先返回概念值语义校验的具名 code（如 invalid_object_value/empty_string_value/rating_out_of_range）。
+    if (parsedForReason.ok) {
+      const container = parsedForReason.value
+      const items = Array.isArray(container) ? container
+        : (container && typeof container === 'object' && Array.isArray(container.items) ? container.items : null)
+      const entry = Array.isArray(items) ? (items.find(item => item?.concept_id === 'C0') ?? null) : null
+      const entries = Array.isArray(entry?.extracted_items) ? entry.extracted_items : []
+      const withExtra = column.addJustifications || effectiveReferences
+      for (const rawEntry of entries) {
+        const rawValue = withExtra ? rawEntry?.value : rawEntry
+        const verdict = validateConceptValue(column, rawValue)
+        if (!verdict.ok) {
+          return { ok: false, code: verdict.code || 'invalid_value', error: verdict.error || '概念值非法', errors: sanitizeConceptErrors(verdict.errors) }
+        }
+      }
+    }
+    return { ok: false, code: validation.code || 'schema_invalid', error: validation.message || '模型输出校验失败', errors: sanitizeConceptErrors(validation.errors) }
+  }
+  const rawItems = Array.isArray(validation.items) ? validation.items : []
+  const conceptEntry = rawItems.find(item => item?.concept_id === 'C0') ?? rawItems[0]
+  const entries = Array.isArray(conceptEntry?.extracted_items) ? conceptEntry.extracted_items : []
+  if (column.type === 'bool' && entries.length === 0) {
+    return { ok: true, unanswered: true, rawItems, items: [] }
+  }
+  const withExtra = column.addJustifications || effectiveReferences
+  const validated = []
+  for (let index = 0; index < entries.length; index += 1) {
+    const entry = entries[index]
+    const rawValue = withExtra ? entry?.value : entry
+    const verdict = validateConceptValue(column, rawValue)
+    if (!verdict.ok) {
+      return { ok: false, code: verdict.code || 'invalid_value', error: verdict.error || '概念值非法', errors: sanitizeConceptErrors(verdict.errors) }
+    }
+    validated.push({
+      rawEntry: entry,
+      rawValue,
+      verdict,
+      justification: withExtra && entry && typeof entry === 'object' ? entry.justification : undefined,
+    })
+  }
+  return { ok: true, rawItems, items: validated, unanswered: false }
+}
+
+function buildConceptChunkItems({ column, chunk, rawItems, validated, effectiveReferences, source }) {
+  if (chunk.imagesChunk?.length && !validated.length) return []
+  if (!validated.length) return []
+  const mapped = mapRefsToLocalIds({
+    extractedItemType: 'concept', items: rawItems, specs: [w01ConceptOfColumn(column)],
+    sourceId: source?.sourceId ?? '', sourceRevision: Number(source?.sourceRevision ?? 0),
+    chunkParagraphs: chunk.paragraphsChunk ?? [], chunkImages: chunk.imagesChunk ?? [],
+    referenceDepth: column.referenceDepth, addJustifications: column.addJustifications,
+    referencesApply: effectiveReferences, aspectId: null, stage: '',
+  })
+  const mappedItems = Array.isArray(mapped[0]?.extractedItems) ? mapped[0].extractedItems : []
+  return validated.map((entry, index) => {
+    const mappedItem = mappedItems[index] ?? { refs: [] }
+    const verdict = entry.verdict
+    const isImage = Array.isArray(chunk.imagesChunk) && chunk.imagesChunk.length > 0
+    const withExtra = column.addJustifications || effectiveReferences
+    return {
+      conceptId: column.id,
+      value: verdict.value,
+      rawValue: verdict.rawValue !== undefined ? verdict.rawValue : entry.rawValue,
+      ...(verdict.display !== undefined ? { display: verdict.display } : {}),
+      ...(verdict.original !== undefined ? { original: verdict.original } : {}),
+      ...(verdict.state !== undefined ? { state: verdict.state, answered: verdict.answered !== false } : {}),
+      ...(verdict.labels !== undefined ? { labels: verdict.labels } : {}),
+      ...(entry.justification !== undefined ? { justification: entry.justification } : {}),
+      ...(Array.isArray(mappedItem.refs) && mappedItem.refs.length ? { refs: mappedItem.refs } : {}),
+      ...(withExtra && entry.rawEntry && typeof entry.rawEntry === 'object' && !Array.isArray(entry.rawEntry) ? {
+        ...(entry.rawEntry.reference_paragraph_ids !== undefined ? { reference_paragraph_ids: entry.rawEntry.reference_paragraph_ids } : {}),
+        ...(entry.rawEntry.reference_paragraphs !== undefined ? { reference_paragraphs: entry.rawEntry.reference_paragraphs } : {}),
+      } : {}),
+      modality: isImage ? 'image' : 'text',
+      ...(isImage ? {
+        imageId: chunk.imagesChunk[0].imageId,
+        mimeType: chunk.imagesChunk[0].mimeType,
+        imageName: chunk.imagesChunk[0].name ?? '',
+        sourceId: source?.sourceId ?? '',
+        sourceRevision: Number(source?.sourceRevision ?? 0),
+      } : {}),
+    }
+  })
+}
+
+/**
+ * A0829-A0835/A1171/A1173：按列抽取概念值。
+ * - 文本片走 modelText.complete/callTextJson（W01 pickLane），图像片走真实 turn；
+ * - 每片独立经 concept-values.js 对应类型严格校验，非法值具名拒绝只重试该片并计
+ *   invalidDataRetries；重试计满后该格标 invalid 并保留 previous 旧值；
+ * - 合法值逐字接纳并保留 rawValue/justification/refs（图像保留原图 ID/来源，无编造位置）；
+ * - 布尔空结果/省略字段为显式未答（null），不当 False；
+ * - existing（同 fingerprint+sourceRevision）已接纳概念值不重抽；多片部分已完成只补未完成片。
+ */
+export async function extractConceptsForColumn(input = {}, options = {}) {
+  const rawColumn = input.column ?? input.concept ?? input.columnDef
+  if (!rawColumn) return { ok: false, code: 'invalid_concept_spec', error: '缺少 column 概念列定义' }
+  let column
+  try { column = resolveConceptColumn(rawColumn) } catch (error) {
+    return { ok: false, code: error?.code || 'invalid_concept_spec', error: String(error?.message ?? error) }
+  }
+  const rawSource = input.source ?? input.sources?.[0] ?? ''
+  const sourceText = typeof rawSource === 'string' ? rawSource : (typeof rawSource?.text === 'string' ? rawSource.text : undefined)
+  const normalizedInput = typeof rawSource === 'string'
+    ? { text: rawSource, paragraphs: sourceText ?? rawSource }
+    : rawSource
+  const source = normalizeSource(normalizedInput)
+  const sourceId = source.sourceId !== undefined ? String(source.sourceId) : ''
+  const sourceRevision = Number(source.sourceRevision ?? 0)
+  const signal = options.signal ?? input.signal
+
+  const existing = input.existing && typeof input.existing === 'object' ? input.existing : null
+  const existingMatches = Boolean(existing)
+    && existing.columnFingerprint === column.fingerprint
+    && Number(existing.sourceRevision ?? sourceRevision) === sourceRevision
+  if (existingMatches && existing.state === 'completed' && input.reuse !== false) {
+    return {
+      ok: true, reused: true, cancelled: false, partial: false,
+      column: { id: column.id, name: column.name, type: column.type, modality: column.modality, fingerprint: column.fingerprint },
+      sourceId, sourceRevision, columnFingerprint: column.fingerprint,
+      chunks: Array.isArray(existing.chunks) ? existing.chunks : [], cells: [existing],
+      items: Array.isArray(existing.items) ? existing.items : [], invalidDataRetries: 0,
+    }
+  }
+  const existingChunks = existingMatches && Array.isArray(existing.chunks) ? existing.chunks : []
+  const reuseChunks = input.reuse !== false && existingMatches
+
+  const invalidDataRetriesRaw = Number(input.invalidDataRetries ?? options.invalidDataRetries)
+  const invalidDataRetries = Number.isSafeInteger(invalidDataRetriesRaw) && invalidDataRetriesRaw >= 0 ? invalidDataRetriesRaw : 3
+  const failedRequestRetriesRaw = Number(input.failedRequestRetries ?? options.failedRequestRetries)
+  const failedRequestRetries = Number.isSafeInteger(failedRequestRetriesRaw) && failedRequestRetriesRaw >= 0 ? failedRequestRetriesRaw : 3
+  const timeoutMs = Number(input.timeoutMs ?? options.timeoutMs) > 0 ? Number(input.timeoutMs ?? options.timeoutMs) : 600000
+  const outputLanguage = input.outputLanguage ?? options.outputLanguage ?? 'adapt'
+  const strictStructuredOutput = input.strictStructuredOutput !== false
+  let model = String(input.model ?? options.model ?? '').trim()
+  if (!model && typeof options.resolveModel === 'function') {
+    try { model = String(options.resolveModel(input.task ?? 'review.matrix') || '').trim() } catch { model = '' }
+  }
+  if (!model) model = 'auto'
+
+  const w01Concept = w01ConceptOfColumn(column)
+  let chunks
+  try {
+    chunks = prepareMessageKwargs({
+      extractedItemType: 'concept', source, concepts: [promptConceptOfColumn(column)],
+      addJustifications: column.addJustifications,
+      justificationDepth: column.justificationDepth,
+      justificationMaxSents: column.justificationMaxSents,
+      addReferences: column.addReferences,
+      referenceDepth: column.referenceDepth,
+      modality: column.modality,
+      maxParagraphsPerCall: Number(input.maxParagraphsPerCall ?? options.maxParagraphsPerCall ?? 0) || 0,
+      maxImagesPerCall: Number(input.maxImagesPerCall ?? options.maxImagesPerCall ?? 0) || 0,
+      outputLanguage, strictStructuredOutput,
+    })
+  } catch (error) {
+    return { ok: false, code: error?.code || 'invalid_extraction_config', error: String(error?.message ?? error) }
+  }
+
+  const chunkResults = []
+  const allItems = []
+  let anyCancelled = false
+  let totalInvalidRetries = 0
+  for (let chunkIndex = 0; chunkIndex < chunks.length; chunkIndex += 1) {
+    const chunk = chunks[chunkIndex]
+    const chunkIdentity = {
+      columnFingerprint: column.fingerprint, sourceRevision,
+      dataType: chunk.dataType, chunkNo: chunkIndex,
+      modality: chunk.modality ?? column.modality,
+    }
+    const reusable = reuseChunks ? existingChunks.find(row => row?.columnFingerprint === column.fingerprint
+      && Number(row?.sourceRevision ?? sourceRevision) === sourceRevision
+      && row?.dataType === chunk.dataType && Number(row?.chunkNo ?? -1) === chunkIndex
+      && (row?.state === 'completed' || row?.state === 'unanswered')) : null
+    if (reusable) {
+      chunkResults.push({ ...reusable, reused: true })
+      if (Array.isArray(reusable.items)) allItems.push(...reusable.items)
+      continue
+    }
+    if (signal?.aborted) {
+      anyCancelled = true
+      chunkResults.push({
+        ...chunkIdentity, columnId: column.id, columnName: column.name, type: column.type,
+        chunkNo: chunkIndex, lane: pickLane({ imagesChunk: chunk.imagesChunk, tools: [] }),
+        state: 'cancelled', items: [], attempts: 0, invalidRetries: 0,
+        error: { code: 'cancelled', error: '已取消' },
+      })
+      continue
+    }
+    const lane = pickLane({ imagesChunk: chunk.imagesChunk, tools: [] })
+    if (lane === 'real_turn' && (input.visionAvailable === false || options.visionAvailable === false || input.imageCapable === false)) {
+      chunkResults.push({
+        ...chunkIdentity, columnId: column.id, columnName: column.name, type: column.type,
+        chunkNo: chunkIndex, lane, dataType: chunk.dataType, modality: chunk.modality ?? column.modality,
+        state: 'unavailable', items: [], attempts: 0, invalidRetries: 0,
+        error: { code: 'image_unavailable', error: '未开启视觉输入：图像片显式不可用，文本片继续' },
+      })
+      continue
+    }
+    const effectiveReferences = chunk.referencesApply === true || chunk.parameters?.addReferences === true
+      ? (column.modality !== 'image' && chunk.dataType === 'text')
+      : false
+    let responseSchema
+    try {
+      const envelope = buildStrictExtractionResponseFormat({
+        extractedItemType: 'concept', concepts: [w01Concept], identifiers: ['C0'],
+        addJustifications: column.addJustifications,
+        addReferences: effectiveReferences, referenceDepth: column.referenceDepth,
+      })
+      responseSchema = strictStructuredOutput
+        ? { name: envelope.json_schema.name, schema: envelope.json_schema.schema, strict: true }
+        : undefined
+    } catch (error) {
+      const code = error?.code || 'invalid_strict_schema'
+      chunkResults.push({
+        ...chunkIdentity, columnId: column.id, columnName: column.name, type: column.type,
+        chunkNo: chunkIndex, lane, state: 'invalid', items: [], attempts: 0, invalidRetries: 0,
+        error: { code, error: `严格输出 schema 无法构建（${code}）` },
+      })
+      continue
+    }
+    const messages = buildExtractionMessages({
+      prompt: chunk.prompt,
+      config: { outputLanguage, systemMessage: typeof input.systemMessage === 'string' ? input.systemMessage : null, strictStructuredOutput },
+    })
+    let invalidUsed = 0
+    let failedUsed = 0
+    let attempts = 0
+    let invalidRetriesUsed = 0
+    let accepted = null
+    let lastError = null
+    let cancelled = false
+    let turnMeta = null
+    while (true) {
+      if (signal?.aborted) { cancelled = true; lastError = { code: 'cancelled', error: '已取消' }; break }
+      attempts += 1
+      let outcome
+      try {
+        if (lane === 'real_turn') {
+          outcome = await conceptTurnLane({ options, model, prompt: `${chunk.prompt}`, responseSchema, signal, timeoutMs, column, chunk })
+          turnMeta = { threadId: outcome.threadId ?? '', turnId: outcome.turnId ?? '', interrupted: outcome.interrupted === true }
+        } else {
+          outcome = await conceptTextLane({ options, model, messages, responseSchema, signal, timeoutMs })
+        }
+      } catch (error) {
+        const code = error?.code || 'model_failed'
+        if (signal?.aborted || code === 'cancelled' || code === 'aborted') {
+          cancelled = true
+          lastError = { code: 'cancelled', error: '已取消' }
+          break
+        }
+        lastError = { code, error: String(error?.message ?? error).slice(0, 240) }
+        if (['permission_denied', 'model_not_found', 'invalid_strict_schema', 'turn_unavailable', 'model_unavailable', 'invalid_turn_response'].includes(code)) break
+        failedUsed += 1
+        if (failedUsed > failedRequestRetries) break
+        continue
+      }
+      const evaluated = evaluateConceptChunk({ outcome, column, chunk, w01Concept, effectiveReferences, strictStructuredOutput })
+      if (evaluated.ok) {
+        accepted = evaluated
+        break
+      }
+      lastError = { code: evaluated.code, error: evaluated.error }
+      if (evaluated.errors) lastError.errors = evaluated.errors
+      invalidUsed += 1
+      invalidRetriesUsed += 1
+      if (invalidUsed > invalidDataRetries) break
+    }
+    totalInvalidRetries += invalidRetriesUsed
+    if (cancelled) {
+      anyCancelled = true
+      chunkResults.push({
+        ...chunkIdentity, columnId: column.id, columnName: column.name, type: column.type,
+        chunkNo: chunkIndex, lane, state: 'cancelled', items: [], attempts, invalidRetries: invalidRetriesUsed,
+        ...(turnMeta ? { turn: turnMeta } : {}),
+        error: { code: 'cancelled', error: '已取消' },
+      })
+      continue
+    }
+    if (!accepted) {
+      const preserved = input.previous && typeof input.previous === 'object' ? input.previous : null
+      chunkResults.push({
+        ...chunkIdentity, columnId: column.id, columnName: column.name, type: column.type,
+        chunkNo: chunkIndex, lane, state: 'invalid', items: [], attempts, invalidRetries: invalidRetriesUsed,
+        ...(turnMeta ? { turn: turnMeta } : {}),
+        ...(lastError ? { error: lastError } : {}),
+        ...(preserved ? { priorValue: preserved.value ?? null, priorState: preserved.state ?? '' } : {}),
+      })
+      continue
+    }
+    if (accepted.unanswered) {
+      chunkResults.push({
+        ...chunkIdentity, columnId: column.id, columnName: column.name, type: column.type,
+        chunkNo: chunkIndex, lane, dataType: chunk.dataType, modality: chunk.modality ?? column.modality,
+        state: 'unanswered', value: null, answered: false, items: [], attempts, invalidRetries: invalidRetriesUsed,
+        ...(turnMeta ? { turn: turnMeta } : {}),
+      })
+      continue
+    }
+    const items = buildConceptChunkItems({
+      column, chunk: { ...chunk, chunkNo: chunkIndex }, rawItems: accepted.rawItems,
+      validated: accepted.items, effectiveReferences, source,
+    })
+    allItems.push(...items)
+    chunkResults.push({
+      ...chunkIdentity, columnId: column.id, columnName: column.name, type: column.type,
+      chunkNo: chunkIndex, lane, dataType: chunk.dataType, modality: chunk.modality ?? column.modality,
+      state: 'completed', items, attempts, invalidRetries: invalidRetriesUsed,
+      ...(turnMeta ? { turn: turnMeta } : {}),
+    })
+  }
+
+  const states = chunkResults.map(row => row.state)
+  const anyInvalid = states.includes('invalid')
+  const completedLike = states.filter(state => state === 'completed' || state === 'unanswered')
+  const allUnavailable = states.length > 0 && states.every(state => state === 'unavailable')
+  let cellState = 'completed'
+  if (anyCancelled && !completedLike.length) cellState = 'cancelled'
+  else if (anyCancelled) cellState = 'partial'
+  else if (anyInvalid && !completedLike.length) cellState = 'invalid'
+  else if (anyInvalid && completedLike.length) cellState = 'partial'
+  else if (allUnavailable) cellState = 'unavailable'
+  else if (states.length && states.every(state => state === 'unanswered')) cellState = 'unanswered'
+  const firstError = chunkResults.find(row => row.error)?.error ?? null
+  const previous = input.previous && typeof input.previous === 'object' ? input.previous : null
+  const priorValue = previous && previous.value !== undefined ? previous.value : undefined
+  const preservedNow = Boolean(previous) && (cellState === 'invalid' || cellState === 'partial')
+  const cellValue = cellState === 'unanswered' ? null
+    : preservedNow && priorValue !== undefined ? priorValue
+      : (allItems.length ? allItems[0].value : undefined)
+  const cell = {
+    ...(input.cellId !== undefined ? { cellId: input.cellId } : {}),
+    columnId: column.id, columnName: column.name, type: column.type,
+    state: cellState,
+    columnFingerprint: column.fingerprint, sourceRevision,
+    items: allItems,
+    chunks: chunkResults,
+    ...(cellValue !== undefined ? { value: cellValue } : {}),
+    ...(cellState === 'unanswered' ? { answered: false } : {}),
+    ...(firstError ? { error: firstError } : {}),
+    ...(preservedNow ? {
+      previousPreserved: true,
+      ...(priorValue !== undefined ? { priorValue } : {}),
+      ...(previous.state !== undefined ? { priorState: previous.state } : {}),
+    } : {}),
+  }
+  const ok = !anyCancelled && !anyInvalid && !allUnavailable && (states.length === 0 || completedLike.length > 0)
+  return {
+    ok,
+    ...(anyCancelled ? { cancelled: true, partial: completedLike.length > 0, error: '已取消' } : {}),
+    ...(!anyCancelled && anyInvalid ? { partial: completedLike.length > 0 } : {}),
+    ...(!ok && firstError ? { code: firstError.code, error: firstError.error } : {}),
+    column: { id: column.id, name: column.name, type: column.type, modality: column.modality, fingerprint: column.fingerprint },
+    sourceId, sourceRevision, columnFingerprint: column.fingerprint,
+    chunks: chunkResults, cells: [cell], items: allItems, invalidDataRetries: totalInvalidRetries,
+  }
+}
+
+// ---- 可选 SaT 分段（review-worker.py --segment-sat；默认换行/Intl 不依赖权重） ----
+
+function conceptSourceForSegmentation(source) {
+  if (typeof source === 'string') return { text: source, paragraphs: null, sourceId: '', sourceRevision: 0 }
+  const value = source && typeof source === 'object' ? source : {}
+  const paragraphs = Array.isArray(value.paragraphs) && value.paragraphs.length
+    ? value.paragraphs.map(item => (typeof item === 'string' ? { text: item } : { ...item }))
+    : null
+  const text = typeof value.text === 'string' && value.text !== ''
+    ? value.text
+    : (paragraphs ? paragraphs.map(item => String(item.text ?? '')).join('\n') : '')
+  return {
+    text,
+    paragraphs,
+    sourceId: value.sourceId !== undefined ? String(value.sourceId) : '',
+    sourceRevision: Number(value.sourceRevision ?? 0),
+  }
+}
+
+function intlSentenceSegments(text) {
+  const segments = []
+  if (typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function') {
+    try {
+      const segmenter = new Intl.Segmenter('zh', { granularity: 'sentence' })
+      for (const part of segmenter.segment(text)) {
+        const raw = String(part.segment ?? '')
+        const trimmed = raw.trim()
+        if (!trimmed) continue
+        const lead = raw.indexOf(trimmed)
+        const charStart = Number(part.index) + (lead >= 0 ? lead : 0)
+        segments.push({ text: trimmed, charStart, charEnd: charStart + trimmed.length })
+      }
+      return segments
+    } catch { /* fall through to regex splitter */ }
+  }
+  const regex = /[^。！？!?；;\n]+[。！？!?；;]?/g
+  let match
+  while ((match = regex.exec(text)) !== null) {
+    const raw = match[0]
+    const trimmed = raw.trim()
+    if (!trimmed) continue
+    const lead = raw.indexOf(trimmed)
+    const charStart = match.index + (lead >= 0 ? lead : 0)
+    segments.push({ text: trimmed, charStart, charEnd: charStart + trimmed.length })
+  }
+  return segments
+}
+
+function segmentParagraphRanges(text, paragraphsInput) {
+  const rawText = String(text ?? '')
+  const collected = []
+  if (Array.isArray(paragraphsInput) && paragraphsInput.length) {
+    let cursor = 0
+    paragraphsInput.forEach((item, index) => {
+      const paragraphText = String(item?.text ?? item?.raw_text ?? '')
+      if (paragraphText === '') return
+      const foundAt = rawText.indexOf(paragraphText, cursor)
+      if (foundAt === -1) throw conceptColumnError('segmentation_mismatch', '来源段落未按顺序逐字出现在原文中，拒绝伪造精确位置')
+      collected.push({
+        index,
+        text: paragraphText,
+        charStart: foundAt,
+        charEnd: foundAt + paragraphText.length,
+        pageNumbers: Array.isArray(item?.pageNumbers) ? item.pageNumbers.slice() : (Array.isArray(item?.page_numbers) ? item.page_numbers.slice() : []),
+        additionalContext: String(item?.additionalContext ?? item?.additional_context ?? ''),
+        sentencesInput: Array.isArray(item?.sentences) ? item.sentences : [],
+      })
+      cursor = foundAt + paragraphText.length
+    })
+  } else {
+    let cursor = 0
+    const regex = /[^\r\n]+/g
+    let match
+    let index = 0
+    while ((match = regex.exec(rawText)) !== null) {
+      const raw = match[0]
+      const trimmed = raw.trim()
+      if (!trimmed) continue
+      const lead = raw.indexOf(trimmed)
+      const charStart = match.index + (lead >= 0 ? lead : 0)
+      collected.push({
+        index: index++, text: trimmed, charStart, charEnd: charStart + trimmed.length,
+        pageNumbers: [], additionalContext: '', sentencesInput: [],
+      })
+      cursor = charStart + trimmed.length
+    }
+    void cursor
+  }
+  return collected
+}
+
+function buildNewlineSegmentation(text, paragraphsInput, meta = {}) {
+  const paragraphs = segmentParagraphRanges(text, paragraphsInput).map(paragraph => {
+    const sentenceSource = paragraph.text
+    const segments = paragraph.sentencesInput.length
+      ? []
+      : intlSentenceSegments(sentenceSource)
+    const sentences = []
+    if (paragraph.sentencesInput.length) {
+      let cursor = paragraph.charStart
+      paragraph.sentencesInput.forEach((raw, sentenceIndex) => {
+        const sentenceText = typeof raw === 'string' ? raw : String(raw?.text ?? raw?.raw_text ?? '')
+        if (!sentenceText) return
+        const foundAt = text.indexOf(sentenceText, cursor)
+        if (foundAt === -1) throw conceptColumnError('segmentation_mismatch', '段落既有句子未在原文逐字匹配，拒绝伪造位置')
+        sentences.push({
+          index: sentenceIndex, text: sentenceText,
+          charStart: foundAt, charEnd: foundAt + sentenceText.length,
+          paragraphIndex: paragraph.index, pageNumbers: paragraph.pageNumbers.slice(),
+          additionalContext: paragraph.additionalContext,
+        })
+        cursor = foundAt + sentenceText.length
+      })
+    } else {
+      segments.forEach((segment, sentenceIndex) => {
+        const charStart = paragraph.charStart + segment.charStart
+        const charEnd = charStart + segment.text.length
+        if (text.slice(charStart, charEnd) !== segment.text) {
+          throw conceptColumnError('segmentation_mismatch', 'Intl 句索引与原文切片不一致')
+        }
+        sentences.push({
+          index: sentenceIndex, text: segment.text,
+          charStart, charEnd,
+          paragraphIndex: paragraph.index, pageNumbers: paragraph.pageNumbers.slice(),
+          additionalContext: paragraph.additionalContext,
+        })
+      })
+    }
+    return {
+      index: paragraph.index, text: paragraph.text,
+      charStart: paragraph.charStart, charEnd: paragraph.charEnd,
+      pageNumbers: paragraph.pageNumbers, additionalContext: paragraph.additionalContext,
+      sentences,
+    }
+  })
+  const sentences = paragraphs.flatMap(paragraph => paragraph.sentences)
+  return {
+    ok: true, mode: 'newlines', ...meta, text: String(text ?? ''),
+    paragraphs: paragraphs.map(({ sentences: _sentences, ...rest }) => ({ ...rest, sentenceCount: _sentences.length })),
+    sentences,
+  }
+}
+
+function satWorkerScript(options = {}) {
+  if (typeof options.workerPath === 'string' && options.workerPath) return options.workerPath
+  return fileURLToPath(new URL('./review-worker.py', import.meta.url))
+}
+
+function satPythonCommand(options = {}) {
+  const raw = String(options.python || process.env.JUSCITE_OFFICE_PYTHON || process.env.JUSCITE_PYTHON || (process.platform === 'win32' ? 'python' : 'python3')).trim()
+  const parts = raw.split(/\s+/).filter(Boolean)
+  return { command: parts[0], prefix: parts.slice(1) }
+}
+
+function runSatWorker(request, options = {}) {
+  return new Promise(resolve => {
+    const work = mkdtempSync(join(tmpdir(), 'juscite-sat-'))
+    const requestPath = join(work, 'request.json')
+    const responsePath = join(work, 'response.json')
+    const cleanup = () => { try { rmSync(work, { recursive: true, force: true }) } catch { /* 清理幂等 */ } }
+    writeFileSync(requestPath, JSON.stringify(request), 'utf8')
+    const python = satPythonCommand(options)
+    if (!python.command) {
+      cleanup()
+      resolve({ ok: false, code: 'sat_unavailable', error: 'sat_unavailable: Python 解释器未配置' })
+      return
+    }
+    const args = [...python.prefix, '-X', 'utf8', satWorkerScript(options), '--segment-sat', '--mode', String(request.mode || 'sentences')]
+    if (options.modelDir) args.push('--model-dir', String(options.modelDir))
+    if (options.modelId) args.push('--model-id', String(options.modelId))
+    args.push(requestPath, responsePath)
+    let child
+    try {
+      child = spawn(python.command, args, {
+        cwd: work,
+        env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1', PYTHONUTF8: '1' },
+        stdio: ['ignore', 'pipe', 'pipe'],
+        windowsHide: true,
+      })
+    } catch (error) {
+      cleanup()
+      resolve({ ok: false, code: 'sat_unavailable', error: `sat_unavailable: 无法启动 worker: ${String(error?.message ?? error)}` })
+      return
+    }
+    let settled = false
+    let stderr = ''
+    let killedReason = ''
+    let timer = null
+    const timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : 60000
+    const onAbort = () => {
+      killedReason = killedReason || 'cancelled'
+      try { child.kill() } catch { /* 进程已退则幂等 */ }
+    }
+    const settle = payload => {
+      if (settled) return
+      settled = true
+      if (timer) clearTimeout(timer)
+      options.signal?.removeEventListener?.('abort', onAbort)
+      cleanup()
+      resolve(payload)
+    }
+    const readResponse = () => {
+      if (!existsSync(responsePath)) return null
+      try {
+        const parsed = JSON.parse(readFileSync(responsePath, 'utf8'))
+        return parsed && typeof parsed === 'object' ? parsed : null
+      } catch { return null }
+    }
+    timer = setTimeout(() => {
+      killedReason = killedReason || 'timeout'
+      try { child.kill() } catch { /* 幂等 */ }
+    }, timeoutMs)
+    if (options.signal) {
+      if (options.signal.aborted) onAbort()
+      else options.signal.addEventListener('abort', onAbort, { once: true })
+    }
+    child.stderr?.on('data', chunk => { stderr = (stderr + String(chunk)).slice(-600) })
+    child.stdout?.on('data', () => {})
+    child.on('error', error => {
+      settle({ ok: false, code: 'sat_unavailable', error: `sat_unavailable: ${String(error?.message ?? error)}` })
+    })
+    child.on('close', code => {
+      if (killedReason === 'cancelled') { settle({ ok: false, code: 'cancelled', error: '已取消' }); return }
+      const payload = readResponse()
+      if (payload) { settle(payload); return }
+      if (killedReason === 'timeout') { settle({ ok: false, code: 'sat_unavailable', error: 'sat_unavailable: SaT worker 超时' }); return }
+      settle({ ok: false, code: 'sat_unavailable', error: `sat_unavailable: SaT worker 未返回结果（exit ${code}）${stderr ? ': ' + stderr.slice(-200) : ''}` })
+    })
+  })
+}
+
+/**
+ * A1180：来源分段（newlines 默认用换行/Node Intl 精确 index；sat 经 review-worker --segment-sat）。
+ * sat 缺本机权重/依赖时抛具名 sat_unavailable（不静默降级、不自动下载、不阻塞其他列）。
+ */
+export async function segmentSourceText(source, options = {}) {
+  const mode = String(options.mode ?? 'newlines').trim().toLowerCase()
+  const input = conceptSourceForSegmentation(source)
+  const text = input.text
+  if (typeof text !== 'string' || text.trim() === '') {
+    throw conceptColumnError('empty_source_text', '来源文本为空，无法分段')
+  }
+  if (mode === 'newlines') {
+    const base = buildNewlineSegmentation(text, input.paragraphs, { sourceId: input.sourceId, sourceRevision: input.sourceRevision })
+    if (options.granularity === 'paragraphs') {
+      return { ...base, sentences: [] }
+    }
+    return base
+  }
+  if (mode !== 'sat') throw conceptColumnError('invalid_segmentation_mode', '分段 mode 只允许 newlines 或 sat')
+  const granularity = options.granularity === 'paragraphs' ? 'paragraphs' : 'sentences'
+  if (granularity === 'paragraphs') {
+    const result = await runSatWorker({ mode: 'paragraphs', text, model_dir: options.modelDir ?? null, model_id: options.modelId ?? null }, options)
+    if (!result.ok) {
+      const code = result.code || 'sat_unavailable'
+      throw conceptColumnError(code, result.error || 'sat_unavailable: SaT 分段不可用', code === 'sat_unavailable' ? 503 : (code === 'cancelled' ? 499 : 400))
+    }
+    const paragraphs = (Array.isArray(result.paragraphs) ? result.paragraphs : []).map((paragraphText, index) => ({
+      index, text: String(paragraphText), pageNumbers: [], additionalContext: '', sentenceCount: 0,
+    }))
+    return { ok: true, mode: 'sat', granularity, sourceId: input.sourceId, sourceRevision: input.sourceRevision, text, paragraphs, sentences: [] }
+  }
+  const sourceParagraphs = input.paragraphs ?? buildNewlineSegmentation(text, null, {}).paragraphs.map(paragraph => ({
+    text: paragraph.text, additional_context: paragraph.additionalContext, page_numbers: paragraph.pageNumbers, custom_data: {},
+  }))
+  const requestPayload = {
+    mode: 'sentences',
+    paragraphs: sourceParagraphs.map(paragraph => ({
+      text: String(paragraph.text ?? paragraph.raw_text ?? ''),
+      additional_context: String(paragraph.additionalContext ?? paragraph.additional_context ?? ''),
+      page_numbers: Array.isArray(paragraph.pageNumbers) ? paragraph.pageNumbers : (Array.isArray(paragraph.page_numbers) ? paragraph.page_numbers : []),
+      ...(paragraph.customData !== undefined ? { custom_data: paragraph.customData } : {}),
+      ...(paragraph.custom_data !== undefined ? { custom_data: paragraph.custom_data } : {}),
+    })),
+    model_dir: options.modelDir ?? null,
+    model_id: options.modelId ?? null,
+  }
+  const result = await runSatWorker(requestPayload, options)
+  if (!result.ok) {
+    const code = result.code || 'sat_unavailable'
+    throw conceptColumnError(code, result.error || 'sat_unavailable: SaT 分段不可用', code === 'sat_unavailable' ? 503 : (code === 'cancelled' ? 499 : 400))
+  }
+  const paragraphs = []
+  const sentences = []
+  ;(Array.isArray(result.paragraphs) ? result.paragraphs : []).forEach((paragraph, paragraphIndex) => {
+    const paragraphText = String(paragraph.text ?? '')
+    const pageNumbers = Array.isArray(paragraph.page_numbers) ? paragraph.page_numbers : []
+    const additionalContext = String(paragraph.additional_context ?? '')
+    const paragraphSentences = []
+    ;(Array.isArray(paragraph.sentences) ? paragraph.sentences : []).forEach((sentence, sentenceIndex) => {
+      const sentenceText = String(sentence.text ?? '')
+      const row = {
+        index: sentenceIndex, text: sentenceText, paragraphIndex,
+        pageNumbers: Array.isArray(sentence.page_numbers) ? sentence.page_numbers : pageNumbers.slice(),
+        additionalContext: String(sentence.additional_context ?? additionalContext),
+        ...(sentence.custom_data !== undefined ? { customData: sentence.custom_data } : {}),
+      }
+      paragraphSentences.push(row)
+      sentences.push(row)
+    })
+    paragraphs.push({
+      index: paragraphIndex, text: paragraphText, pageNumbers, additionalContext,
+      sentences: paragraphSentences, sentenceCount: paragraphSentences.length,
+    })
+  })
+  return {
+    ok: true, mode: 'sat', granularity, sourceId: input.sourceId, sourceRevision: input.sourceRevision,
+    text, paragraphs, sentences,
+  }
 }

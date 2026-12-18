@@ -956,8 +956,111 @@ def _meta_selfcheck():
                       "commands": ["stamp", "snapshot", "negotiation", "ledger", "opinion"]}, ensure_ascii=False))
 
 
+def _segmentation_module():
+    """P06-W04：仅 --segment-sat / segment-sat 操作按文件路径加载可选分段模块。
+
+    不预导入 wtpsplit_lite；缺依赖/缺本机权重由模块抛具名 sat_unavailable，不静默降级。
+    """
+    path = Path(__file__).resolve().parent / "upstream" / "contextgem" / "sentence_segmentation.py"
+    if not path.is_file():
+        raise ValueError(f"可选分段模块缺失: {path}")
+    spec = importlib.util.spec_from_file_location("juscite_sentence_segmentation", path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["juscite_sentence_segmentation"] = module
+    try:
+        spec.loader.exec_module(module)
+    except Exception as error:  # pragma: no cover - import failure is named below
+        sys.modules.pop("juscite_sentence_segmentation", None)
+        raise ValueError(f"sat_unavailable: 分段模块导入失败: {type(error).__name__}") from None
+    return module
+
+
+def segment_sat_command(request):
+    """可选 SaT 分段入口：args 支持 segment_sat 开关与 model_dir；缺权重具名 sat_unavailable。"""
+    mode = str(request.get("mode") or "paragraphs").strip().lower()
+    model_id = request.get("model_id") or request.get("sat_model_id")
+    model_dir = request.get("model_dir") or request.get("sat_model_dir")
+    module = _segmentation_module()
+    try:
+        if mode == "paragraphs":
+            text = request.get("text")
+            if not isinstance(text, str) or not text.strip():
+                raise ValueError("segment-sat paragraphs 需要非空 text")
+            paragraphs = module.segment_paragraphs(text, model_id=model_id, model_dir=model_dir)
+            return {"ok": True, "mode": "paragraphs", "paragraphs": paragraphs, "count": len(paragraphs)}
+        if mode == "sentences":
+            paragraphs = request.get("paragraphs")
+            if paragraphs is None and isinstance(request.get("text"), str):
+                if request.get("split") == "newlines":
+                    paragraphs = module._split_text_into_paragraphs(request["text"])
+                else:
+                    paragraphs = [request["text"]]
+            segmented = module.segment_sentences(paragraphs, model_id=model_id, model_dir=model_dir)
+            return {"ok": True, "mode": "sentences", "paragraphs": segmented, "count": len(segmented)}
+        raise ValueError("segment-sat mode 只允许 paragraphs 或 sentences")
+    except module.SegmentationError as error:
+        code = getattr(error, "code", "sat_unavailable")
+        return {"ok": False, "code": code, "error": str(error),
+                "status": 503 if code == "sat_unavailable" else 400}
+    finally:
+        try:
+            module.release_sat()
+        except Exception:
+            pass
+
+
+def _segment_sat_cli(argv):
+    """review-worker.py --segment-sat [--model-dir DIR] [--model-id ID] [--mode M] [request.json [response.json]]
+
+    也支持 --text 直接给合成文本；未给 response.json 时把结果 JSON 打到 stdout。
+    """
+    args = list(argv)
+    flags = {"segment_sat": False, "model_dir": None, "model_id": None, "mode": None, "text": None, "input": None}
+    positional = []
+    index = 0
+    while index < len(args):
+        item = args[index]
+        if item == "--segment-sat":
+            flags["segment_sat"] = True
+        elif item in ("--model-dir", "--model-id", "--mode", "--text", "--input"):
+            key = item[2:].replace("-", "_")
+            if index + 1 >= len(args):
+                raise ValueError(f"{item} 缺少参数值")
+            flags[key] = args[index + 1]
+            index += 1
+        elif item.startswith("--model-dir=") or item.startswith("--model-id=") or item.startswith("--mode=") or item.startswith("--text=") or item.startswith("--input="):
+            key, _, value = item[2:].partition("=")
+            flags[key.replace("-", "_")] = value
+        else:
+            positional.append(item)
+        index += 1
+    request = {}
+    if positional and Path(positional[0]).is_file():
+        request = json.loads(Path(positional[0]).read_text(encoding="utf-8"))
+    elif flags.get("input") and Path(flags["input"]).is_file():
+        request = json.loads(Path(flags["input"]).read_text(encoding="utf-8"))
+    for key in ("model_dir", "model_id", "mode", "text"):
+        if flags.get(key) is not None:
+            request[key] = flags[key]
+    request.setdefault("operation", "segment-sat")
+    try:
+        result = segment_sat_command(request)
+    except Exception as error:
+        code = "sat_unavailable" if "sat_unavailable" in str(error) or isinstance(error, ImportError) else "segmentation_failed"
+        result = {"ok": False, "code": code, "error": str(error), "status": 503 if code == "sat_unavailable" else 400}
+    response_path = positional[1] if len(positional) > 1 else None
+    text = json.dumps(result, ensure_ascii=False, separators=(",", ":"))
+    if response_path:
+        Path(response_path).write_text(text, encoding="utf-8")
+    else:
+        print(text)
+    return 0 if result.get("ok") else 1
+
+
 def main(request):
     operation = request.get("operation")
+    if operation == "segment-sat":
+        return segment_sat_command(request)
     if operation == "docling-import":
         return docling_import(request)
     if operation == "sat-segment":
@@ -988,6 +1091,15 @@ if __name__ == "__main__":
             raise
         except Exception as error:
             print(json.dumps({"ok": False, "error": str(error), "status": 503}, ensure_ascii=False))
+            raise SystemExit(1)
+    # P06-W04：可选 SaT 分段入口（不带 --segment-sat 时以下路径与现状逐字节一致）。
+    if "--segment-sat" in sys.argv[1:]:
+        try:
+            raise SystemExit(_segment_sat_cli(sys.argv[1:]))
+        except SystemExit:
+            raise
+        except Exception as error:
+            print(json.dumps({"ok": False, "code": "sat_unavailable", "error": str(error), "status": 503}, ensure_ascii=False))
             raise SystemExit(1)
     try:
         request = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))

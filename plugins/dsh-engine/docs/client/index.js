@@ -42716,6 +42716,285 @@ function matrixApplyPresetOnRename(column, name2, presets = []) {
     }
   };
 }
+var CONCEPT_TYPES_UI = [
+  { key: "str", label: "\u5B57\u7B26\u4E32\u6982\u5FF5" },
+  { key: "bool", label: "\u5E03\u5C14\u4E09\u6001\u6982\u5FF5" },
+  { key: "numeric", label: "\u6570\u503C\u6982\u5FF5" },
+  { key: "rating", label: "\u8BC4\u5206\u6982\u5FF5" },
+  { key: "date", label: "\u65E5\u671F\u6982\u5FF5" },
+  { key: "labels", label: "\u6807\u7B7E\u5206\u7C7B\u6982\u5FF5" },
+  { key: "json", label: "\u5BF9\u8C61\u6982\u5FF5" }
+];
+var CONCEPT_TYPE_ALIASES_UI = {
+  str: "str",
+  string: "str",
+  bool: "bool",
+  boolean: "bool",
+  numeric: "numeric",
+  numerical: "numeric",
+  number: "numeric",
+  int: "numeric",
+  integer: "numeric",
+  float: "numeric",
+  any: "numeric",
+  rating: "rating",
+  date: "date",
+  labels: "labels",
+  label: "labels",
+  json: "json",
+  jsonobject: "json",
+  json_object: "json",
+  object: "json"
+};
+function conceptUiType(raw) {
+  return CONCEPT_TYPE_ALIASES_UI[String(raw ?? "str").trim().toLowerCase()] || "str";
+}
+function conceptErrorText(error) {
+  if (!error) return "";
+  if (typeof error === "string") return error;
+  if (Array.isArray(error)) return error.map((item) => conceptErrorText(item)).filter(Boolean).join("\uFF1B");
+  if (typeof error === "object") return String(error.error ?? error.message ?? error.code ?? "");
+  return String(error);
+}
+function conceptErrorCode(error) {
+  if (error && typeof error === "object" && !Array.isArray(error)) return String(error.code ?? "");
+  return "";
+}
+function renderTypedCellInput({ type, value, rawValue, concept = {}, error = "", busy = false, onChange } = {}) {
+  const resolvedType = conceptUiType(type ?? concept.type ?? concept.valueType);
+  const modality = String(concept.modality ?? "text").trim().toLowerCase() || "text";
+  const isImage = modality === "image";
+  const errorText = conceptErrorText(error);
+  const errorCode = conceptErrorCode(error);
+  const emit = (next) => {
+    if (typeof onChange === "function") onChange(next);
+  };
+  let control = null;
+  if (isImage) {
+    control = h7(
+      "p",
+      { className: "jd-muted", "data-image-channel-note": "1" },
+      "\u56FE\u50CF\u5217\uFF1A\u8D70\u56FE\u50CF\u901A\u9053\uFF08\u56FE\u7247\u7ED3\u679C\u5E26\u539F\u56FE ID \u4E0E\u6765\u6E90\uFF1B\u4E0D\u8981\u6C42 references\uFF0C\u4E0D\u4F2A\u9020\u6587\u5B57\u4F4D\u7F6E\uFF09"
+    );
+  } else if (resolvedType === "str") {
+    control = h7("input", { type: "text", value: value == null ? "" : String(value), disabled: busy, "data-typed-input": "str", "aria-label": "\u5B57\u7B26\u4E32\u6982\u5FF5\u503C", placeholder: "\u975E\u7A7A\u5B57\u7B26\u4E32\uFF08\u4FEE\u526A\u7A7A\u767D\uFF1B\u539F\u6587\u53E6\u5B58\uFF09", onChange: (event) => emit(event.target.value) });
+  } else if (resolvedType === "bool") {
+    const current = value === true ? "true" : value === false ? "false" : "";
+    control = h7(
+      "div",
+      { "data-bool-input": "1", "data-boolean-state": current === "" ? "unanswered" : current },
+      h7(
+        "select",
+        { value: current, disabled: busy, "data-typed-input": "bool", "aria-label": "\u5E03\u5C14\u4E09\u6001", onChange: (event) => invokeBoolChange(emit, event.target.value) },
+        h7("option", { value: "", "data-bool-option": "unanswered" }, "\u672A\u7B54\uFF08\u5F85\u6838\uFF09"),
+        h7("option", { value: "true", "data-bool-option": "true" }, "\u662F\uFF08true\uFF09"),
+        h7("option", { value: "false", "data-bool-option": "false" }, "\u5426\uFF08false\uFF09")
+      ),
+      h7("span", { className: "jd-muted", "data-boolean-unanswered-note": "1" }, "\u672A\u7B54\u4FDD\u6301\u672A\u7B54\u6001\uFF0C\u4E0D\u5F53 False\uFF1B\u5B57\u7B26\u4E32/\u6570\u5B57\u4E0D\u5F3A\u8F6C")
+    );
+  } else if (resolvedType === "numeric") {
+    const numericType = String(concept.numericType ?? concept.numeric_type ?? (type === "int" ? "int" : type === "float" ? "float" : "any")).toLowerCase();
+    control = h7(
+      "div",
+      { "data-numeric-input": "1", "data-numeric-type": numericType },
+      h7("input", { type: "number", value: value == null ? "" : String(value), disabled: busy, "data-typed-input": "numeric", step: numericType === "int" ? "1" : "any", "aria-label": "\u6570\u503C\u6982\u5FF5\u503C", onChange: (event) => emit(event.target.value === "" ? "" : Number(event.target.value)) }),
+      h7("span", { className: "jd-muted" }, numericType === "int" ? "\u6574\u6570\uFF08\u62D2\u5E03\u5C14/\u5B57\u7B26\u4E32/\u8D85\u5B89\u5168\u6574\u6570\uFF09" : numericType === "float" ? "\u6709\u9650\u5C0F\u6570\uFF08\u91D1\u989D\u539F\u6587\u8BF7\u7528\u5B57\u7B26\u4E32\u5217\u4FDD\u5B58\uFF09" : "int \u6216 float\uFF08\u6709\u9650\u503C\uFF09")
+    );
+  } else if (resolvedType === "rating") {
+    const scale = concept.ratingScale ?? concept.rating_scale ?? {};
+    const start2 = Number.isInteger(Number(scale.start)) ? Number(scale.start) : 0;
+    const end = Number.isInteger(Number(scale.end)) ? Number(scale.end) : 5;
+    control = h7(
+      "div",
+      { "data-rating-input": "1", "data-rating-scale": `${start2}-${end}` },
+      h7("input", { type: "range", min: start2, max: end, step: 1, value: value == null ? start2 : String(value), disabled: busy, "data-typed-input": "rating", "aria-label": "\u8BC4\u5206", onChange: (event) => emit(Number(event.target.value)) }),
+      h7("span", { className: "jd-muted", "data-rating-readout": "1" }, `${value == null ? "\u672A\u8BC4" : String(value)}\uFF08\u91CF\u8868 ${start2}\u2013${end}\uFF0C\u8D8A\u754C\u62D2\u6536\uFF09`)
+    );
+  } else if (resolvedType === "date") {
+    const original = rawValue !== void 0 ? String(rawValue) : concept.original !== void 0 ? String(concept.original) : value == null ? "" : String(value);
+    const iso = typeof value === "string" ? value : "";
+    control = h7(
+      "div",
+      { "data-date-input": "1" },
+      h7("input", { type: "text", value: original, disabled: busy, "data-typed-input": "date", "aria-label": "\u65E5\u671F\u539F\u6587\uFF08DD-MM-YYYY\uFF09", placeholder: "DD-MM-YYYY", onChange: (event) => emit(event.target.value) }),
+      h7("span", { className: "jd-muted" }, "UI \u663E\u793A ISO\uFF1A"),
+      h7("time", { dateTime: iso, "data-date-iso": iso || "unknown" }, iso || "\u2014"),
+      h7("span", { className: "jd-muted" }, " \u5B58\u539F\u6587\uFF1A"),
+      h7("span", { "data-date-original": "1" }, original || "\u2014")
+    );
+  } else if (resolvedType === "labels") {
+    const labels = Array.isArray(concept.labels) ? concept.labels : [];
+    const classificationType = concept.classificationType === "multi_label" ? "multi_label" : "multi_class";
+    const selected = Array.isArray(value) ? value : value && Array.isArray(value.labels) ? value.labels : [];
+    control = h7(
+      "div",
+      { "data-label-input": "1", "data-classification-type": classificationType },
+      classificationType === "multi_class" ? h7(
+        "select",
+        { value: selected[0] ?? "", disabled: busy, "data-label-option-select": "1", "aria-label": "\u6807\u7B7E\u5355\u9009\uFF08multi_class \u6070\u9009 1\uFF09", onChange: (event) => emit(event.target.value ? { labels: [event.target.value] } : { labels: [] }) },
+        h7("option", { value: "" }, "\u8BF7\u9009\u62E9\u552F\u4E00\u6807\u7B7E\u2026"),
+        labels.map((label) => h7("option", { key: label, value: label, "data-label-option": label }, label))
+      ) : h7(
+        "div",
+        null,
+        labels.map((label) => h7(
+          "label",
+          { key: label, "data-label-option": label },
+          h7("input", { type: "checkbox", checked: selected.includes(label), disabled: busy, onChange: (event) => {
+            const next = event.target.checked ? [...selected, label] : selected.filter((item) => item !== label);
+            emit({ labels: next });
+          } }),
+          " " + label
+        )),
+        h7("span", { className: "jd-muted", "data-label-empty-hint": "1" }, "\u65E0\u9002\u7528\u65F6\u4FDD\u6301 empty items\uFF08\u4E0D\u751F\u6210\u7A7A labels \u5047\u6210\u529F\uFF09")
+      ),
+      h7("span", { className: "jd-muted" }, "\u4EC5\u53EF\u9009\u9884\u5B9A\u4E49\u6807\u7B7E\uFF1B\u975E\u679A\u4E3E/\u5927\u5C0F\u5199\u91CD\u590D\u62D2\u6536")
+    );
+  } else if (resolvedType === "json") {
+    const objectRows = value && typeof value === "object" && !Array.isArray(value) ? Object.keys(value).map((key) => h7(
+      "div",
+      { key, className: "jd-muted", "data-object-key-value": "1", "data-object-key": key },
+      h7("code", null, key),
+      "\uFF1A",
+      h7("span", null, (() => {
+        try {
+          return JSON.stringify(value[key]);
+        } catch {
+          return String(value[key]);
+        }
+      })())
+    )) : [];
+    control = h7(
+      "div",
+      { "data-object-input": "1" },
+      h7("textarea", { rows: 3, value: value && typeof value === "object" ? (() => {
+        try {
+          return JSON.stringify(value);
+        } catch {
+          return "";
+        }
+      })() : "", disabled: busy, "data-typed-input": "json", "aria-label": "\u5BF9\u8C61\u6982\u5FF5 JSON", onChange: (event) => {
+        try {
+          emit(JSON.parse(event.target.value));
+        } catch {
+          emit(event.target.value);
+        }
+      } }),
+      objectRows.length ? h7("div", { "data-object-key-value-table": "1" }, objectRows) : null
+    );
+  }
+  return h7(
+    "div",
+    { className: "jd-concept-cell-input", "data-typed-cell-input": "1", "data-concept-type": resolvedType, "data-concept-modality": modality },
+    concept?.name ? h7("strong", { "data-concept-cell-name": "1" }, String(concept.name)) : null,
+    control,
+    errorText ? h7("p", { className: "jd-error", role: "alert", "data-concept-error": "1", ...errorCode ? { "data-error-code": errorCode } : {} }, errorText) : null
+  );
+}
+function invokeBoolChange(emit, raw) {
+  if (raw === "true") emit(true);
+  else if (raw === "false") emit(false);
+  else if (typeof emit === "function") emit(null);
+}
+function renderConceptColumnEditor({ column, columns, value, rawValue, error = "", errors = {}, busy = false, onChange, onValidate, onExtract } = {}) {
+  const list4 = Array.isArray(columns) ? columns : column ? [column] : [];
+  const patchColumn = (index3, patch2) => {
+    if (typeof onChange !== "function") return;
+    const next = list4.map((item, i) => i === index3 ? { ...item, ...patch2 } : item);
+    onChange(Array.isArray(columns) ? next : next[0]);
+  };
+  const listError = conceptErrorText(error);
+  const listErrorCode = conceptErrorCode(error);
+  const rows = list4.map((item, index3) => {
+    const resolvedType = conceptUiType(item.type ?? item.valueType);
+    const modality = String(item.modality ?? "text").trim().toLowerCase() || "text";
+    const isImage = modality === "image";
+    const typeError = errors?.[index3] ?? item.error ?? "";
+    const typeErrorText = conceptErrorText(typeError);
+    const typeErrorCode = conceptErrorCode(typeError);
+    const typeConfig = resolvedType === "numeric" ? h7(
+      "select",
+      { value: String(item.numericType ?? item.numeric_type ?? "any"), disabled: busy, "data-concept-numeric-type": index3, "aria-label": "\u6570\u503C\u7C7B\u578B", onChange: (event) => patchColumn(index3, { numericType: event.target.value }) },
+      h7("option", { value: "int" }, "int \u6574\u6570"),
+      h7("option", { value: "float" }, "float \u6709\u9650\u5C0F\u6570"),
+      h7("option", { value: "any" }, "any \u81EA\u52A8")
+    ) : resolvedType === "rating" ? h7(
+      "span",
+      { "data-concept-rating-config": index3 },
+      h7("input", { type: "number", value: String(item.ratingScale?.start ?? 0), disabled: busy, "data-concept-rating-start": index3, "aria-label": "\u8BC4\u5206\u8D77\u70B9", onChange: (event) => patchColumn(index3, { ratingScale: { ...item.ratingScale ?? {}, start: Number(event.target.value) } }) }),
+      h7("input", { type: "number", value: String(item.ratingScale?.end ?? 5), disabled: busy, "data-concept-rating-end": index3, "aria-label": "\u8BC4\u5206\u7EC8\u70B9", onChange: (event) => patchColumn(index3, { ratingScale: { ...item.ratingScale ?? {}, end: Number(event.target.value) } }) })
+    ) : resolvedType === "labels" ? h7(
+      "span",
+      { "data-concept-label-config": index3 },
+      h7("input", { type: "text", value: Array.isArray(item.labels) ? item.labels.join(", ") : "", disabled: busy, "data-concept-column-labels": index3, "aria-label": "\u53EF\u7528\u6807\u7B7E\uFF08\u9017\u53F7\u5206\u9694\uFF09", placeholder: "\u81F3\u5C11 2 \u4E2A\u4E0D\u91CD\u590D\u6807\u7B7E\uFF0C\u9017\u53F7\u5206\u9694", onChange: (event) => patchColumn(index3, { labels: event.target.value.split(/[,，]/).map((text8) => text8.trim()).filter(Boolean) }) }),
+      h7(
+        "select",
+        { value: item.classificationType === "multi_label" ? "multi_label" : "multi_class", disabled: busy, "data-concept-classification-type": index3, "aria-label": "\u6807\u7B7E\u5206\u7C7B\u7C7B\u578B", onChange: (event) => patchColumn(index3, { classificationType: event.target.value }) },
+        h7("option", { value: "multi_class" }, "multi_class \u6070\u9009 1"),
+        h7("option", { value: "multi_label" }, "multi_label \u53EF\u591A\u9009")
+      )
+    ) : resolvedType === "json" ? h7("textarea", { rows: 2, value: item.structure && typeof item.structure === "object" ? (() => {
+      try {
+        return JSON.stringify(item.structure);
+      } catch {
+        return "";
+      }
+    })() : "", disabled: busy, "data-concept-structure": index3, "aria-label": "\u5BF9\u8C61\u7ED3\u6784\u63CF\u8FF0", onChange: (event) => patchColumn(index3, { structureText: event.target.value }) }) : resolvedType === "bool" ? h7("span", { className: "jd-muted", "data-boolean-unanswered-note": index3 }, "\u4E09\u6001\uFF1Atrue / false / \u663E\u5F0F\u672A\u7B54\uFF08\u7A7A items \u4E0D\u5F53 False\uFF09") : null;
+    return h7(
+      "div",
+      { key: item.id || index3, className: "jd-change", "data-concept-column": index3, "data-concept-type": resolvedType },
+      h7("div", { className: "jd-change-meta" }, h7("strong", null, "\u6982\u5FF5\u5217 #" + index3 + " " + String(item.name ?? "")), h7("span", null, "type=" + resolvedType)),
+      h7("input", { type: "text", value: String(item.name ?? ""), disabled: busy, "data-concept-column-name": index3, "aria-label": "\u6982\u5FF5\u5217\u540D\u79F0", placeholder: "\u5217\u540D", onChange: (event) => patchColumn(index3, { name: event.target.value }) }),
+      h7("textarea", { rows: 2, value: String(item.description ?? item.prompt ?? ""), disabled: busy, "data-concept-column-prompt": index3, "aria-label": "\u6982\u5FF5\u63CF\u8FF0", placeholder: "\u6982\u5FF5\u62BD\u53D6\u63CF\u8FF0/\u63D0\u793A", onChange: (event) => patchColumn(index3, { description: event.target.value }) }),
+      h7(
+        "select",
+        { value: resolvedType, disabled: busy, "data-concept-column-type": index3, "aria-label": "\u6982\u5FF5\u7C7B\u578B", onChange: (event) => patchColumn(index3, { type: event.target.value }) },
+        CONCEPT_TYPES_UI.map((entry) => h7("option", { key: entry.key, value: entry.key }, entry.label))
+      ),
+      h7(
+        "select",
+        { value: modality, disabled: busy, "data-concept-column-modality": index3, "aria-label": "\u6982\u5FF5\u6A21\u6001", onChange: (event) => patchColumn(index3, { modality: event.target.value }) },
+        h7("option", { value: "text" }, "text \u6587\u672C"),
+        h7("option", { value: "image" }, "image \u56FE\u50CF\u901A\u9053"),
+        h7("option", { value: "multimodal" }, "multimodal \u6587\u672C+\u56FE\u50CF")
+      ),
+      typeConfig,
+      h7(
+        "div",
+        { className: "jd-actions" },
+        h7("label", null, h7("input", { type: "checkbox", checked: item.addJustifications === true, disabled: busy, "data-concept-add-justifications": index3, onChange: (event) => patchColumn(index3, { addJustifications: event.target.checked }) }), " \u7B97\u5F0F\u4F9D\u636E justification"),
+        h7(
+          "select",
+          { value: item.justificationDepth ?? "brief", disabled: busy, "data-concept-justification-depth": index3, "aria-label": "\u4F9D\u636E\u6DF1\u5EA6", onChange: (event) => patchColumn(index3, { justificationDepth: event.target.value }) },
+          h7("option", { value: "brief" }, "brief"),
+          h7("option", { value: "balanced" }, "balanced"),
+          h7("option", { value: "comprehensive" }, "comprehensive")
+        ),
+        isImage ? null : h7("label", null, h7("input", { type: "checkbox", checked: item.addReferences === true, disabled: busy, "data-concept-add-references": index3, onChange: (event) => patchColumn(index3, { addReferences: event.target.checked }) }), " \u539F\u6587 references")
+      ),
+      isImage ? h7("p", { className: "jd-muted", "data-image-channel-note": index3 }, "\u56FE\u50CF\u5217\uFF1A\u8D70\u56FE\u50CF\u901A\u9053\uFF08\u4E0D\u663E\u793A\u4E0D\u5B58\u5728\u7684 references\uFF0C\u4E0D\u4F2A\u9020\u6587\u5B57\u4F4D\u7F6E\uFF09") : null,
+      h7("div", { "data-concept-typed-preview": index3 }, renderTypedCellInput({ type: resolvedType, value, rawValue, concept: item, error: typeError, busy })),
+      h7(
+        "div",
+        { className: "jd-actions" },
+        h7("button", { type: "button", disabled: busy, "data-concept-column-validate": index3, onClick: () => {
+          if (typeof onValidate === "function") onValidate(item, index3);
+        } }, "\u6821\u9A8C\u5B9A\u4E49"),
+        h7("button", { type: "button", disabled: busy, "data-concept-column-extract": index3, onClick: () => {
+          if (typeof onExtract === "function") onExtract(item, index3);
+        } }, "\u62BD\u53D6\u6982\u5FF5\u503C")
+      ),
+      typeErrorText ? h7("p", { className: "jd-error", role: "alert", "data-concept-error": "1", ...typeErrorCode ? { "data-error-code": typeErrorCode } : {} }, typeErrorText) : null
+    );
+  });
+  return h7(
+    "div",
+    { className: "jd-column-editor jd-concept-column-editor", "data-concept-column-editor": "1" },
+    h7("div", { className: "jd-change-meta" }, h7("strong", null, "\u6982\u5FF5\u5217\u7F16\u8F91\u5668"), h7("span", null, "\u4E03\u7C7B\u6982\u5FF5\uFF1A\u5B57\u7B26\u4E32/\u5E03\u5C14/\u6570\u503C/\u8BC4\u5206/\u65E5\u671F/\u6807\u7B7E/\u5BF9\u8C61 \xB7 \u540C run \u5185\u51BB\u7ED3\u4E0D\u6539")),
+    rows.length ? rows : h7("p", { className: "jd-muted", "data-concept-column-empty": "1" }, "\u5C1A\u672A\u5B9A\u4E49\u6982\u5FF5\u5217"),
+    listError ? h7("p", { className: "jd-error", role: "alert", "data-concept-error": "1", ...listErrorCode ? { "data-error-code": listErrorCode } : {} }, listError) : null
+  );
+}
 function renderColumnEditor({ columns = [], onChange, onSave, error = "", busy = false, dirty = false, presets = [], onDraftPrompt, drafting = -1, draftMeta = {} } = {}) {
   const update = (index3, patch2) => onChange && onChange(columns.map((column, i) => i === index3 ? { ...column, ...patch2 } : column).map((column, i) => ({ ...column, index: i })));
   const applyPreset = (index3, presetName) => {
@@ -43301,7 +43580,7 @@ function ExportWordAction(props) {
   );
 }
 var css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}.jd-snapshot-row{display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:2px 0}.jd-decision-accepted{color:#277244}.jd-decision-rejected{color:#a13f3f}.jd-decision-pending{color:var(--ds-text-muted)}.jd-cr-row{display:flex;align-items:center;gap:8px;font-size:13px;flex-wrap:wrap;margin:4px 0}.jd-cr-row input,.jd-cr-row select{font:inherit;font-size:13px;padding:5px 8px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:4px;max-width:220px}.jd-neg-chip{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;border:1px solid var(--ds-border)}.jd-neg-proposed{background:#FFF7E0;border-color:#E0C97F}.jd-neg-agreed{background:#E6F4EA;border-color:#7FA98B}.jd-neg-rejected{background:#FDECEA;border-color:#D99A94}.jd-neg-parked{background:#EEF0F3;border-color:#AAB2BD}.jd-neg-suggested{outline:2px dashed #E0C97F;outline-offset:1px}.jd-neg-confirmed{outline:2px solid #7FA98B;outline-offset:1px}.jd-matrix-table-wrap{max-height:420px;overflow:auto;margin:8px 0}.jd-matrix-table{border-collapse:collapse;width:100%;font-size:12px}.jd-matrix-table th,.jd-matrix-table td{border:1px solid var(--ds-border);padding:4px 6px;vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere}.jd-matrix-table th{position:sticky;top:0;background:var(--ds-surface-card)}.jd-column-editor input,.jd-column-editor select,.jd-column-editor textarea{font:inherit;font-size:12px;margin:2px 4px 2px 0;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:4px}.jd-column-editor textarea{width:100%}.jd-matrix-cell-stale{background:#FFF7E0}.mc-cell{position:relative;font-size:12px;line-height:1.5}.mc-cell-row{display:flex;align-items:center;gap:6px;min-height:24px;cursor:pointer;padding:2px 4px;border-radius:4px}.mc-cell-row:hover{background:var(--ds-surface-subtle)}.mc-cell-collapsed{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mc-flag{display:inline-flex;align-items:center;gap:2px;font-size:10px;padding:1px 5px;border-radius:9px;border:1px solid transparent;flex:none}.mc-flag-green{background:#E6F4EA;border-color:#7FA98B;color:#1F5E35}.mc-flag-grey{background:#EEF0F3;border-color:#AAB2BD;color:#4A5563}.mc-flag-yellow{background:#FFF7E0;border-color:#E0C97F;color:#6E5510}.mc-flag-red{background:#FDECEA;border-color:#D99A94;color:#8E2620}.mc-flag-label{font-weight:600}.mc-cell-overlay{position:absolute;left:0;top:0;z-index:50;min-width:260px;max-width:520px;background:var(--ds-surface-card);border:1px solid var(--ds-border);border-radius:5px;box-shadow:0 6px 18px rgba(0,0,0,.14)}.mc-cell-overlay-body{position:relative;padding:8px 12px 8px 8px;max-height:320px;overflow:auto}.mc-cell-overlay-footer{display:flex;justify-content:flex-end;padding:4px 8px;border-top:1px solid var(--ds-border)}.mc-see-details{display:inline-flex;align-items:center;gap:4px;font:inherit;font-size:11px;background:transparent;border:0;color:var(--ds-text-muted);cursor:pointer}.mc-expand-icon{width:12px;height:12px}.mc-pill{display:inline-block;padding:1px 6px;border-radius:9px;font-size:10px;font-weight:600;line-height:1.4;margin:0 2px}.mc-pill-yes{background:#E6F4EA;color:#1F5E35}.mc-pill-no{background:#FDECEA;color:#8E2620}.mc-pill-muted{background:#EEF0F3;color:#4A5563}.mc-pill-currency{background:#E8F0FE;color:#1B4B9A}.mc-pill-tag-0{background:#E8F0FE;color:#1B4B9A}.mc-pill-tag-1{background:#F3E8FD;color:#5B2A86}.mc-pill-tag-2{background:#FDE8F1;color:#8E2663}.mc-pill-tag-3{background:#FFF0E0;color:#8A4A12}.mc-pill-tag-4{background:#E0F5F2;color:#1F6057}.mc-pill-tag-5{background:#FFF7E0;color:#6E5510}.mc-pill-tag-6{background:#E8E9FD;color:#33347E}.mc-pill-tag-7{background:#FDE8E8;color:#8E2620}.mc-citation-marker{display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:50%;background:#E3E6EA;color:#3C4652;font-size:9px;font-weight:600;margin:0 2px;vertical-align:super;cursor:pointer}.mc-citation-marker:hover{background:#CDD2D8}.mc-md-p{margin:0 0 4px}.mc-md-ul{list-style:disc;padding-left:16px;margin:2px 0}.mc-md-ol{list-style:decimal;padding-left:16px;margin:2px 0}.mc-md-code{background:#EEF0F3;padding:1px 3px;border-radius:3px;font-family:ui-monospace,monospace;font-size:11px}.mc-md-link{color:#1B4B9A;text-decoration:underline}.mc-cell-generating .mc-skeleton,.mc-skeleton{height:14px;width:100%;border-radius:4px;background:#EEF0F3;animation:mc-pulse 1.4s ease-in-out infinite}@keyframes mc-pulse{0%,100%{opacity:1}50%{opacity:.45}}.mc-cell-error{display:flex;align-items:center;gap:4px;color:#8E2620}.mc-error-icon{width:14px;height:14px}.mc-cell-pending,.mc-cell-empty{min-height:18px}.mc-verification{font-size:10px;padding:1px 5px;border-radius:4px;border:1px solid var(--ds-border);color:var(--ds-text-muted);flex:none}.mc-verification-needs_review{background:#FFF7E0;border-color:#E0C97F;color:#6E5510}.mc-verification-ok{background:#E6F4EA;border-color:#7FA98B;color:#1F5E35}.mc-reasoning{margin-top:6px;font-size:11px;color:var(--ds-text-muted)}.mc-reasoning summary{cursor:pointer}.mc-stale{color:#8E2620}.mc-cell-citations-row{margin-top:4px}.jd-matrix-chat{margin-top:10px;border:1px solid var(--ds-border);border-radius:6px;padding:10px 12px}.jd-chat-ref{font:inherit;font-size:11px;padding:1px 5px;margin:0 2px;border-radius:8px;background:#E8F0FE;color:#1B4B9A;border:1px solid #B9CDF5;cursor:pointer}.jd-chat-ref-stale{background:#FFF7E0;border-color:#E0C97F;color:#6E5510}.jd-matrix-cell-located{outline:2px solid var(--ds-accent);outline-offset:-2px}.jd-matrix-cell-regen{font:inherit;font-size:10px;padding:1px 5px;margin-top:3px;border:1px solid var(--ds-border);border-radius:4px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}`;
-var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, DraftJobsPanel, AiSessionResumePanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, officeKindOf, officeFileTypeOf, zipMagicOk, verifyFrozenLocator, buildChatAttachment, PPTX_METHOD_GUIDE, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, renderDeliveriesPanel, deliveryPane, renderSummaryPanel, renderWorkReportPanel, renderReportExportActions, ExportWordAction, ExportHtmlAction: ExportHtmlAction2, buildReportHtml: buildReportHtml2, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderLitigationPanel, renderSpecializedPanel, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml: escapeHtml2, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiButler, renderStanceConfirmPanel, renderDeliverySetPanel, renderMemoView, renderVerifyReportView, renderInsightPanel, MatrixPage, renderRunSteps, renderAttempt, matrixStepStrict, MatrixReviewPage, renderMatrixTable, renderColumnEditor, renderCellByDto, renderExportButton, renderGenerateControls, pollMatrixStatus, renderChatPanel, matrixApplyPresetOnRename, presetForTitle, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, apply(ctx) {
+var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, DraftJobsPanel, AiSessionResumePanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, officeKindOf, officeFileTypeOf, zipMagicOk, verifyFrozenLocator, buildChatAttachment, PPTX_METHOD_GUIDE, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, renderDeliveriesPanel, deliveryPane, renderSummaryPanel, renderWorkReportPanel, renderReportExportActions, ExportWordAction, ExportHtmlAction: ExportHtmlAction2, buildReportHtml: buildReportHtml2, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderLitigationPanel, renderSpecializedPanel, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml: escapeHtml2, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiButler, renderStanceConfirmPanel, renderDeliverySetPanel, renderMemoView, renderVerifyReportView, renderInsightPanel, MatrixPage, renderRunSteps, renderAttempt, matrixStepStrict, MatrixReviewPage, renderMatrixTable, renderColumnEditor, renderCellByDto, renderConceptColumnEditor, renderTypedCellInput, renderExportButton, renderGenerateControls, pollMatrixStatus, renderChatPanel, matrixApplyPresetOnRename, presetForTitle, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, apply(ctx) {
   ctx.effect(() => {
     const style = document.createElement("style");
     style.textContent = css;

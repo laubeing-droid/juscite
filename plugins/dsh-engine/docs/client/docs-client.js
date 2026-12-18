@@ -6795,6 +6795,185 @@ import {Conversion} from './conversion.js'
       },
     }
   }
+  // ── P06-W04（A0829-A0835/A1171/A1173）：七类概念列编辑器与类型化单元格输入 ──
+  const CONCEPT_TYPES_UI = [
+    { key: 'str', label: '字符串概念' },
+    { key: 'bool', label: '布尔三态概念' },
+    { key: 'numeric', label: '数值概念' },
+    { key: 'rating', label: '评分概念' },
+    { key: 'date', label: '日期概念' },
+    { key: 'labels', label: '标签分类概念' },
+    { key: 'json', label: '对象概念' },
+  ]
+  const CONCEPT_TYPE_ALIASES_UI = {
+    str: 'str', string: 'str', bool: 'bool', boolean: 'bool',
+    numeric: 'numeric', numerical: 'numeric', number: 'numeric', int: 'numeric', integer: 'numeric', float: 'numeric', any: 'numeric',
+    rating: 'rating', date: 'date', labels: 'labels', label: 'labels',
+    json: 'json', jsonobject: 'json', json_object: 'json', object: 'json',
+  }
+  function conceptUiType(raw) {
+    return CONCEPT_TYPE_ALIASES_UI[String(raw ?? 'str').trim().toLowerCase()] || 'str'
+  }
+  function conceptErrorText(error) {
+    if (!error) return ''
+    if (typeof error === 'string') return error
+    if (Array.isArray(error)) return error.map(item => conceptErrorText(item)).filter(Boolean).join('；')
+    if (typeof error === 'object') return String(error.error ?? error.message ?? error.code ?? '')
+    return String(error)
+  }
+  function conceptErrorCode(error) {
+    if (error && typeof error === 'object' && !Array.isArray(error)) return String(error.code ?? '')
+    return ''
+  }
+  // 七类概念值单元格输入：类型专属控件；错误就地显示 concept-values.js 校验描述；
+  // 图像通道列标注「走图像通道」，不渲染不存在的 references 字段。
+  function renderTypedCellInput({ type, value, rawValue, concept = {}, error = '', busy = false, onChange } = {}) {
+    const resolvedType = conceptUiType(type ?? concept.type ?? concept.valueType)
+    const modality = String(concept.modality ?? 'text').trim().toLowerCase() || 'text'
+    const isImage = modality === 'image'
+    const errorText = conceptErrorText(error)
+    const errorCode = conceptErrorCode(error)
+    const emit = next => { if (typeof onChange === 'function') onChange(next) }
+    let control = null
+    if (isImage) {
+      control = h('p', { className: 'jd-muted', 'data-image-channel-note': '1' },
+        '图像列：走图像通道（图片结果带原图 ID 与来源；不要求 references，不伪造文字位置）')
+    } else if (resolvedType === 'str') {
+      control = h('input', { type: 'text', value: value == null ? '' : String(value), disabled: busy, 'data-typed-input': 'str', 'aria-label': '字符串概念值', placeholder: '非空字符串（修剪空白；原文另存）', onChange: event => emit(event.target.value) })
+    } else if (resolvedType === 'bool') {
+      const current = value === true ? 'true' : (value === false ? 'false' : '')
+      control = h('div', { 'data-bool-input': '1', 'data-boolean-state': current === '' ? 'unanswered' : current },
+        h('select', { value: current, disabled: busy, 'data-typed-input': 'bool', 'aria-label': '布尔三态', onChange: event => invokeBoolChange(emit, event.target.value) },
+          h('option', { value: '', 'data-bool-option': 'unanswered' }, '未答（待核）'),
+          h('option', { value: 'true', 'data-bool-option': 'true' }, '是（true）'),
+          h('option', { value: 'false', 'data-bool-option': 'false' }, '否（false）')),
+        h('span', { className: 'jd-muted', 'data-boolean-unanswered-note': '1' }, '未答保持未答态，不当 False；字符串/数字不强转'))
+    } else if (resolvedType === 'numeric') {
+      const numericType = String(concept.numericType ?? concept.numeric_type ?? (type === 'int' ? 'int' : type === 'float' ? 'float' : 'any')).toLowerCase()
+      control = h('div', { 'data-numeric-input': '1', 'data-numeric-type': numericType },
+        h('input', { type: 'number', value: value == null ? '' : String(value), disabled: busy, 'data-typed-input': 'numeric', step: numericType === 'int' ? '1' : 'any', 'aria-label': '数值概念值', onChange: event => emit(event.target.value === '' ? '' : Number(event.target.value)) }),
+        h('span', { className: 'jd-muted' }, numericType === 'int' ? '整数（拒布尔/字符串/超安全整数）' : numericType === 'float' ? '有限小数（金额原文请用字符串列保存）' : 'int 或 float（有限值）'))
+    } else if (resolvedType === 'rating') {
+      const scale = concept.ratingScale ?? concept.rating_scale ?? {}
+      const start = Number.isInteger(Number(scale.start)) ? Number(scale.start) : 0
+      const end = Number.isInteger(Number(scale.end)) ? Number(scale.end) : 5
+      control = h('div', { 'data-rating-input': '1', 'data-rating-scale': `${start}-${end}` },
+        h('input', { type: 'range', min: start, max: end, step: 1, value: value == null ? start : String(value), disabled: busy, 'data-typed-input': 'rating', 'aria-label': '评分', onChange: event => emit(Number(event.target.value)) }),
+        h('span', { className: 'jd-muted', 'data-rating-readout': '1' }, `${value == null ? '未评' : String(value)}（量表 ${start}–${end}，越界拒收）`))
+    } else if (resolvedType === 'date') {
+      const original = rawValue !== undefined ? String(rawValue) : (concept.original !== undefined ? String(concept.original) : (value == null ? '' : String(value)))
+      const iso = typeof value === 'string' ? value : ''
+      control = h('div', { 'data-date-input': '1' },
+        h('input', { type: 'text', value: original, disabled: busy, 'data-typed-input': 'date', 'aria-label': '日期原文（DD-MM-YYYY）', placeholder: 'DD-MM-YYYY', onChange: event => emit(event.target.value) }),
+        h('span', { className: 'jd-muted' }, 'UI 显示 ISO：'),
+        h('time', { dateTime: iso, 'data-date-iso': iso || 'unknown' }, iso || '—'),
+        h('span', { className: 'jd-muted' }, ' 存原文：'),
+        h('span', { 'data-date-original': '1' }, original || '—'))
+    } else if (resolvedType === 'labels') {
+      const labels = Array.isArray(concept.labels) ? concept.labels : []
+      const classificationType = concept.classificationType === 'multi_label' ? 'multi_label' : 'multi_class'
+      const selected = Array.isArray(value) ? value : (value && Array.isArray(value.labels) ? value.labels : [])
+      control = h('div', { 'data-label-input': '1', 'data-classification-type': classificationType },
+        classificationType === 'multi_class'
+          ? h('select', { value: selected[0] ?? '', disabled: busy, 'data-label-option-select': '1', 'aria-label': '标签单选（multi_class 恰选 1）', onChange: event => emit(event.target.value ? { labels: [event.target.value] } : { labels: [] }) },
+            h('option', { value: '' }, '请选择唯一标签…'),
+            labels.map(label => h('option', { key: label, value: label, 'data-label-option': label }, label)))
+          : h('div', null,
+            labels.map(label => h('label', { key: label, 'data-label-option': label },
+              h('input', { type: 'checkbox', checked: selected.includes(label), disabled: busy, onChange: event => {
+                const next = event.target.checked ? [...selected, label] : selected.filter(item => item !== label)
+                emit({ labels: next })
+              } }), ' ' + label)),
+            h('span', { className: 'jd-muted', 'data-label-empty-hint': '1' }, '无适用时保持 empty items（不生成空 labels 假成功）')),
+        h('span', { className: 'jd-muted' }, '仅可选预定义标签；非枚举/大小写重复拒收'))
+    } else if (resolvedType === 'json') {
+      const objectRows = value && typeof value === 'object' && !Array.isArray(value)
+        ? Object.keys(value).map(key => h('div', { key, className: 'jd-muted', 'data-object-key-value': '1', 'data-object-key': key },
+          h('code', null, key), '：', h('span', null, (() => { try { return JSON.stringify(value[key]) } catch { return String(value[key]) } })())))
+        : []
+      control = h('div', { 'data-object-input': '1' },
+        h('textarea', { rows: 3, value: value && typeof value === 'object' ? (() => { try { return JSON.stringify(value) } catch { return '' } })() : '', disabled: busy, 'data-typed-input': 'json', 'aria-label': '对象概念 JSON', onChange: event => {
+          try { emit(JSON.parse(event.target.value)) } catch { emit(event.target.value) }
+        } }),
+        objectRows.length ? h('div', { 'data-object-key-value-table': '1' }, objectRows) : null)
+    }
+    return h('div', { className: 'jd-concept-cell-input', 'data-typed-cell-input': '1', 'data-concept-type': resolvedType, 'data-concept-modality': modality },
+      concept?.name ? h('strong', { 'data-concept-cell-name': '1' }, String(concept.name)) : null,
+      control,
+      errorText ? h('p', { className: 'jd-error', role: 'alert', 'data-concept-error': '1', ...(errorCode ? { 'data-error-code': errorCode } : {}) }, errorText) : null)
+  }
+  function invokeBoolChange(emit, raw) {
+    if (raw === 'true') emit(true)
+    else if (raw === 'false') emit(false)
+    else if (typeof emit === 'function') emit(null)
+  }
+  // 概念列编辑器：按七类类型渲染类型专属配置与输入控件；错误就地显示 concept-values.js 返回描述。
+  function renderConceptColumnEditor({ column, columns, value, rawValue, error = '', errors = {}, busy = false, onChange, onValidate, onExtract } = {}) {
+    const list = Array.isArray(columns) ? columns : (column ? [column] : [])
+    const patchColumn = (index, patch) => {
+      if (typeof onChange !== 'function') return
+      const next = list.map((item, i) => (i === index ? { ...item, ...patch } : item))
+      onChange(Array.isArray(columns) ? next : next[0])
+    }
+    const listError = conceptErrorText(error)
+    const listErrorCode = conceptErrorCode(error)
+    const rows = list.map((item, index) => {
+      const resolvedType = conceptUiType(item.type ?? item.valueType)
+      const modality = String(item.modality ?? 'text').trim().toLowerCase() || 'text'
+      const isImage = modality === 'image'
+      const typeError = errors?.[index] ?? item.error ?? ''
+      const typeErrorText = conceptErrorText(typeError)
+      const typeErrorCode = conceptErrorCode(typeError)
+      const typeConfig = resolvedType === 'numeric'
+        ? h('select', { value: String(item.numericType ?? item.numeric_type ?? 'any'), disabled: busy, 'data-concept-numeric-type': index, 'aria-label': '数值类型', onChange: event => patchColumn(index, { numericType: event.target.value }) },
+          h('option', { value: 'int' }, 'int 整数'),
+          h('option', { value: 'float' }, 'float 有限小数'),
+          h('option', { value: 'any' }, 'any 自动'))
+        : resolvedType === 'rating'
+          ? h('span', { 'data-concept-rating-config': index },
+            h('input', { type: 'number', value: String(item.ratingScale?.start ?? 0), disabled: busy, 'data-concept-rating-start': index, 'aria-label': '评分起点', onChange: event => patchColumn(index, { ratingScale: { ...(item.ratingScale ?? {}), start: Number(event.target.value) } }) }),
+            h('input', { type: 'number', value: String(item.ratingScale?.end ?? 5), disabled: busy, 'data-concept-rating-end': index, 'aria-label': '评分终点', onChange: event => patchColumn(index, { ratingScale: { ...(item.ratingScale ?? {}), end: Number(event.target.value) } }) }))
+          : resolvedType === 'labels'
+            ? h('span', { 'data-concept-label-config': index },
+              h('input', { type: 'text', value: Array.isArray(item.labels) ? item.labels.join(', ') : '', disabled: busy, 'data-concept-column-labels': index, 'aria-label': '可用标签（逗号分隔）', placeholder: '至少 2 个不重复标签，逗号分隔', onChange: event => patchColumn(index, { labels: event.target.value.split(/[,，]/).map(text => text.trim()).filter(Boolean) }) }),
+              h('select', { value: item.classificationType === 'multi_label' ? 'multi_label' : 'multi_class', disabled: busy, 'data-concept-classification-type': index, 'aria-label': '标签分类类型', onChange: event => patchColumn(index, { classificationType: event.target.value }) },
+                h('option', { value: 'multi_class' }, 'multi_class 恰选 1'),
+                h('option', { value: 'multi_label' }, 'multi_label 可多选')))
+            : resolvedType === 'json'
+              ? h('textarea', { rows: 2, value: item.structure && typeof item.structure === 'object' ? (() => { try { return JSON.stringify(item.structure) } catch { return '' } })() : '', disabled: busy, 'data-concept-structure': index, 'aria-label': '对象结构描述', onChange: event => patchColumn(index, { structureText: event.target.value }) })
+              : resolvedType === 'bool'
+                ? h('span', { className: 'jd-muted', 'data-boolean-unanswered-note': index }, '三态：true / false / 显式未答（空 items 不当 False）')
+                : null
+      return h('div', { key: item.id || index, className: 'jd-change', 'data-concept-column': index, 'data-concept-type': resolvedType },
+        h('div', { className: 'jd-change-meta' }, h('strong', null, '概念列 #' + index + ' ' + String(item.name ?? '')), h('span', null, 'type=' + resolvedType)),
+        h('input', { type: 'text', value: String(item.name ?? ''), disabled: busy, 'data-concept-column-name': index, 'aria-label': '概念列名称', placeholder: '列名', onChange: event => patchColumn(index, { name: event.target.value }) }),
+        h('textarea', { rows: 2, value: String(item.description ?? item.prompt ?? ''), disabled: busy, 'data-concept-column-prompt': index, 'aria-label': '概念描述', placeholder: '概念抽取描述/提示', onChange: event => patchColumn(index, { description: event.target.value }) }),
+        h('select', { value: resolvedType, disabled: busy, 'data-concept-column-type': index, 'aria-label': '概念类型', onChange: event => patchColumn(index, { type: event.target.value }) },
+          CONCEPT_TYPES_UI.map(entry => h('option', { key: entry.key, value: entry.key }, entry.label))),
+        h('select', { value: modality, disabled: busy, 'data-concept-column-modality': index, 'aria-label': '概念模态', onChange: event => patchColumn(index, { modality: event.target.value }) },
+          h('option', { value: 'text' }, 'text 文本'),
+          h('option', { value: 'image' }, 'image 图像通道'),
+          h('option', { value: 'multimodal' }, 'multimodal 文本+图像')),
+        typeConfig,
+        h('div', { className: 'jd-actions' },
+          h('label', null, h('input', { type: 'checkbox', checked: item.addJustifications === true, disabled: busy, 'data-concept-add-justifications': index, onChange: event => patchColumn(index, { addJustifications: event.target.checked }) }), ' 算式依据 justification'),
+          h('select', { value: item.justificationDepth ?? 'brief', disabled: busy, 'data-concept-justification-depth': index, 'aria-label': '依据深度', onChange: event => patchColumn(index, { justificationDepth: event.target.value }) },
+            h('option', { value: 'brief' }, 'brief'),
+            h('option', { value: 'balanced' }, 'balanced'),
+            h('option', { value: 'comprehensive' }, 'comprehensive')),
+          isImage ? null : h('label', null, h('input', { type: 'checkbox', checked: item.addReferences === true, disabled: busy, 'data-concept-add-references': index, onChange: event => patchColumn(index, { addReferences: event.target.checked }) }), ' 原文 references')),
+        isImage ? h('p', { className: 'jd-muted', 'data-image-channel-note': index }, '图像列：走图像通道（不显示不存在的 references，不伪造文字位置）') : null,
+        h('div', { 'data-concept-typed-preview': index }, renderTypedCellInput({ type: resolvedType, value, rawValue, concept: item, error: typeError, busy })),
+        h('div', { className: 'jd-actions' },
+          h('button', { type: 'button', disabled: busy, 'data-concept-column-validate': index, onClick: () => { if (typeof onValidate === 'function') onValidate(item, index) } }, '校验定义'),
+          h('button', { type: 'button', disabled: busy, 'data-concept-column-extract': index, onClick: () => { if (typeof onExtract === 'function') onExtract(item, index) } }, '抽取概念值')),
+        typeErrorText ? h('p', { className: 'jd-error', role: 'alert', 'data-concept-error': '1', ...(typeErrorCode ? { 'data-error-code': typeErrorCode } : {}) }, typeErrorText) : null)
+    })
+    return h('div', { className: 'jd-column-editor jd-concept-column-editor', 'data-concept-column-editor': '1' },
+      h('div', { className: 'jd-change-meta' }, h('strong', null, '概念列编辑器'), h('span', null, '七类概念：字符串/布尔/数值/评分/日期/标签/对象 · 同 run 内冻结不改')),
+      rows.length ? rows : h('p', { className: 'jd-muted', 'data-concept-column-empty': '1' }, '尚未定义概念列'),
+      listError ? h('p', { className: 'jd-error', role: 'alert', 'data-concept-error': '1', ...(listErrorCode ? { 'data-error-code': listErrorCode } : {}) }, listError) : null)
+  }
   function renderColumnEditor({ columns = [], onChange, onSave, error = '', busy = false, dirty = false, presets = [], onDraftPrompt, drafting = -1, draftMeta = {} } = {}) {
     const update = (index, patch) => onChange && onChange(columns.map((column, i) => (i === index ? { ...column, ...patch } : column)).map((column, i) => ({ ...column, index: i })))
     const applyPreset = (index, presetName) => {
@@ -7222,7 +7401,7 @@ import {Conversion} from './conversion.js'
   }
 
   const css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}.jd-snapshot-row{display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:2px 0}.jd-decision-accepted{color:#277244}.jd-decision-rejected{color:#a13f3f}.jd-decision-pending{color:var(--ds-text-muted)}.jd-cr-row{display:flex;align-items:center;gap:8px;font-size:13px;flex-wrap:wrap;margin:4px 0}.jd-cr-row input,.jd-cr-row select{font:inherit;font-size:13px;padding:5px 8px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:4px;max-width:220px}.jd-neg-chip{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;border:1px solid var(--ds-border)}.jd-neg-proposed{background:#FFF7E0;border-color:#E0C97F}.jd-neg-agreed{background:#E6F4EA;border-color:#7FA98B}.jd-neg-rejected{background:#FDECEA;border-color:#D99A94}.jd-neg-parked{background:#EEF0F3;border-color:#AAB2BD}.jd-neg-suggested{outline:2px dashed #E0C97F;outline-offset:1px}.jd-neg-confirmed{outline:2px solid #7FA98B;outline-offset:1px}.jd-matrix-table-wrap{max-height:420px;overflow:auto;margin:8px 0}.jd-matrix-table{border-collapse:collapse;width:100%;font-size:12px}.jd-matrix-table th,.jd-matrix-table td{border:1px solid var(--ds-border);padding:4px 6px;vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere}.jd-matrix-table th{position:sticky;top:0;background:var(--ds-surface-card)}.jd-column-editor input,.jd-column-editor select,.jd-column-editor textarea{font:inherit;font-size:12px;margin:2px 4px 2px 0;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:4px}.jd-column-editor textarea{width:100%}.jd-matrix-cell-stale{background:#FFF7E0}.mc-cell{position:relative;font-size:12px;line-height:1.5}.mc-cell-row{display:flex;align-items:center;gap:6px;min-height:24px;cursor:pointer;padding:2px 4px;border-radius:4px}.mc-cell-row:hover{background:var(--ds-surface-subtle)}.mc-cell-collapsed{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mc-flag{display:inline-flex;align-items:center;gap:2px;font-size:10px;padding:1px 5px;border-radius:9px;border:1px solid transparent;flex:none}.mc-flag-green{background:#E6F4EA;border-color:#7FA98B;color:#1F5E35}.mc-flag-grey{background:#EEF0F3;border-color:#AAB2BD;color:#4A5563}.mc-flag-yellow{background:#FFF7E0;border-color:#E0C97F;color:#6E5510}.mc-flag-red{background:#FDECEA;border-color:#D99A94;color:#8E2620}.mc-flag-label{font-weight:600}.mc-cell-overlay{position:absolute;left:0;top:0;z-index:50;min-width:260px;max-width:520px;background:var(--ds-surface-card);border:1px solid var(--ds-border);border-radius:5px;box-shadow:0 6px 18px rgba(0,0,0,.14)}.mc-cell-overlay-body{position:relative;padding:8px 12px 8px 8px;max-height:320px;overflow:auto}.mc-cell-overlay-footer{display:flex;justify-content:flex-end;padding:4px 8px;border-top:1px solid var(--ds-border)}.mc-see-details{display:inline-flex;align-items:center;gap:4px;font:inherit;font-size:11px;background:transparent;border:0;color:var(--ds-text-muted);cursor:pointer}.mc-expand-icon{width:12px;height:12px}.mc-pill{display:inline-block;padding:1px 6px;border-radius:9px;font-size:10px;font-weight:600;line-height:1.4;margin:0 2px}.mc-pill-yes{background:#E6F4EA;color:#1F5E35}.mc-pill-no{background:#FDECEA;color:#8E2620}.mc-pill-muted{background:#EEF0F3;color:#4A5563}.mc-pill-currency{background:#E8F0FE;color:#1B4B9A}.mc-pill-tag-0{background:#E8F0FE;color:#1B4B9A}.mc-pill-tag-1{background:#F3E8FD;color:#5B2A86}.mc-pill-tag-2{background:#FDE8F1;color:#8E2663}.mc-pill-tag-3{background:#FFF0E0;color:#8A4A12}.mc-pill-tag-4{background:#E0F5F2;color:#1F6057}.mc-pill-tag-5{background:#FFF7E0;color:#6E5510}.mc-pill-tag-6{background:#E8E9FD;color:#33347E}.mc-pill-tag-7{background:#FDE8E8;color:#8E2620}.mc-citation-marker{display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:50%;background:#E3E6EA;color:#3C4652;font-size:9px;font-weight:600;margin:0 2px;vertical-align:super;cursor:pointer}.mc-citation-marker:hover{background:#CDD2D8}.mc-md-p{margin:0 0 4px}.mc-md-ul{list-style:disc;padding-left:16px;margin:2px 0}.mc-md-ol{list-style:decimal;padding-left:16px;margin:2px 0}.mc-md-code{background:#EEF0F3;padding:1px 3px;border-radius:3px;font-family:ui-monospace,monospace;font-size:11px}.mc-md-link{color:#1B4B9A;text-decoration:underline}.mc-cell-generating .mc-skeleton,.mc-skeleton{height:14px;width:100%;border-radius:4px;background:#EEF0F3;animation:mc-pulse 1.4s ease-in-out infinite}@keyframes mc-pulse{0%,100%{opacity:1}50%{opacity:.45}}.mc-cell-error{display:flex;align-items:center;gap:4px;color:#8E2620}.mc-error-icon{width:14px;height:14px}.mc-cell-pending,.mc-cell-empty{min-height:18px}.mc-verification{font-size:10px;padding:1px 5px;border-radius:4px;border:1px solid var(--ds-border);color:var(--ds-text-muted);flex:none}.mc-verification-needs_review{background:#FFF7E0;border-color:#E0C97F;color:#6E5510}.mc-verification-ok{background:#E6F4EA;border-color:#7FA98B;color:#1F5E35}.mc-reasoning{margin-top:6px;font-size:11px;color:var(--ds-text-muted)}.mc-reasoning summary{cursor:pointer}.mc-stale{color:#8E2620}.mc-cell-citations-row{margin-top:4px}.jd-matrix-chat{margin-top:10px;border:1px solid var(--ds-border);border-radius:6px;padding:10px 12px}.jd-chat-ref{font:inherit;font-size:11px;padding:1px 5px;margin:0 2px;border-radius:8px;background:#E8F0FE;color:#1B4B9A;border:1px solid #B9CDF5;cursor:pointer}.jd-chat-ref-stale{background:#FFF7E0;border-color:#E0C97F;color:#6E5510}.jd-matrix-cell-located{outline:2px solid var(--ds-accent);outline-offset:-2px}.jd-matrix-cell-regen{font:inherit;font-size:10px;padding:1px 5px;margin-top:3px;border:1px solid var(--ds-border);border-radius:4px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}`
-  export default { name: 'juscite-docs-client', inject: ['slots'], classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, DraftJobsPanel, AiSessionResumePanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, officeKindOf, officeFileTypeOf, zipMagicOk, verifyFrozenLocator, buildChatAttachment, PPTX_METHOD_GUIDE, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, renderDeliveriesPanel, deliveryPane, renderSummaryPanel, renderWorkReportPanel, renderReportExportActions, ExportWordAction, ExportHtmlAction, buildReportHtml, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderLitigationPanel, renderSpecializedPanel, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiButler, renderStanceConfirmPanel, renderDeliverySetPanel, renderMemoView, renderVerifyReportView, renderInsightPanel, MatrixPage, renderRunSteps, renderAttempt, matrixStepStrict, MatrixReviewPage, renderMatrixTable, renderColumnEditor, renderCellByDto, renderExportButton, renderGenerateControls, pollMatrixStatus, renderChatPanel, matrixApplyPresetOnRename, presetForTitle, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, apply(ctx) {
+  export default { name: 'juscite-docs-client', inject: ['slots'], classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, DraftJobsPanel, AiSessionResumePanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, officeKindOf, officeFileTypeOf, zipMagicOk, verifyFrozenLocator, buildChatAttachment, PPTX_METHOD_GUIDE, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, renderDeliveriesPanel, deliveryPane, renderSummaryPanel, renderWorkReportPanel, renderReportExportActions, ExportWordAction, ExportHtmlAction, buildReportHtml, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderLitigationPanel, renderSpecializedPanel, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiButler, renderStanceConfirmPanel, renderDeliverySetPanel, renderMemoView, renderVerifyReportView, renderInsightPanel, MatrixPage, renderRunSteps, renderAttempt, matrixStepStrict, MatrixReviewPage, renderMatrixTable, renderColumnEditor, renderCellByDto, renderConceptColumnEditor, renderTypedCellInput, renderExportButton, renderGenerateControls, pollMatrixStatus, renderChatPanel, matrixApplyPresetOnRename, presetForTitle, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, apply(ctx) {
     ctx.effect(() => { const style = document.createElement('style'); style.textContent = css; document.head.append(style); return () => style.remove() }, undefined, 'application')
     ctx.effect(() => renderReportExportActions(ctx), undefined, 'application')
     ctx.slots.register({ name: 'sidebar.pages', key: 'docs-writing', id: 'docs-writing', scope: 'application', keepAlive: true, category: 'documents', label: '文书起草', order: 20 }, props => h(DocsPage, props))

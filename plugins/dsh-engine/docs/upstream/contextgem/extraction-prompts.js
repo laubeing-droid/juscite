@@ -200,7 +200,32 @@ export function buildLanguagePrompt(outputLanguage, input = {}) {
 // 由 extraction.js / matrix.js 完成。失败/缺省值保持原模板的空列表约定。
 // ===========================================================================
 
-const PROMPT_ITEM_TYPES = { str: 'str', int: 'int', float: 'float', bool: 'bool', labels: 'dict', json: 'dict' }
+const PROMPT_ITEM_TYPES = { str: 'str', int: 'int', float: 'float', bool: 'bool', labels: 'dict', json: 'dict', numeric: 'int | float', rating: 'int', date: "str (in 'DD-MM-YYYY' format)", jsonObject: 'dict', label: 'dict' }
+
+// P06-W04 / A1175：把数值类型/日期格式/标签/对象等显示配置映射为模板的 extracted_item_type 文本，
+// 存原值（不改模型输出值）。
+function conceptPromptTypeLabel(concept) {
+  const rawType = String(concept?.valueType ?? concept?.type ?? 'str')
+  const lower = rawType.toLowerCase()
+  if (lower === 'numeric' || lower === 'numerical' || lower === 'int' || lower === 'float' || lower === 'any' || lower === 'number') {
+    const numericType = String(concept?.numericType ?? concept?.numeric_type ?? (lower === 'int' || lower === 'float' ? lower : 'any')).toLowerCase()
+    if (numericType === 'int' || numericType === 'integer') return 'int'
+    if (numericType === 'float' || numericType === 'number') return 'float'
+    return 'int | float'
+  }
+  if (lower === 'date') return "str (in 'DD-MM-YYYY' format)"
+  if (lower === 'rating') return 'int'
+  if (lower === 'labels' || lower === 'label') return 'dict'
+  if (lower === 'json' || lower === 'jsonobject' || lower === 'json_object' || lower === 'object') return 'dict'
+  return PROMPT_ITEM_TYPES[rawType] ?? rawType
+}
+
+// P06-W04 / A1175：extract_concept_items.j2 / extract_aspect_items.j2 的 justification_depth 三档。
+function justificationDepthLine(depth) {
+  if (depth === 'balanced') return 'Justification should be balanced, i.e. cover the key insights with enough detail to be informative, while remaining concise.'
+  if (depth === 'comprehensive') return 'Justification should be comprehensive, i.e. deliver an in-depth explanation that thoroughly details the rationale and supporting evidence.'
+  return 'Justification should be brief, i.e. highlight only the essential details.'
+}
 
 function promptCleanText(value) {
   return String(value ?? '').replace(/\s+/g, ' ').trim()
@@ -250,7 +275,7 @@ function renderParagraphsForPrompt(paragraphs, referenceDepth, additionalContext
 export function aspectItemsPrompt(input = {}) {
   const {
     aspects = [], paragraphs = [],
-    addJustifications = false, justificationMaxSents = 2,
+    addJustifications = false, justificationDepth = 'brief', justificationMaxSents = 2,
     referenceDepth = 'paragraphs', outputLanguage = 'adapt',
     strictStructuredOutput = true,
     additionalContextForParasOrSents = false,
@@ -316,6 +341,7 @@ export function aspectItemsPrompt(input = {}) {
     } else {
       out.push('            --- justification: A justification of why the paragraph is relevant to the aspect. Ensure the justification is specific and directly ties the content of the paragraph to the aspect\'s defining features. Never reference any of the structural IDs provided in this prompt (such as aspect IDs like "A0", or paragraph IDs like "P0") in the justification.')
     }
+    out.push(`                ---- ${justificationDepthLine(justificationDepth)}`)
     out.push(`                ---- Justification should be no longer than ${justificationMaxSents} sentences.`)
     out.push(`                ---- ${promptOutputLanguageLine(outputLanguage, 'Justification ')}`)
     out.push('        -- If an aspect has no related paragraphs, still include it with an empty paragraphs array ([]).')
@@ -431,7 +457,7 @@ function conceptStructureText(structure) {
 export function conceptItemsPrompt(input = {}) {
   const {
     concepts = [], dataType = 'text', paragraphs = [], text = '',
-    addJustifications = false, justificationMaxSents = 2,
+    addJustifications = false, justificationDepth = 'brief', justificationMaxSents = 2,
     addReferences = false, referenceDepth = 'paragraphs', outputLanguage = 'adapt',
     strictStructuredOutput = true, additionalContextForParasOrSents = false,
     structuredOutputPrefix, structuredOutputSuffix,
@@ -527,6 +553,7 @@ export function conceptItemsPrompt(input = {}) {
   }
   if (addJustifications) {
     out.push('    -- justification: Mandatory field holding a justification of why the item was extracted for the concept. Ensure the justification is specific and directly ties the extracted item to the concept\'s defining features. Never reference the concept\'s ID or any of the structural IDs provided in this prompt (such as paragraph IDs like "P0", or sentence IDs like "P0-S0") in the justification.')
+    out.push(`        --- ${justificationDepthLine(justificationDepth)}`)
     out.push(`        --- Justification should be no longer than ${justificationMaxSents} sentences.`)
     out.push(`        --- ${promptOutputLanguageLine(outputLanguage, 'Justification ')}`)
   }
@@ -666,7 +693,7 @@ export function conceptItemsPrompt(input = {}) {
       }
       out.push('    </extracted_item_examples>')
     }
-    const typeLabel = PROMPT_ITEM_TYPES[concept?.valueType ?? 'str'] ?? String(concept?.valueType ?? 'str')
+    const typeLabel = conceptPromptTypeLabel(concept)
     out.push('')
     out.push(`    <extracted_item_type>${typeLabel} (must be exactly as specified)</extracted_item_type>`)
     out.push('</concept>')
