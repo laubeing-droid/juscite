@@ -29587,13 +29587,17 @@ var cases_client_source_exports = {};
 __export(cases_client_source_exports, {
   AnalysisOverviewPanel: () => AnalysisOverviewPanel,
   CaseApplication: () => CaseApplication,
+  ContractsTab: () => ContractsTab,
   EventStreamList: () => EventStreamList,
   EvidenceConfirmAction: () => EvidenceConfirmAction,
   EvidenceConfirmDialog: () => EvidenceConfirmDialog,
+  FolderBindingPanel: () => FolderBindingPanel,
   IntentSuggestBar: () => IntentSuggestBar,
   PreparationChecklist: () => PreparationChecklist,
   QuickSearchPanel: () => QuickSearchPanel,
   ReferenceFreshnessBar: () => ReferenceFreshnessBar,
+  ScanSessionPanel: () => ScanSessionPanel,
+  SupplementaryPanel: () => SupplementaryPanel,
   applyCaseUpdateList: () => applyCaseUpdateList,
   buildReferenceFreshness: () => buildReferenceFreshness,
   default: () => cases_client_source_default,
@@ -81569,7 +81573,7 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
         h21(CasePlaybook, { key: "playbook-" + selected2.case.id, caseId: selected2.case.id }),
         h21(CaseThreads, { key: selected2.case.id, caseId: selected2.case.id, activeThreadId, onSelectThread }),
         h21(CaseBlockersBanner, { key: "blockers-" + selected2.case.id, caseId: selected2.case.id }),
-        h21("div", { role: "tablist", "aria-label": "\u6848\u4EF6\u8D44\u6599", style: { display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 16 } }, [["nodes", "\u5DE5\u4F5C\u8282\u70B9"], ["tasks", "\u5173\u8054\u5F85\u529E"], ["deadlines", "\u6CD5\u5F8B\u671F\u9650"], ["schedule", "\u529E\u6848\u65E5\u7A0B"], ["hearings", "\u5EAD\u671F"], ["parties", "\u5F53\u4E8B\u4EBA"], ["evidence", "\u8BC1\u636E\u6750\u6599"], ["analysis", "\u6848\u4EF6\u5206\u6790"], ["trial", "\u6A21\u62DF\u5EAD\u5BA1"], ["execution", "\u6267\u884C\u7ACB\u573A"], ["facts", "\u4E8B\u5B9E\u5019\u9009"], ["factsheet", "\u4E8B\u5B9E\u5E95\u7A3F"], ["chronology", "\u7F16\u5E74\u53F2"], ["interview", "\u95EE\u5377\u6587\u4EF6"], ["mail", "\u56DE\u90AE\u77ED\u7801"], ["notes", "\u529E\u6848\u7B14\u8BB0"], ["profile", "\u753B\u50CF\u5F85\u6838"], ["processing", "\u5408\u89C4\u767B\u8BB0"], ["filings", "\u5B9E\u4F53\u5408\u89C4"], ["own-words", "\u6CD5\u5B98\u539F\u8BDD"], ["docket", "\u6765\u6587\u76D1\u67E5"], ["syllogism", "\u4E09\u6BB5\u8BBA"], ["folders", "\u6848\u5377\u5939"], ["archive", "\u7ED3\u6848\u6848\u5377"]].map(([key2, label]) => button8(label, () => setTab(key2), false, { key: key2, role: "tab", "aria-selected": tab2 === key2 }))),
+        h21("div", { role: "tablist", "aria-label": "\u6848\u4EF6\u8D44\u6599", style: { display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 16 } }, [["nodes", "\u5DE5\u4F5C\u8282\u70B9"], ["tasks", "\u5173\u8054\u5F85\u529E"], ["deadlines", "\u6CD5\u5F8B\u671F\u9650"], ["schedule", "\u529E\u6848\u65E5\u7A0B"], ["hearings", "\u5EAD\u671F"], ["parties", "\u5F53\u4E8B\u4EBA"], ["evidence", "\u8BC1\u636E\u6750\u6599"], ["analysis", "\u6848\u4EF6\u5206\u6790"], ["trial", "\u6A21\u62DF\u5EAD\u5BA1"], ["execution", "\u6267\u884C\u7ACB\u573A"], ["facts", "\u4E8B\u5B9E\u5019\u9009"], ["factsheet", "\u4E8B\u5B9E\u5E95\u7A3F"], ["chronology", "\u7F16\u5E74\u53F2"], ["interview", "\u95EE\u5377\u6587\u4EF6"], ["mail", "\u56DE\u90AE\u77ED\u7801"], ["notes", "\u529E\u6848\u7B14\u8BB0"], ["profile", "\u753B\u50CF\u5F85\u6838"], ["processing", "\u5408\u89C4\u767B\u8BB0"], ["filings", "\u5B9E\u4F53\u5408\u89C4"], ["own-words", "\u6CD5\u5B98\u539F\u8BDD"], ["docket", "\u6765\u6587\u76D1\u67E5"], ["syllogism", "\u4E09\u6BB5\u8BBA"], ["folders", "\u6848\u5377\u5939"], ["archive", "\u7ED3\u6848\u6848\u5377"], ["contracts", "\u5408\u540C\u53F0\u8D26"]].map(([key2, label]) => button8(label, () => setTab(key2), false, { key: key2, role: "tab", "aria-selected": tab2 === key2 }))),
         tab2 === "factsheet" && h21(FactSheetPanel, { key: "factsheet-" + selected2.case.id, caseId: selected2.case.id }),
         tab2 === "chronology" && h21(ChronologyPanel, { key: "chronology-" + selected2.case.id, caseId: selected2.case.id }),
         tab2 === "facts" && h21(CaseFactCandidates, { key: "facts-" + selected2.case.id, caseId: selected2.case.id }),
@@ -81767,7 +81771,9 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
     /* P04-W07（A0642）：显式法律三段论 tab——四步结构登记+weakLinks 转补件任务（走现 /workbench/node-task）。 */
     tab2 === "syllogism" && h21(SyllogismPanel, { caseId: selected2.case.id, evidence, onAskAgent }),
     tab2 === "folders" && h21(CaseFoldersTree, { key: "folders-" + selected2.case.id, caseId: selected2.case.id, expectedRevision: selected2.case.revision, api: caseRequest, onChanged: () => open(selected2.case.id), busy }),
-    tab2 === "archive" && h21(CaseArchiveTab, { key: "archive-" + selected2.case.id, caseRow: selected2.case, api: caseRequest, onChanged: () => open(selected2.case.id), busy })
+    tab2 === "archive" && h21(CaseArchiveTab, { key: "archive-" + selected2.case.id, caseRow: selected2.case, api: caseRequest, onChanged: () => open(selected2.case.id), busy }),
+    /* P12-W08：合同台账页签（四面板：合同列表/补充协议/文件夹绑定/扫描会话）。 */
+    tab2 === "contracts" && h21(ContractsTab, { key: "contracts", api: caseRequest, defaultCaseId: selected2.case.id, busy })
   );
 }
 var leadStyles = `.jc-leads{height:100%;overflow:auto;padding:24px;color:var(--ds-text);background:var(--ds-background)}.jc-leads *{box-sizing:border-box}.jc-leads input,.jc-leads select,.jc-leads textarea{font:inherit;color:inherit;background:var(--ds-panel);border:1px solid var(--ds-border);border-radius:6px;padding:8px 10px;min-height:36px}.jc-leads label{display:grid;gap:6px}.jc-leads .muted{color:var(--ds-text-muted);line-height:1.6}.jc-leads .actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.jc-leads .fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}.jc-leads .board{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-top:22px}.jc-leads .column{min-width:0;border-top:2px solid var(--ds-border);padding-top:12px}.jc-leads .lead{border-bottom:1px solid var(--ds-border);padding:15px 0}.jc-leads h1{font-size:24px;margin:0;font-weight:600}.jc-leads h2{font-size:18px;font-weight:550}.jc-leads .danger{color:var(--ds-danger)}.jc-leads .primary{background:var(--ds-accent);color:var(--ds-accent-foreground);border-color:var(--ds-accent)}@media(max-width:1000px){.jc-leads .board{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:650px){.jc-leads{padding:16px}.jc-leads .board,.jc-leads .fields{grid-template-columns:1fr}}`;
@@ -87228,6 +87234,637 @@ function DueDiligenceTab({ call, run, change: change3, busy, data: data2, refres
           )),
           b.samples.map((sample, k) => h21("p", { key: k }, (sample.expand ? "\u9700\u6269\u6837 \xB7 " : "\u5DF2\u62BD\u68C0 \xB7 ") + JSON.stringify(sample.entries)))
         ))
+      )
+    )
+  );
+}
+var w08CategoryLabel = { retainer: "\u5F8B\u5E08\u59D4\u6258/\u6536\u8D39\u5408\u540C", enterprise_trade: "\u4F01\u4E1A\u4EA4\u6613\u5408\u540C\uFF08A0022 \u57DF\uFF09" };
+var w08StageLabel = { planned: "\u8BA1\u5212", delivered_file: "\u4EA4\u4ED8\u6587\u4EF6\u5DF2\u5B58", delivered_confirmed: "\u5DF2\u4EBA\u5DE5\u786E\u8BA4" };
+var w08BlankForm = (caseId) => ({
+  id: "",
+  category: "retainer",
+  title: "",
+  clientId: "",
+  caseId: caseId || "",
+  fixedAmount: "",
+  riskRate: "",
+  stages: [{ name: "", status: "planned", manualConfirm: false, deliveredFile: false }],
+  lawFirmOaUrl: "",
+  lawFirmOaCaseNumber: "",
+  lawFirmOaGuid: "",
+  documentId: "",
+  documentRevision: "",
+  deferredRoot: "",
+  expectedRevision: null
+});
+var w08FormOfRow = (row9) => ({
+  id: row9.id,
+  category: row9.category,
+  title: row9.title,
+  clientId: row9.clientId,
+  caseId: row9.caseId || "",
+  fixedAmount: row9.fixedAmount || "",
+  riskRate: row9.riskRate || "",
+  stages: (row9.representationStages || []).map((s) => ({ name: s.name, status: s.status, manualConfirm: s.status === "delivered_confirmed", deliveredFile: false })),
+  lawFirmOaUrl: row9.lawFirmOaUrl || "",
+  lawFirmOaCaseNumber: row9.lawFirmOaCaseNumber || "",
+  lawFirmOaGuid: row9.lawFirmOaGuid || "",
+  documentId: row9.documentId || "",
+  documentRevision: row9.documentRevision ?? "",
+  deferredRoot: "",
+  expectedRevision: row9.revision
+});
+function ContractsTab({ api: requestApi, defaultCaseId, busy: parentBusy } = {}) {
+  const call = requestApi || api;
+  const [rows, setRows] = useState21([]), [clients, setClients] = useState21([]), [cases, setCases] = useState21([]);
+  const [q, setQ] = useState21(""), [category, setCategory] = useState21(""), [archived, setArchived] = useState21("");
+  const [form2, setForm] = useState21(null), [expanded, setExpanded] = useState21(""), [history2, setHistory] = useState21({});
+  const [error, setError] = useState21(""), [notice2, setNotice] = useState21(""), [localBusy, setLocalBusy] = useState21(false);
+  const load = async () => {
+    const params = new URLSearchParams();
+    if (q.trim()) params.set("q", q.trim());
+    if (category) params.set("category", category);
+    if (archived) params.set("archived", archived);
+    const result = await call("/contracts/retainer" + (params.toString() ? "?" + params.toString() : ""));
+    setRows(result.contracts || []);
+  };
+  useEffect18(() => {
+    Promise.all([
+      call("/clients/profiles?page=1&pageSize=200").then((v) => setClients(v.records || [])).catch(() => {
+      }),
+      call("/workbench/cases?page=1&pageSize=50").then((v) => setCases(v.cases || [])).catch(() => {
+      })
+    ]);
+  }, []);
+  useEffect18(() => {
+    load().catch((e) => setError(e.message));
+  }, [q, category, archived]);
+  const run = async (fn, ok) => {
+    setLocalBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await fn();
+      if (ok) setNotice(ok);
+      await load();
+    } catch (e) {
+      if (e.status === 409) setError("\u64CD\u4F5C\u51B2\u7A81\uFF08409\uFF0C\u8BF7\u5237\u65B0\u6838\u5BF9\u540E\u91CD\u8BD5\uFF09\uFF1A" + e.message);
+      else setError(e.message);
+      try {
+        await load();
+      } catch {
+      }
+    } finally {
+      setLocalBusy(false);
+    }
+  };
+  const disabled = parentBusy || localBusy;
+  const submitForm = (event) => {
+    event.preventDefault();
+    if (!form2) return;
+    const stages = form2.stages.filter((s) => String(s.name || "").trim()).map((s) => ({
+      name: s.name.trim(),
+      status: s.status,
+      ...s.status === "delivered_confirmed" ? { manualConfirm: s.manualConfirm === true } : {},
+      ...s.deliveredFile ? { deliveredFile: true } : {}
+    }));
+    const body = {
+      category: form2.category,
+      title: form2.title,
+      clientId: form2.clientId,
+      caseId: form2.caseId,
+      fixedAmount: form2.category === "retainer" ? form2.fixedAmount : "",
+      riskRate: form2.category === "retainer" ? form2.riskRate : "",
+      representationStages: form2.category === "retainer" ? stages : [],
+      lawFirmOaUrl: form2.category === "retainer" ? form2.lawFirmOaUrl : "",
+      lawFirmOaCaseNumber: form2.category === "retainer" ? form2.lawFirmOaCaseNumber : "",
+      lawFirmOaGuid: form2.category === "retainer" ? form2.lawFirmOaGuid : "",
+      documentId: form2.documentId,
+      ...String(form2.documentId).trim() ? { documentRevision: Number(form2.documentRevision) } : {},
+      changedBy: "\u5F8B\u5E08",
+      manualConfirm: stages.some((s) => s.status === "delivered_confirmed" && s.manualConfirm === true)
+    };
+    run(async () => {
+      if (form2.id) {
+        await call("/contracts/retainer/update", { ...body, id: form2.id, expectedRevision: form2.expectedRevision });
+        setNotice("\u5408\u540C\u5DF2\u66F4\u65B0\uFF08\u65E7\u7248\u672C\u5DF2\u5165\u5386\u53F2\uFF09");
+      } else {
+        if (form2.deferredRoot.trim()) body.deferredBinding = { rootPath: form2.deferredRoot.trim() };
+        const result = await call("/contracts/retainer", body);
+        if (result.binding && !result.binding.ok) {
+          setNotice("\u5408\u540C\u5DF2\u5EFA\uFF08" + result.contract.id + "\uFF09\uFF0C\u4F46\u7ED1\u5B9A\u5931\u8D25\uFF1A" + (result.binding.error?.message || "\u672A\u77E5\u9519\u8BEF") + "\uFF1B\u53EF\u4EC5\u91CD\u8BD5\u7ED1\u5B9A\uFF0C\u4E0D\u53E6\u9020\u5408\u540C/\u76EE\u5F55");
+        } else if (result.binding && result.binding.ok) {
+          setNotice("\u5408\u540C\u5DF2\u5EFA\uFF08" + result.contract.id + "\uFF09\u5E76\u7ED1\u5B9A\u76EE\u5F55\uFF1A" + (result.binding.binding?.rootPath || ""));
+        } else setNotice("\u5408\u540C\u5DF2\u5EFA\uFF1A" + result.contract.contractNo + " \xB7 " + result.contract.id);
+      }
+      setForm(null);
+    });
+  };
+  const toggleExpand = async (id2) => {
+    if (expanded === id2) {
+      setExpanded("");
+      return;
+    }
+    setExpanded(id2);
+    setError("");
+    try {
+      const v = await call("/contracts/retainer/history?contractId=" + encodeURIComponent(id2));
+      setHistory((h22) => ({ ...h22, [id2]: v.history || [] }));
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  const updateStage = (index, patch) => setForm((f) => ({ ...f, stages: f.stages.map((s, i) => i === index ? { ...s, ...patch } : s) }));
+  return h21(
+    "section",
+    { "data-contracts-tab": true, style: { padding: "8px 0" } },
+    h21("h3", { style: { margin: "0 0 8px", fontSize: 14 } }, "\u5408\u540C\u53F0\u8D26\uFF08\u5F8B\u5E08\u59D4\u6258/\u6536\u8D39\u5408\u540C \xB7 \u4F01\u4E1A\u4EA4\u6613\u5408\u540C A0022 \u5206\u57DF\uFF09"),
+    h21("p", { style: { color: color.muted } }, "\u5F8B\u5E08\u59D4\u6258/\u6536\u8D39\u5408\u540C\u767B\u8BB0\u56FA\u5B9A\u8D39\u3001\u98CE\u9669\u6BD4\u4F8B\u3001\u4EE3\u7406\u9636\u6BB5\u4E0E\u5F8B\u6240 OA \u5B57\u6BB5\u5E76\u53D1\u53F7\u7559\u5386\u53F2\uFF1B\u4F01\u4E1A\u4EA4\u6613\u5408\u540C\u5F52 A0022 \u57DF\uFF0C\u4E0D\u6DF7\u7528\u5F8B\u5E08\u8D39\u5B57\u6BB5\uFF1B\u5408\u540C\u53EF\u6302\u8865\u5145\u534F\u8BAE\u3001\u7ED1\u5B9A\u76EE\u5F55\u5E76\u626B\u63CF\u5165\u5377\u3002"),
+    error && h21("p", { role: "alert", style: { color: color.danger } }, error),
+    notice2 && h21("p", { role: "status" }, notice2),
+    h21(
+      "div",
+      { style: { display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", marginBottom: 8 } },
+      h21("input", { "aria-label": "\u5408\u540C\u641C\u7D22", placeholder: "\u641C\u7D22\u7F16\u53F7/\u6807\u9898/\u5BA2\u6237/OA \u6848\u53F7", value: q, onChange: (e) => setQ(e.target.value), style: control2 }),
+      h21(
+        "select",
+        { "aria-label": "\u5408\u540C\u7C7B\u522B\u7B5B\u9009", value: category, onChange: (e) => setCategory(e.target.value), style: control2 },
+        [["", "\u5168\u90E8\u7C7B\u522B"], ["retainer", "\u5F8B\u5E08\u59D4\u6258/\u6536\u8D39\u5408\u540C"], ["enterprise_trade", "\u4F01\u4E1A\u4EA4\u6613\u5408\u540C\uFF08A0022\uFF09"]].map(([v, t2]) => h21("option", { key: v, value: v }, t2))
+      ),
+      h21(
+        "select",
+        { "aria-label": "\u5F52\u6863\u7B5B\u9009", value: archived, onChange: (e) => setArchived(e.target.value), style: control2 },
+        [["", "\u5168\u90E8\u5F52\u6863\u72B6\u6001"], ["0", "\u672A\u5F52\u6863"], ["1", "\u5DF2\u5F52\u6863"]].map(([v, t2]) => h21("option", { key: v, value: v }, t2))
+      ),
+      button8("\u65B0\u5EFA\u5408\u540C", () => {
+        setForm(w08BlankForm(defaultCaseId));
+        setError("");
+        setNotice("");
+      }, disabled),
+      button8("\u5237\u65B0", () => run(() => Promise.resolve()), disabled)
+    ),
+    form2 && h21(
+      "form",
+      { "data-contract-form": true, onSubmit: submitForm, style: { border: `1px solid ${color.border}`, borderRadius: 6, padding: 10, marginBottom: 12 } },
+      h21("h4", { style: { margin: "0 0 8px" } }, form2.id ? "\u7F16\u8F91\u5408\u540C " + form2.id : "\u65B0\u5EFA\u5408\u540C"),
+      h21(
+        "div",
+        { style: { display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" } },
+        h21("input", { "aria-label": "\u5408\u540C\u6807\u9898", placeholder: "\u5408\u540C\u6807\u9898", required: true, value: form2.title, onChange: (e) => setForm({ ...form2, title: e.target.value }), style: control2 }),
+        h21(
+          "select",
+          { "aria-label": "\u5408\u540C\u7C7B\u522B", value: form2.category, onChange: (e) => setForm({ ...form2, category: e.target.value }), style: control2 },
+          [["retainer", "\u5F8B\u5E08\u59D4\u6258/\u6536\u8D39\u5408\u540C\uFF08retainer\uFF09"], ["enterprise_trade", "\u4F01\u4E1A\u4EA4\u6613\u5408\u540C\uFF08A0022 \u57DF\uFF09"]].map(([v, t2]) => h21("option", { key: v, value: v }, t2))
+        ),
+        h21(
+          "select",
+          { "aria-label": "\u59D4\u6258\u5BA2\u6237", required: true, value: form2.clientId, onChange: (e) => setForm({ ...form2, clientId: e.target.value }), style: control2 },
+          [["", "\u9009\u62E9\u5BA2\u6237"], ...clients.map((c) => [c.id, c.name])].map(([v, t2]) => h21("option", { key: v, value: v }, t2))
+        ),
+        h21(
+          "select",
+          { "aria-label": "\u5173\u8054\u6848\u4EF6\uFF08\u53EF\u7A7A\uFF09", value: form2.caseId, onChange: (e) => setForm({ ...form2, caseId: e.target.value }), style: control2 },
+          [["", "\u4E0D\u5173\u8054\u6848\u4EF6"], ...cases.map((c) => [c.id, c.title || c.id])].map(([v, t2]) => h21("option", { key: v, value: v }, t2))
+        )
+      ),
+      form2.category === "enterprise_trade" ? h21("p", { "data-contract-domain-note": "enterprise_trade", style: { color: color.muted } }, "\u4F01\u4E1A\u4EA4\u6613\u5408\u540C\u5F52 A0022 \u4EA4\u6613\u4E49\u52A1\u57DF\uFF1A\u5F8B\u5E08\u8D39/\u98CE\u9669\u6BD4\u4F8B/\u4EE3\u7406\u9636\u6BB5/\u5F8B\u6240 OA \u5B57\u6BB5\u4E0D\u9002\u7528\u5E76\u4FDD\u6301\u4E3A\u7A7A\uFF0C\u4EC5\u5171\u4EAB\u4E8B\u9879\u4E0E\u6587\u4E66\u7A33\u5B9A ID\u3002") : h21(
+        "div",
+        null,
+        h21(
+          "div",
+          { style: { display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", marginTop: 8 } },
+          h21("input", { "aria-label": "\u56FA\u5B9A\u8D39 fixed_amount", placeholder: "\u56FA\u5B9A\u8D39\uFF08\u5341\u8FDB\u5236\u5B57\u7B26\u4E32\uFF0C\u5982 12000.00\uFF09", value: form2.fixedAmount, onChange: (e) => setForm({ ...form2, fixedAmount: e.target.value }), style: control2 }),
+          h21("input", { "aria-label": "\u98CE\u9669\u6BD4\u4F8B risk_rate", placeholder: "\u98CE\u9669\u6BD4\u4F8B\uFF08\u5982 0.15\uFF09", value: form2.riskRate, onChange: (e) => setForm({ ...form2, riskRate: e.target.value }), style: control2 }),
+          h21("input", { "aria-label": "\u5F8B\u6240 OA URL", placeholder: "\u5F8B\u6240 OA URL", value: form2.lawFirmOaUrl, onChange: (e) => setForm({ ...form2, lawFirmOaUrl: e.target.value }), style: control2 }),
+          h21("input", { "aria-label": "\u5F8B\u6240 OA \u6848\u53F7", placeholder: "\u5F8B\u6240 OA \u6848\u53F7", value: form2.lawFirmOaCaseNumber, onChange: (e) => setForm({ ...form2, lawFirmOaCaseNumber: e.target.value }), style: control2 }),
+          h21("input", { "aria-label": "\u5F8B\u6240 OA GUID", placeholder: "\u5F8B\u6240 OA GUID", value: form2.lawFirmOaGuid, onChange: (e) => setForm({ ...form2, lawFirmOaGuid: e.target.value }), style: control2 })
+        ),
+        h21(
+          "div",
+          { "data-contract-stages": true, style: { marginTop: 8 } },
+          h21("strong", null, "\u4EE3\u7406\u9636\u6BB5 representation_stages\uFF08delivered_confirmed \u5FC5\u987B\u4EBA\u5DE5\u70B9\u786E\u8BA4\uFF1B\u6709\u4EA4\u4ED8\u6587\u4EF6\u53EA\u843D delivered_file\uFF09"),
+          form2.stages.map((stage, index) => h21(
+            "div",
+            { key: index, style: { display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", margin: "4px 0" } },
+            h21("input", { "aria-label": "\u9636\u6BB5\u540D\u79F0", placeholder: "\u9636\u6BB5\u540D\u79F0", value: stage.name, onChange: (e) => updateStage(index, { name: e.target.value }), style: control2 }),
+            h21(
+              "select",
+              { "aria-label": "\u9636\u6BB5\u72B6\u6001", value: stage.status, onChange: (e) => updateStage(index, { status: e.target.value }), style: control2 },
+              Object.entries(w08StageLabel).map(([v, t2]) => h21("option", { key: v, value: v }, t2))
+            ),
+            h21("label", null, h21("input", { type: "checkbox", checked: stage.deliveredFile === true, onChange: (e) => updateStage(index, { deliveredFile: e.target.checked }) }), "\u6709\u4EA4\u4ED8\u6587\u4EF6"),
+            stage.status === "delivered_confirmed" && h21("label", null, h21("input", { type: "checkbox", checked: stage.manualConfirm === true, onChange: (e) => updateStage(index, { manualConfirm: e.target.checked }) }), "\u4EBA\u5DE5\u786E\u8BA4"),
+            button8("\u79FB\u9664", () => setForm({ ...form2, stages: form2.stages.filter((_, i) => i !== index) }), disabled)
+          )),
+          button8("\u6DFB\u52A0\u9636\u6BB5", () => setForm({ ...form2, stages: [...form2.stages, { name: "", status: "planned", manualConfirm: false, deliveredFile: false }] }), disabled)
+        )
+      ),
+      h21(
+        "div",
+        { style: { display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", marginTop: 8 } },
+        h21("input", { "aria-label": "\u5173\u8054\u6587\u4E66 documentId", placeholder: "\u5173\u8054 docs \u6587\u4E66 ID\uFF08\u53EA\u586B\u5F15\u7528\uFF09", value: form2.documentId, onChange: (e) => setForm({ ...form2, documentId: e.target.value }), style: control2 }),
+        h21("input", { "aria-label": "\u5173\u8054\u6587\u4E66\u7248\u672C", placeholder: "\u6587\u4E66\u7248\u672C revision", value: form2.documentRevision, onChange: (e) => setForm({ ...form2, documentRevision: e.target.value }), style: control2 }),
+        !form2.id && h21("input", { "aria-label": "\u65B0\u5EFA\u540E\u7ED1\u5B9A\u76EE\u5F55", placeholder: "\u65B0\u5EFA\u540E\u7ED1\u5B9A\u76EE\u5F55\uFF08\u53EF\u9009\uFF0C\u5EF6\u8FDF\u7ED1\u5B9A\uFF09", value: form2.deferredRoot, onChange: (e) => setForm({ ...form2, deferredRoot: e.target.value }), style: control2 })
+      ),
+      h21(
+        "div",
+        { style: { display: "flex", gap: 8, marginTop: 8 } },
+        h21("button", { type: "submit", disabled, style: primaryControl }, form2.id ? "\u4FDD\u5B58\u4FEE\u6539\uFF08\u5E26 expectedRevision\uFF09" : "\u521B\u5EFA\u5408\u540C"),
+        button8("\u53D6\u6D88", () => setForm(null), disabled)
+      )
+    ),
+    h21("div", { style: { overflowX: "auto" } }, h21(
+      "table",
+      { "data-contracts-table": true },
+      h21("thead", null, h21("tr", null, ["\u7F16\u53F7", "\u6807\u9898", "\u7C7B\u522B/\u5206\u57DF", "\u5BA2\u6237", "\u5173\u8054\u6848\u4EF6", "\u6536\u8D39\u4E0E\u4EE3\u7406\u9636\u6BB5", "\u64CD\u4F5C"].map((label) => h21("th", { key: label, style: leadCell }, label)))),
+      h21("tbody", null, rows.length === 0 ? h21("tr", null, h21("td", { colSpan: 7, style: { padding: 8, color: color.muted } }, "\u6682\u65E0\u5408\u540C\u3002")) : rows.flatMap((row9) => {
+        const main = h21(
+          "tr",
+          { key: row9.id, "data-contract-row": row9.id, "data-contract-category": row9.category },
+          h21("td", { style: leadCell }, row9.contractNo + (row9.archived ? " \xB7 \u5DF2\u5F52\u6863" : "")),
+          h21("td", { style: leadCell }, row9.title),
+          h21("td", { style: leadCell }, w08CategoryLabel[row9.category] || row9.category),
+          h21("td", { style: leadCell }, row9.clientName || row9.clientId),
+          h21("td", { style: leadCell }, row9.caseId || "\u672A\u5173\u8054"),
+          h21(
+            "td",
+            { style: leadCell, "data-contract-fee-domain": row9.category === "retainer" ? "lawyer_retainer" : "enterprise_trade_a0022" },
+            row9.category === "retainer" ? `\u56FA\u5B9A\u8D39 ${row9.fixedAmount || "\u672A\u586B"} \xB7 \u98CE\u9669\u6BD4\u4F8B ${row9.riskRate || "\u672A\u586B"} \xB7 \u9636\u6BB5 ${(row9.representationStages || []).map((s) => s.name + "(" + (w08StageLabel[s.status] || s.status) + ")").join("\u3001") || "\u65E0"}` : "A0022 \u4F01\u4E1A\u4EA4\u6613\u57DF \xB7 \u5F8B\u5E08\u8D39/\u98CE\u9669\u6BD4\u4F8B/\u4EE3\u7406\u9636\u6BB5\u4E0D\u9002\u7528\uFF08\u5B57\u6BB5\u7559\u7A7A\uFF09"
+          ),
+          h21(
+            "td",
+            { style: leadCell },
+            button8("\u5C55\u5F00\u660E\u7EC6", () => toggleExpand(row9.id), disabled, { "data-contract-expand": row9.id }),
+            button8("\u7F16\u8F91", () => {
+              setForm(w08FormOfRow(row9));
+              setError("");
+              setNotice("");
+            }, disabled),
+            button8("\u5220\u9664", () => run(() => call("/contracts/retainer/delete", { id: row9.id, expectedRevision: row9.revision }), "\u5408\u540C\u5DF2\u5220\u9664"), disabled, { "data-contract-delete": row9.id })
+          )
+        );
+        if (expanded !== row9.id) return [main];
+        const detail = h21(
+          "tr",
+          { key: row9.id + "-detail", "data-contract-detail": row9.id },
+          h21(
+            "td",
+            { colSpan: 7, style: { padding: 10, borderBottom: `1px solid ${color.border}` } },
+            h21("p", null, "\u4E3B\u5408\u540C\u53C2\u4E0E\u65B9\uFF08\u72EC\u7ACB\u4E8E\u8865\u5145\u534F\u8BAE\u53C2\u4E0E\u65B9\uFF09\uFF1A" + ((row9.parties || []).map((p) => p.role + ":" + p.name).join("\u3001") || "\u65E0")),
+            h21(
+              "div",
+              { "data-contract-history": row9.id },
+              h21("strong", null, "\u53D8\u66F4\u5386\u53F2 contract_history"),
+              (history2[row9.id] || []).length === 0 ? h21("p", { style: { color: color.muted } }, "\u6682\u65E0\u5386\u53F2\u3002") : h21("ul", null, (history2[row9.id] || []).map((hrow) => h21(
+                "li",
+                { key: hrow.id, style: { marginBottom: 6 } },
+                `${new Date(hrow.createdAt).toLocaleString()} \xB7 ${hrow.changedBy} \xB7 \u65E7\u98CE\u9669\u6BD4\u4F8B ${hrow.before?.riskRate ?? ""} / \u65E7\u56FA\u5B9A\u8D39 ${hrow.before?.fixedAmount ?? ""} / \u65E7\u9636\u6BB5 ${JSON.stringify(hrow.before?.representationStages || [])} \u2192 \u65B0\u98CE\u9669\u6BD4\u4F8B ${hrow.after?.riskRate ?? ""} / \u65B0\u56FA\u5B9A\u8D39 ${hrow.after?.fixedAmount ?? ""} / \u65B0\u9636\u6BB5 ${JSON.stringify(hrow.after?.representationStages || [])}`
+              )))
+            ),
+            h21(SupplementaryPanel, { contract: row9, api: requestApi, onChanged: () => load(), busy: disabled }),
+            h21(FolderBindingPanel, { contract: row9, api: requestApi, onChanged: () => load(), busy: disabled })
+          )
+        );
+        return [main, detail];
+      }))
+    ))
+  );
+}
+function SupplementaryPanel({ contract, api: requestApi, onChanged, busy }) {
+  const call = requestApi || api;
+  const [agreements, setAgreements] = useState21([]), [clients, setClients] = useState21([]);
+  const [form2, setForm] = useState21({ name: "", documentId: "", documentRevision: "", parties: [{ clientId: "", role: "CLIENT", name: "" }] });
+  const [editing, setEditing] = useState21(null), [error, setError] = useState21(""), [notice2, setNotice] = useState21(""), [localBusy, setLocalBusy] = useState21(false);
+  const load = async () => {
+    const v = await call("/contracts/retainer/supplementary?contractId=" + encodeURIComponent(contract.id));
+    setAgreements(v.agreements || []);
+  };
+  useEffect18(() => {
+    load().catch((e) => setError(e.message));
+    call("/clients/profiles?page=1&pageSize=200").then((v) => setClients(v.records || [])).catch(() => {
+    });
+  }, [contract.id]);
+  const disabled = busy || localBusy;
+  const blankParties = () => [{ clientId: "", role: "CLIENT", name: "" }];
+  const submit = async (event) => {
+    event.preventDefault();
+    setLocalBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const parties2 = form2.parties.filter((p) => p.clientId || p.name.trim() || p.role.trim()).map((p) => ({ clientId: p.clientId || void 0, role: p.role, name: p.name.trim() || void 0 }));
+      const body = {
+        name: form2.name,
+        documentId: form2.documentId,
+        ...String(form2.documentId).trim() ? { documentRevision: Number(form2.documentRevision) } : {},
+        parties: parties2
+      };
+      if (editing) await call("/contracts/retainer/supplementary/update", { ...body, id: editing.id, expectedRevision: editing.revision });
+      else await call("/contracts/retainer/supplementary/create", { ...body, contractId: contract.id, expectedRevision: contract.revision });
+      setNotice(editing ? "\u8865\u5145\u534F\u8BAE\u5DF2\u66F4\u65B0\uFF08\u4E3B\u5408\u540C/\u5BA2\u6237\u672A\u52A8\uFF09" : "\u8865\u5145\u534F\u8BAE\u5DF2\u521B\u5EFA\uFF08\u72EC\u7ACB\u53C2\u4E0E\u65B9\uFF1B\u4E3B\u5408\u540C\u672A\u52A8\uFF09");
+      setEditing(null);
+      setForm({ name: "", documentId: "", documentRevision: "", parties: blankParties() });
+      await load();
+      if (onChanged) await onChanged();
+    } catch (e) {
+      setError("\u8865\u5145\u534F\u8BAE\u6574\u6279\u672A\u4FDD\u5B58\uFF1A" + e.message);
+      await load();
+    } finally {
+      setLocalBusy(false);
+    }
+  };
+  const editOf = (row9) => {
+    setEditing(row9);
+    setForm({
+      name: row9.name,
+      documentId: row9.documentId || "",
+      documentRevision: row9.documentRevision ?? "",
+      parties: (row9.parties || []).map((p) => ({ clientId: p.clientId || "", role: p.role, name: p.name }))
+    });
+    setError("");
+    setNotice("");
+  };
+  const remove2 = (row9) => {
+    setLocalBusy(true);
+    setError("");
+    setNotice("");
+    Promise.resolve(call("/contracts/retainer/supplementary/delete", { id: row9.id, expectedRevision: row9.revision })).then(async () => {
+      setNotice("\u8865\u5145\u534F\u8BAE\u5DF2\u5220\u9664\uFF08\u4E3B\u5408\u540C/\u5BA2\u6237\u672A\u52A8\uFF09");
+      await load();
+      if (onChanged) await onChanged();
+    }).catch((e) => setError("\u5220\u9664\u8865\u5145\u534F\u8BAE\u5931\u8D25\uFF1A" + e.message)).finally(() => setLocalBusy(false));
+  };
+  return h21(
+    "section",
+    { "data-supplementary-panel": contract.id, style: { border: `1px solid ${color.border}`, borderRadius: 6, padding: 10, margin: "10px 0" } },
+    h21("h4", { style: { margin: "0 0 6px" } }, "\u8865\u5145\u534F\u8BAE\uFF08\u72EC\u7ACB\u53C2\u4E0E\u65B9\uFF1B\u4E0D\u8986\u76D6\u4E3B\u5408\u540C\u5F53\u4E8B\u4EBA\uFF09"),
+    error && h21("p", { role: "alert", style: { color: color.danger } }, error),
+    notice2 && h21("p", { role: "status" }, notice2),
+    agreements.length === 0 ? h21("p", { style: { color: color.muted } }, "\u6682\u65E0\u8865\u5145\u534F\u8BAE\u3002") : h21("ul", null, agreements.map((row9) => h21(
+      "li",
+      { key: row9.id, "data-supplementary-row": row9.id, style: { marginBottom: 6 } },
+      `${row9.name || "\uFF08\u7A7A\u540D\uFF09"} \xB7 r${row9.revision} \xB7 \u53C2\u4E0E\u65B9\uFF1A${(row9.parties || []).map((p) => p.role + ":" + p.name).join("\u3001") || "\u65E0"} `,
+      button8("\u7F16\u8F91", () => editOf(row9), disabled),
+      button8("\u5220\u9664", () => remove2(row9), disabled)
+    ))),
+    h21(
+      "form",
+      { "data-supplementary-form": true, onSubmit: submit, style: { marginTop: 8 } },
+      h21(
+        "div",
+        { style: { display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" } },
+        h21("input", { "aria-label": "\u8865\u5145\u534F\u8BAE\u540D\u79F0\uFF08\u53EF\u7A7A\uFF09", placeholder: "\u540D\u79F0\uFF08\u53EF\u7A7A\uFF1B\u975E\u7A7A\u540C\u5408\u540C\u552F\u4E00\uFF09", value: form2.name, onChange: (e) => setForm({ ...form2, name: e.target.value }), style: control2 }),
+        h21("input", { "aria-label": "\u8865\u5145\u534F\u8BAE\u6B63\u6587 documentId", placeholder: "\u6B63\u6587 docs \u6587\u4E66 ID", value: form2.documentId, onChange: (e) => setForm({ ...form2, documentId: e.target.value }), style: control2 }),
+        h21("input", { "aria-label": "\u8865\u5145\u534F\u8BAE\u6B63\u6587\u7248\u672C", placeholder: "\u6587\u4E66\u7248\u672C revision", value: form2.documentRevision, onChange: (e) => setForm({ ...form2, documentRevision: e.target.value }), style: control2 })
+      ),
+      h21(
+        "div",
+        { "data-supplementary-parties": true },
+        form2.parties.map((party, index) => h21(
+          "div",
+          { key: index, style: { display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", margin: "4px 0" } },
+          h21(
+            "select",
+            {
+              "aria-label": "\u53C2\u4E0E\u65B9\u5BA2\u6237\u4E3B\u4F53",
+              value: party.clientId,
+              style: control2,
+              onChange: (e) => {
+                const next = form2.parties.map((p, i) => i === index ? { ...p, clientId: e.target.value } : p);
+                setForm({ ...form2, parties: next });
+              }
+            },
+            [["", "\u6848\u4EF6\u4E3B\u4F53\uFF08\u53EF\u9009\uFF09"], ...clients.map((c) => [c.id, c.name])].map(([v, t2]) => h21("option", { key: v, value: v }, t2))
+          ),
+          h21("input", {
+            "aria-label": "\u53C2\u4E0E\u65B9\u89D2\u8272",
+            placeholder: "\u89D2\u8272\uFF08\u5982 CLIENT\uFF09",
+            value: party.role,
+            style: control2,
+            onChange: (e) => {
+              const next = form2.parties.map((p, i) => i === index ? { ...p, role: e.target.value } : p);
+              setForm({ ...form2, parties: next });
+            }
+          }),
+          h21("input", {
+            "aria-label": "\u53C2\u4E0E\u65B9\u59D3\u540D",
+            placeholder: "\u540D\u79F0\uFF08\u7559\u7A7A\u53D6\u5BA2\u6237\u540D\uFF09",
+            value: party.name,
+            style: control2,
+            onChange: (e) => {
+              const next = form2.parties.map((p, i) => i === index ? { ...p, name: e.target.value } : p);
+              setForm({ ...form2, parties: next });
+            }
+          }),
+          button8("\u79FB\u9664", () => setForm({ ...form2, parties: form2.parties.filter((_, i) => i !== index) }), disabled)
+        )),
+        button8("\u6DFB\u52A0\u72EC\u7ACB\u53C2\u4E0E\u65B9", () => setForm({ ...form2, parties: [...form2.parties, { clientId: "", role: "THIRD_PARTY", name: "" }] }), disabled)
+      ),
+      h21(
+        "div",
+        { style: { display: "flex", gap: 8, marginTop: 6 } },
+        h21("button", { type: "submit", disabled, style: primaryControl }, editing ? "\u4FDD\u5B58\u8865\u5145\u534F\u8BAE\u4FEE\u6539" : "\u65B0\u5EFA\u8865\u5145\u534F\u8BAE"),
+        editing && button8("\u53D6\u6D88\u7F16\u8F91", () => {
+          setEditing(null);
+          setForm({ name: "", documentId: "", documentRevision: "", parties: blankParties() });
+        }, disabled)
+      )
+    )
+  );
+}
+function FolderBindingPanel({ contract, api: requestApi, onChanged, busy }) {
+  const call = requestApi || api;
+  const [selectedId, setSelectedId] = useState21(contract.id);
+  const [rootPath, setRootPath] = useState21(contract.binding?.rootPath || "");
+  const [preview, setPreview] = useState21(null), [binding, setBinding] = useState21(contract.binding || null);
+  const [bindingError, setBindingError] = useState21(null);
+  const [error, setError] = useState21(""), [notice2, setNotice] = useState21(""), [localBusy, setLocalBusy] = useState21(false);
+  useEffect18(() => {
+    setSelectedId(contract.id);
+    setBinding(contract.binding || null);
+    setRootPath(contract.binding?.rootPath || "");
+  }, [contract.id, contract.binding?.rootPath]);
+  const disabled = busy || localBusy;
+  const doPreview = async (event) => {
+    event?.preventDefault?.();
+    setLocalBusy(true);
+    setError("");
+    setNotice("");
+    setPreview(null);
+    setBindingError(null);
+    try {
+      const v = await call("/folders/contract-binding/preview", { contractId: selectedId, rootPath });
+      setPreview(v);
+      if (v.state === "already_bound") setBinding(v.binding);
+    } catch (e) {
+      setError("\u9884\u89C8\u62D2\u7EDD\uFF1A" + e.message);
+      setPreview({ error: e.message, code: e.payload?.code, occupiedBy: e.payload?.occupiedBy, candidates: e.payload?.candidates || [] });
+    } finally {
+      setLocalBusy(false);
+    }
+  };
+  const doBind = async () => {
+    setLocalBusy(true);
+    setError("");
+    setNotice("");
+    setBindingError(null);
+    try {
+      const v = await call("/folders/contract-binding/bind", { contractId: selectedId, rootPath, expectedCategory: preview?.category || contract.category });
+      setBinding(v.binding);
+      setRootPath(v.binding.rootPath);
+      setNotice("\u76EE\u5F55\u5DF2\u7ED1\u5B9A\uFF1A" + v.binding.rootPath);
+      if (onChanged) await onChanged();
+    } catch (e) {
+      setBindingError({ message: e.message, code: e.payload?.code || e.code || "" });
+      setError("\u7ED1\u5B9A\u5931\u8D25\uFF08\u5408\u540C\u4ECD\u5728\uFF1A" + contract.id + "\uFF09\uFF1A" + e.message);
+    } finally {
+      setLocalBusy(false);
+    }
+  };
+  const candidates = preview?.candidates?.length ? preview.candidates : [];
+  return h21(
+    "section",
+    { "data-folder-binding-panel": contract.id, style: { border: `1px solid ${color.border}`, borderRadius: 6, padding: 10, margin: "10px 0" } },
+    h21("h4", { style: { margin: "0 0 6px" } }, "\u5408\u540C\u6587\u4EF6\u5939\u7ED1\u5B9A"),
+    binding && h21("p", { "data-folder-binding-bound": binding.rootPath }, "\u5DF2\u7ED1\u5B9A\u76EE\u5F55\uFF1A" + binding.rootPath + " \xB7 " + binding.bindingStatus + " \xB7 " + binding.id),
+    error && h21("p", { role: "alert", style: { color: color.danger } }, error),
+    notice2 && h21("p", { role: "status" }, notice2),
+    h21(
+      "form",
+      { onSubmit: doPreview, style: { display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" } },
+      h21("input", { "aria-label": "\u7ED1\u5B9A\u76EE\u5F55\u8DEF\u5F84", placeholder: "\u6848\u4EF6\u6839\u5185\u76EE\u5F55\uFF08\u7EDD\u5BF9\u6216\u76F8\u5BF9\uFF0C\u4E0D\u5F97\u542B ..\uFF09", value: rootPath, onChange: (e) => setRootPath(e.target.value), style: { ...control2, flex: "1 1 240px" } }),
+      h21("button", { type: "submit", disabled: disabled || !rootPath.trim(), style: control2 }, "\u9884\u89C8\u7ED1\u5B9A"),
+      button8("\u7ED1\u5B9A\u6B64\u76EE\u5F55", doBind, disabled || !rootPath.trim(), { "data-folder-binding-bind": contract.id })
+    ),
+    candidates.length > 0 && h21(
+      "div",
+      { "data-binding-candidates": true, style: { marginTop: 6 } },
+      h21("span", { style: { color: color.muted } }, "\u5019\u9009\u5408\u540C\uFF08\u540C\u540D\u53EF\u5206\u8FA8\uFF0C\u5F8B\u5E08\u53EF\u6539\u9009\uFF09\uFF1A"),
+      candidates.map((c) => h21(
+        "div",
+        { key: c.contractId, "data-binding-candidate": c.contractId, style: { display: "flex", gap: 8, alignItems: "center", marginTop: 4 } },
+        h21("span", null, (c.contractId === selectedId ? "\u5F53\u524D\uFF1A" : "\u5019\u9009\uFF1A") + c.title + " \xB7 " + c.contractNo + " \xB7 " + c.contractId),
+        c.contractId !== selectedId && button8("\u6539\u9009\u6B64\u5408\u540C", () => {
+          setSelectedId(c.contractId);
+          setPreview(null);
+          setNotice("\u5DF2\u6539\u9009\u5019\u9009\u5408\u540C " + c.contractNo + "\uFF1B\u8BF7\u91CD\u65B0\u9884\u89C8\u7ED1\u5B9A\u3002");
+        }, disabled)
+      ))
+    ),
+    preview?.error && h21(
+      "div",
+      { "data-binding-rejected": preview.code || "error" },
+      h21("p", { style: { color: color.danger } }, "\u62D2\u7EDD\u539F\u56E0\uFF1A" + preview.error),
+      preview.occupiedBy && h21("p", null, "\u5360\u7528\u5408\u540C\uFF1A" + preview.occupiedBy.title + " \xB7 " + preview.occupiedBy.contractNo + " \xB7 " + preview.occupiedBy.contractId)
+    ),
+    bindingError && h21(
+      "div",
+      { "data-binding-retry-block": true },
+      button8("\u4EC5\u91CD\u8BD5\u7ED1\u5B9A\uFF08\u4E0D\u53E6\u9020\u5408\u540C/\u76EE\u5F55\uFF09", doBind, disabled, { "data-binding-retry": contract.id })
+    ),
+    binding && binding.rootPath && h21(ScanSessionPanel, { contract, rootPath: binding.rootPath, api: requestApi, busy: disabled })
+  );
+}
+function ScanSessionPanel({ contract, rootPath, api: requestApi, busy }) {
+  const call = requestApi || api;
+  const [session, setSession] = useState21(null), [selected2, setSelected] = useState21([]);
+  const [root, setRoot] = useState21(rootPath || ""), [scope, setScope] = useState21("all");
+  const [error, setError] = useState21(""), [notice2, setNotice] = useState21(""), [localBusy, setLocalBusy] = useState21(false);
+  useEffect18(() => {
+    setRoot(rootPath || "");
+  }, [rootPath]);
+  const disabled = busy || localBusy;
+  const statusLabels = { pending: "\u5F85\u626B\u63CF", running: "\u626B\u63CF\u4E2D", classifying: "\u5F52\u7C7B\u4E2D", completed: "\u5DF2\u5B8C\u6210", staged: "\u6682\u5B58\u5F85\u786E\u8BA4", failed: "\u5931\u8D25" };
+  const start = async (defer = false) => {
+    setLocalBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const v = await call("/folders/scan/start", { ownerType: "contract", ownerId: contract.id, root, scope: scope.trim() || "all", ...defer ? { defer: true } : {} });
+      setSession(v.session);
+      setSelected([]);
+      setNotice((v.reused ? "\u5DF2\u590D\u7528\u6D3B\u52A8\u626B\u63CF\u4F1A\u8BDD " : "\u626B\u63CF\u4F1A\u8BDD\u5DF2\u521B\u5EFA ") + v.session.id + " \xB7 " + (statusLabels[v.session.status] || v.session.status));
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setLocalBusy(false);
+    }
+  };
+  const refresh = async () => {
+    if (!session) return;
+    try {
+      const v = await call("/folders/scan?id=" + encodeURIComponent(session.id));
+      setSession(v.session);
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  const confirm2 = async () => {
+    if (!session) return;
+    setLocalBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const ids = selected2.length ? selected2 : (session.candidates || []).filter((c) => c.status !== "imported").map((c) => c.id);
+      const v = await call("/folders/scan/confirm", { sessionId: session.id, ids });
+      setSession(v.session);
+      setSelected([]);
+      setNotice("\u786E\u8BA4\u5165\u5377\uFF1A\u65B0\u589E " + v.added + " \u4EF6\uFF0C\u8DF3\u8FC7 " + (v.skipped?.length || 0) + " \u4EF6");
+    } catch (e) {
+      setError("\u786E\u8BA4\u5931\u8D25\uFF08\u6574\u6279\u5DF2\u56DE\u6EDA\uFF0C\u65E0\u534A\u6279\u6B63\u5F0F\u6750\u6599\uFF09\uFF1A" + e.message);
+      await refresh();
+    } finally {
+      setLocalBusy(false);
+    }
+  };
+  return h21(
+    "section",
+    { "data-scan-session-panel": contract.id, style: { border: `1px solid ${color.border}`, borderRadius: 6, padding: 10, margin: "10px 0" } },
+    h21("h4", { style: { margin: "0 0 6px" } }, "\u76EE\u5F55\u81EA\u52A8\u6355\u83B7\uFF08\u626B\u63CF\u4F1A\u8BDD\uFF09"),
+    error && h21("p", { role: "alert", style: { color: color.danger } }, error),
+    notice2 && h21("p", { role: "status" }, notice2),
+    h21(
+      "div",
+      { style: { display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" } },
+      h21("input", { "aria-label": "\u626B\u63CF\u76EE\u5F55", value: root, onChange: (e) => setRoot(e.target.value), style: { ...control2, flex: "1 1 200px" } }),
+      h21("input", { "aria-label": "\u626B\u63CF scope", placeholder: "scope\uFF08\u9ED8\u8BA4 all\uFF09", value: scope, onChange: (e) => setScope(e.target.value), style: control2 }),
+      button8("\u542F\u52A8\u626B\u63CF", () => start(false), disabled || !root.trim(), { "data-scan-start": contract.id }),
+      button8("\u5237\u65B0\u4F1A\u8BDD", refresh, disabled || !session)
+    ),
+    session && h21(
+      "div",
+      { "data-scan-session": session.id },
+      h21(
+        "p",
+        { "data-scan-status": session.status },
+        "\u72B6\u6001\uFF1A" + (statusLabels[session.status] || session.status) + "\uFF08" + session.status + "\uFF09 \xB7 \u8FDB\u5EA6 " + session.progress + "%" + (session.status === "completed" && session.progress < 100 ? "\uFF08\u65E0 OCR \u540E\u5904\u7406\u65F6\u5C01\u9876 99\uFF09" : "")
+      ),
+      session.error && h21("p", { "data-scan-error": true, role: "alert", style: { color: color.danger } }, "\u9519\u8BEF\uFF1A" + session.error),
+      session.recognition?.filesScanned !== void 0 && h21(
+        "p",
+        { style: { color: color.muted } },
+        `\u626B\u63CF ${session.recognition.filesScanned} \u6587\u4EF6 \xB7 \u65B0\u5019\u9009 ${session.recognition.newCandidates} \xB7 \u5DF2\u5165\u5377\u8DF3\u8FC7 ${session.recognition.alreadyImported} \xB7 OCR ${session.recognition.ocrConfigured ? "\u5DF2\u914D\u7F6E" : "\u672A\u914D\u7F6E"} \xB7 \u540E\u5904\u7406 ${session.recognition.postprocess || "skipped"}`
+      ),
+      (session.candidates || []).length > 0 && h21(
+        "div",
+        { "data-scan-candidates": true },
+        (session.candidates || []).map((candidate2) => h21(
+          "label",
+          { key: candidate2.id, style: { display: "block", padding: "3px 0" } },
+          h21("input", {
+            type: "checkbox",
+            disabled: disabled || candidate2.status === "imported",
+            checked: selected2.includes(candidate2.id) || candidate2.status === "imported",
+            onChange: (e) => setSelected(e.target.checked ? [...selected2, candidate2.id] : selected2.filter((id2) => id2 !== candidate2.id))
+          }),
+          candidate2.name + " \xB7 " + candidate2.size + "B \xB7 " + (candidate2.status === "imported" ? "\u5DF2\u5165\u5377" + (candidate2.evidenceId ? " " + candidate2.evidenceId : "") : "\u5F85\u786E\u8BA4")
+        ))
+      ),
+      h21(
+        "div",
+        { style: { display: "flex", gap: 8, marginTop: 6 } },
+        (session.status === "staged" || session.status === "completed") && button8("\u786E\u8BA4\u5165\u5377", confirm2, disabled, { "data-scan-confirm": session.id }),
+        session.status === "failed" && button8("\u91CD\u626B", () => start(false), disabled, { "data-scan-rescan": session.id })
       )
     )
   );

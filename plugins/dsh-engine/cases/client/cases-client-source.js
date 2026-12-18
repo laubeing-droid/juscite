@@ -3217,7 +3217,7 @@
           h(CasePlaybook,{key:'playbook-'+selected.case.id,caseId:selected.case.id}),
           h(CaseThreads,{key:selected.case.id,caseId:selected.case.id,activeThreadId,onSelectThread}),
           h(CaseBlockersBanner,{key:'blockers-'+selected.case.id,caseId:selected.case.id}),
-          h('div', { role: 'tablist', 'aria-label': '案件资料', style: { display: 'flex',flexWrap:'wrap', gap: 8, marginBottom: 16 } }, [['nodes','工作节点'],['tasks','关联待办'],['deadlines','法律期限'],['schedule','办案日程'],['hearings','庭期'],['parties','当事人'],['evidence','证据材料'],['analysis','案件分析'],['trial','模拟庭审'],['execution','执行立场'],['facts','事实候选'],['factsheet','事实底稿'],['chronology','编年史'],['interview','问卷文件'],['mail','回邮短码'],['notes','办案笔记'],['profile','画像待核'],['processing','合规登记'],['filings','实体合规'],['own-words','法官原话'],['docket','来文监查'],['syllogism','三段论'],['folders','案卷夹'],['archive','结案案卷']].map(([key, label]) => button(label, () => setTab(key), false, { key, role: 'tab', 'aria-selected': tab === key }))),
+          h('div', { role: 'tablist', 'aria-label': '案件资料', style: { display: 'flex',flexWrap:'wrap', gap: 8, marginBottom: 16 } }, [['nodes','工作节点'],['tasks','关联待办'],['deadlines','法律期限'],['schedule','办案日程'],['hearings','庭期'],['parties','当事人'],['evidence','证据材料'],['analysis','案件分析'],['trial','模拟庭审'],['execution','执行立场'],['facts','事实候选'],['factsheet','事实底稿'],['chronology','编年史'],['interview','问卷文件'],['mail','回邮短码'],['notes','办案笔记'],['profile','画像待核'],['processing','合规登记'],['filings','实体合规'],['own-words','法官原话'],['docket','来文监查'],['syllogism','三段论'],['folders','案卷夹'],['archive','结案案卷'],['contracts','合同台账']].map(([key, label]) => button(label, () => setTab(key), false, { key, role: 'tab', 'aria-selected': tab === key }))),
           tab === 'factsheet' && h(FactSheetPanel, { key: 'factsheet-' + selected.case.id, caseId: selected.case.id }),
           tab === 'chronology' && h(ChronologyPanel, { key: 'chronology-' + selected.case.id, caseId: selected.case.id }),
           tab === 'facts' && h(CaseFactCandidates,{key:'facts-'+selected.case.id,caseId:selected.case.id}),
@@ -3285,7 +3285,9 @@
           /* P04-W07（A0642）：显式法律三段论 tab——四步结构登记+weakLinks 转补件任务（走现 /workbench/node-task）。 */
           tab === 'syllogism' && h(SyllogismPanel, { caseId: selected.case.id, evidence, onAskAgent }),
           tab === 'folders' && h(CaseFoldersTree, { key: 'folders-' + selected.case.id, caseId: selected.case.id, expectedRevision: selected.case.revision, api: caseRequest, onChanged: () => open(selected.case.id), busy }),
-          tab === 'archive' && h(CaseArchiveTab, { key: 'archive-' + selected.case.id, caseRow: selected.case, api: caseRequest, onChanged: () => open(selected.case.id), busy }))
+          tab === 'archive' && h(CaseArchiveTab, { key: 'archive-' + selected.case.id, caseRow: selected.case, api: caseRequest, onChanged: () => open(selected.case.id), busy }),
+          /* P12-W08：合同台账页签（四面板：合同列表/补充协议/文件夹绑定/扫描会话）。 */
+          tab === 'contracts' && h(ContractsTab, { key: 'contracts', api: caseRequest, defaultCaseId: selected.case.id, busy }))
   }
   const leadStyles = `.jc-leads{height:100%;overflow:auto;padding:24px;color:var(--ds-text);background:var(--ds-background)}.jc-leads *{box-sizing:border-box}.jc-leads input,.jc-leads select,.jc-leads textarea{font:inherit;color:inherit;background:var(--ds-panel);border:1px solid var(--ds-border);border-radius:6px;padding:8px 10px;min-height:36px}.jc-leads label{display:grid;gap:6px}.jc-leads .muted{color:var(--ds-text-muted);line-height:1.6}.jc-leads .actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.jc-leads .fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}.jc-leads .board{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-top:22px}.jc-leads .column{min-width:0;border-top:2px solid var(--ds-border);padding-top:12px}.jc-leads .lead{border-bottom:1px solid var(--ds-border);padding:15px 0}.jc-leads h1{font-size:24px;margin:0;font-weight:600}.jc-leads h2{font-size:18px;font-weight:550}.jc-leads .danger{color:var(--ds-danger)}.jc-leads .primary{background:var(--ds-accent);color:var(--ds-accent-foreground);border-color:var(--ds-accent)}@media(max-width:1000px){.jc-leads .board{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:650px){.jc-leads{padding:16px}.jc-leads .board,.jc-leads .fields{grid-template-columns:1fr}}`
   const leadStages = { lead: '潜在线索', prospect: '意向沟通', converted: '已委托', lost: '已流失' }
@@ -5632,4 +5634,371 @@
             b.samples.map((sample,k)=>h('p',{key:k},(sample.expand?'需扩样 · ':'已抽检 · ')+JSON.stringify(sample.entries))))))))
   }
 
-  export { renderTelemetrySection, renderAiReviewList, AnalysisOverviewPanel, EventStreamList, PreparationChecklist, CaseApplication, applyCaseUpdateList, buildReferenceFreshness, verifyReferenceFreshness, ReferenceFreshnessBar, resolveOpinionSource, locateOpinionSourceTarget, EvidenceConfirmDialog, EvidenceConfirmAction, QuickSearchPanel, IntentSuggestBar }
+  /* P12-W08（A0176/A0085/A0087/A0247）：合同台账页签四面板——
+     ContractsTab（列表/新建/编辑/历史）、SupplementaryPanel（补充协议与独立参与方）、
+     FolderBindingPanel（目录预览/绑定/仅重试绑定）、ScanSessionPanel（扫描状态机/候选确认）。
+     只走本插件既有 api 通道；企业交易合同归 A0022 分域展示，不出现律师费字段语义。 */
+  const w08CategoryLabel = { retainer: '律师委托/收费合同', enterprise_trade: '企业交易合同（A0022 域）' }
+  const w08StageLabel = { planned: '计划', delivered_file: '交付文件已存', delivered_confirmed: '已人工确认' }
+  const w08BlankForm = (caseId) => ({
+    id: '', category: 'retainer', title: '', clientId: '', caseId: caseId || '',
+    fixedAmount: '', riskRate: '', stages: [{ name: '', status: 'planned', manualConfirm: false, deliveredFile: false }],
+    lawFirmOaUrl: '', lawFirmOaCaseNumber: '', lawFirmOaGuid: '',
+    documentId: '', documentRevision: '', deferredRoot: '', expectedRevision: null,
+  })
+  const w08FormOfRow = (row) => ({
+    id: row.id, category: row.category, title: row.title, clientId: row.clientId, caseId: row.caseId || '',
+    fixedAmount: row.fixedAmount || '', riskRate: row.riskRate || '',
+    stages: (row.representationStages || []).map((s) => ({ name: s.name, status: s.status, manualConfirm: s.status === 'delivered_confirmed', deliveredFile: false })),
+    lawFirmOaUrl: row.lawFirmOaUrl || '', lawFirmOaCaseNumber: row.lawFirmOaCaseNumber || '', lawFirmOaGuid: row.lawFirmOaGuid || '',
+    documentId: row.documentId || '', documentRevision: row.documentRevision ?? '', deferredRoot: '', expectedRevision: row.revision,
+  })
+  function ContractsTab({ api: requestApi, defaultCaseId, busy: parentBusy } = {}) {
+    const call = requestApi || api
+    const [rows, setRows] = useState([]), [clients, setClients] = useState([]), [cases, setCases] = useState([])
+    const [q, setQ] = useState(''), [category, setCategory] = useState(''), [archived, setArchived] = useState('')
+    const [form, setForm] = useState(null), [expanded, setExpanded] = useState(''), [history, setHistory] = useState({})
+    const [error, setError] = useState(''), [notice, setNotice] = useState(''), [localBusy, setLocalBusy] = useState(false)
+    const load = async () => {
+      const params = new URLSearchParams()
+      if (q.trim()) params.set('q', q.trim())
+      if (category) params.set('category', category)
+      if (archived) params.set('archived', archived)
+      const result = await call('/contracts/retainer' + (params.toString() ? '?' + params.toString() : ''))
+      setRows(result.contracts || [])
+    }
+    useEffect(() => {
+      Promise.all([
+        call('/clients/profiles?page=1&pageSize=200').then((v) => setClients(v.records || [])).catch(() => {}),
+        call('/workbench/cases?page=1&pageSize=50').then((v) => setCases(v.cases || [])).catch(() => {}),
+      ])
+    }, [])
+    useEffect(() => { load().catch((e) => setError(e.message)) }, [q, category, archived])
+    const run = async (fn, ok) => {
+      setLocalBusy(true); setError(''); setNotice('')
+      try { await fn(); if (ok) setNotice(ok); await load() }
+      catch (e) {
+        if (e.status === 409) setError('操作冲突（409，请刷新核对后重试）：' + e.message)
+        else setError(e.message)
+        try { await load() } catch { /* ignore */ }
+      } finally { setLocalBusy(false) }
+    }
+    const disabled = parentBusy || localBusy
+    const submitForm = (event) => {
+      event.preventDefault()
+      if (!form) return
+      const stages = form.stages.filter((s) => String(s.name || '').trim()).map((s) => ({
+        name: s.name.trim(), status: s.status,
+        ...(s.status === 'delivered_confirmed' ? { manualConfirm: s.manualConfirm === true } : {}),
+        ...(s.deliveredFile ? { deliveredFile: true } : {}),
+      }))
+      const body = {
+        category: form.category, title: form.title, clientId: form.clientId, caseId: form.caseId,
+        fixedAmount: form.category === 'retainer' ? form.fixedAmount : '',
+        riskRate: form.category === 'retainer' ? form.riskRate : '',
+        representationStages: form.category === 'retainer' ? stages : [],
+        lawFirmOaUrl: form.category === 'retainer' ? form.lawFirmOaUrl : '',
+        lawFirmOaCaseNumber: form.category === 'retainer' ? form.lawFirmOaCaseNumber : '',
+        lawFirmOaGuid: form.category === 'retainer' ? form.lawFirmOaGuid : '',
+        documentId: form.documentId,
+        ...(String(form.documentId).trim() ? { documentRevision: Number(form.documentRevision) } : {}),
+        changedBy: '律师',
+        manualConfirm: stages.some((s) => s.status === 'delivered_confirmed' && s.manualConfirm === true),
+      }
+      run(async () => {
+        if (form.id) {
+          await call('/contracts/retainer/update', { ...body, id: form.id, expectedRevision: form.expectedRevision })
+          setNotice('合同已更新（旧版本已入历史）')
+        } else {
+          if (form.deferredRoot.trim()) body.deferredBinding = { rootPath: form.deferredRoot.trim() }
+          const result = await call('/contracts/retainer', body)
+          if (result.binding && !result.binding.ok) {
+            setNotice('合同已建（' + result.contract.id + '），但绑定失败：' + (result.binding.error?.message || '未知错误') + '；可仅重试绑定，不另造合同/目录')
+          } else if (result.binding && result.binding.ok) {
+            setNotice('合同已建（' + result.contract.id + '）并绑定目录：' + (result.binding.binding?.rootPath || ''))
+          } else setNotice('合同已建：' + result.contract.contractNo + ' · ' + result.contract.id)
+        }
+        setForm(null)
+      })
+    }
+    const toggleExpand = async (id) => {
+      if (expanded === id) { setExpanded(''); return }
+      setExpanded(id); setError('')
+      try { const v = await call('/contracts/retainer/history?contractId=' + encodeURIComponent(id)); setHistory((h) => ({ ...h, [id]: v.history || [] })) }
+      catch (e) { setError(e.message) }
+    }
+    const updateStage = (index, patch) => setForm((f) => ({ ...f, stages: f.stages.map((s, i) => i === index ? { ...s, ...patch } : s) }))
+    return h('section', { 'data-contracts-tab': true, style: { padding: '8px 0' } },
+      h('h3', { style: { margin: '0 0 8px', fontSize: 14 } }, '合同台账（律师委托/收费合同 · 企业交易合同 A0022 分域）'),
+      h('p', { style: { color: color.muted } }, '律师委托/收费合同登记固定费、风险比例、代理阶段与律所 OA 字段并发号留历史；企业交易合同归 A0022 域，不混用律师费字段；合同可挂补充协议、绑定目录并扫描入卷。'),
+      error && h('p', { role: 'alert', style: { color: color.danger } }, error),
+      notice && h('p', { role: 'status' }, notice),
+      h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginBottom: 8 } },
+        h('input', { 'aria-label': '合同搜索', placeholder: '搜索编号/标题/客户/OA 案号', value: q, onChange: (e) => setQ(e.target.value), style: control }),
+        h('select', { 'aria-label': '合同类别筛选', value: category, onChange: (e) => setCategory(e.target.value), style: control },
+          [['', '全部类别'], ['retainer', '律师委托/收费合同'], ['enterprise_trade', '企业交易合同（A0022）']].map(([v, t]) => h('option', { key: v, value: v }, t))),
+        h('select', { 'aria-label': '归档筛选', value: archived, onChange: (e) => setArchived(e.target.value), style: control },
+          [['', '全部归档状态'], ['0', '未归档'], ['1', '已归档']].map(([v, t]) => h('option', { key: v, value: v }, t))),
+        button('新建合同', () => { setForm(w08BlankForm(defaultCaseId)); setError(''); setNotice('') }, disabled),
+        button('刷新', () => run(() => Promise.resolve()), disabled)),
+      form && h('form', { 'data-contract-form': true, onSubmit: submitForm, style: { border: `1px solid ${color.border}`, borderRadius: 6, padding: 10, marginBottom: 12 } },
+        h('h4', { style: { margin: '0 0 8px' } }, form.id ? '编辑合同 ' + form.id : '新建合同'),
+        h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' } },
+          h('input', { 'aria-label': '合同标题', placeholder: '合同标题', required: true, value: form.title, onChange: (e) => setForm({ ...form, title: e.target.value }), style: control }),
+          h('select', { 'aria-label': '合同类别', value: form.category, onChange: (e) => setForm({ ...form, category: e.target.value }), style: control },
+            [['retainer', '律师委托/收费合同（retainer）'], ['enterprise_trade', '企业交易合同（A0022 域）']].map(([v, t]) => h('option', { key: v, value: v }, t))),
+          h('select', { 'aria-label': '委托客户', required: true, value: form.clientId, onChange: (e) => setForm({ ...form, clientId: e.target.value }), style: control },
+            [['', '选择客户'], ...clients.map((c) => [c.id, c.name])].map(([v, t]) => h('option', { key: v, value: v }, t))),
+          h('select', { 'aria-label': '关联案件（可空）', value: form.caseId, onChange: (e) => setForm({ ...form, caseId: e.target.value }), style: control },
+            [['', '不关联案件'], ...cases.map((c) => [c.id, c.title || c.id])].map(([v, t]) => h('option', { key: v, value: v }, t)))),
+        form.category === 'enterprise_trade'
+          ? h('p', { 'data-contract-domain-note': 'enterprise_trade', style: { color: color.muted } }, '企业交易合同归 A0022 交易义务域：律师费/风险比例/代理阶段/律所 OA 字段不适用并保持为空，仅共享事项与文书稳定 ID。')
+          : h('div', null,
+            h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginTop: 8 } },
+              h('input', { 'aria-label': '固定费 fixed_amount', placeholder: '固定费（十进制字符串，如 12000.00）', value: form.fixedAmount, onChange: (e) => setForm({ ...form, fixedAmount: e.target.value }), style: control }),
+              h('input', { 'aria-label': '风险比例 risk_rate', placeholder: '风险比例（如 0.15）', value: form.riskRate, onChange: (e) => setForm({ ...form, riskRate: e.target.value }), style: control }),
+              h('input', { 'aria-label': '律所 OA URL', placeholder: '律所 OA URL', value: form.lawFirmOaUrl, onChange: (e) => setForm({ ...form, lawFirmOaUrl: e.target.value }), style: control }),
+              h('input', { 'aria-label': '律所 OA 案号', placeholder: '律所 OA 案号', value: form.lawFirmOaCaseNumber, onChange: (e) => setForm({ ...form, lawFirmOaCaseNumber: e.target.value }), style: control }),
+              h('input', { 'aria-label': '律所 OA GUID', placeholder: '律所 OA GUID', value: form.lawFirmOaGuid, onChange: (e) => setForm({ ...form, lawFirmOaGuid: e.target.value }), style: control })),
+            h('div', { 'data-contract-stages': true, style: { marginTop: 8 } },
+              h('strong', null, '代理阶段 representation_stages（delivered_confirmed 必须人工点确认；有交付文件只落 delivered_file）'),
+              form.stages.map((stage, index) => h('div', { key: index, style: { display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', margin: '4px 0' } },
+                h('input', { 'aria-label': '阶段名称', placeholder: '阶段名称', value: stage.name, onChange: (e) => updateStage(index, { name: e.target.value }), style: control }),
+                h('select', { 'aria-label': '阶段状态', value: stage.status, onChange: (e) => updateStage(index, { status: e.target.value }), style: control },
+                  Object.entries(w08StageLabel).map(([v, t]) => h('option', { key: v, value: v }, t))),
+                h('label', null, h('input', { type: 'checkbox', checked: stage.deliveredFile === true, onChange: (e) => updateStage(index, { deliveredFile: e.target.checked }) }), '有交付文件'),
+                stage.status === 'delivered_confirmed' && h('label', null, h('input', { type: 'checkbox', checked: stage.manualConfirm === true, onChange: (e) => updateStage(index, { manualConfirm: e.target.checked }) }), '人工确认'),
+                button('移除', () => setForm({ ...form, stages: form.stages.filter((_, i) => i !== index) }), disabled))),
+              button('添加阶段', () => setForm({ ...form, stages: [...form.stages, { name: '', status: 'planned', manualConfirm: false, deliveredFile: false }] }), disabled))),
+        h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginTop: 8 } },
+          h('input', { 'aria-label': '关联文书 documentId', placeholder: '关联 docs 文书 ID（只填引用）', value: form.documentId, onChange: (e) => setForm({ ...form, documentId: e.target.value }), style: control }),
+          h('input', { 'aria-label': '关联文书版本', placeholder: '文书版本 revision', value: form.documentRevision, onChange: (e) => setForm({ ...form, documentRevision: e.target.value }), style: control }),
+          !form.id && h('input', { 'aria-label': '新建后绑定目录', placeholder: '新建后绑定目录（可选，延迟绑定）', value: form.deferredRoot, onChange: (e) => setForm({ ...form, deferredRoot: e.target.value }), style: control })),
+        h('div', { style: { display: 'flex', gap: 8, marginTop: 8 } },
+          h('button', { type: 'submit', disabled: disabled, style: primaryControl }, form.id ? '保存修改（带 expectedRevision）' : '创建合同'),
+          button('取消', () => setForm(null), disabled))),
+      h('div', { style: { overflowX: 'auto' } }, h('table', { 'data-contracts-table': true },
+        h('thead', null, h('tr', null, ['编号', '标题', '类别/分域', '客户', '关联案件', '收费与代理阶段', '操作'].map((label) => h('th', { key: label, style: leadCell }, label)))),
+        h('tbody', null, rows.length === 0 ? h('tr', null, h('td', { colSpan: 7, style: { padding: 8, color: color.muted } }, '暂无合同。')) :
+          rows.flatMap((row) => {
+            const main = h('tr', { key: row.id, 'data-contract-row': row.id, 'data-contract-category': row.category },
+              h('td', { style: leadCell }, row.contractNo + (row.archived ? ' · 已归档' : '')),
+              h('td', { style: leadCell }, row.title),
+              h('td', { style: leadCell }, w08CategoryLabel[row.category] || row.category),
+              h('td', { style: leadCell }, row.clientName || row.clientId),
+              h('td', { style: leadCell }, row.caseId || '未关联'),
+              h('td', { style: leadCell, 'data-contract-fee-domain': row.category === 'retainer' ? 'lawyer_retainer' : 'enterprise_trade_a0022' },
+                row.category === 'retainer'
+                  ? `固定费 ${row.fixedAmount || '未填'} · 风险比例 ${row.riskRate || '未填'} · 阶段 ${(row.representationStages || []).map((s) => s.name + '(' + (w08StageLabel[s.status] || s.status) + ')').join('、') || '无'}`
+                  : 'A0022 企业交易域 · 律师费/风险比例/代理阶段不适用（字段留空）'),
+              h('td', { style: leadCell },
+                button('展开明细', () => toggleExpand(row.id), disabled, { 'data-contract-expand': row.id }),
+                button('编辑', () => { setForm(w08FormOfRow(row)); setError(''); setNotice('') }, disabled),
+                button('删除', () => run(() => call('/contracts/retainer/delete', { id: row.id, expectedRevision: row.revision }), '合同已删除'), disabled, { 'data-contract-delete': row.id })))
+            if (expanded !== row.id) return [main]
+            const detail = h('tr', { key: row.id + '-detail', 'data-contract-detail': row.id },
+              h('td', { colSpan: 7, style: { padding: 10, borderBottom: `1px solid ${color.border}` } },
+                h('p', null, '主合同参与方（独立于补充协议参与方）：' + ((row.parties || []).map((p) => p.role + ':' + p.name).join('、') || '无')),
+                h('div', { 'data-contract-history': row.id },
+                  h('strong', null, '变更历史 contract_history'),
+                  ((history[row.id] || []).length === 0 ? h('p', { style: { color: color.muted } }, '暂无历史。') :
+                    h('ul', null, (history[row.id] || []).map((hrow) => h('li', { key: hrow.id, style: { marginBottom: 6 } },
+                      `${new Date(hrow.createdAt).toLocaleString()} · ${hrow.changedBy} · 旧风险比例 ${hrow.before?.riskRate ?? ''} / 旧固定费 ${hrow.before?.fixedAmount ?? ''} / 旧阶段 ${JSON.stringify(hrow.before?.representationStages || [])} → 新风险比例 ${hrow.after?.riskRate ?? ''} / 新固定费 ${hrow.after?.fixedAmount ?? ''} / 新阶段 ${JSON.stringify(hrow.after?.representationStages || [])}`))))),
+                h(SupplementaryPanel, { contract: row, api: requestApi, onChanged: () => load(), busy: disabled }),
+                h(FolderBindingPanel, { contract: row, api: requestApi, onChanged: () => load(), busy: disabled })))
+            return [main, detail]
+          })))))
+  }
+  function SupplementaryPanel({ contract, api: requestApi, onChanged, busy }) {
+    const call = requestApi || api
+    const [agreements, setAgreements] = useState([]), [clients, setClients] = useState([])
+    const [form, setForm] = useState({ name: '', documentId: '', documentRevision: '', parties: [{ clientId: '', role: 'CLIENT', name: '' }] })
+    const [editing, setEditing] = useState(null), [error, setError] = useState(''), [notice, setNotice] = useState(''), [localBusy, setLocalBusy] = useState(false)
+    const load = async () => {
+      const v = await call('/contracts/retainer/supplementary?contractId=' + encodeURIComponent(contract.id))
+      setAgreements(v.agreements || [])
+    }
+    useEffect(() => {
+      load().catch((e) => setError(e.message))
+      call('/clients/profiles?page=1&pageSize=200').then((v) => setClients(v.records || [])).catch(() => {})
+    }, [contract.id])
+    const disabled = busy || localBusy
+    const blankParties = () => [{ clientId: '', role: 'CLIENT', name: '' }]
+    const submit = async (event) => {
+      event.preventDefault()
+      setLocalBusy(true); setError(''); setNotice('')
+      try {
+        const parties = form.parties.filter((p) => p.clientId || p.name.trim() || p.role.trim())
+          .map((p) => ({ clientId: p.clientId || undefined, role: p.role, name: p.name.trim() || undefined }))
+        const body = {
+          name: form.name, documentId: form.documentId,
+          ...(String(form.documentId).trim() ? { documentRevision: Number(form.documentRevision) } : {}),
+          parties,
+        }
+        if (editing) await call('/contracts/retainer/supplementary/update', { ...body, id: editing.id, expectedRevision: editing.revision })
+        else await call('/contracts/retainer/supplementary/create', { ...body, contractId: contract.id, expectedRevision: contract.revision })
+        setNotice(editing ? '补充协议已更新（主合同/客户未动）' : '补充协议已创建（独立参与方；主合同未动）')
+        setEditing(null); setForm({ name: '', documentId: '', documentRevision: '', parties: blankParties() })
+        await load(); if (onChanged) await onChanged()
+      } catch (e) {
+        setError('补充协议整批未保存：' + e.message); await load()
+      } finally { setLocalBusy(false) }
+    }
+    const editOf = (row) => {
+      setEditing(row)
+      setForm({ name: row.name, documentId: row.documentId || '', documentRevision: row.documentRevision ?? '',
+        parties: (row.parties || []).map((p) => ({ clientId: p.clientId || '', role: p.role, name: p.name })) })
+      setError(''); setNotice('')
+    }
+    const remove = (row) => {
+      setLocalBusy(true); setError(''); setNotice('')
+      Promise.resolve(call('/contracts/retainer/supplementary/delete', { id: row.id, expectedRevision: row.revision }))
+        .then(async () => { setNotice('补充协议已删除（主合同/客户未动）'); await load(); if (onChanged) await onChanged() })
+        .catch((e) => setError('删除补充协议失败：' + e.message)).finally(() => setLocalBusy(false))
+    }
+    return h('section', { 'data-supplementary-panel': contract.id, style: { border: `1px solid ${color.border}`, borderRadius: 6, padding: 10, margin: '10px 0' } },
+      h('h4', { style: { margin: '0 0 6px' } }, '补充协议（独立参与方；不覆盖主合同当事人）'),
+      error && h('p', { role: 'alert', style: { color: color.danger } }, error),
+      notice && h('p', { role: 'status' }, notice),
+      agreements.length === 0 ? h('p', { style: { color: color.muted } }, '暂无补充协议。') :
+        h('ul', null, agreements.map((row) => h('li', { key: row.id, 'data-supplementary-row': row.id, style: { marginBottom: 6 } },
+          `${row.name || '（空名）'} · r${row.revision} · 参与方：${(row.parties || []).map((p) => p.role + ':' + p.name).join('、') || '无'} `,
+          button('编辑', () => editOf(row), disabled),
+          button('删除', () => remove(row), disabled)))),
+      h('form', { 'data-supplementary-form': true, onSubmit: submit, style: { marginTop: 8 } },
+        h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' } },
+          h('input', { 'aria-label': '补充协议名称（可空）', placeholder: '名称（可空；非空同合同唯一）', value: form.name, onChange: (e) => setForm({ ...form, name: e.target.value }), style: control }),
+          h('input', { 'aria-label': '补充协议正文 documentId', placeholder: '正文 docs 文书 ID', value: form.documentId, onChange: (e) => setForm({ ...form, documentId: e.target.value }), style: control }),
+          h('input', { 'aria-label': '补充协议正文版本', placeholder: '文书版本 revision', value: form.documentRevision, onChange: (e) => setForm({ ...form, documentRevision: e.target.value }), style: control })),
+        h('div', { 'data-supplementary-parties': true },
+          form.parties.map((party, index) => h('div', { key: index, style: { display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', margin: '4px 0' } },
+            h('select', { 'aria-label': '参与方客户主体', value: party.clientId, style: control,
+              onChange: (e) => { const next = form.parties.map((p, i) => i === index ? { ...p, clientId: e.target.value } : p); setForm({ ...form, parties: next }) } },
+              [['', '案件主体（可选）'], ...clients.map((c) => [c.id, c.name])].map(([v, t]) => h('option', { key: v, value: v }, t))),
+            h('input', { 'aria-label': '参与方角色', placeholder: '角色（如 CLIENT）', value: party.role, style: control,
+              onChange: (e) => { const next = form.parties.map((p, i) => i === index ? { ...p, role: e.target.value } : p); setForm({ ...form, parties: next }) } }),
+            h('input', { 'aria-label': '参与方姓名', placeholder: '名称（留空取客户名）', value: party.name, style: control,
+              onChange: (e) => { const next = form.parties.map((p, i) => i === index ? { ...p, name: e.target.value } : p); setForm({ ...form, parties: next }) } }),
+            button('移除', () => setForm({ ...form, parties: form.parties.filter((_, i) => i !== index) }), disabled))),
+          button('添加独立参与方', () => setForm({ ...form, parties: [...form.parties, { clientId: '', role: 'THIRD_PARTY', name: '' }] }), disabled)),
+        h('div', { style: { display: 'flex', gap: 8, marginTop: 6 } },
+          h('button', { type: 'submit', disabled: disabled, style: primaryControl }, editing ? '保存补充协议修改' : '新建补充协议'),
+          editing && button('取消编辑', () => { setEditing(null); setForm({ name: '', documentId: '', documentRevision: '', parties: blankParties() }) }, disabled))))
+  }
+  function FolderBindingPanel({ contract, api: requestApi, onChanged, busy }) {
+    const call = requestApi || api
+    const [selectedId, setSelectedId] = useState(contract.id)
+    const [rootPath, setRootPath] = useState(contract.binding?.rootPath || '')
+    const [preview, setPreview] = useState(null), [binding, setBinding] = useState(contract.binding || null)
+    const [bindingError, setBindingError] = useState(null)
+    const [error, setError] = useState(''), [notice, setNotice] = useState(''), [localBusy, setLocalBusy] = useState(false)
+    useEffect(() => {
+      setSelectedId(contract.id); setBinding(contract.binding || null)
+      setRootPath(contract.binding?.rootPath || '')
+    }, [contract.id, contract.binding?.rootPath])
+    const disabled = busy || localBusy
+    const doPreview = async (event) => {
+      event?.preventDefault?.()
+      setLocalBusy(true); setError(''); setNotice(''); setPreview(null); setBindingError(null)
+      try {
+        const v = await call('/folders/contract-binding/preview', { contractId: selectedId, rootPath })
+        setPreview(v)
+        if (v.state === 'already_bound') setBinding(v.binding)
+      } catch (e) {
+        setError('预览拒绝：' + e.message)
+        setPreview({ error: e.message, code: e.payload?.code, occupiedBy: e.payload?.occupiedBy, candidates: e.payload?.candidates || [] })
+      } finally { setLocalBusy(false) }
+    }
+    const doBind = async () => {
+      setLocalBusy(true); setError(''); setNotice(''); setBindingError(null)
+      try {
+        const v = await call('/folders/contract-binding/bind', { contractId: selectedId, rootPath, expectedCategory: preview?.category || contract.category })
+        setBinding(v.binding); setRootPath(v.binding.rootPath)
+        setNotice('目录已绑定：' + v.binding.rootPath)
+        if (onChanged) await onChanged()
+      } catch (e) {
+        setBindingError({ message: e.message, code: e.payload?.code || e.code || '' })
+        setError('绑定失败（合同仍在：' + contract.id + '）：' + e.message)
+      } finally { setLocalBusy(false) }
+    }
+    const candidates = preview?.candidates?.length ? preview.candidates : []
+    return h('section', { 'data-folder-binding-panel': contract.id, style: { border: `1px solid ${color.border}`, borderRadius: 6, padding: 10, margin: '10px 0' } },
+      h('h4', { style: { margin: '0 0 6px' } }, '合同文件夹绑定'),
+      binding && h('p', { 'data-folder-binding-bound': binding.rootPath }, '已绑定目录：' + binding.rootPath + ' · ' + binding.bindingStatus + ' · ' + binding.id),
+      error && h('p', { role: 'alert', style: { color: color.danger } }, error),
+      notice && h('p', { role: 'status' }, notice),
+      h('form', { onSubmit: doPreview, style: { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' } },
+        h('input', { 'aria-label': '绑定目录路径', placeholder: '案件根内目录（绝对或相对，不得含 ..）', value: rootPath, onChange: (e) => setRootPath(e.target.value), style: { ...control, flex: '1 1 240px' } }),
+        h('button', { type: 'submit', disabled: disabled || !rootPath.trim(), style: control }, '预览绑定'),
+        button('绑定此目录', doBind, disabled || !rootPath.trim(), { 'data-folder-binding-bind': contract.id })),
+      candidates.length > 0 && h('div', { 'data-binding-candidates': true, style: { marginTop: 6 } },
+        h('span', { style: { color: color.muted } }, '候选合同（同名可分辨，律师可改选）：'),
+        candidates.map((c) => h('div', { key: c.contractId, 'data-binding-candidate': c.contractId, style: { display: 'flex', gap: 8, alignItems: 'center', marginTop: 4 } },
+          h('span', null, (c.contractId === selectedId ? '当前：' : '候选：') + c.title + ' · ' + c.contractNo + ' · ' + c.contractId),
+          c.contractId !== selectedId && button('改选此合同', () => { setSelectedId(c.contractId); setPreview(null); setNotice('已改选候选合同 ' + c.contractNo + '；请重新预览绑定。') }, disabled)))),
+      preview?.error && h('div', { 'data-binding-rejected': preview.code || 'error' },
+        h('p', { style: { color: color.danger } }, '拒绝原因：' + preview.error),
+        preview.occupiedBy && h('p', null, '占用合同：' + preview.occupiedBy.title + ' · ' + preview.occupiedBy.contractNo + ' · ' + preview.occupiedBy.contractId)),
+      bindingError && h('div', { 'data-binding-retry-block': true },
+        button('仅重试绑定（不另造合同/目录）', doBind, disabled, { 'data-binding-retry': contract.id })),
+      binding && binding.rootPath && h(ScanSessionPanel, { contract, rootPath: binding.rootPath, api: requestApi, busy: disabled }))
+  }
+  function ScanSessionPanel({ contract, rootPath, api: requestApi, busy }) {
+    const call = requestApi || api
+    const [session, setSession] = useState(null), [selected, setSelected] = useState([])
+    const [root, setRoot] = useState(rootPath || ''), [scope, setScope] = useState('all')
+    const [error, setError] = useState(''), [notice, setNotice] = useState(''), [localBusy, setLocalBusy] = useState(false)
+    useEffect(() => { setRoot(rootPath || '') }, [rootPath])
+    const disabled = busy || localBusy
+    const statusLabels = { pending: '待扫描', running: '扫描中', classifying: '归类中', completed: '已完成', staged: '暂存待确认', failed: '失败' }
+    const start = async (defer = false) => {
+      setLocalBusy(true); setError(''); setNotice('')
+      try {
+        const v = await call('/folders/scan/start', { ownerType: 'contract', ownerId: contract.id, root, scope: scope.trim() || 'all', ...(defer ? { defer: true } : {}) })
+        setSession(v.session); setSelected([])
+        setNotice((v.reused ? '已复用活动扫描会话 ' : '扫描会话已创建 ') + v.session.id + ' · ' + (statusLabels[v.session.status] || v.session.status))
+      } catch (e) { setError(e.message) } finally { setLocalBusy(false) }
+    }
+    const refresh = async () => {
+      if (!session) return
+      try { const v = await call('/folders/scan?id=' + encodeURIComponent(session.id)); setSession(v.session) } catch (e) { setError(e.message) }
+    }
+    const confirm = async () => {
+      if (!session) return
+      setLocalBusy(true); setError(''); setNotice('')
+      try {
+        const ids = selected.length ? selected : (session.candidates || []).filter((c) => c.status !== 'imported').map((c) => c.id)
+        const v = await call('/folders/scan/confirm', { sessionId: session.id, ids })
+        setSession(v.session); setSelected([])
+        setNotice('确认入卷：新增 ' + v.added + ' 件，跳过 ' + (v.skipped?.length || 0) + ' 件')
+      } catch (e) {
+        setError('确认失败（整批已回滚，无半批正式材料）：' + e.message)
+        await refresh()
+      } finally { setLocalBusy(false) }
+    }
+    return h('section', { 'data-scan-session-panel': contract.id, style: { border: `1px solid ${color.border}`, borderRadius: 6, padding: 10, margin: '10px 0' } },
+      h('h4', { style: { margin: '0 0 6px' } }, '目录自动捕获（扫描会话）'),
+      error && h('p', { role: 'alert', style: { color: color.danger } }, error),
+      notice && h('p', { role: 'status' }, notice),
+      h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' } },
+        h('input', { 'aria-label': '扫描目录', value: root, onChange: (e) => setRoot(e.target.value), style: { ...control, flex: '1 1 200px' } }),
+        h('input', { 'aria-label': '扫描 scope', placeholder: 'scope（默认 all）', value: scope, onChange: (e) => setScope(e.target.value), style: control }),
+        button('启动扫描', () => start(false), disabled || !root.trim(), { 'data-scan-start': contract.id }),
+        button('刷新会话', refresh, disabled || !session)),
+      session && h('div', { 'data-scan-session': session.id },
+        h('p', { 'data-scan-status': session.status },
+          '状态：' + (statusLabels[session.status] || session.status) + '（' + session.status + '） · 进度 ' + session.progress + '%' +
+          (session.status === 'completed' && session.progress < 100 ? '（无 OCR 后处理时封顶 99）' : '')),
+        session.error && h('p', { 'data-scan-error': true, role: 'alert', style: { color: color.danger } }, '错误：' + session.error),
+        session.recognition?.filesScanned !== undefined && h('p', { style: { color: color.muted } },
+          `扫描 ${session.recognition.filesScanned} 文件 · 新候选 ${session.recognition.newCandidates} · 已入卷跳过 ${session.recognition.alreadyImported} · OCR ${session.recognition.ocrConfigured ? '已配置' : '未配置'} · 后处理 ${session.recognition.postprocess || 'skipped'}`),
+        (session.candidates || []).length > 0 && h('div', { 'data-scan-candidates': true },
+          (session.candidates || []).map((candidate) => h('label', { key: candidate.id, style: { display: 'block', padding: '3px 0' } },
+            h('input', { type: 'checkbox', disabled: disabled || candidate.status === 'imported', checked: selected.includes(candidate.id) || candidate.status === 'imported',
+              onChange: (e) => setSelected(e.target.checked ? [...selected, candidate.id] : selected.filter((id) => id !== candidate.id)) }),
+            candidate.name + ' · ' + candidate.size + 'B · ' + (candidate.status === 'imported' ? '已入卷' + (candidate.evidenceId ? ' ' + candidate.evidenceId : '') : '待确认')))),
+        h('div', { style: { display: 'flex', gap: 8, marginTop: 6 } },
+          (session.status === 'staged' || session.status === 'completed') && button('确认入卷', confirm, disabled, { 'data-scan-confirm': session.id }),
+          session.status === 'failed' && button('重扫', () => start(false), disabled, { 'data-scan-rescan': session.id }))))
+  }
+  export { renderTelemetrySection, renderAiReviewList, AnalysisOverviewPanel, EventStreamList, PreparationChecklist, CaseApplication, applyCaseUpdateList, buildReferenceFreshness, verifyReferenceFreshness, ReferenceFreshnessBar, resolveOpinionSource, locateOpinionSourceTarget, EvidenceConfirmDialog, EvidenceConfirmAction, QuickSearchPanel, IntentSuggestBar, ContractsTab, SupplementaryPanel, FolderBindingPanel, ScanSessionPanel }

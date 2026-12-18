@@ -1304,3 +1304,678 @@ export function mountCaseContracts(ctx,{cases,workspace}) {
       contentType:kind==='obligations'?'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}}
   })
 }
+
+/* ========================================================================== *
+ * P12-W08（A0176/A0085）：律师委托／收费合同（retainer）台账与补充协议。
+ * 本段为本包追加，不改本文件 P02-W14/P03-W09/P04-W03/P06-W07/P08-W06 既有段。
+ * - 表皆落同一 cases registry node:sqlite（cases.db），不另建第二库；
+ * - category='retainer'（fixed_amount 律师费 / risk_rate 风险比例 /
+ *   representation_stages 代理阶段 / law_firm_oa_* 律所 OA 字段）与
+ *   category='enterprise_trade'（A0022 企业交易合同，只用共享事项/文书稳定 ID，
+ *   律师费字段强制留空，UI 分域展示）分开；
+ * - 编号 generateContractNo：事务内扫当年已用 HT{year}-NNNN 最大后缀 +1，
+ *   写 UNIQUE 列 contracts.contract_no，锁冲突/唯一冲突整次回滚
+ *   NamedApiError('contract_no_conflict',…,409)；
+ * - 更新写 contract_history（before/after 全字段 + changed_by）；
+ * - 补充协议独立于主合同：同合同非空名唯一（部分唯一索引 + 事务内重查），
+ *   空名多条；参与方 UNIQUE(agreement_id,client_id,role,name) 去重，
+ *   client_id 逐一经 clients.get 核实，任一非法整次回滚；改/删补充协议
+ *   不动主合同与客户行；
+ * - 挂载路由前缀 /api/juscite-cases/contracts/retainer（原施工单字面 /contracts 根路径已被
+ *   P06-W07 的合同子表 GET /api/juscite-cases/contracts 占用（G2 柜台同 path 重复注册拒绝），
+ *   且 P04-W03 占用 /contracts/{save,item,list}；按「重名改用本包前缀」将本台账整组路由
+ *   收拢到 /contracts/retainer，导出 mount 亦加 p12w08 前缀）。
+ * ========================================================================== */
+const W08_CATEGORIES = ['retainer', 'enterprise_trade']
+const W08_STAGE_STATUSES = ['planned', 'delivered_file', 'delivered_confirmed']
+const W08_AMOUNT_RE = /^\d+(?:\.\d{1,4})?$/
+const W08_A0022_FEE_MESSAGE = '企业交易合同归 A0022 交易义务域，不登记律师费/风险比例/代理阶段/律所 OA 字段（字段保持为空，不混用）'
+
+function w08EnsureSchema(db) {
+  db.exec(`CREATE TABLE IF NOT EXISTS contracts(
+    id TEXT PRIMARY KEY,category TEXT NOT NULL DEFAULT 'retainer',title TEXT NOT NULL,contract_no TEXT UNIQUE,
+    client_id TEXT NOT NULL,case_id TEXT NOT NULL DEFAULT '',fixed_amount TEXT NOT NULL DEFAULT '',
+    risk_rate TEXT NOT NULL DEFAULT '',representation_stages_json TEXT NOT NULL DEFAULT '[]',
+    law_firm_oa_url TEXT NOT NULL DEFAULT '',law_firm_oa_case_number TEXT NOT NULL DEFAULT '',
+    law_firm_oa_guid TEXT NOT NULL DEFAULT '',document_id TEXT NOT NULL DEFAULT '',document_revision INTEGER,
+    status TEXT NOT NULL DEFAULT 'active',archived INTEGER NOT NULL DEFAULT 0,revision INTEGER NOT NULL DEFAULT 1,
+    created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS contract_parties(
+    id TEXT PRIMARY KEY,contract_id TEXT NOT NULL,client_id TEXT,role TEXT NOT NULL,name TEXT NOT NULL,created_at INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS idx_contract_parties_contract ON contract_parties(contract_id,created_at);
+    CREATE TABLE IF NOT EXISTS contract_history(
+    id TEXT PRIMARY KEY,contract_id TEXT NOT NULL,changed_by TEXT NOT NULL,before_json TEXT NOT NULL,
+    after_json TEXT NOT NULL,created_at INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS idx_contract_history_contract ON contract_history(contract_id,created_at);
+    CREATE TABLE IF NOT EXISTS supplementary_agreements(
+    id TEXT PRIMARY KEY,contract_id TEXT NOT NULL,name TEXT NOT NULL,document_id TEXT NOT NULL DEFAULT '',
+    document_revision INTEGER,revision INTEGER NOT NULL DEFAULT 1,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL);
+    CREATE UNIQUE INDEX IF NOT EXISTS ux_supplementary_agreements_name ON supplementary_agreements(contract_id,name) WHERE name <> '';
+    CREATE TABLE IF NOT EXISTS supplementary_agreement_parties(
+    id TEXT PRIMARY KEY,agreement_id TEXT NOT NULL,client_id TEXT,role TEXT NOT NULL,name TEXT NOT NULL,
+    UNIQUE(agreement_id,client_id,role,name));
+    CREATE INDEX IF NOT EXISTS idx_supplementary_parties_agreement ON supplementary_agreement_parties(agreement_id);`)
+}
+
+function w08Transaction(db, work) {
+  if (db.isTransaction) {
+    db.exec('SAVEPOINT w08_contract')
+    try {
+      const value = work()
+      db.exec('RELEASE w08_contract')
+      return value
+    } catch (error) {
+      try { db.exec('ROLLBACK TO w08_contract; RELEASE w08_contract') } catch { /* 外层滚回复位 */ }
+      throw error
+    }
+  }
+  db.exec('BEGIN IMMEDIATE')
+  try {
+    const value = work()
+    db.exec('COMMIT')
+    return value
+  } catch (error) {
+    try { db.exec('ROLLBACK') } catch { /* 已回滚 */ }
+    throw error
+  }
+}
+
+const w08Fail = (code, message, status = 400, extra = undefined) => new NamedApiError(code, message, status, extra)
+
+function w08ChangedBy(input) {
+  const value = input?.changedBy ?? input?.changed_by
+  return typeof value === 'string' && value.trim() ? value.trim() : 'lawyer'
+}
+
+function w08Amount(value, label) {
+  if (value === undefined || value === null || value === '') return ''
+  if (typeof value !== 'string') throw invalid(`${label} 须为非负十进制字符串（不入浮点）`)
+  const text = value.trim()
+  if (text === '') return ''
+  if (text.startsWith('-')) throw invalid(`${label} 须为非负数（不接受负号）`)
+  if (!W08_AMOUNT_RE.test(text)) throw invalid(`${label} 须为非负十进制数，最多 4 位小数（如 12000.00 / 0.15）`)
+  return text
+}
+
+function w08Stages(value, manualConfirm, where = 'representationStages') {
+  if (value === undefined || value === null || value === '') return []
+  if (!Array.isArray(value)) throw invalid(`${where} 须为数组（每项 {name,status}）`)
+  const confirmAll = manualConfirm === true
+  const result = []
+  for (const [index, item] of value.entries()) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) throw invalid(`${where}[${index}] 须为对象 {name,status}`)
+    if (typeof item.name !== 'string' || !item.name.trim()) throw invalid(`${where}[${index}].name 不得为空`)
+    const name = item.name.trim()
+    let status = String(item.status ?? 'planned').trim()
+    if (!W08_STAGE_STATUSES.includes(status)) throw invalid(`${where}[${index}].status 闭集：${W08_STAGE_STATUSES.join('/')}`)
+    const fileDetected = item.deliveredFile === true || item.hasDeliveredFile === true
+      || (item.fileCount !== undefined && item.fileCount !== null && item.fileCount !== '' && Number.isFinite(Number(item.fileCount)) && Number(item.fileCount) > 0)
+    if (status === 'delivered_confirmed' && !(confirmAll || item.manualConfirm === true || item.confirmed === true)) {
+      throw w08Fail('manual_confirm_required', `代理阶段「${name}」delivered_confirmed 必须由人工点确认（manualConfirm:true）；有交付文件只落 delivered_file`, 400, { index, name })
+    }
+    if (fileDetected && status === 'planned') status = 'delivered_file'
+    const entry = { name, status }
+    if (fileDetected) entry.derivedHint = '已发现实际交付文件（派生提示；人工交付状态独立，须人工确认）'
+    result.push(entry)
+  }
+  return result
+}
+
+function w08Parties(list, ledger, where = 'parties') {
+  if (list === undefined || list === null) return []
+  if (!Array.isArray(list)) throw invalid(`${where} 须为数组`)
+  const seen = new Set()
+  const result = []
+  for (const [index, item] of list.entries()) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) throw invalid(`${where}[${index}] 须为对象`)
+    if (typeof item.role !== 'string' || !item.role.trim()) throw invalid(`${where}[${index}].role 不得为空`)
+    const role = item.role.trim()
+    const rawClient = item.clientId ?? item.client_id ?? ''
+    if (rawClient !== '' && rawClient !== null && typeof rawClient !== 'string') throw invalid(`${where}[${index}].clientId 须为文本`)
+    const clientId = String(rawClient ?? '').trim()
+    let name = typeof item.name === 'string' ? item.name.trim() : ''
+    if (item.name !== undefined && item.name !== null && typeof item.name !== 'string') throw invalid(`${where}[${index}].name 须为文本`)
+    if (clientId) {
+      const client = ledger.clients?.get?.(clientId)
+      if (!client) throw w08Fail('invalid_client', `${where}[${index}] 客户不存在：${clientId}`, 400, { index, clientId })
+      if (!name) name = client.name
+    }
+    if (!name) throw invalid(`${where}[${index}].name 不得为空（或提供有效 clientId）`)
+    const key = `${clientId}\u0000${role}\u0000${name}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    result.push({ clientId: clientId || null, role, name })
+  }
+  return result
+}
+
+function w08DocumentOf(input, current) {
+  const hasId = input?.documentId !== undefined || input?.document_id !== undefined
+  const hasRev = input?.documentRevision !== undefined || input?.document_revision !== undefined
+  let documentId = hasId ? (input.documentId ?? input.document_id) : (current?.document_id ?? '')
+  if (documentId === null || documentId === undefined) documentId = ''
+  if (typeof documentId !== 'string') throw invalid('关联文书 documentId 须为文本')
+  documentId = documentId.trim()
+  let revision = current?.document_revision === null || current?.document_revision === undefined ? null : Number(current.document_revision)
+  if (hasRev) {
+    const raw = input.documentRevision !== undefined ? input.documentRevision : input.document_revision
+    if (raw === null || raw === '' || raw === undefined) revision = null
+    else {
+      const value = typeof raw === 'string' && /^\d+$/.test(raw.trim()) ? Number(raw.trim()) : raw
+      if (!Number.isSafeInteger(value) || value < 1) throw invalid('documentRevision 须为正整数版本号')
+      revision = value
+    }
+  }
+  if (documentId) {
+    if (!Number.isSafeInteger(revision) || revision < 1) throw invalid('关联文书 documentId 须同时填写正整数 documentRevision（只填引用）')
+  } else revision = null
+  return { documentId, documentRevision: revision }
+}
+
+function w08ContractFields(input, ledger, current) {
+  const pick = (camel, snake) => input?.[camel] !== undefined ? input[camel] : input?.[snake]
+  const category = String(pick('category') ?? current?.category ?? 'retainer').trim()
+  if (!W08_CATEGORIES.includes(category)) throw invalid('合同类别 category 闭集：' + W08_CATEGORIES.join('/'))
+
+  let title = current?.title ?? ''
+  const titleRaw = pick('title')
+  if (titleRaw !== undefined || !current) {
+    if (typeof titleRaw !== 'string' || !titleRaw.trim()) throw invalid('请填写合同标题')
+    title = titleRaw.trim()
+  }
+
+  let clientId = current?.client_id ?? ''
+  const clientRaw = pick('clientId', 'client_id')
+  if (clientRaw !== undefined || !current) {
+    if (typeof clientRaw !== 'string' || !clientRaw.trim()) throw invalid('请选择委托客户')
+    clientId = clientRaw.trim()
+  }
+  if (!ledger.clients?.get?.(clientId)) throw w08Fail('invalid_client', `客户不存在：${clientId}`, 400, { clientId })
+
+  let caseId = current?.case_id ?? ''
+  const caseRaw = pick('caseId', 'case_id')
+  if (caseRaw !== undefined || !current) {
+    if (caseRaw !== null && caseRaw !== undefined && typeof caseRaw !== 'string') throw invalid('关联案件 caseId 须为文本（可空）')
+    caseId = (caseRaw ?? '').trim()
+  }
+  if (caseId && !ledger.cases?.get?.(caseId)) throw invalid('关联案件不存在：' + caseId)
+
+  let fixedAmount = current?.fixed_amount ?? ''
+  const fixedRaw = pick('fixedAmount', 'fixed_amount')
+  if (fixedRaw !== undefined || !current) fixedAmount = w08Amount(fixedRaw, 'fixedAmount')
+  let riskRate = current?.risk_rate ?? ''
+  const riskRaw = pick('riskRate', 'risk_rate')
+  if (riskRaw !== undefined || !current) riskRate = w08Amount(riskRaw, 'riskRate')
+
+  const stagesRaw = pick('representationStages', 'representation_stages')
+  let representationStages
+  if (stagesRaw !== undefined || !current) representationStages = w08Stages(stagesRaw, input?.manualConfirm === true)
+  else {
+    try { const parsed = JSON.parse(current.representation_stages_json || '[]'); representationStages = Array.isArray(parsed) ? parsed : [] }
+    catch { representationStages = [] }
+  }
+
+  const oa = (camel, snake, currentKey) => {
+    const raw = pick(camel, snake)
+    if (raw === undefined) return current?.[currentKey] ?? ''
+    if (raw === null) return ''
+    if (typeof raw !== 'string') throw invalid(`${camel} 须为文本`)
+    return raw.trim()
+  }
+  const lawFirmOaUrl = oa('lawFirmOaUrl', 'law_firm_oa_url', 'law_firm_oa_url')
+  const lawFirmOaCaseNumber = oa('lawFirmOaCaseNumber', 'law_firm_oa_case_number', 'law_firm_oa_case_number')
+  const lawFirmOaGuid = oa('lawFirmOaGuid', 'law_firm_oa_guid', 'law_firm_oa_guid')
+
+  const docInput = {}
+  if (input?.documentId !== undefined) docInput.documentId = input.documentId
+  else if (input?.document_id !== undefined) docInput.document_id = input.document_id
+  if (input?.documentRevision !== undefined) docInput.documentRevision = input.documentRevision
+  else if (input?.document_revision !== undefined) docInput.document_revision = input.document_revision
+  const doc = w08DocumentOf(docInput, {
+    document_id: current?.document_id ?? '',
+    document_revision: current?.document_revision ?? null,
+  })
+
+  let status = current?.status ?? 'active'
+  const statusRaw = pick('status')
+  if (statusRaw !== undefined) {
+    status = String(statusRaw).trim()
+    if (!['active', 'closed'].includes(status)) throw invalid('合同 status 闭集：active/closed')
+  }
+
+  if (category === 'enterprise_trade'
+    && (fixedAmount !== '' || riskRate !== '' || representationStages.length > 0 || lawFirmOaUrl || lawFirmOaCaseNumber || lawFirmOaGuid)) {
+    throw w08Fail('invalid_request', W08_A0022_FEE_MESSAGE, 400)
+  }
+  return { category, title, clientId, caseId, fixedAmount, riskRate, representationStages,
+    lawFirmOaUrl, lawFirmOaCaseNumber, lawFirmOaGuid, documentId: doc.documentId, documentRevision: doc.documentRevision, status }
+}
+
+function w08Row(db, id) {
+  const row = db.prepare('SELECT * FROM contracts WHERE id=?').get(String(id ?? ''))
+  if (!row) throw w08Fail('not_found', '合同不存在', 404)
+  return row
+}
+
+function w08CheckRevision(row, expected, label) {
+  if (!Number.isSafeInteger(expected) || expected < 1) throw invalid(`${label}写操作须携带正整数 expectedRevision`)
+  if (row.revision !== expected) throw w08Fail('revision_conflict', `${label}已被另一窗口修改，请刷新核对后重试`, 409, { currentRevision: row.revision })
+}
+
+function w08RowToContract(row) {
+  let stages = []
+  try { const parsed = JSON.parse(row.representation_stages_json || '[]'); stages = Array.isArray(parsed) ? parsed : [] } catch { stages = [] }
+  const retainer = row.category === 'retainer'
+  return {
+    id: row.id, category: row.category, title: row.title, contractNo: row.contract_no,
+    clientId: row.client_id, caseId: row.case_id,
+    fixedAmount: retainer ? row.fixed_amount : '',
+    riskRate: retainer ? row.risk_rate : '',
+    representationStages: retainer ? stages : [],
+    feeSemantics: retainer ? 'lawyer_retainer' : 'enterprise_trade_a0022',
+    lawFirmOaUrl: row.law_firm_oa_url, lawFirmOaCaseNumber: row.law_firm_oa_case_number, lawFirmOaGuid: row.law_firm_oa_guid,
+    documentId: row.document_id,
+    documentRevision: row.document_revision === null || row.document_revision === undefined ? null : Number(row.document_revision),
+    status: row.status, archived: !!row.archived, revision: row.revision,
+    createdAt: row.created_at, updatedAt: row.updated_at,
+  }
+}
+
+function w08PartiesOf(db, contractId) {
+  return db.prepare('SELECT * FROM contract_parties WHERE contract_id=? ORDER BY created_at,rowid').all(contractId)
+    .map((row) => ({ id: row.id, clientId: row.client_id ?? '', role: row.role, name: row.name, createdAt: row.created_at }))
+}
+
+function w08BindingOf(db, contractId) {
+  try {
+    const row = db.prepare('SELECT * FROM contract_folder_bindings WHERE contract_id=?').get(contractId)
+    return row ? { id: row.id, contractId: row.contract_id, rootPath: row.root_path, bindingStatus: row.binding_status, createdAt: row.created_at, updatedAt: row.updated_at } : null
+  } catch { return null }
+}
+
+function w08Present(ledger, id) {
+  const row = w08Row(ledger.db, id)
+  return {
+    ...w08RowToContract(row),
+    clientName: ledger.clients?.get?.(row.client_id)?.name ?? '',
+    parties: w08PartiesOf(ledger.db, row.id),
+    binding: w08BindingOf(ledger.db, row.id),
+  }
+}
+
+function w08Snapshot(ledger, id) {
+  const view = w08Present(ledger, id)
+  const { binding: _binding, ...rest } = view
+  return rest
+}
+
+function w08HistoryRecord(db, contractId, changedBy, before, after, now) {
+  db.prepare('INSERT INTO contract_history(id,contract_id,changed_by,before_json,after_json,created_at) VALUES(?,?,?,?,?,?)')
+    .run(`chg_${randomUUID()}`, contractId, changedBy, JSON.stringify(before), JSON.stringify(after), now)
+}
+
+function w08IsConflict(error) {
+  const message = String(error?.message ?? '')
+  const code = String(error?.code ?? error?.errcode ?? '')
+  return /contract_no/i.test(message) || /UNIQUE constraint failed|SQLITE_CONSTRAINT/i.test(message)
+    || /SQLITE_BUSY|SQLITE_LOCKED|database is locked/i.test(message) || /SQLITE_BUSY|SQLITE_LOCKED|SQLITE_CONSTRAINT/.test(code)
+}
+
+/** 同年度编号：在（调用方已开启的）事务内扫当年已用最大后缀 +1，返回候选号不落库。 */
+export function generateContractNo(db, year = new Date().getFullYear()) {
+  const y = Number.isSafeInteger(Number(year)) ? Number(year) : new Date().getFullYear()
+  const prefix = `HT${y}-`
+  const rows = db.prepare('SELECT contract_no FROM contracts WHERE contract_no LIKE ?').all(prefix + '%')
+  let max = 0
+  for (const row of rows) {
+    const match = /^HT\d{4}-(\d+)$/.exec(String(row.contract_no ?? ''))
+    if (match) max = Math.max(max, Number(match[1]))
+  }
+  return prefix + String(max + 1).padStart(4, '0')
+}
+
+/** 新建合同（含参与方/首条历史，全事务；编号唯一冲突回滚 409 contract_no_conflict）。 */
+export function createContract(ledger, input = {}) {
+  const { db, cases } = ledger
+  return w08Transaction(db, () => {
+    const fields = w08ContractFields(input, ledger, null)
+    const parties = w08Parties(input.parties, ledger, 'parties')
+    const now = Date.now(), id = `ctr_${randomUUID()}`
+    const year = Number.isSafeInteger(Number(input.year)) ? Number(input.year) : new Date().getFullYear()
+    const contractNo = generateContractNo(db, year)
+    try {
+      db.prepare(`INSERT INTO contracts(id,category,title,contract_no,client_id,case_id,fixed_amount,risk_rate,
+        representation_stages_json,law_firm_oa_url,law_firm_oa_case_number,law_firm_oa_guid,document_id,document_revision,
+        status,archived,revision,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,1,?,?)`)
+        .run(id, fields.category, fields.title, contractNo, fields.clientId, fields.caseId, fields.fixedAmount, fields.riskRate,
+          JSON.stringify(fields.representationStages), fields.lawFirmOaUrl, fields.lawFirmOaCaseNumber, fields.lawFirmOaGuid,
+          fields.documentId, fields.documentRevision, fields.status, now, now)
+    } catch (error) {
+      if (w08IsConflict(error)) throw w08Fail('contract_no_conflict', `同年度合同编号生成冲突（${contractNo}），整次回滚，请重试`, 409, { contractNo })
+      throw error
+    }
+    const insertParty = db.prepare('INSERT INTO contract_parties(id,contract_id,client_id,role,name,created_at) VALUES(?,?,?,?,?,?)')
+    for (const party of parties) insertParty.run(`ctp_${randomUUID()}`, id, party.clientId, party.role, party.name, now)
+    w08HistoryRecord(db, id, w08ChangedBy(input), {}, w08Snapshot(ledger, id), now)
+    cases.appendAudit?.('contract.create', id, { category: fields.category, contractNo, caseId: fields.caseId })
+    return w08Present(ledger, id)
+  })
+}
+
+/** 更新合同：CAS + 全字段 before/after 历史（changed_by）；不改任何补充协议/客户行。 */
+export function updateContract(ledger, input = {}) {
+  const { db, cases } = ledger
+  return w08Transaction(db, () => {
+    const id = String(input.id ?? '').trim()
+    if (!id) throw invalid('请指定合同 id')
+    const row = w08Row(db, id)
+    w08CheckRevision(row, input.expectedRevision, '合同')
+    const before = w08Snapshot(ledger, id)
+    const fields = w08ContractFields(input, ledger, row)
+    const now = Date.now()
+    const changed = db.prepare(`UPDATE contracts SET category=?,title=?,client_id=?,case_id=?,fixed_amount=?,risk_rate=?,
+      representation_stages_json=?,law_firm_oa_url=?,law_firm_oa_case_number=?,law_firm_oa_guid=?,document_id=?,document_revision=?,
+      status=?,revision=revision+1,updated_at=? WHERE id=? AND revision=?`)
+      .run(fields.category, fields.title, fields.clientId, fields.caseId, fields.fixedAmount, fields.riskRate,
+        JSON.stringify(fields.representationStages), fields.lawFirmOaUrl, fields.lawFirmOaCaseNumber, fields.lawFirmOaGuid,
+        fields.documentId, fields.documentRevision, fields.status, now, id, row.revision)
+    if (Number(changed.changes) !== 1) throw w08Fail('revision_conflict', '合同已被另一窗口修改，请刷新核对后重试', 409)
+    const after = w08Snapshot(ledger, id)
+    w08HistoryRecord(db, id, w08ChangedBy(input), before, after, now)
+    cases.appendAudit?.('contract.update', id, { revision: after.revision })
+    return w08Present(ledger, id)
+  })
+}
+
+/** 删除合同：有关联案件（case_id 非空且案件仍存在）409 contract_case_linked；不静默解绑。 */
+export function deleteContract(ledger, input = {}) {
+  const { db, cases } = ledger
+  return w08Transaction(db, () => {
+    const id = String(input.id ?? '').trim()
+    if (!id) throw invalid('请指定合同 id')
+    const row = w08Row(db, id)
+    w08CheckRevision(row, input.expectedRevision, '合同')
+    if (row.case_id && cases.get?.(row.case_id)) {
+      throw w08Fail('contract_case_linked', '合同仍关联案件，请先逐案解除关联后再删除', 409, { caseId: row.case_id })
+    }
+    db.prepare('DELETE FROM supplementary_agreement_parties WHERE agreement_id IN (SELECT id FROM supplementary_agreements WHERE contract_id=?)').run(id)
+    db.prepare('DELETE FROM supplementary_agreements WHERE contract_id=?').run(id)
+    db.prepare('DELETE FROM contract_parties WHERE contract_id=?').run(id)
+    db.prepare('DELETE FROM contract_history WHERE contract_id=?').run(id)
+    try { db.prepare('DELETE FROM contract_folder_bindings WHERE contract_id=?').run(id) } catch { /* binding 表由 folders 段建 */ }
+    db.prepare('DELETE FROM contracts WHERE id=?').run(id)
+    cases.appendAudit?.('contract.delete', id, { contractNo: row.contract_no })
+    return { deleted: true, id }
+  })
+}
+
+/** 归档合同：只置 archived 标记并写历史；不静默结案、不动案件状态。 */
+export function archiveContract(ledger, input = {}) {
+  const { db, cases } = ledger
+  return w08Transaction(db, () => {
+    const id = String(input.id ?? '').trim()
+    if (!id) throw invalid('请指定合同 id')
+    const row = w08Row(db, id)
+    w08CheckRevision(row, input.expectedRevision, '合同')
+    const before = w08Snapshot(ledger, id)
+    const now = Date.now(), archived = input.archived === false ? 0 : 1
+    const changed = db.prepare('UPDATE contracts SET archived=?,revision=revision+1,updated_at=? WHERE id=? AND revision=?')
+      .run(archived, now, id, row.revision)
+    if (Number(changed.changes) !== 1) throw w08Fail('revision_conflict', '合同已被另一窗口修改，请刷新核对后重试', 409)
+    w08HistoryRecord(db, id, w08ChangedBy(input), before, w08Snapshot(ledger, id), now)
+    cases.appendAudit?.('contract.archive', id, { archived })
+    const linked = row.case_id ? cases.get?.(row.case_id) : null
+    return {
+      contract: w08Present(ledger, id),
+      linkedCase: linked ? { id: linked.id, case_status: linked.case_status ?? '', lifecycle: linked.lifecycle || 'active', revision: linked.revision } : null,
+      note: '归档仅更新合同台账 archived 标记，不静默结案、不改案件状态',
+    }
+  })
+}
+
+/** 合同列表：q/category/archived 过滤（archived 留空=全部）。 */
+export function listContracts(ledger, filters = {}) {
+  const { db, clients } = ledger
+  const q = String(filters.q ?? '').trim().toLocaleLowerCase()
+  const category = String(filters.category ?? '').trim()
+  if (category && !W08_CATEGORIES.includes(category)) throw invalid('category 闭集：' + W08_CATEGORIES.join('/'))
+  const archivedRaw = String(filters.archived ?? '').trim().toLowerCase()
+  let archivedFilter = null
+  if (archivedRaw === '1' || archivedRaw === 'true') archivedFilter = 1
+  else if (archivedRaw === '0' || archivedRaw === 'false') archivedFilter = 0
+  const contracts = db.prepare('SELECT * FROM contracts ORDER BY updated_at DESC,id DESC').all()
+    .filter((row) => (!category || row.category === category) && (archivedFilter === null || !!row.archived === !!archivedFilter))
+    .map((row) => ({ row, clientName: clients?.get?.(row.client_id)?.name ?? '' }))
+    .filter(({ row, clientName }) => !q || [row.title, row.contract_no, clientName, row.law_firm_oa_case_number, row.id]
+      .some((value) => String(value ?? '').toLocaleLowerCase().includes(q)))
+    .map(({ row, clientName }) => ({
+      ...w08RowToContract(row), clientName,
+      parties: w08PartiesOf(db, row.id), binding: w08BindingOf(db, row.id),
+    }))
+  return { contracts, count: contracts.length }
+}
+
+/** 合同历史：新→旧，含 before/after 全字段与 changed_by。 */
+export function contractHistory(ledger, contractId) {
+  const { db } = ledger
+  const id = typeof contractId === 'object' && contractId ? contractId.contractId : contractId
+  const contract = w08Row(db, id)
+  const history = db.prepare('SELECT * FROM contract_history WHERE contract_id=? ORDER BY created_at DESC,rowid DESC').all(contract.id)
+    .map((row) => ({
+      id: row.id, contractId: row.contract_id, changedBy: row.changed_by,
+      before: JSON.parse(row.before_json || '{}'), after: JSON.parse(row.after_json || '{}'), createdAt: row.created_at,
+    }))
+  return { contractId: contract.id, history, count: history.length }
+}
+
+function w08AgreementRow(db, id) {
+  const row = db.prepare('SELECT * FROM supplementary_agreements WHERE id=?').get(String(id ?? ''))
+  if (!row) throw w08Fail('not_found', '补充协议不存在', 404)
+  return row
+}
+
+function w08AgreementView(db, row) {
+  const parties = db.prepare('SELECT * FROM supplementary_agreement_parties WHERE agreement_id=? ORDER BY rowid').all(row.id)
+    .map((party) => ({ id: party.id, clientId: party.client_id ?? '', role: party.role, name: party.name }))
+  return {
+    id: row.id, contractId: row.contract_id, name: row.name,
+    documentId: row.document_id,
+    documentRevision: row.document_revision === null || row.document_revision === undefined ? null : Number(row.document_revision),
+    revision: row.revision, createdAt: row.created_at, updatedAt: row.updated_at, parties,
+  }
+}
+
+/** 补充协议列表（按合同；主合同与客户不因读取/子表写发生变化）。 */
+export function listSupplementary(ledger, contractId) {
+  const { db } = ledger
+  const id = typeof contractId === 'object' && contractId ? contractId.contractId : contractId
+  const contract = w08Row(db, id)
+  const agreements = db.prepare('SELECT * FROM supplementary_agreements WHERE contract_id=? ORDER BY created_at,rowid').all(contract.id)
+    .map((row) => w08AgreementView(db, row))
+  return { contractId: contract.id, agreements, count: agreements.length }
+}
+
+/** 新建补充协议：非空重名 409；空名多条；参与方去重、非法客户整次回滚；主合同 revision 不变。 */
+export function createSupplementary(ledger, input = {}) {
+  const { db, cases } = ledger
+  return w08Transaction(db, () => {
+    const contractId = String(input.contractId ?? '').trim()
+    if (!contractId) throw invalid('请指定合同 contractId')
+    const contract = w08Row(db, contractId)
+    if (!Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 1) throw invalid('新建补充协议须携带合同正整数 expectedRevision')
+    if (contract.revision !== input.expectedRevision) throw w08Fail('revision_conflict', '合同已被另一窗口修改，请刷新核对后重试', 409, { currentRevision: contract.revision })
+    if (contract.status !== 'active' || contract.archived) throw w08Fail('contract_not_writable', '合同已归档或非 active，不能新增补充协议', 409)
+    let name = ''
+    if (input.name !== undefined && input.name !== null) {
+      if (typeof input.name !== 'string') throw invalid('补充协议名称须为文本（可空）')
+      name = input.name.trim()
+    }
+    if (name) {
+      const dup = db.prepare("SELECT id FROM supplementary_agreements WHERE contract_id=? AND name=? AND name<>''").get(contract.id, name)
+      if (dup) throw w08Fail('supplementary_name_conflict', `同一合同下已有同名补充协议「${name}」`, 409, { agreementId: dup.id })
+    }
+    const doc = w08DocumentOf(input, { document_id: '', document_revision: null })
+    const parties = w08Parties(input.parties, ledger, 'parties')
+    const now = Date.now(), id = `sup_${randomUUID()}`
+    try {
+      db.prepare('INSERT INTO supplementary_agreements(id,contract_id,name,document_id,document_revision,revision,created_at,updated_at) VALUES(?,?,?,?,?,1,?,?)')
+        .run(id, contract.id, name, doc.documentId, doc.documentRevision, now, now)
+    } catch (error) {
+      if (/supplementary_agreements|UNIQUE constraint/i.test(String(error?.message ?? ''))) {
+        throw w08Fail('supplementary_name_conflict', '同一合同下补充协议名称冲突，整次回滚', 409)
+      }
+      throw error
+    }
+    const insertParty = db.prepare('INSERT INTO supplementary_agreement_parties(id,agreement_id,client_id,role,name) VALUES(?,?,?,?,?)')
+    for (const party of parties) insertParty.run(`sap_${randomUUID()}`, id, party.clientId, party.role, party.name)
+    cases.appendAudit?.('contract.supplementary.create', id, { contractId: contract.id, name })
+    return { agreement: w08AgreementView(db, w08AgreementRow(db, id)), contractRevision: contract.revision }
+  })
+}
+
+/** 更新补充协议：CAS + 名称重查 + 参与方整批替换（客户端核实失败整次回滚）；主合同/客户不动。 */
+export function updateSupplementary(ledger, input = {}) {
+  const { db, cases } = ledger
+  return w08Transaction(db, () => {
+    const id = String(input.id ?? '').trim()
+    if (!id) throw invalid('请指定补充协议 id')
+    const row = w08AgreementRow(db, id)
+    if (!Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 1) throw invalid('更新补充协议须携带正整数 expectedRevision')
+    if (row.revision !== input.expectedRevision) throw w08Fail('revision_conflict', '补充协议已被另一窗口修改，请刷新核对后重试', 409, { currentRevision: row.revision })
+    const contract = w08Row(db, row.contract_id)
+    if (contract.status !== 'active' || contract.archived) throw w08Fail('contract_not_writable', '合同已归档或非 active，不能修改补充协议', 409)
+    let name = row.name
+    if (input.name !== undefined) {
+      if (input.name !== null && typeof input.name !== 'string') throw invalid('补充协议名称须为文本（可空）')
+      name = input.name === null ? '' : input.name.trim()
+    }
+    if (name) {
+      const dup = db.prepare("SELECT id FROM supplementary_agreements WHERE contract_id=? AND name=? AND name<>'' AND id<>?").get(row.contract_id, name, row.id)
+      if (dup) throw w08Fail('supplementary_name_conflict', `同一合同下已有同名补充协议「${name}」`, 409, { agreementId: dup.id })
+    }
+    const docInput = {}
+    if (input.documentId !== undefined) docInput.documentId = input.documentId
+    else if (input.document_id !== undefined) docInput.document_id = input.document_id
+    if (input.documentRevision !== undefined) docInput.documentRevision = input.documentRevision
+    else if (input.document_revision !== undefined) docInput.document_revision = input.document_revision
+    const doc = w08DocumentOf(docInput, { document_id: row.document_id, document_revision: row.document_revision })
+    const parties = input.parties === undefined ? null : w08Parties(input.parties, ledger, 'parties')
+    const now = Date.now()
+    try {
+      db.prepare('UPDATE supplementary_agreements SET name=?,document_id=?,document_revision=?,revision=revision+1,updated_at=? WHERE id=? AND revision=?')
+        .run(name, doc.documentId, doc.documentRevision, now, row.id, row.revision)
+    } catch (error) {
+      if (/supplementary_agreements|UNIQUE constraint/i.test(String(error?.message ?? ''))) {
+        throw w08Fail('supplementary_name_conflict', '同一合同下补充协议名称冲突，整次回滚', 409)
+      }
+      throw error
+    }
+    if (parties) {
+      db.prepare('DELETE FROM supplementary_agreement_parties WHERE agreement_id=?').run(row.id)
+      const insertParty = db.prepare('INSERT INTO supplementary_agreement_parties(id,agreement_id,client_id,role,name) VALUES(?,?,?,?,?)')
+      for (const party of parties) insertParty.run(`sap_${randomUUID()}`, row.id, party.clientId, party.role, party.name)
+    }
+    cases.appendAudit?.('contract.supplementary.update', row.id, { contractId: row.contract_id })
+    return { agreement: w08AgreementView(db, w08AgreementRow(db, row.id)) }
+  })
+}
+
+/** 删除补充协议：只删子协议与其参与方行，不删客户或主合同正文。 */
+export function deleteSupplementary(ledger, input = {}) {
+  const { db, cases } = ledger
+  return w08Transaction(db, () => {
+    const id = String(input.id ?? '').trim()
+    if (!id) throw invalid('请指定补充协议 id')
+    const row = w08AgreementRow(db, id)
+    if (!Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 1) throw invalid('删除补充协议须携带正整数 expectedRevision')
+    if (row.revision !== input.expectedRevision) throw w08Fail('revision_conflict', '补充协议已被另一窗口修改，请刷新核对后重试', 409, { currentRevision: row.revision })
+    db.prepare('DELETE FROM supplementary_agreement_parties WHERE agreement_id=?').run(row.id)
+    db.prepare('DELETE FROM supplementary_agreements WHERE id=?').run(row.id)
+    cases.appendAudit?.('contract.supplementary.delete', row.id, { contractId: row.contract_id })
+    return { deleted: true, id: row.id, contractId: row.contract_id }
+  })
+}
+
+/**
+ * 挂载律师委托／收费合同台账与补充协议路由（前缀 /api/juscite-cases/contracts/retainer）。
+ * 返回 service 实例（含 getContractRow 供 folders.js 绑定重查；setBindingHook 由
+ * mountCaseFolders 注入 deferred 绑定实现，避免 contracts.js ↔ folders.js 循环 import）。
+ * @param {import('@deepseek-ai/cordis').Context} ctx
+ * @param {{ cases: { db: import('node:sqlite').DatabaseSync, get: Function, appendAudit?: Function }, clients: object }} registry
+ */
+export function p12w08MountContracts(ctx, registry) {
+  const cases = registry?.cases
+  const db = cases?.db
+  if (!db) throw new NamedApiError('internal_error', '案件主档存储未挂载', 500)
+  const clients = registry?.clients ?? null
+  w08EnsureSchema(db)
+  const ledger = { db, cases, clients }
+  let bindingHook = null
+
+  const service = {
+    db,
+    getContractRow: (id) => { try { return db.prepare('SELECT * FROM contracts WHERE id=?').get(String(id ?? '')) ?? null } catch { return null } },
+    getContract: (id) => w08Present(ledger, id),
+    createContract: (input) => createContract(ledger, input),
+    updateContract: (input) => updateContract(ledger, input),
+    listContracts: (filters) => listContracts(ledger, filters),
+    setBindingHook: (fn) => { bindingHook = typeof fn === 'function' ? fn : null },
+  }
+
+  const route = (path, methods, handler) => ctx.effect(() => ctx.connection.fetch.register({
+    path: `/api/juscite-cases/contracts/retainer${path}`,
+    methods,
+    requestBody: 'buffered',
+    async fetch(request) {
+      try {
+        let input
+        if (request.method === 'POST') {
+          try { input = await request.json() } catch (error) { if (error instanceof SyntaxError) throw invalid('JSON请求格式错误'); throw error }
+          if (!input || typeof input !== 'object' || Array.isArray(input)) throw invalid('请提供资料对象')
+        } else {
+          input = Object.fromEntries(new URL(request.url).searchParams)
+        }
+        const result = await handler(request, input)
+        return Response.json(result, { headers: { 'cache-control': 'no-store' } })
+      } catch (error) {
+        if (error instanceof NamedApiError) {
+          return Response.json({ code: error.code || 'invalid_request', message: error.message, ...(error.extra ?? {}) }, { status: error.status || 400 })
+        }
+        return Response.json({ code: 'internal_error', message: error instanceof Error ? error.message : String(error) }, { status: 500 })
+      }
+    },
+  }), `juscite-cases: /api/juscite-cases/contracts/retainer${path}`)
+
+  const createWithDeferredBinding = (input) => {
+    const contract = createContract(ledger, input)
+    if (input.deferredBinding === undefined || input.deferredBinding === null) return { contract, contractCreated: true }
+    const rootPath = typeof input.deferredBinding === 'string' ? input.deferredBinding : input.deferredBinding?.rootPath
+    try {
+      if (typeof rootPath !== 'string' || !rootPath.trim()) throw invalid('deferredBinding 须提供 rootPath')
+      if (!bindingHook) throw new NamedApiError('binding_unavailable', '合同绑定能力未挂载', 503)
+      const bound = bindingHook(contract.id, rootPath, { expectedCategory: contract.category })
+      return { contract, contractCreated: true, binding: { ok: true, ...bound } }
+    } catch (error) {
+      return {
+        contract, contractCreated: true,
+        binding: { ok: false, error: { code: error.code || 'binding_failed', message: error.message, status: error.status || 400, ...(error.extra ?? {}) } },
+      }
+    }
+  }
+
+  route('', ['GET', 'HEAD', 'POST'], (request, input) => {
+    if (request.method === 'POST') return createWithDeferredBinding(input)
+    const q = new URL(request.url).searchParams
+    if (q.get('id') !== null) return { contract: w08Present(ledger, q.get('id')) }
+    return listContracts(ledger, { q: q.get('q') ?? '', category: q.get('category') ?? '', archived: q.get('archived') ?? '' })
+  })
+  route('/update', ['POST'], (_request, input) => ({ contract: updateContract(ledger, input) }))
+  route('/delete', ['POST'], (_request, input) => deleteContract(ledger, input))
+  route('/archive', ['POST'], (_request, input) => archiveContract(ledger, input))
+  route('/supplementary/create', ['POST'], (_request, input) => createSupplementary(ledger, input))
+  route('/supplementary/update', ['POST'], (_request, input) => updateSupplementary(ledger, input))
+  route('/supplementary/delete', ['POST'], (_request, input) => deleteSupplementary(ledger, input))
+  route('/supplementary', ['GET', 'HEAD'], (request) => listSupplementary(ledger, new URL(request.url).searchParams.get('contractId') ?? ''))
+  route('/history', ['GET', 'HEAD'], (request) => contractHistory(ledger, new URL(request.url).searchParams.get('contractId') ?? ''))
+  return service
+}

@@ -4017,3 +4017,479 @@ section('P12-W07', '案件档案与案卷夹：目录骨架·夹模板·归档�
     if (passed) { try { rmSync(rig.root, { recursive: true, force: true }) } catch { /* best effort */ } }
   }
 })
+
+// ---------------------------------------------------------------------------
+// P12-W08 合同台账：律师委托／收费合同主档·补充协议·文件夹绑定·目录自动捕获
+// （隔离 absorbRig + 合成客户/案件/合同/目录/PDF；无模型/无外网。）
+// 路由前缀说明：/api/juscite-cases/contracts 根已被 P06-W07 合同子表 GET 占用
+// （G2 柜台同 path 重复注册拒绝），本包整组台账路由按「重名改本包前缀」收拢到
+// /api/juscite-cases/contracts/retainer*；其余子路由 /contracts/{save,item,list} 属 P04-W03。
+// ---------------------------------------------------------------------------
+section('P12-W08', '合同台账：律师委托/收费合同主档·补充协议·文件夹绑定·目录自动捕获', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { mkdirSync, writeFileSync, readFileSync, symlinkSync, rmSync, existsSync, utimesSync, appendFileSync } = await import('node:fs')
+  const { join, dirname, resolve } = await import('node:path')
+  const { fileURLToPath } = await import('node:url')
+
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+  const rig = await absorbRig({ plugins: ['cases'] })
+  const ledgerPath = (path) => path.startsWith('/contracts') ? '/contracts/retainer' + path.slice('/contracts'.length) : path
+  const api = (path, body) => rig.api(ledgerPath(path), body, 'cases')
+  const req = (path, body) => rig.request(ledgerPath(path), body, 'cases')
+  const asciiEscaped = (text) => text.replace(/[^\x00-\x7F]/g, (ch) => '\\u' + ch.charCodeAt(0).toString(16).padStart(4, '0').toUpperCase())
+  let passed = false
+  try {
+    // ---- 合成资料：客户甲/乙/丙，案件一宗；律师委托合同（固定费 12000.00+风险 0.15+三阶段） ----
+    const caseA = (await api('/workbench/save', {
+      title: '合成合同纠纷案', party: '甲公司', opponent: '乙公司', court: '合成法院',
+      our_role: '代理人', case_type: 'civil_first', case_status: 'active', amount_cents: 10000, opened_on: '2026-12-01',
+    })).case
+    const clientA = await api('/clients', { name: '甲公司' })
+    const clientB = await api('/clients', { name: '乙公司' })
+    const clientC = await api('/clients', { name: '丙公司' })
+    assert.ok(clientA.id && clientB.id && clientC.id, '合成客户甲/乙/丙建立')
+
+    // ---- 路由口径（改路由面复核）：本包 14 条 exact 路由在册、逐路逐法、无重复 path ----
+    {
+      const routes = rig.host.connectionFetchRoutesList()
+      const byPath = new Map()
+      for (const r of routes) byPath.set(r.path, [...(byPath.get(r.path) ?? []), r.methods.join(',')])
+      assert.equal(routes.length, byPath.size, 'G2 exact 路由全表无重复 path（含本包新增 14 条）')
+      const expectedRoutes = [
+        ['/api/juscite-cases/contracts/retainer', 'GET,HEAD,POST'],
+        ['/api/juscite-cases/contracts/retainer/update', 'POST'],
+        ['/api/juscite-cases/contracts/retainer/delete', 'POST'],
+        ['/api/juscite-cases/contracts/retainer/archive', 'POST'],
+        ['/api/juscite-cases/contracts/retainer/supplementary/create', 'POST'],
+        ['/api/juscite-cases/contracts/retainer/supplementary/update', 'POST'],
+        ['/api/juscite-cases/contracts/retainer/supplementary/delete', 'POST'],
+        ['/api/juscite-cases/contracts/retainer/supplementary', 'GET,HEAD'],
+        ['/api/juscite-cases/contracts/retainer/history', 'GET,HEAD'],
+        ['/api/juscite-cases/folders/contract-binding/preview', 'POST'],
+        ['/api/juscite-cases/folders/contract-binding/bind', 'POST'],
+        ['/api/juscite-cases/folders/scan/start', 'POST'],
+        ['/api/juscite-cases/folders/scan', 'GET,HEAD'],
+        ['/api/juscite-cases/folders/scan/confirm', 'POST'],
+      ]
+      for (const [path, methods] of expectedRoutes) {
+        assert.deepEqual(byPath.get(path), [methods], `本包 exact 路由在册且方法闭集：${path} → ${methods}`)
+      }
+      assert.equal(routes.filter((r) => r.path === '/api/juscite-cases/contracts').length, 1, '合同子表（P06-W07）/api/juscite-cases/contracts 仅一条，未被本包重复占用（重名改前缀 /contracts/retainer）')
+    }
+
+    // ---- A0176：代理阶段 delivered_confirmed 必须人工确认 ----
+    const badStage = await req('/contracts', { title: '未人工确认合同', clientId: clientA.id, fixedAmount: '12000.00', representationStages: [{ name: '一审', status: 'delivered_confirmed' }] })
+    assert.equal(badStage.status, 400, '未带 manualConfirm 的 delivered_confirmed 拒绝')
+    assert.ok(String(badStage.body.message).includes('人工点确认'), '拒绝说明须人工点确认')
+    const c1 = (await api('/contracts', {
+      title: '甲委托代理合同', clientId: clientA.id, caseId: caseA.id,
+      fixedAmount: '12000.00', riskRate: '0.15',
+      representationStages: [
+        { name: '一审', status: 'planned', deliveredFile: true },
+        { name: '二审', status: 'delivered_file' },
+        { name: '执行', status: 'delivered_confirmed', manualConfirm: true },
+      ],
+      lawFirmOaUrl: 'https://oa.synthetic.local/case/1', lawFirmOaCaseNumber: 'OA-2026-001', lawFirmOaGuid: 'guid-001',
+      documentId: 'doc_synth_1', documentRevision: 2,
+      parties: [{ clientId: clientA.id, role: 'CLIENT', name: '甲' }, { clientId: clientB.id, role: 'OPPOSING_PARTY', name: '乙' }],
+      changedBy: '合成律师',
+    })).contract
+    assert.equal(c1.category, 'retainer', '律师委托合同归 retainer')
+    assert.equal(c1.fixedAmount, '12000.00', '固定费以十进制字符串保存不转浮点')
+    assert.equal(c1.riskRate, '0.15', '风险比例以十进制字符串保存')
+    assert.equal(c1.representationStages[0].status, 'delivered_file', 'planned+有交付文件只落 delivered_file')
+    assert.ok(String(c1.representationStages[0].derivedHint || '').includes('派生提示'), '有交付文件只改派生提示，人工状态独立')
+    assert.equal(c1.representationStages[2].status, 'delivered_confirmed', '人工确认后落 delivered_confirmed')
+    assert.equal(c1.parties.length, 2, '主合同参与方甲乙')
+    assert.match(c1.contractNo, /^HT\d{4}-0001$/, '首份合同编号 HT{年}-0001')
+
+    // ---- A0176：同年度并发两合同编号唯一连续；删中间号后新号不撞号；并发/唯一冲突 409 语义 ----
+    const year = new Date().getFullYear()
+    const [p1, p2] = await Promise.all([
+      api('/contracts', { title: '并发合同一', clientId: clientA.id }),
+      api('/contracts', { title: '并发合同二', clientId: clientB.id }),
+    ])
+    const nos = [p1.contract.contractNo, p2.contract.contractNo].sort()
+    assert.deepEqual(nos, [`HT${year}-0002`, `HT${year}-0003`], '同年度并发两合同编号唯一连续')
+    const p3 = (await api('/contracts', { title: '中间号合同', clientId: clientA.id })).contract
+    assert.equal(p3.contractNo, `HT${year}-0004`, '第三份续号 0004')
+    await api('/contracts/delete', { id: p2.contract.id, expectedRevision: p2.contract.revision })
+    const p4 = (await api('/contracts', { title: '删中间号后新合同', clientId: clientA.id })).contract
+    assert.equal(p4.contractNo, `HT${year}-0005`, '删除中间号后新号取最大已用后缀+1 不撞号')
+    // 冲突整次回滚无半行（合成触发器模拟编号/写入冲突；合同/参与方/历史零残留）
+    {
+      const { DatabaseSync } = await import('node:sqlite')
+      const rawDb = new DatabaseSync(process.env.JUSCITE_CASES_REGISTRY_DB)
+      rawDb.exec('PRAGMA busy_timeout = 4000')
+      try {
+        const countBefore = (await api('/contracts')).count
+        const partyCountBefore = Number(rawDb.prepare('SELECT COUNT(*) AS n FROM contract_parties').get().n)
+        const historyCountBefore = Number(rawDb.prepare('SELECT COUNT(*) AS n FROM contract_history').get().n)
+        rawDb.exec("CREATE TRIGGER trg_p12w08_no_conflict BEFORE INSERT ON contracts WHEN NEW.title = '冲突回滚合成' BEGIN SELECT RAISE(ABORT, 'contract_no conflict synthetic'); END")
+        const conflict = await req('/contracts', { title: '冲突回滚合成', clientId: clientA.id, parties: [{ clientId: clientA.id, role: 'CLIENT', name: '甲' }] })
+        assert.equal(conflict.status, 409, '编号/写入冲突 409')
+        assert.equal(conflict.body.code, 'contract_no_conflict', '编号冲突具名 contract_no_conflict')
+        assert.equal((await api('/contracts')).count, countBefore, '冲突回滚无半行合同')
+        assert.equal(Number(rawDb.prepare('SELECT COUNT(*) AS n FROM contract_parties').get().n), partyCountBefore, '冲突回滚无半行参与方')
+        assert.equal(Number(rawDb.prepare('SELECT COUNT(*) AS n FROM contract_history').get().n), historyCountBefore, '冲突回滚无半行历史')
+      } finally {
+        try { rawDb.exec('DROP TRIGGER IF EXISTS trg_p12w08_no_conflict') } catch { /* best effort */ }
+        rawDb.close()
+      }
+    }
+
+    // ---- A0176：有关联案件合同删除 409；归档不静默结案、案件状态不变 ----
+    const delLinked = await req('/contracts/delete', { id: c1.id, expectedRevision: c1.revision })
+    assert.equal(delLinked.status, 409, '有案件关联的合同删除 409')
+    assert.equal(delLinked.body.code, 'contract_case_linked', '删除拒绝具名 contract_case_linked')
+    assert.equal((await api('/contracts?id=' + encodeURIComponent(c1.id))).contract.revision, c1.revision, '删除被拒后合同原样')
+
+    // ---- A0176：编辑改风险比例并留 changed_by 与 before/after 全字段历史；旧 expectedRevision 409 且现数据不变 ----
+    const c1u = (await api('/contracts/update', { id: c1.id, expectedRevision: c1.revision, riskRate: '0.20', changedBy: '合成律师二' })).contract
+    assert.equal(c1u.riskRate, '0.20')
+    assert.equal(c1u.revision, c1.revision + 1)
+    assert.equal(c1u.representationStages.length, 3, '未给字段保持原值不静默清空')
+    const hist = await api('/contracts/history?contractId=' + encodeURIComponent(c1.id))
+    assert.ok(hist.history.length >= 2, '创建+更新均有历史行')
+    const lastHist = hist.history[0]
+    assert.equal(lastHist.changedBy, '合成律师二', '历史记录 changed_by')
+    assert.equal(lastHist.before.riskRate, '0.15', '历史可回看旧风险比例')
+    assert.equal(lastHist.after.riskRate, '0.20', '历史可回看新风险比例')
+    assert.equal(lastHist.before.fixedAmount, '12000.00', '历史可回看旧金额')
+    assert.equal(lastHist.before.representationStages.length, 3, '历史可回看旧代理阶段')
+    assert.equal(lastHist.before.parties.length, 2, '历史可回看参与方')
+    const stale = await req('/contracts/update', { id: c1.id, expectedRevision: c1.revision, riskRate: '0.99' })
+    assert.equal(stale.status, 409, '旧 expectedRevision 提交 409')
+    assert.equal(stale.body.code, 'revision_conflict', '版本冲突具名 revision_conflict')
+    const c1Now = (await api('/contracts?id=' + encodeURIComponent(c1.id))).contract
+    assert.equal(c1Now.riskRate, '0.20', '409 后现数据不变')
+    assert.equal(c1Now.revision, c1u.revision, '409 后 revision 不变')
+    const badAmount = await req('/contracts/update', { id: c1.id, expectedRevision: c1u.revision, fixedAmount: '-1.00' })
+    assert.equal(badAmount.status, 400, '负数/非法金额字符串拒绝（不转浮点）')
+
+    // ---- A0085：补充协议独立于主合同；非空重名唯一、空名多条、重复 party 去重、非法 client 整次回滚 ----
+    const sup1 = (await api('/contracts/supplementary/create', {
+      contractId: c1.id, expectedRevision: c1u.revision, name: '补充协议甲', documentId: 'doc_sup_1', documentRevision: 1,
+      parties: [
+        { clientId: clientA.id, role: 'CLIENT', name: '甲' },
+        { clientId: clientC.id, role: 'THIRD_PARTY', name: '丙' },
+        { clientId: clientC.id, role: 'THIRD_PARTY', name: '丙' },
+      ],
+    })).agreement
+    assert.equal(sup1.parties.length, 2, '重复 party 只一行（UNIQUE 去重）')
+    assert.deepEqual(sup1.parties.map((p) => p.name).sort(), ['丙', '甲'], '补充协议参与方甲丙独立于主合同甲乙')
+    const dupName = await req('/contracts/supplementary/create', { contractId: c1.id, expectedRevision: c1u.revision, name: '补充协议甲', parties: [] })
+    assert.equal(dupName.status, 409, '同合同非空重名第二次 409')
+    assert.equal(dupName.body.code, 'supplementary_name_conflict', '重名具名 supplementary_name_conflict')
+    const empty1 = (await api('/contracts/supplementary/create', { contractId: c1.id, expectedRevision: c1u.revision, name: '', parties: [] })).agreement
+    const empty2 = (await api('/contracts/supplementary/create', { contractId: c1.id, expectedRevision: c1u.revision, name: '', parties: [] })).agreement
+    assert.ok(empty1.id !== empty2.id, '空名补充协议可多条并存')
+    const listSupBefore = await api('/contracts/supplementary?contractId=' + encodeURIComponent(c1.id))
+    assert.equal(listSupBefore.count, 3, '非空名 1 条 + 空名 2 条')
+    assert.equal(listSupBefore.agreements.filter((row) => row.name === '补充协议甲').length, 1, '非空重名第二次 409 只一条成功')
+    const badClientSup = await req('/contracts/supplementary/create', {
+      contractId: c1.id, expectedRevision: c1u.revision, name: '非法客户协议', parties: [{ clientId: 'client_missing_x', role: 'THIRD_PARTY', name: 'X' }],
+    })
+    assert.equal(badClientSup.status, 400, '非法 client 400')
+    assert.ok(String(badClientSup.body.message).includes('客户不存在'), '非法 client 具名拒绝')
+    const listSupAfter = await api('/contracts/supplementary?contractId=' + encodeURIComponent(c1.id))
+    assert.equal(listSupAfter.count, 3, '非法 client 整次回滚无残留协议行')
+    const staleSup = await req('/contracts/supplementary/update', { id: sup1.id, expectedRevision: sup1.revision + 5, name: '过期版本' })
+    assert.equal(staleSup.status, 409, '补充协议旧 expectedRevision 409')
+    assert.equal(staleSup.body.code, 'revision_conflict')
+    const supUpd = (await api('/contracts/supplementary/update', {
+      id: sup1.id, expectedRevision: sup1.revision, name: '补充协议甲改',
+      parties: [{ clientId: clientA.id, role: 'CLIENT', name: '甲' }, { clientId: clientC.id, role: 'THIRD_PARTY', name: '丙' }],
+    })).agreement
+    assert.equal(supUpd.revision, 2)
+    assert.equal(supUpd.name, '补充协议甲改')
+    await api('/contracts/supplementary/delete', { id: empty1.id, expectedRevision: empty1.revision })
+    const c1AfterSup = (await api('/contracts?id=' + encodeURIComponent(c1.id))).contract
+    assert.equal(c1AfterSup.revision, c1u.revision, '改/删补充协议后主合同 revision 原样')
+    assert.deepEqual(c1AfterSup.parties.map((p) => p.name), ['甲', '乙'], '改/删补充协议不覆盖主合同参与方')
+    assert.equal((await api('/clients')).clients.some((c) => c.id === clientA.id), true, '改/删补充协议不删客户行')
+    assert.equal((await api('/contracts/supplementary?contractId=' + encodeURIComponent(c1.id))).count, 2, '删除后剩 2 条补充协议')
+
+    // ---- A0176/A0085：企业供货合同归 A0022 分域，与律师委托合同共关联事项/DOCX 但收费/阶段字段不互相冒充 ----
+    const badTrade = await req('/contracts', { title: '企业供货合同', category: 'enterprise_trade', clientId: clientB.id, fixedAmount: '100.00' })
+    assert.equal(badTrade.status, 400, '企业交易合同写律师费字段被拒')
+    assert.ok(String(badTrade.body.message).includes('A0022'), '拒绝说明归 A0022 交易义务域')
+    const trade = (await api('/contracts', {
+      title: '企业供货合同', category: 'enterprise_trade', clientId: clientB.id,
+      caseId: caseA.id, documentId: 'doc_synth_1', documentRevision: 2,
+    })).contract
+    assert.equal(trade.category, 'enterprise_trade', '企业供货合同归 enterprise_trade（A0022 域）')
+    assert.equal(trade.fixedAmount, '', '企业交易合同行 fixed_amount 留空')
+    assert.equal(trade.riskRate, '', '企业交易合同行 risk_rate 留空')
+    assert.deepEqual(trade.representationStages, [], '企业交易合同行代理阶段留空')
+    assert.equal(trade.feeSemantics, 'enterprise_trade_a0022', 'API 分域标记 enterprise_trade_a0022')
+    assert.equal(c1.feeSemantics, 'lawyer_retainer', '律师委托合同分域标记 lawyer_retainer')
+    assert.equal(trade.caseId, c1.caseId, '两合同共关联事项稳定 ID')
+    assert.equal(trade.documentId, c1.documentId, '两合同共关联 DOCX 稳定引用')
+
+    // ---- 归档不静默结案：合同 archived=1，案件 case_status/lifecycle/revision 原样 ----
+    const caseBefore = (await api('/workbench/case?id=' + encodeURIComponent(caseA.id))).case
+    const archived = await api('/contracts/archive', { id: c1.id, expectedRevision: c1u.revision, changedBy: '合成归档人' })
+    assert.equal(archived.contract.archived, true, '归档置 archived=1')
+    assert.equal(archived.contract.revision, c1u.revision + 1, '归档写历史并增 revision')
+    assert.equal(archived.linkedCase.case_status, caseBefore.case_status, '归档不改案件业务状态')
+    assert.equal(archived.linkedCase.lifecycle, caseBefore.lifecycle, '归档不改案件 lifecycle')
+    const caseAfter = (await api('/workbench/case?id=' + encodeURIComponent(caseA.id))).case
+    assert.equal(caseAfter.revision, caseBefore.revision, '归档不动案件 revision（不静默结案）')
+    const archivedList = await api('/contracts?archived=1&category=retainer')
+    assert.ok(archivedList.contracts.some((row) => row.id === c1.id && row.archived === true), 'archived=1 过滤可列已归档合同')
+    const unarchivedList = await api('/contracts?archived=0')
+    assert.ok(!unarchivedList.contracts.some((row) => row.id === c1.id), 'archived=0 过滤不含已归档合同')
+    const qList = await api('/contracts?q=' + encodeURIComponent('企业供货'))
+    assert.ok(qList.contracts.some((row) => row.id === trade.id), 'q 过滤命中企业供货合同')
+
+    // ---- A0087：目录绑定（越根/符号链接/占用各自具名拒绝；同名合同候选可分辨可改选；deferred 绑定同 ID） ----
+    const caseRoot = join(rig.root, 'files')
+    const dirs = {
+      alpha: join(caseRoot, 'alpha-dir'), outside: join(rig.root, 'outside-dir'),
+      scan: join(caseRoot, 'scan-dir'), fail: join(caseRoot, 'fail-dir'),
+      confirm: join(caseRoot, 'confirm-dir'), deferredOk: join(caseRoot, 'deferred-ok-dir'),
+      caseScan: join(caseRoot, 'case-scan-dir'),
+    }
+    for (const dir of Object.values(dirs)) mkdirSync(dir, { recursive: true })
+    const sameA = (await api('/contracts', { title: '同名委托代理合同', clientId: clientA.id })).contract
+    const sameB = (await api('/contracts', { title: '同名委托代理合同', clientId: clientB.id })).contract
+    const prevSame = await api('/folders/contract-binding/preview', { contractId: sameA.id, rootPath: 'alpha-dir' })
+    assert.equal(prevSame.bindable, true, '合法目录可绑定')
+    assert.ok(prevSame.candidates.length >= 2, '同名两合同并列候选')
+    const candNos = prevSame.candidates.map((c) => c.contractNo)
+    assert.ok(candNos.includes(sameA.contractNo) && candNos.includes(sameB.contractNo), '同名两合同推荐以 contractNo 可分辨')
+    const prevSameB = await api('/folders/contract-binding/preview', { contractId: sameB.id, rootPath: 'alpha-dir' })
+    assert.equal(prevSameB.candidates.find((c) => c.contractId === sameB.id)?.selected, true, '律师可改选候选合同')
+    const bindA = await api('/folders/contract-binding/bind', { contractId: sameA.id, rootPath: 'alpha-dir', expectedCategory: 'retainer' })
+    assert.equal(bindA.binding.contractId, sameA.id) 
+    assert.equal(bindA.binding.rootPath, dirs.alpha, '绑定记录规范化真实目录')
+    const occBind = await req('/folders/contract-binding/bind', { contractId: sameB.id, rootPath: 'alpha-dir' })
+    assert.equal(occBind.status, 409, '其他合同占目录绑定 409')
+    assert.equal(occBind.body.code, 'folder_occupied', '占用目录具名拒绝 folder_occupied')
+    const occPrev = await req('/folders/contract-binding/preview', { contractId: sameB.id, rootPath: 'alpha-dir' })
+    assert.equal(occPrev.status, 409, '其他合同占目录预览 409')
+    assert.equal(occPrev.body.code, 'folder_occupied')
+    const outAbs = await req('/folders/contract-binding/preview', { contractId: sameB.id, rootPath: dirs.outside })
+    assert.equal(outAbs.status, 400, '越出案件根预览 400')
+    assert.ok(String(outAbs.body.message).includes('越出案件根'), '越根具名拒绝')
+    const outRel = await req('/folders/contract-binding/preview', { contractId: sameB.id, rootPath: '../outside-dir' })
+    assert.equal(outRel.status, 400, '相对路径含 .. 拒绝')
+    assert.ok(String(outRel.body.message).includes('..'), '相对路径 .. 具名说明')
+    const outBind = await req('/folders/contract-binding/bind', { contractId: sameB.id, rootPath: dirs.outside })
+    assert.equal(outBind.status, 400, '越根绑定 400')
+    assert.ok(String(outBind.body.message).includes('越出案件根'), '越根绑定不误绑')
+    assert.equal((await api('/contracts?id=' + encodeURIComponent(sameB.id))).contract.binding, null, '越根拒绝后合同无绑定')
+    const linkDir = join(caseRoot, 'link-dir')
+    symlinkSync(dirs.outside, linkDir, 'junction')
+    const symPrev = await req('/folders/contract-binding/preview', { contractId: sameB.id, rootPath: linkDir })
+    assert.equal(symPrev.status, 400, '符号链接目录预览 400')
+    assert.ok(String(symPrev.body.message).includes('符号链接'), '符号链接具名拒绝')
+    const symBind = await req('/folders/contract-binding/bind', { contractId: sameB.id, rootPath: linkDir })
+    assert.equal(symBind.status, 400, '符号链接目录绑定 400')
+    assert.ok(String(symBind.body.message).includes('符号链接'), '符号链接不误绑')
+    assert.equal((await api('/contracts?id=' + encodeURIComponent(sameB.id))).contract.binding, null, '符号链接拒绝后合同无绑定')
+    // 并发绑定同目录：同事务互斥一成一拒
+    const concDir = join(caseRoot, 'conc-dir')
+    mkdirSync(concDir, { recursive: true })
+    const concX = (await api('/contracts', { title: '并发绑定合同一', clientId: clientA.id })).contract
+    const concY = (await api('/contracts', { title: '并发绑定合同二', clientId: clientB.id })).contract
+    const [concBindX, concBindY] = await Promise.all([
+      req('/folders/contract-binding/bind', { contractId: concX.id, rootPath: 'conc-dir' }),
+      req('/folders/contract-binding/bind', { contractId: concY.id, rootPath: 'conc-dir' }),
+    ])
+    assert.deepEqual([concBindX.status, concBindY.status].sort((a, b) => a - b), [200, 409], '并发绑定同目录互斥（一成一拒）')
+    const concRejected = concBindX.status === 409 ? concBindX : concBindY
+    assert.equal(concRejected.body.code, 'folder_occupied', '并发绑定败方具名 folder_occupied')
+
+    // deferred 绑定：失败合同仍在且错误具体；重试只补绑定不另造合同/目录；合法 deferred 落同 ID
+    const deferredFail = await api('/contracts', { title: '延迟绑定失败合同', clientId: clientA.id, deferredBinding: { rootPath: dirs.outside } })
+    assert.equal(deferredFail.contractCreated, true, 'bundle 失败时合同已建（contractCreated=true）')
+    assert.equal(deferredFail.binding.ok, false, 'deferred 绑定失败显式返回 ok=false')
+    assert.ok(String(deferredFail.binding.error.message).includes('越出案件根'), 'deferred 绑定失败错误具体')
+    const defId = deferredFail.contract.id
+    assert.equal((await api('/contracts?id=' + encodeURIComponent(defId))).contract.id, defId, '绑定失败后合同仍在')
+    const countBeforeRetry = (await api('/contracts')).count
+    const retryBind = await api('/folders/contract-binding/bind', { contractId: defId, rootPath: 'deferred-ok-dir', expectedCategory: 'retainer' })
+    assert.equal(retryBind.binding.contractId, defId, '重试绑定落同一合同 ID')
+    assert.equal((await api('/contracts')).count, countBeforeRetry, '重试绑定不另造合同')
+    const retryAgain = await req('/folders/contract-binding/bind', { contractId: defId, rootPath: 'deferred-ok-dir' })
+    assert.equal(retryAgain.status, 409, '已绑定合同重复绑定 409')
+    assert.equal(retryAgain.body.code, 'folder_already_bound', '已绑定具名 folder_already_bound')
+    const deferredOkDir = join(caseRoot, 'deferred-fresh-dir')
+    mkdirSync(deferredOkDir, { recursive: true })
+    const deferredOk = await api('/contracts', { title: '延迟绑定成功合同', clientId: clientA.id, deferredBinding: { rootPath: 'deferred-fresh-dir' } })
+    assert.equal(deferredOk.contractCreated, true)
+    assert.equal(deferredOk.binding.ok, true, '合法目录 deferred 绑定成功')
+    assert.equal(deferredOk.binding.binding.contractId, deferredOk.contract.id, '新建合同前选目录后创建成功绑定落同 ID')
+    assert.equal((await api('/contracts?id=' + encodeURIComponent(deferredOk.contract.id))).contract.binding.rootPath, deferredOkDir, '延迟绑定目录已落库')
+    // 类型在预览后变化 → 绑定重查拒绝
+    const typeC = (await api('/contracts', { title: '类型变化合同', clientId: clientA.id })).contract
+    const pvType = await api('/folders/contract-binding/preview', { contractId: typeC.id, rootPath: 'fail-dir' })
+    assert.equal(pvType.category, 'retainer')
+    await api('/contracts/update', { id: typeC.id, expectedRevision: typeC.revision, category: 'enterprise_trade', fixedAmount: '', riskRate: '', representationStages: [] })
+    const typeBind = await req('/folders/contract-binding/bind', { contractId: typeC.id, rootPath: 'fail-dir', expectedCategory: 'retainer' })
+    assert.equal(typeBind.status, 409, '类型变化后绑定重查 409')
+    assert.equal(typeBind.body.code, 'contract_type_changed', '类型未变重查具名 contract_type_changed')
+
+    // ---- A0247：扫描会话状态机（pending/running/classifying/completed/staged/failed）、复用/冲突、进度封顶、候选确认 ----
+    const scanDir = dirs.scan
+    for (const name of ['a.pdf', 'b.pdf', 'c.pdf']) writeFileSync(join(scanDir, name), '%PDF-1.4 synthetic ' + name)
+    const scanContract = (await api('/contracts', { title: '扫描用委托合同', clientId: clientA.id, caseId: caseA.id })).contract
+    const noCaseContract = (await api('/contracts', { title: '无案件扫描合同', clientId: clientA.id })).contract
+    const noCaseScan = await req('/folders/scan/start', { ownerType: 'contract', ownerId: noCaseContract.id, root: 'scan-dir', scope: 'all' })
+    assert.equal(noCaseScan.status, 409, '合同未关联案件不能启动扫描入卷')
+    assert.equal(noCaseScan.body.code, 'contract_case_required', '无案件合同扫描具名 contract_case_required')
+    const startedDeferred = await api('/folders/scan/start', { ownerType: 'contract', ownerId: scanContract.id, root: 'scan-dir', scope: 'all', defer: true })
+    const s1 = startedDeferred.session
+    assert.equal(s1.status, 'pending', '扫描会话初始 pending')
+    assert.equal(s1.progress, 0)
+    const [reuseA, reuseB] = await Promise.all([
+      api('/folders/scan/start', { ownerType: 'contract', ownerId: scanContract.id, root: 'scan-dir', scope: 'all', defer: true }),
+      api('/folders/scan/start', { ownerType: 'contract', ownerId: scanContract.id, root: 'scan-dir', scope: 'all', defer: true }),
+    ])
+    assert.equal(reuseA.session.id, s1.id, '同 scope 并行复用活动会话（A）')
+    assert.equal(reuseB.session.id, s1.id, '同 scope 并行复用活动会话（B）')
+    assert.equal(reuseA.reused, true, '复用标记 reused=true')
+    const scopeConflict = await req('/folders/scan/start', { ownerType: 'contract', ownerId: scanContract.id, root: 'scan-dir', scope: 'pdf-only' })
+    assert.equal(scopeConflict.status, 409, '改 scope 在活动会话期间 409')
+    assert.equal(scopeConflict.body.code, 'scan_scope_conflict', '改 scope 具名冲突 scan_scope_conflict')
+    assert.ok(String(scopeConflict.body.message).includes('all'), '冲突消息含现有 scope')
+    const ranS1 = await api('/folders/scan/start', { ownerType: 'contract', ownerId: scanContract.id, root: 'scan-dir', scope: 'all' })
+    assert.equal(ranS1.session.id, s1.id, '恢复 pending 会话执行')
+    assert.equal(ranS1.session.status, 'completed', '无 OCR 配置时 classifying 阶段直接完成')
+    assert.ok(ranS1.session.progress <= 99, '无 OCR 后处理时 progress 封顶 99')
+    assert.equal(ranS1.session.progress, 99)
+    assert.equal(ranS1.session.candidates.length, 3, '首扫 3 份 PDF 成候选')
+    assert.equal(ranS1.session.recognition.ocrConfigured, false, '识别记录如实 OCR 未配置')
+    // 中途新增第 4 份 PDF → 重扫（completed 旧会话不阻挡）出现新候选
+    writeFileSync(join(scanDir, 'd.pdf'), '%PDF-1.4 synthetic d.pdf')
+    const rescan = await api('/folders/scan/start', { ownerType: 'contract', ownerId: scanContract.id, root: 'scan-dir', scope: 'all' })
+    assert.notEqual(rescan.session.id, s1.id, 'completed 旧会话仅供历史不阻挡新扫描')
+    assert.equal(rescan.session.status, 'completed')
+    assert.ok(rescan.session.progress <= 99, '重扫进度封顶 99')
+    assert.equal(rescan.session.candidates.length, 4, '重扫后新增 PDF 出现在候选')
+    assert.ok(rescan.session.candidates.some((c) => c.name === 'd.pdf'), '新候选为 d.pdf')
+    // 确认全部候选入卷；重复确认 0 新增
+    const rescanIds = rescan.session.candidates.map((c) => c.id)
+    const confirmed = await api('/folders/scan/confirm', { sessionId: rescan.session.id, ids: rescanIds })
+    assert.equal(confirmed.added, 4, '确认一次入卷 4 件')
+    assert.equal(confirmed.session.status, 'completed')
+    assert.equal(confirmed.session.progress, 100, '确认完成后进度 100')
+    assert.equal(confirmed.evidenceIds.length, 4)
+    const evAfter = await api('/evidence?caseId=' + encodeURIComponent(caseA.id))
+    assert.equal(evAfter.evidence.length, 4, '证据面新增 4 条入卷材料')
+    assert.ok(evAfter.evidence.every((row) => row.sha256 && row.size > 0), '入卷证据含稳定资源身份（sha256/size）')
+    const again = await api('/folders/scan/confirm', { sessionId: rescan.session.id, ids: rescanIds })
+    assert.equal(again.added, 0, '再次确认同候选 0 新增')
+    assert.equal(again.skipped.length, 4, '重复确认候选全部跳过')
+    assert.equal((await api('/evidence?caseId=' + encodeURIComponent(caseA.id))).evidence.length, 4, '重复确认不增证据行')
+    // 再次重扫：已有稳定资源身份不入候选
+    const rescan2 = await api('/folders/scan/start', { ownerType: 'contract', ownerId: scanContract.id, root: 'scan-dir', scope: 'all' })
+    assert.equal(rescan2.session.candidates.length, 0, '已入卷稳定资源身份不再成候选')
+    assert.equal(rescan2.session.recognition.alreadyImported, 4, '重扫已入卷跳过计数 4')
+    assert.equal((await api('/folders/scan?id=' + encodeURIComponent(rescan.session.id))).session.status, 'completed', 'GET /folders/scan 回读会话')
+
+    // 读取失败转 failed；failed 会话可重扫且不重复入卷
+    const failDeferred = await api('/folders/scan/start', { ownerType: 'contract', ownerId: scanContract.id, root: 'fail-dir', scope: 'fail-scope', defer: true })
+    rmSync(dirs.fail, { recursive: true, force: true })
+    const failedRun = await api('/folders/scan/start', { ownerType: 'contract', ownerId: scanContract.id, root: 'fail-dir', scope: 'fail-scope' })
+    assert.equal(failedRun.session.id, failDeferred.session.id)
+    assert.equal(failedRun.session.status, 'failed', '读取/目录失败把会话置 failed')
+    assert.ok(String(failedRun.session.error).includes('folder_not_found'), 'failed 会话写具体 error')
+    assert.equal((await api('/folders/scan?id=' + encodeURIComponent(failedRun.session.id))).session.status, 'failed', 'failed 状态持久化')
+    mkdirSync(dirs.fail, { recursive: true })
+    writeFileSync(join(dirs.fail, 'a.pdf'), '%PDF-1.4 synthetic a.pdf')
+    writeFileSync(join(dirs.fail, 'new-after-fail.pdf'), '%PDF-1.4 synthetic new-after-fail')
+    const retryScan = await api('/folders/scan/start', { ownerType: 'contract', ownerId: scanContract.id, root: 'fail-dir', scope: 'fail-scope' })
+    assert.equal(retryScan.session.status, 'completed', 'failed 会话后可重扫')
+    assert.equal(retryScan.session.candidates.length, 1, '重扫只新文件成候选（已入卷 a.pdf 跳过）')
+    assert.equal(retryScan.session.candidates[0].name, 'new-after-fail.pdf')
+    const retryConfirm = await api('/folders/scan/confirm', { sessionId: retryScan.session.id, ids: retryScan.session.candidates.map((c) => c.id) })
+    assert.equal(retryConfirm.added, 1, 'failed 重扫确认只入卷新文件')
+    assert.equal((await api('/evidence?caseId=' + encodeURIComponent(caseA.id))).evidence.length, 5, '重扫确认不重复入卷旧来源链接')
+
+    // 确认失败整批回滚保留 staged，无半批正式材料；恢复源版本后重试只补一次
+    for (const name of ['r1.pdf', 'r2.pdf']) writeFileSync(join(dirs.confirm, name), '%PDF-1.4 rollback ' + name)
+    const rollSession = (await api('/folders/scan/start', { ownerType: 'contract', ownerId: scanContract.id, root: 'confirm-dir', scope: 'confirm-scope' })).session
+    assert.equal(rollSession.candidates.length, 2)
+    const r1cand = rollSession.candidates.find((c) => c.name === 'r1.pdf')
+    const origBytes = readFileSync(r1cand.path)
+    appendFileSync(r1cand.path, 'tampered')
+    const failedConfirm = await req('/folders/scan/confirm', { sessionId: rollSession.id, ids: rollSession.candidates.map((c) => c.id) })
+    assert.equal(failedConfirm.status, 409, '确认时源版本变化 409')
+    assert.equal(failedConfirm.body.code, 'scan_confirm_failed', '确认失败具名 scan_confirm_failed')
+    const stagedSession = (await api('/folders/scan?id=' + encodeURIComponent(rollSession.id))).session
+    assert.equal(stagedSession.status, 'staged', '确认失败保留会话 staged')
+    assert.ok(stagedSession.error.length > 0, 'staged 会话记录错误原因')
+    assert.equal(stagedSession.candidates.every((c) => c.status === 'pending'), true, '确认失败无候选被标已入卷')
+    assert.equal((await api('/evidence?caseId=' + encodeURIComponent(caseA.id))).evidence.length, 5, '确认失败无半批正式材料')
+    writeFileSync(r1cand.path, origBytes)
+    utimesSync(r1cand.path, r1cand.mtimeMs / 1000, r1cand.mtimeMs / 1000)
+    const retryConfirm2 = await api('/folders/scan/confirm', { sessionId: rollSession.id, ids: rollSession.candidates.map((c) => c.id) })
+    assert.equal(retryConfirm2.added, 2, '恢复源版本后重试确认成功补入 2 件')
+    assert.equal((await api('/evidence?caseId=' + encodeURIComponent(caseA.id))).evidence.length, 7, '重试后证据共 7 条不重复')
+    const againRoll = await api('/folders/scan/confirm', { sessionId: rollSession.id, ids: rollSession.candidates.map((c) => c.id) })
+    assert.equal(againRoll.added, 0, '重试成功后再次确认同候选 0 新增')
+
+    // 案件 owner 扫描（ownerType=case）同名能力
+    writeFileSync(join(dirs.caseScan, 'case-evidence.pdf'), '%PDF-1.4 case owner scan')
+    const caseScan = await api('/folders/scan/start', { ownerType: 'case', ownerId: caseA.id, root: 'case-scan-dir', scope: 'case-scope' })
+    assert.equal(caseScan.session.status, 'completed')
+    assert.equal(caseScan.session.candidates.length, 1)
+    const caseConfirm = await api('/folders/scan/confirm', { sessionId: caseScan.session.id, ids: caseScan.session.candidates.map((c) => c.id) })
+    assert.equal(caseConfirm.added, 1, '案件 owner 扫描确认入卷 1 件')
+    assert.equal((await api('/evidence?caseId=' + encodeURIComponent(caseA.id))).evidence.length, 8)
+
+    // 清空 caseId 后删除成功
+    const delTarget = (await api('/contracts', { title: '可删合同', clientId: clientA.id, caseId: caseA.id })).contract
+    const delBlocked2 = await req('/contracts/delete', { id: delTarget.id, expectedRevision: delTarget.revision })
+    assert.equal(delBlocked2.status, 409, '未清关联案件删除仍 409')
+    const cleared = (await api('/contracts/update', { id: delTarget.id, expectedRevision: delTarget.revision, caseId: '' })).contract
+    assert.equal(cleared.caseId, '')
+    const deleted = await api('/contracts/delete', { id: delTarget.id, expectedRevision: cleared.revision })
+    assert.equal(deleted.deleted, true, '解除案件关联后可删除')
+    assert.equal((await req('/contracts?id=' + encodeURIComponent(delTarget.id))).status, 404, '删除后详情 404')
+
+    // ---- 重启恢复（真实宿主 loader 卸载再装载）：合同/历史/扫描会话与候选重开一致 ----
+    const sessionBefore = (await api('/folders/scan?id=' + encodeURIComponent(rollSession.id))).session
+    const contractBefore = (await api('/contracts?id=' + encodeURIComponent(c1.id))).contract
+    const historyBeforeReopen = (await api('/contracts/history?contractId=' + encodeURIComponent(c1.id))).history.length
+    await rig.reopen()
+    const contractAfter = (await api('/contracts?id=' + encodeURIComponent(c1.id))).contract
+    assert.equal(contractAfter.contractNo, contractBefore.contractNo, '重开宿主后合同主档一致')
+    assert.equal(contractAfter.archived, contractBefore.archived, '重开宿主后归档态一致')
+    const historyAfter = await api('/contracts/history?contractId=' + encodeURIComponent(c1.id))
+    assert.equal(historyAfter.history.length, historyBeforeReopen, '重开宿主后历史可读且一致')
+    const sessionAfter = (await api('/folders/scan?id=' + encodeURIComponent(rollSession.id))).session
+    assert.equal(sessionAfter.status, sessionBefore.status, '重开宿主后扫描会话状态一致')
+    assert.equal(sessionAfter.progress, sessionBefore.progress, '重开宿主后扫描进度一致')
+    assert.deepEqual(sessionAfter.candidates.map((c) => c.id), sessionBefore.candidates.map((c) => c.id), '重开宿主后候选清单一致')
+    assert.equal((await api('/contracts?category=retainer')).contracts.some((row) => row.id === c1.id), true, '重开宿主后路由可读')
+
+    // ---- 客户端源码与打包产物断言（四面板；非仅 node --check；产物取构建后的 cases-client.js） ----
+    const clientSrc = readFileSync(join(repo, 'plugins/dsh-engine/cases/client/cases-client-source.js'), 'utf8')
+    const clientBuilt = readFileSync(join(repo, 'plugins/dsh-engine/cases/client/cases-client.js'), 'utf8')
+    const w08Block = clientSrc.slice(clientSrc.indexOf('/* P12-W08'), clientSrc.indexOf('  export { renderTelemetrySection'))
+    assert.ok(clientSrc.includes("tab === 'contracts' && h(ContractsTab"), 'CaseApplication 已挂合同台账页签')
+    for (const name of ['ContractsTab', 'SupplementaryPanel', 'FolderBindingPanel', 'ScanSessionPanel']) {
+      assert.ok(w08Block.includes('function ' + name), `客户端源码含组件 ${name}`)
+      assert.ok(clientBuilt.includes(name), `客户端构建产物含组件 export ${name}`)
+    }
+    for (const token of ['data-contracts-tab', 'data-supplementary-panel', 'data-folder-binding-panel', 'data-scan-session-panel', '/contracts/retainer', 'data-contract-domain-note', 'data-binding-retry-block', 'data-scan-status']) {
+      assert.ok(w08Block.includes(token), `客户端源码含本包标记 ${token}`)
+      assert.ok(clientBuilt.includes(token), `客户端构建产物含本包标记 ${token}`)
+    }
+    for (const token of ['合同台账', '企业交易合同（A0022 域）', '仅重试绑定']) {
+      assert.ok(clientBuilt.includes(token) || clientBuilt.includes(asciiEscaped(token)), `客户端构建产物含中文标记 ${token}`)
+    }
+    assert.ok(!/https?:\/\//.test(w08Block) && !/sendBeacon|XMLHttpRequest|fetch\(/.test(w08Block), '合同台账四面板只走既有 api 通道，无外发/遥测')
+
+    passed = true
+    console.log('P12-W08 合同台账/补充协议/文件夹绑定/目录自动捕获 通过')
+  } finally {
+    try { await rig.close() } catch { /* close best effort */ }
+    if (passed) { try { rmSync(rig.root, { recursive: true, force: true }) } catch { /* best effort */ } }
+  }
+})

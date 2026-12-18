@@ -144,6 +144,9 @@ import { createContractsService, mountContracts, mountCaseContracts } from './co
 // P04-W03（A0021）：合同请求 intake 分诊面（挂 /api/juscite-cases/contracts*）——与上行
 // P02-W14 的 deals 面 mountContracts 重名，按施工单「重名的导出改用本包前缀」另名导入。
 import { p04w03MountContractIntakes } from './contracts.js'
+// P12-W08（A0176/A0085）：律师委托／收费合同（retainer）台账与补充协议面；
+// 与 P02-W14 的 deals 面 mountContracts 重名，按施工单「重名的导出改用本包前缀」另名导入。
+import { p12w08MountContracts } from './contracts.js'
 import { createInvestigationsService, mountInvestigations } from './investigations.js'
 import { createDataRightsService, mountDataRights } from './data-rights.js'
 // P02-W16（A1168）：案件画像抽取（extraction/{start,status,profile,overrides,apply,reaggregate}）。
@@ -284,7 +287,9 @@ export function apply(ctx, config) {
   ctx.effect(() => () => evidenceStore.close())
   const registry = mountRegistryFace(ctx, config, { evidenceStore })
   const caseFiles = mountCaseFiles(ctx, registry, { evidenceStore })
-  mountCaseFolders(ctx, registry)
+  // P12-W08：合同台账（/api/juscite-cases/contracts*）先挂，再注入 folders 的绑定/扫描依赖。
+  const retainerContracts = p12w08MountContracts(ctx, registry)
+  mountCaseFolders(ctx, registry, { contracts: retainerContracts })
   apiRoute('/workbench/workspace-root',['GET'],async request=>{
     const id=new URL(request.url).searchParams.get('id')
     return registry.access.asActor(request.signal,async()=>{
