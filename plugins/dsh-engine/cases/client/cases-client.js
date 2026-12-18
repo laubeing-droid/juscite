@@ -20469,7 +20469,7 @@ var require_dist14 = __commonJS({
     });
     module2.exports = __toCommonJS2(index_exports);
     var import_core = require_dist9();
-    var import_jsx_runtime = require_jsx_runtime2();
+    var import_jsx_runtime2 = require_jsx_runtime2();
     var starInputRegex = /(?:^|\s)(\*\*(?!\s+\*\*)((?:[^*]+))\*\*(?!\s+\*\*))$/;
     var starPasteRegex = /(?:^|\s)(\*\*(?!\s+\*\*)((?:[^*]+))\*\*(?!\s+\*\*))/g;
     var underscoreInputRegex = /(?:^|\s)(__(?!\s+__)((?:[^_]+))__(?!\s+__))$/;
@@ -20501,7 +20501,7 @@ var require_dist14 = __commonJS({
         ];
       },
       renderHTML({ HTMLAttributes }) {
-        return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { ...(0, import_core.mergeAttributes)(this.options.HTMLAttributes, HTMLAttributes), children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("slot", {}) });
+        return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("strong", { ...(0, import_core.mergeAttributes)(this.options.HTMLAttributes, HTMLAttributes), children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("slot", {}) });
       },
       markdownTokenName: "strong",
       parseMarkdown: (token, helpers) => {
@@ -20856,7 +20856,7 @@ var require_dist17 = __commonJS({
       view.dispatch(tr.scrollIntoView());
       return true;
     };
-    var import_jsx_runtime = require_jsx_runtime2();
+    var import_jsx_runtime2 = require_jsx_runtime2();
     var inputRegex = /^\s*>\s$/;
     var Blockquote2 = import_core.Node.create({
       name: "blockquote",
@@ -20872,7 +20872,7 @@ var require_dist17 = __commonJS({
         return [{ tag: "blockquote" }];
       },
       renderHTML({ HTMLAttributes }) {
-        return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("blockquote", { ...(0, import_core.mergeAttributes)(this.options.HTMLAttributes, HTMLAttributes), children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("slot", {}) });
+        return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("blockquote", { ...(0, import_core.mergeAttributes)(this.options.HTMLAttributes, HTMLAttributes), children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("slot", {}) });
       },
       parseMarkdown: (token, helpers) => {
         var _a2;
@@ -75492,6 +75492,52 @@ function canApplyAssistantPreview(preview, { userConfirmed = false, currentSourc
   return { ok: true };
 }
 
+// plugins/dsh-engine/cases/client/legal-reasoning-reasoning-ui.tsx
+init_define_import_meta_env();
+var import_jsx_runtime = require("react/jsx-runtime");
+var REASONING_STATUS_META = {
+  awaiting_review: { label: "\u5F85\u590D\u6838", color: "var(--ds-warning, #8a5a00)", background: "var(--ds-warning-bg, #fff4d6)", border: "var(--ds-warning, #d8a400)" },
+  superseded: { label: "\u5DF2\u5931\u6548\uFF08\u65E7\u5019\u9009\uFF09", color: "var(--ds-text-muted, #666)", background: "var(--ds-panel, #f4f4f4)", border: "var(--ds-border, #ccc)" },
+  adopted: { label: "\u5DF2\u91C7\u7EB3", color: "var(--ds-success, #1d6b37)", background: "var(--ds-success-bg, #e6f6ea)", border: "var(--ds-success, #3a9b58)" },
+  pending: { label: "\u5F85\u5904\u7406", color: "var(--ds-text, #222)", background: "var(--ds-panel, #fafafa)", border: "var(--ds-border, #ccc)" },
+  modified: { label: "\u5DF2\u4FEE\u8BA2", color: "var(--ds-accent, #1b57b5)", background: "var(--ds-accent-soft, #e8f0ff)", border: "var(--ds-accent, #6c9bff)" },
+  rejected: { label: "\u5DF2\u62D2\u7EDD", color: "var(--ds-danger, #b3261e)", background: "var(--ds-danger-bg, #fdecea)", border: "var(--ds-danger, #d9534f)" },
+  validation_failed: { label: "\u7ED3\u6784\u6821\u9A8C\u5931\u8D25", color: "var(--ds-danger, #b3261e)", background: "var(--ds-danger-bg, #fdecea)", border: "var(--ds-danger, #d9534f)" },
+  failed: { label: "\u5931\u8D25", color: "var(--ds-danger, #b3261e)", background: "var(--ds-danger-bg, #fdecea)", border: "var(--ds-danger, #d9534f)" },
+  cancelled: { label: "\u5DF2\u53D6\u6D88", color: "var(--ds-text-muted, #666)", background: "var(--ds-panel, #f4f4f4)", border: "var(--ds-border, #ccc)" },
+  stale_source: { label: "\u8F93\u5165\u5DF2\u53D8\uFF08\u65E7\u5019\u9009\uFF09", color: "var(--ds-warning, #8a5a00)", background: "var(--ds-warning-bg, #fff4d6)", border: "var(--ds-warning, #d8a400)" },
+  completed: { label: "\u5DF2\u5B8C\u6210\uFF0C\u5F85\u6838", color: "var(--ds-success, #1d6b37)", background: "var(--ds-success-bg, #e6f6ea)", border: "var(--ds-success, #3a9b58)" }
+};
+function reasoningStatusMeta(status) {
+  return REASONING_STATUS_META[status] || {
+    label: status || "\u672A\u77E5",
+    color: "var(--ds-text-muted, #666)",
+    background: "var(--ds-panel, #f4f4f4)",
+    border: "var(--ds-border, #ccc)"
+  };
+}
+function ReasoningStatusBadge({ status, label }) {
+  const meta2 = reasoningStatusMeta(status);
+  return /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+    "span",
+    {
+      className: "status-badge",
+      "data-reasoning-status": status,
+      style: {
+        display: "inline-block",
+        padding: "1px 8px",
+        borderRadius: 999,
+        fontSize: 12,
+        lineHeight: "20px",
+        color: meta2.color,
+        background: meta2.background,
+        border: "1px solid " + meta2.border
+      },
+      children: label || meta2.label
+    }
+  );
+}
+
 // plugins/dsh-engine/cases/client/layout-editor.js
 init_define_import_meta_env();
 var import_react16 = __toESM(require("react"), 1);
@@ -78163,6 +78209,446 @@ function CaseAnalysis({ caseId, onTab }) {
       h21("h4", null, "\u6765\u6E90\u4E0E\u64CD\u4F5C\u8BB0\u5F55"),
       h21("p", null, "\u6765\u6E90\u987A\u5E8F \xB7 " + (selectedRun.refs.materialIds || []).join(" \u2192 ")),
       detail.events.length ? detail.events.map((e) => h21("p", { key: e.event_id }, [new Date(e.created_at).toLocaleString(), e.kind, e.old_version ? "v" + e.old_version + " \u2192" : "", "v" + e.new_version, e.reason, e.event_id].filter(Boolean).join(" \xB7 "))) : h21("p", null, "\u7F3A\u5C11\u5386\u53F2\u8BB0\u5F55")
+    ),
+    h21(CaseAnalysisWorkUnits, { key: "w06-" + caseId, caseId, onTab })
+  );
+}
+function CaseAnalysisWorkUnits({ caseId, onTab }) {
+  const [notice2, setNotice] = useState21(""), [error, setError] = useState21(""), [busy, setBusy] = useState21(false);
+  const [facts, setFacts] = useState21(null), [factEdits, setFactEdits] = useState21({}), [factSel, setFactSel] = useState21([]);
+  const [issueRun, setIssueRun] = useState21(null), [issues, setIssues] = useState21([]), [issueEdits, setIssueEdits] = useState21({}), [issueSel, setIssueSel] = useState21([]);
+  const [analysisRuns, setAnalysisRuns] = useState21([]), [analysis, setAnalysis] = useState21(null), [manualText, setManualText] = useState21(""), [issueTitle, setIssueTitle] = useState21("\u5408\u540C\u662F\u5426\u6709\u6548\u6210\u7ACB\uFF1F");
+  const [reasoningList, setReasoningList] = useState21([]), [reasoning, setReasoning] = useState21(null), [reasonEdits, setReasonEdits] = useState21({}), [adoptSel, setAdoptSel] = useState21([]);
+  const [claimsFilter, setClaimsFilter] = useState21(null), [keptKeys, setKeptKeys] = useState21([]);
+  const [deliverSel, setDeliverSel] = useState21([]), [delivery, setDelivery] = useState21(null), [deliverTitle, setDeliverTitle] = useState21("\u6848\u4EF6\u5206\u6790");
+  const line4 = { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 8 };
+  const box5 = { border: "1px solid " + color.border, padding: 10, marginBottom: 12 };
+  const act = async (task2) => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await task2();
+    } catch (e) {
+      const extra = e.payload?.stale ? " \xB7 " + JSON.stringify(e.payload.stale) : e.payload?.missing ? " \xB7 " + JSON.stringify(e.payload.missing) : e.payload?.items ? " \xB7 " + JSON.stringify(e.payload.items) : "";
+      setError((e.payload?.code ? e.payload.code + " \xB7 " : "") + (e.message || "\u64CD\u4F5C\u672A\u5B8C\u6210") + extra);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const loadRuns = async () => {
+    const value = await api("/analysis/runs?caseId=" + encodeURIComponent(caseId));
+    setAnalysisRuns((value.items || []).filter((r) => r.kind === "legal_analysis"));
+  };
+  const loadFacts = async () => {
+    const value = await api("/analysis/facts/merged?caseId=" + encodeURIComponent(caseId));
+    setFacts(value);
+    setFactEdits({});
+  };
+  const loadIssues = async () => {
+    const list = await api("/analysis/runs?caseId=" + encodeURIComponent(caseId));
+    const row9 = (list.items || []).filter((r) => r.kind === "issue_identification").sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))[0];
+    if (!row9) {
+      setIssueRun(null);
+      setIssues([]);
+      return;
+    }
+    const item = await api("/analysis/item?caseId=" + encodeURIComponent(caseId) + "&runId=" + encodeURIComponent(row9.id));
+    setIssueRun(item.run);
+    setIssues(item.payload.issues || []);
+    setIssueEdits({});
+  };
+  const loadReasoning = async (runId) => {
+    const value = await api("/analysis/reasoning/workspace?caseId=" + encodeURIComponent(caseId) + (runId ? "&runId=" + encodeURIComponent(runId) : ""));
+    setReasoningList(value.snapshots || []);
+    setReasoning(value);
+  };
+  const loadAnalysis = async () => {
+    const list = await api("/analysis/runs?caseId=" + encodeURIComponent(caseId));
+    const rows = (list.items || []).filter((r) => r.kind === "legal_analysis");
+    setAnalysisRuns(rows);
+    if (rows[0]) {
+      const item = await api("/analysis/item?caseId=" + encodeURIComponent(caseId) + "&runId=" + encodeURIComponent(rows[0].id));
+      setAnalysis(item);
+    }
+  };
+  useEffect18(() => {
+    let live = true;
+    (async () => {
+      try {
+        await loadRuns();
+        await loadFacts();
+        await loadIssues();
+        await loadReasoning();
+        await loadAnalysis();
+      } catch (e) {
+        if (live) setError(e.message);
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [caseId]);
+  const factGroups = facts?.groups || [];
+  const activeRun = reasoningList.find((s) => s.id === reasoning?.activeRunId);
+  const readOnly2 = !reasoning || !activeRun || activeRun.status !== "awaiting_review";
+  return h21(
+    "section",
+    { "aria-label": "\u6CD5\u7A7F\u5206\u6790\u5DE5\u4F5C\u5355\u5143", "data-w06-workbench": true, style: { borderTop: "1px solid " + color.border, marginTop: 16, paddingTop: 12, lineHeight: 1.55, overflowWrap: "anywhere" } },
+    h21("h3", null, "\u6CD5\u7A7F\u5206\u6790\u5DE5\u4F5C\u5355\u5143"),
+    notice2 && h21("p", { role: "status" }, notice2),
+    error && h21("p", { role: "alert", style: { color: color.danger } }, error),
+    // (1) 事实候选区
+    h21(
+      "section",
+      { "aria-label": "\u4E8B\u5B9E\u63D0\u53D6\u4E0E\u590D\u6838", style: box5 },
+      h21("h4", null, "\u4E8B\u5B9E\u63D0\u53D6\uFF08\u5206\u6279\xB7\u8D28\u91CF\u540E\u9A8C\uFF09"),
+      h21("p", { style: { color: color.muted } }, "\u6309\u9009\u4E2D\u6750\u6599\u5206\u6279\uFF08\u6BCF\u8BF7\u6C42 \u226414000 \u5B57\u4E14 \u226412 \u6761\u547D\u9898\uFF09\uFF0C\u53EA\u505A\u7CBE\u786E\u91CD\u590D\u5408\u5E76\uFF1B\u5B50\u4E32/\u77DB\u76FE\u9648\u8FF0\u4FDD\u7559\u72EC\u7ACB\u5019\u9009\u3002"),
+      button8("\u63D0\u53D6\u4E8B\u5B9E", () => act(async () => {
+        const prepared = await api("/analysis/prepare", { caseId, kind: "fact_extraction" });
+        setNotice("\u5DF2\u51C6\u5907 " + prepared.batchCount + " \u6279\uFF1A" + (prepared.runs || []).map((r) => "\u7B2C " + (r.refs?.batch || 1) + " \u6279").join("\u3001"));
+        for (const run of prepared.runs || [prepared.run]) {
+          await api("/analysis/run", { caseId, runId: run.id, expectedRevision: run.revision, outboundApproved: true });
+        }
+        await loadFacts();
+        await loadRuns();
+        setNotice("\u4E8B\u5B9E\u63D0\u53D6\u5B8C\u6210\uFF1A\u5F85\u9010\u6761\u590D\u6838\u4E0E\u663E\u5F0F\u53D1\u5E03\u3002");
+      }), busy, { "data-start-fact-extraction": true }),
+      factGroups.map((group) => h21(
+        "div",
+        { key: group.extractionKey, "data-fact-group": true, style: { marginTop: 8 } },
+        h21("p", null, "\u8986\u76D6 " + group.coverage.coveredChars + "/" + group.coverage.totalChars + " \u5B57 \xB7 \u5DF2\u5B8C\u6210 " + group.completedBatches + "/" + group.totalBatches + " \u6279 \xB7 \u5269\u4F59 " + group.remainingBatches + " \u6279 \xB7 \u7CBE\u786E\u91CD\u590D\u5408\u5E76 " + group.duplicateMerged + " \u6761"),
+        group.pendingOnly && h21("p", { "data-pending-only": true, style: { color: color.muted } }, "\u53EA\u6709\u5F85\u8865\u4E8B\u9879\uFF1A\u4E0D\u89C6\u4E3A\u63D0\u53D6\u6210\u529F\uFF0C\u8BF7\u5F8B\u5E08\u8865\u5F55\u3002"),
+        group.candidates.map((c) => {
+          const source = (c.sourceCandidateKeys || [])[0] || {};
+          const run = group.runs.find((r) => r.runId === source.runId);
+          const edit2 = factEdits[c.key] ?? { text: c.human?.text ?? c.text ?? "" };
+          return h21(
+            "div",
+            { key: c.key, "data-fact-key": c.key, style: { borderTop: "1px solid " + color.border, padding: "6px 0" } },
+            h21(
+              "div",
+              { style: line4 },
+              h21("input", { type: "checkbox", checked: factSel.includes(c.key), onChange: (e) => setFactSel(e.target.checked ? [...factSel, c.key] : factSel.filter((k) => k !== c.key)) }),
+              h21("span", { "data-category": c.category, style: { border: "1px solid " + color.border, padding: "0 6px", borderRadius: 4 } }, { fact: "\u4E8B\u5B9E", legal_eval: "\u6CD5\u5F8B\u8BC4\u4EF7", unverified: "\u672A\u6838" }[c.category] || c.category),
+              c.pendingOnly && h21("span", { style: { color: color.muted } }, "pendingOnly \xB7 \u5F85\u8865"),
+              h21("span", null, "\u4FEE\u8BA2 v" + (c.revision || 1)),
+              c.duplicateMerged > 0 && h21("span", null, "\u91CD\u590D\u5408\u5E76 " + c.duplicateMerged)
+            ),
+            h21(
+              "div",
+              { style: { display: "flex", gap: 12, flexWrap: "wrap" } },
+              h21("div", { style: { flex: "1 1 220px" } }, h21("small", null, "aiOriginal"), h21("p", { "data-ai-original": true, style: { margin: "2px 0" } }, c.aiOriginal?.text || c.text)),
+              h21(
+                "div",
+                { style: { flex: "1 1 220px" } },
+                h21("small", null, "human / \u5F8B\u5E08\u8865\u5F55"),
+                h21("input", { style: { ...control2, width: "100%" }, "aria-label": "\u8865\u5F55\u6216\u7F16\u8F91\u4E8B\u5B9E " + c.key, value: edit2.text ?? "", onChange: (e) => setFactEdits({ ...factEdits, [c.key]: { text: e.target.value } }) }),
+                h21("small", null, "sourceRefs " + (c.sourceRefs || []).map((r) => r.materialId + (r.quote ? "\u300C" + String(r.quote).slice(0, 20) + "\u300D" : "")).join("\uFF1B")),
+                button8("\u4FDD\u5B58\u8865\u5F55", () => act(async () => {
+                  if (!source.runId || !run) throw Error("\u7F3A\u5C11\u6765\u6E90\u8BB0\u5F55\uFF0C\u65E0\u6CD5\u4FDD\u5B58\u8865\u5F55");
+                  const value = await api("/analysis/facts/review", { caseId, runId: source.runId, factKey: source.factKey, patch: { text: edit2.text }, expectedRevision: run.revision });
+                  setNotice("\u8865\u5F55\u5DF2\u4FDD\u5B58\uFF0C\u4FEE\u8BA2 v" + value.candidate.revision);
+                  await loadFacts();
+                  await loadIssues();
+                }), busy, { "aria-label": "\u4FDD\u5B58\u8865\u5F55 " + c.key })
+              )
+            )
+          );
+        }),
+        h21("div", { style: line4 }, button8("\u53D1\u5E03\u6240\u9009\u4E8B\u5B9E", () => act(async () => {
+          if (!factSel.length) throw Error("\u8BF7\u5148\u52FE\u9009\u8981\u53D1\u5E03\u7684\u4E8B\u5B9E");
+          for (const run of group.runs) {
+            const keys2 = factSel.filter((k) => group.candidates.some((c) => c.key === k && (c.sourceCandidateKeys || []).some((sc) => sc.runId === run.runId && sc.factKey === k)));
+            if (!keys2.length) continue;
+            await api("/analysis/facts/publish", { caseId, runId: run.runId, keys: keys2, expectedRevision: run.revision, operationId: "facts-" + run.runId + "-" + keys2.join(",") });
+          }
+          setNotice("\u6240\u9009\u4E8B\u5B9E\u5DF2\u6B63\u5F0F\u91C7\u7EB3\u4E3A\u5FEB\u7167\u3002");
+          await loadFacts();
+        }), busy, { "data-publish-facts": true }))
+      ))
+    ),
+    // (2) 争点区
+    h21(
+      "section",
+      { "aria-label": "\u4E89\u70B9\u8BC6\u522B\u4E0E\u4EBA\u5DE5\u590D\u6838", style: box5 },
+      h21("h4", null, "\u4E89\u70B9\u8BC6\u522B\u4E0E\u4EBA\u5DE5\u590D\u6838"),
+      h21(
+        "div",
+        { style: line4 },
+        button8("\u8BC6\u522B\u4E89\u70B9", () => act(async () => {
+          const prepared = await api("/analysis/prepare", { caseId, kind: "issue_identification" });
+          await api("/analysis/run", { caseId, runId: prepared.run.id, expectedRevision: prepared.run.revision, outboundApproved: true });
+          await loadIssues();
+          setNotice("\u4E89\u70B9\u8BC6\u522B\u5B8C\u6210\uFF1A\u672A\u77E5 FID \u6574\u9879\u6807 needs_review\uFF0C\u4EBA\u5DE5\u5B57\u6BB5\u4E0D\u88AB\u8986\u76D6\u3002");
+        }), busy, { "data-start-issues": true }),
+        issueRun && button8("\u91CD\u65B0\u5F52\u4E00\u5316", () => act(async () => {
+          const value = await api("/analysis/issues/normalize", { caseId, runId: issueRun.id, expectedRevision: issueRun.revision });
+          setIssues(value.issues || []);
+          setIssueRun(value.run);
+          setNotice("\u5DF2\u91CD\u65B0\u5F52\u4E00\u5316\uFF1A\u4EBA\u5DE5\u5B57\u6BB5\u4FDD\u6301\u4E0D\u53D8\u3002");
+        }), busy || !issueRun, { "data-normalize-issues": true })
+      ),
+      issues.map((c) => {
+        const edit2 = issueEdits[c.key] ?? { title: c.human?.title ?? c.title ?? "", elements: (c.human?.elements ?? c.elements ?? []).join("\uFF1B"), burdenOfProof: (c.human?.burdenOfProof ?? c.burdenOfProof ?? []).join("\uFF1B") };
+        return h21(
+          "div",
+          { key: c.key, "data-issue-key": c.key, style: { borderTop: "1px solid " + color.border, padding: "6px 0" } },
+          h21(
+            "div",
+            { style: line4 },
+            h21("input", { type: "checkbox", checked: issueSel.includes(c.key), onChange: (e) => setIssueSel(e.target.checked ? [...issueSel, c.key] : issueSel.filter((k) => k !== c.key)) }),
+            c.needsReview && h21("span", { style: { color: color.danger } }, "\u5F85\u6838 \xB7 " + (c.reviewReasons || []).join(",")),
+            h21("span", null, "\u4FEE\u8BA2 v" + (c.revision || 1)),
+            c.status
+          ),
+          h21("p", { "data-issue-ai-title": true, style: { margin: "2px 0" } }, "AI\uFF1A" + (c.aiOriginal?.title || c.title)),
+          h21("p", { style: { margin: "2px 0" } }, h21("small", null, "\u8981\u4EF6 " + (c.elements || []).join("\uFF1B") + " \xB7 \u4E3E\u8BC1 " + (c.burdenOfProof || []).join("\uFF1B") + " \xB7 \u6765\u6E90 " + (c.sourceQuotes || []).join("\uFF1B"))),
+          h21("div", { style: { color: (c.reviewReasons || []).some((r) => r.startsWith("unknown_fid:")) ? color.danger : color.muted, fontSize: 12 } }, "FIDs: " + (c.fids || []).join(", ") + ((c.reviewReasons || []).some((r) => r.startsWith("unknown_fid:")) ? " \u3010\u672A\u77E5 FID \u7EA2\u6807\u5F85\u6838\u3011" : "")),
+          h21(
+            "div",
+            { style: line4 },
+            h21("input", { style: { ...control2, flex: "1 1 180px" }, "aria-label": "\u4E89\u70B9\u6807\u9898 " + c.key, value: edit2.title, onChange: (e) => setIssueEdits({ ...issueEdits, [c.key]: { ...edit2, title: e.target.value } }) }),
+            h21("input", { style: { ...control2, flex: "1 1 160px" }, "aria-label": "\u4E89\u70B9\u8981\u4EF6 " + c.key, value: edit2.elements, onChange: (e) => setIssueEdits({ ...issueEdits, [c.key]: { ...edit2, elements: e.target.value } }) }),
+            h21("input", { style: { ...control2, flex: "1 1 160px" }, "aria-label": "\u4E89\u70B9\u4E3E\u8BC1 " + c.key, value: edit2.burdenOfProof, onChange: (e) => setIssueEdits({ ...issueEdits, [c.key]: { ...edit2, burdenOfProof: e.target.value } }) }),
+            button8("\u4FDD\u5B58\u4E89\u70B9", () => act(async () => {
+              if (!issueRun) throw Error("\u7F3A\u5C11\u4E89\u70B9\u8BB0\u5F55");
+              const patch = { title: edit2.title, elements: edit2.elements.split(/[；;]/).map((s) => s.trim()).filter(Boolean), burdenOfProof: edit2.burdenOfProof.split(/[；;]/).map((s) => s.trim()).filter(Boolean) };
+              await api("/analysis/issues/review", { caseId, runId: issueRun.id, issueKey: c.key, patch, expectedRevision: issueRun.revision });
+              await loadIssues();
+              setNotice("\u4E89\u70B9\u4EBA\u5DE5\u5B57\u6BB5\u5DF2\u4FDD\u5B58\u3002");
+            }), busy, { "aria-label": "\u4FDD\u5B58\u4E89\u70B9 " + c.key })
+          )
+        );
+      }),
+      button8("\u53D1\u5E03\u6240\u9009\u4E89\u70B9", () => act(async () => {
+        if (!issueRun || !issueSel.length) throw Error("\u8BF7\u5148\u52FE\u9009\u8981\u53D1\u5E03\u7684\u4E89\u70B9");
+        await api("/analysis/issues/publish", { caseId, runId: issueRun.id, keys: issueSel, expectedRevision: issueRun.revision, operationId: "issues-" + issueRun.id + "-" + issueSel.join(",") });
+        setNotice("\u6240\u9009\u4E89\u70B9\u5DF2\u6B63\u5F0F\u91C7\u7EB3\u3002");
+        await loadIssues();
+      }), busy || !issueRun, { "data-publish-issues": true })
+    ),
+    // (3) 分析区
+    h21(
+      "section",
+      { "aria-label": "\u9010\u4E89\u70B9\u6CD5\u5F8B\u5206\u6790", style: box5 },
+      h21("h4", null, "\u9010\u4E89\u70B9\u6CD5\u5F8B\u5206\u6790"),
+      h21(
+        "div",
+        { style: line4 },
+        h21("input", { style: { ...control2, flex: "1 1 220px" }, "aria-label": "\u4E89\u70B9\u6807\u9898", value: issueTitle, onChange: (e) => setIssueTitle(e.target.value) }),
+        button8("\u751F\u6210\u5206\u6790", () => act(async () => {
+          const prepared = await api("/analysis/prepare", { caseId, kind: "legal_analysis", issue: { title: issueTitle }, legalSources: [] });
+          const ran = await api("/analysis/run", { caseId, runId: prepared.run.id, expectedRevision: prepared.run.revision, outboundApproved: true });
+          const item = await api("/analysis/item?caseId=" + encodeURIComponent(caseId) + "&runId=" + encodeURIComponent(ran.run.id));
+          setAnalysis(item);
+          setNotice("\u9010\u4E89\u70B9\u6CD5\u5F8B\u5206\u6790\u5B8C\u6210\uFF1A\u539F\u6587\u5F15\u7528/\u7CFB\u7EDF\u6548\u529B/\u5206\u6790\u4E09\u5C42\u5206\u5217\u3002");
+        }), busy, { "data-start-analysis": true })
+      ),
+      h21(
+        "div",
+        { style: line4 },
+        h21("textarea", { style: { ...control2, flex: "1 1 100%", minHeight: 50 }, "aria-label": "\u624B\u5DE5\u5206\u6790\u6B63\u6587", value: manualText, onChange: (e) => setManualText(e.target.value) }),
+        button8("\u4FDD\u5B58\u624B\u5DE5\u5206\u6790", () => act(async () => {
+          const value = await api("/analysis/legal-analysis/manual", { caseId, issue: { title: issueTitle }, analysisText: manualText, legalSources: [] });
+          const item = await api("/analysis/item?caseId=" + encodeURIComponent(caseId) + "&runId=" + encodeURIComponent(value.run.id));
+          setAnalysis(item);
+          setNotice("\u5DF2\u4FDD\u5B58\u5F8B\u5E08\u624B\u5DE5\u5206\u6790\uFF08\u65AD\u7F51\u53EF\u7528\uFF09\u3002");
+        }), busy || !manualText.trim(), { "data-save-manual-analysis": true })
+      ),
+      analysis && h21(
+        "div",
+        { "data-analysis-layers": true },
+        h21("p", null, "\u5206\u6790\u8BB0\u5F55 " + analysis.run.id + " \xB7 v" + analysis.run.revision + " \xB7 \u5206\u6790\u8005 " + (analysis.payload.analysisBy || "model") + (analysis.payload.unverified ? " \xB7 \u5F85\u6838" : "")),
+        (analysis.payload.unverifiedFlags || []).length > 0 && h21("p", { style: { color: color.danger } }, "\u5F85\u6838\u6807\u8BB0\uFF1A" + (analysis.payload.unverifiedFlags || []).join("\uFF1B")),
+        h21(
+          "div",
+          { style: { display: "flex", gap: 12, flexWrap: "wrap" } },
+          h21(
+            "div",
+            { style: { flex: "1 1 220px" } },
+            h21("strong", null, "\u539F\u6587\u5F15\u7528"),
+            (analysis.payload.quoteBlocks || []).length ? (analysis.payload.quoteBlocks || []).map((q, i) => h21("p", { key: i, "data-quote-source": q.sourceId, style: { cursor: "pointer", color: "var(--ds-accent)" }, onClick: () => {
+              if (onTab) onTab("evidence");
+              if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("juscite:focus-material", { detail: { sourceId: q.sourceId } }));
+            } }, "[" + q.sourceId + "] " + q.quote + "\uFF08\u70B9\u51FB\u6309 sourceId \u5B9A\u4F4D\u6750\u6599\uFF09")) : h21("p", { style: { color: color.muted } }, "\u65E0\u9010\u5B57\u539F\u6587\u5F15\u7528"),
+            (analysis.payload.rejectedQuoteBlocks || []).map((b, i) => h21("p", { key: "r" + i, style: { color: color.danger, fontSize: 12 } }, "\u62D2\u7EDD\uFF1A" + b.sourceId + " \xB7 " + b.reason))
+          ),
+          h21(
+            "div",
+            { style: { flex: "1 1 220px" } },
+            h21("strong", null, "\u7CFB\u7EDF\u6548\u529B\u72B6\u6001"),
+            h21("p", null, analysis.payload.systemEffect || "\u672A\u63D0\u4F9B"),
+            (analysis.payload.sourceEffects || []).map((s) => h21("p", { key: s.sourceId, style: { color: s.unverified ? color.danger : color.muted } }, "\u6CD5\u6E90 " + s.sourceId + " \xB7 " + s.sourceStatus + "/" + s.validationStatus + (s.unverified ? " \xB7 \u9EC4\u6807\u5F85\u6838" : "")))
+          ),
+          h21(
+            "div",
+            { style: { flex: "1 1 220px" } },
+            h21("strong", null, "\u5F8B\u5E08\u4E0E\u6A21\u578B\u5206\u6790 \xB7 " + (analysis.payload.analysisBy || "model")),
+            h21("p", { "data-analysis-body": true }, analysis.payload.manualAnalysis || analysis.payload.coreConclusion || ""),
+            h21("p", { style: { color: color.muted } }, "\u4E0D\u786E\u5B9A\u4E8B\u9879\uFF1A" + (analysis.payload.uncertainties || []).join("\uFF1B"))
+          )
+        )
+      )
+    ),
+    // (4) 推理复核台
+    h21(
+      "section",
+      { "aria-label": "\u63A8\u7406\u590D\u6838\u53F0", style: box5 },
+      h21("h4", null, "\u63A8\u7406\u590D\u6838\u53F0"),
+      h21("div", { style: line4 }, button8("\u751F\u6210\u63A8\u7406\u5FEB\u7167", () => act(async () => {
+        const value = await api("/analysis/reasoning/generate", { caseId, frameworkCode: "contract.breach_liability.v1", outboundApproved: true });
+        await loadReasoning(value.run.id);
+        setNotice("\u63A8\u7406\u5FEB\u7167\u5DF2\u751F\u6210\uFF1Avalidation " + (value.payload.validation || "\u5F85\u6838"));
+      }), busy, { "data-generate-reasoning": true })),
+      reasoningList.map((s) => h21(
+        "p",
+        { key: s.id },
+        h21("a", { href: "#", onClick: (e) => {
+          e.preventDefault();
+          act(() => loadReasoning(s.id));
+        } }, s.id.slice(0, 8) + " \xB7 v" + s.revision + " \xB7 \u751F\u6210\u7248\u672C " + (s.generationVersion ?? "-")),
+        " ",
+        h21(ReasoningStatusBadge, { status: s.status })
+      )),
+      reasoning?.workspace && h21(
+        "div",
+        { "data-reasoning-tree": true },
+        h21("p", null, "\u5FEB\u7167 " + reasoning.activeRunId + " \xB7 " + reasoning.validation + " \xB7 " + (reasoning.workspace.claims || []).length + " \u8BF7\u6C42\u6743 / " + (reasoning.workspace.elements || []).length + " \u8981\u4EF6 / " + (reasoning.workspace.nodes || []).length + " \u4E89\u70B9\u8282\u70B9"),
+        [...(reasoning.workspace.claims || []).map((n) => ({ path: "claim", node: n })), ...(reasoning.workspace.elements || []).map((n) => ({ path: "element", node: n })), ...(reasoning.workspace.nodes || []).map((n) => ({ path: "node", node: n }))].map(({ path, node }) => {
+          const eff = node.effective || node.aiOriginal || {};
+          const edit2 = reasonEdits[node.id] ?? { text: eff.title || eff.name || eff.claim_key || eff.element_key || "", reason: "" };
+          const label = path === "claim" ? "\u8BF7\u6C42\u6743 " + node.claimKey : path === "element" ? "\u8981\u4EF6 " + (eff.name || node.elementKey) : "\u4E89\u70B9 " + (eff.title || node.nodeKey);
+          return h21(
+            "div",
+            { key: path + node.id, "data-reasoning-node": node.id, style: { borderTop: "1px dashed " + color.border, padding: "4px 0" } },
+            h21(
+              "div",
+              { style: line4 },
+              h21("input", { type: "checkbox", disabled: readOnly2, checked: adoptSel.includes(node.id), onChange: (e) => setAdoptSel(e.target.checked ? [...adoptSel, node.id] : adoptSel.filter((id2) => id2 !== node.id)) }),
+              h21("span", { style: { fontWeight: 600 } }, label),
+              h21(ReasoningStatusBadge, { status: node.reviewStatus || "pending" }),
+              node.aiOriginal?.title && h21("small", null, "AI \u539F\u7A3F\uFF1A" + node.aiOriginal.title),
+              node.humanRevision && h21("small", null, "\u4EBA\u5DE5\uFF1A" + JSON.stringify(node.humanRevision)),
+              node.projectedIssueId && h21("small", null, "\u6295\u5F71 issueId " + node.projectedIssueId + " \xB7 \u6765\u6E90 legal_reasoning")
+            ),
+            readOnly2 ? null : h21(
+              "div",
+              { style: line4 },
+              h21("input", { style: { ...control2, flex: "1 1 200px" }, "aria-label": "\u4FEE\u8BA2\u5185\u5BB9 " + node.id, value: edit2.text ?? "", onChange: (e) => setReasonEdits({ ...reasonEdits, [node.id]: { ...edit2, text: e.target.value } }) }),
+              h21("input", { style: { ...control2, flex: "1 1 160px" }, "aria-label": "\u4FEE\u8BA2\u7406\u7531 " + node.id, placeholder: "\u4FEE\u8BA2\u7406\u7531", value: edit2.reason ?? "", onChange: (e) => setReasonEdits({ ...reasonEdits, [node.id]: { ...edit2, reason: e.target.value } }) }),
+              button8("\u4FEE\u8BA2\u8282\u70B9", () => act(async () => {
+                const patch = path === "node" ? { title: edit2.text } : path === "element" ? { name: edit2.text } : { priority: edit2.text };
+                const value = await api("/analysis/reasoning/revise", { caseId, runId: reasoning.activeRunId, nodePath: path, nodeId: node.id, patch, reason: edit2.reason || "\u4EBA\u5DE5\u4FEE\u8BA2", expectedRevision: activeRun.revision });
+                await loadReasoning(reasoning.activeRunId);
+                setNotice("\u8282\u70B9\u5DF2\u4FEE\u8BA2 v" + (value.node.revision || 1));
+              }), busy, { "aria-label": "\u4FEE\u8BA2\u8282\u70B9 " + node.id })
+            )
+          );
+        }),
+        h21(
+          "div",
+          { style: line4 },
+          button8("\u91C7\u7EB3\u6240\u9009", () => act(async () => {
+            if (!adoptSel.length) throw Error("\u8BF7\u5148\u52FE\u9009\u8981\u91C7\u7EB3\u7684\u8282\u70B9");
+            const value = await api("/analysis/reasoning/adopt", { caseId, runId: reasoning.activeRunId, nodeIds: adoptSel, reason: "\u4EBA\u5DE5\u91C7\u7EB3", expectedRevision: activeRun.revision });
+            setNotice("\u5DF2\u91C7\u7EB3 " + value.adoptedNodeIds.length + " \u4E2A\u8282\u70B9\uFF0C\u62D2\u7EDD " + value.refused.length + " \u9879");
+            await loadReasoning(reasoning.activeRunId);
+          }), busy || readOnly2 || !adoptSel.length, { "data-adopt-reasoning": true }),
+          button8("\u6295\u5F71\u5230\u4E89\u70B9\u533A", () => act(async () => {
+            const value = await api("/analysis/reasoning/project", { caseId, runId: reasoning.activeRunId });
+            setNotice("\u6295\u5F71\u5B8C\u6210\uFF1A" + value.projections.length + " \u9879\uFF08\u65B0\u5EFA " + value.created + " / \u590D\u7528 " + value.reused + "\uFF09\xB7 " + value.note);
+            await loadReasoning(reasoning.activeRunId);
+          }), busy || !activeRun || activeRun.status !== "adopted", { "data-project-reasoning": true })
+        ),
+        (reasoning.projections || []).map((p) => h21("p", { key: p.issueId, "data-projection-source": p.source }, "\u6295\u5F71 " + p.issueId + " \xB7 " + p.title + " \xB7 \u6765\u6E90 " + p.source + " \xB7 \u5173\u8054 FID " + ((p.relatedFactIds || []).join(",") || "\u65E0") + " \xB7 " + (p.pendingTarget || "\u5F85\u63A5\u5E95\u7A3F"))),
+        reasoning.projectionNote && h21("p", { style: { color: color.muted } }, reasoning.projectionNote)
+      )
+    ),
+    // (5) 请求权过滤区
+    h21(
+      "section",
+      { "aria-label": "\u8BF7\u6C42\u6743\u8FC7\u6EE4", style: box5 },
+      h21("h4", null, "\u8BF7\u6C42\u6743\u8FC7\u6EE4"),
+      h21("p", { style: { color: color.muted } }, "\u5019\u9009\u6765\u81EA\u5F53\u524D\u63A8\u7406\u5FEB\u7167\u7684\u8BF7\u6C42\u6743\u6E05\u5355\uFF1B\u4EC5\u52FE\u9009\u7684 kept keys \u4FDD\u7559\uFF0C\u672A\u9009\u4E0D\u9ED8\u7559\u8FDD\u7EA6\u635F\u5BB3\u8D54\u507F\uFF08fail-closed\uFF09\u3002"),
+      (reasoning?.candidate?.claims || []).map((claim) => h21(
+        "label",
+        { key: claim.claim_key, style: { display: "block" } },
+        h21("input", { type: "checkbox", checked: keptKeys.includes(claim.claim_key), onChange: (e) => setKeptKeys(e.target.checked ? [...keptKeys, claim.claim_key] : keptKeys.filter((k) => k !== claim.claim_key)) }),
+        claim.claim_key + " \xB7 " + claim.claim_type
+      )),
+      h21("div", { style: line4 }, button8("\u8FC7\u6EE4\u8BF7\u6C42\u6743", () => act(async () => {
+        if (!keptKeys.length) {
+          setClaimsFilter({ error: "claims_none_selected", message: "\u8BF7\u5148\u52FE\u9009\u81F3\u5C11\u4E00\u4E2A\u8BF7\u6C42\u6743\uFF1B\u65E0\u9009\u4E2D\u4E0D\u751F\u6210\u7ED3\u8BBA\u3002" });
+          return;
+        }
+        const candidate2 = reasoning?.candidate;
+        if (!candidate2) throw Error("\u8BF7\u5148\u751F\u6210\u63A8\u7406\u5FEB\u7167\u6216\u63D0\u4F9B\u8BF7\u6C42\u6743\u5019\u9009");
+        const prepared = await api("/analysis/prepare", { caseId, kind: "claims_filter", candidate: candidate2, keptClaimKeys: keptKeys, caseType: reasoning?.payload?.caseType });
+        const ran = await api("/analysis/run", { caseId, runId: prepared.run.id, expectedRevision: prepared.run.revision, outboundApproved: true });
+        const item = await api("/analysis/item?caseId=" + encodeURIComponent(caseId) + "&runId=" + encodeURIComponent(ran.run.id));
+        setClaimsFilter({ result: item.payload.result, formalConclusion: item.payload.formalConclusion });
+        setNotice("\u8FC7\u6EE4\u5B8C\u6210\uFF1A\u4FDD\u7559 " + item.payload.result.keptClaimKeys.length + " \u4E2A\u8BF7\u6C42\u6743\uFF0C\u6392\u9664 " + item.payload.result.excludedClaims.length + " \u4E2A\u3002");
+      }), busy, { "data-filter-claims": true })),
+      claimsFilter?.error && h21("p", { role: "alert", style: { color: color.danger } }, claimsFilter.error + " \xB7 " + claimsFilter.message),
+      claimsFilter?.result && h21(
+        "div",
+        null,
+        h21("p", null, "\u4FDD\u7559\uFF1A" + claimsFilter.result.keptClaimKeys.join("\u3001") + " \xB7 \u6B63\u5F0F\u7ED3\u8BBA\uFF1A" + (claimsFilter.formalConclusion ? "\u662F" : "\u5426")),
+        (claimsFilter.result.excludedClaims || []).map((c) => h21("p", { key: c.claimKey, style: { color: color.muted } }, "\u6392\u9664 " + c.claimKey + "\uFF08" + c.claimType + "\uFF09\xB7 \u7406\u7531 " + c.reason))
+      )
+    ),
+    // (6) 交付区
+    h21(
+      "section",
+      { "aria-label": "\u4EA4\u4ED8\u4E0E\u91CD\u8BD5", style: box5 },
+      h21("h4", null, "\u4EA4\u4ED8\u4E0E\u91CD\u8BD5"),
+      h21(
+        "div",
+        { style: line4 },
+        h21("input", { style: { ...control2, flex: "1 1 180px" }, "aria-label": "\u4EA4\u4ED8\u6807\u9898", value: deliverTitle, onChange: (e) => setDeliverTitle(e.target.value) }),
+        button8("\u5237\u65B0\u5206\u6790\u8BB0\u5F55", () => act(async () => {
+          await loadAnalysis();
+          setNotice("\u5206\u6790\u8BB0\u5F55\u5DF2\u5237\u65B0\u3002");
+        }), busy)
+      ),
+      analysisRuns.map((r) => h21(
+        "label",
+        { key: r.id, style: { display: "block" } },
+        h21("input", { type: "checkbox", checked: deliverSel.includes(r.id), onChange: (e) => setDeliverSel(e.target.checked ? [...deliverSel, r.id] : deliverSel.filter((x) => x !== r.id)) }),
+        r.id.slice(0, 8) + " \xB7 v" + r.revision + " \xB7 " + r.status + " \xB7 " + new Date(r.updatedAt).toLocaleString()
+      )),
+      h21("div", { style: line4 }, button8("\u786E\u8BA4\u4EA4\u4ED8\u6240\u9009", () => act(async () => {
+        if (!deliverSel.length) throw Error("\u8BF7\u5148\u52FE\u9009\u8981\u4EA4\u4ED8\u7684\u5206\u6790\u8BB0\u5F55");
+        const preview = await api("/analysis/deliver", { caseId, analysisRunIds: deliverSel, preview: true, title: deliverTitle });
+        const desc = (preview.items || []).map((i) => i.runId + " v" + i.revision + (i.unverified ? " [\u672A\u6838:" + (i.unverifiedFlags || []).join(",") + "]" : "")).join("\n");
+        if (typeof window !== "undefined" && !window.confirm("\u786E\u8BA4\u4EA4\u4ED8\u4EE5\u4E0B\u5206\u6790\u96C6\u5408\uFF1F\n" + desc + "\n\u672A\u6838\u9879\u4E0D\u9690\u85CF\uFF1B\u7F3A\u9879 " + (preview.missing || []).length + " \u9879")) return;
+        const expectedRevisions = Object.fromEntries((preview.items || []).map((i) => [i.runId, i.revision]));
+        const value = await api("/analysis/deliver", { caseId, analysisRunIds: deliverSel, expectedRevisions, title: deliverTitle });
+        setDelivery(value);
+        setNotice(value.delivered ? "\u4EA4\u4ED8\u5B8C\u6210\uFF1A" + value.document.filename : value.adopted ? "\u5206\u6790\u5DF2\u91C7\u7EB3\uFF0CDOCX \u751F\u6210\u5931\u8D25\uFF0C\u53EF\u91CD\u8BD5\u3002" : "\u4EA4\u4ED8\u672A\u5B8C\u6210");
+        await loadAnalysis();
+      }), busy, { "data-deliver": true })),
+      delivery && h21(
+        "div",
+        { "data-delivery-result": true },
+        h21("p", null, "adopted=" + delivery.adopted + " \xB7 delivered=" + delivery.delivered + (delivery.reused ? " \xB7 \u590D\u7528\u5DF2\u6709\u6587\u6863" : "")),
+        delivery.delivered && delivery.document && h21("p", null, "DOCX\uFF1A" + delivery.document.filename),
+        delivery.delivered === false && h21(
+          "div",
+          { style: line4 },
+          h21("span", null, "\u90E8\u5206\u5B8C\u6210 \xB7 retryToken " + delivery.retryToken),
+          button8("\u91CD\u8BD5\u4EA4\u4ED8", () => act(async () => {
+            const expectedRevisions = Object.fromEntries(deliverSel.map((id2) => [id2, analysisRuns.find((r) => r.id === id2)?.revision ?? 1]));
+            const value = await api("/analysis/deliver", { caseId, analysisRunIds: deliverSel, expectedRevisions, title: deliverTitle, retryToken: delivery.retryToken });
+            setDelivery(value);
+            setNotice(value.delivered ? "\u91CD\u8BD5\u6210\u529F\uFF1A" + value.document.filename : "\u91CD\u8BD5\u4ECD\u672A\u5B8C\u6210\uFF0C\u53EF\u518D\u6B21\u91CD\u8BD5\u3002");
+            await loadAnalysis();
+          }), busy, { "data-retry-deliver": true })
+        ),
+        (delivery.missing || []).length > 0 && h21("p", { style: { color: color.danger } }, "\u7F3A\u9879\uFF1A" + delivery.missing.map((m) => m.runId + "(" + m.reason + ")").join("\u3001")),
+        delivery.scope && h21("p", { style: { color: color.muted } }, delivery.scope)
+      )
     )
   );
 }

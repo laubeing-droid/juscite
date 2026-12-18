@@ -3903,3 +3903,671 @@ section('P04-W12', '文书取证校对、成稿质量审查与检索定位（Pro
     try { rmSync(tmpRoot, { recursive: true, force: true }); } catch { /* 收工清理失败不掩盖测试结论 */ }
   }
 })
+
+section('P04-W06', 'element-templates事实/争点/法律分析工作单元、复核-发布链、请求权过滤闸与受控推理快照复核台', async () => {
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {default:assert}=await import('node:assert/strict')
+  const {join,dirname}=await import('node:path')
+  const {writeFileSync,existsSync,readFileSync,readdirSync}=await import('node:fs')
+  const {spawnSync}=await import('node:child_process')
+  const {DatabaseSync}=await import('node:sqlite')
+  const {setTimeout:sleep}=await import('node:timers/promises')
+  const {pathToFileURL}=await import('node:url')
+  let threadCount=0,interrupted=0,live=null,pendingText='',docsMode='ok'
+  let script=[]
+  const submissions=[],requests=new Set(),docsRequests=[]
+  const completeTurn=text=>({status:'completed',structuredOutput:{requested:'strict',transport:'native_schema',validationOwner:'caller'},items:[{kind:'assistant_text',text}]})
+  const extra=async(req,res,url)=>{
+    const reply=(data,status=200)=>{res.writeHead(status,{'content-type':'application/json'});res.end(JSON.stringify(data));return true}
+    if(url.pathname==='/v1/dsh/plugin-api/api/juscite-docs/review/revisions'){
+      let bodyText=''
+      for await(const chunk of req)bodyText+=chunk
+      const body=JSON.parse(bodyText)
+      docsRequests.push(body)
+      if(docsMode==='fail')return reply({ok:false,message:'synthetic docs failure',code:'synthetic_docs_failure'},500)
+      return reply({ok:true,path:'synthetic/'+body.filename,filename:body.filename,bytes:64,base64:'UEsDBAo='})
+    }
+    if(!url.pathname.startsWith('/v1/threads'))return false
+    if(url.pathname==='/v1/threads')return reply({id:'w06-thread-'+(++threadCount)})
+    if(url.pathname.endsWith('/interrupt')){interrupted++;live={status:'aborted'};return reply({ok:true})}
+    if(req.method==='GET')return reply(live)
+    let text=''
+    for await(const chunk of req)text+=chunk
+    const body=JSON.parse(text)
+    const key=url.pathname+':'+body.clientRequestId
+    if(requests.has(key))return reply({code:'turn_request_conflict'},409)
+    requests.add(key)
+    submissions.push(body)
+    const next=script.shift()
+    if(next===undefined)return reply({message:'unexpected synthetic model call: '+body.displayText},500)
+    if(next&&next.wait){pendingText=next.text;live={status:'running'}}
+    else live=completeTurn(typeof next==='string'?next:JSON.stringify(next))
+    return reply({turnId:'w06-turn-'+submissions.length})
+  }
+  const rig=await absorbRig({plugins:['cases'],domain:'cases',extra})
+  try{
+    const {api,request}=rig
+    const create=async title=>(await api('/workbench/save',{title,party:'合成委托人',our_role:'原告代理人',case_type:'civil_first',case_status:'draft',opened_on:'2026-12-01',closed_on:'',amount_cents:0,agency_fee_cents:''})).case
+    const caseObj=await create('P04W06合成案')
+    const caseId=caseObj.id
+    const other=await create('P04W06隔离案')
+    const expectError=async(path,body,status,code)=>{
+      const r=await request(path,body)
+      assert.equal(r.status,status,JSON.stringify(r.body))
+      assert.equal(r.body.code,code,JSON.stringify(r.body))
+      return r.body
+    }
+    const mkMaterial=async(name,text)=>{
+      const path=join(rig.root,name)
+      writeFileSync(path,'原件'+name)
+      const {id}=await api('/evidence',{caseId,name,fromPath:path})
+      await api('/evidence/text',{evidenceId:id,text})
+      return id
+    }
+    const longProse='合成长材料段。'.repeat(2200)  // >14000 chars triggers batching
+    const matLong=await mkMaterial('长材料.txt',longProse+'\n2026年3月1日双方签订合成设备买卖合同。\n')
+    const matB=await mkMaterial('第二份.txt','第二份合成材料：合成公司主张已交付全部设备；合成相对方主张未收到任何设备。\n')
+    const matPending=await mkMaterial('待补材料.txt','另需补充合成付款凭证。\n')
+
+    // ── 1. 事实提取：两批、预算显示、重复合并、矛盾保留、pending-only ──
+    const factBatch1={
+      case_summary:'合成事实摘要一',parties:{claimant:'合成公司',employer:'',other_parties:['合成相对方']},
+      key_facts:[
+        {category:'fact',content:'2026年3月1日双方签订合成设备买卖合同',confidence:'高',source:'合成材料',materialId:matLong,quote:'2026年3月1日双方签订合成设备买卖合同'},
+        {category:'fact',content:'合成公司主张已交付全部设备',confidence:'中',source:'合成材料',materialId:matB,quote:'合成公司主张已交付全部设备'},
+        {category:'fact',content:'2026年4月10日合成公司开具合成发票',confidence:'中',source:'合成材料',materialId:matLong},
+        {category:'fact',content:'合成相对方于2026年4月20日提出质量异议',confidence:'中',source:'合成材料'},
+        {category:'legal_eval',content:'该未付款行为构成法律上的违约评价',confidence:'低',source:'合成材料'},
+        {category:'unverified',content:'合成证人陈述尚未核验',confidence:'低',source:'合成材料'},
+      ],
+      timeline:[{date:'2026-03-01',event:'签订合成合同'}],pending_facts:[],fact_confidence:'中',
+    }
+    const factBatch2={
+      case_summary:'合成事实摘要二',parties:{claimant:'合成公司',employer:'',other_parties:['合成相对方']},
+      key_facts:[
+        {category:'fact',content:'合成公司主张已交付全部设备但合成相对方主张未收到任何设备',confidence:'中',source:'合成材料',materialId:matB},
+        {category:'fact',content:'2026年5月5日合成公司催告付款',confidence:'中',source:'合成材料'},
+        {category:'fact',content:'合同约定合成设备总价为合成金额壹佰万元',confidence:'中',source:'合成材料'},
+        {category:'fact',content:'合成相对方仅支付合成预付款二十万元',confidence:'中',source:'合成材料'},
+        {category:'fact',content:'2026年5月20日合成相对方复函称设备存在瑕疵',confidence:'中',source:'合成材料'},
+        {category:'fact',content:'合成合同约定交货期限为2026年4月1日前',confidence:'中',source:'合成材料'},
+        {category:'fact',content:'合成公司已按约完成设备安装调试',confidence:'中',source:'合成材料'},
+        {category:'fact',content:'2026年3月1日双方签订合成设备买卖合同',confidence:'高',source:'合成材料',materialId:matLong,quote:'2026年3月1日双方签订合成设备买卖合同'},
+      ],
+      timeline:[],pending_facts:[],fact_confidence:'中',
+    }
+    const factPrepared=await api('/analysis/prepare',{caseId,kind:'fact_extraction',materialIds:[matLong,matB]})
+    assert.equal(factPrepared.batchCount,2,'大材料触发两批')
+    assert.equal(factPrepared.runs.length,2)
+    assert.deepEqual(factPrepared.runs.map(r=>r.refs.batch),[1,2],'批次号入 input_refs_json.batch')
+    assert.equal(factPrepared.coverage.totalChars,longProse.length+'\n2026年3月1日双方签订合成设备买卖合同。\n'.length+'第二份合成材料：合成公司主张已交付全部设备；合成相对方主张未收到任何设备。\n'.length)
+    script=[factBatch1,factBatch2]
+    const factRun1=await api('/analysis/run',{caseId,runId:factPrepared.runs[0].id,expectedRevision:factPrepared.runs[0].revision,outboundApproved:true})
+    assert.equal(factRun1.run.status,'completed')
+    const factRun2=await api('/analysis/run',{caseId,runId:factPrepared.runs[1].id,expectedRevision:factPrepared.runs[1].revision,outboundApproved:true})
+    assert.equal(factRun2.run.status,'completed')
+    assert.match(submissions.at(-2).prompt,/第 1\/2 批/)
+    assert.match(submissions.at(-1).prompt,/第 2\/2 批/)
+    const merged=await api('/analysis/facts/merged?caseId='+encodeURIComponent(caseId))
+    assert.equal(merged.groups.length,1)
+    const mainGroup=merged.groups[0]
+    assert.equal(mainGroup.candidates.length,13,'13 条事实跨批不漏不重')
+    assert.equal(mainGroup.duplicateMerged,1,'精确重复合并 1 条')
+    assert.equal(mainGroup.completedBatches,2)
+    assert.equal(mainGroup.remainingBatches,0)
+    assert.equal(mainGroup.coverage.totalChars,factPrepared.coverage.totalChars)
+    const texts=mainGroup.candidates.map(c=>c.text)
+    assert.equal(new Set(texts).size,13)
+    assert.ok(texts.includes('合成公司主张已交付全部设备')&&texts.includes('合成公司主张已交付全部设备但合成相对方主张未收到任何设备'),'矛盾/子串两条独立保留')
+    const cats=new Set(mainGroup.candidates.map(c=>c.category))
+    assert.deepEqual([...cats].sort(),['fact','legal_eval','unverified'],'事实/法律评价/未核分列')
+    script=[{case_summary:'',parties:{claimant:'',employer:'',other_parties:[]},key_facts:[],timeline:[],pending_facts:['待补：合成付款凭证编号'],fact_confidence:'低'}]
+    const pendingPrepared=await api('/analysis/prepare',{caseId,kind:'fact_extraction',materialIds:[matPending]})
+    assert.equal(pendingPrepared.runs.length,1)
+    const pendingRun=await api('/analysis/run',{caseId,runId:pendingPrepared.runs[0].id,expectedRevision:pendingPrepared.runs[0].revision,outboundApproved:true})
+    assert.equal(pendingRun.run.status,'completed')
+    const pendingItem=await api('/analysis/item?caseId='+encodeURIComponent(caseId)+'&runId='+encodeURIComponent(pendingRun.run.id))
+    assert.equal(pendingItem.payload.note,'只有待补事项')
+    assert.equal(pendingItem.payload.pendingOnly,true)
+    assert.ok(pendingItem.payload.candidates.every(c=>c.pendingOnly===true))
+    const merged2=await api('/analysis/facts/merged?caseId='+encodeURIComponent(caseId))
+    assert.ok(merged2.groups.some(g=>g.pendingOnly&&g.note==='只有待补事项'))
+    console.log('fact extraction batches/merge/contradiction/pending-only PASS')
+
+    // ── 2. 事实复核-发布链：编辑、CAS 409、basis_stale、同 operationId 重试一个快照 ──
+    const factPick=mainGroup.candidates.find(c=>c.text==='2026年3月1日双方签订合成设备买卖合同')
+    const factSourceRunId=factPick.sourceCandidateKeys[0].runId
+    const factSourceKey=factPick.sourceCandidateKeys[0].factKey
+    const factRunRow=(await api('/analysis/runs?caseId='+encodeURIComponent(caseId))).items.find(r=>r.id===factSourceRunId)
+    assert.ok(factRunRow)
+    const factItemBefore=await api('/analysis/item?caseId='+encodeURIComponent(caseId)+'&runId='+encodeURIComponent(factSourceRunId))
+    const factReview=await api('/analysis/facts/review',{caseId,runId:factSourceRunId,factKey:factSourceKey,patch:{text:'2026年3月1日双方签订合成设备买卖合同（律师补录）'},expectedRevision:factItemBefore.run.revision})
+    assert.equal(factReview.candidate.human.text,'2026年3月1日双方签订合成设备买卖合同（律师补录）')
+    assert.equal(factReview.candidate.revision,2)
+    assert.equal(factReview.run.revision,factItemBefore.run.revision+1)
+    await expectError('/analysis/facts/review',{caseId,runId:factSourceRunId,factKey:factSourceKey,patch:{text:'旧窗口'},expectedRevision:factItemBefore.run.revision},409,'analysis_revision_conflict')
+    const factItemAfterReview=await api('/analysis/item?caseId='+encodeURIComponent(caseId)+'&runId='+encodeURIComponent(factSourceRunId))
+    assert.equal(factItemAfterReview.payload.adoption,undefined,'普通保存不冒正式采纳')
+    const publishRev=factItemAfterReview.run.revision
+    const published=await api('/analysis/facts/publish',{caseId,runId:factSourceRunId,keys:[factSourceKey],expectedRevision:publishRev,operationId:'op-fact-1'})
+    assert.equal(published.adoption.snapshotKey,factSourceRunId+':'+(publishRev+1))
+    assert.ok(published.adoption.adoptedAt>0)
+    const replay=await api('/analysis/facts/publish',{caseId,runId:factSourceRunId,keys:[factSourceKey],expectedRevision:publishRev,operationId:'op-fact-1'})
+    assert.equal(replay.replayed,true)
+    assert.equal(replay.adoption.snapshotKey,published.adoption.snapshotKey,'同操作 ID 重试取同快照')
+    assert.equal(replay.run.revision,published.run.revision,'重试不再推进版本')
+    await api('/evidence/text',{evidenceId:matLong,text:longProse+'\n2026年3月1日双方签订合成设备买卖合同（材料已改版）。\n'})
+    const stalePick=mainGroup.candidates.find(c=>c.text==='2026年4月10日合成公司开具合成发票')
+    const stalePub=await request('/analysis/facts/publish',{caseId,runId:factSourceRunId,keys:[stalePick.sourceCandidateKeys[0].factKey],expectedRevision:replay.run.revision})
+    assert.equal(stalePub.status,409,JSON.stringify(stalePub.body))
+    assert.equal(stalePub.body.code,'basis_stale')
+    assert.ok(Array.isArray(stalePub.body.stale)&&stalePub.body.stale.length>0,'basis_stale 列明过期项')
+    assert.ok(stalePub.body.stale.every(x=>x.materialId===matLong&&x.sourceRevision))
+    console.log('facts review CAS/publish/replay/basis_stale PASS')
+
+    // ── 3. 争点识别：混合 FID、7 条全保、人工编辑后二次 normalize 不覆盖 ──
+    const facts007=[1,2,3,4,5,6,7].map(n=>({fid:`f00${n}`,text:`合成已确认事实${n}：合成主体行为与结果。`,revision:`rev-f00${n}`,factVersion:1}))
+    const factRefs=Object.fromEntries(facts007.map(f=>[f.fid,{fact_id:f.fid,fact_version:f.factVersion,fact_revision:f.revision}]))
+    const issueResponse={issues:[
+      {title:'合同是否有效成立？',elements:['主体要件','意思表示'],burdenOfProof:['主张方证明'],fids:['f001','f002'],sourceQuotes:['合成已确认事实1'],issueType:'合同成立与效力',importance:'高',description:'待裁判问题一'},
+      {title:'付款义务是否已经届期？',elements:['要件一'],burdenOfProof:['主张方证明'],fids:['f003'],sourceQuotes:['合成已确认事实3'],issueType:'履行与违约',importance:'高'},
+      {title:'合成设备质量瑕疵责任如何承担',elements:['要件一'],burdenOfProof:['主张方证明'],fids:['f004'],sourceQuotes:['事实4'],issueType:'履行与违约',importance:'中'},
+      {title:'解除通知是否有效到达？',elements:['要件一'],burdenOfProof:['解除方证明'],fids:['f005'],sourceQuotes:['事实5'],issueType:'解除与终止',importance:'中'},
+      {title:'违约金约定是否过高？',elements:['要件一'],burdenOfProof:['抗辩方证明'],fids:['f006'],sourceQuotes:['事实6'],issueType:'一般法律争点',importance:'低'},
+      {title:'损失范围是否具有因果关系？',elements:Array.from({length:10},(_,i)=>'要件'+(i+1)),burdenOfProof:['主张方证明'],fids:['f007'],sourceQuotes:['事实7'],issueType:'一般法律争点',importance:'中'},
+      {title:'虚构事实是否影响责任？',elements:['要件一','要件二'],burdenOfProof:['主张方证明'],fids:['f001','f999'],sourceQuotes:['虚构来源'],issueType:'一般法律争点',importance:'高'},
+    ]}
+    script=[issueResponse]
+    const issuePrep=await api('/analysis/prepare',{caseId,kind:'issue_identification',facts:facts007,factBasisRevision:'facts-snap-1',caseType:'建设工程合同'})
+    const issueRun=await api('/analysis/run',{caseId,runId:issuePrep.run.id,expectedRevision:issuePrep.run.revision,outboundApproved:true})
+    assert.equal(issueRun.run.status,'completed')
+    const issueItem=await api('/analysis/item?caseId='+encodeURIComponent(caseId)+'&runId='+encodeURIComponent(issuePrep.run.id))
+    const issueList=issueItem.payload.issues
+    assert.equal(issueList.length,7,'7 个独特争点全部保留')
+    const mixed=issueList.find(c=>c.fids.includes('f999'))
+    assert.equal(mixed.needsReview,true,'未知 FID 整项 needs_review')
+    assert.ok(mixed.reviewReasons.includes('unknown_fid:f999'),'未知项具名显示')
+    assert.ok(mixed.fids.includes('f999'),'不静默删未知 FID')
+    assert.ok(issueList.find(c=>c.elements.length===10),'关联超过 8 保完整')
+    const statementIssue=issueList.find(c=>c.title==='合成设备质量瑕疵责任如何承担')
+    assert.equal(statementIssue.title,'合成设备质量瑕疵责任如何承担','不强行加是否改写标题')
+    assert.ok(statementIssue.qualityHints.includes('title_not_question_form'))
+    const edit1=await api('/analysis/issues/review',{caseId,runId:issuePrep.run.id,issueKey:issueList[0].key,patch:{title:'人工修订标题一？',elements:['人工要件甲']},expectedRevision:issueItem.run.revision})
+    assert.equal(edit1.candidate.human.title,'人工修订标题一？')
+    const edit2=await api('/analysis/issues/review',{caseId,runId:issuePrep.run.id,issueKey:issueList[1].key,patch:{burdenOfProof:['人工举证责任']},expectedRevision:edit1.run.revision})
+    assert.deepEqual(edit2.candidate.human.burdenOfProof,['人工举证责任'])
+    const norm=await api('/analysis/issues/normalize',{caseId,runId:issuePrep.run.id,expectedRevision:edit2.run.revision})
+    const norm1=norm.issues.find(c=>c.key===edit1.candidate.key)
+    const norm2=norm.issues.find(c=>c.key===edit2.candidate.key)
+    assert.equal(norm1.human.title,'人工修订标题一？','二次 normalize 保留人工标题')
+    assert.equal(norm1.title,'人工修订标题一？')
+    assert.deepEqual(norm1.aiOriginal.title,'合同是否有效成立？')
+    assert.deepEqual(norm2.human.burdenOfProof,['人工举证责任'])
+    assert.equal(norm.issues.find(c=>c.fids.includes('f999')).needsReview,true)
+    const issueRevNow=norm.run.revision
+    await expectError('/analysis/issues/publish',{caseId,runId:issuePrep.run.id,keys:[issueList[0].key],expectedRevision:issueRevNow-1},409,'analysis_revision_conflict')
+    const issuePublished=await api('/analysis/issues/publish',{caseId,runId:issuePrep.run.id,keys:[issueList[0].key],expectedRevision:issueRevNow,operationId:'op-issue-1'})
+    assert.equal(issuePublished.adoption.snapshotKey,issuePrep.run.id+':'+(issueRevNow+1))
+    const issueReplay=await api('/analysis/issues/publish',{caseId,runId:issuePrep.run.id,keys:[issueList[0].key],expectedRevision:issueRevNow,operationId:'op-issue-1'})
+    assert.equal(issueReplay.replayed,true)
+    assert.equal(issueReplay.adoption.snapshotKey,issuePublished.adoption.snapshotKey)
+    await expectError('/analysis/issues/publish',{caseId,runId:issuePrep.run.id,keys:[mixed.key],expectedRevision:issueReplay.run.revision},409,'candidate_needs_review')
+    await expectError('/analysis/prepare',{caseId,kind:'issues_dummy'},409,'analysis_unavailable')
+    console.log('issue identification FID gate/normalize-preserve/publish CAS PASS')
+
+    // ── 4. 逐争点法律分析：三层区分、改写/虚构来源拒绝、unknown 黄标、手工入口 ──
+    const legalSources=[
+      {sourceId:'L1',title:'合成民法典',articleNumber:'第509条',versionLabel:'2026版',articleText:'当事人应当按照约定全面履行自己的义务。',sourceStatus:'effective',validationStatus:'verified',validationMessages:[]},
+      {sourceId:'L2',title:'合成未知法源',articleNumber:'第1条',versionLabel:'未定',articleText:'未知法源原文保留。',sourceStatus:'UNKNOWN',validationStatus:'未校验',validationMessages:[]},
+    ]
+    const legalIssue={title:'合同是否有效成立？',description:'合成争点描述'}
+    const legalResponse={
+      coreConclusion:'合成核心结论：现有结构支持形成初步主张，尚需核验。',riskLevel:'中',mainReasons:['理由甲'],legalDirections:['方向甲'],counterArguments:['反方乙'],uncertainties:['不确定项'],evidenceNeeds:['证据需求甲'],nextActions:['下一步甲'],confidence:'中',
+      quoteBlocks:[{sourceId:'L1',quote:'当事人可以随意变更合同义务。'},{sourceId:'S9',quote:'虚构条文'}],
+      systemEffect:'部分法源未核',analysisBy:'model',unverifiedFlags:[],
+    }
+    script=[legalResponse]
+    const legalPrep=await api('/analysis/prepare',{caseId,kind:'legal_analysis',issue:legalIssue,facts:facts007,factBasisRevision:'facts-snap-1',legalSources})
+    const legalRun=await api('/analysis/run',{caseId,runId:legalPrep.run.id,expectedRevision:legalPrep.run.revision,outboundApproved:true})
+    assert.equal(legalRun.run.status,'completed')
+    const legalItem=await api('/analysis/item?caseId='+encodeURIComponent(caseId)+'&runId='+encodeURIComponent(legalPrep.run.id))
+    const lp=legalItem.payload
+    assert.equal(lp.quoteBlocks.length,0,'改写条文与虚构来源不进原文栏')
+    assert.equal(lp.rejectedQuoteBlocks.find(b=>b.sourceId==='L1').reason,'quote_not_verbatim')
+    assert.equal(lp.rejectedQuoteBlocks.find(b=>b.sourceId==='S9').reason,'unknown_source_id')
+    assert.ok(lp.unverifiedFlags.includes('unknown_source:L2'))
+    assert.ok(lp.unverifiedFlags.includes('quote_modified:L1'))
+    assert.ok(lp.unverifiedFlags.includes('unknown_source_id:S9'))
+    assert.equal(lp.sourceEffects.find(s=>s.sourceId==='L2').unverified,true,'unknown 法源黄标待核')
+    assert.equal(lp.sourceEffects.find(s=>s.sourceId==='L1').unverified,false)
+    assert.equal(lp.unverified,true)
+    assert.equal(lp.reviewNote,'待核')
+    assert.equal(lp.analysisBy,'model')
+    assert.match(lp.rendered,/核心结论：合成核心结论/)
+    const legalGood={
+      coreConclusion:'合成核心结论二',riskLevel:'低',mainReasons:['理由'],legalDirections:['方向'],counterArguments:['反方'],uncertainties:[],evidenceNeeds:['证据'],nextActions:['行动'],confidence:'中',
+      quoteBlocks:[{sourceId:'L1',quote:'当事人应当按照约定全面履行自己的义务。'}],systemEffect:'系统效力已核',analysisBy:'model',unverifiedFlags:[],
+    }
+    script=[legalGood]
+    const legalPrep2=await api('/analysis/prepare',{caseId,kind:'legal_analysis',issue:{title:'付款义务是否已经届期？'},facts:facts007,factBasisRevision:'facts-snap-1',legalSources})
+    const legalRun2=await api('/analysis/run',{caseId,runId:legalPrep2.run.id,expectedRevision:legalPrep2.run.revision,outboundApproved:true})
+    assert.equal(legalRun2.run.status,'completed')
+    const legalItem2=await api('/analysis/item?caseId='+encodeURIComponent(caseId)+'&runId='+encodeURIComponent(legalPrep2.run.id))
+    assert.equal(legalItem2.payload.quoteBlocks.length,1,'真实原文逐字进入原文栏')
+    assert.equal(legalItem2.payload.quoteBlocks[0].sourceId,'L1')
+    assert.equal(legalItem2.payload.quoteBlocks[0].verbatim,true)
+    const manual=await api('/analysis/legal-analysis/manual',{caseId,issue:{title:'解除通知是否有效到达？'},facts:facts007,factBasisRevision:'facts-snap-1',legalSources,analysisText:'断网手工分析：合成律师意见。'})
+    assert.equal(manual.run.status,'completed')
+    const manualItem=await api('/analysis/item?caseId='+encodeURIComponent(caseId)+'&runId='+encodeURIComponent(manual.run.id))
+    assert.equal(manualItem.payload.analysisBy,'lawyer')
+    assert.equal(manualItem.payload.manual,true)
+    assert.match(manualItem.payload.rendered,/断网手工分析/)
+    console.log('legal analysis three layers/rewrite reject/unknown flag/manual PASS')
+
+    // ── 5. 请求权过滤闸 fail-closed ──
+    const templates={
+      PAYMENT_OBLIGATION:[['contract_binding','right_creation','合同拘束力','当事人之间是否存在有效且具有拘束力的合同关系？'],['payment_obligation','right_creation','付款义务','被请求方是否负有明确的付款义务？'],['payment_due','right_creation','付款期限届满','付款义务是否已经届期且具备履行条件？'],['payment_outstanding','right_obstruction','未足额付款','被请求方是否仍有到期款项未支付？']],
+      BREACH_DAMAGES:[['contract_binding','right_creation','合同拘束力','当事人之间是否存在有效且具有拘束力的合同关系？'],['contractual_obligation','right_creation','合同义务','被请求方承担的合同义务内容是否明确？'],['breach','right_obstruction','违约行为','被请求方是否实施了不履行或不符合约定的行为？'],['loss','remedy','损失','请求方是否发生可证明的损失？'],['causation','remedy','因果关系','违约行为与所主张损失之间是否存在因果关系？'],['foreseeability','remedy','可预见范围','损失是否处于订约时可预见或应当预见的范围？']],
+      TERMINATION_FOR_BREACH:[['contract_binding','right_creation','合同拘束力','当事人之间是否存在有效且具有拘束力的合同关系？'],['termination_ground','right_obstruction','解除事由','是否发生约定或法定的合同解除事由？'],['material_breach','right_obstruction','根本违约程度','违约是否足以影响合同目的实现？'],['termination_notice','procedure','解除通知','解除权是否以可证明的方式向对方行使？'],['termination_effective','right_extinction','解除生效','解除是否已经生效且未受除斥期间等障碍影响？']],
+      RESTITUTION_AFTER_TERMINATION:[['termination_effective','right_extinction','合同已经解除','合同是否已经合法解除并发生效力？'],['performance_received','right_creation','已受领履行','被请求方是否受领了需要返还或折价补偿的履行？'],['restitution_scope','remedy','返还范围','返还、恢复原状或折价补偿的范围是否明确？'],['settlement_offsets','defense','清算与抵扣','是否存在应在合同清算中抵扣的利益、费用或损失？']],
+    }
+    const mkEl=(key,type,name,q,burden='claimant')=>({element_key:key,element_type:type,template_version:'contract-elements-v1',name,legal_question:q,burden_party:burden,fact_status:'supported',assessment:'satisfied',review_status:'pending',sort_order:0})
+    const claimOf=(key,type)=>templates[type].map(e=>mkEl(...(type==='RESTITUTION_AFTER_TERMINATION'&&e[0]==='settlement_offsets'?[...e,'party_asserting_offset']:e)))
+    const filterCandidate={
+      framework_code:'contract.breach_liability.v1',methodology_version:'contract-breach-v1',
+      classification:{classification_code:'CONTRACT_BREACH_DISPUTE',confidence:0.9,rationale:'合成合同违约争议'},
+      claims:[
+        {claim_key:'claim_payment',claim_type:'PAYMENT_OBLIGATION',priority:'high',review_status:'pending',sort_order:0,elements:claimOf('claim_payment','PAYMENT_OBLIGATION')},
+        {claim_key:'claim_damages',claim_type:'BREACH_DAMAGES',priority:'medium',review_status:'pending',sort_order:1,elements:claimOf('claim_damages','BREACH_DAMAGES')},
+        {claim_key:'claim_termination',claim_type:'TERMINATION_FOR_BREACH',priority:'low',review_status:'pending',sort_order:2,elements:claimOf('claim_termination','TERMINATION_FOR_BREACH')},
+        {claim_key:'claim_restitution',claim_type:'RESTITUTION_AFTER_TERMINATION',priority:'low',review_status:'pending',sort_order:3,elements:claimOf('claim_restitution','RESTITUTION_AFTER_TERMINATION')},
+      ],
+      fact_links:[
+        {fact_id:'f001',fact_version:1,fact_revision:'rev-f001',claim_key:'claim_payment',element_key:'contract_binding',relation_type:'supports'},
+        {fact_id:'f002',fact_version:1,fact_revision:'rev-f002',claim_key:'claim_damages',element_key:'breach',relation_type:'supports'},
+        {fact_id:'f003',fact_version:1,fact_revision:'rev-f003',claim_key:'claim_termination',element_key:'termination_ground',relation_type:'supports'},
+        {fact_id:'f004',fact_version:1,fact_revision:'rev-f004',claim_key:'claim_restitution',element_key:'restitution_scope',relation_type:'context'},
+      ],
+      issue_nodes:[
+        {node_key:'n_pay',parent_node_key:'n_dmg',claim_key:'claim_payment',element_key:'contract_binding',node_type:'element',title:'合同是否有效成立并具有拘束力？',issue_type:'合同成立与效力',importance:'高',review_status:'pending',sort_order:0},
+        {node_key:'n_dmg',parent_node_key:null,claim_key:'claim_damages',element_key:'breach',node_type:'element',title:'被请求方是否实施了违约行为？',issue_type:'履行与违约',importance:'高',review_status:'pending',sort_order:1},
+        {node_key:'n_term',parent_node_key:null,claim_key:'claim_termination',element_key:'termination_ground',node_type:'element',title:'是否发生约定解除事由？',issue_type:'解除与终止',importance:'中',review_status:'pending',sort_order:2},
+        {node_key:'n_rest',parent_node_key:null,claim_key:'claim_restitution',element_key:'restitution_scope',node_type:'element',title:'返还是否限于已受领利益？',issue_type:'一般法律争点',importance:'低',review_status:'pending',sort_order:3},
+      ],
+    }
+    const kept3=['claim_payment','claim_damages','claim_termination']
+    const filterPrep=await api('/analysis/prepare',{caseId,kind:'claims_filter',candidate:filterCandidate,keptClaimKeys:kept3,caseType:'合同纠纷'})
+    const filterRunRes=await api('/analysis/run',{caseId,runId:filterPrep.run.id,expectedRevision:filterPrep.run.revision,outboundApproved:true})
+    assert.equal(filterRunRes.run.status,'completed')
+    const filterItem=await api('/analysis/item?caseId='+encodeURIComponent(caseId)+'&runId='+encodeURIComponent(filterPrep.run.id))
+    assert.equal(filterItem.payload.formalConclusion,false,'不生成正式结论')
+    assert.deepEqual(filterItem.payload.result.keptClaimKeys,kept3)
+    assert.equal(filterItem.payload.result.candidate.claims.length,3)
+    assert.equal(filterItem.payload.result.excludedClaims.length,1)
+    assert.equal(filterItem.payload.result.excludedClaims[0].claimKey,'claim_restitution')
+    assert.equal(filterItem.payload.result.excludedClaims[0].reason,'not_selected')
+    assert.equal(filterItem.payload.result.excludedLinks,1)
+    assert.equal(filterItem.payload.result.excludedNodes,1)
+    await expectError('/analysis/prepare',{caseId,kind:'claims_filter',candidate:filterCandidate,keptClaimKeys:[]},409,'claims_none_selected')
+    const unsupported=JSON.parse(JSON.stringify(filterCandidate))
+    unsupported.classification.classification_code='LABOR_DISPUTE'
+    const unsupPrep=await api('/analysis/prepare',{caseId,kind:'claims_filter',candidate:unsupported,keptClaimKeys:['claim_payment'],caseType:'劳动纠纷'})
+    const unsupRes=await request('/analysis/run',{caseId,runId:unsupPrep.run.id,expectedRevision:unsupPrep.run.revision,outboundApproved:true})
+    assert.equal(unsupRes.status,409,JSON.stringify(unsupRes.body))
+    assert.equal(unsupRes.body.code,'claims_unsupported_case_type')
+    const unsupItem=await api('/analysis/item?caseId='+encodeURIComponent(caseId)+'&runId='+encodeURIComponent(unsupPrep.run.id))
+    assert.equal(unsupItem.run.status,'failed')
+    assert.equal(unsupItem.payload.formalConclusion,false)
+    console.log('claims filter keep/excluded/none-selected/unsupported PASS')
+
+    // ── 6. 受控推理快照：合法/缺要件/假 FID/悬空/环/错模板/正文引法条 ──
+    const makeReasoningCandidate=()=>({
+      framework_code:'contract.breach_liability.v1',methodology_version:'contract-breach-v1',
+      classification:{classification_code:'CONTRACT_BREACH_DISPUTE',confidence:0.9,rationale:'合成合同违约争议'},
+      claims:[
+        {claim_key:'claim_payment',claim_type:'PAYMENT_OBLIGATION',requested_relief:'支付合同价款',priority:'high',review_status:'pending',sort_order:0,elements:claimOf('claim_payment','PAYMENT_OBLIGATION')},
+        {claim_key:'claim_damages',claim_type:'BREACH_DAMAGES',requested_relief:'赔偿损失',priority:'medium',review_status:'pending',sort_order:1,elements:claimOf('claim_damages','BREACH_DAMAGES')},
+      ],
+      fact_links:[
+        {fact_id:'f001',fact_version:1,fact_revision:'rev-f001',claim_key:'claim_payment',element_key:'contract_binding',relation_type:'supports',rationale:'合成'},
+        {fact_id:'f002',fact_version:1,fact_revision:'rev-f002',claim_key:'claim_payment',element_key:'payment_outstanding',relation_type:'supports',rationale:'合成'},
+        {fact_id:'f003',fact_version:1,fact_revision:'rev-f003',claim_key:'claim_damages',element_key:'breach',relation_type:'supports',rationale:'合成'},
+        {fact_id:'f004',fact_version:1,fact_revision:'rev-f004',claim_key:'claim_damages',element_key:'loss',relation_type:'context',rationale:'合成'},
+      ],
+      issue_nodes:[
+        {node_key:'n_pay_1',parent_node_key:null,claim_key:'claim_payment',element_key:'contract_binding',node_type:'element',title:'合同是否有效成立并具有拘束力？',description:'合成描述',issue_type:'合同成立与效力',importance:'高',review_status:'pending',sort_order:0},
+        {node_key:'n_pay_2',parent_node_key:null,claim_key:'claim_payment',element_key:'payment_due',node_type:'element',title:'付款期限是否已经届满？',issue_type:'履行与违约',importance:'中',review_status:'pending',sort_order:1},
+        {node_key:'n_dmg_1',parent_node_key:null,claim_key:'claim_damages',element_key:'breach',node_type:'element',title:'被请求方是否实施了不履行或不符合约定的行为？',issue_type:'履行与违约',importance:'高',review_status:'pending',sort_order:2},
+      ],
+    })
+    const reasoningBasis={facts:facts007,factBasisRevision:'facts-snap-1',frameworkCode:'contract.breach_liability.v1',outboundApproved:true,caseId}
+    script=[JSON.stringify(makeReasoningCandidate())]
+    const reasonGen1=await api('/analysis/reasoning/generate',reasoningBasis)
+    assert.equal(reasonGen1.run.status,'awaiting_review')
+    assert.equal(reasonGen1.payload.validation,'passed')
+    assert.deepEqual(reasonGen1.payload.issues,[])
+    assert.equal(reasonGen1.payload.structuralOnly,true)
+    assert.match(reasonGen1.payload.structuralOnlyNote,/仅结构检查/)
+    assert.equal(reasonGen1.payload.generationVersion,1)
+    assert.ok(reasonGen1.payload.workspace.claims.length===2&&reasonGen1.payload.workspace.elements.length===10&&reasonGen1.payload.workspace.nodes.length===3)
+    const s1Id=reasonGen1.run.id
+    const invalidCases=[
+      ['missing_required_element',c=>{c.claims[0].elements=c.claims[0].elements.filter(e=>e.element_key!=='payment_outstanding')}],
+      ['fact_not_allowed',c=>{c.fact_links[0].fact_id='f999'}],
+      ['unknown_parent_node',c=>{c.issue_nodes[0].parent_node_key='n_missing'}],
+      ['issue_tree_cycle',c=>{c.issue_nodes[0].parent_node_key='n_pay_2';c.issue_nodes[1].parent_node_key='n_pay_1'}],
+      ['framework_mismatch',c=>{c.framework_code='other.framework.v1'}],
+      ['unverified_statutory_reference',c=>{c.claims[0].elements[0].reasoning='依据第509条应当履行'}],
+    ]
+    for(const [code,mutate] of invalidCases){
+      const bad=makeReasoningCandidate()
+      mutate(bad)
+      script=[JSON.stringify(bad)]
+      const res=await api('/analysis/reasoning/generate',reasoningBasis)
+      assert.equal(res.run.status,'failed',code)
+      assert.equal(res.payload.validation,'failed',code)
+      assert.ok(res.payload.issues.some(issue=>issue.code===code),code+': '+JSON.stringify(res.payload.issues))
+      assert.equal(res.payload.workspace,undefined,'校验失败不标可发布')
+    }
+    const workspaceAfterInvalid=await api('/analysis/reasoning/workspace?caseId='+encodeURIComponent(caseId))
+    assert.equal(workspaceAfterInvalid.snapshots.find(s=>s.id===s1Id).status,'awaiting_review','校验失败不 supersede 旧候选')
+    script=[JSON.stringify(makeReasoningCandidate())]
+    const reasonGen2=await api('/analysis/reasoning/generate',reasoningBasis)
+    assert.equal(reasonGen2.run.status,'awaiting_review')
+    assert.equal(reasonGen2.payload.generationVersion,2,'generation_version 递增')
+    const s2Id=reasonGen2.run.id
+    const s1After=await api('/analysis/item?caseId='+encodeURIComponent(caseId)+'&runId='+encodeURIComponent(s1Id))
+    assert.equal(s1After.run.status,'superseded','旧 awaiting_review 被 supersede')
+    assert.ok(s1After.payload.workspace&&s1After.payload.candidate,'旧候选可回查')
+    await expectError('/analysis/reasoning/revise',{caseId,runId:s1Id,nodePath:'node',nodeId:'node-1',patch:{title:'旧候选不可改'},expectedRevision:s1After.run.revision},409,'snapshot_not_reviewable')
+    console.log('reasoning generate valid/invalid supersede PASS')
+
+    // ── 7. 复核台：三级修订、并发 CAS 409、拒父不投影、显式采纳、投影两次唯一映射 ──
+    const s2Item=await api('/analysis/item?caseId='+encodeURIComponent(caseId)+'&runId='+encodeURIComponent(s2Id))
+    const s2Rev=s2Item.run.revision
+    const revClaim=await api('/analysis/reasoning/revise',{caseId,runId:s2Id,nodePath:'claim',nodeId:'claim-1',patch:{priority:'medium'},reason:'合成修订一',expectedRevision:s2Rev})
+    assert.equal(revClaim.node.effective.priority,'medium')
+    assert.deepEqual(revClaim.node.aiOriginal.priority,'high')
+    assert.equal(revClaim.node.humanRevision.priority,'medium')
+    const revNode=await api('/analysis/reasoning/revise',{caseId,runId:s2Id,nodePath:'node',nodeId:'node-1',patch:{title:'人工争点标题是否成立？',description:'人工描述'},reason:'合成修订二',expectedRevision:revClaim.run.revision})
+    assert.equal(revNode.node.effective.title,'人工争点标题是否成立？')
+    assert.equal(revNode.node.aiOriginal.title,'合同是否有效成立并具有拘束力？')
+    assert.ok(revNode.node.humanRevision.title)
+    await expectError('/analysis/reasoning/revise',{caseId,runId:s2Id,nodePath:'node',nodeId:'node-1',patch:{title:'旧窗口'},reason:'旧版本',expectedRevision:revClaim.run.revision},409,'analysis_revision_conflict')
+    const rejectClaim2=await api('/analysis/reasoning/revise',{caseId,runId:s2Id,nodePath:'claim',nodeId:'claim-2',patch:{review_status:'rejected'},reason:'拒父请求',expectedRevision:revNode.run.revision})
+    assert.equal(rejectClaim2.node.effective.review_status,'rejected')
+    const adoptRes=await api('/analysis/reasoning/adopt',{caseId,runId:s2Id,nodeIds:['claim-1','element-1','node-1','claim-2','element-5','node-3'],reason:'采纳一期',expectedRevision:rejectClaim2.run.revision})
+    assert.equal(adoptRes.adopted,true)
+    assert.deepEqual(adoptRes.adoptedNodeIds,['node-1'],'仅显式所选且父未拒的节点采纳')
+    assert.ok(adoptRes.refused.some(r=>r.nodeId==='claim-2'&&r.reason==='node_rejected'))
+    assert.ok(adoptRes.refused.some(r=>r.nodeId==='node-3'&&r.reason==='parent_claim_not_adopted'),'拒父请求的高重要子节点不得采纳')
+    assert.equal(adoptRes.payload.workspace.nodes.find(n=>n.id==='node-2').reviewStatus,'pending','未选节点保原状态')
+    assert.equal(adoptRes.payload.workspace.nodes.find(n=>n.id==='node-3').reviewStatus,'pending','被拒子节点未采纳')
+    assert.equal(adoptRes.run.status,'adopted')
+    const project1=await api('/analysis/reasoning/project',{caseId,runId:s2Id})
+    assert.equal(project1.created,1)
+    assert.equal(project1.reused,0)
+    assert.equal(project1.projections.length,1)
+    const issueId1=project1.projections[0].issueId
+    assert.match(issueId1,/^issue-/)
+    assert.equal(project1.projections[0].source,'legal_reasoning')
+    assert.equal(project1.projections[0].pendingTarget,'待接底稿')
+    assert.deepEqual(project1.projections[0].relatedFactIds,['f001'],'关联原 FID')
+    assert.match(project1.note,/不覆盖律师原争点/)
+    assert.equal(project1.projections[0].title,'人工争点标题是否成立？')
+    const project2=await api('/analysis/reasoning/project',{caseId,runId:s2Id})
+    assert.equal(project2.created,0)
+    assert.equal(project2.reused,1)
+    assert.equal(project2.projections[0].issueId,issueId1,'投影两次只生成一份 issueId 映射')
+    const projDb=new DatabaseSync(process.env.JUSCITE_CASES_REGISTRY_DB)
+    try{
+      const rows=projDb.prepare('SELECT issue_id FROM case_analysis_reasoning_projections WHERE snapshot_id=?').all(s2Id)
+      assert.equal(rows.length,1,'唯一索引生效')
+      assert.throws(()=>projDb.prepare('INSERT INTO case_analysis_reasoning_projections(snapshot_id,node_id,case_id,issue_id,created_at) VALUES(?,?,?,?,?)').run(s2Id,'node-1',caseId,'dup',1),/UNIQUE|PRIMARY/)
+    }finally{projDb.close()}
+    script=[JSON.stringify(makeReasoningCandidate())]
+    const reasonGen3=await api('/analysis/reasoning/generate',reasoningBasis)
+    assert.equal(reasonGen3.payload.generationVersion,3)
+    const s2After=await api('/analysis/item?caseId='+encodeURIComponent(caseId)+'&runId='+encodeURIComponent(s2Id))
+    assert.equal(s2After.run.status,'adopted','新生成不删已采纳快照')
+    const ws=await api('/analysis/reasoning/workspace?caseId='+encodeURIComponent(caseId))
+    assert.ok(ws.snapshots.some(s=>s.status==='adopted')&&ws.snapshots.some(s=>s.status==='superseded')&&ws.snapshots.some(s=>s.status==='awaiting_review'))
+    console.log('reasoning review CAS/reject-parent/adopt/project-unique PASS')
+
+    // ── 8. 取消与并发：生成中取消无半截快照；生成期间并发编辑案件晚到标旧候选 ──
+    script=[{wait:true,text:JSON.stringify(makeReasoningCandidate())}]
+    const cancelPrep=await api('/analysis/prepare',{caseId,kind:'reasoning',facts:facts007,factBasisRevision:'facts-snap-1',frameworkCode:'contract.breach_liability.v1'})
+    const cancelJob=api('/analysis/run',{caseId,runId:cancelPrep.run.id,expectedRevision:cancelPrep.run.revision,outboundApproved:true}).catch(e=>e)
+    for(let i=0;i<200&&live?.status!=='running';i++)await sleep(30)
+    const cancelNow=await api('/analysis/item?caseId='+encodeURIComponent(caseId)+'&runId='+encodeURIComponent(cancelPrep.run.id))
+    assert.equal(cancelNow.run.status,'running')
+    const cancelRes=await api('/analysis/cancel',{caseId,runId:cancelPrep.run.id,expectedRevision:cancelNow.run.revision})
+    assert.equal(cancelRes.run.status,'cancelled')
+    const cancelledJob=await cancelJob
+    assert.equal(cancelledJob.run?.status??cancelledJob.status,'cancelled')
+    assert.ok(interrupted>=1)
+    const cancelItem=await api('/analysis/item?caseId='+encodeURIComponent(caseId)+'&runId='+encodeURIComponent(cancelPrep.run.id))
+    assert.equal(cancelItem.payload.workspace,undefined,'取消无半截快照')
+    assert.equal(cancelItem.payload.candidate,undefined)
+    script=[{wait:true,text:JSON.stringify(makeReasoningCandidate())}]
+    const stalePrep=await api('/analysis/prepare',{caseId,kind:'reasoning',facts:facts007,factBasisRevision:'facts-snap-1',frameworkCode:'contract.breach_liability.v1'})
+    const staleJob=api('/analysis/run',{caseId,runId:stalePrep.run.id,expectedRevision:stalePrep.run.revision,outboundApproved:true}).catch(e=>e)
+    for(let i=0;i<200&&live?.status!=='running';i++)await sleep(30)
+    const currentCase=await api('/workbench/save',{id:caseId,title:'P04W06合成案（生成中编辑）',party:'合成委托人',our_role:'原告代理人',case_type:'civil_first',case_status:'draft',opened_on:'2026-12-01',closed_on:'',amount_cents:0,agency_fee_cents:'',expectedRevision:caseObj.revision})
+    assert.ok(currentCase.case.revision>=caseObj.revision)
+    live=completeTurn(pendingText)
+    const lateRes=await staleJob
+    assert.equal(lateRes.run.status,'stale_source','晚到结果标旧候选不覆盖')
+    const lateItem=await api('/analysis/item?caseId='+encodeURIComponent(caseId)+'&runId='+encodeURIComponent(stalePrep.run.id))
+    assert.equal(lateItem.payload.validation,'passed')
+    assert.ok(lateItem.payload.staleReasons.some(r=>r.sourceType==='case'))
+    const caseAfterLate=await api('/workbench/save',{id:caseId,title:'P04W06合成案（生成中编辑）',party:'合成委托人',our_role:'原告代理人',case_type:'civil_first',case_status:'draft',opened_on:'2026-12-01',closed_on:'',amount_cents:0,agency_fee_cents:'',expectedRevision:currentCase.case.revision})
+    assert.equal(caseAfterLate.case.title,'P04W06合成案（生成中编辑）','案件编辑结果不被晚到模型覆盖')
+    console.log('reasoning cancel/concurrent edit late stale PASS')
+
+    // ── 9. 重启恢复：run 与快照持久可查 ──
+    await rig.reopen()
+    const persisted=await api('/analysis/item?caseId='+encodeURIComponent(caseId)+'&runId='+encodeURIComponent(s2Id))
+    assert.equal(persisted.run.status,'adopted')
+    assert.ok(persisted.payload.workspace&&persisted.payload.projections.length===1)
+    const persistedWs=await api('/analysis/reasoning/workspace?caseId='+encodeURIComponent(caseId))
+    assert.ok(persistedWs.snapshots.length>=3)
+    const persistedFacts=await api('/analysis/facts/merged?caseId='+encodeURIComponent(caseId))
+    assert.ok(persistedFacts.groups.length>=2)
+    console.log('restart reopen persistence PASS')
+
+    // ── 10. 交付：预览、CAS、DOCX 失败可重试且不重复采纳、报告范围声明、缺项列出 ──
+    const deliverPreview=await api('/analysis/deliver',{caseId,analysisRunIds:[legalPrep.run.id,legalPrep2.run.id],preview:true,title:'合成交付一'})
+    assert.equal(deliverPreview.preview,true)
+    assert.equal(deliverPreview.items.length,2)
+    assert.ok(deliverPreview.items.some(i=>i.unverified&&i.unverifiedFlags.length>0))
+    const legalNow1=await api('/analysis/item?caseId='+encodeURIComponent(caseId)+'&runId='+encodeURIComponent(legalPrep.run.id))
+    const legalNow2=await api('/analysis/item?caseId='+encodeURIComponent(caseId)+'&runId='+encodeURIComponent(legalPrep2.run.id))
+    docsMode='ok'
+    const docsBefore=docsRequests.length
+    const delivered=await api('/analysis/deliver',{caseId,analysisRunIds:[legalPrep.run.id,legalPrep2.run.id],expectedRevisions:[legalNow1.run.revision,legalNow2.run.revision],title:'合成交付一'})
+    assert.equal(delivered.adopted,true)
+    assert.equal(delivered.delivered,true)
+    assert.equal(delivered.document.filename,'案件分析-合成交付一.docx')
+    assert.equal(docsRequests.length,docsBefore+1)
+    const reqDoc=docsRequests.at(-1)
+    assert.deepEqual(reqDoc.edits,[],'按施工单 edits:[] 调 docs/review/revisions')
+    assert.match(reqDoc.text,/所选范围声明/)
+    assert.ok(reqDoc.text.includes(legalPrep.run.id)&&reqDoc.text.includes(legalPrep2.run.id))
+    assert.match(reqDoc.text,/核心结论/)
+    const adopted1=await api('/analysis/item?caseId='+encodeURIComponent(caseId)+'&runId='+encodeURIComponent(legalPrep.run.id))
+    assert.ok(adopted1.payload.adoption?.adoptedAt)
+    const adoptedAt1=adopted1.payload.adoption.adoptedAt
+    const deliveredAgain=await api('/analysis/deliver',{caseId,analysisRunIds:[legalPrep.run.id,legalPrep2.run.id],expectedRevisions:[legalNow1.run.revision,legalNow2.run.revision],title:'合成交付一'})
+    assert.equal(deliveredAgain.reused,true)
+    assert.equal(docsRequests.length,docsBefore+1,'双击不重复建文档')
+    await expectError('/analysis/deliver',{caseId,analysisRunIds:[manual.run.id],expectedRevisions:[999],title:'合成交付冲突'},409,'analysis_revision_conflict')
+    docsMode='fail'
+    const partial=await api('/analysis/deliver',{caseId,analysisRunIds:[legalPrep.run.id,'missing-run-xyz'],expectedRevisions:[legalNow1.run.revision,1],title:'合成交付二'})
+    assert.equal(partial.adopted,true)
+    assert.equal(partial.delivered,false)
+    assert.ok(partial.retryToken)
+    assert.equal(partial.missing.length,1)
+    assert.equal(partial.missing[0].runId,'missing-run-xyz')
+    assert.equal(partial.missing[0].reason,'not_found')
+    assert.match(partial.scope,/缺项/)
+    const partialItem=await api('/analysis/item?caseId='+encodeURIComponent(caseId)+'&runId='+encodeURIComponent(legalPrep.run.id))
+    assert.equal(partialItem.payload.adoption.adoptedAt,adoptedAt1,'失败重试不重复采纳')
+    docsMode='ok'
+    const retried=await api('/analysis/deliver',{caseId,analysisRunIds:[legalPrep.run.id,'missing-run-xyz'],expectedRevisions:[legalNow1.run.revision,1],title:'合成交付二',retryToken:partial.retryToken})
+    assert.equal(retried.adopted,true)
+    assert.equal(retried.delivered,true)
+    assert.equal(retried.retryToken,partial.retryToken)
+    assert.equal(docsRequests.length,docsBefore+3)
+    assert.match(docsRequests.at(-1).text,/所选范围声明/)
+    assert.match(docsRequests.at(-1).text,/缺项 missing-run-xyz/)
+    const retriedItem=await api('/analysis/item?caseId='+encodeURIComponent(caseId)+'&runId='+encodeURIComponent(legalPrep.run.id))
+    assert.equal(retriedItem.payload.adoption.adoptedAt,adoptedAt1,'重试仍不重复采纳')
+    console.log('deliver preview/CAS/adopt/partial-retry/scope PASS')
+
+    // ── 11. pure worker 直测：probe.json 同口径 ±3 例、四 wheel 随 Office Python 加载、worker_failed ──
+    const workerPath=join(rig.repo,'plugins/dsh-engine/cases/analysis-worker.py')
+    const officePython=join(rig.repo,'packaging','assets-src','office-runtime','python','python.exe')
+    const addonSite=join(rig.repo,'packaging','assets-src','office-runtime','addons','legal-reasoning','py311-site')
+    const validCandidate=makeReasoningCandidate()
+    const validReq={candidate:validCandidate,allowedFactIds:facts007.map(f=>f.fid),allowedFactReferences:factRefs}
+    const missingElem=makeReasoningCandidate();missingElem.claims[0].elements=missingElem.claims[0].elements.filter(e=>e.element_key!=='payment_outstanding')
+    const fakeFid=makeReasoningCandidate();fakeFid.fact_links[0].fact_id='f999'
+    const cyclic=makeReasoningCandidate();cyclic.issue_nodes[0].parent_node_key='n_pay_2';cyclic.issue_nodes[1].parent_node_key='n_pay_1'
+    const directRequests=[
+      {op:'validate',...validReq},
+      {op:'validate',candidate:missingElem,allowedFactIds:validReq.allowedFactIds,allowedFactReferences:factRefs},
+      {op:'validate',candidate:fakeFid,allowedFactIds:validReq.allowedFactIds,allowedFactReferences:factRefs},
+      {op:'validate',candidate:cyclic,allowedFactIds:validReq.allowedFactIds,allowedFactReferences:factRefs},
+      {op:'filter_claims',candidate:filterCandidate,keptClaimKeys:kept3},
+      {op:'filter_claims',candidate:filterCandidate,keptClaimKeys:['claim_payment']},
+      {op:'filter_claims',candidate:filterCandidate,keptClaimKeys:[]},
+    ]
+    const workerRun=spawnSync(officePython,['-B',workerPath],{input:directRequests.map(r=>JSON.stringify(r)).join('\n')+'\n',encoding:'utf8',windowsHide:true,env:{...process.env,legal-reasoning_ADDON_SITE:addonSite,PYTHONDONTWRITEBYTECODE:'1'}})
+    assert.equal(workerRun.status,0,workerRun.stderr)
+    const directOut=workerRun.stdout.trim().split(/\r?\n/).map(line=>JSON.parse(line))
+    assert.equal(directOut.length,7)
+    assert.equal(directOut[0].ok,true);assert.equal(directOut[0].structuralOnly,true);assert.equal(directOut[0].issues.length,0)
+    assert.ok(directOut[1].issues.some(i=>i.code==='missing_required_element'))
+    assert.ok(directOut[2].issues.some(i=>i.code==='fact_not_allowed'))
+    assert.ok(directOut[3].issues.some(i=>i.code==='issue_tree_cycle'))
+    assert.equal(directOut[4].ok,true)
+    assert.deepEqual(directOut[4].keptClaimKeys,kept3)
+    assert.equal(directOut[4].excludedClaims.length,1)
+    assert.equal(directOut[5].ok,true)
+    assert.equal(directOut[5].candidate.claims.length,1)
+    assert.equal(directOut[5].candidate.issue_nodes.length,1)
+    assert.equal(directOut[5].candidate.fact_links.length,1)
+    assert.equal(directOut[6].ok,false);assert.equal(directOut[6].code,'claims_none_selected')
+    const dangling=spawnSync(officePython,['-B',workerPath],{input:JSON.stringify({op:'validate',candidate:directOut[5].candidate,allowedFactIds:validReq.allowedFactIds,allowedFactReferences:factRefs})+'\n',encoding:'utf8',windowsHide:true,env:{...process.env,legal-reasoning_ADDON_SITE:addonSite,PYTHONDONTWRITEBYTECODE:'1'}})
+    assert.equal(dangling.status,0,dangling.stderr)
+    assert.ok(JSON.parse(dangling.stdout).issues.some(i=>i.code==='unknown_parent_node'),'过滤后悬空父节点被 validator 具名拒绝')
+    const envMissing=spawnSync(officePython,['-B',workerPath],{input:JSON.stringify({op:'validate',...validReq})+'\n',encoding:'utf8',windowsHide:true,env:{...process.env,legal-reasoning_ADDON_SITE:'',PYTHONPATH:''}})
+    assert.equal(envMissing.status,2,'缺 addon site 时 worker_env_missing 退出 2')
+    assert.equal(JSON.parse(envMissing.stdout).code,'worker_env_missing')
+    const siteEntries=readdirSync(addonSite)
+    assert.ok(siteEntries.filter(name=>name.endsWith('.dist-info')).length>=4,'四 wheel 离线闭包在页')
+    for(const pkg of ['pydantic-2.10.4.dist-info','pydantic_core-2.27.2.dist-info','annotated_types-0.8.0.dist-info','typing_extensions-4.16.0.dist-info'])assert.ok(siteEntries.includes(pkg),pkg)
+    const wheels=readdirSync(join(rig.repo,'packaging','assets-src','office-runtime','addons','legal-reasoning','wheels'))
+    assert.equal(wheels.filter(name=>name.endsWith('.whl')).length,4)
+    const {runPureWorker}=await import(pathToFileURL(join(rig.repo,'plugins/dsh-engine','cases','case-analysis.js')).href)
+    const workerDirect=await runPureWorker('validate',validReq)
+    assert.equal(workerDirect.ok,true)
+    assert.equal(workerDirect.worker_env_missing,undefined)
+    const savedSite=process.env.legal-reasoning_ADDON_SITE
+    try{
+      process.env.legal-reasoning_ADDON_SITE=join(rig.root,'not-a-site.txt')
+      writeFileSync(join(rig.root,'not-a-site.txt'),'x')
+      await assert.rejects(()=>runPureWorker('validate',validReq),error=>error.code==='worker_failed'&&error.status===500)
+    }finally{if(savedSite===undefined)delete process.env.legal-reasoning_ADDON_SITE;else process.env.legal-reasoning_ADDON_SITE=savedSite}
+    console.log('pure worker direct probe/4 wheels/worker_failed PASS')
+
+    // ── 12. 客户端真实 boot 链：装载/禁用/重新启用 + 案件分析 tab 打开 ──
+    {
+      const {createRequire}=await import('node:module')
+      const repo=rig.repo
+      const {chromium}=createRequire(join(repo,'../.tools/package.json'))('playwright-core')
+      const cache=join(process.env.LOCALAPPDATA,'ms-playwright')
+      const executablePath=existsSync(chromium.executablePath())?undefined:readdirSync(cache).filter(s=>s.startsWith('chromium_headless_shell-')).sort().reverse()
+        .map(s=>join(cache,s,'chrome-headless-shell-win64/chrome-headless-shell.exe')).find(existsSync)
+      const shell=join(repo,'shell-source')
+      const {build}=createRequire(join(shell,'package.json'))('esbuild')
+      const code=await build({stdin:{resolveDir:join(shell,'src/renderer/src'),loader:'tsx',contents:`
+        import React from 'react'
+        import {createRoot} from 'react-dom/client'
+        import {bootPluginClientBundles} from './slots/plugin-client-boot'
+        import {SlotOutlet} from './slots/SlotOutlet'
+        import './i18n'
+        window.dsGui={runtimeRequest:async(path,method,body)=>{
+          const r=await fetch(path,{method,body,headers:body?{'content-type':'application/json'}:{}})
+          const reply={ok:r.ok,status:r.status,body:await r.text()}
+          return reply
+        }}
+        const root=createRoot(document.querySelector('main'))
+        window.mount=k=>root.render(<SlotOutlet key={k} slot="sidebar.pages" keyedValue={k} ownerProps={{mode:"access",navigationTarget:k==="juscite-cases-workbench"?window.nav:undefined}}/>)
+        window.boot=bootPluginClientBundles()
+      `},bundle:true,platform:'browser',write:false,jsx:'automatic',alias:{'@shared':join(shell,'src/shared')},logLevel:'error'})
+      const browser=await chromium.launch({headless:true,executablePath})
+      try{
+        const page=await browser.newPage()
+        page.setDefaultTimeout(12000)
+        const errors=[]
+        page.on('pageerror',e=>errors.push(e.message))
+        const bundles=()=>{
+          const rows=rig.host.clientBundles().filter(b=>/dsh-(workspace|docs|cases)$/.test(b.plugin))
+          if(rows.length)for(const dir of ['docs','knowledge','workspace']){
+            const rootDir=join(repo,'plugins/dsh-engine',dir)
+            const info=JSON.parse(readFileSync(join(rootDir,'package.json'),'utf8'))
+            rows.push({plugin:info.name,file:join(rootDir,info.exports['./client'])})
+          }
+          return rows.map(b=>({plugin:b.plugin,platform:b.platform,code:readFileSync(b.file,'utf8')}))
+        }
+        const builtCases=readFileSync(join(repo,'plugins/dsh-engine/cases/client/cases-client.js'),'utf8')
+        assert.ok(builtCases.includes('data-w06-workbench'),'构建产物含 P04-W06 工作单元面板')
+        assert.ok(builtCases.includes('data-reasoning-status'),'构建产物含 ReasoningStatusBadge')
+        await page.route('**/*',async r=>{
+          const url=new URL(r.request().url())
+          if(url.origin!==rig.base)return r.abort()
+          if(url.pathname==='/')return r.fulfill({contentType:'text/html',body:'<main></main>'})
+          if(url.pathname==='/v1/dsh/client-bundles')return r.fulfill({json:{bundles:bundles()}})
+          return r.continue()
+        })
+        const mount=k=>page.evaluate(k=>window.mount(k),k)
+        const launch=async expected=>{
+          const entries=bundles()
+          assert.equal(entries.length,expected)
+          for(const row of entries)assert.equal(row.code.split('window.__ModuleLoader__.load(').length,2,row.plugin)
+          await page.goto(rig.base)
+          await page.addScriptTag({content:code.outputFiles[0].text})
+          const boot=await page.evaluate(()=>window.boot)
+          assert.deepEqual(boot.failed,[])
+          assert.equal(new Set(boot.applied).size,expected)
+          if(expected===0)assert.equal(boot.snapshot['sidebar.pages'],0)
+          return boot.snapshot
+        }
+        const legacy=async()=>{
+          for(const [id,label] of [['docs-writing','文书起草'],['juscite-knowledge','知识库'],['workspace-video','视频提取']]){
+            await mount(id)
+            await page.getByText(label,{exact:true}).first().waitFor()
+          }
+        }
+        const firstSnap=await launch(4)
+        await legacy()
+        await page.goto('about:blank')
+        await rig.host.disposeAllAsync()
+        await launch(0)
+        await rig.reopen()
+        assert.deepEqual(await launch(4),firstSnap)
+        await legacy()
+        await page.evaluate(id=>{window.nav={caseId:id}},caseId)
+        await mount('juscite-cases-workbench')
+        await page.getByRole('tab',{name:'案件分析',exact:true}).click()
+        const panel=page.getByRole('region',{name:'案件分析记录'})
+        await panel.getByText('element-templates分析工作单元',{exact:true}).waitFor()
+        for(const label of ['事实提取（分批·质量后验）','争点识别与人工复核','逐争点法律分析','推理复核台','请求权过滤','交付与重试'])await panel.getByText(label,{exact:true}).waitFor()
+        assert.deepEqual(errors,[])
+        console.log('client real boot/disable/re-enable + W06 panels PASS')
+      }finally{await browser.close()}
+    }
+  }finally{await rig.close()}
+})

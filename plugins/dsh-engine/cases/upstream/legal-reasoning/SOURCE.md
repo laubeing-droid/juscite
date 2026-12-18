@@ -30,3 +30,18 @@
   消费面：`plugins/dsh-engine/cases/analysis-worker.py` 的 `render-opinion` / `review-draft`；
   由 `plugins/dsh-engine/cases/case-analysis.js` 的 `composeReviewDraft`/`persistDraft` 经
   受管 Python 与 docs `case-review/draft` 落现 docs 唯一正文库。原件 182 行未改。
+
+- P04-W06 追加：`legal_reasoning/`（`__init__.py`、`errors.py`、`schemas.py`、`validator.py`、
+  `frameworks/__init__.py`、`frameworks/base.py`、`frameworks/contract_breach_v1.py`）逐字节
+  复制自 `补读源码/legal-reasoning纯算法原件/original/services/legal_reasoning`（legal-reasoning
+  `backend/app/services/legal_reasoning` 原件；无许可文件 NONE，不设 LICENSE.txt）。
+  仅按施工单做列明适配：`schemas.py` 的 `ReasoningInputFact.id` / `ReasoningFactReference.fact_id` /
+  `AnalysisFactLinkContext.fact_id` int→稳定字符串 FID，`content_hash`/`fact_content_hash`
+  64 位哈希约束改为 `fact_revision` 引用（1..120 字）；`validator.py` 对应签名集合同样
+  改为 `set[str]` / `dict[str, ReasoningFactReference]` 并比较 `fact_revision`；原校验算法不变。
+  `errors.py`/`frameworks/base.py`/`frameworks/contract_breach_v1.py` 与原件逐字节一致；
+  不实例化默认 fake provider，不复制 SQLAlchemy/FastAPI models。消费面：
+  `plugins/dsh-engine/cases/analysis-worker.py` 的 JSONL `validate` / `filter_claims` op；
+  `filter_candidate_by_claims` 按 `claim_integration.py` 逐段转写在同一 worker 内（不引入
+  SkillRuntime/第二模型）。随包离线 pydantic 闭包与四 wheel 登记见
+  `packaging/assets-src/office-runtime/addons/legal-reasoning/SOURCE.md`。

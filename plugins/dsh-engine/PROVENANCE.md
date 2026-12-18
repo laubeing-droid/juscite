@@ -4924,3 +4924,29 @@ legal-sidecar 5990687 的 plugins/legal-sidecar/skills/research-chinese-law 依 
 - case-board PolyForm-NC 与 legal-reasoning NONE（未授予复制权）均不标 MIT/宽许可；对外发布前授权由业主掌握。改过的原文件按集中令不加文件头来源声明（新文件 report-html.tsx/entry.tsx 在文内注来源与适配说明）。
 - 未读/未执行任何私人仓；未动装机版/userData/_archive；未 push；未改 `packaging/THIRD-PARTY-NOTICES.md`（生成物）。
 - 真实模型/真实浏览器点击/真实 OAuth/Electron/EXE 端到端 NOT_RUN（探针以 jsdom/合成材料与真实宿主隔离挂载验证，记施工记录回传第五节）。
+
+## P04-W06 element-templates事实/争点/法律分析工作单元、复核-发布链、请求权过滤闸与受控推理快照复核台（A0885/A1212/A1213/A1214/A1215/A1216/A1218/A1316/A1317；A1219 随包核对）
+
+### 来源、许可与取材方式
+
+- **legal-reasoning纯算法原件**（来源仓库无许可文件 NONE，未授予复制权；业主 2026-12-08 取材方式：两家来源综合优化成一套）：`补读源码/legal-reasoning纯算法原件/original/services/legal_reasoning/` 的 `errors.py`/`schemas.py`/`validator.py`/`frameworks/base.py`/`frameworks/contract_breach_v1.py`（+原 `__init__.py`）→ `plugins/dsh-engine/cases/upstream/legal-reasoning/legal_reasoning/`。`errors.py`、`frameworks/base.py`、`frameworks/contract_breach_v1.py` 逐字节相同；`schemas.py`/`validator.py` 仅做列明适配（int FID→稳定字符串 FID；`fact_content_hash` 64 位约束→`fact_revision` 引用校验；原算法不改；不实例化 fake provider、不复制 SQLAlchemy/FastAPI）。`py311-site`（pydantic 2.10.4/pydantic_core 2.27.2/annotated_types 0.8.0/typing_extensions 4.16.0 离线闭包）与四 `.whl` → `packaging/assets-src/office-runtime/addons/legal-reasoning/{py311-site,wheels}/`（仅 pure worker 进程 `sys.path` 注入 `legal-reasoning_ADDON_SITE`，不改共享 Python 环境；来源登记见该目录 `SOURCE.md`；无 LICENSE 文件不设 LICENSE.txt）。
+- **legal-reasoning**（无许可文件 NONE）：`agents/p1_workflow.py` 的 `fact_extraction`/`issue_identification`/`legal_analysis`/`render_analysis`/`_normalize_fact_output` 提示/schema/归一化语义转写为 `case-analysis.js` 的 W06 工作单元（按选中材料 ≤14000 字/≤12 条命题分批；只精确重复合并；子串/矛盾保留；pending-only 明示）；`claim_integration.py` 的 `filter_candidate_by_claims` 逐段转写进 `analysis-worker.py` 纯函数 op=`filter_claims`（fail-closed，不引入 SkillRuntime/第二模型）；`main.py` review_fact/publish_facts/publish_issues/publish_analyses/deliver_analysis_and_report 与 `services/legal_reasoning/service.py`/`review_service.py` 的生成、旧 pending supersede、三级修订、采纳与 `_project_issues` 语义 → `case-analysis.js` 的 facts/issues 复核-发布链、`/analysis/reasoning/*` 与 `/analysis/deliver`（五层嵌套 JSON 完整留 `case_analysis_runs(kind='reasoning')`，不建五张新业务主表）。`frontend/components/ui/ReasoningUI.tsx` 的 `ReasoningStatusBadge` → `plugins/dsh-engine/cases/client/legal-reasoning-reasoning-ui.tsx`（只做去 Next 别名/品牌 CSS 两处适配，颜色接 `var(--ds-*)` token）。
+- **import 边界**：所有 Python 原件仅作 pure worker 离线闭包；Office Python 仍只由 `JUSCITE_OFFICE_PYTHON` 注入，未安装第二 Python、未写回共享 site-packages。无新增第三方依赖；`packaging/THIRD-PARTY-NOTICES.md` 为生成物未手改；`client/cases-client.js` 由 `build-dsh-client.mjs` 单次重建；`packaging/hashes/assets.sha256` 按正本树逐文件哈希外科追加（worktree 无 gitignored `packaging/out/app-dir`，未整册重跑 gen 以免误清 electron-layer 基线）。
+
+### 本包改动清单
+
+- `plugins/dsh-engine/cases/upstream/legal-reasoning/legal_reasoning/{errors.py,schemas.py,validator.py,__init__.py,frameworks/{base.py,contract_breach_v1.py,__init__.py}}`（new，纯算法原件适配）。
+- `packaging/assets-src/office-runtime/addons/legal-reasoning/{py311-site/**,wheels/*.whl,SOURCE.md}`（new，离线闭包与存档）。
+- `plugins/dsh-engine/cases/analysis-worker.py`（modify，依 P03-W14/P02-W58 先建件）：开头 `legal-reasoning_ADDON_SITE` sys.path 注入与 pydantic 延迟探测（缺环境 `worker_env_missing` 退出 2）；JSONL 逐行 `op='validate'`/`op='filter_claims'`/未知 op；`ensure_reasoning_runtime`、`filter_candidate_by_claims`（自 claim_integration.py 转写）、`op_validate`/`op_filter_claims`；既有 `render-opinion`/`review-draft` 与 `--selfcheck` 保持。
+- `plugins/dsh-engine/cases/case-analysis.js`（modify，共享文件序 …P04-W05→P04-W06）：`runPureWorker`（模块导出；bundled office-runtime python 优先 + `legal-reasoning_ADDON_SITE`；60s 超时/中止；非 0 退出/坏行→`worker_failed` 500）；`claimRun` 增加 kind 参数；`staleReasons`/`recover`/`runWorkUnit`/`prepareStandard` 按 kind 分派（W05 `material_review` 路径原样保留）；新增 W06 工作单元 `fact_extraction`（分批预算/覆盖/剩余批/精确重复合并/矛盾保留/pending-only note）、`issue_identification`（混合 FID 整项 `needs_review`、7 条全保、>8 要素保完整、不强行加“是否”、二次 normalize 保留人工字段）、`legal_analysis`（三层区分、逐字原文 quoteBlocks、改写/虚构来源拒绝、unknown 法源待核、律师手工入口）、`claims_filter`（fail-closed 具名错误）、`reasoning`（pure worker 校验通过才落库 `validation:'passed'`、失败存 `validation:'failed'+issues`、仅旧 `awaiting_review` 批量 supersede 不删 adopted、生成期输入变更标 `stale_source` 晚到不覆盖）；复核-发布链 `/analysis/facts/{review,publish,merged}`、`/analysis/issues/{review,normalize,publish}`（aiOriginal/human 分列、sourceRevision 核验 409 `basis_stale` 列明、同 operationId 重试同快照、普通保存不冒正式采纳、CAS 409）；推理复核台 `/analysis/reasoning/{generate,revise,adopt,project,workspace}`（nodePath 三级修订、显式 nodeIds 采纳且拒父不投影、未选节点保原状态、`(snapshot_id,node_id)` 主键/唯一索引防重复投影、待接底稿标注不覆盖律师原争点）；交付 `/analysis/deliver`（preview 列 ID/版本/未核项；短事务逐 run CAS 幂等采纳；docs `/review/revisions` edits:[] 生成 DOCX，空 edits 被现 docs 拒绝时回退现 `research-export-word` 真实出件；DOCX 失败返回 `adopted:true, delivered:false, retryToken` 可重试且不重复采纳；缺项列明不要求全案齐备；报告含“所选范围声明”）。
+- `plugins/dsh-engine/cases/client/legal-reasoning-reasoning-ui.tsx`（new，ReasoningStatusBadge 适配）。
+- `plugins/dsh-engine/cases/client/cases-client-source.js`（modify，共享文件序 …P03-W14→P04-W06）：import `ReasoningStatusBadge`，在 W05「案件分析」tab 追加 `CaseAnalysisWorkUnits` 六区（事实候选区/争点区/分析区/推理复核台/请求权过滤区/交付区），仅追加未改原组件；`client/cases-client.js` 单次重建。
+- `plugins/dsh-engine/cases/package.json`：`files` 已含 `analysis-worker.py` 与 `upstream/`/`client/`（P03-W14/P02-W58 先建时已列），本包无需重复添加。
+- `packaging/hashes/assets.sha256`（外科追加本包 `addons/legal-reasoning` 新资产条目并同步头计数）。
+- `probes/absorb-P04.suite.mjs`（只追加 `section('P04-W06', …)`）。
+
+### 许可义务与已知残项（如实）
+
+- legal-reasoning/legal-reasoning纯算法原件均无许可文件（NONE，未授予复制权）：不标 MIT 或宽许可；对外发布前授权由业主掌握。改过的原文件按集中令不加文件头来源声明；`ReasoningUI.tsx` 适配文件头注来源与两处适配。
+- A1219（法律推理回归基准框架）为 verify/现有实现：基准源码留在方案验证材料作方法对比，不进运行时链路；本轮未跑真实模型评测，不报通过（NOT_RUN）。
+- 真实模型/真实 Pi 回合、真实网络、真实 docs DOCX 生成（探针用合成 /v1/threads 与合成 docs 响应）与 Electron/EXE 端到端 NOT_RUN；投影/发布对 A0795 争点投影目标区未就绪，按降级口径存唯一映射并标注「待接底稿」，不造第二事实主库。
