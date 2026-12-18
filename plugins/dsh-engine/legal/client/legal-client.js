@@ -12,6 +12,7 @@ import React from 'react'
 import { AuthorityPage } from './authority.js'
 import { CaseBriefCard } from './casebrief-card.js'
 import { LawLibraryView } from './law-library-view.js'
+import { DeliveryLookup } from './delivery.tsx'
 import { ResearchLibraryView } from './research-library.js'
 import { createLawApi } from './law-api.js'
 import { CaseMapHub, CaseComparisonRegion } from './case-map.tsx'
@@ -135,7 +136,7 @@ function SourceConsolePage(props) {
   const sourceConsole = React.useMemo(createSourceConsole, [])
   React.useEffect(() => sourceConsole.mount(), [sourceConsole])
   return h('div', { className: 'flex h-full min-h-0 flex-col overflow-auto' },
-    h(SourceConsoleToolbar, { sourceConsole }), h(LawLibraryView, props))
+    h(SourceConsoleToolbar, { sourceConsole }), h(DeliveryLookup, { lawApi: props.lawApi }), h(LawLibraryView, props))
 }
 
 const button = 'rounded-md border border-ds-border px-2 py-1 disabled:opacity-60'

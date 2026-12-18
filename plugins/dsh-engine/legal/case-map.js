@@ -1,3 +1,4 @@
+import bundledCatalog from './data/case-map-catalog.json' with { type: 'json' }
 import { mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -112,4 +113,52 @@ export function verifyMapEntry(store, key, expectedVersion, detailText, origin) 
     state.items[key] = { ...item, verification: 'verified', evidenceScope: 'detail', detailText, feedRow, version: ++state.cursor }
     return state.items[key]
   })
+}
+
+export function createCaseMapService({ db, catalog = bundledCatalog, head }) {
+  const rows = new Map(catalog.map(item => [item.id, item]))
+  function find(id) {
+    if (!rows.has(id)) throw mapError('case_catalog_missing', '条目不在来源目录', 404)
+    return rows.get(id)
+  }
+  function render(item, state) {
+    const saved = state.catalog?.[item.id]
+    const row = saved?.confirmed || item
+    const link = saved?.url === row.sourceUrl ? saved : null
+    return { ...row, localVerified: !!saved?.confirmed, confirmedAt: saved?.confirmedAt,
+      sourceStatus: saved?.confirmed ? 'locally-confirmed' : 'awaiting-review',
+      linkOk: link?.linkOk ?? null, lastCheckedAt: link?.lastCheckedAt ?? null }
+  }
+  return {
+    list({ jurisdiction = 'cn', theme } = {}) {
+      if (!['cn','intl'].includes(jurisdiction)) throw mapError('case_catalog_region', '请选择中国或境外')
+      const state = db.read()
+      const items = [...rows.values()].map(item => render(item, state)).filter(row => row.jurisdiction === jurisdiction)
+      return { items: items.filter(row => !theme || row.themes.includes(theme)), themes: [...new Set(items.flatMap(row => row.themes))] }
+    },
+    confirm(id) {
+      const item = find(id)
+      return db.update(state => {
+        state.catalog ??= {}
+        const entry = state.catalog[id] ??= {}
+        entry.confirmed ??= item
+        entry.confirmedAt ??= new Date().toISOString()
+        return render(item, state)
+      })
+    },
+    async checkLink(id, signal = new AbortController().signal) {
+      const item = find(id)
+      const { sourceUrl } = render(item, db.read())
+      if (sourceUrl !== item.sourceUrl || new URL(sourceUrl).protocol !== 'https:')
+        throw mapError('case_catalog_changed', '已确认版本不在当前链接白名单中，未发请求', 409)
+      const linkOk = await head(new URL(sourceUrl), signal)
+      signal.throwIfAborted()
+      return db.update(state => {
+        state.catalog ??= {}
+        const entry = state.catalog[id] ??= {}
+        Object.assign(entry, { url: sourceUrl, linkOk, lastCheckedAt: new Date().toISOString() })
+        return render(item, state)
+      })
+    },
+  }
 }

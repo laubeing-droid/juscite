@@ -378,6 +378,7 @@
             h('pre',null,run.envelope.collaboration.appendix))),
         run.stream&&!(run.mode==='material-question'&&run.envelope?.decision)&&h(props.ProvisionalStream||ProvisionalStream,{key:run.stream.turnId,stream:run.stream}),
         run.mode!=='material-question'&&!['running','stopping'].includes(run.status)&&h(props.LawReviewPanel||LawReviewPanel,{key:run.id,run,setRun,setError}),
+        run.mode==='normal'&&!running&&run.caseId===caseId.trim()&&h(require('../../legal/client/delivery.tsx').DeliveryPanel,{key:run.id+run.status,runId:run.id,caseId:run.caseId}),
         run.reportDocId && h('p', null, '报告已写入文书：' + run.reportDocId),
         h(DeliveryCardPanel, { run }),
         run.scope && h('p', { className: 'jr-muted' }, '本次范围（已冻结）：'

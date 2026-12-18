@@ -1,7 +1,8 @@
 import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { fetchCaseMapUpdates, listCaseMap, openCaseMap, mapError, caseKey, verifyMapEntry } from './case-map.js'
+import { mountDelivery } from './research-delivery.mjs'
+import { createCaseMapService, fetchCaseMapUpdates, listCaseMap, openCaseMap, mapError, caseKey, verifyMapEntry } from './case-map.js'
 import { compareCases, editMatrix, getMatrix, matrixMarkdown } from './case-comparison.js'
 
 async function businessRequest(path, body, headers, signal) {
@@ -78,6 +79,9 @@ export function mountCaseMap(ctx, defineTool, { getTurnToolResults, configuredCa
     path: '/api/juscite-legal/case-map/' + path, methods: [method], requestBody: 'buffered',
     async fetch(request) {
       try {
+        if ((path.startsWith('delivery/') || ['confirm','check-link'].includes(path)) && request.headers.get('origin')
+            && request.headers.get('origin') !== new URL(request.url).origin)
+          throw mapError('delivery_origin', '当前来源无权操作', 403)
         const input = method === 'GET' ? Object.fromEntries(new URL(request.url).searchParams) : await request.json()
         return Response.json(await fn(input, request))
       } catch (error) {
@@ -100,6 +104,37 @@ export function mountCaseMap(ctx, defineTool, { getTurnToolResults, configuredCa
       return { ...matrix, status: 'matrix_stale', staleReason: 'fact_source_changed' }
     }
   }
+  const offline = async request => {
+    try {
+      const state = await businessRequest('/v1/juscite.airplane.gate/state', undefined, request.headers, request.signal)
+      return state.enabled !== false
+    } catch (error) {
+      request.signal.throwIfAborted()
+      return true
+    }
+  }
+  const catalog = createCaseMapService({ db: store, async head(url, signal) {
+    const { guardedFetch } = await webNetwork()
+    ctx.connection.assertOutbound(url.hostname)
+    try {
+      const response = await guardedFetch(url, { method: 'HEAD', redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]) })
+      return response.ok
+    } catch (error) {
+      signal.throwIfAborted()
+      if (error.code === 'web_url_blocked') throw error
+      return false
+    }
+  } })
+  route('catalog', 'GET', input => catalog.list(input))
+  route('confirm', 'POST', input => {
+    if (input.confirm !== true) throw mapError('case_catalog_confirmation_required', '请明确确认本地核验')
+    return catalog.confirm(input.id)
+  })
+  route('check-link', 'POST', async (input, request) => {
+    if (input.confirm !== true || await offline(request)) throw mapError('case_catalog_offline', '离线或未授权，未请求外部链接', 403)
+    return catalog.checkLink(input.id, request.signal)
+  })
+  ctx.effect(() => mountDelivery({ db: store, route, businessRequest, readCase, offline }))
   route('list', 'GET', list)
   route('refresh', 'POST', (_, request) => refresh(request.signal))
   route('compare', 'POST', (input, request) => compare(input, request.headers, request.signal))

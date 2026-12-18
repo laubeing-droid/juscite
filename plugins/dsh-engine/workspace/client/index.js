@@ -55,6 +55,223 @@ var init_improve_shared = __esm({
   }
 });
 
+// plugins/dsh-engine/legal/client/law-api.js
+async function call3(runtimeRequest, path, method = "GET", body) {
+  const response = await runtimeRequest(path, method, body === void 0 ? void 0 : JSON.stringify(body));
+  let value;
+  try {
+    value = JSON.parse(response.body || "{}");
+  } catch {
+    throw new Error("\u6CD5\u89C4\u63A5\u53E3\u54CD\u5E94\u4E0D\u53EF\u8BFB\uFF0C\u8BF7\u91CD\u8BD5");
+  }
+  if (!response.ok) {
+    const error = new Error(typeof value.error === "string" && !value.message ? value.error : value.message || `\u6CD5\u89C4\u63A5\u53E3 HTTP ${response.status}`);
+    error.code = value.error || value.code;
+    error.status = response.status;
+    throw error;
+  }
+  return value;
+}
+function createLawApi(runtimeRequest) {
+  const request6 = (path, method, body) => call3(runtimeRequest, path, method, body);
+  return {
+    catalog: (params) => request6(API + "/case-map/catalog" + qs(params)),
+    catalogAction: (action, id) => request6(API + "/case-map/" + action, "POST", { id, confirm: true }),
+    delivery: (action, body) => request6(API + "/case-map/delivery/" + action, "POST", body),
+    caseMapList: (params = {}) => request6(API + "/case-map/list" + qs(params)),
+    caseMapRefresh: () => request6(API + "/case-map/refresh", "POST", {}),
+    caseComparisonRun: (body) => request6(API + "/case-map/compare", "POST", body),
+    caseComparisonGet: (params) => request6(API + "/case-map/matrix" + qs(params)),
+    caseComparisonEdit: (body) => request6(API + "/case-map/edit", "POST", body),
+    caseComparisonExport: (body) => request6(API + "/case-map/export", "POST", body),
+    /** 镜像安装/更新状态（缺镜像时 available=false + 真实失败信息）。 */
+    referenceMaterial: (id) => request6(API + "/reference-materials" + qs({ id })),
+    status: () => request6(`${API}/laws/status`),
+    /** 分面（服务端 scope='all'|'filtered' 明确口径；categories=文件类型原码，未核）。 */
+    facets: (params = {}) => request6(`${API}/laws/facets${qs(params)}`),
+    /** 检索（服务端游标分页：total=过滤后真实命中数，超 100 可翻到最后一条）。 */
+    search: (params = {}) => request6(`${API}/laws/search${qs(params)}`),
+    /** 详情 + 可选 asOf 效力闸（citation.decision=ALLOWED/BLOCKED/UNKNOWN）。
+     * exact Fetch 路由无参数段：id 走 query。 */
+    get: ({ id, asOf } = {}) => request6(`${API}/laws/documents${qs({ id, asOf })}`),
+    /** 条文全文（wjbs/codes/limit）。 */
+    articles: (params = {}) => request6(`${API}/laws/articles${qs(params)}`),
+    /** 更新三入口：只消费既有 R 路由（GET update / POST check / POST install）。 */
+    updateStatus: () => request6("/v1/juscite.law.library/update"),
+    updateCheck: () => request6("/v1/juscite.law.library/update/check", "POST", {}),
+    updateInstall: () => request6("/v1/juscite.law.library/update/install", "POST", {}),
+    /** 官方来源：仅 http(s) 经现壳 openExternal；缺链接/未知 scheme 不执行。 */
+    openSource({ url: url2 } = {}) {
+      if (typeof url2 !== "string" || !/^https?:\/\//i.test(url2)) return;
+      const target = window.dsGui && typeof window.dsGui.openExternal === "function" ? window.dsGui.openExternal(url2) : window.open(url2, "_blank", "noopener");
+      return target;
+    }
+  };
+}
+var API, qs;
+var init_law_api = __esm({
+  "plugins/dsh-engine/legal/client/law-api.js"() {
+    init_define_import_meta_env();
+    API = "/v1/dsh/plugin-api/api/juscite-legal";
+    qs = (params = {}) => {
+      const search = new URLSearchParams();
+      for (const [key2, value] of Object.entries(params)) {
+        if (value !== void 0 && value !== null && value !== "") search.set(key2, String(value));
+      }
+      const text = search.toString();
+      return text ? `?${text}` : "";
+    };
+  }
+});
+
+// plugins/dsh-engine/legal/client/delivery.tsx
+var delivery_exports = {};
+__export(delivery_exports, {
+  DeliveryLookup: () => DeliveryLookup,
+  DeliveryPanel: () => DeliveryPanel
+});
+function DeliveryLookup({ lawApi }) {
+  const [runId, run] = (0, import_react13.useState)("");
+  const [caseId, select2] = (0, import_react13.useState)("");
+  const [lookup, set] = (0, import_react13.useState)(null);
+  return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("details", { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("summary", { children: "\u6309\u8C03\u7814\u7F16\u53F7\u6838\u5BF9\u4EA4\u4ED8\u72B6\u6001" }),
+    /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("label", { children: [
+      "\u8C03\u7814\u7F16\u53F7 ",
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("input", { value: runId, onChange: (e) => run(e.target.value) })
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("label", { children: [
+      "\u6848\u4EF6\u7F16\u53F7\uFF08\u72EC\u7ACB\u8C03\u7814\u7559\u7A7A\uFF09 ",
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("input", { value: caseId, onChange: (e) => select2(e.target.value) })
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { disabled: !runId.trim(), onClick: () => set({ runId: runId.trim(), caseId: caseId.trim() }), children: "\u67E5\u770B\u62A5\u544A" }),
+    lookup && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(DeliveryPanel, { ...lookup, lawApi }, JSON.stringify(lookup))
+  ] });
+}
+function DeliveryPanel({ runId, caseId, lawApi = bridge }) {
+  const [data, set] = (0, import_react13.useState)(null);
+  const [busy, pending] = (0, import_react13.useState)(false);
+  const [error, warn] = (0, import_react13.useState)("");
+  const [refresh, reload] = (0, import_react13.useState)(0);
+  const [consent, agree] = (0, import_react13.useState)(false);
+  (0, import_react13.useEffect)(() => {
+    let live = true, timer;
+    const poll = async () => {
+      try {
+        const value = await lawApi.delivery("status", { runId, caseId });
+        if (!live) return;
+        set(value);
+        if (value.busy) timer = setTimeout(poll, 1500);
+      } catch (e) {
+        if (live) {
+          set(null);
+          warn(e.message || "\u4EA4\u4ED8\u670D\u52A1\u4E0D\u53EF\u7528");
+        }
+      }
+    };
+    void poll();
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [runId, caseId, refresh, lawApi]);
+  async function act(op) {
+    pending(true);
+    warn("");
+    try {
+      await lawApi.delivery(op, { runId, caseId, turnId: data.turnId, consent });
+    } catch (e) {
+      warn(e.message);
+    } finally {
+      agree(false);
+      pending(false);
+      reload((x) => x + 1);
+    }
+  }
+  return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("section", { "aria-label": "\u8C03\u7814\u62A5\u544A\u4EA4\u4ED8", className: "jr-panel", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("h3", { children: [
+      "\u8C03\u7814\u62A5\u544A \xB7 ",
+      runId
+    ] }),
+    error && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("p", { role: "alert", children: [
+      "\u4EA4\u4ED8\u72B6\u6001\u4E0D\u53EF\u7528 \xB7 ",
+      error
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { disabled: busy, onClick: () => {
+      warn("");
+      reload((x) => x + 1);
+    }, children: "\u5237\u65B0\u72B6\u6001" }),
+    data && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(import_jsx_runtime2.Fragment, { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("p", { role: "status", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("strong", { children: data.state === "complete" ? "\u683C\u5F0F\u5B8C\u6574" : "\u8349\u7A3F \xB7 \u90E8\u5206\u5B8C\u6210" }),
+        " \xB7 ",
+        data.status,
+        " ",
+        reasons[data.reason],
+        data.missing.length > 0 && " \xB7 \u672A\u5C55\u5F00\uFF1A" + data.missing.join("\u3001")
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("p", { children: "\u4EC5\u68C0\u67E5\u6700\u7EC8\u56DE\u590D\u683C\u5F0F\uFF0C\u539F\u62A5\u544A\u548C\u5F15\u6587\u6838\u9A8C\u72B6\u6001\u4E0D\u53D8\u3002" }),
+      data.canContinue && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(import_jsx_runtime2.Fragment, { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("label", { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("input", { type: "checkbox", checked: consent, onChange: (e) => agree(e.target.checked) }),
+          "\u540C\u610F\u5411\u5F53\u524D\u6A21\u578B\u53D1\u9001\u539F\u7EBF\u7A0B\u4E0A\u4E0B\u6587\uFF08\u53EF\u80FD\u542B\u6848\u4EF6\u6750\u6599\uFF09\uFF0C\u53EF\u80FD\u4EA7\u751F\u8D39\u7528\u3002\u7981\u7528\u5DE5\u5177\uFF0C\u4E0D\u5199\u5165\u6587\u4E66\u3002"
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { disabled: busy || !consent, onClick: () => act("continue"), children: "\u7EE7\u7EED\u4E00\u6B21" })
+      ] }),
+      data.continuedOnce && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("span", { children: [
+        " \u5DF2\u7533\u8BF7\u7EED\u5199\u4E00\u6B21 ",
+        data.startStatus !== "started" && "\xB7 \u542F\u52A8\u672A\u786E\u8BA4\uFF0C\u8BF7\u6838\u67E5\u539F\u7EBF\u7A0B"
+      ] }),
+      data.busy && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { disabled: busy, onClick: () => act("stop"), children: "\u505C\u6B62\u7EED\u5199" }),
+      data.continuation && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("details", { open: true, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("summary", { children: "\u7EED\u5199\u6B63\u6587 \xB7 \u5F85\u590D\u6838" }),
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("pre", { style: { whiteSpace: "pre-wrap" }, children: data.continuation })
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("p", { children: [
+        data.offline && "\u79BB\u7EBF\u6216\u72B6\u6001\u4E0D\u53EF\u7528 \xB7 \u672A\u53D1\u5916\u90E8\u8BF7\u6C42\u3002",
+        providers2[data.provider]
+      ] }),
+      data.references.map((ref, i) => /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("details", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("summary", { children: [
+          "\u5019\u9009 \xB7 ",
+          labels4[ref.status],
+          " \xB7 ",
+          ref.title
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("p", { style: { overflowWrap: "anywhere" }, children: ref.url }),
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("p", { children: [
+          "\u68C0\u7D22\u6458\u8981 \xB7 ",
+          ref.snippet
+        ] }),
+        ref.readExcerpt && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("blockquote", { children: [
+          "\u540C\u8F6E\u7F51\u9875\u8282\u9009\uFF08\u5F85\u6838\uFF09 \xB7 ",
+          ref.readExcerpt
+        ] })
+      ] }, i))
+    ] })
+  ] });
+}
+var import_react13, import_jsx_runtime2, reasons, labels4, providers2, bridge;
+var init_delivery = __esm({
+  "plugins/dsh-engine/legal/client/delivery.tsx"() {
+    init_define_import_meta_env();
+    import_react13 = require("react");
+    init_law_api();
+    import_jsx_runtime2 = require("react/jsx-runtime");
+    reasons = {
+      short: "\u6B63\u6587\u4E0D\u8DB3 300 \u5B57\u7B26",
+      "missing-sections": "\u6709\u6548\u8282\u4E0D\u8DB3\u56DB\u8282",
+      "plan-only": "\u4EC5\u6709\u89C4\u5212",
+      "trailing-announcement": "\u672B\u6BB5\u4ECD\u5728\u64AD\u62A5",
+      unfinished: "\u56DE\u5408\u672A\u6B63\u5E38\u4EA4\u4ED8",
+      "no-turn": "\u672A\u53D6\u5F97\u6700\u7EC8\u56DE\u5408"
+    };
+    labels4 = { unread: "\u672A\u8BFB", unreadable: "\u65E0\u6CD5\u8BFB", "non-official": "\u975E\u5B98\u7F51\u6216\u5B98\u7F51\u8EAB\u4EFD\u672A\u6838", "database-unverified": "\u672A\u6838\u6743\u5A01\u6570\u636E\u5E93" };
+    providers2 = { "not-configured": "\u670D\u52A1\u672A\u914D\u7F6E", unreachable: "\u670D\u52A1\u4E0D\u53EF\u8FBE", "no-results": "\u672A\u68C0\u7D22\u5230\u7ED3\u679C", "not-used": "\u672A\u8BB0\u5F55\u68C0\u7D22", candidates: "\u4EC5\u4F5C\u53D1\u73B0\u7EBF\u7D22" };
+    bridge = createLawApi((...args) => (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(...args));
+  }
+});
+
 // plugins/dsh-engine/workspace/client/workspace-client.js
 var workspace_client_exports = {};
 __export(workspace_client_exports, {
@@ -430,7 +647,7 @@ var form = (title, onSubmit, ...children) => h3("form", { style: row, onSubmit: 
   onSubmit(Object.fromEntries(new FormData(e.currentTarget)));
 } }, ...children, h3("button", { type: "submit" }, title));
 var dataFile = (filename, bytes, title) => h3("a", { download: filename, href: "data:application/octet-stream;base64," + bytes }, title);
-function SharingPanel({ prefs, members, call: call3 }) {
+function SharingPanel({ prefs, members, call: call4 }) {
   const [notice, setNotice] = useState3(""), [loading, setLoading] = useState3(false);
   const [kind, setKind] = useState3("document"), [id, setId] = useState3(""), [receipt, setReceipt] = useState3();
   const [list, setList] = useState3([]), [messages2, setMessages] = useState3([]), [selected, setSelected] = useState3([]);
@@ -456,13 +673,13 @@ function SharingPanel({ prefs, members, call: call3 }) {
     setMessages([]);
   }
   async function refresh() {
-    const { grants, enabled } = await call3("guest");
+    const { grants, enabled } = await call4("guest");
     setList(grants);
     if (!enabled) setNotice("\u5BF9\u5916\u5206\u4EAB\u672A\u542F\u7528\u3002\u4EC5\u53EF\u5728\u672C\u673A\u5BFC\u51FA\u3002");
   }
   function update(input) {
     return run(async () => {
-      await call3("guest", input);
+      await call4("guest", input);
       await refresh();
       setNotice("\u6743\u9650\u5DF2\u751F\u6548\uFF0C\u539F\u8BFB\u53D6\u8BA2\u9605\u5C06\u65AD\u5F00\u3002");
     });
@@ -473,7 +690,7 @@ function SharingPanel({ prefs, members, call: call3 }) {
       return;
     }
     return run(async () => {
-      const result = await call3("guest", {
+      const result = await call4("guest", {
         action: "issue",
         kind,
         resourceId: id,
@@ -488,19 +705,19 @@ function SharingPanel({ prefs, members, call: call3 }) {
     });
   }
   async function privatePage(after = 0) {
-    const page2 = await call3("private?after=" + after);
+    const page2 = await call4("private?after=" + after);
     setPrivate(page2.items);
     setCursor(page2.after);
   }
   function access2(target, action) {
     return run(async () => {
-      const value = await call3("private", { ...target, action });
+      const value = await call4("private", { ...target, action });
       if (action === "read") setContent(value);
       else setNotice(action === "open" ? "\u5DF2\u767B\u8BB0\u6253\u5F00\uFF0C\u8BF7\u70B9\u51FB\u8BFB\u53D6\u3002" : "\u5DF2\u5173\u95ED\u8BBF\u95EE\u3002");
     });
   }
   async function tokens() {
-    setDownloads((await call3("share-download")).items);
+    setDownloads((await call4("share-download")).items);
   }
   return h3(
     "fieldset",
@@ -525,7 +742,7 @@ function SharingPanel({ prefs, members, call: call3 }) {
       null,
       button("\u8BFB\u53D6\u53EF\u9009\u6D88\u606F", () => run(async () => {
         clearSelection();
-        setMessages((await call3("guest", { action: "choices", threadId: id })).messages);
+        setMessages((await call4("guest", { action: "choices", threadId: id })).messages);
       })),
       messages2.map((m) => h3(
         "label",
@@ -541,7 +758,7 @@ function SharingPanel({ prefs, members, call: call3 }) {
         m.kind === "user_message" ? "\u63D0\u95EE" : "\u7B54\u590D",
         m.text
       )),
-      button("\u9884\u89C8\u5FEB\u7167", () => run(async () => setSnapshot(await call3("snapshot", { threadId: id, include: selected })))),
+      button("\u9884\u89C8\u5FEB\u7167", () => run(async () => setSnapshot(await call4("snapshot", { threadId: id, include: selected })))),
       snapshot2 && h3(
         "div",
         null,
@@ -582,7 +799,7 @@ function SharingPanel({ prefs, members, call: call3 }) {
         { key: m.id, style: row },
         m.displayName,
         [true, false].map((enabled) => h3("button", { key: String(enabled), type: "button", onClick: () => run(async () => {
-          await call3("private", { action: "permit", principalId: m.id, enabled });
+          await call4("private", { action: "permit", principalId: m.id, enabled });
           setNotice(enabled ? "\u7BA1\u7406\u5458\u53EF\u67E5\u770B\u76EE\u5F55\uFF0C\u6B63\u6587\u987B\u9010\u4EF6\u6253\u5F00\u3002" : "\u5DF2\u64A4\u9500\u5E76\u5173\u95ED\u65E2\u6709\u8BBF\u95EE\u3002");
         }) }, enabled ? "\u6388\u6743" : "\u6536\u56DE"))
       ))
@@ -612,7 +829,7 @@ function SharingPanel({ prefs, members, call: call3 }) {
         "\u53D6\u56DE\u5F85\u786E\u8BA4\u7684\u526F\u672C",
         (input) => run(async () => {
           setCopy();
-          setCopy(await call3("share-download", { ...input, action: "preview" }));
+          setCopy(await call4("share-download", { ...input, action: "preview" }));
         }),
         field("\u5DF2\u590D\u6838\u6587\u4E66\u4EFB\u52A1\u6807\u8BC6", "fileFid")
       ),
@@ -621,7 +838,7 @@ function SharingPanel({ prefs, members, call: call3 }) {
         null,
         dataFile(copy.fileName, copy.base64, "\u4E0B\u8F7D\u5E76\u68C0\u67E5\u5F85\u53D1\u526F\u672C"),
         form("\u786E\u8BA4\u5DF2\u6838\u5BF9\u5E76\u7B7E\u53D1\u4E00\u6B21\u6027\u94FE\u63A5", (input) => run(async () => {
-          const link = await call3("share-download", { action: "issue", previewId: copy.previewId, confirmed: true, ttlMinutes: Number(input.ttl) });
+          const link = await call4("share-download", { action: "issue", previewId: copy.previewId, confirmed: true, ttlMinutes: Number(input.ttl) });
           setCopy();
           setReceipt(link.url);
           await tokens();
@@ -635,7 +852,7 @@ function SharingPanel({ prefs, members, call: call3 }) {
         d.fileName,
         new Date(d.expiresAt).toLocaleString(),
         d.usedAt ? "\u5DF2\u4F7F\u7528" : d.revokedAt ? "\u5DF2\u64A4\u9500" : d.expiresAt <= Date.now() ? "\u5DF2\u8FC7\u671F" : button("\u64A4\u9500\u4E0B\u8F7D", () => run(async () => {
-          await call3("share-download", { action: "revoke", id: d.id });
+          await call4("share-download", { action: "revoke", id: d.id });
           await tokens();
         }))
       ))
@@ -654,11 +871,11 @@ function SharingPanel({ prefs, members, call: call3 }) {
 // plugins/dsh-engine/workspace/client/public-upload.js
 init_define_import_meta_env();
 function PublicUploadPage({ caseId = "" } = {}) {
-  const React15 = require("react"), h23 = React15.createElement, { useState: useState26, useEffect: useEffect25, useRef: useRef22 } = React15;
-  const [cases, setCases] = useState26([]), [selected, select2] = useState26(caseId), [state, set] = useState26(null), [error, report] = useState26("");
-  const [secret, show] = useState26(""), [form2, edit] = useState26({ label: "", days: 7, mib: 2048, packs: 100 }), [choices2, pick] = useState26({});
-  const [busy, lock] = useState26(false), sequence = useRef22(0);
-  async function call3(path, body) {
+  const React16 = require("react"), h23 = React16.createElement, { useState: useState27, useEffect: useEffect26, useRef: useRef22 } = React16;
+  const [cases, setCases] = useState27([]), [selected, select2] = useState27(caseId), [state, set] = useState27(null), [error, report] = useState27("");
+  const [secret, show] = useState27(""), [form2, edit] = useState27({ label: "", days: 7, mib: 2048, packs: 100 }), [choices2, pick] = useState27({});
+  const [busy, lock] = useState27(false), sequence = useRef22(0);
+  async function call4(path, body) {
     const req = window.jusciteRuntimeRequest || window.dsGui.runtimeRequest;
     const response = await req("/v1/dsh/plugin-api/api/juscite-workspace/intake/links" + path, body ? "POST" : "GET", body ? JSON.stringify(body) : void 0);
     const value = JSON.parse(response.body || "{}");
@@ -670,7 +887,7 @@ function PublicUploadPage({ caseId = "" } = {}) {
     report("");
     lock(true);
     try {
-      const result = await call3(id ? "?caseId=" + encodeURIComponent(id) : "");
+      const result = await call4(id ? "?caseId=" + encodeURIComponent(id) : "");
       if (current !== sequence.current) return;
       if (!id) setCases(result.cases);
       else {
@@ -683,7 +900,7 @@ function PublicUploadPage({ caseId = "" } = {}) {
       if (current === sequence.current) lock(false);
     }
   }
-  useEffect25(() => {
+  useEffect26(() => {
     select2(caseId);
     set(null);
     show("");
@@ -698,7 +915,7 @@ function PublicUploadPage({ caseId = "" } = {}) {
     show("");
     lock(true);
     try {
-      const result = await call3("/" + action, { caseId: selected, ...body });
+      const result = await call4("/" + action, { caseId: selected, ...body });
       if (current !== sequence.current) return;
       if (result.token) show("/share/material-link#" + result.token);
       await load(selected);
@@ -1087,7 +1304,7 @@ function ComputerUse() {
       setBusy(false);
     }
   }
-  const labels7 = { connected: "\u5DF2\u8FDE\u63A5", disabled: "\u5DF2\u505C\u7528", deferred: "\u7B49\u5F85\u9996\u6B21\u8C03\u7528", connecting: "\u8FDE\u63A5\u4E2D", error: "\u8FDE\u63A5\u5931\u8D25" };
+  const labels8 = { connected: "\u5DF2\u8FDE\u63A5", disabled: "\u5DF2\u505C\u7528", deferred: "\u7B49\u5F85\u9996\u6B21\u8C03\u7528", connecting: "\u8FDE\u63A5\u4E2D", error: "\u8FDE\u63A5\u5931\u8D25" };
   return (0, import_react4.createElement)(
     "section",
     { "aria-label": "\u672C\u673A\u684C\u9762\u64CD\u4F5C" },
@@ -1098,7 +1315,7 @@ function ComputerUse() {
       state.preset && button2("\u542F\u7528\u672C\u673A\u9A71\u52A8", () => update(true), busy || !!state.server?.enabled),
       button2("\u4EBA\u5DE5\u63A5\u624B\u5E76\u505C\u7528", () => update(false), busy || !window.dsGui?.setDeepseekConfigFile)
     ),
-    state.preset && (0, import_react4.createElement)("p", null, "\u76EE\u6807\u9A71\u52A8 \xB7 ", state.preset.command, " \xB7 ", labels7[state.server?.status] || "\u672A\u5728\u5F53\u524D\u8FD0\u884C\u65F6\u542F\u7528"),
+    state.preset && (0, import_react4.createElement)("p", null, "\u76EE\u6807\u9A71\u52A8 \xB7 ", state.preset.command, " \xB7 ", labels8[state.server?.status] || "\u672A\u5728\u5F53\u524D\u8FD0\u884C\u65F6\u542F\u7528"),
     state.tools?.length > 0 && (0, import_react4.createElement)("details", null, (0, import_react4.createElement)("summary", null, "\u5F53\u524D\u5DF2\u53D1\u73B0 " + state.tools.length + " \u4E2A\u5DE5\u5177"), state.tools.join("\u3001")),
     notice && (0, import_react4.createElement)("p", { role: "status" }, notice)
   );
@@ -1857,10 +2074,10 @@ function SessionGovernance({ threadId, caseId, request: request6, onNavigateAppl
   const [tools, setTools] = useState8(), [auth2, setAuth] = useState8([]), [enabled, toggle] = useState8(false), [answers, setAnswers] = useState8([]);
   const [state, set] = useState8({ cards: [] }), [busy, block] = useState8(false), [notice, show] = useState8(""), [remember, keep] = useState8(false);
   const [form2, write] = useState8({ text: "", title: "\u672C\u673A\u526F\u672C" }), [editing, edit] = useState8(null);
-  const call3 = (action, fields) => request6(prefix + action, { threadId, caseId, ...fields });
-  const list = async () => set(await call3("confirmations/list"));
+  const call4 = (action, fields) => request6(prefix + action, { threadId, caseId, ...fields });
+  const list = async () => set(await call4("confirmations/list"));
   const grants = async (input) => {
-    const current = await call3("governance/tools", { snapshot: true, ...input });
+    const current = await call4("governance/tools", { snapshot: true, ...input });
     setTools(current);
     setAuth(current.scope.grants.map((r) => r.name));
     toggle(current.scope.enabled);
@@ -1878,7 +2095,7 @@ function SessionGovernance({ threadId, caseId, request: request6, onNavigateAppl
   };
   const decide = (action, card2, kind) => run(async () => {
     try {
-      const value = await call3("confirmations/" + action, {
+      const value = await call4("confirmations/" + action, {
         id: card2?.id,
         expectedRevision: card2?.revision,
         kind,
@@ -1894,7 +2111,7 @@ function SessionGovernance({ threadId, caseId, request: request6, onNavigateAppl
   });
   const reload = () => run(async () => {
     await list();
-    setAnswers((await call3("sessions/envelopes")).answers);
+    setAnswers((await call4("sessions/envelopes")).answers);
   });
   useEffect7(() => {
     if (caseId) reload();
@@ -1980,7 +2197,7 @@ function SessionGovernance({ threadId, caseId, request: request6, onNavigateAppl
 function SelectionBox({ items, threadId, request: request6, insertApplicationDraft, onNavigateApplication }) {
   const [id, select2] = useState8(""), [position, at] = useState8(""), [source, load] = useState8(), [quotes, list] = useState8([]), [note, show] = useState8("");
   const ref = useRef5(null), ticket = useRef5(0);
-  const call3 = (url2, fields) => request6(prefix + "selected-materials/quotes/" + url2, { ...fields, threadId });
+  const call4 = (url2, fields) => request6(prefix + "selected-materials/quotes/" + url2, { ...fields, threadId });
   const rowItem = items.find((r) => r.selectionId === id);
   const clear = () => {
     ticket.current++;
@@ -2002,7 +2219,7 @@ function SelectionBox({ items, threadId, request: request6, insertApplicationDra
   function record() {
     const start = ref.current.selectionStart, end = ref.current.selectionEnd;
     run(async () => {
-      const { quote } = await call3("record", {
+      const { quote } = await call4("record", {
         selectionId: id,
         sourceRevision: source.selection.revision,
         ...source.anchor,
@@ -2037,7 +2254,7 @@ function SelectionBox({ items, threadId, request: request6, insertApplicationDra
       button4("\u8BFB\u53D6\u9009\u533A\u6765\u6E90", () => {
         clear();
         run(async () => {
-          const result = await call3("source", {
+          const result = await call4("source", {
             selectionId: id,
             sourceRevision: rowItem.revision,
             ...rowItem.kind === "video" ? { timeMs: Number(position) } : rowItem.kind === "pdf" ? { page: Number(position) } : {}
@@ -2053,7 +2270,7 @@ function SelectionBox({ items, threadId, request: request6, insertApplicationDra
       button4("\u5C06\u9009\u533A\u52A0\u5165\u8349\u7A3F", record)
     ),
     button4("\u67E5\u770B\u672C\u4F1A\u8BDD\u9009\u533A", () => run(async () => {
-      const result = await call3("list");
+      const result = await call4("list");
       return () => list(result.quotes);
     })),
     quotes.map((q) => h8("article", { key: q.refId }, pre(q.text), button4("\u5B9A\u4F4D\u6765\u6E90", () => onNavigateApplication("workspace-quote", {}, {
@@ -3934,7 +4151,7 @@ function SessionLibrary({ request: request6, slots = [], activeThreadId, onSelec
   const [term, setTerm] = useState15(""), [kind, setKind] = useState15("search"), [hits, setHits] = useState15(), [detail3, setDetail] = useState15();
   const [menu, setMenu] = useState15(null);
   const generation = useRef11(0), stop = useRef11(false);
-  const call3 = (action, body = {}) => request6("juscite-workspace/sessions/" + action, { ...body, caseId });
+  const call4 = (action, body = {}) => request6("juscite-workspace/sessions/" + action, { ...body, caseId });
   const perform = async (work) => {
     const key2 = ++generation.current;
     setBusy(true);
@@ -3948,7 +4165,7 @@ function SessionLibrary({ request: request6, slots = [], activeThreadId, onSelec
     }
   };
   const load = async (current, cursor) => {
-    const next = await call3("list", { view, tag, query, cursor });
+    const next = await call4("list", { view, tag, query, cursor });
     if (!current()) return;
     setPage(next);
     setSelected([]);
@@ -3975,20 +4192,20 @@ function SessionLibrary({ request: request6, slots = [], activeThreadId, onSelec
     void perform(async (current) => {
       await load(current);
       if (view === "deleted") {
-        const result = await call3("pending");
+        const result = await call4("pending");
         if (current()) setBatch(result.batch);
       }
     });
   }, [caseId, view]);
   const inspect = async (current, threadId) => {
-    const [info, refs, snaps, timeline] = await Promise.all(["info", "references", "snapshots", "timeline"].map((action) => call3(action, { threadId })));
+    const [info, refs, snaps, timeline] = await Promise.all(["info", "references", "snapshots", "timeline"].map((action) => call4(action, { threadId })));
     if (!current() || info.thread.caseId !== caseId) return;
     setPanel({ ...info, refs, snaps: snaps.snapshots, events: timeline.events });
     setHits(null);
     setDetail(null);
   };
   const mutate = (action, threadId, data = {}) => perform(async (current) => {
-    await call3(action, { threadId, ...data });
+    await call4(action, { threadId, ...data });
     if (!current()) return;
     if (["link", "unlink", "metadata"].includes(action) && panel?.thread.id === threadId) await inspect(current, threadId);
     else setPanel(null);
@@ -3996,18 +4213,18 @@ function SessionLibrary({ request: request6, slots = [], activeThreadId, onSelec
   });
   const root = panel?.thread.id;
   const search = (cursor, offset) => perform(async (current) => {
-    const value = await call3(kind === "history" ? "history" : "search", { threadId: root, kind, query: term, view, cursor, offset });
+    const value = await call4(kind === "history" ? "history" : "search", { threadId: root, kind, query: term, view, cursor, offset });
     if (current()) {
       setHits(value);
       setDetail(null);
     }
   });
   const read = (action, params, offset = 0) => perform(async (current) => {
-    const value = await call3(action, { threadId: root, ...params, offset });
+    const value = await call4(action, { threadId: root, ...params, offset });
     if (current()) setDetail({ ...value, params, action });
   });
   const preview = () => perform(async (current) => {
-    const value = await call3("cleanup", { threadIds: selected });
+    const value = await call4("cleanup", { threadIds: selected });
     if (current()) setBatch(value);
   });
   const cleanup = (onlyFailed) => perform(async (current) => {
@@ -4015,7 +4232,7 @@ function SessionLibrary({ request: request6, slots = [], activeThreadId, onSelec
     for (const item of batch.results) {
       if (stop.current || !current()) break;
       if (item.status === "deleted" || item.status === "blocked" || onlyFailed && item.status !== "failed") continue;
-      const value = await call3("cleanup", { batchId: batch.batchId, onlyThread: item.threadId, confirm: true, onlyFailed });
+      const value = await call4("cleanup", { batchId: batch.batchId, onlyThread: item.threadId, confirm: true, onlyFailed });
       if (current()) setBatch(value);
     }
     if (current()) await load(current);
@@ -4284,13 +4501,13 @@ var messages = {
 };
 var explain = (error) => messages[error.code] || error.message;
 var requestedDraft;
-function DraftList({ call: call3, openDraftThread, activeThreadId }) {
+function DraftList({ call: call4, openDraftThread, activeThreadId }) {
   const [drafts, setDrafts] = useState16([]);
   const [questions, setQuestions] = useState16([]);
   const [notice, setNotice] = useState16("");
   useEffect15(() => {
     let open = true;
-    call3("sessions/drafts").then((v) => {
+    call4("sessions/drafts").then((v) => {
       if (open) setDrafts(v.drafts);
     }, (e) => {
       if (open) setNotice(explain(e));
@@ -4301,11 +4518,11 @@ function DraftList({ call: call3, openDraftThread, activeThreadId }) {
   }, []);
   async function refresh() {
     try {
-      const { questions: questions2 } = await call3("sessions/questions/list", { threadId: activeThreadId });
+      const { questions: questions2 } = await call4("sessions/questions/list", { threadId: activeThreadId });
       setQuestions(await Promise.all(questions2.map(async (q) => {
         if (q.status !== "submitted" || q.delivered) return q;
         try {
-          return await call3("sessions/questions/retry", { threadId: activeThreadId, inputId: q.inputId });
+          return await call4("sessions/questions/retry", { threadId: activeThreadId, inputId: q.inputId });
         } catch (error) {
           if (error.payload?.status === "submitted") return error.payload;
           throw error;
@@ -4340,7 +4557,7 @@ function DraftList({ call: call3, openDraftThread, activeThreadId }) {
     notice && h17("p", { role: "status" }, notice)
   );
 }
-function ComposerActivity({ draftBridge, resourceIds = [], restoreDraftResources, threadId, input, getText, replaceIfUnchanged, composerModel, locked, call: call3 }) {
+function ComposerActivity({ draftBridge, resourceIds = [], restoreDraftResources, threadId, input, getText, replaceIfUnchanged, composerModel, locked, call: call4 }) {
   const [draft, setDraft] = useState16(null);
   const [notice, setNotice] = useState16("");
   const [proposal, setProposal] = useState16(null);
@@ -4366,7 +4583,7 @@ function ComposerActivity({ draftBridge, resourceIds = [], restoreDraftResources
       const text = state.next, resourceIds2 = state.resources ?? [];
       state.next = void 0;
       if (text === state.draft.text && JSON.stringify(resourceIds2) === (state.draft.resources ?? "[]")) return;
-      state.saving = call3("sessions/drafts", { threadId, text, resourceIds: resourceIds2, revision: state.draft.revision }).then(({ draft: draft2 }) => {
+      state.saving = call4("sessions/drafts", { threadId, text, resourceIds: resourceIds2, revision: state.draft.revision }).then(({ draft: draft2 }) => {
         state.draft = draft2;
         if (state.open) setDraft(draft2);
       }, (e) => {
@@ -4378,7 +4595,7 @@ function ComposerActivity({ draftBridge, resourceIds = [], restoreDraftResources
       });
       return state.saving;
     };
-    state.ready = call3("sessions/drafts?threadId=" + encodeURIComponent(threadId)).then(({ draft: draft2 }) => {
+    state.ready = call4("sessions/drafts?threadId=" + encodeURIComponent(threadId)).then(({ draft: draft2 }) => {
       state.draft = draft2;
       if (state.next === void 0) state.resources = JSON.parse(draft2.resources ?? "[]");
       if (state.open) {
@@ -4401,7 +4618,7 @@ function ComposerActivity({ draftBridge, resourceIds = [], restoreDraftResources
       if (state.failed) throw state.failed;
       if (!state.open || target !== threadId || live.current.input !== text) throw Error("\u4F1A\u8BDD\u6216\u8F93\u5165\u5DF2\u6539\u53D8\uFF0C\u672A\u53D1\u9001\u3002");
       const fresh = target.startsWith("new:");
-      const { thread, meta } = fresh ? { thread: {}, meta: {} } : await call3("sessions/info", { threadId });
+      const { thread, meta } = fresh ? { thread: {}, meta: {} } : await call4("sessions/info", { threadId });
       if (thread.status === "archived" || meta.deleted) throw Error("\u8BF7\u5148\u6062\u590D\u4F1A\u8BDD\u3002");
       if (meta.locked && resourceIds2.some((id) => !meta.scope.includes(id))) throw Error("\u9644\u4EF6\u8D85\u51FA\u5DF2\u9501\u5B9A\u7684\u6750\u6599\u8303\u56F4\u3002");
       if (state.resources.some((id) => !resourceIds2.includes(id)) && !window.confirm("\u90E8\u5206\u8349\u7A3F\u9644\u4EF6\u5DF2\u79FB\u9664\u3002\u786E\u8BA4\u6309\u5F53\u524D\u9009\u62E9\u53D1\u9001\uFF1F")) throw Error("\u5DF2\u53D6\u6D88\u53D1\u9001\u3002");
@@ -4415,7 +4632,7 @@ function ComposerActivity({ draftBridge, resourceIds = [], restoreDraftResources
       const revision = state.draft.revision;
       return async (receipt) => {
         if (!fresh && receipt.threadId !== threadId) throw Error("\u63A5\u6536\u51ED\u636E\u4E0E\u8349\u7A3F\u4E0D\u5339\u914D\u3002");
-        const result = await call3("sessions/sent", { ...receipt, draftKey: threadId, caseId: thread.caseId, revision });
+        const result = await call4("sessions/sent", { ...receipt, draftKey: threadId, caseId: thread.caseId, revision });
         if (!result.cleared) throw Error("\u6D88\u606F\u5DF2\u63A5\u6536\uFF0C\u8349\u7A3F\u5DF2\u66F4\u65B0\uFF0C\u8BF7\u6838\u5BF9\u540E\u518D\u53D1\u9001\u3002");
         if (state.draft.revision === revision) {
           state.resources = [];
@@ -4446,7 +4663,7 @@ function ComposerActivity({ draftBridge, resourceIds = [], restoreDraftResources
     const job = task.current;
     task.current = null;
     if (!job) return;
-    if (job.id) call3("composer/refine/cancel", { threadId, jobId: job.id }).catch((e) => setNotice(explain(e)));
+    if (job.id) call4("composer/refine/cancel", { threadId, jobId: job.id }).catch((e) => setNotice(explain(e)));
     if (queue.current?.open) {
       setRunning(false);
       setNotice("\u5DF2\u53D6\u6D88\uFF0C\u8F93\u5165\u672A\u6539\u52A8\u3002");
@@ -4469,11 +4686,11 @@ function ComposerActivity({ draftBridge, resourceIds = [], restoreDraftResources
         model = JSON.parse(res.body).catalog?.primary;
       }
       if (task.current !== job) return;
-      job.id = (await call3("composer/refine", { threadId, text, model, confirmed: true })).jobId;
-      if (task.current !== job) return await call3("composer/refine/cancel", { threadId, jobId: job.id });
+      job.id = (await call4("composer/refine", { threadId, text, model, confirmed: true })).jobId;
+      if (task.current !== job) return await call4("composer/refine/cancel", { threadId, jobId: job.id });
       const path = "composer/refine/status?" + new URLSearchParams({ threadId, jobId: job.id });
       while (task.current === job) {
-        const result = await call3(path);
+        const result = await call4(path);
         if (task.current !== job) return;
         if (result.status === "completed") {
           setProposal(result);
@@ -4638,8 +4855,8 @@ var direction = "vertical";
 var labels3 = { primary: "\u4E3B\u7EBF", fork: "\u5206\u652F", side: "\u65C1\u652F" };
 var control = { font: "inherit", color: "var(--ds-text)", background: "var(--ds-surface-card)", border: "1px solid var(--ds-border)", borderRadius: 6, padding: "4px 8px" };
 async function request3(path, body) {
-  const bridge = window;
-  const response = await bridge.jusciteRuntimeRequest(path, body ? "POST" : "GET", body && JSON.stringify(body));
+  const bridge2 = window;
+  const response = await bridge2.jusciteRuntimeRequest(path, body ? "POST" : "GET", body && JSON.stringify(body));
   if (!response.ok) throw new Error("\u65E0\u6CD5\u8BFB\u53D6\u6216\u4FEE\u6539\u4F1A\u8BDD\uFF0C\u8BF7\u68C0\u67E5\u5DE5\u4F5C\u53F0\u8FDE\u63A5\u4E0E\u6743\u9650\u3002");
   return JSON.parse(response.body);
 }
@@ -4816,9 +5033,9 @@ function ConversationBranches({ activeThreadId, onSelectThread }) {
 
 // plugins/dsh-engine/workspace/client/research-client.js
 init_define_import_meta_env();
-var React10 = require("react");
-var h18 = React10.createElement;
-var { useState: useState18, useEffect: useEffect17, useRef: useRef14, useCallback } = React10;
+var React11 = require("react");
+var h18 = React11.createElement;
+var { useState: useState19, useEffect: useEffect18, useRef: useRef14, useCallback } = React11;
 var { improveApplyDecision: improveApplyDecision2 } = (init_improve_shared(), __toCommonJS(improve_shared_exports));
 var prefix3 = "/v1/dsh/plugin-api/api/juscite-workspace/research/";
 var statusLabels2 = {
@@ -4849,21 +5066,21 @@ async function researchApi(action, body) {
   return value;
 }
 var css2 = `.juscite-research{max-width:1200px;margin:auto;padding:24px;color:var(--ds-text);font:inherit}.juscite-research h1{font-size:24px;margin:6px 0}.juscite-research h2{font-size:16px;margin:10px 0}.juscite-research p,.juscite-research li{font-size:13px;line-height:1.7}.juscite-research button,.juscite-research input,.juscite-research select,.juscite-research textarea{font:inherit;font-size:13px;background:var(--ds-surface-card);color:inherit;border:1px solid var(--ds-border);border-radius:5px;padding:8px 11px}.juscite-research button{cursor:pointer}.juscite-research button:disabled{opacity:.45;cursor:default}.juscite-research label{display:flex;flex-direction:column;gap:6px;font-size:12px}.juscite-research .jr-check{flex-direction:row;align-items:center;gap:8px}.juscite-research .jr-check input{width:15px;height:15px}.juscite-research .jr-panel{padding:18px;border:1px solid var(--ds-border);border-radius:7px;margin:14px 0}.juscite-research .jr-scope{display:flex;gap:18px;flex-wrap:wrap;align-items:center;margin:10px 0}.juscite-research .jr-error{color:var(--ds-danger)}.juscite-research .jr-muted{color:var(--ds-text-muted)}.juscite-research pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;background:var(--ds-surface-subtle);padding:12px;border-radius:6px;max-height:420px;overflow:auto}.juscite-research .jr-gaps{padding-left:18px}.juscite-research .jr-gaps li{margin:4px 0}.juscite-research :focus-visible{outline:2px solid var(--ds-text);outline-offset:3px}`;
-function subscribeDraft(bridge, stream, update) {
+function subscribeDraft(bridge2, stream, update) {
   let sinceSeq = stream.seq ?? 0, text = stream.seq ? stream.text || "" : "", itemId = stream.itemId;
   let streamId, timer, closed = false;
   const open = () => {
     streamId = crypto.randomUUID();
     const id = streamId;
-    bridge.startSse(stream.threadId, sinceSeq, id).catch(() => retry({ streamId: id }));
+    bridge2.startSse(stream.threadId, sinceSeq, id).catch(() => retry({ streamId: id }));
   };
   const retry = (event) => {
     if (closed || event.streamId !== streamId) return;
-    void bridge.stopSse(streamId);
+    void bridge2.stopSse(streamId);
     streamId = null;
     timer = setTimeout(open, 750);
   };
-  const off = bridge.onSseEvent((event) => {
+  const off = bridge2.onSseEvent((event) => {
     if (closed || !streamId || event.streamId !== streamId) return;
     for (const e of Array.isArray(event.data) ? event.data : [event.data]) {
       if (!e || !Number.isSafeInteger(e.seq) || e.seq <= sinceSeq || e.turnId !== stream.turnId || e.threadId && e.threadId !== stream.threadId) continue;
@@ -4877,7 +5094,7 @@ function subscribeDraft(bridge, stream, update) {
       update({ text, seq: sinceSeq, itemId });
     }
   });
-  const end = bridge.onSseEnd(retry), error = bridge.onSseError(retry);
+  const end = bridge2.onSseEnd(retry), error = bridge2.onSseError(retry);
   open();
   return () => {
     closed = true;
@@ -4885,12 +5102,12 @@ function subscribeDraft(bridge, stream, update) {
     off();
     end();
     error();
-    if (streamId) void bridge.stopSse(streamId);
+    if (streamId) void bridge2.stopSse(streamId);
   };
 }
 function ProvisionalStream({ stream }) {
-  const [live, setLive] = useState18(stream);
-  useEffect17(() => {
+  const [live, setLive] = useState19(stream);
+  useEffect18(() => {
     if (stream.status === "provisional" && stream.threadId && stream.turnId && window.dsGui?.startSse) return subscribeDraft(window.dsGui, stream, setLive);
   }, [stream.threadId, stream.turnId, stream.status]);
   const draft = stream.status === "provisional" && live.seq > (stream.seq ?? 0) ? live.text : stream.text || live.text;
@@ -4903,7 +5120,7 @@ function ProvisionalStream({ stream }) {
   );
 }
 function LawReviewPanel({ run, setRun, setError }) {
-  const [docs, setDocs] = useState18([]), [ids, setIds] = useState18([]);
+  const [docs, setDocs] = useState19([]), [ids, setIds] = useState19([]);
   const review = run.review;
   async function start(documentIds) {
     try {
@@ -4967,7 +5184,7 @@ function researchDeliverySummary(run) {
 }
 function DeliveryCardPanel({ run }) {
   const summary = researchDeliverySummary(run);
-  const [pageIndex, setPageIndex] = useState18(0);
+  const [pageIndex, setPageIndex] = useState19(0);
   if (!summary) return null;
   const page2 = summary.pages[Math.min(pageIndex, Math.max(0, summary.pages.length - 1))] ?? { page: 1, ids: [] };
   const bad = /* @__PURE__ */ new Set([...summary.bodyMissing, ...summary.unverifiedEffectivity]);
@@ -5000,17 +5217,17 @@ function DeliveryCardPanel({ run }) {
   );
 }
 function ResearchPage(props = {}) {
-  const [caseId, setCaseId] = useState18(props?.caseId || props?.navigationTarget?.caseId || "");
-  const [request6, setRequest] = useState18("");
-  const [materials, setMaterials] = useState18([]);
-  const [picked, setPicked] = useState18([]);
-  const [route, setRoute] = useState18("\u81EA\u52A8");
-  const [follow, setFollow] = useState18(false);
-  const [offline, setOffline] = useState18(false);
-  const [useThread, setUseThread] = useState18(false);
-  const [location2, setLocation] = useState18(null);
+  const [caseId, setCaseId] = useState19(props?.caseId || props?.navigationTarget?.caseId || "");
+  const [request6, setRequest] = useState19("");
+  const [materials, setMaterials] = useState19([]);
+  const [picked, setPicked] = useState19([]);
+  const [route, setRoute] = useState19("\u81EA\u52A8");
+  const [follow, setFollow] = useState19(false);
+  const [offline, setOffline] = useState19(false);
+  const [useThread, setUseThread] = useState19(false);
+  const [location2, setLocation] = useState19(null);
   const materialThreadId = useThread ? props.activeThreadId : void 0;
-  useEffect17(() => {
+  useEffect18(() => {
     setPicked([]);
     setMaterials([]);
     setFollow(false);
@@ -5051,16 +5268,16 @@ function ResearchPage(props = {}) {
       setBusy(false);
     }
   }
-  const [mode, setMode] = useState18("normal");
-  const [scope, setScope] = useState18({ caseMaterials: true, localKnowledge: true, web: false, jurisdiction: "" });
-  const [fallbackModelId, setFallbackModelId] = useState18("");
-  const [run, setRun] = useState18(null);
-  const [events, setEvents] = useState18([]);
-  const [busy, setBusy] = useState18(false);
-  const [error, setError] = useState18("");
-  const [notice, setNotice] = useState18("");
+  const [mode, setMode] = useState19("normal");
+  const [scope, setScope] = useState19({ caseMaterials: true, localKnowledge: true, web: false, jurisdiction: "" });
+  const [fallbackModelId, setFallbackModelId] = useState19("");
+  const [run, setRun] = useState19(null);
+  const [events, setEvents] = useState19([]);
+  const [busy, setBusy] = useState19(false);
+  const [error, setError] = useState19("");
+  const [notice, setNotice] = useState19("");
   const pendingIntent = props.pendingIntent;
-  useEffect17(() => {
+  useEffect18(() => {
     if (!pendingIntent) return;
     props.runApplicationIntent?.(pendingIntent, () => {
       const { id, kind, payload: payload2 } = pendingIntent;
@@ -5092,7 +5309,7 @@ function ResearchPage(props = {}) {
       if (apply2) apply2();
     }, 240);
   }, []);
-  useEffect17(() => () => {
+  useEffect18(() => () => {
     if (flushTimer.current) clearTimeout(flushTimer.current);
   }, []);
   const handleReplaceFrame = useCallback((frame) => {
@@ -5113,7 +5330,7 @@ function ResearchPage(props = {}) {
       return null;
     }
   }, [handleReplaceFrame, scheduleFlush]);
-  useEffect17(() => {
+  useEffect18(() => {
     if (!run?.id || run.review?.status !== "running" && !["running", "stopping"].includes(run.status)) return;
     let live = true;
     const timer = setInterval(async () => {
@@ -5140,7 +5357,7 @@ function ResearchPage(props = {}) {
       setError(failure.message);
     }
   }, []);
-  useEffect17(() => {
+  useEffect18(() => {
     if (run?.id && run.rrId) void loadEvents(run.id);
   }, [run?.id, run?.rrId, loadEvents]);
   async function start(choiceId) {
@@ -5373,6 +5590,7 @@ function ResearchPage(props = {}) {
       ),
       run.stream && !(run.mode === "material-question" && run.envelope?.decision) && h18(props.ProvisionalStream || ProvisionalStream, { key: run.stream.turnId, stream: run.stream }),
       run.mode !== "material-question" && !["running", "stopping"].includes(run.status) && h18(props.LawReviewPanel || LawReviewPanel, { key: run.id, run, setRun, setError }),
+      run.mode === "normal" && !running && run.caseId === caseId.trim() && h18((init_delivery(), __toCommonJS(delivery_exports)).DeliveryPanel, { key: run.id + run.status, runId: run.id, caseId: run.caseId }),
       run.reportDocId && h18("p", null, "\u62A5\u544A\u5DF2\u5199\u5165\u6587\u4E66\uFF1A" + run.reportDocId),
       h18(DeliveryCardPanel, { run }),
       run.scope && h18("p", { className: "jr-muted" }, "\u672C\u6B21\u8303\u56F4\uFF08\u5DF2\u51BB\u7ED3\uFF09\uFF1A" + [
@@ -5417,9 +5635,9 @@ var improveApi = (body) => {
   });
 };
 function useImprovePrompt(surface) {
-  const [improveState, setImproveState] = useState18("idle");
-  const [improveResult, setImproveResult] = useState18(null);
-  const [improveError, setImproveError] = useState18("");
+  const [improveState, setImproveState] = useState19("idle");
+  const [improveResult, setImproveResult] = useState19(null);
+  const [improveError, setImproveError] = useState19("");
   const inflightSeq = useRef14(0);
   const inflightRequest = useRef14("");
   const improve = useCallback(async (prompt) => {
@@ -5474,24 +5692,24 @@ function registerResearchPage(ctx, components = {}) {
   ctx.slots.register({ name: "sidebar.pages", key: "juscite-legal-research", id: "juscite-legal-research", scope: "application", category: "cases", label: "\u6CD5\u89C4\u6DF1\u7814", order: 20 }, (props) => h18(ResearchPage, { ...props, ...components }));
 }
 function DurableResearch({ request: request6 }) {
-  const [runs, setRuns] = useState18([]), [run, setRun] = useState18(), [error, setError] = useState18(""), [artifact, setArtifact] = useState18();
-  const [form2, setForm] = useState18({ mode: "single", query: "", caseId: "", documents: "", text: "", model: "", targetLang: "\u82F1\u8BED", glossary: "" });
-  const [busy, setBusy] = useState18(false), [confirmRevision, setRevision] = useState18("");
+  const [runs, setRuns] = useState19([]), [run, setRun] = useState19(), [error, setError] = useState19(""), [artifact, setArtifact] = useState19();
+  const [form2, setForm] = useState19({ mode: "single", query: "", caseId: "", documents: "", text: "", model: "", targetLang: "\u82F1\u8BED", glossary: "" });
+  const [busy, setBusy] = useState19(false), [confirmRevision, setRevision] = useState19("");
   const active = useRef14(0);
-  const call3 = (path, body) => request6("juscite-workspace/" + path, body);
-  const refresh = async () => setRuns((await call3("research/runs")).runs);
-  useEffect17(() => {
+  const call4 = (path, body) => request6("juscite-workspace/" + path, body);
+  const refresh = async () => setRuns((await call4("research/runs")).runs);
+  useEffect18(() => {
     refresh().catch((e) => setError(e.message));
     return () => {
       active.current++;
     };
   }, []);
-  useEffect17(() => {
+  useEffect18(() => {
     if (run?.status !== "running" || run.interrupted) return;
     let disposed = false, timer;
     async function poll() {
       try {
-        const next = (await call3("research/run?id=" + run.id)).run;
+        const next = (await call4("research/run?id=" + run.id)).run;
         if (disposed) return;
         setRun(next);
         if (next.status === "running") timer = setTimeout(poll, 600);
@@ -5513,7 +5731,7 @@ function DurableResearch({ request: request6 }) {
     setArtifact(null);
     setRevision("");
     try {
-      const value = await call3(path, body);
+      const value = await call4(path, body);
       if (active.current !== ticket) return;
       if (value.run) setRun(value.run);
       if (value.artifact) setArtifact(value.artifact);
@@ -5557,13 +5775,13 @@ function DurableResearch({ request: request6 }) {
       field5("caseId", "\u6848\u4EF6\u7F16\u53F7\uFF08\u53EF\u9009\uFF09")
     ),
     mode === "translate" ? h18(
-      React10.Fragment,
+      React11.Fragment,
       null,
       h18("div", { className: "jr-scope" }, field5("model", "\u5DF2\u914D\u7F6E\u7684\u6A21\u578B\u7F16\u53F7"), field5("targetLang", "\u76EE\u6807\u8BED\u8A00"), field5("glossary", "\u672F\u8BED\u8868")),
       field5("text", "\u6BCF\u6BB5\u4E00\u884C\uFF0C\u7A7A\u884C\u6807\u8BB0\u672A\u8BD1", true),
       button12("\u5F00\u59CB\u7FFB\u8BD1\u5E76\u9884\u89C8", () => action("translate", { model: form2.model, targetLang: form2.targetLang, caseId: form2.caseId, glossary: form2.glossary, segments: form2.text.split(/\r?\n/) }), !form2.text.trim() || !form2.model.trim())
     ) : h18(
-      React10.Fragment,
+      React11.Fragment,
       null,
       field5("documents", "\u6587\u4E66\u7F16\u53F7\uFF08\u53EF\u9009\uFF0C\u9017\u53F7\u5206\u9694\uFF09"),
       field5("query", "\u7814\u7A76\u95EE\u9898", true),
@@ -5659,11 +5877,11 @@ function QualityGapPanel({ quality = null, draft = "", onOpenDraft }) {
 }
 function DelegatePanel({ run = null, roles: roles2 = [], onChanged = () => {
 } }) {
-  const [pickedRoles, setPickedRoles] = useState18([]);
-  const [task, setTask] = useState18("");
-  const [delegate, setDelegate] = useState18(null);
-  const [busy, setBusy] = useState18(false);
-  const [error, setError] = useState18("");
+  const [pickedRoles, setPickedRoles] = useState19([]);
+  const [task, setTask] = useState19("");
+  const [delegate, setDelegate] = useState19(null);
+  const [busy, setBusy] = useState19(false);
+  const [error, setError] = useState19("");
   const frozenSources = Array.isArray(run?.frozen?.sources) ? run.frozen.sources : [];
   const chosen = roles2.filter((role) => pickedRoles.includes(role.roleAssetId));
   async function startDelegate() {
@@ -5724,10 +5942,10 @@ function DelegatePanel({ run = null, roles: roles2 = [], onChanged = () => {
       { "data-delegate-result": delegate.state },
       h18("p", null, "\u59D4\u6258\u72B6\u6001\uFF1A" + delegate.state + (delegate.code ? "\uFF08" + delegate.code + "\uFF09" : "")),
       h18("p", null, "\u5B50\u4F1A\u8BDD\uFF1A" + (delegate.threadId || "\u5F85\u5206\u914D") + " \xB7 \u5B50\u56DE\u5408\uFF1A" + (delegate.turnId || "\u5F85\u5206\u914D")),
-      delegate.toolCalls?.length > 0 && h18("ul", { className: "jr-gaps" }, delegate.toolCalls.map((call3, index) => h18(
+      delegate.toolCalls?.length > 0 && h18("ul", { className: "jr-gaps" }, delegate.toolCalls.map((call4, index) => h18(
         "li",
         { key: index },
-        call3.tool + " \xB7 callId " + call3.callId + (call3.isError ? " \xB7 \u5931\u8D25" : "")
+        call4.tool + " \xB7 callId " + call4.callId + (call4.isError ? " \xB7 \u5931\u8D25" : "")
       ))),
       delegate.error && h18("p", { role: "alert", className: "jr-error" }, delegate.error),
       delegate.raw && h18("pre", null, delegate.raw),
@@ -5737,18 +5955,18 @@ function DelegatePanel({ run = null, roles: roles2 = [], onChanged = () => {
   );
 }
 function P13W07ResearchPage(props = {}) {
-  const [caseId, setCaseId] = useState18(props?.caseId || props?.navigationTarget?.caseId || "");
-  const [request6, setRequest] = useState18("");
-  const [documentIds, setDocumentIds] = useState18("");
-  const [strict, setStrict] = useState18(false);
-  const [run, setRun] = useState18(null);
-  const [busy, setBusy] = useState18(false);
-  const [error, setError] = useState18("");
-  const [notice, setNotice] = useState18("");
+  const [caseId, setCaseId] = useState19(props?.caseId || props?.navigationTarget?.caseId || "");
+  const [request6, setRequest] = useState19("");
+  const [documentIds, setDocumentIds] = useState19("");
+  const [strict, setStrict] = useState19(false);
+  const [run, setRun] = useState19(null);
+  const [busy, setBusy] = useState19(false);
+  const [error, setError] = useState19("");
+  const [notice, setNotice] = useState19("");
   const propRoles = Array.isArray(props.roles) ? props.roles : [];
-  const [roleOptions, setRoleOptions] = useState18(propRoles);
+  const [roleOptions, setRoleOptions] = useState19(propRoles);
   const roles2 = roleOptions;
-  useEffect17(() => {
+  useEffect18(() => {
     if (propRoles.length > 0) {
       setRoleOptions(propRoles);
       return;
@@ -5756,9 +5974,9 @@ function P13W07ResearchPage(props = {}) {
     let live = true;
     void (async () => {
       try {
-        const bridge = window.jusciteRuntimeRequest || window.dsGui?.runtimeRequest;
-        if (typeof bridge !== "function") return;
-        const response = await bridge("/v1/dsh/plugin-api/api/juscite-skills/assets?type=agent", "GET");
+        const bridge2 = window.jusciteRuntimeRequest || window.dsGui?.runtimeRequest;
+        if (typeof bridge2 !== "function") return;
+        const response = await bridge2("/v1/dsh/plugin-api/api/juscite-skills/assets?type=agent", "GET");
         const payload2 = JSON.parse(response.body ?? "{}");
         const rows = Array.isArray(payload2.assets) ? payload2.assets.filter((asset) => asset.assetType === "agent") : [];
         if (live) setRoleOptions(rows.map((asset) => ({ roleAssetId: asset.assetId, name: asset.title || asset.assetId, slug: asset.slug ?? asset.assetId })));
@@ -5779,7 +5997,7 @@ function P13W07ResearchPage(props = {}) {
       return null;
     }
   }, []);
-  useEffect17(() => {
+  useEffect18(() => {
     if (!run?.id || run.state !== "running") return void 0;
     let live = true;
     const timer = setInterval(async () => {
@@ -5899,13 +6117,13 @@ function registerResearchWorkPage(props = {}) {
 
 // plugins/dsh-engine/workspace/client/intake-uploads.js
 init_define_import_meta_env();
-var import_react15 = __toESM(require("react"), 1);
+var import_react16 = __toESM(require("react"), 1);
 
 // plugins/dsh-engine/workspace/client/batch-convert.js
 init_define_import_meta_env();
-var import_react13 = __toESM(require("react"), 1);
-var h19 = import_react13.default.createElement;
-var labels4 = {
+var import_react14 = __toESM(require("react"), 1);
+var h19 = import_react14.default.createElement;
+var labels5 = {
   auto: "\u5347\u7EA7\u65E7 Office\uFF0C\u5176\u4ED6\u4FDD\u7559",
   docx: "DOC \u2192 DOCX",
   xlsx: "XLS \u2192 XLSX",
@@ -5919,13 +6137,13 @@ var labels4 = {
 var status = { queued: "\u7B49\u5F85", running: "\u8F6C\u6362\u4E2D", completed: "\u5DF2\u5B8C\u6210", partial: "\u90E8\u5206\u5B8C\u6210", failed: "\u5931\u8D25", cancelled: "\u5DF2\u505C\u6B62" };
 var button10 = (name, fn, disabled = false) => h19("button", { type: "button", onClick: fn, disabled }, name);
 var line4 = { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBlock: 6 };
-function BatchConvert({ items, call: call3, scope, disabled }) {
-  const [selected, select2] = (0, import_react13.useState)([]), [target, setTarget] = (0, import_react13.useState)("auto"), [jobs, setJobs] = (0, import_react13.useState)([]);
-  const [limits, setLimits] = (0, import_react13.useState)({}), [message, report] = (0, import_react13.useState)(""), [busy, lock] = (0, import_react13.useState)(false);
-  const passwords = (0, import_react13.useRef)({}), seq = (0, import_react13.useRef)(0);
+function BatchConvert({ items, call: call4, scope, disabled }) {
+  const [selected, select2] = (0, import_react14.useState)([]), [target, setTarget] = (0, import_react14.useState)("auto"), [jobs, setJobs] = (0, import_react14.useState)([]);
+  const [limits, setLimits] = (0, import_react14.useState)({}), [message, report] = (0, import_react14.useState)(""), [busy, lock] = (0, import_react14.useState)(false);
+  const passwords = (0, import_react14.useRef)({}), seq = (0, import_react14.useRef)(0);
   const files = items.filter((item) => item.originalSaved && item.target === scope.target);
   const meta = { caseId: scope.caseId, storage: scope.storage, ...scope.threadId ? { threadId: scope.threadId } : {} };
-  const statusCall = (data) => call3("/material-jobs/status?" + new URLSearchParams({ ...meta, ...data }));
+  const statusCall = (data) => call4("/material-jobs/status?" + new URLSearchParams({ ...meta, ...data }));
   async function refresh() {
     const version = ++seq.current;
     try {
@@ -5941,13 +6159,13 @@ function BatchConvert({ items, call: call3, scope, disabled }) {
       }
     }
   }
-  (0, import_react13.useEffect)(() => {
+  (0, import_react14.useEffect)(() => {
     void refresh();
     return () => {
       seq.current++;
     };
   }, []);
-  (0, import_react13.useEffect)(() => {
+  (0, import_react14.useEffect)(() => {
     if (!jobs.some((j) => j.status === "running" || j.status === "queued")) return;
     const timer = setTimeout(refresh, 850);
     return () => clearTimeout(timer);
@@ -5987,7 +6205,7 @@ function BatchConvert({ items, call: call3, scope, disabled }) {
       }
     }
     const versions = Object.fromEntries(files.map((f) => [f.itemId, f.version]));
-    await call3("/material-jobs/start", { ...meta, target, fids, versions: retry ? void 0 : versions, passwords: secrets, retry });
+    await call4("/material-jobs/start", { ...meta, target, fids, versions: retry ? void 0 : versions, passwords: secrets, retry });
     select2([]);
   });
   function render(item, job) {
@@ -6013,7 +6231,7 @@ function BatchConvert({ items, call: call3, scope, disabled }) {
       h19(
         "select",
         { "aria-label": "\u76EE\u6807\u683C\u5F0F", value: target, onChange: (e) => setTarget(e.target.value) },
-        Object.entries(labels4).map(([k, label2]) => h19("option", { key: k, value: k }, label2))
+        Object.entries(labels5).map(([k, label2]) => h19("option", { key: k, value: k }, label2))
       ),
       button10("\u5F00\u59CB\u6279\u91CF\u8F6C\u6362", () => start(selected), disabled || busy || !selected.length),
       button10("\u5237\u65B0\u8F6C\u6362\u4EFB\u52A1", refresh, busy),
@@ -6041,7 +6259,7 @@ function BatchConvert({ items, call: call3, scope, disabled }) {
         "div",
         { style: line4 },
         j.error && h19("span", null, j.error),
-        ["running", "queued"].includes(j.status) ? button10("\u505C\u6B62\u8F6C\u6362", () => run(() => call3("/material-jobs/convert-cancel", { ...meta, id: j.id })), busy) : j.status !== "completed" && button10("\u7EE7\u7EED\u672A\u5B8C\u6210\u4EF6", () => start(j.items.filter((i) => i.status !== "completed").map((i) => i.fid), j.id), busy),
+        ["running", "queued"].includes(j.status) ? button10("\u505C\u6B62\u8F6C\u6362", () => run(() => call4("/material-jobs/convert-cancel", { ...meta, id: j.id })), busy) : j.status !== "completed" && button10("\u7EE7\u7EED\u672A\u5B8C\u6210\u4EF6", () => start(j.items.filter((i) => i.status !== "completed").map((i) => i.fid), j.id), busy),
         j.bundle && button10("\u4E0B\u8F7D ZIP \xB7 " + j.bundle.count + " \u4EF6", () => download2(j, j.bundle), busy)
       ),
       j.items.map((i) => h19(
@@ -6058,9 +6276,9 @@ function BatchConvert({ items, call: call3, scope, disabled }) {
 
 // plugins/dsh-engine/workspace/client/WatermarkPanel.js
 init_define_import_meta_env();
-var import_react14 = __toESM(require("react"), 1);
-var h20 = import_react14.default.createElement;
-var labels5 = { form: "\u8868\u5355\u5BF9\u8C61\uFF08\u53EF\u80FD\u5305\u542B\u6B63\u6587\uFF09", artifact: "\u660E\u786E\u6807\u8BB0\u7684\u6C34\u5370\u5757", image: "\u72EC\u7ACB\u56FE\u50CF", scan: "\u626B\u63CF\u56FE\u50CF \xB7 \u4EC5\u5904\u7406\u6846\u5185\u50CF\u7D20" };
+var import_react15 = __toESM(require("react"), 1);
+var h20 = import_react15.default.createElement;
+var labels6 = { form: "\u8868\u5355\u5BF9\u8C61\uFF08\u53EF\u80FD\u5305\u542B\u6B63\u6587\uFF09", artifact: "\u660E\u786E\u6807\u8BB0\u7684\u6C34\u5370\u5757", image: "\u72EC\u7ACB\u56FE\u50CF", scan: "\u626B\u63CF\u56FE\u50CF \xB7 \u4EC5\u5904\u7406\u6846\u5185\u50CF\u7D20" };
 var picture = (bytes, label2) => h20(
   "figure",
   null,
@@ -6078,10 +6296,10 @@ var errors = {
   material_stream_invalid: "PDF \u7ED3\u6784\u5F02\u5E38\uFF0C\u672A\u4FEE\u6539",
   material_too_large: "\u8BF7\u5148\u62C6\u5206\u8D85\u8FC7 20 MiB \u7684 PDF"
 };
-function WatermarkPanel({ item, call: call3, refresh, download: download2 }) {
-  const [data, setData] = (0, import_react14.useState)(), [preview, setPreview] = (0, import_react14.useState)(), [page2, setPage] = (0, import_react14.useState)(1);
-  const [choices2, setChoices] = (0, import_react14.useState)([]), [notice, setNotice] = (0, import_react14.useState)(""), [busy, setBusy] = (0, import_react14.useState)(false);
-  const request6 = (action, fields) => call3("/materials/jobs/watermark", {
+function WatermarkPanel({ item, call: call4, refresh, download: download2 }) {
+  const [data, setData] = (0, import_react15.useState)(), [preview, setPreview] = (0, import_react15.useState)(), [page2, setPage] = (0, import_react15.useState)(1);
+  const [choices2, setChoices] = (0, import_react15.useState)([]), [notice, setNotice] = (0, import_react15.useState)(""), [busy, setBusy] = (0, import_react15.useState)(false);
+  const request6 = (action, fields) => call4("/materials/jobs/watermark", {
     action,
     batchId: item.batchId,
     itemId: item.itemId,
@@ -6128,7 +6346,7 @@ function WatermarkPanel({ item, call: call3, refresh, download: download2 }) {
         "label",
         null,
         h20("input", { type: "checkbox", checked: !!choice, onChange: (e) => select2(row8.id, e.target.checked ? { method: "color" } : null) }),
-        labels5[row8.kind],
+        labels6[row8.kind],
         " \xB7 ",
         row8.name,
         " #",
@@ -6237,7 +6455,7 @@ function WatermarkPanel({ item, call: call3, refresh, download: download2 }) {
 }
 
 // plugins/dsh-engine/workspace/client/intake-uploads.js
-var h21 = import_react15.default.createElement;
+var h21 = import_react16.default.createElement;
 var chunkSize = 1048576;
 var key = "juscite:intake-uploads";
 var identity = (file) => [file.name, file.size, file.lastModified];
@@ -6247,17 +6465,17 @@ var toBase64 = (bytes) => {
   for (let i = 0; i < bytes.length; i += 32768) binary += String.fromCharCode(...bytes.subarray(i, i + 32768));
   return btoa(binary);
 };
-async function transferMaterial(file, session, call3, progress, signal) {
+async function transferMaterial(file, session, call4, progress, signal) {
   if (file.name !== session.fileName || file.size !== session.totalSize || file.lastModified !== session.mtime) throw Object.assign(Error("material_version_changed"), { code: "material_version_changed" });
   const input = payload(session);
-  let current = await call3("/uploads/status", input);
+  let current = await call4("/uploads/status", input);
   if (current.status === "COMPLETED") return current;
-  if (current.status === "FAILED") current = await call3("/uploads/retry", input);
+  if (current.status === "FAILED") current = await call4("/uploads/retry", input);
   const local = session.target === "intake" ? "" : file.path || await window.dsGui?.getLocalFilePath?.(file);
   signal.throwIfAborted();
   if (local && !current.received.length) {
     try {
-      return await call3("/uploads/local", { ...input, path: local });
+      return await call4("/uploads/local", { ...input, path: local });
     } catch (error) {
       if (error.code !== "upload_forbidden") throw error;
     }
@@ -6272,13 +6490,13 @@ async function transferMaterial(file, session, call3, progress, signal) {
       continue;
     }
     const dataBase64 = toBase64(new Uint8Array(bytes));
-    await call3("/uploads/part", { ...input, index, dataBase64 });
+    await call4("/uploads/part", { ...input, index, dataBase64 });
     progress(index + 1);
   }
   signal.throwIfAborted();
-  return call3("/uploads/complete", input);
+  return call4("/uploads/complete", input);
 }
-function UploadItem({ item, retry, download: download2, cancel, apply, call: call3, refresh }) {
+function UploadItem({ item, retry, download: download2, cancel, apply, call: call4, refresh }) {
   const changed = item.previousGeneration && item.readiness === "unavailable";
   return h21(
     "li",
@@ -6297,15 +6515,15 @@ function UploadItem({ item, retry, download: download2, cancel, apply, call: cal
     item.error && h21("code", null, item.error),
     h21("div", null, h21("small", null, "\u7248\u672C ", item.generation)),
     h21("button", { type: "button", onClick: () => download2() }, "\u4E0B\u8F7D\u539F\u4EF6"),
-    item.originalSaved && /\.pdf$/i.test(item.fileName) && h21(WatermarkPanel, { item, call: call3, refresh, download: download2 }),
+    item.originalSaved && /\.pdf$/i.test(item.fileName) && h21(WatermarkPanel, { item, call: call4, refresh, download: download2 }),
     item.textReady && !changed && h21("button", { type: "button", onClick: apply }, "\u8F7D\u5165\u5DF2\u89E3\u6790\u6587\u5B57"),
     item.status === "pending" && h21("button", { type: "button", onClick: cancel }, "\u53D6\u6D88\u89E3\u6790"),
     (item.readiness !== "deferred" || item.error === "material_memory_low") && (!changed || item.error === "material_config_changed") && item.error && h21("button", { type: "button", onClick: retry }, item.error === "material_config_changed" ? "\u6309\u65B0\u914D\u7F6E\u89E3\u6790" : "\u4EC5\u91CD\u8BD5\u5931\u8D25\u9636\u6BB5")
   );
 }
-function BatchDecrypt({ items, call: call3, refresh, disabled }) {
-  const [selected, setSelected] = (0, import_react15.useState)([]), [running, setRunning] = (0, import_react15.useState)(""), [summary, setSummary] = (0, import_react15.useState)(null), [error, setError] = (0, import_react15.useState)("");
-  const password = (0, import_react15.useRef)(null), confirmSignature = (0, import_react15.useRef)(null);
+function BatchDecrypt({ items, call: call4, refresh, disabled }) {
+  const [selected, setSelected] = (0, import_react16.useState)([]), [running, setRunning] = (0, import_react16.useState)(""), [summary, setSummary] = (0, import_react16.useState)(null), [error, setError] = (0, import_react16.useState)("");
+  const password = (0, import_react16.useRef)(null), confirmSignature = (0, import_react16.useRef)(null);
   const pdfs = items.filter((f) => f.originalSaved && !f.derivedFrom && /\.pdf$/i.test(f.fileName));
   if (!pdfs.length) return null;
   async function start() {
@@ -6319,7 +6537,7 @@ function BatchDecrypt({ items, call: call3, refresh, disabled }) {
       const files = pdfs.filter((f) => selected.includes(f.itemId)).map((f) => ({ batchId: f.batchId, materialFid: f.itemId, sourceRevision: f.version }));
       const consent = confirmSignature.current.checked;
       confirmSignature.current.checked = false;
-      setSummary(await call3("/materials/jobs/pdf-decrypt", { files, passwords, requestId, confirmSignature: consent }));
+      setSummary(await call4("/materials/jobs/pdf-decrypt", { files, passwords, requestId, confirmSignature: consent }));
       await refresh();
     } catch (e) {
       setError(e.message);
@@ -6344,7 +6562,7 @@ function BatchDecrypt({ items, call: call3, refresh, disabled }) {
       h21("label", null, "\u672C\u6279\u53E3\u4EE4", h21("input", { type: "password", ref: password, autoComplete: "off" })),
       h21("button", { type: "button", disabled: !selected.length, onClick: start }, "\u89E3\u9501\u6240\u9009\u526F\u672C")
     ),
-    running && h21("button", { type: "button", onClick: () => call3("/materials/jobs/pdf-decrypt", { requestId: running, action: "cancel" }).catch((e) => setError(e.message)) }, "\u505C\u6B62\u89E3\u9501"),
+    running && h21("button", { type: "button", onClick: () => call4("/materials/jobs/pdf-decrypt", { requestId: running, action: "cancel" }).catch((e) => setError(e.message)) }, "\u505C\u6B62\u89E3\u9501"),
     error && h21("p", { role: "alert" }, error),
     summary && h21(
       "div",
@@ -6355,15 +6573,15 @@ function BatchDecrypt({ items, call: call3, refresh, disabled }) {
   );
 }
 function IntakeUploads({ request: request6, disabled, onText, caseId, batchPicker, activeThreadId }) {
-  const [items, setItems] = (0, import_react15.useState)([]), [target, setTarget] = (0, import_react15.useState)(caseId || ""), [message, setMessage] = (0, import_react15.useState)("");
-  const [active, setActive] = (0, import_react15.useState)(false), [pending, setPending] = (0, import_react15.useState)(() => JSON.parse(localStorage.getItem(key) || "null"));
-  const [batches, setBatches] = (0, import_react15.useState)(() => JSON.parse(localStorage.getItem(key + ":batches") || "[]"));
-  const [storage, setStorage] = (0, import_react15.useState)(caseId ? "registry" : "legacy");
+  const [items, setItems] = (0, import_react16.useState)([]), [target, setTarget] = (0, import_react16.useState)(caseId || ""), [message, setMessage] = (0, import_react16.useState)("");
+  const [active, setActive] = (0, import_react16.useState)(false), [pending, setPending] = (0, import_react16.useState)(() => JSON.parse(localStorage.getItem(key) || "null"));
+  const [batches, setBatches] = (0, import_react16.useState)(() => JSON.parse(localStorage.getItem(key + ":batches") || "[]"));
+  const [storage, setStorage] = (0, import_react16.useState)(caseId ? "registry" : "legacy");
   const matter = target.trim();
   const uploadTarget = matter ? storage === "registry" ? "registry:" + matter : matter : "intake";
-  const [plan, setPlan] = (0, import_react15.useState)(null);
-  const controller = (0, import_react15.useRef)(null);
-  const call3 = (path, body) => request6("juscite-workspace" + path, body);
+  const [plan, setPlan] = (0, import_react16.useState)(null);
+  const controller = (0, import_react16.useRef)(null);
+  const call4 = (path, body) => request6("juscite-workspace" + path, body);
   const invoke = async (fn) => {
     try {
       setMessage("");
@@ -6381,7 +6599,7 @@ function IntakeUploads({ request: request6, disabled, onText, caseId, batchPicke
     const rows = [];
     for (const batchId of ids) {
       try {
-        const batch = await call3("/materials/jobs/list", { batchId });
+        const batch = await call4("/materials/jobs/list", { batchId });
         rows.push(...batch.items.map((item) => ({ ...item, batchId, target: batch.target })));
       } catch (error) {
         if (!["material_not_found", "upload_forbidden"].includes(error.code)) throw error;
@@ -6389,10 +6607,10 @@ function IntakeUploads({ request: request6, disabled, onText, caseId, batchPicke
     }
     setItems(rows);
   }
-  (0, import_react15.useEffect)(() => {
+  (0, import_react16.useEffect)(() => {
     void invoke(() => refresh());
   }, [batches]);
-  (0, import_react15.useEffect)(() => {
+  (0, import_react16.useEffect)(() => {
     if (!items.some((item) => item.status === "pending")) return;
     const timer = setTimeout(() => void invoke(() => refresh()), 700);
     return () => clearTimeout(timer);
@@ -6403,7 +6621,7 @@ function IntakeUploads({ request: request6, disabled, onText, caseId, batchPicke
       setActive(true);
       try {
         const rows = files.map(({ name, size }) => ({ name, size }));
-        const result = await call3("/uploads/start", { preview: true, files: rows, target: uploadTarget });
+        const result = await call4("/uploads/start", { preview: true, files: rows, target: uploadTarget });
         setPlan({ ...result, files, loadText });
       } finally {
         setActive(false);
@@ -6419,7 +6637,7 @@ function IntakeUploads({ request: request6, disabled, onText, caseId, batchPicke
       for (const file of files) {
         abort.signal.throwIfAborted();
         const [fileName, totalSize, mtime] = identity(file);
-        const session = pending && pending.fileName === fileName ? pending : await call3("/uploads/start", {
+        const session = pending && pending.fileName === fileName ? pending : await call4("/uploads/start", {
           fileName,
           totalSize,
           mtime,
@@ -6436,15 +6654,15 @@ function IntakeUploads({ request: request6, disabled, onText, caseId, batchPicke
           localStorage.setItem(key + ":batches", JSON.stringify(ids));
           setBatches(ids);
         }
-        const result = await transferMaterial(file, session, call3, (n) => setMessage(file.name + " \xB7 " + n + "/" + session.totalChunks), abort.signal);
+        const result = await transferMaterial(file, session, call4, (n) => setMessage(file.name + " \xB7 " + n + "/" + session.totalChunks), abort.signal);
         remember(null);
         await refresh(ids);
         setMessage("\u539F\u4EF6\u5DF2\u4FDD\u5B58\u3002\u89E3\u6790\u72B6\u6001\u4EE5\u9010\u4EF6\u7ED3\u679C\u4E3A\u51C6\u3002");
         if (loadText) {
-          const items2 = await call3("/materials/jobs/list", { batchId });
+          const items2 = await call4("/materials/jobs/list", { batchId });
           const item = items2.items.find((s) => s.itemId === result.itemId);
           if (item?.textReady) {
-            const parsed = await call3("/materials/jobs/original", { batchId, itemId: item.itemId, text: true, generation: item.generation });
+            const parsed = await call4("/materials/jobs/original", { batchId, itemId: item.itemId, text: true, generation: item.generation });
             onText(parsed.text);
           }
         }
@@ -6454,7 +6672,7 @@ function IntakeUploads({ request: request6, disabled, onText, caseId, batchPicke
       setActive(false);
     }
   }
-  (0, import_react15.useEffect)(() => {
+  (0, import_react16.useEffect)(() => {
     batchPicker.current = (file) => {
       if (active || plan || pending && pending.fileName !== file.name) throw Error("\u8BF7\u5148\u5B8C\u6210\u6216\u53D6\u6D88\u5F53\u524D\u4E0A\u4F20");
       return invoke(() => transfer([file], true));
@@ -6467,7 +6685,7 @@ function IntakeUploads({ request: request6, disabled, onText, caseId, batchPicke
     const chunks = [];
     let offset = 0;
     do {
-      const value = await call3("/materials/jobs/original", { batchId: item.batchId, itemId: item.itemId, offset, derivedId });
+      const value = await call4("/materials/jobs/original", { batchId: item.batchId, itemId: item.itemId, offset, derivedId });
       chunks.push(Uint8Array.from(atob(value.dataBase64), (c) => c.charCodeAt(0)));
       offset = value.nextOffset;
     } while (offset !== null);
@@ -6522,36 +6740,36 @@ function IntakeUploads({ request: request6, disabled, onText, caseId, batchPicke
       " \xB7 \u91CD\u9009\u540C\u4E00\u7248\u672C\u7EE7\u7EED ",
       h21("button", { type: "button", onClick: () => void invoke(async () => {
         controller.current?.abort();
-        await call3("/uploads/cancel", payload(pending));
+        await call4("/uploads/cancel", payload(pending));
         remember(null);
       }) }, "\u53D6\u6D88\u4E0A\u4F20")
     ),
     matter && h21(BatchConvert, {
       items,
-      call: call3,
+      call: call4,
       disabled: disabled || active,
       key: uploadTarget + "|" + (activeThreadId || ""),
       scope: { caseId: matter, target: uploadTarget, storage, threadId: storage === "registry" ? activeThreadId : void 0 }
     }),
-    h21(BatchDecrypt, { items, call: call3, refresh, disabled: disabled || active }),
+    h21(BatchDecrypt, { items, call: call4, refresh, disabled: disabled || active }),
     message && h21("p", { role: "status" }, message),
     h21("ul", null, items.map((item) => {
       const ids = { itemId: item.itemId, batchId: item.batchId };
       const act = (verb, body = {}) => invoke(async () => {
-        await call3("/materials/jobs/" + verb, { ...ids, ...body });
+        await call4("/materials/jobs/" + verb, { ...ids, ...body });
         await refresh();
       });
       return h21(UploadItem, {
         key: item.itemId,
         item,
-        call: call3,
+        call: call4,
         refresh,
         download: (id) => invoke(() => download2(item, id)),
         retry: () => act("retry", { version: item.version, size: item.size, mtime: item.mtime }),
         cancel: () => act("cancel"),
         apply: () => invoke(async () => {
           if (disabled) return;
-          const value = await call3("/materials/jobs/original", { ...ids, text: true, generation: item.generation });
+          const value = await call4("/materials/jobs/original", { ...ids, text: true, generation: item.generation });
           onText(value.text);
         })
       });
@@ -6561,8 +6779,8 @@ function IntakeUploads({ request: request6, disabled, onText, caseId, batchPicke
 
 // plugins/dsh-engine/workspace/client/electronic-data-viewer.tsx
 init_define_import_meta_env();
-var import_react16 = require("react");
-var import_jsx_runtime2 = require("react/jsx-runtime");
+var import_react17 = require("react");
+var import_jsx_runtime3 = require("react/jsx-runtime");
 var PREVIEW_ROWS_PER_PAGE = 80;
 var PREVIEW_COLUMNS = 24;
 var apiPrefix = "/v1/dsh/plugin-api/api/juscite-workspace/electronic/";
@@ -6584,22 +6802,22 @@ var displayCell = (cell) => {
   return String(value);
 };
 function DataViewer({ sourceId, caseId, loadRows, search }) {
-  const [profile, setProfile] = (0, import_react16.useState)(null);
-  const [profileError, setProfileError] = (0, import_react16.useState)("");
-  const [selectedTable, setSelectedTable] = (0, import_react16.useState)("");
-  const [rows, setRows] = (0, import_react16.useState)([]);
-  const [columns, setColumns] = (0, import_react16.useState)([]);
-  const [total, setTotal] = (0, import_react16.useState)(0);
-  const [displayed, setDisplayed] = (0, import_react16.useState)(0);
-  const [offset, setOffset] = (0, import_react16.useState)(0);
-  const [query, setQuery] = (0, import_react16.useState)("");
-  const [matched, setMatched] = (0, import_react16.useState)(null);
-  const [boundary, setBoundary] = (0, import_react16.useState)(null);
-  const [visibleColumns, setVisibleColumns] = (0, import_react16.useState)([]);
-  const [busy, setBusy] = (0, import_react16.useState)(false);
-  const [error, setError] = (0, import_react16.useState)("");
-  const generation = (0, import_react16.useRef)(0);
-  (0, import_react16.useEffect)(() => {
+  const [profile, setProfile] = (0, import_react17.useState)(null);
+  const [profileError, setProfileError] = (0, import_react17.useState)("");
+  const [selectedTable, setSelectedTable] = (0, import_react17.useState)("");
+  const [rows, setRows] = (0, import_react17.useState)([]);
+  const [columns, setColumns] = (0, import_react17.useState)([]);
+  const [total, setTotal] = (0, import_react17.useState)(0);
+  const [displayed, setDisplayed] = (0, import_react17.useState)(0);
+  const [offset, setOffset] = (0, import_react17.useState)(0);
+  const [query, setQuery] = (0, import_react17.useState)("");
+  const [matched, setMatched] = (0, import_react17.useState)(null);
+  const [boundary, setBoundary] = (0, import_react17.useState)(null);
+  const [visibleColumns, setVisibleColumns] = (0, import_react17.useState)([]);
+  const [busy, setBusy] = (0, import_react17.useState)(false);
+  const [error, setError] = (0, import_react17.useState)("");
+  const generation = (0, import_react17.useRef)(0);
+  (0, import_react17.useEffect)(() => {
     let live = true;
     const run = ++generation.current;
     setBusy(false);
@@ -6653,19 +6871,19 @@ function DataViewer({ sourceId, caseId, loadRows, search }) {
       if (run === generation.current) setBusy(false);
     }
   };
-  (0, import_react16.useEffect)(() => {
+  (0, import_react17.useEffect)(() => {
     if (profile?.supported && selectedTable !== "") void load(selectedTable, 0, "");
   }, [profile?.source.id, selectedTable]);
-  const shownColumns = (0, import_react16.useMemo)(() => columns.map((_column, index) => ({ index, column: _column, visible: visibleColumns[index] ?? index < PREVIEW_COLUMNS })).filter((entry) => entry.visible), [columns, visibleColumns]);
-  if (profileError !== "") return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("section", { className: "jv-viewer", "data-electronic-viewer": "", children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("p", { role: "alert", className: "jv-viewer-error", children: profileError }) });
-  if (!profile) return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("section", { className: "jv-viewer", "data-electronic-viewer": "", children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("p", { className: "jv-viewer-muted", children: "\u6B63\u5728\u8BFB\u53D6\u7535\u5B50\u6570\u636E\u6E90\u753B\u50CF\u2026" }) });
-  const header = /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("header", { className: "jv-viewer-head", children: /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { children: [
-    /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("h3", { className: "jv-viewer-title", children: [
+  const shownColumns = (0, import_react17.useMemo)(() => columns.map((_column, index) => ({ index, column: _column, visible: visibleColumns[index] ?? index < PREVIEW_COLUMNS })).filter((entry) => entry.visible), [columns, visibleColumns]);
+  if (profileError !== "") return /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("section", { className: "jv-viewer", "data-electronic-viewer": "", children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("p", { role: "alert", className: "jv-viewer-error", children: profileError }) });
+  if (!profile) return /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("section", { className: "jv-viewer", "data-electronic-viewer": "", children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("p", { className: "jv-viewer-muted", children: "\u6B63\u5728\u8BFB\u53D6\u7535\u5B50\u6570\u636E\u6E90\u753B\u50CF\u2026" }) });
+  const header = /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("header", { className: "jv-viewer-head", children: /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("h3", { className: "jv-viewer-title", children: [
       profile.source.displayName,
       " ",
-      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "jv-viewer-muted", children: "\xB7 \u53EA\u8BFB\u67E5\u770B\uFF0C\u539F\u4EF6\u4E0E\u6307\u7EB9\u4E0D\u53D8" })
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "jv-viewer-muted", children: "\xB7 \u53EA\u8BFB\u67E5\u770B\uFF0C\u539F\u4EF6\u4E0E\u6307\u7EB9\u4E0D\u53D8" })
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("p", { className: "jv-viewer-muted", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("p", { className: "jv-viewer-muted", children: [
       "\u6307\u7EB9 sha256:",
       profile.source.fingerprint.slice(0, 16),
       "\u2026 \xB7 \u7248\u672C r",
@@ -6675,18 +6893,18 @@ function DataViewer({ sourceId, caseId, loadRows, search }) {
       " \xB7 \u5206\u9875\u9884\u89C8\u4E0D\u662F\u5B8C\u6574\u5BFC\u51FA"
     ] })
   ] }) });
-  if (!profile.supported) return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("section", { className: "jv-viewer", "data-electronic-viewer": "", children: [
+  if (!profile.supported) return /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("section", { className: "jv-viewer", "data-electronic-viewer": "", children: [
     header,
-    /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("p", { role: "status", className: "jv-viewer-muted", children: profile.message ?? "\u672A\u652F\u6301\u683C\u5F0F\uFF1A\u53EA\u5C01\u5B58\u6765\u6E90\u3001\u6307\u7EB9\u4E0E\u539F\u4EF6\u4FE1\u606F\uFF0C\u4E0D\u89E3\u6790\u5185\u5BB9\u3002" })
+    /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("p", { role: "status", className: "jv-viewer-muted", children: profile.message ?? "\u672A\u652F\u6301\u683C\u5F0F\uFF1A\u53EA\u5C01\u5B58\u6765\u6E90\u3001\u6307\u7EB9\u4E0E\u539F\u4EF6\u4FE1\u606F\uFF0C\u4E0D\u89E3\u6790\u5185\u5BB9\u3002" })
   ] });
   const tables = profile.tables ?? [];
   const pageCount = Math.max(1, Math.ceil((matched ? matched.total : total) / PREVIEW_ROWS_PER_PAGE));
   const currentPage = Math.floor(offset / PREVIEW_ROWS_PER_PAGE) + 1;
-  return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("section", { className: "jv-viewer", "data-electronic-viewer": "", children: [
+  return /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("section", { className: "jv-viewer", "data-electronic-viewer": "", children: [
     header,
-    /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("details", { children: [
-      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("summary", { children: "\u5217\u7C7B\u578B\u4E0E\u89E3\u6790\u8FB9\u754C" }),
-      tables.map((t) => /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("p", { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("details", { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("summary", { children: "\u5217\u7C7B\u578B\u4E0E\u89E3\u6790\u8FB9\u754C" }),
+      tables.map((t) => /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("p", { children: [
         t.name,
         " \xB7 ",
         t.rowCount,
@@ -6696,24 +6914,24 @@ function DataViewer({ sourceId, caseId, loadRows, search }) {
         t.parseBoundary?.truncated ? "\u90E8\u5206\u8BFB\u53D6" : "\u5168\u8868\u8BA1\u6570"
       ] }, t.name))
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "jv-viewer-controls", children: [
-      tables.length > 1 && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("label", { className: "jv-viewer-label", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { className: "jv-viewer-controls", children: [
+      tables.length > 1 && /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("label", { className: "jv-viewer-label", children: [
         "\u6570\u636E\u8868",
-        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("select", { className: "jv-viewer-select", value: selectedTable, "aria-label": "\u9009\u62E9\u6570\u636E\u8868", onChange: (event) => {
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("select", { className: "jv-viewer-select", value: selectedTable, "aria-label": "\u9009\u62E9\u6570\u636E\u8868", onChange: (event) => {
           generation.current++;
           setRows([]);
           setSelectedTable(event.target.value);
           setQuery("");
-        }, children: tables.map((table) => /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("option", { value: table.name, children: [
+        }, children: tables.map((table) => /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("option", { value: table.name, children: [
           table.name,
           "\uFF08",
           table.rowCount,
           " \u884C\uFF09"
         ] }, table.name)) })
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("label", { className: "jv-viewer-label", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("label", { className: "jv-viewer-label", children: [
         "\u884C\u5185\u641C\u7D22",
-        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
           "input",
           {
             className: "jv-viewer-input",
@@ -6728,24 +6946,24 @@ function DataViewer({ sourceId, caseId, loadRows, search }) {
           }
         )
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { type: "button", className: "jv-viewer-button", disabled: busy, onClick: () => void load(selectedTable, 0, query.trim()), children: busy ? "\u8BFB\u53D6\u4E2D\u2026" : "\u641C\u7D22" }),
-      query !== "" && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { type: "button", className: "jv-viewer-button", disabled: busy, onClick: () => {
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { type: "button", className: "jv-viewer-button", disabled: busy, onClick: () => void load(selectedTable, 0, query.trim()), children: busy ? "\u8BFB\u53D6\u4E2D\u2026" : "\u641C\u7D22" }),
+      query !== "" && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { type: "button", className: "jv-viewer-button", disabled: busy, onClick: () => {
         setQuery("");
         void load(selectedTable, 0, "");
       }, children: "\u6E05\u9664\u641C\u7D22" })
     ] }),
-    matched && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("p", { role: "status", className: "jv-viewer-muted", children: [
+    matched && /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("p", { role: "status", className: "jv-viewer-muted", children: [
       "\u641C\u7D22\u300C",
       matched.total,
       "\u300D\u6761\u547D\u4E2D",
       matched.truncated ? "\uFF08\u5DF2\u8FBE\u672C\u673A\u9884\u89C8\u4E0A\u9650\uFF0C\u7ED3\u679C\u4E0D\u662F\u5168\u8868\u7A77\u5C3D\uFF09" : "\uFF08\u53D7\u672C\u673A\u9884\u89C8\u4E0A\u9650\u7EA6\u675F\uFF1B\u91C7\u7528\u524D\u8BF7\u5BF9\u7167\u539F\u4EF6\u6838\u5BF9\uFF09"
     ] }),
-    boundary?.truncated && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("p", { role: "status", className: "jv-viewer-muted", children: [
+    boundary?.truncated && /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("p", { role: "status", className: "jv-viewer-muted", children: [
       "\u89E3\u6790\u8FB9\u754C\uFF1A\u4EC5\u626B\u63CF\u524D ",
       boundary.rowsScanned,
       " \u884C\uFF0C\u5176\u540E\u5185\u5BB9\u672A\u8BFB\u5165\u9884\u89C8\u3002"
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("p", { className: "jv-viewer-muted", "data-viewer-counts": true, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("p", { className: "jv-viewer-muted", "data-viewer-counts": true, children: [
       "\u5DF2\u5C55\u793A ",
       displayed,
       " \u884C / \u603B\u6570 ",
@@ -6759,17 +6977,17 @@ function DataViewer({ sourceId, caseId, loadRows, search }) {
       " \u884C",
       columns.length > PREVIEW_COLUMNS ? ` \xB7 \u9ED8\u8BA4\u663E\u793A\u524D ${PREVIEW_COLUMNS} \u5217\uFF08\u53EF\u5217\u9009\u62E9\uFF09` : ""
     ] }),
-    error !== "" && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("p", { role: "alert", className: "jv-viewer-error", children: error }),
-    /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("details", { className: "jv-viewer-columns", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("summary", { children: [
+    error !== "" && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("p", { role: "alert", className: "jv-viewer-error", children: error }),
+    /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("details", { className: "jv-viewer-columns", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("summary", { children: [
         "\u5217\u9009\u62E9\uFF08",
         shownColumns.length,
         "/",
         columns.length,
         " \u5217\u663E\u793A\uFF09"
       ] }),
-      columns.map((column, index) => /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("label", { className: "jv-viewer-column-choice", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+      columns.map((column, index) => /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("label", { className: "jv-viewer-column-choice", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
           "input",
           {
             type: "checkbox",
@@ -6784,22 +7002,22 @@ function DataViewer({ sourceId, caseId, loadRows, search }) {
         column.name
       ] }, index))
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("table", { className: "jv-viewer-table", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("thead", { children: /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("tr", { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("th", { children: "\u539F\u884C\u53F7" }),
-        shownColumns.map(({ index, column }) => /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("th", { children: column.name }, index))
+    /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("table", { className: "jv-viewer-table", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("thead", { children: /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("tr", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("th", { children: "\u539F\u884C\u53F7" }),
+        shownColumns.map(({ index, column }) => /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("th", { children: column.name }, index))
       ] }) }),
-      /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("tbody", { children: [
-        rows.length === 0 && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("tr", { children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("td", { colSpan: shownColumns.length + 1, className: "jv-viewer-muted", children: "\u5F53\u524D\u9875\u6CA1\u6709\u884C\uFF1B\u53EF\u7FFB\u9875\u6216\u8C03\u6574\u641C\u7D22\u3002" }) }),
-        rows.map((row8) => /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("tr", { children: [
-          /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("td", { className: "jv-viewer-row-number", children: row8.originalRowNumber }),
-          shownColumns.map(({ index }) => /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("td", { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("tbody", { children: [
+        rows.length === 0 && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("tr", { children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("td", { colSpan: shownColumns.length + 1, className: "jv-viewer-muted", children: "\u5F53\u524D\u9875\u6CA1\u6709\u884C\uFF1B\u53EF\u7FFB\u9875\u6216\u8C03\u6574\u641C\u7D22\u3002" }) }),
+        rows.map((row8) => /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("tr", { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("td", { className: "jv-viewer-row-number", children: row8.originalRowNumber }),
+          shownColumns.map(({ index }) => /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("td", { children: [
             displayCell(row8.values[index]),
-            row8.values[index]?.numberFormat && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("small", { children: [
+            row8.values[index]?.numberFormat && /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("small", { children: [
               " \xB7 \u683C\u5F0F ",
               row8.values[index].numberFormat
             ] }),
-            row8.values[index]?.rawTime && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("small", { children: [
+            row8.values[index]?.rawTime && /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("small", { children: [
               " \xB7 \u539F\u65F6\u95F4 ",
               row8.values[index].rawTime,
               "\uFF08",
@@ -6810,16 +7028,16 @@ function DataViewer({ sourceId, caseId, loadRows, search }) {
         ] }, row8.originalRowNumber))
       ] })
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "jv-viewer-controls", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { type: "button", className: "jv-viewer-button", disabled: busy || offset <= 0, onClick: () => void load(selectedTable, Math.max(0, offset - PREVIEW_ROWS_PER_PAGE), query), children: "\u4E0A\u4E00\u9875" }),
-      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { type: "button", className: "jv-viewer-button", disabled: busy || offset + PREVIEW_ROWS_PER_PAGE >= (matched ? matched.total : total), onClick: () => void load(selectedTable, offset + PREVIEW_ROWS_PER_PAGE, query), children: "\u4E0B\u4E00\u9875" })
+    /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { className: "jv-viewer-controls", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { type: "button", className: "jv-viewer-button", disabled: busy || offset <= 0, onClick: () => void load(selectedTable, Math.max(0, offset - PREVIEW_ROWS_PER_PAGE), query), children: "\u4E0A\u4E00\u9875" }),
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { type: "button", className: "jv-viewer-button", disabled: busy || offset + PREVIEW_ROWS_PER_PAGE >= (matched ? matched.total : total), onClick: () => void load(selectedTable, offset + PREVIEW_ROWS_PER_PAGE, query), children: "\u4E0B\u4E00\u9875" })
     ] })
   ] });
 }
 
 // plugins/dsh-engine/workspace/client/voice/VoiceInput.tsx
 init_define_import_meta_env();
-var import_react18 = require("react");
+var import_react19 = require("react");
 
 // plugins/dsh-engine/workspace/client/voice/audio.ts
 init_define_import_meta_env();
@@ -7047,11 +7265,11 @@ function failureText(failure, messages2) {
 
 // plugins/dsh-engine/workspace/client/voice/Waveform.tsx
 init_define_import_meta_env();
-var import_react17 = require("react");
-var import_jsx_runtime3 = require("react/jsx-runtime");
+var import_react18 = require("react");
+var import_jsx_runtime4 = require("react/jsx-runtime");
 function Waveform({ recording, label: label2 }) {
-  const svg = (0, import_react17.useRef)(null);
-  (0, import_react17.useEffect)(() => {
+  const svg = (0, import_react18.useRef)(null);
+  (0, import_react18.useEffect)(() => {
     const bars = Array.from(svg.current.querySelectorAll("line")).reverse().map((element) => ({ element, level: 0 }));
     let frame, previous = -Infinity;
     const draw = (now) => {
@@ -7074,7 +7292,7 @@ function Waveform({ recording, label: label2 }) {
       cancelAnimationFrame(frame);
     };
   }, [recording]);
-  return /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("svg", { ref: svg, className: "jv-waveform", viewBox: "0 0 640 40", preserveAspectRatio: "none", role: "img", "aria-label": label2, children: Array.from({ length: 80 }, (_, index) => /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("svg", { ref: svg, className: "jv-waveform", viewBox: "0 0 640 40", preserveAspectRatio: "none", role: "img", "aria-label": label2, children: Array.from({ length: 80 }, (_, index) => /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
     "line",
     {
       x1: index * 8 + 4,
@@ -7091,7 +7309,7 @@ function Waveform({ recording, label: label2 }) {
 }
 
 // plugins/dsh-engine/workspace/client/voice/VoiceInput.tsx
-var import_jsx_runtime4 = require("react/jsx-runtime");
+var import_jsx_runtime5 = require("react/jsx-runtime");
 var voiceMessages = {
   dictate: "\u8BED\u97F3\u8F93\u5165",
   start: "\u5F00\u59CB\u53E3\u8FF0\u5F55\u97F3",
@@ -7139,10 +7357,10 @@ function VoiceInput({
   transcribe
 }) {
   const t = voiceMessages;
-  const [phase2, setPhase] = (0, import_react18.useState)("idle"), [message, setMessage] = (0, import_react18.useState)(""), [pending, setPending] = (0, import_react18.useState)("");
-  const current = (0, import_react18.useRef)(), generation = (0, import_react18.useRef)(0);
+  const [phase2, setPhase] = (0, import_react19.useState)("idle"), [message, setMessage] = (0, import_react19.useState)(""), [pending, setPending] = (0, import_react19.useState)("");
+  const current = (0, import_react19.useRef)(), generation = (0, import_react19.useRef)(0);
   const expanded = phase2 !== "idle";
-  (0, import_react18.useLayoutEffect)(() => {
+  (0, import_react19.useLayoutEffect)(() => {
     onActiveChange?.(expanded);
     return () => {
       onActiveChange?.(false);
@@ -7162,7 +7380,7 @@ function VoiceInput({
     setMessage("");
     setPhase("idle");
   };
-  (0, import_react18.useEffect)(() => {
+  (0, import_react19.useEffect)(() => {
     setPending("");
     setMessage("");
     setPhase("idle");
@@ -7274,7 +7492,7 @@ function VoiceInput({
       }
     }
   };
-  if (!expanded) return /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+  if (!expanded) return /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
     "button",
     {
       type: "button",
@@ -7286,23 +7504,23 @@ function VoiceInput({
         if (usable) void start();
         else feedback(unusableMessage || t.unavailable);
       },
-      children: /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("svg", { width: 18, height: 18, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, "aria-hidden": true, children: [
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("rect", { x: 9, y: 3, width: 6, height: 11, rx: 3 }),
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("path", { d: "M5 11a7 7 0 0 0 14 0" }),
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("line", { x1: 12, y1: 18, x2: 12, y2: 21 })
+      children: /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("svg", { width: 18, height: 18, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, "aria-hidden": true, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("rect", { x: 9, y: 3, width: 6, height: 11, rx: 3 }),
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("path", { d: "M5 11a7 7 0 0 0 14 0" }),
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("line", { x1: 12, y1: 18, x2: 12, y2: 21 })
       ] })
     }
   );
-  return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "jv-capture-row", "data-voice-activity": phase2, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { type: "button", className: "jv-round-button", "aria-label": pending ? t.discard : t.cancel, onClick: cancel, children: /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("svg", { width: 14, height: 14, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2.2, "aria-hidden": true, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("line", { x1: 5, y1: 5, x2: 19, y2: 19 }),
-      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("line", { x1: 19, y1: 5, x2: 5, y2: 19 })
+  return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "jv-capture-row", "data-voice-activity": phase2, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { type: "button", className: "jv-round-button", "aria-label": pending ? t.discard : t.cancel, onClick: cancel, children: /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("svg", { width: 14, height: 14, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2.2, "aria-hidden": true, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("line", { x1: 5, y1: 5, x2: 19, y2: 19 }),
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("line", { x1: 19, y1: 5, x2: 5, y2: 19 })
     ] }) }),
-    phase2 === "recording" ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Waveform, { recording: current.current?.capture, label: t.recording }) : /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("span", { className: "jv-activity-message", role: "status", title: pending || message, children: [
-      (phase2 === "requesting" || phase2 === "transcribing") && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "jv-dot", "aria-hidden": true }),
+    phase2 === "recording" ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Waveform, { recording: current.current?.capture, label: t.recording }) : /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { className: "jv-activity-message", role: "status", title: pending || message, children: [
+      (phase2 === "requesting" || phase2 === "transcribing") && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "jv-dot", "aria-hidden": true }),
       phase2 === "feedback" ? message : phase2 === "requesting" ? t.requesting : t.transcribingShort
     ] }),
-    phase2 === "recording" && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+    phase2 === "recording" && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
       "button",
       {
         type: "button",
@@ -7311,15 +7529,15 @@ function VoiceInput({
         onClick: () => {
           void finish();
         },
-        children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("svg", { width: 14, height: 14, viewBox: "0 0 24 24", fill: "currentColor", "aria-hidden": true, children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("rect", { x: 6, y: 6, width: 12, height: 12, rx: 2 }) })
+        children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("svg", { width: 14, height: 14, viewBox: "0 0 24 24", fill: "currentColor", "aria-hidden": true, children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("rect", { x: 6, y: 6, width: 12, height: 12, rx: 2 }) })
       }
     ),
-    phase2 === "feedback" && (pending ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { type: "button", className: "jv-inline-action", onClick: () => {
+    phase2 === "feedback" && (pending ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { type: "button", className: "jv-inline-action", onClick: () => {
       if (inputActions.insertText(pending, inputActions.captureInsertion())) {
         setPending("");
         setPhase("idle");
       }
-    }, children: t.insert }) : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+    }, children: t.insert }) : /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
       "button",
       {
         type: "button",
@@ -7329,10 +7547,10 @@ function VoiceInput({
         onClick: () => {
           void start();
         },
-        children: /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("svg", { width: 18, height: 18, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, "aria-hidden": true, children: [
-          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("rect", { x: 9, y: 3, width: 6, height: 11, rx: 3 }),
-          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("path", { d: "M5 11a7 7 0 0 0 14 0" }),
-          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("line", { x1: 12, y1: 18, x2: 12, y2: 21 })
+        children: /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("svg", { width: 18, height: 18, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, "aria-hidden": true, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("rect", { x: 9, y: 3, width: 6, height: 11, rx: 3 }),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("path", { d: "M5 11a7 7 0 0 0 14 0" }),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("line", { x1: 12, y1: 18, x2: 12, y2: 21 })
         ] })
       }
     ))
@@ -7341,11 +7559,11 @@ function VoiceInput({
 
 // plugins/dsh-engine/workspace/client/voice/MicrophonePicker.tsx
 init_define_import_meta_env();
-var import_react19 = require("react");
-var import_jsx_runtime5 = require("react/jsx-runtime");
+var import_react20 = require("react");
+var import_jsx_runtime6 = require("react/jsx-runtime");
 function InputLevel({ recording, label: label2 }) {
-  const meter = (0, import_react19.useRef)(null);
-  (0, import_react19.useEffect)(() => {
+  const meter = (0, import_react20.useRef)(null);
+  (0, import_react20.useEffect)(() => {
     const bars = Array.from(meter.current.children);
     let frame;
     const draw = () => {
@@ -7359,15 +7577,15 @@ function InputLevel({ recording, label: label2 }) {
       cancelAnimationFrame(frame);
     };
   }, [recording]);
-  return /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { ref: meter, className: "jv-input-level", role: "img", "aria-label": label2, children: Array.from({ length: 8 }, (_, index) => /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", {}, index)) });
+  return /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { ref: meter, className: "jv-input-level", role: "img", "aria-label": label2, children: Array.from({ length: 8 }, (_, index) => /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", {}, index)) });
 }
 function MicrophonePicker({ selected, onSelectDevice, createRecording }) {
   const t = voiceMessages;
-  const [devices, setDevices] = (0, import_react19.useState)([
+  const [devices, setDevices] = (0, import_react20.useState)([
     { id: selected.id, label: selected.id === "" ? "" : selected.label }
   ]);
-  const [preview, setPreview] = (0, import_react19.useState)(), [error, setError] = (0, import_react19.useState)();
-  (0, import_react19.useEffect)(() => {
+  const [preview, setPreview] = (0, import_react20.useState)(), [error, setError] = (0, import_react20.useState)();
+  (0, import_react20.useEffect)(() => {
     const media = navigator.mediaDevices;
     const lifetime = new AbortController();
     let capture, enumeration = 0;
@@ -7468,10 +7686,10 @@ function MicrophonePicker({ selected, onSelectDevice, createRecording }) {
     if (device.id === "") return device.label ? String(t.systemMicrophoneNamed?.({ name: device.label })) : String(t.systemMicrophone);
     return device.label || (device.id === selected.id ? selected.label : "") || (index > 0 ? String(t.unnamedMicrophone?.({ number: String(index) })) : String(t.unnamedSelectedMicrophone));
   };
-  return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "jv-device-row", "data-voice-input-device": "", children: [
-    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("label", { htmlFor: "voice-input-device", children: t.inputDevice }),
-    /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { className: "jv-device-field", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { className: "jv-device-row", "data-voice-input-device": "", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("label", { htmlFor: "voice-input-device", children: t.inputDevice }),
+    /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("span", { className: "jv-device-field", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
         "select",
         {
           id: "voice-input-device",
@@ -7481,26 +7699,26 @@ function MicrophonePicker({ selected, onSelectDevice, createRecording }) {
             const device = choices2.find((item) => item.id === event.target.value);
             onSelectDevice({ id: device.id, label: device.id === "" ? "" : device.label });
           },
-          children: choices2.map((device, index) => /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("option", { value: device.id, disabled: device.unavailable, children: [
+          children: choices2.map((device, index) => /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("option", { value: device.id, disabled: device.unavailable, children: [
             deviceName(device, index),
             device.unavailable ? ` \u2014 ${t.deviceUnavailable}` : ""
           ] }, device.id))
         }
       ),
-      preview && !missing && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "jv-device-meter", children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(InputLevel, { recording: preview, label: String(t.inputLevel) }) })
+      preview && !missing && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { className: "jv-device-meter", children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(InputLevel, { recording: preview, label: String(t.inputLevel) }) })
     ] }),
-    error && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "jv-device-error", role: "alert", children: failureText(error.failure, t) })
+    error && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { className: "jv-device-error", role: "alert", children: failureText(error.failure, t) })
   ] });
 }
 
 // plugins/dsh-engine/workspace/client/workspace-client.js
-var React14 = require("react");
-var h22 = React14.createElement;
-var { useState: useState25, useEffect: useEffect24, useRef: useRef21, useCallback: useCallback2 } = React14;
+var React15 = require("react");
+var h22 = React15.createElement;
+var { useState: useState26, useEffect: useEffect25, useRef: useRef21, useCallback: useCallback2 } = React15;
 var { QRCodeSVG: QRCodeSVG3 } = require("qrcode.react");
 var url = "/v1/dsh/plugin-api/api/juscite-workspace/profile";
 var eventName = "juscite:professional-profile-changed";
-var labels6 = { name: "\u59D3\u540D", role: "\u8EAB\u4EFD", firm: "\u5F8B\u5E08\u4E8B\u52A1\u6240\u6216\u5355\u4F4D", license: "\u8BC1\u53F7", phone: "\u8054\u7CFB\u7535\u8BDD", city: "\u6240\u5728\u57CE\u5E02", email: "\u7535\u5B50\u90AE\u7BB1", wechat: "\u5FAE\u4FE1\u53F7" };
+var labels7 = { name: "\u59D3\u540D", role: "\u8EAB\u4EFD", firm: "\u5F8B\u5E08\u4E8B\u52A1\u6240\u6216\u5355\u4F4D", license: "\u8BC1\u53F7", phone: "\u8054\u7CFB\u7535\u8BDD", city: "\u6240\u5728\u57CE\u5E02", email: "\u7535\u5B50\u90AE\u7BB1", wechat: "\u5FAE\u4FE1\u53F7" };
 var control2 = { font: "inherit", color: "var(--ds-text)", background: "var(--ds-surface-card)", border: "1px solid var(--ds-border)", borderRadius: 6, padding: "8px 12px" };
 async function request5(body) {
   const r = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(url, body ? "POST" : "GET", body ? JSON.stringify(body) : void 0);
@@ -7550,17 +7768,17 @@ function installAccessExpiredListener(onExpired) {
   return () => window.removeEventListener(accessExpiredEvent, listener);
 }
 function AccessPanel({ initialStepUp = false, onVerified } = {}) {
-  const [state, setState] = useState25(null), [view, setView] = useState25(initialStepUp ? "stepup" : "summary"), [tab, setTab] = useState25("password");
-  const [form2, setForm] = useState25({}), [busy, setBusy] = useState25(false), [notice, setNotice] = useState25(""), [codes, setCodes] = useState25(null);
-  const [binding, setBinding] = useState25(null), [challenge, setChallenge] = useState25(null), [showPassword, setShowPassword] = useState25(false);
-  const [smsLogin, setSmsLogin] = useState25(null);
-  const [failed, setFailed] = useState25(false), dialogRef = useRef21(null);
+  const [state, setState] = useState26(null), [view, setView] = useState26(initialStepUp ? "stepup" : "summary"), [tab, setTab] = useState26("password");
+  const [form2, setForm] = useState26({}), [busy, setBusy] = useState26(false), [notice, setNotice] = useState26(""), [codes, setCodes] = useState26(null);
+  const [binding, setBinding] = useState26(null), [challenge, setChallenge] = useState26(null), [showPassword, setShowPassword] = useState26(false);
+  const [smsLogin, setSmsLogin] = useState26(null);
+  const [failed, setFailed] = useState26(false), dialogRef = useRef21(null);
   const reload = async () => {
     const value = await access("status");
     setState(value);
     return value;
   };
-  useEffect24(() => {
+  useEffect25(() => {
     let live = true;
     access("status").then((value) => {
       if (live) setState(value);
@@ -7571,7 +7789,7 @@ function AccessPanel({ initialStepUp = false, onVerified } = {}) {
       live = false;
     };
   }, []);
-  useEffect24(() => {
+  useEffect25(() => {
     if (view !== "account") return;
     const previous = document.activeElement;
     dialogRef.current?.querySelector("button")?.focus();
@@ -7637,19 +7855,19 @@ function AccessPanel({ initialStepUp = false, onVerified } = {}) {
     contents,
     h22("button", { type: "submit", style: { ...control2, marginTop: 16 }, disabled: busy }, busy ? "\u6B63\u5728\u5904\u7406\u2026" : "\u63D0\u4EA4")
   );
-  const credentials = (always = false) => h22(React14.Fragment, null, field5("currentPassword", "\u5F53\u524D\u5BC6\u7801\uFF08\u91CD\u65B0\u9A8C\u8BC1\uFF09", "password", always || !state?.stepUp), state?.totpEnabled && field5("totpCode", "\u52A8\u6001\u9A8C\u8BC1\u7801", "text", !state?.stepUp));
+  const credentials = (always = false) => h22(React15.Fragment, null, field5("currentPassword", "\u5F53\u524D\u5BC6\u7801\uFF08\u91CD\u65B0\u9A8C\u8BC1\uFF09", "password", always || !state?.stepUp), state?.totpEnabled && field5("totpCode", "\u52A8\u6001\u9A8C\u8BC1\u7801", "text", !state?.stepUp));
   const policies = { offline: "\u4EC5\u79BB\u7EBF\u7EF4\u62A4", questions: "\u4E09\u7EC4\u5BC6\u4FDD\u95EE\u9898", "questions-recovery-code": "\u5BC6\u4FDD\u95EE\u9898\u548C\u4E00\u6B21\u6027\u6062\u590D\u7801", "questions-totp": "\u5BC6\u4FDD\u95EE\u9898\u548C\u52A8\u6001\u9A8C\u8BC1\u7801", "questions-totp-recovery-code": "\u5BC6\u4FDD\u95EE\u9898\u3001\u52A8\u6001\u9A8C\u8BC1\u7801\u53CA\u6062\u590D\u7801" };
   let body = null;
   if (view === "stepup" && state?.authenticated) body = submit(() => run("step-up", { currentPassword: form2.currentPassword || "", totpCode: form2.totpCode || "" }), credentials(true));
   else if (view === "setup") body = submit(() => run("setup", form2), h22(
-    React14.Fragment,
+    React15.Fragment,
     null,
     field5("username", "\u7528\u6237\u540D\uFF083\u201332\u4F4D\u5B57\u6BCD\u3001\u6570\u5B57\u6216 . _ -\uFF09", "text", true),
     field5("password", "\u5BC6\u7801\uFF08\u81F3\u5C118\u4F4D\uFF09", "password", true),
     field5("confirmPassword", "\u518D\u6B21\u8F93\u5165\u5BC6\u7801", "password", true)
   ));
   else if (view === "recover") body = challenge ? submit(() => run("recover", { ...form2, challengeId: challenge.challengeId, answers: challenge.questions.map((_, i) => form2["answer" + i] || "") }), h22(
-    React14.Fragment,
+    React15.Fragment,
     null,
     h22("p", null, "\u627E\u56DE\u8981\u6C42\uFF1A" + policies[challenge.policy]),
     challenge.questions.map((question, index) => field5("answer" + index, question, "password", true)),
@@ -7659,10 +7877,10 @@ function AccessPanel({ initialStepUp = false, onVerified } = {}) {
     field5("confirmPassword", "\u786E\u8BA4\u65B0\u5BC6\u7801", "password", true)
   )) : submit(() => run("recovery-challenge", { username: form2.username || "" }, { done: false }), field5("username", "\u627E\u56DE\u8D26\u6237\u7684\u7528\u6237\u540D", "text", true));
   else if (state?.enabled && !state.authenticated) body = smsLogin ? h22(
-    React14.Fragment,
+    React15.Fragment,
     null,
     submit(() => run("sms-verify", { challengeId: smsLogin.challengeId, smsCode: form2.smsCode || "" }, { done: false }), h22(
-      React14.Fragment,
+      React15.Fragment,
       null,
       h22("p", { style: { marginTop: 12 } }, "\u9A8C\u8BC1\u7801\u5DF2\u53D1\u9001\u5230\u7ED1\u5B9A\u624B\u673A\uFF0C10 \u5206\u949F\u5185\u6709\u6548\u3002"),
       field5("smsCode", "\u77ED\u4FE1\u9A8C\u8BC1\u7801", "text", true)
@@ -7673,9 +7891,9 @@ function AccessPanel({ initialStepUp = false, onVerified } = {}) {
       setForm({});
     })
   ) : h22(
-    React14.Fragment,
+    React15.Fragment,
     null,
-    submit(() => run("login", form2), h22(React14.Fragment, null, field5("username", "\u767B\u5F55\u7528\u6237\u540D", "text", true), field5("password", "\u767B\u5F55\u5BC6\u7801", "password", true), field5("totpCode", "\u52A8\u6001\u9A8C\u8BC1\u7801\uFF08\u672A\u5F00\u542F\u53EF\u7559\u7A7A\uFF09"))),
+    submit(() => run("login", form2), h22(React15.Fragment, null, field5("username", "\u767B\u5F55\u7528\u6237\u540D", "text", true), field5("password", "\u767B\u5F55\u5BC6\u7801", "password", true), field5("totpCode", "\u52A8\u6001\u9A8C\u8BC1\u7801\uFF08\u672A\u5F00\u542F\u53EF\u7559\u7A7A\uFF09"))),
     button12("\u5FD8\u8BB0\u53E3\u4EE4", () => {
       setForm({});
       setView("recover");
@@ -7712,20 +7930,20 @@ function AccessPanel({ initialStepUp = false, onVerified } = {}) {
       setForm({});
       setNotice("");
     }, { key: key2, role: "tab", "aria-selected": key2 === tab }))),
-    tab === "password" && submit(() => run("password", form2), h22(React14.Fragment, null, h22("p", { style: { marginTop: 12 } }, "\u53E3\u4EE4\u4EE5\u968F\u673A\u76D0\u548C60\u4E07\u6B21PBKDF2-SHA256\u4FDD\u5B58\u3002\u4FEE\u6539\u540E\u5176\u4ED6\u4F1A\u8BDD\u5931\u6548\u3002"), credentials(true), field5("password", "\u65B0\u5BC6\u7801\uFF08\u81F3\u5C118\u4F4D\uFF09", "password", true), field5("confirmPassword", "\u786E\u8BA4\u65B0\u5BC6\u7801", "password", true))),
-    tab === "username" && submit(() => run("username", form2), h22(React14.Fragment, null, field5("username", "\u65B0\u7528\u6237\u540D", "text", true), field5("currentPassword", "\u5F53\u524D\u5BC6\u7801\uFF08\u91CD\u65B0\u9A8C\u8BC1\uFF09", "password", true))),
+    tab === "password" && submit(() => run("password", form2), h22(React15.Fragment, null, h22("p", { style: { marginTop: 12 } }, "\u53E3\u4EE4\u4EE5\u968F\u673A\u76D0\u548C60\u4E07\u6B21PBKDF2-SHA256\u4FDD\u5B58\u3002\u4FEE\u6539\u540E\u5176\u4ED6\u4F1A\u8BDD\u5931\u6548\u3002"), credentials(true), field5("password", "\u65B0\u5BC6\u7801\uFF08\u81F3\u5C118\u4F4D\uFF09", "password", true), field5("confirmPassword", "\u786E\u8BA4\u65B0\u5BC6\u7801", "password", true))),
+    tab === "username" && submit(() => run("username", form2), h22(React15.Fragment, null, field5("username", "\u65B0\u7528\u6237\u540D", "text", true), field5("currentPassword", "\u5F53\u524D\u5BC6\u7801\uFF08\u91CD\u65B0\u9A8C\u8BC1\uFF09", "password", true))),
     tab === "questions" && submit(() => run("questions", { ...form2, questions: [0, 1, 2].map((i) => ({ question: form2["question" + i] || "", answer: form2["answer" + i] || "" })) }), h22(
-      React14.Fragment,
+      React15.Fragment,
       null,
       h22("p", { style: { marginTop: 12 } }, "\u4E09\u7EC4\u7B54\u6848\u53EA\u5B58\u54C8\u5E0C\uFF0C\u4E0D\u56DE\u663E\uFF1B\u5FFD\u7565\u7B54\u6848\u9996\u5C3E\u7A7A\u683C\u4E0E\u5927\u5C0F\u5199\u3002\u95EE\u9898\u987B\u4E0D\u540C\u3002"),
-      [0, 1, 2].map((i) => h22(React14.Fragment, { key: i }, field5("question" + i, "\u5BC6\u4FDD\u95EE\u9898" + (i + 1), "text", true), field5("answer" + i, "\u5BC6\u4FDD\u7B54\u6848" + (i + 1), "password", true))),
+      [0, 1, 2].map((i) => h22(React15.Fragment, { key: i }, field5("question" + i, "\u5BC6\u4FDD\u95EE\u9898" + (i + 1), "text", true), field5("answer" + i, "\u5BC6\u4FDD\u7B54\u6848" + (i + 1), "password", true))),
       credentials(true)
     )),
     tab === "policy" && h22(
       "div",
       null,
       submit(() => run("recovery-policy", { policy: form2.policy || state.recoveryPolicy }, { elevate: true }), h22(
-        React14.Fragment,
+        React15.Fragment,
         null,
         h22("p", { style: { marginTop: 12 } }, "\u7B56\u7565\u53D8\u66F4\u9700\u8981\u91CD\u65B0\u9A8C\u8BC1\uFF0C\u5E76\u4F7F\u5176\u4ED6\u4F1A\u8BDD\u5931\u6548\uFF1B\u5728\u7EBF\u627E\u56DE\u4E25\u683C\u8981\u6C42\u6240\u9009\u7684\u5168\u90E8\u56E0\u5B50\u3002"),
         h22("label", null, "\u627E\u56DE\u8981\u6C42", h22("select", { "aria-label": "\u627E\u56DE\u8981\u6C42", style: { ...control2, display: "block", marginTop: 12 }, value: form2.policy || state.recoveryPolicy, onChange: (event) => change("policy", event.target.value) }, Object.entries(policies).map(([key2, label2]) => h22("option", { value: key2, key: key2 }, label2)))),
@@ -7741,7 +7959,7 @@ function AccessPanel({ initialStepUp = false, onVerified } = {}) {
       h22("p", { style: { marginTop: 12 } }, state.totpEnabled ? "\u5DF2\u5F00\u542F\u52A8\u6001\u9A8C\u8BC1\u7801\u3002\u5173\u95ED\u540E\u767B\u5F55\u53EA\u9A8C\u8BC1\u53E3\u4EE4\uFF0C\u654F\u611F\u64CD\u4F5C\u4ECD\u987B\u63D0\u6743\u3002" : "\u5C1A\u672A\u5F00\u542F\u3002\u652F\u6301Google Authenticator\u3001Bitwarden\u53CA1Password\u7B49\u6807\u51C6\u9A8C\u8BC1\u5668\uFF1B\u589E\u52A0\u4FDD\u62A4\u4E5F\u4F1A\u589E\u52A0\u767B\u5F55\u6B65\u9AA4\u3002"),
       credentials(),
       state.totpEnabled ? button12("\u5173\u95ED\u4E8C\u6B21\u9A8C\u8BC1", () => run("totp-disable", {}, { elevate: true })) : binding ? h22(
-        React14.Fragment,
+        React15.Fragment,
         null,
         h22("div", { style: { background: "#fff", color: "#000", width: 216, padding: 12, marginTop: 16 } }, h22(QRCodeSVG3, { value: binding.otpauthUrl, size: 192, marginSize: 1 })),
         h22("p", { style: { overflowWrap: "anywhere", marginTop: 12 } }, "\u624B\u5DE5\u7ED1\u5B9A\u5BC6\u94A5\uFF1A" + binding.secret),
@@ -7756,7 +7974,7 @@ function AccessPanel({ initialStepUp = false, onVerified } = {}) {
       h22("p", { style: { marginTop: 12 } }, state.smsMfaEnabled ? "\u5DF2\u7ED1\u5B9A\u77ED\u4FE1\u9A8C\u8BC1\uFF08\u5C3E\u53F7 " + state.smsPhone + "\uFF09\u3002\u767B\u5F55\u9700\u5728\u53E3\u4EE4\u4E4B\u5916\u8F93\u5165\u77ED\u4FE1\u9A8C\u8BC1\u7801\u3002" : "\u5C1A\u672A\u7ED1\u5B9A\u3002\u7ED1\u5B9A\u540E\u767B\u5F55\u9700\u8F93\u5165\u77ED\u4FE1\u9A8C\u8BC1\u7801\u4F5C\u4E3A\u7B2C\u4E8C\u6B65\uFF1B\u987B\u5DF2\u914D\u7F6E\u672C\u673A\u77ED\u4FE1\u901A\u9053\u3002"),
       credentials(),
       state.smsMfaEnabled ? button12("\u505C\u7528\u77ED\u4FE1\u9A8C\u8BC1", () => run("sms-disable", {}, { elevate: true })) : h22(
-        React14.Fragment,
+        React15.Fragment,
         null,
         field5("phone", "\u624B\u673A\u53F7\u7801", "text", true),
         button12("\u53D1\u9001\u6311\u6218", () => run("sms-setup", { phone: (form2.phone || "").trim() }, { elevate: true, done: false })),
@@ -7784,7 +8002,7 @@ function AccessPanel({ initialStepUp = false, onVerified } = {}) {
       setView("setup");
     }),
     state?.authenticated && view === "summary" && h22(
-      React14.Fragment,
+      React15.Fragment,
       null,
       h22("p", { style: { marginTop: 12 } }, "\u5F53\u524D\u8D26\u6237\uFF1A" + state.username + " \xB7 " + (state.stepUp ? "\u63D0\u6743\u6709\u6548" : "\u654F\u611F\u64CD\u4F5C\u987B\u91CD\u65B0\u9A8C\u8BC1")),
       state.stepUp && (state.teamRole ? ["admin", "owner"].includes(state.teamRole) : state.localOwner) && h22(SecurityEvents, { request: homeRequest, expiresAt: state.stepUpExpiresAt, key: state.stepUpExpiresAt }),
@@ -7807,10 +8025,10 @@ function AccessPanel({ initialStepUp = false, onVerified } = {}) {
   );
 }
 function CommandPermissions() {
-  const [state, setState] = useState25(null);
-  const [error, setError] = useState25("");
-  const [busy, setBusy] = useState25(false);
-  const [wsl, setWsl] = useState25(null);
+  const [state, setState] = useState26(null);
+  const [error, setError] = useState26("");
+  const [busy, setBusy] = useState26(false);
+  const [wsl, setWsl] = useState26(null);
   const refresh = async (id, action, body) => {
     setBusy(true);
     setError("");
@@ -7825,7 +8043,7 @@ function CommandPermissions() {
       setBusy(false);
     }
   };
-  useEffect24(() => {
+  useEffect25(() => {
     void refresh();
   }, []);
   const button12 = (label2, id, action, body) => h22("button", { type: "button", disabled: busy, onClick: () => refresh(id, action, body) }, label2);
@@ -7877,7 +8095,7 @@ function CommandPermissions() {
   );
 }
 function ImageSettings() {
-  const [endpoint, setEndpoint] = useState25(""), [model, setModel] = useState25(""), [message, warn] = useState25(""), [busy, lock] = useState25(false);
+  const [endpoint, setEndpoint] = useState26(""), [model, setModel] = useState26(""), [message, warn] = useState26(""), [busy, lock] = useState26(false);
   const key2 = useRef21(null);
   async function update(action) {
     lock(true);
@@ -7918,9 +8136,9 @@ function ImageSettings() {
   );
 }
 function Profile({ onSelectThread } = {}) {
-  const [saved, setSaved] = useState25(null), [draft, setDraft] = useState25(null), [busy, setBusy] = useState25(true), [notice, setNotice] = useState25("");
+  const [saved, setSaved] = useState26(null), [draft, setDraft] = useState26(null), [busy, setBusy] = useState26(true), [notice, setNotice] = useState26("");
   const avatarPicker = useRef21(null);
-  useEffect24(() => {
+  useEffect25(() => {
     let live = true;
     request5().then((value) => {
       if (live) setSaved(value);
@@ -7974,7 +8192,7 @@ function Profile({ onSelectThread } = {}) {
     h22(McpSettings, { request: homeRequest }),
     notice && h22("p", { role: "status", style: { margin: "12px 0" } }, notice),
     !p ? h22("p", null, busy ? "\u6B63\u5728\u8BFB\u53D6\u8D44\u6599\u2026" : "\u8D44\u6599\u8BFB\u53D6\u5931\u8D25\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u8BBE\u7F6E") : h22(
-      React14.Fragment,
+      React15.Fragment,
       null,
       h22(
         "div",
@@ -8005,11 +8223,11 @@ function Profile({ onSelectThread } = {}) {
         h22(
           "div",
           { style: { display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))", gap: 16 } },
-          Object.keys(labels6).map((key2) => h22(
+          Object.keys(labels7).map((key2) => h22(
             "label",
             { key: key2, style: { display: "flex", flexDirection: "column", gap: 6 } },
-            key2 === "license" ? draft.role === "\u6267\u4E1A\u5F8B\u5E08" ? "\u6267\u4E1A\u8BC1\u53F7" : draft.role === "\u5B9E\u4E60\u5F8B\u5E08" ? "\u5B9E\u4E60\u8BC1\u53F7" : "\u5DE5\u4F5C\u8BC1\u53F7" : labels6[key2],
-            key2 === "role" ? h22("select", { "aria-label": labels6[key2], value: draft[key2], style: control2, onChange: (e) => setDraft({ ...draft, [key2]: e.target.value }) }, saved.roles.map((role) => h22("option", { key: role }, role))) : h22("input", { "aria-label": key2 === "license" ? draft.role === "\u6267\u4E1A\u5F8B\u5E08" ? "\u6267\u4E1A\u8BC1\u53F7" : draft.role === "\u5B9E\u4E60\u5F8B\u5E08" ? "\u5B9E\u4E60\u8BC1\u53F7" : "\u5DE5\u4F5C\u8BC1\u53F7" : labels6[key2], value: draft[key2], style: control2, type: key2 === "email" ? "email" : "text", onChange: (e) => setDraft({ ...draft, [key2]: e.target.value }) })
+            key2 === "license" ? draft.role === "\u6267\u4E1A\u5F8B\u5E08" ? "\u6267\u4E1A\u8BC1\u53F7" : draft.role === "\u5B9E\u4E60\u5F8B\u5E08" ? "\u5B9E\u4E60\u8BC1\u53F7" : "\u5DE5\u4F5C\u8BC1\u53F7" : labels7[key2],
+            key2 === "role" ? h22("select", { "aria-label": labels7[key2], value: draft[key2], style: control2, onChange: (e) => setDraft({ ...draft, [key2]: e.target.value }) }, saved.roles.map((role) => h22("option", { key: role }, role))) : h22("input", { "aria-label": key2 === "license" ? draft.role === "\u6267\u4E1A\u5F8B\u5E08" ? "\u6267\u4E1A\u8BC1\u53F7" : draft.role === "\u5B9E\u4E60\u5F8B\u5E08" ? "\u5B9E\u4E60\u8BC1\u53F7" : "\u5DE5\u4F5C\u8BC1\u53F7" : labels7[key2], value: draft[key2], style: control2, type: key2 === "email" ? "email" : "text", onChange: (e) => setDraft({ ...draft, [key2]: e.target.value }) })
           ))
         ),
         h22("p", { style: { marginTop: 16, color: "var(--ds-text-muted)" } }, "\u8EAB\u4EFD\u51B3\u5B9A\u79F0\u8C13\u4E0E\u8BC1\u53F7\u6807\u7B7E\u3002\u8D44\u6599\u4FDD\u5B58\u5728\u672C\u673A\uFF1B\u6587\u4E66\u751F\u6210\u4F7F\u7528\u6700\u65B0\u8D44\u6599\uFF0C\u53EF\u5728\u5177\u4F53\u6587\u4E66\u4E2D\u660E\u786E\u8986\u76D6\u3002\u5934\u50CF\u968F\u672C\u6B21\u4FDD\u5B58\u4E00\u5E76\u63D0\u4EA4\uFF1B\u4FDD\u5B58\u672A\u5B8C\u6210\u65F6\u4FDD\u7559\u539F\u5934\u50CF\u3002"),
@@ -8039,11 +8257,11 @@ function Profile({ onSelectThread } = {}) {
   );
 }
 function TeamPanel() {
-  const [data, setData] = useState25(null), [message, setMessage] = useState25(""), [busy, setBusy] = useState25(false);
-  const [plan, setPlan] = useState25(null), [history2, setHistory] = useState25([]);
-  const [once, setOnce] = useState25(""), [audit, setAudit] = useState25([]), [models, setModels] = useState25([]);
-  const [target, setTarget] = useState25({ kind: "case", resourceId: "" }), [acl, setAcl] = useState25(null);
-  const call3 = (path, body) => homeRequest("juscite-workspace/team/" + path, body);
+  const [data, setData] = useState26(null), [message, setMessage] = useState26(""), [busy, setBusy] = useState26(false);
+  const [plan, setPlan] = useState26(null), [history2, setHistory] = useState26([]);
+  const [once, setOnce] = useState26(""), [audit, setAudit] = useState26([]), [models, setModels] = useState26([]);
+  const [target, setTarget] = useState26({ kind: "case", resourceId: "" }), [acl, setAcl] = useState26(null);
+  const call4 = (path, body) => homeRequest("juscite-workspace/team/" + path, body);
   async function reload() {
     const status2 = await access("status");
     if (!status2.authenticated) {
@@ -8054,7 +8272,7 @@ function TeamPanel() {
       setAudit([]);
       return;
     }
-    const prefs2 = await call3("prefs").catch((error) => {
+    const prefs2 = await call4("prefs").catch((error) => {
       if (error.code === "team_not_configured" || error.payload?.error?.code === "team_not_configured") return null;
       throw error;
     });
@@ -8068,15 +8286,15 @@ function TeamPanel() {
     }
     const admin2 = ["owner", "admin"].includes(prefs2.role);
     const [{ members: members2 }, { requests: requests2 }, { keys: keys2 }, { invites: invites2 }, { events }, { resources: resources2 }, { groups: groups2 }] = await Promise.all([
-      call3("members"),
-      call3("access-requests"),
-      call3("api-keys"),
-      admin2 ? call3("sharing/invites") : { invites: [] },
-      admin2 ? call3("audit") : { events: [] },
-      call3("grants"),
-      admin2 ? call3("groups") : { groups: [] }
+      call4("members"),
+      call4("access-requests"),
+      call4("api-keys"),
+      admin2 ? call4("sharing/invites") : { invites: [] },
+      admin2 ? call4("audit") : { events: [] },
+      call4("grants"),
+      admin2 ? call4("groups") : { groups: [] }
     ]);
-    const applications2 = admin2 ? (await call3("sharing/requests")).requests : [];
+    const applications2 = admin2 ? (await call4("sharing/requests")).requests : [];
     setData({ prefs: prefs2, admin: admin2, members: members2, requests: requests2, keys: keys2, invites: invites2, resources: resources2, groups: groups2, applications: applications2 });
     setAudit(events);
     if (admin2) {
@@ -8098,7 +8316,7 @@ function TeamPanel() {
       setBusy(false);
     }
   }
-  useEffect24(() => {
+  useEffect25(() => {
     const clear = () => {
       setPlan(null);
       setHistory([]);
@@ -8111,7 +8329,7 @@ function TeamPanel() {
     return () => window.removeEventListener(accessExpiredEvent, clear);
   }, []);
   const submit = (path, body) => perform(async () => {
-    const value = await call3(path, body);
+    const value = await call4(path, body);
     if (value.secret) setOnce(value.secret);
     if (value.token) setOnce(JSON.stringify({ organizationId: value.organizationId, inviteId: value.inviteId, token: value.token, expiresAt: value.expiresAt }));
     await reload();
@@ -8149,11 +8367,11 @@ function TeamPanel() {
   const roles2 = [["member", "\u6210\u5458"], ["admin", "\u7BA1\u7406\u5458"], ["owner", "\u6240\u6709\u8005"]];
   const rights = [["viewer", "\u53EA\u8BFB"], ["editor", "\u7F16\u8F91"], ["owner", "\u7BA1\u7406\u6388\u6743"], ["deny", "\u62D2\u7EDD"]];
   const { admin, prefs, members, requests, invites, resources, groups, keys, applications } = data ?? {};
-  const archives = async () => setHistory((await call3("departures/preview", { history: true })).plans);
+  const archives = async () => setHistory((await call4("departures/preview", { history: true })).plans);
   const depart = (action, input) => perform(async () => {
     if (action === "execute" && !window.confirm("\u786E\u8BA4\u505C\u7528\u79BB\u5C97\u8D26\u6237\u5E76\u6309\u6E05\u5355\u79FB\u4EA4\uFF1F\u8DE8\u6A21\u5757\u9879\u76EE\u9700\u5355\u72EC\u786E\u8BA4\u3002")) return;
     if (action === "sweep" && !window.confirm("\u53EA\u6E05\u9664\u5DF2\u6062\u590D\u6216\u5DF2\u653E\u5F03\u4E14\u65E0\u5F15\u7528\u7684\u6863\u6848\u8BB0\u5F55\u3002\u786E\u8BA4\u7EE7\u7EED\uFF1F")) return;
-    const result = await call3("departures/" + action, input);
+    const result = await call4("departures/" + action, input);
     if (action === "preview") {
       setPlan(input.planId ? { ...result, items: [...plan.items, ...result.items] } : result);
       return;
@@ -8301,7 +8519,7 @@ function TeamPanel() {
       } }),
       owner2 && button12("\u767B\u8BB0\u72EC\u7ACB\u5BF9\u8C61", () => submit("grants", { ...target, action: "register" })),
       button12("\u7533\u8BF7\u8BBF\u95EE", () => submit("access-requests", { ...target, action: "request" })),
-      button12("\u67E5\u770B\u6388\u6743", () => perform(async () => setAcl(await call3("grants?" + new URLSearchParams(target))))),
+      button12("\u67E5\u770B\u6388\u6743", () => perform(async () => setAcl(await call4("grants?" + new URLSearchParams(target))))),
       acl && h22(
         "div",
         null,
@@ -8314,10 +8532,10 @@ function TeamPanel() {
         )),
         !acl.inherited && form2("\u4FDD\u5B58\u6388\u6743", (v) => submit("grants", { ...target, ...v, action: "grant" }), select2("principalId", [...current, ...groups.map((g) => [g.id, "\u7EC4 \xB7 " + g.name])]), select2("role", rights))
       ),
-      h22(SharingPanel, { key: prefs.principalId, prefs, members, call: call3 }),
+      h22(SharingPanel, { key: prefs.principalId, prefs, members, call: call4 }),
       owner2 && h22(PublicUploadPage, { key: "links-" + prefs.principalId }),
       form2("\u6309\u90AE\u7BB1\u5206\u4EAB", (v) => perform(async () => {
-        const r = await call3("sharing/shares", { ...target, ...v });
+        const r = await call4("sharing/shares", { ...target, ...v });
         setMessage(r.status === "pending_invitation" ? "\u6536\u4EF6\u4EBA\u5C1A\u672A\u6838\u9A8C\uFF0C\u8BF7\u5148\u9080\u8BF7\u6216\u6309\u6210\u5458\u8EAB\u4EFD\u6388\u6743\u3002" : "\u5DF2\u6388\u4E88\u5BF9\u8C61\u6743\u9650");
       }), field5("email", "\u90AE\u7BB1", "email"), select2("role", rights.slice(0, 3))),
       h22("p", null, "\u5F53\u524D\u53EF\u89C1\u5BF9\u8C61 " + resources.length + " \u9879"),
@@ -8356,7 +8574,7 @@ function TeamPanel() {
         null,
         h22("summary", null, "\u6388\u6743\u5BA1\u8BA1"),
         audit.map((e) => h22("p", { key: e.id }, new Date(e.createdAt).toLocaleString() + " \xB7 " + e.actor + " \xB7 " + e.action + " \xB7 " + e.result)),
-        audit.length > 0 && button12("\u66F4\u65E9\u8BB0\u5F55", () => perform(async () => setAudit((await call3("audit?before=" + audit.at(-1).id)).events)))
+        audit.length > 0 && button12("\u66F4\u65E9\u8BB0\u5F55", () => perform(async () => setAudit((await call4("audit?before=" + audit.at(-1).id)).events)))
       )
     )
   );
@@ -8369,7 +8587,7 @@ async function profileImportRequest(body) {
   return value;
 }
 function LegacyProfileImport({ onImported }) {
-  const [raw, setRaw] = useState25(""), [preview, setPreview] = useState25(null), [busy, setBusy] = useState25(false), [error, setError] = useState25(""), [notice, setNotice] = useState25("");
+  const [raw, setRaw] = useState26(""), [preview, setPreview] = useState26(null), [busy, setBusy] = useState26(false), [error, setError] = useState26(""), [notice, setNotice] = useState26("");
   const filePicker = useRef21(null);
   const legacyOf = () => {
     try {
@@ -8443,15 +8661,15 @@ function LegacyProfileImport({ onImported }) {
     preview && h22(
       "div",
       { style: { display: "flex", gap: 16, flexWrap: "wrap", marginTop: 14, borderTop: "1px solid var(--ds-border)", paddingTop: 12 } },
-      column("\u5C06\u8865\u5165", Object.entries(preview.merged || {}).filter(([key2, value]) => typeof value === "string" && value).map(([key2, value]) => (labels6[key2] || key2) + "\uFF1A" + value), "\u6CA1\u6709\u53EF\u8865\u5165\u7684\u7A7A\u767D\u5B57\u6BB5"),
+      column("\u5C06\u8865\u5165", Object.entries(preview.merged || {}).filter(([key2, value]) => typeof value === "string" && value).map(([key2, value]) => (labels7[key2] || key2) + "\uFF1A" + value), "\u6CA1\u6709\u53EF\u8865\u5165\u7684\u7A7A\u767D\u5B57\u6BB5"),
       column("\u4FDD\u7559\u73B0\u503C\uFF08\u5DF2\u586B\uFF09", preview.skipped || [], "\u672C\u673A\u6CA1\u6709\u5DF2\u586B\u5B57\u6BB5"),
       column("\u672A\u5BFC\u5165\uFF08\u65E0\u6CD5\u8BC6\u522B\uFF09", preview.unrecognized || [], "\u6CA1\u6709\u65E0\u6CD5\u8BC6\u522B\u7684\u5B57\u6BB5")
     )
   );
 }
 function Identity() {
-  const [profile, setProfile] = useState25(null);
-  useEffect24(() => {
+  const [profile, setProfile] = useState26(null);
+  useEffect25(() => {
     let live = true;
     request5().then((value) => {
       if (live) setProfile(value.profile);
@@ -8475,10 +8693,10 @@ async function preferencesRequest(body) {
   return value;
 }
 function DisplayPreferences() {
-  const [loaded, setLoaded] = useState25(null);
-  const [nickname, setNickname] = useState25(""), [reviewer, setReviewer] = useState25("");
-  const [busyKey, setBusyKey] = useState25(""), [notice, setNotice] = useState25(""), [error, setError] = useState25("");
-  useEffect24(() => {
+  const [loaded, setLoaded] = useState26(null);
+  const [nickname, setNickname] = useState26(""), [reviewer, setReviewer] = useState26("");
+  const [busyKey, setBusyKey] = useState26(""), [notice, setNotice] = useState26(""), [error, setError] = useState26("");
+  useEffect25(() => {
     let live = true;
     preferencesRequest().then((value) => {
       if (live) {
@@ -8548,14 +8766,14 @@ async function webSearchRequest(body) {
   return value;
 }
 function WebSearchPanel() {
-  const [config, setConfig] = useState25(null), [keys, setKeys] = useState25({}), [busy, setBusy] = useState25(false), [notice, setNotice] = useState25(""), [error, setError] = useState25("");
+  const [config, setConfig] = useState26(null), [keys, setKeys] = useState26({}), [busy, setBusy] = useState26(false), [notice, setNotice] = useState26(""), [error, setError] = useState26("");
   const reload = () => {
     webSearchRequest().then((value) => {
       setConfig(value);
       setKeys({});
     }).catch((err) => setError(err.message));
   };
-  useEffect24(() => {
+  useEffect25(() => {
     reload();
   }, []);
   const save2 = async (provider, select2) => {
@@ -8582,7 +8800,7 @@ function WebSearchPanel() {
     notice && h22("p", { role: "status", style: { marginTop: 12 } }, notice),
     error && h22("p", { role: "alert", style: { marginTop: 12, color: "var(--ds-danger)" } }, error),
     !config ? h22("p", { style: { marginTop: 12, color: "var(--ds-text-muted)" } }, "\u6B63\u5728\u8BFB\u53D6\u7F51\u7EDC\u641C\u7D22\u72B6\u6001\u2026") : h22(
-      React14.Fragment,
+      React15.Fragment,
       null,
       ["brave", "tavily"].map((provider) => {
         const row8 = (config.providers || []).find((item) => item.name === provider) || { configured: false, rate: { used: 0, max: 30, waiting: 0 } };
@@ -8681,8 +8899,8 @@ function refreshPrivacy() {
   return privacyPending;
 }
 function usePrivacy() {
-  const [state, setState] = useState25(privacyState);
-  useEffect24(() => {
+  const [state, setState] = useState26(privacyState);
+  useEffect25(() => {
     const listener = () => setState(privacyState);
     privacyListeners.add(listener);
     listener();
@@ -8721,7 +8939,7 @@ async function openPrivacyUrl(value) {
   await window.dsGui.openExternal(localPrivacyUrl(value));
 }
 function PrivacyBadge({ onNavigateApplication }) {
-  const { value, error } = usePrivacy(), [busy, setBusy] = useState25(false), [failure, setFailure] = useState25("");
+  const { value, error } = usePrivacy(), [busy, setBusy] = useState26(false), [failure, setFailure] = useState26("");
   const known = !error && value?.gateAvailable && typeof value.enabled === "boolean";
   return h22(
     "div",
@@ -8760,14 +8978,14 @@ function DocumentReview({ state, enabled, inputMode = "document", navigationTarg
   const configuration = state?.documents, tasks = configuration?.tasks || [];
   const textMode = inputMode !== "document", storagePrefix = textMode ? "juscite.privacy.text" : "juscite.privacy";
   const fileInput = useRef21(null);
-  const [library, setLibrary] = useState25(null), [libraryDoc, setLibraryDoc] = useState25(null);
-  const [file, setFile] = useState25(null), [text, setText] = useState25(""), [current, setCurrent] = useState25(null), [savedId, setSavedId] = useState25(() => localStorage.getItem(storagePrefix + ".documentId") || "");
-  const [sourceId, setSourceId] = useState25(() => localStorage.getItem(storagePrefix + ".sourceId") || ""), [caseId, setCaseId] = useState25(navigationTarget?.caseId || ""), [contextId, setContextId] = useState25("");
-  const [busy, setBusy] = useState25(false), [error, setError] = useState25(""), [notice, setNotice] = useState25(""), [responseText, setResponseText] = useState25("");
+  const [library, setLibrary] = useState26(null), [libraryDoc, setLibraryDoc] = useState26(null);
+  const [file, setFile] = useState26(null), [text, setText] = useState26(""), [current, setCurrent] = useState26(null), [savedId, setSavedId] = useState26(() => localStorage.getItem(storagePrefix + ".documentId") || "");
+  const [sourceId, setSourceId] = useState26(() => localStorage.getItem(storagePrefix + ".sourceId") || ""), [caseId, setCaseId] = useState26(navigationTarget?.caseId || ""), [contextId, setContextId] = useState26("");
+  const [busy, setBusy] = useState26(false), [error, setError] = useState26(""), [notice, setNotice] = useState26(""), [responseText, setResponseText] = useState26("");
   const active = current && ["preparing", "review_required"].includes(current.status);
-  const labels7 = { preparing: "\u6B63\u5728\u51C6\u5907", review_required: "\u7B49\u5F85\u4EBA\u5DE5\u590D\u6838\u4E0E\u7B7E\u7F72", done: "\u5DF2\u7B7E\u7F72\uFF0C\u53EF\u9886\u53D6", failed: "\u672A\u5B8C\u6210", cancelled: "\u5DF2\u53D6\u6D88", cleanup_failed: "\u6E05\u7406\u5931\u8D25", cleaned: "\u5DF2\u6E05\u7406", interrupted: "\u4E0A\u8F6E\u590D\u6838\u5DF2\u4E2D\u65AD\uFF0C\u987B\u91CD\u65B0\u590D\u6838" };
+  const labels8 = { preparing: "\u6B63\u5728\u51C6\u5907", review_required: "\u7B49\u5F85\u4EBA\u5DE5\u590D\u6838\u4E0E\u7B7E\u7F72", done: "\u5DF2\u7B7E\u7F72\uFF0C\u53EF\u9886\u53D6", failed: "\u672A\u5B8C\u6210", cancelled: "\u5DF2\u53D6\u6D88", cleanup_failed: "\u6E05\u7406\u5931\u8D25", cleaned: "\u5DF2\u6E05\u7406", interrupted: "\u4E0A\u8F6E\u590D\u6838\u5DF2\u4E2D\u65AD\uFF0C\u987B\u91CD\u65B0\u590D\u6838" };
   const phases = { starting: "\u51C6\u5907\u4EFB\u52A1", "loading-engine": "\u52A0\u8F7D\u672C\u673A\u5F15\u64CE", "securing-vault": "\u51C6\u5907\u79C1\u6709\u5B58\u50A8", "reading-file": "\u8BFB\u53D6\u6240\u9009\u6587\u4EF6", "opening-review": "\u6253\u5F00\u672C\u673A\u590D\u6838", reviewing: "\u7B49\u5F85\u9010\u9879\u590D\u6838\u4E0E\u7B7E\u7F72" };
-  useEffect24(() => {
+  useEffect25(() => {
     if (current || file || !configuration) return;
     if (sourceId) {
       let live = true;
@@ -8788,7 +9006,7 @@ function DocumentReview({ state, enabled, inputMode = "document", navigationTarg
       setNotice("\u4E0A\u4E00\u8F6E\u4EFB\u52A1\u5DF2\u968F\u672C\u673A\u670D\u52A1\u7ED3\u675F\uFF0C\u53EF\u91CD\u65B0\u9009\u62E9\u6750\u6599\u3002");
     }
   }, [configuration, current?.documentId, savedId, sourceId, Boolean(file)]);
-  useEffect24(() => {
+  useEffect25(() => {
     if (!active) return;
     let live = true;
     const refresh = async () => {
@@ -8902,7 +9120,7 @@ function DocumentReview({ state, enabled, inputMode = "document", navigationTarg
           h22("span", null, file?.name || "\u6587\u4EF6\u7559\u5728\u672C\u673A\uFF0C\u5148\u590D\u6838\u518D\u9886\u53D6")
         ),
         !textMode && h22(
-          React14.Fragment,
+          React15.Fragment,
           null,
           button12("\u4ECE\u6587\u4E66\u5E93\u9009\u53D6 Word \u539F\u4EF6", () => run(loadLibrary), { disabled: busy || Boolean(active) || !configuration?.configured }),
           library && (library.length ? h22("label", null, "\u6587\u4E66\u5E93 Word \u539F\u4EF6", h22("select", { style: control2, value: libraryDoc?.id || "", disabled: busy || Boolean(active), onChange: (event) => {
@@ -8929,9 +9147,9 @@ function DocumentReview({ state, enabled, inputMode = "document", navigationTarg
         { className: "juscite-privacy-section" },
         h22("h2", null, textMode ? "\u6B63\u6587\u590D\u6838\u4E0E\u4EA4\u4ED8" : "\u590D\u6838\u4E0E\u539F\u683C\u5F0F\u4EA4\u4ED8"),
         !current ? h22("p", { className: "juscite-privacy-empty" }, "\u9009\u62E9\u6587\u4EF6\u5E76\u5F00\u542F\u9690\u79C1\u4FDD\u62A4\u540E\uFF0C\u5728\u672C\u673A\u9010\u9879\u590D\u6838\u3002\u7B7E\u7F72\u524D\u6CA1\u6709\u53EF\u9886\u53D6\u7684\u4EA4\u4ED8\u6587\u4EF6\u3002") : h22(
-          React14.Fragment,
+          React15.Fragment,
           null,
-          h22("h3", { "aria-live": "polite" }, current.reason === "source_revision_changed" ? "\u6E90\u5DF2\u66F4\u65B0\u987B\u91CD\u5BA1" : labels7[current.status]),
+          h22("h3", { "aria-live": "polite" }, current.reason === "source_revision_changed" ? "\u6E90\u5DF2\u66F4\u65B0\u987B\u91CD\u5BA1" : labels8[current.status]),
           h22("p", { className: "juscite-privacy-job" }, current.sourceName || current.documentId),
           current.status === "preparing" && h22("p", { className: "juscite-privacy-help" }, phases[current.phase] || "\u6B63\u5728\u51C6\u5907\u672C\u673A\u590D\u6838"),
           current.ruleLineage && h22("p", { className: "juscite-privacy-help" }, "\u672C\u8F6E\u5DF2\u51BB\u7ED3\u5168\u5C40\u3001\u4E0A\u4E0B\u6587\u53CA\u6765\u6E90\u89C4\u5219\u7248\u672C\uFF1B\u66F4\u6539\u89C4\u5219\u4E0D\u4F1A\u6539\u52A8\u5728\u5BA1\u6750\u6599\u3002"),
@@ -8993,7 +9211,7 @@ async function privacyCases() {
   return value.cases;
 }
 function PrivacyRuleBinding({ caseId, onCaseChange, contextId, onContextChange, disabled = false }) {
-  const [cases, setCases] = useState25([]), [contexts, setContexts] = useState25([]), [failure, setFailure] = useState25(""), [loading, setLoading] = useState25(false);
+  const [cases, setCases] = useState26([]), [contexts, setContexts] = useState26([]), [failure, setFailure] = useState26(""), [loading, setLoading] = useState26(false);
   const load = async () => {
     setLoading(true);
     setFailure("");
@@ -9004,7 +9222,7 @@ function PrivacyRuleBinding({ caseId, onCaseChange, contextId, onContextChange, 
     else setFailure("\u4E0A\u4E0B\u6587\u6765\u6E90\u6682\u4E0D\u53EF\u8BFB\u53D6\uFF0C\u63D0\u4EA4\u65F6\u4ECD\u7531\u62E5\u6709\u8005\u6838\u9A8C\u3002");
     setLoading(false);
   };
-  useEffect24(() => {
+  useEffect25(() => {
     void load();
   }, []);
   return h22(
@@ -9026,11 +9244,11 @@ function PrivacyWhitelistType({ types = [], value, onChange, label: label2 }) {
   return h22("label", null, label2, h22("select", { style: control2, value, onChange: (event) => onChange(event.target.value), "aria-label": label2 }, h22("option", { value: "" }, "\u65B0\u589E\u767D\u540D\u5355\u524D\u8BF7\u9009\u62E9\u654F\u611F\u7C7B\u578B"), types.map((type) => h22("option", { key: type, value: type }, privacyTypeLabels[type] || type))));
 }
 function PrivacyScopedRules({ contexts, sources, legacyRules, globalRevision, onMetadataChanged }) {
-  const [scope, setScope] = useState25("context"), [contextId, setContextId] = useState25(""), [sourceId, setSourceId] = useState25(""), [data, setData] = useState25(null), [extraSources, setExtraSources] = useState25([]);
-  const [id, setId] = useState25(""), [type, setType] = useState25("regex"), [pattern, setPattern] = useState25(""), [value, setValue] = useState25(""), [label2, setLabel] = useState25(""), [track, setTrack] = useState25("mask"), [enabled, setEnabled] = useState25(true);
-  const [entityType, setEntityType] = useState25("");
-  const [name, setName] = useState25(""), [contextName, setContextName] = useState25(""), [kind, setKind] = useState25("project"), [caseId, setCaseId] = useState25(""), [cases, setCases] = useState25([]), [caseError, setCaseError] = useState25(""), [busy, setBusy] = useState25(false), [error, setError] = useState25(""), [notice, setNotice] = useState25("");
-  const [password, setPassword] = useState25(""), [file, setFile] = useState25(null), [mode, setMode] = useState25("merge"), [confirmTarget, setConfirmTarget] = useState25(false), [legacyId, setLegacyId] = useState25(""), [migrationType, setMigrationType] = useState25("regex"), [migrationTrack, setMigrationTrack] = useState25("replace"), [enableLegacy, setEnableLegacy] = useState25(false);
+  const [scope, setScope] = useState26("context"), [contextId, setContextId] = useState26(""), [sourceId, setSourceId] = useState26(""), [data, setData] = useState26(null), [extraSources, setExtraSources] = useState26([]);
+  const [id, setId] = useState26(""), [type, setType] = useState26("regex"), [pattern, setPattern] = useState26(""), [value, setValue] = useState26(""), [label2, setLabel] = useState26(""), [track, setTrack] = useState26("mask"), [enabled, setEnabled] = useState26(true);
+  const [entityType, setEntityType] = useState26("");
+  const [name, setName] = useState26(""), [contextName, setContextName] = useState26(""), [kind, setKind] = useState26("project"), [caseId, setCaseId] = useState26(""), [cases, setCases] = useState26([]), [caseError, setCaseError] = useState26(""), [busy, setBusy] = useState26(false), [error, setError] = useState26(""), [notice, setNotice] = useState26("");
+  const [password, setPassword] = useState26(""), [file, setFile] = useState26(null), [mode, setMode] = useState26("merge"), [confirmTarget, setConfirmTarget] = useState26(false), [legacyId, setLegacyId] = useState26(""), [migrationType, setMigrationType] = useState26("regex"), [migrationTrack, setMigrationTrack] = useState26("replace"), [enableLegacy, setEnableLegacy] = useState26(false);
   const choices2 = [...sources, ...extraSources.filter((row8) => !sources.some((source) => source.id === row8.id))], target = scope === "context" ? { scope, contextId } : { scope, sourceId }, targetId = scope === "context" ? contextId : sourceId, selectedContext = contexts.find((row8) => row8.id === contextId), selectedSource = choices2.find((row8) => row8.id === sourceId);
   const load = async () => {
     if (!targetId) {
@@ -9041,11 +9259,11 @@ function PrivacyScopedRules({ contexts, sources, legacyRules, globalRevision, on
     setData(await privacyRequest("scope-rules?" + query));
     setId("");
   };
-  useEffect24(() => {
+  useEffect25(() => {
     void load().catch((failure) => setError(failure.message));
   }, [scope, contextId, sourceId]);
-  useEffect24(() => setContextName(selectedContext?.name || ""), [contextId, selectedContext?.name]);
-  useEffect24(() => {
+  useEffect25(() => setContextName(selectedContext?.name || ""), [contextId, selectedContext?.name]);
+  useEffect25(() => {
     privacyCases().then(setCases, (failure) => setCaseError(failure.message));
   }, []);
   const run = async (action) => {
@@ -9126,7 +9344,7 @@ function PrivacyScopedRules({ contexts, sources, legacyRules, globalRevision, on
       await onMetadataChanged();
     }, { key: row8.id }))),
     data && h22(
-      React14.Fragment,
+      React15.Fragment,
       null,
       h22("p", null, "\u5F53\u524D\u4F5C\u7528\u57DF\u7248\u672C\uFF1A", data.revision),
       (type === "whitelist" || file) && h22(PrivacyWhitelistType, { types: data.entityTypes, value: entityType, onChange: setEntityType, label: "\u4E13\u7528\u767D\u540D\u5355\u654F\u611F\u7C7B\u578B" }),
@@ -9148,7 +9366,7 @@ function PrivacyScopedRules({ contexts, sources, legacyRules, globalRevision, on
           setLabel("");
           setNotice("\u4E13\u7528\u89C4\u5219\u5DF2\u4FDD\u5B58\uFF1B\u73B0\u6709\u5728\u5BA1\u4EFB\u52A1\u4ECD\u4F7F\u7528\u539F\u7248\u672C\u3002");
         });
-      } }, h22("label", null, "\u4E13\u7528\u89C4\u5219\u7C7B\u578B", h22("select", { style: control2, value: type, onChange: (event) => setType(event.target.value), "aria-label": "\u4E13\u7528\u89C4\u5219\u7C7B\u578B" }, h22("option", { value: "regex" }, "\u6B63\u5219"), h22("option", { value: "blacklist" }, "\u7CBE\u786E\u9ED1\u540D\u5355"), h22("option", { value: "whitelist" }, "\u7CBE\u786E\u767D\u540D\u5355"))), type === "regex" ? h22(React14.Fragment, null, h22("label", null, "\u4E13\u7528\u5339\u914D\u6B63\u5219", h22("input", { style: control2, value: pattern, onChange: (event) => setPattern(event.target.value), "aria-label": "\u4E13\u7528\u5339\u914D\u6B63\u5219", required: true })), h22("label", null, "\u4E13\u7528\u89C4\u5219\u540D\u79F0", h22("input", { style: control2, value: label2, onChange: (event) => setLabel(event.target.value) })), h22("label", null, "\u4E13\u7528\u5904\u7406\u8F68\u9053", h22("select", { style: control2, value: track, onChange: (event) => setTrack(event.target.value) }, h22("option", { value: "mask" }, "\u906E\u76D6"), h22("option", { value: "replace" }, "\u4EE3\u53F7\u66FF\u6362")))) : h22("label", null, "\u4E13\u7528\u7CBE\u786E\u5339\u914D\u503C", h22("input", { style: control2, value, onChange: (event) => setValue(event.target.value), "aria-label": "\u4E13\u7528\u7CBE\u786E\u5339\u914D\u503C", required: true })), h22("label", null, h22("input", { type: "checkbox", checked: enabled, onChange: (event) => setEnabled(event.target.checked) }), "\u542F\u7528\u6B64\u4E13\u7528\u89C4\u5219"), h22("button", { type: "submit", className: "juscite-privacy-button primary", disabled: busy }, id ? "\u4FDD\u5B58\u4E13\u7528\u89C4\u5219\u4FEE\u6539" : "\u6DFB\u52A0\u4E13\u7528\u89C4\u5219")),
+      } }, h22("label", null, "\u4E13\u7528\u89C4\u5219\u7C7B\u578B", h22("select", { style: control2, value: type, onChange: (event) => setType(event.target.value), "aria-label": "\u4E13\u7528\u89C4\u5219\u7C7B\u578B" }, h22("option", { value: "regex" }, "\u6B63\u5219"), h22("option", { value: "blacklist" }, "\u7CBE\u786E\u9ED1\u540D\u5355"), h22("option", { value: "whitelist" }, "\u7CBE\u786E\u767D\u540D\u5355"))), type === "regex" ? h22(React15.Fragment, null, h22("label", null, "\u4E13\u7528\u5339\u914D\u6B63\u5219", h22("input", { style: control2, value: pattern, onChange: (event) => setPattern(event.target.value), "aria-label": "\u4E13\u7528\u5339\u914D\u6B63\u5219", required: true })), h22("label", null, "\u4E13\u7528\u89C4\u5219\u540D\u79F0", h22("input", { style: control2, value: label2, onChange: (event) => setLabel(event.target.value) })), h22("label", null, "\u4E13\u7528\u5904\u7406\u8F68\u9053", h22("select", { style: control2, value: track, onChange: (event) => setTrack(event.target.value) }, h22("option", { value: "mask" }, "\u906E\u76D6"), h22("option", { value: "replace" }, "\u4EE3\u53F7\u66FF\u6362")))) : h22("label", null, "\u4E13\u7528\u7CBE\u786E\u5339\u914D\u503C", h22("input", { style: control2, value, onChange: (event) => setValue(event.target.value), "aria-label": "\u4E13\u7528\u7CBE\u786E\u5339\u914D\u503C", required: true })), h22("label", null, h22("input", { type: "checkbox", checked: enabled, onChange: (event) => setEnabled(event.target.checked) }), "\u542F\u7528\u6B64\u4E13\u7528\u89C4\u5219"), h22("button", { type: "submit", className: "juscite-privacy-button primary", disabled: busy }, id ? "\u4FDD\u5B58\u4E13\u7528\u89C4\u5219\u4FEE\u6539" : "\u6DFB\u52A0\u4E13\u7528\u89C4\u5219")),
       h22("details", null, h22("summary", null, "\u4E13\u7528\u89C4\u5219\u52A0\u5BC6\u5305"), h22("label", null, "\u4E13\u7528\u89C4\u5219\u5305\u5BC6\u7801", h22("input", { style: control2, type: "password", autoComplete: "new-password", value: password, onChange: (event) => setPassword(event.target.value), "aria-label": "\u4E13\u7528\u89C4\u5219\u5305\u5BC6\u7801" })), button12("\u5BFC\u51FA\u5F53\u524D\u4E13\u7528\u89C4\u5219", async () => {
         const result = await privacyRequest("scope-rules-export", { ...target, password });
         downloadPrivateBytes(Uint8Array.from(atob(result.contentBase64), (character) => character.charCodeAt(0)), "privacy-scope.lvrules");
@@ -9185,8 +9403,8 @@ function PrivacyScopedRules({ contexts, sources, legacyRules, globalRevision, on
   );
 }
 function PrivacyReviewDecisions({ source, enabled, onPaused, imported = [] }) {
-  const [review, setReview] = useState25(null), [index, setIndex] = useState25(""), [scope, setScope] = useState25("source"), [confirmed, setConfirmed] = useState25(false), [busy, setBusy] = useState25(false), [notice, setNotice] = useState25(""), [error, setError] = useState25("");
-  useEffect24(() => {
+  const [review, setReview] = useState26(null), [index, setIndex] = useState26(""), [scope, setScope] = useState26("source"), [confirmed, setConfirmed] = useState26(false), [busy, setBusy] = useState26(false), [notice, setNotice] = useState26(""), [error, setError] = useState26("");
+  useEffect25(() => {
     setReview(null);
     setIndex("");
     setScope("source");
@@ -9242,12 +9460,12 @@ function PrivacyReviewDecisions({ source, enabled, onPaused, imported = [] }) {
   ));
 }
 function PrivacyAdministration({ enabled }) {
-  const [tab, setTab] = useState25("configuration"), [configuration, setConfiguration] = useState25(null), [engineRoot, setEngineRoot] = useState25(""), [vault, setVault] = useState25(""), [rulesPath, setRulesPath] = useState25(""), [policy, setPolicy] = useState25("balanced");
-  const [sources, setSources] = useState25([]), [pending, setPending] = useState25([]), [history2, setHistory] = useState25([]), [rules, setRules] = useState25(null), [globalDraftRevision, setGlobalDraftRevision] = useState25(null), [contexts, setContexts] = useState25([]), [selected, setSelected] = useState25(null);
-  const [pattern, setPattern] = useState25(""), [ruleId, setRuleId] = useState25(""), [ruleLabel, setRuleLabel] = useState25(""), [track, setTrack] = useState25("mask"), [blacklist, setBlacklist] = useState25(""), [whitelist, setWhitelist] = useState25(""), [password, setPassword] = useState25(""), [ruleFile, setRuleFile] = useState25(null), [replace, setReplace] = useState25(false);
-  const [whitelistEntityType, setWhitelistEntityType] = useState25(""), [mdFile, setMdFile] = useState25(null), [mdErrors, setMdErrors] = useState25([]);
-  const [prompt, setPrompt] = useState25(""), [pendingCaseId, setPendingCaseId] = useState25(""), [pendingContextId, setPendingContextId] = useState25(""), [confirmAttachments, setConfirmAttachments] = useState25(false), [selectedSources, setSelectedSources] = useState25([]), [busy, setBusy] = useState25(false), [error, setError] = useState25(""), [notice, setNotice] = useState25("");
-  const [batchFiles, setBatchFiles] = useState25([]), [batchResult, setBatchResult] = useState25([]);
+  const [tab, setTab] = useState26("configuration"), [configuration, setConfiguration] = useState26(null), [engineRoot, setEngineRoot] = useState26(""), [vault, setVault] = useState26(""), [rulesPath, setRulesPath] = useState26(""), [policy, setPolicy] = useState26("balanced");
+  const [sources, setSources] = useState26([]), [pending, setPending] = useState26([]), [history2, setHistory] = useState26([]), [rules, setRules] = useState26(null), [globalDraftRevision, setGlobalDraftRevision] = useState26(null), [contexts, setContexts] = useState26([]), [selected, setSelected] = useState26(null);
+  const [pattern, setPattern] = useState26(""), [ruleId, setRuleId] = useState26(""), [ruleLabel, setRuleLabel] = useState26(""), [track, setTrack] = useState26("mask"), [blacklist, setBlacklist] = useState26(""), [whitelist, setWhitelist] = useState26(""), [password, setPassword] = useState26(""), [ruleFile, setRuleFile] = useState26(null), [replace, setReplace] = useState26(false);
+  const [whitelistEntityType, setWhitelistEntityType] = useState26(""), [mdFile, setMdFile] = useState26(null), [mdErrors, setMdErrors] = useState26([]);
+  const [prompt, setPrompt] = useState26(""), [pendingCaseId, setPendingCaseId] = useState26(""), [pendingContextId, setPendingContextId] = useState26(""), [confirmAttachments, setConfirmAttachments] = useState26(false), [selectedSources, setSelectedSources] = useState26([]), [busy, setBusy] = useState26(false), [error, setError] = useState26(""), [notice, setNotice] = useState26("");
+  const [batchFiles, setBatchFiles] = useState26([]), [batchResult, setBatchResult] = useState26([]);
   const importBatch = async () => {
     const files = new Map(batchFiles.map((file) => [file.webkitRelativePath.split("/").slice(1).join("/"), file]));
     const read = async (name) => {
@@ -9317,10 +9535,10 @@ function PrivacyAdministration({ enabled }) {
       setHistory(values[2].items);
     }
   };
-  useEffect24(() => {
+  useEffect25(() => {
     void load().catch((failure) => setError(failure.message));
   }, [tab]);
-  useEffect24(() => {
+  useEffect25(() => {
     if (!selected || !["preparing", "review_required"].includes(selected.review?.status)) return;
     let live = true;
     const timer = setInterval(() => {
@@ -9422,7 +9640,7 @@ function PrivacyAdministration({ enabled }) {
       const value = await privacyRequest("engine-readiness", {});
       setNotice(value.reason === "model_unavailable" ? "\u5F53\u524D\u7F3A\u5C11\u53EF\u5206\u53D1 NER \u6A21\u578B\uFF0C\u80FD\u590D\u6838\u4F46\u4E0D\u80FD\u7B7E\u7F72\u4EA4\u4ED8\u3002" : value.deliveryPrerequisitesAvailable ? "\u672C\u673A\u6A21\u578B\u4E0E\u8FD0\u884C\u4F9D\u8D56\u5DF2\u6838\u9A8C\uFF0C\u4ECD\u987B\u9010\u4EFD\u4EBA\u5DE5\u590D\u6838\u7B7E\u7F72\u3002" : "\u5F15\u64CE\u5C1A\u672A\u5C31\u7EEA\uFF1A" + (value.reason || "UNKNOWN"));
     })) : tab === "rules" ? h22("section", null, h22("p", { className: "juscite-privacy-help" }, "\u6B64\u5904\u7BA1\u7406\u5168\u5C40\u3001\u4E0A\u4E0B\u6587\u548C\u6765\u6E90\u89C4\u5219\uFF0C\u539F\u65E7\u89C4\u5219\u9700\u660E\u786E\u8FC1\u5165\u539F\u4F5C\u7528\u57DF\u3002\u6B63\u5E38\u6765\u6E90\u590D\u6838\u4F7F\u7528\u7248\u672C\u5FEB\u7167\uFF1B\u5386\u53F2\u72EC\u7ACB\u6587\u672C\u5DE5\u5177\u4E0D\u4F1A\u88AB\u5192\u5145\u4E3A\u652F\u6301\u4E13\u7528\u89C4\u5219\u3002"), rules && h22(
-      React14.Fragment,
+      React15.Fragment,
       null,
       h22(PrivacyScopedRules, { contexts, sources, legacyRules: rules.legacy?.rules || [], globalRevision: rules.revision, onMetadataChanged: metadataChanged }),
       h22("h3", null, "\u5168\u5C40\u89C4\u5219"),
@@ -9581,7 +9799,7 @@ function PrivacyAdministration({ enabled }) {
   );
 }
 function LegacyTextReview({ enabled }) {
-  const [id, setId] = useState25(() => localStorage.getItem("juscite.privacy.jobId") || ""), [job, setJob] = useState25(null), [restoration, setRestoration] = useState25(""), [busy, setBusy] = useState25(false), [error, setError] = useState25(""), [notice, setNotice] = useState25("");
+  const [id, setId] = useState26(() => localStorage.getItem("juscite.privacy.jobId") || ""), [job, setJob] = useState26(null), [restoration, setRestoration] = useState26(""), [busy, setBusy] = useState26(false), [error, setError] = useState26(""), [notice, setNotice] = useState26("");
   const run = async (action) => {
     setBusy(true);
     setError("");
@@ -9604,7 +9822,7 @@ function LegacyTextReview({ enabled }) {
     notice && h22("p", { role: "status" }, notice),
     h22("label", null, "\u5DF2\u6709\u6587\u672C\u4EFB\u52A1 ID", h22("input", { style: control2, value: id, onChange: (event) => setId(event.target.value), "aria-label": "\u5DF2\u6709\u6587\u672C\u4EFB\u52A1 ID" })),
     button12("\u67E5\u8BE2\u65E9\u671F\u6587\u672C\u4EFB\u52A1", async () => setJob(await privacyRequest("collect", { jobId: id })), { disabled: busy || !enabled || !id.trim() }),
-    job && h22("div", null, job.status === "review_required" ? h22(React14.Fragment, null, h22("p", null, "\u539F\u4EFB\u52A1\u5C1A\u672A\u7B7E\u7F72\uFF0C\u4E0D\u80FD\u9886\u53D6\u3002"), job.reviewUrl && button12("\u6253\u5F00\u65E9\u671F\u6587\u672C\u590D\u6838", () => openPrivacyUrl(job.reviewUrl))) : job.status === "done" && h22(React14.Fragment, null, h22("label", null, "\u65E9\u671F\u5DF2\u7B7E\u7F72\u6587\u672C", h22("textarea", { readOnly: true, rows: 7, value: job.sanitizedText })), button12("\u4FDD\u5B58\u65E9\u671F\u6587\u672C TXT", async () => downloadPrivateBytes(new TextEncoder().encode(job.sanitizedText), "sanitized-" + job.jobId + ".txt")), h22("label", null, "\u65E9\u671F\u4EFB\u52A1\u5F85\u8FD8\u539F\u56DE\u590D", h22("textarea", { value: restoration, rows: 4, onChange: (event) => setRestoration(event.target.value) })), button12("\u6253\u5F00\u65E9\u671F\u4EFB\u52A1\u672C\u673A\u8FD8\u539F\u7A3F", async () => {
+    job && h22("div", null, job.status === "review_required" ? h22(React15.Fragment, null, h22("p", null, "\u539F\u4EFB\u52A1\u5C1A\u672A\u7B7E\u7F72\uFF0C\u4E0D\u80FD\u9886\u53D6\u3002"), job.reviewUrl && button12("\u6253\u5F00\u65E9\u671F\u6587\u672C\u590D\u6838", () => openPrivacyUrl(job.reviewUrl))) : job.status === "done" && h22(React15.Fragment, null, h22("label", null, "\u65E9\u671F\u5DF2\u7B7E\u7F72\u6587\u672C", h22("textarea", { readOnly: true, rows: 7, value: job.sanitizedText })), button12("\u4FDD\u5B58\u65E9\u671F\u6587\u672C TXT", async () => downloadPrivateBytes(new TextEncoder().encode(job.sanitizedText), "sanitized-" + job.jobId + ".txt")), h22("label", null, "\u65E9\u671F\u4EFB\u52A1\u5F85\u8FD8\u539F\u56DE\u590D", h22("textarea", { value: restoration, rows: 4, onChange: (event) => setRestoration(event.target.value) })), button12("\u6253\u5F00\u65E9\u671F\u4EFB\u52A1\u672C\u673A\u8FD8\u539F\u7A3F", async () => {
       const value = await privacyRequest("rehydrate", { text: restoration, mapHandle: job.mapHandle });
       await openPrivacyUrl(value.restoreUrl);
       setNotice("\u5DF2\u6253\u5F00\u672C\u673A\u8FD8\u539F\u7A3F\uFF0C\u672A\u5411\u6A21\u578B\u53D1\u9001\u3002");
@@ -9612,7 +9830,7 @@ function LegacyTextReview({ enabled }) {
   );
 }
 function PrivacyPage({ navigationTarget } = {}) {
-  const { value: state, error: stateError } = usePrivacy(), [mode, setMode] = useState25("document"), [busy, setBusy] = useState25(false), [error, setError] = useState25(""), [notice, setNotice] = useState25("");
+  const { value: state, error: stateError } = usePrivacy(), [mode, setMode] = useState26("document"), [busy, setBusy] = useState26(false), [error, setError] = useState26(""), [notice, setNotice] = useState26("");
   const enabled = !stateError && state?.gateAvailable && state.enabled === true;
   const perform = async (action2) => {
     setBusy(true);
@@ -9650,7 +9868,7 @@ function PrivacyPage({ navigationTarget } = {}) {
     error && h22("p", { role: "alert", className: "juscite-privacy-error" }, error),
     notice && h22("p", { role: "status", className: "juscite-privacy-feedback" }, notice),
     h22("div", { className: "juscite-privacy-source", style: { flexWrap: "wrap" } }, [["document", "Word / \u8868\u683C / PDF / \u56FE\u7247"], ["text", "\u7C98\u8D34\u6587\u5B57"], ["file", "\u6587\u672C\u6587\u4EF6"], ["manage", "\u5F15\u64CE\u4E0E\u8D44\u6599\u7BA1\u7406"]].map(([key2, label2]) => action(label2, () => setMode(key2), { key: key2, "aria-pressed": mode === key2 }))),
-    mode === "manage" ? h22(PrivacyAdministration, { enabled }) : h22(React14.Fragment, null, h22(DocumentReview, { key: mode === "document" ? "document" : "text", state, enabled, inputMode: mode, navigationTarget }), h22(LegacyTextReview, { enabled }))
+    mode === "manage" ? h22(PrivacyAdministration, { enabled }) : h22(React15.Fragment, null, h22(DocumentReview, { key: mode === "document" ? "document" : "text", state, enabled, inputMode: mode, navigationTarget }), h22(LegacyTextReview, { enabled }))
   );
 }
 async function complianceRequest(action, body) {
@@ -9661,11 +9879,11 @@ async function complianceRequest(action, body) {
   return value;
 }
 function AssessmentEditor({ tasks, initialCase, load }) {
-  const [caseId, setCase] = useState25(initialCase || ""), [docs, setDocs] = useState25([]), [ids, setIds] = useState25([]);
-  const [id, setId] = useState25(""), [a, set] = useState25(null), [error, setError] = useState25(""), [busy, setBusy] = useState25(false);
-  const [draft, setDraft] = useState25(null), [executing, setExecuting] = useState25(false), [source, setSource] = useState25(null);
-  const [reconnecting, setReconnecting] = useState25(false);
-  useEffect24(() => {
+  const [caseId, setCase] = useState26(initialCase || ""), [docs, setDocs] = useState26([]), [ids, setIds] = useState26([]);
+  const [id, setId] = useState26(""), [a, set] = useState26(null), [error, setError] = useState26(""), [busy, setBusy] = useState26(false);
+  const [draft, setDraft] = useState26(null), [executing, setExecuting] = useState26(false), [source, setSource] = useState26(null);
+  const [reconnecting, setReconnecting] = useState26(false);
+  useEffect25(() => {
     if (!a?.run || !a.running || !id) return;
     let live = true, timer, cursor = a.run.sequence;
     async function poll() {
@@ -9695,7 +9913,7 @@ function AssessmentEditor({ tasks, initialCase, load }) {
       clearTimeout(timer);
     };
   }, [id, a?.run?.runId, a?.running]);
-  useEffect24(() => {
+  useEffect25(() => {
     if (!executing) return;
     let live = true;
     const timer = setInterval(async () => {
@@ -9721,7 +9939,7 @@ function AssessmentEditor({ tasks, initialCase, load }) {
     }
   };
   const button12 = (label2, click, disabled = busy || !!draft) => h22("button", { type: "button", onClick: click, disabled }, label2);
-  const call3 = async (action, extra = {}) => {
+  const call4 = async (action, extra = {}) => {
     if (action === "execute") setExecuting(true);
     if (action === "get" || action === "create") setSource(null);
     setBusy(true);
@@ -9769,12 +9987,12 @@ function AssessmentEditor({ tasks, initialCase, load }) {
     "form",
     { "aria-label": "\u7F16\u8F91\u8BC4\u4F30\u6761\u76EE", onSubmit: async (event) => {
       event.preventDefault();
-      if (await call3(draft.action, draft)) setDraft(null);
+      if (await call4(draft.action, draft)) setDraft(null);
     }, onKeyDown: (e) => {
       if (e.key === "Escape" && !busy) setDraft(null);
     } },
     draft.action === "remedy" ? h22(
-      React14.Fragment,
+      React15.Fragment,
       null,
       field5("text", "\u6574\u6539\u63AA\u65BD", "textarea"),
       field5("owner", "\u8D1F\u8D23\u4EBA"),
@@ -9782,7 +10000,7 @@ function AssessmentEditor({ tasks, initialCase, load }) {
       field5("evidenceId", "\u5B9E\u9645\u5B8C\u6210\u8BC1\u636E\u6587\u4E66 ID\uFF08\u9009\u586B\uFF09", "text", false),
       field5("opinion", "\u590D\u6838\u610F\u89C1", "textarea", false)
     ) : h22(
-      React14.Fragment,
+      React15.Fragment,
       null,
       field5("text", draft.kind === "rules" ? "\u89C4\u5219\u6761\u6B3E" : "\u5F85\u56DE\u7B54\u95EE\u9898", "textarea"),
       a.materials.map((m, i) => h22("label", { key: m.id }, h22("input", {
@@ -9807,7 +10025,7 @@ function AssessmentEditor({ tasks, initialCase, load }) {
         setIds([]);
         set(null);
         setId(e.target.value);
-        if (e.target.value) void call3("get", { id: e.target.value });
+        if (e.target.value) void call4("get", { id: e.target.value });
       } },
       h22("option", { value: "" }, "\u65B0\u5EFA\u8BC4\u4F30"),
       tasks.filter((t) => t.product_type === "assessment").map((t) => h22("option", { key: t.id, value: t.id }, t.id + " \xB7 " + t.created_at))
@@ -9823,7 +10041,7 @@ function AssessmentEditor({ tasks, initialCase, load }) {
       null,
       h22("p", null, "\u9996\u9009\u4E3A\u4E3B\u6587\u4EF6\uFF0C\u540E\u9009\u4E3A\u652F\u6491\u6587\u4EF6\u3002\u66F4\u65B0\u6750\u6599\u540E\u53EF\u52FE\u9009\u5B50\u96C6\u7F16\u8F91\u6761\u6B3E\u3002"),
       docs.map((d) => h22("label", { key: d.id }, h22("input", { type: "checkbox", checked: ids.includes(d.id), onChange: (e) => setIds(e.target.checked ? [...ids, d.id] : ids.filter((k) => k !== d.id)) }), d.title + " v" + d.revision + (ids[0] === d.id ? "\uFF08\u4E3B\u6587\u4EF6\uFF09" : ""))),
-      button12(id ? "\u66F4\u65B0\u6750\u6599\u53CA\u7248\u672C" : "\u521B\u5EFA\u8BC4\u4F30", () => call3(id ? "materials" : "create", { caseId, documentIds: ids }), busy || !!draft || !ids.length)
+      button12(id ? "\u66F4\u65B0\u6750\u6599\u53CA\u7248\u672C" : "\u521B\u5EFA\u8BC4\u4F30", () => call4(id ? "materials" : "create", { caseId, documentIds: ids }), busy || !!draft || !ids.length)
     ),
     error && h22("p", { role: "alert" }, error),
     a && h22(
@@ -9832,18 +10050,18 @@ function AssessmentEditor({ tasks, initialCase, load }) {
       h22("p", null, "\u5206\u6790\uFF1A" + (a.analysis === "completed" ? "\u5DF2\u5B8C\u6210" : "\u90E8\u5206\u5B8C\u6210 / \u5F85\u6838") + " \uFF5C \u89C4\u5219\u7B26\u5408\u5019\u9009\u5F97\u5206\uFF1A" + (a.score ?? "\u672A\u77E5") + " \uFF5C \u6CD5\u5F8B\u9002\u7528\u6838\u9A8C\uFF1AUNKNOWN"),
       button12("\u65B0\u589E\u89C4\u5219", () => edit("rules")),
       button12("\u65B0\u589E\u95EE\u9898", () => edit("questions")),
-      button12("\u6267\u884C\u5F85\u67E5\u9879", () => call3("start", { requestKey: crypto.randomUUID() }), busy || a.running || !!draft),
+      button12("\u6267\u884C\u5F85\u67E5\u9879", () => call4("start", { requestKey: crypto.randomUUID() }), busy || a.running || !!draft),
       a.run && h22(
         "section",
         { "aria-label": "\u9010\u9879\u8FD0\u884C\u8BB0\u5F55" },
         a.run.error && h22("p", { role: "alert" }, a.run.error === "compliance_material_version_changed" ? "\u539F\u4EF6\u7248\u672C\u5DF2\u53D8\u5316\uFF0C\u65E7\u7ED3\u679C\u4E0D\u518D\u9002\u7528\uFF0C\u8BF7\u66F4\u65B0\u6750\u6599\u3002" : "\u5DF2\u505C\u6B62\uFF0C\u539F\u56E0 " + a.run.error),
         h22("p", null, "\u4E8B\u4EF6\u5E8F\u53F7 " + a.run.sequence + " \xB7 " + a.run.status + " \xB7 \u5DF2\u5B8C\u6210 " + a.run.done + "/" + a.run.total + " \xB7 \u5931\u8D25 " + a.run.failed + (reconnecting ? " \xB7 \u65AD\u7EBF\u91CD\u8FDE\u4E2D" : "")),
         a.run.details.map((r) => h22("p", { key: r.id }, r.id + " \xB7 " + r.status + (r.error ? " \xB7 " + r.error : ""))),
-        ["interrupted", "partial", "cancelled"].includes(a.run.status) && button12("\u4EC5\u91CD\u8BD5\u672A\u5B8C\u6210\u9879", () => call3("retry", { runId: a.run.runId, sourceRevision: a.run.sourceRevision }))
+        ["interrupted", "partial", "cancelled"].includes(a.run.status) && button12("\u4EC5\u91CD\u8BD5\u672A\u5B8C\u6210\u9879", () => call4("retry", { runId: a.run.runId, sourceRevision: a.run.sourceRevision }))
       ),
-      (executing || a.running) && button12("\u505C\u6B62\u8BC4\u4F30", () => call3("stop", { runId: a.run?.runId }), false),
-      button12("\u5237\u65B0", () => call3("get")),
-      button12("\u751F\u6210\u9636\u6BB5\u62A5\u544A", () => call3("report")),
+      (executing || a.running) && button12("\u505C\u6B62\u8BC4\u4F30", () => call4("stop", { runId: a.run?.runId }), false),
+      button12("\u5237\u65B0", () => call4("get")),
+      button12("\u751F\u6210\u9636\u6BB5\u62A5\u544A", () => call4("report")),
       a.reportId && button12("\u6253\u5F00\u9636\u6BB5\u62A5\u544A", () => openSource({ id: a.reportId })),
       source && h22("aside", null, h22("h3", null, source.title + " v" + source.revision), button12("\u5173\u95ED\u539F\u6587", () => setSource(null)), h22("pre", { style: { whiteSpace: "pre-wrap" } }, source.content)),
       [...a.rules, ...a.questions].map((row8) => h22(
@@ -9854,8 +10072,8 @@ function AssessmentEditor({ tasks, initialCase, load }) {
         h22("p", null, row8.stale ? "\u5DF2\u8FC7\u671F \xB7 \u5F85\u91CD\u67E5" : row8.result?.status === "failed" ? "\u5931\u8D25 \xB7 " + (row8.result.error || "\u539F\u6587\u672A\u5339\u914D") : row8.result?.answer || ({ compliant: "\u7B26\u5408\u5019\u9009", non_compliant: "\u4E0D\u7B26\u5019\u9009", partial: "\u90E8\u5206\u7B26\u5408\u5019\u9009" }[row8.result?.statusCandidate] || "\u5F85\u5206\u6790")),
         h22("p", null, row8.result?.summary, " ", row8.result?.reasoning),
         button12("\u7F16\u8F91", () => edit(row8.kind, row8)),
-        button12("\u5220\u9664", () => call3("remove", { kind: row8.kind, itemId: row8.id })),
-        button12("\u91CD\u8DD1", () => call3("execute", { kind: row8.kind, itemId: row8.id })),
+        button12("\u5220\u9664", () => call4("remove", { kind: row8.kind, itemId: row8.id })),
+        button12("\u91CD\u8DD1", () => call4("execute", { kind: row8.kind, itemId: row8.id })),
         row8.result?.status === "done" && !row8.stale && button12("\u9009\u62E9\u6574\u6539\u884C\u52A8", () => remedy(row8))
       )),
       h22("details", null, h22("summary", null, "\u9010\u6761\u5386\u53F2\u3001\u5F15\u6587\u56DE\u9A8C\u4E0E\u6574\u6539\u8BB0\u5F55"), h22("pre", { style: { whiteSpace: "pre-wrap" } }, JSON.stringify({ history: a.history, actions: a.actions }, null, 2)))
@@ -9863,9 +10081,9 @@ function AssessmentEditor({ tasks, initialCase, load }) {
   );
 }
 function CompliancePage({ navigationTarget } = {}) {
-  const [mode, setMode] = useState25("review"), [inputMode, setInputMode] = useState25("text"), [text, setText] = useState25(""), [files, setFiles] = useState25([]), [name, setName] = useState25(""), [reviewType, setReviewType] = useState25("document"), [format, setFormat] = useState25("md");
-  const [tasks, setTasks] = useState25([]), [selected, setSelected] = useState25(null), [environment, setEnvironment] = useState25(null), [busy, setBusy] = useState25(false), [error, setError] = useState25(""), [notice, setNotice] = useState25("");
-  const labels7 = { pending: "\u6392\u961F\u4E2D", running: "\u672C\u673A\u5904\u7406\u4E2D", review_required: "\u5F85\u4EBA\u5DE5\u590D\u6838\u7B7E\u7F72", completed: "\u5DF2\u751F\u6210\u672C\u673A\u4EA7\u7269", failed: "\u672A\u5B8C\u6210", cancelled: "\u5DF2\u53D6\u6D88", historical: "\u5386\u53F2\u8BB0\u5F55\uFF08\u53EA\u8BFB\uFF09" };
+  const [mode, setMode] = useState26("review"), [inputMode, setInputMode] = useState26("text"), [text, setText] = useState26(""), [files, setFiles] = useState26([]), [name, setName] = useState26(""), [reviewType, setReviewType] = useState26("document"), [format, setFormat] = useState26("md");
+  const [tasks, setTasks] = useState26([]), [selected, setSelected] = useState26(null), [environment, setEnvironment] = useState26(null), [busy, setBusy] = useState26(false), [error, setError] = useState26(""), [notice, setNotice] = useState26("");
+  const labels8 = { pending: "\u6392\u961F\u4E2D", running: "\u672C\u673A\u5904\u7406\u4E2D", review_required: "\u5F85\u4EBA\u5DE5\u590D\u6838\u7B7E\u7F72", completed: "\u5DF2\u751F\u6210\u672C\u673A\u4EA7\u7269", failed: "\u672A\u5B8C\u6210", cancelled: "\u5DF2\u53D6\u6D88", historical: "\u5386\u53F2\u8BB0\u5F55\uFF08\u53EA\u8BFB\uFF09" };
   const fileLabels = { report: "\u5BA1\u67E5\u62A5\u544A JSON", report_md: "\u5BA1\u67E5\u62A5\u544A Markdown", remediation: "\u6574\u6539\u5EFA\u8BAE", evidence: "\u8BC1\u636E\u6E05\u5355", sdk_pack: "SDK \u6838\u5BF9\u5305", cross_border_pack: "\u8DE8\u5883\u6838\u5BF9\u5305", privacy_pack: "\u9690\u79C1\u653F\u7B56\u6838\u5BF9\u5305", code_suggestions: "\u4EE3\u7801\u5EFA\u8BAE" };
   const load = async () => {
     const value = await complianceRequest("tasks");
@@ -9877,13 +10095,13 @@ function CompliancePage({ navigationTarget } = {}) {
       setError(failure.message);
     }
   };
-  useEffect24(() => {
+  useEffect25(() => {
     void load().catch((failure) => setError(failure.message));
   }, []);
-  useEffect24(() => {
+  useEffect25(() => {
     if (navigationTarget?.sourceId) void complianceRequest("task?id=" + encodeURIComponent(navigationTarget.sourceId)).then(setSelected, (failure) => setError(failure.message));
   }, [navigationTarget?.sourceId]);
-  useEffect24(() => {
+  useEffect25(() => {
     if (!selected?.task || !["pending", "running", "review_required"].includes(selected.task.status)) return;
     let live = true;
     const timer = setInterval(() => {
@@ -9954,13 +10172,13 @@ function CompliancePage({ navigationTarget } = {}) {
         h22("label", null, "\u6750\u6599\u540D\u79F0", h22("input", { style: control2, value: name, onChange: (event) => setName(event.target.value), "aria-label": "\u5408\u89C4\u6750\u6599\u540D\u79F0" })),
         h22("label", null, "\u8F93\u5165\u65B9\u5F0F", h22("select", { style: control2, value: inputMode, onChange: (event) => setInputMode(event.target.value), "aria-label": "\u5408\u89C4\u8F93\u5165\u65B9\u5F0F" }, h22("option", { value: "text" }, "\u7C98\u8D34\u6587\u5B57"), h22("option", { value: "files" }, "\u6587\u4EF6 / \u6279\u91CF\u6750\u6599"))),
         inputMode === "text" ? h22("label", null, "\u6750\u6599\u6587\u5B57", h22("textarea", { rows: 10, value: text, maxLength: 1e5, onChange: (event) => setText(event.target.value), "aria-label": "\u5408\u89C4\u6750\u6599\u6587\u5B57" })) : h22("label", null, "\u9009\u62E9\u672C\u673A\u6587\u4EF6", h22("input", { type: "file", multiple: true, onChange: (event) => setFiles([...event.target.files]), "aria-label": "\u5408\u89C4\u672C\u673A\u6587\u4EF6" }), h22("span", null, files.length + " \u4EFD\u6750\u6599\uFF1B\u6BCF\u4EFD\u6700\u591A20 MB\uFF0C\u6BCF\u6279\u6700\u591A50\u4EFD\u3002")),
-        mode === "review" && h22(React14.Fragment, null, h22("label", null, "\u5BA1\u67E5\u7C7B\u578B", h22("select", { style: control2, value: reviewType, onChange: (event) => setReviewType(event.target.value) }, h22("option", { value: "document" }, "\u6587\u6863"), h22("option", { value: "code" }, "\u4EE3\u7801"))), h22("label", null, "\u671F\u671B\u4EA7\u7269\u683C\u5F0F", h22("select", { style: control2, value: format, onChange: (event) => setFormat(event.target.value) }, ["md", "docx", "pdf", "txt"].map((value) => h22("option", { key: value, value }, value))))),
+        mode === "review" && h22(React15.Fragment, null, h22("label", null, "\u5BA1\u67E5\u7C7B\u578B", h22("select", { style: control2, value: reviewType, onChange: (event) => setReviewType(event.target.value) }, h22("option", { value: "document" }, "\u6587\u6863"), h22("option", { value: "code" }, "\u4EE3\u7801"))), h22("label", null, "\u671F\u671B\u4EA7\u7269\u683C\u5F0F", h22("select", { style: control2, value: format, onChange: (event) => setFormat(event.target.value) }, ["md", "docx", "pdf", "txt"].map((value) => h22("option", { key: value, value }, value))))),
         h22("p", { className: "juscite-privacy-help" }, mode === "review" ? "\u672C\u673A worker \u53EF\u8C03\u7528\u5F53\u524D\u4F1A\u8BDD\u6240\u6388\u6743\u7684\u6A21\u578B\uFF1B\u5F00\u542F\u9690\u79C1\u4FDD\u62A4\u4F1A\u7531\u540C\u4E00\u51FA\u7AD9\u95F8\u62D2\u7EDD\u6A21\u578B\u8BF7\u6C42\u3002\u515C\u5E95\u7ED3\u679C\u4F1A\u660E\u786E\u6807\u6CE8\uFF0C\u4E0D\u5192\u5145\u5B8C\u6574\u5BA1\u67E5\u3002" : "\u8131\u654F\u590D\u7528\u5F53\u524D\u672C\u673A\u5F15\u64CE\u548C\u540C\u4E00\u89C4\u5219\u62E5\u6709\u8005\uFF0C\u4E0D\u91C7\u7528\u65E7 worker \u7684\u672A\u7B7E\u8131\u654F\u8F93\u51FA\u3002\u7F3A\u5C11 NER \u65F6\u80FD\u590D\u6838\u4F46\u4E0D\u80FD\u7B7E\u7F72\u4EA4\u4ED8\u3002"),
         h22("button", { type: "submit", className: "juscite-privacy-button primary", disabled: busy || (inputMode === "text" ? !text.trim() : !files.length) || mode === "review" && !environment?.configured }, busy ? "\u6B63\u5728\u63D0\u4EA4\u2026" : "\u63D0\u4EA4\u672C\u673A\u5904\u7406")
       )),
       h22(AssessmentEditor, { tasks, initialCase: navigationTarget?.caseId, load }),
-      h22("section", null, h22("h2", null, "\u5F53\u524D\u4EFB\u52A1"), !selected ? h22("p", { className: "juscite-privacy-empty" }, "\u63D0\u4EA4\u65B0\u6750\u6599\uFF0C\u6216\u4ECE\u4E0B\u65B9\u9009\u62E9\u5DF2\u6709\u4EFB\u52A1\u3002") : h22(React14.Fragment, null, h22("h3", { "aria-live": "polite" }, labels7[selected.task.status] || "\u72B6\u6001\u672A\u786E\u8BA4"), h22("p", null, selected.task.document_name), h22("p", { className: "juscite-privacy-job" }, selected.task.id), selected.task.partial && h22("p", { role: "alert" }, "\u5F53\u524D\u662F\u672C\u673A\u515C\u5E95\u5BA1\u67E5\uFF0C\u672A\u5B8C\u6210\u5B8C\u6574\u5BA1\u67E5\u6D41\u6C34\u7EBF\uFF1B\u8BF7\u6838\u5BF9\u62A5\u544A\u4E2D\u7684\u9650\u5236\u3002"), selected.task.error && h22("p", { role: "alert" }, "\u672C\u8F6E\u5904\u7406\u672A\u5B8C\u6210\uFF1A" + selected.task.error), selected.task.legacy ? h22("p", null, "\u5386\u53F2\u72B6\u6001\u53EA\u8BFB\uFF0C\u4E0D\u4F5C\u4E3A\u5F53\u524D\u7B7E\u7F72\u8BC1\u660E\u3002\u8BF7\u91CD\u65B0\u63D0\u4EA4\u539F\u4EF6\u5230\u5F53\u524D\u672C\u673A\u590D\u6838\u3002") : h22(
-        React14.Fragment,
+      h22("section", null, h22("h2", null, "\u5F53\u524D\u4EFB\u52A1"), !selected ? h22("p", { className: "juscite-privacy-empty" }, "\u63D0\u4EA4\u65B0\u6750\u6599\uFF0C\u6216\u4ECE\u4E0B\u65B9\u9009\u62E9\u5DF2\u6709\u4EFB\u52A1\u3002") : h22(React15.Fragment, null, h22("h3", { "aria-live": "polite" }, labels8[selected.task.status] || "\u72B6\u6001\u672A\u786E\u8BA4"), h22("p", null, selected.task.document_name), h22("p", { className: "juscite-privacy-job" }, selected.task.id), selected.task.partial && h22("p", { role: "alert" }, "\u5F53\u524D\u662F\u672C\u673A\u515C\u5E95\u5BA1\u67E5\uFF0C\u672A\u5B8C\u6210\u5B8C\u6574\u5BA1\u67E5\u6D41\u6C34\u7EBF\uFF1B\u8BF7\u6838\u5BF9\u62A5\u544A\u4E2D\u7684\u9650\u5236\u3002"), selected.task.error && h22("p", { role: "alert" }, "\u672C\u8F6E\u5904\u7406\u672A\u5B8C\u6210\uFF1A" + selected.task.error), selected.task.legacy ? h22("p", null, "\u5386\u53F2\u72B6\u6001\u53EA\u8BFB\uFF0C\u4E0D\u4F5C\u4E3A\u5F53\u524D\u7B7E\u7F72\u8BC1\u660E\u3002\u8BF7\u91CD\u65B0\u63D0\u4EA4\u539F\u4EF6\u5230\u5F53\u524D\u672C\u673A\u590D\u6838\u3002") : h22(
+        React15.Fragment,
         null,
         button12("\u5237\u65B0\u5F53\u524D\u4EFB\u52A1", async () => setSelected(await complianceRequest("task?id=" + selected.task.id))),
         selected.task.product_type === "desensitize" && button12("\u6838\u9A8C\u7B7E\u7F72\u5E76\u9886\u53D6\u6750\u6599", async () => {
@@ -9968,7 +10186,7 @@ function CompliancePage({ navigationTarget } = {}) {
           setSelected(value);
           setNotice(value.task.deliveryAvailable ? "\u5168\u90E8\u6750\u6599\u5DF2\u7B7E\u7F72\uFF0C\u53EF\u9010\u4EFD\u672C\u673A\u9886\u53D6\u3002" : "\u5C1A\u6709\u672A\u7B7E\u7F72\u6750\u6599\uFF0C\u4E0D\u80FD\u4EA4\u4ED8\u3002");
         }),
-        selected.reviews?.map((item) => h22("div", { key: item.source.id }, h22("h3", null, item.source.displayName), h22("p", null, labels7[item.review?.status] || item.review?.status || "\u5C1A\u672A\u590D\u6838"), item.review?.reviewUrl && button12("\u6253\u5F00\u672C\u673A\u590D\u6838 " + item.source.displayName, () => openPrivacyUrl(item.review.reviewUrl)))),
+        selected.reviews?.map((item) => h22("div", { key: item.source.id }, h22("h3", null, item.source.displayName), h22("p", null, labels8[item.review?.status] || item.review?.status || "\u5C1A\u672A\u590D\u6838"), item.review?.reviewUrl && button12("\u6253\u5F00\u672C\u673A\u590D\u6838 " + item.source.displayName, () => openPrivacyUrl(item.review.reviewUrl)))),
         selected.deliveries?.map((item) => h22("div", { key: item.source.id }, h22("p", null, item.source.displayName), item.delivery.downloadUrl && button12("\u9886\u53D6 " + item.source.displayName, () => openPrivacyUrl(item.delivery.downloadUrl)))),
         (selected.task.downloadable_file_keys || []).map((key2) => button12("\u4FDD\u5B58 " + (fileLabels[key2] || key2), async () => {
           if (typeof window.dsGui.downloadDataComplianceFile !== "function") throw Error("\u5F53\u524D\u684C\u9762\u7248\u672C\u6CA1\u6709\u672C\u673A\u4EA7\u7269\u4FDD\u5B58\u5165\u53E3\u3002");
@@ -9987,7 +10205,7 @@ function CompliancePage({ navigationTarget } = {}) {
         })
       )))
     ),
-    h22("section", { style: { marginTop: 28 } }, h22("h2", null, "\u672C\u673A\u5904\u7406\u8BB0\u5F55"), tasks.length ? h22("div", { style: { overflowX: "auto" } }, h22("table", { style: { width: "100%", textAlign: "left" } }, h22("thead", null, h22("tr", null, ["\u6750\u6599", "\u65B9\u5F0F", "\u72B6\u6001", "\u521B\u5EFA\u65F6\u95F4", "\u64CD\u4F5C"].map((label2) => h22("th", { key: label2 }, label2)))), h22("tbody", null, tasks.map((task) => h22("tr", { key: task.id }, h22("td", null, task.document_name), h22("td", null, task.product_type === "desensitize" ? "\u4EBA\u5DE5\u590D\u6838\u8131\u654F" : "\u5408\u89C4\u5BA1\u67E5"), h22("td", null, labels7[task.status] || task.status), h22("td", null, new Date(task.created_at).toLocaleString()), h22("td", null, button12("\u67E5\u770B " + task.document_name, async () => setSelected(await complianceRequest("task?id=" + task.id))))))))) : h22("p", null, "\u6682\u65E0\u5904\u7406\u8BB0\u5F55\u3002"))
+    h22("section", { style: { marginTop: 28 } }, h22("h2", null, "\u672C\u673A\u5904\u7406\u8BB0\u5F55"), tasks.length ? h22("div", { style: { overflowX: "auto" } }, h22("table", { style: { width: "100%", textAlign: "left" } }, h22("thead", null, h22("tr", null, ["\u6750\u6599", "\u65B9\u5F0F", "\u72B6\u6001", "\u521B\u5EFA\u65F6\u95F4", "\u64CD\u4F5C"].map((label2) => h22("th", { key: label2 }, label2)))), h22("tbody", null, tasks.map((task) => h22("tr", { key: task.id }, h22("td", null, task.document_name), h22("td", null, task.product_type === "desensitize" ? "\u4EBA\u5DE5\u590D\u6838\u8131\u654F" : "\u5408\u89C4\u5BA1\u67E5"), h22("td", null, labels8[task.status] || task.status), h22("td", null, new Date(task.created_at).toLocaleString()), h22("td", null, button12("\u67E5\u770B " + task.document_name, async () => setSelected(await complianceRequest("task?id=" + task.id))))))))) : h22("p", null, "\u6682\u65E0\u5904\u7406\u8BB0\u5F55\u3002"))
   );
 }
 var privacyCss = `.juscite-privacy-badge{display:flex;align-items:center;border:1px solid var(--ds-border);border-radius:8px;position:relative;flex-shrink:0}.juscite-privacy-badge button{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:5px 10px;background:transparent;color:var(--ds-text);font:inherit;font-size:12px;border:0;cursor:pointer}.juscite-privacy-badge[data-privacy-enabled=true]{background:var(--ds-success-surface);color:var(--ds-on-success-surface)}.juscite-privacy-badge[data-privacy-enabled=true] button{color:inherit}.juscite-privacy-badge .juscite-privacy-open{border-left:1px solid var(--ds-border)}.juscite-privacy-badge button:disabled{opacity:.55;cursor:default}.juscite-privacy-inline-error{position:absolute;top:100%;right:0;min-width:220px;padding:8px;background:var(--ds-surface-card);border:1px solid var(--ds-border);color:var(--ds-danger);z-index:30}.juscite-privacy-page{height:100%;overflow:auto;color:var(--ds-text);font:inherit;padding:24px;max-width:1360px;margin:auto}.juscite-privacy-heading{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:24px}.juscite-privacy-page h1{font-size:24px;font-weight:600}.juscite-privacy-page h2{font-size:17px;font-weight:600;margin-bottom:16px}.juscite-privacy-page h3{font-weight:600;margin:16px 0 8px}.juscite-privacy-heading p,.juscite-privacy-help{color:var(--ds-text-muted);margin-top:8px;font-size:13px;line-height:1.65}.juscite-privacy-status{padding:16px 0;border-top:1px solid var(--ds-border);border-bottom:1px solid var(--ds-border);margin-bottom:24px}.juscite-privacy-status p{font-size:13px;color:var(--ds-text-muted);margin-top:6px}.juscite-privacy-columns{display:grid;grid-template-columns:1fr 1fr;gap:32px}.juscite-privacy-section{min-width:0}.juscite-privacy-page label{display:flex;flex-direction:column;gap:8px;font-size:13px}.juscite-privacy-page textarea{width:100%;resize:vertical;min-height:100px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:8px;padding:12px;font:inherit;line-height:1.6;box-sizing:border-box}.juscite-privacy-button{min-height:32px;padding:6px 12px;border:1px solid var(--ds-border);border-radius:6px;background:var(--ds-surface-card);color:var(--ds-text);font:inherit;font-size:13px;cursor:pointer;margin:12px 8px 0 0}.juscite-privacy-button.primary{background:var(--ds-accent);color:var(--ds-accent-foreground)}.juscite-privacy-button:disabled{opacity:.45;cursor:default}.juscite-privacy-source{display:flex;gap:4px;margin-bottom:16px}.juscite-privacy-source button{margin-top:0}.juscite-privacy-source [aria-pressed=true]{background:var(--ds-surface-subtle);border-color:var(--ds-text-muted)}.juscite-privacy-upload{min-height:220px;justify-content:center;border:1px dashed var(--ds-border);border-radius:8px;padding:16px}.juscite-privacy-empty{padding:32px 20px;border:1px dashed var(--ds-border);color:var(--ds-text-muted);line-height:1.7}.juscite-privacy-job{font-size:12px;color:var(--ds-text-muted);overflow-wrap:anywhere}.juscite-privacy-error,.juscite-privacy-feedback{padding:12px 16px;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);margin-bottom:16px}.juscite-privacy-feedback{border-color:var(--ds-success)}.juscite-privacy-page details{border-top:1px solid var(--ds-border);margin-top:24px;padding-top:16px}.juscite-privacy-page summary{cursor:pointer;font-size:13px}.juscite-privacy-page details p{font-size:13px;color:var(--ds-text-muted);margin:12px 0}.juscite-privacy-page button:focus-visible,.juscite-privacy-page textarea:focus-visible,.juscite-privacy-badge button:focus-visible{outline:2px solid var(--ds-text);outline-offset:2px}@media(max-width:900px){.juscite-privacy-columns{grid-template-columns:1fr}.juscite-privacy-heading{align-items:flex-start;flex-direction:column}.juscite-privacy-page{padding:20px}}`;
@@ -10003,14 +10221,14 @@ async function backupAction(payload2) {
   return reply.result;
 }
 function BackupSettings({ button: button12, directory, chooseDirectory, job, restore }) {
-  const [exit, setExit] = useState25({}), [dav, setDav] = useState25({}), [items, setItems] = useState25([]);
-  const [busy, setBusy] = useState25(false), [message, setMessage] = useState25("");
+  const [exit, setExit] = useState26({}), [dav, setDav] = useState26({}), [items, setItems] = useState26([]);
+  const [busy, setBusy] = useState26(false), [message, setMessage] = useState26("");
   const request6 = (path, body) => homeRequest("juscite-workspace/backup/" + path, body);
   const refresh = async () => {
     setExit(await request6("exit-config"));
     setDav(await request6("sync/config"));
   };
-  useEffect24(() => {
+  useEffect25(() => {
     refresh().catch(() => setMessage("\u8BF7\u4F7F\u7528\u672C\u673A\u6240\u6709\u8005\u8D26\u53F7\u767B\u5F55\u540E\u8BBE\u7F6E\u3002"));
   }, []);
   const act = (path, body) => async () => {
@@ -10055,7 +10273,7 @@ function BackupSettings({ button: button12, directory, chooseDirectory, job, res
   );
 }
 function DiskMaintenance() {
-  const [items, setItems] = useState25([]), [message, setMessage] = useState25(""), [results, setResults] = useState25({});
+  const [items, setItems] = useState26([]), [message, setMessage] = useState26(""), [results, setResults] = useState26({});
   const run = async (id) => {
     try {
       if (id) {
@@ -10084,8 +10302,8 @@ function DiskMaintenance() {
   );
 }
 function BackupPage({ mode } = {}) {
-  const recovery = mode === "recovery", [maintenance, setMaintenance] = useState25(null), [stateError, setStateError] = useState25(""), [busy, setBusy] = useState25(false), [error, setError] = useState25(""), [notice, setNotice] = useState25(""), [loginRequired, setLoginRequired] = useState25(false);
-  const [archive, setArchive] = useState25(""), [restoreMode, setRestoreMode] = useState25("merge"), [directory, setDirectory] = useState25(""), [jobId, setJobId] = useState25(() => localStorage.getItem("juscite.backup.jobId") || ""), [job, setJob] = useState25(null), [prepared, setPrepared] = useState25(null), [points, setPoints] = useState25([]), [confirmation, setConfirmation] = useState25(null), [consent, setConsent] = useState25(false);
+  const recovery = mode === "recovery", [maintenance, setMaintenance] = useState26(null), [stateError, setStateError] = useState26(""), [busy, setBusy] = useState26(false), [error, setError] = useState26(""), [notice, setNotice] = useState26(""), [loginRequired, setLoginRequired] = useState26(false);
+  const [archive, setArchive] = useState26(""), [restoreMode, setRestoreMode] = useState26("merge"), [directory, setDirectory] = useState26(""), [jobId, setJobId] = useState26(() => localStorage.getItem("juscite.backup.jobId") || ""), [job, setJob] = useState26(null), [prepared, setPrepared] = useState26(null), [points, setPoints] = useState26([]), [confirmation, setConfirmation] = useState26(null), [consent, setConsent] = useState26(false);
   const file = useRef21(null), dialog = useRef21(null);
   const offline = recovery || maintenance?.blocked, working = busy || maintenance?.busy || job?.status === "running", available = maintenance && maintenance.phase !== "unavailable" && !stateError;
   const emit = () => {
@@ -10099,7 +10317,7 @@ function BackupPage({ mode } = {}) {
     setStateError("");
     return value;
   };
-  useEffect24(() => {
+  useEffect25(() => {
     let live = true, pending = false;
     const refresh = async () => {
       if (pending) return;
@@ -10126,7 +10344,7 @@ function BackupPage({ mode } = {}) {
       clearInterval(timer);
     };
   }, []);
-  useEffect24(() => {
+  useEffect25(() => {
     if (offline || !available || busy || maintenance.busy || loginRequired) return;
     let live = true;
     backupAction({ action: "rollback-list" }).then((value) => {
@@ -10138,7 +10356,7 @@ function BackupPage({ mode } = {}) {
       live = false;
     };
   }, [offline, !!available, busy, maintenance?.busy, loginRequired]);
-  useEffect24(() => {
+  useEffect25(() => {
     if (!jobId || offline || !available || busy || maintenance.busy || loginRequired) return;
     let live = true, pending = false, timer;
     const refresh = async () => {
@@ -10168,7 +10386,7 @@ function BackupPage({ mode } = {}) {
       clearInterval(timer);
     };
   }, [jobId, offline, !!available, busy, maintenance?.busy, loginRequired]);
-  useEffect24(() => {
+  useEffect25(() => {
     setConsent(false);
     if (!confirmation) return;
     const before = document.activeElement;
@@ -10290,7 +10508,7 @@ function BackupPage({ mode } = {}) {
     notice && h22("p", { role: "status", className: "juscite-backup-notice" }, notice),
     loginRequired && h22("p", { className: "juscite-backup-notice" }, "\u8BF7\u91CD\u65B0\u767B\u5F55\uFF1B\u670D\u52A1\u91CD\u542F\u540E\u7684\u4E1A\u52A1\u63A5\u53E3401\u8868\u793A\u9700\u8981\u65B0\u4F1A\u8BDD\u3002"),
     offline ? recover : !loginRequired && h22(
-      React14.Fragment,
+      React15.Fragment,
       null,
       h22(
         "div",
@@ -10307,7 +10525,7 @@ function BackupPage({ mode } = {}) {
         setPrepared(null);
         setConfirmation(null);
       } }),
-      job && h22("section", { className: "juscite-backup-card", "aria-label": "\u5907\u4EFD\u4F5C\u4E1A" }, h22("header", { className: "juscite-backup-row" }, h22("h2", null, (job.operation === "prepare" ? "\u5F52\u6863\u6821\u9A8C" : "\u5907\u4EFD\u5BFC\u51FA") + " \xB7 " + (jobLabels[job.status] || "\u72B6\u6001\u672A\u786E\u8BA4")), job.status === "running" && button12("\u53D6\u6D88\u4F5C\u4E1A", cancel, { disabled: busy || maintenance?.busy })), failed && h22("p", { role: "alert", className: "juscite-backup-error" }, job.status === "interrupted" ? "\u4E0A\u6B21\u4F5C\u4E1A\u5DF2\u4E2D\u65AD\uFF0C\u8BF7\u91CD\u65B0\u5BFC\u51FA\u6216\u91CD\u65B0\u6821\u9A8C\uFF1B\u672A\u6267\u884C\u6062\u590D\u3002" : backupMessages[job.code] || "\u4F5C\u4E1A\u672A\u5B8C\u6210\uFF0C\u9519\u8BEF\u4EE3\u7801\uFF1A" + (job.code || "backup_operation_failed")), completed && job.operation === "export" && h22(React14.Fragment, null, h22("p", null, "\u5F52\u6863\u5DF2\u5B8C\u6210\u3002" + (Number.isInteger(job.result?.files) ? " \u5171 " + job.result.files + " \u4E2A\u5F52\u6863\u6761\u76EE\u3002" : "")), h22("label", null, "\u5F52\u6863\u4F4D\u7F6E", h22("input", { readOnly: true, value: job.result?.archive || "" }))), completed && job.operation === "prepare" && h22("p", null, ready ? "\u6821\u9A8C\u901A\u8FC7\uFF0C\u53EF\u4EE5\u6838\u5BF9\u4EE5\u4E0B\u9884\u89C8\u3002" : "\u6821\u9A8C\u4F5C\u4E1A\u5DF2\u5B8C\u6210\uFF1B\u8BF7\u91CD\u65B0\u9009\u62E9\u5E76\u6821\u9A8C\u5F52\u6863\uFF0C\u4EE5\u786E\u8BA4\u5F53\u524D\u6062\u590D\u6765\u6E90\u3002")),
+      job && h22("section", { className: "juscite-backup-card", "aria-label": "\u5907\u4EFD\u4F5C\u4E1A" }, h22("header", { className: "juscite-backup-row" }, h22("h2", null, (job.operation === "prepare" ? "\u5F52\u6863\u6821\u9A8C" : "\u5907\u4EFD\u5BFC\u51FA") + " \xB7 " + (jobLabels[job.status] || "\u72B6\u6001\u672A\u786E\u8BA4")), job.status === "running" && button12("\u53D6\u6D88\u4F5C\u4E1A", cancel, { disabled: busy || maintenance?.busy })), failed && h22("p", { role: "alert", className: "juscite-backup-error" }, job.status === "interrupted" ? "\u4E0A\u6B21\u4F5C\u4E1A\u5DF2\u4E2D\u65AD\uFF0C\u8BF7\u91CD\u65B0\u5BFC\u51FA\u6216\u91CD\u65B0\u6821\u9A8C\uFF1B\u672A\u6267\u884C\u6062\u590D\u3002" : backupMessages[job.code] || "\u4F5C\u4E1A\u672A\u5B8C\u6210\uFF0C\u9519\u8BEF\u4EE3\u7801\uFF1A" + (job.code || "backup_operation_failed")), completed && job.operation === "export" && h22(React15.Fragment, null, h22("p", null, "\u5F52\u6863\u5DF2\u5B8C\u6210\u3002" + (Number.isInteger(job.result?.files) ? " \u5171 " + job.result.files + " \u4E2A\u5F52\u6863\u6761\u76EE\u3002" : "")), h22("label", null, "\u5F52\u6863\u4F4D\u7F6E", h22("input", { readOnly: true, value: job.result?.archive || "" }))), completed && job.operation === "prepare" && h22("p", null, ready ? "\u6821\u9A8C\u901A\u8FC7\uFF0C\u53EF\u4EE5\u6838\u5BF9\u4EE5\u4E0B\u9884\u89C8\u3002" : "\u6821\u9A8C\u4F5C\u4E1A\u5DF2\u5B8C\u6210\uFF1B\u8BF7\u91CD\u65B0\u9009\u62E9\u5E76\u6821\u9A8C\u5F52\u6863\uFF0C\u4EE5\u786E\u8BA4\u5F53\u524D\u6062\u590D\u6765\u6E90\u3002")),
       ready && h22("section", { className: "juscite-backup-card", "aria-label": "\u6062\u590D\u9884\u89C8" }, h22("h2", null, "\u6062\u590D\u9884\u89C8"), h22("p", null, "\u5DF2\u6821\u9A8C\u7684\u5F52\u6863\uFF1A" + prepared.archivePath), h22("p", null, "\u6267\u884C\u65B9\u5F0F\uFF1A" + (prepared.mode === "merge" ? "\u5408\u5E76\uFF0C\u53EA\u8865\u7F3A\u9879" : "\u66FF\u6362\uFF0C\u6267\u884C\u524D\u5148\u7559\u56DE\u6EDA\u70B9")), h22("p", null, "\u786E\u8BA4\u540E\u5C06\u6682\u505C\u672C\u673A\u4E1A\u52A1\u670D\u52A1\uFF0C\u4FDD\u7559\u6267\u884C\u524D\u56DE\u6EDA\u70B9\uFF0C\u6062\u590D\u8D44\u6599\u5E76\u5E94\u7528\u53EF\u6062\u590D\u7684\u516C\u5171\u914D\u7F6E\uFF0C\u518D\u91CD\u65B0\u542F\u52A8\u3002\u5F53\u524D\u51ED\u636E\u3001\u6570\u636E\u6839\u4E0E\u5B89\u88C5\u6765\u6E90\u4E0D\u4F1A\u4ECE\u5F52\u6863\u66FF\u6362\u3002"), button12("\u6838\u5BF9\u5E76\u51C6\u5907\u6062\u590D", () => ask({ action: "apply", archivePath: prepared.archivePath, mode: prepared.mode }), { disabled: working || !available, className: "juscite-backup-button primary" })),
       h22("section", { className: "juscite-backup-card", "aria-label": "\u6700\u8FD1\u56DE\u6EDA\u70B9" }, h22("header", { className: "juscite-backup-row" }, h22("h2", null, "\u6700\u8FD13\u4E2A\u56DE\u6EDA\u70B9"), button12("\u5237\u65B0\u56DE\u6EDA\u70B9", () => {
         void run(async () => setPoints((await backupAction({ action: "rollback-list" })).items || []), "");
@@ -10384,12 +10602,12 @@ async function materialJobsRequest(path, body) {
 }
 function MaterialPagePanel({ source }) {
   const button12 = (label2, onClick, props) => h22("button", { type: "button", className: "juscite-home-button", onClick, ...props }, label2);
-  const [jobs, setJobs] = useState25([]), [selected, setSelected] = useState25([]);
-  const [config, setConfig] = useState25(null), [parser, setParser] = useState25("");
-  const [notice, setNotice] = useState25(""), [busy, setBusy] = useState25(false);
+  const [jobs, setJobs] = useState26([]), [selected, setSelected] = useState26([]);
+  const [config, setConfig] = useState26(null), [parser, setParser] = useState26("");
+  const [notice, setNotice] = useState26(""), [busy, setBusy] = useState26(false);
   const keyInput = useRef21(null);
-  const [open, setOpen] = useState25(false);
-  const call3 = async (action, body = {}) => {
+  const [open, setOpen] = useState26(false);
+  const call4 = async (action, body = {}) => {
     const r = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(
       "/v1/dsh/plugin-api/api/juscite-workspace/material-jobs/" + action,
       "POST",
@@ -10399,19 +10617,19 @@ function MaterialPagePanel({ source }) {
     if (!r.ok || !value.ok) throw new Error(value.message || value.error || "\u4F5C\u4E1A\u8BF7\u6C42\u5931\u8D25");
     return value;
   };
-  useEffect24(() => {
+  useEffect25(() => {
     if (!open) return;
     let live = true, timer;
     const read = async () => {
       try {
-        const data = await call3("list");
+        const data = await call4("list");
         if (live) setJobs(data.jobs);
       } catch (error) {
         if (live) setNotice(error.message);
       }
       if (live) timer = setTimeout(read, 1800);
     };
-    call3("settings").then((data) => {
+    call4("settings").then((data) => {
       if (live) setConfig(data.settings);
     }, (error) => {
       if (live) setNotice(error.message);
@@ -10428,10 +10646,10 @@ function MaterialPagePanel({ source }) {
     }
     setBusy(true);
     try {
-      const value = await call3(action, body);
+      const value = await call4(action, body);
       if (value.settings) setConfig(value.settings);
       setNotice(action === "corpus-key" ? value.enabled ? "\u7CFB\u7EDF\u5BC6\u94A5\u5DF2\u542F\u7528" : "\u7CFB\u7EDF\u5BC6\u94A5\u5DF2\u505C\u7528" : value.reused ? "\u5DF2\u590D\u7528\u4F5C\u4E1A" : "\u5DF2\u53D7\u7406");
-      setJobs((await call3("list")).jobs);
+      setJobs((await call4("list")).jobs);
     } catch (error) {
       setNotice(error.message);
     } finally {
@@ -10513,9 +10731,9 @@ function MaterialPagePanel({ source }) {
   );
 }
 function LayoutPages({ job, item, reload }) {
-  const [view, setView] = useState25(null), [box, setBox] = useState25(null), [pending, setPending] = useState25(false), [error, setError] = useState25("");
+  const [view, setView] = useState26(null), [box, setBox] = useState26(null), [pending, setPending] = useState26(false), [error, setError] = useState26("");
   const ticket = useRef21(0);
-  useEffect24(() => () => {
+  useEffect25(() => () => {
     ticket.current++;
   }, []);
   const run = async (page2, recognize = false) => {
@@ -10591,13 +10809,13 @@ function LayoutPages({ job, item, reload }) {
   );
 }
 function MaterialJobsPanel() {
-  const [jobs, setJobs] = useState25(null), [busy, setBusy] = useState25(false), [error, setError] = useState25("");
+  const [jobs, setJobs] = useState26(null), [busy, setBusy] = useState26(false), [error, setError] = useState26("");
   const reload = async () => {
     const value = await materialJobsRequest("/jobs");
     setJobs(value.jobs.slice(0, 5));
     return value;
   };
-  useEffect24(() => {
+  useEffect25(() => {
     let live = true, timer = null;
     const tick = async () => {
       try {
@@ -10655,12 +10873,12 @@ function MaterialJobsPanel() {
   );
 }
 function IntakeExtraction({ row: row8, api: api2, button: button12, run, dirty, accept }) {
-  const [materials, setMaterials] = useState25([{ name: row8.title, text: row8.text }]);
-  const [checked, setChecked] = useState25([]), [override, setOverride] = useState25(false);
-  const [feedback, setFeedback] = useState25(null), [failed, setFailed] = useState25(null);
+  const [materials, setMaterials] = useState26([{ name: row8.title, text: row8.text }]);
+  const [checked, setChecked] = useState26([]), [override, setOverride] = useState26(false);
+  const [feedback, setFeedback] = useState26(null), [failed, setFailed] = useState26(null);
   const plan = row8.plan, latest = useRef21(null);
   latest.current = { row: row8, dirty, accept };
-  useEffect24(() => () => {
+  useEffect25(() => () => {
     latest.current = null;
   }, []);
   function update(i, key2, value) {
@@ -10732,7 +10950,7 @@ function IntakeExtraction({ row: row8, api: api2, button: button12, run, dirty, 
       )),
       plan.unknowns.length > 0 && h22("p", null, "\u672A\u8BC6\u522B\u6216\u4E0D\u80FD\u5B9A\u4F4D\u539F\u6587 \xB7 " + plan.unknowns.join("\u3001")),
       plan.appliedPlanHash ? h22("p", null, "\u5DF2\u5E94\u7528\uFF0C\u8FDB\u4E00\u6B65\u66F4\u6539\u8BF7\u4EBA\u5DE5\u7F16\u8F91\u6216\u91CD\u65B0\u62BD\u53D6\u3002") : h22(
-        React14.Fragment,
+        React15.Fragment,
         null,
         h22("label", { className: "juscite-intake-inline" }, h22("input", { type: "checkbox", checked: override, onChange: (e) => setOverride(e.target.checked) }), "\u8986\u76D6\u5DF2\u6709\u5185\u5BB9"),
         checked.length > 0 && !dirty && button12("\u4EC5\u66F4\u65B0\u52FE\u9009\u5B57\u6BB5", () => submit(false))
@@ -10742,7 +10960,7 @@ function IntakeExtraction({ row: row8, api: api2, button: button12, run, dirty, 
   );
 }
 function ContractImportPanel({ onNavigate }) {
-  const [filePath, setFilePath] = useState25(""), [mode, setMode] = useState25("model"), [draft, setDraft] = useState25(null), [requestId, setRequestId] = useState25(""), [error, setError] = useState25(""), [notice, setNotice] = useState25(""), [busy, setBusy] = useState25(false), [selected, setSelected] = useState25({}), [caseId, setCaseId] = useState25(""), [confirmParty, setConfirmParty] = useState25(false), [terms, setTerms] = useState25([]);
+  const [filePath, setFilePath] = useState26(""), [mode, setMode] = useState26("model"), [draft, setDraft] = useState26(null), [requestId, setRequestId] = useState26(""), [error, setError] = useState26(""), [notice, setNotice] = useState26(""), [busy, setBusy] = useState26(false), [selected, setSelected] = useState26({}), [caseId, setCaseId] = useState26(""), [confirmParty, setConfirmParty] = useState26(false), [terms, setTerms] = useState26([]);
   const btn = (label2, onClick, props = {}) => h22("button", { type: "button", className: "juscite-home-button", disabled: busy, onClick, ...props }, label2);
   const run = async (fn) => {
     setBusy(true);
@@ -10815,7 +11033,7 @@ function ContractImportPanel({ onNavigate }) {
   );
 }
 function FactCandidatesPanel({ intakeId, caseId }) {
-  const [data, setData] = useState25(null), [busy, setBusy] = useState25(false), [error, setError] = useState25(""), [notice, setNotice] = useState25("");
+  const [data, setData] = useState26(null), [busy, setBusy] = useState26(false), [error, setError] = useState26(""), [notice, setNotice] = useState26("");
   const btn = (label2, onClick, props = {}) => h22("button", { type: "button", className: "juscite-home-button", disabled: busy, onClick, ...props }, label2);
   const run = async (fn) => {
     setBusy(true);
@@ -10834,7 +11052,7 @@ function FactCandidatesPanel({ intakeId, caseId }) {
     if (!intakeId && !caseId) return;
     setData(await homeRequest("juscite-cases/case-analysis/fact-candidates" + query()));
   });
-  useEffect24(() => {
+  useEffect25(() => {
     refresh();
   }, [intakeId, caseId]);
   const start = () => run(async () => {
@@ -10864,11 +11082,11 @@ function FactCandidatesPanel({ intakeId, caseId }) {
   );
 }
 function IntakePage({ navigationTarget, onNavigateApplication, activeThreadId } = {}) {
-  const [mode, setMode] = useState25("smart"), [text, setText] = useState25(""), [images, setImages] = useState25([]), [capability, setCapability] = useState25(null), [auxiliary, setAuxiliary] = useState25(true), [imageConsent, setImageConsent] = useState25(false);
-  const edited = useRef21(/* @__PURE__ */ new Set()), [backup, setBackup] = useState25("");
-  const [job, setJob] = useState25(null), [draft, setDraft] = useState25(null), [row8, setRow] = useState25(null), [recognition, setRecognition] = useState25(null), [entryTitle, setEntryTitle] = useState25(""), [due, setDue] = useState25(""), [amount, setAmount] = useState25("");
-  const [records, setRecords] = useState25([]), [pending, setPending] = useState25(null), [archive, setArchive] = useState25("active"), [status2, setStatus] = useState25(""), [query, setQuery] = useState25(""), [procedures, setProcedures] = useState25({}), [clients, setClients] = useState25([]);
-  const [busy, setBusy] = useState25(false), [error, setError] = useState25(""), [notice, setNotice] = useState25(""), [confirmed, setConfirmed] = useState25(false), [detail3, setDetail] = useState25(null), [conflict, setConflict] = useState25(null);
+  const [mode, setMode] = useState26("smart"), [text, setText] = useState26(""), [images, setImages] = useState26([]), [capability, setCapability] = useState26(null), [auxiliary, setAuxiliary] = useState26(true), [imageConsent, setImageConsent] = useState26(false);
+  const edited = useRef21(/* @__PURE__ */ new Set()), [backup, setBackup] = useState26("");
+  const [job, setJob] = useState26(null), [draft, setDraft] = useState26(null), [row8, setRow] = useState26(null), [recognition, setRecognition] = useState26(null), [entryTitle, setEntryTitle] = useState26(""), [due, setDue] = useState26(""), [amount, setAmount] = useState26("");
+  const [records, setRecords] = useState26([]), [pending, setPending] = useState26(null), [archive, setArchive] = useState26("active"), [status2, setStatus] = useState26(""), [query, setQuery] = useState26(""), [procedures, setProcedures] = useState26({}), [clients, setClients] = useState26([]);
+  const [busy, setBusy] = useState26(false), [error, setError] = useState26(""), [notice, setNotice] = useState26(""), [confirmed, setConfirmed] = useState26(false), [detail3, setDetail] = useState26(null), [conflict, setConflict] = useState26(null);
   const batchPicker = useRef21(null), imagePicker = useRef21(null), documentPicker = useRef21(null), live = useRef21(true), activeJob = job?.status === "running", locked = row8?.status === "converted";
   const api2 = (path, body) => homeRequest("juscite-cases/intake" + path, body), recognizer = (path, body) => homeRequest("juscite-workspace/intake" + path, body);
   const refreshList = async () => {
@@ -10944,7 +11162,7 @@ function IntakePage({ navigationTarget, onNavigateApplication, activeThreadId } 
       if (live.current) setBusy(false);
     }
   }
-  useEffect24(() => {
+  useEffect25(() => {
     live.current = true;
     void reloadState().catch((error2) => setError(error2.message));
     homeRequest("juscite-cases/workbench/meta").then((value) => setProcedures(value.procedures)).catch((error2) => setError(error2.message));
@@ -10953,10 +11171,10 @@ function IntakePage({ navigationTarget, onNavigateApplication, activeThreadId } 
       live.current = false;
     };
   }, []);
-  useEffect24(() => {
+  useEffect25(() => {
     void refreshList().catch((error2) => setError(error2.message));
   }, [archive, status2, query]);
-  useEffect24(() => {
+  useEffect25(() => {
     if (!navigationTarget?.sourceId) return;
     void run(async () => {
       const value = await api2("/item?id=" + encodeURIComponent(navigationTarget.sourceId));
@@ -10964,7 +11182,7 @@ function IntakePage({ navigationTarget, onNavigateApplication, activeThreadId } 
       load(value);
     });
   }, [navigationTarget?.sourceId, navigationTarget?.caseId]);
-  useEffect24(() => {
+  useEffect25(() => {
     const id = localStorage.getItem("juscite:intake-recognition-job");
     if (!id) return;
     recognizer("/jobs?id=" + encodeURIComponent(id)).then((value) => {
@@ -10977,7 +11195,7 @@ function IntakePage({ navigationTarget, onNavigateApplication, activeThreadId } 
       }
     }).catch(() => localStorage.removeItem("juscite:intake-recognition-job"));
   }, []);
-  useEffect24(() => {
+  useEffect25(() => {
     if (!activeJob) return;
     let active = true;
     const timer = setInterval(async () => {
@@ -11247,7 +11465,7 @@ function IntakePage({ navigationTarget, onNavigateApplication, activeThreadId } 
           button12("\u6DFB\u52A0\u5F85\u529E\u8349\u7A3F", () => edit("tasks", [...draft.tasks, { key: "task-" + crypto.randomUUID(), title: "", due: "", priority: "normal" }]), { disabled: busy || activeJob || locked }),
           h22("label", null, "\u5F85\u6838\u4E8B\u9879\uFF08\u6BCF\u884C\u4E00\u9879\uFF09", h22("textarea", { "aria-label": "\u5F85\u6838\u4E8B\u9879\uFF08\u6BCF\u884C\u4E00\u9879\uFF09", rows: 3, value: draft.unknowns.join("\n"), disabled: busy || activeJob || locked, onChange: (event) => edit("unknowns", event.target.value.split("\n").filter(Boolean)) })),
           draft.case_status === "active" && h22("section", { className: "juscite-intake-conflict" }, h22("h3", null, "\u6536\u6848\u4E13\u4E1A\u590D\u6838"), h22("p", null, "\u5728\u529E\u72B6\u6001\u6CBF\u73B0\u6848\u4EF6\u771F\u5B9E\u51B2\u7A81\u95F8\uFF1B\u540D\u79F0\u547D\u4E2D\u4E0D\u7B49\u4E8E\u6CD5\u5F8B\u4E0A\u7684\u5229\u76CA\u51B2\u7A81\u7ED3\u8BBA\u3002"), conflict && h22("div", { role: "alert" }, h22("p", null, "\u547D\u4E2D\u73B0\u6709\u767B\u8BB0\u7EBF\u7D22\uFF0C\u5C1A\u672A\u5EFA\u6848\u3002\u8BF7\u6838\u5BF9\u5F53\u4E8B\u4EBA\u8EAB\u4EFD\u3001\u4EE3\u7406\u5173\u7CFB\u5E76\u8BB0\u5F55\u4E13\u4E1A\u5224\u65AD\u3002"), h22("ul", null, (conflict.hitDetail?.hits || []).map((hit, index) => h22("li", { key: index }, hit.name + " \xB7 " + (hit.source === "client_roster" ? "\u5DF2\u767B\u8BB0\u5F53\u4E8B\u4EBA" : "\u6848\u4EF6\u4E3B\u4F53") + " \xB7 \u540D\u79F0\u7EBF\u7D22\u5F85\u6838", hit.caseId && button12("\u6838\u5BF9\u5173\u8054\u6848\u4EF6", () => navigate("juscite-cases-workbench", { caseId: hit.caseId }))))), button12("\u5230\u5F53\u4E8B\u4EBA\u6863\u6848\u6838\u5BF9", () => navigate("case-parties"))), h22("label", { className: "juscite-intake-inline" }, h22("input", { type: "checkbox", checked: draft.conflictReviewed === true, disabled: busy || activeJob || locked, onChange: (event) => edit("conflictReviewed", event.target.checked) }), "\u6211\u5DF2\u5B8C\u6210\u6536\u6848\u4E13\u4E1A\u590D\u6838"), field5("\u4E13\u4E1A\u590D\u6838\u7406\u7531", "conflictReason")),
-          !locked && h22(React14.Fragment, null, h22("label", { className: "juscite-intake-inline" }, h22("input", { type: "checkbox", checked: confirmed, disabled: busy || activeJob, onChange: (event) => setConfirmed(event.target.checked) }), "\u6211\u5DF2\u9010\u9879\u6838\u5BF9\u539F\u6587\u3001\u8EAB\u4EFD\u3001\u65E5\u671F\u3001\u6807\u7684\u989D\u4E0E\u5F85\u529E\uFF0C\u786E\u8BA4\u6309\u6B64\u8349\u7A3F\u5EFA\u6863"), h22("div", { className: "juscite-intake-actions" }, button12("\u767B\u8BB0\u4E3A\u5F85\u590D\u6838\u6765\u4EF6", () => save2(false), { disabled: busy || activeJob || !text.trim() || !recognition }), button12("\u4FDD\u5B58\u4EBA\u5BA1\u5E76\u5EFA\u6863", () => save2(true), { disabled: busy || activeJob || !confirmed || !recognition || row8?.status === "cancelled" || row8?.archived }))),
+          !locked && h22(React15.Fragment, null, h22("label", { className: "juscite-intake-inline" }, h22("input", { type: "checkbox", checked: confirmed, disabled: busy || activeJob, onChange: (event) => setConfirmed(event.target.checked) }), "\u6211\u5DF2\u9010\u9879\u6838\u5BF9\u539F\u6587\u3001\u8EAB\u4EFD\u3001\u65E5\u671F\u3001\u6807\u7684\u989D\u4E0E\u5F85\u529E\uFF0C\u786E\u8BA4\u6309\u6B64\u8349\u7A3F\u5EFA\u6863"), h22("div", { className: "juscite-intake-actions" }, button12("\u767B\u8BB0\u4E3A\u5F85\u590D\u6838\u6765\u4EF6", () => save2(false), { disabled: busy || activeJob || !text.trim() || !recognition }), button12("\u4FDD\u5B58\u4EBA\u5BA1\u5E76\u5EFA\u6863", () => save2(true), { disabled: busy || activeJob || !confirmed || !recognition || row8?.status === "cancelled" || row8?.archived }))),
           row8 && row8.status === "pending" && !row8.archived && h22(IntakeExtraction, {
             key: row8.id,
             row: row8,
@@ -11292,14 +11510,14 @@ function materialCoverageLine(cov) {
   return "\u5DF2\u68C0 " + Number(cov?.indexed ?? 0) + "/\u5171 " + Number(cov?.eligible ?? cov?.total ?? 0) + "\uFF08\u672A\u7D22\u5F15 " + Number(cov?.pending ?? 0) + "\u3001\u5F85OCR " + Number(cov?.needsOCR ?? cov?.needs_ocr ?? 0) + "\u3001\u5931\u8D25 " + Number(cov?.failed ?? 0) + "\uFF09";
 }
 function MaterialSearch({ caseId, onNavigate }) {
-  const [scope, setScope] = useState25("current_case"), [query, setQuery] = useState25(""), [result, setResult] = useState25(null);
-  const [error, setError] = useState25(""), [busy, setBusy] = useState25(false);
-  const [coverage, setCoverage] = useState25(null);
-  const [scenario, setScenario] = useState25("");
-  const [cases, setCases] = useState25(null), [chosenCase, setChosenCase] = useState25("");
+  const [scope, setScope] = useState26("current_case"), [query, setQuery] = useState26(""), [result, setResult] = useState26(null);
+  const [error, setError] = useState26(""), [busy, setBusy] = useState26(false);
+  const [coverage, setCoverage] = useState26(null);
+  const [scenario, setScenario] = useState26("");
+  const [cases, setCases] = useState26(null), [chosenCase, setChosenCase] = useState26("");
   const activeCase = caseId || chosenCase;
   const revision = useRef21(0);
-  useEffect24(() => {
+  useEffect25(() => {
     revision.current++;
     setResult(null);
     setCoverage(null);
@@ -11308,7 +11526,7 @@ function MaterialSearch({ caseId, onNavigate }) {
       revision.current++;
     };
   }, [activeCase]);
-  useEffect24(() => {
+  useEffect25(() => {
     if (caseId || scope !== "current_case" || cases) return;
     let live = true;
     privacyCases().then((rows) => {
@@ -11533,7 +11751,7 @@ function searchDisplay(result, engines = []) {
   };
 }
 function WorkspaceTaskHistoryPanel({ request: request6 = homeRequest, caseId = "", onNavigateApplication } = {}) {
-  const [tasks, setTasks] = useState25(null), [selected, setSelected] = useState25(null), [error, setError] = useState25("");
+  const [tasks, setTasks] = useState26(null), [selected, setSelected] = useState26(null), [error, setError] = useState26("");
   const load = async () => {
     try {
       const value = await request6("juscite-workspace/research/tasks" + (caseId ? "?caseId=" + encodeURIComponent(caseId) : ""));
@@ -11543,7 +11761,7 @@ function WorkspaceTaskHistoryPanel({ request: request6 = homeRequest, caseId = "
       setError(failure.message);
     }
   };
-  useEffect24(() => {
+  useEffect25(() => {
     void load();
   }, [caseId]);
   const open = async (taskId) => {
@@ -11607,8 +11825,8 @@ function WorkspaceTaskHistoryPanel({ request: request6 = homeRequest, caseId = "
   );
 }
 function SessionActivityPanel({ request: request6 = homeRequest, threadId = "" } = {}) {
-  const [tid, setTid] = useState25(threadId || "");
-  const [events, setEvents] = useState25(null), [queue, setQueue] = useState25([]), [notice, setNotice] = useState25("");
+  const [tid, setTid] = useState26(threadId || "");
+  const [events, setEvents] = useState26(null), [queue, setQueue] = useState26([]), [notice, setNotice] = useState26("");
   const load = async (idValue = tid) => {
     if (!idValue) {
       setEvents(null);
@@ -11627,7 +11845,7 @@ function SessionActivityPanel({ request: request6 = homeRequest, threadId = "" }
       setNotice(failure.message);
     }
   };
-  useEffect24(() => {
+  useEffect25(() => {
     void load(threadId || tid);
   }, [threadId]);
   const resume = async () => {
@@ -11682,8 +11900,8 @@ function SessionActivityPanel({ request: request6 = homeRequest, threadId = "" }
   );
 }
 function WorkspaceSearchPanel({ request: request6 = homeRequest } = {}) {
-  const [engines, setEngines] = useState25([]), [engine, setEngine] = useState25(""), [query, setQuery] = useState25("");
-  const [result, setResult] = useState25(null), [error, setError] = useState25(""), [busy, setBusy] = useState25(false);
+  const [engines, setEngines] = useState26([]), [engine, setEngine] = useState26(""), [query, setQuery] = useState26("");
+  const [result, setResult] = useState26(null), [error, setError] = useState26(""), [busy, setBusy] = useState26(false);
   const load = async () => {
     try {
       const value = await request6("juscite-workspace/websearch");
@@ -11693,7 +11911,7 @@ function WorkspaceSearchPanel({ request: request6 = homeRequest } = {}) {
       setError(failure.message);
     }
   };
-  useEffect24(() => {
+  useEffect25(() => {
     void load();
   }, []);
   const run = async (event) => {
@@ -11762,10 +11980,10 @@ function WorkspaceSearchPanel({ request: request6 = homeRequest } = {}) {
 }
 var composerRequest = (path, body) => homeRequest("juscite-workspace/" + path, body);
 function HomePage({ activeThreadId, openDraftThread, onNavigateApplication, navigationTarget, pendingIntent, ackApplicationIntent, runApplicationIntent, insertApplicationDraft } = {}) {
-  const [intentDraft, setIntentDraft] = useState25("");
-  const [intentFailure, setIntentFailure] = useState25("");
-  const [questionDraft, setQuestionDraft] = useState25("");
-  useEffect24(() => {
+  const [intentDraft, setIntentDraft] = useState26("");
+  const [intentFailure, setIntentFailure] = useState26("");
+  const [questionDraft, setQuestionDraft] = useState26("");
+  useEffect25(() => {
     if (!pendingIntent) return;
     runApplicationIntent?.(pendingIntent, async () => {
       const { id, kind, payload: payload2 } = pendingIntent;
@@ -11792,8 +12010,8 @@ function HomePage({ activeThreadId, openDraftThread, onNavigateApplication, navi
       }
     });
   }, [pendingIntent]);
-  const [snapshot2, setSnapshot] = useState25(null), [clock2, setClock] = useState25(/* @__PURE__ */ new Date()), [error, setError] = useState25(""), [notice, setNotice] = useState25(""), [busy, setBusy] = useState25(false), [editor, setEditor] = useState25(null), [mail, setMail] = useState25(null), [confirmed, setConfirmed] = useState25(false);
-  const [expired, setExpired] = useState25(""), [accessUnavailable, setAccessUnavailable] = useState25("");
+  const [snapshot2, setSnapshot] = useState26(null), [clock2, setClock] = useState26(/* @__PURE__ */ new Date()), [error, setError] = useState26(""), [notice, setNotice] = useState26(""), [busy, setBusy] = useState26(false), [editor, setEditor] = useState26(null), [mail, setMail] = useState26(null), [confirmed, setConfirmed] = useState26(false);
+  const [expired, setExpired] = useState26(""), [accessUnavailable, setAccessUnavailable] = useState26("");
   const dialog = useRef21(null), live = useRef21(true), accessStopped = useRef21(false);
   const refresh = async () => {
     if (accessStopped.current) return;
@@ -11810,7 +12028,7 @@ function HomePage({ activeThreadId, openDraftThread, onNavigateApplication, navi
       else setError(error2.message);
     }
   };
-  useEffect24(() => {
+  useEffect25(() => {
     live.current = true;
     void refresh();
     const polling = setInterval(refresh, 3e4), ticker = setInterval(() => setClock(/* @__PURE__ */ new Date()), 1e3);
@@ -11824,17 +12042,17 @@ function HomePage({ activeThreadId, openDraftThread, onNavigateApplication, navi
       window.removeEventListener(eventName, refresh);
     };
   }, []);
-  useEffect24(() => installAccessExpiredListener((message) => {
+  useEffect25(() => installAccessExpiredListener((message) => {
     accessStopped.current = true;
     setExpired(message);
   }), []);
-  useEffect24(() => {
+  useEffect25(() => {
     if (!editor && !mail) return;
     const previous = document.activeElement;
     dialog.current?.querySelector("input,button")?.focus();
     return () => previous?.isConnected && previous.focus();
   }, [!!editor, !!mail]);
-  const [guide, setGuide] = useState25(null), [guideHidden, setGuideHidden] = useState25([]), [guideNotice, setGuideNotice] = useState25(""), [guideDismissed, setGuideDismissed] = useState25(() => {
+  const [guide, setGuide] = useState26(null), [guideHidden, setGuideHidden] = useState26([]), [guideNotice, setGuideNotice] = useState26(""), [guideDismissed, setGuideDismissed] = useState26(() => {
     try {
       return localStorage.getItem(guideDismissKey) === "dismissed";
     } catch {
@@ -11850,11 +12068,11 @@ function HomePage({ activeThreadId, openDraftThread, onNavigateApplication, navi
       if (live.current) setGuideNotice(error2.message);
     }
   };
-  useEffect24(() => {
+  useEffect25(() => {
     if (guideDismissed) return;
     void loadGuide();
   }, [guideDismissed]);
-  useEffect24(() => {
+  useEffect25(() => {
     if (!guide?.capabilities) return;
     for (const row8 of guideRows) {
       const cap = guide.capabilities[row8.capability];
@@ -11938,7 +12156,7 @@ function HomePage({ activeThreadId, openDraftThread, onNavigateApplication, navi
       setConfirmed(false);
     }, "\u90AE\u4EF6\u5DF2\u63D0\u4EA4\u4F20\u8F93\uFF0C\u8BF7\u7B49\u5F85\u670D\u52A1\u5668\u8FD4\u56DE\u7ED3\u679C\u3002");
   }
-  useEffect24(() => {
+  useEffect25(() => {
     if (!mail?.job || !["queued", "running"].includes(mail.job.status)) return;
     let cancelled = false;
     const timer = setInterval(async () => {
@@ -12044,19 +12262,19 @@ function HomePage({ activeThreadId, openDraftThread, onNavigateApplication, navi
     ),
     guideDismissed && h22("p", { style: { margin: "0 0 10px" } }, h22("button", { type: "button", className: "juscite-home-button", style: { fontSize: 11, padding: "4px 8px" }, "aria-label": "\u5C55\u5F00\u5F00\u59CB\u4F7F\u7528\u5F15\u5BFC", onClick: expandGuide }, "\u5F00\u59CB\u4F7F\u7528")),
     h22("details", { className: "juscite-home-sources" }, h22("summary", null, "\u6DF1\u7814\u4EFB\u52A1\u4E0E\u6CD5\u5F8B\u7FFB\u8BD1"), h22(DurableResearch, { request: homeRequest })),
-    h22("section", { className: "juscite-home-banner", "aria-label": "\u4ECA\u65E5\u4E1A\u52A1\u6982\u89C8" }, h22("div", null, h22("h2", null, profile?.firm || "\u672C\u673A\u6CD5\u5F8B\u5DE5\u4F5C\u53F0"), h22("p", null, "\u4EE5\u5F53\u524D\u672C\u5730\u4E1A\u52A1\u8BB0\u5F55\u4E3A\u51C6 \xB7 " + today), h22("div", { className: "juscite-home-banner-counts" }, [["\u5728\u529E\u6848\u4EF6", cases?.cases.byStatus.active], ["\u5DE5\u4F5C\u8282\u70B9", cases?.nodes.open], ["\u767B\u8BB0\u5EAD\u671F", schedule?.hearing.total], ["\u4ECA\u65E5\u5230\u671F", tasks && schedule ? tasks.totals.today + schedule.deadlines.today : null], ["\u8FD17\u65E5\u5F00\u5EAD", schedule?.hearing.near7]].map(([label2, value]) => h22("span", { key: label2 }, label2 + " ", h22("b", null, value ?? "\u2014"))))), h22("div", { className: "juscite-home-lpr" }, h22("strong", null, "\u8D37\u6B3E\u5E02\u573A\u62A5\u4EF7\u5229\u7387 LPR"), rates?.latest ? h22(React14.Fragment, null, h22("p", null, "1\u5E74\u671F " + rates.latest.rates_percent["1y"] + "% \xB7 5\u5E74\u671F\u4EE5\u4E0A " + rates.latest.rates_percent.over_5y + "%"), h22("small", null, "\u6700\u65B0\u5DF2\u7EB3\u5165\u53D1\u5E03\u65E5 " + rates.latest.published_on), h22("a", { href: rates.latest.source_url, target: "_blank", rel: "noreferrer" }, "\u67E5\u770B\u539F\u59CB\u6765\u6E90")) : h22("p", null, rates ? "\u5C1A\u65E0\u5DF2\u7EB3\u5165\u6570\u636E" : "\u6765\u6E90\u6682\u4E0D\u53EF\u8BFB\u53D6"))),
+    h22("section", { className: "juscite-home-banner", "aria-label": "\u4ECA\u65E5\u4E1A\u52A1\u6982\u89C8" }, h22("div", null, h22("h2", null, profile?.firm || "\u672C\u673A\u6CD5\u5F8B\u5DE5\u4F5C\u53F0"), h22("p", null, "\u4EE5\u5F53\u524D\u672C\u5730\u4E1A\u52A1\u8BB0\u5F55\u4E3A\u51C6 \xB7 " + today), h22("div", { className: "juscite-home-banner-counts" }, [["\u5728\u529E\u6848\u4EF6", cases?.cases.byStatus.active], ["\u5DE5\u4F5C\u8282\u70B9", cases?.nodes.open], ["\u767B\u8BB0\u5EAD\u671F", schedule?.hearing.total], ["\u4ECA\u65E5\u5230\u671F", tasks && schedule ? tasks.totals.today + schedule.deadlines.today : null], ["\u8FD17\u65E5\u5F00\u5EAD", schedule?.hearing.near7]].map(([label2, value]) => h22("span", { key: label2 }, label2 + " ", h22("b", null, value ?? "\u2014"))))), h22("div", { className: "juscite-home-lpr" }, h22("strong", null, "\u8D37\u6B3E\u5E02\u573A\u62A5\u4EF7\u5229\u7387 LPR"), rates?.latest ? h22(React15.Fragment, null, h22("p", null, "1\u5E74\u671F " + rates.latest.rates_percent["1y"] + "% \xB7 5\u5E74\u671F\u4EE5\u4E0A " + rates.latest.rates_percent.over_5y + "%"), h22("small", null, "\u6700\u65B0\u5DF2\u7EB3\u5165\u53D1\u5E03\u65E5 " + rates.latest.published_on), h22("a", { href: rates.latest.source_url, target: "_blank", rel: "noreferrer" }, "\u67E5\u770B\u539F\u59CB\u6765\u6E90")) : h22("p", null, rates ? "\u5C1A\u65E0\u5DF2\u7EB3\u5165\u6570\u636E" : "\u6765\u6E90\u6682\u4E0D\u53EF\u8BFB\u53D6"))),
     h22("div", { className: "juscite-home-stats four", "aria-label": "\u4E1A\u52A1\u603B\u91CF" }, stat("\u6848\u4EF6\u603B\u6570", cases?.cases.total, () => navigate("juscite-cases-workbench")), stat("\u5728\u529E\u6848\u4EF6", cases?.cases.byStatus.active, () => navigate("juscite-cases-workbench")), stat("\u5F85\u529E\u4EFB\u52A1", tasks?.totals.queued, () => navigate("butler-tasks")), stat("\u9700\u5173\u6CE8\u5DE5\u4F5C\u8282\u70B9", cases?.nodes.attention.total, () => filterCases({ dueWindow: "all" }))),
     h22("div", { className: "juscite-home-stats eight", "aria-label": "\u516B\u9879\u4E1A\u52A1\u6307\u6807" }, stat("\u5F85\u6536\u6B3E\uFF08\u542B\u57AB\u4ED8\uFF09", finance?.cards.pending_yuan, () => navigate("juscite-revenue"), true), stat("\u903E\u671F\u6CD5\u5F8B\u671F\u9650", schedule?.deadlines.overdue, () => navigate("butler-deadlines")), stat("\u8FD17\u65E5\u6CD5\u5F8B\u671F\u9650", schedule?.deadlines.near7, () => navigate("butler-deadlines")), stat("\u8FD17\u65E5\u5F00\u5EAD", schedule?.hearing.near7, () => navigate("hearing-calendar")), stat("\u5DF2\u7ED3\u6848\u4EF6", cases?.cases.byStatus.closed, () => navigate("juscite-cases-workbench")), stat("\u672C\u6708\u5B9E\u6536", finance?.cards.month_received_yuan, () => navigate("juscite-revenue"), true), stat("\u5F85\u6536\u8D39\u7528", finance?.cards.fee_pending_yuan, () => navigate("juscite-revenue"), true), stat("\u5F85\u56DE\u6536\u57AB\u4ED8", finance?.cards.advance_pending_yuan, () => navigate("juscite-revenue"), true)),
     h22(
       "div",
       { className: "juscite-home-grid" },
-      card2("\u6848\u6E90\u6F0F\u6597", cases ? h22(React14.Fragment, null, h22("div", { className: "juscite-home-funnel" }, Object.entries(cases.leads.stage_labels).map(([key2, label2]) => h22("div", { key: key2 }, h22("span", null, label2), h22("strong", null, cases.leads.stages[key2]), h22("meter", { min: 0, max: cases.leads.denominator || 1, value: cases.leads.stages[key2], "aria-label": label2 })))), h22("p", null, "\u767B\u8BB0\u5206\u6BCD " + cases.leads.denominator + " \xB7 \u8F6C\u5316\u7387 " + (cases.leads.conversion_percent === null ? "\u6682\u65E0\u5206\u6BCD" : cases.leads.conversion_percent + "%") + " \xB7 \u903E\u671F\u8DDF\u8FDB " + cases.leads.overdue), h22("small", null, cases.leads.boundary)) : unknown("cases"), button12("\u7BA1\u7406\u6848\u6E90", () => navigate("case-leads"))),
-      card2("\u8FD16\u4E2A\u6708\u65B0\u6536\u4E0E\u7ED3\u6848", h22(React14.Fragment, null, h22(HomeTrend, { rows: cases?.cases.monthly, series: [{ key: "opened", label: "\u65B0\u6536" }, { key: "closed", label: "\u7ED3\u6848" }], label: "\u6309\u5DF2\u767B\u8BB0\u6536\u6848\u65E5\u548C\u7ED3\u6848\u65E5\u7EDF\u8BA1" }), cases?.cases.monthly.map((row8) => h22("div", { key: row8.month }, row8.month + " ", button12("\u65B0\u6536 " + row8.opened, () => filterCases({ month: row8.month, monthField: "opened" })), button12("\u7ED3\u6848 " + row8.closed, () => filterCases({ month: row8.month, monthField: "closed" })))), h22("small", null, "\u4EC5\u4F7F\u7528\u5DF2\u767B\u8BB0\u6536\u6848\u65E5\u3001\u7ED3\u6848\u65E5\uFF1B\u5F53\u524D\u767B\u8BB0\u53E3\u5F84\uFF0C\u4E0D\u662F\u5386\u53F2\u5FEB\u7167\u3002"))),
-      card2("\u8FD16\u4E2A\u6708\u5B9E\u6536", h22(React14.Fragment, null, h22(HomeTrend, { rows: chartMonths, series: [{ key: "received_yuan", label: "\u5B9E\u6536" }], money: true, label: "\u5B9E\u9645\u6536\u6B3E\u6708\u4EFD\u8D8B\u52BF" }), h22("small", null, "\u4EE5\u5B9E\u9645\u6536\u6B3E\u65E5\u8BA1\u5165\uFF0C\u4E0D\u542B\u57AB\u4ED8\u56DE\u6536\uFF1B\u65E0\u65E5\u671F\u8BB0\u5F55\u53E6\u5217\u3002")), button12("\u6536\u652F\u660E\u7EC6", () => navigate("juscite-revenue"))),
-      card2("\u4ECA\u65E5\u5FC5\u529E", tasks ? h22(React14.Fragment, null, h22("p", null, "\u5F85\u529E " + tasks.totals.queued + " \u9879 \xB7 \u903E\u671F " + tasks.totals.overdue + " \xB7 \u4ECA\u65E5 " + tasks.totals.today), tasks.urgent.items.length ? h22("ul", { className: "juscite-home-tasks" }, tasks.urgent.items.map((task) => h22("li", { key: task.id }, h22("input", { type: "checkbox", checked: false, "aria-label": "\u5B8C\u6210 " + task.title, disabled: busy, onChange: () => run(() => homeRequest("juscite-butler/tasks/complete", { id: task.id }), "\u5F85\u529E\u5DF2\u5B8C\u6210\u3002") }), h22("div", null, button12(task.title, () => navigate("butler-tasks", { sourceId: task.id, ...task.caseId ? { caseId: task.caseId } : {} })), h22("p", null, (task.priority === "high" ? "\u9AD8\u4F18\u5148\u7EA7 \xB7 " : task.priority === "low" ? "\u4F4E\u4F18\u5148\u7EA7 \xB7 " : "") + task.due + " \xB7 " + homeRemaining(task.due, today))), h22("div", { className: "juscite-home-task-actions" }, button12("\u7F16\u8F91", () => setEditor({ ...task })), button12("\u5220\u9664", () => setEditor({ ...task, deleting: true })), button12("\u90AE\u4EF6", () => beginMail(task)))))) : h22("p", null, "\u5DF2\u767B\u8BB0\u65E5\u671F\u5185\u6CA1\u6709\u672A\u67657\u65E5\u53CA\u903E\u671F\u5F85\u529E\u3002"), h22("small", null, "\u6309\u65E5\u671F\u7D27\u8FEB\u7A0B\u5EA6\u3001\u4F18\u5148\u7EA7\u663E\u793A\u524D8\u9879\uFF1B\u8303\u56F4\u542B\u903E\u671F\u3001\u4ECA\u65E5\u4E0E\u672A\u67657\u65E5\u3002" + (tasks.totals.undated ? " \u53E6\u6709 " + tasks.totals.undated + " \u9879\u5F85\u529E\u672A\u767B\u8BB0\u6709\u6548\u65E5\u671F\u3002" : ""))) : unknown("tasks"), button12("\u5168\u90E8\u5F85\u529E", () => navigate("butler-tasks"))),
+      card2("\u6848\u6E90\u6F0F\u6597", cases ? h22(React15.Fragment, null, h22("div", { className: "juscite-home-funnel" }, Object.entries(cases.leads.stage_labels).map(([key2, label2]) => h22("div", { key: key2 }, h22("span", null, label2), h22("strong", null, cases.leads.stages[key2]), h22("meter", { min: 0, max: cases.leads.denominator || 1, value: cases.leads.stages[key2], "aria-label": label2 })))), h22("p", null, "\u767B\u8BB0\u5206\u6BCD " + cases.leads.denominator + " \xB7 \u8F6C\u5316\u7387 " + (cases.leads.conversion_percent === null ? "\u6682\u65E0\u5206\u6BCD" : cases.leads.conversion_percent + "%") + " \xB7 \u903E\u671F\u8DDF\u8FDB " + cases.leads.overdue), h22("small", null, cases.leads.boundary)) : unknown("cases"), button12("\u7BA1\u7406\u6848\u6E90", () => navigate("case-leads"))),
+      card2("\u8FD16\u4E2A\u6708\u65B0\u6536\u4E0E\u7ED3\u6848", h22(React15.Fragment, null, h22(HomeTrend, { rows: cases?.cases.monthly, series: [{ key: "opened", label: "\u65B0\u6536" }, { key: "closed", label: "\u7ED3\u6848" }], label: "\u6309\u5DF2\u767B\u8BB0\u6536\u6848\u65E5\u548C\u7ED3\u6848\u65E5\u7EDF\u8BA1" }), cases?.cases.monthly.map((row8) => h22("div", { key: row8.month }, row8.month + " ", button12("\u65B0\u6536 " + row8.opened, () => filterCases({ month: row8.month, monthField: "opened" })), button12("\u7ED3\u6848 " + row8.closed, () => filterCases({ month: row8.month, monthField: "closed" })))), h22("small", null, "\u4EC5\u4F7F\u7528\u5DF2\u767B\u8BB0\u6536\u6848\u65E5\u3001\u7ED3\u6848\u65E5\uFF1B\u5F53\u524D\u767B\u8BB0\u53E3\u5F84\uFF0C\u4E0D\u662F\u5386\u53F2\u5FEB\u7167\u3002"))),
+      card2("\u8FD16\u4E2A\u6708\u5B9E\u6536", h22(React15.Fragment, null, h22(HomeTrend, { rows: chartMonths, series: [{ key: "received_yuan", label: "\u5B9E\u6536" }], money: true, label: "\u5B9E\u9645\u6536\u6B3E\u6708\u4EFD\u8D8B\u52BF" }), h22("small", null, "\u4EE5\u5B9E\u9645\u6536\u6B3E\u65E5\u8BA1\u5165\uFF0C\u4E0D\u542B\u57AB\u4ED8\u56DE\u6536\uFF1B\u65E0\u65E5\u671F\u8BB0\u5F55\u53E6\u5217\u3002")), button12("\u6536\u652F\u660E\u7EC6", () => navigate("juscite-revenue"))),
+      card2("\u4ECA\u65E5\u5FC5\u529E", tasks ? h22(React15.Fragment, null, h22("p", null, "\u5F85\u529E " + tasks.totals.queued + " \u9879 \xB7 \u903E\u671F " + tasks.totals.overdue + " \xB7 \u4ECA\u65E5 " + tasks.totals.today), tasks.urgent.items.length ? h22("ul", { className: "juscite-home-tasks" }, tasks.urgent.items.map((task) => h22("li", { key: task.id }, h22("input", { type: "checkbox", checked: false, "aria-label": "\u5B8C\u6210 " + task.title, disabled: busy, onChange: () => run(() => homeRequest("juscite-butler/tasks/complete", { id: task.id }), "\u5F85\u529E\u5DF2\u5B8C\u6210\u3002") }), h22("div", null, button12(task.title, () => navigate("butler-tasks", { sourceId: task.id, ...task.caseId ? { caseId: task.caseId } : {} })), h22("p", null, (task.priority === "high" ? "\u9AD8\u4F18\u5148\u7EA7 \xB7 " : task.priority === "low" ? "\u4F4E\u4F18\u5148\u7EA7 \xB7 " : "") + task.due + " \xB7 " + homeRemaining(task.due, today))), h22("div", { className: "juscite-home-task-actions" }, button12("\u7F16\u8F91", () => setEditor({ ...task })), button12("\u5220\u9664", () => setEditor({ ...task, deleting: true })), button12("\u90AE\u4EF6", () => beginMail(task)))))) : h22("p", null, "\u5DF2\u767B\u8BB0\u65E5\u671F\u5185\u6CA1\u6709\u672A\u67657\u65E5\u53CA\u903E\u671F\u5F85\u529E\u3002"), h22("small", null, "\u6309\u65E5\u671F\u7D27\u8FEB\u7A0B\u5EA6\u3001\u4F18\u5148\u7EA7\u663E\u793A\u524D8\u9879\uFF1B\u8303\u56F4\u542B\u903E\u671F\u3001\u4ECA\u65E5\u4E0E\u672A\u67657\u65E5\u3002" + (tasks.totals.undated ? " \u53E6\u6709 " + tasks.totals.undated + " \u9879\u5F85\u529E\u672A\u767B\u8BB0\u6709\u6548\u65E5\u671F\u3002" : ""))) : unknown("tasks"), button12("\u5168\u90E8\u5F85\u529E", () => navigate("butler-tasks"))),
       card2("\u672A\u676514\u5929\u5F00\u5EAD", schedule ? schedule.hearing.near14.length ? h22("ul", { className: "juscite-home-agenda" }, schedule.hearing.near14.map((row8) => h22("li", { key: row8.id }, h22("time", null, row8.start.replace("T", " ").slice(0, 16)), button12(row8.title, () => navigate("hearing-calendar", { sourceId: row8.id, ...row8.caseId ? { caseId: row8.caseId } : {} })), h22("small", null, row8.court || "\u6CD5\u9662\u672A\u767B\u8BB0")))) : h22("p", null, "\u5F53\u524D\u65F6\u523B\u8D7714\u5929\u5185\u6CA1\u6709\u8BA1\u5212\u4E2D\u6216\u5DF2\u786E\u8BA4\u5EAD\u671F\u3002") : unknown("schedule"), button12("\u5F00\u5EAD\u65E5\u5386", () => navigate("hearing-calendar"))),
-      card2("\u672C\u5468\u63D0\u9192 \xB7 \u4ECA\u65E5\u8D777\u65E5", h22(React14.Fragment, null, (!tasks || !schedule) && h22("p", null, "\u90E8\u5206\u6765\u6E90\u4E0D\u53EF\u8BFB\u53D6\uFF1B\u4EE5\u4E0B\u4EC5\u5C55\u793A\u5DF2\u63A5\u901A\u6765\u6E90\u3002"), week.length ? h22("ul", { className: "juscite-home-agenda" }, week.map((row8) => h22("li", { key: row8.kind + row8.id }, h22("time", null, row8.date), button12(row8.title, () => navigate(row8.kind === "task" ? "butler-tasks" : "butler-deadlines", { sourceId: row8.id, ...row8.caseId ? { caseId: row8.caseId } : {} })), h22("small", null, row8.kind === "task" ? "\u5F85\u529E" : "\u5DF2\u767B\u8BB0\u671F\u9650")))) : h22("p", null, tasks && schedule ? "\u6B64\u8303\u56F4\u6CA1\u6709\u5DF2\u767B\u8BB0\u5F85\u529E\u6216\u671F\u9650\u3002" : "\u5DF2\u63A5\u901A\u6765\u6E90\u6682\u65E0\u8BB0\u5F55\u3002"), h22("small", null, "\u4E0E\u4ECA\u65E5\u5FC5\u529E\u5206\u5F00\uFF1A\u8FD9\u91CC\u4E0D\u542B\u903E\u671F\u8BB0\u5F55\uFF0C\u5305\u542B\u4ECA\u65E5\u548C\u672A\u67657\u65E5\u3002"))),
-      card2("\u6848\u4EF6\u7ED3\u6784", cases ? h22(React14.Fragment, null, h22("div", { className: "juscite-home-structure" }, h22("svg", { viewBox: "0 0 120 120", role: "img", "aria-label": "\u6848\u4EF6\u7C7B\u578B\u5360\u6BD4" }, h22("circle", { cx: 60, cy: 60, r: 45, fill: "none", stroke: "currentColor", strokeWidth: 14, opacity: 0.1 }), cases.cases.byType.reduce((out, row8, index) => {
+      card2("\u672C\u5468\u63D0\u9192 \xB7 \u4ECA\u65E5\u8D777\u65E5", h22(React15.Fragment, null, (!tasks || !schedule) && h22("p", null, "\u90E8\u5206\u6765\u6E90\u4E0D\u53EF\u8BFB\u53D6\uFF1B\u4EE5\u4E0B\u4EC5\u5C55\u793A\u5DF2\u63A5\u901A\u6765\u6E90\u3002"), week.length ? h22("ul", { className: "juscite-home-agenda" }, week.map((row8) => h22("li", { key: row8.kind + row8.id }, h22("time", null, row8.date), button12(row8.title, () => navigate(row8.kind === "task" ? "butler-tasks" : "butler-deadlines", { sourceId: row8.id, ...row8.caseId ? { caseId: row8.caseId } : {} })), h22("small", null, row8.kind === "task" ? "\u5F85\u529E" : "\u5DF2\u767B\u8BB0\u671F\u9650")))) : h22("p", null, tasks && schedule ? "\u6B64\u8303\u56F4\u6CA1\u6709\u5DF2\u767B\u8BB0\u5F85\u529E\u6216\u671F\u9650\u3002" : "\u5DF2\u63A5\u901A\u6765\u6E90\u6682\u65E0\u8BB0\u5F55\u3002"), h22("small", null, "\u4E0E\u4ECA\u65E5\u5FC5\u529E\u5206\u5F00\uFF1A\u8FD9\u91CC\u4E0D\u542B\u903E\u671F\u8BB0\u5F55\uFF0C\u5305\u542B\u4ECA\u65E5\u548C\u672A\u67657\u65E5\u3002"))),
+      card2("\u6848\u4EF6\u7ED3\u6784", cases ? h22(React15.Fragment, null, h22("div", { className: "juscite-home-structure" }, h22("svg", { viewBox: "0 0 120 120", role: "img", "aria-label": "\u6848\u4EF6\u7C7B\u578B\u5360\u6BD4" }, h22("circle", { cx: 60, cy: 60, r: 45, fill: "none", stroke: "currentColor", strokeWidth: 14, opacity: 0.1 }), cases.cases.byType.reduce((out, row8, index) => {
         const share = cases.cases.total ? row8.count / cases.cases.total : 0, offset = out.offset || 0;
         out.items.push(h22("circle", { key: row8.name, cx: 60, cy: 60, r: 45, fill: "none", stroke: "currentColor", strokeWidth: 14, pathLength: 100, strokeDasharray: share * 100 + " " + (100 - share * 100), strokeDashoffset: -offset * 100, opacity: 1 - index / (cases.cases.byType.length + 1), transform: "rotate(-90 60 60)" }, h22("title", null, (caseMeta?.procedures?.[row8.name] || row8.name) + " " + row8.count)));
         out.offset = offset + share;
@@ -12088,10 +12306,10 @@ function HomePage({ activeThreadId, openDraftThread, onNavigateApplication, navi
           await homeRequest("juscite-butler/tasks/" + (editor.deleting ? "delete" : "update"), editor.deleting ? { id: editor.id } : { id: editor.id, title: editor.title, due: editor.due || "", caseId: editor.caseId || "", priority: editor.priority });
           setEditor(null);
         }, editor.deleting ? "\u5F85\u529E\u5DF2\u5220\u9664\u6216\u53D6\u6D88\uFF0C\u6D3E\u751F\u6765\u6E90\u4E0D\u4F1A\u56E0\u91CD\u8BD5\u590D\u6D3B\u3002" : "\u5F85\u529E\u5DF2\u66F4\u65B0\u3002");
-      } }, h22("h2", null, editor.deleting ? "\u786E\u8BA4\u5220\u9664\u5F85\u529E" : "\u7F16\u8F91\u5F85\u529E"), editor.deleting ? h22("p", null, "\u786E\u8BA4\u5220\u9664\u201C" + editor.title + "\u201D\uFF1F\u6765\u6E90\u6D3E\u751F\u4EFB\u52A1\u4FDD\u7559\u53D6\u6D88\u8BB0\u5F55\u3002") : h22(React14.Fragment, null, field5("\u5F85\u529E\u6807\u9898", editor.title, (value) => setEditor({ ...editor, title: value }), "text", { required: true }), field5("\u65E5\u671F\uFF08\u672A\u786E\u5B9A\u53EF\u7559\u7A7A\uFF09", editor.due, (value) => setEditor({ ...editor, due: value }), "date"), h22("label", null, "\u4F18\u5148\u7EA7", h22("select", { value: editor.priority, onChange: (event) => setEditor({ ...editor, priority: event.target.value }) }, [["high", "\u9AD8"], ["normal", "\u666E\u901A"], ["low", "\u4F4E"]].map(([value, label2]) => h22("option", { key: value, value }, label2))))), h22("button", { type: "submit", className: "juscite-home-button", disabled: busy }, editor.deleting ? "\u786E\u8BA4\u5220\u9664" : "\u4FDD\u5B58\u5F85\u529E")) : h22(React14.Fragment, null, h22("h2", null, "\u5F85\u529E\u90AE\u4EF6"), h22("p", null, "\u5148\u5728\u672C\u673A\u4FDD\u5B58\u8349\u7A3F\uFF0C\u518D\u660E\u786E\u786E\u8BA4\u53D1\u9001\u3002\u4E0D\u731C\u6D4B\u6536\u4EF6\u5730\u5740\u3002"), !mail.accounts.length ? h22("p", null, "\u5C1A\u65E0\u542F\u7528\u7684\u90AE\u4EF6\u8D26\u6237\u3002\u8BF7\u5148\u5728\u90AE\u4EF6\u9875\u914D\u7F6E\u3002") : h22(React14.Fragment, null, h22("form", { onSubmit: (event) => {
+      } }, h22("h2", null, editor.deleting ? "\u786E\u8BA4\u5220\u9664\u5F85\u529E" : "\u7F16\u8F91\u5F85\u529E"), editor.deleting ? h22("p", null, "\u786E\u8BA4\u5220\u9664\u201C" + editor.title + "\u201D\uFF1F\u6765\u6E90\u6D3E\u751F\u4EFB\u52A1\u4FDD\u7559\u53D6\u6D88\u8BB0\u5F55\u3002") : h22(React15.Fragment, null, field5("\u5F85\u529E\u6807\u9898", editor.title, (value) => setEditor({ ...editor, title: value }), "text", { required: true }), field5("\u65E5\u671F\uFF08\u672A\u786E\u5B9A\u53EF\u7559\u7A7A\uFF09", editor.due, (value) => setEditor({ ...editor, due: value }), "date"), h22("label", null, "\u4F18\u5148\u7EA7", h22("select", { value: editor.priority, onChange: (event) => setEditor({ ...editor, priority: event.target.value }) }, [["high", "\u9AD8"], ["normal", "\u666E\u901A"], ["low", "\u4F4E"]].map(([value, label2]) => h22("option", { key: value, value }, label2))))), h22("button", { type: "submit", className: "juscite-home-button", disabled: busy }, editor.deleting ? "\u786E\u8BA4\u5220\u9664" : "\u4FDD\u5B58\u5F85\u529E")) : h22(React15.Fragment, null, h22("h2", null, "\u5F85\u529E\u90AE\u4EF6"), h22("p", null, "\u5148\u5728\u672C\u673A\u4FDD\u5B58\u8349\u7A3F\uFF0C\u518D\u660E\u786E\u786E\u8BA4\u53D1\u9001\u3002\u4E0D\u731C\u6D4B\u6536\u4EF6\u5730\u5740\u3002"), !mail.accounts.length ? h22("p", null, "\u5C1A\u65E0\u542F\u7528\u7684\u90AE\u4EF6\u8D26\u6237\u3002\u8BF7\u5148\u5728\u90AE\u4EF6\u9875\u914D\u7F6E\u3002") : h22(React15.Fragment, null, h22("form", { onSubmit: (event) => {
         event.preventDefault();
         void saveDraft();
-      } }, h22("label", null, "\u53D1\u4EF6\u8D26\u6237", h22("select", { value: mail.account_id, disabled: !!mail.job, onChange: (event) => changeMail("account_id", event.target.value) }, mail.accounts.map((row8) => h22("option", { key: row8.id, value: row8.id }, row8.label + " <" + row8.address + ">")))), field5("\u6536\u4EF6\u4EBA", mail.to, (value) => changeMail("to", value), "email", { required: true, disabled: !!mail.job }), field5("\u4E3B\u9898", mail.subject, (value) => changeMail("subject", value), "text", { required: true, disabled: !!mail.job }), h22("label", null, "\u90AE\u4EF6\u6B63\u6587", h22("textarea", { value: mail.text, required: true, disabled: !!mail.job, onChange: (event) => changeMail("text", event.target.value), rows: 5 })), h22("button", { type: "submit", className: "juscite-home-button", disabled: busy || !!mail.job }, mail.draft ? "\u66F4\u65B0\u672C\u673A\u8349\u7A3F" : "\u4FDD\u5B58\u672C\u673A\u8349\u7A3F")), mail.draft && !mail.job && h22(React14.Fragment, null, h22("label", { className: "juscite-home-consent" }, h22("input", { type: "checkbox", checked: confirmed, onChange: (event) => setConfirmed(event.target.checked) }), "\u6211\u5DF2\u6838\u5BF9\u53D1\u4EF6\u8D26\u6237\u3001\u6536\u4EF6\u4EBA\u548C\u6B63\u6587\uFF0C\u786E\u8BA4\u53D1\u9001"), button12("\u786E\u8BA4\u53D1\u9001\u90AE\u4EF6", sendMail, { disabled: busy || !confirmed }))), mail.job && h22("p", { role: "status" }, "\u4F20\u8F93\u4F5C\u4E1A\uFF1A" + { running: "\u5904\u7406\u4E2D", queued: "\u7B49\u5F85\u5904\u7406", completed: "\u5904\u7406\u5B8C\u6210", partial: "\u90E8\u5206\u5B8C\u6210", failed: "\u5931\u8D25", cancelled: "\u5DF2\u53D6\u6D88" }[mail.job.status] + (mail.job.error_code ? "\uFF08" + mail.job.error_code + "\uFF09" : "")), mail.message && h22("p", { role: "status" }, "\u90AE\u4EF6\u72B6\u6001\uFF1A" + mail.message.status + "\u3002SMTP\u63A5\u7EB3\u4EC5\u8868\u793A\u670D\u52A1\u5668\u63A5\u53D7\uFF0C\u5B9E\u9645\u9001\u8FBE\u4E0E\u9605\u8BFB\u60C5\u51B5\u672A\u77E5\u3002"), button12("\u6253\u5F00\u90AE\u4EF6\u9875", () => navigate("case-mail", mail.message ? { sourceId: mail.message.id } : void 0))),
+      } }, h22("label", null, "\u53D1\u4EF6\u8D26\u6237", h22("select", { value: mail.account_id, disabled: !!mail.job, onChange: (event) => changeMail("account_id", event.target.value) }, mail.accounts.map((row8) => h22("option", { key: row8.id, value: row8.id }, row8.label + " <" + row8.address + ">")))), field5("\u6536\u4EF6\u4EBA", mail.to, (value) => changeMail("to", value), "email", { required: true, disabled: !!mail.job }), field5("\u4E3B\u9898", mail.subject, (value) => changeMail("subject", value), "text", { required: true, disabled: !!mail.job }), h22("label", null, "\u90AE\u4EF6\u6B63\u6587", h22("textarea", { value: mail.text, required: true, disabled: !!mail.job, onChange: (event) => changeMail("text", event.target.value), rows: 5 })), h22("button", { type: "submit", className: "juscite-home-button", disabled: busy || !!mail.job }, mail.draft ? "\u66F4\u65B0\u672C\u673A\u8349\u7A3F" : "\u4FDD\u5B58\u672C\u673A\u8349\u7A3F")), mail.draft && !mail.job && h22(React15.Fragment, null, h22("label", { className: "juscite-home-consent" }, h22("input", { type: "checkbox", checked: confirmed, onChange: (event) => setConfirmed(event.target.checked) }), "\u6211\u5DF2\u6838\u5BF9\u53D1\u4EF6\u8D26\u6237\u3001\u6536\u4EF6\u4EBA\u548C\u6B63\u6587\uFF0C\u786E\u8BA4\u53D1\u9001"), button12("\u786E\u8BA4\u53D1\u9001\u90AE\u4EF6", sendMail, { disabled: busy || !confirmed }))), mail.job && h22("p", { role: "status" }, "\u4F20\u8F93\u4F5C\u4E1A\uFF1A" + { running: "\u5904\u7406\u4E2D", queued: "\u7B49\u5F85\u5904\u7406", completed: "\u5904\u7406\u5B8C\u6210", partial: "\u90E8\u5206\u5B8C\u6210", failed: "\u5931\u8D25", cancelled: "\u5DF2\u53D6\u6D88" }[mail.job.status] + (mail.job.error_code ? "\uFF08" + mail.job.error_code + "\uFF09" : "")), mail.message && h22("p", { role: "status" }, "\u90AE\u4EF6\u72B6\u6001\uFF1A" + mail.message.status + "\u3002SMTP\u63A5\u7EB3\u4EC5\u8868\u793A\u670D\u52A1\u5668\u63A5\u53D7\uFF0C\u5B9E\u9645\u9001\u8FBE\u4E0E\u9605\u8BFB\u60C5\u51B5\u672A\u77E5\u3002"), button12("\u6253\u5F00\u90AE\u4EF6\u9875", () => navigate("case-mail", mail.message ? { sourceId: mail.message.id } : void 0))),
       button12("\u5173\u95ED", () => {
         setEditor(null);
         setMail(null);
@@ -12140,9 +12358,9 @@ var pollVoiceJob = async (action, id, signal) => {
   return poll;
 };
 function VoiceActivity({ threadId, locked, inputActions, onActiveChange }) {
-  const [environment, setEnvironment] = useState25(null), [device, setDevice] = useState25({ id: "", label: "" });
-  const [ttsText, setTtsText] = useState25(""), [ttsJob, setTtsJob] = useState25(null), [ttsError, setTtsError] = useState25(""), [ttsUrl, setTtsUrl] = useState25("");
-  useEffect24(() => {
+  const [environment, setEnvironment] = useState26(null), [device, setDevice] = useState26({ id: "", label: "" });
+  const [ttsText, setTtsText] = useState26(""), [ttsJob, setTtsJob] = useState26(null), [ttsError, setTtsError] = useState26(""), [ttsUrl, setTtsUrl] = useState26("");
+  useEffect25(() => {
     let live = true;
     voiceApi("environment").then((value) => {
       if (live) setEnvironment(value);
@@ -12153,24 +12371,24 @@ function VoiceActivity({ threadId, locked, inputActions, onActiveChange }) {
       live = false;
     };
   }, []);
-  useEffect24(() => () => {
+  useEffect25(() => () => {
     if (ttsUrl) URL.revokeObjectURL(ttsUrl);
   }, [ttsUrl]);
-  const [previewing, showPreview] = useState25(false);
+  const [previewing, showPreview] = useState26(false);
   const previewLease = useRef21(null);
   const stopPreview = () => {
     previewLease.current?.();
     previewLease.current = null;
     showPreview(false);
   };
-  useEffect24(() => {
+  useEffect25(() => {
     stopPreview();
     return () => {
       previewLease.current?.();
       previewLease.current = null;
     };
   }, [threadId]);
-  const [enabled, setEnabled] = useState25(() => localStorage.getItem("workspace.voice.disabled") !== "1");
+  const [enabled, setEnabled] = useState26(() => localStorage.getItem("workspace.voice.disabled") !== "1");
   const usable = enabled && environment?.asr?.status === "available";
   const unusableMessage = !enabled ? "\u8BED\u97F3\u8F93\u5165\u5DF2\u5173\u95ED" : environment ? environment.asr.message || "\u672C\u673A\u8BED\u97F3\u8F6C\u5199\u672A\u5C31\u7EEA\u3002" : "\u6B63\u5728\u8BFB\u53D6\u672C\u673A\u8BED\u97F3\u73AF\u5883\u2026";
   const createRecording = useCallback2(() => new Recording(() => {
@@ -12273,13 +12491,13 @@ async function electronicApi(action, body) {
   return value;
 }
 function ElectronicMaterialsPreview({ navigationTarget }) {
-  const [sources, setSources] = useState25(null), [selected, setSelected] = useState25(""), [error, setError] = useState25(""), [notice, setNotice] = useState25(""), [busy, setBusy] = useState25(false);
+  const [sources, setSources] = useState26(null), [selected, setSelected] = useState26(""), [error, setError] = useState26(""), [notice, setNotice] = useState26(""), [busy, setBusy] = useState26(false);
   const refresh = async () => {
     const value = await electronicApi("sources" + (navigationTarget?.caseId ? "?caseId=" + encodeURIComponent(navigationTarget.caseId) : ""));
     setSources(value.sources);
     return value.sources;
   };
-  useEffect24(() => {
+  useEffect25(() => {
     let live = true;
     refresh().then((list) => {
       if (live && navigationTarget?.sourceId && list.some((row8) => row8.id === navigationTarget.sourceId)) setSelected(navigationTarget.sourceId);
@@ -12382,24 +12600,24 @@ function P01Snippet({ text }) {
   }));
 }
 function MaterialReaderPanel(props = {}) {
-  const [caseId, setCaseId] = useState25(props.navigationTarget?.caseId || "");
-  const [items, setItems] = useState25([]), [counts, setCounts] = useState25(null);
-  const [error, setError] = useState25(""), [notice, setNotice] = useState25(""), [busy, setBusy] = useState25(false);
-  const [activeItem, setActiveItem] = useState25(null), [readerPage, setReaderPage] = useState25(1);
-  const [dpi, setDpi] = useState25(150), [zoomWidth, setZoomWidth] = useState25("");
-  const [pageImage, setPageImage] = useState25(null), [readerError, setReaderError] = useState25(""), [highlight, setHighlight] = useState25(null);
-  const [blockQuery, setBlockQuery] = useState25(""), [blockResult, setBlockResult] = useState25(null), [blockError, setBlockError] = useState25("");
-  const [passwords, setPasswords] = useState25({}), [sharedPassword, setSharedPassword] = useState25("");
-  const [selectedUnlock, setSelectedUnlock] = useState25([]), [unlockResults, setUnlockResults] = useState25([]), [lastUnlocked, setLastUnlocked] = useState25(null);
-  const [thumbs, setThumbs] = useState25({}), [thumbsLoading, setThumbsLoading] = useState25({});
-  const [visionReadiness, setVisionReadiness] = useState25(null), [visionResult, setVisionResult] = useState25(null), [visionError, setVisionError] = useState25("");
-  const [allowExternalVision, setAllowExternalVision] = useState25(false);
-  const [pageTo, setPageTo] = useState25(10), [donePages, setDonePages] = useState25([]), [cpResult, setCpResult] = useState25(null);
+  const [caseId, setCaseId] = useState26(props.navigationTarget?.caseId || "");
+  const [items, setItems] = useState26([]), [counts, setCounts] = useState26(null);
+  const [error, setError] = useState26(""), [notice, setNotice] = useState26(""), [busy, setBusy] = useState26(false);
+  const [activeItem, setActiveItem] = useState26(null), [readerPage, setReaderPage] = useState26(1);
+  const [dpi, setDpi] = useState26(150), [zoomWidth, setZoomWidth] = useState26("");
+  const [pageImage, setPageImage] = useState26(null), [readerError, setReaderError] = useState26(""), [highlight, setHighlight] = useState26(null);
+  const [blockQuery, setBlockQuery] = useState26(""), [blockResult, setBlockResult] = useState26(null), [blockError, setBlockError] = useState26("");
+  const [passwords, setPasswords] = useState26({}), [sharedPassword, setSharedPassword] = useState26("");
+  const [selectedUnlock, setSelectedUnlock] = useState26([]), [unlockResults, setUnlockResults] = useState26([]), [lastUnlocked, setLastUnlocked] = useState26(null);
+  const [thumbs, setThumbs] = useState26({}), [thumbsLoading, setThumbsLoading] = useState26({});
+  const [visionReadiness, setVisionReadiness] = useState26(null), [visionResult, setVisionResult] = useState26(null), [visionError, setVisionError] = useState26("");
+  const [allowExternalVision, setAllowExternalVision] = useState26(false);
+  const [pageTo, setPageTo] = useState26(10), [donePages, setDonePages] = useState26([]), [cpResult, setCpResult] = useState26(null);
   const threadId = props.threadId || props.activeThreadId || "local-thread";
-  const [turnId] = useState25("turn-" + (props.activeThreadId || "local"));
+  const [turnId] = useState26("turn-" + (props.activeThreadId || "local"));
   const thumbEtags = useRef21({});
   const recentRead = useRef21({});
-  useEffect24(() => {
+  useEffect25(() => {
     const clear = () => setPasswords({});
     window.addEventListener("beforeunload", clear);
     return () => {
@@ -12422,10 +12640,10 @@ function MaterialReaderPanel(props = {}) {
       setBusy(false);
     }
   };
-  useEffect24(() => {
+  useEffect25(() => {
     if (caseId) void loadSecurity(caseId);
   }, [caseId]);
-  useEffect24(() => {
+  useEffect25(() => {
     if (activeItem) {
       recentRead.current[activeItem.revision] = recentRead.current[activeItem.revision] || [];
       setHighlight(null);
@@ -12847,12 +13065,12 @@ async function workspacePanelRequest(path, body) {
   return value;
 }
 function WorkspaceRootsPanel() {
-  const [roots, setRoots] = useState25(null), [activeId, setActiveId] = useState25(""), [error, setError] = useState25(""), [notice, setNotice] = useState25(""), [busy, setBusy] = useState25(false);
-  const [registerRoot, setRegisterRoot] = useState25(""), [scanPath, setScanPath] = useState25(""), [discovered, setDiscovered] = useState25(null);
-  const [relocateTarget, setRelocateTarget] = useState25(""), [relocateNew, setRelocateNew] = useState25(""), [relocatePreview, setRelocatePreview] = useState25(null), [relocateResult, setRelocateResult] = useState25(null);
-  const [watchRoot, setWatchRoot] = useState25(""), [watchEvents, setWatchEvents] = useState25([]), [ackedItems, setAckedItems] = useState25({});
-  const [resourceId, setResourceId] = useState25(""), [hardDeleteCheck, setHardDeleteCheck] = useState25(null), [deleteNotice, setDeleteNotice] = useState25("");
-  const [scanCaseRoot, setScanCaseRoot] = useState25(""), [scanSubpath, setScanSubpath] = useState25(""), [scanResult, setScanResult] = useState25(null);
+  const [roots, setRoots] = useState26(null), [activeId, setActiveId] = useState26(""), [error, setError] = useState26(""), [notice, setNotice] = useState26(""), [busy, setBusy] = useState26(false);
+  const [registerRoot, setRegisterRoot] = useState26(""), [scanPath, setScanPath] = useState26(""), [discovered, setDiscovered] = useState26(null);
+  const [relocateTarget, setRelocateTarget] = useState26(""), [relocateNew, setRelocateNew] = useState26(""), [relocatePreview, setRelocatePreview] = useState26(null), [relocateResult, setRelocateResult] = useState26(null);
+  const [watchRoot, setWatchRoot] = useState26(""), [watchEvents, setWatchEvents] = useState26([]), [ackedItems, setAckedItems] = useState26({});
+  const [resourceId, setResourceId] = useState26(""), [hardDeleteCheck, setHardDeleteCheck] = useState26(null), [deleteNotice, setDeleteNotice] = useState26("");
+  const [scanCaseRoot, setScanCaseRoot] = useState26(""), [scanSubpath, setScanSubpath] = useState26(""), [scanResult, setScanResult] = useState26(null);
   const loadRoots = async (scan) => {
     setBusy(true);
     setError("");
@@ -12868,7 +13086,7 @@ function WorkspaceRootsPanel() {
       setBusy(false);
     }
   };
-  useEffect24(() => {
+  useEffect25(() => {
     void loadRoots("");
   }, []);
   const run = async (operation, message) => {
@@ -13118,7 +13336,7 @@ async function p13Request(path, body) {
 var usageReasonLabel = { price_unknown: "\u5355\u4EF7\u672A\u77E5", currency_unknown: "\u6C47\u7387/\u5E01\u79CD\u672A\u77E5", usage_unknown: "\u7528\u91CF\u672A\u77E5", usage_partial: "\u90E8\u5206\u7528\u91CF\u672A\u77E5" };
 var fixedBillingLine = "\u91D1\u989D\u4E3A\u4F30\u7B97\uFF0C\u4EE5\u670D\u52A1\u5546\u8D26\u5355\u4E3A\u51C6\uFF1B\u53D6\u6D88\u540E\u5DF2\u53D1\u51FA\u7684\u8BF7\u6C42\u4ECD\u53EF\u80FD\u8BA1\u8D39";
 function UsageAnalyticsPanel({ onSelectThread } = {}) {
-  const [data, setData] = useState25(null), [occupancy, setOccupancy] = useState25(null), [error, setError] = useState25(""), [busy, setBusy] = useState25(false);
+  const [data, setData] = useState26(null), [occupancy, setOccupancy] = useState26(null), [error, setError] = useState26(""), [busy, setBusy] = useState26(false);
   const load = useCallback2(async () => {
     setBusy(true);
     setError("");
@@ -13135,7 +13353,7 @@ function UsageAnalyticsPanel({ onSelectThread } = {}) {
       setBusy(false);
     }
   }, []);
-  useEffect24(() => {
+  useEffect25(() => {
     void load();
   }, [load]);
   const openThread = (threadId) => {
@@ -13173,7 +13391,7 @@ function UsageAnalyticsPanel({ onSelectThread } = {}) {
     h22("button", { type: "button", style: control2, disabled: busy, onClick: () => void load() }, busy ? "\u6B63\u5728\u5237\u65B0\u2026" : "\u5237\u65B0\u7528\u91CF"),
     error && h22("p", { role: "alert", style: { color: "var(--ds-danger)" } }, error),
     data && h22(
-      React14.Fragment,
+      React15.Fragment,
       null,
       h22(
         "div",
@@ -13214,7 +13432,7 @@ function UsageAnalyticsPanel({ onSelectThread } = {}) {
   );
 }
 function ModelRolesPanel() {
-  const [state, setState] = useState25(null), [roles2, setRoles] = useState25({}), [notice, setNotice] = useState25(""), [error, setError] = useState25("");
+  const [state, setState] = useState26(null), [roles2, setRoles] = useState26({}), [notice, setNotice] = useState26(""), [error, setError] = useState26("");
   const load = useCallback2(async () => {
     try {
       const value = await p13Request("model-roles");
@@ -13225,7 +13443,7 @@ function ModelRolesPanel() {
       setError(failure.message);
     }
   }, []);
-  useEffect24(() => {
+  useEffect25(() => {
     void load();
   }, [load]);
   const rolesList = [["agent", "\u667A\u80FD\u4F53"], ["vision", "\u89C6\u89C9\u626B\u63CF"], ["materialAnalysis", "\u6750\u6599\u5206\u6790"]];
@@ -13277,8 +13495,8 @@ function ModelRolesPanel() {
   );
 }
 function ProviderManagementPanel() {
-  const [data, setData] = useState25(null), [error, setError] = useState25(""), [notice, setNotice] = useState25("");
-  const [form2, setForm] = useState25({ label: "", baseUrl: "" });
+  const [data, setData] = useState26(null), [error, setError] = useState26(""), [notice, setNotice] = useState26("");
+  const [form2, setForm] = useState26({ label: "", baseUrl: "" });
   const load = useCallback2(async () => {
     try {
       setData(await p13Request("providers"));
@@ -13287,7 +13505,7 @@ function ProviderManagementPanel() {
       setError(failure.message);
     }
   }, []);
-  useEffect24(() => {
+  useEffect25(() => {
     void load();
   }, [load]);
   const act = async (body) => {
@@ -13300,7 +13518,7 @@ function ProviderManagementPanel() {
       setError(failure.message);
     }
   };
-  const providers2 = [...data?.added || [], ...data?.custom || []];
+  const providers3 = [...data?.added || [], ...data?.custom || []];
   return h22(
     "section",
     { "data-provider-management": "", style: { marginTop: 24, padding: 20, border: "1px solid var(--ds-border)", borderRadius: 8 } },
@@ -13309,10 +13527,10 @@ function ProviderManagementPanel() {
     error && h22("p", { role: "alert", style: { color: "var(--ds-danger)" } }, error),
     notice && h22("p", { role: "status" }, notice),
     data && h22(
-      React14.Fragment,
+      React15.Fragment,
       null,
       h22("p", null, "\u9ED8\u8BA4\u670D\u52A1\u5546\uFF1A" + (data.defaultProviderId || "\u672A\u8BBE")),
-      providers2.length === 0 ? h22("p", null, "\u5C1A\u672A\u767B\u8BB0\u670D\u52A1\u5546\uFF08\u6216 settings-book \u8BFB\u9762\u4E0D\u53EF\u7528\uFF09\u3002") : h22("ul", null, providers2.map((row8) => h22(
+      providers3.length === 0 ? h22("p", null, "\u5C1A\u672A\u767B\u8BB0\u670D\u52A1\u5546\uFF08\u6216 settings-book \u8BFB\u9762\u4E0D\u53EF\u7528\uFF09\u3002") : h22("ul", null, providers3.map((row8) => h22(
         "li",
         { key: row8.id },
         (row8.label || row8.id) + " \xB7 " + row8.baseUrl + " \xB7 " + (row8.enabled === false ? "\u5DF2\u7981\u7528" : "\u542F\u7528"),
@@ -13354,7 +13572,7 @@ function ProviderManagementPanel() {
   );
 }
 function ServiceStatusPanel() {
-  const [cached, setCached] = useState25(null), [month, setMonth] = useState25(null), [ocr, setOcr] = useState25(null), [readiness, setReadiness] = useState25(null), [error, setError] = useState25(""), [notice, setNotice] = useState25("");
+  const [cached, setCached] = useState26(null), [month, setMonth] = useState26(null), [ocr, setOcr] = useState26(null), [readiness, setReadiness] = useState26(null), [error, setError] = useState26(""), [notice, setNotice] = useState26("");
   const load = useCallback2(async () => {
     const settled = await Promise.allSettled([
       p13Request("provider-status/cached"),
@@ -13369,7 +13587,7 @@ function ServiceStatusPanel() {
     setReadiness(val(3));
     setError(settled.every((item) => item.status === "rejected") ? "\u670D\u52A1\u72B6\u6001\u8BFB\u53D6\u5931\u8D25" : "");
   }, []);
-  useEffect24(() => {
+  useEffect25(() => {
     void load();
   }, [load]);
   const refreshBalance = async () => {
@@ -13432,7 +13650,7 @@ function ServiceStatusPanel() {
       { "data-status-readiness": "" },
       h22("h4", null, "\u5C31\u7EEA\u5206\u7EC4\uFF08docs / knowledge / \u6CD5\u5E93 / video / \u6A21\u578B\uFF09"),
       readiness && h22(
-        React14.Fragment,
+        React15.Fragment,
         null,
         h22("p", null, "\u6574\u4F53\uFF1A" + readiness.state + (readiness.degraded ? "\uFF08degraded\uFF0C\u5176\u4F59\u5DE5\u4F5C\u533A\u4ECD\u53EF\u7528\uFF09" : "")),
         h22("ul", null, (readiness.groups || []).map((group) => h22("li", { key: group.owner }, group.owner + " \xB7 " + group.state + (group.recovery ? " \xB7 \u6062\u590D\uFF1A" + group.recovery : ""))))
@@ -13442,7 +13660,7 @@ function ServiceStatusPanel() {
   );
 }
 function UsageQuotaPanel() {
-  const [data, setData] = useState25(null), [error, setError] = useState25("");
+  const [data, setData] = useState26(null), [error, setError] = useState26("");
   const load = useCallback2(async () => {
     try {
       setData(await p13Request("usage/summary"));
@@ -13451,7 +13669,7 @@ function UsageQuotaPanel() {
       setError(failure.message);
     }
   }, []);
-  useEffect24(() => {
+  useEffect25(() => {
     void load();
   }, [load]);
   const value = (row8) => row8 === "UNKNOWN" ? "UNKNOWN\uFF08\u672A\u62A5 0\uFF09" : row8;

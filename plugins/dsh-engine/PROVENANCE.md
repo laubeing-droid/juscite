@@ -4875,3 +4875,8 @@ legal-sidecar 5990687 的 plugins/legal-sidecar/skills/research-chinese-law 依 
 
 - 真实模型/真实 Pi 回合、真实网络、真实 LibreOffice/Word 桌面打开、Electron/EXE 端到端 NOT_RUN（探针用合成 Pi transport 与随包 office Python 出件验证）。
 - `packaging/hashes/assets.sha256` 用外科追加（worktree 缺 gitignored `packaging/out/app-dir`，整册 `gen-assets-manifest gen` 会误删在册条目，同 P07-W51 记录）。
+
+## P13-W173 调研交付与案件地图
+
+独立实现。legal-reasoning（本地 20261206_克隆/legal-reasoning，未见授权许可，UNKNOWN）backend/app/services/flagship_catalog.py 与 flagship_case_expansion.py 仅供了解目录行为和公开来源定位，未移植程序或导入案件正文、评析、事实、裁判结论及验证标记。legal/data/case-map-catalog.json 是自行撰写的导航索引，仅列公开链接与待核地域、年份、主题线索，扩展来源按 URL 归并。链接可能是机构首页、媒体、研究或第三方索引，未在线核实。律师本机确认只固定目录条目，不证明文书真实性或法律效力。
+复用 Juscite 自有 runtime/src/mcp/research-workflow.ts 的格式阈值、W16 调研记录和回合、W60 案例地图库与受控网络。格式核对和网页标注不作法律可靠性结论。无新增第三方运行时或模型。

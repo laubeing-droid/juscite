@@ -52,6 +52,9 @@ export function citationText(doc, gate, asOf) {
 export function createLawApi(runtimeRequest) {
   const request = (path, method, body) => call(runtimeRequest, path, method, body)
   return {
+    catalog: params => request(API + '/case-map/catalog' + qs(params)),
+    catalogAction: (action, id) => request(API + '/case-map/' + action, 'POST', {id, confirm:true}),
+    delivery: (action, body) => request(API + '/case-map/delivery/' + action, 'POST', body),
     caseMapList: (params = {}) => request(API + '/case-map/list' + qs(params)),
     caseMapRefresh: () => request(API + '/case-map/refresh', 'POST', {}),
     caseComparisonRun: body => request(API + '/case-map/compare', 'POST', body),

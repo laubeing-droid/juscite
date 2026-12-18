@@ -32,6 +32,8 @@ export function CaseMapHub({ lawApi }) {
   }
   return <main className="juscite-law-library">
     <h2>案例地图</h2>
+    <CaseMapPanel lawApi={lawApi}/>
+    <h3>已配置的动态来源</h3>
     <label>法域 <select disabled={busy} value={region} onChange={event => { setRegion(event.target.value); setTopic('') }}>
       <option value="">全部</option><option value="CN">中国</option><option value="US">美国</option><option value="Europe">欧洲</option>
     </select></label>{' '}
@@ -188,4 +190,60 @@ export function CaseComparisonRegion({ lawApi }) {
       </table></div>
     </section>}
   </main>
+}
+
+export function CaseMapPanel({ lawApi }) {
+  const [jurisdiction, region] = useState('cn')
+  const [theme, filter] = useState('')
+  const [year, byYear] = useState('')
+  const [data, show] = useState(null)
+  const [error, warn] = useState('')
+  const [busy, pending] = useState(false)
+  const [refresh, reload] = useState(0)
+  useEffect(() => {
+    let current = true
+    show(null)
+    warn('')
+    lawApi.catalog({jurisdiction, theme}).then(value => { if (current) show(value) },
+      e => { if (current) warn(e.message) })
+    return () => { current = false }
+  }, [jurisdiction, theme, refresh, lawApi])
+  async function act(action, id) {
+    pending(true)
+    warn('')
+    try {
+      await lawApi.catalogAction(action, id)
+      reload(x => x + 1)
+    } catch (e) { warn(e.message) }
+    finally { pending(false) }
+  }
+  return <section aria-label="案件地图来源目录">
+    <h3>案件地图 · 公开来源目录</h3>
+    <p>年份与争议名称仅作检索线索。链接可能是机构首页，连通性不能证明取得裁判正文。本地确认仅针对本行目录信息。</p>
+    <label>范围 <select disabled={busy} value={jurisdiction} onChange={e => { show(null); region(e.target.value); filter(''); byYear('') }}>
+      <option value="cn">中国</option><option value="intl">境外 · 仅供比较，不作中国法结论</option>
+    </select></label>{' '}
+    <label>主题 <select disabled={busy} value={theme} onChange={e => filter(e.target.value)}>
+      <option value="">全部主题</option>{data?.themes.map(t => <option key={t}>{t}</option>)}
+    </select></label>{' '}
+    <label>年份 <input type="number" style={{width:'6em'}} value={year} placeholder="全部" onChange={e => byYear(e.target.value)}/></label>{' '}
+    <button disabled={busy} onClick={() => reload(x => x + 1)}>重读本机目录</button>
+    {error && <p role="alert">{error}</p>}
+    <div style={{overflowX:'auto'}}><table style={{textAlign:'left',width:'100%',borderSpacing:'12px'}}>
+      <thead><tr>{['来源线索','年份与主题','本机核验','链接状态','操作'].map(v => <th key={v}>{v}</th>)}</tr></thead>
+      <tbody>{data?.items.filter(row => {
+        if (!year) return true
+        const [from, to = from] = row.timeRange.split('–').map(Number)
+        return from <= Number(year) && Number(year) <= to
+      }).map(row => <tr key={row.id}>
+        <td>{row.region} · {row.title}<br/><small style={{overflowWrap:'anywhere'}}>{row.sourceUrl}</small></td>
+        <td>{row.timeRange} · {row.themes.join('、')}</td>
+        <td>{row.localVerified ? '我已核验目录 · ' + new Date(row.confirmedAt).toLocaleDateString() : '待核'}</td>
+        <td style={{opacity:row.linkOk === false ? .65 : 1}}>{row.linkOk == null ? '未检查' : row.linkOk ? '可达' : '失效或无法访问'}
+          {row.lastCheckedAt && <small><br/>{new Date(row.lastCheckedAt).toLocaleString()}</small>}</td>
+        <td><button disabled={busy} onClick={() => act('check-link', row.id)}>核对链接（联网）</button>{' '}
+          <button disabled={busy || row.localVerified} onClick={() => act('confirm', row.id)}>我已核验</button></td>
+      </tr>)}</tbody>
+    </table></div>
+  </section>
 }
