@@ -1182,3 +1182,202 @@ const repo=process.env.JUSCITE_BUILD_REPO||rig.repo
     env.forEach((key,i)=>{if(saved[i]===undefined)delete process.env[key];else process.env[key]=saved[i]})
   }
 })
+
+section('P08-W04','期限组合检索、日历、排期复核与材料扫描',async()=>{
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {default:assert}=await import('node:assert/strict')
+  const {preservation}=await import('../plugins/dsh-engine/schedule-links/preservation.js')
+  const {loadYearPack}=await import('../plugins/dsh-engine/schedule-links/calendar-data.js')
+  const caseId='A',date='2024-02-29',doc='合成文书'
+  let revision='v-1'
+  const relative='送达后十五日',exact='截止日期2024年3月4日',lines=Array.from({length:2001},(_,i)=>'事项'+i+relative)
+  let text=lines.join('\n')+'\n'+'长'.repeat(21000)+exact
+  let hidden=false,stale=false,offline=false,allowed=true,plane=false,fail=false,pause=false,start,invocations=0
+  const rig=await absorbRig({plugins:['schedule-links'],domain:'schedule-links',
+    modelTextComplete:async({messages,signal})=>{
+      invocations++
+      if(pause){start();return new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(signal.reason),{once:true}))}
+      if(fail)throw Error('offline')
+      const parts=JSON.parse(messages[1].content)
+      const candidates=parts.flatMap(({sourceIndex,text})=>text.includes(relative)?
+        [{sourceIndex,title:'答复',date:'2024-03-04',quote:relative,period:'十五日',trigger:'送达'}]:
+        text.includes(exact)?[{sourceIndex,title:'举证',quote:exact,date:'2024-03-04'}]:[])
+      return {text:JSON.stringify([...candidates,{sourceIndex:999,title:'越界',quote:exact},{sourceIndex:1,title:'误报',quote:'虚构'}])}
+    },
+    extra:async(req,res,url)=>{
+      const send=(v,status=200)=>{res.statusCode=status;res.end(JSON.stringify(v));return true}
+      if(url.pathname.endsWith('/workbench/case')){
+        const id=url.searchParams.get('id')
+        return hidden&&id==='B'?send({},403):send({case:{id,title:'案件'+id,caseNo:'案号'+id}})
+      }
+      if(url.pathname.endsWith('/gate/state')||url.pathname.endsWith('gate/state'))return send({enabled:plane})
+      if(url.pathname.endsWith('/access/check')||url.pathname.endsWith('/materials/source-page')){
+        const chunks=[];for await(const b of req)chunks.push(b)
+        const input=JSON.parse(Buffer.concat(chunks))
+        if(url.pathname.endsWith('/access/check'))return send({allowed:allowed&&input.caseId===caseId,caseId})
+        if(offline)return send({},503)
+        if(input.citationAction==='list')return send({items:[{document:doc,title:doc,revision}]})
+        if(input.document!==doc||input.revision!==revision||stale)return send({},409)
+        return send({document:doc,revision,pages:[{page:1,text},{page:2,text:'',source:'missing'}]})
+      }
+      if(url.pathname.endsWith('law/calendar')){
+        const region=url.searchParams.get('region'),year=Number(url.searchParams.get('year'))
+        if(region&&region!=='TEST'||url.searchParams.get('country')!=='CN')return send({available:false,reason:'REGION_PACK_UNKNOWN'})
+        return send({year,region,country:'CN',available:year===2024,source:{notice:'合成公告'},calendar_version:'demo',
+          holidays:[{date:'2024-03-03'},...(region?[{date:'2024-03-01'}]:[])],makeup:[{date:'2024-03-02'}]})
+      }
+      return false
+    }
+  })
+  try{
+    const {api,request}=rig
+    const error=async(path,input,status,code)=>{
+      const r=await request(path,input);assert.equal(r.status,status,JSON.stringify(r.body));if(code)assert.equal(r.body.code,code)
+    }
+    const manual={caseId,mode:'manual',type:'举证',title:'事项%_中文',dueDate:date,assignee:'甲'}
+    for(let i=0;i<10;i++){
+      const {deadline:d}=await api('/deadlines/save',{...manual,caseId:i===9?'B':caseId,title:i===4?'事项xx中文':manual.title,type:i===5?'答辩':manual.type,assignee:i===6?'乙':'甲'})
+      if(i===7||i===8)await api('/deadlines/state',{id:d.id,status:i===7?'done':'cancelled',expectedRevision:1})
+    }
+    const query='/deadlines?'+new URLSearchParams({caseId,from:date,to:date,status:'queued',type:'举证',q:'%_中文',assignee:'甲',pageSize:2})
+    const first=await api(query),second=await api(query+'&page=2')
+    assert.equal(first.total,4);assert.equal(new Set([...first.deadlines,...second.deadlines].map(v=>v.id)).size,4)
+    assert.deepEqual((await api(query+'&export=1')).deadlines,first.deadlines)
+    assert.equal(first.deadlines[0].caseNo,'案号A')
+    assert.equal((await api('/deadlines?q=案号A&status=all')).total,9)
+    const hearing={caseId,date,time:'10:00',actualEnd:date+'T11:00',type:'开庭',assignee:'甲'}
+    const existing=(await api('/hearings/save',hearing)).hearing
+    await api('/hearings/save',{...hearing,caseId:'B',time:'08:00',actualEnd:date+'T08:30',type:'谈话'})
+    hidden=true
+    assert.equal((await api('/deadlines?caseId=B')).total,0)
+    assert.equal((await api('/dashboard')).hearing.total,1)
+    assert.equal((await api('/calendar?from='+date+'&to='+date)).hearings.length,1)
+    assert.ok(!(await api('/ics/export')).text.includes('案件B'))
+    assert.equal((await api('/hearings?q=案件B')).total,0)
+    assert.equal((await api('/hearings?assignee=甲&type=开庭&from='+date)).summary.count,1)
+    const test=input=>api('/conflicts',{date,time:'10:59',estimatedMinutes:60,...input})
+    assert.deepEqual((await test({time:'11:00'})).items,[])
+    assert.deepEqual((await test({time:'08:15'})).items,[])
+    assert.deepEqual((await test({excludeId:existing.id})).items,[])
+    assert.deepEqual((await test({assignee:'乙'})).items,[])
+    const conflict=await test({assignee:'甲'})
+    assert.equal(conflict.items[0].coverage,'exact')
+    const other={...hearing,time:'10:59',actualEnd:null,estimatedMinutes:60}
+    await error('/hearings/save',other,409)
+    const duplicate=await api('/hearings/save',{...other,conflictNote:'复核通知，分别出庭',reviewedConflicts:conflict.items})
+    assert.equal((await api('/hearings/item?id='+duplicate.hearing.id)).history[0].after.conflictNote,'复核通知，分别出庭')
+    assert.equal((await test({time:'11:30'})).items[0].coverage,'estimated')
+    await api('/hearings/state',{id:existing.id,status:'confirmed',expectedRevision:1})
+    await api('/hearings/state',{id:existing.id,status:'held',expectedRevision:2})
+    await api('/hearings/state',{id:duplicate.hearing.id,status:'cancelled',expectedRevision:1})
+    assert.deepEqual((await test({})).items,[])
+    await api('/events',{title:'全天',start:'2024-03-01'})
+    assert.equal((await test({time:'23:59'})).items[0].title,'全天')
+    await api('/events',{title:'结束未知',start:date+'T12:45:00+08:00'})
+    assert.equal((await test({time:'13:00'})).incomplete,true)
+    const computation={caseId,start:date,applicableOn:date,rule:{name:'测试规则',cat:'custom',n:1,unit:'work_day',from:'next',law:'合成',skip:true}}
+    const preview=async input=>(await api('/deadlines/preview',input)).calculation
+    const national=await preview(computation),regional=await preview({...computation,region:'TEST'})
+    assert.equal(national.result.due,'2024-03-01');assert.equal(regional.result.due,'2024-03-02')
+    assert.equal(regional.calendars[0].region,'TEST')
+    assert.equal((await preview({...computation,start:'2024-03-02'})).result.due,'2024-03-04')
+    await error('/deadlines/preview',{...computation,region:'XX'},409,'REGION_PACK_UNKNOWN')
+    await error('/deadlines/preview',{...computation,start:'2024-12-31'},409,'deadline_calendar_unknown')
+    assert.equal((await loadYearPack('CN',null,2024,async()=>({year:2024,available:true}))).available,false)
+    const save={caseId,title:'复核',mode:'computed',computation,confirmed:true,reviewedDue:national.result.due,reviewedInput:national.input,reviewedCalendars:national.calendars}
+    for(const patch of [{region:'TEST'},{rule:{...computation.rule,n:2}}])
+      await error('/deadlines/save',{...save,computation:{...computation,...patch}},409,'deadline_review_required')
+    console.log('P08-W04 search conflicts calendars PASS')
+
+    const begin='/deadlines/extract/start',batch='/deadlines/extract/batch'
+    const count=(await api('/deadlines?status=all')).total
+    const plan=await api(begin,{caseId})
+    assert.equal(plan.partial,true);assert.ok(plan.batchCount>10);assert.equal(plan.segments,2002)
+    const args={caseId,scanId:plan.scanId,batchId:1,allowOutbound:true,model:'synthetic'}
+    await error(batch,{...args,allowOutbound:false},403)
+    plane=true;await error(batch,args,403);plane=false
+    allowed=false;await error(batch,args,403);allowed=true
+    assert.equal(invocations,0)
+    fail=true;await error(batch,args,503,'extract_failed');fail=false
+    offline=true;await error(batch,args,503);offline=false
+    pause=true
+    const started=new Promise(r=>{start=r})
+    const pending=request(batch,args)
+    await Promise.race([started,pending.then(()=>{throw Error('model not started')})])
+    await api(batch,{...args,cancel:true})
+    assert.equal((await pending).status,409);pause=false
+    assert.equal((await api('/deadlines?status=all')).total,count)
+    const one=await api(batch,args)
+    assert.equal(one.candidates[0].date,null)
+    assert.equal(one.candidates.filter(v=>v.unlocated).length,2)
+    await rig.reopen()
+    const resumed=await api(begin,{caseId,resume:true})
+    assert.equal(resumed.scanId,plan.scanId)
+    assert.deepEqual(resumed.results[0].candidates,one.candidates)
+    const all=[...one.candidates]
+    for(let batchId=2;batchId<=plan.batchCount;batchId++)all.push(...(await api(batch,{...args,batchId})).candidates)
+    assert.equal(all.filter(v=>!v.unlocated).length,2002)
+    assert.ok(all.filter(v=>!v.unlocated).every(v=>v.caseId===caseId&&v.revision===revision&&v.page===1&&text.slice(v.offset,v.end)===v.quote))
+    assert.equal(all.find(v=>v.quote===exact).date,'2024-03-04')
+    const picked={...save,candidate:one.candidates[0],sourceConfirmed:true}
+    await error('/deadlines/save',{...picked,candidate:one.candidates.at(-1)},409)
+    assert.equal((await api(begin,{caseId,locate:one.candidates[0]})).quote,relative)
+    const saved=await api('/deadlines/save',picked)
+    assert.equal(saved.deadline.origin.quote,relative)
+    assert.equal((await api('/deadlines/save',picked)).deadline.id,saved.deadline.id)
+    assert.equal((await api('/deadlines?status=all')).total,count+1)
+    const retry=await api(begin,{caseId})
+    stale=true
+    assert.ok((await api(batch,{...args,scanId:retry.scanId})).skipped.length)
+    assert.equal((await api('/deadlines/item?id='+saved.deadline.id)).deadline.stale,true)
+    stale=false
+    console.log('P08-W04 batches',plan.batchCount,'restart, cancellation, evidence PASS')
+    text='冻结银行账户自2024年2月29日起，期限一年。\n查封车辆自2024年3月2日至2024年12月31日。'
+    const local=async()=>{
+      const plan=await api(begin,{caseId,mode:'preservation',materialId:doc})
+      return (await api(batch,{caseId,scanId:plan.scanId,batchId:1})).candidates
+    }
+    const rows=await local()
+    assert.deepEqual(rows.map(v=>[v.assetKey,v.date]),[['账户','2025-02-28'],['车辆','2024-12-31']])
+    const invalid=preservation('冻结银行账户，无起算。\n查封车辆自2024年2月30日起一年。\n冻结银行账户自2024年1月1日起。',{})
+    assert.equal(invalid.length,3);assert.ok(invalid.every(v=>v.date===null))
+    const register=(row,patch={})=>api('/deadlines/save',{caseId,candidate:row,sourceConfirmed:true,title:row.title,mode:'manual',type:'保全',dueDate:row.date,...patch})
+    const bank=(await register(rows[0])).deadline,car=(await register(rows[1])).deadline
+    await api('/deadlines/save',{id:bank.id,caseId,mode:'manual',expectedRevision:bank.revision,title:'人工修订',dueDate:bank.dueDate})
+    const {DatabaseSync}=await import('node:sqlite')
+    const {join}=await import('node:path')
+    const ledger=new DatabaseSync(join(rig.root,'runtime','modules','juscite.schedule.board.db'))
+    try{ledger.prepare('INSERT INTO reminder_dispatch VALUES(?,?,?)').run(bank.id,'synthetic',123)}finally{ledger.close()}
+    const duplicateRows=await local()
+    assert.equal((await register(duplicateRows[0])).deadline.title,'人工修订')
+    assert.equal((await register(duplicateRows[1])).deadline.id,car.id)
+    revision='v-2'
+    text=text.replace('一年','二年').replace('12月31日','12月30日')
+    const refreshed=await local()
+    assert.equal((await register(refreshed[0])).deadline.dueDate,bank.dueDate)
+    const revised=(await register(refreshed[1])).deadline
+    assert.equal(revised.id,car.id)
+    assert.equal(revised.dueDate,'2024-12-30')
+    revision='v-3'
+    text='2024年4月3日解封车辆。'
+    const [release]=await local()
+    assert.equal((await register(release,{releaseId:car.id,releaseRevision:revised.revision})).deadline.status,'cancelled')
+    assert.equal((await api('/deadlines/item?id='+bank.id)).deadline.status,'queued')
+    const check=new DatabaseSync(join(rig.root,'runtime','modules','juscite.schedule.board.db'),{readOnly:true})
+    try{
+      assert.equal(check.prepare('SELECT COUNT(*) n FROM reminder_dispatch WHERE event_id=?').get(bank.id).n,1)
+      assert.equal(check.prepare('SELECT COUNT(*) n FROM schedule_event WHERE event_type=?').get('保全').n,2)
+    }finally{check.close()}
+    assert.equal((await api('/deadlines/item?id='+car.id)).history.at(-1).kind,'preservation.release')
+    const {readFileSync}=await import('node:fs')
+    const built=readFileSync(new URL('../plugins/dsh-engine/schedule-links/client/schedule-client.js',import.meta.url),'utf8')
+    const clientSource=readFileSync(new URL('../plugins/dsh-engine/schedule-links/client/schedule-client-source.js',import.meta.url),'utf8')
+    assert.equal(built.split('window.__ModuleLoader__.load').length-1,1,'同插件一次构建仅一个 factory')
+    for(const needle of ['/deadlines/extract/start','/deadlines/extract/batch','/conflicts','/hearings/save'])assert.ok(built.includes(needle),'构建产物含客户端接线 '+needle)
+    for(const needle of ['保全到期推算','导出筛选结果','复读原页上下文'])assert.ok(clientSource.includes(needle),'客户端源含 '+needle)
+    const pkg=JSON.parse(readFileSync(new URL('../plugins/dsh-engine/schedule-links/package.json',import.meta.url),'utf8'))
+    for(const f of ['deadline-extract.js','preservation.js','calendar-data.js'])assert.ok(pkg.files.includes(f),'package.json files 含 '+f)
+    assert.ok(readFileSync(new URL('../plugins/dsh-engine/schedule-links/index.js',import.meta.url),'utf8').includes("'modelText'"),'schedule-links inject 声明 modelText')
+    console.log('P08-W04 preservation PASS')
+  }finally{await rig.close()}
+})

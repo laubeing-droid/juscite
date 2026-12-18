@@ -91,9 +91,9 @@ export function createCalendarService({db,hearings,ICAL,now=()=>new Date()}){
     for(const key of ['type','date','time','status','court','courtroom','chiefJudge','judge','clerk','caseId','caseTitle','caseNo','parties'])component.updatePropertyWithValue('x-juscite-'+key.toLowerCase(),hearing[key]||'')
     return component
   }
-  const exportIcs=(ids)=>{
+  const exportIcs=(ids,cases)=>{
     const calendar=new ICAL.Component(['vcalendar',[],[]]);calendar.updatePropertyWithValue('version','2.0');calendar.updatePropertyWithValue('prodid','-//Juscite//Calendar//ZH-CN');calendar.updatePropertyWithValue('calscale','GREGORIAN')
-    const hearingRows=ids?ids.map(id=>hearings.get(id)).filter(Boolean):db.prepare("SELECT id FROM schedule_event WHERE kind='hearing' ORDER BY start,id").all().map(row=>hearings.get(row.id))
+    const hearingRows=(ids?ids.map(id=>hearings.get(id)).filter(Boolean):db.prepare("SELECT id FROM schedule_event WHERE kind='hearing' ORDER BY start,id").all().map(row=>hearings.get(row.id))).filter(v=>!cases||!v.caseId||Object.hasOwn(cases,v.caseId))
     const used=new Set(hearingRows.map(row=>row.uid)),zones=new Map()
     // P13-W175（K0377）：导出映射读人工覆盖——manual_deleted=1 跳过该条；
     // manual_date 非空用人工日期替换抽取日期（uid/属性不变，SEQUENCE 随 revision 前进）。
@@ -241,7 +241,9 @@ export function mountCalendarFace(ctx,options){
   boardRoute('/calendar',['GET','HEAD'],async request=>{
     const query=new URL(request.url).searchParams,from=query.get('from'),to=query.get('to'),selected=query.get('selected')||from
     if(!dateOk(from)||!dateOk(to)||to<from||Date.parse(to)-Date.parse(from)>62*86400000||!dateOk(selected))fail('validation_error','日历须指定不超过63天的有效范围和所选日期')
-    const {Solar}=await deps(),service=await calendar(),rows=hearings.list({from,to,status:'all',pageSize:500}),external=service.external(from,to),allDeadlines=db.prepare("SELECT id,title,due_date date,case_id caseId,status FROM schedule_event WHERE kind='deadline' AND status='queued' AND due_date>=? AND due_date<=? ORDER BY due_date,id").all(from,to)
+    const visible=await options.visible(request,'')
+    const authorized=v=>!v.caseId||Object.hasOwn(visible,v.caseId)
+    const {Solar}=await deps(),service=await calendar(),rows=hearings.list({from,to,status:'all',pageSize:500},visible),external=service.external(from,to),allDeadlines=db.prepare("SELECT id,title,due_date date,case_id caseId,status FROM schedule_event WHERE kind='deadline' AND status='queued' AND due_date>=? AND due_date<=? ORDER BY due_date,id").all(from,to)
     let tasks=[],taskStatus='available'
     try{const response=await ownerRead('/v1/dsh/plugin-api/api/juscite-butler/tasks/calendar?'+new URLSearchParams({from,to}),request);tasks=response.tasks.map(row=>({...row,kind:'todo'}))}catch(error){taskStatus=error.status===401||error.status===403?'authorization_required':'unavailable'}
     const years=[...new Set([from.slice(0,4),to.slice(0,4)])],calendars=[]
@@ -249,10 +251,10 @@ export function mountCalendarFace(ctx,options){
     const days=[];for(let date=from;date<=to;date=addDays(date,1))days.push({date,lunar:calendarCulture(date,Solar).lunar})
     const hearingRows=db.prepare("SELECT id FROM schedule_event WHERE kind='hearing' AND substr(start,1,10)>=? AND substr(start,1,10)<=? ORDER BY start,id").all(from,to).map(row=>hearings.get(row.id))
     const events=db.prepare("SELECT id,title,start FROM schedule_event WHERE kind='event' AND substr(start,1,10)>=? AND substr(start,1,10)<=? ORDER BY start,id").all(from,to).map(row=>({...row,kind:'event',date:row.start.slice(0,10),time:row.start.slice(11,16)}))
-    return{ok:true,...rows,hearings:hearingRows,events,external:external.events,issues:external.issues,deadlines:allDeadlines.map(row=>({...row,kind:'deadline'})),tasks,sourceStatus:{todo:taskStatus,hearing:'available'},days,calendars,culture:calendarCulture(selected,Solar),aggregationEnd:addDays(selected,6)}
+    return{ok:true,...rows,hearings:hearingRows.filter(authorized),events,external:external.events,issues:external.issues,deadlines:allDeadlines.filter(authorized).map(row=>({...row,kind:'deadline'})),tasks,sourceStatus:{todo:taskStatus,hearing:'available'},days,calendars,culture:calendarCulture(selected,Solar),aggregationEnd:addDays(selected,6)}
   })
   boardRoute('/ics/import',['POST'],async request=>{const body=await readBody(request);return(await calendar()).importIcs(body?.text)})
-  boardRoute('/ics/export',['GET','HEAD'],async()=>({ok:true,fileName:'juscite-calendar.ics',contentType:'text/calendar; charset=utf-8',text:(await calendar()).exportIcs()}))
+  boardRoute('/ics/export',['GET','HEAD'],async request=>({ok:true,fileName:'juscite-calendar.ics',contentType:'text/calendar; charset=utf-8',text:(await calendar()).exportIcs(null,await options.visible(request,'hearing',null,true))}))
   let connections
   const connected=async()=>connections||(connections=createCalendarConnections({db,hearings,calendar:await calendar(),dav:options.dav||await import('tsdav'),keychain:ctx.keychain,authorize:options.authorize||((request,stepUp)=>ownerRead('/v1/dsh/plugin-api/api/juscite-workspace/access/authorize',request,stepUp)),assertOutbound:domain=>ctx.connection.assertOutbound(domain),...(options.fetchRemote?{fetch:options.fetchRemote}:{})}))
   boardRoute('/calendars/status',['GET','HEAD'],async request=>(await connected()).status(request))

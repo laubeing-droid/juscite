@@ -1,7 +1,7 @@
 # assets-src 正本哈希基线（issue #6 批1-01 资产正本化；sha256sum 格式，仓库根 `sha256sum -c` 可验）
 # 正本=packaging/assets-src（git 管辖）；排除 __pycache__/.pyc；单文件上限 50MB（>52428800B 拒收）
 # 公共脱敏运行依赖=vendor/anonymizer-runtime（离线stage缓存；来源与版本见packaging/anonymizer-runtime-lock.json，保留各原许可）；NER/OCR私有模型不入册不随包
-# 21075 files, 1267780429 bytes
+# 21077 files, 1267781810 bytes
 51510a6e63c59a35d8a47fbaebdfb01bcc39c4ec7c8fc914f8839e9f2428c838  packaging/assets-src/anonymizer-runtime/dsh-bundle/SOURCE.md
 7992a39d6cde5e050eb78461a8bf9ad986175a94826e835c110b3967290bd249  packaging/assets-src/anonymizer-runtime/dsh-bundle/client/client.js
 6128720f70e860f58550266318ba9ce5f46b282de6fe9adaa78b78cd0592857c  packaging/assets-src/anonymizer-runtime/dsh-bundle/cordis.patch.yml
@@ -19085,6 +19085,8 @@ b589c24d15a118ee518b26a72468694eef89f83634a8b7e47cc61416d908527d  packaging/asse
 16101cdec3e4558ced31abafe3ab736a81a15b516a1e35e764365ff221357b17  packaging/assets-src/skills/cross-skill-document-templates/msa-review/template.docx
 f9e5dd93f43fb467a44e2ca57d67b6cf22a011cf56978b45e762b83fdb13d4ae  packaging/assets-src/skills/data-compliance-ai-rd/SKILL.md
 716226e78d4c4f7f668931ee6ef322c74b45a47431865664e9a193cf50ba75ae  packaging/assets-src/skills/data-compliance-ai-rd/skill.json
+2ebe2e0508e0e857de374cf3a5a7068d0625304bb5d659f49d3ef1deafd4ff22  packaging/assets-src/skills/deadline-extraction/SKILL.md
+1e5c598ebb58ecba84aff816a37bc2680191544e98164414aa0a051b4ae182db  packaging/assets-src/skills/deadline-extraction/SOURCE.md
 c1a6c2f75ebaf5845305ecc9868b1e66d3c22757fb4112fe3dc5efe4a8a7bbf5  packaging/assets-src/skills/deal-redux/LICENSE.txt
 1c2409fa93990b1d8e438fb15e3f210767f62b49d3749882a3af60a84f8e1ef4  packaging/assets-src/skills/deal-redux/SKILL.md
 1bfc1a677064dbcfacbdd49a94ff5feac2c105723654717823595aedcd85ea65  packaging/assets-src/skills/deal-redux/SOURCE.md

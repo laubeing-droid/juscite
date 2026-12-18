@@ -96,7 +96,7 @@ function Calculation({ value }) {
     value.calendars.length ? h("ul", null, value.calendars.map((calendar) => h(
       "li",
       { key: calendar.year },
-      `${calendar.year} \u5E74 \xB7 ${calendar.version} \xB7 ${calendar.source.notice} `,
+      `${calendar.country || "CN"} / ${calendar.region || "\u5168\u56FD"} \xB7 ${calendar.year} \u5E74 \xB7 ${calendar.version} \xB7 ${calendar.source.notice} `,
       calendar.source.url && h("a", { href: calendar.source.url, target: "_blank", rel: "noreferrer" }, "\u67E5\u770B\u5E74\u5EA6\u6765\u6E90"),
       h("small", null, `\u6765\u6E90\u53D1\u5E03\u65E5\u671F ${calendar.source.published_on || "\u672A\u5217\u660E"} \xB7 \u6765\u6E90\u6838\u5BF9\u65E5\u671F ${calendar.source.fetched_on || "\u672A\u5217\u660E"}`)
     ))) : h("p", { className: "muted" }, "\u672C\u6B21\u4E3A\u660E\u786E\u4E0D\u987A\u5EF6\u7684\u81EA\u7136\u65E5\u8FD0\u7B97\uFF0C\u672A\u501F\u7528\u7F3A\u5E74\u65E5\u5386\u3002"),
@@ -112,13 +112,14 @@ function DeadlinesPage({ navigationTarget, onNavigateApplication } = {}) {
   const [busy, setBusy] = useState(false), [loading, setLoading] = useState(true), [conflict, setConflict] = useState(false);
   const [trayEnabled, setTrayEnabled] = useState(() => readTrayEnabled());
   const [summary, setSummary] = useState(null);
+  const [filters, setFilters] = useState({});
   const serial = useRef(0), nodeSerial = useRef(0), heading = useId();
   const nameOfCase = (id) => cases.find((row) => row.id === id)?.title || (id ? "\u5173\u8054\u6848\u4EF6 \xB7 " + id.slice(-6) : "\u672A\u5173\u8054\u6848\u4EF6");
   async function load() {
     const sequence = ++serial.current;
     setLoading(true);
     try {
-      const value = await request("/deadlines?" + new URLSearchParams({ status, window: windowMode, caseId, q: query, page, pageSize: 20 }));
+      const value = await request("/deadlines?" + new URLSearchParams({ ...filters, status, window: windowMode, caseId, q: query, page, pageSize: 20 }));
       if (serial.current === sequence) {
         setData(value);
         setError("");
@@ -187,7 +188,7 @@ function DeadlinesPage({ navigationTarget, onNavigateApplication } = {}) {
       clearInterval(timer);
       serial.current++;
     };
-  }, [status, windowMode, caseId, query, page]);
+  }, [filters, status, windowMode, caseId, query, page]);
   useEffect(() => {
     let active = true;
     request("/v1/dsh/plugin-api/api/juscite-cases/workbench/cases", void 0, true).then((value) => {
@@ -321,6 +322,11 @@ function DeadlinesPage({ navigationTarget, onNavigateApplication } = {}) {
       expectedRevision: form.expectedRevision,
       title: form.title,
       description: form.description,
+      type: form.type || void 0,
+      assignee: form.assignee,
+      assigneeName: form.assigneeName,
+      candidate: form.candidate,
+      sourceConfirmed: form.sourceConfirmed,
       caseId: form.caseId,
       nodeId: form.nodeId,
       mode: form.mode,
@@ -387,6 +393,16 @@ function DeadlinesPage({ navigationTarget, onNavigateApplication } = {}) {
         }, { disabled: busy })
       )
     ),
+    h(ScanPanel, { cases, accept: (row) => {
+      const next = newDeadline({ caseId: row.caseId, candidate: row, title: row.title, description: row.quote, mode: "computed" });
+      setForm(next);
+      setPreview(null);
+      setConfirmed(false);
+      setError("");
+      setDetail(null);
+    } }),
+    detail?.deadline?.origin && h("article", null, h("p", null, detail.deadline.stale ? "\u6765\u6E90\u5DF2\u53D8\u5316\uFF08stale\uFF09\uFF0C\u4FDD\u7559\u5DF2\u767B\u8BB0\u65E5\u671F\uFF0C\u8BF7\u4EBA\u5DE5\u6838\u5BF9" : "\u5DF2\u590D\u8BFB\u767B\u8BB0\u6765\u6E90"), h(Evidence, { row: detail.deadline.origin })),
+    h(Advanced, { filters, change: (v) => pick(setFilters, v, filters), path: "/deadlines", params: { status, window: windowMode, caseId, q: query } }),
     caseError && h("p", { className: "muted" }, "\u6848\u4EF6\u6216\u8282\u70B9\u6E05\u5355\u6682\u4E0D\u53EF\u8BFB\u53D6\uFF1A" + caseError),
     form && h(
       "form",
@@ -397,10 +413,25 @@ function DeadlinesPage({ navigationTarget, onNavigateApplication } = {}) {
       h(
         "div",
         { className: "juscite-schedule-grid" },
+        h(Field, { label: "\u627F\u529E\u6807\u8BC6", value: form.assignee || "", onChange: (e) => changeForm({ assignee: e.target.value }, false) }),
+        h(Field, { label: "\u627F\u529E\u663E\u793A\u540D\uFF08\u81EA\u586B\uFF0C\u672A\u9A8C\u8BC1\uFF09", value: form.assigneeName || "", onChange: (e) => changeForm({ assigneeName: e.target.value }, false) }),
+        h(Field, { label: "\u671F\u9650\u7C7B\u578B", value: form.type || "", onChange: (e) => changeForm({ type: e.target.value }, false) }),
+        form.candidate && h(
+          import_react.default.Fragment,
+          null,
+          h(Evidence, { row: form.candidate }),
+          h("label", null, h("input", { type: "checkbox", required: true, checked: !!form.sourceConfirmed, onChange: (e) => changeForm({ sourceConfirmed: e.target.checked }, false) }), "\u5DF2\u6838\u5BF9\u6765\u6E90\u3001\u8D77\u7B97\u4E8B\u4EF6\u53CA\u671F\u95F4\uFF0C\u6309\u4E0B\u65B9\u5B9E\u9645\u4F9D\u636E\u9884\u89C8")
+        ),
         h("label", { className: "wide" }, "\u671F\u9650\u6807\u9898", h("input", { required: true, autoFocus: true, value: form.title, onChange: (event) => changeForm({ title: event.target.value }, false) })),
-        h("label", null, "\u5173\u8054\u6848\u4EF6", h("select", { "aria-label": "\u5173\u8054\u6848\u4EF6", value: form.caseId, onChange: (event) => changeForm({ caseId: event.target.value, nodeId: "" }) }, h("option", { value: "" }, "\u672A\u5173\u8054\u6848\u4EF6"), cases.map((row) => h("option", { key: row.id, value: row.id }, row.title)))),
+        h("label", null, "\u5173\u8054\u6848\u4EF6", h("select", { "aria-label": "\u5173\u8054\u6848\u4EF6", value: form.caseId, disabled: !!form.candidate || !!form.origin, onChange: (event) => changeForm({ caseId: event.target.value, nodeId: "" }) }, h("option", { value: "" }, "\u672A\u5173\u8054\u6848\u4EF6"), cases.map((row) => h("option", { key: row.id, value: row.id }, row.title)))),
         h("label", null, "\u7A0B\u5E8F\u8282\u70B9", h("select", { "aria-label": "\u7A0B\u5E8F\u8282\u70B9", value: form.nodeId, disabled: !form.caseId, onChange: (event) => changeForm({ nodeId: event.target.value }) }, h("option", { value: "" }, "\u4E0D\u5173\u8054\u8282\u70B9"), nodes.map((node) => h("option", { key: node.id, value: node.id }, node.name)))),
-        h("label", { className: "wide" }, "\u767B\u8BB0\u65B9\u5F0F", h("select", { "aria-label": "\u767B\u8BB0\u65B9\u5F0F", value: form.mode, onChange: (event) => changeForm({ mode: event.target.value }) }, h("option", { value: "manual" }, "\u6309\u5B9E\u9645\u901A\u77E5\u6216\u5DF2\u77E5\u65E5\u671F\u767B\u8BB0"), h("option", { value: "computed" }, "\u6309\u5DF2\u6838\u5BF9\u89C4\u5219\u63A8\u7B97\u5E76\u590D\u6838"))),
+        h("label", { className: "wide" }, "\u767B\u8BB0\u65B9\u5F0F", h("select", { "aria-label": "\u767B\u8BB0\u65B9\u5F0F", value: form.mode, disabled: !!form.candidate, onChange: (event) => changeForm({ mode: event.target.value }) }, h("option", { value: "manual" }, "\u6309\u5B9E\u9645\u901A\u77E5\u6216\u5DF2\u77E5\u65E5\u671F\u767B\u8BB0"), h("option", { value: "computed" }, "\u6309\u5DF2\u6838\u5BF9\u89C4\u5219\u63A8\u7B97\u5E76\u590D\u6838"))),
+        form.mode === "computed" && h(
+          import_react.default.Fragment,
+          null,
+          h(Field, { label: "\u56FD\u5BB6\u4EE3\u7801", value: form.computation.country ?? "CN", onChange: (e) => changeComputation({ country: e.target.value.toUpperCase() }) }),
+          h(Field, { label: "\u5730\u533A\u4EE3\u7801\uFF08\u7559\u7A7A\u4E3A\u5168\u56FD\uFF09", value: form.computation.region || "", onChange: (e) => changeComputation({ region: e.target.value || null }) })
+        ),
         form.mode === "manual" ? h("label", null, "\u5230\u671F\u65E5", h("input", { required: true, type: "date", value: form.dueDate, onChange: (event) => changeForm({ dueDate: event.target.value }) })) : h(
           import_react.default.Fragment,
           null,
@@ -465,7 +496,7 @@ function DeadlinesPage({ navigationTarget, onNavigateApplication } = {}) {
       h("tbody", null, data.deadlines.map((deadline) => h(
         "tr",
         { key: deadline.id, "data-deadline-id": deadline.id },
-        h("td", { "data-label": "\u671F\u9650" }, h("strong", null, deadline.title), h("small", null, deadline.calculation ? "\u671F\u95F4\u63A8\u7B97\uFF0C\u7ECF\u7528\u6237\u786E\u8BA4" : "\u4EBA\u5DE5\u767B\u8BB0")),
+        h("td", { "data-label": "\u671F\u9650" }, h("strong", null, deadline.title), h("small", null, [deadline.type, deadline.assignee, deadline.assigneeName].filter(Boolean).join(" \xB7 ")), h("small", null, deadline.calculation ? "\u671F\u95F4\u63A8\u7B97\uFF0C\u7ECF\u7528\u6237\u786E\u8BA4" : "\u4EBA\u5DE5\u767B\u8BB0")),
         h("td", { "data-label": "\u5230\u671F / \u5269\u4F59", className: deadline.remainingDays < 0 ? "error" : "" }, deadline.dueDate, h("small", null, deadline.remainingDays === null ? "\u2014" : deadline.remainingDays < 0 ? `\u903E\u671F ${-deadline.remainingDays} \u5929` : deadline.remainingDays === 0 ? "\u4ECA\u5929\u5230\u671F" : `\u5269\u4F59 ${deadline.remainingDays} \u5929`)),
         h("td", { "data-label": "\u5173\u8054\u6848\u4EF6" }, nameOfCase(deadline.caseId)),
         h("td", { "data-label": "\u72B6\u6001" }, states[deadline.status]),
@@ -548,13 +579,41 @@ function RescheduleModal({ initial, save, close, busy, error }) {
 }
 function HearingEditor({ initial, cases, save, close, busy, error }) {
   const [value, setValue] = useState(initial), [query, setQuery] = useState("");
-  const set = (key, next) => setValue((previous) => ({ ...previous, [key]: next, ...previous.externalId && key !== "courtNoticeConfirmed" ? { courtNoticeConfirmed: false } : {} }));
+  const [review, reviewed] = useState(null), [note, explain] = useState(""), [override, approve] = useState(false), [issue, warn] = useState(""), [located, locate] = useState(null);
+  const sequence = useRef(0);
+  const set = (key, next) => {
+    sequence.current++;
+    reviewed(null);
+    approve(false);
+    explain("");
+    setValue((previous) => ({ ...previous, [key]: next, ...previous.externalId && key !== "courtNoticeConfirmed" ? { courtNoticeConfirmed: false } : {} }));
+  };
+  const submit = async (event) => {
+    event.preventDefault();
+    const seq = ++sequence.current;
+    warn("");
+    try {
+      const input = { ...value, estimatedMinutes: value.estimatedMinutes ? Number(value.estimatedMinutes) : null };
+      const result = await request("/conflicts", { date: value.date, time: value.time, assignee: value.assignee, actualEnd: value.actualEnd, estimatedMinutes: input.estimatedMinutes, excludeId: value.id });
+      if (seq !== sequence.current) return;
+      if (result.incomplete || result.items.length) {
+        if (!override || !note.trim() || JSON.stringify(result) !== JSON.stringify(review)) {
+          reviewed(result);
+          approve(false);
+          return;
+        }
+      }
+      save({ ...input, reviewedConflicts: result.items, conflictNote: note });
+    } catch (e) {
+      warn(e.message);
+    }
+  };
+  useEffect(() => () => {
+    sequence.current++;
+  }, []);
   return h(CalendarModal, { title: value.id ? "\u7F16\u8F91\u4F20\u7968\u5EAD\u671F" : "\u65B0\u589E\u5F00\u5EAD\uFF08\u4F20\u7968\u5F55\u5165\uFF09", close: () => {
     if (!busy) close();
-  } }, h("form", { onSubmit: (event) => {
-    event.preventDefault();
-    save(value);
-  } }, h("p", { className: "muted" }, "\u8BF7\u6838\u5BF9\u6CD5\u9662\u901A\u77E5\u540E\u767B\u8BB0\u3002\u65E5\u671F\u6216\u65F6\u95F4\u6539\u53D8\u540E\u6807\u4E3A\u300C\u5DF2\u6539\u671F\u300D\uFF0C\u987B\u6309\u5B9E\u9645\u4E8B\u5B9E\u91CD\u65B0\u786E\u8BA4\u3002"), h(
+  } }, h("form", { onSubmit: submit }, h("p", { className: "muted" }, "\u8BF7\u6838\u5BF9\u6CD5\u9662\u901A\u77E5\u540E\u767B\u8BB0\u3002\u65E5\u671F\u6216\u65F6\u95F4\u6539\u53D8\u540E\u6807\u4E3A\u300C\u5DF2\u6539\u671F\u300D\uFF0C\u987B\u6309\u5B9E\u9645\u4E8B\u5B9E\u91CD\u65B0\u786E\u8BA4\u3002"), h(
     "div",
     { className: "juscite-schedule-grid" },
     h(Field, { label: "\u641C\u7D22\u5173\u8054\u6848\u4EF6", value: query, onChange: (event) => setQuery(event.target.value), placeholder: "\u6848\u53F7\u3001\u6848\u4EF6\u540D\u6216\u5F53\u4E8B\u4EBA" }),
@@ -562,6 +621,32 @@ function HearingEditor({ initial, cases, save, close, busy, error }) {
     h("label", null, "\u5EAD\u671F\u7C7B\u578B", h("select", { "aria-label": "\u5EAD\u671F\u7C7B\u578B", value: value.type, onChange: (event) => set("type", event.target.value) }, ["\u5F00\u5EAD", "\u8C08\u8BDD", "\u5BA3\u5224", "\u5EAD\u524D\u4F1A\u8BAE"].map((type) => h("option", { key: type }, type)))),
     h(Field, { label: "\u65E5\u671F", type: "date", required: true, value: value.date, onChange: (event) => set("date", event.target.value) }),
     h(Field, { label: "\u65F6\u95F4\uFF08\u5317\u4EAC\u65F6\u95F4\uFF09", type: "time", required: true, value: value.time, onChange: (event) => set("time", event.target.value) }),
+    h(Field, { label: "\u627F\u529E\u6807\u8BC6", value: value.assignee || "", onChange: (e) => set("assignee", e.target.value) }),
+    h(Field, { label: "\u627F\u529E\u663E\u793A\u540D\uFF08\u81EA\u586B\uFF0C\u672A\u9A8C\u8BC1\uFF09", value: value.assigneeName || "", onChange: (e) => set("assigneeName", e.target.value) }),
+    h(Field, { label: "\u5B9E\u9645\u7ED3\u675F\uFF08\u5317\u4EAC\u65F6\u95F4\uFF09", type: "datetime-local", value: value.actualEnd || "", onChange: (e) => set("actualEnd", e.target.value) }),
+    h(Field, { label: "\u9884\u8BA1\u5206\u949F\u6570", type: "number", min: 1, max: 10080, disabled: !!value.actualEnd, value: value.estimatedMinutes ?? "", onChange: (e) => set("estimatedMinutes", e.target.value) }),
+    review && h(
+      "section",
+      { className: "wide" },
+      h("strong", null, review.incomplete ? "\u7ED3\u675F\u65F6\u95F4\u4E0D\u660E\u786E\uFF0C\u8986\u76D6\u4E0D\u8DB3\uFF0C\u8BF7\u4EBA\u5DE5\u6838\u5BF9" : "\u53D1\u73B0\u6392\u671F\u51B2\u7A81"),
+      review.items.map((v) => h(
+        "details",
+        { key: v.eventId },
+        h("summary", null, v.title + " \xB7 " + v.start + " \xB7 " + v.coverage),
+        h("p", null, (v.caseId || "\u672A\u5173\u8054\u6848\u4EF6") + " / " + v.eventId + " \xB7 \u7248\u672C " + v.revision + " \xB7 " + (v.end || "\u7ED3\u675F\u672A\u660E")),
+        v.kind === "hearing" && button("\u67E5\u770B\u51B2\u7A81\u5EAD\u671F", async () => {
+          try {
+            locate((await request("/hearings/item?id=" + encodeURIComponent(v.eventId))).hearing);
+          } catch (e) {
+            warn(e.message);
+          }
+        }),
+        located?.id === v.eventId && h("p", null, [located.caseNo, located.court, located.courtroom, located.time, located.notes].join(" \xB7 "))
+      )),
+      h(Field, { label: "\u4ECD\u8981\u767B\u8BB0\u7684\u539F\u56E0", required: true, value: note, onChange: (e) => explain(e.target.value) }),
+      h("label", null, h("input", { type: "checkbox", required: true, checked: override, onChange: (e) => approve(e.target.checked) }), "\u5DF2\u6838\u5BF9\uFF0C\u4ECD\u8981\u767B\u8BB0")
+    ),
+    issue && h("p", { role: "alert" }, issue),
     ...[["court", "\u627F\u529E\u6CD5\u9662"], ["courtroom", "\u6CD5\u5EAD / \u623F\u95F4"], ["chiefJudge", "\u5BA1\u5224\u957F"], ["judge", "\u627F\u529E\u6CD5\u5B98"], ["clerk", "\u4E66\u8BB0\u5458"]].map(([key, label]) => h(Field, { key, label, value: value[key], onChange: (event) => set(key, event.target.value) })),
     h("label", { className: "wide" }, "\u5907\u6CE8", h("textarea", { rows: 3, value: value.notes, onChange: (event) => set("notes", event.target.value) }))
   ), value.externalId && h(import_react.default.Fragment, null, h("p", { className: "muted" }, "\u4EE5\u4E0B\u5916\u90E8\u63D0\u793A\u5C1A\u672A\u6838\u5BF9\uFF1B\u8BF7\u4EE5\u6CD5\u9662\u901A\u77E5\u590D\u6838\u6BCF\u9879\u5185\u5BB9\u3002"), h("label", null, "\u6838\u5BF9\u540E\u7684\u5EAD\u671F\u72B6\u6001", h("select", { "aria-label": "\u6838\u5BF9\u540E\u7684\u5EAD\u671F\u72B6\u6001", value: value.confirmedState || "planned", onChange: (event) => set("confirmedState", event.target.value) }, Object.entries(hearingStates).map(([key, label]) => h("option", { key, value: key }, label)))), h("label", { className: "juscite-schedule-confirm" }, h("input", { type: "checkbox", checked: value.courtNoticeConfirmed === true, onChange: (event) => set("courtNoticeConfirmed", event.target.checked) }), "\u6211\u5DF2\u6838\u5BF9\u6CD5\u9662\u901A\u77E5\u5E76\u786E\u8BA4\u672C\u6B21\u767B\u8BB0")), error && h("p", { role: "alert", className: "error" }, error), h("div", { className: "juscite-schedule-actions" }, h("button", { type: "submit", className: "juscite-schedule-button primary", disabled: busy || value.externalId && !value.courtNoticeConfirmed }, busy ? "\u4FDD\u5B58\u4E2D\u2026" : "\u4FDD\u5B58\u5EAD\u671F"), button("\u53D6\u6D88\u7F16\u8F91", close, { disabled: busy }))));
@@ -644,6 +729,7 @@ function HearingCalendarPage({ navigationTarget, onNavigateApplication } = {}) {
   const [now, setNow] = useState(Date.now()), today = dateOf(new Date(now)), [month, setMonth] = useState(today.slice(0, 7)), [selected, setSelected] = useState(today), [view, setView] = useState("month");
   const [data, setData] = useState(null), [listing, setListing] = useState(null), [status, setStatus] = useState("all"), [query, setQuery] = useState(""), [sort, setSort] = useState("start"), [direction, setDirection] = useState("asc"), [page, setPage] = useState(1);
   const [form, setForm] = useState(null), [detail, setDetail] = useState(null), [connections, setConnections] = useState(false), [cases, setCases] = useState([]), [error, setError] = useState(""), [notice, setNotice] = useState(""), [busy, setBusy] = useState(false), [loading, setLoading] = useState(true);
+  const [filters, setFilters] = useState({});
   const [overrides, setOverrides] = useState({}), [reschedule, setReschedule] = useState(null);
   const loadOverrides = async () => {
     try {
@@ -675,7 +761,7 @@ function HearingCalendarPage({ navigationTarget, onNavigateApplication } = {}) {
   async function loadList() {
     const seq = ++listSerial.current;
     try {
-      const value = await request("/hearings?" + new URLSearchParams({ status, q: query, sort, direction, page, pageSize: 20 }));
+      const value = await request("/hearings?" + new URLSearchParams({ ...filters, status, q: query, sort, direction, page, pageSize: 20 }));
       if (seq === listSerial.current) setListing(value);
     } catch (failure) {
       if (seq === listSerial.current) {
@@ -700,7 +786,7 @@ function HearingCalendarPage({ navigationTarget, onNavigateApplication } = {}) {
     return () => {
       listSerial.current++;
     };
-  }, [status, query, sort, direction, page]);
+  }, [filters, status, query, sort, direction, page]);
   useEffect(() => {
     const refresh = () => {
       void loadCalendar();
@@ -715,7 +801,7 @@ function HearingCalendarPage({ navigationTarget, onNavigateApplication } = {}) {
       window.removeEventListener("juscite-business-facts-changed", refresh);
       clearInterval(timer);
     };
-  }, [month, selected, status, query, sort, direction, page]);
+  }, [month, selected, filters, status, query, sort, direction, page]);
   useEffect(() => {
     let live = true;
     request("/v1/dsh/plugin-api/api/juscite-cases/workbench/cases", void 0, true).then((value) => {
@@ -919,6 +1005,11 @@ function HearingCalendarPage({ navigationTarget, onNavigateApplication } = {}) {
   const listView = h(
     "section",
     { "aria-label": "\u6392\u671F\u5217\u8868" },
+    h(Advanced, { filters, change: (v) => {
+      setFilters(v);
+      setPage(1);
+      setListing(null);
+    }, path: "/hearings", params: { status, q: query, sort, direction } }),
     h("label", { className: "juscite-calendar-search" }, "\u641C\u7D22\u6848\u53F7 / \u5F53\u4E8B\u4EBA / \u6CD5\u5EAD / \u5BA1\u5224\u957F", h("input", { value: query, onChange: (event) => {
       setQuery(event.target.value);
       setPage(1);
@@ -956,6 +1047,7 @@ function HearingCalendarPage({ navigationTarget, onNavigateApplication } = {}) {
     }, { disabled: loading || busy }), button("\u8FDE\u63A5\u65E5\u5386", () => setConnections(true), { disabled: busy }), button("\u5BFC\u5165\u65E5\u7A0B", () => file.current.click(), { disabled: busy }), button("\u5BFC\u51FA\u65E5\u5386", exportFile, { disabled: busy }), button("\u65B0\u589E\u5F00\u5EAD", () => open(), { className: "juscite-schedule-button primary", disabled: busy }), h("input", { ref: file, type: "file", hidden: true, accept: ".ics,text/calendar", "aria-label": "\u9009\u62E9ICS\u65E5\u7A0B\u6587\u4EF6", onChange: (event) => {
       void importFile(event);
     } })),
+    h(ScanPanel, { cases, preservation: true }),
     !form && error && h("p", { role: "alert", className: "error" }, error),
     notice && h("p", { role: "status", className: "notice" }, notice),
     problems.map((text) => h("p", { key: text, role: "status", className: "muted" }, text)),
@@ -1548,6 +1640,198 @@ function CaseScheduleTab({ caseId, setCaseId, cases, nameOfCase, onNavigateAppli
       tableOf("\u5F85\u786E\u8BA4\uFF08\u6765\u6E90\u63D0\u53D6\u5019\u9009\uFF09", pending, rowActions),
       tableOf("\u7B49\u5F85\u6765\u6E90\u786E\u8BA4\uFF08\u6709\u6765\u6E90\u6750\u6599\u3001\u5C1A\u672A\u786E\u8BA4\u751F\u6548\uFF09", waiting, rowActions),
       tableOf("\u5DF2\u751F\u6548\u8BB0\u5F55", effective, rowActions)
+    )
+  );
+}
+function Advanced({ filters, change, path, params }) {
+  const [error, setError] = useState("");
+  async function download() {
+    try {
+      const rows = [];
+      for (let page = 1; ; page++) {
+        const result = await request(path + "?" + new URLSearchParams({ ...params, ...filters, page, pageSize: 100, export: 1 }));
+        const chunk = result[path.slice(1)];
+        rows.push(...chunk);
+        if (rows.length >= result.total) break;
+        if (!chunk.length) throw Error("\u5217\u8868\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u5BFC\u51FA");
+      }
+      if (!rows.length) throw Error("\u6CA1\u6709\u6709\u6743\u5BFC\u51FA\u7684\u5339\u914D\u8BB0\u5F55");
+      const url = URL.createObjectURL(new Blob([JSON.stringify(rows, null, 2)], { type: "application/json" }));
+      const link = document.createElement("a");
+      link.download = "\u5DF2\u7B5B\u9009\u65E5\u7A0B.json";
+      link.href = url;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1e3);
+      setError("");
+    } catch (e) {
+      setError(e.message);
+    }
+  }
+  return h(
+    "div",
+    { className: "juscite-schedule-grid" },
+    ...[["from", "\u8D77\u59CB\u65E5"], ["to", "\u622A\u81F3\u65E5"], ["assignee", "\u627F\u529E\u6807\u8BC6"], ["type", "\u7C7B\u578B\uFF08\u591A\u9879\u7528\u9017\u53F7\u9694\u5F00\uFF09"]].map(([key, label]) => h(Field, { key, label, type: ["from", "to"].includes(key) ? "date" : "text", value: filters[key] || "", onChange: (e) => change({ ...filters, [key]: e.target.value.replaceAll("\uFF0C", ",") }) })),
+    button("\u5BFC\u51FA\u7B5B\u9009\u7ED3\u679C", download),
+    error && h("p", { role: "alert" }, error)
+  );
+}
+function Evidence({ row }) {
+  const [context, update] = useState(null);
+  const locate = async () => {
+    try {
+      const value = await request("/deadlines/extract/start", { caseId: row.caseId, locate: row });
+      update({ row, value });
+    } catch (error) {
+      update({ row, error: error.message });
+    }
+  };
+  return h(
+    "div",
+    { style: { overflowWrap: "anywhere" } },
+    h("strong", null, row.title + " \xB7 " + (row.date || "\u5F85\u6838")),
+    h("p", null, [row.assetKey, row.start, row.ruleVersion, row.basis, row.period, row.trigger, row.reason].filter(Boolean).join(" \xB7 ")),
+    row.quote && h(
+      "details",
+      null,
+      h("summary", null, row.materialId + " \xB7 " + row.revision + " \xB7 \u7B2C" + row.page + "\u9875 \xB7 \u7B2C" + row.segment + "\u6BB5 \xB7 \u5B57\u7B26 " + row.offset + "\u2013" + row.end),
+      h("blockquote", null, row.quote),
+      button("\u590D\u8BFB\u539F\u9875\u4E0A\u4E0B\u6587", locate),
+      context?.row === row && (context.error ? h("p", { role: "alert" }, context.error) : h("p", null, context.value.before, h("mark", null, context.value.quote), context.value.after))
+    )
+  );
+}
+function ScanPanel({ cases, preservation = false, accept }) {
+  const [opened, setOpen] = useState(false), [caseId, pick] = useState(""), [items, setItems] = useState([]), [materialId, select] = useState("");
+  const [model, setModel] = useState(""), [plan, setPlan] = useState(null), [rows, setRows] = useState([]), [message, note] = useState("");
+  const [busy, working] = useState(false), [checked, tick] = useState([]), [active, setActive] = useState(null), [allow, setAllow] = useState(false);
+  const seq = useRef(0), stop = useRef(false), current = useRef(null);
+  const mode = preservation ? "preservation" : "extract";
+  const start = "/deadlines/extract/start", batch = "/deadlines/extract/batch";
+  const halt = () => {
+    stop.current = true;
+    if (current.current) request(batch, { ...current.current, cancel: true }).catch((e) => note(e.message));
+  };
+  useEffect(() => () => {
+    seq.current++;
+    halt();
+  }, []);
+  async function run(action) {
+    const id = ++seq.current;
+    note("");
+    working(true);
+    stop.current = false;
+    try {
+      await action(id);
+    } catch (e) {
+      if (id === seq.current) note(e.message);
+    } finally {
+      if (id === seq.current) {
+        working(false);
+        setActive(null);
+        current.current = null;
+      }
+    }
+  }
+  function clear() {
+    setRows([]);
+    setPlan(null);
+    tick([]);
+    setAllow(false);
+    note("");
+  }
+  function choose(id) {
+    clear();
+    pick(id);
+    select("");
+    setItems([]);
+    if (id && preservation) run(async () => setItems((await request(start, { caseId: id, list: true })).items));
+  }
+  async function process(value, previous) {
+    let results = previous.filter((r) => r.status === "done" || r.candidates);
+    setRows(results);
+    for (let batchId = 1; batchId <= value.batchCount && !stop.current; batchId++) {
+      if (results.some((r) => r.batchId === batchId)) continue;
+      current.current = { caseId, scanId: value.scanId, batchId };
+      setActive(batchId);
+      if (!preservation) setAllow(false);
+      const result = await request(batch, { ...current.current, model, allowOutbound: allow });
+      results = [...results, result];
+      setRows(results);
+      if (!preservation) break;
+    }
+    setAllow(false);
+  }
+  function begin(resume) {
+    clear();
+    run(async () => {
+      const value = await request(start, { caseId, mode, materialId, resume });
+      setPlan(value);
+      if (preservation) await process(value, value.results || []);
+      else setRows((value.results || []).filter((r) => r.status === "done"));
+    });
+  }
+  const candidates = rows.flatMap((row) => row.candidates || []);
+  const valid = candidates.filter((r) => r.date && !r.release);
+  const store = (selected) => run(async () => {
+    let n = 0;
+    for (const row of selected) {
+      if (stop.current) break;
+      const data = { caseId, mode: "manual", title: row.title, dueDate: row.date, type: "\u4FDD\u5168", candidate: row, sourceConfirmed: true };
+      if (row.release) {
+        const matches = (await request("/deadlines?" + new URLSearchParams({ caseId, type: "\u4FDD\u5168", pageSize: 100 }))).deadlines.filter((v2) => v2.origin?.assetKey === row.assetKey);
+        if (matches.length !== 1) throw Error("\u8BF7\u5148\u5728\u671F\u9650\u9875\u786E\u8BA4\u552F\u4E00\u5173\u8054\u7684\u4FDD\u5168\u8BB0\u5F55");
+        const v = matches[0];
+        if (!window.confirm("\u786E\u8BA4\u89E3\u9664 " + v.title + "\uFF08" + v.dueDate + "\uFF09\u5E76\u53D6\u6D88\u8BE5\u6761\u671F\u9650\uFF1F")) return;
+        Object.assign(data, { releaseId: v.id, releaseRevision: v.revision });
+      }
+      const result = await request("/deadlines/save", data);
+      n++;
+      note("\u5DF2\u5904\u7406 " + n + " \u9879\uFF0C\u6700\u8FD1\u4E00\u9879 " + result.deadline.id + (result.preserved ? " \xB7 \u5DF2\u4FDD\u7559\u539F\u767B\u8BB0\uFF0C\u8BF7\u6838\u5BF9\u662F\u5426\u8FC7\u671F" : ""));
+      window.dispatchEvent(new Event("juscite-business-facts-changed"));
+    }
+    tick([]);
+  });
+  return h(
+    "section",
+    { className: "juscite-schedule-detail" },
+    button(preservation ? "\u4FDD\u5168\u5230\u671F\u63A8\u7B97" : "\u4ECE\u6750\u6599\u63D0\u53D6\u671F\u9650", () => setOpen(!opened), { "aria-expanded": opened, disabled: busy }),
+    opened && h(
+      import_react.default.Fragment,
+      null,
+      h("p", null, "\u4EC5\u4F9B\u590D\u6838\u3002\u8BF7\u6838\u5BF9\u539F\u4EF6\u3001\u8D77\u7B97\u4E8B\u5B9E\u3001\u671F\u9650\u4E0E\u9002\u7528\u4F9D\u636E\uFF0C\u6CD5\u5F8B\u6548\u529B\u672A\u77E5\u3002"),
+      h("label", null, "\u626B\u63CF\u6848\u4EF6", h("select", { disabled: busy, value: caseId, onChange: (e) => choose(e.target.value) }, h("option", { value: "" }, "\u8BF7\u9009\u62E9\u6848\u4EF6"), cases.map((v) => h("option", { key: v.id, value: v.id }, v.title)))),
+      preservation && h("label", null, "\u88C1\u5B9A\u6750\u6599", h("select", { disabled: busy, value: materialId, onChange: (e) => {
+        clear();
+        select(e.target.value);
+      } }, h("option", { value: "" }, "\u8BF7\u9009\u62E9\u6750\u6599"), items.map((v) => h("option", { key: v.document, value: v.document }, v.title)))),
+      button("\u672C\u673A\u626B\u63CF", () => begin(false), { disabled: busy || !caseId || preservation && !materialId }),
+      button("\u6062\u590D\u4E0A\u6B21\u6279\u6B21", () => begin(true), { disabled: busy || !caseId }),
+      busy && button("\u505C\u6B62\u5904\u7406", halt),
+      message && h("p", { role: "status" }, message),
+      plan && h(
+        import_react.default.Fragment,
+        null,
+        h("p", null, "\u6309\u6279\u5904\u7406\uFF0C\u6BCF\u6279\u6700\u591A 80 \u6BB5\u3001\u6B63\u6587\u7EA6 11000 \u5B57\u7B26\u3002\u5DF2\u8BFB " + plan.pages + " \u9875 / " + plan.segments + " \u6BB5 \xB7 " + rows.length + "/" + plan.batchCount + " \u6279" + (active ? " \xB7 \u5904\u7406\u4E2D " + active : "") + " \xB7 \u8DF3\u8FC7 " + rows.reduce((n, r) => n + (r.skipped?.length || 0), 0) + " \u6BB5"),
+        h("details", null, h("summary", null, plan.partial ? "\u8986\u76D6\u4E0D\u5B8C\u6574\uFF0C\u8BF7\u6838\u5BF9\u7F3A\u9875\u6216\u5931\u6548\u6765\u6E90" : "\u672C\u6B21\u8303\u56F4\u4EC5\u542B\u5DF2\u53D1\u5E03\u6750\u6599"), plan.documents.map((v) => h("p", { key: v.materialId }, v.title + " \xB7 " + v.revision)), plan.missing.map((v, i) => h("p", { key: i }, v.materialId + " \xB7 " + v.reason + " " + (v.page || "")))),
+        rows.some((r) => r.skipped?.length > 0) && h("details", null, h("summary", null, "\u90E8\u5206\u6750\u6599\u5931\u6548\uFF0C\u9700\u91CD\u65B0\u626B\u63CF"), rows.flatMap((r) => r.skipped || []).map((v, i) => h("p", { key: i }, v.materialId + " \xB7 " + v.revision + " \xB7 \u7B2C" + v.page + "\u9875 \xB7 \u7B2C" + v.segment + "\u6BB5"))),
+        !preservation && rows.length < plan.batchCount && h(
+          "div",
+          null,
+          h(Field, { label: "\u5DF2\u914D\u7F6E\u6A21\u578B\u6807\u8BC6", value: model, disabled: busy, onChange: (e) => {
+            setModel(e.target.value);
+            setAllow(false);
+          } }),
+          h("label", null, h("input", { type: "checkbox", checked: allow, disabled: busy, onChange: (e) => setAllow(e.target.checked) }), "\u6211\u786E\u8BA4\u6709\u6743\u5C06\u4E0B\u4E00\u6279\u9884\u7B5B\u6458\u5F55\u53D1\u9001\u7ED9\u6240\u9009\u6A21\u578B"),
+          button("\u63D0\u53D6\u4E0B\u4E00\u6279", () => run(() => process(plan, rows)), { disabled: busy || !allow || !model })
+        ),
+        preservation && valid.length > 0 && h("div", null, button("\u9009\u4E2D\u53EF\u767B\u8BB0\u9879", () => tick(valid), { disabled: busy }), button("\u5DF2\u6838\u5BF9\u539F\u4EF6\uFF0C\u767B\u8BB0\u6240\u9009 " + checked.length + " \u9879", () => store(checked), { disabled: busy || !checked.length })),
+        candidates.map((r, i) => h(
+          "article",
+          { key: i },
+          h(Evidence, { row: r }),
+          !preservation ? button("\u5E26\u5165\u9884\u89C8", () => accept(r), { disabled: busy || r.unlocated }) : r.date && (r.release ? button("\u6838\u5BF9\u89E3\u9664\u8BB0\u5F55", () => store([r]), { disabled: busy }) : h("label", null, h("input", { type: "checkbox", disabled: busy, checked: checked.includes(r), onChange: (e) => tick(e.target.checked ? [...checked, r] : checked.filter((v) => v !== r)) }), "\u767B\u8BB0\u6B64\u9879"))
+        ))
+      )
     )
   );
 }

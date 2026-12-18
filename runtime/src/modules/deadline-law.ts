@@ -709,6 +709,10 @@ export function createDeadlineLawModule(): RuntimeModule {
         method: 'GET',
         path: '/v1/juscite.deadline.law/calendar',
         handler: (_req, match) => {
+          const country = match.query.get('country') ?? 'CN';
+          const region = match.query.get('region');
+          if (match.query.getAll('country').length > 1 || match.query.getAll('region').length > 1 ||
+              country !== 'CN' || region !== null) return { available: false, reason: 'REGION_PACK_UNKNOWN', country, region };
           const values = match.query.getAll('year');
           if (!values.length) return legalCalendar.availability();
           if (values.length !== 1 || !/^\d{4}$/.test(values[0]!)) throw new RuntimeApiError('validation_error', 'year must be a single YYYY value', 400);

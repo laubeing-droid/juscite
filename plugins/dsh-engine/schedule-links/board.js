@@ -120,10 +120,11 @@ export function openScheduleBoardDatabase(dbPath) {
   const columns = new Set(db.prepare('PRAGMA table_info(schedule_event)').all().map(row => row.name))
   for (const [name, type] of Object.entries({ kind: "TEXT NOT NULL DEFAULT 'event'", case_id: 'TEXT', node_id: 'TEXT',
     status: "TEXT NOT NULL DEFAULT 'queued'", due_date: 'TEXT', description: "TEXT NOT NULL DEFAULT ''", calculation_json: 'TEXT', revision: 'INTEGER NOT NULL DEFAULT 1',
-    hearing_json: 'TEXT', ical_uid: 'TEXT', source_id: 'TEXT', calendar_json: 'TEXT' })) {
+    hearing_json: 'TEXT', ical_uid: 'TEXT', source_id: 'TEXT', calendar_json: 'TEXT', assignee: "TEXT NOT NULL DEFAULT ''", event_type: "TEXT NOT NULL DEFAULT ''", assignee_label: "TEXT NOT NULL DEFAULT ''", origin_json:'TEXT', origin_key:'TEXT' })) {
     if (!columns.has(name)) db.exec(`ALTER TABLE schedule_event ADD COLUMN ${name} ${type}`)
   }
-  db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS deadline_node_unique ON schedule_event(case_id,node_id) WHERE kind='deadline' AND node_id IS NOT NULL;
+  db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS origin_unique ON schedule_event(origin_key);
+    CREATE UNIQUE INDEX IF NOT EXISTS deadline_node_unique ON schedule_event(case_id,node_id) WHERE kind='deadline' AND node_id IS NOT NULL;
     CREATE TABLE IF NOT EXISTS audit_events(id TEXT PRIMARY KEY,kind TEXT NOT NULL,subject TEXT,payload_json TEXT,created_at INTEGER NOT NULL);
     CREATE UNIQUE INDEX IF NOT EXISTS hearing_calendar_uid ON schedule_event(ical_uid) WHERE kind='hearing';
     CREATE UNIQUE INDEX IF NOT EXISTS external_calendar_uid ON schedule_event(source_id,ical_uid) WHERE kind='external';`)
@@ -382,7 +383,7 @@ export function createScheduleBoardService(db) {
       if (next.end !== null && next.end < next.start) {
         throw new BoardApiError('validation_error', `event end ${next.end} < start ${next.start} (half-open segment convention; negative segment rejected)`, 400)
       }
-      db.prepare('UPDATE schedule_event SET title = ?, start = ?, end = ?, remind_lead_minutes = ?, updated_at = ? WHERE id = ?')
+      db.prepare('UPDATE schedule_event SET title = ?, start = ?, end = ?, remind_lead_minutes = ?, updated_at = ?, revision=revision+1 WHERE id = ?')
         .run(next.title, next.start, next.end, next.remindLeadMinutes, Date.now(), id)
       return this.get(id)
     },
@@ -416,13 +417,13 @@ export function createScheduleBoardService(db) {
   }
 }
 
-const dayKey = (now = new Date()) => `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+const dayKey = (now = new Date()) => new Date(now.getTime()+28800000).toISOString().slice(0,10)
 const trueDate = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
   && Number.isFinite(Date.parse(value + 'T00:00:00Z')) && new Date(value + 'T00:00:00Z').toISOString().slice(0, 10) === value
 const deadlineError = (code, message, status = 400) => new BoardApiError(code, message, status)
 
 /** Two existing owners, only through their authenticated local HTTP contracts. */
-async function boardOwnerRead(config, request, path, stepUp = false) {
+async function boardOwnerRead(config, request, path, stepUp = false, body) {
   let url
   try { url = new URL(path, config?.baseUrl || process.env.JUSCITE_RUNTIME_URL || request.url) }
   catch { throw deadlineError('capability_unavailable', '期限来源尚未就绪', 503) }
@@ -430,7 +431,7 @@ async function boardOwnerRead(config, request, path, stepUp = false) {
   const token = process.env.JUSCITE_RUNTIME_TOKEN || '', cookie = request?.headers.get('cookie') || ''
   let response
   try {
-    response = await fetch(url, { headers: { ...(token ? { authorization: 'Bearer ' + token } : {}), ...(cookie ? { cookie } : {}), ...(stepUp ? { 'x-juscite-step-up': '1' } : {}) }, redirect: 'error', signal: AbortSignal.timeout(20000) })
+    response = await fetch(url, { ...(body?{method:'POST',body:JSON.stringify(body)}:{}),headers: { ...(body?{'content-type':'application/json'}:{}), ...(token ? { authorization: 'Bearer ' + token } : {}), ...(cookie ? { cookie } : {}), ...(stepUp ? { 'x-juscite-step-up': '1' } : {}) }, redirect: 'error', signal: AbortSignal.any([request.signal,AbortSignal.timeout(20000)]) })
   } catch { throw deadlineError('capability_unavailable', '期限来源暂不可读取', 503) }
   let value
   try { value = await response.json() } catch { throw deadlineError('capability_unavailable', '期限来源响应无法读取', 503) }
@@ -439,16 +440,17 @@ async function boardOwnerRead(config, request, path, stepUp = false) {
   if (!response.ok && path.startsWith('/v1/juscite.deadline.law/calendar') && reason.includes('HOLIDAY_YEAR_UNKNOWN')) {
     throw deadlineError('deadline_calendar_unknown', `${url.searchParams.get('year')} 年节假日数据尚未发布或未纳入当前拥有者，请补齐后重新预览`, 409)
   }
-  if (!response.ok || value?.ok === false) throw deadlineError(response.status === 404 ? 'not_found' : 'capability_unavailable', '期限来源不可用；未作日期推测', response.status === 404 ? 404 : 503)
+  if (!response.ok || value?.ok === false) throw deadlineError(response.status === 404 ? 'not_found' : 'capability_unavailable', '期限来源不可用；未作日期推测', [404,409].includes(response.status)?response.status:503)
   return value
 }
 
 /** Structured deadlines live in the SAME schedule_event table, never the case owner. */
+import {loadYearPack} from './calendar-data.js'
 export function createDeadlineService(db, { readCalendarYear, readCase, now = () => new Date() } = {}) {
   const get = id => {
     const row = db.prepare("SELECT * FROM schedule_event WHERE kind='deadline' AND id=?").get(id)
     return row ? { id: row.id, title: row.title, kind: 'deadline', caseId: row.case_id, nodeId: row.node_id,
-      dueDate: row.due_date, status: row.status, description: row.description, calculation: row.calculation_json ? JSON.parse(row.calculation_json) : null,
+      assignee:row.assignee,principalId:row.assignee,assigneeName:row.assignee_label,type:row.event_type,origin:JSON.parse(row.origin_json||'null'),dueDate: row.due_date, status: row.status, description: row.description, calculation: row.calculation_json ? JSON.parse(row.calculation_json) : null,
       revision: row.revision, createdAt: row.created_at, updatedAt: row.updated_at,
       remainingDays: row.status === 'queued' ? Math.round((Date.parse(row.due_date + 'T00:00:00Z') - Date.parse(dayKey(now()) + 'T00:00:00Z')) / 86400000) : null } : undefined
   }
@@ -468,18 +470,20 @@ export function createDeadlineService(db, { readCalendarYear, readCase, now = ()
     if (!trueDate(input.applicableOn)) throw deadlineError('validation_error', '请明确填写规则复核的适用时点')
     if (typeof input.rule?.law !== 'string' || !input.rule.law.trim()) throw deadlineError('deadline_rule_unknown', '缺少具体规则依据，不能自动给出法律期限', 409)
     const rule = Object.fromEntries(['name','cat','unit','n','from','skip','law','desc'].filter(key => input.rule[key] !== undefined).map(key => [key, input.rule[key]]))
+    const country=input.country??'CN', region=input.region===''?null:input.region??null
     const calendars = [], holidays = [], makeup = [], loaded = new Set()
     const needsCalendar = rule.unit === 'work_day' || rule.skip !== false
     const startYear = Number(input.start.slice(0, 4))
     const addYear = async year => {
-      const value = await readCalendarYear(year, request)
+      const value = await loadYearPack(country,region,year,(c,r,y)=>readCalendarYear(c,r,y,request))
+      if(value.reason==='REGION_PACK_UNKNOWN')throw deadlineError('REGION_PACK_UNKNOWN','国家或地区无相应日历包，不能替代',409)
       if (value?.available !== true || value.year !== year || typeof value.calendar_version !== 'string' || !value.calendar_version
         || !Array.isArray(value.holidays) || !Array.isArray(value.makeup) || !value.source) throw deadlineError('deadline_calendar_unknown', `${year} 年完整节假日数据不可用，不能按空日历推算`, 409)
       for (const [kind, values] of [['holidays', holidays], ['makeup', makeup]]) for (const row of value[kind]) {
         if (!trueDate(row.date) || Number(row.date.slice(0, 4)) !== year) throw deadlineError('deadline_calendar_unknown', '年度日历含不适用日期，已拒绝推算', 409)
         values.push(row.date)
       }
-      calendars.push({ year, version: value.calendar_version, source: value.source }); loaded.add(year)
+      calendars.push({ year, country,region, version: value.calendar_version, source: value.source }); loaded.add(year)
     }
     if (needsCalendar) await addYear(startYear)
     let result
@@ -491,7 +495,7 @@ export function createDeadlineService(db, { readCalendarYear, readCase, now = ()
       if (!needsCalendar || loaded.has(lastYear)) break
       for (let year = startYear; year <= lastYear; year++) if (!loaded.has(year)) await addYear(year)
     }
-    return { input: { start: input.start, applicableOn: input.applicableOn, rule }, result, calendars,
+    return { input: { country,region,start: input.start, applicableOn: input.applicableOn, rule }, result, calendars,
       legalApplicabilityVerified: false, reviewRequired: true, applicability: '具体规则和起算事实须由经办人复核；本服务不自动认定法定期限。' }
   }
   const audit = (kind, id, payload) => db.prepare('INSERT INTO audit_events(id,kind,subject,payload_json,created_at) VALUES(?,?,?,?,?)')
@@ -499,24 +503,25 @@ export function createDeadlineService(db, { readCalendarYear, readCase, now = ()
   return {
     get,
     async preview(input, request) { await requireLink(input, request); return calculate(input, request) },
-    list(options = {}) {
+    list(options = {},cases) {
       const terms = ["kind='deadline'"], args = [], today = dayKey(now())
       for (const [key, column] of [['caseId','case_id'], ['nodeId','node_id']]) if (options[key]) { terms.push(column + '=?'); args.push(options[key]) }
       if (options.status && options.status !== 'all') { terms.push('status=?'); args.push(options.status) }
       else if (!options.status) terms.push("status!='cancelled'")
-      if (options.q) { terms.push('(title LIKE ? OR description LIKE ?)'); args.push('%' + options.q + '%', '%' + options.q + '%') }
+      addFilters(terms,args,options,'deadline',cases)
       if (options.window === 'overdue') { terms.push("status='queued' AND due_date<?"); args.push(today) }
       if (options.window === 'seven') { terms.push("status='queued' AND due_date>=? AND due_date<=?"); args.push(today, new Date(Date.parse(today + 'T00:00:00Z') + 7 * 86400000).toISOString().slice(0,10)) }
       const where = terms.join(' AND '), total = Number(db.prepare('SELECT COUNT(*) n FROM schedule_event WHERE ' + where).get(...args).n)
       const pageSize = Math.min(100, Math.max(1, Number(options.pageSize) || 20)), page = Math.max(1, Number(options.page) || 1)
       const ids = db.prepare(`SELECT id FROM schedule_event WHERE ${where} ORDER BY (status!='queued'),due_date,id LIMIT ? OFFSET ?`).all(...args, pageSize, (page-1)*pageSize)
-      return { ok: true, deadlines: ids.map(row => get(row.id)), total, page, pageSize, asOf: today }
+      return { ok: true, deadlines: ids.map(row => withCase(get(row.id),cases)), total, page, pageSize, asOf: today }
     },
-    async save(input, request) {
+    async save(input, request, origin) {
       if (typeof input?.title !== 'string' || !input.title.trim()) throw deadlineError('validation_error', '期限标题不能为空')
       const link = await requireLink(input, request)
       let calculation = null, dueDate
       if (input.mode === 'computed') {
+        if(input.reviewedInput && (input.reviewedInput.country!==(input.computation?.country??'CN')||input.reviewedInput.region!==(input.computation?.region||null)))throw deadlineError('deadline_review_required','地区变更，请重新预览',409)
         calculation = await calculate(input.computation, request)
         if (input.confirmed !== true || input.reviewedDue !== calculation.result.due || JSON.stringify(input.reviewedInput) !== JSON.stringify(calculation.input)
           || JSON.stringify(input.reviewedCalendars) !== JSON.stringify(calculation.calendars)) throw deadlineError('deadline_review_required', '请重新核对当前计算结果和日历版本，再确认保存', 409)
@@ -531,6 +536,40 @@ export function createDeadlineService(db, { readCalendarYear, readCase, now = ()
         const previous = input.id ? get(input.id) : undefined
         if (input.id && !previous) throw deadlineError('not_found', '期限不存在', 404)
         if (previous && input.expectedRevision !== previous.revision) throw deadlineError('conflict', '期限已被修改，请刷新后重新复核', 409)
+        const originKey=origin&&JSON.stringify([link.caseId,origin.materialId,...(origin.assetKey?[origin.assetKey,origin.page,origin.segment,origin.occurrence]:[origin.revision,origin.page,origin.offset,origin.end])])
+        if(previous?.origin&&previous.caseId!==link.caseId)throw deadlineError('conflict','不得移动已绑定来源的期限',409)
+        if(origin){
+          if(input.id)throw deadlineError('conflict','不能用候选覆盖已有记录',409)
+          let existing=db.prepare("SELECT id FROM schedule_event WHERE origin_key=?").get(originKey)
+          if(origin.release){
+            const matches=db.prepare("SELECT id FROM schedule_event WHERE kind='deadline' AND case_id=? AND status!='cancelled' AND json_extract(origin_json,'$.assetKey')=?").all(link.caseId,origin.assetKey)
+            if(!matches.length&&input.releaseId){
+              const closed=get(input.releaseId)
+              if(closed?.caseId===link.caseId&&closed.status==='cancelled'&&closed.origin?.assetKey===origin.assetKey){
+                db.exec('COMMIT');return {ok:true,deadline:closed,preserved:true}
+              }
+            }
+            if(matches.length!==1||input.releaseId!==matches[0].id)throw deadlineError('review_required','请核对唯一关联的保全记录及版本',409)
+            const before=get(matches[0].id)
+            if(before.revision!==input.releaseRevision)throw deadlineError('conflict','原保全已修改，请重读',409)
+            db.prepare("UPDATE schedule_event SET status='cancelled',revision=revision+1,updated_at=? WHERE id=?").run(now().getTime(),before.id)
+            const deadline=get(before.id)
+            audit('preservation.release',before.id,{before,after:deadline,origin,reason:'人工核对解除材料，仅取消提醒：'+origin.quote})
+            db.exec('COMMIT');return {ok:true,deadline,created:false}
+          }
+          if(existing){
+            const before=get(existing.id)
+            if(origin.assetKey&&before.origin?.revision!==origin.revision&&before.status==='queued'&&
+                !db.prepare("SELECT 1 FROM audit_events WHERE subject=? AND kind IN ('deadline.update','deadline.state','preservation.release')").get(existing.id)){
+              db.prepare("UPDATE schedule_event SET start=?,due_date=?,origin_json=?,revision=revision+1,updated_at=? WHERE id=?")
+                .run(dueDate,dueDate,JSON.stringify(origin),now().getTime(),existing.id)
+              const deadline=get(existing.id)
+              audit('preservation.reconfirm',existing.id,{before,after:deadline})
+              db.exec('COMMIT');return {ok:true,deadline,created:false}
+            }
+            db.exec('COMMIT');return {ok:true,deadline:before,created:false,preserved:true}
+          }
+        }
         if (link.nodeId) {
           const existing = db.prepare("SELECT id FROM schedule_event WHERE kind='deadline' AND case_id=? AND node_id=?").get(link.caseId, link.nodeId)
           if (existing && existing.id !== previous?.id) {
@@ -543,6 +582,8 @@ export function createDeadlineService(db, { readCalendarYear, readCase, now = ()
           .run(input.title.trim(), dueDate, dueDate, link.caseId, link.nodeId, typeof input.description === 'string' ? input.description : '', calculation ? JSON.stringify(calculation) : null, time, id)
         else db.prepare("INSERT INTO schedule_event(id,title,start,remind_lead_minutes,created_at,updated_at,kind,case_id,node_id,status,due_date,description,calculation_json,revision) VALUES(?,?,?,0,?,?,'deadline',?,?,'queued',?,?,?,1)")
           .run(id,input.title.trim(),dueDate,time,time,link.caseId,link.nodeId,dueDate,typeof input.description === 'string' ? input.description : '',calculation ? JSON.stringify(calculation) : null)
+        classify(db,id,input,previous)
+        if(origin)db.prepare('UPDATE schedule_event SET origin_json=?,origin_key=? WHERE id=?').run(JSON.stringify(origin),originKey,id)
         const deadline = get(id)
         audit(previous ? 'deadline.update' : 'deadline.create', id, { before: previous || null, after: deadline })
         db.exec('COMMIT'); return { ok: true, deadline, created: !previous }
@@ -574,14 +615,14 @@ export function createHearingService(db,{readCase,now=()=>new Date()}={}) {
     const row=db.prepare("SELECT * FROM schedule_event WHERE kind='hearing' AND id=?").get(id)
     if(!row)return undefined
     const fields=JSON.parse(row.hearing_json)
-    return{id:row.id,title:row.title,kind:'hearing',caseId:row.case_id,date:row.start.slice(0,10),time:row.start.slice(11,16),start:row.start,status:row.status,...fields,
+    return{id:row.id,title:row.title,kind:'hearing',caseId:row.case_id,date:row.start.slice(0,10),assignee:row.assignee,principalId:row.assignee,assigneeName:row.assignee_label,time:row.start.slice(11,16),start:row.start,status:row.status,...fields,
       revision:row.revision,uid:row.ical_uid,createdAt:row.created_at,updatedAt:row.updated_at,countdownSeconds:['planned','confirmed'].includes(row.status)?Math.ceil((Date.parse(row.start)-now().getTime())/1000):null}
   }
   const audit=(kind,id,before)=>db.prepare('INSERT INTO audit_events VALUES(?,?,?,?,?)').run('aud_'+randomUUID(),kind,id,JSON.stringify({before:before||null,after:get(id)}),now().getTime())
   const transaction=action=>{db.exec('BEGIN IMMEDIATE');try{const result=action();db.exec('COMMIT');return result}catch(error){db.exec('ROLLBACK');throw error}}
   const service={
     get,
-    list(options={}){
+    list(options={},cases){
       if(options.status&&options.status!=='all'&&!Object.hasOwn(HEARING_TRANSITIONS,options.status))throw deadlineError('validation_error','庭期状态无效')
       const columns={start:'start',type:"json_extract(hearing_json,'$.type')",case:"json_extract(hearing_json,'$.caseTitle')",court:"json_extract(hearing_json,'$.court')",courtroom:"json_extract(hearing_json,'$.courtroom')",chiefJudge:"json_extract(hearing_json,'$.chiefJudge')",status:'status',countdown:'start',actions:'updated_at'}
       if(options.sort&&!Object.hasOwn(columns,options.sort)||options.direction&&!['asc','desc'].includes(options.direction))throw deadlineError('validation_error','庭期排序无效')
@@ -593,12 +634,13 @@ export function createHearingService(db,{readCase,now=()=>new Date()}={}) {
       if(options.status&&options.status!=='all'){terms.push('status=?');args.push(options.status)}
       else if(!options.status)terms.push("status!='cancelled'")
       if(options.from){terms.push('substr(start,1,10)>=?');args.push(options.from)}if(options.to){terms.push('substr(start,1,10)<=?');args.push(options.to)}
-      if(options.q){terms.push("(title LIKE ? OR json_extract(hearing_json,'$.caseNo') LIKE ? OR json_extract(hearing_json,'$.parties') LIKE ? OR json_extract(hearing_json,'$.courtroom') LIKE ? OR json_extract(hearing_json,'$.chiefJudge') LIKE ?)");args.push(...Array(5).fill('%'+options.q+'%'))}
+      addFilters(terms,args,options,'hearing',cases)
       const where=terms.join(' AND '),total=Number(db.prepare('SELECT count(*) n FROM schedule_event WHERE '+where).get(...args).n),pageSize=Math.min(500,Math.max(1,Number(options.pageSize)||50)),page=Math.max(1,Number(options.page)||1)
       const ids=db.prepare(`SELECT id FROM schedule_event WHERE ${where} ORDER BY ${columns[options.sort]||'start'} ${options.direction==='desc'?'DESC':'ASC'},id LIMIT ? OFFSET ?`).all(...args,pageSize,(page-1)*pageSize)
-      const count=Number(db.prepare("SELECT count(*) n FROM schedule_event WHERE kind='hearing'").get().n)
-      const near30=Number(db.prepare("SELECT count(*) n FROM schedule_event WHERE kind='hearing' AND status IN ('planned','confirmed') AND julianday(start)>=julianday(?) AND julianday(start)<=julianday(?,'+30 days')").get(now().toISOString(),now().toISOString()).n)
-      return{ok:true,hearings:ids.map(row=>get(row.id)),total,page,pageSize,summary:{count,near30},asOf:now().toISOString(),timeZone:'Asia/Shanghai'}
+      const vis=cases?" AND (case_id IS NULL OR case_id IN (SELECT key FROM json_each(?)))":"",params=cases?[JSON.stringify(cases)]:[]
+      const count=Number(db.prepare("SELECT count(*) n FROM schedule_event WHERE kind='hearing'"+vis).get(...params).n)
+      const near30=Number(db.prepare("SELECT count(*) n FROM schedule_event WHERE kind='hearing' AND status IN ('planned','confirmed') AND julianday(start)>=julianday(?) AND julianday(start)<=julianday(?,'+30 days')"+vis).get(now().toISOString(),now().toISOString(),...params).n)
+      return{ok:true,hearings:ids.map(row=>withCase(get(row.id),cases)),total,page,pageSize,summary:{count,near30},asOf:now().toISOString(),timeZone:'Asia/Shanghai'}
     },
     async save(input,request){
       if(!HEARING_TYPES.includes(input?.type)||!trueDate(input.date)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(input.time))throw deadlineError('validation_error','请填写四种庭期类型之一及真实日期、时分')
@@ -610,7 +652,9 @@ export function createHearingService(db,{readCase,now=()=>new Date()}={}) {
       const caseId=typeof input.caseId==='string'&&input.caseId.trim()?input.caseId.trim():null
       let source
       if(caseId){source=await readCase(caseId,request);if(source?.case?.id!==caseId)throw deadlineError('not_found','关联案件不存在',404)}
-      const fields={type:input.type,caseTitle:source?.case?.title||'',caseNo:source?.case?.caseNo||'',parties:source?.case?.party||'',court:input.court||'',courtroom:input.courtroom||'',chiefJudge:input.chiefJudge||'',judge:input.judge||'',clerk:input.clerk||'',notes:input.notes||''}
+      const actualEnd=input.actualEnd||null, estimatedMinutes=actualEnd?null:input.estimatedMinutes??null
+      span(input.date+'T'+input.time+':00+08:00',actualEnd,estimatedMinutes)
+      const fields={actualEnd,estimatedMinutes,conflictNote:input.conflictNote||'',type:input.type,caseTitle:source?.case?.title||'',caseNo:source?.case?.caseNo||'',parties:source?.case?.party||'',court:input.court||'',courtroom:input.courtroom||'',chiefJudge:input.chiefJudge||'',judge:input.judge||'',clerk:input.clerk||'',notes:input.notes||''}
       const start=input.date+'T'+input.time+':00+08:00',title=(fields.caseTitle||'未关联案件')+' · '+fields.type
       return transaction(()=>{
         const previous=input.id?get(input.id):undefined
@@ -623,6 +667,7 @@ export function createHearingService(db,{readCase,now=()=>new Date()}={}) {
         const id=previous?.id||'hr_'+randomUUID(),time=now().getTime(),state=previous&&previous.start!==start?'rescheduled':previous?.status||(external?input.confirmedState||'planned':'planned')
         if(previous)db.prepare("UPDATE schedule_event SET title=?,start=?,case_id=?,status=?,hearing_json=?,revision=revision+1,updated_at=? WHERE kind='hearing' AND id=?").run(title,start,caseId,state,JSON.stringify(fields),time,id)
         else db.prepare("INSERT INTO schedule_event(id,title,start,remind_lead_minutes,created_at,updated_at,kind,case_id,status,hearing_json,ical_uid) VALUES(?,?,?,0,?,?,'hearing',?,?,?,?)").run(id,title,start,time,time,caseId,state,JSON.stringify(fields),external?.ical_uid||id+'@juscite.local')
+        classify(db,id,input,previous)
         audit(previous?'hearing.update':'hearing.create',id,previous);return{ok:true,hearing:get(id),created:!previous}
       })
     },
@@ -664,7 +709,7 @@ export function mountBoardFace(ctx, config, deps = {}) {
   const db = openScheduleBoardDatabase(resolveBoardDbPath(config))
   const board = createScheduleBoardService(db)
   const deadlines = createDeadlineService(db, {
-    readCalendarYear: deps.readCalendarYear || ((year, request) => boardOwnerRead(config, request, '/v1/juscite.deadline.law/calendar?year=' + year)),
+    readCalendarYear: deps.readCalendarYear || ((country,region,year, request) => boardOwnerRead(config, request, '/v1/juscite.deadline.law/calendar?' + new URLSearchParams({year,country,...(region===null?{}:{region})}))),
     readCase: deps.readCase || ((caseId, request) => boardOwnerRead(config, request, '/v1/dsh/plugin-api/api/juscite-cases/workbench/case?id=' + encodeURIComponent(caseId))),
     ...(deps.now ? { now: deps.now } : {}),
   })
@@ -861,39 +906,96 @@ export function mountBoardFace(ctx, config, deps = {}) {
     return computeDeadline(start, daysRaw)
   })
 
-  boardRoute('/deadlines', ['GET', 'HEAD'], request => {
+  const read=(path,request,body)=>boardOwnerRead(config,request,path,false,body)
+  async function authorize(caseId,request,action){
+    if(!caseId||typeof caseId!=='string')throw deadlineError('validation_error','请选择案件')
+    const grant=await read('/v1/dsh/plugin-api/api/juscite-cases/access/check',request,{caseId,resourceId:caseId,resourceType:'case',action})
+    if(!grant.allowed||grant.caseId!==caseId)throw deadlineError('forbidden','当前案件权限不足',403)
+    if(process.env.JUSCITE_TEAM_MODE!=='1')return 'local'
+    const prefs=await read('/v1/dsh/plugin-api/api/juscite-workspace/team/prefs',request)
+    if(!prefs.principalId||!prefs.organizationId)throw deadlineError('forbidden','团队身份不可用',403)
+    return JSON.stringify([prefs.organizationId,prefs.principalId])
+  }
+  const scan=scanner(db,{fail:deadlineError,read,authorize,validDate:trueDate,complete:input=>ctx.modelText.complete(input)})
+  ctx.effect(()=>()=>scan.stop())
+  const sourceCase=deps.readCase||((id,request)=>ownerRead('/v1/dsh/plugin-api/api/juscite-cases/workbench/case?id='+encodeURIComponent(id),request))
+  async function visible(request,kind,only,exporting=false){
+    const cases=Object.create(null)
+    for(const {id} of db.prepare("SELECT DISTINCT case_id id FROM schedule_event WHERE case_id IS NOT NULL AND (?='' OR kind=?) AND (?='' OR case_id=?)").all(kind,kind,only||'',only||'')){
+      try{
+        const result=await sourceCase(id,request)
+        if(result?.case?.id!==id)continue
+        if(exporting)await authorize(id,request,'export')
+        cases[id]={title:result.case.title,caseNo:result.case.caseNo}
+      }catch(error){if(![403,404].includes(error.status))throw error}
+    }
+    return cases
+  }
+  async function requireExisting(item,request){
+    if(item?.caseId&&(await sourceCase(item.caseId,request))?.case?.id!==item.caseId)throw deadlineError('not_found','记录不可用',404)
+  }
+  boardRoute('/deadlines/extract/start',['POST'],async request=>scan.start(await readBody(request),request))
+  boardRoute('/deadlines/extract/batch',['POST'],async request=>scan.batch(await readBody(request),request))
+  boardRoute('/conflicts',['POST'],async request=>conflicts(db,await readBody(request),await visible(request,'')))
+  boardRoute('/deadlines', ['GET', 'HEAD'], async request => {
     const options = Object.fromEntries(new URL(request.url).searchParams)
     if (options.status && !['all','queued','done','cancelled'].includes(options.status)) throw deadlineError('validation_error', '期限状态筛选无效')
     if (options.window && !['overdue','seven'].includes(options.window)) throw deadlineError('validation_error', '期限窗口筛选无效')
     for (const name of ['page','pageSize']) if (options[name] && (!Number.isSafeInteger(Number(options[name])) || Number(options[name]) <= 0)) throw deadlineError('validation_error', '期限分页无效')
-    return deadlines.list(options)
+    return deadlines.list(options,await visible(request,'deadline',options.caseId,options.export==='1'))
   })
-  boardRoute('/deadlines/item', ['GET', 'HEAD'], request => {
+  boardRoute('/deadlines/item', ['GET', 'HEAD'], async request => {
     const id = q(request, 'id'), deadline = deadlines.get(id), legacyEvent = deadline ? undefined : board.get(id)
     if (!deadline && !legacyEvent || deadline && q(request, 'caseId') && deadline.caseId !== q(request, 'caseId')) throw deadlineError('not_found', '所选案件中不存在此期限', 404)
+    await requireExisting(deadline,request)
+    if(deadline?.origin){
+      try{deadline.stale=(await scan.current(request,deadline.origin))!==deadline.origin.quote}
+      catch(error){if(![404,409].includes(error.status))throw error;deadline.stale=true}
+    }
     return { ok: true, ...(deadline ? { deadline, history: deadlines.history(id) } : { legacyEvent, note: '这是历史日程日期，尚未认定为法定期限。' }) }
   })
   boardRoute('/deadlines/preview', ['POST'], async request => ({ ok: true, calculation: await deadlines.preview(await readBody(request), request) }))
-  boardRoute('/deadlines/save', ['POST'], async request => deadlines.save(await readBody(request), request))
-  boardRoute('/deadlines/state', ['POST'], async request => deadlines.state(await readBody(request)))
-  boardRoute('/hearings',['GET','HEAD'],request=>hearings.list(Object.fromEntries(new URL(request.url).searchParams)))
-  boardRoute('/hearings/item',['GET','HEAD'],request=>{const hearing=hearings.get(q(request,'id'));if(!hearing||q(request,'caseId')&&q(request,'caseId')!==hearing.caseId)throw deadlineError('not_found','所选案件中没有此庭期',404);return{ok:true,hearing,history:hearings.history(hearing.id)}})
-  boardRoute('/hearings/save',['POST'],async request=>hearings.save(await readBody(request),request))
-  boardRoute('/hearings/state',['POST'],async request=>hearings.state(await readBody(request)))
-  boardRoute('/dashboard',['GET','HEAD'],()=>{
+  boardRoute('/deadlines/save', ['POST'], async request => {
+    const input=await readBody(request)
+    if(input.id)await requireExisting(deadlines.get(input.id),request)
+    const origin=await scan.confirm(input,request)
+    request.signal.throwIfAborted()
+    return deadlines.save(input,request,origin)
+  })
+  boardRoute('/deadlines/state', ['POST'], async request => {const input=await readBody(request);await requireExisting(deadlines.get(input.id),request);return deadlines.state(input)})
+  boardRoute('/hearings',['GET','HEAD'],async request=>{
+    const options=Object.fromEntries(new URL(request.url).searchParams)
+    return hearings.list(options,await visible(request,'hearing',null,options.export==='1'))
+  })
+  boardRoute('/hearings/item',['GET','HEAD'],async request=>{const hearing=hearings.get(q(request,'id'));await requireExisting(hearing,request);if(!hearing||q(request,'caseId')&&q(request,'caseId')!==hearing.caseId)throw deadlineError('not_found','所选案件中没有此庭期',404);return{ok:true,hearing,history:hearings.history(hearing.id)}})
+  boardRoute('/hearings/save',['POST'],async request=>{
+    const input=await readBody(request)
+    if(input.id)await requireExisting(hearings.get(input.id),request)
+    if(input.reviewedConflicts!==undefined||input.actualEnd||input.estimatedMinutes){
+      const hits=conflicts(db,{date:input.date,time:input.time,actualEnd:input.actualEnd,estimatedMinutes:input.estimatedMinutes,assignee:input.assignee,excludeId:input.id},await visible(request,''))
+      if((hits.items.length||hits.incomplete)&&(!input.conflictNote?.trim()||JSON.stringify(input.reviewedConflicts)!==JSON.stringify(hits.items)))
+        throw deadlineError('conflict_review_required','请重新核对冲突和覆盖，说明后再登记',409)
+    }
+    return hearings.save(input,request)
+  })
+  boardRoute('/hearings/state',['POST'],async request=>{const input=await readBody(request);await requireExisting(hearings.get(input.id),request);return hearings.state(input)})
+  boardRoute('/dashboard',['GET','HEAD'],async request=>{
+    const allowed=JSON.stringify(await visible(request,''))
+    const scope=" AND (case_id IS NULL OR case_id IN (SELECT key FROM json_each(?)))"
     const now=deps.now?deps.now():new Date(),today=dayKey(now),end=new Date(Date.parse(today+'T00:00:00Z')+7*86400000).toISOString().slice(0,10)
     const count=sql=>Number(db.prepare(sql).get()?.n||0)
-    const deadlineCounts=db.prepare("SELECT count(*) total,SUM(status='queued') queued,SUM(status='done') done,SUM(status='cancelled') cancelled,SUM(status='queued' AND due_date<?) overdue,SUM(status='queued' AND due_date=?) today,SUM(status='queued' AND due_date>=? AND due_date<=?) near7 FROM schedule_event WHERE kind='deadline'").get(today,today,today,end)
-    const next=days=>db.prepare("SELECT id FROM schedule_event WHERE kind='hearing' AND status IN ('planned','confirmed') AND julianday(start)>=julianday(?) AND julianday(start)<=julianday(?,'+'||?||' days') ORDER BY start,id").all(now.toISOString(),now.toISOString(),days).map(row=>hearings.get(row.id))
-    const week=db.prepare("SELECT id,title,due_date date,case_id caseId FROM schedule_event WHERE kind='deadline' AND status='queued' AND due_date>=? AND due_date<=? ORDER BY due_date,id").all(today,end)
-    return{ok:true,as_of:today,deadlines:Object.fromEntries(Object.entries(deadlineCounts).map(([key,value])=>[key,Number(value||0)])),hearing:{total:count("SELECT count(*) n FROM schedule_event WHERE kind='hearing'"),near7:next(7).length,near14:next(14)},week,excludedLegacyScheduleDates:count("SELECT count(*) n FROM schedule_event WHERE kind='event'"),boundary:'期限仅计已登记或复核的期限；未分类历史日程不自动认定为法律期限。近期开庭按当前时刻至未来7/14天，状态须为计划中或已确认。'}
+    const deadlineCounts=db.prepare("SELECT count(*) total,SUM(status='queued') queued,SUM(status='done') done,SUM(status='cancelled') cancelled,SUM(status='queued' AND due_date<?) overdue,SUM(status='queued' AND due_date=?) today,SUM(status='queued' AND due_date>=? AND due_date<=?) near7 FROM schedule_event WHERE kind='deadline'"+scope).get(today,today,today,end,allowed)
+    const next=days=>db.prepare("SELECT id FROM schedule_event WHERE kind='hearing' AND status IN ('planned','confirmed') AND julianday(start)>=julianday(?) AND julianday(start)<=julianday(?,'+'||?||' days')"+scope+" ORDER BY start,id").all(now.toISOString(),now.toISOString(),days,allowed).map(row=>hearings.get(row.id))
+    const week=db.prepare("SELECT id,title,due_date date,case_id caseId FROM schedule_event WHERE kind='deadline' AND status='queued' AND due_date>=? AND due_date<=?"+scope+" ORDER BY due_date,id").all(today,end,allowed)
+    return{ok:true,as_of:today,deadlines:Object.fromEntries(Object.entries(deadlineCounts).map(([key,value])=>[key,Number(value||0)])),hearing:{total:db.prepare("SELECT count(*) n FROM schedule_event WHERE kind='hearing'"+scope).get(allowed).n,near7:next(7).length,near14:next(14)},week,excludedLegacyScheduleDates:count("SELECT count(*) n FROM schedule_event WHERE kind='event'"),boundary:'期限仅计已登记或复核的期限；未分类历史日程不自动认定为法律期限。近期开庭按当前时刻至未来7/14天，状态须为计划中或已确认。'}
   })
   // P08-W02（A0423）：应用内摘要（母本口径=doc-worker reminderCenter.shared.js
   // buildReminderStatusPayload：unviewedCount=未查看投递行数 queued+sent 不去重
   // （托盘「N 条未查看」口径）；deadlines=按期限去重的摘要，每期限 count=其未查看
   // 投递数）。只读面：不写任何已读账（看概览不批量已读，K0121）。
-  boardRoute('/reminders/summary', ['GET', 'HEAD'], () => {
-    const rows = db.prepare("SELECT event_id, window_key, channel, status, queued_at, sent_at FROM reminder_delivery WHERE status != 'viewed' ORDER BY queued_at, event_id, window_key").all()
+  boardRoute('/reminders/summary', ['GET', 'HEAD'], async request => {
+    const allowed=JSON.stringify(await visible(request,''))
+    const rows = db.prepare("SELECT event_id, window_key, channel, status, queued_at, sent_at FROM reminder_delivery WHERE status != 'viewed' AND event_id NOT IN (SELECT id FROM schedule_event WHERE case_id IS NOT NULL AND case_id NOT IN (SELECT key FROM json_each(?))) ORDER BY queued_at, event_id, window_key").all(allowed)
     const byEvent = new Map()
     for (const row of rows) {
       if (!byEvent.has(row.event_id)) byEvent.set(row.event_id, { deadlineId: row.event_id, count: 0 })
@@ -913,6 +1015,7 @@ export function mountBoardFace(ctx, config, deps = {}) {
     const body = await readBody(request)
     const eventId = String(body?.eventId ?? '')
     if (eventId === '') throw new BoardApiError('validation_error', 'viewed needs a non-empty string eventId', 400)
+    await requireExisting(deadlines.get(eventId)||hearings.get(eventId),request)
     const viewedAt = Date.now()
     const updated = typeof body?.channel === 'string' && body.channel !== ''
       ? db.prepare("UPDATE reminder_delivery SET status='viewed', viewed_at=? WHERE event_id=? AND channel=? AND status!='viewed'")
@@ -940,7 +1043,7 @@ export function mountBoardFace(ctx, config, deps = {}) {
     return { ok: true, candidates: marked, unparsed }
   })
 
-  mountCalendarFace(ctx,{db,hearings,deadlines,boardRoute,readBody,ownerRead,config,...deps})
+  mountCalendarFace(ctx,{db,visible,hearings,deadlines,boardRoute,readBody,ownerRead,config,...deps})
 
   /* ---- interval 模式：插件内定时器扫描到期事件并记账（runtime 同缺省 off）。
    * 只做判定+记账不假装投递——通知投递由壳按 host.notification 决定。 ---- */
@@ -948,7 +1051,8 @@ export function mountBoardFace(ctx, config, deps = {}) {
   if (cfg.mode === 'interval') {
     timer = setInterval(() => {
       const now = Date.now()
-      for (const ev of board.list({ limit: 1000 })) {
+      const due=db.prepare("SELECT * FROM schedule_event WHERE kind='deadline' AND origin_json IS NOT NULL AND status='queued' AND due_date=?").all(new Date(now+28800000).toISOString().slice(0,10))
+      for (const ev of [...board.list({limit:1000}),...due.map(row=>({...rowToEvent(row),title:'待复核期限提醒',start:row.due_date+'T09:00:00+08:00'}))]) {
         const decision = decide(ev, now)
         if (decision.due) dispatchReminder(ev, decision, now)
       }
@@ -960,4 +1064,68 @@ export function mountBoardFace(ctx, config, deps = {}) {
   // timer() 访问器：探针自证定时器生命周期（runtime ScheduleModuleHandle.timer
   // 同款先例）。
   return { board, deadlines, db, cfg, timer: () => timer }
+}
+
+import {scanner} from './deadline-extract.js'
+function addFilters(terms,args,options,kind,cases){
+  const column=kind==='deadline'?'due_date':'substr(start,1,10)'
+  if(cases){
+    terms.push('(case_id IS NULL OR case_id IN (SELECT key FROM json_each(?)))')
+    args.push(JSON.stringify(cases))
+  }
+  for(const [name,op] of [['from','>='],['to','<=']])if(options[name]){
+    if(!trueDate(options[name])||options.from&&options.to&&options.from>options.to)throw deadlineError('validation_error','日期范围无效')
+    terms.push(column+op+'?');args.push(options[name])
+  }
+  if(options.assignee){terms.push('assignee=?');args.push(options.assignee)}
+  if(options.type){
+    const types=options.type.split(',').map(v=>v.trim())
+    if(types.some(v=>!v)||types.length>32)throw deadlineError('validation_error','类型列表无效')
+    terms.push((kind==='deadline'?'event_type':"json_extract(hearing_json,'$.type')")+' IN (SELECT value FROM json_each(?))')
+    args.push(JSON.stringify(types))
+  }
+  if(options.q){
+    const fields=kind==='deadline'?['title','description']:['title',...['caseNo','parties','courtroom','chiefJudge','court','notes'].map(k=>"json_extract(hearing_json,'$."+k+"')")]
+    const found=Object.entries(cases||{}).filter(([,v])=>[v.caseNo,v.title].some(t=>t?.includes(options.q))).map(([id])=>id)
+    terms.push('('+fields.map(k=>k+" LIKE ? ESCAPE '!'").join(' OR ')+' OR case_id IN (SELECT value FROM json_each(?)))')
+    args.push(...fields.map(()=>'%'+options.q.replace(/[!_%]/g,'!$&')+'%'),JSON.stringify(found))
+  }
+}
+function withCase(v,cases){
+  const row=cases?.[v.caseId]
+  return row?{...v,caseNo:row.caseNo||'',caseTitle:row.title||''}:v
+}
+function classify(db,id,input,previous){
+  const assignee=input.assignee??input.principalId??previous?.assignee??'',name=input.assigneeName??previous?.assigneeName??'',type=input.type??previous?.type??input.computation?.rule?.name??'人工登记'
+  if([type,assignee,name].some(v=>typeof v!=='string'||v.length>200)||type.includes(','))throw deadlineError('validation_error','请填写有效的承办标识及类型')
+  db.prepare('UPDATE schedule_event SET assignee=?,assignee_label=?,event_type=? WHERE id=?').run(assignee.trim(),assignee.trim()?name.trim():'',type.trim(),id)
+}
+function span(start,end,minutes){
+  const day=trueDate(start)
+  const stamp=s=>Date.parse(trueDate(s)?s+'T00:00:00+08:00':/T\d\d:\d\d(:\d\d)?$/.test(s)?s+'+08:00':s)
+  if(!isoDateTime(start)||end&&!isoDateTime(end)||minutes!=null&&(!Number.isSafeInteger(minutes)||minutes<1||minutes>10080))
+    throw deadlineError('validation_error','时间区间或预计分钟数无效')
+  const a=stamp(start),z=end?stamp(end):day?a+86400000:minutes?a+minutes*60000:null
+  if(z!==null&&!(z>a))throw deadlineError('validation_error','结束须晚于开始')
+  return {a,z,coverage:end||day?'exact':minutes?'estimated':'incomplete'}
+}
+function conflicts(db,input,cases){
+  if(!input||typeof input!=='object')throw deadlineError('validation_error','请提供日期或时间区间')
+  const start=input.start||input.date+'T'+input.time+':00+08:00'
+  const check=span(start,input.end||input.actualEnd,input.estimatedMinutes)
+  const rows=db.prepare("SELECT * FROM schedule_event WHERE kind IN ('hearing','event') AND status NOT IN ('cancelled','held') AND (?='' OR assignee=?) ORDER BY start,id").all(input.assignee||'',input.assignee||'')
+  const items=[]
+  for(const row of rows){
+    if(row.case_id&&!Object.hasOwn(cases,row.case_id)||row.id===input.excludeId||input.kinds&&!input.kinds.includes(row.kind))continue
+    const fields=JSON.parse(row.hearing_json||'{}')
+    let interval
+    try{interval=span(row.start,fields.actualEnd||row.end,fields.estimatedMinutes)}
+    catch{interval={a:Date.parse(row.start),z:null,coverage:'incomplete'}}
+    const {a,z,coverage}=interval
+    if((z!==null&&z<=check.a)||(check.z!==null&&check.z<=a))continue
+    // 无结束时刻不以任意时长推断无冲突。仅能证明分离时才排除。
+    items.push({caseId:row.case_id,eventId:row.id,revision:row.revision,title:row.title,kind:row.kind,start:row.start,
+      end:z?new Date(z).toISOString():null,coverage,assignee:row.assignee})
+  }
+  return {ok:true,items,coverage:check.coverage,incomplete:check.coverage==='incomplete'||items.some(v=>v.coverage==='incomplete')}
 }

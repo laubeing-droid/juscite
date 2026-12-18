@@ -42,7 +42,7 @@ import React from 'react'
       h('p', null, '具体期间依据：' + value.input.rule.law),
       h('ol', null, value.result.trace.map((line, index) => h('li', { key: index }, line))),
       value.calendars.length ? h('ul', null, value.calendars.map(calendar => h('li', { key: calendar.year },
-        `${calendar.year} 年 · ${calendar.version} · ${calendar.source.notice} `,
+        `${calendar.country||'CN'} / ${calendar.region||'全国'} · ${calendar.year} 年 · ${calendar.version} · ${calendar.source.notice} `,
         calendar.source.url && h('a', { href: calendar.source.url, target: '_blank', rel: 'noreferrer' }, '查看年度来源'),
         h('small', null, `来源发布日期 ${calendar.source.published_on || '未列明'} · 来源核对日期 ${calendar.source.fetched_on || '未列明'}`))))
         : h('p', { className: 'muted' }, '本次为明确不顺延的自然日运算，未借用缺年日历。'),
@@ -59,12 +59,13 @@ import React from 'react'
     // P08-W02（A0423）：应用内摘要条（GET /reminders/summary）——'N 条未查看·M 个
     // 期限'；单条点击收敛该期限全部未查看投递并定位；'只看概览'不调 viewed。
     const [summary, setSummary] = useState(null)
+    const [filters,setFilters]=useState({})
     const serial = useRef(0), nodeSerial = useRef(0), heading = useId()
     const nameOfCase = id => cases.find(row => row.id === id)?.title || (id ? '关联案件 · ' + id.slice(-6) : '未关联案件')
     async function load() {
       const sequence = ++serial.current; setLoading(true)
       try {
-        const value = await request('/deadlines?' + new URLSearchParams({ status, window: windowMode, caseId, q: query, page, pageSize: 20 }))
+        const value = await request('/deadlines?' + new URLSearchParams({ ...filters, status, window: windowMode, caseId, q: query, page, pageSize: 20 }))
         if (serial.current === sequence) {
           setData(value); setError('')
           // P08-W02 (A0423) 为唯一未查看投递计数来源；未就绪时上报 0 且不闪
@@ -99,7 +100,7 @@ import React from 'react'
         try { await open(entry.deadlineId) } catch (failure) { setError('期限定位未完成：' + failure.message) }
       }
     }
-    useEffect(() => { void load(); const timer = setInterval(() => { if (document.visibilityState !== 'hidden') void load() }, 30000); return () => { clearInterval(timer); serial.current++ } }, [status, windowMode, caseId, query, page])
+    useEffect(() => { void load(); const timer = setInterval(() => { if (document.visibilityState !== 'hidden') void load() }, 30000); return () => { clearInterval(timer); serial.current++ } }, [filters, status, windowMode, caseId, query, page])
     useEffect(() => { let active = true; request('/v1/dsh/plugin-api/api/juscite-cases/workbench/cases', undefined, true).then(value => { if (active) setCases(value.cases || []) }, failure => { if (active) setCaseError(failure.message) }); return () => { active = false } }, [])
     useEffect(() => {
       const sequence = ++nodeSerial.current; setNodes([])
@@ -148,7 +149,7 @@ import React from 'react'
     const save = async event => {
       event.preventDefault()
       if (form.mode === 'computed' && (!preview || !confirmed)) { setError('请先预览并复核当前计算结果'); return }
-      const value = await run(() => request('/deadlines/save', { id: form.id, expectedRevision: form.expectedRevision, title: form.title, description: form.description,
+      const value = await run(() => request('/deadlines/save', { id: form.id, expectedRevision: form.expectedRevision, title: form.title, description: form.description, type: form.type || undefined, assignee: form.assignee, assigneeName: form.assigneeName, candidate: form.candidate, sourceConfirmed: form.sourceConfirmed,
         caseId: form.caseId, nodeId: form.nodeId, mode: form.mode, dueDate: form.dueDate,
         ...(form.mode === 'computed' ? { computation: calculationOf(form), confirmed, reviewedDue: preview.result.due, reviewedInput: preview.input, reviewedCalendars: preview.calendars } : {}) }), '期限已保存')
       if (value) { setForm(null); window.dispatchEvent(new Event('juscite-business-facts-changed')); await load(); try { await open(value.deadline.id); if (value.preserved) setNotice('该节点已有期限，已保留原记录；请打开原记录修改或恢复。') } catch (failure) { setError('期限已保存；详情重读未完成：' + failure.message) } }
@@ -172,13 +173,27 @@ import React from 'react'
         h('div', { className: 'juscite-schedule-actions' },
           (summary.deadlines || []).map(entry => button(`${entry.title || entry.deadlineId}（${entry.count} 条未查看）`, () => { void openReminderTarget(entry) }, { key: entry.deadlineId, disabled: busy })),
           button('只看概览', () => { void loadSummary() }, { disabled: busy }))),
+      h(ScanPanel,{cases,accept:row=>{
+        const next=newDeadline({caseId:row.caseId,candidate:row,title:row.title,description:row.quote,mode:'computed'})
+        setForm(next);setPreview(null);setConfirmed(false);setError('');setDetail(null)
+      }}),
+      detail?.deadline?.origin&&h('article',null,h('p',null,detail.deadline.stale?'来源已变化（stale），保留已登记日期，请人工核对':'已复读登记来源'),h(Evidence,{row:detail.deadline.origin})),
+      h(Advanced,{filters,change:v=>pick(setFilters,v,filters),path:'/deadlines',params:{status,window:windowMode,caseId,q:query}}),
       caseError && h('p', { className: 'muted' }, '案件或节点清单暂不可读取：' + caseError),
       form && h('form', { className: 'juscite-schedule-editor', 'aria-labelledby': heading, onSubmit: save, onKeyDown: event => { if (event.key === 'Escape' && !busy) setForm(null) } },
         h('h2', { id: heading }, form.id ? '修改期限' : '登记期限'), h('div', { className: 'juscite-schedule-grid' },
+          h(Field,{label:'承办标识',value:form.assignee||'',onChange:e=>changeForm({assignee:e.target.value},false)}),
+          h(Field,{label:'承办显示名（自填，未验证）',value:form.assigneeName||'',onChange:e=>changeForm({assigneeName:e.target.value},false)}),
+          h(Field,{label:'期限类型',value:form.type||'',onChange:e=>changeForm({type:e.target.value},false)}),
+          form.candidate&&h(React.Fragment,null,h(Evidence,{row:form.candidate}),
+            h('label',null,h('input',{type:'checkbox',required:true,checked:!!form.sourceConfirmed,onChange:e=>changeForm({sourceConfirmed:e.target.checked},false)}),'已核对来源、起算事件及期间，按下方实际依据预览')),
           h('label', { className: 'wide' }, '期限标题', h('input', { required: true, autoFocus: true, value: form.title, onChange: event => changeForm({ title: event.target.value }, false) })),
-          h('label', null, '关联案件', h('select', { 'aria-label': '关联案件', value: form.caseId, onChange: event => changeForm({ caseId: event.target.value, nodeId: '' }) }, h('option', { value: '' }, '未关联案件'), cases.map(row => h('option', { key: row.id, value: row.id }, row.title)))),
+          h('label', null, '关联案件', h('select', { 'aria-label': '关联案件', value: form.caseId, disabled:!!form.candidate||!!form.origin, onChange: event => changeForm({ caseId: event.target.value, nodeId: '' }) }, h('option', { value: '' }, '未关联案件'), cases.map(row => h('option', { key: row.id, value: row.id }, row.title)))),
           h('label', null, '程序节点', h('select', { 'aria-label': '程序节点', value: form.nodeId, disabled: !form.caseId, onChange: event => changeForm({ nodeId: event.target.value }) }, h('option', { value: '' }, '不关联节点'), nodes.map(node => h('option', { key: node.id, value: node.id }, node.name)))),
-          h('label', { className: 'wide' }, '登记方式', h('select', { 'aria-label': '登记方式', value: form.mode, onChange: event => changeForm({ mode: event.target.value }) }, h('option', { value: 'manual' }, '按实际通知或已知日期登记'), h('option', { value: 'computed' }, '按已核对规则推算并复核'))),
+          h('label', { className: 'wide' }, '登记方式', h('select', { 'aria-label': '登记方式', value: form.mode, disabled:!!form.candidate, onChange: event => changeForm({ mode: event.target.value }) }, h('option', { value: 'manual' }, '按实际通知或已知日期登记'), h('option', { value: 'computed' }, '按已核对规则推算并复核'))),
+          form.mode==='computed'&&h(React.Fragment,null,
+            h(Field,{label:'国家代码',value:form.computation.country??'CN',onChange:e=>changeComputation({country:e.target.value.toUpperCase()})}),
+            h(Field,{label:'地区代码（留空为全国）',value:form.computation.region||'',onChange:e=>changeComputation({region:e.target.value||null})})),
           form.mode === 'manual' ? h('label', null, '到期日', h('input', { required: true, type: 'date', value: form.dueDate, onChange: event => changeForm({ dueDate: event.target.value }) })) : h(React.Fragment, null,
             h('label', null, '起算日', h('input', { required: true, type: 'date', value: form.computation.start, onChange: event => changeComputation({ start: event.target.value }) })),
             h('label', null, '规则复核适用时点', h('input', { required: true, type: 'date', value: form.computation.applicableOn, onChange: event => changeComputation({ applicableOn: event.target.value }) })),
@@ -207,7 +222,7 @@ import React from 'react'
       h('div', { className: 'juscite-schedule-table-wrap', 'aria-busy': loading || busy }, loading ? h('p', { className: 'juscite-schedule-empty', role: 'status' }, '正在读取期限…') : data?.deadlines.length ? h('table',null,
         h('thead',null,h('tr',null,['期限 / 登记方式','到期 / 剩余','关联案件','状态','操作'].map(label=>h('th',{key:label},label)))),
         h('tbody',null,data.deadlines.map(deadline=>h('tr',{key:deadline.id,'data-deadline-id':deadline.id},
-          h('td',{'data-label':'期限'},h('strong',null,deadline.title),h('small',null,deadline.calculation?'期间推算，经用户确认':'人工登记')),
+          h('td',{'data-label':'期限'},h('strong',null,deadline.title),h('small',null,[deadline.type,deadline.assignee,deadline.assigneeName].filter(Boolean).join(' · ')),h('small',null,deadline.calculation?'期间推算，经用户确认':'人工登记')),
           h('td',{'data-label':'到期 / 剩余',className:deadline.remainingDays<0?'error':''},deadline.dueDate,h('small',null,deadline.remainingDays===null?'—':deadline.remainingDays<0?`逾期 ${-deadline.remainingDays} 天`:deadline.remainingDays===0?'今天到期':`剩余 ${deadline.remainingDays} 天`)),
           h('td',{'data-label':'关联案件'},nameOfCase(deadline.caseId)),h('td',{'data-label':'状态'},states[deadline.status]),h('td',{'data-label':'操作'},actions(deadline)))))) : h('p',{className:'juscite-schedule-empty'},error?'列表暂不可读取，请刷新重试。':'当前没有符合条件的期限；可登记期限或调整筛选。')),
       h('footer',{className:'juscite-schedule-footer'},h('span',null,loading?'正在读取本页…':data?`共 ${data.total} 项 · 第 ${page} / ${pages} 页`:'未能读取列表'),h('div',{className:'juscite-schedule-actions'},button('上一页',()=>{setData(null);setLoading(true);setPage(page-1)},{disabled:loading||page<=1}),button('下一页',()=>{setData(null);setLoading(true);setPage(page+1)},{disabled:loading||page>=pages}))))
@@ -242,11 +257,40 @@ import React from 'react'
   }
   function HearingEditor({initial,cases,save,close,busy,error}){
     const [value,setValue]=useState(initial),[query,setQuery]=useState('')
-    const set=(key,next)=>setValue(previous=>({...previous,[key]:next,...(previous.externalId&&key!=='courtNoticeConfirmed'?{courtNoticeConfirmed:false}:{})}))
-    return h(CalendarModal,{title:value.id?'编辑传票庭期':'新增开庭（传票录入）',close:()=>{if(!busy)close()}},h('form',{onSubmit:event=>{event.preventDefault();save(value)}},h('p',{className:'muted'},'请核对法院通知后登记。日期或时间改变后标为「已改期」，须按实际事实重新确认。'),h('div',{className:'juscite-schedule-grid'},
+    const [review,reviewed]=useState(null),[note,explain]=useState(''),[override,approve]=useState(false),[issue,warn]=useState(''),[located,locate]=useState(null)
+    const sequence=useRef(0)
+    const set=(key,next)=>{sequence.current++;reviewed(null);approve(false);explain('');setValue(previous=>({...previous,[key]:next,...(previous.externalId&&key!=='courtNoticeConfirmed'?{courtNoticeConfirmed:false}:{})}))}
+    const submit=async event=>{
+      event.preventDefault()
+      const seq=++sequence.current
+      warn('')
+      try{
+        const input={...value,estimatedMinutes:value.estimatedMinutes?Number(value.estimatedMinutes):null}
+        const result=await request('/conflicts',{date:value.date,time:value.time,assignee:value.assignee,actualEnd:value.actualEnd,estimatedMinutes:input.estimatedMinutes,excludeId:value.id})
+        if(seq!==sequence.current)return
+        if(result.incomplete||result.items.length){
+          if(!override||!note.trim()||JSON.stringify(result)!==JSON.stringify(review)){reviewed(result);approve(false);return}
+        }
+        save({...input,reviewedConflicts:result.items,conflictNote:note})
+      }catch(e){warn(e.message)}
+    }
+    useEffect(()=>()=>{sequence.current++},[])
+    return h(CalendarModal,{title:value.id?'编辑传票庭期':'新增开庭（传票录入）',close:()=>{if(!busy)close()}},h('form',{onSubmit:submit},h('p',{className:'muted'},'请核对法院通知后登记。日期或时间改变后标为「已改期」，须按实际事实重新确认。'),h('div',{className:'juscite-schedule-grid'},
       h(Field,{label:'搜索关联案件',value:query,onChange:event=>setQuery(event.target.value),placeholder:'案号、案件名或当事人'}),h('label',null,'关联案件',h('select',{'aria-label':'关联案件',value:value.caseId,onChange:event=>set('caseId',event.target.value)},h('option',{value:''},'未关联案件（按新建处理）'),cases.filter(row=>row.id===value.caseId||!query||[row.title,row.caseNo,row.party].filter(Boolean).some(text=>text.includes(query))).map(row=>h('option',{key:row.id,value:row.id},[row.caseNo,row.title,row.party].filter(Boolean).join(' · '))))),
       h('label',null,'庭期类型',h('select',{'aria-label':'庭期类型',value:value.type,onChange:event=>set('type',event.target.value)},['开庭','谈话','宣判','庭前会议'].map(type=>h('option',{key:type},type)))),
       h(Field,{label:'日期',type:'date',required:true,value:value.date,onChange:event=>set('date',event.target.value)}),h(Field,{label:'时间（北京时间）',type:'time',required:true,value:value.time,onChange:event=>set('time',event.target.value)}),
+      h(Field,{label:'承办标识',value:value.assignee||'',onChange:e=>set('assignee',e.target.value)}),
+      h(Field,{label:'承办显示名（自填，未验证）',value:value.assigneeName||'',onChange:e=>set('assigneeName',e.target.value)}),
+      h(Field,{label:'实际结束（北京时间）',type:'datetime-local',value:value.actualEnd||'',onChange:e=>set('actualEnd',e.target.value)}),
+      h(Field,{label:'预计分钟数',type:'number',min:1,max:10080,disabled:!!value.actualEnd,value:value.estimatedMinutes??'',onChange:e=>set('estimatedMinutes',e.target.value)}),
+      review&&h('section',{className:'wide'},h('strong',null,review.incomplete?'结束时间不明确，覆盖不足，请人工核对':'发现排期冲突'),
+        review.items.map(v=>h('details',{key:v.eventId},h('summary',null,v.title+' · '+v.start+' · '+v.coverage),
+          h('p',null,(v.caseId||'未关联案件')+' / '+v.eventId+' · 版本 '+v.revision+' · '+(v.end||'结束未明')),
+          v.kind==='hearing'&&button('查看冲突庭期',async()=>{try{locate((await request('/hearings/item?id='+encodeURIComponent(v.eventId))).hearing)}catch(e){warn(e.message)}}),
+          located?.id===v.eventId&&h('p',null,[located.caseNo,located.court,located.courtroom,located.time,located.notes].join(' · ')))),
+        h(Field,{label:'仍要登记的原因',required:true,value:note,onChange:e=>explain(e.target.value)}),
+        h('label',null,h('input',{type:'checkbox',required:true,checked:override,onChange:e=>approve(e.target.checked)}),'已核对，仍要登记')),
+      issue&&h('p',{role:'alert'},issue),
       ...[['court','承办法院'],['courtroom','法庭 / 房间'],['chiefJudge','审判长'],['judge','承办法官'],['clerk','书记员']].map(([key,label])=>h(Field,{key,label,value:value[key],onChange:event=>set(key,event.target.value)})),h('label',{className:'wide'},'备注',h('textarea',{rows:3,value:value.notes,onChange:event=>set('notes',event.target.value)}))),value.externalId&&h(React.Fragment,null,h('p',{className:'muted'},'以下外部提示尚未核对；请以法院通知复核每项内容。'),h('label',null,'核对后的庭期状态',h('select',{'aria-label':'核对后的庭期状态',value:value.confirmedState||'planned',onChange:event=>set('confirmedState',event.target.value)},Object.entries(hearingStates).map(([key,label])=>h('option',{key,value:key},label)))),h('label',{className:'juscite-schedule-confirm'},h('input',{type:'checkbox',checked:value.courtNoticeConfirmed===true,onChange:event=>set('courtNoticeConfirmed',event.target.checked)}),'我已核对法院通知并确认本次登记')),error&&h('p',{role:'alert',className:'error'},error),h('div',{className:'juscite-schedule-actions'},h('button',{type:'submit',className:'juscite-schedule-button primary',disabled:busy||value.externalId&&!value.courtNoticeConfirmed},busy?'保存中…':'保存庭期'),button('取消编辑',close,{disabled:busy}))))
   }
   function CalendarConnections({close}){
@@ -268,6 +312,7 @@ import React from 'react'
     const [now,setNow]=useState(Date.now()),today=dateOf(new Date(now)),[month,setMonth]=useState(today.slice(0,7)),[selected,setSelected]=useState(today),[view,setView]=useState('month')
     const [data,setData]=useState(null),[listing,setListing]=useState(null),[status,setStatus]=useState('all'),[query,setQuery]=useState(''),[sort,setSort]=useState('start'),[direction,setDirection]=useState('asc'),[page,setPage]=useState(1)
     const [form,setForm]=useState(null),[detail,setDetail]=useState(null),[connections,setConnections]=useState(false),[cases,setCases]=useState([]),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true)
+    const [filters,setFilters]=useState({})
     // P13-W175（K0377）：派生庭期人工覆盖——id→{sourceKey,manualDate,manualDeleted}
     // 映射（GET /hearings/overrides 全量键）；改期/标记删除/恢复源值后刷新不被重抽
     // 覆盖；行按映射贴「人工」徽标。reschedule=改期小表单（hearing+date+time）。
@@ -275,11 +320,11 @@ import React from 'react'
     const loadOverrides=async()=>{try{const value=await request('/hearings/overrides');setOverrides(Object.fromEntries((value.items||[]).map(row=>[row.id,row])))}catch{setOverrides({})}}
     const calendarSerial=useRef(0),listSerial=useRef(0),file=useRef(null),first=month+'-01',from=shiftDay(first,-new Date(first+'T12:00:00Z').getUTCDay()),last=shiftDay(from,41),to=last>shiftDay(selected,6)?last:shiftDay(selected,6)
     async function loadCalendar(){const seq=++calendarSerial.current;setLoading(true);try{const value=await request('/calendar?'+new URLSearchParams({from,to,selected}));if(seq===calendarSerial.current){setData(value);setError('')}}catch(failure){if(seq===calendarSerial.current){setData(null);setError(failure.message)}}finally{if(seq===calendarSerial.current)setLoading(false)}}
-    async function loadList(){const seq=++listSerial.current;try{const value=await request('/hearings?'+new URLSearchParams({status,q:query,sort,direction,page,pageSize:20}));if(seq===listSerial.current)setListing(value)}catch(failure){if(seq===listSerial.current){setListing(null);setError(failure.message)}}}
+    async function loadList(){const seq=++listSerial.current;try{const value=await request('/hearings?'+new URLSearchParams({...filters,status,q:query,sort,direction,page,pageSize:20}));if(seq===listSerial.current)setListing(value)}catch(failure){if(seq===listSerial.current){setListing(null);setError(failure.message)}}}
     useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(timer)},[])
     useEffect(()=>{void loadCalendar();return()=>{calendarSerial.current++}},[month,selected])
-    useEffect(()=>{void loadList();void loadOverrides();return()=>{listSerial.current++}},[status,query,sort,direction,page])
-    useEffect(()=>{const refresh=()=>{void loadCalendar();void loadList();void loadOverrides()};window.addEventListener('juscite-business-facts-changed',refresh);const timer=setInterval(()=>{if(document.visibilityState!=='hidden')refresh()},30000);return()=>{window.removeEventListener('juscite-business-facts-changed',refresh);clearInterval(timer)}},[month,selected,status,query,sort,direction,page])
+    useEffect(()=>{void loadList();void loadOverrides();return()=>{listSerial.current++}},[filters,status,query,sort,direction,page])
+    useEffect(()=>{const refresh=()=>{void loadCalendar();void loadList();void loadOverrides()};window.addEventListener('juscite-business-facts-changed',refresh);const timer=setInterval(()=>{if(document.visibilityState!=='hidden')refresh()},30000);return()=>{window.removeEventListener('juscite-business-facts-changed',refresh);clearInterval(timer)}},[month,selected,filters,status,query,sort,direction,page])
     useEffect(()=>{let live=true;request('/v1/dsh/plugin-api/api/juscite-cases/workbench/cases',undefined,true).then(value=>{if(live)setCases(value.cases||[])},failure=>{if(live)setError('案件列表不可读取：'+failure.message)});return()=>{live=false}},[])
     const choose=date=>{if(date!==selected||date.slice(0,7)!==month)setData(null);setSelected(date);setMonth(date.slice(0,7))}
     const navigate=(key,target)=>{if(!onNavigateApplication||onNavigateApplication(key,target)===false)setError('来源页面暂不可用，记录保留不变')}
@@ -318,13 +363,14 @@ import React from 'react'
     const grid=h('div',{role:'grid','aria-label':'开庭月历','aria-busy':loading,className:'juscite-calendar-grid'},h('div',{role:'row',className:'juscite-calendar-week'},['日','一','二','三','四','五','六'].map(day=>h('span',{role:'columnheader',key:day},day))),...Array.from({length:6},(_,week)=>h('div',{role:'row',key:week,className:'juscite-calendar-week'},...dates.slice(week*7,week*7+7).map(date=>{const day=data?.days.find(row=>row.date===date),pack=data?.calendars.find(row=>row.year===Number(date.slice(0,4))),holiday=pack?.holidays?.find(row=>row.date===date),makeup=pack?.makeup?.find(row=>row.date===date),counts={};for(const item of items(date)){const label={hearing:'庭期',todo:'待办',deadline:'期限',external:'外部',event:'日程'}[item.kind];counts[label]=(counts[label]||0)+1}return h('button',{type:'button',role:'gridcell',key:date,'data-calendar-date':date,'aria-label':date+' '+(day?.lunar.monthText||'')+(day?.lunar.dayText||'')+(holiday?' 休 '+holiday.name:makeup?' 班 '+makeup.name:''),'aria-selected':selected===date,'aria-current':date===today?'date':undefined,tabIndex:selected===date?0:-1,className:'juscite-calendar-day'+(date.slice(0,7)!==month?' outside':''),onClick:()=>choose(date),onKeyDown:event=>keyDay(event,date)},h('span',{className:'juscite-calendar-date'},Number(date.slice(8)),holiday?h('em',{className:'holiday',title:holiday.name},'休'):makeup?h('em',{className:'makeup',title:makeup.name},'班'):null),h('small',null,day?(day.lunar.day===1?day.lunar.monthText:day.lunar.dayText):loading?'历法读取中':'—'),h('span',{className:'juscite-calendar-badges'},Object.entries(counts).map(([label,n])=>h('i',{key:label},label+' '+n))))}))))
     const monthView=h('div',{className:'juscite-calendar-layout'},h('div',null,h('nav',{className:'juscite-calendar-monthnav','aria-label':'月份导航'},button('‹',()=>move(-1),{'aria-label':'上个月'}),h('h2',null,month.slice(0,4)+'年'+Number(month.slice(5))+'月'),button('›',()=>move(1),{'aria-label':'下个月'}),button('回到今天',()=>choose(today))),grid,h('p',{className:'muted'},'休＝年度公告放假日；班＝年度公告调休上班日。外部日程须核对法院通知。'),h('details',{className:'muted'},h('summary',null,'年度休班来源'),data?.calendars.map(pack=>h('p',{key:pack.year},pack.available?h(React.Fragment,null,pack.year+'年 · '+pack.calendar_version+' · ',h('a',{href:pack.source.url,target:'_blank',rel:'noreferrer'},pack.source.notice),h('small',null,pack.source.note)):pack.year+'年安排尚未纳入')))),
       h('aside',{className:'juscite-calendar-daypanel','aria-label':'当日事项'},h('header',{className:'juscite-schedule-heading'},h('h2',null,selected+' '+new Date(selected+'T12:00:00Z').toLocaleDateString('zh-CN',{weekday:'long',timeZone:'UTC'})),button('+',()=>open(),{'aria-label':'为所选日新增开庭'})),loading?h('p',{role:'status'},'正在读取当日事项…'):!data?h('p',null,'当日事项暂不可读取'):items(selected).length?items(selected).map(item=>itemView(item)):h('p',{className:'muted'},'当日无事项')))
-    const listView=h('section',{'aria-label':'排期列表'},h('label',{className:'juscite-calendar-search'},'搜索案号 / 当事人 / 法庭 / 审判长',h('input',{value:query,onChange:event=>{setQuery(event.target.value);setPage(1);setListing(null)}})),h('div',{role:'tablist','aria-label':'庭期状态',className:'juscite-calendar-tabs'},[['all','全部'],...Object.entries(hearingStates)].map(([key,label])=>button(label,()=>{if(status!==key||page!==1){setStatus(key);setPage(1);setListing(null)}},{key,role:'tab','aria-selected':status===key}))),
+    const listView=h('section',{'aria-label':'排期列表'},h(Advanced,{filters,change:v=>{setFilters(v);setPage(1);setListing(null)},path:'/hearings',params:{status,q:query,sort,direction}}),h('label',{className:'juscite-calendar-search'},'搜索案号 / 当事人 / 法庭 / 审判长',h('input',{value:query,onChange:event=>{setQuery(event.target.value);setPage(1);setListing(null)}})),h('div',{role:'tablist','aria-label':'庭期状态',className:'juscite-calendar-tabs'},[['all','全部'],...Object.entries(hearingStates)].map(([key,label])=>button(label,()=>{if(status!==key||page!==1){setStatus(key);setPage(1);setListing(null)}},{key,role:'tab','aria-selected':status===key}))),
       h('div',{className:'juscite-schedule-table-wrap'},!listing?h('p',{role:'status',className:'juscite-schedule-empty'},error?'排期暂不可读取，请刷新重试。':'正在读取排期…'):!listing.hearings.length?h('p',{className:'juscite-schedule-empty'},'暂无开庭记录——点击右上角「新增开庭」录入传票信息'):h('table',null,h('thead',null,h('tr',null,[['start','开庭时间'],['type','类型'],['case','案件'],['court','承办法院'],['courtroom','法庭'],['chiefJudge','审判长'],['status','状态'],['countdown','倒计时'],['actions','操作']].map(([key,label])=>h('th',{key},sortButton(key,label))))),h('tbody',null,listing.hearings.map(row=>h('tr',{key:row.id,'data-hearing-id':row.id},h('td',{'data-label':'开庭时间'},row.date,h('small',null,row.time)),h('td',{'data-label':'类型'},row.type),h('td',{'data-label':'案件'},row.caseTitle||'未关联案件',h('small',null,row.caseNo)),h('td',{'data-label':'承办法院'},row.court||'未登记'),h('td',{'data-label':'法庭'},row.courtroom||'未登记'),h('td',{'data-label':'审判长'},row.chiefJudge||'未登记'),h('td',{'data-label':'状态'},hearingStates[row.status],overrides[row.id]?.manualDeleted?h('small',null,'人工删除'):overrides[row.id]?.manualDate?h('small',null,'人工 '+overrides[row.id].manualDate.replace('T',' ')):null),h('td',{'data-label':'倒计时'},countdown(row)),h('td',{'data-label':'操作'},actions(row))))))),
       h('footer',{className:'juscite-schedule-footer'},h('span',null,listing?`共 ${listing.total} 场 · 第 ${page} / ${pages} 页`:'排期总数暂不可读取'),h('div',{className:'juscite-schedule-actions'},button('上一页',()=>{setPage(page-1);setListing(null)},{disabled:!listing||page<=1}),button('下一页',()=>{setPage(page+1);setListing(null)},{disabled:!listing||page>=pages}))))
     const bottom=h('div',{className:'juscite-calendar-bottom'},h('section',{'aria-label':'传统历法',className:'juscite-calendar-culture'},h('h2',null,'传统历法 · '+selected),culture?h(React.Fragment,null,h('p',null,'农历'+culture.lunar.monthText+culture.lunar.dayText+' · '+culture.lunar.yearGanZhi+'年 · '+culture.lunar.zodiac+'年 · '+culture.lunar.dayGanZhi+'日'),h('h3',null,culture.hexagram.name+'卦 → '+culture.hexagram.changedName+'卦'),h('p',null,'上'+culture.hexagram.upper+'下'+culture.hexagram.lower+' · 第'+culture.hexagram.movingLine+'爻动'),h('p',null,'宜（民俗）：'+culture.yi.join('、')),h('p',null,'忌（民俗）：'+culture.ji.join('、')),h('details',null,h('summary',null,'公开起卦口径与历书来源'),h('p',null,culture.rule),h('a',{href:culture.source.url,target:'_blank',rel:'noreferrer'},culture.source.name)),h('p',{className:'muted'},culture.disclaimer)):h('p',null,'历法来源尚不可读取')),
       h('section',{'aria-label':'自所选日起7日内',className:'juscite-calendar-weekpanel'},h('h2',null,'自所选日起7日内'),h('p',{className:'muted'},selected+' 至 '+shiftDay(selected,6)+'；待办和期限只读呈现。'),data?Array.from({length:7},(_,i)=>shiftDay(selected,i)).map(date=>items(date).length?h('div',{key:date},h('h3',null,date+' · '+items(date).length+' 项'),items(date).map(item=>itemView(item,date+':'+(item.occurrenceId||item.id)))):null):h('p',null,'事项来源暂不可读取')))
     return h('section',{className:'juscite-schedule-page juscite-calendar-page','aria-label':'开庭日历'},h('header',{className:'juscite-schedule-heading'},h('div',null,h('h1',null,'开庭日历'),h('p',{className:'muted'},summary?`共 ${summary.count} 场记录 · 近30日 ${summary.near30} 场待办 · 节假日按已纳入的国务院公告标注`:'正在读取庭期来源')),h('time',{'aria-label':'当前时间',dateTime:new Date(now).toISOString(),className:'juscite-calendar-clock'},new Date(now).toLocaleTimeString('zh-CN',{hour12:false,timeZone:'Asia/Shanghai'}))),
       h('div',{className:'juscite-calendar-toolbar'},button('月历',()=>setView('month'),{'aria-pressed':view==='month'}),button('排期列表',()=>setView('list'),{'aria-pressed':view==='list'}),button('刷新节假日',()=>{void loadCalendar();void loadList()},{disabled:loading||busy}),button('连接日历',()=>setConnections(true),{disabled:busy}),button('导入日程',()=>file.current.click(),{disabled:busy}),button('导出日历',exportFile,{disabled:busy}),button('新增开庭',()=>open(),{className:'juscite-schedule-button primary',disabled:busy}),h('input',{ref:file,type:'file',hidden:true,accept:'.ics,text/calendar','aria-label':'选择ICS日程文件',onChange:event=>{void importFile(event)}})),
+      h(ScanPanel,{cases,preservation:true}),
       !form&&error&&h('p',{role:'alert',className:'error'},error),notice&&h('p',{role:'status',className:'notice'},notice),problems.map(text=>h('p',{key:text,role:'status',className:'muted'},text)),view==='month'?monthView:listView,
       detail&&h('article',{'aria-label':'庭期详情',className:'juscite-schedule-detail'},h('header',{className:'juscite-schedule-heading'},h('h2',null,detail.hearing?.title||detail.legacyEvent.title),button('收起详情',()=>setDetail(null))),detail.hearing?h(React.Fragment,null,h('p',null,`${detail.hearing.date} ${detail.hearing.time}（北京时间） · ${hearingStates[detail.hearing.status]} · ${countdown(detail.hearing)}`),h('p',null,`${detail.hearing.court} ${detail.hearing.courtroom} · 审判长 ${detail.hearing.chiefJudge||'未登记'} · 承办法官 ${detail.hearing.judge||'未登记'} · 书记员 ${detail.hearing.clerk||'未登记'}`),h('p',null,detail.hearing.notes),actions(detail.hearing),h('details',null,h('summary',null,'修改与状态历史（'+detail.history.length+'）'),detail.history.map((entry,index)=>h('p',{key:index},new Date(entry.at).toLocaleString()+' · '+entry.kind+' · '+(entry.before?.date||'未登记')+' → '+entry.after.date+' '+hearingStates[entry.after.status])))):h('p',null,detail.note+' 原日程时间：'+detail.legacyEvent.start)),bottom,
       form&&h(HearingEditor,{initial:form,cases,busy,error,save,close:()=>setForm(null)}),connections&&h(CalendarConnections,{close:()=>setConnections(false)}),
@@ -640,6 +686,128 @@ import React from 'react'
         tableOf('待确认（来源提取候选）', pending, rowActions),
         tableOf('等待来源确认（有来源材料、尚未确认生效）', waiting, rowActions),
         tableOf('已生效记录', effective, rowActions)))
+  }
+  function Advanced({filters,change,path,params}) {
+    const [error,setError]=useState('')
+    async function download(){
+      try{
+        const rows=[]
+        for(let page=1;;page++){
+          const result=await request(path+'?'+new URLSearchParams({...params,...filters,page,pageSize:100,export:1}))
+          const chunk=result[path.slice(1)]
+          rows.push(...chunk)
+          if(rows.length>=result.total)break
+          if(!chunk.length)throw Error('列表已变化，请重新导出')
+        }
+        if(!rows.length)throw Error('没有有权导出的匹配记录')
+        const url=URL.createObjectURL(new Blob([JSON.stringify(rows,null,2)],{type:'application/json'}))
+        const link=document.createElement('a');link.download='已筛选日程.json';link.href=url;link.click()
+        setTimeout(()=>URL.revokeObjectURL(url),1000);setError('')
+      }catch(e){setError(e.message)}
+    }
+    return h('div',{className:'juscite-schedule-grid'},
+      ...[['from','起始日'],['to','截至日'],['assignee','承办标识'],['type','类型（多项用逗号隔开）']].map(([key,label])=>
+        h(Field,{key,label,type:['from','to'].includes(key)?'date':'text',value:filters[key]||'',onChange:e=>change({...filters,[key]:e.target.value.replaceAll('，',',')})})),
+      button('导出筛选结果',download),error&&h('p',{role:'alert'},error))
+  }
+  function Evidence({row}){
+    const [context,update]=useState(null)
+    const locate=async()=>{
+      try{const value=await request('/deadlines/extract/start',{caseId:row.caseId,locate:row});update({row,value})}
+      catch(error){update({row,error:error.message})}
+    }
+    return h('div',{style:{overflowWrap:'anywhere'}},
+      h('strong',null,row.title+' · '+(row.date||'待核')),
+      h('p',null,[row.assetKey,row.start,row.ruleVersion,row.basis,row.period,row.trigger,row.reason].filter(Boolean).join(' · ')),
+      row.quote&&h('details',null,h('summary',null,row.materialId+' · '+row.revision+' · 第'+row.page+'页 · 第'+row.segment+'段 · 字符 '+row.offset+'–'+row.end),
+        h('blockquote',null,row.quote),button('复读原页上下文',locate),
+        context?.row===row&&(context.error?h('p',{role:'alert'},context.error):h('p',null,context.value.before,h('mark',null,context.value.quote),context.value.after))))
+  }
+  function ScanPanel({cases,preservation=false,accept}){
+    const [opened,setOpen]=useState(false),[caseId,pick]=useState(''),[items,setItems]=useState([]),[materialId,select]=useState('')
+    const [model,setModel]=useState(''),[plan,setPlan]=useState(null),[rows,setRows]=useState([]),[message,note]=useState('')
+    const [busy,working]=useState(false),[checked,tick]=useState([]),[active,setActive]=useState(null),[allow,setAllow]=useState(false)
+    const seq=useRef(0),stop=useRef(false),current=useRef(null)
+    const mode=preservation?'preservation':'extract'
+    const start='/deadlines/extract/start',batch='/deadlines/extract/batch'
+    const halt=()=>{stop.current=true;if(current.current)request(batch,{...current.current,cancel:true}).catch(e=>note(e.message))}
+    useEffect(()=>()=>{seq.current++;halt()},[])
+    async function run(action){
+      const id=++seq.current
+      note('');working(true);stop.current=false
+      try{await action(id)}catch(e){if(id===seq.current)note(e.message)}
+      finally{if(id===seq.current){working(false);setActive(null);current.current=null}}
+    }
+    function clear(){setRows([]);setPlan(null);tick([]);setAllow(false);note('')}
+    function choose(id){
+      clear();pick(id);select('');setItems([])
+      if(id&&preservation)run(async()=>setItems((await request(start,{caseId:id,list:true})).items))
+    }
+    async function process(value,previous){
+      let results=previous.filter(r=>r.status==='done'||r.candidates)
+      setRows(results)
+      for(let batchId=1;batchId<=value.batchCount&&!stop.current;batchId++){
+        if(results.some(r=>r.batchId===batchId))continue
+        current.current={caseId,scanId:value.scanId,batchId}
+        setActive(batchId)
+        if(!preservation)setAllow(false)
+        const result=await request(batch,{...current.current,model,allowOutbound:allow})
+        results=[...results,result];setRows(results)
+        if(!preservation)break
+      }
+      setAllow(false)
+    }
+    function begin(resume){
+      clear()
+      run(async()=>{
+        const value=await request(start,{caseId,mode,materialId,resume})
+        setPlan(value)
+        if(preservation)await process(value,value.results||[])
+        else setRows((value.results||[]).filter(r=>r.status==='done'))
+      })
+    }
+    const candidates=rows.flatMap(row=>row.candidates||[])
+    const valid=candidates.filter(r=>r.date&&!r.release)
+    const store=selected=>run(async()=>{
+      let n=0
+      for(const row of selected){
+        if(stop.current)break
+        const data={caseId,mode:'manual',title:row.title,dueDate:row.date,type:'保全',candidate:row,sourceConfirmed:true}
+        if(row.release){
+          const matches=(await request('/deadlines?'+new URLSearchParams({caseId,type:'保全',pageSize:100}))).deadlines.filter(v=>v.origin?.assetKey===row.assetKey)
+          if(matches.length!==1)throw Error('请先在期限页确认唯一关联的保全记录')
+          const v=matches[0]
+          if(!window.confirm('确认解除 '+v.title+'（'+v.dueDate+'）并取消该条期限？'))return
+          Object.assign(data,{releaseId:v.id,releaseRevision:v.revision})
+        }
+        const result=await request('/deadlines/save',data)
+        n++;note('已处理 '+n+' 项，最近一项 '+result.deadline.id+(result.preserved?' · 已保留原登记，请核对是否过期':''))
+        window.dispatchEvent(new Event('juscite-business-facts-changed'))
+      }
+      tick([])
+    })
+    return h('section',{className:'juscite-schedule-detail'},
+      button(preservation?'保全到期推算':'从材料提取期限',()=>setOpen(!opened),{'aria-expanded':opened,disabled:busy}),
+      opened&&h(React.Fragment,null,
+        h('p',null,'仅供复核。请核对原件、起算事实、期限与适用依据，法律效力未知。'),
+        h('label',null,'扫描案件',h('select',{disabled:busy,value:caseId,onChange:e=>choose(e.target.value)},h('option',{value:''},'请选择案件'),cases.map(v=>h('option',{key:v.id,value:v.id},v.title)))),
+        preservation&&h('label',null,'裁定材料',h('select',{disabled:busy,value:materialId,onChange:e=>{clear();select(e.target.value)}},h('option',{value:''},'请选择材料'),items.map(v=>h('option',{key:v.document,value:v.document},v.title)))),
+        button('本机扫描',()=>begin(false),{disabled:busy||!caseId||preservation&&!materialId}),
+        button('恢复上次批次',()=>begin(true),{disabled:busy||!caseId}),busy&&button('停止处理',halt),
+        message&&h('p',{role:'status'},message),
+        plan&&h(React.Fragment,null,
+          h('p',null,'按批处理，每批最多 80 段、正文约 11000 字符。已读 '+plan.pages+' 页 / '+plan.segments+' 段 · '+rows.length+'/'+plan.batchCount+' 批'+(active?' · 处理中 '+active:'')+' · 跳过 '+rows.reduce((n,r)=>n+(r.skipped?.length||0),0)+' 段'),
+          h('details',null,h('summary',null,plan.partial?'覆盖不完整，请核对缺页或失效来源':'本次范围仅含已发布材料'),plan.documents.map(v=>h('p',{key:v.materialId},v.title+' · '+v.revision)),plan.missing.map((v,i)=>h('p',{key:i},v.materialId+' · '+v.reason+' '+(v.page||'')))),
+          rows.some(r=>r.skipped?.length>0)&&h('details',null,h('summary',null,'部分材料失效，需重新扫描'),rows.flatMap(r=>r.skipped||[]).map((v,i)=>h('p',{key:i},v.materialId+' · '+v.revision+' · 第'+v.page+'页 · 第'+v.segment+'段'))),
+          !preservation&&rows.length<plan.batchCount&&h('div',null,
+            h(Field,{label:'已配置模型标识',value:model,disabled:busy,onChange:e=>{setModel(e.target.value);setAllow(false)}}),
+            h('label',null,h('input',{type:'checkbox',checked:allow,disabled:busy,onChange:e=>setAllow(e.target.checked)}),'我确认有权将下一批预筛摘录发送给所选模型'),
+            button('提取下一批',()=>run(()=>process(plan,rows)),{disabled:busy||!allow||!model})),
+          preservation&&valid.length>0&&h('div',null,button('选中可登记项',()=>tick(valid),{disabled:busy}),button('已核对原件，登记所选 '+checked.length+' 项',()=>store(checked),{disabled:busy||!checked.length})),
+          candidates.map((r,i)=>h('article',{key:i},h(Evidence,{row:r}),
+            !preservation?button('带入预览',()=>accept(r),{disabled:busy||r.unlocated}):r.date&&(
+              r.release?button('核对解除记录',()=>store([r]),{disabled:busy}):h('label',null,h('input',{type:'checkbox',disabled:busy,checked:checked.includes(r),onChange:e=>tick(e.target.checked?[...checked,r]:checked.filter(v=>v!==r))}),'登记此项'))))
+        )))
   }
   const css = `
     .juscite-schedule-page{max-width:1260px;padding:24px;color:var(--ds-text)}.juscite-schedule-heading{display:flex;justify-content:space-between;align-items:center;gap:14px}.juscite-schedule-heading h1{font-size:22px;margin:0}.juscite-schedule-heading h2{font-size:17px;margin:0}.juscite-schedule-page .muted{color:var(--ds-text-muted);font-size:12px;line-height:1.7}.juscite-schedule-page .error{color:var(--ds-danger);font-size:13px}.juscite-schedule-page .notice{color:var(--ds-accent);font-size:13px}.juscite-schedule-button{font:inherit;cursor:pointer;padding:7px 10px;min-height:34px;border:1px solid var(--ds-border);border-radius:6px;color:var(--ds-text);background:var(--ds-surface-card)}.juscite-schedule-button:disabled{opacity:.5;cursor:default}.juscite-schedule-button.primary{color:var(--ds-accent-foreground,#fff);background:var(--ds-accent);border-color:var(--ds-accent)}.juscite-schedule-button:hover:not(:disabled){background:var(--ds-surface-hover)}.juscite-schedule-button.primary:hover:not(:disabled){filter:brightness(.95);background:var(--ds-accent)}

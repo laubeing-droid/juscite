@@ -5244,3 +5244,10 @@ legal-sidecar 5990687 的 plugins/legal-sidecar/skills/research-chinese-law 依 
 - **probes/absorb-P06.suite.mjs（modify；只追加本包 section）**：末尾追加 `section('P06-W05', …)`（absorbRig 隔离 + finally close）。
 - **验证现状（本席 worktree 实测）**：`node probes/absorb-run.mjs P06 P06-W05` → PASS 1/1；`node --check` 新/改 js 通过；docs 客户端构建退出 0；`npm --prefix runtime run build` 退出 0（pi_sdk_patch_ok: 0 changed）；`runtime` 侧复用/合成回归见施工记录。
 - **NOT_RUN/UNKNOWN**：真实 Decision 服务/真实模型/真实账户/OAuth/外部网络与真实原生概率校准（全部合成假回调/假 postClassifierRequest/loopback 假服务）；真实服务端对 Decisions API 支持情况 UNKNOWN（不支持的 404/405/501 具名失败路径已合成实测）；Electron/EXE 端到端与装机版 userData；法律正确性/事实认定未验（判定结果均标 candidate/autoAdmitted:false 不自动入案）。
+
+## P08-W04 · 期限、排期与保全
+
+- A0471 对照 doc-worker 261205 v1.3.7 的 source/out-tests/main/services/deadlineExtractionService.js、knowledge/retrieval/deadlineCandidateScan.js、deadlinePrefilter.shared.js、ai/prompts/deadlineExtract.js、ai/chains/deadlineChain.js 与 api/ai/extract.js 的候选扫描和编号契约。再分发授权 UNKNOWN。schedule-links/deadline-extract.js、skills/deadline-extraction 的提示及验证均独立实现，不带入原代码、提示词、模型或依赖。
+- A0457、A0460 参考 court-directory-org 20261206 快照的 ArchiveFileReviewsAdvancedSearchThread.java（isMatch）和 CalendarService.java（getConflictingEvents）的组合条件及区间语义。AGPL-3.0，仅作行为对照，不复制代码。A0458 复用 Juscite runtime/src/modules/deadline-calendar-data.ts、deadline-law.ts 的唯一年度库及公告，schedule-links/calendar-data.js 对接三参，未知地区拒算，不另存假日。
+- A0438 参考 case-ref 20261206 快照 src/components/homePreservationEvents.ts 的可观察行为。原作 PolyForm Noncommercial License 1.0.0，Required Notice: Copyright © 2026 江苏case-ref(无锡)律师事务所 · case-ref (https://lawtools.top)。本包 preservation.js 独立实现，未复制该作品。UTC 加月、闰日及夹取按现有日历口径，预查 https://github.com/date-fns/date-fns ，未引入依赖。资产期限仅按明示事实及人工复核，法律效力 UNKNOWN。
+- 接线在原 board.js、calendar.js、index.js、client/schedule-client-source.js 与构建导出。A0783 依施工单末尾纠正沿用 P07-W50，未新增第二时间线运行器。

@@ -92,7 +92,7 @@ const REMINDER_STATES = Object.freeze(['proposed', 'confirmed'])
  * title」）。快照语义经模块面 `createScheduleLinksService(db, resolveSchedule)`
  * 第二参注入合成 schedule service 全覆盖验收（probe-b7-08）；挂载面按宿主
  * 真实形态（降级面）验收。 */
-export const inject = ['tools', 'connection', 'keychain']
+export const inject = ['tools', 'connection', 'keychain', 'modelText']
 
 const LINK_SCHEMA = {
   type: 'object',
