@@ -4983,3 +4983,32 @@ legal-sidecar 5990687 的 plugins/legal-sidecar/skills/research-chinese-law 依 
 
 - 真实模型对话/结构化工具调用与真实网络 NOT_RUN（断网合成事件+现 model-face 选择解析回归；K0458/K0459 的真实模型侧由 P04-W05/P04-W06 承担）；Electron/EXE 端到端与真实客户端交互 NOT_RUN（探针以真实构建组件 jsdom 渲染 + 真实隔离路由响应验证）。
 - 路由总量锚（probe-113/115/c3/b4）在 HEAD 已属旧计数漂移（非本包引入），本包改动涉及 +3 条 cases 路由，已复核并在回传如实记录，不改旧断言。
+
+## P13-W23 案件分析读面薄补：总览聚合、事件流游标、复核采纳与发布分离、准备清单（K0472 主项＋K0463/K0464/K0466/K0468/U0280 并入；2026-12-18）
+
+### 来源、许可与取材方式
+
+- **无外部原件复制（本包零新增许可义务）**：`source_licenses=[]`、`license_hold=false`；六条记录（K0463/K0464/K0466/K0468/K0472/U0280）均为 modify_existing 自家代码投影面，未复制任何竞品/外部仓库文件，不新增 LICENSE.txt/SOURCE.md，不新增 packaging/assets-src 资产（无需 gen-assets-manifest）。记录卡提及的 legal-reasoning/main.py 等原码仅为差异素材，未读取未复制（无许可文件 NONE 禁复制）。
+- **自有新写**：`plugins/dsh-engine/cases/registry.js` 内 `runStale`/`analysisAiRuns` 及 `mountRegistryFace` 新增分析路由四条（overview/events/publish/workspace；runs 并入 P04 既有 /analysis/runs 路由）；`plugins/dsh-engine/cases/client/cases-client-source.js` 内 `AnalysisOverviewPanel`/`EventStreamList`/`PreparationChecklist` 三区块及详情页挂载；`probes/absorb-P13.suite.mjs` 末尾 `section('P13-W23', …)`。
+- **复用现件不建第二源**：总览为投影——直读现库 cases/case_parties/case_stage_events/case_notes/conflict_checks/case_ai_requests/audit_events 与现 detail 聚合/evidenceStore；复核写点沿用 P13-W19 `recordAiReview`（/ai-requests/review），发布只写 `case_ai_requests.result.publish`（documentId 字符串 + publishedAt + scope）并记 `analysis.publish` 审计；文稿版本/导出仍归 docs 域。
+
+### 本包改动清单
+
+- `plugins/dsh-engine/cases/registry.js`（modify）：导出 `runStale(caseRow, run)`（inputRevision 缺省 0；stale/ basisRevision/reviewed/published）与 `analysisAiRuns(cases, query)`（case_ai_requests SQL LIMIT/OFFSET 分页；坏 result JSON 标 `parse_error:true` 原样列出）；`mountRegistryFace` 在 /ai-requests/review 之后注册 `GET /analysis/overview`、`GET /analysis/events`（(created_at,id) 双键游标：`before=created_at:id`，200 同毫秒按 id 决胜负，abort → 400 request_aborted）、`POST /analysis/publish`（confirm:true 必填；未复核 409、输入陈旧 409；mutateCase CAS 双窗冲突 409 revision_conflict；写 result.publish + analysis.publish 审计）、`GET /analysis/workspace`（六区独立 try，失败区 available:false+reason，成功区 available:true+rows+total+每区 limit/offset 分页）。
+- `plugins/dsh-engine/cases/case-analysis.js`（modify，最小接线）：`analysisWorkspace` 的 `/analysis/runs` GET 既有 handler `list` 并入 `analysisAiRuns(cases, input)` 字段（runs/total/offset/limit），保留 P04-W05/W06 原有 items/nextCursor/workflow/materials；limit 101..200 仅放宽 AI 运行页（items 仍上限 100）。
+- `plugins/dsh-engine/cases/client/cases-client-source.js`（modify）：新增 `EventStreamList`（nextCursor 续拉 before=cursor、中止不前进不重复、case 开头 subject 可点 onOpenCase）、`AnalysisOverviewPanel`（overview+runs 计数徽章/「输入已变化」黄标+禁用发布/展开建议·定稿·决定·理由/发布为律师定稿/offset·total 分页/同区块事件流）、`PreparationChecklist`（九步固定按钮组：事实整理→juscite-cases-workbench{view:facts}、争点梳理/类案研究→juscite-knowledge、合同/文件审查→case-nonlit、文书初稿→docs-writing、证据核对→juscite-cases-workbench{view:evidence}、期限核对→butler-deadlines、沟通记录→本页 notes 页签、结案评估→本页分析区块；onNavigateApplication 返回 false 置灰标「入口未接入」；无「一键全链」、零 AI 调用）；CaseApplication 详情页挂载两区块；导出三组件供探针 jsdom 渲染（bundle 仍以 default plugin 为交付）。
+- `plugins/dsh-engine/cases/client/cases-client.js`：`build-dsh-client.mjs` 单次重建产物（仅 +268 行增量；React 保持宿主 external，单 factory）。
+- `probes/absorb-P13.suite.mjs`（modify，只追加）：文末 `section('P13-W23', …)`。
+
+### 偏差与裁定记录（施工单现场对照）
+
+- **/analysis/runs 路由冲突（施工单与现场矛盾，未硬绕）**：施工单要求在 registry.js 新增 `GET /analysis/runs`；现场 HEAD（P04-W05/W06，case-analysis.js:470 `route('runs','GET',list)`）已在同一 exact 路径 `/api/juscite-cases/analysis/runs` 注册（G2 `DshConnectionFetchTable.register` 对重复 exact 路由抛 `bridge_decl: duplicate exact Fetch route`，重复注册会使 cases 整包挂载失败）。处理：不新增重复路由；将 P13-W23 的 case_ai_requests 运行页（runs/total/offset/limit，含 runStale 与 suggestion/finalText/decision/reason、parse_error:true）并入既有 `/analysis/runs` 同一响应，保留 P04 原字段；P04-W06 段实测仍 PASS。本包因此新增 exact 路由 4 条（overview/events/publish/workspace）。
+- `GET /analysis/runs` 缺 caseId 由 P04 既有 route 包装（access.must）拒绝为 404 not_found；其余三个 GET 缺 caseId 为 400 validation_error（assertSafeCaseId）。limit 上限 200（P04 items 分页仍 100）。
+- 客户端「事实与证据入口 / 知识入口」施工单未给字面 page key：按现壳 sidebar.pages 注册键取 `juscite-cases-workbench`（view=facts / evidence）与 `juscite-knowledge`；其余键按施工单字面（case-nonlit/docs-writing/butler-deadlines）。
+- team 模式：新路由经 registry 的 `access.route` 包装，未列入 cases/access.js 白名单 → team 模式 fail-closed 404（与本文件 P13-W19 `/ai-requests/review` 现状一致；未改 access.js，非本包点名文件；本地单用户模式完整可用）。
+
+### 已知残项（如实，不静默）
+
+- 真实模型/真实外部网络 NOT_RUN（断网合成，非回环出站=0）；Electron/EXE 端到端与真实桌面 UI 点击 NOT_RUN（探针以真实 DSH 宿主隔离挂载/卸载再挂载 + 构建后组件 jsdom + 真实隔离路由验证；打包产物含三区块标记并保持宿主 external React）。
+- 验收.json 模板行（workspace/video 9 slot、TSX/CSS ctx.effect、文书/知识/视频界面实际打开）属 PREP-01/其他包域；本包未新增 TSX/CSS 与 workspace/video slot，保持既有单 factory 构建。
+- 路由总量锚（probe-113/115/c3/b4）旧计数漂移（非本包引入）：b4 cases 573 unique（锚 491；P13-W19 时 569，本包 +4）；113 total 1693（锚 1567；W19 时 1689，本包 +4）；113/115/c3 另因 worktree 缺 schedule-links/memory 本地忽略依赖而部分挂载失败（基线环境红），已如实记录不改旧断言。

@@ -17839,3 +17839,621 @@ section('P13-W19', '系统薄补：密钥设置沿用裁定、AI 执行审计台
     await rig.close();
   }
 });
+
+section('P13-W23', '案件分析读面薄补：总览聚合、事件流游标、复核采纳与发布分离、准备清单', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { mkdirSync, writeFileSync, readFileSync } = await import('node:fs');
+  const { join, resolve, dirname } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const { createRequire } = await import('node:module');
+  const { DatabaseSync } = await import('node:sqlite');
+  const { setTimeout: delay } = await import('node:timers/promises');
+  const { mountRegistryFace, runStale } = await import('../plugins/dsh-engine/cases/registry.js');
+  const here = dirname(fileURLToPath(import.meta.url));
+  const requireJsdom = createRequire(join(resolve(here), 'absorb-rig.mjs'));
+  const { JSDOM, VirtualConsole } = requireJsdom('jsdom');
+
+  const outbounds = [];
+  let rig;
+  rig = await absorbRig({
+    prefix: 'p13w23-', plugins: ['cases'], domain: 'cases',
+    assertOutbound: (host) => outbounds.push(host),
+  });
+  const { api, request } = rig;
+  const repo = rig.repo;
+  let rawDb = null;
+
+  const expectError = async (path, body, status, code, pattern) => {
+    const res = await request(path, body);
+    assert.equal(res.status, status, `${path} 期望 ${status}，实得 ${res.status}: ${JSON.stringify(res.body)}`);
+    if (code) assert.equal(res.body.code, code, `${path} code 期望 ${code}，实得 ${res.body.code}`);
+    if (pattern) assert.match(String(res.body.message || ''), pattern, `${path} 文案不匹配: ${res.body.message}`);
+    return res.body;
+  };
+
+  try {
+    // ===== 真实宿主挂载：新路由各唯一注册；/analysis/runs 由 P04 既有路由承载（无重复注册冲突） =====
+    const routeList = rig.host.connectionFetchRoutesList();
+    for (const [path, methods] of [
+      ['/api/juscite-cases/analysis/overview', ['GET', 'HEAD']],
+      ['/api/juscite-cases/analysis/events', ['GET', 'HEAD']],
+      ['/api/juscite-cases/analysis/publish', ['POST']],
+      ['/api/juscite-cases/analysis/workspace', ['GET', 'HEAD']],
+      ['/api/juscite-cases/analysis/runs', ['GET']],
+    ]) {
+      const hits = routeList.filter((r) => r.path === path);
+      assert.equal(hits.length, 1, path + ' exact 路由唯一注册（无重复冲突）');
+      assert.deepEqual(hits[0].methods, methods, path + ' 方法闭集');
+    }
+    // 打包产物（构建后的 exports 文件）含本包三区块标记，保持单 factory + 宿主 external React
+    const clientArtifact = readFileSync(join(repo, 'plugins/dsh-engine/cases/client/cases-client.js'), 'utf8');
+    assert.ok(clientArtifact.includes('window.__ModuleLoader__.load') && clientArtifact.includes('require("react")'), '打包产物单 factory 且 React 走宿主 external');
+    assert.ok(clientArtifact.includes('data-analysis-overview') && clientArtifact.includes('data-event-stream') && clientArtifact.includes('data-preparation-checklist'), '打包产物含本包 AnalysisOverviewPanel/EventStreamList/PreparationChecklist');
+
+    // ===== 合成输入：隔离 dataDir 合成库（案甲 3 条运行 + 分区数据；事件案 210 事件；他案/坏 JSON/千行/竞态） =====
+    const caseA = (await api('/cases', { title: '合成案甲-分析读面' })).id;
+    await api('/cases/update', { id: caseA, title: '合成案甲-分析读面 v2', expectedRevision: 1 });
+    await api('/cases/update', { id: caseA, owner: '合成承办人', expectedRevision: 2 });
+    const caseRowA = await api('/cases/get?id=' + encodeURIComponent(caseA));
+    assert.equal(caseRowA.revision, 3, '合成案甲当前 revision=3');
+    await api('/parties/add', { caseId: caseA, name: '合成委托人', role: 'CLIENT' });
+    await api('/parties/add', { caseId: caseA, name: '合成对方', role: 'OPPOSING_PARTY' });
+    await api('/notes/add', { caseId: caseA, body: '合成办案笔记一' });
+    await api('/notes/add', { caseId: caseA, body: '合成办案笔记二' });
+    mkdirSync(join(rig.root, 'synth'), { recursive: true });
+    for (const n of ['一', '二']) {
+      const file = join(rig.root, 'synth', `合成证据${n}.txt`);
+      writeFileSync(file, `合成证据材料${n}`);
+      await api('/evidence', { caseId: caseA, fromPath: file, name: `合成证据${n}.txt` });
+    }
+
+    rawDb = new DatabaseSync(process.env.JUSCITE_CASES_REGISTRY_DB);
+    rawDb.exec('PRAGMA busy_timeout = 4000');
+    const insertAudit = rawDb.prepare('INSERT INTO audit_events (id, kind, subject, payload_json, created_at) VALUES (?,?,?,?,?)');
+    const insertAi = rawDb.prepare('INSERT INTO case_ai_requests (id, kind, case_id, target_path, status, error_code, result, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)');
+    const insertConflict = rawDb.prepare('INSERT INTO conflict_checks (id, query_name, hit_party, hit_case_id, hit_source, status, created_at, resolved_at, hit_detail) VALUES (?,?,?,?,?,?,?,?,?)');
+    const aiBase = 1_700_000_000_000;
+    insertAi.run('aireq_fresh', 'autoFill', caseA, 'C:/synth/fresh.txt', 'reviewed', null,
+      JSON.stringify({ suggestion: '合成建议-新鲜', finalText: '合成定稿-新鲜', decision: 'adopted', reason: '合成理由-新鲜', inputRevision: 3, objectType: 'note', objectId: 'note-fresh' }), aiBase + 3000, aiBase + 3000);
+    insertAi.run('aireq_unreviewed', 'autoFill', caseA, 'C:/synth/unreviewed.txt', 'pending', null,
+      JSON.stringify({ suggestion: '合成建议-未复核', inputRevision: 3 }), aiBase + 2000, aiBase + 2000);
+    insertAi.run('aireq_stale', 'autoFill', caseA, 'C:/synth/stale.txt', 'reviewed', null,
+      JSON.stringify({ suggestion: '合成建议-陈旧', finalText: '合成定稿-陈旧', decision: 'edited', reason: '合成理由-陈旧', inputRevision: 1, objectType: 'note', objectId: 'note-stale' }), aiBase + 1000, aiBase + 1000);
+    insertConflict.run('conf_open_1', '合成检索-未决', '合成对方', caseA, 'registry', 'open', aiBase + 10, null, null);
+    insertConflict.run('conf_resolved_1', '合成检索-已决', '合成对方', caseA, 'registry', 'resolved', aiBase + 11, aiBase + 12, null);
+    // 事件流案：210 条 audit_events（200 条同一毫秒 + 10 条更早），直灌合成夹具
+    const caseEvents = (await api('/cases', { title: '合成案事件流' })).id;
+    const evT = 1_700_000_500_000;
+    rawDb.exec('BEGIN');
+    try {
+      for (let i = 1; i <= 200; i++) {
+        insertAudit.run('aud_t_' + String(i).padStart(4, '0'), 'synthetic.event', caseEvents, JSON.stringify({ n: i, bucket: 'same-ms' }), evT);
+      }
+      for (let i = 0; i < 10; i++) {
+        insertAudit.run('aud_o_' + i, 'synthetic.event', caseEvents, JSON.stringify({ n: 1000 + i, bucket: 'older' }), evT - (i + 1));
+      }
+      rawDb.exec('COMMIT');
+    } catch (error) { rawDb.exec('ROLLBACK'); throw error; }
+    // 他案：桥未接/失败分列 + 切换案件不串案
+    const caseOther = (await api('/cases', { title: '合成案乙-他案运行' })).id;
+    insertAi.run('aireq_other_bridge', 'autoFill', caseOther, null, 'bridge_missing', 'ai_bridge_not_wired', null, aiBase + 50, aiBase + 50);
+    insertAi.run('aireq_other_failed', 'autoFill', caseOther, null, 'failed', 'synthetic_failed', null, aiBase + 40, aiBase + 40);
+    // 坏 JSON 行：parse_error:true 原样列出
+    const caseParse = (await api('/cases', { title: '合成案丙-坏JSON' })).id;
+    insertAi.run('aireq_parse', 'autoFill', caseParse, null, 'pending', null, '{bad json', aiBase + 30, aiBase + 30);
+    // 千行 runs 大案（1200 行，同一毫秒，id 递增决定次序）
+    const caseBig = (await api('/cases', { title: '合成案丁-千行运行' })).id;
+    const bigT = 1_700_000_600_000;
+    rawDb.exec('BEGIN');
+    try {
+      for (let i = 0; i < 1200; i++) {
+        insertAi.run('aireq_big_' + String(i).padStart(4, '0'), 'autoFill', caseBig, null, 'pending', null, JSON.stringify({ suggestion: '合成建议-' + i, inputRevision: 1 }), bigT, bigT);
+      }
+      rawDb.exec('COMMIT');
+    } catch (error) { rawDb.exec('ROLLBACK'); throw error; }
+    // 窗口竞态案（已复核、inputRevision=当前 revision=1）
+    const caseRace = (await api('/cases', { title: '合成案戊-窗口竞态' })).id;
+    insertAi.run('aireq_race', 'autoFill', caseRace, null, 'reviewed', null,
+      JSON.stringify({ suggestion: '合成建议-竞态', finalText: '合成定稿-竞态', decision: 'adopted', reason: '合成理由-竞态', inputRevision: 1 }), aiBase + 20, aiBase + 20);
+
+    // ===== 投影辅助 runStale 单测（默认 inputRevision 0 = 陈旧；坏 JSON 按未复核） =====
+    assert.deepEqual(runStale({ revision: 3 }, { result: JSON.stringify({ inputRevision: 3, decision: 'adopted' }) }), { stale: false, basisRevision: 3, reviewed: true, published: false });
+    assert.deepEqual(runStale({ revision: 3 }, { result: {} }), { stale: true, basisRevision: 0, reviewed: false, published: false });
+    assert.equal(runStale({ revision: 3 }, { result: null }).stale, true);
+    assert.equal(runStale({ revision: 3 }, { result: JSON.stringify({ inputRevision: 3, decision: 'adopted', publish: { documentId: 'd1' } }) }).published, true);
+
+    // ===== 预期① overview：投影计数与三条事实一致；latest 同源 =====
+    const ovA = await api('/analysis/overview?id=' + encodeURIComponent(caseA));
+    assert.equal(ovA.case.id, caseA);
+    assert.equal(ovA.case.revision, 3);
+    assert.deepEqual(ovA.counts, {
+      parties: 2, stages: 0, notes: 2, evidence: 2, conflicts: 1,
+      runs: { pending: 1, reviewed: 2, bridge_missing: 0, failed: 0 },
+    }, 'overview counts 与三条运行及分区事实一致（conflicts 只计 open）');
+    assert.deepEqual(ovA.coverage, { partial: [] }, '无来源异常时 partial 为空');
+    assert.equal(ovA.scope, '总览是投影；未运行/待核/陈旧/失败分列，不以任务数冒充完成');
+    assert.deepEqual(ovA.latest.runs.map((r) => r.id), ['aireq_fresh', 'aireq_unreviewed', 'aireq_stale'], 'overview 最新运行按 created_at 倒序');
+    const ovFresh = ovA.latest.runs.find((r) => r.id === 'aireq_fresh');
+    const ovStale = ovA.latest.runs.find((r) => r.id === 'aireq_stale');
+    assert.ok(ovFresh.stale === false && ovFresh.basisRevision === 3 && ovFresh.reviewed === true, 'overview 行附 runStale（新鲜已复核）');
+    assert.ok(ovStale.stale === true && ovStale.basisRevision === 1 && ovStale.published === false, 'overview 行附 runStale（陈旧）');
+    const evA5 = await api('/analysis/events?caseId=' + encodeURIComponent(caseA) + '&limit=5');
+    assert.deepEqual(ovA.latest.events.map((e) => e.id), evA5.events.map((e) => e.id), 'overview.latest.events 与 /analysis/events 同源同序（最近 5 条）');
+    assert.ok(ovA.latest.events.length > 0 && ovA.latest.events.every((e) => e.object && e.object.kind === e.kind && e.object.subject === e.subject && Object.hasOwn(e.object, 'payload')), '事件附对象定位 {kind,subject,payload}');
+    const ovOther = await api('/analysis/overview?id=' + encodeURIComponent(caseOther));
+    assert.deepEqual(ovOther.counts.runs, { pending: 0, reviewed: 0, bridge_missing: 1, failed: 1 }, 'bridge_missing / failed 各自成列');
+    const ovBig = await api('/analysis/overview?id=' + encodeURIComponent(caseBig));
+    assert.deepEqual(ovBig.counts.runs, { pending: 1200, reviewed: 0, bridge_missing: 0, failed: 0 }, '千行运行总览计数');
+    assert.equal(ovBig.latest.runs.length, 5, 'overview 只取最近 5 条运行');
+    await expectError('/analysis/overview', undefined, 400, 'validation_error');
+    await expectError('/analysis/overview?id=../bad', undefined, 400, 'validation_error');
+    await expectError('/analysis/overview?id=case_missing_xyz', undefined, 404, 'not_found');
+
+    // ===== 预期② /analysis/runs：分页、解析字段、坏 JSON、P04 既有字段保留 =====
+    const runsA = await api('/analysis/runs?caseId=' + encodeURIComponent(caseA) + '&limit=20');
+    assert.equal(runsA.total, 3);
+    assert.equal(runsA.offset, 0);
+    assert.equal(runsA.limit, 20);
+    assert.deepEqual(runsA.runs.map((r) => r.id), ['aireq_fresh', 'aireq_unreviewed', 'aireq_stale'], 'runs 按 created_at DESC, id 排序');
+    assert.ok(Array.isArray(runsA.items) && Array.isArray(runsA.workflow) && Array.isArray(runsA.materials), 'P04-W05/W06 既有 /analysis/runs 响应字段保留（items/workflow/materials）');
+    const rFresh = runsA.runs.find((r) => r.id === 'aireq_fresh');
+    const rUnrev = runsA.runs.find((r) => r.id === 'aireq_unreviewed');
+    const rStale = runsA.runs.find((r) => r.id === 'aireq_stale');
+    assert.ok(rFresh.stale === false && rFresh.basisRevision === 3 && rFresh.reviewed === true && rFresh.published === false, '已复核且 inputRevision=当前 revision → 不陈旧');
+    assert.ok(rFresh.suggestion === '合成建议-新鲜' && rFresh.finalText === '合成定稿-新鲜' && rFresh.decision === 'adopted' && rFresh.reason === '合成理由-新鲜', 'runs 返回 suggestion/finalText/decision/reason');
+    assert.ok(rUnrev.reviewed === false && rUnrev.decision === null && rUnrev.stale === false, '未复核行 reviewed:false（inputRevision=当前版本不陈旧）');
+    assert.ok(rStale.stale === true && rStale.basisRevision === 1 && rStale.reviewed === true, '陈旧行 inputRevision 落后 2 个版本 → stale:true');
+    const runsP1 = await api('/analysis/runs?caseId=' + encodeURIComponent(caseA) + '&limit=1&offset=0');
+    const runsP2 = await api('/analysis/runs?caseId=' + encodeURIComponent(caseA) + '&limit=1&offset=1');
+    assert.deepEqual(runsP1.runs.map((r) => r.id), ['aireq_fresh']);
+    assert.deepEqual(runsP2.runs.map((r) => r.id), ['aireq_unreviewed']);
+    assert.equal(runsP1.total, 3);
+    assert.equal(runsP2.offset, 1);
+    const runsCap = await api('/analysis/runs?caseId=' + encodeURIComponent(caseA) + '&limit=999');
+    assert.equal(runsCap.limit, 200, 'runs limit 上限 200');
+    const runsParse = await api('/analysis/runs?caseId=' + encodeURIComponent(caseParse));
+    assert.equal(runsParse.total, 1);
+    assert.equal(runsParse.runs[0].parse_error, true, 'result JSON 解析失败标 parse_error:true');
+    assert.equal(runsParse.runs[0].result, '{bad json', '解析失败时原样列出');
+    assert.equal(runsParse.runs[0].stale, true, '缺 inputRevision 按 0 视为陈旧');
+    const runsOther = await api('/analysis/runs?caseId=' + encodeURIComponent(caseOther) + '&limit=20');
+    assert.deepEqual(runsOther.runs.map((r) => r.id), ['aireq_other_bridge', 'aireq_other_failed'], '他案 runs 仅含本案例');
+    assert.ok(runsOther.runs.every((r) => r.caseId === caseOther), '切换案件不串他案 runs');
+    await expectError('/analysis/runs', undefined, 404, 'not_found');
+    await expectError('/analysis/runs?caseId=' + encodeURIComponent(caseA) + '&limit=0', undefined, 400, 'validation_error');
+    await expectError('/analysis/runs?caseId=' + encodeURIComponent(caseA) + '&offset=-1', undefined, 400, 'validation_error');
+    const p04History = await api('/analysis/history?caseId=' + encodeURIComponent(caseA));
+    assert.ok(p04History.ok === true && Array.isArray(p04History.items), 'P04 /analysis/history 既有路由未受影响');
+
+    // ===== 预期③ publish：两类 409 文案、明确确认、404、mutateCase 双窗版本冲突 =====
+    const pubStale = await expectError('/analysis/publish', { caseId: caseA, requestId: 'aireq_stale', confirm: true, expectedRevision: 3 }, 409, 'conflict', /输入基准已陈旧/);
+    assert.equal(pubStale.message, '分析的输入基准已陈旧，请重跑后再发布', '陈旧 409 文案准确');
+    const pubUnrev = await expectError('/analysis/publish', { caseId: caseA, requestId: 'aireq_unreviewed', confirm: true, expectedRevision: 3 }, 409, 'conflict', /未经人工复核/);
+    assert.equal(pubUnrev.message, '该分析未经人工复核，不能发布为律师定稿', '未复核 409 文案准确');
+    await expectError('/analysis/publish', { caseId: caseParse, requestId: 'aireq_parse', confirm: true, expectedRevision: 1 }, 409, 'conflict', /未经人工复核/);
+    await expectError('/analysis/publish', { caseId: caseA, requestId: 'aireq_fresh', confirm: false, expectedRevision: 3 }, 400, 'validation_error', /发布须明确确认/);
+    await expectError('/analysis/publish', { caseId: caseA, requestId: 'aireq_fresh', expectedRevision: 3 }, 400, 'validation_error', /发布须明确确认/);
+    await expectError('/analysis/publish', { caseId: caseA, confirm: true, expectedRevision: 3 }, 400, 'validation_error', /requestId/);
+    await expectError('/analysis/publish', { caseId: caseA, requestId: 'aireq_missing', confirm: true, expectedRevision: 3 }, 404, 'not_found', /AI请求台账行不存在/);
+    await expectError('/analysis/publish', { caseId: caseOther, requestId: 'aireq_fresh', confirm: true, expectedRevision: 1 }, 404, 'not_found', /AI请求台账行不存在/);
+    const pubConflict = await expectError('/analysis/publish', { caseId: caseA, requestId: 'aireq_fresh', confirm: true, expectedRevision: 2 }, 409);
+    assert.equal(pubConflict.code, 'revision_conflict', 'publish 走 mutateCase：expectedRevision 与当前案件版本不符 → 409 revision_conflict');
+    const afterConflict = await api('/analysis/runs?caseId=' + encodeURIComponent(caseA) + '&limit=20');
+    assert.equal(afterConflict.runs.find((r) => r.id === 'aireq_fresh').published, false, '版本冲突发布不落任何 publish 状态');
+
+    // ===== 预期④ workspace：每区 ≤limit 带 total；单 section 读取；evidenceStore 缺失仅该区失败 =====
+    const wsAll = await api('/analysis/workspace?caseId=' + encodeURIComponent(caseA) + '&limit=2');
+    assert.deepEqual(Object.keys(wsAll.sections).sort(), ['case', 'conflicts', 'evidence', 'notes', 'parties', 'runs'], 'workspace 六区齐备');
+    assert.equal(wsAll.caseId, caseA);
+    assert.equal(wsAll.scope, '分页取引用，不一次加载所有正文');
+    assert.equal(wsAll.sections.case.rows.length, 1);
+    assert.equal(wsAll.sections.case.rows[0].id, caseA);
+    assert.equal(wsAll.sections.parties.total, 2);
+    assert.equal(wsAll.sections.notes.total, 2);
+    assert.equal(wsAll.sections.evidence.total, 2);
+    assert.equal(wsAll.sections.conflicts.total, 2);
+    assert.equal(wsAll.sections.runs.total, 3);
+    assert.equal(wsAll.sections.runs.rows.length, 2, 'runs 区按 limit 截断');
+    assert.equal(wsAll.sections.runs.rows[0].id, 'aireq_fresh');
+    assert.equal(wsAll.sections.runs.rows[0].basisRevision, 3, 'runs 区行附 runStale 投影');
+    for (const [name, section] of Object.entries(wsAll.sections)) {
+      assert.equal(section.available, true, name + ' 区可用');
+      assert.ok(section.rows.length <= 2, name + ' 区行数 ≤ limit');
+      assert.ok(Number.isInteger(section.total), name + ' 区带 total');
+    }
+    const wsNotes = await api('/analysis/workspace?caseId=' + encodeURIComponent(caseA) + '&section=notes&limit=1&offset=1');
+    assert.deepEqual(Object.keys(wsNotes.sections), ['notes']);
+    assert.equal(wsNotes.sections.notes.rows.length, 1);
+    assert.equal(wsNotes.sections.notes.rows[0].body, '合成办案笔记二');
+    assert.equal(wsNotes.sections.notes.total, 2);
+    const wsRuns = await api('/analysis/workspace?caseId=' + encodeURIComponent(caseA) + '&section=runs&limit=1&offset=2');
+    assert.equal(wsRuns.sections.runs.rows[0].id, 'aireq_stale');
+    assert.equal(wsRuns.sections.runs.total, 3);
+    await expectError('/analysis/workspace?caseId=' + encodeURIComponent(caseA) + '&section=bogus', undefined, 400, 'validation_error');
+    await expectError('/analysis/workspace', undefined, 400, 'validation_error');
+    await expectError('/analysis/workspace?caseId=case_missing_xyz', undefined, 404, 'not_found');
+    {
+      // 隔离挂载 registry（evidenceStore 注入为 null）：仅 evidence 区 available:false 带原因，其余区照常
+      const isoDir = join(rig.root, 'iso-no-evidence');
+      mkdirSync(isoDir, { recursive: true });
+      const routes = new Map(), cleanups = [];
+      const fakeCtx = {
+        effect: (fn) => { const dispose = fn(); if (typeof dispose === 'function') cleanups.push(dispose); return dispose; },
+        connection: { fetch: { register: (route) => { routes.set(route.path, route.fetch); return () => {}; } }, requestHeaders: () => ({}) },
+      };
+      const mounted = mountRegistryFace(fakeCtx, { casesDb: join(isoDir, 'registry.db'), caseRoot: join(isoDir, 'cases'), clientsDb: join(isoDir, 'clients.db') }, {});
+      try {
+        mounted.cases.create({ id: 'case_no_evidence', title: '合成无证据库案' });
+        mounted.cases.addNote({ caseId: 'case_no_evidence', body: '合成无证据库笔记' });
+        mounted.cases.addParty({ caseId: 'case_no_evidence', name: '合成当事人', role: 'CLIENT' });
+        const wsRoute = routes.get('/api/juscite-cases/analysis/workspace');
+        assert.ok(wsRoute, '隔离挂载注册了 /analysis/workspace');
+        const wsRes = await wsRoute(new Request('http://127.0.0.1/api/juscite-cases/analysis/workspace?caseId=case_no_evidence'));
+        assert.equal(wsRes.status, 200);
+        const wsBody = await wsRes.json();
+        assert.equal(wsBody.sections.evidence.available, false, 'evidenceStore 缺失时仅 evidence 区 available:false');
+        assert.match(String(wsBody.sections.evidence.reason), /evidenceStore/, 'evidence 区带缺失原因');
+        for (const name of ['case', 'parties', 'notes', 'runs', 'conflicts']) {
+          assert.equal(wsBody.sections[name].available, true, name + ' 区照常可用（不受 evidence 失败拖累）');
+        }
+        assert.equal(wsBody.sections.notes.rows.length, 1);
+        assert.equal(wsBody.sections.parties.rows.length, 1);
+        const ovRoute = routes.get('/api/juscite-cases/analysis/overview');
+        const ovRes = await ovRoute(new Request('http://127.0.0.1/api/juscite-cases/analysis/overview?id=case_no_evidence'));
+        const ovBody = await ovRes.json();
+        assert.equal(ovRes.status, 200);
+        assert.equal(ovBody.counts.evidence, 0, 'evidence 读取异常计 0 不拖垮整响应');
+        assert.ok(ovBody.coverage.partial.includes('evidence'), 'coverage.partial 列出失败域 evidence');
+        assert.equal(ovBody.counts.notes, 1);
+        assert.equal(ovBody.counts.parties, 1);
+      } finally {
+        for (const dispose of cleanups.reverse()) { try { dispose(); } catch { /* closed */ } }
+      }
+    }
+
+    // ===== 预期⑤ 事件流游标翻页：210 条全部可达、无重漏、同毫秒按 id 稳定排序、终值 null =====
+    const evPage1 = await api('/analysis/events?caseId=' + encodeURIComponent(caseEvents) + '&limit=80');
+    assert.equal(evPage1.events.length, 80);
+    assert.equal(evPage1.hasMore, true);
+    assert.equal(evPage1.nextCursor, `${evT}:aud_t_0121`, '首页末条游标 = created_at:id');
+    assert.equal(evPage1.events[0].id, 'aud_t_0200');
+    assert.equal(evPage1.events[0].object.kind, 'synthetic.event');
+    assert.equal(evPage1.events[0].object.subject, caseEvents);
+    assert.equal(evPage1.events[0].object.payload.n, 200);
+    const evPage2 = await api('/analysis/events?caseId=' + encodeURIComponent(caseEvents) + '&limit=80&before=' + encodeURIComponent(evPage1.nextCursor));
+    assert.equal(evPage2.events.length, 80);
+    assert.equal(evPage2.hasMore, true);
+    assert.equal(evPage2.nextCursor, `${evT}:aud_t_0041`);
+    const evPage3 = await api('/analysis/events?caseId=' + encodeURIComponent(caseEvents) + '&limit=80&before=' + encodeURIComponent(evPage2.nextCursor));
+    assert.equal(evPage3.events.length, 50, '第三页含同毫秒余下 40 条 + 更早 10 条');
+    assert.equal(evPage3.hasMore, false);
+    assert.equal(evPage3.nextCursor, null, 'nextCursor 终值为 null');
+    const allEvIds = [...evPage1.events, ...evPage2.events, ...evPage3.events].map((e) => e.id);
+    assert.equal(allEvIds.length, 210);
+    assert.equal(new Set(allEvIds).size, 210, '210 条无重复');
+    assert.deepEqual(allEvIds.slice(0, 200), Array.from({ length: 200 }, (_, i) => 'aud_t_' + String(200 - i).padStart(4, '0')), '同毫秒 200 条按 id 降序稳定排序');
+    assert.deepEqual(allEvIds.slice(200), ['aud_o_0', 'aud_o_1', 'aud_o_2', 'aud_o_3', 'aud_o_4', 'aud_o_5', 'aud_o_6', 'aud_o_7', 'aud_o_8', 'aud_o_9'], '更早 10 条按 created_at 倒序');
+    const evDefault = await api('/analysis/events?caseId=' + encodeURIComponent(caseEvents));
+    assert.equal(evDefault.events.length, 50, 'limit 默认 50');
+    const evCap = await api('/analysis/events?caseId=' + encodeURIComponent(caseEvents) + '&limit=999');
+    assert.equal(evCap.events.length, 200, 'limit 上限 200');
+    assert.equal(evCap.hasMore, true);
+    await expectError('/analysis/events?caseId=' + encodeURIComponent(caseEvents) + '&before=badcursor', undefined, 400, 'validation_error');
+    await expectError('/analysis/events?caseId=' + encodeURIComponent(caseEvents) + '&before=' + encodeURIComponent('abc:aud_1'), undefined, 400, 'validation_error');
+    await expectError('/analysis/events?caseId=' + encodeURIComponent(caseEvents) + '&before=' + encodeURIComponent(evT + ':'), undefined, 400, 'validation_error');
+    await expectError('/analysis/events', undefined, 400, 'validation_error');
+    await expectError('/analysis/events?caseId=case_missing_xyz', undefined, 404, 'not_found');
+    // 取消/中止：翻页请求 abort → 400 request_aborted；同一 cursor 重试不前进不重复
+    const evRoute = rig.host.connectionFetchResolve('/api/juscite-cases/analysis/events');
+    assert.ok(evRoute, 'analysis/events exact 路由已注册到 G2 柜台');
+    const abortedRes = await evRoute.fetch(new Request('http://127.0.0.1/api/juscite-cases/analysis/events?caseId=' + encodeURIComponent(caseEvents) + '&limit=80&before=' + encodeURIComponent(evPage1.nextCursor), { signal: AbortSignal.abort() }));
+    const abortedBody = await abortedRes.json();
+    assert.ok(abortedRes.status === 400 && abortedBody.code === 'request_aborted', '事件流翻页请求 abort → 400 request_aborted，cursor 不前进');
+    const evPage2Again = await api('/analysis/events?caseId=' + encodeURIComponent(caseEvents) + '&limit=80&before=' + encodeURIComponent(evPage1.nextCursor));
+    assert.deepEqual(evPage2Again.events.map((e) => e.id), evPage2.events.map((e) => e.id), 'abort 后同一 cursor 重试结果一致（不重不漏）');
+
+    // ===== 预期⑥ 大案（1200 行 runs）分页：响应与页大小线性，不一次载全量 =====
+    const tSmall0 = performance.now();
+    const bigP1 = await api('/analysis/runs?caseId=' + encodeURIComponent(caseBig) + '&limit=20&offset=0');
+    const tSmall = performance.now() - tSmall0;
+    const tLarge0 = performance.now();
+    const bigP200 = await api('/analysis/runs?caseId=' + encodeURIComponent(caseBig) + '&limit=200&offset=0');
+    const tLarge = performance.now() - tLarge0;
+    const tTail0 = performance.now();
+    const bigTail = await api('/analysis/runs?caseId=' + encodeURIComponent(caseBig) + '&limit=20&offset=1180');
+    const tTail = performance.now() - tTail0;
+    assert.equal(bigP1.total, 1200);
+    assert.equal(bigP1.runs.length, 20);
+    assert.equal(bigP1.runs[0].id, 'aireq_big_0000');
+    assert.equal(bigP200.runs.length, 200);
+    assert.equal(bigP200.runs[0].id, 'aireq_big_0000');
+    assert.equal(bigTail.runs.length, 20);
+    assert.equal(bigTail.runs[0].id, 'aireq_big_1180');
+    assert.equal(bigTail.runs.at(-1).id, 'aireq_big_1199');
+    assert.ok(JSON.stringify(bigP1).length * 5 < JSON.stringify(bigP200).length, '20 条页体远小于 200 条页体：按 limit 分页不一次载全量');
+    assert.ok(tSmall < 1500 && tTail < 1500 && tLarge < 1500, `千行 runs 分页响应时间可控（20条 ${tSmall.toFixed(1)}ms / 200条 ${tLarge.toFixed(1)}ms / offset1180 ${tTail.toFixed(1)}ms）`);
+    console.log(`P13-W23 perf: runs limit=20 ${tSmall.toFixed(1)}ms, limit=200 ${tLarge.toFixed(1)}ms, offset=1180 ${tTail.toFixed(1)}ms`);
+
+    // ===== 预期⑦ 客户端真实构建组件：jsdom 渲染 + 真实隔离路由 =====
+    const shellRequire = createRequire(join(repo, 'shell-source', 'package.json'));
+    const { build } = shellRequire('esbuild');
+    const bundled = await build({
+      stdin: {
+        resolveDir: join(repo, 'plugins/dsh-engine/cases/client'),
+        contents: [
+          "import React from 'react'",
+          "import { createRoot } from 'react-dom/client'",
+          "import { AnalysisOverviewPanel, EventStreamList, PreparationChecklist } from './cases-client-source.js'",
+          "window.__mountP13W23 = (node, kind, props) => { const Root = createRoot(node); const Comp = kind === 'overview' ? AnalysisOverviewPanel : kind === 'events' ? EventStreamList : PreparationChecklist; Root.render(React.createElement(Comp, props)); return Root }",
+        ].join('\n'),
+        loader: 'js',
+      },
+      bundle: true, write: false, format: 'cjs', platform: 'browser', target: 'es2022', jsx: 'automatic',
+      nodePaths: [join(repo, 'shell-source', 'node_modules')],
+      external: ['react', 'react/jsx-runtime', 'react-dom', 'react-dom/client', 'qrcode.react', 'juscite/mermaid'],
+      define: { 'process.env.NODE_ENV': JSON.stringify('production'), 'import.meta.env.MODE': JSON.stringify('production'), 'import.meta.env': JSON.stringify({ MODE: 'production' }) },
+      loader: { '.txt': 'text', '.png': 'dataurl', '.jpg': 'dataurl', '.jpeg': 'dataurl', '.gif': 'dataurl', '.svg': 'dataurl', '.woff2': 'dataurl' },
+    });
+    const harnessCode = bundled.outputFiles[0].text;
+    const savedGlobals = ['window', 'document', 'Event', 'CustomEvent', 'localStorage'].map((key) => [key, globalThis[key]]);
+    const vc = new VirtualConsole();
+    const jsdomErrors = [];
+    vc.on('jsdomError', (error) => { if (!/navigation/.test(error.message)) jsdomErrors.push(error.message); });
+    vc.on('error', (...parts) => jsdomErrors.push(parts.join(' ')));
+    const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://127.0.0.1/', virtualConsole: vc });
+    const w = dom.window;
+    globalThis.window = w;
+    globalThis.document = w.document;
+    try { globalThis.Event = w.Event; globalThis.CustomEvent = w.CustomEvent; globalThis.localStorage = w.localStorage; } catch { /* Node 只读全局保留 */ }
+    const prevActEnv = globalThis.IS_REACT_ACT_ENVIRONMENT;
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    const modules = {
+      'react': shellRequire('react'),
+      'react/jsx-runtime': shellRequire('react/jsx-runtime'),
+      'react-dom': shellRequire('react-dom'),
+      'react-dom/client': shellRequire('react-dom/client'),
+      'qrcode.react': shellRequire('qrcode.react'),
+    };
+    const harnessModule = { exports: {} };
+    new Function('require', 'module', 'exports', harnessCode)((id) => {
+      if (!(id in modules)) throw new Error('synthetic module missing: ' + id);
+      return modules[id];
+    }, harnessModule, harnessModule.exports);
+    const mount = w.__mountP13W23;
+    const react = modules.react;
+    const capturedCalls = [];
+    const clientApi = async (path, body) => {
+      const response = await fetch(rig.base + '/v1/dsh/plugin-api/api/juscite-cases' + path, body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      const payload = await response.json().catch(() => ({}));
+      capturedCalls.push({ path, body, status: response.status, json: payload });
+      if (!response.ok) {
+        const error = new Error(typeof payload.error === 'string' ? payload.error : payload.message || '操作未完成');
+        error.status = response.status;
+        error.payload = payload;
+        throw error;
+      }
+      return payload;
+    };
+    const mkNode = (id) => { const el = w.document.createElement('div'); el.id = id; w.document.body.appendChild(el); return el; };
+    const roots = [];
+    try {
+      // (a) OverviewPanel(caseA)：计数徽章、陈旧黄标+禁用发布、展开建议/定稿/决定/理由、409 未复核文案、发布成功
+      await react.act(async () => { roots.push(mount(mkNode('ovA'), 'overview', { caseId: caseA, api: clientApi, eventLimit: 50, onOpenCase: () => {} })); });
+      await react.act(async () => { await delay(350); });
+      const ovNode = w.document.getElementById('ovA');
+      const textOv = ovNode.textContent;
+      assert.ok(textOv.includes('待核 1') && textOv.includes('已复核 2') && textOv.includes('桥未接 0') && textOv.includes('失败 0'), 'Overview 状态徽章分列计数与三条事实一致：' + textOv.slice(0, 160));
+      assert.equal(ovNode.querySelectorAll('[data-analysis-run]').length, 3, 'Overview 列出 3 条运行');
+      const staleRow = ovNode.querySelector('[data-analysis-run="aireq_stale"]');
+      assert.equal(staleRow.getAttribute('data-run-stale'), 'true');
+      assert.ok(staleRow.textContent.includes('输入已变化'), 'stale 行带「输入已变化」黄标');
+      assert.equal(staleRow.querySelector('[data-run-publish]').disabled, true, 'stale 行禁用发布按钮');
+      await react.act(async () => { staleRow.querySelector('[data-run-toggle]').click(); await delay(60); });
+      const staleText = ovNode.querySelector('[data-run-detail="aireq_stale"]').textContent;
+      assert.ok(staleText.includes('建议：合成建议-陈旧') && staleText.includes('定稿：合成定稿-陈旧') && staleText.includes('决定：人工修改后采用') && staleText.includes('理由：合成理由-陈旧'), '展开显示 suggestion/finalText/decision/reason');
+      await react.act(async () => { ovNode.querySelector('[data-run-publish="aireq_unreviewed"]').click(); await delay(320); });
+      assert.ok(ovNode.textContent.includes('未经人工复核'), '409 时原样显示「未经人工复核」');
+      const unrevCall = capturedCalls.find((c) => c.path === '/analysis/publish' && c.body?.requestId === 'aireq_unreviewed');
+      assert.ok(unrevCall && unrevCall.status === 409 && unrevCall.json.code === 'conflict', '未复核发布命中服务端 409 conflict');
+      await react.act(async () => { ovNode.querySelector('[data-run-publish="aireq_fresh"]').click(); await delay(350); });
+      const freshCall = capturedCalls.find((c) => c.path === '/analysis/publish' && c.body?.requestId === 'aireq_fresh');
+      assert.ok(freshCall && freshCall.status === 200 && freshCall.body.confirm === true && freshCall.body.expectedRevision === 3 && freshCall.json.result?.publish?.scope === '仅登记发布状态与文书引用；文稿版本/导出仍归文书域', '点击发布携带 confirm/expectedRevision，服务端登记 publish');
+      assert.ok(ovNode.querySelector('[data-analysis-run="aireq_fresh"] [data-run-published]'), '发布后刷新显示已发布定稿');
+      assert.ok(ovNode.querySelector('[data-event-stream]'), '同一分析区块内渲染事件流列表');
+
+      // (b) 切换案件：他案区块只显示他案 runs
+      await react.act(async () => { roots.push(mount(mkNode('ovOther'), 'overview', { caseId: caseOther, api: clientApi, eventLimit: 50 })); });
+      await react.act(async () => { await delay(320); });
+      const otherNode = w.document.getElementById('ovOther');
+      assert.ok(otherNode.querySelector('[data-analysis-run="aireq_other_bridge"]'), '他案区块显示他案 run');
+      assert.equal(otherNode.querySelector('[data-analysis-run="aireq_fresh"]'), null, '切换案件后不显示他案 runs');
+      assert.ok(capturedCalls.some((c) => c.path.startsWith('/analysis/runs?caseId=' + encodeURIComponent(caseOther))), '他案请求携带 caseId=他案');
+
+      // (c) 大案分页按钮按 offset/total 翻页
+      await react.act(async () => { roots.push(mount(mkNode('ovBig'), 'overview', { caseId: caseBig, api: clientApi, eventLimit: 50 })); });
+      await react.act(async () => { await delay(500); });
+      const bigNode = w.document.getElementById('ovBig');
+      assert.ok(bigNode.textContent.includes('第 1 页 · 共 1200 条'), '大案分页显示 第 1 页 · 共 1200 条');
+      assert.equal(bigNode.querySelector('[data-runs-prev]').disabled, true, '首页上一页禁用');
+      assert.equal(bigNode.querySelector('[data-runs-next]').disabled, false, '首页下一页可用');
+      await react.act(async () => { bigNode.querySelector('[data-runs-next]').click(); await delay(500); });
+      assert.ok(bigNode.textContent.includes('第 2 页 · 共 1200 条'), '下一页按 offset=20 翻页');
+      const bigCall = capturedCalls.find((c) => c.path.includes('caseId=' + encodeURIComponent(caseBig)) && c.path.includes('offset=20'));
+      assert.ok(bigCall && bigCall.status === 200 && bigCall.json.runs.length === 20 && bigCall.json.runs[0].id === 'aireq_big_0020', '第二页首条为第 21 条运行（offset=20）');
+
+      // (d) 事件流列表：三次游标翻页 210 条；中止不前进不重复；subject 可点
+      const evOpened = [];
+      let failBefore = null;
+      const evApi = async (path, body) => {
+        if (failBefore && path.includes('before=' + encodeURIComponent(failBefore))) { failBefore = null; throw new Error('请求已取消'); }
+        return clientApi(path, body);
+      };
+      await react.act(async () => { roots.push(mount(mkNode('ev'), 'events', { caseId: caseEvents, api: evApi, limit: 100, onOpenCase: (id) => evOpened.push(id) })); });
+      await react.act(async () => { await delay(320); });
+      const evNode = w.document.getElementById('ev');
+      const evCount = () => evNode.querySelectorAll('[data-event-id]').length;
+      assert.equal(evCount(), 100, '事件流首拉 100 条');
+      assert.equal(evNode.querySelector('[data-event-stream]').getAttribute('data-event-next-cursor'), `${evT}:aud_t_0101`);
+      await react.act(async () => { evNode.querySelector('[data-event-more]').click(); await delay(320); });
+      assert.equal(evCount(), 200, '事件流第二次游标续拉至 200 条');
+      assert.equal(evNode.querySelector('[data-event-stream]').getAttribute('data-event-next-cursor'), `${evT}:aud_t_0001`);
+      failBefore = `${evT}:aud_t_0001`;
+      await react.act(async () => { evNode.querySelector('[data-event-more]').click(); await delay(320); });
+      assert.equal(evCount(), 200, '翻页请求中止/失败后列表条数不变');
+      assert.equal(evNode.querySelector('[data-event-stream]').getAttribute('data-event-next-cursor'), `${evT}:aud_t_0001`, '中止后 cursor 不前进');
+      assert.ok(evNode.textContent.includes('请求已取消'), '中止错误提示可见');
+      await react.act(async () => { evNode.querySelector('[data-event-more]').click(); await delay(320); });
+      assert.equal(evCount(), 210, '三次拉取后 210 条全部可达');
+      assert.equal(evNode.querySelector('[data-event-stream]').getAttribute('data-event-next-cursor'), '', 'nextCursor 终值为 null');
+      const evIds = [...evNode.querySelectorAll('[data-event-id]')].map((el) => el.getAttribute('data-event-id'));
+      assert.equal(new Set(evIds).size, 210, '列表 210 条无重复');
+      assert.deepEqual(evIds.slice(0, 3), ['aud_t_0200', 'aud_t_0199', 'aud_t_0198'], '同毫秒多条按 id 降序稳定显示');
+      assert.equal(evIds[199], 'aud_t_0001');
+      assert.deepEqual(evIds.slice(200), ['aud_o_0', 'aud_o_1', 'aud_o_2', 'aud_o_3', 'aud_o_4', 'aud_o_5', 'aud_o_6', 'aud_o_7', 'aud_o_8', 'aud_o_9'], '更早 10 条按时间倒序');
+      const subjectBtn = evNode.querySelector('li [data-event-subject]');
+      assert.ok(subjectBtn && subjectBtn.tagName === 'BUTTON', 'case 开头 subject 渲染为可点按钮');
+      subjectBtn.click();
+      assert.deepEqual(evOpened, [caseEvents], '点击 subject 触发 onOpenCase(subject)');
+
+      // (e) 窗口竞态：加载后案件版本被另一窗口推进，点击发布 → 原样显示「输入基准已陈旧」
+      await react.act(async () => { roots.push(mount(mkNode('ovRace'), 'overview', { caseId: caseRace, api: clientApi, eventLimit: 50 })); });
+      await react.act(async () => { await delay(320); });
+      const raceNode = w.document.getElementById('ovRace');
+      assert.equal(raceNode.querySelector('[data-run-publish="aireq_race"]').disabled, false, '竞态前已复核行可发布');
+      await api('/cases/update', { id: caseRace, title: '合成案戊-另一窗口改名', expectedRevision: 1 });
+      await react.act(async () => { raceNode.querySelector('[data-run-publish="aireq_race"]').click(); await delay(320); });
+      assert.ok(raceNode.textContent.includes('输入基准已陈旧'), '409 时原样显示「输入基准已陈旧」');
+      const raceCall = capturedCalls.find((c) => c.path === '/analysis/publish' && c.body?.requestId === 'aireq_race');
+      assert.ok(raceCall && raceCall.status === 409 && /输入基准已陈旧/.test(raceCall.json.message), '竞态发布命中 409 输入基准已陈旧');
+
+      // (f1) 准备清单全入口宿主：九步按钮逐钮触发拥有者入口；零 API/AI 请求
+      const navAll = [], localAll = [];
+      const callsBeforePrep = capturedCalls.length;
+      await react.act(async () => {
+        roots.push(mount(mkNode('prepAll'), 'prep', {
+          caseId: caseA,
+          onNavigateApplication: (page, target) => { navAll.push({ page, target }); return true; },
+          onOpenNotes: () => localAll.push('notes'),
+          onOpenAnalysis: () => localAll.push('analysis'),
+        }));
+      });
+      await react.act(async () => { await delay(60); });
+      const prepAllNode = w.document.getElementById('prepAll');
+      const prepButtons = [...prepAllNode.querySelectorAll('[data-prep-step]')];
+      assert.equal(prepButtons.length, 9, '办理准备固定九步按钮');
+      assert.ok(![...prepAllNode.querySelectorAll('button')].some((b) => /一键|全链/.test(b.textContent)), '无「一键全链」自动串跑按钮');
+      for (const btn of prepButtons) await react.act(async () => { btn.click(); await delay(10); });
+      assert.deepEqual(navAll, [
+        { page: 'juscite-cases-workbench', target: { caseId: caseA, view: 'facts' } },
+        { page: 'juscite-knowledge', target: { caseId: caseA } },
+        { page: 'juscite-knowledge', target: { caseId: caseA } },
+        { page: 'case-nonlit', target: { caseId: caseA } },
+        { page: 'docs-writing', target: { caseId: caseA } },
+        { page: 'juscite-cases-workbench', target: { caseId: caseA, view: 'evidence' } },
+        { page: 'butler-deadlines', target: { caseId: caseA } },
+      ], '七个跨页步骤逐钮绑定对应拥有者入口');
+      assert.deepEqual(localAll, ['notes', 'analysis'], '沟通记录切本页 notes 页签、结案评估定位本页分析区块');
+      assert.equal(capturedCalls.length, callsBeforePrep, '准备清单全程零 API/AI 请求（抓包）');
+
+      // (f2) 部分入口宿主：未接入按钮置灰标「入口未接入」，不挡写文书
+      const navPart = [];
+      await react.act(async () => {
+        roots.push(mount(mkNode('prepPart'), 'prep', {
+          caseId: caseA,
+          onNavigateApplication: (page, target) => { const ok = page === 'docs-writing'; navPart.push({ page, target, ok }); return ok; },
+          onOpenNotes: () => {},
+          onOpenAnalysis: () => {},
+        }));
+      });
+      await react.act(async () => { await delay(60); });
+      const prepPartNode = w.document.getElementById('prepPart');
+      for (const step of ['facts', 'issues', 'research', 'contract', 'evidence', 'deadline']) {
+        await react.act(async () => { prepPartNode.querySelector(`[data-prep-step="${step}"]`).click(); await delay(10); });
+      }
+      for (const step of ['facts', 'issues', 'research', 'contract', 'evidence', 'deadline']) {
+        const btn = prepPartNode.querySelector(`[data-prep-step="${step}"]`);
+        assert.equal(btn.disabled, true, step + ' 未接入后置灰禁用');
+        assert.ok(btn.textContent.includes('入口未接入'), step + ' 按钮标注「入口未接入」：' + btn.textContent);
+        assert.equal(btn.getAttribute('data-prep-unavailable'), 'true');
+      }
+      const draftBtn = prepPartNode.querySelector('[data-prep-step="draft"]');
+      assert.equal(draftBtn.disabled, false, '缺可选步骤不挡文书初稿按钮');
+      await react.act(async () => { draftBtn.click(); await delay(20); });
+      assert.ok(navPart.some((c) => c.page === 'docs-writing' && c.target.caseId === caseA && c.ok === true), '文书初稿仍真实跳转 docs-writing');
+      assert.ok(navPart.filter((c) => c.page !== 'docs-writing').every((c) => c.ok === false), '未接入入口返回 false 未跳转');
+      assert.deepEqual(jsdomErrors, [], 'jsdom 渲染无运行错误');
+    } finally {
+      try { await react.act(async () => { for (const root of roots) { try { root.unmount(); } catch { /* unmounted */ } } await delay(30); }); } catch { /* flush best-effort */ }
+      if (prevActEnv === undefined) delete globalThis.IS_REACT_ACT_ENVIRONMENT; else globalThis.IS_REACT_ACT_ENVIRONMENT = prevActEnv;
+      for (const [key, value] of savedGlobals) { if (value === undefined) delete globalThis[key]; else globalThis[key] = value; }
+      try { dom.window.close(); } catch { /* jsdom */ }
+    }
+
+    // ===== 预期⑧ 复核采纳与发布分离：W19 写点回读、单条采纳不全案发布、复核后发布 + analysis.publish 审计 =====
+    const reviewed = await api('/ai-requests/review', {
+      id: caseA, requestId: 'aireq_unreviewed', decision: 'adopted',
+      suggestion: '合成建议-未复核', finalText: '合成定稿-未复核', reason: '合成理由-复核',
+      inputRevision: 3, objectType: 'note', objectId: 'note-unreviewed',
+    });
+    assert.equal(reviewed.id, 'aireq_unreviewed');
+    assert.equal(reviewed.status, 'reviewed');
+    const afterReview = await api('/analysis/runs?caseId=' + encodeURIComponent(caseA) + '&limit=20');
+    const arById = Object.fromEntries(afterReview.runs.map((r) => [r.id, r]));
+    assert.ok(arById.aireq_unreviewed.reviewed === true && arById.aireq_unreviewed.published === false, '复核采纳只写复核状态，未自动发布');
+    assert.equal(arById.aireq_unreviewed.decision, 'adopted');
+    assert.equal(arById.aireq_unreviewed.suggestion, '合成建议-未复核');
+    assert.equal(arById.aireq_unreviewed.finalText, '合成定稿-未复核');
+    assert.equal(arById.aireq_unreviewed.reason, '合成理由-复核');
+    assert.equal(arById.aireq_unreviewed.basisRevision, 3);
+    assert.equal(arById.aireq_fresh.published, true, '单条采纳不影响另两条状态（fresh 仍为已发布）');
+    assert.ok(arById.aireq_stale.published === false && arById.aireq_stale.stale === true, '单条采纳不影响另两条状态（stale 仍未发布且陈旧）');
+    const ledger = await api('/ai-requests?caseId=' + encodeURIComponent(caseA));
+    const ledgerUnrev = ledger.requests.find((r) => r.id === 'aireq_unreviewed');
+    assert.ok(ledgerUnrev && ledgerUnrev.status === 'reviewed' && ledgerUnrev.result.suggestion === '合成建议-未复核' && ledgerUnrev.result.finalText === '合成定稿-未复核' && ledgerUnrev.result.reason === '合成理由-复核', 'W19 /ai-requests 台账回读建议/定稿/理由');
+    const pubOk = await api('/analysis/publish', { caseId: caseA, requestId: 'aireq_unreviewed', confirm: true, expectedRevision: 3, documentId: 'doc_synth_reviewed' });
+    assert.equal(pubOk.id, 'aireq_unreviewed');
+    assert.equal(pubOk.result.publish.documentId, 'doc_synth_reviewed');
+    assert.equal(pubOk.result.publish.scope, '仅登记发布状态与文书引用；文稿版本/导出仍归文书域');
+    assert.ok(Number.isFinite(pubOk.result.publish.publishedAt));
+    assert.equal(pubOk.result.finalText, '合成定稿-未复核', '发布不改写既有复核结果');
+    const auditRows = rawDb.prepare("SELECT * FROM audit_events WHERE kind='analysis.publish' ORDER BY created_at, id").all();
+    assert.equal(auditRows.length, 2, '两次成功发布各落一条 analysis.publish 审计');
+    const auditPayloads = auditRows.map((r) => ({ subject: r.subject, payload: JSON.parse(r.payload_json) }));
+    assert.ok(auditPayloads.some((a) => a.subject === 'aireq_unreviewed' && a.payload.caseId === caseA && a.payload.documentId === 'doc_synth_reviewed'), '复核后发布成功且 audit_events 出现 analysis.publish（带文书引用）');
+    assert.ok(auditPayloads.some((a) => a.subject === 'aireq_fresh' && a.payload.documentId === ''), '无文书引用发布也落 analysis.publish');
+    const auditHttp = await api('/audit-events?kind=analysis.publish&limit=10');
+    assert.ok(auditHttp.events.some((e) => e.kind === 'analysis.publish' && e.subject === 'aireq_unreviewed'), '/audit-events 读面可见 analysis.publish');
+    const finalRuns = await api('/analysis/runs?caseId=' + encodeURIComponent(caseA) + '&limit=20');
+    const finalById = Object.fromEntries(finalRuns.runs.map((r) => [r.id, r]));
+    assert.ok(finalById.aireq_fresh.published === true && finalById.aireq_unreviewed.published === true && finalById.aireq_stale.published === false, '发布状态逐条独立：两条已发布、陈旧一条仍未发布');
+    const ovAfter = await api('/analysis/overview?id=' + encodeURIComponent(caseA));
+    assert.deepEqual(ovAfter.counts.runs, { pending: 0, reviewed: 3, bridge_missing: 0, failed: 0 }, '复核后待核 1→0、已复核 2→3');
+
+    // ===== 必补·重启恢复：发布状态与复核记录落库重启后仍显示 =====
+    try { rawDb.close(); } catch { /* closed */ }
+    rawDb = null;
+    await rig.reopen();
+    const runsRe = await api('/analysis/runs?caseId=' + encodeURIComponent(caseA) + '&limit=20');
+    const reById = Object.fromEntries(runsRe.runs.map((r) => [r.id, r]));
+    assert.equal(reById.aireq_fresh.published, true, '重启后 fresh 发布状态仍在');
+    assert.equal(reById.aireq_fresh.result.publish.scope, '仅登记发布状态与文书引用；文稿版本/导出仍归文书域');
+    assert.equal(reById.aireq_unreviewed.published, true, '重启后复核+发布状态仍在');
+    assert.equal(reById.aireq_unreviewed.result.finalText, '合成定稿-未复核', '重启后 W19 复核记录仍在');
+    assert.equal(reById.aireq_stale.published, false, '重启后未发布陈旧行不冒充发布');
+    assert.equal(reById.aireq_stale.stale, true);
+    const ovRe = await api('/analysis/overview?id=' + encodeURIComponent(caseA));
+    assert.deepEqual(ovRe.counts.runs, { pending: 0, reviewed: 3, bridge_missing: 0, failed: 0 });
+    const evRe = await api('/analysis/events?caseId=' + encodeURIComponent(caseEvents) + '&limit=50');
+    assert.equal(evRe.events.length, 50, '重启后事件流仍可读');
+    assert.equal(evRe.hasMore, true);
+    const routeListRe = rig.host.connectionFetchRoutesList();
+    assert.equal(routeListRe.filter((r) => r.path === '/api/juscite-cases/analysis/overview').length, 1, '真实宿主卸载再挂载后新路由仍唯一注册');
+
+    // ===== 断网：全流程非回环出站 = 0 =====
+    assert.equal(outbounds.filter((host) => !/^(127\.0\.0\.1|localhost|::1)$/.test(host)).length, 0, '全程断网零外部请求: ' + outbounds.join(','));
+  } finally {
+    try { rawDb?.close(); } catch { /* closed */ }
+    await rig.close();
+  }
+});

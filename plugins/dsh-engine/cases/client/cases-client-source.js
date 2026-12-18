@@ -2435,6 +2435,198 @@
             h('p', { 'data-ai-review-usage': result.usage ? 'present' : 'absent' }, result.usage ? ('用量回执：' + JSON.stringify(result.usage)) : '无用量回执')))
       }))
   }
+  /* P13-W23（K0472/K0463/K0466/K0464/K0468/U0280）：案件分析读面三区块——
+     AnalysisOverviewPanel（总览计数+运行列表+发布登记）、EventStreamList（游标事件流）、
+     PreparationChecklist（办理准备九步按钮，逐点触发拥有者入口，不串跑不调 AI）。 */
+  const ANALYSIS_STATUS_LABEL = { pending: '待核', reviewed: '已复核', bridge_missing: '桥未接', failed: '失败', error: '失败', running: '运行中', done: '已完成', aborted: '已中止', stale: '已过期' }
+  const ANALYSIS_DECISION_LABEL = { adopted: '采用', rejected: '驳回', edited: '人工修改后采用' }
+
+  function EventStreamList({ caseId, api: requestApi, onOpenCase, limit = 50 }) {
+    const request = requestApi || api
+    const [events, setEvents] = useState([])
+    const [cursor, setCursor] = useState(null)
+    const [hasMore, setHasMore] = useState(false)
+    const [loading, setLoading] = useState(false)
+    const [loaded, setLoaded] = useState(false)
+    const [error, setError] = useState('')
+    const seq = useRef(0)
+    const load = async (before) => {
+      const token = ++seq.current
+      setLoading(true); setError('')
+      try {
+        const query = '/analysis/events?caseId=' + encodeURIComponent(caseId) + '&limit=' + encodeURIComponent(String(limit)) + (before ? '&before=' + encodeURIComponent(before) : '')
+        const page = await request(query)
+        if (token !== seq.current) return
+        setEvents((old) => before ? [...old, ...(page.events || [])] : (page.events || []))
+        setCursor(page.nextCursor ?? null)
+        setHasMore(Boolean(page.hasMore))
+        setLoaded(true)
+      } catch (e) {
+        // 请求失败或中止：cursor 不前进、列表不追加（重试同一 cursor 不重不漏）
+        if (token === seq.current) setError(e.message)
+      } finally {
+        if (token === seq.current) setLoading(false)
+      }
+    }
+    useEffect(() => {
+      setEvents([]); setCursor(null); setHasMore(false); setLoaded(false); setError('')
+      load(null)
+      return () => { seq.current++ }
+    }, [caseId, limit])
+    const loadMore = () => { if (hasMore && cursor && !loading) load(cursor) }
+    return h('div', { 'data-event-stream': true, 'data-event-next-cursor': cursor || '', style: { marginTop: 10 } },
+      h('strong', null, '工作流事件流'),
+      error && h('p', { role: 'alert', style: { color: color.danger } }, error),
+      !loaded && !error && h('p', { style: { color: color.muted } }, '正在读取事件流…'),
+      loaded && events.length === 0 && h('p', { style: { color: color.muted } }, '本案尚无工作流事件。'),
+      events.length > 0 && h('ul', { 'data-event-list': true, style: { listStyle: 'none', margin: '6px 0', padding: 0 } },
+        events.map((ev) => {
+          const subject = typeof ev.subject === 'string' ? ev.subject : (ev.object?.subject || '')
+          const locator = ev.object?.subject || subject
+          return h('li', { key: ev.id, 'data-event-id': ev.id, 'data-event-kind': ev.kind, style: { padding: '6px 0', borderBottom: '1px solid var(--ds-border)' } },
+            h('span', null, ev.kind), ' · ', h('span', { style: { color: color.muted } }, new Date(ev.createdAt).toLocaleString()), ' · ',
+            (subject && subject.startsWith('case') && onOpenCase)
+              ? h('button', { type: 'button', 'data-event-subject': subject, onClick: () => onOpenCase(subject), style: { ...control, padding: '2px 6px' } }, locator)
+              : h('span', { 'data-event-subject': subject }, locator || '—'))
+        })),
+      h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', marginTop: 6, flexWrap: 'wrap' } },
+        h('span', { 'data-event-count': events.length, style: { color: color.muted } }, '已显示 ' + events.length + ' 条'),
+        hasMore && button('加载更多事件', loadMore, loading || !cursor, { 'data-event-more': true }),
+        loaded && !hasMore && h('span', { style: { color: color.muted } }, '已到末尾')))
+  }
+
+  function AnalysisOverviewPanel({ caseId, api: requestApi, onOpenCase, focusToken = 0, eventLimit = 50 }) {
+    const request = requestApi || api
+    const PAGE = 20
+    const [overview, setOverview] = useState(null)
+    const [runs, setRuns] = useState(null)
+    const [offset, setOffset] = useState(0)
+    const [expanded, setExpanded] = useState('')
+    const [docIds, setDocIds] = useState({})
+    const [error, setError] = useState('')
+    const [notice, setNotice] = useState('')
+    const [busy, setBusy] = useState(false)
+    const sectionRef = useRef(null)
+    const seq = useRef(0)
+    const load = async (nextOffset = offset) => {
+      const token = ++seq.current
+      setError('')
+      try {
+        const [ov, rv] = await Promise.all([
+          request('/analysis/overview?id=' + encodeURIComponent(caseId)),
+          request('/analysis/runs?caseId=' + encodeURIComponent(caseId) + '&limit=' + PAGE + (nextOffset > 0 ? '&offset=' + nextOffset : '')),
+        ])
+        if (token !== seq.current) return
+        setOverview(ov); setRuns(rv)
+      } catch (e) {
+        if (token === seq.current) setError(e.message)
+      }
+    }
+    useEffect(() => { setOverview(null); setRuns(null); setOffset(0); setExpanded(''); setNotice(''); setError(''); load(0); return () => { seq.current++ } }, [caseId])
+    useEffect(() => { if (focusToken > 0) { try { sectionRef.current?.scrollIntoView?.({ block: 'start' }) } catch { /* jsdom 无滚动 */ } } }, [focusToken])
+    const goto = (next) => { setOffset(next); load(next) }
+    const publish = async (row) => {
+      setBusy(true); setError(''); setNotice('')
+      try {
+        const result = await request('/analysis/publish', {
+          caseId, requestId: row.id, confirm: true,
+          expectedRevision: overview?.case?.revision,
+          ...(docIds[row.id]?.trim() ? { documentId: docIds[row.id].trim() } : {}),
+        })
+        setNotice('已登记发布：' + result.id)
+        await load(offset)
+      } catch (e) {
+        setError(e.message) // 409「未经人工复核」/「输入基准已陈旧」原样显示
+      } finally { setBusy(false) }
+    }
+    const rows = runs?.runs || []
+    const total = runs?.total ?? rows.length
+    const pageNo = Math.floor(offset / PAGE) + 1
+    const counts = overview?.counts?.runs || { pending: 0, reviewed: 0, bridge_missing: 0, failed: 0 }
+    return h('section', { ref: sectionRef, 'data-analysis-overview': true, 'aria-label': '分析', style: { border: '1px solid var(--ds-border)', borderRadius: 6, padding: 14, margin: '14px 0' } },
+      h('h3', { style: { margin: '0 0 6px', fontSize: 14 } }, '分析'),
+      error && h('p', { role: 'alert', style: { color: color.danger } }, error),
+      notice && h('p', { role: 'status' }, notice),
+      overview && h('div', { 'data-analysis-counts': true, style: { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginBottom: 8 } },
+        h('span', { 'data-analysis-count': 'pending' }, '待核 ' + counts.pending),
+        h('span', { 'data-analysis-count': 'reviewed' }, '已复核 ' + counts.reviewed),
+        h('span', { 'data-analysis-count': 'bridge_missing' }, '桥未接 ' + counts.bridge_missing),
+        h('span', { 'data-analysis-count': 'failed' }, '失败 ' + counts.failed),
+        (overview.coverage?.partial || []).length > 0 && h('span', { role: 'note', style: { color: color.danger } }, '部分来源不可用：' + overview.coverage.partial.join('、')),
+        h('span', { style: { color: color.muted } }, overview.scope)),
+      !runs ? (!error && h('p', { style: { color: color.muted } }, '正在读取分析运行…')) :
+      rows.length === 0 ? h('p', { style: { color: color.muted } }, '本案尚无 AI 分析运行。') :
+      h('div', null, rows.map((row) => {
+        const stale = row.stale === true
+        const open = expanded === row.id
+        return h('div', { key: row.id, 'data-analysis-run': row.id, 'data-run-stale': stale ? 'true' : 'false', 'data-run-status': row.status, style: { padding: '8px 0', borderBottom: '1px solid var(--ds-border)' } },
+          h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' } },
+            h('strong', null, row.kind),
+            h('span', { 'data-run-badge': row.status }, ANALYSIS_STATUS_LABEL[row.status] || row.status),
+            stale && h('span', { 'data-run-stale-badge': true, style: { background: '#fff3b0', color: '#6b5300', padding: '1px 6px', borderRadius: 4 } }, '输入已变化'),
+            row.published && h('span', { 'data-run-published': true }, '已发布定稿'),
+            h('span', { style: { color: color.muted } }, new Date(row.createdAt).toLocaleString()),
+            button(open ? '收起' : '展开', () => setExpanded(open ? '' : row.id), false, { 'data-run-toggle': row.id }),
+            button('发布为律师定稿', () => publish(row), busy || stale, { 'data-run-publish': row.id }),
+            h('input', { 'aria-label': '文书ID（可选）', placeholder: '文书ID（可选）', value: docIds[row.id] || '', style: { ...control, minWidth: 120 }, onChange: (e) => setDocIds((old) => ({ ...old, [row.id]: e.target.value })) })),
+          open && h('div', { 'data-run-detail': row.id, style: { marginTop: 8 } },
+            row.parse_error && h('p', { role: 'note', style: { color: color.danger } }, '结果解析失败：' + String(row.result ?? '')),
+            h('p', null, '建议：' + (row.suggestion ?? '—')),
+            h('p', null, '定稿：' + (row.finalText ?? '—')),
+            h('p', null, '决定：' + (ANALYSIS_DECISION_LABEL[row.decision] || row.decision || '—')),
+            h('p', null, '理由：' + (row.reason || '—')),
+            h('p', { style: { color: color.muted } }, '输入基准版本：' + row.basisRevision + ' · 复核：' + (row.reviewed ? '是' : '否') + ' · 发布：' + (row.published ? '是' : '否'))))
+      })),
+      runs && h('div', { 'data-analysis-pagination': true, style: { display: 'flex', gap: 8, alignItems: 'center', marginTop: 8 } },
+        button('上一页', () => goto(Math.max(0, offset - PAGE)), busy || offset <= 0, { 'data-runs-prev': true }),
+        h('span', { 'data-runs-page': true }, '第 ' + pageNo + ' 页 · 共 ' + total + ' 条'),
+        button('下一页', () => goto(offset + PAGE), busy || offset + PAGE >= total, { 'data-runs-next': true })),
+      h(EventStreamList, { caseId, api: request, onOpenCase, limit: eventLimit }))
+  }
+
+  const PREPARATION_STEPS = [
+    { key: 'facts', label: '事实整理', page: 'juscite-cases-workbench', target: { view: 'facts' } },
+    { key: 'issues', label: '争点梳理', page: 'juscite-knowledge', target: {} },
+    { key: 'research', label: '类案研究', page: 'juscite-knowledge', target: {} },
+    { key: 'contract', label: '合同/文件审查', page: 'case-nonlit', target: {} },
+    { key: 'draft', label: '文书初稿', page: 'docs-writing', target: {} },
+    { key: 'evidence', label: '证据核对', page: 'juscite-cases-workbench', target: { view: 'evidence' } },
+    { key: 'deadline', label: '期限核对', page: 'butler-deadlines', target: {} },
+    { key: 'notes', label: '沟通记录', local: 'notes' },
+    { key: 'closing', label: '结案评估', local: 'analysis' },
+  ]
+
+  function PreparationChecklist({ caseId, onNavigateApplication, onOpenNotes, onOpenAnalysis }) {
+    const [unavailable, setUnavailable] = useState({})
+    const [notice, setNotice] = useState('')
+    const [lastNav, setLastNav] = useState(null)
+    const click = (step) => {
+      if (step.local === 'notes') { onOpenNotes?.(); setNotice('已切换到本页「办案笔记」页签'); return }
+      if (step.local === 'analysis') { onOpenAnalysis?.(); setNotice('已定位到本页「分析」区块'); return }
+      const target = { caseId, ...(step.target || {}) }
+      if (!onNavigateApplication?.(step.page, target)) {
+        setUnavailable((old) => ({ ...old, [step.key]: true }))
+        setNotice(step.label + '：入口未接入')
+        return
+      }
+      setLastNav({ key: step.key, page: step.page })
+      setNotice('已打开「' + step.label + '」入口')
+    }
+    return h('section', { 'data-preparation-checklist': true, 'aria-label': '办理准备', style: { border: '1px solid var(--ds-border)', borderRadius: 6, padding: 14, margin: '14px 0' } },
+      h('h3', { style: { margin: '0 0 6px', fontSize: 14 } }, '办理准备'),
+      h('p', { style: { color: color.muted } }, '每一步只触发该步拥有者的入口；未接入的步骤不影响其余步骤与直接写文书。'),
+      h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8 } }, PREPARATION_STEPS.map((step) => {
+        const missing = unavailable[step.key] === true
+        return button(step.label + (missing ? '（入口未接入）' : ''), () => click(step), missing, {
+          key: step.key, 'data-prep-step': step.key,
+          'data-prep-unavailable': missing ? 'true' : 'false',
+          'aria-label': '办理准备 ' + step.label + (missing ? ' 入口未接入' : ''),
+        })
+      })),
+      notice && h('p', { role: 'status', 'data-prep-notice': true }, notice),
+      lastNav && h('span', { 'data-prep-last-nav': lastNav.key, style: { display: 'none' } }, lastNav.page))
+  }
+
   function CaseApplication({ navigationTarget,onNavigateApplication,activeThreadId,onSelectThread,onAskAgent,pendingIntent,ackApplicationIntent,runApplicationIntent } = {}) {
     const [rows, setRows] = useState([]), [procedures, setProcedures] = useState({})
     const [query, setQuery] = useState(''), [status, setStatus] = useState('')
@@ -2451,6 +2643,7 @@
     const [conflictOpenId,setConflictOpenId]=useState(null),[conflictDetail,setConflictDetail]=useState(null)
     // P08-W06（A0536）：日程复查区块状态（coverage 读面结果与声明编辑态）
     const [coverage,setCoverage]=useState(null),[coverageForm,setCoverageForm]=useState(null),[waiverOpen,setWaiverOpen]=useState(false),[waiverText,setWaiverText]=useState('')
+    const [analysisFocus,setAnalysisFocus]=useState(0)
     const viewRequest=useRef(0),navigationRef=useRef(navigationTarget),runRequest=useRef(0);navigationRef.current=navigationTarget
     const superseded=()=>Object.assign(new Error('案件视图已切换'),{code:'view_superseded'})
     const caseRequest=async(path,body)=>{const intent=navigationTarget;if(navigationRef.current!==intent)throw superseded();const value=await api(path,body);if(navigationRef.current!==intent)throw superseded();return value}
@@ -2659,6 +2852,9 @@
           h(WorkProducts,{key:selected.case.id,caseId:selected.case.id,api:caseRequest,evidence}),
           h(renderTelemetrySection, { key: 'telemetry-' + selected.case.id, caseId: selected.case.id, api: caseRequest }),
           h(renderAiReviewList, { key: 'ai-reviews-' + selected.case.id, caseId: selected.case.id, api: caseRequest }),
+          /* P13-W23：办理准备九步按钮组 + 分析读面区块（运行时序与上方区块同列；不串跑、零 AI 调用）。 */
+          h(PreparationChecklist, { key: 'prep-' + selected.case.id, caseId: selected.case.id, onNavigateApplication, onOpenNotes: () => setTab('notes'), onOpenAnalysis: () => setAnalysisFocus((n) => n + 1) }),
+          h(AnalysisOverviewPanel, { key: 'analysis-overview-' + selected.case.id, caseId: selected.case.id, api: caseRequest, onOpenCase: (id) => run(() => open(id)), focusToken: analysisFocus, eventLimit: 50 }),
           /* P13-W17 K0339 利冲读面：本案检索登记三态分开显示（未登记/待核对/已记录处置）；
              不把 open/resolved 或无命中翻译成已通过或 cleared，不把命中他案 ID 当被核查案归属。
              检索与处置动作仍走现 /conflicts 与 /conflicts/resolve（本区块零服务端改动）。 */
@@ -4888,4 +5084,4 @@
             b.samples.map((sample,k)=>h('p',{key:k},(sample.expand?'需扩样 · ':'已抽检 · ')+JSON.stringify(sample.entries))))))))
   }
 
-  export { renderTelemetrySection, renderAiReviewList }
+  export { renderTelemetrySection, renderAiReviewList, AnalysisOverviewPanel, EventStreamList, PreparationChecklist }

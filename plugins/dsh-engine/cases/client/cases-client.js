@@ -29585,6 +29585,9 @@ var init_own_words_shared = __esm({
 // plugins/dsh-engine/cases/client/cases-client-source.js
 var cases_client_source_exports = {};
 __export(cases_client_source_exports, {
+  AnalysisOverviewPanel: () => AnalysisOverviewPanel,
+  EventStreamList: () => EventStreamList,
+  PreparationChecklist: () => PreparationChecklist,
   default: () => cases_client_source_default,
   renderAiReviewList: () => renderAiReviewList,
   renderTelemetrySection: () => renderTelemetrySection
@@ -79921,6 +79924,267 @@ function renderAiReviewList({ caseId, api: requestApi }) {
     })
   );
 }
+var ANALYSIS_STATUS_LABEL = { pending: "\u5F85\u6838", reviewed: "\u5DF2\u590D\u6838", bridge_missing: "\u6865\u672A\u63A5", failed: "\u5931\u8D25", error: "\u5931\u8D25", running: "\u8FD0\u884C\u4E2D", done: "\u5DF2\u5B8C\u6210", aborted: "\u5DF2\u4E2D\u6B62", stale: "\u5DF2\u8FC7\u671F" };
+var ANALYSIS_DECISION_LABEL = { adopted: "\u91C7\u7528", rejected: "\u9A73\u56DE", edited: "\u4EBA\u5DE5\u4FEE\u6539\u540E\u91C7\u7528" };
+function EventStreamList({ caseId, api: requestApi, onOpenCase, limit = 50 }) {
+  const request = requestApi || api;
+  const [events, setEvents] = useState21([]);
+  const [cursor2, setCursor] = useState21(null);
+  const [hasMore, setHasMore] = useState21(false);
+  const [loading, setLoading] = useState21(false);
+  const [loaded, setLoaded] = useState21(false);
+  const [error, setError] = useState21("");
+  const seq = useRef18(0);
+  const load = async (before) => {
+    const token = ++seq.current;
+    setLoading(true);
+    setError("");
+    try {
+      const query2 = "/analysis/events?caseId=" + encodeURIComponent(caseId) + "&limit=" + encodeURIComponent(String(limit)) + (before ? "&before=" + encodeURIComponent(before) : "");
+      const page3 = await request(query2);
+      if (token !== seq.current) return;
+      setEvents((old) => before ? [...old, ...page3.events || []] : page3.events || []);
+      setCursor(page3.nextCursor ?? null);
+      setHasMore(Boolean(page3.hasMore));
+      setLoaded(true);
+    } catch (e) {
+      if (token === seq.current) setError(e.message);
+    } finally {
+      if (token === seq.current) setLoading(false);
+    }
+  };
+  useEffect18(() => {
+    setEvents([]);
+    setCursor(null);
+    setHasMore(false);
+    setLoaded(false);
+    setError("");
+    load(null);
+    return () => {
+      seq.current++;
+    };
+  }, [caseId, limit]);
+  const loadMore = () => {
+    if (hasMore && cursor2 && !loading) load(cursor2);
+  };
+  return h21(
+    "div",
+    { "data-event-stream": true, "data-event-next-cursor": cursor2 || "", style: { marginTop: 10 } },
+    h21("strong", null, "\u5DE5\u4F5C\u6D41\u4E8B\u4EF6\u6D41"),
+    error && h21("p", { role: "alert", style: { color: color.danger } }, error),
+    !loaded && !error && h21("p", { style: { color: color.muted } }, "\u6B63\u5728\u8BFB\u53D6\u4E8B\u4EF6\u6D41\u2026"),
+    loaded && events.length === 0 && h21("p", { style: { color: color.muted } }, "\u672C\u6848\u5C1A\u65E0\u5DE5\u4F5C\u6D41\u4E8B\u4EF6\u3002"),
+    events.length > 0 && h21(
+      "ul",
+      { "data-event-list": true, style: { listStyle: "none", margin: "6px 0", padding: 0 } },
+      events.map((ev) => {
+        const subject = typeof ev.subject === "string" ? ev.subject : ev.object?.subject || "";
+        const locator = ev.object?.subject || subject;
+        return h21(
+          "li",
+          { key: ev.id, "data-event-id": ev.id, "data-event-kind": ev.kind, style: { padding: "6px 0", borderBottom: "1px solid var(--ds-border)" } },
+          h21("span", null, ev.kind),
+          " \xB7 ",
+          h21("span", { style: { color: color.muted } }, new Date(ev.createdAt).toLocaleString()),
+          " \xB7 ",
+          subject && subject.startsWith("case") && onOpenCase ? h21("button", { type: "button", "data-event-subject": subject, onClick: () => onOpenCase(subject), style: { ...control2, padding: "2px 6px" } }, locator) : h21("span", { "data-event-subject": subject }, locator || "\u2014")
+        );
+      })
+    ),
+    h21(
+      "div",
+      { style: { display: "flex", gap: 8, alignItems: "center", marginTop: 6, flexWrap: "wrap" } },
+      h21("span", { "data-event-count": events.length, style: { color: color.muted } }, "\u5DF2\u663E\u793A " + events.length + " \u6761"),
+      hasMore && button8("\u52A0\u8F7D\u66F4\u591A\u4E8B\u4EF6", loadMore, loading || !cursor2, { "data-event-more": true }),
+      loaded && !hasMore && h21("span", { style: { color: color.muted } }, "\u5DF2\u5230\u672B\u5C3E")
+    )
+  );
+}
+function AnalysisOverviewPanel({ caseId, api: requestApi, onOpenCase, focusToken = 0, eventLimit = 50 }) {
+  const request = requestApi || api;
+  const PAGE = 20;
+  const [overview, setOverview] = useState21(null);
+  const [runs, setRuns] = useState21(null);
+  const [offset, setOffset] = useState21(0);
+  const [expanded, setExpanded] = useState21("");
+  const [docIds, setDocIds] = useState21({});
+  const [error, setError] = useState21("");
+  const [notice2, setNotice] = useState21("");
+  const [busy, setBusy] = useState21(false);
+  const sectionRef = useRef18(null);
+  const seq = useRef18(0);
+  const load = async (nextOffset = offset) => {
+    const token = ++seq.current;
+    setError("");
+    try {
+      const [ov, rv] = await Promise.all([
+        request("/analysis/overview?id=" + encodeURIComponent(caseId)),
+        request("/analysis/runs?caseId=" + encodeURIComponent(caseId) + "&limit=" + PAGE + (nextOffset > 0 ? "&offset=" + nextOffset : ""))
+      ]);
+      if (token !== seq.current) return;
+      setOverview(ov);
+      setRuns(rv);
+    } catch (e) {
+      if (token === seq.current) setError(e.message);
+    }
+  };
+  useEffect18(() => {
+    setOverview(null);
+    setRuns(null);
+    setOffset(0);
+    setExpanded("");
+    setNotice("");
+    setError("");
+    load(0);
+    return () => {
+      seq.current++;
+    };
+  }, [caseId]);
+  useEffect18(() => {
+    if (focusToken > 0) {
+      try {
+        sectionRef.current?.scrollIntoView?.({ block: "start" });
+      } catch {
+      }
+    }
+  }, [focusToken]);
+  const goto = (next) => {
+    setOffset(next);
+    load(next);
+  };
+  const publish = async (row9) => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const result = await request("/analysis/publish", {
+        caseId,
+        requestId: row9.id,
+        confirm: true,
+        expectedRevision: overview?.case?.revision,
+        ...docIds[row9.id]?.trim() ? { documentId: docIds[row9.id].trim() } : {}
+      });
+      setNotice("\u5DF2\u767B\u8BB0\u53D1\u5E03\uFF1A" + result.id);
+      await load(offset);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const rows = runs?.runs || [];
+  const total = runs?.total ?? rows.length;
+  const pageNo = Math.floor(offset / PAGE) + 1;
+  const counts = overview?.counts?.runs || { pending: 0, reviewed: 0, bridge_missing: 0, failed: 0 };
+  return h21(
+    "section",
+    { ref: sectionRef, "data-analysis-overview": true, "aria-label": "\u5206\u6790", style: { border: "1px solid var(--ds-border)", borderRadius: 6, padding: 14, margin: "14px 0" } },
+    h21("h3", { style: { margin: "0 0 6px", fontSize: 14 } }, "\u5206\u6790"),
+    error && h21("p", { role: "alert", style: { color: color.danger } }, error),
+    notice2 && h21("p", { role: "status" }, notice2),
+    overview && h21(
+      "div",
+      { "data-analysis-counts": true, style: { display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", marginBottom: 8 } },
+      h21("span", { "data-analysis-count": "pending" }, "\u5F85\u6838 " + counts.pending),
+      h21("span", { "data-analysis-count": "reviewed" }, "\u5DF2\u590D\u6838 " + counts.reviewed),
+      h21("span", { "data-analysis-count": "bridge_missing" }, "\u6865\u672A\u63A5 " + counts.bridge_missing),
+      h21("span", { "data-analysis-count": "failed" }, "\u5931\u8D25 " + counts.failed),
+      (overview.coverage?.partial || []).length > 0 && h21("span", { role: "note", style: { color: color.danger } }, "\u90E8\u5206\u6765\u6E90\u4E0D\u53EF\u7528\uFF1A" + overview.coverage.partial.join("\u3001")),
+      h21("span", { style: { color: color.muted } }, overview.scope)
+    ),
+    !runs ? !error && h21("p", { style: { color: color.muted } }, "\u6B63\u5728\u8BFB\u53D6\u5206\u6790\u8FD0\u884C\u2026") : rows.length === 0 ? h21("p", { style: { color: color.muted } }, "\u672C\u6848\u5C1A\u65E0 AI \u5206\u6790\u8FD0\u884C\u3002") : h21("div", null, rows.map((row9) => {
+      const stale = row9.stale === true;
+      const open = expanded === row9.id;
+      return h21(
+        "div",
+        { key: row9.id, "data-analysis-run": row9.id, "data-run-stale": stale ? "true" : "false", "data-run-status": row9.status, style: { padding: "8px 0", borderBottom: "1px solid var(--ds-border)" } },
+        h21(
+          "div",
+          { style: { display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" } },
+          h21("strong", null, row9.kind),
+          h21("span", { "data-run-badge": row9.status }, ANALYSIS_STATUS_LABEL[row9.status] || row9.status),
+          stale && h21("span", { "data-run-stale-badge": true, style: { background: "#fff3b0", color: "#6b5300", padding: "1px 6px", borderRadius: 4 } }, "\u8F93\u5165\u5DF2\u53D8\u5316"),
+          row9.published && h21("span", { "data-run-published": true }, "\u5DF2\u53D1\u5E03\u5B9A\u7A3F"),
+          h21("span", { style: { color: color.muted } }, new Date(row9.createdAt).toLocaleString()),
+          button8(open ? "\u6536\u8D77" : "\u5C55\u5F00", () => setExpanded(open ? "" : row9.id), false, { "data-run-toggle": row9.id }),
+          button8("\u53D1\u5E03\u4E3A\u5F8B\u5E08\u5B9A\u7A3F", () => publish(row9), busy || stale, { "data-run-publish": row9.id }),
+          h21("input", { "aria-label": "\u6587\u4E66ID\uFF08\u53EF\u9009\uFF09", placeholder: "\u6587\u4E66ID\uFF08\u53EF\u9009\uFF09", value: docIds[row9.id] || "", style: { ...control2, minWidth: 120 }, onChange: (e) => setDocIds((old) => ({ ...old, [row9.id]: e.target.value })) })
+        ),
+        open && h21(
+          "div",
+          { "data-run-detail": row9.id, style: { marginTop: 8 } },
+          row9.parse_error && h21("p", { role: "note", style: { color: color.danger } }, "\u7ED3\u679C\u89E3\u6790\u5931\u8D25\uFF1A" + String(row9.result ?? "")),
+          h21("p", null, "\u5EFA\u8BAE\uFF1A" + (row9.suggestion ?? "\u2014")),
+          h21("p", null, "\u5B9A\u7A3F\uFF1A" + (row9.finalText ?? "\u2014")),
+          h21("p", null, "\u51B3\u5B9A\uFF1A" + (ANALYSIS_DECISION_LABEL[row9.decision] || row9.decision || "\u2014")),
+          h21("p", null, "\u7406\u7531\uFF1A" + (row9.reason || "\u2014")),
+          h21("p", { style: { color: color.muted } }, "\u8F93\u5165\u57FA\u51C6\u7248\u672C\uFF1A" + row9.basisRevision + " \xB7 \u590D\u6838\uFF1A" + (row9.reviewed ? "\u662F" : "\u5426") + " \xB7 \u53D1\u5E03\uFF1A" + (row9.published ? "\u662F" : "\u5426"))
+        )
+      );
+    })),
+    runs && h21(
+      "div",
+      { "data-analysis-pagination": true, style: { display: "flex", gap: 8, alignItems: "center", marginTop: 8 } },
+      button8("\u4E0A\u4E00\u9875", () => goto(Math.max(0, offset - PAGE)), busy || offset <= 0, { "data-runs-prev": true }),
+      h21("span", { "data-runs-page": true }, "\u7B2C " + pageNo + " \u9875 \xB7 \u5171 " + total + " \u6761"),
+      button8("\u4E0B\u4E00\u9875", () => goto(offset + PAGE), busy || offset + PAGE >= total, { "data-runs-next": true })
+    ),
+    h21(EventStreamList, { caseId, api: request, onOpenCase, limit: eventLimit })
+  );
+}
+var PREPARATION_STEPS = [
+  { key: "facts", label: "\u4E8B\u5B9E\u6574\u7406", page: "juscite-cases-workbench", target: { view: "facts" } },
+  { key: "issues", label: "\u4E89\u70B9\u68B3\u7406", page: "juscite-knowledge", target: {} },
+  { key: "research", label: "\u7C7B\u6848\u7814\u7A76", page: "juscite-knowledge", target: {} },
+  { key: "contract", label: "\u5408\u540C/\u6587\u4EF6\u5BA1\u67E5", page: "case-nonlit", target: {} },
+  { key: "draft", label: "\u6587\u4E66\u521D\u7A3F", page: "docs-writing", target: {} },
+  { key: "evidence", label: "\u8BC1\u636E\u6838\u5BF9", page: "juscite-cases-workbench", target: { view: "evidence" } },
+  { key: "deadline", label: "\u671F\u9650\u6838\u5BF9", page: "butler-deadlines", target: {} },
+  { key: "notes", label: "\u6C9F\u901A\u8BB0\u5F55", local: "notes" },
+  { key: "closing", label: "\u7ED3\u6848\u8BC4\u4F30", local: "analysis" }
+];
+function PreparationChecklist({ caseId, onNavigateApplication, onOpenNotes, onOpenAnalysis }) {
+  const [unavailable, setUnavailable] = useState21({});
+  const [notice2, setNotice] = useState21("");
+  const [lastNav, setLastNav] = useState21(null);
+  const click = (step) => {
+    if (step.local === "notes") {
+      onOpenNotes?.();
+      setNotice("\u5DF2\u5207\u6362\u5230\u672C\u9875\u300C\u529E\u6848\u7B14\u8BB0\u300D\u9875\u7B7E");
+      return;
+    }
+    if (step.local === "analysis") {
+      onOpenAnalysis?.();
+      setNotice("\u5DF2\u5B9A\u4F4D\u5230\u672C\u9875\u300C\u5206\u6790\u300D\u533A\u5757");
+      return;
+    }
+    const target = { caseId, ...step.target || {} };
+    if (!onNavigateApplication?.(step.page, target)) {
+      setUnavailable((old) => ({ ...old, [step.key]: true }));
+      setNotice(step.label + "\uFF1A\u5165\u53E3\u672A\u63A5\u5165");
+      return;
+    }
+    setLastNav({ key: step.key, page: step.page });
+    setNotice("\u5DF2\u6253\u5F00\u300C" + step.label + "\u300D\u5165\u53E3");
+  };
+  return h21(
+    "section",
+    { "data-preparation-checklist": true, "aria-label": "\u529E\u7406\u51C6\u5907", style: { border: "1px solid var(--ds-border)", borderRadius: 6, padding: 14, margin: "14px 0" } },
+    h21("h3", { style: { margin: "0 0 6px", fontSize: 14 } }, "\u529E\u7406\u51C6\u5907"),
+    h21("p", { style: { color: color.muted } }, "\u6BCF\u4E00\u6B65\u53EA\u89E6\u53D1\u8BE5\u6B65\u62E5\u6709\u8005\u7684\u5165\u53E3\uFF1B\u672A\u63A5\u5165\u7684\u6B65\u9AA4\u4E0D\u5F71\u54CD\u5176\u4F59\u6B65\u9AA4\u4E0E\u76F4\u63A5\u5199\u6587\u4E66\u3002"),
+    h21("div", { style: { display: "flex", flexWrap: "wrap", gap: 8 } }, PREPARATION_STEPS.map((step) => {
+      const missing = unavailable[step.key] === true;
+      return button8(step.label + (missing ? "\uFF08\u5165\u53E3\u672A\u63A5\u5165\uFF09" : ""), () => click(step), missing, {
+        key: step.key,
+        "data-prep-step": step.key,
+        "data-prep-unavailable": missing ? "true" : "false",
+        "aria-label": "\u529E\u7406\u51C6\u5907 " + step.label + (missing ? " \u5165\u53E3\u672A\u63A5\u5165" : "")
+      });
+    })),
+    notice2 && h21("p", { role: "status", "data-prep-notice": true }, notice2),
+    lastNav && h21("span", { "data-prep-last-nav": lastNav.key, style: { display: "none" } }, lastNav.page)
+  );
+}
 function CaseApplication({ navigationTarget, onNavigateApplication, activeThreadId, onSelectThread, onAskAgent, pendingIntent, ackApplicationIntent, runApplicationIntent } = {}) {
   const [rows, setRows] = useState21([]), [procedures, setProcedures] = useState21({});
   const [query2, setQuery] = useState21(""), [status, setStatus] = useState21("");
@@ -79935,6 +80199,7 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
   const [noteExtras, setNoteExtras] = useState21({}), [notePanel, setNotePanel] = useState21(null), [noteBody, setNoteBody] = useState21(""), [noteMaterial, setNoteMaterial] = useState21("");
   const [conflictOpenId, setConflictOpenId] = useState21(null), [conflictDetail, setConflictDetail] = useState21(null);
   const [coverage, setCoverage] = useState21(null), [coverageForm, setCoverageForm] = useState21(null), [waiverOpen, setWaiverOpen] = useState21(false), [waiverText, setWaiverText] = useState21("");
+  const [analysisFocus, setAnalysisFocus] = useState21(0);
   const viewRequest = useRef18(0), navigationRef = useRef18(navigationTarget), runRequest = useRef18(0);
   navigationRef.current = navigationTarget;
   const superseded = () => Object.assign(new Error("\u6848\u4EF6\u89C6\u56FE\u5DF2\u5207\u6362"), { code: "view_superseded" });
@@ -80375,6 +80640,9 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
         h21(WorkProducts, { key: selected2.case.id, caseId: selected2.case.id, api: caseRequest, evidence }),
         h21(renderTelemetrySection, { key: "telemetry-" + selected2.case.id, caseId: selected2.case.id, api: caseRequest }),
         h21(renderAiReviewList, { key: "ai-reviews-" + selected2.case.id, caseId: selected2.case.id, api: caseRequest }),
+        /* P13-W23：办理准备九步按钮组 + 分析读面区块（运行时序与上方区块同列；不串跑、零 AI 调用）。 */
+        h21(PreparationChecklist, { key: "prep-" + selected2.case.id, caseId: selected2.case.id, onNavigateApplication, onOpenNotes: () => setTab("notes"), onOpenAnalysis: () => setAnalysisFocus((n) => n + 1) }),
+        h21(AnalysisOverviewPanel, { key: "analysis-overview-" + selected2.case.id, caseId: selected2.case.id, api: caseRequest, onOpenCase: (id2) => run(() => open(id2)), focusToken: analysisFocus, eventLimit: 50 }),
         /* P13-W17 K0339 利冲读面：本案检索登记三态分开显示（未登记/待核对/已记录处置）；
            不把 open/resolved 或无命中翻译成已通过或 cleared，不把命中他案 ID 当被核查案归属。
            检索与处置动作仍走现 /conflicts 与 /conflicts/resolve（本区块零服务端改动）。 */

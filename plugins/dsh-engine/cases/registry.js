@@ -2170,6 +2170,88 @@ async function tasksByCaseLoopback(caseId, requestHeaders = {}) {
 }
 
 // ===========================================================================
+// P13-W23：案件分析读面投影（总览/运行/事件流/分区工作区）与发布登记
+// 总览是投影不是第二事实源：读现 cases 库 case_ai_requests / audit_events 与
+// 现 detail 聚合；发布只写 case_ai_requests.result.publish 并引用文书 ID。
+// ===========================================================================
+
+const AI_REQUEST_KINDS_SQL = "kind IN ('autoFill','analyzeImportFolder','recognizeContract')"
+const AI_REQUEST_STATUSES = ['pending', 'reviewed', 'bridge_missing', 'failed', 'error', 'running', 'done', 'aborted', 'stale']
+
+/** P13-W23：单条分析运行的版本基准/人工复核/发布状态投影（result JSON 坏数据按未复核处理）。 */
+export function runStale(caseRow, run) {
+  let result = run?.result ?? null
+  if (typeof result === 'string') {
+    try { result = JSON.parse(result) } catch { result = null }
+  }
+  if (!result || typeof result !== 'object' || Array.isArray(result)) result = null
+  const raw = result?.inputRevision
+  const revision = raw === null || raw === undefined || raw === '' ? 0 : Number(raw)
+  const basisRevision = Number.isFinite(revision) ? revision : 0
+  const currentRevision = Number(caseRow?.revision ?? 0)
+  return {
+    stale: basisRevision < currentRevision,
+    basisRevision,
+    reviewed: !!result?.decision,
+    published: !!result?.publish,
+  }
+}
+
+/** P13-W23：case_ai_requests 单行 → 运行读面（解析失败原样列出并标 parse_error）。 */
+function analysisRunRow(row, caseRow) {
+  let result = null
+  let parseError = false
+  if (row.result !== null && row.result !== undefined && row.result !== '') {
+    try { result = JSON.parse(row.result) } catch { parseError = true }
+  }
+  const parsed = result && typeof result === 'object' && !Array.isArray(result) ? result : null
+  return {
+    id: row.id,
+    kind: ['autoFill', 'analyzeImportFolder', 'recognizeContract', 'reaggregate', 'case_profile_extract'].includes(row.kind) ? row.kind : 'autoFill',
+    caseId: row.case_id,
+    targetPath: row.target_path,
+    status: AI_REQUEST_STATUSES.includes(row.status) ? row.status : 'pending',
+    errorCode: row.error_code,
+    result: parseError ? row.result : parsed,
+    ...(parseError ? { parse_error: true } : {}),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    ...runStale(caseRow, { result: parsed }),
+    suggestion: parsed?.suggestion ?? null,
+    finalText: parsed?.finalText ?? null,
+    decision: parsed?.decision ?? null,
+    reason: parsed?.reason ?? null,
+  }
+}
+
+function parsePositiveLimit(raw, fallback, max) {
+  if (raw === undefined || raw === null || raw === '') return fallback
+  const value = Number(raw)
+  if (!Number.isSafeInteger(value) || value < 1) throw new NamedApiError('validation_error', 'limit 须为正整数', 400)
+  return Math.min(value, max)
+}
+
+function parsePagingOffset(raw) {
+  if (raw === undefined || raw === null || raw === '') return 0
+  const value = Number(raw)
+  if (!Number.isSafeInteger(value) || value < 0) throw new NamedApiError('validation_error', 'offset 须为非负整数', 400)
+  return value
+}
+
+/** P13-W23：GET /analysis/runs 的运行页（SQL 分页，只读 case_ai_requests；不一次载全量）。 */
+export function analysisAiRuns(cases, query = {}) {
+  const caseId = assertSafeCaseId(query.caseId ?? '')
+  const caseRow = cases.get(caseId)
+  if (!caseRow) throw new NamedApiError('not_found', `case not found: ${caseId}`, 404)
+  const limit = parsePositiveLimit(query.limit, 20, 200)
+  const offset = parsePagingOffset(query.offset)
+  const where = `${AI_REQUEST_KINDS_SQL} AND case_id = ?`
+  const total = Number(cases.db.prepare(`SELECT COUNT(*) AS n FROM case_ai_requests WHERE ${where}`).get(caseId).n)
+  const rows = cases.db.prepare(`SELECT * FROM case_ai_requests WHERE ${where} ORDER BY created_at DESC, id LIMIT ? OFFSET ?`).all(caseId, limit, offset)
+  return { runs: rows.map((row) => analysisRunRow(row, caseRow)), total, offset, limit }
+}
+
+// ===========================================================================
 // 挂载面（33 条 exact 路由 + 审计账统一读出口）
 // ===========================================================================
 
@@ -3045,6 +3127,158 @@ export function mountRegistryFace(ctx, config, deps = {}) {
       throw new NamedApiError('validation_error', 'AI复核需要 requestId')
     }
     return cases.recordAiReview(b)
+  })
+
+  // ---- P13-W23：分析读面（总览/运行/事件流/分区工作区）与发布登记 ----
+  const parseEventBefore = (raw) => {
+    if (raw === null || raw === undefined || raw === '') return null
+    const text = String(raw)
+    const sep = text.indexOf(':')
+    if (sep <= 0 || sep !== text.lastIndexOf(':') || !/^\d+$/.test(text.slice(0, sep)) || !text.slice(sep + 1)) {
+      throw new NamedApiError('validation_error', 'before 游标格式无效（应为 created_at:id）', 400)
+    }
+    return { createdAt: Number(text.slice(0, sep)), id: text.slice(sep + 1) }
+  }
+  const analysisEventsPage = (caseId, limit, before) => {
+    const rows = before
+      ? cases.db.prepare('SELECT * FROM audit_events WHERE subject = ? AND (created_at < ? OR (created_at = ? AND id < ?)) ORDER BY created_at DESC, id DESC LIMIT ?').all(caseId, before.createdAt, before.createdAt, before.id, limit + 1)
+      : cases.db.prepare('SELECT * FROM audit_events WHERE subject = ? ORDER BY created_at DESC, id DESC LIMIT ?').all(caseId, limit + 1)
+    const hasMore = rows.length > limit
+    const events = rows.slice(0, limit).map((row) => {
+      let payload = null
+      if (row.payload_json !== null && row.payload_json !== undefined && row.payload_json !== '') {
+        try { payload = JSON.parse(row.payload_json) } catch { payload = row.payload_json }
+      }
+      return { id: row.id, kind: row.kind, subject: row.subject, payload, createdAt: row.created_at, object: { kind: row.kind, subject: row.subject, payload } }
+    })
+    const last = events.at(-1)
+    return { events, nextCursor: hasMore && last ? `${last.createdAt}:${last.id}` : null, hasMore }
+  }
+
+  regRoute('/analysis/overview', ['GET', 'HEAD'], async (request) => {
+    const id = requireCase(q(request, 'id') ?? '')
+    const caseRow = cases.get(id)
+    if (!caseRow) throw new NamedApiError('not_found', `case not found: ${id}`, 404)
+    const partial = []
+    const countOf = (name, compute) => {
+      try { return compute() } catch { partial.push(name); return 0 }
+    }
+    const counts = {
+      parties: countOf('parties', () => cases.listParties(id).length),
+      stages: countOf('stages', () => cases.listStages(id).length),
+      notes: countOf('notes', () => cases.listNotes(id).length),
+      evidence: countOf('evidence', () => { if (!deps.evidenceStore) throw new Error('evidenceStore 未接入'); return evidenceByCase(id).length }),
+      conflicts: countOf('conflicts', () => cases.listConflictRowsRaw(id).filter((row) => row.status !== 'resolved').length),
+    }
+    counts.runs = { pending: 0, reviewed: 0, bridge_missing: 0, failed: 0 }
+    try {
+      const rows = cases.db.prepare(`SELECT status, COUNT(*) AS n FROM case_ai_requests WHERE ${AI_REQUEST_KINDS_SQL} AND case_id = ? GROUP BY status`).all(id)
+      for (const row of rows) {
+        const n = Number(row.n)
+        if (row.status === 'pending') counts.runs.pending += n
+        else if (row.status === 'reviewed') counts.runs.reviewed += n
+        else if (row.status === 'bridge_missing') counts.runs.bridge_missing += n
+        else if (row.status === 'failed' || row.status === 'error') counts.runs.failed += n
+      }
+    } catch { partial.push('runs') }
+    let latestRuns = []
+    try { latestRuns = analysisAiRuns(cases, { caseId: id, limit: 5 }).runs } catch { partial.push('latest.runs') }
+    let latestEvents = []
+    try { latestEvents = analysisEventsPage(id, 5, null).events } catch { partial.push('latest.events') }
+    return {
+      case: caseRow,
+      counts,
+      latest: { runs: latestRuns, events: latestEvents },
+      coverage: { partial },
+      scope: '总览是投影；未运行/待核/陈旧/失败分列，不以任务数冒充完成',
+    }
+  })
+
+  regRoute('/analysis/events', ['GET', 'HEAD'], async (request) => {
+    if (request.signal?.aborted) throw new NamedApiError('request_aborted', '请求已取消', 400)
+    const caseId = requireCase(q(request, 'caseId') ?? '')
+    const limit = parsePositiveLimit(q(request, 'limit'), 50, 200)
+    const before = parseEventBefore(q(request, 'before'))
+    return analysisEventsPage(caseId, limit, before)
+  })
+
+  regRoute('/analysis/publish', ['POST'], async (request) => {
+    const b = await readBody(request)
+    if (!b || typeof b !== 'object' || Array.isArray(b)) throw new NamedApiError('validation_error', '发布需要对象请求体', 400)
+    if (b.confirm !== true) throw new NamedApiError('validation_error', '发布须明确确认', 400)
+    const caseId = requireCase(typeof b.caseId === 'string' ? b.caseId : '')
+    const requestId = typeof b.requestId === 'string' ? b.requestId.trim() : ''
+    if (!requestId) throw new NamedApiError('validation_error', '发布需要 requestId', 400)
+    const rawRow = cases.db.prepare('SELECT * FROM case_ai_requests WHERE id = ?').get(requestId)
+    if (!rawRow || rawRow.case_id !== caseId) throw new NamedApiError('not_found', 'AI请求台账行不存在', 404)
+    const caseRow = cases.get(caseId)
+    if (!caseRow) throw new NamedApiError('not_found', `case not found: ${caseId}`, 404)
+    let result = null
+    if (rawRow.result) { try { result = JSON.parse(rawRow.result) } catch { result = null } }
+    if (!result || typeof result !== 'object' || Array.isArray(result)) result = null
+    if (!result?.decision) throw new NamedApiError('conflict', '该分析未经人工复核，不能发布为律师定稿', 409)
+    if (runStale(caseRow, { result }).stale) throw new NamedApiError('conflict', '分析的输入基准已陈旧，请重跑后再发布', 409)
+    const documentId = typeof b.documentId === 'string' ? b.documentId.trim() : ''
+    return cases.mutateCase(caseId, b.expectedRevision, () => {
+      const freshRaw = cases.db.prepare('SELECT * FROM case_ai_requests WHERE id = ?').get(requestId)
+      if (!freshRaw) throw new NamedApiError('not_found', 'AI请求台账行不存在', 404)
+      let freshResult = null
+      try { freshResult = freshRaw.result ? JSON.parse(freshRaw.result) : null } catch { freshResult = null }
+      if (!freshResult || typeof freshResult !== 'object' || Array.isArray(freshResult)) freshResult = {}
+      freshResult.publish = {
+        documentId,
+        publishedAt: Date.now(),
+        scope: '仅登记发布状态与文书引用；文稿版本/导出仍归文书域',
+      }
+      cases.db.prepare('UPDATE case_ai_requests SET result = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(freshResult), Date.now(), requestId)
+      cases.appendAudit('analysis.publish', requestId, { caseId, documentId })
+      return cases.getAiRequest(requestId)
+    })
+  })
+
+  regRoute('/analysis/workspace', ['GET', 'HEAD'], async (request) => {
+    const caseId = requireCase(q(request, 'caseId') ?? '')
+    const allSections = ['case', 'parties', 'notes', 'evidence', 'runs', 'conflicts']
+    const rawSection = q(request, 'section')
+    let wanted = allSections
+    if (rawSection !== null && rawSection !== '') {
+      const list = String(rawSection).split(',').map((item) => item.trim()).filter(Boolean)
+      if (!list.length || list.some((item) => !allSections.includes(item))) {
+        throw new NamedApiError('validation_error', `section 须为 ${allSections.join('/')} 之一`, 400)
+      }
+      wanted = [...new Set(list)]
+    }
+    const limit = parsePositiveLimit(q(request, 'limit'), 20, 200)
+    const offset = parsePagingOffset(q(request, 'offset'))
+    const sections = {}
+    for (const name of wanted) {
+      try {
+        if (name === 'case') {
+          const row = cases.get(caseId)
+          if (!row) throw new Error(`case not found: ${caseId}`)
+          sections.case = { available: true, rows: offset === 0 ? [row] : [], total: 1 }
+        } else if (name === 'parties') {
+          const all = cases.listParties(caseId)
+          sections.parties = { available: true, rows: all.slice(offset, offset + limit), total: all.length }
+        } else if (name === 'notes') {
+          const all = cases.listNotes(caseId)
+          sections.notes = { available: true, rows: all.slice(offset, offset + limit), total: all.length }
+        } else if (name === 'evidence') {
+          if (!deps.evidenceStore) throw new Error('evidenceStore 未接入')
+          const all = evidenceByCase(caseId)
+          sections.evidence = { available: true, rows: all.slice(offset, offset + limit), total: all.length }
+        } else if (name === 'runs') {
+          const page = analysisAiRuns(cases, { caseId, limit, offset })
+          sections.runs = { available: true, rows: page.runs, total: page.total }
+        } else if (name === 'conflicts') {
+          const all = cases.listConflictRowsRaw(caseId)
+          sections.conflicts = { available: true, rows: all.slice(offset, offset + limit), total: all.length }
+        }
+      } catch (error) {
+        sections[name] = { available: false, reason: error instanceof Error ? error.message : String(error) }
+      }
+    }
+    return { caseId, sections, scope: '分页取引用，不一次加载所有正文' }
   })
 
   // ---- 批5-02 W5 manifest 子资源 ----

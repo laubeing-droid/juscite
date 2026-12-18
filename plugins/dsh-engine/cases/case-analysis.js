@@ -9,6 +9,10 @@ import {existsSync} from 'node:fs'
 import {dirname,join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {NamedApiError} from './index.js'
+// P13-W23：现有 GET /analysis/runs 路由由 P04-W05/W06 注册；P13-W23 的
+// case_ai_requests 运行页并入同一响应（runs/total/offset/limit），避免 G2 exact
+// 路由重复注册冲突（见 P13-W23 回传偏差说明）。
+import {analysisAiRuns} from './registry.js'
 
 
 export function mountCaseAnalysis({comms,evidenceStore,evPaths,workbench}){
@@ -465,8 +469,15 @@ function analysisWorkspace(comms,evidenceStore,evPaths,workbench){
     await comms.recheck(actor,caseId,'view',signal)
     return result
   })
-  const list=input=>({...listRuns(input),workflow:STANDARD_WORKFLOW.map(item=>({item,available:item==='material_review'})),
-    materials:evidenceStore.listByCase(input.caseId).map(({id,name})=>({id,name}))})
+  const list=input=>{
+    // P13-W23：同一 GET /analysis/runs 响应并入案件 AI 运行页（case_ai_requests）。
+    // limit 101..200 只对 AI 运行页生效；P04 既有 items 分页上限仍为 100。
+    const aiRuns=analysisAiRuns(cases,input)
+    const rawLimit=Number(input.limit)
+    const itemInput=Number.isSafeInteger(rawLimit)&&rawLimit>100?{...input,limit:100}:input
+    return {...listRuns(itemInput),workflow:STANDARD_WORKFLOW.map(item=>({item,available:item==='material_review'})),
+      materials:evidenceStore.listByCase(input.caseId).map(({id,name})=>({id,name})),...aiRuns}
+  }
   route('runs','GET',list)
   route('history','GET',listRuns)
   async function prepareStandard(input,actor,signal){
