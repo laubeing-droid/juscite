@@ -96,7 +96,8 @@
     "upstream/redline/",
     "telemetry.js",
     "upstream/redline/telemetry-store.js",
-    "upstream/redline/telemetry.js"
+    "upstream/redline/telemetry.js",
+    "assets/methods/intent-route/"
   ],
   "license": "MIT",
   "dsh": {

@@ -14,6 +14,8 @@
   import { ProvisionalStream } from '../../workspace/client/research-client.js'
   import { assistantActionsFor, buildAssistantActionInput, buildAssistantActionPrompt, assistantPreviewOf, canApplyAssistantPreview } from './ai-actions.js'
   import { ReasoningStatusBadge } from './legal-reasoning-reasoning-ui.tsx'
+  // P13-W21（K0475/G026）：案件页快捷搜索面板与意图建议条（手工 h() 组件，无 Next router）。
+  import { QuickSearchPanel, IntentSuggestBar } from './intent-search.js'
   const React = require('react')
   const h = React.createElement
   const { BriefCorrection, OpinionButton } = createBriefTools(React)
@@ -2849,7 +2851,7 @@
       open && h(EvidenceConfirmDialog, { row, api: requestApi, onClose: () => setOpen(false), onConfirmed: (result) => { setOpen(false); onConfirmed?.(result) } }))
   }
 
-  function CaseApplication({ navigationTarget,onNavigateApplication,activeThreadId,onSelectThread,onAskAgent,pendingIntent,ackApplicationIntent,runApplicationIntent } = {}) {
+  function CaseApplication({ navigationTarget,onNavigateApplication,activeThreadId,onSelectThread,onAskAgent,pendingIntent,ackApplicationIntent,runApplicationIntent,hasPage,hasActiveInterview } = {}) {
     const [rows, setRows] = useState([]), [procedures, setProcedures] = useState({})
     const [query, setQuery] = useState(''), [status, setStatus] = useState('')
     const [courtFilter,setCourtFilter]=useState(''),[roleFilter,setRoleFilter]=useState('')
@@ -2868,9 +2870,16 @@
     const [analysisFocus,setAnalysisFocus]=useState(0)
     // P13-W51（U0053/K0485）：来源回跳目标（evidenceId/page/blockId/标注）与证据确认身份态
     const [evidenceFocus,setEvidenceFocus]=useState(null)
+    // P13-W21（K0475）：快捷搜索浮层开关（右上搜索按钮或 Ctrl+K 打开）。
+    const [quickOpen,setQuickOpen]=useState(false)
     const viewRequest=useRef(0),navigationRef=useRef(navigationTarget),runRequest=useRef(0);navigationRef.current=navigationTarget
     const superseded=()=>Object.assign(new Error('案件视图已切换'),{code:'view_superseded'})
     const caseRequest=async(path,body)=>{const intent=navigationTarget;if(navigationRef.current!==intent)throw superseded();const value=await api(path,body);if(navigationRef.current!==intent)throw superseded();return value}
+    useEffect(()=>{
+      const onShortcut=(event)=>{if((event.ctrlKey||event.metaKey)&&String(event.key||'').toLowerCase()==='k'){event.preventDefault?.();setQuickOpen(true)}}
+      if(typeof window!=='undefined'&&window.addEventListener)window.addEventListener('keydown',onShortcut)
+      return ()=>{if(typeof window!=='undefined'&&window.removeEventListener)window.removeEventListener('keydown',onShortcut)}
+    },[])
     const targetNodeRef = useRef(null)
     const targetEvidenceRef=useRef(null)
     const [filters,setFilters]=useState({sort:'updated',order:'desc',asOf:new Date().toLocaleDateString('sv-SE')})
@@ -3042,7 +3051,11 @@
     return h('section', { 'data-cases-workbench': true, style: { padding: 24, color: color.text, height: '100%', overflow: 'auto', background: color.background, fontSize: 13 } },
       h('header', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 20 } },
         h('div', null, h('h1', { style: { margin: '0 0 5px', fontSize: 22, fontWeight: 600 } }, '案件'), h('span', { style: { color: color.muted } }, `${visible.length} 件${visible.length!==rows.length?` / 全部 ${rows.length} 件`:""} · 本机保存`)),
-        h('div', { style: { display: 'flex', gap: 8 } }, button('刷新', () => run(async()=>{await refresh();if(selected&&!form)await open(selected.case.id)}), busy), button('新建案件', () => { setForm(fresh()); setConflictCheck(null);setError(''); setNotice('') }, busy))),
+        h('div', { style: { display: 'flex', gap: 8 } }, button('快捷搜索', () => setQuickOpen(true), false, { 'data-open-quick-search': true, 'aria-label': '快捷搜索案件' }), button('刷新', () => run(async()=>{await refresh();if(selected&&!form)await open(selected.case.id)}), busy), button('新建案件', () => { setForm(fresh()); setConflictCheck(null);setError(''); setNotice('') }, busy))),
+      // P13-W21（G026/A0617）：顶栏一次挂载意图建议条；快捷搜索浮层（Ctrl+K/按钮打开，Esc 还焦点）。
+      h('div', { 'data-intent-bar-mount': true },
+        h(IntentSuggestBar, { api, caseId: selected?.case?.id || navigationTarget?.caseId || '', hasActiveInterview: hasActiveInterview === true, hasPage, onNavigateApplication, onError: (message) => setError(message) })),
+      h(QuickSearchPanel, { open: quickOpen, onClose: () => setQuickOpen(false), api, onOpen: (id) => { setQuickOpen(false); run(() => open(id)) } }),
       error && h('div', { role: 'alert', style: { color: color.danger, marginBottom: 12 } }, error),
       notice && h('div', { role: 'status', style: { marginBottom: 12 } }, notice),
       h(AnalysisTools,{refresh}),
@@ -5423,7 +5436,9 @@
   }
 
   export default { name: 'juscite-cases-client', inject: ['slots'], apply(ctx) {
-    ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key: 'juscite-cases-workbench', id: 'cases-workbench', scope: 'application', category: 'cases', order: 10, label: '案件' }, (ownerProps) => h(CaseApplication, ownerProps)))
+    // P13-W21：只读页面注册查询（按真实 sidebar.pages 注册表判断入口是否启用，不伪造未注册页面）。
+    const hasPage = (key) => typeof ctx.slots?.hasPage === 'function' ? ctx.slots.hasPage(key) === true : false
+    ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key: 'juscite-cases-workbench', id: 'cases-workbench', scope: 'application', category: 'cases', order: 10, label: '案件' }, (ownerProps) => h(CaseApplication, { ...ownerProps, hasPage })))
     // P07-W01 笔记空间页（doc-worker 移植入口；收件箱/案件本/自定义本三本 + 富文本 + 双链 + KB 副本）
     ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key: 'case-notes', id: 'case-notes', scope: 'application', category: 'cases', order: 45, label: '笔记' }, (ownerProps) => h(NotesRoot, { initialNotebookId: typeof ownerProps?.navigationTarget?.notebookId === 'string' ? ownerProps.navigationTarget.notebookId : undefined })))
     ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key: 'case-leads', id: 'case-leads', scope: 'application', category: 'cases', order: 5, label: '案源空间' }, (ownerProps) => h(LeadApplication, { navigationTarget: ownerProps?.navigationTarget, onNavigateApplication: ownerProps?.onNavigateApplication })))
@@ -5617,4 +5632,4 @@
             b.samples.map((sample,k)=>h('p',{key:k},(sample.expand?'需扩样 · ':'已抽检 · ')+JSON.stringify(sample.entries))))))))
   }
 
-  export { renderTelemetrySection, renderAiReviewList, AnalysisOverviewPanel, EventStreamList, PreparationChecklist, CaseApplication, applyCaseUpdateList, buildReferenceFreshness, verifyReferenceFreshness, ReferenceFreshnessBar, resolveOpinionSource, locateOpinionSourceTarget, EvidenceConfirmDialog, EvidenceConfirmAction }
+  export { renderTelemetrySection, renderAiReviewList, AnalysisOverviewPanel, EventStreamList, PreparationChecklist, CaseApplication, applyCaseUpdateList, buildReferenceFreshness, verifyReferenceFreshness, ReferenceFreshnessBar, resolveOpinionSource, locateOpinionSourceTarget, EvidenceConfirmDialog, EvidenceConfirmAction, QuickSearchPanel, IntentSuggestBar }

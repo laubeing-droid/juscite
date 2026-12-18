@@ -154,6 +154,8 @@ import { mountAssessments } from './assessments.js'
 // P04-W08（A1300/A0366）：模拟庭审四模式与执行立场编排（挂 /api/juscite-cases/trial* 与 exec-inv*）。
 import { mountTrialRehearsal } from './trial-rehearsal.js'
 import { mountExecutionInvestigation } from './execution-investigation.js'
+// P13-W21（A0617/G026/K0475）：意图路由方法资产与案件页快捷搜索面板（挂 /intent/route 与 /intent/cancel）。
+import { mountIntentRoutes } from './assets/methods/intent-route/intent-service.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-cases'
@@ -701,6 +703,8 @@ export function apply(ctx, config) {
   mountCaseContracts(ctx, { cases: registry.cases, workspace: nonlit })
   mountContacts(ctx, registry)
   mountCouriers(ctx,registry,evidenceStore)
+  // P13-W21（A0617/G026）：显式意图识别路由（规则段 + 0.6 阈值 + 能力映射，真实 modelText，可取消）。
+  mountIntentRoutes(ctx, { registry })
   // P13-W19（A0757）：案件补充遥测聚合与按案清除（事件订阅 + cases 库式映射）；
   // 路由经本文件 apiRoute 包装（/api/juscite-cases/telemetry/{summary,clear}）。
   mountCaseTelemetry(ctx, registry, { apiRoute, config })

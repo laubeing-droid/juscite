@@ -356,7 +356,24 @@ export function mountCaseWorkbench(ctx, { cases, clients, caseFiles }) {
   route('/meta', ['GET', 'HEAD'], () => ({ procedures: PROCEDURES, nodesAreWorkChecklist: true, automaticLegalDeadlines: false }))
   route('/cases', ['GET', 'HEAD'], (request) => {
     const q = new URL(request.url).searchParams
+    const lifecycleRaw = q.get('lifecycle') || ''
+    if (lifecycleRaw && !['active', 'archived', 'trash'].includes(lifecycleRaw)) throw invalid('lifecycle 仅支持 active/archived/trash')
     const workspaceId = q.get('workspaceId') || ''
+    const applied={...caseFilters(q),...(lifecycleRaw?{lifecycle:lifecycleRaw}:{}),...(workspaceId?{workspaceId}:{}),...(q.has('day')?{day:requireCalendarDate(q.get('day'),'日报日期')}:{}),sort:q.get('sort')==='created'?'created':'updated',order:q.get('order')==='asc'?'asc':'desc',
+      dueWindow:['overdue','today','next7','none','all'].includes(q.get('dueWindow'))?q.get('dueWindow'):'',
+      month:/^\d{4}-(0[1-9]|1[0-2])$/.test(q.get('month'))?q.get('month'):'',
+      monthField:['opened','closed'].includes(q.get('monthField'))?q.get('monthField'):'',asOf:requireCalendarDate(q.get('asOf')||today(),'汇总日期')}
+    // P13-W21（K0475）：快捷搜索显式分页（带 limit 才裁切并回真实 total；无 limit 保持既有契约不裁切）。
+    const limitRaw = q.get('limit')
+    if (limitRaw !== null) {
+      const limitNumber = Number(limitRaw)
+      if (!Number.isFinite(limitNumber) || limitNumber < 1) throw invalid('分页参数 limit 须为正整数')
+      const limit = Math.min(Math.floor(limitNumber), 200)
+      const offsetNumber = Number(q.get('offset') ?? '0')
+      const offset = Number.isFinite(offsetNumber) && Number.isInteger(offsetNumber) && offsetNumber >= 0 ? offsetNumber : 0
+      const all = service.list({ ...applied, query: applied.q })
+      return { cases: all.slice(offset, offset + limit), total: all.length, offset, limit }
+    }
     const pageRaw = q.get('page'), pageSizeRaw = q.get('pageSize')
     let page, pageSize
     if (pageRaw !== null || pageSizeRaw !== null) {
@@ -365,13 +382,7 @@ export function mountCaseWorkbench(ctx, { cases, clients, caseFiles }) {
         throw invalid('分页参数 page/pageSize 必须为正整数（pageSize 1..500）')
       }
     }
-    const lifecycleRaw = q.get('lifecycle') || ''
-    if (lifecycleRaw && !['active', 'archived', 'trash'].includes(lifecycleRaw)) throw invalid('lifecycle 仅支持 active/archived/trash')
-    const applied={...caseFilters(q),...(lifecycleRaw?{lifecycle:lifecycleRaw}:{}),...(workspaceId?{workspaceId}:{}),...(q.has('day')?{day:requireCalendarDate(q.get('day'),'日报日期')}:{}),sort:q.get('sort')==='created'?'created':'updated',order:q.get('order')==='asc'?'asc':'desc',
-      dueWindow:['overdue','today','next7','none','all'].includes(q.get('dueWindow'))?q.get('dueWindow'):'',
-      month:/^\d{4}-(0[1-9]|1[0-2])$/.test(q.get('month'))?q.get('month'):'',
-      monthField:['opened','closed'].includes(q.get('monthField'))?q.get('monthField'):'',asOf:requireCalendarDate(q.get('asOf')||today(),'汇总日期')}
-    const result = service.list({ ...applied, query: applied.q, ...(page !== undefined ? { page, pageSize } : {}), ...(lifecycleRaw ? { lifecycle: lifecycleRaw } : {}) })
+    const result = service.list({ ...applied, query: applied.q, ...(page !== undefined ? { page, pageSize } : {}) })
     if (Array.isArray(result)) return { cases: result, count: result.length, applied }
     return { cases: result.cases, count: result.cases.length, total: result.total, page: result.page, pageSize: result.pageSize, applied }
   })

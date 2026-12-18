@@ -1026,9 +1026,11 @@ export class CasesRegistryStore {
     return rows.map(rowToCase)
   }
 
-  /** cases:search：title/case_no/party 子串匹配（LIKE 转义 % _）。P13-W17 K0461：默认滤软删。 */
+  /** cases:search：title/case_no/party 子串匹配（LIKE 转义 % _）。P13-W17 K0461：默认滤软删。
+   * P13-W21（K0475）：opts.all=true 时返回权限过滤后的全部匹配（供 /cases/search 权限过滤后分页、真实 total）。 */
   search(query, opts = {}) {
     const limit = clampLimit(opts.limit, 200)
+    const all = opts.all === true
     const like = `%${query.replace(/[\\%_]/g, (m) => `\\${m}`)}%`
     const rows = this.db
       .prepare(
@@ -1036,8 +1038,9 @@ export class CasesRegistryStore {
          WHERE ${opts.includeDeleted ? '' : "deleted_at='' AND "}(title LIKE ? ESCAPE '\\' OR case_no LIKE ? ESCAPE '\\' OR party LIKE ? ESCAPE '\\')
          ORDER BY updated_at DESC, id LIMIT ?`,
       )
-      .all(like, like, like, this.access?.team?-1:limit)
-    return rows.filter(row=>!this.access||this.access.visible(row.id)).slice(0,limit).map(rowToCase)
+      .all(like, like, like, all || this.access?.team ? -1 : limit)
+    const visible = rows.filter(row=>!this.access||this.access.visible(row.id))
+    return (all ? visible : visible.slice(0, limit)).map(rowToCase)
   }
 
   update(id, patch, expectedRevision) {
@@ -2411,11 +2414,22 @@ export function mountRegistryFace(ctx, config, deps = {}) {
   regRoute('/cases/search', ['GET', 'HEAD'], async (request) => {
     const search = q(request, 'q') ?? ''
     if (!search.trim()) throw new NamedApiError('validation_error', 'cases search needs a non-empty q')
-    const limit = q(request, 'limit')
+    const limitRaw = q(request, 'limit')
+    const offsetRaw = q(request, 'offset')
     const workspaceId = q(request, 'workspaceId') || ''
-    const rows = cases.search(search, { ...(limit !== null ? { limit: Number(limit) } : {}) })
+    let limit = 200
+    if (limitRaw !== null) {
+      const parsed = Number(limitRaw)
+      if (!Number.isFinite(parsed) || parsed < 1) throw new NamedApiError('validation_error', 'cases search limit must be a positive integer')
+      limit = Math.min(Math.floor(parsed), 200)
+    }
+    const parsedOffset = offsetRaw === null ? 0 : Number(offsetRaw)
+    const offset = Number.isFinite(parsedOffset) && Number.isInteger(parsedOffset) && parsedOffset >= 0 ? parsedOffset : 0
+    const matched = cases.search(search, { all: true })
       .filter((row) => caseBelongsToWorkspace(cases.db, row.id, workspaceId))
-    return { cases: rows, count: rows.length, q: search }
+    const total = matched.length
+    const rows = matched.slice(offset, offset + limit)
+    return { cases: rows, count: rows.length, total, offset, limit, q: search }
   })
 
   regRoute('/cases/get', ['GET', 'HEAD'], async (request) => {

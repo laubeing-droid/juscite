@@ -18990,3 +18990,1289 @@ section('P13-W51', '客户端联动与证据确认薄补：证据确认状态机
     await rig.close();
   }
 });
+
+section('P13-W21', '意图路由方法资产与案件页快捷搜索面板', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { readFileSync, writeFileSync } = await import('node:fs');
+  const { join, dirname } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const { createRequire } = await import('node:module');
+  const { DatabaseSync } = await import('node:sqlite');
+  const { setTimeout: delay } = await import('node:timers/promises');
+  const { ROUTING_CONFIDENCE_THRESHOLD, VALID_TASK_TYPES } = await import('../plugins/dsh-engine/cases/assets/methods/intent-route/intent-router.types.js');
+  const { routeIntent, inferContextScope, fallbackRoute, __test__ } = await import('../plugins/dsh-engine/cases/assets/methods/intent-route/intent-router.js');
+  const { detectChatIntent, INTENT_EXAMPLES, intentAdvice } = await import('../plugins/dsh-engine/cases/assets/methods/intent-route/prism-intents.js');
+  const { CAPABILITY_MAP, mapTaskType } = await import('../plugins/dsh-engine/cases/assets/methods/intent-route/capability-map.js');
+  const { createPiLlmClient, INTENT_MODEL_TIMEOUT_MS } = await import('../plugins/dsh-engine/cases/assets/methods/intent-route/pi-llm-client.js');
+
+  const outbound = [];
+  let offline = false;
+  let nextClassification = { taskType: 'freeform_chat', confidence: 0.95, reason: '合成默认', contextScope: [] };
+  let customModelHandler = null;
+  const modelCalls = [];
+  const bankRows = new Map();
+  const calcCalls = [];
+  const rig = await absorbRig({
+    prefix: 'p13w21-', plugins: ['cases'], domain: 'cases',
+    assertOutbound: (domain) => {
+      outbound.push(domain);
+      if (offline) {
+        const error = new Error('airplane mode: outbound blocked (' + domain + ')');
+        error.code = 'policy_blocked';
+        throw error;
+      }
+    },
+    modelTextComplete: async (input) => {
+      modelCalls.push({
+        model: input.model,
+        keys: Object.keys(input).sort(),
+        timeoutMs: input.timeoutMs,
+        messages: input.messages,
+        signal: input.signal,
+        hasToolOrMemory: 'toolPolicy' in input || 'memoryPolicy' in input,
+      });
+      if (customModelHandler) return customModelHandler(input);
+      return { text: JSON.stringify(nextClassification) };
+    },
+    extra: async (req, res, url) => {
+      if (url.pathname === '/v1/dsh/plugin-api/api/juscite-calc/bank/txns' && req.method === 'GET') {
+        const caseId = url.searchParams.get('caseId') || '';
+        calcCalls.push({ caseId, auth: req.headers.authorization || '', cookie: req.headers.cookie || '' });
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, items: bankRows.get(caseId) || [], fees: 'unavailable' }));
+        return true;
+      }
+      return false;
+    },
+  });
+  const { api, request } = rig;
+  const repo = rig.repo;
+  let rawDb = null;
+  try {
+    const expectError = async (path, body, status, code, pattern) => {
+      const result = await request(path, body);
+      assert.equal(result.status, status, `${path} expected ${status}: ${JSON.stringify(result.body).slice(0, 260)}`);
+      if (code) assert.equal(result.body.code, code, `${path} code ${code}: ${JSON.stringify(result.body).slice(0, 260)}`);
+      if (pattern) assert.match(String(result.body.error || result.body.message || ''), pattern);
+      return result.body;
+    };
+    const route = async (payload, expectedStatus = 200) => {
+      const result = await request('/intent/route', payload);
+      assert.equal(result.status, expectedStatus, `/intent/route expected ${expectedStatus}: ${JSON.stringify(result.body).slice(0, 320)}`);
+      return result.body;
+    };
+
+    // ===== 路由唯一注册 =====
+    const initialRoutes = rig.host.connectionFetchRoutesList();
+    for (const pathspec of ['/api/juscite-cases/intent/route', '/api/juscite-cases/intent/cancel']) {
+      const hits = initialRoutes.filter((row) => row.path === pathspec);
+      assert.equal(hits.length, 1, pathspec + ' 真实宿主唯一注册');
+      assert.deepEqual(hits[0].methods, ['POST'], pathspec + ' 方法闭集 POST');
+    }
+
+    // 打包产物（构建后的 exports 文件）含本包新组件与真实接线，保持单 factory + 宿主 external React
+    const casesArtifact = readFileSync(join(repo, 'plugins/dsh-engine/cases/client/cases-client.js'), 'utf8');
+    assert.ok(casesArtifact.includes('data-quick-search-overlay') && casesArtifact.includes('data-quick-search-input'), '打包产物含 QuickSearchPanel');
+    assert.ok(casesArtifact.includes('data-intent-suggest-bar') && casesArtifact.includes('data-intent-identify') && casesArtifact.includes('data-intent-result'), '打包产物含 IntentSuggestBar');
+    assert.ok(casesArtifact.includes('hasPage') && casesArtifact.includes('ctx.slots'), '打包产物含真实 slot hasPage 接线');
+    assert.ok(casesArtifact.includes('require("react")') && casesArtifact.split('window.__ModuleLoader__.load(').length === 2, 'cases 打包产物保持单 factory + 宿主 external React');
+
+    // ===== 合成库：三件基础案（同名两案不同更新时间 + 同时间一条）＋33 件批量案 =====
+    const createdC1 = await api('/cases', { title: '同名合成案', caseNo: 'CASE-001', party: '委托甲', owner: '承办甲' });
+    const createdC2 = await api('/cases', { title: '同名合成案', caseNo: 'CASE-002', party: '委托乙', owner: '承办乙' });
+    const createdC3 = await api('/cases', { title: '同时间合成案', caseNo: 'CASE-003', party: '委托丙', owner: '承办丙' });
+    const caseA = createdC1.id, caseC2 = createdC2.id, caseC3 = createdC3.id;
+    rawDb = new DatabaseSync(process.env.JUSCITE_CASES_REGISTRY_DB);
+    rawDb.exec('PRAGMA busy_timeout = 4000');
+    const baseT = 1_700_000_000_000;
+    rawDb.prepare('UPDATE cases SET created_at=?, updated_at=? WHERE id=?').run(baseT - 2000, baseT, caseA);
+    rawDb.prepare('UPDATE cases SET created_at=?, updated_at=? WHERE id=?').run(baseT - 1000, baseT + 1000, caseC2);
+    rawDb.prepare('UPDATE cases SET created_at=?, updated_at=? WHERE id=?').run(baseT + 1000, baseT + 1000, caseC3);
+    for (let i = 1; i <= 33; i++) {
+      await api('/cases', {
+        title: '批量检索样例 ' + String(i).padStart(2, '0'),
+        caseNo: 'BATCH-' + String(i).padStart(2, '0'),
+        party: '批量当事人',
+        owner: '批量承办',
+      });
+    }
+    bankRows.set(caseA, [{ id: 'txn_synth_1', case_id: caseA, amount_cents: '100000', direction: 'in', status: 'imported' }]);
+
+    // ===== K0475：workbench/cases 无 limit 旧契约 + 显式 limit/offset/total 真分页 =====
+    const wbOld = await api('/workbench/cases');
+    assert.equal(wbOld.cases.length, 36, 'workbench/cases 无 limit 返回全部 36 件（旧契约不裁切）');
+    assert.equal(wbOld.count, 36);
+    assert.equal(wbOld.total, undefined, '无 limit 不新增 total（旧契约形状）');
+    const wbPageOld = await api('/workbench/cases?page=1&pageSize=5');
+    assert.equal(wbPageOld.total, 36, '既有 page/pageSize 契约保持');
+    assert.equal(wbPageOld.page, 1);
+    assert.equal(wbPageOld.pageSize, 5);
+    assert.equal(wbPageOld.cases.length, 5);
+    const wbP1 = await api('/workbench/cases?limit=5');
+    assert.equal(wbP1.total, 36, 'workbench/cases 显式分页返回真实 total');
+    assert.equal(wbP1.limit, 5);
+    assert.equal(wbP1.offset, 0);
+    assert.equal(wbP1.cases.length, 5);
+    const wbP2 = await api('/workbench/cases?limit=5&offset=5');
+    assert.equal(wbP2.offset, 5);
+    assert.equal(wbP2.total, 36);
+    assert.equal(wbP2.cases.length, 5);
+    assert.notDeepEqual(wbP1.cases.map((row) => row.id), wbP2.cases.map((row) => row.id), '第二页不重复第一页');
+    const wbBadOffset = await api('/workbench/cases?limit=5&offset=-3');
+    assert.equal(wbBadOffset.offset, 0, 'offset 负数越界回 0');
+    const wbBadOffset2 = await api('/workbench/cases?limit=5&offset=abc');
+    assert.equal(wbBadOffset2.offset, 0, 'offset 非整数越界回 0');
+    const wbMax = await api('/workbench/cases?limit=999');
+    assert.equal(wbMax.limit, 200, 'limit 最大 200');
+    const wbFar = await api('/workbench/cases?limit=30&offset=9999');
+    assert.equal(wbFar.cases.length, 0);
+    assert.equal(wbFar.total, 36);
+    await expectError('/workbench/cases?limit=0', undefined, 400, undefined, /limit/);
+    const wbByOwner = await api('/workbench/cases?q=' + encodeURIComponent('承办乙') + '&limit=30');
+    assert.ok(wbByOwner.cases.some((row) => row.id === caseC2), '按承办命中');
+    const wbByNo = await api('/workbench/cases?q=CASE-002&limit=30');
+    assert.deepEqual(wbByNo.cases.map((row) => row.id), [caseC2], '按案号命中唯一案件');
+    const wbByTitle = await api('/workbench/cases?q=' + encodeURIComponent('同名合成案') + '&limit=30');
+    assert.deepEqual(wbByTitle.cases.map((row) => row.id), [caseC2, caseA], '按标题命中同名两案（新更新在前）');
+    const wbBatch1 = await api('/workbench/cases?q=' + encodeURIComponent('批量检索样例') + '&limit=30&offset=0');
+    assert.equal(wbBatch1.total, 33, '33 件批量案 total 如实');
+    assert.equal(wbBatch1.cases.length, 30, '显示前 30');
+    const wbBatch2 = await api('/workbench/cases?q=' + encodeURIComponent('批量检索样例') + '&limit=30&offset=30');
+    assert.equal(wbBatch2.cases.length, 3, '第二页余 3 件');
+    assert.equal(wbBatch2.total, 33);
+
+    // ===== K0475：registry /cases/search 权限过滤后分页、真实 total =====
+    const sTitle = await api('/cases/search?q=' + encodeURIComponent('同名合成案'));
+    assert.equal(sTitle.total, 2, '/cases/search 返回真实 total');
+    assert.deepEqual(sTitle.cases.map((row) => row.id), [caseC2, caseA], '/cases/search 同名两案按更新时间/ID 稳定');
+    assert.equal(sTitle.limit, 200);
+    assert.equal(sTitle.offset, 0);
+    const sPage2 = await api('/cases/search?q=' + encodeURIComponent('同名合成案') + '&limit=1&offset=1');
+    assert.equal(sPage2.total, 2);
+    assert.equal(sPage2.cases.length, 1);
+    assert.equal(sPage2.cases[0].id, caseA, '第二页定位到较短时间案');
+    const sNo = await api('/cases/search?q=CASE-002');
+    assert.deepEqual(sNo.cases.map((row) => row.id), [caseC2], '按案号命中');
+    const sBatch1 = await api('/cases/search?q=' + encodeURIComponent('批量检索样例') + '&limit=30&offset=0');
+    assert.equal(sBatch1.total, 33);
+    assert.equal(sBatch1.cases.length, 30);
+    const sBatch2 = await api('/cases/search?q=' + encodeURIComponent('批量检索样例') + '&limit=30&offset=30');
+    assert.equal(sBatch2.total, 33);
+    assert.equal(sBatch2.cases.length, 3);
+    const batchIds = [...sBatch1.cases, ...sBatch2.cases].map((row) => row.id);
+    assert.equal(new Set(batchIds).size, 33, '分页无漏重');
+    const sTie = await api('/cases/search?q=' + encodeURIComponent('合成案') + '&limit=10');
+    const tieIds = [caseC2, caseC3].sort();
+    assert.deepEqual(sTie.cases.slice(0, 2).map((row) => row.id), tieIds, '同时间按 id 稳定排序');
+    const sBadOffset = await api('/cases/search?q=' + encodeURIComponent('同名合成案') + '&limit=1&offset=-5');
+    assert.equal(sBadOffset.offset, 0, '/cases/search offset 越界回 0');
+    await expectError('/cases/search?q=x&limit=0', undefined, 400, 'validation_error');
+    await expectError('/cases/search?q=', undefined, 400, 'validation_error');
+
+    // ===== 纯函数 / 能力映射 / 测试接口 =====
+    assert.equal(ROUTING_CONFIDENCE_THRESHOLD, 0.6, '置信度阈值 0.6');
+    assert.equal(VALID_TASK_TYPES.length, 20, '20 类任务类型');
+    assert.ok(Object.isFrozen(VALID_TASK_TYPES));
+    for (const taskType of VALID_TASK_TYPES) assert.ok(CAPABILITY_MAP[taskType], 'CAPABILITY_MAP 固定含 ' + taskType);
+    assert.deepEqual(inferContextScope('freeform_chat'), []);
+    assert.deepEqual(inferContextScope('current_material_analysis'), ['case', 'currentMaterial']);
+    assert.deepEqual(inferContextScope('selected_text_analysis'), ['case', 'selectedText']);
+    assert.deepEqual(inferContextScope('draft_revision'), ['case', 'currentDraft']);
+    assert.deepEqual(inferContextScope('financial_query'), ['case', 'conversationHistory']);
+    assert.deepEqual(inferContextScope('case_summary'), ['case', 'conversationHistory']);
+    assert.deepEqual(inferContextScope('contract_review_opinion'), ['case', 'conversationHistory']);
+    assert.equal(fallbackRoute('合成降级').taskType, 'freeform_chat');
+    assert.equal(fallbackRoute('合成降级').confidence, 0.3);
+    const unavailableTypes = VALID_TASK_TYPES.filter((t) => !['freeform_chat', 'financial_query', 'contract_review_opinion'].includes(t));
+    for (const taskType of unavailableTypes) {
+      const mapped = mapTaskType(taskType);
+      assert.equal(mapped.available, false, taskType + ' 缺能力不可用');
+      assert.equal(mapped.entry, null, taskType + ' 绝不指向不存在工具');
+      assert.equal(mapped.note, '本机未安装对应执行能力，保持自由对话', taskType + ' 固定缺口说明');
+    }
+    assert.deepEqual([mapTaskType('freeform_chat').available, mapTaskType('freeform_chat').entry], [true, 'freeform']);
+    const finPos = mapTaskType('financial_query', { visibleCase: true, financialRows: true });
+    assert.deepEqual([finPos.available, finPos.entry, finPos.note], [true, 'case-financial-rows', '走现案件流水表数据面']);
+    assert.equal(mapTaskType('financial_query', { visibleCase: true, financialRows: false }).available, false, '本案无流水不推荐');
+    assert.equal(mapTaskType('financial_query', { visibleCase: false, financialRows: true }).available, false, '无可见案不推荐');
+    assert.equal(mapTaskType('financial_query', {}).available, false, '未启用不推荐');
+    const contractPos = mapTaskType('contract_review_opinion');
+    assert.deepEqual([contractPos.available, contractPos.entry, contractPos.note, contractPos.slotKey], [true, 'case-nonlit', '现合同审查（/nonlit/reviews）', 'case-nonlit']);
+    assert.equal(mapTaskType('contract_review').entry, 'case-nonlit', '兼容 contract_review 别名');
+    assert.deepEqual([mapTaskType('document_draft').entry, mapTaskType('document_draft').note, mapTaskType('document_draft').slotKey], ['docs', '现文书起草入口', 'docs-writing']);
+    assert.deepEqual([mapTaskType('knowledge_search').entry, mapTaskType('knowledge_search').note, mapTaskType('knowledge_search').slotKey], ['knowledge-approved', '现知识批准检索入口', 'juscite-knowledge']);
+    assert.equal(mapTaskType('contract_review_opinion', { slots: { 'case-nonlit': false } }).available, false, '页面未注册→不可用');
+    assert.equal(mapTaskType('contract_review_opinion', { slots: { 'case-nonlit': false } }).entry, null);
+    assert.equal(mapTaskType('document_draft', { hasPage: (key) => key === 'docs-writing' }).available, true);
+    assert.equal(mapTaskType('document_draft', { hasPage: (key) => key !== 'docs-writing' }).available, false);
+    assert.equal(mapTaskType('knowledge_search', { pages: ['other'] }).available, false);
+    assert.equal(mapTaskType('contract_review_opinion', { disabled: ['contract_review_opinion'] }).available, false, '映射为 available:false 后不可用');
+    assert.equal(mapTaskType('unknown_xyz').available, false);
+    let checkerCalls = 0;
+    __test__.setFinancialSheetAvailabilityChecker(async () => { checkerCalls++; return true; });
+    const directFinancial = await routeIntent({ message: '查一下本案流水统计', caseId: caseA }, { complete: async () => JSON.stringify({ taskType: 'financial_query', confidence: 0.9, reason: '流水', contextScope: ['case'] }) });
+    assert.equal(directFinancial.taskType, 'financial_query', '__test__ 流水检查器可注入');
+    assert.equal(checkerCalls, 1);
+    __test__.resetFinancialSheetAvailabilityChecker();
+    const directFinancialNo = await routeIntent({ message: '查一下本案流水统计' }, { complete: async () => JSON.stringify({ taskType: 'financial_query', confidence: 0.9, reason: '流水', contextScope: ['case'] }) });
+    assert.equal(directFinancialNo.taskType, 'freeform_chat');
+    assert.match(directFinancialNo.reason, /没有已导入流水数据/);
+    assert.equal((await routeIntent({ message: '   ' }, { complete: async () => '{}' })).taskType, 'freeform_chat');
+    assert.match((await routeIntent({ message: '   ' }, { complete: async () => '{}' })).reason, /为空/);
+
+    // ===== 写入基线（识别/搜索建议全程不改案卷） =====
+    const snapshotCases = () => rawDb.prepare('SELECT id,title,case_no,party,owner,revision,updated_at,deleted_at FROM cases ORDER BY id').all().map((row) => JSON.stringify(row)).join('\n');
+    const snapshotAudit = () => rawDb.prepare('SELECT COUNT(*) AS c FROM audit_events').get().c;
+    const casesBefore = snapshotCases();
+    const auditBefore = snapshotAudit();
+
+    // ===== API /intent/route 反例与边界 =====
+    nextClassification = { taskType: 'contract_review_opinion', confidence: 0.9, reason: '合同审查', contextScope: ['case'] };
+    let modelBefore = modelCalls.length;
+    let out = await route({ text: '查一下这份合同', model: 'synthetic-model', caseId: caseA });
+    assert.equal(out.mode, 'freeform', '未 explicit 不识别');
+    assert.match(out.reason, /仅对明确请求做识别/);
+    assert.equal(out.taskType, 'freeform_chat');
+    assert.equal(out.confidence, 0.3);
+    assert.deepEqual(out.contextScope, []);
+    assert.equal(modelCalls.length, modelBefore, '普通聊天不预分类（零模型）');
+    modelBefore = modelCalls.length;
+    out = await route({ text: '你好，今天天气怎么样', explicit: true, model: 'synthetic-model' });
+    assert.equal(out.mode, 'freeform');
+    assert.equal(out.intent, 'general');
+    assert.match(out.reason, /规则段判为普通对话/);
+    assert.match(out.reason, /保持自由对话/);
+    assert.equal(modelCalls.length, modelBefore, '普通闲聊零模型回合');
+    out = await route({ text: '注意：明天提交', explicit: true, model: 'synthetic-model', hasActiveInterview: false });
+    assert.equal(out.intent, 'general', '无模板状态的 注意：… 进入普通聊天');
+    assert.equal(modelCalls.length, modelBefore);
+    out = await route({ text: '', explicit: true, model: 'synthetic-model' });
+    assert.equal(out.mode, 'freeform');
+    assert.match(out.reason, /为空/);
+    assert.match(out.reason, /保持自由对话/);
+    assert.equal(modelCalls.length, modelBefore, '空输入零模型');
+    out = await route({ text: '   \n ', explicit: true, model: 'synthetic-model' });
+    assert.equal(out.mode, 'freeform');
+    assert.match(out.reason, /为空/);
+    await expectError('/intent/route', { text: 'x'.repeat(2001), explicit: true, model: 'm' }, 400, 'validation_error');
+    await expectError('/intent/route', { text: 123, explicit: true, model: 'm' }, 400, 'validation_error');
+    const badJson = await fetch(rig.base + '/v1/dsh/plugin-api/api/juscite-cases/intent/route', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{bad' });
+    assert.equal(badJson.status, 400);
+    assert.equal((await badJson.json()).code, 'validation_error');
+    modelBefore = modelCalls.length;
+    out = await route({ text: '查一下这份合同', explicit: true, model: '', caseId: caseA });
+    assert.equal(out.mode, 'freeform');
+    assert.match(out.reason, /未指定具体模型/);
+    assert.match(out.reason, /保持自由对话/);
+    assert.equal(modelCalls.length, modelBefore, '未指定模型不发送');
+    customModelHandler = async () => ({ text: '这不是 JSON' });
+    out = await route({ text: '查一下这份合同', explicit: true, model: 'synthetic-model' });
+    assert.equal(out.mode, 'freeform', '非法 JSON 降 freeform');
+    assert.match(out.reason, /无效的分类结果/);
+    assert.match(out.reason, /无法解析 JSON/);
+    assert.match(out.reason, /保持自由对话/);
+    customModelHandler = null;
+    nextClassification = { taskType: 'totally_unknown_task', confidence: 0.95, reason: '未知', contextScope: [] };
+    out = await route({ text: '查一下这份合同', explicit: true, model: 'synthetic-model' });
+    assert.equal(out.mode, 'freeform');
+    assert.match(out.reason, /未知任务类型/);
+    assert.match(out.reason, /保持自由对话/);
+    nextClassification = { taskType: 'contract_review_opinion', confidence: 0.59, reason: '合同审查', contextScope: ['case'] };
+    out = await route({ text: '查一下这份合同', explicit: true, model: 'synthetic-model' });
+    assert.equal(out.mode, 'freeform', '0.59 低置信度降 freeform');
+    assert.equal(out.taskType, 'freeform_chat');
+    assert.equal(out.confidence, 0.59, '低置信度原值回显');
+    assert.match(out.reason, /低置信度/);
+    assert.match(out.reason, /保持自由对话/);
+    assert.equal(out.entry, null);
+    customModelHandler = async () => { throw new Error('model_unavailable'); };
+    out = await route({ text: '查一下这份合同', explicit: true, model: 'synthetic-model' });
+    assert.equal(out.mode, 'freeform');
+    assert.match(out.reason, /LLM 调用失败/);
+    assert.match(out.reason, /保持自由对话/);
+    customModelHandler = null;
+    customModelHandler = async () => { throw Object.assign(new Error('model_text_timeout'), { code: 'model_text_timeout' }); };
+    out = await route({ text: '查一下这份合同', explicit: true, model: 'synthetic-model' });
+    assert.equal(out.mode, 'freeform');
+    assert.match(out.reason, /model_text_timeout/);
+    customModelHandler = null;
+    // 短超时验证 10 分钟上限客户端路径
+    let shortInput = null;
+    const hangingModelText = {
+      complete: (input) => new Promise((_, reject) => {
+        shortInput = input;
+        const timer = setTimeout(() => reject(Object.assign(new Error('model_text_timeout'), { code: 'model_text_timeout' })), input.timeoutMs);
+        input.signal?.addEventListener('abort', () => { clearTimeout(timer); reject(Object.assign(new Error('aborted'), { name: 'AbortError' })); }, { once: true });
+      }),
+    };
+    const shortClient = createPiLlmClient({ modelText: hangingModelText, model: 'synthetic-short', timeoutMs: 45 });
+    await assert.rejects(() => shortClient.complete('短超时路径'), /model_text_timeout/);
+    assert.equal(shortInput.timeoutMs, 45, '短超时参数透传');
+    assert.deepEqual(Object.keys(shortInput).sort(), ['messages', 'model', 'signal', 'timeoutMs'], '不传虚构策略字段');
+    assert.equal(INTENT_MODEL_TIMEOUT_MS, 600000, '10 分钟上限常量');
+    // 模型真实接口契约（所有 route 模型调用）
+    for (const call of modelCalls) {
+      assert.deepEqual(call.keys, ['messages', 'model', 'signal', 'timeoutMs'], 'modelText.complete 仅真实接口字段');
+      assert.equal(call.timeoutMs, 600000, '每次识别带 600000ms 上限');
+      assert.equal(call.hasToolOrMemory, false, '无工具无记忆（不传虚构策略字段）');
+      assert.equal(call.model, 'synthetic-model', '使用用户指定具体模型');
+      assert.deepEqual(call.messages.map((m) => m.role), ['system', 'user'], '纯文本消息 system+user');
+    }
+    // 飞行闸优先
+    modelBefore = modelCalls.length;
+    offline = true;
+    out = await route({ text: '查一下这份合同', explicit: true, model: 'synthetic-model', caseId: caseA });
+    offline = false;
+    assert.equal(out.mode, 'freeform');
+    assert.match(out.reason, /飞行模式/);
+    assert.match(out.reason, /保持自由对话/);
+    assert.equal(out.offline, true);
+    assert.equal(modelCalls.length, modelBefore, '飞行闸优先未调模型');
+    assert.ok(outbound.includes('pi-model-provider'));
+
+    // ===== G026：六意图固定中英输入 + fill 活问答态 =====
+    const sixCases = [
+      { label: 'search-zh-1', text: '查一下XX法条', expected: 'search', taskType: 'knowledge_search', entry: 'knowledge-approved' },
+      { label: 'search-zh-2', text: '本案有没有类似判决', expected: 'search', taskType: 'knowledge_search', entry: 'knowledge-approved' },
+      { label: 'search-en-1', text: 'search all documents about payment', expected: 'search', taskType: 'knowledge_search', entry: 'knowledge-approved' },
+      { label: 'edit-zh-1', text: '把选中段落改成更简洁', expected: 'edit', taskType: 'draft_revision', entry: null },
+      { label: 'edit-en-1', text: 'edit the selected clause in the contract', expected: 'edit', taskType: 'draft_revision', entry: null },
+      { label: 'project-zh-1', text: '为这个案子建个工作区', expected: 'project', taskType: 'freeform_chat', entry: null },
+      { label: 'project-en-1', text: 'create a workspace for this matter', expected: 'project', taskType: 'freeform_chat', entry: null },
+      { label: 'generate-zh-1', text: '起草一份起诉状草稿', expected: 'generate', taskType: 'complaint_draft', entry: null },
+      { label: 'generate-en-1', text: 'draft a notice letter for the contract', expected: 'generate', taskType: 'complaint_draft', entry: null },
+      { label: 'generate-alias', text: '起草一份合同草稿', expected: 'generate', taskType: 'document_draft', entry: 'docs' },
+    ];
+    for (const item of sixCases) {
+      nextClassification = { taskType: item.taskType, confidence: 0.9, reason: '合成六意图-' + item.label, contextScope: [] };
+      out = await route({ text: item.text, explicit: true, model: 'synthetic-model', caseId: caseA });
+      assert.equal(out.intent, item.expected, item.label + ' 意图映射');
+      assert.deepEqual(out.advice.scope, intentAdvice(item.expected).scope, item.label + ' 给对应范围');
+      assert.ok(typeof out.advice.note === 'string' && out.advice.note.length > 4, item.label + ' 给专属提示/方法');
+      if (item.entry) {
+        assert.equal(out.mode, 'routed', item.label);
+        assert.equal(out.entry, item.entry, item.label + ' 入口');
+      } else if (item.taskType === 'draft_revision') {
+        assert.equal(out.mode, 'freeform');
+        assert.match(out.reason, /本机未安装对应执行能力/);
+        assert.deepEqual(out.contextScope, ['case', 'currentDraft']);
+        assert.match(out.advice.note, /选中/);
+      } else if (item.taskType === 'complaint_draft') {
+        assert.equal(out.mode, 'freeform');
+        assert.match(out.reason, /本机未安装对应执行能力/);
+        assert.equal(out.entry, null);
+      } else {
+        assert.equal(out.mode, 'freeform');
+        assert.equal(out.taskType, 'freeform_chat');
+        assert.match(out.advice.note, /工作区|建议/);
+      }
+    }
+    modelBefore = modelCalls.length;
+    out = await route({ text: '当事人姓名：张三', explicit: true, model: 'synthetic-model', hasActiveInterview: false });
+    assert.equal(out.intent, 'general', '无活问答态 fill 返回 general');
+    assert.match(out.reason, /规则段判为普通对话/);
+    assert.equal(modelCalls.length, modelBefore, '无活问答态零模型');
+    out = await route({ text: '填入当事人姓名', explicit: true, model: 'synthetic-model', hasActiveInterview: false });
+    assert.equal(out.intent, 'general', '无活问答态 填入 返回 general');
+    assert.equal(modelCalls.length, modelBefore);
+    nextClassification = { taskType: 'current_material_analysis', confidence: 0.9, reason: '填字段', contextScope: [] };
+    out = await route({ text: '填入当事人姓名', explicit: true, model: 'synthetic-model', hasActiveInterview: true });
+    assert.equal(out.intent, 'fill', '活问答态 fill 建议');
+    assert.equal(modelCalls.length, modelBefore + 1);
+    assert.match(out.advice.note, /活模板|填入/);
+    assert.deepEqual(out.contextScope, ['case', 'currentMaterial']);
+    out = await route({ text: '当事人姓名：张三', explicit: true, model: 'synthetic-model', hasActiveInterview: true });
+    assert.equal(out.intent, 'fill', '活问答态键值也命中 fill');
+    assert.deepEqual(Object.keys(INTENT_EXAMPLES).sort(), ['edit', 'fill', 'general', 'generate', 'project', 'search']);
+    for (const [intent, examples] of Object.entries(INTENT_EXAMPLES)) {
+      assert.equal(examples.length, 2, intent + ' 两条中文明确示例');
+      if (intent !== 'general') for (const example of examples) assert.equal(detectChatIntent(example, { hasActiveInterview: true }).type, intent, '示例命中 ' + intent + ': ' + example);
+    }
+
+    // ===== A0617：20 类中文明确请求逐一命中（含能力映射与缺口） =====
+    const TASK_PROMPTS = {
+      freeform_chat: '查一下，但我还不知道要问什么',
+      financial_query: '查一下本案流水并统计金额',
+      case_context_overview: '查一下这个案件现在是什么情况',
+      case_summary: '查一下帮我总结本案',
+      timeline: '查一下按时间整理本案',
+      evidence_catalog: '查一下并生成证据目录',
+      missing_materials: '查一下还缺什么材料',
+      current_material_analysis: '查一下这份材料能证明什么',
+      selected_text_analysis: '查一下这段选中文字有什么用',
+      factual_issue_analysis: '查一下被告有没有还过钱',
+      draft_revision: '把选中段落改成更简洁',
+      complaint_draft: '起草一份起诉状草稿',
+      defense_draft: '写一份答辩状草稿',
+      representation_outline: '起草一份代理词提纲',
+      lawyer_letter: '起草一份律师函',
+      contract_review_opinion: '查一下这份合同有什么问题',
+      due_diligence_report: '查一下并做一份尽调报告',
+      legal_risk_alert: '查一下本案有哪些法律风险',
+      trial_outline: '起草一份庭审提纲',
+      trial_wakeup: '明天开庭，查一下帮我恢复庭审重点',
+    };
+    for (const taskType of VALID_TASK_TYPES) {
+      const prompt = TASK_PROMPTS[taskType];
+      assert.ok(prompt, '20 类测试输入齐备: ' + taskType);
+      assert.notEqual(detectChatIntent(prompt, { hasActiveInterview: false }).type, 'general', taskType + ' 测试输入须过规则段');
+      nextClassification = { taskType, confidence: 0.93, reason: '合成20类-' + taskType, contextScope: [] };
+      out = await route({ text: prompt, explicit: true, model: 'synthetic-model', caseId: caseA });
+      assert.equal(out.taskType, taskType, '20 类命中 ' + taskType);
+      if (taskType === 'freeform_chat') {
+        assert.equal(out.mode, 'freeform');
+        assert.equal(typeof out.confidence, 'number');
+        assert.deepEqual(out.contextScope, []);
+        assert.equal(out.entry, null);
+        continue;
+      }
+      assert.equal(out.confidence, 0.93, taskType + ' confidence 回显');
+      assert.deepEqual(out.contextScope, inferContextScope(taskType), taskType + ' contextScope 如实');
+      if (taskType === 'financial_query') {
+        assert.equal(out.mode, 'routed');
+        assert.equal(out.entry, 'case-financial-rows');
+        assert.equal(out.note, '走现案件流水表数据面');
+        assert.ok(calcCalls.some((row) => row.caseId === caseA && row.auth.includes('synthetic-abs')), '流水建议经真实回环读 calc/bank/txns（只读当前案）');
+      } else if (taskType === 'contract_review_opinion') {
+        assert.equal(out.mode, 'routed');
+        assert.equal(out.entry, 'case-nonlit');
+        assert.equal(out.note, '现合同审查（/nonlit/reviews）');
+      } else {
+        assert.equal(out.mode, 'freeform', taskType + ' 缺能力保持自由对话');
+        assert.equal(out.entry, null);
+        assert.equal(out.capability.available, false);
+        assert.equal(out.note, '本机未安装对应执行能力，保持自由对话');
+        assert.match(out.reason, /本机未安装对应执行能力，保持自由对话/);
+      }
+    }
+
+    // ===== 同问含流水但本案无流水不指向伪数据；可见性/复核 =====
+    nextClassification = { taskType: 'financial_query', confidence: 0.93, reason: '流水', contextScope: [] };
+    out = await route({ text: '查一下本案流水并统计金额', explicit: true, model: 'synthetic-model', caseId: caseC3 });
+    assert.equal(out.mode, 'freeform', '本案无流水降 freeform');
+    assert.match(out.reason, /没有已导入流水数据/);
+    assert.equal(out.entry, null);
+    assert.equal(out.capability.available, false);
+    assert.ok(calcCalls.some((row) => row.caseId === caseC3), '确实查询了当前案 calc/bank/txns');
+    out = await route({ text: '查一下本案流水并统计金额', explicit: true, model: 'synthetic-model', caseId: 'case_missing_p13w21' });
+    assert.equal(out.mode, 'freeform', '不存在的案件不推荐流水');
+    assert.equal(out.entry, null);
+    out = await route({ text: '查一下本案流水并统计金额', explicit: true, model: 'synthetic-model', caseId: '', recheck: true, taskType: 'financial_query' });
+    assert.equal(out.mode, 'freeform');
+    assert.match(out.reason, /未选择当前案件/);
+    out = await route({ text: '查一下本案流水并统计金额', explicit: true, model: 'synthetic-model', caseId: caseC3, recheck: true, taskType: 'financial_query' });
+    assert.equal(out.mode, 'freeform');
+    assert.match(out.reason, /没有已导入的流水数据/);
+    assert.equal(out.entry, null);
+    out = await route({ text: '查一下本案流水并统计金额', explicit: true, model: 'synthetic-model', caseId: caseA, recheck: true, taskType: 'financial_query' });
+    assert.equal(out.mode, 'routed');
+    assert.equal(out.entry, 'case-financial-rows');
+    assert.equal(out.recheck, true);
+    // 合同/文书/知识入口别名经 API 正例（contract_review / document_draft / knowledge_search）
+    for (const [aliasType, entryValue, noteValue] of [['contract_review', 'case-nonlit', '现合同审查（/nonlit/reviews）'], ['document_draft', 'docs', '现文书起草入口'], ['knowledge_search', 'knowledge-approved', '现知识批准检索入口']]) {
+      nextClassification = { taskType: aliasType, confidence: 0.9, reason: '别名' + aliasType, contextScope: [] };
+      out = await route({ text: '查一下这份合同', explicit: true, model: 'synthetic-model', caseId: caseA });
+      assert.equal(out.mode, 'routed', aliasType + ' 正例');
+      assert.equal(out.entry, entryValue, aliasType + ' entry');
+      assert.equal(out.note, noteValue, aliasType + ' note');
+    }
+
+    // ===== 并发隔离 / 取消 / 中止 / 重复 requestId =====
+    const concurrentCallsStart = modelCalls.length;
+    customModelHandler = async (input) => {
+      const prompt = String((input.messages || []).find((m) => m.role === 'user')?.content || '');
+      if (prompt.includes('慢合成请求')) {
+        await delay(80);
+        return { text: JSON.stringify({ taskType: 'contract_review_opinion', confidence: 0.91, reason: '慢合成', contextScope: [] }) };
+      }
+      return { text: JSON.stringify({ taskType: 'case_summary', confidence: 0.87, reason: '快合成', contextScope: [] }) };
+    };
+    const [slowOut, fastOut] = await Promise.all([
+      route({ text: '查一下慢合成请求合同', explicit: true, model: 'synthetic-model', caseId: caseA, requestId: 'concurrent-slow' }),
+      route({ text: '查一下快合成请求摘要', explicit: true, model: 'synthetic-model', caseId: caseA, requestId: 'concurrent-fast' }),
+    ]);
+    assert.equal(slowOut.taskType, 'contract_review_opinion', '并发慢请求结果不串');
+    assert.equal(slowOut.requestId, 'concurrent-slow');
+    assert.equal(slowOut.entry, 'case-nonlit');
+    assert.equal(slowOut.mode, 'routed');
+    assert.equal(slowOut.confidence, 0.91);
+    assert.equal(fastOut.taskType, 'case_summary', '并发快请求结果不串');
+    assert.equal(fastOut.requestId, 'concurrent-fast');
+    assert.equal(fastOut.mode, 'freeform');
+    assert.equal(fastOut.confidence, 0.87);
+    assert.equal(fastOut.entry, null);
+    assert.equal(fastOut.note, '本机未安装对应执行能力，保持自由对话');
+    assert.equal(modelCalls.length, concurrentCallsStart + 2);
+    customModelHandler = null;
+
+    // 取消在途
+    let slowAborted = 0;
+    customModelHandler = (input) => new Promise((resolve, reject) => {
+      const fail = (error) => { slowAborted++; reject(error); };
+      if (input.signal?.aborted) { fail(input.signal.reason || Object.assign(new Error('aborted'), { name: 'AbortError' })); return; }
+      input.signal?.addEventListener('abort', () => fail(input.signal.reason || Object.assign(new Error('aborted'), { name: 'AbortError' })), { once: true });
+    });
+    const cancelStart = modelCalls.length;
+    const cancelPromise = request('/intent/route', { text: '查一下这份合同', explicit: true, model: 'synthetic-model', caseId: caseA, requestId: 'synthetic-cancel-1' });
+    for (let i = 0; i < 200 && modelCalls.length === cancelStart; i++) await delay(5);
+    assert.equal(modelCalls.length, cancelStart + 1, '取消测试前模型已进入调用');
+    const cancelReply = await request('/intent/cancel', { requestId: 'synthetic-cancel-1' });
+    assert.equal(cancelReply.status, 200);
+    assert.equal(cancelReply.body.cancelled, true, 'cancel 返回 cancelled:true');
+    const cancelledBody = (await cancelPromise).body;
+    assert.equal(cancelledBody.mode, 'freeform');
+    assert.equal(cancelledBody.cancelled, true);
+    assert.match(cancelledBody.reason, /识别已取消/);
+    assert.match(cancelledBody.reason, /保持自由对话/);
+    assert.ok(slowAborted >= 1, '取消中止在途模型信号');
+    const unknownCancel = await request('/intent/cancel', { requestId: 'synthetic-not-found' });
+    assert.equal(unknownCancel.status, 200);
+    assert.equal(unknownCancel.body.cancelled, false);
+    await expectError('/intent/cancel', {}, 400, 'validation_error');
+    await expectError('/intent/cancel', { requestId: 42 }, 400, 'validation_error');
+    customModelHandler = null;
+
+    // 原生 AbortSignal 中止
+    customModelHandler = (input) => new Promise((resolve, reject) => {
+      if (input.signal?.aborted) return reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+      input.signal?.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })), { once: true });
+    });
+    const abortCtl = new AbortController();
+    const abortStart = modelCalls.length;
+    const abortPromise = fetch(rig.base + '/v1/dsh/plugin-api/api/juscite-cases/intent/route', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text: '查一下这份合同', explicit: true, model: 'synthetic-model', caseId: caseA, requestId: 'synthetic-abort-1' }),
+      signal: abortCtl.signal,
+    });
+    for (let i = 0; i < 200 && modelCalls.length === abortStart; i++) await delay(5);
+    abortCtl.abort();
+    let abortError = null;
+    try { await abortPromise; } catch (error) { abortError = error; }
+    assert.ok(abortError && (abortError.name === 'AbortError' || /abort/i.test(String(abortError))), '识别请求 abort 生效');
+    await delay(40);
+    customModelHandler = null;
+
+    // 相同 requestId 在途冲突
+    customModelHandler = (input) => new Promise((resolve, reject) => {
+      input.signal?.addEventListener('abort', () => reject(input.signal.reason || Object.assign(new Error('aborted'), { name: 'AbortError' })), { once: true });
+    });
+    const dupStart = modelCalls.length;
+    const dupFirst = request('/intent/route', { text: '查一下这份合同', explicit: true, model: 'synthetic-model', requestId: 'dup-id' });
+    for (let i = 0; i < 200 && modelCalls.length === dupStart; i++) await delay(5);
+    const dupSecond = await request('/intent/route', { text: '查一下这份合同', explicit: true, model: 'synthetic-model', requestId: 'dup-id' });
+    assert.equal(dupSecond.status, 409, '重复 requestId 在途冲突 409');
+    assert.equal(dupSecond.body.code, 'request_conflict');
+    await request('/intent/cancel', { requestId: 'dup-id' });
+    assert.equal((await dupFirst).body.cancelled, true);
+    customModelHandler = null;
+
+    // 全程建议不改原件/案卷（零写入）
+    assert.equal(snapshotCases(), casesBefore, '识别建议全程不改案卷/原件');
+    assert.equal(snapshotAudit(), auditBefore, '识别建议不写审计（零写入）');
+
+    // ===== 重启恢复：重挂后路由唯一且行为一致（无状态） =====
+    await rig.reopen();
+    const reopenedRoutes = rig.host.connectionFetchRoutesList();
+    for (const pathspec of ['/api/juscite-cases/intent/route', '/api/juscite-cases/intent/cancel']) {
+      assert.equal(reopenedRoutes.filter((row) => row.path === pathspec).length, 1, pathspec + ' 重挂后唯一');
+    }
+    nextClassification = { taskType: 'contract_review_opinion', confidence: 0.92, reason: '重挂', contextScope: [] };
+    out = await route({ text: '查一下这份合同', explicit: true, model: 'synthetic-model', caseId: caseA });
+    assert.equal(out.mode, 'routed');
+    assert.equal(out.taskType, 'contract_review_opinion');
+    assert.equal(out.entry, 'case-nonlit');
+    assert.equal(snapshotCases(), casesBefore, '重启后案卷未变');
+
+
+    // ===== 客户端 UI：QuickSearchPanel / IntentSuggestBar / CaseApplication（jsdom + 真实隔离后端） =====
+    const here = dirname(fileURLToPath(import.meta.url));
+    const shellRequire = createRequire(join(repo, 'shell-source', 'package.json'));
+    const { build } = shellRequire('esbuild');
+    const { JSDOM, VirtualConsole } = createRequire(join(here, 'absorb-rig.mjs'))('jsdom');
+    const bundled = await build({
+      stdin: {
+        resolveDir: join(repo, 'plugins/dsh-engine/cases/client'),
+        contents: "import React from 'react'\nexport * from './cases-client-source.js'\nexport { default } from './cases-client-source.js'",
+        loader: 'js',
+      },
+      bundle: true, write: false, format: 'cjs', platform: 'browser', target: 'es2022', jsx: 'automatic',
+      nodePaths: [join(repo, 'shell-source', 'node_modules')],
+      external: ['react', 'react/jsx-runtime', 'react-dom', 'react-dom/client', 'qrcode.react', 'juscite/mermaid'],
+      define: { 'process.env.NODE_ENV': JSON.stringify('production'), 'import.meta.env.MODE': JSON.stringify('production'), 'import.meta.env': JSON.stringify({ MODE: 'production' }) },
+      loader: { '.txt': 'text', '.png': 'dataurl', '.jpg': 'dataurl', '.jpeg': 'dataurl', '.gif': 'dataurl', '.svg': 'dataurl', '.woff2': 'dataurl' },
+    });
+    const harnessCode = bundled.outputFiles[0].text;
+    const savedGlobals = ['window', 'document', 'Event', 'CustomEvent', 'localStorage'].map((key) => [key, globalThis[key]]);
+    const vc = new VirtualConsole();
+    const jsdomErrors = [];
+    vc.on('jsdomError', (error) => { if (!/navigation/.test(error.message)) jsdomErrors.push(error.message); });
+    vc.on('error', (...parts) => jsdomErrors.push(parts.join(' ')));
+    const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://127.0.0.1/', virtualConsole: vc, pretendToBeVisual: true });
+    const w = dom.window;
+    globalThis.window = w;
+    globalThis.document = w.document;
+    try { globalThis.Event = w.Event; globalThis.CustomEvent = w.CustomEvent; globalThis.localStorage = w.localStorage; } catch { /* Node 只读全局保留 */ }
+    w.confirm = () => true;
+    const prevActEnv = globalThis.IS_REACT_ACT_ENVIRONMENT;
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    const modules = {
+      'react': shellRequire('react'),
+      'react/jsx-runtime': shellRequire('react/jsx-runtime'),
+      'react-dom': shellRequire('react-dom'),
+      'react-dom/client': shellRequire('react-dom/client'),
+      'qrcode.react': shellRequire('qrcode.react'),
+    };
+    const harnessModule = { exports: {} };
+    new Function('require', 'module', 'exports', harnessCode)((id) => {
+      if (!(id in modules)) throw new Error('synthetic module missing: ' + id);
+      return modules[id];
+    }, harnessModule, harnessModule.exports);
+    const client = harnessModule.exports;
+    const react = modules.react;
+    const { createRoot } = modules['react-dom/client'];
+    const roots = [];
+    const mount = (id, Component, props) => {
+      const el = w.document.createElement('div');
+      el.id = id;
+      w.document.body.appendChild(el);
+      const root = createRoot(el);
+      roots.push(root);
+      root.render(react.createElement(Component, props));
+      return el;
+    };
+    const mountAct = async (id, Component, props) => {
+      let element;
+      await react.act(async () => { element = mount(id, Component, props); await delay(20); });
+      return element;
+    };
+    const setInputValue = async (input, value) => {
+      const setter = Object.getOwnPropertyDescriptor(w.HTMLInputElement.prototype, 'value').set;
+      setter.call(input, value);
+      input.dispatchEvent(new w.Event('input', { bubbles: true }));
+      input.dispatchEvent(new w.Event('change', { bubbles: true }));
+    };
+    const waitFor = async (predicate, label = 'condition', timeoutMs = 3500) => {
+      const deadline = Date.now() + timeoutMs;
+      for (;;) {
+        const value = await predicate();
+        if (value) return value;
+        if (Date.now() > deadline) throw new Error('waitFor timeout: ' + label);
+        await delay(15);
+      }
+    };
+    const act = (fn) => react.act(async () => { await fn(); });
+    const settle = async (predicate, label, timeoutMs = 3500) => {
+      const deadline = Date.now() + timeoutMs;
+      for (;;) {
+        let value;
+        await react.act(async () => { await delay(15); value = await predicate(); });
+        if (value) return value;
+        if (Date.now() > deadline) throw new Error('waitFor timeout: ' + label);
+      }
+    };
+    const runtimeCalls = [];
+    let failPath = { workbench: false, search: false };
+    const clientApi = async (path, body) => {
+      if (failPath.workbench && path.startsWith('/workbench/cases?')) {
+        runtimeCalls.push({ path, body, status: 500, json: { error: '合成强制500：案件列表不可用' } });
+        throw new Error('合成强制500：案件列表不可用');
+      }
+      if (failPath.search && path.startsWith('/cases/search?')) {
+        runtimeCalls.push({ path, body, status: 500, json: { error: '合成强制500：案件检索不可用' } });
+        throw new Error('合成强制500：案件检索不可用');
+      }
+      const response = await fetch(rig.base + '/v1/dsh/plugin-api/api/juscite-cases' + path, body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      const text = await response.text();
+      let payload = {};
+      try { payload = JSON.parse(text || '{}'); } catch { payload = { error: text }; }
+      runtimeCalls.push({ path, body, status: response.status, json: payload });
+      if (!response.ok) {
+        const error = new Error(typeof payload.error === 'string' ? payload.error : payload.error?.message || payload.message || '操作未完成');
+        error.status = response.status;
+        error.payload = payload;
+        throw error;
+      }
+      return payload;
+    };
+    w.jusciteRuntimeRequest = async (url, method = 'GET', body) => {
+      if (failPath.workbench && url.startsWith('/v1/dsh/plugin-api/api/juscite-cases/workbench/cases?')) {
+        runtimeCalls.push({ path: url, method: 'GET', status: 500, json: { error: '合成强制500：案件列表不可用' } });
+        return { ok: false, status: 500, body: JSON.stringify({ error: '合成强制500：案件列表不可用' }) };
+      }
+      if (failPath.search && url.startsWith('/v1/dsh/plugin-api/api/juscite-cases/cases/search?')) {
+        runtimeCalls.push({ path: url, method: 'GET', status: 500, json: { error: '合成强制500：案件检索不可用' } });
+        return { ok: false, status: 500, body: JSON.stringify({ error: '合成强制500：案件检索不可用' }) };
+      }
+      const upper = String(method || 'GET').toUpperCase();
+      const response = await fetch(rig.base + url, upper === 'GET' ? {} : {
+        method: upper,
+        headers: { 'content-type': 'application/json' },
+        ...(body === undefined ? {} : { body: typeof body === 'string' ? body : JSON.stringify(body) }),
+      });
+      const text = await response.text();
+      let json = null;
+      try { json = JSON.parse(text || '{}'); } catch { json = null; }
+      let parsedBody = body === undefined ? undefined : body;
+      if (typeof body === 'string') { try { parsedBody = JSON.parse(body); } catch { parsedBody = body; } }
+      runtimeCalls.push({ path: url, method: upper, body: parsedBody, status: response.status, json });
+      return { ok: response.ok, status: response.status, body: text };
+    };
+
+    try {
+      // ---- QuickSearchPanel：独立受控壳（焦点恢复/键盘/两源） ----
+      const openedIds = [];
+      let quickClosed = 0;
+      const QuickHarness = ({ onClosed }) => {
+        const [open, setOpen] = react.useState(false);
+        return react.createElement('div', null,
+          react.createElement('button', { id: 'quick-harness-open', type: 'button', onClick: () => setOpen(true) }, '打开快捷搜索'),
+          react.createElement(client.QuickSearchPanel, {
+            open,
+            api: clientApi,
+            onClose: () => { setOpen(false); onClosed?.(); },
+            onOpen: (id) => { openedIds.push(id); },
+          }));
+      };
+      const quickHost = await mountAct('quickHarnessP13w21', QuickHarness, { onClosed: () => { quickClosed++; } });
+      const refInput = w.document.createElement('input');
+      refInput.id = 'quick-focus-ref';
+      quickHost.parentNode.insertBefore(refInput, quickHost);
+      const overlay = () => w.document.querySelector('[data-quick-search-overlay]');
+      const quickSearchInput = () => overlay()?.querySelector('[data-quick-search-input]');
+      const sourceRows = (key) => [...(overlay()?.querySelectorAll('[data-search-source="' + key + '"] [data-search-row]') || [])];
+      const openQuick = async () => {
+        refInput.focus();
+        await act(async () => { quickHost.querySelector('#quick-harness-open').click(); });
+        await settle(() => overlay() && quickSearchInput(), 'quick overlay open');
+      };
+      // 打开后输入框获焦；按案号搜索命中正确案件并点击打开
+      await openQuick();
+      assert.equal(w.document.activeElement, quickSearchInput(), '快捷搜索打开后输入框获焦');
+      await act(async () => { await setInputValue(quickSearchInput(), 'CASE-002'); });
+      await settle(() => sourceRows('workbench').length === 1 && sourceRows('search').length === 1, 'CASE-002 both sources');
+      assert.match(sourceRows('workbench')[0].textContent, /同名合成案 · CASE-002 · 委托乙 · 承办乙/, '行显示 标题·案号·当事人·承办');
+      assert.ok(overlay().textContent.includes('共 1 条（显示前 30）'), '每源独立显示「共 N 条（显示前 30）」');
+      const reqPaths = runtimeCalls.map((call) => String(call.path));
+      assert.ok(reqPaths.some((p) => p.includes('/workbench/cases?q=CASE-002&limit=30')), '快捷搜索显式分页 limit=30（workbench）');
+      assert.ok(reqPaths.some((p) => p.includes('/cases/search?q=CASE-002&limit=30')), '快捷搜索显式分页 limit=30（cases/search）');
+      await act(async () => { sourceRows('workbench')[0].click(); await delay(30); });
+      assert.deepEqual(openedIds, [caseC2], '点击行调用 open(id) 打开正确案件');
+      assert.equal(overlay(), null, '点击后关闭浮层');
+      assert.equal(quickClosed, 1);
+
+      // 标题关键词命中同名两案 + 键盘 ↑/↓/Enter
+      await openQuick();
+      await act(async () => { await setInputValue(quickSearchInput(), '同名合成案'); });
+      await settle(() => sourceRows('workbench').length === 2 && sourceRows('search').length === 2, '同名两案两源');
+      assert.deepEqual(sourceRows('workbench').map((node) => node.getAttribute('data-case-id')), [caseC2, caseA], '同名两案新更新在前');
+      await act(async () => { quickSearchInput().dispatchEvent(new w.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })); });
+      await act(async () => { quickSearchInput().dispatchEvent(new w.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })); });
+      const activeNode = overlay().querySelector('[data-search-row][data-active="true"]');
+      assert.ok(activeNode, '方向键移动高亮行');
+      assert.equal(activeNode.getAttribute('data-case-id'), caseA, '↓ 两次到第二行');
+      for (const [sourceKey, caseId] of [['search', caseC2], ['search', caseA]]) {
+        await act(async () => { quickSearchInput().dispatchEvent(new w.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })); });
+        const step = overlay().querySelector('[data-search-row][data-active="true"]');
+        assert.equal(step.getAttribute('data-search-row-source'), sourceKey, '键盘可达下一源行');
+        assert.equal(step.getAttribute('data-case-id'), caseId, '键盘可达每一行');
+      }
+      for (let back = 0; back < 2; back++) await act(async () => { quickSearchInput().dispatchEvent(new w.KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true })); });
+      assert.equal(overlay().querySelector('[data-search-row][data-active="true"]').getAttribute('data-case-id'), caseA, '↑ 回到第二行');
+      await act(async () => { quickSearchInput().dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); await delay(30); });
+      assert.deepEqual(openedIds, [caseC2, caseA], 'Enter 打开高亮行案件');
+      assert.equal(overlay(), null, 'Enter 后关闭浮层');
+
+      // ↑ 从 -1 环到末行；Esc 关闭并还原焦点到打开前元素
+      refInput.focus();
+      await act(async () => { quickHost.querySelector('#quick-harness-open').click(); });
+      await settle(() => overlay() && quickSearchInput(), 'quick reopen');
+      assert.equal(w.document.activeElement, quickSearchInput());
+      await act(async () => { await setInputValue(quickSearchInput(), '同名合成案'); });
+      await settle(() => sourceRows('workbench').length === 2 && sourceRows('search').length === 2, '同名两案再载');
+      await act(async () => { quickSearchInput().dispatchEvent(new w.KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true })); });
+      const lastActive = overlay().querySelector('[data-search-row][data-active="true"]');
+      assert.ok(lastActive, '↑ 从起始到末行');
+      assert.equal(lastActive.getAttribute('data-search-row-source'), 'search', '↑ 环到第二源末行');
+      await act(async () => { quickSearchInput().dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await delay(20); });
+      assert.equal(overlay(), null, 'Esc 关闭浮层');
+      assert.equal(w.document.activeElement, refInput, 'Esc 后焦点还原到打开前的元素');
+
+      // 按承办搜索：workbench 命中、/cases/search 无匹配照常显示
+      await openQuick();
+      await act(async () => { await setInputValue(quickSearchInput(), '承办乙'); });
+      await settle(() => sourceRows('workbench').length === 1 && overlay().querySelector('[data-search-source="search"] [data-search-source-count]'), 'owner search');
+      assert.equal(sourceRows('workbench')[0].getAttribute('data-case-id'), caseC2, '按承办命中正确案件');
+      assert.equal(sourceRows('search').length, 0);
+      assert.ok(overlay().querySelector('[data-search-source="search"] [data-search-source-empty]'), '另一源 0 条如实显示');
+      await act(async () => { sourceRows('workbench')[0].click(); await delay(20); });
+      assert.deepEqual(openedIds, [caseC2, caseA, caseC2], '承办命中点击打开同案');
+
+      // 33 件批量案：两源各显示前 30、total=33、超 30 提示更具体关键词
+      await openQuick();
+      await act(async () => { await setInputValue(quickSearchInput(), '批量检索样例'); });
+      await settle(() => {
+        const wb = overlay()?.querySelector('[data-search-source="workbench"]');
+        const sr = overlay()?.querySelector('[data-search-source="search"]');
+        return wb?.textContent.includes('共 33 条（显示前 30）') && sr?.textContent.includes('共 33 条（显示前 30）');
+      }, 'batch 33 counts');
+      assert.equal(sourceRows('workbench').length, 30, 'workbench 显示前 30');
+      assert.equal(sourceRows('search').length, 30, 'cases/search 显示前 30');
+      assert.ok(overlay().querySelector('[data-search-more-hint="workbench"]')?.textContent.includes('结果超过30条，请输入更具体关键词'), 'workbench >30 提示');
+      assert.ok(overlay().querySelector('[data-search-more-hint="search"]')?.textContent.includes('结果超过30条，请输入更具体关键词'), 'search >30 提示');
+      assert.equal(runtimeCalls.filter((call) => String(call.path).includes('knowledge')).length, 0, '快捷搜索不拉知识正文/记忆（只搜案件源）');
+      await act(async () => { quickSearchInput().dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await delay(10); });
+
+      // 单源失败：先 search 500，再 workbench 500，另一源结果照常可见
+      failPath.search = true;
+      await openQuick();
+      await act(async () => { await setInputValue(quickSearchInput(), '同名合成案'); });
+      await settle(() => overlay()?.querySelector('[data-search-source-error="search"]') && sourceRows('workbench').length === 2, 'search 500 isolation');
+      assert.ok(overlay().querySelector('[data-search-source-error="search"]').textContent.includes('合成强制500：案件检索不可用'), 'search 源失败原因可见');
+      assert.equal(sourceRows('search').length, 0);
+      assert.equal(sourceRows('workbench').length, 2, 'search 失败时 workbench 结果照常');
+      failPath.search = false;
+      await act(async () => { sourceRows('workbench')[0].click(); await delay(20); });
+      assert.equal(openedIds.at(-1), caseC2);
+      failPath.workbench = true;
+      await openQuick();
+      await act(async () => { await setInputValue(quickSearchInput(), '同名合成案'); });
+      await settle(() => overlay()?.querySelector('[data-search-source-error="workbench"]') && sourceRows('search').length === 2, 'workbench 500 isolation');
+      assert.ok(overlay().querySelector('[data-search-source-error="workbench"]').textContent.includes('合成强制500：案件列表不可用'), 'workbench 源失败原因可见');
+      assert.equal(sourceRows('search').length, 2, 'workbench 失败时 search 结果照常');
+      failPath.workbench = false;
+      await act(async () => { sourceRows('search')[0].click(); await delay(20); });
+      assert.equal(openedIds.at(-1), caseC2, '单源失败时另一源点击仍打开正确案');
+
+      // ---- CaseApplication：Ctrl+K 打开浮层、Esc 焦点恢复、点击搜索结果走真实 open(id) ----
+      const appNav = [];
+      const appEl = await mountAct('caseAppP13w21', client.CaseApplication, {
+        onNavigateApplication: (page, payload) => { appNav.push([page, payload]); return true; },
+        hasPage: (key) => ['docs-writing', 'case-nonlit', 'juscite-knowledge', 'bank-import'].includes(key),
+        hasActiveInterview: false,
+      });
+      await settle(() => runtimeCalls.some((call) => String(call.path).startsWith('/v1/dsh/plugin-api/api/juscite-cases/workbench/meta'))
+        && runtimeCalls.some((call) => String(call.path).startsWith('/v1/dsh/plugin-api/api/juscite-cases/workbench/cases?')), 'CaseApplication initial load', 5000);
+      await act(async () => { await delay(120); });
+      const appFilter = appEl.querySelector('input[aria-label="搜索案件"]');
+      assert.ok(appFilter, 'CaseApplication 搜索框存在');
+      appFilter.focus();
+      assert.equal(w.document.activeElement, appFilter);
+      await act(async () => {
+        w.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true }));
+        await delay(20);
+      });
+      await settle(() => overlay() && quickSearchInput(), 'Ctrl+K opens quick search');
+      assert.equal(w.document.activeElement, quickSearchInput(), 'Ctrl+K 打开后浮层输入框获焦');
+      await act(async () => { await setInputValue(quickSearchInput(), 'CASE-002'); });
+      await settle(() => sourceRows('workbench').length === 1 && sourceRows('search').length === 1, 'CaseApp quick results');
+      const beforeOpenCalls = runtimeCalls.length;
+      await act(async () => { sourceRows('workbench')[0].click(); await delay(20); });
+      await settle(() => runtimeCalls.slice(beforeOpenCalls).some((call) => String(call.path).includes('/workbench/case?id=' + encodeURIComponent(caseC2))), 'open(caseC2) detail call', 5000);
+      assert.equal(overlay(), null, '点击结果后浮层关闭');
+      await settle(() => appEl.textContent.includes('同名合成案') && appEl.textContent.includes('CASE-002'), 'detail rendered');
+      assert.equal(appNav.length, 0, '搜索打开不触发跨域导航');
+      // CaseApplication Ctrl+K → Esc 还焦点到打开前输入框
+      appFilter.focus();
+      await act(async () => {
+        w.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true }));
+        await delay(20);
+      });
+      await settle(() => overlay() && quickSearchInput(), 'CaseApp Ctrl+K second');
+      await act(async () => { quickSearchInput().dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await delay(20); });
+      assert.equal(overlay(), null);
+      assert.equal(w.document.activeElement, appFilter, 'CaseApplication Esc 后焦点还原打开前输入框');
+
+      // ---- IntentSuggestBar：显式触发、模型 ID、入口建议、slot 正反、点击复核、Esc 取消、20 类点击 ----
+      const navCalls = [];
+      const pagesAllowed = new Set(['case-nonlit', 'docs-writing', 'juscite-knowledge', 'bank-import']);
+      const hasPageMock = (key) => pagesAllowed.has(key);
+      const intentEl = await mountAct('intentBarP13w21', client.IntentSuggestBar, {
+        api: clientApi,
+        caseId: caseA,
+        hasActiveInterview: false,
+        hasPage: hasPageMock,
+        onNavigateApplication: (page, payload) => { navCalls.push([page, payload]); return true; },
+      });
+      const intentText = () => intentEl.querySelector('[data-intent-text]');
+      const intentModel = () => intentEl.querySelector('[data-intent-model]');
+      const intentResultNode = () => intentEl.querySelector('[data-intent-result]');
+      const identifyUi = async (text, classification, expectedMode, label, expectedTaskType = classification.taskType) => {
+        nextClassification = { ...classification };
+        await act(async () => {
+          await setInputValue(intentText(), text);
+          await setInputValue(intentModel(), 'synthetic-model');
+        });
+        await act(async () => { intentEl.querySelector('[data-intent-identify]').click(); });
+        await settle(() => {
+          const node = intentResultNode();
+          return node && node.getAttribute('data-intent-mode') === expectedMode
+            && node.getAttribute('data-intent-task-type') === expectedTaskType
+            && node.getAttribute('data-intent-confidence') === String(classification.confidence);
+        }, label || ('identify ' + text), 4000);
+        return intentResultNode();
+      };
+      // 合同审查入口正例：显示真实入口按钮但不自动导航
+      let resNode = await identifyUi('查一下这份合同有什么问题', { taskType: 'contract_review_opinion', confidence: 0.81, reason: '合同', contextScope: [] }, 'routed', 'contract routed');
+      assert.ok(resNode.querySelector('[data-intent-summary]').textContent.includes('任务类型：contract_review_opinion'), 'UI 显示 taskType');
+      assert.ok(resNode.querySelector('[data-intent-summary]').textContent.includes('置信度：0.81'), 'UI 显示 confidence');
+      assert.ok(resNode.querySelector('[data-intent-summary]').textContent.includes('上下文范围：case、conversationHistory'), 'UI 显示 contextScope');
+      const contractBtn = resNode.querySelector('[data-intent-suggestion="case-nonlit"]');
+      assert.ok(contractBtn, '合同审查给出本机入口按钮');
+      assert.ok(contractBtn.textContent.includes('非诉与顾问'), '入口按钮文案');
+      assert.equal(navCalls.length, 0, '建议不自动执行导航');
+      await act(async () => { contractBtn.click(); await delay(10); });
+      assert.deepEqual(navCalls, [['case-nonlit', { caseId: caseA }]], '点击建议才导航到实注册页');
+
+      // 四入口正例：docs / knowledge（别名）
+      resNode = await identifyUi('起草一份合同草稿', { taskType: 'document_draft', confidence: 0.82, reason: '文书', contextScope: [] }, 'routed', 'docs routed');
+      const docsBtn = resNode.querySelector('[data-intent-suggestion="docs"]');
+      assert.ok(docsBtn && docsBtn.textContent.includes('文书起草'), 'docs 入口按钮');
+      await act(async () => { docsBtn.click(); await delay(10); });
+      assert.deepEqual(navCalls.at(-1), ['docs-writing', { caseId: caseA }]);
+      resNode = await identifyUi('查一下XX法条', { taskType: 'knowledge_search', confidence: 0.83, reason: '检索', contextScope: [] }, 'routed', 'knowledge routed');
+      const knowledgeBtn = resNode.querySelector('[data-intent-suggestion="knowledge-approved"]');
+      assert.ok(knowledgeBtn && knowledgeBtn.textContent.includes('知识库'), '知识入口按钮');
+      await act(async () => { knowledgeBtn.click(); await delay(10); });
+      assert.deepEqual(navCalls.at(-1), ['juscite-knowledge', { caseId: caseA }]);
+      assert.equal(navCalls.length, 3);
+
+      // slot 反例：移除页面注册后同类请求不再给入口按钮
+      pagesAllowed.delete('case-nonlit');
+      resNode = await identifyUi('查一下这份合同有什么问题', { taskType: 'contract_review_opinion', confidence: 0.84, reason: '合同', contextScope: [] }, 'routed', 'contract slot missing');
+      assert.equal(resNode.querySelector('[data-intent-suggestion]'), null, 'case-nonlit 未注册不显示入口按钮');
+      assert.match(resNode.querySelector('[data-intent-reason]').textContent, /对应入口未启用（case-nonlit），保持自由对话/);
+      pagesAllowed.delete('docs-writing');
+      resNode = await identifyUi('起草一份合同草稿', { taskType: 'document_draft', confidence: 0.85, reason: '文书', contextScope: [] }, 'routed', 'docs slot missing');
+      assert.equal(resNode.querySelector('[data-intent-suggestion]'), null, 'docs-writing 未注册不显示入口按钮');
+      assert.match(resNode.querySelector('[data-intent-reason]').textContent, /对应入口未启用（docs-writing），保持自由对话/);
+      pagesAllowed.delete('juscite-knowledge');
+      resNode = await identifyUi('查一下XX法条', { taskType: 'knowledge_search', confidence: 0.86, reason: '检索', contextScope: [] }, 'routed', 'knowledge slot missing');
+      assert.equal(resNode.querySelector('[data-intent-suggestion]'), null, 'juscite-knowledge 未注册不显示入口按钮');
+      assert.match(resNode.querySelector('[data-intent-reason]').textContent, /对应入口未启用（juscite-knowledge），保持自由对话/);
+      assert.equal(navCalls.length, 3, '未启用页面不产生导航');
+      pagesAllowed.add('case-nonlit'); pagesAllowed.add('docs-writing'); pagesAllowed.add('juscite-knowledge');
+
+      // 流水入口：当前可见案有已导入流水才推荐；点击时 recheck；变空即阻断
+      bankRows.set(caseA, [{ id: 'txn_synth_1', case_id: caseA, amount_cents: '100000', direction: 'in', status: 'imported' }]);
+      resNode = await identifyUi('查一下本案流水并统计金额', { taskType: 'financial_query', confidence: 0.87, reason: '流水', contextScope: [] }, 'routed', 'financial routed');
+      const finBtn = resNode.querySelector('[data-intent-suggestion="case-financial-rows"]');
+      assert.ok(finBtn && finBtn.textContent.includes('流水导入/查询'), '流水真实入口按钮');
+      const recheckBefore = runtimeCalls.filter((call) => call.body && call.body.recheck === true).length;
+      await act(async () => { finBtn.click(); await delay(120); });
+      await settle(() => navCalls.some((row) => row[0] === 'bank-import'), 'financial recheck nav');
+      assert.deepEqual(navCalls.at(-1), ['bank-import', { caseId: caseA }], '流水点击复核后导航 bank-import');
+      assert.equal(runtimeCalls.filter((call) => call.body && call.body.recheck === true).length, recheckBefore + 1, '流水点击触发 recheck 复核');
+      const navAfterFin = navCalls.length;
+      // 复核时流水已空 → 不导航并展示原因
+      bankRows.delete(caseA);
+      resNode = await identifyUi('查一下本案流水并统计金额', { taskType: 'financial_query', confidence: 0.88, reason: '流水', contextScope: [] }, 'freeform', 'financial no rows', 'freeform_chat');
+      assert.equal(resNode.querySelector('[data-intent-suggestion]'), null, '无流水不推荐流水入口');
+      assert.match(resNode.querySelector('[data-intent-reason]').textContent, /没有已导入流水数据/);
+      assert.equal(navCalls.length, navAfterFin);
+      // 有流水但 bank-import 页面未注册 → 不推荐
+      bankRows.set(caseA, [{ id: 'txn_synth_1', case_id: caseA, amount_cents: '100000', direction: 'in', status: 'imported' }]);
+      pagesAllowed.delete('bank-import');
+      resNode = await identifyUi('查一下本案流水并统计金额', { taskType: 'financial_query', confidence: 0.89, reason: '流水', contextScope: [] }, 'routed', 'financial page missing');
+      assert.equal(resNode.querySelector('[data-intent-suggestion]'), null, 'bank-import 未注册不显示入口');
+      assert.match(resNode.querySelector('[data-intent-reason]').textContent, /对应入口未启用（bank-import），保持自由对话/);
+      pagesAllowed.add('bank-import');
+
+      // Esc 取消在途识别：走 /intent/cancel，迟到的旧响应不覆盖，不写入
+      customModelHandler = (input) => new Promise((resolve, reject) => {
+        if (input.signal?.aborted) return reject(input.signal.reason || Object.assign(new Error('aborted'), { name: 'AbortError' }));
+        input.signal?.addEventListener('abort', () => reject(input.signal.reason || Object.assign(new Error('aborted'), { name: 'AbortError' })), { once: true });
+      });
+      const uiCancelModelStart = modelCalls.length;
+      await act(async () => {
+        await setInputValue(intentText(), '查一下这份合同');
+        await setInputValue(intentModel(), 'synthetic-model');
+      });
+      await act(async () => { intentEl.querySelector('[data-intent-identify]').click(); });
+      await settle(() => modelCalls.length > uiCancelModelStart && intentEl.querySelector('[data-intent-cancel]'), 'ui cancel busy');
+      await act(async () => {
+        intentText().dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        await delay(80);
+      });
+      await settle(() => intentEl.querySelector('[data-intent-notice]')?.textContent.includes('识别已取消，保持自由对话'), 'ui cancel notice');
+      assert.equal(intentResultNode().getAttribute('data-intent-result'), 'none', '取消后不展示结果');
+      assert.ok(runtimeCalls.some((call) => String(call.path) === '/intent/cancel' && call.status === 200 && call.json?.cancelled === true), 'Esc 触发 /intent/cancel；请求取消成功');
+      assert.equal(snapshotCases(), casesBefore, 'UI 取消在途不写入');
+      customModelHandler = null;
+      await react.act(async () => { await delay(80); });
+      assert.equal(intentEl.querySelector('[data-intent-suggest-bar]') !== null, true);
+      assert.equal(intentEl.querySelector('[data-intent-identify]').disabled, false, '取消后恢复可再次识别');
+      resNode = await identifyUi('查一下这份合同有什么问题', { taskType: 'contract_review_opinion', confidence: 0.90, reason: '合同', contextScope: [] }, 'routed', 'after cancel routed');
+      assert.ok(resNode.querySelector('[data-intent-suggestion="case-nonlit"]'), '取消后再次识别正常');
+
+      // 反例：未知 type / 0.59 / 普通对话零模型
+      nextClassification = { taskType: 'unknown_ui_task', confidence: 0.95, reason: '未知', contextScope: [] };
+      await act(async () => {
+        await setInputValue(intentText(), '查一下这份合同');
+        await setInputValue(intentModel(), 'synthetic-model');
+      });
+      await act(async () => { intentEl.querySelector('[data-intent-identify]').click(); });
+      await settle(() => intentResultNode().getAttribute('data-intent-mode') === 'freeform' && intentEl.querySelector('[data-intent-reason]')?.textContent.includes('无效的分类结果'), 'ui unknown');
+      assert.match(intentEl.querySelector('[data-intent-reason]').textContent, /保持自由对话/);
+      assert.equal(intentEl.querySelector('[data-intent-suggestion]'), null);
+      resNode = await identifyUi('查一下这份合同', { taskType: 'contract_review_opinion', confidence: 0.59, reason: '合同', contextScope: [] }, 'freeform', 'ui 0.59', 'freeform_chat');
+      assert.equal(resNode.getAttribute('data-intent-confidence'), '0.59');
+      assert.match(resNode.querySelector('[data-intent-reason]').textContent, /低置信度/);
+      assert.match(resNode.querySelector('[data-intent-reason]').textContent, /保持自由对话/);
+      assert.equal(resNode.querySelector('[data-intent-suggestion]'), null);
+      const chatModelBefore = modelCalls.length;
+      await act(async () => {
+        await setInputValue(intentText(), '你好，今天天气怎么样');
+        await setInputValue(intentModel(), 'synthetic-model');
+      });
+      await act(async () => { intentEl.querySelector('[data-intent-identify]').click(); });
+      await settle(() => intentResultNode().getAttribute('data-intent-mode') === 'freeform' && intentResultNode().getAttribute('data-intent-task-type') === 'freeform_chat', 'ui general chat');
+      assert.match(intentEl.querySelector('[data-intent-reason]').textContent, /规则段判为普通对话/);
+      assert.match(intentEl.querySelector('[data-intent-reason]').textContent, /保持自由对话/);
+      assert.equal(modelCalls.length, chatModelBefore, 'UI 普通闲聊零模型回合');
+      // 空输入按钮禁用
+      await act(async () => { await setInputValue(intentText(), '   '); });
+      assert.equal(intentEl.querySelector('[data-intent-identify]').disabled, true, '空输入按钮禁用');
+
+      // fill 活问答态：无活态零模型 general；有活态（独立挂载 hasActiveInterview=true）给填字段提示
+      const fillModelBefore = modelCalls.length;
+      await act(async () => {
+        await setInputValue(intentText(), '填入当事人姓名');
+        await setInputValue(intentModel(), 'synthetic-model');
+      });
+      await act(async () => { intentEl.querySelector('[data-intent-identify]').click(); });
+      await settle(() => intentResultNode().getAttribute('data-intent-mode') === 'freeform' && intentResultNode().getAttribute('data-intent-task-type') === 'freeform_chat', 'ui fill inactive');
+      assert.equal(modelCalls.length, fillModelBefore, '无活问答态 fill 不调模型');
+      assert.match(intentEl.querySelector('[data-intent-reason]').textContent, /规则段判为普通对话/);
+      const fillEl = await mountAct('intentFillP13w21', client.IntentSuggestBar, {
+        api: clientApi, caseId: caseA, hasActiveInterview: true, hasPage: hasPageMock,
+        onNavigateApplication: (page, payload) => { navCalls.push([page, payload]); return true; },
+      });
+      const fillText = () => fillEl.querySelector('[data-intent-text]');
+      const fillModel = () => fillEl.querySelector('[data-intent-model]');
+      nextClassification = { taskType: 'current_material_analysis', confidence: 0.91, reason: '填字段', contextScope: [] };
+      await act(async () => {
+        await setInputValue(fillText(), '填入当事人姓名');
+        await setInputValue(fillModel(), 'synthetic-model');
+      });
+      await act(async () => { fillEl.querySelector('[data-intent-identify]').click(); });
+      await settle(() => fillEl.querySelector('[data-intent-result]')?.getAttribute('data-intent-confidence') === '0.91' && fillEl.querySelector('[data-intent-advice]'), 'ui fill active');
+      assert.match(fillEl.querySelector('[data-intent-advice]').textContent, /活模板|填入/, '活问答态显示填字段提示');
+      assert.ok(runtimeCalls.some((call) => call.path === '/intent/route' && call.json?.intent === 'fill'), '活问答态识别接口返回 intent=fill');
+      const lastRouteBody = runtimeCalls.filter((call) => call.path === '/intent/route').at(-1)?.body;
+      assert.equal(lastRouteBody?.hasActiveInterview, true, 'hasActiveInterview=true 传入 /intent/route');
+      assert.equal(lastRouteBody?.explicit, true, 'explicit=true 显式触发');
+      assert.equal(lastRouteBody?.model, 'synthetic-model', '用户填写的具体模型传入');
+      assert.equal(lastRouteBody?.caseId, caseA, '当前案 ID 传入');
+
+      // 20 类逐一点击「识别任务类型」（合成模型返回对应类型）
+      const navBefore20 = navCalls.length;
+      const uiTaskPrompts = TASK_PROMPTS;
+      for (let index = 0; index < VALID_TASK_TYPES.length; index++) {
+        const taskType = VALID_TASK_TYPES[index];
+        const conf = Number((0.70 + index * 0.01).toFixed(2));
+        const expectedMode = ['freeform_chat', 'financial_query', 'contract_review_opinion'].includes(taskType) && taskType !== 'freeform_chat'
+          ? 'routed' : 'freeform';
+        resNode = await identifyUi(uiTaskPrompts[taskType], { taskType, confidence: conf, reason: 'UI20-' + taskType, contextScope: [] }, expectedMode, 'UI20 ' + taskType);
+        assert.match(resNode.querySelector('[data-intent-summary]').textContent, new RegExp('任务类型：' + taskType), '20 类 UI 显示 ' + taskType);
+        assert.ok(resNode.querySelector('[data-intent-summary]').textContent.includes('置信度：' + conf), '20 类 UI 置信度 ' + taskType);
+        if (taskType === 'financial_query') {
+          assert.ok(resNode.querySelector('[data-intent-suggestion="case-financial-rows"]'), 'UI 20 类 financial_query 入口');
+        } else if (taskType === 'contract_review_opinion') {
+          assert.ok(resNode.querySelector('[data-intent-suggestion="case-nonlit"]'), 'UI 20 类 contract_review_opinion 入口');
+        } else if (taskType === 'freeform_chat') {
+          assert.equal(resNode.querySelector('[data-intent-suggestion]'), null);
+        } else {
+          assert.equal(resNode.querySelector('[data-intent-suggestion]'), null, 'UI ' + taskType + ' 绝不给出不存在工具入口');
+          assert.match(resNode.querySelector('[data-intent-reason]').textContent, /本机未安装对应执行能力，保持自由对话/, 'UI ' + taskType + ' 缺口文案');
+        }
+      }
+      assert.equal(navCalls.length, navBefore20, '20 类识别全程建议不自动执行/不跨域调用');
+      assert.equal(snapshotCases(), casesBefore, '客户端全流程建议/搜索不改原件/案卷');
+      assert.equal(snapshotAudit(), auditBefore, '客户端全流程零审计写入');
+      assert.deepEqual(jsdomErrors, [], 'jsdom 渲染无运行错误');
+      console.log('[P13-W21] client QuickSearchPanel / IntentSuggestBar / CaseApplication UI PASS');
+    } finally {
+      try { await react.act(async () => { for (const root of roots) { try { root.unmount(); } catch { /* unmounted */ } } await delay(30); }); } catch { /* flush best-effort */ }
+      if (prevActEnv === undefined) delete globalThis.IS_REACT_ACT_ENVIRONMENT; else globalThis.IS_REACT_ACT_ENVIRONMENT = prevActEnv;
+      for (const [key, value] of savedGlobals) { if (value === undefined) delete globalThis[key]; else globalThis[key] = value; }
+      try { dom.window.close(); } catch { /* jsdom */ }
+    }
+
+
+    // ===== 真实 boot 链：五份单 factory 客户端装载（docs/knowledge/workspace/cases/calc）+ 页面开页 + 冷启动复挂 =====
+    {
+      const shellRequire2 = createRequire(join(repo, 'shell-source', 'package.json'));
+      const { build: build2 } = shellRequire2('esbuild');
+      const { JSDOM: JSDOM2, requestInterceptor } = createRequire(join(dirname(fileURLToPath(import.meta.url)), 'absorb-rig.mjs'))('jsdom');
+      const bundleRowsReal = [
+        ['cases', '@juscite/dsh-cases/client', '@juscite/dsh-cases/client', join(repo, 'plugins/dsh-engine/cases/client/cases-client.js')],
+        ['docs', '@juscite/dsh-docs/client', '@juscite/dsh-docs/client', join(repo, 'plugins/dsh-engine/docs/client/index.js')],
+        ['knowledge', '@juscite/dsh-knowledge/client', 'juscite-knowledge-client', join(repo, 'plugins/dsh-engine/knowledge/client/knowledge-client.js')],
+        ['workspace', '@juscite/dsh-workspace/client', '@juscite/dsh-workspace/client', join(repo, 'plugins/dsh-engine/workspace/client/index.js')],
+        ['calc', '@juscite/dsh-calc/client', '@juscite/dsh-calc/client', join(repo, 'plugins/dsh-engine/calc/client/calc-client.js')],
+      ].map(([shortName, pluginId, moduleId, filePath]) => {
+        const code = readFileSync(filePath, 'utf8');
+        assert.equal(code.split('window.__ModuleLoader__.load(').length - 1, 1, shortName + ' 客户端单 factory 编译（仅一处 ModuleLoader.load）');
+        assert.ok(code.includes('require("react")'), shortName + ' React 保持宿主 external');
+        return { shortName, plugin: pluginId, moduleId, platform: 'web', code, error: null };
+      });
+      const probeRow = {
+        shortName: 'hasPageProbe', plugin: '@probe/p13w21-haspage', platform: 'web', error: null,
+        code: 'window.__ModuleLoader__.load({id:"@probe/p13w21-haspage",factory:function(require){return {name:"@probe/p13w21-haspage",apply:function(ctx){window.__p13w21HasPage=function(key){return ctx.slots.hasPage(key)};}};}});',
+      };
+      const allRows = [...bundleRowsReal, probeRow];
+      const bootStub = join(rig.root, 'p13w21-runtime-stub.mjs');
+      const bootBundle = join(rig.root, 'p13w21-slot-boot.cjs');
+      writeFileSync(bootStub, "export const rendererRuntimeClient = { runtimeRequest: async (path) => globalThis.__P13W21_BOOT_RUNTIME__(path) };\n");
+      await build2({
+        stdin: { contents: "export * from './src/renderer/src/slots/plugin-client-boot';\nexport * from './src/renderer/src/slots/SlotOutlet';\nexport * from './src/renderer/src/slots/slot-registry';\n", resolveDir: join(repo, 'shell-source'), loader: 'ts' },
+        outfile: bootBundle, bundle: true, format: 'cjs', platform: 'node', jsx: 'automatic', logLevel: 'silent',
+        external: ['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime', 'qrcode.react'],
+        plugins: [{ name: 'p13w21-runtime-stub', setup(b) { b.onResolve({ filter: /runtime-client$/ }, () => ({ path: bootStub })); } }],
+      });
+      const bootCode = readFileSync(bootBundle, 'utf8');
+      const qrShim = (() => { try { return shellRequire2('qrcode.react'); } catch { return { QRCodeSVG: () => null }; } })();
+      const makeBootRequire = () => (id) => {
+        if (id === 'react') return shellRequire2('react');
+        if (id === 'react/jsx-runtime') return shellRequire2('react/jsx-runtime');
+        if (id === 'react-dom') return shellRequire2('react-dom');
+        if (id === 'react-dom/client') return shellRequire2('react-dom/client');
+        if (id === 'qrcode.react') return qrShim;
+        return shellRequire2(id);
+      };
+      const saved3 = ['window', 'document', 'URL', 'Blob'].map((key) => [key, globalThis[key]]);
+      const prevAct3 = globalThis.IS_REACT_ACT_ENVIRONMENT;
+      globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+      const realCreateObjectURL = URL.createObjectURL;
+      const blobRegistry = new Map();
+      let blobSeq = 0;
+      URL.createObjectURL = (blob) => { const url = 'blob:p13w21-' + (++blobSeq); blobRegistry.set(url, blob); return url; };
+      const interceptor = requestInterceptor(async (request) => {
+        if (request.url.startsWith('blob:p13w21-') && blobRegistry.has(request.url)) {
+          return new Response(await blobRegistry.get(request.url).text(), { headers: { 'content-type': 'text/javascript' } });
+        }
+        return new Response('', { status: 404 });
+      });
+      const bootScenario = async (label) => {
+        let phase = 'initial';
+        globalThis.__P13W21_BOOT_RUNTIME__ = async (path) => {
+          if (path === '/v1/dsh/client-bundles') {
+            return { ok: true, status: 200, body: JSON.stringify({ phase: 'final', bundles: allRows.map(({ shortName, moduleId, ...row }) => row) }) };
+          }
+          return { ok: true, status: 200, body: '{}' };
+        };
+        const bootDom = new JSDOM2('<!doctype html><html><head></head><body><div id="boot-root"></div></body></html>', {
+          url: 'http://p13w21.local/', runScripts: 'dangerously', resources: { interceptors: [interceptor] }, pretendToBeVisual: true,
+        });
+        const wBoot = bootDom.window;
+        globalThis.window = wBoot;
+        globalThis.document = wBoot.document;
+        wBoot.confirm = () => true;
+        for (const key of ['TextEncoder', 'TextDecoder', 'structuredClone', 'queueMicrotask', 'AbortController', 'AbortSignal']) {
+          try { if (typeof wBoot[key] === 'undefined' && typeof globalThis[key] !== 'undefined') wBoot[key] = globalThis[key]; } catch { /* readonly */ }
+        }
+        wBoot.MessageChannel = function MessageChannel() {
+          const makePort = () => {
+            const port = {
+              onmessage: null,
+              postMessage(data) { queueMicrotask(() => { try { port._peer?.onmessage?.({ data }); } catch (error) { console.error(error); } }); },
+              close() {}, start() {}, addEventListener() {}, removeEventListener() {},
+            };
+            return port;
+          };
+          const a = makePort(), b = makePort();
+          a._peer = b; b._peer = a;
+          this.port1 = a; this.port2 = b;
+        };
+        const requestsSeen = [];
+        wBoot.jusciteRuntimeRequest = async (url, method = 'GET', body) => {
+          requestsSeen.push(String(url));
+          let parsedBody = null;
+          if (typeof body === 'string') { try { parsedBody = JSON.parse(body); } catch { parsedBody = null; } }
+          else if (body && typeof body === 'object') parsedBody = body;
+          let payload = { ok: true, items: [], cases: [], documents: [], history: [], groups: [], events: [], jobs: [] };
+          const u = String(url);
+          if (u.includes('/documents/stats')) payload = { ok: true, total: 0, today: 0, byKind: {} };
+          else if (u.includes('/documents') || u.includes('/docx/')) payload = { ok: true, documents: [], versions: [], events: [], comments: [], items: [] };
+          else if (u.includes('/video/environment')) payload = { ok: true, ffmpeg: { status: 'unavailable', message: 'synthetic' }, ocr: { status: 'unavailable', message: 'synthetic' }, asr: { status: 'unavailable', message: 'synthetic' }, vision: { status: 'unavailable', message: 'synthetic' }, forensics: { status: 'unavailable', instructions: 'synthetic' }, cloud: { status: 'unavailable', message: 'synthetic' } };
+          else if (u.includes('/video/jobs')) payload = { ok: true, jobs: [] };
+          else if (u.includes('/video/credentials/status')) payload = { ok: true, version: 1, configured: {} };
+          else if (u.includes('/video/speech-models')) payload = { ok: true, available: false, busy: false, status: 'unavailable', error: '', modelId: 'synthetic', version: '0', files: [], runtimeVersion: '0' };
+          else if (u.includes('knowledge')) {
+            if (u.includes('/regulatory-watch/coverage')) payload = { ok: true, coverage: { configured: [], gaps: [], untestedFeeds: [] } };
+            else if (u.includes('/regulatory-watch/report')) payload = { ok: true, runs: [], items: [] };
+            else if (u.includes('/qa') && parsedBody?.action === 'cases') payload = { ok: true, cases: [] };
+            else if (u.includes('/groups')) payload = { ok: true, items: [], groups: [] };
+            else payload = { ok: true, state: 'unready', hint: 'synthetic', ks: { ok: false }, wiki: null, items: [], cases: [], documents: [], history: [], groups: [], libraries: [] };
+          } else if (u.includes('workspace')) payload = { ok: true, jobs: [], items: [] };
+          return { ok: true, status: 200, body: JSON.stringify(payload) };
+        };
+        wBoot.dsGui = { runtimeRequest: (url, method = 'GET', body) => wBoot.jusciteRuntimeRequest(url, method, body) };
+        const bootModule = { exports: {} };
+        new Function('require', 'module', 'exports', bootCode)(makeBootRequire(), bootModule, bootModule.exports);
+        const shell = bootModule.exports;
+        assert.equal(shell.listFamilyEntries('sidebar.pages').length, 0, label + ' 冷启动初始 slot 列表为空');
+        const debug = await shell.bootPluginClientBundles();
+        assert.equal(debug.status, 'done', label + ' boot 完成');
+        assert.deepEqual(debug.failed, [], label + ' 五个单 factory 全部装载成功');
+        for (const row of bundleRowsReal) assert.ok(debug.applied.includes(row.moduleId), label + ' 装载 ' + row.shortName + ' -> ' + row.moduleId + ' (applied=' + debug.applied.join(',') + ')');
+        const pages = shell.listFamilyEntries('sidebar.pages');
+        const pageKeys = pages.map((entry) => entry.decl.key);
+        for (const required of ['workspace-video', 'docs-writing', 'juscite-knowledge', 'case-nonlit', 'juscite-cases-workbench', 'bank-import']) {
+          assert.ok(pageKeys.includes(required), label + ' 页面登记 ' + required);
+        }
+        assert.ok(pages.length >= 9, label + ' 页面 slot 总数 >= 9（含 workspace-video）: ' + pages.length);
+        assert.equal(typeof wBoot.__p13w21HasPage, 'function', label + ' ctx.slots.hasPage 读取面暴露');
+        assert.equal(wBoot.__p13w21HasPage('docs-writing'), true, label + ' hasPage 识别已注册 docs-writing');
+        assert.equal(wBoot.__p13w21HasPage('workspace-video'), true, label + ' hasPage 识别已注册 workspace-video');
+        assert.equal(wBoot.__p13w21HasPage('not-a-page'), false, label + ' hasPage 未注册返回 false');
+        assert.equal(wBoot.__p13w21HasPage(''), false, label + ' hasPage 空 key 返回 false');
+        // 页面实际开页：文书 / 知识库 / 视频
+        const React3 = shellRequire2('react');
+        const ReactDOMClient3 = shellRequire2('react-dom/client');
+        const roots3 = [];
+        try {
+          for (const [key, label2] of [['docs-writing', '文书'], ['juscite-knowledge', '知识库'], ['workspace-video', '视频']]) {
+            const container = wBoot.document.createElement('div');
+            container.id = 'slot-page-' + key;
+            wBoot.document.body.appendChild(container);
+            const root = ReactDOMClient3.createRoot(container);
+            roots3.push(root);
+            await React3.act(async () => {
+              root.render(React3.createElement(shell.SlotOutlet, { slot: 'sidebar.pages', keyedValue: key, ownerProps: { activeThreadId: 'synthetic-thread', navigationTarget: undefined } }));
+              await delay(180);
+            });
+            assert.ok(container.innerHTML.length > 0, label + ' 页面实际渲染非空');
+            assert.equal(container.querySelector('[data-slot-error]'), null, label + ' 页面实际打开无 slot 错误');
+          }
+          assert.ok(requestsSeen.some((url) => url.includes('/api/juscite-docs/documents')), '文书页实际调用文档接口');
+          assert.ok(requestsSeen.some((url) => url.includes('knowledge')), '知识库页实际调用知识接口');
+          assert.ok(requestsSeen.some((url) => url.includes('workspace')), '视频页实际调用工作区接口');
+          shell.resetClientSession();
+          assert.ok(shell.listFamilyEntries('sidebar.pages').some((entry) => entry.decl.key === 'workspace-video'), 'resetClientSession 保留 application 页面登记');
+        } finally {
+          try { await React3.act(async () => { for (const root of roots3) { try { root.unmount(); } catch { /* unmounted */ } } await delay(20); }); } catch { /* flush */ }
+          try { bootDom.window.close(); } catch { /* closed */ }
+        }
+        return { applied: debug.applied, pageCount: pages.length };
+      };
+      try {
+        const first = await bootScenario('首启');
+        const second = await bootScenario('冷重启');
+        assert.equal(second.pageCount, first.pageCount, '冷重启后页面 slot 计数一致（无串状态）');
+        console.log('[P13-W21] real boot chain single-factory 5 bundles + docs/knowledge/video pages PASS (slots=' + first.pageCount + ')');
+      } finally {
+        URL.createObjectURL = realCreateObjectURL;
+        if (prevAct3 === undefined) delete globalThis.IS_REACT_ACT_ENVIRONMENT; else globalThis.IS_REACT_ACT_ENVIRONMENT = prevAct3;
+        for (const [key, value] of saved3) { if (value === undefined) delete globalThis[key]; else globalThis[key] = value; }
+        delete globalThis.__P13W21_BOOT_RUNTIME__;
+      }
+    }
+
+    console.log('[P13-W21] backend intent-route / capability / workbench+search pagination PASS');
+  } finally {
+    try { rawDb?.close(); } catch { /* closed */ }
+    await rig.close();
+  }
+});

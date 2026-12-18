@@ -27487,7 +27487,7 @@ function NoteRichEditor({ noteId, draft, editable: editable2, busy = false, onCh
       }
     },
     editable2 ? h20(
-      React18.Fragment,
+      React19.Fragment,
       null,
       h20(
         "div",
@@ -27806,7 +27806,7 @@ function NotesRoot({ initialNotebookId }) {
       { className: "b3-reader", "data-testid": "b3-reader", "aria-label": "\u7B14\u8BB0\u9605\u8BFB" },
       detailError ? h20("p", { role: "alert" }, detailError) : null,
       !note ? h20("p", { className: "b3-reader-empty" }, "\u4ECE\u5DE6\u4FA7\u9009\u62E9\u4E00\u7BC7\u7B14\u8BB0\uFF0C\u6216\u65B0\u5EFA\u4E00\u7BC7\u3002") : h20(
-        React18.Fragment,
+        React19.Fragment,
         null,
         h20(
           "header",
@@ -27856,12 +27856,12 @@ function NotesRoot({ initialNotebookId }) {
             "div",
             { className: "nre-conflict-actions" },
             conflict.confirmOpen ? h20(
-              React18.Fragment,
+              React19.Fragment,
               null,
               h20("button", { type: "button", onClick: conflict.onLoadCancel }, "\u53D6\u6D88"),
               h20("button", { type: "button", onClick: conflict.onLoadConfirm }, NOTE_CONFLICT_LOAD)
             ) : h20(
-              React18.Fragment,
+              React19.Fragment,
               null,
               h20("button", { type: "button", "aria-label": "\u5173\u95ED\u63D0\u793A", onClick: conflict.onDismiss }, "\u2715"),
               h20("button", { type: "button", onClick: conflict.onLoadRequest }, NOTE_CONFLICT_LOAD),
@@ -27967,13 +27967,13 @@ function NotesRoot({ initialNotebookId }) {
     notice2 ? h20("div", { className: "b3-notice", role: "status", "data-testid": "b3-notice" }, notice2) : null
   );
 }
-var React18, h20, useState20, useEffect17, useMemo, useRef17, useCallback2, Editor, Document, Paragraph, Text3, HardBreak, Bold, Italic, Strike, Blockquote, CodeBlock, HorizontalRule, BulletList, ListItem, ListKeymap, OrderedList, Link, Placeholder, UndoRedo, API, NOTE_TITLE_MAX, NOTE_CONTENT_JSON_MAX_CHARS, NOTE_AUTO_SAVE_DELAY_MS, NOTE_CONFLICT_TITLE, NOTE_CONFLICT_BODY, NOTE_CONFLICT_OVERWRITE, NOTE_CONFLICT_LOAD, NOTE_CONFLICT_LOAD_CONFIRM, NOTE_EDITOR_BODY_PLACEHOLDER, NOTE_EDITOR_READING_EMPTY, NOTE_EDITOR_LINK_ERROR, NOTE_GUARD_TITLE, NOTE_GUARD_SAVE, NOTE_GUARD_DISCARD, NOTE_GUARD_CANCEL, RICH_DOC_ALLOWED_NODES, RICH_DOC_ALLOWED_MARKS, RICH_DOC_MAX_DEPTH, ALLOWED_NODE_SET, ALLOWED_MARK_SET, DOC_CHILD_ALLOWED_TYPES, RICH_EXTENSIONS, NOTES_CSS, doc-worker_entry_default;
+var React19, h20, useState20, useEffect17, useMemo, useRef17, useCallback2, Editor, Document, Paragraph, Text3, HardBreak, Bold, Italic, Strike, Blockquote, CodeBlock, HorizontalRule, BulletList, ListItem, ListKeymap, OrderedList, Link, Placeholder, UndoRedo, API, NOTE_TITLE_MAX, NOTE_CONTENT_JSON_MAX_CHARS, NOTE_AUTO_SAVE_DELAY_MS, NOTE_CONFLICT_TITLE, NOTE_CONFLICT_BODY, NOTE_CONFLICT_OVERWRITE, NOTE_CONFLICT_LOAD, NOTE_CONFLICT_LOAD_CONFIRM, NOTE_EDITOR_BODY_PLACEHOLDER, NOTE_EDITOR_READING_EMPTY, NOTE_EDITOR_LINK_ERROR, NOTE_GUARD_TITLE, NOTE_GUARD_SAVE, NOTE_GUARD_DISCARD, NOTE_GUARD_CANCEL, RICH_DOC_ALLOWED_NODES, RICH_DOC_ALLOWED_MARKS, RICH_DOC_MAX_DEPTH, ALLOWED_NODE_SET, ALLOWED_MARK_SET, DOC_CHILD_ALLOWED_TYPES, RICH_EXTENSIONS, NOTES_CSS, doc-worker_entry_default;
 var init_doc-worker_entry = __esm({
   "plugins/dsh-engine/cases/client/notes/doc-worker-entry.js"() {
     init_define_import_meta_env();
-    React18 = require("react");
-    h20 = React18.createElement;
-    ({ useState: useState20, useEffect: useEffect17, useMemo, useRef: useRef17, useCallback: useCallback2 } = React18);
+    React19 = require("react");
+    h20 = React19.createElement;
+    ({ useState: useState20, useEffect: useEffect17, useMemo, useRef: useRef17, useCallback: useCallback2 } = React19);
     ({ Editor } = require_dist9());
     Document = require_dist10();
     Paragraph = require_dist11();
@@ -29590,7 +29590,9 @@ __export(cases_client_source_exports, {
   EventStreamList: () => EventStreamList,
   EvidenceConfirmAction: () => EvidenceConfirmAction,
   EvidenceConfirmDialog: () => EvidenceConfirmDialog,
+  IntentSuggestBar: () => IntentSuggestBar,
   PreparationChecklist: () => PreparationChecklist,
+  QuickSearchPanel: () => QuickSearchPanel,
   ReferenceFreshnessBar: () => ReferenceFreshnessBar,
   applyCaseUpdateList: () => applyCaseUpdateList,
   buildReferenceFreshness: () => buildReferenceFreshness,
@@ -74820,8 +74822,8 @@ var import_react15 = require("react");
 
 // plugins/dsh-engine/cases/client/interview-lease.js
 init_define_import_meta_env();
-function createInterviewLeaseBar(React20) {
-  const { createElement: h22, useState: useState22, useEffect: useEffect19 } = React20;
+function createInterviewLeaseBar(React21) {
+  const { createElement: h22, useState: useState22, useEffect: useEffect19 } = React21;
   const bar3 = { display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, margin: "8px 0", padding: "6px 8px", border: "1px solid var(--ds-border)", borderRadius: 6 };
   const btnStyle = { font: "inherit", cursor: "pointer" };
   function InterviewLeaseBar2({ api: api2, caseId, sessionId, view }) {
@@ -75124,8 +75126,8 @@ function InterviewRunner({ api: api2, navigationTarget }) {
 
 // plugins/dsh-engine/cases/client/brief-tools.js
 init_define_import_meta_env();
-function createBriefTools(React20) {
-  const { createElement: h22, useState: useState22, useEffect: useEffect19, useCallback: useCallback3 } = React20;
+function createBriefTools(React21) {
+  const { createElement: h22, useState: useState22, useEffect: useEffect19, useCallback: useCallback3 } = React21;
   const box5 = { border: "1px solid var(--ds-border)", borderRadius: 8, padding: 12, margin: "10px 0", overflowWrap: "anywhere" };
   const row9 = { display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", margin: "6px 0" };
   const control3 = { font: "inherit", border: "1px solid var(--ds-border)", borderRadius: 6, padding: "6px 8px", minHeight: 32 };
@@ -75552,9 +75554,422 @@ function ReasoningStatusBadge({ status, label }) {
   );
 }
 
-// plugins/dsh-engine/cases/client/layout-editor.js
+// plugins/dsh-engine/cases/client/intent-search.js
 init_define_import_meta_env();
 var import_react16 = __toESM(require("react"), 1);
+var intentH = import_react16.default.createElement;
+var QUICK_SEARCH_LIMIT = 30;
+var ENTRY_NAVIGATION = Object.freeze({
+  "case-nonlit": Object.freeze({ page: "case-nonlit", label: "\u975E\u8BC9\u4E0E\u987E\u95EE" }),
+  "docs": Object.freeze({ page: "docs-writing", label: "\u6587\u4E66\u8D77\u8349" }),
+  "knowledge-approved": Object.freeze({ page: "juscite-knowledge", label: "\u77E5\u8BC6\u5E93" }),
+  "case-financial-rows": Object.freeze({ page: "bank-import", label: "\u6D41\u6C34\u5BFC\u5165/\u67E5\u8BE2" })
+});
+var controlStyle = {
+  font: "inherit",
+  color: "var(--ds-text, #111)",
+  background: "var(--ds-panel, #fff)",
+  border: "1px solid var(--ds-border, #ccc)",
+  borderRadius: 6,
+  padding: "7px 10px",
+  minHeight: 34
+};
+function nextSearchIndex(current, delta, total) {
+  if (!Number.isInteger(total) || total <= 0) return -1;
+  if (!Number.isInteger(current) || current < 0 || current >= total) return delta > 0 ? 0 : total - 1;
+  return (current + delta + total) % total;
+}
+function formatSourceCount(total, limit = QUICK_SEARCH_LIMIT) {
+  const count2 = Number.isFinite(Number(total)) && Number(total) >= 0 ? Math.floor(Number(total)) : 0;
+  return `\u5171 ${count2} \u6761\uFF08\u663E\u793A\u524D ${limit}\uFF09`;
+}
+function quickSearchRowLabel(row9) {
+  const r = row9 || {};
+  return [
+    r.title || "\u672A\u547D\u540D\u6848\u4EF6",
+    r.caseNo || r.case_no || "\u65E0\u6848\u53F7",
+    r.party || "\u672A\u586B\u5F53\u4E8B\u4EBA",
+    r.owner || "\u672A\u6307\u5B9A\u627F\u529E"
+  ].join(" \xB7 ");
+}
+var emptySources = () => ({
+  workbench: { rows: [], total: 0, loading: false, error: "" },
+  search: { rows: [], total: 0, loading: false, error: "" }
+});
+function QuickSearchPanel({ open = false, onClose, api: api2, onOpen } = {}) {
+  const [text, setText] = import_react16.default.useState("");
+  const [sources, setSources] = import_react16.default.useState(emptySources);
+  const [activeIndex, setActiveIndex] = import_react16.default.useState(-1);
+  const seqRef = import_react16.default.useRef(0);
+  const inputRef = import_react16.default.useRef(null);
+  const openerRef = import_react16.default.useRef(null);
+  const wasOpenRef = import_react16.default.useRef(false);
+  const flatRows = [
+    ...sources.workbench.rows.map((row9) => ({ source: "workbench", row: row9 })),
+    ...sources.search.rows.map((row9) => ({ source: "search", row: row9 }))
+  ];
+  import_react16.default.useEffect(() => {
+    if (open && !wasOpenRef.current) {
+      wasOpenRef.current = true;
+      openerRef.current = typeof document !== "undefined" ? document.activeElement : null;
+      try {
+        inputRef.current?.focus?.();
+      } catch {
+      }
+      return;
+    }
+    if (!open && wasOpenRef.current) {
+      wasOpenRef.current = false;
+      seqRef.current += 1;
+      setText("");
+      setSources(emptySources());
+      setActiveIndex(-1);
+    }
+  }, [open]);
+  if (!open) return null;
+  const restoreFocus = () => {
+    const target = openerRef.current;
+    openerRef.current = null;
+    try {
+      target?.focus?.();
+    } catch {
+    }
+  };
+  const closeWithRestore = () => {
+    restoreFocus();
+    onClose?.();
+  };
+  const loadSource = (key2, path, seq) => {
+    Promise.resolve().then(() => api2(path)).then((result) => {
+      if (seqRef.current !== seq) return;
+      const rows = Array.isArray(result?.cases) ? result.cases.slice(0, QUICK_SEARCH_LIMIT) : [];
+      const total = typeof result?.total === "number" ? result.total : rows.length;
+      setSources((previous) => ({ ...previous, [key2]: { rows, total, loading: false, error: "" } }));
+    }).catch((error) => {
+      if (seqRef.current !== seq) return;
+      setSources((previous) => ({
+        ...previous,
+        [key2]: { rows: [], total: 0, loading: false, error: error?.message || String(error || "\u68C0\u7D22\u5931\u8D25") }
+      }));
+    });
+  };
+  const search2 = (value) => {
+    const query2 = String(value ?? "");
+    setText(query2);
+    setActiveIndex(-1);
+    const trimmed = query2.trim();
+    if (trimmed.length < 1) {
+      seqRef.current += 1;
+      setSources(emptySources());
+      return;
+    }
+    const seq = ++seqRef.current;
+    const q = encodeURIComponent(trimmed);
+    setSources((previous) => ({
+      workbench: { ...previous.workbench, loading: true, error: "" },
+      search: { ...previous.search, loading: true, error: "" }
+    }));
+    loadSource("workbench", "/workbench/cases?q=" + q + "&limit=" + QUICK_SEARCH_LIMIT, seq);
+    loadSource("search", "/cases/search?q=" + q + "&limit=" + QUICK_SEARCH_LIMIT, seq);
+  };
+  const chooseRow = (item) => {
+    const id2 = item?.row?.id;
+    if (!id2) return;
+    try {
+      onOpen?.(id2);
+    } catch {
+    }
+    onClose?.();
+  };
+  const onKeyDown = (event) => {
+    if (!event || typeof event.key !== "string") return;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      if (flatRows.length === 0) return;
+      const delta = event.key === "ArrowDown" ? 1 : -1;
+      setActiveIndex((current) => nextSearchIndex(current, delta, flatRows.length));
+      return;
+    }
+    if (event.key === "Enter") {
+      if (activeIndex >= 0 && flatRows[activeIndex]) {
+        event.preventDefault();
+        chooseRow(flatRows[activeIndex]);
+      }
+      return;
+    }
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation?.();
+      closeWithRestore();
+    }
+  };
+  const renderSource = (key2, label) => {
+    const state = sources[key2];
+    return intentH(
+      "section",
+      { key: key2, "data-search-source": key2, style: { marginTop: 10 } },
+      intentH("h3", { style: { margin: "0 0 4px", fontSize: 14 } }, label),
+      state.error ? intentH("p", { role: "alert", "data-search-source-error": key2, style: { color: "var(--ds-danger, #b00)" } }, "\u5931\u8D25\u539F\u56E0\uFF1A" + state.error) : intentH(
+        import_react16.default.Fragment,
+        null,
+        intentH("p", { "data-search-source-count": key2, style: { margin: "0 0 4px", color: "var(--ds-text-muted, #555)" } }, formatSourceCount(state.total)),
+        state.total > QUICK_SEARCH_LIMIT && intentH("p", { "data-search-more-hint": key2 }, "\u7ED3\u679C\u8D85\u8FC730\u6761\uFF0C\u8BF7\u8F93\u5165\u66F4\u5177\u4F53\u5173\u952E\u8BCD"),
+        state.rows.length === 0 ? !state.loading && intentH("p", { "data-search-source-empty": key2 }, "\u65E0\u5339\u914D\u7ED3\u679C") : intentH(
+          "ul",
+          { style: { listStyle: "none", padding: 0, margin: 0 } },
+          state.rows.map((row9) => {
+            const globalIndex = flatRows.findIndex((item) => item.source === key2 && item.row === row9);
+            const active = globalIndex >= 0 && globalIndex === activeIndex;
+            return intentH(
+              "li",
+              { key: key2 + ":" + (row9.id || row9.title || globalIndex) },
+              intentH("button", {
+                type: "button",
+                "data-search-row": key2 + ":" + (row9.id || ""),
+                "data-search-row-source": key2,
+                "data-case-id": row9.id || "",
+                "data-active": active ? "true" : "false",
+                onClick: () => chooseRow({ source: key2, row: row9 }),
+                onMouseEnter: () => setActiveIndex(globalIndex),
+                style: { ...controlStyle, width: "100%", textAlign: "left", marginBottom: 4, fontWeight: active ? 700 : 400 }
+              }, quickSearchRowLabel(row9))
+            );
+          })
+        )
+      )
+    );
+  };
+  return intentH(
+    "div",
+    {
+      "data-quick-search-overlay": true,
+      role: "dialog",
+      "aria-label": "\u6848\u4EF6\u5FEB\u6377\u641C\u7D22",
+      onKeyDown,
+      style: { position: "fixed", inset: 0, background: "rgba(0,0,0,0.25)", zIndex: 1e3, padding: 32 }
+    },
+    intentH(
+      "div",
+      {
+        "data-quick-search-panel": true,
+        style: { maxWidth: 760, margin: "0 auto", maxHeight: "80vh", overflow: "auto", background: "var(--ds-panel, #fff)", padding: 16, borderRadius: 8, color: "var(--ds-text, #111)" }
+      },
+      intentH("input", {
+        ref: inputRef,
+        "aria-label": "\u5FEB\u6377\u641C\u7D22\u6848\u4EF6",
+        "data-quick-search-input": true,
+        placeholder: "\u8F93\u5165\u6848\u53F7\u3001\u627F\u529E\u4EBA\u6216\u6807\u9898\u5173\u952E\u8BCD\uFF08Esc \u5173\u95ED\uFF09",
+        value: text,
+        onChange: (event) => search2(event.target.value),
+        style: { ...controlStyle, width: "100%" }
+      }),
+      renderSource("workbench", "\u6848\u4EF6\u5217\u8868"),
+      renderSource("search", "\u6848\u4EF6\u68C0\u7D22")
+    )
+  );
+}
+var suggestionInfo = (result, hasPage) => {
+  if (!result) return null;
+  const capability = result.capability || {};
+  const entry = result.entry || capability.entry || null;
+  if (result.mode === "routed" && entry) {
+    const target = ENTRY_NAVIGATION[entry];
+    if (!target) return { kind: "note", text: result.note || result.reason || "\u4FDD\u6301\u81EA\u7531\u5BF9\u8BDD" };
+    const pageCheck = typeof hasPage === "function" ? hasPage : () => true;
+    if (!pageCheck(target.page)) {
+      return { kind: "note", text: `\u5BF9\u5E94\u5165\u53E3\u672A\u542F\u7528\uFF08${target.page}\uFF09\uFF0C\u4FDD\u6301\u81EA\u7531\u5BF9\u8BDD` };
+    }
+    return {
+      kind: "button",
+      entry,
+      page: target.page,
+      label: target.label,
+      note: result.note || "",
+      needsRecheck: entry === "case-financial-rows"
+    };
+  }
+  const reason = result.reason || result.note || "";
+  const text = reason.includes("\u4FDD\u6301\u81EA\u7531\u5BF9\u8BDD") ? reason : `${reason || "\u4FDD\u6301\u81EA\u7531\u5BF9\u8BDD"}\uFF0C\u4FDD\u6301\u81EA\u7531\u5BF9\u8BDD`;
+  return { kind: "note", text };
+};
+var summaryOf = (result) => {
+  if (!result) return "";
+  const scope = Array.isArray(result.contextScope) && result.contextScope.length ? result.contextScope.join("\u3001") : "\u65E0";
+  const parts = [
+    `\u4EFB\u52A1\u7C7B\u578B\uFF1A${result.taskType || ""}`,
+    `\u7F6E\u4FE1\u5EA6\uFF1A${result.confidence ?? ""}`,
+    `\u4E0A\u4E0B\u6587\u8303\u56F4\uFF1A${scope}`
+  ];
+  return parts.join(" \xB7 ");
+};
+function IntentSuggestBar({ api: api2, caseId = "", hasActiveInterview = false, hasPage, onNavigateApplication, onError } = {}) {
+  const [text, setText] = import_react16.default.useState("");
+  const [model, setModel] = import_react16.default.useState("");
+  const [result, setResult] = import_react16.default.useState(null);
+  const [notice2, setNotice] = import_react16.default.useState("");
+  const [busy, setBusy] = import_react16.default.useState(false);
+  const [rechecking, setRechecking] = import_react16.default.useState(false);
+  const seqRef = import_react16.default.useRef(0);
+  const requestIdRef = import_react16.default.useRef("");
+  const cancelledRef = import_react16.default.useRef(false);
+  const identify = async () => {
+    const value = text.trim();
+    if (!value) {
+      setNotice("\u8BF7\u8F93\u5165\u660E\u786E\u7684\u4EFB\u52A1\u8BF7\u6C42");
+      setResult(null);
+      return;
+    }
+    const seq = ++seqRef.current;
+    const requestId = "intent-" + Date.now() + "-" + Math.random().toString(36).slice(2, 10);
+    requestIdRef.current = requestId;
+    cancelledRef.current = false;
+    setBusy(true);
+    setNotice("");
+    setResult(null);
+    try {
+      const response = await api2("/intent/route", {
+        text: value,
+        explicit: true,
+        hasActiveInterview: hasActiveInterview === true,
+        model: model.trim(),
+        caseId: caseId || "",
+        requestId
+      });
+      if (seq !== seqRef.current || cancelledRef.current) return;
+      setResult(response);
+    } catch (error) {
+      if (seq !== seqRef.current || cancelledRef.current) return;
+      const message = error?.message || "\u8BC6\u522B\u5931\u8D25";
+      setNotice(message);
+      onError?.(message);
+    } finally {
+      if (seq === seqRef.current) setBusy(false);
+      if (requestIdRef.current === requestId) requestIdRef.current = "";
+    }
+  };
+  const cancel = async () => {
+    cancelledRef.current = true;
+    const requestId = requestIdRef.current;
+    seqRef.current += 1;
+    requestIdRef.current = "";
+    if (requestId) {
+      try {
+        await api2("/intent/cancel", { requestId });
+      } catch {
+      }
+    }
+    setBusy(false);
+    setResult(null);
+    setNotice("\u8BC6\u522B\u5DF2\u53D6\u6D88\uFF0C\u4FDD\u6301\u81EA\u7531\u5BF9\u8BDD");
+  };
+  const onKeyDown = (event) => {
+    if (event?.key === "Escape" && (busy || requestIdRef.current)) {
+      event.preventDefault();
+      event.stopPropagation?.();
+      void cancel();
+    }
+  };
+  const openSuggestion = async (info2) => {
+    if (!result) return;
+    if (info2.needsRecheck) {
+      setRechecking(true);
+      try {
+        const checked = await api2("/intent/route", {
+          text: text.trim(),
+          explicit: true,
+          hasActiveInterview: hasActiveInterview === true,
+          model: model.trim(),
+          caseId: caseId || "",
+          recheck: true,
+          taskType: result.taskType,
+          confidence: result.confidence,
+          requestId: "recheck-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8)
+        });
+        setResult(checked);
+        if (checked?.mode !== "routed" || !checked?.entry) return;
+      } catch (error) {
+        setNotice(error?.message || "\u590D\u6838\u5931\u8D25");
+        return;
+      } finally {
+        setRechecking(false);
+      }
+    }
+    const navigated = onNavigateApplication?.(info2.page, { caseId: caseId || void 0 });
+    if (navigated === false) setNotice("\u5BF9\u5E94\u5165\u53E3\u6682\u4E0D\u53EF\u7528");
+    else setNotice("\u5DF2\u8BF7\u6C42\u6253\u5F00\uFF1A" + info2.label);
+  };
+  const info = suggestionInfo(result, hasPage);
+  return intentH(
+    "section",
+    {
+      "data-intent-suggest-bar": true,
+      onKeyDown,
+      style: { display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", marginBottom: 12 }
+    },
+    intentH("input", {
+      "aria-label": "\u4EFB\u52A1\u8BF7\u6C42",
+      "data-intent-text": true,
+      placeholder: "\u8F93\u5165\u660E\u786E\u7684\u6848\u4EF6\u4EFB\u52A1\u8BF7\u6C42\u2026",
+      value: text,
+      onChange: (event) => setText(event.target.value),
+      style: { ...controlStyle, flex: "1 1 240px" }
+    }),
+    intentH("input", {
+      "aria-label": "\u8BC6\u522B\u6A21\u578B",
+      "data-intent-model": true,
+      placeholder: "\u586B\u5199\u5177\u4F53\u6A21\u578B ID",
+      value: model,
+      onChange: (event) => setModel(event.target.value),
+      style: { ...controlStyle, width: 180 }
+    }),
+    intentH("button", {
+      type: "button",
+      "data-intent-identify": true,
+      onClick: identify,
+      disabled: busy || text.trim() === "",
+      style: controlStyle
+    }, busy ? "\u8BC6\u522B\u4E2D\u2026" : "\u8BC6\u522B\u4EFB\u52A1\u7C7B\u578B"),
+    busy && intentH("button", {
+      type: "button",
+      "data-intent-cancel": true,
+      onClick: cancel,
+      style: controlStyle
+    }, "\u53D6\u6D88"),
+    intentH(
+      "div",
+      {
+        "data-intent-result": result ? result.mode || "done" : "none",
+        "data-intent-mode": result?.mode || "",
+        "data-intent-task-type": result?.taskType || "",
+        "data-intent-confidence": result?.confidence !== void 0 && result?.confidence !== null ? String(result.confidence) : "",
+        style: { flexBasis: "100%" }
+      },
+      notice2 && intentH("p", { role: "status", "data-intent-notice": true }, notice2),
+      result && intentH(
+        import_react16.default.Fragment,
+        null,
+        intentH("p", { "data-intent-summary": true }, summaryOf(result)),
+        result.advice?.note && intentH("p", { "data-intent-advice": true, style: { color: "var(--ds-text-muted, #555)" } }, result.advice.note),
+        info?.kind === "button" ? intentH(
+          "div",
+          null,
+          intentH("button", {
+            type: "button",
+            "data-intent-suggestion": info.entry,
+            disabled: rechecking,
+            onClick: () => openSuggestion(info),
+            style: { ...controlStyle, fontWeight: 600 }
+          }, "\u6253\u5F00\u5EFA\u8BAE\u5165\u53E3\uFF1A" + info.label),
+          info.note && intentH("p", { "data-intent-note": true }, info.note)
+        ) : intentH("p", { "data-intent-reason": true }, info?.text || "")
+      )
+    )
+  );
+}
+
+// plugins/dsh-engine/cases/client/layout-editor.js
+init_define_import_meta_env();
+var import_react17 = __toESM(require("react"), 1);
 
 // plugins/dsh-engine/cases/mail-layout.js
 init_define_import_meta_env();
@@ -75609,7 +76024,7 @@ function renderLayout(document2) {
 }
 
 // plugins/dsh-engine/cases/client/layout-editor.js
-var h19 = import_react16.default.createElement;
+var h19 = import_react17.default.createElement;
 var uid = () => crypto.randomUUID();
 var logo = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAFAAAABQCAIAAAABc2X6AAABLklEQVR4nO3bS04DQQwA0ZpSjkBORzbkYKy4HZdggcSC8FESN0QUb2/LnvZoRuru7e7+gRKJkRiJkRiJkRiJkRiJkRiJkRiJkRiJ2Q3men56ZNr+cJxNKDESs+O2vb0mU7MtMRIjMbvBXFOv2YrPW3eFJUZiJEZiJEZiJEZiJEZiJEZiJEZiJEZiJEZiJEZiJEZiJEZiJEZiJEZiXJH0mu2/09j94Th4tEWmvVZ8Wc8fRs3unjqY611xU4XOnlxyMNdph2f1vHQf/M02dVHr63K/XaXPwscPpm2DN9PGl2i8W2ZHekV947YVdw9HlnrR43NF0utrXTcsLsp7s+PtutSvPZ/V+QUht/UvvT+/9NWjsf1fmP7jJEZiJEZiJEZiJEZiJEZiJEZi/O0CftoLRdw8WOumaJ8AAAAASUVORK5CYII=";
 function fresh(type) {
@@ -75682,10 +76097,10 @@ function download3(name2, value, mime) {
 }
 var flex = { display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" };
 function LayoutEditor({ caseId, api: api2, apply }) {
-  const [doc2, set] = (0, import_react16.useState)(initial), [items, list] = (0, import_react16.useState)([]), [meta2, bind] = (0, import_react16.useState)({ revision: 0, title: "\u9080\u8BF7" });
-  const [mode, show2] = (0, import_react16.useState)("\u7F16\u8F91"), [mobile, resize] = (0, import_react16.useState)(false), [notice2, say] = (0, import_react16.useState)(""), [busy, lock] = (0, import_react16.useState)(false);
-  const [type, pick] = (0, import_react16.useState)("Text"), [json2, update] = (0, import_react16.useState)(""), [dirty, mark] = (0, import_react16.useState)(true);
-  const dragged = (0, import_react16.useRef)(null), file2 = (0, import_react16.useRef)(null);
+  const [doc2, set] = (0, import_react17.useState)(initial), [items, list] = (0, import_react17.useState)([]), [meta2, bind] = (0, import_react17.useState)({ revision: 0, title: "\u9080\u8BF7" });
+  const [mode, show2] = (0, import_react17.useState)("\u7F16\u8F91"), [mobile, resize] = (0, import_react17.useState)(false), [notice2, say] = (0, import_react17.useState)(""), [busy, lock] = (0, import_react17.useState)(false);
+  const [type, pick] = (0, import_react17.useState)("Text"), [json2, update] = (0, import_react17.useState)(""), [dirty, mark] = (0, import_react17.useState)(true);
+  const dragged = (0, import_react17.useRef)(null), file2 = (0, import_react17.useRef)(null);
   const call = (action, p = {}) => api2("/mail/builder/templates", { action, caseId, ...p });
   const load = async () => list((await call("list")).items);
   const run = async (fn) => {
@@ -75699,7 +76114,7 @@ function LayoutEditor({ caseId, api: api2, apply }) {
       lock(false);
     }
   };
-  (0, import_react16.useEffect)(() => {
+  (0, import_react17.useEffect)(() => {
     void run(load);
   }, []);
   const button9 = (name2, fn, disabled) => h19("button", { type: "button", disabled: disabled || busy, onClick: () => run(fn) }, name2);
@@ -75886,10 +76301,10 @@ function LayoutEditor({ caseId, api: api2, apply }) {
 }
 
 // plugins/dsh-engine/cases/client/cases-client-source.js
-var React19 = require("react");
-var h21 = React19.createElement;
-var { BriefCorrection, OpinionButton } = createBriefTools(React19);
-var { useState: useState21, useEffect: useEffect18, useRef: useRef18 } = React19;
+var React20 = require("react");
+var h21 = React20.createElement;
+var { BriefCorrection, OpinionButton } = createBriefTools(React20);
+var { useState: useState21, useEffect: useEffect18, useRef: useRef18 } = React20;
 var NotesRoot2 = (init_doc-worker_entry(), __toCommonJS(doc-worker_entry_exports)).default;
 var API2 = "/v1/dsh/plugin-api/api/juscite-cases";
 var color = { text: "var(--ds-text)", muted: "var(--ds-text-muted)", border: "var(--ds-border)", card: "var(--ds-panel)", background: "var(--ds-background)", danger: "var(--ds-danger)" };
@@ -76228,7 +76643,7 @@ function ContractTablesPanel() {
     choice("\u4EA4\u6613", deal?.deal.id || "", chooseDeal, deals.map((item) => [item.id, item.title])),
     deal && choice("\u5408\u540C", contract?.id || "", chooseContract, deal.contracts.map((item) => [item.id, item.name])),
     contract && h21(
-      React19.Fragment,
+      React20.Fragment,
       null,
       h21(
         "div",
@@ -77886,7 +78301,7 @@ function OutputLifecyclePanel({ caseId, task: task2, onRun, busy, openTask }) {
     { "aria-label": "\u7814\u5224\u4EA7\u7269" },
     h21("h4", null, "\u7814\u5224\u4EA7\u7269\u4E0E\u6D3B\u52A8"),
     selected2 && h21(
-      React19.Fragment,
+      React20.Fragment,
       null,
       h21("p", null, names2[selected2.status] + " \xB7 \u4E3B\u6863 r" + selected2.sourceRevision + " \xB7 \u8BC4\u5206 " + (selected2.rating ?? "\u672A\u8BC4")),
       data2.related.length > 1 && h21("label", null, "\u540C\u4E00\u6D88\u606F\u7684\u4EA7\u7269 ", h21(
@@ -77936,7 +78351,7 @@ function OutputLifecyclePanel({ caseId, task: task2, onRun, busy, openTask }) {
         h21("option", { value: "ocr" }, "\u533A\u57DF OCR")
       )),
       origin !== "manual" && h21(
-        React19.Fragment,
+        React20.Fragment,
         null,
         h21("input", { "aria-label": "\u539F\u4EF6\u7F16\u53F7", value: fid, placeholder: "\u539F\u4EF6\u7F16\u53F7", onChange: (e) => setFid(e.target.value) }),
         h21("input", { "aria-label": "\u539F\u4EF6\u9875\u7801", type: "number", min: 1, value: page3, onChange: (e) => setPage(e.target.value) })
@@ -79830,7 +80245,7 @@ function renderTelemetrySection({ caseId, api: requestApi }) {
     error && h21("p", { role: "alert", style: { color: color.danger } }, error),
     notice2 && h21("p", { role: "status" }, notice2),
     !summary ? !error && h21("p", { style: { color: color.muted } }, "\u6B63\u5728\u8BFB\u53D6\u672C\u6848\u7528\u91CF\u2026") : h21(
-      React19.Fragment,
+      React20.Fragment,
       null,
       summary.partial && h21("p", { role: "status", "data-telemetry-partial": true, style: { color: color.danger } }, "\u90E8\u5206\u7ED3\u679C\uFF1A" + (summary.partialReason || "\u805A\u5408\u672A\u5B8C\u6574")),
       h21("p", { "data-telemetry-totals": true }, `\u7EBF\u7A0B ${summary.threads} \xB7 \u8BF7\u6C42 ${summary.requests} \xB7 token ${summary.tokens.total}\uFF08\u8F93\u5165 ${summary.tokens.input} / \u8F93\u51FA ${summary.tokens.output} / \u63A8\u7406 ${summary.tokens.reasoning} / \u7F13\u5B58\u8BFB ${summary.tokens.cacheRead} / \u7F13\u5B58\u5199 ${summary.tokens.cacheWrite}\uFF09`),
@@ -80440,7 +80855,7 @@ function EvidenceConfirmAction({ row: row9, api: requestApi, onConfirmed }) {
     } })
   );
 }
-function CaseApplication({ navigationTarget, onNavigateApplication, activeThreadId, onSelectThread, onAskAgent, pendingIntent, ackApplicationIntent, runApplicationIntent } = {}) {
+function CaseApplication({ navigationTarget, onNavigateApplication, activeThreadId, onSelectThread, onAskAgent, pendingIntent, ackApplicationIntent, runApplicationIntent, hasPage, hasActiveInterview } = {}) {
   const [rows, setRows] = useState21([]), [procedures, setProcedures] = useState21({});
   const [query2, setQuery] = useState21(""), [status, setStatus] = useState21("");
   const [courtFilter, setCourtFilter] = useState21(""), [roleFilter, setRoleFilter] = useState21("");
@@ -80456,6 +80871,7 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
   const [coverage, setCoverage] = useState21(null), [coverageForm, setCoverageForm] = useState21(null), [waiverOpen, setWaiverOpen] = useState21(false), [waiverText, setWaiverText] = useState21("");
   const [analysisFocus, setAnalysisFocus] = useState21(0);
   const [evidenceFocus, setEvidenceFocus] = useState21(null);
+  const [quickOpen, setQuickOpen] = useState21(false);
   const viewRequest = useRef18(0), navigationRef = useRef18(navigationTarget), runRequest = useRef18(0);
   navigationRef.current = navigationTarget;
   const superseded = () => Object.assign(new Error("\u6848\u4EF6\u89C6\u56FE\u5DF2\u5207\u6362"), { code: "view_superseded" });
@@ -80466,6 +80882,18 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
     if (navigationRef.current !== intent) throw superseded();
     return value;
   };
+  useEffect18(() => {
+    const onShortcut = (event) => {
+      if ((event.ctrlKey || event.metaKey) && String(event.key || "").toLowerCase() === "k") {
+        event.preventDefault?.();
+        setQuickOpen(true);
+      }
+    };
+    if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("keydown", onShortcut);
+    return () => {
+      if (typeof window !== "undefined" && window.removeEventListener) window.removeEventListener("keydown", onShortcut);
+    };
+  }, []);
   const targetNodeRef = useRef18(null);
   const targetEvidenceRef = useRef18(null);
   const [filters, setFilters] = useState21({ sort: "updated", order: "desc", asOf: (/* @__PURE__ */ new Date()).toLocaleDateString("sv-SE") });
@@ -80787,7 +81215,7 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
       "header",
       { style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 20 } },
       h21("div", null, h21("h1", { style: { margin: "0 0 5px", fontSize: 22, fontWeight: 600 } }, "\u6848\u4EF6"), h21("span", { style: { color: color.muted } }, `${visible.length} \u4EF6${visible.length !== rows.length ? ` / \u5168\u90E8 ${rows.length} \u4EF6` : ""} \xB7 \u672C\u673A\u4FDD\u5B58`)),
-      h21("div", { style: { display: "flex", gap: 8 } }, button8("\u5237\u65B0", () => run(async () => {
+      h21("div", { style: { display: "flex", gap: 8 } }, button8("\u5FEB\u6377\u641C\u7D22", () => setQuickOpen(true), false, { "data-open-quick-search": true, "aria-label": "\u5FEB\u6377\u641C\u7D22\u6848\u4EF6" }), button8("\u5237\u65B0", () => run(async () => {
         await refresh();
         if (selected2 && !form2) await open(selected2.case.id);
       }), busy), button8("\u65B0\u5EFA\u6848\u4EF6", () => {
@@ -80797,6 +81225,16 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
         setNotice("");
       }, busy))
     ),
+    // P13-W21（G026/A0617）：顶栏一次挂载意图建议条；快捷搜索浮层（Ctrl+K/按钮打开，Esc 还焦点）。
+    h21(
+      "div",
+      { "data-intent-bar-mount": true },
+      h21(IntentSuggestBar, { api, caseId: selected2?.case?.id || navigationTarget?.caseId || "", hasActiveInterview: hasActiveInterview === true, hasPage, onNavigateApplication, onError: (message) => setError(message) })
+    ),
+    h21(QuickSearchPanel, { open: quickOpen, onClose: () => setQuickOpen(false), api, onOpen: (id2) => {
+      setQuickOpen(false);
+      run(() => open(id2));
+    } }),
     error && h21("div", { role: "alert", style: { color: color.danger, marginBottom: 12 } }, error),
     notice2 && h21("div", { role: "status", style: { marginBottom: 12 } }, notice2),
     h21(AnalysisTools, { refresh }),
@@ -80842,7 +81280,7 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
         setError("");
       }, busy))
     ) : h21(
-      React19.Fragment,
+      React20.Fragment,
       null,
       h21(
         "div",
@@ -80876,7 +81314,7 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
         else if (!onNavigateApplication?.(row9.kind === "deadline" ? "butler-deadlines" : "hearing-calendar", { caseId: row9.caseId, sourceId: row9.id })) setError("\u6765\u6E90\u5165\u53E3\u4E0D\u53EF\u7528");
       } }),
       trashRows === null ? h21(
-        React19.Fragment,
+        React20.Fragment,
         null,
         h21("div", { style: { overflowX: "auto" } }, h21(
           "table",
@@ -80975,7 +81413,7 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
           { "data-case-coverage": true, "aria-label": "\u65E5\u7A0B\u590D\u67E5", style: { border: "1px solid var(--ds-border)", borderRadius: 6, padding: 14, margin: "14px 0" } },
           h21("h3", { style: { margin: "0 0 6px", fontSize: 14 } }, "\u65E5\u7A0B\u590D\u67E5"),
           !coverage ? h21("p", { style: { color: color.muted } }, "\u6B63\u5728\u8BFB\u53D6\u65E5\u7A0B\u8986\u76D6\u2026") : coverage.unavailable ? h21("p", { role: "note", style: { color: color.danger } }, "schedule \u8BFB\u9762\u4E0D\u53EF\u8FBE\uFF08coverage unavailable\uFF09\uFF0C\u672C\u6B21\u4E0D\u5224\u7F3A\u5931\uFF1A" + (coverage.reason || "")) : h21(
-            React19.Fragment,
+            React20.Fragment,
             null,
             h21("p", { style: { color: color.muted } }, `\u5F00\u653E\u767B\u8BB0\uFF1A\u671F\u9650 ${coverage.open.deadline} \xB7 \u5EAD\u671F ${coverage.open.hearing} \xB7 \u65E5\u7A0B/\u590D\u67E5 ${coverage.open.review}\u3002\u57FA\u7840\u7F3A\u53E3=\u5728\u529E\u6848\u65E0\u4EFB\u4F55\u4E0B\u4E00\u6B21\u5F00\u653E\u65E5\u7A0B/\u590D\u67E5\uFF1B\u58F0\u660E\u8981\u6C42\u7F3A\u53E3\u6309\u4EBA\u5DE5\u58F0\u660E\u53E6\u5217\uFF1B\u4E0D\u4ECE 23 \u8282\u70B9\u540D\u5B57\u81EA\u52A8\u7B97\u671F\u9650\u3002`),
             coverage.reviewWaiverReason ? h21("p", { "data-coverage-waiver": true }, "\u4E0D\u9002\u7528\u58F0\u660E\uFF1A" + coverage.reviewWaiverReason) : null,
@@ -81179,7 +81617,7 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
               button8("\u8C03\u6574\u8282\u70B9", () => setNodeEditing({ id: node.id, name: node.name, dueDate: node.dueDate || "" }), busy, { "aria-label": "\u8C03\u6574\u8282\u70B9 " + node.name }),
               button8("\u2191", () => moveNode(node, "up"), busy || index === 0, { "aria-label": "\u4E0A\u79FB\u8282\u70B9 " + node.name }),
               button8("\u2193", () => moveNode(node, "down"), busy || index === selected2.nodes.length - 1, { "aria-label": "\u4E0B\u79FB\u8282\u70B9 " + node.name }),
-              task2 ? h21(React19.Fragment, null, button8("\u5F85\u529E \xB7 " + ({ queued: "\u5F85\u529E", done: "\u5DF2\u5B8C\u6210", cancelled: "\u5DF2\u53D6\u6D88" }[task2.status] || task2.status), () => navigateCaseLink("butler-tasks", { caseId: selected2.case.id, sourceId: task2.id }), busy, { "aria-label": "\u67E5\u770B\u8282\u70B9\u5F85\u529E " + node.name }), button8("\u540C\u6B65\u5F85\u529E\u72B6\u6001", () => commitNodeState(node, node.status), busy, { "aria-label": "\u540C\u6B65\u8282\u70B9\u5F85\u529E " + node.name })) : node.status !== "done" && button8("\u5173\u8054\u6216\u751F\u6210\u5F85\u529E", () => run(async () => {
+              task2 ? h21(React20.Fragment, null, button8("\u5F85\u529E \xB7 " + ({ queued: "\u5F85\u529E", done: "\u5DF2\u5B8C\u6210", cancelled: "\u5DF2\u53D6\u6D88" }[task2.status] || task2.status), () => navigateCaseLink("butler-tasks", { caseId: selected2.case.id, sourceId: task2.id }), busy, { "aria-label": "\u67E5\u770B\u8282\u70B9\u5F85\u529E " + node.name }), button8("\u540C\u6B65\u5F85\u529E\u72B6\u6001", () => commitNodeState(node, node.status), busy, { "aria-label": "\u540C\u6B65\u8282\u70B9\u5F85\u529E " + node.name })) : node.status !== "done" && button8("\u5173\u8054\u6216\u751F\u6210\u5F85\u529E", () => run(async () => {
                 const result = await caseRequest("/workbench/node-task", { caseId: selected2.case.id, nodeId: node.id });
                 await open(selected2.case.id);
                 setNotice(result.partial?.task || (result.task.status === "cancelled" ? "\u539F\u5F85\u529E\u5DF2\u88AB\u7528\u6237\u53D6\u6D88\uFF0C\u672C\u6B21\u4FDD\u7559\u5176\u72B6\u6001\u3002" : "\u771F\u5B9E\u5F85\u529E\u5DF2\u5173\u8054\uFF0C\u540C\u6765\u6E90\u91CD\u8BD5\u4E0D\u91CD\u590D\u6216\u8986\u76D6\u4EBA\u5DE5\u5185\u5BB9\u3002"));
@@ -81263,12 +81701,12 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
           h21(CitationAnchorPanel, { caseId: selected2.case.id, evidence }),
           h21(CourtPresentPanel, { caseId: selected2.case.id, evidence, api: caseRequest })
         ),
-        tab2 === "evidence" && h21(React19.Fragment, { key: "brief-tools-" + selected2.case.id }, h21(BriefCorrection, { caseId: selected2.case.id, api: caseRequest }), h21(OpinionButton, { caseId: selected2.case.id, api: caseRequest })),
+        tab2 === "evidence" && h21(React20.Fragment, { key: "brief-tools-" + selected2.case.id }, h21(BriefCorrection, { caseId: selected2.case.id, api: caseRequest }), h21(OpinionButton, { caseId: selected2.case.id, api: caseRequest })),
         tab2 === "interview" && h21(InterviewsPanel, { key: selected2.case.id, caseId: selected2.case.id, api, button: button8, evidence, download: downloadContractFile }),
         tab2 === "interview" && h21(CaseInterviewFiles, { caseId: selected2.case.id, owner: selected2.case.owner }),
         /* P01-W53 回邮短码 tab：短码地址管理 + 待核草稿确认/驳回 + 签名/解析失败如实标注。 */
         tab2 === "mail" && h21(
-          React19.Fragment,
+          React20.Fragment,
           { key: selected2.case.id },
           h21(DiscussionPanel, { caseId: selected2.case.id }),
           h21(FaxPage, { caseId: selected2.case.id }),
@@ -81721,7 +82159,7 @@ function ProjectHandoff({ project, services }) {
     button8(data2 ? "\u5237\u65B0\u4EA4\u63A5" : "\u67E5\u770B\u9879\u76EE\u4EFB\u52A1", () => act("list"), busy),
     message && h21("p", { role: "status" }, message),
     data2 && h21(
-      React19.Fragment,
+      React20.Fragment,
       null,
       h21("p", null, "\u5DF2\u5B8C\u6210 " + data2.completed + " / " + data2.total + "\uFF08\u4E0D\u542B\u53D6\u6D88\uFF09\u3002\u6284\u9001\u4E0D\u8BA1\u5206\u5DE5\uFF0C\u6D88\u606F\u4EC5\u751F\u6210\u8349\u7A3F\u3002"),
       button8("\u751F\u6210\u4EA4\u63A5\u5355", () => setPreview([project.title, ...data2.tasks.map(summary)].join("\n\n")), busy),
@@ -84082,7 +84520,7 @@ function MailApplication({ navigationTarget, onNavigateApplication } = {}) {
         { value: accountForm.transport || "smtp", onChange: (e) => setAccountForm({ ...accountForm, transport: e.target.value }) },
         ...["smtp", "graph", "mailgun", "sendgrid"].map((id2) => h21("option", { key: id2, value: id2 }, id2))
       )),
-      accountForm.transport === "graph" && h21(React19.Fragment, null, field5("\u79DF\u6237", "graph_tenant", accountForm, setAccountForm), field5("\u5E94\u7528 ID", "graph_client_id", accountForm, setAccountForm), field5("Graph \u7528\u6237", "graph_user", accountForm, setAccountForm)),
+      accountForm.transport === "graph" && h21(React20.Fragment, null, field5("\u79DF\u6237", "graph_tenant", accountForm, setAccountForm), field5("\u5E94\u7528 ID", "graph_client_id", accountForm, setAccountForm), field5("Graph \u7528\u6237", "graph_user", accountForm, setAccountForm)),
       ...["smtp", "imap"].map((channel) => h21("fieldset", { key: channel, style: { border: "1px solid var(--ds-border)", padding: 12, minWidth: 0 } }, h21("legend", null, channel.toUpperCase()), h21("div", { className: "mail-fields" }, field5(channel.toUpperCase() + "\u670D\u52A1\u5668", channel + "_host", accountForm, setAccountForm), field5(channel.toUpperCase() + "\u7AEF\u53E3", channel + "_port", accountForm, setAccountForm, "number"), field5(channel.toUpperCase() + "\u767B\u5F55\u8D26\u53F7", channel + "_username", accountForm, setAccountForm), h21("label", null, channel.toUpperCase() + "\u52A0\u5BC6\u65B9\u5F0F", h21("select", { "aria-label": channel.toUpperCase() + "\u52A0\u5BC6\u65B9\u5F0F", value: accountForm[channel + "_security"], onChange: (e) => setAccountForm({ ...accountForm, [channel + "_security"]: e.target.value }) }, h21("option", { value: "tls" }, "TLS"), h21("option", { value: "starttls" }, "STARTTLS"), h21("option", { value: "plain" }, "\u660E\u6587\uFF08\u4EC5\u672C\u673A\u5408\u6210\u6D4B\u8BD5\uFF09"))), field5(channel === "smtp" && accountForm.transport && accountForm.transport !== "smtp" ? "\u670D\u52A1\u5BC6\u94A5" : channel.toUpperCase() + "\u5BC6\u7801\u6216\u6388\u6743\u7801", channel + "_password", accountForm, setAccountForm, "password"), channel === "imap" && field5("IMAP\u6587\u4EF6\u5939", "mailbox", accountForm, setAccountForm))))
     ), h21("p", { className: "mail-muted" }, "\u5DF2\u6709\u5BC6\u7801\u7559\u7A7A\u5219\u4FDD\u7559\u3002\u8FDC\u7A0B\u90AE\u7BB1\u5FC5\u987B\u4F7F\u7528TLS\u6216STARTTLS\uFF1B\u4FDD\u5B58\u914D\u7F6E\u4E0D\u9A8C\u8BC1\u8D26\u53F7\u3001\u4E0D\u53D1\u9001\u90AE\u4EF6\u3002"), h21("div", { className: "mail-actions" }, h21("button", { type: "submit", style: primaryControl, disabled: busy }, "\u4FDD\u5B58\u90AE\u7BB1\u8D26\u53F7"), button8("\u53D6\u6D88\u90AE\u7BB1\u7F16\u8F91", () => {
       setAccountForm(null);
@@ -84124,7 +84562,7 @@ function MailApplication({ navigationTarget, onNavigateApplication } = {}) {
       setDraft(null);
       setNotice("\u5DF2\u53D6\u6D88\uFF0C\u672C\u6B21\u8349\u7A3F\u4FEE\u6539\u672A\u4FDD\u5B58\u3002");
     }, busy))) : h21(
-      React19.Fragment,
+      React20.Fragment,
       null,
       h21("div", { className: "mail-fields" }, h21("label", null, "\u7B5B\u9009\u90AE\u7BB1", h21("select", { "aria-label": "\u7B5B\u9009\u90AE\u7BB1", value: accountId, onChange: (e) => {
         setAccountId(e.target.value);
@@ -84187,12 +84625,12 @@ function MailApplication({ navigationTarget, onNavigateApplication } = {}) {
         }), busy), current.direction === "inbound" && button8("\u56DE\u590D\u6B64\u90AE\u4EF6", () => compose(current, true), busy), current.direction === "outbound" && button8(["draft", "failed"].includes(current.status) ? "\u7F16\u8F91\u6B64\u8349\u7A3F" : "\u53E6\u5B58\u65B0\u8349\u7A3F", () => compose(current), busy), current.direction === "outbound" && ["draft", "failed", "partially_sent"].includes(current.status) && button8(current.status === "partially_sent" ? "\u91CD\u8BD5\u88AB\u62D2\u6536\u4EF6\u4EBA" : "\u6838\u5BF9\u5E76\u53D1\u9001", () => setConfirm({ message: current }), busy || live, { style: primaryControl })), current.status === "unknown" && h21("p", { role: "note", style: { color: color.danger } }, "\u63A5\u7EB3\u72B6\u6001\u672A\u77E5\u3002\u8BF7\u6838\u5BF9\u670D\u52A1\u5668\u540E\u518D\u51B3\u5B9A\uFF0C\u7CFB\u7EDF\u4E0D\u81EA\u52A8\u91CD\u53D1\uFF1B\u53E6\u5B58\u8349\u7A3F\u5C06\u4EA7\u751F\u65B0\u7684\u90AE\u4EF6\u3002"), current.rejected.length > 0 && h21("p", null, "\u670D\u52A1\u5668\u62D2\u6536\uFF1A" + current.rejected.map((row9) => row9.address + " (" + row9.code + ")").join("\u3001")))
       ) : threads.length ? h21("table", { "aria-label": "\u90AE\u4EF6\u7EBF\u7A0B\u8868", style: { width: "100%", borderCollapse: "collapse", marginTop: 16 } }, h21("thead", null, h21("tr", null, ["\u4E3B\u9898", "\u5F80\u6765 / \u72B6\u6001", "\u6848\u4EF6 / \u672A\u8BFB"].map((text) => h21("th", { key: text, style: leadCell }, text)))), h21("tbody", null, threads.map((row9) => h21("tr", { key: row9.id }, h21("td", { style: leadCell }, button8(row9.subject || "\u672A\u547D\u540D\u90AE\u4EF6", () => run(() => openThread(row9.id)), busy)), h21("td", { style: leadCell }, row9.last?.sender, h21("div", { className: "mail-muted" }, names2[row9.last?.status] || row9.last?.status)), h21("td", { style: leadCell }, cases.find((value) => value.id === row9.case_id)?.title || "\u672A\u5173\u8054", h21("div", { className: "mail-muted" }, `${row9.messages}\u5C01 \xB7 ${row9.unread}\u672A\u8BFB`)))))) : h21("p", { className: "mail-muted", style: { marginTop: 24 } }, "\u5F53\u524D\u8303\u56F4\u6CA1\u6709\u90AE\u4EF6\uFF0C\u53EF\u5199\u8349\u7A3F\u3001\u6536\u53D6\u90AE\u4EF6\u6216\u5BFC\u5165EML\u539F\u4EF6\u3002")
     ),
-    confirm2 && h21("div", { role: "dialog", "aria-label": confirm2.disable ? "\u786E\u8BA4\u505C\u7528\u90AE\u7BB1" : "\u786E\u8BA4\u53D1\u4FE1", className: "mail-card", style: { borderColor: "var(--ds-accent)" } }, confirm2.disable ? h21(React19.Fragment, null, h21("p", null, "\u505C\u7528\u90AE\u7BB1\u5E76\u6E05\u7406\u5BC6\u94A5\u94FE\u4E2D\u7684\u6B64\u8D26\u53F7\u5BC6\u7801\uFF1F\u5386\u53F2\u90AE\u4EF6\u4FDD\u7559\u3002"), button8("\u786E\u8BA4\u505C\u7528\u5E76\u6E05\u7406\u5BC6\u7801", () => run(async () => {
+    confirm2 && h21("div", { role: "dialog", "aria-label": confirm2.disable ? "\u786E\u8BA4\u505C\u7528\u90AE\u7BB1" : "\u786E\u8BA4\u53D1\u4FE1", className: "mail-card", style: { borderColor: "var(--ds-accent)" } }, confirm2.disable ? h21(React20.Fragment, null, h21("p", null, "\u505C\u7528\u90AE\u7BB1\u5E76\u6E05\u7406\u5BC6\u94A5\u94FE\u4E2D\u7684\u6B64\u8D26\u53F7\u5BC6\u7801\uFF1F\u5386\u53F2\u90AE\u4EF6\u4FDD\u7559\u3002"), button8("\u786E\u8BA4\u505C\u7528\u5E76\u6E05\u7406\u5BC6\u7801", () => run(async () => {
       const value = await api("/mail/accounts/disable", { id: confirm2.disable.id, expectedRevision: confirm2.disable.revision });
       setConfirm(null);
       await load();
       setNotice(value.partial?.credentials || "\u90AE\u7BB1\u5DF2\u505C\u7528\uFF0C\u5BC6\u7801\u5DF2\u6E05\u7406\u3002");
-    }), busy), button8("\u53D6\u6D88\u505C\u7528\u90AE\u7BB1", () => setConfirm(null), busy)) : h21(React19.Fragment, null, h21("h2", null, "\u786E\u8BA4\u53D1\u9001\u6B64\u90AE\u4EF6"), h21("p", null, "\u4E3B\u9898\uFF1A" + confirm2.message.subject), h21("p", null, "\u672C\u6B21\u6536\u4EF6\u4EBA\uFF1A" + (confirm2.message.status === "partially_sent" ? confirm2.message.rejected.map((row9) => row9.address) : confirm2.message.content.recipients).join("\u3001")), h21("p", null, "\u786E\u8BA4\u540E\u5C06\u8FDE\u63A5\u90AE\u7BB1\u670D\u52A1\u5668\u5E76\u63D0\u4EA4\u539F\u4EF6\u3002\u90E8\u5206\u62D2\u6536\u91CD\u8BD5\u53EA\u53D1\u9001\u7ED9\u6B64\u524D\u88AB\u62D2\u6536\u7684\u5730\u5740\u3002"), h21("div", { className: "mail-actions" }, button8("\u786E\u8BA4\u53D1\u9001\u90AE\u4EF6", () => run(async () => {
+    }), busy), button8("\u53D6\u6D88\u505C\u7528\u90AE\u7BB1", () => setConfirm(null), busy)) : h21(React20.Fragment, null, h21("h2", null, "\u786E\u8BA4\u53D1\u9001\u6B64\u90AE\u4EF6"), h21("p", null, "\u4E3B\u9898\uFF1A" + confirm2.message.subject), h21("p", null, "\u672C\u6B21\u6536\u4EF6\u4EBA\uFF1A" + (confirm2.message.status === "partially_sent" ? confirm2.message.rejected.map((row9) => row9.address) : confirm2.message.content.recipients).join("\u3001")), h21("p", null, "\u786E\u8BA4\u540E\u5C06\u8FDE\u63A5\u90AE\u7BB1\u670D\u52A1\u5668\u5E76\u63D0\u4EA4\u539F\u4EF6\u3002\u90E8\u5206\u62D2\u6536\u91CD\u8BD5\u53EA\u53D1\u9001\u7ED9\u6B64\u524D\u88AB\u62D2\u6536\u7684\u5730\u5740\u3002"), h21("div", { className: "mail-actions" }, button8("\u786E\u8BA4\u53D1\u9001\u90AE\u4EF6", () => run(async () => {
       const value = await api("/mail/send", { id: confirm2.message.id, expectedRevision: confirm2.message.revision, confirm_send: true });
       setConfirm(null);
       setJobs((rows) => [value.job, ...rows]);
@@ -84352,7 +84790,7 @@ function CourierApplication({ navigationTarget, onNavigateApplication } = {}) {
       }, style: { marginTop: 16 } }, h21("p", { className: "courier-muted" }, "\u660E\u786E\u65E5\u671F\u540E\u5EFA\u7ACB\u4E00\u4E2A\u771F\u5B9E\u6848\u4EF6\u5DE5\u4F5C\u8282\u70B9\u5E76\u4EA4\u7531\u5F85\u529E\u6A21\u5757\u6D3E\u751F\uFF1B\u91CD\u8BD5\u590D\u7528\u539F\u8282\u70B9/\u4E8B\u9879\uFF0C\u4E0D\u4F1A\u66FF\u4F60\u6539\u671F\u6216\u6062\u590D\u5DF2\u53D6\u6D88\u4E8B\u9879\u3002"), h21("label", null, "\u5FEB\u9012\u8DDF\u8FDB\u65E5 ", h21("input", { "aria-label": "\u5FEB\u9012\u8DDF\u8FDB\u65E5", type: "date", required: true, value: due, style: control2, onChange: (e) => setDue(e.target.value) })), h21("div", { className: "courier-actions", style: { marginTop: 10 } }, h21("button", { type: "submit", style: primaryControl, disabled: busy }, "\u786E\u8BA4\u751F\u6210\u8DDF\u8FDB\u5F85\u529E"), button8("\u53D6\u6D88\u751F\u6210\u8DDF\u8FDB\u5F85\u529E", () => setRemind(false), busy))),
       h21("h3", { style: { marginTop: 24 } }, "\u767B\u8BB0\u4E0E\u4FEE\u6539\u5386\u53F2"),
       h21("ol", null, selected2.events.map((row9) => h21("li", { key: row9.id, style: { margin: "12px 0" } }, h21("strong", null, ({ registered: "\u521D\u6B21\u767B\u8BB0", edit: "\u4FEE\u6539\u8BB0\u5F55", archive: "\u5F52\u6863\u53D8\u66F4", reminder: "\u8DDF\u8FDB\u5F85\u529E", note: "\u8DDF\u8FDB\u5907\u6CE8", dispatched: "\u5BC4\u51FA\u767B\u8BB0", in_transit: "\u9014\u4E2D\u8DDF\u8FDB", delivered: "\u7B7E\u6536\u767B\u8BB0", exception: "\u5F02\u5E38\u8BB0\u5F55", cancelled: "\u64A4\u9500\u767B\u8BB0" }[row9.kind] || row9.kind) + " \xB7 " + (row9.event_on || "\u53D1\u751F\u65E5\u671F\u672A\u767B\u8BB0")), h21("p", { style: { whiteSpace: "pre-wrap" } }, row9.detail.note || row9.detail.reason || (row9.kind === "archive" ? row9.detail.archived ? "\u5DF2\u5F52\u6863" : "\u5DF2\u6062\u590D" : "\u672C\u6B21\u8BF7\u6C42\u8DDF\u8FDB\u65E5\uFF1A" + row9.detail.due)), row9.kind === "edit" && h21("p", { className: "courier-muted" }, "\u5355\u53F7\uFF1A" + (row9.detail.before.tracking_no || "\u672A\u767B\u8BB0") + " \u2192 " + (row9.detail.after.tracking_no || "\u672A\u767B\u8BB0") + "\uFF1B\u72B6\u6001\uFF1A" + labels2[row9.detail.before.status] + " \u2192 " + labels2[row9.detail.after.status]), h21("small", { className: "courier-muted" }, "\u8BB0\u5F55\u4E8E " + new Date(row9.created_at).toLocaleString()))))
-    ) : h21(React19.Fragment, null, h21("div", { className: "courier-fields" }, h21("label", null, "\u641C\u7D22\u5BC4\u6536\u8BB0\u5F55", h21("input", { "aria-label": "\u641C\u7D22\u5BC4\u6536\u8BB0\u5F55", value: query2, placeholder: "\u4E3B\u9898\u3001\u5355\u53F7\u3001\u627F\u8FD0\u4EBA\u6216\u6750\u6599\u8BF4\u660E", onChange: (e) => setQuery(e.target.value) })), chooseCase(caseId, setCaseId, "\u7B5B\u9009\u5BC4\u6536\u6848\u4EF6"), h21("label", null, "\u7B5B\u9009\u5BC4\u6536\u72B6\u6001", h21("select", { "aria-label": "\u7B5B\u9009\u5BC4\u6536\u72B6\u6001", value: status, onChange: (e) => setStatus(e.target.value) }, h21("option", { value: "" }, "\u5168\u90E8\u72B6\u6001"), Object.entries(labels2).map(([key2, label]) => h21("option", { key: key2, value: key2 }, label)))), h21("label", null, "\u5BC4\u6536\u6392\u5E8F", h21("select", { "aria-label": "\u5BC4\u6536\u6392\u5E8F", value: sort, onChange: (e) => setSort(e.target.value) }, Object.entries({ updated: "\u6700\u8FD1\u4FEE\u6539", sent: "\u5BC4\u51FA\u65E5\u671F", received: "\u7B7E\u6536\u65E5\u671F", title: "\u4E3B\u9898" }).map(([key2, label]) => h21("option", { key: key2, value: key2 }, label)))), h21("label", null, "\u5BC4\u6536\u5F52\u6863\u8303\u56F4", h21("select", { "aria-label": "\u5BC4\u6536\u5F52\u6863\u8303\u56F4", value: archive, onChange: (e) => setArchive(e.target.value) }, h21("option", { value: "active" }, "\u672A\u5F52\u6863"), h21("option", { value: "archived" }, "\u5DF2\u5F52\u6863"), h21("option", { value: "all" }, "\u5168\u90E8")))), h21("div", { className: "courier-actions", style: { marginTop: 14 } }, button8("\u5BFC\u51FA\u5BC4\u6536JSON", () => exportRows("json"), busy), button8("\u5BFC\u51FA\u5BC4\u6536CSV", () => exportRows("csv"), busy), h21("label", null, "\u5BFC\u5165\u5BC4\u6536JSON ", h21("input", { "aria-label": "\u5BFC\u5165\u5BC4\u6536JSON", type: "file", accept: ".json,application/json", disabled: busy, onChange: (e) => {
+    ) : h21(React20.Fragment, null, h21("div", { className: "courier-fields" }, h21("label", null, "\u641C\u7D22\u5BC4\u6536\u8BB0\u5F55", h21("input", { "aria-label": "\u641C\u7D22\u5BC4\u6536\u8BB0\u5F55", value: query2, placeholder: "\u4E3B\u9898\u3001\u5355\u53F7\u3001\u627F\u8FD0\u4EBA\u6216\u6750\u6599\u8BF4\u660E", onChange: (e) => setQuery(e.target.value) })), chooseCase(caseId, setCaseId, "\u7B5B\u9009\u5BC4\u6536\u6848\u4EF6"), h21("label", null, "\u7B5B\u9009\u5BC4\u6536\u72B6\u6001", h21("select", { "aria-label": "\u7B5B\u9009\u5BC4\u6536\u72B6\u6001", value: status, onChange: (e) => setStatus(e.target.value) }, h21("option", { value: "" }, "\u5168\u90E8\u72B6\u6001"), Object.entries(labels2).map(([key2, label]) => h21("option", { key: key2, value: key2 }, label)))), h21("label", null, "\u5BC4\u6536\u6392\u5E8F", h21("select", { "aria-label": "\u5BC4\u6536\u6392\u5E8F", value: sort, onChange: (e) => setSort(e.target.value) }, Object.entries({ updated: "\u6700\u8FD1\u4FEE\u6539", sent: "\u5BC4\u51FA\u65E5\u671F", received: "\u7B7E\u6536\u65E5\u671F", title: "\u4E3B\u9898" }).map(([key2, label]) => h21("option", { key: key2, value: key2 }, label)))), h21("label", null, "\u5BC4\u6536\u5F52\u6863\u8303\u56F4", h21("select", { "aria-label": "\u5BC4\u6536\u5F52\u6863\u8303\u56F4", value: archive, onChange: (e) => setArchive(e.target.value) }, h21("option", { value: "active" }, "\u672A\u5F52\u6863"), h21("option", { value: "archived" }, "\u5DF2\u5F52\u6863"), h21("option", { value: "all" }, "\u5168\u90E8")))), h21("div", { className: "courier-actions", style: { marginTop: 14 } }, button8("\u5BFC\u51FA\u5BC4\u6536JSON", () => exportRows("json"), busy), button8("\u5BFC\u51FA\u5BC4\u6536CSV", () => exportRows("csv"), busy), h21("label", null, "\u5BFC\u5165\u5BC4\u6536JSON ", h21("input", { "aria-label": "\u5BFC\u5165\u5BC4\u6536JSON", type: "file", accept: ".json,application/json", disabled: busy, onChange: (e) => {
       const file2 = e.target.files?.[0];
       e.target.value = "";
       if (file2) run(async () => {
@@ -85735,7 +86173,7 @@ function RenewalWindowPanel({ projectId, caseId }) {
         { style: { display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" } },
         h21("strong", null, deal.title),
         h21("span", { style: { color: color.muted } }, deal.id),
-        confirmDeal?.id === deal.id ? h21(React19.Fragment, null, button8("\u786E\u8BA4\u542F\u52A8\u6279\u5904\u7406", () => {
+        confirmDeal?.id === deal.id ? h21(React20.Fragment, null, button8("\u786E\u8BA4\u542F\u52A8\u6279\u5904\u7406", () => {
           setConfirmDeal(null);
           grade(deal.id);
         }, busy, { "data-renewal-grade-confirm": deal.id }), button8("\u53D6\u6D88", () => setConfirmDeal(null), busy)) : button8("\u542F\u52A8\u6279\u5904\u7406", () => setConfirmDeal({ id: deal.id }), busy, { "data-renewal-grade-open": deal.id })
@@ -86376,7 +86814,8 @@ function ExecutionStancePanel({ caseId, evidence = [], parties: parties2 = [], c
   );
 }
 var cases_client_source_default = { name: "juscite-cases-client", inject: ["slots"], apply(ctx) {
-  ctx.effect(() => ctx.slots.register({ name: "sidebar.pages", key: "juscite-cases-workbench", id: "cases-workbench", scope: "application", category: "cases", order: 10, label: "\u6848\u4EF6" }, (ownerProps) => h21(CaseApplication, ownerProps)));
+  const hasPage = (key2) => typeof ctx.slots?.hasPage === "function" ? ctx.slots.hasPage(key2) === true : false;
+  ctx.effect(() => ctx.slots.register({ name: "sidebar.pages", key: "juscite-cases-workbench", id: "cases-workbench", scope: "application", category: "cases", order: 10, label: "\u6848\u4EF6" }, (ownerProps) => h21(CaseApplication, { ...ownerProps, hasPage })));
   ctx.effect(() => ctx.slots.register({ name: "sidebar.pages", key: "case-notes", id: "case-notes", scope: "application", category: "cases", order: 45, label: "\u7B14\u8BB0" }, (ownerProps) => h21(NotesRoot2, { initialNotebookId: typeof ownerProps?.navigationTarget?.notebookId === "string" ? ownerProps.navigationTarget.notebookId : void 0 })));
   ctx.effect(() => ctx.slots.register({ name: "sidebar.pages", key: "case-leads", id: "case-leads", scope: "application", category: "cases", order: 5, label: "\u6848\u6E90\u7A7A\u95F4" }, (ownerProps) => h21(LeadApplication, { navigationTarget: ownerProps?.navigationTarget, onNavigateApplication: ownerProps?.onNavigateApplication })));
   ctx.effect(() => ctx.slots.register({ name: "sidebar.pages", key: "case-consultations", id: "case-consultations", scope: "application", category: "cases", order: 20, label: "\u6CD5\u5F8B\u54A8\u8BE2" }, (ownerProps) => h21(ConsultationApplication, { navigationTarget: ownerProps?.navigationTarget, onNavigateApplication: ownerProps?.onNavigateApplication })));

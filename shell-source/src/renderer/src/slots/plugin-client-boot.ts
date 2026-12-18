@@ -30,6 +30,7 @@ import { SlotOutlet } from './SlotOutlet'
 import {
   SLOT_KEYS,
   clearSessionScope,
+  listFamilyEntries,
   registerSlot,
   slotsSnapshot,
   type DshSlotDeclaration,
@@ -174,7 +175,10 @@ function buildClientCtx(pluginId: string, disposers: Array<() => void>, pluginSe
         if (decl.scope !== 'application') pluginSessionDisposers.push(remove)
         return remove
       },
-      inject: (_slotName: string, registrar: () => unknown) => registrar()
+      inject: (_slotName: string, registrar: () => unknown) => registrar(),
+      // P13-W21：只读页面注册查询（按真实 sidebar.pages 注册表判断入口是否启用，不暴露写面）。
+      hasPage: (key: unknown) => typeof key === 'string' && key.length > 0
+        && listFamilyEntries('sidebar.pages').some((entry) => entry.decl.key === key)
     },
     locale,
     // Application styles/listeners opt into the same lifetime as application slots.
