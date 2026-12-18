@@ -6,7 +6,7 @@
   "description": "Juscite workspace Host half: bounded case-workspace file listing / text reading / content search plus per-case research records, as model tools and same-origin HTTP routes.",
   "main": "index.js",
   "scripts": {
-    "build:client": "node packaging/scripts/build-dsh-client.mjs plugins/dsh-engine/workspace/client/workspace-client.js @juscite/dsh-workspace/client plugins/dsh-engine/workspace/client/index.js"
+    "build:client": "cd ../../.. && node packaging/scripts/build-dsh-client.mjs plugins/dsh-engine/workspace/client/workspace-client.js @juscite/dsh-workspace/client plugins/dsh-engine/workspace/client/index.js"
   },
   "exports": {
     ".": "./index.js",
@@ -65,6 +65,8 @@
     "uploads.js",
     "material-jobs.js",
     "material-index.js",
+    "case-actions.js", "files.js", "files-batch.js", "rename-batches.js",
+    "upstream/workspace-sync",
     "resources.js",
     "conversion-jobs.js", "archive-worker.js",
     "intake-document.js", "tabular-digest.js", "upstream/case-ref/**",

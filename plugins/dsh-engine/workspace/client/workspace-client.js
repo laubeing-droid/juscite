@@ -3,6 +3,7 @@ import {SecurityEvents} from './security-forensics.js'
 import { SharingPanel } from './SharingPanel.js'
 import { PublicUploadPage } from './public-upload.js'
 import { FinanceSortPage, ReportsPage } from './finance-pages.js'
+import { FileOrganizerPage } from './file-organizer.js'
 import { ConnectorSettings } from './connectors.js'
 import { IntegrationsPage } from './integrations-client.js'
 /* Business settings remain in the existing workspace plugin. */
@@ -2860,6 +2861,7 @@ import { Recording } from './voice/audio.ts'
     ctx.slots.register({name:'sidebar.pages',key:'workspace-material-reader',id:'workspace-material-reader',scope:'application',category:'materials',label:'卷宗阅读',order:6},props=>h(MaterialReaderPanel,props))
     ctx.slots.register({ name: 'sidebar.pages', key: 'workspace-privacy', id: 'workspace-privacy', scope: 'application', category: 'materials', label: '本机隐私与脱敏', order: 5 }, props => h(PrivacyPage,props))
     ctx.slots.register({name:'sidebar.pages',key:'finance-sort',id:'finance-sort',scope:'application',category:'materials',label:'对账整理',order:7},props=>h(FinanceSortPage,props))
+    ctx.slots.register({name:'sidebar.pages',key:'workspace-file-organizer',id:'workspace-file-organizer',scope:'application',category:'materials',label:'案卷文件整理',order:8},props=>h(FileOrganizerPage,props))
     ctx.slots.register({name:'sidebar.pages',key:'workspace-reports',id:'workspace-reports',scope:'application',category:'desktop',label:'参数报表',order:9},props=>h(ReportsPage,props))
     ctx.slots.register({name:'sidebar.pages',key:'workspace-compliance',id:'workspace-compliance',scope:'application',category:'materials',label:'数据合规审查',order:6},props=>h(CompliancePage,props))
     ctx.slots.register({name:'sidebar.pages',key:'case-intake',id:'case-intake',scope:'application',category:'cases',label:'智能录入建档',order:-5},props=>h(IntakePage,props))

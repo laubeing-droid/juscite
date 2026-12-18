@@ -2007,3 +2007,742 @@ with zipfile.ZipFile(sys.argv[1]) as z:
     }
   }
 })
+
+section('P11-W05','案卷文件整理与安全边界：两段式整理／文件工具边界／占用挂起／批量搬删／sha256／验证码+AI 命名',async()=>{
+  const {default:assert}=await import('node:assert/strict')
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {createHash,randomBytes}=await import('node:crypto')
+  const {join,dirname,resolve,basename}=await import('node:path')
+  const fs=await import('node:fs')
+  const {DatabaseSync}=await import('node:sqlite')
+  const {createRequire}=await import('node:module')
+  const req=createRequire(import.meta.url)
+  const localfs=req('../plugins/dsh-engine/workspace/upstream/workspace-sync/localfs.js')
+  const pathnorm=req('../plugins/dsh-engine/workspace/upstream/workspace-sync/pathnorm.js')
+  const {SyncStore}=req('../plugins/dsh-engine/workspace/upstream/workspace-sync/syncstore.js')
+  const {requestCredentials}=await import('../runtime/dist/server/request-context.js')
+  const sha=b=>createHash('sha256').update(b).digest('hex')
+  const sleep=ms=>new Promise(r=>setTimeout(r,ms))
+  const remote=new Map()
+  const downloadCalls=new Map(), putLog=[], syncLog=[], authCalls=[]
+  let changesCalls=0,urlCalls=0,presignCalls=0,confirmCalls=0,forbidOutbound=false
+  let lastPrompt='',modelThreadSeq=0,modelTurnSeq=0
+  const keychainMap=new Map()
+  const keychain={get:async k=>keychainMap.get(k),has:async k=>keychainMap.has(k),set:async(k,v)=>{keychainMap.set(k,v)},delete:async k=>{keychainMap.delete(k)}}
+  function modelCandidatesFromPrompt(prompt){
+    const out=[]
+    const re=/=== 材料 fid=(\S+) 原文件名=(".*?") 页数=(\d+) ===/g
+    let m
+    while((m=re.exec(prompt))){
+      const fid=m[1];let name;try{name=JSON.parse(m[2])}catch{name=m[2]}
+      let to
+      if(name.includes('冲突A')||name.includes('冲突B'))to='改名目录/重合.txt'
+      else if(name.includes('CON目标'))to='CON.txt'
+      else if(name.includes('长文'))to='改名目录/长文改后.txt'
+      else if(name.includes('普通'))to='改名目录/普通改后.txt'
+      else if(name.includes('甲'))to='改名目录/合同_2026-11-01_金额1234.50.txt'
+      else if(name.includes('乙'))to='改名目录/乙改后.txt'
+      else to='改名目录/改后_'+out.length+'.txt'
+      const date=name.includes('无日期')||name.includes('长文')?{value:null,reason:'未在材料中读到日期'}:{value:'2026-11-01',sourcePage:1,quote:'签署日期：2026-11-01'}
+      const amount=name.includes('金额1234')?{value:1234.5,sourcePage:1,quote:'金额：1234.50元'}
+        :name.includes('普通')?{value:500,sourcePage:1,quote:'金额：500元'}
+        :{value:null,reason:'未在材料中读到金额'}
+      out.push({fid,from:name,to,fields:{date,amount}})
+    }
+    return out
+  }
+  const collect=async reader=>{const chunks=[];for await(const c of reader)chunks.push(c);return Buffer.concat(chunks)}
+  let rig
+  const extra=async(request,res,url)=>{
+    const p=url.pathname
+    const send=(status,body,headers={})=>{res.writeHead(status,{'content-type':'application/json',...headers});res.end(typeof body==='string'?body:JSON.stringify(body));return true}
+    if(p.startsWith('/api/workspace/')||p.startsWith('/api/files/')||p.startsWith('/download/')||p.startsWith('/put/')){
+      const token=request.headers.token||'',ws=request.headers['x-workspace-sync-workspace']||'',authorization=request.headers.authorization||''
+      if(p==='/api/workspace/changes'&&request.method==='POST'){
+        const body=JSON.parse((await collect(request)).toString()||'{}');changesCalls++
+        syncLog.push({kind:'changes',token,ws,authorization,bodyKeys:Object.keys(body)})
+        return send(200,{cursor:'cur-'+(changesCalls+100),files:[...remote.entries()].map(([relpath,r])=>({relpath,etag:r.etag,output:true}))})
+      }
+      if(p==='/api/workspace/download-urls'&&request.method==='POST'){
+        const body=JSON.parse((await collect(request)).toString()||'{}');urlCalls++
+        syncLog.push({kind:'download-urls',token,ws,authorization,rels:body.relpaths})
+        return send(200,{files:(body.relpaths||[]).map(rel=>{const r=remote.get(rel);return r?{relpath:rel,url:`${rig.base}/download/${encodeURIComponent(rel)}`,etag:r.etag}:{relpath:rel,url:'',etag:''}})})
+      }
+      if(p==='/api/workspace/presign'&&request.method==='POST'){
+        const body=JSON.parse((await collect(request)).toString()||'{}');presignCalls++
+        syncLog.push({kind:'presign',token,ws,authorization,relpath:body.relpath})
+        const cur=remote.get(body.relpath)
+        return send(200,{put_url:`${rig.base}/put/${encodeURIComponent(body.relpath)}`,etag:cur?cur.etag:'',content_type:body.content_type||'application/octet-stream',file_id:'fid-1'})
+      }
+      if(p.startsWith('/download/')&&request.method==='GET'){
+        const rel=decodeURIComponent(p.slice('/download/'.length))
+        downloadCalls.set(rel,(downloadCalls.get(rel)||0)+1)
+        syncLog.push({kind:'download',token,ws,authorization,rel})
+        const r=remote.get(rel)
+        if(!r){res.writeHead(404);res.end('missing');return true}
+        res.writeHead(200,{'content-type':'application/octet-stream'});res.end(r.content);return true
+      }
+      if(p.startsWith('/put/')&&request.method==='PUT'){
+        const rel=decodeURIComponent(p.slice('/put/'.length))
+        const bytes=await collect(request)
+        putLog.push({rel,ifMatch:request.headers['if-match']||'',size:bytes.length,token,authorization})
+        const nextEtag='"u'+(putLog.length)+'"'
+        remote.set(rel,{etag:nextEtag,content:bytes})
+        res.writeHead(200,{'content-type':'application/json',etag:nextEtag});res.end(JSON.stringify({ok:true}));return true
+      }
+      if(/^\/api\/files\/[^/]+\/overwrite-confirm$/.test(p)&&request.method==='POST'){
+        const body=JSON.parse((await collect(request)).toString()||'{}');confirmCalls++
+        syncLog.push({kind:'overwrite-confirm',token,ws,authorization,body})
+        return send(200,{ok:true})
+      }
+      return false
+    }
+    if(p==='/v1/juscite.settings.book/provider'&&request.method==='GET')return send(200,{primary:{providerId:'synthetic',modelId:'synth-model'}})
+    if(p==='/v1/threads'&&request.method==='POST'){await collect(request);return send(200,{id:'thread-rn-'+(++modelThreadSeq),title:'案卷改名候选',mode:'agent'})}
+    const patch=/^\/v1\/threads\/([^/]+)$/.exec(p)
+    if(patch&&request.method==='PATCH'){const b=JSON.parse((await collect(request)).toString()||'{}');return send(200,{id:patch[1],caseId:b.caseId})}
+    const turns=/^\/v1\/threads\/([^/]+)\/turns$/.exec(p)
+    if(turns&&request.method==='POST'){const b=JSON.parse((await collect(request)).toString()||'{}');lastPrompt=String(b.prompt||'');return send(200,{threadId:turns[1],turnId:'turn-rn-'+(++modelTurnSeq),status:'running'})}
+    const getTurn=/^\/v1\/threads\/([^/]+)\/turns\/([^/]+)$/.exec(p)
+    if(getTurn&&request.method==='GET'){const text=JSON.stringify(modelCandidatesFromPrompt(lastPrompt));return send(200,{id:getTurn[2],threadId:getTurn[1],status:'completed',items:[{kind:'assistant_text',text}]})}
+    return false
+  }
+  let openFd=null,secondRoot=null,failed=false
+  try{
+    rig=await absorbRig({prefix:'p11w05-',plugins:['cases','workspace'],domain:'workspace',toolOwner:'juscite.bridge.juscite-workspace',extra,keychain,
+      assertOutbound:hostname=>{authCalls.push(hostname);if(forbidOutbound)throw Error('offline:出站被阻断')}})
+    const dataDir=process.env.JUSCITE_DATA_DIR
+    const caseId=(await rig.api('/workbench/save',{title:'P11-W05合成案卷',party:'合成委托人',our_role:'原告代理人',case_type:'civil_first',case_status:'draft',opened_on:'2026-12-01',closed_on:'',amount_cents:0,agency_fee_cents:''},'cases')).case.id
+    const root=join(rig.root,'p11w05-case');fs.mkdirSync(root,{recursive:true})
+    const outside=join(rig.root,'p11w05-outside');fs.mkdirSync(outside,{recursive:true});fs.writeFileSync(join(outside,'secret.txt'),'根外秘密')
+    const legacyPath=join(rig.root,'legacy.db')
+    const legacy=new DatabaseSync(legacyPath)
+    try{legacy.exec('CREATE TABLE cases(id TEXT PRIMARY KEY, workspace_path TEXT, title TEXT, deleted_at TEXT)');legacy.prepare('INSERT INTO cases VALUES (?, ?, ?, NULL)').run(caseId,root,'P11-W05合成案卷')}finally{legacy.close()}
+    process.env.JUSCITE_CASES_DB=legacyPath
+    const ws=async(path,body,status=200)=>{const r=await rig.request(path,body,'workspace');assert.equal(r.status,status,path+' '+JSON.stringify(r.body).slice(0,400));return r.body}
+    const raw=async(path,body)=>{const r=await rig.request(path,body,'workspace');return {status:r.status,body:r.body}}
+    const http=async(path,{body,cookie,method}={})=>{
+      const u=new URL(path,'http://127.0.0.1')
+      const route=rig.host.connectionFetchResolve('/api/juscite-workspace'+u.pathname)
+      assert.ok(route,'captcha route '+u.pathname)
+      const request=new Request(u.href,{method:method||(body===undefined?'GET':'POST'),headers:{...(cookie?{cookie}:{}),...(body!==undefined?{'content-type':'application/json'}:{})},...(body!==undefined?{body:JSON.stringify(body)}:{})})
+      const response=await requestCredentials.run({cookie:cookie||''},()=>route.fetch(request))
+      let data={};try{data=await response.json()}catch{}
+      return {status:response.status,body:data}
+    }
+    const bind=async cid=>{const out=await ws('/file-actions/bind-root',{caseId:cid});return out.rootToken}
+    const rootToken=await bind(caseId)
+    const pollRun=async(runId,token=rootToken)=>{let run=null;for(let i=0;i<600;i++){const out=await ws('/file-actions/status',{root_token:token,run_id:runId});run=out.run;if(run.status!=='running')return run;await sleep(15)}throw Error('run timeout '+runId)}
+    const confirmAndRun=async(resumeToken,planBody,{skip=false}={})=>{
+      const plan=await ws('/file-actions/plan',{root_token:resumeToken,...planBody})
+      const c=await ws('/file-actions/confirm',{root_token:resumeToken,plan_token:plan.planToken,skip})
+      const started=await ws('/file-actions/execute',{root_token:resumeToken,plan_token:plan.planToken,confirm_token:c.confirmToken})
+      assert.equal(started.status,'running')
+      return {plan,confirm:c,run:await pollRun(started.runId,resumeToken)}
+    }
+
+    /* ── 1. pathnorm 双模式与模型新造名安全 ── */
+    assert.equal(pathnorm.normRelpath('CON.txt',pathnorm.MODE_EXISTING),'CON.txt')
+    for(const bad of ['CON.txt','尾点.','.. /穿越.txt','a/../b.txt','/abs.txt','C:/x.txt','a/'.repeat(32)+'x.txt','😀'.repeat(121)+'.txt']){
+      let threw=false
+      try{pathnorm.normRelpath(bad,pathnorm.MODE_NEW)}catch(e){threw=e.name==='PathRejected'}
+      assert.ok(threw,'MODE_NEW 应拒：'+bad.slice(0,40))
+    }
+    assert.equal(pathnorm.normRelpath('😀'.repeat(116)+'.txt',pathnorm.MODE_NEW),'😀'.repeat(116)+'.txt')
+    assert.equal(pathnorm.normRelpath('a//b/c.txt',pathnorm.MODE_NEW),'a/b/c.txt')
+    assert.equal(pathnorm.sameRelpath('café.txt','cafe\u0301.txt'),true)
+    assert.equal(pathnorm.nfc('cafe\u0301.txt'),'café.txt')
+    assert.equal(pathnorm.normRelpath('cafe\u0301.txt',pathnorm.MODE_NEW),'cafe\u0301.txt')
+    const longName='a'.repeat(150)+'.txt'
+    assert.equal(pathnorm.normRelpath(longName,pathnorm.MODE_EXISTING),longName)
+    assert.throws(()=>pathnorm.normRelpath(longName,pathnorm.MODE_NEW),e=>e.name==='PathRejected')
+    console.log('pathnorm dual mode ok')
+
+    /* ── 2. 两段式整理：200 项指纹、过期整批拒指名 3 条、合法批、trash 副本、跳过复核、取消/超时/并发 ── */
+    fs.mkdirSync(join(root,'批量'),{recursive:true})
+    for(let i=0;i<200;i++)fs.writeFileSync(join(root,'批量',`f${String(i).padStart(3,'0')}.txt`),`payload-${i}`)
+    const entries200=Array.from({length:200},(_,i)=>({path:`批量/f${String(i).padStart(3,'0')}.txt`,to:`归档/f${String(i).padStart(3,'0')}.txt`}))
+    const plan200=await ws('/file-actions/plan',{root_token:rootToken,action:'move',entries:entries200})
+    assert.equal(plan200.planned,200);assert.equal(plan200.entries.length,200);assert.equal(plan200.dropped,0)
+    assert.equal(plan200.state_digest.length,16);assert.equal(plan200.entry_digests.length,200)
+    fs.appendFileSync(join(root,'批量','f000.txt'),'x');fs.appendFileSync(join(root,'批量','f100.txt'),'yy');fs.appendFileSync(join(root,'批量','f199.txt'),'zzz')
+    const conf200=await ws('/file-actions/confirm',{root_token:rootToken,plan_token:plan200.planToken,skip:false})
+    assert.equal(conf200.unchecked,false)
+    const started200=await ws('/file-actions/execute',{root_token:rootToken,plan_token:plan200.planToken,confirm_token:conf200.confirmToken})
+    const run200=await pollRun(started200.runId)
+    assert.equal(run200.status,'failed')
+    assert.equal(run200.result.ok,false)
+    for(const name of ['批量/f000.txt','批量/f100.txt','批量/f199.txt'])assert.ok(run200.result.error.includes(name),'过期指纹应指名 '+name)
+    assert.ok(run200.result.error.includes('变了的是'))
+    assert.ok(!fs.existsSync(join(root,'归档','f000.txt')))
+    assert.ok(fs.existsSync(join(root,'批量','f000.txt')))
+    const plan205=await ws('/file-actions/plan',{root_token:rootToken,action:'move',entries:[...entries200,...Array.from({length:5},(_,i)=>({path:`批量/x${i}.txt`,to:`归档/x${i}.txt`}))]})
+    assert.equal(plan205.entries.length,200);assert.equal(plan205.dropped,5);assert.ok(plan205.text.includes('超过 200 条'))
+    const rootsParam=[{path:root}]
+    const tooMany=await localfs.opMove({entries:Array.from({length:201},(_,i)=>({path:'a'+i})),state_digest:'skip'},rootsParam,{})
+    assert.equal(tooMany.ok,false);assert.ok(tooMany.error.includes('一次最多 200 条'))
+    const noDigest=await localfs.opMove({entries:[{path:'批量/f000.txt',to:'归档/f000.txt'}]},rootsParam,{})
+    assert.equal(noDigest.ok,false);assert.ok(noDigest.error.includes('没带 `state_digest`'))
+    const explicitSkip=await localfs.opMove({entries:[{path:'不存在-合成.txt',to:'不存在-合成2.txt'}],state_digest:'skip'},rootsParam,{})
+    assert.ok(!explicitSkip.error.includes('没带 `state_digest`'));assert.ok(explicitSkip.error.includes('源路径不存在'))
+    // 跨卷 move：按源/目标卷不同（合成 statSync）走原 localfs 判定，拒绝并点亮 cross_volume
+    fs.writeFileSync(join(root,'跨卷源.txt'),'x')
+    const crossPlan=await localfs.opPlan({action:'move',entries:[{path:'跨卷源.txt',to:'跨卷目标.txt'}]},[{path:root}],{
+      statSync:(p,opts)=>{if(String(p).endsWith('跨卷源.txt'))return {...fs.statSync(p),dev:111};if(String(p).endsWith('跨卷目标.txt'))return {...fs.statSync(join(root,'跨卷源.txt')),dev:222};return fs.statSync(p)},
+    })
+    assert.equal(crossPlan.cross_volume,true);assert.ok(crossPlan.skipped[0].why.includes('跨卷'))
+    fs.mkdirSync(join(root,'合法'),{recursive:true})
+    fs.writeFileSync(join(root,'合法','CaseName.txt'),'CASE')
+    const rn=await confirmAndRun(rootToken,{action:'move',entries:[{path:'合法/CaseName.txt',to:'合法/casename.txt'}]})
+    assert.equal(rn.run.status,'completed');assert.equal(rn.run.result.done.length,1)
+    assert.equal(fs.readFileSync(join(root,'合法','casename.txt'),'utf8'),'CASE')
+    if(process.platform==='win32')assert.ok(!fs.readdirSync(join(root,'合法')).includes('CaseName.txt'))
+    fs.writeFileSync(join(root,'合法','同名源.txt'),'SRC');fs.writeFileSync(join(root,'合法','同名目标.txt'),'DST')
+    const same=await confirmAndRun(rootToken,{action:'copy',entries:[{path:'合法/同名源.txt',to:'合法/同名目标.txt'}]})
+    assert.equal(same.plan.planned,0);assert.ok(same.plan.skipped[0].why.includes('目标已经存在'))
+    assert.equal(fs.readFileSync(join(root,'合法','同名目标.txt'),'utf8'),'DST')
+    const mk=await confirmAndRun(rootToken,{action:'mkdir',entries:[{path:'合法/新目录'}]})
+    assert.equal(mk.run.status,'completed');assert.ok(fs.statSync(join(root,'合法','新目录')).isDirectory())
+    fs.symlinkSync(outside,join(root,'逃逸目录'),'junction')
+    fs.mkdirSync(join(root,'待删'),{recursive:true});fs.writeFileSync(join(root,'待删','废稿.txt'),'废弃合成内容')
+    const badPlan=await ws('/file-actions/plan',{root_token:rootToken,action:'copy',entries:[
+      {path:'待删/废稿.txt',to:'CON.txt'},{path:'待删/废稿.txt',to:'尾点.'},{path:'待删/废稿.txt',to:'.. /穿越.txt'},
+      {path:'待删/废稿.txt',to:'😀'.repeat(121)+'.txt'},{path:'待删/废稿.txt',to:Array(33).fill('d').join('/')+'/x.txt'},
+      {path:'逃逸目录/secret.txt',to:'合法/偷出.txt'},
+    ]})
+    assert.equal(badPlan.planned,0);assert.equal(badPlan.skipped.length,6)
+    assert.ok(badPlan.skipped.some(s=>s.why.includes('符号链接')||s.why.includes('越出了')))
+    assert.ok(!fs.existsSync(join(root,'合法','偷出.txt')));assert.ok(!fs.existsSync(join(root,'CON.txt')))
+    const tr=await confirmAndRun(rootToken,{action:'trash',entries:[{path:'待删/废稿.txt'}]})
+    assert.equal(tr.run.status,'completed')
+    assert.ok(/[没未]进系统回收站/.test(tr.run.result.done[0]),tr.run.result.done[0])
+    assert.ok(tr.run.result.done[0].includes('.workspace-sync-backup'))
+    assert.ok(!fs.existsSync(join(root,'待删','废稿.txt')))
+    const trashDir=join(root,'.workspace-sync-backup','.trash','待删')
+    const trashed=fs.readdirSync(trashDir).filter(n=>n.startsWith('废稿.txt.'))
+    assert.equal(trashed.length,1)
+    assert.equal(fs.readFileSync(join(trashDir,trashed[0]),'utf8'),'废弃合成内容')
+    const actPlan=await ws('/file-actions/plan',{root_token:rootToken,action:'copy',entries:[{path:'合法/同名源.txt',to:'合法/换个名.txt'}]})
+    const actConf=await ws('/file-actions/confirm',{root_token:rootToken,plan_token:actPlan.planToken,skip:false})
+    await ws('/file-actions/execute',{root_token:rootToken,plan_token:actPlan.planToken,confirm_token:'bad-token'},403)
+    const moveInstead=await ws('/file-actions/plan',{root_token:rootToken,action:'move',entries:[{path:'合法/同名源.txt',to:'合法/换个名.txt'}]})
+    assert.notEqual(moveInstead.state_digest,actPlan.state_digest,'动作名必须进指纹')
+    fs.writeFileSync(join(root,'合法','跳过.txt'),'S')
+    const skipPlan=await ws('/file-actions/plan',{root_token:rootToken,action:'move',entries:[{path:'合法/跳过.txt',to:'合法/跳过改.txt'}]})
+    fs.appendFileSync(join(root,'合法','跳过.txt'),'!')
+    const skipConf=await ws('/file-actions/confirm',{root_token:rootToken,plan_token:skipPlan.planToken,skip:true})
+    assert.equal(skipConf.unchecked,true)
+    const skipStart=await ws('/file-actions/execute',{root_token:rootToken,plan_token:skipPlan.planToken,confirm_token:skipConf.confirmToken})
+    const skipRun=await pollRun(skipStart.runId)
+    assert.equal(skipRun.status,'completed');assert.equal(fs.readFileSync(join(root,'合法','跳过改.txt'),'utf8'),'S!')
+    const toolPlan=await rig.tool('files_plan',{case_id:caseId,action:'move',entries:[{path:'合法/跳过改.txt',to:'合法/跳过改2.txt'}]})
+    assert.ok(toolPlan.planToken)
+    const toolConf=await ws('/file-actions/confirm',{root_token:rootToken,plan_token:toolPlan.planToken,skip:false})
+    assert.equal(toolConf.unchecked,false)
+    await assert.rejects(rig.tool('files_execute',{case_id:caseId,plan_token:toolPlan.planToken,confirm_token:'wrong'}),e=>String(e.message).includes('confirm_token_required')||e.code==='confirm_token_required')
+    await assert.rejects(rig.tool('files_execute',{case_id:caseId,plan_token:toolPlan.planToken,confirm_token:toolConf.confirmToken,skip:true}),e=>String(e.message).includes('skip_not_approved')||e.code==='skip_not_approved')
+    const toolStarted=await rig.tool('files_execute',{case_id:caseId,plan_token:toolPlan.planToken,confirm_token:toolConf.confirmToken})
+    assert.equal(toolStarted.status,'running')
+    const toolRun=await pollRun(toolStarted.runId)
+    assert.equal(toolRun.status,'completed');assert.ok(fs.existsSync(join(root,'合法','跳过改2.txt')))
+    fs.mkdirSync(join(root,'大目录'),{recursive:true})
+    for(let i=0;i<900;i++)fs.writeFileSync(join(root,'大目录',`n${i}.txt`),'n'+i)
+    const pA=await ws('/file-actions/plan',{root_token:rootToken,action:'copy',entries:[{path:'大目录',to:'大目录副本A'}]})
+    const cA=await ws('/file-actions/confirm',{root_token:rootToken,plan_token:pA.planToken,skip:false})
+    const pB=await ws('/file-actions/plan',{root_token:rootToken,action:'copy',entries:[{path:'合法',to:'合法副本B'}]})
+    const cB=await ws('/file-actions/confirm',{root_token:rootToken,plan_token:pB.planToken,skip:false})
+    const startA=await ws('/file-actions/execute',{root_token:rootToken,plan_token:pA.planToken,confirm_token:cA.confirmToken})
+    const busy=await raw('/file-actions/execute',{root_token:rootToken,plan_token:pB.planToken,confirm_token:cB.confirmToken})
+    assert.equal(busy.status,409,JSON.stringify(busy.body));assert.equal(busy.body.code,'file_action_busy')
+    const cancelA=await ws('/file-actions/cancel',{root_token:rootToken,run_id:startA.runId})
+    assert.equal(cancelA.cancelled,true);assert.equal(cancelA.status,'cancelled')
+    const runA=await pollRun(startA.runId)
+    assert.equal(runA.status,'cancelled')
+    assert.ok(!fs.existsSync(join(root,'大目录副本A')),'取消后不留半写目标目录')
+    const pT=await ws('/file-actions/plan',{root_token:rootToken,action:'copy',entries:[{path:'大目录',to:'大目录超时'}]})
+    const cT=await ws('/file-actions/confirm',{root_token:rootToken,plan_token:pT.planToken,skip:false})
+    const startT=await ws('/file-actions/execute',{root_token:rootToken,plan_token:pT.planToken,confirm_token:cT.confirmToken,item_timeout_ms:1})
+    const runT=await pollRun(startT.runId)
+    assert.equal(runT.status,'failed');assert.equal(runT.code,'item_timeout')
+    assert.ok(runT.result.failed.some(f=>f.code==='item_timeout'&&f.name.includes('大目录')))
+    assert.ok(!fs.existsSync(join(root,'大目录超时')),'超时后清掉半写目标')
+    console.log('plan/execute fingerprint, trash, skip, tool token, concurrency, cancel, timeout ok')
+
+    /* ── 4. 材料登记（原件表/改名来源）与 files-batch（Prism 批量原语） ── */
+    const renameFiles={
+      jia:'改名目录/甲 2026-11-01 金额1234.50.txt',
+      yi:'改名目录/乙 无日期.txt',
+      ca:'改名目录/冲突A.txt',
+      cb:'改名目录/冲突B.txt',
+      long:'改名目录/长文 无日期.txt',
+      normal:'改名目录/普通.txt',
+      con:'改名目录/CON目标.txt',
+    }
+    fs.mkdirSync(join(root,'改名目录'),{recursive:true})
+    fs.writeFileSync(join(root,renameFiles.jia),'签署日期：2026-11-01\n金额：1234.50元')
+    fs.writeFileSync(join(root,renameFiles.yi),'本文没有日期也没有金额')
+    fs.writeFileSync(join(root,renameFiles.ca),'冲突内容A')
+    fs.writeFileSync(join(root,renameFiles.cb),'冲突内容B')
+    fs.writeFileSync(join(root,renameFiles.long),'长文开头'+'文'.repeat(11000)+'末尾')
+    fs.writeFileSync(join(root,renameFiles.normal),'普通内容 金额：500元')
+    fs.writeFileSync(join(root,renameFiles.con),'CON目标内容')
+    const manifestDir=join(dataDir,'workspace-data','material-jobs','cases')
+    fs.mkdirSync(manifestDir,{recursive:true})
+    fs.writeFileSync(join(manifestDir,Buffer.from(caseId,'utf8').toString('hex')+'.json'),JSON.stringify({caseId,caseRoot:root,materials:{},warnings:[]}))
+    fs.writeFileSync(join(root,'证据.md'),'证据正文：合成内容不可覆盖\n证据.md 文本也是原件')
+    fs.writeFileSync(join(root,'合同改名.txt'),'%PDF-1.4 synthetic pdf renamed to txt body')
+    const materialPaths=['证据.md','合同改名.txt',renameFiles.jia,renameFiles.yi,renameFiles.ca,renameFiles.cb,renameFiles.long,renameFiles.normal,renameFiles.con].map(rel=>join(root,rel))
+    const submit=await ws('/materials/jobs',{caseId,paths:materialPaths,configVersion:'local-default'})
+    assert.ok(submit.job?.id)
+    let jobInfo=null
+    for(let i=0;i<500;i++){
+      const list=await ws('/materials/jobs?caseId='+encodeURIComponent(caseId))
+      jobInfo=list.jobs.find(j=>j.id===submit.job.id)
+      if(jobInfo&&['completed','partial','failed'].includes(jobInfo.status))break
+      await sleep(40)
+    }
+    assert.ok(jobInfo&&['completed','partial'].includes(jobInfo.status),'材料解析应完成：'+(jobInfo?.status||'none'))
+    const fidOf=rel=>{const row=jobInfo.items.find(it=>it.path===rel||it.name===basename(rel));assert.ok(row,'登记材料缺失 '+rel);return row.materialId}
+    const fids=[fidOf(renameFiles.jia),fidOf(renameFiles.yi),fidOf(renameFiles.ca),fidOf(renameFiles.cb),fidOf(renameFiles.long)]
+    /* ── 3. 原件只读 / editText dry_run、409、重复拒、一次派生、双模式原名 ── */
+    fs.mkdirSync(join(root,'改名目录'),{recursive:true})
+    fs.writeFileSync(join(root,'证据.md'),'证据正文：合成内容不可覆盖\n证据.md 文本也是原件')
+    fs.writeFileSync(join(root,'合同改名.txt'),'%PDF-1.4 synthetic pdf renamed to txt body')
+    fs.writeFileSync(join(root,'底稿.txt'),'甲方：合成公司\n违约金：1000元。')
+    fs.writeFileSync(join(root,'底稿2.txt'),'版本一 待冲突测试')
+    fs.writeFileSync(join(root,'重复.txt'),'重复重复')
+    fs.writeFileSync(join(root,'重叠.txt'),'aaa')
+    fs.writeFileSync(join(root,longName),'old 长名内容')
+    const origEvidence=fs.readFileSync(join(root,'证据.md'))
+    const editOrig=await ws('/file-actions/edit-text',{root_token:rootToken,path:'证据.md',old_text:'证据正文',new_text:'改',apply:true})
+    assert.equal(editOrig.ok,false);assert.equal(editOrig.error,'original_readonly');assert.equal(editOrig.hint,'另存副本')
+    const writeOrig=await ws('/file-actions/write-text',{root_token:rootToken,path:'证据.md',text:'覆盖'})
+    assert.equal(writeOrig.ok,false);assert.equal(writeOrig.error,'original_readonly')
+    assert.deepEqual(fs.readFileSync(join(root,'证据.md')),origEvidence)
+    const pdfAsTxt=await ws('/file-actions/edit-text',{root_token:rootToken,path:'合同改名.txt',old_text:'%PDF',new_text:'x',apply:true})
+    assert.equal(pdfAsTxt.ok,false);assert.equal(pdfAsTxt.error,'original_readonly')
+    const beforeDraft=fs.readFileSync(join(root,'底稿.txt'))
+    const dry=await ws('/file-actions/edit-text',{root_token:rootToken,path:'底稿.txt',old_text:'1000',new_text:'2000'})
+    assert.equal(dry.ok,true);assert.equal(dry.dry_run,true);assert.equal(dry.applied,false)
+    assert.ok(dry.diff.includes('-违约金：1000元。')&&dry.diff.includes('+违约金：2000元。'))
+    assert.deepEqual(fs.readFileSync(join(root,'底稿.txt')),beforeDraft)
+    const prev2=await ws('/file-actions/edit-text',{root_token:rootToken,path:'底稿2.txt',old_text:'版本一',new_text:'版本二'})
+    fs.appendFileSync(join(root,'底稿2.txt'),' 人工插入')
+    const conflict=await raw('/file-actions/edit-text',{root_token:rootToken,path:'底稿2.txt',old_text:'版本一',new_text:'版本二',apply:true,preview_token:prev2.previewToken})
+    assert.equal(conflict.status,409,JSON.stringify(conflict.body));assert.equal(conflict.body.code,'edit_version_conflict')
+    assert.ok(fs.readFileSync(join(root,'底稿2.txt'),'utf8').includes('人工插入'))
+    fs.writeFileSync(join(root,'底稿2.txt'),'版本一 干净文本')
+    const prev3=await ws('/file-actions/edit-text',{root_token:rootToken,path:'底稿2.txt',old_text:'版本一',new_text:'版本二'})
+    const entriesBefore=fs.readdirSync(root).sort().join('|')
+    const appliedE=await ws('/file-actions/edit-text',{root_token:rootToken,path:'底稿2.txt',old_text:'版本一',new_text:'版本二',apply:true,preview_token:prev3.previewToken})
+    assert.equal(appliedE.ok,true);assert.equal(appliedE.applied,true)
+    assert.equal(fs.readFileSync(join(root,'底稿2.txt'),'utf8'),'版本二 干净文本')
+    assert.equal(fs.readdirSync(root).sort().join('|'),entriesBefore,'只生成一份派生，不新造额外文件')
+    const again=await raw('/file-actions/edit-text',{root_token:rootToken,path:'底稿2.txt',old_text:'版本二',new_text:'版本三',apply:true,preview_token:prev3.previewToken})
+    assert.equal(again.status,409);assert.equal(again.body.code,'preview_token_used')
+    const dup=await raw('/file-actions/edit-text',{root_token:rootToken,path:'重复.txt',old_text:'重复',new_text:'单'})
+    assert.equal(dup.status,409);assert.equal(dup.body.code,'old_text_not_unique')
+    const ov=await raw('/file-actions/edit-text',{root_token:rootToken,path:'重叠.txt',old_text:'aa',new_text:'b'})
+    assert.equal(ov.status,409);assert.equal(ov.body.code,'old_text_not_unique')
+    const nf=await raw('/file-actions/edit-text',{root_token:rootToken,path:'底稿2.txt',old_text:'不存在的原文',new_text:'x'})
+    assert.equal(nf.status,409);assert.equal(nf.body.code,'old_text_not_found')
+    const longDry=await ws('/file-actions/edit-text',{root_token:rootToken,path:longName,old_text:'old',new_text:'new'})
+    assert.equal(longDry.dry_run,true);assert.ok(longDry.diff.includes('-old 长名内容'))
+    const longWrite=await raw('/file-actions/write-text',{root_token:rootToken,path:longName,text:'x'})
+    assert.equal(longWrite.status,422);assert.equal(longWrite.body.code,'path_rejected')
+    for(const bad of ['CON.txt','尾点.','../逃逸.txt','/abs.txt','C:/x.txt',Array(33).fill('l').join('/')+'/f.txt','😀'.repeat(121)+'.txt']){
+      const r=await raw('/file-actions/write-text',{root_token:rootToken,path:bad,text:'x'})
+      assert.equal(r.status,422,'应拒 writeText '+bad.slice(0,30));assert.equal(r.body.code,'path_rejected')
+    }
+    const escapedWrite=await raw('/file-actions/write-text',{root_token:rootToken,path:'逃逸目录/写出去.txt',text:'x'})
+    assert.equal(escapedWrite.status,422);assert.equal(escapedWrite.body.code,'path_rejected')
+    assert.ok(!fs.existsSync(join(outside,'写出去.txt')))
+    const emojiName='😀'.repeat(116)+'.txt'
+    const emojiWrite=await ws('/file-actions/write-text',{root_token:rootToken,path:emojiName,text:'emoji120'})
+    assert.equal(emojiWrite.ok,true);assert.ok(fs.existsSync(join(root,emojiName)))
+    const nfdName='cafe\u0301.txt'
+    const nfdWrite=await ws('/file-actions/write-text',{root_token:rootToken,path:nfdName,text:'nfd'})
+    assert.equal(nfdWrite.ok,true)
+    if(process.platform==='win32')assert.ok(fs.readdirSync(root).includes(nfdName))
+    const toolWrite=await rig.tool('files_write_text',{case_id:caseId,path:'工具写出.txt',text:'工具文本 old'})
+    assert.equal(toolWrite.ok,true);assert.equal(fs.readFileSync(join(root,'工具写出.txt'),'utf8'),'工具文本 old')
+    const toolEdit=await rig.tool('files_edit_text',{case_id:caseId,path:'工具写出.txt',old_text:'old',new_text:'new'})
+    assert.equal(toolEdit.dry_run,true);assert.ok(toolEdit.diff.includes('+工具文本 new'))
+    assert.equal(fs.readFileSync(join(root,'工具写出.txt'),'utf8'),'工具文本 old')
+    console.log('original readonly, edit dry-run/diff, 409, duplicate reject, one-shot, dual mode ok')
+
+    const cp=await ws('/file-actions/batch',{root_token:rootToken,op:'copy',items:[{from:'底稿.txt',to:'批量副本/底稿.txt'},{from:'底稿.txt',to:'批量副本/底稿.txt'}]})
+    assert.equal(cp.result.status,'completed')
+    assert.equal(cp.result.items[0].to,'批量副本/底稿.txt')
+    assert.equal(cp.result.items[1].to,'批量副本/底稿 (1).txt')
+    assert.equal(fs.readFileSync(join(root,'批量副本','底稿.txt'),'utf8'),fs.readFileSync(join(root,'底稿.txt'),'utf8'))
+    assert.ok(fs.existsSync(join(root,'批量副本','底稿 (1).txt')))
+    fs.mkdirSync(join(root,'批量源'),{recursive:true});fs.writeFileSync(join(root,'批量源','移.txt'),'MOVE')
+    const mv=await ws('/file-actions/batch',{root_token:rootToken,op:'move',items:[{from:'批量源/移.txt',to:'批量目标/移后.txt'}]})
+    assert.equal(mv.result.status,'completed')
+    assert.equal(fs.readFileSync(join(root,'批量目标','移后.txt'),'utf8'),'MOVE');assert.ok(!fs.existsSync(join(root,'批量源','移.txt')))
+    fs.mkdirSync(join(root,'环目录','子'),{recursive:true});fs.writeFileSync(join(root,'环目录','内.txt'),'环')
+    const cyc=await ws('/file-actions/batch',{root_token:rootToken,op:'move',items:[{from:'环目录',to:'环目录/子/环目录'}]})
+    assert.equal(cyc.result.status,'partial');assert.equal(cyc.result.items[0].error,'move_into_descendant')
+    assert.ok(fs.existsSync(join(root,'环目录','内.txt')))
+    fs.writeFileSync(join(root,'防部分.txt'),'KEEP')
+    const esc=await ws('/file-actions/batch',{root_token:rootToken,op:'move',items:[{from:'防部分.txt',to:'防部分目标.txt'},{from:'../outside-escape.txt'}]})
+    assert.equal(esc.result.status,'rejected');assert.equal(esc.result.error,'path_escape');assert.equal(esc.result.executed,0)
+    assert.ok(fs.existsSync(join(root,'防部分.txt')));assert.ok(!fs.existsSync(join(root,'防部分目标.txt')))
+    const ownerBlock=await ws('/file-actions/batch',{root_token:rootToken,op:'move',items:[{from:'证据.md',to:'证据移走.md'}]})
+    assert.equal(ownerBlock.result.status,'needs_owner_update');assert.equal(ownerBlock.result.needs_owner_update,true)
+    assert.ok(fs.existsSync(join(root,'证据.md')))
+    const ownerCopy=await ws('/file-actions/batch',{root_token:rootToken,op:'copy',items:[{from:'证据.md',to:'证据副本.md'}]})
+    assert.equal(ownerCopy.result.status,'completed')
+    assert.deepEqual(fs.readFileSync(join(root,'证据副本.md')),origEvidence)
+    fs.writeFileSync(join(root,'删A.txt'),'DEL-A');fs.mkdirSync(join(root,'删B目录'),{recursive:true});fs.writeFileSync(join(root,'删B目录','内.txt'),'DEL-B')
+    openFd=fs.openSync(join(root,'删B目录','内.txt'),'r+')
+    const delFail=await ws('/file-actions/batch',{root_token:rootToken,op:'delete',items:[{from:'删A.txt'},{from:'删B目录'}]})
+    assert.equal(delFail.result.status,'partial')
+    const delB=delFail.result.items.find(it=>it.from==='删B目录'),delA=delFail.result.items.find(it=>it.from==='删A.txt')
+    assert.equal(delB.status,'failed');assert.ok(['EPERM','EBUSY','EACCES','delete_failed'].includes(delB.error),String(delB.error))
+    assert.ok(delB.compensation&&Array.isArray(delB.compensation.failed)&&delB.compensation.failed.some(f=>f.rel==='删B目录'),'补偿可见')
+    assert.equal(delA.status,'compensated');assert.ok(delA.restored===true)
+    assert.ok(fs.existsSync(join(root,'删A.txt')),'失败补偿回滚已移走的删A.txt')
+    assert.equal(fs.readFileSync(join(root,'删A.txt'),'utf8'),'DEL-A')
+    fs.closeSync(openFd);openFd=null
+    const delOk=await ws('/file-actions/batch',{root_token:rootToken,op:'delete',items:[{from:'删A.txt'},{from:'删B目录'}]})
+    assert.equal(delOk.result.status,'completed')
+    assert.ok(!fs.existsSync(join(root,'删A.txt'))&&!fs.existsSync(join(root,'删B目录')))
+    const trashNames=fs.readdirSync(join(root,'.workspace-sync-backup','.trash'))
+    assert.ok(trashNames.some(n=>n.startsWith('删A.txt.'))&&trashNames.some(n=>n.startsWith('删B目录.')))
+    const idem1=await ws('/file-actions/batch',{root_token:rootToken,op:'copy',items:[{from:'底稿.txt',to:'幂等/副本.txt'}],batch_id:'p11w05-b1'})
+    assert.equal(idem1.result.status,'completed')
+    const idem2=await ws('/file-actions/batch',{root_token:rootToken,op:'copy',items:[{from:'底稿.txt',to:'幂等/副本.txt'}],batch_id:'p11w05-b1'})
+    assert.equal(idem2.result.items[0].reused,true);assert.equal(fs.readdirSync(join(root,'幂等')).length,1)
+    const toolBatch=await rig.tool('files_batch',{case_id:caseId,op:'copy',items:[{from:'底稿.txt',to:'工具批量/副本.txt'}]})
+    assert.equal(toolBatch.ok,true);assert.ok(fs.existsSync(join(root,'工具批量','副本.txt')))
+    console.log('files-batch copy/move/delete/compensation/needs_owner_update/idempotent ok')
+
+    /* ── 5. sha256 显式摘要：同内容异名、改一字节、流式、changed_during_read、缓存、拒绝 ── */
+    fs.mkdirSync(join(root,'指纹'),{recursive:true})
+    const bytesA=randomBytes(64*1024)
+    fs.writeFileSync(join(root,'指纹','同A.bin'),bytesA)
+    fs.writeFileSync(join(root,'指纹','同B.bin'),bytesA)
+    const cmp1=await ws('/file-digest',{caseId,path:'指纹/同A.bin',comparePath:'指纹/同B.bin'})
+    assert.equal(cmp1.ok,true);assert.equal(cmp1.match,true)
+    assert.equal(cmp1.items[0].sha256,sha(bytesA));assert.equal(cmp1.items[1].sha256,sha(bytesA))
+    assert.ok(!JSON.stringify(cmp1).includes(root),'结果不得携带案卷绝对路径')
+    const changed=Buffer.from(bytesA);changed[10]^=0xff;fs.writeFileSync(join(root,'指纹','同B.bin'),changed)
+    const cmp2=await ws('/file-digest',{caseId,path:'指纹/同A.bin',comparePath:'指纹/同B.bin'})
+    assert.equal(cmp2.match,false);assert.notEqual(cmp2.items[0].sha256,cmp2.items[1].sha256)
+    assert.equal(cmp1.items[0].sourceId,null)
+    const bigLen=12*1024*1024
+    const big=Buffer.alloc(bigLen,0x5a);fs.writeFileSync(join(root,'指纹','大文件.bin'),big)
+    const memBefore=process.memoryUsage().arrayBuffers
+    const bigRes=await ws('/file-digest',{caseId,path:'指纹/大文件.bin'})
+    const memAfter=process.memoryUsage().arrayBuffers
+    assert.equal(bigRes.sha256,sha(big));assert.equal(bigRes.size,bigLen);assert.equal(bigRes.cached,false)
+    assert.ok((memAfter-memBefore)<8*1024*1024,'流式哈希不应整读 12MiB 进内存：delta='+(memAfter-memBefore))
+    const movePath=join(root,'指纹','变动.bin')
+    fs.writeFileSync(movePath,Buffer.alloc(128*1024*1024,0x33))
+    const digestPromise=rig.request('/file-digest',{caseId,path:'指纹/变动.bin'},'workspace')
+    await sleep(100)
+    fs.writeFileSync(movePath,'changed-during-read')
+    const changedRes=await digestPromise
+    assert.equal(changedRes.body.ok,false,'changed_during_read 应具名失败');assert.equal(changedRes.body.error,'changed_during_read')
+    const jobsDir=join(dataDir,'workspace-data','material-jobs','jobs')
+    const jobDirName=fs.readdirSync(jobsDir).find(d=>fs.existsSync(join(jobsDir,d,'job.json')))
+    const jobFile=join(jobsDir,jobDirName,'job.json')
+    const jobJson=JSON.parse(fs.readFileSync(jobFile,'utf8'))
+    const evidenceItem=jobJson.items.find(it=>it.path==='证据.md'||it.name==='证据.md')
+    assert.ok(evidenceItem,'登记含证据.md')
+    evidenceItem.digest='0'.repeat(64)
+    fs.writeFileSync(jobFile,JSON.stringify(jobJson))
+    const cached=await ws('/file-digest',{caseId,path:'证据.md'})
+    assert.equal(cached.cached,true);assert.equal(cached.sha256,'0'.repeat(64));assert.equal(cached.sourceId,evidenceItem.materialId)
+    const dirDigest=await raw('/file-digest',{caseId,path:'改名目录'})
+    assert.equal(dirDigest.status,422);assert.equal(dirDigest.body.code,'not_a_file')
+    const missDigest=await raw('/file-digest',{caseId,path:'不存在.bin'})
+    assert.equal(missDigest.status,404)
+    const escDigest=await raw('/file-digest',{caseId,path:'../p11w05-outside/secret.txt'})
+    assert.equal(escDigest.status,422);assert.equal(escDigest.body.code,'path_rejected')
+    console.log('file-digest streaming/compare/changed/cached/deny ok')
+
+    /* ── 6. 改名批次：候选/字段显式/截断范围/确认前不改名/冲突不覆盖/应用/撤销/部分重试/取消 ── */
+    const batch=await ws('/rename-batches',{caseId,fids})
+    assert.equal(batch.batch.status,'pending')
+    const cov=batch.batch.coverage
+    assert.equal(cov.truncated,true);assert.equal(cov.usedChars,10000);assert.equal(cov.limit,10000)
+    assert.ok(cov.pages.length===5&&cov.pages.every(p=>p.pageCount>=1&&Array.isArray(p.pages)))
+    assert.ok(lastPrompt.includes('「第1页」'));assert.ok(lastPrompt.includes('已截断'))
+    assert.ok(lastPrompt.includes('禁止把没读到的金额填 0'))
+    const byName=n=>batch.batch.candidates.find(c=>c.from.includes(n))
+    const jia=byName('甲'),yi=byName('乙'),ca=byName('冲突A'),cb=byName('冲突B'),lg=byName('长文')
+    assert.ok(jia&&yi&&ca&&cb&&lg)
+    assert.equal(jia.fields.date.value,'2026-11-01');assert.equal(jia.fields.date.sourcePage,1);assert.ok(jia.fields.date.quote.includes('签署日期'))
+    assert.equal(jia.fields.amount.value,1234.5);assert.equal(jia.fields.amount.sourcePage,1);assert.ok(jia.fields.amount.quote.includes('1234.50'))
+    assert.equal(yi.fields.date.value,null);assert.ok(yi.fields.date.reason)
+    assert.equal(yi.fields.amount.value,null);assert.ok(yi.fields.amount.reason)
+    assert.ok(yi.missing.includes('date')&&yi.missing.includes('amount'))
+    assert.equal(lg.fields.date.value,null);assert.equal(lg.fields.amount.value,null)
+    assert.ok(lg.preview.includes('未读到'))
+    const batchId=batch.batch.id
+    assert.ok(fs.existsSync(join(dataDir,'rename-batches',batchId+'.json')),'批次落盘')
+    for(const rel of [renameFiles.jia,renameFiles.yi,renameFiles.ca,renameFiles.cb,renameFiles.long])assert.ok(fs.existsSync(join(root,rel)),'确认前不改名 '+rel)
+    assert.ok(!fs.existsSync(join(root,'改名目录','合同_2026-11-01_金额1234.50.txt')))
+    assert.ok(!fs.existsSync(join(root,'改名目录','重合.txt')))
+    const got=await ws('/rename-batches/get?id='+batchId)
+    assert.equal(got.batch.id,batchId)
+    const noConfirm=await raw('/rename-batches/confirm',{id:batchId})
+    assert.equal(noConfirm.status,409);assert.equal(noConfirm.body.code,'confirm_required')
+    const confirmed=await ws('/rename-batches/confirm',{id:batchId,confirm:true})
+    assert.equal(confirmed.batch.status,'confirmed')
+    assert.ok(fs.existsSync(join(root,renameFiles.jia)),'确认后应用前文件名仍不变')
+    const appliedFull=await ws('/rename-batches/apply',{id:batchId})
+    assert.equal(appliedFull.batch.status,'applied')
+    assert.ok(!fs.existsSync(join(root,renameFiles.jia)));assert.ok(fs.existsSync(join(root,'改名目录','合同_2026-11-01_金额1234.50.txt')))
+    assert.equal(fs.readFileSync(join(root,'改名目录','合同_2026-11-01_金额1234.50.txt'),'utf8'),'签署日期：2026-11-01\n金额：1234.50元')
+    assert.ok(fs.existsSync(join(root,'改名目录','乙改后.txt')))
+    assert.ok(fs.existsSync(join(root,'改名目录','重合.txt'))&&fs.existsSync(join(root,'改名目录','重合 (1).txt')))
+    const conflictContents=[fs.readFileSync(join(root,'改名目录','重合.txt'),'utf8'),fs.readFileSync(join(root,'改名目录','重合 (1).txt'),'utf8')].sort()
+    assert.deepEqual(conflictContents,['冲突内容A','冲突内容B'])
+    assert.ok(fs.existsSync(join(root,'改名目录','长文改后.txt')))
+    const undone=await ws('/rename-batches/apply',{id:batchId,undo:true})
+    assert.equal(undone.batch.status,'undone')
+    for(const rel of [renameFiles.jia,renameFiles.yi,renameFiles.ca,renameFiles.cb,renameFiles.long])assert.ok(fs.existsSync(join(root,rel)),'撤销改回 '+rel)
+    assert.ok(!fs.existsSync(join(root,'改名目录','重合.txt'))&&!fs.existsSync(join(root,'改名目录','重合 (1).txt')))
+    assert.ok(!fs.existsSync(join(root,'改名目录','合同_2026-11-01_金额1234.50.txt')))
+    const partial=await ws('/rename-batches',{caseId,fids:[fidOf(renameFiles.normal),fidOf(renameFiles.con)]})
+    const pid=partial.batch.id
+    const pNo=await raw('/rename-batches/apply',{id:pid})
+    assert.equal(pNo.status,409);assert.equal(pNo.body.code,'batch_not_confirmed')
+    await ws('/rename-batches/confirm',{id:pid,confirm:true})
+    const app1=await ws('/rename-batches/apply',{id:pid})
+    assert.equal(app1.batch.status,'partial')
+    assert.ok(fs.existsSync(join(root,'改名目录','普通改后.txt')))
+    assert.ok(fs.existsSync(join(root,renameFiles.con)))
+    const app2=await ws('/rename-batches/apply',{id:pid})
+    assert.equal(app2.applied.length,1,'重试只跑未成功件');assert.equal(app2.applied[0].fid,fidOf(renameFiles.con))
+    assert.equal(app2.applied[0].error,'to_path_rejected')
+    assert.equal(app2.batch.status,'partial')
+    assert.equal(new Set(app2.batch.applied.filter(r=>r.ok).map(r=>r.fid)).size,1,'已成功项不重复记')
+    assert.ok(fs.existsSync(join(root,'改名目录','普通改后.txt')))
+    const undoPartial=await ws('/rename-batches/apply',{id:pid,undo:true})
+    assert.equal(undoPartial.batch.status,'undone')
+    assert.ok(fs.existsSync(join(root,renameFiles.normal)))
+    const cancelBatch=await ws('/rename-batches',{caseId,fids:[fidOf(renameFiles.normal)]})
+    const cancelled=await ws('/rename-batches/cancel',{id:cancelBatch.batch.id})
+    assert.equal(cancelled.batch.status,'cancelled')
+    const cancelApply=await raw('/rename-batches/apply',{id:cancelBatch.batch.id})
+    assert.equal(cancelApply.status,409);assert.equal(cancelApply.body.code,'rename_batch_cancelled')
+    assert.ok(fs.existsSync(join(root,renameFiles.normal)))
+    console.log('rename batches candidates/coverage/confirm/conflict/apply/undo/retry/cancel ok')
+
+    /* ── 7. 人工验证码通道（绑定当前用户/答案不落盘/超时取消具名/自动识别仅候选） ── */
+    const pngB64=Buffer.from('89504e470d0a1a0a0000000d49484452','hex').toString('base64')
+    const alice='synthetic=alice',bob='synthetic=bob'
+    const cap1=await http('/material-jobs/captcha/start',{body:{caseId,imageBase64:pngB64,title:'合成验证码一'},cookie:alice})
+    assert.equal(cap1.status,200,JSON.stringify(cap1.body));assert.equal(cap1.body.task.status,'waiting_captcha')
+    assert.equal(cap1.body.task.captcha.required,true);assert.equal(cap1.body.task.captcha.imageBase64,undefined)
+    const cid1=cap1.body.task.id
+    const capGet1=await http('/material-jobs/captcha?id='+encodeURIComponent(cid1),{cookie:alice})
+    assert.equal(capGet1.status,200);assert.equal(capGet1.body.task.captcha.imageBase64,pngB64)
+    assert.equal(capGet1.body.task.auto.available,false);assert.equal(capGet1.body.task.auto.approved,false)
+    const otherGet=await http('/material-jobs/captcha?id='+encodeURIComponent(cid1),{cookie:bob})
+    assert.equal(otherGet.status,403);assert.equal(otherGet.body.code,'captcha_task_owner_mismatch')
+    const cap2=await http('/material-jobs/captcha/start',{body:{caseId,imageBase64:pngB64,title:'合成验证码二'},cookie:alice})
+    const cid2=cap2.body.task.id
+    const otherAns=await http('/material-jobs/captcha/answer',{body:{id:cid1,answer:'答案-合成-他人'},cookie:bob})
+    assert.equal(otherAns.status,403);assert.equal(otherAns.body.code,'captcha_task_owner_mismatch')
+    const ans1=await http('/material-jobs/captcha/answer',{body:{id:cid1,answer:'答案-合成-一'},cookie:alice})
+    assert.equal(ans1.status,200);assert.equal(ans1.body.task.status,'resumed')
+    assert.ok(!JSON.stringify(ans1.body).includes('答案-合成-一'))
+    const capGet2=await http('/material-jobs/captcha?id='+encodeURIComponent(cid2),{cookie:alice})
+    assert.equal(capGet2.body.task.status,'waiting_captcha')
+    const ans2=await http('/material-jobs/captcha/answer',{body:{id:cid2,answer:'答案-合成-二'},cookie:alice})
+    assert.equal(ans2.body.task.status,'resumed')
+    const closedAns=await http('/material-jobs/captcha/answer',{body:{id:cid1,answer:'再来'},cookie:alice})
+    assert.equal(closedAns.status,409);assert.equal(closedAns.body.code,'captcha_task_closed')
+    const scan=(dir,needle)=>{let hit=0;for(const ent of fs.readdirSync(dir,{withFileTypes:true})){const p=join(dir,ent.name);if(ent.isDirectory())hit+=scan(p,needle);else if(ent.isFile()&&fs.statSync(p).size<4*1024*1024){try{if(fs.readFileSync(p,'utf8').includes(needle))hit++}catch{}}}return hit}
+    assert.equal(scan(dataDir,'答案-合成-一'),0,'验证码答案不得落盘')
+    assert.equal(scan(dataDir,'答案-合成-二'),0,'验证码答案不得落盘')
+    const cap3=await http('/material-jobs/captcha/start',{body:{caseId,imageBase64:pngB64,timeoutMs:60},cookie:alice})
+    await sleep(120)
+    const tGet=await http('/material-jobs/captcha?id='+encodeURIComponent(cap3.body.task.id),{cookie:alice})
+    assert.equal(tGet.body.task.status,'timed_out');assert.equal(tGet.body.task.code,'captcha_waiting_timeout')
+    const tAns=await http('/material-jobs/captcha/answer',{body:{id:cap3.body.task.id,answer:'迟交'},cookie:alice})
+    assert.equal(tAns.status,409);assert.equal(tAns.body.code,'captcha_task_closed')
+    const cap4=await http('/material-jobs/captcha/start',{body:{caseId,imageBase64:pngB64},cookie:alice})
+    const cOther=await http('/material-jobs/captcha/cancel',{body:{id:cap4.body.task.id},cookie:bob})
+    assert.equal(cOther.status,403)
+    const cOk=await http('/material-jobs/captcha/cancel',{body:{id:cap4.body.task.id},cookie:alice})
+    assert.equal(cOk.body.task.status,'cancelled');assert.equal(cOk.body.task.code,'captcha_cancelled')
+    const cAns=await http('/material-jobs/captcha/answer',{body:{id:cap4.body.task.id,answer:'x'},cookie:alice})
+    assert.equal(cAns.status,409)
+    const cap5=await http('/material-jobs/captcha/start',{body:{caseId,imageBase64:pngB64},cookie:alice})
+    const autoUnavailable=await http('/material-jobs/captcha/auto',{body:{id:cap5.body.task.id},cookie:alice})
+    assert.equal(autoUnavailable.body.ok,true);assert.equal(autoUnavailable.body.available,false);assert.equal(autoUnavailable.body.approved,false)
+    assert.equal(autoUnavailable.body.reason,'captcha_ocr_unavailable')
+    const cap5Get=await http('/material-jobs/captcha?id='+encodeURIComponent(cap5.body.task.id),{cookie:alice})
+    assert.equal(cap5Get.body.task.status,'waiting_captcha')
+    const cap5Ans=await http('/material-jobs/captcha/answer',{body:{id:cap5.body.task.id,answer:'人工答案'},cookie:alice})
+    assert.equal(cap5Ans.body.task.status,'resumed');assert.equal(cap5Ans.body.task.siteCheck.verified,false)
+    const {createMaterialJobsService}=await import('../plugins/dsh-engine/workspace/material-jobs.js')
+    const unitDir=join(rig.root,'p11w05-unit-data');fs.mkdirSync(unitDir,{recursive:true})
+    const svc=createMaterialJobsService({dataDir:unitDir,extractDetailed:async()=>({text:'',pages:[]}),captchaAutoRecognize:async()=>({text:'7K9P',confidence:0.42})})
+    try{
+      const t=svc.captcha.start({caseId,owner:'u1',imageBase64:pngB64,timeoutMs:5000})
+      const auto=await svc.captcha.autoTry({id:t.id,owner:'u1'})
+      assert.equal(auto.available,true);assert.equal(auto.approved,false)
+      assert.equal(auto.candidate.text,'7K9P');assert.equal(auto.candidate.correctable,true)
+      assert.ok(auto.note.includes('候选'))
+      assert.equal(svc.captcha.get({id:t.id,owner:'u1'}).status,'waiting_captcha')
+      assert.equal(svc.captcha.get({id:t.id,owner:'u1'}).auto.approved,false)
+      const resumed=svc.captcha.answer({id:t.id,owner:'u1',answer:'7K9P'})
+      assert.equal(resumed.status,'resumed');assert.equal(resumed.siteCheck.verified,false)
+    }finally{await svc.close()}
+    console.log('captcha manual channel/owner isolation/timeout/cancel/auto-candidate ok')
+
+    /* ── 8. 同步（A0926 held）：授权/受控运输/协议/占用等待/同ETag重试/换版/取消/切根/存储损坏 ── */
+    const st0=await ws('/file-actions/sync/status',{root_token:rootToken})
+    assert.equal(st0.enabled,false);assert.equal(st0.state,'disabled')
+    const runUnconf=await raw('/file-actions/sync/run',{root_token:rootToken,mode:'down'})
+    assert.equal(runUnconf.status,409);assert.equal(runUnconf.body.code,'sync_not_configured')
+    assert.equal(syncLog.length,0,'未启用不外发')
+    remote.set('合同同步.txt',{etag:'"e1"',content:Buffer.from('版本一')})
+    remote.set('上行.txt',{etag:'"u1"',content:Buffer.from('云一')})
+    const confSync=await ws('/file-actions/sync/configure',{root_token:rootToken,profile_id:'default',workspace_id:'ws-1',endpoint:rig.base,credential:'sync-secret-1',enabled:true,watch:false})
+    assert.equal(confSync.configured,true);assert.equal(confSync.enabled,true);assert.equal(confSync.credentialStored,true)
+    assert.ok(!JSON.stringify(confSync).includes('sync-secret-1'),'凭据不回显')
+    const cfgRaw=fs.readFileSync(join(dataDir,'workspace-data','sync','config.json'),'utf8')
+    assert.ok(cfgRaw.includes('credentialRef'))
+    assert.ok(!cfgRaw.includes('sync-secret-1'),'凭据仅 keychain ref，不落明文配置')
+    const credEntry=[...keychainMap.entries()].find(([k])=>k.endsWith('.workspace.sync.credential.default.ws-1')||k.endsWith('workspace.sync.credential.default.ws-1'))
+    assert.ok(credEntry&&credEntry[1]==='sync-secret-1','凭据落在 keychain 命名空间（插件引用名→host 前缀）')
+    await ws('/file-actions/sync/run',{root_token:rootToken,mode:'full'})
+    assert.equal(fs.readFileSync(join(root,'合同同步.txt'),'utf8'),'版本一')
+    assert.equal(fs.readFileSync(join(root,'上行.txt'),'utf8'),'云一')
+    assert.ok(downloadCalls.get('合同同步.txt')>=1)
+    assert.ok(syncLog.some(l=>l.kind==='changes'&&l.token==='sync-secret-1'&&l.ws==='ws-1'))
+    assert.ok(syncLog.filter(l=>l.kind!=='download').every(l=>l.token==='sync-secret-1'&&!l.authorization),'认证用 token 头不伪称 Bearer')
+    assert.ok(authCalls.includes('127.0.0.1'),'真实请求经现出站闸')
+    const storeFile=join(dataDir,'workspace-data','sync','default','ws-1.json')
+    assert.ok(fs.existsSync(storeFile),'同步记录按 profileId/workspaceId 落盘')
+    const rec1=JSON.parse(fs.readFileSync(storeFile,'utf8'))
+    assert.equal(rec1.files['合同同步.txt'].etag,'E1');assert.equal(rec1.files['合同同步.txt'].hash,sha('版本一'))
+    fs.writeFileSync(join(root,'上行.txt'),'本地改')
+    await ws('/file-actions/sync/run',{root_token:rootToken,mode:'full'})
+    assert.equal(remote.get('上行.txt').content.toString(),'本地改')
+    const upPut=putLog.find(p=>p.rel==='上行.txt')
+    assert.ok(upPut&&upPut.ifMatch==='U1','PUT 带 If-Match=记录 etag：'+JSON.stringify(upPut))
+    assert.ok(confirmCalls>=1,'overwrite-confirm 调用')
+    assert.ok(syncLog.some(l=>l.kind==='presign'&&l.token==='sync-secret-1'))
+    assert.ok(syncLog.some(l=>l.kind==='overwrite-confirm'&&l.token==='sync-secret-1'))
+    const dropsIn=dir=>fs.readdirSync(dir).filter(n=>n.startsWith('.dl.'))
+    openFd=fs.openSync(join(root,'合同同步.txt'),'r+')
+    remote.set('合同同步.txt',{etag:'"e2"',content:Buffer.from('版本二')})
+    const dlBefore=downloadCalls.get('合同同步.txt')||0
+    const held1=await ws('/file-actions/sync/run',{root_token:rootToken,mode:'down'})
+    assert.equal(held1.sync.state,'waiting');assert.ok(held1.sync.held.some(h=>h.rel==='合同同步.txt'&&h.etag==='E2'))
+    assert.equal(downloadCalls.get('合同同步.txt'),dlBefore+1)
+    assert.equal(fs.readFileSync(join(root,'合同同步.txt'),'utf8'),'版本一')
+    assert.equal(dropsIn(root).length,1)
+    const note1=held1.sync.notifications
+    assert.ok(note1>=1)
+    const retry1=await ws('/file-actions/sync/run',{root_token:rootToken,mode:'lock'})
+    assert.equal(retry1.sync.state,'waiting')
+    assert.equal(downloadCalls.get('合同同步.txt'),dlBefore+1,'同 ETag 重试不再下载')
+    assert.equal(retry1.sync.notifications,note1,'同版本只通知一次')
+    assert.equal(dropsIn(root).length,1)
+    await sleep(1200)
+    assert.equal(downloadCalls.get('合同同步.txt'),dlBefore+1,'自动 lock 重试也不增下载')
+    remote.set('合同同步.txt',{etag:'"e3"',content:Buffer.from('版本三')})
+    const held2=await ws('/file-actions/sync/run',{root_token:rootToken,mode:'down'})
+    assert.equal(held2.sync.state,'waiting');assert.ok(held2.sync.held.some(h=>h.rel==='合同同步.txt'&&h.etag==='E3'))
+    assert.equal(downloadCalls.get('合同同步.txt'),dlBefore+2)
+    assert.equal(dropsIn(root).length,1,'旧 held tmp 删除只留新版本')
+    assert.ok(held2.sync.notifications>note1,'新版本可再提示')
+    fs.closeSync(openFd);openFd=null
+    const swapped=await ws('/file-actions/sync/run',{root_token:rootToken,mode:'lock'})
+    assert.equal(swapped.sync.state,'idle');assert.equal(swapped.sync.held.length,0)
+    assert.equal(fs.readFileSync(join(root,'合同同步.txt'),'utf8'),'版本三')
+    assert.equal(downloadCalls.get('合同同步.txt'),dlBefore+2,'关句柄后只本地改名不再下载')
+    const backups=fs.readdirSync(join(root,'.workspace-sync-backup')).filter(n=>n.startsWith('合同同步.txt.'))
+    assert.ok(backups.length>=1&&fs.readFileSync(join(root,'.workspace-sync-backup',backups[0]),'utf8')==='版本一')
+    const rec2=JSON.parse(fs.readFileSync(storeFile,'utf8'))
+    assert.equal(rec2.files['合同同步.txt'].etag,'E3');assert.equal(rec2.files['合同同步.txt'].hash,sha('版本三'))
+    openFd=fs.openSync(join(root,'合同同步.txt'),'r+')
+    remote.set('合同同步.txt',{etag:'"e4"',content:Buffer.from('版本四')})
+    const held3=await ws('/file-actions/sync/run',{root_token:rootToken,mode:'down'})
+    assert.equal(held3.sync.state,'waiting');assert.equal(dropsIn(root).length,1)
+    const cancelledSync=await ws('/file-actions/sync/cancel',{})
+    assert.equal(cancelledSync.sync.held.length,0);assert.equal(dropsIn(root).length,0,'取消清掉旧 tmp')
+    assert.equal(fs.readFileSync(join(root,'合同同步.txt'),'utf8'),'版本三')
+    assert.equal(cancelledSync.sync.state,'partial')
+    fs.closeSync(openFd);openFd=null
+    const afterCancel=await ws('/file-actions/sync/run',{root_token:rootToken,mode:'down'})
+    assert.equal(fs.readFileSync(join(root,'合同同步.txt'),'utf8'),'版本四')
+    assert.equal(afterCancel.sync.state,'idle')
+    openFd=fs.openSync(join(root,'合同同步.txt'),'r+')
+    remote.set('合同同步.txt',{etag:'"e5"',content:Buffer.from('版本五')})
+    const held4=await ws('/file-actions/sync/run',{root_token:rootToken,mode:'down'})
+    assert.equal(held4.sync.state,'waiting');assert.equal(dropsIn(root).length,1)
+    const caseB=(await rig.api('/workbench/save',{title:'P11-W05合成乙案',party:'合成委托人',our_role:'原告代理人',case_type:'civil_first',case_status:'draft',opened_on:'2026-12-01',closed_on:'',amount_cents:0,agency_fee_cents:''},'cases')).case.id
+    secondRoot=join(rig.root,'p11w05-case-b');fs.mkdirSync(secondRoot,{recursive:true})
+    const legacyB=new DatabaseSync(legacyPath)
+    try{legacyB.prepare('INSERT INTO cases VALUES (?, ?, ?, NULL)').run(caseB,secondRoot,'P11-W05合成乙案')}finally{legacyB.close()}
+    const tokenB=await bind(caseB)
+    fs.closeSync(openFd);openFd=null
+    const dlAtSwitch=downloadCalls.get('合同同步.txt')||0
+    const switchConf=await ws('/file-actions/sync/configure',{root_token:tokenB,profile_id:'default',workspace_id:'ws-1',endpoint:rig.base,enabled:true,watch:false})
+    assert.equal(switchConf.configured,true)
+    assert.deepEqual(dropsIn(root),[],'切根后旧 tmp 不残留')
+    await ws('/file-actions/sync/run',{root_token:tokenB,mode:'full'})
+    assert.deepEqual(dropsIn(root),[],'旧 tmp 不写新 scope')
+    assert.deepEqual(dropsIn(secondRoot),[],'新 scope 无旧 tmp')
+    assert.equal(fs.readFileSync(join(secondRoot,'合同同步.txt'),'utf8'),'版本五','新根按新 scope 重新下载，不套旧 held')
+    assert.ok((downloadCalls.get('合同同步.txt')||0)>dlAtSwitch,'新 scope 重新下载而非搬旧 tmp')
+    const logLen=syncLog.length
+    forbidOutbound=true
+    const blocked=await ws('/file-actions/sync/run',{root_token:tokenB,mode:'down'})
+    forbidOutbound=false
+    assert.equal(syncLog.length,logLen,'出站闸阻断后不发请求')
+    assert.notEqual(blocked.sync.state,'idle')
+    const badDir=join(dataDir,'workspace-data','sync','bad');fs.mkdirSync(badDir,{recursive:true})
+    const badFile=join(badDir,'ws-bad.json');fs.writeFileSync(badFile,'{corrupt json')
+    await ws('/file-actions/sync/configure',{root_token:tokenB,profile_id:'bad',workspace_id:'ws-bad',endpoint:rig.base,credential:'sync-secret-bad',enabled:true,watch:false})
+    const badRun=await ws('/file-actions/sync/run',{root_token:tokenB,mode:'full'})
+    assert.equal(badRun.sync.state,'error');assert.equal(badRun.sync.error,'sync_store_corrupt')
+    assert.equal(fs.readFileSync(badFile,'utf8'),'{corrupt json','损坏文件未被覆盖成空记录')
+    const blockerFile=join(rig.root,'p11w05-not-a-dir');fs.writeFileSync(blockerFile,'x')
+    const unitStore=new SyncStore(blockerFile)
+    unitStore.set('p1/w1','a.txt',{etag:'E1',hash:'h'});unitStore.setCursor('p1/w1','c1')
+    assert.equal(unitStore.flush(),false,'写盘失败返回 false');assert.equal(unitStore.lastError,'sync_store_write_failed')
+    assert.ok(unitStore._dirty.size>0,'写失败保留 dirty 不标已同步')
+    console.log('sync authorize/held/waiting/same-etag/version/skip/cancel/switch/corrupt ok')
+
+    /* ── 9. 重启恢复：job.json/批次重开可见 + 真实宿主禁用/再启用 + 客户端产物 ── */
+    await rig.host.disposeAllAsync()
+    await rig.reopen()
+    const rootToken2=await bind(caseId)
+    const reopenedRun=await ws('/file-actions/status',{root_token:rootToken2,run_id:run200.id})
+    assert.equal(reopenedRun.run.status,'failed')
+    const reopenedBatch=await ws('/rename-batches/get?id='+batchId)
+    assert.equal(reopenedBatch.batch.status,'undone')
+    const routesAfter=rig.host.connectionFetchRoutesList().map(r=>r.path)
+    for(const p of ['/api/juscite-workspace/file-actions','/api/juscite-workspace/file-digest','/api/juscite-workspace/rename-batches','/api/juscite-workspace/material-jobs/captcha'])
+      assert.ok(routesAfter.includes(p),'禁用/再启用后路由在位 '+p)
+    const toolNames=rig.host.moduleHost().toolsOf('juscite.bridge.juscite-workspace').map(t=>t.name)
+    for(const n of ['files_plan','files_execute','files_write_text','files_edit_text','files_batch','rename_batches_create','rename_batches_confirm','rename_batches_apply','rename_batches_cancel','rename_batches_get'])
+      assert.ok(toolNames.includes(n),'工具在位 '+n)
+    const bundles=rig.host.clientBundles().filter(b=>b.plugin==='@juscite/dsh-workspace')
+    assert.ok(bundles.length>=1,'宿主 clientBundles 含 workspace')
+    const bundle=fs.readFileSync(bundles[0].file,'utf8')
+    assert.equal(bundle.split('window.__ModuleLoader__.load(').length,2,'单 ModuleLoader factory')
+    for(const marker of ['workspace-file-organizer','data-organizer-plan','data-organizer-batch','data-organizer-digest','data-organizer-rename','data-organizer-captcha'])
+      assert.ok(bundle.includes(marker),'打包产物含 UI 标记 '+marker)
+    assert.ok(bundle.includes('react')&&bundle.includes('qrcode.react'),'React/qrcode 仍宿主 external')
+    console.log('restart persistence + host disable/re-enable + client bundle ok')
+  }catch(error){failed=true;throw error}
+  finally{
+    try{if(openFd!==null)fs.closeSync(openFd)}catch{}
+    try{await rig?.close()}catch{}
+    if(!failed){try{fs.rmSync(rig.root,{recursive:true,force:true})}catch{}}
+  }
+})

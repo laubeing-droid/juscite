@@ -243,7 +243,7 @@ export function markStaleByFid(dataDir, fid, revision = '') {
   return { marked: items.length, jobs: [...jobs], items }
 }
 
-export function createMaterialJobsService({ dataDir, ocrRunner, extractDetailed, sampler, resolveCaseRoot, queueOcr, itemTimeoutMs = 90_000 } = {}) {
+export function createMaterialJobsService({ dataDir, ocrRunner, extractDetailed, sampler, resolveCaseRoot, queueOcr, itemTimeoutMs = 90_000, captchaAutoRecognize = null } = {}) {
   if (typeof extractDetailed !== 'function') fail('material_jobs_dependency_missing', '材料解析器（extractDetailed）未接线', 503)
   if (!isAbsolute(dataDir ?? '')) fail('material_jobs_storage_unavailable', '作业存储目录尚未配置', 503)
   const root = join(dataDir, 'workspace-data', 'material-jobs')
@@ -254,6 +254,9 @@ export function createMaterialJobsService({ dataDir, ocrRunner, extractDetailed,
   const idPattern = /^[a-f0-9]{12}$/
   const active = new Map()
   const queue = []
+  // P11-W05（A0412）：人工验证码通道状态（仅本进程内存；图像与答案不落盘、不写日志）
+  const captchaTasks = new Map()
+  const captchaTimers = new Map()
   let closed = false
 
   const write = (job) => {
@@ -287,6 +290,7 @@ export function createMaterialJobsService({ dataDir, ocrRunner, extractDetailed,
     pages: (item.pages ?? []).map((row) => ({ page: row.page, source: row.source, ...(row.layout ? { layoutAvailable: true } : {}), ...(row.error ? { error: row.error } : {}) })),
     missing: item.missing ?? [], chars: item.chars ?? 0,
     durationMs: item.durationMs ?? null, error: item.error, attempt: item.attempt ?? 0,
+    ...(item.digest !== undefined ? { digest: item.digest } : {}),
   })
   const dto = (job) => ({
     id: job.id, caseId: job.caseId, status: job.status, attempt: job.attempt, generation: job.configVersion,
@@ -1051,12 +1055,126 @@ export function createMaterialJobsService({ dataDir, ocrRunner, extractDetailed,
       return sampler.summarize(String(kind ?? ''), limit)
     },
 
+    /* P11-W05（A0412）人工验证码通道：绑定任务创建者；图像仅本次任务内存持有；
+       答案一次性校验后即丢弃（不落盘不进日志）；自动识别只在注入私有 OCR 时运行，
+       结果只标「可校正候选」，不改等待状态、从不显示登录/通过成功。 */
+    captcha: {
+      start({ caseId, owner, imageBase64, timeoutMs = 120_000, title = '站点验证码' } = {}) {
+        if (closed) fail('material_jobs_closed_error', '材料作业服务已关闭', 503)
+        if (typeof caseId !== 'string' || !caseId) fail('captcha_case_required', '缺少案件 id')
+        if (typeof owner !== 'string' || !owner) fail('captcha_owner_required', '缺少任务归属用户')
+        if (typeof imageBase64 !== 'string' || !imageBase64) fail('captcha_image_required', '缺少验证码图像')
+        const bytes = Buffer.from(imageBase64, 'base64')
+        if (!bytes.length || bytes.toString('base64').replace(/=+$/, '') !== imageBase64.replace(/=+$/, '')) fail('captcha_image_invalid', '验证码图像编码无效')
+        if (bytes.length > 2 * 1024 * 1024) fail('captcha_image_too_large', '验证码图像超过 2MiB 上限', 413)
+        const ms = Number.isFinite(Number(timeoutMs)) ? Math.min(Math.max(Number(timeoutMs), 1), 600_000) : 120_000
+        const id = 'cap-' + randomBytes(6).toString('hex')
+        const taskId = 'captcha-' + randomBytes(6).toString('hex')
+        const task = {
+          id, taskId, caseId, owner, title, status: 'waiting_captcha', imageBase64, createdAt: now(), updatedAt: now(),
+          expiresAt: new Date(Date.now() + ms).toISOString(),
+          auto: { available: false, reason: 'captcha_ocr_unavailable', approved: false },
+          siteCheck: { verified: false, reason: 'site_response_required' }, submittedBy: null,
+        }
+        captchaTasks.set(id, task)
+        const timer = setTimeout(() => {
+          captchaTimers.delete(id)
+          if (task.status !== 'waiting_captcha') return
+          task.status = 'timed_out'
+          task.code = 'captcha_waiting_timeout'
+          task.imageBase64 = undefined
+          task.updatedAt = now()
+        }, ms)
+        if (timer.unref) timer.unref()
+        captchaTimers.set(id, timer)
+        return captchaTaskView(task, { image: false })
+      },
+      get({ id, owner } = {}) {
+        const task = captchaTasks.get(String(id ?? ''))
+        if (!task) fail('captcha_task_not_found', '找不到验证码任务', 404)
+        if (task.owner !== owner) fail('captcha_task_owner_mismatch', '验证码任务只对创建它的当前用户可见', 403)
+        return captchaTaskView(task, { image: true })
+      },
+      answer({ id, owner, answer } = {}) {
+        const task = captchaTasks.get(String(id ?? ''))
+        if (!task) fail('captcha_task_not_found', '找不到验证码任务', 404)
+        if (task.owner !== owner) fail('captcha_task_owner_mismatch', '不能提交到他人的验证码任务', 403)
+        if (task.status !== 'waiting_captcha') fail('captcha_task_closed', `验证码任务已收口（${task.status}${task.code ? ':' + task.code : ''}），不再接受提交`, 409)
+        if (typeof answer !== 'string' || !answer.trim() || answer.length > 512) fail('captcha_answer_invalid', '请输入验证码答案')
+        // 仅本次提交内存使用：清除计时器与图像，不保存答案字符串（连任务对象上也不留）
+        const timer = captchaTimers.get(task.id)
+        if (timer) clearTimeout(timer)
+        captchaTimers.delete(task.id)
+        task.imageBase64 = undefined
+        task.submittedBy = owner
+        task.status = 'resumed'
+        task.code = undefined
+        task.resumedAt = now()
+        task.updatedAt = task.resumedAt
+        task.siteCheck = { verified: false, reason: 'site_response_required' }
+        return captchaTaskView(task, { image: false })
+      },
+      cancel({ id, owner } = {}) {
+        const task = captchaTasks.get(String(id ?? ''))
+        if (!task) fail('captcha_task_not_found', '找不到验证码任务', 404)
+        if (task.owner !== owner) fail('captcha_task_owner_mismatch', '不能操作他人的验证码任务', 403)
+        if (task.status === 'waiting_captcha') {
+          const timer = captchaTimers.get(task.id)
+          if (timer) clearTimeout(timer)
+          captchaTimers.delete(task.id)
+          task.status = 'cancelled'
+          task.code = 'captcha_cancelled'
+          task.imageBase64 = undefined
+          task.updatedAt = now()
+        }
+        return captchaTaskView(task, { image: false })
+      },
+      async autoTry({ id, owner } = {}) {
+        const task = captchaTasks.get(String(id ?? ''))
+        if (!task) fail('captcha_task_not_found', '找不到验证码任务', 404)
+        if (task.owner !== owner) fail('captcha_task_owner_mismatch', '不能操作他人的验证码任务', 403)
+        if (task.status !== 'waiting_captcha') {
+          task.auto = { ...(task.auto || {}), available: typeof captchaAutoRecognize === 'function', approved: false, reason: 'captcha_task_closed' }
+          return { available: task.auto.available, approved: false, reason: 'captcha_task_closed' }
+        }
+        if (typeof captchaAutoRecognize !== 'function') {
+          task.auto = { available: false, reason: 'captcha_ocr_unavailable', approved: false }
+          return { available: false, approved: false, reason: 'captcha_ocr_unavailable', note: '私有验证码 OCR 未配置，请走人工输入通道' }
+        }
+        let result
+        try { result = await captchaAutoRecognize({ imageBase64: task.imageBase64, caseId: task.caseId, taskId: task.taskId }) }
+        catch { result = null }
+        if (task.status !== 'waiting_captcha') return { available: true, approved: false, reason: 'captcha_task_closed' }
+        const text = typeof result === 'string' ? result : (typeof result?.text === 'string' ? result.text : '')
+        task.auto = {
+          available: true, attempted: true, approved: false,
+          candidate: { text, correctable: true, confidence: Number.isFinite(Number(result?.confidence)) ? Number(result.confidence) : null },
+          note: '自动识别结果仅作可校正候选，未经站点验证，不显示通过/登录成功',
+        }
+        return { available: true, approved: false, candidate: task.auto.candidate, note: task.auto.note }
+      },
+    },
+
     async close() {
       closed = true
+      for (const timer of captchaTimers.values()) clearTimeout(timer)
+      captchaTimers.clear()
+      captchaTasks.clear()
       const operations = [...active.values()]
       for (const operation of operations) operation.controller.abort(Object.assign(new Error('材料作业服务已关闭'), { code: 'material_jobs_closed' }))
       await Promise.all(operations.map((operation) => operation.promise))
     },
+  }
+  function captchaTaskView(task, { image = false } = {}) {
+    return {
+      id: task.id, taskId: task.taskId, caseId: task.caseId, title: task.title, status: task.status,
+      code: task.code, createdAt: task.createdAt, updatedAt: task.updatedAt, expiresAt: task.expiresAt,
+      captcha: {
+        required: true, taskId: task.taskId,
+        ...(image && task.status === 'waiting_captcha' && task.imageBase64 ? { imageBase64: task.imageBase64 } : {}),
+      },
+      auto: task.auto, submittedBy: task.submittedBy, siteCheck: task.siteCheck,
+    }
   }
   return service
 }

@@ -70,6 +70,9 @@ import { mountVoiceRoutes } from './voice.js'
 import { mountFinanceSort } from './finance-sort.js'
 import { mountWorkspaceReports } from './reports.js'
 import { mountElectronicDataRoutes } from './electronic-data.js'
+import { registerFiles } from './files.js'
+import { registerFilesBatch } from './files-batch.js'
+import { createRenameBatchesService, mountRenameBatches } from './rename-batches.js'
 import { mountCertificateOcr, createMaterialJobs, createMaterialJobsService, mountMaterialJobExtensions, mountParseSettingsRoutes, probeEncryption, createMaterialPageRenderer, createVisionTranscriptionService, markStaleByFid } from './material-jobs.js'
 import { createMaterialIndex } from './material-index.js'
 import { createWorkspaceResources, renderThumbnailWithWorker, clampThumbnailWidth, createResourcePolicies, mountResourcePolicyRoutes } from './resources.js'
@@ -1420,7 +1423,7 @@ export async function apply(ctx, config = {}) {
     name: 'case_files_list',
     description:
       '列出某个案件案卷目录里的文件（支持子目录，最多 500 条，跳过 node_modules/.git）。'
-      + '用户问「这个案子有哪些材料」「案卷目录里有什么」时使用；拿到 path 再用 case_file_read 读正文。',
+      + '用户问「这个案子有哪些材料」「案卷目录里有什么」时使用；拿到 path 再用 case_file_read 读正文。原件只读。',
     parameters: {
       case_id: { type: 'string', required: true, description: '案件 id.' },
       subpath: { type: 'string', description: '只看某个子目录（相对案卷目录）.' },
@@ -1463,7 +1466,7 @@ export async function apply(ctx, config = {}) {
     name: 'case_file_read',
     description:
       '读取案卷目录里一个文本文件的正文（默认 256 KB 上限，二进制会拒绝）。文件 path 来自 case_files_list；'
-      + '只能读该案卷目录内的文件。',
+      + '只能读该案卷目录内的文件。原件只读。',
     parameters: {
       case_id: { type: 'string', required: true, description: '案件 id.' },
       path: { type: 'string', required: true, description: '相对案卷目录的文件路径.' },
@@ -1987,6 +1990,50 @@ export async function apply(ctx, config = {}) {
       }
     },
   }), `juscite-workspace: /api/juscite-workspace${path}`)
+
+  // ── P11-W05 案卷文件整理与安全边界：files.js 唯一文件操作 owner（plan/execute 两段式、
+  // writeText/editText、/file-actions 会话授权路线、/file-digest 显式流式摘要、显式同步）、
+  // files-batch.js（Prism 批量 copy/move/delete 薄桥）、rename-batches.js（候选/确认/应用/撤销）。──
+  const filesBatch = registerFilesBatch(ctx, { dataDir, defineTool, materialJobs, readWorkspacePath })
+  const filesService = registerFiles(ctx, {
+    dataDir, defineTool, materialJobs, batch: filesBatch, readWorkspacePath, resolveInside,
+    team, access, keychain: ctx.keychain, apiRoute,
+    assertOutbound: (hostname) => ctx.connection.assertOutbound(hostname),
+  })
+  // A0412：模型调用复用现 Pi 工具链 loopback 回合（同 cases/analysis 的 runtimeRequest 组装），
+  // 不新增 provider / 验证核 / 模型服务。
+  const piModelComplete = async ({ prompt, caseId, signal } = {}) => {
+    const book = await loopback('/v1/juscite.settings.book/provider', { signal }).catch(() => null)
+    if (!book?.primary?.providerId) throw Object.assign(new Error('模型未配置'), { code: 'model_unavailable', workspaceStatus: 503 })
+    const thread = await loopback('/v1/threads', { method: 'POST', body: { title: '案卷改名候选', mode: 'agent' }, signal })
+    if (!thread?.id) throw Object.assign(new Error('模型会话未建立'), { code: 'model_unavailable', workspaceStatus: 502 })
+    try { await loopback('/v1/threads/' + encodeURIComponent(thread.id), { method: 'PATCH', body: { caseId }, signal }) }
+    catch (e) { if (e?.workspaceStatus !== 404) throw e }
+    const receipt = await loopback(`/v1/threads/${encodeURIComponent(thread.id)}/turns`, {
+      method: 'POST', signal,
+      body: { prompt, displayText: '案卷改名候选', mode: 'agent', toolPolicy: 'none', memoryPolicy: 'none', clientRequestId: 'rename-batches:' + randomUUID() },
+    })
+    const turnId = receipt?.turnId ?? receipt?.id
+    if (!turnId) throw Object.assign(new Error('模型回合未建立'), { code: 'model_unavailable', workspaceStatus: 502 })
+    let turn = null
+    for (let i = 0; i < 3000; i++) {
+      signal?.throwIfAborted?.()
+      turn = await loopback(`/v1/threads/${encodeURIComponent(thread.id)}/turns/${encodeURIComponent(turnId)}`, { signal })
+      if (['completed', 'failed', 'aborted', 'cancelled', 'interrupted'].includes(turn?.status)) break
+      await new Promise((r) => setTimeout(r, 20))
+    }
+    if (turn?.status === 'completed') {
+      const text = (turn.items || []).filter((item) => item?.kind === 'assistant_text').map((item) => item.text || '').join('')
+        || (typeof turn.text === 'string' ? turn.text : '')
+        || (turn.structuredOutput?.value !== undefined ? JSON.stringify(turn.structuredOutput.value) : '')
+      return { text }
+    }
+    if (['aborted', 'cancelled', 'interrupted'].includes(turn?.status)) throw Object.assign(new Error('模型回合已取消'), { code: 'cancelled' })
+    throw Object.assign(new Error('模型回合未完成：' + (turn?.status || 'timeout')), { code: 'model_failed', workspaceStatus: 502 })
+  }
+  const renameBatches = createRenameBatchesService({ dataDir, defineTool, modelComplete: piModelComplete, materialJobs, readWorkspacePath })
+  mountRenameBatches(ctx, renameBatches, { apiRoute })
+  ctx.effect(() => () => renameBatches.close())
 
   const materials = createSelectedMaterials({ dataDir, readWorkspacePath, resolveInside, video: materialVideo, db:sessions.db })
   registerPresentTool(ctx,materials,{defineTool,apiRoute,json})
@@ -2665,6 +2712,54 @@ export async function apply(ctx, config = {}) {
     const summary = materialJobs.durationSummary(kind, Number(url.searchParams.get('limit')) || 50)
     return json({ ok: true, kind, ...summary, note: '本机近 N 次有效样本均值；取消/空文/缓存不计入，无样本不显示 0 秒。' })
   })
+  // ── P11-W05（A0412）人工验证码通道：图像/答案只在本进程内存，任务绑定当前用户 ──
+  const captchaActor = (request) => {
+    const cookie = request.headers.get('cookie') || new Headers(ctx.connection.requestHeaders?.() ?? {}).get('cookie')
+    return cookie ? createHash('sha256').update(cookie).digest('hex') : 'local_single_user'
+  }
+  const captchaRoute = (fn) => async (request) => {
+    try { return await fn(request) } catch (error) {
+      if (error instanceof Error && typeof error.status === 'number' && !error.workspaceStatus) error.workspaceStatus = error.status
+      throw error
+    }
+  }
+  apiRoute('/material-jobs/captcha', ['GET', 'HEAD'], captchaRoute(async (request) => {
+    const url = new URL(request.url)
+    return json({ ok: true, task: materialJobs.captcha.get({ id: url.searchParams.get('id') ?? '', owner: captchaActor(request) }) })
+  }))
+  apiRoute('/material-jobs/captcha/start', ['POST'], captchaRoute(async (request) => {
+    const body = (await request.json()) ?? {}
+    const caseId = body.caseId ?? body.case_id
+    if (typeof caseId !== 'string' || !caseId) throw Object.assign(workspaceError('缺少案件 id', 400), { code: 'captcha_case_required' })
+    const owner = await loopback('/v1/dsh/plugin-api/api/juscite-cases/workbench/case?' + new URLSearchParams({ id: caseId }),
+      { requestHeaders: request.headers, signal: request.signal })
+    if (owner.case?.id !== caseId) throw Object.assign(workspaceError('案件归属不符', 403), { code: 'captcha_case_denied' })
+    const grant = await loopback('/v1/dsh/plugin-api/api/juscite-cases/access/check', {
+      method: 'POST', requestHeaders: request.headers, signal: request.signal,
+      body: { caseId, resourceId: caseId, resourceType: 'case', action: 'view' },
+    })
+    if (!grant.allowed || grant.caseId !== caseId) throw Object.assign(workspaceError('无本案权限', 403), { code: 'captcha_case_denied' })
+    const task = materialJobs.captcha.start({
+      caseId, owner: captchaActor(request), imageBase64: body.imageBase64,
+      timeoutMs: body.timeoutMs ?? body.timeout_ms, title: body.title,
+    })
+    return json({ ok: true, task })
+  }))
+  apiRoute('/material-jobs/captcha/answer', ['POST'], captchaRoute(async (request) => {
+    const body = (await request.json()) ?? {}
+    const task = materialJobs.captcha.answer({ id: body.id, owner: captchaActor(request), answer: body.answer })
+    return json({ ok: true, task })
+  }))
+  apiRoute('/material-jobs/captcha/cancel', ['POST'], captchaRoute(async (request) => {
+    const body = (await request.json()) ?? {}
+    const task = materialJobs.captcha.cancel({ id: body.id, owner: captchaActor(request) })
+    return json({ ok: true, task })
+  }))
+  apiRoute('/material-jobs/captcha/auto', ['POST'], captchaRoute(async (request) => {
+    const body = (await request.json()) ?? {}
+    const result = await materialJobs.captcha.autoTry({ id: body.id, owner: captchaActor(request) })
+    return json({ ok: true, ...result })
+  }))
   // ── P01-W04 OCR 块索引与卷宗页图阅读器：块四面查询/页 PNG/缩略图/密码汇总解锁/
   //    续读检查点/扫描页视觉转录（A0968/A0957/A0227/A0285/A0654/A0602/G038/A0268）。
   //    服务纯函数在 material-index.js / resources.js / material-jobs.js；本段只做挂载。──
