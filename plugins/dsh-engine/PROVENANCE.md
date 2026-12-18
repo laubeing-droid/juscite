@@ -5043,3 +5043,38 @@ legal-sidecar 5990687 的 plugins/legal-sidecar/skills/research-chinese-law 依 
 - 真实模型/真实网络/真实 docs DOCX 打开（OnlyOffice）/Electron/EXE 端到端均 NOT_RUN：套件用隔离资料根 + 合成 `/v1/threads`、`/v1/runtime/models`、`/v1/dsh/plugin-api/api/juscite-docs/review/revisions` fake transport 验证。
 - docxtpl 模板精排属 P03 文书组可选增强，本包只交 Markdown→DOCX 保真版本。
 - 本包未新增 TSX/CSS 与 workspace/video slot，验收模板中 PREP 通用行（原 concat 失败/9 slot/TSX CSS）沿用既有 PREP-01 证据。
+
+
+## P13-W51 客户端联动与证据确认薄补：证据确认状态机、来源回跳、发前新鲜度、更新分派、409 草稿保护（K0485 主项＋U0053/U0205/U0292/U0346 并入；2026-12-18）
+
+### 来源、许可与取材方式
+
+- **无外部原件复制（本包零新增许可义务）**：`source_licenses=[]`、`license_hold=false`；5 条记录（K0485/U0053/U0205/U0292/U0346）均为 modify_existing 自家代码薄补，未读取/未复制竞品或外部仓库文件，不新增 LICENSE.txt/SOURCE.md，不新增 packaging/assets-src 资产（无需 gen-assets-manifest）。记录卡提及的 Java Swing ArchiveFilePanel/ToolRegistry、frontend 组件、apps/web 组件等仅作差异素材未读取；改过的原文件未加文件头来源声明。
+- **自有新写**：`plugins/dsh-engine/cases/index.js` 内确认状态机三列＋rewriteEvidenceText＋`POST /api/juscite-cases/evidence/confirm`；`plugins/dsh-engine/cases/workbench.js` 内 `GET/HEAD /api/juscite-cases/workbench/freshness`；`plugins/dsh-engine/cases/client/cases-client-source.js` 内 `applyCaseUpdateList`/`buildReferenceFreshness`/`verifyReferenceFreshness`/`resolveOpinionSource`/`locateOpinionSourceTarget` 纯函数与 `ReferenceFreshnessBar`/`EvidenceConfirmDialog`/`EvidenceConfirmAction` 组件及 CaseApplication/AnalysisOverviewPanel 接线；`probes/absorb-P13.suite.mjs` 文末 `section('P13-W51', …)`。
+- **复用现件不建第二源**：确认状态列直接加在现 `evidence` 表（PRAGMA+ALTER 沿 sha256 补列模式）；身份读取走现回环 `GET /api/juscite-workspace/access/status`（authenticated+username）；发前新鲜度走 `businessRequest` 回环读现 `/api/juscite-cases/evidence?caseId=` 一次建表比对；审计沿现 `audit_events`（`evidence_confirmed`/`evidence_confirmation_lost`）；来源回跳复用 `data-case-evidence-id` + `targetEvidenceRef` 滚动/高亮与 `viewRequest` 切案守卫；未新增总线/SSE/聊天核/第二组件库。
+
+### 本包改动清单
+
+- `plugins/dsh-engine/cases/index.js`（modify，共享序 P07-W11→P13-W51）：`rowToEvidence` 追加 `revision/approvedBy/approvedAt`；`EvidenceStore` 构造补 `revision INTEGER NOT NULL DEFAULT 1`、`approved_by TEXT NOT NULL DEFAULT ''`、`approved_at INTEGER` 三列；`mountEvidenceBoard` 新增 `rewriteEvidenceText`（无 reconfirm 改文且已确认 → 清 approved_by/approved_at、revision+1、`evidence_confirmation_lost` 审计；reconfirm → 校验正整数 expectedRevision 且等于当前 revision，事务内 `UPDATE … WHERE id=? AND revision=?` CAS 后写正文并保持确认；写路径以 BEGIN IMMEDIATE 事务包裹，putText 失败回滚）；`evidencePutText` 接 reconfirm/expectedRevision 校验与 CAS 409 `evidence_revision_conflict`；`/evidence/extract` 走同规则；在 `/evidence/search` 前新增 `evRoute('/evidence/confirm',['POST'],…)`（evidenceId/正整数 expectedRevision/note 校验，404；回环读 access status，未登录 401 `identity_unavailable`；`UPDATE evidence SET approved_by=?,approved_at=?,revision=revision+1 WHERE id=? AND revision=?`，changes=0 → 409 `evidence_revision_conflict`；`evidence_confirmed` 审计；请求体伪造 approved_by/approvedBy/approver 一律忽略）。
+- `plugins/dsh-engine/cases/workbench.js`（modify，共享序 P12-W07→P13-W51）：`mountCaseWorkbench` 在 `/links` 后新增 `route('/freshness',['GET','HEAD'],…)`：caseId 经 `service.detail` 具名 404；`refs` 为 JSON 数组字符串（≤50 项，每项 {evidenceId 非空字符串, revision 正整数}，解析/形状/超限 → 400 `invalid_request`）；一次 `businessRequest('/v1/dsh/plugin-api/api/juscite-cases/evidence?caseId=…')` 建 id 表比对，返回 `{caseId, results:[{evidenceId, fresh: 行存在且 revision===提交 revision, approved: approvedBy!==''}], caseRevision: cases.get(caseId).revision, scope:'发前检查点；发送按钮由引用消费方调用'}`。
+- `plugins/dsh-engine/cases/client/cases-client-source.js`（modify）：追加导出纯函数 `applyCaseUpdateList(currentCaseId, rows, updates)`（异案 caseId 整批拒绝返回原数组；updated 只替现存同 id；added 同 id 忽略否则追加；不改入参）、`buildReferenceFreshness(snapshot, current, results)`（快照 caseId/revision/refs 一致校验、生成 `caseId=..&refs=..` 查询串、任一 fresh!==true 阻断并提示「引用已变化：{name}，请重新选择」）、`verifyReferenceFreshness`、`resolveOpinionSource`/`locateOpinionSourceTarget`（块索引在→「第 N 页·块 M」；块删/无块记录→「第 N 页（仅页级）」；材料不在本案→「来源材料不在本案/已失，未跳转」零跳转；异案/切案迟到响应拒绝）；组件 `ReferenceFreshnessBar`（引用 chips 失效标红、草稿保留、重选重建快照才放行）、`EvidenceConfirmDialog`（备注 textarea、409 保留草稿并排显示服务端新行名称/修订/当前确认人 + 「按新版重试」「放弃」、401 显示「请先登录后确认」）、`EvidenceConfirmAction`（行内「已确认·{approvedBy}·{时间}」+ 确认/重新确认）；`AnalysisOverviewPanel` 加可选 `updates` 本地分派后立即重取服务端权威列表与意见行「定位来源」按钮（仅展示既有 result 字段，不展示隐藏思维链）；`CaseApplication` 挂 `onLocateSource` 来源回跳（重读证据面、setTab('evidence')、复用 data-case-evidence-id + targetEvidenceRef 高亮并追加 `data-evidence-source-label` 标注、viewRequest 丢弃切案迟到）、证据行共用 `EvidenceConfirmAction`；`export` 追加新函数/组件与 `CaseApplication`。
+- `plugins/dsh-engine/cases/client/cases-client.js`（生成物）：`node packaging/scripts/build-dsh-client.mjs plugins/dsh-engine/cases/client/cases-client-source.js @juscite/dsh-cases/client plugins/dsh-engine/cases/client/cases-client.js` 单次重建（保持单 factory + 宿主 external React，新增标记 `data-evidence-confirm-dialog` 等）。
+- `plugins/dsh-engine/PROVENANCE.md`（modify）：本节。
+- `probes/absorb-P13.suite.mjs`（modify，只追加）：文末 `section('P13-W51', …)`；全部断言用 absorbRig 隔离 + finally close，不改其他包段。
+
+### 偏差与裁定记录
+
+- `/evidence/confirm` 的 `businessRequest` import 复用文件既有 `import { mountLeadWorkspace, businessRequest } from './leads.js'`（施工单第 (3) 步在早前共享包已落地，未重复 import）。
+- 身份读取按施工单用 `ctx.connection.requestHeaders?.() ?? {}`（runtime 宿主在 serve-entry 经 requestCredentials ALS 提供 cookie；absorbRig 探针下为空对象，合成 status 由 extra 对端按路径返回）。
+- `/workbench/freshness` 与 `/evidence/confirm` 未列入 `plugins/dsh-engine/cases/access.js` 白名单（非本包点名文件未改）：team 模式下 `/workbench/freshness` 会 fail-closed 404（与 P13-W19 `/ai-requests/review`、P13-W23 分析新路由现状一致）；`/evidence/confirm` 落入既有 `/evidence/*` 分支经 ownerCaseOf+must('edit')，team 可鉴权。本地单用户模式完整可用。
+- 施工单「evidence/extract 的 putText（第 650 行）同规则」只清确认并审计（extract 无 reconfirm 入参）；`reconfirm` 路径要求正整数 expectedRevision 且等于 cur.revision（缺/非正整数 400 validation_error，过期 409 evidence_revision_conflict）。
+- 来源回跳的「块记录」按意见行自带块索引核对（`blocks` 数组或 `blockIndex` 对象含 source.blockId）；定位点击时重读 `/evidence?caseId=` 并据行存在性判「材料失/异案」，切案用 `viewRequest.current` 序号丢弃迟到响应。
+- 409 弹框的「服务端新行」由客户端重读 `/evidence?caseId=` 取真实当前行（名称/修订/当前确认人）并排显示，未新增服务端错误载荷字段。
+- 验收.json 模板通用行（workspace/video 9 slot、合成 TSX/CSS ctx.effect、文书/知识/视频界面打开）属 PREP-01/其他包域；本包未新增 TSX/CSS 与 workspace/video slot，保持既有单 factory 构建与宿主 external React，按不适用记 NOT_RUN。
+
+### 已知残项（如实，不静默）
+
+- 真实模型/真实外部网络/真实账户/邮件/云/密钥链设备：NOT_RUN（全程断网合成，非回环出站 0；本包零模型调用）。
+- Electron/EXE 端到端与真实桌面 UI 点击：NOT_RUN（已以真实 DSH 宿主 absorbRig 隔离挂载/卸载再挂载 + 构建后组件 jsdom + 真实隔离路由验证）。
+- 正式三关 `跑包检查.py P13-W51` 于 absorb 共享树由集成收口员执行；本席在 worktree 实跑 runtime build、本包 suite、gates-five。
+- 路由总量锚旧计数漂移（非本包引入；P04-W08 后基线 +14、本包 +2）：probe-b4-cases-deep cases exact 589（W23 时 573，+16；锚 491 旧，其余 42/43 PASS）；probe-113 M6 total=1709（W23 1693，+16；锚 1567 旧）；probe-c3-evidence cases 路由表 589 unique 且 `/evidence/confirm`、`/workbench/freshness` 各唯一 1 次（no-tools-growth 锚旧、mount/pool 因 worktree 缺本地忽略依赖 schedule-links/memory 12/14 为基线环境红）；probe-115 同基线红（pool=272，total=1709）。

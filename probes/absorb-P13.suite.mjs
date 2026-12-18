@@ -18457,3 +18457,536 @@ section('P13-W23', '案件分析读面薄补：总览聚合、事件流游标、
     await rig.close();
   }
 });
+
+section('P13-W51', '客户端联动与证据确认薄补：证据确认状态机、来源回跳、发前新鲜度、更新分派、409 草稿保护', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { mkdirSync, writeFileSync, readFileSync } = await import('node:fs');
+  const { dirname, join } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const { createRequire } = await import('node:module');
+  const { DatabaseSync } = await import('node:sqlite');
+  const { setTimeout: delay } = await import('node:timers/promises');
+
+  const outbounds = [];
+  let accessState = { ok: true, initialized: true, enabled: true, authenticated: true, username: 'synthetic_approver', stepUp: false };
+  const accessCalls = [];
+  let rig;
+  rig = await absorbRig({
+    prefix: 'p13w51-', plugins: ['cases'], domain: 'cases',
+    assertOutbound: (host) => outbounds.push(host),
+    extra: async (req, res, url) => {
+      if (url.pathname.endsWith('/api/juscite-workspace/access/status')) {
+        accessCalls.push(url.pathname);
+        res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify(accessState));
+        return true;
+      }
+      return false;
+    },
+  });
+  const { api, request } = rig;
+  const repo = rig.repo;
+  let rawDb = null;
+
+  const evidenceRow = async (caseId, id) => (await api('/evidence?caseId=' + encodeURIComponent(caseId))).evidence.find((row) => row.id === id);
+
+  try {
+    // ===== 合成输入：案甲两份合成 TXT 证据（确认其一）＋ 案乙同名证据一份 =====
+    const synth = join(rig.root, 'synth');
+    mkdirSync(synth, { recursive: true });
+    const caseA = (await api('/cases', { title: '合成案甲-P13W51' })).id;
+    const caseB = (await api('/cases', { title: '合成案乙-P13W51' })).id;
+    const caseARev0 = (await api('/cases/get?id=' + encodeURIComponent(caseA))).revision;
+    const fileA1 = join(synth, '合成材料甲一.txt');
+    const fileA2 = join(synth, '合成材料甲二.txt');
+    const fileA3 = join(synth, '合成材料甲三.txt');
+    const fileB1 = join(synth, '合成材料甲一.txt');
+    writeFileSync(fileA1, '合成材料甲一原件正文');
+    writeFileSync(fileA2, '合成材料甲二原件正文');
+    writeFileSync(fileA3, '合成材料甲三原件正文');
+    const evA1 = await api('/evidence', { caseId: caseA, fromPath: fileA1, name: '合成材料甲一.txt' });
+    const evA2 = await api('/evidence', { caseId: caseA, fromPath: fileA2, name: '合成材料甲二.txt' });
+    const evA3 = await api('/evidence', { caseId: caseA, fromPath: fileA3, name: '合成材料甲三.txt' });
+    const evB1 = await api('/evidence', { caseId: caseB, fromPath: fileB1, name: '合成材料甲一.txt' });
+
+    // ===== K0485：证据确认状态机（未登录 401 / 登录确认绑定身份 / 改文清确认审计 / reconfirm CAS / extract 同规则） =====
+    const evA1Init = await evidenceRow(caseA, evA1.id);
+    assert.equal(evA1Init.revision, 1, '新登记证据 revision 默认 1');
+    assert.equal(evA1Init.approvedBy, '', '新登记证据 approvedBy 为空（待复核）');
+    assert.equal(evA1Init.approvedAt, null, '新登记证据 approvedAt 为空');
+    accessState = { ...accessState, authenticated: false };
+    const anonConfirm = await request('/evidence/confirm', { evidenceId: evA1.id, expectedRevision: 1, note: '未登录尝试' });
+    assert.equal(anonConfirm.status, 401, '未登录态调 /evidence/confirm 被拒 401');
+    assert.equal(anonConfirm.body.code, 'identity_unavailable', '未登录确认码 identity_unavailable');
+    assert.match(String(anonConfirm.body.message || ''), /未取得当前登录身份，证据确认必须由登录用户完成/, '未登录确认文案准确');
+    assert.equal((await evidenceRow(caseA, evA1.id)).approvedBy, '', '未登录确认无写入（approved_by 仍空）');
+    accessState = { ...accessState, authenticated: true, username: 'synthetic_approver' };
+    const confirmed1 = await request('/evidence/confirm', { evidenceId: evA1.id, expectedRevision: 1, note: '初次确认', approved_by: 'forged-model', approvedBy: 'forged-model-2', approver: 'forged-model-3' });
+    assert.equal(confirmed1.status, 200, '登录态确认成功 200');
+    assert.equal(confirmed1.body.approvedBy, 'synthetic_approver', '确认人只来自当前登录身份 status.username');
+    assert.equal(confirmed1.body.revision, 2, '确认成功后 revision+1');
+    assert.ok(Number.isFinite(confirmed1.body.approvedAt) && confirmed1.body.approvedAt > 0, '确认时间落库 approvedAt');
+    assert.equal((await evidenceRow(caseA, evA1.id)).approvedBy, 'synthetic_approver', '请求体伪造 approved_by 被忽略（最终值仍来自 status）');
+    const confirmedAudits = (await api('/audit-events?kind=evidence_confirmed&limit=20')).events;
+    assert.ok(confirmedAudits.some((e) => e.subject === evA1.id && e.payload?.approvedBy === 'synthetic_approver' && e.payload?.revision === 2), '证据确认落 evidence_confirmed 审计（身份/revision/备注）');
+
+    // 改正文不携 reconfirm：清确认人、退待复核、revision+1、审计 confirmation_lost
+    await api('/evidence/text', { evidenceId: evA1.id, text: '合成材料甲一改写正文' });
+    const afterEdit = await evidenceRow(caseA, evA1.id);
+    assert.equal(afterEdit.approvedBy, '', '正文改写后 approved_by 清空、退待复核');
+    assert.equal(afterEdit.approvedAt, null, '正文改写后 approved_at 清空');
+    assert.equal(afterEdit.revision, 3, '无显式重新确认的改写 revision+1');
+    const lostAudits = (await api('/audit-events?kind=evidence_confirmation_lost&limit=50')).events;
+    assert.ok(lostAudits.some((e) => e.kind === 'evidence_confirmation_lost' && e.subject === evA1.id && e.payload?.reason === 'text changed without explicit reconfirm'), 'audit_events 出现 evidence_confirmation_lost 带 reason');
+    const staleReconfirm = await request('/evidence/text', { evidenceId: evA1.id, text: '合成材料甲一二次正文', reconfirm: true, expectedRevision: 2 });
+    assert.equal(staleReconfirm.status, 409, 'reconfirm 携过期 revision 得 409');
+    assert.equal(staleReconfirm.body.code, 'evidence_revision_conflict', '过期 reconfirm 码 evidence_revision_conflict');
+    assert.match(String(staleReconfirm.body.message || ''), /证据已被另一窗口修改，请刷新后重新确认/, '过期 reconfirm 文案准确');
+    assert.equal((await evidenceRow(caseA, evA1.id)).revision, 3, '409 后 revision 未变、未写入');
+    const confirmed2 = await api('/evidence/confirm', { evidenceId: evA1.id, expectedRevision: 3, note: '二次确认' });
+    assert.equal(confirmed2.approvedBy, 'synthetic_approver');
+    assert.equal(confirmed2.revision, 4, '再次确认 revision=4');
+    const staleAfterConfirm = await request('/evidence/text', { evidenceId: evA1.id, text: '合成材料甲一三次正文', reconfirm: true, expectedRevision: 3 });
+    assert.equal(staleAfterConfirm.status, 409, '已确认后 reconfirm 旧 revision 仍 409');
+    const reconfirmed = await api('/evidence/text', { evidenceId: evA1.id, text: '合成材料甲一三次正文', reconfirm: true, expectedRevision: 4 });
+    assert.equal(reconfirmed.indexed, true, '正确 revision+reconfirm 接受正文写入');
+    const afterReconfirm = await evidenceRow(caseA, evA1.id);
+    assert.equal(afterReconfirm.revision, 5, '正确 reconfirm 后 revision+1');
+    assert.equal(afterReconfirm.approvedBy, 'synthetic_approver', '正确 reconfirm 后确认保持');
+    const badReconfirmRev = await request('/evidence/text', { evidenceId: evA1.id, text: '合成材料甲一缺版本正文', reconfirm: true });
+    assert.equal(badReconfirmRev.status, 400, 'reconfirm 缺正整数 expectedRevision 400 invalid');
+
+    // extract 对已确认证据重跑全文提取：同规则清确认并审计
+    await api('/evidence/text', { evidenceId: evA2.id, text: '合成材料甲二初次全文' });
+    const confA2 = await api('/evidence/confirm', { evidenceId: evA2.id, expectedRevision: 1, note: '确认甲二' });
+    assert.equal(confA2.revision, 2, '甲二确认后 revision=2');
+    const extracted = await api('/evidence/extract', { evidenceId: evA2.id });
+    assert.equal(extracted.source, 'copy', 'extract 从副本提取全文');
+    const afterExtract = await evidenceRow(caseA, evA2.id);
+    assert.equal(afterExtract.approvedBy, '', 'extract 重写全文后同样清确认');
+    assert.equal(afterExtract.revision, 3, 'extract 重写全文 revision+1');
+    assert.ok((await api('/audit-events?kind=evidence_confirmation_lost&limit=50')).events.some((e) => e.subject === evA2.id), 'extract 重写全文落 evidence_confirmation_lost 审计');
+    const missingEv = await request('/evidence/confirm', { evidenceId: 'ev_missing_p13w51', expectedRevision: 1 });
+    assert.equal(missingEv.status, 404, '未知证据确认 404');
+    const badConfirmRev = await request('/evidence/confirm', { evidenceId: evA1.id, expectedRevision: 0 });
+    assert.equal(badConfirmRev.status, 400, '非正整数 expectedRevision 400 invalid');
+
+    // 并发互斥：双窗同时确认同证据仅一窗成功；abort 后无写入
+    const beforeRace = (await evidenceRow(caseA, evA1.id)).revision;
+    const [race1, race2] = await Promise.all([
+      request('/evidence/confirm', { evidenceId: evA1.id, expectedRevision: beforeRace, note: '并发一' }),
+      request('/evidence/confirm', { evidenceId: evA1.id, expectedRevision: beforeRace, note: '并发二' }),
+    ]);
+    assert.deepEqual([race1.status, race2.status].sort(), [200, 409], '并发互斥：双窗同时确认同证据仅一窗成功（200/409）');
+    assert.equal((await evidenceRow(caseA, evA1.id)).revision, beforeRace + 1, '并发互斥：仅一次生效 revision+1');
+    const abortController = new AbortController();
+    abortController.abort();
+    let abortFailure = null;
+    try {
+      await fetch(rig.base + '/v1/dsh/plugin-api/api/juscite-cases/evidence/confirm', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ evidenceId: evA1.id, expectedRevision: beforeRace + 1, note: '中止确认' }),
+        signal: abortController.signal,
+      });
+    } catch (error) { abortFailure = error; }
+    assert.ok(abortFailure && abortFailure.name === 'AbortError', 'cancel/abort：confirm 请求中止');
+    assert.equal((await evidenceRow(caseA, evA1.id)).revision, beforeRace + 1, 'cancel/abort：confirm 请求 abort 后无写入（revision 不变）');
+
+    // ===== U0205：服务端 /workbench/freshness 四态（一致/改源/切案/删源）+ invalid/404 =====
+    const rowA1 = await evidenceRow(caseA, evA1.id);
+    const rowA2 = await evidenceRow(caseA, evA2.id);
+    const freshAll = await api('/workbench/freshness?' + new URLSearchParams({ caseId: caseA, refs: JSON.stringify([{ evidenceId: evA1.id, revision: rowA1.revision }, { evidenceId: evA2.id, revision: rowA2.revision }]) }));
+    assert.equal(freshAll.caseId, caseA, 'freshness 回显 caseId');
+    assert.deepEqual(freshAll.results, [{ evidenceId: evA1.id, fresh: true, approved: true }, { evidenceId: evA2.id, fresh: true, approved: false }], 'freshness 引用一致：全 fresh 且 approved 分列');
+    assert.equal(freshAll.caseRevision, (await api('/cases/get?id=' + encodeURIComponent(caseA))).revision, 'freshness 返回真实案件 revision');
+    assert.equal(freshAll.scope, '发前检查点；发送按钮由引用消费方调用', 'freshness 明确为发前检查点');
+    await api('/evidence/text', { evidenceId: evA1.id, text: '合成材料甲一改源后正文' });
+    const changedFresh = await api('/workbench/freshness?' + new URLSearchParams({ caseId: caseA, refs: JSON.stringify([{ evidenceId: evA1.id, revision: rowA1.revision }, { evidenceId: evA2.id, revision: rowA2.revision }]) }));
+    assert.deepEqual(changedFresh.results, [{ evidenceId: evA1.id, fresh: false, approved: false }, { evidenceId: evA2.id, fresh: true, approved: false }], 'freshness 改源后：旧 revision 引用 fresh:false，未改引用仍 fresh');
+    const crossFresh = await api('/workbench/freshness?' + new URLSearchParams({ caseId: caseB, refs: JSON.stringify([{ evidenceId: evA2.id, revision: rowA2.revision }]) }));
+    assert.deepEqual(crossFresh.results, [{ evidenceId: evA2.id, fresh: false, approved: false }], 'freshness 切案后：他案引用在另一案 fresh:false（不串案）');
+    await api('/evidence/delete', { evidenceId: evA3.id });
+    const deletedFresh = await api('/workbench/freshness?' + new URLSearchParams({ caseId: caseA, refs: JSON.stringify([{ evidenceId: evA3.id, revision: 1 }]) }));
+    assert.deepEqual(deletedFresh.results, [{ evidenceId: evA3.id, fresh: false, approved: false }], 'freshness 删源后：引用 fresh:false');
+    const missingFreshCase = await request('/workbench/freshness?refs=' + encodeURIComponent('[]'));
+    assert.equal(missingFreshCase.status, 404, 'freshness 缺 caseId 由 service.detail 404 具名');
+    const badFreshRefs = await request('/workbench/freshness?caseId=' + encodeURIComponent(caseA) + '&refs=' + encodeURIComponent('{bad'));
+    assert.equal(badFreshRefs.status, 400, 'freshness refs 解析失败 400 invalid');
+    assert.equal(badFreshRefs.body.code, 'invalid_request', 'freshness 解析失败码 invalid_request');
+    const tooManyRefs = await request('/workbench/freshness?caseId=' + encodeURIComponent(caseA) + '&refs=' + encodeURIComponent(JSON.stringify(Array.from({ length: 51 }, (_, i) => ({ evidenceId: 'ev_' + i, revision: 1 })))));
+    assert.equal(tooManyRefs.status, 400, 'freshness refs 超 50 项 400 invalid');
+    const badFreshRev = await request('/workbench/freshness?caseId=' + encodeURIComponent(caseA) + '&refs=' + encodeURIComponent(JSON.stringify([{ evidenceId: evA1.id, revision: 0 }])));
+    assert.equal(badFreshRev.status, 400, 'freshness refs revision 非正整数 400');
+
+    // ===== 客户端源构建与纯函数（applyCaseUpdateList / buildReferenceFreshness / resolveOpinionSource） =====
+    const here = dirname(fileURLToPath(import.meta.url));
+    const requireAt = createRequire(join(here, 'absorb-rig.mjs'));
+    const shellRequire = createRequire(join(repo, 'shell-source', 'package.json'));
+    const { build } = shellRequire('esbuild');
+    const { JSDOM, VirtualConsole } = requireAt('jsdom');
+    const bundled = await build({
+      stdin: {
+        resolveDir: join(repo, 'plugins/dsh-engine/cases/client'),
+        contents: [
+          "import React from 'react'",
+          "export * from './cases-client-source.js'",
+          "export { default } from './cases-client-source.js'",
+        ].join('\n'),
+        loader: 'js',
+      },
+      bundle: true, write: false, format: 'cjs', platform: 'browser', target: 'es2022', jsx: 'automatic',
+      nodePaths: [join(repo, 'shell-source', 'node_modules')],
+      external: ['react', 'react/jsx-runtime', 'react-dom', 'react-dom/client', 'qrcode.react', 'juscite/mermaid'],
+      define: { 'process.env.NODE_ENV': JSON.stringify('production'), 'import.meta.env.MODE': JSON.stringify('production'), 'import.meta.env': JSON.stringify({ MODE: 'production' }) },
+      loader: { '.txt': 'text', '.png': 'dataurl', '.jpg': 'dataurl', '.jpeg': 'dataurl', '.gif': 'dataurl', '.svg': 'dataurl', '.woff2': 'dataurl' },
+    });
+    const harnessCode = bundled.outputFiles[0].text;
+    const savedGlobals = ['window', 'document', 'Event', 'CustomEvent', 'localStorage'].map((key) => [key, globalThis[key]]);
+    const vc = new VirtualConsole();
+    const jsdomErrors = [];
+    vc.on('jsdomError', (error) => { if (!/navigation/.test(error.message)) jsdomErrors.push(error.message); });
+    vc.on('error', (...parts) => jsdomErrors.push(parts.join(' ')));
+    const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://127.0.0.1/', virtualConsole: vc });
+    const w = dom.window;
+    globalThis.window = w;
+    globalThis.document = w.document;
+    try { globalThis.Event = w.Event; globalThis.CustomEvent = w.CustomEvent; globalThis.localStorage = w.localStorage; } catch { /* Node 只读全局保留 */ }
+    w.confirm = () => true;
+    const prevActEnv = globalThis.IS_REACT_ACT_ENVIRONMENT;
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    const modules = {
+      'react': shellRequire('react'),
+      'react/jsx-runtime': shellRequire('react/jsx-runtime'),
+      'react-dom': shellRequire('react-dom'),
+      'react-dom/client': shellRequire('react-dom/client'),
+      'qrcode.react': shellRequire('qrcode.react'),
+    };
+    const harnessModule = { exports: {} };
+    new Function('require', 'module', 'exports', harnessCode)((id) => {
+      if (!(id in modules)) throw new Error('synthetic module missing: ' + id);
+      return modules[id];
+    }, harnessModule, harnessModule.exports);
+    const client = harnessModule.exports;
+    const react = modules.react;
+    const { createRoot } = modules['react-dom/client'];
+    const roots = [];
+    const mountComponent = (id, Component, props) => {
+      const el = w.document.createElement('div');
+      el.id = id;
+      w.document.body.appendChild(el);
+      const root = createRoot(el);
+      roots.push(root);
+      root.render(react.createElement(Component, props));
+      return el;
+    };
+    const setTextarea = async (textarea, value) => {
+      const setter = Object.getOwnPropertyDescriptor(w.HTMLTextAreaElement.prototype, 'value').set;
+      setter.call(textarea, value);
+      textarea.dispatchEvent(new w.Event('input', { bubbles: true }));
+      textarea.dispatchEvent(new w.Event('change', { bubbles: true }));
+    };
+    const apiCalls = [];
+    let evUI = null;
+    const clientApi = async (path, body) => {
+      const response = await fetch(rig.base + '/v1/dsh/plugin-api/api/juscite-cases' + path, body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      const payload = await response.json().catch(() => ({}));
+      apiCalls.push({ path, body, status: response.status, json: payload });
+      if (!response.ok) {
+        const error = new Error(typeof payload.error === 'string' ? payload.error : payload.error?.message || payload.message || '操作未完成');
+        error.status = response.status;
+        error.payload = payload;
+        throw error;
+      }
+      return payload;
+    };
+
+    try {
+      assert.equal(typeof client.applyCaseUpdateList, 'function', '客户端导出 applyCaseUpdateList 纯函数');
+      assert.equal(typeof client.buildReferenceFreshness, 'function', '客户端导出 buildReferenceFreshness 纯函数');
+      assert.equal(typeof client.resolveOpinionSource, 'function', '客户端导出 resolveOpinionSource 纯函数');
+      assert.ok(readFileSync(join(repo, 'plugins/dsh-engine/cases/client/cases-client.js'), 'utf8').includes('data-evidence-confirm-dialog') && readFileSync(join(repo, 'plugins/dsh-engine/cases/client/cases-client.js'), 'utf8').includes('window.__ModuleLoader__.load') && readFileSync(join(repo, 'plugins/dsh-engine/cases/client/cases-client.js'), 'utf8').includes('require("react")'), '打包产物含新组件且保持单 factory、React 宿主 external');
+
+      // U0346：applyCaseUpdateList 210 条同毫秒夹具
+      const t0 = 1_700_000_000_000;
+      const baseRows = Array.from({ length: 210 }, (_, i) => ({ id: 'rev_' + String(i + 1).padStart(4, '0'), updatedAt: t0, title: '合成复核记录 ' + (i + 1) }));
+      const updates = [
+        { op: 'updated', caseId: caseA, row: { id: 'rev_0001', updatedAt: t0, title: '合成复核记录 1 已改' } },
+        { op: 'updated', row: { id: 'rev_0210', updatedAt: t0, title: '合成复核记录 210 已改' } },
+        { op: 'updated', row: { id: 'rev_gone', updatedAt: t0, title: '已删行不应复活' } },
+        { op: 'added', row: { id: 'rev_0211', updatedAt: t0, title: '新增记录 211' } },
+        { op: 'added', row: { id: 'rev_0005', updatedAt: t0, title: '重复 added 应忽略' } },
+        { op: 'added', row: { id: 'rev_0211', updatedAt: t0, title: '重复 added 211 忽略' } },
+        { op: 'updated', row: { id: 'rev_0007', updatedAt: t0 + 1, title: '同毫秒后更新 7' } },
+      ];
+      const dispatched = client.applyCaseUpdateList(caseA, baseRows, updates);
+      assert.equal(baseRows[0].title, '合成复核记录 1', 'applyCaseUpdateList 不修改入参数组');
+      assert.equal(dispatched.length, 211, '210 条基础 + added 1 条（重复 added 忽略、已删 updated 不复活）');
+      assert.equal(dispatched[0].title, '合成复核记录 1 已改', 'updated 同 id 就地替换');
+      assert.equal(dispatched.slice(0, 5).map((row) => row.id).join(','), 'rev_0001,rev_0002,rev_0003,rev_0004,rev_0005', '替换不改行序（索引 0..209 原序）');
+      assert.equal(dispatched.find((row) => row.id === 'rev_gone'), undefined, '已删行收到 updated 不复活');
+      assert.equal(dispatched.at(-1).id, 'rev_0211', 'added 新 id 追加');
+      assert.equal(dispatched.find((row) => row.id === 'rev_0005').title, '合成复核记录 5', 'added 同 id 忽略');
+      assert.equal(dispatched.findIndex((row) => row.id === 'rev_0210'), 209, 'updated 尾部就地替换不改序');
+      assert.equal(new Set(dispatched.map((row) => row.id)).size, 211, '分派后 211 条 id 无重复');
+      const rejected = client.applyCaseUpdateList(caseA, baseRows, [{ op: 'updated', caseId: caseB, row: { id: 'rev_0001', title: '异案篡改' } }, { op: 'added', caseId: caseA, row: { id: 'rev_x' } }]);
+      assert.equal(rejected, baseRows, '另一方 caseId 的 updates 整批拒绝（原数组原样返回）');
+      assert.equal(baseRows[0].title, '合成复核记录 1', '整批拒绝后当前表零改动');
+      assert.equal(client.applyCaseUpdateList(caseA, baseRows, [{ op: 'added', row: { id: 'rev_other', caseId: caseB } }]), baseRows, 'row 内异案 caseId 同样整批拒绝');
+
+      // U0205：buildReferenceFreshness 纯函数四态
+      const snap = { caseId: caseA, revision: 3, refs: [{ evidenceId: evA1.id, revision: 5, name: '合成材料甲一.txt' }, { evidenceId: evA2.id, revision: 3, name: '合成材料甲二.txt' }] };
+      const same = { caseId: caseA, revision: 3, refs: [{ evidenceId: evA1.id, revision: 5, name: '合成材料甲一.txt' }, { evidenceId: evA2.id, revision: 3, name: '合成材料甲二.txt' }] };
+      const needCheck = client.buildReferenceFreshness(snap, same);
+      assert.equal(needCheck.snapshotValid, true, 'buildReferenceFreshness 快照一致 snapshotValid');
+      assert.equal(needCheck.allowed, false, 'buildReferenceFreshness 未取服务端复核前不直接放行');
+      assert.ok(needCheck.query.includes('caseId=' + caseA) && needCheck.query.includes('refs='), 'buildReferenceFreshness 生成 freshness 查询串');
+      const pass = client.buildReferenceFreshness(snap, same, [{ evidenceId: evA1.id, fresh: true }, { evidenceId: evA2.id, fresh: true }]);
+      assert.equal(pass.allowed, true, '引用一致（服务端全 fresh）放行');
+      const changed = client.buildReferenceFreshness(snap, same, [{ evidenceId: evA1.id, fresh: false }, { evidenceId: evA2.id, fresh: true }]);
+      assert.equal(changed.allowed, false, '改源（fresh:false）阻断发送');
+      assert.equal(changed.message, '引用已变化：合成材料甲一.txt，请重新选择', '失效提示含引用名与重选文案');
+      assert.deepEqual(changed.stale.map((ref) => ref.evidenceId), [evA1.id], '失效引用标出供 chips 标红');
+      const deleted = client.buildReferenceFreshness(snap, same, [{ evidenceId: evA1.id, fresh: true }, { evidenceId: evA2.id, fresh: false }]);
+      assert.equal(deleted.allowed, false, '删源后阻断发送');
+      assert.equal(deleted.message, '引用已变化：合成材料甲二.txt，请重新选择', '删源提示引用名');
+      const switched = client.buildReferenceFreshness(snap, { ...same, caseId: caseB });
+      assert.equal(switched.snapshotValid, false, '切案后快照整体作废');
+      assert.equal(switched.allowed, false, '切案后阻断要求重建快照');
+      const revised = client.buildReferenceFreshness(snap, { ...same, revision: 4 });
+      assert.equal(revised.snapshotValid, false, '案件 revision 变动快照作废');
+      const noRefs = client.buildReferenceFreshness(null, { caseId: caseA, revision: 1, refs: [] });
+      assert.equal(noRefs.allowed, true, '未携带引用不拦发送');
+
+      // U0053：来源回跳纯函数与迟到保护
+      const evRows = [{ id: evA1.id }, { id: evA2.id }];
+      const blockIn = client.resolveOpinionSource({ caseId: caseA, source: { evidenceId: evA1.id, page: 2, blockId: 'blk-2' }, blocks: [{ blockId: 'blk-2' }] }, evRows);
+      assert.equal(blockIn.ok, true, '块在：解析定位成功');
+      assert.equal(blockIn.label, '第 2 页·块 blk-2', '块在→标「第 N 页·块 M」');
+      assert.equal(blockIn.target.evidenceId, evA1.id, '定位目标为来源 evidenceId');
+      const blockDeleted = client.resolveOpinionSource({ caseId: caseA, source: { evidenceId: evA1.id, page: 2, blockId: 'blk-2' }, blocks: [] }, evRows);
+      assert.equal(blockDeleted.ok, true, '块删：仍回同文件行');
+      assert.equal(blockDeleted.label, '第 2 页（仅页级）', '块删→回退同文件页级并标「仅页级」');
+      const lostSource = client.resolveOpinionSource({ caseId: caseA, source: { evidenceId: 'ev_lost_p13w51', page: 2, blockId: 'blk-2' }, blocks: [{ blockId: 'blk-2' }] }, evRows);
+      assert.equal(lostSource.ok, false, '材料失：定位失败');
+      assert.equal(lostSource.error, '来源材料不在本案/已失，未跳转', '材料失→错误提示零跳转');
+      assert.equal(lostSource.target, null, '材料失不产生定位目标');
+      let releaseEvidence;
+      const evidenceGate = new Promise((resolve) => { releaseEvidence = resolve; });
+      let viewCurrent = true;
+      const lateJump = client.locateOpinionSourceTarget({
+        caseId: caseA,
+        opinion: { caseId: caseA, source: { evidenceId: evA1.id, page: 2, blockId: 'blk-2' }, blocks: [{ blockId: 'blk-2' }] },
+        loadEvidence: async () => { await evidenceGate; return { evidence: evRows }; },
+        isCurrent: () => viewCurrent,
+      });
+      viewCurrent = false;
+      releaseEvidence();
+      const lateResult = await lateJump;
+      assert.equal(lateResult.reason, 'superseded', '快速切到B后A的迟到响应被丢弃（不改写B）');
+      assert.equal(lateResult.ok, false, '迟到响应不产生定位动作');
+      const otherCaseJump = await client.locateOpinionSourceTarget({ caseId: caseA, opinion: { caseId: caseB, source: { evidenceId: evA1.id, page: 2 } }, loadEvidence: async () => ({ evidence: evRows }) });
+      assert.equal(otherCaseJump.reason, 'other_case', '他案意见行在当前案不产生定位动作（异案ID拒绝）');
+      assert.equal(otherCaseJump.ok, false, '异案意见行定位失败');
+
+      // ===== UI 组件真实接线（jsdom + 真实隔离路由）：确认弹框 409 草稿 / 来源回跳 / freshness 发送闸 =====
+      // (1) K0485+U0292：EvidenceConfirmDialog 409 草稿保护 + 身份失败 + 行内已确认显示
+      const fileUI = join(synth, '合成确认弹框材料.txt');
+      writeFileSync(fileUI, '合成确认弹框原件正文');
+      evUI = await api('/evidence', { caseId: caseA, fromPath: fileUI, name: '合成确认弹框材料.txt' });
+      const preConfirmed = await api('/evidence/confirm', { evidenceId: evUI.id, expectedRevision: 1, note: '预确认' });
+      assert.equal(preConfirmed.revision, 2, '弹框测试证据预确认至 revision=2');
+      const staleRow = { id: evUI.id, caseId: caseA, name: '合成确认弹框材料.txt', revision: 1, approvedBy: '', approvedAt: null };
+      const confirmedEvents = [];
+      let closedCount = 0;
+      await react.act(async () => { mountComponent('p13w51Dlg409', client.EvidenceConfirmDialog, { row: staleRow, api: clientApi, onClose: () => { closedCount++; }, onConfirmed: (row) => confirmedEvents.push(row) }); });
+      const dlg409 = w.document.getElementById('p13w51Dlg409');
+      assert.ok(dlg409.querySelector('[data-evidence-confirm-dialog]'), '确认弹框真实渲染');
+      await react.act(async () => { await setTextarea(dlg409.querySelector('textarea[aria-label="证据确认备注"]'), '合成中文备注：已核对原件，冲突后仍保留'); await delay(20); });
+      await react.act(async () => { dlg409.querySelector('[data-evidence-confirm-submit]').click(); await delay(300); });
+      assert.equal(dlg409.querySelector('textarea[aria-label="证据确认备注"]').value, '合成中文备注：已核对原件，冲突后仍保留', '409 后弹框不清空：本地中文备注仍在');
+      const conflictNode = dlg409.querySelector('[data-evidence-confirm-conflict]');
+      assert.ok(conflictNode, '409 后右侧并排显示服务端新行');
+      assert.ok(conflictNode.textContent.includes('名称：合成确认弹框材料.txt') && conflictNode.textContent.includes('修订：r2') && conflictNode.textContent.includes('当前确认人：synthetic_approver'), '服务端新行显示名称/修订/当前确认人：' + conflictNode.textContent);
+      assert.ok(dlg409.textContent.includes('证据已被另一窗口修改，请刷新后重新确认'), '409 文案准确显示');
+      assert.ok([...dlg409.querySelectorAll('button')].some((b) => b.textContent === '按新版重试'), '提供 button("按新版重试")');
+      assert.ok([...dlg409.querySelectorAll('button')].some((b) => b.textContent === '放弃'), '提供 button("放弃")');
+      assert.equal(confirmedEvents.length, 0, '409 未误报确认成功');
+      await react.act(async () => { dlg409.querySelector('[data-evidence-confirm-retry]').click(); await delay(300); });
+      const retryCall = apiCalls.filter((call) => call.path === '/evidence/confirm').at(-1);
+      assert.equal(retryCall.body.expectedRevision, 2, '按新版重试用服务端新 revision 重发');
+      assert.equal(retryCall.status, 200, '按新版重试成功 200');
+      assert.equal(confirmedEvents.length, 1, '按新版重试后回执确认结果');
+      assert.equal(confirmedEvents[0].approvedBy, 'synthetic_approver', '重试确认人来自登录身份');
+      assert.equal(confirmedEvents[0].revision, 3, '重试确认后 revision=3');
+      accessState = { ...accessState, authenticated: false };
+      await react.act(async () => { mountComponent('p13w51Dlg401', client.EvidenceConfirmDialog, { row: { ...staleRow, revision: 3 }, api: clientApi, onClose: () => {}, onConfirmed: () => {} }); });
+      const dlg401 = w.document.getElementById('p13w51Dlg401');
+      await react.act(async () => { dlg401.querySelector('[data-evidence-confirm-submit]').click(); await delay(300); });
+      assert.ok(dlg401.querySelector('[data-evidence-confirm-error]')?.textContent.includes('请先登录后确认'), '未登录/identity_unavailable 显示「请先登录后确认」');
+      assert.ok(dlg401.querySelector('textarea[aria-label="证据确认备注"]'), '未登录失败仍保留弹框与备注输入');
+      accessState = { ...accessState, authenticated: true };
+      const approvedRow = await evidenceRow(caseA, evUI.id);
+      assert.equal(approvedRow.approvedBy, 'synthetic_approver', '重试确认后行上 approvedBy=登录身份');
+      await react.act(async () => { mountComponent('p13w51RowApproved', client.EvidenceConfirmAction, { row: approvedRow, api: clientApi, onConfirmed: () => {} }); });
+      const rowApprovedNode = w.document.getElementById('p13w51RowApproved');
+      assert.ok(rowApprovedNode.textContent.includes('已确认·synthetic_approver·'), '行内已确认显示「已确认·{approvedBy}·{时间}」');
+      assert.ok([...rowApprovedNode.querySelectorAll('button')].some((b) => b.textContent === '重新确认'), '已确认行按钮为「重新确认」');
+
+      // (2) U0205：ReferenceFreshnessBar 真实 freshness 路由四态（一致/改源/切案/删源）+ 草稿保留
+      const caseARev = (await api('/cases/get?id=' + encodeURIComponent(caseA))).revision;
+      const liveA1 = await evidenceRow(caseA, evA1.id);
+      const liveA2 = await evidenceRow(caseA, evA2.id);
+      const sent = [];
+      const initialRefs = [{ evidenceId: evA1.id, revision: liveA1.revision, name: '合成材料甲一.txt' }, { evidenceId: evA2.id, revision: liveA2.revision, name: '合成材料甲二.txt' }];
+      await react.act(async () => { mountComponent('p13w51Fresh1', client.ReferenceFreshnessBar, { caseId: caseA, revision: caseARev, api: clientApi, initialRefs, onSend: (payload) => sent.push(payload) }); });
+      const fresh1 = w.document.getElementById('p13w51Fresh1');
+      await react.act(async () => { await setTextarea(fresh1.querySelector('textarea[aria-label="发送草稿"]'), '合成草稿：引用核对后发送'); await delay(20); });
+      await react.act(async () => { fresh1.querySelector('[data-reference-send]').click(); await delay(350); });
+      assert.equal(sent.length, 1, 'freshness 一致态：发送放行');
+      assert.equal(sent[0].draft, '合成草稿：引用核对后发送', '发送回执保留草稿内容');
+      assert.ok(fresh1.querySelector('[data-reference-notice]')?.textContent.includes('已发送'), '一致态显示已发送回执');
+      const freshnessCall = apiCalls.filter((call) => call.path.startsWith('/workbench/freshness?')).at(-1);
+      assert.ok(freshnessCall && freshnessCall.path.includes('caseId=' + caseA) && freshnessCall.path.includes('refs='), '发送前真实调用 /workbench/freshness?caseId=..&refs=..');
+      await api('/evidence/confirm', { evidenceId: evA1.id, expectedRevision: liveA1.revision, note: 'freshness改源前确认' });
+      await api('/evidence/text', { evidenceId: evA1.id, text: '合成材料甲一 freshness 改源正文' });
+      await react.act(async () => { fresh1.querySelector('[data-reference-send]').click(); await delay(350); });
+      assert.equal(sent.length, 1, 'freshness 改源态：旧快照发送被阻断');
+      assert.equal(fresh1.querySelector('[data-reference-chip="' + evA1.id + '"]').getAttribute('data-reference-stale'), 'true', '失效引用 chip 标红');
+      assert.equal(fresh1.querySelector('[data-reference-chip="' + evA2.id + '"]').getAttribute('data-reference-stale'), 'false', '未失效引用 chip 不标红');
+      assert.equal(fresh1.querySelector('[data-reference-message]').textContent, '引用已变化：合成材料甲一.txt，请重新选择', '改源提示「引用已变化：{name}，请重新选择」');
+      assert.equal(fresh1.querySelector('textarea[aria-label="发送草稿"]').value, '合成草稿：引用核对后发送', '阻断后输入草稿保留');
+      const updatedA1 = await evidenceRow(caseA, evA1.id);
+      await react.act(async () => { mountComponent('p13w51Fresh2', client.ReferenceFreshnessBar, { caseId: caseA, revision: caseARev, api: clientApi, initialRefs: [{ evidenceId: evA1.id, revision: updatedA1.revision, name: '合成材料甲一.txt' }, { evidenceId: evA2.id, revision: liveA2.revision, name: '合成材料甲二.txt' }], onSend: (payload) => sent.push(payload) }); });
+      const fresh2 = w.document.getElementById('p13w51Fresh2');
+      const fresh2Root = roots.at(-1);
+      await react.act(async () => { await setTextarea(fresh2.querySelector('textarea[aria-label="发送草稿"]'), '重选引用后的草稿'); await delay(20); });
+      await react.act(async () => { fresh2.querySelector('[data-reference-send]').click(); await delay(350); });
+      assert.equal(sent.length, 2, '用户重新选择引用并重建快照后放行发送');
+      const caseBRev = (await api('/cases/get?id=' + encodeURIComponent(caseB))).revision;
+      await react.act(async () => { fresh2Root.render(react.createElement(client.ReferenceFreshnessBar, { caseId: caseB, revision: caseBRev, api: clientApi, initialRefs: [{ evidenceId: evA1.id, revision: updatedA1.revision, name: '合成材料甲一.txt' }, { evidenceId: evA2.id, revision: liveA2.revision, name: '合成材料甲二.txt' }], onSend: (payload) => sent.push(payload) })); await delay(30); });
+      await react.act(async () => { fresh2.querySelector('[data-reference-send]').click(); await delay(200); });
+      assert.equal(sent.length, 2, '切案后旧快照不发前案/旧引用（阻断发送）');
+      assert.ok(fresh2.querySelector('[data-reference-message]')?.textContent.includes('案件或引用已变化，请重新选择引用'), '切案后提示重建快照');
+      assert.equal(fresh2.querySelector('textarea[aria-label="发送草稿"]').value, '重选引用后的草稿', '切案阻断后草稿保留');
+      assert.equal(fresh2.querySelector('[data-reference-chip="' + evA1.id + '"]').getAttribute('data-reference-stale'), 'true', '切案后 chips 全标红（快照作废）');
+      await react.act(async () => { mountComponent('p13w51Fresh3', client.ReferenceFreshnessBar, { caseId: caseA, revision: caseARev, api: clientApi, initialRefs: [{ evidenceId: evA3.id, revision: 1, name: '合成材料甲三.txt' }], onSend: (payload) => sent.push(payload) }); });
+      const fresh3 = w.document.getElementById('p13w51Fresh3');
+      await react.act(async () => { await setTextarea(fresh3.querySelector('textarea[aria-label="发送草稿"]'), '删源后的草稿'); await delay(20); });
+      await react.act(async () => { fresh3.querySelector('[data-reference-send]').click(); await delay(350); });
+      assert.equal(sent.length, 2, '删源态：已删证据引用不发送');
+      assert.equal(fresh3.querySelector('[data-reference-message]')?.textContent, '引用已变化：合成材料甲三.txt，请重新选择', '删源提示引用已变化并保留草稿');
+      assert.equal(fresh3.querySelector('[data-reference-chip="' + evA3.id + '"]').getAttribute('data-reference-stale'), 'true', '删源 chip 标红');
+      assert.equal(fresh3.querySelector('textarea[aria-label="发送草稿"]').value, '删源后的草稿', '删源阻断后草稿保留');
+
+      // (3) U0053 + U0292：分析意见行「定位来源」按钮、CaseApplication 真实回跳（块在/块删/材料失）、无隐藏思维链
+      rawDb = new DatabaseSync(process.env.JUSCITE_CASES_REGISTRY_DB);
+      rawDb.exec('PRAGMA busy_timeout = 4000');
+      const insertAi = rawDb.prepare('INSERT INTO case_ai_requests (id, kind, case_id, target_path, status, error_code, result, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)');
+      const revNow = (await api('/cases/get?id=' + encodeURIComponent(caseA))).revision;
+      const aiBase = Date.now();
+      insertAi.run('aireq_p13w51_in', 'autoFill', caseA, 'C:/synth/p13w51-in.txt', 'reviewed', null, JSON.stringify({
+        suggestion: '合成阅卷意见：甲一第 2 页块已核对', finalText: '合成定稿-块在', decision: 'adopted', reason: '合成理由-块在', inputRevision: revNow,
+        source: { evidenceId: evA1.id, page: 2, blockId: 'blk-2' }, blocks: [{ blockId: 'blk-2', page: 2 }], reasoning: '合成隐藏思维链不应出现在任何面板',
+      }), aiBase + 30, aiBase + 30);
+      insertAi.run('aireq_p13w51_del', 'autoFill', caseA, 'C:/synth/p13w51-del.txt', 'reviewed', null, JSON.stringify({
+        suggestion: '合成阅卷意见：块记录已删', finalText: '合成定稿-块删', decision: 'edited', reason: '合成理由-块删', inputRevision: revNow,
+        source: { evidenceId: evA1.id, page: 2, blockId: 'blk-gone' }, blocks: [],
+      }), aiBase + 20, aiBase + 20);
+      insertAi.run('aireq_p13w51_lost', 'autoFill', caseA, 'C:/synth/p13w51-lost.txt', 'reviewed', null, JSON.stringify({
+        suggestion: '合成阅卷意见：材料已失', finalText: '合成定稿-失', decision: 'rejected', reason: '合成理由-失', inputRevision: revNow,
+        source: { evidenceId: 'ev_lost_p13w51', page: 2, blockId: 'blk-2' }, blocks: [{ blockId: 'blk-2' }],
+      }), aiBase + 10, aiBase + 10);
+      const located = [];
+      await react.act(async () => { mountComponent('p13w51Overview', client.AnalysisOverviewPanel, { caseId: caseA, api: clientApi, onOpenCase: () => {}, onLocateSource: (row) => located.push(row), eventLimit: 50 }); });
+      const overviewRoot = roots.at(-1);
+      await react.act(async () => { await delay(450); });
+      const overviewNode = w.document.getElementById('p13w51Overview');
+      assert.equal(overviewNode.querySelectorAll('[data-analysis-run]').length, 3, '分析面板列出 3 条含来源意见运行');
+      const inBtn = overviewNode.querySelector('[data-locate-source="aireq_p13w51_in"]');
+      assert.ok(inBtn && inBtn.textContent === '定位来源', '意见行携带 source 时渲染 button("定位来源")');
+      await react.act(async () => { inBtn.click(); await delay(20); });
+      assert.equal(located.length, 1, '点定位来源回调收到意见行');
+      assert.deepEqual(located[0].source, { evidenceId: evA1.id, page: 2, blockId: 'blk-2' }, '回调携带 source 锚点');
+      assert.deepEqual(located[0].blocks, [{ blockId: 'blk-2', page: 2 }], '回调携带块索引');
+      await react.act(async () => { overviewNode.querySelector('[data-run-toggle="aireq_p13w51_in"]').click(); await delay(80); });
+      assert.ok(!overviewNode.textContent.includes('合成隐藏思维链不应出现在任何面板'), '分析面板不显示隐藏思维链字段');
+      // U0346 接入：先本地 apply 再立即重取服务端权威列表覆盖
+      const runsCallsBefore = apiCalls.filter((call) => call.path.startsWith('/analysis/runs?caseId=' + caseA)).length;
+      await react.act(async () => {
+        overviewRoot.render(react.createElement(client.AnalysisOverviewPanel, {
+          caseId: caseA, api: clientApi, onOpenCase: () => {}, onLocateSource: () => {}, eventLimit: 50,
+          updates: [{ op: 'updated', row: { id: 'aireq_p13w51_in', suggestion: '本地临时建议-将被服务端覆盖' } }],
+        }));
+      });
+      await react.act(async () => { await delay(450); });
+      const runsCallsAfter = apiCalls.filter((call) => call.path.startsWith('/analysis/runs?caseId=' + caseA)).length;
+      assert.ok(runsCallsAfter > runsCallsBefore, '分析面板收到 updates 后立即重取服务端权威列表');
+      const authoritativeDetail = overviewNode.querySelector('[data-run-detail="aireq_p13w51_in"]')?.textContent || '';
+      assert.ok(authoritativeDetail.includes('建议：合成阅卷意见：甲一第 2 页块已核对') && !authoritativeDetail.includes('本地临时建议-将被服务端覆盖'), '服务端重取后以权威列表为准（本地临时分派被覆盖）');
+
+      const runtimeCalls = [];
+      w.jusciteRuntimeRequest = async (url, method = 'GET', body) => {
+        const response = await fetch(rig.base + url, { method, ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body }) });
+        runtimeCalls.push({ url, method, status: response.status });
+        return { ok: response.ok, status: response.status, body: await response.text() };
+      };
+      await react.act(async () => {
+        mountComponent('p13w51CaseApp', client.CaseApplication, { navigationTarget: { caseId: caseA }, onNavigateApplication: () => true, activeThreadId: '', onSelectThread: () => {}, onAskAgent: () => {} });
+      });
+      const appNode = w.document.getElementById('p13w51CaseApp');
+      await react.act(async () => { await delay(1200); });
+      await react.act(async () => { await delay(600); });
+      await react.act(async () => { await delay(600); });
+      const locateIn = appNode.querySelector('[data-locate-source="aireq_p13w51_in"]');
+      assert.ok(locateIn, 'CaseApplication 分析区块渲染意见行「定位来源」');
+      await react.act(async () => { locateIn.click(); await delay(350); });
+      const evidenceIn = appNode.querySelector('[data-case-evidence-id="' + evA1.id + '"]');
+      assert.ok(evidenceIn, '点定位来源切到证据页签并渲染目标材料行');
+      assert.equal(evidenceIn.querySelector('[data-evidence-source-label]')?.textContent, '↳ 第 2 页·块 blk-2', '块在行内标注「第 N 页·块 M」并高亮');
+      assert.ok((evidenceIn.getAttribute('style') || '').includes('ds-accent-soft'), '目标材料行高亮（复用 data-case-evidence-id + targetEvidenceRef 滚动机制）');
+      assert.ok(evidenceIn.querySelector('[data-evidence-confirm-action]'), '证据行共用确认动作（K0485/W23/U0053 面板行共用）');
+      await react.act(async () => { appNode.querySelector('[data-locate-source="aireq_p13w51_del"]').click(); await delay(350); });
+      const evidenceDel = appNode.querySelector('[data-case-evidence-id="' + evA1.id + '"]');
+      assert.equal(evidenceDel.querySelector('[data-evidence-source-label]')?.textContent, '↳ 第 2 页（仅页级）', '块删→同文件行标「第 N 页（仅页级）」且仍高亮');
+      const tabNodes = [...appNode.querySelectorAll('button[role="tab"]')].find((b) => b.textContent === '工作节点');
+      assert.ok(tabNodes, '可切回工作节点页签');
+      await react.act(async () => { tabNodes.click(); await delay(80); });
+      assert.equal(appNode.querySelector('[data-case-evidence-id]'), null, '切到工作节点页签后证据行不渲染');
+      await react.act(async () => { appNode.querySelector('[data-locate-source="aireq_p13w51_lost"]').click(); await delay(350); });
+      assert.equal(appNode.querySelector('[data-case-evidence-id]'), null, '材料失→零跳转（未切到 evidence 页签）');
+      assert.ok(appNode.textContent.includes('来源材料不在本案/已失，未跳转'), '材料失→错误提示准确（不误跳他案）');
+      assert.ok(!appNode.textContent.includes('合成隐藏思维链不应出现在任何面板'), 'CaseApplication 任何面板不含隐藏思维链内容');
+      assert.deepEqual(jsdomErrors, [], 'jsdom 渲染无运行错误');
+      const clientSource = readFileSync(join(repo, 'plugins/dsh-engine/cases/client/cases-client-source.js'), 'utf8');
+      assert.ok(clientSource.includes("setTab('evidence')") && clientSource.includes('data-evidence-source-label') && clientSource.includes('locateOpinionSourceTarget'), '来源回跳真实接线进 CaseApplication（setTab/targetEvidenceRef/标注）');
+    } finally {
+      try { await react.act(async () => { for (const root of roots) { try { root.unmount(); } catch { /* unmounted */ } } await delay(30); }); } catch { /* flush best-effort */ }
+      if (prevActEnv === undefined) delete globalThis.IS_REACT_ACT_ENVIRONMENT; else globalThis.IS_REACT_ACT_ENVIRONMENT = prevActEnv;
+      for (const [key, value] of savedGlobals) { if (value === undefined) delete globalThis[key]; else globalThis[key] = value; }
+      try { dom.window.close(); } catch { /* jsdom */ }
+    }
+
+    // ===== 必补·重启恢复：确认人/revision 落库重启后仍可读，freshness 同源比对 =====
+    try { rawDb?.close(); } catch { /* closed */ }
+    rawDb = null;
+    const beforeReopen = await evidenceRow(caseA, evUI.id);
+    await rig.reopen();
+    const afterReopen = await evidenceRow(caseA, evUI.id);
+    assert.equal(afterReopen.revision, beforeReopen.revision, '重启恢复：revision 落库重启可读');
+    assert.equal(afterReopen.approvedBy, 'synthetic_approver', '重启恢复：approved_by 落库重启可读');
+    const reopenedFresh = await api('/workbench/freshness?' + new URLSearchParams({ caseId: caseA, refs: JSON.stringify([{ evidenceId: evUI.id, revision: beforeReopen.revision }]) }));
+    assert.deepEqual(reopenedFresh.results, [{ evidenceId: evUI.id, fresh: true, approved: true }], '重启后 freshness 仍按落库 revision/approved 比对');
+
+    // ===== 断网与路由唯一性 =====
+    const routeList = rig.host.connectionFetchRoutesList();
+    for (const path of ['/api/juscite-cases/evidence/confirm', '/api/juscite-cases/workbench/freshness']) {
+      assert.equal(routeList.filter((row) => row.path === path).length, 1, path + ' 真实宿主唯一注册');
+    }
+    assert.ok(accessCalls.length >= 2, '确认路由经真实回环读取 workspace access status');
+    assert.equal(outbounds.filter((host) => !/^(127\.0\.0\.1|localhost|::1)$/.test(host)).length, 0, '全程断网零非回环出站: ' + outbounds.join(','));
+  } finally {
+    try { rawDb?.close(); } catch { /* closed */ }
+    await rig.close();
+  }
+});

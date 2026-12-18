@@ -439,6 +439,28 @@ export function mountCaseWorkbench(ctx, { cases, clients, caseFiles }) {
     const available={},partial={},value={};await Promise.all(['tasks','deadlines','hearings'].map(async kind=>{try{value[kind]=await ownerRows(kind,caseId,requestHeaders,signal);available[kind]=true}catch(error){value[kind]=null;available[kind]=false;partial[kind]=error.message}}))
     return{caseId,...value,available,...(Object.keys(partial).length?{partial}:{}),scope:'待办只在Butler，期限和庭期只在schedule；期限按真实nodeId关联，庭期仅按caseId，不猜节点或法律日期。'}
   })
+  // P13-W51（U0205）：发前引用新鲜度检查点。一次回环读本案证据面后按 id 比对提交快照
+  // 的 revision（证据表在证据库，不逐项回环）；本路由不发送，只供引用消费方发送前调用。
+  route('/freshness',['GET','HEAD'],async(request,signal)=>{
+    const q=new URL(request.url).searchParams,caseId=q.get('caseId')??''
+    service.detail(caseId)
+    let refs
+    try{refs=JSON.parse(q.get('refs')??'')}catch{throw invalid('refs 须为 JSON 数组字符串')}
+    if(!Array.isArray(refs)||refs.length>50)throw invalid('refs 须为 JSON 数组且不超过 50 项')
+    for(const ref of refs){
+      if(!ref||typeof ref!=='object'||typeof ref.evidenceId!=='string'||!ref.evidenceId.trim())throw invalid('refs 每项须含非空字符串 evidenceId')
+      if(!Number.isSafeInteger(ref.revision)||ref.revision<1)throw invalid('refs 每项须含正整数 revision')
+    }
+    const requestHeaders=headers()
+    const listed=await businessRequest('/v1/dsh/plugin-api/api/juscite-cases/evidence?caseId='+encodeURIComponent(caseId),undefined,requestHeaders,signal)
+    const rows=Array.isArray(listed?.evidence)?listed.evidence:[]
+    const byId=new Map(rows.map(row=>[row.id,row]))
+    const results=refs.map(ref=>{
+      const row=byId.get(ref.evidenceId)
+      return{evidenceId:ref.evidenceId,fresh:!!row&&Number(row.revision??1)===ref.revision,approved:!!row&&typeof row.approvedBy==='string'&&row.approvedBy!==''}
+    })
+    return{caseId,results,caseRevision:cases.get(caseId).revision,scope:'发前检查点；发送按钮由引用消费方调用'}
+  })
   route('/node',['POST'],async request=>{
     const input=await request.json();nodeOf(input)
     if(!Number.isSafeInteger(input.expectedRevision)||input.expectedRevision<1)throw invalid('调整节点须携带案件expectedRevision')

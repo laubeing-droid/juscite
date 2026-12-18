@@ -2495,7 +2495,7 @@
         loaded && !hasMore && h('span', { style: { color: color.muted } }, '已到末尾')))
   }
 
-  function AnalysisOverviewPanel({ caseId, api: requestApi, onOpenCase, focusToken = 0, eventLimit = 50 }) {
+  function AnalysisOverviewPanel({ caseId, api: requestApi, onOpenCase, focusToken = 0, eventLimit = 50, onLocateSource, updates = [] }) {
     const request = requestApi || api
     const PAGE = 20
     const [overview, setOverview] = useState(null)
@@ -2523,6 +2523,12 @@
       }
     }
     useEffect(() => { setOverview(null); setRuns(null); setOffset(0); setExpanded(''); setNotice(''); setError(''); load(0); return () => { seq.current++ } }, [caseId])
+    // P13-W51（U0346）：同案更新先本地按 id 分派（异案整批拒绝、已删行不复活），随后立即重取服务端权威列表覆盖。
+    useEffect(() => {
+      if (!Array.isArray(updates) || updates.length === 0) return
+      setRuns((current) => current ? { ...current, runs: applyCaseUpdateList(caseId, current.runs || [], updates) } : current)
+      load(offset)
+    }, [updates, caseId])
     useEffect(() => { if (focusToken > 0) { try { sectionRef.current?.scrollIntoView?.({ block: 'start' }) } catch { /* jsdom 无滚动 */ } } }, [focusToken])
     const goto = (next) => { setOffset(next); load(next) }
     const publish = async (row) => {
@@ -2559,6 +2565,8 @@
       h('div', null, rows.map((row) => {
         const stale = row.stale === true
         const open = expanded === row.id
+        const opinionSource = row.source || (row.result && typeof row.result === 'object' ? row.result.source : null)
+        const opinionBlocks = row.blocks ?? (row.result && typeof row.result === 'object' ? row.result.blocks : null)
         return h('div', { key: row.id, 'data-analysis-run': row.id, 'data-run-stale': stale ? 'true' : 'false', 'data-run-status': row.status, style: { padding: '8px 0', borderBottom: '1px solid var(--ds-border)' } },
           h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' } },
             h('strong', null, row.kind),
@@ -2568,6 +2576,7 @@
             h('span', { style: { color: color.muted } }, new Date(row.createdAt).toLocaleString()),
             button(open ? '收起' : '展开', () => setExpanded(open ? '' : row.id), false, { 'data-run-toggle': row.id }),
             button('发布为律师定稿', () => publish(row), busy || stale, { 'data-run-publish': row.id }),
+            opinionSource && onLocateSource && button('定位来源', () => onLocateSource({ id: row.id, caseId: row.caseId || caseId, source: opinionSource, blocks: opinionBlocks }), false, { 'data-locate-source': row.id }),
             h('input', { 'aria-label': '文书ID（可选）', placeholder: '文书ID（可选）', value: docIds[row.id] || '', style: { ...control, minWidth: 120 }, onChange: (e) => setDocIds((old) => ({ ...old, [row.id]: e.target.value })) })),
           open && h('div', { 'data-run-detail': row.id, style: { marginTop: 8 } },
             row.parse_error && h('p', { role: 'note', style: { color: color.danger } }, '结果解析失败：' + String(row.result ?? '')),
@@ -2627,6 +2636,219 @@
       lastNav && h('span', { 'data-prep-last-nav': lastNav.key, style: { display: 'none' } }, lastNav.page))
   }
 
+  /* P13-W51（K0485/U0053/U0205/U0292/U0346）：证据确认状态机、来源回跳、发前新鲜度、
+     更新分派与 409 草稿保护——纯函数与组件（只挂现壳入口，不新增总线路由/聊天核）。 */
+
+  /** U0346：同案更新分派（纯函数，不改入参）。updates=[{op:'added'|'updated',row,caseId?}]；
+      任一更新显式携带异案 caseId → 整批拒绝（返回原 rows）；updated 只替换现存同 id 行
+      （已删行不复活），added 同 id 忽略、否则追加。 */
+  function applyCaseUpdateList(currentCaseId, rows, updates) {
+    const current = Array.isArray(rows) ? rows : []
+    const list = Array.isArray(updates) ? updates : []
+    if (typeof currentCaseId !== 'string' || currentCaseId === '') return current
+    for (const update of list) {
+      if (!update || typeof update !== 'object') continue
+      const caseId = update.caseId ?? update.case_id ?? update.row?.caseId ?? update.row?.case_id
+      if (typeof caseId === 'string' && caseId !== '' && caseId !== currentCaseId) return current
+    }
+    const out = current.slice()
+    for (const update of list) {
+      if (!update || typeof update !== 'object' || !update.row || typeof update.row !== 'object') continue
+      const row = update.row
+      if (typeof row.id !== 'string' || row.id === '') continue
+      const at = out.findIndex((item) => item && item.id === row.id)
+      if (update.op === 'updated') {
+        if (at >= 0) out[at] = row
+      } else if (update.op === 'added') {
+        if (at < 0) out.push(row)
+      }
+    }
+    return out
+  }
+
+  /** U0205：发前引用新鲜度判定/请求串构建（纯函数）。snapshot 为上次选择快照 {caseId,revision,refs}；
+      current 为当前 {caseId,revision,refs}；results 为 /workbench/freshness 服务端结果。
+      返回 {allowed, snapshotValid, stale, message, query}。 */
+  function buildReferenceFreshness(snapshot, current, results) {
+    const now = current && typeof current === 'object' ? current : {}
+    const caseId = typeof now.caseId === 'string' ? now.caseId : ''
+    const refs = Array.isArray(now.refs)
+      ? now.refs.filter((ref) => ref && typeof ref.evidenceId === 'string' && ref.evidenceId !== '')
+      : []
+    if (refs.length === 0) return { allowed: true, snapshotValid: false, stale: [], message: '', query: '' }
+    const normalized = refs.map((ref) => ({ evidenceId: ref.evidenceId, revision: ref.revision, ...(typeof ref.name === 'string' && ref.name ? { name: ref.name } : {}) }))
+    const prev = snapshot && typeof snapshot === 'object' ? snapshot : null
+    const snapshotValid = !!prev && prev.caseId === caseId && prev.revision === now.revision
+      && Array.isArray(prev.refs) && prev.refs.length === normalized.length
+      && prev.refs.every((ref, index) => ref && ref.evidenceId === normalized[index].evidenceId && ref.revision === normalized[index].revision)
+    if (!snapshotValid) {
+      return { allowed: false, snapshotValid: false, stale: normalized.map((ref) => ({ ...ref, stale: true })), message: '案件或引用已变化，请重新选择引用', query: '' }
+    }
+    const query = 'caseId=' + encodeURIComponent(caseId) + '&refs=' + encodeURIComponent(JSON.stringify(normalized.map(({ evidenceId, revision }) => ({ evidenceId, revision }))))
+    if (!Array.isArray(results)) return { allowed: false, snapshotValid: true, stale: [], message: '', query }
+    const freshById = new Map(results.filter((row) => row && typeof row.evidenceId === 'string').map((row) => [row.evidenceId, row.fresh === true]))
+    const stale = normalized.filter((ref) => freshById.get(ref.evidenceId) !== true)
+    if (stale.length > 0) {
+      return { allowed: false, snapshotValid: true, stale, message: '引用已变化：' + stale.map((ref) => ref.name || ref.evidenceId).join('、') + '，请重新选择', query }
+    }
+    return { allowed: true, snapshotValid: true, stale: [], message: '', query }
+  }
+
+  /** U0205：发送前过闸——本地快照失效直接阻断；快照有效则调 /workbench/freshness 复核。 */
+  async function verifyReferenceFreshness({ api: requestApi, snapshot, current }) {
+    const request = requestApi || api
+    let outcome = buildReferenceFreshness(snapshot, current)
+    if (outcome.allowed || !outcome.snapshotValid) return outcome
+    const response = await request('/workbench/freshness?' + outcome.query)
+    return buildReferenceFreshness(snapshot, current, response?.results)
+  }
+
+  /** U0205：引用 chips + 草稿发送闸（供引用消费方复用；失效 chip 标红、草稿保留，重选重建快照才放行）。 */
+  function ReferenceFreshnessBar({ caseId, revision, api: requestApi, initialRefs = [], onSend }) {
+    const request = requestApi || api
+    const initial = Array.isArray(initialRefs) ? initialRefs : []
+    const [refs, setRefs] = useState(initial)
+    const [snapshot, setSnapshot] = useState(initial.length ? { caseId, revision, refs: initial } : null)
+    const [draft, setDraft] = useState('')
+    const [staleIds, setStaleIds] = useState([])
+    const [message, setMessage] = useState('')
+    const [notice, setNotice] = useState('')
+    const [busy, setBusy] = useState(false)
+    const activeSnapshot = snapshot && snapshot.caseId === caseId && snapshot.revision === revision ? snapshot : null
+    const selectReferences = (next) => {
+      const picked = Array.isArray(next) ? next : []
+      setRefs(picked); setSnapshot({ caseId, revision, refs: picked }); setStaleIds([]); setMessage(''); setNotice('')
+    }
+    const send = async () => {
+      if (busy) return
+      setBusy(true); setMessage(''); setNotice(''); setStaleIds([])
+      try {
+        const outcome = await verifyReferenceFreshness({ api: request, snapshot: activeSnapshot, current: { caseId, revision, refs } })
+        if (!outcome.allowed) {
+          setStaleIds(outcome.stale.map((ref) => ref.evidenceId))
+          setMessage(outcome.message || '引用已变化，请重新选择')
+          return
+        }
+        onSend?.({ caseId, revision, refs, draft })
+        setNotice('已发送（引用新鲜度通过）')
+      } catch (error) {
+        setMessage(error.message)
+      } finally {
+        setBusy(false)
+      }
+    }
+    return h('section', { 'data-reference-freshness': true, 'aria-label': '引用新鲜度', style: { border: '1px solid var(--ds-border)', borderRadius: 6, padding: 10, margin: '10px 0' } },
+      h('strong', null, '引用与发送检查'),
+      h('div', { 'data-reference-chips': true, style: { display: 'flex', flexWrap: 'wrap', gap: 6, margin: '6px 0' } },
+        refs.map((ref) => {
+          const broken = staleIds.includes(ref.evidenceId) || (refs.length > 0 && snapshot !== null && !activeSnapshot)
+          return h('span', { key: ref.evidenceId, 'data-reference-chip': ref.evidenceId, 'data-reference-stale': broken ? 'true' : 'false', style: { padding: '2px 6px', borderRadius: 4, border: '1px solid ' + (broken ? color.danger : color.border), color: broken ? color.danger : undefined } }, (ref.name || ref.evidenceId) + (broken ? '（已变化）' : ''))
+        })),
+      h('textarea', { 'aria-label': '发送草稿', value: draft, rows: 2, style: { ...control, width: '100%' }, onChange: (event) => setDraft(event.target.value) }),
+      message && h('p', { role: 'alert', 'data-reference-message': true, style: { color: color.danger } }, message),
+      notice && h('p', { role: 'status', 'data-reference-notice': true }, notice),
+      h('div', { style: { display: 'flex', gap: 8, marginTop: 6 } },
+        button('发送', send, busy, { 'data-reference-send': true }),
+        refs.length > 0 && button('重建引用快照', () => selectReferences(refs.map((ref) => ({ ...ref }))), busy, { 'data-reference-rebuild': true })))
+  }
+
+  /** U0053：来源锚点解析（纯函数）。意见行携带 source:{evidenceId,page,blockId} 与块索引 blocks/blockIndex；
+      块记录仍在 → 「第 N 页·块 M」；无块记录/已删 → 「第 N 页（仅页级）」；证据不在本案 → 报错零跳转。 */
+  function resolveOpinionSource(opinion, evidenceRows) {
+    const source = opinion?.source
+    if (!source || typeof source !== 'object' || typeof source.evidenceId !== 'string' || !source.evidenceId) {
+      return { ok: false, reason: 'invalid', error: '', evidenceId: '', page: null, blockId: '', blockRecorded: false, label: '', target: null }
+    }
+    const page = Number.isFinite(Number(source.page)) ? Number(source.page) : 0
+    const blockId = typeof source.blockId === 'string' ? source.blockId : ''
+    const rows = Array.isArray(evidenceRows) ? evidenceRows : []
+    if (!rows.some((row) => row && row.id === source.evidenceId)) {
+      return { ok: false, reason: 'missing', error: '来源材料不在本案/已失，未跳转', evidenceId: source.evidenceId, page, blockId, blockRecorded: false, label: '', target: null }
+    }
+    const index = opinion?.blocks ?? opinion?.blockIndex ?? null
+    const blockRecorded = blockId !== '' && (Array.isArray(index)
+      ? index.some((block) => block && (block.blockId === blockId || block.id === blockId))
+      : !!index && typeof index === 'object' && Object.hasOwn(index, blockId))
+    const marker = source.block ?? source.blockIndex ?? blockId
+    const label = blockRecorded ? `第 ${page} 页·块 ${marker}` : `第 ${page} 页（仅页级）`
+    return { ok: true, reason: 'ok', error: '', evidenceId: source.evidenceId, page, blockId, blockRecorded, label,
+      target: { caseId: opinion?.caseId || '', evidenceId: source.evidenceId, page, blockId, blockRecorded, label } }
+  }
+
+  /** U0053：读取当前案材料并解析来源回跳（切案后到达的迟到响应由 isCurrent 丢弃，不改写当前案）。 */
+  async function locateOpinionSourceTarget({ caseId, opinion, loadEvidence, isCurrent }) {
+    const current = typeof isCurrent === 'function' ? isCurrent : () => true
+    const source = opinion?.source
+    if (!source || typeof source !== 'object' || typeof source.evidenceId !== 'string' || !source.evidenceId) return { ok: false, reason: 'invalid', error: '' }
+    if (opinion?.caseId && caseId && opinion.caseId !== caseId) return { ok: false, reason: 'other_case', error: '来源材料不在本案/已失，未跳转' }
+    if (!current()) return { ok: false, reason: 'superseded', error: '' }
+    const value = await loadEvidence(caseId)
+    if (!current()) return { ok: false, reason: 'superseded', error: '' }
+    const rows = Array.isArray(value) ? value : (Array.isArray(value?.evidence) ? value.evidence : Array.isArray(value?.items) ? value.items : [])
+    const resolved = resolveOpinionSource({ ...opinion, caseId: opinion?.caseId || caseId }, rows)
+    return { ...resolved, evidence: rows }
+  }
+
+  /** K0485+U0292：证据确认弹框——备注草稿保留；409 并排显示服务端新版本，人工按新版重试/放弃。 */
+  function EvidenceConfirmDialog({ row, api: requestApi, onClose, onConfirmed }) {
+    const request = requestApi || api
+    const [note, setNote] = useState('')
+    const [busy, setBusy] = useState(false)
+    const [error, setError] = useState('')
+    const [conflict, setConflict] = useState(null)
+    const submit = async (expectedRevision) => {
+      if (!row?.id || busy) return
+      setBusy(true); setError('')
+      try {
+        const result = await request('/evidence/confirm', { evidenceId: row.id, expectedRevision, note })
+        setConflict(null)
+        onConfirmed?.(result)
+      } catch (failure) {
+        if (failure.status === 409 || failure.payload?.code === 'evidence_revision_conflict') {
+          let latest = null
+          try {
+            const listed = await request('/evidence?caseId=' + encodeURIComponent(row.caseId || ''))
+            latest = (listed.evidence || listed.items || []).find((item) => item.id === row.id) || null
+          } catch { latest = null }
+          setConflict(latest || { ...row, revision: expectedRevision + 1, approvedBy: row.approvedBy || '' })
+          setError(failure.message || '证据已被另一窗口修改，请刷新后重新确认')
+        } else if (failure.status === 401 || failure.payload?.code === 'identity_unavailable') {
+          setError('请先登录后确认')
+        } else {
+          setError(failure.message || '证据确认未完成')
+        }
+      } finally { setBusy(false) }
+    }
+    const revision = conflict ? conflict.revision : row?.revision
+    return h('div', { 'data-evidence-confirm-dialog': row?.id || '', role: 'dialog', 'aria-label': '证据确认', style: { border: '1px solid var(--ds-border)', borderRadius: 6, padding: 10, marginTop: 8, background: color.card } },
+      h('div', { style: { display: 'grid', gridTemplateColumns: conflict ? '1fr 1fr' : '1fr', gap: 10 } },
+        h('div', null,
+          h('strong', null, row?.approvedBy ? '重新确认' : '确认证据'),
+          h('p', null, row?.name || row?.id || ''),
+          h('label', { style: { display: 'grid', gap: 4 } }, '备注',
+            h('textarea', { 'aria-label': '证据确认备注', value: note, rows: 3, style: { ...control, width: '100%' }, disabled: busy, onChange: (event) => setNote(event.target.value) })),
+          error && h('p', { role: 'alert', 'data-evidence-confirm-error': true, style: { color: color.danger } }, error),
+          h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 6 } },
+            button(row?.approvedBy ? '重新确认' : '确认', () => submit(revision), busy, { 'data-evidence-confirm-submit': true }),
+            conflict && button('按新版重试', () => submit(conflict.revision), busy, { 'data-evidence-confirm-retry': true }),
+            button('放弃', () => onClose?.(), busy, { 'data-evidence-confirm-cancel': true }))),
+        conflict && h('div', { 'data-evidence-confirm-conflict': conflict.id || row?.id || '', style: { borderLeft: '1px solid var(--ds-border)', paddingLeft: 10 } },
+          h('strong', null, '服务器新版本'),
+          h('p', null, '名称：' + (conflict.name || row?.name || '—')),
+          h('p', null, '修订：r' + (conflict.revision ?? '—')),
+          h('p', null, '当前确认人：' + (conflict.approvedBy || '未确认')))))
+  }
+
+  /** K0485：证据行确认动作（行内「已确认·确认人·时间」+ 确认/重新确认弹框）。 */
+  function EvidenceConfirmAction({ row, api: requestApi, onConfirmed }) {
+    const [open, setOpen] = useState(false)
+    const approvedAt = row?.approvedAt ? new Date(row.approvedAt).toLocaleString() : ''
+    return h('span', { 'data-evidence-confirm-action': row?.id || '', style: { display: 'inline-flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', marginLeft: 8 } },
+      row?.approvedBy ? h('span', { 'data-evidence-approved': true }, `已确认·${row.approvedBy}·${approvedAt}`) : null,
+      button(row?.approvedBy ? '重新确认' : '确认', () => setOpen((value) => !value), false, { 'data-evidence-confirm-open': row?.id || '' }),
+      open && h(EvidenceConfirmDialog, { row, api: requestApi, onClose: () => setOpen(false), onConfirmed: (result) => { setOpen(false); onConfirmed?.(result) } }))
+  }
+
   function CaseApplication({ navigationTarget,onNavigateApplication,activeThreadId,onSelectThread,onAskAgent,pendingIntent,ackApplicationIntent,runApplicationIntent } = {}) {
     const [rows, setRows] = useState([]), [procedures, setProcedures] = useState({})
     const [query, setQuery] = useState(''), [status, setStatus] = useState('')
@@ -2644,6 +2866,8 @@
     // P08-W06（A0536）：日程复查区块状态（coverage 读面结果与声明编辑态）
     const [coverage,setCoverage]=useState(null),[coverageForm,setCoverageForm]=useState(null),[waiverOpen,setWaiverOpen]=useState(false),[waiverText,setWaiverText]=useState('')
     const [analysisFocus,setAnalysisFocus]=useState(0)
+    // P13-W51（U0053/K0485）：来源回跳目标（evidenceId/page/blockId/标注）与证据确认身份态
+    const [evidenceFocus,setEvidenceFocus]=useState(null)
     const viewRequest=useRef(0),navigationRef=useRef(navigationTarget),runRequest=useRef(0);navigationRef.current=navigationTarget
     const superseded=()=>Object.assign(new Error('案件视图已切换'),{code:'view_superseded'})
     const caseRequest=async(path,body)=>{const intent=navigationTarget;if(navigationRef.current!==intent)throw superseded();const value=await api(path,body);if(navigationRef.current!==intent)throw superseded();return value}
@@ -2659,8 +2883,9 @@
       setFilters({sort:filters.sort,order:filters.order,asOf:filters.asOf,...next})
     }
     const targetNodeId = localNode || (selected?.case.id === navigationTarget?.caseId ? navigationTarget?.sourceId || '' : '')
+    const activeEvidenceFocus = evidenceFocus && evidenceFocus.caseId === selected?.case.id ? evidenceFocus : null
     useEffect(() => { if (targetNodeId) targetNodeRef.current?.scrollIntoView({ block: 'center' }) }, [targetNodeId, selected?.case.id])
-    useEffect(()=>{if(targetNodeId)targetEvidenceRef.current?.scrollIntoView({block:'center'})},[targetNodeId,selected?.case.id,tab])
+    useEffect(()=>{if(targetNodeId||activeEvidenceFocus?.evidenceId){try{targetEvidenceRef.current?.scrollIntoView({block:'center'})}catch{/* jsdom/无滚动环境 */}}},[targetNodeId,activeEvidenceFocus?.evidenceId,selected?.case.id,tab])
     const refresh = async () => {
       const seq=++listSeq.current
       const params={...filters,page:String(page),pageSize:'20',...(query?{q:query}:{}),...(status?{status}:{}),...(courtFilter?{court:courtFilter}:{}),...(roleFilter?{our_role:roleFilter}:{}),...(trashMode?{lifecycle:'trash'}:{})}
@@ -2688,7 +2913,7 @@
       setForm(null)
       setLinks(null);setNodeEditing(null)
       setEditingParty(null);setNotePanel(null);setConflictOpenId(null);setConflictDetail(null)
-      setCoverage(null);setCoverageForm(null);setWaiverOpen(false)
+      setCoverage(null);setCoverageForm(null);setWaiverOpen(false);setEvidenceFocus(null)
       // P13-W17：/cases/detail 聚合提供本案利冲检索登记数组（K0339 读面），不新增服务端语义。
       const [detail, files, aggregate] = await Promise.all([caseRequest('/workbench/case?id=' + encodeURIComponent(id)), caseRequest('/evidence?caseId=' + encodeURIComponent(id)).catch(async error=>{
         if(seq!==viewRequest.current||error.code==='view_superseded')throw superseded()
@@ -2768,6 +2993,25 @@
       await refresh(); await open(result.case.id); setNotice('案件已保存')
     })
     const navigateCaseLink=(page,target)=>{if(!onNavigateApplication?.(page,target))setError('关联应用入口暂不可用，请刷新应用入口。')}
+    /* P13-W51（U0053）：阅卷/分析意见行来源回跳——重读当前案证据面后同案定位到具体材料行；
+       块记录在→「第 N 页·块 M」、块删→「第 N 页（仅页级）」、材料失/异案→报错零跳转；
+       切案由 viewRequest 序号丢弃迟到响应（不误跳他案）。 */
+    const locateOpinionSource=(opinion)=>{
+      const caseId=selected?.case.id
+      if(!caseId)return
+      const seq=viewRequest.current
+      void (async()=>{
+        try{
+          const outcome=await locateOpinionSourceTarget({ caseId, opinion, isCurrent:()=>seq===viewRequest.current, loadEvidence:(id)=>caseRequest('/evidence?caseId='+encodeURIComponent(id)) })
+          if(outcome.reason==='superseded'||seq!==viewRequest.current)return
+          if(!outcome.ok){setEvidenceFocus(null);setError(outcome.error||'来源材料不在本案/已失，未跳转');return}
+          setEvidence(outcome.evidence)
+          setError('')
+          setEvidenceFocus(outcome.target)
+          setTab('evidence')
+        }catch(failure){if(seq===viewRequest.current)setError(failure.message)}
+      })()
+    }
     /* P15-W02「用于本会话」：先经现 GET /workbench/case 核实案件存在，再 POST
        /api/juscite-memory/thread/bind 绑定当前线程；失败具名提示不静默、不写绑定。 */
     const [memoryBindBusy,setMemoryBindBusy]=useState(false)
@@ -2854,7 +3098,7 @@
           h(renderAiReviewList, { key: 'ai-reviews-' + selected.case.id, caseId: selected.case.id, api: caseRequest }),
           /* P13-W23：办理准备九步按钮组 + 分析读面区块（运行时序与上方区块同列；不串跑、零 AI 调用）。 */
           h(PreparationChecklist, { key: 'prep-' + selected.case.id, caseId: selected.case.id, onNavigateApplication, onOpenNotes: () => setTab('notes'), onOpenAnalysis: () => setAnalysisFocus((n) => n + 1) }),
-          h(AnalysisOverviewPanel, { key: 'analysis-overview-' + selected.case.id, caseId: selected.case.id, api: caseRequest, onOpenCase: (id) => run(() => open(id)), focusToken: analysisFocus, eventLimit: 50 }),
+          h(AnalysisOverviewPanel, { key: 'analysis-overview-' + selected.case.id, caseId: selected.case.id, api: caseRequest, onOpenCase: (id) => run(() => open(id)), onLocateSource: locateOpinionSource, focusToken: analysisFocus, eventLimit: 50 }),
           /* P13-W17 K0339 利冲读面：本案检索登记三态分开显示（未登记/待核对/已记录处置）；
              不把 open/resolved 或无命中翻译成已通过或 cleared，不把命中他案 ID 当被核查案归属。
              检索与处置动作仍走现 /conflicts 与 /conflicts/resolve（本区块零服务端改动）。 */
@@ -2996,11 +3240,13 @@
             button('登记原件',()=>registerFiles(source.split(/\r?\n/).map(p=>p.trim()).filter(Boolean)),busy||!source.trim()),
             button('复核来源',()=>run(()=>open(selected.case.id)),busy),
             receipts.map((r,i)=>h('p',{key:i,style:r.error?{color:color.danger}:undefined},r.fromPath+' · '+(r.error||r.row.id+' · '+r.row.size+' 字节'),r.error&&button('重试',()=>registerFiles([r.fromPath]),busy))),
-            evidence.map(item=>h('p',{key:item.id,'data-case-evidence-id':item.id,ref:targetNodeId===item.id?targetEvidenceRef:null,style:targetNodeId===item.id?{background:'var(--ds-accent-soft)',padding:8}:undefined},
+            evidence.map(item=>{const focused=targetNodeId===item.id||(activeEvidenceFocus?.evidenceId===item.id);return h('p',{key:item.id,'data-case-evidence-id':item.id,ref:focused?targetEvidenceRef:null,style:focused?{background:'var(--ds-accent-soft)',padding:8}:undefined},
               item.name+' · '+item.id+' · '+item.sourcePath+' · '+item.size+' 字节'+(item.sha256?' · 完整性已记录':''),
+              activeEvidenceFocus?.evidenceId===item.id&&h('span',{'data-evidence-source-label':true,style:{marginLeft:8,color:'var(--ds-accent)'}},'↳ '+activeEvidenceFocus.label),
+              h(EvidenceConfirmAction,{key:'confirm-'+item.id,row:item,api:caseRequest,onConfirmed:(result)=>{setNotice('证据已确认：'+(result.approvedBy||''));setEvidence((old)=>old.map((ev)=>ev.id===result.id?{...ev,...result}:ev))}}),
               item.sourceAvailable===false&&h('span',null,'来源不可用。请在登记框填写一条新路径。',button('复核恢复',()=>{
                 if(window.confirm('保留原记录 '+item.id+'，从以下新路径另行登记材料？\n'+source.trim()))registerFiles([source.trim()])
-              },busy||!source.trim()||source.trim().includes('\n'))))), h(CaseMaterialJobs, { key:selected.case.id, caseId: selected.case.id }), h(EvidenceWorkbenchPanel,{key:'evidence-work-'+selected.case.id,caseId:selected.case.id,api:caseRequest,navigate:navigateCaseLink}), h(CaseAiAnalysisPanels,{key:'case-ai-'+selected.case.id,caseId:selected.case.id,api:caseRequest,evidence}), h(MaterialPages,{key:'pages-'+selected.case.id,caseId:selected.case.id,api:caseRequest,evidence,onAskAgent}), h(MaterialVolume,{key:'materials-'+selected.case.id,caseId:selected.case.id,api:caseRequest}), h(EvidencePanel,{key:'volume-'+selected.case.id,caseId:selected.case.id,api:caseRequest,button,control}), h(PartyCertificates,{key:'cert-'+selected.case.id,caseId:selected.case.id}), h(CaseReviewPanel, { caseId: selected.case.id, evidence, notes: selected.notes, onChanged: () => open(selected.case.id), busy }), h(SelectedMaterialsAnalysis, { caseId: selected.case.id, caseNo: selected.case.case_no || selected.case.caseNo || '', evidence, api: caseRequest, busy }), h(CitationAnchorPanel, { caseId: selected.case.id, evidence }), h(CourtPresentPanel, { caseId: selected.case.id, evidence, api: caseRequest })),
+              },busy||!source.trim()||source.trim().includes('\n'))))}), h(CaseMaterialJobs, { key:selected.case.id, caseId: selected.case.id }), h(EvidenceWorkbenchPanel,{key:'evidence-work-'+selected.case.id,caseId:selected.case.id,api:caseRequest,navigate:navigateCaseLink}), h(CaseAiAnalysisPanels,{key:'case-ai-'+selected.case.id,caseId:selected.case.id,api:caseRequest,evidence}), h(MaterialPages,{key:'pages-'+selected.case.id,caseId:selected.case.id,api:caseRequest,evidence,onAskAgent}), h(MaterialVolume,{key:'materials-'+selected.case.id,caseId:selected.case.id,api:caseRequest}), h(EvidencePanel,{key:'volume-'+selected.case.id,caseId:selected.case.id,api:caseRequest,button,control}), h(PartyCertificates,{key:'cert-'+selected.case.id,caseId:selected.case.id}), h(CaseReviewPanel, { caseId: selected.case.id, evidence, notes: selected.notes, onChanged: () => open(selected.case.id), busy }), h(SelectedMaterialsAnalysis, { caseId: selected.case.id, caseNo: selected.case.case_no || selected.case.caseNo || '', evidence, api: caseRequest, busy }), h(CitationAnchorPanel, { caseId: selected.case.id, evidence }), h(CourtPresentPanel, { caseId: selected.case.id, evidence, api: caseRequest })),
           tab === 'evidence' && h(React.Fragment,{key:'brief-tools-'+selected.case.id},h(BriefCorrection,{caseId:selected.case.id,api:caseRequest}),h(OpinionButton,{caseId:selected.case.id,api:caseRequest})),
           tab === 'interview' && h(InterviewsPanel, {key:selected.case.id,caseId:selected.case.id,api,button,evidence,download:downloadContractFile}),
           tab === 'interview' && h(CaseInterviewFiles, { caseId: selected.case.id, owner: selected.case.owner }),
@@ -5371,4 +5617,4 @@
             b.samples.map((sample,k)=>h('p',{key:k},(sample.expand?'需扩样 · ':'已抽检 · ')+JSON.stringify(sample.entries))))))))
   }
 
-  export { renderTelemetrySection, renderAiReviewList, AnalysisOverviewPanel, EventStreamList, PreparationChecklist }
+  export { renderTelemetrySection, renderAiReviewList, AnalysisOverviewPanel, EventStreamList, PreparationChecklist, CaseApplication, applyCaseUpdateList, buildReferenceFreshness, verifyReferenceFreshness, ReferenceFreshnessBar, resolveOpinionSource, locateOpinionSourceTarget, EvidenceConfirmDialog, EvidenceConfirmAction }

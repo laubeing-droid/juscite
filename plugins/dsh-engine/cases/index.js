@@ -809,6 +809,9 @@ function rowToEvidence(r) {
     size: Number(r.size),
     sha256: r.sha256 ?? null,
     hasText: false, // enrich() 统一补齐
+    revision: Number(r.revision ?? 1),
+    approvedBy: r.approved_by || '',
+    approvedAt: r.approved_at || null,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
   }
@@ -854,6 +857,13 @@ export class EvidenceStore {
     `)
     if (!this.db.prepare('PRAGMA table_info(evidence)').all().some((c) => c.name === 'sha256')) {
       this.db.exec('ALTER TABLE evidence ADD COLUMN sha256 TEXT')
+    }
+    // P13-W51（K0485）：证据确认状态机两列＋内容修订号（沿 PRAGMA+ALTER 补列模式）。
+    for (const column of ['revision', 'approved_by', 'approved_at']) {
+      if (this.db.prepare('PRAGMA table_info(evidence)').all().some((c) => c.name === column)) continue
+      const definition = column === 'revision' ? 'INTEGER NOT NULL DEFAULT 1'
+        : column === 'approved_by' ? "TEXT NOT NULL DEFAULT ''" : 'INTEGER'
+      this.db.exec(`ALTER TABLE evidence ADD COLUMN ${column} ${definition}`)
     }
     installIntegrity(this.db)
   }
@@ -1128,6 +1138,39 @@ function mountEvidenceBoard(ctx, config, deps = {}) {
   // POST /evidence/text —— 全文登记（files:text；evidence_text + sidecar 落盘）
   // GET /evidence/text?evidenceId= —— 全文读取（原 runtime 批3-01 读面补件：
   // store.getText 真源直出，未登记全文 = 具名 404）。同路径双方法合一条注册。
+  // P13-W51（K0485）：内容重写统一写点——已确认证据无显式 reconfirm 时清确认/退待复核并审计；
+  // reconfirm 以 expectedRevision 乐观并发（过期=409 evidence_revision_conflict），通过后保持确认。
+  const rewriteEvidenceText = (cur, text, { reconfirm = false, expectedRevision } = {}) => {
+    if (reconfirm) {
+      store.db.exec('BEGIN IMMEDIATE')
+      try {
+        const changed = store.db.prepare('UPDATE evidence SET revision = revision + 1 WHERE id = ? AND revision = ?').run(cur.id, expectedRevision)
+        if (Number(changed.changes) !== 1) {
+          throw new NamedApiError('evidence_revision_conflict', '证据已被另一窗口修改，请刷新后重新确认', 409)
+        }
+        store.putText(cur.id, text)
+        store.db.exec('COMMIT')
+      } catch (error) {
+        store.db.exec('ROLLBACK')
+        throw error
+      }
+      return
+    }
+    if (cur.approvedBy) {
+      store.db.exec('BEGIN IMMEDIATE')
+      try {
+        store.db.prepare("UPDATE evidence SET approved_by = '', approved_at = NULL, revision = revision + 1 WHERE id = ?").run(cur.id)
+        store.appendAudit('evidence_confirmation_lost', cur.id, { reason: 'text changed without explicit reconfirm' })
+        store.putText(cur.id, text)
+        store.db.exec('COMMIT')
+      } catch (error) {
+        store.db.exec('ROLLBACK')
+        throw error
+      }
+      return
+    }
+    store.putText(cur.id, text)
+  }
   const evidencePutText = async (request) => {
     const b = await readBody(request)
     if (!b || typeof b !== 'object' || typeof b.evidenceId !== 'string' || !b.evidenceId.trim()) {
@@ -1139,9 +1182,18 @@ function mountEvidenceBoard(ctx, config, deps = {}) {
     if (b.text.length > EVIDENCE_MAX_TEXT_CHARS) {
       throw new NamedApiError('validation_error', `evidence text exceeds ${EVIDENCE_MAX_TEXT_CHARS} chars`)
     }
+    if (b.reconfirm !== undefined && typeof b.reconfirm !== 'boolean') {
+      throw new NamedApiError('validation_error', 'reconfirm must be a boolean')
+    }
+    if (b.reconfirm === true && (!Number.isSafeInteger(b.expectedRevision) || b.expectedRevision < 1)) {
+      throw new NamedApiError('validation_error', 'reconfirm requires a positive integer expectedRevision')
+    }
     const cur = store.get(b.evidenceId)
     if (!cur) throw new NamedApiError('not_found', `evidence not found: ${b.evidenceId}`, 404)
-    store.putText(cur.id, b.text)
+    if (b.reconfirm === true && b.expectedRevision !== cur.revision) {
+      throw new NamedApiError('evidence_revision_conflict', '证据已被另一窗口修改，请刷新后重新确认', 409)
+    }
+    rewriteEvidenceText(cur, b.text, { reconfirm: b.reconfirm === true, expectedRevision: b.expectedRevision })
     // sidecar 语义：全文与副本并置落工作区（原 evidence_text sidecar 同型）
     try {
       writeFileSync(join(evidenceDirOf(cur.caseId), `${cur.fileName}.txt`), b.text, 'utf8')
@@ -1190,8 +1242,43 @@ function mountEvidenceBoard(ctx, config, deps = {}) {
       )
     }
     const text = readFileSync(copy, 'utf8')
-    store.putText(cur.id, text)
+    rewriteEvidenceText(cur, text)
     return { evidenceId: cur.id, chars: text.length, source: 'copy' }
+  })
+
+  // POST /evidence/confirm —— 证据确认（K0485）：确认人只取当前登录身份（workspace access status），
+  // 请求体伪造 approved_by/approvedBy 一律忽略；WHERE id+revision CAS 过期=409 evidence_revision_conflict。
+  evRoute('/evidence/confirm', ['POST'], async (request) => {
+    const b = await readBody(request)
+    if (!b || typeof b !== 'object' || typeof b.evidenceId !== 'string' || !b.evidenceId.trim()) {
+      throw new NamedApiError('validation_error', 'evidence confirm needs a non-empty string evidenceId')
+    }
+    if (!Number.isSafeInteger(b.expectedRevision) || b.expectedRevision < 1) {
+      throw new NamedApiError('validation_error', 'evidence confirm needs a positive integer expectedRevision')
+    }
+    if (b.note !== undefined && typeof b.note !== 'string') {
+      throw new NamedApiError('validation_error', 'evidence confirm note must be a string')
+    }
+    const cur = store.get(b.evidenceId)
+    if (!cur) throw new NamedApiError('not_found', `evidence not found: ${b.evidenceId}`, 404)
+    const headers = ctx.connection.requestHeaders?.() ?? {}
+    const status = await businessRequest('/v1/dsh/plugin-api/api/juscite-workspace/access/status', undefined, headers, request.signal)
+    const approver = status?.authenticated === true ? String(status.username || '') : ''
+    if (!approver) throw new NamedApiError('identity_unavailable', '未取得当前登录身份，证据确认必须由登录用户完成', 401)
+    store.db.exec('BEGIN IMMEDIATE')
+    try {
+      const changed = store.db.prepare('UPDATE evidence SET approved_by = ?, approved_at = ?, revision = revision + 1 WHERE id = ? AND revision = ?')
+        .run(approver, Date.now(), cur.id, b.expectedRevision)
+      if (Number(changed.changes) !== 1) {
+        throw new NamedApiError('evidence_revision_conflict', '证据已被另一窗口修改，请刷新后重新确认', 409)
+      }
+      store.appendAudit('evidence_confirmed', cur.id, { approvedBy: approver, revision: b.expectedRevision + 1, note: typeof b.note === 'string' ? b.note : '' })
+      store.db.exec('COMMIT')
+    } catch (error) {
+      store.db.exec('ROLLBACK')
+      throw error
+    }
+    return store.get(cur.id)
   })
 
   // GET /evidence/search?q= —— 全文检索（files:searchText；LIKE 确定性子串）

@@ -29586,11 +29586,20 @@ var init_own_words_shared = __esm({
 var cases_client_source_exports = {};
 __export(cases_client_source_exports, {
   AnalysisOverviewPanel: () => AnalysisOverviewPanel,
+  CaseApplication: () => CaseApplication,
   EventStreamList: () => EventStreamList,
+  EvidenceConfirmAction: () => EvidenceConfirmAction,
+  EvidenceConfirmDialog: () => EvidenceConfirmDialog,
   PreparationChecklist: () => PreparationChecklist,
+  ReferenceFreshnessBar: () => ReferenceFreshnessBar,
+  applyCaseUpdateList: () => applyCaseUpdateList,
+  buildReferenceFreshness: () => buildReferenceFreshness,
   default: () => cases_client_source_default,
+  locateOpinionSourceTarget: () => locateOpinionSourceTarget,
   renderAiReviewList: () => renderAiReviewList,
-  renderTelemetrySection: () => renderTelemetrySection
+  renderTelemetrySection: () => renderTelemetrySection,
+  resolveOpinionSource: () => resolveOpinionSource,
+  verifyReferenceFreshness: () => verifyReferenceFreshness
 });
 module.exports = __toCommonJS(cases_client_source_exports);
 init_define_import_meta_env();
@@ -80000,7 +80009,7 @@ function EventStreamList({ caseId, api: requestApi, onOpenCase, limit = 50 }) {
     )
   );
 }
-function AnalysisOverviewPanel({ caseId, api: requestApi, onOpenCase, focusToken = 0, eventLimit = 50 }) {
+function AnalysisOverviewPanel({ caseId, api: requestApi, onOpenCase, focusToken = 0, eventLimit = 50, onLocateSource, updates = [] }) {
   const request = requestApi || api;
   const PAGE = 20;
   const [overview, setOverview] = useState21(null);
@@ -80040,6 +80049,11 @@ function AnalysisOverviewPanel({ caseId, api: requestApi, onOpenCase, focusToken
       seq.current++;
     };
   }, [caseId]);
+  useEffect18(() => {
+    if (!Array.isArray(updates) || updates.length === 0) return;
+    setRuns((current) => current ? { ...current, runs: applyCaseUpdateList(caseId, current.runs || [], updates) } : current);
+    load(offset);
+  }, [updates, caseId]);
   useEffect18(() => {
     if (focusToken > 0) {
       try {
@@ -80095,6 +80109,8 @@ function AnalysisOverviewPanel({ caseId, api: requestApi, onOpenCase, focusToken
     !runs ? !error && h21("p", { style: { color: color.muted } }, "\u6B63\u5728\u8BFB\u53D6\u5206\u6790\u8FD0\u884C\u2026") : rows.length === 0 ? h21("p", { style: { color: color.muted } }, "\u672C\u6848\u5C1A\u65E0 AI \u5206\u6790\u8FD0\u884C\u3002") : h21("div", null, rows.map((row9) => {
       const stale = row9.stale === true;
       const open = expanded === row9.id;
+      const opinionSource = row9.source || (row9.result && typeof row9.result === "object" ? row9.result.source : null);
+      const opinionBlocks = row9.blocks ?? (row9.result && typeof row9.result === "object" ? row9.result.blocks : null);
       return h21(
         "div",
         { key: row9.id, "data-analysis-run": row9.id, "data-run-stale": stale ? "true" : "false", "data-run-status": row9.status, style: { padding: "8px 0", borderBottom: "1px solid var(--ds-border)" } },
@@ -80108,6 +80124,7 @@ function AnalysisOverviewPanel({ caseId, api: requestApi, onOpenCase, focusToken
           h21("span", { style: { color: color.muted } }, new Date(row9.createdAt).toLocaleString()),
           button8(open ? "\u6536\u8D77" : "\u5C55\u5F00", () => setExpanded(open ? "" : row9.id), false, { "data-run-toggle": row9.id }),
           button8("\u53D1\u5E03\u4E3A\u5F8B\u5E08\u5B9A\u7A3F", () => publish(row9), busy || stale, { "data-run-publish": row9.id }),
+          opinionSource && onLocateSource && button8("\u5B9A\u4F4D\u6765\u6E90", () => onLocateSource({ id: row9.id, caseId: row9.caseId || caseId, source: opinionSource, blocks: opinionBlocks }), false, { "data-locate-source": row9.id }),
           h21("input", { "aria-label": "\u6587\u4E66ID\uFF08\u53EF\u9009\uFF09", placeholder: "\u6587\u4E66ID\uFF08\u53EF\u9009\uFF09", value: docIds[row9.id] || "", style: { ...control2, minWidth: 120 }, onChange: (e) => setDocIds((old) => ({ ...old, [row9.id]: e.target.value })) })
         ),
         open && h21(
@@ -80185,6 +80202,244 @@ function PreparationChecklist({ caseId, onNavigateApplication, onOpenNotes, onOp
     lastNav && h21("span", { "data-prep-last-nav": lastNav.key, style: { display: "none" } }, lastNav.page)
   );
 }
+function applyCaseUpdateList(currentCaseId, rows, updates) {
+  const current = Array.isArray(rows) ? rows : [];
+  const list = Array.isArray(updates) ? updates : [];
+  if (typeof currentCaseId !== "string" || currentCaseId === "") return current;
+  for (const update of list) {
+    if (!update || typeof update !== "object") continue;
+    const caseId = update.caseId ?? update.case_id ?? update.row?.caseId ?? update.row?.case_id;
+    if (typeof caseId === "string" && caseId !== "" && caseId !== currentCaseId) return current;
+  }
+  const out = current.slice();
+  for (const update of list) {
+    if (!update || typeof update !== "object" || !update.row || typeof update.row !== "object") continue;
+    const row9 = update.row;
+    if (typeof row9.id !== "string" || row9.id === "") continue;
+    const at = out.findIndex((item) => item && item.id === row9.id);
+    if (update.op === "updated") {
+      if (at >= 0) out[at] = row9;
+    } else if (update.op === "added") {
+      if (at < 0) out.push(row9);
+    }
+  }
+  return out;
+}
+function buildReferenceFreshness(snapshot, current, results) {
+  const now = current && typeof current === "object" ? current : {};
+  const caseId = typeof now.caseId === "string" ? now.caseId : "";
+  const refs = Array.isArray(now.refs) ? now.refs.filter((ref3) => ref3 && typeof ref3.evidenceId === "string" && ref3.evidenceId !== "") : [];
+  if (refs.length === 0) return { allowed: true, snapshotValid: false, stale: [], message: "", query: "" };
+  const normalized = refs.map((ref3) => ({ evidenceId: ref3.evidenceId, revision: ref3.revision, ...typeof ref3.name === "string" && ref3.name ? { name: ref3.name } : {} }));
+  const prev = snapshot && typeof snapshot === "object" ? snapshot : null;
+  const snapshotValid = !!prev && prev.caseId === caseId && prev.revision === now.revision && Array.isArray(prev.refs) && prev.refs.length === normalized.length && prev.refs.every((ref3, index) => ref3 && ref3.evidenceId === normalized[index].evidenceId && ref3.revision === normalized[index].revision);
+  if (!snapshotValid) {
+    return { allowed: false, snapshotValid: false, stale: normalized.map((ref3) => ({ ...ref3, stale: true })), message: "\u6848\u4EF6\u6216\u5F15\u7528\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9\u5F15\u7528", query: "" };
+  }
+  const query2 = "caseId=" + encodeURIComponent(caseId) + "&refs=" + encodeURIComponent(JSON.stringify(normalized.map(({ evidenceId, revision }) => ({ evidenceId, revision }))));
+  if (!Array.isArray(results)) return { allowed: false, snapshotValid: true, stale: [], message: "", query: query2 };
+  const freshById = new Map(results.filter((row9) => row9 && typeof row9.evidenceId === "string").map((row9) => [row9.evidenceId, row9.fresh === true]));
+  const stale = normalized.filter((ref3) => freshById.get(ref3.evidenceId) !== true);
+  if (stale.length > 0) {
+    return { allowed: false, snapshotValid: true, stale, message: "\u5F15\u7528\u5DF2\u53D8\u5316\uFF1A" + stale.map((ref3) => ref3.name || ref3.evidenceId).join("\u3001") + "\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9", query: query2 };
+  }
+  return { allowed: true, snapshotValid: true, stale: [], message: "", query: query2 };
+}
+async function verifyReferenceFreshness({ api: requestApi, snapshot, current }) {
+  const request = requestApi || api;
+  let outcome = buildReferenceFreshness(snapshot, current);
+  if (outcome.allowed || !outcome.snapshotValid) return outcome;
+  const response = await request("/workbench/freshness?" + outcome.query);
+  return buildReferenceFreshness(snapshot, current, response?.results);
+}
+function ReferenceFreshnessBar({ caseId, revision, api: requestApi, initialRefs = [], onSend }) {
+  const request = requestApi || api;
+  const initial2 = Array.isArray(initialRefs) ? initialRefs : [];
+  const [refs, setRefs] = useState21(initial2);
+  const [snapshot, setSnapshot] = useState21(initial2.length ? { caseId, revision, refs: initial2 } : null);
+  const [draft, setDraft] = useState21("");
+  const [staleIds, setStaleIds] = useState21([]);
+  const [message, setMessage] = useState21("");
+  const [notice2, setNotice] = useState21("");
+  const [busy, setBusy] = useState21(false);
+  const activeSnapshot = snapshot && snapshot.caseId === caseId && snapshot.revision === revision ? snapshot : null;
+  const selectReferences = (next) => {
+    const picked = Array.isArray(next) ? next : [];
+    setRefs(picked);
+    setSnapshot({ caseId, revision, refs: picked });
+    setStaleIds([]);
+    setMessage("");
+    setNotice("");
+  };
+  const send2 = async () => {
+    if (busy) return;
+    setBusy(true);
+    setMessage("");
+    setNotice("");
+    setStaleIds([]);
+    try {
+      const outcome = await verifyReferenceFreshness({ api: request, snapshot: activeSnapshot, current: { caseId, revision, refs } });
+      if (!outcome.allowed) {
+        setStaleIds(outcome.stale.map((ref3) => ref3.evidenceId));
+        setMessage(outcome.message || "\u5F15\u7528\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9");
+        return;
+      }
+      onSend?.({ caseId, revision, refs, draft });
+      setNotice("\u5DF2\u53D1\u9001\uFF08\u5F15\u7528\u65B0\u9C9C\u5EA6\u901A\u8FC7\uFF09");
+    } catch (error) {
+      setMessage(error.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return h21(
+    "section",
+    { "data-reference-freshness": true, "aria-label": "\u5F15\u7528\u65B0\u9C9C\u5EA6", style: { border: "1px solid var(--ds-border)", borderRadius: 6, padding: 10, margin: "10px 0" } },
+    h21("strong", null, "\u5F15\u7528\u4E0E\u53D1\u9001\u68C0\u67E5"),
+    h21(
+      "div",
+      { "data-reference-chips": true, style: { display: "flex", flexWrap: "wrap", gap: 6, margin: "6px 0" } },
+      refs.map((ref3) => {
+        const broken = staleIds.includes(ref3.evidenceId) || refs.length > 0 && snapshot !== null && !activeSnapshot;
+        return h21("span", { key: ref3.evidenceId, "data-reference-chip": ref3.evidenceId, "data-reference-stale": broken ? "true" : "false", style: { padding: "2px 6px", borderRadius: 4, border: "1px solid " + (broken ? color.danger : color.border), color: broken ? color.danger : void 0 } }, (ref3.name || ref3.evidenceId) + (broken ? "\uFF08\u5DF2\u53D8\u5316\uFF09" : ""));
+      })
+    ),
+    h21("textarea", { "aria-label": "\u53D1\u9001\u8349\u7A3F", value: draft, rows: 2, style: { ...control2, width: "100%" }, onChange: (event) => setDraft(event.target.value) }),
+    message && h21("p", { role: "alert", "data-reference-message": true, style: { color: color.danger } }, message),
+    notice2 && h21("p", { role: "status", "data-reference-notice": true }, notice2),
+    h21(
+      "div",
+      { style: { display: "flex", gap: 8, marginTop: 6 } },
+      button8("\u53D1\u9001", send2, busy, { "data-reference-send": true }),
+      refs.length > 0 && button8("\u91CD\u5EFA\u5F15\u7528\u5FEB\u7167", () => selectReferences(refs.map((ref3) => ({ ...ref3 }))), busy, { "data-reference-rebuild": true })
+    )
+  );
+}
+function resolveOpinionSource(opinion, evidenceRows) {
+  const source = opinion?.source;
+  if (!source || typeof source !== "object" || typeof source.evidenceId !== "string" || !source.evidenceId) {
+    return { ok: false, reason: "invalid", error: "", evidenceId: "", page: null, blockId: "", blockRecorded: false, label: "", target: null };
+  }
+  const page3 = Number.isFinite(Number(source.page)) ? Number(source.page) : 0;
+  const blockId = typeof source.blockId === "string" ? source.blockId : "";
+  const rows = Array.isArray(evidenceRows) ? evidenceRows : [];
+  if (!rows.some((row9) => row9 && row9.id === source.evidenceId)) {
+    return { ok: false, reason: "missing", error: "\u6765\u6E90\u6750\u6599\u4E0D\u5728\u672C\u6848/\u5DF2\u5931\uFF0C\u672A\u8DF3\u8F6C", evidenceId: source.evidenceId, page: page3, blockId, blockRecorded: false, label: "", target: null };
+  }
+  const index = opinion?.blocks ?? opinion?.blockIndex ?? null;
+  const blockRecorded = blockId !== "" && (Array.isArray(index) ? index.some((block) => block && (block.blockId === blockId || block.id === blockId)) : !!index && typeof index === "object" && Object.hasOwn(index, blockId));
+  const marker = source.block ?? source.blockIndex ?? blockId;
+  const label = blockRecorded ? `\u7B2C ${page3} \u9875\xB7\u5757 ${marker}` : `\u7B2C ${page3} \u9875\uFF08\u4EC5\u9875\u7EA7\uFF09`;
+  return {
+    ok: true,
+    reason: "ok",
+    error: "",
+    evidenceId: source.evidenceId,
+    page: page3,
+    blockId,
+    blockRecorded,
+    label,
+    target: { caseId: opinion?.caseId || "", evidenceId: source.evidenceId, page: page3, blockId, blockRecorded, label }
+  };
+}
+async function locateOpinionSourceTarget({ caseId, opinion, loadEvidence, isCurrent }) {
+  const current = typeof isCurrent === "function" ? isCurrent : () => true;
+  const source = opinion?.source;
+  if (!source || typeof source !== "object" || typeof source.evidenceId !== "string" || !source.evidenceId) return { ok: false, reason: "invalid", error: "" };
+  if (opinion?.caseId && caseId && opinion.caseId !== caseId) return { ok: false, reason: "other_case", error: "\u6765\u6E90\u6750\u6599\u4E0D\u5728\u672C\u6848/\u5DF2\u5931\uFF0C\u672A\u8DF3\u8F6C" };
+  if (!current()) return { ok: false, reason: "superseded", error: "" };
+  const value = await loadEvidence(caseId);
+  if (!current()) return { ok: false, reason: "superseded", error: "" };
+  const rows = Array.isArray(value) ? value : Array.isArray(value?.evidence) ? value.evidence : Array.isArray(value?.items) ? value.items : [];
+  const resolved = resolveOpinionSource({ ...opinion, caseId: opinion?.caseId || caseId }, rows);
+  return { ...resolved, evidence: rows };
+}
+function EvidenceConfirmDialog({ row: row9, api: requestApi, onClose, onConfirmed }) {
+  const request = requestApi || api;
+  const [note, setNote] = useState21("");
+  const [busy, setBusy] = useState21(false);
+  const [error, setError] = useState21("");
+  const [conflict, setConflict] = useState21(null);
+  const submit = async (expectedRevision) => {
+    if (!row9?.id || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const result = await request("/evidence/confirm", { evidenceId: row9.id, expectedRevision, note });
+      setConflict(null);
+      onConfirmed?.(result);
+    } catch (failure) {
+      if (failure.status === 409 || failure.payload?.code === "evidence_revision_conflict") {
+        let latest = null;
+        try {
+          const listed = await request("/evidence?caseId=" + encodeURIComponent(row9.caseId || ""));
+          latest = (listed.evidence || listed.items || []).find((item) => item.id === row9.id) || null;
+        } catch {
+          latest = null;
+        }
+        setConflict(latest || { ...row9, revision: expectedRevision + 1, approvedBy: row9.approvedBy || "" });
+        setError(failure.message || "\u8BC1\u636E\u5DF2\u88AB\u53E6\u4E00\u7A97\u53E3\u4FEE\u6539\uFF0C\u8BF7\u5237\u65B0\u540E\u91CD\u65B0\u786E\u8BA4");
+      } else if (failure.status === 401 || failure.payload?.code === "identity_unavailable") {
+        setError("\u8BF7\u5148\u767B\u5F55\u540E\u786E\u8BA4");
+      } else {
+        setError(failure.message || "\u8BC1\u636E\u786E\u8BA4\u672A\u5B8C\u6210");
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+  const revision = conflict ? conflict.revision : row9?.revision;
+  return h21(
+    "div",
+    { "data-evidence-confirm-dialog": row9?.id || "", role: "dialog", "aria-label": "\u8BC1\u636E\u786E\u8BA4", style: { border: "1px solid var(--ds-border)", borderRadius: 6, padding: 10, marginTop: 8, background: color.card } },
+    h21(
+      "div",
+      { style: { display: "grid", gridTemplateColumns: conflict ? "1fr 1fr" : "1fr", gap: 10 } },
+      h21(
+        "div",
+        null,
+        h21("strong", null, row9?.approvedBy ? "\u91CD\u65B0\u786E\u8BA4" : "\u786E\u8BA4\u8BC1\u636E"),
+        h21("p", null, row9?.name || row9?.id || ""),
+        h21(
+          "label",
+          { style: { display: "grid", gap: 4 } },
+          "\u5907\u6CE8",
+          h21("textarea", { "aria-label": "\u8BC1\u636E\u786E\u8BA4\u5907\u6CE8", value: note, rows: 3, style: { ...control2, width: "100%" }, disabled: busy, onChange: (event) => setNote(event.target.value) })
+        ),
+        error && h21("p", { role: "alert", "data-evidence-confirm-error": true, style: { color: color.danger } }, error),
+        h21(
+          "div",
+          { style: { display: "flex", flexWrap: "wrap", gap: 8, marginTop: 6 } },
+          button8(row9?.approvedBy ? "\u91CD\u65B0\u786E\u8BA4" : "\u786E\u8BA4", () => submit(revision), busy, { "data-evidence-confirm-submit": true }),
+          conflict && button8("\u6309\u65B0\u7248\u91CD\u8BD5", () => submit(conflict.revision), busy, { "data-evidence-confirm-retry": true }),
+          button8("\u653E\u5F03", () => onClose?.(), busy, { "data-evidence-confirm-cancel": true })
+        )
+      ),
+      conflict && h21(
+        "div",
+        { "data-evidence-confirm-conflict": conflict.id || row9?.id || "", style: { borderLeft: "1px solid var(--ds-border)", paddingLeft: 10 } },
+        h21("strong", null, "\u670D\u52A1\u5668\u65B0\u7248\u672C"),
+        h21("p", null, "\u540D\u79F0\uFF1A" + (conflict.name || row9?.name || "\u2014")),
+        h21("p", null, "\u4FEE\u8BA2\uFF1Ar" + (conflict.revision ?? "\u2014")),
+        h21("p", null, "\u5F53\u524D\u786E\u8BA4\u4EBA\uFF1A" + (conflict.approvedBy || "\u672A\u786E\u8BA4"))
+      )
+    )
+  );
+}
+function EvidenceConfirmAction({ row: row9, api: requestApi, onConfirmed }) {
+  const [open, setOpen] = useState21(false);
+  const approvedAt = row9?.approvedAt ? new Date(row9.approvedAt).toLocaleString() : "";
+  return h21(
+    "span",
+    { "data-evidence-confirm-action": row9?.id || "", style: { display: "inline-flex", flexWrap: "wrap", gap: 6, alignItems: "center", marginLeft: 8 } },
+    row9?.approvedBy ? h21("span", { "data-evidence-approved": true }, `\u5DF2\u786E\u8BA4\xB7${row9.approvedBy}\xB7${approvedAt}`) : null,
+    button8(row9?.approvedBy ? "\u91CD\u65B0\u786E\u8BA4" : "\u786E\u8BA4", () => setOpen((value) => !value), false, { "data-evidence-confirm-open": row9?.id || "" }),
+    open && h21(EvidenceConfirmDialog, { row: row9, api: requestApi, onClose: () => setOpen(false), onConfirmed: (result) => {
+      setOpen(false);
+      onConfirmed?.(result);
+    } })
+  );
+}
 function CaseApplication({ navigationTarget, onNavigateApplication, activeThreadId, onSelectThread, onAskAgent, pendingIntent, ackApplicationIntent, runApplicationIntent } = {}) {
   const [rows, setRows] = useState21([]), [procedures, setProcedures] = useState21({});
   const [query2, setQuery] = useState21(""), [status, setStatus] = useState21("");
@@ -80200,6 +80455,7 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
   const [conflictOpenId, setConflictOpenId] = useState21(null), [conflictDetail, setConflictDetail] = useState21(null);
   const [coverage, setCoverage] = useState21(null), [coverageForm, setCoverageForm] = useState21(null), [waiverOpen, setWaiverOpen] = useState21(false), [waiverText, setWaiverText] = useState21("");
   const [analysisFocus, setAnalysisFocus] = useState21(0);
+  const [evidenceFocus, setEvidenceFocus] = useState21(null);
   const viewRequest = useRef18(0), navigationRef = useRef18(navigationTarget), runRequest = useRef18(0);
   navigationRef.current = navigationTarget;
   const superseded = () => Object.assign(new Error("\u6848\u4EF6\u89C6\u56FE\u5DF2\u5207\u6362"), { code: "view_superseded" });
@@ -80229,12 +80485,18 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
     setFilters({ sort: filters.sort, order: filters.order, asOf: filters.asOf, ...next });
   };
   const targetNodeId = localNode || (selected2?.case.id === navigationTarget?.caseId ? navigationTarget?.sourceId || "" : "");
+  const activeEvidenceFocus = evidenceFocus && evidenceFocus.caseId === selected2?.case.id ? evidenceFocus : null;
   useEffect18(() => {
     if (targetNodeId) targetNodeRef.current?.scrollIntoView({ block: "center" });
   }, [targetNodeId, selected2?.case.id]);
   useEffect18(() => {
-    if (targetNodeId) targetEvidenceRef.current?.scrollIntoView({ block: "center" });
-  }, [targetNodeId, selected2?.case.id, tab2]);
+    if (targetNodeId || activeEvidenceFocus?.evidenceId) {
+      try {
+        targetEvidenceRef.current?.scrollIntoView({ block: "center" });
+      } catch {
+      }
+    }
+  }, [targetNodeId, activeEvidenceFocus?.evidenceId, selected2?.case.id, tab2]);
   const refresh = async () => {
     const seq = ++listSeq.current;
     const params = { ...filters, page: String(page3), pageSize: "20", ...query2 ? { q: query2 } : {}, ...status ? { status } : {}, ...courtFilter ? { court: courtFilter } : {}, ...roleFilter ? { our_role: roleFilter } : {}, ...trashMode ? { lifecycle: "trash" } : {} };
@@ -80305,6 +80567,7 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
     setCoverage(null);
     setCoverageForm(null);
     setWaiverOpen(false);
+    setEvidenceFocus(null);
     const [detail, files, aggregate] = await Promise.all([caseRequest("/workbench/case?id=" + encodeURIComponent(id2)), caseRequest("/evidence?caseId=" + encodeURIComponent(id2)).catch(async (error2) => {
       if (seq !== viewRequest.current || error2.code === "view_superseded") throw superseded();
       if ([401, 403, 404].includes(error2.status)) {
@@ -80429,6 +80692,28 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
   });
   const navigateCaseLink = (page4, target) => {
     if (!onNavigateApplication?.(page4, target)) setError("\u5173\u8054\u5E94\u7528\u5165\u53E3\u6682\u4E0D\u53EF\u7528\uFF0C\u8BF7\u5237\u65B0\u5E94\u7528\u5165\u53E3\u3002");
+  };
+  const locateOpinionSource = (opinion) => {
+    const caseId = selected2?.case.id;
+    if (!caseId) return;
+    const seq = viewRequest.current;
+    void (async () => {
+      try {
+        const outcome = await locateOpinionSourceTarget({ caseId, opinion, isCurrent: () => seq === viewRequest.current, loadEvidence: (id2) => caseRequest("/evidence?caseId=" + encodeURIComponent(id2)) });
+        if (outcome.reason === "superseded" || seq !== viewRequest.current) return;
+        if (!outcome.ok) {
+          setEvidenceFocus(null);
+          setError(outcome.error || "\u6765\u6E90\u6750\u6599\u4E0D\u5728\u672C\u6848/\u5DF2\u5931\uFF0C\u672A\u8DF3\u8F6C");
+          return;
+        }
+        setEvidence(outcome.evidence);
+        setError("");
+        setEvidenceFocus(outcome.target);
+        setTab("evidence");
+      } catch (failure) {
+        if (seq === viewRequest.current) setError(failure.message);
+      }
+    })();
   };
   const [memoryBindBusy, setMemoryBindBusy] = useState21(false);
   const [memoryBindNotice, setMemoryBindNotice] = useState21("");
@@ -80642,7 +80927,7 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
         h21(renderAiReviewList, { key: "ai-reviews-" + selected2.case.id, caseId: selected2.case.id, api: caseRequest }),
         /* P13-W23：办理准备九步按钮组 + 分析读面区块（运行时序与上方区块同列；不串跑、零 AI 调用）。 */
         h21(PreparationChecklist, { key: "prep-" + selected2.case.id, caseId: selected2.case.id, onNavigateApplication, onOpenNotes: () => setTab("notes"), onOpenAnalysis: () => setAnalysisFocus((n) => n + 1) }),
-        h21(AnalysisOverviewPanel, { key: "analysis-overview-" + selected2.case.id, caseId: selected2.case.id, api: caseRequest, onOpenCase: (id2) => run(() => open(id2)), focusToken: analysisFocus, eventLimit: 50 }),
+        h21(AnalysisOverviewPanel, { key: "analysis-overview-" + selected2.case.id, caseId: selected2.case.id, api: caseRequest, onOpenCase: (id2) => run(() => open(id2)), onLocateSource: locateOpinionSource, focusToken: analysisFocus, eventLimit: 50 }),
         /* P13-W17 K0339 利冲读面：本案检索登记三态分开显示（未登记/待核对/已记录处置）；
            不把 open/resolved 或无命中翻译成已通过或 cleared，不把命中他案 ID 当被核查案归属。
            检索与处置动作仍走现 /conflicts 与 /conflicts/resolve（本区块零服务端改动）。 */
@@ -80950,14 +81235,22 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
           button8("\u767B\u8BB0\u539F\u4EF6", () => registerFiles(source.split(/\r?\n/).map((p) => p.trim()).filter(Boolean)), busy || !source.trim()),
           button8("\u590D\u6838\u6765\u6E90", () => run(() => open(selected2.case.id)), busy),
           receipts.map((r, i) => h21("p", { key: i, style: r.error ? { color: color.danger } : void 0 }, r.fromPath + " \xB7 " + (r.error || r.row.id + " \xB7 " + r.row.size + " \u5B57\u8282"), r.error && button8("\u91CD\u8BD5", () => registerFiles([r.fromPath]), busy))),
-          evidence.map((item) => h21(
-            "p",
-            { key: item.id, "data-case-evidence-id": item.id, ref: targetNodeId === item.id ? targetEvidenceRef : null, style: targetNodeId === item.id ? { background: "var(--ds-accent-soft)", padding: 8 } : void 0 },
-            item.name + " \xB7 " + item.id + " \xB7 " + item.sourcePath + " \xB7 " + item.size + " \u5B57\u8282" + (item.sha256 ? " \xB7 \u5B8C\u6574\u6027\u5DF2\u8BB0\u5F55" : ""),
-            item.sourceAvailable === false && h21("span", null, "\u6765\u6E90\u4E0D\u53EF\u7528\u3002\u8BF7\u5728\u767B\u8BB0\u6846\u586B\u5199\u4E00\u6761\u65B0\u8DEF\u5F84\u3002", button8("\u590D\u6838\u6062\u590D", () => {
-              if (window.confirm("\u4FDD\u7559\u539F\u8BB0\u5F55 " + item.id + "\uFF0C\u4ECE\u4EE5\u4E0B\u65B0\u8DEF\u5F84\u53E6\u884C\u767B\u8BB0\u6750\u6599\uFF1F\n" + source.trim())) registerFiles([source.trim()]);
-            }, busy || !source.trim() || source.trim().includes("\n")))
-          )),
+          evidence.map((item) => {
+            const focused = targetNodeId === item.id || activeEvidenceFocus?.evidenceId === item.id;
+            return h21(
+              "p",
+              { key: item.id, "data-case-evidence-id": item.id, ref: focused ? targetEvidenceRef : null, style: focused ? { background: "var(--ds-accent-soft)", padding: 8 } : void 0 },
+              item.name + " \xB7 " + item.id + " \xB7 " + item.sourcePath + " \xB7 " + item.size + " \u5B57\u8282" + (item.sha256 ? " \xB7 \u5B8C\u6574\u6027\u5DF2\u8BB0\u5F55" : ""),
+              activeEvidenceFocus?.evidenceId === item.id && h21("span", { "data-evidence-source-label": true, style: { marginLeft: 8, color: "var(--ds-accent)" } }, "\u21B3 " + activeEvidenceFocus.label),
+              h21(EvidenceConfirmAction, { key: "confirm-" + item.id, row: item, api: caseRequest, onConfirmed: (result) => {
+                setNotice("\u8BC1\u636E\u5DF2\u786E\u8BA4\uFF1A" + (result.approvedBy || ""));
+                setEvidence((old) => old.map((ev) => ev.id === result.id ? { ...ev, ...result } : ev));
+              } }),
+              item.sourceAvailable === false && h21("span", null, "\u6765\u6E90\u4E0D\u53EF\u7528\u3002\u8BF7\u5728\u767B\u8BB0\u6846\u586B\u5199\u4E00\u6761\u65B0\u8DEF\u5F84\u3002", button8("\u590D\u6838\u6062\u590D", () => {
+                if (window.confirm("\u4FDD\u7559\u539F\u8BB0\u5F55 " + item.id + "\uFF0C\u4ECE\u4EE5\u4E0B\u65B0\u8DEF\u5F84\u53E6\u884C\u767B\u8BB0\u6750\u6599\uFF1F\n" + source.trim())) registerFiles([source.trim()]);
+              }, busy || !source.trim() || source.trim().includes("\n")))
+            );
+          }),
           h21(CaseMaterialJobs, { key: selected2.case.id, caseId: selected2.case.id }),
           h21(EvidenceWorkbenchPanel, { key: "evidence-work-" + selected2.case.id, caseId: selected2.case.id, api: caseRequest, navigate: navigateCaseLink }),
           h21(CaseAiAnalysisPanels, { key: "case-ai-" + selected2.case.id, caseId: selected2.case.id, api: caseRequest, evidence }),
