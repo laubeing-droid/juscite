@@ -22,7 +22,7 @@
  *     file:// 路径经 node:url fileURLToPath + path.resolve 归一化后按 path.sep 边界校验落在 rendererRoot 内，
  *     并接入 createMainWindow 的 will-navigate 守卫；同时维护 ShellContext.mainWindowId 供 ipc.ts 发送方校验使用。
  */
-import { app, BrowserWindow, crashReporter, dialog, Menu, Notification, screen, session, shell, Tray, nativeImage, type Session, type WebContents } from 'electron';
+import { app, BrowserWindow, crashReporter, dialog, Menu, Notification, screen, session, shell, Tray, nativeImage, type MenuItemConstructorOptions, type Session, type WebContents } from 'electron';
 import { appendFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { homedir } from 'node:os';
@@ -37,7 +37,8 @@ import { LOCAL_CRASH_REPORT_OPTIONS, pruneCrashDumps } from './crash-dumps.js';
 import { createRendererUnresponsiveWatch } from './renderer-unresponsive-watch.js';
 import { handleRuntimeKeychainRequest, isRuntimeKeychainRequest } from './keychain-bridge.js';
 import { SecretStore } from './secure-store.js';
-import { SettingsStore } from './settings.js';
+import { SettingsStore, type CloseBehavior } from './settings.js';
+import { copyNotificationIcon, PACKAGED_APP_ID, registerAumid, resolveAumidAppId } from './aumid.js';
 import { RuntimeError, RuntimeSupervisor } from './runtime-client.js';
 import { ChildProcessGoneReportPolicy, shouldReportRenderProcessGone } from './upstream/upstream-doc-tools/process-gone-policy.js';
 import { installSessionOutboundGate } from './outbound-policy.js';
@@ -399,15 +400,128 @@ export function isAllowedNavigation(url: string, rendererRoot: string, devServer
   return targetPath === rootPath || targetPath.startsWith(prefix);
 }
 
-function createMainWindow(options: { deferLoad?: boolean } = {}): BrowserWindow {
+/**
+ * P13-W33 A0611：多窗口登记表（主窗与 window:new 新建窗都在此登记/注销）。
+ * 窗口关闭（closed 或 webContents destroyed）即摘除；主窗口销毁不清其他窗口。
+ */
+const windows = new Map<number, BrowserWindow>();
+/** 每窗关闭策略（window:setCloseAction 只写发起窗；未设时沿用 settings.closeBehavior）。 */
+const windowCloseActions = new WeakMap<BrowserWindow, CloseBehavior>();
+/** 正在等待关闭询问回复的窗口（按窗隔离，防同窗重复弹询）。 */
+const closeAskPending = new WeakSet<BrowserWindow>();
+
+/** 当前存活窗口：优先主窗，主窗已销毁时回退到任一登记窗；无窗口返回 null。 */
+function liveWindow(): BrowserWindow | null {
+  if (mainWindow && !mainWindow.isDestroyed()) return mainWindow;
+  for (const window of windows.values()) if (!window.isDestroyed()) return window;
+  return null;
+}
+
+/** 生效的关闭策略：按窗覆盖优先，否则读全局设置。 */
+function effectiveCloseBehavior(window: BrowserWindow): CloseBehavior {
+  return windowCloseActions.get(window) ?? settings.get().closeBehavior;
+}
+
+/** P13-W33 K0165：外链只允许 web/mail（http/https/mailto）；file:/自定义 scheme 不外开。 */
+function isAllowedExternalUrl(url: string): boolean {
+  try {
+    const protocol = new URL(url).protocol.toLowerCase();
+    return protocol === 'http:' || protocol === 'https:' || protocol === 'mailto:';
+  } catch {
+    return false;
+  }
+}
+
+/** P13-W33 A0611：新窗口相对来源窗口 bounds 级联 +32px；越出工作区回到 (100,100)。 */
+function cascadePosition(
+  from: BrowserWindow,
+  workArea: { width: number; height: number },
+  width: number,
+  height: number
+): { x: number; y: number } {
+  const bounds = from.getBounds();
+  const x = bounds.x + 32;
+  const y = bounds.y + 32;
+  if (x + width <= workArea.width && y + height <= workArea.height) return { x, y };
+  return { x: 100, y: 100 };
+}
+
+/** 记住关闭选择（持久化失败只记具名诊断，本次动作仍执行）。 */
+function rememberCloseBehavior(value: CloseBehavior): void {
+  try {
+    settings.patch({ closeBehavior: value });
+  } catch (error) {
+    logs.append({
+      category: 'window',
+      message: `closeBehavior remember failed: ${error instanceof Error ? error.message : String(error)}`
+    });
+  }
+}
+
+/**
+ * P13-W33 A0611：关闭询问绑定发起窗口——回复到达后只作用于该窗口，
+ * 不使用焦点窗口/全局；取消保留窗口（close 事件已 preventDefault）。
+ */
+async function askCloseBehavior(window: BrowserWindow): Promise<void> {
+  if (window.isDestroyed() || closeAskPending.has(window)) return;
+  closeAskPending.add(window);
+  let response = 2;
+  let remember = false;
+  try {
+    const result = await dialog.showMessageBox(window, {
+      type: 'question',
+      title: '关闭 Juscite',
+      message: '关闭窗口时如何处理？',
+      buttons: ['最小化到托盘', '退出 Juscite', '取消'],
+      defaultId: 0,
+      cancelId: 2,
+      noLink: true,
+      checkboxLabel: '记住我的选择',
+      checkboxChecked: false
+    });
+    response = result.response;
+    remember = result.checkboxChecked === true;
+  } catch (error) {
+    logs.append({
+      category: 'window',
+      message: `close ask dialog failed: ${error instanceof Error ? error.message : String(error)}`
+    });
+    return;
+  } finally {
+    closeAskPending.delete(window);
+  }
+  if (window.isDestroyed()) return;
+  if (response === 0) {
+    if (remember) rememberCloseBehavior('minimize_to_tray');
+    window.hide();
+    ensureTray();
+    return;
+  }
+  if (response === 1) {
+    if (remember) rememberCloseBehavior('quit');
+    quitApplication();
+  }
+}
+
+function createMainWindow(options: {
+  deferLoad?: boolean;
+  fromWindow?: BrowserWindow;
+  caseId?: string;
+  threadId?: string;
+} = {}): BrowserWindow {
   const workArea = screen.getPrimaryDisplay().workAreaSize;
+  const width = Math.min(WINDOW_WIDTH, workArea.width);
+  const height = Math.min(WINDOW_HEIGHT, workArea.height);
+  const position = options.fromWindow && !options.fromWindow.isDestroyed()
+    ? cascadePosition(options.fromWindow, workArea, width, height)
+    : undefined;
   const window = new BrowserWindow({
-    width: Math.min(WINDOW_WIDTH, workArea.width),
-    height: Math.min(WINDOW_HEIGHT, workArea.height),
+    width,
+    height,
+    ...(position ? { x: position.x, y: position.y, center: false } : { center: true }),
     minWidth: WINDOW_MIN_WIDTH,
     minHeight: WINDOW_MIN_HEIGHT,
     show: true,
-    center: true,
     autoHideMenuBar: true,
     backgroundColor: '#eef0f2',
     ...(process.platform === 'win32'
@@ -424,9 +538,13 @@ function createMainWindow(options: { deferLoad?: boolean } = {}): BrowserWindow 
       webSecurity: true
     }
   });
-  if (ctx) ctx.mainWindowId = window.id;
+  windows.set(window.id, window);
+  window.webContents.on('destroyed', () => { windows.delete(window.id); });
+  attachContextMenu(window);
+  // 只有主窗口（非 window:new 子窗）更新 ctx.mainWindowId；子窗靠 windows 登记表识别。
+  if (ctx && !options.fromWindow) ctx.mainWindowId = window.id;
   const watchdog = createRendererUnresponsiveWatch({
-    isCurrent: () => mainWindow === window && !isQuitting && !window.isDestroyed(),
+    isCurrent: () => windows.get(window.id) === window && !isQuitting && !window.isDestroyed(),
     prompt: async signal => {
       const { response } = await dialog.showMessageBox(window, {
         title: 'Juscite 页面无响应',
@@ -448,8 +566,9 @@ function createMainWindow(options: { deferLoad?: boolean } = {}): BrowserWindow 
   window.on('closed', watchdog.recovered);
 
   // Navigation guards: the renderer may not navigate away or spawn windows.
+  // P13-W33 K0165：外链只放行 web/mail（http/https/mailto）；file/custom scheme 不外开。
   window.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
+    if (isAllowedExternalUrl(url)) void shell.openExternal(url);
     return { action: 'deny' };
   });
   window.webContents.on('will-navigate', (event, url) => {
@@ -479,7 +598,13 @@ function createMainWindow(options: { deferLoad?: boolean } = {}): BrowserWindow 
   // window-all-closed returns early under the default runInBackground=true),
   // and the second-instance/tray recovery paths then called isMinimized()/show()
   // on a destroyed BrowserWindow.
-  if (!options.deferLoad) void window.loadFile(resolveRendererIndex());
+  // P13-W33 A0611：新建窗口按 payload 附 caseId/threadId 查询参数加载本地页面。
+  const query: Record<string, string> = {};
+  if (options.caseId) query.caseId = options.caseId;
+  if (options.threadId) query.threadId = options.threadId;
+  if (!options.deferLoad) {
+    void window.loadFile(resolveRendererIndex(), Object.keys(query).length > 0 ? { query } : undefined);
+  }
 
   // Bridge self-check (defect CD-1 guard). Runs in the page's main world - the
   // exact context contextBridge exposes into - so this is direct evidence that
@@ -493,22 +618,28 @@ function createMainWindow(options: { deferLoad?: boolean } = {}): BrowserWindow 
   window.on('maximize', () => broadcast('gui:update-state', updater.getState()));
   window.on('close', (event) => {
     if (isQuitting) return;
-    if (settings.get().runInBackground) {
-      // Hide to tray instead of quitting, matching the artifact's close prompt.
+    const behavior = effectiveCloseBehavior(window);
+    if (behavior === 'minimize_to_tray') {
+      // Hide to tray instead of quitting (K0007 前的 runInBackground 语义经迁移保留).
       event.preventDefault();
       window.hide();
       ensureTray();
       return;
     }
-    if (!isQuitting) {
+    if (behavior === 'quit') {
       event.preventDefault();
-      isQuitting = true;
-      app.quit();
+      quitApplication();
+      return;
     }
+    // closeBehavior=ask：每次询问，复制的回复绑定发起窗口（A0611）。
+    event.preventDefault();
+    void askCloseBehavior(window);
   });
   window.on('closed', () => {
+    windows.delete(window.id);
+    windowCloseActions.delete(window);
     if (ctx && ctx.mainWindowId === window.id) ctx.mainWindowId = undefined;
-    mainWindow = null;
+    if (mainWindow === window) mainWindow = null;
   });
 
   return window;
@@ -521,6 +652,27 @@ function trayIconPath(): string | undefined {
     join(appRoot, 'build', 'icon.ico')
   ];
   return candidates.find((candidate) => existsSync(candidate));
+}
+
+/**
+ * P13-W33 A0578：把 renderer 图标复制到 userData 真实文件（asar 内系统读不到），
+ * 供 AUMID 登记写 IconUri；复制失败只记具名诊断，仍登记显示名。
+ */
+function prepareNotificationIcon(): string | undefined {
+  const source = trayIconPath();
+  if (!source) {
+    logs.append({ category: 'aumid', message: 'notification icon source not found; registering DisplayName only' });
+    return undefined;
+  }
+  try {
+    return copyNotificationIcon(source, app.getPath('userData'));
+  } catch (error) {
+    logs.append({
+      category: 'aumid',
+      message: `notification icon copy failed (${error instanceof Error ? error.message : String(error)}); registering DisplayName only`
+    });
+    return undefined;
+  }
 }
 
 /**
@@ -585,14 +737,16 @@ async function verifyBridge(window: BrowserWindow): Promise<void> {
 }
 
 function showMainWindow(): void {
-  if (!mainWindow || mainWindow.isDestroyed()) {
+  let target = liveWindow();
+  if (!target) {
     mainWindow = createMainWindow();
+    target = mainWindow;
   }
-  if (mainWindow.isMinimized()) {
-    mainWindow.restore();
+  if (target.isMinimized()) {
+    target.restore();
   }
-  mainWindow.show();
-  mainWindow.focus();
+  target.show();
+  target.focus();
 }
 
 /** Tray is created on demand (the artifact did the same). */function ensureTray(): void {
@@ -656,6 +810,7 @@ function resolvePrintingPrimitive(): { renderHtmlToPdf: (html: string, outPath: 
 
 async function bootstrap(): Promise<void> {
   app.setName(APP_PRODUCT_NAME);
+  applyPlatformMenu();
   logs.startDiagnosticJournal();
   try {
     const dumps = join(app.getPath('userData'), 'diagnostic-crash-dumps');
@@ -669,7 +824,15 @@ async function bootstrap(): Promise<void> {
   } catch {
     logs.append({ category: 'diagnostics', message: 'local-crash-reporter-unavailable' });
   }
-  if (process.platform === 'win32') app.setAppUserModelId(APP_USER_MODEL_ID);
+  if (process.platform === 'win32') {
+    // P13-W33 A0578：打包 appId 为真源；旧运行值不一致时具名告警并迁移（不引workspace-sync ID）。
+    const appUserModelId = resolveAumidAppId(APP_USER_MODEL_ID, PACKAGED_APP_ID, (message) =>
+      logs.append({ category: 'aumid', message }));
+    registerAumid(app, prepareNotificationIcon(), {
+      appId: appUserModelId,
+      log: (message) => logs.append({ category: 'aumid', message })
+    });
+  }
 
   // B0-R3: decrypt/migrate credential fields BEFORE any renderer IPC exists.
   settings.prepareSecrets();
@@ -730,7 +893,15 @@ async function bootstrap(): Promise<void> {
     history,
     debugTraces,
     diagnostics,
-    getMainWindow: () => mainWindow,
+    getMainWindow: () => liveWindow(),
+    // P13-W33 A0611：多窗口壳接线（window:new / window:setCloseAction / 发送方核验）。
+    isShellWindow: (window) => windows.get(window.id) === window,
+    createWindow: ({ from, caseId, threadId }) => createMainWindow({
+      ...(from ? { fromWindow: from } : {}),
+      ...(caseId ? { caseId } : {}),
+      ...(threadId ? { threadId } : {})
+    }),
+    setWindowCloseAction: (window, action) => { windowCloseActions.set(window, action); },
     broadcast
   };
   const quickRenderer = join(__dirname, '..', 'renderer', 'index.html');
@@ -853,13 +1024,14 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', () => {
-    if (!mainWindow) {
+    const target = liveWindow();
+    if (!target) {
       mainWindow = createMainWindow();
       return;
     }
-    if (mainWindow.isMinimized()) mainWindow.restore?.();
-    mainWindow.show();
-    mainWindow.focus();
+    if (target.isMinimized()) target.restore?.();
+    target.show();
+    target.focus();
   });
 
   let quitReady = false, quitPending = false;
@@ -903,16 +1075,59 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.on('window-all-closed', () => {
-    if (settings.get().runInBackground && process.platform !== 'darwin') return;
+    // P13-W33 A0611：保持原 runInBackground 语义（仅 minimize_to_tray 留在托盘不退出）。
+    if (settings.get().closeBehavior === 'minimize_to_tray' && process.platform !== 'darwin') return;
     if (process.platform !== 'darwin') app.quit();
   });
 
   app.on('activate', () => {
-    if (!mainWindow) mainWindow = createMainWindow();
-    else mainWindow.show();
+    const target = liveWindow();
+    if (!target) mainWindow = createMainWindow();
+    else target.show();
   });
 
   void app.whenReady().then(bootstrap);
+}
+
+/**
+ * P13-W33 A0581：平台菜单策略——非 darwin 移除应用菜单栏（入口在页面内，避免
+ * Alt 冒出无用主菜单）；darwin 保留 appMenu/editMenu/windowMenu 角色菜单
+ * （Cmd+C/V/A/Q 等标准快捷键依赖全局菜单）。
+ */
+function applyPlatformMenu(): void {
+  if (process.platform !== 'darwin') {
+    Menu.setApplicationMenu(null);
+    return;
+  }
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    { role: 'appMenu' },
+    { role: 'editMenu' },
+    { role: 'windowMenu' }
+  ]));
+}
+
+/**
+ * P13-W33 K0165：darwin 右键菜单——编辑框（isEditable）给复制/粘贴/全选角色项，
+ * 非编辑选区给复制/全选两项；链接仅当 web/mail（http/https/mailto）时提供
+ * 「打开链接」经系统浏览器，file:/自定义 scheme 无 OpenExternal 动作。
+ */
+function attachContextMenu(window: BrowserWindow): void {
+  if (process.platform !== 'darwin') return;
+  window.webContents.on('context-menu', (_event, props) => {
+    const template: MenuItemConstructorOptions[] = [];
+    const hasSelection = typeof props.selectionText === 'string' && props.selectionText.length > 0;
+    if (props.isEditable) {
+      template.push({ role: 'copy' }, { role: 'paste' }, { role: 'selectAll' });
+    } else if (hasSelection) {
+      template.push({ role: 'copy' }, { role: 'selectAll' });
+    }
+    const linkUrl = typeof props.linkURL === 'string' ? props.linkURL : '';
+    if (linkUrl && isAllowedExternalUrl(linkUrl)) {
+      template.push({ label: '打开链接', click: () => { void shell.openExternal(linkUrl); } });
+    }
+    if (template.length === 0) return;
+    Menu.buildFromTemplate(template).popup({ window });
+  });
 }
 
 export { dialog };

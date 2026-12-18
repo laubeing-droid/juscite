@@ -28,7 +28,7 @@ import { INVOKE_CHANNELS, type EventChannel, type InvokeChannel } from '../share
 // 连通——type-only import 图仅 editor/diagnostics-contract/write-export 三叶）。
 import { DESKTOP_COMMANDS as GUI_DESKTOP_COMMANDS, describeDataComplianceUnreachable, shapeDataComplianceStatus, type BalanceSnapshot } from '../shared/ds-gui-api.js';
 import type { SettingsStore } from './settings.js';
-import { SECRET_MASK } from './settings.js';
+import { SECRET_MASK, type CloseBehavior } from './settings.js';
 import { BUILTIN_MODEL_PROVIDER_PRESETS as MODEL_PROVIDER_PRESETS } from '../shared/model-providers.js';
 import { assertRuntimeOutbound } from './outbound-policy.js';
 import { createImaAuth } from './ima-auth-manager.js';
@@ -82,11 +82,15 @@ export interface ShellContext {
   diagnostics: DiagnosticsHub;
   getMainWindow(): BrowserWindow | null;
   mainWindowId?: number;
+  /** P13-W33 A0611：多窗口壳接线（index.ts 注入；旧单窗测试上下文不提供时对应通道具名不可用）。 */
+  isShellWindow?(window: BrowserWindow): boolean;
+  createWindow?(options: { from: BrowserWindow | null; caseId?: string; threadId?: string }): BrowserWindow;
+  setWindowCloseAction?(window: BrowserWindow, action: CloseBehavior): void;
   quickEntry?: { acknowledge(id: string): boolean; refresh(): { ok: boolean; reason?: string } };
   broadcast(channel: EventChannel, payload: unknown): void;
 }
 
-type Handler = (payload: unknown) => Promise<unknown> | unknown;
+type Handler = (payload: unknown, event?: IpcMainInvokeEvent) => Promise<unknown> | unknown;
 
 function changesConnectionSecrets(current: unknown, incoming: unknown, key = ''): boolean {
   if (incoming === SECRET_MASK) return false;
@@ -748,9 +752,10 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
     const renamed = ctx.files.rename(from, to, override);
     return { ok: true, path: renamed.to, previousPath: renamed.from, renamedAt: new Date().toISOString() };
   }));
-  put('file:delete-workspace-entry', (payload) => workspaceErrorEnvelope('file:delete-workspace-entry', () => {
+  put('file:delete-workspace-entry', (payload) => workspaceErrorEnvelope('file:delete-workspace-entry', async () => {
     const p = (payload ?? {}) as { path?: unknown };
-    const deleted = ctx.files.delete(requirePath(p.path), wsOverrideRoot(payload));
+    // P13-W33 K0007：WorkspaceFiles.delete 改异步进系统回收站，失败保留原件并返回带路径错误。
+    const deleted = await ctx.files.delete(requirePath(p.path), wsOverrideRoot(payload));
     return { ok: true, path: deleted.path, deletedAt: new Date().toISOString() };
   }));
   // electron>=45 clipboard: image payloads surface as `image/png` ClipboardItems
@@ -844,7 +849,8 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
   // ---- desktop primitives ------------------------------------------------
   put('shell:open-external', async (payload) => {
     const url = requireString(payload, 'url');
-    if (!/^https?:\/\//i.test(url)) throw new Error(`refusing to open a non-http(s) url: ${url}`);
+    // P13-W33 K0165：沿用现壳外链只允许 web/mail（http/https/mailto）；file:/自定义 scheme 不外开。
+    if (!/^(?:https?:\/\/|mailto:)/i.test(url)) throw new Error(`refusing to open a non-web/mail url: ${url}`);
     await shell.openExternal(url);
     return { ok: true };
   });
@@ -962,13 +968,15 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
     const id = (payload as { id?: unknown } | null)?.id;
     return typeof id === 'string' && ctx.quickEntry?.acknowledge(id) === true;
   });
-  put('desktop:command', (payload) => {
+  put('desktop:command', (payload, event) => {
     const command = typeof payload === 'string' ? payload : requireString(payload, 'command');
     if (!DESKTOP_COMMANDS.has(command)) {
       throw new Error(`unsupported desktop command: ${command}`);
     }
     if (command === 'quit') { app.quit(); return { ok: true }; }
-    const win = ctx.getMainWindow();
+    // P13-W33 A0611：命令按发送方所属 BrowserWindow 执行（B 的最小化/最大化/关闭只影响 B）。
+    const senderWindow = event ? BrowserWindow.fromWebContents(event.sender) : null;
+    const win = senderWindow && !senderWindow.isDestroyed() ? senderWindow : ctx.getMainWindow();
     if (!win) return { ok: false, reason: 'no window' };
     switch (command) {
       case 'minimize':
@@ -1007,6 +1015,37 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
         break;
     }
     return { ok: true };
+  });
+
+  // ---- P13-W33 A0611：多窗口新建与按发送窗口关闭策略 ------------------------
+  put('window:new', (payload, event) => {
+    const source = event ? BrowserWindow.fromWebContents(event.sender) : null;
+    if (!source || source.isDestroyed()) throw new Error('window:new requires a live sender window');
+    if (!ctx.createWindow) throw new Error('window:new unavailable: shell window factory not wired');
+    const input = (payload ?? {}) as { caseId?: unknown; threadId?: unknown };
+    const caseId = typeof input.caseId === 'string' && input.caseId ? input.caseId : undefined;
+    const threadId = typeof input.threadId === 'string' && input.threadId ? input.threadId : undefined;
+    const created = ctx.createWindow({
+      from: source,
+      ...(caseId ? { caseId } : {}),
+      ...(threadId ? { threadId } : {})
+    });
+    return { ok: true, windowId: created.id };
+  });
+  put('window:setCloseAction', (payload, event) => {
+    const source = event ? BrowserWindow.fromWebContents(event.sender) : null;
+    if (!source || source.isDestroyed()) throw new Error('window:setCloseAction requires a live sender window');
+    const input = (payload ?? {}) as { windowId?: unknown; action?: unknown };
+    if (input.windowId !== undefined && input.windowId !== source.id) {
+      throw new Error('window:setCloseAction windowId mismatch');
+    }
+    if (input.action !== 'ask' && input.action !== 'quit' && input.action !== 'minimize_to_tray') {
+      throw new Error(`window:setCloseAction invalid action: ${String(input.action)}`);
+    }
+    if (!ctx.setWindowCloseAction) throw new Error('window:setCloseAction unavailable: shell window policy not wired');
+    // 只写发送方所属窗口的策略；不写全局 settings。
+    ctx.setWindowCloseAction(source, input.action);
+    return { ok: true, windowId: source.id, action: input.action };
   });
 
   // ---- updater -----------------------------------------------------------
@@ -1658,9 +1697,16 @@ function isRendererEntryUrl(url: string): boolean {
 export function verifyIpcSender(ctx: ShellContext, event: IpcMainInvokeEvent): string | null {
   const main = ctx.getMainWindow();
   if (!main) return 'main_window_unavailable';
-  if (event.sender !== main.webContents) return 'sender_not_main_window';
+  // P13-W33 A0611：主窗之外，windows 登记表内的多窗口（window:new 新建）同属可信壳页。
+  const senderWindow = BrowserWindow.fromWebContents(event.sender);
+  const extraWindow = senderWindow !== null && senderWindow !== main && ctx.isShellWindow?.(senderWindow) === true
+    ? senderWindow
+    : null;
+  if (event.sender !== main.webContents && event.sender !== extraWindow?.webContents) return 'sender_not_main_window';
   if (!event.senderFrame) return 'sender_frame_missing';
-  if (event.senderFrame !== main.webContents.mainFrame) return 'sender_frame_not_main_frame';
+  if (event.senderFrame !== main.webContents.mainFrame && event.senderFrame !== extraWindow?.webContents.mainFrame) {
+    return 'sender_frame_not_main_frame';
+  }
   if (!isRendererEntryUrl(event.senderFrame.url)) return 'sender_url_not_renderer_entry';
   return null;
 }
@@ -1686,15 +1732,16 @@ export function registerIpc(ctx: ShellContext): {
       const senderRejection = verifyIpcSender(ctx, event);
       if (senderRejection) throw new Error(`ipc_sender_rejected: ${channel} (${senderRejection})`);
       const host = BrowserWindow.fromWebContents(event.sender);
-      if (!host || host.id !== ctx.mainWindowId || event.senderFrame !== event.sender.mainFrame) {
+      const registeredHost = host !== null && (host.id === ctx.mainWindowId || ctx.isShellWindow?.(host) === true);
+      if (!host || !registeredHost || event.senderFrame !== event.sender.mainFrame) {
         throw new Error('ipc_sender_rejected: ' + channel);
       }
       if (!handler) throw new NotImplementedError(channel);
-      if (!['settings:get', 'settings:set', 'balance:get', 'balance:refresh', 'runtime:request', 'runtime:reconnect', 'maintenance:state', 'backup:action', 'desktop:command', 'zoom:get', 'quick-entry:ack', 'app:version', 'app:bundled-notices', 'log:error'].includes(channel)) {
+      if (!['settings:get', 'settings:set', 'balance:get', 'balance:refresh', 'runtime:request', 'runtime:reconnect', 'maintenance:state', 'backup:action', 'desktop:command', 'zoom:get', 'quick-entry:ack', 'window:new', 'window:setCloseAction', 'app:version', 'app:bundled-notices', 'log:error'].includes(channel)) {
         const permission = await ctx.runtime.checkAccess(false);
         if (!permission.ok) throw new Error(permission.error || 'access_login_required');
       }
-      return handler(payload);
+      return handler(payload, event);
     });
   }
 

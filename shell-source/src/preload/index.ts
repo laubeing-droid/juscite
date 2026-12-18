@@ -168,6 +168,10 @@ export interface DsGuiApi {
 
   // ---- desktop primitives -------------------------------------------------
   runDesktopCommand(command: unknown): Promise<unknown>;
+  /** P13-W33 A0611：新建独立窗口（带所选案件/会话查询参数，继承同一运行核）。 */
+  newWindow(payload: { caseId?: string; threadId?: string }): Promise<unknown>;
+  /** P13-W33 A0611：按当前发送窗口设置关闭策略（不写全局设置）。 */
+  setCloseAction(action: 'ask' | 'quit' | 'minimize_to_tray'): Promise<unknown>;
   getZoom(): Promise<unknown>;
   onZoomChanged(handler: (state: { level: number; percent: number }) => void): () => void;
   onQuickEntryDeliver(handler: (draft: { id: string; text: string }) => void): () => void;
@@ -345,6 +349,8 @@ const api: DsGuiApi = {
   },
 
   runDesktopCommand: (command) => invoke('desktop:command', command),
+  newWindow: (payload) => invoke('window:new', payload),
+  setCloseAction: (action) => invoke('window:setCloseAction', { action }),
   getZoom: () => invoke('zoom:get'),
   onZoomChanged: (handler) => subscribe('zoom:changed', handler),
   onQuickEntryDeliver: (handler) => subscribe('quick-entry:deliver', handler),

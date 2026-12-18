@@ -164,7 +164,11 @@ export const INVOKE_CHANNELS = [
   // P13-W45（U0026）：技能/工作流包本机导入的原生选件通道——main 进程
   // showOpenDialog（目录或 zip）只回传本机路径，不做安装业务。白名单追加，
   // CHANNEL_COUNTS +1。
-  'skills:pick-install-source'
+  'skills:pick-install-source',
+  // P13-W33（A0611）：多窗口新建（window:new）与按发送窗口写入关闭策略
+  // （window:setCloseAction）。两通道白名单追加，CHANNEL_COUNTS +2。
+  'window:new',
+  'window:setCloseAction'
 ] as const;
 
 export type InvokeChannel = (typeof INVOKE_CHANNELS)[number];

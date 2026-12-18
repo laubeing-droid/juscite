@@ -10,8 +10,8 @@
  * separate channels, matching the original (`file:list-workspace-directory`
  * vs `file:read-workspace`), so the renderer can cap large reads itself.
  */
-import { app } from 'electron';
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, watch, writeFileSync } from 'node:fs';
+import { app, shell } from 'electron';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, watch, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 export class PathGuardError extends Error {
@@ -275,10 +275,19 @@ export class WorkspaceFiles {
     return { from, to };
   }
 
-  delete(relativePath: string, overrideRoot?: string): { path: string; existed: boolean } {
+  /**
+   * P13-W33 K0007：删除走系统回收站（可还原），不再立即永久 rm。
+   * shell.trashItem 抛错（占用/跨卷/拒写）时原件保持不动，向上抛带真实路径的
+   * 具名错误（不进 copy+delete 兜底）；resolveInside 边界校验原样保留。
+   */
+  async delete(relativePath: string, overrideRoot?: string): Promise<{ path: string; existed: boolean }> {
     const absolute = this.resolvePath(relativePath, overrideRoot);
     const existed = existsSync(absolute);
-    rmSync(absolute, { recursive: true, force: true });
+    try {
+      await shell.trashItem(absolute);
+    } catch (error) {
+      throw new Error(`删除进回收站失败: ${absolute}`, { cause: error });
+    }
     return { path: absolute, existed };
   }
 

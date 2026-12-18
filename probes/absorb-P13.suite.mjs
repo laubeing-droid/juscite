@@ -20941,3 +20941,918 @@ section('P13-W176', 'butler 任务框架、任务路由回执、通知偏好与�
     await rig.close()
   }
 });
+
+section('P13-W33', '多窗口、平台菜单、通知 AUMID、Mac 右键菜单与删除进回收站', async () => {
+  const { default: assert } = await import('node:assert/strict');
+  const { createRequire } = await import('node:module');
+  const Module = (await import('node:module')).default;
+  const { spawnSync } = await import('node:child_process');
+  const { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, copyFileSync, unlinkSync, rmdirSync } = await import('node:fs');
+  const { basename, dirname, join, resolve } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  const { fileURLToPath, pathToFileURL } = await import('node:url');
+
+  // 说明：本包只改壳（shell-source）主进程/preload/共享通道，不涉及插件目录；
+  // 段内用 esbuild 同款构建产物 + 合成 Electron 桩直驱真实编译产物与模块，不起 absorbRig。
+  // 合成输入：临时 userData（JUSCITE_USER_DATA_DIR 旧缝隔离）＋合成工作区 3 个文本文件。
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const shellRoot = join(repo, 'shell-source');
+  const shellRequire = createRequire(join(shellRoot, 'package.json'));
+  const tempRoot = mkdtempSync(join(tmpdir(), 'juscite-p13-w33-'));
+  const tick = (ms = 25) => new Promise((r) => setTimeout(r, ms));
+  const waitFor = async (predicate, label, timeoutMs = 5000) => {
+    const start = Date.now();
+    while (Date.now() - start < timeoutMs) {
+      if (predicate()) return;
+      await tick(10);
+    }
+    throw new Error('waitFor timeout: ' + label);
+  };
+  const withPlatform = async (platform, fn) => {
+    const saved = process.platform;
+    Object.defineProperty(process, 'platform', { value: platform, configurable: true });
+    try { return await fn(); } finally {
+      if (platform !== saved) Object.defineProperty(process, 'platform', { value: saved, configurable: true });
+    }
+  };
+  const activeShells = [];
+  let createdSyntheticIcon = false;
+  const iconDir = join(shellRoot, 'out', 'renderer');
+  const syntheticIconPath = join(iconDir, 'app-icon.png');
+
+  // =========================================================================
+  // 预期 1：typecheck（node 面）与 build 通过
+  //   npm --prefix shell-source run typecheck 的 web 面另有 P12-W23 既有基线红
+  //   （RichMessageComposer.test.ts），本包不属不改；本包改动的 node 面谓词直跑。
+  // =========================================================================
+  const tsc = join(shellRoot, 'node_modules', 'typescript', 'bin', 'tsc');
+  const tscRun = spawnSync(process.execPath, [tsc, '--noEmit', '-p', 'tsconfig.node.json'], {
+    cwd: shellRoot, encoding: 'utf8', windowsHide: true, timeout: 180000
+  });
+  assert.equal(tscRun.status, 0, 'shell-source 主进程/preload typecheck（tsconfig.node.json）通过: ' + (tscRun.stdout + tscRun.stderr).slice(-400));
+  const comspec = process.env.ComSpec || 'cmd.exe';
+  const buildRun = spawnSync(comspec, ['/d', '/s', '/c', 'npm --prefix shell-source run build'], {
+    cwd: repo, encoding: 'utf8', windowsHide: true, timeout: 180000
+  });
+  assert.equal(buildRun.status, 0, 'npm --prefix shell-source run build 通过: ' + (buildRun.stdout + buildRun.stderr).slice(-400));
+  for (const rel of ['out/main/index.js', 'out/main/ipc.js', 'out/main/aumid.js', 'out/main/settings.js', 'out/main/files.js', 'out/preload/index.js', 'out/shared/channels.js']) {
+    assert.ok(existsSync(join(shellRoot, rel)), 'build 产物在位: ' + rel);
+  }
+  // 合成托盘/通知图标（out 为构建产物目录，已 gitignore；probe 结束清理）
+  mkdirSync(iconDir, { recursive: true });
+  if (!existsSync(syntheticIconPath)) {
+    writeFileSync(syntheticIconPath, Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 14, 15, 16]));
+    createdSyntheticIcon = true;
+  }
+
+  // =========================================================================
+  // 通道 / preload 薄透传（window:new、window:setCloseAction；CHANNEL_COUNTS +2 动态）
+  // =========================================================================
+  const channels = shellRequire(join(shellRoot, 'out/shared/channels.js'));
+  assert.ok(channels.INVOKE_CHANNELS.includes('window:new'), 'INVOKE_CHANNELS 含 window:new');
+  assert.ok(channels.INVOKE_CHANNELS.includes('window:setCloseAction'), 'INVOKE_CHANNELS 含 window:setCloseAction');
+  assert.equal(channels.CHANNEL_COUNTS.invoke, channels.INVOKE_CHANNELS.length, 'CHANNEL_COUNTS.invoke 随白名单同步（+2 动态等长）');
+  assert.equal(new Set(channels.INVOKE_CHANNELS).size, channels.INVOKE_CHANNELS.length, '通道无重复');
+  const inlineMatch = buildRun.stdout.match(/inlined (\d+) invoke \+ (\d+) event channels/);
+  assert.ok(inlineMatch && Number(inlineMatch[1]) === channels.INVOKE_CHANNELS.length && Number(inlineMatch[2]) === channels.EVENT_CHANNELS.length, 'build-preload 内联通道数与 channels.ts 同源同步（含 +2）');
+  const preloadSrc = readFileSync(join(shellRoot, 'src/preload/index.ts'), 'utf8');
+  assert.ok(preloadSrc.includes("newWindow: (payload) => invoke('window:new', payload)"), 'preload newWindow 薄透传 window:new');
+  assert.ok(preloadSrc.includes("setCloseAction: (action) => invoke('window:setCloseAction', { action })"), 'preload setCloseAction 薄透传 window:setCloseAction（仅 action，不写全局）');
+  {
+    const exposed = { api: null };
+    const invokes = [];
+    const origLoad = Module._load;
+    Module._load = function (request, parent, isMain) {
+      if (request === 'electron') {
+        return {
+          contextBridge: { exposeInMainWorld: (name, api) => { exposed.name = name; exposed.api = api; } },
+          ipcRenderer: {
+            invoke: async (...args) => { invokes.push(args); return { ok: true }; },
+            send() {}, on() {}, removeListener() {}
+          },
+          webUtils: { getPathForFile: () => '' }
+        };
+      }
+      return origLoad.call(this, request, parent, isMain);
+    };
+    try {
+      const preloadPath = join(shellRoot, 'out/preload/index.js');
+      delete shellRequire.cache[preloadPath];
+      shellRequire(preloadPath);
+    } finally { Module._load = origLoad; }
+    assert.equal(exposed.name, 'dsGui', 'preload 暴露 window.dsGui');
+    await exposed.api.newWindow({ caseId: 'B', threadId: 'T-B' });
+    await exposed.api.setCloseAction('minimize_to_tray');
+    assert.deepEqual(invokes[0], ['window:new', { caseId: 'B', threadId: 'T-B' }], 'preload newWindow 经白名单通道 window:new 透传');
+    assert.deepEqual(invokes[1], ['window:setCloseAction', { action: 'minimize_to_tray' }], 'preload setCloseAction 经白名单通道写单窗策略');
+  }
+
+  // =========================================================================
+  // 合成 Electron 桩＋真实构建壳启动（合成 userData / 工作区；不启动真实 Electron）
+  // =========================================================================
+  const makeFakeElectron = (shared, electronRef) => {
+    const listeners = new Map();
+    const appListeners = (evt) => listeners.get(evt) ?? [];
+    const state = Object.assign(shared, {
+      windows: [], events: [], menuCalls: [], dialogs: [], pendingDialogs: [], openExternal: [], openPath: [],
+      regCalls: [], trashCalls: [], trashMoved: [], trays: [], quitCalls: [], quitCompleted: 0,
+      setAppUserModelIdCalls: [], sent: [], popups: [], buildTemplates: [], errors: [],
+      focusedWindow: null, ipcHandlers: new Map()
+    });
+    let nextId = 1;
+    let quitting = false;
+    const wcToWin = new Map();
+
+    class FakeBrowserWindow {
+      constructor(opts = {}) {
+        this.id = nextId++;
+        this.opts = opts;
+        this.destroyed = false;
+        this.visible = opts.show !== false;
+        this.minimized = false;
+        this.maximized = false;
+        this.bounds = {
+          x: typeof opts.x === 'number' ? opts.x : 0,
+          y: typeof opts.y === 'number' ? opts.y : 0,
+          width: typeof opts.width === 'number' ? opts.width : 1600,
+          height: typeof opts.height === 'number' ? opts.height : 1000
+        };
+        this.events = new Map();
+        this.loadCalls = [];
+        this.noMenu = false;
+        const win = this;
+        const mainFrame = { routingId: this.id * 100 + 1, name: 'mainFrame', url: '' };
+        this.webContents = {
+          id: this.id * 10,
+          mainFrame,
+          events: new Map(),
+          openHandler: null,
+          zoom: 0,
+          on(evt, fn) {
+            if (!this.events.has(evt)) this.events.set(evt, []);
+            this.events.get(evt).push(fn);
+          },
+          setWindowOpenHandler(fn) { this.openHandler = fn; },
+          isDestroyed() { return win.destroyed; },
+          send(channel, payload) { state.sent.push({ win: win.id, channel, payload }); },
+          reload() { this.reloaded = true; },
+          toggleDevTools() { this.devtools = true; },
+          openDevTools() { this.devtools = true; },
+          getZoomLevel() { return this.zoom; },
+          setZoomLevel(v) { this.zoom = v; },
+          getURL() { return mainFrame.url; },
+          isLoading() { return false; },
+          async executeJavaScript() {
+            return { ready: 'complete', composerCount: 1, composer: { tag: 'textarea', disabled: false, ariaDisabled: null, editable: null }, disconnectedHint: false };
+          }
+        };
+        wcToWin.set(this.webContents, this);
+        state.windows.push(this);
+        state.events.push({ type: 'window:created', id: this.id });
+      }
+      on(evt, fn) {
+        if (!this.events.has(evt)) this.events.set(evt, []);
+        this.events.get(evt).push(fn);
+      }
+      emit(evt, ...args) {
+        for (const fn of [...(this.events.get(evt) ?? [])]) fn(...args);
+      }
+      emitWc(evt, ...args) {
+        for (const fn of [...(this.webContents.events.get(evt) ?? [])]) fn(...args);
+      }
+      isDestroyed() { return this.destroyed; }
+      isVisible() { return this.visible; }
+      isMinimized() { return this.minimized; }
+      isMaximized() { return this.maximized; }
+      minimize() { this.minimized = true; }
+      maximize() { this.maximized = true; }
+      unmaximize() { this.maximized = false; }
+      restore() { this.minimized = false; }
+      show() { this.visible = true; }
+      hide() { this.visible = false; }
+      focus() { state.focusedWindow = this; }
+      close() {
+        if (this.destroyed) return;
+        const ev = { prevented: false, preventDefault() { this.prevented = true; } };
+        this.emit('close', ev);
+        if (!ev.prevented) this.destroy();
+      }
+      destroy() {
+        if (this.destroyed) return;
+        this.destroyed = true;
+        this.emit('closed');
+        this.emitWc('destroyed');
+        if (state.focusedWindow === this) state.focusedWindow = null;
+      }
+      async loadFile(filePath, options) {
+        this.loadCalls.push({ filePath, options });
+        const q = options && options.query ? new URLSearchParams(options.query).toString() : '';
+        const suffix = (q ? '?' + q : '') + (options && options.hash ? '#' + options.hash : '');
+        this.webContents.mainFrame.url = pathToFileURL(filePath).href + suffix;
+      }
+      async loadURL(url) { this.webContents.mainFrame.url = url; }
+      getBounds() { return { ...this.bounds }; }
+      removeMenu() { this.noMenu = true; }
+      static fromWebContents(wc) { return wcToWin.get(wc) ?? null; }
+      static getAllWindows() { return state.windows.filter((w) => !w.destroyed); }
+      static getFocusedWindow() { return state.focusedWindow; }
+    }
+
+    const electron = {
+      app: {
+        isPackaged: false,
+        getPath(name) {
+          if (name === 'userData') return state.userData;
+          if (name === 'appData') return join(tempRoot, 'appData', basename(state.userData));
+          if (name === 'logs') return join(state.userData, 'logs');
+          if (name === 'temp') return join(tempRoot, 'temp');
+          return join(tempRoot, name, basename(state.userData));
+        },
+        setPath(_name, _value) {},
+        getVersion: () => '0.4.0-synthetic',
+        getName: () => 'juscite-shell',
+        setName() {},
+        setAppUserModelId: (id) => { state.setAppUserModelIdCalls.push(id); },
+        requestSingleInstanceLock: () => state.lock !== false,
+        isReady: () => true,
+        whenReady: () => Promise.resolve(),
+        on(evt, fn) {
+          if (!listeners.has(evt)) listeners.set(evt, []);
+          listeners.get(evt).push(fn);
+        },
+        quit: () => {
+          if (quitting) return;
+          state.quitCalls.push({ active: state.windows.filter((w) => !w.destroyed).length });
+          const ev = { prevented: false, preventDefault() { this.prevented = true; } };
+          for (const fn of appListeners('before-quit')) fn(ev);
+          if (ev.prevented) return;
+          quitting = true;
+          try {
+            for (const w of [...state.windows]) if (!w.destroyed) w.close();
+            for (const fn of appListeners('will-quit')) fn();
+            for (const fn of appListeners('window-all-closed')) fn();
+            state.quitCompleted += 1;
+          } finally { quitting = false; }
+        },
+        exit: () => {},
+        relaunch: () => {},
+        focus: () => {}
+      },
+      BrowserWindow: FakeBrowserWindow,
+      ipcMain: {
+        handle(channel, fn) { state.ipcHandlers.set(channel, fn); },
+        removeHandler(channel) { state.ipcHandlers.delete(channel); },
+        removeAllListeners() {},
+        on() {}
+      },
+      dialog: {
+        showMessageBox(win, options) {
+          state.dialogs.push({ window: win, options });
+          return new Promise((resolvePromise) => { state.pendingDialogs.push({ window: win, options, resolve: resolvePromise }); });
+        },
+        async showOpenDialog() { return { canceled: true, filePaths: [] }; },
+        async showSaveDialog() { return { canceled: true }; },
+        showErrorBox(title, message) { state.errors.push({ title, message }); },
+        showMessageBoxSync() { return 0; }
+      },
+      Menu: {
+        setApplicationMenu(menu) {
+          state.menuCalls.push({ menu });
+          state.events.push({ type: 'menu:set', menu });
+        },
+        buildFromTemplate(template) {
+          state.buildTemplates.push(template);
+          return { template, popup(options) { state.popups.push({ template, options }); } };
+        }
+      },
+      Notification: { isSupported: () => false },
+      screen: {
+        getPrimaryDisplay: () => ({ workAreaSize: { width: 1920, height: 1080 } }),
+        getDisplayMatching: () => ({ workAreaSize: { width: 1920, height: 1080 } })
+      },
+      session: {
+        defaultSession: {
+          setPermissionRequestHandler() {},
+          setPermissionCheckHandler() {},
+          webRequest: { onBeforeRequest() {} },
+          getCacheSize: async () => 0,
+          clearCache: async () => {}
+        }
+      },
+      shell: {
+        async openExternal(url) { state.openExternal.push(url); },
+        async openPath(p) { state.openPath.push(p); return ''; },
+        showItemInFolder() {},
+        async trashItem(abs) {
+          state.trashCalls.push(abs);
+          if (basename(abs).includes('locked')) throw new Error('EBUSY synthetic locked');
+          const trashDir = join(tempRoot, 'synthetic-recycle-bin');
+          mkdirSync(trashDir, { recursive: true });
+          const target = join(trashDir, basename(abs));
+          copyFileSync(abs, target);
+          unlinkSync(abs);
+          state.trashMoved.push({ from: abs, to: target });
+        }
+      },
+      Tray: class FakeTray {
+        constructor(icon) {
+          this.icon = icon; this.menu = null; this.destroyed = false;
+          state.trays.push(this);
+        }
+        setContextMenu(menu) { this.menu = menu; }
+        setToolTip(t) { this.tooltip = t; }
+        setImage(i) { this.image = i; }
+        on() {}
+        isDestroyed() { return this.destroyed; }
+        destroy() { this.destroyed = true; }
+      },
+      nativeImage: {
+        createFromPath: (p) => ({ p, isEmpty: () => false, toPNG: () => Buffer.from([1, 2, 3]), toDataURL: () => 'data:image/png;base64,AA==', getSize: () => ({ width: 1, height: 1 }) }),
+        createFromBuffer: () => ({ isEmpty: () => false }),
+        createFromDataURL: () => ({ isEmpty: () => false }),
+        createEmpty: () => ({ isEmpty: () => true })
+      },
+      safeStorage: { isEncryptionAvailable: () => false, encryptString: (s) => Buffer.from(String(s), 'utf8'), decryptString: (b) => Buffer.from(b).toString('utf8') },
+      clipboard: { read: async () => [], writeText() {}, readText: () => '', readImage: () => ({ isEmpty: () => true }) },
+      ClipboardItem: class {},
+      crashReporter: { start() {} },
+      globalShortcut: { register: () => true, unregister() {} },
+      webUtils: { getPathForFile: () => '' }
+    };
+    const realCp = shellRequire('node:child_process');
+    const childProcess = {
+      ...realCp,
+      execFile(cmd, args, opts, cb) {
+        state.regCalls.push({ cmd, args, opts });
+        if (typeof cb === 'function') cb(null);
+        return {};
+      }
+    };
+    if (electronRef) Object.assign(electronRef, electron);
+    return { electron, state, listeners, childProcess };
+  };
+
+  const purgeShellOutCache = () => {
+    const prefix = resolve(join(shellRoot, 'out')).toLowerCase();
+    for (const key of Object.keys(shellRequire.cache)) {
+      const k = resolve(key).toLowerCase();
+      if (k === prefix || k.startsWith(prefix + '\\') || k.startsWith(prefix + '/')) delete shellRequire.cache[key];
+    }
+  };
+
+  const bootShell = async ({ label, userData, settings, lock = true, platform = process.platform }) => {
+    mkdirSync(userData, { recursive: true });
+    if (settings !== null) writeFileSync(join(userData, 'juscite-settings.json'), JSON.stringify(settings, null, 2), 'utf8');
+    const shared = { userData, lock };
+    const electronRef = {};
+    const fake = makeFakeElectron(shared, electronRef);
+    const savedEnv = process.env.JUSCITE_USER_DATA_DIR;
+    const savedAppData = process.env.APPDATA;
+    const savedProgramData = process.env.ProgramData;
+    process.env.JUSCITE_USER_DATA_DIR = userData;
+    // 合成开始菜单根：不读宿主真实 Start Menu / ProgramData，保证「无快捷方式」场景确定性。
+    process.env.APPDATA = join(tempRoot, 'synthetic-appdata');
+    process.env.ProgramData = join(tempRoot, 'synthetic-programdata');
+    const savedPlatform = process.platform;
+    if (platform !== process.platform) Object.defineProperty(process, 'platform', { value: platform, configurable: true });
+    purgeShellOutCache();
+    const origLoad = Module._load;
+    Module._load = function (request, parent, isMain) {
+      if (request === 'electron') return electronRef;
+      if (request === 'node:child_process' || request === 'child_process') return fake.childProcess;
+      return origLoad.call(this, request, parent, isMain);
+    };
+    try {
+      shellRequire(join(shellRoot, 'out/main/index.js'));
+      await waitFor(() => fake.state.windows.length >= 1 || fake.state.quitCompleted >= 1, label + ' boot');
+      await tick(40);
+    } finally {
+      Module._load = origLoad;
+      if (savedEnv === undefined) delete process.env.JUSCITE_USER_DATA_DIR; else process.env.JUSCITE_USER_DATA_DIR = savedEnv;
+      if (savedAppData === undefined) delete process.env.APPDATA; else process.env.APPDATA = savedAppData;
+      if (savedProgramData === undefined) delete process.env.ProgramData; else process.env.ProgramData = savedProgramData;
+      if (platform !== savedPlatform) Object.defineProperty(process, 'platform', { value: savedPlatform, configurable: true });
+    }
+    const shell = { ...fake, electron: electronRef };
+    activeShells.push(shell);
+    return shell;
+  };
+
+  const answerDialog = async (shell, parent, result) => {
+    const st = shell.state;
+    const index = st.pendingDialogs.findIndex((d) => d.window === parent);
+    assert.ok(index >= 0, '待回复的关闭询问存在（发起窗=' + parent.id + '）');
+    const entry = st.pendingDialogs.splice(index, 1)[0];
+    entry.resolve(result);
+    await tick(30);
+  };
+  const finishQuit = async (shell, label) => {
+    await waitFor(() => shell.state.quitCompleted >= 1, label + ' quit chain', 4000);
+    await tick(30);
+  };
+  const eventOf = (win) => ({ sender: win.webContents, senderFrame: win.webContents.mainFrame });
+
+  try {
+    // =========================================================================
+    // 预期 2/3/4/5/6（Windows 主流程）：
+    //   两窗独立加载、B 命令只影响 B、windows Map 登记、关闭询问绑定发起窗、
+    //   删除进回收站/失败保原件、按窗策略、记住选择与重启恢复、显式退出不反复询问
+    // =========================================================================
+    const userData = join(tempRoot, 'userdata-main');
+    const ws = join(tempRoot, 'workspace-main');
+    mkdirSync(ws, { recursive: true });
+    writeFileSync(join(ws, 'alpha.txt'), '合成文件 alpha 正文', 'utf8');
+    writeFileSync(join(ws, 'locked.txt'), '合成占用文件 正文', 'utf8');
+    writeFileSync(join(ws, 'keep.txt'), '合成保留文件 正文', 'utf8');
+    const S1 = await bootShell({
+      label: 'win-main',
+      userData,
+      settings: { version: 1, workspaceRoot: ws, agents: { juscite: { autoStart: false, dataDir: join(tempRoot, 'runtime-main') } } }
+    });
+    const st = S1.state;
+    const w1 = st.windows[0];
+    assert.equal(w1.id, 1, '主窗先创建');
+    assert.equal(w1.opts.webPreferences.sandbox, true, '主窗 sandbox:true 保持');
+    assert.equal(w1.opts.webPreferences.contextIsolation, true, '主窗 contextIsolation:true 保持');
+    assert.equal(w1.opts.webPreferences.nodeIntegration, false, '主窗 nodeIntegration:false 保持');
+    assert.ok(String(w1.opts.webPreferences.preload).endsWith(join('preload', 'index.js')), '主窗 preload 指向现壳 preload');
+
+    // 预期 7（Windows 部分）：非 darwin 在创建窗口前移除应用菜单（无 Alt 主菜单）
+    const menuSetAt = st.events.findIndex((e) => e.type === 'menu:set');
+    const firstWindowAt = st.events.findIndex((e) => e.type === 'window:created');
+    assert.ok(menuSetAt >= 0 && menuSetAt < firstWindowAt, '平台菜单在窗口创建前已应用');
+    assert.equal(st.menuCalls.at(-1).menu, null, 'Windows 上 Menu.setApplicationMenu(null)（无 Alt 主菜单）');
+    assert.ok(w1.loadCalls.length >= 1 && w1.loadCalls[0].filePath.endsWith(join('renderer-vendored', 'index.html')), '主窗本地页面已加载（页面入口可用）');
+
+    // 预期 6：bootstrap AUMID——打包 appId 为真源、图标复制 userData 真实文件、reg 参数正确
+    assert.deepEqual(st.setAppUserModelIdCalls, ['com.laubeing-droid.juscite'], 'bootstrap 以打包 appId 设 AppUserModelId（不引workspace-sync ID）');
+    const userDataIcon = join(userData, 'juscite-notification-icon.png');
+    assert.ok(existsSync(userDataIcon), '通知图标复制为 userData 真实文件 juscite-notification-icon.png');
+    assert.deepEqual(readFileSync(userDataIcon), readFileSync(syntheticIconPath), 'userData 图标与来源图标字节一致（非 asar 内路径）');
+    assert.equal(st.regCalls.length, 2, '无开始菜单快捷方式时登记 DisplayName + IconUri 两条 reg add');
+    const regDisplay = st.regCalls.find((c) => c.args.includes('DisplayName'));
+    const regIcon = st.regCalls.find((c) => c.args.includes('IconUri'));
+    assert.deepEqual(regDisplay.args, ['add', 'HKCU\\Software\\Classes\\AppUserModelId\\com.laubeing-droid.juscite', '/v', 'DisplayName', '/t', 'REG_SZ', '/d', 'Juscite', '/f'], 'reg DisplayName=Juscite 写入当前用户 AppUserModelId');
+    assert.deepEqual(regIcon.args, ['add', 'HKCU\\Software\\Classes\\AppUserModelId\\com.laubeing-droid.juscite', '/v', 'IconUri', '/t', 'REG_SZ', '/d', userDataIcon, '/f'], 'reg IconUri 指向 userData 真实图标文件');
+    assert.equal(regDisplay.cmd, 'reg', '经 reg 命令登记');
+    assert.equal(regDisplay.opts.windowsHide, true, 'execFile windowsHide 隐藏子进程');
+    assert.equal(regIcon.opts.windowsHide, true, 'execFile windowsHide 隐藏子进程（图标条）');
+
+    // windows Map 登记 + 多窗口新建：主窗 A 发 window:new 建 B（caseId/threadId 查询参数 + 级联 +32px）
+    const ev1 = eventOf(w1);
+    assert.equal(await st.ipcHandlers.get('app:version')(ev1), '0.4.0-synthetic', '主窗通过发送方核验（app:version）');
+    assert.ok(st.ipcHandlers.has('window:new') && st.ipcHandlers.has('window:setCloseAction'), '两新通道 handler 已注册');
+    const created = await st.ipcHandlers.get('window:new')(ev1, { caseId: 'B', threadId: 'T-B' });
+    assert.equal(created.ok, true, 'window:new 返回 ok');
+    assert.equal(st.windows.length, 2, '两窗各自独立创建');
+    const w2 = st.windows[1];
+    assert.equal(created.windowId, w2.id, 'window:new 回传新窗 id');
+    assert.deepEqual({ x: w2.opts.x, y: w2.opts.y }, { x: w1.getBounds().x + 32, y: w1.getBounds().y + 32 }, '新窗相对来源窗级联偏移 +32px');
+    assert.equal(w2.loadCalls.length, 1, '新窗独立加载本地页面');
+    assert.deepEqual(w2.loadCalls[0].options, { query: { caseId: 'B', threadId: 'T-B' } }, '新窗加载 URL 附 caseId/threadId 查询参数');
+    assert.ok(w2.webContents.mainFrame.url.includes('caseId=B') && w2.webContents.mainFrame.url.includes('threadId=T-B'), '新窗 URL 实际带查询串');
+    assert.ok(w2.webContents.mainFrame.url.includes('index.html'), '新窗仍加载现 renderer 入口');
+    assert.equal(w2.opts.webPreferences.sandbox, true, '新窗 sandbox:true（同主窗安全配置）');
+    assert.equal(w2.opts.webPreferences.contextIsolation, true, '新窗 contextIsolation:true');
+    assert.equal(w2.opts.webPreferences.nodeIntegration, false, '新窗 nodeIntegration:false');
+    assert.equal(w2.opts.webPreferences.webSecurity, true, '新窗 webSecurity:true');
+    assert.equal(w2.opts.webPreferences.preload, w1.opts.webPreferences.preload, '新窗 preload 同源');
+    const ev2 = eventOf(w2);
+    assert.equal(await st.ipcHandlers.get('app:version')(ev2), '0.4.0-synthetic', '新窗在 windows Map 登记并通过发送方核验（同一运行核连接）');
+
+    // B 的最小化/最大化/关闭询问只影响 B
+    assert.deepEqual(await st.ipcHandlers.get('desktop:command')(ev2, 'minimize'), { ok: true }, 'B 最小化命令成功');
+    assert.equal(w2.minimized, true, 'B 最小化');
+    assert.equal(w1.minimized, false, 'B 最小化不影响 A');
+    await st.ipcHandlers.get('desktop:command')(ev2, 'toggle-maximize');
+    assert.equal(w2.maximized, true, 'B 最大化');
+    assert.equal(w1.maximized, false, 'B 最大化不影响 A');
+    await st.ipcHandlers.get('desktop:command')(ev2, 'toggle-maximize');
+    assert.equal(w2.maximized, false, 'B 再次切换还原（isMaximized 面）');
+    const dialogsBeforeBClose = st.dialogs.length;
+    await st.ipcHandlers.get('desktop:command')(ev2, 'close');
+    assert.equal(st.dialogs.length, dialogsBeforeBClose + 1, 'B 关闭命令走关闭询问');
+    assert.equal(st.dialogs.at(-1).window, w2, 'B 的关闭询问绑定发起窗 B');
+    await answerDialog(S1, w2, { response: 2, checkboxChecked: false });
+    assert.equal(w2.destroyed, false, '取消询问后 B 保留');
+    assert.equal(w1.destroyed, false, 'B 关闭询问不影响 A 存活');
+    assert.equal(w1.visible, true, 'B 关闭询问不影响 A 可见性');
+    assert.equal(await st.ipcHandlers.get('app:version')(ev1), '0.4.0-synthetic', '取消询问后 A 仍在 windows Map 登记');
+    assert.equal(await st.ipcHandlers.get('app:version')(ev2), '0.4.0-synthetic', '取消询问后 B 仍在 windows Map 登记');
+
+    // 预期 3：A 发关闭询问后把焦点切到 B，回复取消/隐藏仍只作用于 A
+    w2.focus();
+    const dialogsBeforeA1 = st.dialogs.length;
+    w1.close();
+    assert.equal(st.dialogs.length, dialogsBeforeA1 + 1, 'A 关闭触发询问');
+    assert.equal(st.dialogs.at(-1).window, w1, '关闭询问记录发起窗口 A（非焦点窗口）');
+    w2.focus(); // 焦点切到 B
+    await answerDialog(S1, w1, { response: 2, checkboxChecked: false });
+    assert.equal(w1.visible, true, '焦点在 B 时回复取消只作用于 A：A 仍可见');
+    assert.equal(w1.destroyed, false, '取消后 A 窗口保留');
+    assert.equal(w2.visible, true, '焦点在 B 的 B 不受 A 的询问回复影响');
+    assert.equal(await st.ipcHandlers.get('app:version')(ev1), '0.4.0-synthetic', '取消询问后两窗仍登记（A）');
+    assert.equal(await st.ipcHandlers.get('app:version')(ev2), '0.4.0-synthetic', '取消询问后两窗仍登记（B）');
+    w2.focus();
+    w1.close();
+    w2.focus();
+    await answerDialog(S1, w1, { response: 0, checkboxChecked: false });
+    assert.equal(w1.visible, false, '焦点在 B 时回复隐藏只作用于 A：A 隐藏');
+    assert.equal(w1.destroyed, false, '隐藏到托盘不销毁 A');
+    assert.equal(w2.visible, true, 'A 的隐藏回复不影响 B 可见性');
+    assert.equal(w2.destroyed, false, 'A 的隐藏回复不影响 B 存活');
+    assert.equal(await st.ipcHandlers.get('app:version')(ev1), '0.4.0-synthetic', 'A 隐藏后仍登记可发 IPC');
+    assert.equal(await st.ipcHandlers.get('app:version')(ev2), '0.4.0-synthetic', 'B 仍登记可发 IPC');
+
+    // 预期 5：删除进回收站；被占用/失败原件保留且错误带路径；边界越界零写入
+    const settingsFile = join(userData, 'juscite-settings.json');
+    const settingsBeforeCloseAction = JSON.parse(readFileSync(settingsFile, 'utf8'));
+    assert.equal(settingsBeforeCloseAction.closeBehavior, undefined, '按窗策略前全局 closeBehavior 未写（默认 ask）');
+    const delOk = await st.ipcHandlers.get('file:delete-workspace-entry')(ev1, { path: 'alpha.txt' });
+    assert.equal(delOk.ok, true, '合成文件删除成功（进系统回收站路径）');
+    const alphaAbs = join(ws, 'alpha.txt');
+    assert.equal(delOk.path, alphaAbs, '删除回执返回真实路径');
+    assert.equal(existsSync(alphaAbs), false, '删除后工作区文件已移走');
+    const recycled = join(tempRoot, 'synthetic-recycle-bin', 'alpha.txt');
+    assert.ok(existsSync(recycled), '合成文件出现在回收站（可还原）');
+    assert.equal(readFileSync(recycled, 'utf8'), '合成文件 alpha 正文', '回收站内容可读可还原（原件字节保真）');
+    const trashBeforeLocked = st.trashCalls.length;
+    const delLocked = await st.ipcHandlers.get('file:delete-workspace-entry')(ev1, { path: 'locked.txt' });
+    assert.equal(delLocked.ok, false, '被占用文件删除失败返回失败信封');
+    const lockedAbs = join(ws, 'locked.txt');
+    assert.equal(delLocked.message, '删除进回收站失败: ' + lockedAbs, '失败错误带真实路径（删除进回收站失败: <abs>）');
+    assert.equal(existsSync(lockedAbs), true, '删除失败时原文件仍在');
+    assert.equal(readFileSync(lockedAbs, 'utf8'), '合成占用文件 正文', '失败时原件内容未变');
+    assert.equal(st.trashCalls.length, trashBeforeLocked + 1, '失败路径调用 shell.trashItem（不回落 copy+delete）');
+    const trashBeforeEscape = st.trashCalls.length;
+    const delEscape = await st.ipcHandlers.get('file:delete-workspace-entry')(ev1, { path: '..\\escape.txt' });
+    assert.equal(delEscape.ok, false, '越界删除被 resolveInside 拒绝');
+    assert.ok(String(delEscape.message).includes('path escapes'), '越界拒绝语义保留（PathGuard 风格）');
+    assert.equal(st.trashCalls.length, trashBeforeEscape, '越界拒绝时零回收站调用/零写入');
+
+    // 按窗关闭策略：window:setCloseAction 只写发送方窗，不写全局
+    const setW2 = await st.ipcHandlers.get('window:setCloseAction')(ev2, { action: 'minimize_to_tray' });
+    assert.deepEqual(setW2, { ok: true, windowId: w2.id, action: 'minimize_to_tray' }, 'window:setCloseAction 写 B 窗策略');
+    assert.equal(JSON.parse(readFileSync(settingsFile, 'utf8')).closeBehavior, undefined, '按窗策略不写全局设置');
+    await assert.rejects(() => st.ipcHandlers.get('window:setCloseAction')(ev2, { windowId: w1.id, action: 'quit' }), /windowId mismatch/, 'windowId 不匹配发送方窗口被拒');
+    await assert.rejects(() => st.ipcHandlers.get('window:setCloseAction')(ev2, { action: 'explode' }), /invalid action/, '非法关闭策略被拒');
+    const dialogsBeforePolicyClose = st.dialogs.length;
+    w2.close();
+    await tick(20);
+    assert.equal(st.dialogs.length, dialogsBeforePolicyClose, 'B 按窗 minimize_to_tray 直接隐藏不弹询问');
+    assert.equal(w2.visible, false, 'B 按窗策略隐藏到托盘');
+    assert.equal(w2.destroyed, false, 'B 按窗策略不销毁');
+    assert.equal(w1.destroyed, false, 'B 隐藏不影响 A 存活');
+
+    // 记忆关闭选择 → 持久化全局 closeBehavior，供重启恢复
+    w1.close();
+    assert.equal(st.dialogs.at(-1).window, w1, 'A 第三次关闭仍询问发起窗 A');
+    await answerDialog(S1, w1, { response: 0, checkboxChecked: true });
+    assert.equal(w1.visible, false, 'A 选最小化到托盘并记住');
+    assert.equal(JSON.parse(readFileSync(settingsFile, 'utf8')).closeBehavior, 'minimize_to_tray', '记住选择持久化 closeBehavior=minimize_to_tray');
+
+    // B 按窗 quit：退出走 app.quit 链，不再反复询问，全部窗口放行关闭
+    assert.deepEqual(await st.ipcHandlers.get('window:setCloseAction')(ev2, { action: 'quit' }), { ok: true, windowId: w2.id, action: 'quit' }, 'B 按窗策略切 quit');
+    const dialogsBeforeQuit = st.dialogs.length;
+    w2.close();
+    await finishQuit(S1, 'win-main');
+    assert.equal(st.dialogs.length, dialogsBeforeQuit, '显式退出链（quit）不反复询问');
+    assert.equal(st.windows.every((w) => w.destroyed), true, '退出链放行全部窗口关闭');
+    assert.ok(st.quitCompleted >= 1, 'app.quit 正常完成');
+
+    // 预期 4：重启壳（同一合成 userData）后 closeBehavior=minimize_to_tray 生效；显式退出不反复询问
+    const S2 = await bootShell({ label: 'win-restart', userData, settings: null });
+    const st2 = S2.state;
+    const r1 = st2.windows[0];
+    assert.ok(r1 && !r1.destroyed, '重启后主窗创建');
+    // A0579：首窗口最小化/隐藏后第二次启动（second-instance）恢复焦点且不新建窗口
+    r1.minimize();
+    r1.hide();
+    for (const fn of S2.listeners.get('second-instance') ?? []) fn();
+    assert.equal(r1.minimized, false, 'second-instance 恢复最小化窗口');
+    assert.equal(r1.visible, true, 'second-instance 显示隐藏窗口');
+    assert.equal(st2.focusedWindow, r1, 'second-instance 恢复首窗口焦点');
+    assert.equal(st2.windows.length, 1, '已有窗口时 second-instance 不新建窗口');
+    // 重启恢复：默认关闭行为为 minimize_to_tray → 关闭主窗进托盘不退出、不询问
+    r1.close();
+    await tick(30);
+    assert.equal(st2.dialogs.length, 0, '重启恢复 minimize_to_tray：关闭不弹询问');
+    assert.equal(st2.quitCalls.length, 0, '重启恢复 minimize_to_tray：关闭主窗不退出进程（进托盘）');
+    assert.equal(r1.visible, false, '关闭主窗隐藏到托盘');
+    assert.equal(r1.destroyed, false, '关闭主窗保留在 windows Map（不销毁）');
+    assert.equal(st2.trays.length, 1, '托盘按需创建');
+    const trayQuit = st2.trays[0].menu.template.find((item) => item.label === '退出 Juscite');
+    assert.ok(trayQuit && typeof trayQuit.click === 'function', '托盘菜单含「退出 Juscite」显式退出入口');
+    assert.ok(st2.trays[0].menu.template.some((item) => item.label === '打开 Juscite'), '托盘菜单保留「打开 Juscite」');
+    trayQuit.click();
+    await finishQuit(S2, 'win-restart');
+    assert.equal(st2.dialogs.length, 0, '显式退出（托盘 app.quit）不反复询问');
+    assert.equal(st2.windows.every((w) => w.destroyed), true, '显式退出关闭全部窗口');
+    assert.ok(st2.quitCompleted >= 1, '显式退出完成 app.quit 链');
+
+    // A0579：无窗口时第二次启动新建窗口（主窗销毁后 second-instance 建新窗并接回发送方闸）
+    const S3 = await bootShell({
+      label: 'win-nowindow',
+      userData: join(tempRoot, 'userdata-nowindow'),
+      settings: { version: 1, workspaceRoot: ws, agents: { juscite: { autoStart: false, dataDir: join(tempRoot, 'runtime-nw') } } }
+    });
+    const st3 = S3.state;
+    const nw1 = st3.windows[0];
+    assert.equal(await st3.ipcHandlers.get('app:version')(eventOf(nw1)), '0.4.0-synthetic', '初始单窗通过发送方核验');
+    nw1.destroy();
+    assert.equal(nw1.destroyed, true, '主窗销毁');
+    for (const fn of S3.listeners.get('second-instance') ?? []) fn();
+    assert.equal(st3.windows.length, 2, '无窗口时 second-instance 新建窗口');
+    const nw2 = st3.windows[1];
+    assert.equal(nw2.destroyed, false, '新窗口存活');
+    assert.ok(nw2.loadCalls.length >= 1, '新窗口加载页面');
+    assert.equal(await st3.ipcHandlers.get('app:version')(eventOf(nw2)), '0.4.0-synthetic', '新建主窗重记 mainWindowId 并通过发送方核验');
+    await assert.rejects(() => st3.ipcHandlers.get('app:version')(eventOf(nw1)), /ipc_sender_rejected/, '已销毁的旧窗被拒（发送方核验保留）');
+    S3.electron.app.quit();
+    await finishQuit(S3, 'win-nowindow');
+
+    // A0579：第二实例拿不到单实例锁 → 不建窗、不跑 bootstrap、直接退出
+    const S4 = await bootShell({
+      label: 'win-lock-loss',
+      userData: join(tempRoot, 'userdata-lock'),
+      settings: { version: 1, workspaceRoot: ws, agents: { juscite: { autoStart: false, dataDir: join(tempRoot, 'runtime-lock') } } },
+      lock: false
+    });
+    assert.equal(S4.state.windows.length, 0, '未获单实例锁的实例不创建窗口');
+    assert.equal(S4.state.quitCalls.length, 1, '未获单实例锁直接 app.quit');
+    assert.equal(S4.state.ipcHandlers.size, 0, '未获单实例锁不绑定 IPC（不持有数据/子服务）');
+    assert.equal(readFileSync(join(userData, 'juscite-settings.json'), 'utf8').includes('minimize_to_tray'), true, '原实例 userData 未被第二实例改写');
+
+    // =========================================================================
+    // 预期 7（Linux 无 Alt 主菜单）＋预期 7（Mac 角色菜单/右键菜单）
+    // =========================================================================
+    const SL = await bootShell({
+      label: 'linux-menu',
+      userData: join(tempRoot, 'userdata-linux'),
+      settings: { version: 1, workspaceRoot: ws, agents: { juscite: { autoStart: false, dataDir: join(tempRoot, 'runtime-linux') } } },
+      platform: 'linux'
+    });
+    assert.equal(SL.state.menuCalls.at(-1).menu, null, 'Linux 上 Menu.setApplicationMenu(null)（无 Alt 主菜单）');
+    const lw = SL.state.windows[0];
+    assert.ok(lw.loadCalls.length >= 1, 'Linux 页面入口可用（本地页面加载）');
+    assert.equal(lw.webContents.events.has('context-menu'), false, 'Linux 不挂 Mac 右键菜单');
+    SL.electron.app.quit();
+    await finishQuit(SL, 'linux-menu');
+
+    const SD = await bootShell({
+      label: 'darwin-menu',
+      userData: join(tempRoot, 'userdata-darwin'),
+      settings: { version: 1, workspaceRoot: ws, agents: { juscite: { autoStart: false, dataDir: join(tempRoot, 'runtime-darwin') } } },
+      platform: 'darwin'
+    });
+    const stD = SD.state;
+    const dw1 = stD.windows[0];
+    const darwinMenu = stD.menuCalls.at(-1).menu;
+    assert.ok(darwinMenu && Array.isArray(darwinMenu.template), 'darwin 保留角色菜单（Menu.setApplicationMenu 非 null）');
+    assert.deepEqual(darwinMenu.template.map((item) => item.role), ['appMenu', 'editMenu', 'windowMenu'], 'darwin 角色菜单 appMenu/editMenu/windowMenu 原角色');
+    assert.equal(dw1.opts.titleBarStyle, 'hidden', 'darwin 窗用隐藏标题栏样式（原配置保留）');
+    assert.equal(stD.setAppUserModelIdCalls.length, 0, '非 Windows 不登记 AUMID');
+    const contextListeners = dw1.webContents.events.get('context-menu') ?? [];
+    assert.equal(contextListeners.length, 1, 'darwin 给 webContents 挂 context-menu');
+    const emitContextMenu = (win, props) => {
+      for (const fn of win.webContents.events.get('context-menu') ?? []) fn({}, props);
+    };
+    // 编辑框：复制/粘贴/全选
+    const popupsBeforeEdit = stD.popups.length;
+    emitContextMenu(dw1, { isEditable: true, selectionText: '', linkURL: '' });
+    assert.equal(stD.popups.length, popupsBeforeEdit + 1, '编辑框右键弹出菜单');
+    assert.deepEqual(stD.popups.at(-1).template.map((item) => item.role), ['copy', 'paste', 'selectAll'], '编辑框菜单含复制/粘贴/全选角色项');
+    assert.equal(stD.popups.at(-1).options.window, dw1, '右键菜单挂在发起窗口');
+    // 非编辑选区：复制/全选两项
+    emitContextMenu(dw1, { isEditable: false, selectionText: '合成选中文本', linkURL: '' });
+    assert.deepEqual(stD.popups.at(-1).template.map((item) => item.role), ['copy', 'selectAll'], '非编辑选区菜单含复制/全选两项');
+    assert.equal(stD.popups.at(-1).template.length, 2, '非编辑选区菜单恰好两项');
+    // 非编辑无选区无链接：不弹
+    const popupsBeforeEmpty = stD.popups.length;
+    emitContextMenu(dw1, { isEditable: false, selectionText: '', linkURL: '' });
+    assert.equal(stD.popups.length, popupsBeforeEmpty, '非编辑无选区无链接不弹菜单');
+    // 正常网页外链走系统浏览器
+    stD.openExternal.length = 0;
+    emitContextMenu(dw1, { isEditable: false, selectionText: '', linkURL: 'https://example.invalid/legal' });
+    const linkItem = stD.popups.at(-1).template.find((item) => typeof item.click === 'function');
+    assert.ok(linkItem && linkItem.label === '打开链接', 'web 外链菜单有「打开链接」动作');
+    linkItem.click();
+    assert.deepEqual(stD.openExternal, ['https://example.invalid/legal'], '正常网页外链经 shell.openExternal 走系统浏览器');
+    emitContextMenu(dw1, { isEditable: false, selectionText: '', linkURL: 'mailto:lawyer@example.invalid' });
+    const mailItem = stD.popups.at(-1).template.find((item) => typeof item.click === 'function');
+    assert.ok(mailItem, 'mail 外链走 web/mail 允许策略');
+    mailItem.click();
+    assert.deepEqual(stD.openExternal, ['https://example.invalid/legal', 'mailto:lawyer@example.invalid'], 'mail 外链走系统');
+    // file/custom scheme：无 OpenExternal 动作
+    stD.openExternal.length = 0;
+    const popupsBeforeFile = stD.popups.length;
+    emitContextMenu(dw1, { isEditable: false, selectionText: '', linkURL: 'file:///C:/Windows/win.ini' });
+    assert.equal(stD.popups.length, popupsBeforeFile, 'file: 链接无右键外开项（不弹空菜单）');
+    emitContextMenu(dw1, { isEditable: false, selectionText: '选区', linkURL: 'file:///C:/Windows/win.ini' });
+    const fileMenu = stD.popups.at(-1).template;
+    assert.ok(!fileMenu.some((item) => typeof item.click === 'function'), 'file: 链接菜单无 OpenExternal 动作（仅选区复制/全选）');
+    emitContextMenu(dw1, { isEditable: false, selectionText: '', linkURL: 'custom-scheme://open/x' });
+    assert.equal(stD.popups.length, popupsBeforeFile + 1, 'custom scheme 无外开项（无选区不弹）');
+    assert.equal(stD.openExternal.length, 0, 'file/custom scheme 均无 shell.openExternal 调用');
+    // setWindowOpenHandler 同 web/mail 策略
+    const openHandler = dw1.webContents.openHandler;
+    assert.equal(typeof openHandler, 'function', 'setWindowOpenHandler 已安装');
+    assert.deepEqual(openHandler({ url: 'https://example.invalid/web' }), { action: 'deny' }, 'web 链接禁止应用内新窗');
+    openHandler({ url: 'mailto:a@example.invalid' });
+    assert.deepEqual(stD.openExternal, ['https://example.invalid/web', 'mailto:a@example.invalid'], 'window.open web/mail 外链走系统浏览器');
+    assert.deepEqual(openHandler({ url: 'file:///C:/Windows/win.ini' }), { action: 'deny' }, 'file 链接禁止新窗');
+    assert.deepEqual(openHandler({ url: 'custom-scheme://x' }), { action: 'deny' }, 'custom scheme 禁止新窗');
+    assert.deepEqual(stD.openExternal, ['https://example.invalid/web', 'mailto:a@example.invalid'], 'file/custom scheme 无 OpenExternal');
+    // 每窗（window:new）都挂右键菜单
+    const dw2res = await withPlatform('darwin', () => stD.ipcHandlers.get('window:new')(eventOf(dw1), { caseId: 'C' }));
+    assert.equal(dw2res.ok, true, 'darwin 下 window:new 建第二窗');
+    const dw2 = stD.windows[1];
+    assert.equal((dw2.webContents.events.get('context-menu') ?? []).length, 1, 'darwin 新窗同样挂 context-menu');
+    SD.electron.app.quit();
+    await finishQuit(SD, 'darwin-menu');
+
+    // =========================================================================
+    // 设置层：closeBehavior 默认/迁移/未知回落/持久化/非密钥
+    // =========================================================================
+    const loadBuiltModule = (rel, electronFake) => {
+      const origLoad = Module._load;
+      Module._load = function (request, parent, isMain) {
+        if (request === 'electron') return electronFake;
+        return origLoad.call(this, request, parent, isMain);
+      };
+      try {
+        const target = join(shellRoot, 'out', rel);
+        delete shellRequire.cache[target];
+        return shellRequire(target);
+      } finally { Module._load = origLoad; }
+    };
+    const settingsMod = loadBuiltModule('main/settings.js', {
+      app: { getPath: () => tempRoot, isPackaged: false },
+      safeStorage: { isEncryptionAvailable: () => false, encryptString: (s) => Buffer.from(String(s), 'utf8'), decryptString: (b) => Buffer.from(b).toString('utf8') }
+    });
+    const settingsBase = join(tempRoot, 'settings-cases');
+    const makeSettings = (name, doc) => {
+      const dir = join(settingsBase, name);
+      mkdirSync(dir, { recursive: true });
+      if (doc !== undefined) writeFileSync(join(dir, 'juscite-settings.json'), JSON.stringify(doc), 'utf8');
+      return dir;
+    };
+    assert.equal(settingsMod.defaultSettings().closeBehavior, 'ask', 'defaultSettings 含 closeBehavior 默认 ask');
+    assert.equal('runInBackground' in settingsMod.defaultSettings(), false, 'defaultSettings 不再含 runInBackground 双真源');
+    const secretNames = settingsMod.secretFieldsOf(settingsMod.defaultSettings()).map((field) => field.name);
+    assert.equal(secretNames.includes('closeBehavior'), false, 'secretFieldsOf 不含 closeBehavior（非密钥）');
+    const logsLegacyTrue = [];
+    const legacyTrue = new settingsMod.SettingsStore(makeSettings('legacy-true', { version: 1, runInBackground: true }), (m) => logsLegacyTrue.push(m));
+    assert.equal(legacyTrue.get().closeBehavior, 'minimize_to_tray', '旧值 runInBackground:true 迁移为 minimize_to_tray');
+    assert.equal('runInBackground' in legacyTrue.get(), false, '迁移后旧字段不残留');
+    assert.ok(logsLegacyTrue.some((m) => m.includes('migrated legacy runInBackground=true')), '旧值迁移记具名日志');
+    const logsLegacyFalse = [];
+    const legacyFalse = new settingsMod.SettingsStore(makeSettings('legacy-false', { version: 1, runInBackground: false }), (m) => logsLegacyFalse.push(m));
+    assert.equal(legacyFalse.get().closeBehavior, 'quit', '旧值 runInBackground:false 迁移为 quit');
+    assert.ok(logsLegacyFalse.some((m) => m.includes('migrated legacy runInBackground=false')), '旧值 false 迁移记具名日志');
+    const logsInvalid = [];
+    const invalidClose = new settingsMod.SettingsStore(makeSettings('invalid-close', { version: 1, closeBehavior: 'always-ask?' }), (m) => logsInvalid.push(m));
+    assert.equal(invalidClose.get().closeBehavior, 'ask', '未知 closeBehavior 回落 ask');
+    assert.ok(logsInvalid.some((m) => m.includes('unknown closeBehavior')), '未知 closeBehavior 记具名日志');
+    const logsNew = [];
+    const explicitQuit = new settingsMod.SettingsStore(makeSettings('explicit-quit', { version: 1, closeBehavior: 'quit' }), (m) => logsNew.push(m));
+    assert.equal(explicitQuit.get().closeBehavior, 'quit', '合法 closeBehavior 原样保留');
+    assert.equal(logsNew.length, 0, '合法值不产生迁移/告警日志');
+    const freshDefault = new settingsMod.SettingsStore(makeSettings('fresh', undefined), () => {});
+    assert.equal(freshDefault.get().closeBehavior, 'ask', '无设置文件时默认 ask');
+    const patchDir = makeSettings('patch', { version: 1 });
+    const patchStore = new settingsMod.SettingsStore(patchDir, () => {});
+    patchStore.patch({ closeBehavior: 'quit' });
+    assert.equal(JSON.parse(readFileSync(join(patchDir, 'juscite-settings.json'), 'utf8')).closeBehavior, 'quit', 'settings.patch 持久化 closeBehavior');
+    assert.equal(new settingsMod.SettingsStore(patchDir, () => {}).get().closeBehavior, 'quit', '重启重读保留 closeBehavior');
+    assert.equal(settingsMod.normalizeCloseBehavior('minimize_to_tray', false), 'minimize_to_tray', '合法三态优先于旧值');
+    assert.equal(settingsMod.normalizeCloseBehavior(undefined, undefined), 'ask', '缺省回落 ask');
+
+    // =========================================================================
+    // AUMID 纯模块：快捷方式跳过、注册表拒写具名诊断、非 Windows 无操作、真源一致
+    // =========================================================================
+    const aumid = shellRequire(join(shellRoot, 'out/main/aumid.js'));
+    const builderYml = readFileSync(join(repo, 'packaging/repack/electron-builder.yml'), 'utf8');
+    const ymlAppId = /^appId:\s*(\S+)/m.exec(builderYml)?.[1];
+    const ymlProduct = /^productName:\s*(\S+)/m.exec(builderYml)?.[1];
+    assert.equal(aumid.PACKAGED_APP_ID, ymlAppId, '打包 appId 真源与 electron-builder.yml 一致');
+    assert.equal(aumid.APP_DISPLAY_NAME, ymlProduct, '显示名与打包 productName 一致（Juscite）');
+    assert.notEqual(aumid.PACKAGED_APP_ID, 'com.zhiexa.workspace-sync.agents', '不引workspace-sync ID');
+    const srcIcon = join(tempRoot, 'src-icon.png');
+    writeFileSync(srcIcon, Buffer.from([0x89, 0x50, 0x4e, 0x47, 7, 8, 9]));
+    const aumidUserData = join(tempRoot, 'aumid-userdata');
+    mkdirSync(aumidUserData, { recursive: true });
+    const copiedIcon = aumid.copyNotificationIcon(srcIcon, aumidUserData);
+    assert.equal(copiedIcon, join(aumidUserData, 'juscite-notification-icon.png'), '图标复制到 userData 真实文件 juscite-notification-icon.png');
+    assert.deepEqual(readFileSync(copiedIcon), readFileSync(srcIcon), '复制图标字节保真');
+    const appA = { ids: [], setAppUserModelId(id) { this.ids.push(id); } };
+    const regA = [];
+    const logA = [];
+    aumid.registerAumid(appA, copiedIcon, {
+      platform: 'win32',
+      env: { APPDATA: join(tempRoot, 'no-appdata'), ProgramData: join(tempRoot, 'no-programdata') },
+      existsSync: () => false,
+      execFile: (cmd, args, opts, cb) => { regA.push({ cmd, args, opts }); if (typeof cb === 'function') cb(null); },
+      log: (m) => logA.push(m)
+    });
+    assert.deepEqual(appA.ids, [aumid.PACKAGED_APP_ID], 'setAppUserModelId=打包 appId');
+    assert.equal(regA.length, 2, '无快捷方式时登记 DisplayName/IconUri 两条');
+    assert.deepEqual(regA.map((r) => r.args), [
+      ['add', 'HKCU\\Software\\Classes\\AppUserModelId\\' + aumid.PACKAGED_APP_ID, '/v', 'DisplayName', '/t', 'REG_SZ', '/d', 'Juscite', '/f'],
+      ['add', 'HKCU\\Software\\Classes\\AppUserModelId\\' + aumid.PACKAGED_APP_ID, '/v', 'IconUri', '/t', 'REG_SZ', '/d', copiedIcon, '/f']
+    ], 'reg add 参数逐项（HKCU AppUserModelId 显示名/真实图标路径）');
+    assert.equal(regA.every((r) => r.cmd === 'reg' && r.opts && r.opts.windowsHide === true), true, 'reg 子进程 windowsHide');
+    // 已装匹配快捷方式（已存在 Juscite.lnk）→ 不重写注册表
+    const appB = { ids: [], setAppUserModelId(id) { this.ids.push(id); } };
+    const regB = [];
+    aumid.registerAumid(appB, copiedIcon, {
+      platform: 'win32',
+      env: { APPDATA: join(tempRoot, 'with-shortcut'), ProgramData: join(tempRoot, 'no-programdata') },
+      existsSync: (p) => p.endsWith('Juscite.lnk') && p.includes('with-shortcut'),
+      execFile: (cmd, args, opts, cb) => { regB.push({ cmd, args, opts }); cb?.(null); },
+      log: () => {}
+    });
+    assert.deepEqual(appB.ids, [aumid.PACKAGED_APP_ID], '已装快捷方式仍设 AppUserModelId');
+    assert.equal(regB.length, 0, '已装匹配快捷方式不重写 HKCU 注册表');
+    // 注册表拒写：只记具名本地诊断、不谎称成功
+    const appC = { ids: [], setAppUserModelId(id) { this.ids.push(id); } };
+    const logC = [];
+    aumid.registerAumid(appC, undefined, {
+      platform: 'win32',
+      env: { APPDATA: join(tempRoot, 'no-appdata'), ProgramData: join(tempRoot, 'no-programdata') },
+      existsSync: () => false,
+      execFile: (cmd, args, opts, cb) => { cb?.(new Error('EACCES synthetic registry denied')); },
+      log: (m) => logC.push(m)
+    });
+    assert.equal(logC.length, 1, '仅 DisplayName 一条失败（无图标）');
+    assert.ok(logC[0].includes('registry_write_failed') && logC[0].includes('DisplayName') && logC[0].includes('EACCES'), '注册表拒写记具名本地诊断（含字段与原因）');
+    assert.equal(logC.some((m) => /success|ok|已登记|成功/i.test(m)), false, '注册表拒写不谎称登记成功');
+    const logC2 = [];
+    aumid.registerAumid(appC, undefined, {
+      platform: 'win32',
+      env: { APPDATA: join(tempRoot, 'no-appdata'), ProgramData: join(tempRoot, 'no-programdata') },
+      existsSync: () => false,
+      execFile: () => { throw new Error('spawn EPERM synthetic'); },
+      log: (m) => logC2.push(m)
+    });
+    assert.ok(logC2.length === 1 && logC2[0].includes('registry_write_failed'), 'exec 同步抛错同样记具名诊断不吞');
+    // 非 Windows 无操作
+    const appD = { ids: [], setAppUserModelId(id) { this.ids.push(id); } };
+    const regD = [];
+    aumid.registerAumid(appD, copiedIcon, {
+      platform: 'darwin',
+      env: {},
+      existsSync: () => false,
+      execFile: (...args) => { regD.push(args); },
+      log: () => {}
+    });
+    assert.equal(appD.ids.length, 0, '非 Windows 不调 setAppUserModelId');
+    assert.equal(regD.length, 0, '非 Windows 无 reg 调用');
+    // 不匹配旧值具名迁移：运行值 vs 打包值不一致时以打包 appId 为准并告警
+    const driftLog = [];
+    assert.equal(aumid.resolveAumidAppId('com.xingyuzhong.juscite', aumid.PACKAGED_APP_ID, (m) => driftLog.push(m)), aumid.PACKAGED_APP_ID, '不一致时以打包 appId 为准');
+    assert.ok(driftLog.some((m) => m.includes('legacy_app_user_model_id_mismatch') && m.includes('com.xingyuzhong.juscite')), '不匹配旧值具名告警迁移');
+    const matchLog = [];
+    assert.equal(aumid.resolveAumidAppId(aumid.PACKAGED_APP_ID, aumid.PACKAGED_APP_ID, (m) => matchLog.push(m)), aumid.PACKAGED_APP_ID, '一致时返回打包 appId');
+    assert.equal(matchLog.length, 0, '一致时不产生告警');
+
+    // =========================================================================
+    // 源码接线静态对账（配合上面行为断言，确保真实接线不空壳）
+    // =========================================================================
+    const indexSrc = readFileSync(join(shellRoot, 'src/main/index.ts'), 'utf8');
+    assert.ok(indexSrc.includes('const windows = new Map<number, BrowserWindow>()'), 'index.ts 存在 windows 登记表');
+    assert.ok(indexSrc.includes('windows.set(window.id, window)') && indexSrc.includes("window.webContents.on('destroyed'") && indexSrc.includes('windows.delete(window.id)'), 'windows Map 建窗登记/destroyed 注销接线在位');
+    assert.ok(indexSrc.includes('if (mainWindow === window) mainWindow = null'), '主窗销毁不清其他窗口（仅同窗才清主窗引用）');
+    assert.ok(indexSrc.includes('Menu.setApplicationMenu(null)') && indexSrc.includes("role: 'appMenu'"), '平台菜单策略静态在位');
+    assert.ok(indexSrc.includes('attachContextMenu(window)') && indexSrc.includes("webContents.on('context-menu'"), '每窗 context-menu 挂载在位');
+    assert.ok(indexSrc.includes('registerAumid(app, prepareNotificationIcon()') && indexSrc.includes('copyNotificationIcon('), 'AUMID 登记与 userData 图标复制接线在位');
+    assert.ok(indexSrc.includes('void askCloseBehavior(window)') && indexSrc.includes('closeAskPending'), '关闭询问绑定发起窗与防重在位');
+    const filesSrc = readFileSync(join(shellRoot, 'src/main/files.ts'), 'utf8');
+    assert.ok(filesSrc.includes('await shell.trashItem(absolute)'), 'files.ts 删除走 shell.trashItem 异步');
+    assert.ok(filesSrc.includes('删除进回收站失败: ${absolute}'), 'files.ts 失败抛带路径具名错误');
+    assert.ok(!filesSrc.includes('rmSync(absolute'), 'files.ts 删除路径不再落 rmSync 永久删');
+    assert.ok(filesSrc.includes('export function resolveInside'), 'resolveInside 边界原样保留');
+    const settingsSrc = readFileSync(join(shellRoot, 'src/main/settings.ts'), 'utf8');
+    assert.ok(settingsSrc.includes("export type CloseBehavior = 'ask' | 'quit' | 'minimize_to_tray'") && settingsSrc.includes('export function normalizeCloseBehavior'), 'settings.ts 三态与归一化纯函数在位');
+    assert.ok(settingsSrc.includes('legacyRunInBackground') && !settingsSrc.includes('runInBackground: true'), 'settings.ts 旧 runInBackground 迁移且无双真源');
+    const ipcSrc = readFileSync(join(shellRoot, 'src/main/ipc.ts'), 'utf8');
+    assert.ok(ipcSrc.includes("put('window:new'") && ipcSrc.includes("put('window:setCloseAction'"), 'ipc.ts 两新 handler 注册');
+    assert.ok(ipcSrc.includes("'window:new', 'window:setCloseAction'"), 'registerIpc 白名单数组含两新通道');
+    assert.ok(ipcSrc.includes('ctx.isShellWindow?.(senderWindow)') && ipcSrc.includes('ctx.isShellWindow?.(host)'), '多窗口发送方核验接线在位');
+    assert.ok(ipcSrc.includes('BrowserWindow.fromWebContents(event.sender)') && ipcSrc.includes('handler(payload, event)'), 'desktop 命令按发送方窗口与 handler 透传 event 在位');
+    const provSrc = readFileSync(join(repo, 'plugins/dsh-engine/PROVENANCE.md'), 'utf8');
+    assert.ok(provSrc.includes('## P13-W33 ') && provSrc.includes('aumid.js:15-33') && provSrc.includes('window-close-coordinator.cjs'), 'PROVENANCE.md 登记 P13-W33 来源节（workspace-syncAI/doc-worker/desktop-helpers）');
+    for (const rel of ['aumid.js', 'main.js']) {
+      assert.ok(provSrc.includes(rel), 'PROVENANCE 来源文件登记: ' + rel);
+    }
+
+    console.log('[P13-W33] windows/menu/aumid/closeBehavior/trash/context-menu NO rig PASS');
+  } finally {
+    for (const shell of activeShells) {
+      try { shell.electron.app.quit(); } catch { /* dispose only */ }
+    }
+    await tick(60);
+    if (createdSyntheticIcon) { try { unlinkSync(syntheticIconPath); } catch { /* already gone */ } try { rmdirSync(iconDir); } catch { /* non-empty */ } }
+    try { rmSync(tempRoot, { recursive: true, force: true }); } catch { /* disposable temp */ }
+  }
+});

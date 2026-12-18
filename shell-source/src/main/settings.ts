@@ -48,6 +48,23 @@ export interface RendererSettingsSnapshot extends ShellSettings {
 /** Probe seam: force the plaintext-at-rest fallback branch (named, never silent). */
 export const KEYCHAIN_OFF_ENV = 'JUSCITE_KEYCHAIN_OFF';
 
+/** P13-W33 A0611：关闭窗口行为三态（ask=每次询问 / quit=退出 / minimize_to_tray=最小化到托盘）。 */
+export type CloseBehavior = 'ask' | 'quit' | 'minimize_to_tray';
+export const CLOSE_BEHAVIOR_VALUES: readonly CloseBehavior[] = ['ask', 'quit', 'minimize_to_tray'];
+export const DEFAULT_CLOSE_BEHAVIOR: CloseBehavior = 'ask';
+
+/**
+ * P13-W33 A0611：三态归一化＋历史值迁移。
+ * 合法三态原样；否则按旧 runInBackground 迁移（true→minimize_to_tray、false→quit）；
+ * 其余未知/缺失值回落默认 'ask'。
+ */
+export function normalizeCloseBehavior(closeBehavior: unknown, legacyRunInBackground?: unknown): CloseBehavior {
+  if (closeBehavior === 'ask' || closeBehavior === 'quit' || closeBehavior === 'minimize_to_tray') return closeBehavior;
+  if (legacyRunInBackground === true) return 'minimize_to_tray';
+  if (legacyRunInBackground === false) return 'quit';
+  return DEFAULT_CLOSE_BEHAVIOR;
+}
+
 /** One credential field, addressed in place on a settings document. */
 export interface SecretFieldRef {
   /** Dotted path, for named logs only (never the value). */
@@ -190,7 +207,7 @@ export interface ShellSettings {
   claw: Record<string, unknown>;
   schedule: Record<string, unknown>;
   updateBaseUrl: string;
-  runInBackground: boolean;
+  closeBehavior: CloseBehavior;
   [key: string]: unknown;
 }
 
@@ -337,7 +354,7 @@ export function defaultSettings(): ShellSettings {
     claw: defaultClawSettings(),
     schedule: defaultScheduleSettings(),
     updateBaseUrl: '',
-    runInBackground: true
+    closeBehavior: DEFAULT_CLOSE_BEHAVIOR
   };
 }
 
@@ -473,7 +490,20 @@ export class SettingsStore {
       try {
         const parsed = JSON.parse(readFileSync(candidate, 'utf8')) as Record<string, unknown>;
         // 学习迭代已砍（2026-11-24）：旧设置文件里残留的 learningIteration 键读入即丢弃，不再回写
-        const { learningIteration: _droppedLearningIteration, nativeAudit: _droppedNativeAudit, ...parsedRest } = parsed;
+        const {
+          learningIteration: _droppedLearningIteration,
+          nativeAudit: _droppedNativeAudit,
+          runInBackground: legacyRunInBackground,
+          closeBehavior: rawCloseBehavior,
+          ...parsedRest
+        } = parsed;
+        // P13-W33 A0611：closeBehavior 三态归一化＋runInBackground 历史值迁移（只读归一，不丢语义）。
+        const closeBehavior = normalizeCloseBehavior(rawCloseBehavior, legacyRunInBackground);
+        if (rawCloseBehavior !== undefined && rawCloseBehavior !== closeBehavior) {
+          this.logNamed(`settings: unknown closeBehavior ${JSON.stringify(rawCloseBehavior)} fell back to '${closeBehavior}' (${SETTINGS_FILE_NAME})`);
+        } else if (rawCloseBehavior === undefined && typeof legacyRunInBackground === 'boolean') {
+          this.logNamed(`settings: migrated legacy runInBackground=${legacyRunInBackground} -> closeBehavior='${closeBehavior}' (${SETTINGS_FILE_NAME})`);
+        }
         const runtimeRawRaw = ((parsed['agents'] as Record<string, unknown> | undefined)?.['juscite'] ?? {}) as Record<string, unknown>;
         // A04 登录面已砍（2026-11-24 #100）：旧设置里残留的 authMode 键（含
         // 'chatgpt'）读入即丢弃，不再回写（壳 UI/IPC/工具三通道同步退役）。
@@ -492,6 +522,7 @@ export class SettingsStore {
           claw,
           schedule: { ...defaultScheduleSettings(), ...((parsed['schedule'] as Record<string, unknown> | undefined) ?? {}) },
           write: { ...defaultWriteSettings(), ...((parsed['write'] as Record<string, unknown> | undefined) ?? {}) },
+          closeBehavior,
           agents: {
             juscite: {
               ...defaults.agents.juscite,
