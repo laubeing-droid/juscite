@@ -151,6 +151,9 @@ import { mountCaseExtraction } from './extraction.js'
 import { mountExtractionHealth } from './extraction-health.js'
 // P04-W07：用工与合规事项方法族结构化状态面（assessments/*，五类 kind 共表）。
 import { mountAssessments } from './assessments.js'
+// P04-W08（A1300/A0366）：模拟庭审四模式与执行立场编排（挂 /api/juscite-cases/trial* 与 exec-inv*）。
+import { mountTrialRehearsal } from './trial-rehearsal.js'
+import { mountExecutionInvestigation } from './execution-investigation.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-cases'
@@ -750,6 +753,8 @@ export function apply(ctx, config) {
   //    属 P04-W05（共享序在本包之后写本文件，开工时尚未落地），按共享序先挂本行，P04-W05
   //    落地后其 mountCaseAnalysis 行落在本行之前即可满足原锚点次序。──
   mountAssessments(ctx, { db: registry.cases.db, appendAudit: registry.cases.appendAudit.bind(registry.cases) })
+  mountTrialRehearsal(ctx, { db: registry.cases.db, evidenceStore, appendAudit: registry.cases.appendAudit.bind(registry.cases) })
+  mountExecutionInvestigation(ctx, { db: registry.cases.db, evidenceStore, appendAudit: registry.cases.appendAudit.bind(registry.cases) })
 }
 
 // ---------------------------------------------------------------------------

@@ -2960,11 +2960,13 @@
           h(CasePlaybook,{key:'playbook-'+selected.case.id,caseId:selected.case.id}),
           h(CaseThreads,{key:selected.case.id,caseId:selected.case.id,activeThreadId,onSelectThread}),
           h(CaseBlockersBanner,{key:'blockers-'+selected.case.id,caseId:selected.case.id}),
-          h('div', { role: 'tablist', 'aria-label': '案件资料', style: { display: 'flex',flexWrap:'wrap', gap: 8, marginBottom: 16 } }, [['nodes','工作节点'],['tasks','关联待办'],['deadlines','法律期限'],['schedule','办案日程'],['hearings','庭期'],['parties','当事人'],['evidence','证据材料'],['analysis','案件分析'],['facts','事实候选'],['factsheet','事实底稿'],['chronology','编年史'],['interview','问卷文件'],['mail','回邮短码'],['notes','办案笔记'],['profile','画像待核'],['processing','合规登记'],['filings','实体合规'],['own-words','法官原话'],['docket','来文监查'],['syllogism','三段论'],['folders','案卷夹'],['archive','结案案卷']].map(([key, label]) => button(label, () => setTab(key), false, { key, role: 'tab', 'aria-selected': tab === key }))),
+          h('div', { role: 'tablist', 'aria-label': '案件资料', style: { display: 'flex',flexWrap:'wrap', gap: 8, marginBottom: 16 } }, [['nodes','工作节点'],['tasks','关联待办'],['deadlines','法律期限'],['schedule','办案日程'],['hearings','庭期'],['parties','当事人'],['evidence','证据材料'],['analysis','案件分析'],['trial','模拟庭审'],['execution','执行立场'],['facts','事实候选'],['factsheet','事实底稿'],['chronology','编年史'],['interview','问卷文件'],['mail','回邮短码'],['notes','办案笔记'],['profile','画像待核'],['processing','合规登记'],['filings','实体合规'],['own-words','法官原话'],['docket','来文监查'],['syllogism','三段论'],['folders','案卷夹'],['archive','结案案卷']].map(([key, label]) => button(label, () => setTab(key), false, { key, role: 'tab', 'aria-selected': tab === key }))),
           tab === 'factsheet' && h(FactSheetPanel, { key: 'factsheet-' + selected.case.id, caseId: selected.case.id }),
           tab === 'chronology' && h(ChronologyPanel, { key: 'chronology-' + selected.case.id, caseId: selected.case.id }),
           tab === 'facts' && h(CaseFactCandidates,{key:'facts-'+selected.case.id,caseId:selected.case.id}),
           tab === 'analysis' && h(CaseAnalysis,{key:selected.case.id,caseId:selected.case.id,onTab:setTab}),
+          tab === 'trial' && h(TrialRehearsalPanel,{key:'trial-'+selected.case.id,caseId:selected.case.id,evidence,parties,caseRevision:selected.case.revision,api:caseRequest}),
+          tab === 'execution' && h(ExecutionStancePanel,{key:'exec-'+selected.case.id,caseId:selected.case.id,evidence,parties,caseRevision:selected.case.revision,api:caseRequest}),
           tab === 'processing' && h(ComplianceRegisterTab,{key:'register-'+selected.case.id,caseId:selected.case.id}),
           tab === 'filings' && h(EntityComplianceTab,{key:'register-'+selected.case.id,caseId:selected.case.id}),
           tab === 'profile' && h(ExtractionProfileTab, { key:'register-'+selected.case.id,caseId: selected.case.id, caseRevision: selected.case.revision, onChanged: () => open(selected.case.id) }),
@@ -4887,6 +4889,291 @@
           clock.status === 'open' ? button('创建提醒', () => remind(entry, index), busy, { 'data-leave-remind': index }) : null,
           clock.status === 'open' ? button('标记已处理', () => markDone(entry, index), busy) : null)))))
         : h('p', { style: { color: color.muted } }, '本顾问事项暂无休假登记；登记后逐 clock 显示义务人/触发事实/暂停规则/引用。'))
+  }
+
+  async function loadCatalogModels() {
+    const request = window.jusciteRuntimeRequest || window.dsGui?.runtimeRequest
+    if (typeof request !== 'function') return []
+    const response = await request('/v1/runtime/models', 'GET')
+    if (!response || !response.ok) return []
+    let data = {}
+    try { data = JSON.parse(response.body || '{}') } catch { return [] }
+    const ids = []
+    const add = id => { if (typeof id === 'string' && id.trim() && !ids.includes(id.trim())) ids.push(id.trim()) }
+    for (const key of ['primary', 'pro', 'flash']) add(data.catalog?.[key])
+    for (const entry of data.catalog?.entries || []) add(entry)
+    for (const provider of data.providers || []) for (const item of provider.models || []) add(typeof item === 'string' ? item : item?.modelID ?? item?.id)
+    return ids
+  }
+
+  /* P04-W08（A1300）：案件详情「模拟庭审」tab——四模式卡片、角色模型下拉（读现模型目录）、
+     证据/焦点多选、回合列表（human 深色 / assumption 黄标 / cited 来源链接）、等待人工发言、
+     partial/cancelled 失败角色与 usage 对账、报告与 DOCX 导出、按 run id 恢复。 */
+  function TrialRehearsalPanel({ caseId, evidence = [], parties = [], caseRevision, api: call }) {
+    const [mode, setMode] = useState('procedure')
+    const [models, setModels] = useState([])
+    const [roleModels, setRoleModels] = useState({ plaintiff: '', defendant: '', judge: '' })
+    const [roleParties, setRoleParties] = useState({ plaintiff: '', defendant: '', judge: '' })
+    const [evidenceIds, setEvidenceIds] = useState([])
+    const [focusPick, setFocusPick] = useState([])
+    const [focusInput, setFocusInput] = useState('')
+    const [level, setLevel] = useState('first')
+    const [rounds, setRounds] = useState(3)
+    const [runs, setRuns] = useState([])
+    const [run, setRun] = useState(null)
+    const [turns, setTurns] = useState([])
+    const [failures, setFailures] = useState([])
+    const [speech, setSpeech] = useState('')
+    const [report, setReport] = useState(null)
+    const [exported, setExported] = useState(null)
+    const [waitingHint, setWaitingHint] = useState('')
+    const [notice, setNotice] = useState('')
+    const [error, setError] = useState('')
+    const [busy, setBusy] = useState(false)
+    const runOp = async (fn, ok) => {
+      setBusy(true); setError(''); setNotice('')
+      try { const value = await fn(); if (ok) setNotice(ok); return value }
+      catch (e) { setError((e.payload?.code ? e.payload.code + ' · ' : '') + (e.message || '操作未完成')); return null }
+      finally { setBusy(false) }
+    }
+    const loadItem = async id => {
+      const item = await call('/trial/item?id=' + encodeURIComponent(id))
+      setRun(item.run); setTurns(item.turns || []); setFailures(item.failures || [])
+      if (item.report) setReport(item.report)
+      return item
+    }
+    const loadRuns = async () => {
+      const list = await call('/trial/runs?caseId=' + encodeURIComponent(caseId))
+      const items = list.items || []
+      setRuns(items)
+      let target = ''
+      try {
+        const saved = window.sessionStorage?.getItem('juscite-trial-run:' + caseId)
+        if (saved && items.some(r => r.id === saved)) target = saved
+      } catch { /* sessionStorage 不可用则退回最新 run */ }
+      if (!target && items[0]) target = items[0].id
+      if (target) await loadItem(target)
+      return list
+    }
+    useEffect(() => {
+      let active = true
+      loadCatalogModels().then(list => {
+        if (!active) return
+        setModels(list)
+        setRoleModels(prev => ({ plaintiff: prev.plaintiff || list[0] || '', defendant: prev.defendant || list[1] || list[0] || '', judge: prev.judge || list[2] || list[0] || '' }))
+      }).catch(() => {})
+      loadRuns().catch(e => { if (active) setError(e.message) })
+      return () => { active = false }
+    }, [caseId])
+    const pickRun = id => runOp(async () => {
+      try { window.sessionStorage?.setItem('juscite-trial-run:' + caseId, id) } catch { /* ignore */ }
+      setReport(null); setExported(null); setWaitingHint(''); await loadItem(id)
+    })
+    const toggle = (list, setList, id) => setList(list.includes(id) ? list.filter(x => x !== id) : [...list, id])
+    const modelSelect = (role, label) => h('label', { key: role, style: { display: 'grid', gap: 4 } }, label,
+      h('select', { 'aria-label': label + '模型', 'data-trial-role-model': role, value: roleModels[role], style: control, disabled: busy, onChange: e => setRoleModels(prev => ({ ...prev, [role]: e.target.value })) },
+        h('option', { value: '' }, models.length ? '请选择模型' : '模型目录不可用'),
+        ...models.map(m => h('option', { key: m, value: m }, m))),
+      h('select', { 'aria-label': label + '委托人绑定', 'data-trial-role-party': role, value: roleParties[role], style: control, disabled: busy, onChange: e => setRoleParties(prev => ({ ...prev, [role]: e.target.value })) },
+        h('option', { value: '' }, '不绑定 partyId'),
+        ...(parties || []).map(p => h('option', { key: p.id, value: p.id }, `${p.name} · ${p.role || '当事人'} · ${p.id}`))))
+    const focusOptions = mode === 'debate'
+      ? [...new Set([...evidence.filter(e => evidenceIds.includes(e.id)).map(e => '证据焦点：' + e.name), ...focusPick])]
+      : []
+    const start = () => runOp(async () => {
+      const roles = ['plaintiff', 'defendant', 'judge'].filter(role => roleModels[role]).map(role => ({ role, model: roleModels[role], ...(roleParties[role] ? { partyId: roleParties[role] } : {}) }))
+      const focusIds = mode === 'debate' ? [...new Set([...focusOptions, ...focusInput.split(/[\n,，]/).map(s => s.trim()).filter(Boolean)])] : []
+      const value = await call('/trial/start', { caseId, mode, roles, evidenceIds, focusIds, level, rounds: Number(rounds) || 3 })
+      try { window.sessionStorage?.setItem('juscite-trial-run:' + caseId, value.run.id) } catch { /* ignore */ }
+      setReport(null); setExported(null); setWaitingHint('')
+      await loadItem(value.run.id); await loadRuns()
+      return value
+    }, '演练已创建')
+    const advance = () => runOp(async () => {
+      const value = await call('/trial/advance', { id: run.id, expectedRevision: run.revision })
+      setWaitingHint(value.status === 'waiting' ? `需人工发言：${value.stage} · ${value.nextRole || ''}${value.hint ? ' · ' + value.hint : ''}` : '')
+      await loadItem(run.id); return value
+    })
+    const speak = () => runOp(async () => {
+      const value = await call('/trial/speak', { id: run.id, text: speech, expectedRevision: run.revision })
+      setSpeech('')
+      setWaitingHint(value.status === 'waiting' ? `仍需人工发言：${value.stage} · ${value.nextRole || ''}` : '')
+      await loadItem(run.id); return value
+    })
+    const cancel = () => runOp(async () => { const value = await call('/trial/cancel', { id: run.id }); setWaitingHint(''); await loadItem(run.id); return value }, '已取消演练')
+    const makeReport = () => runOp(async () => { const value = await call('/trial/report?id=' + encodeURIComponent(run.id)); setReport(value); return value })
+    const exportDocx = () => runOp(async () => {
+      const author = (window.prompt('导出 author（署名）', '合成律师') || '').trim()
+      if (!author) return
+      const value = await call('/trial/export', { id: run.id, author, expectedRevision: run.revision })
+      setExported(value); setNotice('DOCX 已生成：' + value.filename); return value
+    })
+    const badge = turn => {
+      const base = { display: 'inline-block', padding: '1px 6px', borderRadius: 4, fontSize: 12, marginRight: 6 }
+      if (turn.kind === 'human') return h('span', { 'data-trial-kind': 'human', style: { ...base, background: '#1f2937', color: '#fff' } }, '人类陈述')
+      if (turn.kind === 'assumption') return h('span', { 'data-trial-kind': 'assumption', style: { ...base, background: '#fef3c7', color: '#92400e', border: '1px solid #f59e0b' } }, '模型假设 · 推演估计')
+      if (turn.kind === 'cited') return h('a', { 'data-trial-kind': 'cited', href: '#evidence-' + encodeURIComponent(turn.speaker || ''), style: { ...base, background: '#e0f2fe', color: '#075985' } }, '引用原文 · ' + (turn.text || turn.speaker))
+      return h('span', { 'data-trial-kind': turn.kind || 'model', style: { ...base, background: '#e5e7eb', color: '#374151' } }, '演练发言')
+    }
+    const modeStatus = run ? (run.status === 'waiting' ? '等待人工发言' : run.status === 'partial' ? '部分失败（partial）' : run.status === 'completed' ? '已完成' : run.status === 'cancelled' ? '已取消' : '进行中') : ''
+    const modeName = { procedure: '一二审阶段', judge: '法官视角', adversarial: '对抗质证', debate: '焦点辩论' }[run?.mode] || run?.mode || ''
+    return h('section', { 'aria-label': '模拟庭审演练', 'data-trial-panel': true, style: { lineHeight: 1.6 } },
+      h('h3', null, '模拟庭审（四模式）'),
+      h('p', { style: { color: color.muted } }, '演练仅为模拟，不是真实庭审笔录或法院认定；等待人工发言时立即停住，回复后只推进一步。'),
+      h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 8 } }, [['procedure', '一二审阶段'], ['judge', '法官视角'], ['adversarial', '对抗质证'], ['debate', '焦点辩论']].map(([key, label]) => h('button', { key, type: 'button', 'data-trial-mode': key, 'aria-pressed': mode === key, onClick: () => setMode(key), disabled: busy, style: mode === key ? primaryControl : control }, label))),
+      h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 12, marginBottom: 8 } }, modelSelect('plaintiff', '原告代理人'), modelSelect('defendant', '被告代理人'), modelSelect('judge', '审判长')),
+      h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', marginBottom: 8 } },
+        h('label', null, '审级 ', h('select', { 'aria-label': '审级', 'data-trial-level': true, value: level, style: control, onChange: e => setLevel(e.target.value) }, h('option', { value: 'first' }, '一审'), h('option', { value: 'second' }, '二审'))),
+        h('label', null, '辩论轮数 ', h('input', { 'aria-label': '辩论轮数', 'data-trial-rounds': true, type: 'number', min: 1, max: 10, value: rounds, style: { ...control, width: 70 }, onChange: e => setRounds(e.target.value) })),
+        h('span', { style: { color: color.muted } }, '模式：' + mode)),
+      h('fieldset', { style: { border: '1px solid ' + color.border, padding: 8, marginBottom: 8 } },
+        h('legend', null, '所选证据（从本案 /evidence 列表）'),
+        evidence.length ? evidence.map(e => h('label', { key: e.id, style: { display: 'block' } }, h('input', { type: 'checkbox', 'data-trial-evidence': e.id, checked: evidenceIds.includes(e.id), onChange: () => toggle(evidenceIds, setEvidenceIds, e.id) }), `${e.name} · ${e.id}${e.hasText === false ? ' · 无正文（质证将被拒）' : ''}`)) : h('p', { style: { color: color.muted } }, '本案暂无证据登记')),
+      mode === 'debate' && h('fieldset', { style: { border: '1px solid ' + color.border, padding: 8, marginBottom: 8 } },
+        h('legend', null, '焦点选择（debate 模式）'),
+        focusOptions.map(f => h('label', { key: f, style: { display: 'block' } }, h('input', { type: 'checkbox', 'data-trial-focus': f, checked: focusPick.includes(f) || evidenceIds.some(id => f === '证据焦点：' + (evidence.find(e => e.id === id)?.name || '')), onChange: () => toggle(focusPick, setFocusPick, f) }), f)),
+        h('input', { 'aria-label': '自定义焦点', 'data-trial-focus-custom': true, placeholder: '自定义焦点，逗号分隔', value: focusInput, style: { ...control, width: '100%', marginTop: 4 }, onChange: e => setFocusInput(e.target.value) })),
+      h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 8, alignItems: 'center' } },
+        button('开始演练', start, busy || !Object.values(roleModels).some(Boolean)),
+        runs.length > 1 && h('label', null, '历史演练 ', h('select', { 'aria-label': '历史演练', value: run?.id || '', style: control, onChange: e => pickRun(e.target.value) }, runs.map(r => h('option', { key: r.id, value: r.id }, `${r.mode} · ${r.status} · ${new Date(r.updatedAt).toLocaleString()}`))))),
+      error && h('p', { role: 'alert', 'data-trial-error': true, style: { color: color.danger } }, error),
+      notice && h('p', { role: 'status', 'data-trial-notice': true, style: { color: color.muted } }, notice),
+      run && h('section', { 'aria-label': '演练回合列表', 'data-trial-run': run.id },
+        h('h4', null, `演练 ${run.id} · ${modeName} · ${modeStatus}`),
+        h('p', null, `阶段 ${run.stage} · 第 ${run.round} 轮 · nextRole ${run.nextRole || ''} · r${run.revision}`),
+        run.status === 'partial' && h('div', { 'data-trial-partial': true, style: { color: color.danger } },
+          h('p', null, '真实 partial：以下角色/回合失败，未整组假成功。'),
+          failures.length ? failures.map((f, i) => h('p', { key: i }, `${f.role} · ${f.stage} · 第 ${f.round} 轮 · ${f.code} · ${f.message}`)) : h('p', null, '失败详情缺失'),
+          h('p', { 'data-trial-usage': true, style: { color: color.muted } }, 'usage 对账：失败回合不并入成功用量')),
+        waitingHint && h('p', { 'data-trial-waiting-note': true, role: 'status', style: { background: '#fef3c7', padding: 6 } }, waitingHint),
+        h('div', { style: { marginTop: 8 } },
+          turns.map(t => h('div', { key: t.id, 'data-trial-turn': t.seq, style: { padding: '6px 0', borderBottom: '1px solid ' + color.border } },
+            badge(t),
+            h('span', { style: { color: color.muted, fontSize: 12 } }, `#${t.seq} · ${t.roleLabel} · ${t.stageLabel} · 第 ${t.round} 轮`),
+            h('div', { style: { whiteSpace: 'pre-wrap' } }, t.text || '（空）'),
+            t.usage && (t.usage.totalTokens || t.usage.promptTokens || t.usage.input) ? h('small', { style: { color: color.muted } }, ' usage ' + JSON.stringify(t.usage)) : null))),
+        h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 } },
+          h('input', { 'aria-label': '演练发言', 'data-trial-speech': true, value: speech, placeholder: run.waiting ? '等待人工发言，请在此输入' : '仅等待人工发言时可提交', disabled: busy || !run.waiting, style: { ...control, flex: '1 1 300px' }, onChange: e => setSpeech(e.target.value) }),
+          button('提交发言', speak, busy || !run.waiting || !speech.trim()),
+          button('下一步', advance, busy || ['completed', 'cancelled', 'partial'].includes(run.status)),
+          button('取消演练', cancel, busy || ['completed', 'cancelled'].includes(run.status)),
+          button('生成报告', makeReport, busy),
+          button('导出 DOCX', exportDocx, busy || !run)),
+        report && h('section', { 'aria-label': '演练报告', 'data-trial-report': true, style: { marginTop: 8, padding: 10, background: color.card } },
+          h('h4', null, `演练报告 · ${report.mode} · ${report.status}${report.partial ? ' · partial' : ''}`),
+          h('pre', { style: { whiteSpace: 'pre-wrap', maxHeight: 320, overflow: 'auto' } }, report.markdown || '')),
+        exported && h('p', { 'data-trial-export': true, role: 'status' }, `DOCX：${exported.filename} · ${exported.path || ''} · ${exported.bytes ?? ''} 字节（docs/review/revisions）`)))
+  }
+
+  /* P04-W08（A0366）：案件详情「执行立场」tab——立场三选（申请执行人/被执行人/待确认）、
+     委托 partyId 下拉（确认唯一）、开始编排、四阶段与报告（三栏分列、待核黄标、债务人防御立场）、
+     换委托人或材料更新后显示已失效（stale）横幅与原因，旧报告只读可查。 */
+  function ExecutionStancePanel({ caseId, evidence = [], parties = [], caseRevision, api: call }) {
+    const [stance, setStance] = useState('unknown')
+    const [partyId, setPartyId] = useState('')
+    const [materialIds, setMaterialIds] = useState([])
+    const [runs, setRuns] = useState([])
+    const [run, setRun] = useState(null)
+    const [report, setReport] = useState(null)
+    const [staleInfo, setStaleInfo] = useState(null)
+    const [notice, setNotice] = useState('')
+    const [error, setError] = useState('')
+    const [busy, setBusy] = useState(false)
+    const nameCount = new Map()
+    for (const p of parties || []) nameCount.set(p.name, (nameCount.get(p.name) || 0) + 1)
+    const duplicateNames = new Set([...nameCount.entries()].filter(([, count]) => count > 1).map(([name]) => name))
+    const op = async (fn, ok) => {
+      setBusy(true); setError(''); setNotice('')
+      try { const value = await fn(); if (ok) setNotice(ok); return value }
+      catch (e) {
+        setError((e.payload?.code ? e.payload.code + ' · ' : '') + (e.message || '操作未完成'))
+        if (e.payload?.stale) setStaleInfo({ stale: true, reasons: e.payload.reasons || [] })
+        return null
+      } finally { setBusy(false) }
+    }
+    const loadItem = async id => {
+      const item = await call('/exec-inv/item?id=' + encodeURIComponent(id))
+      setRun(item.run)
+      setStaleInfo(item.stale ? { stale: true, reasons: item.reasons || [] } : null)
+      if (item.report) setReport(item.report)
+      return item
+    }
+    const loadRuns = async () => {
+      const list = await call('/exec-inv/runs?caseId=' + encodeURIComponent(caseId))
+      const items = list.items || []
+      setRuns(items)
+      if (items[0]) await loadItem(items[0].id)
+      return list
+    }
+    useEffect(() => { loadRuns().catch(e => setError(e.message)) }, [caseId])
+    const start = () => op(async () => {
+      const value = await call('/exec-inv/stance', { caseId, stance, partyId, partyRevision: caseRevision, ...(materialIds.length ? { materialIds } : {}) })
+      setReport(null); setStaleInfo(null)
+      await loadItem(value.run.id); await loadRuns()
+      return value
+    }, '执行立场编排已建立')
+    const runOne = phase => op(async () => { const value = await call('/exec-inv/phase', { id: run.id, phase, expectedRevision: run.revision }); await loadItem(run.id); return value })
+    const publish = () => op(async () => {
+      const value = await call('/exec-inv/publish', { id: run.id, expectedRevision: run.revision })
+      await loadItem(run.id)
+      if (value.stale) { setStaleInfo({ stale: true, reasons: value.reasons || [] }); if (value.report) setReport(value.report) }
+      else { setReport(value.report); setStaleInfo(null) }
+      return value
+    }, '报告已发布')
+    const showReport = () => op(async () => {
+      const value = await call('/exec-inv/report?id=' + encodeURIComponent(run.id))
+      if (value.report) setReport(value.report)
+      setStaleInfo(value.stale ? { stale: true, reasons: value.reasons || [] } : null)
+      return value
+    })
+    const PHASES = [['prompt_asset', '提示资产'], ['objection', '异议'], ['compliance', '合规'], ['settlement', '和解']]
+    const phaseView = (phase, label) => {
+      const entry = run?.phase?.[phase]
+      const nextPhase = PHASES.find(([key]) => !run?.phase?.[key])?.[0]
+      const isNext = !entry && nextPhase === phase
+      return h('div', { key: phase, 'data-exec-phase': phase, style: { border: '1px solid ' + color.border, padding: 8, marginBottom: 8 } },
+        h('div', { style: { display: 'flex', gap: 8, alignItems: 'center' } },
+          h('strong', null, label), h('span', { style: { color: color.muted } }, entry?.status || '未执行'),
+          isNext && button('运行' + label, () => runOne(phase), busy || run?.stale || run?.status === 'published')),
+        entry?.status === 'completed' && h('div', null,
+          h('div', null, h('span', { 'data-exec-column': 'materials' }, '引用材料：'), (entry.columns?.materials || []).map((line, i) => h('p', { key: 'm' + i, style: { margin: '2px 0' } }, line))),
+          h('div', null, h('span', { 'data-exec-column': 'adjudicated' }, '裁判认定：'), (entry.columns?.adjudicated || []).map((line, i) => h('p', { key: 'a' + i, style: { margin: '2px 0' } }, line))),
+          h('div', null, h('span', { 'data-exec-column': 'counsel' }, '律师判断：'), (entry.columns?.counsel || []).map((line, i) => h('p', { key: 'c' + i, style: { margin: '2px 0' } }, line))),
+          String(entry.markedText || '').split(/\r?\n/).some(line => line.includes('待核')) && h('p', { 'data-exec-pending': true, style: { background: '#fef3c7', padding: 4 } }, '含未核法条/豁免事项：已逐行标「待核」')),
+        entry?.status === 'failed' && h('p', { style: { color: color.danger } }, (entry.error?.code || '') + ' · ' + (entry.error?.message || '')))
+    }
+    return h('section', { 'aria-label': '执行立场编排', 'data-exec-panel': true, style: { lineHeight: 1.6 } },
+      h('h3', null, '执行立场编排'),
+      h('p', { style: { color: color.muted } }, '律师显式选定我方是申请执行人还是被执行人并确认唯一委托人 partyId 后才生成；不从原告/被告自动推断，变更后旧结果标失效只读。'),
+      h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginBottom: 8 } },
+        h('label', null, '立场 ', h('select', { 'aria-label': '执行立场', 'data-exec-stance': true, value: stance, style: control, onChange: e => setStance(e.target.value) },
+          h('option', { value: 'creditor' }, '申请执行人（债权人）'), h('option', { value: 'debtor' }, '被执行人（债务人）'), h('option', { value: 'unknown' }, '待确认'))),
+        h('label', null, '委托 partyId ', h('select', { 'aria-label': '委托 partyId', 'data-exec-party': true, value: partyId, style: control, onChange: e => setPartyId(e.target.value) },
+          h('option', { value: '' }, '请选择（同名需明确选择具体 partyId）'),
+          (parties || []).map(p => h('option', { key: p.id, value: p.id }, `${p.name} · ${p.role || ''} · ${p.id}${duplicateNames.has(p.name) ? '（同名多个）' : ''}`)))),
+        h('span', { style: { color: color.muted } }, `案件版本 r${caseRevision ?? '?'}`)),
+      h('fieldset', { style: { border: '1px solid ' + color.border, padding: 8, marginBottom: 8 } },
+        h('legend', null, '冻结来源材料（可选）'),
+        (evidence || []).map(e => h('label', { key: e.id, style: { display: 'block' } }, h('input', { type: 'checkbox', 'data-exec-material': e.id, checked: materialIds.includes(e.id), onChange: () => setMaterialIds(materialIds.includes(e.id) ? materialIds.filter(x => x !== e.id) : [...materialIds, e.id]) }), `${e.name} · ${e.id}`)),
+        !(evidence || []).length && h('span', { style: { color: color.muted } }, '本案暂无证据登记')),
+      h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 8, alignItems: 'center' } },
+        button('开始编排', start, busy || !partyId || !caseRevision),
+        runs.length > 1 && h('label', null, '历史编排 ', h('select', { 'aria-label': '历史编排', value: run?.id || '', style: control, onChange: e => op(() => loadItem(e.target.value)) }, runs.map(r => h('option', { key: r.id, value: r.id }, `${r.stance} · ${r.status}${r.stale ? ' · 已失效' : ''}`))))),
+      error && h('p', { role: 'alert', 'data-exec-error': true, style: { color: color.danger } }, error),
+      notice && h('p', { role: 'status', 'data-exec-notice': true, style: { color: color.muted } }, notice),
+      run && h('section', { 'aria-label': '编排阶段', 'data-exec-run': run.id },
+        h('h4', null, `编排 ${run.id} · ${run.stance === 'debtor' ? '被执行人（防御立场）' : run.stance === 'creditor' ? '申请执行人（可执行线索）' : '立场待确认'} · ${run.status}${run.stale ? ' · 已失效（stale）' : ''}`),
+        run.stance === 'debtor' && h('p', { 'data-exec-defense': true, style: { padding: 6, background: '#fef3c7' } }, '本报告服务防御立场'),
+        staleInfo?.stale && h('div', { 'data-exec-stale': true, role: 'alert', style: { color: color.danger, padding: 6, border: '1px solid ' + color.danger } },
+          h('strong', null, '已失效（stale）'), h('span', null, '：' + (staleInfo.reasons || []).join('；') + '（旧报告只读可查，不充当前报告）')),
+        PHASES.map(([key, label]) => phaseView(key, label)),
+        h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 } },
+          button('发布报告', publish, busy || run.stale || (['active', 'partial'].includes(run.status) && !PHASES.every(([k]) => run.phase?.[k]?.status === 'completed'))),
+          button('查看报告', showReport, busy)),
+        report && h('section', { 'aria-label': '执行立场报告', 'data-exec-report': true, 'data-exec-readonly': staleInfo?.stale ? 'true' : 'false', style: { marginTop: 8, padding: 10, background: color.card } },
+          h('h4', null, `执行立场报告 · ${report.stanceLabel || report.stance} · ${report.status || ''}${staleInfo?.stale ? ' · 已失效（只读）' : ''}`),
+          report.defenseNotice && h('p', { 'data-exec-defense': true }, report.defenseNotice),
+          h('pre', { style: { whiteSpace: 'pre-wrap', maxHeight: 360, overflow: 'auto' } }, report.markdown || ''))))
   }
 
   export default { name: 'juscite-cases-client', inject: ['slots'], apply(ctx) {

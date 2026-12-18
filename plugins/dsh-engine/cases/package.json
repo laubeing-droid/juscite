@@ -62,6 +62,7 @@
     "evidence-suggestions.js",
     "selected-materials.js",
     "execution-investigation.js",
+    "trial-rehearsal.js",
     "material-pages.js",
     "material-excerpts.js",
     "page-vision-worker.py",

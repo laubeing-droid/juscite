@@ -1,7 +1,7 @@
 # assets-src 正本哈希基线（issue #6 批1-01 资产正本化；sha256sum 格式，仓库根 `sha256sum -c` 可验）
 # 正本=packaging/assets-src（git 管辖）；排除 __pycache__/.pyc；单文件上限 50MB（>52428800B 拒收）
 # 公共脱敏运行依赖=vendor/anonymizer-runtime（离线stage缓存；来源与版本见packaging/anonymizer-runtime-lock.json，保留各原许可）；NER/OCR私有模型不入册不随包
-# 12452 files, 1025953158 bytes
+# 12455 files, 1025978388 bytes
 51510a6e63c59a35d8a47fbaebdfb01bcc39c4ec7c8fc914f8839e9f2428c838  packaging/assets-src/anonymizer-runtime/dsh-bundle/SOURCE.md
 7992a39d6cde5e050eb78461a8bf9ad986175a94826e835c110b3967290bd249  packaging/assets-src/anonymizer-runtime/dsh-bundle/client/client.js
 6128720f70e860f58550266318ba9ce5f46b282de6fe9adaa78b78cd0592857c  packaging/assets-src/anonymizer-runtime/dsh-bundle/cordis.patch.yml
@@ -12142,6 +12142,9 @@ d5755faa019f179c01cd8cfe053b03b0d27d638711d445fe9e419fa1166443ed  packaging/asse
 e0d791acc6ac78b51d148c49b9372fa965cc4250c0134dab934152b27821f713  packaging/assets-src/skills/transaction_workflows/references/SOURCE.md
 7c66265a515c1be6d73d7ac7127664725cdbf99ef8942240faaa508149957b1c  packaging/assets-src/skills/transaction_workflows/references/entity-compliance.md
 67e791cc91d1ceb00f3885e2357708f255df68e3c273b8658ef74645ecc4c8f4  packaging/assets-src/skills/transaction_workflows/references/integration-management.md
+4c95fe4e828568382c67af426c6ab2740cdd9e98fae1fcccb2c2cfd3d0b4126b  packaging/assets-src/skills/trial-rehearsal/LICENSE.txt
+68ad6ecaef78cd012efa27e8605c1c36fd5aa6fb264bf09d6a65f354be1aac6f  packaging/assets-src/skills/trial-rehearsal/SOURCE.md
+621ef19835d99f6dc39aaf94596759464260f7eb20a18c15e5c726cda213ddc8  packaging/assets-src/skills/trial-rehearsal/references/roles.md
 3ddf9be5c28fe27dad143a5dc76eea25222ad1dd68934a047064e56ed2fa40c5  packaging/assets-src/skills/trial_scheduling_and_deadline_monitoring/LICENSE.txt
 4468d998a24a4eb4b47fdeec03f5ea79674f44c9261361aabc3412359602ae6f  packaging/assets-src/skills/trial_scheduling_and_deadline_monitoring/SKILL.md
 406625c26852813ca6f61c6cafbabd007afc28babcdc3e2611511bbe0d992e5a  packaging/assets-src/skills/trial_scheduling_and_deadline_monitoring/SOURCE.md

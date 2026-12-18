@@ -4571,3 +4571,661 @@ section('P04-W06', 'element-templates事实/争点/法律分析工作单元、�
     }
   }finally{await rig.close()}
 })
+
+
+section('P04-W08', '模拟庭审四模式、显式等待协议与执行立场编排', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { join } = await import('node:path');
+  const { writeFileSync, readFileSync, existsSync } = await import('node:fs');
+  const { setTimeout: sleep } = await import('node:timers/promises');
+
+  // —— 合成 fake transport：/v1/runtime/models + /v1/threads（含 interrupt/延迟） + docs /review/revisions ——
+  const readReq = async req => { const chunks = []; for await (const c of req) chunks.push(c); return Buffer.concat(chunks).toString('utf8'); };
+  let threadSeq = 0, turnSeq = 0, heldTurn = null, docsFail = false;
+  const submissions = [], docsRequests = [], interrupts = [], threads = [];
+  const liveTurns = new Map();
+  let turnScript = [];
+  const fake = {
+    script(list) { turnScript = list.slice(); },
+    held() { return heldTurn; },
+    release(text, usage) {
+      if (!heldTurn) return false;
+      liveTurns.set(heldTurn.turnId, { status: 'completed', items: [{ kind: 'assistant_text', text: text ?? heldTurn.text }], usage: usage ?? { promptTokens: 999, completionTokens: 1, totalTokens: 1000 } });
+      heldTurn = null; return true;
+    },
+    setTurn(turnId, state) { liveTurns.set(turnId, state); },
+    turnCount() { return liveTurns.size; },
+  };
+  const extra = async (req, res, url) => {
+    const reply = (data, status = 200) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(data)); return true; };
+    if (url.pathname === '/v1/runtime/models' && req.method === 'GET') {
+      return reply({
+        servedModel: 'syn-judge-model',
+        catalog: { primary: 'syn-judge-model', pro: 'syn-plaintiff-model', flash: 'syn-defendant-model', entries: ['syn-judge-model', 'syn-plaintiff-model', 'syn-defendant-model', 'syn-extra-model'] },
+        configured: true, source: 'pi-models',
+        providers: [{ id: 'syn-provider', name: '合成提供方', models: ['syn-judge-model', 'syn-plaintiff-model', 'syn-defendant-model', 'syn-extra-model'] }],
+      });
+    }
+    if (url.pathname === '/v1/dsh/plugin-api/api/juscite-docs/review/revisions' && req.method === 'POST') {
+      let body = {}; try { body = JSON.parse((await readReq(req)) || '{}'); } catch {}
+      docsRequests.push(body);
+      if (docsFail) return reply({ ok: false, code: 'synthetic_docs_failure', message: 'synthetic docs failure' }, 500);
+      return reply({ ok: true, path: 'synthetic/' + body.filename, filename: body.filename, bytes: (body.text || '').length, base64: 'UEsDBAo=' });
+    }
+    if (!url.pathname.startsWith('/v1/threads')) return false;
+    const parts = url.pathname.split('/').filter(Boolean);
+    if (parts.length === 2 && req.method === 'POST') {
+      let body = {}; try { body = JSON.parse((await readReq(req)) || '{}'); } catch {}
+      threads.push(body);
+      return reply({ id: 'w08-thread-' + (++threadSeq), mode: body.mode || 'agent' });
+    }
+    if (parts.length === 4 && parts[3] === 'turns' && req.method === 'POST') {
+      let body = {}; try { body = JSON.parse((await readReq(req)) || '{}'); } catch {}
+      const threadId = decodeURIComponent(parts[2]);
+      const seq = ++turnSeq;
+      const turnId = 'w08-turn-' + seq;
+      submissions.push({ seq, threadId, turnId, prompt: body.prompt, mode: body.mode, toolPolicy: body.toolPolicy, clientRequestId: body.clientRequestId, displayText: body.displayText });
+      const step = turnScript.shift();
+      if (!step) { liveTurns.set(turnId, { status: 'failed', error: { code: 'unexpected_synthetic_turn', message: 'unexpected turn: ' + (body.displayText || '') } }); return reply({ turnId }); }
+      if (step.expired) { liveTurns.set(turnId, { status: 'expired', error: { code: 'wait_expired', message: '等待过期' } }); return reply({ turnId }); }
+      if (step.fail) { liveTurns.set(turnId, { status: 'failed', error: { code: step.fail, message: step.message || '模型不可用' } }); return reply({ turnId }); }
+      if (step.wait) { liveTurns.set(turnId, { status: 'running', items: [] }); heldTurn = { turnId, threadId, text: step.text || '合成延迟回应' }; return reply({ turnId }); }
+      liveTurns.set(turnId, { status: 'completed', items: [{ kind: 'assistant_text', text: step.text ?? ('合成演练发言# ' + seq) }], usage: step.usage ?? { promptTokens: 10 + seq, completionTokens: 5 + seq, totalTokens: 15 + 2 * seq } });
+      return reply({ turnId });
+    }
+    if (parts.length === 5 && parts[3] === 'turns' && req.method === 'GET') {
+      const state = liveTurns.get(decodeURIComponent(parts[4]));
+      return state ? reply(state) : reply({ message: 'turn not found' }, 404);
+    }
+    if (parts.length === 6 && parts[5] === 'interrupt' && req.method === 'POST') {
+      let body = {}; try { body = JSON.parse((await readReq(req)) || '{}'); } catch {}
+      const turnId = decodeURIComponent(parts[4]);
+      interrupts.push({ turnId, body });
+      const state = liveTurns.get(turnId);
+      if (state) liveTurns.set(turnId, { status: 'aborted', items: state.items || [] });
+      if (heldTurn && heldTurn.turnId === turnId) heldTurn = null;
+      return reply({ ok: true });
+    }
+    return false;
+  };
+
+  const rig = await absorbRig({ prefix: 'abs-p04-w08-', plugins: ['cases'], domain: 'cases', extra });
+  try {
+    const req = (path, body) => rig.request(path, body, 'cases');
+    const ok = async (path, body) => { const r = await req(path, body); assert.equal(r.status, 200, JSON.stringify(r.body)); return r.body; };
+    const bad = async (path, body, status, code) => {
+      const r = await req(path, body); assert.equal(r.status, status, JSON.stringify(r.body));
+      if (code) {
+        if (status === 400) assert.ok(r.body.reason === code || r.body.code === code || String(r.body.message || '').includes(code), JSON.stringify(r.body));
+        else assert.equal(r.body.code, code, JSON.stringify(r.body));
+      }
+      return r.body;
+    };
+
+    // ── 0. 合成案件 + 同名两 partyId + 3 份证据（其一仅 name 无正文诱饵）──
+    const created = await ok('/workbench/save', { title: 'P04-W08 合成庭审案', party: '合成原告公司', opponent: '合成被告公司', our_role: '原告代理人', case_type: 'civil_first', case_status: 'draft', opened_on: '2026-12-01', closed_on: '', amount_cents: 0, agency_fee_cents: '' });
+    const caseId = created.case.id;
+    let caseRevision = created.case.revision;
+    const pPrimary = created.parties.find(p => p.name === '合成原告公司');
+    assert.ok(pPrimary && pPrimary.id, '合成案件委托人 partyId');
+    const addA = await ok('/parties/add', { caseId, name: '合成同名公司', role: '申请执行人' });
+    const addB = await ok('/parties/add', { caseId, name: '合成同名公司', role: '被执行人' });
+    const sameNameIds = [addA.party.id, addB.party.id];
+    assert.notEqual(sameNameIds[0], sameNameIds[1], '同名不同 partyId 独立');
+    const addC = await ok('/parties/add', { caseId, name: '合成反诉被告', role: '反诉被告' });
+    const thirdParty = addC.party;
+    const partyList = await ok('/parties/list?caseId=' + encodeURIComponent(caseId));
+    assert.equal(partyList.parties.filter(p => p.name === '合成同名公司').length, 2);
+    const mkEvidence = async (name, text) => {
+      const path = join(rig.root, name);
+      writeFileSync(path, '合成原件 ' + name);
+      const { id } = await ok('/evidence', { caseId, name, fromPath: path });
+      if (text !== undefined) await ok('/evidence/text', { evidenceId: id, text });
+      return id;
+    };
+    const ev1 = await mkEvidence('证据一-合成设备买卖合同.txt', '第1页：合成设备买卖合同于2026年3月1日签订。\n\f第2页：合成公司已交付设备，合成相对方称未收到任何设备。');
+    const ev2 = await mkEvidence('证据二-合成付款凭证.txt', '第1页：合成付款凭证十万元，备注预付款。');
+    const decoy = await mkEvidence('诱饵证据-仅名称无正文.txt', undefined);
+    const citationText = `审判长归纳：风险依据为交付争议；反例：被告称未收到设备。\n假设：胜诉概率约 60%（未经校准）。\n[引用:${ev1}#2]\n[引用:${ev2}#1]`;
+
+    // ── 1. 模式/模型目录精确匹配/requisite roles/无正文诱饵拒绝 ──
+    await bad('/trial/start', { caseId, mode: 'nope', roles: [{ role: 'judge', model: 'syn-judge-model' }] }, 400, 'invalid_mode');
+    const threadsBefore = threadSeq;
+    const badModel = await bad('/trial/start', { caseId, mode: 'judge', roles: [{ role: 'judge', model: 'syn-judge' }] }, 400, 'unknown_model');
+    assert.equal(badModel.model, 'syn-judge', '拒绝子串模型名');
+    assert.equal(threadSeq, threadsBefore, '模型校验失败前不建线程');
+    await bad('/trial/start', { caseId, mode: 'procedure', roles: [{ role: 'judge', model: 'syn-judge-model' }] }, 400, 'role_model_missing');
+    const subBefore = submissions.length;
+    const badEvidence = await bad('/trial/start', { caseId, mode: 'adversarial', roles: [{ role: 'defendant', model: 'syn-defendant-model' }], evidenceIds: [decoy] }, 400, 'evidence_text_missing');
+    assert.equal(badEvidence.evidenceId, decoy, '无正文诱饵证据具名拒绝');
+    assert.equal(submissions.length, subBefore, '拒诱饵前不发模型');
+    await bad('/trial/start', { caseId, mode: 'debate', roles: [{ role: 'defendant', model: 'syn-defendant-model' }], evidenceIds: [ev1], focusIds: [] }, 400, 'focus_required');
+
+    // ── 2. procedure 模式：等待协议 / 不抢跑 / 只推一步 / 第 2 轮辩论 / final 前显式等待 / 二审差异 ──
+    const roleCfg = [
+      { role: 'plaintiff', model: 'syn-plaintiff-model', partyId: pPrimary.id },
+      { role: 'defendant', model: 'syn-defendant-model' },
+      { role: 'judge', model: 'syn-judge-model' },
+    ];
+    fake.script([
+      { text: '合成开庭：宣布法庭纪律并开庭审理。' },
+      { text: '合成权利义务告知：询问是否申请回避。' },
+      { text: '合成法庭调解：询问是否同意调解。' },
+      { text: '合成评议总结：' + citationText },
+    ]);
+    const started = await ok('/trial/start', { caseId, mode: 'procedure', roles: roleCfg, evidenceIds: [ev1, ev2], focusIds: [], level: 'first', rounds: 2 });
+    const procRun = started.run;
+    assert.equal(procRun.mode, 'procedure'); assert.equal(procRun.status, 'active'); assert.equal(procRun.stage, 'court_opening'); assert.equal(procRun.nextRole, 'judge'); assert.equal(procRun.waiting, false); assert.equal(procRun.revision, 1);
+    assert.equal(started.stagePlan.filter(s => s.stage === 'final_statement').length, 2, 'STAGES final 前显式等待');
+    assert.ok(started.stagePlan.filter(s => s.stage === 'final_statement').every(s => s.waiting === true));
+    const adv1 = await ok('/trial/advance', { id: procRun.id, expectedRevision: 1 });
+    assert.equal(submissions.length, subBefore + 1);
+    assert.equal(submissions.at(-1).toolPolicy, 'none'); assert.equal(submissions.at(-1).mode, 'agent');
+    assert.equal(submissions.at(-1).clientRequestId, procRun.id + ':1');
+    assert.match(submissions.at(-1).prompt, /【第 1 页/); assert.match(submissions.at(-1).prompt, /【第 2 页/);
+    assert.ok(submissions.at(-1).prompt.includes('合成公司已交付设备'));
+    assert.ok(submissions.at(-1).prompt.includes('合成设备买卖合同于2026年3月1日签订'));
+    assert.ok(submissions.at(-1).prompt.includes('证明目的不'));
+    assert.ok(submissions.at(-1).prompt.includes('待核'));
+    assert.equal(adv1.status, 'waiting'); assert.equal(adv1.stage, 'identity_check'); assert.equal(adv1.nextRole, 'plaintiff'); assert.equal(adv1.waiting, true);
+    let rev = adv1.run.revision;
+    const advWait = await ok('/trial/advance', { id: procRun.id, expectedRevision: rev });
+    assert.equal(advWait.status, 'waiting'); assert.equal(advWait.stage, 'identity_check'); assert.equal(advWait.nextRole, 'plaintiff');
+    assert.equal(submissions.length, subBefore + 1, '等待处无后续 AI 发言');
+    const sp1 = await ok('/trial/speak', { id: procRun.id, text: '原告代理人合成陈述：我方为原告，委托手续齐全。', expectedRevision: rev });
+    assert.equal(sp1.status, 'waiting'); assert.equal(sp1.run.stage, 'identity_check'); assert.equal(sp1.run.nextRole, 'defendant');
+    assert.equal(submissions.length, subBefore + 1, '/speak 后仅推进下一步（仍等待不发模型）');
+    rev = sp1.run.revision;
+    const item1 = await ok('/trial/item?id=' + encodeURIComponent(procRun.id));
+    assert.equal(item1.run.stage, 'identity_check'); assert.equal(item1.run.round, 1); assert.equal(item1.run.nextRole, 'defendant'); assert.equal(item1.run.revision, rev);
+    assert.equal(item1.turns.filter(t => t.kind === 'human').length, 1);
+    assert.equal(item1.turns.find(t => t.kind === 'human').text, '原告代理人合成陈述：我方为原告，委托手续齐全。');
+    const sp2 = await ok('/trial/speak', { id: procRun.id, text: '被告代理人合成陈述：被告身份信息见卷。', expectedRevision: rev });
+    assert.equal(submissions.length, subBefore + 2, '/speak 后只执行一步 turnOnce（不连发）');
+    assert.equal(sp2.status, 'waiting'); assert.equal(sp2.run.stage, 'plaintiff_statement'); assert.equal(sp2.run.nextRole, 'plaintiff');
+    assert.ok(submissions.at(-1).prompt.includes('原告代理人合成陈述'), '后续回合带人工发言');
+    rev = sp2.run.revision;
+    const sp3 = await ok('/trial/speak', { id: procRun.id, text: '原告陈述合成请求：请求判令被告支付设备款。', expectedRevision: rev });
+    assert.equal(sp3.run.stage, 'defendant_response'); assert.equal(sp3.run.nextRole, 'defendant'); rev = sp3.run.revision;
+    const sp4 = await ok('/trial/speak', { id: procRun.id, text: '被告答辩合成：设备未验收，请求驳回。', expectedRevision: rev });
+    assert.equal(sp4.run.stage, 'court_investigation'); assert.equal(sp4.run.nextRole, 'judge'); rev = sp4.run.revision;
+    const advInvWait = await ok('/trial/advance', { id: procRun.id, expectedRevision: rev });
+    assert.equal(advInvWait.status, 'waiting'); assert.equal(advInvWait.stage, 'court_investigation'); assert.equal(advInvWait.nextRole, 'judge');
+    assert.equal(submissions.length, subBefore + 2, '调查阶段等待立即停');
+    rev = advInvWait.run.revision;
+    const sp5 = await ok('/trial/speak', { id: procRun.id, text: '审判长合成调查：归纳焦点为设备是否交付。', expectedRevision: rev });
+    assert.equal(sp5.run.stage, 'court_debate'); assert.equal(sp5.run.round, 1); assert.equal(sp5.run.nextRole, 'plaintiff'); rev = sp5.run.revision;
+    const sp6 = await ok('/trial/speak', { id: procRun.id, text: '第1轮原告辩论合成。', expectedRevision: rev });
+    assert.equal(sp6.run.stage, 'court_debate'); assert.equal(sp6.run.round, 1); assert.equal(sp6.run.nextRole, 'defendant'); rev = sp6.run.revision;
+    const sp7 = await ok('/trial/speak', { id: procRun.id, text: '第1轮被告辩论合成。', expectedRevision: rev });
+    assert.equal(sp7.run.stage, 'court_debate'); assert.equal(sp7.run.round, 2); assert.equal(sp7.run.nextRole, 'plaintiff'); rev = sp7.run.revision;
+    const advDebateWait = await ok('/trial/advance', { id: procRun.id, expectedRevision: rev });
+    assert.equal(advDebateWait.status, 'waiting'); assert.equal(advDebateWait.stage, 'court_debate'); assert.equal(advDebateWait.run?.round ?? advDebateWait.round, 2); assert.equal(advDebateWait.nextRole, 'plaintiff');
+    rev = advDebateWait.run.revision;
+    const sp8 = await ok('/trial/speak', { id: procRun.id, text: '第2轮原告辩论合成。', expectedRevision: rev });
+    assert.equal(sp8.run.stage, 'court_debate'); assert.equal(sp8.run.round, 2); assert.equal(sp8.run.nextRole, 'defendant'); rev = sp8.run.revision;
+    const sp9 = await ok('/trial/speak', { id: procRun.id, text: '第2轮被告辩论合成。', expectedRevision: rev });
+    assert.equal(sp9.run.stage, 'final_statement', '第2轮辩论结束落到 final 显式等待，不落穿直冲');
+    assert.equal(sp9.run.nextRole, 'plaintiff'); assert.equal(sp9.run.status, 'waiting');
+    rev = sp9.run.revision;
+    const advFinalWait = await ok('/trial/advance', { id: procRun.id, expectedRevision: rev });
+    assert.equal(advFinalWait.status, 'waiting'); assert.equal(advFinalWait.stage, 'final_statement'); assert.equal(advFinalWait.nextRole, 'plaintiff');
+    assert.equal(submissions.length, subBefore + 2, '四处等待均立即停（身份/调查/第2轮辩论/最后陈述）无后续 AI');
+    rev = advFinalWait.run.revision;
+    const sp10 = await ok('/trial/speak', { id: procRun.id, text: '原告最后陈述合成。', expectedRevision: rev });
+    assert.equal(sp10.run.stage, 'final_statement'); assert.equal(sp10.run.nextRole, 'defendant'); rev = sp10.run.revision;
+    const sp11 = await ok('/trial/speak', { id: procRun.id, text: '被告最后陈述合成。', expectedRevision: rev });
+    assert.equal(submissions.length, subBefore + 3, '最后发言后只执行下一步（调解一次）');
+    assert.equal(sp11.status, 'active'); assert.equal(sp11.run.stage, 'court_summary'); assert.equal(sp11.run.nextRole, 'judge'); assert.equal(sp11.run.waiting, false);
+    rev = sp11.run.revision;
+    const advSummary = await ok('/trial/advance', { id: procRun.id, expectedRevision: rev });
+    assert.equal(submissions.length, subBefore + 4);
+    assert.equal(advSummary.status, 'completed'); assert.equal(advSummary.run.status, 'completed'); assert.equal(advSummary.run.stage, 'finished');
+    const finalRev = advSummary.run.revision;
+
+    // 报告：四类 kind、完整 transcript、源版本/模型名/人工接管/推演估计/未核来源
+    const procReport = await ok('/trial/report?id=' + encodeURIComponent(procRun.id));
+    assert.equal(procReport.mode, 'procedure'); assert.equal(procReport.status, 'completed'); assert.equal(procReport.partial, false);
+    assert.ok(Array.isArray(procReport.transcript) && procReport.transcript.length >= 15);
+    const kinds = new Set(procReport.transcript.map(t => t.kind));
+    for (const k of ['human', 'model', 'assumption', 'cited']) assert.ok(kinds.has(k), 'transcript kind ' + k);
+    assert.deepEqual(procReport.sourceVersions.models, { plaintiff: 'syn-plaintiff-model', defendant: 'syn-defendant-model', judge: 'syn-judge-model' });
+    assert.equal(procReport.sourceVersions.caseId, caseId);
+    assert.equal(typeof procReport.sourceVersions.caseRevision, 'number');
+    assert.ok(procReport.sourceVersions.evidence.some(e => e.id === ev1 && e.pages === 2 && typeof e.revision === 'number'));
+    assert.ok(procReport.sourceVersions.evidence.some(e => e.id === ev2 && e.pages === 1 && typeof e.revision === 'number'));
+    const citedTurn = procReport.transcript.find(t => t.kind === 'cited' && t.speaker === ev1);
+    assert.ok(citedTurn && citedTurn.cited && citedTurn.cited.page === 2 && citedTurn.cited.inScope === true);
+    const assumptionTurn = procReport.transcript.find(t => t.kind === 'assumption');
+    assert.ok(assumptionTurn && /假设/.test(assumptionTurn.text));
+    const modelTurn = procReport.transcript.find(t => t.kind === 'model' && t.text.includes('评议总结'));
+    assert.ok(modelTurn && modelTurn.display.includes('推演估计'), '百分比标推演估计');
+    assert.ok(procReport.humanTakeovers.some(h => h.text === '原告代理人合成陈述：我方为原告，委托手续齐全。'));
+    assert.ok(procReport.markdown.includes('模拟庭审演练报告'));
+    assert.ok(procReport.markdown.includes('不是真实庭审笔录'));
+    assert.ok(procReport.markdown.includes('人类陈述') && procReport.markdown.includes('演练发言') && procReport.markdown.includes('模型假设') && procReport.markdown.includes('引用原文'));
+    assert.ok(procReport.markdown.includes('推演估计'));
+    assert.ok(procReport.markdown.includes('未核来源'));
+    assert.ok(procReport.markdown.includes('syn-plaintiff-model'));
+    assert.ok(procReport.markdown.includes('合成原告公司'));
+
+    // DOCX 导出（现 docs /review/revisions，Markdown→DOCX 保真）
+    const exported = await ok('/trial/export', { id: procRun.id, author: '合成律师', expectedRevision: finalRev });
+    assert.equal(docsRequests.length, 1);
+    assert.equal(docsRequests[0].filename, '模拟庭审报告-' + procRun.id + '.docx');
+    assert.deepEqual(docsRequests[0].edits, []);
+    assert.equal(docsRequests[0].author, '合成律师');
+    assert.ok(docsRequests[0].text.includes('模拟庭审演练报告'));
+    assert.ok(docsRequests[0].text.includes('syn-judge-model'));
+    assert.ok(docsRequests[0].text.includes('原告代理人合成陈述：我方为原告，委托手续齐全。'));
+    assert.equal(exported.filename, '模拟庭审报告-' + procRun.id + '.docx');
+    assert.equal(exported.source, 'docs/review/revisions');
+    assert.equal(exported.bytes, docsRequests[0].text.length);
+    assert.ok(docsRequests[0].text.includes('未核来源'));
+    assert.ok(docsRequests[0].text.includes('待核'));
+    assert.ok(docsRequests[0].text.includes('人类陈述'));
+    // 演练不改写原卷宗/正式证据
+    const caseAfterProc = await ok('/workbench/case?id=' + encodeURIComponent(caseId));
+    assert.equal(caseAfterProc.case.title, 'P04-W08 合成庭审案');
+    const ev1Read = await ok('/evidence/text?evidenceId=' + encodeURIComponent(ev1));
+    assert.ok(ev1Read.text.includes('合成公司已交付设备'), '演练不改写原证据正文');
+    assert.ok(procReport.transcript.filter(t => t.kind === 'model').every(t => typeof t.usage.promptTokens === 'number'), '每角色显示真实 usage');
+
+    // 法官视角模式完整演练与报告（四模式报告均可取得）
+    fake.script([
+      { text: `法官焦点合成：争议焦点为交付与付款。\n[引用:${ev1}#1]` },
+      { text: '法官证据合成：原告证据证明力较强。' },
+      { text: '法官提问合成：被告是否收到货物？' },
+      { text: `法官评议合成：风险评估中，胜诉概率约 55%。\n假设：该比例仅为推演估计。\n[引用:${ev1}#2]` },
+    ]);
+    const judgeStart = await ok('/trial/start', { caseId, mode: 'judge', roles: [{ role: 'judge', model: 'syn-judge-model' }], evidenceIds: [ev1], focusIds: [] });
+    const jBefore = submissions.length;
+    let jRev = judgeStart.run.revision;
+    for (let i = 0; i < 4; i += 1) {
+      const step = await ok('/trial/advance', { id: judgeStart.run.id, expectedRevision: jRev });
+      jRev = step.run.revision;
+      assert.equal(step.run.nextRole, i < 3 ? 'judge' : '');
+    }
+    assert.equal(submissions.length, jBefore + 4, '法官视角四阶段四回合');
+    assert.ok(submissions.at(-4).prompt.includes('争议焦点'));
+    assert.ok(submissions.at(-4).prompt.includes('合成设备买卖合同于2026年3月1日签订'));
+    assert.match(submissions.at(-4).prompt, /【第 1 页/);
+    assert.ok(!submissions.at(-4).prompt.includes('合成付款凭证十万元'), '未选证据不进法官视角 prompt');
+    const judgeItem = await ok('/trial/item?id=' + encodeURIComponent(judgeStart.run.id));
+    assert.equal(judgeItem.run.status, 'completed');
+    assert.ok(judgeItem.turns.filter(t => t.kind === 'model').every(t => typeof t.usage.promptTokens === 'number'));
+    const judgeReport = await ok('/trial/report?id=' + encodeURIComponent(judgeStart.run.id));
+    assert.equal(judgeReport.mode, 'judge'); assert.equal(judgeReport.status, 'completed');
+    assert.ok(judgeReport.transcript.length >= 4);
+    assert.ok(judgeReport.transcript.some(t => t.kind === 'cited'));
+    assert.ok(judgeReport.transcript.some(t => t.kind === 'assumption'));
+    assert.ok(judgeReport.markdown.includes('推演估计'));
+    assert.ok(judgeReport.markdown.includes('syn-judge-model'));
+    assert.ok(judgeReport.markdown.includes('法官视角'));
+    assert.ok(judgeReport.markdown.includes('假设：该比例仅为推演估计'));
+
+    // 二审样本：appeal_statement 阶段存在且在 rights_notice 之后
+    fake.script([{ text: '二审合成开庭。' }, { text: '二审合成权利义务告知。' }]);
+    const second = await ok('/trial/start', { caseId, mode: 'procedure', roles: roleCfg, evidenceIds: [ev1], focusIds: [], level: 'second', rounds: 1 });
+    assert.ok(second.stagePlan.some(s => s.stage === 'appeal_statement' && s.waiting === true), '二审含上诉阶段等待');
+    const idxAppeal = second.stagePlan.findIndex(s => s.stage === 'appeal_statement');
+    assert.ok(idxAppeal > 0 && second.stagePlan[idxAppeal - 1].stage === 'rights_notice');
+    let sRev = 1;
+    const sAdv1 = await ok('/trial/advance', { id: second.run.id, expectedRevision: sRev }); sRev = sAdv1.run.revision;
+    const sSp1 = await ok('/trial/speak', { id: second.run.id, text: '二审原告身份合成。', expectedRevision: sRev }); sRev = sSp1.run.revision;
+    const sSp2 = await ok('/trial/speak', { id: second.run.id, text: '二审被告身份合成。', expectedRevision: sRev }); sRev = sSp2.run.revision;
+    assert.equal(sSp2.run.stage, 'appeal_statement'); assert.equal(sSp2.run.nextRole, 'plaintiff'); assert.equal(sSp2.run.status, 'waiting');
+    const sSp3 = await ok('/trial/speak', { id: second.run.id, text: '上诉人合成上诉请求：请求撤销一审判决。', expectedRevision: sRev }); sRev = sSp3.run.revision;
+    assert.equal(sSp3.run.stage, 'plaintiff_statement');
+    const secondCancel = await ok('/trial/cancel', { id: second.run.id });
+    assert.equal(secondCancel.run.status, 'cancelled');
+
+    // ── 3. 重启恢复（真实宿主 dispose/remount）后同 stage/round/next_role 且不重跑 ──
+    fake.script([{ text: '恢复测试：宣布开庭。' }]);
+    const recStart = await ok('/trial/start', { caseId, mode: 'procedure', roles: roleCfg, evidenceIds: [], focusIds: [], level: 'first', rounds: 2 });
+    const recAdv = await ok('/trial/advance', { id: recStart.run.id, expectedRevision: 1 });
+    assert.equal(recAdv.status, 'waiting'); assert.equal(recAdv.stage, 'identity_check'); assert.equal(recAdv.nextRole, 'plaintiff');
+    const recRev = recAdv.run.revision;
+    const subBeforeReopen = submissions.length;
+    const beforeItem = await ok('/trial/item?id=' + encodeURIComponent(recStart.run.id));
+    await rig.reopen();
+    const afterItem = await ok('/trial/item?id=' + encodeURIComponent(recStart.run.id));
+    assert.equal(afterItem.run.stage, beforeItem.run.stage); assert.equal(afterItem.run.round, beforeItem.run.round); assert.equal(afterItem.run.nextRole, beforeItem.run.nextRole);
+    assert.equal(afterItem.run.revision, recRev); assert.equal(afterItem.turns.length, beforeItem.turns.length);
+    assert.equal(submissions.length, subBeforeReopen, '重启后不重跑');
+    const recSpeak = await ok('/trial/speak', { id: recStart.run.id, text: '重启后原告身份陈述。', expectedRevision: recRev });
+    assert.equal(recSpeak.status, 'waiting'); assert.equal(recSpeak.run.stage, 'identity_check'); assert.equal(recSpeak.run.nextRole, 'defendant');
+    await ok('/trial/cancel', { id: recStart.run.id });
+    const runsPage1 = await ok('/trial/runs?caseId=' + encodeURIComponent(caseId) + '&page=1&pageSize=2');
+    assert.equal(runsPage1.page, 1); assert.equal(runsPage1.pageSize, 2); assert.ok(runsPage1.items.length <= 2); assert.ok(runsPage1.total >= 3);
+    const runsPage2 = await ok('/trial/runs?caseId=' + encodeURIComponent(caseId) + '&page=2&pageSize=2');
+    assert.equal(runsPage2.page, 2);
+    assert.notEqual(runsPage2.items[0].id, runsPage1.items[0].id);
+
+    // ── 4. adversarial 对抗质证：正文+页码内联 / 诱饵拒绝 / 跳过/下一份/结束 / 空报告 partial ──
+    fake.script([]);
+    const emptyAdv = await ok('/trial/start', { caseId, mode: 'adversarial', roles: roleCfg, evidenceIds: [ev1], focusIds: [] });
+    const emptyRep = await ok('/trial/report?id=' + encodeURIComponent(emptyAdv.run.id));
+    assert.equal(emptyRep.mode, 'adversarial'); assert.deepEqual(emptyRep.transcript, []); assert.equal(emptyRep.partial, true);
+    assert.notEqual(emptyRep.status, 'no_data'); assert.equal(emptyRep.no_data, undefined);
+    assert.ok(emptyRep.markdown.includes('partial'));
+    await ok('/trial/cancel', { id: emptyAdv.run.id });
+
+    fake.script([{ text: `合成质证一：真实性存疑。\n假设：采信概率 40%。\n[引用:${ev1}#2]` }]);
+    const advA = await ok('/trial/start', { caseId, mode: 'adversarial', roles: roleCfg, evidenceIds: [ev1], focusIds: [] });
+    const beforeA = submissions.length;
+    const aStep = await ok('/trial/advance', { id: advA.run.id, expectedRevision: 1 });
+    assert.equal(submissions.length, beforeA + 1);
+    const aPrompt = submissions.at(-1).prompt;
+    assert.ok(aPrompt.includes('合成设备买卖合同于2026年3月1日签订'));
+    assert.match(aPrompt, /【第 1 页/); assert.match(aPrompt, /【第 2 页/);
+    assert.ok(aPrompt.includes('合成相对方称未收到任何设备'));
+    assert.ok(aPrompt.includes('证明目的'), '质证规则含证明目的不当已证明事实');
+    assert.ok(!aPrompt.includes('合成付款凭证十万元'), '未选证据正文不进质证 prompt');
+    assert.equal(aStep.status, 'waiting'); assert.equal(aStep.run.stage, 'cross_exam'); assert.equal(aStep.run.nextRole, 'human'); assert.equal(aStep.run.round, 1);
+    await bad('/trial/speak', { id: advA.run.id, text: '随便说说', expectedRevision: aStep.run.revision }, 400, 'invalid_command');
+    const aAdv = await ok('/trial/advance', { id: advA.run.id, expectedRevision: aStep.run.revision });
+    assert.equal(aAdv.status, 'waiting'); assert.equal(submissions.length, beforeA + 1, '质证决定等待不发模型');
+    const aItem = await ok('/trial/item?id=' + encodeURIComponent(advA.run.id));
+    assert.ok(aItem.turns.some(t => t.kind === 'cited' && t.speaker === ev1));
+    assert.ok(aItem.turns.some(t => t.kind === 'assumption'));
+    const aNext = await ok('/trial/speak', { id: advA.run.id, text: '下一份', expectedRevision: aAdv.run.revision });
+    assert.equal(aNext.status, 'completed'); assert.equal(submissions.length, beforeA + 1);
+
+    fake.script([{ text: `合成质证二：合法性存疑。\n[引用:${ev1}#1]` }]);
+    const advB = await ok('/trial/start', { caseId, mode: 'adversarial', roles: roleCfg, evidenceIds: [ev1, ev2], focusIds: [] });
+    const beforeB = submissions.length;
+    const bStep = await ok('/trial/advance', { id: advB.run.id, expectedRevision: 1 });
+    assert.equal(submissions.length, beforeB + 1);
+    assert.equal(bStep.run.stage, 'cross_exam'); assert.equal(bStep.run.round, 1); assert.equal(bStep.run.nextRole, 'human');
+    const bSkip = await ok('/trial/speak', { id: advB.run.id, text: '跳过', expectedRevision: bStep.run.revision });
+    assert.equal(bSkip.status, 'completed'); assert.equal(submissions.length, beforeB + 1, '跳过不调用剩余证据模型');
+    const bRep = await ok('/trial/report?id=' + encodeURIComponent(advB.run.id));
+    assert.deepEqual(bRep.skippedEvidenceIds, [ev2]);
+    assert.ok(bRep.transcript.some(t => t.kind === 'human' && t.text === '跳过'));
+
+    fake.script([{ text: `合成质证三：关联性存疑。\n[引用:${ev1}#1]` }, { text: `合成质证四：证明力弱。\n[引用:${ev2}#1]` }]);
+    const advC = await ok('/trial/start', { caseId, mode: 'adversarial', roles: roleCfg, evidenceIds: [ev1, ev2], focusIds: [] });
+    const beforeC = submissions.length;
+    const cStep1 = await ok('/trial/advance', { id: advC.run.id, expectedRevision: 1 });
+    assert.equal(submissions.length, beforeC + 1);
+    const cNext = await ok('/trial/speak', { id: advC.run.id, text: '下一份', expectedRevision: cStep1.run.revision });
+    assert.equal(submissions.length, beforeC + 2, '下一份只执行下一份证据 turnOnce');
+    assert.ok(submissions.at(-1).prompt.includes('合成付款凭证十万元'));
+    assert.equal(cNext.status, 'waiting'); assert.equal(cNext.run.round, 2); assert.equal(cNext.run.nextRole, 'human');
+    const cEnd = await ok('/trial/speak', { id: advC.run.id, text: '结束', expectedRevision: cNext.run.revision });
+    assert.equal(cEnd.status, 'completed'); assert.equal(submissions.length, beforeC + 2, '人工结束不自动发总结/不追加模型');
+    const cRep = await ok('/trial/report?id=' + encodeURIComponent(advC.run.id));
+    assert.equal(cRep.endedByUser, true);
+    assert.equal(cRep.transcript.filter(t => t.kind === 'model').length, 2);
+
+    // ── 5. debate 焦点辩论：焦点选择 / 多轮反驳 / 结束辩论不自动总结 ──
+    fake.script([{ text: `合成辩论反驳第1轮：[引用:${ev1}#1]` }, { text: `合成辩论反驳第2轮：[引用:${ev1}#2]` }]);
+    const deb = await ok('/trial/start', { caseId, mode: 'debate', roles: roleCfg, evidenceIds: [ev1], focusIds: ['焦点甲：设备是否交付', '焦点乙：付款条件是否成就'], rounds: 2 });
+    assert.equal(deb.run.stage, 'focus_select'); assert.equal(deb.run.nextRole, 'human'); assert.equal(deb.run.status, 'waiting'); assert.equal(deb.run.waiting, true);
+    const debBefore = submissions.length;
+    const debAdv = await ok('/trial/advance', { id: deb.run.id, expectedRevision: deb.run.revision });
+    assert.equal(debAdv.status, 'waiting'); assert.equal(submissions.length, debBefore);
+    await bad('/trial/speak', { id: deb.run.id, text: '9', expectedRevision: debAdv.run.revision }, 400, 'focus_invalid');
+    const debFocus = await ok('/trial/speak', { id: deb.run.id, text: '2', expectedRevision: debAdv.run.revision });
+    assert.equal(debFocus.status, 'waiting'); assert.equal(debFocus.run.stage, 'court_debate'); assert.equal(debFocus.run.round, 1); assert.equal(debFocus.run.nextRole, 'plaintiff');
+    assert.equal(submissions.length, debBefore);
+    const debItem = await ok('/trial/item?id=' + encodeURIComponent(deb.run.id));
+    assert.ok(debItem.turns.some(t => t.kind === 'human' && t.stage === 'focus_select' && t.text === '焦点乙：付款条件是否成就'));
+    const debArg1 = await ok('/trial/speak', { id: deb.run.id, text: '我方论点一：设备未交付。', expectedRevision: debFocus.run.revision });
+    assert.equal(submissions.length, debBefore + 1, '辩论论点后只反驳一次');
+    assert.ok(submissions.at(-1).prompt.includes('焦点乙：付款条件是否成就'));
+    assert.ok(submissions.at(-1).prompt.includes('合成设备买卖合同于2026年3月1日签订'));
+    assert.equal(debArg1.status, 'waiting'); assert.equal(debArg1.run.stage, 'court_debate'); assert.equal(debArg1.run.round, 2); assert.equal(debArg1.run.nextRole, 'plaintiff');
+    const debArg2 = await ok('/trial/speak', { id: deb.run.id, text: '我方论点二：付款条件未成就。', expectedRevision: debArg1.run.revision });
+    assert.equal(submissions.length, debBefore + 2);
+    assert.equal(debArg2.status, 'completed'); assert.equal(debArg2.run.status, 'completed');
+    const debRep = await ok('/trial/report?id=' + encodeURIComponent(deb.run.id));
+    assert.ok(debRep.transcript.some(t => t.kind === 'model' && t.text.includes('辩论反驳第2轮')));
+    assert.ok(debRep.markdown.includes('已选辩论焦点'));
+
+    fake.script([]);
+    const deb2 = await ok('/trial/start', { caseId, mode: 'debate', roles: roleCfg, evidenceIds: [ev1], focusIds: ['焦点丙：合同效力'], rounds: 2 });
+    const deb2Before = submissions.length;
+    const deb2Focus = await ok('/trial/speak', { id: deb2.run.id, text: '焦点丙：合同效力', expectedRevision: deb2.run.revision });
+    assert.equal(deb2Focus.status, 'waiting'); assert.equal(deb2Focus.run.stage, 'court_debate'); assert.equal(deb2Focus.run.nextRole, 'plaintiff');
+    const deb2End = await ok('/trial/speak', { id: deb2.run.id, text: '结束辩论', expectedRevision: deb2Focus.run.revision });
+    assert.equal(deb2End.status, 'completed'); assert.equal(submissions.length, deb2Before, '人工结束不自动发总结');
+    const deb2Rep = await ok('/trial/report?id=' + encodeURIComponent(deb2.run.id));
+    assert.equal(deb2Rep.endedByUser, true);
+    assert.equal(deb2Rep.transcript.filter(t => t.kind === 'model').length, 0);
+
+    // ── 6. 失败/等待过期/预算耗尽 → 真实 partial + 具名失败角色 + usage 对账；取消 interrupt+终态；并发互斥 ──
+    fake.script([{ fail: 'model_unavailable', message: '合成模型不可用' }]);
+    const failStart = await ok('/trial/start', { caseId, mode: 'judge', roles: [{ role: 'judge', model: 'syn-judge-model' }], evidenceIds: [ev1], focusIds: [] });
+    const failRes = await req('/trial/advance', { id: failStart.run.id, expectedRevision: 1 });
+    assert.equal(failRes.status, 502, JSON.stringify(failRes.body));
+    assert.equal(failRes.body.code, 'turn_failed');
+    assert.match(failRes.body.message, /judge/); assert.match(failRes.body.message, /model_unavailable/);
+    const failItem = await ok('/trial/item?id=' + encodeURIComponent(failStart.run.id));
+    assert.equal(failItem.run.status, 'partial');
+    assert.equal(failItem.failures.length, 1); assert.equal(failItem.failures[0].role, 'judge');
+    assert.ok(failItem.turns.some(t => t.kind === 'model' && t.text === '' && t.usage?.error?.code === 'turn_failed'));
+    const failReport = await ok('/trial/report?id=' + encodeURIComponent(failStart.run.id));
+    assert.equal(failReport.partial, true); assert.equal(failReport.failures.length, 1); assert.ok(failReport.usage.failedTurns >= 1);
+    await bad('/trial/advance', { id: failStart.run.id, expectedRevision: failItem.run.revision }, 409, 'run_not_active');
+
+    fake.script([{ expired: true }]);
+    const expStart = await ok('/trial/start', { caseId, mode: 'judge', roles: [{ role: 'judge', model: 'syn-judge-model' }] });
+    const expRes = await req('/trial/advance', { id: expStart.run.id, expectedRevision: 1 });
+    assert.equal(expRes.status, 502); assert.match(expRes.body.message, /expired/);
+    const expItem = await ok('/trial/item?id=' + encodeURIComponent(expStart.run.id));
+    assert.equal(expItem.run.status, 'partial'); assert.equal(expItem.failures[0].role, 'judge');
+
+    fake.script([{ fail: 'budget_exhausted', message: '合成额度耗尽' }]);
+    const budStart = await ok('/trial/start', { caseId, mode: 'judge', roles: [{ role: 'judge', model: 'syn-judge-model' }] });
+    const budRes = await req('/trial/advance', { id: budStart.run.id, expectedRevision: 1 });
+    assert.equal(budRes.status, 502); assert.match(budRes.body.message, /budget_exhausted/);
+    const budItem = await ok('/trial/item?id=' + encodeURIComponent(budStart.run.id));
+    assert.equal(budItem.run.status, 'partial'); assert.equal(budItem.failures[0].role, 'judge');
+
+    // 取消：对在途 turn interrupt(discard:false) + 等终态 + 晚到 completed 不复活
+    fake.script([{ wait: true, text: '晚到的完整回应不应生效' }]);
+    const cRun = await ok('/trial/start', { caseId, mode: 'judge', roles: [{ role: 'judge', model: 'syn-judge-model' }] });
+    const advPending = req('/trial/advance', { id: cRun.run.id, expectedRevision: 1 });
+    for (let i = 0; i < 200 && !fake.held(); i += 1) await sleep(15);
+    assert.ok(fake.held(), '取消前回合已在途');
+    await sleep(120);
+    const cCancel = await ok('/trial/cancel', { id: cRun.run.id });
+    assert.equal(cCancel.run.status, 'cancelled');
+    assert.equal(cCancel.interrupted.length, 1);
+    assert.equal(interrupts.length, 1); assert.equal(interrupts[0].body.discard, false); assert.equal(interrupts[0].body.reason, 'user-stop');
+    const advCanceled = await advPending;
+    assert.equal(advCanceled.status, 409, JSON.stringify(advCanceled.body)); assert.equal(advCanceled.body.code, 'run_cancelled');
+    const heldId = interrupts[0].turnId;
+    fake.setTurn(heldId, { status: 'completed', items: [{ kind: 'assistant_text', text: '晚到过期回应' }], usage: { promptTokens: 777, completionTokens: 1, totalTokens: 778 } });
+    await sleep(80);
+    const cItem = await ok('/trial/item?id=' + encodeURIComponent(cRun.run.id));
+    assert.equal(cItem.run.status, 'cancelled');
+    assert.ok(!cItem.turns.some(t => String(t.text || '').includes('晚到过期回应')), '过期回应不复活');
+    assert.ok(cItem.failures.some(f => f.role === 'judge'));
+    assert.ok(!JSON.stringify(cItem.turns).includes('777'), '晚到 usage 不并入');
+    await bad('/trial/advance', { id: cRun.run.id, expectedRevision: cItem.run.revision }, 409, 'run_not_active');
+
+    // 并发互斥：同 run 双 advance 只一个生效
+    fake.script([{ wait: true, text: '并发唯一结果' }, { wait: true, text: '第二结果不应被用' }]);
+    const kRun = await ok('/trial/start', { caseId, mode: 'judge', roles: [{ role: 'judge', model: 'syn-judge-model' }] });
+    const subBeforeK = submissions.length;
+    const p1 = req('/trial/advance', { id: kRun.run.id, expectedRevision: 1 });
+    for (let i = 0; i < 200 && !fake.held(); i += 1) await sleep(15);
+    assert.ok(fake.held());
+    await sleep(80);
+    const r2 = await req('/trial/advance', { id: kRun.run.id, expectedRevision: 1 });
+    assert.equal(r2.status, 409, JSON.stringify(r2.body));
+    assert.ok(['run_busy', 'revision_conflict'].includes(r2.body.code));
+    assert.ok(fake.release('并发唯一结果'));
+    const r1 = await p1;
+    assert.equal(r1.status, 200, JSON.stringify(r1.body));
+    assert.equal(submissions.length, subBeforeK + 1, '并发双 advance 只执行一个 turn');
+    const kItem = await ok('/trial/item?id=' + encodeURIComponent(kRun.run.id));
+    assert.equal(kItem.run.stage, 'judge_evidence');
+    assert.equal(kItem.turns.filter(t => t.kind === 'model' && t.text).length, 1);
+
+    // ── 7. 执行立场编排（exec-inv）：未知不自动债权人 / 同名歧义 / debtor+creditor / stale / 三栏 ──
+    caseRevision = (await ok('/workbench/case?id=' + encodeURIComponent(caseId))).case.revision;
+    const subBeforeExec = submissions.length, thrBeforeExec = threadSeq;
+    const unk = await ok('/exec-inv/stance', { caseId, stance: 'unknown', partyId: pPrimary.id, partyRevision: caseRevision });
+    assert.equal(unk.run.stance, 'unknown'); assert.equal(unk.run.status, 'active');
+    await bad('/exec-inv/phase', { id: unk.run.id, phase: 'prompt_asset', expectedRevision: unk.run.revision }, 409, 'stance_unconfirmed');
+    assert.equal(submissions.length, subBeforeExec, '未知立场不自动发查询');
+    assert.equal(threadSeq, thrBeforeExec);
+    await bad('/exec-inv/stance', { caseId, stance: 'plaintiff', partyId: pPrimary.id, partyRevision: caseRevision }, 400, 'invalid_stance');
+    await bad('/exec-inv/stance', { caseId, stance: 'debtor', partyId: sameNameIds[0], partyRevision: caseRevision + 9 }, 409, 'party_revision_conflict');
+    const execRuns0 = await ok('/exec-inv/runs?caseId=' + encodeURIComponent(caseId));
+    const amb = await bad('/exec-inv/stance', { caseId, stance: 'debtor', partyId: '合成同名公司', partyRevision: caseRevision }, 400, 'party_ambiguous');
+    assert.equal(amb.candidates.length, 2);
+    const execRuns1 = await ok('/exec-inv/runs?caseId=' + encodeURIComponent(caseId));
+    assert.equal(execRuns1.total, execRuns0.total, '同名歧义未建 run 不发查询');
+    assert.equal(submissions.length, subBeforeExec);
+    assert.equal(threadSeq, thrBeforeExec);
+    const thirdStance = await ok('/exec-inv/stance', { caseId, stance: 'creditor', partyId: thirdParty.id, partyRevision: caseRevision });
+    assert.equal(thirdStance.run.partyId, thirdParty.id);
+    assert.notEqual(thirdStance.run.partyId, pPrimary.id);
+    assert.equal(thirdStance.run.stance, 'creditor');
+
+    const debtorTexts = [
+      `### 引用材料\n- 合成合同第1页 [引用:${ev1}#1]\n### 裁判认定\n- 合成裁判认定：交付事实待查（待核）\n### 律师判断\n- 我方风险敞口：设备可能被查封（待核）\n依据民法典第509条。`,
+      `### 引用材料\n- 合成异议依据 [引用:${ev1}#2]\n### 裁判认定\n- 合成相反材料：无\n### 律师判断\n- 财产豁免主张（生活必需品）应在执行异议中提出。`,
+      `### 引用材料\n- 合规提醒 [引用:${ev1}#1]\n### 裁判认定\n- 无\n### 律师判断\n- 执行期间避免转移财产；不教唆隐匿/逃避执行。`,
+      `### 引用材料\n- 和解建议\n### 裁判认定\n- 无\n### 律师判断\n- 和解空间与履行安排：分期履行。`,
+    ];
+    fake.script(debtorTexts.map(text => ({ text })));
+    const dbStance = await ok('/exec-inv/stance', { caseId, stance: 'debtor', partyId: sameNameIds[0], partyRevision: caseRevision, materialIds: [ev1] });
+    assert.equal(dbStance.run.stance, 'debtor'); assert.equal(dbStance.run.partyId, sameNameIds[0]); assert.equal(dbStance.run.status, 'active');
+    let dbRun = dbStance.run;
+    await bad('/exec-inv/phase', { id: dbRun.id, phase: 'objection', expectedRevision: dbRun.revision }, 400, 'phase_order');
+    const ph1 = await ok('/exec-inv/phase', { id: dbRun.id, phase: 'prompt_asset', expectedRevision: dbRun.revision, materialIds: [ev1] });
+    assert.equal(ph1.phase.status, 'completed');
+    assert.ok(ph1.phase.columns.materials.some(l => l.includes('合成合同第1页')));
+    assert.ok(ph1.phase.columns.adjudicated.some(l => l.includes('合成裁判认定')));
+    assert.ok(ph1.phase.columns.counsel.some(l => l.includes('我方风险敞口')));
+    assert.ok(ph1.phase.markedText.includes('第509条。（待核）'), ph1.phase.markedText);
+    assert.ok(ph1.phase.markedText.includes('（待核）'));
+    const scope1 = ph1.run.inputs.find(x => x.kind === 'scope');
+    assert.equal(scope1.frozen, true); assert.equal(scope1.materials.length, 1); assert.equal(scope1.materials[0].id, ev1); assert.equal(typeof scope1.materials[0].revision, 'number');
+    const p1sub = submissions.at(-1);
+    assert.equal(p1sub.toolPolicy, 'none'); assert.equal(p1sub.mode, 'agent');
+    assert.ok(p1sub.prompt.includes('本报告服务防御立场'));
+    assert.ok(p1sub.prompt.includes('被执行人'));
+    assert.ok(p1sub.prompt.includes('合成设备买卖合同于2026年3月1日签订'));
+    assert.match(p1sub.prompt, /【第 1 页/);
+    assert.ok(p1sub.prompt.includes('三栏分列'));
+    assert.ok(p1sub.prompt.includes('待核'));
+    dbRun = ph1.run;
+    await bad('/exec-inv/publish', { id: dbRun.id, expectedRevision: dbRun.revision }, 409, 'phases_incomplete');
+    for (const phase of ['objection', 'compliance', 'settlement']) {
+      const r = await ok('/exec-inv/phase', { id: dbRun.id, phase, expectedRevision: dbRun.revision });
+      assert.equal(r.phase.status, 'completed'); dbRun = r.run;
+    }
+    assert.equal(dbRun.status, 'ready');
+    const pub = await ok('/exec-inv/publish', { id: dbRun.id, expectedRevision: dbRun.revision });
+    assert.equal(pub.stale, false); assert.equal(pub.current, true); assert.equal(pub.readOnly, false);
+    const rep = pub.report;
+    assert.equal(rep.stance, 'debtor'); assert.equal(rep.defenseNotice, '本报告服务防御立场'); assert.equal(rep.defense, true);
+    assert.ok(rep.stanceLabel.includes('防御立场'));
+    assert.ok(rep.markdown.includes('防御立场'));
+    assert.ok(rep.markdown.includes('我方风险敞口'));
+    assert.ok(rep.markdown.includes('异议'));
+    assert.ok(rep.markdown.includes('和解与履行安排'));
+    assert.ok(rep.markdown.includes('### 引用材料') && rep.markdown.includes('### 裁判认定') && rep.markdown.includes('### 律师判断'));
+    assert.ok(rep.markdown.includes('待核'));
+    assert.ok(rep.sections.materials.length >= 4 && rep.sections.adjudicated.length >= 1 && rep.sections.counsel.length >= 4);
+    assert.ok(rep.pendingReview.some(l => l.includes('第509条') && l.includes('待核')));
+    assert.ok(rep.pendingReview.some(l => l.includes('豁免') && l.includes('待核')));
+    assert.ok(rep.markdown.includes('不自动认定规避执行'));
+    assert.equal(rep.sourceVersions.partyRevision, caseRevision);
+    assert.equal(rep.sourceVersions.materials[0].id, ev1);
+    const repGet = await ok('/exec-inv/report?id=' + encodeURIComponent(dbRun.id));
+    assert.equal(repGet.stale, false); assert.equal(repGet.current, true); assert.equal(repGet.report.stance, 'debtor');
+    const itemE = await ok('/exec-inv/item?id=' + encodeURIComponent(dbRun.id));
+    assert.equal(itemE.run.status, 'published'); assert.equal(itemE.report.stance, 'debtor');
+    const runsE = await ok('/exec-inv/runs?caseId=' + encodeURIComponent(caseId) + '&page=1&pageSize=2');
+    assert.equal(runsE.pageSize, 2); assert.ok(runsE.items.length <= 2); assert.ok(runsE.total >= 2);
+    const publishedDebtorId = dbRun.id;
+
+    // creditor 立场（同名另一 partyId 独立）→ 可执行线索视角
+    fake.script([
+      { text: `### 引用材料\n- 可执行线索：银行账户\n### 裁判认定\n- 无\n### 律师判断\n- 可查控存款（待核）\n民法典第242条。` },
+      { text: `### 引用材料\n- 相反材料\n### 裁判认定\n- 无\n### 律师判断\n- 异议抗辩点（待核）` },
+      { text: `### 引用材料\n- 线索边界\n### 裁判认定\n- 无\n### 律师判断\n- 不自动认定规避执行` },
+      { text: `### 引用材料\n- 和解\n### 裁判认定\n- 无\n### 律师判断\n- 分期履行安排` },
+    ]);
+    const crStance = await ok('/exec-inv/stance', { caseId, stance: 'creditor', partyId: sameNameIds[1], partyRevision: caseRevision });
+    assert.equal(crStance.run.partyId, sameNameIds[1]); assert.notEqual(crStance.run.partyId, sameNameIds[0]);
+    let crRun = crStance.run;
+    const crPh1 = await ok('/exec-inv/phase', { id: crRun.id, phase: 'prompt_asset', expectedRevision: crRun.revision });
+    const crPrompt = submissions.at(-1).prompt;
+    assert.ok(crPrompt.includes('按可执行线索组织'));
+    assert.ok(!crPrompt.includes('本报告服务防御立场'));
+    crRun = crPh1.run;
+    for (const phase of ['objection', 'compliance', 'settlement']) crRun = (await ok('/exec-inv/phase', { id: crRun.id, phase, expectedRevision: crRun.revision })).run;
+    const crPub = await ok('/exec-inv/publish', { id: crRun.id, expectedRevision: crRun.revision });
+    assert.equal(crPub.stale, false);
+    assert.equal(crPub.report.stance, 'creditor'); assert.equal(crPub.report.defenseNotice, '');
+    assert.ok(crPub.report.markdown.includes('可执行线索'));
+    assert.ok(crPub.report.markdown.includes('申请执行人（债权人）'));
+    assert.ok(!crPub.report.markdown.includes('本报告服务防御立场'));
+    assert.ok(crPub.report.markdown.includes('不自动认定'));
+
+    // 发布前 party_revision 变化 → stale=true（旧阶段可追溯但不充当前）
+    fake.script(Array.from({ length: 4 }, (_, i) => ({ text: `### 引用材料\n- 阶段${i + 1}\n### 裁判认定\n- 无\n### 律师判断\n- 判断${i + 1}` })));
+    let stRun = (await ok('/exec-inv/stance', { caseId, stance: 'debtor', partyId: sameNameIds[0], partyRevision: caseRevision })).run;
+    for (const phase of ['prompt_asset', 'objection', 'compliance', 'settlement']) stRun = (await ok('/exec-inv/phase', { id: stRun.id, phase, expectedRevision: stRun.revision })).run;
+    const caseCur = await ok('/workbench/case?id=' + encodeURIComponent(caseId));
+    const saved = await ok('/workbench/save', { id: caseId, title: 'P04-W08 合成庭审案（改版）', party: '合成原告公司', our_role: '原告代理人', case_type: 'civil_first', case_status: 'draft', opened_on: '2026-12-01', closed_on: '', amount_cents: 0, agency_fee_cents: '', expectedRevision: caseCur.case.revision });
+    assert.notEqual(saved.case.revision, caseCur.case.revision);
+    const stalePub = await ok('/exec-inv/publish', { id: stRun.id, expectedRevision: stRun.revision });
+    assert.equal(stalePub.stale, true); assert.equal(stalePub.current, false); assert.equal(stalePub.readOnly, true);
+    assert.ok(stalePub.reasons.some(r => r.includes('party_revision') || r.includes('版本')), JSON.stringify(stalePub.reasons));
+    assert.equal(stalePub.report, null); assert.equal(stalePub.run.stale, true);
+    const stItem = await ok('/exec-inv/item?id=' + encodeURIComponent(stRun.id));
+    assert.equal(stItem.stale, true); assert.equal(stItem.readOnly, true);
+    await bad('/exec-inv/phase', { id: stRun.id, phase: 'prompt_asset', expectedRevision: stItem.run.revision }, 409, 'report_stale');
+
+    // 已发布旧报告在 party_revision 变化后：GET 仍可追溯但标 stale/只读不冒当前
+    const oldGet = await ok('/exec-inv/report?id=' + encodeURIComponent(publishedDebtorId));
+    assert.equal(oldGet.stale, true); assert.equal(oldGet.readOnly, true); assert.equal(oldGet.current, false);
+    assert.ok(oldGet.reasons.length > 0); assert.ok(oldGet.staleBanner.includes('已失效'));
+    assert.ok(oldGet.report && oldGet.report.markdown.includes('防御立场'), '旧报告只读可查');
+    assert.ok(oldGet.markdown.includes('防御立场'));
+    const oldItem = await ok('/exec-inv/item?id=' + encodeURIComponent(publishedDebtorId));
+    const oldPub = await ok('/exec-inv/publish', { id: publishedDebtorId, expectedRevision: oldItem.run.revision });
+    assert.equal(oldPub.stale, true); assert.equal(oldPub.current, false); assert.equal(oldPub.readOnly, true);
+    assert.ok(oldPub.report && oldPub.report.markdown.includes('防御立场'));
+
+    // 发布前来源材料更新（inputs revision）→ stale=true
+    const caseRev2 = saved.case.revision;
+    fake.script(Array.from({ length: 4 }, (_, i) => ({ text: `### 引用材料\n- 材料阶段${i + 1}\n### 裁判认定\n- 无\n### 律师判断\n- 判断${i + 1}` })));
+    let mRun = (await ok('/exec-inv/stance', { caseId, stance: 'debtor', partyId: sameNameIds[0], partyRevision: caseRev2, materialIds: [ev2] })).run;
+    for (const phase of ['prompt_asset', 'objection', 'compliance', 'settlement']) mRun = (await ok('/exec-inv/phase', { id: mRun.id, phase, expectedRevision: mRun.revision })).run;
+    await ok('/evidence/text', { evidenceId: ev2, text: '第1页：合成付款凭证十万元，备注预付款（材料已改版）。' });
+    const staleInputs = await ok('/exec-inv/publish', { id: mRun.id, expectedRevision: mRun.revision });
+    assert.equal(staleInputs.stale, true);
+    assert.ok(staleInputs.reasons.some(r => r.includes(ev2)), JSON.stringify(staleInputs.reasons));
+
+    // ── 8. 角色提示转写件与构建产物锚点 ──
+    const rolesPath = join(rig.repo, 'packaging/assets-src/skills/trial-rehearsal/references/roles.md');
+    assert.ok(existsSync(rolesPath), 'roles.md 资产存在');
+    const rolesMd = readFileSync(rolesPath, 'utf8');
+    assert.ok(rolesMd.includes('element-templatesHybridSystem') && rolesMd.includes('agents.py:') && rolesMd.includes('adversarial_service.py:'));
+    assert.ok(rolesMd.includes('推演估计（未经校准）'));
+    assert.ok(rolesMd.includes('已删除/改写'));
+    assert.ok(existsSync(join(rig.repo, 'packaging/assets-src/skills/trial-rehearsal/LICENSE.txt')));
+    assert.ok(existsSync(join(rig.repo, 'packaging/assets-src/skills/trial-rehearsal/SOURCE.md')));
+    const built = readFileSync(join(rig.repo, 'plugins/dsh-engine/cases/client/cases-client.js'), 'utf8');
+    const escapeCjk = s => s.replace(/[^\x00-\x7F]/g, ch => '\\u' + ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0'));
+    const hasBuilt = s => built.includes(escapeCjk(s));
+    assert.equal(built.split('window.__ModuleLoader__.load(').length, 2, '单 factory 产物');
+    for (const anchor of ['data-trial-panel', 'data-trial-mode', 'data-trial-role-model', 'data-trial-waiting-note', 'data-trial-kind', 'data-exec-panel', 'data-exec-stance', 'data-exec-party', 'data-exec-defense', 'data-exec-stale', 'data-exec-report']) assert.ok(built.includes(anchor), 'built anchor ' + anchor);
+    for (const label of ['模拟庭审', '执行立场', '模型假设', '待核', '开始演练', '下一步', '提交发言', '生成报告', '导出 DOCX', '开始编排', '发布报告', '已失效（stale）', '本报告服务防御立场']) assert.ok(hasBuilt(label), 'built label ' + label);
+    console.log('P04-W08 trial-rehearsal / exec-inv / wait / stale / client anchors PASS');
+  } finally {
+    await rig.close();
+  }
+})

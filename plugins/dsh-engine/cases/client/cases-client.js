@@ -80846,11 +80846,13 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
         h21(CasePlaybook, { key: "playbook-" + selected2.case.id, caseId: selected2.case.id }),
         h21(CaseThreads, { key: selected2.case.id, caseId: selected2.case.id, activeThreadId, onSelectThread }),
         h21(CaseBlockersBanner, { key: "blockers-" + selected2.case.id, caseId: selected2.case.id }),
-        h21("div", { role: "tablist", "aria-label": "\u6848\u4EF6\u8D44\u6599", style: { display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 16 } }, [["nodes", "\u5DE5\u4F5C\u8282\u70B9"], ["tasks", "\u5173\u8054\u5F85\u529E"], ["deadlines", "\u6CD5\u5F8B\u671F\u9650"], ["schedule", "\u529E\u6848\u65E5\u7A0B"], ["hearings", "\u5EAD\u671F"], ["parties", "\u5F53\u4E8B\u4EBA"], ["evidence", "\u8BC1\u636E\u6750\u6599"], ["analysis", "\u6848\u4EF6\u5206\u6790"], ["facts", "\u4E8B\u5B9E\u5019\u9009"], ["factsheet", "\u4E8B\u5B9E\u5E95\u7A3F"], ["chronology", "\u7F16\u5E74\u53F2"], ["interview", "\u95EE\u5377\u6587\u4EF6"], ["mail", "\u56DE\u90AE\u77ED\u7801"], ["notes", "\u529E\u6848\u7B14\u8BB0"], ["profile", "\u753B\u50CF\u5F85\u6838"], ["processing", "\u5408\u89C4\u767B\u8BB0"], ["filings", "\u5B9E\u4F53\u5408\u89C4"], ["own-words", "\u6CD5\u5B98\u539F\u8BDD"], ["docket", "\u6765\u6587\u76D1\u67E5"], ["syllogism", "\u4E09\u6BB5\u8BBA"], ["folders", "\u6848\u5377\u5939"], ["archive", "\u7ED3\u6848\u6848\u5377"]].map(([key2, label]) => button8(label, () => setTab(key2), false, { key: key2, role: "tab", "aria-selected": tab2 === key2 }))),
+        h21("div", { role: "tablist", "aria-label": "\u6848\u4EF6\u8D44\u6599", style: { display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 16 } }, [["nodes", "\u5DE5\u4F5C\u8282\u70B9"], ["tasks", "\u5173\u8054\u5F85\u529E"], ["deadlines", "\u6CD5\u5F8B\u671F\u9650"], ["schedule", "\u529E\u6848\u65E5\u7A0B"], ["hearings", "\u5EAD\u671F"], ["parties", "\u5F53\u4E8B\u4EBA"], ["evidence", "\u8BC1\u636E\u6750\u6599"], ["analysis", "\u6848\u4EF6\u5206\u6790"], ["trial", "\u6A21\u62DF\u5EAD\u5BA1"], ["execution", "\u6267\u884C\u7ACB\u573A"], ["facts", "\u4E8B\u5B9E\u5019\u9009"], ["factsheet", "\u4E8B\u5B9E\u5E95\u7A3F"], ["chronology", "\u7F16\u5E74\u53F2"], ["interview", "\u95EE\u5377\u6587\u4EF6"], ["mail", "\u56DE\u90AE\u77ED\u7801"], ["notes", "\u529E\u6848\u7B14\u8BB0"], ["profile", "\u753B\u50CF\u5F85\u6838"], ["processing", "\u5408\u89C4\u767B\u8BB0"], ["filings", "\u5B9E\u4F53\u5408\u89C4"], ["own-words", "\u6CD5\u5B98\u539F\u8BDD"], ["docket", "\u6765\u6587\u76D1\u67E5"], ["syllogism", "\u4E09\u6BB5\u8BBA"], ["folders", "\u6848\u5377\u5939"], ["archive", "\u7ED3\u6848\u6848\u5377"]].map(([key2, label]) => button8(label, () => setTab(key2), false, { key: key2, role: "tab", "aria-selected": tab2 === key2 }))),
         tab2 === "factsheet" && h21(FactSheetPanel, { key: "factsheet-" + selected2.case.id, caseId: selected2.case.id }),
         tab2 === "chronology" && h21(ChronologyPanel, { key: "chronology-" + selected2.case.id, caseId: selected2.case.id }),
         tab2 === "facts" && h21(CaseFactCandidates, { key: "facts-" + selected2.case.id, caseId: selected2.case.id }),
         tab2 === "analysis" && h21(CaseAnalysis, { key: selected2.case.id, caseId: selected2.case.id, onTab: setTab }),
+        tab2 === "trial" && h21(TrialRehearsalPanel, { key: "trial-" + selected2.case.id, caseId: selected2.case.id, evidence, parties: parties2, caseRevision: selected2.case.revision, api: caseRequest }),
+        tab2 === "execution" && h21(ExecutionStancePanel, { key: "exec-" + selected2.case.id, caseId: selected2.case.id, evidence, parties: parties2, caseRevision: selected2.case.revision, api: caseRequest }),
         tab2 === "processing" && h21(ComplianceRegisterTab, { key: "register-" + selected2.case.id, caseId: selected2.case.id }),
         tab2 === "filings" && h21(EntityComplianceTab, { key: "register-" + selected2.case.id, caseId: selected2.case.id }),
         tab2 === "profile" && h21(ExtractionProfileTab, { key: "register-" + selected2.case.id, caseId: selected2.case.id, caseRevision: selected2.case.revision, onChanged: () => open(selected2.case.id) }),
@@ -85650,6 +85652,434 @@ function LeaveRegisterPanel({ projectId }) {
         clock.status === "open" ? button8("\u6807\u8BB0\u5DF2\u5904\u7406", () => markDone(entry, index), busy) : null
       )))
     )) : h21("p", { style: { color: color.muted } }, "\u672C\u987E\u95EE\u4E8B\u9879\u6682\u65E0\u4F11\u5047\u767B\u8BB0\uFF1B\u767B\u8BB0\u540E\u9010 clock \u663E\u793A\u4E49\u52A1\u4EBA/\u89E6\u53D1\u4E8B\u5B9E/\u6682\u505C\u89C4\u5219/\u5F15\u7528\u3002")
+  );
+}
+async function loadCatalogModels() {
+  const request = window.jusciteRuntimeRequest || window.dsGui?.runtimeRequest;
+  if (typeof request !== "function") return [];
+  const response = await request("/v1/runtime/models", "GET");
+  if (!response || !response.ok) return [];
+  let data2 = {};
+  try {
+    data2 = JSON.parse(response.body || "{}");
+  } catch {
+    return [];
+  }
+  const ids = [];
+  const add2 = (id2) => {
+    if (typeof id2 === "string" && id2.trim() && !ids.includes(id2.trim())) ids.push(id2.trim());
+  };
+  for (const key2 of ["primary", "pro", "flash"]) add2(data2.catalog?.[key2]);
+  for (const entry of data2.catalog?.entries || []) add2(entry);
+  for (const provider of data2.providers || []) for (const item of provider.models || []) add2(typeof item === "string" ? item : item?.modelID ?? item?.id);
+  return ids;
+}
+function TrialRehearsalPanel({ caseId, evidence = [], parties: parties2 = [], caseRevision, api: call }) {
+  const [mode, setMode] = useState21("procedure");
+  const [models, setModels] = useState21([]);
+  const [roleModels, setRoleModels] = useState21({ plaintiff: "", defendant: "", judge: "" });
+  const [roleParties, setRoleParties] = useState21({ plaintiff: "", defendant: "", judge: "" });
+  const [evidenceIds, setEvidenceIds] = useState21([]);
+  const [focusPick, setFocusPick] = useState21([]);
+  const [focusInput, setFocusInput] = useState21("");
+  const [level, setLevel] = useState21("first");
+  const [rounds, setRounds] = useState21(3);
+  const [runs, setRuns] = useState21([]);
+  const [run, setRun] = useState21(null);
+  const [turns, setTurns] = useState21([]);
+  const [failures, setFailures] = useState21([]);
+  const [speech, setSpeech] = useState21("");
+  const [report, setReport] = useState21(null);
+  const [exported, setExported] = useState21(null);
+  const [waitingHint, setWaitingHint] = useState21("");
+  const [notice2, setNotice] = useState21("");
+  const [error, setError] = useState21("");
+  const [busy, setBusy] = useState21(false);
+  const runOp = async (fn, ok) => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const value = await fn();
+      if (ok) setNotice(ok);
+      return value;
+    } catch (e) {
+      setError((e.payload?.code ? e.payload.code + " \xB7 " : "") + (e.message || "\u64CD\u4F5C\u672A\u5B8C\u6210"));
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  };
+  const loadItem = async (id2) => {
+    const item = await call("/trial/item?id=" + encodeURIComponent(id2));
+    setRun(item.run);
+    setTurns(item.turns || []);
+    setFailures(item.failures || []);
+    if (item.report) setReport(item.report);
+    return item;
+  };
+  const loadRuns = async () => {
+    const list = await call("/trial/runs?caseId=" + encodeURIComponent(caseId));
+    const items = list.items || [];
+    setRuns(items);
+    let target = "";
+    try {
+      const saved = window.sessionStorage?.getItem("juscite-trial-run:" + caseId);
+      if (saved && items.some((r) => r.id === saved)) target = saved;
+    } catch {
+    }
+    if (!target && items[0]) target = items[0].id;
+    if (target) await loadItem(target);
+    return list;
+  };
+  useEffect18(() => {
+    let active = true;
+    loadCatalogModels().then((list) => {
+      if (!active) return;
+      setModels(list);
+      setRoleModels((prev) => ({ plaintiff: prev.plaintiff || list[0] || "", defendant: prev.defendant || list[1] || list[0] || "", judge: prev.judge || list[2] || list[0] || "" }));
+    }).catch(() => {
+    });
+    loadRuns().catch((e) => {
+      if (active) setError(e.message);
+    });
+    return () => {
+      active = false;
+    };
+  }, [caseId]);
+  const pickRun = (id2) => runOp(async () => {
+    try {
+      window.sessionStorage?.setItem("juscite-trial-run:" + caseId, id2);
+    } catch {
+    }
+    setReport(null);
+    setExported(null);
+    setWaitingHint("");
+    await loadItem(id2);
+  });
+  const toggle2 = (list, setList, id2) => setList(list.includes(id2) ? list.filter((x) => x !== id2) : [...list, id2]);
+  const modelSelect = (role, label) => h21(
+    "label",
+    { key: role, style: { display: "grid", gap: 4 } },
+    label,
+    h21(
+      "select",
+      { "aria-label": label + "\u6A21\u578B", "data-trial-role-model": role, value: roleModels[role], style: control2, disabled: busy, onChange: (e) => setRoleModels((prev) => ({ ...prev, [role]: e.target.value })) },
+      h21("option", { value: "" }, models.length ? "\u8BF7\u9009\u62E9\u6A21\u578B" : "\u6A21\u578B\u76EE\u5F55\u4E0D\u53EF\u7528"),
+      ...models.map((m) => h21("option", { key: m, value: m }, m))
+    ),
+    h21(
+      "select",
+      { "aria-label": label + "\u59D4\u6258\u4EBA\u7ED1\u5B9A", "data-trial-role-party": role, value: roleParties[role], style: control2, disabled: busy, onChange: (e) => setRoleParties((prev) => ({ ...prev, [role]: e.target.value })) },
+      h21("option", { value: "" }, "\u4E0D\u7ED1\u5B9A partyId"),
+      ...(parties2 || []).map((p) => h21("option", { key: p.id, value: p.id }, `${p.name} \xB7 ${p.role || "\u5F53\u4E8B\u4EBA"} \xB7 ${p.id}`))
+    )
+  );
+  const focusOptions = mode === "debate" ? [.../* @__PURE__ */ new Set([...evidence.filter((e) => evidenceIds.includes(e.id)).map((e) => "\u8BC1\u636E\u7126\u70B9\uFF1A" + e.name), ...focusPick])] : [];
+  const start = () => runOp(async () => {
+    const roles2 = ["plaintiff", "defendant", "judge"].filter((role) => roleModels[role]).map((role) => ({ role, model: roleModels[role], ...roleParties[role] ? { partyId: roleParties[role] } : {} }));
+    const focusIds = mode === "debate" ? [.../* @__PURE__ */ new Set([...focusOptions, ...focusInput.split(/[\n,，]/).map((s) => s.trim()).filter(Boolean)])] : [];
+    const value = await call("/trial/start", { caseId, mode, roles: roles2, evidenceIds, focusIds, level, rounds: Number(rounds) || 3 });
+    try {
+      window.sessionStorage?.setItem("juscite-trial-run:" + caseId, value.run.id);
+    } catch {
+    }
+    setReport(null);
+    setExported(null);
+    setWaitingHint("");
+    await loadItem(value.run.id);
+    await loadRuns();
+    return value;
+  }, "\u6F14\u7EC3\u5DF2\u521B\u5EFA");
+  const advance = () => runOp(async () => {
+    const value = await call("/trial/advance", { id: run.id, expectedRevision: run.revision });
+    setWaitingHint(value.status === "waiting" ? `\u9700\u4EBA\u5DE5\u53D1\u8A00\uFF1A${value.stage} \xB7 ${value.nextRole || ""}${value.hint ? " \xB7 " + value.hint : ""}` : "");
+    await loadItem(run.id);
+    return value;
+  });
+  const speak = () => runOp(async () => {
+    const value = await call("/trial/speak", { id: run.id, text: speech, expectedRevision: run.revision });
+    setSpeech("");
+    setWaitingHint(value.status === "waiting" ? `\u4ECD\u9700\u4EBA\u5DE5\u53D1\u8A00\uFF1A${value.stage} \xB7 ${value.nextRole || ""}` : "");
+    await loadItem(run.id);
+    return value;
+  });
+  const cancel = () => runOp(async () => {
+    const value = await call("/trial/cancel", { id: run.id });
+    setWaitingHint("");
+    await loadItem(run.id);
+    return value;
+  }, "\u5DF2\u53D6\u6D88\u6F14\u7EC3");
+  const makeReport = () => runOp(async () => {
+    const value = await call("/trial/report?id=" + encodeURIComponent(run.id));
+    setReport(value);
+    return value;
+  });
+  const exportDocx = () => runOp(async () => {
+    const author = (window.prompt("\u5BFC\u51FA author\uFF08\u7F72\u540D\uFF09", "\u5408\u6210\u5F8B\u5E08") || "").trim();
+    if (!author) return;
+    const value = await call("/trial/export", { id: run.id, author, expectedRevision: run.revision });
+    setExported(value);
+    setNotice("DOCX \u5DF2\u751F\u6210\uFF1A" + value.filename);
+    return value;
+  });
+  const badge = (turn) => {
+    const base2 = { display: "inline-block", padding: "1px 6px", borderRadius: 4, fontSize: 12, marginRight: 6 };
+    if (turn.kind === "human") return h21("span", { "data-trial-kind": "human", style: { ...base2, background: "#1f2937", color: "#fff" } }, "\u4EBA\u7C7B\u9648\u8FF0");
+    if (turn.kind === "assumption") return h21("span", { "data-trial-kind": "assumption", style: { ...base2, background: "#fef3c7", color: "#92400e", border: "1px solid #f59e0b" } }, "\u6A21\u578B\u5047\u8BBE \xB7 \u63A8\u6F14\u4F30\u8BA1");
+    if (turn.kind === "cited") return h21("a", { "data-trial-kind": "cited", href: "#evidence-" + encodeURIComponent(turn.speaker || ""), style: { ...base2, background: "#e0f2fe", color: "#075985" } }, "\u5F15\u7528\u539F\u6587 \xB7 " + (turn.text || turn.speaker));
+    return h21("span", { "data-trial-kind": turn.kind || "model", style: { ...base2, background: "#e5e7eb", color: "#374151" } }, "\u6F14\u7EC3\u53D1\u8A00");
+  };
+  const modeStatus = run ? run.status === "waiting" ? "\u7B49\u5F85\u4EBA\u5DE5\u53D1\u8A00" : run.status === "partial" ? "\u90E8\u5206\u5931\u8D25\uFF08partial\uFF09" : run.status === "completed" ? "\u5DF2\u5B8C\u6210" : run.status === "cancelled" ? "\u5DF2\u53D6\u6D88" : "\u8FDB\u884C\u4E2D" : "";
+  const modeName = { procedure: "\u4E00\u4E8C\u5BA1\u9636\u6BB5", judge: "\u6CD5\u5B98\u89C6\u89D2", adversarial: "\u5BF9\u6297\u8D28\u8BC1", debate: "\u7126\u70B9\u8FA9\u8BBA" }[run?.mode] || run?.mode || "";
+  return h21(
+    "section",
+    { "aria-label": "\u6A21\u62DF\u5EAD\u5BA1\u6F14\u7EC3", "data-trial-panel": true, style: { lineHeight: 1.6 } },
+    h21("h3", null, "\u6A21\u62DF\u5EAD\u5BA1\uFF08\u56DB\u6A21\u5F0F\uFF09"),
+    h21("p", { style: { color: color.muted } }, "\u6F14\u7EC3\u4EC5\u4E3A\u6A21\u62DF\uFF0C\u4E0D\u662F\u771F\u5B9E\u5EAD\u5BA1\u7B14\u5F55\u6216\u6CD5\u9662\u8BA4\u5B9A\uFF1B\u7B49\u5F85\u4EBA\u5DE5\u53D1\u8A00\u65F6\u7ACB\u5373\u505C\u4F4F\uFF0C\u56DE\u590D\u540E\u53EA\u63A8\u8FDB\u4E00\u6B65\u3002"),
+    h21("div", { style: { display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 8 } }, [["procedure", "\u4E00\u4E8C\u5BA1\u9636\u6BB5"], ["judge", "\u6CD5\u5B98\u89C6\u89D2"], ["adversarial", "\u5BF9\u6297\u8D28\u8BC1"], ["debate", "\u7126\u70B9\u8FA9\u8BBA"]].map(([key2, label]) => h21("button", { key: key2, type: "button", "data-trial-mode": key2, "aria-pressed": mode === key2, onClick: () => setMode(key2), disabled: busy, style: mode === key2 ? primaryControl : control2 }, label))),
+    h21("div", { style: { display: "flex", flexWrap: "wrap", gap: 12, marginBottom: 8 } }, modelSelect("plaintiff", "\u539F\u544A\u4EE3\u7406\u4EBA"), modelSelect("defendant", "\u88AB\u544A\u4EE3\u7406\u4EBA"), modelSelect("judge", "\u5BA1\u5224\u957F")),
+    h21(
+      "div",
+      { style: { display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center", marginBottom: 8 } },
+      h21("label", null, "\u5BA1\u7EA7 ", h21("select", { "aria-label": "\u5BA1\u7EA7", "data-trial-level": true, value: level, style: control2, onChange: (e) => setLevel(e.target.value) }, h21("option", { value: "first" }, "\u4E00\u5BA1"), h21("option", { value: "second" }, "\u4E8C\u5BA1"))),
+      h21("label", null, "\u8FA9\u8BBA\u8F6E\u6570 ", h21("input", { "aria-label": "\u8FA9\u8BBA\u8F6E\u6570", "data-trial-rounds": true, type: "number", min: 1, max: 10, value: rounds, style: { ...control2, width: 70 }, onChange: (e) => setRounds(e.target.value) })),
+      h21("span", { style: { color: color.muted } }, "\u6A21\u5F0F\uFF1A" + mode)
+    ),
+    h21(
+      "fieldset",
+      { style: { border: "1px solid " + color.border, padding: 8, marginBottom: 8 } },
+      h21("legend", null, "\u6240\u9009\u8BC1\u636E\uFF08\u4ECE\u672C\u6848 /evidence \u5217\u8868\uFF09"),
+      evidence.length ? evidence.map((e) => h21("label", { key: e.id, style: { display: "block" } }, h21("input", { type: "checkbox", "data-trial-evidence": e.id, checked: evidenceIds.includes(e.id), onChange: () => toggle2(evidenceIds, setEvidenceIds, e.id) }), `${e.name} \xB7 ${e.id}${e.hasText === false ? " \xB7 \u65E0\u6B63\u6587\uFF08\u8D28\u8BC1\u5C06\u88AB\u62D2\uFF09" : ""}`)) : h21("p", { style: { color: color.muted } }, "\u672C\u6848\u6682\u65E0\u8BC1\u636E\u767B\u8BB0")
+    ),
+    mode === "debate" && h21(
+      "fieldset",
+      { style: { border: "1px solid " + color.border, padding: 8, marginBottom: 8 } },
+      h21("legend", null, "\u7126\u70B9\u9009\u62E9\uFF08debate \u6A21\u5F0F\uFF09"),
+      focusOptions.map((f) => h21("label", { key: f, style: { display: "block" } }, h21("input", { type: "checkbox", "data-trial-focus": f, checked: focusPick.includes(f) || evidenceIds.some((id2) => f === "\u8BC1\u636E\u7126\u70B9\uFF1A" + (evidence.find((e) => e.id === id2)?.name || "")), onChange: () => toggle2(focusPick, setFocusPick, f) }), f)),
+      h21("input", { "aria-label": "\u81EA\u5B9A\u4E49\u7126\u70B9", "data-trial-focus-custom": true, placeholder: "\u81EA\u5B9A\u4E49\u7126\u70B9\uFF0C\u9017\u53F7\u5206\u9694", value: focusInput, style: { ...control2, width: "100%", marginTop: 4 }, onChange: (e) => setFocusInput(e.target.value) })
+    ),
+    h21(
+      "div",
+      { style: { display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 8, alignItems: "center" } },
+      button8("\u5F00\u59CB\u6F14\u7EC3", start, busy || !Object.values(roleModels).some(Boolean)),
+      runs.length > 1 && h21("label", null, "\u5386\u53F2\u6F14\u7EC3 ", h21("select", { "aria-label": "\u5386\u53F2\u6F14\u7EC3", value: run?.id || "", style: control2, onChange: (e) => pickRun(e.target.value) }, runs.map((r) => h21("option", { key: r.id, value: r.id }, `${r.mode} \xB7 ${r.status} \xB7 ${new Date(r.updatedAt).toLocaleString()}`))))
+    ),
+    error && h21("p", { role: "alert", "data-trial-error": true, style: { color: color.danger } }, error),
+    notice2 && h21("p", { role: "status", "data-trial-notice": true, style: { color: color.muted } }, notice2),
+    run && h21(
+      "section",
+      { "aria-label": "\u6F14\u7EC3\u56DE\u5408\u5217\u8868", "data-trial-run": run.id },
+      h21("h4", null, `\u6F14\u7EC3 ${run.id} \xB7 ${modeName} \xB7 ${modeStatus}`),
+      h21("p", null, `\u9636\u6BB5 ${run.stage} \xB7 \u7B2C ${run.round} \u8F6E \xB7 nextRole ${run.nextRole || ""} \xB7 r${run.revision}`),
+      run.status === "partial" && h21(
+        "div",
+        { "data-trial-partial": true, style: { color: color.danger } },
+        h21("p", null, "\u771F\u5B9E partial\uFF1A\u4EE5\u4E0B\u89D2\u8272/\u56DE\u5408\u5931\u8D25\uFF0C\u672A\u6574\u7EC4\u5047\u6210\u529F\u3002"),
+        failures.length ? failures.map((f, i) => h21("p", { key: i }, `${f.role} \xB7 ${f.stage} \xB7 \u7B2C ${f.round} \u8F6E \xB7 ${f.code} \xB7 ${f.message}`)) : h21("p", null, "\u5931\u8D25\u8BE6\u60C5\u7F3A\u5931"),
+        h21("p", { "data-trial-usage": true, style: { color: color.muted } }, "usage \u5BF9\u8D26\uFF1A\u5931\u8D25\u56DE\u5408\u4E0D\u5E76\u5165\u6210\u529F\u7528\u91CF")
+      ),
+      waitingHint && h21("p", { "data-trial-waiting-note": true, role: "status", style: { background: "#fef3c7", padding: 6 } }, waitingHint),
+      h21(
+        "div",
+        { style: { marginTop: 8 } },
+        turns.map((t2) => h21(
+          "div",
+          { key: t2.id, "data-trial-turn": t2.seq, style: { padding: "6px 0", borderBottom: "1px solid " + color.border } },
+          badge(t2),
+          h21("span", { style: { color: color.muted, fontSize: 12 } }, `#${t2.seq} \xB7 ${t2.roleLabel} \xB7 ${t2.stageLabel} \xB7 \u7B2C ${t2.round} \u8F6E`),
+          h21("div", { style: { whiteSpace: "pre-wrap" } }, t2.text || "\uFF08\u7A7A\uFF09"),
+          t2.usage && (t2.usage.totalTokens || t2.usage.promptTokens || t2.usage.input) ? h21("small", { style: { color: color.muted } }, " usage " + JSON.stringify(t2.usage)) : null
+        ))
+      ),
+      h21(
+        "div",
+        { style: { display: "flex", flexWrap: "wrap", gap: 8, marginTop: 8 } },
+        h21("input", { "aria-label": "\u6F14\u7EC3\u53D1\u8A00", "data-trial-speech": true, value: speech, placeholder: run.waiting ? "\u7B49\u5F85\u4EBA\u5DE5\u53D1\u8A00\uFF0C\u8BF7\u5728\u6B64\u8F93\u5165" : "\u4EC5\u7B49\u5F85\u4EBA\u5DE5\u53D1\u8A00\u65F6\u53EF\u63D0\u4EA4", disabled: busy || !run.waiting, style: { ...control2, flex: "1 1 300px" }, onChange: (e) => setSpeech(e.target.value) }),
+        button8("\u63D0\u4EA4\u53D1\u8A00", speak, busy || !run.waiting || !speech.trim()),
+        button8("\u4E0B\u4E00\u6B65", advance, busy || ["completed", "cancelled", "partial"].includes(run.status)),
+        button8("\u53D6\u6D88\u6F14\u7EC3", cancel, busy || ["completed", "cancelled"].includes(run.status)),
+        button8("\u751F\u6210\u62A5\u544A", makeReport, busy),
+        button8("\u5BFC\u51FA DOCX", exportDocx, busy || !run)
+      ),
+      report && h21(
+        "section",
+        { "aria-label": "\u6F14\u7EC3\u62A5\u544A", "data-trial-report": true, style: { marginTop: 8, padding: 10, background: color.card } },
+        h21("h4", null, `\u6F14\u7EC3\u62A5\u544A \xB7 ${report.mode} \xB7 ${report.status}${report.partial ? " \xB7 partial" : ""}`),
+        h21("pre", { style: { whiteSpace: "pre-wrap", maxHeight: 320, overflow: "auto" } }, report.markdown || "")
+      ),
+      exported && h21("p", { "data-trial-export": true, role: "status" }, `DOCX\uFF1A${exported.filename} \xB7 ${exported.path || ""} \xB7 ${exported.bytes ?? ""} \u5B57\u8282\uFF08docs/review/revisions\uFF09`)
+    )
+  );
+}
+function ExecutionStancePanel({ caseId, evidence = [], parties: parties2 = [], caseRevision, api: call }) {
+  const [stance, setStance] = useState21("unknown");
+  const [partyId, setPartyId] = useState21("");
+  const [materialIds, setMaterialIds] = useState21([]);
+  const [runs, setRuns] = useState21([]);
+  const [run, setRun] = useState21(null);
+  const [report, setReport] = useState21(null);
+  const [staleInfo, setStaleInfo] = useState21(null);
+  const [notice2, setNotice] = useState21("");
+  const [error, setError] = useState21("");
+  const [busy, setBusy] = useState21(false);
+  const nameCount = /* @__PURE__ */ new Map();
+  for (const p of parties2 || []) nameCount.set(p.name, (nameCount.get(p.name) || 0) + 1);
+  const duplicateNames = new Set([...nameCount.entries()].filter(([, count2]) => count2 > 1).map(([name2]) => name2));
+  const op = async (fn, ok) => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const value = await fn();
+      if (ok) setNotice(ok);
+      return value;
+    } catch (e) {
+      setError((e.payload?.code ? e.payload.code + " \xB7 " : "") + (e.message || "\u64CD\u4F5C\u672A\u5B8C\u6210"));
+      if (e.payload?.stale) setStaleInfo({ stale: true, reasons: e.payload.reasons || [] });
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  };
+  const loadItem = async (id2) => {
+    const item = await call("/exec-inv/item?id=" + encodeURIComponent(id2));
+    setRun(item.run);
+    setStaleInfo(item.stale ? { stale: true, reasons: item.reasons || [] } : null);
+    if (item.report) setReport(item.report);
+    return item;
+  };
+  const loadRuns = async () => {
+    const list = await call("/exec-inv/runs?caseId=" + encodeURIComponent(caseId));
+    const items = list.items || [];
+    setRuns(items);
+    if (items[0]) await loadItem(items[0].id);
+    return list;
+  };
+  useEffect18(() => {
+    loadRuns().catch((e) => setError(e.message));
+  }, [caseId]);
+  const start = () => op(async () => {
+    const value = await call("/exec-inv/stance", { caseId, stance, partyId, partyRevision: caseRevision, ...materialIds.length ? { materialIds } : {} });
+    setReport(null);
+    setStaleInfo(null);
+    await loadItem(value.run.id);
+    await loadRuns();
+    return value;
+  }, "\u6267\u884C\u7ACB\u573A\u7F16\u6392\u5DF2\u5EFA\u7ACB");
+  const runOne = (phase) => op(async () => {
+    const value = await call("/exec-inv/phase", { id: run.id, phase, expectedRevision: run.revision });
+    await loadItem(run.id);
+    return value;
+  });
+  const publish = () => op(async () => {
+    const value = await call("/exec-inv/publish", { id: run.id, expectedRevision: run.revision });
+    await loadItem(run.id);
+    if (value.stale) {
+      setStaleInfo({ stale: true, reasons: value.reasons || [] });
+      if (value.report) setReport(value.report);
+    } else {
+      setReport(value.report);
+      setStaleInfo(null);
+    }
+    return value;
+  }, "\u62A5\u544A\u5DF2\u53D1\u5E03");
+  const showReport = () => op(async () => {
+    const value = await call("/exec-inv/report?id=" + encodeURIComponent(run.id));
+    if (value.report) setReport(value.report);
+    setStaleInfo(value.stale ? { stale: true, reasons: value.reasons || [] } : null);
+    return value;
+  });
+  const PHASES = [["prompt_asset", "\u63D0\u793A\u8D44\u4EA7"], ["objection", "\u5F02\u8BAE"], ["compliance", "\u5408\u89C4"], ["settlement", "\u548C\u89E3"]];
+  const phaseView = (phase, label) => {
+    const entry = run?.phase?.[phase];
+    const nextPhase = PHASES.find(([key2]) => !run?.phase?.[key2])?.[0];
+    const isNext = !entry && nextPhase === phase;
+    return h21(
+      "div",
+      { key: phase, "data-exec-phase": phase, style: { border: "1px solid " + color.border, padding: 8, marginBottom: 8 } },
+      h21(
+        "div",
+        { style: { display: "flex", gap: 8, alignItems: "center" } },
+        h21("strong", null, label),
+        h21("span", { style: { color: color.muted } }, entry?.status || "\u672A\u6267\u884C"),
+        isNext && button8("\u8FD0\u884C" + label, () => runOne(phase), busy || run?.stale || run?.status === "published")
+      ),
+      entry?.status === "completed" && h21(
+        "div",
+        null,
+        h21("div", null, h21("span", { "data-exec-column": "materials" }, "\u5F15\u7528\u6750\u6599\uFF1A"), (entry.columns?.materials || []).map((line4, i) => h21("p", { key: "m" + i, style: { margin: "2px 0" } }, line4))),
+        h21("div", null, h21("span", { "data-exec-column": "adjudicated" }, "\u88C1\u5224\u8BA4\u5B9A\uFF1A"), (entry.columns?.adjudicated || []).map((line4, i) => h21("p", { key: "a" + i, style: { margin: "2px 0" } }, line4))),
+        h21("div", null, h21("span", { "data-exec-column": "counsel" }, "\u5F8B\u5E08\u5224\u65AD\uFF1A"), (entry.columns?.counsel || []).map((line4, i) => h21("p", { key: "c" + i, style: { margin: "2px 0" } }, line4))),
+        String(entry.markedText || "").split(/\r?\n/).some((line4) => line4.includes("\u5F85\u6838")) && h21("p", { "data-exec-pending": true, style: { background: "#fef3c7", padding: 4 } }, "\u542B\u672A\u6838\u6CD5\u6761/\u8C41\u514D\u4E8B\u9879\uFF1A\u5DF2\u9010\u884C\u6807\u300C\u5F85\u6838\u300D")
+      ),
+      entry?.status === "failed" && h21("p", { style: { color: color.danger } }, (entry.error?.code || "") + " \xB7 " + (entry.error?.message || ""))
+    );
+  };
+  return h21(
+    "section",
+    { "aria-label": "\u6267\u884C\u7ACB\u573A\u7F16\u6392", "data-exec-panel": true, style: { lineHeight: 1.6 } },
+    h21("h3", null, "\u6267\u884C\u7ACB\u573A\u7F16\u6392"),
+    h21("p", { style: { color: color.muted } }, "\u5F8B\u5E08\u663E\u5F0F\u9009\u5B9A\u6211\u65B9\u662F\u7533\u8BF7\u6267\u884C\u4EBA\u8FD8\u662F\u88AB\u6267\u884C\u4EBA\u5E76\u786E\u8BA4\u552F\u4E00\u59D4\u6258\u4EBA partyId \u540E\u624D\u751F\u6210\uFF1B\u4E0D\u4ECE\u539F\u544A/\u88AB\u544A\u81EA\u52A8\u63A8\u65AD\uFF0C\u53D8\u66F4\u540E\u65E7\u7ED3\u679C\u6807\u5931\u6548\u53EA\u8BFB\u3002"),
+    h21(
+      "div",
+      { style: { display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", marginBottom: 8 } },
+      h21("label", null, "\u7ACB\u573A ", h21(
+        "select",
+        { "aria-label": "\u6267\u884C\u7ACB\u573A", "data-exec-stance": true, value: stance, style: control2, onChange: (e) => setStance(e.target.value) },
+        h21("option", { value: "creditor" }, "\u7533\u8BF7\u6267\u884C\u4EBA\uFF08\u503A\u6743\u4EBA\uFF09"),
+        h21("option", { value: "debtor" }, "\u88AB\u6267\u884C\u4EBA\uFF08\u503A\u52A1\u4EBA\uFF09"),
+        h21("option", { value: "unknown" }, "\u5F85\u786E\u8BA4")
+      )),
+      h21("label", null, "\u59D4\u6258 partyId ", h21(
+        "select",
+        { "aria-label": "\u59D4\u6258 partyId", "data-exec-party": true, value: partyId, style: control2, onChange: (e) => setPartyId(e.target.value) },
+        h21("option", { value: "" }, "\u8BF7\u9009\u62E9\uFF08\u540C\u540D\u9700\u660E\u786E\u9009\u62E9\u5177\u4F53 partyId\uFF09"),
+        (parties2 || []).map((p) => h21("option", { key: p.id, value: p.id }, `${p.name} \xB7 ${p.role || ""} \xB7 ${p.id}${duplicateNames.has(p.name) ? "\uFF08\u540C\u540D\u591A\u4E2A\uFF09" : ""}`))
+      )),
+      h21("span", { style: { color: color.muted } }, `\u6848\u4EF6\u7248\u672C r${caseRevision ?? "?"}`)
+    ),
+    h21(
+      "fieldset",
+      { style: { border: "1px solid " + color.border, padding: 8, marginBottom: 8 } },
+      h21("legend", null, "\u51BB\u7ED3\u6765\u6E90\u6750\u6599\uFF08\u53EF\u9009\uFF09"),
+      (evidence || []).map((e) => h21("label", { key: e.id, style: { display: "block" } }, h21("input", { type: "checkbox", "data-exec-material": e.id, checked: materialIds.includes(e.id), onChange: () => setMaterialIds(materialIds.includes(e.id) ? materialIds.filter((x) => x !== e.id) : [...materialIds, e.id]) }), `${e.name} \xB7 ${e.id}`)),
+      !(evidence || []).length && h21("span", { style: { color: color.muted } }, "\u672C\u6848\u6682\u65E0\u8BC1\u636E\u767B\u8BB0")
+    ),
+    h21(
+      "div",
+      { style: { display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 8, alignItems: "center" } },
+      button8("\u5F00\u59CB\u7F16\u6392", start, busy || !partyId || !caseRevision),
+      runs.length > 1 && h21("label", null, "\u5386\u53F2\u7F16\u6392 ", h21("select", { "aria-label": "\u5386\u53F2\u7F16\u6392", value: run?.id || "", style: control2, onChange: (e) => op(() => loadItem(e.target.value)) }, runs.map((r) => h21("option", { key: r.id, value: r.id }, `${r.stance} \xB7 ${r.status}${r.stale ? " \xB7 \u5DF2\u5931\u6548" : ""}`))))
+    ),
+    error && h21("p", { role: "alert", "data-exec-error": true, style: { color: color.danger } }, error),
+    notice2 && h21("p", { role: "status", "data-exec-notice": true, style: { color: color.muted } }, notice2),
+    run && h21(
+      "section",
+      { "aria-label": "\u7F16\u6392\u9636\u6BB5", "data-exec-run": run.id },
+      h21("h4", null, `\u7F16\u6392 ${run.id} \xB7 ${run.stance === "debtor" ? "\u88AB\u6267\u884C\u4EBA\uFF08\u9632\u5FA1\u7ACB\u573A\uFF09" : run.stance === "creditor" ? "\u7533\u8BF7\u6267\u884C\u4EBA\uFF08\u53EF\u6267\u884C\u7EBF\u7D22\uFF09" : "\u7ACB\u573A\u5F85\u786E\u8BA4"} \xB7 ${run.status}${run.stale ? " \xB7 \u5DF2\u5931\u6548\uFF08stale\uFF09" : ""}`),
+      run.stance === "debtor" && h21("p", { "data-exec-defense": true, style: { padding: 6, background: "#fef3c7" } }, "\u672C\u62A5\u544A\u670D\u52A1\u9632\u5FA1\u7ACB\u573A"),
+      staleInfo?.stale && h21(
+        "div",
+        { "data-exec-stale": true, role: "alert", style: { color: color.danger, padding: 6, border: "1px solid " + color.danger } },
+        h21("strong", null, "\u5DF2\u5931\u6548\uFF08stale\uFF09"),
+        h21("span", null, "\uFF1A" + (staleInfo.reasons || []).join("\uFF1B") + "\uFF08\u65E7\u62A5\u544A\u53EA\u8BFB\u53EF\u67E5\uFF0C\u4E0D\u5145\u5F53\u524D\u62A5\u544A\uFF09")
+      ),
+      PHASES.map(([key2, label]) => phaseView(key2, label)),
+      h21(
+        "div",
+        { style: { display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 } },
+        button8("\u53D1\u5E03\u62A5\u544A", publish, busy || run.stale || ["active", "partial"].includes(run.status) && !PHASES.every(([k]) => run.phase?.[k]?.status === "completed")),
+        button8("\u67E5\u770B\u62A5\u544A", showReport, busy)
+      ),
+      report && h21(
+        "section",
+        { "aria-label": "\u6267\u884C\u7ACB\u573A\u62A5\u544A", "data-exec-report": true, "data-exec-readonly": staleInfo?.stale ? "true" : "false", style: { marginTop: 8, padding: 10, background: color.card } },
+        h21("h4", null, `\u6267\u884C\u7ACB\u573A\u62A5\u544A \xB7 ${report.stanceLabel || report.stance} \xB7 ${report.status || ""}${staleInfo?.stale ? " \xB7 \u5DF2\u5931\u6548\uFF08\u53EA\u8BFB\uFF09" : ""}`),
+        report.defenseNotice && h21("p", { "data-exec-defense": true }, report.defenseNotice),
+        h21("pre", { style: { whiteSpace: "pre-wrap", maxHeight: 360, overflow: "auto" } }, report.markdown || "")
+      )
+    )
   );
 }
 var cases_client_source_default = { name: "juscite-cases-client", inject: ["slots"], apply(ctx) {

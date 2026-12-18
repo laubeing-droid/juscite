@@ -5012,3 +5012,34 @@ legal-sidecar 5990687 的 plugins/legal-sidecar/skills/research-chinese-law 依 
 - 真实模型/真实外部网络 NOT_RUN（断网合成，非回环出站=0）；Electron/EXE 端到端与真实桌面 UI 点击 NOT_RUN（探针以真实 DSH 宿主隔离挂载/卸载再挂载 + 构建后组件 jsdom + 真实隔离路由验证；打包产物含三区块标记并保持宿主 external React）。
 - 验收.json 模板行（workspace/video 9 slot、TSX/CSS ctx.effect、文书/知识/视频界面实际打开）属 PREP-01/其他包域；本包未新增 TSX/CSS 与 workspace/video slot，保持既有单 factory 构建。
 - 路由总量锚（probe-113/115/c3/b4）旧计数漂移（非本包引入）：b4 cases 573 unique（锚 491；P13-W19 时 569，本包 +4）；113 total 1693（锚 1567；W19 时 1689，本包 +4）；113/115/c3 另因 worktree 缺 schedule-links/memory 本地忽略依赖而部分挂载失败（基线环境红），已如实记录不改旧断言。
+
+## P04-W08 模拟庭审四模式与执行立场编排（A1300/A0366；2026-12-18）
+
+### 来源、许可与取材方式
+- **element-templatesHybridSystem**（MIT；`<local>/1.法律工作区/竞品情报工作区/产品/juscite线/1-关注/element-templateselement-templatesHybridSystem/20261206_克隆/element-templatesHybridSystem`）：
+  - 业务状态/提示转写来源：`backend/apps/litigation_ai/services/mock_trial/{adversarial_service.py,adversarial_config.py,agents.py,mock_trial_flow_service.py,presentation.py}` 与 `backend/apps/litigation_ai/chains/{mock_trial_chains.py,mock_trial_schemas.py}`；只转写中文阶段表、等待协议（`_wait_or_ai` None→显式 waiting）、四模式角色提示与报告结构，模型回合仍走现 `businessRequest` Pi turn（`toolPolicy:'none'`）；不搬原直连 Key/模型网关/WS/独立 Agent 存储。
+  - 资产：`packaging/assets-src/skills/trial-rehearsal/references/roles.md`（逐段中文转写＋来源行号；删除预置强势/假身份话术与无依据胜诉概率段，改为「推演估计（未经校准）」声明），`LICENSE.txt`（仓库根 MIT LICENSE 全文复制）、`SOURCE.md`。
+- **case-board**（PolyForm-Noncommercial-1.0.0；`<local>/1.法律工作区/竞品情报工作区/产品/juscite线/2-观察/case-ref/20261206_克隆/case-board`）：
+  - `src-tauri/src/yuandian/orchestrator.rs:111-140` 的 `ExecStance::wrap_system`/`DEBTOR_EXEC_PREAMBLE` 中文立场前言逐段转写进 `plugins/dsh-engine/cases/execution-investigation.js` 的 `DEBTOR_EXEC_PREAMBLE`/`CREDITOR_EXEC_PREAMBLE`（新增 `resolveStance`/`runPhase`/`publishReport`/`mountExecutionInvestigation` 与 `/api/juscite-cases/exec-inv/*` 路由）；不搬原 Rust 长期 RW 锁/元典直连 Key/模型网关；LICENSE 全文见 `plugins/dsh-engine/cases/upstream/case-ref-profile/LICENSE.txt`（本包未新增该文件）。许可不标 MIT/宽许可。
+- 其余为自家 absorb 既有实现复用（`NamedApiError`/`businessRequest`/`EvidenceStore`/`cases` registry DB/docs `/review/revisions`）与新建代码，不涉第三方新素材。
+
+### 本包改动清单
+- `plugins/dsh-engine/cases/trial-rehearsal.js`（new）：`STAGES`（11 阶段）、`stepsFor`（四模式 `judge|adversarial|debate|procedure`）、`startRehearsal`/`advanceStage`/`submitHumanTurn`/`cancelRehearsal`/`buildReport`/`getTrialReport`/`exportRehearsalReport`/`mountTrialRehearsal`；表 `trial_runs`/`trial_turns`；路由 `/api/juscite-cases/trial/{start,advance,speak,cancel,report,export,runs,item}`。模型目录读 `GET /v1/runtime/models` 精确命中（非子串）。等待：身份核实/上诉/陈述/调查/辩论/最后陈述 waiting=1 立即停，final 前显式 waiting；`/speak` 后至多一次 turnOnce；质证 prompt 经 `evidenceStore.getText` 内联所选证据正文与页码（无正文证据 400 `evidence_text_missing` 具名拒绝）；取消对在途 turn interrupt(discard:false) 并等终态，晚到 completed 不复活；报告含完整 transcript（human/model/assumption/cited 分标注）、源 case/证据 FID/revision/模型名/人工接管发言/风险依据/反例/未核来源/「推演估计」声明；adversarial 无数据返回 `{mode:'adversarial',transcript:[],partial:true}` 非 no_data；DOCX 经 docs `/review/revisions`（Markdown→DOCX 保真，`edits:[]`）。
+- `plugins/dsh-engine/cases/execution-investigation.js`（modify，共享序 P02-W50→P04-W08）：追加上述执行立场编排导出/表 `exec_inv_runs`/路由 `/api/juscite-cases/exec-inv/{stance,phase,publish,report,runs,item}`；保留 P02-W50 既有 `createExecutionInvestigationService`/`assembleReport` 原样。同名多 partyId 未确认唯一 400 `party_ambiguous` 不发查询；`unknown` 立场不自动债权人；发布重读 party_revision 与冻结输入（当事人/材料 revision+正文摘要）→变化 stale=1 旧报告只读；债务人为防御立场前言、债权人为可执行线索前言；输出三栏分列与未核法条/豁免逐行「待核」。
+- `plugins/dsh-engine/cases/index.js`（modify）：import 两模块；`mountAssessments` 之后挂载 `mountTrialRehearsal`/`mountExecutionInvestigation`（mountExecutionInvestigation 额外传入 evidenceStore 以重读材料正文 revision；施工单原行只写 db/appendAudit，此为本包实现选配）。
+- `plugins/dsh-engine/cases/package.json`（modify）：`files` 追加 `trial-rehearsal.js`（`execution-investigation.js` 已由 P02-W50 列入）。
+- `plugins/dsh-engine/cases/client/cases-client-source.js`（modify）：案件详情新增「模拟庭审」「执行立场」两 tab + `TrialRehearsalPanel`/`ExecutionStancePanel`；客户端仅追加组件、未改他包代码。
+- `plugins/dsh-engine/cases/client/cases-client.js`（生成物，单次 `node packaging/scripts/build-dsh-client.mjs plugins/dsh-engine/cases/client/cases-client-source.js @juscite/dsh-cases/client plugins/dsh-engine/cases/client/cases-client.js`）。
+- `packaging/assets-src/skills/trial-rehearsal/{LICENSE.txt,SOURCE.md,references/roles.md}`（new；MIT 来源资产，逐段行号转写）。
+- `packaging/hashes/assets.sha256`（新增资产刷基线）。
+- `probes/absorb-P04.suite.mjs`（仅末尾追加 `section('P04-W08', …)`，不改他包段）。
+- `plugins/dsh-engine/PROVENANCE.md`（本节）。
+
+### 许可与边界
+- element-templatesHybridSystem MIT 保留 LICENSE 与版权声明；case-board PolyForm-NC 不标 MIT/宽许可，对外发布前授权由业主掌握；改过的原文件不加文件头来源声明（本包未复制原件文件，仅转写提示进新建文件）。
+- 只读主仓/私人仓未碰；未读未执行 legal-cn-anonymizer/lccc/jc/juris-calculus/patrol/harness；未动装机版/userData/_archive；无 remote 不 push。
+
+### 已知残项（如实，不静默）
+- 真实模型/真实网络/真实 docs DOCX 打开（OnlyOffice）/Electron/EXE 端到端均 NOT_RUN：套件用隔离资料根 + 合成 `/v1/threads`、`/v1/runtime/models`、`/v1/dsh/plugin-api/api/juscite-docs/review/revisions` fake transport 验证。
+- docxtpl 模板精排属 P03 文书组可选增强，本包只交 Markdown→DOCX 保真版本。
+- 本包未新增 TSX/CSS 与 workspace/video slot，验收模板中 PREP 通用行（原 concat 失败/9 slot/TSX CSS）沿用既有 PREP-01 证据。
