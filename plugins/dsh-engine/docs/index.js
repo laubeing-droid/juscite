@@ -170,7 +170,8 @@ import { mountInlineCompletion } from './inline-completion.js'
 // P06-W01（A0836/A0839/A0843）：追加多文档矩阵抽取作业路由/工具（matrix.js：mountMatrixRuns/registerMatrixTools）。
 // P06-W02（A0084/A0174/A0650/G008/G009）：审查矩阵基座路由/工具（matrix.js：mountMatrixReviews/registerMatrixReviewTools）。
 // P06-W51（A0047-A0057/A0082）：矩阵列内容层路由/工具（matrix.js：mountMatrixContent/registerMatrixContentTools：draft-prompt/export + cite_table_cells）。
-import { createMatrixService, mountMatrix, extractJsonObjectFromText, applyOutputLanguage, mountMatrixRuns, registerMatrixTools, mountMatrixReviews, registerMatrixReviewTools, mountMatrixContent, registerMatrixContentTools, resolveModelCatalog } from './matrix.js'
+// P06-W03（A0046/A0049/A0125/A0126）：矩阵生成生命周期/表上聊天路由与 read_table_cells 工具（matrix.js：mountMatrixLifecycle/registerMatrixLifecycleTools）。
+import { createMatrixService, mountMatrix, extractJsonObjectFromText, applyOutputLanguage, mountMatrixRuns, registerMatrixTools, mountMatrixReviews, registerMatrixReviewTools, mountMatrixContent, registerMatrixContentTools, mountMatrixLifecycle, registerMatrixLifecycleTools, resolveModelCatalog } from './matrix.js'
 import { createDocxChatService, mountDocxChat } from './docx-chat.js'
 // P02-W08（A0382/A0392/A0389/A0489/A0244/A0413）：交付签发门与报告五态生命周期
 //（deliveries.js；vendor-registry 交付族转写+两处缺陷修正，登记见 PROVENANCE.md 本包节）
@@ -3538,6 +3539,10 @@ export function apply(ctx, config) {
     defineTool,
     requestHeaders: () => { try { return ctx.connection?.requestHeaders?.() ?? {} } catch { return {} } },
   })
+  // P06-W03：矩阵生成生命周期（/matrix/reviews/generate、generate/stop、cells/clear、cells/regenerate，
+  // /matrix/chats、/matrix/chats/messages + read_table_cells 模型工具；消息/回合走现 Pi thread）。
+  mountMatrixLifecycle({ apiRoute, json, service: matrixService })
+  registerMatrixLifecycleTools(ctx, { service: matrixService, defineTool })
   const docxChatService = createDocxChatService({ db, docs, docx: docxService, modelText: ctx.modelText })
   mountDocxChat({ apiRoute, json, service: docxChatService })
 

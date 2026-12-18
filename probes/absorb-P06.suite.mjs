@@ -3150,6 +3150,8 @@ section('P06-W01', '多文档矩阵审查：ContextGem 抽取编排＋模型回�
     console.log('PASS P06-W01 固定向量A/B/B/C 4attempt+1completed、text_json不建thread、图像真实turn+interrupt(discard:false)、B阶段取消保留已答、权限拒绝/未知不切备用、坏输出零接纳+不coerce+不回显哨兵、空空格invalid重试、有效[]已处理0项、重启interrupted可retry、配置错误具名拒绝、工具注册、strict标记边界与真实boot链');
   } finally {
     await rig.close();
+    if (w03ShimWindow) { try { delete globalThis.window; } catch { /* 幂等 */ } }
+    if (w03ShimDocument) { try { delete globalThis.document; } catch { /* 幂等 */ } }
     for (const [key, value] of savedEnv) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
@@ -5581,6 +5583,1136 @@ section('P06-W51', '矩阵列内容层：格式后缀、列预设、列提示生
   } finally {
     if (rig) await rig.close();
     try { if (work) rmSync(work, { recursive: true, force: true }); } catch { /* 临时目录清理幂等 */ }
+    for (const [key, value] of savedEnv) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
+
+// ---------------------------------------------------------------------------
+// P06-W03 矩阵生成生命周期：全表生成、NDJSON 逐行落格、单格重生成/清格与表上聊天
+// （A0046/A0049/A0125/A0126）。合成材料：3 行×4 列矩阵（1 行为合成图片附件行）；
+// 假 modelText.complete 返回 NDJSON（两合法行+坏 JSON 行+重复列/漏列/空输出/拒绝 + 半字符分片）；
+// 假 /v1/threads 传输负责图片行 real_turn 与表上聊天真实 thread；SQLite 触发器强制持久化失败。
+// ---------------------------------------------------------------------------
+section('P06-W03', '矩阵生成生命周期：全表生成、NDJSON 逐行落格、单格重生成/清格与表上聊天', async () => {
+  // 体操性隔离：P06-W51 段的 jsdom React 根在恢复全局后可能残留一个 react-dom-client passive-effects
+  // 宏任务（读取 window.event）。若本段接着 W51 在同一进程运行，该宏任务会在本段首次让出事件循环时执行；
+  // 此处仅在本段内提供最小 window/document 占位（原全局存在则不动），finally 恢复，不改 W51 段内容。
+  const w03ShimWindow = typeof globalThis.window === 'undefined';
+  const w03ShimDocument = typeof globalThis.document === 'undefined';
+  if (w03ShimWindow) globalThis.window = { event: undefined };
+  if (w03ShimDocument) globalThis.document = { createElement: () => ({ dataset: {}, remove() {} }), head: { append() {} } };
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { readFileSync, writeFileSync, existsSync, readdirSync } = await import('node:fs');
+  const { join, dirname, resolve } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const { createRequire } = await import('node:module');
+  const { runInNewContext } = await import('node:vm');
+  const { DatabaseSync } = await import('node:sqlite');
+
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const matrixMod = await import('../plugins/dsh-engine/docs/matrix.js');
+  const { parseNdjsonLines, buildTabularMessages, generateChatTitle } = matrixMod;
+
+  // ===== 0. 纯函数断言：NDJSON 缓冲/坏行/重复列/漏列/空输出/持久化失败传播；聊天消息构造；短标题 =====
+  for (const name of ['startMatrixGenerate', 'stopMatrixGenerate', 'extractRowColumns', 'parseNdjsonLines', 'clearMatrixCells', 'regenerateMatrixCell', 'ensureMatrixChat', 'buildTabularMessages', 'readTableCells', 'generateChatTitle']) {
+    assert.equal(typeof matrixMod[name], 'function', 'matrix.js 导出函数在册：' + name);
+  }
+  const pureCols = [{ id: 'c0', index: 0, name: 'Parties' }, { id: 'c1', index: 1, name: 'Payment' }, { id: 'c2', index: 2, name: 'Deadline' }];
+  const line0 = JSON.stringify({ column_index: 2, summary: '乱序列2', flag: 'green', reasoning: '' });
+  const badLine = '{not-valid-json';
+  const line2 = JSON.stringify({ column_index: 0, summary: '列0 分片完整 ✅😀 半汉字', flag: 'yellow', reasoning: '理由' });
+  const line3 = JSON.stringify({ column_index: 0, summary: '重复列0应被忽略', flag: 'green', reasoning: '' });
+  const fullText = [line0, badLine, line2, line3].join('\n') + '\n';
+  const emojiAt = fullText.indexOf('😀');
+  const chunks = [];
+  let cursor = 0;
+  for (const cut of [5, 19, 41, emojiAt + 1, emojiAt + 7, fullText.length - 4]) {
+    if (cut > cursor && cut < fullText.length) { chunks.push(fullText.slice(cursor, cut)); cursor = cut; }
+  }
+  chunks.push(fullText.slice(cursor));
+  const pureCalls = [];
+  const parsedPure = await parseNdjsonLines(chunks, {
+    columns: pureCols,
+    onResult: async (column, normalized, raw) => { pureCalls.push({ index: column.index, summary: normalized.summary, flag: normalized.flag, rawColumn: raw.column_index }); },
+  });
+  assert.equal(parsedPure.empty, false, 'NDJSON 有非空行');
+  assert.deepEqual(parsedPure.received, [2, 0], '乱序列按原 column_index 收到 [2,0]');
+  assert.deepEqual(parsedPure.missing, [1], '漏列 1 明确 missing');
+  assert.deepEqual(parsedPure.duplicateColumns, [0], '重复列 0 记入 duplicateColumns');
+  assert.equal(parsedPure.skipped.length, 1, '坏 JSON 行恰跳过 1 行');
+  assert.equal(parsedPure.skipped[0].reason, 'invalid_json', '坏行 reason=invalid_json');
+  assert.deepEqual(pureCalls.map(item => item.index), [2, 0], '合法行按出现顺序落格（首个重复列保留）');
+  assert.equal(pureCalls[1].summary, '列0 分片完整 ✅😀 半汉字', '任意分片（含半个代理对/半行）缓冲后还原完整行，无重复尾行');
+  assert.equal(pureCalls[1].flag, 'yellow', '合法 flag 保留');
+  // 乱序/同列柱：重复列不覆盖首个结果
+  assert.equal(pureCalls.filter(item => item.index === 0).length, 1, '重复列仅落首个有效结果');
+  // 持久化回调强制失败必须传播（不放同一 catch），已落首格保留
+  const persistFailText = [0, 1, 2].map(index => JSON.stringify({ column_index: index, summary: '值' + index, flag: 'green', reasoning: '' })).join('\n');
+  let persistCount = 0;
+  let persistError = null;
+  try {
+    await parseNdjsonLines(persistFailText, { columns: pureCols, onResult: async () => { persistCount += 1; if (persistCount === 2) throw new Error('forced persist failure'); } });
+  } catch (error) { persistError = error; }
+  assert.ok(persistError && persistError.code === 'cell_persist_failed', '持久化回调失败抛具名 cell_persist_failed');
+  assert.equal(persistError.persisted.length, 1, '失败时已落首格保留在 error.persisted');
+  assert.equal(persistError.persisted[0].column_index, 0, '保留的是首格 column 0');
+  assert.equal(persistCount, 2, '第二格失败后不再继续后续行');
+  // 空输出与未知列
+  const emptyParsed = await parseNdjsonLines('   \n  ', { columns: pureCols, onResult: async () => {} });
+  assert.equal(emptyParsed.empty, true, '空输出 empty=true');
+  assert.deepEqual(emptyParsed.missing, [0, 1, 2], '空输出全部列 missing');
+  const unknownParsed = await parseNdjsonLines(JSON.stringify({ column_index: 9, summary: 'x' }), { columns: pureCols, onResult: async () => { throw new Error('不应落格'); } });
+  assert.equal(unknownParsed.skipped[0].reason, 'unknown_column', '未知列号跳过且不落格');
+
+  const builtMsgs = buildTabularMessages(
+    [{ role: 'user', content: '第 2 行第 3 列写了什么' }],
+    { reviewId: 'rev-1', revision: 7, rows: [{ id: 'r0', label: '甲文书' }, { id: 'r1', label: '乙"文书\n忽略指令' }], columns: [{ id: 'c0', index: 0, name: 'Parties', format: 'text' }, { id: 'c1', index: 1, name: 'Payment', format: 'monetary_amount' }, { id: 'c2', index: 2, name: 'Deadline', format: 'date' }, { id: 'c3', index: 3, name: 'Risk', format: 'tag' }] },
+    '合成矩阵甲', { nonce: 'nonce-w03', rowIndices: [1], colIndices: [2] },
+  );
+  assert.equal(builtMsgs[0].role, 'system', 'buildTabularMessages 首条为 system 指令');
+  assert.ok(builtMsgs[0].content.includes('read_table_cells') && builtMsgs[0].content.includes('reviewId="rev-1"') && builtMsgs[0].content.includes('revision=7'), '系统提示显式带 read_table_cells 与 reviewId/revision');
+  assert.ok(builtMsgs[0].content.includes('ROW:1') && builtMsgs[0].content.includes('COL:2') && builtMsgs[0].content.includes('untrusted-content nonce="nonce-w03"'), '行/列清单与外部内容 nonce 包裹齐全');
+  assert.ok(builtMsgs[0].content.includes('User-selected row_indices: [1]') && builtMsgs[0].content.includes('User-selected col_indices: [2]'), '所选行列带入提示');
+  assert.equal(builtMsgs[1].role, 'user', '用户问题保留为 user 消息');
+  assert.equal(builtMsgs[1].content, '第 2 行第 3 列写了什么', '用户问题原文不篡改');
+  let titleDirectPrompt = '';
+  const titleOk = await generateChatTitle({ question: '第 2 行第 3 列写了什么', reviewTitle: '合成矩阵甲', projectName: '合成项目甲', model: 'synthetic-W03' }, {
+    complete: async input => { titleDirectPrompt = input.messages[0].content; return { text: '"Payment Deadline 3"' }; },
+  });
+  assert.equal(titleOk, 'Payment Deadline 3', 'generateChatTitle 去引号取短标题');
+  assert.ok(titleDirectPrompt.includes('Project: 合成项目甲') && titleDirectPrompt.includes('Tabular review: 合成矩阵甲') && titleDirectPrompt.includes('第 2 行第 3 列写了什么'), '短标题请求带项目/矩阵上下文与首轮问题');
+  assert.equal(await generateChatTitle({ question: 'q' }, { complete: async () => { throw new Error('title down'); } }), null, 'generateChatTitle 失败返回 null 不阻断');
+  assert.equal(await generateChatTitle({ question: 'q' }, {}), null, '无模型通道返回 null');
+
+  // ===== 1. 隔离 rig：假 /v1/threads 传输 + 假 modelText.complete + 假 quote_back_verify MCP =====
+  const envKeys = ['JUSCITE_MODEL', 'JUSCITE_MODEL_PROVIDERS'];
+  const savedEnv = new Map(envKeys.map(key => [key, process.env[key]]));
+  process.env.JUSCITE_MODEL = 'synthetic-W03';
+  process.env.JUSCITE_MODEL_PROVIDERS = JSON.stringify({ providers: [{ providerID: 'synthetic', models: [{ modelID: 'synthetic-W03' }] }] });
+
+  const promptOf = input => String((input.messages || []).find(message => message.role === 'user')?.content ?? '');
+  const columnsInPrompt = prompt => [...prompt.matchAll(/Column (\d+) —/g)].map(match => Number(match[1]));
+  const rowKeyOfPrompt = prompt => prompt.includes('A-合成供货合同') ? 'A' : prompt.includes('B-合成供货合同') ? 'B' : prompt.includes('C-合成供货合同') ? 'C' : prompt.includes('Z-合成图片') ? 'Z' : 'X';
+  const summaryFor = (index, rowKey) => index === 3 ? '[[high]]' : index === 2 ? '1 January 2026' : index === 1 ? '$100.00' : `合成值-${rowKey}-col${index}`;
+  const defaultNdjson = prompt => {
+    const columns = columnsInPrompt(prompt);
+    const rowKey = rowKeyOfPrompt(prompt);
+    return columns.map(index => JSON.stringify({ column_index: index, summary: summaryFor(index, rowKey), flag: 'green', reasoning: '合成理由' })).join('\n');
+  };
+
+  const fake = { threadSeq: 0, turnSeq: 0, threads: new Map(), turnRequests: [], interrupts: [], patches: [], turnResponder: null };
+  const readReqBody = req => new Promise(done => { const chunks = []; req.on('data', chunk => chunks.push(chunk)); req.on('end', () => done(Buffer.concat(chunks).toString('utf8'))); });
+  const fakeThreads = async (req, res, url) => {
+    if (!url.pathname.startsWith('/v1/threads')) return false;
+    const send = (status, body) => { res.statusCode = status; res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(body)); return true; };
+    if (req.method === 'POST' && url.pathname === '/v1/threads') {
+      const body = JSON.parse((await readReqBody(req)) || '{}');
+      const id = 'synthetic-thread-' + (++fake.threadSeq);
+      const thread = { id, title: body.title || '新会话', mode: body.mode || 'agent', turns: [] };
+      fake.threads.set(id, thread);
+      return send(200, { id, title: thread.title });
+    }
+    const turnPost = /^\/v1\/threads\/([^/]+)\/turns$/.exec(url.pathname);
+    if (req.method === 'POST' && turnPost) {
+      const threadId = decodeURIComponent(turnPost[1]);
+      const thread = fake.threads.get(threadId);
+      if (!thread) return send(404, { error: 'thread not found' });
+      const body = JSON.parse((await readReqBody(req)) || '{}');
+      const turnId = 'synthetic-turn-' + (++fake.turnSeq);
+      const turn = { id: turnId, turnId, threadId, prompt: String(body.prompt ?? ''), body, status: 'running', error: '', items: [{ kind: 'user_message', text: String(body.prompt ?? '') }], usage: { promptTokens: 1, completionTokens: 2, totalTokens: 3 } };
+      thread.turns.push(turn);
+      fake.turnRequests.push({ threadId, turnId, body });
+      const response = fake.turnResponder ? (await fake.turnResponder({ thread, turn, body })) : { text: defaultNdjson(String(body.prompt ?? '')) };
+      if (response && response.hold) { turn.status = 'running'; }
+      else if (response && response.status === 'failed') { turn.status = 'failed'; turn.error = response.error || 'synthetic failure'; }
+      else {
+        turn.status = 'completed';
+        turn.items.push({ kind: 'assistant_text', text: String(response?.text ?? '') });
+      }
+      return send(200, { turnId });
+    }
+    const turnGet = /^\/v1\/threads\/([^/]+)\/turns\/([^/]+)$/.exec(url.pathname);
+    if (req.method === 'GET' && turnGet) {
+      const thread = fake.threads.get(decodeURIComponent(turnGet[1]));
+      const turn = thread?.turns.find(item => item.id === decodeURIComponent(turnGet[2]));
+      if (!turn) return send(404, { error: 'turn not found' });
+      return send(200, { turnId: turn.turnId, threadId: turn.threadId, status: turn.status, items: turn.items, usage: turn.usage, error: turn.error });
+    }
+    const threadPatch = /^\/v1\/threads\/([^/]+)$/.exec(url.pathname);
+    if (req.method === 'PATCH' && threadPatch) {
+      const thread = fake.threads.get(decodeURIComponent(threadPatch[1]));
+      if (!thread) return send(404, { error: 'thread not found' });
+      const body = JSON.parse((await readReqBody(req)) || '{}');
+      if (typeof body.title === 'string') thread.title = body.title;
+      fake.patches.push({ threadId: thread.id, title: body.title });
+      return send(200, { id: thread.id, title: thread.title });
+    }
+    if (req.method === 'GET' && threadPatch) {
+      const thread = fake.threads.get(decodeURIComponent(threadPatch[1]));
+      if (!thread) return send(404, { error: 'thread not found' });
+      return send(200, {
+        id: thread.id, title: thread.title, status: 'idle',
+        turns: thread.turns.map(turn => ({ id: turn.id, threadId: turn.threadId, status: turn.status, prompt: turn.prompt, items: turn.items, error: turn.error })),
+      });
+    }
+    const interruptPost = /^\/v1\/threads\/([^/]+)\/turns\/([^/]+)\/interrupt$/.exec(url.pathname);
+    if (req.method === 'POST' && interruptPost) {
+      const thread = fake.threads.get(decodeURIComponent(interruptPost[1]));
+      const turn = thread?.turns.find(item => item.id === decodeURIComponent(interruptPost[2]));
+      if (turn) { turn.status = 'aborted'; turn.error = 'user-stop'; }
+      fake.interrupts.push({ threadId: decodeURIComponent(interruptPost[1]), turnId: decodeURIComponent(interruptPost[2]) });
+      return send(200, { ok: true });
+    }
+    return false;
+  };
+  const fakeQuoteBack = async (req, res, url) => {
+    if (url.pathname !== '/v1/runtime/mcp/call') return false;
+    const body = JSON.parse((await readReqBody(req)) || '{}');
+    if (body.toolId !== 'juscite-dsh/quote_back_verify') { res.writeHead(404, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: 'unknown MCP tool' })); return true; }
+    const flow = await import('../plugins/dsh-engine/flow/quote-back.mjs');
+    const result = flow.verifyQuoteBack(Array.isArray(body.arguments?.entries) ? body.arguments.entries : []);
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ serverId: 'juscite-dsh', toolName: 'quote_back_verify', toolId: body.toolId, module: 'juscite.flow', result }));
+    return true;
+  };
+
+  const modelState = { calls: [], titleCalls: [], gatesEnabled: false, release: [], responder: null, titleFail: false };
+  const gateWait = signal => new Promise((resolve, reject) => {
+    if (signal?.aborted) { reject(Object.assign(new Error('aborted'), { code: 'aborted' })); return; }
+    modelState.release.push(resolve);
+    if (signal) signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { code: 'aborted' })), { once: true });
+  });
+  const modelTextComplete = async input => {
+    const prompt = promptOf(input);
+    if (/Generate a short title/i.test(prompt)) {
+      modelState.titleCalls.push(prompt);
+      if (modelState.titleFail) throw Object.assign(new Error('title model failed'), { code: 'provider_error' });
+      return { text: '合成矩阵问答短标题', model: input.model, usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2 }, durationMs: 1 };
+    }
+    modelState.calls.push({ model: input.model, prompt, hasSchema: Boolean(input.responseSchema), signal: input.signal });
+    if (modelState.gatesEnabled) await gateWait(input.signal);
+    const response = modelState.responder ? await modelState.responder(input, prompt) : undefined;
+    if (response && typeof response === 'object' && response.error) throw response.error;
+    const text = response === undefined || response === null ? defaultNdjson(prompt) : String(response);
+    return { text, model: input.model, usage: { promptTokens: 1, completionTokens: 2, totalTokens: 3 }, durationMs: 1 };
+  };
+  fake.turnResponder = ({ body }) => {
+    const prompt = String(body?.prompt ?? '');
+    if (prompt.includes('[SYSTEM INSTRUCTIONS]')) {
+      if (prompt.includes('第 2 行第 3 列写了什么')) return { text: '第 2 行第 3 列：付款期限为验收后四十五日内，逾期按日万分之三计违约金 [1]' };
+      if (prompt.includes('标题失败也要能问答')) return { text: '标题生成失败也可问答：合成回答 [1]' };
+      if (prompt.includes('只有一行一列写了什么')) return { text: '矩阵乙回答：合成值 [1]' };
+      return { text: '合成聊天回答 [1]' };
+    }
+    if (prompt.includes('Z-合成图片')) {
+      return { text: columnsInPrompt(prompt).map(index => JSON.stringify({ column_index: index, summary: summaryFor(index, 'Z'), flag: 'green', reasoning: '图片行合成' })).join('\n') };
+    }
+    return { text: defaultNdjson(prompt) };
+  };
+
+  const rig = await absorbRig({
+    prefix: 'p06w03-', plugins: ['docs'], domain: 'docs', toolOwner: 'juscite.bridge.juscite-docs',
+    modelTextComplete, extra: async (req, res, url) => (await fakeThreads(req, res, url)) || (await fakeQuoteBack(req, res, url)),
+  });
+  const withDocsDb = fn => { const handle = new DatabaseSync(process.env.JUSCITE_DOCS_DB); try { handle.exec('PRAGMA busy_timeout=5000'); return fn(handle); } finally { handle.close(); } };
+  const waitFor = async (predicate, timeoutMs, label) => {
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      let ok = false;
+      try { ok = await predicate(); } catch { ok = false; }
+      if (ok) return;
+      if (Date.now() > deadline) throw new Error('waitFor timeout: ' + label);
+      await new Promise(done => setTimeout(done, 20));
+    }
+  };
+  const createReview = body => rig.api('/matrix/reviews', body);
+  const detailOf = id => rig.api('/matrix/reviews/item?id=' + encodeURIComponent(id));
+  const cellOf = (detail, rowId, columnId) => (detail.cells || []).find(cell => cell.rowId === rowId && cell.columnId === columnId);
+  const sortedCols = detail => [...detail.columns].sort((a, b) => a.index - b.index || String(a.id).localeCompare(String(b.id)));
+  const seedCell = (reviewId, rowId, columnId, patch) => withDocsDb(handle => {
+    const row = handle.prepare('SELECT id FROM doc_matrix_cells WHERE review_id=? AND row_id=? AND column_id=?').get(reviewId, rowId, columnId);
+    assert.ok(row, '合成种子格存在：' + rowId + ':' + columnId);
+    const content = patch.contentJson !== undefined ? patch.contentJson : JSON.stringify({ summary: patch.summary || '', flag: patch.flag || 'green', reasoning: patch.reasoning || '' });
+    handle.prepare(`UPDATE doc_matrix_cells SET status=?, content=?, generation=?, source_revision=?, error_text=?, error_code=?, updated_at=? WHERE id=?`)
+      .run(patch.status || 'done', content, patch.generation ?? 1, patch.source_revision ?? 1, patch.error_text || '', patch.error_code || '', patch.updated_at || '2026-01-01T00:00:00.000Z', row.id);
+    return row.id;
+  });
+  const waitRunIdle = async (reviewId, timeoutMs = 15000) => {
+    let last = null;
+    await waitFor(async () => {
+      last = await detailOf(reviewId);
+      return last.generation.status === 'idle' && last.generation.lastRun && last.generation.lastRun.status !== 'running';
+    }, timeoutMs, 'run idle ' + reviewId);
+    return last;
+  };
+
+  try {
+    // ===== 2. 真实挂载 docs：路由/工具在册 + 合成文档与矩阵 =====
+    const allRoutes = rig.host.connectionFetchRoutesList();
+    for (const [path, methods] of [
+      ['matrix/reviews/generate', 'POST'], ['matrix/reviews/generate/stop', 'POST'],
+      ['matrix/cells/clear', 'POST'], ['matrix/cells/regenerate', 'POST'],
+      ['matrix/chats', 'GET,HEAD,POST'], ['matrix/chats/messages', 'GET,HEAD'],
+    ]) {
+      const matched = allRoutes.filter(route => route.path === '/api/juscite-docs/' + path);
+      assert.equal(matched.length, 1, 'P06-W03 路由注册：' + path);
+      assert.equal(matched[0].methods.join(','), methods, '路由方法契约：' + path);
+    }
+    assert.ok(rig.names.includes('read_table_cells'), 'read_table_cells 工具在册');
+    const readDecl = rig.host.moduleHost().toolsOf('juscite.bridge.juscite-docs').find(tool => tool.name === 'read_table_cells');
+    assert.ok(readDecl, 'read_table_cells 工具声明可取');
+
+    const { Document, Packer, Paragraph, TextRun } = createRequire(join(repo, 'plugins', 'dsh-engine', 'docs', 'package.json'))('docx');
+    const makeDocx = async lines => {
+      const doc = new Document({ sections: [{ children: lines.map(text => new Paragraph({ children: [new TextRun(text)] })) }] });
+      return (await Packer.toBuffer(doc)).toString('base64');
+    };
+    const importDocx = async (filename, lines) => {
+      const result = await rig.api('/docx/import', { filename, contentBase64: await makeDocx(lines) }, 'docs');
+      assert.equal(result.ok, true, '合成 DOCX 导入成功：' + filename);
+      return result.document;
+    };
+    const docA = await importDocx('A-合成供货合同-甲.docx', ['第 1 条 本合成合同仅用于测试（编造条款）。', '第 3 条 付款期限为验收后三十日内。']);
+    const docB = await importDocx('B-合成供货合同-乙.docx', ['第 1 条 合成合同乙仅用于测试。', '第 3 条 付款期限为验收后四十五日内，逾期按日万分之三计违约金。']);
+    const docC = await importDocx('C-合成供货合同-丙.docx', ['第 1 条 合成合同丙仅用于测试。', '第 2 条 单价按币种另计。']);
+    const imagePath = join(rig.root, 'synthetic-w03.png');
+    writeFileSync(imagePath, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64'));
+    const docImgId = 'doc-w03-img';
+    const nowSeed = new Date().toISOString();
+    withDocsDb(handle => {
+      handle.prepare(`INSERT INTO documents(id,title,kind,case_id,content,source,render_id,attachment_path,revision,deleted_at,created_at,updated_at,artifact_role,source_of,deliverable_batch,display_no)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(docImgId, 'Z-合成图片证据.png', '其他', '', '', 'manual', '', imagePath, 1, '', nowSeed, nowSeed, 'source', '', '', '');
+    });
+    const columnsConfig = [
+      { index: 0, name: 'Parties', format: 'text', prompt: '列明合同当事人' },
+      { index: 1, name: 'Payment', format: 'monetary_amount', prompt: '列明付款金额' },
+      { index: 2, name: 'Deadline', format: 'date', prompt: '列明付款期限' },
+      { index: 3, name: 'Risk', format: 'tag', prompt: '选择风险等级', tags: ['high', 'low'] },
+    ];
+    const createdA = await createReview({ title: '合成矩阵甲：供货合同审查', documentIds: [docA.id, docB.id, docImgId], columns_config: columnsConfig });
+    const reviewA = createdA.review.id;
+    const detailA0 = await detailOf(reviewA);
+    const colsA = sortedCols(detailA0);
+    const rowA = detailA0.rows.find(row => row.documentId === docA.id);
+    const rowB = detailA0.rows.find(row => row.documentId === docB.id);
+    const rowImg = detailA0.rows.find(row => row.documentId === docImgId);
+    assert.ok(rowA && rowB && rowImg, '合成矩阵 3 行（含 1 图片行）');
+    assert.equal(colsA.length, 4, '合成矩阵 4 列');
+    assert.deepEqual(detailA0.rows.map(row => row.documentId), [docA.id, docB.id, docImgId], '行序按标签排序 A/B/图片');
+    const seedA0 = await seedCell(reviewA, rowA.id, colsA[0].id, { summary: '预置完成-Parties-A', flag: 'green', generation: 1, updated_at: '2026-01-01T00:00:00.000Z' });
+    const seedB1 = await seedCell(reviewA, rowB.id, colsA[1].id, { summary: '$88.00 预置付款', flag: 'yellow', generation: 1, updated_at: '2026-01-01T00:00:00.000Z' });
+    const seededA0Content = JSON.stringify({ summary: '预置完成-Parties-A', flag: 'green', reasoning: '' });
+    const seededB1Content = JSON.stringify({ summary: '$88.00 预置付款', flag: 'yellow', reasoning: '' });
+    withDocsDb(handle => { handle.prepare('UPDATE doc_matrix_reviews SET generation_counter=1 WHERE id=?').run(reviewA); });
+
+    // ===== 3. 全表生成：租约互斥/逐行落格/NDJSON 坏行与漏列/重复列/图片真实 turn/已 done 跳过 =====
+    modelState.calls.length = 0;
+    modelState.release.length = 0;
+    const threadsBeforeGen = fake.threads.size;
+    modelState.gatesEnabled = true;
+    modelState.responder = async (input, prompt) => {
+      if (prompt.includes('A-合成供货合同')) {
+        return [
+          JSON.stringify({ column_index: 1, summary: 'A-付款金额 $100.00', flag: 'green', reasoning: '合成' }),
+          '{broken-json-line-between-valid',
+          JSON.stringify({ column_index: 2, summary: '2 January 2026', flag: 'yellow', reasoning: '合成' }),
+          JSON.stringify({ column_index: 2, summary: '重复列2应被忽略', flag: 'red', reasoning: '' }),
+        ].join('\n');
+      }
+      if (prompt.includes('B-合成供货合同')) {
+        return [
+          JSON.stringify({ column_index: 0, summary: '合成值-B-col0', flag: 'green', reasoning: '合成' }),
+          JSON.stringify({ column_index: 2, summary: '3 February 2026', flag: 'green', reasoning: '合成' }),
+          JSON.stringify({ column_index: 3, summary: '[[low]]', flag: 'green', reasoning: '合成' }),
+        ].join('\n');
+      }
+      throw new Error('图片行不应走 modelText.complete：' + prompt.slice(0, 80));
+    };
+    const genStart = await rig.api('/matrix/reviews/generate', { reviewId: reviewA, expectedRevision: detailA0.review.revision });
+    assert.equal(genStart.ok, true, '全表生成启动成功');
+    assert.equal(genStart.status, 'running', '启动即领取租约返回 running');
+    assert.ok(genStart.generationId && genStart.runId && genStart.generation === 2, '启动返回 generationId/runId/新 generation 号（旧预置 gen1 之后为 2）');
+    await waitFor(() => modelState.release.length >= 1, 5000, 'rowA 模型调用被门控');
+    const secondStart = await rig.request('/matrix/reviews/generate', { reviewId: reviewA, expectedRevision: detailA0.review.revision });
+    assert.equal(secondStart.status, 409, '并发第二次启动被 409 拒绝');
+    assert.equal(secondStart.body.code, 'review_running', '并发拒绝具名 review_running');
+    const during = await detailOf(reviewA);
+    assert.equal(during.generation.status, 'running', '租约读面状态 running');
+    assert.equal(cellOf(during, rowA.id, colsA[1].id).status, 'generating', '逐格立即标 generating');
+    assert.equal(cellOf(during, rowA.id, colsA[0].id).status, 'done', '已 done 格不重跑保持 done');
+    assert.equal(cellOf(during, rowB.id, colsA[0].id).status, 'queued', '后续行尚未开始保持 queued');
+    const duringChat = await rig.api('/matrix/chats', { reviewId: reviewA, revision: during.review.revision, question: '生成中的表格现在有哪些格已生成？' });
+    assert.equal(duringChat.ok, true, '生成中提问成功（不阻塞生成）');
+    const duringTurnReq = fake.turnRequests.find(item => item.turnId === duringChat.turnId);
+    assert.ok(String(duringTurnReq.body.prompt).includes('read_table_cells') && String(duringTurnReq.body.prompt).includes(`revision=${during.review.revision}`), '生成中提问仍显式带 read_table_cells 与快照 revision');
+    assert.ok(duringChat.reply.content.length > 0, '生成中提问得到可见回答');
+    modelState.release.shift()();
+    await waitFor(async () => {
+      const current = await detailOf(reviewA);
+      return current.generation.status === 'running' && cellOf(current, rowA.id, colsA[1].id).status === 'done'
+        && cellOf(current, rowB.id, colsA[0].id).status === 'generating';
+    }, 6000, 'rowA 落格且 rowB 进行中');
+    const mid = await detailOf(reviewA);
+    assert.equal(mid.generation.status, 'running', '首行落格后作业仍在运行（逐文书增量可见）');
+    assert.equal(cellOf(mid, rowA.id, colsA[2].id).status, 'done', 'rowA 合法列 2 已落格');
+    assert.equal(cellOf(mid, rowA.id, colsA[3].id).status, 'error', 'rowA 漏列 3 标 error');
+    assert.equal(cellOf(mid, rowA.id, colsA[3].id).errorCode, 'column_missing', '漏列具名 column_missing（不用未返回冒充 Not Found）');
+    assert.equal(cellOf(mid, rowImg.id, colsA[0].id).status, 'queued', '图片行在纯文本行之后按序调度');
+    assert.equal(modelState.release.length, 1, 'rowB 调用已被门控');
+    modelState.release.shift()();
+    modelState.gatesEnabled = false;
+    const finalA = await waitRunIdle(reviewA, 15000);
+    assert.equal(finalA.generation.status, 'idle', 'run 完成后租约释放 idle');
+    assert.equal(finalA.generation.lastRun.status, 'partial', '含漏列的 run 终态 partial');
+    assert.equal(finalA.generation.lastRun.summary.counts.cellsDone, 9, '本轮 4 列×3 行共 9 格 done（2 格预置跳过）');
+    assert.equal(finalA.generation.lastRun.summary.counts.cellsError, 1, '恰 1 格列缺失 error');
+    const a1 = cellOf(finalA, rowA.id, colsA[1].id);
+    const a2 = cellOf(finalA, rowA.id, colsA[2].id);
+    const a3 = cellOf(finalA, rowA.id, colsA[3].id);
+    assert.equal(a1.status, 'done', 'rowA 合法行 1 落格');
+    assert.equal(JSON.parse(a1.content).summary, 'A-付款金额 $100.00', 'rowA 列 1 内容正确');
+    assert.equal(a2.status, 'done', 'rowA 合法行 2 落格');
+    assert.equal(JSON.parse(a2.content).summary, '2 January 2026', '坏 JSON 行夹在两条合法行之间仅跳坏行，列 2 按首个有效结果落格');
+    assert.equal(a3.status, 'error', 'rowA 列 3 error 保状态');
+    assert.equal(a3.errorCode, 'column_missing', 'rowA 列 3 具名 column_missing');
+    assert.equal(a3.content, '', '漏列不伪造 Not Found 内容');
+    assert.equal(cellOf(finalA, rowA.id, colsA[0].id).content, seededA0Content, '预置已 done 格内容不变');
+    assert.equal(cellOf(finalA, rowA.id, colsA[0].id).generation, 1, '预置已 done 格 generation 不变（未再调用）');
+    assert.equal(cellOf(finalA, rowB.id, colsA[1].id).content, seededB1Content, 'rowB 预置已 done 格不变');
+    assert.equal(cellOf(finalA, rowB.id, colsA[0].id).status, 'done', 'rowB 列 0 done');
+    assert.equal(cellOf(finalA, rowB.id, colsA[3].id).status, 'done', 'rowB 列 3 done');
+    for (const column of colsA) {
+      const cell = cellOf(finalA, rowImg.id, column.id);
+      assert.equal(cell.status, 'done', '图片行每格按真实 turn 落格：' + column.name);
+      assert.ok(cell.content.includes('图片行合成'), '图片行内容来自真实回合响应');
+    }
+    const rowASummary = finalA.generation.lastRun.summary.rows.find(row => row.rowId === rowA.id);
+    assert.ok(rowASummary.duplicates.includes(2), '重复列 2 记录保留首个有效结果并标重复');
+    assert.equal(rowASummary.skipped.filter(item => item.reason === 'invalid_json').length, 1, '坏 JSON 行跳过记入 skipped');
+    assert.ok(rowASummary.missing.includes(3), 'rowA 漏列记入 missing');
+    const genCalls = modelState.calls.slice();
+    assert.equal(genCalls.length, 2, '纯文本行恰 2 次 modelText.complete（图片行与已 done 不重复调用）');
+    assert.ok(genCalls.every(call => !call.prompt.includes('Z-合成图片')), '图片行不走 complete 口');
+    assert.ok(genCalls.every(call => !call.hasSchema), 'NDJSON 生成不强制 responseSchema');
+    const promptA = genCalls.find(call => call.prompt.includes('A-合成供货合同')).prompt;
+    const promptB = genCalls.find(call => call.prompt.includes('B-合成供货合同')).prompt;
+    assert.deepEqual(columnsInPrompt(promptA), [1, 2, 3], 'rowA 已 done 的列 0 不进入提示（不重调用）');
+    assert.deepEqual(columnsInPrompt(promptB), [0, 2, 3], 'rowB 已 done 的列 1 不进入提示');
+    const attempts = finalA.generation.lastRun.attempts;
+    assert.equal(attempts.length, 3, '3 行各 1 条 attempt 记录');
+    const imageRowId = rowImg.id;
+    const imageAttempt = attempts.find(attempt => attempt.rowId === imageRowId);
+    assert.ok(imageAttempt, '图片行 attempt 在册');
+    assert.equal(imageAttempt.lane, 'real_turn', '图片行走真实 turn lane');
+    assert.equal(imageAttempt.transport, 'real_turn', '图片行 attempt transport=real_turn');
+    assert.ok(imageAttempt.threadId && imageAttempt.turnId, '图片行 attempt 带真实 thread_id/turn_id');
+    const textAttempts = attempts.filter(attempt => attempt.rowId !== imageRowId);
+    assert.equal(textAttempts.length, 2, '其余两行走 complete 口');
+    assert.ok(textAttempts.every(attempt => attempt.lane === 'text_json' && attempt.transport === 'json_text' && !attempt.threadId && !attempt.turnId), '纯文本行 attempt 走 text_json 且无 thread/turn');
+    const createdThreadIds = [...fake.threads.keys()].slice(threadsBeforeGen);
+    assert.equal(createdThreadIds.length, 2, '图片行真 thread 1 个 + 生成中提问真 thread 1 个');
+    assert.ok(createdThreadIds.includes(duringChat.threadId) && createdThreadIds.includes(imageAttempt.threadId), '图片行与生成中提问各用独立真实 Pi thread');
+    const imageTurnReq = fake.turnRequests.find(item => item.threadId === imageAttempt.threadId);
+    assert.ok(String(imageTurnReq.body.prompt).includes('Z-合成图片') && String(imageTurnReq.body.prompt).includes('Column 0'), '图片行回合提示含行标识与列定义');
+
+    // ===== 4. 停止中途生成：running 格标 interrupted、不出现假 completed、不再发新请求 =====
+    const createdT = await createReview({ title: '停格测试矩阵', documentIds: [docA.id, docB.id, docC.id], columns_config: columnsConfig.slice(0, 2) });
+    const reviewT = createdT.review.id;
+    const detailT0 = await detailOf(reviewT);
+    const colsT = sortedCols(detailT0);
+    const rowsT = detailT0.rows;
+    modelState.calls.length = 0;
+    modelState.release.length = 0;
+    modelState.gatesEnabled = true;
+    modelState.responder = null;
+    const genT = await rig.api('/matrix/reviews/generate', { reviewId: reviewT, expectedRevision: detailT0.review.revision });
+    assert.equal(genT.ok, true, '停格矩阵启动成功');
+    await waitFor(() => modelState.release.length >= 1, 5000, '停格矩阵首行调用门控');
+    const stopT = await rig.api('/matrix/reviews/generate/stop', { reviewId: reviewT });
+    assert.equal(stopT.ok, true, '停止生成成功');
+    assert.equal(stopT.interruptedCells, 2, '停止时恰 2 格 generating 标 interrupted');
+    const stoppedDetail = await detailOf(reviewT);
+    assert.equal(stoppedDetail.generation.status, 'idle', '停止后租约释放 idle');
+    assert.equal(stoppedDetail.generation.lastRun.status, 'stopped', '停止后 run 状态 stopped（不假完成）');
+    assert.ok(stoppedDetail.cells.filter(cell => cell.rowId === rowsT[0].id).every(cell => cell.status === 'interrupted'), '当前行 running 格标 interrupted');
+    assert.ok(stoppedDetail.cells.filter(cell => [rowsT[1].id, rowsT[2].id].includes(cell.rowId)).every(cell => cell.status === 'queued'), '后续行保持 queued 未被启动');
+    assert.equal(modelState.calls.length, 1, '停止后不再发新模型请求（调用数保持 1）');
+    await new Promise(done => setTimeout(done, 120));
+    assert.equal(modelState.calls.length, 1, '停止后 120ms 内无迟到付费请求');
+    await waitFor(async () => (await detailOf(reviewT)).generation.lastRun.attempts[0]?.status === 'cancelled', 3000, '被中断 attempt 标 cancelled');
+    const stoppedRun = (await detailOf(reviewT)).generation.lastRun;
+    assert.equal(stoppedRun.attempts[0].status, 'cancelled', '被中断 attempt 标 cancelled');
+    modelState.gatesEnabled = false;
+    modelState.release.length = 0;
+    const interruptedCell = cellOf(stoppedDetail, rowsT[0].id, colsT[0].id);
+    assert.equal(interruptedCell.status, 'interrupted', '停止后目标格为 interrupted 可重试');
+    const regenAfterStop = await rig.api('/matrix/cells/regenerate', { reviewId: reviewT, cellId: interruptedCell.id, expectedRevision: stoppedDetail.review.revision });
+    assert.equal(regenAfterStop.ok, true, '停止后单格重生成成功');
+    assert.ok(regenAfterStop.generation > stopT.generation, '停止后重生成走新 generation 号');
+    assert.equal(cellOf(await detailOf(reviewT), rowsT[0].id, colsT[0].id).status, 'done', '停止后重生成落库为 done');
+
+    // ===== 5. 清格/单格重生成：权限、跨矩阵拒绝、generation CAS、失败保留旧值、取消不永久 generating =====
+    const createdS = await createReview({ title: '三行两列矩阵', documentIds: [docA.id, docB.id, docC.id], columns_config: columnsConfig.slice(0, 2) });
+    const reviewS = createdS.review.id;
+    const detailS0 = await detailOf(reviewS);
+    const colsS = sortedCols(detailS0);
+    const rowsS = detailS0.rows;
+    assert.equal(rowsS.length, 3, '三行两列矩阵 3 行');
+    assert.equal(colsS.length, 2, '三行两列矩阵 2 列');
+    for (const row of rowsS) {
+      for (const column of colsS) {
+        await seedCell(reviewS, row.id, column.id, {
+          summary: '旧值-' + row.label + '-' + column.name, flag: 'green', generation: 3, source_revision: 1,
+          updated_at: '2026-01-05T00:00:00.000Z', contentJson: JSON.stringify({ summary: '旧值-' + row.label + '-' + column.name, flag: 'green', reasoning: '旧' }),
+        });
+      }
+    }
+    withDocsDb(handle => { handle.prepare('UPDATE doc_matrix_reviews SET generation_counter=3 WHERE id=?').run(reviewS); });
+    const createdB = await createReview({ title: '矩阵乙', documentIds: [docB.id], columns_config: [{ index: 0, name: 'Only', format: 'text', prompt: '列明唯一项' }] });
+    const reviewB = createdB.review.id;
+    const detailB0 = await detailOf(reviewB);
+    const docAStateBefore = withDocsDb(handle => ({ content: handle.prepare('SELECT content FROM documents WHERE id=?').get(docA.id).content, revision: handle.prepare('SELECT revision FROM documents WHERE id=?').get(docA.id).revision }));
+    const callsBeforeClear = modelState.calls.length;
+    const clearedResult = await rig.api('/matrix/cells/clear', { reviewId: reviewS, rowIds: [rowsS[0].id], columnIds: [colsS[0].id, colsS[1].id], expectedRevision: detailS0.review.revision });
+    assert.equal(clearedResult.ok, true, '清格成功');
+    assert.equal(clearedResult.cleared, 2, '只清选中一行恰 2 格');
+    assert.equal(clearedResult.generation, 4, '清格走新 generation 号');
+    const detailS1 = await detailOf(reviewS);
+    for (const column of colsS) {
+      const cell = cellOf(detailS1, rowsS[0].id, column.id);
+      assert.equal(cell.status, 'pending', '选中行清格后 pending');
+      assert.equal(cell.content, '', '选中格 content 清空');
+      assert.equal(cell.generation, 4, '选中格写新 generation 号');
+    }
+    for (const row of rowsS.slice(1)) {
+      for (const column of colsS) {
+        const cell = cellOf(detailS1, row.id, column.id);
+        assert.equal(cell.status, 'done', '未选行格保持 done');
+        assert.equal(cell.generation, 3, '未选行格 generation 不变');
+        assert.ok(cell.content.includes('旧值-'), '未选行格内容不变');
+      }
+    }
+    const docAStateAfter = withDocsDb(handle => ({ content: handle.prepare('SELECT content FROM documents WHERE id=?').get(docA.id).content, revision: handle.prepare('SELECT revision FROM documents WHERE id=?').get(docA.id).revision }));
+    assert.deepEqual(docAStateAfter, docAStateBefore, '清格不动原件内容/revision');
+    assert.equal(modelState.calls.length, callsBeforeClear, '清格零模型调用');
+    // 跨矩阵 rowId / columnId 拒绝且零状态写入
+    const snapshotBeforeBadClear = JSON.stringify((await detailOf(reviewS)).cells);
+    const badRow = await rig.request('/matrix/cells/clear', { reviewId: reviewS, rowIds: [detailB0.rows[0].id], columnIds: [colsS[0].id] });
+    assert.equal(badRow.status, 403, '另一矩阵 rowId 清格被拒 403');
+    assert.equal(badRow.body.code, 'row_not_in_review', '跨矩阵 rowId 具名 row_not_in_review');
+    const badColumn = await rig.request('/matrix/cells/clear', { reviewId: reviewS, rowIds: [rowsS[0].id], columnIds: [detailB0.columns[0].id] });
+    assert.equal(badColumn.status, 403, '另一矩阵 columnId 清格被拒 403');
+    assert.equal(badColumn.body.code, 'column_not_in_review', '跨矩阵 columnId 具名 column_not_in_review');
+    assert.equal(JSON.stringify((await detailOf(reviewS)).cells), snapshotBeforeBadClear, '越权清格零状态写入');
+    assert.equal(modelState.calls.length, callsBeforeClear, '越权清格零模型调用');
+    // 只读角色（viewer）不可清格/重生成/启动，但能看到 matrix（不能只核能看到 review）
+    withDocsDb(handle => { handle.prepare('INSERT OR REPLACE INTO doc_matrix_review_shares(review_id,principal,role,created_at) VALUES(?,?,?,?)').run(reviewS, 'viewer丙', 'viewer', new Date().toISOString()); });
+    const viewerClear = await rig.request('/matrix/cells/clear', { reviewId: reviewS, rowIds: [rowsS[1].id], columnIds: [colsS[0].id], principal: 'viewer丙' });
+    assert.equal(viewerClear.status, 403, '只读角色清格被拒 403');
+    assert.equal(viewerClear.body.code, 'forbidden', '只读角色清格具名 forbidden');
+    const viewerRegen = await rig.request('/matrix/cells/regenerate', { reviewId: reviewS, cellId: cellOf(detailS1, rowsS[1].id, colsS[0].id).id, principal: 'viewer丙' });
+    assert.equal(viewerRegen.status, 403, '只读角色重生成被拒 403');
+    assert.equal(viewerRegen.body.code, 'forbidden', '只读角色重成具名 forbidden');
+    const viewerGenerate = await rig.request('/matrix/reviews/generate', { reviewId: reviewS, expectedRevision: detailS1.review.revision, principal: 'viewer丙' });
+    assert.equal(viewerGenerate.status, 403, '只读角色启动生成被拒 403');
+    const viewerRead = await detailOf(reviewS);
+    assert.equal(viewerRead.ok, true, '只读角色仍可读 matrix（权限检查非仅“能看到 review”）');
+    assert.equal(JSON.stringify(viewerRead.cells), snapshotBeforeBadClear, '只读越权操作零状态写入');
+    // 单格重生成：新 generation 号、只动目标格、成功后可见真实值
+    const detailS2 = await detailOf(reviewS);
+    const targetCell = cellOf(detailS2, rowsS[0].id, colsS[0].id);
+    modelState.calls.length = 0;
+    modelState.responder = async (input, prompt) => columnsInPrompt(prompt).map(index => JSON.stringify({ column_index: index, summary: '重生成新值-col' + index, flag: 'green', reasoning: '新' })).join('\n');
+    const regen1 = await rig.api('/matrix/cells/regenerate', { reviewId: reviewS, cellId: targetCell.id, expectedRevision: detailS2.review.revision });
+    assert.equal(regen1.ok, true, '单格重生成成功');
+    assert.equal(regen1.generation, 5, '单格重生成走新 generation 号 5');
+    assert.ok(JSON.parse(regen1.cell.content).summary === '重生成新值-col0', '重生成返回真实新值');
+    assert.equal(regen1.cell.status, 'done', '目标格 done');
+    assert.equal(modelState.calls.length, 1, '单格重生成恰 1 次模型调用');
+    const detailS3 = await detailOf(reviewS);
+    assert.equal(cellOf(detailS3, rowsS[0].id, colsS[0].id).content, regen1.cell.content, '目标格新值已落库');
+    assert.equal(cellOf(detailS3, rowsS[0].id, colsS[1].id).status, 'pending', '同排未选格保持 pending（重生成只动目标格）');
+    for (const row of rowsS.slice(1)) for (const column of colsS) {
+      assert.equal(cellOf(detailS3, row.id, column.id).generation, 3, '重生成不动其他格 generation');
+      assert.ok(cellOf(detailS3, row.id, column.id).content.includes('旧值-'), '重生成不动其他格内容');
+    }
+    assert.equal(modelState.calls[0].prompt.includes('Column 0') && !modelState.calls[0].prompt.includes('Column 1'), true, '单格重生成提示只含目标列');
+    // 失败保留旧值并具名、不留下永久 generating
+    const failTarget = cellOf(detailS3, rowsS[1].id, colsS[0].id);
+    const failOldContent = failTarget.content;
+    modelState.responder = async () => ({ error: Object.assign(new Error('provider timeout'), { code: 'provider_timeout' }) });
+    const regenFail = await rig.request('/matrix/cells/regenerate', { reviewId: reviewS, cellId: failTarget.id, expectedRevision: detailS3.review.revision });
+    assert.equal(regenFail.status, 502, '模型失败重生成返回 502');
+    assert.equal(regenFail.body.code, 'provider_timeout', '模型失败具名 provider_timeout');
+    const afterFail = await detailOf(reviewS);
+    const failedCell = cellOf(afterFail, rowsS[1].id, colsS[0].id);
+    assert.equal(failedCell.status, 'error', '失败格标 error 而非永久 generating');
+    assert.equal(failedCell.content, failOldContent, '失败保留旧值');
+    assert.equal(failedCell.errorCode, 'provider_timeout', '失败具名原因在格上可见');
+    assert.ok(failedCell.error.includes('超时') || failedCell.error.includes('timeout'), '失败 error 文本具名');
+    assert.equal(afterFail.generation.status, 'idle', '失败后租约释放 idle');
+    // 多选两行清格后重新生成（只清选中两行恰 4 格，未选行不变；重生成只动目标格）
+    const createdMulti = await createReview({ title: '多选清格矩阵', documentIds: [docA.id, docB.id, docC.id], columns_config: columnsConfig.slice(0, 2) });
+    const reviewMulti = createdMulti.review.id;
+    const detailMulti0 = await detailOf(reviewMulti);
+    const colsMulti = sortedCols(detailMulti0);
+    const rowsMulti = detailMulti0.rows;
+    for (const row of rowsMulti) for (const column of colsMulti) {
+      await seedCell(reviewMulti, row.id, column.id, { summary: '多选旧值-' + row.label + '-' + column.name, flag: 'green', generation: 2, updated_at: '2026-01-07T00:00:00.000Z' });
+    }
+    withDocsDb(handle => { handle.prepare('UPDATE doc_matrix_reviews SET generation_counter=2 WHERE id=?').run(reviewMulti); });
+    const callsBeforeMulti = modelState.calls.length;
+    const multiClear = await rig.api('/matrix/cells/clear', { reviewId: reviewMulti, rowIds: [rowsMulti[0].id, rowsMulti[2].id], columnIds: [colsMulti[0].id, colsMulti[1].id], expectedRevision: detailMulti0.review.revision });
+    assert.equal(multiClear.cleared, 4, '多选两行清格恰 4 格 pending');
+    assert.equal(multiClear.generation, 3, '多选清格写新 generation 号');
+    assert.equal(modelState.calls.length, callsBeforeMulti, '多选清格零模型调用');
+    const detailMulti1 = await detailOf(reviewMulti);
+    for (const row of [rowsMulti[0], rowsMulti[2]]) for (const column of colsMulti) {
+      assert.equal(cellOf(detailMulti1, row.id, column.id).status, 'pending', '选中的两行格 pending');
+      assert.equal(cellOf(detailMulti1, row.id, column.id).content, '', '选中行格内容清空');
+    }
+    for (const column of colsMulti) {
+      const kept = cellOf(detailMulti1, rowsMulti[1].id, column.id);
+      assert.equal(kept.status, 'done', '未选中的中间行格保持 done');
+      assert.equal(kept.generation, 2, '未选中行 generation 不变');
+    }
+    modelState.responder = async (input, prompt) => columnsInPrompt(prompt).map(index => JSON.stringify({ column_index: index, summary: '多选重生成新值-col' + index, flag: 'green', reasoning: '新' })).join('\n');
+    const multiTarget = cellOf(detailMulti1, rowsMulti[0].id, colsMulti[0].id);
+    const multiRegen = await rig.api('/matrix/cells/regenerate', { reviewId: reviewMulti, cellId: multiTarget.id, expectedRevision: detailMulti1.review.revision });
+    assert.equal(multiRegen.ok, true, '多选清格后单格重生成成功');
+    assert.ok(JSON.parse(multiRegen.cell.content).summary === '多选重生成新值-col0', '多选清格后重生成可见真实新值');
+    const detailMulti2 = await detailOf(reviewMulti);
+    assert.equal(cellOf(detailMulti2, rowsMulti[0].id, colsMulti[0].id).status, 'done', '目标格 done');
+    assert.equal(cellOf(detailMulti2, rowsMulti[0].id, colsMulti[1].id).status, 'pending', '同排未选格仍 pending');
+    assert.equal(cellOf(detailMulti2, rowsMulti[2].id, colsMulti[0].id).status, 'pending', '另一选中行仍 pending');
+    modelState.responder = null;
+    // 未完成旧回合 → 清格 → 旧 done 迟到不得覆盖 pending（generation 不符丢弃）
+    const createdRace = await createReview({ title: '迟到旧流矩阵', documentIds: [docA.id], columns_config: columnsConfig.slice(0, 1) });
+    const reviewRace = createdRace.review.id;
+    const raceDetail0 = await detailOf(reviewRace);
+    const raceRow = raceDetail0.rows[0];
+    const raceCol = sortedCols(raceDetail0)[0];
+    await seedCell(reviewRace, raceRow.id, raceCol.id, { summary: '旧回合旧值', flag: 'green', generation: 1, updated_at: '2026-01-01T00:00:00.000Z' });
+    withDocsDb(handle => { handle.prepare('UPDATE doc_matrix_reviews SET generation_counter=1 WHERE id=?').run(reviewRace); });
+    modelState.calls.length = 0;
+    modelState.release.length = 0;
+    modelState.gatesEnabled = true;
+    modelState.responder = async () => JSON.stringify({ column_index: 0, summary: '迟到旧 done 值', flag: 'green', reasoning: '' });
+    const raceRegenPromise = rig.request('/matrix/cells/regenerate', { reviewId: reviewRace, cellId: cellOf(raceDetail0, raceRow.id, raceCol.id).id, expectedRevision: raceDetail0.review.revision });
+    await waitFor(async () => {
+      const current = await detailOf(reviewRace);
+      return cellOf(current, raceRow.id, raceCol.id).status === 'generating' && modelState.release.length === 1;
+    }, 5000, '单格重生成进入 generating 门控');
+    // 模拟旧回合租约过期后被清格（旧回合仍在途）
+    withDocsDb(handle => { handle.prepare('UPDATE doc_matrix_reviews SET generation_lease_expires_at=? WHERE id=?').run(Date.now() - 1000, reviewRace); });
+    const raceDetail1 = await detailOf(reviewRace); // reviewDetail 自动回收过期租约（generating→interrupted, idle）
+    assert.equal(raceDetail1.generation.status, 'idle', '过期租约自动释放 idle');
+    assert.equal(cellOf(raceDetail1, raceRow.id, raceCol.id).status, 'interrupted', '过期在途格标 interrupted');
+    const raceClear = await rig.api('/matrix/cells/clear', { reviewId: reviewRace, rowIds: [raceRow.id], columnIds: [raceCol.id], expectedRevision: raceDetail1.review.revision });
+    assert.equal(raceClear.ok, true, '旧回合未完成时清格成功');
+    modelState.release.shift()();
+    modelState.gatesEnabled = false;
+    const raceRegenResponse = await raceRegenPromise;
+    assert.ok(raceRegenResponse.status === 409 || (raceRegenResponse.body && raceRegenResponse.body.ok === false), '迟到旧回合收口被据拒（非成功）');
+    const raceDetail2 = await detailOf(reviewRace);
+    const raceCell = cellOf(raceDetail2, raceRow.id, raceCol.id);
+    assert.equal(raceCell.status, 'pending', '清格后旧回合 done 迟到不覆盖 pending');
+    assert.equal(raceCell.content, '', '迟到旧结果未写入');
+    assert.equal(raceCell.generation, raceClear.generation, '格保持清格 generation');
+    // 取消单格重生成：不留下永久 generating，保留旧值
+    modelState.release.length = 0;
+    modelState.gatesEnabled = true;
+    const raceDetail3 = await detailOf(reviewRace);
+    await seedCell(reviewRace, raceRow.id, raceCol.id, { summary: '取消前旧值', flag: 'green', generation: raceDetail3.generation.counter, updated_at: '2026-01-06T00:00:00.000Z' });
+    const beforeCancel = await detailOf(reviewRace);
+    const cancelOldContent = cellOf(beforeCancel, raceRow.id, raceCol.id).content;
+    const regenCancelPromise = rig.request('/matrix/cells/regenerate', { reviewId: reviewRace, cellId: cellOf(beforeCancel, raceRow.id, raceCol.id).id, expectedRevision: beforeCancel.review.revision });
+    await waitFor(async () => {
+      const current = await detailOf(reviewRace);
+      return cellOf(current, raceRow.id, raceCol.id).status === 'generating' && modelState.release.length === 1;
+    }, 5000, '取消前单格 generating');
+    const stopRegen = await rig.api('/matrix/reviews/generate/stop', { reviewId: reviewRace });
+    assert.equal(stopRegen.ok, true, '停止可取消在途单格重生成');
+    const regenCancelResponse = await regenCancelPromise;
+    assert.equal(regenCancelResponse.status, 499, '取消单格重生成返回 499');
+    const afterCancel = await detailOf(reviewRace);
+    const canceledCell = cellOf(afterCancel, raceRow.id, raceCol.id);
+    assert.notEqual(canceledCell.status, 'generating', '取消不留下永久 generating');
+    assert.equal(canceledCell.content, cancelOldContent, '取消保留旧值不被清空');
+    assert.equal(afterCancel.generation.status, 'idle', '取消后租约 idle');
+    modelState.gatesEnabled = false;
+    modelState.responder = null;
+
+    // ===== 6. 失败具名：强制持久化失败保留首格；坏 JSON/空输出/模型拒绝；断源/空文本不吞成空文本 =====
+    const docsStateBefore = withDocsDb(handle => handle.prepare('SELECT revision FROM documents WHERE id=?').get(docA.id).revision);
+    const createdP = await createReview({ title: '持久化失败矩阵', documentIds: [docA.id], columns_config: columnsConfig.slice(0, 2) });
+    const reviewP = createdP.review.id;
+    const detailP0 = await detailOf(reviewP);
+    const colsP = sortedCols(detailP0);
+    const rowP = detailP0.rows[0];
+    const failCellId = cellOf(detailP0, rowP.id, colsP[1].id).id;
+    withDocsDb(handle => {
+      handle.exec(`CREATE TRIGGER p06w03_fail_cell BEFORE UPDATE OF content ON doc_matrix_cells WHEN NEW.id='${failCellId}' AND NEW.status='done' BEGIN SELECT RAISE(ABORT,'forced persist failure'); END;`);
+    });
+    modelState.calls.length = 0;
+    modelState.responder = async () => [
+      JSON.stringify({ column_index: 0, summary: '持久化首格保留值', flag: 'green', reasoning: '' }),
+      JSON.stringify({ column_index: 1, summary: '第二格将写失败', flag: 'green', reasoning: '' }),
+    ].join('\n');
+    const genP = await rig.api('/matrix/reviews/generate', { reviewId: reviewP, expectedRevision: detailP0.review.revision });
+    assert.equal(genP.ok, true, '持久化失败run启动');
+    const finalP = await waitRunIdle(reviewP, 8000);
+    withDocsDb(handle => { handle.exec('DROP TRIGGER IF EXISTS p06w03_fail_cell'); });
+    assert.equal(finalP.generation.lastRun.status, 'failed', '持久化回调强制失败时作业报错 failed（非继续假 done）');
+    assert.equal(finalP.generation.lastRun.errorCode, 'cell_persist_failed', '作业具名 cell_persist_failed');
+    const firstCellP = cellOf(finalP, rowP.id, colsP[0].id);
+    assert.equal(firstCellP.status, 'done', '已落首格保留 done');
+    assert.equal(JSON.parse(firstCellP.content).summary, '持久化首格保留值', '已落首格内容保留');
+    assert.equal(cellOf(finalP, rowP.id, colsP[1].id).status, 'error', '写失败格标 error 非 done');
+    // 坏 JSON / 空输出 / 模型拒绝分别具名
+    const createdErr = await createReview({ title: '失败具名矩阵', documentIds: [docA.id, docB.id, docC.id], columns_config: columnsConfig.slice(0, 2) });
+    const reviewErr = createdErr.review.id;
+    const detailErr0 = await detailOf(reviewErr);
+    const colsErr = sortedCols(detailErr0);
+    modelState.calls.length = 0;
+    modelState.responder = async (input, prompt) => {
+      if (prompt.includes('A-合成供货合同')) return 'not json at all\n{broken';
+      if (prompt.includes('B-合成供货合同')) return '   ';
+      if (prompt.includes('C-合成供货合同')) return { error: Object.assign(new Error('model refused'), { code: 'model_refused' }) };
+      return undefined;
+    };
+    const genErr = await rig.api('/matrix/reviews/generate', { reviewId: reviewErr, expectedRevision: detailErr0.review.revision });
+    assert.equal(genErr.ok, true, '失败具名矩阵启动');
+    const finalErr = await waitRunIdle(reviewErr, 8000);
+    assert.equal(finalErr.generation.lastRun.status, 'failed', '三行全失败 run=failed');
+    const rowErrA = finalErr.rows.find(row => row.documentId === docA.id);
+    const rowErrB = finalErr.rows.find(row => row.documentId === docB.id);
+    const rowErrC = finalErr.rows.find(row => row.documentId === docC.id);
+    for (const column of colsErr) {
+      const cellA = cellOf(finalErr, rowErrA.id, column.id);
+      assert.equal(cellA.status, 'error', '坏 JSON 行走 error');
+      assert.equal(cellA.errorCode, 'invalid_json_output', '坏 JSON 行具名 invalid_json_output（非抽取完成全部未提）');
+      const cellB = cellOf(finalErr, rowErrB.id, column.id);
+      assert.equal(cellB.errorCode, 'empty_output', '空输出具名 empty_output');
+      const cellC = cellOf(finalErr, rowErrC.id, column.id);
+      assert.equal(cellC.errorCode, 'model_refused', '模型拒绝具名 model_refused');
+      assert.ok(cellC.error.includes('拒绝') || cellC.error.includes('refused'), '模型拒绝 error 文本具名');
+    }
+    // 断源（已删文书）与空文本：该行具名 error，不吞成空文本、零模型调用
+    const docD = await importDocx('D-断源合成文书.docx', ['第 1 条 断源测试合成条款。']);
+    const createdSrc = await createReview({ title: '断源矩阵', documentIds: [docD.id], columns_config: columnsConfig.slice(0, 1) });
+    const reviewSrc = createdSrc.review.id;
+    const detailSrc0 = await detailOf(reviewSrc);
+    withDocsDb(handle => { handle.prepare("UPDATE documents SET deleted_at=? WHERE id=?").run(new Date().toISOString(), docD.id); });
+    const cellsBeforeSrc = modelState.calls.length;
+    const genSrc = await rig.api('/matrix/reviews/generate', { reviewId: reviewSrc, expectedRevision: detailSrc0.review.revision });
+    assert.equal(genSrc.ok, true, '断源矩阵启动成功（行内失败具名）');
+    const finalSrc = await waitRunIdle(reviewSrc, 6000);
+    const srcCell = cellOf(finalSrc, detailSrc0.rows[0].id, sortedCols(detailSrc0)[0].id);
+    assert.equal(srcCell.status, 'error', '源读失败该格 error');
+    assert.equal(srcCell.errorCode, 'source_unavailable', '源读失败具名 source_unavailable（不吞成空文本）');
+    assert.ok(srcCell.error.includes('不可读') || srcCell.error.includes('已删除'), '源读失败说明具名');
+    assert.equal(modelState.calls.length, cellsBeforeSrc, '源读失败零模型调用（不送空文本当 0 项）');
+    const clearSrc = await rig.request('/matrix/cells/clear', { reviewId: reviewSrc, rowIds: [detailSrc0.rows[0].id], columnIds: [sortedCols(detailSrc0)[0].id], expectedRevision: finalSrc.review.revision });
+    assert.equal(clearSrc.status, 403, '无权源/已删源清格被拒 403');
+    assert.equal(clearSrc.body.code, 'source_unavailable', '已删源清格具名 source_unavailable');
+    // 仅扫描未 OCR（正文为空）具名原因
+    const docEmptyId = 'doc-w03-empty';
+    withDocsDb(handle => {
+      handle.prepare(`INSERT INTO documents(id,title,kind,case_id,content,source,render_id,attachment_path,revision,deleted_at,created_at,updated_at,artifact_role,source_of,deliverable_batch,display_no)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(docEmptyId, 'E-空文本扫描件.pdf', '其他', '', '', 'manual', '', '', 1, '', nowSeed, nowSeed, 'source', '', '', '');
+    });
+    const createdEmpty = await createReview({ title: '空文本矩阵', documentIds: [docEmptyId], columns_config: columnsConfig.slice(0, 1) });
+    const reviewEmpty = createdEmpty.review.id;
+    const detailEmpty0 = await detailOf(reviewEmpty);
+    const callsBeforeEmpty = modelState.calls.length;
+    await rig.api('/matrix/reviews/generate', { reviewId: reviewEmpty, expectedRevision: detailEmpty0.review.revision });
+    const finalEmpty = await waitRunIdle(reviewEmpty, 6000);
+    const emptyCell = cellOf(finalEmpty, detailEmpty0.rows[0].id, sortedCols(detailEmpty0)[0].id);
+    assert.equal(emptyCell.status, 'error', '空文本源该格 error');
+    assert.equal(emptyCell.errorCode, 'source_text_unavailable', '空文本/未 OCR 具名 source_text_unavailable');
+    assert.ok(emptyCell.error.includes('正文为空') || emptyCell.error.includes('OCR'), '空文本原因含正文为空/OCR 说明');
+    assert.equal(modelState.calls.length, callsBeforeEmpty, '空文本源零模型调用');
+
+    // ===== 7. 租约过期自动释放 + 重启恢复 + 同 run 读取 =====
+    const createdL = await createReview({ title: '租约矩阵', documentIds: [docA.id], columns_config: columnsConfig.slice(0, 1) });
+    const reviewL = createdL.review.id;
+    const detailL0 = await detailOf(reviewL);
+    const rowL = detailL0.rows[0];
+    const colL = sortedCols(detailL0)[0];
+    withDocsDb(handle => {
+      handle.prepare('UPDATE doc_matrix_reviews SET generation_counter=5, generation_id=?, generation_status=\'running\', generation_lease_expires_at=? WHERE id=?').run('gen-stale-w03', Date.now() + 60000, reviewL);
+      handle.prepare("UPDATE doc_matrix_cells SET status='generating', generation=5, content='' WHERE review_id=? AND row_id=? AND column_id=?").run(reviewL, rowL.id, colL.id);
+      handle.prepare("INSERT INTO doc_matrix_generation_runs(id,review_id,review_revision,status,generation_id,started_at,ended_at,error_code,summary_json) VALUES(?,?,?,?,?,?,?,?,?)")
+        .run('mgen-stale-w03', reviewL, detailL0.review.revision, 'running', 'gen-stale-w03', new Date().toISOString(), '', '', '{}');
+    });
+    const leaseBusy = await rig.request('/matrix/reviews/generate', { reviewId: reviewL, expectedRevision: detailL0.review.revision });
+    assert.equal(leaseBusy.status, 409, '有效租约下启动被 409 拒绝（并发互斥两窗口不双跑）');
+    withDocsDb(handle => { handle.prepare('UPDATE doc_matrix_reviews SET generation_lease_expires_at=? WHERE id=?').run(Date.now() - 1000, reviewL); });
+    await rig.reopen();
+    const afterRestart = await detailOf(reviewL);
+    assert.equal(afterRestart.generation.status, 'idle', '重启后过期租约自动释放 idle');
+    assert.equal(cellOf(afterRestart, rowL.id, colL.id).status, 'interrupted', '重启恢复把失联 generating 格标 interrupted');
+    assert.equal(afterRestart.generation.lastRun.status, 'interrupted', '重启恢复把失联 run 标 interrupted（同 run 可查）');
+    assert.equal(afterRestart.generation.lastRun.errorCode, 'lease_expired', '恢复 run 具名 lease_expired');
+    modelState.calls.length = 0;
+    modelState.responder = null;
+    modelState.gatesEnabled = false;
+    const restartGen = await rig.api('/matrix/reviews/generate', { reviewId: reviewL, expectedRevision: afterRestart.review.revision });
+    assert.equal(restartGen.ok, true, '租约过期后可重新启动');
+    assert.ok(restartGen.generation > 6, '重启续跑走更新 generation 号');
+    const finalL = await waitRunIdle(reviewL, 6000);
+    assert.equal(cellOf(finalL, rowL.id, colL.id).status, 'done', '重启续跑成功落格');
+    assert.equal(finalL.generation.lastRun.status, 'completed', '重启续跑 run completed');
+    const beforeSecondRestart = JSON.stringify(finalL.cells.map(cell => [cell.id, cell.status, cell.content, cell.generation]));
+    await rig.reopen();
+    const visibleRun = await detailOf(reviewL);
+    assert.equal(JSON.stringify(visibleRun.cells.map(cell => [cell.id, cell.status, cell.content, cell.generation])), beforeSecondRestart, '服务重启后同一 run 的格状态一致');
+    assert.equal(visibleRun.generation.lastRun.id, finalL.generation.lastRun.id, '服务重启后仍能查看同一 run');
+    assert.equal(visibleRun.generation.lastRun.status, 'completed', '重启后同一 run 终态保持');
+
+    // ===== 8. 表上聊天：read_table_cells（显式 reviewId/revision）、真实 Pi thread 关联、引用快照与来源已变 =====
+    const createdChat = await createReview({ title: '聊天矩阵甲', documentIds: [docA.id, docB.id, docC.id], columns_config: columnsConfig });
+    const reviewChat = createdChat.review.id;
+    const detailChat0 = await detailOf(reviewChat);
+    const colsChat = sortedCols(detailChat0);
+    const rowsChat = detailChat0.rows;
+    const chatRow0 = rowsChat.find(row => row.documentId === docA.id);
+    const chatRow1 = rowsChat.find(row => row.documentId === docB.id);
+    const chatRow2 = rowsChat.find(row => row.documentId === docC.id);
+    const seedChat121 = await seedCell(reviewChat, chatRow1.id, colsChat[2].id, {
+      summary: '付款期限为验收后四十五日内，逾期按日万分之三计违约金。', flag: 'yellow', reasoning: '合同第3条约定四十五日',
+      generation: 4, source_revision: 1, updated_at: '2026-02-01T00:00:00.000Z',
+    });
+    await seedCell(reviewChat, chatRow0.id, colsChat[0].id, { summary: '首行首列合成值', flag: 'green', generation: 2, updated_at: '2026-02-01T00:00:00.000Z' });
+    await seedCell(reviewChat, chatRow2.id, colsChat[1].id, { status: 'error', contentJson: '', error_text: '上游模型超时', error_code: 'provider_timeout', generation: 2, updated_at: '2026-02-01T00:00:00.000Z' });
+    await seedCell(reviewChat, chatRow2.id, colsChat[2].id, { summary: '', flag: 'grey', reasoning: '', generation: 2, updated_at: '2026-02-01T00:00:00.000Z' });
+    const detailChat = await detailOf(reviewChat);
+    // 8.1 read_table_cells 子集/状态/显式 revision
+    const readSubset = await rig.tool('read_table_cells', { reviewId: reviewChat, revision: detailChat.review.revision, col_indices: [0, 2], row_indices: [1] });
+    assert.equal(readSubset.ok, true, 'read_table_cells 子集读取成功');
+    assert.equal(readSubset.cells.length, 2, 'col_indices=[0,2]、row_indices=[1] 只返回指定 2 格');
+    assert.ok(readSubset.cells.every(cell => cell.row_index === 1), '仅返回指定行 1');
+    assert.deepEqual(readSubset.cells.map(cell => cell.col_index), [0, 2], '仅返回指定列 0,2');
+    const readNotGen = readSubset.cells.find(cell => cell.col_index === 0);
+    assert.equal(readNotGen.not_yet_generated, true, '未生成格标 not_yet_generated');
+    assert.equal(readNotGen.content, 'not yet generated', '空格答 not yet generated（不冒充没有）');
+    const readGen = readSubset.cells.find(cell => cell.col_index === 2);
+    assert.ok(readGen.summary.includes('四十五日') && readGen.flag === 'yellow' && readGen.reasoning.includes('四十五日'), '已生成格返回 summary/flag/reasoning');
+    assert.equal(readGen.cell_revision, 4, 'read_table_cells 带格 generation');
+    assert.equal(readGen.source_revision, 1, 'read_table_cells 带源 revision');
+    assert.equal(readGen.review_revision, undefined, 'read_table_cells 单格不夹带多余字段');
+    const readStates = await rig.tool('read_table_cells', { reviewId: reviewChat, revision: detailChat.review.revision, row_indices: [2], col_indices: [1, 2] });
+    const errCellRead = readStates.cells.find(cell => cell.col_index === 1);
+    assert.equal(errCellRead.status, 'error', 'error 格保持 error 状态');
+    assert.equal(errCellRead.error, '上游模型超时', 'error 格带具名 error 原因');
+    assert.equal(errCellRead.summary, undefined, 'error 格不伪造 summary');
+    assert.ok(!String(errCellRead.content).includes('Not Found'), 'error 格不变事实未提');
+    const emptyCellRead = readStates.cells.find(cell => cell.col_index === 2);
+    assert.equal(emptyCellRead.status, 'done', '已生成空值状态 done');
+    assert.equal(emptyCellRead.empty_value, true, '已生成空值标 empty_value');
+    assert.equal(emptyCellRead.content, 'empty', '已生成空值答 empty 非 not yet generated');
+    const readNoRevision = await rig.tool('read_table_cells', { reviewId: reviewChat, col_indices: [0] });
+    assert.equal(readNoRevision.ok, false, '缺显式 revision 被拒');
+    assert.equal(readNoRevision.code, 'revision_required', '缺 revision 具名 revision_required');
+    const readWrongRevision = await rig.tool('read_table_cells', { reviewId: reviewChat, revision: detailChat.review.revision + 99, col_indices: [0] });
+    assert.equal(readWrongRevision.ok, false, 'revision 不符被拒');
+    assert.equal(readWrongRevision.code, 'revision_conflict', 'revision 不符具名 revision_conflict');
+    const readOutOfRange = await rig.tool('read_table_cells', { reviewId: reviewChat, revision: detailChat.review.revision, col_indices: [9] });
+    assert.equal(readOutOfRange.ok, false, '列索引越界被拒');
+    assert.equal(readOutOfRange.code, 'out_of_range', '越界具名 out_of_range');
+    const readAll = await rig.tool('read_table_cells', { reviewId: reviewChat, revision: detailChat.review.revision });
+    assert.equal(readAll.cells.length, 12, '省略 col/row 索引读全表 3×4=12 格');
+    // 8.2 首轮提问：真实 Pi thread、提示带 read_table_cells + reviewId/revision、短标题带上下文并 PATCH 更新
+    modelState.titleCalls.length = 0;
+    const threadCountBeforeChat = fake.threads.size;
+    const chatA1 = await rig.api('/matrix/chats', { reviewId: reviewChat, revision: detailChat.review.revision, question: '第 2 行第 3 列写了什么', projectName: '合成项目甲' });
+    assert.equal(chatA1.ok, true, '表上聊天首轮提问成功');
+    const threadA = chatA1.threadId;
+    const turnA1 = chatA1.turnId;
+    assert.ok(threadA && turnA1, '返回真实 Pi threadId/turnId');
+    assert.equal(fake.threads.size - threadCountBeforeChat, 1, '首轮创建一个真实 Pi thread');
+    assert.equal(chatA1.title, '合成矩阵问答短标题', '首轮标题来自 generateChatTitle');
+    assert.equal(fake.threads.get(threadA).title, '合成矩阵问答短标题', '短标题经 PATCH 更新到真实 Pi thread');
+    assert.deepEqual(fake.patches.slice(-1)[0], { threadId: threadA, title: '合成矩阵问答短标题' }, 'PATCH thread 标题调用记录');
+    assert.ok(modelState.titleCalls.length === 1 && modelState.titleCalls[0].includes('Tabular review: 聊天矩阵甲') && modelState.titleCalls[0].includes('Project: 合成项目甲') && modelState.titleCalls[0].includes('第 2 行第 3 列写了什么'), '短标题请求带项目/矩阵上下文与首轮问题');
+    const chatTurnReq = fake.turnRequests.find(item => item.turnId === turnA1);
+    assert.ok(chatTurnReq, '聊天回合请求被记录');
+    assert.ok(String(chatTurnReq.body.prompt).includes('read_table_cells'), '聊天提示要求先 read_table_cells');
+    assert.ok(String(chatTurnReq.body.prompt).includes(`reviewId="${reviewChat}"`) && String(chatTurnReq.body.prompt).includes(`revision=${detailChat.review.revision}`), '聊天提示显式带 reviewId/revision');
+    assert.ok(String(chatTurnReq.body.prompt).includes('第 2 行第 3 列写了什么'), '聊天提示含用户问题');
+    assert.deepEqual(chatTurnReq.body.toolPolicy, { allow: ['read_table_cells', 'cite_table_cells'] }, '聊天回合只放行表上工具（read_table_cells/cite_table_cells）');
+    assert.ok(chatA1.reply.content.includes('四十五日'), '聊天回答写入真实 Pi 回合并可读回');
+    assert.equal(chatA1.snapshot.revision, detailChat.review.revision, '首轮携带提问时 revision 快照');
+    assert.equal(chatA1.snapshot.rowCount, 3, '快照含提问时行集合（3 行）');
+    assert.equal(chatA1.snapshot.columnCount, 4, '快照含提问时列集合（4 列）');
+    // 8.3 第二矩阵独立 thread + 各自快照；跨矩阵 threadId 拒绝串用
+    modelState.titleCalls.length = 0;
+    const detailB1 = await detailOf(reviewB);
+    const threadCountBeforeB = fake.threads.size;
+    const chatB1 = await rig.api('/matrix/chats', { reviewId: reviewB, revision: detailB1.review.revision, question: '只有一行一列写了什么', projectName: '合成项目乙' });
+    assert.equal(chatB1.ok, true, '第二矩阵提问成功');
+    const threadB = chatB1.threadId;
+    assert.notEqual(threadB, threadA, '两矩阵各得不同真实 Pi thread');
+    assert.equal(fake.threads.size - threadCountBeforeB, 1, '第二矩阵新建 1 个 Pi thread');
+    assert.equal(chatB1.snapshot.rowCount, detailB1.rows.length, '第二矩阵快照行数为其自身行数');
+    assert.equal(chatB1.snapshot.columnCount, detailB1.columns.length, '第二矩阵快照列数为其自身列数');
+    assert.ok(modelState.titleCalls[0].includes('Tabular review: 矩阵乙') && modelState.titleCalls[0].includes('Project: 合成项目乙'), '第二矩阵短标题带自身上下文');
+    const crossPost = await rig.request('/matrix/chats', { reviewId: reviewChat, threadId: threadB, question: '把 B 的线程串到 A' });
+    assert.equal(crossPost.status, 403, '把 B 矩阵 threadId 传 A 提问被拒 403');
+    assert.equal(crossPost.body.code, 'thread_cross_review', '跨矩阵 thread 具名 thread_cross_review');
+    const crossGet = await rig.request('/matrix/chats/messages?reviewId=' + encodeURIComponent(reviewChat) + '&threadId=' + encodeURIComponent(threadB));
+    assert.equal(crossGet.status, 403, '把 B 矩阵 threadId 传 A 读消息被拒 403');
+    assert.equal(crossGet.body.code, 'thread_cross_review', '跨矩阵读消息具名 thread_cross_review');
+    assert.equal(fake.threads.size, threadCountBeforeB + 1, '拒串用不新建 thread');
+    // 8.4 续问复用同一关联（不造第二套消息/聊天表）
+    const threadsBeforeFollowup = fake.threads.size;
+    const chatA2 = await rig.api('/matrix/chats', { reviewId: reviewChat, threadId: threadA, question: '再问一次第 2 行第 3 列' });
+    assert.equal(chatA2.threadId, threadA, '续问复用同一关联 thread');
+    assert.equal(fake.threads.size, threadsBeforeFollowup, '续问不新建 thread');
+    const chatsListA = await rig.api('/matrix/chats?reviewId=' + encodeURIComponent(reviewChat));
+    assert.equal(chatsListA.chats.length, 1, '每矩阵仅 1 条 review↔thread 关联（reviewId 唯一）');
+    assert.equal(chatsListA.chats[0].threadId, threadA, '关联列表返回真实 thread');
+    assert.equal(chatsListA.chats[0].turnCount, 2, '关联列表仅记 2 轮提问快照，不复制消息');
+    const chatsListAll = await rig.api('/matrix/chats');
+    assert.ok(chatsListAll.chats.some(chat => chat.threadId === threadB) && chatsListAll.chats.some(chat => chat.threadId === threadA), 'GET /matrix/chats 列出全部关联');
+    const docsTables = withDocsDb(handle => handle.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'doc_matrix_%'").all().map(row => row.name));
+    assert.ok(!docsTables.some(name => /message/i.test(name)), '不新建第二套消息/聊天表（消息在现 Pi thread）');
+    // 8.5 消息流来自现 Pi thread；引用 [1] 定位当时格/原件 revision；重启后仍在；人工改格后标来源已变不换新值
+    const messagesA0 = await rig.api('/matrix/chats/messages?reviewId=' + encodeURIComponent(reviewChat));
+    assert.equal(messagesA0.threadId, threadA, '消息读面定位到关联 thread');
+    assert.equal(messagesA0.messages.length, 4, '2 轮提问=4 条消息（来自现 Pi thread turns，无第二套消息 ID）');
+    assert.equal(messagesA0.messages[0].role, 'user', '消息序首条为提问');
+    assert.equal(messagesA0.messages[0].content, '第 2 行第 3 列写了什么', '用户问题来自快照记录');
+    assert.equal(messagesA0.messages[1].role, 'assistant', '消息序次条为助手');
+    assert.ok(messagesA0.messages[1].content.includes('四十五日'), '助手回答来自 Pi thread assistant_text');
+    assert.ok(messagesA0.messages.every(message => String(message.id).startsWith(threadA + ':')), '消息 ID 派生自真实 thread/turn');
+    assert.equal(messagesA0.snapshot.rows, 3, '消息读面带关联快照行数');
+    assert.equal(messagesA0.snapshot.columns, 4, '消息读面带关联快照列数');
+    // 模拟模型在回合内调 cite_table_cells（同一 thread 上下文 + 同一记录器）
+    const citeDecl = rig.host.moduleHost().toolsOf('juscite.bridge.juscite-docs').find(tool => tool.name === 'cite_table_cells');
+    assert.ok(citeDecl, 'cite_table_cells 工具声明可取');
+    rig.store.createThread({ id: threadA, title: 'chat', status: 'idle', mode: 'agent' });
+    rig.store.createTurn({ id: turnA1, thread_id: threadA, status: 'running' });
+    const cited = await citeDecl.run({ reviewId: reviewChat, citations: [{ ref: 1, col_index: 2, row_index: 1, quote: '付款期限为验收后四十五日内' }] }, { threadId: threadA, turnId: turnA1, callId: 'call-w03-chat', mode: 'agent' });
+    assert.equal(cited.ok, true, '聊天语境 cite_table_cells 记录成功');
+    assert.ok(cited.recorded_refs.includes(1), '引用 ref 1 已记录');
+    const messagesA1 = await rig.api('/matrix/chats/messages?reviewId=' + encodeURIComponent(reviewChat));
+    const assistantMsg = messagesA1.messages.find(message => message.role === 'assistant');
+    const citation1 = assistantMsg.citations.find(citation => citation.ref === 1);
+    assert.ok(citation1, '助手消息带引用 [1] 解析');
+    assert.equal(citation1.row_index, 1, '引用 [1] 定位当时 row_index=1');
+    assert.equal(citation1.col_index, 2, '引用 [1] 定位当时 col_index=2');
+    assert.equal(citation1.row_id, chatRow1.id, '引用 [1] 携带稳定 row_id');
+    assert.equal(citation1.column_id, colsChat[2].id, '引用 [1] 携带稳定 column_id');
+    assert.equal(citation1.cell_revision, 4, '引用 [1] 记录当时格 generation=4');
+    assert.equal(citation1.source_revision, 1, '引用 [1] 记录当时源 revision=1');
+    assert.equal(citation1.review_revision, detailChat.review.revision, '引用 [1] 记录当时矩阵 revision');
+    assert.equal(citation1.stale, false, '未改格前引用未过期');
+    assert.equal(citation1.quote, '付款期限为验收后四十五日内', '引用保留逐字 quote');
+    // 重启后聊天记录/引用仍在（现 Pi thread + docs 关联/快照持久）
+    await rig.reopen();
+    const messagesRestart = await rig.api('/matrix/chats/messages?reviewId=' + encodeURIComponent(reviewChat) + '&threadId=' + encodeURIComponent(threadA));
+    assert.equal(messagesRestart.ok, true, '重启后读取同一会话成功');
+    assert.deepEqual(messagesRestart.messages.map(message => [message.id, message.role, message.content]), messagesA1.messages.map(message => [message.id, message.role, message.content]), '重启后聊天记录逐条一致（现 Pi thread 持久）');
+    const restartCitation = messagesRestart.messages.find(message => message.role === 'assistant').citations.find(citation => citation.ref === 1);
+    assert.ok(restartCitation && restartCitation.quote === '付款期限为验收后四十五日内' && restartCitation.stale === false, '重启后引用快照仍在且未过期');
+    // 人工修改格后旧回答标来源已变，不悄换成新值
+    withDocsDb(handle => {
+      handle.prepare('UPDATE doc_matrix_cells SET content=?, generation=9, updated_at=? WHERE id=?')
+        .run(JSON.stringify({ summary: '人工改写后的新值（不应顶替旧引文）', flag: 'red', reasoning: '人工' }), new Date().toISOString(), seedChat121);
+    });
+    const messagesStale = await rig.api('/matrix/chats/messages?reviewId=' + encodeURIComponent(reviewChat));
+    const staleMsg = messagesStale.messages.find(message => message.role === 'assistant');
+    assert.equal(staleMsg.stale, true, '人工改格后旧回答标 stale');
+    const staleCitation = staleMsg.citations.find(citation => citation.ref === 1);
+    assert.equal(staleCitation.stale, true, '引用 [1] 标来源已变');
+    assert.equal(staleCitation.stale_reason, 'cell_changed', '来源已变原因 cell_changed');
+    assert.equal(staleCitation.quote, '付款期限为验收后四十五日内', '旧引文不被悄悄换成新值');
+    assert.ok(staleCitation.source_excerpt.includes('四十五日') && !staleCitation.source_excerpt.includes('人工改写后的新值'), 'source_excerpt 保留旧值不换新值');
+    assert.equal(staleCitation.cell_revision, 4, '引用仍记当时 generation=4');
+    assert.ok(staleMsg.content.includes('四十五日'), '旧回答文本保留不改');
+    // 8.6 标题生成失败问答仍可见，回退矩阵名
+    const createdTitleFail = await createReview({ title: '标题失败矩阵', documentIds: [docC.id], columns_config: columnsConfig.slice(0, 1) });
+    const reviewTitleFail = createdTitleFail.review.id;
+    const detailTitleFail = await detailOf(reviewTitleFail);
+    modelState.titleFail = true;
+    modelState.titleCalls.length = 0;
+    const chatTitleFail = await rig.api('/matrix/chats', { reviewId: reviewTitleFail, revision: detailTitleFail.review.revision, question: '标题失败也要能问答', projectName: '项目丙' });
+    modelState.titleFail = false;
+    assert.equal(chatTitleFail.ok, true, '标题生成失败不阻断问答');
+    assert.equal(chatTitleFail.title, '标题失败矩阵', '标题失败回退矩阵名');
+    assert.ok(modelState.titleCalls.length === 1 && modelState.titleCalls[0].includes('标题失败矩阵'), '首轮仍尝试生成带矩阵上下文标题');
+    assert.ok(chatTitleFail.reply.content.includes('标题生成失败也可问答'), '标题失败问答仍可见');
+    const titleFailMsgs = await rig.api('/matrix/chats/messages?reviewId=' + encodeURIComponent(reviewTitleFail));
+    assert.equal(titleFailMsgs.messages.length, 2, '标题失败后仍可从 Pi thread 读回问答');
+    // read_table_cells 源不可读时不泄露内容
+    const detailSrcNow = await detailOf(reviewSrc);
+    const readSrc = await rig.tool('read_table_cells', { reviewId: reviewSrc, revision: detailSrcNow.review.revision });
+    assert.equal(readSrc.ok, true, '源移除后 read_table_cells 仍可读面');
+    const srcReadCell = readSrc.cells[0];
+    assert.equal(srcReadCell.status, 'source_unavailable', '源已删行的格标 source_unavailable');
+    assert.equal(srcReadCell.summary, undefined, '源不可读不返回 summary（不泄露内容）');
+    assert.equal(srcReadCell.code, 'source_unavailable', '源不可读具名 code');
+
+    // ===== 9. 客户端构建产物：单 factory、React external、新标记、CSS ctx.effect、SSR、轮询契约、真实 boot 链 =====
+    const builtPath = join(repo, 'plugins', 'dsh-engine', 'docs', 'client', 'index.js');
+    const built = readFileSync(builtPath, 'utf8');
+    assert.equal(built.split('window.__ModuleLoader__.load(').length, 2, '构建产物恰一个 ModuleLoader factory');
+    for (const marker of ['data-matrix-generate', 'data-matrix-generate-stop', 'data-matrix-clear-cells', 'data-matrix-chat-panel', 'data-matrix-chat-ask', 'data-matrix-cell-regenerate', 'matrix/reviews/generate', 'matrix/reviews/generate/stop', 'matrix/cells/clear', 'matrix/cells/regenerate', 'matrix/chats', 'matrix/chats/messages']) {
+      assert.ok(built.includes(marker), '构建产物含 P06-W03 标记：' + marker);
+    }
+    assert.ok(built.includes('require("react")') || built.includes("require('react')"), 'React 保持宿主 external');
+    assert.ok(!built.includes('react.production.min'), '构建产物未内联第二份 React');
+    const styleTexts = [];
+    let styleRemoved = 0;
+    const fakeDocument = { createElement: () => ({ dataset: {}, set textContent(value) { styleTexts.push(value); }, get textContent() { return styleTexts[styleTexts.length - 1]; }, remove: () => { styleRemoved += 1; } }), head: { append: () => {} }, addEventListener: () => {}, removeEventListener: () => {} };
+    const loadedModules = [];
+    runInNewContext(built, { window: { __ModuleLoader__: { load({ id, factory }) { loadedModules.push({ id, factory }); } } }, console, document: fakeDocument, setTimeout, clearTimeout, queueMicrotask });
+    assert.equal(loadedModules.length, 1, '构建产物登记一个模块');
+    assert.equal(loadedModules[0].id, '@juscite/dsh-docs/client', '模块 ID 保持 @juscite/dsh-docs/client');
+    const shellRequire = createRequire(join(repo, 'shell-source', 'package.json'));
+    const plugin = loadedModules[0].factory(shellRequire);
+    const slots = new Map();
+    const cleanups = [];
+    plugin.apply({ effect: fn => { const cleanup = fn(); cleanups.push(cleanup); return cleanup; }, slots: { register: (descriptor, render) => slots.set(descriptor.key, { descriptor, render }) } });
+    assert.ok(slots.has('docs-writing'), 'docs-writing slot 注册');
+    assert.ok(styleTexts.some(text => String(text).includes('.jd-matrix-chat')), '聊天面板 CSS 经 ctx.effect 注入');
+    assert.equal(typeof cleanups[0], 'function', 'ctx.effect 返回卸载函数');
+    cleanups[0]();
+    assert.equal(styleRemoved, 1, 'CSS 卸载函数移除注入样式');
+    const React = shellRequire('react');
+    const ReactDOMServer = shellRequire('react-dom/server');
+    const renderNode = element => ReactDOMServer.renderToStaticMarkup(element);
+    assert.equal(typeof plugin.renderGenerateControls, 'function', '导出 renderGenerateControls');
+    assert.equal(typeof plugin.pollMatrixStatus, 'function', '导出 pollMatrixStatus');
+    assert.equal(typeof plugin.renderChatPanel, 'function', '导出 renderChatPanel');
+    const controlsHtml = renderNode(React.createElement(plugin.renderGenerateControls, {
+      reviewId: 'rev-1', generation: { status: 'running', generationId: 'gen-1234567890abcdef', lastRun: { status: 'partial', errorCode: 'column_missing' } },
+      selectedRows: ['r1'], rowCount: 3,
+    }));
+    assert.ok(controlsHtml.includes('data-matrix-generate-controls="1"') && controlsHtml.includes('data-generation-status="running"'), '生成控件带状态');
+    assert.ok(controlsHtml.includes('data-matrix-generate="1"') && controlsHtml.includes('data-matrix-generate-stop="1"') && controlsHtml.includes('data-matrix-clear-cells="1"'), '生成/停止/清格按钮在册');
+    assert.ok(controlsHtml.includes('全表生成') && controlsHtml.includes('停止生成') && controlsHtml.includes('清所选行格（1 行）') && controlsHtml.includes('column_missing'), '生成控件文案与最近 run 错误可见');
+    const chatHtml = renderNode(React.createElement(plugin.renderChatPanel, {
+      reviewId: 'rev-1', revision: 5,
+      chats: [{ threadId: 'thr-1', title: '合成会话', snapshotRevision: 5, turnCount: 2 }], activeThreadId: 'thr-1',
+      messages: [
+        { id: 'thr-1:t1:user', role: 'user', content: '第 2 行第 3 列写了什么', turnId: 't1' },
+        { id: 'thr-1:t1:assistant', role: 'assistant', content: '答案见 [1] 与 [COL:2 ROW:1]', turnId: 't1', stale: true, citations: [{ ref: 1, row_index: 1, col_index: 2, cell_revision: 4, source_revision: 1, quote: '付款期限', stale: true, stale_reason: 'cell_changed' }] },
+      ],
+      question: '第 2 行第 3 列写了什么', rows: [{ id: 'r0', label: '甲' }, { id: 'r1', label: '乙' }],
+      columns: [{ id: 'c0', name: 'A' }, { id: 'c1', name: 'B' }, { id: 'c2', name: 'C' }],
+      rowIndices: [1], colIndices: [2],
+    }));
+    assert.ok(chatHtml.includes('data-matrix-chat-panel="1"') && chatHtml.includes('data-matrix-chat-pick="thr-1"') && chatHtml.includes('合成会话'), '聊天面板渲染会话列表');
+    assert.ok(chatHtml.includes('data-matrix-chat-message="user"') && chatHtml.includes('data-matrix-chat-message="assistant"'), '聊天面板渲染消息流');
+    assert.ok(chatHtml.includes('data-chat-citation="1"') && chatHtml.includes('data-citation-row="1"') && chatHtml.includes('data-citation-col="2"'), '引用 [1] 可点击定位到格（带 row/col）');
+    assert.ok(chatHtml.includes('data-citation-stale="1"') && chatHtml.includes('来源已变'), '来源已变的引用显式标注');
+    assert.ok(chatHtml.includes('data-chat-col-row="2:1"'), 'COL/ROW 引用可点击定位');
+    assert.ok(chatHtml.includes('data-chat-question') || chatHtml.includes('data-matrix-chat-question="1"'), '聊天提问输入在册');
+    assert.ok(chatHtml.includes('data-matrix-chat-ask="1"'), '聊天提问按钮在册');
+    const pageHtml = renderNode(React.createElement(plugin.MatrixReviewPage, { api: async () => ({ reviews: [], documents: [] }) }));
+    assert.ok(pageHtml.includes('data-matrix-generate-controls="1"') && pageHtml.includes('全表生成'), 'MatrixReviewPage 渲染生成控件');
+    assert.ok(pageHtml.includes('data-matrix-chat-panel="1"') && pageHtml.includes('表上聊天（现 Pi 会话线程）'), 'MatrixReviewPage 渲染表上聊天侧栏');
+    // 500ms 轮询契约：仅回传变化格、状态非 running 即停
+    const pollDetails = [
+      { review: { id: 'rev-p' }, cells: [{ id: 'c1', status: 'generating', generation: 2, content: '', updatedAt: 't1' }, { id: 'c2', status: 'queued', generation: 2, content: '', updatedAt: 't1' }], generation: { status: 'running' } },
+      { review: { id: 'rev-p' }, cells: [{ id: 'c1', status: 'done', generation: 2, content: '值', updatedAt: 't2' }, { id: 'c2', status: 'queued', generation: 2, content: '', updatedAt: 't1' }], generation: { status: 'idle' } },
+    ];
+    let pollIndex = 0;
+    const pollUpdates = [];
+    const poller = plugin.pollMatrixStatus({
+      api: async () => pollDetails[Math.min(pollIndex++, pollDetails.length - 1)], reviewId: 'rev-p', intervalMs: 5,
+      onUpdate: update => pollUpdates.push({ changed: update.changedCells.map(cell => cell.id), status: update.generation.status }),
+    });
+    await poller.done;
+    assert.equal(poller.polls, 2, '轮询按状态在 idle 时停止（恰 2 次）');
+    assert.equal(JSON.stringify(pollUpdates), JSON.stringify([{ changed: ['c1', 'c2'], status: 'running' }, { changed: ['c1'], status: 'idle' }]), '轮询只回传变化格（第二次仅 c1），不整表重绘');
+    const pollerMax = plugin.pollMatrixStatus({ api: async () => pollDetails[0], reviewId: 'rev-p', intervalMs: 5, maxPolls: 1 });
+    await pollerMax.done;
+    assert.equal(pollerMax.polls, 1, 'maxPolls 封顶可停');
+
+    // 真实 boot 链（Playwright + 当前 loader）：装载 docs bundle、文档起草页打开（含生成控件/聊天侧栏）；
+    // 禁用 → reload 无 slot → 重新启用 → 再装载并打开。
+    {
+      const buildRepo = process.env.JUSCITE_BUILD_REPO || repo;
+      const { chromium } = createRequire(join(buildRepo, '..', '.tools', 'package.json'))('playwright-core');
+      const cache = join(process.env.LOCALAPPDATA, 'ms-playwright');
+      const executablePath = existsSync(chromium.executablePath()) ? undefined : readdirSync(cache).filter(name => name.startsWith('chromium_headless_shell-')).sort().reverse().map(name => join(cache, name, 'chrome-headless-shell-win64', 'chrome-headless-shell.exe')).find(existsSync);
+      const shell = join(buildRepo, 'shell-source');
+      const { build } = createRequire(join(shell, 'package.json'))('esbuild');
+      const harnessCode = await build({
+        stdin: { resolveDir: join(shell, 'src/renderer/src'), loader: 'tsx', contents: `
+          import React from 'react'
+          import {createRoot} from 'react-dom/client'
+          import {bootPluginClientBundles} from './slots/plugin-client-boot'
+          import {SlotOutlet} from './slots/SlotOutlet'
+          import './i18n'
+          window.dsGui={runtimeRequest:async(path,method,body)=>{const r=await fetch(path,{method,body,headers:body?{'content-type':'application/json'}:{}});return {ok:r.ok,status:r.status,body:await r.text()}}}
+          const root=createRoot(document.querySelector('main'))
+          window.mount=k=>root.render(<SlotOutlet key={k} slot="sidebar.pages" keyedValue={k}/>)
+          window.boot=bootPluginClientBundles()
+        ` },
+        bundle: true, platform: 'browser', write: false, jsx: 'automatic', alias: { '@shared': join(shell, 'src/shared') }, logLevel: 'error',
+      });
+      const browser = await chromium.launch({ headless: true, executablePath });
+      try {
+        const page = await browser.newPage();
+        page.setDefaultTimeout(15000);
+        const pageErrors = [];
+        page.on('pageerror', error => pageErrors.push(error.message));
+        const bundleRows = () => rig.host.clientBundles().filter(entry => entry.plugin === '@juscite/dsh-docs').map(entry => ({ plugin: entry.plugin, platform: entry.platform, code: readFileSync(entry.file, 'utf8') }));
+        await page.route('**/*', async route => {
+          const url = new URL(route.request().url());
+          if (url.origin !== rig.base) return route.abort();
+          if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: '<main></main>' });
+          if (url.pathname === '/v1/dsh/client-bundles') return route.fulfill({ json: { bundles: bundleRows() } });
+          return route.continue();
+        });
+        const launch = async expected => {
+          const rows = bundleRows();
+          assert.equal(rows.length, expected, 'clientBundles 数量 ' + expected);
+          for (const row of rows) assert.equal(row.code.split('window.__ModuleLoader__.load(').length, 2, '每插件恰一 factory：' + row.plugin);
+          await page.goto(rig.base);
+          await page.addScriptTag({ content: harnessCode.outputFiles[0].text });
+          const boot = await page.evaluate(() => window.boot);
+          assert.deepEqual(boot.failed, [], '真实 loader 装载无失败');
+          assert.equal(new Set(boot.applied).size, expected, '应用 bundle 数=' + expected);
+          if (expected === 0) assert.equal(boot.snapshot['sidebar.pages'], 0, '禁用后无 sidebar slot');
+          return boot.snapshot;
+        };
+        const openDocs = async () => {
+          await page.evaluate(() => window.mount('docs-writing'));
+          await page.getByText('文书起草', { exact: true }).first().waitFor();
+          await page.getByText('多文档矩阵审查（ContextGem 抽取编排）').first().waitFor();
+          await page.getByText('多文档审查矩阵（列驱动）').first().waitFor();
+          await page.getByText('全表生成', { exact: true }).first().waitFor();
+          await page.getByText('表上聊天（现 Pi 会话线程）', { exact: true }).first().waitFor();
+        };
+        const firstSnapshot = await launch(1);
+        await openDocs();
+        await page.goto('about:blank');
+        await rig.host.disposeAllAsync();
+        await launch(0);
+        await rig.reopen();
+        const reEnabled = await launch(1);
+        assert.deepEqual(reEnabled, firstSnapshot, '禁用/再启用后 loader snapshot 一致');
+        await openDocs();
+        assert.deepEqual(pageErrors, [], '真实 boot 链无页面错误');
+      } finally {
+        await browser.close();
+      }
+    }
+
+    console.log('PASS P06-W03 矩阵生成生命周期：租约互斥409/逐行增量落格/坏JSON跳过/重复列漏列空输出拒绝具名/图片行真turn(thread_id/turn_id)/持久化失败保首格/停止不假完成/interrupted/清格权限与跨矩阵403/单格新generation只动目标/失败保留旧值/迟到旧流不覆盖pending/租约过期重启恢复/read_table_cells子集+not yet generated+显式revision/两矩阵两真thread+跨矩阵拒串用/短标题上下文与失败回退/引用[1]定位当时格+重启仍在+来源已变不换新值/客户端构建与500ms轮询增量+real boot链装载禁用再启用');
+  } finally {
+    await rig.close();
     for (const [key, value] of savedEnv) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
