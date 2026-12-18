@@ -453,7 +453,11 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
         timeoutMs: 30000
       }
       if (mcpNewTransport === 'stdio') {
-        server.command = mcpNewCommand.trim() || 'npx'
+        if (!mcpNewCommand.trim()) {
+          setMcpFormError('请填写已安装的本机程序。')
+          return
+        }
+        server.command = mcpNewCommand.trim()
         server.args = args
         if (Object.keys(env).length > 0) server.env = env
       } else {

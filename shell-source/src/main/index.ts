@@ -720,6 +720,7 @@ async function bootstrap(): Promise<void> {
     runtime,
     maintenance,
     mcpConfiguration,
+    flint: { root: app.isPackaged ? process.resourcesPath : resolve(appRoot, '..', 'packaging', 'assets-src'), node: privateNodeExecutable },
     anonymizerConfiguration,
     httpCache: session.defaultSession,
     noticesPath: app.isPackaged ? join(process.resourcesPath, 'document', 'THIRD-PARTY-NOTICES.md') : join(appRoot, '..', 'packaging', 'THIRD-PARTY-NOTICES.md'),

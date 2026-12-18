@@ -421,24 +421,6 @@ export function buildMcpConfig(
   }
 }
 
-export function buildFlintChartMcpConfig(): JsonRecord {
-  return buildMcpConfig(
-    'flint-chart',
-    'npx',
-    [
-      '--yes',
-      'flint-chart-mcp@0.3.0',
-      '--transport',
-      'stdio',
-      '--disable-file-reference'
-    ],
-    {
-      trustScope: 'user',
-      timeoutMs: 180_000
-    }
-  )
-}
-
 /** 去掉用户从站点复制时可能带入的 "Bearer " 前缀，避免拼出 "Bearer Bearer …" 双重前缀。 */
 function normalizeAuthToken(value: string): string {
   return value.trim().replace(/^Bearer\s+/i, '').trim()
@@ -1330,75 +1312,6 @@ const RECOMMENDED_ITEMS: MarketplaceItem[] = [
     systemManaged: true
   },
   {
-    id: 'filesystem',
-    kind: 'mcp',
-    titleKey: 'pluginMcpFilesystemTitle',
-    descriptionKey: 'pluginMcpFilesystemDesc',
-    group: 'recommended',
-    category: 'files',
-    mcpConfig: (workspaceRoot) =>
-      buildMcpConfig(
-        'filesystem',
-        'npx',
-        ['-y', '@modelcontextprotocol/server-filesystem', workspaceRoot || '/path/to/project'],
-        {
-          trustScope: 'workspace',
-          trustedWorkspaceRoots: [workspaceRoot || '/path/to/project']
-        }
-      )
-  },
-  {
-    id: 'playwright',
-    kind: 'mcp',
-    titleKey: 'pluginMcpPlaywrightTitle',
-    descriptionKey: 'pluginMcpPlaywrightDesc',
-    group: 'recommended',
-    category: 'browser',
-    mcpConfig: () =>
-      buildMcpConfig(
-        'playwright',
-        'npx',
-        ['-y', '@playwright/mcp@latest']
-      )
-  },
-  {
-    id: 'github',
-    kind: 'mcp',
-    titleKey: 'pluginMcpGithubTitle',
-    descriptionKey: 'pluginMcpGithubDesc',
-    group: 'recommended',
-    category: 'coding',
-    mcpConfig: () =>
-      buildMcpConfig(
-        'github',
-        'npx',
-        ['-y', '@modelcontextprotocol/server-github']
-      )
-  },
-  {
-    id: 'context7',
-    kind: 'mcp',
-    titleKey: 'pluginMcpContext7Title',
-    descriptionKey: 'pluginMcpContext7Desc',
-    group: 'recommended',
-    category: 'research',
-    mcpConfig: () =>
-      buildMcpConfig(
-        'context7',
-        'npx',
-        ['-y', '@upstash/context7-mcp@latest']
-      )
-  },
-  {
-    id: 'flint-chart',
-    kind: 'mcp',
-    titleKey: 'pluginMcpFlintChartTitle',
-    descriptionKey: 'pluginMcpFlintChartDesc',
-    group: 'recommended',
-    category: 'data',
-    mcpConfig: () => buildFlintChartMcpConfig()
-  },
-  {
     id: 'pkulaw',
     kind: 'mcp',
     titleKey: 'pluginMcpPkulawTitle',
@@ -1528,7 +1441,7 @@ export function PluginMarketplaceView({
 }): ReactElement {
   const { t } = useTranslation('common')
   const workspaceRoot = normalizeWorkspaceRoot(useChatStore((s) => s.workspaceRoot))
-  const [activeKind, setActiveKind] = useState<PluginKind>('mcp')
+  const [activeKind, setActiveKind] = useState<PluginKind>('skill')
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<PluginFilter>('all')
   const [installed, setInstalled] = useState<string[]>(() => loadInstalledPlugins())
@@ -1782,7 +1695,7 @@ export function PluginMarketplaceView({
   const marketplaceItems = useMemo(
     () => activeKind === 'skill'
       ? mergeMarketplaceCatalogItems([...discoveredSkillItems])
-      : [...RECOMMENDED_ITEMS, ...discoveredMcpItems],
+      : discoveredMcpItems,
     [activeKind, discoveredMcpItems, discoveredSkillItems]
   )
 
@@ -2036,29 +1949,7 @@ export function PluginMarketplaceView({
     try {
       if (item.kind === 'mcp') {
         if (!item.mcpConfig) return
-        let installedVersion = ''
-        if (item.id === 'flint-chart') {
-          if (typeof window.dsGui?.installOptionalMcpPackage !== 'function') {
-            setNotice({ tone: 'error', message: t('pluginMcpOptionalInstallerUnavailable') })
-            return
-          }
-          const installedPackage = await window.dsGui.installOptionalMcpPackage('flint-chart')
-          if (!installedPackage.ok) {
-            setNotice({
-              tone: 'error',
-              message: t('pluginMcpFlintInstallFailed', { message: installedPackage.message })
-            })
-            return
-          }
-          installedVersion = installedPackage.version
-        }
         await appendMcpConfig(item.id, item.mcpConfig(workspaceRoot))
-        if (installedVersion) {
-          setNotice({
-            tone: 'success',
-            message: t('pluginMcpFlintInstalled', { version: installedVersion })
-          })
-        }
         return
       }
 
@@ -2227,7 +2118,7 @@ export function PluginMarketplaceView({
       if (activeKind === 'mcp') {
         const fallback = buildMcpConfig(
           id,
-          customCommand.trim() || 'npx',
+          customCommand.trim(),
           customArgs
             .split('\n')
             .map((arg) => arg.trim())
@@ -2512,7 +2403,7 @@ export function PluginMarketplaceView({
                 { value: 'mcp', label: t('pluginTabMcp') },
                 { value: 'skill', label: t('pluginTabSkill') }
               ]}
-              onChange={setActiveKind}
+              onChange={kind => kind === 'mcp' ? useChatStore.getState().openSettings('mcp') : setActiveKind('skill')}
               ariaLabel={`${t('pluginTabMcp')} / ${t('pluginTabSkill')}`}
               className="flex flex-row rounded-[10px] border border-[#d2d7de] bg-[#f3f4f6] p-0.5 shadow-none dark:border-white/[0.12] dark:bg-white/[0.06]"
               buttonClassName="inline-flex min-h-[32px] min-w-fit flex-1 items-center justify-center gap-1.5 rounded-[8px] px-3 text-left text-[14px] outline-none focus-visible:ring-2 focus-visible:ring-black/10 dark:focus-visible:ring-white/20"
@@ -2566,7 +2457,6 @@ export function PluginMarketplaceView({
               className="h-10 w-full appearance-none rounded-[9px] border border-transparent bg-transparent px-4 pr-9 text-[14px] font-medium text-ds-ink outline-none transition hover:bg-[color-mix(in_srgb,var(--ds-surface-hover)_60%,transparent)] focus:border-ds-border focus:bg-[var(--ds-card-soft)] focus:ring-0"
             >
               <option value="all">{t('pluginFilterAll')}</option>
-              <option value="recommended">{t('pluginFilterRecommended')}</option>
               <option value="installed">{t('pluginFilterInstalled')}</option>
             </select>
             <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ds-faint" />

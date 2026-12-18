@@ -13,7 +13,8 @@ export const LENIENT_MCP_SERVER_IDS: string[] = []
 // 需要外网才能起来的服务。绝大多数用户用不到它们，连不上时只在该项显示
 // "需要网络环境"，绝不标红、不计入错误数。context7/playwright 同属海外
 // 网络依赖（批7-10 诚实标注迁移：连接失败显示「需要网络环境」而非「已连接」）。
-export const NETWORK_DEPENDENT_MCP_SERVER_IDS = ['github', 'flint-chart', 'context7', 'playwright']
+// P12-W87：flint-chart 改为随包本机 stdio（固定 dist/cli.js，离线可用），不再是联网依赖。
+export const NETWORK_DEPENDENT_MCP_SERVER_IDS = ['github', 'context7', 'playwright']
 
 export function isLenientMcpServer(id: string): boolean {
   return LENIENT_MCP_SERVER_IDS.includes(id)

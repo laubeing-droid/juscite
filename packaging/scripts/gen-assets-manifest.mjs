@@ -87,6 +87,7 @@ const EXTRA_WALK_ROOTS = [
   join(APP_RES, 'skills'),
   join(APP_RES, 'document'),
   join(APP_RES, 'office-fonts'),
+  join(APP_RES, 'mcp'),
   join(APP_RES, 'office-runtime'),
   join(APP_RES, 'scripts'),
   join(APP_RES, 'ocr_agent.py'),

@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { resolve } from 'node:path'
+import { matchesFlint } from '../../../main/flint-chart'
 import {
-  buildFlintChartMcpConfig,
   buildPkulawMcpConfig,
   buildWkMcpConfig,
   buildQccMcpConfig,
@@ -136,25 +139,43 @@ describe('PluginMarketplaceView MCP config helpers', () => {
     expect(html).not.toContain('pluginMcpImaLoggedIn')
   })
 
-  it('builds Flint Chart as an optional pinned npx MCP without bundling it', () => {
-    const config = buildFlintChartMcpConfig() as {
-      servers: Record<string, Record<string, unknown>>
-    }
+  // P12-W87（主审改口 2026-12-14）：旧断言固定 npx 0.3.0 旧包，与离线契约冲突。
+  // 改为：renderer 不再生成任何 npx 安装命令；随包入口由主进程固定，同名伪装拒绝。
+  it('renderer offers no npx or remote Flint installer; trusted fixed entry is enforced in main', async () => {
+    const mod = await import('./PluginMarketplaceView')
+    expect(mod).not.toHaveProperty('buildFlintChartMcpConfig')
+    const marketplaceSource = readFileSync(fileURLToPath(new URL('./PluginMarketplaceView.tsx', import.meta.url)), 'utf8')
+    expect(marketplaceSource).not.toMatch(/['"]npx['"]|flint-chart-mcp@|pluginFilterRecommended/)
+    expect(marketplaceSource).toContain("openSettings('mcp')")
 
-    expect(config.servers['flint-chart']).toMatchObject({
-      enabled: false,
+    const resources = {
+      root: resolve(fileURLToPath(new URL('../../../../../packaging/assets-src', import.meta.url))),
+      node: process.execPath
+    }
+    const entry = resolve(resources.root, 'mcp/flint-chart-mcp/dist/cli.js')
+    const trusted = {
+      enabled: true,
       transport: 'stdio',
-      command: 'npx',
-      args: [
-        '--yes',
-        'flint-chart-mcp@0.3.0',
-        '--transport',
-        'stdio',
-        '--disable-file-reference'
-      ],
+      command: resources.node,
+      args: [entry, '--transport', 'stdio', '--disable-file-reference'],
       trustScope: 'user',
       timeoutMs: 180000
-    })
+    }
+    // 离线可用：合法固定形状被认作受信件（contract 校验真实资产文件 realpath/版本）。
+    expect(matchesFlint(trusted, resources)).toBe(true)
+    // 显式拒绝 npx / 改参数 / 附加 env / 换 transport / 去掉 --disable-file-reference。
+    for (const forged of [
+      { ...trusted, command: 'npx' },
+      { ...trusted, args: ['--yes', 'flint-chart-mcp@0.3.0', '--transport', 'stdio'] },
+      { ...trusted, args: [entry, '--transport', 'stdio'] },
+      { ...trusted, env: { NODE_OPTIONS: '--import=data:text/javascript,1' } },
+      { ...trusted, transport: 'streamable-http' },
+      { ...trusted, url: 'https://example.invalid/mcp' }
+    ]) {
+      expect(matchesFlint(forged, resources), JSON.stringify(forged)).toBe(false)
+    }
+    // 同名伪装：把 flint-chart 指向其它目录/其它包名的 package.json 时 contract 拒绝。
+    expect(matchesFlint({ ...trusted, args: [entry.replace('flint-chart-mcp', 'other-package'), '--transport', 'stdio', '--disable-file-reference'] }, resources)).toBe(false)
   })
 
   it('merges recommended MCP servers into JSON config without dropping existing fields', () => {

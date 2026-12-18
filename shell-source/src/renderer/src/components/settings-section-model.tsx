@@ -69,8 +69,11 @@ export function modelCatalogStatusLine(catalog: ModelCatalogStatus | null, optio
 
 
 export function ModelGatewaySettingsSection({ ctx }: { ctx: Record<string, any> }): ReactElement {
-  const [panel, setPanel] = useState('models')
+  const [panel, setPanel] = useState(ctx.settingsSection === 'mcp' ? 'mcp' : 'models')
   const skillsLoaded = useSlotEntries('sidebar.pages').some(entry => entry.decl.key === 'skills-catalog')
+  useEffect(() => {
+    if (ctx.settingsSection === 'mcp') setPanel('mcp')
+  }, [ctx.settingsSection])
   useEffect(() => {
     if (panel === 'mcp') void ctx.loadMcpConfig()
     if (panel === 'mcp') void ctx.refreshJusciteDiagnostics()

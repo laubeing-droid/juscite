@@ -194,6 +194,11 @@ md.push('');
 md.push('- Source: https://github.com/laubeing-droid/legal-cn-core-codices, `dataset-latest`; the exact accepted release commit, source checksums and selection are retained in `packaging/laws-subset/law-data-subset-manifest.json`.');
 md.push('- Dataset license: **CC BY 4.0**. The complete unmodified upstream license and attribution ship at `resources/law-data-subset/LCCC-LICENSE`. The subset retains original encoded records; selection does not certify current legal effect or applicability to an individual matter.');
 md.push('');
+md.push('## 12. Bundled Flint Chart MCP 1.2.0 (local optional chart renderer)');
+md.push('');
+md.push('- Microsoft Corporation · MIT. The unmodified npm package `flint-chart-mcp` **1.2.0** and its 196-package dependency closure ship at `resources/mcp/flint-chart-mcp/` (entry `dist/cli.js --transport stdio --disable-file-reference`). See that directory\'s `LICENSE`, `LICENSE.txt` and `SOURCE.md`; each dependency retains its own upstream license files under `node_modules/`.');
+md.push('- `@resvg/resvg-js-win32-x64-msvc` **2.6.2** declares **MPL-2.0** and `@napi-rs/canvas-win32-x64-msvc` **1.2.1** declares **MIT**; native binaries are unchanged. Chart rendering is local/in-process and collected data is never uploaded; no runtime npm/npx download is used.');
+md.push('');
 writeFileSync(NOTICES, md.join('\n') + '\n', 'utf8');
 // The same generated declaration is the settings reader's shipped source.
 const documentAssets = p('packaging', 'assets-src', 'document');

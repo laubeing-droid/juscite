@@ -4493,3 +4493,497 @@ section('P12-W08', '合同台账：律师委托/收费合同主档·补充协议
     if (passed) { try { rmSync(rig.root, { recursive: true, force: true }) } catch { /* best effort */ } }
   }
 })
+
+// ---------------------------------------------------------------------------
+// P12-W87 MCP 直配与随包图表可选件（不做市场、不做 npx 联网安装）
+// 覆盖：随包 flint-chart-mcp 1.2.0 离线启动/listTools(9)/render_chart SVG+PNG/
+// compile_chart 原值回读/data.url 拒绝；壳 IPC 固定路径安装/拒绝 npx 与伪装/
+// 提权重连/失败回滚；本机 stdio 直配默认停用→显式启用枚举真实工具、取消编辑、
+// 远端离线保存成功不显示已连接；界面无商城/npx 自动下载与遮罩/跨地址复用；
+// U0130 合成错误/部分返回/错摘要或失败更新不覆盖现安装。只用合成材料与回环。
+// ---------------------------------------------------------------------------
+section('P12-W87', 'MCP 直配与随包图表可选件（不做市场、不做 npx 联网安装）', async () => {
+  const { default: assert } = await import('node:assert/strict')
+  const { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, mkdirSync, readdirSync, statSync, copyFileSync } = await import('node:fs')
+  const { join, resolve, dirname } = await import('node:path')
+  const { tmpdir } = await import('node:os')
+  const { fileURLToPath, pathToFileURL } = await import('node:url')
+  const { createHash } = await import('node:crypto')
+  const { createRequire } = await import('node:module')
+  const { spawnSync } = await import('node:child_process')
+
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+  const tempRoot = process.env.JUSCITE_PROBE_DATA_ROOT || tmpdir()
+  mkdirSync(tempRoot, { recursive: true })
+  const dir = mkdtempSync(join(tempRoot, 'p12w87-'))
+  const assetRoot = join(repo, 'packaging/assets-src')
+  const flintDir = join(assetRoot, 'mcp/flint-chart-mcp')
+  const srcDir = join(repo, 'shell-source/src/main')
+  const savedPath = process.env.PATH
+  const realFetch = globalThis.fetch
+  let provider
+  try {
+    // ---- 0. 断网/无 npm 合成环境：子进程仅允许回环，PATH 置空；宿主 fetch 仅回环 ----
+    process.env.PATH = ''
+    globalThis.fetch = async (input, init) => {
+      const raw = typeof input === 'string' ? input : input instanceof URL ? String(input) : input?.url
+      let host = ''
+      try { host = new URL(String(raw)).hostname } catch { throw new Error('offline_fetch_invalid_url') }
+      if (host !== '127.0.0.1') throw new Error('offline_network_blocked:' + host)
+      return realFetch(input, init)
+    }
+    const guarded = join(dir, 'only-loopback.cjs')
+    writeFileSync(guarded, String.raw`const net = require('node:net'); const old = net.Socket.prototype.connect;
+net.Socket.prototype.connect = function (...args) {
+  const a = Array.isArray(args[0]) ? args[0] : args;
+  if ((a[0]?.host ?? a[1]) !== '127.0.0.1') throw new Error('network_blocked');
+  return old.apply(this, args);
+};
+process.env.PATH = '';`)
+    const node = process.execPath
+    const flint = { root: assetRoot, node }
+
+    // ---- 1. 随包目录与 copy_from 完整比对 + 元数据/基线 ----
+    const walk = (root) => {
+      const out = new Map()
+      const rec = (d) => {
+        for (const e of readdirSync(d, { withFileTypes: true })) {
+          const full = join(d, e.name)
+          if (e.isDirectory()) rec(full)
+          else if (e.isFile()) {
+            const rel = full.slice(root.length + 1).replaceAll('\\', '/')
+            out.set(rel, { size: statSync(full).size, sha256: createHash('sha256').update(readFileSync(full)).digest('hex') })
+          }
+        }
+      }
+      rec(root)
+      return out
+    }
+    const assetFiles = walk(flintDir)
+    assert.equal(assetFiles.has('dist/cli.js'), true, '随包入口 dist/cli.js 在位')
+    assert.equal(assetFiles.has('package-lock.json'), true, '随包 package-lock.json 在位')
+    assert.equal(assetFiles.has('LICENSE'), true, '随包原 LICENSE 在位')
+    assert.equal(assetFiles.has('LICENSE.txt'), true, 'SOURCE.md/LICENSE.txt 声明件在位')
+    assert.equal(assetFiles.has('SOURCE.md'), true, 'SOURCE.md 来源声明在位')
+    assert.equal(readFileSync(join(flintDir, 'LICENSE.txt')).equals(readFileSync(join(flintDir, 'LICENSE'))), true, 'LICENSE.txt 与上游 LICENSE 同字节')
+    const pkg = JSON.parse(readFileSync(join(flintDir, 'package.json'), 'utf8'))
+    assert.equal(pkg.name, 'flint-chart-mcp')
+    assert.equal(pkg.version, '1.2.0')
+    assert.equal(pkg.license, 'MIT')
+    const copyFrom = '<local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/补读源码/Flint现成包/source/package'
+    if (existsSync(join(copyFrom, 'package.json'))) {
+      const srcFiles = walk(copyFrom)
+      assert.equal(srcFiles.size, 8618, 'copy_from 原件 8618 文件')
+      assert.equal(srcFiles.has('dist/cli.js'), true)
+      for (const [rel, meta] of srcFiles) {
+        const copy = assetFiles.get(rel)
+        assert.ok(copy, '随包目录缺失原件文件：' + rel)
+        assert.equal(copy.size, meta.size, '原件与随包大小一致：' + rel)
+        assert.equal(copy.sha256, meta.sha256, '原件与随包逐字节一致：' + rel)
+      }
+      const extras = [...assetFiles.keys()].filter(rel => !srcFiles.has(rel)).sort()
+      assert.deepEqual(extras, ['LICENSE.txt', 'SOURCE.md'], '随包目录仅新增 SOURCE.md 与 LICENSE.txt，无其它改动')
+    } else {
+      assert.equal(assetFiles.size, 8620, '随包目录 8618 原件 + SOURCE.md/LICENSE.txt')
+    }
+    const manifestText = readFileSync(join(repo, 'packaging/hashes/assets.sha256'), 'utf8')
+    const manifestEntries = manifestText.split('\n').filter(l => /^[0-9a-f]{64}  /.test(l))
+    const mcpEntries = manifestEntries.filter(l => l.slice(66).startsWith('packaging/assets-src/mcp/flint-chart-mcp/'))
+    assert.equal(mcpEntries.length, 8620, 'assets 哈希基线含全部 8620 个随包文件')
+    const manifestMap = new Map(mcpEntries.map(l => [l.slice(66), l.slice(0, 64)]))
+    for (const rel of ['packaging/assets-src/mcp/flint-chart-mcp/SOURCE.md', 'packaging/assets-src/mcp/flint-chart-mcp/LICENSE.txt', 'packaging/assets-src/mcp/flint-chart-mcp/dist/cli.js', 'packaging/assets-src/mcp/flint-chart-mcp/node_modules/@napi-rs/canvas-win32-x64-msvc/skia.win32-x64-msvc.node']) {
+      assert.equal(manifestMap.get(rel), assetFiles.get(rel.slice('packaging/assets-src/mcp/flint-chart-mcp/'.length)).sha256, '基线哈希与盘上字节一致：' + rel)
+    }
+    console.log('W87 随包资产与 copy_from 原字节一致、许可/来源声明与哈希基线在位')
+
+    // ---- 2. 壳主进程 buildHandlers 真源码打包（esbuild + electron 桩）----
+    const shellDep = createRequire(join(repo, 'shell-source/package.json'))
+    const { build } = shellDep('esbuild')
+    mkdirSync(join(dir, 'upstream/desktop-helpers/bridge'), { recursive: true })
+    for (const file of ['updater-policy.cjs', 'manifest-policy.cjs']) copyFileSync(join(srcDir, 'upstream/desktop-helpers/bridge', file), join(dir, 'upstream/desktop-helpers/bridge', file))
+    const outfile = join(dir, 'shell.cjs')
+    await build({
+      stdin: {
+        contents: "export { buildHandlers } from './ipc'; export * from './flint-chart'; export * from './mcp-configuration'; export { Updater, getLastStatus } from './updater'; export { hooks } from 'electron'",
+        resolveDir: srcDir,
+        loader: 'ts'
+      },
+      bundle: true,
+      format: 'cjs',
+      platform: 'node',
+      outfile,
+      logLevel: 'silent',
+      plugins: [{
+        name: 'p12w87-offline-electron',
+        setup(b) {
+          b.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron-mock', namespace: 'offline' }))
+          b.onLoad({ filter: /.*/, namespace: 'offline' }, () => ({
+            contents: [
+              'export const hooks = { version: "1.0.0", fetch: null, openPath: async () => { throw new Error("installer launch not allowed in probe") } };',
+              'export const app = { getVersion: () => hooks.version, getPath: () => "C:/synthetic-userdata", isPackaged: false };',
+              'export const net = { fetch: (...args) => { if (typeof hooks.fetch !== "function") throw new Error("fetch not configured"); return hooks.fetch(...args) } };',
+              'export const shell = { openPath: (p) => hooks.openPath(p) };',
+              'export const BrowserWindow = {}, clipboard = {}, ClipboardItem = {}, dialog = {}, ipcMain = {}, nativeImage = {}, session = {}, safeStorage = { isEncryptionAvailable: () => false };',
+              'export const Notification = { isSupported: () => false };'
+            ].join('\n'),
+            loader: 'js'
+          }))
+        }
+      }]
+    })
+    const shellMod = createRequire(outfile)(outfile)
+    const { buildHandlers, matchesFlint, McpConfigurationOwner, Updater, getLastStatus, hooks } = shellMod
+    assert.equal(typeof buildHandlers, 'function')
+    assert.equal(typeof matchesFlint, 'function')
+    assert.equal(typeof McpConfigurationOwner, 'function')
+    assert.equal(typeof Updater, 'function')
+
+    const { McpToolProvider, createSdkMcpClient } = await import('../runtime/dist/mcp/provider.js')
+    const { loadMcpConfig: loadCfg } = await import('../runtime/dist/mcp/config.js')
+    const mcpPath = join(dir, 'mcp.json')
+    const owner = new McpConfigurationOwner(mcpPath)
+    let access = { ok: true }
+    let reconnects = 0
+    let runtimeRequests = 0
+    const factory = async (id, server) => {
+      if (server.transport !== 'stdio') {
+        assert.equal(new URL(server.url).hostname, '127.0.0.1', '远端连接仅允许合成回环')
+        return createSdkMcpClient(id, server)
+      }
+      assert.equal(server.command, node, 'stdio 命令固定为受测 Node（非 npx/任意命令）')
+      return createSdkMcpClient(id, { ...server, args: ['--require', guarded, ...server.args] })
+    }
+    const runtime = {
+      checkAccess: async () => ({ ...access }),
+      reconnect: async (options) => {
+        assert.equal(options.forceRestart, true, '保存配置后必须强制重连')
+        reconnects += 1
+        await provider?.close()
+        provider = undefined
+        const loaded = loadCfg({ dataDir: dir, env: {} })
+        assert.equal(loaded.error, undefined, 'mcp.json 必须可被 runtime 解析：' + String(loaded.error))
+        provider = new McpToolProvider({ config: loaded.config, clientFactory: factory, resolvePkulawFallbackToken: () => undefined })
+        await provider.startInitialization()
+        return { ready: true, port: 0, generation: reconnects }
+      },
+      request: async (path, method, body) => {
+        runtimeRequests += 1
+        if (path === '/v1/juscite.audit.ledger/entries') return { ok: true, status: 200, body: '{}' }
+        if (path === '/v1/runtime/mcp/catalog') return { ok: true, status: 200, body: JSON.stringify(provider.catalogSnapshot()) }
+        throw new Error('unexpected runtime request: ' + path)
+      }
+    }
+    const host = { flint, mcpConfiguration: owner, runtime }
+    const handlers = buildHandlers(host)
+    const install = handlers.get('mcp:install-optional-package')
+    const readConfig = handlers.get('deepseek:config:read')
+    const writeConfig = handlers.get('deepseek:config:write')
+    assert.equal(typeof install, 'function', 'mcp:install-optional-package 有真实处理器')
+    assert.equal(typeof readConfig, 'function')
+    assert.equal(typeof writeConfig, 'function')
+
+    // ---- 3. 伪造 npx / 非 flint-chart 包名 / URL / 对象载荷：具名拒绝且零网络/零重连/不写盘 ----
+    for (const payload of ['npx', 'flint-chart-mcp', 'flint-chart/../x', 'https://example.invalid', 'file:///C:/x', { packageId: 'flint-chart', command: 'npx' }, ['flint-chart'], null, undefined]) {
+      const refused = await install(payload)
+      assert.equal(refused.ok, false, '伪造载荷必须拒绝：' + JSON.stringify(payload))
+      assert.equal(refused.message, 'mcp_install_refused', '伪造载荷具名 mcp_install_refused：' + JSON.stringify(payload))
+    }
+    assert.equal(reconnects, 0, '拒绝路径零重连')
+    assert.equal(runtimeRequests, 0, '拒绝路径零运行时请求（无网络/无目录/无审计动作）')
+    assert.equal(existsSync(mcpPath), false, '拒绝路径不创建 mcp.json')
+
+    // ---- 4. 提权门、既有同名伪装、遮罩与跨地址复用 ----
+    access = { ok: false, error: 'access_step_up_required' }
+    const denied = await install('flint-chart')
+    assert.equal(denied.ok, false)
+    assert.equal(denied.message, 'access_step_up_required', '未提权不得安装')
+    assert.equal(reconnects, 0)
+    assert.equal(existsSync(mcpPath), false)
+    access = { ok: true }
+
+    owner.set(JSON.stringify({
+      enabled: false,
+      servers: {
+        remote: { transport: 'streamable-http', url: 'http://127.0.0.1:1/fixture', enabled: false, headers: { Authorization: 'Bearer synthetic-key' }, timeoutMs: 1500 },
+        'flint-chart': { transport: 'stdio', command: 'npx', args: ['--yes', 'flint-chart-mcp@0.3.0'], enabled: false }
+      }
+    }))
+    const forgedBefore = readFileSync(mcpPath, 'utf8')
+    const forgedExisting = await install('flint-chart')
+    assert.equal(forgedExisting.ok, false)
+    assert.equal(forgedExisting.message, 'mcp_install_refused', '既有同名伪装 flint-chart（npx 命令）拒绝覆盖')
+    assert.equal(readFileSync(mcpPath, 'utf8'), forgedBefore, '拒绝后 mcp.json 字节不变')
+    assert.equal(reconnects, 0, '同名伪装拒绝不触发重连')
+
+    // 清理为合法初始配置（仅含远端合成凭据，默认停用）
+    owner.set(JSON.stringify({ enabled: false, servers: { remote: { transport: 'streamable-http', url: 'http://127.0.0.1:1/fixture', enabled: false, headers: { Authorization: 'Bearer synthetic-key' }, timeoutMs: 1500 } } }))
+    const masked = owner.get().content
+    assert.equal(masked.includes('synthetic-key'), false, '默认读取遮罩凭据不暴露原值')
+    assert.ok(masked.includes('__JUSCITE_SECRET_'), '遮罩值使用既有 SECRET_MASK')
+    assert.throws(() => owner.set(masked.replace('/fixture', '/other')), /遮罩/, '遮罩凭据不得跨地址/协议复用')
+    owner.set(masked)
+    assert.ok(owner.get(true).content.includes('synthetic-key'), '发送遮罩原样回去时保留原凭据不丢失')
+    access = { ok: false, error: 'access_login_required' }
+    const maskedRead = await readConfig()
+    assert.equal(maskedRead.content.includes('synthetic-key'), false, '未提权 IPC 读取遮罩凭据不暴露')
+    assert.equal(JSON.parse(maskedRead.content).servers.remote.headers.Authorization.includes('__JUSCITE_SECRET_'), true)
+    await assert.rejects(() => writeConfig(masked), /access_login_required|access_step_up_required/, '未提权写入被拒')
+    access = { ok: true }
+    const maskedBefore = readFileSync(mcpPath, 'utf8')
+    await assert.rejects(() => writeConfig(JSON.stringify({ enabled: false, servers: { 'flint-chart': { transport: 'stdio', command: 'npx', args: ['flint-chart-mcp'], enabled: true } } })), /mcp_install_refused/, '高级 JSON 写入同名伪装 flint-chart 被拒')
+    assert.equal(readFileSync(mcpPath, 'utf8'), maskedBefore, '伪装写入被拒后配置字节不变')
+    console.log('W87 伪载荷/未提权/同名伪装/遮罩与跨地址复用 通过')
+
+    // ---- 5. 失败路径：listTools 未能核实 9 工具 → 回滚配置、不显示已安装 ----
+    const realRequest = runtime.request
+    runtime.request = async (path) => path === '/v1/juscite.audit.ledger/entries' ? { ok: true, status: 200, body: '{}' } : { ok: false, status: 503, body: '' }
+    const beforeFail = readFileSync(mcpPath, 'utf8')
+    const reconnectsBeforeFail = reconnects
+    const failedInstall = await install('flint-chart')
+    assert.equal(failedInstall.ok, false, 'listTools 失败不得回执已安装')
+    assert.match(failedInstall.message, /mcp_list_failed/, '失败具名 mcp_list_failed')
+    assert.equal(readFileSync(mcpPath, 'utf8'), beforeFail, '失败后回滚到原 mcp.json')
+    assert.equal(reconnects - reconnectsBeforeFail, 2, '失败路径重连安装 + 回滚重连各一次')
+    runtime.request = realRequest
+
+    // ---- 6. 真实安装：保存→强制重连→listTools 9 工具→回执 1.2.0；形状严格校验 ----
+    const result = await install('flint-chart')
+    assert.equal(result.ok, true, '随包 flint-chart 安装成功：' + JSON.stringify(result))
+    assert.equal(result.packageId, 'flint-chart')
+    assert.equal(result.version, '1.2.0')
+    const savedDoc = JSON.parse(readFileSync(mcpPath, 'utf8'))
+    assert.equal(savedDoc.enabled, true)
+    const savedFlint = savedDoc.servers['flint-chart']
+    assert.equal(savedFlint.enabled, true)
+    assert.equal(savedFlint.transport, 'stdio')
+    assert.equal(savedFlint.command, node)
+    assert.deepEqual(savedFlint.args, [join(flintDir, 'dist/cli.js'), '--transport', 'stdio', '--disable-file-reference'])
+    assert.equal(matchesFlint(savedFlint, flint), true, '固定随包形状被 matchesFlint 认可')
+    for (const forged of [
+      { ...savedFlint, command: 'npx' },
+      { ...savedFlint, args: [savedFlint.args[0], '--transport', 'stdio'] },
+      { ...savedFlint, args: [savedFlint.args[0], '--transport', 'http', '--disable-file-reference'] },
+      { ...savedFlint, env: { NODE_OPTIONS: '--import=data:text/javascript,1' } },
+      { ...savedFlint, transport: 'sse' },
+      { ...savedFlint, url: 'https://example.invalid/mcp' },
+      { ...savedFlint, timeoutMs: 30000 }
+    ]) assert.equal(matchesFlint(forged, flint), false, '同名/改参/附加字段伪装必须拒绝：' + JSON.stringify(forged).slice(0, 140))
+    assert.equal(matchesFlint(savedFlint, { root: join(dir, 'missing-root'), node }), false, '缺信任根不能自报通过')
+    // 高级 JSON 写入：受信固定形状可保存，写入后仍为同一文件（唯一 mcp.json）
+    const trustedWrite = await writeConfig(owner.get(true).content)
+    assert.equal(trustedWrite.ok, true, '受信固定形状经 deepseek:config:write 可保存（不误杀正常编辑）')
+    assert.equal(trustedWrite.path, mcpPath)
+    const names = () => provider.catalogSnapshot().tools.filter(x => x.serverId === 'flint-chart').map(x => x.toolName).sort()
+    const nine = ['compile_chart', 'get_flint_skill', 'list_chart_types', 'list_interaction_presets', 'list_themes', 'render_chart', 'show', 'validate_board', 'validate_chart']
+    assert.deepEqual(names(), nine, 'listTools 成功发现 9 个具名工具')
+    const flintRow = provider.catalogSnapshot().servers.find(s => s.id === 'flint-chart')
+    assert.equal(flintRow.status, 'connected')
+    assert.equal(flintRow.toolCount, 9)
+    console.log('W87 固定随包安装/9工具/失败回滚/严格形状校验 通过')
+
+    // ---- 7. 中文合成数表 render_chart SVG/PNG、compile_chart 原值回读、URL 拒绝 ----
+    const values = [120, -60.5, 205, 89, 0, 332].map((v, i) => ({ 季度: '第' + '一二三四五六'[i] + '季度', 收支: v }))
+    const chartArgs = { data: { values }, semantic_types: { 季度: 'Category', 收支: 'Quantity' }, chart_spec: { chartType: 'Bar Chart', encodings: { x: { field: '季度' }, y: { field: '收支' } } }, backend: 'echarts' }
+    const invoke = (name, input) => provider.callTool('flint-chart/' + name, input, { timeoutMs: 60000 })
+    const svg = await invoke('render_chart', { ...chartArgs, format: 'svg' })
+    assert.notEqual(svg.isError, true, 'render_chart SVG 不报错：' + JSON.stringify(svg).slice(0, 200))
+    const svgText = svg.content?.find(c => typeof c.text === 'string')?.text || ''
+    assert.match(svgText, /<svg/, 'SVG 可导出')
+    for (const row of values) assert.ok(svgText.includes(row.季度), 'SVG 含当前材料表标签：' + row.季度)
+    const png = await invoke('render_chart', { ...chartArgs, format: 'png' })
+    assert.notEqual(png.isError, true, 'render_chart PNG 不报错：' + JSON.stringify(png).slice(0, 200))
+    const pngB64 = png.content?.find(c => c.type === 'image' && /^iVBORw0KGgo/.test(c.data || ''))?.data
+    assert.ok(pngB64, 'PNG 可导出（image/png base64）')
+    const pngBytes = Buffer.from(pngB64, 'base64')
+    assert.equal(pngBytes.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', 'PNG 文件头合法')
+    const otherPng = await invoke('render_chart', { ...chartArgs, format: 'png', data: { values: values.map(row => ({ ...row, 季度: row.季度.replace('季度', '年度') })) } })
+    const otherB64 = otherPng.content?.find(c => c.type === 'image' && /^iVBORw0KGgo/.test(c.data || ''))?.data
+    assert.notEqual(otherB64, pngB64, '等长不同中文标签生成不同图像（中文字形真实渲染）')
+    const compiled = await invoke('compile_chart', { ...chartArgs, backend: 'vegalite' })
+    assert.notEqual(compiled.isError, true)
+    const compiledSpec = JSON.parse(compiled.content.find(c => typeof c.text === 'string').text)
+    assert.deepEqual(compiledSpec.spec.data.values, values, 'compile_chart 原始数值逐项可回读且与当前材料表一致')
+    const localCsv = join(dir, 'synthetic.csv')
+    writeFileSync(localCsv, '季度,收支\n第一季度,120\n')
+    for (const [url, pattern] of [
+      ['http://127.0.0.1:1/remote.csv', /remote data\.url fetching is disabled/i],
+      [pathToFileURL(localCsv).href, /local data\.url file references are disabled/i]
+    ]) {
+      const failure = await invoke('render_chart', { ...chartArgs, data: { url }, format: 'svg' })
+      assert.equal(failure.isError, true, 'data.url 必须被拒：' + url)
+      const text = failure.content?.map(c => c.text || '').join(' ') || ''
+      assert.match(text, pattern, '拒绝文案具名：' + url)
+      assert.equal(text.includes('synthetic-key'), false, '错误文本不回显凭据')
+    }
+    console.log('W87 SVG/PNG/原始数值回读/远端与本机 data.url 拒绝 通过')
+
+    // ---- 8. 本机 stdio 直配（保存默认停用→显式启用枚举真实工具；取消编辑不改 mcp.json）与远端离线 ----
+    const localScript = join(dir, 'local-fixture.cjs')
+    writeFileSync(localScript, "require('node:readline').createInterface({ input: process.stdin }).on('line', s => { const m = JSON.parse(s); if (m.id == null) return; const result = m.method === 'initialize' ? { protocolVersion: m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'local-fixture', version: '1.0.0' } } : m.method === 'tools/list' ? { tools: [{ name: 'fixture', description: 'synthetic local tool', inputSchema: { type: 'object', properties: {} } }] } : m.method === 'tools/call' ? { content: [{ type: 'text', text: 'fixture-ok' }] } : {}; console.log(JSON.stringify({ jsonrpc: '2.0', id: m.id, result })); })")
+    const currentConfig = () => JSON.parse(readFileSync(mcpPath, 'utf8'))
+    const saveDoc = async (doc) => {
+      const saved = await writeConfig(JSON.stringify(doc, null, 2))
+      assert.equal(saved.ok, true, '配置保存成功')
+      return saved
+    }
+    const doc1 = currentConfig()
+    doc1.servers.local = { name: '本机合成', transport: 'stdio', command: node, args: [localScript], enabled: false, trustScope: 'user', timeoutMs: 30000 }
+    await saveDoc(doc1)
+    assert.equal(currentConfig().servers.local.enabled, false, '新增本机 stdio 连接保存后默认停用')
+    // 取消编辑/未保存草稿不改 mcp.json
+    const bytesAfterSave = readFileSync(mcpPath)
+    const draft = currentConfig()
+    draft.servers.local.name = '未保存草稿'
+    assert.ok(readFileSync(mcpPath).equals(bytesAfterSave), '取消编辑（未保存草稿）不改 mcp.json')
+    const mcpSource = readFileSync(join(repo, 'shell-source/src/renderer/src/components/settings-section-mcp.tsx'), 'utf8')
+    assert.match(mcpSource, /data-cancel-local-edit[^>]*onClick=\{\(\) => setLocal\(localEmpty\)\}/, '取消编辑按钮只清本地草稿不写盘')
+    await runtime.reconnect({ forceRestart: true })
+    assert.equal(provider.catalogSnapshot().tools.filter(t => t.serverId === 'local').length, 0, '默认停用的本机连接不被枚举/连接')
+    assert.equal(provider.catalogSnapshot().servers.find(s => s.id === 'local').status, 'disabled')
+
+    // 显式启用本机 stdio + 远端地址（断网回环不可达）：配置保存成功，但不显示已连接
+    const doc2 = currentConfig()
+    doc2.servers.local.enabled = true
+    doc2.servers.remote.enabled = true
+    await saveDoc(doc2)
+    assert.equal(currentConfig().servers.local.enabled, true, '显式启用状态持久')
+    assert.equal(currentConfig().servers.remote.enabled, true, '远端地址断网也可保存启用')
+    await runtime.reconnect({ forceRestart: true })
+    const snap = provider.catalogSnapshot()
+    const localTools = snap.tools.filter(t => t.serverId === 'local')
+    assert.deepEqual(localTools.map(t => t.toolName), ['fixture'], '显式启用后枚举到真实合成 stdio 测试工具')
+    assert.equal(localTools[0].transport, 'stdio')
+    const localCall = await provider.callTool('local/fixture', {})
+    assert.equal(localCall.content?.[0]?.text, 'fixture-ok', '真实测试工具可调用')
+    const remoteRow = snap.servers.find(s => s.id === 'remote')
+    assert.equal(remoteRow.status, 'error', '远端离线不显示已连接（error）')
+    assert.equal(remoteRow.status === 'connected', false)
+    assert.ok(typeof remoteRow.lastError === 'string' && remoteRow.lastError.length > 0, '远端离线具名连接错误')
+    assert.equal(snap.tools.filter(t => t.serverId === 'remote').length, 0, '远端离线不枚举工具/不假成功')
+    assert.equal(JSON.stringify(snap).includes('synthetic-key'), false, '目录/诊断不回显凭据')
+    assert.equal(snap.tools.filter(t => t.serverId === 'flint-chart').length, 9, '同配置下随包 flint-chart 仍 9 工具')
+    console.log('W87 本机 stdio 直配/显式启用/取消编辑/远端离线错误 通过')
+
+    // ---- 9. 重启恢复：重开配置与工具发现一致 ----
+    const toolsBeforeRestart = snap.tools.map(t => t.toolId).sort()
+    const persistedBeforeRestart = JSON.stringify(currentConfig())
+    await provider.close()
+    provider = undefined
+    const persistedServer = JSON.parse(new McpConfigurationOwner(mcpPath).get(true).content)
+    assert.equal(persistedServer.servers['flint-chart'].enabled, true)
+    assert.equal(persistedServer.servers.local.enabled, true)
+    assert.equal(persistedServer.servers.remote.enabled, true)
+    assert.equal(matchesFlint(persistedServer.servers['flint-chart'], flint), true, '重开配置中 flint-chart 仍是受信固定入口')
+    await runtime.reconnect({ forceRestart: true })
+    assert.deepEqual(provider.catalogSnapshot().tools.map(t => t.toolId).sort(), toolsBeforeRestart, '重开/重启后连接状态与工具发现一致')
+    assert.equal(JSON.stringify(currentConfig()), persistedBeforeRestart, '重启前后配置文件内容一致')
+    console.log('W87 重启恢复一致 通过')
+
+    // ---- 10. 界面源码：无商城/npx 自动下载、flint 从设置启用、无跨面混同 ----
+    const marketplaceSource = readFileSync(join(repo, 'shell-source/src/renderer/src/components/PluginMarketplaceView.tsx'), 'utf8')
+    assert.doesNotMatch(marketplaceSource, /['"]npx['"]|flint-chart-mcp@|pluginFilterRecommended/, '插件页无 npx 安装/推荐过滤/flint 旧包')
+    assert.match(marketplaceSource, /openSettings\('mcp'\)/, '插件页 MCP 页签跳设置页直配')
+    assert.ok(marketplaceSource.includes('skillMarketplaceItemsFromDiscoveredSkills'), '插件页保留本地技能面')
+    const agentsSource = readFileSync(join(repo, 'shell-source/src/renderer/src/components/settings-section-agents.tsx'), 'utf8')
+    assert.doesNotMatch(agentsSource, /\|\| 'npx'/, '手填本机 MCP 命令不再缺省 npx')
+    assert.doesNotMatch(mcpSource, /marketplace\/|['"]npx['"]|skillhub|自动下载|商城/i, 'MCP 设置页无商城/自动下载/skillhub 入口')
+    for (const marker of ['data-bundled-flint', 'data-enable-bundled-flint', 'data-local-stdio', 'data-cancel-local-edit', 'data-chart-table', '启用并核验随包图表', '取消编辑', "installOptionalMcpPackage('flint-chart')", 'render_chart', '来源与原始数值.json']) {
+      assert.ok(mcpSource.includes(marker), 'MCP 设置页含本包 UI 标记：' + marker)
+    }
+    assert.ok(mcpSource.indexOf('if (!result.ok) throw Error(result.message)') < mcpSource.indexOf('setVerified(result.version)'), '只有真实安装核验成功后才显示已安装/已核验')
+    const settingsViewSource = readFileSync(join(repo, 'shell-source/src/renderer/src/components/SettingsView.tsx'), 'utf8')
+    assert.match(settingsViewSource, /settingsSection === 'mcp'\) \{\s*setCategory\('model'\)/, 'settingsSection=mcp 直达模型网关/MCP 面板')
+    assert.ok(settingsViewSource.includes('canRestartMcp') && settingsViewSource.includes('mcpConfigDirty'))
+    assert.match(readFileSync(join(repo, 'shell-source/src/renderer/src/components/settings-section-model.tsx'), 'utf8'), /ctx\.settingsSection === 'mcp' \? 'mcp' : 'models'/)
+    const policySource = readFileSync(join(repo, 'shell-source/src/renderer/src/mcp-server-policy.ts'), 'utf8')
+    assert.ok(!/NETWORK_DEPENDENT_MCP_SERVER_IDS\s*=\s*\[[^\]]*'flint-chart'/.test(policySource), 'flint-chart 不再归类为联网依赖')
+    const policyTest = readFileSync(join(repo, 'shell-source/src/renderer/src/mcp-server-policy.test.ts'), 'utf8')
+    assert.ok(policyTest.includes("isNetworkDependentMcpServer('flint-chart')).toBe(false"), '旧网络归类断言改口为离线正例')
+    const skillsSource = readFileSync(join(repo, 'plugins/dsh-engine/skills/index.js'), 'utf8')
+    for (const route of ["'/import'", "'/uninstall'", "'/restore'"]) assert.ok(skillsSource.includes(route), '本地技能装卸仍走 skills 面：' + route)
+    // 真实跑改口后的渲染层单测（不改 mcp.json、拒 npx/伪装）
+    const shellDir = join(repo, 'shell-source')
+    const vitest = spawnSync(node, [join(shellDir, 'node_modules/vitest/vitest.mjs'), 'run', '--no-cache', '--reporter=verbose', 'src/renderer/src/mcp-server-policy.test.ts', 'src/renderer/src/components/PluginMarketplaceView.test.ts'], { cwd: shellDir, encoding: 'utf8', windowsHide: true, timeout: 180000, env: { ...process.env, PATH: savedPath ?? '' } })
+    const vitestOut = `${vitest.stdout || ''}\n${vitest.stderr || ''}`
+    assert.equal(vitest.status, 0, 'renderer 改口单测全绿：' + vitestOut.slice(-1200))
+    assert.ok(vitestOut.includes('renderer offers no npx or remote Flint installer; trusted fixed entry is enforced in main'), '新断言显式拒 npx/受信固定入口/同名伪装在案')
+    assert.ok(vitestOut.includes('flint-chart 为随包离线本机件'), 'flint-chart 离线归类断言在案')
+    console.log('W87 界面无商城/npx、遮罩、改口单测 通过')
+
+    // ---- 11. U0130 现有实现合成验收：状态/部分返回/无原 Key/错摘要或失败更新不覆盖 ----
+    const { runOpposingCompanyResearch } = await import('../plugins/dsh-engine/legal/research-parties.js')
+    const companyName = '合成科技有限公司'
+    const bindings = { company: { displayName: '元典·合成', apiKey: 'synthetic-key' } }
+    for (const text of ['未登录', '请求超时', '平台积分不足，请充值']) {
+      await assert.rejects(
+        () => runOpposingCompanyResearch({ companyName, bindings, callTool: async () => ({ isError: true, rawText: text }) }),
+        (err) => String(err?.message).includes(text),
+        'U0130 合成明确状态：' + text
+      )
+    }
+    const partial = await runOpposingCompanyResearch({
+      companyName,
+      bindings,
+      callTool: async (_binding, _tool, query) => query.company_name
+        ? { data: [{ 企业名称: companyName, 统一社会信用代码: '9'.repeat(18) }] }
+        : { isError: true, rawText: '请求超时' }
+    })
+    assert.equal(partial.coverage.identity.status, 'available', 'U0130 身份已核验')
+    assert.notEqual(partial.coverage.profile.status, 'available', 'U0130 部分返回时失败分项不假报可用')
+    assert.ok(typeof partial.coverage.profile.message === 'string' && partial.coverage.profile.message.includes('请求超时'), 'U0130 失败分项保留失败说明')
+    assert.ok(partial.coverage.queriedAt && !Number.isNaN(Date.parse(partial.coverage.queriedAt)), 'U0130 保留查询时点')
+    assert.deepEqual(partial.coverage.sources, ['元典·合成'], 'U0130 保留来源供应方')
+    const partialText = JSON.stringify(partial)
+    assert.equal(/synthetic-key|模型 token|token 费用/i.test(partialText), false, 'U0130 不落原 Key、不把平台积分混写模型 token 费用')
+
+    const manifestPolicy = createRequire(join(dir, 'upstream/desktop-helpers/bridge/manifest-policy.cjs'))(join(dir, 'upstream/desktop-helpers/bridge/manifest-policy.cjs'))
+    const nowSecs = Math.floor(Date.now() / 1000)
+    const forgedManifest = { frontendVersion: '1.0.0', minBridgeVersion: '1.0.0', issuedAt: nowSecs - 60, expiresAt: nowSecs + 3600, securityUpdateRequired: true, disabledCapabilities: ['pdf_export'], signature: 'forged' }
+    const forgedPolicy = manifestPolicy.validateDesktopManifest(forgedManifest, 'production', { signatureVerified: false })
+    assert.equal(forgedPolicy.accepted, false, 'U0130 未验签 manifest 的策略被忽略')
+    assert.equal(forgedPolicy.block, false)
+    assert.deepEqual(forgedPolicy.disabledCapabilities, [])
+    const verifiedPolicy = manifestPolicy.validateDesktopManifest(forgedManifest, 'production', { signatureVerified: true })
+    assert.equal(verifiedPolicy.accepted, true)
+    assert.equal(verifiedPolicy.block, true, '仅 signatureVerified:true 才授予策略')
+    assert.equal(manifestPolicy.validateDesktopManifest(forgedManifest, 'production', { signatureVerified: true }).reason.includes('强'), true)
+
+    hooks.version = '1.0.0'
+    const feed = 'https://feed.example.invalid'
+    const stagingDir = join(dir, 'updates')
+    const currentInstall = join(dir, 'existing-install.txt')
+    writeFileSync(currentInstall, 'current version')
+    for (const fail of ['hash', 'failure']) {
+      const logs = []
+      const updater = new Updater({ baseUrl: () => feed, channel: () => 'stable', stagingDir, broadcast: () => {}, log: (m) => logs.push(m) })
+      let downloads = 0
+      hooks.fetch = async (url) => {
+        if (String(url).includes('latest.json')) return { ok: true, status: 200, url: String(url), json: async () => ({ version: '2.0.0', url: feed + '/test.exe', sha512: '0'.repeat(128) }) }
+        downloads += 1
+        return fail === 'hash' ? new Response('synthetic-payload') : new Response(null, { status: 503 })
+      }
+      const down = await updater.download()
+      assert.equal(downloads, 1, 'U0130 失败/错摘要只下载一次：' + fail + JSON.stringify([down, logs]))
+      assert.equal(down.ok, false, 'U0130 失败/错摘要下载返回失败：' + fail)
+      assert.match(JSON.stringify(down), fail === 'hash' ? /sha512/i : /503/, 'U0130 失败具名原因：' + fail)
+      assert.equal(readFileSync(currentInstall, 'utf8'), 'current version', 'U0130 失败/错摘要不覆盖现安装')
+      assert.equal(existsSync(join(stagingDir, 'last-manifest.json')), false, 'U0130 失败/错摘要不产出暂存清单')
+      assert.equal(existsSync(join(stagingDir, 'Juscite-2.0.0-setup.exe')), false, 'U0130 失败/错摘要清理半成品')
+      const installed = await updater.install()
+      assert.equal(installed.ok, false, 'U0130 无暂存安装器不启动安装')
+    }
+    const updater2 = new Updater({ baseUrl: () => feed, channel: () => 'stable', stagingDir, broadcast: () => {}, log: () => {} })
+    hooks.fetch = async () => ({ ok: true, status: 200, url: 'https://mirror.example.invalid/latest.json', json: async () => ({ version: '1.0.0', url: 'https://mirror.example.invalid/x.exe', force_update: true, securityUpdateRequired: true }) })
+    await updater2.check()
+    assert.equal(getLastStatus().securityUpdateRequired, false, 'U0130 跨源未验签源不授予强制更新')
+    assert.equal(getLastStatus().policyReason, 'unsupported')
+    console.log('W87 U0130 合成状态/部分返回/无原 Key/失败与错摘要更新不覆盖 通过')
+    console.log('P12-W87 MCP 直配与随包图表可选件 通过')
+  } finally {
+    try { await provider?.close() } catch { /* close best effort */ }
+    globalThis.fetch = realFetch
+    if (savedPath === undefined) delete process.env.PATH
+    else process.env.PATH = savedPath
+    try { rmSync(dir, { recursive: true, force: true, maxRetries: 6, retryDelay: 100 }) } catch { /* best effort */ }
+  }
+})

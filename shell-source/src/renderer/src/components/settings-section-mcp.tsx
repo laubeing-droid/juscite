@@ -62,18 +62,63 @@ export function mcpExposureState({ id, configured, record, tools }: { id: string
   if (status === 'unconfigured') return '未配置'
   return hasResult ? '有权返回' : '未请求'
 }
+const localEmpty = { name: '', command: '', args: '[]' }
+function ChartTable({ ctx, request, act, busy }: { ctx: Record<string, any>; request: (path: string, body: object) => Promise<any>; act: (work: () => Promise<void>) => Promise<void>; busy: boolean }): ReactElement {
+  const [source, setSource] = useState(''), [table, setTable] = useState('')
+  const [output, setOutput] = useState<{ image: string; raw: string; format: string }>()
+  const threadId = ctx.mcpThreadId
+  useEffect(() => () => { if (output) { URL.revokeObjectURL(output.image); URL.revokeObjectURL(output.raw) } }, [output])
+  useEffect(() => { setOutput(undefined); setSource(''); setTable('') }, [threadId])
+  const render = async (format: 'svg' | 'png'): Promise<void> => {
+    setOutput(undefined)
+    if (!threadId || !source.trim()) throw Error('请先打开会话并填写材料来源。')
+    const lines = table.trim().split(/\r?\n/)
+    if (lines.length < 2 || lines.length > 201) throw Error('请粘贴表头及 1 至 200 行数据。')
+    const split = (line: string): string[] => line.split(/\t|,|，/).map(v => v.trim())
+    const headers = split(lines.shift()!)
+    if (headers.length !== 2 || headers[0] === headers[1] || headers.some(v => !v || v.length > 48 || /[<>&]/.test(v) || v in Object.prototype)) throw Error('需要两个不同的列名。')
+    const [x, y] = headers as [string, string]
+    const values = lines.map((line, i) => {
+      const row = split(line)
+      if (row.length !== 2 || !row[0] || row[0].length > 80 || /[<>&]/.test(row[0]) || !/^-?\d+(?:\.\d+)?$/.test(row[1]) || Math.abs(Number(row[1])) > Number.MAX_SAFE_INTEGER) throw Error('请检查表格第 ' + (i + 2) + ' 行的标签和数值。')
+      return { [x]: row[0], [y]: Number(row[1]) }
+    })
+    if (new Set(values.map(v => v[x])).size !== values.length) throw Error('标签重复，请先区分各行。')
+    const args = { data: { values }, semantic_types: { [x]: 'Category', [y]: 'Quantity' }, chart_spec: { chartType: 'Bar Chart', encodings: { x: { field: x }, y: { field: y } } }, backend: 'echarts', format }
+    const reply = await request('/v1/runtime/mcp/call', { threadId, toolId: 'flint-chart/render_chart', arguments: args })
+    if ((ctx.getMcpThreadId ? ctx.getMcpThreadId() : threadId) !== threadId || reply.isError || reply.serverId !== 'flint-chart') throw Error('图表未生成，请检查会话与调用授权。')
+    const svg = reply.result?.content?.find((v: Server) => v.text?.startsWith('<svg'))?.text
+    const png = reply.result?.content?.find((v: Server) => v.type === 'image' && v.mimeType === 'image/png')?.data
+    const blob = format === 'svg' && svg && !/<(?:script|foreignObject|image)\b|\son\w+=/i.test(svg)
+      ? new Blob([svg], { type: 'image/svg+xml' })
+      : format === 'png' && png?.startsWith('iVBORw0KGgo') ? new Blob([Uint8Array.from(atob(png), c => c.charCodeAt(0))], { type: 'image/png' }) : null
+    if (!blob) throw Error('未收到可用的图像。')
+    const raw = new Blob([JSON.stringify({ source, table, values, format, tool: reply.toolId }, null, 2)], { type: 'application/json' })
+    setOutput({ image: URL.createObjectURL(blob), raw: URL.createObjectURL(raw), format })
+  }
+  return <div data-chart-table className="space-y-2 text-[13px]">
+    <p>粘贴两列表格，首行为表头，用制表符或逗号分隔。第一列为标签，第二列为数值。表格通过当前会话的本机工具处理，来源仅用于导出。</p>
+    <input className={input} disabled={busy} aria-label="材料来源" placeholder="材料来源及页码" value={source} onChange={e => { setSource(e.target.value); setOutput(undefined) }} />
+    <textarea rows={6} disabled={busy} className={input} aria-label="图表数据" value={table} placeholder={'季度,收支\n第一季度,120'} onChange={e => { setTable(e.target.value); setOutput(undefined) }} />
+    {(['svg', 'png'] as const).map(f => <button key={f} type="button" className={button} disabled={busy} onClick={() => void act(() => render(f))}>生成 {f.toUpperCase()}</button>)}
+    {output && <div className="space-y-2"><img src={output.image} className="max-w-full" alt={source} /><a className={button} href={output.image} download={'图表.' + output.format}>下载图表</a> <a className={button} href={output.raw} download="来源与原始数值.json">下载来源与数值</a></div>}
+  </div>
+}
+
 export function McpSettingsSection({ ctx }: { ctx: Record<string, any> }): ReactElement {
   const [selected, setSelected] = useState<Record<string, string>>({}), [tokens, setTokens] = useState<Record<string, string>>({}), [visible, setVisible] = useState<Record<string, boolean>>({})
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState(''), [diagnostics, setDiagnostics] = useState<Server[]>([])
   const [tools, setTools] = useState<Server[]>([])
+  const [local, setLocal] = useState(localEmpty)
+  const [verified, setVerified] = useState('')
   const [targets, setTargets] = useState<Record<string, string>>({})
   const [custom, setCustom] = useState({ name: '', url: '', token: '' }), [remove, setRemove] = useState('')
   const [remoteStatus, setRemoteStatus] = useState<Record<string, Server> | null>(null)
   let document: Document, parseError = ''
   try { document = parseGatewayMcp(ctx.mcpConfigText || '') } catch (e) { document = { enabled: false, servers: {} }; parseError = e instanceof Error ? e.message : String(e) }
-  useEffect(() => { setVisible({}); setDiagnostics([]); setTools([]); setNotice('') }, [ctx.mcpConfigText])
+  useEffect(() => { setVisible({}); setDiagnostics([]); setTools([]); setNotice(''); setVerified('') }, [ctx.mcpConfigText])
   useEffect(() => {
-    const clear = (): void => { setTokens({}); setVisible({}); setTools([]); setDiagnostics([]); setNotice(''); setCustom({ name: '', url: '', token: '' }); void ctx.loadMcpConfig() }
+    const clear = (): void => { setLocal(localEmpty); setVerified(''); setTokens({}); setVisible({}); setTools([]); setDiagnostics([]); setNotice(''); setCustom({ name: '', url: '', token: '' }); void ctx.loadMcpConfig() }
     window.addEventListener('juscite:access-changed', clear)
     return () => window.removeEventListener('juscite:access-changed', clear)
   }, [ctx.loadMcpConfig])
@@ -108,7 +153,7 @@ export function McpSettingsSection({ ctx }: { ctx: Record<string, any> }): React
   }
   const persist = async (next: Document): Promise<void> => {
     if (parseError) throw new Error(parseError)
-    setTools([]); setDiagnostics([])
+    setTools([]); setDiagnostics([]); setVerified('')
     if (!await ctx.saveMcpConfig(JSON.stringify(next, null, 2))) throw new Error('配置保存或重新连接未完成，请核对上方提示。')
   }
   const update = async (id: string, original: Server, mode: 'save' | 'on' | 'off' | 'test', rawAuth = false): Promise<void> => {
@@ -199,12 +244,42 @@ export function McpSettingsSection({ ctx }: { ctx: Record<string, any> }): React
     {(parseError || error) && <p role="alert" className="break-words border-l-2 border-ds-danger p-3 text-[13px] text-ds-ink">{parseError || error}</p>}
     {ctx.mcpNotice && <p role={ctx.mcpNotice.tone === 'error' ? 'alert' : 'status'} className="text-[13px] text-ds-muted">{ctx.mcpNotice.message}</p>}
     {notice && <p role="status" className="bg-ds-subtle p-3 text-[13px] text-ds-ink">{notice}</p>}
+    <section data-bundled-flint aria-label="随包图表" className="space-y-3 rounded-md border border-ds-border p-4">
+      <h2 className="text-[15px] font-semibold">本机图表 · Flint Chart</h2>
+      <p className="text-[13px] text-ds-muted">仅使用随包程序（离线可用，不运行 npx/npm）。请等待当前任务结束。启用时将重新连接运行时并核验工具。</p>
+      <button data-enable-bundled-flint type="button" className={button} disabled={busy || !!parseError} onClick={() => void act(async () => {
+        setVerified('')
+        if (ctx.mcpConfigDirty || ctx.mcpBusy || ctx.mcpLoading) throw Error('请先保存或取消配置编辑。')
+        if (ctx.canRestartMcp && !await ctx.canRestartMcp()) throw Error('请完成身份验证并等待当前任务结束后再启用。')
+        const result = await window.dsGui.installOptionalMcpPackage('flint-chart')
+        if (!result.ok) throw Error(result.message)
+        await ctx.loadMcpConfig()
+        await readCatalog()
+        setVerified(result.version)
+      })}>启用并核验随包图表</button>
+      {verified && document.enabled && document.servers['flint-chart']?.enabled && <><p role="status">已核验 {verified} · 9 个工具</p><ChartTable ctx={ctx} request={request} busy={busy} act={act} /></>}
+    </section>
+    <section data-local-stdio aria-label="新增本机程序" className="space-y-3 rounded-md border border-ds-border p-4">
+      <h2 className="text-[15px] font-semibold">本机程序 · stdio</h2>
+      <p className="text-[13px] text-ds-muted">仅配置已安装且信任的程序。参数逐项传递，不要填写密钥。</p>
+      {(['name', 'command', 'args'] as const).map((k, i) => <input key={k} className={input} disabled={busy} aria-label={['程序名称', '程序绝对路径', '参数 JSON 数组'][i]} placeholder={['程序名称', '程序绝对路径', '参数 JSON 数组'][i]} value={local[k]} onChange={e => setLocal({ ...local, [k]: e.target.value })} />)}
+      <button className={button} type="button" disabled={busy || !!parseError} onClick={() => void act(async () => {
+        const name = local.name.trim(), command = local.command.trim(), id = 'local-' + name.replace(/[^a-zA-Z0-9_-]/g, '-')
+        if (!name || Object.hasOwn(document.servers, id)) throw Error('请填写不重复的程序名。')
+        if (!/^[a-z]:[\\/].+\.exe$/i.test(command) || /[\\/](?:npx|npm)\.exe$/i.test(command)) throw Error('请指定本机程序的完整 exe 路径。')
+        const args = JSON.parse(local.args || '[]')
+        if (!Array.isArray(args) || args.some(a => typeof a !== 'string')) throw Error('参数必须是字符串数组。')
+        await persist({ ...document, servers: { ...document.servers, [id]: { name, command, args, transport: 'stdio', enabled: false, trustScope: 'user' } } })
+        setLocal(localEmpty)
+      })}>保存本机连接（默认关闭）</button>
+      <button data-cancel-local-edit className={button} type="button" disabled={busy} onClick={() => setLocal(localEmpty)}>取消编辑</button>
+    </section>
     <div className="grid min-w-0 gap-4 lg:grid-cols-2">{presets.map(preset => {
       const defaults = preset.build('').servers as Record<string, Server>, ids = Object.keys(defaults), id = selected[preset.id] || ids.find(id => Object.hasOwn(document.servers, id)) || ids[0], server = document.servers[id] || defaults[id]
       return <section key={preset.id} aria-label={preset.name + '连接器'} className="min-w-0 space-y-3 rounded-md border border-ds-border p-4"><div className="flex flex-wrap items-start justify-between gap-2"><div><div className="flex flex-wrap items-center gap-2"><h2 className="text-[15px] font-semibold text-ds-ink">{preset.name}</h2>{exposureBadge(id, Object.hasOwn(document.servers, id))}</div><p className="mt-1 text-[12px] text-ds-muted">{preset.description}</p></div><div className="text-right"><span className="block text-[11px] text-ds-faint">来源：内置预设</span><a className="text-[12px] text-ds-muted underline" href={preset.help} target="_blank" rel="noreferrer">申请 Token · 官方说明</a></div></div>{ids.length > 1 && <label className="block text-[13px]">服务<select aria-label={preset.name + '服务'} className={input} value={id} disabled={busy} onChange={e => { setNotice(''); setSelected(old => ({ ...old, [preset.id]: e.target.value })) }}>{ids.map(id => <option key={id} value={id}>{services[id] || id}{Object.hasOwn(document.servers, id) ? ' · 已添加' : ''}</option>)}</select></label>}{connection(id, server, preset.name, preset.id === 'tyc')}</section>
     })}</div>
     <section aria-label="自定义 MCP 连接" className="space-y-4 rounded-md border border-ds-border p-4"><h2 className="text-[15px] font-semibold text-ds-ink">自定义 MCP Server</h2><p className="text-[13px] text-ds-muted">连接支持 Streamable HTTP 的服务。名称与地址由你提供，Bearer Key 可留空。</p><div className="grid gap-3 sm:grid-cols-2"><label className="text-[13px]">连接名称<input aria-label="自定义MCP名称" className={input} value={custom.name} onChange={e => setCustom({ ...custom, name: e.target.value })} /></label><label className="text-[13px]">Server URL<input aria-label="自定义MCP地址" className={input} value={custom.url} onChange={e => setCustom({ ...custom, url: e.target.value })} placeholder="https://你的服务/mcp" /></label></div><label className="block text-[13px]">Bearer Key（可选）<SecretInput value={custom.token} onChange={token => setCustom({ ...custom, token })} visible={visible.custom === true} onToggleVisibility={() => setVisible(old => ({ ...old, custom: !old.custom }))} showLabel="显示自定义密钥" hideLabel="隐藏自定义密钥" autoComplete="off" /></label><button type="button" className={button} disabled={busy || ctx.mcpLoading || !!parseError} onClick={() => void act(addCustom)}>保存自定义连接</button></section>
     {Object.entries(document.servers).filter(([id]) => !builtinIds.has(id)).map(([id, server]) => <section key={id} aria-label={'已添加连接' + id} className="space-y-3 rounded-md border border-ds-border p-4"><div className="flex flex-wrap items-center gap-2"><h2 className="text-[15px] font-semibold text-ds-ink">{server.name || id}</h2>{exposureBadge(id, true)}</div>{connection(id, server, String(server.name || id))}</section>)}
-    <details className="rounded-md border border-ds-border p-4"><summary className="cursor-pointer text-[13px] text-ds-muted">外部工具高级设置</summary><p className="my-3 text-[12px] leading-6 text-ds-muted">保留原生 stdio、SSE 和 Streamable HTTP 配置。编辑会覆盖本机连接文件，请核对每个连接；保存会重新连接。</p><textarea aria-label="MCP 配置 JSON" rows={12} className={input + ' font-mono'} value={ctx.mcpConfigText} onChange={e => ctx.setMcpConfigText(e.target.value)} /><div className="mt-3 flex flex-wrap gap-2"><button type="button" className={button} disabled={busy || ctx.mcpBusy} onClick={() => void act(async () => { if (!await ctx.saveMcpConfig(ctx.mcpConfigText)) throw new Error('配置未完成保存和重新连接。') })}>保存并重新连接</button><button type="button" className={button} disabled={busy} onClick={() => void ctx.loadMcpConfig()}>重新读取本机配置</button></div></details>
+    <details className="rounded-md border border-ds-border p-4"><summary className="cursor-pointer text-[13px] text-ds-muted">外部工具高级设置</summary><p className="my-3 text-[12px] leading-6 text-ds-muted">保留原生 stdio、SSE 和 Streamable HTTP 配置。编辑会覆盖本机连接文件，请核对每个连接；保存会重新连接。</p><textarea aria-label="MCP 配置 JSON" rows={12} className={input + ' font-mono'} value={ctx.mcpConfigText} onChange={e => { setVerified(''); ctx.setMcpConfigText(e.target.value) }} /><div className="mt-3 flex flex-wrap gap-2"><button type="button" className={button} disabled={busy || ctx.mcpBusy} onClick={() => void act(async () => { if (!await ctx.saveMcpConfig(ctx.mcpConfigText)) throw new Error('配置未完成保存和重新连接。') })}>保存并重新连接</button><button type="button" className={button} disabled={busy} onClick={() => void ctx.loadMcpConfig()}>重新读取本机配置</button></div></details>
   </div>
 }

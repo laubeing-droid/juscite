@@ -15,6 +15,7 @@
  */
 import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, nativeImage, shell, type IpcMainInvokeEvent, type Session } from 'electron';
 import { startMcpOauthLoopback,cancelMcpOauthLoopback,type McpLoopback } from './mcp-oauth-loopback';
+import { installFlint, matchesFlint, type FlintResources } from './flint-chart.js';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -67,6 +68,7 @@ export interface ShellContext {
   runtime: RuntimeSupervisor;
   maintenance?: BackupBridge;
   mcpConfiguration?: McpConfigurationOwner;
+  flint?: FlintResources;
   anonymizerConfiguration?: AnonymizerConfigurationOwner;
   httpCache?: Pick<Session, 'getCacheSize' | 'clearCache'>;
   noticesPath?: string;
@@ -441,6 +443,11 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
     });
     return result.canceled || !result.filePaths.length ? { canceled: true, path: null } : { canceled: false, path: result.filePaths[0]! };
   });
+  put('mcp:install-optional-package', async payload => {
+    const result = await installFlint(ctx, payload);
+    if (result.ok) await recordNative('shell.mcp-configuration.changed', 'flint-chart');
+    return result;
+  });
   put('deepseek:config:write', async payload => {
     if (!ctx.mcpConfiguration) throw new Error('mcp_configuration_owner_unavailable');
     const permission = await ctx.runtime.checkAccess(true);
@@ -452,7 +459,18 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
         const stopped = await ctx.runtime.request('/v1/runtime/mcp/refresh', 'POST', JSON.stringify({ action: 'stop-disabled', serverId: 'cua-driver' }));
         if (!stopped.ok || JSON.parse(stopped.body).stopped !== 'cua-driver') throw new Error('已保存停用配置，但未能确认当前连接停止。请立即取消当前任务并退出应用。');
       }
-    } else ctx.mcpConfiguration.set(requireString(payload, 'content'));
+    } else {
+      const content = requireString(payload, 'content');
+      let parsed: unknown;
+      try { parsed = JSON.parse(content); } catch { parsed = undefined; }
+      const servers = parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? (parsed as { servers?: unknown }).servers : undefined;
+      if (servers && typeof servers === 'object' && !Array.isArray(servers)) {
+        const flintServer = (servers as Record<string, unknown>)['flint-chart'];
+        if (flintServer !== undefined && !matchesFlint(flintServer, ctx.flint)) throw new Error('mcp_install_refused');
+      }
+      ctx.mcpConfiguration.set(content);
+    }
     return { ok: true, path: ctx.mcpConfiguration.path, nativeAudit: await recordNative('shell.mcp-configuration.changed', 'mcp') };
   });
   put('deepseek:config:open-dir', async () => {

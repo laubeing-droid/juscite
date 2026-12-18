@@ -227,6 +227,7 @@ export function SettingsView(): ReactElement {
   const setRoute = useChatStore((s) => s.setRoute)
   const settingsReturnRoute = useChatStore((s) => s.settingsReturnRoute)
   const settingsSection = useChatStore((s) => s.settingsSection)
+  const mcpThreadId = useChatStore((s) => s.activeThreadId)
   const openCode = useChatStore((s) => s.openCode)
   const openIm = useChatStore((s) => s.openIm)
   const openSchedule = useChatStore((s) => s.openSchedule)
@@ -384,6 +385,10 @@ export function SettingsView(): ReactElement {
     }
     if (settingsSection === 'shortcuts') {
       setCategory('shortcuts')
+      return
+    }
+    if (settingsSection === 'mcp') {
+      setCategory('model')
       return
     }
     setCategory('agents')
@@ -911,6 +916,11 @@ export function SettingsView(): ReactElement {
     skillNotice,
     openSkillRoot,
     openPlugins,
+    settingsSection,
+    mcpThreadId,
+    mcpConfigDirty,
+    canRestartMcp: async () => (await ensureStepUp()) && !useChatStore.getState().busy,
+    getMcpThreadId: () => useChatStore.getState().activeThreadId,
     mcpConfigPath,
     mcpConfigExists,
     mcpConfigText,

@@ -5192,3 +5192,20 @@ legal-sidecar 5990687 的 plugins/legal-sidecar/skills/research-chinese-law 依 
 - `node runtime/node_modules/typescript/bin/tsc -p runtime/tsconfig.json` → 退出 0（worktree 生成 runtime/dist，未提交）。
 - 路由口径复核（改路由面）：`probe-b4-cases-deep` 42/43（唯一失败 mount/count 锚 491 旧：实际 cases exact 路由 len=605/unique=605/methodOk=true，较 P13-W21 记录 591 +14 即本包新增，未破唯一/方法）；`probe-113` 26/29、`probe-115` 44/47、`probe-c3-cases` 41/50，失败均来自 worktree 全池缺被忽略依赖（schedule-links 的 @js-temporal/polyfill 等）与旧总量锚（275/1567/39）环境/基线红，非本包路由或断言破坏；本包 14 条 exact 路由逐路逐法与全表 path 唯一已在 W08 段内直接断言。
 - NOT_RUN：Electron/EXE 端到端与真实壳内四面板人工点击走查（仅源码+打包产物标记断言）；真实模型/真实账户/OAuth/外部网络/云盘 provider（全程隔离合成，无模型/无外网）；team 多人权限模式（单用户 local 实测）；真实 PDF 解析/OCR（本包无 OCR 配置，合成 PDF 字节仅作扫描文件名/哈希身份）。
+
+## P12-W87 MCP 直配与随包图表可选件（D009 / C010 负向验收 / U0130 现有实现验收；2026-12-18）
+
+### 来源、许可与取材方式
+- D009：来源 `补读源码/Flint现成包/source/package` → `packaging/assets-src/mcp/flint-chart-mcp`，npm 官方 `flint-chart-mcp` 1.2.0（Microsoft Corporation，MIT，原 `LICENSE`/README/dist/assets/node_modules/package-lock 保留）。整目录原字节复制（8618 文件，196 个顶层已安装包闭包），未改任何上游文件、未加文件头；仅新增 `SOURCE.md`、`LICENSE.txt`（上游 LICENSE 同字节副本）与根 `.gitignore` 的 node_modules 例外。许可全文与第三方依赖声明见该目录 SOURCE.md 及各依赖自带 LICENSE；原生绑定 resvg 2.6.2 MPL-2.0 / napi-rs canvas 1.2.1 MIT 原样保留，不宣称已完成逐组件法律审查。
+- 入口固定 `node dist/cli.js --transport stdio --disable-file-reference`，不启用 CLI 的 HTTP 模式；`resolveDataSource` 拒远端 data.url，`--disable-file-reference` 拒本机 file/路径 data.url，数据仅 inline `data.values`。
+- C010（裁定不做·留负向验收）：沿用本仓既有 `McpConfigurationOwner`（唯一 mcp.json）、runtime MCP 发现/调用审批与本机技能库；不建第二 mcp.json 存储，不恢复商城/匿名推荐/自动安装/npx 运行时安装，MCP 设置页保留手动直配（本机 stdio 与显式远端）和遮罩语义。
+- U0130（现有实现·仅验收）：外部 aixllaw/qcc/元典查询工具与更新源未访问真实账号/生产密钥/真实安装器；合成断言覆盖未登录/超时/欠费/部分返回、快照不落原 Key、失败或 SHA-512 不符的更新不入暂存不启动安装器、未验签 manifest 不授予强制策略。真实外部服务与发布者签名为 NOT_RUN/UNKNOWN。
+- 参考 MCP 官方 TypeScript SDK stdio 协议（现有 runtime 依赖 @modelcontextprotocol/sdk 1.32.2），未复制其他竞品原码。
+
+### 交付文件与真实接线
+- `packaging/assets-src/mcp/flint-chart-mcp/`（new）：前述整目录原件 + SOURCE.md/LICENSE.txt；随 EXE assets-src 映射落 `resources/mcp/flint-chart-mcp`。
+- `shell-source/src/main/flint-chart.ts`（new）：`contract` 核 realpath/package.json name+version=flint-chart-mcp/1.2.0/dist/cli.js/原生件/字体与固定 node；`matchesFlint` 严格匹配固定 server 形状（同名伪装/额外 env/改 args 均拒）；`installFlint` 只接受 `'flint-chart'`，提权后写入唯一 McpConfigurationOwner、强制重连并核验 catalog 中 flint-chart connected 且 9 工具具名全部在列，失败回滚配置并返回具名错误。
+- `shell-source/src/main/ipc.ts`（modify）：`mcp:install-optional-package` 接 `installFlint`（成功记 native audit）；`deepseek:config:write` 对 flint-chart 条目做 `matchesFlint` 校验，不匹配抛 `mcp_install_refused`；其余既有 MCP 读写/遮罩/提权语义不变。
+- `shell-source/src/main/index.ts`（modify）：ShellContext 注入 `flint={root, node}`（打包 process.resourcesPath + 私有 Node，开发 packaging/assets-src + 私有 Node）。
+- renderer：`PluginMarketplaceView.tsx` 下线推荐 npx MCP 条目与 Flint 下载式构建器，插件页默认技能面、MCP 页签跳设置 mcp；`settings-section-mcp.tsx` 增随包图表启用并核验按钮（真实调用 installOptionalMcpPackage）、本机 stdio 手动连接（保存默认停用、取消编辑）与图表导出（render_chart SVG/PNG + 来源/原始数值 JSON 回读）；`settings-section-agents.tsx` 去掉 stdio 命令 npx 缺省；`SettingsView.tsx`/`settings-section-model.tsx` 接 settingsSection=mcp 直达与 mcp 上下文；`mcp-server-policy.ts` 移除 flint-chart 联网归类。
+- 测试与基线：`PluginMarketplaceView.test.ts`、`mcp-server-policy.test.ts`（主审改口 2026-12-14：显式拒 npx/离线可用/受信固定入口/同名伪装拒绝，其他服务断言保留）；`packaging/scripts/gen-assets-manifest.mjs` 增 mcp 盘点根；`packaging/scripts/gen-notices.mjs` 增 Flint 声明节；`packaging/hashes/assets.sha256` 由 gen 刷新；`probes/absorb-P12.suite.mjs` 末尾追加 `section('P12-W87', …)`。

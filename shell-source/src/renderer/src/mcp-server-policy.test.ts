@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   isNetworkError,
+  isNetworkDependentMcpServer,
   isLenientMcpServer,
   LENIENT_MCP_SERVER_IDS,
   normalizeMcpServerDiagnostic
@@ -23,8 +24,10 @@ describe('isNetworkError', () => {
 })
 
 describe('normalizeMcpServerDiagnostic', () => {
-  it('外网服务连不上时转成"需要网络环境"，不保留红色错误', () => {
-    for (const id of ['github', 'flint-chart', 'context7', 'playwright']) {
+  it('外网服务连不上时转成"需要网络环境"，不保留红色错误（flint-chart 为随包离线本机件，不属联网）', () => {
+    // P12-W87（主审改口 2026-12-14）：flint-chart 改为受信固定随包入口，离线可用，不再归联网依赖。
+    expect(isNetworkDependentMcpServer('flint-chart')).toBe(false)
+    for (const id of ['github', 'context7', 'playwright']) {
       const policy = normalizeMcpServerDiagnostic(id, {
         status: 'error',
         lastError: 'MCP error -32000: Connection closed',
