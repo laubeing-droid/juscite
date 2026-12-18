@@ -2338,6 +2338,103 @@
           button('导出 case.yaml', () => act(async () => { const value = await call('/case-files/export-yaml', { caseId: row.id }); setYaml(value); return value }, (value) => 'case.yaml 已导出：' + value.path), disabled, { 'data-export-case-yaml': true })),
         yaml && h('p', { 'data-yaml-path': yaml.path }, '最近导出：' + yaml.filename + (yaml.timestamped ? '（原 case.yaml/AGENTS.md 受保护，改写带时间戳新文件）' : ''))))
   }
+  /* P13-W19（A0757）：案件详情「用量与来源」区块。按案聚合补充遥测（线程/请求/token/工具耗时/存储）；
+     price_state='unknown' 标「价格未知」、'zero' 标「零消费」，两者不合并为 0；partial 时顶部显因；
+     清除仅清本案补充遥测，确认文案写明原生聊天与原生 usage 账不受影响。 */
+  function renderTelemetrySection({ caseId, api: requestApi }) {
+    const [summary, setSummary] = useState(null)
+    const [error, setError] = useState('')
+    const [notice, setNotice] = useState('')
+    const [busy, setBusy] = useState(false)
+    const load = async () => { const value = await requestApi('/telemetry/summary?caseId=' + encodeURIComponent(caseId)); setSummary(value); return value }
+    useEffect(() => {
+      let active = true
+      setSummary(null); setError(''); setNotice('')
+      requestApi('/telemetry/summary?caseId=' + encodeURIComponent(caseId))
+        .then((value) => { if (active) setSummary(value) })
+        .catch((e) => { if (active) setError(e.message) })
+      return () => { active = false }
+    }, [caseId])
+    const clear = async () => {
+      if (!window.confirm('仅清除本案补充遥测（本遥测库中本案记录）；原生聊天记录与原生 usage 账不受影响，不会被删除。确认清除？')) return
+      setBusy(true); setError(''); setNotice('')
+      try {
+        const result = await requestApi('/telemetry/clear', { caseId })
+        setNotice(result.message || '已清除本案补充遥测；原生聊天记录与原生 usage 账不受影响')
+        await load()
+      } catch (e) { setError(e.message) } finally { setBusy(false) }
+    }
+    const priceTag = (row) => row.price_state === 'unknown' ? '价格未知' : row.price_state === 'zero' ? '零消费' : ('$' + (typeof row.costUsd === 'number' ? row.costUsd.toFixed(4) : '—'))
+    const rows = summary?.rows || []
+    return h('section', { 'data-case-telemetry': true, 'aria-label': '用量与来源', style: { border: '1px solid var(--ds-border)', borderRadius: 6, padding: 14, margin: '14px 0' } },
+      h('h3', { style: { margin: '0 0 6px', fontSize: 14 } }, '用量与来源'),
+      error && h('p', { role: 'alert', style: { color: color.danger } }, error),
+      notice && h('p', { role: 'status' }, notice),
+      !summary ? (!error && h('p', { style: { color: color.muted } }, '正在读取本案用量…')) : h(React.Fragment, null,
+        summary.partial && h('p', { role: 'status', 'data-telemetry-partial': true, style: { color: color.danger } }, '部分结果：' + (summary.partialReason || '聚合未完整')),
+        h('p', { 'data-telemetry-totals': true }, `线程 ${summary.threads} · 请求 ${summary.requests} · token ${summary.tokens.total}（输入 ${summary.tokens.input} / 输出 ${summary.tokens.output} / 推理 ${summary.tokens.reasoning} / 缓存读 ${summary.tokens.cacheRead} / 缓存写 ${summary.tokens.cacheWrite}）`),
+        h('p', { 'data-telemetry-price': true }, `已计价 ${summary.price.pricedCount} 行 $${Number(summary.price.pricedCostUsd).toFixed(4)} · 零消费 ${summary.price.zeroCount} 行 · 价格未知 ${summary.price.unknownCount} 行`),
+        summary.unbound > 0 && h('p', { 'data-telemetry-unbound': true }, `未归属事件 ${summary.unbound}（无 caseId 映射，未计入任何案件）`),
+        h('p', { 'data-telemetry-storage': true, style: { color: color.muted } }, `本遥测库占用 ${summary.storage.totalBytes} 字节（db ${summary.storage.dbBytes} / wal ${summary.storage.walBytes} / shm ${summary.storage.shmBytes}）；` + (summary.historyNote || '历史未采集')),
+        (summary.tools || []).length > 0
+          ? h('div', { 'data-telemetry-tools': true },
+            h('strong', null, '工具耗时'),
+            h('table', { style: { width: '100%', borderCollapse: 'collapse' } },
+              h('thead', null, h('tr', null, ['工具', '调用', '总耗时(ms)', '平均(ms)', '最大(ms)'].map((t) => h('th', { key: t, style: { textAlign: 'left', padding: 6, color: color.muted } }, t)))),
+              h('tbody', null, summary.tools.map((tool) => h('tr', { key: tool.tool, 'data-telemetry-tool': tool.tool },
+                h('td', { style: { padding: 6 } }, tool.tool), h('td', { style: { padding: 6 } }, tool.calls), h('td', { style: { padding: 6 } }, tool.totalDurationMs),
+                h('td', { style: { padding: 6 } }, tool.avgDurationMs ?? '—'), h('td', { style: { padding: 6 } }, tool.maxDurationMs ?? '—'))))))
+          : h('p', { style: { color: color.muted } }, '暂无工具调用记录'),
+        rows.length > 0 && h('div', { 'data-telemetry-rows': true, style: { maxHeight: 260, overflow: 'auto', marginTop: 8 } },
+          h('table', { style: { width: '100%', borderCollapse: 'collapse' } },
+            h('thead', null, h('tr', null, ['时间', '线程', '模型', 'token', '费用'].map((t) => h('th', { key: t, style: { textAlign: 'left', padding: 6, color: color.muted } }, t)))),
+            h('tbody', null, rows.slice().reverse().map((row, index) => h('tr', { key: row.ts + '-' + index, 'data-price-state': row.price_state },
+              h('td', { style: { padding: 6 } }, new Date(row.ts).toLocaleString()),
+              h('td', { style: { padding: 6 } }, row.threadId),
+              h('td', { style: { padding: 6 } }, row.model || '—'),
+              h('td', { style: { padding: 6 } }, (row.tokens.input + row.tokens.output + row.tokens.reasoning + row.tokens.cache.read + row.tokens.cache.write)),
+              h('td', { style: { padding: 6 }, 'data-price-label': row.price_state }, priceTag(row))))))),
+        h('div', { style: { marginTop: 8 } }, button('清除本案补充遥测', clear, busy, { 'data-telemetry-clear': true }))))
+  }
+  /* P13-W19（K0459）：「AI 执行记录」区块——现 case_ai_requests 台账；reviewed 行并排展示
+     原建议与人工定稿、决定、理由、输入 revision、对象 ID；未返回 usage 的行显示「无用量回执」不显示 0。 */
+  function renderAiReviewList({ caseId, api: requestApi }) {
+    const [data, setData] = useState(null)
+    const [error, setError] = useState('')
+    useEffect(() => {
+      let active = true
+      setData(null); setError('')
+      requestApi('/ai-requests?caseId=' + encodeURIComponent(caseId))
+        .then((value) => { if (active) setData(value) })
+        .catch((e) => { if (active) setError(e.message) })
+      return () => { active = false }
+    }, [caseId])
+    const statusLabel = { pending: '待处理', bridge_missing: '通道未接', running: '进行中', done: '已完成', failed: '失败', error: '失败', aborted: '已中止', stale: '已过期', reviewed: '已复核' }
+    const decisionLabel = { adopted: '采用', rejected: '驳回', edited: '人工修改后采用' }
+    const rows = data?.requests || []
+    return h('section', { 'data-case-ai-reviews': true, 'aria-label': 'AI 执行记录', style: { border: '1px solid var(--ds-border)', borderRadius: 6, padding: 14, margin: '14px 0' } },
+      h('h3', { style: { margin: '0 0 6px', fontSize: 14 } }, 'AI 执行记录'),
+      error && h('p', { role: 'alert', style: { color: color.danger } }, error),
+      !data ? (!error && h('p', { style: { color: color.muted } }, '正在读取 AI 执行记录…')) :
+      rows.length === 0 ? h('p', { style: { color: color.muted } }, '本案尚无 AI 执行记录。') :
+      rows.map((row) => {
+        const result = row.result && typeof row.result === 'object' ? row.result : null
+        const reviewed = row.status === 'reviewed' && result
+        return h('div', { key: row.id, 'data-ai-request-id': row.id, 'data-ai-request-status': row.status, style: { padding: '8px 0', borderBottom: '1px solid var(--ds-border)' } },
+          h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' } },
+            h('strong', null, row.kind),
+            h('span', null, statusLabel[row.status] || row.status),
+            h('span', { style: { color: color.muted } }, new Date(row.createdAt).toLocaleString())),
+          reviewed && h('div', { 'data-ai-review-detail': row.id, style: { marginTop: 8 } },
+            h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 } },
+              h('div', { 'data-ai-review-suggestion': true }, h('strong', null, '原建议'), h('pre', { style: { whiteSpace: 'pre-wrap', font: 'inherit', margin: '4px 0 0' } }, result.suggestion ?? '（无）')),
+              h('div', { 'data-ai-review-final': true }, h('strong', null, '人工定稿'), h('pre', { style: { whiteSpace: 'pre-wrap', font: 'inherit', margin: '4px 0 0' } }, result.finalText ?? '（无）'))),
+            h('p', null, '决定：' + (decisionLabel[result.decision] || result.decision || '—')),
+            h('p', null, '理由：' + (result.reason || '—')),
+            h('p', null, '输入版本：' + (result.inputRevision ?? '—') + ' · 对象：' + (result.objectType || '—') + ' · 对象 ID：' + (result.objectId || '—')),
+            h('p', { 'data-ai-review-usage': result.usage ? 'present' : 'absent' }, result.usage ? ('用量回执：' + JSON.stringify(result.usage)) : '无用量回执')))
+      }))
+  }
   function CaseApplication({ navigationTarget,onNavigateApplication,activeThreadId,onSelectThread,onAskAgent,pendingIntent,ackApplicationIntent,runApplicationIntent } = {}) {
     const [rows, setRows] = useState([]), [procedures, setProcedures] = useState({})
     const [query, setQuery] = useState(''), [status, setStatus] = useState('')
@@ -2560,6 +2657,8 @@
           h('div', { style: { display: 'flex', justifyContent: 'space-between', gap: 12 } }, h('h2', { style: { margin: 0, fontSize: 18 } }, selected.case.title), button('编辑', () => setForm({ ...selected.case, amount: money(selected.case.amount_cents), agency_fee: selected.case.agency_fee_cents ? money(selected.case.agency_fee_cents) : '', conflictReviewed: false, conflictReason: '' }), busy)),
           h('p', { style: { color: color.muted } }, `${selected.case.caseNo || '尚无案号'} · ${selected.case.party || '委托人待补充'} · ${selected.case.court || '受理机关待确认'}`),
           h(WorkProducts,{key:selected.case.id,caseId:selected.case.id,api:caseRequest,evidence}),
+          h(renderTelemetrySection, { key: 'telemetry-' + selected.case.id, caseId: selected.case.id, api: caseRequest }),
+          h(renderAiReviewList, { key: 'ai-reviews-' + selected.case.id, caseId: selected.case.id, api: caseRequest }),
           /* P13-W17 K0339 利冲读面：本案检索登记三态分开显示（未登记/待核对/已记录处置）；
              不把 open/resolved 或无命中翻译成已通过或 cleared，不把命中他案 ID 当被核查案归属。
              检索与处置动作仍走现 /conflicts 与 /conflicts/resolve（本区块零服务端改动）。 */
@@ -4788,3 +4887,5 @@
               ddSelect('outcome',[['error','错误 · 须扩样'],['pass','本行核对通过']]),ddInput('reason','抽检说明',{required:true}),ddSubmit('记录抽检',busy||b.stale))),
             b.samples.map((sample,k)=>h('p',{key:k},(sample.expand?'需扩样 · ':'已抽检 · ')+JSON.stringify(sample.entries))))))))
   }
+
+  export { renderTelemetrySection, renderAiReviewList }

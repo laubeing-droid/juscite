@@ -29585,7 +29585,9 @@ var init_own_words_shared = __esm({
 // plugins/dsh-engine/cases/client/cases-client-source.js
 var cases_client_source_exports = {};
 __export(cases_client_source_exports, {
-  default: () => cases_client_source_default
+  default: () => cases_client_source_default,
+  renderAiReviewList: () => renderAiReviewList,
+  renderTelemetrySection: () => renderTelemetrySection
 });
 module.exports = __toCommonJS(cases_client_source_exports);
 init_define_import_meta_env();
@@ -79768,6 +79770,157 @@ function CaseArchiveTab({ caseRow, api: requestApi, onChanged, busy }) {
     )
   );
 }
+function renderTelemetrySection({ caseId, api: requestApi }) {
+  const [summary, setSummary] = useState21(null);
+  const [error, setError] = useState21("");
+  const [notice2, setNotice] = useState21("");
+  const [busy, setBusy] = useState21(false);
+  const load = async () => {
+    const value = await requestApi("/telemetry/summary?caseId=" + encodeURIComponent(caseId));
+    setSummary(value);
+    return value;
+  };
+  useEffect18(() => {
+    let active = true;
+    setSummary(null);
+    setError("");
+    setNotice("");
+    requestApi("/telemetry/summary?caseId=" + encodeURIComponent(caseId)).then((value) => {
+      if (active) setSummary(value);
+    }).catch((e) => {
+      if (active) setError(e.message);
+    });
+    return () => {
+      active = false;
+    };
+  }, [caseId]);
+  const clear = async () => {
+    if (!window.confirm("\u4EC5\u6E05\u9664\u672C\u6848\u8865\u5145\u9065\u6D4B\uFF08\u672C\u9065\u6D4B\u5E93\u4E2D\u672C\u6848\u8BB0\u5F55\uFF09\uFF1B\u539F\u751F\u804A\u5929\u8BB0\u5F55\u4E0E\u539F\u751F usage \u8D26\u4E0D\u53D7\u5F71\u54CD\uFF0C\u4E0D\u4F1A\u88AB\u5220\u9664\u3002\u786E\u8BA4\u6E05\u9664\uFF1F")) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const result = await requestApi("/telemetry/clear", { caseId });
+      setNotice(result.message || "\u5DF2\u6E05\u9664\u672C\u6848\u8865\u5145\u9065\u6D4B\uFF1B\u539F\u751F\u804A\u5929\u8BB0\u5F55\u4E0E\u539F\u751F usage \u8D26\u4E0D\u53D7\u5F71\u54CD");
+      await load();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const priceTag = (row9) => row9.price_state === "unknown" ? "\u4EF7\u683C\u672A\u77E5" : row9.price_state === "zero" ? "\u96F6\u6D88\u8D39" : "$" + (typeof row9.costUsd === "number" ? row9.costUsd.toFixed(4) : "\u2014");
+  const rows = summary?.rows || [];
+  return h21(
+    "section",
+    { "data-case-telemetry": true, "aria-label": "\u7528\u91CF\u4E0E\u6765\u6E90", style: { border: "1px solid var(--ds-border)", borderRadius: 6, padding: 14, margin: "14px 0" } },
+    h21("h3", { style: { margin: "0 0 6px", fontSize: 14 } }, "\u7528\u91CF\u4E0E\u6765\u6E90"),
+    error && h21("p", { role: "alert", style: { color: color.danger } }, error),
+    notice2 && h21("p", { role: "status" }, notice2),
+    !summary ? !error && h21("p", { style: { color: color.muted } }, "\u6B63\u5728\u8BFB\u53D6\u672C\u6848\u7528\u91CF\u2026") : h21(
+      React19.Fragment,
+      null,
+      summary.partial && h21("p", { role: "status", "data-telemetry-partial": true, style: { color: color.danger } }, "\u90E8\u5206\u7ED3\u679C\uFF1A" + (summary.partialReason || "\u805A\u5408\u672A\u5B8C\u6574")),
+      h21("p", { "data-telemetry-totals": true }, `\u7EBF\u7A0B ${summary.threads} \xB7 \u8BF7\u6C42 ${summary.requests} \xB7 token ${summary.tokens.total}\uFF08\u8F93\u5165 ${summary.tokens.input} / \u8F93\u51FA ${summary.tokens.output} / \u63A8\u7406 ${summary.tokens.reasoning} / \u7F13\u5B58\u8BFB ${summary.tokens.cacheRead} / \u7F13\u5B58\u5199 ${summary.tokens.cacheWrite}\uFF09`),
+      h21("p", { "data-telemetry-price": true }, `\u5DF2\u8BA1\u4EF7 ${summary.price.pricedCount} \u884C $${Number(summary.price.pricedCostUsd).toFixed(4)} \xB7 \u96F6\u6D88\u8D39 ${summary.price.zeroCount} \u884C \xB7 \u4EF7\u683C\u672A\u77E5 ${summary.price.unknownCount} \u884C`),
+      summary.unbound > 0 && h21("p", { "data-telemetry-unbound": true }, `\u672A\u5F52\u5C5E\u4E8B\u4EF6 ${summary.unbound}\uFF08\u65E0 caseId \u6620\u5C04\uFF0C\u672A\u8BA1\u5165\u4EFB\u4F55\u6848\u4EF6\uFF09`),
+      h21("p", { "data-telemetry-storage": true, style: { color: color.muted } }, `\u672C\u9065\u6D4B\u5E93\u5360\u7528 ${summary.storage.totalBytes} \u5B57\u8282\uFF08db ${summary.storage.dbBytes} / wal ${summary.storage.walBytes} / shm ${summary.storage.shmBytes}\uFF09\uFF1B` + (summary.historyNote || "\u5386\u53F2\u672A\u91C7\u96C6")),
+      (summary.tools || []).length > 0 ? h21(
+        "div",
+        { "data-telemetry-tools": true },
+        h21("strong", null, "\u5DE5\u5177\u8017\u65F6"),
+        h21(
+          "table",
+          { style: { width: "100%", borderCollapse: "collapse" } },
+          h21("thead", null, h21("tr", null, ["\u5DE5\u5177", "\u8C03\u7528", "\u603B\u8017\u65F6(ms)", "\u5E73\u5747(ms)", "\u6700\u5927(ms)"].map((t2) => h21("th", { key: t2, style: { textAlign: "left", padding: 6, color: color.muted } }, t2)))),
+          h21("tbody", null, summary.tools.map((tool) => h21(
+            "tr",
+            { key: tool.tool, "data-telemetry-tool": tool.tool },
+            h21("td", { style: { padding: 6 } }, tool.tool),
+            h21("td", { style: { padding: 6 } }, tool.calls),
+            h21("td", { style: { padding: 6 } }, tool.totalDurationMs),
+            h21("td", { style: { padding: 6 } }, tool.avgDurationMs ?? "\u2014"),
+            h21("td", { style: { padding: 6 } }, tool.maxDurationMs ?? "\u2014")
+          )))
+        )
+      ) : h21("p", { style: { color: color.muted } }, "\u6682\u65E0\u5DE5\u5177\u8C03\u7528\u8BB0\u5F55"),
+      rows.length > 0 && h21(
+        "div",
+        { "data-telemetry-rows": true, style: { maxHeight: 260, overflow: "auto", marginTop: 8 } },
+        h21(
+          "table",
+          { style: { width: "100%", borderCollapse: "collapse" } },
+          h21("thead", null, h21("tr", null, ["\u65F6\u95F4", "\u7EBF\u7A0B", "\u6A21\u578B", "token", "\u8D39\u7528"].map((t2) => h21("th", { key: t2, style: { textAlign: "left", padding: 6, color: color.muted } }, t2)))),
+          h21("tbody", null, rows.slice().reverse().map((row9, index) => h21(
+            "tr",
+            { key: row9.ts + "-" + index, "data-price-state": row9.price_state },
+            h21("td", { style: { padding: 6 } }, new Date(row9.ts).toLocaleString()),
+            h21("td", { style: { padding: 6 } }, row9.threadId),
+            h21("td", { style: { padding: 6 } }, row9.model || "\u2014"),
+            h21("td", { style: { padding: 6 } }, row9.tokens.input + row9.tokens.output + row9.tokens.reasoning + row9.tokens.cache.read + row9.tokens.cache.write),
+            h21("td", { style: { padding: 6 }, "data-price-label": row9.price_state }, priceTag(row9))
+          )))
+        )
+      ),
+      h21("div", { style: { marginTop: 8 } }, button8("\u6E05\u9664\u672C\u6848\u8865\u5145\u9065\u6D4B", clear, busy, { "data-telemetry-clear": true }))
+    )
+  );
+}
+function renderAiReviewList({ caseId, api: requestApi }) {
+  const [data2, setData] = useState21(null);
+  const [error, setError] = useState21("");
+  useEffect18(() => {
+    let active = true;
+    setData(null);
+    setError("");
+    requestApi("/ai-requests?caseId=" + encodeURIComponent(caseId)).then((value) => {
+      if (active) setData(value);
+    }).catch((e) => {
+      if (active) setError(e.message);
+    });
+    return () => {
+      active = false;
+    };
+  }, [caseId]);
+  const statusLabel = { pending: "\u5F85\u5904\u7406", bridge_missing: "\u901A\u9053\u672A\u63A5", running: "\u8FDB\u884C\u4E2D", done: "\u5DF2\u5B8C\u6210", failed: "\u5931\u8D25", error: "\u5931\u8D25", aborted: "\u5DF2\u4E2D\u6B62", stale: "\u5DF2\u8FC7\u671F", reviewed: "\u5DF2\u590D\u6838" };
+  const decisionLabel = { adopted: "\u91C7\u7528", rejected: "\u9A73\u56DE", edited: "\u4EBA\u5DE5\u4FEE\u6539\u540E\u91C7\u7528" };
+  const rows = data2?.requests || [];
+  return h21(
+    "section",
+    { "data-case-ai-reviews": true, "aria-label": "AI \u6267\u884C\u8BB0\u5F55", style: { border: "1px solid var(--ds-border)", borderRadius: 6, padding: 14, margin: "14px 0" } },
+    h21("h3", { style: { margin: "0 0 6px", fontSize: 14 } }, "AI \u6267\u884C\u8BB0\u5F55"),
+    error && h21("p", { role: "alert", style: { color: color.danger } }, error),
+    !data2 ? !error && h21("p", { style: { color: color.muted } }, "\u6B63\u5728\u8BFB\u53D6 AI \u6267\u884C\u8BB0\u5F55\u2026") : rows.length === 0 ? h21("p", { style: { color: color.muted } }, "\u672C\u6848\u5C1A\u65E0 AI \u6267\u884C\u8BB0\u5F55\u3002") : rows.map((row9) => {
+      const result = row9.result && typeof row9.result === "object" ? row9.result : null;
+      const reviewed = row9.status === "reviewed" && result;
+      return h21(
+        "div",
+        { key: row9.id, "data-ai-request-id": row9.id, "data-ai-request-status": row9.status, style: { padding: "8px 0", borderBottom: "1px solid var(--ds-border)" } },
+        h21(
+          "div",
+          { style: { display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" } },
+          h21("strong", null, row9.kind),
+          h21("span", null, statusLabel[row9.status] || row9.status),
+          h21("span", { style: { color: color.muted } }, new Date(row9.createdAt).toLocaleString())
+        ),
+        reviewed && h21(
+          "div",
+          { "data-ai-review-detail": row9.id, style: { marginTop: 8 } },
+          h21(
+            "div",
+            { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 } },
+            h21("div", { "data-ai-review-suggestion": true }, h21("strong", null, "\u539F\u5EFA\u8BAE"), h21("pre", { style: { whiteSpace: "pre-wrap", font: "inherit", margin: "4px 0 0" } }, result.suggestion ?? "\uFF08\u65E0\uFF09")),
+            h21("div", { "data-ai-review-final": true }, h21("strong", null, "\u4EBA\u5DE5\u5B9A\u7A3F"), h21("pre", { style: { whiteSpace: "pre-wrap", font: "inherit", margin: "4px 0 0" } }, result.finalText ?? "\uFF08\u65E0\uFF09"))
+          ),
+          h21("p", null, "\u51B3\u5B9A\uFF1A" + (decisionLabel[result.decision] || result.decision || "\u2014")),
+          h21("p", null, "\u7406\u7531\uFF1A" + (result.reason || "\u2014")),
+          h21("p", null, "\u8F93\u5165\u7248\u672C\uFF1A" + (result.inputRevision ?? "\u2014") + " \xB7 \u5BF9\u8C61\uFF1A" + (result.objectType || "\u2014") + " \xB7 \u5BF9\u8C61 ID\uFF1A" + (result.objectId || "\u2014")),
+          h21("p", { "data-ai-review-usage": result.usage ? "present" : "absent" }, result.usage ? "\u7528\u91CF\u56DE\u6267\uFF1A" + JSON.stringify(result.usage) : "\u65E0\u7528\u91CF\u56DE\u6267")
+        )
+      );
+    })
+  );
+}
 function CaseApplication({ navigationTarget, onNavigateApplication, activeThreadId, onSelectThread, onAskAgent, pendingIntent, ackApplicationIntent, runApplicationIntent } = {}) {
   const [rows, setRows] = useState21([]), [procedures, setProcedures] = useState21({});
   const [query2, setQuery] = useState21(""), [status, setStatus] = useState21("");
@@ -80220,6 +80373,8 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
         h21("div", { style: { display: "flex", justifyContent: "space-between", gap: 12 } }, h21("h2", { style: { margin: 0, fontSize: 18 } }, selected2.case.title), button8("\u7F16\u8F91", () => setForm({ ...selected2.case, amount: money(selected2.case.amount_cents), agency_fee: selected2.case.agency_fee_cents ? money(selected2.case.agency_fee_cents) : "", conflictReviewed: false, conflictReason: "" }), busy)),
         h21("p", { style: { color: color.muted } }, `${selected2.case.caseNo || "\u5C1A\u65E0\u6848\u53F7"} \xB7 ${selected2.case.party || "\u59D4\u6258\u4EBA\u5F85\u8865\u5145"} \xB7 ${selected2.case.court || "\u53D7\u7406\u673A\u5173\u5F85\u786E\u8BA4"}`),
         h21(WorkProducts, { key: selected2.case.id, caseId: selected2.case.id, api: caseRequest, evidence }),
+        h21(renderTelemetrySection, { key: "telemetry-" + selected2.case.id, caseId: selected2.case.id, api: caseRequest }),
+        h21(renderAiReviewList, { key: "ai-reviews-" + selected2.case.id, caseId: selected2.case.id, api: caseRequest }),
         /* P13-W17 K0339 利冲读面：本案检索登记三态分开显示（未登记/待核对/已记录处置）；
            不把 open/resolved 或无命中翻译成已通过或 cleared，不把命中他案 ID 当被核查案归属。
            检索与处置动作仍走现 /conflicts 与 /conflicts/resolve（本区块零服务端改动）。 */

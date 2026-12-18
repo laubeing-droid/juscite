@@ -92,7 +92,10 @@
     "upstream/doc-worker/",
     "facts.js",
     "chronology.js",
-    "upstream/redline/"
+    "upstream/redline/",
+    "telemetry.js",
+    "upstream/redline/telemetry-store.js",
+    "upstream/redline/telemetry.js"
   ],
   "license": "MIT",
   "dsh": {

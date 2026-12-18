@@ -4950,3 +4950,36 @@ legal-sidecar 5990687 的 plugins/legal-sidecar/skills/research-chinese-law 依 
 - legal-reasoning/legal-reasoning纯算法原件均无许可文件（NONE，未授予复制权）：不标 MIT 或宽许可；对外发布前授权由业主掌握。改过的原文件按集中令不加文件头来源声明；`ReasoningUI.tsx` 适配文件头注来源与两处适配。
 - A1219（法律推理回归基准框架）为 verify/现有实现：基准源码留在方案验证材料作方法对比，不进运行时链路；本轮未跑真实模型评测，不报通过（NOT_RUN）。
 - 真实模型/真实 Pi 回合、真实网络、真实 docs DOCX 生成（探针用合成 /v1/threads 与合成 docs 响应）与 Electron/EXE 端到端 NOT_RUN；投影/发布对 A0795 争点投影目标区未就绪，按降级口径存唯一映射并标注「待接底稿」，不造第二事实主库。
+
+## P13-W19 系统薄补：密钥设置沿用裁定、AI 执行审计台账、案件遥测聚合（A0757 主项＋K0456/K0457/K0458/K0459 并入；2026-12-18）
+
+### 来源、许可与取材方式
+
+- **redline**（GPL-3.0；强著佐权，对外分发须同许可公开或另获授权，业主掌握）：
+  - 写面原件 `redline/lib/telemetry.ts`（256 行）→ `plugins/dsh-engine/cases/upstream/redline/telemetry-store.js`（TS→JS 类型擦除；表结构/字段名/函数体/导出名 openTelemetryDb、recordGeneration、readGenerations、touchSession、recordTurn、recordToolCall、markSessionStatus、applyRetentionPolicy、clearTelemetry、summarizeMessages 逐个保留；仅两处适配：bun:sqlite `Database`/`db.query` → node:sqlite `DatabaseSync`/`db.prepare`，openTelemetryDb 直接收库文件路径）。本目录 LICENSE.txt 沿既有 GPL-3.0 全文，SOURCE.md 已追加该件说明。
+  - 读面聚合口径参照同克隆 `services/ingest/src/telemetry.ts`（362 行，按 agent/model/tool 明细聚合与 storage 字节）：仅作聚合口径参照改写进 `plugins/dsh-engine/cases/telemetry.js`（cases 持有；不复制 OpenCode session 框架 / matter-usage / Hono 服务；不建第二通用遥测平台）。
+- **legal-reasoning**（无许可文件 NONE，未授予复制权；裁定沿用，未复制其 main.py/models.py）：K0456/K0457/K0458 三条的能力主体沿现 workspace/access.js（口令+TOTP+step-up+五档恢复，P14-W01 增强）、ctx.keychain 逐插件命名空间（mail.js secret 同款）与现设置面/模型目录；本包不造第二身份/第二密钥库/第二模型网关，仅保留负向与回归断言（未授权案件写面拒、锁定不丢已保存文稿、密钥只存宿主密钥链且诊断/请求/日志/库无明文、模型选择解析与台账模型字段）。
+- **自有新写（无外部复制）**：`plugins/dsh-engine/cases/telemetry.js`（mountCaseTelemetry：ctx.on 订阅 32 kind 目录内 turn/usage/tool 事件，按 W50 已落表 case_threads 落案并维护本遥测库绑定快照；GET /telemetry/summary、POST /telemetry/clear；按案时间窗清除只删补充遥测；聚合超时/超 5000 行/歧义绑定均 partial 具名；storage 仅本遥测 db+wal+shm 实际字节并明示历史未采集）。
+- **许可边界**：redline GPL-3.0 与 legal-reasoning NONE 均不得标 MIT 或宽许可；改过的原文件按集中令不加文件头来源声明（登记在本节与 upstream/redline/SOURCE.md）；`packaging/THIRD-PARTY-NOTICES.md` 为生成物未手改；未新增 packaging/assets-src 资产文件（无需 gen-assets-manifest）。
+
+### 本包改动清单
+
+- `plugins/dsh-engine/cases/upstream/redline/telemetry-store.js`（new）：redline telemetry.ts 写面 TS→JS 适配（原表结构/字段名/算法）。
+- `plugins/dsh-engine/cases/telemetry.js`（new）：mountCaseTelemetry；绑定快照表 telemetry_bindings（不改 upstream 表结构）；事件去重 thread+seq；未绑定计 unbound、切案歧义计 ambiguous 且 summary 标 partial 不误入他案；按案 summary/clear 路由经 index.js apiRoute 包装注册。
+- `plugins/dsh-engine/cases/registry.js`（modify，共享序 …P13-W17→P13-W19）：CasesRegistryStore.recordAiReview（result JSON 含 suggestion/finalText/decision/reason/inputRevision/objectType/objectId/reviewedAt 与可选 usage；无 usage 不写该键；appendAudit('ai.review',...)）；mountRegistryFace 在 /ai-requests 后追加 POST /ai-requests/review；rowToAiRequest 保留 reviewed 状态（使复核行可回查）。
+- `plugins/dsh-engine/cases/index.js`（modify）：import mountCaseTelemetry；apply() 在 mountCouriers 之后 mountCaseTelemetry(ctx, registry, { apiRoute, config })。
+- `plugins/dsh-engine/cases/client/cases-client-source.js`（modify）：renderTelemetrySection（用量与来源：线程/请求/token/工具耗时/存储/明细行；零消费与价格未知分开标；partial 顶部显因；清除确认文案写明原生聊天与原生 usage 账不受影响）与 renderAiReviewList（AI 执行记录：reviewed 行并排原建议/人工定稿 + 决定/理由/输入版本/对象 ID；无 usage 显示「无用量回执」不显示 0）；详情页挂载两区块；导出两函数供探针 jsdom 渲染（bundle 仍以 default plugin 为产物）。
+- `plugins/dsh-engine/cases/package.json`（modify）：files 尾部追加 telemetry.js、upstream/redline/telemetry-store.js、upstream/redline/telemetry.js（按施工单字面三项；上游聚合实现在 cases/telemetry.js，未建 upstream/redline/telemetry.js 重复实现）。
+- `plugins/dsh-engine/cases/client/cases-client.js`：build-dsh-client.mjs 单次重建产物。
+- `probes/absorb-P13.suite.mjs`（modify，只追加）：文件末尾 section('P13-W19', …)。
+
+### 偏差与裁定记录（施工单现场对照）
+
+- `threadId→caseId` 映射：施工单备注（主审改口）已说明与 P13-W50 的 caseId↔threadId 绑定（K0381）同域可并成一处；现场 HEAD 已含 P13-W50 的 `case_threads` 表与 `/threads/bind|unbind|archive|list` 路由（W50 提交 d8b961f5）。本包按改口消费 `case_threads` 并在本遥测库维护 `telemetry_bindings` 归属时间窗快照，不另建 `case_thread_bindings` 第二写点、不重复注册 `/threads/bind`（G2 exact 路由重复注册会具名冲突）。因此本包新增 exact 路由 3 条：`telemetry/summary`（GET/HEAD）、`telemetry/clear`（POST）、`ai-requests/review`（POST）。
+- `upstream/redline/telemetry.js` 未建：施工单第三节目标表与第二节落法均写明聚合与路由归 `cases/telemetry.js`，仅写面 `telemetry-store.js` 复制进 upstream；package.json files 按施工单字面追加三项，其中 `upstream/` 与 `upstream/redline/` 已覆盖实际文件。
+- 聚合超时阈值默认 10s，探针以 `JUSCITE_TELEMETRY_AGG_TIMEOUT_MS` 覆写以确定性验证同一条超时 partial 路径（默认值不改）。
+
+### 已知残项（如实，不静默）
+
+- 真实模型对话/结构化工具调用与真实网络 NOT_RUN（断网合成事件+现 model-face 选择解析回归；K0458/K0459 的真实模型侧由 P04-W05/P04-W06 承担）；Electron/EXE 端到端与真实客户端交互 NOT_RUN（探针以真实构建组件 jsdom 渲染 + 真实隔离路由响应验证）。
+- 路由总量锚（probe-113/115/c3/b4）在 HEAD 已属旧计数漂移（非本包引入），本包改动涉及 +3 条 cases 路由，已复核并在回传如实记录，不改旧断言。

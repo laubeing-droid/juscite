@@ -17225,3 +17225,617 @@ section('P13-W173','调研交付状态与案件地图',async()=>{
     await rig.close()
   }
 })
+
+section('P13-W19', '系统薄补：密钥设置沿用裁定、AI 执行审计台账、案件遥测聚合', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { readFileSync, writeFileSync, mkdirSync, existsSync, statSync } = await import('node:fs');
+  const { join, resolve, dirname } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const { createRequire } = await import('node:module');
+  const { DatabaseSync } = await import('node:sqlite');
+  const { setTimeout: delay } = await import('node:timers/promises');
+  const { createAccessService, totpCode } = await import('../plugins/dsh-engine/workspace/access.js');
+  const { mountCaseTelemetry } = await import('../plugins/dsh-engine/cases/telemetry.js');
+  const { sendDshPluginResponse } = await import('../runtime/dist/server/http-server.js');
+  const { resolveModelCatalog, resolveProviderSelection, capabilitiesForModel } = await import('../runtime/dist/server/model-face.js');
+  const here = dirname(fileURLToPath(import.meta.url));
+  const requireJsdom = createRequire(join(resolve(here), 'absorb-rig.mjs'));
+  const { JSDOM, VirtualConsole } = requireJsdom('jsdom');
+
+  const outbounds = [];
+  const vault = new Map();
+  const keychainOps = [];
+  let keychainLocked = false;
+  const keychain = {
+    has: async (name) => vault.has(name),
+    get: async (name) => { keychainOps.push(['get', name]); if (keychainLocked) throw new Error('synthetic keychain locked'); return vault.has(name) ? vault.get(name) : null },
+    set: async (name, value) => { keychainOps.push(['set', name]); if (keychainLocked) throw new Error('synthetic keychain locked'); vault.set(name, String(value)) },
+    delete: async (name) => { keychainOps.push(['delete', name]); if (keychainLocked) throw new Error('synthetic keychain locked'); vault.delete(name) },
+  };
+  let rig;
+  rig = await absorbRig({
+    prefix: 'p13w19-', plugins: ['cases'], domain: 'cases', keychain,
+    assertOutbound: (host) => outbounds.push(host),
+    extra: async (req, res, url) => {
+      if (url.pathname.startsWith('/v1/threads/')) {
+        const thread = rig.store.getThread(decodeURIComponent(url.pathname.split('/').at(-1)));
+        if (!thread) { res.writeHead(404, { 'content-type': 'application/json' }); res.end(JSON.stringify({ message: '合成线程不存在' })); return true }
+        res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(thread)); return true
+      }
+      return false
+    },
+  });
+  const { api, request } = rig;
+  const repo = rig.repo;
+  const dbPath = join(process.env.JUSCITE_DATA_DIR, 'modules', 'juscite.cases.telemetry.db');
+  let rawDb = null;
+  try {
+    // ===== 合成输入：案甲两线程 / 案乙一线程 / 无映射线程；断网隔离 dataDir =====
+    const mkCase = async (title) => (await api('/cases', { title })).id;
+    const mkThread = (id) => {
+      rig.store.createThread({ id, title: id, status: 'idle', mode: 'agent' });
+      rig.store.createTurn({ id: 'turn-' + id, thread_id: id, status: 'completed' });
+      rig.store.createItem({ id: 'item-' + id, turnId: 'turn-' + id, threadId: id, role: 'assistant', status: 'completed', createdAt: new Date().toISOString(), kind: 'assistant_text', text: '合成原生聊天记录 ' + id });
+      return id;
+    };
+    const bind = (caseId, threadId) => api('/threads/bind', { caseId, threadId, title: '合成' + threadId });
+    const emit = (threadId, kind, fields = {}) => rig.bus.emit(threadId, kind, fields);
+
+    const caseA = await mkCase('合成案甲');
+    const caseB = await mkCase('合成案乙');
+    for (const id of ['thread-a1', 'thread-a2', 'thread-b1', 'thread-unbound']) mkThread(id);
+    await bind(caseA, 'thread-a1');
+    await bind(caseA, 'thread-a2');
+    await bind(caseB, 'thread-b1');
+
+    // 案甲：两线程、多步、子任务、零 token、一份无价格；工具两件一成一败
+    emit('thread-a1', 'turn_started', { status: 'running' });
+    emit('thread-a1', 'usage', { model: 'synthetic-provider/synthetic-model-A', modelId: 'synthetic-model-A', modelRole: 'primary', stepIndex: 0, tokens: { input: 100, output: 20, reasoning: 5, cache: { read: 10, write: 2 } }, cost: 0.0123, usageKnown: true });
+    emit('thread-a1', 'usage', { modelId: 'synthetic-model-A', stepIndex: 1, tokens: { input: 50, output: 10, reasoning: 0, cache: { read: 0, write: 0 } }, cost: 0.0045, usageKnown: true });
+    emit('thread-a1', 'tool_call_started', { toolName: 'federal_search', callId: 'call-a1' });
+    await delay(35);
+    emit('thread-a1', 'tool_call_finished', { toolName: 'federal_search', callId: 'call-a1', item: { text: '合成工具输出', isError: false } });
+    emit('thread-a1', 'tool_call_started', { toolName: 'case_read', callId: 'call-a2' });
+    await delay(10);
+    emit('thread-a1', 'tool_call_finished', { toolName: 'case_read', callId: 'call-a2', item: { text: '合成错误输出', isError: true } });
+    emit('thread-a2', 'usage', { modelId: 'synthetic-model-A', stepIndex: 0, tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } }, cost: 0, usageKnown: true });
+    emit('thread-a2', 'usage', { modelId: 'synthetic-model-A', stepIndex: 1, tokens: { input: 10, output: 5, reasoning: 0, cache: { read: 0, write: 0 } }, cost: null, usageKnown: true, usagePartial: true });
+    emit('thread-a1', 'turn_completed', { status: 'completed' });
+    // 案乙：一线程一条有价 usage + 一件工具
+    emit('thread-b1', 'turn_started', { status: 'running' });
+    emit('thread-b1', 'usage', { modelId: 'synthetic-model-B', tokens: { input: 30, output: 7, reasoning: 0, cache: { read: 0, write: 0 } }, cost: 0.02, usageKnown: true });
+    emit('thread-b1', 'tool_call_started', { toolName: 'mail_read', callId: 'call-b1' });
+    await delay(10);
+    emit('thread-b1', 'tool_call_finished', { toolName: 'mail_read', callId: 'call-b1', item: { text: '合成邮件', isError: false } });
+    emit('thread-b1', 'turn_completed', { status: 'completed' });
+    // 无映射事件：计 unbound，不进任何案件
+    emit('thread-unbound', 'usage', { modelId: 'synthetic-model-X', tokens: { input: 999, output: 999, reasoning: 0, cache: { read: 0, write: 0 } }, cost: 9.99, usageKnown: true });
+
+    // ---- 预期① 案甲/案乙聚合数与灌入事件一一对应；无映射事件入 unbound ----
+    const sumA = await api('/telemetry/summary?caseId=' + encodeURIComponent(caseA));
+    assert.equal(sumA.partial, false, '案甲聚合完成不标 partial');
+    assert.equal(sumA.partialReason, null, '无 partialReason');
+    assert.equal(sumA.threads, 2, '案甲线程数=2');
+    assert.equal(sumA.requests, 4, '案甲两线程四步 usage 一一对应不重复计数');
+    assert.equal(sumA.turns, 1, '案甲回合数=1');
+    assert.deepEqual(sumA.tokens, { input: 160, output: 35, reasoning: 5, cacheRead: 10, cacheWrite: 2, total: 212 }, '案甲 token 总量与事件逐项一致');
+    assert.equal(sumA.price.pricedCount, 2, '有价行 2 条');
+    assert.equal(Number(sumA.price.pricedCostUsd.toFixed(6)), 0.0168, '已计价金额只加有价行（0.0123+0.0045）');
+    assert.equal(sumA.price.zeroCount, 1, '零费用行 1 条');
+    assert.equal(sumA.price.unknownCount, 1, '未知价格行 1 条（与零费用分开）');
+    assert.equal(sumA.rows.length, 4, '明细行 4 条');
+    const zeroRow = sumA.rows.find((row) => row.price_state === 'zero');
+    const unknownRow = sumA.rows.find((row) => row.price_state === 'unknown');
+    assert.ok(zeroRow && zeroRow.costUsd === 0 && zeroRow.tokens.input === 0 && zeroRow.tokens.output === 0, '零 token 事件 price_state=zero/costUsd=0（零消费行）');
+    assert.ok(unknownRow && unknownRow.costUsd === null && unknownRow.tokens.input === 10 && unknownRow.tokens.output === 5, '无价格事件 price_state=unknown/costUsd=null（价格未知行，不并入 0）');
+    assert.equal(sumA.rows.filter((row) => row.price_state === 'priced').length, 2, '有价行标 priced');
+    const usageRowA = sumA.rows.find((row) => row.tokens.input === 100);
+    assert.deepEqual(JSON.parse(usageRowA.usage_json), { prompt_tokens: 100, completion_tokens: 20, reasoning_tokens: 5, cache_read_tokens: 10, cache_write_tokens: 2 }, 'usage_json 保留 prompt/completion tokens');
+    assert.ok(sumA.rows.every((row) => row.model === 'synthetic-model-A'), '台账行记录模型字段 synthetic-model-A');
+    const fed = sumA.tools.find((tool) => tool.tool === 'federal_search');
+    const cr = sumA.tools.find((tool) => tool.tool === 'case_read');
+    assert.ok(fed && fed.calls === 1 && fed.errors === 0 && fed.totalDurationMs >= 25 && fed.maxDurationMs >= 25, `工具耗时按事件起止差写入 duration（${fed?.totalDurationMs}ms）`);
+    assert.ok(cr && cr.calls === 1 && cr.errors === 1, '工具失败相 phase=error 计入 errors');
+    assert.equal(sumA.history, 'not_recorded', '历史未采集明示');
+    assert.match(sumA.historyNote, /历史未采集/, 'historyNote 明示历史未采集');
+    assert.equal(sumA.storage.file, 'juscite.cases.telemetry.db', 'storage 指向本遥测库');
+    assert.equal(sumA.storage.scope, 'telemetry_db_only', 'storage 仅本遥测库作用域');
+    assert.equal(sumA.storage.totalBytes, sumA.storage.dbBytes + sumA.storage.walBytes + sumA.storage.shmBytes, 'storage 字节=db+wal+shm 实测之和');
+    assert.ok(sumA.storage.dbBytes > 0 && sumA.storage.dbBytes === statSync(dbPath).size, 'db 字节与磁盘实际大小一致');
+    assert.equal(sumA.unbound, 1, '无映射事件计入 unbound');
+
+    const sumB = await api('/telemetry/summary?caseId=' + encodeURIComponent(caseB));
+    assert.equal(sumB.requests, 1, '案乙请求数=1');
+    assert.equal(sumB.tokens.total, 37, '案乙 token 总量=37');
+    assert.equal(sumB.threads, 1, '案乙线程数=1');
+    assert.equal(sumB.price.pricedCount, 1, '案乙有价行 1 条');
+    assert.equal(Number(sumB.price.pricedCostUsd.toFixed(4)), 0.02, '案乙已计价 0.02');
+    assert.equal(sumB.unbound, 1, 'unbound 计数全局一致不误入案乙');
+    assert.equal(sumB.rows[0].model, 'synthetic-model-B', '案乙模型字段记录');
+    assert.ok(sumB.tools.some((tool) => tool.tool === 'mail_read' && tool.calls === 1), '案乙工具耗时来自事件');
+
+    // ---- 跨案变动：旧归属期行不误入新案；切案歧义绑定给 partial ----
+    const caseD = await mkCase('合成案丁');
+    const caseE = await mkCase('合成案戊');
+    mkThread('thread-cross');
+    mkThread('thread-amb');
+    await bind(caseD, 'thread-cross');
+    emit('thread-cross', 'usage', { modelId: 'model-D', tokens: { input: 10, output: 1, reasoning: 0, cache: { read: 0, write: 0 } }, cost: 0.01, usageKnown: true });
+    await delay(15);
+    await api('/threads/unbind', { caseId: caseD, threadId: 'thread-cross' });
+    assert.equal((await request('/threads/unbind', { caseId: caseE, threadId: 'thread-cross' })).status, 404, '未绑定案 unbind 404');
+    await bind(caseE, 'thread-cross');
+    await delay(5);
+    emit('thread-cross', 'usage', { modelId: 'model-E', tokens: { input: 20, output: 2, reasoning: 0, cache: { read: 0, write: 0 } }, cost: 0.02, usageKnown: true });
+    const sumD = await api('/telemetry/summary?caseId=' + encodeURIComponent(caseD));
+    const sumE = await api('/telemetry/summary?caseId=' + encodeURIComponent(caseE));
+    assert.ok(sumD.requests === 1 && sumD.tokens.input === 10 && sumD.rows[0].model === 'model-D', '跨案变动后案丁仅保留归属期 1 条');
+    assert.ok(sumE.requests === 1 && sumE.tokens.input === 20 && sumE.rows[0].model === 'model-E', '新绑定案戊仅计新归属期 1 条（旧行不误入）');
+    await bind(caseD, 'thread-amb');
+    await bind(caseE, 'thread-amb');
+    emit('thread-amb', 'usage', { modelId: 'model-X', tokens: { input: 5, output: 1, reasoning: 0, cache: { read: 0, write: 0 } }, cost: 0.01, usageKnown: true });
+    const sumAmbD = await api('/telemetry/summary?caseId=' + encodeURIComponent(caseD));
+    const sumAmbE = await api('/telemetry/summary?caseId=' + encodeURIComponent(caseE));
+    assert.ok(sumAmbD.partial === true && /ambiguous_thread_binding/.test(sumAmbD.partialReason || ''), '切案歧义绑定 → partial 具名原因');
+    assert.ok(sumAmbD.requests === 1 && sumAmbE.requests === 1, '歧义线程事件不误入任一案件');
+    assert.ok(sumAmbD.ambiguous >= 1, '歧义事件计入 ambiguous 计数');
+    await api('/threads/unbind', { caseId: caseD, threadId: 'thread-amb' });
+    await api('/threads/unbind', { caseId: caseE, threadId: 'thread-amb' });
+
+    // ===== AI 执行审计写点（K0459）=====
+    const rf1 = await request('/autofill', { caseId: caseA });
+    assert.equal(rf1.status, 501, 'autofill 落台账 501');
+    const req1 = rf1.body.requestId;
+    const req2 = (await request('/autofill', { caseId: caseA })).body.requestId;
+    assert.ok(typeof req1 === 'string' && typeof req2 === 'string' && req1 !== req2, '两条合成分配合账行');
+    const review1 = await api('/ai-requests/review', {
+      id: caseA, requestId: req1,
+      suggestion: '原建议：补充约定解除条款', finalText: '人工定稿：补充约定解除条款并核对通知期',
+      decision: 'edited', reason: '按律师意见收紧表述', inputRevision: 3,
+      objectType: 'case_note', objectId: 'note-synthetic-1', usage: { promptTokens: 120, completionTokens: 30 },
+    });
+    assert.equal(review1.status, 'reviewed', '复核后 status=reviewed');
+    assert.equal(review1.result.suggestion, '原建议：补充约定解除条款', '回查原建议');
+    assert.equal(review1.result.finalText, '人工定稿：补充约定解除条款并核对通知期', '回查人工定稿');
+    assert.equal(review1.result.decision, 'edited', '回查决定');
+    assert.equal(review1.result.reason, '按律师意见收紧表述', '回查采用理由');
+    assert.equal(review1.result.inputRevision, 3, '回查输入 revision');
+    assert.equal(review1.result.objectType, 'case_note', '回查对象类型');
+    assert.equal(review1.result.objectId, 'note-synthetic-1', '回查对象 ID');
+    assert.deepEqual(review1.result.usage, { promptTokens: 120, completionTokens: 30 }, '带 usage 的复核保留用量回执');
+    assert.equal(typeof review1.result.reviewedAt, 'number', '复核时间戳落账');
+    const review2 = await api('/ai-requests/review', {
+      id: caseA, requestId: req2,
+      suggestion: '原建议二：撤回反诉', finalText: '撤回反诉',
+      decision: 'adopted', reason: '事实与证据一致', inputRevision: 9,
+      objectType: 'case_claim', objectId: 'claim-synthetic-2',
+    });
+    assert.equal(review2.status, 'reviewed', '无 usage 复核同样 reviewed');
+    assert.ok(!Object.hasOwn(review2.result, 'usage') && review2.result.usage === undefined, '未返回 usage 不写 usage 字段（不记 0 消费）');
+    const ledgerA = await api('/ai-requests?caseId=' + encodeURIComponent(caseA));
+    const ledgerRow1 = ledgerA.requests.find((row) => row.id === req1);
+    const ledgerRow2 = ledgerA.requests.find((row) => row.id === req2);
+    assert.ok(ledgerRow1 && ledgerRow2 && ledgerRow1.status === 'reviewed' && ledgerRow2.status === 'reviewed', '/ai-requests 回查见 reviewed 行');
+    assert.equal(ledgerRow1.result.finalText, '人工定稿：补充约定解除条款并核对通知期', '/ai-requests 回查含定稿全文');
+    const audits = (await api('/audit-events?kind=ai.review&limit=20')).events;
+    const audit1 = audits.find((event) => event.subject === req1);
+    assert.ok(audit1 && audit1.payload.caseId === caseA && audit1.payload.decision === 'edited' && audit1.payload.inputRevision === 3 && audit1.payload.objectId === 'note-synthetic-1', 'ai.review 落现 audit_events 账');
+    const nf = await request('/ai-requests/review', { id: caseA, requestId: 'aireq_missing', decision: 'adopted' });
+    assert.ok(nf.status === 404 && nf.body.code === 'not_found' && nf.body.message === 'AI请求台账行不存在', '不存在的 requestId → 404 not_found AI请求台账行不存在');
+    const wrongCase = await request('/ai-requests/review', { id: caseB, requestId: req1, decision: 'adopted' });
+    assert.ok(wrongCase.status === 404 && wrongCase.body.code === 'not_found', '跨案 requestId → 404');
+    const badDecision = await request('/ai-requests/review', { id: caseA, requestId: req2, decision: 'maybe' });
+    assert.ok(badDecision.status === 400 && badDecision.body.code === 'validation_error', '非法 decision → 400 validation_error');
+    const noReqId = await request('/ai-requests/review', { id: caseA, decision: 'adopted' });
+    assert.ok(noReqId.status === 400 && noReqId.body.code === 'validation_error', '缺 requestId → 400');
+    {
+      const reg = new DatabaseSync(process.env.JUSCITE_CASES_REGISTRY_DB);
+      const now = Date.now();
+      reg.prepare("INSERT INTO case_ai_requests (id, kind, case_id, status, created_at, updated_at) VALUES (?, ?, ?, 'done', ?, ?)").run('aireq_kind_mismatch', 'reaggregate', caseA, now, now);
+      reg.close();
+      const kindMismatch = await request('/ai-requests/review', { id: caseA, requestId: 'aireq_kind_mismatch', decision: 'adopted' });
+      assert.ok(kindMismatch.status === 404 && kindMismatch.body.code === 'not_found', 'kind 不匹配的台账行 → 404');
+    }
+
+    // ---- 慢路径：2000 条事件 + 超时 partial + 超过 5000 行 partial 标记 ----
+    const caseC = await mkCase('合成案丙慢路径');
+    mkThread('thread-c1');
+    await bind(caseC, 'thread-c1');
+    const loadStart = Date.now();
+    for (let i = 0; i < 2000; i++) {
+      emit('thread-c1', 'usage', { modelId: 'synthetic-model-load', stepIndex: i, tokens: { input: 2, output: 1, reasoning: 0, cache: { read: 0, write: 0 } }, cost: 0.0001, usageKnown: true });
+    }
+    const loadMs = Date.now() - loadStart;
+    const summaryStart = Date.now();
+    const sumC = await api('/telemetry/summary?caseId=' + encodeURIComponent(caseC));
+    const summaryMs = Date.now() - summaryStart;
+    assert.equal(sumC.partial, false, '2000 条事件聚合在 10s 内完成，不标 partial');
+    assert.equal(sumC.requests, 2000, '2000 条事件全部计入请求数');
+    assert.equal(sumC.tokens.total, 6000, '2000 条事件 token 总量正确');
+    assert.equal(sumC.rows.length, 2000, '2000 行明细返回');
+    console.log('P13-W19 slow-path seed 2000 events in ' + loadMs + 'ms; summary ' + summaryMs + 'ms requests=' + sumC.requests + ' rows=' + sumC.rows.length);
+    const savedTimeout = process.env.JUSCITE_TELEMETRY_AGG_TIMEOUT_MS;
+    process.env.JUSCITE_TELEMETRY_AGG_TIMEOUT_MS = '0';
+    let timed;
+    try { timed = await api('/telemetry/summary?caseId=' + encodeURIComponent(caseC)); }
+    finally { if (savedTimeout === undefined) delete process.env.JUSCITE_TELEMETRY_AGG_TIMEOUT_MS; else process.env.JUSCITE_TELEMETRY_AGG_TIMEOUT_MS = savedTimeout; }
+    assert.equal(timed.partial, true, '超时返回 partial');
+    assert.match(timed.partialReason || '', /timeout/, 'partialReason 含超时原因');
+    assert.ok(timed.requests > 0 && timed.tokens.total > 0, '超时不返回全 0 假绿（保留已聚合批次）');
+    assert.ok(timed.requests < 2000, '超时按批次截断（不冒充全量）');
+    rawDb = new DatabaseSync(dbPath);
+    rawDb.exec('BEGIN IMMEDIATE');
+    {
+      const ins = rawDb.prepare('INSERT INTO generations (ts, agent, model, input_tokens, output_tokens, reasoning_tokens, cache_read_tokens, cache_write_tokens, cost_usd, session_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+      const baseTs = Date.now() + 100000;
+      for (let i = 0; i < 3001; i++) ins.run(baseTs + i, 'assistant', 'synthetic-model-load', 2, 1, 0, 0, 0, 0.0001, 'thread-c1');
+    }
+    rawDb.exec('COMMIT');
+    const capped = await api('/telemetry/summary?caseId=' + encodeURIComponent(caseC));
+    assert.equal(capped.partial, true, '行数超过 5000 带 partial 标记');
+    assert.match(capped.partialReason || '', /row_limit_exceeded/, 'partialReason 含 row_limit_exceeded');
+    assert.equal(capped.requests, 5001, '超 5000 仍聚合全部 5001 行');
+    assert.equal(capped.rows.length, 5000, '返回行数上限 5000');
+    assert.equal(capped.rowsTruncated, true, 'rowsTruncated 标明截断');
+
+    // ---- 取消/中止：clear abort 后不清任何行 ----
+    const clearRoute = rig.host.connectionFetchResolve('/api/juscite-cases/telemetry/clear');
+    assert.ok(clearRoute, 'telemetry clear exact 路由已注册到 G2 柜台');
+    const abortRes = await clearRoute.fetch(new Request('http://127.0.0.1/api/juscite-cases/telemetry/clear', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ caseId: caseB }), signal: AbortSignal.abort(),
+    }));
+    const abortBody = await abortRes.json();
+    assert.ok(abortRes.status === 400 && abortBody.code === 'request_aborted', 'clear abort → 400 request_aborted');
+    const afterAbortB = await api('/telemetry/summary?caseId=' + encodeURIComponent(caseB));
+    assert.ok(afterAbortB.requests === 1 && afterAbortB.tokens.total === 37 && afterAbortB.rows.length === 1, 'clear abort 后案乙一行未清');
+
+    // ---- 失败：telemetry 库文件不可写时具名失败，不静默空表；缺 env/config 不回落 cwd ----
+    {
+      const savedDataDir = process.env.JUSCITE_DATA_DIR;
+      delete process.env.JUSCITE_DATA_DIR;
+      const fakeCtx = { on: () => () => {}, effect: (setup) => { const dispose = setup(); return typeof dispose === 'function' ? dispose : () => {} } };
+      const fakeCases = { db: new DatabaseSync(':memory:'), get: () => undefined };
+      try {
+        await assert.rejects(
+          () => Promise.resolve().then(() => mountCaseTelemetry(fakeCtx, { cases: fakeCases }, { apiRoute: () => {} })),
+          /storage location unresolved|JUSCITE_DATA_DIR|dataDir/,
+          '缺 env 与 config 时具名失败（不回落 cwd）',
+        );
+        const badDir = join(rig.root, 'bad-telemetry-dir');
+        mkdirSync(badDir, { recursive: true });
+        writeFileSync(join(badDir, 'modules'), 'not-a-directory');
+        let badError = null;
+        try { mountCaseTelemetry(fakeCtx, { cases: fakeCases }, { apiRoute: () => {}, config: { dataDir: badDir } }); } catch (error) { badError = error }
+        assert.ok(badError && /telemetry db unavailable/.test(badError.message) && badError.message.includes(badDir), '遥测库不可写时具名失败（含路径），不静默空表：' + (badError?.message ?? 'no-error'));
+      } finally {
+        process.env.JUSCITE_DATA_DIR = savedDataDir;
+        try { fakeCases.db.close() } catch { /* in-memory */ }
+      }
+    }
+
+    // ---- 预期② / 开区块：构建后真实组件经 jsdom 渲染（数据来自真实隔离路由响应） ----
+    const shellRequire = createRequire(join(repo, 'shell-source', 'package.json'));
+    const { build } = shellRequire('esbuild');
+    const bundled = await build({
+      stdin: {
+        resolveDir: join(repo, 'plugins/dsh-engine/cases/client'),
+        contents: [
+          "import React from 'react'",
+          "import { createRoot } from 'react-dom/client'",
+          "import { renderTelemetrySection, renderAiReviewList } from './cases-client-source.js'",
+          "window.__mountP13W19 = (node, kind, props) => { const Root = createRoot(node); const Comp = kind === 'telemetry' ? renderTelemetrySection : renderAiReviewList; Root.render(React.createElement(Comp, props)); return Root }",
+        ].join('\n'),
+        loader: 'js',
+      },
+      bundle: true, write: false, format: 'cjs', platform: 'browser', target: 'es2022', jsx: 'automatic',
+      nodePaths: [join(repo, 'shell-source', 'node_modules')],
+      external: ['react', 'react/jsx-runtime', 'react-dom', 'react-dom/client', 'qrcode.react', 'juscite/mermaid'],
+      define: { 'process.env.NODE_ENV': JSON.stringify('production'), 'import.meta.env.MODE': JSON.stringify('production'), 'import.meta.env': JSON.stringify({ MODE: 'production' }) },
+      loader: { '.txt': 'text', '.png': 'dataurl', '.jpg': 'dataurl', '.jpeg': 'dataurl', '.gif': 'dataurl', '.svg': 'dataurl', '.woff2': 'dataurl' },
+    });
+    const harnessCode = bundled.outputFiles[0].text;
+    const savedGlobals = ['window', 'document', 'Event', 'CustomEvent', 'localStorage'].map((key) => [key, globalThis[key]]);
+    const vc = new VirtualConsole();
+    const jsdomErrors = [];
+    vc.on('jsdomError', (error) => { if (!/navigation/.test(error.message)) jsdomErrors.push(error.message); });
+    vc.on('error', (...parts) => jsdomErrors.push(parts.join(' ')));
+    const dom = new JSDOM('<!doctype html><html><body><div id="rootA"></div><div id="rootB"></div><div id="rootC"></div><div id="rootAI"></div></body></html>', { url: 'http://127.0.0.1/', virtualConsole: vc });
+    const w = dom.window;
+    globalThis.window = w;
+    globalThis.document = w.document;
+    try { globalThis.Event = w.Event; globalThis.CustomEvent = w.CustomEvent; globalThis.localStorage = w.localStorage; } catch { /* Node 自带只读全局保留 */ }
+    w.confirm = () => true;
+    const prevActEnv = globalThis.IS_REACT_ACT_ENVIRONMENT;
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    const modules = {
+      'react': shellRequire('react'),
+      'react/jsx-runtime': shellRequire('react/jsx-runtime'),
+      'react-dom': shellRequire('react-dom'),
+      'react-dom/client': shellRequire('react-dom/client'),
+      'qrcode.react': shellRequire('qrcode.react'),
+    };
+    const harnessModule = { exports: {} };
+    new Function('require', 'module', 'exports', harnessCode)((id) => {
+      if (!(id in modules)) throw new Error('synthetic module missing: ' + id);
+      return modules[id];
+    }, harnessModule, harnessModule.exports);
+    const mount = w.__mountP13W19;
+    const react = modules.react;
+    const capturedCalls = [];
+    const clientApi = async (path, body) => {
+      const response = await fetch(rig.base + '/v1/dsh/plugin-api/api/juscite-cases' + path, body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      const payload = await response.json().catch(() => ({}));
+      capturedCalls.push({ path, body, status: response.status, json: payload });
+      if (!response.ok) {
+        const error = new Error(typeof payload.error === 'string' ? payload.error : payload.message || '操作未完成');
+        error.status = response.status;
+        error.payload = payload;
+        throw error;
+      }
+      return payload;
+    };
+    const roots = [];
+    try {
+      await react.act(async () => {
+        roots.push(mount(w.document.getElementById('rootA'), 'telemetry', { caseId: caseA, api: clientApi }));
+        roots.push(mount(w.document.getElementById('rootB'), 'telemetry', { caseId: caseB, api: clientApi }));
+        roots.push(mount(w.document.getElementById('rootAI'), 'aiReviews', { caseId: caseA, api: clientApi }));
+      });
+      await react.act(async () => { await delay(250); });
+      const textA = w.document.getElementById('rootA').textContent;
+      const textB = w.document.getElementById('rootB').textContent;
+      const textAI = w.document.getElementById('rootAI').textContent;
+      assert.ok(textA.includes('用量与来源') && textA.includes('线程 2') && textA.includes('请求 4') && textA.includes('token 212'), '案甲「用量与来源」区块渲染线程/请求/token');
+      assert.ok(textA.includes('零消费') && textA.includes('价格未知'), '零费用行标「零消费」、无价格行标「价格未知」，两者不合并');
+      assert.ok(textA.includes('清除本案补充遥测'), '「清除本案补充遥测」按钮可见');
+      assert.ok(textB.includes('用量与来源') && textB.includes('线程 1') && textB.includes('请求 1'), '案乙「用量与来源」区块渲染真实聚合');
+      assert.ok(textAI.includes('AI 执行记录') && textAI.includes('原建议') && textAI.includes('人工定稿'), '「AI 执行记录」区块渲染');
+      assert.ok(textAI.includes('原建议：补充约定解除条款') && textAI.includes('人工定稿：补充约定解除条款并核对通知期'), 'reviewed 行并排显示原建议与人工定稿');
+      assert.ok(textAI.includes('决定：人工修改后采用') && textAI.includes('理由：按律师意见收紧表述') && textAI.includes('输入版本：3') && textAI.includes('对象 ID：note-synthetic-1'), 'reviewed 行显示决定/理由/输入 revision/对象 ID');
+      assert.ok(textAI.includes('无用量回执'), '未返回 usage 的行显示「无用量回执」');
+      assert.ok(textAI.includes('用量回执：') && textAI.includes('promptTokens'), '带 usage 的行显示用量回执');
+      const absent = w.document.querySelector('[data-ai-review-usage="absent"]');
+      assert.ok(absent && absent.textContent === '无用量回执', '无 usage 行文本恰为「无用量回执」不显示 0');
+      assert.deepEqual(jsdomErrors, [], 'jsdom 渲染无运行错误');
+      // partial 顶部显因
+      process.env.JUSCITE_TELEMETRY_AGG_TIMEOUT_MS = '0';
+      try {
+        await react.act(async () => {
+          roots.push(mount(w.document.getElementById('rootC'), 'telemetry', { caseId: caseC, api: clientApi }));
+        });
+        await react.act(async () => { await delay(250); });
+      } finally { if (savedTimeout === undefined) delete process.env.JUSCITE_TELEMETRY_AGG_TIMEOUT_MS; else process.env.JUSCITE_TELEMETRY_AGG_TIMEOUT_MS = savedTimeout; }
+      const textC = w.document.getElementById('rootC').textContent;
+      assert.ok(textC.includes('部分结果：') && textC.includes('aggregation_timeout'), 'partial 响应顶部显示 partial 原因');
+      // 预期③ clear：点击案甲清除按钮 → 确认文案（window.confirm 参数）→ api('/telemetry/clear') → 案甲清空、案乙不变、原生数据仍在
+      let confirmText = '';
+      w.confirm = (message) => { confirmText = String(message); return true };
+      const clearBtnA = w.document.getElementById('rootA').querySelector('[data-telemetry-clear]');
+      assert.ok(clearBtnA, '案甲清除按钮存在');
+      await react.act(async () => { clearBtnA.click(); await delay(450); });
+      assert.ok(/原生聊天|原生 usage/.test(confirmText), '清除确认文案写明原生聊天与原生 usage 账不受影响：' + confirmText);
+      const clearCall = capturedCalls.find((call) => call.path === '/telemetry/clear' && call.body?.caseId === caseA);
+      assert.ok(clearCall && clearCall.status === 200 && clearCall.json.scope === 'supplemental_telemetry_only', '点击清除经 api(/telemetry/clear) 只清补充遥测（响应 scope）');
+      assert.ok(/原生/.test(clearCall.json.message), '清除回执写明原生数据不受影响');
+      const textAAfter = w.document.getElementById('rootA').textContent;
+      assert.ok(textAAfter.includes('线程 0') && textAAfter.includes('请求 0'), '清除后案甲用量区块刷新为 0');
+    } finally {
+      try { await react.act(async () => { for (const root of roots) { try { root.unmount() } catch { /* already unmounted */ } } await delay(30) }); } catch { /* flush best-effort */ }
+      if (prevActEnv === undefined) delete globalThis.IS_REACT_ACT_ENVIRONMENT; else globalThis.IS_REACT_ACT_ENVIRONMENT = prevActEnv;
+      for (const [key, value] of savedGlobals) { if (value === undefined) delete globalThis[key]; else globalThis[key] = value; }
+      try { dom.window.close() } catch { /* jsdom */ }
+    }
+    const sumACleared = await api('/telemetry/summary?caseId=' + encodeURIComponent(caseA));
+    assert.ok(sumACleared.requests === 0 && sumACleared.turns === 0 && sumACleared.rows.length === 0, 'clear 后案甲补充遥测表清空');
+    const sumBAfter = await api('/telemetry/summary?caseId=' + encodeURIComponent(caseB));
+    assert.ok(sumBAfter.requests === 1 && sumBAfter.tokens.total === 37 && sumBAfter.rows.length === 1, 'clear 后案乙不变');
+    assert.equal(rig.store.usageEvents('thread-a1').length, 2, '案甲原生 usage 账仍在（thread-a1 两条）');
+    assert.equal(rig.store.usageEvents('thread-a2').length, 2, '案甲原生 usage 账仍在（thread-a2 两条）');
+    assert.ok(rig.store.listItemsOfTurn('turn-thread-a1').some((item) => String(item.text).includes('合成原生聊天记录')), '案甲原生聊天记录仍在');
+    const countGen = (thread) => Number(rawDb.prepare('SELECT COUNT(*) AS n FROM generations WHERE session_id = ?').get(thread).n);
+    assert.equal(countGen('thread-a1'), 0, '遥测库案甲 thread-a1 行已清'); assert.equal(countGen('thread-a2'), 0, '遥测库案甲 thread-a2 行已清');
+    assert.ok(countGen('thread-b1') >= 1, '遥测库案乙行未动');
+    const noCaseId = await request('/telemetry/summary');
+    assert.ok(noCaseId.status === 400 && noCaseId.body.code === 'validation_error', 'summary 缺 caseId → 400 validation_error');
+    const unknownCase = await request('/telemetry/summary?caseId=case_missing');
+    assert.ok(unknownCase.status === 404 && unknownCase.body.code === 'not_found', 'summary 未知案件 → 404 not_found');
+    const clearAbort2 = await api('/telemetry/clear', { caseId: caseB });
+    assert.equal(clearAbort2.scope, 'supplemental_telemetry_only', 'clear 响应 scope 明确只清补充遥测');
+    const sumBNoRoute = await api('/telemetry/summary?caseId=' + encodeURIComponent(caseB));
+    assert.equal(sumBNoRoute.requests, 0, '单独 clear 案乙亦可清空');
+
+    // ===== K0458 裁定沿用：模型选择解析与台账模型字段（真实模型对话 NOT_RUN，属 P04-W05/W06） =====
+    const catalogEnv = {
+      JUSCITE_MODEL_PROFILE_ID: 'prof19',
+      JUSCITE_MODEL_PROFILE_MODELS: 'model-A\nmodel-B',
+      JUSCITE_MODEL_PROVIDERS: JSON.stringify([
+        { providerID: 'prov-a', models: [{ modelID: 'model-A', capabilities: { structured: true, thinking: ['off'] } }] },
+        { providerID: 'prov-b', models: [{ modelID: 'model-B', capabilities: { vision: true, structured: true, thinking: ['off', 'high'] } }] },
+      ]),
+    };
+    const catalog = resolveModelCatalog('model-A', catalogEnv);
+    const selA = resolveProviderSelection('prof19::model-A', catalog);
+    const selB = resolveProviderSelection('prof19::model-B', catalog);
+    assert.deepEqual(selA, { providerID: 'prov-a', modelID: 'model-A' }, '所选模型 A 解析到真实 provider/model');
+    assert.deepEqual(selB, { providerID: 'prov-b', modelID: 'model-B' }, '切换后所选模型 B 解析到真实 provider/model');
+    assert.deepEqual(capabilitiesForModel(catalog, selB.providerID, selB.modelID), { vision: true, structured: true, thinking: ['off', 'high'] }, '结构化工具能力随所选模型 B');
+    const caseG = await mkCase('合成案庚模型台账');
+    mkThread('thread-g1');
+    await bind(caseG, 'thread-g1');
+    emit('thread-g1', 'usage', { model: 'prov-b/model-B', modelId: 'model-B', tokens: { input: 3, output: 2, reasoning: 0, cache: { read: 0, write: 0 } }, cost: 0.001, usageKnown: true });
+    const sumG = await api('/telemetry/summary?caseId=' + encodeURIComponent(caseG));
+    assert.ok(sumG.rows.length === 1 && sumG.rows[0].model === 'model-B', '台账请求记录模型字段为切换后所选模型 model-B');
+
+    // ===== K0457 裁定沿用：密钥只存宿主密钥链；诊断/请求/日志/库无明文；凭据不可用不退明文 =====
+    const SECRET = 'Synthetic-Mail-Pw-19!x8Qz';
+    const mailBase = { label: '合成邮箱', address: 'synth19@example.test', transport: 'smtp', smtp_host: '127.0.0.1', smtp_port: 2525, smtp_username: 'synth19', smtp_security: 'plain', imap_host: '', imap_port: 993, imap_username: '', imap_security: 'tls', mailbox: '' };
+    const mailSaved = await request('/mail/accounts/save', { ...mailBase, smtp_password: SECRET });
+    assert.equal(mailSaved.status, 200, '邮件账户经宿主密钥链保存成功: ' + JSON.stringify(mailSaved.body).slice(0, 140));
+    assert.ok(!JSON.stringify(mailSaved.body).includes(SECRET), '保存响应不含明文密码');
+    assert.ok(keychainOps.some(([op]) => op === 'set') && [...vault.values()].includes(SECRET), '密码只写入宿主密钥链');
+    const accountsGet = await api('/mail/accounts');
+    assert.ok(!JSON.stringify(accountsGet).includes(SECRET) && accountsGet.credential_backend === 'host-keychain', '/mail/accounts 只回凭据引用与 host-keychain 后端');
+    const regDb = new DatabaseSync(process.env.JUSCITE_CASES_REGISTRY_DB);
+    const mailRow = regDb.prepare('SELECT smtp_credential_ref FROM case_mail_accounts').get();
+    regDb.close();
+    assert.ok(mailRow && String(mailRow.smtp_credential_ref).startsWith('mail.') && !String(mailRow.smtp_credential_ref).includes(SECRET), '案件库只存凭据引用不存明文');
+    const regFile = process.env.JUSCITE_CASES_REGISTRY_DB;
+    const regBytes = Buffer.concat([readFileSync(regFile), existsSync(regFile + '-wal') ? readFileSync(regFile + '-wal') : Buffer.alloc(0)]);
+    assert.ok(!regBytes.includes(Buffer.from(SECRET)), '案件库及其 WAL 不含明文密码');
+    const telBytes = Buffer.concat([readFileSync(dbPath), existsSync(dbPath + '-wal') ? readFileSync(dbPath + '-wal') : Buffer.alloc(0)]);
+    assert.ok(!telBytes.includes(Buffer.from(SECRET)), '遥测库及其 WAL 不含明文密码');
+    const mailAudits = await api('/audit-events?kind=mail.account.save&limit=10');
+    assert.ok(!JSON.stringify(mailAudits).includes(SECRET), '审计事件不含明文密码');
+    const sumAfterMail = await api('/telemetry/summary?caseId=' + encodeURIComponent(caseG));
+    assert.ok(!JSON.stringify(sumAfterMail).includes(SECRET), '遥测聚合响应不含明文密码');
+    keychainLocked = true;
+    const SECRET2 = 'Synthetic-Mail-Pw-19!Locked9';
+    let mailFailed;
+    try { mailFailed = await request('/mail/accounts/save', { ...mailBase, address: 'synth19b@example.test', smtp_password: SECRET2 }); }
+    finally { keychainLocked = false; }
+    assert.ok(mailFailed.status === 503 && mailFailed.body.code === 'mail_keychain_unavailable' && !JSON.stringify(mailFailed.body).includes(SECRET2), '凭据不可用具名 503 且响应不退明文');
+    assert.match(mailFailed.body.message, /密钥链|凭据/, '凭据不可用错误文案具名');
+    const accountsAfterFail = await api('/mail/accounts');
+    assert.equal(accountsAfterFail.accounts.length, 1, '凭据不可用失败不建半条账户');
+    const regBytes2 = Buffer.concat([readFileSync(regFile), existsSync(regFile + '-wal') ? readFileSync(regFile + '-wal') : Buffer.alloc(0)]);
+    assert.ok(!regBytes2.includes(Buffer.from(SECRET2)), '失败路径亦不落明文密码');
+    for (const rel of ['plugins/dsh-engine/cases/telemetry.js', 'plugins/dsh-engine/cases/upstream/redline/telemetry-store.js']) {
+      const source = readFileSync(join(repo, rel), 'utf8');
+      assert.ok(!/keychain|api[_-]?key|secret|password/i.test(source), rel + ' 无 keychain/密钥取值拼进日志或响应');
+    }
+    assert.ok(outbounds.filter((host) => !/^(127\.0\.0\.1|localhost|::1)$/.test(host)).length === 0, '断网零外部模型/网络请求: ' + outbounds.join(','));
+
+    // ---- 必补·重启恢复：遥测库与台账复核记录重启后可读 ----
+    try { rawDb?.close() } catch { /* closed */ }
+    rawDb = null;
+    await rig.reopen();
+    const sumBRe = await api('/telemetry/summary?caseId=' + encodeURIComponent(caseB));
+    assert.ok(sumBRe.requests === 0, '重启后案乙亦保持已清状态（clear 落库）');
+    const sumGRe = await api('/telemetry/summary?caseId=' + encodeURIComponent(caseG));
+    assert.ok(sumGRe.requests === 1 && sumGRe.rows[0].model === 'model-B', '重启后遥测库可读（案庚）');
+    const ledgerRe = await api('/ai-requests?caseId=' + encodeURIComponent(caseA));
+    const rowRe1 = ledgerRe.requests.find((row) => row.id === req1);
+    const rowRe2 = ledgerRe.requests.find((row) => row.id === req2);
+    assert.ok(rowRe1 && rowRe1.status === 'reviewed' && rowRe1.result.finalText.includes('核对通知期') && rowRe1.result.reason === '按律师意见收紧表述' && rowRe1.result.inputRevision === 3 && rowRe1.result.objectId === 'note-synthetic-1', '重启后台账复核记录可读（建议/定稿/理由/输入版本/对象ID 完整）');
+    assert.ok(rowRe2 && rowRe2.status === 'reviewed' && !Object.hasOwn(rowRe2.result, 'usage'), '重启后无 usage 复核行仍不出现 usage 字段（不记 0 消费）');
+    const auditsRe = (await api('/audit-events?kind=ai.review&limit=20')).events;
+    assert.ok(auditsRe.some((event) => event.subject === req1), '重启后 ai.review 审计仍在');
+
+    // ===== K0456 裁定沿用：口令+TOTP、step-up、未授权写面拒、锁定不丢已保存文稿 =====
+    const outbounds2 = [];
+    const vault2 = new Map();
+    const keychain2 = { has: async (n) => vault2.has(n), get: async (n) => (vault2.has(n) ? vault2.get(n) : null), set: async (n, v) => { vault2.set(n, String(v)) }, delete: async (n) => { vault2.delete(n) } };
+    let rig2;
+    rig2 = await absorbRig({
+      prefix: 'p13w19-access-', plugins: ['cases', 'workspace'], domain: 'cases', keychain: keychain2,
+      assertOutbound: (host) => outbounds2.push(host),
+      extra: async (req, res, url, getHost) => {
+        const path = url.pathname;
+        if (path.startsWith('/v1/') && !path.startsWith('/v1/dsh/plugin-api/api/juscite-workspace/access/')) {
+          let exists = false;
+          try { exists = existsSync(join(process.env.JUSCITE_DATA_DIR, 'access-protection', 'account.json')); } catch { exists = false; }
+          if (exists) {
+            const route = getHost().connectionFetchResolve('/api/juscite-workspace/access/authorize');
+            if (!route) { res.writeHead(503, { 'content-type': 'application/json' }); res.end(JSON.stringify({ ok: false, error: 'access_protection_unavailable' })); return true; }
+            const verdict = await route.fetch(new Request('http://127.0.0.1/api/juscite-workspace/access/authorize', { headers: { cookie: req.headers.cookie || '' } }));
+            if (!verdict.ok) { await sendDshPluginResponse(res, verdict); return true; }
+            const state = await verdict.json();
+            if (state.ok !== true) { res.writeHead(503, { 'content-type': 'application/json' }); res.end(JSON.stringify({ ok: false, error: 'access_protection_unavailable' })); return true; }
+          }
+        }
+        return false;
+      },
+    });
+    try {
+      const bundle = await rig2.api('/cases/bundle', { title: '锁定不丢合成案件', party: '合成委托方', opponent: '合成对方', firstNote: '锁定前已保存的合成文稿内容' });
+      const lockedCaseId = bundle.case.id;
+      const accessCall = async (action, body, cookie) => {
+        const route = rig2.host.connectionFetchResolve('/api/juscite-workspace/access/' + action);
+        const response = await route.fetch(new Request('http://127.0.0.1/api/juscite-workspace/access/' + action, {
+          method: body === undefined ? 'GET' : 'POST',
+          headers: { ...(cookie ? { cookie } : {}), ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        }));
+        const setCookie = response.headers.getSetCookie?.()[0];
+        return { status: response.status, body: await response.json(), cookie: setCookie ? setCookie.split(';')[0] : undefined };
+      };
+      const PASSWORD = 'Synthetic-pw-19!';
+      const setup = await accessCall('setup', { username: 'synthetic19', password: PASSWORD, confirmPassword: PASSWORD });
+      assert.equal(setup.status, 200, '口令保护 setup 启用 200');
+      const cookie = setup.cookie;
+      assert.ok(cookie && cookie.startsWith('juscite_access='), 'setup 发放会话 cookie');
+      const deniedSave = await rig2.request('/workbench/save', { title: '未授权写入', party: '合成', our_role: '代理人', case_type: 'civil_first', case_status: 'draft', amount_cents: 0 });
+      assert.ok(deniedSave.status === 401 && deniedSave.body.error === 'access_login_required', '保护启用时未授权案件写面被拒 401 access_login_required');
+      const deniedClear = await rig2.request('/telemetry/clear', { caseId: lockedCaseId });
+      assert.ok(deniedClear.status === 401, '未授权遥测清除写面被拒 401');
+      const deniedReview = await rig2.request('/ai-requests/review', { id: lockedCaseId, requestId: 'x', decision: 'adopted' });
+      assert.ok(deniedReview.status === 401, '未授权 AI 复核写面被拒 401');
+      const authed = async (path, body) => {
+        const response = await fetch(rig2.base + '/v1/dsh/plugin-api/api/juscite-cases' + path, {
+          method: body === undefined ? 'GET' : 'POST',
+          headers: { cookie, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        });
+        return { status: response.status, body: await response.json() };
+      };
+      const detail0 = await authed('/cases/detail?id=' + encodeURIComponent(lockedCaseId));
+      assert.ok(detail0.status === 200 && detail0.body.notes.some((note) => note.body.includes('锁定前已保存的合成文稿内容')), '合法会话可读已保存案件与文稿');
+      const casesBefore = (await authed('/cases')).body.count;
+      const up = await accessCall('step-up', { currentPassword: PASSWORD }, cookie);
+      assert.equal(up.status, 200, '口令 step-up 成功');
+      const wrongs = [];
+      for (let i = 0; i < 5; i++) wrongs.push((await accessCall('login', { username: 'synthetic19', password: 'Wrong-pw-19!' })).status);
+      assert.ok(wrongs.every((status) => status === 401), '错误口令五次均 401: ' + wrongs.join(','));
+      const locked = await accessCall('login', { username: 'synthetic19', password: PASSWORD });
+      assert.ok(locked.status === 429 && locked.body.error === 'access_rate_limited', '五次错误口令后锁定（正确口令也 429 access_rate_limited）');
+      const deniedDuringLock = await rig2.request('/workbench/save', { title: '锁定期间未授权写入', party: '合成', our_role: '代理人', case_type: 'civil_first', case_status: 'draft', amount_cents: 0 });
+      assert.ok(deniedDuringLock.status === 401, '锁定期间未授权案件写面仍被拒');
+      const detailLocked = await authed('/cases/detail?id=' + encodeURIComponent(lockedCaseId));
+      assert.ok(detailLocked.status === 200 && detailLocked.body.notes.some((note) => note.body.includes('锁定前已保存的合成文稿内容')), '错误口令锁定期间已保存文稿可打开');
+      assert.equal((await authed('/cases')).body.count, casesBefore, '未授权写入零落库（案件数不变）');
+      assert.ok(outbounds2.filter((host) => !/^(127\.0\.0\.1|localhost|::1)$/.test(host)).length === 0, '访问保护回归断网零外部请求');
+
+      // 口令 + TOTP 登录与 step-up（受控时钟直调现 access 服务，同 P13-W112 法）
+      const totpVault = new Map();
+      const totpKeychain = {
+        get: async (name) => { if (!totpVault.has(name)) throw new Error('synthetic keychain missing: ' + name); return totpVault.get(name) },
+        set: async (name, value) => { totpVault.set(name, String(value)) },
+        delete: async (name) => { totpVault.delete(name) },
+      };
+      let t = 1_800_000_000_000;
+      const svc = createAccessService({ dataDir: join(rig2.root, 'access-totp'), keychain: totpKeychain, now: () => t });
+      const svcCall = async (token, action, body) => {
+        const response = await svc.handle(new Request('http://127.0.0.1/api/juscite-workspace/access/' + action, {
+          method: body === undefined ? 'GET' : 'POST',
+          headers: { ...(token ? { cookie: 'juscite_access=' + token } : {}), ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        }));
+        const setCookie = response.headers.getSetCookie?.()[0];
+        return { status: response.status, body: await response.json(), token: setCookie ? setCookie.split(';')[0].split('=')[1] : undefined };
+      };
+      const PW = 'Synthetic-pw-19-totp!';
+      const s1 = await svcCall(undefined, 'setup', { username: 'synthetic19t', password: PW, confirmPassword: PW });
+      assert.equal(s1.status, 200, 'TOTP 测试账户 setup 成功');
+      assert.equal((await svcCall(s1.token, 'step-up', { currentPassword: PW })).status, 200, 'TOTP 绑定前置 step-up 成功');
+      const started = await svcCall(s1.token, 'totp-start', {});
+      assert.equal(started.status, 200, 'totp-start 发放待绑密钥');
+      const totpSecret = started.body.secret;
+      const confirmed = await svcCall(s1.token, 'totp-confirm', { totpCode: totpCode(totpSecret, t) });
+      assert.ok(confirmed.status === 200 && confirmed.body.totpEnabled === true, 'totp-confirm 启用 TOTP');
+      t += 30_000;
+      const noCode = await svcCall(undefined, 'login', { username: 'synthetic19t', password: PW });
+      assert.ok(noCode.status === 401 && noCode.body.error === 'access_totp_required', '启用 TOTP 后仅口令登录被拒 access_totp_required');
+      const withTotp = await svcCall(undefined, 'login', { username: 'synthetic19t', password: PW, totpCode: totpCode(totpSecret, t) });
+      assert.ok(withTotp.status === 200 && withTotp.token, '口令+TOTP 登录成功并发放会话');
+      t += 30_000;
+      const upTotp = await svcCall(withTotp.token, 'step-up', { currentPassword: PW, totpCode: totpCode(totpSecret, t) });
+      assert.equal(upTotp.status, 200, '口令+TOTP step-up 成功');
+    } finally {
+      await rig2.close();
+    }
+  } finally {
+    try { rawDb?.close() } catch { /* closed */ }
+    await rig.close();
+  }
+});

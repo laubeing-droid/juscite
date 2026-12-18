@@ -132,6 +132,8 @@ import {createExecutionInvestigationService} from './execution-investigation.js'
 import {mountMaterialExcerpts} from './material-excerpts.js'
 import {mountMaterialPages} from './material-pages.js'
 import { mountIntake } from './intake.js'
+// P13-W19（A0757）：案件补充遥测聚合与按案清除（走本文件 apiRoute 包装注册）。
+import { mountCaseTelemetry } from './telemetry.js'
 import { mountLeaveRegister } from './leave-register.js'
 import {mountIntakeRequests} from './intake-requests.js'
 import {mountIntakeAgent} from './intake-agent.js'
@@ -696,6 +698,9 @@ export function apply(ctx, config) {
   mountCaseContracts(ctx, { cases: registry.cases, workspace: nonlit })
   mountContacts(ctx, registry)
   mountCouriers(ctx,registry,evidenceStore)
+  // P13-W19（A0757）：案件补充遥测聚合与按案清除（事件订阅 + cases 库式映射）；
+  // 路由经本文件 apiRoute 包装（/api/juscite-cases/telemetry/{summary,clear}）。
+  mountCaseTelemetry(ctx, registry, { apiRoute, config })
   // ── P07-W03：事实底稿 + 源链接编年史（单表都在 registry.cases.db；ctx.effect
   //    卸载取消 chronology 活动 run 由 chronology.js 内部登记，此处不重复）。──
   mountCaseFacts(ctx, registry)

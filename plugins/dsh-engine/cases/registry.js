@@ -651,7 +651,7 @@ function rowToAiRequest(r) {
     id: r.id,
     kind: (r.kind === 'autoFill' || r.kind === 'analyzeImportFolder' || ['recognizeContract','reaggregate','case_profile_extract'].includes(r.kind) ? r.kind : 'autoFill'),
     caseId: r.case_id, targetPath: r.target_path,
-    status: r.status === 'bridge_missing' || r.status === 'running' || r.status === 'done' || ['error','failed','aborted','stale'].includes(r.status) ? r.status : 'pending',
+    status: r.status === 'bridge_missing' || r.status === 'running' || r.status === 'done' || ['error','failed','aborted','stale','reviewed'].includes(r.status) ? r.status : 'pending',
     errorCode: r.error_code,
     result: r.result ? JSON.parse(r.result) : null,
     createdAt: r.created_at, updatedAt: r.updated_at,
@@ -1982,6 +1982,48 @@ export class CasesRegistryStore {
     return id
   }
 
+  /**
+   * P13-W19（K0459）：AI 执行审计写点——复核对照落在现 case_ai_requests 台账同一行
+   * result JSON（建议/定稿/理由/输入 revision/对象 ID/可选 usage），并记 ai.review
+   * 审计事件；未返回 usage 时不写 usage 字段（不把缺失记成 0 消费）。
+   */
+  recordAiReview(input = {}) {
+    const requestId = typeof input?.requestId === 'string' ? input.requestId.trim() : ''
+    if (!requestId) throw new NamedApiError('validation_error', 'AI复核需要 requestId')
+    const row = this.db.prepare('SELECT * FROM case_ai_requests WHERE id = ?').get(requestId)
+    if (!row || !['autoFill', 'analyzeImportFolder', 'recognizeContract'].includes(row.kind)) {
+      throw new NamedApiError('not_found', 'AI请求台账行不存在', 404)
+    }
+    if (typeof input.id === 'string' && input.id && row.case_id && row.case_id !== input.id) {
+      throw new NamedApiError('not_found', 'AI请求台账行不存在', 404)
+    }
+    if (!['adopted', 'rejected', 'edited'].includes(input.decision)) {
+      throw new NamedApiError('validation_error', 'decision 须为 adopted、rejected 或 edited')
+    }
+    const now = Date.now()
+    const result = {
+      suggestion: input.suggestion ?? null,
+      finalText: input.finalText ?? null,
+      decision: input.decision,
+      reason: input.reason ?? '',
+      inputRevision: input.inputRevision ?? null,
+      objectType: input.objectType ?? '',
+      objectId: input.objectId ?? '',
+      reviewedAt: now,
+      ...(input.usage ? { usage: input.usage } : {}),
+    }
+    this.db
+      .prepare("UPDATE case_ai_requests SET result = ?, status = 'reviewed', updated_at = ? WHERE id = ?")
+      .run(JSON.stringify(result), now, requestId)
+    this.appendAudit('ai.review', requestId, {
+      caseId: input.id,
+      decision: input.decision,
+      inputRevision: input.inputRevision,
+      objectId: input.objectId,
+    })
+    return this.getAiRequest(requestId)
+  }
+
   listAudit(opts = {}) {
     if(opts.caseId)return scopedAudit(this.db,opts)
     const limit = clampLimit(opts.limit, 200)
@@ -2994,6 +3036,15 @@ export function mountRegistryFace(ctx, config, deps = {}) {
       requests,
       count: requests.length,
     }
+  })
+
+  // P13-W19（K0459）：AI 建议人机对照写点（原建议/定稿/理由/输入 revision/对象 ID 落现台账）。
+  regRoute('/ai-requests/review', ['POST'], async (request) => {
+    const b = await readBody(request)
+    if (!b || typeof b !== 'object' || typeof b.requestId !== 'string' || !b.requestId.trim()) {
+      throw new NamedApiError('validation_error', 'AI复核需要 requestId')
+    }
+    return cases.recordAiReview(b)
   })
 
   // ---- 批5-02 W5 manifest 子资源 ----
