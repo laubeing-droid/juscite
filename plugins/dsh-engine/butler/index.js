@@ -66,6 +66,7 @@
 
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { mountTasksFace } from './tasks.js'
+import { createTicktickSync } from './ticktick.js'
 import { aggregateNotifications, createNotificationService, NOTIFICATION_KINDS, notificationToday } from './notifications.js'
 import {
   MAINT_TASK_DEFS, MAINT_TASK_IDS, MAINT_CLEANUP_IDS, MAINT_OWNER_ROUTES,
@@ -81,7 +82,7 @@ import {
 export const name = 'juscite-butler'
 
 /** 工具面 + 同源 HTTP 面（G2）+ 域存储（G5 outbox/settings/runs/meta）。 */
-export const inject = ['tools', 'connection', 'storageDomain']
+export const inject = ['tools', 'connection', 'storageDomain', 'keychain']
 
 /** 提供方标准接口基路径（#122 步3 分派行；提供方=data-provider 包）。 */
 const PROVIDER_BASE = '/v1/dsh/plugin-api/api/juscite-data-provider'
@@ -433,6 +434,42 @@ export function groupIntakeEvents(events) {
 
 /** 路由装配（apply 内调用；deps=巡检核/账本窄投影）。 */
 function setupRoutes(apiRoute, deps) {
+  // P14-W72：个人清单连接与事件流的会话主体（workspace/access/status 回环判登录）。
+  const principal = async (request, personal) => {
+    const { status, body } = await providerRead(deps.providerBase(), '/api/juscite-workspace/access/status', request.headers, '/v1/dsh/plugin-api')
+    if (status !== 200 || !body?.authenticated || !body.principalId) throw butlerError('请先登录账户与安全', 401)
+    if (personal && !body.localOwner) throw butlerError('仅本机账户可连接个人清单', 403)
+    return body.principalId
+  }
+  // P14-W72（A1040）：案件待办事件流只读分页（无 URL 令牌；授权走 cases/access/check）。
+  apiRoute('/tasks/events', ['GET'], async request => {
+    const params = new URL(request.url).searchParams
+    if ([...params.keys()].some(key => !['caseId', 'since'].includes(key))
+      || params.getAll('caseId').length !== 1 || params.getAll('since').length > 1) {
+      throw butlerError('请指定唯一案件和游标', 400)
+    }
+    await principal(request, false)
+    const caseId = params.get('caseId')
+    await deps.tasks.svc.authorizeEvents(caseId, request)
+    return json({ ok: true, ...deps.tasks.svc.listEvents(caseId, params.get('since') ?? '0') })
+  })
+  // P14-W72（A0493）：滴答清单连接配置/清单选择/同步/状态/解绑（5 条）。
+  for (const action of ['connect', 'lists', 'sync', 'status', 'disconnect']) {
+    const get = ['status', 'lists'].includes(action)
+    apiRoute('/ticktick/' + action, [get ? 'GET' : 'POST'], async request => {
+      const query = new URL(request.url).searchParams
+      if ([...query.keys()].some(key => action !== 'lists' || key !== 'account')) throw butlerError('连接参数请通过表单提交', 400)
+      try {
+        const input = get ? { account: query.get('account') } : await request.json()
+        const result = await deps.tick.dispatch(action, input, () => principal(request, true))
+        return json({ ok: true, ...result })
+      } catch (error) {
+        const code = /^tick_[a-z_0-9]+$/.test(error.code) ? error.code : 'tick_unavailable'
+        return json({ ok: false, code, error: code }, Number(error.butlerStatus || error.status) || 503)
+      }
+    })
+  }
+
   // GET /state —— 调度/设置/容量观测面（只读）。
   apiRoute('/state', ['GET', 'HEAD'], async () => {
     const settings = await deps.getSettings()
@@ -1125,7 +1162,11 @@ export function apply(ctx, config) {
 
   /* ---- 同源 HTTP 面（G2；本包自身账本 + 巡检触发；业务面零桥接） ---- */
 
+  const ticktick = createTicktickSync(ctx, { tasks, keychain: ctx.keychain })
+  ctx.effect(() => () => { void ticktick.close() })
   const deps = {
+    tasks,
+    tick: ticktick,
     getSettings,
     saveSettings,
     runPatrol,

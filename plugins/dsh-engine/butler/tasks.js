@@ -164,6 +164,41 @@ export function openTasksBoardDatabase(dbPath) {
     );
   `)
   migrateColumns(db)
+  // P14-W72（A1040）：任务事件只增流。触发器与业务写同一 SQLite 事务，
+  // 覆盖 create/derive/update/complete/setDue/remove/跨案移动；payload 仅 {}，不含正文/参数。
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS task_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      task_id TEXT NOT NULL,
+      case_id TEXT,
+      action TEXT NOT NULL,
+      payload_json TEXT NOT NULL DEFAULT '{}',
+      actor TEXT NOT NULL DEFAULT 'butler',
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS task_events_case ON task_events(case_id, id);
+    CREATE TRIGGER IF NOT EXISTS tasks_created AFTER INSERT ON tasks BEGIN
+      INSERT INTO task_events(task_id, case_id, action, created_at)
+      VALUES (NEW.id, NEW.case_id, CASE WHEN NEW.origin_kind IS NULL THEN 'create' ELSE 'derive' END, unixepoch('subsec') * 1000);
+    END;
+    CREATE TRIGGER IF NOT EXISTS tasks_changed AFTER UPDATE ON tasks BEGIN
+      INSERT INTO task_events(task_id, case_id, action, created_at)
+      SELECT OLD.id, OLD.case_id, 'move', unixepoch('subsec') * 1000 WHERE OLD.case_id IS NOT NEW.case_id;
+      INSERT INTO task_events(task_id, case_id, action, created_at)
+      VALUES (NEW.id, NEW.case_id, CASE WHEN OLD.case_id IS NOT NEW.case_id THEN 'move'
+        WHEN NEW.status = 'cancelled' THEN 'remove' ELSE 'update' END, unixepoch('subsec') * 1000);
+    END;
+    CREATE TRIGGER IF NOT EXISTS tasks_removed AFTER DELETE ON tasks BEGIN
+      INSERT INTO task_events(task_id, case_id, action, created_at)
+      VALUES (OLD.id, OLD.case_id, 'remove', unixepoch('subsec') * 1000);
+    END;
+    CREATE TRIGGER IF NOT EXISTS task_events_no_update BEFORE UPDATE ON task_events BEGIN
+      SELECT RAISE(ABORT, 'append_only');
+    END;
+    CREATE TRIGGER IF NOT EXISTS task_events_no_delete BEFORE DELETE ON task_events BEGIN
+      SELECT RAISE(ABORT, 'append_only');
+    END;
+  `)
   return db
 }
 
@@ -382,6 +417,27 @@ export function createTasksBoardService(db, deps = {}) {
   })
 
   const svc = {
+    // P14-W72（A1040）：分案事件流（since 游标按 id ASC，每批最多 200；非法案号/游标拒）。
+    listEvents(caseId, since) {
+      if (typeof caseId !== 'string' || !caseId.trim() || caseId !== caseId.trim()
+        || !/^(0|[1-9]\d*)$/.test(String(since)) || !Number.isSafeInteger(Number(since))) {
+        throw new TasksApiError('validation_error', '请提供明确的案件及有效游标', 400)
+      }
+      const events = db.prepare(`SELECT id, task_id AS taskId, case_id AS caseId, action, actor, created_at AS createdAt
+        FROM task_events WHERE case_id = ? AND id > ? ORDER BY id LIMIT 200`).all(caseId, Number(since))
+      return { events, since: events.at(-1)?.id ?? Number(since), more: events.length === 200 }
+    },
+
+    /** 事件流读授权：案号严格匹配且经现 cases access/check 回环判 view。 */
+    async authorizeEvents(caseId, request) {
+      if (!caseId || caseId !== caseId.trim()) throw new TasksApiError('validation_error', '缺少案件范围', 400)
+      const result = await providerRead(deps.config, '/v1/dsh/plugin-api/api/juscite-cases/access/check', request,
+        { resourceType: 'case', resourceId: caseId, caseId, action: 'view' })
+      if (result.status !== 200 || result.body?.allowed !== true || result.body.caseId !== caseId) {
+        throw new TasksApiError('case_view_required', '案件无权查看或不存在', 403)
+      }
+    },
+
     create(input) {
       const now = Date.now()
       const id = `task_${randomUUID()}`

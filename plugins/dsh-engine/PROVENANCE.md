@@ -5209,3 +5209,7 @@ legal-sidecar 5990687 的 plugins/legal-sidecar/skills/research-chinese-law 依 
 - `shell-source/src/main/index.ts`（modify）：ShellContext 注入 `flint={root, node}`（打包 process.resourcesPath + 私有 Node，开发 packaging/assets-src + 私有 Node）。
 - renderer：`PluginMarketplaceView.tsx` 下线推荐 npx MCP 条目与 Flint 下载式构建器，插件页默认技能面、MCP 页签跳设置 mcp；`settings-section-mcp.tsx` 增随包图表启用并核验按钮（真实调用 installOptionalMcpPackage）、本机 stdio 手动连接（保存默认停用、取消编辑）与图表导出（render_chart SVG/PNG + 来源/原始数值 JSON 回读）；`settings-section-agents.tsx` 去掉 stdio 命令 npx 缺省；`SettingsView.tsx`/`settings-section-model.tsx` 接 settingsSection=mcp 直达与 mcp 上下文；`mcp-server-policy.ts` 移除 flint-chart 联网归类。
 - 测试与基线：`PluginMarketplaceView.test.ts`、`mcp-server-policy.test.ts`（主审改口 2026-12-14：显式拒 npx/离线可用/受信固定入口/同名伪装拒绝，其他服务断言保留）；`packaging/scripts/gen-assets-manifest.mjs` 增 mcp 盘点根；`packaging/scripts/gen-notices.mjs` 增 Flint 声明节；`packaging/hashes/assets.sha256` 由 gen 刷新；`probes/absorb-P12.suite.mjs` 末尾追加 `section('P12-W87', …)`。
+
+## P14-W72 个人清单同步与任务事件
+
+核对 case-ref 231b281ae50d01828acc7bc07cee4f50664584f9，src-tauri/src/ticktick/{mod.rs:1-13,client.rs,state.rs} 为成员来源线索。根 LICENSE 与 NOTICE 标注 Required Notice: Copyright © 2026 江苏case-ref(无锡)律师事务所 · case-ref (https://lawtools.top)，PolyForm Noncommercial 1.0.0，商业用途须另获书面授权。仅核对其功能边界，未复制或翻译其源代码、测试、素材或明文凭据设计。按公开 OpenAPI 约定与本地任务模型独立实现于 butler/ticktick.js、tasks.js、index.js 和现有待办页。公开协议查阅 https://github.com/jmchilton/ghticktick/blob/main/docs/ticktick-api.md ，不采用其实现。A1040 只取事件增量和验收场景，以宿主现有授权、SQLite WAL 同事务触发器和分案轮询实现，无新增外部包。

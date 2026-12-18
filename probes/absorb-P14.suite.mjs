@@ -4178,3 +4178,284 @@ section('P14-W62','会话任务标记（分派/已读/未读）',async()=>{
     assert.equal(child.status,0,child.stderr||String(child.error))
   }finally{rmSync(root,{recursive:true,force:true,maxRetries:3,retryDelay:150})}
 })
+
+section('P14-W72','滴答清单双向同步与看板任务事件流',async()=>{
+  const {default:assert}=await import('node:assert/strict')
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {openTasksBoardDatabase,createTasksBoardService}=await import('../plugins/dsh-engine/butler/tasks.js')
+  const {createTicktickSync}=await import('../plugins/dsh-engine/butler/ticktick.js')
+  const {join}=await import('node:path')
+  const {readFileSync}=await import('node:fs')
+  const vault=new Map(),keychain={async get(k){return vault.get(k)},async set(k,v){vault.set(k,v)},async delete(k){vault.delete(k)}}
+  const original=globalThis.fetch
+  let auth='none',permit=true,remoteCalls=0
+  globalThis.fetch=async(url,options)=>{
+    const u=new URL(url.url||url)
+    if(u.origin==='https://api.dida365.com'&&u.pathname==='/open/v1/project'){
+      assert.equal(options.redirect,'error')
+      remoteCalls++
+      return Response.json([{id:'a',name:'模拟清单'}])
+    }
+    if(u.hostname!=='127.0.0.1')throw Error('offline')
+    return original(url,options)
+  }
+  const priorDb=process.env.JUSCITE_TASKS_BOARD_DB
+  delete process.env.JUSCITE_TASKS_BOARD_DB
+  let rig,db,tick
+  try{
+    rig=await absorbRig({plugins:['butler'],domain:'butler',keychain,
+      assertOutbound:domain=>assert.equal(domain,'api.dida365.com'),
+      extra:async(req,res,url)=>{
+        const send=data=>{res.setHeader('content-type','application/json');res.end(JSON.stringify(data));return true}
+        if(url.pathname.endsWith('/access/status'))return send({authenticated:auth==='good',principalId:'synthetic',localOwner:true})
+        if(url.pathname.endsWith('/access/check')){
+          const chunks=[]
+          for await(const chunk of req)chunks.push(chunk)
+          const {caseId,resourceId,resourceType,action}=JSON.parse(Buffer.concat(chunks))
+          assert.equal(resourceType,'case');assert.equal(resourceId,caseId);assert.equal(action,'view')
+          // scopeC：授权回执案号与请求案不一致（无本案 scope）也必须拒。
+          return send({caseId:caseId==='scopeC'?'scopeA':caseId,allowed:permit&&(caseId==='scopeA'||caseId==='scopeC')})
+        }
+        return false
+      }})
+    const endpoint='/tasks/events?caseId=scopeA'
+    assert.equal((await rig.request(endpoint)).status,401)
+    auth='expired';assert.equal((await rig.request(endpoint)).status,401)
+    auth='good';permit=false;assert.equal((await rig.request(endpoint)).status,403)
+    permit=true
+    assert.equal((await rig.request('/tasks/events?caseId=scopeB')).status,403)
+    assert.equal((await rig.request('/tasks/events?caseId=scopeC')).status,403)
+    assert.equal((await rig.request('/tasks/events')).status,400)
+    for(const suffix of ['&token=bad','&since=1&since=2','&caseId=scopeB','&since=-1','&since=','&since=01','&since=1.2','&since=9007199254740992'])
+      assert.equal((await rig.request(endpoint+suffix)).status,400)
+    assert.deepEqual((await rig.api(endpoint)).events,[])
+    const receipt=await rig.api('/ticktick/connect',{label:'A',token:'only-synthetic'})
+    assert.ok(!JSON.stringify(receipt).includes('only-synthetic'))
+    assert.equal(remoteCalls,0)
+    assert.equal((await rig.api('/ticktick/status')).account,receipt.account)
+    assert.equal((await rig.request('/ticktick/connect?token=bad',{label:'B',token:'synthetic-opaque'})).status,400)
+    assert.equal((await rig.api('/ticktick/lists?account='+receipt.account)).lists[0].id,'a')
+    assert.equal(remoteCalls,1)
+    await rig.api('/ticktick/disconnect',{account:receipt.account})
+    assert.equal(vault.size,0)
+    // 真实宿主禁用/再启用（disposeAllAsync + 重挂）：连接记录与钥匙串在重挂后续用。
+    const kept=await rig.api('/ticktick/connect',{label:'B',token:'only-synthetic-2'})
+    await rig.reopen()
+    assert.equal((await rig.api('/ticktick/status')).account,kept.account)
+    assert.equal(vault.size,1)
+    await rig.api('/ticktick/disconnect',{account:kept.account})
+    assert.equal(vault.size,0)
+
+    // ---- A1040：任务事件流（WAL 同事务触发器、分案授权、200 分页、续游标、跨案不串） ----
+    const file=join(rig.root,'sync.sqlite')
+    db=openTasksBoardDatabase(file);let svc=createTasksBoardService(db)
+    const reader=openTasksBoardDatabase(file)
+    try{
+      assert.equal(reader.prepare('PRAGMA journal_mode').get().journal_mode,'wal')
+      reader.exec('BEGIN')
+      assert.equal(reader.prepare('SELECT COUNT(*) n FROM tasks').get().n,0)
+      const t=svc.create({title:'保密任务内容',caseId:'scopeA'})
+      assert.equal(reader.prepare('SELECT COUNT(*) n FROM tasks').get().n,0)
+      reader.exec('COMMIT')
+      assert.equal(reader.prepare('SELECT COUNT(*) n FROM tasks').get().n,1)
+      db.exec("CREATE TRIGGER fail_event BEFORE INSERT ON task_events BEGIN SELECT RAISE(ABORT,'fault'); END")
+      assert.throws(()=>svc.remove(t.id),/fault/)
+      assert.throws(()=>svc.create({title:'不落库'}),/fault/)
+      assert.equal(svc.count(),1)
+      assert.equal(svc.listEvents('scopeA',0).events.length,1)
+      db.exec('DROP TRIGGER fail_event')
+      svc.update(t.id,{title:'新案件隐私',caseId:'scopeB',due:null})
+      svc.remove(t.id)
+      assert.deepEqual(svc.listEvents('scopeA',0).events.map(x=>x.action),['create','move'])
+      assert.deepEqual(svc.listEvents('scopeB',0).events.map(x=>x.action),['move','remove'])
+      assert.doesNotMatch(JSON.stringify(svc.listEvents('scopeA',0)),/隐私|scopeB|保密/)
+      const derived=svc.derive({caseId:'scopeA',title:'合成派生',origin:{kind:'lead-action',id:'source',action:'test'}})
+      svc.changeStatus(derived.task.id,'done')
+      assert.deepEqual(svc.listEvents('scopeA',0).events.slice(-2).map(x=>x.action),['derive','update'])
+      assert.throws(()=>db.exec('DELETE FROM task_events'),/append_only/)
+      assert.throws(()=>db.exec("UPDATE task_events SET action='update'"),/append_only/)
+      db.exec('BEGIN IMMEDIATE')
+      for(let n=0;n<202;n++)svc.create({title:'记录'+n,caseId:'scopeA'})
+      db.exec('COMMIT')
+      const page1=svc.listEvents('scopeA',0),page2=svc.listEvents('scopeA',page1.since)
+      assert.equal(page1.events.length,200);assert.equal(page2.events.length,6)
+      const ids=page1.events.concat(page2.events).map(x=>x.id)
+      assert.equal(ids.length,new Set(ids).size)
+      assert.deepEqual(ids,ids.slice().sort((a,b)=>a-b))
+      assert.deepEqual(page2,svc.listEvents('scopeA',page1.since))
+      // 两页面各自续游标：同游标同结果、无漏不倒序；旧游标单批续上新事件。
+      const pageB=svc.listEvents('scopeA',0)
+      assert.deepEqual(pageB,page1)
+      assert.deepEqual(svc.listEvents('scopeA',pageB.since),page2)
+      svc.create({title:'追加事件',caseId:'scopeA'})
+      const tail=svc.listEvents('scopeA',page2.since)
+      assert.equal(tail.events.length,1);assert.equal(tail.events[0].action,'create')
+    }finally{reader.close()}
+
+    // ---- A0493：合成滴答 OpenAPI 固定域替身（零真实外网） ----
+    const rows=new Map(),done=new Map()
+    const add=(id,title=id)=>rows.set(id,{projectId:'a',id,title,status:0})
+    let creates=0,completes=0,deletes=0,blocked=false,offline=false,lost=false,active=0,peak=0,failDelete=false,delay=false
+    const transport=async(url,opts)=>{
+      assert.equal(new URL(url).origin,'https://api.dida365.com')
+      assert.equal(opts.redirect,'error')
+      if(offline)throw Error('offline')
+      const path=new URL(url).pathname.slice('/open/v1/'.length)
+      const body=opts.body&&JSON.parse(opts.body)
+      if(path==='project')return Response.json([{id:'a',name:'合成清单'},{id:'b',name:'其他'}])
+      if(path==='project/a/data'){
+        active++;peak=Math.max(active,peak)
+        await new Promise(resolve=>setTimeout(resolve,delay?80:3));active--
+        return Response.json({project:{id:'a'},tasks:[...rows.values()]})
+      }
+      if(path==='project/b/data')return Response.json({project:{id:'b'},tasks:[]})
+      if(path==='task'){
+        const item={projectId:'a',status:0,...body,id:'written'+(++creates)}
+        rows.set(item.id,item)
+        if(lost){lost=false;throw Error('timeout')}
+        return Response.json(item)
+      }
+      const remote=path.split('/')[3]||path.split('/')[1]
+      if(opts.method==='DELETE'){
+        if(failDelete)throw Error('offline')
+        deletes++;rows.delete(remote);return new Response(null,{status:204})
+      }
+      if(path.endsWith('/complete')){
+        completes++
+        done.set(remote,{...rows.get(remote),status:2});rows.delete(remote)
+        return new Response(null,{status:204})
+      }
+      if(path.startsWith('task/')){
+        rows.set(remote,{...rows.get(remote),...body})
+        return Response.json(rows.get(remote))
+      }
+      const value=done.get(remote)||rows.get(remote)
+      return value?Response.json(value):new Response(null,{status:404})
+    }
+    const ctx={connection:{assertOutbound(domain){assert.equal(domain,'api.dida365.com');if(blocked)throw Error('offline')}}}
+    const make=()=>createTicktickSync(ctx,{tasks:{db,svc},keychain,transport})
+    tick=make();let owner='user',args={}
+    const call=(action,input={})=>tick.dispatch(action,{...args,...input},async()=>owner)
+    const sync=input=>call('sync',input)
+    const account=(await call('connect',{label:'one',token:'synthetic-opaque-001'})).account
+    args={account,project:'a'}
+    for(const item of ['old1','old2','old3'])add(item)
+    await call('connect',{consent:true,auto:true})
+    add('between')
+    offline=true;await assert.rejects(sync(),/network/)
+    assert.equal((await call('status')).baseline,false)
+    offline=false;assert.equal((await sync()).history,4)
+    assert.equal((await call('status')).items.length,0)
+    add('new')
+    const first=await sync(),local=first.items[0].local
+    assert.equal(svc.get(local).due,null)
+    assert.equal(svc.get(local).source,'ticktick')
+    assert.equal(first.items.length,1)
+    assert.equal((await sync({importIds:['old1']})).items.length,2)
+    svc.update(local,{title:'律师修改',due:'2028-02-29',caseId:null})
+    await sync()
+    assert.equal(rows.get('new').title,'律师修改')
+    assert.equal(svc.get(local).due,'2028-02-29')
+    rows.get('new').title='远端单改'
+    await sync()
+    assert.equal(svc.get(local).title,'远端单改')
+    rows.get('new').title='远端双改'
+    svc.update(local,{title:'本地双改',due:null,caseId:null})
+    const conflict=(await sync()).items.find(x=>x.local===local)
+    assert.equal(conflict.state,'conflict')
+    assert.equal(svc.get(local).title,'本地双改')
+    await sync({resolve:{local,choice:'local',expected:conflict.localValue,observed:conflict.observed}})
+    assert.equal(rows.get('new').title,'本地双改')
+    svc.complete(local);await sync()
+    assert.equal(done.get('new').status,2);assert.equal(svc.get(local).status,'done')
+    add('missing');add('moved');add('finished')
+    const before=(await sync()).items
+    done.set('moved',{...rows.get('moved'),projectId:'b'})
+    done.set('finished',{...rows.get('finished'),status:2})
+    for(const name of ['missing','moved','finished'])rows.delete(name)
+    const after=(await sync()).items
+    for(const name of ['missing','moved','finished']){
+      const x=after.find(t=>t.remote===name)
+      assert.equal(x.state,name==='finished'?'ok':'remote_missing')
+      assert.equal(svc.get(x.local).status,name==='finished'?'done':'queued')
+    }
+    const link=t=>sync({link:t.id,consent:true,expected:{title:t.title,due:null,done:t.status==='done'}})
+    const fast=svc.create({title:'即勾完成'})
+    await link(svc.complete(fast.id).task)
+    assert.equal(completes,2);assert.equal(creates,1)
+    const deleted=before.find(x=>x.remote==='old1')
+    svc.remove(deleted.local);failDelete=true
+    assert.equal((await sync()).items.find(x=>x.local===deleted.local).state,'tombstone')
+    failDelete=false;await sync();assert.equal(deletes,1)
+    const uncertain=svc.create({title:'未确认'})
+    lost=true
+    assert.equal((await link(uncertain)).items.find(x=>x.local===uncertain.id).state,'unknown')
+    await tick.close();db.close()
+    db=openTasksBoardDatabase(file);svc=createTasksBoardService(db);tick=make()
+    assert.equal(svc.listEvents('scopeA',0).events.length,200)
+    await Promise.all(Array.from({length:5},()=>sync({focus:true})))
+    assert.equal(peak,1);assert.equal(creates,2)
+    assert.equal((await call('status')).history,4)
+    const rejected=await sync({resolve:{local:uncertain.id,choice:'match',remote:'wrong',observed:null}})
+    assert.equal(rejected.items.find(x=>x.local===uncertain.id).state,'unknown')
+    const check=await sync()
+    assert.equal(creates,2)
+    const {remote,...observed}=check.candidates.find(x=>x.title==='未确认')
+    await sync({resolve:{local:uncertain.id,choice:'match',observed,remote}})
+    await sync();assert.equal(creates,2)
+    svc.update(uncertain.id,{caseId:'scopeB',title:'案件内容',due:null})
+    await sync();assert.equal(rows.get(remote).title,'未确认')
+    await assert.rejects(link(svc.get(uncertain.id)),/not_allowed/)
+    blocked=true;await assert.rejects(sync(),/tick_offline/);blocked=false
+    await call('connect',{project:'b',consent:true});assert.equal((await call('status')).items.length,0)
+    await call('connect',{project:'a',consent:true})
+    assert.ok((await call('status')).items.length>1)
+    const other=(await call('connect',{label:'two',token:'synthetic-opaque-002'})).account
+    args.account=other
+    await call('connect',{consent:true})
+    await sync();add('new','账号二')
+    const second=await sync()
+    assert.notEqual(second.items[0].local,local)
+    assert.equal(svc.get(local).title,'本地双改')
+    assert.ok(!JSON.stringify(second).includes('synthetic-opaque'))
+    delay=true;add('late')
+    const late=sync()
+    await new Promise(resolve=>setTimeout(resolve,12))
+    await Promise.all([assert.rejects(late,/session_changed/),call('disconnect')])
+    assert.ok(!db.prepare("SELECT 1 FROM tasks WHERE title='late'").get())
+    assert.ok(svc.get(second.items[0].local))
+    assert.equal(vault.size,1)
+    delay=false;args={account}
+    await call('connect')
+    await assert.rejects(call('connect',{inbox:'discover'}),/tick_consent_required/)
+    assert.equal(creates,2)
+    const test=await call('connect',{inbox:'discover',consent:true})
+    assert.equal(test.inbox,'a');assert.ok(test.probe)
+    const cleaned=await call('connect',{inbox:'cleanup',consent:true})
+    assert.equal(cleaned.probe,null);assert.ok(!rows.has(test.probe))
+    args.project='a'
+    const count=svc.count()
+    delay=true;add('revoked')
+    const revoked=sync()
+    await new Promise(resolve=>setTimeout(resolve,12));owner='other'
+    await assert.rejects(revoked,/session_changed/);assert.equal(svc.count(),count)
+    assert.equal((await call('status')).account,undefined)
+    owner='user';delay=false
+    await tick.close()
+    tick=createTicktickSync(ctx,{tasks:{db,svc},keychain,timeout:10,transport:async(url,opts)=>{
+      await new Promise((_,reject)=>opts.signal.addEventListener('abort',()=>reject(opts.signal.reason),{once:true}))
+    }})
+    const keep=setTimeout(()=>{},2000)
+    try{await assert.rejects(sync(),/network_unknown/)}finally{clearTimeout(keep)}
+    assert.equal(svc.count(),count)
+    console.log('events ACL/WAL/rollback/200-page/two-cursor; baseline+links; conflict; missing, completed, moved; retry; tombstones; focus; restart; credentials; revocation; timeout PASS')
+    await tick.close();db.close()
+    assert.ok(!readFileSync(file).includes(Buffer.from('synthetic-opaque')))
+  }finally{
+    globalThis.fetch=original
+    if(priorDb!==undefined)process.env.JUSCITE_TASKS_BOARD_DB=priorDb
+    try{await tick?.close()}catch{}
+    try{db?.close()}catch{}
+    if(rig)await rig.close()
+  }
+})

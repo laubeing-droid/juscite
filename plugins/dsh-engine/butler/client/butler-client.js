@@ -624,6 +624,168 @@ async function taskRequest(path, body, external = false) {
 }
 var priorityNames = { high: "\u9AD8", normal: "\u666E\u901A", low: "\u4F4E" };
 var taskStates = { queued: "\u5F85\u529E", done: "\u5DF2\u5B8C\u6210", cancelled: "\u5DF2\u53D6\u6D88" };
+var tickNames = {
+  ok: "\u5DF2\u540C\u6B65",
+  pending: "\u5F85\u53D1\u9001",
+  creating: "\u521B\u5EFA\u5F85\u6838\u5B9E",
+  unknown: "\u521B\u5EFA\u7ED3\u679C\u672A\u77E5\uFF0C\u8BF7\u6838\u5BF9\u8FDC\u7AEF\u7F16\u53F7\uFF0C\u52FF\u91CD\u590D\u65B0\u5EFA",
+  verify: "\u5DF2\u63D0\u4EA4\uFF0C\u5F85\u590D\u67E5",
+  retry: "\u5C1A\u672A\u786E\u8BA4\uFF0C\u8BF7\u91CD\u8BD5",
+  tombstone: "\u672C\u5730\u5DF2\u5220\u9664\uFF0C\u8FDC\u7AEF\u5220\u9664\u5F85\u6838\u9500",
+  conflict: "\u4E24\u7AEF\u4E0D\u540C\uFF0C\u8BF7\u9009\u62E9",
+  remote_missing: "\u8FDC\u7AEF\u672A\u627E\u5230\uFF0C\u53EF\u80FD\u5DF2\u5220\u9664\u3001\u5B8C\u6210\u6216\u79FB\u51FA\uFF0C\u5F85\u6838\u5B9E",
+  out_of_scope: "\u5DF2\u5173\u8054\u6848\u4EF6\u6216\u53D6\u6D88\uFF0C\u505C\u6B62\u540C\u6B65"
+};
+var tickText = (value) => value ? [value.title, value.due || "\u65E0\u65E5\u671F", value.done ? "\u5DF2\u5B8C\u6210" : "\u672A\u5B8C\u6210"].join(" \xB7 ") : "\u2014";
+function TickPanel({ tasks, refreshBoard }) {
+  const [info, setInfo] = useState2({}), [lists, setLists] = useState2([]), [error, setError] = useState2(""), [busy, setBusy] = useState2(false);
+  const [project, setProject] = useState2(""), [auto, setAuto] = useState2(false), [pending2, setPending] = useState2(null);
+  const epoch = useRef(0), last = useRef(), editing = useRef(false);
+  const base = "/v1/dsh/plugin-api/api/juscite-butler/ticktick/";
+  async function invoke(action, body = {}) {
+    const n = ++epoch.current;
+    setBusy(true);
+    setError("");
+    setPending(null);
+    const args = { account: info.account, project: info.project, ...body };
+    try {
+      const list = action === "lists";
+      const value = await taskRequest(
+        base + action + (list ? "?account=" + encodeURIComponent(info.account) : ""),
+        list || action === "status" ? void 0 : args,
+        true
+      );
+      if (epoch.current !== n) return;
+      if (list) {
+        setLists(value.lists);
+        return;
+      }
+      if (action === "connect" || action === "disconnect" || action === "status") {
+        setLists([]);
+        setProject(value.project || "");
+        setAuto(!!value.auto);
+        editing.current = false;
+      }
+      setInfo(value);
+      if (action === "sync") refreshBoard();
+    } catch (e) {
+      if (epoch.current !== n) return;
+      if (/登录|session/.test(e.message)) {
+        setInfo({});
+        setLists([]);
+      }
+      setError({
+        tick_offline: "\u5916\u90E8\u8BBF\u95EE\u5DF2\u5173\u95ED",
+        tick_network_unknown: "\u7F51\u7EDC\u4E2D\u65AD\u6216\u8D85\u65F6\uFF0C\u5199\u5165\u7ED3\u679C\u5F85\u6838\u5B9E\uFF0C\u8BF7\u590D\u67E5",
+        tick_account_exists: "\u8D26\u6237\u540D\u79F0\u6216\u4EE4\u724C\u5DF2\u767B\u8BB0\uFF0C\u8BF7\u5207\u6362\u8D26\u6237",
+        tick_unavailable: "\u5B89\u5168\u5B58\u50A8\u6216\u8FDE\u63A5\u6682\u4E0D\u53EF\u7528",
+        tick_http_401: "\u53E3\u4EE4\u5931\u6548\uFF0C\u8BF7\u5148\u89E3\u9664\u8FDE\u63A5\u518D\u6DFB\u52A0"
+      }[e.message] || e.message);
+      if (action !== "status" && action !== "lists") {
+        const now = await taskRequest(base + "status", void 0, true).catch(() => null);
+        if (now && epoch.current === n) setInfo(now);
+      }
+    } finally {
+      if (epoch.current === n) setBusy(false);
+    }
+  }
+  last.current = { invoke, refreshBoard };
+  useEffect2(() => {
+    void invoke("status");
+    return () => {
+      epoch.current++;
+    };
+  }, []);
+  useEffect2(() => {
+    if (!info.auto || !info.project) return;
+    const focus = () => {
+      if (!busy && !pending2 && !editing.current) void last.current.invoke("sync", { focus: true });
+    };
+    window.addEventListener("focus", focus);
+    return () => window.removeEventListener("focus", focus);
+  }, [busy, pending2, info.auto, info.account, info.project]);
+  const btn = (label, fn) => button(label, fn, { disabled: busy });
+  const confirm = (text, action, body) => setPending({ text, action, body });
+  const resolve = (item, choice, extra) => confirm(
+    "\u8BF7\u786E\u8BA4\u5904\u7406 " + (item.remote || item.local) + " \xB7 " + { remote: "\u4EE5\u8FDC\u7AEF\u5185\u5BB9\u66F4\u65B0\u672C\u5730", local: "\u7528\u672C\u5730\u5185\u5BB9\u8986\u76D6\u8FDC\u7AEF", delete: "\u5220\u9664\u5DF2\u53D8\u66F4\u7684\u8FDC\u7AEF\u4EFB\u52A1", detach: "\u4EC5\u89E3\u9664\u6761\u76EE\u94FE\u63A5\uFF0C\u4FDD\u7559\u4E24\u7AEF\u73B0\u6709\u5185\u5BB9", match: "\u6838\u5BF9\u5E76\u7ED1\u5B9A\u8FDC\u7AEF\u7F16\u53F7" }[choice],
+    "sync",
+    { resolve: { choice, local: item.local, observed: item.observed, expected: item.localValue, ...extra } }
+  );
+  const linked = new Set((info.items || []).map((x) => x.local));
+  const options = [...lists, ...info.inbox && !lists.some((x) => x.id === info.inbox) ? [{ id: info.inbox, name: "\u6536\u4EF6\u7BB1" }] : []];
+  return h2(
+    "details",
+    { className: "juscite-task-hint" },
+    h2("summary", null, "\u6EF4\u7B54\u6E05\u5355 \xB7 " + (info.label || "\u672A\u8FDE\u63A5") + (info.auto ? " \xB7 \u805A\u7126\u540C\u6B65\u5DF2\u542F\u7528" : "")),
+    h2("p", null, "\u4EC5\u4E2A\u4EBA\u3001\u975E\u6848\u4EF6\u5F85\u529E\u3002\u9996\u6B21\u6210\u529F\u540C\u6B65\u6309\u5F53\u65F6\u7684\u8FDC\u7AEF\u7F16\u53F7\u5EFA\u7ACB\u57FA\u7EBF\uFF0C\u8FDE\u63A5\u540E\u81F3\u9996\u6B21\u540C\u6B65\u95F4\u65B0\u589E\u7684\u4EFB\u52A1\u4E5F\u5C5E\u4E8E\u5386\u53F2\u3002\u6B64\u540E\u81EA\u52A8\u62C9\u53D6\u65B0\u4EFB\u52A1\uFF0C\u5386\u53F2\u4E8B\u9879\u53EF\u9010\u9879\u9009\u53D6\u3002"),
+    h2(
+      "form",
+      { onSubmit: (e) => {
+        e.preventDefault();
+        const form = e.currentTarget, label = form.elements.label.value, token = form.elements.token.value;
+        form.reset();
+        void invoke("connect", { label, token });
+      } },
+      h2("label", null, "\u8D26\u6237\u522B\u540D ", h2("input", { name: "label", required: true, maxLength: 60 })),
+      h2("label", null, " API \u53E3\u4EE4 ", h2("input", { name: "token", type: "password", autoComplete: "off", required: true })),
+      h2("button", { type: "submit", disabled: busy }, "\u4FDD\u5B58\u5230\u94A5\u5319\u4E32")
+    ),
+    info.accounts?.map((x) => x.id !== info.account && h2("button", { key: x.id, type: "button", disabled: busy, onClick: () => invoke("connect", { account: x.id, project: void 0 }) }, "\u5207\u6362\u81F3 " + x.label)),
+    info.account && h2(
+      "div",
+      null,
+      btn("\u83B7\u53D6\u6E05\u5355", () => invoke("lists")),
+      !info.inbox && !info.probe && btn("\u63A2\u6D4B\u6536\u4EF6\u7BB1", () => confirm("\u6B64\u64CD\u4F5C\u4F1A\u5728\u6EF4\u7B54\u521B\u5EFA\u4E00\u9879\u6D4B\u8BD5\u4EFB\u52A1\uFF0C\u8BC6\u522B\u540E\u8BF7\u6E05\u7406\u3002", "connect", { inbox: "discover", consent: true })),
+      info.probe && h2("p", null, info.probe === "unknown" ? "\u6D4B\u8BD5\u5199\u5165\u7ED3\u679C\u672A\u77E5\uFF0C\u8BF7\u5230\u6EF4\u7B54\u624B\u5DE5\u590D\u6838\u5E76\u6E05\u7406\u3002" : btn("\u6E05\u7406\u6D4B\u8BD5\u4EFB\u52A1", () => invoke("connect", { inbox: "cleanup", consent: true }))),
+      h2("label", null, "\u9009\u62E9\u6EF4\u7B54\u6E05\u5355 ", h2(
+        "select",
+        { value: project, disabled: busy, onChange: (e) => {
+          setProject(e.target.value);
+          setAuto(false);
+          editing.current = true;
+          setPending(null);
+        } },
+        h2("option", { value: "" }, "\u8BF7\u9009\u62E9"),
+        info.project && !options.some((x) => x.id === info.project) && h2("option", { value: info.project }, info.project),
+        options.map((x) => h2("option", { key: x.id, value: x.id }, x.name))
+      )),
+      h2("label", null, h2("input", { type: "checkbox", checked: auto, onChange: (e) => {
+        setAuto(e.target.checked);
+        editing.current = true;
+        setPending(null);
+      } }), "\u56DE\u5230\u5F85\u529E\u9875\u7A97\u53E3\u65F6\u540C\u6B65"),
+      project && btn("\u5E94\u7528\u6E05\u5355\u4E0E\u8BBE\u7F6E", () => confirm("\u5141\u8BB8\u4E0E api.dida365.com \u6E05\u5355 " + project + " \u53CC\u5411\u540C\u6B65\u5DF2\u94FE\u63A5\u6761\u76EE\u7684\u6807\u9898\u3001\u65E5\u671F\u548C\u5B8C\u6210\u72B6\u6001\u3002\u672C\u5730\u5220\u9664\u4F1A\u8BF7\u6C42\u8FDC\u7AEF\u5220\u9664\u3002" + (auto ? "\u5C06\u542F\u7528\u805A\u7126\u540C\u6B65\u3002" : "\u4EC5\u624B\u52A8\u3002"), "connect", { project, auto, consent: true })),
+      button("\u89E3\u9664\u8FDE\u63A5", () => confirm("\u6E05\u9664\u8BE5\u8D26\u6237\u7684\u53E3\u4EE4\u548C\u5168\u90E8\u540C\u6B65\u5173\u7CFB\uFF0C\u4FDD\u7559\u5F8B\u5E08\u539F\u4EFB\u52A1\u3002" + (info.probe ? "\u6D4B\u8BD5\u4EFB\u52A1\u987B\u624B\u5DE5\u6E05\u7406\u3002" : ""), "disconnect", { acknowledgeProbe: true }))
+    ),
+    info.project && h2(
+      "div",
+      null,
+      h2("p", null, "\u5F53\u524D\u6E05\u5355 " + info.project + " \xB7 " + (info.baseline ? "\u5386\u53F2\u57FA\u7EBF " + info.history + " \u9879" : "\u5C1A\u672A\u5EFA\u7ACB\u57FA\u7EBF") + (info.lastSync ? " \xB7 \u6700\u8FD1\u68C0\u67E5 " + new Date(info.lastSync).toLocaleString() : "") + (info.error ? " \xB7 \u4ECD\u6709\u5F85\u786E\u8BA4\u9879" : "")),
+      btn("\u7ACB\u5373\u540C\u6B65 / \u91CD\u8BD5", () => invoke("sync")),
+      tasks.filter((t) => !linked.has(t.id) && !t.caseId && !t.origin && !t.threadId && t.status !== "cancelled" && ["ticktick", "manual"].includes(t.source)).map((t) => {
+        const expected = { title: t.title, due: t.due || null, done: t.status === "done" };
+        return h2("div", { key: t.id }, btn("\u94FE\u63A5\u4E2A\u4EBA\u5F85\u529E \xB7 " + t.title, () => confirm("\u5411 " + info.label + " \u7684\u6E05\u5355 " + info.project + " \u53D1\u9001 " + tickText(expected), "sync", { link: t.id, expected, consent: true })));
+      }),
+      info.items.map((item) => h2(
+        "div",
+        { key: item.local },
+        h2("strong", null, tickNames[item.state] || item.state),
+        " \xB7 ",
+        item.remote || item.local,
+        h2("div", null, "\u672C\u5730 " + tickText(item.localValue)),
+        item.observed && h2("div", null, "\u8FDC\u7AEF " + tickText(item.observed)),
+        item.state === "conflict" && [btn("\u91C7\u7528\u672C\u5730", () => resolve(item, "local")), btn("\u91C7\u7528\u8FDC\u7AEF", () => resolve(item, "remote"))],
+        item.state === "tombstone" && item.observed && btn("\u786E\u8BA4\u8FDC\u7AEF\u5220\u9664", () => resolve(item, "delete")),
+        ["creating", "unknown"].includes(item.state) && info.candidates?.map(({ remote, ...value }) => h2("div", { key: remote }, btn("\u6838\u5BF9\u7F16\u53F7 " + remote + " \xB7 " + tickText(value), () => resolve(item, "match", { remote, observed: value })))),
+        btn("\u4EC5\u89E3\u9664\u6B64\u9879", () => resolve(item, "detach"))
+      )),
+      !info.items.some((x) => ["creating", "unknown"].includes(x.state)) && info.candidates?.map((x) => h2("div", { key: x.remote }, btn("\u5BFC\u5165\u5386\u53F2 \xB7 " + tickText(x), () => invoke("sync", { importIds: [x.remote] }))))
+    ),
+    pending2 && h2("div", { role: "alert" }, pending2.text, button("\u786E\u8BA4\u64CD\u4F5C", () => invoke(pending2.action, pending2.body)), button("\u8FD4\u56DE", () => setPending(null))),
+    busy && h2("p", { role: "status" }, "\u6B63\u5728\u6838\u5BF9\u6E05\u5355\u2026"),
+    error && h2("p", { role: "alert" }, error)
+  );
+}
 function TasksPage({ navigationTarget, onNavigateApplication } = {}) {
   const [data, setData] = useState2(null), [cases, setCases] = useState2([]), [caseError, setCaseError] = useState2("");
   const [status, setStatus] = useState2("queued"), [priority, setPriority] = useState2(""), [due, setDue] = useState2(""), [query, setQuery] = useState2("");
@@ -700,13 +862,42 @@ function TasksPage({ navigationTarget, onNavigateApplication } = {}) {
       active = false;
     };
   }, [navigationTarget?.sourceId, navigationTarget?.caseId]);
+  const latestLoad = useRef(load);
+  latestLoad.current = load;
+  const [streamError, setStreamError] = useState2("");
+  useEffect2(() => {
+    setStreamError("");
+    if (!caseId) return;
+    let stopped = false, timer2, since = 0;
+    const poll = async () => {
+      let delay = 2500;
+      try {
+        const page2 = await taskRequest("/events?" + new URLSearchParams({ caseId, since }));
+        if (stopped) return;
+        if (page2.events.length) {
+          since = page2.since;
+          if (page2.more) delay = 50;
+          await latestLoad.current();
+        }
+        if (!stopped) setStreamError("");
+      } catch (e) {
+        if (!stopped) setStreamError("\u589E\u91CF\u66F4\u65B0\u6682\u505C\uFF0C" + e.message);
+      }
+      if (!stopped) timer2 = setTimeout(poll, delay);
+    };
+    void poll();
+    return () => {
+      stopped = true;
+      clearTimeout(timer2);
+    };
+  }, [caseId]);
   const caseName = (id) => cases.find((row) => row.id === id)?.title || (id ? "\u5173\u8054\u6848\u4EF6 \xB7 " + id.slice(-6) : "\u672A\u5173\u8054\u6848\u4EF6");
   const edit = (task) => {
     setForm(task ? { ...task, due: task.due || "", caseId: task.caseId || "" } : { title: "", due: "", caseId, priority: "normal" });
     setError("");
     setNotice("");
   };
-  const sourceName = (task) => !task.origin ? "\u624B\u52A8" : task.origin.kind === "lead-action" ? "\u59D4\u6258\u6D3E\u751F" : "\u8282\u70B9\u6D3E\u751F";
+  const sourceName = (task) => task.source === "ticktick" ? "\u6EF4\u7B54\u6E05\u5355" : !task.origin ? "\u624B\u52A8" : task.origin.kind === "lead-action" ? "\u59D4\u6258\u6D3E\u751F" : "\u8282\u70B9\u6D3E\u751F";
   async function run(action, message) {
     setBusy(true);
     setError("");
@@ -775,6 +966,8 @@ function TasksPage({ navigationTarget, onNavigateApplication } = {}) {
       )
     ),
     showMaintenance ? h2(MaintenancePanel, { navigationTarget }) : null,
+    h2(TickPanel, { tasks: data?.tasks || [], refreshBoard: () => latestLoad.current() }),
+    streamError && h2("p", { role: "status" }, streamError),
     notice && h2("p", { role: "status", className: "juscite-task-notice" }, notice),
     error && h2("p", { role: "alert", className: "juscite-task-error" }, error),
     caseError && h2("p", { className: "juscite-task-hint" }, "\u6848\u4EF6\u9009\u62E9\u6682\u4E0D\u53EF\u7528\uFF1A" + caseError + "\uFF1B\u4ECD\u53EF\u767B\u8BB0\u672A\u5173\u8054\u5F85\u529E\u3002"),

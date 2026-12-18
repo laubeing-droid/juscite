@@ -18,6 +18,8 @@
   "files": [
     "index.js",
     "tasks.js",
+    "ticktick.js",
+    "client/butler-client-source.js",
     "notifications.js",
     "maintenance.js",
     "patrol-reports.js",
