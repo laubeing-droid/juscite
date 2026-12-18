@@ -6974,6 +6974,149 @@ import {Conversion} from './conversion.js'
       rows.length ? rows : h('p', { className: 'jd-muted', 'data-concept-column-empty': '1' }, '尚未定义概念列'),
       listError ? h('p', { className: 'jd-error', role: 'alert', 'data-concept-error': '1', ...(listErrorCode ? { 'data-error-code': listErrorCode } : {}) }, listError) : null)
   }
+  // ── P06-W05（A0848/A0849/A1177/A1178）：决策列面板 ──
+  // 模式开关（普通抽取/原生 Decision，未配置原生时禁用并提示 decision_unconfigured）、
+  // 阈值展示与调整、每题概率/拒答明细、回退前后答案对比；原生概率只在 transport=native
+  // 时显示，普通模式不伪造概率（显示 UNKNOWN 说明）。
+  function decisionDisplayValue(value) {
+    if (value === null || value === undefined) return '—'
+    if (typeof value === 'string') return value
+    try { return JSON.stringify(value) } catch { return String(value) }
+  }
+  function decisionProbabilityText(probabilities) {
+    if (probabilities === null || probabilities === undefined) return ''
+    try { return JSON.stringify(probabilities) } catch { return String(probabilities) }
+  }
+  function renderDecisionColumnPanel({
+    column = {}, columns = [], mode = 'plain', nativeConfigured = false,
+    decisionThreshold = 0.5, items = [], results = [], refusedQuestions = [],
+    fallbackComparison = null, probabilities = null, model = '', error = '', busy = false,
+    onChangeMode, onThresholdChange, onRun, onValidate, onBackfill,
+  } = {}) {
+    const currentMode = mode === 'native' ? 'native' : 'plain'
+    const thresholdRaw = Number(decisionThreshold)
+    const threshold = Number.isFinite(thresholdRaw) && thresholdRaw > 0 && thresholdRaw <= 1 ? thresholdRaw : 0.5
+    const columnsList = Array.isArray(columns) && columns.length ? columns : (column && Object.keys(column).length ? [column] : [])
+    const resultRows = Array.isArray(results) ? results : []
+    const itemRows = Array.isArray(items) ? items : []
+    const refusedList = Array.isArray(refusedQuestions) ? refusedQuestions : []
+    const hasNativeItem = itemRows.some(item => item && item.transport === 'native')
+    const nativeProbabilityVisible = currentMode === 'native' && hasNativeItem
+    const columnLabel = String((columnsList[0] && columnsList[0].name) || column.name || '')
+    const emitMode = next => { if (typeof onChangeMode === 'function') onChangeMode(next) }
+    const modeButtons = h('div', { className: 'jd-actions', 'data-decision-mode-switch': '1' },
+      h('button', {
+        type: 'button', disabled: busy, 'data-decision-mode': 'plain', 'aria-pressed': currentMode === 'plain' ? 'true' : 'false',
+        onClick: () => emitMode('plain'),
+      }, '普通抽取（默认模型）'),
+      h('button', {
+        type: 'button', disabled: busy || !nativeConfigured, 'data-decision-mode': 'native',
+        'aria-pressed': currentMode === 'native' ? 'true' : 'false',
+        title: nativeConfigured ? '经 turn.classification 薄通道与 postClassifierRequest 取得原生概率判定' : 'decision_unconfigured：未配置 Decision 兼容服务/模型',
+        onClick: () => { if (nativeConfigured) emitMode('native') },
+      }, '原生 Decision'),
+      !nativeConfigured
+        ? h('span', { className: 'jd-muted', 'data-decision-unconfigured-note': '1' }, '原生 Decision 未配置（decision_unconfigured）：仅普通抽取可用；普通抽取与手工填格不受影响')
+        : null)
+    const thresholdNode = h('label', { className: 'jd-muted', 'data-decision-threshold-control': '1' },
+      '判定阈值 ',
+      h('input', {
+        type: 'number', min: 0.01, max: 1, step: 0.05, value: String(threshold), disabled: busy,
+        'data-decision-threshold': '1', 'aria-label': '决策阈值（0 < 阈值 ≤ 1）',
+        onChange: event => { if (typeof onThresholdChange === 'function') onThresholdChange(Number(event.target.value)) },
+      }),
+      h('span', { 'data-decision-threshold-value': '1' }, '当前阈值 ' + String(threshold) + '（逐题按概念/题目阈值判定；仅 yes/no 类题使用）'))
+    const resultNodes = resultRows.length
+      ? resultRows.map((row, index) => {
+        const refused = row?.status === 'refused' || row?.refused === true
+        const itemNative = row?.transport === 'native'
+        const showProb = currentMode === 'native' && itemNative && !refused
+        const probabilityValue = row?.probability !== undefined ? row.probability
+          : (row?.optionProbabilities !== undefined ? row.optionProbabilities : null)
+        return h('div', {
+          key: 'dq-' + (row?.questionName || index), className: 'jd-change',
+          'data-decision-question-result': row?.questionName || String(index),
+          'data-decision-question-status': refused ? 'refused' : String(row?.status || 'answered'),
+          'data-decision-question-transport': String(row?.transport || (currentMode === 'native' ? 'native' : 'plain')),
+          ...(refused ? { 'data-decision-refused': '1' } : {}),
+        },
+          h('div', { className: 'jd-change-meta' },
+            h('strong', null, '题目 ' + String(row?.questionName || '#') + (row?.answerType ? ' · ' + String(row.answerType) : '')),
+            h('span', null, refused ? '拒答（未决，走子范围回退）' : '已答')),
+          showProb
+            ? h('div', { className: 'jd-muted', 'data-decision-probability-json': '1' },
+              '原生概率/选项：', decisionProbabilityText(probabilityValue === null ? null : (probabilityValue ?? row?.optionProbabilities ?? row?.probabilities ?? null)),
+              row?.chosenOption !== undefined && row?.chosenOption !== null ? ' · 选择 ' + String(row.chosenOption) : '',
+              row?.probability !== undefined ? ' · yes 概率 ' + String(row.probability) : '')
+            : null)
+      })
+      : itemRows.map((item, index) => {
+        const itemNative = item?.transport === 'native'
+        const showProb = currentMode === 'native' && itemNative
+        return h('div', {
+          key: 'di-' + index, className: 'jd-change',
+          'data-decision-item': String(index), 'data-decision-item-transport': String(item?.transport || 'plain'),
+        },
+          h('div', { className: 'jd-change-meta' },
+            h('strong', null, String(item?.conceptName || columnLabel || '决策列') + ' · ' + String(item?.type || '')),
+            h('span', null, itemNative ? '原生判定（transport=native）' : '普通抽取（transport=plain）')),
+          h('p', null, '值：', h('span', { 'data-decision-item-value': String(index) }, decisionDisplayValue(item?.value))),
+          showProb
+            ? h('div', { className: 'jd-muted', 'data-decision-probability-json': '1' }, '原生概率：', decisionProbabilityText(item?.probabilities),
+              item?.threshold !== undefined ? ' · 阈值 ' + String(item.threshold) : '')
+            : null)
+      })
+    const refusedNodes = refusedList.length
+      ? h('div', { 'data-decision-refused-list': '1' },
+        h('strong', null, '未决/拒答题（' + refusedList.length + '）：'),
+        refusedList.map((name, index) => h('span', { key: 'rf-' + index, 'data-decision-refused-question': String(name) }, String(name) + (index < refusedList.length - 1 ? '、' : ''))))
+      : null
+    const compareRows = fallbackComparison
+      ? (Array.isArray(fallbackComparison) ? fallbackComparison : (Array.isArray(fallbackComparison.rows) ? fallbackComparison.rows : []))
+      : []
+    const compareNode = compareRows.length
+      ? h('div', { 'data-decision-fallback-compare': '1' }, [
+        h('strong', { key: 'fb-title' }, '回退前后答案对比（仅拒答子范围交备用模型）'),
+        ...compareRows.map((row, index) => h('div', {
+          key: 'fb-' + index, className: 'jd-muted', 'data-decision-fallback-row': row?.questionName || String(index),
+        },
+        h('span', null, String(row?.questionName || ('题 ' + index)) + '：'),
+        h('span', { 'data-decision-fallback-before': '1' }, '回退前 ' + decisionDisplayValue(row?.before ?? '未决/拒答')),
+        ' → ',
+        h('span', { 'data-decision-fallback-after': '1' }, '回退后 ' + decisionDisplayValue(row?.after ?? '仍未决')))),
+      ])
+      : null
+    const probabilityNotice = currentMode === 'plain' && !nativeProbabilityVisible
+      ? h('p', { className: 'jd-muted', 'data-decision-probability-hidden': '1' }, '普通模式不显示概率：默认模型能交同一 typed 值，但原生概率 UNKNOWN，不伪等价。')
+      : null
+    const errorNode = conceptErrorText(error)
+      ? h('p', { className: 'jd-error', role: 'alert', 'data-decision-error': '1', 'data-error-code': conceptErrorCode(error) }, conceptErrorText(error))
+      : null
+    return h('div', {
+      className: 'jd-column-editor jd-decision-column-panel',
+      'data-decision-column-panel': '1',
+      'data-decision-mode': currentMode,
+      'data-decision-native-configured': nativeConfigured ? '1' : '0',
+      'data-decision-model': String(model || ''),
+    },
+      h('div', { className: 'jd-change-meta' },
+        h('strong', null, '决策列面板' + (columnLabel ? ' · ' + columnLabel : '')),
+        h('span', null, '普通抽取 / 原生 Decision（可选）；阈值 ' + String(threshold) + '；每题带选项与阈值')),
+      modeButtons,
+      thresholdNode,
+      probabilityNotice,
+      hasNativeItem && currentMode === 'native'
+        ? h('span', { className: 'jd-muted', 'data-decision-transport': 'native' }, 'transport=native · 模型 ' + String(model || '（未标注）'))
+        : h('span', { className: 'jd-muted', 'data-decision-transport': 'plain' }, 'transport=plain'),
+      h('div', { 'data-decision-results': '1' }, resultNodes.length ? resultNodes : (itemRows.length ? [] : h('p', { className: 'jd-muted' }, '尚无判定结果'))),
+      refusedNodes,
+      compareNode,
+      errorNode,
+      h('div', { className: 'jd-actions' },
+        h('button', { type: 'button', disabled: busy || columnsList.length === 0, 'data-decision-run': '1', onClick: () => { if (typeof onRun === 'function') onRun({ mode: currentMode, threshold }) } }, busy ? '判定中…' : '运行决策列'),
+        h('button', { type: 'button', disabled: busy || columnsList.length === 0, 'data-decision-validate': '1', onClick: () => { if (typeof onValidate === 'function') onValidate({ mode: currentMode, threshold }) } }, '校验配置'),
+        onBackfill ? h('button', { type: 'button', disabled: busy, 'data-decision-backfill': '1', onClick: () => onBackfill({ mode: currentMode, threshold }) }, '回填拒答子范围') : null))
+  }
   function renderColumnEditor({ columns = [], onChange, onSave, error = '', busy = false, dirty = false, presets = [], onDraftPrompt, drafting = -1, draftMeta = {} } = {}) {
     const update = (index, patch) => onChange && onChange(columns.map((column, i) => (i === index ? { ...column, ...patch } : column)).map((column, i) => ({ ...column, index: i })))
     const applyPreset = (index, presetName) => {
@@ -7401,7 +7544,7 @@ import {Conversion} from './conversion.js'
   }
 
   const css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}.jd-snapshot-row{display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:2px 0}.jd-decision-accepted{color:#277244}.jd-decision-rejected{color:#a13f3f}.jd-decision-pending{color:var(--ds-text-muted)}.jd-cr-row{display:flex;align-items:center;gap:8px;font-size:13px;flex-wrap:wrap;margin:4px 0}.jd-cr-row input,.jd-cr-row select{font:inherit;font-size:13px;padding:5px 8px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:4px;max-width:220px}.jd-neg-chip{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;border:1px solid var(--ds-border)}.jd-neg-proposed{background:#FFF7E0;border-color:#E0C97F}.jd-neg-agreed{background:#E6F4EA;border-color:#7FA98B}.jd-neg-rejected{background:#FDECEA;border-color:#D99A94}.jd-neg-parked{background:#EEF0F3;border-color:#AAB2BD}.jd-neg-suggested{outline:2px dashed #E0C97F;outline-offset:1px}.jd-neg-confirmed{outline:2px solid #7FA98B;outline-offset:1px}.jd-matrix-table-wrap{max-height:420px;overflow:auto;margin:8px 0}.jd-matrix-table{border-collapse:collapse;width:100%;font-size:12px}.jd-matrix-table th,.jd-matrix-table td{border:1px solid var(--ds-border);padding:4px 6px;vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere}.jd-matrix-table th{position:sticky;top:0;background:var(--ds-surface-card)}.jd-column-editor input,.jd-column-editor select,.jd-column-editor textarea{font:inherit;font-size:12px;margin:2px 4px 2px 0;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:4px}.jd-column-editor textarea{width:100%}.jd-matrix-cell-stale{background:#FFF7E0}.mc-cell{position:relative;font-size:12px;line-height:1.5}.mc-cell-row{display:flex;align-items:center;gap:6px;min-height:24px;cursor:pointer;padding:2px 4px;border-radius:4px}.mc-cell-row:hover{background:var(--ds-surface-subtle)}.mc-cell-collapsed{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mc-flag{display:inline-flex;align-items:center;gap:2px;font-size:10px;padding:1px 5px;border-radius:9px;border:1px solid transparent;flex:none}.mc-flag-green{background:#E6F4EA;border-color:#7FA98B;color:#1F5E35}.mc-flag-grey{background:#EEF0F3;border-color:#AAB2BD;color:#4A5563}.mc-flag-yellow{background:#FFF7E0;border-color:#E0C97F;color:#6E5510}.mc-flag-red{background:#FDECEA;border-color:#D99A94;color:#8E2620}.mc-flag-label{font-weight:600}.mc-cell-overlay{position:absolute;left:0;top:0;z-index:50;min-width:260px;max-width:520px;background:var(--ds-surface-card);border:1px solid var(--ds-border);border-radius:5px;box-shadow:0 6px 18px rgba(0,0,0,.14)}.mc-cell-overlay-body{position:relative;padding:8px 12px 8px 8px;max-height:320px;overflow:auto}.mc-cell-overlay-footer{display:flex;justify-content:flex-end;padding:4px 8px;border-top:1px solid var(--ds-border)}.mc-see-details{display:inline-flex;align-items:center;gap:4px;font:inherit;font-size:11px;background:transparent;border:0;color:var(--ds-text-muted);cursor:pointer}.mc-expand-icon{width:12px;height:12px}.mc-pill{display:inline-block;padding:1px 6px;border-radius:9px;font-size:10px;font-weight:600;line-height:1.4;margin:0 2px}.mc-pill-yes{background:#E6F4EA;color:#1F5E35}.mc-pill-no{background:#FDECEA;color:#8E2620}.mc-pill-muted{background:#EEF0F3;color:#4A5563}.mc-pill-currency{background:#E8F0FE;color:#1B4B9A}.mc-pill-tag-0{background:#E8F0FE;color:#1B4B9A}.mc-pill-tag-1{background:#F3E8FD;color:#5B2A86}.mc-pill-tag-2{background:#FDE8F1;color:#8E2663}.mc-pill-tag-3{background:#FFF0E0;color:#8A4A12}.mc-pill-tag-4{background:#E0F5F2;color:#1F6057}.mc-pill-tag-5{background:#FFF7E0;color:#6E5510}.mc-pill-tag-6{background:#E8E9FD;color:#33347E}.mc-pill-tag-7{background:#FDE8E8;color:#8E2620}.mc-citation-marker{display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:50%;background:#E3E6EA;color:#3C4652;font-size:9px;font-weight:600;margin:0 2px;vertical-align:super;cursor:pointer}.mc-citation-marker:hover{background:#CDD2D8}.mc-md-p{margin:0 0 4px}.mc-md-ul{list-style:disc;padding-left:16px;margin:2px 0}.mc-md-ol{list-style:decimal;padding-left:16px;margin:2px 0}.mc-md-code{background:#EEF0F3;padding:1px 3px;border-radius:3px;font-family:ui-monospace,monospace;font-size:11px}.mc-md-link{color:#1B4B9A;text-decoration:underline}.mc-cell-generating .mc-skeleton,.mc-skeleton{height:14px;width:100%;border-radius:4px;background:#EEF0F3;animation:mc-pulse 1.4s ease-in-out infinite}@keyframes mc-pulse{0%,100%{opacity:1}50%{opacity:.45}}.mc-cell-error{display:flex;align-items:center;gap:4px;color:#8E2620}.mc-error-icon{width:14px;height:14px}.mc-cell-pending,.mc-cell-empty{min-height:18px}.mc-verification{font-size:10px;padding:1px 5px;border-radius:4px;border:1px solid var(--ds-border);color:var(--ds-text-muted);flex:none}.mc-verification-needs_review{background:#FFF7E0;border-color:#E0C97F;color:#6E5510}.mc-verification-ok{background:#E6F4EA;border-color:#7FA98B;color:#1F5E35}.mc-reasoning{margin-top:6px;font-size:11px;color:var(--ds-text-muted)}.mc-reasoning summary{cursor:pointer}.mc-stale{color:#8E2620}.mc-cell-citations-row{margin-top:4px}.jd-matrix-chat{margin-top:10px;border:1px solid var(--ds-border);border-radius:6px;padding:10px 12px}.jd-chat-ref{font:inherit;font-size:11px;padding:1px 5px;margin:0 2px;border-radius:8px;background:#E8F0FE;color:#1B4B9A;border:1px solid #B9CDF5;cursor:pointer}.jd-chat-ref-stale{background:#FFF7E0;border-color:#E0C97F;color:#6E5510}.jd-matrix-cell-located{outline:2px solid var(--ds-accent);outline-offset:-2px}.jd-matrix-cell-regen{font:inherit;font-size:10px;padding:1px 5px;margin-top:3px;border:1px solid var(--ds-border);border-radius:4px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}`
-  export default { name: 'juscite-docs-client', inject: ['slots'], classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, DraftJobsPanel, AiSessionResumePanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, officeKindOf, officeFileTypeOf, zipMagicOk, verifyFrozenLocator, buildChatAttachment, PPTX_METHOD_GUIDE, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, renderDeliveriesPanel, deliveryPane, renderSummaryPanel, renderWorkReportPanel, renderReportExportActions, ExportWordAction, ExportHtmlAction, buildReportHtml, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderLitigationPanel, renderSpecializedPanel, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiButler, renderStanceConfirmPanel, renderDeliverySetPanel, renderMemoView, renderVerifyReportView, renderInsightPanel, MatrixPage, renderRunSteps, renderAttempt, matrixStepStrict, MatrixReviewPage, renderMatrixTable, renderColumnEditor, renderCellByDto, renderConceptColumnEditor, renderTypedCellInput, renderExportButton, renderGenerateControls, pollMatrixStatus, renderChatPanel, matrixApplyPresetOnRename, presetForTitle, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, apply(ctx) {
+  export default { name: 'juscite-docs-client', inject: ['slots'], classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, DraftJobsPanel, AiSessionResumePanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, officeKindOf, officeFileTypeOf, zipMagicOk, verifyFrozenLocator, buildChatAttachment, PPTX_METHOD_GUIDE, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, renderDeliveriesPanel, deliveryPane, renderSummaryPanel, renderWorkReportPanel, renderReportExportActions, ExportWordAction, ExportHtmlAction, buildReportHtml, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderLitigationPanel, renderSpecializedPanel, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiButler, renderStanceConfirmPanel, renderDeliverySetPanel, renderMemoView, renderVerifyReportView, renderInsightPanel, MatrixPage, renderRunSteps, renderAttempt, matrixStepStrict, MatrixReviewPage, renderMatrixTable, renderColumnEditor, renderCellByDto, renderConceptColumnEditor, renderTypedCellInput, renderDecisionColumnPanel, renderExportButton, renderGenerateControls, pollMatrixStatus, renderChatPanel, matrixApplyPresetOnRename, presetForTitle, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, apply(ctx) {
     ctx.effect(() => { const style = document.createElement('style'); style.textContent = css; document.head.append(style); return () => style.remove() }, undefined, 'application')
     ctx.effect(() => renderReportExportActions(ctx), undefined, 'application')
     ctx.slots.register({ name: 'sidebar.pages', key: 'docs-writing', id: 'docs-writing', scope: 'application', keepAlive: true, category: 'documents', label: '文书起草', order: 20 }, props => h(DocsPage, props))

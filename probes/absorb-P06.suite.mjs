@@ -7522,3 +7522,1071 @@ section('P06-W04', 'ContextGem 类型化概念层：七类概念列、对象概�
     await rig.close();
   }
 });
+
+
+// ---------------------------------------------------------------------------
+// P06-W05 矩阵决策模型：封闭问题判定、拒答回退、问答模板与可选原生分类通道
+// 合成材料：合成矩阵布尔列（「合同是否约定保密期」）/单选列（三选项）/评分列（1–5）；
+// 合成判定回调可编程返回全答/部分拒答/概率越界样本；假 postClassifierRequest / 假 turn
+// 捕获原生请求。absorbRig({plugins:['docs']}) 隔离 DB + finally close。
+// ---------------------------------------------------------------------------
+section('P06-W05', '矩阵决策模型：封闭问题判定、拒答回退、问答模板与可选原生分类通道', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { readFileSync, existsSync, mkdtempSync, rmSync, readdirSync } = await import('node:fs');
+  const { join, dirname, resolve } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const { createRequire } = await import('node:module');
+  const { runInNewContext } = await import('node:vm');
+  const { DatabaseSync } = await import('node:sqlite');
+  const { createServer } = await import('node:http');
+  const { once } = await import('node:events');
+  const { spawn } = await import('node:child_process');
+
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const D = await import('../plugins/dsh-engine/docs/upstream/contextgem/decisions.js');
+  const P = await import('../plugins/dsh-engine/docs/upstream/contextgem/extraction-prompts.js');
+  const M = await import('../plugins/dsh-engine/docs/matrix.js');
+  const { PiDelegate, resolveDecisionProfile } = await import('../runtime/dist/delegate/pi-delegate.js');
+  const { openStore } = await import('../runtime/dist/store/db.js');
+  const { EventBus } = await import('../runtime/dist/server/events.js');
+  const { TurnManager } = await import('../runtime/dist/delegate/turn-manager.js');
+  const { createHttpServer } = await import('../runtime/dist/server/http-server.js');
+  const { ApprovalGate } = await import('../runtime/dist/server/approval-gate.js');
+  const { UserInputGate } = await import('../runtime/dist/server/user-input-gate.js');
+
+  const expectCode = (fn, code, label) => {
+    let error = null;
+    try { fn() } catch (caught) { error = caught; }
+    assert.ok(error, label + ' 应抛错');
+    assert.equal(error.code, code, label + ' 具名 code=' + code + '（实际 ' + error.code + '）');
+    return error;
+  };
+  const expectResultCode = (result, code, label) => {
+    assert.equal(result.ok, false, label + ' rejected');
+    assert.equal(result.code, code, label + ' code=' + code + '（实际 ' + result.code + '）');
+    assert.ok(typeof result.error === 'string' && result.error.length > 0, label + ' 有错误描述');
+  };
+  const plainModel = (handler) => ({
+    complete: async (input) => {
+      const user = JSON.parse(String((input.messages || []).find(message => message.role === 'user')?.content ?? '{}'));
+      const value = await handler(user, input);
+      if (value && typeof value.text === 'string') return value;
+      return { text: JSON.stringify(value), model: input.model, usage: { promptTokens: 4, completionTokens: 2, totalTokens: 6 }, durationMs: 1 };
+    },
+  });
+  const boolDef = { id: 'dec-bool', name: '合同是否约定保密期', description: '合同是否约定保密期', type: 'bool', decisionThreshold: 0.6 };
+  const choiceDef = { id: 'dec-choice', name: '合同级别', description: '合同级别单选', type: 'labels', labels: ['甲', '乙', '丙'], classificationType: 'multi_class' };
+  const ratingDef = { id: 'dec-rating', name: '风险评分', description: '风险评分 1 到 5', type: 'rating', ratingScale: { start: 1, end: 5 } };
+  const multiLabelDef = { id: 'dec-ml', name: '适用标签', description: '适用标签多选', type: 'labels', labels: ['高', '中', '低'], classificationType: 'multi_label' };
+  const responseFor = (answers) => ({ answers });
+
+  // ===== 1. 模板 A0850 + 纯函数构造/阈值/转换/具名拒绝 A0848 =====
+  for (const name of ['buildConceptQuestions', 'buildAspectQuestions', 'convertConceptAnswers', 'convertAspectAnswer', 'getDecisionThreshold', 'validateAnswers', 'askFallbacksAboutRefused', 'getOptionProbabilitiesByLabels', 'getAnswersByQuestionNames', 'getRequestQuestion', 'getConceptQuestionName', 'getAspectQuestionName', 'getSentencePosition', 'isWholeParagraphSentence', 'getParagraphTextForAspects', 'getSentenceTextForAspects', 'copyAspectForFallback', 'chunkQuestions', 'runAspectDecisions']) {
+    assert.equal(typeof D[name], 'function', 'decisions.js 导出函数：' + name);
+  }
+  for (const name of ['decisionAspectQuestionPrompt', 'decisionConceptQuestionPrompt']) {
+    assert.equal(typeof P[name], 'function', 'extraction-prompts.js 决策模板导出：' + name);
+  }
+  for (const name of ['decisionColumnConfig', 'runDecisionColumn', 'resolveDecisionProfileConfig']) {
+    assert.equal(typeof M[name], 'function', 'matrix.js 决策导出函数：' + name);
+  }
+  const aspectP = (textUnit, hasAdditionalContext) => P.decisionAspectQuestionPrompt({ textUnit, hasAdditionalContext, aspectName: '付款义务', aspectDescription: '是否约定付款' });
+  assert.ok(aspectP('paragraph', false).includes('The text is one paragraph of a document. Decide whether the paragraph is relevant to the aspect below.'), 'aspect 模板：段/无上下文分支');
+  assert.ok(aspectP('paragraph', true).includes('additional context of the paragraph, such as its formatting, list context or table position'), 'aspect 模板：段/有上下文分支');
+  assert.ok(aspectP('sentence', false).includes('The text has one sentence of a document and the paragraph that the sentence is from'), 'aspect 模板：句/无上下文分支');
+  assert.ok(aspectP('sentence', true).includes('additional context of the sentence, of the paragraph, or of both'), 'aspect 模板：句/有上下文分支');
+  assert.ok(aspectP('sentence', true).includes('Aspect name: 付款义务') && aspectP('sentence', true).includes('Aspect description: 是否约定付款') && aspectP('sentence', true).includes('Answer "yes" if the sentence addresses or clearly relates to the aspect. Answer "no" if it does not.'), 'aspect 模板占位与末尾句原文');
+  const conceptP = (questionType, extra = {}) => P.decisionConceptQuestionPrompt({ questionType, conceptName: '保密', conceptDescription: '是否约定保密期', ...extra });
+  assert.ok(conceptP('boolean').includes('Decide whether the statement in the concept description below is true according to the text.'), 'concept 模板 boolean 分支');
+  assert.ok(conceptP('multi_class').includes('Classify the text by selecting exactly one of the options, based on the concept below.'), 'concept 模板 multi_class 分支');
+  assert.ok(conceptP('multi_label', { label: '高风险' }).includes('Label: 高风险') && conceptP('multi_label', { label: '高风险' }).includes('The other labels of the concept are decided separately: several labels, or none, may apply.'), 'concept 模板 multi_label 标签行原文');
+  assert.ok(conceptP('rating', { ratingStart: 1, ratingEnd: 5 }).includes('Rate the text on a scale from 1 to 5, based on the concept below.') && conceptP('rating', { ratingStart: 1, ratingEnd: 5 }).includes('Select the level of the scale that fits the text best.'), 'concept 模板 rating 量表分支');
+  expectCode(() => P.decisionConceptQuestionPrompt({ questionType: 'bogus' }), 'invalid_question_type', '模板未知题型具名拒');
+  expectCode(() => P.decisionAspectQuestionPrompt({ textUnit: 'bogus' }), 'invalid_decision_text_unit', '模板未知 textUnit 具名拒');
+
+  const boolQuestions = D.buildConceptQuestions([M.defineConceptColumn(boolDef)]);
+  assert.equal(boolQuestions.length, 1);
+  assert.equal(boolQuestions[0].name, 'C0');
+  assert.equal(boolQuestions[0].kind, 'predicate');
+  assert.equal(boolQuestions[0].threshold, 0.6, '概念阈值覆盖进入问题');
+  assert.deepEqual(boolQuestions[0].options, []);
+  assert.ok(boolQuestions[0].prompt.includes('Decide whether the statement in the concept description below is true according to the text.'), '问题 prompt 由模板生成');
+  const choiceQuestions = D.buildConceptQuestions([M.defineConceptColumn(choiceDef)]);
+  assert.equal(choiceQuestions[0].kind, 'choice');
+  assert.deepEqual(choiceQuestions[0].options.map(option => option.label), ['甲', '乙', '丙'], '单选问题三选项');
+  assert.equal(choiceQuestions[0].threshold, 0.5);
+  const multiLabelQuestions = D.buildConceptQuestions([M.defineConceptColumn(multiLabelDef)]);
+  assert.deepEqual(multiLabelQuestions.map(question => question.name), ['C0-L0', 'C0-L1', 'C0-L2'], 'multi_label 逐标签提问三问');
+  assert.ok(multiLabelQuestions[0].prompt.includes('Label: 高'), 'multi_label 提示带标签');
+  const ratingQuestions = D.buildConceptQuestions([M.defineConceptColumn(ratingDef)]);
+  assert.equal(ratingQuestions[0].kind, 'score');
+  assert.deepEqual(ratingQuestions[0].options.map(option => option.value), [1, 2, 3, 4, 5], '评分 1–5 级别升序');
+  assert.equal(ratingQuestions[0].options[0].description, '1 on a scale from 1 to 5');
+  expectCode(() => D.buildConceptQuestions([{ id: 'bad', name: '坏', description: 'x', type: 'str' }]), 'unsupported_concept_type', '决策不支持的 str 概念具名拒');
+  expectCode(() => M.defineConceptColumn({ name: '坏阈值', description: 'x', type: 'bool', decisionThreshold: 2 }), 'invalid_decision_threshold', 'bool 概念坏阈值具名拒');
+  expectCode(() => M.defineConceptColumn({ name: '坏阈值2', description: 'x', type: 'labels', labels: ['a', 'b'], classificationType: 'multi_class', decisionThreshold: 0.7 }), 'invalid_decision_threshold', 'multi_class 不接受阈值覆盖');
+
+  const boolCol = M.defineConceptColumn(boolDef);
+  const boolPlainCol = M.defineConceptColumn({ id: 'dec-bool-plain', name: '默认阈值布尔', description: '默认阈值 0.5', type: 'bool' });
+  const convBool = (p, col = boolPlainCol, threshold = 0.5) => D.convertConceptAnswers(col, 0, { C0: { name: 'C0', kind: 'predicate', probability: p } }, threshold);
+  assert.equal(convBool(0.49)[0], false, 'Boolean 0.49 → false（默认 0.5）');
+  assert.equal(convBool(0.5)[0], true, 'Boolean 0.5 → true（默认 0.5 含等号）');
+  assert.equal(convBool(0.6, boolCol)[0], true, '概念阈值 0.6：0.6 → true');
+  assert.equal(convBool(0.59, boolCol)[0], false, '概念阈值 0.6：0.59 → false');
+  assert.deepEqual(convBool(0.6, boolCol)[1], { true: 0.6, false: 0.4 }, 'Boolean 概率 {true,false} 原样键');
+  const choiceCol = M.defineConceptColumn(choiceDef);
+  const mcProb = { 甲: 0.4, 乙: 0.4, 丙: 0.2 };
+  const mcConv = D.convertConceptAnswers(choiceCol, 0, { C0: { name: 'C0', kind: 'choice', optionProbabilities: mcProb, chosenOption: '甲' } });
+  assert.deepEqual(mcConv[0], ['甲'], '单选概率并列取标签顺序第一（稳定）');
+  assert.deepEqual(mcConv[1], mcProb, '单选概率按选项键保留');
+  const ratingCol = M.defineConceptColumn(ratingDef);
+  const ratingProb = { 1: 0.1, 2: 0.4, 3: 0.4, 4: 0.05, 5: 0.05 };
+  const ratingConv = D.convertConceptAnswers(ratingCol, 0, { C0: { name: 'C0', kind: 'score', optionProbabilities: ratingProb } });
+  assert.equal(ratingConv[0], 2, '评分概率并列取量表升序第一（稳定）');
+  assert.deepEqual(ratingConv[1], ratingProb, '评分各级概率不丢');
+  const mlCol = M.defineConceptColumn(multiLabelDef);
+  const mlConv = D.convertConceptAnswers(mlCol, 0, {
+    'C0-L0': { name: 'C0-L0', kind: 'predicate', probability: 0.9 },
+    'C0-L1': { name: 'C0-L1', kind: 'predicate', probability: 0.5 },
+    'C0-L2': { name: 'C0-L2', kind: 'predicate', probability: 0.1 },
+  }, 0.5);
+  assert.deepEqual(mlConv[0], ['高', '中'], 'multi_label 阈值以上标签按标签顺序');
+  assert.equal(D.convertConceptAnswers(mlCol, 0, {
+    'C0-L0': { name: 'C0-L0', kind: 'predicate', probability: 0.1 },
+    'C0-L1': { name: 'C0-L1', kind: 'predicate', probability: 0.2 },
+    'C0-L2': { name: 'C0-L2', kind: 'predicate', probability: 0.3 },
+  }, 0.5), null, 'multi_label 全否 → 无项（不伪造空 labels 值）');
+
+  expectCode(() => convBool(NaN), 'invalid_probability', 'NaN 概率具名拒');
+  expectCode(() => convBool(Infinity), 'invalid_probability', 'Infinity 概率具名拒');
+  expectCode(() => convBool(true), 'invalid_probability', '布尔概率具名拒');
+  expectCode(() => convBool('0.5'), 'invalid_probability', '字符串概率具名拒');
+  expectCode(() => convBool(1.2), 'invalid_probability', '越界 >1 概率具名拒');
+  expectCode(() => convBool(-0.1), 'invalid_probability', '越界 <0 概率具名拒');
+  expectCode(() => D.convertConceptAnswers(choiceCol, 0, { C0: { name: 'C0', kind: 'choice', optionProbabilities: { 甲: 0.5, 乙: 0.5 } } }), 'answer_missing_option', '缺选项具名拒');
+  expectCode(() => D.convertConceptAnswers(choiceCol, 0, { C0: { name: 'C0', kind: 'choice', optionProbabilities: { 甲: 0.5, 乙: 0.5, 丙: 0, 丁: 0 } } }), 'answer_extra_option', '额外选项具名拒');
+  expectCode(() => D.convertConceptAnswers(choiceCol, 0, { C0: { name: 'C0', kind: 'choice', optionProbabilities: { 甲: 0, 乙: 0, 丙: 0 } } }), 'answer_all_zero_probabilities', '全 0 概率具名拒');
+  expectCode(() => D.convertConceptAnswers(choiceCol, 0, { C0: { name: 'C0', kind: 'choice', optionProbabilities: { 甲: 0.5, 乙: 0.5, 丙: 0 }, chosenOption: '丁' } }), 'answer_chosen_option_not_offered', '选中未提供选项具名拒');
+  expectCode(() => D.convertConceptAnswers(boolCol, 0, { C0: { name: 'C0', kind: 'predicate' } }), 'answer_missing_probability', '缺概率具名拒');
+  expectCode(() => D.convertConceptAnswers(boolCol, 0, { C0: { name: 'C0', kind: 'choice', optionProbabilities: {} } }), 'answer_kind_mismatch', '答案类型不符具名拒');
+  expectCode(() => D.convertConceptAnswers(boolCol, 0, {}), 'answer_missing', '缺答案具名拒');
+  expectCode(() => D.getAnswersByQuestionNames(boolQuestions, []), 'answer_count_mismatch', '答案数量不符具名拒');
+  expectCode(() => D.getAnswersByQuestionNames(boolQuestions, [{ name: 'X0', type: 'predicate', probability: 0.5 }]), 'answer_name_mismatch', '答案名不符具名拒');
+  expectCode(() => D.getAnswersByQuestionNames(boolQuestions, [{ name: 'C0', type: 'weird' }]), 'answer_unknown_type', '未知答案类型具名拒');
+  const qChoice = choiceQuestions[0];
+  expectCode(() => D.getOptionProbabilitiesByLabels(qChoice, { probabilities: [{ value: '甲', probability: 0.5 }, { value: '甲', probability: 0.5 }] }, 'value'), 'answer_repeated_option', '重复选项具名拒');
+  const parsedChoice = D.getAnswersByQuestionNames([qChoice], [{ name: 'C0', type: 'choice', choice: '乙', probabilities: [{ value: '甲', probability: 0.4 }, { value: '乙', probability: 0.5 }, { value: '丙', probability: 0.1 }] }]);
+  assert.equal(parsedChoice.C0.chosenOption, '乙');
+  assert.equal(parsedChoice.C0.optionProbabilities.乙, 0.5);
+  const parsedScore = D.getAnswersByQuestionNames([ratingQuestions[0]], [{ name: 'C0', type: 'score', probabilities: [1, 2, 3, 4, 5].map(level => ({ label: String(level), probability: level === 3 ? 0.6 : 0.1 })) }]);
+  assert.equal(parsedScore.C0.optionProbabilities['3'], 0.6);
+  const refusedAnswers = D.getAnswersByQuestionNames(boolQuestions, [{ name: 'C0', type: 'refusal' }]);
+  assert.equal(refusedAnswers.C0.refused, true);
+  assert.doesNotThrow(() => D.validateAnswers(boolQuestions, refusedAnswers, true), 'validateAnswers accept_refusals=true 接受拒答');
+  expectCode(() => D.validateAnswers(boolQuestions, refusedAnswers, false), 'answer_refused', 'validateAnswers 拒答默认具名拒');
+  assert.deepEqual(D.chunkQuestions(Array.from({ length: 130 }, (_, index) => ({ name: 'Q' + index }))).map(chunk => chunk.length), [128, 2], '每请求最多 128 题分组');
+
+  // ===== 2. decisionColumnConfig / validateModelChain（配置错误与未就绪具名拒） =====
+  const catalog = { primary: 'synthetic-A', pro: 'synthetic-A', flash: 'synthetic-A', entries: ['synthetic-A', 'synthetic-B'] };
+  const plainConfig = M.decisionColumnConfig(boolCol, { catalog });
+  assert.equal(plainConfig.ok, true, 'plain 模式无需 Decision profile');
+  assert.equal(plainConfig.mode, 'plain');
+  assert.equal(plainConfig.transport, 'plain');
+  assert.equal(plainConfig.decisionThreshold, 0.6, '配置读取概念阈值覆盖');
+  assert.ok(!JSON.stringify(plainConfig).includes('apiKey'), '配置输出不含凭据');
+  const nativeUnconf = M.decisionColumnConfig(boolCol, { catalog, mode: 'native' });
+  expectResultCode(nativeUnconf, 'decision_unconfigured', 'native 未配置 decision_unconfigured');
+  assert.equal(nativeUnconf.status, 422);
+  const configNativeOk = M.decisionColumnConfig(boolCol, { catalog, mode: 'native', decisionProfile: { baseUrl: 'http://127.0.0.1:9', model: 'dec-model', apiKey: 'synthetic-secret-key' } });
+  assert.equal(configNativeOk.ok, true, '配置 profile 后 native 可用');
+  assert.equal(configNativeOk.model, 'dec-model');
+  assert.ok(!JSON.stringify(configNativeOk).includes('synthetic-secret-key') && !JSON.stringify(configNativeOk).includes('127.0.0.1'), '配置输出不含 apiKey/URL');
+  const chainNotReady = M.decisionColumnConfig(boolCol, { catalog, modelChain: [{ modelId: 'synthetic-A', kind: 'decision' }] });
+  expectResultCode(chainNotReady, 'decision_not_ready', 'kind=decision 链未就绪在创建时具名拒');
+  const chainReady = M.decisionColumnConfig(boolCol, { catalog, modelChain: [{ modelId: 'synthetic-A', kind: 'decision' }], decisionProfile: { baseUrl: 'http://127.0.0.1:9', model: 'dec-model', apiKey: 'k' } });
+  assert.equal(chainReady.ok, true, 'Decision profile 就绪时接受 kind=decision 链');
+  assert.equal(chainReady.modelChain[0].kind, 'decision');
+  assert.equal(M.validateModelChain([{ modelId: 'synthetic-A', kind: 'decision' }], catalog).code, 'decision_not_ready', 'W01 validateModelChain 未就绪旧口径保留');
+  assert.equal(M.validateModelChain([{ modelId: 'synthetic-A', kind: 'decision' }], catalog, { decisionReady: true }).ok, true, 'validateModelChain 就绪后接受 decision kind');
+  assert.equal(M.decisionColumnConfig(boolCol, { catalog, mode: 'bogus' }).code, 'invalid_decision_mode', '坏模式具名拒');
+  assert.equal(M.decisionColumnConfig(boolCol, { catalog, decisionThreshold: 0 }).code, 'invalid_decision_threshold', '坏阈值具名拒');
+  assert.equal(M.decisionColumnConfig({ name: 'str', description: 'x', type: 'str' }, { catalog }).code, 'unsupported_concept_type', '非 bool/labels/rating 列决策不接');
+
+  // ===== 3. 普通模式 runDecisionColumn：布尔/单选/评分/多选值 + 概率不伪造 + 越界不写格 + 128 分批判定 =====
+  const plainBool = await M.runDecisionColumn({ column: boolCol, source: { text: '合成合同约定保密期。', sourceId: 'doc-syn', sourceRevision: 2 }, mode: 'plain' }, {
+    modelText: plainModel(() => responseFor([{ name: 'C0', type: 'predicate', probability: 0.6 }])),
+  });
+  assert.equal(plainBool.ok, true, JSON.stringify(plainBool).slice(0, 300));
+  assert.equal(plainBool.value, true);
+  assert.equal(plainBool.transport, 'plain');
+  assert.equal(plainBool.probabilities, null, '普通模式结果不显示概率');
+  assert.equal(plainBool.probabilityKnown, false);
+  assert.equal(plainBool.items[0].transport, 'plain');
+  assert.equal(plainBool.items[0].probabilities, null, '普通模式 item 不伪造概率');
+  assert.equal(plainBool.items[0].status, 'candidate');
+  assert.equal(plainBool.items[0].autoAdmitted, false, '判定结果不自动入案');
+  assert.equal(plainBool.results[0].questionName, 'C0');
+  assert.equal(plainBool.results[0].status, 'answered');
+  assert.ok(!Object.prototype.hasOwnProperty.call(plainBool.results[0], 'probability'), '普通模式不显示每题概率');
+  const plainChoice = await M.runDecisionColumn({ column: choiceCol, source: '合成合同级别丙。', mode: 'plain' }, {
+    modelText: plainModel(user => {
+      assert.equal(user.questions[0].type, 'choice');
+      assert.deepEqual(user.questions[0].choices.map(choice => choice.value), ['甲', '乙', '丙'], '普通模式问题带选项');
+      return responseFor([{ name: 'C0', type: 'choice', choice: '丙', probabilities: [{ value: '甲', probability: 0.1 }, { value: '乙', probability: 0.2 }, { value: '丙', probability: 0.7 }] }]);
+    }),
+  });
+  assert.equal(plainChoice.ok, true);
+  assert.deepEqual(plainChoice.value, { labels: ['丙'] }, '单选经 convertConceptAnswers 映射进 W04 概念值');
+  const plainRating = await M.runDecisionColumn({ column: ratingCol, source: '合成评分 3。', mode: 'plain' }, {
+    modelText: plainModel(user => {
+      assert.equal(user.questions[0].type, 'score');
+      assert.deepEqual(user.questions[0].levels.map(level => level.label), ['1', '2', '3', '4', '5'], '普通模式评分问题带量表级别');
+      return responseFor([{ name: 'C0', type: 'score', probabilities: [1, 2, 3, 4, 5].map(level => ({ label: String(level), probability: level === 3 ? 0.55 : 0.1125 })) }]);
+    }),
+  });
+  assert.equal(plainRating.ok, true);
+  assert.equal(plainRating.value, 3, '评分列普通模式交同一 typed 值');
+  const plainMultiLabel = await M.runDecisionColumn({ column: mlCol, source: '合成文本。', mode: 'plain' }, {
+    modelText: plainModel(() => responseFor([{ name: 'C0-L0', type: 'predicate', probability: 0.8 }, { name: 'C0-L1', type: 'predicate', probability: 0.4 }, { name: 'C0-L2', type: 'predicate', probability: 0.5 }])),
+  });
+  assert.equal(plainMultiLabel.ok, true);
+  assert.deepEqual(plainMultiLabel.value, { labels: ['高', '低'] }, '多选经 W04 标签值校验');
+
+  // 无效概率：具名拒绝且不写格（预置 queued 格保持不变）
+  const memDb = new DatabaseSync(':memory:');
+  await M.runDecisionColumn({ reviewId: 'dec-warm', columnId: 'dec-bool', rowId: 'row-0', column: boolCol, source: { text: '预热建表', sourceId: 'doc-x', sourceRevision: 1 } }, {
+    db: memDb, mode: 'plain', modelText: plainModel(() => responseFor([{ name: 'C0', type: 'predicate', probability: 0.5 }])),
+  });
+  memDb.prepare(`INSERT INTO doc_matrix_cells(id,review_id,row_id,column_id,document_id,generation,status,content,source_revision,stale,created_at,updated_at) VALUES(?,?,?,?,?,0,'queued','',?,0,?,?)`).run('cell-dec-1', 'dec-rev', 'row-1', 'dec-bool', 'doc-x', 2, 't0', 't0');
+  const writeOk = await M.runDecisionColumn({ reviewId: 'dec-rev', rowId: 'row-1', columnId: 'dec-bool', column: boolCol, source: { text: '合成合法', sourceId: 'doc-x', sourceRevision: 2 } }, {
+    db: memDb, mode: 'plain', modelText: plainModel(() => responseFor([{ name: 'C0', type: 'predicate', probability: 0.6 }])),
+  });
+  assert.equal(writeOk.ok, true);
+  assert.equal(writeOk.written, true, '合法判定写格');
+  const writtenCell = memDb.prepare("SELECT * FROM doc_matrix_cells WHERE id='cell-dec-1'").get();
+  assert.equal(writtenCell.status, 'done');
+  assert.equal(JSON.parse(writtenCell.content).value, true);
+  assert.equal(JSON.parse(writtenCell.content).transport, 'plain');
+  assert.ok(!('probabilities' in JSON.parse(writtenCell.content)), '普通模式写格不带概率');
+  const invalidCell = await M.runDecisionColumn({ reviewId: 'dec-rev', rowId: 'row-1', columnId: 'dec-bool', column: boolCol, source: { text: '合成越界', sourceId: 'doc-x', sourceRevision: 3 } }, {
+    db: memDb, mode: 'plain', modelText: plainModel(() => responseFor([{ name: 'C0', type: 'predicate', probability: 1.5 }])),
+  });
+  expectResultCode(invalidCell, 'invalid_probability', '概率越界具名拒');
+  assert.equal(invalidCell.written, false, '概率越界不写格');
+  assert.deepEqual(invalidCell.items, []);
+  const cellAfterInvalid = memDb.prepare("SELECT * FROM doc_matrix_cells WHERE id='cell-dec-1'").get();
+  assert.deepEqual(cellAfterInvalid, writtenCell, '非法判定后原格逐字段不变');
+  const invalidAttempt = memDb.prepare('SELECT * FROM doc_matrix_attempts ORDER BY rowid DESC LIMIT 1').get();
+  assert.equal(invalidAttempt.status, 'invalid');
+  assert.equal(invalidAttempt.error_code, 'invalid_probability');
+  assert.ok(invalidAttempt.result_json && invalidAttempt.result_json.includes('invalid_probability'), '非法 raw/错误落 attempt.result_json');
+
+  // 130 题按 128 分组（而非每题一次）
+  const bigLabels = Array.from({ length: 130 }, (_, index) => 'L' + index);
+  const bigCol = M.defineConceptColumn({ id: 'dec-big', name: '大标签列', description: '130 标签多选', type: 'labels', labels: bigLabels, classificationType: 'multi_label' });
+  const bigCalls = [];
+  const bigPlain = plainModel(user => {
+    bigCalls.push(user.questions.map(question => question.name));
+    return responseFor(user.questions.map(question => ({ name: question.name, type: 'predicate', probability: 0.1 })));
+  });
+  const bigRes = await M.runDecisionColumn({ column: bigCol, source: '合成文本', mode: 'plain' }, { modelText: bigPlain });
+  assert.equal(bigRes.ok, true);
+  assert.deepEqual(bigCalls.map(call => call.length), [128, 2], '130 题分 128+2 两请求而非 130 次');
+  assert.equal(bigRes.batches.length, 2, '两批 raw 均在结果');
+  assert.equal(bigRes.results.length, 130);
+  assert.equal(bigRes.value, null, 'multi_label 全否无项');
+  assert.deepEqual(bigRes.items, []);
+
+  // 重启：已完成题不重判、refused 明细保留
+  const restartDb = new DatabaseSync(':memory:');
+  const callsRestart = [];
+  const firstPartial = await M.runDecisionColumn({ reviewId: 'rev-r', columnId: 'dec-ml', rowId: 'row-r', column: mlCol, source: { text: '合成文本', sourceId: 'doc-r', sourceRevision: 1 } }, {
+    db: restartDb, mode: 'plain',
+    modelText: plainModel(user => {
+      callsRestart.push(user.questions.map(question => question.name));
+      return responseFor([{ name: 'C0-L0', type: 'predicate', probability: 0.9 }, { name: 'C0-L1', type: 'refusal' }, { name: 'C0-L2', type: 'predicate', probability: 0.1 }]);
+    }),
+  });
+  assert.equal(firstPartial.ok, false, '部分拒答未完成');
+  assert.equal(firstPartial.code, 'answer_refused');
+  assert.deepEqual(firstPartial.refusedQuestions, ['C0-L1']);
+  assert.deepEqual(firstPartial.answeredQuestions['C0-L0'], { name: 'C0-L0', kind: 'predicate', probability: 0.9, refused: false }, '成功题答案保留');
+  assert.deepEqual(firstPartial.items, [], '未决时不出项');
+  const partialStep = restartDb.prepare("SELECT * FROM doc_matrix_steps WHERE id LIKE 'decision:rev-r:dec-ml:%'").get();
+  assert.equal(partialStep.status, 'failed');
+  const partialStepResult = JSON.parse(partialStep.result_json);
+  assert.deepEqual(partialStepResult.refusedQuestions, ['C0-L1'], 'step 记录 refused 明细');
+  assert.equal(partialStepResult.answeredQuestions['C0-L0'].probability, 0.9, 'step 保留已成功题');
+  const partialAttempt = restartDb.prepare('SELECT * FROM doc_matrix_attempts ORDER BY attempt_no').get();
+  const partialAttemptResult = JSON.parse(partialAttempt.result_json);
+  assert.ok(partialAttemptResult.raw && Array.isArray(partialAttemptResult.raw.answers), 'attempt.result_json 留 raw 整批响应');
+  assert.ok(partialAttempt.result_json.includes('refusal'), 'attempt raw 保留 refusal 原文');
+  assert.ok(partialAttemptResult.answers && partialAttemptResult.results.length === 3, 'attempt 逐题结果留档');
+  callsRestart.length = 0;
+  const restarted = await M.runDecisionColumn({ reviewId: 'rev-r', columnId: 'dec-ml', rowId: 'row-r', column: mlCol, source: { text: '合成文本', sourceId: 'doc-r', sourceRevision: 1 } }, {
+    db: restartDb, mode: 'plain',
+    modelText: plainModel(user => { callsRestart.push(user.questions.map(question => question.name)); return responseFor([{ name: 'C0-L1', type: 'predicate', probability: 0.6 }]); }),
+  });
+  assert.equal(restarted.ok, true, JSON.stringify(restarted).slice(0, 300));
+  assert.deepEqual(callsRestart, [['C0-L1']], '重启仅判定未决题，已完成题不重判');
+  assert.deepEqual(restarted.value, { labels: ['高', '中'] });
+  assert.equal(restarted.reused, false);
+  callsRestart.length = 0;
+  const reused = await M.runDecisionColumn({ reviewId: 'rev-r', columnId: 'dec-ml', column: mlCol, source: { text: '合成文本', sourceId: 'doc-r', sourceRevision: 1 } }, {
+    db: restartDb, mode: 'plain', modelText: plainModel(user => { callsRestart.push(user.questions.map(question => question.name)); return responseFor([]); }),
+  });
+  assert.equal(reused.ok, true);
+  assert.equal(reused.reused, true, '全部完成重启直接复用');
+  assert.deepEqual(callsRestart, [], '重启复用零模型重判');
+  assert.deepEqual(reused.value, { labels: ['高', '中'] });
+
+  // 概念拒答回退：只把未决题交备用并合并（成功题不清空）
+  const fallbackCalls = [];
+  const withFallback = await M.runDecisionColumn({ column: mlCol, source: '合成文本', mode: 'plain' }, {
+    modelText: plainModel(() => responseFor([{ name: 'C0-L0', type: 'predicate', probability: 0.8 }, { name: 'C0-L1', type: 'refusal' }, { name: 'C0-L2', type: 'predicate', probability: 0.4 }])),
+    askDecisionFallback: async ({ questions, fallback }) => {
+      fallbackCalls.push({ names: questions.map(question => question.name), model: fallback?.model ?? '' });
+      return { answers: [{ name: 'C0-L1', type: 'predicate', probability: 0.7 }], model: 'fallback-model', usage: {} };
+    },
+  });
+  assert.equal(withFallback.ok, true, JSON.stringify(withFallback).slice(0, 300));
+  assert.deepEqual(fallbackCalls, [{ names: ['C0-L1'], model: '' }], '备用只处理拒答未决题');
+  assert.deepEqual(withFallback.value, { labels: ['高', '中'] });
+  assert.ok(withFallback.batches.some(batch => batch.fallback === true), '备用批次落 batches');
+
+  // 取消：父信号中止即停，不继续后续批次
+  const cancelCalls = [];
+  const controller = new AbortController();
+  const cancelCol = M.defineConceptColumn({ id: 'dec-cancel', name: '取消列', description: '取消测试', type: 'bool' });
+  const cancelRes = await M.runDecisionColumn({ column: cancelCol, source: '合成', mode: 'plain', signal: controller.signal }, {
+    modelText: { complete: (input) => { cancelCalls.push(1); return new Promise((_, reject) => { input.signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { code: 'aborted', name: 'AbortError' }))); setTimeout(() => controller.abort(), 15); }); } },
+  });
+  assert.equal(cancelRes.ok, false);
+  assert.equal(cancelRes.cancelled, true, '父信号取消返回 cancelled');
+  assert.equal(cancelRes.code, 'cancelled');
+  assert.equal(cancelCalls.length, 1);
+  assert.equal(cancelRes.written, false);
+  const ctrl2 = new AbortController();
+  const cancelMidCalls = [];
+  const cancelMid = await M.runDecisionColumn({ column: bigCol, source: '合成', mode: 'plain', signal: ctrl2.signal }, {
+    modelText: { complete: async (input) => { cancelMidCalls.push(1); ctrl2.abort(); const user = JSON.parse(input.messages.find(m => m.role === 'user').content); return { text: JSON.stringify({ answers: user.questions.map(q => ({ name: q.name, type: 'predicate', probability: 0.1 })) }), model: 'synthetic' }; } },
+  });
+  assert.equal(cancelMid.cancelled, true);
+  assert.equal(cancelMidCalls.length, 1, '取消后不再发下一批');
+  assert.equal(cancelMid.batches.length, 1, '父信号中止后不产出下一批（首批已完成 raw/结果保留）');
+  assert.equal(cancelMid.partial, true, '取消保留首批已完成题');
+
+  // ===== 4. aspect 归属判定 A1178/A0849 + 拒答子范围回退 =====
+  const aspectParagraphs = [
+    { text: '段A 文本。', additionalContext: '', pageNumbers: [1], sentences: [{ text: '段A 句一。' }, { text: '段A 句二。' }] },
+    { text: '段B 只有一句。', additionalContext: '', pageNumbers: [2], sentences: [{ text: '段B 只有一句。' }] },
+    { text: '段C 重复。', additionalContext: '', pageNumbers: [3], sentences: [{ text: '重复句。' }, { text: '重复句。' }] },
+  ];
+  const aspectDefs = [
+    { id: 'asp-a', name: '主题甲', description: '主题甲描述', referenceDepth: 'paragraphs', decisionThreshold: 0.7 },
+    { id: 'asp-b', name: '主题乙', description: '主题乙描述', referenceDepth: 'sentences' },
+  ];
+  const aspectAsks = [];
+  const aspectOutcome = await D.runAspectDecisions({
+    aspects: aspectDefs, paragraphs: aspectParagraphs, sourceId: 'doc-asp', sourceRevision: 5,
+  }, {
+    ask: async ({ text, questions, stage, meta }) => {
+      aspectAsks.push({ stage, names: questions.map(question => question.name), paragraphIndex: meta?.paragraphIndex, sentenceIndex: meta?.sentenceIndex, text });
+      if (stage === 'aspect-paragraph') {
+        if (text.includes('段A')) return { answers: [{ name: 'A0', type: 'predicate', probability: 0.6 }, { name: 'A1', type: 'predicate', probability: 0.8 }], raw: { batch: 'para-A' }, usage: { input_tokens: 4 }, model: 'fake' };
+        if (text.includes('段B')) return { answers: [{ name: 'A0', type: 'predicate', probability: 0.2 }, { name: 'A1', type: 'predicate', probability: 0.8 }], raw: { batch: 'para-B' }, usage: { input_tokens: 4 }, model: 'fake' };
+        return { answers: [{ name: 'A0', type: 'predicate', probability: 0.3 }, { name: 'A1', type: 'predicate', probability: 0.8 }], raw: { batch: 'para-C' }, usage: { input_tokens: 4 }, model: 'fake' };
+      }
+      if (meta.paragraphIndex === 0) return { answers: meta.aspectPositions.map(position => ({ name: 'A' + position, type: 'predicate', probability: text.includes('句二') ? 0.9 : 0.1 })), raw: { batch: 'sent-A' } };
+      if (meta.sentenceIndex === 0) return { answers: [{ name: 'A1', type: 'predicate', probability: 0.9 }], raw: { batch: 'sent-C0' } };
+      return { answers: [{ name: 'A1', type: 'refusal' }], raw: { batch: 'sent-C1' } };
+    },
+  });
+  assert.equal(aspectOutcome.ok, true, JSON.stringify(aspectOutcome).slice(0, 300));
+  assert.equal(aspectOutcome.candidatesOnly, true);
+  assert.equal(aspectOutcome.autoAdmitted, false);
+  assert.equal(aspectOutcome.aspects[0].items.length, 0, '段A 0.6 < 阈值 0.7 不进入句请求也不归主题甲');
+  assert.deepEqual(aspectAsks.filter(ask => ask.stage === 'aspect-sentence').map(ask => [ask.paragraphIndex, ask.sentenceIndex]), [[0, 0], [0, 1], [2, 0], [2, 1]], '段A 不达阈值不发句请求；段B 整段单句复用不请求；段C 重复句逐句真位置');
+  assert.equal(aspectAsks.filter(ask => ask.stage === 'aspect-sentence' && ask.paragraphIndex === 1).length, 0, '一整段仅一句且 context 同：复用段答案不多一请求');
+  const sentenceItems = aspectOutcome.aspects[1].items;
+  assert.deepEqual(sentenceItems.map(item => [item.paragraphIndex, item.sentenceIndex, item.value]), [[0, 1, '段A 句二。'], [1, 0, '段B 只有一句。'], [2, 0, '重复句。']], '句归属按原文顺序且重复句按真实原段位置不串');
+  assert.equal(sentenceItems[1].reusedWholeParagraphAnswer, true, '段B 复用段答案标记');
+  assert.equal(sentenceItems[0].sourceId, 'doc-asp');
+  assert.equal(sentenceItems[0].sourceRevision, 5);
+  assert.deepEqual(sentenceItems[0].pageNumbers, [1], '回填不丢页码');
+  assert.equal(sentenceItems[0].threshold, 0.5, '主题乙阈值取模型默认 0.5');
+  assert.equal(sentenceItems[0].probabilities.true, 0.9, '原始概率可查');
+  assert.equal(sentenceItems[0].status, 'candidate');
+  assert.equal(sentenceItems[0].autoAdmitted, false, '无自动事实入案');
+  assert.ok(aspectOutcome.coverage.sentencesRefused === 1 && aspectOutcome.coverage.wholeParagraphReused === 1, 'coverage 统计完整');
+  const refusedUndecided = aspectOutcome.refused.undecided.find(entry => entry.aspectName === '主题乙');
+  assert.ok(refusedUndecided && refusedUndecided.sentences.some(sentence => sentence.paragraphIndex === 2 && sentence.sentenceIndex === 1), 'refusal 仍未决且保留原文位置');
+  assert.ok(aspectOutcome.refused.original.some(entry => entry.aspectName === '主题乙' && entry.sentences.length === 1), 'refused 明细记录原拒答子范围');
+
+  const fallbackJobs = [];
+  const fallbackOutcome = await D.runAspectDecisions({
+    aspects: aspectDefs, paragraphs: aspectParagraphs, sourceId: 'doc-asp', sourceRevision: 5,
+    fallbacks: [{ id: 'fb-1', model: 'fallback-model' }],
+  }, {
+    ask: async ({ text, stage, meta }) => {
+      if (stage === 'aspect-paragraph') {
+        if (text.includes('段A')) return { answers: [{ name: 'A0', type: 'predicate', probability: 0.6 }, { name: 'A1', type: 'predicate', probability: 0.8 }] };
+        if (text.includes('段B')) return { answers: [{ name: 'A0', type: 'predicate', probability: 0.2 }, { name: 'A1', type: 'predicate', probability: 0.8 }] };
+        return { answers: [{ name: 'A0', type: 'refusal' }, { name: 'A1', type: 'refusal' }] };
+      }
+      if (meta.paragraphIndex === 0) return { answers: meta.aspectPositions.map(position => ({ name: 'A' + position, type: 'predicate', probability: text.includes('句二') ? 0.9 : 0.1 })) };
+      if (meta.sentenceIndex === 0) return { answers: [{ name: 'A1', type: 'predicate', probability: 0.9 }] };
+      return { answers: [{ name: 'A1', type: 'refusal' }] };
+    },
+    askFallback: async (fallback, job) => {
+      fallbackJobs.push({
+        fallback: fallback.id, aspectName: job.aspect.name,
+        paragraphIndices: job.paragraphs.map(paragraph => paragraph.index),
+        paragraphTexts: job.paragraphs.map(paragraph => paragraph.rawText),
+        hasSubAspects: Array.isArray(job.aspect.aspects) && job.aspect.aspects.length === 0,
+      });
+      if (job.aspect.name === '主题甲') {
+        return {
+          ok: true, model: 'fallback-model', usage: { prompt_tokens: 3 }, costKnown: false,
+          items: [{ value: '段C 重复。', referenceParagraphs: [{ index: 2 }], probabilities: { true: 0.8, false: 0.2 } }],
+          refusedParagraphIds: [], refusedSentenceIds: [],
+        };
+      }
+      return {
+        ok: true, model: 'fallback-model', usage: { prompt_tokens: 3 }, costKnown: false,
+        items: [{ value: '重复句。', referenceParagraphs: [{ index: 2 }], referenceSentences: [{ index: 1 }], probabilities: { true: 0.7, false: 0.3 } }],
+        refusedParagraphIds: [], refusedSentenceIds: [],
+      };
+    },
+  });
+  assert.equal(fallbackOutcome.ok, true, JSON.stringify(fallbackOutcome).slice(0, 300));
+  assert.deepEqual(fallbackJobs.map(job => [job.aspectName, job.paragraphIndices]), [['主题甲', [2]], ['主题乙', [2]]], '备用只拿未决段/句（段C index 2），不含已成功段');
+  assert.ok(fallbackJobs.every(job => job.hasSubAspects), '备用 aspect 复制清空 sub-aspects');
+  assert.ok(fallbackJobs.every(job => job.paragraphTexts.every(text => text.includes('段C'))), '备用子文档只含被拒段落原文');
+  const fallbackAspectA = fallbackOutcome.aspects[0].items;
+  assert.equal(fallbackAspectA.length, 1, '全拒主题经备用补判成功');
+  assert.equal(fallbackAspectA[0].fallbackModel, 'fallback-model');
+  assert.equal(fallbackAspectA[0].referenceParagraphs[0].index, 2, '备用项重链接回原段落对象');
+  assert.equal(fallbackAspectA[0].sourceId, 'doc-asp', '备用项回原 sourceId');
+  assert.equal(fallbackAspectA[0].sourceRevision, 5, '备用项回原 sourceRevision');
+  assert.equal(fallbackAspectA[0].status, 'candidate');
+  assert.equal(fallbackAspectA[0].autoAdmitted, false);
+  const fallbackAspectB = fallbackOutcome.aspects[1].items;
+  assert.deepEqual(fallbackAspectB.map(item => [item.paragraphIndex, item.sentenceIndex]), [[0, 1], [1, 0], [2, 1]], '主题乙已成功句不清空 + 被拒段剩句经备用补判并按原文序');
+  assert.equal(fallbackAspectB.find(item => item.paragraphIndex === 2 && item.sentenceIndex === 1).relinked, true, '备用句项重链接标记');
+  assert.ok(fallbackOutcome.fallback.usage.length >= 2 && fallbackOutcome.fallback.usage[0].costKnown === false, '备用 usage/未知成本可查');
+  assert.equal(fallbackOutcome.refused.undecided.every(entry => entry.paragraphs.length === 0 && entry.sentences.length === 0), true, '回退后终未决为空');
+  const ctrlFb = new AbortController();
+  const fbCalls = [];
+  const cancelFallbackOutcome = await D.runAspectDecisions({
+    aspects: aspectDefs, paragraphs: aspectParagraphs, sourceId: 'doc-asp', sourceRevision: 5,
+    fallbacks: [{ id: 'fb-1' }, { id: 'fb-2' }],
+  }, {
+    signal: ctrlFb.signal,
+    ask: async ({ text, stage, meta }) => {
+      if (stage === 'aspect-paragraph') {
+        if (text.includes('段C')) return { answers: [{ name: 'A0', type: 'refusal' }, { name: 'A1', type: 'predicate', probability: 0.8 }] };
+        return { answers: [{ name: 'A0', type: 'predicate', probability: 0.9 }, { name: 'A1', type: 'predicate', probability: 0.9 }] };
+      }
+      if (meta?.paragraphIndex === 2 && meta?.sentenceIndex === 1) return { answers: [{ name: 'A1', type: 'refusal' }] };
+      return { answers: [{ name: 'A1', type: 'predicate', probability: 0.9 }] };
+    },
+    askFallback: async (fallback) => { fbCalls.push(fallback.id); ctrlFb.abort(); return { ok: false, cancelled: true, code: 'cancelled', items: [] }; },
+  });
+  assert.equal(cancelFallbackOutcome.ok, false);
+  assert.equal(cancelFallbackOutcome.cancelled, true, '取消不进入下一备用');
+  assert.deepEqual(fbCalls, ['fb-1'], '取消中止后不调用第二备用');
+  assert.deepEqual(cancelFallbackOutcome.refused.original.find(entry => entry.aspectName === '主题乙').sentences.map(item => [item.paragraphIndex, item.sentenceIndex]), [[2, 1]]);
+
+  const aspectDb = new DatabaseSync(':memory:');
+  const aspectRun = await M.runDecisionColumn({ reviewId: 'rev-asp', columnId: 'aspects', aspects: aspectDefs, paragraphs: aspectParagraphs, sourceId: 'doc-asp', sourceRevision: 5, mode: 'plain' }, {
+    db: aspectDb,
+    askDecisionPlain: async ({ text, stage, meta }) => {
+      if (stage === 'aspect-paragraph') {
+        if (text.includes('段A')) return { answers: [{ name: 'A0', type: 'predicate', probability: 0.8 }, { name: 'A1', type: 'predicate', probability: 0.8 }], raw: { raw: 'para-A' }, usage: { input: 1 }, model: 'plain-x' };
+        return { answers: [{ name: 'A0', type: 'predicate', probability: 0.2 }, { name: 'A1', type: 'predicate', probability: 0.2 }], raw: { raw: 'para-other' }, usage: { input: 1 }, model: 'plain-x' };
+      }
+      return { answers: [{ name: 'A1', type: 'predicate', probability: 0.9 }], raw: { raw: 'sent' }, usage: { input: 1 }, model: 'plain-x' };
+    },
+  });
+  assert.equal(aspectRun.ok, true, JSON.stringify(aspectRun).slice(0, 300));
+  assert.equal(aspectRun.stage, 'aspect');
+  assert.equal(aspectRun.transport, 'plain');
+  const aspectStep = aspectDb.prepare("SELECT * FROM doc_matrix_steps WHERE id LIKE 'decision:rev-asp:aspects:%'").get();
+  assert.equal(aspectStep.status, 'completed');
+  const aspectStepResult = JSON.parse(aspectStep.result_json);
+  assert.ok(Array.isArray(aspectStepResult.items) && aspectStepResult.aspects.length === 2, 'aspect step 记录 items/aspects');
+  assert.ok(aspectStepResult.coverage && aspectStepResult.refused, 'aspect step 记录 coverage/refused 明细');
+  assert.ok(aspectDb.prepare('SELECT COUNT(*) AS n FROM doc_matrix_attempts').get().n >= 3, 'aspect 每批 raw 落 attempt');
+  const ctrlAsp = new AbortController();
+  const aspectCancel = await M.runDecisionColumn({ aspects: aspectDefs, paragraphs: aspectParagraphs, sourceId: 'doc-asp', sourceRevision: 5, mode: 'plain', signal: ctrlAsp.signal }, {
+    askDecisionPlain: async () => { ctrlAsp.abort(); return { answers: [], raw: {} }; },
+  });
+  assert.equal(aspectCancel.ok, false);
+  assert.equal(aspectCancel.cancelled, true, 'aspect 父信号取消');
+
+  // ===== 5. 真实路由 /matrix/columns/decision（普通/原生/未配置/配置错误）+ 原生薄通道 =====
+  const modelCalls = [];
+  let decisionHandler = () => responseFor([{ name: 'C0', type: 'predicate', probability: 0.6 }]);
+  const modelTextComplete = async (input) => {
+    const userText = String((input.messages || []).find(message => message.role === 'user')?.content ?? '');
+    modelCalls.push({ model: input.model, userText });
+    let parsed = {};
+    try { parsed = JSON.parse(userText); } catch { parsed = {}; }
+    if (parsed && Array.isArray(parsed.questions)) {
+      const value = await decisionHandler(parsed, input);
+      if (value && typeof value.text === 'string') return value;
+      return { text: JSON.stringify(value), model: input.model, usage: { promptTokens: 4, completionTokens: 2, totalTokens: 6 }, durationMs: 1 };
+    }
+    throw Object.assign(new Error('unexpected_model_call'), { code: 'unexpected_model_call' });
+  };
+  const fake = { threads: 0, turns: 0, classificationBodies: [], turnMode: 'completed', nativeAnswers: [{ name: 'C0', type: 'predicate', probability: 0.73 }], interrupts: [], lastTurnBody: null };
+  const readBody = (req) => new Promise(done => { const chunks = []; req.on('data', chunk => chunks.push(chunk)); req.on('end', () => done(Buffer.concat(chunks).toString('utf8'))); });
+  const sendJsonRes = (res, status, value) => { res.statusCode = status; res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(value)); };
+  const fakeThreads = async (req, res, url) => {
+    if (!url.pathname.startsWith('/v1/threads')) return false;
+    if (req.method === 'POST' && url.pathname === '/v1/threads') { fake.threads += 1; sendJsonRes(res, 200, { id: 'dec-thr-' + fake.threads }); return true; }
+    if (req.method === 'POST' && url.pathname.endsWith('/turns')) {
+      const body = JSON.parse((await readBody(req)) || '{}');
+      fake.turns += 1;
+      fake.classificationBodies.push(body.classification);
+      fake.lastTurnBody = body;
+      sendJsonRes(res, 200, { turnId: 'dec-turn-' + fake.turns });
+      return true;
+    }
+    const getTurn = /^\/v1\/threads\/([^/]+)\/turns\/([^/]+)$/.exec(url.pathname);
+    if (req.method === 'GET' && getTurn) {
+      if (fake.turnMode === 'failed-unsupported') { sendJsonRes(res, 200, { status: 'failed', error: 'decision_unsupported: server has no decisions endpoint', items: [] }); return true; }
+      if (fake.turnMode === 'running') { sendJsonRes(res, 200, { status: 'running', items: [] }); return true; }
+      const envelope = { transport: 'native', model: 'dec-model-7', answers: fake.nativeAnswers, raw: { answers: fake.nativeAnswers, usage: { input_tokens: 8, output_tokens: 2 } }, usage: { input_tokens: 8, output_tokens: 2 }, costKnown: false };
+      sendJsonRes(res, 200, { status: 'completed', items: [{ kind: 'assistant_text', text: JSON.stringify(envelope) }], usage: envelope.usage, model: 'dec-model-7' });
+      return true;
+    }
+    const interrupt = /^\/v1\/threads\/([^/]+)\/turns\/([^/]+)\/interrupt$/.exec(url.pathname);
+    if (req.method === 'POST' && interrupt) {
+      const body = JSON.parse((await readBody(req)) || '{}');
+      fake.interrupts.push(body);
+      sendJsonRes(res, 200, { ok: true, discard: body.discard === true });
+      return true;
+    }
+    return false;
+  };
+  const rig = await absorbRig({ prefix: 'p06w05-', plugins: ['docs'], domain: 'docs', toolOwner: 'juscite.bridge.juscite-docs', modelTextComplete, extra: fakeThreads });
+  const savedProviders = process.env.JUSCITE_MODEL_PROVIDERS;
+  const savedApiKey = process.env.JUSCITE_API_KEY;
+  const fakeThreadsHttp = (base) => {
+    return (path, body, headers, signal) => fetch(base + path, {
+      method: body === undefined ? 'GET' : 'POST',
+      headers: { 'content-type': 'application/json' },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      ...(signal ? { signal } : {}),
+    }).then(async response => {
+      const value = await response.json();
+      if (!response.ok) throw Object.assign(new Error(value?.message ?? value?.error ?? ('HTTP ' + response.status)), { status: response.status });
+      return value;
+    });
+  };
+  const decisionRoute = async (body) => {
+    const response = await rig.request('/matrix/columns/decision', body, 'docs');
+    return { status: response.status, ...response.body };
+  };
+  try {
+    const routeConfigPlain = await decisionRoute({ action: 'config', column: boolDef, mode: 'plain' });
+    assert.equal(routeConfigPlain.status, 200);
+    assert.equal(routeConfigPlain.ok, true);
+    assert.equal(routeConfigPlain.mode, 'plain');
+    assert.equal(routeConfigPlain.decisionThreshold, 0.6);
+    const routeConfigBad = await decisionRoute({ action: 'config', column: { name: '坏', description: 'x', type: 'str' }, mode: 'plain' });
+    assert.equal(routeConfigBad.status, 400);
+    assert.equal(routeConfigBad.reason_code, 'unsupported_concept_type');
+    const routeConfigBadMode = await decisionRoute({ action: 'config', column: boolDef, mode: 'x' });
+    assert.equal(routeConfigBadMode.status, 400);
+    assert.equal(routeConfigBadMode.reason_code, 'invalid_decision_mode');
+    const routeCatalogModel = M.resolveModelCatalog(process.env).entries[0] || 'glm-5.3-flash';
+    const routeChainBad = await decisionRoute({ action: 'config', column: boolDef, modelChain: [{ modelId: routeCatalogModel, kind: 'decision' }] });
+    assert.equal(routeChainBad.status, 422, JSON.stringify(routeChainBad).slice(0, 200));
+    assert.equal(routeChainBad.reason_code || routeChainBad.code, 'decision_not_ready', '创建配置时 kind=decision 未就绪具名拒');
+    // 普通模式路由：问题由模板生成且带选项与阈值，值进概念并过 W04 校验
+    modelCalls.length = 0;
+    decisionHandler = () => responseFor([{ name: 'C0', type: 'predicate', probability: 0.6 }]);
+    const routePlain = await decisionRoute({ action: 'run', column: boolDef, source: { text: '合成合同未约定保密期。', sourceId: 'doc-route', sourceRevision: 3 }, mode: 'plain', model: 'synthetic-A' });
+    assert.equal(routePlain.status, 200, JSON.stringify(routePlain).slice(0, 300));
+    assert.equal(routePlain.ok, true);
+    assert.equal(routePlain.value, true);
+    assert.equal(routePlain.transport, 'plain');
+    assert.equal(routePlain.probabilities, null, '路由普通模式不显示概率');
+    assert.equal(routePlain.items[0].transport, 'plain');
+    assert.ok(modelCalls.length === 1 && modelCalls[0].userText.includes('"questions"'), '路由普通模式经模板问题调模型');
+    const sentPrompt = JSON.parse(modelCalls[0].userText);
+    assert.equal(sentPrompt.questions[0].name, 'C0');
+    assert.equal(sentPrompt.questions[0].type, 'predicate');
+    assert.ok(sentPrompt.questions[0].instructions.includes('concept description'), '路由问题 prompt 由模板生成');
+    assert.equal(sentPrompt.questions[0].threshold, 0.6, '路由问题带阈值');
+    assert.ok(Array.isArray(sentPrompt.questions[0].options), '路由问题带选项数组');
+    // 路由普通模式：单选/评分带选项/量表
+    decisionHandler = (user) => {
+      if (user.questions[0].type === 'choice') return responseFor([{ name: 'C0', type: 'choice', choice: '乙', probabilities: [{ value: '甲', probability: 0.2 }, { value: '乙', probability: 0.5 }, { value: '丙', probability: 0.3 }] }]);
+      return responseFor([{ name: 'C0', type: 'score', probabilities: [1, 2, 3, 4, 5].map(level => ({ label: String(level), probability: level === 4 ? 0.6 : 0.1 })) }]);
+    };
+    const routeChoice = await decisionRoute({ action: 'run', column: choiceDef, source: '合成文本', mode: 'plain', model: 'synthetic-A' });
+    assert.equal(routeChoice.ok, true, JSON.stringify(routeChoice).slice(0, 200));
+    assert.deepEqual(routeChoice.value, { labels: ['乙'] });
+    const sentChoice = JSON.parse(modelCalls.at(-1).userText);
+    assert.deepEqual(sentChoice.questions[0].choices.map(choice => choice.value), ['甲', '乙', '丙'], '路由单选问题带选项');
+    assert.deepEqual(sentChoice.questions[0].options.map(option => option.label), ['甲', '乙', '丙'], '路由单选问题带选项数组');
+    const routeRating = await decisionRoute({ action: 'run', column: ratingDef, source: '合成文本', mode: 'plain', model: 'synthetic-A' });
+    assert.equal(routeRating.ok, true, JSON.stringify(routeRating).slice(0, 200));
+    assert.equal(routeRating.value, 4);
+    const sentRating = JSON.parse(modelCalls.at(-1).userText);
+    assert.deepEqual(sentRating.questions[0].levels.map(level => level.label), ['1', '2', '3', '4', '5'], '路由评分问题带量表级别');
+    assert.equal(sentRating.questions[0].threshold, 0.5, '路由评分问题带阈值');
+    // 未配置原生：直接请求 native 模式 → decision_unconfigured；普通抽取不受影响
+    delete process.env.JUSCITE_MODEL_PROVIDERS;
+    delete process.env.JUSCITE_API_KEY;
+    const routeNativeUnconf = await decisionRoute({ action: 'run', column: boolDef, source: '合成文本', mode: 'native' });
+    assert.equal(routeNativeUnconf.status, 422, JSON.stringify(routeNativeUnconf).slice(0, 200));
+    assert.equal(routeNativeUnconf.code, 'decision_unconfigured');
+    assert.equal(routeNativeUnconf.reason_code, 'decision_unconfigured');
+    decisionHandler = () => responseFor([{ name: 'C0', type: 'predicate', probability: 0.9 }]);
+    const routePlainStill = await decisionRoute({ action: 'run', column: boolDef, source: '合成文本', mode: 'plain', model: 'synthetic-A' });
+    assert.equal(routePlainStill.status, 200);
+    assert.equal(routePlainStill.ok, true, '未配置原生不影响普通抽取');
+    // 配置假 Decision profile 后切原生模式：请求经 turn.classification 透传并被假原生通道捕获
+    process.env.JUSCITE_MODEL_PROVIDERS = JSON.stringify({ providers: [], decision: { baseUrl: 'http://127.0.0.1:9', model: 'dec-model-7', apiKey: 'synthetic-secret-decision' } });
+    fake.classificationBodies.length = 0;
+    fake.nativeAnswers = [{ name: 'C0', type: 'predicate', probability: 0.73 }];
+    const routeNative = await decisionRoute({ action: 'run', column: boolDef, source: { text: '合成合同约定保密期。', sourceId: 'doc-native', sourceRevision: 4 }, mode: 'native' });
+    assert.equal(routeNative.status, 200, JSON.stringify(routeNative).slice(0, 400));
+    assert.equal(routeNative.ok, true);
+    assert.equal(routeNative.transport, 'native', '原生 transport=native');
+    assert.equal(routeNative.mode, 'native');
+    assert.equal(routeNative.model, 'dec-model-7');
+    assert.equal(routeNative.probabilities.true, 0.73, '原生概率原样回填');
+    assert.equal(routeNative.items[0].transport, 'native');
+    assert.equal(routeNative.items[0].probabilities.true, 0.73, '原生 item 概率原样回填');
+    assert.equal(routeNative.items[0].probabilityKnown, true);
+    assert.equal(routeNative.items[0].threshold, 0.6);
+    assert.equal(routeNative.probabilityKnown, true);
+    assert.equal(fake.classificationBodies.length, 1, '原生请求经 turn.classification 薄透传');
+    const sentClassification = fake.classificationBodies[0];
+    assert.equal(sentClassification.input, '合成合同约定保密期。');
+    assert.equal(sentClassification.questions[0].name, 'C0');
+    assert.equal(sentClassification.questions[0].type, 'predicate');
+    assert.ok(sentClassification.questions[0].prompt.includes('concept description'), 'turn.classification 题目带模板 prompt');
+    assert.ok(Array.isArray(sentClassification.questions[0].options));
+    assert.equal(sentClassification.questions[0].threshold, 0.6);
+    assert.equal(fake.lastTurnBody.toolPolicy, 'none');
+    assert.ok(!JSON.stringify(routeNative).includes('synthetic-secret-decision'), '原生结果不含 apiKey');
+    assert.ok(!JSON.stringify(sentClassification).includes('synthetic-secret-decision'), 'classification 不含 apiKey');
+    // 原生概率越界：具名拒绝（不写格）
+    fake.nativeAnswers = [{ name: 'C0', type: 'predicate', probability: 3 }];
+    const routeNativeInvalid = await decisionRoute({ action: 'run', column: boolDef, source: { text: '合成', sourceId: 'doc-native', sourceRevision: 4 }, mode: 'native' });
+    assert.equal(routeNativeInvalid.status, 422);
+    assert.equal(routeNativeInvalid.reason_code || routeNativeInvalid.code, 'invalid_probability');
+    assert.deepEqual(routeNativeInvalid.items, []);
+    assert.equal(routeNativeInvalid.written, false);
+    // 原生服务端不支持：具名 decision_unsupported 不降级冒充
+    fake.turnMode = 'failed-unsupported';
+    fake.classificationBodies.length = 0;
+    const routeUnsupported = await decisionRoute({ action: 'run', column: boolDef, source: '合成', mode: 'native' });
+    assert.equal(routeUnsupported.status, 422, JSON.stringify(routeUnsupported).slice(0, 300));
+    assert.equal(routeUnsupported.ok, false);
+    assert.equal(routeUnsupported.reason_code || routeUnsupported.code, 'decision_unsupported');
+    assert.equal(fake.classificationBodies.length, 1, '不支持不重试冒充');
+    fake.turnMode = 'completed';
+    // 原生取消：中途 abort → 发 /interrupt {discard:false,reason:'user-stop'}
+    fake.interrupts.length = 0;
+    const ctrlRoute = new AbortController();
+    const routeCanceled = await M.runDecisionColumn({ column: boolCol, source: '合成', mode: 'native', signal: ctrlRoute.signal }, {
+      decisionProfile: { baseUrl: 'http://127.0.0.1:9', model: 'dec-model-7', apiKey: 'synthetic-secret-decision' },
+      http: async (path, body) => {
+        if (path === '/v1/threads') return { id: 'dec-thr-cancel' };
+        if (path.endsWith('/turns')) { setTimeout(() => ctrlRoute.abort(), 15); return { turnId: 'dec-turn-cancel' }; }
+        if (path.endsWith('/interrupt')) { fake.interrupts.push(body); return { ok: true }; }
+        return { status: 'running', items: [] };
+      },
+    });
+    assert.equal(routeCanceled.cancelled, true, '原生判定中途取消');
+    assert.equal(routeCanceled.code, 'cancelled');
+    assert.deepEqual(fake.interrupts, [{ discard: false, reason: 'user-stop' }], '取消走 W01 interrupt discard:false 路径');
+    // 原生直接调用：attempt 落 raw/thread/turn/usage + 重启复用；凭据不入 attempt/step
+    const nativeDb = new DatabaseSync(':memory:');
+    fake.classificationBodies.length = 0;
+    fake.nativeAnswers = [{ name: 'C0', type: 'predicate', probability: 0.73 }];
+    const nativeDirect = await M.runDecisionColumn({ reviewId: 'rev-nat', columnId: 'dec-bool', rowId: 'row-n', column: boolCol, source: { text: '原生合成文本', sourceId: 'doc-nat', sourceRevision: 6 }, mode: 'native' }, {
+      db: nativeDb, decisionProfile: { baseUrl: 'http://127.0.0.1:9', model: 'dec-model-7', apiKey: 'synthetic-secret-decision' }, http: fakeThreadsHttp(rig.base),
+    });
+    assert.equal(nativeDirect.ok, true, JSON.stringify(nativeDirect).slice(0, 300));
+    assert.equal(nativeDirect.transport, 'native');
+    const nativeAttempt = nativeDb.prepare('SELECT * FROM doc_matrix_attempts ORDER BY attempt_no').get();
+    assert.equal(nativeAttempt.kind, 'decision');
+    assert.equal(nativeAttempt.transport, 'native');
+    assert.equal(nativeAttempt.model_id, 'dec-model-7');
+    assert.ok(nativeAttempt.thread_id.startsWith('dec-thr-') && nativeAttempt.turn_id.startsWith('dec-turn-'), 'attempt 记录真实 thread/turn');
+    const nativeAttemptResult = JSON.parse(nativeAttempt.result_json);
+    assert.ok(nativeAttemptResult.raw && Array.isArray(nativeAttemptResult.raw.answers), '原生 raw 整批响应落 attempt.result_json');
+    assert.equal(nativeAttemptResult.raw.answers[0].probability, 0.73);
+    assert.equal(nativeAttemptResult.costKnown, false, '未知成本如实标 false');
+    assert.ok(!nativeAttempt.result_json.includes('synthetic-secret-decision') && !nativeDb.prepare('SELECT * FROM doc_matrix_steps').get().result_json.includes('synthetic-secret-decision'), '凭据不进 attempt/step');
+    fake.classificationBodies.length = 0;
+    const nativeReused = await M.runDecisionColumn({ reviewId: 'rev-nat', columnId: 'dec-bool', column: boolCol, source: { text: '原生合成文本', sourceId: 'doc-nat', sourceRevision: 6 }, mode: 'native' }, {
+      db: nativeDb, decisionProfile: { baseUrl: 'http://127.0.0.1:9', model: 'dec-model-7', apiKey: 'synthetic-secret-decision' }, http: fakeThreadsHttp(rig.base),
+    });
+    assert.equal(nativeReused.reused, true, '原生重启复用不重判');
+    assert.equal(fake.classificationBodies.length, 0, '重启零原生请求');
+
+    // ===== 6. runtime 侧：PiDelegate 假 postClassifierRequest / TurnManager+http-server 边界 / serve-entry 日志 =====
+    const classifier = { mode: 'ok', requests: [] };
+    const classifierServer = createServer(async (req, res) => {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+      classifier.requests.push({ url: req.url, method: req.method, auth: req.headers.authorization, body });
+      if (classifier.mode === '404') { sendJsonRes(res, 404, { error: { message: 'not supported' } }); return; }
+      if (classifier.mode === '400') { sendJsonRes(res, 400, { error: { message: 'unsupported model' } }); return; }
+      sendJsonRes(res, 200, {
+        answers: [{ type: 'predicate', name: 'C0', probability: 0.73 }, { type: 'refusal', name: 'A0' }],
+        usage: { input_tokens: 10, output_tokens: 2 },
+      });
+    });
+    classifierServer.listen(0, '127.0.0.1');
+    await once(classifierServer, 'listening');
+    try {
+      const classifierBase = 'http://127.0.0.1:' + classifierServer.address().port;
+      const makeDelegateInput = (classification, signal) => {
+        const events = [];
+        const items = [];
+        return {
+          threadId: 'syn-thread', turnId: 'syn-turn', prompt: '合成判定请求', approvalPolicy: 'auto',
+          ...(classification !== undefined ? { classification } : {}),
+          emit: (kind, fields, itemId) => events.push({ kind, fields, itemId }),
+          createItem: (item) => { items.push(item); return item; },
+          signal, events, items,
+        };
+      };
+      const decUnconfigured = new PiDelegate(undefined, {});
+      const inputUnconf = makeDelegateInput({ input: '合成文本', questions: [{ name: 'C0', kind: 'predicate', prompt: '是否', options: [], threshold: 0.5 }] }, new AbortController().signal);
+      let unconfErr = null;
+      try { await decUnconfigured.execute(inputUnconf); } catch (error) { unconfErr = error; }
+      assert.ok(unconfErr && unconfErr.code === 'decision_unconfigured', 'PiDelegate 未配置原生 canonical decision_unconfigured');
+      assert.ok(String(unconfErr.message).includes('decision_unconfigured'));
+      assert.equal(classifier.requests.length, 0, '未配置零原生请求');
+      const decConfigured = new PiDelegate(undefined, { decisionProfile: { baseUrl: classifierBase, model: 'dec-model', apiKey: 'synthetic-decision-key' } });
+      const inputConfigured = makeDelegateInput({
+        input: '合成文本',
+        questions: [
+          { name: 'C0', kind: 'predicate', prompt: '是否约定保密期', options: [], threshold: 0.5 },
+          { name: 'C1', kind: 'choice', prompt: '级别', options: [{ value: '甲', label: '甲' }, { value: '乙', label: '乙' }], threshold: 0.5 },
+          { name: 'C2', kind: 'score', prompt: '评分', options: [1, 2].map(level => ({ value: level, label: String(level) })), threshold: 0.5 },
+        ],
+      }, new AbortController().signal);
+      await decConfigured.execute(inputConfigured);
+      assert.equal(classifier.requests.length, 1, '假 postClassifierRequest 捕获 1 次原生请求');
+      const captured = classifier.requests[0];
+      assert.equal(captured.url, '/decisions');
+      assert.equal(captured.auth, 'Bearer synthetic-decision-key');
+      assert.equal(captured.body.model, 'dec-model');
+      assert.equal(captured.body.input, '合成文本');
+      assert.equal(captured.body.questions.length, 3);
+      assert.equal(captured.body.questions[0].type, 'predicate');
+      assert.equal(captured.body.questions[0].instructions, '是否约定保密期');
+      assert.equal(captured.body.questions[1].type, 'choice');
+      assert.deepEqual(captured.body.questions[1].choices.map(choice => choice.value), ['甲', '乙']);
+      assert.equal(captured.body.questions[2].type, 'score');
+      assert.deepEqual(captured.body.questions[2].levels.map(level => level.label), ['1', '2']);
+      assert.equal(inputConfigured.items.length, 1, '原生回合产出 assistant_text 信封');
+      const nativeEnvelope = JSON.parse(inputConfigured.items[0].text);
+      assert.equal(nativeEnvelope.transport, 'native');
+      assert.equal(nativeEnvelope.model, 'dec-model');
+      assert.equal(nativeEnvelope.answers[0].probability, 0.73, 'answers 原样回传');
+      assert.equal(nativeEnvelope.answers[1].type, 'refusal', 'raw refusal 不被 SDK 高层清空');
+      assert.equal(nativeEnvelope.raw.answers.length, 2);
+      assert.equal(nativeEnvelope.raw.answers[0].probability, 0.73, 'raw 整批响应保留');
+      assert.equal(nativeEnvelope.costKnown, false);
+      assert.ok(inputConfigured.events.some(event => event.kind === 'usage'), '原生回合 emit usage');
+      assert.ok(!JSON.stringify(inputConfigured.items).includes('synthetic-decision-key'), '凭据不进 assistant_text');
+      // 404/400 → 具名 decision_unsupported 不重试冒充（请求计数 1）
+      for (const mode of ['404', '400']) {
+        classifier.mode = mode;
+        classifier.requests.length = 0;
+        let supportErr = null;
+        try { await decConfigured.execute(makeDelegateInput({ input: '合成文本', questions: [{ name: 'C0', kind: 'predicate', prompt: 'p', options: [], threshold: 0.5 }] }, new AbortController().signal)); } catch (error) { supportErr = error; }
+        assert.ok(supportErr, mode + ' throws');
+        assert.equal(supportErr.code, 'decision_unsupported', mode + ' code=' + supportErr.code);
+        assert.ok(String(supportErr.message).includes('decision_unsupported'));
+        assert.equal(classifier.requests.length, 1, mode + ' 不重试冒充');
+      }
+      classifier.mode = 'ok';
+      // 无 classification 字段的普通回合同一路径不变（unconfigured PiDelegate 报 model_not_configured，非 decision_*）
+      let plainErr = null;
+      try { await decConfigured.execute(makeDelegateInput(undefined, new AbortController().signal)); } catch (error) { plainErr = error; }
+      assert.ok(plainErr && /model_not_configured|not configured/.test(String(plainErr.message)), '无 classification 回合不走 decision 分支');
+      // resolveDecisionProfile 从现配置对象取，缺段/缺口令返回 undefined；不新增 env 协议
+      const resolvedProfile = resolveDecisionProfile({ JUSCITE_MODEL_PROVIDERS: JSON.stringify({ providers: [], decision: { baseUrl: classifierBase, model: 'dec-y', apiKeyEnv: 'JUSCITE_API_KEY' } }), JUSCITE_API_KEY: 'synthetic-k' });
+      assert.equal(resolvedProfile.model, 'dec-y');
+      assert.equal(resolvedProfile.baseUrl, classifierBase);
+      assert.equal(resolvedProfile.apiKey, 'synthetic-k');
+      assert.equal(resolveDecisionProfile({}), undefined, '未配置 decision profile → undefined');
+      assert.equal(resolveDecisionProfile({ JUSCITE_MODEL_PROVIDERS: JSON.stringify({ providers: [] }) }), undefined, '现配置无 decision 段 → undefined');
+    } finally {
+      classifierServer.close();
+    }
+
+    // TurnManager 公共边界校验 + 持久 + http-server 非对象/超 64 题具名 400
+    const tmRoot = mkdtempSync(join(rig.root, 'tm-'));
+    const tmStore = openStore(tmRoot);
+    const tmBus = new EventBus(tmStore);
+    const tmSeen = [];
+    const tmDelegate = {
+      name: 'fake',
+      async execute(input) {
+        tmSeen.push(input);
+        const item = { id: 'it_' + input.turnId, turnId: input.turnId, threadId: input.threadId, role: 'assistant', status: 'completed', createdAt: new Date().toISOString(), kind: 'assistant_text', text: 'ok' };
+        input.emit('item_completed', { item }, item.id);
+        input.createItem(item);
+      },
+      async abort() {},
+    };
+    const tmTurns = new TurnManager(tmStore, tmBus, tmDelegate, 'auto', new UserInputGate(), undefined, undefined, new ApprovalGate(tmStore, tmBus));
+    tmStore.createThread({ id: 'tm-th1', title: '合成', status: 'idle', mode: 'agent' });
+    const validQ = { name: 'C0', type: 'predicate', kind: 'predicate', prompt: '决定', instructions: '决定', options: [], threshold: 0.5 };
+    try {
+      const accepted = tmTurns.startTurn('tm-th1', { prompt: '合成判定', classification: { input: '合成文本', questions: [validQ] } });
+      await new Promise(done => setTimeout(done, 90));
+      assert.equal(tmSeen.length, 1);
+      assert.equal(tmSeen[0].classification.input, '合成文本');
+      assert.equal(tmSeen[0].classification.questions[0].name, 'C0');
+      const userItem = tmStore.listItemsOfTurn(accepted.turnId).find(item => item.kind === 'user_message');
+      assert.deepEqual(userItem.classification, { input: '合成文本', questions: [validQ] }, 'classification 随 user_message 持久');
+      tmTurns.startTurn('tm-th1', { prompt: '普通回合' });
+      await new Promise(done => setTimeout(done, 90));
+      assert.equal(tmSeen.length, 2);
+      assert.equal(Object.prototype.hasOwnProperty.call(tmSeen[1], 'classification'), false, '无 classification 字段回合零改动');
+      const plainItem = tmStore.listItemsOfTurn(tmStore.listTurnsOfThread('tm-th1').at(-1).id).find(item => item.kind === 'user_message');
+      assert.equal(Object.prototype.hasOwnProperty.call(plainItem, 'classification'), false);
+      const badCases = [
+        ['non-object', 'x'], ['array', []],
+        ['missing input', { input: '', questions: [validQ] }],
+        ['bad questions', { input: 'x', questions: 'no' }],
+        ['too many', { input: 'x', questions: Array.from({ length: 65 }, () => ({ ...validQ })) }],
+        ['empty', { input: 'x', questions: [] }],
+        ['q name', { input: 'x', questions: [{ ...validQ, name: '' }] }],
+        ['q options', { input: 'x', questions: [{ ...validQ, options: 'x' }] }],
+        ['q threshold', { input: 'x', questions: [{ ...validQ, threshold: 2 }] }],
+        ['q prompt', { input: 'x', questions: [{ ...validQ, prompt: '' }] }],
+      ];
+      for (const [label, classification] of badCases) {
+        let err = null;
+        try { tmTurns.startTurn('tm-th1', { prompt: '坏', classification }); } catch (caught) { err = caught; }
+        assert.ok(err, 'TurnManager ' + label + ' 应 400');
+        assert.equal(err.status, 400, 'TurnManager ' + label + ' status=400');
+        assert.ok(String(err.message).includes('classification_invalid'), 'TurnManager ' + label + ' 具名：' + err.message);
+      }
+      const httpServer = createHttpServer({
+        config: { host: '127.0.0.1', port: 0, dataDir: tmRoot, insecure: true, token: '', approvalPolicy: 'auto', startedAt: new Date() },
+        servedModel: 'synthetic', store: tmStore, bus: tmBus, turns: tmTurns, gate: new ApprovalGate(tmStore, tmBus), userInputGate: new UserInputGate(),
+      });
+      httpServer.listen(0, '127.0.0.1');
+      await once(httpServer, 'listening');
+      try {
+        const base = 'http://127.0.0.1:' + httpServer.address().port;
+        const postTurn = async (body) => {
+          const response = await fetch(base + '/v1/threads/tm-th1/turns', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+          return { status: response.status, body: await response.json() };
+        };
+        const badNonObject = await postTurn({ prompt: 'x', classification: 'not-object' });
+        assert.equal(badNonObject.status, 400, 'http-server 非对象 classification 400');
+        assert.ok(JSON.stringify(badNonObject.body).includes('classification_invalid'));
+        const badTooMany = await postTurn({ prompt: 'x', classification: { input: 'x', questions: Array.from({ length: 65 }, () => validQ) } });
+        assert.equal(badTooMany.status, 400, 'http-server 超 64 题 400');
+        const okHttp = await postTurn({ prompt: '合成', classification: { input: '来自http', questions: [validQ] } });
+        assert.equal(okHttp.status, 200, JSON.stringify(okHttp.body));
+        await new Promise(done => setTimeout(done, 90));
+        assert.equal(tmSeen.at(-1).classification.input, '来自http', 'http-server classification 透传到 delegate');
+      } finally {
+        httpServer.close();
+      }
+    } finally {
+      try { rmSync(tmRoot, { recursive: true, force: true }); } catch { /* 临时库目录清理幂等 */ }
+    }
+
+    // serve-entry 配置读取与启动日志具名说明（stub delegate 不触碰外部模型/网络/装机版）
+    const serveEntry = join(repo, 'runtime', 'dist', 'cli', 'serve-entry.js');
+    const waitReady = (getOutput, timeoutMs) => new Promise((resolveReady, rejectReady) => {
+      const started = Date.now();
+      const timer = setInterval(() => {
+        const match = String(getOutput()).match(/JUSCITE_READY ([^\r\n]+)/);
+        if (match) { clearInterval(timer); resolveReady(match[1]); return; }
+        if (Date.now() - started > timeoutMs) { clearInterval(timer); rejectReady(new Error('serve-entry not ready: ' + String(getOutput()).slice(-400))); }
+      }, 50);
+    });
+    const spawnServeEntry = async (extraEnv) => {
+      const stdout = { text: '' };
+      const stderr = { text: '' };
+      const child = spawn(process.execPath, [serveEntry, '--port', '0', '--data-dir', join(rig.root, 'serve-' + Math.random().toString(36).slice(2, 8))], {
+        windowsHide: true,
+        env: {
+          ...process.env, JUSCITE_SKIP_LOCAL_ENV: '1', JUSCITE_DELEGATE: 'stub', JUSCITE_RUNTIME_TOKEN: 'synthetic-serve-token',
+          ...extraEnv,
+        },
+      });
+      child.stdout.on('data', chunk => { stdout.text += String(chunk); });
+      child.stderr.on('data', chunk => { stderr.text += String(chunk); });
+      try {
+        await waitReady(() => stdout.text, 25000);
+      } catch (error) {
+        try { child.kill(); } catch { /* 已退出幂等 */ }
+        throw error;
+      }
+      return { child, stderr: () => stderr.text };
+    };
+    const serveUnconf = await spawnServeEntry({ JUSCITE_MODEL_PROVIDERS: '', JUSCITE_API_KEY: '' });
+    try {
+      assert.ok(serveUnconf.stderr().includes('decision native channel unavailable'), 'serve-entry 未配置原生启动日志具名说明：' + serveUnconf.stderr().slice(0, 300));
+      assert.ok(serveUnconf.stderr().includes('decision_unconfigured'));
+    } finally {
+      try { serveUnconf.child.kill(); } catch { /* 幂等 */ }
+    }
+    const serveConfigured = await spawnServeEntry({
+      JUSCITE_MODEL_PROVIDERS: JSON.stringify({ providers: [], decision: { baseUrl: 'http://127.0.0.1:9', model: 'dec-model-serve', apiKey: 'synthetic-serve-decision-key' } }),
+    });
+    try {
+      assert.ok(serveConfigured.stderr().includes('decision native channel ready (model=dec-model-serve)'), 'serve-entry 已配置原生启动日志：' + serveConfigured.stderr().slice(0, 300));
+      assert.ok(!serveConfigured.stderr().includes('synthetic-serve-decision-key'), 'serve-entry 日志不含凭据');
+    } finally {
+      try { serveConfigured.child.kill(); } catch { /* 幂等 */ }
+    }
+
+    // ===== 7. 客户端构建产物：决策面板 SSR、普通不显示概率/原生显示概率、真实 boot 链 =====
+    const builtPath = join(repo, 'plugins', 'dsh-engine', 'docs', 'client', 'index.js');
+    const built = readFileSync(builtPath, 'utf8');
+    assert.equal(built.split('window.__ModuleLoader__.load(').length, 2, '构建产物恰一个 ModuleLoader factory');
+    const escaped = text => text.replace(/[^\x00-\x7F]/g, ch => '\\u' + ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0'));
+    for (const marker of ['data-decision-column-panel', 'data-decision-mode-switch', 'data-decision-mode', 'data-decision-threshold', 'data-decision-unconfigured-note', 'data-decision-probability-hidden', 'data-decision-probability-json', 'data-decision-question-result', 'data-decision-refused', 'data-decision-fallback-compare', 'data-decision-run', 'renderDecisionColumnPanel']) {
+      assert.ok(built.includes(marker) || built.includes(escaped(marker)), '构建产物含决策面板标记：' + marker);
+    }
+    assert.ok(built.includes('require("react")') || built.includes("require('react')"), 'React 保持宿主 external');
+    assert.ok(!built.includes('react.production.min'), '构建产物未内联第二份 React');
+    const styleTexts = [];
+    let styleRemoved = 0;
+    const fakeDocument = { createElement: () => ({ dataset: {}, set textContent(value) { styleTexts.push(value); }, get textContent() { return styleTexts[styleTexts.length - 1]; }, remove: () => { styleRemoved += 1; } }), head: { append: () => {} } };
+    const loadedModules = [];
+    const vmGlobals = { MessageChannel: globalThis.MessageChannel, MessagePort: globalThis.MessagePort, structuredClone, TextEncoder, TextDecoder, URL, URLSearchParams, setTimeout, clearTimeout, queueMicrotask };
+    runInNewContext(built, { ...vmGlobals, window: { __ModuleLoader__: { load({ id, factory }) { loadedModules.push({ id, factory }); } } }, console, document: fakeDocument });
+    assert.equal(loadedModules.length, 1, '构建产物登记一个模块');
+    assert.equal(loadedModules[0].id, '@juscite/dsh-docs/client', '模块 ID 保持 @juscite/dsh-docs/client');
+    const shellRequire = createRequire(join(repo, 'shell-source', 'package.json'));
+    const plugin = loadedModules[0].factory(shellRequire);
+    const slots = new Map();
+    const cleanups = [];
+    plugin.apply({ effect: fn => { const cleanup = fn(); cleanups.push(cleanup); return cleanup; }, slots: { register: (descriptor, render) => slots.set(descriptor.key, { descriptor, render }) } });
+    assert.ok(slots.has('docs-writing'), 'docs-writing slot 注册');
+    assert.ok(styleTexts.some(text => String(text).includes('.jd-page{')), 'docs CSS 经 ctx.effect 注入');
+    assert.equal(typeof cleanups[0], 'function', 'ctx.effect 返回卸载函数');
+    cleanups[0]();
+    assert.equal(styleRemoved, 1, 'CSS 卸载函数移除注入样式');
+    const React = shellRequire('react');
+    const ReactDOMServer = shellRequire('react-dom/server');
+    const renderNode = element => ReactDOMServer.renderToStaticMarkup(element);
+    assert.equal(typeof plugin.renderDecisionColumnPanel, 'function', '导出 renderDecisionColumnPanel');
+    const plainPanelHtml = renderNode(plugin.renderDecisionColumnPanel({
+      column: boolCol, columns: [boolCol], mode: 'plain', nativeConfigured: false, decisionThreshold: 0.6,
+      results: [{ questionName: 'C0', status: 'answered', transport: 'plain', answerType: 'predicate' }, { questionName: 'C0-L1', status: 'refused', transport: 'plain', answerType: 'predicate' }],
+      items: [{ conceptName: '合同是否约定保密期', type: 'bool', value: true, transport: 'plain', probabilities: null }],
+      refusedQuestions: ['C0-L1'],
+      fallbackComparison: [{ questionName: 'C0-L1', before: '拒答未决', after: 0.6 }],
+    }));
+    assert.ok(plainPanelHtml.includes('data-decision-column-panel="1"') && plainPanelHtml.includes('data-decision-mode="plain"'), '决策面板渲染普通模式');
+    assert.ok(plainPanelHtml.includes('data-decision-mode="plain"') && plainPanelHtml.includes('data-decision-mode="native"'), '模式开关两档按钮');
+    assert.ok(plainPanelHtml.includes('data-decision-unconfigured-note="1"') && plainPanelHtml.includes('decision_unconfigured'), '未配置原生时禁用并提示 decision_unconfigured');
+    assert.ok(plainPanelHtml.includes('data-decision-threshold="1"') && plainPanelHtml.includes('data-decision-threshold-value="1"') && plainPanelHtml.includes('0.6'), '阈值展示与调整');
+    assert.ok(plainPanelHtml.includes('data-decision-question-result="C0"') && plainPanelHtml.includes('data-decision-question-status="answered"'), '每题结果明细列表');
+    assert.ok(plainPanelHtml.includes('data-decision-refused="1"') && plainPanelHtml.includes('data-decision-refused-list="1"') && plainPanelHtml.includes('C0-L1'), '拒答明细列表');
+    assert.ok(plainPanelHtml.includes('data-decision-fallback-compare="1"') && plainPanelHtml.includes('data-decision-fallback-before="1"') && plainPanelHtml.includes('data-decision-fallback-after="1"') && plainPanelHtml.includes('拒答未决') && plainPanelHtml.includes('0.6'), '回退前后答案对比');
+    assert.ok(plainPanelHtml.includes('data-decision-probability-hidden="1"') && !plainPanelHtml.includes('data-decision-probability-json'), '普通模式不显示概率不伪造概率');
+    const nativePanelHtml = renderNode(plugin.renderDecisionColumnPanel({
+      column: boolCol, columns: [boolCol], mode: 'native', nativeConfigured: true, decisionThreshold: 0.6,
+      results: [{ questionName: 'C0', status: 'answered', transport: 'native', answerType: 'predicate', probability: 0.73 }],
+      items: [{ conceptName: '合同是否约定保密期', type: 'bool', value: true, transport: 'native', probabilities: { true: 0.73, false: 0.27 }, threshold: 0.6 }],
+      probabilities: { true: 0.73, false: 0.27 }, model: 'dec-model-7',
+    }));
+    assert.ok(nativePanelHtml.includes('data-decision-mode="native"') && !nativePanelHtml.includes('data-decision-unconfigured-note'), '原生已配置无未配置提示');
+    assert.ok(nativePanelHtml.includes('data-decision-probability-json="1"') && nativePanelHtml.includes('0.73') && !nativePanelHtml.includes('data-decision-probability-hidden'), '原生模式显示概率');
+    assert.ok(nativePanelHtml.includes('data-decision-transport="native"') && nativePanelHtml.includes('dec-model-7'), '原生模型标清');
+    // 真实 boot 链（Playwright + 当前 loader）：装载 docs bundle、打开文书起草页；禁用 → 无 slot → 重启用
+    {
+      const buildRepo = process.env.JUSCITE_BUILD_REPO || repo;
+      const { chromium } = createRequire(join(buildRepo, '..', '.tools', 'package.json'))('playwright-core');
+      const cache = join(process.env.LOCALAPPDATA, 'ms-playwright');
+      const executablePath = existsSync(chromium.executablePath()) ? undefined : readdirSync(cache).filter(name => name.startsWith('chromium_headless_shell-')).sort().reverse().map(name => join(cache, name, 'chrome-headless-shell-win64', 'chrome-headless-shell.exe')).find(existsSync);
+      const shell = join(buildRepo, 'shell-source');
+      const { build: esbuildBuild } = createRequire(join(shell, 'package.json'))('esbuild');
+      const harnessCode = await esbuildBuild({
+        stdin: { resolveDir: join(shell, 'src/renderer/src'), loader: 'tsx', contents: `
+          import React from 'react'
+          import {createRoot} from 'react-dom/client'
+          import {bootPluginClientBundles} from './slots/plugin-client-boot'
+          import {SlotOutlet} from './slots/SlotOutlet'
+          import './i18n'
+          window.dsGui={runtimeRequest:async(path,method,body)=>{const r=await fetch(path,{method,body,headers:body?{'content-type':'application/json'}:{}});return {ok:r.ok,status:r.status,body:await r.text()}}}
+          const root=createRoot(document.querySelector('main'))
+          window.mount=k=>root.render(<SlotOutlet key={k} slot="sidebar.pages" keyedValue={k}/>)
+          window.boot=bootPluginClientBundles()
+        ` },
+        bundle: true, platform: 'browser', write: false, jsx: 'automatic', alias: { '@shared': join(shell, 'src/shared') }, logLevel: 'error',
+      });
+      const browser = await chromium.launch({ headless: true, executablePath });
+      try {
+        const page = await browser.newPage();
+        page.setDefaultTimeout(15000);
+        const pageErrors = [];
+        page.on('pageerror', error => pageErrors.push(error.message));
+        const bundleRows = () => rig.host.clientBundles().filter(entry => entry.plugin === '@juscite/dsh-docs').map(entry => ({ plugin: entry.plugin, platform: entry.platform, code: readFileSync(entry.file, 'utf8') }));
+        await page.route('**/*', async route => {
+          const url = new URL(route.request().url());
+          if (url.origin !== rig.base) return route.abort();
+          if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: '<main></main>' });
+          if (url.pathname === '/v1/dsh/client-bundles') return route.fulfill({ json: { bundles: bundleRows() } });
+          return route.continue();
+        });
+        const launch = async expected => {
+          const rows = bundleRows();
+          assert.equal(rows.length, expected, 'clientBundles 数量 ' + expected);
+          for (const row of rows) assert.equal(row.code.split('window.__ModuleLoader__.load(').length, 2, '每插件恰一 factory：' + row.plugin);
+          await page.goto(rig.base);
+          await page.addScriptTag({ content: harnessCode.outputFiles[0].text });
+          const boot = await page.evaluate(() => window.boot);
+          assert.deepEqual(boot.failed, [], '真实 loader 装载无失败');
+          assert.equal(new Set(boot.applied).size, expected, '应用 bundle 数=' + expected);
+          if (expected === 0) assert.equal(boot.snapshot['sidebar.pages'], 0, '禁用后无 sidebar slot');
+          return boot.snapshot;
+        };
+        const openDocs = async () => {
+          await page.evaluate(() => window.mount('docs-writing'));
+          await page.getByText('文书起草', { exact: true }).first().waitFor();
+          await page.getByText('多文档审查矩阵（列驱动）').first().waitFor();
+        };
+        const firstSnapshot = await launch(1);
+        await openDocs();
+        await page.goto('about:blank');
+        await rig.host.disposeAllAsync();
+        await launch(0);
+        await rig.reopen();
+        const reEnabled = await launch(1);
+        assert.deepEqual(reEnabled, firstSnapshot, '禁用/再启用后 loader snapshot 一致');
+        await openDocs();
+        assert.deepEqual(pageErrors, [], '真实 boot 链无页面错误');
+      } finally {
+        await browser.close();
+      }
+    }
+
+    console.log('PASS P06-W05 矩阵决策模型：模板原文四态/七类题型分支、布尔0.49/0.5+概念阈值覆盖、multi_label三问含全否、单选/评分并列稳定、NaN/布尔/越界/缺选项/额外选项/全0具名拒、普通模式交typed值且不伪造概率、路由配置/普通/原生/未配置/越界/不支持/取消、turn.classification透传+假postClassifierRequest原生信封保留refusal+raw、概率越界不写格、130题128分批、重启不重判+refused明细保留、备用只补未决+回原source/version+取消不进下一备用、aspect逐段阈值→逐句+整段单句复用+重复句真位置、PiDelegate未配置/404不重试/普通回合零改动、TurnManager边界与http-server非对象/超64题400、serve-entry日志具名、决策面板SSR普通隐藏概率/原生显示概率+真实boot链装载禁用再启用');
+  } finally {
+    await rig.close();
+    if (savedProviders === undefined) delete process.env.JUSCITE_MODEL_PROVIDERS; else process.env.JUSCITE_MODEL_PROVIDERS = savedProviders;
+    if (savedApiKey === undefined) delete process.env.JUSCITE_API_KEY; else process.env.JUSCITE_API_KEY = savedApiKey;
+  }
+});
+

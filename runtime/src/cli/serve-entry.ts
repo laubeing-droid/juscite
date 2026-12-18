@@ -13,7 +13,7 @@ import { openStore } from '../store/db.js';
 import { EventBus } from '../server/events.js';
 import { StubDelegate } from '../delegate/types.js';
 import { TurnManager } from '../delegate/turn-manager.js';
-import { PiDelegate, createPiModels, normalizeEndpointFormat, resolvePiModelSettings } from '../delegate/pi-delegate.js';
+import { PiDelegate, createPiModels, normalizeEndpointFormat, resolveDecisionProfile, resolvePiModelSettings } from '../delegate/pi-delegate.js';
 import { createHttpServer, shareDelegateFor, teamDelegateFor, teamMemberCaseRoute, type ServerConfig } from '../server/http-server.js';
 import { HostCredentialStore } from '../credentials/host-credential-store.js';
 import { createAuthInteractionService } from '../credentials/auth-interaction-service.js';
@@ -281,6 +281,15 @@ function main(): void {
   // 壳遗留默认哨兵过滤、A1 residue clamp 保持）。旧 OPENCODE_PROVIDER_* /
   // OPENCODE_MODEL / JUSCITE_OPENCODE_BIN 诊断通道键随旧核清退（§6.1 行1）。
   const piSettings = resolvePiModelSettings(process.env);
+  // P06-W05（A1177）：可选 decision profile 段——从现配置对象（JUSCITE_MODEL_PROVIDERS JSON
+  // 的 decision 段）取服务基址/模型名，不新增环境变量协议；未配置时原生分类子引擎整体
+  // 不可用并在启动日志具名说明（普通抽取与手工填格不受影响；凭据不落日志）。
+  const decisionProfile = resolveDecisionProfile(process.env);
+  if (decisionProfile) {
+    process.stderr.write(`[juscite runtime] decision native channel ready (model=${decisionProfile.model})\n`);
+  } else {
+    process.stderr.write('[juscite runtime] decision native channel unavailable (decision_unconfigured: no Decision profile configured; plain extraction unaffected)\n');
+  }
   const providerIdentity = piSettings ? providerIdentityForBaseUrl(piSettings.baseUrl) : undefined;
   const clampedNote = piSettings && piSettings.model !== (process.env.JUSCITE_MODEL?.trim() || '');
   if (clampedNote) {
@@ -497,6 +506,7 @@ function main(): void {
         // 随 sidecar 退役，Pi 以 Agent systemPrompt 承载）
         personalisation: () => readPersonalisation?.(),
         ...(legalGuidance.length > 0 ? { systemGuidance: legalGuidance } : {}),
+        ...(decisionProfile ? { decisionProfile } : {}),
       },
       store,
     );

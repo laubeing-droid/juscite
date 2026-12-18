@@ -1436,6 +1436,16 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
     if (body?.background !== undefined && typeof body.background !== 'boolean') {
       throw new RuntimeApiError('validation_error', 'background must be a boolean', 400);
     }
+    // P06-W05（A1177）：可选原生 Decision 分类请求显式透传（沿 toolPolicy 同类样式）；
+    // 字段缺失保持原路径；非对象/超 64 题在此具名 400（逐题形状由 TurnManager 门校验）。
+    if (body?.classification !== undefined) {
+      const classification = body.classification;
+      if (!classification || typeof classification !== 'object' || Array.isArray(classification)
+        || typeof classification.input !== 'string' || !classification.input.trim()
+        || !Array.isArray(classification.questions) || classification.questions.length > 64) {
+        throw new RuntimeApiError('validation_error', 'classification_invalid: classification must be an object with non-empty input and at most 64 questions', 400);
+      }
+    }
     const inline = Array.isArray(body?.attachments) ? body.attachments : [];
     const attachmentIds: string[] = Array.isArray(body?.attachmentIds)
       ? body.attachmentIds.map((v: unknown) => String(v)).filter((v: string) => v.trim())
@@ -1472,6 +1482,8 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
         // P10-W04（A1050）：memoryPolicy 与 toolPolicy 同面收口；闭集校验在
         // TurnManager 门（闭集外 400 validation_error），此处只透传。
         ...(body?.memoryPolicy !== undefined ? { memoryPolicy: body.memoryPolicy } : {}),
+        // P06-W05（A1177）：可选原生分类请求透传（字段缺失零改动）。
+        ...(body?.classification !== undefined ? { classification: body.classification } : {}),
         ...(body?.budget !== undefined ? { budget: body.budget } : {}),
         ...(body?.background !== undefined ? { background: body.background } : {}),
         // A9 计划模式 (ROADMAP B7): the shell composer sends the reserved plan

@@ -205,6 +205,13 @@ export type TurnItemRole = 'user' | 'assistant' | 'system' | 'tool';
  * contracts/items.js:76-82 - the schema overrides the base enum). */
 export type TurnItemStatus = 'pending' | 'running' | 'completed' | 'failed' | 'aborted' | 'expired' | 'cancelled' | 'allowed' | 'denied' | 'submitted';
 
+/** P06-W05（A1177）：可选原生 Decision 分类请求（纯 JSON 子集：input + 题目数组）。
+ * 不携带 URL/apiKey/供应商配置；无此字段的回合完全不变。 */
+export interface TurnClassification {
+  input: string;
+  questions: unknown[];
+}
+
 /** Discriminator is `kind`; fields are FLAT (no payload sub-object). */
 export interface TurnItem {
   id: string;
@@ -227,6 +234,8 @@ export interface TurnItem {
    * 召回（pi-delegate 唯一跳过点），随 user_message 持久化，队列重放/重启
    * 恢复后仍生效。闭集外值在校验门具名 400。 */
   memoryPolicy?: 'none';
+  /** P06-W05（A1177）：可选原生 Decision 分类请求，随 user_message 持久化；缺省零改动。 */
+  classification?: TurnClassification;
   background?: boolean;
   budget?: import('../delegate/types.js').TurnBudget;
   // #101 会话引用批注: the quoted fragments + annotations ride the turn body

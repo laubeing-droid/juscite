@@ -16,7 +16,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { EventBus } from '../server/events.js';
 import type { ApprovalGate } from '../server/approval-gate.js';
 import type { Store } from '../store/db.js';
-import type { DocumentTurnContext, GuiPlanTurnContext, StartTurnResponse, TurnItem, TurnRecord, TurnThinkingLevel } from '../contract/types.js';
+import type { DocumentTurnContext, GuiPlanTurnContext, StartTurnResponse, TurnClassification, TurnItem, TurnRecord, TurnThinkingLevel } from '../contract/types.js';
 import { RuntimeApiError } from '../contract/types.js';
 import { requestCredentials } from '../server/request-context.js';
 import type { DelegateTurnInput, TurnBudget, TurnDelegate } from './types.js';
@@ -37,6 +37,8 @@ export interface StartTurnParams extends StructuredRequest {
   /** P10-W04（A1050）：闭集仅 'none'——严格分析回合跳过记忆召回；校验门
    * 闭集外值具名 400，持久化/排队重放/重启恢复照 toolPolicy 四点平移。 */
   memoryPolicy?: 'none';
+  /** P06-W05（A1177）：可选原生 Decision 分类请求（公共边界校验 input/questions 基本形状）。 */
+  classification?: TurnClassification;
   /** P03-W06：文书专属回合的当轮快照（仅宿主文档入口注入；不来自 HTTP body，
    * 不写进用户消息/侧栏历史；持久化只留 document_meta 摘要）。 */
   documentContext?: DocumentTurnContext;
@@ -220,6 +222,12 @@ export class TurnManager {
     if (params.thinkingLevel !== undefined && !['off', 'low', 'high', 'max'].includes(params.thinkingLevel)) {
       throw new RuntimeApiError('validation_error', 'unsupported thinkingLevel', 400);
     }
+    // P06-W05（A1177）：可选原生 Decision 分类请求在公共请求边界校验基本形状（不校验法律语义）。
+    if (params.classification !== undefined) {
+      const verdict = validateTurnClassification(params.classification);
+      if (!verdict.ok) throw new RuntimeApiError('validation_error', `classification_invalid: ${verdict.error}`, 400);
+      params = { ...params, classification: verdict.classification };
+    }
     if (params.background !== undefined && typeof params.background !== 'boolean') {
       throw new RuntimeApiError('validation_error', 'background must be a boolean', 400);
     }
@@ -295,6 +303,7 @@ export class TurnManager {
         ...(params.thinkingLevel !== undefined ? { thinkingLevel: params.thinkingLevel } : {}),
         ...(params.toolPolicy ? { toolPolicy: params.toolPolicy } : {}),
         ...(params.memoryPolicy ? { memoryPolicy: params.memoryPolicy } : {}),
+        ...(params.classification ? { classification: params.classification } : {}),
         ...(budget ? { budget } : {}),
         ...(params.background === true ? { background: true } : {}),
         // #101: quote blocks persist on the item (single truth - what the
@@ -377,6 +386,7 @@ export class TurnManager {
       || !isDeepStrictEqual(structuredRequest(params), turn.structured_request ? JSON.parse(turn.structured_request) : {})
       || !isDeepStrictEqual(params.toolPolicy, item.toolPolicy)
       || !isDeepStrictEqual(params.memoryPolicy, item.memoryPolicy)
+      || !isDeepStrictEqual(params.classification, item.classification)
       || !isDeepStrictEqual(params.thinkingLevel, item.thinkingLevel)
       || !isDeepStrictEqual(params.budget, item.budget)
       || (params.background === true) !== (item.background === true)
@@ -443,6 +453,7 @@ export class TurnManager {
           prompt: userItem.text ?? '',
           ...(userItem.toolPolicy ? { toolPolicy: userItem.toolPolicy } : {}),
           ...(userItem.memoryPolicy ? { memoryPolicy: userItem.memoryPolicy } : {}),
+          ...(userItem.classification ? { classification: userItem.classification } : {}),
           ...(userItem.budget ? { budget: userItem.budget } : {}),
           ...(userItem.background === true ? { background: true } : {}),
           ...(userItem.displayText ? { displayText: userItem.displayText } : {}),
@@ -652,6 +663,7 @@ export class TurnManager {
         ...(params.budget ? { budget: params.budget } : {}),
         ...(params.toolPolicy ? { toolPolicy: params.toolPolicy } : {}),
         ...(params.memoryPolicy ? { memoryPolicy: params.memoryPolicy } : {}),
+        ...(params.classification ? { classification: params.classification } : {}),
         ...(params.documentContext ? { documentContext: params.documentContext } : {}),
         ...(params.thinkingLevel !== undefined ? { thinkingLevel: params.thinkingLevel } : {}),
         model: params.model ?? this.store.getThread(turn.thread_id)?.model,
@@ -865,6 +877,28 @@ export class TurnManager {
       throw error;
     }
   }
+}
+
+/** P06-W05（A1177）：原生 Decision 分类请求公共边界校验（input 非空字符串 + questions
+ * 数组且每项含 name/options/threshold/prompt 基本形状；不校验法律语义；上限 64 题）。 */
+function validateTurnClassification(value: unknown): { ok: true; classification: TurnClassification } | { ok: false; error: string } {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return { ok: false, error: 'classification must be an object' };
+  const raw = value as Record<string, unknown>;
+  if (typeof raw.input !== 'string' || !raw.input.trim()) return { ok: false, error: 'classification.input must be a non-empty string' };
+  if (!Array.isArray(raw.questions)) return { ok: false, error: 'classification.questions must be an array' };
+  if (raw.questions.length === 0) return { ok: false, error: 'classification.questions must not be empty' };
+  if (raw.questions.length > 64) return { ok: false, error: 'classification.questions must contain at most 64 questions' };
+  for (let index = 0; index < raw.questions.length; index += 1) {
+    const question = raw.questions[index] as Record<string, unknown> | null;
+    if (!question || typeof question !== 'object' || Array.isArray(question)) return { ok: false, error: `classification.questions[${index}] must be an object` };
+    if (typeof question.name !== 'string' || !question.name.trim()) return { ok: false, error: `classification.questions[${index}].name must be a non-empty string` };
+    if (!Array.isArray(question.options)) return { ok: false, error: `classification.questions[${index}].options must be an array` };
+    if (typeof question.threshold !== 'number' || !Number.isFinite(question.threshold) || question.threshold <= 0 || question.threshold > 1) {
+      return { ok: false, error: `classification.questions[${index}].threshold must be a number in (0, 1]` };
+    }
+    if (typeof question.prompt !== 'string' || !question.prompt.trim()) return { ok: false, error: `classification.questions[${index}].prompt must be a non-empty string` };
+  }
+  return { ok: true, classification: { input: raw.input, questions: raw.questions.slice() } };
 }
 
 /** A9: parse the persisted plan context off a turn row (corrupt JSON degrades

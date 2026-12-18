@@ -36,12 +36,17 @@ import type {
   AssistantMessage,
   AssistantMessageEventStream,
   AuthResult,
+  ClassifierApi,
+  ClassifierModel,
   Model,
   MutableModels,
   SimpleStreamOptions,
   ToolResultMessage,
   TranscriptContext,
 } from '@earendil-works/pi-ai';
+// P06-W05（A1177）：原生 Decision 分类薄通道——仅复用已装 Pi SDK 公开 postClassifierRequest
+// （@earendil-works/pi-ai 的 ./api/* 公开子路径导出 classifier-shared；不装第二模型核）。
+import { postClassifierRequest } from '@earendil-works/pi-ai/api/classifier-shared';
 import { structuredRequest, structuredStream, type StructuredCall, type StructuredRequest, type StructuredOutput } from './structured-output.js';
 import type { TurnDelegate, DelegateTurnInput } from './types.js';
 import type { TurnControlMode } from './turn-manager.js';
@@ -212,6 +217,46 @@ export function resolvePiModelSettings(env: NodeJS.ProcessEnv): PiModelSettings 
   const identity = providerIdentityForBaseUrl(baseUrl);
   const { model } = clampProviderModel(modelRaw, identity);
   return { baseUrl, apiKey, model, profileId: nonEmpty(env.JUSCITE_MODEL_PROFILE_ID), endpointFormat, searchMode: normalizeSearchMode(env.JUSCITE_SEARCH_MODE) };
+}
+
+/** P06-W05（A1177）：可选原生 Decision 兼容服务/模型 profile。凭据只在进程内
+ * 使用，绝不写 DB/日志/导出；字段缺任一必需项则视为未配置（decision_unconfigured）。 */
+export interface DecisionProfile {
+  baseUrl: string;
+  model: string;
+  apiKey: string;
+  /** 服务协议；默认 openai-decisions（POST <baseUrl>/decisions）。 */
+  api?: string;
+}
+
+/**
+ * P06-W05（A1177）：在 serve-entry 配置读取处取可选 decision profile 段——从现配置
+ * 对象（既有 JUSCITE_MODEL_PROVIDERS JSON 的顶层 `decision` 段或 kind='decision'
+ * 的 provider 项）取服务基址/模型名，不新增环境变量协议；凭据取该段 apiKey、
+ * apiKeyEnv 指向的现有变量或既有 JUSCITE_API_KEY。未配置返回 undefined。
+ */
+export function resolveDecisionProfile(env: NodeJS.ProcessEnv): DecisionProfile | undefined {
+  const raw = typeof env.JUSCITE_MODEL_PROVIDERS === 'string' ? env.JUSCITE_MODEL_PROVIDERS.trim() : '';
+  if (!raw) return undefined;
+  let parsed: unknown;
+  try { parsed = JSON.parse(raw); } catch { return undefined; }
+  const record = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
+  const list = Array.isArray(parsed) ? parsed : (Array.isArray(record.providers) ? record.providers as Array<Record<string, unknown>> : []);
+  const section = (record.decision && typeof record.decision === 'object' ? record.decision as Record<string, unknown> : null)
+    ?? (record.decisionProfile && typeof record.decisionProfile === 'object' ? record.decisionProfile as Record<string, unknown> : null)
+    ?? list.find(entry => entry && typeof entry === 'object' && String(entry.kind ?? '').toLowerCase() === 'decision')
+    ?? null;
+  if (!section) return undefined;
+  const trim = (value: unknown): string => typeof value === 'string' ? value.trim() : '';
+  const baseUrl = trim(section.baseUrl) || trim(section.base_url);
+  const model = trim(section.model) || trim(section.modelId) || trim(section.model_id);
+  if (!baseUrl || !model) return undefined;
+  const envName = trim(section.apiKeyEnv) || trim(section.api_key_env);
+  const apiKey = trim(section.apiKey) || trim(section.api_key)
+    || (envName ? trim(env[envName]) : '') || trim(env.JUSCITE_API_KEY);
+  if (!apiKey) return undefined;
+  const api = trim(section.api) || undefined;
+  return { baseUrl, model, apiKey, ...(api ? { api } : {}) };
 }
 
 /** 服务目录（primary + pro + flash，model-face.resolveModelCatalog 同族）→
@@ -740,6 +785,46 @@ export function captureResearchToolResult(entry:{
   }
 }
 
+/** P06-W05（A1177）：turn.classification 题目 → Decisions API 线格式（predicate/choice/score）。 */
+function decisionWireQuestionForClassifier(raw: unknown, index: number): { name: string; wire: Record<string, unknown> } {
+  const q = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
+  const name = typeof q.name === 'string' && q.name.trim() ? q.name.trim() : `Q${index}`;
+  const kindRaw = String(q.kind ?? q.type ?? 'predicate').toLowerCase();
+  const kind = kindRaw === 'choice' ? 'choice' : kindRaw === 'score' ? 'score' : 'predicate';
+  const instructions = String(q.instructions ?? q.prompt ?? '');
+  const options = Array.isArray(q.options) ? q.options as Array<Record<string, unknown>> : [];
+  if (kind === 'predicate') return { name, wire: { type: 'predicate', name, instructions } };
+  if (kind === 'choice') {
+    const choices = Array.isArray(q.choices) ? q.choices as Array<{ value?: unknown; description?: unknown }> : options.map(option => ({
+      value: String(option?.value ?? option?.label ?? ''),
+      ...(typeof option?.description === 'string' && option.description ? { description: option.description } : {}),
+    }));
+    return {
+      name,
+      wire: {
+        type: 'choice', name, instructions,
+        choices: choices.map(choice => ({
+          value: String(choice?.value ?? ''),
+          ...(typeof choice?.description === 'string' && choice.description ? { description: choice.description } : {}),
+        })),
+      },
+    };
+  }
+  const levels: Array<{ label?: unknown; description?: unknown }> = Array.isArray(q.levels)
+    ? q.levels as Array<{ label?: unknown; description?: unknown }>
+    : options.map(option => ({ label: String(option?.label ?? option?.value ?? '') }));
+  return {
+    name,
+    wire: {
+      type: 'score', name, instructions,
+      levels: levels.map(level => ({
+        label: String(level?.label ?? ''),
+        ...(typeof level?.description === 'string' && level.description ? { description: level.description } : {}),
+      })),
+    },
+  };
+}
+
 export class PiDelegate implements TurnDelegate {
   readonly name = 'pi';
   /** 活跃线程 → 独立 Agent（会话连续性载体；持久正本仍在 Juscite store）。
@@ -798,6 +883,11 @@ export class PiDelegate implements TurnDelegate {
       compaction?: PiCompactionHooks;
       systemGuidance?: string[];
       personalisation?: () => Personalisation | undefined;
+      /** P06-W05（A1177）：可选原生 Decision profile（缺省=原生分类子引擎不可用，
+       * 分类回合具名 decision_unconfigured；普通回合零改动）。 */
+      decisionProfile?: DecisionProfile;
+      /** 探针注入缝：原生分类请求的 fetch 实现（缺省 globalThis.fetch 并经出站闸）。 */
+      decisionFetch?: typeof fetch;
     } = {},
     /** #165 S4.2 ⑧：持久正本读取面（Juscite store）——投影恢复/压缩边界重写
      * 的数据源。旧 ThreadSessions（旧 kernel session 读写）随旧核清退。 */
@@ -1227,7 +1317,89 @@ export class PiDelegate implements TurnDelegate {
     }
   }
 
+  /**
+   * P06-W05（A1177）：原生 Decision 薄通道执行（仅用户已配置 Decision profile 时可用）。
+   * 未配置 → decision_unconfigured；服务端不支持 → decision_unsupported，均具名失败、
+   * 不去掉字段重试冒充。经 Pi SDK 公开 postClassifierRequest 发原生请求；原生 answers
+   * 与 raw 整批响应（含拒答项，不经 SDK 高层二次清空）原样放进 assistant_text JSON 信封。
+   */
+  private async executeClassification(input: DelegateTurnInput): Promise<void> {
+    const classification = input.classification!;
+    const profile = this.opts.decisionProfile;
+    if (!profile) {
+      throw Object.assign(new Error('decision_unconfigured: 未配置 Decision 兼容服务/模型（原生判定不可用；普通抽取与手工填格完全不受影响）'), { code: 'decision_unconfigured' });
+    }
+    if ((profile.api ?? 'openai-decisions').trim() !== 'openai-decisions') {
+      throw Object.assign(new Error(`decision_unsupported: 不支持的 Decision 服务协议 ${String(profile.api)}`), { code: 'decision_unsupported' });
+    }
+    if (input.signal.aborted) return;
+    input.emit('pipeline_stage', { stage: 'setup', label: PIPELINE_STAGE_LABELS['setup'] });
+    input.emit('pipeline_stage', { stage: 'pre_send', label: PIPELINE_STAGE_LABELS['pre_send'] });
+    const questions = classification.questions.map((raw, index) => decisionWireQuestionForClassifier(raw, index).wire);
+    const requestBody = { model: profile.model, input: classification.input, questions };
+    const url = new URL('decisions', `${profile.baseUrl.replace(/\/+$/u, '')}/`);
+    const model = {
+      id: profile.model, name: profile.model, api: 'openai-decisions', provider: 'juscite-decision',
+      baseUrl: profile.baseUrl, input: ['text'], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      contextWindow: 200_000, type: 'classifier' as const,
+    } as unknown as ClassifierModel<ClassifierApi>;
+    const gate = this.outboundGate;
+    const fetchImpl: typeof fetch = this.opts.decisionFetch ?? ((urlInput: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+      try {
+        const href = typeof urlInput === 'string' ? urlInput : urlInput instanceof URL ? urlInput.href : String((urlInput as { url?: string })?.url ?? urlInput);
+        const target = new URL(href);
+        if (!['127.0.0.1', 'localhost', '::1', '[::1]'].includes(target.hostname)) gate?.(`decision:${profile.model}`);
+      } catch { /* 非法 URL 交 fetch 报错 */ }
+      return globalThis.fetch(urlInput, init);
+    });
+    let raw: unknown;
+    try {
+      raw = await postClassifierRequest('Juscite Decision', url, model, requestBody, {
+        apiKey: profile.apiKey, signal: input.signal, fetch: fetchImpl,
+      }, [404, 405, 501]);
+    } catch (error) {
+      if (input.signal.aborted) throw Object.assign(new Error('aborted'), { code: 'aborted' });
+      const status = Number((error as { status?: number; statusCode?: number })?.status ?? (error as { statusCode?: number })?.statusCode ?? 0);
+      const message = error instanceof Error ? error.message : String(error);
+      const unsupported = [400, 404, 405, 422, 501].includes(status) || /Unsupported classifier API|unsupported|not supported/i.test(message);
+      const code = unsupported ? 'decision_unsupported' : 'decision_failed';
+      throw Object.assign(new Error(`${code}: ${message.slice(0, 240)}`), { code, status });
+    }
+    const rawRecord = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : { value: raw };
+    const answers = rawRecord.answers ?? null;
+    const usage = rawRecord.usage && typeof rawRecord.usage === 'object' ? rawRecord.usage as Record<string, unknown> : null;
+    const usageCost = usage?.cost && typeof usage.cost === 'object' ? usage.cost as Record<string, unknown> : null;
+    const costKnown = Boolean(usage && (usage.costUsd !== undefined || usage.cost !== undefined || usageCost?.total !== undefined));
+    const envelope = { transport: 'native', model: profile.model, answers, raw: rawRecord, usage, costKnown };
+    input.emit('pipeline_stage', { stage: 'post_send', label: PIPELINE_STAGE_LABELS['post_send'] });
+    input.emit('pipeline_stage', { stage: 'response_received', label: PIPELINE_STAGE_LABELS['response_received'], details: { stopReason: 'stop', toolCallCount: 0 } });
+    const nowIso = new Date().toISOString();
+    const item: TurnItem = {
+      id: `item_${input.turnId}_text`, turnId: input.turnId, threadId: input.threadId,
+      role: 'assistant', status: 'completed', createdAt: nowIso, finishedAt: nowIso,
+      kind: 'assistant_text', text: JSON.stringify(envelope),
+    };
+    input.emit('item_completed', { item }, item.id);
+    input.createItem(item);
+    const promptTokens = Number(usage?.input ?? usage?.promptTokens ?? 0) || 0;
+    const completionTokens = Number(usage?.output ?? usage?.completionTokens ?? 0) || 0;
+    const totalTokens = Number(usage?.totalTokens ?? (promptTokens + completionTokens)) || (promptTokens + completionTokens);
+    const costUsd = Number(usage?.costUsd ?? usageCost?.total ?? 0) || 0;
+    input.emit('usage', {
+      model: profile.model,
+      usage: { promptTokens, completionTokens, reasoningTokens: 0, totalTokens, cachedTokens: 0, cacheHitTokens: 0, cacheMissTokens: 0, cacheHitRate: null, turns: 1, costUsd },
+      tokens: { input: promptTokens, output: completionTokens, reasoning: 0, cache: { read: 0, write: 0 } },
+      cost: costUsd,
+    });
+  }
+
   async execute(input: DelegateTurnInput): Promise<void> {
+    // P06-W05（A1177）：带 classification 的回合走可选原生 Decision 薄通道；无此字段
+    // 的普通回合完全不变（同一条入口最前分支，不进技能/记忆/工具/会话投影）。
+    if (input.classification !== undefined) {
+      await this.executeClassification(input);
+      return;
+    }
     if (input.responseSchema !== undefined || input.allowSchemaFallback !== undefined) input = { ...input, ...structuredRequest(input) };
     const preferences = standingInstructions(this.opts.personalisation?.());
     // 具名未配置：Pi 缺设置绝不静默 stub——具名失败（TurnManager error 终态，

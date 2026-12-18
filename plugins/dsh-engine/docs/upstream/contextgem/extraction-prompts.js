@@ -725,3 +725,69 @@ export function conceptItemsPrompt(input = {}) {
 // 兼容记录卡内旧符号名（同一实现，不另起第二份模板）。
 export const renderAspectPrompt = aspectItemsPrompt
 export const renderConceptPrompt = conceptItemsPrompt
+
+// ---- P06-W05 A0850：决策模型问答模板（原样并入本文件决策段）----
+// 来源：contextgem 1.7.0（Apache-2.0）internal/prompts/decision_question_aspect.j2（14 行）
+// 与 decision_question_concept.j2（21 行）。原 Jinja 条件分支薄转 JS 条件拼接，占位
+// 改参数替换；不给它们单列技能页或新模板库。
+
+/** decision_question_aspect.j2 原文转 JS 模板函数。 */
+export function decisionAspectQuestionPrompt(input = {}) {
+  const textUnit = String(input.textUnit ?? input.text_unit ?? 'paragraph')
+  if (textUnit !== 'paragraph' && textUnit !== 'sentence') {
+    throw Object.assign(new Error(`invalid_decision_text_unit: ${textUnit}`), { code: 'invalid_decision_text_unit' })
+  }
+  const hasAdditionalContext = (input.hasAdditionalContext ?? input.has_additional_context) === true
+  const aspectName = String(input.aspectName ?? input.aspect_name ?? '')
+  const aspectDescription = String(input.aspectDescription ?? input.aspect_description ?? '')
+  const lines = []
+  if (textUnit === 'sentence') {
+    if (hasAdditionalContext) {
+      lines.push('The text has one sentence of a document, the paragraph that the sentence is from, given as its context, and additional context of the sentence, of the paragraph, or of both, such as formatting, list context or table position. Use the additional context to understand the structural role and position of the sentence in the document. Decide whether the sentence is relevant to the aspect below.')
+    } else {
+      lines.push('The text has one sentence of a document and the paragraph that the sentence is from, given as its context. Decide whether the sentence is relevant to the aspect below.')
+    }
+  } else if (hasAdditionalContext) {
+    lines.push('The text has one paragraph of a document and additional context of the paragraph, such as its formatting, list context or table position. Use the additional context to understand the structural role and position of the paragraph in the document. Decide whether the paragraph is relevant to the aspect below.')
+  } else {
+    lines.push('The text is one paragraph of a document. Decide whether the paragraph is relevant to the aspect below.')
+  }
+  lines.push(`Aspect name: ${aspectName}`)
+  lines.push(`Aspect description: ${aspectDescription}`)
+  lines.push(`Answer "yes" if the ${textUnit} addresses or clearly relates to the aspect. Answer "no" if it does not.`)
+  return lines.join('\n')
+}
+
+/** decision_question_concept.j2 原文转 JS 模板函数。 */
+export function decisionConceptQuestionPrompt(input = {}) {
+  const questionType = String(input.questionType ?? input.question_type ?? '')
+  const conceptName = String(input.conceptName ?? input.concept_name ?? '')
+  const conceptDescription = String(input.conceptDescription ?? input.concept_description ?? '')
+  const ratingStart = input.ratingStart ?? input.rating_start
+  const ratingEnd = input.ratingEnd ?? input.rating_end
+  const label = input.label
+  let head
+  if (questionType === 'boolean') {
+    head = 'Decide whether the statement in the concept description below is true according to the text.'
+  } else if (questionType === 'multi_class') {
+    head = 'Classify the text by selecting exactly one of the options, based on the concept below.'
+  } else if (questionType === 'multi_label') {
+    head = 'Decide whether the label below applies to the text, based on the concept below.'
+  } else if (questionType === 'rating') {
+    head = `Rate the text on a scale from ${ratingStart} to ${ratingEnd}, based on the concept below.`
+  } else {
+    throw Object.assign(new Error(`invalid_question_type: ${questionType}`), { code: 'invalid_question_type' })
+  }
+  const lines = [head, `Concept name: ${conceptName}`, `Concept description: ${conceptDescription}`]
+  if (questionType === 'boolean') {
+    lines.push('Answer "yes" if the text supports the statement. Answer "no" if the text contradicts the statement or does not support it.')
+  } else if (questionType === 'multi_class') {
+    lines.push('Select the most appropriate option, even if no option fits the text perfectly.')
+  } else if (questionType === 'multi_label') {
+    lines.push(`Label: ${label}`)
+    lines.push('Answer "yes" if the label applies to the text. Answer "no" if it does not. The other labels of the concept are decided separately: several labels, or none, may apply.')
+  } else {
+    lines.push('Select the level of the scale that fits the text best.')
+  }
+  return lines.join('\n')
+}

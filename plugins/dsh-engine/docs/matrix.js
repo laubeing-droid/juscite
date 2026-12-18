@@ -45,6 +45,32 @@ import {
   normalizeLabelConfig,
   validateConceptValue,
 } from './upstream/contextgem/concept-values.js'
+// P06-W05（A0848/A0849/A1177/A1178）：决策模型封闭问题/阈值/概率/拒答回退（contextgem decisions 复制适配）。
+import {
+  DEFAULT_DECISION_THRESHOLD,
+  MAX_DECISION_QUESTIONS,
+  buildConceptQuestions,
+  buildAspectQuestions,
+  convertConceptAnswers,
+  convertAspectAnswer,
+  getDecisionThreshold,
+  validateAnswers,
+  askFallbacksAboutRefused,
+  getOptionProbabilitiesByLabels,
+  getAnswersByQuestionNames,
+  getRequestQuestion,
+  getConceptQuestionName,
+  getAspectQuestionName,
+  getSentencePosition,
+  isWholeParagraphSentence,
+  getParagraphTextForAspects,
+  getSentenceTextForAspects,
+  copyAspectForFallback,
+  chunkQuestions,
+  runAspectDecisions,
+  DecisionResponseError,
+  RefusedDecisionAnswerError,
+} from './upstream/contextgem/decisions.js'
 // P06-W02（A0084/G008/A0650/U0167）：随包预编译列资产（源 YAML 原样随包在
 // upstream/ 同目录；运行时无 YAML 解析器依赖，静态 import 预编译 JSON）。
 import NDA_TABULAR_COLUMNS from './upstream/mike-workflows/nda-tabular-review/table-columns.json' with { type: 'json' }
@@ -1222,6 +1248,7 @@ export function createMatrixService({ db, docs, docx, modelText, http, modelCata
       status: attempt.status,
       transport: attempt.transport,
       usage: parseRowJson(attempt.usage_json, {}),
+      result: attempt.result_json ? parseRowJson(attempt.result_json, null) : null,
       error_code: attempt.error_code,
       stop_reason: attempt.stop_reason ?? '',
       raw_stop_reason: attempt.raw_stop_reason ?? '',
@@ -1834,6 +1861,24 @@ export function createMatrixService({ db, docs, docx, modelText, http, modelCata
     ...options,
   })
   service.segmentSourceText = segmentSourceText
+  // P06-W05（A0848/A0849/A1177/A1178）：决策列配置与执行（普通/原生判定、拒答回退、W01 持久 attempt/step）。
+  service.resolveDecisionProfile = () => resolveDecisionProfileConfig(process.env) ?? undefined
+  service.decisionColumnConfig = (columnDef, options = {}) => decisionColumnConfig(columnDef, {
+    ...options,
+    ...(normalizeDecisionProfile(options?.decisionProfile) ?? resolveDecisionProfileConfig(process.env)
+      ? { decisionProfile: normalizeDecisionProfile(options?.decisionProfile) ?? resolveDecisionProfileConfig(process.env), decisionReady: true }
+      : {}),
+  })
+  service.runDecisionColumn = (input = {}, runOptions = {}) => {
+    const profile = normalizeDecisionProfile(runOptions?.decisionProfile)
+      ?? normalizeDecisionProfile(input?.decisionProfile)
+      ?? resolveDecisionProfileConfig(process.env)
+    return runDecisionColumn({ ...input }, {
+      db, callTextJson, http, ...(modelText !== undefined ? { modelText } : {}),
+      ...runOptions,
+      ...(profile ? { decisionProfile: profile } : {}),
+    })
+  }
   service.interruptStepTurn = interruptStepTurn
   service.stopPipelineEvents = () => { try { stopPipelineWatch?.() } catch { /* 退订幂等 */ } }
   service.resolveFallbackChain = (task, explicitModel, options = {}) => resolveFallbackChain(task, explicitModel, {
@@ -2018,9 +2063,10 @@ function ensureMatrixTables(db) {
     if (!columns.has(name)) db.exec(`ALTER TABLE doc_matrix_runs ADD COLUMN ${name} ${ddl}`)
   }
   // P13-W153（A1174）：stopReason/rawStopReason/运输重试次数持久列（就近 ALTER，可重启）。
+  // P06-W05（A0848/A1177）：attempt 侧 result_json 持久列（逐题结果/raw 整批响应落 usage_json 旁）。
   for (const table of ['doc_matrix_steps', 'doc_matrix_attempts']) {
     const existing = new Set(db.prepare(`PRAGMA table_info(${table})`).all().map(row => row.name))
-    for (const [name, ddl] of [['stop_reason', "TEXT NOT NULL DEFAULT ''"], ['raw_stop_reason', "TEXT NOT NULL DEFAULT ''"], ['transport_retries', 'INTEGER NOT NULL DEFAULT 0']]) {
+    for (const [name, ddl] of [['stop_reason', "TEXT NOT NULL DEFAULT ''"], ['raw_stop_reason', "TEXT NOT NULL DEFAULT ''"], ['transport_retries', 'INTEGER NOT NULL DEFAULT 0'], ['result_json', "TEXT NOT NULL DEFAULT ''"]]) {
       if (!existing.has(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${ddl}`)
     }
   }
@@ -2121,8 +2167,12 @@ export function validateModelChain(chain, catalog, defaults = {}) {
     const nested = (Array.isArray(raw.fallbackModels) && raw.fallbackModels.length) || (Array.isArray(raw.fallback_models) && raw.fallback_models.length)
     if (nested) return reject('nested_fallback_forbidden', `模型 ${modelId} 不允许嵌套 fallback 链`)
     const kind = raw.kind ?? 'llm'
-    if (kind === 'decision') return reject('decision_not_ready', 'decision 模型配置尚未就绪（A1177 未接线），拒绝创建')
-    if (kind !== 'llm') return reject('invalid_model_kind', `模型 ${modelId} 的 kind 只允许 llm`)
+    if (kind === 'decision') {
+      // P06-W05（A1177）：仅当 Decision profile 已配置（defaults.decisionReady/decisionProfile）才接受；
+      // 未就绪照旧具名拒绝（decision_not_ready），不静默降级 llm。
+      const decisionReady = defaults?.decisionReady === true || Boolean(defaults?.decisionProfile)
+      if (!decisionReady) return reject('decision_not_ready', 'decision 模型配置尚未就绪（A1177 未配置 Decision profile），拒绝创建')
+    } else if (kind !== 'llm') return reject('invalid_model_kind', `模型 ${modelId} 的 kind 只允许 llm`)
     const isFallback = raw.isFallback === true || raw.is_fallback === true
     if (index === 0 && isFallback) return reject('invalid_fallback_flag', '主模型 isFallback 必须为 false')
     if (index > 0 && !isFallback) return reject('invalid_fallback_flag', `备用模型 ${modelId} 必须显式 isFallback=true`)
@@ -2283,9 +2333,9 @@ export function resolveFallbackChain(task = {}, explicitModel, options = {}) {
         if (accepted.length > 0) { skipped.push({ modelId, code: 'decision_not_allowed_in_chat', error: 'chat 任务不送 decision 模型' }); continue }
         return reject('decision_not_allowed_in_chat', 'chat 任务不送 decision 模型', { modelId })
       }
-      return reject('decision_not_ready', 'decision 模型配置尚未就绪（A1177 未接线），拒绝创建', { modelId })
-    }
-    if (kind !== 'llm') return reject('invalid_model_kind', `模型 ${modelId} 的 kind 只允许 llm`, { modelId })
+      const decisionReady = options.decisionReady === true || Boolean(options.decisionProfile) || spec.decisionReady === true || Boolean(spec.decisionProfile)
+      if (!decisionReady) return reject('decision_not_ready', 'decision 模型配置尚未就绪（A1177 未配置 Decision profile），拒绝创建', { modelId })
+    } else if (kind !== 'llm') return reject('invalid_model_kind', `模型 ${modelId} 的 kind 只允许 llm`, { modelId })
     if (requiresImage && !catalogModelVision(catalog, modelId)) {
       if (accepted.length === 0) return reject('model_image_unsupported', `模型 ${modelId} 未声明图像输入能力（图像任务启动前具名拒绝）`, { modelId })
       skipped.push({ modelId, code: 'model_image_unsupported', error: `模型 ${modelId} 未声明图像输入能力，已跳过` })
@@ -4528,6 +4578,26 @@ export function mountMatrixContent({ apiRoute, json, service, deps = {} }) {
       return json({ ok: false, code, reason_code: code, error: String(error?.message ?? error) }, Number(error?.docsStatus) || 400)
     }
   })
+  // P06-W05：/matrix/columns/decision（决策列配置 config / 判定 run；普通或原生 Decision 通道）。
+  apiRoute('/matrix/columns/decision', ['POST'], async request => {
+    const body = (await request.json()) ?? {}
+    const action = String(body.action ?? (body.source !== undefined || body.aspects !== undefined || body.text !== undefined || body.rowId !== undefined ? 'run' : 'config')).trim().toLowerCase()
+    try {
+      if (action === 'config') {
+        const config = service.decisionColumnConfig(body.column ?? body.columnDef ?? body, { mode: body.mode, decisionThreshold: body.decisionThreshold ?? body.decision_threshold, modelChain: body.modelChain, catalog: typeof modelCatalog === 'function' ? modelCatalog() : undefined })
+        return json(config, config.ok ? 200 : (config.status || 400))
+      }
+      if (action === 'run') {
+        const result = await service.runDecisionColumn(body, { signal: request.signal })
+        const status = result.ok ? 200 : result.cancelled ? 499 : (result.status || 422)
+        return json({ ...result, ...(result.ok ? {} : { ...(result.code ? { reason_code: result.code } : {}) }) }, status)
+      }
+      return json({ ok: false, code: 'invalid_action', reason_code: 'invalid_action', error: 'action 只允许 config/run' }, 400)
+    } catch (error) {
+      const code = error?.code || 'decision_failed'
+      return json({ ok: false, code, reason_code: code, error: String(error?.message ?? error) }, Number(error?.docsStatus) || 400)
+    }
+  })
   apiRoute('/matrix/columns/draft-prompt', ['GET', 'HEAD', 'POST'], async request => {
     if (request.method === 'GET' || request.method === 'HEAD') {
       return json({ ok: true, presets: listColumnPresets() })
@@ -6043,12 +6113,24 @@ export function defineConceptColumn(columnDef = {}) {
     structure = normalized.schema
     dynamicStructureKeys = normalized.dynamicKeys === true
   }
+  // P06-W05（A0848）：可选概念级决策阈值（只影响 yes/no 判定：bool / multi_label 概念）。
+  const decisionThresholdRaw = columnDef.decisionThreshold ?? columnDef.decision_threshold
+  let decisionThreshold = null
+  if (decisionThresholdRaw !== undefined && decisionThresholdRaw !== null) {
+    const value = Number(decisionThresholdRaw)
+    if (!Number.isFinite(value) || value <= 0 || value > 1) throw conceptColumnError('invalid_decision_threshold', 'decisionThreshold 必须是 (0, 1] 内的有限数值')
+    if (type !== 'bool' && !(type === 'labels' && classificationType === 'multi_label')) {
+      throw conceptColumnError('invalid_decision_threshold', 'decisionThreshold 只适用于 Boolean 或 multi_label 概念（multi_class/rating 取最高概率选项）')
+    }
+    decisionThreshold = value
+  }
   const examples = Array.isArray(columnDef.examples) ? JSON.parse(JSON.stringify(columnDef.examples)) : []
   const normalizedColumn = {
     __conceptColumn: true,
     id, name, description, type,
     modality, addJustifications, justificationDepth, justificationMaxSents, addReferences, referenceDepth,
     singularOccurrence,
+    ...(decisionThreshold !== null ? { decisionThreshold } : {}),
     ...(modelRole ? { modelRole } : {}),
     ...(customData !== undefined ? { customData } : {}),
     ...(numericType ? { numericType } : {}),
@@ -6918,4 +7000,1087 @@ export async function segmentSourceText(source, options = {}) {
     ok: true, mode: 'sat', granularity, sourceId: input.sourceId, sourceRevision: input.sourceRevision,
     text, paragraphs, sentences,
   }
+}
+
+// ===========================================================================
+// P06-W05（A0848/A0849/A1177/A1178）：矩阵决策列——封闭问题判定、拒答回退、
+// 问答模板与可选原生分类通道。阈值/概率/拒答语义复用 decisions.js（原母本纯函数），
+// 普通模式走现模型文本通道交付同一 typed 值但不伪造概率；原生模式仅在用户配置
+// Decision 兼容 profile 时可经 runtime turn.classification 薄通道取得带概率判定。
+// ===========================================================================
+
+function decisionNow() {
+  return new Date().toISOString()
+}
+
+function decisionSafeJson(text, fallback = null) {
+  if (typeof text !== 'string' || text === '') return fallback
+  try { const parsed = JSON.parse(text); return parsed ?? fallback } catch { return fallback }
+}
+
+/** 内部规范化 Decision profile（apiKey 绝不入结果/attempt/日志）。 */
+function normalizeDecisionProfile(profile) {
+  if (!profile || typeof profile !== 'object' || Array.isArray(profile)) return null
+  const baseUrl = String(profile.baseUrl ?? profile.base_url ?? '').trim()
+  const model = String(profile.model ?? profile.modelId ?? profile.model_id ?? '').trim()
+  if (!baseUrl || !model) return null
+  const apiKey = String(profile.apiKey ?? profile.api_key ?? '').trim()
+  const api = profile.api ? String(profile.api).trim() : ''
+  return { baseUrl, model, ...(apiKey ? { apiKey } : {}), ...(api ? { api } : {}) }
+}
+
+/**
+ * 从现配置对象取可选 decision profile 段（不新增环境变量协议）：现
+ * JUSCITE_MODEL_PROVIDERS JSON 配置对象的顶层 `decision` 段（或 kind='decision'
+ * 的 provider 项）里取服务基址/模型名；凭据取该段 apiKey 或 apiKeyEnv 指向的现变量
+ * 或既有 JUSCITE_API_KEY。缺任何必需项返回 undefined（子引擎整体不可用）。
+ */
+export function resolveDecisionProfileConfig(env = process.env) {
+  const raw = typeof env?.JUSCITE_MODEL_PROVIDERS === 'string' ? env.JUSCITE_MODEL_PROVIDERS.trim() : ''
+  if (!raw) return undefined
+  let parsed
+  try { parsed = JSON.parse(raw) } catch { return undefined }
+  const list = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.providers) ? parsed.providers : [])
+  const section = (parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed.decision ?? parsed.decisionProfile : null)
+    ?? list.find(entry => entry && typeof entry === 'object' && String(entry.kind ?? '').toLowerCase() === 'decision')
+  if (!section || typeof section !== 'object') return undefined
+  const profile = normalizeDecisionProfile(section)
+  if (!profile) return undefined
+  if (!profile.apiKey) {
+    const envName = typeof section.apiKeyEnv === 'string' ? section.apiKeyEnv.trim() : ''
+    const hostKey = typeof section.baseUrl === 'string' ? '' : ''
+    const resolved = (envName && typeof env?.[envName] === 'string' ? env[envName].trim() : '')
+      || (typeof env?.JUSCITE_API_KEY === 'string' ? env.JUSCITE_API_KEY.trim() : '')
+    void hostKey
+    if (resolved) profile.apiKey = resolved
+  }
+  if (!profile.apiKey) return undefined
+  return profile
+}
+
+function decisionPublicError(code, error, extra = {}) {
+  const status = extra.status ?? (['decision_unconfigured'].includes(code) ? 422 : (['model_unavailable', 'decision_channel_unavailable'].includes(code) ? 503 : (code === 'cancelled' ? 499 : 400)))
+  const { status: _status, ...rest } = extra
+  return { ok: false, code, reason_code: code, error: String(error ?? code), status, ...rest }
+}
+
+function resolveDecisionConfigInput(raw = {}, options = {}) {
+  const decision = raw?.decision && typeof raw.decision === 'object' && !Array.isArray(raw.decision) ? raw.decision : {}
+  const modeRaw = String(decision.mode ?? raw.decisionMode ?? raw.decision_mode ?? options.mode ?? 'plain').trim().toLowerCase()
+  const mode = (modeRaw === 'plain' || modeRaw === 'extract' || modeRaw === 'llm' || modeRaw === 'default') ? 'plain'
+    : (modeRaw === 'native' || modeRaw === 'decision' ? 'native' : '')
+  if (!mode) return { ok: false, ...decisionPublicError('invalid_decision_mode', `decision mode 只允许 plain 或 native（收到 ${modeRaw}）`) }
+  const thresholdRaw = decision.threshold ?? decision.decisionThreshold ?? decision.decision_threshold
+    ?? options.decisionThreshold ?? options.decision_threshold
+    ?? raw.decisionThreshold ?? raw.decision_threshold ?? DEFAULT_DECISION_THRESHOLD
+  const threshold = Number(thresholdRaw)
+  if (!Number.isFinite(threshold) || threshold <= 0 || threshold > 1) {
+    return { ok: false, ...decisionPublicError('invalid_decision_threshold', 'decision_threshold 必须是 (0, 1] 内的有限数值') }
+  }
+  const profile = normalizeDecisionProfile(options.decisionProfile) ?? normalizeDecisionProfile(options.profile)
+  const nativeConfigured = Boolean(profile) || options.nativeConfigured === true || options.decisionReady === true
+  const chainRaw = decision.modelChain ?? decision.model_chain ?? raw.modelChain ?? raw.model_chain ?? options.modelChain
+  return { ok: true, mode, threshold, profile, nativeConfigured, chainRaw, decision }
+}
+
+/**
+ * 决策列配置（A0848/A1177）：列定义加 decision 模式（plain 默认 / native 可选）。
+ * - kind='decision' 链项经 W01 validateModelChain 校验，仅 Decision profile 已就绪
+ *   （options.decisionProfile / decisionReady）时接受；未就绪/链含 decision 具名
+ *   decision_not_ready 拒绝；
+ * - native 模式未配置 profile 返回 decision_unconfigured（普通抽取/手工填格不受阻）；
+ * - 返回不含 apiKey/URL 等凭据；阈值/模式/可选模型链外露。
+ */
+export function decisionColumnConfig(columnDef = {}, options = {}) {
+  const wrapper = columnDef && typeof columnDef === 'object' ? columnDef : {}
+  const rawColumn = wrapper.column ?? wrapper.columnDef ?? wrapper.column_def ?? wrapper
+  const resolved = resolveDecisionConfigInput({ ...(rawColumn && typeof rawColumn === 'object' ? rawColumn : {}), ...wrapper }, options)
+  if (!resolved.ok) return resolved
+  let column
+  try {
+    column = resolveConceptColumn(rawColumn)
+  } catch (error) {
+    const code = error?.code || 'invalid_concept_spec'
+    return { ok: false, ...decisionPublicError(code, error?.message ?? String(error), { status: Number(error?.docsStatus) || 400 }) }
+  }
+  if (['str', 'numeric', 'date', 'json'].includes(column.type)) {
+    return { ok: false, ...decisionPublicError('unsupported_concept_type', `概念列类型 ${column.type} 不能由决策模型判定（只支持 bool/labels/rating）`) }
+  }
+  let validatedChain = null
+  if (resolved.chainRaw !== undefined) {
+    const catalog = options.catalog ?? options.modelCatalog ?? resolveModelCatalog(process.env)
+    const checked = validateModelChain(resolved.chainRaw, catalog, {
+      ...(options.defaults && typeof options.defaults === 'object' ? options.defaults : {}),
+      ...(resolved.nativeConfigured ? { decisionReady: true } : {}),
+      ...(resolved.profile ? { decisionProfile: resolved.profile } : {}),
+    })
+    if (!checked.ok) return { ok: false, ...decisionPublicError(checked.code, checked.error, { status: checked.code === 'decision_not_ready' ? 422 : 400 }) }
+    validatedChain = checked.models
+  }
+  if (resolved.mode === 'native' && !resolved.nativeConfigured) {
+    return {
+      ok: false,
+      ...decisionPublicError('decision_unconfigured', 'decision_unconfigured: 未配置 Decision 兼容服务/模型（原生判定不可用；普通抽取与手工填格完全不受影响）'),
+    }
+  }
+  return {
+    ok: true,
+    column,
+    mode: resolved.mode,
+    transport: resolved.mode === 'native' ? 'native' : 'plain',
+    threshold: resolved.threshold,
+    decisionThreshold: resolved.threshold,
+    nativeConfigured: resolved.nativeConfigured,
+    nativeAvailable: resolved.nativeConfigured,
+    modes: ['plain', 'native'],
+    ...(resolved.mode === 'native' && resolved.profile ? { model: resolved.profile.model } : {}),
+    ...(validatedChain ? { modelChain: validatedChain } : {}),
+  }
+}
+
+function decisionNormalizeSource(input = {}) {
+  const raw = input.source ?? input.sources?.[0] ?? (typeof input.text === 'string' ? input.text : {})
+  if (typeof raw === 'string') {
+    const paragraphs = raw.split(/\r?\n/).filter(line => line.trim() !== '').map((line, index) => ({ index, rawText: line, text: line, additionalContext: '', sentences: [] }))
+    return { text: raw, paragraphs, sourceId: String(input.sourceId ?? input.source_id ?? ''), sourceRevision: Number(input.sourceRevision ?? input.source_revision ?? 0) || 0 }
+  }
+  const value = raw && typeof raw === 'object' ? raw : {}
+  const paragraphs = Array.isArray(value.paragraphs) ? value.paragraphs : []
+  let text = typeof value.text === 'string' ? value.text : (typeof input.text === 'string' ? input.text : '')
+  if (!text && paragraphs.length) {
+    text = paragraphs.map(paragraph => typeof paragraph === 'string' ? paragraph : String(paragraph?.rawText ?? paragraph?.raw_text ?? paragraph?.text ?? '')).join('\n')
+  }
+  const sourceId = String(value.sourceId ?? value.source_id ?? input.sourceId ?? input.source_id ?? '')
+  const sourceRevision = Number(value.sourceRevision ?? value.source_revision ?? input.sourceRevision ?? input.source_revision ?? 0) || 0
+  const normalizedParagraphs = paragraphs.length
+    ? paragraphs
+    : text.split(/\r?\n/).filter(line => line.trim() !== '').map((line, index) => ({ index, rawText: line, text: line, additionalContext: '', sentences: [] }))
+  return { text, paragraphs: normalizedParagraphs, sourceId, sourceRevision }
+}
+
+function decisionPlainPromptMessages(text, questions) {
+  const requestQuestions = questions.map(question => ({
+    ...getRequestQuestion(question),
+    options: (question.options ?? []).map(option => ({
+      value: option.value,
+      label: option.label ?? String(option.value),
+      ...(option.description !== undefined && option.description !== null ? { description: option.description } : {}),
+    })),
+    threshold: question.threshold ?? question.decisionThreshold ?? DEFAULT_DECISION_THRESHOLD,
+  }))
+  const system = '你是封闭问题判定器：只按给定题型逐题作答，不生成正文。仅返回一个 JSON 对象 {"answers":[...]}，每题一项：predicate 用 {"name","type":"predicate","probability":0..1}；choice 用 {"name","type":"choice","choice":"选项值","probabilities":[{"value","probability"}]}；score 用 {"name","type":"score","probabilities":[{"label","probability"}]}；拒答用 {"name","type":"refusal"}。'
+  const user = JSON.stringify({ input: text, questions: requestQuestions })
+  return [
+    { role: 'system', content: system },
+    { role: 'user', content: user },
+  ]
+}
+
+/** 普通模式判定回调（默认走现 modelText.complete/callTextJson，不伪造概率）。 */
+async function askDecisionPlain({ options, model, text, questions, signal, timeoutMs, fallbackMode = false }) {
+  if (!fallbackMode && typeof options.askDecisionPlain === 'function') {
+    return options.askDecisionPlain({ text, questions, model, signal })
+  }
+  const messages = decisionPlainPromptMessages(text, questions)
+  let outcome
+  const effectiveTimeout = timeoutMs ?? 600000
+  if (typeof options.callTextJson === 'function') {
+    outcome = await options.callTextJson({ spec: { modelId: model, timeoutMs: effectiveTimeout }, messages, signal, timeoutMs: effectiveTimeout })
+  } else if (typeof options.modelText?.complete === 'function') {
+    outcome = await options.modelText.complete({ model, messages, signal, timeoutMs: effectiveTimeout })
+  } else if (typeof options.modelText === 'function') {
+    outcome = await options.modelText({ model, messages, signal, timeoutMs: effectiveTimeout })
+  } else if (typeof options.complete === 'function') {
+    outcome = await options.complete({ model, messages, signal, timeoutMs: effectiveTimeout })
+  } else {
+    throw Object.assign(new Error('model_unavailable: 模型通道不可用（普通判定需要 modelText.complete/callTextJson 未接线）'), { code: 'model_unavailable', docsStatus: 503 })
+  }
+  const rawText = String(outcome?.text ?? outcome?.content ?? '')
+  const parsed = extractJsonObjectFromText(rawText)
+  if (!parsed || typeof parsed !== 'object') {
+    throw Object.assign(new Error('invalid_decision_response: 普通模型输出不是有效 JSON 对象'), { code: 'invalid_decision_response', rawText })
+  }
+  const answers = parsed.answers !== undefined ? parsed.answers : parsed
+  const usage = outcome?.usage && typeof outcome.usage === 'object' ? outcome.usage : null
+  return {
+    answers,
+    raw: parsed,
+    rawText,
+    usage: usage ?? {},
+    model: outcome?.model ?? model,
+    transport: 'plain',
+    costKnown: usage?.costUsd !== undefined || usage?.cost !== undefined,
+  }
+}
+
+function decisionWireQuestion(question) {
+  const kind = question.kind === 'predicate' ? 'predicate' : (question.kind === 'choice' ? 'choice' : 'score')
+  const wire = getRequestQuestion({ ...question, kind })
+  return {
+    name: question.name,
+    type: kind,
+    kind,
+    prompt: String(question.prompt ?? question.instructions ?? ''),
+    instructions: String(question.instructions ?? question.prompt ?? ''),
+    options: (question.options ?? []).map(option => ({
+      value: option.value,
+      label: option.label ?? String(option.value),
+      ...(option.description !== undefined && option.description !== null ? { description: option.description } : {}),
+    })),
+    threshold: question.threshold ?? question.decisionThreshold ?? DEFAULT_DECISION_THRESHOLD,
+    ...(kind === 'choice' ? { choices: wire.choices } : kind === 'score' ? { levels: wire.levels } : {}),
+  }
+}
+
+async function decisionInterruptTurn(httpFn, state) {
+  if (typeof httpFn !== 'function' || !state?.threadId || !state?.turnId) return false
+  try {
+    await httpFn(`/v1/threads/${encodeURIComponent(state.threadId)}/turns/${encodeURIComponent(state.turnId)}/interrupt`, { discard: false, reason: 'user-stop' }, undefined, undefined)
+    state.interrupted = true
+    return true
+  } catch { return false }
+}
+
+function decisionNormalizeNativeEnvelope(response, profile) {
+  const value = response && typeof response === 'object' ? response : {}
+  const raw = value.raw ?? value.body ?? response ?? null
+  const answers = value.answers ?? value.body?.answers ?? raw?.answers ?? null
+  const usage = value.usage ?? raw?.usage ?? (raw && typeof raw === 'object' && 'usage' in raw ? raw.usage : null)
+  return {
+    answers,
+    raw,
+    usage: usage === null || usage === undefined ? {} : usage,
+    usageKnown: usage !== null && usage !== undefined,
+    model: value.model ?? profile.model,
+    transport: 'native',
+    threadId: value.threadId ?? '',
+    turnId: value.turnId ?? '',
+    costKnown: value.costKnown ?? (usage?.costUsd !== undefined || usage?.cost?.total !== undefined),
+  }
+}
+
+/**
+ * 原生模式判定回调（A1177）：经 runtime turn.classification 薄透传（POST /v1/threads
+ * → turns {classification:{input,questions}} → 轮询 turn → 取 assistant_text JSON 信封）；
+ * 本函数只透传请求、原样回传 answers/raw；服务端不支持/未配置由 runtime 具名失败
+ * （decision_unsupported/decision_unconfigured），不降级重试冒充。取消发 interrupt(discard:false)。
+ */
+async function askDecisionNative({ options, profile, text, questions, signal, timeoutMs, label, clientRequestId, httpFn }) {
+  profile = profile ?? { baseUrl: '', model: options.decisionModel ?? 'decision' }
+  const wireQuestions = questions.map(decisionWireQuestion)
+  const classification = { input: text, questions: wireQuestions }
+  if (typeof options.askDecisionNative === 'function') {
+    const response = await options.askDecisionNative({ text, questions: wireQuestions, classification, profile: { baseUrl: profile.baseUrl, model: profile.model, api: profile.api }, signal })
+    return decisionNormalizeNativeEnvelope(response, profile)
+  }
+  const http = options.http ?? httpFn
+  if (typeof http !== 'function') {
+    throw Object.assign(new Error('decision_channel_unavailable: 原生分类通道未接线（http 不可用）'), { code: 'decision_channel_unavailable', docsStatus: 503 })
+  }
+  const state = { threadId: '', turnId: '', interrupted: false }
+  let thread
+  try {
+    thread = await http('/v1/threads', { title: `决策列判定 · ${label ?? profile.model}`, mode: 'agent' }, undefined, signal)
+  } catch (error) {
+    if (signal?.aborted || error?.name === 'AbortError') throw Object.assign(new Error('cancelled'), { code: 'cancelled' })
+    throw error
+  }
+  if (!thread?.id) throw Object.assign(new Error('invalid_turn_response: Pi 会话接口未返回真实 ID'), { code: 'invalid_turn_response' })
+  state.threadId = thread.id
+  const turnBody = {
+    prompt: JSON.stringify(classification), displayText: `决策列判定 · ${label ?? profile.model}`,
+    mode: 'agent', toolPolicy: 'none', memoryPolicy: 'none',
+    clientRequestId: clientRequestId ?? `decision:${thread.id}`,
+    classification,
+  }
+  let turn
+  try {
+    turn = await http(`/v1/threads/${encodeURIComponent(thread.id)}/turns`, turnBody, undefined, signal)
+  } catch (error) {
+    if (signal?.aborted || error?.name === 'AbortError') { throw Object.assign(new Error('cancelled'), { code: 'cancelled' }) }
+    throw error
+  }
+  if (!turn?.turnId) throw Object.assign(new Error('invalid_turn_response: Pi 回合接口未返回真实 ID'), { code: 'invalid_turn_response' })
+  state.turnId = turn.turnId
+  const deadline = Date.now() + (Number(timeoutMs) > 0 ? Number(timeoutMs) : 600000)
+  while (Date.now() < deadline) {
+    if (signal?.aborted) {
+      await decisionInterruptTurn(http, state)
+      throw Object.assign(new Error('cancelled'), { code: 'cancelled' })
+    }
+    let value
+    try {
+      value = await http(`/v1/threads/${encodeURIComponent(thread.id)}/turns/${encodeURIComponent(turn.turnId)}`, undefined, undefined, signal)
+    } catch (error) {
+      if (signal?.aborted || error?.code === 'aborted' || error?.name === 'AbortError') {
+        await decisionInterruptTurn(http, state)
+        throw Object.assign(new Error('cancelled'), { code: 'cancelled' })
+      }
+      throw error
+    }
+    if (value?.status === 'completed') {
+      const texts = Array.isArray(value.items)
+        ? value.items.filter(item => item?.kind === 'assistant_text').map(item => String(item?.text ?? ''))
+        : []
+      const rawText = texts.length ? texts[texts.length - 1] : ''
+      let parsed = null
+      try { parsed = rawText ? JSON.parse(rawText) : null } catch { parsed = null }
+      if (!parsed || typeof parsed !== 'object') {
+        throw Object.assign(new Error('invalid_decision_response: 原生判定回合未返回 JSON 答案'), { code: 'invalid_decision_response', rawText })
+      }
+      const envelope = decisionNormalizeNativeEnvelope(parsed, profile)
+      envelope.threadId = thread.id
+      envelope.turnId = turn.turnId
+      return envelope
+    }
+    if (value?.status === 'aborted') {
+      throw Object.assign(new Error('cancelled'), { code: 'cancelled' })
+    }
+    if (value?.status === 'failed') {
+      const errorText = String(value?.error ?? '回合失败')
+      const code = /decision_unsupported/.test(errorText) ? 'decision_unsupported'
+        : /decision_unconfigured/.test(errorText) ? 'decision_unconfigured'
+          : /decision_channel/.test(errorText) ? 'decision_channel_unavailable' : 'decision_failed'
+      throw Object.assign(new Error(errorText), { code, docsStatus: code === 'decision_unsupported' || code === 'decision_unconfigured' ? 422 : 502 })
+    }
+    try { await delay(25, undefined, { signal }) } catch {
+      if (signal?.aborted) { await decisionInterruptTurn(http, state); throw Object.assign(new Error('cancelled'), { code: 'cancelled' }) }
+    }
+  }
+  await decisionInterruptTurn(http, state)
+  throw Object.assign(new Error('decision_timeout: 原生判定回合轮询超时'), { code: 'decision_timeout', docsStatus: 504 })
+}
+
+function decisionQuestionStatusOf(answer) {
+  if (!answer) return 'missing'
+  return answer.refused === true ? 'refused' : 'answered'
+}
+
+function decisionConceptValidationValue(column, converted) {
+  if (column.type === 'labels') return { labels: Array.isArray(converted) ? converted : [converted] }
+  return converted
+}
+
+function decisionFinalizeConcept({ column, answers, mode, model, threshold, sourceId, sourceRevision, questionNames }) {
+  if (questionNames.some(name => !Object.prototype.hasOwnProperty.call(answers, name))) {
+    const missing = questionNames.filter(name => !Object.prototype.hasOwnProperty.call(answers, name))
+    return { ok: false, code: 'answer_missing', reason_code: 'answer_missing', error: `缺少答案：${missing.join(', ')}`, question: missing[0], refusedQuestions: missing }
+  }
+  let converted
+  let probabilities
+  try {
+    const result = convertConceptAnswers(column, 0, answers, threshold)
+    if (result === null) {
+      // multi_label 无标签达到阈值 → 无项（决策已答，无适用标签不伪造空 labels 值）
+      return {
+        ok: true, empty: true, value: null, probabilities: null, item: null,
+        items: [],
+        cell: {
+          columnId: column.id, columnName: column.name, type: column.type, state: 'completed',
+          columnFingerprint: column.fingerprint, sourceRevision, sourceId, transport: mode,
+          items: [], value: null, answeredNoItem: true,
+        },
+        results: questionNames.map(name => ({ questionName: name, status: 'answered', answerType: answers[name]?.kind ?? '' })),
+      }
+    }
+    ;[converted, probabilities] = result
+  } catch (error) {
+    return {
+      ok: false,
+      code: error?.code || 'invalid_decision_response',
+      reason_code: error?.code || 'invalid_decision_response',
+      error: String(error?.message ?? error),
+      question: error?.question ?? '',
+      status: 422,
+    }
+  }
+  const validationValue = decisionConceptValidationValue(column, converted)
+  const verdict = validateConceptValue(column, validationValue)
+  if (!verdict.ok) {
+    return {
+      ok: false,
+      code: verdict.code || 'invalid_value',
+      reason_code: verdict.code || 'invalid_value',
+      error: verdict.error || '概念值校验失败',
+      ...(verdict.errors ? { errors: sanitizeConceptErrors(verdict.errors) } : {}),
+      status: 422,
+    }
+  }
+  const native = mode === 'native'
+  const item = {
+    conceptId: column.id, columnId: column.id, conceptName: column.name, type: column.type,
+    value: verdict.value,
+    ...(verdict.rawValue !== undefined ? { rawValue: verdict.rawValue } : {}),
+    ...(verdict.display !== undefined ? { display: verdict.display } : {}),
+    ...(verdict.original !== undefined ? { original: verdict.original } : {}),
+    ...(verdict.labels !== undefined ? { labels: verdict.labels } : {}),
+    ...(verdict.state !== undefined ? { state: verdict.state } : {}),
+    transport: native ? 'native' : 'plain',
+    probabilityKnown: native,
+    // 概率只在原生 transport=native 时暴露；普通模式不伪造概率（probability UNKNOWN）。
+    probabilities: native ? probabilities : null,
+    ...(native ? { threshold, model } : {}),
+    autoAdmitted: false,
+    status: 'candidate',
+  }
+  const cell = {
+    columnId: column.id, columnName: column.name, type: column.type, state: 'completed',
+    columnFingerprint: column.fingerprint, sourceRevision, sourceId,
+    transport: item.transport, items: [item], value: verdict.value,
+    ...(native ? { probabilities, threshold, model } : {}),
+  }
+  return {
+    ok: true, empty: false,
+    value: verdict.value,
+    probabilities: native ? probabilities : null,
+    item,
+    items: [item],
+    cell,
+    results: questionNames.map(name => {
+      const answer = answers[name]
+      const row = {
+        questionName: name,
+        status: decisionQuestionStatusOf(answer),
+        answerType: answer?.kind ?? '',
+        transport: item.transport,
+        ...(native ? {
+          ...(answer?.kind === 'predicate' ? { probability: answer.probability } : {}),
+          ...(answer?.optionProbabilities ? { optionProbabilities: answer.optionProbabilities } : {}),
+          ...(answer?.chosenOption !== null && answer?.chosenOption !== undefined ? { chosenOption: answer.chosenOption } : {}),
+        } : {}),
+      }
+      return row
+    }),
+  }
+}
+
+function decisionStorageBegin(db, context) {
+  if (!db || typeof db.prepare !== 'function') return null
+  ensureMatrixTables(db)
+  const { reviewId, columnId, sourceId, sourceRevision, mode, fingerprint, threshold, model } = context
+  const runId = `decision-${reviewId || columnId || 'column'}`
+  const ts = decisionNow()
+  db.prepare(`INSERT OR IGNORE INTO doc_matrix_runs(id,case_id,workflow_id,workflow_revision,config_json,source_manifest_json,status,revision,created_at,updated_at)
+    VALUES(?,?,?,?,?,?,?,?,?,?)`).run(runId, '', 'decision-column', 1, '{}', '[]', 'running', 1, ts, ts)
+  const stepId = `decision:${reviewId}:${columnId}:${sourceRevision}:${mode}`
+  db.prepare(`INSERT OR IGNORE INTO doc_matrix_steps(id,run_id,source_id,source_revision,group_no,chunk_no,role,column_ids_json,prompt_json,status,result_json,error_code)
+    VALUES(?,?,?,?,0,0,?,?,?,'queued','null','')`).run(
+    stepId, runId, String(sourceId), Number(sourceRevision), mode, JSON.stringify([columnId]),
+    JSON.stringify({ stage: 'decision', reviewId, columnId, mode, columnFingerprint: fingerprint, threshold, model, sourceId, sourceRevision }),
+  )
+  const previous = db.prepare('SELECT * FROM doc_matrix_steps WHERE id=?').get(stepId)
+  return { runId, stepId, previousResult: decisionSafeJson(previous?.result_json, null), previousStatus: previous?.status ?? '' }
+}
+
+function decisionStorageLoadExisting(db, context) {
+  if (!db || typeof db.prepare !== 'function') return null
+  try {
+    ensureMatrixTables(db)
+    const stepId = `decision:${context.reviewId}:${context.columnId}:${context.sourceRevision}:${context.mode}`
+    const row = db.prepare('SELECT result_json FROM doc_matrix_steps WHERE id=?').get(stepId)
+    const result = decisionSafeJson(row?.result_json, null)
+    if (!result || typeof result !== 'object') return null
+    if (result.columnFingerprint !== context.fingerprint) return null
+    if (Number(result.sourceRevision ?? context.sourceRevision) !== context.sourceRevision) return null
+    if (result.mode !== context.mode) return null
+    if (Number(result.decisionThreshold ?? context.threshold) !== context.threshold) return null
+    return result
+  } catch { return null }
+}
+
+function decisionStorageAttemptBegin(db, storage, info) {
+  if (!db || !storage) return { attemptNo: 0, stepId: '' }
+  const { stepId } = storage
+  const attemptNo = Number(db.prepare('SELECT COALESCE(MAX(attempt_no),0) AS n FROM doc_matrix_attempts WHERE step_id=?').get(stepId)?.n ?? 0) + 1
+  const startedAt = decisionNow()
+  db.prepare(`INSERT INTO doc_matrix_attempts(step_id,attempt_no,model_id,kind,thread_id,turn_id,status,transport,usage_json,result_json,error_code,started_at,ended_at)
+    VALUES(?,?,?,?,'','',?,?,?,'','',?,?)`).run(
+    stepId, attemptNo, String(info.modelId ?? ''), String(info.kind ?? 'llm'),
+    'running', String(info.transport ?? ''), '{}', startedAt, '',
+  )
+  return { attemptNo, stepId, startedAt }
+}
+
+function decisionStorageAttemptFinish(db, attempt, patch = {}) {
+  if (!db || !attempt?.stepId || !attempt.attemptNo) return
+  const sets = []
+  const values = []
+  const map = [
+    ['model_id', 'model_id'], ['kind', 'kind'], ['thread_id', 'thread_id'], ['turn_id', 'turn_id'],
+    ['status', 'status'], ['transport', 'transport'], ['usage_json', 'usage_json'], ['result_json', 'result_json'],
+    ['error_code', 'error_code'], ['ended_at', 'ended_at'],
+  ]
+  for (const [key, column] of map) {
+    if (patch[key] !== undefined) { sets.push(`${column}=?`); values.push(patch[key]) }
+  }
+  if (sets.length) db.prepare(`UPDATE doc_matrix_attempts SET ${sets.join(',')} WHERE step_id=? AND attempt_no=?`).run(...values, attempt.stepId, attempt.attemptNo)
+}
+
+function decisionStorageFinishStep(db, storage, patch = {}) {
+  if (!db || !storage?.stepId) return
+  db.prepare('UPDATE doc_matrix_steps SET status=?, error_code=?, result_json=? WHERE id=?').run(
+    String(patch.status ?? 'failed'), String(patch.errorCode ?? ''), JSON.stringify(patch.result ?? null), storage.stepId,
+  )
+}
+
+function decisionMaybeWriteCell(db, input, context, item) {
+  if (!item) return { written: false, reason: 'no_item' }
+  if (!db || typeof db.prepare !== 'function' || input.writeCell === false) return { written: false, reason: 'no_persist_context' }
+  const reviewId = String(input.reviewId ?? input.review_id ?? context.reviewId ?? '')
+  const rowId = String(input.rowId ?? input.row_id ?? '')
+  const columnId = String(input.columnId ?? input.column_id ?? context.columnId ?? '')
+  if (!reviewId || !rowId || !columnId) return { written: false, reason: 'no_cell_target' }
+  try {
+    const content = JSON.stringify({
+      summary: item.value === null || item.value === undefined ? '' : (typeof item.value === 'string' ? item.value : JSON.stringify(item.value)),
+      value: item.value,
+      transport: item.transport,
+      ...(item.transport === 'native' ? { probabilities: item.probabilities, threshold: item.threshold, model: item.model } : {}),
+    })
+    const changed = db.prepare(`UPDATE doc_matrix_cells SET status='done', content=?, source_revision=?, stale=0, error_text='', error_code='', updated_at=?
+      WHERE review_id=? AND row_id=? AND column_id=?`).run(content, Number(context.sourceRevision) || 0, decisionNow(), reviewId, rowId, columnId)
+    return { written: Number(changed?.changes ?? 0) > 0 }
+  } catch (error) {
+    return { written: false, reason: String(error?.message ?? error) }
+  }
+}
+
+function decisionAspectModeChannels({ input, options, mode, profile, modelName, threshold, signal, cache }) {
+  const ask = async ctx => {
+    const key = `${ctx.stage}|${ctx.meta?.paragraphIndex ?? ctx.meta?.unitIndex ?? ''}:${ctx.meta?.sentenceIndex ?? ''}|${ctx.questions.map(question => question.name).join(',')}`
+    if (cache && Object.prototype.hasOwnProperty.call(cache, key) && input.reuse !== false) {
+      return { ...cache[key], cached: true }
+    }
+    const envelope = mode === 'native'
+      ? await askDecisionNative({
+        options, profile, text: ctx.text, questions: ctx.questions, signal: ctx.signal, timeoutMs: options.timeoutMs ?? input.timeoutMs,
+        label: 'aspect', clientRequestId: `decision:aspect:${ctx.meta?.paragraphIndex ?? ctx.meta?.unitIndex ?? 0}:${ctx.meta?.sentenceIndex ?? ''}`,
+      })
+      : (typeof options.askDecisionPlain === 'function'
+        ? await options.askDecisionPlain({ text: ctx.text, questions: ctx.questions, model: modelName, signal: ctx.signal, stage: ctx.stage, meta: ctx.meta })
+        : await askDecisionPlain({
+          options, model: modelName, text: ctx.text, questions: ctx.questions, signal: ctx.signal, timeoutMs: options.timeoutMs ?? input.timeoutMs,
+        }))
+    if (cache) {
+      const answersPayload = envelope.answers ?? envelope.raw?.answers ?? envelope.raw
+      const refusal = Array.isArray(answersPayload)
+        ? answersPayload.some(answer => answer?.type === 'refusal' || answer?.refused === true)
+        : (answersPayload && typeof answersPayload === 'object'
+          ? Object.values(answersPayload).some(answer => answer?.type === 'refusal' || answer?.refused === true)
+          : true)
+      if (!refusal) {
+        cache[key] = {
+          answers: envelope.answers,
+          raw: envelope.raw,
+          usage: envelope.usage ?? {},
+          model: envelope.model ?? modelName,
+          transport: envelope.transport ?? (mode === 'native' ? 'native' : 'plain'),
+          threadId: envelope.threadId ?? '',
+          turnId: envelope.turnId ?? '',
+          costKnown: envelope.costKnown === true,
+        }
+      }
+    }
+    return envelope
+  }
+  const fallbackModels = Array.isArray(input.fallbacks) ? input.fallbacks : []
+  const fallbackModelId = options.fallbackModel ?? input.fallbackModel ?? fallbackModels[0]?.model ?? fallbackModels[0]?.modelId ?? ''
+  const askFallback = typeof options.askFallback === 'function'
+    ? options.askFallback
+    : (typeof options.askDecisionFallback === 'function'
+      ? (fallback, job) => options.askDecisionFallback({ ...job, fallback, signal })
+      : async (fallback, job) => {
+        if (typeof fallback?.ask === 'function') return fallback.ask(job)
+        const fallbackModel = fallback?.model ?? fallback?.modelId ?? fallbackModelId
+        if (!fallbackModel) return { ok: false, code: 'model_unavailable' }
+        const items = []
+        const refusedParagraphIds = []
+        const refusedSentenceIds = []
+        for (const paragraph of job.paragraphs ?? []) {
+          const { text, hasAdditionalContext } = getParagraphTextForAspects(paragraph)
+          if (!text) continue
+          const questions = buildAspectQuestions([job.aspect], hasAdditionalContext, 'paragraph', { decisionThreshold: threshold })
+          const envelope = await askDecisionPlain({ options, model: fallbackModel, text, questions, signal: job.signal, timeoutMs: options.timeoutMs ?? input.timeoutMs, fallbackMode: true })
+          const answersPayload = envelope.answers ?? envelope.raw?.answers ?? envelope.raw
+          let answerMap
+          try { answerMap = getAnswersByQuestionNames(questions, answersPayload) } catch { refusedParagraphIds.push(paragraph.index); continue }
+          if (answerMap[questions[0].name]?.refused) { refusedParagraphIds.push(paragraph.index); continue }
+          const converted = convertAspectAnswer(0, answerMap, threshold)
+          if (converted === null) { refusedParagraphIds.push(paragraph.index); continue }
+          if (!converted[0]) continue
+          items.push({
+            value: paragraph.rawText ?? paragraph.raw_text ?? paragraph.text ?? '',
+            referenceParagraphs: [paragraph],
+            probabilities: converted[1],
+            transport: 'plain',
+            probabilityKnown: false,
+            model: fallbackModel,
+          })
+        }
+        void refusedSentenceIds
+        return { ok: true, items, refusedParagraphIds, refusedSentenceIds, usage: null, model: fallbackModel, transport: 'plain', costKnown: false }
+      })
+  return { ask, askFallback }
+}
+
+/**
+ * 决策列执行入口（A0848/A0849/A1177/A1178）：
+ * - 概念列模式（默认）：buildConceptQuestions → 每题带选项/阈值（每批最多 128 题分组，
+ *   非每题一次）→ 批量判定（普通/原生）→ convertConceptAnswers → W04 validateConceptValue；
+ *   概率越界/NaN/布尔概率/缺选项/额外选项/全 0 具名拒绝且不写格；原生 transport='native'
+ *   原样回填 probabilities/answers，普通模式不显示概率且不伪造；重启已完成题不重判、
+ *   refused 明细保留；
+ * - aspect 模式（input.aspects 给出）：逐段阈值→达标才逐句细分、整段单句复用、重复句按
+ *   真实段/句位置回填、refusal 未决子范围经 askFallbacksAboutRefused 只补未决、取消不进入
+ *   下一备用；
+ * - 持久化（options.db + reviewId/columnId）：attempt 逐批落 usage_json + result_json（含
+ *   raw 整批响应），step 落 items/refused 明细；配置/取消/非法不写格。
+ */
+export async function runDecisionColumn(input = {}, options = {}) {
+  const signal = input.signal ?? options.signal
+  const reviewId = String(input.reviewId ?? input.review_id ?? '')
+  const columnIdInput = String(input.columnId ?? input.column_id ?? input.column?.id ?? '')
+  const db = options.db ?? null
+  const profile = normalizeDecisionProfile(options.decisionProfile ?? input.decisionProfile)
+  const nativeConfigured = Boolean(profile) || options.nativeConfigured === true || options.decisionReady === true
+
+  // ---- aspect 模式 ----
+  if (Array.isArray(input.aspects) && input.aspects.length > 0) {
+    const resolved = resolveDecisionConfigInput(input, { ...options, decisionProfile: profile })
+    if (!resolved.ok) return resolved
+    if (resolved.mode === 'native' && !nativeConfigured) {
+      return decisionPublicError('decision_unconfigured', 'decision_unconfigured: 未配置 Decision 兼容服务/模型（原生判定不可用；普通抽取与手工填格完全不受影响）')
+    }
+    if (resolved.chainRaw !== undefined) {
+      const catalog = options.catalog ?? options.modelCatalog ?? resolveModelCatalog(process.env)
+      const checked = validateModelChain(resolved.chainRaw, catalog, { ...(options.defaults ?? {}), ...(nativeConfigured ? { decisionReady: true } : {}) })
+      if (!checked.ok) return decisionPublicError(checked.code, checked.error, { status: checked.code === 'decision_not_ready' ? 422 : 400 })
+    }
+    const source = decisionNormalizeSource(input)
+    const modelName = String(input.model ?? options.model ?? '').trim() || (resolved.mode === 'native' ? (profile?.model ?? 'decision') : 'auto')
+    const aspectFingerprint = `aspects:${JSON.stringify(input.aspects.map(aspect => [aspect?.id ?? '', aspect?.name ?? '', aspect?.description ?? '', aspect?.referenceDepth ?? aspect?.reference_depth ?? 'paragraphs', aspect?.decisionThreshold ?? aspect?.decision_threshold ?? '']))}`
+    const aspectModeKey = `aspect-${resolved.mode}`
+    const existingFromDb = reviewId ? decisionStorageLoadExisting(db, {
+      reviewId, columnId: columnIdInput, sourceRevision: source.sourceRevision, mode: aspectModeKey,
+      fingerprint: aspectFingerprint, threshold: resolved.threshold,
+    }) : null
+    const existing = input.existing && typeof input.existing === 'object' ? input.existing : existingFromDb
+    const cache = existing?.answeredBatches && typeof existing.answeredBatches === 'object' ? { ...existing.answeredBatches } : {}
+    const storage = decisionStorageBegin(db, {
+      reviewId, columnId: columnIdInput || 'aspects', sourceId: source.sourceId, sourceRevision: source.sourceRevision,
+      mode: aspectModeKey, fingerprint: aspectFingerprint, threshold: resolved.threshold, model: modelName,
+    })
+    const channels = decisionAspectModeChannels({ input, options, mode: resolved.mode, profile, modelName, threshold: resolved.threshold, signal, cache })
+    const outcome = await runAspectDecisions({
+      aspects: input.aspects,
+      paragraphs: Array.isArray(input.paragraphs) ? input.paragraphs : source.paragraphs,
+      sourceId: source.sourceId,
+      sourceRevision: source.sourceRevision,
+      modelThreshold: resolved.threshold,
+      mode: resolved.mode,
+      fallbacks: Array.isArray(input.fallbacks) ? input.fallbacks : [],
+      maxQuestionsPerRequest: input.maxQuestionsPerRequest,
+      signal,
+    }, {
+      ask: channels.ask,
+      askFallback: channels.askFallback,
+      signal,
+      mode: resolved.mode,
+      transport: resolved.mode === 'native' ? 'native' : 'plain',
+      model: modelName,
+      maxParagraphsToAnalyzePerCall: input.maxParagraphsToAnalyzePerCall ?? options.maxParagraphsToAnalyzePerCall,
+      fallbacks: Array.isArray(input.fallbacks) ? input.fallbacks : [],
+    })
+    if (!outcome.ok && outcome.code === 'cancelled') {
+      decisionStorageFinishStep(db, storage, { status: 'cancelled', errorCode: 'cancelled', result: { state: 'cancelled', cancelled: true, mode: resolved.mode, refused: outcome.refused ?? null, coverage: outcome.coverage ?? null } })
+      return { ...outcome, mode: resolved.mode, transport: resolved.mode === 'native' ? 'native' : 'plain', model: modelName, stage: 'aspect', written: false }
+    }
+    if (!outcome.ok) {
+      decisionStorageFinishStep(db, storage, { status: 'failed', errorCode: outcome.code || 'decision_failed', result: { state: 'failed', error_code: outcome.code, error: outcome.error, mode: resolved.mode } })
+      return { ...decisionPublicError(outcome.code || 'decision_failed', outcome.error, { status: 422 }), mode: resolved.mode, transport: resolved.mode === 'native' ? 'native' : 'plain', stage: 'aspect', batches: outcome.batches ?? [], coverage: outcome.coverage ?? null }
+    }
+    // 每批 raw/usage 落 attempt（usage_json 旁 result_json），step 落 refused 明细与 coverage。
+    let attemptNo = 0
+    for (const batch of outcome.batches ?? []) {
+      const attempt = decisionStorageAttemptBegin(db, storage, {
+        modelId: batch.model ?? modelName, kind: resolved.mode === 'native' ? 'decision' : 'llm',
+        transport: batch.transport ?? (resolved.mode === 'native' ? 'native' : 'plain'),
+      })
+      if (attempt.attemptNo) attemptNo = attempt.attemptNo
+      decisionStorageAttemptFinish(db, attempt, {
+        status: 'completed',
+        transport: batch.transport ?? (resolved.mode === 'native' ? 'native' : 'plain'),
+        model_id: batch.model ?? modelName,
+        kind: resolved.mode === 'native' ? 'decision' : 'llm',
+        thread_id: String(batch.threadId ?? ''), turn_id: String(batch.turnId ?? ''),
+        usage_json: JSON.stringify(batch.usage && typeof batch.usage === 'object' ? batch.usage : {}),
+        result_json: JSON.stringify({
+          stage: batch.stage, batchNo: batch.batchNo, questionNames: batch.questionNames,
+          raw: batch.raw ?? null, answers: batch.answers ?? null, usage: batch.usage ?? null,
+          costKnown: batch.costKnown === true, cached: batch.cached === true,
+          model: batch.model ?? modelName, transport: batch.transport ?? (resolved.mode === 'native' ? 'native' : 'plain'),
+          threadId: batch.threadId ?? '', turnId: batch.turnId ?? '',
+        }),
+        error_code: '', ended_at: decisionNow(),
+      })
+    }
+    const usageKnown = (outcome.batches ?? []).some(batch => batch.costKnown === true || (batch.usage && Object.keys(batch.usage).length > 0))
+    const stepResult = {
+      state: 'completed', columnFingerprint: aspectFingerprint, mode: aspectModeKey, transport: resolved.mode === 'native' ? 'native' : 'plain',
+      model: modelName, sourceId: source.sourceId, sourceRevision: source.sourceRevision, decisionThreshold: resolved.threshold,
+      answeredBatches: cache,
+      items: outcome.items, aspects: outcome.aspects,
+      refused: outcome.refused, coverage: outcome.coverage,
+      fallback: outcome.fallback ?? null,
+      batches: (outcome.batches ?? []).map(batch => ({
+        stage: batch.stage, batchNo: batch.batchNo, questionNames: batch.questionNames,
+        raw: batch.raw ?? null, answers: batch.answers ?? null, usage: batch.usage ?? null,
+        costKnown: batch.costKnown === true, cached: batch.cached === true,
+      })),
+      usage: usageKnown ? { known: true } : null, costKnown: usageKnown,
+      candidatesOnly: true, autoAdmitted: false,
+    }
+    decisionStorageFinishStep(db, storage, { status: 'completed', errorCode: '', result: stepResult })
+    return {
+      ok: true, cancelled: false, stage: 'aspect',
+      mode: resolved.mode, transport: resolved.mode === 'native' ? 'native' : 'plain',
+      threshold: resolved.threshold, decisionThreshold: resolved.threshold,
+      model: modelName, sourceId: source.sourceId, sourceRevision: source.sourceRevision,
+      aspects: outcome.aspects, items: outcome.items,
+      batches: outcome.batches, coverage: outcome.coverage,
+      refused: outcome.refused, ...(outcome.fallback ? { fallback: outcome.fallback } : {}),
+      answeredBatches: cache, answeredQuestions: Object.fromEntries(Object.entries(cache).map(([key, value]) => [key, true])),
+      refusedQuestions: (outcome.refused?.undecided ?? []).flatMap(entry => [...(entry.paragraphs ?? []).map(p => `A${entry.aspectIndex}:P${p.index}`), ...(entry.sentences ?? []).map(s => `A${entry.aspectIndex}:P${s.paragraphIndex}:S${s.sentenceIndex}`)]),
+      usage: usageKnown ? { known: true } : null, costKnown: usageKnown,
+      written: false, candidatesOnly: true, autoAdmitted: false, reused: false,
+    }
+  }
+
+  // ---- 概念列模式 ----
+  const rawColumn = input.column ?? input.columnDef ?? input.column_def ?? input.concept
+  if (!rawColumn) return decisionPublicError('invalid_concept_spec', '缺少 column 概念列定义')
+  const config = decisionColumnConfig(rawColumn, {
+    ...options,
+    mode: input.mode ?? input.decisionMode ?? input.decision_mode ?? options.mode,
+    decisionThreshold: input.decisionThreshold ?? input.decision_threshold ?? input.decision?.threshold ?? options.decisionThreshold,
+    decisionProfile: profile,
+  })
+  if (!config.ok) return config
+  const column = config.column
+  const mode = config.mode
+  const threshold = config.decisionThreshold
+  const source = decisionNormalizeSource(input)
+  const sourceId = source.sourceId
+  const sourceRevision = source.sourceRevision
+  const modelName = String(input.model ?? options.model ?? '').trim() || (mode === 'native' ? profile.model : 'auto')
+  const columnId = columnIdInput || column.id
+
+  // 重启：DB step 或显式 existing 的已完成题不重判；refused 明细保留
+  const storageContext = { reviewId, columnId, sourceId, sourceRevision, mode, fingerprint: column.fingerprint, threshold }
+  const storedExisting = db && reviewId ? decisionStorageLoadExisting(db, storageContext) : null
+  const existing = input.existing && typeof input.existing === 'object' ? input.existing : storedExisting
+  const existingMatches = Boolean(existing)
+    && existing.columnFingerprint === column.fingerprint
+    && Number(existing.sourceRevision ?? sourceRevision) === sourceRevision
+    && (existing.mode === undefined || existing.mode === mode)
+    && (existing.decisionThreshold === undefined || Number(existing.decisionThreshold) === threshold)
+  const priorAnswers = existingMatches && existing.answeredQuestions && typeof existing.answeredQuestions === 'object' ? { ...existing.answeredQuestions } : {}
+  const priorRefused = existingMatches && Array.isArray(existing.refusedQuestions) ? existing.refusedQuestions.filter(name => !Object.prototype.hasOwnProperty.call(priorAnswers, name)) : []
+
+  const questions = buildConceptQuestions([column], { decisionThreshold: threshold })
+  const questionNames = questions.map(question => question.name)
+  const pendingQuestions = input.reuse === false ? questions : questions.filter(question => !Object.prototype.hasOwnProperty.call(priorAnswers, question.name))
+
+  const storage = decisionStorageBegin(db, storageContext)
+  const allBatches = existingMatches && Array.isArray(existing.batches) ? existing.batches.slice() : []
+  const collectedResults = existingMatches && Array.isArray(existing.results) ? existing.results.slice() : []
+
+  if (pendingQuestions.length === 0) {
+    const finalized = decisionFinalizeConcept({ column, answers: priorAnswers, mode, model: modelName, threshold, sourceId, sourceRevision, questionNames })
+    if (!finalized.ok) return finalized
+    const written = decisionMaybeWriteCell(db, input, { reviewId, columnId, sourceRevision }, finalized.item)
+    decisionStorageFinishStep(db, storage, {
+      status: 'completed', errorCode: '',
+      result: {
+        state: 'completed', columnFingerprint: column.fingerprint, sourceRevision, sourceId, mode,
+        decisionThreshold: threshold, threshold, model: modelName, transport: finalized.item?.transport ?? (mode === 'native' ? 'native' : 'plain'),
+        answeredQuestions: priorAnswers, refusedQuestions: priorRefused, results: finalized.results, items: finalized.items,
+        ...(finalized.value !== undefined ? { value: finalized.value } : {}),
+        probabilities: finalized.probabilities, batches: allBatches, coverage: { batches: allBatches.length },
+        written: written.written, reused: true, candidatesOnly: true, autoAdmitted: false,
+      },
+    })
+    return {
+      ok: true, reused: true, cancelled: false, mode, transport: mode === 'native' ? 'native' : 'plain',
+      column: { id: column.id, name: column.name, type: column.type, modality: column.modality, fingerprint: column.fingerprint },
+      sourceId, sourceRevision, columnFingerprint: column.fingerprint, threshold, decisionThreshold: threshold,
+      model: modelName, results: finalized.results, items: finalized.items, cell: finalized.cell, cells: [finalized.cell],
+      ...(finalized.value !== undefined ? { value: finalized.value } : {}),
+      probabilities: finalized.probabilities, probabilityKnown: mode === 'native',
+      answeredQuestions: priorAnswers, refusedQuestions: priorRefused, batches: allBatches,
+      ...written, usage: null, costKnown: false,
+    }
+  }
+
+  // 分批：每批最多 128 题（原上限；原生通道过 runtime 时按 64 题边界），非每题一次
+  const perRequestCap = Math.max(1, Math.min(
+    Number(input.maxQuestionsPerRequest ?? MAX_DECISION_QUESTIONS) || MAX_DECISION_QUESTIONS,
+    MAX_DECISION_QUESTIONS,
+    mode === 'native' ? 64 : MAX_DECISION_QUESTIONS,
+  ))
+  for (const chunk of chunkQuestions(pendingQuestions, perRequestCap)) {
+    if (signal?.aborted) {
+      decisionStorageFinishStep(db, storage, {
+        status: 'cancelled', errorCode: 'cancelled',
+        result: { state: 'cancelled', cancelled: true, columnFingerprint: column.fingerprint, sourceRevision, mode, decisionThreshold: threshold, answeredQuestions: priorAnswers, refusedQuestions: priorRefused, results: collectedResults, batches: allBatches },
+      })
+      return {
+        ok: false, cancelled: true, code: 'cancelled', reason_code: 'cancelled', error: '已取消',
+        mode, transport: mode === 'native' ? 'native' : 'plain', columnId,
+        refusedQuestions: priorRefused, answeredQuestions: priorAnswers,
+        results: collectedResults, batches: allBatches, partial: Object.keys(priorAnswers).length > 0,
+        items: [], written: false,
+      }
+    }
+    const attempt = decisionStorageAttemptBegin(db, storage, {
+      modelId: mode === 'native' ? profile.model : modelName,
+      kind: mode === 'native' ? 'decision' : 'llm', transport: mode === 'native' ? 'native' : 'plain',
+    })
+    let envelope
+    try {
+      if (mode === 'native') {
+        envelope = await askDecisionNative({
+          options, profile, text: source.text, questions: chunk, signal, timeoutMs: input.timeoutMs ?? options.timeoutMs,
+          label: column.name, clientRequestId: `decision:${reviewId}:${columnId}:${chunk[0]?.name ?? 'q'}`, httpFn: options.http,
+        })
+      } else {
+        envelope = await askDecisionPlain({
+          options, model: modelName, text: source.text, questions: chunk, signal, timeoutMs: input.timeoutMs ?? options.timeoutMs,
+        })
+      }
+    } catch (error) {
+      const rawCancelled = signal?.aborted || error?.code === 'cancelled' || error?.code === 'aborted' || error?.name === 'AbortError'
+      const code = rawCancelled ? 'cancelled' : (error?.code || 'decision_failed')
+      decisionStorageAttemptFinish(db, attempt, {
+        status: rawCancelled ? 'cancelled' : 'failed', error_code: code, ended_at: decisionNow(),
+        result_json: JSON.stringify({ questionNames: chunk.map(q => q.name), error: String(error?.message ?? error).slice(0, 300), raw: error?.raw ?? null }),
+      })
+      decisionStorageFinishStep(db, storage, {
+        status: rawCancelled ? 'cancelled' : 'failed', errorCode: code,
+        result: { state: rawCancelled ? 'cancelled' : 'failed', error_code: code, error: String(error?.message ?? error).slice(0, 300), mode, decisionThreshold: threshold, answeredQuestions: priorAnswers, refusedQuestions: priorRefused, results: collectedResults, batches: allBatches },
+      })
+      if (rawCancelled) {
+        return {
+          ok: false, cancelled: true, code: 'cancelled', reason_code: 'cancelled', error: '已取消',
+          mode, transport: mode === 'native' ? 'native' : 'plain', columnId,
+          answeredQuestions: priorAnswers, refusedQuestions: priorRefused,
+          results: collectedResults, batches: allBatches, partial: Object.keys(priorAnswers).length > 0,
+          items: [], written: false,
+        }
+      }
+      return { ...decisionPublicError(code, String(error?.message ?? error).slice(0, 300), { status: error?.docsStatus ?? 422 }), mode, columnId, answeredQuestions: priorAnswers, refusedQuestions: priorRefused, items: [], written: false }
+    }
+    let answerMap = null
+    let parseError = null
+    try {
+      const answersPayload = envelope.answers ?? envelope.raw?.answers ?? (Array.isArray(envelope.raw) ? envelope.raw : envelope.raw)
+      answerMap = getAnswersByQuestionNames(chunk, answersPayload)
+    } catch (error) {
+      parseError = error
+    }
+    if (parseError) {
+      const code = parseError?.code || 'invalid_decision_response'
+      const rawPayload = { questionNames: chunk.map(q => q.name), raw: envelope.raw ?? null, answers: envelope.answers ?? null, usage: envelope.usage ?? null, costKnown: envelope.costKnown === true, model: envelope.model ?? modelName, transport: envelope.transport ?? (mode === 'native' ? 'native' : 'plain'), threadId: envelope.threadId ?? '', turnId: envelope.turnId ?? '', error: parseError.message }
+      decisionStorageAttemptFinish(db, attempt, {
+        status: 'invalid', error_code: code, transport: mode === 'native' ? 'native' : 'plain', model_id: envelope.model ?? modelName,
+        kind: mode === 'native' ? 'decision' : 'llm', thread_id: String(envelope.threadId ?? ''), turn_id: String(envelope.turnId ?? ''),
+        usage_json: JSON.stringify(envelope.usage && typeof envelope.usage === 'object' ? envelope.usage : {}),
+        result_json: JSON.stringify(rawPayload), ended_at: decisionNow(),
+      })
+      decisionStorageFinishStep(db, storage, {
+        status: 'failed', errorCode: code,
+        result: { state: 'failed', error_code: code, error: parseError.message, mode, decisionThreshold: threshold, answeredQuestions: priorAnswers, refusedQuestions: priorRefused, results: collectedResults, batches: allBatches.concat(rawPayload) },
+      })
+      return { ok: false, code, reason_code: code, error: String(parseError.message ?? parseError), question: parseError?.question ?? '', mode, columnId, raw: envelope.raw ?? null, answeredQuestions: priorAnswers, refusedQuestions: priorRefused, items: [], written: false, status: 422 }
+    }
+
+    const chunkResults = []
+    const chunkAnswered = {}
+    let validationError = null
+    for (const question of chunk) {
+      const answer = answerMap[question.name]
+      if (!answer || answer.refused === true) {
+        chunkResults.push({ questionName: question.name, status: 'refused', answerType: answer?.kind ?? question.kind, refused: true })
+        continue
+      }
+      try { validateAnswers([question], answerMap, false) } catch (error) {
+        validationError = error
+        chunkResults.push({ questionName: question.name, status: 'invalid', code: error?.code || 'invalid_decision_response', error: error?.message ?? String(error), answerType: answer?.kind ?? question.kind })
+        break
+      }
+      chunkAnswered[question.name] = answer
+      chunkResults.push({
+        questionName: question.name, status: 'answered', answerType: answer.kind, transport: mode === 'native' ? 'native' : 'plain',
+        ...(mode === 'native' ? {
+          ...(answer.kind === 'predicate' ? { probability: answer.probability } : {}),
+          ...(answer.optionProbabilities ? { optionProbabilities: answer.optionProbabilities } : {}),
+          ...(answer.chosenOption !== null && answer.chosenOption !== undefined ? { chosenOption: answer.chosenOption } : {}),
+        } : {}),
+      })
+    }
+    const attemptResult = {
+      questionNames: chunk.map(q => q.name), raw: envelope.raw ?? null, answers: answerMap,
+      results: chunkResults, usage: envelope.usage ?? null, costKnown: envelope.costKnown === true,
+      model: envelope.model ?? modelName, transport: envelope.transport ?? (mode === 'native' ? 'native' : 'plain'),
+      threadId: envelope.threadId ?? '', turnId: envelope.turnId ?? '',
+    }
+    const attemptBase = {
+      transport: mode === 'native' ? 'native' : 'plain', model_id: envelope.model ?? modelName,
+      kind: mode === 'native' ? 'decision' : 'llm',
+      thread_id: String(envelope.threadId ?? ''), turn_id: String(envelope.turnId ?? ''),
+      usage_json: JSON.stringify(envelope.usage && typeof envelope.usage === 'object' ? envelope.usage : {}),
+      result_json: JSON.stringify(attemptResult), ended_at: decisionNow(),
+    }
+    if (validationError) {
+      const code = validationError.code || 'invalid_decision_response'
+      decisionStorageAttemptFinish(db, attempt, { ...attemptBase, status: 'invalid', error_code: code })
+      const partialAnswered = { ...priorAnswers, ...chunkAnswered }
+      decisionStorageFinishStep(db, storage, {
+        status: 'failed', errorCode: code,
+        result: { state: 'failed', error_code: code, error: validationError.message, question: validationError.question ?? '', mode, decisionThreshold: threshold, columnFingerprint: column.fingerprint, sourceRevision, answeredQuestions: partialAnswered, refusedQuestions: chunkResults.filter(row => row.status === 'refused').map(row => row.questionName), results: collectedResults.concat(chunkResults), batches: allBatches.concat(attemptResult) },
+      })
+      return {
+        ok: false, code, reason_code: code, error: String(validationError.message ?? validationError), question: validationError.question ?? '',
+        mode, transport: mode === 'native' ? 'native' : 'plain', columnId, raw: envelope.raw ?? null,
+        answeredQuestions: partialAnswered, refusedQuestions: chunkResults.filter(row => row.status === 'refused').map(row => row.questionName),
+        results: chunkResults, items: [], written: false, status: 422, invalid: true,
+      }
+    }
+    decisionStorageAttemptFinish(db, attempt, { ...attemptBase, status: 'completed', error_code: '' })
+    Object.assign(priorAnswers, chunkAnswered)
+    collectedResults.push(...chunkResults)
+    allBatches.push(attemptResult)
+  }
+
+  // 拒答问题：仅对未决子范围请求备用（若配置），已成功题结果不清空
+  const refusedAfterModel = questionNames.filter(name => !Object.prototype.hasOwnProperty.call(priorAnswers, name))
+  const fallbacks = Array.isArray(input.fallbacks) ? input.fallbacks : []
+  if (refusedAfterModel.length > 0) {
+    const fallbackQuestions = questions.filter(question => refusedAfterModel.includes(question.name))
+    const fallbackModel = input.fallbackModel ?? options.fallbackModel ?? fallbacks[0]?.model ?? fallbacks[0]?.modelId ?? ''
+    let fallbackEnvelope = null
+    try {
+      if (typeof options.askDecisionFallback === 'function') {
+        fallbackEnvelope = await options.askDecisionFallback({
+          text: source.text, questions: fallbackQuestions, signal, column, mode,
+          fallback: fallbacks[0] ?? { model: fallbackModel }, model: fallbackModel,
+          refusedQuestions: refusedAfterModel, answeredQuestions: { ...priorAnswers },
+        })
+      } else if (typeof fallbacks[0]?.ask === 'function') {
+        fallbackEnvelope = await fallbacks[0].ask({ text: source.text, questions: fallbackQuestions, signal, column, refusedQuestions: refusedAfterModel })
+      } else if (fallbackModel && (typeof options.callTextJson === 'function' || typeof options.modelText?.complete === 'function' || typeof options.modelText === 'function')) {
+        fallbackEnvelope = await askDecisionPlain({ options, model: fallbackModel, text: source.text, questions: fallbackQuestions, signal, timeoutMs: input.timeoutMs ?? options.timeoutMs, fallbackMode: true })
+      }
+    } catch (error) {
+      if (signal?.aborted || error?.code === 'cancelled' || error?.code === 'aborted' || error?.name === 'AbortError') {
+        return { ok: false, cancelled: true, code: 'cancelled', reason_code: 'cancelled', error: '已取消（未进入下一备用）', mode, transport: mode === 'native' ? 'native' : 'plain', columnId, answeredQuestions: priorAnswers, refusedQuestions: refusedAfterModel, items: [], written: false }
+      }
+      fallbackEnvelope = { error }
+    }
+    if (fallbackEnvelope && !fallbackEnvelope.error) {
+      const payload = fallbackEnvelope.answers ?? fallbackEnvelope.raw?.answers ?? fallbackEnvelope.raw ?? fallbackEnvelope
+      let fallbackMap = null
+      try { fallbackMap = getAnswersByQuestionNames(fallbackQuestions, payload) } catch { fallbackMap = null }
+      if (fallbackMap) {
+        const fallbackChunk = []
+        const fallbackAnswered = {}
+        let fallbackInvalid = null
+        for (const question of fallbackQuestions) {
+          const answer = fallbackMap[question.name]
+          if (!answer || answer.refused === true) { fallbackChunk.push({ questionName: question.name, status: 'refused', refused: true }); continue }
+          try { validateAnswers([question], fallbackMap, false) } catch (error) { fallbackInvalid = error; break }
+          fallbackAnswered[question.name] = answer
+          fallbackChunk.push({ questionName: question.name, status: 'answered', transport: 'plain', answerType: answer.kind })
+        }
+        if (fallbackInvalid) {
+          const code = fallbackInvalid.code || 'invalid_decision_response'
+          return { ok: false, code, reason_code: code, error: String(fallbackInvalid.message ?? fallbackInvalid), question: fallbackInvalid.question ?? '', mode, columnId, answeredQuestions: { ...priorAnswers, ...fallbackAnswered }, refusedQuestions: fallbackQuestions.map(q => q.name).filter(name => !fallbackAnswered[name]), results: handledResults(priorAnswers, questions), items: [], written: false, status: 422 }
+        }
+        const attempt = decisionStorageAttemptBegin(db, storage, { modelId: fallbackModel || 'fallback', kind: 'llm', transport: 'plain' })
+        const batchRecord = { questionNames: fallbackQuestions.map(q => q.name), raw: fallbackEnvelope.raw ?? null, answers: fallbackMap, results: fallbackChunk, usage: fallbackEnvelope.usage ?? null, costKnown: fallbackEnvelope.costKnown === true, model: fallbackModel || 'fallback', transport: 'plain', fallback: true, threadId: '', turnId: '' }
+        decisionStorageAttemptFinish(db, attempt, {
+          status: 'completed', error_code: '', transport: 'plain', model_id: fallbackModel || 'fallback', kind: 'llm',
+          usage_json: JSON.stringify(fallbackEnvelope.usage && typeof fallbackEnvelope.usage === 'object' ? fallbackEnvelope.usage : {}),
+          result_json: JSON.stringify(batchRecord), ended_at: decisionNow(),
+        })
+        Object.assign(priorAnswers, fallbackAnswered)
+        collectedResults.push(...fallbackChunk)
+        allBatches.push(batchRecord)
+      }
+    }
+  }
+
+  const remainingRefused = questionNames.filter(name => !Object.prototype.hasOwnProperty.call(priorAnswers, name))
+  if (remainingRefused.length > 0) {
+    decisionStorageFinishStep(db, storage, {
+      status: 'failed', errorCode: 'answer_refused',
+      result: { state: 'partial', error_code: 'answer_refused', columnFingerprint: column.fingerprint, sourceRevision, mode, decisionThreshold: threshold, answeredQuestions: priorAnswers, refusedQuestions: remainingRefused, results: collectedResults, batches: allBatches },
+    })
+    return {
+      ok: false, partial: Object.keys(priorAnswers).length > 0, code: 'answer_refused', reason_code: 'answer_refused',
+      error: `模型拒答未决题：${remainingRefused.join(', ')}${fallbacks.length ? '（备用仍未决）' : ''}`,
+      question: remainingRefused[0], mode, transport: mode === 'native' ? 'native' : 'plain', columnId,
+      answeredQuestions: priorAnswers, refusedQuestions: remainingRefused, results: collectedResults,
+      items: [], written: false, status: 422,
+    }
+  }
+
+  // 完整答案 → 概念值转换 + W04 校验（非法具名拒绝且不写格）
+  const finalized = decisionFinalizeConcept({ column, answers: priorAnswers, mode, model: modelName, threshold, sourceId, sourceRevision, questionNames })
+  if (!finalized.ok) {
+    decisionStorageFinishStep(db, storage, {
+      status: 'failed', errorCode: finalized.code,
+      result: { state: 'failed', error_code: finalized.code, error: finalized.error, question: finalized.question ?? '', mode, decisionThreshold: threshold, columnFingerprint: column.fingerprint, sourceRevision, answeredQuestions: priorAnswers, refusedQuestions: [], results: collectedResults, batches: allBatches },
+    })
+    return { ...finalized, mode, transport: mode === 'native' ? 'native' : 'plain', columnId, answeredQuestions: priorAnswers, refusedQuestions: [], items: [], written: false }
+  }
+  const written = decisionMaybeWriteCell(db, input, { reviewId, columnId, sourceRevision }, finalized.item)
+  const usageKnown = allBatches.some(batch => batch.costKnown === true || (batch.usage && typeof batch.usage === 'object' && Object.keys(batch.usage).length > 0))
+  const lastBatch = [...allBatches].reverse().find(batch => batch.transport === attemptTransportFor(mode)) ?? allBatches[allBatches.length - 1] ?? null
+  const stepResult = {
+    state: 'completed', columnFingerprint: column.fingerprint, sourceRevision, sourceId, mode,
+    decisionThreshold: threshold, threshold, model: modelName,
+    transport: finalized.item?.transport ?? (mode === 'native' ? 'native' : 'plain'),
+    answeredQuestions: priorAnswers, refusedQuestions: [], results: collectedResults,
+    items: finalized.items,
+    ...(finalized.value !== undefined ? { value: finalized.value } : {}),
+    probabilities: finalized.probabilities, batches: allBatches,
+    coverage: { batches: allBatches.length, questions: questionNames.length },
+    usage: usageKnown ? (lastBatch?.usage ?? { known: true }) : null, costKnown: usageKnown,
+    written: written.written, candidatesOnly: true, autoAdmitted: false,
+  }
+  decisionStorageFinishStep(db, storage, { status: 'completed', errorCode: '', result: stepResult })
+  return {
+    ok: true, cancelled: false, mode, transport: mode === 'native' ? 'native' : 'plain',
+    column: { id: column.id, name: column.name, type: column.type, modality: column.modality, fingerprint: column.fingerprint },
+    sourceId, sourceRevision, columnFingerprint: column.fingerprint, threshold, decisionThreshold: threshold,
+    model: modelName, results: collectedResults, items: finalized.items, cell: finalized.cell, cells: [finalized.cell],
+    ...(finalized.value !== undefined ? { value: finalized.value } : {}),
+    probabilities: finalized.probabilities, probabilityKnown: mode === 'native',
+    answeredQuestions: priorAnswers, refusedQuestions: [], batches: allBatches,
+    usage: usageKnown ? (lastBatch?.usage ?? { known: true }) : null, costKnown: usageKnown,
+    ...written, reused: false,
+  }
+}
+
+function attemptTransportFor(mode) {
+  return mode === 'native' ? 'native' : 'plain'
+}
+
+function handledResults(answered, questions) {
+  return questions.map(question => ({
+    questionName: question.name,
+    status: Object.prototype.hasOwnProperty.call(answered, question.name) ? 'answered' : 'refused',
+    refused: !Object.prototype.hasOwnProperty.call(answered, question.name),
+  }))
 }
