@@ -20276,3 +20276,668 @@ section('P13-W21', '意图路由方法资产与案件页快捷搜索面板', asy
     await rig.close();
   }
 });
+
+section('P13-W176', 'butler 任务框架、任务路由回执、通知偏好与续期/巡检简报', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { createRequire } = await import('node:module')
+  const { createHash } = await import('node:crypto')
+  const { DatabaseSync } = await import('node:sqlite')
+  const { join } = await import('node:path')
+  const { readFileSync, rmSync } = await import('node:fs')
+  const { setTimeout: delay } = await import('node:timers/promises')
+  const { sendJson } = await import('../runtime/dist/server/http-server.js')
+  const { createNotificationService, NOTIFICATION_KINDS } = await import('../plugins/dsh-engine/butler/notifications.js')
+  const { deriveTaskRouteReceipt, TASK_ROUTE_VERSION } = await import('../plugins/dsh-engine/butler/tasks.js')
+  const { createMaintenanceService, MAINT_TASK_IDS, parseMaintTask } = await import('../plugins/dsh-engine/butler/maintenance.js')
+  const { buildRenewalBrief, buildSpecialReview, buildPlaybookProposals, buildPolicyDiffDraft, evaluateEmployment, buildSkillsComparison, diffVdrInventory, isoWeekKeyOf } = await import('../plugins/dsh-engine/butler/patrol-reports.js')
+
+  const pad = n => String(n).padStart(2, '0')
+  const localToday = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+  const addDays = (day, n) => new Date(Date.parse(day + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10)
+  const today = localToday()
+  const asciiEscaped = text => text.replace(/[^\x00-\x7F]/g, ch => '\\u' + ch.charCodeAt(0).toString(16).padStart(4, '0').toUpperCase())
+  const hasText = (bundle, needle) => bundle.includes(needle) || bundle.includes(asciiEscaped(needle))
+
+  /* ===== A. 通知事实/去重/偏好（直接构造 service，隔离内存库） ===== */
+  {
+    const memDb = new DatabaseSync(':memory:')
+    try {
+      const notifNow = () => 1_800_000_000_000
+      const svcA = createNotificationService(memDb, { now: notifNow, identity: 'userA' })
+      const svcB = createNotificationService(memDb, { now: notifNow, identity: 'userB' })
+      const six = ['doc_share', 'comment', 'review_pending', 'status_change', 'batch_done', 'batch_failed']
+      assert.ok(six.every(kind => NOTIFICATION_KINDS.includes(kind)), 'NOTIFICATION_KINDS 追加六类业务事件')
+      for (const kind of ['todo', 'deadline', 'hearing', 'intake', 'lead', 'advance', 'mail']) assert.ok(NOTIFICATION_KINDS.includes(kind), '原通知分类保留：' + kind)
+      const cols = memDb.prepare('PRAGMA table_info(notifications)').all().map(c => c.name)
+      assert.ok(cols.includes('source_key') && cols.includes('source_revision'), 'notifications 同表补 source_key/source_revision')
+      assert.ok(memDb.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='notification_prefs'").get(), 'notification_prefs 表在场')
+
+      const e1 = svcA.recordEvent({ kind: 'doc_share', sourceId: 'doc-1', revision: 3, title: '合成文书分享', detail: '分享给协作者', caseId: 'caseA', documentId: 'doc-1' })
+      const e2 = svcA.recordEvent({ kind: 'comment', sourceId: 'doc-1', revision: 3, title: '合成评论', detail: '第 3 条评论', caseId: 'caseA', documentId: 'doc-1' })
+      const e3 = svcA.recordEvent({ kind: 'batch_failed', sourceId: 'batch-1', revision: 1, title: '合成批次失败', detail: '解析失败', caseId: 'caseA' })
+      assert.ok(e1.created && e2.created && e3.created, '合成文书分享/评论/批次失败三事件落库')
+      const list3 = svcA.list()
+      assert.equal(list3.total, 3, '中心和铃铛共用一份来源行')
+      assert.equal(list3.unread, 3)
+      assert.equal(list3.items.filter(i => i.kind === 'comment').length, 1, '同来源仅一份通知行')
+      const dup = svcA.recordEvent({ kind: 'comment', sourceId: 'doc-1', revision: 3, title: '合成评论', detail: '第 3 条评论', caseId: 'caseA', documentId: 'doc-1' })
+      assert.equal(dup.created, false); assert.equal(dup.duplicate, true)
+      assert.equal(svcA.list().total, 3); assert.equal(svcA.list().unread, 3, '重复同事件不重复计未读')
+      const statusChange = svcA.recordEvent({ kind: 'status_change', sourceId: 'doc-1', revision: 4, title: '合成状态改变', detail: '已审核', caseId: 'caseA', documentId: 'doc-1' })
+      assert.equal(statusChange.created, true, '来源状态改变按新 revision/signature 重新提示')
+      const itemComment = svcA.list({ kind: 'comment' }).items[0]
+      assert.equal(itemComment.source_key, 'doc-1'); assert.equal(itemComment.source_revision, '3')
+      assert.equal(itemComment.target.revision, '3'); assert.equal(itemComment.target.documentId, 'doc-1', '通知行可定位来源与 revision')
+      assert.equal(svcA.list().items.find(i => i.id === statusChange.id).read_at, null, '来源状态改变重新计未读')
+
+      assert.throws(() => svcA.recordEvent({ kind: 'bogus', sourceId: 'x', revision: 1, title: 'x' }), e => e.code === 'notification_invalid_kind')
+      assert.throws(() => svcA.recordEvent({ kind: 'comment', sourceId: 'x', title: '缺 revision' }), e => e.code === 'invalid_request')
+      assert.throws(() => svcA.setPref({ kind: 'bogus', channel: 'inApp', enabled: false }), e => e.code === 'notification_invalid_kind')
+      assert.throws(() => svcA.getPrefs({ kind: 'bogus' }), e => e.code === 'notification_invalid_kind')
+      assert.throws(() => svcA.setPref({ kind: 'comment', channel: 'email', enabled: false }), e => e.code === 'notification_invalid_channel')
+      assert.throws(() => svcA.setPref({ kind: 'comment', channel: 'inApp', enabled: false, scope: 'organization' }), e => e.code === 'notification_pref_scope_unsupported')
+      assert.throws(() => svcA.setPref({ kind: 'comment', channel: 'inApp', enabled: false, identity: 'userB' }), e => e.code === 'notification_pref_identity_forbidden')
+
+      const prefResult = svcA.setPref({ kind: 'comment', channel: 'inApp', enabled: false })
+      assert.equal(prefResult.pref.scope, 'personal'); assert.equal(prefResult.pref.identity, 'userA')
+      assert.equal(svcA.getPrefs().prefs.find(p => p.kind === 'comment' && p.channel === 'inApp').enabled, false)
+      assert.ok(svcA.getPrefs().unconfigured.some(u => u.channel === 'email' && u.configured === false), '未支持邮件通道显示未配置')
+      const cat = svcA.catalog()
+      assert.equal(cat.scope, 'personal'); assert.equal(cat.kinds.length, NOTIFICATION_KINDS.length)
+      assert.equal(cat.channels.find(c => c.id === 'email').configured, false)
+
+      const notifDeadline = svcA.recordEvent({ kind: 'deadline', sourceId: 'evt-1', revision: 1, title: '合成期限提醒', detail: '合成庭期 2 天后', caseId: 'caseA' })
+      assert.equal(notifDeadline.created, true)
+      const notifComment2 = svcA.recordEvent({ kind: 'comment', sourceId: 'doc-1', revision: 5, title: '合成新评论', detail: '关闭后新评论', caseId: 'caseA' })
+      assert.equal(notifComment2.created, true)
+      const listPref = svcA.list()
+      assert.ok(listPref.items.every(i => i.kind !== 'comment'), '关闭评论偏好后评论不提示')
+      assert.ok(listPref.items.some(i => i.kind === 'deadline' && i.title === '合成期限提醒'), '期限事件仍提示')
+      assert.ok(!('comment' in listPref.counts), '未读计数排除已关闭事件')
+      assert.equal(svcB.getPrefs().prefs.find(p => p.kind === 'comment' && p.channel === 'inApp').enabled, true, 'userB 偏好不受 userA 修改')
+      assert.ok(svcB.list().items.some(i => i.kind === 'comment'), '另一身份仍可见评论（偏好只改本身份）')
+
+      const targetId = svcB.list({ kind: 'deadline' }).items[0].id
+      const other = svcB.list({ unread: true }).items.find(i => i.id !== targetId)
+      assert.ok(other, '存在其他未读通知')
+      svcB.markRead({ ids: [targetId] })
+      const afterOne = svcB.list()
+      assert.ok(afterOne.items.find(i => i.id === targetId).read_at !== null, '单条标为已读')
+      assert.equal(afterOne.items.find(i => i.id === other.id).read_at, null, '单条已读不清其他')
+      svcB.markRead({ all_active: true })
+      assert.equal(svcB.list().unread, 0, '全部已读后未读归零')
+      assert.equal(svcB.recordPatrol({ kind: 'review_pending', sourceId: 'rv-1', revision: 2, title: '合成待复核', detail: '待复核草稿' }), true)
+      assert.equal(svcB.recordPatrol({ kind: 'review_pending', sourceId: 'rv-1', revision: 2, title: '合成待复核', detail: '待复核草稿' }), false, 'recordPatrol 入口同 (kind,source_key,revision) 去重')
+    } finally { memDb.close() }
+  }
+
+  /* ===== B. 任务路由回执纯函数矩阵 ===== */
+  const receiptTask = { id: 'task-route-1', caseId: 'case-A', title: '原标题', due: '2026-12-30', status: 'queued' }
+  const receipt1 = deriveTaskRouteReceipt(receiptTask, 'case-A')
+  const expectedSha = createHash('sha256').update(JSON.stringify([TASK_ROUTE_VERSION, 'case-A', 'case-workspace', 'task-route-1']), 'utf8').digest('hex')
+  assert.equal(TASK_ROUTE_VERSION, 'juscite.butler.task-route/v1')
+  assert.equal(receipt1.taskRouteSha256, expectedSha, 'sha256 按固定顺序数组 UTF-8 JSON 单次计算')
+  assert.equal(deriveTaskRouteReceipt({ ...receiptTask, title: '改标题', due: '2027-01-15' }, 'case-A').taskRouteSha256, expectedSha, '改标题/到期日 sha 不变')
+  assert.notEqual(deriveTaskRouteReceipt({ ...receiptTask, id: 'task-route-2' }, 'case-A').taskRouteSha256, expectedSha, '同标题不同任务 ID 哈希不同')
+  assert.equal(deriveTaskRouteReceipt(receiptTask, 'case-B'), null, '错案无路由')
+  assert.equal(deriveTaskRouteReceipt({ ...receiptTask, status: 'cancelled' }, 'case-A'), null, '取消任务无路由')
+  assert.equal(deriveTaskRouteReceipt({ ...receiptTask, caseId: null }, 'case-A'), null, '无案任务无路由')
+
+  /* ===== C. 维护任务框架（直接构造 service：可控时钟 + 合成 owner + 假定时器） ===== */
+  const makeMemDomain = () => {
+    const tables = new Map()
+    return {
+      tables,
+      table(name) {
+        if (!tables.has(name)) tables.set(name, new Map())
+        const map = tables.get(name)
+        return {
+          get: key => map.get(key),
+          put: async (key, value) => { if (name === 'maint_tasks') parseMaintTask(value); map.set(key, JSON.parse(JSON.stringify(value))) },
+          deleteMany: async keys => { for (const key of keys) map.delete(key) },
+          entries: () => map.entries(), keys: () => map.keys(),
+          get size() { return map.size },
+        }
+      },
+    }
+  }
+  const makeFakeTimers = () => {
+    const handles = new Map(); let seq = 0
+    return {
+      handles,
+      setIntervalFn: (fn, ms) => { const handle = { id: ++seq, unref() {} }; handles.set(handle.id, { fn, ms }); return handle },
+      clearIntervalFn: handle => { handles.delete(handle.id) },
+    }
+  }
+  {
+    const domain = makeMemDomain()
+    const timers = makeFakeTimers()
+    let clock = 1_000_000
+    const runCount = {}
+    const ownerCalls = []
+    const ownerFn = async (taskId, action, payload) => {
+      ownerCalls.push({ taskId, action, payload })
+      if (taskId === 'questionnaire_cleanup') throw Object.assign(new Error('owner forbidden'), { status: 403 })
+      if (taskId === 'inactive_accounts') {
+        if (action === 'preview') return { ok: true, counts: { candidates: 1, removable: 1, protected: 1 }, items: [{ id: 'acc-old' }] }
+        if (action === 'clean') return { ok: true, cleaned: { removable: 1, protected: 1 }, protectedRows: 1 }
+      }
+      if (taskId === 'queue_cleanup') {
+        if (action === 'preview') return { ok: true, items: [{ id: 'cache-1' }, { id: 'cache-2' }] }
+        if (action === 'clean') return { ok: true, cleaned: { removable: Array.isArray(payload?.targets) ? payload.targets.length : 0, protected: 0 } }
+      }
+      return { ok: true, summary: { taskId, action } }
+    }
+    const service = createMaintenanceService({ getDomain: async () => domain, callOwner: ownerFn, now: () => clock, setIntervalFn: timers.setIntervalFn, clearIntervalFn: timers.clearIntervalFn })
+    for (const id of MAINT_TASK_IDS) {
+      service.registerMaintTask(id, { intervalMs: 1000 + MAINT_TASK_IDS.indexOf(id) * 100, run: async () => {
+        runCount[id] = (runCount[id] || 0) + 1
+        if (id === 'backup') throw new Error('synthetic backup failure')
+        if (id === 'questionnaire_cleanup') return { status: 'blocked', reason: 'owner_unavailable' }
+        return { status: 'ok', summary: { id } }
+      } })
+    }
+    await service.init()
+    const initial = await service.listTasks()
+    assert.deepEqual(initial.map(t => t.task_id), [...MAINT_TASK_IDS], '七类任务按固定顺序登记')
+    assert.ok(initial.every(t => t.enabled === false && t.timer === false), '初始全部停用')
+    assert.equal(timers.handles.size, 0)
+    await service.setTask('mail', { enabled: true })
+    await service.setTask('mail', { enabled: true })
+    await service.setTask('directory', { enabled: true })
+    await service.setTask('queue_cleanup', { enabled: true })
+    assert.equal(timers.handles.size, 3, '三类任务各一个独立定时器')
+    assert.equal((await service.activeTimers()).filter(id => id === 'mail').length, 1, '重复 start 无双定时器')
+    await service.setTask('mail', { enabled: false })
+    assert.equal(timers.handles.size, 2)
+    assert.ok(!(await service.activeTimers()).includes('mail'), 'stop 清理定时器')
+    await service.setTask('mail', { enabled: true })
+    assert.equal(timers.handles.size, 3)
+    for (const id of ['backup', 'inactive_accounts', 'questionnaire_cleanup', 'renewal']) await service.setTask(id, { enabled: true })
+    assert.equal(timers.handles.size, 7, '七类任务各有独立定时器')
+    for (const entry of [...timers.handles.values()]) entry.fn()
+    await delay(25)
+    const byId = Object.fromEntries((await service.listTasks()).map(t => [t.task_id, t]))
+    assert.equal(byId.backup.status, 'failed'); assert.match(String(byId.backup.last_error), /synthetic backup failure/, '失败任务记自身错误')
+    assert.equal(byId.questionnaire_cleanup.status, 'blocked', '权限/接口不可用记 blocked')
+    for (const id of ['mail', 'directory', 'queue_cleanup', 'inactive_accounts', 'renewal']) assert.equal(byId[id].status, 'ok', '其余任务不被失败任务拖累：' + id)
+    assert.ok(typeof byId.mail.last_started === 'number' && typeof byId.mail.last_finished === 'number' && byId.mail.next_due > byId.mail.last_finished, '每任务独立时间账可见')
+    assert.ok(domain.table('maint_runs').size >= 7, '每次运行落 maint_runs 账')
+
+    const mailBefore = runCount.mail || 0
+    await service.setTask('mail', { enabled: false })
+    assert.ok(!(await service.activeTimers()).includes('mail'))
+    assert.equal(timers.handles.size, 6)
+    await delay(10)
+    assert.equal(runCount.mail || 0, mailBefore, '停止后邮件扫描任务不再运行')
+
+    const preview = await service.previewCleanup('inactive_accounts', { inactiveAccountDays: 180, expiredQuestionnaireDays: 30, protectedRoles: ['owner', 'admin'], protectSharedMaterials: true })
+    assert.equal(preview.status, 'ready'); assert.deepEqual(preview.counts, { candidates: 1, removable: 1, protected: 1 }); assert.ok(preview.previewToken)
+    assert.equal(ownerCalls.filter(c => c.taskId === 'inactive_accounts' && c.action === 'clean').length, 0, '预览不执行清理')
+    await assert.rejects(() => service.cleanByPreview('inactive_accounts', 'not-a-token'), e => e.code === 'preview_required')
+    const cleanRes = await service.cleanByPreview('inactive_accounts', preview.previewToken)
+    assert.equal(cleanRes.status, 'ok'); assert.equal(cleanRes.summary.cleaned.removable, 1); assert.equal(cleanRes.summary.cleaned.protected, 1, '受保护行保留并记数量')
+    await assert.rejects(() => service.cleanByPreview('inactive_accounts', preview.previewToken), e => e.code === 'preview_required', '预览令牌一次性')
+    const blockedPreview = await service.previewCleanup('questionnaire_cleanup', {})
+    assert.equal(blockedPreview.status, 'blocked'); assert.equal(blockedPreview.counts, null); assert.equal(blockedPreview.previewToken, null, '权限不可用 blocked 不当空集合成功')
+    const noOwnerSvc = createMaintenanceService({ getDomain: async () => domain, now: () => clock })
+    const noOwnerPreview = await noOwnerSvc.previewCleanup('queue_cleanup', {})
+    assert.equal(noOwnerPreview.status, 'blocked', '缺授权 owner 一律 blocked')
+
+    const p2 = await service.previewCleanup('queue_cleanup', {})
+    assert.equal(p2.status, 'ready'); assert.ok(p2.previewToken)
+    service.dispose()
+    assert.equal((await service.activeTimers()).length, 0, 'dispose 清空全部定时器')
+    const timers2 = makeFakeTimers()
+    const serviceRestart = createMaintenanceService({ getDomain: async () => domain, callOwner: ownerFn, now: () => clock, setIntervalFn: timers2.setIntervalFn, clearIntervalFn: timers2.clearIntervalFn })
+    for (const id of MAINT_TASK_IDS) serviceRestart.registerMaintTask(id, { intervalMs: 1000, run: async () => ({ status: 'ok' }) })
+    await serviceRestart.init()
+    await assert.rejects(() => serviceRestart.cleanByPreview('queue_cleanup', p2.previewToken), e => e.code === 'preview_required', '重启后旧预览令牌失效，必须重新预览')
+    const p3 = await serviceRestart.previewCleanup('queue_cleanup', {})
+    const cleanQueue = await serviceRestart.cleanByPreview('queue_cleanup', p3.previewToken)
+    assert.equal(cleanQueue.status, 'ok'); assert.equal(cleanQueue.summary.cleaned.removable, 2, '队列清理按预览精确执行')
+    serviceRestart.dispose()
+  }
+  {
+    const domain = makeMemDomain()
+    const timers = makeFakeTimers()
+    let clock = 5_000_000
+    let runs = 0
+    const make = () => {
+      const svc = createMaintenanceService({ getDomain: async () => domain, now: () => clock, setIntervalFn: timers.setIntervalFn, clearIntervalFn: timers.clearIntervalFn })
+      svc.registerMaintTask('renewal', { intervalMs: 60_000, run: async () => { runs += 1; return { status: 'ok', summary: { runs } } } })
+      return svc
+    }
+    const first = make(); await first.init(); await first.setTask('renewal', { enabled: true })
+    assert.ok(domain.table('maint_tasks').get('renewal').next_due > clock)
+    first.dispose()
+    clock += 120_000
+    const second = make(); await second.init(); await delay(25)
+    assert.equal(runs, 1, '重启对过点任务补跑一次')
+    const rowAfterCatchUp = domain.table('maint_tasks').get('renewal')
+    assert.equal(rowAfterCatchUp.last_error, null); assert.ok(rowAfterCatchUp.last_finished >= clock); assert.ok(rowAfterCatchUp.next_due > clock, '补跑后 next_due 推进')
+    const history = [...domain.table('maint_runs').entries()].map(([, value]) => value)
+    assert.equal(history.length, 1); assert.equal(history[0].trigger, 'catch-up', '补跑可见账')
+    second.dispose()
+    const third = make(); await third.init(); await delay(25)
+    assert.equal(runs, 1, '同一过点不连补多次')
+    third.dispose()
+  }
+
+  /* ===== D. 续期简报纯函数（0/13/14/44/45/89/90 天 + 缺日期 + 全清/失败/过旧 + IP） ===== */
+  {
+    const ledgerItems = []
+    for (const [n, id] of [[0, 'd0'], [13, 'd13'], [14, 'd14'], [44, 'd44'], [45, 'd45'], [89, 'd89'], [90, 'd90']]) {
+      ledgerItems.push({ id, taskId: null, caseId: 'caseA', contract: '合成续期-' + n, anchor: 'file:///synth/' + id + '.pdf#p1', cancelBy: addDays(today, n), owner: '合成负责人', kind: 'contract', confirmedBy: 'local', confirmedAt: 1 })
+    }
+    ledgerItems.push({ id: 'dmiss', taskId: null, caseId: 'caseA', contract: '合成缺日期', anchor: 'file:///synth/miss.pdf', cancelBy: null, owner: '合成负责人', kind: 'contract', confirmedBy: 'local', confirmedAt: 1 })
+    const brief = buildRenewalBrief(ledgerItems, { today, lastSyncAt: Date.now() })
+    assert.equal(brief.status, 'ok')
+    assert.deepEqual(brief.buckets['0-13'].map(i => i.id).sort(), ['d0', 'd13'], '0/13 天落 0–13 桶')
+    assert.deepEqual(brief.buckets['14-44'].map(i => i.id).sort(), ['d14', 'd44'], '14/44 天落 14–44 桶')
+    assert.deepEqual(brief.buckets['45-89'].map(i => i.id).sort(), ['d45', 'd89'], '45/89 天落 45–89 桶')
+    assert.deepEqual(brief.outOfRange.map(i => i.id), ['d90'], '90 天不入三桶')
+    assert.equal(brief.missingDate.length, 1); assert.equal(brief.missingDate[0].id, 'dmiss', '缺日期单列')
+    const sample = brief.buckets['0-13'][0]
+    assert.ok(sample.contract && sample.anchor && sample.owner && sample.cancelBy && sample.daysUntil >= 0, '投影含合同/锚点/cancel-by/负责人/天数')
+    const allClear = buildRenewalBrief([], { today, lastSyncAt: Date.now() })
+    assert.equal(allClear.ok, true); assert.equal(allClear.allClear, true, '空且成功显示全清')
+    const failed = buildRenewalBrief([], { today, readError: new Error('ledger offline') })
+    assert.equal(failed.status, 'read_failed'); assert.equal(failed.allClear, false, '读取失败明确区别于全清')
+    const unauth = buildRenewalBrief([], { today, readError: Object.assign(new Error('denied'), { code: 'unauthorized' }) })
+    assert.equal(unauth.status, 'unauthorized'); assert.notEqual(unauth.status, failed.status, '未授权与读失败分别标注')
+    const stale = buildRenewalBrief([], { today, lastSyncAt: Date.parse(today + 'T00:00:00Z') - 31 * 86400000, nowMs: Date.parse(today + 'T00:00:00Z') })
+    assert.equal(stale.stale, true); assert.equal(stale.allClear, false, '最近同步>30 天标过旧且不全清')
+    const ipBrief = buildRenewalBrief([
+      { id: 'ip-grace', contract: '合成专利宽限期', anchor: 'a', cancelBy: addDays(today, -2), graceUntil: addDays(today, 3), owner: 'o', kind: 'ip', confirmedBy: 'x', confirmedAt: 1 },
+      { id: 'ip-lapsed', contract: '合成商标已失效', anchor: 'b', cancelBy: addDays(today, -9), graceUntil: addDays(today, -1), owner: 'o', kind: 'ip', confirmedBy: 'x', confirmedAt: 1 },
+    ], { today, lastSyncAt: Date.now() })
+    assert.equal(ipBrief.ipRenewal.grace.length, 1); assert.equal(ipBrief.ipRenewal.lapsed.length, 1, 'IP grace/lapsed 单列')
+    assert.equal(isoWeekKeyOf('2026-12-18'), isoWeekKeyOf('2026-12-18'))
+  }
+
+  /* ===== E. 巡检报告纯函数（VDR 差量/技能/专项例外/雇佣/reg/playbook） ===== */
+  {
+    const vdr1 = diffVdrInventory(null, [{ id: 'old', category: '股权', priority: 'normal', due: null }])
+    assert.equal(vdr1.baseline, true); assert.equal(vdr1.newCount, 0, '首扫只建基线')
+    const vdr2 = diffVdrInventory({ seenIds: vdr1.nextSeenIds }, [{ id: 'old', category: '股权', priority: 'normal', due: null }, { id: 'new', category: '诉讼', priority: 'high', due: addDays(today, 10) }])
+    assert.equal(vdr2.baseline, false); assert.equal(vdr2.newCount, 1); assert.equal(vdr2.newItems[0].id, 'new', '第二次只报新增一条')
+    assert.equal(vdr2.categories['诉讼'], 1); assert.equal(vdr2.highPriorityCount, 1); assert.equal(vdr2.due.length, 1)
+    const vdr3 = diffVdrInventory({ seenIds: vdr2.nextSeenIds }, [{ id: 'old', category: '股权' }, { id: 'new', category: '诉讼' }])
+    assert.equal(vdr3.newCount, 0, '重跑不重报')
+    const skillsCmp = buildSkillsComparison([{ id: 's1', installed: true }, { id: 's2', installable: true }, { id: 's3', enabled: true }])
+    assert.equal(skillsCmp.network, false); assert.equal(skillsCmp.installed, 2); assert.equal(skillsCmp.installable, 1, '技能只本地比较不联网')
+    const tags = [
+      { id: 't1', label: '合成一次性交易例外', exception: true, confirmedAt: 2 },
+      { id: 't2', label: '合成常规复盘', exception: false, confirmedAt: 1 },
+    ]
+    const review = buildSpecialReview(tags)
+    assert.equal(review.history.length, 2); assert.equal(review.stats.exceptions, 1); assert.equal(review.stats.counted, 1, '一次性例外入历史但排除统计')
+    assert.deepEqual(review.excludedFromStats, ['t1'])
+    const playbook = buildPlaybookProposals(tags)
+    assert.equal(playbook.status, 'proposed_only'); assert.equal(playbook.published, false); assert.equal(playbook.proposalCount, 1); assert.equal(playbook.excludedExceptions, 1, 'playbook 只发布拟议稿且排除例外')
+    const emp = evaluateEmployment([
+      { id: 'e1', source: '合同A', responsible: '甲', verifiedTerm: { start: '2026-01-01', end: '2026-12-31' }, actualHours: [7.5, 3] },
+      { id: 'e2', source: '合同B', responsible: '乙', verifiedTerm: { start: '2026-01-01', end: '2026-12-31' }, actualHours: [] },
+      { id: 'e3', source: '合同C', responsible: '丙', actualHours: [8] },
+    ])
+    assert.equal(emp[0].status, 'computed'); assert.equal(emp[0].actualHoursTotal, 10.5); assert.equal(emp[0].defaultAssumed, false)
+    assert.equal(emp[0].source, '合同A'); assert.equal(emp[0].responsible, '甲', '不同法源与责任人分列')
+    assert.equal(emp[1].status, 'stopped', '无实际工时停跑不落默认工时')
+    assert.equal(emp[2].status, 'pending_verification', '缺已核期限输出待核')
+    assert.ok(!JSON.stringify(emp).includes('default_hours'), '无默认工时字段')
+    const regDraft = buildPolicyDiffDraft([{ id: 'r1', title: '合成新规', proposedChange: '修订备案' }])
+    assert.equal(regDraft.status, 'draft_only'); assert.equal(regDraft.applied, false); assert.equal(regDraft.policyDiffDraft[0].status, 'draft', 'reg 只生成草稿不改制度')
+  }
+
+  /* ===== F. 真实宿主 rig（butler 插件 + 合成 provider/owner 回调） ===== */
+  const outbounds = []
+  const ownerHeaders = []
+  const providerCases = new Map([['caseA', 200], ['caseB', 200], ['caseX', 404]])
+  const skillsPayload = { skills: [{ id: 'skill-installed', installed: true }, { id: 'skill-market', installable: true }] }
+  const regPayload = { items: [{ id: 'r1', title: '合成新规', proposedChange: '修订备案' }] }
+  let queueCleanCalls = 0
+  let refreshDeadlineMode = 'ok'
+  const rig = await absorbRig({
+    prefix: 'p13w176-', plugins: ['butler'], domain: 'butler', toolOwner: 'juscite.bridge.juscite-butler',
+    assertOutbound: domain => outbounds.push(domain),
+    extra: async (req, res, url) => {
+      const path = url.pathname
+      const reply = (data, status = 200) => { sendJson(res, status, data); return true }
+      const readJson = async () => { const parts = []; for await (const part of req) parts.push(part); const text = Buffer.concat(parts).toString('utf8'); return text ? JSON.parse(text) : {} }
+      if (path.endsWith('/api/juscite-data-provider/cases')) {
+        const id = url.searchParams.get('id')
+        const status = providerCases.get(id) ?? 404
+        return reply(status === 200 ? { ok: true, case: { id, title: '合成案件 ' + id } } : { message: 'synthetic case denied' }, status)
+      }
+      if (path.endsWith('/api/juscite-skills-catalog/list')) return reply(skillsPayload)
+      if (path.endsWith('/api/juscite-legal/reg-policy/items')) return reply(regPayload)
+      if (path.endsWith('/api/juscite-workspace/maintenance') && req.method === 'GET') {
+        ownerHeaders.push({ action: 'preview', actor: req.headers['x-juscite-service-actor'] || '', cookie: req.headers.cookie || '' })
+        return reply({ ok: true, items: [{ id: 'cache-1', state: 'measured' }, { id: 'cache-2', state: 'measured' }] })
+      }
+      if (path.endsWith('/api/juscite-workspace/maintenance/clean')) {
+        const body = await readJson()
+        queueCleanCalls += 1
+        ownerHeaders.push({ action: 'clean', actor: req.headers['x-juscite-service-actor'] || '', cookie: req.headers.cookie || '', id: body.id })
+        return reply({ ok: true, item: { id: body.id, state: 'cleaned', removed: 1 } })
+      }
+      if (path.endsWith('/api/juscite-schedule-links/notification-sources')) {
+        if (refreshDeadlineMode === 'ok') {
+          return reply({ available: { deadline: true, hearing: false }, deadline: [
+            { id: 'sched-1', title: '合成庭期甲', start: addDays(today, 2) },
+            { id: 'sched-2', title: '合成庭期乙', start: addDays(today, 3) },
+          ] })
+        }
+        return reply({ message: 'synthetic source down' }, 503)
+      }
+      if (path.endsWith('/api/juscite-cases/notification-sources') || path.endsWith('/api/juscite-calc/notification-sources') || path.endsWith('/api/juscite-cases/intake/events')) {
+        return reply({ available: {}, message: 'not implemented' }, 404)
+      }
+      return false
+    },
+  })
+  let rawDb = null
+  try {
+    const routes = rig.host.connectionFetchRoutesList().map(r => r.path)
+    for (const path of ['/api/juscite-butler/tasks/route', '/api/juscite-butler/maint/tasks', '/api/juscite-butler/maint/preview-cleanup', '/api/juscite-butler/maint/clean', '/api/juscite-butler/renewal/brief', '/api/juscite-butler/renewal/ledger', '/api/juscite-butler/patrol/report', '/api/juscite-butler/patrol/vdr-snapshot', '/api/juscite-butler/patrol/exception-tag', '/api/juscite-butler/notifications/catalog', '/api/juscite-butler/notifications/prefs']) {
+      assert.equal(routes.filter(p => p === path).length, 1, '宿主 exact 路由唯一注册：' + path)
+    }
+    const tasksDbPath = join(process.env.JUSCITE_DATA_DIR, 'modules', 'juscite.tasks.board.db')
+    const businessSnapshot = () => {
+      const db = new DatabaseSync(tasksDbPath, { readOnly: true })
+      try {
+        return {
+          tasks: db.prepare('SELECT COUNT(*) n FROM tasks').get().n,
+          audits: db.prepare('SELECT COUNT(*) n FROM audit_events').get().n,
+          rows: JSON.stringify(db.prepare('SELECT * FROM tasks ORDER BY id').all()),
+          auditRows: JSON.stringify(db.prepare('SELECT * FROM audit_events ORDER BY id').all()),
+        }
+      } finally { db.close() }
+    }
+
+    // ---- F1. 任务路由回执矩阵 ----
+    const taskA = await rig.api('/tasks', { title: '合成待办：调取证据', caseId: 'caseA', due: addDays(today, 5) }, 'butler')
+    const routeOk = await rig.request('/tasks/route?id=' + encodeURIComponent(taskA.id) + '&caseId=caseA', undefined, 'butler')
+    assert.equal(routeOk.status, 200, JSON.stringify(routeOk.body))
+    assert.equal(routeOk.body.taskRouteVersion, 'juscite.butler.task-route/v1')
+    assert.equal(routeOk.body.caseId, 'caseA'); assert.equal(routeOk.body.taskId, taskA.id)
+    const expectedRouteSha = createHash('sha256').update(JSON.stringify(['juscite.butler.task-route/v1', 'caseA', 'case-workspace', taskA.id]), 'utf8').digest('hex')
+    assert.equal(routeOk.body.taskRouteSha256, expectedRouteSha, '对案且授权返回 v1 回执')
+    assert.deepEqual(Object.keys(routeOk.body).sort(), ['caseId', 'ok', 'taskId', 'taskRouteSha256', 'taskRouteVersion'])
+    assert.ok(!('threadId' in routeOk.body) && !JSON.stringify(routeOk.body).includes('thread'), '回执不返回 threadId/模型内容')
+    const updTask = await rig.api('/tasks/update', { id: taskA.id, title: '改标题后的待办', due: addDays(today, 9), caseId: 'caseA' }, 'butler')
+    assert.equal(updTask.title, '改标题后的待办')
+    const routeAfterEdit = await rig.request('/tasks/route?id=' + encodeURIComponent(taskA.id) + '&caseId=caseA', undefined, 'butler')
+    assert.equal(routeAfterEdit.status, 200); assert.equal(routeAfterEdit.body.taskRouteSha256, expectedRouteSha, '改标题/到期日 sha 不变')
+    await rig.reopen()
+    const routeAfterRestart = await rig.request('/tasks/route?id=' + encodeURIComponent(taskA.id) + '&caseId=caseA', undefined, 'butler')
+    assert.equal(routeAfterRestart.status, 200); assert.equal(routeAfterRestart.body.taskRouteSha256, expectedRouteSha, '重启后 sha 不变')
+
+    const taskSameTitle = await rig.api('/tasks', { title: '合成待办：调取证据', caseId: 'caseA' }, 'butler')
+    const routeSameTitle = await rig.request('/tasks/route?id=' + encodeURIComponent(taskSameTitle.id) + '&caseId=caseA', undefined, 'butler')
+    assert.equal(routeSameTitle.status, 200); assert.notEqual(routeSameTitle.body.taskRouteSha256, expectedRouteSha, '同标题不同任务 ID 哈希不同')
+    const routeWrongCase = await rig.request('/tasks/route?id=' + encodeURIComponent(taskA.id) + '&caseId=caseB', undefined, 'butler')
+    assert.equal(routeWrongCase.status, 404); assert.equal(routeWrongCase.body.ok, false); assert.equal(routeWrongCase.body.reason, 'task_route_unavailable', '错案 task_route_unavailable')
+    assert.ok(!('taskId' in routeWrongCase.body) && !('taskRouteSha256' in routeWrongCase.body) && !('caseId' in routeWrongCase.body), '失败形状不给部分信息')
+    await rig.api('/tasks/update', { id: taskSameTitle.id, title: '合成待办：换案', due: null, caseId: 'caseB' }, 'butler')
+    const oldCaseRoute = await rig.request('/tasks/route?id=' + encodeURIComponent(taskSameTitle.id) + '&caseId=caseA', undefined, 'butler')
+    assert.equal(oldCaseRoute.status, 404, '换案后旧案请求不再返回回执')
+    const newCaseRoute = await rig.request('/tasks/route?id=' + encodeURIComponent(taskSameTitle.id) + '&caseId=caseB', undefined, 'butler')
+    assert.equal(newCaseRoute.status, 200, '换案后新案请求返回新回执')
+    assert.notEqual(newCaseRoute.body.taskRouteSha256, routeSameTitle.body.taskRouteSha256, '同任务换案件后新路由不同')
+    const taskNoCase = await rig.api('/tasks', { title: '无案待办' }, 'butler')
+    const noCaseRoute = await rig.request('/tasks/route?id=' + encodeURIComponent(taskNoCase.id) + '&caseId=caseA', undefined, 'butler')
+    assert.equal(noCaseRoute.status, 404)
+    const taskCancel = await rig.api('/tasks', { title: '将被取消的待办', caseId: 'caseA' }, 'butler')
+    await rig.api('/tasks/cancel', { id: taskCancel.id }, 'butler')
+    assert.equal((await rig.request('/tasks/route?id=' + encodeURIComponent(taskCancel.id) + '&caseId=caseA', undefined, 'butler')).status, 404, '被取消任务无路由')
+    const taskDelete = await rig.api('/tasks', { title: '将被删除的待办', caseId: 'caseA' }, 'butler')
+    await rig.api('/tasks/delete', { id: taskDelete.id }, 'butler')
+    assert.equal((await rig.request('/tasks/route?id=' + encodeURIComponent(taskDelete.id) + '&caseId=caseA', undefined, 'butler')).status, 404, '已删除任务无路由')
+    const taskDenied = await rig.api('/tasks', { title: '无权限案待办', caseId: 'caseB' }, 'butler')
+    providerCases.set('caseB', 403)
+    const deniedRoute = await rig.request('/tasks/route?id=' + encodeURIComponent(taskDenied.id) + '&caseId=caseB', undefined, 'butler')
+    assert.equal(deniedRoute.status, 404); assert.equal(deniedRoute.body.ok, false); assert.equal(deniedRoute.body.reason, 'task_route_unavailable', '无案权限不暴露回执')
+    assert.ok(!('taskId' in deniedRoute.body) && !('taskRouteSha256' in deniedRoute.body) && !('caseId' in deniedRoute.body), '无权限失败形状不给部分信息')
+    providerCases.set('caseB', 200)
+
+    const beforeRoute = businessSnapshot()
+    const threadsBefore = rig.store.listThreads(1000).length
+    for (let i = 0; i < 3; i++) await rig.request('/tasks/route?id=' + encodeURIComponent(taskA.id) + '&caseId=caseA', undefined, 'butler')
+    assert.equal((await rig.request('/tasks/route?id=' + encodeURIComponent(taskA.id) + '&caseId=caseB', undefined, 'butler')).status, 404)
+    assert.deepEqual(businessSnapshot(), beforeRoute, '纯 GET 前后业务行/审计不变')
+    assert.equal(rig.store.listThreads(1000).length, threadsBefore, '纯 GET 前后宿主 transcript 不变')
+
+    // ---- F2. 通知偏好/目录/刷新失败保旧数据 ----
+    const refresh1 = await rig.api('/notifications/refresh', {})
+    assert.equal(refresh1.available.deadline, true)
+    const deadlineList = await rig.api('/notifications?kind=deadline')
+    assert.ok(deadlineList.items.length >= 2, '合成庭期两条期限通知落库')
+    const cat = await rig.api('/notifications/catalog')
+    assert.equal(cat.scope, 'personal'); assert.ok(cat.kinds.some(k => k.kind === 'doc_share') && cat.kinds.some(k => k.kind === 'batch_failed'))
+    assert.equal(cat.channels.find(c => c.id === 'email').configured, false)
+    const badPref = await rig.request('/notifications/prefs', { kind: 'bogus', channel: 'inApp', enabled: false }, 'butler')
+    assert.equal(badPref.status, 400); assert.match(String(badPref.body.error || badPref.body.message || ''), /通知分类无效/, '无效 kind 具名错误经 HTTP 拒绝')
+    const orgPref = await rig.request('/notifications/prefs', { kind: 'comment', channel: 'inApp', enabled: false, scope: 'organization' }, 'butler')
+    assert.equal(orgPref.status, 400); assert.match(String(orgPref.body.error || orgPref.body.message || ''), /个人作用域|组织级/, '组织级设置不冒充个人')
+    const setPref = await rig.api('/notifications/prefs', { kind: 'comment', channel: 'inApp', enabled: false }, 'butler')
+    assert.equal(setPref.prefs.find(p => p.kind === 'comment' && p.channel === 'inApp').enabled, false)
+    const prefsGet = await rig.api('/notifications/prefs')
+    assert.equal(prefsGet.prefs.find(p => p.kind === 'comment' && p.channel === 'inApp').enabled, false)
+    assert.ok(prefsGet.unconfigured.some(u => u.channel === 'email'))
+    const [d1, d2] = deadlineList.items
+    await rig.api('/notifications/read', { ids: [d1.id] })
+    const afterOneRead = await rig.api('/notifications?kind=deadline')
+    assert.ok(afterOneRead.items.find(i => i.id === d1.id).read_at !== null, '单条已读落库')
+    assert.equal(afterOneRead.items.find(i => i.id === d2.id).read_at, null, '单条已读不清其他')
+    refreshDeadlineMode = 'down'
+    const refreshDown = await rig.api('/notifications/refresh', {})
+    assert.notEqual(refreshDown.sourceStatus.deadline.state, 'available', '来源不可用显式标注')
+    const stillThere = await rig.api('/notifications?kind=deadline')
+    assert.ok(stillThere.items.some(i => i.id === d1.id && i.read_at !== null) && stillThere.items.some(i => i.id === d2.id && i.read_at === null), '事件来源不可用不批量清空旧提醒')
+    refreshDeadlineMode = 'ok'
+
+    // ---- F3. 维护任务/清理预览（HTTP 面 + 服务身份） ----
+    const maintList = await rig.api('/maint/tasks')
+    assert.deepEqual(maintList.tasks.map(t => t.task_id), [...MAINT_TASK_IDS], '七类任务经 /maint/tasks 可见')
+    assert.ok(maintList.tasks.every(t => t.enabled === false), '缺省停用')
+    const enableMail = await rig.api('/maint/tasks', { taskId: 'mail', enabled: true, intervalMs: 600000 })
+    assert.equal(enableMail.task.enabled, true); assert.equal(enableMail.task.timer, true)
+    const enableMailAgain = await rig.api('/maint/tasks', { taskId: 'mail', enabled: true, intervalMs: 600000 })
+    assert.equal(enableMailAgain.tasks.find(t => t.task_id === 'mail').timer, true)
+    const disableMail = await rig.api('/maint/tasks', { taskId: 'mail', enabled: false })
+    assert.equal(disableMail.task.enabled, false); assert.equal(disableMail.task.timer, false)
+    const badTask = await rig.request('/maint/tasks', { taskId: 'bogus', enabled: true }, 'butler')
+    assert.equal(badTask.status, 400)
+    const blockedPreview = await rig.api('/maint/preview-cleanup', { taskId: 'inactive_accounts' })
+    assert.equal(blockedPreview.preview.status, 'blocked'); assert.equal(blockedPreview.preview.counts, null); assert.equal(blockedPreview.preview.previewToken, null, '缺 owner 权限 blocked 不当空集合成功')
+    const badCleanup = await rig.request('/maint/preview-cleanup', { taskId: 'mail' }, 'butler')
+    assert.equal(badCleanup.status, 400)
+    const queuePreview = await rig.api('/maint/preview-cleanup', { taskId: 'queue_cleanup' })
+    assert.equal(queuePreview.preview.status, 'ready'); assert.deepEqual(queuePreview.preview.counts, { candidates: 2, removable: 2, protected: 0 })
+    const previewToken = queuePreview.preview.previewToken
+    const cleanOut = await rig.api('/maint/clean', { taskId: 'queue_cleanup', previewToken })
+    assert.equal(cleanOut.result.status, 'ok'); assert.equal(cleanOut.result.summary.cleaned.removable, 2)
+    assert.equal(queueCleanCalls, 2, '队列清理逐项调现 owner 精确清理')
+    assert.ok(ownerHeaders.some(h => h.actor === 'butler-maintenance'), '后台使用独立具名服务身份头')
+    assert.ok(ownerHeaders.every(h => h.cookie === ''), '后台 owner 调用绝不借用页面 cookie')
+    const reuseToken = await rig.request('/maint/clean', { taskId: 'queue_cleanup', previewToken }, 'butler')
+    assert.equal(reuseToken.status, 409); assert.equal(reuseToken.body.code, 'preview_required')
+    const noToken = await rig.request('/maint/clean', { taskId: 'queue_cleanup' }, 'butler')
+    assert.equal(noToken.status, 400)
+    const cookiePreview = await fetch(rig.base + '/v1/dsh/plugin-api/api/juscite-butler/maint/preview-cleanup', {
+      method: 'POST', headers: { 'content-type': 'application/json', cookie: 'session=secret-cookie' }, body: JSON.stringify({ taskId: 'queue_cleanup' }),
+    })
+    assert.equal(cookiePreview.status, 200)
+    const cookiePreviewBody = await cookiePreview.json()
+    await fetch(rig.base + '/v1/dsh/plugin-api/api/juscite-butler/maint/clean', {
+      method: 'POST', headers: { 'content-type': 'application/json', cookie: 'session=secret-cookie' }, body: JSON.stringify({ taskId: 'queue_cleanup', previewToken: cookiePreviewBody.preview.previewToken }),
+    })
+    assert.ok(ownerHeaders.slice(-3).every(h => h.cookie === ''), '页面 cookie 不转发给后台 owner 调用')
+
+    // ---- F4. 续期简报 HTTP 面（台账绑定待办、即时/周报去重、读通知不改台账） ----
+    const rawTasksBeforeLedger = businessSnapshot()
+    const ledger1 = await rig.api('/renewal/ledger', { taskId: taskA.id, contract: '合成租赁合同', anchor: 'file:///synthetic/lease.pdf#page=3', cancelBy: addDays(today, 5), owner: '合成负责人', confirmed: true })
+    assert.ok(ledger1.row.id)
+    const ledger2 = await rig.api('/renewal/ledger', { contract: '合成服务合同', anchor: 'file:///synthetic/service.pdf#page=1', cancelBy: addDays(today, 30), owner: '合成负责人B', caseId: 'caseA', confirmed: true })
+    await rig.api('/renewal/ledger', { contract: '合成采购合同', anchor: 'file:///synthetic/purchase.pdf#page=2', cancelBy: addDays(today, 70), owner: '合成负责人C', confirmed: true })
+    assert.equal(ledger2.row.taskId, null)
+    const ledgerRowsBefore = (await rig.api('/renewal/ledger')).rows
+    const briefResp = await rig.api('/renewal/brief')
+    assert.equal(briefResp.brief.status, 'ok')
+    assert.equal(briefResp.brief.buckets['0-13'].length, 1); assert.equal(briefResp.brief.buckets['14-44'].length, 1); assert.equal(briefResp.brief.buckets['45-89'].length, 1)
+    assert.equal(briefResp.brief.buckets['0-13'][0].contract, '合成租赁合同')
+    assert.equal(briefResp.brief.buckets['0-13'][0].anchor, 'file:///synthetic/lease.pdf#page=3')
+    assert.equal(briefResp.brief.buckets['0-13'][0].daysUntil, 5)
+    assert.equal(briefResp.brief.allClear, false)
+    const postBrief1 = await rig.api('/renewal/brief', {})
+    assert.ok(postBrief1.emitted >= 2, 'POST /renewal/brief 发即时与周报通知：' + postBrief1.emitted)
+    const postBrief2 = await rig.api('/renewal/brief', {})
+    assert.equal(postBrief2.emitted, 0, '重复 tick 不重复发（周报 weekKey 去重 + 即时时同 key 去重）')
+    const renewalNotices = await rig.api('/notifications?kind=renewal_brief')
+    assert.equal(renewalNotices.items.filter(i => String(i.source_key).startsWith('renewal-immediate:')).length, 1, '0–13 首次发现即时通知仅一条')
+    assert.equal(renewalNotices.items.filter(i => i.source_key === 'renewal-weekly').length, 1, '周报按 weekKey 去重仅一条')
+    const immediateItem = renewalNotices.items.find(i => String(i.source_key).startsWith('renewal-immediate:'))
+    await rig.api('/notifications/read', { ids: [immediateItem.id] })
+    assert.deepEqual((await rig.api('/renewal/ledger')).rows, ledgerRowsBefore, '读通知不改续期台账')
+    assert.deepEqual(businessSnapshot().auditRows, rawTasksBeforeLedger.auditRows, '续期台账/读通知不改审计行')
+    assert.equal(businessSnapshot().rows, rawTasksBeforeLedger.rows, '续期台账/读通知不改原待办行')
+    const missingTaskLedger = await rig.request('/renewal/ledger', { taskId: 'task-not-exist', contract: 'x', anchor: 'a', cancelBy: today, confirmed: true }, 'butler')
+    assert.equal(missingTaskLedger.status, 404)
+    const unconfirmed = await rig.request('/renewal/ledger', { contract: 'x', anchor: 'a', cancelBy: today }, 'butler')
+    assert.equal(unconfirmed.status, 400)
+    const mismatch = await rig.request('/renewal/ledger', { taskId: taskA.id, caseId: 'caseB', contract: 'x', anchor: 'a', cancelBy: today, confirmed: true }, 'butler')
+    assert.equal(mismatch.status, 400)
+
+    // ---- F5. 巡检只读报告（VDR 水位/失败不推进/一次性例外/launch/runPatrol 摘要） ----
+    const missingReport = await rig.api('/patrol/report?caseId=caseA')
+    assert.equal(missingReport.vdr.status, 'missing_source'); assert.equal(missingReport.vdr.watermark, null)
+    assert.equal(missingReport.skills.status, 'ok'); assert.equal(missingReport.skills.installed, 1); assert.equal(missingReport.skills.installable, 1); assert.equal(missingReport.skills.network, false)
+    assert.equal(missingReport.launch.defaultWindowDays, 30); assert.equal(missingReport.launch.visible, true); assert.equal(missingReport.launch.configurable, true)
+    assert.equal(missingReport.reg.applied, false); assert.equal(missingReport.reg.status, 'draft_only'); assert.equal(missingReport.reg.policyDiffDraft.length, 1)
+    assert.equal(missingReport.playbook.status, 'proposed_only')
+    const snap1 = await rig.api('/patrol/vdr-snapshot', { caseId: 'caseA', scanId: 'scan-1', complete: true, items: [{ id: 'doc-old', category: '股权', priority: 'normal' }] })
+    assert.equal(snap1.snapshot.count, 1)
+    const rep1 = await rig.api('/patrol/report?caseId=caseA')
+    assert.equal(rep1.vdr.status, 'ok'); assert.equal(rep1.vdr.baseline, true); assert.equal(rep1.vdr.newCount, 0); assert.equal(rep1.vdr.watermark.scanId, 'scan-1')
+    await rig.api('/patrol/vdr-snapshot', { caseId: 'caseA', scanId: 'scan-2', complete: true, items: [{ id: 'doc-old', category: '股权', priority: 'normal' }, { id: 'doc-new', category: '诉讼', priority: 'high', due: addDays(today, 10) }] })
+    const rep2 = await rig.api('/patrol/report?caseId=caseA')
+    assert.equal(rep2.vdr.baseline, false); assert.equal(rep2.vdr.newCount, 1); assert.equal(rep2.vdr.newItems[0].id, 'doc-new', 'VDR 第二次只报新增一条')
+    assert.equal(rep2.vdr.categories['诉讼'], 1); assert.equal(rep2.vdr.highPriorityCount, 1); assert.equal(rep2.vdr.due.length, 1); assert.equal(rep2.vdr.previousScanId, 'scan-1')
+    const rep2again = await rig.api('/patrol/report?caseId=caseA')
+    assert.equal(rep2again.vdr.newCount, 0, '重跑不重报')
+    await rig.api('/patrol/vdr-snapshot', { caseId: 'caseA', scanId: 'scan-3', complete: false, items: [{ id: 'doc-old', category: '股权' }, { id: 'doc-new', category: '诉讼' }, { id: 'doc-3', category: '劳动' }] })
+    const repFail = await rig.api('/patrol/report?caseId=caseA')
+    assert.equal(repFail.vdr.status, 'incomplete_source'); assert.equal(repFail.vdr.newCount, 0); assert.equal(repFail.vdr.watermark.scanId, 'scan-2', '不完整来源不推进水位')
+    await rig.api('/patrol/vdr-snapshot', { caseId: 'caseA', scanId: 'scan-3', complete: true, items: [{ id: 'doc-old', category: '股权' }, { id: 'doc-new', category: '诉讼' }, { id: 'doc-3', category: '劳动' }] })
+    const rep3 = await rig.api('/patrol/report?caseId=caseA')
+    assert.equal(rep3.vdr.newCount, 1); assert.equal(rep3.vdr.newItems[0].id, 'doc-3', '失败后重跑只报未报过的新增一次')
+    const rep3again = await rig.api('/patrol/report?caseId=caseA')
+    assert.equal(rep3again.vdr.newCount, 0)
+    providerCases.set('caseA', 403)
+    const repDenied = await rig.api('/patrol/report?caseId=caseA')
+    assert.equal(repDenied.vdr.status, 'blocked'); assert.equal(repDenied.vdr.code, 'case_access_denied'); assert.equal(repDenied.vdr.watermark.scanId, 'scan-3')
+    const snapDenied = await rig.request('/patrol/vdr-snapshot', { caseId: 'caseA', scanId: 'scan-4', complete: true, items: [] }, 'butler')
+    assert.equal(snapDenied.status, 403)
+    providerCases.set('caseA', 200)
+    const repAfterRestore = await rig.api('/patrol/report?caseId=caseA')
+    assert.equal(repAfterRestore.vdr.watermark.scanId, 'scan-3', '未授权不推进水位')
+    const rawTasksBeforeTag = businessSnapshot()
+    const tag = await rig.api('/patrol/exception-tag', { label: '一次性交易例外', confirmed: true, taskId: taskA.id })
+    assert.equal(tag.tag.exception, true)
+    assert.equal(businessSnapshot().rows, rawTasksBeforeTag.rows, '专项标签不改原待办')
+    const repTag = await rig.api('/patrol/report?caseId=caseA')
+    assert.ok(repTag.specialReview.stats.exceptions === 1 && repTag.specialReview.stats.counted === 0 && repTag.specialReview.history.length === 1, '一次性例外入历史但排除统计')
+    assert.equal(repTag.playbook.status, 'proposed_only'); assert.equal(repTag.playbook.proposalCount, 0); assert.equal(repTag.playbook.excludedExceptions, 1)
+    const settings0 = await rig.api('/settings')
+    assert.equal(settings0.settings.launchWindowDays, 30)
+    const settings1 = await rig.api('/settings', { launchWindowDays: 45 })
+    assert.equal(settings1.settings.launchWindowDays, 45)
+    const repLaunch = await rig.api('/patrol/report?caseId=caseA')
+    assert.equal(repLaunch.launch.defaultWindowDays, 45)
+    const badLaunch = await rig.request('/settings', { launchWindowDays: 0 }, 'butler')
+    assert.equal(badLaunch.status, 400)
+    const patrolResp = await rig.request('/patrol?caseId=caseA', {}, 'butler')
+    assert.equal(patrolResp.status, 200, JSON.stringify(patrolResp.body).slice(0, 200))
+    assert.ok(patrolResp.body.report.patrol_report && patrolResp.body.report.patrol_report.vdr && patrolResp.body.report.patrol_report.vdr.status === 'ok', 'runPatrol 携带 VDR 差量摘要')
+
+    // ---- F6. 真实构建产物 + jsdom 渲染维护面板 ----
+    const built = readFileSync(join(rig.repo, 'plugins/dsh-engine/butler/client/butler-client.js'), 'utf8')
+    assert.equal(built.split('window.__ModuleLoader__.load(').length, 2, '构建产物保持单 factory loader')
+    assert.ok(built.includes('require("react")'), 'React 保持宿主 external')
+    for (const marker of ['data-butler-maint-panel', 'data-butler-notification-prefs', 'data-butler-renewal-brief', 'data-butler-patrol-report', 'data-open-maintenance', '任务维护与巡检', '打开签署原件', '个人作用域', '续期只读简报']) {
+      assert.ok(built.includes(marker) || hasText(built, marker), '构建产物含 ' + marker)
+    }
+    const shellRequire = createRequire(join(rig.repo, 'shell-source', 'package.json'))
+    const { build } = shellRequire('esbuild')
+    const panelSrc = join(rig.repo, 'plugins/dsh-engine/butler/client/maintenance-panel.js').replaceAll('\\', '/')
+    const harnessOut = join(rig.root, 'butler-panel-harness.cjs')
+    await build({
+      stdin: { contents: `import React from 'react';import {createRoot} from 'react-dom/client';import {act} from 'react';import {MaintenancePanel} from '${panelSrc}';export {React, createRoot, act, MaintenancePanel};`, resolveDir: join(rig.repo, 'shell-source'), loader: 'js' },
+      bundle: true, platform: 'node', format: 'cjs', outfile: harnessOut, nodePaths: [join(rig.repo, 'shell-source', 'node_modules')], define: { 'process.env.NODE_ENV': '"development"' }, logLevel: 'silent',
+    })
+    const { JSDOM, VirtualConsole } = shellRequire('jsdom')
+    const vc = new VirtualConsole()
+    const jsdomErrors = []
+    vc.on('jsdomError', error => { if (!/navigation/.test(error.message)) jsdomErrors.push(error.message) })
+    const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { url: 'http://127.0.0.1/', virtualConsole: vc })
+    const prevWindow = globalThis.window, prevDocument = globalThis.document
+    const panelCalls = []
+    const panelResponses = {
+      '/maint/tasks': { ok: true, tasks: [
+        { task_id: 'mail', label: '邮件扫描', kind: 'scan', enabled: false, interval_ms: 300000, status: 'stopped', last_finished: null, last_error: null, timer: false },
+        { task_id: 'inactive_accounts', label: '非活跃账户清理', kind: 'cleanup', enabled: true, interval_ms: 3600000, status: 'blocked', last_finished: 1_700_000_000_000, last_error: 'owner_unavailable', timer: true },
+      ] },
+      '/renewal/brief': { ok: true, brief: { ok: true, status: 'ok', today, allClear: false, stale: false, staleDays: 30, buckets: { '0-13': [{ id: 'r1', contract: '合成续期合同', anchor: 'file:///synthetic/lease.pdf#page=3', cancelBy: addDays(today, 5), daysUntil: 5, owner: '合成负责人', caseId: 'caseA', taskId: 'task-1' }], '14-44': [], '45-89': [] }, missingDate: [{ id: 'm1', contract: '缺日期合同' }], overdue: [], counts: { '0-13': 1, '14-44': 0, '45-89': 0, missingDate: 1 } } },
+      '/notifications/prefs': { ok: true, prefs: [{ kind: 'comment', channel: 'inApp', enabled: false, scope: 'personal' }] },
+      '/notifications/catalog': { ok: true, channels: [{ id: 'inApp', label: '应用内', configured: true }, { id: 'desktop', label: '桌面', configured: true }, { id: 'email', label: '邮件', configured: false }], kinds: [{ kind: 'comment', label: '评论' }, { kind: 'deadline', label: '期限' }] },
+      '/patrol/report': { ok: true, vdr: { status: 'ok', scanId: 'scan-2', newCount: 1, highPriorityCount: 1, due: [{}], categories: { 诉讼: 1 }, baseline: false }, skills: { status: 'ok', installed: 1, installable: 1 }, specialReview: { stats: { total: 1, exceptions: 1, counted: 0 } }, employment: { status: 'not_configured' }, launch: { defaultWindowDays: 30, visible: true, configurable: true }, reg: { status: 'draft_only', applied: false }, playbook: { status: 'proposed_only', proposalCount: 0, excludedExceptions: 1 } },
+    }
+    dom.window.jusciteRuntimeRequest = async (path, method, body) => {
+      panelCalls.push({ path, method, body })
+      if (path.includes('/maint/preview-cleanup')) return { ok: true, status: 200, body: JSON.stringify({ ok: true, preview: { taskId: 'inactive_accounts', status: 'blocked', counts: null, reason: 'owner_unavailable', previewToken: null } }) }
+      const key = Object.keys(panelResponses).find(k => path.includes(k))
+      return { ok: true, status: 200, body: JSON.stringify(panelResponses[key] ?? { ok: true }) }
+    }
+    globalThis.window = dom.window; globalThis.document = dom.window.document
+    const prevActEnv = globalThis.IS_REACT_ACT_ENVIRONMENT
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true
+    try {
+      try { Object.defineProperty(globalThis, 'navigator', { value: dom.window.navigator, configurable: true }) } catch { /* navigator fixed */ }
+      const harness = createRequire(harnessOut)(harnessOut)
+      const actFn = harness.React.act || harness.act
+      const container = dom.window.document.getElementById('root')
+      const root = harness.createRoot(container)
+      await actFn(async () => { root.render(harness.React.createElement(harness.MaintenancePanel, { navigationTarget: { caseId: 'caseA' } })); await delay(40) })
+      const html = container.innerHTML
+      assert.ok(html.includes('data-butler-maint-panel'), 'jsdom 渲染维护面板')
+      assert.ok(html.includes('邮件扫描') && html.includes('非活跃账户清理'), '七类任务行渲染')
+      assert.ok(html.includes('data-preview-cleanup="inactive_accounts"'), '清理预览按钮渲染')
+      assert.ok(html.includes('个人作用域') && html.includes('邮件：未配置'), '通知偏好个人作用域与未配置通道渲染')
+      assert.ok(html.includes('0–13 天') && html.includes('合成续期合同') && html.includes('data-open-anchor="file:///synthetic/lease.pdf#page=3"'), '续期三桶与签署锚点渲染')
+      assert.ok(html.includes('data-renewal-missing-date="1"'), '缺日期单列渲染')
+      const anchorEvents = []
+      dom.window.addEventListener('juscite-open-anchor', event => anchorEvents.push(event.detail))
+      const anchorBtn = dom.window.document.querySelector('[data-open-anchor]')
+      await actFn(async () => { anchorBtn.click(); await delay(10) })
+      assert.equal(anchorEvents.length, 1); assert.equal(anchorEvents[0].anchor, 'file:///synthetic/lease.pdf#page=3', '签署锚点按钮打开原件事件带锚点')
+      const previewBtn = dom.window.document.querySelector('[data-preview-cleanup="inactive_accounts"]')
+      await actFn(async () => { previewBtn.click(); await delay(30) })
+      assert.ok(container.innerHTML.includes('清理不可用（blocked）'), '清理 blocked 预览状态渲染')
+      assert.ok(html.includes('VDR 本地清单：水位 scan-2') && html.includes('launch 单独 agent 默认窗口：30 天'), '巡检报告 VDR 摘要与 launch 参数渲染')
+      await actFn(async () => { root.unmount(); await delay(10) })
+    } finally {
+      try { dom.window.close() } catch { /* closed */ }
+      if (prevActEnv === undefined) delete globalThis.IS_REACT_ACT_ENVIRONMENT; else globalThis.IS_REACT_ACT_ENVIRONMENT = prevActEnv
+      if (prevWindow === undefined) delete globalThis.window; else globalThis.window = prevWindow
+      if (prevDocument === undefined) delete globalThis.document; else globalThis.document = prevDocument
+    }
+    assert.deepEqual(jsdomErrors, [], 'jsdom 渲染无未处理错误')
+    console.log('[P13-W176] maintain tasks/routes/renewal/patrol/notifications/client PASS')
+  } finally {
+    try { rawDb?.close(); } catch { /* closed */ }
+    await rig.close()
+  }
+});

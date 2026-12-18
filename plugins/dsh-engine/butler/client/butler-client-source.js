@@ -1,10 +1,12 @@
 /* #135: plugin-owned reminder popover. Data remains in the existing butler facts. */
 import React from 'react'
+import { MaintenancePanel } from './maintenance-panel.js'
   const h = React.createElement
   const { useState, useEffect, useRef, useId, useSyncExternalStore } = React
   const API = '/v1/dsh/plugin-api/api/juscite-butler/notifications'
-  const labels = { todo: '待办', deadline: '期限', hearing: '开庭', intake: '材料', lead: '案源', advance: '垫付款', mail: '邮件' }
-  const symbols = { todo: '待', deadline: '期', hearing: '庭', intake: '材', lead: '源', advance: '垫', mail: '邮' }
+  // P13-W176：A0554 扩六类业务事件 + K0247 续期简报分类
+  const labels = { todo: '待办', deadline: '期限', hearing: '开庭', intake: '材料', lead: '案源', advance: '垫付款', mail: '邮件', doc_share: '文书分享', comment: '评论', review_pending: '待复核', status_change: '状态改变', batch_done: '批次完成', batch_failed: '批次失败', renewal_brief: '续期简报' }
+  const symbols = { todo: '待', deadline: '期', hearing: '庭', intake: '材', lead: '源', advance: '垫', mail: '邮', doc_share: '享', comment: '评', review_pending: '核', status_change: '变', batch_done: '成', batch_failed: '败', renewal_brief: '续' }
   async function api(path = '', body) {
     const response = await window.dsGui.runtimeRequest(API + path, body === undefined ? 'GET' : 'POST', body === undefined ? undefined : JSON.stringify(body))
     let value
@@ -159,7 +161,8 @@ import React from 'react'
               h('article', { key: item.id, className: 'juscite-notice-row', 'data-notification-id': item.id },
                 h('span', { className: 'juscite-notice-kind', 'aria-hidden': true }, symbols[item.kind]),
                 h('div', { className: 'juscite-notice-content' }, h('h3', null, item.title), ...noticeBody(item, expanded[item.id], () => setExpanded(current => ({ ...current, [item.id]: !current[item.id] }))),
-                  h('span', { className: 'juscite-notice-state' }, item.read_at === null ? h('i', { className: 'juscite-notice-unread-dot', 'aria-hidden': true }) : null, `${labels[item.kind]} · ${item.read_at === null ? '待查看' : '已查看'}`)),
+                  h('span', { className: 'juscite-notice-state' }, item.read_at === null ? h('i', { className: 'juscite-notice-unread-dot', 'aria-hidden': true }) : null, `${labels[item.kind]} · ${item.read_at === null ? '待查看' : '已查看'}`),
+                  item.source_key ? h('span', { className: 'juscite-notice-source', 'data-notification-source': String(item.source_key), 'data-notification-revision': String(item.source_revision ?? '') }, `来源 ${item.source_key} · 版本 ${item.source_revision ?? '—'}`) : null),
                 h('div', { className: 'juscite-notice-row-actions' }, button('查看', () => navigate(item), { disabled: busy, 'aria-label': `查看${item.title}` }),
                   button(item.read_at === null ? '标为已读' : '已读', () => run(() => markRead({ ids: [item.id] })), { disabled: busy || item.read_at !== null, 'aria-label': `标为已读：${item.title}` }))))
               : !error ? h('p', { className: 'juscite-notice-empty' }, '已连接的来源中，当前没有符合筛选条件的提醒。') : null),
@@ -183,6 +186,7 @@ import React from 'react'
     const [caseId, setCaseId] = useState(navigationTarget?.caseId || ''), [page, setPage] = useState(1), [sort, setSort] = useState('due')
     const [form, setForm] = useState(null), [selected, setSelected] = useState(null), [deleting, setDeleting] = useState(null)
     const [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false), [loading, setLoading] = useState(true)
+    const [showMaintenance, setShowMaintenance] = useState(false)
     const sequence = useRef(0), formHeading = useId()
     async function load() {
       const current = ++sequence.current; setLoading(true)
@@ -236,7 +240,10 @@ import React from 'react'
     const pages = Math.max(1, Math.ceil((data?.total || 0) / 20)), counts = data?.counts || {}
     return h('section', { className: 'juscite-tasks-page', 'aria-label': '待办事项' },
       h('header', { className: 'juscite-task-heading' }, h('div', null, h('h1', null, '待办事项'), h('p', null, data ? `${counts.queued || 0} 项待办 · ${counts.overdue || 0} 项逾期 · ${counts.today || 0} 项今天到期` : loading ? '正在读取待办汇总…' : '待办汇总暂不可用')),
-        button('新增待办', () => edit(), { className: 'juscite-notice-button juscite-task-primary', disabled: busy })),
+        h('div', { className: 'juscite-task-actions' },
+          button(showMaintenance ? '收起任务维护与巡检' : '任务维护与巡检', () => setShowMaintenance(value => !value), { 'data-open-maintenance': '', 'aria-expanded': showMaintenance }),
+          button('新增待办', () => edit(), { className: 'juscite-notice-button juscite-task-primary', disabled: busy }))),
+      showMaintenance ? h(MaintenancePanel, { navigationTarget }) : null,
       notice && h('p', { role: 'status', className: 'juscite-task-notice' }, notice),
       error && h('p', { role: 'alert', className: 'juscite-task-error' }, error),
       caseError && h('p', { className: 'juscite-task-hint' }, '案件选择暂不可用：' + caseError + '；仍可登记未关联待办。'),
@@ -296,6 +303,8 @@ import React from 'react'
     .juscite-task-editor,.juscite-task-detail,.juscite-task-confirm{padding:18px;margin:16px 0;background:var(--ds-surface-card);border:1px solid var(--ds-border);border-radius:8px}.juscite-task-editor h2,.juscite-task-confirm h2{margin:0 0 14px;font-size:16px}.juscite-task-form-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;max-width:720px}.juscite-task-wide{grid-column:1/-1}.juscite-task-notice{color:var(--ds-accent);font-size:13px}.juscite-task-error{color:var(--ds-danger);font-size:13px}.juscite-task-high{color:var(--ds-danger);font-weight:600}
     .juscite-task-table-wrap{border:1px solid var(--ds-border);border-radius:8px;overflow:auto;background:var(--ds-surface-card)}.juscite-task-table{border-collapse:collapse;width:100%;font-size:13px;min-width:800px}.juscite-task-table th,.juscite-task-table td{padding:13px 12px;text-align:left;vertical-align:top;border-bottom:1px solid var(--ds-border-muted)}.juscite-task-table th{font-weight:500;color:var(--ds-text-muted);white-space:nowrap}.juscite-task-table tr:last-child td{border-bottom:0}.juscite-task-table small{display:block;margin-top:5px;color:var(--ds-text-muted);font-size:11px}.juscite-task-title{font:inherit;cursor:pointer;color:var(--ds-text);padding:0;background:none;border:0;text-align:left;max-width:300px;overflow-wrap:anywhere}.juscite-task-title:hover{text-decoration:underline}.juscite-task-table .juscite-task-actions{min-width:190px}.juscite-task-table .juscite-task-actions button{font-size:11px;padding:4px 7px;min-height:29px}.juscite-task-empty{text-align:center;padding:28px 16px;color:var(--ds-text-muted);font-size:13px}.juscite-task-footer{display:flex;justify-content:space-between;gap:12px;align-items:center;font-size:12px;color:var(--ds-text-muted);padding:14px 0}
     .juscite-tasks-page input:focus-visible,.juscite-tasks-page select:focus-visible,.juscite-task-title:focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}@media(max-width:640px){.juscite-tasks-page{padding:16px}.juscite-task-heading{align-items:flex-start}.juscite-task-filters{display:grid;grid-template-columns:1fr 1fr}.juscite-task-filters label{min-width:0}.juscite-task-table{min-width:0}.juscite-task-table thead{display:none}.juscite-task-table tr{display:block;padding:10px 12px;border-bottom:1px solid var(--ds-border)}.juscite-task-table td{display:block;border:0;padding:5px 0}.juscite-task-table td:before{content:attr(data-label);display:inline-block;min-width:85px;color:var(--ds-text-muted);font-size:11px}.juscite-task-table small{display:inline-block;margin:0 0 0 8px}.juscite-task-table .juscite-task-actions{margin-top:6px;min-width:0}.juscite-task-form-grid{grid-template-columns:1fr}.juscite-task-wide{grid-column:auto}.juscite-task-heading h1{font-size:20px}}
+    .juscite-maint-panel{margin:18px 0;padding:18px;border:1px solid var(--ds-border);border-radius:8px;background:var(--ds-surface-card)}.juscite-maint-panel h2{margin:0 0 6px;font-size:18px}.juscite-maint-panel h3{margin:16px 0 8px;font-size:15px}.juscite-maint-panel h4{margin:8px 0 4px;font-size:13px}.juscite-maint-panel p{color:var(--ds-text-muted);font-size:12px;line-height:1.65;margin:4px 0}
+    .juscite-maint-heading{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-start;justify-content:space-between}.juscite-maint-list{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:8px}.juscite-maint-list li{padding:10px 12px;border:1px solid var(--ds-border-muted);border-radius:6px}.juscite-maint-meta{display:block;color:var(--ds-text-muted);font-size:12px;margin:4px 0 6px;line-height:1.6}.juscite-maint-badge{font-size:11px;padding:2px 6px;border-radius:10px;background:var(--ds-accent-soft);color:var(--ds-accent);vertical-align:middle}.juscite-maint-pref-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;font-size:12px;padding:4px 0}.juscite-maint-check{display:flex;align-items:center;gap:4px}.juscite-maint-muted{color:var(--ds-text-muted);font-size:12px}.juscite-maint-bucket ul{margin:4px 0 8px;padding-left:18px;font-size:12px;line-height:1.7}.juscite-notice-source{display:block;font-size:11px;color:var(--ds-text-muted);margin-top:2px}
   `
   export default { name: 'juscite-butler-client', inject: ['slots'], apply(ctx) {
     ctx.effect(() => { const style = document.createElement('style'); style.textContent = css; document.head.appendChild(style); const changed = () => { void refresh() }; window.addEventListener('juscite-business-facts-changed', changed); return () => { window.removeEventListener('juscite-business-facts-changed', changed); style.remove(); stop() } }, undefined, 'application')

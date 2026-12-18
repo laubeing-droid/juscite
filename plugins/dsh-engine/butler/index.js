@@ -67,6 +67,15 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { mountTasksFace } from './tasks.js'
 import { aggregateNotifications, createNotificationService, NOTIFICATION_KINDS, notificationToday } from './notifications.js'
+import {
+  MAINT_TASK_DEFS, MAINT_TASK_IDS, MAINT_CLEANUP_IDS, MAINT_OWNER_ROUTES,
+  DEFAULT_RETENTION_POLICY, normalizeRetentionPolicy, createMaintenanceService, parseMaintTask,
+} from './maintenance.js'
+import {
+  buildRenewalBrief, buildSpecialReview, buildPlaybookProposals, buildPolicyDiffDraft,
+  buildSkillsComparison, diffVdrInventory, validDateString,
+  parseLedgerRow, parseRenewalState, parseVdrSnapshot, parseVdrWatermark, parseReviewTag,
+} from './patrol-reports.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-butler'
@@ -146,6 +155,15 @@ export const SETTINGS_DEFAULTS = Object.freeze({
   deadlineWindowDays: 7,
   evidenceStageExclude: [],
   lawWatch: [],
+  // P13-W176：launch 默认 30 天为可见可改参数（U0164）；选定巡检案卷（runPatrol VDR）。
+  launchWindowDays: 30,
+  patrolCaseId: null,
+  maintenanceRetention: Object.freeze({
+    inactiveAccountDays: DEFAULT_RETENTION_POLICY.inactiveAccountDays,
+    expiredQuestionnaireDays: DEFAULT_RETENTION_POLICY.expiredQuestionnaireDays,
+    protectedRoles: Object.freeze([...DEFAULT_RETENTION_POLICY.protectedRoles]),
+    protectSharedMaterials: true,
+  }),
 })
 
 const SETTINGS_KEYS = new Set(Object.keys(SETTINGS_DEFAULTS))
@@ -174,6 +192,16 @@ function parseSettings(value) {
     if (row.caseRef !== undefined && typeof row.caseRef !== 'string') throw butlerError('lawWatch.caseRef 应为字符串')
     if (row.label !== undefined && typeof row.label !== 'string') throw butlerError('lawWatch.label 应为字符串')
   }
+  if (!Number.isInteger(s.launchWindowDays) || s.launchWindowDays < 1 || s.launchWindowDays > 365) {
+    throw butlerError('settings.launchWindowDays 应为整数 [1, 365]')
+  }
+  if (!(s.patrolCaseId === null || (typeof s.patrolCaseId === 'string' && s.patrolCaseId.trim() !== ''))) {
+    throw butlerError('settings.patrolCaseId 应为 null 或非空字符串')
+  }
+  if (typeof s.maintenanceRetention !== 'object' || s.maintenanceRetention === null || Array.isArray(s.maintenanceRetention)) {
+    throw butlerError('settings.maintenanceRetention 应为对象')
+  }
+  try { normalizeRetentionPolicy(s.maintenanceRetention) } catch (error) { throw butlerError(error instanceof Error ? error.message : String(error)) }
   return s
 }
 
@@ -208,6 +236,14 @@ const DOMAIN_DEF = Object.freeze({
     notifications: { parse: parseNotification },
     runs: { parse: parseRun },
     meta: { parse: parseMeta },
+    // P13-W176：维护任务账本与报告水位（本包自身域存储，非业务数据）
+    maint_tasks: { parse: parseMaintTask },
+    maint_runs: { parse: parseRun },
+    renewal_ledger: { parse: parseLedgerRow },
+    renewal_state: { parse: parseRenewalState },
+    vdr_snapshots: { parse: parseVdrSnapshot },
+    vdr_watermarks: { parse: parseVdrWatermark },
+    review_tags: { parse: parseReviewTag },
   },
 })
 
@@ -471,7 +507,9 @@ export function apply(ctx, config) {
   // =挂载期具名抛错 fail-closed；6 条 G2 exact 路由[tasks 双面合一条]+插件域
   // 审计账读出口）。
   const tasks = mountTasksFace(ctx, config)
-  const notifications = createNotificationService(tasks.db)
+  const notifications = createNotificationService(tasks.db, {
+    identity: typeof config?.identity === 'string' && config.identity.trim() !== '' ? config.identity.trim() : 'local',
+  })
   const requestHeaders = request => {
     if (request) return request.headers
     try { return ctx.connection.requestHeaders?.() || {} } catch { return {} }
@@ -585,15 +623,24 @@ export function apply(ctx, config) {
 
   const settingsKey = 'current'
   const metaKey = 'scheduler'
+  const renewalStateKey = 'renewal'
+  const withSettingsDefaults = (value) => ({
+    ...SETTINGS_DEFAULTS, ...(value && typeof value === 'object' && !Array.isArray(value) ? value : {}),
+    maintenanceRetention: {
+      ...SETTINGS_DEFAULTS.maintenanceRetention,
+      ...(value?.maintenanceRetention && typeof value.maintenanceRetention === 'object' ? value.maintenanceRetention : {}),
+    },
+  })
   const getSettings = async () => {
     const domain = await ready()
     const stored = domain.table('settings').get(settingsKey)
-    if (stored !== undefined) return stored
+    if (stored !== undefined) return withSettingsDefaults(stored)
     // 首启种子：清单行 config 的合法键覆盖缺省（整行复验 fail-closed）。
-    const seed = { ...SETTINGS_DEFAULTS }
+    const seed = { ...SETTINGS_DEFAULTS, maintenanceRetention: { ...SETTINGS_DEFAULTS.maintenanceRetention } }
     if (config !== null && typeof config === 'object') {
       for (const k of SETTINGS_KEYS) if (config[k] !== undefined) seed[k] = config[k]
     }
+    seed.maintenanceRetention = normalizeRetentionPolicy(seed.maintenanceRetention)
     parseSettings(seed)
     await domain.table('settings').put(settingsKey, seed)
     return seed
@@ -626,6 +673,243 @@ export function apply(ctx, config) {
     if (t.size <= cap) return
     const keys = [...t.keys()] // Map 迭代序=插入序；头部即最旧
     await t.deleteMany(keys.slice(0, t.size - cap))
+  }
+
+  /* ---- P13-W176：维护任务框架（A0548）、续期简报（K0247）、巡检只读报告（U0164） ---- */
+
+  /** 后台任务独立具名服务身份：只带服务头，绝不借用页面 cookie。 */
+  const serviceActor = () => (typeof config?.serviceActor === 'string' && config.serviceActor.trim() !== '' ? config.serviceActor.trim() : 'butler-maintenance')
+
+  /**
+   * owner 调用：config.maintenanceOwners 仅接可信同进程接口；缺省走提供方回环
+   * HTTP（/v1/dsh/plugin-api + owner 路由）。缺 owner/权限不足 → blocked，不冒充
+   * 空集合成功。
+   */
+  const ownerCall = async (taskId, action, payload = {}) => {
+    const injected = config?.maintenanceOwners
+    if (injected && typeof injected === 'object') {
+      const entry = injected[taskId]
+      if (typeof entry === 'function') return entry(action, payload)
+      if (entry && typeof entry === 'object' && typeof entry[action] === 'function') return entry[action](payload)
+    }
+    const route = MAINT_OWNER_ROUTES[taskId]?.[action]
+    if (!route) return { ok: false, status: 'blocked', code: 'owner_unavailable', reason: `任务 ${taskId} 未接入授权 owner` }
+    const base = resolveBaseUrl(config)
+    if (base === '') return { ok: false, status: 'blocked', code: 'owner_unavailable', reason: '提供方回环地址未注入，owner 不可达' }
+    const token = typeof process.env.JUSCITE_RUNTIME_TOKEN === 'string' ? process.env.JUSCITE_RUNTIME_TOKEN.trim() : ''
+    const headers = { accept: 'application/json', 'x-juscite-service-actor': serviceActor() }
+    if (route.method !== 'GET') headers['content-type'] = 'application/json'
+    if (token !== '') headers.authorization = `Bearer ${token}`
+    const callOne = async (bodyOverride) => {
+      const init = { method: route.method, headers, redirect: 'error', signal: AbortSignal.timeout(20_000) }
+      if (route.method !== 'GET') init.body = JSON.stringify(bodyOverride ?? { ...(route.body ?? {}), ...(payload && typeof payload === 'object' ? payload : {}) })
+      const response = await fetch(`${base}/v1/dsh/plugin-api${route.path}`, init)
+      const body = await response.json().catch(() => null)
+      return { status: response.status, body }
+    }
+    try {
+      // 队列清理：对预览列出的缓存项逐项调现 owner 清理路由（精确、非递归、保留受保护项）。
+      if (taskId === 'queue_cleanup' && action === 'clean' && Array.isArray(payload?.targets) && payload.targets.length > 0) {
+        let removed = 0, kept = 0
+        for (const id of payload.targets) {
+          const res = await callOne({ id })
+          if (res.status === 404 || res.status === 503) return { ok: false, status: 'blocked', code: 'owner_unavailable', reason: `队列清理 owner 未提供接口 HTTP ${res.status}` }
+          if (res.status === 401 || res.status === 403) return { ok: false, status: 'blocked', code: 'unauthorized', reason: `队列清理 owner 拒绝授权 HTTP ${res.status}` }
+          if (res.status !== 200 || !res.body) return { ok: false, status: 'failed', reason: `队列清理 owner 执行失败 HTTP ${res.status}` }
+          const item = res.body.item ?? res.body
+          if (item?.state === 'cleaned' || Number(item?.removed ?? 0) > 0) removed += Number(item?.removed ?? 1)
+          else kept += 1
+        }
+        return { ok: true, cleaned: { removable: removed, protected: kept } }
+      }
+      const res = await callOne()
+      if (res.status === 404 || res.status === 503) return { ok: false, status: 'blocked', code: 'owner_unavailable', reason: `owner 未提供接口或不可用：${route.path} HTTP ${res.status}` }
+      if (res.status === 401 || res.status === 403) return { ok: false, status: 'blocked', code: 'unauthorized', reason: `owner 拒绝授权：HTTP ${res.status}` }
+      if (res.status !== 200) return { ok: false, status: 'failed', reason: `owner 执行失败 HTTP ${res.status}`, httpStatus: res.status }
+      if (res.body && typeof res.body === 'object') return res.body
+      return { ok: false, status: 'failed', reason: 'owner 响应不可读' }
+    } catch (error) {
+      return { ok: false, status: 'blocked', code: 'owner_unavailable', reason: `owner 不可达：${error instanceof Error ? error.message : String(error)}` }
+    }
+  }
+
+  const maint = createMaintenanceService({ getDomain: ready, callOwner: ownerCall, now: () => Date.now() })
+
+  async function renewalBriefNow(todayOverride = null) {
+    const nowDate = new Date()
+    const today = todayOverride || todayIso(nowDate)
+    if (!validDateString(today)) throw butlerError('today 须为有效 YYYY-MM-DD')
+    try {
+      const domain = await ready()
+      const rows = [...domain.table('renewal_ledger').entries()].map(([id, value]) => ({ ...value, id: value?.id ?? id }))
+      const state = domain.table('renewal_state').get(renewalStateKey) ?? { lastSyncAt: null, lastWeekKey: null }
+      return buildRenewalBrief(rows, { today, lastSyncAt: state.lastSyncAt ?? null, nowMs: nowDate.getTime(), staleDays: 30 })
+    } catch (error) {
+      return buildRenewalBrief([], { today, readError: error, nowMs: nowDate.getTime() })
+    }
+  }
+
+  async function emitRenewalNotifications(brief, today) {
+    if (!brief || brief.status !== 'ok') return []
+    const created = []
+    const send = (payload) => {
+      const result = notifications.recordEvent(payload)
+      if (result.created) created.push(result.id)
+      return result
+    }
+    // 0–13 天首次发现即时通知，不等周报（同 (kind, source_key, revision) 去重）。
+    for (const item of brief.buckets['0-13']) {
+      send({
+        kind: 'renewal_brief', sourceId: 'renewal-immediate:' + item.id, revision: item.cancelBy,
+        title: `续期即时提醒：${item.contract || item.id}`,
+        detail: `距取消/到期 ${item.daysUntil} 天（${item.cancelBy}）；负责人：${item.owner || '未填'}；签署锚点：${item.anchor || '无'}`,
+        route: 'butler-notifications', caseId: item.caseId || null,
+      })
+    }
+    // IP 续期 grace/lapsed 单列即时（仅通知，不自动续约/取消/建日历）。
+    for (const [state, rows] of [['grace', brief.ipRenewal?.grace ?? []], ['lapsed', brief.ipRenewal?.lapsed ?? []]]) {
+      for (const item of rows) {
+        send({
+          kind: 'renewal_brief', sourceId: `renewal-ip:${item.id}:${state}`, revision: String(item.graceUntil || item.cancelBy),
+          title: state === 'grace' ? `IP 续期宽限期：${item.contract || item.id}` : `IP 续期已失效：${item.contract || item.id}`,
+          detail: `状态 ${state}；取消/到期 ${item.cancelBy}${item.graceUntil ? `，宽限至 ${item.graceUntil}` : ''}；仅通知，不自动办理`,
+          route: 'butler-notifications', caseId: item.caseId || null,
+        })
+      }
+    }
+    // 周报按 weekKey 去重（同日/同周重复 tick 不重复发）；数据过旧不出周报、不全清。
+    if (!brief.stale) {
+      const weekKey = isoWeekKeyOf(today)
+      const counts = brief.counts
+      if (counts['0-13'] + counts['14-44'] + counts['45-89'] > 0) {
+        send({
+          kind: 'renewal_brief', sourceId: 'renewal-weekly', revision: weekKey,
+          title: `续期周报（${weekKey}）`,
+          detail: `0–13 天 ${counts['0-13']} 项 / 14–44 天 ${counts['14-44']} 项 / 45–89 天 ${counts['45-89']} 项；缺日期 ${counts.missingDate} 项`,
+          route: 'butler-notifications', caseId: null,
+        })
+        try {
+          const domain = await ready()
+          const current = domain.table('renewal_state').get(renewalStateKey) ?? { lastSyncAt: null, lastWeekKey: null }
+          if (current.lastWeekKey !== weekKey) await domain.table('renewal_state').put(renewalStateKey, { ...current, lastWeekKey: weekKey })
+        } catch { /* state bookkeeping is advisory */ }
+      }
+    }
+    return created
+  }
+
+  async function runRenewalTask() {
+    const brief = await renewalBriefNow()
+    if (brief.status !== 'ok') {
+      return { status: brief.status === 'unauthorized' ? 'blocked' : 'failed', reason: brief.error || brief.status, summary: brief }
+    }
+    const emitted = await emitRenewalNotifications(brief, brief.today)
+    return { status: 'ok', summary: { ...brief, emitted: emitted.length } }
+  }
+
+  for (const def of MAINT_TASK_DEFS) {
+    if (def.taskId === 'renewal') {
+      maint.registerMaintTask('renewal', { intervalMs: def.defaultIntervalMs, run: runRenewalTask })
+      continue
+    }
+    const action = def.kind === 'cleanup' ? 'preview' : 'scan'
+    maint.registerMaintTask(def.taskId, {
+      intervalMs: def.defaultIntervalMs,
+      run: async () => {
+        const settings = await getSettings()
+        const payload = action === 'preview' ? { policy: normalizeRetentionPolicy(settings.maintenanceRetention) } : {}
+        const outcome = await maint.invokeOwner(def.taskId, action, payload)
+        if (outcome.status !== 'ok') return { status: outcome.status, reason: outcome.reason }
+        const data = outcome.data
+        if (data?.status === 'blocked') return { status: 'blocked', reason: String(data.reason ?? data.message ?? 'owner blocked') }
+        if (data?.status === 'failed') return { status: 'failed', reason: String(data.reason ?? data.message ?? 'owner failed') }
+        return {
+          status: 'ok',
+          summary: data?.summary ?? (data && typeof data === 'object'
+            ? { ...(data.counts ? { counts: data.counts } : {}), ...(Array.isArray(data.items) ? { items: data.items.length } : {}) }
+            : null),
+        }
+      },
+    })
+  }
+
+  let maintReadyPromise = null
+  const ensureMaint = async () => {
+    if (maintReadyPromise === null) {
+      maintReadyPromise = (async () => {
+        await ready()
+        await maint.init()
+        return maint
+      })().catch(error => {
+        state.maintenanceError = `维护任务初始化失败：${error instanceof Error ? error.message : String(error)}`
+        throw error
+      })
+    }
+    return maintReadyPromise
+  }
+
+  /** 案件 provider 授权可读性（用户请求态经 requestHeaders 透传 cookie；后台无 cookie）。 */
+  async function caseReadableByProvider(request, caseId) {
+    try {
+      const read = await providerRead(resolveBaseUrl(config), `/cases?id=${encodeURIComponent(caseId)}`, requestHeaders(request))
+      return read.status === 200
+    } catch {
+      return false
+    }
+  }
+
+  /** U0164 巡检只读报告（按请求授权读取；写面仅本包水位/报告状态账本）。 */
+  async function buildPatrolReportFor(request, caseId) {
+    const domain = await ready()
+    const settings = await getSettings()
+    const now = Date.now()
+    const authorized = await caseReadableByProvider(request, caseId)
+    const previousWatermark = domain.table('vdr_watermarks').get('vdr:' + caseId) ?? null
+    let vdr
+    if (!authorized) {
+      vdr = { status: 'blocked', code: 'case_access_denied', reason: '无该案卷授权：不推进水位、不伪称全清', newItems: [], newCount: 0, watermark: previousWatermark }
+    } else {
+      const snapshot = domain.table('vdr_snapshots').get('vdr:' + caseId)
+      if (!snapshot) {
+        vdr = { status: 'missing_source', reason: '未导入 VDR 本地清单快照（缺外部连接时请导入快照）', newItems: [], newCount: 0, watermark: previousWatermark }
+      } else if (snapshot.complete !== true) {
+        vdr = { status: 'incomplete_source', reason: 'VDR 快照来源不完整，不推进水位', newItems: [], newCount: 0, watermark: previousWatermark }
+      } else {
+        const diff = diffVdrInventory(previousWatermark, snapshot.items)
+        const nextWatermark = { caseId, scanId: snapshot.scanId, seenIds: diff.nextSeenIds, updatedAt: now }
+        await domain.table('vdr_watermarks').put('vdr:' + caseId, nextWatermark)
+        vdr = {
+          status: 'ok', baseline: diff.baseline, scanId: snapshot.scanId, previousScanId: previousWatermark?.scanId ?? null,
+          newItems: diff.newItems, newCount: diff.newCount, categories: diff.categories,
+          highPriorityCount: diff.highPriorityCount, due: diff.due, scannedCount: diff.scannedCount, watermark: nextWatermark,
+        }
+      }
+    }
+    let skills
+    try {
+      const read = await providerRead(resolveBaseUrl(config), '/api/juscite-skills-catalog/list', requestHeaders(request), '/v1/dsh/plugin-api')
+      if (read.status !== 200 || !read.body) {
+        skills = { status: 'unavailable', reason: `技能目录不可用 HTTP ${read.status}`, network: false }
+      } else {
+        const list = Array.isArray(read.body.skills) ? read.body.skills : Array.isArray(read.body.items) ? read.body.items : []
+        skills = { status: 'ok', ...buildSkillsComparison(list) }
+      }
+    } catch (error) {
+      skills = { status: 'unavailable', reason: error instanceof Error ? error.message : String(error), network: false }
+    }
+    const tags = [...domain.table('review_tags').entries()].map(([id, row]) => ({ ...row, id: row?.id ?? id }))
+    const specialReview = buildSpecialReview(tags)
+    const playbook = buildPlaybookProposals(tags)
+    let reg
+    const regRead = await providerRead(resolveBaseUrl(config), '/api/juscite-legal/reg-policy/items', requestHeaders(request), '/v1/dsh/plugin-api').catch(() => null)
+    if (regRead && regRead.status === 200 && Array.isArray(regRead.body?.items)) {
+      reg = { sourceAvailable: true, ...buildPolicyDiffDraft(regRead.body.items) }
+    } else {
+      reg = { sourceAvailable: false, ...buildPolicyDiffDraft([]), note: 'U0165 配方输入未就绪；只生成草稿不改制度' }
+    }
+    const employment = { status: 'not_configured', reason: '无合法授权/域配置不跑，不接 HRIS', rows: [] }
+    const launch = { defaultWindowDays: settings.launchWindowDays, visible: true, configurable: true }
+    return { ok: true, caseId, generatedAt: now, vdr, skills, specialReview, playbook, employment, launch, reg }
   }
 
   /* ---- 巡检核（工具/路由/调度三入口共用；业务面只读） ---- */
@@ -767,6 +1051,22 @@ export function apply(ctx, config) {
       await markRuleError('case_calendar', err)
     }
 
+    // 巡检只读报告（U0164）：选定案卷 VDR 本地清单差量（无授权/来源缺失不推进水位）。
+    try {
+      const requestCase = request ? new URL(request.url).searchParams.get('caseId') : ''
+      const reportCaseId = (requestCase && requestCase.trim()) || settings.patrolCaseId || ''
+      if (reportCaseId) {
+        const patrolReport = await buildPatrolReportFor(request, reportCaseId)
+        report.patrol_report = {
+          caseId: reportCaseId, vdr: patrolReport.vdr, skills: patrolReport.skills.status,
+          launch: patrolReport.launch, reg: patrolReport.reg.status,
+          specialReview: patrolReport.specialReview.stats,
+        }
+      }
+    } catch (err) {
+      await markRuleError('patrol_report', err)
+    }
+
     // 运行史 + 调度簿落账（本包自身账本）+ 容量收敛。
     await domain.table('runs').put(runId, { ...report, finishedAt: new Date().toISOString() })
     await setLastRunDate(today)
@@ -816,8 +1116,12 @@ export function apply(ctx, config) {
   ctx.effect(() => () => {
     clearInterval(state.timer)
     clearTimeout(bootTimer)
+    try { maint.dispose() } catch { /* already disposed */ }
     return state.domain?.close()
   })
+
+  // 维护任务框架在域存储就绪后初始化（重放过点任务一次 + 逐任务定时器）。
+  void ensureMaint().catch(() => {})
 
   /* ---- 同源 HTTP 面（G2；本包自身账本 + 巡检触发；业务面零桥接） ---- */
 
@@ -857,6 +1161,202 @@ export function apply(ctx, config) {
 
   setupRoutes(apiRoute, deps)
   apiRoute('/authority-reminder',['GET'],async request=>json(await frontierReminder(request)))
+
+  /* ---- P13-W176 路由面（维护任务/续期/巡检报告/通知偏好；主审改口 2026-12-13） ---- */
+
+  // GET/POST /maint/tasks —— 七类任务列表与启停/周期（POST {taskId, enabled?, intervalMs?, runNow?}）。
+  apiRoute('/maint/tasks', ['GET', 'HEAD', 'POST'], async (request) => {
+    const service = await ensureMaint()
+    if (request.method === 'GET' || request.method === 'HEAD') {
+      return json({ ok: true, tasks: await service.listTasks(), policy: (await getSettings()).maintenanceRetention })
+    }
+    let body
+    try { body = await request.json() } catch { throw butlerError('请求体必须是 JSON') }
+    if (!body || typeof body !== 'object' || Array.isArray(body)) throw butlerError('维护任务请求必须是对象')
+    const taskId = typeof body.taskId === 'string' ? body.taskId.trim() : ''
+    if (!MAINT_TASK_IDS.includes(taskId)) throw butlerError(`维护任务未知：${taskId || '(空)'}`)
+    const patch = {}
+    if (body.enabled !== undefined) {
+      if (typeof body.enabled !== 'boolean') throw butlerError('enabled 须为布尔值')
+      patch.enabled = body.enabled
+    }
+    if (body.intervalMs !== undefined) {
+      if (!Number.isInteger(body.intervalMs) || body.intervalMs < 10 || body.intervalMs > 604_800_000) throw butlerError('intervalMs 须为整数 [10, 604800000]')
+      patch.intervalMs = body.intervalMs
+    }
+    if (Object.keys(patch).length === 0 && body.runNow !== true) throw butlerError('请提供 enabled/intervalMs/runNow')
+    let task = null
+    if (Object.keys(patch).length > 0) task = await service.setTask(taskId, patch)
+    let run = null
+    if (body.runNow === true) run = await service.runOnce(taskId, 'manual')
+    return json({ ok: true, ...(task ? { task } : {}), ...(run ? { run } : {}), tasks: await service.listTasks() })
+  })
+
+  // POST /maint/preview-cleanup —— 清理类任务只出预览数量（不写业务数据、不落盘令牌）。
+  apiRoute('/maint/preview-cleanup', ['POST'], async (request) => {
+    const service = await ensureMaint()
+    let body
+    try { body = await request.json() } catch { throw butlerError('请求体必须是 JSON') }
+    const taskId = typeof body?.taskId === 'string' ? body.taskId.trim() : ''
+    if (!MAINT_CLEANUP_IDS.includes(taskId)) throw butlerError('仅清理类任务支持预览（queue_cleanup/inactive_accounts/questionnaire_cleanup）')
+    const settings = await getSettings()
+    const policy = body?.policy && typeof body.policy === 'object' ? body.policy : settings.maintenanceRetention
+    const preview = await service.previewCleanup(taskId, policy)
+    return json({ ok: true, preview })
+  })
+
+  // POST /maint/clean —— 凭本进程预览令牌精确执行（重启/无令牌 409 preview_required）。
+  apiRoute('/maint/clean', ['POST'], async (request) => {
+    const service = await ensureMaint()
+    let body
+    try { body = await request.json() } catch { throw butlerError('请求体必须是 JSON') }
+    const taskId = typeof body?.taskId === 'string' ? body.taskId.trim() : ''
+    const previewToken = typeof body?.previewToken === 'string' ? body.previewToken : ''
+    if (taskId === '' || previewToken === '') throw butlerError('请提供 taskId 与 previewToken', 400)
+    const result = await service.cleanByPreview(taskId, previewToken)
+    return json({ ok: true, result })
+  })
+
+  // GET/POST /renewal/brief —— 续期只读简报（三桶/缺日期/全清/过旧）；POST 另发即时与周报通知。
+  apiRoute('/renewal/brief', ['GET', 'HEAD', 'POST'], async (request) => {
+    const url = new URL(request.url)
+    let todayOverride = url.searchParams.get('today') || null
+    if (request.method === 'POST') {
+      const text = await request.text().catch(() => '')
+      if (text.trim() !== '') {
+        let body
+        try { body = JSON.parse(text) } catch { throw butlerError('请求体必须是 JSON') }
+        if (body && typeof body === 'object' && body.today !== undefined) todayOverride = String(body.today)
+      }
+    }
+    const brief = await renewalBriefNow(todayOverride)
+    let emitted = 0
+    if (request.method === 'POST' && brief.status === 'ok') emitted = (await emitRenewalNotifications(brief, brief.today)).length
+    return json({ ok: brief.status === 'ok', brief, ...(request.method === 'POST' ? { emitted } : {}) })
+  })
+
+  // GET/POST /renewal/ledger —— 绑定待办的人工确认续期台账（不改原待办行）。
+  apiRoute('/renewal/ledger', ['GET', 'HEAD', 'POST'], async (request) => {
+    const domain = await ready()
+    if (request.method === 'GET' || request.method === 'HEAD') {
+      const rows = [...domain.table('renewal_ledger').entries()].map(([key, value]) => ({ ...value, id: value?.id ?? key }))
+      return json({ ok: true, rows })
+    }
+    let body
+    try { body = await request.json() } catch { throw butlerError('请求体必须是 JSON') }
+    if (!body || typeof body !== 'object' || Array.isArray(body)) throw butlerError('续期台账行必须是对象')
+    if (body.confirmed !== true) throw butlerError('续期台账需人工确认（confirmed:true）')
+    if (typeof body.contract !== 'string' || body.contract.trim() === '') throw butlerError('合同名称不能为空')
+    if (typeof body.anchor !== 'string' || body.anchor.trim() === '') throw butlerError('签署原文锚点不能为空')
+    if (!validDateString(body.cancelBy)) throw butlerError('cancelBy 须为有效 YYYY-MM-DD')
+    if (body.kind !== undefined && !['contract', 'ip'].includes(body.kind)) throw butlerError('台账类别仅支持 contract/ip')
+    if (body.graceUntil !== undefined && body.graceUntil !== null && !validDateString(body.graceUntil)) throw butlerError('graceUntil 须为有效 YYYY-MM-DD')
+    let caseId = typeof body.caseId === 'string' ? body.caseId.trim() : ''
+    let taskId = null
+    if (body.taskId !== undefined && body.taskId !== null) {
+      if (typeof body.taskId !== 'string' || body.taskId.trim() === '') throw butlerError('taskId 须为非空字符串')
+      taskId = body.taskId.trim()
+      const task = tasks.svc.get(taskId)
+      if (!task) throw butlerError('绑定待办不存在', 404)
+      if (task.caseId && caseId && task.caseId !== caseId) throw butlerError('续期台账 caseId 与绑定待办不一致')
+      if (caseId === '' && task.caseId) caseId = task.caseId
+    }
+    const id = typeof body.id === 'string' && body.id.trim() !== '' ? body.id.trim() : `renewal-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+    const row = {
+      id, taskId, caseId,
+      contract: body.contract.trim(), anchor: body.anchor.trim(), cancelBy: body.cancelBy,
+      owner: typeof body.owner === 'string' ? body.owner.trim() : '',
+      kind: body.kind === 'ip' ? 'ip' : 'contract',
+      ...(body.kind === 'ip' && typeof body.graceUntil === 'string' ? { graceUntil: body.graceUntil } : {}),
+      confirmedBy: typeof body.confirmedBy === 'string' && body.confirmedBy.trim() !== '' ? body.confirmedBy.trim() : 'local-user',
+      confirmedAt: Date.now(), revision: 1,
+    }
+    await domain.table('renewal_ledger').put(id, row)
+    const prevState = domain.table('renewal_state').get(renewalStateKey) ?? { lastSyncAt: null, lastWeekKey: null }
+    await domain.table('renewal_state').put(renewalStateKey, { ...prevState, lastSyncAt: Date.now() })
+    return json({ ok: true, row })
+  })
+
+  // GET/POST /patrol/report —— 巡检只读报告（VDR 差量/技能本地比较/专项例外/雇佣/launch/reg/playbook）。
+  apiRoute('/patrol/report', ['GET', 'HEAD', 'POST'], async (request) => {
+    let caseId = new URL(request.url).searchParams.get('caseId') || ''
+    if (request.method === 'POST') {
+      const text = await request.text().catch(() => '')
+      if (text.trim() !== '') {
+        let body
+        try { body = JSON.parse(text) } catch { throw butlerError('请求体必须是 JSON') }
+        if (body && typeof body === 'object' && typeof body.caseId === 'string') caseId = body.caseId
+      }
+    }
+    if (caseId.trim() === '') throw butlerError('请选择案卷（caseId）')
+    const report = await buildPatrolReportFor(request, caseId.trim())
+    return json(report)
+  })
+
+  // POST /patrol/vdr-snapshot —— 导入 VDR 本地只读快照（需案卷授权；不联网、不写业务）。
+  apiRoute('/patrol/vdr-snapshot', ['POST'], async (request) => {
+    let body
+    try { body = await request.json() } catch { throw butlerError('请求体必须是 JSON') }
+    const caseId = typeof body?.caseId === 'string' ? body.caseId.trim() : ''
+    if (caseId === '') throw butlerError('请提供案卷 caseId')
+    const scanId = typeof body?.scanId === 'string' ? body.scanId.trim() : ''
+    if (scanId === '') throw butlerError('请提供快照 scanId（水位标识）')
+    if (typeof body?.complete !== 'boolean') throw butlerError('complete 须为布尔值（来源完整性）')
+    if (!Array.isArray(body?.items)) throw butlerError('items 须为数组')
+    const items = body.items.map((item, index) => {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) throw butlerError(`items[${index}] 应为对象`)
+      if (typeof item.id !== 'string' || item.id.trim() === '') throw butlerError(`items[${index}] 缺 id`)
+      if (item.category !== undefined && typeof item.category !== 'string') throw butlerError(`items[${index}].category 应为字符串`)
+      if (item.priority !== undefined && !['high', 'normal', 'low'].includes(item.priority)) throw butlerError(`items[${index}].priority 非法`)
+      if (item.due !== undefined && item.due !== null && !validDateString(item.due)) throw butlerError(`items[${index}].due 应为有效 YYYY-MM-DD`)
+      return { id: item.id.trim(), category: item.category ?? '未分类', priority: item.priority ?? 'normal', due: item.due ?? null }
+    })
+    const authorized = await caseReadableByProvider(request, caseId)
+    if (!authorized) throw butlerError('无该案卷访问授权，未保存 VDR 快照', 403)
+    const domain = await ready()
+    const snapshot = { caseId, scanId, complete: body.complete, items, importedAt: Date.now() }
+    await domain.table('vdr_snapshots').put('vdr:' + caseId, snapshot)
+    return json({ ok: true, snapshot: { caseId, scanId, complete: snapshot.complete, count: items.length } })
+  })
+
+  // POST /patrol/exception-tag —— 人工确认的专项/一次性例外标签（入历史，排除统计，不改待办）。
+  apiRoute('/patrol/exception-tag', ['POST'], async (request) => {
+    let body
+    try { body = await request.json() } catch { throw butlerError('请求体必须是 JSON') }
+    if (body?.confirmed !== true) throw butlerError('专项标签需人工确认（confirmed:true）')
+    const label = typeof body?.label === 'string' ? body.label.trim() : ''
+    if (label === '') throw butlerError('标签名称不能为空')
+    let taskId = null
+    if (body.taskId !== undefined && body.taskId !== null) {
+      if (typeof body.taskId !== 'string' || body.taskId.trim() === '') throw butlerError('taskId 须为非空字符串')
+      taskId = body.taskId.trim()
+      if (!tasks.svc.get(taskId)) throw butlerError('绑定待办不存在', 404)
+    }
+    const domain = await ready()
+    const id = `tag-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+    const tag = {
+      id, taskId, label, exception: body.exception !== false,
+      confirmedBy: typeof body.confirmedBy === 'string' && body.confirmedBy.trim() !== '' ? body.confirmedBy.trim() : 'local-user',
+      confirmedAt: Date.now(),
+    }
+    await domain.table('review_tags').put(id, tag)
+    return json({ ok: true, tag })
+  })
+
+  // GET/POST /notifications/catalog、/notifications/prefs —— 事件目录与个人作用域偏好（事件×通道）。
+  apiRoute('/notifications/catalog', ['GET', 'HEAD'], async () => json(notifications.catalog()))
+  apiRoute('/notifications/prefs', ['GET', 'HEAD', 'POST'], async (request) => {
+    if (request.method === 'POST') {
+      let body
+      try { body = await request.json() } catch { throw butlerError('请求体必须是 JSON') }
+      const list = Array.isArray(body?.prefs) ? body.prefs : Array.isArray(body) ? body : [body]
+      if (list.length === 0) throw butlerError('请提供偏好设置')
+      const applied = list.map((item) => notifications.setPref(item))
+      return json({ ok: true, applied, prefs: notifications.getPrefs().prefs })
+    }
+    const kind = new URL(request.url).searchParams.get('kind') || undefined
+    return json(notifications.getPrefs(kind ? { kind } : {}))
+  })
 
   /* ---- 工具面（EXACT-NAME → tool-allowlist → 审批门既有链） ---- */
 

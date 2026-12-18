@@ -10,6 +10,8 @@
     ".": "./index.js",
     "./client": "./client/butler-client.js",
     "./tasks.js": "./tasks.js",
+    "./maintenance.js": "./maintenance.js",
+    "./patrol-reports.js": "./patrol-reports.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./package.json": "./package.json"
   },
@@ -17,6 +19,8 @@
     "index.js",
     "tasks.js",
     "notifications.js",
+    "maintenance.js",
+    "patrol-reports.js",
     "client",
     "cordis.patch.yml",
     "README.md"

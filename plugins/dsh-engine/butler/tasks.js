@@ -60,7 +60,7 @@
  * @module tasks
  */
 
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -77,6 +77,39 @@ export class TasksApiError extends Error {
     super(message)
     this.code = code
     this.status = status
+  }
+}
+
+/** A1183 任务路由回执版本（固定案内 workspace 类型识别；与 legal-sidecar v1 不互通）。 */
+export const TASK_ROUTE_VERSION = 'juscite.butler.task-route/v1'
+
+/**
+ * 任务路由回执哈希：UTF-8 JSON 固定顺序数组
+ * [juscite.butler.task-route/v1, caseId, case-workspace, taskId] 单次 SHA-256。
+ * 不含标题/到期日/路径/线程 ID/parent/base/dirty——改标题、改到期日、移动工作区
+ * 目录或重启均稳定。导出仅供探针直调。
+ */
+export function taskRouteSha256(caseId, taskId) {
+  const payload = JSON.stringify([TASK_ROUTE_VERSION, String(caseId), 'case-workspace', String(taskId)])
+  return createHash('sha256').update(payload, 'utf8').digest('hex')
+}
+
+/**
+ * 纯函数回执投影：只从已授权当前待办行读 task.id 与 caseId；无案/错案/取消
+ * 一律 null（不搜索相近任务、不暴露部分信息）。
+ */
+export function deriveTaskRouteReceipt(task, requestedCaseId) {
+  if (!task || typeof task !== 'object' || typeof task.id !== 'string' || task.id === '') return null
+  if (task.status === 'cancelled' || task.status === 'deleted') return null
+  const taskCaseId = typeof task.caseId === 'string' ? task.caseId.trim() : ''
+  const requestCaseId = typeof requestedCaseId === 'string' ? requestedCaseId.trim() : ''
+  if (taskCaseId === '' || requestCaseId === '' || taskCaseId !== requestCaseId) return null
+  return {
+    ok: true,
+    taskRouteVersion: TASK_ROUTE_VERSION,
+    caseId: taskCaseId,
+    taskId: task.id,
+    taskRouteSha256: taskRouteSha256(taskCaseId, task.id),
   }
 }
 
@@ -839,6 +872,34 @@ export function mountTasksFace(ctx, config, deps = {}) {
   // P03-W13（A0587）：案件建案/改名后的工作区待办块同步入口——cases 侧经回环调本
   // 路由，落到现 svc.syncTodos（内部走既有 syncCaseWorkspaceTodos，函数体未改）。
   // syncTodos 本身 fail-silent（案件文件区/提供方读不着落时静默返回），路由恒 ok。
+  // A1183（主审改口 2026-12-13）：宿主 exact GET /tasks/route?id=&caseId= 只读回执。
+  // 纯 GET：不写业务行、不写审计、不复制 transcript、不返回 threadId/路径/模型内容、
+  // 不自动派发 Agent；请求案须严格等于 task.caseId 且经现案件 provider 授权可读。
+  // 错案/无案/取消/无权限/读面不可用一律 404 {ok:false,reason:'task_route_unavailable'}。
+  ctx.effect(() => ctx.connection.fetch.register({
+    path: '/api/juscite-butler/tasks/route',
+    methods: ['GET', 'HEAD'],
+    requestBody: 'buffered',
+    fetch: async (request) => {
+      const unavailable = () => json({ ok: false, reason: 'task_route_unavailable' }, 404)
+      try {
+        const query = new URL(request.url).searchParams
+        const id = (query.get('id') ?? '').trim()
+        const caseId = (query.get('caseId') ?? '').trim()
+        if (id === '' || caseId === '') return unavailable()
+        const task = svc.get(id)
+        const receipt = deriveTaskRouteReceipt(task, caseId)
+        if (!receipt) return unavailable()
+        let readable
+        if (typeof deps.caseReadable === 'function') readable = (await deps.caseReadable(caseId, request)) === true
+        else readable = (await providerCaseRead(config, caseId, request)).status === 200
+        if (!readable) return unavailable()
+        return json(receipt)
+      } catch {
+        return unavailable()
+      }
+    },
+  }), 'juscite-butler: /api/juscite-butler/tasks/route')
   tasksRoute('/tasks/workspace-sync', ['POST'], async request => {
     const b = await readBody(request)
     const caseId = String(b?.caseId ?? b?.case_id ?? '')
