@@ -597,6 +597,13 @@ export function apply(ctx, config) {
       if (!result?.document) throw new NamedApiError('dependency_invalid', 'docs 未返回文书', 502)
       return result.document
     },
+    // P02-W58（R006）：阅卷草稿只经 docs 唯一正文库落库（真实 documentId/revision；
+    // 来源缺口/范围随 doc 保真），本插件不建第二正文库。
+    async saveReviewDraft(body) {
+      const result = await comms.internal('docs/case-review/draft', body)
+      if (!result?.documentId) throw new NamedApiError('dependency_invalid', 'docs 未返回阅卷草稿版本', 502)
+      return result
+    },
   }
   const analysisService = createAnalysisService({ db: evidenceStore.db, docs: docsClient })
   const caseAnalysisService = createCaseAnalysisService({ db: registry.cases.db, docs: docsClient })
@@ -613,6 +620,12 @@ export function apply(ctx, config) {
   caseScopedRoute('/brief-edits/list', 'GET', 'view', input => analysisService.listBriefEdits(input))
   caseScopedRoute('/analysis/opinion', 'POST', 'edit', (input, actor, signal) =>
     caseAnalysisService.renderOpinion({ ...input, signal }))
+  caseScopedRoute('/analysis/review-draft', 'POST', 'edit', (input, actor, signal) => {
+    const action = typeof input?.action === 'string' ? input.action : 'compose'
+    if (action === 'compose' || action === 'draft') return caseAnalysisService.composeReviewDraft({ ...input, signal })
+    if (action === 'save' || action === 'persist') return caseAnalysisService.persistDraft(input)
+    throw new NamedApiError('invalid_request', 'action 仅支持 compose 或 save', 400)
+  })
   for (const [path, method, permission, operation] of [
     ['/interviews/claim', 'POST', 'edit', input => interviewLeaseService.claimEditor(input)],
     ['/interviews/heartbeat', 'POST', 'edit', input => interviewLeaseService.heartbeat(input)],

@@ -1043,5 +1043,124 @@ export function createCaseAnalysisService({ db, docs, python, timeoutMs = OPINIO
     }
   }
 
-  return { renderOpinion, opinionPythonCandidates, now }
+
+  /* ── P02-W58（R006）：阅卷报告工场——纯 worker 组稿叶子 + 草稿落现 docs ──
+   * composeReviewDraft：调 analysis-worker.py `review-draft`（upstream/legal-reasoning/
+   * legal_opinion.py 的 build_case_review_draft；不建第二模型/队列），返回可编辑
+   * 分节草稿与待核缺口；persistDraft：只经 docs 真实 documentId/revision 落库，
+   * 不建第二正文库，来源缺口/范围一并随文档保真。 */
+  async function composeReviewDraft(input = {}) {
+    const caseId = typeof input.caseId === 'string' ? input.caseId.trim() : ''
+    if (!caseId || /[\/\0]/.test(caseId)) reject('invalid_request', '需要合法的 caseId', 400)
+    const caseRow = db.prepare('SELECT * FROM cases WHERE id = ?').get(caseId)
+    if (!caseRow || caseRow.deleted_at) reject('case_missing', '案件不存在', 404)
+    const signal = input.signal
+    if (signal?.aborted) reject('opinion_render_aborted', '阅卷草稿组稿已中止，未生成文书', 503)
+    const draftInputs = input.draftInputs ?? input.draft_inputs ?? input.confirmedInputs ?? input.confirmed_inputs
+    if (!draftInputs || typeof draftInputs !== 'object' || Array.isArray(draftInputs))
+      reject('invalid_request', 'draftInputs 须为 JSON 对象', 400)
+    const caseContext = input.caseContext ?? input.case_context ?? {}
+    if (!caseContext || typeof caseContext !== 'object' || Array.isArray(caseContext))
+      reject('invalid_request', 'caseContext 须为 JSON 对象', 400)
+    const template = input.template ?? {}
+    if (!template || typeof template !== 'object' || Array.isArray(template))
+      reject('invalid_request', 'template 须为 JSON 对象', 400)
+    const context = {
+      caseId,
+      case_title: caseRow.title || '',
+      stage: caseRow.stage || '',
+      case_summary: caseRow.summary || '',
+      ...caseContext,
+    }
+    const request = {
+      command: 'review-draft',
+      case_context: context,
+      draft_inputs: draftInputs,
+      template,
+      source_revision: String(input.sourceRevision ?? input.source_revision ?? caseRow.revision ?? ''),
+      ...(input.snapshot && typeof input.snapshot === 'object' ? { snapshot: input.snapshot } : {}),
+    }
+    const result = await runOpinionWorker({
+      launcher,
+      args: [OPINION_WORKER],
+      stdin: JSON.stringify(request),
+      timeoutMs,
+      signal,
+    })
+    if (result.timedOut) reject('opinion_render_timeout', '阅卷草稿组稿超时，未生成文书', 503)
+    if (result.aborted) reject('opinion_render_aborted', '阅卷草稿组稿已中止，未生成文书', 503)
+    const text = String(result.stdout || '').trim()
+    if (!text) reject('review_draft_failed', `阅卷 worker 未返回结果（exit ${result.code}；${String(result.stderrTail || '').slice(-200)}）`, 502)
+    let parsed
+    try { parsed = JSON.parse(text) } catch { reject('review_draft_failed', `阅卷 worker 返回非 JSON（exit ${result.code}）`, 502) }
+    if (!parsed || parsed.ok !== true) {
+      const status = Number.isInteger(parsed?.status) && [400, 404, 409, 422, 500, 502, 503].includes(parsed.status) ? parsed.status : 502
+      reject(parsed?.code || 'review_draft_failed', String(parsed?.error || '阅卷草稿组稿失败'), status)
+    }
+    if (typeof parsed.content !== 'string' || !parsed.content.trim()) reject('review_draft_failed', '阅卷 worker 未返回正文', 502)
+    if (parsed.source_revision === undefined || !parsed.snapshot || typeof parsed.snapshot !== 'object')
+      reject('review_draft_failed', '阅卷 worker 未明确源 revision/当前快照', 502)
+    const pending = Array.isArray(parsed.pending) ? parsed.pending : (Array.isArray(parsed.gaps) ? parsed.gaps : [])
+    return {
+      ok: true,
+      caseId,
+      content: parsed.content,
+      pending,
+      gaps: pending,
+      sections: parsed.sections ?? parsed.draft?.sections ?? null,
+      quality: parsed.quality ?? null,
+      legalVerified: parsed.legal_verified === true,
+      source: { sourceRevision: parsed.source_revision, snapshot: parsed.snapshot },
+      scope: parsed.draft?.scope ?? draftInputs.scope ?? '',
+    }
+  }
+
+  async function persistDraft(input = {}) {
+    const caseId = typeof input.caseId === 'string' ? input.caseId.trim() : ''
+    if (!caseId || /[\/\0]/.test(caseId)) reject('invalid_request', '需要合法的 caseId', 400)
+    const content = typeof input.content === 'string' ? input.content : ''
+    if (content.trim() === '') reject('invalid_request', '阅卷草稿正文不能为空', 400)
+    if (!docs || typeof docs.saveReviewDraft !== 'function')
+      reject('docs_draft_route_missing', 'docs 未提供阅卷草稿落库路由（docs/case-review/draft）', 503)
+    const gaps = Array.isArray(input.gaps) ? input.gaps : (Array.isArray(input.pending) ? input.pending : [])
+    const documentId = typeof input.documentId === 'string' ? input.documentId.trim() : ''
+    const expectedRaw = input.expectedRevision ?? input.expected_revision
+    if (documentId !== '' && (expectedRaw === undefined || expectedRaw === null || !Number.isSafeInteger(Number(expectedRaw)) || Number(expectedRaw) < 1))
+      reject('case_review_revision_required', '修改阅卷草稿须带读取时 expectedRevision', 400)
+    const payload = {
+      caseId,
+      title: typeof input.title === 'string' && input.title.trim() ? input.title.trim() : `阅卷报告草稿：${caseId}`,
+      content,
+      scope: input.scope ?? '',
+      gaps,
+      sourceRevision: input.sourceRevision ?? input.source_revision ?? null,
+      ...(documentId !== '' ? { documentId, expectedRevision: Number(expectedRaw) } : {}),
+      ...(typeof input.note === 'string' && input.note.trim() ? { note: input.note.trim() } : {}),
+    }
+    const saved = await docs.saveReviewDraft(payload)
+    if (!saved || typeof saved.documentId !== 'string' || saved.documentId === ''
+      || !Number.isSafeInteger(Number(saved.revision)) || Number(saved.revision) < 1)
+      reject('docs_draft_failed', 'docs 未返回真实文书 documentId/revision', 502)
+    const revision = Number(saved.revision)
+    if (typeof docs.getDocument === 'function') {
+      const stored = await docs.getDocument(saved.documentId, revision)
+      if (!stored || stored.id !== saved.documentId || Number(stored.revision) !== revision || stored.content !== saved.content)
+        reject('docs_draft_mismatch', '阅卷草稿持久化回读与 docs 版本不一致', 502)
+    }
+    return {
+      ok: true,
+      caseId,
+      created: saved.created === true,
+      documentId: saved.documentId,
+      revision,
+      content: saved.content,
+      scope: saved.scope ?? payload.scope,
+      gaps: saved.gaps ?? gaps,
+      sourceRevision: saved.sourceRevision ?? payload.sourceRevision,
+      source: { documentId: saved.documentId, revision, sourceRevision: saved.sourceRevision ?? payload.sourceRevision },
+      legalVerified: false,
+    }
+  }
+
+  return { renderOpinion, composeReviewDraft, persistDraft, opinionPythonCandidates, now }
 }

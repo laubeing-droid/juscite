@@ -23,6 +23,7 @@ import {
 import { shouldStartLegalResearchFromKeyboard } from './legal-research-keyboard'
 import { extractResearchPlanItems, extractStageNumber, formatResearchPlanIndex } from './legal-research-plan'
 import { LegalResearchEditorDialog } from './LegalResearchEditorDialog'
+import { SlotOutlet } from '../../slots/SlotOutlet'
 
 const StableAssistantMarkdown = memo(AssistantMarkdown)
 
@@ -418,6 +419,20 @@ export function LegalResearchPanel({ legalResearch }: LegalResearchPanelProps): 
                 <FilePenLine className="h-3.5 w-3.5" strokeWidth={1.75} />
                 {t('legalResearchEditReport')}
               </button>
+              {/* P02-W58（A0720/A0816）：法研结果工具栏动作槽——传 8 个真实 ownerProps，无业务逻辑。 */}
+              <SlotOutlet
+                slot="legal-research.result.actions"
+                ownerProps={{
+                  reportKind: 'legal-research',
+                  recordId: activeRecord.id,
+                  title: activeRecord.query,
+                  markdown: resolveLegalResearchMarkdown(activeRecord),
+                  reportRevision: activeRecord.reportRevision ?? activeRecord.updatedAt ?? 0,
+                  recordStatus: activeRecord.status,
+                  threadId: activeRecord.threadId,
+                  turnId: activeRecord.turnId ?? null,
+                }}
+              />
             </div>
           </div>
         </div>

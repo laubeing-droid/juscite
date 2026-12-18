@@ -10,6 +10,14 @@ const { build } = createRequire(resolve(repositoryRoot, 'shell-source/package.js
 // DSH clientBundle 由 shell 依赖提供）；esbuild 不读 NODE_PATH 从入口目录上溯，显式给
 // shell-source/node_modules 作为 nodePaths（仅补充解析路径，不改变既有 external/产物形态）。
 const shellNodeModules = resolve(repositoryRoot, 'shell-source/node_modules')
+// P02-W58（A0816）：react-dom 的 external 会连带子路径；仅把 react-dom/server.browser
+// 显式解析回 shell-source 静态内联（React 仍走宿主 external 同实例，react-dom/client 等不变）。
+const inlineServerBrowser = {
+  name: 'inline-react-dom-server-browser',
+  setup(build) {
+    build.onResolve({ filter: /^react-dom\/server\.browser$/ }, () => ({ path: resolve(shellNodeModules, 'react-dom/server.browser.js') }))
+  }
+}
 export async function buildPluginClient(entry, id, destination) {
   const result = await build({
     entryPoints: [resolve(entry)], outfile: resolve(destination), bundle: true, write: false,
@@ -18,7 +26,7 @@ export async function buildPluginClient(entry, id, destination) {
     external: ['react', 'react/jsx-runtime', 'react-dom', 'qrcode.react', 'juscite/mermaid'],
     define: { 'process.env.NODE_ENV': JSON.stringify('production'), 'import.meta.env.MODE': JSON.stringify('production'), 'import.meta.env': JSON.stringify({ MODE: 'production' }) },
     loader: { '.txt': 'text', '.png': 'dataurl', '.jpg': 'dataurl', '.jpeg': 'dataurl', '.gif': 'dataurl', '.svg': 'dataurl', '.woff2': 'dataurl' },
-    minify: false, metafile: true,
+    minify: false, metafile: true, plugins: [inlineServerBrowser],
   })
   const js = result.outputFiles.find(f => f.path.endsWith('.js')).text
   const css = result.outputFiles.filter(f => f.path.endsWith('.css')).map(f => f.text).join('\n')

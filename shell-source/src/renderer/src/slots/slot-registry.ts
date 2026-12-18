@@ -21,7 +21,9 @@ export const SLOT_KEYS = [
   'sidebar.identity',
   'application.toolbar',
   'conversation.input.activity',
-  'approval.detail'
+  'approval.detail',
+  // P02-W58（A0720/A0816）：法研结果工具栏动作族（list 族，不进 KEYED_SLOT_KEYS）。
+  'legal-research.result.actions'
 ] as const
 
 export type SlotKey = (typeof SLOT_KEYS)[number]

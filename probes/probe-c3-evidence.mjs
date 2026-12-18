@@ -167,8 +167,8 @@ try {
 
   const routes = host.connectionFetchRoutesList();
   const casesRoutes = routes.filter((r) => r.pluginId === CASES_PLUGIN).map((r) => r.path);
-  check('mount/cases-routes', '案件 491 条路由逐条唯一（含 P10-W04 严格分析两路由 + P07-W02 合同识别/事实候选/画像健康 +6），原证据路由与工作台入口在册',
-    casesRoutes.length === 491 && new Set(casesRoutes).size === 491 &&
+  check('mount/cases-routes', '案件 492 条路由逐条唯一（含 P10-W04 严格分析两路由 + P07-W02 合同识别/事实候选/画像健康 +6 + P02-W58 阅卷草稿 analysis/review-draft +1），原证据路由与工作台入口在册',
+    casesRoutes.length === 492 && new Set(casesRoutes).size === 492 &&
       EV_ROUTES.every((p) => casesRoutes.includes(p)) &&
       ["/review-memo/tasks","/workbench/logs","/cases/closing-materials","/workbench/history","/mail/builder/templates"].every(path => casesRoutes.includes(API + path)) &&
       ["/execution-investigation/start","/execution-investigation/status","/execution-investigation/cancel","/execution-investigation/report","/execution-investigation/stale","/analysis/transition","/analysis/regenerate","/analysis/append","/analysis/latest","/analysis/revert","/analysis/export"].every(path => casesRoutes.includes(API + path)) &&
@@ -176,6 +176,7 @@ try {
       ["/materials/catalog","/materials/pages","/materials/read-error","/materials/layer","/materials/excerpts","/materials/split","/materials/merge","/materials/reclassify","/materials/batch"].every(path => casesRoutes.includes(API + path)) &&
       ["/evidence/page-text","/evidence/annotations","/evidence/artifacts","/evidence/lineage","/page-vision/pages","/page-vision/readiness","/vision-readiness","/page-vision/start","/page-vision/rescan","/page-vision/cancel","/evidence-gaps/preview","/evidence-gaps/save"].every(path => casesRoutes.includes(API + path)) &&
       ["/materials/volume"].every(path => casesRoutes.includes(API + path)) &&
+      ["/analysis/review-draft"].every(path => casesRoutes.includes(API + path)) &&
       ["items","status","batch-status","segments","split-confirm","merge","groups","batches","move","facts","links","cross-exam","units","hearing","suggest"]
         .every(op => casesRoutes.includes(API + '/evidence-workbench/' + op)),
     JSON.stringify(casesRoutes));

@@ -22,3 +22,11 @@
 - 消费面：`plugins/dsh-engine/cases/analysis-worker.py` 的 `render-opinion` 命令；由
   `plugins/dsh-engine/cases/case-analysis.js` 的 `createCaseAnalysisService().renderOpinion`
   经受管 Python 调用，结果落 docs 文书。
+
+- P02-W58（R006）追加：同文件追加阅卷组稿/排版检查 `detect_review_pending_checks` /
+  `build_case_review_draft` / `inspect_case_review_draft`（事实/主张/争议/待核分列；缺日期、
+  冲突金额、无原文法条一律留待核），并给 `generate_legal_report` 的 quality 增标注
+  `score_kind='formatting_only'` + `legal_source_issues`（原质量分仅排版分，不吞法源缺口）。
+  消费面：`plugins/dsh-engine/cases/analysis-worker.py` 的 `render-opinion` / `review-draft`；
+  由 `plugins/dsh-engine/cases/case-analysis.js` 的 `composeReviewDraft`/`persistDraft` 经
+  受管 Python 与 docs `case-review/draft` 落现 docs 唯一正文库。原件 182 行未改。

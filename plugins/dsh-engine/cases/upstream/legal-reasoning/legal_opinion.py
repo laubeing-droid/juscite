@@ -389,5 +389,432 @@ def generate_legal_report(
         "gaps": gaps,
         "legal_verified": False,
         "verification_note": "章节标题齐全不等于法律已核；法律依据与结论须承办律师核验。",
-        "quality": {"score": quality.score, "issues": list(quality.issues), "checks": dict(quality.checks)},
+        "quality": {
+            "score": quality.score,
+            "issues": list(quality.issues),
+            "checks": dict(quality.checks),
+            # P02-W58：原 score 仅为排版/结构分，不冒称法律质量；法源缺口单列，不吞。
+            "score_kind": "formatting_only",
+            "legal_source_issues": [
+                dict(gap) for gap in gaps
+                if str(gap.get("kind")) in ("missing_legal_basis", "unconfirmed_legal_basis")
+            ],
+            "note": "质量分仅为排版/结构分，不代表法律结论已核；法源缺口单列 legal_source_issues，不吞。",
+        },
+    }
+
+
+# ── P02-W58（R006）：阅卷报告组稿/排版检查（同一 upstream 原件族；供 analysis-worker
+# compose_opinion 与 case-analysis.persistDraft 调用；来源登记见 PROVENANCE.md 本包节
+# 与同目录 SOURCE.md）──
+# 事实 / 主张 / 争议 / 待核分列；缺日期、冲突金额、无原文法条一律留待核，不代填、不编造；
+# 质量分只标排版/结构分（score_kind='formatting_only'），法源/金额/日期缺口单列
+# legal_source_issues，不吞成 100 分。
+
+REVIEW_SECTION_TITLES = (
+    "一、阅卷范围与材料来源",
+    "二、已确认事实",
+    "三、各方主张",
+    "四、争议焦点",
+    "五、待核事项",
+    "六、初步意见",
+)
+
+LEGAL_CITATION_RE = re.compile(r"《[^》]{1,80}》[^。；\n]{0,24}第[一二三四五六七八九十百千零〇两\d]+条")
+AMOUNT_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(万元|元)")
+DATE_RE = re.compile(r"\d{4}\s*年\s*\d{1,2}\s*月(?:\s*\d{1,2}\s*日)?|\d{4}[-/]\d{1,2}(?:[-/]\d{1,2})?")
+MISSING_DATE_WORDS = re.compile(r"日期不明|日期缺失|缺日期|日期待核|未注明日期|无日期|不详")
+
+
+def _review_text(item: object, *keys: str) -> str:
+    if isinstance(item, str):
+        return normalize_legal_text(item)
+    if isinstance(item, Mapping):
+        for key in keys:
+            value = item.get(key)
+            if isinstance(value, str) and value.strip():
+                return normalize_legal_text(value)
+    return ""
+
+
+def _review_raw(item: object, *keys: str) -> str:
+    if isinstance(item, str):
+        return item
+    if isinstance(item, Mapping):
+        for key in keys:
+            value = item.get(key)
+            if isinstance(value, str) and value.strip():
+                return value
+    return ""
+
+
+def _review_has_date(item: object, text: str) -> bool:
+    if isinstance(item, Mapping) and str(item.get("date") or "").strip():
+        return True
+    return bool(DATE_RE.search(text or ""))
+
+
+def _review_amounts(item: object) -> list[tuple[str, float]]:
+    chunks = []
+    if isinstance(item, str):
+        chunks.append(item)
+    elif isinstance(item, Mapping):
+        for key in ("text", "fact", "content", "statement", "claim", "summary", "amount"):
+            value = item.get(key)
+            if value is not None:
+                chunks.append(str(value))
+    found: list[tuple[str, float]] = []
+    for chunk in chunks:
+        for match in AMOUNT_RE.finditer(chunk):
+            value = float(match.group(1)) * (10000 if match.group(2) == "万元" else 1)
+            found.append((match.group(0), value))
+    return found
+
+
+def detect_review_pending_checks(
+    *,
+    facts: Sequence[object] = (),
+    claims: Sequence[object] = (),
+    disputes: Sequence[object] = (),
+    legal_basis: Sequence[object] = (),
+    analyses: Sequence[object] = (),
+    extra_pending: Sequence[object] = (),
+) -> list[dict[str, object]]:
+    """确定性检测缺日期 / 冲突金额 / 无原文法条；全部留待核，不补造。"""
+
+    pending: list[dict[str, object]] = []
+    for index, item in enumerate(facts):
+        text = _review_text(item, "text", "fact", "content", "summary")
+        explicit_missing = isinstance(item, Mapping) and (
+            item.get("missing_date") is True
+            or item.get("dateMissing") is True
+            or ("date" in item and not str(item.get("date") or "").strip())
+        )
+        if explicit_missing or MISSING_DATE_WORDS.search(text or ""):
+            pending.append({
+                "kind": "missing_date",
+                "index": index,
+                "text": (text or str(item))[:160],
+                "note": "日期缺失，留待核，不代填",
+            })
+
+    # 金额冲突：同一 subject/issue/title 下出现两个以上不同金额；未标 subject 的归 general 组。
+    amount_groups: dict[str, list[tuple[str, float]]] = {}
+    for collection in (facts, claims):
+        for index, item in enumerate(collection):
+            amounts = _review_amounts(item)
+            if isinstance(item, Mapping):
+                flag = item.get("amountConflict") is True or item.get("conflicting_amount") is True
+                raw_conflicts = item.get("conflictingAmounts")
+                if flag or isinstance(raw_conflicts, (list, tuple)) and len({str(v) for v in raw_conflicts}) > 1:
+                    pending.append({
+                        "kind": "conflicting_amount",
+                        "subject": str(item.get("subject") or item.get("issue") or item.get("title") or "").strip(),
+                        "amounts": [str(v) for v in raw_conflicts] if isinstance(raw_conflicts, (list, tuple)) else [display for display, _ in amounts],
+                        "note": "金额冲突，留待核，不自行取舍",
+                    })
+                    continue
+            if not amounts:
+                continue
+            subject = ""
+            if isinstance(item, Mapping):
+                subject = str(item.get("subject") or item.get("issue") or item.get("title") or item.get("key") or "").strip()
+            key = subject or "general"
+            amount_groups.setdefault(key, []).extend(amounts)
+    for key, entries in amount_groups.items():
+        distinct: list[tuple[str, float]] = []
+        for display, value in entries:
+            if all(abs(value - seen[1]) > 1e-6 for seen in distinct):
+                distinct.append((display, value))
+        if len(distinct) > 1:
+            pending.append({
+                "kind": "conflicting_amount",
+                "subject": "" if key == "general" else key,
+                "amounts": [display for display, _ in distinct],
+                "note": "金额冲突，留待核，不自行取舍",
+            })
+
+    sourced_basis: list[str] = []
+    cited_pending: set[str] = set()
+    for item in legal_basis:
+        text = _review_text(item, "text", "citation", "title", "provision")
+        source = _review_text(item, "source", "source_text", "origin", "reference")
+        verified = not (isinstance(item, Mapping) and (
+            item.get("source_verified") is False or item.get("verified") is False
+        ))
+        if not text:
+            continue
+        if source and verified:
+            sourced_basis.append(text)
+        else:
+            cited_pending.add(text)
+            pending.append({
+                "kind": "no_source_legal_basis",
+                "citation": text[:160],
+                "note": "无法条原文/来源，留待核",
+            })
+
+    # 正文中出现的《…》第…条若无已核原文/来源，一律留待核（原 inspect 只查排版会漏掉）。
+    texts: list[str] = []
+    for collection in (facts, claims, disputes):
+        for item in collection:
+            texts.append(_review_raw(item, "text", "fact", "content", "statement", "claim", "title", "description", "summary"))
+    for item in analyses:
+        texts.append(_review_raw(item, "analysis", "text", "description"))
+    for text in texts:
+        if not text:
+            continue
+        for match in LEGAL_CITATION_RE.finditer(text):
+            citation = match.group(0).strip()
+            if any(citation in basis or basis in citation for basis in sourced_basis):
+                continue
+            if citation in cited_pending:
+                continue
+            cited_pending.add(citation)
+            pending.append({
+                "kind": "no_source_legal_basis",
+                "citation": citation[:160],
+                "note": "正文引用法条但无已核原文/来源，留待核",
+            })
+
+    for item in extra_pending:
+        if isinstance(item, Mapping):
+            entry = dict(item)
+            entry.setdefault("kind", "pending")
+            entry.setdefault("note", "待核")
+            pending.append(entry)
+        elif str(item or "").strip():
+            pending.append({"kind": "pending", "text": str(item).strip()[:160], "note": "待核"})
+    return pending
+
+
+def _review_items(items: Sequence[object], *, empty: str, mark_indices: set[int] | None = None) -> str:
+    rendered: list[str] = []
+    mark_indices = mark_indices or set()
+    for index, item in enumerate(list(items)[:20]):
+        text = _review_text(item, "text", "fact", "content", "statement", "claim", "description", "summary", "title")
+        if not text:
+            continue
+        extras: list[str] = []
+        if isinstance(item, Mapping):
+            date = str(item.get("date") or "").strip()
+            if date:
+                extras.append(f"日期：{normalize_legal_text(date)}")
+            elif index in mark_indices:
+                extras.append("日期待核")
+            amount = str(item.get("amount") or "").strip()
+            if amount:
+                extras.append(f"金额：{normalize_legal_text(amount)}")
+            source = str(item.get("source") or "").strip()
+            if source:
+                extras.append(f"来源：{normalize_legal_text(source)}")
+        marker = "【待核】" if index in mark_indices else ""
+        suffix = f"（{'；'.join(extras)}）" if extras else ""
+        rendered.append(f"（{CHINESE_NUMERALS[index]}）{marker}{text}{suffix}")
+    if not rendered:
+        return normalize_legal_text(empty, ensure_period=True)
+    return "\n".join(rendered)
+
+
+def build_case_review_draft(
+    *,
+    case_title: str,
+    stage: str = "",
+    scope: object = "",
+    facts: Sequence[object] = (),
+    claims: Sequence[object] = (),
+    disputes: Sequence[object] = (),
+    legal_basis: Sequence[object] = (),
+    analyses: Sequence[object] = (),
+    pending: Sequence[object] = (),
+) -> dict[str, object]:
+    """Render a plain-text 阅卷报告草稿: facts/claims/disputes/pending kept separate."""
+
+    title = normalize_legal_text(case_title) or "相关案件"
+    stage_text = normalize_legal_text(stage)
+    if isinstance(scope, str):
+        scope_text = normalize_legal_text(scope)
+    elif isinstance(scope, (list, tuple)):
+        scope_text = "；".join(normalize_legal_text(item, ensure_period=False) for item in scope if str(item or "").strip())
+    else:
+        scope_text = normalize_legal_text(str(scope or ""))
+
+    facts_list = list(facts or [])
+    claims_list = list(claims or [])
+    disputes_list = list(disputes or [])
+    basis_list = list(legal_basis or [])
+    analyses_list = list(analyses or [])
+    pending_items = detect_review_pending_checks(
+        facts=facts_list, claims=claims_list, disputes=disputes_list,
+        legal_basis=basis_list, analyses=analyses_list, extra_pending=pending,
+    )
+
+    missing_date_indices = {
+        int(item["index"]) for item in pending_items
+        if item.get("kind") == "missing_date" and isinstance(item.get("index"), int)
+    }
+
+    sources: list[str] = []
+    for collection in (facts_list, claims_list, basis_list):
+        for item in collection:
+            if not isinstance(item, Mapping):
+                continue
+            source = str(item.get("source") or item.get("source_text") or "").strip()
+            if source and source not in sources:
+                sources.append(normalize_legal_text(source))
+    if scope_text:
+        scope_line = scope_text
+    else:
+        scope_line = "按本次所选已确认事实与材料范围组稿（未声称通读全卷）。"
+    source_line = "；".join(sources) if sources else "材料来源以随附来源清单为准，未提供来源者留待核。"
+
+    basis_lines: list[str] = []
+    for index, item in enumerate(basis_list[:20]):
+        text = _review_text(item, "text", "citation", "title", "provision")
+        if not text:
+            continue
+        source = _review_text(item, "source", "source_text", "origin", "reference")
+        verified = not (isinstance(item, Mapping) and (
+            item.get("source_verified") is False or item.get("verified") is False
+        ))
+        if source and verified:
+            basis_lines.append(f"（{CHINESE_NUMERALS[index]}）{text}（来源：{source}）")
+        else:
+            basis_lines.append(f"（{CHINESE_NUMERALS[index]}）【待核】{text}（无原文/来源，留待核）")
+    if not basis_lines:
+        basis_text = "尚未提供经核验的法条原文与来源，法源留待核。"
+    else:
+        basis_text = "\n".join(basis_lines)
+
+    dispute_lines: list[str] = []
+    for index, item in enumerate(disputes_list[:20]):
+        dispute_title = _review_text(item, "title", "issue", "name") or f"争议焦点{index + 1}"
+        description = _review_text(item, "description", "analysis", "text")
+        dispute_lines.append(
+            f"（{CHINESE_NUMERALS[index]}）{dispute_title}" + (f"：{description}" if description else "")
+        )
+    dispute_text = "\n".join(dispute_lines) if dispute_lines else "争议焦点尚待承办律师确认。"
+
+    pending_lines: list[str] = []
+    for number, item in enumerate(pending_items, 1):
+        kind = str(item.get("kind") or "pending")
+        if kind == "missing_date":
+            pending_lines.append(f"（{number}）待核（日期缺失）：{item.get('text', '')}；不代填日期。")
+        elif kind == "conflicting_amount":
+            subject = str(item.get("subject") or "涉案金额")
+            amounts = "、".join(str(value) for value in item.get("amounts", []))
+            pending_lines.append(f"（{number}）待核（金额冲突）：{subject} 出现不同金额 {amounts}；不自行取舍。")
+        elif kind == "no_source_legal_basis":
+            pending_lines.append(f"（{number}）待核（无法条原文/来源）：{item.get('citation', '')}；不冒称已核法源。")
+        else:
+            pending_lines.append(f"（{number}）待核：{item.get('text') or item.get('issue') or item.get('message') or '事项待核'}。")
+    pending_text = "\n".join(pending_lines) if pending_lines else "现无待核事项（仍须承办律师复核）。"
+
+    analysis_lines: list[str] = []
+    for index, item in enumerate(analyses_list[:20]):
+        analysis_title = _review_text(item, "title", "issue", "name") or f"初步意见{index + 1}"
+        body = _review_text(item, "analysis", "text", "description")
+        source = _review_text(item, "source", "source_text", "origin", "reference") if isinstance(item, Mapping) else ""
+        suffix = f"（来源：{source}）" if source else ""
+        analysis_lines.append(f"（{CHINESE_NUMERALS[index]}）关于{analysis_title}：{body or '尚待律师补充，不编造结论。'}{suffix}")
+    analysis_text = "\n".join(analysis_lines) if analysis_lines else "初步意见尚待承办律师补充，不编造结论。"
+
+    sections = [
+        f"关于{title}的阅卷报告",
+        "",
+        f"承办阶段：{stage_text or '待填写'}",
+        "",
+        "一、阅卷范围与材料来源",
+        scope_line,
+        f"来源：{source_line}",
+        "",
+        "二、已确认事实",
+        _review_items(facts_list, empty="尚无已确认事实，需由承办律师补充核验。", mark_indices=missing_date_indices),
+        "",
+        "三、各方主张",
+        _review_items(claims_list, empty="尚无已记录的主张，需由承办律师补充。"),
+        "",
+        "四、争议焦点",
+        dispute_text,
+        "",
+        "五、待核事项",
+        pending_text,
+        "",
+        "六、初步意见",
+        analysis_text,
+        "",
+        "法律依据",
+        basis_text,
+        "",
+        "本阅卷报告为可编辑组稿草稿：事实、主张、争议、待核分列；缺日期、冲突金额、无原文法条均留待核，不代填、不编造；排版质量分不代表法律结论已核，最终引用以原来源为准。",
+    ]
+    content = normalize_legal_text("\n".join(sections))
+    quality = inspect_case_review_draft(content, pending=pending_items)
+    return {
+        "case_title": title,
+        "stage": stage_text,
+        "scope": scope_text,
+        "content": content,
+        "sections": {
+            "facts": [_review_text(item, "text", "fact", "content", "summary") for item in facts_list],
+            "claims": [_review_text(item, "text", "claim", "content", "statement", "summary") for item in claims_list],
+            "disputes": [
+                {"title": _review_text(item, "title", "issue", "name") or f"争议焦点{index + 1}",
+                 "description": _review_text(item, "description", "analysis", "text")}
+                for index, item in enumerate(disputes_list)
+            ],
+            "legal_basis": [
+                {"text": _review_text(item, "text", "citation", "title", "provision"),
+                 "source": _review_text(item, "source", "source_text", "origin", "reference")}
+                for item in basis_list
+            ],
+            "analyses": [
+                {"title": _review_text(item, "title", "issue", "name") or f"初步意见{index + 1}",
+                 "analysis": _review_text(item, "analysis", "text", "description")}
+                for index, item in enumerate(analyses_list)
+            ],
+            "pending": pending_items,
+        },
+        "pending": pending_items,
+        "gaps": pending_items,
+        "sources": sources,
+        "legal_verified": False,
+        "verification_note": "事实/主张/争议/待核分列；缺日期/冲突金额/无原文法条均留待核，不代填、不编造；质量分只标排版分，不冒法律结论。",
+        "quality": quality,
+    }
+
+
+def inspect_case_review_draft(value: str, *, pending: Sequence[Mapping[str, object]] | None = None) -> dict[str, object]:
+    """排版/结构检查 + 待核/法源缺口单列；明确标 score_kind='formatting_only'，不吞法源错误。"""
+
+    issues: list[str] = []
+    markdown_clean = not bool(
+        re.search(r"(^|\n)\s*#{1,6}\s|\*\*|__|```|`|(^|\n)\s*[-*•]\s+", value)
+    )
+    punctuation_clean = not bool(re.search(r"[。！？；：，、]{2,}|\.{2,}", value))
+    sections_complete = all(title in value for title in REVIEW_SECTION_TITLES)
+    pending_marked = ("待核" in value) if pending else True
+    if not markdown_clean:
+        issues.append("仍含 Markdown 或项目符号")
+    if not punctuation_clean:
+        issues.append("存在重复或冲突标点")
+    if not sections_complete:
+        issues.append("阅卷报告章节不完整")
+    if not pending_marked:
+        issues.append("待核事项未在正文标明")
+    legal_source_issues = [dict(item) for item in (pending or [])]
+    score = max(0, 100 - 25 * len(issues))
+    return {
+        "score": score,
+        "score_kind": "formatting_only",
+        "issues": issues,
+        "checks": {
+            "markdown_clean": markdown_clean,
+            "punctuation_clean": punctuation_clean,
+            "sections_complete": sections_complete,
+            "pending_marked": pending_marked,
+        },
+        "legal_source_issues": legal_source_issues,
+        "legal_verified": False,
+        "note": "质量分仅为排版/结构分，不含法律结论核验；法源/金额/日期缺口单列 legal_source_issues，不吞。",
     }

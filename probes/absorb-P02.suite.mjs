@@ -8909,3 +8909,928 @@ section('P02-W08', '交付签发与文档摘要（正式导出门/报告生命�
     if (rig) await rig.close();
   }
 });
+
+section('P02-W58', '案件报告导出（单文件 HTML/Word/内置报告模板区块/阅卷报告工场）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const fsx = await import('node:fs');
+  const { createHash } = await import('node:crypto');
+  const { JSDOM } = await import('jsdom');
+
+  const prevSkillRoots = process.env.JUSCITE_SKILL_ROOTS;
+  const prevUserSkillRoot = process.env.JUSCITE_USER_SKILL_ROOT;
+  const prevOfficePython = process.env.JUSCITE_OFFICE_PYTHON;
+  const prevNodeEnv = process.env.NODE_ENV;
+  const prevStageRoot = process.env.JUSCITE_PROBE_STAGE_ROOT;
+  const python = process.env.JUSCITE_OFFICE_PYTHON || spawnSync('py', ['-X', 'utf8', '-c', 'import sys; print(sys.executable)'], { encoding: 'utf8' }).stdout.trim();
+  assert.ok(python && existsSync(python), 'python 解释器可用');
+  process.env.JUSCITE_SKILL_ROOTS = join(repo, 'packaging', 'assets-src', 'skills');
+  process.env.JUSCITE_OFFICE_PYTHON = python;
+  const dataRoot = process.env.JUSCITE_PROBE_DATA_ROOT || '<home>//Downloads/Programs/juscite-tests-81c84f64';
+  // 负向 skill 缺失用例需在仓库树之外装载（docs/tools.js:977 会从 staged 目录向上 8 级找
+  // packaging/out/app-dir/resources/skills；absorb 共享树/带 packaging/out 的隔离树会命中该回退）。
+  // 不隐藏/不改共享树，只把本段临时装载根固定到允许的 <home>//Downloads/Programs 下。
+  const safeTempBase = (() => {
+    const fallback = '<home>//Downloads/Programs/juscite-tests-81c84f64';
+    const sep = String.fromCharCode(92);
+    const norm = String(dataRoot).split(sep).join('/').toLowerCase();
+    const repoNorm = String(repo).split(sep).join('/').toLowerCase();
+    if (norm.startsWith(repoNorm) || new RegExp('(^|/)absorb(/|$)').test(norm) || new RegExp('(^|/)wt(/|$)').test(norm)) {
+      try { mkdirSync(fallback, { recursive: true }); } catch { /* fallback 仍是允许临时根 */ }
+      return fallback;
+    }
+    return dataRoot;
+  })();
+  const tempDirs = [];
+  const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const errorCodeOf = (body) => (body && body.code && body.code !== 'invalid_request' ? body.code : (body?.reason_code ?? body?.code));
+  const waitFor = async (check, label, timeout = 20000) => {
+    const end = Date.now() + timeout;
+    while (Date.now() < end) {
+      const value = check();
+      if (value) return value;
+      await sleep(40);
+    }
+    throw new Error('timeout: ' + label);
+  };
+
+  const DOCX_PY = [
+    'import sys, io, json, base64, zipfile, re',
+    'from docx import Document',
+    'raw = base64.b64decode(sys.stdin.read().strip())',
+    'doc = Document(io.BytesIO(raw))',
+    'paras = [p.text for p in doc.paragraphs]',
+    'tables = [[[c.text for c in r.cells] for r in t.rows] for t in doc.tables]',
+    "z = zipfile.ZipFile(io.BytesIO(raw))",
+    "xml = z.read('word/document.xml').decode('utf-8', 'replace')",
+    "rels_parts = [n for n in z.namelist() if n.endswith('.rels')]",
+    "rels = '\\n'.join(z.read(n).decode('utf-8', 'replace') for n in rels_parts)",
+    "texts = re.findall(r'<w:t[^>]*>([^<]*)</w:t>', xml)",
+    "all_text = '\\n'.join(paras) + '\\n' + '\\n'.join('\\t'.join(cell for cell in row) for t in tables for row in t)",
+    "print(json.dumps({'paragraphs': paras, 'tables': tables, 'allText': all_text, 'xmlText': ''.join(texts), 'rels': rels, 'parts': z.namelist()}, ensure_ascii=False))",
+  ].join('\n');
+  const PDF_PY = [
+    'import sys, io, json, base64',
+    'from pypdf import PdfReader',
+    'raw = base64.b64decode(sys.stdin.read().strip())',
+    'reader = PdfReader(io.BytesIO(raw))',
+    "text = ''.join((page.extract_text() or '') for page in reader.pages)",
+    "print(json.dumps({'pages': len(reader.pages), 'text': text}, ensure_ascii=False))",
+  ].join('\n');
+  const inspectDocx = (base64) => {
+    const res = spawnSync(python, ['-X', 'utf8', '-I', '-B', '-c', DOCX_PY], { input: base64, encoding: 'utf8', windowsHide: true, timeout: 180000, maxBuffer: 64 * 1024 * 1024 });
+    assert.equal(res.status, 0, 'python-docx 回读失败: ' + String(res.stderr || res.stdout).slice(0, 400));
+    const line = String(res.stdout || '').trim().split(/\r?\n/).filter(Boolean).pop();
+    return JSON.parse(line);
+  };
+  const inspectPdf = (base64) => {
+    const res = spawnSync(python, ['-X', 'utf8', '-I', '-B', '-c', PDF_PY], { input: base64, encoding: 'utf8', windowsHide: true, timeout: 120000, maxBuffer: 64 * 1024 * 1024 });
+    assert.equal(res.status, 0, 'pypdf 回读失败: ' + String(res.stderr || res.stdout).slice(0, 400));
+    const line = String(res.stdout || '').trim().split(/\r?\n/).filter(Boolean).pop();
+    return JSON.parse(line);
+  };
+  const base64Of = (bytes) => Buffer.from(bytes).toString('base64');
+
+  let rig;
+  let negRig;
+  let dom;
+  const savedGlobals = {};
+  const setGlobal = (key, value) => {
+    if (!(key in savedGlobals)) savedGlobals[key] = Object.getOwnPropertyDescriptor(globalThis, key);
+    try { globalThis[key] = value; } catch { Object.defineProperty(globalThis, key, { value, configurable: true, writable: true }); }
+  };
+  const restoreGlobals = () => {
+    for (const [key, desc] of Object.entries(savedGlobals)) {
+      try {
+        if (desc) Object.defineProperty(globalThis, key, desc);
+        else delete globalThis[key];
+      } catch { /* 幂等 */ }
+    }
+  };
+
+  try {
+    // ═════════════════════════════════════════════════════════════════════
+    // 0) 负向：worker/skill 缺失 → 不冒成功、零假文件、旧导出保留（A720-UI-05/07）
+    // ═════════════════════════════════════════════════════════════════════
+    {
+      const negStageRoot = fsx.mkdtempSync(join(safeTempBase, 'p02w58-neg-stage-'));
+      tempDirs.push(negStageRoot);
+      process.env.JUSCITE_PROBE_STAGE_ROOT = negStageRoot;
+      const emptySkills = fsx.mkdtempSync(join(safeTempBase, 'p02w58-empty-skills-'));
+      tempDirs.push(emptySkills);
+      process.env.JUSCITE_SKILL_ROOTS = emptySkills;
+      process.env.JUSCITE_USER_SKILL_ROOT = join(emptySkills, 'user');
+      negRig = await absorbRig({ plugins: ['docs'], domain: 'docs' });
+      const negState = await negRig.request('/state', undefined, 'docs');
+      assert.equal(negState.status, 200, '负向 rig docs 挂载可用');
+      const negDir = negState.body.exportDir;
+      mkdirSync(negDir, { recursive: true });
+      const legacyPath = join(negDir, '旧导出-保留.docx');
+      writeFileSync(legacyPath, 'legacy-w58', 'utf8');
+      const negRes = await negRig.request('/research-export-word', { markdown: '# 失败合成\n\n## 一\n\n## 二', title: '失败路径报告', reportRevision: 1 }, 'docs');
+      assert.equal(negRes.status, 502, 'worker 缺失具名 502：' + JSON.stringify(negRes.body).slice(0, 200));
+      assert.notEqual(negRes.body.ok, true, '失败不返回 ok:true');
+      assert.equal(negRes.body.code, 'research_export_failed', '失败透传具名 code');
+      assert.equal(negRes.body.contentBase64, undefined, '失败无 base64 正文');
+      const negErrText = String(negRes.body.message || (typeof negRes.body.error === 'string' ? negRes.body.error : negRes.body.error?.message) || '');
+      assert.ok(negErrText.includes('Skill is unavailable') || negErrText.length > 0, '同栏具名错误文案：' + negErrText);
+      assert.equal(fsx.readdirSync(negDir).filter((name) => name.startsWith('.md-export-')).length, 0, '失败后本次临时件清理干净');
+      assert.equal(readFileSync(legacyPath, 'utf8'), 'legacy-w58', '失败不清旧导出');
+      const negRoot = negRig.root;
+      await negRig.close();
+      negRig = undefined;
+      try { fsx.rmSync(negRoot, { recursive: true, force: true }); } catch { /* Windows 句柄延迟释放，清理由施工席收尾 */ }
+      process.env.JUSCITE_SKILL_ROOTS = join(repo, 'packaging', 'assets-src', 'skills');
+      if (prevStageRoot === undefined) delete process.env.JUSCITE_PROBE_STAGE_ROOT;
+      else process.env.JUSCITE_PROBE_STAGE_ROOT = prevStageRoot;
+      if (prevUserSkillRoot === undefined) delete process.env.JUSCITE_USER_SKILL_ROOT;
+      else process.env.JUSCITE_USER_SKILL_ROOT = prevUserSkillRoot;
+    }
+
+    rig = await absorbRig({ plugins: ['cases', 'docs'], domain: 'docs' });
+    const docsRes = (path, body) => rig.request(path, body, 'docs');
+    const casesRes = (path, body) => rig.request(path, body, 'cases');
+    const docsApi = async (path, body) => {
+      const r = await docsRes(path, body);
+      assert.equal(r.status, 200, `docs ${path} → ${r.status} ${JSON.stringify(r.body).slice(0, 240)}`);
+      return r.body;
+    };
+    const casesApi = async (path, body) => {
+      const r = await casesRes(path, body);
+      assert.equal(r.status, 200, `cases ${path} → ${r.status} ${JSON.stringify(r.body).slice(0, 240)}`);
+      return r.body;
+    };
+
+    // 公开面建案 + 证据（供 K0487 快照 & R006 阅卷）
+    const caseSaved = await casesApi('/workbench/save', {
+      title: '合成阅卷案', party: '甲方公司', opponent: '乙方公司', case_type: 'civil_first',
+      our_role: '原告', case_status: 'active', amount_cents: 0, caseNo: '（2026）合成民初1号', court: '合成法院',
+    });
+    const caseRow = caseSaved.case ?? caseSaved;
+    const caseId = caseRow.id;
+    assert.ok(typeof caseId === 'string' && caseId.length > 0, '公开面建案成功');
+    const ev1Path = join(rig.root, 'w58-evidence-1.txt');
+    writeFileSync(ev1Path, '合成证据一原文（received）', 'utf8');
+    const ev1 = await casesApi('/evidence', { caseId, name: '公开面证据一', fromPath: ev1Path, tag: 'received' });
+    const ev2Path = join(rig.root, 'w58-evidence-2.txt');
+    writeFileSync(ev2Path, '合成证据二原文（pending）', 'utf8');
+    const ev2 = await casesApi('/evidence', { caseId, name: '公开面证据二', fromPath: ev2Path, tag: 'pending' });
+    assert.ok(ev1.id && ev2.id, '公开面证据登记成功');
+
+    // ═════════════════════════════════════════════════════════════════════
+    // ① A0720 法律调研导出 Word（单 P 叶子 + 真实 DOCX 回读 + 版本/无副状态/长文/失败清理）
+    // ═════════════════════════════════════════════════════════════════════
+    const stateBefore = await docsApi('/state');
+    const docsBefore = await docsApi('/documents?limit=100');
+    const exportDir = stateBefore.exportDir;
+    mkdirSync(exportDir, { recursive: true });
+    const oldExport = join(exportDir, '旧导出-保留.docx');
+    writeFileSync(oldExport, 'old-export-bytes', 'utf8');
+    const reportMd = [
+      '# 关于合成合同效力的法律调研报告',
+      '',
+      '## 一、检索概况',
+      '',
+      '检索平台：合成法库；链接原字符串：[合成来源](https://example.invalid/source?q="合同效力")',
+      '',
+      '| 争点 | 结论 | 状态 |',
+      '|---|---|---|',
+      '| 合同效力 | 倾向无效 | UNKNOWN |',
+      '',
+      '相反依据：另案认为合同有效（相反依据保留）。',
+      '',
+      '- [x] 已完成核对',
+      '',
+      '## 二、结论与待核',
+      '',
+      '结论句旧版本ALPHA。待核事项：签约日期待核。',
+    ].join('\n');
+    const word1 = await docsApi('/research-export-word', {
+      markdown: reportMd, title: '合成调研报告', recordId: 'rec-w58-1', reportRevision: 7,
+      reasoning: '内部规划不得进入导出正文', planning: '内部规划不得进入导出正文',
+    });
+    assert.equal(word1.ok, true, 'Word 导出 ok');
+    assert.equal(word1.recordId, 'rec-w58-1', '回执带 recordId');
+    assert.equal(Number(word1.reportRevision), 7, '回执绑定报告 revision');
+    assert.equal(word1.mimeType, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', '回执 mimeType 为 DOCX');
+    assert.ok(/^合成调研报告-r7\.docx$/.test(word1.filename), '后端安全文件名含标题与 revision：' + word1.filename);
+    assert.ok(typeof word1.contentBase64 === 'string' && word1.contentBase64.length > 100, '回执带真实 DOCX base64');
+    const word1Bytes = Buffer.from(word1.contentBase64, 'base64');
+    assert.equal(word1Bytes.subarray(0, 2).toString('ascii'), 'PK', 'DOCX 为真实 ZIP/OOXML（不是只回路径）');
+    const word1Docx = inspectDocx(word1.contentBase64);
+    const word1Text = word1Docx.allText + '\n' + word1Docx.xmlText;
+    for (const needle of ['关于合成合同效力的法律调研报告', '合同效力', '倾向无效', 'UNKNOWN', '相反依据保留', '合成来源']) {
+      assert.ok(word1Text.includes(needle), 'DOCX 正文逐项保留：' + needle);
+    }
+    assert.ok(word1Docx.rels.includes('example.invalid/source'), 'DOCX 保留链接原字符串（关系 target）');
+    assert.ok(!word1Text.includes('内部规划不得进入导出正文'), '不导出 reasoning/planning');
+    assert.ok(word1Docx.tables.length >= 1 && word1Docx.tables[0].some((row) => row.includes('合同效力')), 'DOCX 表格保留');
+
+    // 同页编辑后的当前版本（editedSummary 新句无旧句；新 revision 新文件名）
+    const editedMd = reportMd.replace('结论句旧版本ALPHA。待核事项：签约日期待核。', '结论句新版本BETA（律师已改写，待核：复核金额）。');
+    const word2 = await docsApi('/research-export-word', { markdown: editedMd, title: '合成调研报告', recordId: 'rec-w58-1', reportRevision: 8 });
+    assert.ok(word2.filename.includes('-r8.docx'), '新版本文件名带 r8：' + word2.filename);
+    const word2Text = inspectDocx(word2.contentBase64).allText;
+    assert.ok(word2Text.includes('结论句新版本BETA') && !word2Text.includes('结论句旧版本ALPHA'), '导出用当前版本（有新句无旧句）');
+    assert.notEqual(sha(Buffer.from(word2.contentBase64, 'base64')), sha(word1Bytes), '不同版本导出不同文件内容');
+    // 连续导出不新增模板/render/研究副库记录
+    const stateAfter = await docsApi('/state');
+    const docsAfter = await docsApi('/documents?limit=100');
+    assert.equal(stateAfter.templates.length, stateBefore.templates.length, '导出不新增模板');
+    assert.equal(stateAfter.renders.length, stateBefore.renders.length, '导出不新增 render');
+    assert.equal((docsAfter.documents || []).length, (docsBefore.documents || []).length, '导出不新增文书/研究库记录');
+    assert.equal(fsx.readdirSync(exportDir).filter((name) => name.startsWith('.md-export-')).length, 0, '成功导出后本次临时件清理');
+    assert.equal(readFileSync(oldExport, 'utf8'), 'old-export-bytes', '成功导出不清旧导出');
+    // 空正文/空标题具名拒绝
+    const emptyMd = await docsRes('/research-export-word', { markdown: '   ', title: '空正文', reportRevision: 1 });
+    assert.equal(emptyMd.status, 400, '空正文 400');
+    assert.equal(errorCodeOf(emptyMd.body), 'research_export_markdown_missing', '空正文具名 code');
+    const emptyTitle = await docsRes('/research-export-word', { markdown: '# 标题\n\n正文', title: '', reportRevision: 1 });
+    assert.equal(emptyTitle.status, 400, '空标题 400');
+    assert.equal(errorCodeOf(emptyTitle.body), 'research_export_title_missing', '空标题具名 code');
+    // 超长 Markdown（>200000 字符）首中末标记 + 表格 + 待核，API 不截断
+    const fillerLine = '合成填充行。'.repeat(400) + '\n';
+    const hugeMd = '# 超长合成报告\n\n## 甲部\n\n首部标记-W58-FIRST\n\n| 列A | 列B |\n|---|---|\n| 待核项 | 值 |\n\n'
+      + fillerLine.repeat(100)
+      + '\n中部标记-W58-MID\n\n'
+      + fillerLine.repeat(100)
+      + '\n尾部标记-W58-LAST（待核事项保留）\n';
+    assert.ok(hugeMd.length > 200000, '合成超长正文 >200000 字符：' + hugeMd.length);
+    const hugeWord = await docsApi('/research-export-word', { markdown: hugeMd, title: '超长合成报告', recordId: 'rec-w58-huge', reportRevision: 9 });
+    const hugeDocx = inspectDocx(hugeWord.contentBase64);
+    for (const marker of ['首部标记-W58-FIRST', '中部标记-W58-MID', '尾部标记-W58-LAST（待核事项保留）']) {
+      assert.ok(hugeDocx.allText.includes(marker) || hugeDocx.xmlText.includes(marker), '超长 DOCX 可核到标记：' + marker);
+    }
+    assert.ok(fsx.readdirSync(exportDir).filter((name) => name.startsWith('.md-export-')).length === 0, '超长导出后临时件清理');
+
+    // ═════════════════════════════════════════════════════════════════════
+    // ② K0487 内置报告模板区块（六区块 / 空必选证据缺项 / 状态过滤只适用证据表 / 只读+副本 / 导出可开）
+    // ═════════════════════════════════════════════════════════════════════
+    const reportList = await docsApi('/report-templates');
+    assert.equal(reportList.builtin.length, 2, '内置报告模板资产 2 件');
+    assert.ok(reportList.builtin.every((tpl) => tpl.builtin === true && tpl.readonly === true), '内置模板标记只读');
+    const builtinCaseTpl = reportList.builtin.find((tpl) => tpl.id === 'builtin-report-case');
+    assert.ok(builtinCaseTpl, '内置案件报告模板在册');
+    assert.ok((builtinCaseTpl.body.match(/^## /gm) || []).length >= 2, '内置模板正文含 2 个以上 H2');
+    assert.deepEqual([...builtinCaseTpl.exportBlocks.blocks].sort(), ['attachments', 'catalog', 'case_summary', 'evidence', 'qa', 'static'].sort(), '六区块齐全');
+    assert.ok(builtinCaseTpl.exportBlocks.required.includes('evidence'), '必选证据表区块标记');
+    assert.equal(stateAfter.builtinReportTemplates.length, 2, '/state 暴露内置报告模板');
+    assert.equal(stateAfter.templates.length, stateBefore.templates.length, '内置报告模板不混入 doc_templates 计数');
+    // 内置不可覆写 / 不可删除
+    const updBuiltin = await docsRes('/templates/update', { id: 'builtin-report-case', name: '试图改内置' });
+    assert.equal(updBuiltin.status, 409, '内置模板更新 409');
+    assert.equal(updBuiltin.body.code, 'builtin_template_readonly', '内置模板只读具名 code');
+    const delBuiltin = await docsRes('/templates/delete', { id: 'builtin-report-case' });
+    assert.equal(delBuiltin.status, 409, '内置模板删除 409');
+    assert.equal(delBuiltin.body.code, 'builtin_template_readonly', '内置模板删除具名 code');
+    // 模板 CRUD 不接受未知区块
+    const badBlocks = await docsRes('/templates/create', { name: '非法区块模板', body: '正文', exportBlocks: { blocks: ['case_summary', 'unknown_block'] } });
+    assert.equal(badBlocks.status, 400, '未知导出区块 400');
+    // 另存自定义副本 + 可改 exportBlocks
+    const copied = await docsApi('/templates/create', { copyFrom: 'builtin-report-case', name: '我的报告副本' });
+    assert.equal(copied.template.builtin, false, '副本是自定义模板');
+    assert.equal(copied.template.exportBlocks.blocks.length, 6, '副本继承六区块');
+    assert.ok(copied.template.body.includes('## 一、案件概况'), '副本继承正文');
+    const copiedUpdated = await docsApi('/templates/update', {
+      id: copied.template.id, name: '我的报告副本（改）',
+      exportBlocks: { blocks: ['evidence', 'qa'], required: ['evidence'], evidenceStatusFilter: ['received'] },
+    });
+    assert.deepEqual(copiedUpdated.template.exportBlocks.blocks, ['evidence', 'qa'], '自定义副本可改 exportBlocks');
+    assert.deepEqual(copiedUpdated.template.exportBlocks.evidenceStatusFilter, ['received'], '自定义副本可改证据状态过滤');
+    // 已有模板 render 增 exportBlocks 字段
+    const stateTpls = (await docsApi('/state')).templates;
+    assert.ok(stateTpls.every((tpl) => tpl.exportBlocks && Array.isArray(tpl.exportBlocks.blocks)), '既有模板 CRUD 均带 exportBlocks 形状');
+    // 无 exportBlocks 的普通模板导出具名拒
+    const plainTpl = await docsApi('/templates/create', { name: '普通模板无区块', body: '# 标题\n\n{{当事人}}' });
+    const plainExport = await docsRes('/report-templates/export', { templateId: plainTpl.template.id });
+    assert.equal(plainExport.status, 400, '无导出区块 400');
+    assert.equal(errorCodeOf(plainExport.body), 'export_blocks_missing', '无导出区块具名 code');
+    // 空必选证据表：明确缺项（markdown + missing）
+    const emptyReport = await docsApi('/report-templates/export', {
+      templateId: 'builtin-report-case',
+      snapshot: { case: { title: '空证据案', case_no: 'SYN-2026-0', court: '合成法院' }, evidence: [] },
+      format: 'md',
+    });
+    assert.equal(emptyReport.ok, true, '空证据表仍可出报告（明确缺项）');
+    assert.ok(emptyReport.missing.some((item) => item.block === 'evidence' && item.code === 'required_evidence_empty'), 'missing 明确必选证据表为空');
+    assert.ok(emptyReport.markdown.includes('【缺项】必选证据表为空'), '正文明确标注必选证据表缺项');
+    assert.ok(emptyReport.markdown.includes('空证据案') && emptyReport.markdown.includes('SYN-2026-0'), '内置模板变量/案件概况已代入');
+    // 状态过滤只适用于证据表（catalog / qa / static / attachments / case_summary 不受过滤）
+    const filterSnapshot = {
+      case: { title: '过滤合成案', case_no: 'SYN-FILTER-1' },
+      evidence: [
+        { name: '收据A', source: '甲方', status: 'received' },
+        { name: '合同B', source: '乙方', status: 'pending' },
+      ],
+      catalog: [{ name: '目录行-收据A', source: '甲方', status: 'received' }, { name: '目录行-合同B', source: '乙方', status: 'pending' }],
+      qa: [{ question: '争议焦点？', answer: '待核' }],
+      static: ['固定说明条款一段'],
+      attachments: [{ name: '附件清单A', pages: 2 }],
+    };
+    const filtered = await docsApi('/report-templates/export', {
+      templateId: 'builtin-report-case', snapshot: filterSnapshot, evidenceStatusFilter: ['received'], format: 'md',
+    });
+    assert.deepEqual(filtered.evidenceStatusFilter, ['received'], '状态过滤参数生效');
+    assert.equal(filtered.evidenceCount, 2, '证据总数 2');
+    assert.equal(filtered.filteredEvidenceCount, 1, '证据表过滤后 1');
+    assert.equal(filtered.filteredOut, 1, '被过滤 1 条');
+    const evidenceSection = filtered.markdown.split('## 证据表')[1]?.split('\n## ')[0] ?? '';
+    assert.ok(evidenceSection.includes('收据A') && !evidenceSection.includes('合同B'), '状态过滤只筛证据表行');
+    const catalogSection = filtered.markdown.split('## 证据目录')[1]?.split('\n## ')[0] ?? '';
+    assert.ok(catalogSection.includes('目录行-收据A') && catalogSection.includes('目录行-合同B'), '证据目录区块不受状态过滤影响');
+    assert.ok(filtered.markdown.includes('争议焦点？') && filtered.markdown.includes('固定说明条款一段') && filtered.markdown.includes('附件清单A'), 'qa/static/attachments 区块保留且不过滤');
+    // 过滤后无匹配且必选 → 仍明确缺项
+    const filteredEmpty = await docsApi('/report-templates/export', {
+      templateId: 'builtin-report-case', snapshot: filterSnapshot, evidenceStatusFilter: ['absent'], format: 'md',
+    });
+    assert.equal(filteredEmpty.filteredEvidenceCount, 0, '无匹配证据');
+    assert.ok(filteredEmpty.missing.some((item) => item.code === 'required_evidence_empty'), '过滤后空证据表仍明确缺项');
+    // 导出可打开：空证据 DOCX + 公开面快照 DOCX
+    const emptyDocxExp = await docsApi('/report-templates/export', {
+      templateId: 'builtin-report-case',
+      snapshot: { case: { title: '空证据案' }, evidence: [] },
+      format: 'docx',
+    });
+    assert.ok(emptyDocxExp.contentBase64 && Buffer.from(emptyDocxExp.contentBase64, 'base64').subarray(0, 2).toString('ascii') === 'PK', '报告 DOCX 真实 OOXML');
+    const emptyDocxText = inspectDocx(emptyDocxExp.contentBase64).allText;
+    assert.ok(emptyDocxText.includes('空证据案') && emptyDocxText.includes('必选证据表为空'), '空证据报告 DOCX 可打开且含缺项文案');
+    // cases/evidence 经公开面取快照（不私读库）
+    const publicReport = await docsApi('/report-templates/export', { templateId: 'builtin-report-case', caseId, format: 'md' });
+    assert.equal(publicReport.evidenceCount, 2, '公开面取到本案 2 条证据');
+    assert.ok(publicReport.markdown.includes('合成阅卷案') && publicReport.markdown.includes('公开面证据一') && publicReport.markdown.includes('公开面证据二'), '公开面案件/证据进入报告');
+    assert.ok(publicReport.markdown.includes('（2026）合成民初1号'), '公开面案件元信息保留');
+    const publicFiltered = await docsApi('/report-templates/export', { templateId: 'builtin-report-case', caseId, evidenceStatusFilter: ['received'], format: 'md' });
+    assert.equal(publicFiltered.filteredEvidenceCount, 1, '公开面证据按 tag 状态过滤');
+    assert.ok(publicFiltered.markdown.includes('公开面证据一') && !(publicFiltered.markdown.split('## 证据表')[1]?.split('\n## ')[0] ?? '').includes('公开面证据二'), '公开面过滤只影响证据表');
+    const publicDocx = await docsApi('/report-templates/export', { templateId: 'builtin-report-case', caseId, format: 'docx' });
+    const publicDocxText = inspectDocx(publicDocx.contentBase64).allText;
+    assert.ok(publicDocxText.includes('合成阅卷案') && publicDocxText.includes('公开面证据一'), '公开面报告 DOCX 可打开');
+    const docsSource = readFileSync(join(repo, 'plugins', 'dsh-engine', 'docs', 'index.js'), 'utf8');
+    assert.ok(docsSource.includes('/api/juscite-cases/workbench/case') && docsSource.includes('/api/juscite-cases/evidence?caseId='), '快照走 cases 公开面路由');
+    // 清理自定义副本不影响内置
+    await docsApi('/templates/delete', { id: copied.template.id });
+    const afterDelete = await docsApi('/report-templates');
+    assert.equal(afterDelete.builtin.length, 2, '删除自定义副本后内置仍在');
+
+    // ═════════════════════════════════════════════════════════════════════
+    // ③ R006 阅卷报告工场（纯组稿叶子 → 待核分列 → 落现 docs → 改段升版 → Word/PDF 同版）
+    // ═════════════════════════════════════════════════════════════════════
+    const draftInputs = {
+      facts: [
+        { text: '双方签订设备采购合同', date: '' },
+        { text: '2025年1月2日交付设备一批', date: '2025-01-02', source: '送货单A' },
+      ],
+      claims: [
+        { text: '甲方主张已付50万元', subject: '已付金额', source: '甲方陈述' },
+        { text: '乙方对账显示已付80万元', subject: '已付金额', source: '对账单' },
+      ],
+      disputes: [{ title: '合同是否生效', description: '双方对生效条件存在争议' }],
+      legal_basis: [
+        { text: '《中华人民共和国民法典》第五百零九条', source: '' },
+        { text: '《中华人民共和国民法典》第四百九十条', source: '民法典原文第 12 页' },
+      ],
+      analyses: [{ title: '合同是否生效', analysis: '依据《中华人民共和国民法典》第一百四十三条初步判断。', source: '合成分析底稿' }],
+      pending: ['材料范围外事项待核'],
+      scope: '已确认材料：合同、送货单、对账单（合成）',
+    };
+    const composed = await casesApi('/analysis/review-draft', { caseId, action: 'compose', draftInputs });
+    assert.equal(composed.ok, true, '阅卷草稿组稿 ok');
+    assert.equal(composed.legalVerified, false, '不把组稿当法律已核');
+    assert.equal(composed.quality.score_kind, 'formatting_only', '质量分只标排版分');
+    assert.ok(composed.quality.legal_source_issues.length >= 3, '法源/金额/日期缺口单列不吞');
+    assert.equal(composed.quality.legal_verified, false, '质量面 legal_verified=false');
+    const composedPendingKinds = new Set(composed.pending.map((item) => item.kind));
+    for (const kind of ['missing_date', 'conflicting_amount', 'no_source_legal_basis']) {
+      assert.ok(composedPendingKinds.has(kind), '待核缺口具名：' + kind);
+    }
+    const draftText = composed.content;
+    for (const title of ['一、阅卷范围与材料来源', '二、已确认事实', '三、各方主张', '四、争议焦点', '五、待核事项', '六、初步意见']) {
+      assert.ok(draftText.includes(title), '阅卷报告分节齐全：' + title);
+    }
+    assert.ok(draftText.includes('待核（日期缺失）'), '缺日期留待核');
+    assert.ok(draftText.includes('待核（金额冲突）') && draftText.includes('50万元') && draftText.includes('80万元'), '冲突金额留待核且不代填');
+    assert.ok(draftText.includes('待核（无法条原文/来源）') && draftText.includes('第五百零九条') && draftText.includes('第一百四十三条'), '无原文法条留待核');
+    assert.ok(draftText.includes('来源：送货单A') && draftText.includes('来源：甲方陈述') && draftText.includes('来源：民法典原文第 12 页') && draftText.includes('来源：合成分析底稿'), '最终引用原来源');
+    assert.ok(draftText.includes('材料范围外事项待核'), '额外待核事项保留');
+    assert.ok(!draftText.includes('【待核】《中华人民共和国民法典》第四百九十条'), '有原文来源的法条不误标待核');
+    // 草稿落现 docs（真实 documentId/revision；来源缺口/范围随文保真；不建第二正文库）
+    const savedDraft = await casesApi('/analysis/review-draft', {
+      caseId, action: 'save', content: composed.content, title: '合成阅卷报告草稿', scope: composed.scope, gaps: composed.pending,
+    });
+    assert.equal(savedDraft.created, true, '首次保存新建 docs 文书');
+    assert.ok(typeof savedDraft.documentId === 'string' && savedDraft.documentId.length > 0, '返回真实 docs documentId');
+    assert.equal(savedDraft.revision, 1, '返回真实 docs revision 1');
+    const draftDoc1 = await docsApi('/documents/get?id=' + encodeURIComponent(savedDraft.documentId));
+    assert.equal(draftDoc1.document.case_id, caseId, '文书绑定案件');
+    assert.equal(draftDoc1.document.artifact_role, 'deliverable', '文书登记 deliverable');
+    assert.equal(draftDoc1.document.kind, '阅卷报告', '文书类型阅卷报告');
+    assert.equal(draftDoc1.document.source_of, `case-review:${caseId}`, '生成来源指向阅卷草稿');
+    assert.ok(draftDoc1.document.content.includes('## 来源与待核范围'), '来源缺口/范围随 doc 保真');
+    assert.ok(draftDoc1.document.content.includes('已确认材料：合同、送货单、对账单（合成）'), '范围写入文书');
+    assert.ok(draftDoc1.document.content.includes('missing_date') || draftDoc1.document.content.includes('待核事项'), '缺口清单写入文书');
+    // 手编：修改一段（带 expectedRevision）→ 升版保留旧版，其他已确认段不动
+    const editedDraftContent = draftDoc1.document.content.replace(
+      '（一）关于合同是否生效：依据《中华人民共和国民法典》第一百四十三条初步判断。（来源：合成分析底稿）',
+      '（一）关于合同是否生效：律师已复核，仅改本段结论（待核事项保留）。（来源：合成分析底稿）',
+    );
+    assert.notEqual(editedDraftContent, draftDoc1.document.content, '合成手编改动了一段结论');
+    const savedDraft2 = await casesApi('/analysis/review-draft', {
+      caseId, action: 'save', documentId: savedDraft.documentId, expectedRevision: 1, title: '合成阅卷报告草稿',
+      content: editedDraftContent, scope: composed.scope, gaps: composed.pending,
+    });
+    assert.equal(savedDraft2.created, false, '修改为更新同一文书');
+    assert.equal(savedDraft2.revision, 2, '修改后升版 revision 2');
+    const draftDoc2 = await docsApi('/documents/get?id=' + encodeURIComponent(savedDraft.documentId));
+    assert.ok(draftDoc2.document.content.includes('律师已复核，仅改本段结论'), '修改段已保存');
+    assert.ok(draftDoc2.document.content.includes('待核（日期缺失）') && draftDoc2.document.content.includes('待核（金额冲突）'), '修改一段不重写/不丢其他已确认段与待核');
+    const draftDocV1 = await docsApi('/documents/get?id=' + encodeURIComponent(savedDraft.documentId) + '&revision=1');
+    assert.equal(draftDocV1.document.content, draftDoc1.document.content, '旧版本可回读且保持原样');
+    const missingRev = await casesRes('/analysis/review-draft', { caseId, action: 'save', content: editedDraftContent, documentId: savedDraft.documentId });
+    assert.equal(missingRev.status, 400, '修改不带 expectedRevision 400');
+    assert.ok(errorCodeOf(missingRev.body) === 'case_review_revision_required' || String(missingRev.body.message || missingRev.body.error || '').includes('expectedRevision'), '缺少 expectedRevision 具名拒绝：' + JSON.stringify(missingRev.body).slice(0, 160));
+    const staleSave = await casesRes('/analysis/review-draft', {
+      caseId, action: 'save', content: editedDraftContent + '\n陈旧写入', documentId: savedDraft.documentId, expectedRevision: 1,
+    });
+    assert.equal(staleSave.status, 409, '陈旧 expectedRevision 409');
+    assert.equal(staleSave.body.code, 'document_revision_conflict', '版本冲突具名 code');
+    const draftDocAfterStale = await docsApi('/documents/get?id=' + encodeURIComponent(savedDraft.documentId));
+    assert.equal(draftDocAfterStale.document.revision, 2, '冲突写入不升版');
+    assert.ok(!draftDocAfterStale.document.content.includes('陈旧写入'), '冲突写入不改正文');
+    // Word 同版导出（从同一 docs 版本正文导出）
+    const reviewWord = await docsApi('/research-export-word', {
+      markdown: draftDoc2.document.content, title: '合成阅卷报告草稿', recordId: draftDoc2.document.id, reportRevision: draftDoc2.document.revision,
+    });
+    const reviewDocxText = inspectDocx(reviewWord.contentBase64).allText;
+    assert.ok(reviewDocxText.includes('律师已复核，仅改本段结论') && reviewDocxText.includes('待核（金额冲突）') && reviewDocxText.includes('待核（日期缺失）'), '阅卷稿 Word 同版导出保留手编段与待核');
+    assert.ok(reviewWord.filename.includes('-r2.docx'), 'Word 导出绑定请求 revision 2');
+    // PDF 同版导出（同一 Markdown 走现 write/export 链；LO 可用则比对文本）
+    const reviewPdf = await docsRes('/write/export', { format: 'pdf', content: draftDoc2.document.content, revision: draftDoc2.document.revision });
+    if (reviewPdf.status === 200 && reviewPdf.body.contentBase64) {
+      const pdfBytes = Buffer.from(reviewPdf.body.contentBase64, 'base64');
+      assert.equal(pdfBytes.subarray(0, 4).toString('ascii'), '%PDF', '阅卷稿 PDF 同版导出为真实 PDF');
+      const pdfInfo = inspectPdf(reviewPdf.body.contentBase64);
+      assert.ok(pdfInfo.pages >= 1, 'PDF 至少 1 页');
+      const pdfFlat = String(pdfInfo.text || '').replace(/\s+/g, '');
+      assert.ok(pdfFlat.includes('律师已复核') || pdfFlat.includes('待核'), 'PDF 文本含同版阅卷稿内容');
+    } else {
+      console.log('P02-W58 PDF 同版导出未成功（LO 环境）：' + JSON.stringify(reviewPdf.body).slice(0, 200));
+      assert.fail('PDF 同版导出失败：' + JSON.stringify(reviewPdf.body).slice(0, 300));
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // ④ K0027 / K0267 随包核对（成稿修改导出新版本/缺项提示；多格式导出原件保留）
+    // ═════════════════════════════════════════════════════════════════════
+    const k0027Tpl = await docsApi('/templates/create', {
+      name: 'K0027合成缺项模板', kind: '诉讼文书',
+      body: '当事人：{{当事人}}\n日期：{{日期}}\n事实：{{事实}}\n',
+    });
+    const k0027Render = await docsApi('/render', { template_id: k0027Tpl.template.id, vars: { 事实: '合成已确认事实' } });
+    assert.ok(k0027Render.missing.includes('当事人') && k0027Render.missing.includes('日期'), 'K0027 缺当事人/日期保持空项提示');
+    assert.ok(k0027Render.content.includes('{{当事人}}') && k0027Render.content.includes('{{日期}}'), 'K0027 空项不编造事实/不代填');
+    assert.ok(!k0027Render.content.includes('张三') && !k0027Render.content.includes('2026年'), 'K0027 未编造当事人/日期');
+    const reviewWordV1 = await docsApi('/research-export-word', {
+      markdown: draftDocV1.document.content, title: '合成阅卷报告草稿', recordId: draftDocV1.document.id, reportRevision: 1,
+    });
+    assert.ok(!inspectDocx(reviewWordV1.contentBase64).allText.includes('律师已复核，仅改本段结论'), 'K0027 v1 导出不含后续修改句');
+    assert.ok(inspectDocx(reviewWord.contentBase64).allText.includes('律师已复核，仅改本段结论'), 'K0027 成稿修改后导出新版本');
+    // K0267：多格式导出只选 scope，修改原件保留
+    const importedDoc = await docsApi('/docx/import', { filename: 'K0267合成原件.docx', contentBase64: word1.contentBase64, caseId });
+    const origDoc = importedDoc.document;
+    const origAttachment = await docsApi('/documents/attachment?id=' + encodeURIComponent(origDoc.id));
+    const origSha = sha(readFileSync(origAttachment.path));
+    assert.ok(origAttachment.bytes > 100 && existsSync(origAttachment.path), 'K0267 原件字节可读');
+    const writeDocx = await docsApi('/write/export', { format: 'docx', content: '# 新导出件\n\n仅本次导出，不改原件。' });
+    assert.ok(inspectDocx(writeDocx.contentBase64).allText.includes('仅本次导出，不改原件'), 'K0267 多格式导出可打开');
+    const origAfter = await docsApi('/documents/get?id=' + encodeURIComponent(origDoc.id));
+    assert.equal(origAfter.document.revision, origDoc.revision, 'K0267 导出不改原件版本');
+    assert.equal(origAfter.document.content, origDoc.content, 'K0267 导出不改原件正文');
+    const origAttachmentAfter = await docsApi('/documents/attachment?id=' + encodeURIComponent(origDoc.id));
+    assert.equal(sha(readFileSync(origAttachmentAfter.path)), origSha, 'K0267 原件字节不被转换结果覆盖');
+
+    // ═════════════════════════════════════════════════════════════════════
+    // ⑤ 重启恢复：宿主 dispose+重挂后报告/草稿/模板/导出一致
+    // ═════════════════════════════════════════════════════════════════════
+    await rig.reopen();
+    const reopenedDoc = await docsApi('/documents/get?id=' + encodeURIComponent(savedDraft.documentId));
+    assert.equal(reopenedDoc.document.revision, 2, '重启恢复：阅卷草稿版本一致');
+    assert.equal(reopenedDoc.document.content, draftDoc2.document.content, '重启恢复：阅卷草稿正文一致');
+    const reopenedTemplates = await docsApi('/report-templates');
+    assert.equal(reopenedTemplates.builtin.length, 2, '重启恢复：内置报告模板在册');
+    const reopenedReport = await docsApi('/report-templates/export', { templateId: 'builtin-report-case', caseId, format: 'md' });
+    assert.ok(reopenedReport.markdown.includes('公开面证据一'), '重启恢复：公开面快照导出一致');
+    const reopenedWord = await docsApi('/research-export-word', { markdown: reopenedDoc.document.content, title: '合成阅卷报告草稿', recordId: reopenedDoc.document.id, reportRevision: 2 });
+    assert.ok(inspectDocx(reopenedWord.contentBase64).allText.includes('律师已复核，仅改本段结论'), '重启恢复：Word 导出仍可用');
+
+    // ═════════════════════════════════════════════════════════════════════
+    // ⑥ 客户端构建产物 + 真实 boot 链槽装载 + jsdom HTML/Word 动作
+    // ═════════════════════════════════════════════════════════════════════
+    process.env.NODE_ENV = 'production';
+    const shellRequire = createRequire(join(repo, 'shell-source', 'package.json'));
+    const React = shellRequire('react');
+    const ReactDOM = shellRequire('react-dom');
+    const ReactJsx = shellRequire('react/jsx-runtime');
+    const { createRoot } = shellRequire('react-dom/client');
+    const { renderToStaticMarkup } = shellRequire('react-dom/server');
+    dom = new JSDOM('<!DOCTYPE html><html><body><div id="root"></div></body></html>', { url: 'http://127.0.0.1/' });
+    setGlobal('window', dom.window);
+    setGlobal('document', dom.window.document);
+    setGlobal('DOMParser', dom.window.DOMParser);
+    setGlobal('HTMLElement', dom.window.HTMLElement);
+    setGlobal('Node', dom.window.Node);
+    setGlobal('Event', dom.window.Event);
+    setGlobal('CustomEvent', dom.window.CustomEvent);
+    setGlobal('Blob', dom.window.Blob);
+    setGlobal('URL', dom.window.URL);
+    const blobs = new Map();
+    const revokedUrls = [];
+    const downloads = [];
+    let blobSeq = 0;
+    dom.window.URL.createObjectURL = (blob) => { const url = 'blob:w58/' + (++blobSeq); blobs.set(url, blob); return url; };
+    dom.window.URL.revokeObjectURL = (url) => { revokedUrls.push(url); };
+    dom.window.HTMLAnchorElement.prototype.click = function () { downloads.push({ href: this.href, download: this.download }); };
+
+    const builtPath = join(repo, 'plugins', 'dsh-engine', 'docs', 'client', 'index.js');
+    const builtCode = readFileSync(builtPath, 'utf8');
+    assert.equal(builtCode.split('window.__ModuleLoader__.load(').length, 2, 'docs client 单 factory 产物');
+    assert.ok(!builtCode.includes('require("react-dom/server.browser")'), 'react-dom/server.browser 已静态内联');
+    assert.ok(builtCode.includes('docs-export-research-word') && builtCode.includes('docs-export-research-html'), '构建产物含 Word/HTML 动作 id');
+    assert.ok(!builtCode.includes('require.async'), '构建产物无 require.async 加载器');
+    let capturedEntry;
+    dom.window.__ModuleLoader__ = { load: (entry) => { capturedEntry = entry; } };
+    new Function('window', builtCode)(dom.window);
+    assert.equal(capturedEntry?.id, '@juscite/dsh-docs/client', '构建产物 loader id');
+    const hostExternals = new Set(['react', 'react/jsx-runtime', 'react-dom', 'qrcode.react', 'juscite/mermaid']);
+    const requestedModules = [];
+    const pluginObj = capturedEntry.factory((id) => {
+      requestedModules.push(id);
+      assert.ok(hostExternals.has(id), '只 require 宿主 external：' + id);
+      if (id === 'react') return React;
+      if (id === 'react/jsx-runtime') return ReactJsx;
+      if (id === 'react-dom') return ReactDOM;
+      if (id === 'qrcode.react') return { QRCodeSVG: () => null };
+      if (id === 'juscite/mermaid') return {};
+      return {};
+    });
+    assert.ok(typeof pluginObj.buildReportHtml === 'function' && typeof pluginObj.ExportHtmlAction === 'function' && typeof pluginObj.ExportWordAction === 'function' && typeof pluginObj.renderReportExportActions === 'function', 'docs-client 导出渲染/动作函数');
+    assert.ok(requestedModules.includes('react'), 'React 走宿主 external（同实例，不打包第二份）');
+    assert.ok(!requestedModules.includes('react-dom/server.browser'), 'server.browser 未向宿主索取');
+    // CSS 由 ctx.effect 注册并卸载；导出的报告 CSS 不注入全局
+    {
+      const decls = [];
+      const disposes = [];
+      pluginObj.apply({
+        slots: { register: (decl) => { decls.push(decl); return () => { decl.removed = true; }; } },
+        effect: (fn) => { const d = fn(); if (typeof d === 'function') disposes.push(d); },
+      });
+      const styleEl = dom.window.document.head.querySelector('style');
+      assert.ok(styleEl, 'ctx.effect 注册注入样式');
+      assert.ok(styleEl.textContent.includes('.jd-page'), '全局样式为 docs 原 CSS');
+      assert.ok(!styleEl.textContent.includes('.cover-title') && !styleEl.textContent.includes('@page'), '导出 HTML 的 CSS 不注入全局');
+      assert.ok(decls.some((d) => d.name === 'legal-research.result.actions' && d.id === 'docs-export-research-word' && d.scope === 'application' && d.order === 20), 'Word 动作 application scope/order 20');
+      assert.ok(decls.some((d) => d.name === 'legal-research.result.actions' && d.id === 'docs-export-research-html' && d.scope === 'application' && d.order === 30), 'HTML 动作 application scope/order 30');
+      assert.ok(decls.some((d) => d.name === 'sidebar.pages' && d.id === 'docs-writing'), '原 sidebar.pages 注册保留');
+      for (const dispose of disposes.reverse()) dispose();
+      assert.equal(dom.window.document.head.querySelector('style'), null, 'ctx.effect disposer 卸载样式');
+    }
+    // HTML 导出动作（jsdom 真 DOM 点击）：离线单文件 HTML 断言
+    const syntheticMd = [
+      '# 合成调研报告「合同效力」',
+      '',
+      '## 一、检索概况',
+      '',
+      '结论标记：UNKNOWN 与相反依据均保留，待核事项保留。',
+      '',
+      '| 争点 | 结论 |',
+      '|---|---|',
+      '| 效力 | 待核 |',
+      '',
+      '- [x] 任务清单项',
+      '',
+      '<script>window.__pwned = 1; alert("xss")</script>',
+      '',
+      '![远端图](https://evil.example/tracker.png)',
+      '',
+      '## 二、结论与来源',
+      '',
+      '来源原字符串：[合成链接](https://example.invalid/ref?id=1&name=甲)',
+      '',
+      '尾部标记-END-W58',
+    ].join('\n');
+    {
+      const container = dom.window.document.createElement('div');
+      dom.window.document.body.appendChild(container);
+      const root = createRoot(container);
+      root.render(React.createElement(pluginObj.ExportHtmlAction, {
+        reportKind: 'legal-research', recordId: 'rec-html-1', title: '合成报告', markdown: syntheticMd,
+        reportRevision: 3, recordStatus: 'done', threadId: 'th-1', turnId: 'tu-1',
+      }));
+      const btn = await waitFor(() => container.querySelector('[data-export-html-button]'), 'HTML 按钮渲染');
+      assert.equal(btn.disabled, false, '有正文/done 时 HTML 按钮可用');
+      assert.ok(container.textContent.includes('导出 HTML'), '动作名导出 HTML');
+      const beforeDownloads = downloads.length;
+      btn.click();
+      await waitFor(() => downloads.length > beforeDownloads, 'HTML 下载触发');
+      await waitFor(() => container.querySelector('[data-export-html-notice]'), 'HTML 成功提示');
+      const lastDownload = downloads.at(-1);
+      assert.equal(lastDownload.download, '合成报告-r3.html', 'HTML 下载文件名带捕获 revision');
+      const htmlBlob = blobs.get(lastDownload.href);
+      assert.ok(htmlBlob, 'HTML Blob 创建');
+      assert.ok(String(htmlBlob.type || '').includes('text/html'), 'Blob MIME text/html');
+      const html = await htmlBlob.text();
+      assert.ok(html.startsWith('<!DOCTYPE html>') && html.includes('charset="UTF-8"'), 'UTF-8 单文件 HTML');
+      const doc = new dom.window.DOMParser().parseFromString(html, 'text/html');
+      assert.ok(doc.title.includes('合成报告') && doc.querySelector('.cover-title')?.textContent === '合成报告', '封面标题已转义且保留');
+      assert.ok(doc.querySelectorAll('.cover-meta-row').length >= 3, '封面元信息（记录编号/正文版本/状态）');
+      const tocItems = [...doc.querySelectorAll('.toc-item')];
+      assert.ok(tocItems.length >= 2, 'H2 目录至少 2 项');
+      assert.equal(tocItems[0].getAttribute('href'), '#sec-1', '目录链接指向 sec-1');
+      assert.ok(doc.querySelector('h2#sec-1') && doc.querySelector('h2#sec-2'), 'H2 锚 id 存在');
+      assert.equal(tocItems[0].querySelector('.toc-title')?.textContent, '一、检索概况', '目录文本取自 H2 原文（无实体双转义）');
+      assert.ok(doc.querySelector('article.report-body table'), '表格保留');
+      assert.ok(doc.querySelector('article.report-body input[type="checkbox"]'), '任务清单保留');
+      assert.ok(html.includes('UNKNOWN') && html.includes('相反依据') && html.includes('待核事项'), '待核/相反依据/完整正文保留');
+      assert.ok(html.includes('尾部标记-END-W58'), '超长/尾部标记保留');
+      assert.ok(doc.querySelectorAll('script').length === 0 && html.includes('&lt;script&gt;'), 'script 只作安全文本不执行');
+      assert.ok(!/<img[^>]+src=["']https?:/i.test(html) && html.includes('外链图片已离线化') && html.includes('evil.example/tracker.png'), '远端 img 转 alt/来源文字不偷联网');
+      assert.ok(!html.includes('cdn.jsdelivr') && !/@font-face/i.test(html), '无联网字体/CDN');
+      assert.ok(!/url\(\s*['"]?https?:/i.test(html) && !/<link[^>]+href=["']https?:/i.test(html), 'HTML 无外部资源请求');
+      assert.ok(html.includes('@page') && html.includes('size: A4'), 'A4 打印排版 CSS');
+      assert.ok(html.includes('.cover, .toc { break-after: page; page-break-after: always; }'), '打印明确封面/目录换页');
+      assert.ok(html.includes('Source Han Serif SC') && html.includes('Georgia, serif'), '本机衬线 fallback 栈');
+      assert.ok(!html.includes('经 LLM 通读分析整理') && (html.includes('未声称已通读全部案卷材料') || html.includes('待核事项与材料来源')), '不固定宣称全卷通读，改真实 coverage/待核说明');
+      assert.ok(html.includes('example.invalid/ref'), '链接原字符串保留');
+      assert.ok(!html.includes('synthetic-abs') && !html.includes('Bearer'), 'HTML/DOM 不含运行时 token');
+      assert.ok(container.querySelector('[data-export-html-notice]').textContent.includes('r3'), '成功提示绑定捕获 revision r3');
+      await waitFor(() => revokedUrls.includes(lastDownload.href), 'ObjectURL 清理');
+      root.unmount();
+      container.remove();
+    }
+    // HTML 禁用态（空正文 / running）+ 失败不产假文件/卸载清理
+    {
+      const markEmpty = renderToStaticMarkup(React.createElement(pluginObj.ExportHtmlAction, { markdown: '', title: '空', reportStatus: 'done', recordStatus: 'done' }));
+      assert.ok(markEmpty.includes('disabled'), '空正文 HTML 按钮禁用');
+      const markRunning = renderToStaticMarkup(React.createElement(pluginObj.ExportHtmlAction, { markdown: '# x\n\n## a\n\nb', title: '运行中', recordStatus: 'running' }));
+      assert.ok(markRunning.includes('disabled'), 'running 状态 HTML 按钮禁用');
+      const markEmptyWord = renderToStaticMarkup(React.createElement(pluginObj.ExportWordAction, { markdown: '', title: '空', recordStatus: 'done' }));
+      assert.ok(markEmptyWord.includes('disabled'), '空正文 Word 按钮禁用');
+      const markRunningWord = renderToStaticMarkup(React.createElement(pluginObj.ExportWordAction, { markdown: '# x', title: '运行中', recordStatus: 'running' }));
+      assert.ok(markRunningWord.includes('disabled'), 'running 状态 Word 按钮禁用');
+      const container = dom.window.document.createElement('div');
+      dom.window.document.body.appendChild(container);
+      const root = createRoot(container);
+      root.render(React.createElement(pluginObj.ExportHtmlAction, { title: '失败用例', markdown: '# T\n\n## A\n\n## B', reportRevision: 1, recordStatus: 'done' }));
+      const btn = await waitFor(() => container.querySelector('[data-export-html-button]'), 'HTML 失败用例按钮');
+      const savedDOMParser = globalThis.DOMParser;
+      globalThis.DOMParser = undefined;
+      const mockDom = dom.window.document;
+      const pwned = mockDom.querySelectorAll('script').length;
+      const dlBefore = downloads.length;
+      btn.click();
+      const errEl = await waitFor(() => container.querySelector('[data-export-html-error]'), 'HTML 失败同栏错误');
+      assert.ok(errEl.textContent.includes('HTML 导出失败'), '失败同栏具名错误');
+      assert.equal(downloads.length, dlBefore, 'HTML 失败不产生假下载');
+      assert.equal(mockDom.querySelectorAll('script').length, pwned, '失败不注入脚本');
+      globalThis.DOMParser = savedDOMParser;
+      root.unmount();
+      container.remove();
+    }
+    // Word 导出动作（jsdom + 真实 rig 路由）：JSON 编码 IPC → Blob → 下载；错误/禁用/快照/离页
+    dom.window.jusciteRuntimeRequest = async (path, method = 'GET', body) => {
+      const response = await fetch(rig.base + path, { method, headers: body ? { 'content-type': 'application/json' } : {}, ...(body ? { body } : {}) });
+      return { ok: response.ok, status: response.status, body: await response.text() };
+    };
+    {
+      const container = dom.window.document.createElement('div');
+      dom.window.document.body.appendChild(container);
+      const root = createRoot(container);
+      root.render(React.createElement(pluginObj.ExportWordAction, {
+        reportKind: 'legal-research', recordId: 'rec-word-ui', title: '法研导出UI合成', markdown: editedMd,
+        reportRevision: 12, recordStatus: 'done', threadId: 'th', turnId: null,
+      }));
+      const btn = await waitFor(() => container.querySelector('[data-export-word-button]'), 'Word 按钮渲染');
+      assert.equal(btn.disabled, false, '有正文/done 时 Word 按钮可用');
+      const before = downloads.length;
+      btn.click();
+      const outcome = await waitFor(() => container.querySelector('[data-export-word-notice]') || container.querySelector('[data-export-word-error]'), 'Word 导出结果', 30000);
+      if (!outcome.hasAttribute('data-export-word-notice')) assert.fail('Word UI 导出失败：' + outcome.textContent + ' / ' + container.innerHTML.slice(0, 300));
+      const notice = outcome;
+      assert.ok(notice.textContent.includes('r12') && notice.textContent.includes('法研导出UI合成'), '成功提示绑定捕获 revision 与文件名');
+      assert.equal(downloads.length, before + 1, '触发一次下载');
+      const dl = downloads.at(-1);
+      assert.ok(String(dl.download).startsWith('法研导出UI合成-r12') && dl.download.endsWith('.docx'), '下载文件名来自后端：' + dl.download);
+      const wordBlob = blobs.get(dl.href);
+      assert.ok(wordBlob, 'Word Blob 创建');
+      const wordBytes = Buffer.from(await wordBlob.arrayBuffer());
+      assert.equal(wordBytes.subarray(0, 2).toString('ascii'), 'PK', 'Word 下载字节为真实 DOCX');
+      const uiDocxText = inspectDocx(base64Of(wordBytes)).allText;
+      assert.ok(uiDocxText.includes('结论句新版本BETA') && !uiDocxText.includes('结论句旧版本ALPHA'), 'UI 导出使用当前 editedSummary 正文');
+      assert.ok(!container.innerHTML.includes('synthetic-abs') && !String(dl.href).includes('synthetic-abs'), 'DOM/URL 不显示 token');
+      assert.ok(container.querySelector('[data-export-word-error]') === null, '成功无错误');
+      root.unmount();
+      container.remove();
+    }
+    // 动作状态机：busy 禁用、无 base64 回执具名失败、401 具名错误、捕获版本不冒称下一版、离页无陈旧下载
+    {
+      let calls = [];
+      let resolveFetch;
+      dom.window.jusciteRuntimeRequest = (path, method, body) => {
+        calls.push({ path, method, body: JSON.parse(body || '{}') });
+        return new Promise((resolve) => { resolveFetch = resolve; });
+      };
+      const container = dom.window.document.createElement('div');
+      dom.window.document.body.appendChild(container);
+      const root = createRoot(container);
+      root.render(React.createElement(pluginObj.ExportWordAction, {
+        title: '快照合成', markdown: '# 快照报告\n\n## 一\n\n旧正文SNAP-OLD', reportRevision: 21, recordStatus: 'done', recordId: 'rec-snap',
+      }));
+      const btn = await waitFor(() => container.querySelector('[data-export-word-button]'), '快照按钮');
+      const beforeDl = downloads.length;
+      btn.click();
+      await waitFor(() => calls.length === 1, '请求发出');
+      assert.equal(calls[0].method, 'POST', 'Word 动作走 JSON POST');
+      assert.equal(calls[0].path, '/v1/dsh/plugin-api/api/juscite-docs/research-export-word', '请求认证 IPC 路由');
+      assert.ok(calls[0].body.markdown.includes('旧正文SNAP-OLD') && calls[0].body.reportRevision === 21, '点击捕获当前正文与 revision');
+      // 请求进行中重渲染下一版本：按钮 busy 禁用，回执仍为捕获版本
+      root.render(React.createElement(pluginObj.ExportWordAction, {
+        title: '快照合成', markdown: '# 快照报告\n\n## 一\n\n新正文SNAP-NEW', reportRevision: 22, recordStatus: 'done', recordId: 'rec-snap',
+      }));
+      await waitFor(() => container.querySelector('[data-export-word-busy="1"]'), 'busy 状态');
+      assert.equal(container.querySelector('[data-export-word-button]').disabled, true, 'busy 时按钮禁用');
+      resolveFetch({ ok: true, status: 200, body: JSON.stringify({ ok: true, filename: '快照合成-r21.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', contentBase64: word1.contentBase64, recordId: 'rec-snap', reportRevision: 21 }) });
+      const notice = await waitFor(() => container.querySelector('[data-export-word-notice]'), '快照成功提示');
+      assert.ok(notice.textContent.includes('r21') && !notice.textContent.includes('r22'), '本次回执与捕获 revision 一致，不冒称下一版');
+      assert.equal(downloads.at(-1).download, '快照合成-r21.docx', '下载文件名对应捕获 revision');
+      root.unmount(); container.remove();
+
+      // 无 base64 回执 → 具名错误、零假下载
+      dom.window.jusciteRuntimeRequest = async () => ({ ok: true, status: 200, body: JSON.stringify({ ok: true, filename: '空回执.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }) });
+      const c2 = dom.window.document.createElement('div');
+      dom.window.document.body.appendChild(c2);
+      const r2 = createRoot(c2);
+      r2.render(React.createElement(pluginObj.ExportWordAction, { title: '空回执', markdown: '# T\n\n## A\n\n正文', reportRevision: 5, recordStatus: 'done' }));
+      const b2 = await waitFor(() => c2.querySelector('[data-export-word-button]'), '空回执按钮');
+      const dlBefore2 = downloads.length;
+      b2.click();
+      const err2 = await waitFor(() => c2.querySelector('[data-export-word-error]'), '空回执错误');
+      assert.ok(err2.textContent.includes('contentBase64') || err2.textContent.includes('DOCX 字节'), '无 base64 回执同栏具名错误');
+      assert.equal(downloads.length, dlBefore2, '无 base64 回执零假文件');
+      r2.unmount(); c2.remove();
+
+      // 401/权限拒绝 → 同栏具名错误，正文/编辑状态保留（不修改 props）
+      dom.window.jusciteRuntimeRequest = async () => ({ ok: false, status: 401, body: JSON.stringify({ ok: false, error: 'permission denied', code: 'unauthorized' }) });
+      const c3 = dom.window.document.createElement('div');
+      dom.window.document.body.appendChild(c3);
+      const r3 = createRoot(c3);
+      r3.render(React.createElement(pluginObj.ExportWordAction, { title: '鉴权失败', markdown: '# T\n\n## A\n\n必须保留的正文', reportRevision: 6, recordStatus: 'done' }));
+      const b3 = await waitFor(() => c3.querySelector('[data-export-word-button]'), '401 按钮');
+      b3.click();
+      const err3 = await waitFor(() => c3.querySelector('[data-export-word-error]'), '401 错误');
+      assert.ok(err3.textContent.includes('permission denied'), '401 同栏具名错误');
+      assert.equal(c3.querySelector('[data-export-word-notice]'), null, '失败不显示成功');
+      r3.unmount(); c3.remove();
+
+      // 离页（卸载）后迟到回执不得触发陈旧下载
+      let resolveLate;
+      dom.window.jusciteRuntimeRequest = () => new Promise((resolve) => { resolveLate = resolve; });
+      const c4 = dom.window.document.createElement('div');
+      dom.window.document.body.appendChild(c4);
+      const r4 = createRoot(c4);
+      r4.render(React.createElement(pluginObj.ExportWordAction, { title: '离页', markdown: '# T\n\n## A\n\n离页正文', reportRevision: 30, recordStatus: 'done' }));
+      const b4 = await waitFor(() => c4.querySelector('[data-export-word-button]'), '离页按钮');
+      const dlBefore4 = downloads.length;
+      b4.click();
+      await sleep(60);
+      r4.unmount(); c4.remove();
+      resolveLate({ ok: true, status: 200, body: JSON.stringify({ ok: true, filename: '离页-r30.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', contentBase64: word1.contentBase64 }) });
+      await sleep(160);
+      assert.equal(downloads.length, dlBefore4, '离页后迟到回执无陈旧下载');
+      dom.window.jusciteRuntimeRequest = async (path, method = 'GET', body) => {
+        const response = await fetch(rig.base + path, { method, headers: body ? { 'content-type': 'application/json' } : {}, ...(body ? { body } : {}) });
+        return { ok: response.ok, status: response.status, body: await response.text() };
+      };
+    }
+    // 真实 boot 链装载：esbuild 打包 shell 现 plugin-client-boot，经 client-bundles 面加载 docs 构建产物
+    {
+      const esbuild = shellRequire('esbuild');
+      const shellRoot = join(repo, 'shell-source');
+      const harnessPath = join(rig.root, 'w58-shell-boot-harness.mjs');
+      await esbuild.build({
+        stdin: {
+          resolveDir: join(shellRoot, 'src', 'renderer', 'src'), loader: 'tsx', contents: `
+            import React from 'react'
+            import * as ReactDOM from 'react-dom'
+            import * as ReactJsx from 'react/jsx-runtime'
+            import { createRoot } from 'react-dom/client'
+            import { bootPluginClientBundles, resetClientSession } from './slots/plugin-client-boot'
+            import { listSlotEntries, SLOT_KEYS, KEYED_SLOT_KEYS, clearSessionScope } from './slots/slot-registry'
+            import { SlotOutlet } from './slots/SlotOutlet'
+            export { React, ReactDOM, ReactJsx, createRoot, bootPluginClientBundles, resetClientSession, listSlotEntries, SLOT_KEYS, KEYED_SLOT_KEYS, clearSessionScope, SlotOutlet }
+          `,
+        },
+        bundle: true, platform: 'node', format: 'esm', write: true, outfile: harnessPath, jsx: 'automatic',
+        alias: { '@shared': join(shellRoot, 'src', 'shared') }, logLevel: 'error',
+        define: { 'process.env.NODE_ENV': JSON.stringify('production') },
+      });
+      // script 注入替身：仅替代浏览器 blob script 物化，loader/ctx/registry/disposer 均真实现
+      const doc = dom.window.document;
+      const origCreate = doc.createElement.bind(doc);
+      doc.createElement = (tag, options) => {
+        if (String(tag).toLowerCase() === 'script') return { dataset: {}, style: {}, onload: null, onerror: null, src: '' };
+        return origCreate(tag, options);
+      };
+      const origAppend = doc.head.appendChild.bind(doc.head);
+      doc.head.appendChild = (node) => {
+        if (node && node.dataset && node.dataset.dshPlugin) {
+          try { new Function('window', builtCode)(dom.window); node.onload?.(); } catch (error) { node.onerror?.(error); }
+          return node;
+        }
+        return origAppend(node);
+      };
+      const runtimeCalls = [];
+      delete dom.window.__ModuleLoader__;
+      dom.window.dsGui = {
+        runtimeRequest: async (path, method, body) => {
+          runtimeCalls.push(path);
+          if (path === '/v1/dsh/client-bundles') {
+            return { ok: true, status: 200, body: JSON.stringify({ phase: 'final', bundles: [{ plugin: '@juscite/dsh-docs/client', platform: 'web', error: null, code: builtCode }] }) };
+          }
+          const response = await fetch(rig.base + path, { method: method || 'GET', headers: body ? { 'content-type': 'application/json' } : {}, ...(body ? { body } : {}) });
+          return { ok: response.ok, status: response.status, body: await response.text() };
+        },
+      };
+      const harness = await import(pathToFileURL(harnessPath).href);
+      assert.ok(harness.KEYED_SLOT_KEYS && !harness.KEYED_SLOT_KEYS.has('legal-research.result.actions'), '新族为 list 族（不加入 KEYED_SLOT_KEYS）');
+      assert.equal(harness.listSlotEntries('legal-research.result.actions').length, 0, '禁用/未装载时槽自然为空');
+      const boot = await harness.bootPluginClientBundles();
+      assert.deepEqual(boot.failed, [], '真实 boot 链无失败插件');
+      assert.ok(boot.applied.includes('@juscite/dsh-docs/client'), 'docs 客户端经 boot 链装载');
+      assert.equal(boot.snapshot['legal-research.result.actions'], 2, 'boot 后法研结果动作槽登记 2 项');
+      const slotEntries = harness.listSlotEntries('legal-research.result.actions');
+      assert.deepEqual(slotEntries.map((entry) => [entry.decl.id, entry.decl.scope, entry.decl.order]), [
+        ['docs-export-research-word', 'application', 20], ['docs-export-research-html', 'application', 30],
+      ], '槽登记项 id/scope/order 正确');
+      harness.resetClientSession();
+      assert.equal(harness.listSlotEntries('legal-research.result.actions').length, 2, 'application scope 动作跨会话保持');
+      // SlotOutlet 真实渲染两动作（原法研页工具栏挂点）
+      const bootContainer = doc.createElement('div');
+      doc.body.appendChild(bootContainer);
+      const bootRoot = harness.createRoot(bootContainer);
+      bootRoot.render(harness.React.createElement(harness.SlotOutlet, {
+        slot: 'legal-research.result.actions',
+        ownerProps: { reportKind: 'legal-research', recordId: 'rec-slot', title: '合成槽标题', markdown: '# 槽标题\n\n## 一\n\n正文\n\n## 二\n\n尾部', reportRevision: 4, recordStatus: 'done', threadId: 't', turnId: null },
+      }));
+      await waitFor(() => bootContainer.querySelector('[data-export-word-button]') && bootContainer.querySelector('[data-export-html-button]'), 'SlotOutlet 渲染两动作', 15000);
+      assert.ok(bootContainer.querySelector('[data-export-word-version="4"]') && bootContainer.querySelector('[data-export-html-version="4"]'), '两动作消费真实 ownerProps（版本）');
+      assert.ok(bootContainer.innerHTML.includes('导出 Word') && bootContainer.innerHTML.includes('导出 HTML'), '工具栏并列两动作按钮');
+      bootRoot.unmount();
+      bootContainer.remove();
+      assert.ok(runtimeCalls.includes('/v1/dsh/client-bundles'), 'boot 经真实 client-bundles 面');
+    }
+    // 外壳源码接线（8 个真实 props / SlotOutlet / 无旧 IPC 复活）
+    const panelSource = readFileSync(join(repo, 'shell-source', 'src', 'renderer', 'src', 'components', 'legal-research', 'LegalResearchPanel.tsx'), 'utf8');
+    assert.ok(panelSource.includes("import { SlotOutlet } from '../../slots/SlotOutlet'"), 'LegalResearchPanel import SlotOutlet');
+    assert.ok(panelSource.includes('slot="legal-research.result.actions"'), 'LegalResearchPanel 挂法研结果动作槽');
+    for (const propName of ['reportKind:', 'recordId:', 'title:', 'markdown:', 'reportRevision:', 'recordStatus:', 'threadId:', 'turnId:']) {
+      assert.ok(panelSource.includes(propName), 'LegalResearchPanel 传真实 prop：' + propName);
+    }
+    assert.ok(panelSource.includes('resolveLegalResearchMarkdown(activeRecord)'), 'markdown 取完整终稿 editedSummary ?? summary');
+    assert.ok(!panelSource.includes('exportLegalResearchToWord') && !panelSource.includes('exportMarkdownDocument'), '旧 Word/Markdown export IPC 未复活');
+    const bootSource = readFileSync(join(repo, 'shell-source', 'src', 'renderer', 'src', 'slots', 'plugin-client-boot.ts'), 'utf8');
+    assert.ok(bootSource.includes("'legal-research.result.actions'"), 'plugin-client-boot application scope 白名单准入新族');
+    const registrySource = readFileSync(join(repo, 'shell-source', 'src', 'renderer', 'src', 'slots', 'slot-registry.ts'), 'utf8');
+    assert.ok(registrySource.includes("'legal-research.result.actions'"), 'slot-registry SLOT_KEYS 声明新族');
+    assert.ok(!/KEYED_SLOT_KEYS[^\n]*legal-research\.result\.actions/.test(registrySource), 'KEYED_SLOT_KEYS 不含新族');
+    // 来源/许可/打包声明
+    const docsPkg = JSON.parse(readFileSync(join(repo, 'plugins', 'dsh-engine', 'docs', 'package.json'), 'utf8'));
+    for (const entry of ['client/src/report-html.tsx', 'client/src/entry.tsx', 'tsdown.config.ts']) assert.ok(docsPkg.files.includes(entry), 'docs/package.json files 含 ' + entry);
+    assert.equal(docsPkg.devDependencies['react-markdown'], '10.1.0', '声明 react-markdown 10.1.0');
+    assert.equal(docsPkg.devDependencies['remark-gfm'], '4.0.1', '声明 remark-gfm 4.0.1');
+    assert.ok(/^\^?19\./.test(docsPkg.devDependencies['react-dom']), '声明 react-dom 宿主 19 系');
+    assert.ok(!docsPkg.dependencies['react-dom'] && !docsPkg.dependencies['react-markdown'] && !docsPkg.dependencies['remark-gfm'], '宿主闭包 dependencies 不夹带前端构建期库（避免 bridge_bad_manifest）');
+    assert.ok(existsSync(join(repo, 'plugins', 'dsh-engine', 'docs', 'tsdown.config.ts')), 'tsdown.config.ts 在档');
+    const provenance = readFileSync(join(repo, 'plugins', 'dsh-engine', 'PROVENANCE.md'), 'utf8');
+    assert.ok(provenance.includes('## P02-W58') && provenance.includes('PolyForm-Noncommercial-1.0.0') && provenance.includes('legal-reasoning'), 'PROVENANCE.md 登记 P02-W58 来源/许可');
+    const lexSource = readFileSync(join(repo, 'plugins', 'dsh-engine', 'cases', 'upstream', 'legal-reasoning', 'SOURCE.md'), 'utf8');
+    assert.ok(lexSource.includes('P02-W58（R006）'), 'legal-reasoning SOURCE.md 追加 R006 说明');
+    const reportSourceText = readFileSync(join(repo, 'plugins', 'dsh-engine', 'docs', 'client', 'src', 'report-html.tsx'), 'utf8');
+    assert.ok(reportSourceText.includes('buildReportHtml') && reportSourceText.includes('DOMParser'), 'report-html.tsx 用浏览器原生 DOMParser');
+    // 现 probe-docx-editor-host 回归在独测命令中另跑（施工单点名）。
+  } finally {
+    try { if (dom) dom.window.close(); } catch { /* 幂等 */ }
+    restoreGlobals();
+    if (dom && typeof dom.window === 'undefined') { /* noop */ }
+    if (negRig) { try { await negRig.close(); } catch { /* 幂等 */ } }
+    if (rig) {
+      const mainRoot = rig.root;
+      try { await rig.close(); } catch { /* 幂等 */ }
+      try { fsx.rmSync(mainRoot, { recursive: true, force: true }); } catch { /* 幂等 */ }
+    }
+    for (const dir of tempDirs) { try { fsx.rmSync(dir, { recursive: true, force: true }); } catch { /* 幂等 */ } }
+    if (prevSkillRoots === undefined) delete process.env.JUSCITE_SKILL_ROOTS; else process.env.JUSCITE_SKILL_ROOTS = prevSkillRoots;
+    if (prevUserSkillRoot === undefined) delete process.env.JUSCITE_USER_SKILL_ROOT; else process.env.JUSCITE_USER_SKILL_ROOT = prevUserSkillRoot;
+    if (prevOfficePython === undefined) delete process.env.JUSCITE_OFFICE_PYTHON; else process.env.JUSCITE_OFFICE_PYTHON = prevOfficePython;
+    if (prevStageRoot === undefined) delete process.env.JUSCITE_PROBE_STAGE_ROOT; else process.env.JUSCITE_PROBE_STAGE_ROOT = prevStageRoot;
+    if (prevNodeEnv === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = prevNodeEnv;
+  }
+});

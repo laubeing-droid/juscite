@@ -844,6 +844,8 @@ function docsError(message, status = 400) {
 function docsErrorNamed(message, status, code) {
   const error = docsError(message, status)
   error.code = code
+  // 400 闭集归一后宿主按 reason_code 透传自定义具名码（沿用 apiRoute 注释契约）。
+  if (status === 400) error.reasonCode = code
   return error
 }
 
@@ -1585,7 +1587,8 @@ export function openDocsDatabase(dbPath) {
       body TEXT NOT NULL DEFAULT '',
       placeholders TEXT NOT NULL DEFAULT '[]',
       created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL
+      updated_at TEXT NOT NULL,
+      export_blocks TEXT NOT NULL DEFAULT '{}'
     );
 
     CREATE TABLE IF NOT EXISTS doc_renders (
@@ -1701,6 +1704,9 @@ function migrateDocumentsSchema(db) {
   const versions = new Set(db.prepare('PRAGMA table_info(doc_versions)').all().map((column) => column.name))
   if (!versions.has('display_name')) db.exec('ALTER TABLE doc_versions ADD COLUMN display_name TEXT')
   if (!versions.has('attachment_path')) db.exec("ALTER TABLE doc_versions ADD COLUMN attachment_path TEXT NOT NULL DEFAULT ''")
+  // P02-W58 K0487：报告模板导出区块字段（六区块 case_summary/catalog/evidence/qa/static/attachments）。
+  const templateColumns = new Set(db.prepare('PRAGMA table_info(doc_templates)').all().map((column) => column.name))
+  if (!templateColumns.has('export_blocks')) db.exec("ALTER TABLE doc_templates ADD COLUMN export_blocks TEXT NOT NULL DEFAULT '{}'")
 }
 
 /**
@@ -1737,11 +1743,145 @@ function seedDefaultTemplates(db) {
  * @param {DatabaseSync} db - database handle from {@link openDocsDatabase}.
  * @param {string} dbPath - the database path (exports live next to it).
  */
+
+/* ── P02-W58（K0487）：报告模板导出区块（六区块 + 内置只读模板资产）──
+ * exportBlocks 小字段沿现模板 CRUD 存放（doc_templates.export_blocks JSON），
+ * 不建第二模板引擎；内置报告模板资产只读，更新/删除具名 409，另存副本经
+ * createTemplate({copyFrom}) 落为普通自定义模板。 */
+const REPORT_EXPORT_BLOCK_KINDS = ['case_summary', 'catalog', 'evidence', 'qa', 'static', 'attachments']
+const BUILTIN_REPORT_TEMPLATES = Object.freeze([
+  {
+    id: 'builtin-report-case',
+    name: '案件报告（内置模板）',
+    kind: '报告模板',
+    body: `# {{案件名称}} 案件报告
+
+## 一、案件概况
+
+本报告按内置报告模板生成；事实、证据与待核事项分块列示，组稿不等于法律结论已核。
+
+## 二、证据与待核
+
+以下按所选导出区块列出材料快照与待核事项。`,
+    placeholders: ['案件名称'],
+    revision: 1,
+    docx_document_id: '',
+    field_schema: {},
+    title_template: '',
+    default_values: {},
+    engine: 'text',
+    theme_ref: {},
+    frame_ref: {},
+    exportBlocks: {
+      blocks: ['case_summary', 'catalog', 'evidence', 'qa', 'static', 'attachments'],
+      required: ['evidence'],
+      evidenceStatusFilter: [],
+    },
+    builtin: true,
+    readonly: true,
+  },
+  {
+    id: 'builtin-report-evidence',
+    name: '证据分析报告（内置模板）',
+    kind: '报告模板',
+    body: `# {{案件名称}} 证据分析报告
+
+## 一、证据目录
+
+以下为本案证据表快照；状态过滤只作用于证据表本身，不改变其他区块。
+
+## 二、待核与附件
+
+缺原文或来源未核的法条与事实保留待核，不代填、不编造。`,
+    placeholders: ['案件名称'],
+    revision: 1,
+    docx_document_id: '',
+    field_schema: {},
+    title_template: '',
+    default_values: {},
+    engine: 'text',
+    theme_ref: {},
+    frame_ref: {},
+    exportBlocks: {
+      blocks: ['evidence', 'catalog', 'qa', 'attachments'],
+      required: ['evidence'],
+      evidenceStatusFilter: [],
+    },
+    builtin: true,
+    readonly: true,
+  },
+])
+
+function builtinReportTemplate(id) {
+  const key = str(id)
+  if (key === '') return undefined
+  const found = BUILTIN_REPORT_TEMPLATES.find((template) => template.id === key)
+  if (!found) return undefined
+  return {
+    ...found,
+    placeholders: [...found.placeholders],
+    field_schema: { ...found.field_schema },
+    default_values: { ...found.default_values },
+    theme_ref: { ...found.theme_ref },
+    frame_ref: { ...found.frame_ref },
+    exportBlocks: normalizeExportBlocks(found.exportBlocks),
+  }
+}
+
+/** exportBlocks 校验/归一：{blocks[], required[], evidenceStatusFilter[]}；未知区块具名拒。 */
+function normalizeExportBlocks(input, { strict = false } = {}) {
+  const empty = { blocks: [], required: [], evidenceStatusFilter: [] }
+  if (input === undefined || input === null) return empty
+  let raw = input
+  if (typeof raw === 'string') {
+    const text = raw.trim()
+    if (text === '') return empty
+    try { raw = JSON.parse(text) } catch {
+      if (strict) throw docsError('export_blocks 必须是合法 JSON 对象', 400)
+      return empty
+    }
+  }
+  if (Array.isArray(raw)) raw = { blocks: raw }
+  if (typeof raw !== 'object' || raw === null) {
+    if (strict) throw docsError('exportBlocks 必须是对象或区块数组', 400)
+    return empty
+  }
+  const blocks = []
+  for (const item of Array.isArray(raw.blocks) ? raw.blocks : []) {
+    const kind = str(item)
+    if (!REPORT_EXPORT_BLOCK_KINDS.includes(kind)) {
+      if (strict) throw docsError(`未知导出区块：${kind}（仅支持 ${REPORT_EXPORT_BLOCK_KINDS.join('/')}）`, 400)
+      continue
+    }
+    if (!blocks.includes(kind)) blocks.push(kind)
+  }
+  const required = []
+  for (const item of Array.isArray(raw.required) ? raw.required : []) {
+    const kind = str(item)
+    if (!blocks.includes(kind)) {
+      if (strict) throw docsError(`必选区块必须在 blocks 内：${kind}`, 400)
+      continue
+    }
+    if (!required.includes(kind)) required.push(kind)
+  }
+  const filterRaw = raw.evidenceStatusFilter ?? raw.evidence_status_filter ?? []
+  const evidenceStatusFilter = []
+  if (Array.isArray(filterRaw)) {
+    for (const item of filterRaw) {
+      const value = str(item)
+      if (value !== '' && !evidenceStatusFilter.includes(value)) evidenceStatusFilter.push(value)
+    }
+  } else if (typeof filterRaw === 'string' && filterRaw.trim() !== '') {
+    evidenceStatusFilter.push(filterRaw.trim())
+  }
+  return { blocks, required, evidenceStatusFilter }
+}
+
 export function createDocsService(db, dbPath) {
   const exportsDir = join(dirname(dbPath), 'exports')
   const templateSelect = `
     SELECT id, name, kind, body, placeholders, revision, docx_document_id, field_schema,
-           title_template, default_values, engine, theme_ref, frame_ref, created_at, updated_at
+           title_template, default_values, engine, theme_ref, frame_ref, export_blocks, created_at, updated_at
       FROM doc_templates
   `
   const renderSelect = `
@@ -1776,6 +1916,10 @@ export function createDocsService(db, dbPath) {
     // P02-W02：主题/frame 元数据引用（JSON 列；老模板保缺省 {}）。
     theme_ref: parseJsonObjectOrEmpty(row.theme_ref),
     frame_ref: parseJsonObjectOrEmpty(row.frame_ref),
+    // P02-W58 K0487：报告模板导出区块配置（旧模板默认空区块）；内置模板只读标记见常量资产。
+    exportBlocks: normalizeExportBlocks(row.export_blocks),
+    builtin: false,
+    readonly: false,
     created_at: row.created_at,
     updated_at: row.updated_at,
   }
@@ -1822,6 +1966,9 @@ export function createDocsService(db, dbPath) {
     source_mode: (row.attachment_path ?? '') ? 'preserved_original' : 'text_only',
   }
   const getTemplateRow = (id) => toTemplate(db.prepare(`${templateSelect} WHERE id = ?`).get(str(id)))
+  const assertMutableTemplate = (templateId) => {
+    if (builtinReportTemplate(templateId)) throw docsErrorNamed('内置报告模板只读，不能修改或删除；请先另存为自定义副本', 409, 'builtin_template_readonly')
+  }
   const getRenderRow = (id) => toRender(db.prepare(`${renderSelect} WHERE id = ?`).get(str(id)))
   const getDocumentRow = (id) => toDocument(db.prepare(`${documentSelect} WHERE id = ?`).get(str(id)))
   /** Copy the current state of one document into `doc_versions` before overwriting it. */
@@ -1844,6 +1991,19 @@ export function createDocsService(db, dbPath) {
       return db.prepare(`${templateSelect} ORDER BY updated_at DESC, rowid ASC`).all().map(toTemplate)
     },
 
+    /** P02-W58 K0487：内置只读报告模板资产（含六区块 exportBlocks；不混入 doc_templates 计数）。 */
+    listBuiltinReportTemplates() {
+      return BUILTIN_REPORT_TEMPLATES.map((template) => builtinReportTemplate(template.id))
+    },
+
+    /** P02-W58 K0487：报告模板目录 = 内置只读模板 + 配置了 exportBlocks 的自定义模板。 */
+    listReportTemplates() {
+      const builtin = this.listBuiltinReportTemplates()
+      const custom = db.prepare(`${templateSelect} ORDER BY updated_at DESC, rowid ASC`).all().map(toTemplate)
+        .filter((template) => template.exportBlocks.blocks.length > 0 || template.kind === '报告模板')
+      return [...builtin, ...custom]
+    },
+
     /**
      * Read one template by id.
      * P02-W01（fixed_contract.metadata_rules）：docx_document_id 非空时经
@@ -1854,6 +2014,8 @@ export function createDocsService(db, dbPath) {
     getTemplate(id) {
       const templateId = str(id)
       if (templateId === '') throw docsError('缺少模板 id', 400)
+      const builtin = builtinReportTemplate(templateId)
+      if (builtin !== undefined) return builtin
       const template = getTemplateRow(templateId)
       if (template === undefined) throw docsError(`模板不存在: ${templateId}`, 404)
       if (template.docx_document_id !== '') template.source_revision = this.getDocument(template.docx_document_id).revision
@@ -1873,33 +2035,38 @@ export function createDocsService(db, dbPath) {
      *   default_values?: object, defaultValues?: object }} input
      */
     createTemplate(input = {}) {
-      const templateName = str(input?.name)
+      const copyFromId = str(input?.copyFrom ?? input?.copy_from ?? input?.copyFromTemplateId ?? input?.copy_from_template_id)
+      const source = copyFromId !== '' ? this.getTemplate(copyFromId) : undefined
+      const templateName = str(input?.name) || (source ? `${source.name}（副本）` : '')
       if (templateName === '') throw docsError('模板名称不能为空', 400)
-      const body = bodyText(input?.body ?? '')
-      const docxDocumentId = str(input?.docx_document_id ?? input?.docxDocumentId)
-      const engine = str(input?.engine) || (docxDocumentId !== '' ? 'legacy' : 'text')
+      const body = bodyText(input?.body ?? source?.body ?? '')
+      const docxDocumentId = str(input?.docx_document_id ?? input?.docxDocumentId) || str(source?.docx_document_id)
+      const engine = str(input?.engine) || str(source?.engine) || (docxDocumentId !== '' ? 'legacy' : 'text')
       if (!['text', 'legacy', 'docxtpl', 'mixed'].includes(engine)) throw docsError(`engine 只能是 text/legacy/docxtpl/mixed: ${engine}`, 400)
       if (body.trim() === '' && docxDocumentId === '') throw docsError('模板正文不能为空', 400)
-      const placeholders = body.trim() === '' ? [] : normalizePlaceholders(input?.placeholders, body)
-      const fieldSchema = input?.field_schema ?? input?.fieldSchema
-      const defaultValues = input?.default_values ?? input?.defaultValues
+      const placeholders = body.trim() === '' ? [] : normalizePlaceholders(input?.placeholders ?? source?.placeholders, body)
+      const fieldSchema = input?.field_schema ?? input?.fieldSchema ?? source?.field_schema
+      const defaultValues = input?.default_values ?? input?.defaultValues ?? source?.default_values
       if (fieldSchema !== undefined && fieldSchema !== null && (typeof fieldSchema !== 'object' || Array.isArray(fieldSchema))) throw docsError('field_schema 必须是对象', 400)
       if (defaultValues !== undefined && defaultValues !== null && (typeof defaultValues !== 'object' || Array.isArray(defaultValues))) throw docsError('default_values 必须是对象', 400)
       // P02-W02：主题/frame 元数据引用（JSON 列存引用，不改老字段）。
-      const themeRef = input?.theme_ref ?? input?.themeRef
-      const frameRef = input?.frame_ref ?? input?.frameRef
+      const themeRef = input?.theme_ref ?? input?.themeRef ?? source?.theme_ref
+      const frameRef = input?.frame_ref ?? input?.frameRef ?? source?.frame_ref
       if (themeRef !== undefined && themeRef !== null && (typeof themeRef !== 'object' || Array.isArray(themeRef))) throw docsError('theme_ref 必须是对象', 400)
       if (frameRef !== undefined && frameRef !== null && (typeof frameRef !== 'object' || Array.isArray(frameRef))) throw docsError('frame_ref 必须是对象', 400)
+      // P02-W58 K0487：导出区块字段（copyFrom 继承源模板区块，可显式覆盖）。
+      const exportBlocksInput = input?.export_blocks ?? input?.exportBlocks ?? source?.exportBlocks
+      const exportBlocks = normalizeExportBlocks(exportBlocksInput, { strict: exportBlocksInput !== undefined })
       const timestamp = nowIso()
       const id = newId('template')
       db.prepare(`INSERT INTO doc_templates
         (id, name, kind, body, placeholders, revision, docx_document_id, field_schema,
-         title_template, default_values, engine, theme_ref, frame_ref, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
-        id, templateName, str(input?.kind), body, JSON.stringify(placeholders), docxDocumentId,
-        JSON.stringify(fieldSchema ?? {}), str(input?.title_template ?? input?.titleTemplate),
+         title_template, default_values, engine, theme_ref, frame_ref, export_blocks, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+        id, templateName, str(input?.kind ?? source?.kind), body, JSON.stringify(placeholders), docxDocumentId,
+        JSON.stringify(fieldSchema ?? {}), str(input?.title_template ?? input?.titleTemplate ?? source?.title_template),
         JSON.stringify(defaultValues ?? {}), engine, JSON.stringify(themeRef ?? {}),
-        JSON.stringify(frameRef ?? {}), timestamp, timestamp,
+        JSON.stringify(frameRef ?? {}), JSON.stringify(exportBlocks), timestamp, timestamp,
       )
       return getTemplateRow(id)
     },
@@ -1913,6 +2080,7 @@ export function createDocsService(db, dbPath) {
     updateTemplate(id, patchIn = {}) {
       const templateId = str(id)
       if (templateId === '') throw docsError('缺少模板 id', 400)
+      assertMutableTemplate(templateId)
       const existing = getTemplateRow(templateId)
       if (existing === undefined) throw docsError(`模板不存在: ${templateId}`, 404)
       const patch = patchIn ?? {}
@@ -1982,6 +2150,11 @@ export function createDocsService(db, dbPath) {
         fields.push('frame_ref = ?')
         params.push(JSON.stringify(frameRef ?? {}))
       }
+      // P02-W58 K0487：导出区块配置（与现模板 CRUD 同字段面）。
+      if (patch.export_blocks !== undefined || patch.exportBlocks !== undefined) {
+        fields.push('export_blocks = ?')
+        params.push(JSON.stringify(normalizeExportBlocks(patch.export_blocks ?? patch.exportBlocks, { strict: true })))
+      }
       if (fields.length === 0) return existing
       // P02-W01：模板元数据每次实际修改 revision+1（老调用改 name/kind/body
       // 同样计数——"实际修改"以落到本函数的 patch 字段为准）。
@@ -2000,6 +2173,7 @@ export function createDocsService(db, dbPath) {
     deleteTemplate(id) {
       const templateId = str(id)
       if (templateId === '') throw docsError('缺少模板 id', 400)
+      assertMutableTemplate(templateId)
       if (getTemplateRow(templateId) === undefined) throw docsError(`模板不存在: ${templateId}`, 404)
       db.prepare('DELETE FROM doc_templates WHERE id = ?').run(templateId)
       return { ok: true, id: templateId }
@@ -5452,6 +5626,7 @@ export function apply(ctx, config) {
     governance:db.prepare("SELECT count(DISTINCT document_id) n FROM document_members WHERE document_id IN (SELECT value FROM json_each(?))").get(ids).n,
     ok: true,
     templates: docs.listTemplates(),
+    builtinReportTemplates: docs.listBuiltinReportTemplates(),
     renders: docs.listRenders({ limit: 20 }),
     documents,
     stats: docs.stats(),
@@ -6969,4 +7144,323 @@ export function apply(ctx, config) {
       rmSync(directory, { recursive: true, force: true })
     }
   })
+  // ── P02-W58（A0720/A0816/K0487/R006）──────────────────────────────────────
+  // Word 导出共用叶子：完整 Markdown 写本次唯一临时 .md → documentSkillExecute 文件参数
+  // 模式（--input/--output/--profile，不传顶层 content/outputPath/profile，不碰 200000
+  // 字符 inline 上限）→ 严格 output.status==='ok' && !isError → 读真实 DOCX 字节；
+  // finally 只清本次两个已知临时件，不清旧导出或导出目录内其他文件。
+  async function exportMarkdownDocx({ markdown, title, filenameBase, workspace, signal }) {
+    const exportsDir = docs.exportRoot()
+    mkdirSync(exportsDir, { recursive: true })
+    const unique = newId('md-export')
+    const mdPath = join(exportsDir, `.${unique}.md`)
+    const docxPath = join(exportsDir, `.${unique}.docx`)
+    try {
+      writeFileSync(mdPath, markdown, { encoding: 'utf8', mode: 0o600 })
+      const outcome = await documentSkillExecute({
+        kind: 'docx',
+        operation: 'from-markdown',
+        args: ['--input', mdPath, '--output', docxPath, '--profile', 'legal-default'],
+      }, { workspace: workspace || exportsDir, signal })
+      const output = outcome?.output ?? {}
+      if (outcome?.isError === true || output.status !== 'ok') {
+        throw docsErrorNamed(`Word 导出未完成：${str(output.error) || 'document worker 未返回 ok'}`, 502, 'research_export_failed')
+      }
+      if (!existsSync(docxPath)) throw docsErrorNamed('Word 导出未产生真实 DOCX 文件', 502, 'research_export_empty')
+      const bytes = readFileSync(docxPath)
+      if (bytes.length < 8 || bytes.subarray(0, 2).toString('ascii') !== 'PK') {
+        throw docsErrorNamed('Word 导出产物不是有效 DOCX', 502, 'research_export_invalid_docx')
+      }
+      const filename = safeExportName('', filenameBase || title || '导出文档', 'docx')
+      return {
+        filename,
+        mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        contentBase64: bytes.toString('base64'),
+      }
+    } finally {
+      for (const path of [mdPath, docxPath]) {
+        try { unlinkSync(path) } catch { /* 已不存在则幂等 */ }
+      }
+    }
+  }
+
+  // A0720：法研结果工具栏 Word 导出单 P 叶子（不建模板/render/研究副库，不改 exportRender）。
+  apiRoute('/research-export-word', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    const markdown = typeof body.markdown === 'string' ? body.markdown : ''
+    const title = str(body.title)
+    if (markdown.trim() === '') throw docsErrorNamed('导出正文不能为空', 400, 'research_export_markdown_missing')
+    if (title === '') throw docsErrorNamed('导出标题不能为空', 400, 'research_export_title_missing')
+    const revisionRaw = body.reportRevision ?? body.report_revision
+    const revisionTag = revisionRaw !== undefined && revisionRaw !== null && String(revisionRaw) !== ''
+      ? `-r${str(String(revisionRaw))}` : '-rdraft'
+    const exported = await exportMarkdownDocx({
+      markdown, title,
+      filenameBase: `${title}${revisionTag}`,
+      workspace: docs.exportRoot(),
+      signal: request.signal,
+    })
+    return json({
+      ok: true, filename: exported.filename, mimeType: exported.mimeType, contentBase64: exported.contentBase64,
+      recordId: str(body.recordId ?? body.record_id), reportRevision: revisionRaw ?? null,
+    })
+  })
+
+  /* ── K0487：报告模板区块导出（六区块；状态过滤只适用证据表；缺项具名；快照走 cases 公开面）── */
+  const reportCell = (value) => str(String(value ?? '')).replace(/\|/g, '\\|').replace(/\r?\n/g, ' ').slice(0, 400)
+  const reportTable = (headers, rows) => [
+    `| ${headers.join(' | ')} |`,
+    `|${headers.map(() => '---').join('|')}|`,
+    ...rows.map((row) => `| ${row.join(' | ')} |`),
+  ]
+  function renderReportBlock(kind, snapshot, evidenceAll) {
+    const lines = []
+    if (kind === 'case_summary') {
+      const c = snapshot.case && typeof snapshot.case === 'object' ? snapshot.case : {}
+      lines.push('## 案件概况', '')
+      const rows = [
+        ['案件', c.title ?? c.name ?? snapshot.caseTitle ?? ''],
+        ['案号', c.case_no ?? c.caseNo ?? ''],
+        ['法院', c.court ?? ''],
+        ['状态', c.case_status ?? c.status ?? ''],
+        ['摘要', c.summary ?? c.case_summary ?? snapshot.caseSummary ?? ''],
+      ].filter(([, value]) => str(String(value ?? '')) !== '')
+      if (rows.length === 0) lines.push('（未提供案件概况）')
+      else for (const [label, value] of rows) lines.push(`- ${label}：${str(String(value))}`)
+      return lines.join('\n')
+    }
+    if (kind === 'catalog') {
+      const catalogRows = Array.isArray(snapshot.catalog?.rows) ? snapshot.catalog.rows
+        : Array.isArray(snapshot.catalog) ? snapshot.catalog : evidenceAll
+      lines.push('## 证据目录', '')
+      lines.push(...reportTable(['序号', '证据名称', '来源', '证明目的', '状态'], catalogRows.map((row, index) => [
+        String(index + 1),
+        reportCell(row?.name ?? row?.title ?? ''),
+        reportCell(row?.source ?? row?.originalLocation ?? ''),
+        reportCell(row?.proof ?? row?.purpose ?? row?.content ?? ''),
+        reportCell(row?.status ?? row?.selectionStatus ?? row?.tag ?? ''),
+      ])))
+      if (catalogRows.length === 0) lines.push('（无目录记录）')
+      return lines.join('\n')
+    }
+    if (kind === 'qa') {
+      const qa = Array.isArray(snapshot.qa) ? snapshot.qa : Array.isArray(snapshot.questions) ? snapshot.questions : []
+      lines.push('## 问答与核查', '')
+      if (qa.length === 0) lines.push('（未提供问答记录）')
+      for (const item of qa) {
+        if (item && typeof item === 'object') lines.push(`- 问：${str(String(item.question ?? item.q ?? ''))}　答：${str(String(item.answer ?? item.a ?? '待核'))}`)
+        else lines.push(`- ${str(String(item ?? ''))}`)
+      }
+      return lines.join('\n')
+    }
+    if (kind === 'static') {
+      const statics = Array.isArray(snapshot.static) ? snapshot.static
+        : Array.isArray(snapshot.staticSections) ? snapshot.staticSections
+          : snapshot.static && typeof snapshot.static === 'object' ? Object.entries(snapshot.static).map(([k, v]) => `${k}：${v}`)
+            : typeof snapshot.static === 'string' ? [snapshot.static] : []
+      lines.push('## 固定说明', '')
+      if (statics.length === 0) lines.push('（未提供固定说明）')
+      for (const item of statics) lines.push(`- ${str(String(item ?? ''))}`)
+      return lines.join('\n')
+    }
+    if (kind === 'attachments') {
+      const attachments = Array.isArray(snapshot.attachments) ? snapshot.attachments : []
+      lines.push('## 附件', '')
+      if (attachments.length === 0) lines.push('（未提供附件）')
+      for (const item of attachments) {
+        if (item && typeof item === 'object') lines.push(`- ${str(String(item.name ?? item.title ?? item.sourceId ?? '附件'))}${item.pages ? `（${item.pages} 页）` : ''}${item.note ? `：${str(String(item.note))}` : ''}`)
+        else lines.push(`- ${str(String(item ?? ''))}`)
+      }
+      return lines.join('\n')
+    }
+    return ''
+  }
+  function buildReportTemplateMarkdown(template, rawSnapshot, options = {}) {
+    const snapshot = rawSnapshot && typeof rawSnapshot === 'object' ? rawSnapshot : {}
+    const blocks = Array.isArray(template.exportBlocks?.blocks) ? template.exportBlocks.blocks : []
+    const required = Array.isArray(template.exportBlocks?.required) ? template.exportBlocks.required : []
+    const evidenceAll = (Array.isArray(snapshot.evidence) ? snapshot.evidence : []).map((row) => (row && typeof row === 'object' ? row : { name: String(row ?? '') }))
+    const overrideFilter = Array.isArray(options.evidenceStatusFilter) ? options.evidenceStatusFilter.map(String).filter(Boolean) : []
+    const filter = overrideFilter.length ? overrideFilter : (template.exportBlocks?.evidenceStatusFilter ?? [])
+    const statusOf = (row) => str(String(row?.status ?? row?.selectionStatus ?? row?.approvalStatus ?? row?.tag ?? ''))
+    const evidenceRows = filter.length ? evidenceAll.filter((row) => filter.includes(statusOf(row))) : evidenceAll
+    const missing = []
+    const caseTitle = str(String(options.caseTitle ?? snapshot.case?.title ?? snapshot.case?.name ?? snapshot.caseTitle ?? ''))
+    const vars = {
+      案件名称: caseTitle || '（案件名称待补）',
+      案件: caseTitle || '（案件名称待补）',
+      ...(snapshot.vars && typeof snapshot.vars === 'object' ? snapshot.vars : {}),
+    }
+    const placeholdersSeen = []
+    let body = typeof template.body === 'string' ? template.body : ''
+    body = body.replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (match, key) => {
+      if (Object.hasOwn(vars, key)) return String(vars[key] ?? '')
+      if (!placeholdersSeen.includes(key)) {
+        placeholdersSeen.push(key)
+        missing.push({ block: 'template', code: 'missing_variable', name: key, message: `模板变量缺失：${key}` })
+      }
+      return match
+    })
+    const sections = []
+    for (const kind of blocks) {
+      if (kind === 'evidence') {
+        const evidenceRequired = required.includes('evidence')
+        const section = ['## 证据表', '']
+        if (filter.length) section.push(`> 状态过滤：${filter.join('、')}（仅适用于证据表）`, '')
+        section.push(...reportTable(['序号', '证据名称', '来源', '状态'], evidenceRows.map((row, index) => [
+          String(index + 1), reportCell(row.name ?? row.title ?? ''), reportCell(row.source ?? row.originalLocation ?? ''), reportCell(statusOf(row)),
+        ])))
+        if (evidenceRows.length === 0) {
+          section.push('（无匹配证据记录）')
+          if (evidenceRequired) {
+            section.push('> **【缺项】必选证据表为空**：未提供匹配的证据记录，待补材料后再出件。')
+            missing.push({ block: 'evidence', code: 'required_evidence_empty', message: '必选证据表为空' })
+          }
+        }
+        sections.push(section.join('\n'))
+      } else {
+        const rendered = renderReportBlock(kind, snapshot, evidenceAll)
+        if (rendered) sections.push(rendered)
+      }
+    }
+    return {
+      markdown: [body.trim(), ...sections].filter(Boolean).join('\n\n') + '\n',
+      missing, blocks, required,
+      evidenceStatusFilter: filter, evidenceCount: evidenceAll.length, filteredEvidenceCount: evidenceRows.length,
+      filteredOut: evidenceAll.length - evidenceRows.length,
+    }
+  }
+  async function loadReportSnapshot(body, request) {
+    const snapshot = body.snapshot && typeof body.snapshot === 'object' && !Array.isArray(body.snapshot) ? { ...body.snapshot } : {}
+    const caseId = str(body.caseId ?? body.case_id ?? snapshot.caseId ?? snapshot.case?.id)
+    if (caseId !== '') {
+      // 只走 cases 公开面取快照（workbench/case、evidence?caseId=），不私读 cases 数据库。
+      if (!snapshot.case) {
+        const detail = await businessRequest('/v1/dsh/plugin-api/api/juscite-cases/workbench/case?id=' + encodeURIComponent(caseId),
+          undefined, request.headers, request.signal)
+        snapshot.case = detail?.case ?? detail
+      }
+      if (!Array.isArray(snapshot.evidence)) {
+        const list = await businessRequest('/v1/dsh/plugin-api/api/juscite-cases/evidence?caseId=' + encodeURIComponent(caseId),
+          undefined, request.headers, request.signal)
+        snapshot.evidence = Array.isArray(list?.evidence) ? list.evidence : []
+      }
+    }
+    return { snapshot, caseId }
+  }
+  apiRoute('/report-templates', ['GET', 'HEAD'], () => {
+    const templates = docs.listReportTemplates()
+    return json({
+      ok: true, templates,
+      builtin: templates.filter((template) => template.builtin),
+      custom: templates.filter((template) => !template.builtin),
+    })
+  })
+  apiRoute('/report-templates/export', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    const templateId = str(body.templateId ?? body.template_id ?? body.id)
+    if (templateId === '') throw docsErrorNamed('缺少报告模板 id', 400, 'report_template_missing')
+    const template = docs.getTemplate(templateId)
+    if (!Array.isArray(template.exportBlocks?.blocks) || template.exportBlocks.blocks.length === 0) {
+      throw docsErrorNamed('模板未配置导出区块（exportBlocks）', 400, 'export_blocks_missing')
+    }
+    const { snapshot, caseId } = await loadReportSnapshot(body, request)
+    const built = buildReportTemplateMarkdown(template, snapshot, {
+      caseTitle: body.caseTitle ?? body.case_title,
+      evidenceStatusFilter: Array.isArray(body.evidenceStatusFilter ?? body.evidence_status_filter)
+        ? (body.evidenceStatusFilter ?? body.evidence_status_filter) : undefined,
+    })
+    const report = {
+      ok: true, templateId: template.id, templateName: template.name, builtin: Boolean(template.builtin),
+      caseId, blocks: built.blocks, required: built.required,
+      evidenceStatusFilter: built.evidenceStatusFilter, filteredOut: built.filteredOut,
+      evidenceCount: built.evidenceCount, filteredEvidenceCount: built.filteredEvidenceCount,
+      missing: built.missing, markdown: built.markdown,
+    }
+    const format = str(body.format || 'md').toLowerCase()
+    if (format === 'docx') {
+      const titleBase = str(body.title) || str(snapshot.case?.title ?? snapshot.case?.name) || template.name
+      const exported = await exportMarkdownDocx({
+        markdown: built.markdown, title: titleBase,
+        filenameBase: `${titleBase}-${template.name}`,
+        workspace: docs.exportRoot(), signal: request.signal,
+      })
+      return json({ ...report, format: 'docx', filename: exported.filename, mimeType: exported.mimeType, contentBase64: exported.contentBase64 })
+    }
+    if (format === 'html') {
+      throw docsErrorNamed('报告 HTML 由客户端 buildReportHtml 生成；服务端导出请用 format=docx 或 md', 400, 'report_export_format_unsupported')
+    }
+    return json({ ...report, format: 'md' })
+  })
+
+  /* ── R006：阅卷草稿落 docs 路由（唯一正文库 = 现 docs documents/doc_versions）── */
+  function composeReviewDraftContent(baseContent, { scope, gaps }) {
+    const content = bodyText(baseContent)
+    const marker = '## 来源与待核范围'
+    if (content.includes(marker)) return content
+    const scopeText = Array.isArray(scope) ? scope.map((item) => String(item ?? '')).filter(Boolean).join('；') : str(scope)
+    const gapRows = (Array.isArray(gaps) ? gaps : []).map((item) => {
+      if (typeof item === 'string') return item.trim()
+      if (!item || typeof item !== 'object') return ''
+      const kind = str(item.kind ?? item.code ?? 'pending')
+      const detail = str(String(item.text ?? item.message ?? item.citation ?? item.issue ?? ''))
+      return detail ? `${kind}：${detail}` : kind
+    }).filter(Boolean)
+    return [
+      content,
+      '',
+      '',
+      marker,
+      '',
+      `- 范围：${scopeText || '按已确认输入与所选材料版本组稿（未声称通读全卷）'}`,
+      gapRows.length ? '- 待核事项（留待核，不代填、不冒称已核）：' : '- 待核事项：无（章节齐全仍不视为法律已核）',
+      ...gapRows.map((row) => `  - ${row}`),
+    ].join('\n')
+  }
+  apiRoute('/case-review/draft', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    const caseId = str(body.caseId ?? body.case_id)
+    if (caseId === '') throw docsErrorNamed('缺少 caseId', 400, 'case_review_case_missing')
+    const content = typeof body.content === 'string' ? body.content : ''
+    if (content.trim() === '') throw docsErrorNamed('阅卷草稿正文不能为空', 400, 'case_review_content_missing')
+    const scope = body.scope ?? ''
+    const gaps = Array.isArray(body.gaps) ? body.gaps : (Array.isArray(body.pending) ? body.pending : [])
+    const persisted = composeReviewDraftContent(content, { scope, gaps })
+    const documentId = str(body.documentId ?? body.document_id)
+    const title = str(body.title) || `阅卷报告草稿：${caseId}`
+    let document
+    let created = false
+    try {
+      if (documentId !== '') {
+        const expectedRevision = body.expectedRevision ?? body.expected_revision
+        if (expectedRevision === undefined || expectedRevision === null) {
+          throw docsErrorNamed('修改阅卷草稿须带 expectedRevision（绑定读取时 revision）', 400, 'case_review_revision_required')
+        }
+        document = docs.updateDocument(documentId, {
+          expected_revision: Number(expectedRevision),
+          content: persisted,
+          ...(str(body.title) ? { title: str(body.title) } : {}),
+          note: str(body.note) || `阅卷草稿保存（源版本 ${str(body.sourceRevision ?? body.source_revision) || '未标'}）`,
+        })
+      } else {
+        document = docs.createDocument({
+          caseId, title, kind: '阅卷报告', content: persisted,
+          artifact_role: 'deliverable', source_of: `case-review:${caseId}`,
+          deliverable_batch: `case-review-${caseId}`,
+        })
+        created = true
+      }
+    } catch (error) {
+      if (error?.docsStatus === 409 && !error.code) error.code = 'document_revision_conflict'
+      throw error
+    }
+    const stored = docs.getDocument(document.id)
+    if (stored.content !== persisted) throw docsErrorNamed('阅卷草稿回读不一致', 502, 'case_review_persist_mismatch')
+    return json({
+      ok: true, created, documentId: stored.id, revision: stored.revision,
+      content: stored.content, scope, gaps,
+      sourceRevision: body.sourceRevision ?? body.source_revision ?? null,
+    })
+  })
+
 }

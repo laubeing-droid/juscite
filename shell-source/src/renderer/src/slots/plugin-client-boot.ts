@@ -150,8 +150,9 @@ function buildClientCtx(pluginId: string, disposers: Array<() => void>, pluginSe
           throw new Error('bridge_bad_slot_registration: register requires a component factory (props => element)')
         }
         if (decl.scope !== undefined && (decl.scope !== 'session' && decl.scope !== 'application'
-          || decl.scope === 'application' && !['sidebar.pages', 'sidebar.identity', 'application.toolbar'].includes(decl.name))) {
-          throw new Error('bridge_bad_slot_registration: application scope is only available to application pages, sidebar identity and application toolbar')
+          // P02-W58：只准入同名新族 legal-research.result.actions（application scope 白名单 +1）。
+          || decl.scope === 'application' && !['sidebar.pages', 'sidebar.identity', 'application.toolbar', 'legal-research.result.actions'].includes(decl.name))) {
+          throw new Error('bridge_bad_slot_registration: application scope is only available to application pages, sidebar identity, application toolbar and legal-research result actions')
         }
         const normalized: DshSlotDeclaration = {
           name: decl.name,
