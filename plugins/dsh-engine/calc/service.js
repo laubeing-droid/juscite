@@ -15,6 +15,11 @@ import { runtimeJson } from './transport.js'
 const ARITHMETIC_METHODS = ['interest.simple', 'labor.severance_n', 'labor.overtime_tier', 'period.add_days', 'period.add_months', 'date.interval', 'amount.reading']
 const field = (key, label, example = '', type = 'string') => ({ key, label, type, example })
 export const METHOD_FIELDS = {
+  'interest.execution':[field('cases','执行案及逐段利率',[{caseId:'A',label:'合成案',principal_yuan:'1000',fee_yuan:'100',rate_segments:[{from:'2024-01-01',to:'2024-01-31',annual_rate_percent:'0',rate_source:'合成零息'}],delay_days_from:'2024-01-01',delay_days_to:'2024-01-31',delay_rate_locked:'1.75'}],'json'),
+    field('repayments','逐笔还款，未选案件另列',[{caseId:'A',date:'2024-01-01',amount_cents:'20000'}],'json'),
+    field('year_days','年日数（360 / 365 / actual）','365'),field('delay_basis','抵充顺序（fees_first / principal_first）','fees_first')],
+  'interest.day_count':[field('principal_yuan','本金（元）','1000'),field('segments','利率分段',[{from:'2024-01-01',to:'2024-12-31',annual_rate_percent:'5',rate_source:'合成约定'}],'json'),
+    field('year_days','年日数（360 / 365 / actual）','actual'),field('date_inclusion','首尾（both / neither / start）','both')],
   'court_fee.court_fee': [field('amount_yuan', '诉讼标的额（元）', '100000.00'), field('simplified', '按已确认简易程序减半', false, 'boolean')],
   'court_fee.preservation': [field('amount_yuan', '保全财产数额（元）', '100000.00')],
   'court_fee.execution': [field('amount_yuan', '执行金额（元）', '100000.00'), field('no_amount', '没有执行金额或价额', false, 'boolean'), field('flat_fee_yuan', '无金额时法院核定额（50至500元）', '50.00'), field('flat_fee_yuan_source', '无金额核定依据', '受理法院核定')],
@@ -207,6 +212,20 @@ export function registerCalculatorFace(ctx, config, calculateArithmetic) {
 
   const cached = () => db.prepare("SELECT records,checked_at FROM rate_cache WHERE id='lpr'").get()
   const records = () => [...rateData.records.filter((row) => row.era !== 'LPR'), ...(cached() ? JSON.parse(cached().records) : rateData.records.filter((row) => row.era === 'LPR'))]
+  db.exec('CREATE TABLE IF NOT EXISTS execution_owners(id TEXT PRIMARY KEY,org TEXT NOT NULL,actor TEXT NOT NULL)')
+  const protectedHistory=r=>r.case_id&&['interest.day_count','interest.execution'].includes(r.method)
+  async function permitted(rows,action,request,headers){
+    if(!rows.some(protectedHistory))return rows
+    const a=await financialActor(request.signal,headers)
+    const allowed=new Set()
+    for(const id of new Set(rows.filter(protectedHistory).map(r=>r.case_id))){
+      if(!a.cases.some(c=>c.id===id))continue
+      try{await a.check(id,action);allowed.add(id)}
+      catch(error){if(![403,404].includes(error.calcStatus))throw error}
+    }
+    const owns=db.prepare('SELECT 1 FROM execution_owners WHERE id=? AND org=? AND actor=?')
+    return rows.filter(r=>!protectedHistory(r)||allowed.has(r.case_id)&&owns.get(r.id,a.org,a.id))
+  }
   const getHistory = (id) => {
     const row = db.prepare('SELECT * FROM calculations WHERE id=?').get(String(id ?? ''))
     if (!row) throw calcError('计算历史不存在', 404)
@@ -286,7 +305,19 @@ export function registerCalculatorFace(ctx, config, calculateArithmetic) {
     if (signal?.aborted) throw calcError('计算已取消')
     if (!persist) return { ok: true, result }
     const id = randomUUID(), created_at = new Date().toISOString()
-    db.prepare('INSERT INTO calculations VALUES (?,?,?,?,?,?)').run(id, String(input.case_id ?? ''), method, JSON.stringify(params), JSON.stringify(result), created_at)
+    const case_id=String(input.case_id??'')
+    const insert=()=>db.prepare('INSERT INTO calculations VALUES (?,?,?,?,?,?)').run(id,case_id,method,JSON.stringify(params),JSON.stringify(result),created_at)
+    if(protectedHistory({method,case_id})){
+      const actor=await financialActor(signal,requestHeaders)
+      await actor.check(case_id,'edit')
+      signal?.throwIfAborted()
+      db.exec('BEGIN IMMEDIATE')
+      try{
+        insert()
+        db.prepare('INSERT INTO execution_owners VALUES(?,?,?)').run(id,actor.org,actor.id)
+        db.exec('COMMIT')
+      }catch(error){db.exec('ROLLBACK');throw error}
+    }else insert()
     return { ok: true, result, history_id: id, created_at }
   }
   const refresh = async (signal) => {
@@ -330,27 +361,38 @@ export function registerCalculatorFace(ctx, config, calculateArithmetic) {
     return json({ ok: true, ...ratesSummary(records()), last_checked_on: cached()?.checked_at ?? rateData.checked_on, ...(refresh_error ? { refresh_error, retained_previous_snapshot: true } : {}) })
   })
   route('rates-refresh', ['POST'], async (request) => json(await refresh(request.signal)))
-  route('history', ['GET', 'HEAD'], async (request) => {
+  route('history', ['GET', 'HEAD'], async (request,headers) => {
     const url = new URL(request.url), caseId = url.searchParams.get('case_id')
     const rows = caseId === null ? db.prepare('SELECT * FROM calculations ORDER BY created_at DESC LIMIT 100').all()
       : db.prepare('SELECT * FROM calculations WHERE case_id=? ORDER BY created_at DESC LIMIT 100').all(caseId)
-    return json({ ok: true, records: rows.map((row) => ({ ...row, params: JSON.parse(row.params), result: JSON.parse(row.result) })) })
+    return json({ ok: true, records: (await permitted(rows,'view',request,headers)).map((row) => ({ ...row, params: JSON.parse(row.params), result: JSON.parse(row.result) })) })
   })
-  route('history-clear', ['POST'], async (request) => {
+  route('history-clear', ['POST'], async (request,headers) => {
     const input = await request.json()
     if (!input || input.confirm !== true) throw calcError('清空历史必须明确 confirm=true')
-    const count = input.case_id === undefined ? db.prepare('DELETE FROM calculations').run().changes
-      : db.prepare('DELETE FROM calculations WHERE case_id=?').run(String(input.case_id)).changes
+    const rows=db.prepare('SELECT id,case_id,method FROM calculations WHERE (? IS NULL OR case_id=?) AND (? IS NULL OR id=?)')
+      .all(input.case_id??null,input.case_id??null,input.id??null,input.id??null)
+    const ids=(await permitted(rows,'edit',request,headers)).map(r=>r.id)
+    if(input.id&&!ids.length)throw calcError('找不到可清除的计算记录',404)
+    db.exec('BEGIN IMMEDIATE')
+    let count
+    try{
+      const arg=JSON.stringify(ids)
+      count=db.prepare('DELETE FROM calculations WHERE id IN (SELECT value FROM json_each(?))').run(arg).changes
+      db.prepare('DELETE FROM execution_owners WHERE id IN (SELECT value FROM json_each(?))').run(arg)
+      db.exec('COMMIT')
+    }catch(error){db.exec('ROLLBACK');throw error}
     return json({ ok: true, deleted: count })
   })
-  route('export', ['GET', 'HEAD'], async (request) => {
+  route('export', ['GET', 'HEAD'], async (request,headers) => {
     const url = new URL(request.url), record = getHistory(url.searchParams.get('id'))
+    if(!(await permitted([record],'export',request,headers)).length)throw calcError('历史不可导出',403)
     const word = url.searchParams.get('type')==='docx'
     const buffer = calculationWorkbook(record,word), filename = `calculation-${record.id}.${word?'docx':'xlsx'}`
     const mime = word ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
     if (url.searchParams.get('format') === 'base64') return json({ ok: true, filename, mime, base64: buffer.toString('base64') })
     return new Response(buffer, { headers: { 'content-type': mime, 'content-disposition': `attachment; filename="${filename}"` } })
   })
-  mountFinanceFace(db, route, runtimeJson)
+  const financialActor=mountFinanceFace(db, route, runtimeJson)
   return calculate
 }

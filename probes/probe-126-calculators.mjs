@@ -119,9 +119,13 @@ const imp = (p) => import(pathToFileURL(join(repo, 'runtime', 'dist', p)).href)
 const { calcRpc } = await imp('modules/legal-calc.js')
 const server = createServer(async (request, response) => {
   response.setHeader('Connection', 'close')
-  try { let body = ''; for await (const chunk of request) body += chunk; const input = JSON.parse(body)
+  try { let body = ''; for await (const chunk of request) body += chunk; const input = body?JSON.parse(body):{}
     assert.equal(request.headers.authorization, 'Bearer synthetic-p126-token')
-    const output = request.url === '/v1/juscite.legal.calc/rpc' ? calcRpc(input.method, input.params) : { ok: true, result: computeGenericRule(input) }
+    const path='/v1/dsh/plugin-api/api/juscite-cases/'
+    const output = request.url===path+'access/preview'?{principalId:'local',identity_basis:'local_single_user',caseIds:['A']}:
+      request.url===path+'workbench/cases'?{cases:[{id:'A'}]}:
+      request.url===path+'access/check'?{allowed:input.caseId==='A',caseId:'A'}:
+      request.url === '/v1/juscite.legal.calc/rpc' ? calcRpc(input.method, input.params) : { ok: true, result: computeGenericRule(input) }
     response.writeHead(200, { 'content-type': 'application/json' }); response.end(JSON.stringify(output))
   } catch (error) { response.writeHead(400, { 'content-type': 'application/json' }); response.end(JSON.stringify({ error: { message: error.message } })) }
 })
@@ -147,17 +151,20 @@ try {
     {id:'rate',target:'regular_rate_overtime',input:{currency:'USD',hourly_nonexcluded:[{category:'工资',component_yuan:'22',hours:'50'}],bonuses:[],ot_hours:'10',paid_posture:'paid',premium_multiplier_percent:'150',multiplier_source:source},expected:{total_yuan:'110.00'}},
     {id:'scenario',target:'lawyer.quote_scenarios',input:{amount_yuan:'100000',rate_source:source,difficulty:'normal',bands:[{up_to_yuan:'10000',fixed_yuan:'10000'},...['200000','500000','1000000','2500000','5000000','10000000',null].map(up_to_yuan=>({up_to_yuan,rate_percent:'10'}))]},expected:{target_yuan:'18000.00',total_yuan:'13200.00'}},
     { id: 'date-interval', target: 'date.interval', input: { start_date: '2024-03-01', end_date: '2024-02-28' }, expected: { days: -2, direction: 'backward' } },
+    {id:'explicit-days',target:'interest.day_count',input:{principal_yuan:'1000',segments:[{from:'2024-01-01',to:'2024-12-31',annual_rate_percent:'5',rate_source:'合成约定'}],year_days:'actual',date_inclusion:'both'},expected:{days:366,total_yuan:'1050.00'}},
+    {id:'execution',target:'interest.execution',input:{cases:[{caseId:'A',label:'合成案',principal_yuan:'1000',fee_yuan:'100',rate_segments:[{from:'2024-01-01',to:'2024-01-31',annual_rate_percent:'0',rate_source:'合成零息'}],delay_days_from:'2024-01-01',delay_days_to:'2024-01-31',delay_rate_locked:'1.75'}],year_days:'365',delay_basis:'fees_first',
+      repayments:[{date:'2024-01-01',amount_cents:'20000',caseId:'A'}]},expected:{total_yuan:'904.73',unallocated_yuan:'0.00'}},
     { id: 'amount-reading', target: 'amount.reading', input: { amount_yuan: '-320' }, expected: { reading: '负三百二十' } },
   ]
-  await check('all-42-catalog-methods-crosscheck-73-independent-cases', async () => {
-    const result = await run('calc_crosscheck', { cases: allCases }); assert.equal(result.total, 73); assert.equal(result.failed, 0, JSON.stringify(result.results.filter((row) => !row.pass)))
-    const covered = new Set(allCases.map((row) => row.target)), catalog = new Set(CALCULATOR_GROUPS.flatMap((group) => group.methods)); assert.equal(catalog.size, 42); for (const method of catalog) assert.ok(covered.has(method), `missing independent fixture: ${method}`)
-    assert.equal(JSON.stringify(result), JSON.stringify(await run('calc_crosscheck', { cases: allCases }))); writeFileSync(join(root, 'all73-catalog42.json'), JSON.stringify(result, null, 2))
+  await check('all-44-catalog-methods-crosscheck-75-independent-cases', async () => {
+    const result = await run('calc_crosscheck', { cases: allCases }); assert.equal(result.total, 75); assert.equal(result.failed, 0, JSON.stringify(result.results.filter((row) => !row.pass)))
+    const covered = new Set(allCases.map((row) => row.target)), catalog = new Set(CALCULATOR_GROUPS.flatMap((group) => group.methods)); assert.equal(catalog.size, 44); for (const method of catalog) assert.ok(covered.has(method), `missing independent fixture: ${method}`)
+    assert.equal(JSON.stringify(result), JSON.stringify(await run('calc_crosscheck', { cases: allCases }))); writeFileSync(join(root, 'all75-catalog44.json'), JSON.stringify(result, null, 2))
   })
   await check('crosscheck-adapters-never-save-worksheets', async () => assert.equal((await (await api('history')).json()).records.length, 0))
   await check('empty-expected-cannot-pass', async () => assert.equal((await run('calc_crosscheck', { cases: [{ id: 'empty', target: 'date.difference', input: { start_date: '2026-01-01', end_date: '2026-01-02' }, expected: {} }] })).failed, 1))
   const catalog = await (await api('catalog')).json()
-  await check('13-groups-complete-method-fields', () => { assert.equal(catalog.groups.length, 13); assert.equal(CALCULATOR_GROUPS.length, 13); for (const group of catalog.groups) for (const id of group.methods) assert.ok(catalog.methods.some((row) => row.id === id), id); assert.ok(catalog.methods.find((row) => row.id === 'labor.wage_arrears').fields.some((row) => row.key === 'owed_yuan')) })
+  await check('14-groups-complete-method-fields', () => { assert.equal(catalog.groups.length, 14); assert.equal(CALCULATOR_GROUPS.length, 14); for (const group of catalog.groups) for (const id of group.methods) assert.ok(catalog.methods.some((row) => row.id === id), id); assert.ok(catalog.methods.find((row) => row.id === 'labor.wage_arrears').fields.some((row) => row.key === 'owed_yuan')) })
   await check('all-API-form-examples-execute', async () => { for (const method of catalog.methods.filter((row) => row.fields.length || row.id === 'court_fee.public_notice')) { const params = Object.fromEntries(method.fields.filter((field) => field.example !== '').map((field) => [field.key, field.example])); if (method.id === 'labor.special_overtime') params.rule_source = source; const response = await post('calculate', { method: method.id, params, case_id: 'A' }); const result = await response.json(); assert.equal(response.status, 200, `${method.id}: ${JSON.stringify(result)}`); assert.equal(result.ok, true) } })
   let historyId
   await check('actual-Q03-courtfee-adapter', async () => { const value = await (await post('calculate', { method: 'court_fee.court_fee', params: { amount_yuan: '100000' }, case_id: 'B' })).json(); assert.equal(value.result.total_yuan, '2300.00'); historyId = value.history_id })

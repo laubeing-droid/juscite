@@ -1,3 +1,4 @@
+import {execution,calculateInterestByPeriod} from './upstream/case-ref/interest-calc.js'
 import { readFileSync } from 'node:fs'
 import { calcError, parseYuanToCents, centsToYuanString, roundHalfUp, percentToRational, parseDateStrict, isoOf, addDays, addMonths, fractionToDecimalString, fractionToRoundedString } from './arithmetic.js'
 import { lookupRate, rateData, rateDate } from './rates.js'
@@ -15,6 +16,7 @@ const dateMs = (input, label) => Date.parse(`${date(input, label)}T00:00:00Z`)
 
 /** These rows are a callable method catalogue, not a second case or task ledger. */
 export const CALCULATOR_GROUPS = [
+  { id:'execution',name:'执行与清偿',methods:['interest.execution','interest.day_count'] },
   { id: 'court_fee', name: '诉讼费用', methods: ['court_fee.court_fee', 'court_fee.preservation', 'court_fee.share', 'court_fee.execution', 'court_fee.payment_order', 'court_fee.public_notice', 'court_fee.divorce'] },
   { id: 'loan', name: '民间借贷', methods: ['interest.segmented', 'interest.simple', 'interest.reference', 'loan.lpr_four_times'] },
   { id: 'personal_injury', name: '交通事故与人身损害', methods: ['personal_injury.compensation', 'traffic.allocate'] },
@@ -32,6 +34,8 @@ export const CALCULATOR_GROUPS = [
 export const LEGACY_METHODS = ['court_fee.court_fee', 'court_fee.preservation', 'interest.delay', 'labor.severance', 'labor.overtime', 'labor.wage_arrears', 'civil.penalty', 'interest.segmented', 'lawyer.contingency_fee', 'amount.words']
 
 const calculators = {
+  'interest.execution':execution,
+  'interest.day_count':calculateInterestByPeriod,
   'court_fee.execution'(p) {
     if (p.no_amount === true) {
       const fee = money(p.flat_fee_yuan, 'flat_fee_yuan')

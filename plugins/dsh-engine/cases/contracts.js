@@ -1174,6 +1174,27 @@ export function mountCaseContracts(ctx,{cases,workspace}) {
     },
   }),'juscite-cases: contract tables'+path)
 
+  async function financeGrant(caseId,request) {
+    const grant=await businessRequest('/v1/dsh/plugin-api/api/juscite-cases/access/check',
+      {caseId,resourceId:caseId,resourceType:'case',action:'view'},request.headers,request.signal)
+    if(!caseId||!grant.allowed||grant.caseId!==caseId)throw new NamedApiError('forbidden','案件访问被拒绝',403)
+  }
+  route('/finance-options','GET',async(input,request)=>{
+    await financeGrant(input.caseId,request)
+    const contracts=db.prepare('SELECT c.id,c.name,c.notes,c.legal_basis,c.source,c.revision FROM deal_contracts c JOIN contract_deals d ON c.deal_id=d.id WHERE d.case_id=? ORDER BY c.name,c.id').all(input.caseId)
+    return {contracts}
+  })
+  route('/finance','GET',async(input,request)=>{
+    await financeGrant(input.caseId,request)
+    const contract=owner(input.id)
+    if(contract.caseId!==input.caseId)throw invalid('合同不属于本案')
+    const snapshot=await businessRequest('/v1/dsh/plugin-api/api/juscite-calc/case-finance?'+
+      new URLSearchParams({caseId:contract.caseId,contractId:contract.id}),undefined,request.headers,request.signal)
+    return {contract:{...contract,fee_ids:snapshot.entries.filter(e=>e.entry_kind!=='client_recovery').map(e=>e.id),
+      invoice_ids:snapshot.invoices.map(i=>i.id),recovery_ids:snapshot.entries.filter(e=>e.entry_kind==='client_recovery').map(e=>e.id)},
+      entries:snapshot.entries,invoices:snapshot.invoices,totals:snapshot.totals}
+  })
+
   route('','GET',input=>{
     const contract=owner(input.contractId)
     return {contract,tables:Object.fromEntries(Object.keys(CONTRACT_TABLES).map(kind=>[kind,visible(get(contract.id,kind),kind)]))}

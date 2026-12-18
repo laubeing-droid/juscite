@@ -1381,3 +1381,474 @@ section('P08-W04','期限组合检索、日历、排期复核与材料扫描',as
     console.log('P08-W04 preservation PASS')
   }finally{await rig.close()}
 })
+
+section('P08-W51','执行分段、财务四层、债权、工时与凭证',async()=>{
+ const {default:assert}=await import('node:assert/strict')
+ const {DatabaseSync}=await import('node:sqlite')
+ const {absorbRig}=await import('./absorb-rig.mjs')
+ const {join}=await import('node:path')
+ const {Socket}=await import('node:net')
+ const {readFileSync}=await import('node:fs')
+ const realFetch=globalThis.fetch
+ globalThis.fetch=async(url,...args)=>{
+   assert.equal(new URL(url.url||url).hostname,'127.0.0.1','synthetic loopback only')
+   return realFetch(url,...args)
+ }
+ const original=Socket.prototype.connect,old=process.env.JUSCITE_CALC_DB
+ let rig,db,alternate=false,deny=false,missingIdentity=false,failCalc=false
+ 
+ Socket.prototype.connect=function(...args){
+   const opt=Array.isArray(args[0])?args[0][0]:args[0]
+   if(opt?.port||typeof opt==='number')assert.ok(['127.0.0.1','::1','localhost'].includes(opt.host??args[1]),'loopback only')
+   return original.apply(this,args)
+ }
+
+ delete process.env.JUSCITE_CALC_DB
+ try{
+   rig=await absorbRig({prefix:'bill51-',plugins:['cases','docs','calc'],domain:'calc',toolOwner:'juscite.bridge.juscite-calc',
+    assertOutbound:()=>{throw Error('no external access')},extra:async(req,res,url)=>{
+      if(alternate&&url.pathname.endsWith('/juscite-cases/access/preview')){res.end(JSON.stringify({principalId:'colleague',caseIds:[caseId]}));return true}
+      if(alternate&&url.pathname.endsWith('/juscite-workspace/team/prefs')){res.end(JSON.stringify({organizationId:'local',principalId:'colleague'}));return true}
+      if(deny&&url.pathname.endsWith('/juscite-cases/access/check')){res.end(JSON.stringify({allowed:false}));return true}
+      if(missingIdentity&&url.pathname.endsWith('/juscite-cases/access/preview')){res.end('{}');return true}
+      if(failCalc&&url.pathname.endsWith('/juscite-calc/calculate')){res.writeHead(422);res.end(JSON.stringify({message:'合成计算异常'}));return true}
+      if(url.pathname.endsWith('/juscite-workspace/access/authorize')){
+        res.end(JSON.stringify(deny?{enabled:true,authenticated:false,ok:false}:{enabled:false,ok:true}))
+        return true
+      }
+      return false
+    }})
+   const {api,request,tool}=rig,caseApi=(p,q)=>api(p,q,'cases')
+   const bad=async(path,q,status,domain)=>{
+     const r=await request(path,q,domain)
+     if(status)assert.equal(r.status,status,path+JSON.stringify(r.body))
+     else assert.ok(r.status>=400,path)
+     return r.body
+   }
+   const caseId=(await caseApi('/cases',{title:'合成案'})).id,other=(await caseApi('/cases',{title:'合成乙案'})).id
+   const date='2024-01-01',base={caseId,expectedRevision:0},wiki_id='@finance'
+   const source=async(text,filename='凭证.txt',ref={})=>{
+     const row=await api('/source-versions',{caseId,wiki_id,action:'write',filename,source_kind:'original',...ref,content:Buffer.from(text).toString('base64')},'docs')
+     return {wiki_id,documentId:row.documentId,revision:row.revision}
+   }
+   const doc=await source('合成主文：本金1000元，费用100元。')
+   const dealId=(await caseApi('/deals/save',{caseId,title:'交易'})).deal.id
+   const contract=async name=>(await caseApi('/deals/contracts',{dealId,name,counterparty:'合成'})).contractId
+   const contractId=await contract('委托'),another=await contract('其他')
+   await caseApi('/parties/add',{caseId,name:'合成'})
+   const partyId=(await caseApi('/parties/list?caseId='+caseId)).parties[0].id
+   const state=()=>api('/case-finance?caseId='+caseId)
+   assert.equal((await state()).contracts.length,2)
+   db=new DatabaseSync(join(process.env.DSH_HOME,'data','juscite-calc','calc.db'))
+   const pool=(await api('/invoices/pools',{name:'账单',pattern:'B-nnn',issuedOn:date})).pool
+   const template=(await api('/invoices/templates',{name:'收费',unit_cents:'100000'})).template
+   const issue=async id=>(await api('/invoices/next',{confirm:true,operationId:id,poolId:pool.id,poolRevision:pool.revision,positions:[{templateId:template.id,revision:template.revision}],caseId:id,issuedOn:date})).invoice
+   const bill=await issue(caseId),foreign=await issue(other)
+   assert.equal(bill.amount_cents,'100000')
+   const entry={...base,doc,contractId,kind:'income',amount_yuan:'100',occurred_on:date,received_on:date,receiptKey:'流水1',invoiceId:bill.id}
+   const post=async q=>(await api('/account/save',{...entry,...q})).entry
+   const income=await post({})
+   assert.equal((await post({})).id,income.id)
+   await bad('/account/save',{...entry,caseId:other})
+
+   await bad('/dunning/status?caseId='+caseId+'&ledgerId='+income.id,undefined,404)
+   await bad('/fees/delete',{id:income.id,expected_revision:1},404)
+   const otherIncome=await post({receiptKey:'流水2',amount_yuan:'200'})
+   const escrow=await post({receiptKey:'代管',kind:'escrow',amount_yuan:'200',invoiceId:null})
+   await post({receiptKey:'垫付',kind:'expenditure',amount_yuan:'50',invoiceId:null})
+   const recovery=await post({receiptKey:'客户',kind:'client_recovery',amount_yuan:'100000',invoiceId:null})
+   const snapshot=await state()
+   assert.deepEqual(snapshot.totals,{income:'300.00',expense:'0.00',escrow:'200.00',expenditure:'50.00',client_recovery:'100000.00'})
+   assert.equal(snapshot.bills.length,1)
+   assert.equal((await api('/revenue?case_id='+caseId)).filtered_received_yuan,'300.00')
+   const original=row=>'/finance/original?'+new URLSearchParams({caseId,wiki_id,documentId:row.doc_fid,revision:row.doc_revision})
+   for(const row of snapshot.entries)assert.equal(Buffer.from((await api(original(row))).content,'base64').toString(),'合成主文：本金1000元，费用100元。')
+   const payment={...base,entryId:escrow.id,reason:'线下登记',date,amount_yuan:'150',state:'pending'}
+   const race=await Promise.all([request('/payment/save',payment),request('/payment/save',payment)])
+   assert.deepEqual(race.map(x=>x.status).sort(),[200,409])
+   let pay=race.find(x=>x.status===200).body.payment
+   for(const next of ['failed','pending','paid']){
+     pay=(await api('/payment/save',{...payment,id:pay.id,expectedRevision:pay.revision,state:next})).payment
+     assert.equal(pay.state,next)
+   }
+   await bad('/payment/save',{...payment,id:pay.id,expectedRevision:1,state:'failed'},409)
+   const v={...base,contractId,entryId:income.id,entryRevision:1,kind_relation:'receipt',issued_on:date,number:'甲',amount_yuan:'40',doc:await source('票据一')}
+   const first=await api('/invoices/save',v)
+   assert.equal(first.state.status,'partial')
+   assert.equal((await api('/invoices/save',{...v,doc:await source('票据一','另一份.txt')})).duplicate,true)
+   assert.equal((await state()).invoices.length,1)
+   const v2={...v,amount_yuan:'60',doc:await source('票据二')}
+   await bad('/invoices/save',v2,409)
+   await bad('/invoices/save',{...v2,contractId:another,entryRevision:2},400)
+   const full=await api('/invoices/save',{...v2,entryRevision:2})
+   assert.equal(full.numberConflict,true)
+   assert.equal(full.state.status,'invoiced')
+   assert.equal((await state()).invoices.length,2)
+   const credit={...v,amount_yuan:'100',entryRevision:3,red:true,originalId:first.invoice.id,number:'红',doc:await source('红票')}
+   const red=await api('/invoices/save',credit)
+   assert.equal(red.state.status,'reversed_pending')
+   const reissue=await api('/invoice/reissue',{...v,amount_yuan:'100',entryRevision:4,originalId:red.invoice.id,doc:await source('重开')})
+   assert.equal(reissue.state.status,'invoiced')
+   const unlink={caseId,entryId:income.id,entryRevision:5,id:reissue.invoice.id,expectedRevision:1}
+   assert.equal((await api('/invoice/unlink',unlink)).state.status,'reversed_pending')
+   await bad('/invoice/link',{...unlink,entryRevision:6},409)
+   assert.equal((await api('/invoice/link',{...unlink,entryRevision:6,expectedRevision:2})).state.status,'invoiced')
+   const partial=await api('/invoices/save',{...credit,entryRevision:7,amount_yuan:'20',originalId:reissue.invoice.id,doc:await source('部分红票')})
+   assert.equal(partial.state.invoiced_yuan,'80.00')
+   assert.equal(partial.state.status,'partial')
+   const readback=await state()
+   assert.equal(readback.invoices[0].doc_fid,v.doc.documentId)
+   assert.equal(readback.entries[0].status,'partial')
+   const projection=(await caseApi('/contracts/finance?caseId='+caseId+'&id='+contractId)).contract
+   assert.deepEqual(projection.recovery_ids,[recovery.id])
+   assert.equal(projection.invoice_ids.length,5)
+   await bad('/contracts/finance?caseId='+other+'&id='+contractId,undefined,undefined,'cases')
+   db.exec("CREATE TRIGGER stop_audit BEFORE INSERT ON finance_audit BEGIN SELECT RAISE(ABORT,'audit');END")
+   try{
+     await bad('/account/save',{...entry,receiptKey:'rollback'})
+     await bad('/invoices/save',{...v,entryRevision:8,doc:await source('应回滚')})
+     assert.equal(db.prepare('SELECT COUNT(*) n FROM fees').get().n,4)
+     assert.equal(db.prepare('SELECT COUNT(*) n FROM invoice_evidence').get().n,5)
+     assert.equal(db.prepare('SELECT revision FROM account_entries WHERE id=?').get(income.id).revision,8)
+   }finally{db.exec('DROP TRIGGER stop_audit')}
+   for(const n of ['0.10','0.20'])await post({amount_yuan:n,receiptKey:n})
+   assert.equal((await state()).totals.income,'300.30')
+   await api('/account/reverse',{caseId,entryId:otherIncome.id,expectedRevision:1,date,reason:'合成冲正'})
+   assert.equal((await state()).totals.income,'100.30')
+   const reversedState=await state()
+   assert.ok(reversedState.entries.some(e=>e.id===otherIncome.id&&e.source_entry_id===null))
+   assert.ok(reversedState.entries.some(e=>e.source_entry_id===otherIncome.id&&e.amount_cents==='-20000'))
+   await bad('/account/save',{...entry,receiptKey:'假图片',doc:await source('txt','假.png')},400)
+   const {crc32,deflateSync}=await import('node:zlib')
+   const uint=n=>{const b=Buffer.alloc(4);b.writeUInt32BE(n);return b}
+   const chunk=(key,data)=>{const content=Buffer.concat([Buffer.from(key),data]);return Buffer.concat([uint(data.length),content,uint(crc32(content))])}
+   const head=Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),chunk('IHDR',Buffer.from('00000001000000010800000000','hex'))])
+   const endPng=Buffer.concat([chunk('IDAT',deflateSync(Buffer.from([0,0]))),chunk('IEND',Buffer.alloc(0))])
+   const png=Buffer.concat([head,chunk('tEXt',Buffer.concat([Buffer.from([65,0]),Buffer.alloc(10*1024*1024-head.length-endPng.length-14,65)])),endPng])
+   assert.equal(png.length,10485760)
+   const image=await source(png,'边界.png')
+   assert.ok(png.equals(Buffer.from((await api('/finance/original?'+new URLSearchParams({caseId,...image}))).content,'base64')))
+   await bad('/account/save',{...entry,receiptKey:'过大',doc:await source(Buffer.alloc(10*1024*1024+1))},413)
+   for(const receiptKey of ['次年A','次年B'])await post({receiptKey,occurred_on:'2023-12-31',received_on:date,amount_yuan:'10'})
+   const revenue=year=>api('/revenue?case_id='+caseId+'&year='+year)
+   assert.equal((await revenue(2023)).filtered_received_yuan,'0.00')
+   assert.equal((await revenue(2024)).filtered_received_yuan,'120.30')
+   assert.equal((await revenue(2024)).cards.paid_yuan,'50.00')
+   const legacy=await api('/fees/save',{name:'合成旧费用',amount_cents:'300',case_id:caseId,kind:'income',status:'pending',occurred_on:date})
+   assert.equal((await api('/dunning/status?caseId='+caseId+'&ledgerId='+legacy.record.id)).feeRevision,legacy.record.revision)
+   const noReceipt=await api('/invoices/save',{...v,kind_relation:'contract',entryId:null,number:'先票',doc:await source('先票后款')})
+   await bad('/invoice/link',{caseId,entryId:otherIncome.id,entryRevision:2,id:noReceipt.invoice.id,expectedRevision:1},400)
+   const tax=await post({receiptKey:'先票后款',amount_yuan:'40'})
+   const linkedFirst=await api('/invoice/link',{caseId,entryId:tax.id,entryRevision:1,id:noReceipt.invoice.id,expectedRevision:1})
+   assert.equal(linkedFirst.state.status,'invoiced')
+   console.log('bill51: invoice, payment, account, audit')
+
+   const component={partyId,doc,label:'款项',opened_on:date,principal_yuan:'1000',interest_yuan:'100'}
+   const ledger={...base,name:'甲账',confirmed:true,confirmed_source:'合成确认',components:[component]}
+   const one=await api('/claims/save',ledger)
+   const rule={effective_from:date,basis:'365',rate_percent:'3.65',rate_source:'合成'}
+   const two=await api('/claims/save',{...ledger,name:'乙账',parentId:one.ledger.id,components:[
+      {...component,interest_yuan:'0',rules:[rule,{...rule,effective_from:'2024-01-11',rate_percent:'7.3'},{...rule,effective_from:'2024-01-21',rate_percent:'10.95'}]},
+      {...component,principal_yuan:'200',interest_yuan:'0',rules:[{...rule,variable:true,reference:[{from:date,rate_percent:'3.65',source:'合成参考'}]}]}]})
+   const select=(row,amount_yuan,receiptId)=>({caseId,expectedRevision:1,ledgerId:row.ledger.id,amount_yuan,receiptId,date,order:'fees_first'})
+   const preview=async q=>(await api('/claims/preview',q)).preview
+   const commit=async q=>api('/claims/confirm',{...q,doc,preview:await preview(q),confirmed:true})
+   const split=select(one,'50','回单1')
+   const proposal=await preview(split)
+   assert.equal(proposal.allocations[0].target,'interest')
+   assert.equal(db.prepare('SELECT COUNT(*) n FROM claim_payments').get().n,0)
+   await bad('/claims/confirm',{...split,confirmed:true,preview:proposal,receiptId:'另一回单',doc},409)
+   const paid=await commit(split)
+   assert.equal(paid.statement.components[0].principal_yuan,'1000.00')
+   assert.equal(paid.statement.components[0].interest_yuan,'50.00')
+   await bad('/claims/preview',split,409)
+   const next={...split,expectedRevision:2,receiptId:'回单2',amount_yuan:'100'}
+   assert.deepEqual((await preview(next)).allocations.map(x=>[x.target,x.amount_cents]),[['interest','5000'],['principal','5000']])
+   await bad('/claims/preview',{...next,parts:[{componentId:two.components[0].id,target:'principal',amount_yuan:'100'}]},400)
+   assert.equal((await preview({...next,amount_yuan:'2000',handling:'refund_pending'})).unallocated_cents,'95000')
+   await bad('/claims/confirm',{...next,receiptId:'回单1',confirmed:true,doc,preview:await preview({...next,receiptId:'回单1'})},409)
+   const reversed=await api('/claims/reverse',{...next,entryId:paid.statement.entries[0].id,reason:'撤回分配'})
+   assert.equal(reversed.statement.total_yuan,'1100.00')
+   const statement='/claims/statement?caseId='+caseId+'&basisDate=2024-01-31&ledgerId='
+   for(const format of ['csv','docx']){
+     const file=await api(statement+one.ledger.id+'&expectedRevision=3&format='+format)
+     assert.equal(file.total_yuan,'1100.00')
+     assert.ok(Buffer.from(file.content,'base64').includes('1100.00'))
+   }
+   await commit({...select(two,'100','分笔'),date:'2024-01-16',order:'principal_first'})
+   const daily=await api(statement+two.ledger.id)
+   assert.deepEqual(daily.components[0].periods.map(r=>r.interest_yuan),['1.00','1.00','0.90','2.70'])
+   assert.equal(daily.components[1].interest_yuan,'0.60')
+   assert.equal(daily.total_yuan,'1106.20')
+   const ledgers=(await state()).claims
+   assert.equal(ledgers.length,2)
+   assert.equal(ledgers.flatMap(l=>l.components).length,3)
+   assert.equal((await api('/revenue?case_id='+caseId)).filtered_received_yuan,'160.30')
+   await bad('/claims/save',{...base,ledgerId:one.ledger.id,parentId:two.ledger.id,expectedRevision:3,name:'甲账',confirmed:true,confirmed_source:'已核'},400)
+   assert.equal((await api(statement.replace('01-31','01-11')+two.ledger.id)).total_yuan,'1201.20')
+   const missing=await api('/claims/save',{...ledger,name:'待补',components:[{...component,rules:[{...rule,variable:true}]}]})
+   assert.equal((await api(statement+missing.ledger.id)).reason,'rate_basis_missing')
+   console.log('bill51: claims')
+
+   const times=()=>api('/timesheet/list?caseId='+caseId)
+   const rate={...base,rate_yuan:'0.1',interval_minutes:15}
+   const preset=(await api('/timesheet/template',{...rate,label:'模板'})).template
+   const startTime=Date.parse('2024-01-01T23:59:00+08:00')
+   const begin={...base,started_at:startTime,description:'夜间',operationId:'start',templateId:preset.id,templateRevision:1}
+   const open=(await api('/timesheet/start',begin)).position
+   assert.equal((await api('/timesheet/start',begin)).position.id,open.id)
+   await bad('/timesheet/start',{...begin,operationId:'parallel'},409)
+   await bad('/timesheet/start',{...begin,actor:'别人',operationId:'proxy'},403)
+   await rig.reopen()
+   assert.equal((await times()).items[0].position_status,'open')
+   const operation=(op,n,q={})=>({caseId,id:open.id,operationId:op,expectedRevision:n,...q})
+   await api('/timesheet/pause',operation('pause',1,{stopped_at:startTime+60000}))
+   await api('/timesheet/resume',operation('resume',2,{started_at:startTime+120000}))
+   const end=operation('stop',3,{stopped_at:startTime+180000})
+   const stopped=(await api('/timesheet/stop',end)).position
+   assert.equal((await api('/timesheet/stop',end)).replayed,true)
+   assert.equal(stopped.raw_ms,120000)
+   assert.equal(stopped.billed_ms,900000)
+   assert.equal(stopped.amount_cents,'3')
+   assert.equal((await times()).items.length,1)
+   assert.equal((await times()).total_yuan,'0.03')
+   assert.equal((await api('/timesheet/list?caseId='+caseId+'&actor=other')).items.length,0)
+   assert.equal((await api('/timesheet/list?caseId='+caseId+'&actor=local&from='+startTime+'&to='+(startTime+60000))).items.length,1)
+   const edit={...rate,id:open.id,operationId:'update',description:'修订',started_at:startTime,stopped_at:startTime+120000}
+   await bad('/timesheet/update',edit,409)
+   await bad('/timesheet/link-invoice',operation('other',4,{invoiceId:foreign.id,invoiceRevision:1}),400)
+   const linked=(await api('/timesheet/link-invoice',operation('bill',4,{invoiceId:bill.id,invoiceRevision:1}))).position
+   assert.equal(linked.invoice_id,bill.id)
+   await bad('/timesheet/update',{...edit,expectedRevision:5},409)
+   const entriesBeforeVoid=(await state()).entries.length
+   await api('/invoices/state',{caseId,id:bill.id,status:'void',expectedRevision:1,reason:'取消合成账单'})
+   assert.equal((await times()).items[0].position_status,'released')
+   assert.equal((await state()).totals.income,'160.30')
+   assert.equal((await state()).entries.length,entriesBeforeVoid)
+   assert.equal((await api('/timesheet/update',{...edit,expectedRevision:6})).position.description,'修订')
+   for(const format of ['xlsx','docx'])assert.ok(Buffer.from((await api('/timesheet/list?caseId='+caseId+'&format='+format)).content,'base64').includes('PK'))
+   const backfill=await api('/timesheet/update',{...edit,id:undefined,operationId:'fill',expectedRevision:0})
+   assert.equal(backfill.position.raw_ms,120000)
+   assert.equal(backfill.position.amount_cents,'3')
+   console.log('bill51: timesheets')
+
+   const a={caseId:'A',label:'合成案',principal_yuan:'1000',fee_yuan:'100',rate_segments:[{from:'2024-01-01',to:'2024-01-31',annual_rate_percent:'0',rate_source:'合成零息'}],delay_days_from:'2024-01-01',delay_days_to:'2024-01-31',delay_rate_locked:'1.75'},leap={from:'2024-01-01',to:'2024-12-31',annual_rate_percent:'5',rate_source:'合成约定'}
+   a.rate_segments=[{...a.rate_segments[0],to:'2024-01-10'},{...a.rate_segments[0],from:'2024-01-10',rate_source:'第二段'}]
+   const firstPay={caseId:'A',amount_cents:'10000',date,receipt_id:'1'}
+   const params={cases:[a],repayments:[{...firstPay,date:'2024-01-11',receipt_id:'2'},firstPay,firstPay],year_days:'365',delay_basis:'fees_first'}
+   const method='interest.execution',input={method,params,case_id:caseId}
+   const days={principal_yuan:'1000',segments:[leap],year_days:'actual',date_inclusion:'both'}
+   const check=await tool('calc_crosscheck',{cases:[
+     {id:'本金',target:method,input:params,expected:{total_yuan:'904.90'}},
+     {id:'闰年',target:'interest.day_count',input:days,expected:{days:366,interest_yuan:'50.00'}}
+   ]})
+   assert.equal(check.failed,0,JSON.stringify(check))
+   const calc=await api('/calculate',input),single=calc.result.cases[0]
+   assert.equal(single.principal_yuan,'900.00')
+   assert.equal(single.doubleSegments.at(-1).principal_yuan,'900.00')
+   assert.equal(single.delayed_yuan,'4.90')
+   assert.deepEqual(single.steps.map(s=>s.date),[date,'2024-01-11'])
+   assert.deepEqual(calc.result.duplicates,['1'])
+   const exported='/export?format=base64&id='+calc.history_id
+   const excel=Buffer.from((await api(exported)).base64,'base64')
+   for(const key of ['PK','xl/worksheets/sheet1.xml','第二段','900.00','receipt_id','fees_first'])assert.ok(excel.includes(key),key)
+   const B={...a,caseId:'B',principal_yuan:'2000',fee_yuan:'0',year_days:'360',rate_segments:[{...leap,to:'2024-02-06'}],delay_days_from:'2024-02-06',delay_days_to:'2024-02-06'}
+   const mix=(await api('/calculate',{method,params:{...params,cases:[a,B],repayments:[...params.repayments,{date,amount_cents:'10'},{date,amount_cents:'20'}]}})).result
+   assert.equal(mix.cases[1].total_yuan,'2010.00')
+   assert.equal(mix.total_yuan,'2914.90')
+   assert.equal(mix.unallocated_yuan,'0.30')
+   assert.match(JSON.stringify(await bad('/calculate',{method,params:{...params,cases:[{...a,rate_segments:[]}]}})),/RATE_COVERAGE_MISSING/)
+   for(const [basis,interest] of [['360','50.83'],['365','50.14'],['actual','50.00']]){
+     const {result}=await api('/calculate',{method:'interest.day_count',params:{...days,year_days:basis}})
+     assert.equal(result.interest_yuan,interest)
+   }
+   assert.equal((await api('/calculate',{method:'interest.day_count',params:{...days,date_inclusion:'neither',segments:[{...leap,to:date}]}})).result.days,0)
+   const caseRevision=(await caseApi('/execution/list?caseId='+caseId)).caseRevision
+   const judgment={...base,caseRevision,wiki_id,judgment_doc_fid:doc.documentId,judgment_revision:1,exec_case_no:'执甲',holding_locator:'本金1000元',confirmed_source:'合成',confirmed:true,
+     principal_yuan:'1000',fee_yuan:'100',annual_rate_percent:'5',start_date:date,cutoff_date:'2024-12-31',paid_cents:'10000',year_days:'actual',date_inclusion:'both',deduction_order:'fees_first'}
+   const parse=await caseApi('/execution/parse',judgment)
+   assert.equal(parse.candidates.principal_yuan,'1000')
+   assert.ok(parse.pending.includes('deduction_order'))
+   await bad('/execution/save',{...judgment,holding_locator:''},400,'cases')
+   await bad('/execution/save',{...judgment,annual_rate_percent:'?'},400,'cases')
+   const j1=await caseApi('/execution/save',judgment),doc2=await source('第二主文')
+   const j2=await caseApi('/execution/save',{...judgment,exec_case_no:'执乙',judgment_doc_fid:doc2.documentId,holding_locator:'第二主文',cutoff_date:'2024-06-30',paid_cents:'5000',deduction_order:'principal_first'})
+   const exec=id=>({caseId,caseRevision,id,expectedRevision:1})
+   assert.equal((await caseApi('/execution/calculate',exec(j1.id))).result.remaining.principal_yuan,'1000.00')
+   assert.equal((await caseApi('/execution/calculate',exec(j2.id))).result.remaining.principal_yuan,'950.00')
+   assert.deepEqual((await caseApi('/execution/list?caseId='+caseId)).items.map(x=>x.paid_cents),['10000','5000'])
+   failCalc=true
+   assert.match(JSON.stringify(await bad('/execution/calculate',exec(j1.id),undefined,'cases')),/合成计算异常/)
+   failCalc=false
+   await source('新版','新版.txt',doc2)
+   await bad('/execution/calculate',exec(j2.id),409,'cases')
+   const history=()=>api('/history?case_id='+caseId)
+   assert.equal((await history()).records.length,3)
+   deny=true
+   await bad('/case-finance?caseId='+caseId,undefined,403)
+   await bad('/calculate',input,403)
+   assert.equal((await api('/revenue?case_id='+caseId)).filtered_received_yuan,'0.00')
+   await bad('/contracts/finance?caseId='+caseId+'&id='+contractId,undefined,403,'cases')
+   await bad(exported,undefined,403)
+   assert.equal((await history()).records.length,0)
+   assert.ok(!(await api('/history')).records.some(r=>r.id===calc.history_id))
+   await bad('/history-clear',{confirm:true,id:calc.history_id},404)
+   await api('/history-clear',{confirm:true})
+   deny=false
+   alternate=true
+   assert.equal((await history()).records.length,0)
+   await bad(exported,undefined,403)
+   await bad('/history-clear',{confirm:true,id:calc.history_id},404)
+   alternate=false
+   missingIdentity=true
+   await bad(exported)
+   await bad('/history-clear',{confirm:true})
+   missingIdentity=false
+   assert.equal((await history()).records.length,3)
+   await source('修订票','新版.txt',v.doc)
+   await bad(original(first.invoice),undefined,409)
+   assert.equal((await state()).invoices[0].sourceState,'stale')
+   console.log('bill51: execution, export, day count, permission')
+
+  async function browserUI(rig){
+   const {createRequire}=await import('node:module'),{readdirSync,existsSync}=await import('node:fs')
+   const repo=process.env.JUSCITE_BUILD_REPO||rig.repo
+   const {chromium}=createRequire(join(repo,'../.tools/package.json'))('playwright-core')
+   const cache=join(process.env.LOCALAPPDATA,'ms-playwright')
+   const executablePath=existsSync(chromium.executablePath())?undefined:readdirSync(cache).filter(s=>s.startsWith('chromium_headless_shell-')).sort().reverse()
+     .map(s=>join(cache,s,'chrome-headless-shell-win64/chrome-headless-shell.exe')).find(existsSync)
+   const shell=join(repo,'shell-source')
+   const {build}=createRequire(join(shell,'package.json'))('esbuild')
+   const code=await build({stdin:{resolveDir:join(shell,'src/renderer/src'),loader:'tsx',contents:`
+     import React from 'react'
+     import {createRoot} from 'react-dom/client'
+     import {bootPluginClientBundles} from './slots/plugin-client-boot'
+     import {SlotOutlet} from './slots/SlotOutlet'
+     import './i18n'
+     window.dsGui={runtimeRequest:async(path,method,body)=>{
+       const r=await fetch(path,{method,body,headers:body?{'content-type':'application/json'}:{}})
+       return {ok:r.ok,status:r.status,body:await r.text()}
+     }}
+     const root=createRoot(document.querySelector('main'))
+     window.mount=k=>root.render(<SlotOutlet key={k} slot="sidebar.pages" keyedValue={k} ownerProps={{navigationTarget:{caseId:window.caseId},onNavigateApplication:(k,o)=>{window.opened=[k,o];return true},activeThreadId:"finance-ui"}}/>)
+     window.boot=bootPluginClientBundles()
+   `},bundle:true,platform:'browser',write:false,jsx:'automatic',alias:{'@shared':join(shell,'src/shared')},logLevel:'error'})
+   const browser=await chromium.launch({headless:true,executablePath})
+   try{
+     const page=await browser.newPage({acceptDownloads:true})
+     page.setDefaultTimeout(45000)
+     const errors=[]
+     page.on('pageerror',e=>errors.push(e.message))
+     const bundles=()=>{
+       const rows=rig.host.clientBundles().filter(b=>/dsh-(calc|cases|docs)$/.test(b.plugin))
+       if(rows.length)for(const name of ['knowledge','workspace']){
+         const workspace=join(rig.repo,'plugins/dsh-engine',name)
+         const manifest=JSON.parse(readFileSync(join(workspace,'package.json'),'utf8'))
+         rows.push({plugin:manifest.name,file:join(workspace,manifest.exports['./client'])})
+       }
+       return rows.map(b=>({plugin:b.plugin,platform:b.platform,code:readFileSync(b.file,'utf8')}))
+     }
+     await page.route('**/*',async r=>{
+       const url=new URL(r.request().url())
+       if(url.origin!==rig.base)return r.abort()
+       if(url.pathname==='/')return r.fulfill({contentType:'text/html',body:'<main></main>'})
+       if(url.pathname==='/v1/dsh/client-bundles')return r.fulfill({json:{bundles:bundles()}})
+       return r.continue()
+     })
+     const mount=k=>page.evaluate(k=>window.mount(k),k)
+     const launch=async expected=>{
+       const entries=bundles()
+       assert.equal(entries.length,expected)
+       for(const row of entries)assert.equal(row.code.split('window.__ModuleLoader__.load(').length,2,row.plugin)
+       await page.goto(rig.base)
+       await page.addScriptTag({content:code.outputFiles[0].text})
+       await page.evaluate(id=>window.caseId=id,caseId)
+       const boot=await page.evaluate(()=>window.boot)
+       console.log('BOOT',boot.failed,boot.applied)
+       assert.deepEqual(boot.failed,[])
+       assert.equal(new Set(boot.applied).size,expected)
+       if(expected===0)assert.equal(boot.snapshot['sidebar.pages'],0)
+       return boot.snapshot
+     }
+
+
+     const first=await launch(5)
+     const click=name=>page.getByRole('button',{name,exact:true}).first().click()
+     const label=name=>page.getByLabel(name,{exact:true}).first()
+     const show=async()=>{
+       await mount('workspace-video')
+       await page.getByText('视频提取',{exact:true}).first().waitFor()
+       await mount('docs-writing')
+       await page.getByText('文书起草',{exact:true}).first().waitFor()
+       await mount('juscite-knowledge')
+       await page.getByText('案件原件与目录巡检',{exact:true}).first().waitFor()
+       await mount('juscite-calculators')
+       await click('执行与清偿')
+       await label('分配案号').fill('A')
+       await label('本金（元）').fill('1000')
+       await label('费用（元）').fill('100')
+       await label('起日').fill(date)
+       await label('止日').fill('2024-01-31')
+       await label('年利率 %').fill('0')
+       await label('利率依据').fill('合成')
+       await label('迟延起日').fill(date)
+       await label('迟延止日').fill('2024-01-31')
+       await label('确认日万分比').selectOption('1.75')
+       await label('年日数（360 / 365 / actual）').selectOption('365')
+       await label('抵充顺序（fees_first / principal_first）').selectOption('fees_first')
+       await click('试算并保存')
+       await page.getByText(/逐案清偿/).first().waitFor()
+       await mount('juscite-cases-workbench')
+       await click('执行案号与主文')
+       await click('计算 执甲')
+       await page.getByText(/余额 1050.00/).first().waitFor()
+       await click('本案财务')
+       assert.deepEqual(await page.evaluate(()=>window.opened),['juscite-revenue',{caseId}])
+       await mount('juscite-revenue')
+       await page.getByText('凭证及账单',{exact:true}).first().waitFor()
+       await click('客户回款')
+       await page.getByText(/客户回款不计入律师费实收/).first().waitFor()
+       await label('选定实际回款').selectOption(recovery.id)
+       await page.getByText(/合同依据/).first().waitFor()
+       await click('发票')
+       await page.getByText(/部分开票/).first().waitFor()
+       await click('债权账')
+       await label('查阅债权账').selectOption(one.ledger.id)
+       await label('本次金额（元）').fill('1')
+       await label('银行回单号').fill('新提案')
+       await label('分配顺序').selectOption('fees_first')
+       await click('预览分配')
+       await click('取消分配')
+       assert.equal(db.prepare('SELECT COUNT(*) n FROM claim_payments').get().n,2)
+       await click('工时')
+       await label('工作内容').fill('暂存')
+       await click('取消编辑')
+       assert.equal((await times()).items[0].description,'修订')
+     }
+     try{
+       await show()
+       await page.goto('about:blank')
+       await rig.host.disposeAllAsync()
+       await launch(0)
+       await rig.reopen()
+       assert.deepEqual(await launch(5),first)
+       await show()
+       assert.deepEqual(errors,[])
+       console.log('bill51: five factories, views and recovery')
+     }catch(e){
+       console.log(errors,(await page.locator('body').innerText()).slice(0,800))
+       throw e
+     }
+   }finally{await browser.close()}
+  }
+  await browserUI(rig)
+
+ }finally{
+   db?.close()
+   try{await rig?.close()}finally{
+     globalThis.fetch=realFetch;Socket.prototype.connect=original
+     if(old===undefined)delete process.env.JUSCITE_CALC_DB
+     else process.env.JUSCITE_CALC_DB=old
+   }
+ }
+})

@@ -18,7 +18,7 @@ function formatNumber(pattern,seq,day){
   })
 }
 
-export function createInvoicesService(db,{today,transaction}){
+export function createInvoicesService(db,{today,transaction,releaseTime}){
   db.exec("CREATE TABLE IF NOT EXISTS bank_writeoffs(entry_id TEXT,bill_id TEXT,amount_cents TEXT,PRIMARY KEY(entry_id,bill_id));"+
     "CREATE TABLE IF NOT EXISTS invoice_pools(id TEXT PRIMARY KEY,org TEXT,name TEXT,pattern TEXT,last_idx INTEGER,revision INTEGER);"+
     "CREATE TABLE IF NOT EXISTS invoice_grants(pool_id TEXT,principal TEXT,granted_by TEXT,PRIMARY KEY(pool_id,principal));"+
@@ -151,6 +151,7 @@ export function createInvoicesService(db,{today,transaction}){
     return transaction(()=>{
       if(!db.prepare("UPDATE invoices SET status=?,paid_on=?,revision=revision+1 WHERE id=? AND revision=? AND status='issued'")
       .run(q.status,q.status==='paid'?q.paidOn:'',row.id,q.expectedRevision??0).changes)throw calcError('账单版本已改变',409)
+      if(q.status==='void')releaseTime?.(row,a,q.reason)
       db.prepare('INSERT INTO invoice_actions VALUES(?,?,?,?)').run(row.id,a.id,q.reason,new Date().toISOString())
       return {invoice:bill(issued(row.id))}
     })

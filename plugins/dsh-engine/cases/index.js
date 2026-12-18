@@ -132,6 +132,8 @@ import {createExecutionInvestigationService} from './execution-investigation.js'
 import {mountMaterialExcerpts} from './material-excerpts.js'
 import {mountMaterialPages} from './material-pages.js'
 import { mountIntake } from './intake.js'
+// P08-W51（A0398）：执行案号与主文字段（同 cases DB 新表 case_execution_numbers）。
+import { mountExecutionFace } from './execution.js'
 // P13-W19（A0757）：案件补充遥测聚合与按案清除（走本文件 apiRoute 包装注册）。
 import { mountCaseTelemetry } from './telemetry.js'
 import { mountLeaveRegister } from './leave-register.js'
@@ -582,6 +584,7 @@ export function apply(ctx, config) {
   mountMaterialVolume(ctx,comms)
   mountParties(ctx,{db:registry.cases.db,apiRoute,json,cases:registry.cases,clients:registry.clients,access:registry.access})
   const intake=mountIntake(ctx,registry,workbench)
+  mountExecutionFace(ctx, registry)
   // P08-W06（A0333）：休假决策点登记（顾问事项休假业务；提醒只在用户明确创建时经
   // businessRequest 投 butler tasks）。
   mountLeaveRegister(ctx, registry)

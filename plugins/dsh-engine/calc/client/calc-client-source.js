@@ -1,5 +1,6 @@
 /* Existing calc plugin's application page; all persistence stays in its host. */
 import React from 'react'
+import {CaseFinance,ExecutionInput,ExecutionSteps} from './accounting.js'
 import { DirectoryFields, ScenarioField, FeeTable, InstalledTools } from './fee-panels.js'
 import {BankImportPanel,InvoicePreviewPanel} from './finance-import-client.js'
   const h = React.createElement
@@ -17,6 +18,7 @@ import {BankImportPanel,InvoicePreviewPanel} from './finance-import-client.js'
   const button = (text, action, disabled, props = {}) => h('button', { type: 'button', onClick: action, disabled, ...props }, text)
   function fieldValue(field, value) {
     if (field.type === 'boolean') return value === true
+    if(field.key==='repayments'&&!value)return []
     if (value === undefined || value === '') return undefined
     if (field.type === 'integer') { if (!/^-?\d+$/.test(value)) throw new Error(`${field.label}请填写整数`); return Number(value) }
     if (field.type === 'json') {
@@ -30,6 +32,7 @@ import {BankImportPanel,InvoicePreviewPanel} from './finance-import-client.js'
   const displayValue = (key, value) => { if (key === '费率' && /^\d+\/\d+$/.test(String(value))) { const [n, d] = value.split('/').map(BigInt); if (d) { const p = n * 10000n / d; return `${p / 100n}.${String(p % 100n).padStart(2, '0')}%` } } return String(value) }
   const emptyForm = (fields) => Object.fromEntries(fields.filter((field) => field.type === 'boolean').map((field) => [field.key, false]))
   function StructuredField({ field, value, onChange, method }) {
+    if(['interest.execution','interest.day_count'].includes(method))return h(ExecutionInput,{field,value,onChange})
     if (['lawyer.quote_scenarios','court_fee.divorce','regular_rate_overtime'].includes(method))
       return h(ScenarioField,{field,value,onChange})
     const parsed = value ? JSON.parse(value) : undefined
@@ -75,6 +78,7 @@ import {BankImportPanel,InvoicePreviewPanel} from './finance-import-client.js'
     const choose = (id) => { const entry = catalog.methods.find((row) => row.id === id); setMethod(id); setValues(emptyForm(entry.fields)); setResult(null); setLaw(null); setBatch([]); setError(''); setNotice(''); setLoans([{}]) }
     const exportRecord = (id,type='xlsx') => run(async () => { const file = await call(`export?id=${encodeURIComponent(id)}&format=base64&type=${type}`); const bytes = Uint8Array.from(atob(file.base64), (c) => c.charCodeAt(0)); const url = URL.createObjectURL(new Blob([bytes], { type: file.mime })); const link = document.createElement('a'); link.href = url; link.download = file.filename; link.click(); setTimeout(() => URL.revokeObjectURL(url), 30_000); setNotice('底稿已导出') })
     const submit = async params => {
+      if(['interest.execution','interest.day_count'].includes(method))setResult(null)
       if (method.startsWith('court_fee.') || method==='fee_scale.calculate') {
         if (values.cause_id) params.cause_id=values.cause_id
         if (values.court_id) params.court_id=values.court_id
@@ -95,7 +99,9 @@ import {BankImportPanel,InvoicePreviewPanel} from './finance-import-client.js'
     )
     const citationMissing = (ref) => ref.local_missing || (ref.local_reference?.id && ref.local_reference?.paragraphs?.length && ref.local_path ? null : !ref.local_document?.code || !ref.article_codes?.length ? '旧底稿尚无精确版本与条文定位，请重新试算；原底稿保持不变。' : null)
     const showLaw = (ref) => run(async () => { setLaw(null); if (citationMissing(ref)) throw Error(citationMissing(ref)); const text = await call(ref.local_path); if (text.capped || text.missing?.length || !text.articles?.length) throw Error(`本机缺少《${ref.title}》所引完整条文，请核对法源镜像及适用版本。`); setLaw({ title: text.BT || ref.title, articles: text.articles, policy: text.kind === 'policy_reference', source: text.source, documentNo: text.documentNo, note: text.note }); setNotice(text.kind === 'policy_reference' ? '已读取本机政策参考原文；未入 LCCC，不代表效力或个案适用已核' : '已读取所引本机条文；镜像版本不代表个案适用已核') })
-    const choices={difficulty:[['simple','简单'],['normal','一般'],['hard','困难']],paid_posture:[['paid','已付'],['unpaid','未付']]}
+    const choices={...(['interest.execution','interest.day_count'].includes(method)?{
+      year_days:[['360','360'],['365','365'],['actual','实际年日数']],delay_basis:[['fees_first','先费息本'],['principal_first','先本息费']],
+      date_inclusion:[['both','含首尾'],['neither','均不含'],['start','仅含首日']]}:{}),difficulty:[['simple','简单'],['normal','一般'],['hard','困难']],paid_posture:[['paid','已付'],['unpaid','未付']]}
     const renderField = (field) => choices[field.key] ? h('label',{key:field.key},field.label,
       h('select',{'aria-label':field.label,value:values[field.key]||'',onChange:e=>setValues({...values,[field.key]:e.target.value})},
         h('option',{value:''},'请选择'),choices[field.key].map(([id,label])=>h('option',{key:id,value:id},label)))) :
@@ -118,6 +124,7 @@ import {BankImportPanel,InvoicePreviewPanel} from './finance-import-client.js'
       const rows = value.breakdown || []
       return h('section', { className: 'jc-result', 'aria-label': '试算结果' }, h('div', { className: 'jc-actions', style: { justifyContent: 'space-between' } }, h('h2', null, '试算结果'), button('导出 XLSX 底稿', () => exportRecord(record.history_id), busy),
           button('导出 DOCX 底稿',()=>exportRecord(record.history_id,'docx'),busy)),
+        record.method==='interest.execution'&&h(ExecutionSteps,{result:value}),
         value.directory && h('p',null,'目录选择（仅供核对） ',value.directory.cause_path?.map(c=>c.name+' · '+c.id).join(' / '),' ',value.directory.court?.name,' ',value.directory.court?.id),
         value.toolId && h('div',null,h('p',null,value.toolId+' · 版本 '+value.version+' · 调用 '+value.callId+' · 精度 '+value.precision+' · 舍入 '+value.rounding),h('pre',null,JSON.stringify(value.result,null,2))),
         value.scale && h('p',null,value.scale.jurisdiction+' · '+value.scale.as_of+' 至 '+(value.scale.expires_on||'无到期日')),
@@ -187,6 +194,7 @@ import {BankImportPanel,InvoicePreviewPanel} from './finance-import-client.js'
     const load = async () => { const seq = ++request.current, query = caseId ? `?case_id=${encodeURIComponent(caseId)}` : ''; const [fees, revenue] = await Promise.all([call('fees' + query), call('revenue' + query)]); if (seq === request.current) { setRows(fees.records); setSummary(revenue) } }
     useEffect(() => { load().catch((e) => setError(e.message)); call('/v1/dsh/plugin-api/api/juscite-cases/workbench/cases').then((value) => setCases(value.cases)).catch((e) => setError(e.message)) }, [caseId])
     useEffect(() => {
+      if(!navigationTarget?.sourceId&&navigationTarget?.caseId){setCaseId(navigationTarget.caseId);return}
       if (!navigationTarget?.sourceId) return
       let active = true
       call('fees').then(async (value) => {
@@ -209,6 +217,7 @@ import {BankImportPanel,InvoicePreviewPanel} from './finance-import-client.js'
     return h('div', { className: 'jc-calc', 'data-revenue-workbench': true }, h('style', null, style + financeStyle), h('header', null, h('div', { className: 'jc-actions', style: { justifyContent: 'space-between' } }, h('h1', null, '营收分析'), button('登记费用', () => { setForm(fresh()); setError(''); setNotice('') }, busy, { className: 'jc-primary' })), h('p', { className: 'jc-muted' }, '实收按实际到账日；已发生未收回的收入与垫付款分别跟踪。')),
       h('label', { style: { maxWidth: 430, marginTop: 16 } }, '营收案件范围', h('select', { 'aria-label': '营收案件范围', value: caseId, disabled: busy, onChange: (e) => { request.current++; setRows([]); setSummary(null); setCaseId(e.target.value); setForm(null); setReceipt(null); setRemove(null); setNotice(''); setError('') } }, h('option', { value: '' }, '全部案件及未关联费用'), cases.map((row) => h('option', { key: row.id, value: row.id }, row.title)))),
       error && h('p', { role: 'alert', className: 'jc-alert' }, error), notice && h('p', { role: 'status', className: 'jc-muted' }, notice),
+      caseId && h(CaseFinance,{key:caseId,caseId,call,today:localToday(),refresh:load,navigate:onNavigateApplication}),
       summary && h(MetricCards, { rows: [['本月已收（元）', summary.cards.month_received_yuan, '律师费等收入，按到账日，不含垫付收回'], ['待收（元）', summary.cards.pending_yuan, `律师费等 ${summary.cards.fee_pending_yuan}；垫付款 ${summary.cards.advance_pending_yuan}`], ['已付（元）', summary.cards.paid_yuan, '累计实际支出与垫付，按付款日'], ['本年已收（元）', summary.cards.year_received_yuan, '律师费等收入，按到账日，不含垫付收回']] }),
       h('div', { className: 'jc-tabs', role: 'tablist', 'aria-label': '营收页面' }, [['revenue','实收趋势'],['ledger','费用台账']].map(([key, label]) => button(label, () => setTab(key), busy, { key, role: 'tab', 'aria-selected': key === tab }))),
       form && h('form', { className: 'jc-form', onSubmit: (e) => { e.preventDefault(); save() }, 'aria-label': '费用登记表' }, h('h2', null, form.id ? '编辑费用' : '登记费用'), h('div', { className: 'jc-fields' }, input('name', '费用名目'), input('amount', '费用金额（元）'), h('label', null, '费用类别', h('select', { value: form.kind, disabled: !!form.source_key, 'aria-label': '费用类别', onChange: (e) => setForm({ ...form, kind: e.target.value, status: 'pending', received_on: '', paid_on: e.target.value === 'advance' ? localToday() : '' }) }, Object.entries(kindName).map(([key, label]) => h('option', { key, value: key }, label)))),

@@ -600,6 +600,73 @@
   }
 
 
+  function ExecutionPanel({caseId,navigate}){
+    const [state,set]=useState(),[form,edit]=useState({}),[error,fail]=useState(''),[pending,mark]=useState([]),[result,show]=useState(),[busy,lock]=useState(false)
+    const docs=async body=>{
+      const response=await (window.jusciteRuntimeRequest||window.dsGui.runtimeRequest)('/v1/dsh/plugin-api/api/juscite-docs/source-versions','POST',JSON.stringify({caseId,wiki_id:'@execution',...body}))
+      const row=JSON.parse(response.body)
+      if(!response.ok)throw Error(row.code||row.message||'无法访问主文原件')
+      return row
+    }
+    async function run(fn){
+      lock(true);fail('');show(null)
+      try{await fn()}catch(error){fail(error.message)}finally{lock(false)}
+    }
+    async function load(){
+      const rows=await api('/execution/list?caseId='+encodeURIComponent(caseId))
+      const {items}=await docs({action:'list'})
+      set({...rows,files:items.filter(r=>r.source_kind==='original')})
+    }
+    const choose=row=>{edit(row);mark([]);show(null)}
+    const field=(key,label,type)=>h('label',{style:{display:'grid',gap:6}},label,Array.isArray(type)?
+      h('select',{style:control,'aria-label':label,value:form[key]||'',onChange:e=>{
+        const value=e.target.value
+        if(key==='judgment_doc_fid')choose({id:form.id,revision:form.revision,exec_case_no:form.exec_case_no,wiki_id:'@execution',judgment_doc_fid:value,judgment_revision:state.files.find(r=>r.documentId===value)?.revision})
+        else edit({...form,[key]:value})
+      }},h('option',{value:''},'请选择'),type.map(([id,text])=>h('option',{key:id,value:id},text))):
+      h('input',{style:control,'aria-label':label,type:type||'text',value:form[key]??'',onChange:e=>edit({...form,[key]:e.target.value})}))
+    const base={caseId,caseRevision:state?.caseRevision}
+    const command=(t,fn)=>button(t,()=>run(fn),busy)
+    return h('section',{style:{margin:'16px 0'}},button('本案财务',()=>navigate('juscite-revenue',{caseId})),
+      command('执行案号与主文',load),error&&h('p',{role:'alert'},error),
+      state&&h('fieldset',{style:{minWidth:0,border:'1px solid var(--ds-border)'},disabled:busy},
+        h('legend',null,'执行字段 · 按案号分别核对'),
+        state.items.map(r=>h('div',{key:r.id,className:'actions'},r.exec_case_no+' · '+r.holding_locator+' · 截至 '+r.cutoff_date+' · 已付 '+r.paid_cents+' 分',
+          button('修订案号',()=>choose(r)),command('计算 '+r.exec_case_no,async()=>show((await api('/execution/calculate',{...base,id:r.id,expectedRevision:r.revision})).result)))),
+        result&&h('div',null,'余额 '+result.total_yuan+' 元，计 '+result.days+' 天',result.breakdown.map(r=>h('p',{key:r.from},r.from+' 至 '+r.to+' · '+r.days+' / '+r.basis+' 天 · '+r.interest_yuan+' 元 · '+r.rate_source))),
+        h('div',{className:'actions'},button('新案号',()=>choose({})),
+          h('label',null,'导入主文（TXT 或 MD 可预填）',h('input',{type:'file',onChange:e=>{
+            const file=e.target.files[0]
+            if(!file)return
+            e.target.value=''
+            run(async()=>{
+              if(file.size>10*1024*1024)throw Error('主文原件超过 10 MiB')
+              const content=await new Promise((ok,no)=>{
+                const fileReader=new FileReader()
+                fileReader.onload=()=>ok(fileReader.result.split(',')[1]);fileReader.onerror=()=>no(fileReader.error);fileReader.readAsDataURL(file)
+              })
+              const row=await docs({action:'write',source_kind:'original',filename:file.name,content})
+              await load()
+              choose({wiki_id:'@execution',judgment_doc_fid:row.documentId,judgment_revision:row.revision})
+            })
+          }})),command('解析主文候选',async()=>{
+            const parsed=await api('/execution/parse',{...form,...base})
+            edit({...form,...parsed.candidates});mark(parsed.pending)
+          })),
+        pending.length>0&&h('p',null,'待核 '+pending.map(k=>({principal_yuan:'本金',annual_rate_percent:'年利率',deduction_order:'抵充顺序'})[k]).join('、')),
+        h('div',{style:{display:'grid',gap:10,gridTemplateColumns:'repeat(auto-fit,minmax(160px,1fr))'}},
+          field('judgment_doc_fid','主文原件',state.files.map(r=>[r.documentId,r.filename+' v'+r.revision+' · '+r.documentId])),
+          field('exec_case_no','执行案号'),field('holding_locator','主文定位或摘录'),field('principal_yuan','执行本金（元）'),field('fee_yuan','执行费用（元）'),field('paid_cents','已付款（分）'),
+          field('annual_rate_percent','执行年利率（%）'),field('confirmed_source','确认依据'),field('start_date','计息起日','date'),field('cutoff_date','截点','date'),
+          field('year_days','年日数',[['actual','实际年日数'],['365','365'],['360','360']]),field('date_inclusion','首尾口径',[['both','含首尾'],['start','仅含首'],['neither','均不含']])),
+        h('p',null,'抵充顺序',...['fees_first','principal_first'].map((value,i)=>h('label',{key:value},
+          h('input',{type:'radio',checked:form.deduction_order===value,onChange:()=>edit({...form,deduction_order:value})}),i?'先本息费':'先费息本'))),
+        command('已核对主文并保存',async()=>{
+          await api('/execution/save',{...form,...base,expectedRevision:form.revision||0,confirmed:true})
+          choose({});await load()
+        })))
+  }
+
   function CaseMaterialJobs({ caseId }) {
     const [ocrList, setOcrList] = useState(null)
     const [registry,setRegistry]=useState(true)
@@ -3206,6 +3273,7 @@
               button('用于本会话', bindMemoryForSession, busy || memoryBindBusy, { key: 'bind-memory', 'data-case-action': 'bind-memory', 'aria-label': '同案动作 用于本会话' }),
               memoryBindNotice && h('span', { key: 'bind-memory-notice', role: 'status', 'data-memory-bind-notice': true, style: { color: color.muted, fontSize: 12 } }, memoryBindNotice + ' ',
                 onNavigateApplication && button('打开记忆库', () => { if (!onNavigateApplication?.('memory-library')) setError('记忆库入口暂不可用，请刷新应用入口。') }, false, { key: 'open-memory-library', 'data-open-memory-library': true }))))),
+          h(ExecutionPanel,{caseId:selected.case.id,key:selected.case.id,navigate:navigateCaseLink}),
           (['closed','archived'].includes(selected.case.case_status)||selected.closure?.fee||selected.case.closureFee?.id)&&h('section',{'aria-label':'案件结案代理费',style:{padding:14,border:'1px solid var(--ds-border)',borderRadius:6,margin:'14px 0'}},h('h3',{style:{marginTop:0}},'结案代理费'),h('p',null,'主档约定：'+(selected.case.agency_fee_cents===''?'尚未确认':money(selected.case.agency_fee_cents)+'元')+' · 结案日期：'+(selected.case.closed_on||'尚未登记')),selected.closure?.partial?.fee&&h('p',{role:'note',style:{color:color.danger}},selected.closure.partial.fee),selected.closure?.fee?h('div',null,h('p',{'aria-label':'实际案件代理费'},`${money(selected.closure.fee.amount_cents)}元 · ${selected.closure.fee.status==='received'?'已收，实际到账日 '+selected.closure.fee.received_on:'待收'}`),button('打开案件费用台账',()=>{if(!onNavigateApplication?.('juscite-revenue',{sourceId:selected.closure.fee.id,caseId:selected.case.id}))setError('费用台账入口暂不可用，请刷新应用入口。')},busy)):selected.case.closed_on&&!selected.closure?.fee_deleted&&button('重试结案代理费入账',()=>run(async()=>{const result=await caseRequest('/workbench/closure-fee',{id:selected.case.id});await open(selected.case.id);setNotice(result.partial?.fee||'案件来源费用已关联，重复提交不会增加记录。')}),busy),h('p',{style:{color:color.muted}},'标的额与代理费分别登记。实际到账、人工改账和删除由唯一费用台账保存；重复结案不覆盖这些记录。')),
           button('核查本案引文', () => {
             const caseId = selected.case.id

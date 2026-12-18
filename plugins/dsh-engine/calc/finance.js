@@ -1,4 +1,5 @@
 /** Sole product fee ledger, in the existing calc database. Case records stay in cases. */
+import {mountRecords} from './financial-records.js'
 import { createDunningService } from './dunning.js'
 import { mountFinanceImports } from './finance-import.js'
 import { createInvoicesService } from './invoices.js'
@@ -40,7 +41,7 @@ export function revenueSummary(records, { asOf, year = '', caseId = '' } = {}) {
     return { month, received_yuan: yuan(sum(received.filter((row) => row.received_on.startsWith(month)))) }
   }) : months, filtered_received_yuan: yuan(sum(withinYear(received, 'received_on'))),
   undated_count: fees.filter((row) => !row.occurred_on || row.kind === 'advance' && !row.paid_on).length,
-  boundary: FINANCE_BOUNDARY, received_excludes_advance_recovery: true,
+  boundary: FINANCE_BOUNDARY, received_excludes_advance_recovery: true, received_excludes_client_recovery:true,
   paid_basis: '累计已付费用与实际垫付款，按付款日；垫付收回不作为律师费收入。' }
 }
 
@@ -83,9 +84,9 @@ export function mountFinanceFace(db, route, runtimeJson) {
   ); CREATE INDEX IF NOT EXISTS fees_case ON fees(case_id,occurred_on)`)
   if (!db.prepare('PRAGMA table_info(fees)').all().some((column) => column.name === 'due_on')) db.exec("ALTER TABLE fees ADD COLUMN due_on TEXT NOT NULL DEFAULT ''")
   const today = () => new Date().toLocaleDateString('sv-SE')
-  const all = () => db.prepare("SELECT * FROM fees WHERE deleted_on='' ORDER BY occurred_on DESC,created_at DESC").all()
+  const all = () => db.prepare("SELECT * FROM fees WHERE deleted_on='' AND source_type IS NOT 'finance' ORDER BY occurred_on DESC,created_at DESC").all()
   const get = (id) => {
-    const row = db.prepare("SELECT * FROM fees WHERE id=? AND deleted_on=''").get(String(id ?? ''))
+    const row = db.prepare("SELECT * FROM fees WHERE id=? AND deleted_on='' AND source_type IS NOT 'finance'").get(String(id ?? ''))
     if (!row) throw calcError('费用记录不存在或已删除', 404)
     return row
   }
@@ -136,7 +137,8 @@ export function mountFinanceFace(db, route, runtimeJson) {
     try {const result=write();db.exec('COMMIT');return result}
     catch(e){db.exec('ROLLBACK');throw e}
   }
-  const invoices=createInvoicesService(db,{transaction,today}),dunning=createDunningService(db,{transaction,today})
+  const records=mountRecords({db,face,transaction,today})
+  const invoices=createInvoicesService(db,{transaction,today,releaseTime:records.release}),dunning=createDunningService(db,{transaction,today})
   async function financialActor(signal,headers){
     const call=(path,body)=>runtimeJson('/v1/dsh/plugin-api/api/juscite-'+path,body,signal,headers)
     const identity=await call('cases/access/preview')
@@ -254,10 +256,10 @@ export function mountFinanceFace(db, route, runtimeJson) {
     const result = await save({ ...input, id: undefined, kind: 'income', case_id: sourceCaseId, received_on: sourceReceipt, occurred_on: closed, status: sourceReceipt ? 'received' : 'pending' }, request.signal, key, requestHeaders)
     return json({ ok: true, ...result, deleted: !!result.record.deleted_on })
   })
-  route('revenue', ['GET', 'HEAD'], async (request) => {
+  route('revenue', ['GET', 'HEAD'], async (request, requestHeaders) => {
     const q = new URL(request.url).searchParams
     const year = q.get('year') || ''; if (year && !/^\d{4}$/.test(year)) throw calcError('统计年份须为四位数字')
-    return json({ ok: true, ...revenueSummary(all(), { asOf: today(), caseId: q.get('case_id') || '', year }) })
+    return json({ ok: true, ...revenueSummary([...all(),...await records.extraFees(requestHeaders,request.signal,financialActor)], { asOf: today(), caseId: q.get('case_id') || '', year }) })
   })
   route('statistics', ['GET', 'HEAD'], async (request, requestHeaders) => {
     const q = new URL(request.url).searchParams
@@ -265,6 +267,7 @@ export function mountFinanceFace(db, route, runtimeJson) {
     let sourceConversion
     try { sourceConversion = await runtimeJson('/v1/dsh/plugin-api/api/juscite-cases/leads/statistics?' + new URLSearchParams({ year, case_id: q.get('case_id') || '' }), undefined, request.signal, requestHeaders) }
     catch (error) { sourceConversion = { status: 'UNKNOWN', reason: `案源统计暂不可用：${error.message}；不以收案数代替分母。` } }
-    return json({ ok: true, ...businessStatistics(all(), await cases(request.signal, requestHeaders), { asOf: today(), caseId: q.get('case_id') || '', year, sourceConversion }) })
+    return json({ ok: true, ...businessStatistics([...all(),...await records.extraFees(requestHeaders,request.signal,financialActor)], await cases(request.signal, requestHeaders), { asOf: today(), caseId: q.get('case_id') || '', year, sourceConversion }) })
   })
+  return financialActor
 }

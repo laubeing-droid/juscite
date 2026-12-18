@@ -77356,6 +77356,119 @@ function MaterialJobsPanel({ source, wcall }) {
     })
   );
 }
+function ExecutionPanel({ caseId, navigate }) {
+  const [state, set] = useState21(), [form2, edit2] = useState21({}), [error, fail] = useState21(""), [pending, mark] = useState21([]), [result, show2] = useState21(), [busy, lock] = useState21(false);
+  const docs = async (body) => {
+    const response = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)("/v1/dsh/plugin-api/api/juscite-docs/source-versions", "POST", JSON.stringify({ caseId, wiki_id: "@execution", ...body }));
+    const row9 = JSON.parse(response.body);
+    if (!response.ok) throw Error(row9.code || row9.message || "\u65E0\u6CD5\u8BBF\u95EE\u4E3B\u6587\u539F\u4EF6");
+    return row9;
+  };
+  async function run(fn) {
+    lock(true);
+    fail("");
+    show2(null);
+    try {
+      await fn();
+    } catch (error2) {
+      fail(error2.message);
+    } finally {
+      lock(false);
+    }
+  }
+  async function load() {
+    const rows = await api("/execution/list?caseId=" + encodeURIComponent(caseId));
+    const { items } = await docs({ action: "list" });
+    set({ ...rows, files: items.filter((r) => r.source_kind === "original") });
+  }
+  const choose = (row9) => {
+    edit2(row9);
+    mark([]);
+    show2(null);
+  };
+  const field5 = (key2, label, type) => h21("label", { style: { display: "grid", gap: 6 } }, label, Array.isArray(type) ? h21("select", { style: control2, "aria-label": label, value: form2[key2] || "", onChange: (e) => {
+    const value = e.target.value;
+    if (key2 === "judgment_doc_fid") choose({ id: form2.id, revision: form2.revision, exec_case_no: form2.exec_case_no, wiki_id: "@execution", judgment_doc_fid: value, judgment_revision: state.files.find((r) => r.documentId === value)?.revision });
+    else edit2({ ...form2, [key2]: value });
+  } }, h21("option", { value: "" }, "\u8BF7\u9009\u62E9"), type.map(([id2, text]) => h21("option", { key: id2, value: id2 }, text))) : h21("input", { style: control2, "aria-label": label, type: type || "text", value: form2[key2] ?? "", onChange: (e) => edit2({ ...form2, [key2]: e.target.value }) }));
+  const base2 = { caseId, caseRevision: state?.caseRevision };
+  const command2 = (t2, fn) => button8(t2, () => run(fn), busy);
+  return h21(
+    "section",
+    { style: { margin: "16px 0" } },
+    button8("\u672C\u6848\u8D22\u52A1", () => navigate("juscite-revenue", { caseId })),
+    command2("\u6267\u884C\u6848\u53F7\u4E0E\u4E3B\u6587", load),
+    error && h21("p", { role: "alert" }, error),
+    state && h21(
+      "fieldset",
+      { style: { minWidth: 0, border: "1px solid var(--ds-border)" }, disabled: busy },
+      h21("legend", null, "\u6267\u884C\u5B57\u6BB5 \xB7 \u6309\u6848\u53F7\u5206\u522B\u6838\u5BF9"),
+      state.items.map((r) => h21(
+        "div",
+        { key: r.id, className: "actions" },
+        r.exec_case_no + " \xB7 " + r.holding_locator + " \xB7 \u622A\u81F3 " + r.cutoff_date + " \xB7 \u5DF2\u4ED8 " + r.paid_cents + " \u5206",
+        button8("\u4FEE\u8BA2\u6848\u53F7", () => choose(r)),
+        command2("\u8BA1\u7B97 " + r.exec_case_no, async () => show2((await api("/execution/calculate", { ...base2, id: r.id, expectedRevision: r.revision })).result))
+      )),
+      result && h21("div", null, "\u4F59\u989D " + result.total_yuan + " \u5143\uFF0C\u8BA1 " + result.days + " \u5929", result.breakdown.map((r) => h21("p", { key: r.from }, r.from + " \u81F3 " + r.to + " \xB7 " + r.days + " / " + r.basis + " \u5929 \xB7 " + r.interest_yuan + " \u5143 \xB7 " + r.rate_source))),
+      h21(
+        "div",
+        { className: "actions" },
+        button8("\u65B0\u6848\u53F7", () => choose({})),
+        h21("label", null, "\u5BFC\u5165\u4E3B\u6587\uFF08TXT \u6216 MD \u53EF\u9884\u586B\uFF09", h21("input", { type: "file", onChange: (e) => {
+          const file2 = e.target.files[0];
+          if (!file2) return;
+          e.target.value = "";
+          run(async () => {
+            if (file2.size > 10 * 1024 * 1024) throw Error("\u4E3B\u6587\u539F\u4EF6\u8D85\u8FC7 10 MiB");
+            const content2 = await new Promise((ok, no) => {
+              const fileReader = new FileReader();
+              fileReader.onload = () => ok(fileReader.result.split(",")[1]);
+              fileReader.onerror = () => no(fileReader.error);
+              fileReader.readAsDataURL(file2);
+            });
+            const row9 = await docs({ action: "write", source_kind: "original", filename: file2.name, content: content2 });
+            await load();
+            choose({ wiki_id: "@execution", judgment_doc_fid: row9.documentId, judgment_revision: row9.revision });
+          });
+        } })),
+        command2("\u89E3\u6790\u4E3B\u6587\u5019\u9009", async () => {
+          const parsed = await api("/execution/parse", { ...form2, ...base2 });
+          edit2({ ...form2, ...parsed.candidates });
+          mark(parsed.pending);
+        })
+      ),
+      pending.length > 0 && h21("p", null, "\u5F85\u6838 " + pending.map((k) => ({ principal_yuan: "\u672C\u91D1", annual_rate_percent: "\u5E74\u5229\u7387", deduction_order: "\u62B5\u5145\u987A\u5E8F" })[k]).join("\u3001")),
+      h21(
+        "div",
+        { style: { display: "grid", gap: 10, gridTemplateColumns: "repeat(auto-fit,minmax(160px,1fr))" } },
+        field5("judgment_doc_fid", "\u4E3B\u6587\u539F\u4EF6", state.files.map((r) => [r.documentId, r.filename + " v" + r.revision + " \xB7 " + r.documentId])),
+        field5("exec_case_no", "\u6267\u884C\u6848\u53F7"),
+        field5("holding_locator", "\u4E3B\u6587\u5B9A\u4F4D\u6216\u6458\u5F55"),
+        field5("principal_yuan", "\u6267\u884C\u672C\u91D1\uFF08\u5143\uFF09"),
+        field5("fee_yuan", "\u6267\u884C\u8D39\u7528\uFF08\u5143\uFF09"),
+        field5("paid_cents", "\u5DF2\u4ED8\u6B3E\uFF08\u5206\uFF09"),
+        field5("annual_rate_percent", "\u6267\u884C\u5E74\u5229\u7387\uFF08%\uFF09"),
+        field5("confirmed_source", "\u786E\u8BA4\u4F9D\u636E"),
+        field5("start_date", "\u8BA1\u606F\u8D77\u65E5", "date"),
+        field5("cutoff_date", "\u622A\u70B9", "date"),
+        field5("year_days", "\u5E74\u65E5\u6570", [["actual", "\u5B9E\u9645\u5E74\u65E5\u6570"], ["365", "365"], ["360", "360"]]),
+        field5("date_inclusion", "\u9996\u5C3E\u53E3\u5F84", [["both", "\u542B\u9996\u5C3E"], ["start", "\u4EC5\u542B\u9996"], ["neither", "\u5747\u4E0D\u542B"]])
+      ),
+      h21("p", null, "\u62B5\u5145\u987A\u5E8F", ...["fees_first", "principal_first"].map((value, i) => h21(
+        "label",
+        { key: value },
+        h21("input", { type: "radio", checked: form2.deduction_order === value, onChange: () => edit2({ ...form2, deduction_order: value }) }),
+        i ? "\u5148\u672C\u606F\u8D39" : "\u5148\u8D39\u606F\u672C"
+      ))),
+      command2("\u5DF2\u6838\u5BF9\u4E3B\u6587\u5E76\u4FDD\u5B58", async () => {
+        await api("/execution/save", { ...form2, ...base2, expectedRevision: form2.revision || 0, confirmed: true });
+        choose({});
+        await load();
+      })
+    )
+  );
+}
 function CaseMaterialJobs({ caseId }) {
   const [ocrList, setOcrList] = useState21(null);
   const [registry, setRegistry] = useState21(true);
@@ -81554,6 +81667,7 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
             )
           )
         ),
+        h21(ExecutionPanel, { caseId: selected2.case.id, key: selected2.case.id, navigate: navigateCaseLink }),
         (["closed", "archived"].includes(selected2.case.case_status) || selected2.closure?.fee || selected2.case.closureFee?.id) && h21("section", { "aria-label": "\u6848\u4EF6\u7ED3\u6848\u4EE3\u7406\u8D39", style: { padding: 14, border: "1px solid var(--ds-border)", borderRadius: 6, margin: "14px 0" } }, h21("h3", { style: { marginTop: 0 } }, "\u7ED3\u6848\u4EE3\u7406\u8D39"), h21("p", null, "\u4E3B\u6863\u7EA6\u5B9A\uFF1A" + (selected2.case.agency_fee_cents === "" ? "\u5C1A\u672A\u786E\u8BA4" : money(selected2.case.agency_fee_cents) + "\u5143") + " \xB7 \u7ED3\u6848\u65E5\u671F\uFF1A" + (selected2.case.closed_on || "\u5C1A\u672A\u767B\u8BB0")), selected2.closure?.partial?.fee && h21("p", { role: "note", style: { color: color.danger } }, selected2.closure.partial.fee), selected2.closure?.fee ? h21("div", null, h21("p", { "aria-label": "\u5B9E\u9645\u6848\u4EF6\u4EE3\u7406\u8D39" }, `${money(selected2.closure.fee.amount_cents)}\u5143 \xB7 ${selected2.closure.fee.status === "received" ? "\u5DF2\u6536\uFF0C\u5B9E\u9645\u5230\u8D26\u65E5 " + selected2.closure.fee.received_on : "\u5F85\u6536"}`), button8("\u6253\u5F00\u6848\u4EF6\u8D39\u7528\u53F0\u8D26", () => {
           if (!onNavigateApplication?.("juscite-revenue", { sourceId: selected2.closure.fee.id, caseId: selected2.case.id })) setError("\u8D39\u7528\u53F0\u8D26\u5165\u53E3\u6682\u4E0D\u53EF\u7528\uFF0C\u8BF7\u5237\u65B0\u5E94\u7528\u5165\u53E3\u3002");
         }, busy)) : selected2.case.closed_on && !selected2.closure?.fee_deleted && button8("\u91CD\u8BD5\u7ED3\u6848\u4EE3\u7406\u8D39\u5165\u8D26", () => run(async () => {

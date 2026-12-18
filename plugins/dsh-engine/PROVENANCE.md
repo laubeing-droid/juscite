@@ -5251,3 +5251,8 @@ legal-sidecar 5990687 的 plugins/legal-sidecar/skills/research-chinese-law 依 
 - A0457、A0460 参考 court-directory-org 20261206 快照的 ArchiveFileReviewsAdvancedSearchThread.java（isMatch）和 CalendarService.java（getConflictingEvents）的组合条件及区间语义。AGPL-3.0，仅作行为对照，不复制代码。A0458 复用 Juscite runtime/src/modules/deadline-calendar-data.ts、deadline-law.ts 的唯一年度库及公告，schedule-links/calendar-data.js 对接三参，未知地区拒算，不另存假日。
 - A0438 参考 case-ref 20261206 快照 src/components/homePreservationEvents.ts 的可观察行为。原作 PolyForm Noncommercial License 1.0.0，Required Notice: Copyright © 2026 江苏case-ref(无锡)律师事务所 · case-ref (https://lawtools.top)。本包 preservation.js 独立实现，未复制该作品。UTC 加月、闰日及夹取按现有日历口径，预查 https://github.com/date-fns/date-fns ，未引入依赖。资产期限仅按明示事实及人工复核，法律效力 UNKNOWN。
 - 接线在原 board.js、calendar.js、index.js、client/schedule-client-source.js 与构建导出。A0783 依施工单末尾纠正沿用 P07-W50，未新增第二时间线运行器。
+
+
+### P08-W51 · A0398 / A0526 / A0531 / A0560 / A0564 / A0805 / K0411
+
+calc 与 cases 独立实现执行清偿、债权、工时、发票与往来。对照 case-ref（PolyForm Noncommercial 1.0.0）、court-directory-org（AGPL v3）、element-templates（该版 LICENSE 附额外限制），未纳入原码。逐件版本、声明、核对范围与边界见 calc/upstream/case-ref/SOURCE.md。

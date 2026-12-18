@@ -46,7 +46,7 @@ export function createDunningService(db,{transaction,today}){
     })
   }
   const fee=q=>{
-    const row=db.prepare("SELECT * FROM fees WHERE id=? AND case_id=? AND deleted_on=''").get(q.ledgerId||'',q.caseId||'')
+    const row=db.prepare("SELECT * FROM fees WHERE id=? AND case_id=? AND deleted_on='' AND source_type IS NOT 'finance'").get(q.ledgerId||'',q.caseId||'')
     if(!row)throw calcError('案件和来源费用记录不匹配',404)
     return row
   }
