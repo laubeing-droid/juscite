@@ -1,7 +1,7 @@
 # assets-src 正本哈希基线（issue #6 批1-01 资产正本化；sha256sum 格式，仓库根 `sha256sum -c` 可验）
 # 正本=packaging/assets-src（git 管辖）；排除 __pycache__/.pyc；单文件上限 50MB（>52428800B 拒收）
 # 公共脱敏运行依赖=vendor/anonymizer-runtime（离线stage缓存；来源与版本见packaging/anonymizer-runtime-lock.json，保留各原许可）；NER/OCR私有模型不入册不随包
-# 12311 files, 1016030638 bytes
+# 12317 files, 1016115443 bytes
 51510a6e63c59a35d8a47fbaebdfb01bcc39c4ec7c8fc914f8839e9f2428c838  packaging/assets-src/anonymizer-runtime/dsh-bundle/SOURCE.md
 7992a39d6cde5e050eb78461a8bf9ad986175a94826e835c110b3967290bd249  packaging/assets-src/anonymizer-runtime/dsh-bundle/client/client.js
 6128720f70e860f58550266318ba9ce5f46b282de6fe9adaa78b78cd0592857c  packaging/assets-src/anonymizer-runtime/dsh-bundle/cordis.patch.yml
@@ -10106,6 +10106,8 @@ c1a6c2f75ebaf5845305ecc9868b1e66d3c22757fb4112fe3dc5efe4a8a7bbf5  packaging/asse
 7b3eb13d7cf530639bd9e0fc64b14047c429a299a1353ad49a12f6c9e9c0d967  packaging/assets-src/skills/calc-execution-contract/skill.json
 c86a50fe822672fe906252b4158a1534a21306037d78fce6b855a5422a7a2fd9  packaging/assets-src/skills/case-node-review/SKILL.md
 f5f7e8e9c48eba94630bf45a6fb960b7ffe60978528fd82485168be051eeb030  packaging/assets-src/skills/case-node-review/SOURCE.md
+ce016d51d06311cf608fd83cef040f8f5762778bf700679738db45f86181c971  packaging/assets-src/skills/case_analysis/SOURCE.md
+73721720a6cd38a88ad61bbca5ba0af8044a5f5fb7bbd2503c8514d6bd1a3598  packaging/assets-src/skills/case_analysis/references/evidence-ai.md
 f26ab820de8d0a8b036e9462006f1ab34485246ad7d887e242bfa0bc4ae8f454  packaging/assets-src/skills/case_lifecycle_planning/SKILL.md
 d85fb6ab2229e4073a8d08636dedf33123cad5b3488bee932fcd4569eae62689  packaging/assets-src/skills/case_lifecycle_planning/skill.json
 846c9c950198380f7850b9e86cea35a0c33fc0c61bdf2963eef5d8f90443f370  packaging/assets-src/skills/case_management/SKILL.md
@@ -10806,7 +10808,7 @@ d8b54e369d3477d9de1ad46a5476f1fd03a75b93179dd9104eec60f95069cccf  packaging/asse
 c80d43cfd837c65cd2bccf8c77be2fbb51337b7b7a1b5107774b2e129a370081  packaging/assets-src/skills/legal_document_formatting/scripts/audit_docx_format.py
 0fa1d25c6b3a512709a9268164dc1938d9a30ebbe1f4937a9f64d97a0e414705  packaging/assets-src/skills/legal_document_formatting/scripts/bank_transactions.py
 faf6774e82650c30bbada86641cdc32bf6f7f2109cb8881c7974c269ab1e75e6  packaging/assets-src/skills/legal_document_formatting/scripts/convert-bridge.mjs
-55d7d8aa3c72e0aa68504a304c6bfe358d1549d8065ccf2e22856c6d7880d2c0  packaging/assets-src/skills/legal_document_formatting/scripts/docx_worker.py
+d27044091bc37bf745518c47e6f03dbdc92e9e59183d9657440dc0e839c6231c  packaging/assets-src/skills/legal_document_formatting/scripts/docx_worker.py
 359b3e36c992b9e435ec5cc182849dec3b34f078ae5e8da207d2240ea22c52ac  packaging/assets-src/skills/legal_document_formatting/scripts/legacy_office_worker.py
 789e20e35322e1f0378c802eb2af7003cc75731e6834df7a315f9b20fe2f809d  packaging/assets-src/skills/legal_document_formatting/scripts/legal_profile_worker.py
 91ae58f435c51c83d08ed2970f99502b514f67b5f99c3b9be1b0d1eb7fa98048  packaging/assets-src/skills/legal_document_formatting/scripts/macros/LICENSE.txt
@@ -11108,6 +11110,10 @@ c869f3d85384b7837ac7cd2953e86fc34b11de23a58b76b3042c5a73a773e0ea  packaging/asse
 b3e5b4c58ebdce5d2dcf4e2cf7110627f50d86de0a7773ae33ac091df44b8b2e  packaging/assets-src/skills/cn-doc-contract-review/SOURCE.md
 5f4280e8f1d5e3ed057d5ea9c9d21d14640715f1253f006a5db51655ae3f56d4  packaging/assets-src/skills/cn-doc-doc-writer/SKILL.md
 74c0d9c41731d9eb093e7d714e18eeaf46293538c2810fe86ce1001ea938474e  packaging/assets-src/skills/cn-doc-doc-writer/SOURCE.md
+75da343fe2d4004441bb62e227fdba635a1040cb96376a6d3637b025697f9dae  packaging/assets-src/skills/cn-doc-evidence-list/SKILL.md
+1f7a0cf6d33410210811de28516caacd71b6d57bd9c383aebbfe08baa6e17c15  packaging/assets-src/skills/cn-doc-evidence-list/SOURCE.md
+43cbe23411c35dca630cc45ef2579023b837c453a1c7f14451028aa6689c2cbd  packaging/assets-src/skills/cn-doc-evidence-list/references/deeper.md
+4de76afe3da1000d7345580b6deb8c3c3289d31765a997069dadbb8753166c2e  packaging/assets-src/skills/cn-doc-evidence-list/scripts/calculate_column_widths.py
 241e91a461fe5744b5b10a3d1eed65352d1eb1263b1454103c862728ea86dfea  packaging/assets-src/skills/cn-doc-legal-consult/LICENSE.txt
 cf9eba9c8fb79136a3390bfed28a65e9c3b5b2e7b3e9c907db0cf9b0cd7813c4  packaging/assets-src/skills/cn-doc-legal-consult/SKILL.md
 aa4f60b1fc6b332eb561869181b1e696ba48b1183ce8e6a39c135678ff01498e  packaging/assets-src/skills/cn-doc-legal-consult/SOURCE.md

@@ -4501,6 +4501,311 @@ def cmd_merge_docx(args: argparse.Namespace) -> None:
     emit({"status":"ok","operation":"merge-docx","bytes":output.stat().st_size})
 
 
+_EVIDENCE_CATALOG_HEADERS = ["序号", "证据名称", "证据来源", "证明内容", "证据种类", "页码", "原件/复印件", "备注"]
+_EVIDENCE_CATALOG_KEYS = ["serial", "name", "source", "proof", "type", "page", "original", "remark"]
+
+
+def _load_column_widths_module() -> Any:
+    """加载随包 cn-doc-evidence-list 的原 calculate_column_widths.py（算法不改）。"""
+    script = Path(__file__).resolve().parents[2] / "cn-doc-evidence-list" / "scripts" / "calculate_column_widths.py"
+    if not script.is_file():
+        fail(f"列宽脚本缺失：{script}", operation="evidence-catalog")
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("juscite_calculate_column_widths", str(script))
+    if spec is None or spec.loader is None:
+        fail("列宽脚本无法加载", operation="evidence-catalog")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _tblpr_insert(tblPr: Any, element: Any, successors: tuple[str, ...]) -> None:
+    for child in list(tblPr):
+        if child.tag in successors:
+            child.addprevious(element)
+            return
+    tblPr.append(element)
+
+
+def _set_cell_width(cell: Any, twips: int) -> None:
+    """写 tcW（dxa）；不写 noWrap，让 Word 在列宽内换行而不截断文本。"""
+    tcPr = cell._tc.get_or_add_tcPr()
+    for old in tcPr.findall(qn("w:tcW")):
+        tcPr.remove(old)
+    tcW = OxmlElement("w:tcW")
+    tcW.set(qn("w:w"), str(int(twips)))
+    tcW.set(qn("w:type"), "dxa")
+    # tcW 须在 tcPr 内靠前（gridSpan 之后、shd/noWrap/vAlign 之前）。
+    inserted = False
+    for child in list(tcPr):
+        if child.tag in {qn("w:shd"), qn("w:noWrap"), qn("w:tcMar"), qn("w:vAlign"), qn("w:hideMark")}:
+            child.addprevious(tcW)
+            inserted = True
+            break
+    if not inserted:
+        tcPr.append(tcW)
+
+
+def _apply_table_widths(table: Any, widths: list[int]) -> None:
+    total = int(sum(widths))
+    tbl = table._tbl
+    tblPr = tbl.tblPr
+    old_w = tblPr.find(qn("w:tblW"))
+    if old_w is not None:
+        tblPr.remove(old_w)
+    tblW = OxmlElement("w:tblW")
+    tblW.set(qn("w:w"), str(total))
+    tblW.set(qn("w:type"), "dxa")
+    _tblpr_insert(tblPr, tblW, (qn("w:jc"), qn("w:tblCellSpacing"), qn("w:tblInd"), qn("w:tblBorders"),
+                                qn("w:shd"), qn("w:tblLayout"), qn("w:tblCellMar"), qn("w:tblLook")))
+    for old_layout in tblPr.findall(qn("w:tblLayout")):
+        tblPr.remove(old_layout)
+    layout = OxmlElement("w:tblLayout")
+    layout.set(qn("w:type"), "fixed")
+    _tblpr_insert(tblPr, layout, (qn("w:tblCellMar"), qn("w:tblLook")))
+    table.autofit = False
+    grid = tbl.tblGrid
+    for old_col in list(grid.findall(qn("w:gridCol"))):
+        grid.remove(old_col)
+    for width in widths:
+        col = OxmlElement("w:gridCol")
+        col.set(qn("w:w"), str(int(width)))
+        grid.append(col)
+
+
+def _catalog_row_values(row: Any) -> list[str]:
+    if isinstance(row, dict):
+        return [str(row.get(key, "") if row.get(key) is not None else "") for key in _EVIDENCE_CATALOG_KEYS]
+    if isinstance(row, (list, tuple)):
+        values = [str(value if value is not None else "") for value in row[:8]]
+        return values + [""] * (8 - len(values))
+    return [""] * 8
+
+
+def cmd_evidence_catalog(args: argparse.Namespace) -> None:
+    """A0232：8 列证据目录 Word 出件（分组行/组末共证行/连续编号/附件一页一图）。
+
+    输入 catalog.json（cases 侧快照）：rows 8 列数据、groups（rowIndexes/proofPurpose）、
+    attachments（sourceId/page/frame/time/segment + dataBase64）。列宽由随包原
+    calculate_column_widths.py 对全部行 90 分位一次计算（总宽 10137 twips）写
+    tblGrid/tcW；未知案件信息留空；页码走 Page 域（不硬编码 1+图片数）。
+    """
+    operation = "evidence-catalog"
+    require_docx(operation)
+    payload_path = Path(args.input).expanduser().resolve()
+    if not payload_path.is_file():
+        fail(f"catalog file not found: {payload_path}", operation=operation)
+    try:
+        catalog = json.loads(payload_path.read_text(encoding="utf-8-sig"))
+    except Exception as exc:
+        fail(f"catalog json unreadable: {exc}", operation=operation)
+    if not isinstance(catalog, dict) or not isinstance(catalog.get("rows"), list):
+        fail("catalog must be an object with rows array", operation=operation)
+    output = Path(args.output).expanduser().resolve()
+    if output.suffix.lower() != ".docx":
+        fail("output must end with .docx", operation=operation)
+    headers = catalog.get("columns") or _EVIDENCE_CATALOG_HEADERS
+    if not isinstance(headers, list) or len(headers) != 8:
+        fail("evidence catalog requires exactly 8 columns", operation=operation)
+    headers = [str(header) for header in headers]
+    widths_module = _load_column_widths_module()
+    raw_rows = catalog.get("rows") or []
+    try:
+        width_result = widths_module.calculate_widths({"headers": headers, "rows": raw_rows})
+    except Exception as exc:
+        fail(f"column width calculation failed: {exc}", operation=operation)
+    widths = [int(value) for value in width_result["widths"]]
+    if len(widths) != 8 or sum(widths) != int(widths_module.TOTAL_WIDTH):
+        fail(f"column widths invalid: {widths}", operation=operation)
+
+    doc = Document()
+    section = doc.sections[0]
+    section.page_width = Cm(21.0)
+    section.page_height = Cm(29.7)
+    section.top_margin = Cm(1.8)
+    section.bottom_margin = Cm(1.8)
+    section.left_margin = Cm(1.6)
+    section.right_margin = Cm(1.6)
+    title = str(catalog.get("title") or "证据目录")
+    title_par = doc.add_paragraph()
+    title_par.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    title_run = title_par.add_run(title)
+    title_run.bold = True
+    title_run.font.size = Pt(16)
+    case_no = str(catalog.get("caseNo") or "")
+    court = str(catalog.get("court") or "")
+    # 未知案件信息留空：案号/法院为空时原样留空，不填数值或标题补造。
+    doc.add_paragraph(f"案号：{case_no}　　法院：{court}")
+
+    groups = catalog.get("groups") if isinstance(catalog.get("groups"), list) else []
+    rows = raw_rows
+    flat = bool(catalog.get("flat")) or not any(
+        isinstance(group, dict) and (group.get("title") or group.get("proofPurpose")) for group in groups)
+    sequence: list[tuple[str, Any]] = []
+    used: set[int] = set()
+    if flat:
+        for row in rows:
+            sequence.append(("item", row))
+    else:
+        for group in groups:
+            if not isinstance(group, dict):
+                continue
+            group_title = str(group.get("title") or "")
+            purpose = str(group.get("proofPurpose") or "")
+            indexes = [index for index in (group.get("rowIndexes") or [])
+                       if isinstance(index, int) and 0 <= index < len(rows)]
+            if group_title:
+                sequence.append(("group", group_title))
+            for index in indexes:
+                if index in used:
+                    continue
+                used.add(index)
+                sequence.append(("item", rows[index]))
+            if purpose:
+                sequence.append(("group_end", f"以上证据证明：{purpose}"))
+        for index, row in enumerate(rows):
+            if index not in used:
+                sequence.append(("item", row))
+
+    table = doc.add_table(rows=1 + len(sequence), cols=8)
+    try:
+        table.style = "Table Grid"
+    except Exception:
+        pass
+    header_cells = table.rows[0].cells
+    for column, header in enumerate(headers):
+        header_cells[column].text = header
+        for paragraph in header_cells[column].paragraphs:
+            for run in paragraph.runs:
+                run.bold = True
+                run.font.size = Pt(9.5)
+    for offset, (kind, value) in enumerate(sequence, start=1):
+        if kind == "item":
+            values = _catalog_row_values(value)
+            cells = table.rows[offset].cells
+            for column in range(8):
+                cells[column].text = values[column]
+                for paragraph in cells[column].paragraphs:
+                    for run in paragraph.runs:
+                        run.font.size = Pt(9.5)
+        else:
+            merged = table.cell(offset, 0).merge(table.cell(offset, 7))
+            merged.text = str(value)
+            for paragraph in merged.paragraphs:
+                for run in paragraph.runs:
+                    run.bold = kind == "group"
+                    run.font.size = Pt(9.5)
+    _apply_table_widths(table, widths)
+    for column in range(8):
+        _set_cell_width(table.cell(0, column), widths[column])
+    for offset, (kind, _value) in enumerate(sequence, start=1):
+        if kind == "item":
+            for column in range(8):
+                _set_cell_width(table.cell(offset, column), widths[column])
+        else:
+            _set_cell_width(table.cell(offset, 0), sum(widths))
+
+    attachments = catalog.get("attachments") if isinstance(catalog.get("attachments"), list) else []
+    total_attachment_pages = 0
+    image_width_emu = widths[3] * 635  # 90 分位「证明内容」列宽（twips → EMU），大图按列宽缩放
+    usable_height_emu = int(Cm(24.0).emu)
+    import base64
+    from io import BytesIO
+    from docx.shared import Emu
+    try:
+        from PIL import Image as PILImage
+    except Exception:
+        PILImage = None  # type: ignore[assignment]
+    for attachment in attachments:
+        if not isinstance(attachment, dict):
+            continue
+        source_id = str(attachment.get("sourceId") or "")
+        pages = attachment.get("pages") if isinstance(attachment.get("pages"), list) else []
+        for page in pages:
+            if not isinstance(page, dict):
+                continue
+            page_no = int(page.get("page") or 0)
+            raw = str(page.get("dataBase64") or "")
+            try:
+                image_bytes = base64.b64decode(raw, validate=True)
+            except Exception as exc:
+                fail(f"IMAGE_INVALID: 附件 {source_id} 第 {page_no} 页图片数据损坏：{exc}", operation=operation)
+            if not image_bytes:
+                fail(f"IMAGE_INVALID: 附件 {source_id} 第 {page_no} 页图片为空", operation=operation)
+            if PILImage is None:
+                fail("IMAGE_INVALID: PIL 不可用，无法校验附件图片", operation=operation)
+            try:
+                with PILImage.open(BytesIO(image_bytes)) as probe:
+                    probe.verify()
+                with PILImage.open(BytesIO(image_bytes)) as probe:
+                    img_w, img_h = probe.size
+            except Exception as exc:
+                fail(f"IMAGE_INVALID: 附件 {source_id} 第 {page_no} 页图片损坏或无法解码：{exc}", operation=operation)
+            if img_w <= 0 or img_h <= 0:
+                fail(f"IMAGE_INVALID: 附件 {source_id} 第 {page_no} 页图片尺寸无效", operation=operation)
+            caption_parts = [f"附件来源：{source_id}", f"第 {page_no} 页"]
+            if page.get("segment") is not None:
+                caption_parts.append(f"分段 {page.get('segment')}")
+            if page.get("frame") is not None:
+                caption_parts.append(f"帧 {page.get('frame')}")
+            if page.get("time"):
+                caption_parts.append(f"时间 {page.get('time')}")
+            caption = "　".join(part for part in caption_parts if part)
+            # 一页一图（原图/长图分段/PDF 页/视频选帧均独立分页）。
+            scaled_height = int(img_h * (image_width_emu / max(1, img_w)))
+            reserved = int(Cm(2.2).emu)
+            max_chunk_height = max(1, usable_height_emu - reserved)
+            if scaled_height <= max_chunk_height:
+                chunks = [(0, img_h)]
+            else:
+                step = max(1, int(img_h * (max_chunk_height / scaled_height)))
+                chunks = [(top, min(img_h, top + step)) for top in range(0, img_h, step)]
+            for chunk_index, (top, bottom) in enumerate(chunks):
+                doc.add_page_break()
+                total_attachment_pages += 1
+                if chunk_index == 0:
+                    doc.add_paragraph(caption)
+                else:
+                    doc.add_paragraph(f"{caption}　分段续 {chunk_index + 1}/{len(chunks)}")
+                if len(chunks) == 1:
+                    stream = BytesIO(image_bytes)
+                else:
+                    with PILImage.open(BytesIO(image_bytes)) as source_img:
+                        cropped = source_img.crop((0, top, img_w, bottom))
+                        stream = BytesIO()
+                        cropped.save(stream, format="PNG")
+                    stream.seek(0)
+                doc.add_picture(stream, width=Emu(image_width_emu))
+
+    apply_footer_page_numbers(doc, {"format": "第 {page} 页"})
+    try:
+        doc.save(str(output))
+        Document(str(output))
+    except Exception as exc:
+        fail(f"evidence catalog save failed: {exc}", operation=operation)
+    emit({
+        "status": "ok",
+        "operation": operation,
+        "output": str(output),
+        "columns": len(headers),
+        "widths": widths,
+        "totalWidth": int(sum(widths)),
+        "tableGridCols": len(headers),
+        "rows": len(rows),
+        "tableRows": 1 + len(sequence),
+        "groups": sum(1 for kind, _value in sequence if kind == "group"),
+        "groupEndRows": sum(1 for kind, _value in sequence if kind == "group_end"),
+        "flat": flat,
+        "attachments": len([item for item in attachments if isinstance(item, dict)]),
+        "attachmentPages": total_attachment_pages,
+        "imageWidthTwips": widths[3],
+        "pageNumbering": "dynamic-field",
+        "pageField": "PAGE",
+        "caseNo": case_no,
+        "court": court,
+    })
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Juscite deterministic DOCX worker")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -4630,6 +4935,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--input", action="append", required=True)
     p.add_argument("--output", required=True)
     p.set_defaults(func=cmd_merge_docx)
+    # P07-W07（A0232）：8 列证据目录 Word 出件（可选入口；既有模板调用不受影响）。
+    p = sub.add_parser("evidence-catalog")
+    p.add_argument("--input", required=True, help="cases 侧证据目录快照 JSON")
+    p.add_argument("--output", required=True)
+    p.set_defaults(func=cmd_evidence_catalog)
     return parser
 
 
@@ -4718,6 +5028,13 @@ def main() -> None:
     # P03-W50：--selfcheck 受管环境自检（子命令解析前截获；施工单第五节检查入口）。
     if "--selfcheck" in sys.argv[1:]:
         _selfcheck()
+    # P07-W07（A0232）：可选入口 --evidence-catalog <catalog.json> 等价于
+    # evidence-catalog --input <catalog.json>（其余 --output 参数原样透传）。
+    if "--evidence-catalog" in sys.argv[1:]:
+        index = sys.argv.index("--evidence-catalog")
+        catalog_path = sys.argv[index + 1] if index + 1 < len(sys.argv) and not sys.argv[index + 1].startswith("--") else ""
+        rest = sys.argv[1:index] + (sys.argv[index + 2:] if catalog_path else sys.argv[index + 1:])
+        sys.argv = [sys.argv[0], "evidence-catalog", "--input", catalog_path, *rest]
     args = build_parser().parse_args()
     args.func(args)
 

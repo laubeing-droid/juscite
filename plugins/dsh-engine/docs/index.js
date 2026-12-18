@@ -6915,4 +6915,58 @@ export function apply(ctx, config) {
   // ── P13-W06（A0894）：docs worker 环境只读状态面（documentSkillEnvironment）──
   // 只读组合：解释器/脚本存在性与当前解析能力；缺件返回 unavailable + 缺失项清单。
   apiRoute('/environment', ['GET', 'HEAD'], async () => json({ ok: true, ...(await documentSkillEnvironment()) }))
+
+  // ── P07-W07（A0232）：8 列证据目录 Word 出件（cases 侧目录快照 JSON → 随包 docx_worker
+  //    evidence-catalog → 现 docxService.import 登记文档版本/来源参考 → 回 JSON base64）。──
+  apiRoute('/evidence-catalog', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    const catalog = body.catalog && typeof body.catalog === 'object' ? body.catalog : body
+    if (!catalog || typeof catalog !== 'object' || !Array.isArray(catalog.rows))
+      throw docsError('证据目录快照缺失或格式无效（需要 catalog.rows）', 400)
+    const worker = formatWorkerScript()
+    if (!worker) throw docsError('docx_worker.py 未找到（JUSCITE_DOCX_WORKER 未设且开发树推导失败）', 503)
+    const directory = mkdtempSync(join(tmpdir(), '.juscite-evidence-catalog-'))
+    try {
+      const catalogPath = join(directory, 'catalog.json')
+      const outPath = join(directory, 'evidence-catalog.docx')
+      writeFileSync(catalogPath, JSON.stringify(catalog), { encoding: 'utf8', mode: 0o600 })
+      const result = await runFormatWorkerCli({
+        args: [worker, 'evidence-catalog', '--input', catalogPath, '--output', outPath],
+        cwd: dirname(worker), timeoutMs: 300_000,
+      })
+      if (result.timedOut)
+        return json({ ok: false, error: '证据目录出件超时（300s），未登记文档', worker_status: 'timeout' }, 503)
+      let payload
+      try { payload = JSON.parse(result.stdout) } catch {
+        return json({ ok: false, error: `证据目录 worker 返回非 JSON（exit ${result.code}；stderr: ${String(result.stderrTail || '').slice(0, 200)}）`, worker_status: 'error' }, 502)
+      }
+      if (payload.status !== 'ok' || !existsSync(outPath))
+        return json({ ok: false, error: str(payload.error) || '证据目录出件未完成', worker_status: str(payload.status) || 'error' }, Number(payload.docsStatus) || 502)
+      const bytes = readFileSync(outPath)
+      const caseId = str(catalog.caseId)
+      const sourceIds = [...new Set([
+        ...((Array.isArray(catalog.rows) ? catalog.rows : []).map((row) => str(row?.sourceId || row?.fid || ''))).filter(Boolean),
+        ...((Array.isArray(catalog.attachments) ? catalog.attachments : []).map((item) => str(item?.sourceId || ''))).filter(Boolean),
+      ])]
+      const filename = safeExportName('', str(catalog.title) || `证据目录-${caseId || 'case'}`, 'docx')
+      const registered = await docxService.import({
+        filename, contentBase64: bytes.toString('base64'), caseId,
+        artifactRole: 'deliverable', sourceOf: `evidence-catalog:${str(catalog.batch?.id || '')}`,
+        deliverableBatch: str(catalog.batch?.title || ''),
+      })
+      return json({
+        ok: true, documentId: registered.document.id, revision: registered.document.revision,
+        filename, contentBase64: bytes.toString('base64'),
+        widths: payload.widths, totalWidth: payload.totalWidth,
+        rows: payload.rows, groups: payload.groups, groupEndRows: payload.groupEndRows,
+        attachments: payload.attachments, attachmentPages: payload.attachmentPages,
+        pageNumbering: payload.pageNumbering, pageField: payload.pageField,
+        sourceIds, sourceRefs: { catalogRevision: catalog.batch?.revision ?? null, sourceIds },
+        caseNo: payload.caseNo ?? '', court: payload.court ?? '',
+        note: '8 列证据目录按列宽函数一次计算全部行列宽（10137 twips）；未知案件信息留空。',
+      })
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
 }

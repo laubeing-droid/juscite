@@ -4828,3 +4828,50 @@ legal-sidecar 5990687 的 plugins/legal-sidecar/skills/research-chinese-law 依 
 - **probes/absorb-P06.suite.mjs（modify，共享文件；只追加本包 section）**：末尾追加 `section('P06-W03', …)`（absorbRig 隔离 docs + 假 modelText.complete + 假 /v1/threads 传输 + 假 quote_back_verify MCP + finally close；纯函数 NDJSON 半字符分片/坏行/重复列/漏列/空输出/持久化失败传播、聊天消息与短标题；真实挂载 3 行×4 列矩阵含 1 合成图片行：租约 409 互斥/逐行增量可见/已 done 跳过/图片行 real_turn attempt 带 thread_id/turn_id/其余走 complete 无 thread；停止不假完成且零新请求；清格权限 viewer/跨矩阵 403/未选格与原件不动/单格新 generation 只动目标/失败保留旧值/取消不永久 generating/迟到旧流不覆盖 pending；强制持久化失败触发 run failed 保首格；坏 JSON/空输出/拒绝/断源/空文本分别具名零空调用；租约过期重启恢复可续跑且重启后同 run 一致；read_table_cells 子集/not yet generated/empty/error/显式 revision/越界/源不可读；两矩阵两真 thread+跨矩阵串用 403+续问复用+短标题上下文/失败回退+引用[1]定位当时格与源 revision+重启仍在+人工改格后来源已变不换新值；客户端构建单 factory/React external/新标记/CSS ctx.effect/SSR/轮询增量契约/真实 loader boot 链装载-禁用-再启用）。
 - **probes/probe-113-calc-toolface.mjs / probe-115-viz-export.mjs / probe-c3-evidence.mjs（modify，路由/工具面口径复核）**：docs 工具 +1（`read_table_cells` → 275）、路由 +6（`matrix/reviews/generate` POST、`matrix/reviews/generate/stop` POST、`matrix/cells/clear` POST、`matrix/cells/regenerate` POST、`matrix/chats` GET,HEAD,POST、`matrix/chats/messages` GET,HEAD → 1562）逐名核方法。
 - **验证现状**：`node probes/absorb-run.mjs P06 P06-W03` → PASS 1/1（含真实宿主装载/禁用/再启用 boot 链）；`npm --prefix runtime run build` 通过；`node --check` matrix.js/index.js/docs-client.js/suite/三探针通过；docs 客户端 `build-dsh-client.mjs` 单 factory 构建成功；真实模型/真实 OAuth/Pi 真实工具循环/Electron·EXE 端到端 NOT_RUN/UNKNOWN（记回传第五节）。
+
+## P07-W07 案件 AI 分析与证据清单（举证/质证生成、深度取证、简报、五类产出、8 列目录、关键词建议）（A0200/A0232/A0241/A0242/A0243/A0249/A0593/A0594/A0954；2026-12-18）
+
+### 来源与取材方式（业主 2026-12-08：来源不止一家时综合优化成一套，不逐家堆砌）
+
+- **juscite-doc-heuristics-261205-v0.3.24 `out/main/index.js`**（无许可文件，未授予复制权，NONE；业主已授权照搬后适配，本包按综合优化转写，不逐字节复制）：
+  - `DEFAULT_BUDGET/checkGeneratorBudget`（:28552）、`buildPlannerFileIndex`、`workbenchFingerprint`（:9741）→ `plugins/dsh-engine/cases/analysis.js` 的 `startEvidenceCatalogPlan` / `runEvidenceCatalogGenerator`（Planner p1–p5→预算→Generator→基线复核；4 阶段进度、可取消、候选不判真伪；预算超限具名拒、不默默裁件）。
+  - `unitPlan`/生成控制/源回读及局部动作 switch（:1853–1870 一带）→ `startCrossExamGeneration` / `reviseCrossExamOpinion`（稳定 unit ID+revision 绑定、合并/改写/补维度预览-确认、重写使旧 verification 失效、补维度保旧 refs 顺序并只接可回链新引用）。
+  - `runCaseAnalysisResearch`（:20064，deep 分支 :20754/:21076）→ `runDeepResearch`（deep 逐页块回读、coverage、kind 四类、零有效块失败；first-pass 只摘要显式标 first-pass）。
+  - `skill_outputs 表与五类 caseAnalysis:* 产出`（:916 起枚举）+ `enforceBlockIdWhitelist` 语义 → `saveAnalysisOutput` / `listAnalysisOutputs`（timeline/keyFacts/legalRelationship/disputeFocus/claimBasis 版本化；白名单锚核对、合法 block 不同 quote 不得核验绿、无出处 unanchored、不同 kind 同文不合并）。
+  - `autoBriefEnabled: sqliteCore.integer("auto_brief_enabled")`（:99/:3531/:3651）与 `casebrain briefing schemaVersion` → `readBriefing` / `setBriefingAuto` / `computeCaseMemoryFreshness` / `scheduleAutoBriefAfterParse`（每案开关跨重启保留、schemaVersion 校验、新鲜度按 revision 比、单飞/防抖/新鲜跳过/取消/状态通知、仅明确余额不足暂停自动作业）。
+  - 非生产 API 不搬：原 post/postSSE 换现 Pi 空侧会话回合（`businessRequest('/v1/threads'→'/turns', toolPolicy:'none')`，与 `contract-reviews.js` execute 同款）；不搬云端 API / 第二 Agent 核。
+- **element-templates `element-templatesHybridSystem` `backend/apps/evidence/services/ai/evidence_ai_service.py`**（MIT）：
+  - `PURPOSE_PROMPT` / `CROSS_EXAM_PROMPT` 与 `authenticity/legality/relevance` 三维 `opinion/reason` 契约 → 方法资产 `packaging/assets-src/skills/case_analysis/references/evidence-ai.md`（附 SOURCE.md）与 `suggestPurposeAndAttributes` / `adoptPurposeSuggestion`（AI 建议一律候选；无摘要/坏 JSON/缺一维/捏造 FID 具名缺口；采纳只改 purpose，原 OCR/陈述不变）。
+- **cn-doc `juscite-cn-doc-261205-v0.3.17` `evidence-list-organizer`**（无许可文件 NONE）：
+  - `SKILL.md`、`scripts/calculate_column_widths.py`、`references/deeper.md` 复制到 `packaging/assets-src/skills/cn-doc-evidence-list/`（附 SOURCE.md；SKILL.md 文首加本产品适配说明；列宽算法常量原样不动，仅新增 `--selftest` 入口）；私有上传/OCR/S3 脚本不搬。
+  - `calculate_column_widths.py` 原列宽函数（全部行 90 分位一次计算、总宽 10137 twips）→ `packaging/assets-src/skills/legal_document_formatting/scripts/docx_worker.py` 新增 `--evidence-catalog` / `evidence-catalog` 子命令（8 列/分组行/组末「以上证据证明：」/连续编号/补充接续/附件一页一图/长图按 90 分位列宽分段/未知案件信息留空/Page 域页码）；`plugins/dsh-engine/docs/index.js` 追加 `POST /api/juscite-docs/evidence-catalog`（沿现 worker + `docxService.import` 登记文档版本/来源引用）；`cases/analysis.js` `buildEvidenceCatalog` 生成案件侧目录快照。
+- **legal-reasoning `backend/app/agents/evidence_agent.py`**（无许可文件 NONE）：
+  - `EVIDENCE_SKILL_VERSION='evidence-matrix.v1'` 关键词矩阵与补件说明文案 → `plugins/dsh-engine/cases/evidence-suggestions.js`（规则表逐条转写并修源三错：逐材料/逐页匹配不拼 merged text、不固定首份 filename、『未解除劳动合同』不触发未签合同；候选带 sourceId+revision+quote；状态 suggested/received/verified 分开；不自动登记证据；LLM 支路经 `analysis.js` 现 Pi 结构输出，4000 字/20 项截断显式未覆盖范围，失败显式降级无 LLM）。
+
+### 本包改动清单
+
+- `plugins/dsh-engine/cases/analysis.js`（modify，共享文件序 P02-W50→P10-W04→P05-W22→P07-W07）：保留原有 `scanInjection`/`flagForContext`/`createOutputs` 不变；追加 `mountCaseAnalysisEngine`、`startEvidenceCatalogPlan`、`runEvidenceCatalogGenerator`、`startCrossExamPlan`、`startCrossExamGeneration`、`reviseCrossExamOpinion`、`runDeepResearch`、`suggestPurposeAndAttributes`、`adoptPurposeSuggestion`、`readBriefing`、`setBriefingAuto`、`computeCaseMemoryFreshness`、`scheduleAutoBriefAfterParse`、`cancelBriefing`、`saveAnalysisOutput`、`listAnalysisOutputs`、`buildEvidenceCatalog` 等；挂路由 `/api/juscite-cases/analysis/*`（catalog/plan、catalog/generate、cross-exam/plan、cross-exam/generate、cross-exam/revise、deep/run、purpose/suggest、purpose/adopt、briefing、briefing/auto、outputs、requests、evidence-catalog）与工具 `case_analysis_run`/`case_analysis_status`。
+- `plugins/dsh-engine/cases/evidence-suggestions.js`（new）：`mountEvidenceSuggestions(ctx,registry,evidenceStore)`、`suggestFromMaterials`；挂路由 `/api/juscite-cases/evidence-suggestions/run`。
+- `plugins/dsh-engine/cases/evidence-workbench.js`（modify，最小）：`mountEvidenceWorkbench` 末尾返回接线面 `{comms,evidenceStore,db,evPaths}`（供 analysis 引擎挂载）。
+- `plugins/dsh-engine/cases/index.js`（modify，共享文件序 …P06-W07→P07-W07→P03-W14）：在 P07-W05/W06 工作台挂载后依次 `mountCaseAnalysisEngine(ctx,registry,evidenceWorkbench)`、`mountEvidenceSuggestions(ctx,registry,evidenceStore)`。
+- `plugins/dsh-engine/cases/package.json`（modify）：files 白名单追加 `evidence-suggestions.js`。
+- `plugins/dsh-engine/cases/client/case-ai-panel.js`（new）：`AnalysisPanel`、`BriefingCard`、`SuggestionPanel`（举证/质证/深度/简报/五类产出/关键词建议/8 列目录导出按钮；客户端源只追加本包组件）。
+- `plugins/dsh-engine/cases/client/cases-client-source.js`（modify，共享文件序 …→P07-W07→P03-W14）：import 并在证据工作台之后挂载上述面板。
+- `plugins/dsh-engine/cases/client/cases-client.js`（生成物：单次 `build-dsh-client.mjs` 重建）。
+- `packaging/assets-src/skills/legal_document_formatting/scripts/docx_worker.py`（modify，共享文件序 …→P06-W07→P07-W07）：新增 `cmd_evidence_catalog`、`evidence-catalog` 子命令与 `--evidence-catalog` 可选入口（既有模板调用不受影响）。
+- `plugins/dsh-engine/docs/index.js`（modify，共享文件序 …P06-W03→P07-W07→P11-W03…）：追加 `POST /api/juscite-docs/evidence-catalog` 一条具名路由（沿现 `formatWorkerScript`/`runFormatWorkerCli`/`docxService.import`）。
+- `packaging/assets-src/skills/cn-doc-evidence-list/{SKILL.md,SOURCE.md,scripts/calculate_column_widths.py,references/deeper.md}`（new）。
+- `packaging/assets-src/skills/case_analysis/{SOURCE.md,references/evidence-ai.md}`（new）。
+- `probes/absorb-P07.suite.mjs`（modify，只追加 `section('P07-W07', …)`）。
+- `packaging/hashes/assets.sha256`（按原基线同格式外科追加本包 6 个新资产条目）。
+
+### 许可义务
+
+- doc-heuristics/legal-reasoning/cn-doc 均 **无许可文件（NONE，未授予复制权）**：不标 MIT 或任何宽许可；对外发布前授权由业主掌握。cn-doc 资产目录无 LICENSE.txt 可迁（沿 P04-W10 cn-doc-contract-review 先例不设）。
+- element-templates MIT：已在 `case_analysis/SOURCE.md` 标明来源仓库、版本与原文件路径。
+- 改过的原文件一律不加文件头来源声明（集中令）；本包对 `docx_worker.py` 只追加分支函数，对原 cn-doc 脚本只追加 `--selftest` CLI 入口，不重写原算法。
+
+### 已知残项（如实，不静默）
+
+- 真实模型/真实 Pi 回合、真实网络、真实 LibreOffice/Word 桌面打开、Electron/EXE 端到端 NOT_RUN（探针用合成 Pi transport 与随包 office Python 出件验证）。
+- `packaging/hashes/assets.sha256` 用外科追加（worktree 缺 gitignored `packaging/out/app-dir`，整册 `gen-assets-manifest gen` 会误删在册条目，同 P07-W51 记录）。

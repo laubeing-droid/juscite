@@ -274,4 +274,6 @@ export function mountEvidenceWorkbench(ctx,{comms,evidenceStore,evPaths,defineTo
         reply({ok:false,code:'volume_request_failed',message:'请核对清单和任务'},400)
     }
   })
+  // P07-W07：返回证据工作台接线面（comms/evidenceStore/db/evPaths），供案件 AI 分析引擎挂载使用。
+  return {comms,evidenceStore,db:evidenceStore.db,evPaths}
 }

@@ -5290,3 +5290,891 @@ section('P07-W13', '工作台会话与检索：会话队列/任务历史、草�
     for (const [key, value] of savedSkillEnv) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
   }
 });
+
+section('P07-W07', '案件 AI 分析与证据清单（举证/质证生成、深度取证、简报、五类产出、8 列目录、关键词建议）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { join } = await import('node:path')
+  const { mkdirSync, writeFileSync, readFileSync } = await import('node:fs')
+  const { execFileSync } = await import('node:child_process')
+  const { setTimeout: sleep } = await import('node:timers/promises')
+  const { DatabaseSync } = await import('node:sqlite')
+
+  const submissions = []
+  let threadCount = 0, turnCount = 0, interrupted = 0, failThreads = false
+  let scripted = []
+  let live = null
+  let liveTimer = null
+  const jsonReply = (res, data, status = 200) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(data)); return true }
+  const parseBlocks = prompt => [...prompt.matchAll(/<block materialId="([^"]+)" page="(\d+)" revision="[^"]*">\n([\s\S]*?)\n<\/block>/g)].map(m => ({ materialId: m[1], page: Number(m[2]), text: m[3] }))
+  const parseUnits = prompt => [...prompt.matchAll(/<unit id="([^"]+)" name="([^"]*)" purpose="([^"]*)" file="([^"]+)" revision="([^"]*)">\n([\s\S]*?)\n<\/unit>/g)].map(m => ({ unitId: m[1], name: m[2], purpose: m[3], file: m[4], revision: m[5], text: m[6] }))
+  const trait = (opinion = '不认可') => ({
+    authenticity: { opinion, reason: '合成理由-真实性' },
+    legality: { opinion: '部分认可', reason: '合成理由-合法性' },
+    relevance: { opinion: '认可', reason: '合成理由-关联性' },
+  })
+  const defaultResponse = prompt => {
+    if (prompt.includes('待补充的证据建议')) {
+      const first = prompt.match(/<material id="([^"]+)"/)
+      return { suggestions: [{ materialId: first?.[1] || 'none', name: '模型补强建议', category: '基础事实', factToProve: '证明待核事实', strength: 'medium', notes: '合成模型说明', quote: '甲' }] }
+    }
+    if (prompt.includes('[[revise:')) {
+      const mode = prompt.match(/\[\[revise:(\w+)\]\]/)[1]
+      const unit = parseUnits(prompt)[0] || { unitId: 'cx:rec:0', file: 'f', text: '' }
+      const evMatch = prompt.match(/"evidenceId":"([^"]+)"/)
+      const evidenceId = evMatch?.[1] || unit.unitId.split(':')[1] || ''
+      const pageRow = unit.text.match(/\[第(\d+)页\] ([^\n]+)/)
+      let references = []
+      if (pageRow) {
+        const text = pageRow[2].trim()
+        const quote = mode === 'supplement' ? text.slice(0, 4) : text.slice(0, 8)
+        references = [{ evidenceId, page: Number(pageRow[1]), quote }]
+        if (mode === 'supplement') references.push({ evidenceId, page: Number(pageRow[1]), quote: '不在原文中的捏造引文' })
+      }
+      return { ...trait('部分认可'), opinionText: '合成' + mode + '质证意见', references }
+    }
+    if (prompt.includes('质证意见草稿助手')) {
+      const unit = parseUnits(prompt)[0]
+      const evMatch = prompt.match(/"evidenceId":"([^"]+)"/)
+      const evidenceId = evMatch?.[1] || (unit?.unitId || '').split(':')[1] || ''
+      const pageRow = unit?.text.match(/\[第(\d+)页\] ([^\n]+)/)
+      const references = pageRow ? [{ evidenceId, page: Number(pageRow[1]), quote: pageRow[2].trim().slice(0, 8) }] : []
+      return { ...trait('不认可'), opinionText: '合成质证意见', references }
+    }
+    if (prompt.includes('举证清单草稿')) {
+      const ids = [...prompt.matchAll(/<material id="([^"]+)" name="([^"]*)" priority="([^"]*)">/g)].map(m => ({ id: m[1], name: m[2] }))
+      return {
+        items: ids.map((item, index) => ({
+          materialId: item.id, name: '候选举证-' + item.name, content: '合成内容' + index,
+          proofObject: '合成证明对象' + index, purpose: '合成证明目的' + index, evidenceType: '书证',
+          strength: 'high', verified: true, evidenceId: 'fake-evidence-id',
+        })),
+      }
+    }
+    if (prompt.includes('以下为已回读的页块') || prompt.includes('以下为材料摘要')) {
+      const blocks = parseBlocks(prompt)
+      if (blocks.length) {
+        const last = blocks[blocks.length - 1]
+        const firstText = last.text.split('\n')[0].trim()
+        return {
+          summary: '合成深度取证摘要',
+          items: [
+            { kind: 'source_fact', text: '后页关键内容已回读', references: [{ materialId: last.materialId, page: last.page, quote: firstText.slice(0, 10) }, { materialId: 'other-case-block', page: 1, quote: '跨案引用' }] },
+            { kind: 'counsel_judgment', text: '律师判断：需补强', references: [] },
+          ],
+        }
+      }
+      return { summary: '合成快速摘要', items: [{ kind: 'statement', text: '仅摘要路径', references: [{ materialId: 'summary-material', page: 1, quote: '摘要引用' }] }] }
+    }
+    if (prompt.includes('证明目的建议与三性审查意见')) {
+      return { summary: '合成证据摘要', purposeSuggestions: ['证明合同关系成立', '证明对方未交付'], ...trait('认可') }
+    }
+    if (prompt.includes('案件大脑')) {
+      return { schemaVersion: 1, summary: '合成案件简报摘要', sections: [{ title: '核心要点', points: ['待律师复核'] }] }
+    }
+    return { items: [] }
+  }
+  const extra = async (req, res, url) => {
+    if (!url.pathname.startsWith('/v1/threads')) return false
+    if (url.pathname === '/v1/threads') {
+      if (failThreads) return jsonReply(res, { message: 'model unavailable 无模型' }, 503)
+      return jsonReply(res, { id: 'th-' + (++threadCount) })
+    }
+    if (url.pathname.endsWith('/interrupt')) {
+      interrupted++
+      if (liveTimer) { clearTimeout(liveTimer); liveTimer = null }
+      live = { status: 'cancelled', items: [] }
+      return jsonReply(res, { ok: true })
+    }
+    if (req.method === 'GET') return jsonReply(res, live || { status: 'running' })
+    let raw = ''
+    for await (const chunk of req) raw += chunk
+    const body = JSON.parse(raw || '{}')
+    submissions.push(body)
+    let next = scripted.length ? scripted.shift() : undefined
+    if (next === undefined) next = { auto: true }
+    if (typeof next === 'number') return jsonReply(res, { message: 'synthetic-provider-error' }, next)
+    if (next === 'raw-500') return jsonReply(res, { message: 'synthetic-provider-error' }, 503)
+    if (next && typeof next === 'object' && next.http) return jsonReply(res, next.body || { message: 'synthetic-provider-error' }, next.http)
+    let compute
+    if (typeof next === 'string') compute = next
+    else if (typeof next === 'object' && Object.hasOwn(next, 'response')) compute = next.response
+    else compute = defaultResponse(body.prompt || '')
+    const textValue = typeof compute === 'string' ? compute : JSON.stringify(compute)
+    const completed = { status: 'completed', structuredOutput: { requested: 'strict', transport: 'native_schema', validationOwner: 'caller' }, items: [{ kind: 'assistant_text', text: textValue }] }
+    if (next === 'wait' || (next && next.wait)) {
+      live = { status: 'running' }
+      if (next && next.wait) {
+        const ms = next.wait
+        liveTimer = setTimeout(() => { live = completed; liveTimer = null }, ms)
+        if (liveTimer.unref) liveTimer.unref()
+      }
+    } else live = completed
+    return jsonReply(res, { turnId: 'turn-' + (++turnCount) })
+  }
+
+  const savedDocxWorkerEnv = process.env.JUSCITE_DOCX_WORKER
+  const rig = await absorbRig({ plugins: ['cases', 'docs'], domain: 'cases', toolOwner: 'juscite.bridge.juscite-cases', extra })
+  // 候选树 docx_worker.py 优先（避免运行包装预置的共享树 worker 路径掩盖本包新增的 --evidence-catalog）
+  process.env.JUSCITE_DOCX_WORKER = join(rig.repo, 'packaging/assets-src/skills/legal_document_formatting/scripts/docx_worker.py')
+  const api = (path, body) => rig.api(path, body)
+  const request = (path, body, domain) => rig.request(path, body, domain)
+  const materialTexts = new Map()
+  try {
+    const saveCase = async title => (await api('/workbench/save', { title, party: '合成委托人', our_role: '原告代理人', case_type: 'civil_first', case_status: 'draft', opened_on: '2026-12-01', closed_on: '', amount_cents: 0, agency_fee_cents: '' })).case.id
+    const caseId = await saveCase('合成 AI 分析甲')
+    const otherCaseId = await saveCase('合成 AI 分析乙')
+    const addMaterial = async (name, text, scope = caseId) => {
+      const path = join(rig.root, name)
+      writeFileSync(path, '合成原件 ' + name)
+      const { id } = await api('/evidence', { caseId: scope, name, fromPath: path })
+      if (text !== undefined && text !== null) {
+        await api('/evidence/text', { evidenceId: id, text })
+        materialTexts.set(id, text)
+      }
+      return id
+    }
+    const waitRequest = async (id, timeoutMs = 8000) => {
+      const start = Date.now()
+      while (Date.now() - start < timeoutMs) {
+        const row = (await api('/analysis/requests', { caseId, action: 'get', requestId: id })).request
+        if (['completed', 'failed', 'cancelled'].includes(row.status)) return row
+        await sleep(30)
+      }
+      throw new Error('request timeout ' + id)
+    }
+    const waitFor = async (fn, timeoutMs = 6000) => {
+      const start = Date.now()
+      while (Date.now() - start < timeoutMs) {
+        const value = await fn()
+        if (value) return value
+        await sleep(30)
+      }
+      throw new Error('condition timeout')
+    }
+
+    const mContract = await addMaterial('合同.pdf', '甲乙双方签订买卖合同\n约定交付货物。')
+    const mBank = await addMaterial('银行流水.pdf', '银行流水显示付款十万元。')
+    const mChat = await addMaterial('微信聊天.pdf', '微信聊天记录\n对方催告交付。')
+    const mCounter = await addMaterial('对方反证.pdf', '反证正文：对方提供证据称已交付货物。')
+    const mProc = await addMaterial('受理通知书.pdf', '法院受理案件通知书。')
+    const mUnknown = await addMaterial('图片未解析.pdf', null)
+    const mSalary = await addMaterial('工资流水.txt', '工资银行流水：每月发放工资。')
+    const mLaborChat = await addMaterial('聊天记录.txt', '微信聊天记录：未解除劳动合同，公司通知不用来上班。')
+    const mLong = await addMaterial('超长材料.txt', '甲'.repeat(4500))
+    const mOther = await addMaterial('他案材料.pdf', '他案内容', otherCaseId)
+    const deepPages = Array.from({ length: 20 }, (_, i) => i === 19 ? '第20页关键反证：后页载明乙未交付货物。' : `第${i + 1}页普通内容。`)
+    const mDeep = await addMaterial('深度20页.txt', deepPages.join('\f'))
+    const mEmpty = await addMaterial('无文本材料.txt', null)
+    const m101 = await addMaterial('101页.txt', Array.from({ length: 101 }, (_, i) => `第${i + 1}页记录。`).join('\f'))
+
+    const createRecord = async body => {
+      const response = await request('/evidence-workbench/items', { caseId, action: 'create', ...body })
+      assert.equal(response.status, 200, JSON.stringify(response.body).slice(0, 400))
+      return response.body.item
+    }
+    const rec1 = await createRecord({ fid: mContract, name: '合同', content: '合同约定交付货物', purpose: '证明买卖合同关系', evidenceType: '书证', pageStart: 1, pageEnd: 2, originalLocation: '原件', isOriginal: true, summary: '合同摘要' })
+    const rec2 = await createRecord({ fid: mBank, name: '银行流水', content: '付款十万元', purpose: '证明已付款', evidenceType: '电子数据', pageStart: 1, pageEnd: 1, originalLocation: '银行回单', isOriginal: true })
+    const rec3 = await createRecord({ fid: mChat, name: '聊天记录', content: '催告交付', purpose: '证明催告', evidenceType: '电子数据', pageStart: 1, pageEnd: 1, isOriginal: false })
+    const recOpp = await createRecord({ fid: mCounter, name: '对方反证', party: 'opposing', content: '对方主张已交付', purpose: '证明已交付；证明我方违约', evidenceType: '书证', pageStart: 1, pageEnd: 1 })
+    const mOppEmpty = await addMaterial('对方空白证据.txt', null)
+    const recOppEmpty = await createRecord({ fid: mOppEmpty, name: '对方空白证据', party: 'opposing', content: '', purpose: '证明空白', pageStart: 1, pageEnd: 1 })
+    const recOppBank = await createRecord({ fid: mBank, name: '对方银行流水', party: 'opposing', content: '对方流水', purpose: '证明付款事实', pageStart: 1, pageEnd: 1 })
+
+    const mkBatch = await api('/evidence-workbench/batches', { caseId, action: 'create', title: '首次举证', entries: [{ evidenceId: rec1.id }, { evidenceId: rec2.id }, { evidenceId: rec3.id }] })
+    let batch = mkBatch.batch
+    const groupAction = async body => (await api('/evidence-workbench/groups', { caseId, batchId: batch.id, expectedRevision: batch.revision, ...body })).batch
+    batch = await groupAction({ action: 'create', title: '第一组', proofPurpose: '证明合同成立与付款' })
+    const g1 = batch.groups[0]
+    batch = await groupAction({ action: 'create', title: '第二组', proofPurpose: '证明催告事实' })
+    const g2 = batch.groups.find(g => g.id !== g1.id)
+    batch = await groupAction({ action: 'assign', id: g1.id, evidenceId: rec1.id })
+    batch = await groupAction({ action: 'assign', id: g1.id, evidenceId: rec2.id })
+    batch = await groupAction({ action: 'assign', id: g2.id, evidenceId: rec3.id })
+
+    // ── A0200 关键词建议（候选不自动收件；无模型显式降级；逐材料出处）──
+    const recordCountBefore = (await api('/evidence-workbench/items', { caseId, action: 'list' })).items.length
+    const sug = await api('/evidence-suggestions/run', { caseId })
+    assert.equal(sug.mode, 'keyword')
+    assert.equal(sug.llm.used, false)
+    assert.equal(sug.candidate, true)
+    const salaryItems = sug.items.filter(item => item.sourceRefs.some(ref => ref.sourceId === mSalary))
+    assert.ok(salaryItems.some(item => item.ruleId === 'salary_flow' && item.name === '工资流水'))
+    const chatItems = sug.items.filter(item => item.sourceRefs.some(ref => ref.sourceId === mLaborChat))
+    assert.ok(chatItems.some(item => item.ruleId === 'chat_record'))
+    assert.ok(chatItems.some(item => item.ruleId === 'termination_notice'))
+    assert.ok(!sug.items.some(item => item.ruleId === 'unsigned_contract'), '未解除劳动合同不得触发未签合同规则')
+    const distinctSources = new Set(sug.items.map(item => item.sourceId))
+    assert.ok(distinctSources.size >= 2, '命中不得全部挂首份材料')
+    assert.ok(sug.items.some(item => item.status === 'suggested' && item.sourceId === mSalary), '未登记材料为 suggested')
+    assert.ok(sug.items.some(item => item.status === 'received' && item.sourceId === mBank), '已有记录材料为 received')
+    for (const item of sug.items) {
+      assert.equal(item.candidate, true)
+      assert.ok(['suggested', 'received', 'verified'].includes(item.status))
+      assert.equal(item.registered, item.status !== 'suggested')
+      assert.ok(item.sourceRefs.length >= 1)
+      const ref = item.sourceRefs[0]
+      assert.equal(ref.sourceId, item.materialId)
+      assert.equal(ref.sourceId, item.sourceId)
+      assert.ok(String(ref.revision || '').length >= 8)
+      assert.ok(materialTexts.get(ref.sourceId).replace(/\f/g, '\n').includes(ref.quote), 'quote 必须逐字回原段落')
+    }
+    assert.equal((await api('/evidence-workbench/items', { caseId, action: 'list' })).items.length, recordCountBefore, '候选不进入已收证据目录')
+    // 无模型：显式无 LLM，关键词建议照常
+    failThreads = true
+    const noModel = await api('/evidence-suggestions/run', { caseId, useLlm: true, materialIds: [mSalary, mLaborChat] })
+    failThreads = false
+    assert.equal(noModel.mode, 'keyword')
+    assert.equal(noModel.llm.used, false)
+    assert.ok(noModel.llm.reason)
+    assert.ok(noModel.items.length > 0)
+    assert.ok(noModel.items.every(item => item.sourceRefs.every(ref => ref.sourceId !== mLong)))
+    // LLM 支路：4000 字截断显式未覆盖
+    const llmRun = await api('/evidence-suggestions/run', { caseId, useLlm: true, materialIds: [mLong] })
+    assert.equal(llmRun.mode, 'llm')
+    assert.equal(llmRun.llm.used, true)
+    assert.equal(llmRun.llm.truncation.charsSent, 4000)
+    assert.ok(llmRun.llm.truncation.charsOmitted >= 500)
+    assert.ok(llmRun.items.length >= 1)
+
+    // ── A0241 举证清单 Planner→预算→Generator（4 阶段、候选、取消、基线、预算）──
+    const plan = (await api('/analysis/catalog/plan', { caseId })).plan
+    assert.deepEqual(plan.priorities.map(p => p.id), ['p1', 'p2', 'p3', 'p4', 'p5'])
+    assert.ok(plan.priorities.every(p => typeof p.label === 'string' && p.label.length > 0))
+    assert.deepEqual(plan.phases, ['plan', 'budget', 'generate', 'verify'])
+    const idxUnknown = plan.index.find(row => row.materialId === mUnknown)
+    assert.equal(idxUnknown.destination, 'gap')
+    assert.equal(idxUnknown.gapReason, 'unread')
+    const idxProc = plan.index.find(row => row.materialId === mProc)
+    assert.equal(idxProc.priority, 'p5')
+    assert.equal(idxProc.destination, 'evidence_candidate')
+    const idxCounter = plan.index.find(row => row.materialId === mCounter)
+    assert.equal(idxCounter.priority, 'p4')
+    assert.equal(idxCounter.destination, 'cross_exam_candidate')
+    assert.ok(plan.index.every(row => row.destination && row.priority), '含反证/程序件/未知件全部有明确去向')
+    assert.equal(plan.budget.ok, true)
+    const gen = await api('/analysis/catalog/generate', { caseId, planId: plan.planId, clientRequestId: 'p07w07-cat-1' })
+    assert.equal(gen.request.status, 'running')
+    const done = await waitRequest(gen.request.id)
+    assert.equal(done.status, 'completed')
+    assert.deepEqual(Object.keys(done.phases.phases).sort(), ['budget', 'generate', 'plan', 'verify'])
+    assert.ok(Object.values(done.phases.phases).every(value => value === 'done'))
+    assert.equal(done.result.candidates.length, plan.index.filter(row => row.destination !== 'gap').length)
+    assert.equal(done.result.baselineStale, false)
+    assert.equal(done.result.keptAsCandidate, true)
+    assert.equal(done.result.applied, false)
+    assert.ok(done.result.excluded.some(row => row.materialId === mUnknown))
+    for (const cand of done.result.candidates) {
+      assert.equal(cand.verified, false, '模型自报 verified 不作绿标')
+      assert.equal(cand.status, 'candidate')
+      assert.equal(cand.modelClaimedVerified, true)
+      assert.equal(cand.evidenceId, undefined)
+    }
+    assert.equal((await api('/evidence-workbench/items', { caseId, action: 'list' })).items.length, recordCountBefore, '生成候选不写证据主档')
+    // 重试不重复
+    const threadsBeforeRetry = threadCount
+    const retry = await api('/analysis/catalog/generate', { caseId, planId: plan.planId, clientRequestId: 'p07w07-cat-1' })
+    assert.equal(retry.request.id, gen.request.id)
+    assert.equal(threadCount, threadsBeforeRetry)
+    // 坏 JSON 具名失败
+    scripted = ['not-json', 'not-json']
+    const badGen = await api('/analysis/catalog/generate', { caseId, planId: plan.planId, clientRequestId: 'p07w07-cat-bad' })
+    const badDone = await waitRequest(badGen.request.id)
+    assert.equal(badDone.status, 'failed')
+    assert.equal(badDone.error.code, 'schema_validation_failed')
+    assert.match(badDone.error.message, /\$|JSON/)
+    // 取消：无伪 done
+    const subBeforeCancel = submissions.length
+    scripted = ['wait']
+    const cancelJob = await api('/analysis/catalog/generate', { caseId, planId: plan.planId, clientRequestId: 'p07w07-cat-cancel' })
+    await waitFor(() => submissions.length > subBeforeCancel)
+    const cancelRes = await api('/analysis/requests', { caseId, action: 'cancel', requestId: cancelJob.request.id })
+    assert.equal(cancelRes.request.status, 'cancelled')
+    assert.equal(cancelRes.request.phases.phases.generate, 'cancelled')
+    assert.notEqual(cancelRes.request.phases.phases.verify, 'done')
+    assert.ok(interrupted >= 1)
+    // 生成中人工改目录 → 保候选不覆盖
+    scripted = [{ wait: 150 }]
+    const subBeforeStale = submissions.length
+    const staleJob = await api('/analysis/catalog/generate', { caseId, planId: plan.planId, clientRequestId: 'p07w07-cat-stale' })
+    await waitFor(() => submissions.length > subBeforeStale)
+    const manualRecord = await api('/evidence-workbench/items', { caseId, action: 'update', id: rec3.id, expectedRevision: rec3.revision, purpose: '人工改证明目的' })
+    rec3.revision = manualRecord.item.revision
+    const staleDone = await waitRequest(staleJob.request.id)
+    assert.equal(staleDone.status, 'completed')
+    assert.equal(staleDone.result.baselineStale, true)
+    assert.ok(staleDone.result.staleReasons.length > 0)
+    assert.equal(staleDone.result.keptAsCandidate, true)
+    assert.equal(staleDone.result.applied, false)
+    assert.ok(staleDone.result.candidates.length > 0)
+    assert.equal((await api('/evidence-workbench/items', { caseId, action: 'list' })).items.find(item => item.id === rec3.id).purpose, '人工改证明目的')
+    // 预算超限不默默裁件
+    const tight = (await api('/analysis/catalog/plan', { caseId, budgetLimit: 100 })).plan
+    assert.equal(tight.budget.ok, false)
+    assert.ok(tight.budget.overBy > 0)
+    assert.equal(tight.index.length, plan.index.length, '预算超限也不裁件')
+    const threadsBeforeBudget = threadCount
+    const overResp = await request('/analysis/catalog/generate', { caseId, planId: tight.planId, clientRequestId: 'p07w07-cat-over' })
+    assert.equal(overResp.status, 422)
+    assert.equal(overResp.body.code, 'generator_budget_exceeded')
+    assert.match(overResp.body.message, /预算超限/)
+    assert.equal(threadCount, threadsBeforeBudget)
+
+    // ── A0242 质证意见（同文件两目的两 unit；三性；对话修改；换顺序/删件不写错）──
+    const crossPlan = await api('/analysis/cross-exam/plan', { caseId })
+    const oppUnits = crossPlan.units.filter(unit => unit.evidenceId === recOpp.id)
+    assert.equal(oppUnits.length, 2, '同文件两证明目的 → 两张独立 unit')
+    assert.notEqual(oppUnits[0].unitId, oppUnits[1].unitId)
+    assert.equal(oppUnits[0].unitId, `cx:${recOpp.id}:0`)
+    assert.equal(oppUnits[1].unitId, `cx:${recOpp.id}:1`)
+    const emptyUnit = crossPlan.units.find(unit => unit.evidenceId === recOppEmpty.id)
+    assert.ok(emptyUnit)
+    const startCross = async (unit, extra = {}) => {
+      const started = await request('/analysis/cross-exam/generate', { caseId, unitId: unit.unitId, expectedUnitRevision: unit.revision, ...extra })
+      assert.equal(started.status, 200, JSON.stringify(started.body).slice(0, 300))
+      return waitRequest(started.body.request.id)
+    }
+    const genA = await startCross(oppUnits[0], { clientRequestId: 'p07w07-cx-a' })
+    assert.equal(genA.status, 'completed')
+    assert.equal(genA.result.verification, 'verified')
+    assert.equal(genA.result.applied, true)
+    assert.ok(genA.result.opinion.authenticity.opinion)
+    const genB = await startCross(oppUnits[1], { clientRequestId: 'p07w07-cx-b' })
+    assert.equal(genB.status, 'completed')
+    assert.ok(genB.result.opinion.legality.reason)
+    const planAfterGen = await api('/analysis/cross-exam/plan', { caseId })
+    const uA = planAfterGen.units.find(unit => unit.unitId === oppUnits[0].unitId)
+    const uB = planAfterGen.units.find(unit => unit.unitId === oppUnits[1].unitId)
+    assert.equal(uA.revision, 2)
+    assert.equal(uB.revision, 2)
+    assert.ok(uA.opinion && uB.opinion && uA.opinion !== uB.opinion, '两 unit 独立意见')
+    const genEmpty = await startCross(planAfterGen.units.find(unit => unit.unitId === emptyUnit.unitId))
+    assert.equal(genEmpty.status, 'completed')
+    assert.equal(genEmpty.result.verification, 'unverified', '未取得原文为 unverified')
+    assert.equal(genEmpty.result.references.length, 0)
+    // 对话预览绑定稳定 ID
+    const previewMerge = await api('/analysis/cross-exam/revise', { caseId, instruction: '合并 1/2 并补关联性' })
+    assert.equal(previewMerge.applied, false)
+    assert.equal(previewMerge.preview.action, 'merge')
+    assert.deepEqual(previewMerge.preview.targetIds, [oppUnits[0].unitId, oppUnits[1].unitId])
+    assert.ok(previewMerge.preview.dimensions.includes('relevance'))
+    const afterPreview = await api('/analysis/cross-exam/plan', { caseId })
+    assert.equal(afterPreview.units.filter(unit => unit.evidenceId === recOpp.id).length, 2, '预览不写入')
+    const merged = await api('/analysis/cross-exam/revise', { caseId, instruction: '合并 1/2 并补关联性', confirm: true })
+    assert.equal(merged.applied, true)
+    assert.equal(merged.action, 'merge')
+    assert.equal(merged.verification, 'pending', '重写使旧 verification 失效')
+    assert.ok(merged.opinion.relevance?.opinion)
+    assert.ok(merged.unitId.startsWith('cxm:'))
+    const afterMerge = await api('/analysis/cross-exam/plan', { caseId })
+    assert.equal(afterMerge.units.filter(unit => unit.evidenceId === recOpp.id).length, 1)
+    const mergedUnit = afterMerge.units.find(unit => unit.evidenceId === recOpp.id)
+    assert.equal(mergedUnit.verification, 'pending')
+    // 改写支路：重写使旧核验失效
+    const rewritten = await api('/analysis/cross-exam/revise', { caseId, action: 'rewrite', unitId: mergedUnit.unitId, unitRevision: mergedUnit.revision, instruction: '改写质证意见', confirm: true })
+    assert.equal(rewritten.applied, true)
+    assert.equal(rewritten.action, 'rewrite')
+    assert.equal(rewritten.verification, 'pending')
+    assert.equal(rewritten.opinion.legality.opinion, '部分认可')
+    // 补维度：保旧 refs 顺序，只接可回链新引用
+    const bankUnit = (await api('/analysis/cross-exam/plan', { caseId })).units.find(unit => unit.evidenceId === recOppBank.id)
+    const genBank = await startCross(bankUnit)
+    assert.equal(genBank.result.verification, 'verified')
+    const planBank = (await api('/analysis/cross-exam/plan', { caseId })).units.find(unit => unit.evidenceId === recOppBank.id)
+    const supp = await api('/analysis/cross-exam/revise', { caseId, action: 'supplement', unitId: planBank.unitId, unitRevision: planBank.revision, dimensions: ['legality'], instruction: '补充合法性', confirm: true })
+    assert.equal(supp.applied, true)
+    assert.equal(supp.action, 'supplement')
+    assert.equal(supp.appendedRefs, 1, JSON.stringify(supp).slice(0, 300))
+    assert.equal(supp.references[0].quote, planBank.references[0].quote, '旧 refs 顺序保持')
+    assert.ok(supp.stripped.some(ref => ref.reason === 'quote_mismatch'))
+    // 生成中换顺序：按稳定 ID 写回正确单元（不写错）
+    const subBeforeReorder = submissions.length
+    scripted = [{ wait: 130 }]
+    const planBeforeReorder = await api('/analysis/cross-exam/plan', { caseId })
+    const reorderTarget = planBeforeReorder.units.find(unit => unit.evidenceId === recOppBank.id)
+    const reorderJob = await request('/analysis/cross-exam/generate', { caseId, unitId: reorderTarget.unitId, expectedUnitRevision: reorderTarget.revision })
+    assert.equal(reorderJob.status, 200)
+    await waitFor(() => submissions.length > subBeforeReorder)
+    const orderIds = planBeforeReorder.units.slice().reverse().map(unit => unit.unitId)
+    const reordered = await api('/analysis/cross-exam/revise', { caseId, action: 'reorder', order: orderIds, unitIds: orderIds, confirm: true })
+    assert.equal(reordered.applied, true)
+    const reorderDone = await waitRequest(reorderJob.body.request.id)
+    assert.equal(reorderDone.status, 'completed')
+    assert.equal(reorderDone.result.applied, true, '换顺序后仍按稳定 ID 写回')
+    assert.equal(reorderDone.result.unitId, reorderTarget.unitId)
+    assert.equal(reorderDone.result.stale, false)
+    const afterReorder = await api('/analysis/cross-exam/plan', { caseId })
+    assert.equal(afterReorder.units[0].unitId, reorderTarget.unitId, '显示顺序已变')
+    assert.equal(afterReorder.units.find(unit => unit.unitId === reorderTarget.unitId).revision, reorderTarget.revision + 1)
+    // 生成中删件：保候选不写错
+    const subBeforeDelete = submissions.length
+    scripted = [{ wait: 130 }]
+    const planBeforeDelete = await api('/analysis/cross-exam/plan', { caseId })
+    const deleteTarget = planBeforeDelete.units.find(unit => unit.evidenceId === recOppEmpty.id)
+    const deleteJob = await request('/analysis/cross-exam/generate', { caseId, unitId: deleteTarget.unitId, expectedUnitRevision: deleteTarget.revision })
+    assert.equal(deleteJob.status, 200)
+    await waitFor(() => submissions.length > subBeforeDelete)
+    const deleted = await api('/analysis/cross-exam/revise', { caseId, action: 'delete', unitId: deleteTarget.unitId, unitRevision: deleteTarget.revision, confirm: true })
+    assert.equal(deleted.applied, true)
+    const deleteDone = await waitRequest(deleteJob.body.request.id)
+    assert.equal(deleteDone.status, 'completed')
+    assert.equal(deleteDone.result.stale, true)
+    assert.equal(deleteDone.result.staleReason, 'unit_deleted')
+    assert.equal(deleteDone.result.applied, false, '生成中删件结果保候选')
+    const afterDelete = await api('/analysis/cross-exam/plan', { caseId })
+    assert.ok(!afterDelete.units.some(unit => unit.unitId === deleteTarget.unitId))
+
+    // ── A0243 深度取证（deep 回读后页 / first-pass / 零块失败 / 剥离未决）──
+    const deepRun = await api('/analysis/deep/run', { caseId, depth: 'deep', materialIds: [mDeep] })
+    assert.equal(deepRun.request.status, 'completed')
+    assert.equal(deepRun.result.mode, 'deep')
+    assert.equal(deepRun.result.coverage.blocksRead, 20)
+    assert.equal(deepRun.result.coverage.totalBlocks, 20)
+    assert.equal(deepRun.result.coverage.complete, true)
+    const deepItem = deepRun.result.items.find(item => item.kind === 'source_fact')
+    assert.ok(deepItem.references.some(ref => ref.page === 20 && ref.verified === true && ref.blockId === mDeep + ':20'))
+    assert.ok(deepRun.result.coverage.stripped.some(ref => ref.reason === 'wrong_material'))
+    assert.ok(submissions[submissions.length - 1].prompt.includes('第20页关键反证'), 'deep 必须实际回读后页')
+    assert.ok(submissions[submissions.length - 1].prompt.includes('page="20"'))
+    const fastRun = await api('/analysis/deep/run', { caseId, depth: 'first-pass', materialIds: [mDeep] })
+    assert.equal(fastRun.result.mode, 'first-pass')
+    assert.equal(fastRun.result.firstPass, true)
+    assert.equal(fastRun.result.coverage.blocksRead, 0)
+    assert.equal(fastRun.result.coverage.source, 'summary')
+    assert.ok(fastRun.result.coverage.stripped.some(ref => ref.reason === 'first_pass_summary_unverified'))
+    assert.ok(fastRun.result.items.every(item => (item.references || []).length === 0))
+    const zeroResp = await request('/analysis/deep/run', { caseId, depth: 'deep', materialIds: [mEmpty] })
+    assert.equal(zeroResp.status, 422)
+    assert.equal(zeroResp.body.code, 'deep_no_valid_blocks')
+    const mixedZero = await request('/analysis/deep/run', { caseId, depth: 'deep', materialIds: [mEmpty, mOther] })
+    assert.equal(mixedZero.status, 422)
+    assert.equal(mixedZero.body.code, 'deep_no_valid_blocks')
+    const mixedRun = await api('/analysis/deep/run', { caseId, depth: 'deep', materialIds: [mDeep, mEmpty, mOther], maxPagesPerMaterial: 2 })
+    assert.equal(mixedRun.result.coverage.blocksRead, 2)
+    assert.equal(mixedRun.result.coverage.complete, false)
+    const covDeep = mixedRun.result.coverage.materials.find(row => row.materialId === mDeep)
+    assert.equal(covDeep.status, 'partial')
+    assert.ok(covDeep.omittedPages.includes(20))
+    const covEmpty = mixedRun.result.coverage.materials.find(row => row.materialId === mEmpty)
+    assert.equal(covEmpty.status, 'unparsed')
+    const covOther = mixedRun.result.coverage.materials.find(row => row.materialId === mOther)
+    assert.equal(covOther.status, 'unindexed')
+    assert.equal(covOther.reason, 'cross_case')
+    // 源 revision 在生成期间变化 → 剥离并保未决
+    const deepShaBefore = (await api('/evidence?caseId=' + encodeURIComponent(caseId))).evidence.find(row => row.id === mDeep).sha256
+    const subBeforeSrc = submissions.length
+    scripted = [{ wait: 150 }]
+    const srcPromise = request('/analysis/deep/run', { caseId, depth: 'deep', materialIds: [mDeep] })
+    await waitFor(() => submissions.length > subBeforeSrc)
+    const shaDb = new DatabaseSync(process.env.JUSCITE_EVIDENCE_DB)
+    try {
+      shaDb.exec('PRAGMA busy_timeout=3000')
+      shaDb.prepare('UPDATE evidence SET sha256=? WHERE id=?').run('f'.repeat(64), mDeep)
+    } finally { shaDb.close() }
+    const srcDone = await srcPromise
+    assert.equal(srcDone.status, 200, JSON.stringify(srcDone.body).slice(0, 300))
+    assert.ok(srcDone.body.result.coverage.stripped.some(ref => ref.reason === 'source_revision_changed'), '源版本变更引用剥离')
+    const shaRestore = new DatabaseSync(process.env.JUSCITE_EVIDENCE_DB)
+    try {
+      shaRestore.exec('PRAGMA busy_timeout=3000')
+      shaRestore.prepare('UPDATE evidence SET sha256=? WHERE id=?').run(deepShaBefore, mDeep)
+    } finally { shaRestore.close() }
+    // 101 页中断重启只跑未完成页；改源 revision 重做
+    const first101 = await api('/analysis/deep/run', { caseId, depth: 'deep', materialIds: [m101], maxPagesPerMaterial: 50 })
+    assert.equal(first101.result.coverage.blocksRead, 50)
+    assert.equal(first101.result.coverage.complete, false)
+    assert.equal(first101.result.coverage.materials[0].status, 'partial')
+    assert.equal(first101.result.coverage.materials[0].readPageNumbers.length, 50)
+    const second101 = await api('/analysis/deep/run', { caseId, depth: 'deep', materialIds: [m101], resumeFrom: first101.request.id })
+    assert.equal(second101.result.coverage.blocksRead, 51, '续跑只读未完成页')
+    assert.equal(second101.result.coverage.skippedPages, 50)
+    assert.equal(second101.result.coverage.complete, true)
+    assert.deepEqual(second101.result.coverage.materials[0].skippedPages, Array.from({ length: 50 }, (_, i) => i + 1))
+    assert.equal(second101.result.coverage.materials[0].readPageNumbers.length, 101)
+    const third101 = await api('/analysis/deep/run', { caseId, depth: 'deep', materialIds: [m101], resumeFrom: second101.request.id })
+    assert.equal(third101.result.alreadyComplete, true)
+    assert.equal(third101.result.coverage.blocksRead, 0)
+    // 改一源 revision 只重做其成果（revision 变化时旧页不跳过）
+    const sha101Before = (await api('/evidence?caseId=' + encodeURIComponent(caseId))).evidence.find(row => row.id === m101).sha256
+    const sha101Db = new DatabaseSync(process.env.JUSCITE_EVIDENCE_DB)
+    try {
+      sha101Db.exec('PRAGMA busy_timeout=3000')
+      sha101Db.prepare('UPDATE evidence SET sha256=? WHERE id=?').run('e'.repeat(64), m101)
+    } finally { sha101Db.close() }
+    const changed101 = await api('/analysis/deep/run', { caseId, depth: 'deep', materialIds: [m101], resumeFrom: second101.request.id })
+    assert.equal(changed101.result.coverage.blocksRead, 101)
+    assert.equal(changed101.result.coverage.skippedPages, 0)
+    const sha101Restore = new DatabaseSync(process.env.JUSCITE_EVIDENCE_DB)
+    try {
+      sha101Restore.exec('PRAGMA busy_timeout=3000')
+      sha101Restore.prepare('UPDATE evidence SET sha256=? WHERE id=?').run(sha101Before, m101)
+    } finally { sha101Restore.close() }
+
+    // ── A0249 证明目的与三性（坏 JSON/缺一维/捏造 FID 具名；采纳只改 purpose）──
+    const purposeRun = await api('/analysis/purpose/suggest', { caseId, evidenceId: rec1.id, claim: '请判令交付货物', stance: '原告代理人' })
+    assert.equal(purposeRun.request.status, 'completed')
+    assert.equal(purposeRun.result.candidate, true)
+    assert.equal(purposeRun.result.adopted, false)
+    assert.ok(purposeRun.result.purposeSuggestions.length >= 1)
+    for (const key of ['authenticity', 'legality', 'relevance']) {
+      assert.ok(['认可', '不认可', '部分认可'].includes(purposeRun.result[key].opinion))
+      assert.ok(purposeRun.result[key].reason.length > 0)
+    }
+    const recBeforeAdopt = (await api('/evidence-workbench/items', { caseId, action: 'get', id: rec1.id })).item
+    assert.equal(recBeforeAdopt.revision, rec1.revision, '建议候选不改记录')
+    scripted = ['bad-json', 'bad-json']
+    const badPurpose = await request('/analysis/purpose/suggest', { caseId, evidenceId: rec1.id })
+    assert.equal(badPurpose.status, 422)
+    assert.equal(badPurpose.body.code, 'schema_validation_failed')
+    assert.match(badPurpose.body.message, /\$|JSON/)
+    scripted = []
+    const noLegal = { summary: '有摘要', purposeSuggestions: ['证明目的'], authenticity: { opinion: '认可', reason: '真' }, relevance: { opinion: '认可', reason: '关' } }
+    scripted = [{ response: noLegal }, { response: noLegal }]
+    const missingDim = await request('/analysis/purpose/suggest', { caseId, evidenceId: rec1.id })
+    assert.equal(missingDim.status, 422)
+    assert.match(missingDim.body.message, /legality|合法性/)
+    scripted = []
+    const fakeFid = { summary: '有摘要', purposeSuggestions: ['证明目的'], fid: 'fake-fid-999', authenticity: { opinion: '认可', reason: '真' }, legality: { opinion: '认可', reason: '合' }, relevance: { opinion: '认可', reason: '关' } }
+    scripted = [{ response: fakeFid }, { response: fakeFid }]
+    const badFid = await request('/analysis/purpose/suggest', { caseId, evidenceId: rec1.id })
+    assert.equal(badFid.status, 422)
+    assert.equal(badFid.body.code, 'fabricated_fid')
+    assert.match(badFid.body.message, /fake-fid-999/)
+    scripted = []
+    const noSummary = { purposeSuggestions: ['x'], authenticity: { opinion: '认可', reason: '真' }, legality: { opinion: '认可', reason: '合' }, relevance: { opinion: '认可', reason: '关' } }
+    scripted = [{ response: noSummary }, { response: noSummary }]
+    const noSum = await request('/analysis/purpose/suggest', { caseId, evidenceId: rec1.id })
+    assert.equal(noSum.status, 422)
+    assert.match(noSum.body.message, /summary|摘要/)
+    scripted = []
+    const recFresh = (await api('/evidence-workbench/items', { caseId, action: 'get', id: rec1.id })).item
+    const adopted = await api('/analysis/purpose/adopt', { caseId, requestId: purposeRun.request.id, suggestionIndex: 1, expectedRevision: recFresh.revision })
+    assert.equal(adopted.adoptedPurpose, purposeRun.result.purposeSuggestions[1])
+    assert.equal(adopted.unchanged.content, recFresh.content)
+    assert.equal(adopted.unchanged.quote, recFresh.quote)
+    const recAfterAdopt = (await api('/evidence-workbench/items', { caseId, action: 'get', id: rec1.id })).item
+    assert.equal(recAfterAdopt.purpose, purposeRun.result.purposeSuggestions[1])
+    assert.equal(recAfterAdopt.content, recFresh.content)
+    assert.equal(recAfterAdopt.quote, recFresh.quote)
+    assert.equal((await api('/evidence/text?evidenceId=' + encodeURIComponent(rec1.fid))).text, materialTexts.get(mContract))
+    const secondOpinion = await api('/analysis/purpose/suggest', { caseId, evidenceId: rec1.id, claim: '不同立场' })
+    const opinionList = await api('/analysis/purpose/suggest', { caseId, action: 'list', evidenceId: rec1.id })
+    assert.ok(opinionList.opinions.length >= 2)
+    assert.ok(opinionList.opinions.every(opinion => opinion.author && opinion.requestId && opinion.id))
+    assert.ok(opinionList.opinions.some(opinion => opinion.adopted === true && opinion.recordRevision === adopted.recordRevision))
+    assert.ok(opinionList.opinions.some(opinion => opinion.id === secondOpinion.opinionId))
+
+    // ── A0954 五类产出（版本化/白名单锚/冲突不合并/未知类型不混存）──
+    const validAnchor = { blockId: `${mContract}:1`, quote: '甲乙双方签订买卖合同' }
+    const wrongQuoteAnchor = { blockId: `${mContract}:1`, quote: '这是一段不存在的引文' }
+    const fakeAnchor = { blockId: 'fake-block:99', quote: '伪造' }
+    const timeline1 = await api('/analysis/outputs', { caseId, action: 'save', kind: 'timeline', payload: { events: [{ date: '2026-01-01', text: '签订买卖合同', kind: 'source_fact', anchors: [validAnchor, fakeAnchor] }] } })
+    assert.equal(timeline1.output.version, 1)
+    const tItem = timeline1.output.payload.events[0]
+    assert.equal(tItem.anchors.length, 1, '假 blockID 被清理')
+    assert.equal(tItem.anchors[0].verified, true)
+    assert.equal(tItem.anchors[0].verification, 'verified')
+    assert.ok(timeline1.output.coverage.cleaned.some(row => row.blockId === 'fake-block:99'))
+    assert.equal(tItem.unanchored, false)
+    const keyFacts1 = await api('/analysis/outputs', { caseId, action: 'save', kind: 'keyFacts', payload: { facts: [{ text: '对方未交付', kind: 'source_fact', anchors: [wrongQuoteAnchor] }, { text: '无出处事实' }] } })
+    assert.equal(keyFacts1.output.payload.facts[0].anchors[0].verified, false, '合法 block 不同 quote 不得核验绿')
+    assert.equal(keyFacts1.output.payload.facts[0].anchors[0].verification, 'unverified')
+    assert.equal(keyFacts1.output.coverage.anchorsVerified, 0)
+    assert.equal(keyFacts1.output.coverage.anchorsUnverified, 1)
+    assert.equal(keyFacts1.output.payload.facts[1].unanchored, true)
+    const relOut = await api('/analysis/outputs', { caseId, action: 'save', kind: 'legalRelationship', payload: { relations: [{ text: '买卖合同关系', anchors: [validAnchor] }] } })
+    assert.equal(relOut.output.version, 1)
+    const focusOut = await api('/analysis/outputs', { caseId, action: 'save', kind: 'disputeFocus', payload: { issues: [{ text: '是否交付', kind: 'statement', anchors: [validAnchor] }, { text: '是否交付', kind: 'court_finding', anchors: [validAnchor] }] } })
+    assert.equal(focusOut.output.payload.issues.length, 2, '来源陈述与法院认定不合并同一事实')
+    assert.equal(focusOut.output.coverage.kindConflicts, 1)
+    assert.ok(focusOut.output.payload.issues.every(item => item.kindConflict === true))
+    const basisOut = await api('/analysis/outputs', { caseId, action: 'save', kind: 'claimBasis', payload: { bases: [{ text: '请求交付货物', anchors: [validAnchor] }] } })
+    assert.equal(basisOut.output.version, 1)
+    const badKind = await request('/analysis/outputs', { caseId, action: 'save', kind: 'bogus', payload: { x: [] } })
+    assert.equal(badKind.status, 422)
+    assert.equal(badKind.body.code, 'invalid_output_kind', JSON.stringify(badKind.body))
+    const badShape = await request('/analysis/outputs', { caseId, action: 'save', kind: 'keyFacts', payload: { facts: [{ text: 123 }] } })
+    assert.equal(badShape.status, 422)
+    assert.equal(badShape.body.code, 'invalid_output_shape')
+    const listed = await api('/analysis/outputs', { caseId, action: 'list' })
+    assert.deepEqual(listed.outputs.map(row => row.kind).sort(), ['claimBasis', 'disputeFocus', 'keyFacts', 'legalRelationship', 'timeline'].sort())
+    assert.ok(listed.outputs.every(row => row.latest && row.latest.version === 1))
+    const timeline2 = await api('/analysis/outputs', { caseId, action: 'save', kind: 'timeline', payload: { events: [{ date: '2026-01-02', text: '律师调整立场后的事件', anchors: [validAnchor] }] } })
+    assert.equal(timeline2.output.version, 2)
+    const timelineList = await api('/analysis/outputs', { caseId, action: 'list', kind: 'timeline' })
+    assert.equal(timelineList.outputs[0].latest.version, 2)
+    assert.deepEqual(timelineList.outputs[0].versions.map(row => row.version), [2, 1])
+    const oldVersion = await api('/analysis/outputs', { caseId, action: 'get', id: timeline1.output.id })
+    assert.equal(oldVersion.output.payload.events[0].text, '签订买卖合同')
+
+    // ── A0232 8 列证据目录（3 证据/2 组/长图3段+PDF2页+视频帧1；DOCX 回读）──
+    const lwUpdate = await api('/evidence-workbench/items', { caseId, action: 'update', id: rec1.id, expectedRevision: recAfterAdopt.revision, content: '甲转乙10万', purpose: '支持交付' })
+    rec1.revision = lwUpdate.item.revision
+    const legacyPurpose = await api('/evidence-workbench/items', { caseId, action: 'update', id: rec2.id, expectedRevision: rec2.revision, purpose: '证明付款事实' })
+    rec2.revision = legacyPurpose.item.revision
+    assert.equal(legacyPurpose.item.content, '付款十万元', '旧 purpose 调用不丢 content')
+    const python = process.env.JUSCITE_OFFICE_PYTHON || join(rig.repo, 'packaging/assets-src/office-runtime/python/python.exe')
+    const imageDir = join(rig.root, 'catalog-images')
+    mkdirSync(imageDir, { recursive: true })
+    const imgLong = join(imageDir, 'long.png'), imgP1 = join(imageDir, 'p1.png'), imgP2 = join(imageDir, 'p2.png'), imgFrame = join(imageDir, 'frame.png')
+    execFileSync(python, ['-I', '-B', '-c', `from PIL import Image
+for path,w,h,color in [(${JSON.stringify(imgLong)},80,900,(200,30,30)),(${JSON.stringify(imgP1)},120,160,(30,120,30)),(${JSON.stringify(imgP2)},120,160,(30,30,120)),(${JSON.stringify(imgFrame)},160,90,(120,120,30))]:
+    Image.new('RGB',(w,h),color).save(path)`], { windowsHide: true })
+    const b64 = path => readFileSync(path).toString('base64')
+    const attachments = [
+      { sourceId: mContract, kind: 'image', name: '合同长图', pages: [
+        { page: 1, segment: 1, dataBase64: b64(imgLong), mime: 'image/png' },
+        { page: 1, segment: 2, dataBase64: b64(imgLong), mime: 'image/png' },
+        { page: 1, segment: 3, dataBase64: b64(imgLong), mime: 'image/png' },
+      ] },
+      { sourceId: mBank, kind: 'pdf', name: '银行流水.pdf', pages: [
+        { page: 1, dataBase64: b64(imgP1), mime: 'image/png' },
+        { page: 2, dataBase64: b64(imgP2), mime: 'image/png' },
+      ] },
+      { sourceId: mChat, kind: 'video_frame', name: '聊天视频帧', pages: [
+        { page: 1, frame: 0, time: '00:00:01', dataBase64: b64(imgFrame), mime: 'image/png' },
+      ] },
+    ]
+    const incompleteAtt = [{ sourceId: mBank, kind: 'pdf', pages: [{ page: 2, dataBase64: b64(imgP2), mime: 'image/png' }] }]
+    const incompleteResp = await request('/analysis/evidence-catalog', { caseId, batchId: batch.id, attachments: incompleteAtt })
+    assert.equal(incompleteResp.status, 422)
+    assert.equal(incompleteResp.body.code, 'attachment_pages_incomplete')
+    const catalogResp = await api('/analysis/evidence-catalog', { caseId, batchId: batch.id, caseNo: '', court: '', attachments })
+    const catalog = catalogResp.catalog
+    assert.equal(catalog.rows.length, 3)
+    assert.deepEqual(catalog.rows.map(row => row.serial), ['1', '2', '3'])
+    assert.equal(catalog.groups.length, 2)
+    assert.equal(catalog.caseNo, '')
+    assert.equal(catalog.court, '')
+    assert.equal(catalog.rows[0].proof, '甲转乙10万；支持交付')
+    assert.equal(catalog.rows[1].proof, '付款十万元；证明付款事实')
+    assert.equal(catalog.rows[2].original, '复印件')
+    assert.equal(catalog.totals.attachmentPages, 6)
+    assert.deepEqual(catalog.attachments.map(item => item.sourceId), [mContract, mBank, mChat])
+    assert.equal(catalog.startSerial, 1)
+    const docsResp = await request('/evidence-catalog', { caseId, catalog }, 'docs')
+    assert.equal(docsResp.status, 200, JSON.stringify(docsResp.body).slice(0, 500))
+    assert.equal(docsResp.body.ok, true)
+    assert.equal(docsResp.body.totalWidth, 10137)
+    assert.equal(docsResp.body.widths.length, 8)
+    assert.ok(docsResp.body.widths[3] > docsResp.body.widths[0], '长证明目的列宽于短序号列')
+    assert.equal(docsResp.body.widths.reduce((a, b) => a + b, 0), 10137)
+    assert.equal(docsResp.body.rows, 3)
+    assert.equal(docsResp.body.groups, 2)
+    assert.equal(docsResp.body.groupEndRows, 2)
+    assert.ok(docsResp.body.attachmentPages >= 6, '长图按列宽分段后页数不少于输入页数')
+    assert.equal(docsResp.body.pageNumbering, 'dynamic-field')
+    assert.ok(docsResp.body.documentId)
+    assert.ok(docsResp.body.sourceIds.includes(mContract))
+    const docxPath = join(rig.root, 'catalog-out.docx')
+    writeFileSync(docxPath, Buffer.from(docsResp.body.contentBase64, 'base64'))
+    const inspector = join(rig.root, 'inspect_catalog.py')
+    writeFileSync(inspector, `
+import json, sys, zipfile
+from xml.etree import ElementTree as ET
+W = '{http://schemas.openxmlformats.org/wordprocessingml/2006/main}'
+with zipfile.ZipFile(sys.argv[1]) as z:
+    doc = ET.fromstring(z.read('word/document.xml'))
+    media = [n for n in z.namelist() if n.startswith('word/media/')]
+    footer_xml = ''.join(z.read(n).decode('utf-8') for n in z.namelist() if n.startswith('word/footer'))
+    texts = [''.join(t.text or '' for t in p.iter(W + 't')) for p in doc.iter(W + 'p')]
+    grid = [int(g.get(W + 'w')) for g in doc.findall('.//' + W + 'tblGrid/' + W + 'gridCol')]
+    tcw = [int(el.get(W + 'w')) for el in doc.findall('.//' + W + 'tcPr/' + W + 'tcW')]
+    drawings = len(doc.findall('.//' + W + 'drawing'))
+    cols = [len(row.findall(W + 'tc')) for row in doc.findall('.//' + W + 'tbl/' + W + 'tr')]
+    span = [int(el.get(W + 'val')) for el in doc.findall('.//' + W + 'gridSpan')]
+print(json.dumps({'grid': grid, 'tcw_unique': sorted(set(tcw)), 'texts': texts, 'media': len(media),
+    'drawings': drawings, 'cols': cols, 'spans': span,
+    'footer_has_page_field': 'PAGE' in footer_xml and 'w:instrText' in footer_xml}, ensure_ascii=False))
+`)
+    const inspected = JSON.parse(execFileSync(python, ['-X', 'utf8', '-I', '-B', inspector, docxPath], { encoding: 'utf8', windowsHide: true }))
+    assert.equal(inspected.grid.length, 8)
+    assert.equal(inspected.grid.reduce((a, b) => a + b, 0), 10137)
+    assert.deepEqual(inspected.grid, docsResp.body.widths)
+    assert.ok(inspected.tcw_unique.includes(docsResp.body.widths[0]))
+    assert.ok(inspected.tcw_unique.includes(10137), '分组行合并宽度为总宽')
+    assert.ok(inspected.texts.includes('序号') && inspected.texts.includes('备注'))
+    assert.ok(inspected.texts.includes('第一组'))
+    assert.ok(inspected.texts.includes('第二组'))
+    assert.ok(inspected.texts.some(text => text.includes('以上证据证明：证明合同成立与付款')))
+    assert.ok(inspected.texts.some(text => text.includes('以上证据证明：证明催告事实')))
+    assert.ok(inspected.texts.includes('1') && inspected.texts.includes('2') && inspected.texts.includes('3'))
+    assert.ok(inspected.texts.some(text => text.includes('甲转乙10万；支持交付')))
+    assert.ok(inspected.texts.some(text => text.startsWith('案号：') && text.includes('法院：')), '未知案号留空不补造')
+    assert.ok(inspected.texts.some(text => text.includes('附件来源：' + mContract) && text.includes('分段 1')))
+    assert.ok(inspected.texts.some(text => text.includes('附件来源：' + mBank) && text.includes('第 2 页')))
+    assert.ok(inspected.texts.some(text => text.includes('附件来源：' + mChat) && text.includes('帧 0')))
+    assert.equal(inspected.drawings, docsResp.body.attachmentPages, '一页一图（大图按 90 分位列宽分段逐页）')
+    assert.ok(inspected.drawings >= 6)
+    assert.equal(inspected.footer_has_page_field, true, '页码为真实 PAGE 域（不硬编码 1+图片数）')
+    assert.ok(inspected.spans.includes(8), '分组行/共证行跨 8 列合并')
+    // 损坏图片具名失败
+    const badAttachments = [{ sourceId: mContract, kind: 'image', name: '坏图', pages: [{ page: 1, dataBase64: Buffer.from('not-an-image').toString('base64') }] }]
+    const badCatalog = (await api('/analysis/evidence-catalog', { caseId, batchId: batch.id, attachments: badAttachments })).catalog
+    const badDoc = await request('/evidence-catalog', { caseId, catalog: badCatalog }, 'docs')
+    assert.ok(badDoc.status >= 400, '损坏图片具名失败')
+    assert.match(JSON.stringify(badDoc.body), /IMAGE_INVALID/)
+    // 调整次序后显示号变化，ev_ID 不变；补充批次续接
+    const wb = await api('/evidence-workbench/items', { caseId, action: 'list' })
+    const curBatch = wb.batches.find(item => item.id === batch.id)
+    const reorderedEntries = curBatch.entries.slice()
+    const firstTwo = reorderedEntries.slice(0, 2)
+    reorderedEntries[0] = firstTwo[1]
+    reorderedEntries[1] = firstTwo[0]
+    const savedBatch = await api('/evidence-workbench/batches', { caseId, action: 'save', id: curBatch.id, expectedRevision: curBatch.revision, entries: reorderedEntries.map(entry => ({ evidenceId: entry.evidenceId, groupId: entry.groupId, excluded: entry.excluded, reason: entry.reason })) })
+    batch = savedBatch.batch
+    const reorderedCatalog = (await api('/analysis/evidence-catalog', { caseId, batchId: batch.id })).catalog
+    const movedRec1 = reorderedCatalog.rows.find(row => row.evidenceId === rec1.id)
+    const movedRec2 = reorderedCatalog.rows.find(row => row.evidenceId === rec2.id)
+    assert.equal(movedRec1.evidenceId, rec1.id)
+    assert.equal(movedRec2.evidenceId, rec2.id)
+    assert.notEqual(movedRec1.serial, '1', '调整次序后显示号变化')
+    assert.equal(movedRec1.serial, '2')
+    assert.equal(movedRec2.serial, '1')
+    // 不适用分组时可一平表导出 + 补充批次接续
+    const supplementBatch = (await api('/evidence-workbench/batches', { caseId, action: 'create', title: '补充举证', status: 'supplementary', entries: [{ evidenceId: rec3.id }] })).batch
+    const flatCatalog = (await api('/analysis/evidence-catalog', { caseId, batchId: supplementBatch.id })).catalog
+    assert.equal(flatCatalog.flat, true)
+    assert.equal(flatCatalog.rows.length, 1)
+    assert.equal(flatCatalog.rows[0].serial, '4', '补充批次续接连续编号')
+    const flatDocs = await request('/evidence-catalog', { caseId, catalog: flatCatalog }, 'docs')
+    assert.equal(flatDocs.status, 200, JSON.stringify(flatDocs.body).slice(0, 300))
+    assert.equal(flatDocs.body.groups, 0)
+    assert.equal(flatDocs.body.groupEndRows, 0)
+
+    // ── A0593/A0594 简报（每案开关/单飞/防抖/新鲜跳过/取消/失败不覆盖/仅配额暂停）──
+    const autoOn = await api('/analysis/briefing/auto', { caseId, enabled: true })
+    assert.equal(autoOn.autoBriefEnabled, true)
+    const threadsBeforeBrief = threadCount
+    const subsBeforeBrief = submissions.length
+    for (let i = 0; i < 5; i++) await api('/analysis/briefing', { caseId, action: 'parse-complete' })
+    await waitFor(async () => {
+      const value = await api('/analysis/briefing', { caseId, action: 'read' })
+      return ['completed', 'failed', 'skipped_fresh'].includes(value.status.status) && threadCount > threadsBeforeBrief
+    }, 8000)
+    const brief1 = await api('/analysis/briefing', { caseId, action: 'read' })
+    assert.equal(brief1.status.status, 'completed')
+    assert.equal(brief1.briefing.schemaVersion, 1)
+    assert.equal(brief1.briefing.content.summary, '合成案件简报摘要')
+    assert.equal(brief1.freshness.fresh, true)
+    assert.equal(threadCount - threadsBeforeBrief, 1, '连续 5 次同案解析只 1 个任务')
+    assert.equal(submissions.length - subsBeforeBrief, 1)
+    await api('/analysis/briefing', { caseId, action: 'parse-complete' })
+    await waitFor(async () => (await api('/analysis/briefing', { caseId, action: 'read' })).status.status === 'skipped_fresh', 4000)
+    assert.equal(threadCount - threadsBeforeBrief, 1, '新鲜跳过不花模型')
+    const mNew = await addMaterial('新增材料.txt', '新增材料正文。')
+    const briefStale = await api('/analysis/briefing', { caseId, action: 'read' })
+    assert.equal(briefStale.freshness.fresh, false)
+    assert.ok(briefStale.freshness.added.some(item => item.id === mNew))
+    assert.equal(briefStale.briefing.id, brief1.briefing.id, '旧简报仍可读')
+    assert.ok(Array.isArray(briefStale.freshness.sources))
+    const autoOff = await api('/analysis/briefing/auto', { caseId, enabled: false })
+    assert.equal(autoOff.autoBriefEnabled, false)
+    const afterOff = await api('/analysis/briefing', { caseId, action: 'parse-complete' })
+    assert.equal(afterOff.scheduled, false)
+    assert.equal(afterOff.reason, 'auto_disabled')
+    await sleep(220)
+    assert.equal(threadCount - threadsBeforeBrief, 1, '关闭不再排任务')
+    // 跨重启保留
+    await rig.reopen()
+    const afterRestart = await api('/analysis/briefing', { caseId, action: 'read' })
+    assert.equal(afterRestart.autoBriefEnabled, false, '开关跨重启保留')
+    assert.equal(afterRestart.briefing.id, brief1.briefing.id, '简报跨重启保留')
+    const autoOn2 = await api('/analysis/briefing/auto', { caseId, enabled: true })
+    assert.equal(autoOn2.autoBriefEnabled, true)
+    // 失败不覆盖上一简报
+    scripted = [{ http: 503, body: { message: 'synthetic-provider-error' } }]
+    await api('/analysis/briefing', { caseId, action: 'build' })
+    await waitFor(async () => (await api('/analysis/briefing', { caseId, action: 'read' })).status.status === 'failed', 6000)
+    scripted = []
+    const afterFail = await api('/analysis/briefing', { caseId, action: 'read' })
+    assert.equal(afterFail.briefing.id, brief1.briefing.id, '失败不覆盖上一简报')
+    assert.equal(afterFail.status.errorCode, 'llm_provider_unavailable')
+    // 仅明确余额不足暂停自动作业
+    scripted = [{ http: 402, body: { message: 'insufficient balance 余额不足' } }]
+    await api('/analysis/briefing', { caseId, action: 'build' })
+    await waitFor(async () => (await api('/analysis/briefing', { caseId, action: 'read' })).status.errorCode === 'llm_quota_exhausted', 6000)
+    scripted = []
+    const paused = await api('/analysis/briefing', { caseId, action: 'read' })
+    assert.equal(paused.autoBriefEnabled, false, '仅余额不足暂停自动作业')
+    assert.equal(paused.status.detail.pausedByQuota, true)
+    assert.equal(paused.briefing.id, brief1.briefing.id)
+    // 403 鉴权失败不改偏好
+    await api('/analysis/briefing/auto', { caseId, enabled: true })
+    scripted = [{ http: 403, body: { message: 'forbidden 鉴权失败' } }]
+    await api('/analysis/briefing', { caseId, action: 'build' })
+    await waitFor(async () => (await api('/analysis/briefing', { caseId, action: 'read' })).status.errorCode === 'llm_authentication_failed', 6000)
+    scripted = []
+    const afterAuth = await api('/analysis/briefing', { caseId, action: 'read' })
+    assert.equal(afterAuth.autoBriefEnabled, true, '403 不改自动开关偏好')
+    assert.equal(afterAuth.briefing.id, brief1.briefing.id)
+    // 断网状态
+    scripted = [{ http: 503, body: { message: 'network error ECONNREFUSED' } }]
+    await api('/analysis/briefing', { caseId, action: 'build' })
+    await waitFor(async () => (await api('/analysis/briefing', { caseId, action: 'read' })).status.errorCode === 'llm_network_error', 6000)
+    scripted = []
+    // 同案单飞锁 + 取消
+    const threadsBeforeCancel = threadCount
+    scripted = ['wait']
+    const running = await api('/analysis/briefing', { caseId, action: 'build' })
+    assert.equal(running.started, true)
+    const coalesced = await api('/analysis/briefing', { caseId, action: 'build' })
+    assert.equal(coalesced.started, false)
+    assert.equal(coalesced.coalesced, true, '同案单飞锁')
+    assert.equal(threadCount - threadsBeforeCancel, 1)
+    const cancelled = await api('/analysis/briefing', { caseId, action: 'cancel' })
+    assert.equal(cancelled.cancelled, true)
+    assert.equal(cancelled.request.status, 'cancelled')
+    scripted = []
+    const afterCancel = await api('/analysis/briefing', { caseId, action: 'read' })
+    assert.equal(afterCancel.status.status, 'cancelled')
+    assert.equal(afterCancel.briefing.id, brief1.briefing.id, '取消不伪 done 不覆盖')
+    live = null
+    // 手动刷新独立于自动开关
+    await api('/analysis/briefing/auto', { caseId, enabled: false })
+    const manual = await api('/analysis/briefing', { caseId, action: 'build' })
+    assert.equal(manual.started, true, '手动刷新不受自动开关限制')
+    await waitFor(async () => {
+      const value = await api('/analysis/briefing', { caseId, action: 'read' })
+      return value.briefing && value.briefing.id !== brief1.briefing.id && value.status.status === 'completed'
+    }, 6000)
+    const fresh2 = await api('/analysis/briefing', { caseId, action: 'read' })
+    assert.notEqual(fresh2.briefing.id, brief1.briefing.id)
+    assert.equal(fresh2.freshness.fresh, true)
+    // schema 错不误读
+    const schemaDb = new DatabaseSync(process.env.JUSCITE_EVIDENCE_DB)
+    try {
+      schemaDb.exec('PRAGMA busy_timeout=3000')
+      schemaDb.prepare('UPDATE case_briefings SET schema_version=2 WHERE id=?').run(fresh2.briefing.id)
+    } finally { schemaDb.close() }
+    const badSchema = await api('/analysis/briefing', { caseId, action: 'read' })
+    assert.equal(badSchema.error, 'briefing_schema_unsupported')
+    assert.equal(badSchema.freshness.state, 'schema_error')
+    const schemaDb2 = new DatabaseSync(process.env.JUSCITE_EVIDENCE_DB)
+    try {
+      schemaDb2.exec('PRAGMA busy_timeout=3000')
+      schemaDb2.prepare('UPDATE case_briefings SET schema_version=1 WHERE id=?').run(fresh2.briefing.id)
+    } finally { schemaDb2.close() }
+
+    // ── 工具面 + 客户端构建产物 ──
+    const toolStatus = await rig.tool('case_analysis_status', { caseId, payload: '{}' })
+    assert.ok(Array.isArray(toolStatus.requests))
+    assert.ok(toolStatus.briefing && toolStatus.briefing.caseId === caseId)
+    const toolRun = await rig.tool('case_analysis_run', { caseId, op: 'outputs', payload: JSON.stringify({ action: 'list' }) })
+    assert.equal(toolRun.outputs.length, 5)
+    const clientBuilt = readFileSync(join(rig.repo, 'plugins/dsh-engine/cases/client/cases-client.js'), 'utf8')
+    assert.equal((clientBuilt.match(/__ModuleLoader__\.load\(/g) || []).length, 1, '单 factory 注册')
+    assert.ok(clientBuilt.includes('@juscite/dsh-cases/client'))
+    assert.ok(clientBuilt.includes('require("react")') || clientBuilt.includes("require('react')"), 'React 保持宿主 external')
+    for (const marker of ['data-case-ai-panel', 'data-briefing-card', 'data-suggestion-panel', 'data-evidence-catalog-export', 'data-ai-output-tab', 'data-ai-revise-preview']) {
+      assert.ok(clientBuilt.includes(marker), '构建产物含 ' + marker)
+    }
+    const clientSource = readFileSync(join(rig.repo, 'plugins/dsh-engine/cases/client/cases-client-source.js'), 'utf8')
+    assert.ok(clientSource.includes("from './case-ai-panel.js'"))
+    console.log('PASS P07-W07 suggestions/catalog/cross-exam/deep/purpose/outputs/8-col DOCX/briefing/tools/client-build')
+  } finally {
+    await rig.close()
+    if (savedDocxWorkerEnv === undefined) delete process.env.JUSCITE_DOCX_WORKER
+    else process.env.JUSCITE_DOCX_WORKER = savedDocxWorkerEnv
+  }
+});

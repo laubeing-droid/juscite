@@ -97,7 +97,8 @@ import { mountLeadWorkspace, businessRequest } from './leads.js'
 // P10-W04（A1050 主项）：严格分析选料装配叶子（独占文件）与注入扫描/数据
 // 投影标记（analysis.js 本包追加的两个纯函数）。
 import { createSelectedMaterials } from './selected-materials.js'
-import { flagForContext } from './analysis.js'
+import { flagForContext, mountCaseAnalysisEngine } from './analysis.js'
+import { mountEvidenceSuggestions } from './evidence-suggestions.js'
 import { legacyTextToJson } from './upstream/doc-worker/shared/noteProjection.shared.js'
 import { mountConsultations } from './consultations.js'
 import { mountNonlit } from './nonlit.js'
@@ -561,7 +562,11 @@ export function apply(ctx, config) {
   mountCaseHistory(comms,evidenceStore)
   mountMaterialExcerpts(ctx,{comms,evidenceStore,evPaths,materialPages})
   const mail=mountMail(ctx,registry,config,comms)
-  mountEvidenceWorkbench(ctx,{comms,evidenceStore,evPaths,defineTool})
+  const evidenceWorkbench=mountEvidenceWorkbench(ctx,{comms,evidenceStore,evPaths,defineTool})
+  // P07-W07（A0200/A0241/A0242/A0243/A0249/A0593/A0594/A0954/A0232）：在 P07-W05/W06
+  // 证据工作台之后挂载案件 AI 分析引擎与关键词建议面（同 evidenceStore.db）。
+  mountCaseAnalysisEngine(ctx,registry,evidenceWorkbench)
+  mountEvidenceSuggestions(ctx,registry,evidenceStore)
   mountMaterialVolume(ctx,comms)
   mountParties(ctx,{db:registry.cases.db,apiRoute,json,cases:registry.cases,clients:registry.clients,access:registry.access})
   const intake=mountIntake(ctx,registry,workbench)
