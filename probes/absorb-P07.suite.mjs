@@ -6178,3 +6178,615 @@ print(json.dumps({'grid': grid, 'tcw_unique': sorted(set(tcw)), 'texts': texts, 
     else process.env.JUSCITE_DOCX_WORKER = savedDocxWorkerEnv
   }
 });
+
+section('P07-W11', '材料入案与文件底座：文件库/物理整理防护、页纠错联动证据、材料建议与案件归属守卫', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { spawnSync } = await import('node:child_process');
+  const { DatabaseSync } = await import('node:sqlite');
+  const { pathToFileURL } = await import('node:url');
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  // ── 合成对端（只回环）：threads/attachments/docs 归属 + 「cases 证据 API 暂离线」开关 ──
+  let casesOffline = false;
+  const caseIds = { A: null, B: null };
+  const threads = new Map();
+  const send = (res, body, status = 200) => { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(body)); return true; };
+  const extra = async (req, res, url) => {
+    if (req.method === 'GET' && /^\/v1\/threads\/[^/]+$/.test(url.pathname)) {
+      const id = decodeURIComponent(url.pathname.split('/')[3]);
+      const thread = threads.get(id);
+      return thread ? send(res, thread) : send(res, { error: 'thread_not_found' }, 404);
+    }
+    if (req.method === 'GET' && /^\/v1\/attachments\/[^/]+$/.test(url.pathname) && !url.pathname.endsWith('/content')) {
+      const id = decodeURIComponent(url.pathname.split('/')[3]);
+      if (id === 'att-B') return send(res, { attachment: { id, threadId: 'thread-B' } });
+      if (id === 'att-A') return send(res, { attachment: { id, threadId: 'thread-A' } });
+      return send(res, { error: 'attachment_not_found' }, 404);
+    }
+    if (req.method === 'GET' && url.pathname === '/v1/dsh/plugin-api/api/juscite-docs/documents/get') {
+      const id = url.searchParams.get('id');
+      const caseId = id === 'doc-B' ? caseIds.B : id === 'doc-A' ? caseIds.A : null;
+      return caseId ? send(res, { ok: true, document: { id, case_id: caseId, revision: 3, title: '合成文书' } }) : send(res, { ok: false, error: 'not_found' }, 404);
+    }
+    if (casesOffline && (url.pathname === '/v1/dsh/plugin-api/api/juscite-cases/evidence/source-approval' || url.pathname === '/v1/dsh/plugin-api/api/juscite-cases/evidence/source-approval-status')) {
+      req.resume();
+      return send(res, { code: 'synthetic_cases_offline', message: 'cases evidence api offline (synthetic)' }, 503);
+    }
+    return false;
+  };
+
+  const rig = await absorbRig({ plugins: ['cases', 'workspace'], extra });
+  const savedCasesDb = process.env.JUSCITE_CASES_DB;
+  process.env.JUSCITE_CASES_DB = path.join(rig.root, 'registry.db');
+  const casesReq = (p, b) => rig.request(p, b, 'cases');
+  const wsReq = (p, b) => rig.request(p, b, 'workspace');
+  const casesOk = async (p, b) => { const r = await casesReq(p, b); assert.equal(r.status, 200, p + ' ' + JSON.stringify(r.body).slice(0, 320)); return r.body; };
+  const wsOk = async (p, b) => { const r = await wsReq(p, b); assert.equal(r.status, 200, p + ' ' + JSON.stringify(r.body).slice(0, 320)); return r.body; };
+  const intakeReq = (p, b) => wsReq('/intake' + p, b);
+  const intakeOk = async (p, b) => { const r = await intakeReq(p, b); assert.equal(r.status, 200, p + ' ' + JSON.stringify(r.body).slice(0, 320)); return r.body; };
+  const wsOwner = 'juscite.bridge.juscite-workspace';
+  const deniedDirs = [];
+  try {
+    // ── 合成案件与案卷根 ──
+    const makeCase = async (title) => (await casesOk('/workbench/save', {
+      title, party: '合成委托人', opponent: '合成对方', caseNo: '', owner: '合成律师', case_type: 'civil_first',
+      cause: '合成案由', court: '合成法院', our_role: '原告代理人', opened_on: '', closed_on: '',
+      amount_cents: 0, agency_fee_cents: '', case_status: 'draft', conflictReviewed: false, conflictReason: '',
+    })).case;
+    const caseA = await makeCase('P07-W11 合成案甲');
+    const caseB = await makeCase('P07-W11 合成案乙');
+    caseIds.A = caseA.id; caseIds.B = caseB.id;
+    const rootA = path.join(rig.root, 'caseRootA');
+    const rootB = path.join(rig.root, 'caseRootB');
+    for (const dir of ['整理', '资料', '扫描测试']) fs.mkdirSync(path.join(rootA, dir), { recursive: true });
+    fs.mkdirSync(path.join(rootB, '资料'), { recursive: true });
+    {
+      const db = new DatabaseSync(process.env.JUSCITE_CASES_DB);
+      try {
+        if (!db.prepare('PRAGMA table_info(cases)').all().some((r) => r.name === 'workspace_path')) db.exec("ALTER TABLE cases ADD COLUMN workspace_path TEXT NOT NULL DEFAULT ''");
+        db.prepare('UPDATE cases SET workspace_path=? WHERE id=?').run(rootA, caseA.id);
+        db.prepare('UPDATE cases SET workspace_path=? WHERE id=?').run(rootB, caseB.id);
+      } finally { db.close(); }
+    }
+    threads.set('thread-A', { id: 'thread-A', caseId: caseA.id, turns: [{ id: 'turn-A', threadId: 'thread-A', status: 'running', background: false }] });
+    threads.set('thread-B', { id: 'thread-B', caseId: caseB.id, turns: [{ id: 'turn-B', threadId: 'thread-B', status: 'running', background: false }] });
+
+    const tokenA = (await wsOk('/file-actions/bind-root', { caseId: caseA.id })).rootToken;
+    const pollRun = async (runId, token = tokenA) => {
+      let run = null;
+      for (let i = 0; i < 800; i++) {
+        const out = await wsOk('/file-actions/status', { root_token: token, run_id: runId });
+        run = out.run;
+        if (run.status !== 'running') return run;
+        await sleep(10);
+      }
+      throw Error('run timeout ' + runId);
+    };
+    const confirmAndRun = async (token, planBody) => {
+      const plan = await wsOk('/file-actions/plan', { root_token: token, ...planBody });
+      const confirm = await wsOk('/file-actions/confirm', { root_token: token, plan_token: plan.planToken, skip: false });
+      const started = await wsOk('/file-actions/execute', { root_token: token, plan_token: plan.planToken, confirm_token: confirm.confirmToken });
+      return { plan, confirm, started, run: await pollRun(started.runId, token) };
+    };
+
+    /* ================= 1. K0008/U0020：物理整理防护（plan→execute 两段式） ================= */
+    fs.writeFileSync(path.join(rootA, '整理', '同名源.txt'), 'SRC-NEW');
+    fs.writeFileSync(path.join(rootA, '整理', '同名目标.txt'), 'DST-OLD');
+    const sameName = await confirmAndRun(tokenA, { action: 'copy', entries: [{ path: '整理/同名源.txt', to: '整理/同名目标.txt' }] });
+    assert.equal(sameName.plan.planned, 1, '同名目标不覆盖：预演改名为序号后缀 ' + JSON.stringify(sameName.plan).slice(0, 600));
+    assert.equal(sameName.plan.entries[0].to, '整理/同名目标 (1).txt');
+    assert.ok(sameName.plan.renamedTargets.some((r) => r.from === '整理/同名目标.txt' && r.to === '整理/同名目标 (1).txt'));
+    assert.equal(sameName.run.status, 'completed');
+    assert.equal(fs.readFileSync(path.join(rootA, '整理', '同名目标.txt'), 'utf8'), 'DST-OLD', '原同名目标未被覆盖');
+    assert.equal(fs.readFileSync(path.join(rootA, '整理', '同名目标 (1).txt'), 'utf8'), 'SRC-NEW', '改名后的副本落盘');
+
+    fs.writeFileSync(path.join(rootA, '整理', '冲突源.txt'), 'SRC');
+    fs.writeFileSync(path.join(rootA, '整理', '冲突目标.txt'), 'ORIG');
+    for (let n = 1; n <= 20; n++) fs.writeFileSync(path.join(rootA, '整理', `冲突目标 (${n}).txt`), 'taken-' + n);
+    const conflictResp = await wsReq('/file-actions/plan', { root_token: tokenA, action: 'copy', entries: [{ path: '整理/冲突源.txt', to: '整理/冲突目标.txt' }] });
+    assert.equal(conflictResp.status, 409, '改名后仍冲突具名失败: ' + JSON.stringify(conflictResp.body));
+    assert.equal(conflictResp.body.code, 'file_target_conflict');
+    assert.equal(fs.readFileSync(path.join(rootA, '整理', '冲突目标.txt'), 'utf8'), 'ORIG', '冲突时原目标仍在');
+    assert.equal(fs.readFileSync(path.join(rootA, '整理', '冲突源.txt'), 'utf8'), 'SRC', '冲突时源文件仍在');
+
+    fs.writeFileSync(path.join(rootA, '整理', '硬链A.txt'), 'HARD');
+    fs.linkSync(path.join(rootA, '整理', '硬链A.txt'), path.join(rootA, '整理', '硬链B.txt'));
+    const hardPlan = await wsOk('/file-actions/plan', { root_token: tokenA, action: 'move', entries: [{ path: '整理/硬链A.txt', to: '整理/硬链B.txt' }] });
+    assert.equal(hardPlan.planned, 0, '硬链同对象不重复搬移');
+    assert.ok(hardPlan.skipped.some((s) => s.code === 'same_object' && /同一对象/.test(s.why)), '硬链同对象被识别为同一对象');
+    assert.ok(fs.existsSync(path.join(rootA, '整理', '硬链A.txt')) && fs.existsSync(path.join(rootA, '整理', '硬链B.txt')));
+
+    fs.writeFileSync(path.join(rootA, '整理', 'CaseName.txt'), 'CASE');
+    const caseRename = await confirmAndRun(tokenA, { action: 'move', entries: [{ path: '整理/CaseName.txt', to: '整理/casename.txt' }] });
+    assert.equal(caseRename.plan.sameObjects[0]?.kind, 'case_rename', '同 inode 走大小写重命名识别');
+    assert.equal(caseRename.run.status, 'completed');
+    assert.equal(fs.readFileSync(path.join(rootA, '整理', 'casename.txt'), 'utf8'), 'CASE');
+
+    const outside = path.join(rig.root, 'outside-w11');
+    fs.mkdirSync(outside, { recursive: true });
+    fs.writeFileSync(path.join(outside, 'secret.txt'), 'SECRET');
+    fs.symlinkSync(outside, path.join(rootA, '逃逸目录'), 'junction');
+    const symPlan = await wsOk('/file-actions/plan', { root_token: tokenA, action: 'copy', entries: [{ path: '逃逸目录/secret.txt', to: '整理/偷出.txt' }] });
+    assert.equal(symPlan.planned, 0);
+    assert.ok(symPlan.skipped.some((s) => s.code === 'symlink_skipped'), '符号链接具名不静默: ' + JSON.stringify(symPlan.skipped));
+    assert.ok(!fs.existsSync(path.join(rootA, '整理', '偷出.txt')));
+
+    fs.mkdirSync(path.join(rootA, '整理', '子目录'), { recursive: true });
+    fs.writeFileSync(path.join(rootA, '整理', '子目录', 'a.txt'), 'a');
+    const selfPlan = await wsOk('/file-actions/plan', { root_token: tokenA, action: 'copy', entries: [{ path: '整理/子目录', to: '整理/子目录/备份' }] });
+    assert.equal(selfPlan.planned, 0);
+    assert.ok(selfPlan.skipped.some((s) => s.code === 'self_copy'), '目录自复制具名跳过: ' + JSON.stringify(selfPlan.skipped));
+    const dirPlan = await wsOk('/file-actions/plan', { root_token: tokenA, action: 'copy', entries: [{ path: '整理/子目录', to: '整理/子目录副本' }] });
+    assert.equal(dirPlan.digest_scope, 'entry_metadata_only');
+    assert.ok(dirPlan.notice.includes('不是整树内容摘要'), '不据单个 digest 声称整树内容不变');
+
+    // 占用（EBUSY）与单项失败/删除失败具名 + 已做动作留清单（注入 fsp.rename 合成 EBUSY）
+    const { createFilesService } = await import(pathToFileURL(path.join(rig.repo, 'plugins/dsh-engine/workspace/files.js')).href);
+    const fsp = fs.promises;
+    const occupiedService = createFilesService({
+      dataDir: path.join(rig.root, 'w11-occupied-data'),
+      readWorkspacePath: () => ({ caseId: caseA.id, root: rootA }),
+      localfsDeps: { fsp: { ...fsp, rename: async (from, to) => {
+        if (String(to).includes('占用目标') || String(from).includes('占用删除')) { const e = new Error('EBUSY: resource busy or locked, synthetic'); e.code = 'EBUSY'; throw e; }
+        return fsp.rename(from, to);
+      } } },
+    });
+    try {
+      fs.writeFileSync(path.join(rootA, '整理', '正常源.txt'), 'OK');
+      fs.writeFileSync(path.join(rootA, '整理', '占用源.txt'), 'BUSY');
+      const bound = { caseId: caseA.id, root: rootA, rootName: 'caseRootA' };
+      const pBatch = await occupiedService.planWith(bound, 'test', { action: 'move', entries: [
+        { path: '整理/正常源.txt', to: '整理/正常目标.txt' },
+        { path: '整理/占用源.txt', to: '整理/占用目标.txt' },
+      ] });
+      assert.equal(pBatch.planned, 2);
+      const cBatch = occupiedService.confirmPlan(bound, 'test', { plan_token: pBatch.planToken });
+      const sBatch = occupiedService.executePlan(bound, 'test', { plan_token: pBatch.planToken, confirm_token: cBatch.confirmToken });
+      let rec = await occupiedService.statusRun(bound, { run_id: sBatch.runId });
+      for (let i = 0; i < 800 && rec.run.status === 'running'; i++) { await sleep(10); rec = await occupiedService.statusRun(bound, { run_id: sBatch.runId }); }
+      assert.equal(rec.run.status, 'failed', '单项失败不报全批成功');
+      assert.equal(rec.run.result.ok, false, 'ok=false，不当全批成功');
+      assert.equal(rec.run.result.partial, true);
+      assert.equal(rec.run.result.done.length, 1, '已做动作留清单');
+      assert.equal(rec.run.result.failed.length, 1);
+      assert.equal(rec.run.result.failed[0].code, 'file_occupied', '占用具名');
+      assert.ok(fs.existsSync(path.join(rootA, '整理', '正常目标.txt')), '已成功项保留');
+      assert.ok(fs.existsSync(path.join(rootA, '整理', '占用源.txt')), '占用失败项原件仍在');
+
+      fs.writeFileSync(path.join(rootA, '整理', '占用删除.txt'), 'KEEP');
+      const pTrash = await occupiedService.planWith(bound, 'test', { action: 'trash', entries: [{ path: '整理/占用删除.txt' }] });
+      const cTrash = occupiedService.confirmPlan(bound, 'test', { plan_token: pTrash.planToken });
+      const sTrash = occupiedService.executePlan(bound, 'test', { plan_token: pTrash.planToken, confirm_token: cTrash.confirmToken });
+      let recT = await occupiedService.statusRun(bound, { run_id: sTrash.runId });
+      for (let i = 0; i < 800 && recT.run.status === 'running'; i++) { await sleep(10); recT = await occupiedService.statusRun(bound, { run_id: sTrash.runId }); }
+      assert.equal(recT.run.status, 'failed', '删除失败不报成功');
+      assert.equal(recT.run.result.failed[0].code, 'file_occupied', '删除失败具名');
+      assert.ok(fs.existsSync(path.join(rootA, '整理', '占用删除.txt')), '删除失败原件仍在');
+    } finally { occupiedService.close(); }
+
+    // 跨卷：注入合成卷号（dev 不同）走 localfs 跨卷判定，具名拒绝不静默
+    const xvolService = createFilesService({
+      dataDir: path.join(rig.root, 'w11-xvol-data'),
+      readWorkspacePath: () => ({ caseId: caseA.id, root: rootA }),
+      localfsDeps: { statSync: (p, opts) => {
+        const s = String(p);
+        if (s.endsWith('跨卷源.txt')) return { dev: 111 };
+        if (s.endsWith('跨卷目标.txt')) { const e = new Error('ENOENT: synthetic missing'); e.code = 'ENOENT'; throw e; }
+        if (s.endsWith('整理')) return { dev: 222 };
+        return fs.statSync(p, opts);
+      } },
+    });
+    try {
+      fs.writeFileSync(path.join(rootA, '整理', '跨卷源.txt'), 'X');
+      const bound = { caseId: caseA.id, root: rootA, rootName: 'caseRootA' };
+      const pCross = await xvolService.planWith(bound, 'test', { action: 'move', entries: [{ path: '整理/跨卷源.txt', to: '整理/跨卷目标.txt' }] });
+      assert.equal(pCross.cross_volume, true, '跨卷预演点亮 cross_volume');
+      assert.ok(pCross.skipped.some((s) => s.code === 'cross_volume' && s.why.includes('跨卷')), '跨卷具名不静默');
+      assert.ok(fs.existsSync(path.join(rootA, '整理', '跨卷源.txt')));
+    } finally { xvolService.close(); }
+
+    // 取消：plan→confirm→execute 后立即取消不落半写目标
+    fs.mkdirSync(path.join(rootA, '大目录取消'), { recursive: true });
+    for (let i = 0; i < 900; i++) fs.writeFileSync(path.join(rootA, '大目录取消', `f${i}.txt`), 'x'.repeat(120));
+    const pCancel = await wsOk('/file-actions/plan', { root_token: tokenA, action: 'copy', entries: [{ path: '大目录取消', to: '大目录取消副本' }] });
+    const cCancel = await wsOk('/file-actions/confirm', { root_token: tokenA, plan_token: pCancel.planToken, skip: false });
+    const sCancel = await wsOk('/file-actions/execute', { root_token: tokenA, plan_token: pCancel.planToken, confirm_token: cCancel.confirmToken });
+    const cancelRes = await wsOk('/file-actions/cancel', { root_token: tokenA, run_id: sCancel.runId });
+    assert.equal(cancelRes.cancelled, true, '取消生效');
+    const canceledRun = await pollRun(sCancel.runId, tokenA);
+    assert.equal(canceledRun.status, 'cancelled');
+    assert.ok(!fs.existsSync(path.join(rootA, '大目录取消副本')), '取消后不留半写目标');
+    assert.ok(fs.existsSync(path.join(rootA, '大目录取消', 'f0.txt')), '取消不动源');
+
+    /* ================= 2. K0023：文件库关联（fileId/docId/sourceId、改名仍定位、删除只标记、重启仍在） ================= */
+    fs.writeFileSync(path.join(rootA, '资料', '原始合同.txt'), 'CONTRACT-V1');
+    await wsOk('/file-actions/file-library/register', { caseId: caseA.id, fileId: 'F1', docId: 'D1', sourceId: 'S1', path: '资料/原始合同.txt' });
+    const r1 = await wsOk('/file-actions/file-library/resolve', { caseId: caseA.id, fileId: 'F1' });
+    assert.equal(r1.state, 'available');
+    assert.equal(r1.currentPath, '资料/原始合同.txt');
+    assert.equal(r1.link.docId, 'D1'); assert.equal(r1.link.sourceId, 'S1');
+    assert.equal(r1.cloudStatus, 'local');
+
+    // 同名跨案隔离：同文件名在 caseB 独立登记，ID/路径不串
+    fs.writeFileSync(path.join(rootB, '资料', '原始合同.txt'), 'CONTRACT-B');
+    await wsOk('/file-actions/file-library/register', { caseId: caseB.id, fileId: 'F2', docId: 'D2', sourceId: 'S2', path: '资料/原始合同.txt' });
+    assert.equal((await wsOk('/file-actions/file-library/resolve', { caseId: caseB.id, fileId: 'F1' })).found, false, '跨案按 fileId 不串');
+    assert.equal((await wsOk('/file-actions/file-library/resolve', { caseId: caseA.id, sourceId: 'S2' })).found, false, '跨案按 sourceId 不串');
+    const crossReg = await wsReq('/file-actions/file-library/register', { caseId: caseB.id, fileId: 'F1', path: '资料/越界.txt' });
+    assert.equal(crossReg.status, 409, '同 fileId 跨案改绑被拒');
+    assert.equal(crossReg.body.code, 'file_library_scope_mismatch');
+
+    // 改名/移动后按 ID 仍定位原文件，关联表随 rename 更新
+    const moved = await confirmAndRun(tokenA, { action: 'move', entries: [{ path: '资料/原始合同.txt', to: '资料/改名后合同.txt' }] });
+    assert.equal(moved.run.status, 'completed');
+    const rAfter = await wsOk('/file-actions/file-library/resolve', { caseId: caseA.id, fileId: 'F1' });
+    assert.equal(rAfter.state, 'available', '改名后按 ID 仍定位');
+    assert.equal(rAfter.currentPath, '资料/改名后合同.txt', '关联表随 rename 更新');
+    assert.equal(fs.readFileSync(rAfter.abs, 'utf8'), 'CONTRACT-V1');
+    assert.equal((await wsOk('/file-actions/file-library/resolve', { caseId: caseA.id, docId: 'D1' })).link.fileId, 'F1');
+    assert.equal((await wsOk('/file-actions/file-library/resolve', { caseId: caseA.id, sourceId: 'S1' })).link.fileId, 'F1');
+
+    // 删除只标记 deleted_at，不物理清除关联
+    fs.writeFileSync(path.join(rootA, '资料', '废弃.txt'), 'TRASH-ME');
+    await wsOk('/file-actions/file-library/register', { caseId: caseA.id, fileId: 'F3', docId: 'D3', sourceId: 'S3', path: '资料/废弃.txt' });
+    const trashed = await confirmAndRun(tokenA, { action: 'trash', entries: [{ path: '资料/废弃.txt' }] });
+    assert.equal(trashed.run.status, 'completed');
+    const rDel = await wsOk('/file-actions/file-library/resolve', { caseId: caseA.id, fileId: 'F3' });
+    assert.equal(rDel.found, true, '删除后关联记录仍在');
+    assert.equal(rDel.state, 'deleted');
+    assert.equal(rDel.code, 'file_deleted');
+    assert.ok(rDel.link.deletedAt > 0, '只标记 deleted_at');
+    const listed = await wsOk('/file-actions/file-library/list', { caseId: caseA.id, includeDeleted: true });
+    assert.ok(listed.links.some((l) => l.fileId === 'F3' && l.deletedAt > 0));
+
+    // 离线缺口/重新选取 + 云回执仅状态展示（成功上传才显示同步完成）
+    fs.writeFileSync(path.join(rootA, '资料', '暂离.txt'), 'TEMP');
+    await wsOk('/file-actions/file-library/register', { caseId: caseA.id, fileId: 'F4', docId: 'D4', sourceId: 'S4', path: '资料/暂离.txt' });
+    fs.renameSync(path.join(rootA, '资料', '暂离.txt'), path.join(rootA, '资料', '暂离.txt.bak'));
+    const gap = await wsOk('/file-actions/file-library/resolve', { caseId: caseA.id, fileId: 'F4' });
+    assert.equal(gap.state, 'file_missing', '离线缺口具名');
+    assert.equal(gap.code, 'file_missing');
+    fs.renameSync(path.join(rootA, '资料', '暂离.txt.bak'), path.join(rootA, '资料', '暂离.txt'));
+    assert.equal((await wsOk('/file-actions/file-library/resolve', { caseId: caseA.id, fileId: 'F4' })).state, 'available', '重新选取/回位后恢复');
+    const pendingReceipt = await wsOk('/file-actions/file-library/cloud', { caseId: caseA.id, fileId: 'F4', receipt: { status: 'pending' } });
+    assert.equal(pendingReceipt.cloudStatus, 'pending', '未完成上传不显示同步完成');
+    const syncedReceipt = await wsOk('/file-actions/file-library/cloud', { caseId: caseA.id, fileId: 'F4', receipt: { ok: true, completed: true, remoteId: 'r-1' } });
+    assert.equal(syncedReceipt.cloudStatus, 'synced');
+    const resolvedSynced = await wsOk('/file-actions/file-library/resolve', { caseId: caseA.id, fileId: 'F4' });
+    assert.equal(resolvedSynced.state, 'available', '云端回执不替代本地原件本体');
+    assert.equal(resolvedSynced.link.cloudStatus, 'synced');
+
+    /* ================= 3. U0020：更新失败回写诊断事件，不清业务 ================= */
+    const diag1 = await wsOk('/update-diagnostics', { ok: false, code: 'download_failed', stage: 'download', message: 'synthetic update failure' });
+    assert.equal(diag1.recorded, true);
+    assert.equal(diag1.event.code, 'download_failed');
+    assert.equal(diag1.event.stage, 'download');
+    const diagOk = await wsOk('/update-diagnostics', { ok: true, code: 'none', stage: 'check' });
+    assert.equal(diagOk.recorded, false, '成功不记失败诊断');
+    const diagList = await wsOk('/update-diagnostics?limit=5');
+    assert.ok(diagList.events.some((e) => e.code === 'download_failed' && e.stage === 'download'));
+    const libAfterFail = await wsOk('/file-actions/file-library/resolve', { caseId: caseA.id, fileId: 'F1' });
+    assert.equal(libAfterFail.state, 'available', '更新失败不清文件库业务');
+    assert.equal(fs.readFileSync(path.join(rootA, '资料', '改名后合同.txt'), 'utf8'), 'CONTRACT-V1', '更新失败不动业务文件');
+
+    /* ================= 4. K0479：材料元数据规则建议 /material-metadata-suggest ================= */
+    const caseBeforeSuggest = await casesOk('/workbench/case?id=' + encodeURIComponent(caseA.id));
+    const meta = await intakeOk('/material-metadata-suggest', { text: '民事起诉状\n原告：合成甲\n被告：合成乙\n开庭日期：2026年2月31日\n合同期间：2026年2月\n起诉\n' });
+    const suggestion = meta.suggestion;
+    assert.equal(suggestion.suggestive, true, '全部建议带 suggestive:true');
+    assert.deepEqual(suggestion.sampleRanges, { category: [0, 500], party: [0, 8000], date: [0, 12000] });
+    assert.deepEqual(suggestion.category.sampleRange, [0, 500]);
+    assert.deepEqual(suggestion.parties.sampleRange, [0, 8000]);
+    assert.deepEqual(suggestion.dates.sampleRange, [0, 12000]);
+    assert.equal(suggestion.category.suggestive, true); assert.equal(suggestion.parties.suggestive, true); assert.equal(suggestion.dates.suggestive, true);
+    assert.equal(suggestion.category.value, '民事起诉状', '含「起诉」不自动改判刑事起诉意见书');
+    assert.ok(suggestion.dates.values.some((d) => d.value === '2026-02-31') === false, '2026年2月31日不产出有效日期');
+    assert.ok(!suggestion.dates.values.some((d) => d.precision === 'day' && d.value.startsWith('2026-02-3')), '2月31日不成为有效日');
+    const yearMonth = suggestion.dates.values.find((d) => d.value === '2026-02');
+    assert.ok(yearMonth && yearMonth.precision === 'month' && yearMonth.value.length === 7, '仅年月保留 YYYY-MM 不补日');
+    assert.ok(suggestion.parties.values.includes('合成甲') && suggestion.parties.values.includes('合成乙'));
+    assert.equal(suggestion.writesCaseFacts, false);
+    assert.equal(suggestion.requiresConfirmation, true);
+    assert.equal(suggestion.category.editable, true); assert.equal(suggestion.dates.editable, true, '候选可手改');
+    // 窗口边界：类别仅前 500 字 / 姓名仅前 8000 / 日期仅前 12000
+    const lateCategory = await intakeOk('/material-metadata-suggest', { text: 'x'.repeat(520) + '民事起诉状' });
+    assert.equal(lateCategory.suggestion.category.value, '', '类别只扫前 500 字');
+    const lateParty = await intakeOk('/material-metadata-suggest', { text: 'x'.repeat(8050) + '原告：合成丙' });
+    assert.ok(!lateParty.suggestion.parties.values.includes('合成丙'), '姓名候选只扫前 8000 字');
+    const lateDate = await intakeOk('/material-metadata-suggest', { text: 'x'.repeat(12050) + '2026年3月' });
+    assert.ok(!lateDate.suggestion.dates.values.some((d) => d.value === '2026-03'), '日期候选只扫前 12000 字');
+    const criminal = await intakeOk('/material-metadata-suggest', { text: '刑事起诉意见书 侦查机关移送' });
+    assert.equal(criminal.suggestion.category.value, '刑事起诉意见书', '明确刑事起诉意见书才归该类');
+    const caseAfterSuggest = await casesOk('/workbench/case?id=' + encodeURIComponent(caseA.id));
+    assert.equal(caseAfterSuggest.case.revision, caseBeforeSuggest.case.revision, '建议不写案件事实/不改案件主档');
+
+    /* ================= 5. K0373：classifyMaterial 规则表 / 覆盖值优先 / 扫描拒权警告 ================= */
+    const { classifyMaterial } = await import(pathToFileURL(path.join(rig.repo, 'plugins/dsh-engine/workspace/material-jobs.js')).href);
+    const ruleJob = { items: [
+      { materialId: 'm1', name: '仲裁申请书.docx' },
+      { materialId: 'm2', name: '民事一审判决及二审上诉状.pdf' },
+      { materialId: 'm3', name: '材料A.txt' },
+    ] };
+    const s1 = classifyMaterial(ruleJob);
+    assert.equal(s1.suggestive, true); assert.equal(s1.editable, true); assert.equal(s1.writesCaseFacts, false);
+    assert.equal(s1.items.find((i) => i.materialId === 'm1').stage, '仲裁', '仲裁申请阶段=仲裁');
+    assert.equal(s1.items.find((i) => i.materialId === 'm1').category, '仲裁申请书', '仲裁申请不误作诉状');
+    assert.equal(s1.items.find((i) => i.materialId === 'm2').stage, '二审', '二审优先一审');
+    assert.equal(s1.items.find((i) => i.materialId === 'm3').category, '', '文件名无类别仍保留导入项');
+    assert.equal(s1.items.length, 3, '文件名无类别仍导入');
+    ruleJob.classificationOverrides = { m3: { stage: '非诉', category: '合同' } };
+    const s2 = classifyMaterial(ruleJob);
+    const m3 = s2.items.find((i) => i.materialId === 'm3');
+    assert.equal(m3.category, '合同', '覆盖值优先于建议值');
+    assert.equal(m3.stage, '非诉');
+    assert.equal(m3.categorySource, 'user');
+    assert.equal(m3.overridden, true);
+    assert.equal(s2.items.find((i) => i.materialId === 'm1').stageSource, 'rule');
+
+    // 扫描拒权目录：警告写进 job 结果可见不吞；可读材料仍导入
+    const scanRoot = path.join(rootA, '扫描测试');
+    fs.writeFileSync(path.join(scanRoot, '可读材料.txt'), '可读材料正文');
+    const deniedDir = path.join(scanRoot, '拒权目录');
+    fs.mkdirSync(deniedDir, { recursive: true });
+    fs.writeFileSync(path.join(deniedDir, '看不见.txt'), 'hidden');
+    const denyUser = process.env.USERNAME || 'being';
+    const denyResult = spawnSync('icacls', [deniedDir, '/deny', denyUser + ':(R)'], { windowsHide: true });
+    if (denyResult.status === 0) deniedDirs.push(deniedDir);
+    const scanSubmit = await wsOk('/materials/jobs', { caseId: caseA.id, directories: [scanRoot], configVersion: 'local-default' });
+    const scanJob = scanSubmit.job;
+    assert.ok(scanJob && scanJob.id, '含拒权目录仍创建扫描作业');
+    assert.ok(scanJob.items.some((it) => it.name === '可读材料.txt'), '可读材料仍导入');
+    assert.ok((scanJob.warnings || []).some((w) => w.type === 'scan-denied'), '扫描拒权警告可见不吞: ' + JSON.stringify(scanJob.warnings));
+    assert.ok((scanJob.classificationSuggestion?.warnings || []).some((w) => w.type === 'scan-denied'), 'job 归类结果保留扫描警告');
+    const scanItem = scanJob.items.find((it) => it.name === '可读材料.txt');
+    assert.equal(scanJob.classificationSuggestion?.suggestive, true);
+    // 手动覆盖一个类别后再跑（服务端落修订）
+    const overridden = await wsOk('/materials/classify', { id: scanJob.id, materialId: scanItem.materialId, category: '合同', stage: '非诉' });
+    const ovItem = overridden.job.classificationSuggestion.items.find((i) => i.materialId === scanItem.materialId);
+    assert.equal(ovItem.category, '合同', '手动覆盖类别生效');
+    assert.equal(ovItem.categorySource, 'user');
+    const rereadJob = await wsOk('/materials/job?id=' + encodeURIComponent(scanJob.id));
+    assert.equal(rereadJob.job.classificationSuggestion.items.find((i) => i.materialId === scanItem.materialId).category, '合同', '覆盖值跨读取保留');
+
+    /* ================= 6. K0108：跨案对象真实归属守卫 ================= */
+    const selResolve = await wsOk('/sources/resolve', { threadId: 'thread-A', kind: 'file', sourceId: '资料/改名后合同.txt' });
+    assert.equal(selResolve.state, 'available');
+    const selection = (await wsOk('/presentations/item', { threadId: 'thread-A', action: 'select', kind: 'file', sourceId: '资料/改名后合同.txt', revision: selResolve.currentRevision })).selection;
+    assert.ok(selection?.selectionId);
+    const { isWslPath } = await import(pathToFileURL(path.join(rig.repo, 'plugins/dsh-engine/workspace/selected-materials.js')).href);
+    assert.equal((await wsOk('/ownership/check', { threadId: 'thread-A', kind: 'selection', id: selection.selectionId })).allowed, true);
+    const ownSelMismatch = await wsReq('/ownership/check', { threadId: 'thread-A', caseId: caseB.id, case_id: caseB.id, kind: 'selection', id: selection.selectionId });
+    assert.equal(ownSelMismatch.status, 403, '不信调用者两个相同 caseId 参数，读存储真实归属: ' + JSON.stringify(ownSelMismatch.body));
+    assert.equal(ownSelMismatch.body.code, 'case_scope_mismatch');
+    const ownThreadMismatch = await wsReq('/ownership/check', { threadId: 'thread-A', kind: 'thread', id: 'thread-B' });
+    assert.equal(ownThreadMismatch.status, 403, '另案会话 ID 被真实归属拒绝');
+    assert.equal(ownThreadMismatch.body.code, 'case_scope_mismatch');
+    assert.equal((await wsOk('/ownership/check', { threadId: 'thread-A', kind: 'thread', id: 'thread-A' })).allowed, true);
+    const ownDocMismatch = await wsReq('/ownership/check', { threadId: 'thread-A', kind: 'document', id: 'doc-B' });
+    assert.equal(ownDocMismatch.status, 403, '另案 doc ID 被真实归属拒绝');
+    assert.equal(ownDocMismatch.body.code, 'case_scope_mismatch');
+    assert.equal((await wsOk('/ownership/check', { threadId: 'thread-A', kind: 'document', id: 'doc-A' })).allowed, true);
+    const ownAttMismatch = await wsReq('/ownership/check', { threadId: 'thread-A', kind: 'attachment', id: 'att-B' });
+    assert.equal(ownAttMismatch.status, 403, '另案附件 ID 被真实归属拒绝');
+    assert.equal(ownAttMismatch.body.code, 'case_scope_mismatch');
+    assert.equal((await wsOk('/ownership/check', { threadId: 'thread-A', kind: 'attachment', id: 'att-A' })).allowed, true);
+    // exact 工具入口：当前案会话请求另案对象 → case_scope_mismatch；同案/显式改案走现授权路径
+    await assert.rejects(() => rig.tool('case_file_read', { case_id: caseA.id, path: '资料/改名后合同.txt', threadId: 'thread-B' }, wsOwner), (e) => e.code === 'case_scope_mismatch' || String(e.message || e).includes('case_scope_mismatch'), '工具入口跨案对象拒绝');
+    const sameCaseTool = await rig.tool('case_files_list', { case_id: caseA.id, threadId: 'thread-A' }, wsOwner);
+    assert.equal(sameCaseTool.root, rootA);
+    const explicitCaseTool = await rig.tool('case_files_list', { case_id: caseB.id, threadId: 'thread-B' }, wsOwner);
+    assert.equal(explicitCaseTool.root, rootB, '显式改案沿现授权路径（不绕过归属）');
+    assert.equal(isWslPath('资料/改名后合同.txt'), false);
+    assert.equal(isWslPath('\\\\wsl$\\Ubuntu\\home\\a.pdf'), true, '仅真实 WSL 路径识别');
+
+    /* ================= 7. K0315：空间游标不改案件关联；移动来源后回点报真实状态 ================= */
+    const spaceRoot1 = path.join(rig.root, 'space-one'); const spaceRoot2 = path.join(rig.root, 'space-two');
+    fs.mkdirSync(spaceRoot1, { recursive: true }); fs.mkdirSync(spaceRoot2, { recursive: true });
+    await wsOk('/roots/register', { root: spaceRoot1, label: '空间一' });
+    await wsOk('/roots/register', { root: spaceRoot2, label: '空间二' });
+    const spacesBefore = await wsOk('/spaces?threadId=thread-A');
+    assert.ok(spacesBefore.spaces.length >= 2, '空间列表可见');
+    const selFileBefore = fs.readFileSync(path.join(process.env.JUSCITE_DATA_DIR, 'selected-materials.json'), 'utf8');
+    const rootsBefore = fs.readFileSync(path.join(process.env.JUSCITE_DATA_DIR, 'workspace-roots.json'), 'utf8');
+    const sw1 = await wsOk('/spaces/switch', { threadId: 'thread-A', spaceId: spacesBefore.spaces[0].spaceId });
+    assert.equal(sw1.caseLinksPreserved, true);
+    const sw2 = await wsOk('/spaces/switch', { threadId: 'thread-A', spaceId: spacesBefore.spaces[1].spaceId });
+    assert.equal(sw2.activeSpaceId, spacesBefore.spaces[1].spaceId, '切空间两次游标更新');
+    assert.equal(fs.readFileSync(path.join(process.env.JUSCITE_DATA_DIR, 'selected-materials.json'), 'utf8'), selFileBefore, '切空间不改选区/案件关联');
+    assert.equal(fs.readFileSync(path.join(process.env.JUSCITE_DATA_DIR, 'workspace-roots.json'), 'utf8'), rootsBefore, '切空间不改根登记');
+    const presAfter = await wsOk('/presentations?threadId=thread-A');
+    assert.equal(presAfter.caseId, caseA.id, '空间切换后案件徽标不变');
+    assert.ok(presAfter.selections.some((row) => row.selectionId === selection.selectionId), '空间切换后已选材料仍在');
+    // 移动来源后回点：真实定位失败具名（present_target_missing）
+    fs.writeFileSync(path.join(rootA, '资料', '待移动.txt'), 'MOVE-ME');
+    const tmpResolve = await wsOk('/sources/resolve', { threadId: 'thread-A', kind: 'file', sourceId: '资料/待移动.txt' });
+    assert.equal(tmpResolve.state, 'available');
+    await wsOk('/presentations/item', { threadId: 'thread-A', action: 'select', kind: 'file', sourceId: '资料/待移动.txt', revision: tmpResolve.currentRevision });
+    fs.renameSync(path.join(rootA, '资料', '待移动.txt'), path.join(rootA, '资料', '待移动-已移走.txt'));
+    const gone = await wsOk('/sources/resolve', { threadId: 'thread-A', kind: 'file', sourceId: '资料/待移动.txt', revision: tmpResolve.currentRevision });
+    assert.equal(gone.state, 'failed', '移动来源后回点报定位失败');
+    assert.equal(gone.code, 'present_target_missing', '定位失败具名');
+    assert.ok(typeof gone.reason === 'string' && gone.reason.length > 0, '定位失败原因可见');
+    // 版本变化：原文版本 vs 当前差异
+    fs.writeFileSync(path.join(rootA, '资料', '改版.txt'), 'V1');
+    const v1 = await wsOk('/sources/resolve', { threadId: 'thread-A', kind: 'file', sourceId: '资料/改版.txt' });
+    await sleep(15);
+    fs.writeFileSync(path.join(rootA, '资料', '改版.txt'), 'V2-changed');
+    const changed = await wsOk('/sources/resolve', { threadId: 'thread-A', kind: 'file', sourceId: '资料/改版.txt', revision: v1.currentRevision });
+    assert.equal(changed.state, 'changed', '版本变化报当前差异');
+    assert.equal(changed.originalRevision, v1.currentRevision);
+    assert.notEqual(changed.currentRevision, v1.currentRevision);
+    assert.equal(changed.diff.changed, true);
+    assert.ok(changed.locate && changed.locate.entry === 'workspace-material-reader', '调用现 PDF/材料入口');
+    assert.equal(isWslPath('\\\\wsl$\\Ubuntu\\x'), true);
+    const wslResolved = await wsOk('/sources/resolve', { threadId: 'thread-A', kind: 'file', sourceId: '\\\\wsl$\\Ubuntu\\x.pdf' });
+    assert.equal(wslResolved.state, 'failed'); assert.equal(wslResolved.code, 'wsl_path_requires_wsl_face');
+
+    /* ================= 8. U0294：页纠错联动证据审批（匹配不动 / 不匹配退待复核 / 离线 pending 重试无重复 / 旧批准包失效） ================= */
+    const srcPath = path.join(rig.root, 'page-source-w11.txt');
+    fs.writeFileSync(srcPath, '第一页 原页正文：引文甲与引文乙\n\f第二页 其他内容');
+    const src = await casesOk('/evidence', { caseId: caseA.id, name: '来源页.txt', fromPath: srcPath });
+    await casesOk('/evidence/text', { evidenceId: src.id, text: '第一页 原页正文：引文甲与引文乙\n\f第二页 其他内容' });
+    const srcRow = (await casesOk('/evidence?caseId=' + encodeURIComponent(caseA.id))).evidence.find((e) => e.id === src.id);
+    const oldRevision = srcRow.sha256;
+    assert.ok(oldRevision && oldRevision.length === 64, '来源旧 revision 可取');
+    const makeRecord = async (name, quote) => {
+      const created = (await casesOk('/evidence-workbench/items', { caseId: caseA.id, action: 'create', fid: src.id, name, sourceId: src.id, pageStart: 1, pageEnd: 1, quote, evidenceType: '书证', content: '合成证据行' })).item;
+      const approved = (await casesOk('/evidence-workbench/items', { caseId: caseA.id, action: 'update', id: created.id, expectedRevision: created.revision, approvalStatus: 'approved' })).item;
+      assert.equal(approved.approvalStatus, 'approved', '证据行已批准');
+      return approved;
+    };
+    const recMatch = await makeRecord('引文仍匹配', '引文甲');
+    const recStale = await makeRecord('引文已过期', '原页正文中已被删除的旧引文');
+    const recEmpty = await makeRecord('空引文', '');
+    const corr1 = await intakeOk('/page-correction', { caseId: caseA.id, sourceId: src.id, page: 1, oldRevision, text: '第一页 纠错后正文：引文甲仍在，旧引文已改。' });
+    assert.equal(corr1.evidenceAck.status, 'acked');
+    assert.equal(corr1.allAcked, true);
+    assert.equal(corr1.pageVerified, true, 'ack 齐后该页可标已核验');
+    assert.equal(corr1.correction.sourceRevision, oldRevision);
+    const wbList1 = await casesOk('/evidence-workbench/items', { caseId: caseA.id, action: 'list' });
+    const itemOf = (id) => wbList1.items.find((i) => i.id === id);
+    assert.equal(itemOf(recMatch.id).approvalStatus, 'approved', '引文匹配者不动');
+    assert.equal(itemOf(recMatch.id).revision, recMatch.revision, '匹配者 revision 不变');
+    assert.equal(itemOf(recStale.id).approvalStatus, 'pending', '引文不匹配者退待复核');
+    assert.equal(itemOf(recStale.id).revision, recStale.revision + 1, '被撤证据 revision++');
+    assert.equal(itemOf(recEmpty.id).approvalStatus, 'pending', '空引文退待复核');
+    const audit = await casesOk('/audit-events?kind=evidence_source_approval_revoked');
+    const auditRow = audit.events.find((e) => e.kind === 'evidence_source_approval_revoked');
+    assert.ok(auditRow, '撤审批写审计行');
+    assert.equal(auditRow.payload.sourceId, src.id);
+    assert.equal(auditRow.payload.oldRevision, oldRevision);
+    assert.ok(auditRow.payload.revokedEvidenceIds.includes(recStale.id) && auditRow.payload.revokedEvidenceIds.includes(recEmpty.id));
+    assert.ok(typeof auditRow.payload.at === 'number', '审计行含旧 revision/被撤 ID/时间');
+    // 旧批准包不能当当前版通过（导出旧 revision 快照已被标记失效）
+    const oldSnap = (await casesOk('/evidence-workbench/items', { caseId: caseA.id, action: 'export', id: recStale.id, revision: recStale.revision })).snapshot;
+    assert.equal(oldSnap.approvalStatus, 'pending', '旧批准快照不得当当前版通过');
+    assert.equal(oldSnap.staleApproval, true);
+    // 原始视频/PDF/来源原件不覆写（sha256 不变）
+    const copyPath = path.join(process.env.JUSCITE_EVIDENCE_ROOT, 'cases', caseA.id, 'evidence', srcRow.fileName);
+    const { createHash } = await import('node:crypto');
+    assert.equal(createHash('sha256').update(fs.readFileSync(copyPath)).digest('hex'), oldRevision, '原始件不覆写');
+    // ack-status 透传 cases 只读确认状态叶
+    const ack1 = await intakeOk('/page-correction/ack-status?sourceId=' + encodeURIComponent(src.id) + '&page=1');
+    assert.equal(ack1.allAcked, true); assert.equal(ack1.pageVerified, true);
+    assert.equal(ack1.evidenceStatus, 'ok', 'cases 只读状态查询叶透传');
+    assert.ok(ack1.evidence.items.some((r) => r.evidenceId === recStale.id && r.approvalStatus === 'pending' && r.pending === true));
+    assert.ok(ack1.evidence.items.some((r) => r.evidenceId === recMatch.id && r.approvalStatus === 'approved' && r.acked === true));
+
+    // cases 证据 API 暂离线：纠错保留且 ack=pending、该页不标已核验；恢复重试无重复行
+    casesOffline = true;
+    const corrOffline = await intakeOk('/page-correction', { caseId: caseA.id, sourceId: src.id, page: 2, oldRevision, text: '第二页 纠错保留（离线提交）' });
+    assert.equal(corrOffline.evidenceAck.status, 'pending');
+    assert.equal(corrOffline.allAcked, false);
+    assert.equal(corrOffline.pageVerified, false, 'ack 未齐不得把该页标已核验');
+    assert.equal(corrOffline.retryable, true);
+    const ackOffline = await intakeOk('/page-correction/ack-status?sourceId=' + encodeURIComponent(src.id) + '&page=2');
+    assert.equal(ackOffline.corrections.length, 1, '离线时纠错已保留');
+    assert.equal(ackOffline.acks.filter((a) => a.evidenceId === 'cases-sync')[0].status, 'pending', 'ack 停在 pending');
+    assert.equal(ackOffline.pageVerified, false);
+    assert.equal(ackOffline.evidenceStatus, 'unavailable', 'cases 离线时状态透传如实 unavailable');
+    casesOffline = false;
+    const corrRetry = await intakeOk('/page-correction', { caseId: caseA.id, sourceId: src.id, page: 2, oldRevision, text: '第二页 纠错保留（离线提交）' });
+    assert.equal(corrRetry.evidenceAck.status, 'acked');
+    assert.equal(corrRetry.pageVerified, true);
+    assert.equal(corrRetry.correctionId, corrOffline.correctionId, '重试命中同一条纠错（幂等）');
+    assert.equal(corrRetry.revision, corrOffline.revision, '重试不新增修订');
+    const ackAfterRetry = await intakeOk('/page-correction/ack-status?sourceId=' + encodeURIComponent(src.id) + '&page=2');
+    assert.equal(ackAfterRetry.corrections.length, 1, '重试不产生重复纠错行');
+    const syncRows = ackAfterRetry.acks.filter((a) => a.evidenceId === 'cases-sync');
+    assert.equal(syncRows.length, 1, '重试不产生重复 ack 行');
+    assert.equal(syncRows[0].status, 'acked');
+    assert.equal(syncRows[0].attempts, 2, '同一 ack 行重试次数递增');
+
+    /* ================= 9. 重启恢复：关联表与 pending ack 重开仍在 ================= */
+    casesOffline = true;
+    const corrPending = await intakeOk('/page-correction', { caseId: caseA.id, sourceId: src.id, page: 3, oldRevision, text: '第三页 待恢复重试' });
+    assert.equal(corrPending.evidenceAck.status, 'pending');
+    await rig.reopen();
+    // 重新启用后守卫重新登记、就绪可查
+    assert.equal((await wsOk('/ownership/check', { threadId: 'thread-A', kind: 'thread', id: 'thread-A' })).allowed, true, '重新启用后归属守卫重新登记');
+    const tokenA2 = (await wsOk('/file-actions/bind-root', { caseId: caseA.id })).rootToken;
+    assert.ok(tokenA2);
+    const rRestart = await wsOk('/file-actions/file-library/resolve', { caseId: caseA.id, fileId: 'F1' });
+    assert.equal(rRestart.state, 'available', '重启后关联表仍在且仍定位改名后文件');
+    assert.equal(rRestart.currentPath, '资料/改名后合同.txt');
+    const ackRestart = await intakeOk('/page-correction/ack-status?sourceId=' + encodeURIComponent(src.id) + '&page=3');
+    assert.equal(ackRestart.corrections.length, 1, '重启后纠错修订仍在');
+    assert.equal(ackRestart.acks.filter((a) => a.evidenceId === 'cases-sync')[0].status, 'pending', '重启后 pending ack 仍在');
+    assert.equal(ackRestart.pageVerified, false);
+    casesOffline = false;
+    const retryRestart = await intakeOk('/page-correction', { caseId: caseA.id, sourceId: src.id, page: 3, oldRevision, text: '第三页 待恢复重试' });
+    assert.equal(retryRestart.evidenceAck.status, 'acked');
+    assert.equal(retryRestart.correctionId, corrPending.correctionId);
+    const ackRestartDone = await intakeOk('/page-correction/ack-status?sourceId=' + encodeURIComponent(src.id) + '&page=3');
+    assert.equal(ackRestartDone.corrections.length, 1, '重启后重试仍无重复行');
+    assert.equal(ackRestartDone.pageVerified, true);
+
+    /* ================= 10. K0417：现 intake 图片链（仅现状验收；真实视觉候选预览/模型送审 NOT_RUN） ================= */
+    const stateInfo = await intakeOk('/state');
+    assert.deepEqual(stateInfo.imageMimeTypes, ['image/png', 'image/jpeg', 'image/webp']);
+    assert.equal(stateInfo.manualReviewRequired, true);
+    const images = {
+      png: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      jpeg: '/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVN//2Q==',
+      webp: 'UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoBAAEAAwA0JaQAA3AA/vuUAAA=',
+    };
+    const casesBeforeImage = (await casesOk('/cases')).cases.length;
+    const noConsent = await intakeReq('/recognize', { mode: 'model', text: '', images: [{ name: 'a.png', mimeType: 'image/png', dataBase64: images.png }] });
+    assert.equal(noConsent.status, 409, '未同意不送模型: ' + JSON.stringify(noConsent.body).slice(0, 200));
+    assert.equal(noConsent.body.error, 'intake_image_consent_required');
+    for (const bad of [
+      { name: 'empty.png', mimeType: 'image/png', dataBase64: '' },
+      { name: 'a.txt', mimeType: 'text/plain', dataBase64: images.png },
+      { name: 'a.gif', mimeType: 'image/gif', dataBase64: images.png },
+    ]) {
+      const rejected = await intakeReq('/recognize', { mode: 'model', text: '', images: [bad], confirmImageUpload: true });
+      assert.equal(rejected.status, 400, '空/不支持 MIME 被拒: ' + JSON.stringify(bad.mimeType || bad.name));
+      assert.equal(rejected.body.error, 'intake_image_invalid');
+    }
+    const offlineImg = await intakeReq('/recognize', { mode: 'offline', text: '', images: [{ name: 'a.png', mimeType: 'image/png', dataBase64: images.png }], confirmImageUpload: true });
+    assert.equal(offlineImg.status, 400);
+    assert.equal(offlineImg.body.error, 'intake_offline_image_unsupported');
+    for (const [ext, mime, b64] of [['png', 'image/png', images.png], ['jpeg', 'image/jpeg', images.jpeg], ['webp', 'image/webp', images.webp]]) {
+      const accepted = await intakeOk('/recognize', { mode: 'model', text: '', images: [{ name: 'a.' + ext, mimeType: mime, dataBase64: b64 }], confirmImageUpload: true });
+      assert.ok(accepted.job?.id, 'PNG/JPEG/WebP 通过 intake 图片链入口: ' + mime);
+      let job = accepted.job;
+      for (let i = 0; i < 300 && job.status === 'running'; i++) { await sleep(15); job = (await intakeOk('/jobs?id=' + encodeURIComponent(accepted.job.id))).job; }
+      assert.notEqual(job.error?.code, 'intake_image_invalid', mime + ' 未被 MIME 校验拒绝');
+      assert.ok(['intake_vision_unavailable', 'intake_model_unconfigured'].includes(job.error?.code), '无可用视觉模型时具名失败，不伪造候选: ' + JSON.stringify(job.error));
+    }
+    const offlineText = await intakeOk('/recognize', { mode: 'offline', text: '委托人：合成甲\n标的额：1000元', target: 'case' });
+    let offJob = offlineText.job;
+    for (let i = 0; i < 200 && offJob.status === 'running'; i++) { await sleep(10); offJob = (await intakeOk('/jobs?id=' + encodeURIComponent(offlineText.job.id))).job; }
+    assert.equal(offJob.result?.recognition?.used, 'offline', '离线走规则/本机链并待人工核对');
+    assert.ok(JSON.stringify(offJob.result?.draft?.unknowns || []).includes('待核'), '离线结果标注待人工核对');
+    const casesAfterImage = (await casesOk('/cases')).cases.length;
+    assert.equal(casesAfterImage, casesBeforeImage, '导入识别不自动建案');
+
+    /* ================= 11. K0315 客户端构建产物（单 factory / 宿主 external / 引用详情与空间游标控件 / 真实宿主禁用-再启用） ================= */
+    const builtClient = fs.readFileSync(path.join(rig.repo, 'plugins/dsh-engine/workspace/client/index.js'), 'utf8');
+    assert.equal((builtClient.match(/__ModuleLoader__\.load\(/g) || []).length, 1, '单 factory 注册');
+    assert.ok(builtClient.includes('@juscite/dsh-workspace/client'));
+    assert.ok(builtClient.includes('require("react")') || builtClient.includes("require('react')"), 'React 保持宿主 external');
+    for (const marker of ['data-ref-detail', 'data-space-cursor-control', 'data-case-badge', 'workspace-video']) {
+      assert.ok(builtClient.includes(marker), '构建产物含 ' + marker);
+    }
+    const sourceTabs = fs.readFileSync(path.join(rig.repo, 'plugins/dsh-engine/workspace/client/context-tabs.js'), 'utf8');
+    assert.ok(sourceTabs.includes('sources/resolve') && sourceTabs.includes('spaces/switch') && sourceTabs.includes('引用详情') && sourceTabs.includes('定位失败'), '客户端引用详情走现有 runtimeRequest 通道');
+    // 真实宿主禁用：卸载后守卫释放（fail-closed）；再启用重新登记（rig.reopen 已在上方实测）
+    await rig.host.disposeAllAsync();
+    const afterDispose = await fetch(rig.base + '/v1/dsh/plugin-api/api/juscite-workspace/ownership/check', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ threadId: 'thread-A', kind: 'thread', id: 'thread-A' }) });
+    assert.ok([404, 503].includes(afterDispose.status), '禁用卸载后归属守卫面已释放: ' + afterDispose.status);
+    await rig.reopen();
+    assert.equal((await wsOk('/ownership/check', { threadId: 'thread-A', kind: 'thread', id: 'thread-A' })).allowed, true, '再次启用重新登记');
+
+    console.log('PASS P07-W11 files physical protection/file-library/update-diagnostics/metadata-suggest/classify/ownership/spaces/page-correction/restart/image-chain/client-build');
+  } finally {
+    for (const dir of deniedDirs) { try { spawnSync('icacls', [dir, '/remove:d', process.env.USERNAME || 'being'], { windowsHide: true }); } catch { /* best effort */ } }
+    await rig.close();
+    if (savedCasesDb === undefined) delete process.env.JUSCITE_CASES_DB; else process.env.JUSCITE_CASES_DB = savedCasesDb;
+  }
+});

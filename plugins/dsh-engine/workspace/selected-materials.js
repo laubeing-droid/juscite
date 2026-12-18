@@ -1,7 +1,8 @@
 import {initializeCoverage,coveragePointer} from './already-indexed.js'
 import { readRegistryWorkspace } from './browser/registry.js'
+import { readWorkspaceRootRegistry } from './intake.js'
 import { randomUUID } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { existsSync,readFileSync } from 'node:fs'
 import { open,realpath } from 'node:fs/promises'
 import { basename,extname,isAbsolute,join,relative } from 'node:path'
 import { atomicJson } from './research-record.js'
@@ -11,6 +12,37 @@ import { revisionKey,MAX_EXTRACT_BYTES,extractFileDetailed } from './extract.mjs
 const owner='juscite.bridge.juscite-workspace'
 function fail(code,status=400){
   throw Object.assign(new Error(code),{workspaceStatus:status,code})
+}
+
+/* ── P07-W11（K0108）对象真实归属守卫：从存储对象读真实 caseId，绝不信任调用者同时传入的 caseId 参数。 ── */
+const ownershipResolvers=new Map()
+export function registerObjectOwnershipResolver(kind,resolver){
+  if(typeof kind==='string'&&kind&&typeof resolver==='function')ownershipResolvers.set(kind,resolver)
+}
+export function releaseObjectOwnershipResolvers(kinds){
+  for(const kind of kinds??[])ownershipResolvers.delete(kind)
+}
+function scopeMismatch(message,stored,claimed){
+  return Object.assign(new Error(message),{code:'case_scope_mismatch',workspaceStatus:403,storedCaseId:stored??null,claimedCaseId:claimed??null})
+}
+export async function assertObjectOwnership(caseId,object,extra){
+  if(typeof caseId!=='string'||!caseId.trim())throw scopeMismatch('缺少当前案件 id，不能核对对象归属',null,caseId)
+  const claimed=caseId.trim()
+  const kind=typeof object==='string'?object:object?.kind
+  const id=typeof object==='string'?object:(object?.id??object?.selectionId??object?.refId??object?.docId??object?.documentId??object?.attachmentId??object?.threadId??object?.sessionId??object?.materialId)
+  if(!kind||!id)return true // 未携带对象标识：没有跨案对象请求
+  const resolver=ownershipResolvers.get(String(kind))
+  if(!resolver)throw scopeMismatch(`未登记对象类型 ${kind} 的归属解析，拒绝放行`,null,claimed)
+  let stored=null
+  try{stored=await resolver(String(id),object,extra)}catch(error){if(error?.code==='case_scope_mismatch')throw error;stored=null}
+  if(!stored||String(stored)!==claimed)throw scopeMismatch(`对象 ${kind}:${id} 的真实归属（${stored??'未找到'}）与当前案件（${claimed}）不一致`,stored,claimed)
+  return true
+}
+/** A1101：仅真实 WSL 路径走 WSL 面；普通盘符/相对路径不冒充 WSL。 */
+export function isWslPath(value){
+  const s=String(value??'')
+  if(/^\\\\wsl(\$|\.localhost)\\/i.test(s))return true
+  return process.platform==='linux'&&/^\/mnt\/[a-z]\//.test(s)
 }
 
 export function installToolGuard(ctx,{readWorkspacePath},additional){
@@ -57,6 +89,50 @@ export function createSelectedMaterials({dataDir,readWorkspacePath,resolveInside
   const load=()=>{
     try{return JSON.parse(readFileSync(file,'utf8'))}
     catch(error){if(error.code==='ENOENT')return [];throw error}
+  }
+  if(typeof dataDir==='string'&&dataDir)registerObjectOwnershipResolver('selection',id=>load().find(row=>row.selectionId===id)?.caseId??null)
+  registerObjectOwnershipResolver('quote',id=>db?.prepare?.('SELECT caseId FROM workspace_quotes WHERE refId=?').get(id)?.caseId??null)
+  /* ── K0315：空间列表/切换只改空间游标，不改案件关联；resolveSource 返回原文版本/当前差异/定位失败三态 ── */
+  const spaceCursorFile=dataDir?join(dataDir,'selected-materials-space.json'):null
+  const readSpaceCursor=()=>{try{return JSON.parse(readFileSync(spaceCursorFile,'utf8'))}catch{return {activeSpaceId:null}}}
+  const writeSpaceCursor=value=>{if(spaceCursorFile)atomicJson(spaceCursorFile,value)}
+  function listSpaces(s){
+    const entries=readWorkspaceRootRegistry(process.env.JUSCITE_DATA_DIR??dataDir)??[]
+    const cursor=readSpaceCursor()
+    const activeId=cursor.activeSpaceId??entries.find(entry=>entry.active)?.workspaceId??entries[0]?.workspaceId??null
+    return {activeSpaceId:activeId,cursor:{activeSpaceId:activeId},caseId:s?.caseId??null,
+      spaces:entries.map(entry=>({spaceId:entry.workspaceId,label:entry.label??entry.workspaceId,root:entry.root,active:entry.workspaceId===activeId,available:existsSync(entry.root)})),
+      note:'空间列表/切换只改空间游标，不改案件关联与已选材料'}
+  }
+  function switchSpace(s,spaceId){
+    const entries=readWorkspaceRootRegistry(process.env.JUSCITE_DATA_DIR??dataDir)??[]
+    const target=entries.find(entry=>entry.workspaceId===spaceId)
+    if(!target)throw fail('space_not_found',404)
+    if(!existsSync(target.root))throw fail('space_unavailable',409)
+    const previous=readSpaceCursor().activeSpaceId??null
+    writeSpaceCursor({activeSpaceId:spaceId,updatedAt:new Date().toISOString()})
+    return {activeSpaceId:spaceId,previousSpaceId:previous,caseId:s?.caseId??null,caseLinksPreserved:true,
+      note:'只改空间游标；案件/材料/选区/引用关联保持不变'}
+  }
+  async function resolveSource(s,input={}){
+    const kind=input.kind,sourceId=input.sourceId??input.source_id
+    const storedRevision=input.revision!==undefined&&input.revision!==null?String(input.revision):null
+    if(!kind||!sourceId)return {state:'failed',code:'present_target_missing',reason:'缺少来源标识或类型',originalRevision:storedRevision}
+    if(isWslPath(sourceId))return {state:'failed',code:'wsl_path_requires_wsl_face',reason:'WSL 路径仅在真实 WSL 会话按 A1101 处理，当前不走 WSL 面',originalRevision:storedRevision,wsl:true}
+    const entry=kind==='document'?{ownerId:'docs',kind:'document',documentId:sourceId,entry:'docs-writing',endpoint:'/v1/dsh/plugin-api/api/juscite-docs/documents/get'}
+      :kind==='video'?{ownerId:'video',kind,sourceId,entry:'workspace-video'}
+      :{ownerId:'workspace',kind,sourceId,entry:'workspace-material-reader',endpoint:'/v1/dsh/plugin-api/api/juscite-workspace/file'}
+    try{
+      const current=await inspect(s,kind,sourceId,false,input.storage)
+      const currentRevision=String(current.revision)
+      const changed=storedRevision!==null&&storedRevision!==currentRevision
+      return {state:changed?'changed':'available',originalRevision:storedRevision,currentRevision,
+        title:current.title,status:current.status,ownerId:current.ownerId,locate:entry,
+        ...(changed?{diff:{from:storedRevision,to:currentRevision,changed:true,note:'来源版本已变化；请重新读取当前版逐项核对差异'}}:{})}
+    }catch(error){
+      s?.signal?.throwIfAborted?.()
+      return {state:'failed',code:error?.code||'present_target_missing',reason:error?.message||'定位失败',originalRevision:storedRevision,locate:entry}
+    }
   }
   async function scope(threadId,requestHeaders,signal,turnId){
     if(typeof threadId!=='string'||!/^[\w-]{1,160}$/.test(threadId))fail('workspace_thread_required')
@@ -155,7 +231,7 @@ export function createSelectedMaterials({dataDir,readWorkspacePath,resolveInside
   }
   function list(s){
     const rows=load().filter(s.matches)
-    return {selections:rows.filter(r=>r.selected).sort((a,b)=>Number(!!b.pin)-Number(!!a.pin)),
+    return {caseId:s.caseId,selections:rows.filter(r=>r.selected).sort((a,b)=>Number(!!b.pin)-Number(!!a.pin)),
       presentations:rows.filter(r=>r.presentedAt).sort((a,b)=>b.presentedAt.localeCompare(a.presentedAt))}
   }
   async function resolveLocator(s,selectionId){
@@ -217,10 +293,32 @@ export function createSelectedMaterials({dataDir,readWorkspacePath,resolveInside
   function saveBrowser(s,input,{source,targetId,at}){
     return save(s,input,false,{storage:'registry',capture:{source,targetId,at}})
   }
-  return {readWorkspacePath,scope,save,saveBrowser,list,update,resolveLocator,inspect}
+  return {readWorkspacePath,scope,save,saveBrowser,list,update,resolveLocator,inspect,listSpaces,switchSpace,resolveSource,assertObjectOwnership}
 }
 
 export function registerPresentTool(ctx,materials,{defineTool,apiRoute,json}){
+  apiRoute('/spaces',['GET','HEAD'],async request=>{
+    const s=await materials.scope(new URL(request.url).searchParams.get('threadId'),request.headers,request.signal)
+    return json(materials.listSpaces(s))
+  })
+  apiRoute('/spaces/switch',['POST'],async request=>{
+    const input=await request.json()
+    const s=await materials.scope(input.threadId,request.headers,request.signal)
+    return json(materials.switchSpace(s,String(input.spaceId??input.space_id??'')))
+  })
+  apiRoute('/sources/resolve',['POST'],async request=>{
+    const input=await request.json()
+    const s=await materials.scope(input.threadId,request.headers,request.signal)
+    return json(await materials.resolveSource(s,input))
+  })
+  // K0108：对象真实归属核对入口（存储读真实 caseId；调用者传入的 caseId/case_id 不作为凭据）
+  apiRoute('/ownership/check',['POST'],async request=>{
+    const input=await request.json()
+    const s=await materials.scope(input.threadId,request.headers,request.signal)
+    const claimed=input.caseId??input.case_id??s.caseId
+    await assertObjectOwnership(claimed,{kind:input.kind,id:input.id,caseId:input.caseId,case_id:input.case_id},s)
+    return json({ok:true,allowed:true,caseId:s.caseId,object:{kind:input.kind,id:input.id}})
+  })
   apiRoute('/presentations',['GET','HEAD'],async request=>{
     const s=await materials.scope(new URL(request.url).searchParams.get('threadId'),request.headers,request.signal)
     return json(materials.list(s))
@@ -243,6 +341,7 @@ export function registerPresentTool(ctx,materials,{defineTool,apiRoute,json}){
     async execute(input,exec){
       if(!exec?.turnId)fail('workspace_inactive_turn',403)
       const s=await materials.scope(exec.threadId,new Headers(ctx.connection.requestHeaders()),exec.signal,exec.turnId)
+      if(['document','video'].includes(input.kind))await assertObjectOwnership(s.caseId,{kind:input.kind,id:input.sourceId})
       return {present:await materials.save(s,input,true)}
     }
   }))

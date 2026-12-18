@@ -19,8 +19,9 @@
 import {basename,dirname,join,resolve} from 'node:path'
 import {createHash,randomBytes} from 'node:crypto'
 import {createRequire} from 'node:module'
-import {existsSync,mkdirSync,readFileSync,readdirSync,renameSync,writeFileSync} from 'node:fs'
+import {existsSync,lstatSync,mkdirSync,readFileSync,readdirSync,renameSync,writeFileSync} from 'node:fs'
 import {mkdir,open,readFile,rename,rm,stat,unlink,writeFile} from 'node:fs/promises'
+import {DatabaseSync} from 'node:sqlite'
 import {defineTool} from '@deepseek-ai/dsh-tools'
 import {mountCaseActions} from './case-actions.js'
 
@@ -81,6 +82,33 @@ export async function streamSha256(abs,{signal}={}){
 function relOf(root,abs){return abs.slice(resolve(root).length+1).split('\\').join('/')}
 function normKey(rel){return pathnorm.nfc(String(rel).replace(/\\/g,'/').replace(/^\.\//,'')).toLowerCase()}
 
+/* ── P07-W11（K0008/U0020/K0023）物理防护、文件库关联与更新诊断 ── */
+const MAX_SUFFIX_ATTEMPTS=20
+function suffixName(rel,n){
+  const slash=rel.lastIndexOf('/'),dir=slash>=0?rel.slice(0,slash+1):'',name=rel.slice(slash+1)
+  const dot=name.lastIndexOf('.')
+  return dot>0?`${dir}${name.slice(0,dot)} (${n})${name.slice(dot)}`:`${dir}${name} (${n})`
+}
+function pathExists(abs){try{lstatSync(abs);return true}catch{return false}}
+function absOf(root,rel){return join(root,String(rel).split('/').join('\\'))}
+/** localfs 拒绝理由 → 具名错误码（不静默；结果清单逐项可见）。 */
+function skipCode(why){
+  const text=String(why??'')
+  if(text.includes('EBUSY')||text.includes('EPERM')||text.includes('EACCES')||text.includes('busy')||text.includes('正在使用'))return 'file_occupied'
+  if(text.includes('目标已经存在')||text.includes('目标已存在')||text.includes('同名的文件'))return 'file_target_conflict'
+  if(text.includes('符号链接')||text.includes('快捷方式')||text.includes('软链'))return 'symlink_skipped'
+  if(text.includes('跨卷')||text.includes('不同的磁盘'))return 'cross_volume'
+  if(text.includes('inode')||text.includes('报不出'))return 'inode_unreliable'
+  if(text.includes('自己里面')||text.includes('一层层复制自己'))return 'self_copy'
+  if(text.includes('源路径不存在'))return 'source_missing'
+  if(text.includes('同一条路径')||text.includes('同一个文件')||text.includes('同一对象'))return 'same_object'
+  return 'plan_rejected'
+}
+function enrichList(list){return (list??[]).map(row=>({...row,code:row.code??skipCode(row.why)}))}
+function normalizeRelForLibrary(rel){
+  try{return pathnorm.normRelpath(rel,pathnorm.MODE_EXISTING)}catch{return String(rel??'').replace(/\\/g,'/').replace(/^\.\//,'')}
+}
+
 function makeDiff(before,after,rel){
   const a=before.split(/\r?\n/),b=after.split(/\r?\n/)
   let p=0
@@ -93,12 +121,138 @@ function makeDiff(before,after,rel){
   return {text:lines.join('\n'),added:b.length-p-s,removed:a.length-p-s}
 }
 
-export function createFilesService({dataDir,readWorkspacePath,materialJobs,batch,keychain,assertOutbound,fetchImpl}={}){
+export function createFilesService({dataDir,readWorkspacePath,materialJobs,batch,keychain,assertOutbound,fetchImpl,localfsDeps}={}){
   if(typeof readWorkspacePath!=='function')throw fileError('files_dependency_missing','案卷根解析未接线',500)
   const rootTokens=new Map(),plans=new Map(),confirms=new Map(),runs=new Map(),activeRoots=new Map(),edits=new Map()
   const actionsDir=dataDir?join(dataDir,'workspace-data','file-actions'):null
   const syncDir=dataDir?join(dataDir,'workspace-data','sync'):null
   const materialManifestDir=dataDir?join(dataDir,'workspace-data','material-jobs','cases'):null
+  const localDeps=localfsDeps&&typeof localfsDeps==='object'?localfsDeps:{}
+
+  /* ── K0023 文件库关联（同 P workspace-data SQLite）：file_id/doc_id/source_id/current_path/deleted_at ── */
+  let libraryDb=null
+  if(dataDir){
+    try{
+      const libraryPath=join(dataDir,'workspace-data','file-library.sqlite')
+      mkdirSync(dirname(libraryPath),{recursive:true})
+      libraryDb=new DatabaseSync(libraryPath)
+      libraryDb.exec(`PRAGMA busy_timeout=3000;
+        CREATE TABLE IF NOT EXISTS file_library(
+          file_id TEXT PRIMARY KEY, case_id TEXT NOT NULL, doc_id TEXT, source_id TEXT,
+          current_path TEXT NOT NULL, deleted_at INTEGER, updated_at INTEGER NOT NULL,
+          cloud_status TEXT NOT NULL DEFAULT 'local', cloud_receipt TEXT);
+        CREATE INDEX IF NOT EXISTS idx_file_library_case_path ON file_library(case_id,current_path);
+        CREATE INDEX IF NOT EXISTS idx_file_library_case_doc ON file_library(case_id,doc_id);
+        CREATE INDEX IF NOT EXISTS idx_file_library_case_source ON file_library(case_id,source_id);
+        CREATE TABLE IF NOT EXISTS update_diagnostics(
+          id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT NOT NULL, stage TEXT NOT NULL,
+          message TEXT, source TEXT NOT NULL DEFAULT 'updater', created_at INTEGER NOT NULL);`)
+    }catch{libraryDb=null}
+  }
+  const libraryRow=r=>r?{fileId:r.file_id,caseId:r.case_id,docId:r.doc_id??null,sourceId:r.source_id??null,currentPath:r.current_path,
+    deletedAt:r.deleted_at??null,updatedAt:r.updated_at,cloudStatus:r.cloud_status??'local',
+    cloudReceipt:r.cloud_receipt?JSON.parse(r.cloud_receipt):null}:null
+  const requireLibrary=()=>{if(!libraryDb)throw fileError('file_library_unavailable','文件库关联表未配置（dataDir 缺失）',503);return libraryDb}
+  function registerFileLink(caseId,input={}){
+    const db=requireLibrary()
+    caseId=String(caseId??input.caseId??'').trim()
+    if(!caseId)throw fileError('case_required','缺少案件 id',400)
+    const currentPath=normalizeRelForLibrary(input.path??input.currentPath??input.current_path??'')
+    if(!currentPath)throw fileError('path_required','缺少文件路径',400)
+    const docId=input.docId??input.doc_id??null
+    const sourceId=input.sourceId??input.source_id??docId??null
+    const fileId=String(input.fileId??input.file_id??('file-'+sha256(Buffer.from([caseId,docId??'',sourceId??'',currentPath].join('|'))).slice(0,16)))
+    const existing=libraryRow(db.prepare('SELECT * FROM file_library WHERE file_id=?').get(fileId))
+    if(existing&&existing.caseId!==caseId)throw fileError('file_library_scope_mismatch','文件 ID 属于另一案件，不能跨案改绑',409)
+    const now=Date.now()
+    if(existing)db.prepare('UPDATE file_library SET doc_id=?,source_id=?,current_path=?,deleted_at=NULL,updated_at=? WHERE file_id=?').run(docId,sourceId,currentPath,now,fileId)
+    else db.prepare('INSERT INTO file_library(file_id,case_id,doc_id,source_id,current_path,deleted_at,updated_at) VALUES(?,?,?,?,?,NULL,?)').run(fileId,caseId,docId,sourceId,currentPath,now)
+    return {ok:true,link:libraryRow(db.prepare('SELECT * FROM file_library WHERE file_id=?').get(fileId))}
+  }
+  function listFileLinks(caseId,{includeDeleted=false}={}){
+    const db=requireLibrary()
+    const rows=db.prepare('SELECT * FROM file_library WHERE case_id=? ORDER BY updated_at DESC,file_id').all(String(caseId??''))
+    return {links:rows.map(libraryRow).filter(row=>includeDeleted||row.deletedAt===null)}
+  }
+  function resolveFileLink(caseId,query={}){
+    const db=requireLibrary()
+    const key=(a,b)=>query[a]??query[b]
+    let row=null
+    if(key('fileId','file_id'))row=db.prepare('SELECT * FROM file_library WHERE case_id=? AND file_id=?').get(String(caseId??''),String(key('fileId','file_id')))
+    else if(key('docId','doc_id'))row=db.prepare('SELECT * FROM file_library WHERE case_id=? AND doc_id=? ORDER BY updated_at DESC').get(String(caseId??''),String(key('docId','doc_id')))
+    else if(key('sourceId','source_id'))row=db.prepare('SELECT * FROM file_library WHERE case_id=? AND source_id=? ORDER BY updated_at DESC').get(String(caseId??''),String(key('sourceId','source_id')))
+    const link=libraryRow(row)
+    if(!link)return {found:false,state:'missing',code:'file_library_missing'}
+    if(link.deletedAt!==null)return {found:true,state:'deleted',code:'file_deleted',link}
+    let abs=null,exists=false
+    try{const found=readWorkspacePath(String(caseId??''));abs=absOf(found.root,link.currentPath);exists=existsSync(abs)}catch{exists=false}
+    return {found:true,state:exists?'available':'file_missing',...(exists?{abs}:{code:'file_missing'}),link,currentPath:link.currentPath,
+      cloudStatus:link.cloudStatus,note:link.cloudStatus==='synced'?'云端回执仅作状态显示，不替代本地材料本体':'未完成上传前不显示同步完成'}
+  }
+  function recordCloudReceipt(caseId,fileId,receipt={}){
+    const db=requireLibrary()
+    const row=db.prepare('SELECT * FROM file_library WHERE case_id=? AND file_id=?').get(String(caseId??''),String(fileId??''))
+    if(!row)throw fileError('file_library_missing','找不到该文件关联',404)
+    const completed=receipt?.completed===true||receipt?.ok===true||receipt?.status==='completed'
+    const status=completed?'synced':(receipt?.status==='pending'?'pending':'local')
+    db.prepare('UPDATE file_library SET cloud_status=?,cloud_receipt=?,updated_at=? WHERE case_id=? AND file_id=?')
+      .run(status,JSON.stringify(receipt??{}),Date.now(),String(caseId??''),String(fileId??''))
+    return {ok:true,cloudStatus:status,link:libraryRow(db.prepare('SELECT * FROM file_library WHERE file_id=?').get(String(fileId??'')))}
+  }
+  function updateLibraryPath(caseId,fromRel,toRel){
+    if(!libraryDb)return 0
+    const from=normalizeRelForLibrary(fromRel),to=normalizeRelForLibrary(toRel),now=Date.now()
+    if(!from||!to)return 0
+    let n=0
+    for(const row of libraryDb.prepare('SELECT file_id,current_path FROM file_library WHERE case_id=? AND deleted_at IS NULL').all(caseId)){
+      if(row.current_path===from||row.current_path.startsWith(from+'/')){
+        libraryDb.prepare('UPDATE file_library SET current_path=?,updated_at=? WHERE file_id=?').run(to+row.current_path.slice(from.length),now,row.file_id)
+        n+=1
+      }
+    }
+    return n
+  }
+  function markLibraryDeleted(caseId,relPath){
+    if(!libraryDb)return 0
+    const target=normalizeRelForLibrary(relPath),now=Date.now()
+    let n=0
+    for(const row of libraryDb.prepare('SELECT file_id,current_path FROM file_library WHERE case_id=? AND deleted_at IS NULL').all(caseId)){
+      if(row.current_path===target||row.current_path.startsWith(target+'/')){
+        libraryDb.prepare('UPDATE file_library SET deleted_at=?,updated_at=? WHERE file_id=?').run(now,now,row.file_id)
+        n+=1
+      }
+    }
+    return n
+  }
+  /** U0020/A0808：更新失败回写诊断事件（失败码/阶段），供 P07-W10 更新诊断展示；不建第二更新器、不清业务。 */
+  function recordUpdateDiagnostic(event={}){
+    const db=requireLibrary()
+    const code=String(event.code??event.failureCode??'update_failed')
+    const stage=String(event.stage??'unknown')
+    const message=typeof event.message==='string'?event.message.slice(0,2000):null
+    const source=typeof event.source==='string'&&event.source?event.source:'updater'
+    const createdAt=Date.now()
+    const info=db.prepare('INSERT INTO update_diagnostics(code,stage,message,source,created_at) VALUES(?,?,?,?,?)').run(code,stage,message,source,createdAt)
+    return {id:Number(info.lastInsertRowid),code,stage,message,source,createdAt}
+  }
+  function listUpdateDiagnostics(limit=50){
+    if(!libraryDb)return []
+    return libraryDb.prepare('SELECT id,code,stage,message,source,created_at AS createdAt FROM update_diagnostics ORDER BY id DESC LIMIT ?').all(Math.min(Math.max(Number(limit)||50,1),200))
+  }
+  function normalizeRunResult(result){
+    if(!result||typeof result!=='object')return result
+    result.skipped=enrichList(result.skipped)
+    result.failed=enrichList(result.failed)
+    result.cancelled=enrichList(result.cancelled)
+    if(result.ok===true&&((result.failed?.length??0)>0||(result.cancelled?.length??0)>0)){
+      result.ok=false
+      result.partial=true
+      result.code=result.code||((result.cancelled?.length??0)>0?'cancelled':'partial_failure')
+      result.error=result.error||result.text||'部分条目失败或未执行，本批未全部成功；已完成项见 done（不报全批成功）'
+    }
+    if(result.ok===false&&!result.error)result.error=result.text||'整理未完成'
+    return result
+  }
   const cleanup=()=>{
     const now=Date.now()
     for(const map of [rootTokens,plans,confirms,edits])for(const [k,v] of map){if((v.expires??v.until??0)<=now&&!(v.active))map.delete(k)}
@@ -142,14 +296,70 @@ export function createFilesService({dataDir,readWorkspacePath,materialJobs,batch
 
   async function planWith(bound,key,q){
     cleanup()
-    const result=await localfs.opPlan({action:q?.action,entries:Array.isArray(q?.entries)?q.entries:[]},[{path:bound.root}],{})
-    if(!result.ok)throw fileError('plan_rejected',result.error||'预演失败',422)
+    const rawAction=String(q?.action??'').replace(/^fs\./,'').toLowerCase()==='rename'?'move':String(q?.action??'').replace(/^fs\./,'').toLowerCase()
+    const sourceEntries=Array.isArray(q?.entries)?q.entries:[]
+    const extraSkipped=[],renamedTargets=[],sameObjects=[]
+    let rawEntries=sourceEntries
+    if(rawAction==='move'||rawAction==='copy'){
+      rawEntries=[]
+      for(const raw of sourceEntries){
+        let fromRel=null,toRel=null
+        try{fromRel=pathnorm.normRelpath(raw?.path,pathnorm.MODE_EXISTING)}catch{}
+        try{toRel=pathnorm.normRelpath(raw?.to,pathnorm.MODE_NEW)}catch{}
+        if(!fromRel||!toRel){rawEntries.push(raw);continue}
+        const fromAbs=absOf(bound.root,fromRel),toAbs=absOf(bound.root,toRel)
+        let fromStat=null
+        try{fromStat=lstatSync(fromAbs)}catch{}
+        if(!fromStat){rawEntries.push(raw);continue}
+        if(fromStat.isDirectory()&&(toRel.toLowerCase()===fromRel.toLowerCase()||toRel.toLowerCase().startsWith(fromRel.toLowerCase()+'/'))){
+          rawEntries.push(raw);continue // 目录自复制：交 localfs 具名跳过
+        }
+        if(pathExists(toAbs)){
+          const id=localfs.sameFile(fromAbs,toAbs)
+          if(id){
+            // 同 inode/硬链按同一对象处理：同一路径跳过；仅大小写/Unicode 改名走 caseRename；异名硬链不覆盖不重复搬
+            if(pathnorm.sameRelpath(fromRel,toRel)){
+              extraSkipped.push({name:`${fromRel} → ${toRel}`,why:'源和目标是同一对象（同一条路径）',code:'same_object'});continue
+            }
+            if(fromRel.toLowerCase()===toRel.toLowerCase()){
+              sameObjects.push({path:fromRel,to:toRel,kind:'case_rename'})
+              rawEntries.push({...raw,path:fromRel,to:toRel});continue
+            }
+            extraSkipped.push({name:`${fromRel} → ${toRel}`,why:'源和目标是同一对象（硬链/同 inode 指向同一文件），不覆盖也不重复搬移',code:'same_object'});continue
+          }
+          // K0008：同名目标一律不覆盖——先加序号后缀改名；仍冲突（后缀耗尽）则具名 file_target_conflict
+          let picked=null
+          for(let n=1;n<=MAX_SUFFIX_ATTEMPTS;n++){
+            let candidate=null
+            try{candidate=pathnorm.normRelpath(suffixName(toRel,n),pathnorm.MODE_NEW)}catch{continue}
+            if(!candidate)continue
+            if(!pathExists(absOf(bound.root,candidate))){picked={...raw,path:fromRel,to:candidate};renamedTargets.push({from:toRel,to:candidate});break}
+          }
+          if(!picked)throw fileError('file_target_conflict',`目标已存在且加序号后缀 ${MAX_SUFFIX_ATTEMPTS} 次仍冲突（不覆盖）：${toRel}`,409,{path:toRel,attempts:MAX_SUFFIX_ATTEMPTS})
+          rawEntries.push(picked);continue
+        }
+        rawEntries.push({...raw,path:fromRel,to:toRel})
+      }
+    }
+    let result
+    if((rawAction==='move'||rawAction==='copy')&&sourceEntries.length>0&&rawEntries.length===0){
+      // 全部条目均为同一对象/已被适配层具名跳过：不再送 localfs（空清单会被它判为没给条目）
+      result={ok:true,action:rawAction,planned:0,entries:[],skipped:[],has_dir:false,bytes:0,cross_volume:false,reversible:'none',
+        state_digest:localfs.stateDigest(rawAction,[],[{path:bound.root}],localDeps),entry_digests:[],dropped:0,truncated:false,
+        text:'预演：共 '+sourceEntries.length+' 项，0 项可执行（均为同一对象/已被跳过，见做不了的清单）。'}
+    }else{
+      result=await localfs.opPlan({action:q?.action,entries:rawEntries},[{path:bound.root}],localDeps)
+      if(!result.ok)throw fileError('plan_rejected',result.error||'预演失败',422)
+    }
     const planToken=randomBytes(16).toString('hex')
     plans.set(planToken,{key:key??null,caseId:bound.caseId,root:bound.root,action:result.action,entries:result.entries,
       state_digest:result.state_digest,entry_digests:result.entry_digests,confirmed:false,unchecked:false,confirmToken:null,used:false,expires:Date.now()+TTL})
-    const {ok,planned,entries,skipped,has_dir,bytes,cross_volume,reversible,state_digest,entry_digests,dropped,truncated,text,action}=result
+    const {ok,planned,entries,has_dir,bytes,cross_volume,reversible,state_digest,entry_digests,dropped,truncated,text,action}=result
+    const skipped=[...(result.skipped??[]),...extraSkipped].map(row=>({...row,code:row.code??skipCode(row.why)}))
+    const baseNotice=truncated?'目录体积统计到遍历上限，上面大小是下限。':'预演仅只读核对清单与指纹，未写盘。'
+    const notice=baseNotice+' 指纹只覆盖条目级路径/size/mtime，不是整树内容摘要，不据单个 digest 声称整树内容不变。'
     return {ok,action,planned,entries,skipped,has_dir,bytes,cross_volume,reversible,state_digest,entry_digests,dropped,truncated,text,planToken,
-      notice:truncated?'目录体积统计到遍历上限，上面大小是下限；不是全文或目录树未变证明。':'预演仅只读核对清单与指纹，未写盘。'}
+      renamedTargets,sameObjects,digest_scope:'entry_metadata_only',notice}
   }
   function confirmPlan(bound,key,q){
     cleanup()
@@ -215,10 +425,12 @@ export function createFilesService({dataDir,readWorkspacePath,materialJobs,batch
     const opName=OPS[plan.action]
     const payload={entries:plan.entries,...(plan.unchecked===true?{state_digest:localfs.DIGEST_SKIP}:{state_digest:plan.state_digest,entry_digests:plan.entry_digests})}
     const rawTimeout=Number(q?.item_timeout_ms??q?.itemTimeoutMs)
-    const deps={signal:controller.signal,...(Number.isFinite(rawTimeout)&&rawTimeout>0&&rawTimeout<=600000?{itemTimeoutMs:rawTimeout}:{})}
+    const deps={...localDeps,signal:controller.signal,...(Number.isFinite(rawTimeout)&&rawTimeout>0&&rawTimeout<=600000?{itemTimeoutMs:rawTimeout}:{})}
     run.done=(async()=>{
       try{
-        const result=await localfs[opName](payload,[{path:bound.root}],deps)
+        const result=normalizeRunResult((plan.entries??[]).length===0
+          ?{ok:true,text:'预演清单没有可执行条目（全部已跳过）',done:[],failed:[],skipped:[],cancelled:[],undo:[]}
+          :await localfs[opName](payload,[{path:bound.root}],deps))
         if(result.stopped||controller.signal.aborted){
           const code=result.code||(controller.signal.aborted?'cancelled':undefined)
           record.status=code==='item_timeout'?'failed':'cancelled'
@@ -226,9 +438,16 @@ export function createFilesService({dataDir,readWorkspacePath,materialJobs,batch
           record.error=result.error||'已取消'
         }else{
           record.status=result.ok?'completed':'failed'
-          record.error=result.ok?undefined:result.error
+          record.code=result.code
+          record.error=result.ok?undefined:(result.error||result.text)
         }
         record.result=result
+        // K0023：rename/move 后按路径更新关联表 current_path；删除（trash）只标 deleted_at，不物理清除关联
+        if(plan.action==='move'){
+          for(const e of plan.entries??[])if(e.to&&existsSync(absOf(bound.root,e.to)))record.libraryUpdated=[...(record.libraryUpdated??[]),updateLibraryPath(bound.caseId,e.path,e.to)]
+        }else if(plan.action==='trash'){
+          for(const e of plan.entries??[])if(e.path&&!pathExists(absOf(bound.root,e.path)))record.libraryUpdated=[...(record.libraryUpdated??[]),markLibraryDeleted(bound.caseId,e.path)]
+        }
       }catch(e){
         record.status=controller.signal.aborted?'cancelled':'failed'
         record.error=e?.message||String(e)
@@ -494,11 +713,14 @@ export function createFilesService({dataDir,readWorkspacePath,materialJobs,batch
   function close(){
     for(const run of runs.values()){if(run.active)run.controller.abort(Object.assign(new Error('插件已卸载'),{code:'cancelled'}))}
     try{sync?.stop?.()}catch{}
+    try{libraryDb?.close?.()}catch{/* 可重复释放 */}
+    libraryDb=null
     cleanup()
   }
 
   return {bindRoot,requireRoot,bindingForCase,planWith,confirmPlan,executePlan,executeAsTool,startRun,statusRun,cancelRun,
     writeText,editText,originalSet,isOriginal,
+    registerFileLink,listFileLinks,resolveFileLink,recordCloudReceipt,recordUpdateDiagnostic,listUpdateDiagnostics,
     configureSync,syncStatusView,syncRun,syncCancel,sync,close,
     _sync:{getConfig:()=>syncConfig,activateSyncProfile,syncDir}}
 }
@@ -635,8 +857,42 @@ export function registerFiles(ctx,deps){
       return service.syncRun(bound,q)
     },
     '/sync/cancel':async(_q,_a)=>service.syncCancel(),
+    '/file-library/register':async(q,a)=>{
+      const caseId=String(q?.caseId??q?.case_id??'')
+      if(!caseId)throw fileError('case_required','缺少案件 id',400)
+      await checked(a,caseId,'edit')
+      return service.registerFileLink(caseId,q)
+    },
+    '/file-library/list':async(q,a)=>{
+      const caseId=String(q?.caseId??q?.case_id??'')
+      await checked(a,caseId,'view')
+      return service.listFileLinks(caseId,{includeDeleted:q?.includeDeleted===true||q?.include_deleted===true})
+    },
+    '/file-library/resolve':async(q,a)=>{
+      const caseId=String(q?.caseId??q?.case_id??'')
+      await checked(a,caseId,'view')
+      return service.resolveFileLink(caseId,q)
+    },
+    '/file-library/cloud':async(q,a)=>{
+      const caseId=String(q?.caseId??q?.case_id??'')
+      await checked(a,caseId,'edit')
+      const fileId=String(q?.fileId??q?.file_id??'')
+      return service.recordCloudReceipt(caseId,fileId,q?.receipt??q?.result??q)
+    },
   })
   if(typeof apiRoute==='function'){
+    apiRoute('/update-diagnostics',['GET','HEAD','POST'],async request=>{
+      const json=(body,status=200)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store'}})
+      if(request.method==='GET'||request.method==='HEAD'){
+        const limit=Number(new URL(request.url).searchParams.get('limit'))||50
+        return json({ok:true,events:service.listUpdateDiagnostics(limit)})
+      }
+      let body
+      try{body=await request.json()}catch{throw fileError('invalid_json','请求体不是 JSON',400)}
+      if(body?.ok===true)return json({ok:true,recorded:false,events:service.listUpdateDiagnostics(10)})
+      const event=service.recordUpdateDiagnostic(body??{})
+      return json({ok:true,recorded:true,event,events:service.listUpdateDiagnostics(10)})
+    })
     apiRoute('/file-digest',['POST'],async request=>{
       const json=(body,status=200)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store'}})
       let body

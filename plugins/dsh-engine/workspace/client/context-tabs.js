@@ -15,6 +15,25 @@ export function ContextTabs({selections,onRemove,onOpen,onPin,busy}){
       button('移除',()=>onRemove(item),busy))))
 }
 
+function SelectionRefDetail({item,threadId,request,onLocate,busy}){
+  const [state,setState]=useState(null),[error,setError]=useState(''),[checking,setChecking]=useState(false)
+  const inspect=async()=>{
+    setChecking(true);setError('');setState(null)
+    try{setState(await request('juscite-workspace/sources/resolve',{threadId,kind:item.kind,sourceId:item.sourceId,revision:item.revision}))}
+    catch(failure){setError(failure.message)}
+    finally{setChecking(false)}
+  }
+  return h('details',{'data-ref-detail':item.selectionId},
+    h('summary',null,'引用详情 · 原文版本 '+(item.revision??'未知')),
+    h('p',null,'原文版本：'+(item.revision??'未知')),
+    button('核对当前版本',inspect,checking||busy),
+    state&&state.state==='available'&&h('p',null,'当前版本一致 · '+(state.currentRevision??'')),
+    state&&state.state==='changed'&&h('p',{role:'status'},'当前版本已变化：原文 '+(state.originalRevision??'')+' → 当前 '+(state.currentRevision??'')+'（'+((state.diff&&state.diff.note)||'需重新核对差异')+'）'),
+    state&&state.state==='failed'&&h('p',{role:'alert'},'定位失败：'+(state.code||'unknown')+' · '+(state.reason||'来源不可用')),
+    error&&h('p',{role:'alert'},'定位失败：'+error),
+    button('定位打开',()=>onLocate(item),busy))
+}
+
 export function MaterialPanel({threadId,request,onNavigateApplication,insertApplicationDraft}){
   const [positions,setPositions]=useState({})
   const [data,setData]=useState({presentations:[],selections:[]})
@@ -22,15 +41,28 @@ export function MaterialPanel({threadId,request,onNavigateApplication,insertAppl
   const [source,setSource]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false)
   const [preview,setPreview]=useState(),[changed,setChanged]=useState()
   const [missing,setMissing]=useState()
+  const [spaces,setSpaces]=useState(null),[spaceNotice,setSpaceNotice]=useState('')
   const live=useRef(false)
   const path='juscite-workspace/presentations'
   const refresh=async()=>{
     const next=await request(path+'?threadId='+encodeURIComponent(threadId))
     if(live.current)setData(next)
   }
+  const loadSpaces=async()=>{
+    try{const next=await request('juscite-workspace/spaces?threadId='+encodeURIComponent(threadId));if(live.current)setSpaces(next)}
+    catch(failure){if(live.current)setSpaceNotice(failure.message)}
+  }
+  const switchSpace=async(spaceId)=>{
+    try{
+      const next=await request('juscite-workspace/spaces/switch',{threadId,spaceId})
+      if(!live.current)return
+      setSpaces(prev=>prev?{...prev,activeSpaceId:next.activeSpaceId,cursor:next.cursor,spaces:prev.spaces.map(row=>({...row,active:row.spaceId===next.activeSpaceId}))}:prev)
+      setSpaceNotice('空间游标已切换；案件关联保持不变')
+    }catch(failure){if(live.current)setSpaceNotice(failure.message)}
+  }
   useEffect(()=>{
     live.current=true
-    if(threadId)void refresh().catch(e=>{if(live.current)setNotice(e.message)})
+    if(threadId){void refresh().catch(e=>{if(live.current)setNotice(e.message)});void loadSpaces()}
     return()=>{live.current=false}
   },[threadId])
   const item=body=>request(path+'/item',{threadId,...body})
@@ -85,6 +117,13 @@ export function MaterialPanel({threadId,request,onNavigateApplication,insertAppl
   if(!threadId)return null
   return h('section',{'aria-label':'材料与交付',style:{border:'1px solid var(--ds-border)',padding:14,borderRadius:10}},
     h('h3',null,'本会话材料'),
+    data.caseId&&h('p',{'data-case-badge':data.caseId},'当前案件：'+data.caseId),
+    h('div',{style:row,'data-space-cursor-control':''},
+      h('label',null,'空间游标 ',
+        h('select',{'aria-label':'空间游标（不改案件关联）',value:spaces?.activeSpaceId||'',disabled:busy||!spaces?.spaces?.length,
+          onChange:e=>void switchSpace(e.target.value)},
+          (spaces?.spaces||[]).map(row=>h('option',{key:row.spaceId,value:row.spaceId},row.label+(row.available?'':'（不可用）'))))),
+      spaceNotice&&h('span',{role:'status'},spaceNotice)),
     h('p',null,'选择只记录来源和版本。加入草稿后，请核对并手动发送。'),
     h('div',{style:row},
       h('select',{'aria-label':'来源类型',value:kind,disabled:busy,onChange:e=>{setKind(e.target.value);setChoices([]);setSource('')}},
@@ -95,6 +134,7 @@ export function MaterialPanel({threadId,request,onNavigateApplication,insertAppl
       button('添加材料',()=>select({kind,sourceId:source,revision:choices.find(c=>c.sourceId===source)?.revision}),busy||!source.trim()),
       button('刷新',()=>act(refresh),busy)),
     h(ContextTabs,{selections:data.selections,onRemove:r=>mutate('remove',r.selectionId),onPin:r=>mutate('pin',r.selectionId),onOpen:open,busy}),
+    data.selections.map(item=>h(SelectionRefDetail,{key:'detail-'+item.selectionId,item,threadId,request,onLocate:open,busy})),
     data.selections.filter(r=>['pdf','video'].includes(r.kind)).map(r=>h('label',{key:r.selectionId},
       r.title+(r.kind==='pdf'?' · 页码':' · 毫秒'),h('input',{type:'number',min:r.kind==='pdf'?1:0,
         value:positions[r.selectionId]??'',onChange:e=>setPositions({...positions,[r.selectionId]:e.target.value})}))),

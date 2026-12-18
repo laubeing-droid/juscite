@@ -44,7 +44,7 @@ import {createChangeCapture,registerChangeRoutes} from './changes.js'
 import { registerWorkspaceCommandTools } from './commands.js'
 import {mountWorkspaceGovernance} from './confirmations.js'
 import {registerDocumentTools,registerCaseDocumentFindFace} from './documents.js'
-import { createSelectedMaterials, registerPresentTool } from './selected-materials.js'
+import { createSelectedMaterials, registerPresentTool, assertObjectOwnership, registerObjectOwnershipResolver, releaseObjectOwnershipResolvers } from './selected-materials.js'
 import { createCitationsService } from './citations.js'
 import { structuredPath, extractFile, extractFileDetailed, doc-worker_EXTRACTOR_VERSION, revisionKey } from './extract.mjs'
 import { redactDocx } from './docx-redact.mjs'
@@ -1218,6 +1218,23 @@ export const webhookEmitter = (event, payload) => hooks.emitEvent(event, payload
 export async function apply(ctx, config = {}) {
   // 重启恢复：loadMaterialStates 内部已处理读写失败（不 reject），不阻塞插件注册
   void loadMaterialStates()
+  // ── P07-W11（K0108）案件所有权守卫：exact 工具入口按存储对象真实归属核对（不信调用者参数）；
+  // 默认读/写 scope 沿现 exact 工具与审批面，不另造权限注册器。──
+  const ownershipObjects = (args) => {
+    if (!args || typeof args !== 'object') return []
+    const list = []
+    const push = (kind, id) => { if (typeof id === 'string' && id.trim()) list.push({ kind, id }) }
+    push('document', args.docId ?? args.documentId ?? args.doc_id ?? args.document_id)
+    for (const id of Array.isArray(args.documentIds) ? args.documentIds : []) push('document', id)
+    push('attachment', args.attachmentId ?? args.attachment_id)
+    push('thread', args.threadId ?? args.sessionId ?? args.session_id)
+    push('selection', args.selectionId ?? args.selection_id)
+    push('quote', args.refId)
+    return list
+  }
+  const ownershipCheck = async (caseId, args) => {
+    for (const object of ownershipObjects(args)) await assertObjectOwnership(caseId, object)
+  }
   mountProfileRoutes(ctx)
   mountProfilePreferences(ctx)
   // ── P13-W16（K0072/K0512）引导三态真实就绪检测：只读现状态，不建新状态库。
@@ -1449,6 +1466,7 @@ export async function apply(ctx, config = {}) {
       }],
     },
     async execute(args) {
+      await ownershipCheck(str(args?.case_id), args)
       const caseId = str(args?.case_id)
       const found = readWorkspacePath(caseId)
       const start = resolveInside(found.root, args?.subpath)
@@ -1490,6 +1508,7 @@ export async function apply(ctx, config = {}) {
       }],
     },
     async execute(args) {
+      await ownershipCheck(str(args?.case_id), args)
       const caseId = str(args?.case_id)
       const found = readWorkspacePath(caseId)
       const target = resolveInside(found.root, args?.path)
@@ -1529,6 +1548,7 @@ export async function apply(ctx, config = {}) {
       }],
     },
     async execute(args) {
+      await ownershipCheck(str(args?.case_id), args)
       const caseId = str(args?.case_id)
       const found = readWorkspacePath(caseId)
       return searchWorkspace(found.root, args?.query, args?.limit)
@@ -1558,6 +1578,7 @@ export async function apply(ctx, config = {}) {
       }],
     },
     async execute(args) {
+      await ownershipCheck(str(args?.case_id), args)
       return { record: await readResearch(args?.case_id) }
     },
     presentCall: () => ({ card: 'generic', title: '研究记录', kind: 'read' }),
@@ -1586,6 +1607,7 @@ export async function apply(ctx, config = {}) {
       }],
     },
     async execute(args) {
+      await ownershipCheck(str(args?.case_id), args)
       if (str(args?.case_id) === '') throw workspaceError('缺少案件 id', 400)
       return { record: await saveResearch(args.case_id, args ?? {}) }
     },
@@ -1665,6 +1687,7 @@ export async function apply(ctx, config = {}) {
       }],
     },
     async execute(args, exec) {
+      await ownershipCheck(str(args?.case_id), args)
       const caseId = str(args?.case_id)
       const found = readWorkspacePath(caseId)
       const target = resolveInside(found.root, args?.path)
@@ -1748,6 +1771,7 @@ export async function apply(ctx, config = {}) {
       }],
     },
     async execute(args) {
+      await ownershipCheck(str(args?.case_id), args)
       // K0046：案卷目录解析（workspace_path 口径保持；registry 主档缺列时取案件文件区）
       const found = resolveWorkspaceTarget(args?.case_id)
       const created = await ensureWorkspaceDirs(found.root)
@@ -1803,6 +1827,7 @@ export async function apply(ctx, config = {}) {
       }],
     },
     async execute(args) {
+      await ownershipCheck(str(args?.case_id), args)
       const found = readWorkspacePath(args?.case_id)
       return redactCaseDocx(found, args?.path, args?.output)
     },
@@ -1839,6 +1864,7 @@ export async function apply(ctx, config = {}) {
       }],
     },
     async execute(args) {
+      await ownershipCheck(str(args?.case_id), args)
       const found = readWorkspacePath(args?.case_id)
       const result = await caseAutofill(found, args?.path, { overwrite: args?.overwrite === true })
       return {
@@ -1874,6 +1900,7 @@ export async function apply(ctx, config = {}) {
       }],
     },
     async execute(args) {
+      await ownershipCheck(str(args?.case_id), args)
       const caseId = str(args?.case_id)
       if (caseId === '') throw workspaceError('缺少案件 id', 400)
       const { jobs } = materialJobs.list(caseId)
@@ -2036,6 +2063,55 @@ export async function apply(ctx, config = {}) {
   ctx.effect(() => () => renameBatches.close())
 
   const materials = createSelectedMaterials({ dataDir, readWorkspacePath, resolveInside, video: materialVideo, db:sessions.db })
+  // ── P07-W11（K0108）对象归属解析器（从存储读真实 caseId）与守卫生命周期：
+  // 卸载走现 ctx.effect 机制释放 selected-materials 守卫/空间监听，不自造权限注册器。──
+  const ownershipHeaders = () => ({
+    accept: 'application/json',
+    ...(process.env.JUSCITE_RUNTIME_TOKEN ? { authorization: 'Bearer ' + process.env.JUSCITE_RUNTIME_TOKEN } : {}),
+  })
+  const resolveThreadOwner = async (id) => {
+    try {
+      const base = process.env.JUSCITE_RUNTIME_URL
+      if (!base) return null
+      const response = await fetch(new URL('/v1/threads/' + encodeURIComponent(id), base), { headers: ownershipHeaders(), redirect: 'error', signal: AbortSignal.timeout(5000) })
+      if (!response.ok) return null
+      const thread = await response.json()
+      return thread?.caseId ?? null
+    } catch { return null }
+  }
+  const resolveDocumentOwner = async (id) => {
+    try {
+      const base = process.env.JUSCITE_RUNTIME_URL
+      if (!base) return null
+      const response = await fetch(new URL('/v1/dsh/plugin-api/api/juscite-docs/documents/get?id=' + encodeURIComponent(id), base), { headers: ownershipHeaders(), redirect: 'error', signal: AbortSignal.timeout(5000) })
+      if (!response.ok) return null
+      const value = await response.json()
+      return value?.document?.case_id ?? value?.document?.caseId ?? null
+    } catch { return null }
+  }
+  const resolveAttachmentOwner = async (id) => {
+    try {
+      const base = process.env.JUSCITE_RUNTIME_URL
+      if (!base) return null
+      const response = await fetch(new URL('/v1/attachments/' + encodeURIComponent(id), base), { headers: ownershipHeaders(), redirect: 'error', signal: AbortSignal.timeout(5000) })
+      if (!response.ok) return null
+      const value = await response.json()
+      const attachment = value?.attachment ?? value
+      if (attachment?.caseId) return attachment.caseId
+      if (attachment?.threadId) return await resolveThreadOwner(attachment.threadId)
+      return null
+    } catch { return null }
+  }
+  const ownershipKinds = ['thread', 'session', 'attachment', 'document', 'doc', 'selection', 'quote']
+  registerObjectOwnershipResolver('thread', resolveThreadOwner)
+  registerObjectOwnershipResolver('session', resolveThreadOwner)
+  registerObjectOwnershipResolver('attachment', resolveAttachmentOwner)
+  registerObjectOwnershipResolver('document', resolveDocumentOwner)
+  registerObjectOwnershipResolver('doc', resolveDocumentOwner)
+  ctx.effect(() => () => {
+    /* 释放 selected-materials 守卫/空间监听 */
+    releaseObjectOwnershipResolvers(ownershipKinds)
+  })
   registerPresentTool(ctx,materials,{defineTool,apiRoute,json})
   registerChangeRoutes({changes,materials,apiRoute,json})
   registerImageTools(ctx,{dataDir,defineTool,materials,apiRoute,json,media:materialVideo.imageMedia})
@@ -2701,6 +2777,10 @@ export async function apply(ctx, config = {}) {
   apiRoute('/materials/refresh', ['POST'], materialRoute(async (request) => {
     const body = (await request.json()) ?? {}
     return json({ ok: true, ...await materialJobs.refresh(body) })
+  }))
+  apiRoute('/materials/classify', ['POST'], materialRoute(async (request) => {
+    const body = (await request.json()) ?? {}
+    return json({ ok: true, ...materialJobs.classify(body) })
   }))
   apiRoute('/materials/relink', ['POST'], materialRoute(async (request) => {
     const body = (await request.json()) ?? {}

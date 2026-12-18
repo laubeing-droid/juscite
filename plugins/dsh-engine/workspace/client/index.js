@@ -4294,6 +4294,33 @@ function ContextTabs({ selections, onRemove, onOpen, onPin, busy }) {
     button7("\u79FB\u9664", () => onRemove(item), busy)
   )));
 }
+function SelectionRefDetail({ item, threadId, request: request6, onLocate, busy }) {
+  const [state, setState] = useState15(null), [error, setError] = useState15(""), [checking, setChecking] = useState15(false);
+  const inspect = async () => {
+    setChecking(true);
+    setError("");
+    setState(null);
+    try {
+      setState(await request6("juscite-workspace/sources/resolve", { threadId, kind: item.kind, sourceId: item.sourceId, revision: item.revision }));
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setChecking(false);
+    }
+  };
+  return h16(
+    "details",
+    { "data-ref-detail": item.selectionId },
+    h16("summary", null, "\u5F15\u7528\u8BE6\u60C5 \xB7 \u539F\u6587\u7248\u672C " + (item.revision ?? "\u672A\u77E5")),
+    h16("p", null, "\u539F\u6587\u7248\u672C\uFF1A" + (item.revision ?? "\u672A\u77E5")),
+    button7("\u6838\u5BF9\u5F53\u524D\u7248\u672C", inspect, checking || busy),
+    state && state.state === "available" && h16("p", null, "\u5F53\u524D\u7248\u672C\u4E00\u81F4 \xB7 " + (state.currentRevision ?? "")),
+    state && state.state === "changed" && h16("p", { role: "status" }, "\u5F53\u524D\u7248\u672C\u5DF2\u53D8\u5316\uFF1A\u539F\u6587 " + (state.originalRevision ?? "") + " \u2192 \u5F53\u524D " + (state.currentRevision ?? "") + "\uFF08" + (state.diff && state.diff.note || "\u9700\u91CD\u65B0\u6838\u5BF9\u5DEE\u5F02") + "\uFF09"),
+    state && state.state === "failed" && h16("p", { role: "alert" }, "\u5B9A\u4F4D\u5931\u8D25\uFF1A" + (state.code || "unknown") + " \xB7 " + (state.reason || "\u6765\u6E90\u4E0D\u53EF\u7528")),
+    error && h16("p", { role: "alert" }, "\u5B9A\u4F4D\u5931\u8D25\uFF1A" + error),
+    button7("\u5B9A\u4F4D\u6253\u5F00", () => onLocate(item), busy)
+  );
+}
 function MaterialPanel({ threadId, request: request6, onNavigateApplication, insertApplicationDraft }) {
   const [positions, setPositions] = useState15({});
   const [data, setData] = useState15({ presentations: [], selections: [] });
@@ -4301,17 +4328,39 @@ function MaterialPanel({ threadId, request: request6, onNavigateApplication, ins
   const [source, setSource] = useState15(""), [notice, setNotice] = useState15(""), [busy, setBusy] = useState15(false);
   const [preview, setPreview] = useState15(), [changed, setChanged] = useState15();
   const [missing, setMissing] = useState15();
+  const [spaces, setSpaces] = useState15(null), [spaceNotice, setSpaceNotice] = useState15("");
   const live = useRef10(false);
   const path = "juscite-workspace/presentations";
   const refresh = async () => {
     const next = await request6(path + "?threadId=" + encodeURIComponent(threadId));
     if (live.current) setData(next);
   };
+  const loadSpaces = async () => {
+    try {
+      const next = await request6("juscite-workspace/spaces?threadId=" + encodeURIComponent(threadId));
+      if (live.current) setSpaces(next);
+    } catch (failure) {
+      if (live.current) setSpaceNotice(failure.message);
+    }
+  };
+  const switchSpace = async (spaceId) => {
+    try {
+      const next = await request6("juscite-workspace/spaces/switch", { threadId, spaceId });
+      if (!live.current) return;
+      setSpaces((prev) => prev ? { ...prev, activeSpaceId: next.activeSpaceId, cursor: next.cursor, spaces: prev.spaces.map((row9) => ({ ...row9, active: row9.spaceId === next.activeSpaceId })) } : prev);
+      setSpaceNotice("\u7A7A\u95F4\u6E38\u6807\u5DF2\u5207\u6362\uFF1B\u6848\u4EF6\u5173\u8054\u4FDD\u6301\u4E0D\u53D8");
+    } catch (failure) {
+      if (live.current) setSpaceNotice(failure.message);
+    }
+  };
   useEffect14(() => {
     live.current = true;
-    if (threadId) void refresh().catch((e) => {
-      if (live.current) setNotice(e.message);
-    });
+    if (threadId) {
+      void refresh().catch((e) => {
+        if (live.current) setNotice(e.message);
+      });
+      void loadSpaces();
+    }
     return () => {
       live.current = false;
     };
@@ -4383,6 +4432,27 @@ function MaterialPanel({ threadId, request: request6, onNavigateApplication, ins
     "section",
     { "aria-label": "\u6750\u6599\u4E0E\u4EA4\u4ED8", style: { border: "1px solid var(--ds-border)", padding: 14, borderRadius: 10 } },
     h16("h3", null, "\u672C\u4F1A\u8BDD\u6750\u6599"),
+    data.caseId && h16("p", { "data-case-badge": data.caseId }, "\u5F53\u524D\u6848\u4EF6\uFF1A" + data.caseId),
+    h16(
+      "div",
+      { style: row7, "data-space-cursor-control": "" },
+      h16(
+        "label",
+        null,
+        "\u7A7A\u95F4\u6E38\u6807 ",
+        h16(
+          "select",
+          {
+            "aria-label": "\u7A7A\u95F4\u6E38\u6807\uFF08\u4E0D\u6539\u6848\u4EF6\u5173\u8054\uFF09",
+            value: spaces?.activeSpaceId || "",
+            disabled: busy || !spaces?.spaces?.length,
+            onChange: (e) => void switchSpace(e.target.value)
+          },
+          (spaces?.spaces || []).map((row9) => h16("option", { key: row9.spaceId, value: row9.spaceId }, row9.label + (row9.available ? "" : "\uFF08\u4E0D\u53EF\u7528\uFF09")))
+        )
+      ),
+      spaceNotice && h16("span", { role: "status" }, spaceNotice)
+    ),
     h16("p", null, "\u9009\u62E9\u53EA\u8BB0\u5F55\u6765\u6E90\u548C\u7248\u672C\u3002\u52A0\u5165\u8349\u7A3F\u540E\uFF0C\u8BF7\u6838\u5BF9\u5E76\u624B\u52A8\u53D1\u9001\u3002"),
     h16(
       "div",
@@ -4403,6 +4473,7 @@ function MaterialPanel({ threadId, request: request6, onNavigateApplication, ins
       button7("\u5237\u65B0", () => act(refresh), busy)
     ),
     h16(ContextTabs, { selections: data.selections, onRemove: (r) => mutate("remove", r.selectionId), onPin: (r) => mutate("pin", r.selectionId), onOpen: open, busy }),
+    data.selections.map((item2) => h16(SelectionRefDetail, { key: "detail-" + item2.selectionId, item: item2, threadId, request: request6, onLocate: open, busy })),
     data.selections.filter((r) => ["pdf", "video"].includes(r.kind)).map((r) => h16(
       "label",
       { key: r.selectionId },

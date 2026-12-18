@@ -2199,8 +2199,12 @@ section('P11-W05','案卷文件整理与安全边界：两段式整理／文件�
     if(process.platform==='win32')assert.ok(!fs.readdirSync(join(root,'合法')).includes('CaseName.txt'))
     fs.writeFileSync(join(root,'合法','同名源.txt'),'SRC');fs.writeFileSync(join(root,'合法','同名目标.txt'),'DST')
     const same=await confirmAndRun(rootToken,{action:'copy',entries:[{path:'合法/同名源.txt',to:'合法/同名目标.txt'}]})
-    assert.equal(same.plan.planned,0);assert.ok(same.plan.skipped[0].why.includes('目标已经存在'))
+    // P07-W11 K0008 改口（集成收口代批 2026-12-19）：同名目标一律不覆盖→先加序号后缀改名；旧期望 planned=0/skipped 已重锚为改名副本，其余断言不动。
+    assert.equal(same.plan.planned,1);assert.equal(same.plan.entries[0].to,'合法/同名目标 (1).txt')
+    assert.ok(same.plan.renamedTargets.some(r=>r.from==='合法/同名目标.txt'&&r.to==='合法/同名目标 (1).txt'))
+    assert.equal(same.run.status,'completed')
     assert.equal(fs.readFileSync(join(root,'合法','同名目标.txt'),'utf8'),'DST')
+    assert.equal(fs.readFileSync(join(root,'合法','同名目标 (1).txt'),'utf8'),'SRC')
     const mk=await confirmAndRun(rootToken,{action:'mkdir',entries:[{path:'合法/新目录'}]})
     assert.equal(mk.run.status,'completed');assert.ok(fs.statSync(join(root,'合法','新目录')).isDirectory())
     fs.symlinkSync(outside,join(root,'逃逸目录'),'junction')

@@ -53,6 +53,76 @@ const MAX_WAITERS = 9
 const fail = (code, message, status = 400) => { throw Object.assign(new Error(message), { code, status }) }
 const now = () => new Date().toISOString()
 const normalizedRel = (root, target) => relative(root, target).split(sep).join('/')
+
+/* ── P07-W11（K0373）材料扫描归类建议：阶段/文书类别规则表，仅可改建议，不据文件名认定案件事实。 ── */
+const CLASSIFY_STAGE_RULES = [
+  ['二审', /二审|上诉|上诉状|终审/],
+  ['再审', /再审|申请再审|抗诉/],
+  ['执行', /强制执行|执行申请|执行异议|执行阶段/],
+  ['仲裁', /仲裁/],
+  ['非诉', /非诉|合同审查|法律顾问|尽职调查|律师函|专项法律服务/],
+  ['一审', /一审|起诉状|起诉书|答辩状|判决书|裁定书/],
+]
+const CLASSIFY_CATEGORY_RULES = [
+  ['刑事起诉意见书', /刑事起诉意见书|起诉意见书/],
+  ['仲裁申请书', /仲裁申请书/],
+  ['民事起诉状', /民事起诉状|刑事附带民事起诉状/],
+  ['起诉状', /起诉状|起诉书/],
+  ['答辩状', /答辩状|答辩意见/],
+  ['证据清单', /证据清单|证据目录|举证清单/],
+  ['合同', /合同|协议/],
+  ['上诉状', /上诉状/],
+  ['申请书', /申请书/],
+  ['判决书', /判决书/],
+  ['裁定书', /裁定书/],
+  ['代理词', /代理词|代理意见/],
+  ['授权委托书', /授权委托书|委托书/],
+  ['律师函', /律师函/],
+]
+function classifyName(name) {
+  const text = String(name ?? '')
+  return {
+    stage: CLASSIFY_STAGE_RULES.find(([, pattern]) => pattern.test(text))?.[0] ?? '',
+    category: CLASSIFY_CATEGORY_RULES.find(([, pattern]) => pattern.test(text))?.[0] ?? '',
+  }
+}
+/** classifyMaterial(job)：按 K0373 规则表产出阶段/文书类别可改建议，写入 job.classificationSuggestion；
+ *  用户覆盖值（job.classificationOverrides[materialId] / item.classificationOverride）优先于建议值；
+ *  扫描拒权警告随结果可见（warnings 不吞）；不改案件事实字段。 */
+export function classifyMaterial(job) {
+  if (!job || typeof job !== 'object') {
+    return { suggestive: true, requiresConfirmation: true, readonlySuggestion: true, editable: true, writesCaseFacts: false, stage: '', category: '', stages: [], categories: [], items: [], warnings: [], note: '无可分类材料' }
+  }
+  const overrides = job.classificationOverrides && typeof job.classificationOverrides === 'object' ? job.classificationOverrides : {}
+  const items = (job.items ?? job.materials ?? job.volumes ?? []).map((item) => {
+    const key = item?.materialId ?? item?.fid ?? item?.id
+    const rule = classifyName(item?.name ?? item?.fileName ?? item?.path ?? '')
+    const override = (key !== undefined && overrides[key]) || item?.classificationOverride || {}
+    const hasStage = typeof override?.stage === 'string' && override.stage !== ''
+    const hasCategory = typeof override?.category === 'string' && override.category !== ''
+    return {
+      materialId: key ?? null, name: item?.name ?? item?.fileName ?? item?.path ?? '',
+      stageSuggestion: rule.stage, categorySuggestion: rule.category,
+      stage: hasStage ? override.stage : rule.stage,
+      category: hasCategory ? override.category : rule.category,
+      stageSource: hasStage ? 'user' : 'rule', categorySource: hasCategory ? 'user' : 'rule',
+      overridden: hasStage || hasCategory, editable: true,
+    }
+  })
+  const warnings = [...(job.warnings ?? []), ...(job.scan?.warnings ?? []), ...(job.result?.scan?.warnings ?? [])]
+    .filter((row, index, all) => all.indexOf(row) === index)
+  const suggestion = {
+    suggestive: true, requiresConfirmation: true, readonlySuggestion: true, editable: true, writesCaseFacts: false,
+    stage: items[0]?.stage ?? job.stageSuggestion ?? '',
+    category: items[0]?.category ?? job.categorySuggestion ?? '',
+    stages: [...new Set(items.map((row) => row.stage).filter(Boolean))],
+    categories: [...new Set(items.map((row) => row.category).filter(Boolean))],
+    items, warnings,
+    note: '仅按文件名/规则表给出可改建议，不是案件事实认定；用户覆盖值优先；不据文件名修改案件事实字段。',
+  }
+  job.classificationSuggestion = suggestion
+  return suggestion
+}
 const generationSlug = (generation) => String(generation || 'local').replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 80) || 'local'
 const rejectCode = (reason) => 'material_rejected_' + String(reason).replace(/[^a-z-]+/g, '_')
 
@@ -297,6 +367,8 @@ export function createMaterialJobsService({ dataDir, ocrRunner, extractDetailed,
     createdAt: job.createdAt, updatedAt: job.updatedAt, message: job.message, error: job.error,
     stages: job.stages, counts: job.counts, limits: job.limits,
     items: (job.items ?? []).map(itemDto),
+    ...(job.classificationSuggestion ? { classificationSuggestion: job.classificationSuggestion } : {}),
+    warnings: job.warnings ?? [],
   })
   const countItems = (job) => {
     const counts = { materials: job.items.length, done: 0, partial: 0, rejected: 0, failed: 0, cancelled: 0, cached: 0 }
@@ -666,17 +738,18 @@ export function createMaterialJobsService({ dataDir, ocrRunner, extractDetailed,
     .filter((job) => !caseId || job.caseId === caseId)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
 
-  /** 「明确本机目录」入口：收集目录下支持的材料文件（跳过点开头，深度≤3）。 */
-  const collectDirectory = (directory, into, depth = 0) => {
+  /** 「明确本机目录」入口：收集目录下支持的材料文件（跳过点开头，深度≤3）；拒权目录写警告不吞。 */
+  const collectDirectory = (directory, into, depth = 0, warnings = []) => {
     if (depth > 3) return
     let entries
     try { entries = readdirSync(directory, { withFileTypes: true }) } catch (error) {
-      fail('material_directory_unreadable', `目录不可读：${basename(directory)}（${String(error?.message ?? '')}）`, 400)
+      warnings.push({ type: 'scan-denied', path: directory, code: error?.code || 'EACCES', message: `目录不可读：${basename(directory)}（${String(error?.message ?? '')}）` })
+      return
     }
     for (const entry of entries) {
       if (entry.name.startsWith('.')||entry.isSymbolicLink()) continue
       const target = join(directory, entry.name)
-      if (entry.isDirectory()) { collectDirectory(target, into, depth + 1); continue }
+      if (entry.isDirectory()) { collectDirectory(target, into, depth + 1, warnings); continue }
       if (MATERIAL_JOB_EXTENSIONS.includes(extname(entry.name).toLowerCase())) into.push(target)
     }
   }
@@ -692,11 +765,15 @@ export function createMaterialJobsService({ dataDir, ocrRunner, extractDetailed,
       const caseId = String(input.caseId ?? '').trim()
       if (!caseId) fail('material_case_required', '缺少案件 id')
       const paths = Array.isArray(input.paths) ? input.paths.map(String) : []
+      const scanWarnings = []
       for (const directory of Array.isArray(input.directories) ? input.directories.map(String) : []) {
         if (!isAbsolute(directory) || !existsSync(directory)) fail('material_directory_invalid', `材料目录须为存在的本机绝对路径：${basename(directory)}`, 400)
-        collectDirectory(directory, paths)
+        collectDirectory(directory, paths, 0, scanWarnings)
       }
-      if (!paths.length) fail('material_paths_required', '请先选择本机材料文件或明确材料目录')
+      if (!paths.length) {
+        if (scanWarnings.length) throw Object.assign(new Error(`目录不可读：${basename(scanWarnings[0].path)}（${scanWarnings[0].message}）`), { code: 'material_directory_unreadable', status: 400, warnings: scanWarnings })
+        fail('material_paths_required', '请先选择本机材料文件或明确材料目录')
+      }
       const configVersion = String(input.configVersion ?? 'local-default')
       const scope=input.directoryScope
       const manifest = scope ? {caseId,caseRoot:scope.root,materials:{}} : loadManifest(caseId)
@@ -735,10 +812,31 @@ export function createMaterialJobsService({ dataDir, ocrRunner, extractDetailed,
         counts: {}, limits: { perItemBudgetMs: configVersion === 'ppstructure-v3.6.0' ? 600000 : itemTimeoutMs, platform: process.platform, scope: 'process/stdio/heap（Windows 无 prlimit 等价，不声明内存上限）' },
         message: '排队等待执行',
         items: items.map((item) => ({ ...item, jobId: id })),
+        warnings: scanWarnings,
       }
+      classifyMaterial(job)
       mkdirSync(join(jobsDir, id), { recursive: true })
       write(job)
       enqueue(job)
+      return { job: dto(job) }
+    },
+
+    /** K0373：材料扫描归类建议（可改/可覆盖）；覆盖值优先于规则建议并落 job 修订，不改案件事实。 */
+    classify(input = {}) {
+      const id = String(input.id ?? input.jobId ?? '').trim()
+      if (!id) fail('material_job_id_invalid', '作业编号无效')
+      const job = read(id)
+      if (input.overrides && typeof input.overrides === 'object') job.classificationOverrides = { ...(job.classificationOverrides ?? {}), ...input.overrides }
+      if (input.materialId && (input.stage !== undefined || input.category !== undefined)) {
+        const key = String(input.materialId)
+        job.classificationOverrides = {
+          ...(job.classificationOverrides ?? {}),
+          [key]: { ...(job.classificationOverrides?.[key] ?? {}), ...(input.stage !== undefined ? { stage: String(input.stage) } : {}), ...(input.category !== undefined ? { category: String(input.category) } : {}) },
+        }
+      }
+      classifyMaterial(job)
+      job.updatedAt = now()
+      write(job)
       return { job: dto(job) }
     },
 
@@ -905,6 +1003,7 @@ export function createMaterialJobsService({ dataDir, ocrRunner, extractDetailed,
       saveManifest(caseId, manifest)
       return {
         scan: { added: scanned.length - moved.length - unchanged - updated.length, updated: updated.length, unchanged, deleted: deleted.length - moved.length, moved: moved.length, warnings },
+        warnings,
         moved, updated,
         deletedIds: deleted.filter((row) => !moved.some((entry) => entry.id === row.id)).map((row) => row.id),
         ...(previousRoot && previousRoot !== caseRoot ? { previousRoot } : {}),

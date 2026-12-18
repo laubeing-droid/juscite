@@ -119,6 +119,199 @@ export function recognizeOffline(text,target='case') {
  return result
 }
 
+/* ── P07-W11（K0479）材料元数据规则建议：类别 0-500 / 姓名 0-8000 / 日期 0-12000。
+ * 仅规则建议（可改），不是实体核验；用户确认才登记，不写案件事实；日期复用 date() 真实日历校验。 ── */
+const MATERIAL_CATEGORY_RULES=[
+ ['刑事起诉意见书',/刑事起诉意见书|起诉意见书/],
+ ['仲裁申请书',/仲裁申请书/],
+ ['民事起诉状',/民事起诉状|刑事附带民事起诉状/],
+ ['起诉状',/起诉状|起诉书/],
+ ['答辩状',/答辩状|答辩意见/],
+ ['证据清单',/证据清单|证据目录|举证清单/],
+ ['合同',/合同|协议/],
+ ['上诉状',/上诉状/],
+ ['申请书',/申请书/],
+ ['判决书',/判决书/],
+ ['裁定书',/裁定书/],
+ ['代理词',/代理词|代理意见/],
+ ['授权委托书',/授权委托书|委托书/],
+ ['律师函',/律师函/],
+]
+const MATERIAL_PARTY_LABELS='原告|被告|第三人|申请人|被申请人|上诉人|被上诉人|委托人|甲方|乙方|丙方|丁方|当事人'
+export function suggestMaterialMetadata(input){
+ const text=typeof input==='string'?input:(typeof input?.text==='string'?input.text:'')
+ const categoryWindow=text.slice(0,500),partyWindow=text.slice(0,8000),dateWindow=text.slice(0,12000)
+ let category=''
+ for(const[label,pattern]of MATERIAL_CATEGORY_RULES)if(pattern.test(categoryWindow)){category=label;break}
+ const parties=[]
+ const partyRe=new RegExp('(?:'+MATERIAL_PARTY_LABELS+')[：:\\s]*([\\u4e00-\\u9fffA-Za-z·]{2,40}(?:有限责任公司|股份有限公司|有限公司|公司)?)','g')
+ for(const m of partyWindow.matchAll(partyRe)){
+  const name=String(m[1]??'').trim()
+  if(name&&!parties.includes(name))parties.push(name)
+  if(parties.length>=20)break
+ }
+ const dates=[],fullSpans=[]
+ const pushDate=(value,precision,start,end,source)=>{
+  if(!value||dates.some(d=>d.value===value&&d.precision===precision))return
+  dates.push({value,precision,start,end,source})
+ }
+ const scanFull=(re,settle)=>{
+  for(const m of dateWindow.matchAll(re)){
+   fullSpans.push([m.index,m.index+m[0].length])
+   const candidate=settle(m)
+   const valid=date(candidate)
+   if(valid)pushDate(valid,'day',m.index,m.index+m[0].length,m[0].trim())
+  }
+ }
+ scanFull(/([12]\d{3})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日/g,m=>`${m[1]}-${m[2].padStart(2,'0')}-${m[3].padStart(2,'0')}`)
+ scanFull(/([12]\d{3})[-/.](\d{1,2})[-/.](\d{1,2})(?!\d)/g,m=>`${m[1]}-${m[2].padStart(2,'0')}-${m[3].padStart(2,'0')}`)
+ const inFullSpan=index=>fullSpans.some(([a,b])=>index>=a&&index<b)
+ for(const m of dateWindow.matchAll(/([12]\d{3})\s*年\s*(\d{1,2})\s*月/g)){
+  if(inFullSpan(m.index))continue
+  const month=Number(m[2]);if(month<1||month>12)continue
+  pushDate(`${m[1]}-${String(month).padStart(2,'0')}`,'month',m.index,m.index+m[0].length,m[0].trim())
+ }
+ for(const m of dateWindow.matchAll(/([12]\d{3})[-/.](\d{1,2})(?![-/.\d])/g)){
+  if(inFullSpan(m.index))continue
+  const month=Number(m[2]);if(month<1||month>12)continue
+  pushDate(`${m[1]}-${String(month).padStart(2,'0')}`,'month',m.index,m.index+m[0].length,m[0].trim())
+ }
+ dates.sort((a,b)=>a.start-b.start)
+ return {
+  suggestive:true,requiresConfirmation:true,writesCaseFacts:false,
+  sampleRanges:{category:[0,500],party:[0,8000],date:[0,12000]},
+  category:{value:category,suggestive:true,sampleRange:[0,500],editable:true},
+  parties:{values:parties,suggestive:true,sampleRange:[0,8000],editable:true},
+  dates:{values:dates,suggestive:true,sampleRange:[0,12000],editable:true,precisionPreserved:true,notLegalPeriod:true},
+  note:'仅按规则给出可改建议，不是实体核验；用户确认后才登记，不写案件事实；日期候选取原文精度，不当作法律生效期间。',
+ }
+}
+
+/* ── P07-W11（U0294）页纠错：先写 workspace 修订记录 + pending evidence-ack，再调 cases 公开证据 API。
+ * 材料与证据分属两个 owner，不假称跨 owner 同 SQL 原子：cases 暂不可达时纠错保留、ack 停在 pending，
+ * 重试同一输入幂等（不产生重复行）；ack 未齐该页不标已核验。 ── */
+function pageCorrectionDb(){
+ const dataDir=process.env.JUSCITE_DATA_DIR
+ if(!dataDir)throw fail('intake_dependency_unavailable','纠错存储目录未配置',503)
+ const dir=join(dataDir,'workspace-data');mkdirSync(dir,{recursive:true})
+ const db=new DatabaseSync(join(dir,'page-corrections.sqlite'))
+ db.exec(`PRAGMA busy_timeout=3000;
+  CREATE TABLE IF NOT EXISTS page_corrections(
+   id TEXT PRIMARY KEY, case_id TEXT, source_id TEXT NOT NULL, page INTEGER,
+   old_revision TEXT, new_text TEXT NOT NULL, revision INTEGER NOT NULL,
+   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS evidence_acks(
+   correction_id TEXT NOT NULL, evidence_id TEXT NOT NULL, status TEXT NOT NULL,
+   detail TEXT, attempts INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+   PRIMARY KEY(correction_id,evidence_id));
+  CREATE TABLE IF NOT EXISTS page_review_status(
+   source_id TEXT NOT NULL, page INTEGER NOT NULL DEFAULT 0, correction_id TEXT NOT NULL,
+   verified INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL, PRIMARY KEY(source_id,page,correction_id));`)
+ return db
+}
+async function casesEvidenceCall(cookie,path,body,method='POST'){
+ const root=process.env.JUSCITE_RUNTIME_URL
+ if(!root)throw fail('intake_dependency_unavailable','本机服务地址未接通',503)
+ const response=await fetch(new URL(owner+path,root),{
+  method,headers:{accept:'application/json',...(body!==undefined?{'content-type':'application/json'}:{}),...(cookie?{cookie}:{}),...(process.env.JUSCITE_RUNTIME_TOKEN?{authorization:'Bearer '+process.env.JUSCITE_RUNTIME_TOKEN}:{})},
+  ...(body!==undefined?{body:JSON.stringify(body)}:{}),redirect:'error',signal:AbortSignal.timeout(20000)})
+ let value={};try{value=await response.json()}catch{}
+ if(!response.ok||value.ok===false){
+  const error=fail('intake_dependency_unavailable','cases 证据 API 未完成请求（'+response.status+'）',response.status)
+  error.casesStatus=response.status;error.casesBody=value
+  throw error
+ }
+ return value
+}
+const pageCorrectionKey=(sourceId,page)=>[String(sourceId),page??0].join('|')
+export async function savePageCorrection(input={},cookie=''){
+ const sourceId=String(input?.sourceId??input?.source_id??input?.materialId??'').trim()
+ if(!sourceId)throw fail('intake_input_invalid','缺少来源 ID')
+ const newText=input?.text??input?.newText??input?.new_text
+ if(typeof newText!=='string'||newText.length===0)throw fail('intake_input_invalid','纠错正文须为非空字符串')
+ const page=Number.isSafeInteger(input?.page)&&input.page>0?input.page:null
+ const oldRevision=input?.oldRevision??input?.sourceRevision??input?.source_revision??null
+ const caseId=input?.caseId??input?.case_id??null
+ const db=pageCorrectionDb()
+ try{
+  const now=Date.now()
+  let row=db.prepare('SELECT * FROM page_corrections WHERE source_id=? AND COALESCE(page,0)=COALESCE(?,0) AND COALESCE(old_revision,\'\')=? AND new_text=? ORDER BY revision DESC LIMIT 1')
+   .get(sourceId,page,oldRevision===null?'':String(oldRevision),newText)
+  if(!row){
+   const max=db.prepare('SELECT COALESCE(MAX(revision),0) AS n FROM page_corrections WHERE source_id=? AND COALESCE(page,0)=COALESCE(?,0)').get(sourceId,page)?.n??0
+   const id='cor_'+randomUUID(),revision=Number(max)+1
+   db.prepare('INSERT INTO page_corrections(id,case_id,source_id,page,old_revision,new_text,revision,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)')
+    .run(id,caseId,sourceId,page,oldRevision===null?null:String(oldRevision),newText,revision,now,now)
+   row=db.prepare('SELECT * FROM page_corrections WHERE id=?').get(id)
+  }
+  const existedAck=db.prepare('SELECT * FROM evidence_acks WHERE correction_id=? AND evidence_id=?').get(row.id,'cases-sync')
+  if(!existedAck)db.prepare('INSERT INTO evidence_acks(correction_id,evidence_id,status,detail,attempts,created_at,updated_at) VALUES(?,?,?,?,0,?,?)')
+   .run(row.id,'cases-sync','pending',null,now,now)
+  const attempts=Number(db.prepare('SELECT attempts FROM evidence_acks WHERE correction_id=? AND evidence_id=?').get(row.id,'cases-sync')?.attempts??0)+1
+  const quotes=[newText,...(Array.isArray(input?.quotes)?input.quotes.filter(q=>typeof q==='string'):[])]
+  let evidenceAck={status:'pending',attempts}
+  try{
+   const result=await casesEvidenceCall(cookie,'/evidence/source-approval',{evidenceId:sourceId,sourceId,oldRevision:oldRevision===null?null:String(oldRevision),quotes,correctionRevision:row.revision,page,caseId})
+   const revoked=Array.isArray(result.revokedEvidenceIds)?result.revokedEvidenceIds:[]
+   const kept=Array.isArray(result.keptEvidenceIds)?result.keptEvidenceIds:[]
+   evidenceAck={status:'acked',attempts,revokedEvidenceIds:revoked,keptEvidenceIds:kept,revokedSource:result.revokedSource===true,auditId:result.auditId??null}
+   const updated=Date.now()
+   db.prepare('UPDATE evidence_acks SET status=?,detail=?,attempts=?,updated_at=? WHERE correction_id=? AND evidence_id=?')
+    .run('acked',JSON.stringify(evidenceAck),attempts,updated,row.id,'cases-sync')
+   for(const id of kept)db.prepare('INSERT INTO evidence_acks(correction_id,evidence_id,status,detail,attempts,created_at,updated_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(correction_id,evidence_id) DO UPDATE SET status=excluded.status,detail=excluded.detail,attempts=excluded.attempts,updated_at=excluded.updated_at')
+    .run(row.id,id,'acked',JSON.stringify({approvalStatus:'kept',quoteMatched:true}),attempts,now,updated)
+   for(const id of revoked)db.prepare('INSERT INTO evidence_acks(correction_id,evidence_id,status,detail,attempts,created_at,updated_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(correction_id,evidence_id) DO UPDATE SET status=excluded.status,detail=excluded.detail,attempts=excluded.attempts,updated_at=excluded.updated_at')
+    .run(row.id,id,'acked',JSON.stringify({approvalStatus:'pending',revoked:true}),attempts,now,updated)
+  }catch(error){
+   evidenceAck={status:'pending',attempts,code:error.code||'cases_unavailable',message:error.message}
+   db.prepare('UPDATE evidence_acks SET status=?,detail=?,attempts=?,updated_at=? WHERE correction_id=? AND evidence_id=?')
+    .run('pending',JSON.stringify(evidenceAck),attempts,Date.now(),row.id,'cases-sync')
+  }
+  const pendingAck=db.prepare(`SELECT COUNT(*) AS n FROM evidence_acks a JOIN page_corrections c ON c.id=a.correction_id
+   WHERE c.source_id=? AND COALESCE(c.page,0)=COALESCE(?,0) AND a.status<>'acked'`).get(sourceId,page)?.n??0
+  const allAcked=Number(pendingAck)===0
+  db.prepare('INSERT INTO page_review_status(source_id,page,correction_id,verified,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(source_id,page,correction_id) DO UPDATE SET verified=excluded.verified,updated_at=excluded.updated_at')
+   .run(sourceId,page??0,row.id,allAcked?1:0,Date.now())
+  return {ok:true,correctionId:row.id,revision:row.revision,correction:{id:row.id,caseId:row.case_id,sourceId:row.source_id,page:row.page,
+   sourceRevision:row.old_revision,newText:row.new_text,revision:row.revision,createdAt:row.created_at,updatedAt:row.updated_at},
+   evidenceAck,allAcked,pageVerified:allAcked,retryable:!allAcked}
+ }finally{db.close()}
+}
+export async function pageCorrectionAckStatus(query={},cookie=''){
+ const sourceId=String(query?.sourceId??query?.source_id??'').trim()
+ const page=Number.isSafeInteger(Number(query?.page))&&Number(query.page)>0?Number(query.page):null
+ const correctionId=query?.correctionId??query?.correction_id??null
+ const caseId=query?.caseId??query?.case_id??null
+ if(!sourceId&&!correctionId)throw fail('intake_input_invalid','缺少来源 ID 或纠错 ID')
+ const db=pageCorrectionDb()
+ try{
+  const corrections=correctionId
+   ?db.prepare('SELECT * FROM page_corrections WHERE id=?').all(String(correctionId))
+   :db.prepare('SELECT * FROM page_corrections WHERE source_id=? AND (? IS NULL OR COALESCE(page,0)=?) ORDER BY revision DESC').all(sourceId,page,page??0)
+  const ids=corrections.map(row=>row.id)
+  const acks=ids.length?db.prepare(`SELECT * FROM evidence_acks WHERE correction_id IN (${ids.map(()=>'?').join(',')}) ORDER BY correction_id,evidence_id`).all(...ids)
+   .map(row=>({correctionId:row.correction_id,evidenceId:row.evidence_id,status:row.status,attempts:row.attempts,detail:row.detail?JSON.parse(row.detail):null,updatedAt:row.updated_at})):[]
+  const effectiveSource=sourceId||corrections[0]?.source_id||''
+  const effectivePage=page??corrections[0]?.page??null
+  const pending=Number(db.prepare(`SELECT COUNT(*) AS n FROM evidence_acks a JOIN page_corrections c ON c.id=a.correction_id
+   WHERE c.source_id=? AND COALESCE(c.page,0)=COALESCE(?,0) AND a.status<>'acked'`).get(effectiveSource,effectivePage)?.n??0)
+  const allAcked=pending===0&&corrections.length>0
+  const verifiedRow=db.prepare('SELECT verified FROM page_review_status WHERE source_id=? AND page=? ORDER BY updated_at DESC LIMIT 1').get(effectiveSource,effectivePage??0)
+  let evidence=null,evidenceStatus='unavailable',evidenceError=null
+  if(effectiveSource){
+   try{
+    const params=new URLSearchParams({evidenceId:effectiveSource})
+    if(caseId)params.set('caseId',String(caseId))
+    evidence=await casesEvidenceCall(cookie,'/evidence/source-approval-status?'+params.toString(),undefined,'GET')
+    evidenceStatus='ok'
+   }catch(error){evidenceError=error.message}
+  }
+  return {ok:true,sourceId:effectiveSource||null,page:effectivePage,
+   corrections:corrections.map(row=>({id:row.id,caseId:row.case_id,sourceId:row.source_id,page:row.page,sourceRevision:row.old_revision,newText:row.new_text,revision:row.revision,createdAt:row.created_at,updatedAt:row.updated_at})),
+   acks,allAcked,pageVerified:allAcked&&Number(verifiedRow?.verified??0)===1,evidence,evidenceStatus,...(evidenceError?{evidenceError}:{})}
+ }finally{db.close()}
+}
+
 const draftFields={...blank(),source_text:'',reason:'',citations:[],empty:false}
 const taskFields={key:'',title:'',due:'',priority:''}
 const citationFields={field:'',start:0,end:0,quote:''}
@@ -551,6 +744,14 @@ export function mountIntakeRoutes(ctx,config={},dependencies) {
   ['/recognize',['POST'],async request=>{const{cookie,read}=readFor(request);return{ok:true,job:service.start(await request.json(),cookie,read)}}],
   ['/jobs',['GET','HEAD'],request=>({ok:true,job:service.status(new URL(request.url).searchParams.get('id'),readFor(request).cookie)})],
   ['/cancel',['POST'],async request=>({ok:true,job:await service.cancel((await request.json()).id,readFor(request).cookie)})],
+  ['/material-metadata-suggest',['POST'],async request=>({ok:true,suggestion:suggestMaterialMetadata((await request.json())?.text)})],
+  ['/page-correction',['POST'],async request=>savePageCorrection(await request.json(),readFor(request).cookie)],
+  ['/page-correction/ack-status',['GET','HEAD'],async request=>{
+   const query=new URL(request.url).searchParams
+   return pageCorrectionAckStatus({sourceId:query.get('sourceId')??query.get('source_id'),
+    page:query.get('page')?Number(query.get('page')):null,correctionId:query.get('correctionId')??query.get('correction_id')??null,
+    caseId:query.get('caseId')??query.get('case_id')??null},readFor(request).cookie)
+  }],
  ])ctx.effect(()=>ctx.connection.fetch.register({path:prefix+path,methods,requestBody:'buffered',fetch:async request=>{try{return Response.json(await handler(request),{headers:{'cache-control':'no-store'}})}catch(error){return Response.json({ok:false,error:/^(?:intake|access)_[a-z_]+$/.test(error.code)?error.code:'intake_input_invalid'},{status:error.status||400,headers:{'cache-control':'no-store'}})}}}))
  const folderWatcher=dependencies?.folderWatcher??createFolderWatcher({dataDir:process.env.JUSCITE_DATA_DIR,markStale:dependencies?.markStale})
  const p12Route=(path,methods,handler)=>ctx.effect(()=>ctx.connection.fetch.register({path:'/api/juscite-workspace'+path,methods,requestBody:'buffered',fetch:async request=>{

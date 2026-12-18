@@ -997,6 +997,92 @@ export class EvidenceStore {
     }))
   }
 
+  /**
+   * P07-W11（U0294）：页纠错后按来源 + 旧 revision 逐条比对证据行引文（同 board DB 一次事务）。
+   * - 引文不匹配或空引文 → 撤 approval（approvalStatus 退 pending）并 revision++，写审计行；
+   * - 引文仍匹配的行不动；旧批准快照（evidence_record_versions）同步标记失效，旧批准包不能当当前版通过；
+   * - 保旧原件与纠错文本投影（evidence_source_corrections 表），原始视频/PDF 文件不覆写；
+   * - 若原件 evidence 行已确认也清 approved_by/approved_at 并 revision++。
+   */
+  invalidateSourceApproval(sourceId, oldRevision, quotes) {
+    const sid = typeof sourceId === 'string' ? sourceId.trim() : ''
+    if (!sid) throw new NamedApiError('validation_error', 'invalidateSourceApproval needs a non-empty sourceId')
+    const texts = (Array.isArray(quotes) ? quotes : quotes == null ? [] : [quotes])
+      .map((v) => (typeof v === 'string' ? v : typeof v?.text === 'string' ? v.text : ''))
+      .filter((v) => v.length > 0)
+    const oldRev = oldRevision === undefined || oldRevision === null || oldRevision === '' ? null : String(oldRevision)
+    const now = Date.now()
+    const result = { sourceId: sid, oldRevision: oldRev, at: now, revokedEvidenceIds: [], keptEvidenceIds: [], revokedSource: false, auditId: null, skipped: [] }
+    const db = this.db
+    const hasTable = (name) => !!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name)
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      if (!hasTable('evidence_source_corrections')) {
+        db.exec(`CREATE TABLE IF NOT EXISTS evidence_source_corrections(
+          id TEXT PRIMARY KEY, source_id TEXT NOT NULL, old_revision TEXT, text TEXT,
+          quotes_json TEXT, result_json TEXT, created_at INTEGER NOT NULL)`)
+      }
+      let records = []
+      if (hasTable('evidence_records')) records = db.prepare('SELECT * FROM evidence_records WHERE deleted_at IS NULL').all()
+      for (const row of records) {
+        let detail = {}
+        try { detail = JSON.parse(row.detail || '{}') } catch { detail = {} }
+        const referenced = detail.sourceId === sid || row.fid === sid
+        if (!referenced) continue
+        if (oldRev !== null) {
+          const rev = detail.sourceRevision ?? detail.ocrRevision
+          if (rev !== undefined && rev !== null && String(rev) !== oldRev) { result.skipped.push({ evidenceId: row.id, reason: 'revision_mismatch' }); continue }
+        }
+        const quote = typeof detail.quote === 'string' ? detail.quote.trim() : ''
+        const matches = quote.length > 0 && texts.some((text) => text.includes(quote))
+        if (matches) { result.keptEvidenceIds.push(row.id); continue }
+        // 保旧版本快照（若调用方未冻结过）
+        const priorSnapshot = JSON.stringify({ ...detail, id: row.id, caseId: row.case_id, fid: row.fid, name: row.name, revision: row.revision })
+        if (hasTable('evidence_record_versions')) {
+          db.prepare('INSERT OR IGNORE INTO evidence_record_versions VALUES(?,?,?)').run(row.id, row.revision, priorSnapshot)
+        }
+        const nextDetail = { ...detail, approvalStatus: 'pending', statusReason: quote ? 'source_corrected_quote_mismatch' : 'source_corrected_empty_quote' }
+        const changed = db.prepare('UPDATE evidence_records SET detail = ?, updated_at = ?, revision = revision + 1 WHERE id = ? AND revision = ?')
+          .run(JSON.stringify(nextDetail), now, row.id, row.revision)
+        if (Number(changed.changes) !== 1) continue
+        result.revokedEvidenceIds.push(row.id)
+        if (hasTable('evidence_record_versions')) {
+          db.prepare('INSERT OR IGNORE INTO evidence_record_versions VALUES(?,?,?)')
+            .run(row.id, row.revision + 1, JSON.stringify({ ...nextDetail, id: row.id, caseId: row.case_id, fid: row.fid, name: row.name, revision: row.revision + 1 }))
+          // 旧批准快照不得再当作当前版通过：历史快照里仍标 approved 的一律退役
+          for (const snap of db.prepare('SELECT revision, snapshot FROM evidence_record_versions WHERE id = ?').all(row.id)) {
+            let parsed = null
+            try { parsed = JSON.parse(snap.snapshot) } catch { continue }
+            if (parsed?.approvalStatus === 'approved' && snap.revision < row.revision + 1) {
+              parsed.approvalStatus = 'pending'
+              parsed.staleApproval = true
+              parsed.statusReason = 'approval_revoked_by_source_correction'
+              db.prepare('UPDATE evidence_record_versions SET snapshot = ? WHERE id = ? AND revision = ?').run(JSON.stringify(parsed), row.id, snap.revision)
+            }
+          }
+        }
+      }
+      const ev = db.prepare('SELECT id, approved_by FROM evidence WHERE id = ?').get(sid)
+      if (ev && ev.approved_by) {
+        db.prepare("UPDATE evidence SET approved_by = '', approved_at = NULL, revision = revision + 1, updated_at = ? WHERE id = ?").run(now, sid)
+        result.revokedSource = true
+      }
+      const projectionId = `cor_${randomUUID()}`
+      db.prepare('INSERT INTO evidence_source_corrections VALUES(?,?,?,?,?,?,?)')
+        .run(projectionId, sid, oldRev, texts[0] ?? '', JSON.stringify(quotes ?? null), JSON.stringify(result), now)
+      result.projectionId = projectionId
+      result.auditId = this.appendAudit('evidence_source_approval_revoked', sid, {
+        sourceId: sid, oldRevision: oldRev, revokedEvidenceIds: result.revokedEvidenceIds,
+        keptEvidenceIds: result.keptEvidenceIds, revokedSource: result.revokedSource, at: now,
+      })
+      db.exec('COMMIT')
+    } catch (error) {
+      db.exec('ROLLBACK')
+      throw error
+    }
+    return result
+  }
+
   close() {
     try { this.db.close() } catch { /* disposable */ }
   }
@@ -1334,6 +1420,52 @@ function mountEvidenceBoard(ctx, config, deps = {}) {
     }
     store.appendAudit('evidence_deleted', cur.id, { caseId: cur.caseId, name: cur.name })
     return { deleted: true, id: cur.id }
+  })
+
+  // ── P07-W11（U0294）：页纠错联动的证据审批撤除与只读确认状态查询叶 ──
+  // POST /evidence/source-approval {evidenceId(sourceId), oldRevision, quotes, correctionRevision?, page?, caseId?}
+  //   → 同 board DB 一次事务：引文不匹配/空引文撤 approval 并 revision++，写审计；匹配行不动。
+  evRoute('/evidence/source-approval', ['POST'], async (request) => {
+    const b = await readBody(request)
+    if (!b || typeof b !== 'object') throw new NamedApiError('validation_error', 'body must be an object')
+    const sourceId = String(b.sourceId ?? b.evidenceId ?? '').trim()
+    if (!sourceId) throw new NamedApiError('validation_error', 'source approval needs a non-empty sourceId')
+    if (b.quotes !== undefined && !Array.isArray(b.quotes) && typeof b.quotes !== 'string') {
+      throw new NamedApiError('validation_error', 'quotes must be a string or string[]')
+    }
+    return store.invalidateSourceApproval(sourceId, b.oldRevision ?? null, b.quotes ?? [])
+  })
+  // GET /evidence/source-approval-status?evidenceId=<sourceId>[&caseId=]
+  //   只读确认状态查询叶（返回各证据 pending/ack 状态），供 intake.js 的 ack-status 路由透传。
+  evRoute('/evidence/source-approval-status', ['GET', 'HEAD'], async (request) => {
+    const params = new URL(request.url).searchParams
+    const sourceId = String(params.get('sourceId') ?? params.get('evidenceId') ?? '').trim()
+    if (!sourceId) throw new NamedApiError('validation_error', 'source approval status needs a non-empty sourceId')
+    const db = store.db
+    const hasRecords = !!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='evidence_records'").get()
+    const items = []
+    if (hasRecords) {
+      for (const row of db.prepare('SELECT * FROM evidence_records WHERE deleted_at IS NULL ORDER BY created_at, rowid').all()) {
+        let detail = {}
+        try { detail = JSON.parse(row.detail || '{}') } catch { detail = {} }
+        if (!(detail.sourceId === sourceId || row.fid === sourceId)) continue
+        const approvalStatus = ['pending', 'approved', 'rejected'].includes(detail.approvalStatus) ? detail.approvalStatus : 'pending'
+        const quote = typeof detail.quote === 'string' ? detail.quote : ''
+        items.push({ evidenceId: row.id, revision: row.revision, approvalStatus, pending: approvalStatus !== 'approved',
+          acked: approvalStatus === 'approved', quote, quoteEmpty: !quote.trim(),
+          sourceRevision: detail.sourceRevision ?? null, ocrRevision: detail.ocrRevision ?? null })
+      }
+    }
+    const sourceRow = store.get(sourceId)
+    const pending = items.filter((row) => row.pending).length
+    const projections = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='evidence_source_corrections'").get()
+      ? db.prepare('SELECT id, old_revision AS oldRevision, created_at AS createdAt FROM evidence_source_corrections WHERE source_id=? ORDER BY created_at DESC LIMIT 20').all(sourceId)
+      : []
+    return {
+      sourceId, items, counts: { total: items.length, pending, acked: items.length - pending },
+      sourceEvidence: sourceRow ? { id: sourceRow.id, revision: sourceRow.revision, approvedBy: sourceRow.approvedBy || '', approved: !!sourceRow.approvedBy } : null,
+      corrections: projections,
+    }
   })
 
   // GET /audit-events 只读面 = registry.js 统一出口（#124 批1b：cases 库+证据库
