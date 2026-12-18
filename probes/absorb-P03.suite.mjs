@@ -5093,3 +5093,367 @@ section('P03-W52', '成套审查导出与交付冻结（corrected docx 服务端
     await rig.close();
   }
 });
+
+section('P03-W14', '案件简报更正链、结构化法律分析报告与会话独占编辑', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { join } = await import('node:path');
+  const { existsSync, readFileSync, readdirSync } = await import('node:fs');
+  const { spawnSync } = await import('node:child_process');
+  const { setTimeout: sleep } = await import('node:timers/promises');
+  const { pathToFileURL } = await import('node:url');
+  const { DatabaseSync } = await import('node:sqlite');
+
+  const rig = await absorbRig({ prefix: 'abs-p03-w14-', plugins: ['cases', 'docs'], domain: 'cases', toolOwner: 'juscite.bridge.juscite-cases' });
+  const api = (path, body, domain) => rig.api(path, body, domain);
+  const request = (path, body, domain) => rig.request(path, body, domain);
+  try {
+    const caseId = (await api('/workbench/save', { title: '合成 P03-W14 案件', party: '合成委托人', our_role: '原告代理人', case_type: 'civil_first', case_status: 'draft', opened_on: '2026-12-01', closed_on: '', amount_cents: 0, agency_fee_cents: '' })).case.id;
+    // 合成简报主档 fixture（挂在 P07-W07 case_briefings 同主档；含「100 元」条目与 timeline 稳定事实 ID）
+    const briefId = 'brief-p03w14-synthetic';
+    const initialBrief = {
+      schemaVersion: 1,
+      summary: '合成案件简报：甲方应支付100元。',
+      sections: [
+        { title: '核心要点', points: ['甲方应在十日内支付100元。', '乙方应交付合成货物。'] },
+        { title: '风险与缺口', points: ['原件待核。'] },
+      ],
+      timeline: [
+        { id: 'fact-001', dateOrPeriod: '2026-01-02', event: '甲方支付100元' },
+        { id: 'fact-002', dateOrPeriod: '2026-01-05', event: '乙方催告交付' },
+      ],
+    };
+    const evidenceDb = new DatabaseSync(join(rig.root, 'evidence.db'));
+    try {
+      evidenceDb.prepare('INSERT INTO case_briefings(id, case_id, schema_version, content_json, snapshot_json, created_at, created_by) VALUES(?,?,?,?,?,?,?)')
+        .run(briefId, caseId, 1, JSON.stringify(initialBrief), '{}', Date.now(), 'synthetic-p03w14');
+    } finally { evidenceDb.close(); }
+    const briefRead = await api('/analysis/briefing', { caseId, action: 'read' });
+    assert.equal(briefRead.briefing.id, briefId, '合成简报挂在同案简报主档');
+    const listPath = '/brief-edits/list?caseId=' + encodeURIComponent(caseId);
+    const list0 = await api(listPath);
+    assert.equal(list0.headRevision, 0, '初始更正链版本 0');
+    assert.equal(list0.chain.length, 0);
+    // ① 100 元→200 元→300 元：两链后一 active、前 superseded，原上下文可回查
+    const apply1 = await api('/brief-edits/apply', { caseId, fieldPath: 'sections[0].points[0]', newValue: '甲方应在十日内支付200元。', reason: '核对付款凭证后更正', sourceKind: 'source_fact', expectedRevision: 0 });
+    assert.equal(apply1.changed, true);
+    assert.equal(apply1.revision, 1);
+    assert.equal(apply1.supersedes, null);
+    assert.equal(apply1.edit.oldValue, '甲方应在十日内支付100元。');
+    assert.equal(apply1.edit.sourceLabel, '资料原文');
+    assert.equal(apply1.edit.contextBefore.sectionTitle, '核心要点', '原上下文（小节）可回查');
+    const firstId = apply1.edit.id;
+    const apply2 = await api('/brief-edits/apply', { caseId, fieldPath: 'sections[0].points[0]', newValue: '甲方应在十日内支付300元。', reason: '当事人陈述与凭证不一致', sourceKind: 'statement', expectedRevision: 1 });
+    assert.equal(apply2.changed, true);
+    assert.equal(apply2.revision, 2);
+    assert.equal(apply2.supersedes, firstId, '后一更正 supersedes 指向第一条');
+    assert.equal(apply2.edit.sourceLabel, '当事人陈述');
+    let list = await api(listPath);
+    assert.equal(list.headRevision, 2);
+    assert.equal(list.chain.length, 2);
+    const chainById = new Map(list.chain.map(item => [item.id, item]));
+    assert.equal(chainById.get(firstId).status, 'superseded', '前一链 superseded');
+    assert.equal(chainById.get(firstId).supersededBy, apply2.edit.id);
+    assert.equal(chainById.get(apply2.edit.id).status, 'active', '后一链 active');
+    assert.equal(list.brief.content.sections[0].points[0], '甲方应在十日内支付300元。', '主档正文已落 latest 值');
+    assert.equal(chainById.get(firstId).contextBefore.value, '甲方应在十日内支付100元。', '可回查原上下文');
+    // 下标越界具名拒绝（失败场景）
+    const outOfRange = await request('/brief-edits/apply', { caseId, fieldPath: 'sections[9].points[0]', newValue: '越界值', reason: '负例', sourceKind: 'source_fact', expectedRevision: 2 });
+    assert.equal(outOfRange.status, 422);
+    assert.equal(outOfRange.body.code, 'field_path_out_of_range', '下标越界具名拒绝');
+    const pointOut = await request('/brief-edits/apply', { caseId, fieldPath: 'sections[0].points[9]', newValue: '越界值', reason: '负例', sourceKind: 'source_fact', expectedRevision: 2 });
+    assert.equal(pointOut.status, 422);
+    assert.equal(pointOut.body.code, 'field_path_out_of_range');
+    const timelineIndex = await request('/brief-edits/apply', { caseId, fieldPath: 'timeline[0].event', newValue: '按排序下标改', reason: '负例', sourceKind: 'source_fact', expectedRevision: 2 });
+    assert.equal(timelineIndex.status, 422);
+    assert.equal(timelineIndex.body.code, 'timeline_index_forbidden', 'timeline 禁用排序下标');
+    assert.equal((await api(listPath)).headRevision, 2, '拒绝不改链版本');
+
+    // ② timeline 稳定事实 ID：改排序后仍改同事实 ID
+    const tlEdit1 = await api('/brief-edits/apply', { caseId, fieldPath: 'timeline[fact-001].event', newValue: '甲方支付300元（经更正确认）', reason: '裁判认定更正', sourceKind: 'court_finding', expectedRevision: 2 });
+    assert.equal(tlEdit1.edit.targetId, 'timeline:fact-001:event');
+    assert.equal(tlEdit1.edit.sourceLabel, '裁判认定');
+    const tlReorder = await api('/brief-edits/apply', { caseId, fieldPath: 'timeline[fact-002].dateOrPeriod', newValue: '2025-12-01', reason: '日期更正导致排序变化', sourceKind: 'source_fact', expectedRevision: 3 });
+    assert.equal(tlReorder.changed, true);
+    const tlEdit2 = await api('/brief-edits/apply', { caseId, fieldPath: 'timeline[fact-001].event', newValue: '甲方支付300元（排序后仍改同事实）', reason: '排序后按事实 ID 再更正', sourceKind: 'counsel_judgment', expectedRevision: 4 });
+    assert.equal(tlEdit2.edit.targetId, 'timeline:fact-001:event', '排序后仍命中原事实 ID');
+    assert.equal(tlEdit2.edit.sourceLabel, '律师判断');
+    list = await api(listPath);
+    const fact1 = list.brief.content.timeline.find(item => item.id === 'fact-001');
+    const fact2 = list.brief.content.timeline.find(item => item.id === 'fact-002');
+    assert.equal(fact1.event, '甲方支付300元（排序后仍改同事实）');
+    assert.equal(fact2.event, '乙方催告交付', '另一事实未被误改');
+    assert.equal(fact2.dateOrPeriod, '2025-12-01');
+    const kinds = new Set(list.chain.map(item => item.sourceKind));
+    for (const kind of ['source_fact', 'statement', 'court_finding', 'counsel_judgment']) assert.ok(kinds.has(kind), '四类来源均区分保存：' + kind);
+    // ③ 并发旧版本 409：同 base 只能写一个最新，旧版本窗口不覆盖
+    const base = (await api(listPath)).headRevision;
+    assert.equal(base, 5);
+    const [raceA, raceB] = await Promise.all([
+      request('/brief-edits/apply', { caseId, fieldPath: 'sections[0].points[0]', newValue: '甲方应在十日内支付并发甲值。', reason: '并发窗口甲', sourceKind: 'source_fact', expectedRevision: base }),
+      request('/brief-edits/apply', { caseId, fieldPath: 'sections[0].points[0]', newValue: '甲方应在十日内支付并发乙值。', reason: '并发窗口乙', sourceKind: 'source_fact', expectedRevision: base }),
+    ]);
+    const raceStatuses = [raceA.status, raceB.status].sort();
+    assert.deepEqual(raceStatuses, [200, 409], '同 base 并发只有一个成功');
+    const raceWinner = raceA.status === 200 ? raceA : raceB;
+    const raceLoser = raceA.status === 200 ? raceB : raceA;
+    assert.equal(raceLoser.body.code, 'brief_revision_conflict', '旧版本 409 具名');
+    list = await api(listPath);
+    assert.equal(list.headRevision, base + 1);
+    assert.equal(list.chain.filter(item => item.revision === base + 1).length, 1, '不能写两个同 base 最新');
+    assert.equal(list.brief.content.sections[0].points[0], raceWinner.body.edit.newValue, '只落胜者值');
+    assert.ok(!list.edits.some(item => item.newValue === '甲方应在十日内支付并发甲值。' && raceWinner.body.edit.newValue !== '甲方应在十日内支付并发甲值。'), '败者未写入');
+
+    // ④ 无变化不新增版本
+    const headBeforeNoop = list.headRevision;
+    const currentPoint = list.brief.content.sections[0].points[0];
+    const noop = await api('/brief-edits/apply', { caseId, fieldPath: 'sections[0].points[0]', newValue: currentPoint, reason: '同值重提', sourceKind: 'source_fact', expectedRevision: headBeforeNoop });
+    assert.equal(noop.changed, false);
+    assert.equal(noop.revision, headBeforeNoop, '无变化不升版');
+    assert.equal((await api(listPath)).headRevision, headBeforeNoop);
+    assert.equal((await api(listPath)).edits.length, list.edits.length, '无变化不新增记录');
+
+    // ⑤ 撤销：第一条已被后续改动，撤销不覆盖后续
+    const beforeRevoke = list.brief.content;
+    const revokeFirst = await api('/brief-edits/revoke', { caseId, correctionId: firstId, expectedRevision: headBeforeNoop });
+    assert.equal(revokeFirst.revoked, true);
+    assert.equal(revokeFirst.restored, false, '当前值已不等于 after，不回填');
+    assert.equal(revokeFirst.notOverwritten, true, '报告未覆盖后续');
+    list = await api(listPath);
+    assert.deepEqual(list.brief.content, beforeRevoke, '撤销不覆盖后续改动');
+    assert.equal(list.chain.find(item => item.id === firstId).status, 'revoked');
+    assert.equal(list.chain.find(item => item.id === apply2.edit.id).status, 'superseded', '后续更正记录仍在');
+    const activePoint = list.chain.filter(item => item.fieldPath === 'sections[0].points[0]' && item.status === 'active').at(-1);
+    assert.ok(activePoint, '后续 active 更正保持生效');
+    // 撤销当前仍等 after 的更正：回填 before
+    const tlActive = list.chain.filter(item => item.targetId === 'timeline:fact-001:event' && item.status === 'active').at(-1);
+    assert.ok(tlActive);
+    const headBeforeTlRevoke = list.headRevision;
+    const revokeRestore = await api('/brief-edits/revoke', { caseId, correctionId: tlActive.id, expectedRevision: headBeforeTlRevoke });
+    assert.equal(revokeRestore.revoked, true);
+    assert.equal(revokeRestore.restored, true, '当前值仍等 after 时回填 before');
+    assert.equal(revokeRestore.restoredText, '甲方支付300元（经更正确认）');
+    list = await api(listPath);
+    assert.equal(list.brief.content.timeline.find(item => item.id === 'fact-001').event, '甲方支付300元（经更正确认）', '回填原文');
+    assert.ok(list.edits.some(item => item.action === 'revoke' && item.supersedes === tlActive.id), '撤销操作留痕');
+    const revokedTwice = await request('/brief-edits/revoke', { caseId, correctionId: tlActive.id, expectedRevision: list.headRevision });
+    assert.equal(revokedTwice.status, 409, '重复撤销具名拒绝');
+    // ⑥ 结构化法律分析报告：仅已确认输入；缺法源/未确认在草稿明示；不冒充法律已核
+    const confirmedInputs = {
+      facts: [
+        { text: '双方于2026年1月2日签订合成合同。', confirmed: true },
+        { text: '未经确认的传闻事实。', confirmed: false },
+      ],
+      issues: [
+        { title: '解除是否合法', description: '需核验解除依据。', confirmed: true, legal_basis: [] },
+        { title: '付款金额', description: '付款金额争议。', confirmed: true, legal_basis: [{ text: '《中华人民共和国民法典》第五百零九条', confirmed: true }] },
+      ],
+      legal_basis: [],
+      analyses: [
+        { title: '付款金额', analysis: '现有证据显示甲方已支付300元。', confirmed: true },
+        { title: '未确认分析', analysis: '不应纳入正文的分析。', confirmed: false },
+      ],
+      risk_summary: '证据原件尚待核验。',
+      recommendations: ['补充解除通知书。'],
+    };
+    const opinion = await api('/analysis/opinion', { caseId, confirmedInputs });
+    assert.equal(opinion.ok, true);
+    assert.ok(typeof opinion.documentId === 'string' && opinion.documentId.length > 0, '报告落为 docs 文书');
+    assert.equal(opinion.revision, 1, '报告引用 docs 文书版本 1');
+    assert.equal(opinion.legalVerified, false, '不把标题齐全说成法律已核');
+    assert.ok(opinion.content.includes('解除是否合法') && opinion.content.includes('付款金额'));
+    assert.ok(opinion.content.includes('缺少已确认法源'), '缺法源在草稿明示');
+    assert.ok(opinion.content.includes('缺口清单'), '缺口清单在草稿明示');
+    assert.deepEqual(opinion.report.confirmed.facts, ['双方于2026年1月2日签订合成合同。'], '未确认输入不纳入已确认正文');
+    assert.ok(opinion.content.includes('未确认事实'), '未确认输入在缺口清单明示');
+    assert.deepEqual(opinion.report.confirmed.analyses.map(item => item.analysis), ['现有证据显示甲方已支付300元。'], '未确认分析不纳入已确认正文');
+    assert.ok(opinion.content.includes('未确认分析'), '未确认分析在缺口清单明示');
+    const gapKinds = new Set((opinion.gaps || []).map(gap => gap.kind));
+    for (const kind of ['missing_legal_basis', 'missing_issue_analysis', 'unconfirmed_fact', 'unconfirmed_analysis']) assert.ok(gapKinds.has(kind), '具名缺口：' + kind);
+    assert.equal(opinion.source.documentId, opinion.documentId);
+    assert.equal(opinion.source.revision, opinion.revision);
+    assert.equal(opinion.source.sourceRevision, '1');
+    assert.equal(opinion.source.snapshot.confirmedCounts.facts, 1);
+    assert.equal(opinion.quality.checks.sections_complete, true, '九节结构完整');
+    assert.equal(opinion.quality.score, 100, '格式质量 100 不等于法律已核');
+    // 报告引用同 docs 版本一致 + 原件可继续完整编辑
+    const stored1 = (await request('/documents/get?id=' + encodeURIComponent(opinion.documentId) + '&revision=' + opinion.revision, undefined, 'docs')).body.document;
+    assert.equal(stored1.id, opinion.documentId);
+    assert.equal(stored1.revision, opinion.revision);
+    assert.equal(stored1.case_id, caseId);
+    assert.equal(stored1.content, opinion.content, '报告导出源与同 docs 版本一致');
+    const edited = await request('/documents/update', { id: opinion.documentId, expected_revision: opinion.revision, content: opinion.content + '\n\n律师补充：已复核原件。' }, 'docs');
+    assert.equal(edited.status, 200, JSON.stringify(edited.body).slice(0, 200));
+    const stored2 = (await request('/documents/get?id=' + encodeURIComponent(opinion.documentId), undefined, 'docs')).body.document;
+    assert.equal(stored2.revision, 2, '原件可继续完整编辑升版');
+    assert.ok(stored2.content.startsWith(opinion.content), '编辑保留原文');
+    assert.ok(stored2.content.includes('律师补充：已复核原件。'));
+    const storedOld = (await request('/documents/get?id=' + encodeURIComponent(opinion.documentId) + '&revision=1', undefined, 'docs')).body.document;
+    assert.equal(storedOld.content, opinion.content, '原版本仍可回读');
+    // worker 直测：output_path 临时文件原子替换；明确源 revision/快照
+    const workerPath = join(rig.repo, 'plugins/dsh-engine/cases/analysis-worker.py');
+    const python = process.env.JUSCITE_OFFICE_PYTHON || (process.platform === 'win32' ? 'py' : 'python3');
+    const outPath = join(rig.root, 'opinion-out.json');
+    const workerRun = spawnSync(python, [...(python.toLowerCase().endsWith('py') ? ['-3'] : []), '-X', 'utf8', '-I', '-B', workerPath], {
+      input: JSON.stringify({ command: 'render-opinion', case_context: { case_title: '合成自检', caseId }, confirmed_inputs: confirmedInputs, template: {}, source_revision: 'rev-7', output_path: outPath }),
+      encoding: 'utf8', windowsHide: true,
+    });
+    assert.equal(workerRun.status, 0, workerRun.stderr);
+    const workerOut = JSON.parse(workerRun.stdout);
+    assert.equal(workerOut.ok, true);
+    assert.equal(workerOut.source_revision, 'rev-7', '输出明确源 revision');
+    assert.equal(workerOut.snapshot.confirmedCounts.facts, 1);
+    assert.equal(existsSync(outPath), true, '原子替换后目标文件存在');
+    assert.equal(JSON.parse(readFileSync(outPath, 'utf8')).content, workerOut.content);
+    assert.equal(readdirSync(rig.root).filter(name => name.startsWith('.opinion-')).length, 0, '无临时文件残留');
+    // 超时/中止具名 503（直接构造短超时服务；不落文书）
+    const stagedRoot = join(rig.root, 'runtime', 'dsh-plugins', 'staged');
+    const stagedCases = readdirSync(stagedRoot).filter(name => name.startsWith('juscite-dsh-cases-')).sort().at(-1);
+    assert.ok(stagedCases, 'cases 插件 staged 副本存在');
+    const stagedCaseAnalysis = await import(pathToFileURL(join(stagedRoot, stagedCases, 'case-analysis.js')).href);
+    const noPersistDocs = { async createDocument() { throw new Error('timeout/abort must not persist'); } };
+    const fastDb = new DatabaseSync(join(rig.root, 'registry.db'));
+    try {
+      const timeoutSvc = stagedCaseAnalysis.createCaseAnalysisService({ db: fastDb, docs: noPersistDocs, timeoutMs: 1 });
+      await assert.rejects(timeoutSvc.renderOpinion({ caseId, confirmedInputs }), error => {
+        assert.equal(error.status, 503, '超时具名 503');
+        assert.equal(error.code, 'opinion_render_timeout');
+        return true;
+      });
+      const aborted = new AbortController();
+      aborted.abort();
+      const abortSvc = stagedCaseAnalysis.createCaseAnalysisService({ db: fastDb, docs: noPersistDocs });
+      await assert.rejects(abortSvc.renderOpinion({ caseId, confirmedInputs, signal: aborted.signal }), error => {
+        assert.equal(error.status, 503, '中止具名 503');
+        assert.equal(error.code, 'opinion_render_aborted');
+        return true;
+      });
+    } finally { fastDb.close(); }
+    const stagedAnalysis = await import(pathToFileURL(join(stagedRoot, stagedCases, 'analysis.js')).href);
+    assert.match(stagedAnalysis.renderEditText({ fieldPath: 'sections[0].points[0]' }, '甲方应在十日内支付', '甲方应在十五日内支付', '2026-12-18'), /用户于 2026-12-18 直接修改/);
+    assert.match(stagedAnalysis.renderEditText({ fieldPath: 'sections[0].points[0]' }, '甲方支付100元', '甲方支付200元', '2026-12-18'), /「1」应为「2」/);
+    assert.equal(stagedAnalysis.findSupersedable([
+      { id: 'a', status: 'active', targetId: 't', newValue: 'v2' },
+      { id: 'b', status: 'superseded', targetId: 't', newValue: 'v2' },
+    ], 't', 'v2')?.id, 'a');
+    // 构建产物核对
+    const builtClient = readFileSync(join(rig.repo, 'plugins/dsh-engine/cases/client/cases-client.js'), 'utf8');
+    assert.ok(builtClient.includes('data-brief-correction') && builtClient.includes('data-brief-chain-item') && builtClient.includes('data-brief-revoke'), '构建产物含简报更正链面板');
+    assert.ok(builtClient.includes('data-opinion-button') && builtClient.includes('data-opinion-document'), '构建产物含结构化报告按钮');
+    assert.ok(builtClient.includes('data-interview-lease') && builtClient.includes('data-lease-claim') && builtClient.includes('InterviewLeaseBar'), '构建产物含独占租约条');
+    // ⑦ 问卷独占编辑租约：非独占保持 CAS；独占表单一人持 lease、心跳/退出/到期/伪 checkout/旁观
+    const expiresAt = Date.now() + 24 * 3600 * 1000;
+    const questionList = [{ id: 'amount', label: '金额', type: 'text', required: false }];
+    const makeFormSession = async title => {
+      const published = await api('/interviews/forms/create', { caseId, title, questions: questionList, retentionHours: 1, expiresAt });
+      const started = await api('/interviews/sessions', { caseId, formId: published.id });
+      const view = await api('/interviews/monitor?caseId=' + encodeURIComponent(caseId) + '&sessionId=' + encodeURIComponent(started.sessionId));
+      const client = await api('/interviews/participants', { caseId, sessionId: started.sessionId, role: 'client' });
+      const observer = await api('/interviews/participants', { caseId, sessionId: started.sessionId, role: 'observer' });
+      return { formId: published.id, sessionId: started.sessionId, ownerPrincipal: view.principal, clientPrincipal: client.principal, observerPrincipal: observer.principal, revision: view.revision };
+    };
+    const nonex = await makeFormSession('合成非独占问卷');
+    assert.equal(nonex.revision, 1);
+    const nonexClaim = await api('/interviews/claim', { caseId, sessionId: nonex.sessionId, principal: nonex.ownerPrincipal });
+    assert.equal(nonexClaim.exclusive, false, '非独占表单不启用租约');
+    assert.equal(nonexClaim.leased, false);
+    const nonexSave1 = await api('/interviews/save-answer', { caseId, sessionId: nonex.sessionId, principal: nonex.ownerPrincipal, expectedRevision: 1, answers: { amount: '100元' } });
+    assert.equal(nonexSave1.revision, 2);
+    assert.equal(nonexSave1.exclusive, false);
+    const staleNon = await request('/interviews/save-answer', { caseId, sessionId: nonex.sessionId, principal: nonex.clientPrincipal, expectedRevision: 1, answers: { amount: '旧窗口值' } });
+    assert.equal(staleNon.status, 409, '非独占旧 revision 由 CAS 拒绝');
+    assert.equal(staleNon.body.code, 'interview_revision_conflict');
+    const nonexMid = await api('/interviews/monitor?caseId=' + encodeURIComponent(caseId) + '&sessionId=' + encodeURIComponent(nonex.sessionId));
+    assert.equal(nonexMid.answers.amount, '100元', '旧窗口冲突后原文本仍在');
+    const nonexSave2 = await api('/interviews/save-answer', { caseId, sessionId: nonex.sessionId, principal: nonex.clientPrincipal, expectedRevision: 2, answers: { amount: '200元' } });
+    assert.equal(nonexSave2.revision, 3, '非独占表单两窗口仍用 CAS 协作');
+    assert.equal(nonexSave2.exclusive, false);
+    const ex = await makeFormSession('合成独占问卷');
+    const leaseUrl = sessionId => '/interviews/lease-status?caseId=' + encodeURIComponent(caseId) + '&sessionId=' + encodeURIComponent(sessionId);
+    const exclusived = await api('/interviews/exclusive', { caseId, formId: ex.formId, exclusive: true });
+    assert.equal(exclusived.exclusive, true, '仅需要独占的表单开启');
+    assert.equal((await api(leaseUrl(ex.sessionId))).exclusive, true);
+    // 同一 revision 并发开编辑：只有一人持 lease
+    const [claimA, claimB] = await Promise.all([
+      request('/interviews/claim', { caseId, sessionId: ex.sessionId, principal: ex.ownerPrincipal, ttlMs: 60000 }),
+      request('/interviews/claim', { caseId, sessionId: ex.sessionId, principal: ex.clientPrincipal, ttlMs: 60000 }),
+    ]);
+    assert.deepEqual([claimA.status, claimB.status].sort(), [200, 409], '同一 revision 并发开编辑只有一人持 lease');
+    const winnerClaim = claimA.status === 200 ? claimA : claimB;
+    const loserClaim = claimA.status === 200 ? claimB : claimA;
+    const holder = winnerClaim.body.lease.principal;
+    const other = holder === ex.ownerPrincipal ? ex.clientPrincipal : ex.ownerPrincipal;
+    assert.equal(loserClaim.body.code, 'interview_editor_lease_conflict');
+    let lease = await api(leaseUrl(ex.sessionId));
+    assert.equal(lease.editorPrincipal, holder);
+    assert.equal(lease.leaseActive, true);
+    assert.equal(lease.revision, 1, '抢租约不改答案 revision');
+    // 无 lease 写拒绝（即使 revision 相符）
+    const noLease = await request('/interviews/save-answer', { caseId, sessionId: ex.sessionId, principal: other, expectedRevision: 1, answers: { amount: '无租约写入' } });
+    assert.equal(noLease.status, 409);
+    assert.equal(noLease.body.code, 'interview_editor_lease_required', '无 lease 或他人持 lease 写拒绝');
+    const save1 = await api('/interviews/save-answer', { caseId, sessionId: ex.sessionId, principal: holder, expectedRevision: 1, answers: { amount: '100元' } });
+    assert.equal(save1.revision, 2);
+    assert.equal(save1.lease.principal, holder);
+    const staleSave = await request('/interviews/save-answer', { caseId, sessionId: ex.sessionId, principal: holder, expectedRevision: 1, answers: { amount: '旧窗口覆盖值' } });
+    assert.equal(staleSave.status, 409);
+    assert.equal(staleSave.body.code, 'interview_revision_conflict', '旧 revision 409');
+    const midView = await api('/interviews/monitor?caseId=' + encodeURIComponent(caseId) + '&sessionId=' + encodeURIComponent(ex.sessionId));
+    assert.equal(midView.answers.amount, '100元', '旧窗口保存冲突后文本仍在');
+    // 旁观者无写 API
+    const obsClaim = await request('/interviews/claim', { caseId, sessionId: ex.sessionId, principal: ex.observerPrincipal });
+    assert.equal(obsClaim.status, 403);
+    assert.equal(obsClaim.body.code, 'interview_observer_readonly', '只读旁观无写 API');
+    const obsSave = await request('/interviews/save-answer', { caseId, sessionId: ex.sessionId, principal: ex.observerPrincipal, expectedRevision: 2, answers: { amount: '旁观写入' } });
+    assert.equal(obsSave.status, 403);
+    assert.equal(obsSave.body.code, 'interview_observer_readonly');
+    // 持有者心跳续约；非持有者续约/伪 checkout 拒绝
+    const beat = await api('/interviews/heartbeat', { caseId, sessionId: ex.sessionId, principal: holder, ttlMs: 60000 });
+    assert.equal(beat.renewed, true);
+    assert.ok(beat.lease.leaseUntil >= winnerClaim.body.lease.leaseUntil);
+    const beatOther = await request('/interviews/heartbeat', { caseId, sessionId: ex.sessionId, principal: other, ttlMs: 60000 });
+    assert.equal(beatOther.status, 409);
+    assert.equal(beatOther.body.code, 'interview_editor_lease_not_holder');
+    const fakeCheckout = await request('/interviews/checkout', { caseId, sessionId: ex.sessionId, principal: other });
+    assert.equal(fakeCheckout.status, 403, '伪 checkout 拒绝');
+    assert.equal(fakeCheckout.body.code, 'interview_editor_lease_not_holder');
+    lease = await api(leaseUrl(ex.sessionId));
+    assert.equal(lease.editorPrincipal, holder, '伪 checkout 不能释放别人租约');
+    assert.equal(lease.leaseActive, true);
+    // 持有者退出释放 → 他人可接管；退出后无租约同 revision 写仍拒绝
+    const release = await api('/interviews/checkout', { caseId, sessionId: ex.sessionId, principal: holder });
+    assert.equal(release.released, true);
+    lease = await api(leaseUrl(ex.sessionId));
+    assert.equal(lease.editorPrincipal, null);
+    assert.equal(lease.leaseActive, false);
+    const afterReleaseSave = await request('/interviews/save-answer', { caseId, sessionId: ex.sessionId, principal: holder, expectedRevision: 2, answers: { amount: '无租约保存' } });
+    assert.equal(afterReleaseSave.status, 409);
+    assert.equal(afterReleaseSave.body.code, 'interview_editor_lease_required');
+    // 崩溃/心跳失效到期：短 TTL 过期后下次 claim 自然接管
+    const shortClaim = await api('/interviews/claim', { caseId, sessionId: ex.sessionId, principal: other, ttlMs: 60 });
+    assert.equal(shortClaim.leased, true);
+    await sleep(120);
+    lease = await api(leaseUrl(ex.sessionId));
+    assert.equal(lease.leaseActive, false, '短 TTL 到期后租约失效');
+    const takeover = await api('/interviews/claim', { caseId, sessionId: ex.sessionId, principal: holder, ttlMs: 120000 });
+    assert.equal(takeover.leased, true, '到期后他人可自然接管');
+    assert.equal(takeover.lease.principal, holder);
+    // 重启恢复：更正链与租约状态重开一致
+    list = await api(listPath);
+    const beforeReopen = { head: list.headRevision, chain: list.chain.map(item => ({ id: item.id, status: item.status })), content: list.brief.content };
+    const leaseBefore = await api(leaseUrl(ex.sessionId));
+    await rig.reopen();
+    const listReopened = await api(listPath);
+    assert.equal(listReopened.headRevision, beforeReopen.head, '重启后更正链版本一致');
+    assert.deepEqual(listReopened.chain.map(item => ({ id: item.id, status: item.status })), beforeReopen.chain, '重启后链状态一致');
+    assert.deepEqual(listReopened.brief.content, beforeReopen.content, '重启后简报正文一致');
+    const leaseReopened = await api(leaseUrl(ex.sessionId));
+    assert.equal(leaseReopened.editorPrincipal, leaseBefore.editorPrincipal, '重启后租约持有者一致');
+    assert.equal(leaseReopened.leaseUntil, leaseBefore.leaseUntil, '重启后租约到期时间一致');
+    assert.equal(leaseReopened.exclusive, true);
+    assert.equal(leaseReopened.revision, leaseBefore.revision, '重启后问卷 revision 一致');
+    console.log('P03-W14 证据：简报更正链/稳定事实ID/CAS/撤销；结构化报告缺口与同版本 docs；独占租约/旁观/到期/伪checkout/重启恢复 OK');
+  } finally {
+    await rig.close();
+  }
+});

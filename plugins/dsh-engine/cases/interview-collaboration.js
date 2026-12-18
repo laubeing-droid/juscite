@@ -33,7 +33,7 @@ export function createInterviewsService(db,{now=Date.now}={}){
       ids.add(t.id)
     }
     const allowed=[...new Set([...roles,...questions.map(t=>t.role).filter(Boolean)])]
-    db.prepare('INSERT INTO interview_forms VALUES(?,?,?,1,?,?,?,?,?,?,?,?,1)').run(id,q.title,JSON.stringify(questions),q.allowAnonymous===true?1:0,JSON.stringify(allowed),JSON.parse(scope)[1],q.consultationId||'',scope,owner,q.expiresAt,q.retentionHours*3600000)
+    db.prepare('INSERT INTO interview_forms(id,title,definition_json,definition_revision,allow_anonymous,allowed_roles_json,case_id,consultation_id,scope,owner,expires_at,retention_ms,revision) VALUES(?,?,?,1,?,?,?,?,?,?,?,?,1)').run(id,q.title,JSON.stringify(questions),q.allowAnonymous===true?1:0,JSON.stringify(allowed),JSON.parse(scope)[1],q.consultationId||'',scope,owner,q.expiresAt,q.retentionHours*3600000)
     return {id}
   }
   function form(id){
@@ -62,7 +62,7 @@ export function createInterviewsService(db,{now=Date.now}={}){
     if(guest?!f.allow_anonymous:f.scope!==a.scope||f.owner!==a.id)deny()
     const token=guest?nonce():null
     transaction(db,()=>{
-      db.prepare("INSERT INTO interview_sessions VALUES(?,?,?,0,'{}','[]','active',1,?,NULL)").run(id,f.id,f.definition_revision,now())
+      db.prepare("INSERT INTO interview_sessions(id,form_id,form_revision,current_question,answers_json,answers_history_json,state,revision,updated_at,snapshot) VALUES(?,?,?,0,'{}','[]','active',1,?,NULL)").run(id,f.id,f.definition_revision,now())
       const owner=add(id,'owner',f.owner)
       if(guest)add(id,'client',null,token)
       event(id,owner,'start',{guest})

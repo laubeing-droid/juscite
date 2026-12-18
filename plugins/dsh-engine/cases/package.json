@@ -58,6 +58,7 @@
     "page-vision.js",
     "case-analysis.js",
     "analysis.js",
+    "analysis-worker.py",
     "evidence-suggestions.js",
     "selected-materials.js",
     "execution-investigation.js",

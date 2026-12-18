@@ -4,6 +4,11 @@ import {businessRequest} from './leads.js'
 import {sourcePages,sourceDigest} from './evidence-integrity.js'
 import {reject} from './communication.js'
 import {centsTextOf} from './client/extraction-overrides.js'
+import {spawn} from 'node:child_process'
+import {existsSync} from 'node:fs'
+import {dirname,join} from 'node:path'
+import {fileURLToPath} from 'node:url'
+
 
 export function mountCaseAnalysis({comms,evidenceStore,evPaths,workbench}){
   const {db,cases}=comms
@@ -862,4 +867,181 @@ function analysisWorkspace(comms,evidenceStore,evPaths,workbench){
     return { action, blockers: actionBlockers(action, { caseReady: !!cases.get(input.caseId)?.title, materials: refs.materialIds, unread }) }
   })
   return {prepareRun,runWorkUnit,staleReasons,listRuns,startFactCandidates,getFactCandidates,decideFactCandidate}
+}
+
+
+/* ── P03-W14（A1220）：结构化法律分析报告（仅已确认输入；受管 Python worker 组稿）──
+ * 来源登记（集中令：plugins/dsh-engine/PROVENANCE.md 本包节；改过的原文件不加文件头行）：
+ * legal-reasoning backend/app/services/legal_opinion.py（无许可文件＝未授予复制权；照搬须自有
+ * 授权或另获授权）已复制到 cases/upstream/legal-reasoning/legal_opinion.py 并加纯 JSON
+ * generate_legal_report；本例只做受管调用与 docs 落盘，不搬 PostgreSQL/FastAPI/多模型网关。 ── */
+
+const OPINION_WORKER = fileURLToPath(new URL('./analysis-worker.py', import.meta.url))
+const OPINION_TIMEOUT_MS = 60_000
+
+function opinionPythonCandidates() {
+  const list = []
+  const supplied = process.env.JUSCITE_OFFICE_PYTHON
+  if (supplied && existsSync(supplied)) list.push(supplied)
+  for (let dir = dirname(OPINION_WORKER); ; dir = dirname(dir)) {
+    const win = join(dir, 'packaging', 'assets-src', 'office-runtime', 'python', 'python.exe')
+    const posix = join(dir, 'packaging', 'assets-src', 'office-runtime', 'python', 'bin', 'python3')
+    if (existsSync(win)) list.push(win)
+    if (existsSync(posix)) list.push(posix)
+    if (dir === dirname(dir)) break
+  }
+  list.push(process.platform === 'win32' ? 'py -3' : 'python3')
+  return list
+}
+
+function runOpinionWorker({ launcher, args, stdin, timeoutMs, signal }) {
+  return new Promise(resolveResult => {
+    const parts = String(launcher || '').trim().split(/\s+/).filter(Boolean)
+    if (!parts.length) {
+      resolveResult({ code: -1, stdout: '', stderrTail: 'python launcher is empty', timedOut: false, aborted: false })
+      return
+    }
+    if (signal?.aborted) {
+      resolveResult({ code: -1, stdout: '', stderrTail: 'aborted', timedOut: false, aborted: true })
+      return
+    }
+    let stdout = ''
+    let stderr = ''
+    let settled = false
+    let timedOut = false
+    let aborted = false
+    let child
+    try {
+      child = spawn(parts[0], [...parts.slice(1), ...args], {
+        env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1', PYTHONIOENCODING: 'utf-8' },
+        stdio: ['pipe', 'pipe', 'pipe'],
+        windowsHide: true,
+      })
+    } catch (error) {
+      resolveResult({ code: -1, stdout: '', stderrTail: String(error?.message ?? error).slice(-600), timedOut: false, aborted: false })
+      return
+    }
+    const append = (current, chunk) => {
+      const next = current + (Buffer.isBuffer(chunk) ? chunk.toString('utf8') : chunk)
+      return next.length <= 32_000 ? next : next.slice(-32_000)
+    }
+    child.stdout?.on('data', chunk => { stdout = append(stdout, chunk) })
+    child.stderr?.on('data', chunk => { stderr = append(stderr, chunk) })
+    child.stdin?.on('error', () => {})
+    child.stdin?.end(stdin)
+    const onAbort = () => {
+      aborted = true
+      try { child.kill() } catch {}
+    }
+    const finish = result => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      signal?.removeEventListener?.('abort', onAbort)
+      resolveResult(result)
+    }
+    const timer = setTimeout(() => {
+      timedOut = true
+      try { child.kill() } catch {}
+    }, timeoutMs)
+    signal?.addEventListener?.('abort', onAbort, { once: true })
+    child.on('error', error => finish({ code: -1, stdout, stderrTail: append(stderr, String(error?.message ?? error)).slice(-600), timedOut, aborted }))
+    child.on('close', code => finish({ code: code ?? -1, stdout, stderrTail: stderr, timedOut, aborted }))
+  })
+}
+
+/** docs 服务注入面：{createDocument, getDocument, updateDocument}（index.js 从 comms.internal 适配）。 */
+export function createCaseAnalysisService({ db, docs, python, timeoutMs = OPINION_TIMEOUT_MS, now = Date.now } = {}) {
+  if (!db || typeof db.prepare !== 'function') throw new Error('createCaseAnalysisService 需要 db')
+  if (!docs || typeof docs.createDocument !== 'function') throw new Error('createCaseAnalysisService 需要 docs')
+  const launcher = typeof python === 'string' && python.trim() ? python : opinionPythonCandidates()[0]
+
+  async function renderOpinion(input = {}) {
+    const caseId = typeof input.caseId === 'string' ? input.caseId.trim() : ''
+    if (!caseId || /[\\/\0]/.test(caseId)) reject('invalid_request', '需要合法的 caseId', 400)
+    const caseRow = db.prepare('SELECT * FROM cases WHERE id = ?').get(caseId)
+    if (!caseRow || caseRow.deleted_at) reject('case_missing', '案件不存在', 404)
+    const signal = input.signal
+    if (signal?.aborted) reject('opinion_render_aborted', '报告渲染已中止，未生成文书', 503)
+    const confirmedInputs = input.confirmedInputs ?? input.confirmed_inputs
+    if (!confirmedInputs || typeof confirmedInputs !== 'object' || Array.isArray(confirmedInputs))
+      reject('invalid_request', 'confirmedInputs 须为 JSON 对象', 400)
+    const caseContext = input.caseContext ?? input.case_context ?? {}
+    if (!caseContext || typeof caseContext !== 'object' || Array.isArray(caseContext))
+      reject('invalid_request', 'caseContext 须为 JSON 对象', 400)
+    const template = input.template ?? {}
+    if (!template || typeof template !== 'object' || Array.isArray(template))
+      reject('invalid_request', 'template 须为 JSON 对象', 400)
+    const context = {
+      caseId,
+      case_title: caseRow.title || '',
+      claimant: caseRow.party || '',
+      respondent: '',
+      case_summary: caseRow.summary || '',
+      ...caseContext,
+    }
+    const request = {
+      command: 'render-opinion',
+      case_context: context,
+      confirmed_inputs: confirmedInputs,
+      template,
+      source_revision: String(input.sourceRevision ?? input.source_revision ?? caseRow.revision ?? ''),
+      ...(input.snapshot && typeof input.snapshot === 'object' ? { snapshot: input.snapshot } : {}),
+    }
+    const result = await runOpinionWorker({
+      launcher,
+      args: [OPINION_WORKER],
+      stdin: JSON.stringify(request),
+      timeoutMs,
+      signal,
+    })
+    if (result.timedOut) reject('opinion_render_timeout', '报告渲染超时，未生成文书', 503)
+    if (result.aborted) reject('opinion_render_aborted', '报告渲染已中止，未生成文书', 503)
+    const text = String(result.stdout || '').trim()
+    if (!text) reject('opinion_render_failed', `报告 worker 未返回结果（exit ${result.code}；${String(result.stderrTail || '').slice(-200)}）`, 502)
+    let parsed
+    try { parsed = JSON.parse(text) } catch { reject('opinion_render_failed', `报告 worker 返回非 JSON（exit ${result.code}）`, 502) }
+    if (!parsed || parsed.ok !== true) {
+      const status = Number.isInteger(parsed?.status) && [400, 404, 409, 422, 500, 502, 503].includes(parsed.status) ? parsed.status : 502
+      reject(parsed?.code || 'opinion_render_failed', String(parsed?.error || '报告渲染失败'), status)
+    }
+    if (typeof parsed.content !== 'string' || !parsed.content.trim()) reject('opinion_render_failed', '报告 worker 未返回正文', 502)
+    if (parsed.source_revision === undefined || !parsed.snapshot || typeof parsed.snapshot !== 'object') reject('opinion_render_failed', '报告 worker 未明确源 revision/当前快照', 502)
+    const title = String(input.title || template.title || (`法律分析报告${caseRow.title ? '：' + caseRow.title : ''}`)).trim()
+    const note = `源 revision ${parsed.source_revision}；仅按已确认输入组稿，法律依据与结论未核验`
+    const created = await docs.createDocument({
+      caseId,
+      title,
+      content: parsed.content,
+      artifact_role: 'deliverable',
+      source_of: `case-opinion:${caseId}`,
+      note,
+    })
+    if (!created || typeof created.id !== 'string' || !Number.isSafeInteger(Number(created.revision)) || Number(created.revision) < 1)
+      reject('opinion_document_failed', 'docs 未返回文书版本', 502)
+    const stored = typeof docs.getDocument === 'function' ? await docs.getDocument(created.id, Number(created.revision)) : created
+    if (!stored || stored.id !== created.id || stored.content !== parsed.content)
+      reject('opinion_document_mismatch', '生成文书版本内容与渲染结果不一致', 502)
+    return {
+      ok: true,
+      caseId,
+      title: stored.title || title,
+      documentId: created.id,
+      revision: Number(created.revision),
+      source: {
+        documentId: created.id,
+        revision: Number(created.revision),
+        sourceRevision: parsed.source_revision,
+        snapshot: parsed.snapshot,
+      },
+      content: parsed.content,
+      report: parsed.report ?? null,
+      gaps: Array.isArray(parsed.gaps) ? parsed.gaps : [],
+      quality: parsed.quality ?? null,
+      legalVerified: parsed.legal_verified === true,
+      verificationNote: parsed.report?.verification_note ?? '章节标题齐全不等于法律已核；法律依据与结论须承办律师核验。',
+    }
+  }
+
+  return { renderOpinion, opinionPythonCandidates, now }
 }

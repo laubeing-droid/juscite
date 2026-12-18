@@ -74803,6 +74803,95 @@ function InterviewsPanel({ api: api2, button: button9, caseId, download: downloa
 // plugins/dsh-engine/cases/client/interview-runner.js
 init_define_import_meta_env();
 var import_react15 = require("react");
+
+// plugins/dsh-engine/cases/client/interview-lease.js
+init_define_import_meta_env();
+function createInterviewLeaseBar(React20) {
+  const { createElement: h22, useState: useState22, useEffect: useEffect19 } = React20;
+  const bar3 = { display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, margin: "8px 0", padding: "6px 8px", border: "1px solid var(--ds-border)", borderRadius: 6 };
+  const btnStyle = { font: "inherit", cursor: "pointer" };
+  function InterviewLeaseBar2({ api: api2, caseId, sessionId, view }) {
+    const [status, setStatus] = useState22(null);
+    const [error, setError] = useState22("");
+    const [notice2, setNotice] = useState22("");
+    const [busy, setBusy] = useState22(false);
+    const principal = view?.principal || "";
+    const role = view?.role || "";
+    async function load() {
+      if (!sessionId) return;
+      try {
+        const value = await api2("/interviews/lease-status?sessionId=" + encodeURIComponent(sessionId));
+        setStatus(value);
+      } catch (e) {
+        setError(e.message);
+      }
+    }
+    useEffect19(() => {
+      setStatus(null);
+      setError("");
+      setNotice("");
+      void load();
+    }, [caseId, sessionId]);
+    useEffect19(() => {
+      if (!status?.exclusive || role === "observer" || !principal) return void 0;
+      if (status.editorPrincipal !== principal || !status.leaseActive) return void 0;
+      const timer = setInterval(() => {
+        act("heartbeat", { quiet: true }).catch(() => {
+        });
+      }, 3e4);
+      return () => clearInterval(timer);
+    }, [status?.exclusive, status?.editorPrincipal, status?.leaseActive, role, principal]);
+    if (!status || status.exclusive !== true) return null;
+    const holder = status.editorPrincipal;
+    const mine = Boolean(principal && holder === principal && status.leaseActive);
+    const activeOther = Boolean(holder && holder !== principal && status.leaseActive);
+    const observer = role === "observer";
+    async function act(kind, extra = {}) {
+      setBusy(true);
+      setError("");
+      setNotice("");
+      try {
+        const value = await api2("/interviews/" + kind, { caseId, sessionId, principal, ...extra });
+        if (kind === "claim") setNotice(value.leased ? "\u5DF2\u53D6\u5F97\u7F16\u8F91\u79DF\u7EA6" : "\u8BE5\u8868\u5355\u975E\u72EC\u5360\uFF0C\u7EE7\u7EED\u4F7F\u7528\u7248\u672C CAS \u534F\u4F5C");
+        if (kind === "heartbeat") {
+          if (!extra.quiet) setNotice("\u79DF\u7EA6\u5DF2\u7EED\u671F\u81F3 " + new Date(value.lease?.leaseUntil || 0).toLocaleTimeString());
+        }
+        if (kind === "checkout") setNotice(value.released ? "\u5DF2\u9000\u51FA\u7F16\u8F91\u5E76\u91CA\u653E\u79DF\u7EA6" : "\u5F53\u524D\u6CA1\u6709\u53EF\u91CA\u653E\u7684\u79DF\u7EA6");
+        await load();
+      } catch (e) {
+        setError(e.message);
+      } finally {
+        setBusy(false);
+      }
+    }
+    const claim = () => {
+      if (!window.confirm("\u786E\u8BA4\u63A5\u7BA1\u8BE5\u72EC\u5360\u95EE\u5377\u7684\u7F16\u8F91\u79DF\u7EA6\uFF1F")) return;
+      void act("claim");
+    };
+    return h22(
+      "section",
+      { "data-interview-lease": true, "data-lease-exclusive": "true", style: bar3, "aria-label": "\u72EC\u5360\u7F16\u8F91\u79DF\u7EA6" },
+      h22("strong", null, "\u72EC\u5360\u7F16\u8F91"),
+      h22("span", { "data-lease-holder": holder || "" }, holder ? "\u5F53\u524D\u7F16\u8F91\u8005\uFF1A" + holder + (mine ? "\uFF08\u672C\u4EBA\uFF09" : "") : "\u5F53\u524D\u65E0\u4EBA\u6301\u6709\u79DF\u7EA6"),
+      h22(
+        "span",
+        { "data-lease-active": String(Boolean(status.leaseActive)) },
+        status.leaseActive ? "\u79DF\u7EA6\u6709\u6548\u81F3 " + new Date(status.leaseUntil).toLocaleTimeString() : holder ? "\u79DF\u7EA6\u5DF2\u5230\u671F\uFF0C\u53EF\u63A5\u7BA1" : "\u7A7A\u95F2"
+      ),
+      observer && h22("span", { "data-lease-readonly": true }, "\u53EA\u8BFB\u65C1\u89C2\uFF1A\u65E0\u5199\u6743\u9650"),
+      !observer && mine && h22("button", { type: "button", "data-lease-heartbeat": true, disabled: busy, style: btnStyle, onClick: () => act("heartbeat") }, "\u7EED\u7EA6\u5FC3\u8DF3"),
+      !observer && mine && h22("button", { type: "button", "data-lease-checkout": true, disabled: busy, style: btnStyle, onClick: () => act("checkout") }, "\u9000\u51FA\u7F16\u8F91"),
+      !observer && !mine && !activeOther && h22("button", { type: "button", "data-lease-claim": true, disabled: busy || !principal, style: btnStyle, onClick: claim }, "\u63A5\u7BA1\u7F16\u8F91"),
+      !observer && activeOther && h22("span", { "data-lease-blocked": true }, "\u4ED6\u4EBA\u7F16\u8F91\u4E2D\uFF1B\u5F85\u5176\u9000\u51FA\u6216\u79DF\u7EA6\u5230\u671F\u540E\u53EF\u63A5\u7BA1"),
+      error && h22("span", { role: "alert", "data-lease-error": true }, error),
+      notice2 && h22("span", { role: "status", "data-lease-notice": true }, notice2)
+    );
+  }
+  return InterviewLeaseBar2;
+}
+
+// plugins/dsh-engine/cases/client/interview-runner.js
+var InterviewLeaseBar = createInterviewLeaseBar({ createElement: import_react15.createElement, useState: import_react15.useState, useEffect: import_react15.useEffect });
 var example = JSON.stringify([{ id: "name", type: "text", label: "\u5982\u4F55\u79F0\u547C\u60A8\uFF1F" }, { id: "facts", type: "list", label: "\u5E0C\u671B\u6838\u5BF9\u54EA\u4E9B\u4E8B\u9879\uFF1F" }], null, 2);
 function MonitorPanel({ view, act, chat }) {
   const readonly = view.role === "observer" || view.state !== "active", current = view.current, owner = view.role === "owner";
@@ -75014,8 +75103,223 @@ function InterviewRunner({ api: api2, navigationTarget }) {
     (0, import_react15.createElement)("h3", null, "\u4F1A\u8BDD\u4E0E\u65C1\u89C2"),
     rows?.sessions.map((s) => (0, import_react15.createElement)("div", { key: s.id }, line(s.title, s.role, s.state, "r" + s.revision, button(s.role === "observer" ? "\u53EA\u8BFB\u65C1\u89C2" : "\u7EE7\u7EED", () => pick(s.id))))),
     sessionId && form((q) => restore(q, q.extend), line(field("fragment", "\u6682\u5B58\u7247\u6BB5", "password"), field("extend", "\u4EC5\u7EED\u671F", "checkbox"), (0, import_react15.createElement)("button", null, "\u8BFB\u53D6\u6682\u5B58"))),
+    sessionId && (0, import_react15.createElement)(InterviewLeaseBar, { key: sessionId, api: api2, caseId, sessionId, view }),
     view && (0, import_react15.createElement)(MonitorPanel, { view, act, chat })
   );
+}
+
+// plugins/dsh-engine/cases/client/brief-tools.js
+init_define_import_meta_env();
+function createBriefTools(React20) {
+  const { createElement: h22, useState: useState22, useEffect: useEffect19, useCallback: useCallback3 } = React20;
+  const box5 = { border: "1px solid var(--ds-border)", borderRadius: 8, padding: 12, margin: "10px 0", overflowWrap: "anywhere" };
+  const row9 = { display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", margin: "6px 0" };
+  const control3 = { font: "inherit", border: "1px solid var(--ds-border)", borderRadius: 6, padding: "6px 8px", minHeight: 32 };
+  const btn4 = (label, onClick, disabled = false, more = {}) => h22("button", { type: "button", onClick, disabled, style: { ...control3, cursor: disabled ? "default" : "pointer", opacity: disabled ? 0.55 : 1 }, ...more }, label);
+  const SOURCE_KINDS = [["source_fact", "\u8D44\u6599\u539F\u6587"], ["statement", "\u5F53\u4E8B\u4EBA\u9648\u8FF0"], ["court_finding", "\u88C1\u5224\u8BA4\u5B9A"], ["counsel_judgment", "\u5F8B\u5E08\u5224\u65AD"]];
+  const STATUS_LABEL2 = { active: "\u5F53\u524D\u751F\u6548", superseded: "\u5DF2\u88AB\u540E\u7EED\u66FF\u4EE3", revoked: "\u5DF2\u64A4\u9500" };
+  function BriefCorrection2({ caseId, api: api2 }) {
+    const [brief, setBrief] = useState22(null);
+    const [edits, setEdits] = useState22({ headRevision: 0, chain: [], edits: [] });
+    const [editing, setEditing] = useState22(null);
+    const [busy, setBusy] = useState22(false);
+    const [error, setError] = useState22("");
+    const [notice2, setNotice] = useState22("");
+    const load = useCallback3(async () => {
+      try {
+        const briefRead = await api2("/analysis/briefing", { caseId, action: "read" });
+        setBrief(briefRead.briefing || null);
+        const list = await api2("/brief-edits/list?caseId=" + encodeURIComponent(caseId));
+        setEdits(list);
+      } catch (e) {
+        setError(e.message);
+      }
+    }, [api2, caseId]);
+    useEffect19(() => {
+      setBrief(null);
+      setEditing(null);
+      setError("");
+      setNotice("");
+      void load();
+    }, [load]);
+    async function run(task2, message) {
+      setBusy(true);
+      setError("");
+      setNotice("");
+      try {
+        const value = await task2();
+        setNotice(typeof message === "function" ? message(value) : message);
+        await load();
+        return value;
+      } catch (e) {
+        setError(e.message);
+      } finally {
+        setBusy(false);
+      }
+    }
+    const briefId = brief?.id || edits.brief?.id || "";
+    const submit = async () => {
+      if (!editing) return;
+      const value = await run(() => api2("/brief-edits/apply", {
+        caseId,
+        briefId,
+        fieldPath: editing.fieldPath,
+        newValue: editing.value,
+        reason: editing.reason,
+        sourceKind: editing.sourceKind,
+        expectedRevision: edits.headRevision
+      }), (result) => result.changed ? "\u5DF2\u66F4\u6B63\u5E76\u751F\u6210\u7248\u672C v" + result.revision + (result.supersedes ? "\uFF08\u66FF\u4EE3\u524D\u4E00\u6761\uFF09" : "") : "\u5185\u5BB9\u672A\u53D8\u5316\uFF0C\u4E0D\u65B0\u589E\u7248\u672C");
+      if (value?.changed) setEditing(null);
+    };
+    const revoke = (item) => run(() => api2("/brief-edits/revoke", {
+      caseId,
+      briefId,
+      correctionId: item.id,
+      expectedRevision: edits.headRevision
+    }), (value) => value.notOverwritten ? "\u5DF2\u64A4\u9500\u8BE5\u66F4\u6B63\uFF08\u540E\u7EED\u6539\u52A8\u672A\u88AB\u8986\u76D6\uFF09" : "\u5DF2\u64A4\u9500\u5E76\u56DE\u586B\u539F\u6587");
+    const points = [];
+    for (const [i, section] of (brief?.content?.sections || []).entries()) {
+      for (const [j, point] of (section.points || []).entries()) {
+        points.push({ fieldPath: "sections[" + i + "].points[" + j + "]", label: section.title + " \xB7 \u6761\u76EE " + (j + 1), text: typeof point === "string" ? point : String(point?.text || "") });
+      }
+    }
+    const timeline = Array.isArray(brief?.content?.timeline) ? brief.content.timeline : [];
+    const editForm = (fieldPath) => h22(
+      "div",
+      { "data-brief-edit-form": fieldPath, style: { ...box5, background: "var(--ds-panel)" } },
+      h22("textarea", { "aria-label": "\u4FEE\u6539\u540E\u7684\u5185\u5BB9", value: editing.value, rows: 2, style: { ...control3, width: "100%" }, onChange: (e) => setEditing({ ...editing, value: e.target.value }) }),
+      h22("input", { "aria-label": "\u66F4\u6B63\u539F\u56E0", placeholder: "\u586B\u5199\u66F4\u6B63\u539F\u56E0\uFF08\u7559\u75D5\uFF09", value: editing.reason, style: { ...control3, flex: "1 1 200px" }, onChange: (e) => setEditing({ ...editing, reason: e.target.value }) }),
+      h22("div", { role: "radiogroup", "aria-label": "\u66F4\u6B63\u6765\u6E90" }, SOURCE_KINDS.map(([value, label]) => h22("label", { key: value, style: { marginRight: 10 } }, h22("input", { type: "radio", name: "brief-source", checked: editing.sourceKind === value, onChange: () => setEditing({ ...editing, sourceKind: value }) }), label))),
+      btn4("\u63D0\u4EA4\u66F4\u6B63", submit, busy || !editing.value.trim() || !editing.reason.trim(), { "data-brief-submit": true }),
+      btn4("\u53D6\u6D88", () => setEditing(null), busy)
+    );
+    return h22(
+      "section",
+      { "data-brief-correction": true, "aria-label": "\u6848\u4EF6\u7B80\u62A5\u66F4\u6B63\u94FE", style: box5 },
+      h22("h3", null, "\u6848\u4EF6\u7B80\u62A5\u66F4\u6B63\u94FE"),
+      h22("p", null, "\u4EC5\u5BF9\u7B80\u62A5\u6761\u76EE\u7559\u75D5\u66F4\u6B63\uFF1B\u6BCF\u6761\u987B\u9009\u6765\u6E90\u5E76\u586B\u5199\u539F\u56E0\u3002\u539F\u4E0A\u4E0B\u6587\u968F\u94FE\u4FDD\u5B58\uFF0C\u64A4\u9500\u4E0D\u8986\u76D6\u540E\u7EED\u6539\u52A8\u3002"),
+      error && h22("p", { role: "alert", "data-brief-error": true }, error),
+      notice2 && h22("p", { role: "status", "data-brief-notice": true }, notice2),
+      !brief && h22("p", null, "\u5C1A\u65E0\u6848\u4EF6\u7B80\u62A5\uFF0C\u53EF\u5148\u5728\u7B80\u62A5\u5361\u751F\u6210\u3002"),
+      brief && h22("p", { "data-brief-id": brief.id }, "\u5F53\u524D\u7B80\u62A5 " + brief.id + " \xB7 \u66F4\u6B63\u94FE\u7248\u672C v" + edits.headRevision),
+      points.map((item) => h22(
+        "div",
+        { key: item.fieldPath, "data-brief-item": item.fieldPath, style: row9 },
+        h22("span", { style: { flex: "1 1 240px" } }, item.label + "\uFF1A" + item.text),
+        btn4("\u66F4\u6B63", () => setEditing({ fieldPath: item.fieldPath, value: item.text, reason: "", sourceKind: "source_fact" }), busy || !brief, { "data-brief-edit": item.fieldPath })
+      )),
+      timeline.map((item) => h22(
+        "div",
+        { key: item.id, "data-brief-timeline-fact": item.id, style: row9 },
+        h22("span", { style: { flex: "1 1 240px" } }, "\u4E8B\u5B9E " + item.id + " \xB7 " + (item.dateOrPeriod || "") + " \xB7 " + (item.event || "")),
+        btn4("\u66F4\u6B63\u4E8B\u4EF6", () => setEditing({ fieldPath: "timeline[" + item.id + "].event", value: item.event || "", reason: "", sourceKind: "source_fact" }), busy || !brief, { "data-brief-timeline-edit": item.id })
+      )),
+      editing && editForm(editing.fieldPath),
+      h22("h4", null, "\u66F4\u6B63\u94FE\u89C6\u56FE"),
+      (edits.chain || []).length === 0 && h22("p", null, "\u6682\u65E0\u66F4\u6B63\u8BB0\u5F55\u3002"),
+      (edits.chain || []).map((item) => h22(
+        "article",
+        { key: item.id, "data-brief-chain-item": item.id, "data-brief-status": item.status, style: { borderTop: "1px solid var(--ds-border)", padding: "8px 0" } },
+        h22("strong", null, "[" + (STATUS_LABEL2[item.status] || item.status) + "]"),
+        h22("span", null, " " + (item.sourceLabel || item.sourceKind) + " \xB7 " + item.fieldPath + " \xB7 " + item.reason),
+        h22("p", { "data-brief-before": true }, "\u539F\u4E0A\u4E0B\u6587\uFF1A" + item.oldValue + " \u2192 " + item.newValue),
+        item.contextBefore?.sectionTitle && h22("small", null, "\u6240\u5728\u5C0F\u8282\uFF1A" + item.contextBefore.sectionTitle + " \xB7 "),
+        h22("small", null, (item.operator ? "\u64CD\u4F5C\u8005 " + item.operator + " \xB7 " : "") + new Date(item.createdAt).toLocaleString()),
+        item.status !== "revoked" && btn4("\u64A4\u9500", () => revoke(item), busy, { "data-brief-revoke": item.id })
+      ))
+    );
+  }
+  async function docsRequest(path, body) {
+    const request = window.jusciteRuntimeRequest || window.dsGui.runtimeRequest;
+    const response = await request("/v1/dsh/plugin-api/api/juscite-docs" + path, body === void 0 ? "GET" : "POST", body === void 0 ? void 0 : JSON.stringify(body));
+    let result;
+    try {
+      result = JSON.parse(response.body || "{}");
+    } catch {
+      throw new Error("\u6587\u4E66\u670D\u52A1\u672A\u8FD4\u56DE\u53EF\u8BFB\u54CD\u5E94");
+    }
+    if (!response.ok) throw new Error(typeof result.error === "string" ? result.error : result.error?.message || result.message || "\u6587\u4E66\u670D\u52A1\u64CD\u4F5C\u672A\u5B8C\u6210");
+    return result;
+  }
+  function OpinionButton2({ caseId, api: api2 }) {
+    const [payload, setPayload] = useState22('{"facts":[],"issues":[],"analyses":[],"legal_basis":[],"recommendations":[]}');
+    const [busy, setBusy] = useState22(false);
+    const [error, setError] = useState22("");
+    const [notice2, setNotice] = useState22("");
+    const [result, setResult] = useState22(null);
+    const [doc2, setDoc] = useState22(null);
+    const openDocument = async (documentId) => {
+      const value = await docsRequest("/documents/get?id=" + encodeURIComponent(documentId));
+      setDoc(value.document || null);
+      return value.document;
+    };
+    const loadFromBrief = async () => {
+      setError("");
+      setNotice("");
+      try {
+        const read = await api2("/analysis/briefing", { caseId, action: "read" });
+        const content2 = read.briefing?.content;
+        const facts = content2?.summary ? [{ text: content2.summary, confirmed: true }] : [];
+        const issues = (content2?.sections || []).slice(0, 5).map((section) => ({ title: section.title, description: (section.points || []).join("\uFF1B"), confirmed: false }));
+        setPayload(JSON.stringify({ facts, issues, legal_basis: [], analyses: [], recommendations: [] }, null, 2));
+        setNotice("\u5DF2\u4ECE\u5F53\u524D\u7B80\u62A5\u8F7D\u5165\u5019\u9009\u8F93\u5165\uFF08\u672A\u786E\u8BA4\u9879\u4F1A\u4F5C\u4E3A\u7F3A\u53E3\u660E\u793A\uFF0C\u4E0D\u5192\u5145\u5DF2\u6838\uFF09");
+      } catch (e) {
+        setError(e.message);
+      }
+    };
+    const generate = async () => {
+      let confirmedInputs;
+      try {
+        confirmedInputs = JSON.parse(payload);
+      } catch {
+        setError("\u5DF2\u786E\u8BA4\u8F93\u5165\u987B\u4E3A\u5408\u6CD5 JSON");
+        return;
+      }
+      setBusy(true);
+      setError("");
+      setNotice("");
+      setDoc(null);
+      try {
+        const value = await api2("/analysis/opinion", { caseId, confirmedInputs });
+        setResult(value);
+        const opened = await openDocument(value.documentId);
+        setNotice(opened ? "\u5DF2\u751F\u6210\u5E76\u6253\u5F00\u6587\u4E66 " + opened.id + " v" + opened.revision + "\uFF08\u4EC5\u6309\u5DF2\u786E\u8BA4\u8F93\u5165\u7EC4\u7A3F\uFF0C\u6CD5\u5F8B\u4F9D\u636E\u672A\u6838\u9A8C\uFF09" : "\u5DF2\u751F\u6210\u7ED3\u6784\u5316\u6CD5\u5F8B\u62A5\u544A " + value.documentId + " v" + value.revision);
+      } catch (e) {
+        setError(e.message);
+      } finally {
+        setBusy(false);
+      }
+    };
+    return h22(
+      "section",
+      { "data-opinion-panel": true, "aria-label": "\u7ED3\u6784\u5316\u6CD5\u5F8B\u5206\u6790\u62A5\u544A", style: box5 },
+      h22("h3", null, "\u7ED3\u6784\u5316\u6CD5\u5F8B\u5206\u6790\u62A5\u544A"),
+      h22("p", null, "\u4EC5\u6309\u5DF2\u786E\u8BA4\u8F93\u5165\u7EC4\u7A3F\uFF1B\u7F3A\u6CD5\u6E90/\u672A\u786E\u8BA4\u8F93\u5165\u5728\u8349\u7A3F\u7F3A\u53E3\u6E05\u5355\u660E\u793A\uFF0C\u4E0D\u628A\u6807\u9898\u9F50\u5168\u8BF4\u6210\u6CD5\u5F8B\u5DF2\u6838\u3002"),
+      h22("textarea", { "aria-label": "\u5DF2\u786E\u8BA4\u8F93\u5165 JSON", rows: 4, style: { ...control3, width: "100%" }, value: payload, onChange: (e) => setPayload(e.target.value), "data-opinion-input": true }),
+      h22(
+        "div",
+        { style: row9 },
+        btn4("\u4ECE\u7B80\u62A5\u8F7D\u5165\u5DF2\u786E\u8BA4\u8F93\u5165", loadFromBrief, busy, { "data-opinion-load": true }),
+        btn4("\u751F\u6210\u7ED3\u6784\u5316\u62A5\u544A", generate, busy, { "data-opinion-button": true })
+      ),
+      error && h22("p", { role: "alert", "data-opinion-error": true }, error),
+      notice2 && h22("p", { role: "status", "data-opinion-notice": true }, notice2),
+      result && h22(
+        "div",
+        { "data-opinion-result": result.documentId },
+        h22("p", null, "\u6587\u4E66 " + result.documentId + " \xB7 \u7248\u672C v" + result.revision + " \xB7 \u6E90 revision " + result.source?.sourceRevision),
+        h22("p", null, "\u7F3A\u53E3 " + (result.gaps?.length || 0) + " \u9879" + ((result.gaps || []).length ? "\uFF1A" + result.gaps.map((g) => g.kind + (g.issue ? "(" + g.issue + ")" : "")).join("\u3001") : "")),
+        btn4("\u6253\u5F00\u751F\u6210\u6587\u4E66", () => openDocument(result.documentId).catch((e) => setError(e.message)), busy, { "data-opinion-open": true })
+      ),
+      doc2 && h22(
+        "article",
+        { "data-opinion-document": doc2.id, style: { borderTop: "1px solid var(--ds-border)", paddingTop: 8 } },
+        h22("strong", null, doc2.title + " \xB7 v" + doc2.revision),
+        h22("pre", { style: { whiteSpace: "pre-wrap", maxHeight: 260, overflow: "auto" } }, doc2.content)
+      )
+    );
+  }
+  return { BriefCorrection: BriefCorrection2, OpinionButton: OpinionButton2 };
 }
 
 // plugins/dsh-engine/workspace/client/research-client.js
@@ -75524,6 +75828,7 @@ function LayoutEditor({ caseId, api: api2, apply }) {
 // plugins/dsh-engine/cases/client/cases-client-source.js
 var React19 = require("react");
 var h21 = React19.createElement;
+var { BriefCorrection, OpinionButton } = createBriefTools(React19);
 var { useState: useState21, useEffect: useEffect18, useRef: useRef18 } = React19;
 var NotesRoot2 = (init_doc-worker_entry(), __toCommonJS(doc-worker_entry_exports)).default;
 var API2 = "/v1/dsh/plugin-api/api/juscite-cases";
@@ -79754,6 +80059,7 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
           h21(CitationAnchorPanel, { caseId: selected2.case.id, evidence }),
           h21(CourtPresentPanel, { caseId: selected2.case.id, evidence, api: caseRequest })
         ),
+        tab2 === "evidence" && h21(React19.Fragment, { key: "brief-tools-" + selected2.case.id }, h21(BriefCorrection, { caseId: selected2.case.id, api: caseRequest }), h21(OpinionButton, { caseId: selected2.case.id, api: caseRequest })),
         tab2 === "interview" && h21(InterviewsPanel, { key: selected2.case.id, caseId: selected2.case.id, api, button: button8, evidence, download: downloadContractFile }),
         tab2 === "interview" && h21(CaseInterviewFiles, { caseId: selected2.case.id, owner: selected2.case.owner }),
         /* P01-W53 回邮短码 tab：短码地址管理 + 待核草稿确认/驳回 + 签名/解析失败如实标注。 */

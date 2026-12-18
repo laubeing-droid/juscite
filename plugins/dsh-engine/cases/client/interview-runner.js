@@ -1,6 +1,8 @@
 import {createElement as h,useState,useRef,useEffect} from 'react'
 import {box,line,button,field,select,form} from './intake-board.js'
+import {createInterviewLeaseBar} from './interview-lease.js'
 
+const InterviewLeaseBar=createInterviewLeaseBar({createElement:h,useState,useEffect})
 const example=JSON.stringify([{id:'name',type:'text',label:'如何称呼您？'},{id:'facts',type:'list',label:'希望核对哪些事项？'}],null,2)
 function MonitorPanel({view,act,chat}){
   const readonly=view.role==='observer'||view.state!=='active',current=view.current,owner=view.role==='owner'
@@ -121,5 +123,6 @@ export function InterviewRunner({api,navigationTarget}){
     h('h3',null,'会话与旁观'),
     rows?.sessions.map(s=>h('div',{key:s.id},line(s.title,s.role,s.state,'r'+s.revision,button(s.role==='observer'?'只读旁观':'继续',()=>pick(s.id))))),
     sessionId&&form(q=>restore(q,q.extend),line(field('fragment','暂存片段','password'),field('extend','仅续期','checkbox'),h('button',null,'读取暂存'))),
+    sessionId&&h(InterviewLeaseBar,{key:sessionId,api,caseId,sessionId,view}),
     view&&h(MonitorPanel,{view,act,chat}))
 }

@@ -97,7 +97,7 @@ import { mountLeadWorkspace, businessRequest } from './leads.js'
 // P10-W04（A1050 主项）：严格分析选料装配叶子（独占文件）与注入扫描/数据
 // 投影标记（analysis.js 本包追加的两个纯函数）。
 import { createSelectedMaterials } from './selected-materials.js'
-import { flagForContext, mountCaseAnalysisEngine } from './analysis.js'
+import { flagForContext, mountCaseAnalysisEngine, createAnalysisService } from './analysis.js'
 import { mountEvidenceSuggestions } from './evidence-suggestions.js'
 import { legacyTextToJson } from './upstream/doc-worker/shared/noteProjection.shared.js'
 import { mountConsultations } from './consultations.js'
@@ -127,7 +127,7 @@ import {mountEvidenceWorkbench} from './evidence-workbench.js'
 import {installIntegrity,mountIntegrity,invalidateSource,sourcePages} from './evidence-integrity.js'
 import {mountEvidenceGaps} from './evidence-gaps.js'
 import {mountPageVision} from './page-vision.js'
-import {mountCaseAnalysis} from './case-analysis.js'
+import {mountCaseAnalysis, createCaseAnalysisService} from './case-analysis.js'
 import {createExecutionInvestigationService} from './execution-investigation.js'
 import {mountMaterialExcerpts} from './material-excerpts.js'
 import {mountMaterialPages} from './material-pages.js'
@@ -137,7 +137,7 @@ import {mountIntakeRequests} from './intake-requests.js'
 import {mountIntakeAgent} from './intake-agent.js'
 import {mountChannels} from './upstream/intake-channels/index.js'
 import {createInterviewChannels} from './interview-channels.js'
-import { mountInterviews } from './interviews.js'
+import { mountInterviews, createInterviewLeaseService } from './interviews.js'
 import { createContractsService, mountContracts, mountCaseContracts } from './contracts.js'
 // P04-W03（A0021）：合同请求 intake 分诊面（挂 /api/juscite-cases/contracts*）——与上行
 // P02-W14 的 deals 面 mountContracts 重名，按施工单「重名的导出改用本包前缀」另名导入。
@@ -576,6 +576,52 @@ export function apply(ctx, config) {
   // P01-W52 问卷会话文件面（DAFile 三形态；租约/授权下载/answer 快照）。
   const requests=mountIntakeRequests(comms,mail)
   const interviews=mountInterviews(ctx, { db: registry.cases.db, apiRoute, json, cases: registry.cases, comms, defineTool })
+  // ── P03-W14（A0953/A1220/A0455）：简报更正链、结构化法律分析报告与会话独占编辑 ──
+  // docs 服务对象：本插件无直接注入，按 mountContractReviews 同源取法经 comms.internal
+  // （businessRequest + 当前 actor 头/信号）访问 juscite-docs 路由；四件套注册面不变。
+  const docsClient = {
+    async createDocument(body) {
+      const result = await comms.internal('docs/documents/create', body)
+      if (!result?.document) throw new NamedApiError('dependency_invalid', 'docs 未返回文书', 502)
+      return result.document
+    },
+    async getDocument(id, revision) {
+      const query = new URLSearchParams({ id: String(id ?? '') })
+      if (revision !== undefined) query.set('revision', String(revision))
+      const result = await comms.internal('docs/documents/get?' + query.toString())
+      if (!result?.document) throw new NamedApiError('dependency_invalid', 'docs 未返回文书', 502)
+      return result.document
+    },
+    async updateDocument(body) {
+      const result = await comms.internal('docs/documents/update', body)
+      if (!result?.document) throw new NamedApiError('dependency_invalid', 'docs 未返回文书', 502)
+      return result.document
+    },
+  }
+  const analysisService = createAnalysisService({ db: evidenceStore.db, docs: docsClient })
+  const caseAnalysisService = createCaseAnalysisService({ db: registry.cases.db, docs: docsClient })
+  const interviewLeaseService = createInterviewLeaseService({ db: registry.cases.db })
+  const caseScopedRoute = (path, method, permission, operation) => comms.route(path, method, async (input, actor, signal) => {
+    const caseId = typeof input?.caseId === 'string' ? input.caseId.trim() : ''
+    if (caseId) await registry.access.must(caseId, permission)
+    return operation(input, actor, signal)
+  })
+  caseScopedRoute('/brief-edits/apply', 'POST', 'edit', (input, actor) =>
+    analysisService.applyManualBriefEdit({ ...input, operator: input.operator ?? actor?.principalId ?? '' }))
+  caseScopedRoute('/brief-edits/revoke', 'POST', 'edit', (input, actor) =>
+    analysisService.revokeManualBriefCorrection({ ...input, operator: input.operator ?? actor?.principalId ?? '' }))
+  caseScopedRoute('/brief-edits/list', 'GET', 'view', input => analysisService.listBriefEdits(input))
+  caseScopedRoute('/analysis/opinion', 'POST', 'edit', (input, actor, signal) =>
+    caseAnalysisService.renderOpinion({ ...input, signal }))
+  for (const [path, method, permission, operation] of [
+    ['/interviews/claim', 'POST', 'edit', input => interviewLeaseService.claimEditor(input)],
+    ['/interviews/heartbeat', 'POST', 'edit', input => interviewLeaseService.heartbeat(input)],
+    ['/interviews/checkout', 'POST', 'edit', input => interviewLeaseService.checkout(input)],
+    ['/interviews/save-answer', 'POST', 'edit', input => interviewLeaseService.saveAnswer(input)],
+    ['/interviews/exclusive', 'POST', 'edit', input => interviewLeaseService.configureForm(input)],
+    ['/interviews/lease-status', 'GET', 'view', input => interviewLeaseService.leaseStatus(input)],
+  ]) caseScopedRoute(path, method, permission, operation)
+
   const sms=createInterviewChannels(comms.db,interviews)
   const channels=mountChannels(ctx,comms,requests,mail,sms)
   mountIntakeAgent(ctx,defineTool,comms,requests,channels,mail)

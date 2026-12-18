@@ -1,0 +1,24 @@
+# upstream/legal-reasoning — legal-reasoning 法律意见书组稿原件（P03-W14）来源登记
+
+| 来源仓库 | 许可 | 取材方式 | 落点 |
+|---|---|---|---|
+| legal-reasoning（20261206_克隆 `<local>/1.法律工作区\竞品情报工作区\产品\juscite线\2-观察\legal-reasoning\20261206_克隆\legal-reasoning`） | 无许可文件（未授予复制权；照搬须自有授权或另获授权） | 复制原件后适配 | `legal_opinion.py` |
+
+## 明细
+
+- 原件：`backend/app/services/legal_opinion.py`（182 行，仅标准库；无 FastAPI/数据库/模型调用）。
+  复制时逐字节照搬，`cmp` 实测 IDENTICAL；随后按施工单 A1220 做适配：
+  - 追加 `generate_legal_report(case_context=, confirmed_inputs=, template=)`（纯 JSON 输入输出）：
+    对应原 `backend/app/main.py:2046` `generate_legal_report` 的已核输入筛选语义——未显式确认
+    （`confirmed=true` 或 status 属白名单）的条目、缺已确认法源的争点、缺已确认分析的争点
+    均不纳入正文，改为在 `gaps` 与正文附录「缺口清单」明示；`legal_verified` 恒为 `false`，
+    不把标题齐全说成法律已核。
+  - 去掉 PostgreSQL/FastAPI/多模型网关依赖后，原组稿函数族（`normalize_legal_text`、
+    `_formal_items`、`_formal_analyses`、`build_formal_legal_opinion`、`inspect_legal_opinion`）
+    保持原样未改。
+- 许可义务：来源仓库无许可文件＝未授予复制权——对外分发前须自有授权或另获授权；本目录
+  不得标成 MIT 或其他宽许可（`plugins/dsh-engine/PROVENANCE.md` 本包节同记）。按集中令，
+  改过的原文件不加文件头来源声明。
+- 消费面：`plugins/dsh-engine/cases/analysis-worker.py` 的 `render-opinion` 命令；由
+  `plugins/dsh-engine/cases/case-analysis.js` 的 `createCaseAnalysisService().renderOpinion`
+  经受管 Python 调用，结果落 docs 文书。

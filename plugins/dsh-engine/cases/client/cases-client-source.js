@@ -10,10 +10,12 @@
   import {PartyCertificates} from './party-certificates.js'
   import { InterviewsPanel } from './questionnaire-panel.js'
   import { InterviewRunner } from './interview-runner.js'
+  import { createBriefTools } from './brief-tools.js'
   import { ProvisionalStream } from '../../workspace/client/research-client.js'
   import { assistantActionsFor, buildAssistantActionInput, buildAssistantActionPrompt, assistantPreviewOf, canApplyAssistantPreview } from './ai-actions.js'
   const React = require('react')
   const h = React.createElement
+  const { BriefCorrection, OpinionButton } = createBriefTools(React)
   const { useState, useEffect, useRef } = React
   // P07-W01：笔记空间独立入口（doc-worker NotesPage/NoteRichEditor/useNoteRichAutosave 移植；
   // export default 笔记根组件，同一次 client 构建，不新增 loader）
@@ -2421,6 +2423,7 @@
               item.sourceAvailable===false&&h('span',null,'来源不可用。请在登记框填写一条新路径。',button('复核恢复',()=>{
                 if(window.confirm('保留原记录 '+item.id+'，从以下新路径另行登记材料？\n'+source.trim()))registerFiles([source.trim()])
               },busy||!source.trim()||source.trim().includes('\n'))))), h(CaseMaterialJobs, { key:selected.case.id, caseId: selected.case.id }), h(EvidenceWorkbenchPanel,{key:'evidence-work-'+selected.case.id,caseId:selected.case.id,api:caseRequest,navigate:navigateCaseLink}), h(CaseAiAnalysisPanels,{key:'case-ai-'+selected.case.id,caseId:selected.case.id,api:caseRequest,evidence}), h(MaterialPages,{key:'pages-'+selected.case.id,caseId:selected.case.id,api:caseRequest,evidence,onAskAgent}), h(MaterialVolume,{key:'materials-'+selected.case.id,caseId:selected.case.id,api:caseRequest}), h(EvidencePanel,{key:'volume-'+selected.case.id,caseId:selected.case.id,api:caseRequest,button,control}), h(PartyCertificates,{key:'cert-'+selected.case.id,caseId:selected.case.id}), h(CaseReviewPanel, { caseId: selected.case.id, evidence, notes: selected.notes, onChanged: () => open(selected.case.id), busy }), h(SelectedMaterialsAnalysis, { caseId: selected.case.id, caseNo: selected.case.case_no || selected.case.caseNo || '', evidence, api: caseRequest, busy }), h(CitationAnchorPanel, { caseId: selected.case.id, evidence }), h(CourtPresentPanel, { caseId: selected.case.id, evidence, api: caseRequest })),
+          tab === 'evidence' && h(React.Fragment,{key:'brief-tools-'+selected.case.id},h(BriefCorrection,{caseId:selected.case.id,api:caseRequest}),h(OpinionButton,{caseId:selected.case.id,api:caseRequest})),
           tab === 'interview' && h(InterviewsPanel, {key:selected.case.id,caseId:selected.case.id,api,button,evidence,download:downloadContractFile}),
           tab === 'interview' && h(CaseInterviewFiles, { caseId: selected.case.id, owner: selected.case.owner }),
           /* P01-W53 回邮短码 tab：短码地址管理 + 待核草稿确认/驳回 + 签名/解析失败如实标注。 */
