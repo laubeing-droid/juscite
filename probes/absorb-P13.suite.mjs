@@ -22157,3 +22157,581 @@ section('P13-W111', '本地配方编排与校验（recipe-policy：parent/leaf�
     await rig.close()
   }
 })
+
+
+
+
+
+
+
+section('P13-W179', '课件画布（V7 课件半边：画布包装模块、studio 命令行模式、viz 四叶子与页签）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { join, dirname, resolve } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const { existsSync, readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync, readdirSync, statSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { createRequire } = await import('node:module');
+  const { execFile } = await import('node:child_process');
+  const { promisify } = await import('node:util');
+  const run = promisify(execFile);
+  const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const { launcher } = await import('../plugins/dsh-engine/viz/upstream/viz/python.js');
+  const { environment } = await import('../plugins/dsh-engine/viz/upstream/viz/env.js');
+  const { mountCourseware, mergeDeck } = await import('../plugins/dsh-engine/viz/client/upstream/viz-courseware.js');
+  const AdmZip = createRequire(import.meta.url)('adm-zip');
+  const { JSDOM, VirtualConsole } = createRequire(import.meta.url)('jsdom');
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const tempRoot = mkdtempSync(join(tmpdir(), 'P13-W179-'));
+  const savedEnv = new Map(['JUSCITE_SKILL_ROOTS', 'JUSCITE_OFFICE_PYTHON'].map((key) => [key, process.env[key]]));
+  let rig;
+  try {
+    process.env.JUSCITE_SKILL_ROOTS = join(repoRoot, 'packaging', 'assets-src', 'skills');
+
+    // ── 合成输入：两页各 3 卡（s1：标题/要点/正文卡带金额 0.10；s2：标题/带出处图卡/大数字卡带金额 0.20）；合成导出请求 DOCX 与 CSV 各一 ──
+    const FLOW_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 300" width="600" height="300" fill="#FFFFFF"><rect x="0" y="0" width="600" height="300" fill="#FFFFFF"/><g data-id="1"><circle cx="150" cy="150" r="40" fill="#991B1B"/><text x="150" y="150" font-size="20" fill="#FFFFFF" text-anchor="middle">1</text></g><text x="260" y="150" font-size="18" fill="#1F2933">付款 136900.34 元</text></svg>';
+    const FLOW_TRACE = JSON.stringify({ rows: [{ no: '1', head: '付款节点', file: '合同.pdf', locator: '第 3 页', quote: '乙方应支付 136900.34 元' }] });
+    const assetsInput = () => ({ 'flow.svg': FLOW_SVG, 'flow-trace.json': FLOW_TRACE });
+    const syntheticDeck = () => ({
+      schema: 'viz-viz/deck@2', title: '合成课件', style: '奇川风',
+      slides: [
+        { id: 's1', modules: [
+          { id: 'm1', type: 'title', x: 0, y: 0, w: 12, h: 1, text: '合同学费纠纷' },
+          { id: 'm2', type: 'bullets', x: 0, y: 1, w: 4, h: 3, heading: '要点', items: ['合同成立于 2024 年', '已支付部分款项'] },
+          { id: 'm3', type: 'text', x: 4, y: 1, w: 4, h: 3, heading: '已付', text: '已付 0.10 元', amount: '0.10' },
+        ] },
+        { id: 's2', modules: [
+          { id: 'm1', type: 'title', x: 0, y: 0, w: 12, h: 1, text: '付款节点' },
+          { id: 'm2', type: 'figure', x: 0, y: 1, w: 8, h: 4, file: 'assets/flow.svg', from: 'V2 时间轴大师' },
+          { id: 'm3', type: 'stat', x: 8, y: 1, w: 3, h: 2, value: '0.20', label: '合计', amount: '0.20' },
+        ] },
+      ],
+    });
+    const clone = (v) => JSON.parse(JSON.stringify(v));
+    const snapTree = (root) => {
+      const out = new Map();
+      const walk = (dir, base) => {
+        let rows = [];
+        try { rows = readdirSync(dir, { withFileTypes: true }); } catch { return; }
+        for (const row of rows) {
+          const rel = base ? base + '/' + row.name : row.name;
+          const full = join(dir, row.name);
+          if (row.isDirectory()) { out.set(rel + '/', 'dir'); walk(full, rel); } else { const st = statSync(full); out.set(rel, st.size + ':' + Math.round(st.mtimeMs)); }
+        }
+      };
+      walk(root, '');
+      return out;
+    };
+
+    // ══ A. 直接跑 studio.py --request 四命令（隔离目录；viz launcher 审计钩子禁端口/联网；断言退出码与产物）══
+    const skillScripts = join(repoRoot, 'packaging', 'assets-src', 'skills', 'viz-legal-courseware-master', 'scripts');
+    process.env.JUSCITE_OFFICE_PYTHON = join(repoRoot, 'packaging', 'assets-src', 'office-runtime', 'python', 'python.exe');
+    assert.ok(existsSync(join(skillScripts, 'studio.py')), 'studio.py 已随包（assets-src/skills/viz-legal-courseware-master）');
+    const studioJob = join(tempRoot, 'studio-job');
+    mkdirSync(join(studioJob, 'assets'), { recursive: true });
+    writeFileSync(join(studioJob, 'deck.json'), JSON.stringify(syntheticDeck()), 'utf8');
+    writeFileSync(join(studioJob, 'assets', 'flow.svg'), FLOW_SVG, 'utf8');
+    writeFileSync(join(studioJob, 'assets', 'flow-trace.json'), FLOW_TRACE, 'utf8');
+    const studioReq = async (payload, folder = studioJob) => {
+      const token = Math.random().toString(16).slice(2, 10);
+      const rq = join(folder, `.req-${token}.json`), rs = join(folder, `.resp-${token}.json`);
+      writeFileSync(rq, JSON.stringify({ ...payload, dir: folder }), 'utf8');
+      let result;
+      try {
+        const out = await run(process.env.JUSCITE_OFFICE_PYTHON, ['-I', '-B', '-X', 'utf8', '-c', launcher, join(skillScripts, 'studio.py'), '--request', rq, '--response', rs],
+          { cwd: folder, env: environment(folder), windowsHide: true, shell: false, maxBuffer: 8 << 20, timeout: 120000 });
+        result = { status: 0, stdout: out.stdout, stderr: out.stderr };
+      } catch (error) { result = { status: error.code, stdout: String(error.stdout || ''), stderr: String(error.stderr || '') }; }
+      let response = null;
+      try { response = JSON.parse(readFileSync(rs, 'utf8')); } catch {}
+      try { rmSync(rq, { force: true }); rmSync(rs, { force: true }); rmSync(rs + '.viz-new', { force: true }); } catch {}
+      return { ...result, response };
+    };
+    const stripStudioJob = (map) => { const out = new Map(); for (const [k, v] of map) if (!k.startsWith('studio-job')) out.set(k, v); return out; };
+    const outsideBefore = stripStudioJob(snapTree(tempRoot));
+    const skillBefore = snapTree(skillScripts);
+    const stOpen = await studioReq({ command: 'open' });
+    assert.equal(stOpen.status, 0, 'studio open 退出码 0：' + stOpen.stderr.slice(-200));
+    assert.equal(stOpen.response.ok, true);
+    assert.equal(stOpen.response.deck.slides.length, 2, 'open 返回 2 页');
+    assert.ok(stOpen.response.rules.grid.COLS === 12 && stOpen.response.rules.types && stOpen.response.rules.templates, 'open 返回规则（12 栏网格/类型/模板）');
+    assert.ok(stOpen.response.styles.includes('奇川风'), 'open 返回风格清单');
+    const mtime0 = stOpen.response.mtime;
+    const deckA = syntheticDeck(); deckA.slides[0].modules[0].text = '合同学费纠纷（已改）';
+    const stSave = await studioReq({ command: 'save', base: mtime0, deck: deckA });
+    assert.equal(stSave.status, 0, 'studio save 退出码 0');
+    assert.equal(stSave.response.ok, true);
+    assert.notEqual(stSave.response.mtime, mtime0, 'save 后 mtime 变化');
+    assert.equal(JSON.parse(readFileSync(join(studioJob, 'deck.json'), 'utf8')).slides[0].modules[0].text, '合同学费纠纷（已改）', 'save 落盘 deck.json');
+    const mtime1 = stSave.response.mtime;
+    const deckB = syntheticDeck(); deckB.slides[0].modules[0].text = '另一个窗口的标题';
+    const stConflict = await studioReq({ command: 'save', base: mtime0, deck: deckB });
+    assert.equal(stConflict.status, 2, 'studio stale-base save 退出码 2（待输入）');
+    assert.equal(stConflict.response.conflict, true, '返回 conflict');
+    assert.equal(stConflict.response.deck.slides[0].modules[0].text, '合同学费纠纷（已改）', '冲突回传盘上 theirs（不静默覆盖）');
+    assert.equal(JSON.parse(readFileSync(join(studioJob, 'deck.json'), 'utf8')).slides[0].modules[0].text, '合同学费纠纷（已改）', '冲突时盘上 deck 未被覆盖');
+    const stCompose = await studioReq({ command: 'compose', index: 0 });
+    assert.equal(stCompose.status, 0, 'studio compose 退出码 0');
+    assert.ok(stCompose.response.svg.includes('data-mod="s1.m1"') && stCompose.response.svg.includes('合同学费纠纷（已改）'), 'compose 返回该页 SVG（含模块标记与文字）');
+    const stComposeIds = await studioReq({ command: 'compose', ids: ['s1', 's2'] });
+    assert.equal(stComposeIds.status, 0);
+    assert.deepEqual(stComposeIds.response.order, ['s1', 's2'], 'compose ids 返回两页');
+    assert.ok(stComposeIds.response.by_id.s2.report.modules.m2.prov['id:1'].src.includes('合同.pdf'), 'compose report 带图卡出处');
+    const stComposeBad = await studioReq({ command: 'compose', id: '不存在' });
+    assert.equal(stComposeBad.status, 1, 'compose 未知页退出码 1');
+    assert.equal(stComposeBad.response.ok, false);
+    const stSaveBad = await studioReq({ command: 'save', base: mtime1, deck: { ...deckA, style: '不存在的风格' } });
+    assert.equal(stSaveBad.status, 1, '非法 deck save 退出码 1（fail-closed）');
+    assert.equal(stSaveBad.response.ok, false);
+    assert.ok(/style/.test(stSaveBad.response.error), '非法 deck 报错指明 style：' + stSaveBad.response.error);
+    const stPptx = await studioReq({ command: 'export', format: 'pptx' });
+    assert.equal(stPptx.status, 0, 'studio export pptx 退出码 0：' + (stPptx.response && stPptx.response.error));
+    assert.equal(stPptx.response.filename, '合成课件.pptx');
+    assert.ok(stPptx.response.notes && String((stPptx.response.notes['2'] || []).join('')).includes('合同.pdf'), 'pptx 导出返回第 2 页出处备注行');
+    assert.ok(stPptx.response.bytes > 5000, 'pptx 产物有字节');
+    const stCsv = await studioReq({ command: 'export', format: 'csv' });
+    assert.equal(stCsv.status, 0, 'studio export csv 退出码 0');
+    assert.equal(stCsv.response.format, 'csv');
+    assert.equal(stCsv.response.filename, '合成课件.csv', 'CSV 仍标 .csv 不冒 .doc');
+    assert.equal(stCsv.response.total_yuan, '0.30', '金额合计 0.10+0.20=0.30（整数分，无 0.300000… 尾差）');
+    assert.equal(stCsv.response.total_cents, '30');
+    const stDocx = await studioReq({ command: 'export', format: 'docx' });
+    assert.equal(stDocx.status, 0, 'studio export docx 退出码 0');
+    assert.equal(stDocx.response.format, 'docx');
+    assert.equal(stDocx.response.filename, '合成课件.docx');
+    assert.ok(stDocx.response.markdown.includes('## 第 1 页（页块 s1）') && stDocx.response.markdown.includes('### 块 m3 · text'), 'docx 内容含页块/卡片标记');
+    assert.ok(stDocx.response.markdown.includes('- 来源：付款节点：合同.pdf 第 3 页'), 'docx 内容含来源（可回原页块）');
+    assert.ok(stDocx.response.markdown.includes('- 金额：0.10 元（10 分）') && stDocx.response.markdown.includes('## 金额合计'), 'docx 内容含整数分金额与合计');
+    assert.ok(stDocx.response.markdown.includes('0.30 元（30 分）'), 'docx 合计 0.30 元（30 分）');
+    const stUnsupported = await studioReq({ command: 'export', format: 'doc' });
+    assert.equal(stUnsupported.status, 3, 'export 非白名单格式 doc 退出码 3（不支持）');
+    assert.equal(stUnsupported.response.status, 'unsupported');
+    assert.ok(/不支持的导出格式/.test(stUnsupported.response.error), '不支持的导出格式具名');
+    const stBadCmd = await studioReq({ command: 'rm-rf' });
+    assert.equal(stBadCmd.status, 3, '未知命令退出码 3（不支持）');
+    assert.equal(stBadCmd.response.status, 'unsupported');
+    const studioExports = readdirSync(join(studioJob, 'exports')).sort();
+    assert.deepEqual(studioExports, ['合成课件.csv', '合成课件.pptx'], 'studio 目录只产出 pptx/csv（无 .doc、无 .viz-new 半成品）: ' + JSON.stringify(studioExports));
+    const studioJobFiles = readdirSync(studioJob);
+    assert.ok(!studioJobFiles.some((n) => n.endsWith('.viz-new') || n.startsWith('viz-')), 'job 目录无临时半成品: ' + JSON.stringify(studioJobFiles));
+    assert.ok(!existsSync(join(studioJob, '.viz-studio.json')) && !existsSync(join(studioJob, '.viz-studio.log')), '无 HTTP Studio 状态文件/日志（未启 serve）');
+    const pptxZip = new AdmZip(join(studioJob, 'exports', '合成课件.pptx'));
+    const pptxNames = pptxZip.getEntries().map((e) => e.entryName);
+    assert.ok(pptxNames.includes('[Content_Types].xml') && pptxNames.includes('ppt/presentation.xml'), 'PPTX 为可打开的 OOXML ZIP（核心部件在）');
+    assert.equal(pptxNames.filter((n) => /^ppt\/slides\/slide\d+\.xml$/.test(n)).length, 2, 'PPTX 含 2 页');
+    assert.ok(pptxNames.includes('ppt/notesSlides/notesSlide2.xml'), 'PPTX 第 2 页含演讲者备注（出处）');
+    const notes2 = pptxZip.readAsText('ppt/notesSlides/notesSlide2.xml');
+    assert.ok(notes2.includes('合同.pdf') && notes2.includes('乙方应支付 136900.34 元'), 'PPTX 备注出处可回原页块（合同.pdf 第 3 页原文）');
+    const slide1Xml = pptxZip.readAsText('ppt/slides/slide1.xml');
+    assert.ok(slide1Xml.includes('合同学费纠纷（已改）') && slide1Xml.includes('0.10'), 'PPTX 第 1 页含改后文字与金额');
+    const csvText = readFileSync(join(studioJob, 'exports', '合成课件.csv'), 'utf8');
+    assert.ok(csvText.startsWith('page,slide_id,module_id,type,text,source,amount_yuan,amount_cents'), 'CSV 表头完整');
+    assert.ok(/^1,s1,m3,text,[^\r\n]*,0\.10,10$/m.test(csvText), 'CSV 行含 0.10 元 → 10 分');
+    assert.ok(/^2,s2,m2,figure,[^\r\n]*付款节点：合同\.pdf 第 3 页[^\r\n]*$/m.test(csvText), 'CSV 行带图卡出处');
+    assert.ok(/^,,合计,sum,,,0\.30,30$/m.test(csvText), 'CSV 合计行 0.30 元 / 30 分');
+    assert.ok(!/0\.300000/.test(csvText), 'CSV 无浮点尾差');
+    const outsideAfter = stripStudioJob(snapTree(tempRoot));
+    assert.deepEqual([...outsideAfter], [...outsideBefore], 'job 目录外零写入（父临时根快照不变）');
+    assert.deepEqual([...snapTree(skillScripts)], [...skillBefore], '技能目录零写入（无 __pycache__ 等）');
+    console.log('[P13-W179] A PASS studio.py --request 四命令：open/save(冲突2)/compose/export(pptx/csv/docx)，退出码 0/2/3/1、整数分、无端口/无越界写入');
+
+    // ══ B. viz 四叶子经真实宿主路由（absorbRig：docs + viz；studio.py 随包解释器 + viz 通道）══
+    rig = await absorbRig({ prefix: 'viz179-', plugins: ['docs', 'viz'], domain: 'viz' });
+    const req = (path, body) => rig.request(path, body, 'viz');
+    const ok = async (path, body) => { const r = await req(path, body); assert.equal(r.status, 200, path + ' → ' + JSON.stringify(r.body).slice(0, 300)); return r.body; };
+    const badStart = await req('/courseware/start', { project: { title: '缺页' } });
+    assert.equal(badStart.status, 400, 'start 缺 slides 回 400');
+    const started = await ok('/courseware/start', { project: syntheticDeck(), assets: assetsInput() });
+    const jobId = started.jobId;
+    assert.match(jobId, /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/, 'start 回 jobId（UUID）');
+    const artifactsDir = join(rig.root, 'dsh', 'data', 'juscite-viz', 'artifacts', 'courseware');
+    const jobDir = join(artifactsDir, jobId);
+    assert.ok(existsSync(join(jobDir, 'deck.json')), 'job 目录落 resolveArtifactsDir()/courseware/<jobId>/deck.json');
+    const stripJobs = (map) => { const out = new Map(); for (const [k, v] of map) if (!/^[a-f0-9-]{36}(\/|$)/.test(k)) out.set(k, v); return out; };
+    const siblingBefore = stripJobs(snapTree(artifactsDir));
+    const opened = await ok('/courseware/command', { jobId, command: 'open' });
+    assert.equal(opened.deck.slides.length, 2);
+    assert.ok(opened.rules && opened.rules.grid.COLS === 12 && opened.styles.includes('奇川风'), 'open 经路由返回 deck/rules/styles');
+    const t0 = opened.mtime;
+    const composed = await ok('/courseware/command', { jobId, command: 'compose', index: 0 });
+    assert.ok(composed.by_id.s1.svg.includes('data-mod="s1.m1"'), 'compose 路由返回 SVG');
+    const composedIds = await ok('/courseware/command', { jobId, command: 'compose', ids: ['s2'] });
+    assert.ok(composedIds.by_id.s2.report.modules.m2.prov['id:1'].src.includes('合同.pdf'), 'compose ids 返回带出处的 report');
+    const composeMissing = await req('/courseware/command', { jobId, command: 'compose', id: 'nope' });
+    assert.equal(composeMissing.status, 422, 'compose 未知页被拒 422');
+    // 越界：command 白名单外拒绝
+    for (const command of ['exec', 'shell', '../open', 'open;rm', '__proto__', '']) {
+      const denied = await req('/courseware/command', { jobId, command });
+      assert.equal(denied.status, 400, 'command 白名单外拒绝：' + JSON.stringify(command));
+      assert.match(denied.body.message || denied.body.error || '', /白名单/, '拒绝原因指明白名单');
+    }
+    assert.equal((await req('/courseware/command', { jobId: '../x', command: 'open' })).status, 404, '非法 jobId 回 404');
+    assert.equal((await req('/courseware/command', { jobId: '00000000-0000-4000-8000-000000000000', command: 'open' })).status, 404, '不存在的 jobId 回 404');
+    // 双请求冲突：stale base 不覆盖，回 theirs 供三栏选择
+    const deck1 = syntheticDeck(); deck1.slides[0].modules[0].text = '第一窗口标题';
+    const save1 = await ok('/courseware/command', { jobId, command: 'save', base: t0, deck: deck1 });
+    assert.equal(save1.ok, true);
+    assert.notEqual(save1.mtime, t0, 'save 成功返回新 mtime');
+    const deck2 = syntheticDeck(); deck2.slides[0].modules[0].text = '第二窗口标题';
+    const conflict = await ok('/courseware/command', { jobId, command: 'save', base: t0, deck: deck2 });
+    assert.equal(conflict.conflict, true, '同 base 再存返回 conflict（不静默覆盖）');
+    assert.equal(conflict.deck.slides[0].modules[0].text, '第一窗口标题', 'conflict 回传 theirs');
+    assert.equal((await ok('/courseware/command', { jobId, command: 'open' })).deck.slides[0].modules[0].text, '第一窗口标题', '盘上仍为第一窗口（未覆盖）');
+    const t1 = save1.mtime;
+    // 导出 pptx（经路由）+ artifact 读取 + OOXML 校验
+    const expPptx = await ok('/courseware/command', { jobId, command: 'export', format: 'pptx' });
+    assert.equal(expPptx.format, 'pptx');
+    assert.equal(expPptx.filename, '合成课件.pptx');
+    assert.ok(expPptx.bytes > 5000 && Array.isArray(expPptx.notes['2']) && expPptx.notes['2'].join('').includes('合同.pdf'), 'pptx 返回字节与出处备注');
+    const pptxArt = await ok('/courseware/artifact?jobId=' + jobId + '&name=' + encodeURIComponent('合成课件.pptx'));
+    const pptxBuf = Buffer.from(pptxArt.contentBase64, 'base64');
+    assert.equal(pptxBuf[0], 0x50, 'artifact pptx base64 解码为 PK 开头的 OOXML ZIP');
+    const routePptxZip = new AdmZip(pptxBuf);
+    assert.ok(routePptxZip.getEntries().some((e) => e.entryName === 'ppt/notesSlides/notesSlide2.xml'), '经路由导出的 PPTX 含出处备注页');
+    assert.ok(routePptxZip.readAsText('ppt/notesSlides/notesSlide2.xml').includes('合同.pdf'), '备注含来源');
+    // 导出 CSV（经路由）+ 诚实：CSV 仍标 CSV 不冒 DOC
+    const expCsv = await ok('/courseware/command', { jobId, command: 'export', format: 'csv' });
+    assert.equal(expCsv.format, 'csv');
+    assert.equal(expCsv.filename, '合成课件.csv', 'CSV 文件名 .csv 不冒 .doc');
+    assert.match(expCsv.mime, /^text\/csv/, 'CSV mime 为 text/csv');
+    assert.equal(expCsv.total_yuan, '0.30'); assert.equal(expCsv.total_cents, '30');
+    const csvArt = await ok('/courseware/artifact?jobId=' + jobId + '&name=' + encodeURIComponent('合成课件.csv'));
+    const routeCsv = Buffer.from(csvArt.contentBase64, 'base64').toString('utf8');
+    assert.ok(routeCsv.startsWith('page,slide_id,module_id,type,text,source,amount_yuan,amount_cents'), 'artifact 读取的 CSV 表头完整');
+    assert.ok(/^1,s1,m3,text,[^\r\n]*,0\.10,10$/m.test(routeCsv) && /^,,合计,sum,,,0\.30,30$/m.test(routeCsv), 'CSV 含整数分金额与合计 0.30/30');
+    assert.ok(!/<html/i.test(routeCsv) && !/0\.300000/.test(routeCsv), 'CSV 非 HTML 伪文档、无浮点尾差');
+    // 导出 DOCX（经路由：studio.py 出内容 → 现 docs 真正 DOCX 通道 /write/export from-markdown）
+    const expDocx = await ok('/courseware/command', { jobId, command: 'export', format: 'docx' });
+    assert.ok(['docs-write-export', 'builtin-ooxml'].includes(expDocx.engine), 'DOCX engine 如实标注: ' + expDocx.engine);
+    console.log('[P13-W179] docx engine=' + expDocx.engine);
+    assert.equal(expDocx.format, 'docx');
+    assert.equal(expDocx.filename, '合成课件.docx');
+    assert.ok(expDocx.bytes > 5000, 'DOCX 产物非空字节：' + expDocx.bytes);
+    const docxArt = await ok('/courseware/artifact?jobId=' + jobId + '&name=' + encodeURIComponent('合成课件.docx'));
+    const docxBuf = Buffer.from(docxArt.contentBase64, 'base64');
+    assert.equal(docxBuf.subarray(0, 2).toString('ascii'), 'PK', 'DOCX 为 PK 开头的真正 OOXML ZIP');
+    const docxZip = new AdmZip(docxBuf);
+    const docxNames = docxZip.getEntries().map((e) => e.entryName);
+    assert.ok(docxNames.includes('word/document.xml') && docxNames.includes('[Content_Types].xml'), 'DOCX 含 word/document.xml 与内容类型');
+    const docxPlain = docxZip.readAsText('word/document.xml').replace(/<[^>]+>/g, '');
+    assert.ok(docxPlain.includes('第 1 页（页块 s1）') && docxPlain.includes('块 m3 · text') && docxPlain.includes('第 2 页（页块 s2）'), 'DOCX 可打开且含页块/卡片标记');
+    assert.ok(docxPlain.includes('合同.pdf 第 3 页') && docxPlain.includes('乙方应支付 136900.34 元'), 'DOCX 来源可回原页块（出处原文）');
+    assert.ok(docxPlain.includes('金额：0.10 元（10 分）') && docxPlain.includes('0.30 元（30 分）'), 'DOCX 金额为整数分换算且合计 0.30 精确');
+    const docRejected = await req('/courseware/command', { jobId, command: 'export', format: 'doc' });
+    assert.equal(docRejected.status, 400, 'format=doc 被拒（不支持）');
+    assert.match(docRejected.body.message || '', /只收 pptx\/docx\/csv/, '拒绝信息指明格式闭集');
+    // 改金额字段后导出并核对数值（0.20 → 136900.30，整数分：13690030 + 10 = 13690040 → 136900.40）
+    const deckAmount = syntheticDeck(); deckAmount.slides[0].modules[0].text = '第一窗口标题';
+    deckAmount.slides[1].modules[2].amount = '136900.3';
+    const savedAmount = await ok('/courseware/command', { jobId, command: 'save', base: t1, deck: deckAmount });
+    assert.equal(savedAmount.ok, true);
+    const expCsv2 = await ok('/courseware/command', { jobId, command: 'export', format: 'csv' });
+    assert.equal(expCsv2.total_yuan, '136900.40', '改金额后合计 136900.40（整数分相加）');
+    assert.equal(expCsv2.total_cents, '13690040');
+    assert.ok(expCsv2.amounts.some((a) => a.module === 'm3' && a.page === 2 && a.amount_yuan === '136900.30' && a.amount_cents === '13690030'), '136900.3 回填规范为 136900.30 / 13690030 分');
+    const expDocx2 = await ok('/courseware/command', { jobId, command: 'export', format: 'docx' });
+    assert.equal(expDocx2.total_yuan, '136900.40');
+    const docxArt2 = await ok('/courseware/artifact?jobId=' + jobId + '&name=' + encodeURIComponent('合成课件.docx'));
+    const docxPlain2 = new AdmZip(Buffer.from(docxArt2.contentBase64, 'base64')).readAsText('word/document.xml').replace(/<[^>]+>/g, '');
+    assert.ok(docxPlain2.includes('136900.30 元（13690030 分）') && docxPlain2.includes('136900.40 元（13690040 分）'), 'DOCX 导出值与整数分换算一致（改后 136900.30/13690040）');
+    assert.ok(!/136900\.4(?!0)/.test(docxPlain2) && !/136900\.30000/.test(docxPlain2), 'DOCX 无浮点尾差');
+    // artifact 白名单拒绝
+    assert.equal((await req('/courseware/artifact?jobId=' + jobId + '&name=' + encodeURIComponent('../deck.json'))).status, 400, 'artifact 拒 ..');
+    assert.equal((await req('/courseware/artifact?jobId=' + jobId + '&name=' + encodeURIComponent('deck.json'))).status, 400, 'artifact 拒非白名单后缀');
+    assert.equal((await req('/courseware/artifact?jobId=' + jobId + '&name=' + encodeURIComponent('不存在.csv'))).status, 404, 'artifact 缺件回 404');
+    // status
+    const st = await ok('/courseware/status?jobId=' + jobId);
+    assert.equal(st.running, null);
+    assert.equal(st.last.command, 'export');
+    assert.equal((await ok('/courseware/status', { jobId, cancel: true })).cancelled, false, '无运行中命令时 cancel 回 cancelled:false');
+    assert.equal((await req('/courseware/status', { jobId })).status, 400, 'status POST 只收 cancel:true');
+    // 取消：导出中断无半成品
+    const slowDeck = () => { const d = syntheticDeck(); d.slides = [0, 1, 2, 3].map((i) => ({ id: 'c' + (i + 1), modules: clone(syntheticDeck().slides[i % 2].modules).map((m) => ({ ...m, ...(m.file ? { file: 'assets/flow.svg' } : {}) })) })); return d; };
+    let cancelOutcome = null;
+    for (let attempt = 0; attempt < 4 && !cancelOutcome; attempt++) {
+      const cj = (await ok('/courseware/start', { project: slowDeck(), assets: assetsInput() })).jobId;
+      const pendingExport = rig.request('/courseware/command', { jobId: cj, command: 'export', format: 'pptx' });
+      let cancelBody = null;
+      for (let i = 0; i < 800 && !cancelBody; i++) {
+        const s = await rig.request('/courseware/status?jobId=' + cj);
+        if (s.status === 200 && s.body.running) {
+          const c = await rig.request('/courseware/status', { jobId: cj, cancel: true });
+          if (c.status === 200 && c.body.cancelled) cancelBody = c.body;
+        } else if (!(s.status === 200 && s.body.running === null && s.body.last && s.body.last.command === 'export')) {
+          await sleep(3);
+        } else { break; }
+      }
+      const exportRes = await pendingExport;
+      if (cancelBody) cancelOutcome = { jobId: cj, exportRes, cancelBody };
+    }
+    assert.ok(cancelOutcome, '取消导出：在导出进行中成功发出取消');
+    assert.equal(cancelOutcome.exportRes.status, 200);
+    assert.equal(cancelOutcome.exportRes.body.ok, false, '取消回 ok:false');
+    assert.equal(cancelOutcome.exportRes.body.cancelled, true, '取消回 cancelled:true');
+    assert.equal(cancelOutcome.cancelBody.cancelled, true);
+    const cancelExportsDir = join(artifactsDir, cancelOutcome.jobId, 'exports');
+    const cancelExports = existsSync(cancelExportsDir) ? readdirSync(cancelExportsDir) : [];
+    assert.deepEqual(cancelExports, [], '取消后无半成品文件（exports 为空）: ' + JSON.stringify(cancelExports));
+    const cancelJobFiles = readdirSync(join(artifactsDir, cancelOutcome.jobId));
+    assert.ok(!cancelJobFiles.some((n) => n.startsWith('viz-') || n.endsWith('.viz-new') || n.startsWith('.tmp-') || n.startsWith('.courseware-')), '取消后 job 目录无临时件残留: ' + JSON.stringify(cancelJobFiles));
+    const cancelStatus = await ok('/courseware/status?jobId=' + cancelOutcome.jobId);
+    assert.equal(cancelStatus.running, null);
+    assert.equal(cancelStatus.last.status, 'cancelled', 'status 记录 cancelled');
+    const siblingAfter = stripJobs(snapTree(artifactsDir));
+    assert.deepEqual([...siblingAfter], [...siblingBefore], '其它 job 目录外无写入（同 artifacts 根快照不变）');
+    console.log('[P13-W179] B PASS viz 四叶子：start/command(白名单)/status/artifact、冲突不覆盖、pptx/csv/docx 真通道、金额整数分、取消无半成品');
+
+    // ══ C. 画布 UI：真实 viz-courseware.js 在 jsdom 挂载，api 回调走上面真实认证路由；另核 mergeDeck 与构建产物 ══
+    // C0 mergeDeck 纯函数
+    {
+      const base = { title: 'T', slides: [{ id: 's1', modules: [{ id: 'm1', type: 'title', text: 'A' }] }, { id: 's2', modules: [] }] };
+      const mine = { title: 'T', slides: [{ id: 's1', modules: [{ id: 'm1', type: 'title', text: 'B' }] }, { id: 's2', modules: [] }] };
+      const theirs = { title: 'T', slides: [{ id: 's1', modules: [{ id: 'm1', type: 'title', text: 'C' }] }, { id: 's2', modules: [] }] };
+      const m0 = mergeDeck(base, mine, theirs);
+      assert.equal(m0.conflicts.length, 1, '同页双改进冲突');
+      assert.equal(m0.conflicts[0].key, 'slide:s1');
+      assert.equal(m0.conflicts[0].mine.modules[0].text, 'B');
+      assert.equal(m0.conflicts[0].theirs.modules[0].text, 'C');
+      assert.equal(mergeDeck(base, mine, theirs, { 'slide:s1': 'mine' }).deck.slides[0].modules[0].text, 'B', '律师选 mine');
+      assert.equal(mergeDeck(base, mine, theirs, { 'slide:s1': 'theirs' }).deck.slides[0].modules[0].text, 'C', '律师选 theirs');
+      const mine2 = { title: 'T', slides: [{ id: 's1', modules: [{ id: 'm1', type: 'title', text: 'B' }] }, { id: 's2', modules: [] }] };
+      const theirs2 = { title: 'T', slides: [{ id: 's1', modules: [{ id: 'm1', type: 'title', text: 'A' }] }, { id: 's2', modules: [{ id: 'm1', type: 'note', text: 'X' }] }] };
+      const m2 = mergeDeck(base, mine2, theirs2);
+      assert.equal(m2.conflicts.length, 0, '异页改动不冲突');
+      assert.equal(m2.deck.slides[0].modules[0].text, 'B');
+      assert.equal(m2.deck.slides[1].modules[0].text, 'X');
+      const metaT = { title: '对方标题', slides: base.slides };
+      const metaM = { title: '我方标题', slides: base.slides };
+      const mm = mergeDeck(base, metaM, metaT);
+      assert.equal(mm.conflicts[0].key, 'meta:title', '属性冲突进三栏');
+      assert.equal(mergeDeck(base, metaM, metaT, { 'meta:title': 'theirs' }).deck.title, '对方标题');
+      const delM = { title: 'T', slides: [{ id: 's2', modules: [] }] };
+      const dm = mergeDeck(base, delM, theirs);
+      assert.equal(dm.conflicts[0].reason, 'deleted-vs-edited', '删除 vs 对方改：冲突不静默删');
+      assert.equal(mergeDeck(base, delM, theirs, { 'slide:s1': 'theirs' }).deck.slides[0].id, 's1', '可恢复对方页');
+    }
+    // C1 构建产物（单 factory exports 文件；React 保持宿主 external）
+    const builtClient = readFileSync(join(repoRoot, 'plugins', 'dsh-engine', 'viz', 'client.js'), 'utf8');
+    assert.ok(builtClient.startsWith('window.__ModuleLoader__.load({id:"@juscite/dsh-viz/client"'), '构建产物为 __ModuleLoader__ 单 factory exports 文件');
+    assert.ok(builtClient.includes('mountCourseware') && builtClient.includes('CoursewareSection') && (builtClient.includes('课件画布') || builtClient.includes('\\u8BFE\\u4EF6\\u753B\\u5E03')), '构建产物含 mountCourseware/CoursewareSection/课件画布页签（esbuild 转义）');
+    assert.ok(builtClient.includes('viz-conflict'), '构建产物含 base/mine/theirs 三栏冲突界面');
+    assert.ok(builtClient.includes('require("react")') && !builtClient.includes('react.production.min'), 'React 保持宿主 external（未打第二份）');
+    const cwSource = readFileSync(join(repoRoot, 'plugins', 'dsh-engine', 'viz', 'client', 'upstream', 'viz-courseware.js'), 'utf8');
+    assert.ok(cwSource.includes('export function mountCourseware(root, api)') && cwSource.includes('export function mergeDeck'), '包装模块导出 mountCourseware 与 mergeDeck');
+    assert.ok(cwSource.includes("from '../../../calc/arithmetic.js'") && cwSource.includes('parseYuanToCents') && cwSource.includes('centsToYuanString'), '金额字段复用 calc 整数分（parseYuanToCents/centsToYuanString）');
+    assert.ok(!cwSource.includes('qichuan') && !cwSource.includes('document.querySelector'), '不复制品牌资源、查询限 root（无全局 document.querySelector）');
+    // C2 jsdom 挂载（api 回调 → 真实 rig 路由 → studio.py）
+    const vc = new VirtualConsole();
+    vc.on('jsdomError', () => {});
+    const dom = new JSDOM('<!doctype html><html><head></head><body><div id="cw"></div></body></html>', { url: rig.base, pretendToBeVisual: true, virtualConsole: vc });
+    const win = dom.window;
+    win.HTMLElement.prototype.getBoundingClientRect = function () { return { left: 0, top: 0, right: 1280, bottom: 720, width: 1280, height: 720, x: 0, y: 0, toJSON() { return this; } }; };
+    const uiJson = async (action, body) => {
+      for (let attempt = 0; attempt < 300; attempt++) {
+        const res = await fetch(rig.base + '/v1/dsh/plugin-api/api/juscite-viz/courseware/' + action, body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+        const value = await res.json();
+        if (res.status === 409) { await sleep(25); continue; }
+        if (!res.ok) throw new Error(value.message || value.error || ('HTTP ' + res.status));
+        return value;
+      }
+      throw new Error('uiJson 等待课件作业空闲超时（409）');
+    };
+    const uiJob = (await uiJson('start', { project: syntheticDeck(), assets: assetsInput() })).jobId;
+    const uiCounts = { compose: [], save: 0, export: 0, download: 0 };
+    const uiApi = {
+      open: () => uiJson('command', { jobId: uiJob, command: 'open' }),
+      save: async ({ base, deck }) => {
+        uiCounts.save++;
+        const value = await uiJson('command', { jobId: uiJob, command: 'save', base, deck });
+        if (value && value.conflict) return value;
+        if (value && value.ok === false) throw new Error(value.error || '保存失败');
+        return value;
+      },
+      compose: (q) => { uiCounts.compose.push(clone(q)); return uiJson('command', { jobId: uiJob, command: 'compose', ...q }); },
+      export: (q) => { uiCounts.export++; return uiJson('command', { jobId: uiJob, command: 'export', ...q }); },
+      download: (name) => { uiCounts.download++; return uiJson('artifact?' + new URLSearchParams({ jobId: uiJob, name })); },
+      cancel: () => uiJson('status', { jobId: uiJob, cancel: true }),
+    };
+    const root = win.document.getElementById('cw');
+    let ui = mountCourseware(root, uiApi);
+    await ui.ready;
+    await ui.idle(); await sleep(500); await ui.idle();
+    const uiWrap = root.querySelector('.viz-courseware');
+    assert.ok(uiWrap, 'mountCourseware 挂出 .viz-courseware 宿主容器');
+    const scale = ui.state().scale;
+    const pointer = (target, type, x, y) => target.dispatchEvent(new win.MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0 }));
+    const settle = async () => { await sleep(420); for (let i = 0; i < 400 && ui.state().saving; i++) await sleep(25); await ui.idle(); await sleep(80); for (let i = 0; i < 400 && ui.state().saving; i++) await sleep(25); };
+    const idle = async () => { await ui.idle(); await sleep(500); await ui.idle(); };
+    assert.equal(uiWrap.querySelectorAll('#overlay .mod').length, 3, '第 1 页 3 张卡渲染');
+    assert.equal(uiWrap.querySelectorAll('#film .thumb').length, 2, '页面条 2 页缩略图');
+    assert.ok(uiWrap.querySelector('#svgHost').innerHTML.includes('s1.m1'), '第 1 页 SVG 预览已载入');
+    // 换页（缩略图/SVG 版本缓存命中）：两页已在 boot 时按钥匙缓存，换页不重新 compose
+    const bootComposeCount = uiCounts.compose.length;
+    pointer(uiWrap.querySelector('.thumb[data-i="1"]'), 'click', 10, 10);
+    await sleep(150);
+    assert.equal(ui.state().cur, 1, '切到第 2 页');
+    assert.equal(uiWrap.querySelectorAll('#overlay .mod').length, 3, '第 2 页 3 张卡渲染');
+    assert.ok(uiWrap.querySelector('#svgHost').innerHTML.includes('s2.m1'), '第 2 页 SVG 预览已载入');
+    assert.equal(uiCounts.compose.length, bootComposeCount, '换页不重新 compose（版本缓存命中）');
+    pointer(uiWrap.querySelector('.thumb[data-i="0"]'), 'click', 10, 10);
+    await sleep(120);
+    assert.equal(ui.state().cur, 0, '切回第 1 页');
+    // 拖卡：从卡片栏拖一张「注释」到第 1 页空位
+    const tile = uiWrap.querySelector('.tile[data-part="note"]');
+    assert.ok(tile, '卡片栏有注释卡');
+    pointer(tile, 'pointerdown', 10, 10);
+    pointer(win, 'pointermove', 848 * scale, 472 * scale);
+    pointer(win, 'pointerup', 848 * scale, 472 * scale);
+    assert.equal(ui.state().deck.slides[0].modules.length, 4, '拖卡放入第 1 页');
+    assert.equal(ui.state().deck.slides[0].modules.at(-1).type, 'note');
+    await settle();
+    assert.equal((await uiJson('command', { jobId: uiJob, command: 'open' })).deck.slides[0].modules.length, 4, '拖卡后自动保存落盘');
+    // 撤销/重做
+    ui.undo(); await settle();
+    assert.equal(ui.state().deck.slides[0].modules.length, 3, '撤销回到 3 卡');
+    assert.equal((await uiJson('command', { jobId: uiJob, command: 'open' })).deck.slides[0].modules.length, 3, '撤销已落盘');
+    ui.redo(); await settle();
+    assert.equal(ui.state().deck.slides[0].modules.length, 4, '重做回到 4 卡');
+    ui.undo(); await settle();
+    // 吸附：把 m2(要点) 拖到 m3(正文) 左邻格 → runSnap 连组吸到 m3 右侧同高
+    const m2El = uiWrap.querySelector('#overlay .mod[data-id="m2"]');
+    pointer(m2El, 'pointerdown', 48 * scale, 160 * scale);
+    pointer(win, 'pointermove', 748 * scale + 6, 160 * scale + 6);
+    pointer(win, 'pointermove', 748 * scale + 7, 160 * scale + 7);
+    pointer(win, 'pointerup', 748 * scale + 7, 160 * scale + 7);
+    const snapped = ui.state().deck.slides[0].modules.find((m) => m.id === 'm2');
+    assert.deepEqual([snapped.x, snapped.y], [8, 1], '磁吸连组：m2 吸到 m3 右侧同高 (8,1)');
+    await settle();
+    assert.deepEqual([((await uiJson('command', { jobId: uiJob, command: 'open' })).deck.slides[0].modules.find((m) => m.id === 'm2')).x, 1], [8, 1], '吸附落点已保存');
+    // 第 2 页改金额（两页均已缓存：换页不重取）
+    await idle();
+    const composeMark = uiCounts.compose.length;
+    pointer(uiWrap.querySelector('.thumb[data-i="1"]'), 'click', 10, 10);
+    await sleep(150);
+    assert.equal(ui.state().cur, 1, '切到第 2 页');
+    assert.equal(uiWrap.querySelectorAll('#overlay .mod').length, 3, '第 2 页 3 张卡渲染');
+    assert.ok(uiWrap.querySelector('#svgHost').innerHTML.includes('s2.m1'), '第 2 页 SVG 预览已载入');
+    assert.equal(uiCounts.compose.length, composeMark, '换页不重新 compose（版本缓存命中）');
+    // 金额字段回填（calc 整数分）+ 版本缓存只重取改动的第 2 页 + 经 UI 导出 CSV 核对数值
+    pointer(uiWrap.querySelector('#overlay .mod[data-id="m3"]'), 'pointerdown', 900 * scale, 200 * scale);
+    pointer(win, 'pointerup', 900 * scale, 200 * scale);
+    await sleep(30);
+    const amountInput = uiWrap.querySelector('#insp [data-k="amount"]');
+    assert.ok(amountInput, '选中 stat 卡后右栏有金额字段');
+    amountInput.value = '136900.3';
+    amountInput.dispatchEvent(new win.Event('change', { bubbles: true }));
+    assert.equal(ui.state().deck.slides[1].modules.find((m) => m.id === 'm3').amount, '136900.30', '金额回填规范两位小数（整数分换算，零浮点）');
+    await settle();
+    await idle();
+    const afterEdit = uiCounts.compose.slice(composeMark);
+    assert.ok(afterEdit.length >= 1 && afterEdit.every((q) => (q.ids ? q.ids.every((id) => id === 's2') : q.id === 's2')), '缩略图版本缓存：只重取被改的第 2 页（不重取第 1 页）: ' + JSON.stringify(afterEdit));
+    amountInput.value = '1.234';
+    amountInput.dispatchEvent(new win.Event('change', { bubbles: true }));
+    assert.equal(ui.state().deck.slides[1].modules.find((m) => m.id === 'm3').amount, '136900.30', '三位小数金额被拒（不写入）');
+    // 导出 CSV（UI 导出页签）→ artifact 核对改后金额
+    ui.state().tab = 'export'; ui.refresh(); await sleep(30);
+    uiWrap.querySelector('#exCsv').dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+    for (let i = 0; i < 200 && ui.state().exporting; i++) await sleep(25);
+    assert.equal(uiCounts.export, 1, 'UI 导出走 api.export（/command export 白名单）');
+    assert.equal(uiCounts.download, 1, '导出后经 api.download（/artifact）取回产物');
+    const uiCsvArt = await uiJson('artifact?' + new URLSearchParams({ jobId: uiJob, name: '合成课件.csv' }));
+    const uiCsvText = Buffer.from(uiCsvArt.contentBase64, 'base64').toString('utf8');
+    assert.ok(/^2,s2,m3,stat,[^\r\n]*,136900\.30,13690030$/m.test(uiCsvText), '改金额后导出 CSV 行 136900.30 / 13690030 分');
+    assert.ok(/^,,合计,sum,,,136900\.40,13690040$/m.test(uiCsvText), '改金额后 CSV 合计 136900.40 / 13690040 分（整数分相加无尾差）');
+    // 重开：destroy 后重新 mountCourseware 读回同一 job 的盘上 deck
+    ui.destroy();
+    assert.equal(root.querySelector('.viz-courseware'), null, 'destroy 卸载宿主容器');
+    ui = mountCourseware(root, uiApi);
+    await ui.ready; await idle();
+    const reopened = ui.state().deck;
+    assert.equal(reopened.slides.length, 2);
+    assert.equal(reopened.slides[0].modules.find((m) => m.id === 'm2').x, 8, '重开后吸附落点保持');
+    assert.equal(reopened.slides[1].modules.find((m) => m.id === 'm3').amount, '136900.30', '重开后金额字段保持');
+    // 同页冲突：另一窗口改 s1 标题（直接走 route save），本窗口同页改标题后保存 → 三栏对比由律师点选
+    const liveDeck = (await uiJson('command', { jobId: uiJob, command: 'open' }));
+    const theirsDeck = clone(liveDeck.deck); theirsDeck.slides[0].modules[0].text = '对方窗口改的同页标题';
+    await uiJson('command', { jobId: uiJob, command: 'save', base: liveDeck.mtime, deck: theirsDeck });
+    const uiWrap2 = root.querySelector('.viz-courseware');
+    pointer(uiWrap2.querySelector('#overlay .mod[data-id="m1"]'), 'pointerdown', 300 * scale, 80 * scale);
+    pointer(win, 'pointerup', 300 * scale, 80 * scale);
+    await sleep(30);
+    const titleInput = uiWrap2.querySelector('#insp [data-k="text"]');
+    assert.ok(titleInput, '选中标题卡后右栏有文字字段');
+    titleInput.value = '本窗口改的同页标题';
+    titleInput.dispatchEvent(new win.Event('input', { bubbles: true }));
+    let dialog = null;
+    for (let i = 0; i < 200 && !dialog; i++) { await sleep(25); dialog = uiWrap2.querySelector('#conflictHost .viz-conflict'); }
+    assert.ok(dialog, '同页冲突弹出三栏对比');
+    assert.equal(dialog.querySelectorAll('.viz-conflict-cols > div').length, 3, '三栏 base/mine/theirs');
+    assert.ok(dialog.textContent.includes('对方窗口改的同页标题'), 'theirs 栏展示对方内容');
+    assert.ok(dialog.textContent.includes('本窗口改的同页标题'), 'mine 栏展示本窗口内容');
+    assert.equal(dialog.querySelector('#viz-conflict-apply').disabled, true, '未点选前不可合并');
+    dialog.querySelector('[data-choice="theirs"]').dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+    assert.equal(dialog.querySelector('#viz-conflict-apply').disabled, false, '点选后可合并');
+    dialog.querySelector('#viz-conflict-apply').dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+    await settle(); await ui.idle(); await sleep(250);
+    assert.equal(ui.state().deck.slides[0].modules[0].text, '对方窗口改的同页标题', '按律师选择采用 theirs');
+    assert.equal((await uiJson('command', { jobId: uiJob, command: 'open' })).deck.slides[0].modules[0].text, '对方窗口改的同页标题', '选择后落盘 theirs（不静默覆盖）');
+    // 同页冲突取消：先不保存 → 对方内容不被覆盖、本窗口草稿保留
+    const live2 = await uiJson('command', { jobId: uiJob, command: 'open' });
+    const theirs2 = clone(live2.deck); theirs2.slides[0].modules[0].text = '对方第二次';
+    await uiJson('command', { jobId: uiJob, command: 'save', base: live2.mtime, deck: theirs2 });
+    const titleInput2 = uiWrap2.querySelector('#insp [data-k="text"]');
+    assert.ok(titleInput2, '冲突合并后右栏标题输入仍在');
+    titleInput2.value = '本窗口第二次';
+    titleInput2.dispatchEvent(new win.Event('input', { bubbles: true }));
+    let dialog2 = null;
+    for (let i = 0; i < 200 && !dialog2; i++) { await sleep(25); dialog2 = uiWrap2.querySelector('#conflictHost .viz-conflict'); }
+    assert.ok(dialog2, '再次弹三栏');
+    dialog2.querySelector('#viz-conflict-cancel').dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+    await sleep(200);
+    assert.equal((await uiJson('command', { jobId: uiJob, command: 'open' })).deck.slides[0].modules[0].text, '对方第二次', '取消选择：不覆盖对方内容');
+    assert.equal(ui.state().deck.slides[0].modules[0].text, '本窗口第二次', '取消后本窗口草稿仍在');
+    // 重新挂载（取盘上状态）后再验异页自动合并：另一窗口改第 2 页标题；本窗口改第 1 页标题后保存 → 无弹窗、双方保留
+    ui.destroy();
+    ui = mountCourseware(root, uiApi);
+    await ui.ready; await idle();
+    const uiWrap3 = root.querySelector('.viz-courseware');
+    const live3 = await uiJson('command', { jobId: uiJob, command: 'open' });
+    assert.equal(live3.mtime, ui.state().seen.deck, '重开 UI 的 seen.deck 与盘上 mtime 一致');
+    const theirs3 = clone(live3.deck); theirs3.slides[1].modules[0].text = '对方改的第 2 页';
+    const saved3 = await uiJson('command', { jobId: uiJob, command: 'save', base: live3.mtime, deck: theirs3 });
+    assert.equal(saved3.ok, true, '另一窗口保存应成功（无冲突）: ' + JSON.stringify(saved3).slice(0, 200));
+    pointer(uiWrap3.querySelector('#overlay .mod[data-id="m1"]'), 'pointerdown', 300 * scale, 80 * scale);
+    pointer(win, 'pointerup', 300 * scale, 80 * scale);
+    await sleep(30);
+    const titleInput3 = uiWrap3.querySelector('#insp [data-k="text"]');
+    assert.ok(titleInput3, '选中标题卡后右栏有文字字段（异页用例）');
+    titleInput3.value = '本窗口改的第 1 页';
+    titleInput3.dispatchEvent(new win.Event('input', { bubbles: true }));
+    await settle(); await ui.idle(); await sleep(300);
+    assert.equal(uiWrap3.querySelector('#conflictHost .viz-conflict'), null, '异页改动不弹冲突三栏');
+    assert.equal(ui.state().deck.slides[0].modules[0].text, '本窗口改的第 1 页', '异页：本窗口改动在');
+    assert.equal(ui.state().deck.slides[1].modules[0].text, '对方改的第 2 页', '异页：对方改动保留');
+    const mergedDisk = await uiJson('command', { jobId: uiJob, command: 'open' });
+    assert.equal(mergedDisk.deck.slides[0].modules[0].text, '本窗口改的第 1 页');
+    assert.equal(mergedDisk.deck.slides[1].modules[0].text, '对方改的第 2 页');
+    ui.destroy();
+    dom.window.close();
+    console.log('[P13-W179] C PASS 画布 UI：拖卡/吸附/撤销/重做/换页/重开、缩略图版本缓存、三栏冲突选择/取消、异页自动合并、金额整数分回填');
+
+    // ══ D. 真实宿主：启用 → 禁用（dispose）→ 再启用（reopen）══
+    await rig.host.disposeAllAsync();
+    const disabled = await rig.request('/courseware/status?jobId=' + jobId);
+    assert.equal(disabled.status, 404, '禁用（dispose）后 /courseware 路由 404');
+    await rig.reopen();
+    const enabledAgain = await rig.request('/courseware/status?jobId=' + jobId);
+    assert.equal(enabledAgain.status, 200, '重新启用（reopen 重挂 viz）后旧 job 仍可查询');
+    const composeAgain = await rig.request('/courseware/command', { jobId, command: 'compose', index: 0 });
+    assert.equal(composeAgain.status, 200, '重新启用后 /command 仍可执行');
+    assert.ok(composeAgain.body.by_id.s1.svg.includes('data-mod="s1.m1"'), '重新启用后 compose 正常');
+    console.log('[P13-W179] D PASS 真实宿主启用/禁用/再启用：dispose 后 404，reopen 后 job 查询与命令恢复');
+    console.log('[P13-W179] ALL PASS studio.py --request 四命令 + viz 四叶子 + 画布包装/冲突三栏/版本缓存/整数分 + 真宿主装卸');
+  } finally {
+    try { if (rig) await rig.close(); } catch {}
+    await sleep(150);
+    try { if (rig && rig.root) rmSync(rig.root, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 }); } catch {}
+    try { rmSync(tempRoot, { recursive: true, force: true }); } catch {}
+    for (const [key, value] of savedEnv) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
+  }
+})

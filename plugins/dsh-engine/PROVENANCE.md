@@ -5398,3 +5398,19 @@ calc 与 cases 独立实现执行清偿、债权、工时、发票与往来。�
 - **探针与验证入口**：`node probes/absorb-run.mjs P05 P05-W80`；`node plugins/dsh-engine/workspace/recipe-policy.probe.mjs`。
 - **验证现状（本席 worktree 实测）**：见 `分包施工/施工记录/P05-W80/回传.md`。
 - **NOT_RUN/UNKNOWN**：真实模型/真实 child-run `toolPolicy` allow 强制执行（SYS-01 未就位；套件用 fake 子回合）；butler 持久到期调度真实接线（见偏差）；真实律师账户/凭据/网络（全合成，HTTP 仅本地 127.0.0.1 合成服务）；桌面 UI 点击；RAG/模拟庭审（A1299/A1300）与类案评分（A1301）按施工单备注不在本包；法律正确性未验。
+
+## P13-W179 课件画布（V7 课件半边：画布包装模块、studio 命令行模式、viz 四叶子与页签）（2026-12-19）
+
+- 来源与许可：new-litigation-visualization 3.1.0，viz，AGPL-3.0-only。复制改 `packaging/assets-src/skills/viz-legal-courseware-master`（整目录搬入并新增 LICENSE.txt/SOURCE.md；`scripts/studio.py` 薄改无头 `--request/--response` 四命令、csv/docx 内容导出与整数分金额换算，文件头注明来源与改动；`web/` 不随包复制，界面改编为插件模块）；逐文件说明与原权声明见该资产目录 SOURCE.md，原权利声明未改，未标任何宽许可。
+- 来源登记（集中令：登记集中本档，成品代码零文件头来源声明）：
+  - `web/studio.html`（DOM 骨架、CSS 与画布逻辑：拖卡/吸附/撤销/缩略图版本缓存）与 `web/grid.js`（磁吸网格几何原样逻辑）→ `plugins/dsh-engine/viz/client/upstream/viz-courseware.js`（new）：export function `mountCourseware(root, api)` 与纯函数 `mergeDeck(base, mine, theirs, choices)`；$/$$ 查询限 root 内、事件在 destroy 卸载；原 fetch/图片/下载调用全部改走 api 注入回调（open/save/compose/export/download/cancel）；保存异常 try/finally 恢复 saving/dirty 标志；同页冲突弹 base/mine/theirs 三栏由律师点选（resolveConflicts）、异页编辑自动合并；金额字段（module.amount）经 calc 整数分（parseYuanToCents/centsToYuanString）换算回填；不复制品牌资源、不新建 loader；api 调用按 job 串行（cancel 不排队可打断在途 export）。
+  - `scripts/studio.py` → `packaging/assets-src/skills/viz-legal-courseware-master/scripts/studio.py`：保原 Project/compose/rules/export；新增 `--request <请求JSON>` / `--response <响应JSON>` 无头模式（open/save/compose/export 单命令；退出码 0/2/3=成功/待输入/不支持；不启 HTTP、不监听端口），export 增设 csv 与 docx（markdown）内容及金额字段整数分（零浮点）；docx 内容行以 `> ` 引用块避免以数字开头的卡片文字被 Markdown 当编号列表。
+- 自家代码（独立实现）：
+  - `plugins/dsh-engine/viz/index.js`（modify·apply 内追加）：课件 job 四叶子 `/api/juscite-viz/courseware/{start,command,status,artifact}`（复用 route 工厂）。/start 入参项目 JSON（+可选 assets 文本表）→ `resolveArtifactsDir()/courseware/<jobId>/`；/command 白名单闭集 open/save/compose/export（逐字面值，越界 400）经现 viz 通道（resolveScript + findPython + python.js launcher 隐藏窗口，cwd/TEMP 均为 job 目录）跑 studio.py `--request`，单并发（job.running 同步置位）；/status 查 running/last，POST cancel 中止子进程树（stopTree）并清临时件；/artifact 按 jobId+文件名白名单读取；DOCX 目标格式由服务端调现 docs 真正 DOCX 通道 `/api/juscite-docs/write/export`（from-markdown）后原子落 `exports/`；输入/项目 ID/输出全部限定 job 目录。
+  - `plugins/dsh-engine/viz/client-source.js`（modify·追加）+ `client.js`（build-dsh-client 重建）：VizPage 新增「课件画布」页签 → CoursewareSection（按钮 POST /courseware/start 建 job → mountCourseware 挂本页容器；保存/导出/下载/取消走 /courseware/* 认证路由）。
+  - `probes/absorb-P13.suite.mjs`（modify；末尾追加 `section('P13-W179', …)`）。
+  - `packaging/hashes/assets.sha256`（modify：新资产 39 件入册）。
+- 验证现状（本席 worktree 实测）：见 `分包施工/施工记录/P13-W179/回传.md`（A 直跑 studio.py --request 四命令退出码 0/2/3/1 与产物；B viz 四叶子真路由+冲突不覆盖+pptx/csv/docx 真通道+金额整数分+取消无半成品；C jsdom 挂真画布手测拖卡/吸附/撤销/换页/重开+版本缓存+三栏冲突选择/取消+异页合并+金额回填；D 真实宿主启用→禁用→再启用）。
+- NOT_RUN/UNKNOWN：Electron/EXE 端到端与真实浏览器点击（jsdom 挂真模块+真路由）；真实模型/AI 生成（原 studio.html AI 入口未搬，命令白名单四命令不含 /api/ai）；LibreOffice 打开本轮导出件（仅 OOXML/ZIP 结构与文字回读）；法律内容正确性未验。
+
+- DOCX 兜底：DOCX 目标格式优先调现 docs 真正 DOCX 通道 `/write/export`（响应 `engine:'docs-write-export'`）；若同进程内 docs 技能根已被缓存为不可解析（例如更早的 docs `/environment` 在未注入 JUSCITE_SKILL_ROOTS 时先调用），改用 viz 内建最小 OOXML DOCX 写出（`zipStore` + `word/document.xml`，`engine:'builtin-ooxml'`，仍是 `.docx` 真 DOCX，不产 HTML 伪 `.doc`），engine 在响应如实标注。

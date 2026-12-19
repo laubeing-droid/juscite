@@ -1,7 +1,7 @@
 # assets-src 正本哈希基线（issue #6 批1-01 资产正本化；sha256sum 格式，仓库根 `sha256sum -c` 可验）
 # 正本=packaging/assets-src（git 管辖）；排除 __pycache__/.pyc；单文件上限 50MB（>52428800B 拒收）
 # 公共脱敏运行依赖=vendor/anonymizer-runtime（离线stage缓存；来源与版本见packaging/anonymizer-runtime-lock.json，保留各原许可）；NER/OCR私有模型不入册不随包
-# 21088 files, 1267905701 bytes
+# 21128 files, 1268589569 bytes
 51510a6e63c59a35d8a47fbaebdfb01bcc39c4ec7c8fc914f8839e9f2428c838  packaging/assets-src/anonymizer-runtime/dsh-bundle/SOURCE.md
 7992a39d6cde5e050eb78461a8bf9ad986175a94826e835c110b3967290bd249  packaging/assets-src/anonymizer-runtime/dsh-bundle/client/client.js
 6128720f70e860f58550266318ba9ce5f46b282de6fe9adaa78b78cd0592857c  packaging/assets-src/anonymizer-runtime/dsh-bundle/cordis.patch.yml
@@ -20095,6 +20095,46 @@ aeafcf0f293875bc59884d407f34c8f2379bfa774a92c02accd8df1c0c5f1ce6  packaging/asse
 be74484840807744e767f4705eb6bd16be8879aae98c168bc4b0d856c2bb1ef2  packaging/assets-src/skills/viz-legal-chart-master/tests/metamorphic.py
 4eb70466cf18cfadaa8d2ae1c6f2680d4883ccc9c442a7bae1b9dd484d47ac86  packaging/assets-src/skills/viz-legal-chart-master/tests/release_gate.py
 3a77d10ed4cb454fb4f80d864db9519d6ea65a5071d510ca8f30f62616cd4bf7  packaging/assets-src/skills/viz-legal-chart-master/tests/run_checks.py
+96ea5493a4b454b5c76013b2520d4114dcdc84ddfb6bb6b1825ff03afeddcde4  packaging/assets-src/skills/viz-legal-courseware-master/CHANGELOG.md
+8486a10c4393cee1c25392769ddd3b2d6c242d6ec7928e1414efff7dfb2f07ef  packaging/assets-src/skills/viz-legal-courseware-master/LICENSE.txt
+bdf54b8a21abd6e15cdfb014239339caff7ac125b2d2042b27be2fe668361497  packaging/assets-src/skills/viz-legal-courseware-master/README.md
+d2b3adbc53b0f1dbe626604f4af87effd04f3520a61f5aa819224ddc5300ceea  packaging/assets-src/skills/viz-legal-courseware-master/SKILL.md
+3d492c7266f6c7b449ccbadc7db3a8a162f05e83b13f852a550a904bbbd16fac  packaging/assets-src/skills/viz-legal-courseware-master/SOURCE.md
+60e5cb18ab92ff8cea7f8e2c8591f71e3cbf0b0401240f0a79d115be69ae45ec  packaging/assets-src/skills/viz-legal-courseware-master/docs/adr/0001-magnetic-slots-and-editable-pptx.md
+d264e0a72b0149febaaa11a053769e5bdb296e00832ebbcbf035661f6e03efa3  packaging/assets-src/skills/viz-legal-courseware-master/docs/adr/0002-magnetic-grid-learned-from-m3e-canvas.md
+aeafb19088215c90f96ca5337170b22cfce30ea8c7a3d6c1656f8b279f7a929a  packaging/assets-src/skills/viz-legal-courseware-master/docs/adr/0003-legal-vertical-and-ai-through-conversation.md
+c8b75f6ecc590f4f3ef18b90c08bc8e532a6b81e542b8a0c0f2c6e33819a87fb  packaging/assets-src/skills/viz-legal-courseware-master/docs/adr/0004-firm-style-from-template.md
+7396767672b3d21aff26c24406264776f0b0152fad26dfa8c13d60b14f926f08  packaging/assets-src/skills/viz-legal-courseware-master/docs/adr/0005-several-writers-one-deck.md
+4ab19b5ed0300a47a1d17e943465f40519dd179a255bc2b97ee5296ff27fcfa5  packaging/assets-src/skills/viz-legal-courseware-master/examples/demo/assets/bar-filings.json
+8366ca991bc74d0ce52a2c0417472443266f1670156de0435364b48957d3f2ec  packaging/assets-src/skills/viz-legal-courseware-master/examples/demo/assets/ribbon-funds.json
+3c2915ada93b8ca99ad748440d0a607bbe6ca952301e883cd8ad97d0873eb833  packaging/assets-src/skills/viz-legal-courseware-master/examples/demo/assets/sankey-appeals.json
+87235c230983c6cbd8d6247c10bbb4d1dab4cf993078782b8b9ef6fa5fbd76c2  packaging/assets-src/skills/viz-legal-courseware-master/examples/demo/assets/v3-relation.svg
+6bddaa32461f229b935aef7bd926c3474cf6a52f55ce67b31c81ed36c45eea41  packaging/assets-src/skills/viz-legal-courseware-master/examples/demo/assets/waffle-outcomes.json
+a487dd7fa0502b4b31dfafd08b7cb0cdd9d31711a2320a308f8ccdedfa04a148  packaging/assets-src/skills/viz-legal-courseware-master/examples/demo/brand/brand.json
+70c0a6ba7562d98a2593a3fab35915020404ec7d128f45a7838b382d13e3d49d  packaging/assets-src/skills/viz-legal-courseware-master/examples/demo/brand/logo.png
+4b6a2fdd6ed2577e0a2f3644170ae4f37f6a8196aade59df8a14f690d103b2aa  packaging/assets-src/skills/viz-legal-courseware-master/examples/demo/deck.json
+546990b090771148386c671004457d3051be7f4f5bf707008c9bb262c6f76fd0  packaging/assets-src/skills/viz-legal-courseware-master/references/deck-format.md
+070b89ee25012588d86a153654b4bd974414561fea3d6ad84c4ac74e34a14fd4  packaging/assets-src/skills/viz-legal-courseware-master/references/faq.md
+94e47eab41ca635165ba421563e9671da56a0a7949e7841a9848447bcd4f7266  packaging/assets-src/skills/viz-legal-courseware-master/scripts/adapt.py
+7f7b00649387f8edecebec1dddf1072bec98bbd01bea0362762d6af6f78946fd  packaging/assets-src/skills/viz-legal-courseware-master/scripts/ai.py
+866443a4583b6b2fb8896c0c6764c814fa57dc659694720696befc1d0c667252  packaging/assets-src/skills/viz-legal-courseware-master/scripts/brand.py
+6a6977d6c3e6ef8b92129475612fdc54d38c1a491ae0b15f1b2d4c044b7f0aa6  packaging/assets-src/skills/viz-legal-courseware-master/scripts/build.py
+b588f3eb9f0283dbb653d9461c32c2733dafd41acbdec47ae31021039317b59b  packaging/assets-src/skills/viz-legal-courseware-master/scripts/deck.py
+96bd0b82b11738ee409e780deee78b5911cf8c0aa5585ea04563ac58b0f1681e  packaging/assets-src/skills/viz-legal-courseware-master/scripts/export.py
+7259dac7f9fa9f021616b95e659e2dcbde67e50b244505a5fd3947cd71e89f48  packaging/assets-src/skills/viz-legal-courseware-master/scripts/firm_style.py
+9ab2c41a015b18599187ca8ae9da3cc5720dd501d80605af4c1423f853cee5f3  packaging/assets-src/skills/viz-legal-courseware-master/scripts/frame.py
+ba35d5c800c09fb0e9ba90067cc11c472d35e3b04e6cf0a38e8a325d0ba4a855  packaging/assets-src/skills/viz-legal-courseware-master/scripts/grid.py
+0e37f644bb915cf11e50316a0485cf4cdad5b719b185d2830c258bcc5f92cc89  packaging/assets-src/skills/viz-legal-courseware-master/scripts/notes.py
+67df1bff0b65be2c8cb6fba2c94223fa1496e587a43eee2708ee1b9fd32cd9f0  packaging/assets-src/skills/viz-legal-courseware-master/scripts/paths.py
+fc94772b52fd920e2ea5355e16e1a2ce2e6e006364fee3dfb692fed5bcb29386  packaging/assets-src/skills/viz-legal-courseware-master/scripts/prov.py
+cd483bec9ef92fe49df726a79ff49723f80b6469a3dfc81fd78d5bc1fda7c6eb  packaging/assets-src/skills/viz-legal-courseware-master/scripts/safewrite.py
+01f4d1412978d22fb844e0c6ddd62e49be606baed10b3d6f0dd54579ecc469a3  packaging/assets-src/skills/viz-legal-courseware-master/scripts/studio.py
+7833546dfd9b5fb77ad67f68f5c6de28d77b75e7bd17d4643e3660150f6770ac  packaging/assets-src/skills/viz-legal-courseware-master/scripts/svgimport.py
+5abf34af87040bc1567470782816d74f445a18f6fa8857ae6c63d6fe5e190492  packaging/assets-src/skills/viz-legal-courseware-master/scripts/template_read.py
+1bcd08162efbe053d5a117759c5b7856a39ce1876bad7444e84551acc5b1795a  packaging/assets-src/skills/viz-legal-courseware-master/tests/fixtures/v2-numbered.svg
+8685831233521ece80d9e2d1d467f8d43d6508171d8416376ed2abf3552abe2c  packaging/assets-src/skills/viz-legal-courseware-master/tests/fixtures/v4-brief.svg
+683503d48f5d3ac90a0b11a0de825271c7de2f91776e929c9a7377ca11087d64  packaging/assets-src/skills/viz-legal-courseware-master/tests/golden/slides.json
+bceaf94c8ff77a6a2ed87ea4ba1f164f784b99beef27f89b3f5ec2ea832627d5  packaging/assets-src/skills/viz-legal-courseware-master/tests/run_checks.py
 fbe217fc33c3978a37f6c31960ded093e67aba6cd41236df0369314ffcf193be  packaging/assets-src/skills/viz-legal-relation-master/.gitignore
 7c97aff257626902e5abd311e84c4058749b8a7028c3564435b045a4bb31b7c0  packaging/assets-src/skills/viz-legal-relation-master/CHANGELOG.md
 8486a10c4393cee1c25392769ddd3b2d6c242d6ec7928e1414efff7dfb2f07ef  packaging/assets-src/skills/viz-legal-relation-master/LICENSE.txt

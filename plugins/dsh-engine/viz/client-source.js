@@ -7,6 +7,7 @@ import {SelfprintPanel} from './client/src/selfprint.tsx'
 import {SceneLibrary} from './client/src/scene-library.tsx'
 import { ChartDirectory } from './client/src/chart-directory.tsx'
 import { mountFactBoard } from './client/upstream/viz-fact-board.js'
+import { mountCourseware } from './client/upstream/viz-courseware.js'
   const h = React.createElement, { useEffect, useRef, useState } = React
   const types = { timeline: '时间线与期间图', relation_graph: '关系图', flowchart: '流程图' }
   const formats = { svg: '矢量图 SVG', html: '离线 HTML', drawio: '可编辑 draw.io', vsdx: '可编辑 Visio', mmd: 'Mermaid 源码', pptx: '可编辑 PowerPoint', trace: '来源索引' }
@@ -24,14 +25,17 @@ import { mountFactBoard } from './client/upstream/viz-fact-board.js'
     const [closed,setClosed]=useState(null)
     // P09-W05（A0414）：在 jv-tabs nav 后加按钮「呈报简表」，置 state nlvTab='brief'，
     // 渲染 BriefSection（事实/争点选择→生成→导出→预览/下载）；默认仍为可视化图件页。
+    // P13-W179：加第三个页签「课件画布」→ CoursewareSection（建 job → mountCourseware 挂原 V7 画布）。
     const [nlvTab,setNlvTab]=useState('main')
     const nav=h('nav',{className:'jv-tabs','aria-label':'可视化视图'},
       h('button',{type:'button','aria-pressed':nlvTab==='main',onClick:()=>setNlvTab('main')},'可视化图件'),
-      h('button',{type:'button','aria-pressed':nlvTab==='brief',onClick:()=>setNlvTab('brief')},'呈报简表'))
-    if(caseId&&closed!==caseId&&nlvTab!=='brief')return h(React.Fragment,null,nav,h(case-ref,{caseId,key:caseId,onClose:()=>setClosed(caseId)}))
+      h('button',{type:'button','aria-pressed':nlvTab==='brief',onClick:()=>setNlvTab('brief')},'呈报简表'),
+      h('button',{type:'button','aria-pressed':nlvTab==='courseware',onClick:()=>setNlvTab('courseware')},'课件画布'))
+    if(caseId&&closed!==caseId&&nlvTab!=='brief'&&nlvTab!=='courseware')return h(React.Fragment,null,nav,h(case-ref,{caseId,key:caseId,onClose:()=>setClosed(caseId)}))
     return h(React.Fragment,null,
       nav,
       nlvTab==='brief'?h(BriefSection,{key:'brief-'+props?.activeThreadId,threadId:props?.activeThreadId,caseId}):
+      nlvTab==='courseware'?h(CoursewareSection,{key:'courseware-'+props?.activeThreadId,threadId:props?.activeThreadId,caseId}):
       h(React.Fragment,null,
       props?.navigationTarget?.caseId||props?.caseId?h('button',{onClick:()=>setClosed(null)},'返回本案可视化板'):
         h('form',{className:'jv-page',onSubmit:e=>{e.preventDefault();setClosed(null);setEntered(e.currentTarget.elements.caseId.value.trim())}},
@@ -369,6 +373,56 @@ function FactBoardSection({threadId,caseId}){
     error&&h('p',{role:'alert',className:'jv-error'},error),
     notice&&h('p',{role:'status',className:'jv-notice'},notice),
     h('div',{ref:host,style:{height:'72vh',border:'1px solid var(--ds-border)',borderRadius:'8px'}}))
+}
+
+/* P13-W179 课件画布页签：按钮建 job（POST /api/juscite-viz/courseware/start）→ mountCourseware 挂到本页容器；
+ * 保存/导出走 /command 白名单四命令（open/save/compose/export），DOCX 目标格式由服务端走现 docs 真正 DOCX
+ * 通道（/write/export from-markdown）；产物经 /artifact（jobId+文件名白名单）取回；金额字段回填由
+ * viz-courseware.js 用 calc 整数分（parseYuanToCents/centsToYuanString）换算，零浮点。 */
+function CoursewareSection({threadId}){
+  const [jobId,setJobId]=useState('')
+  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('')
+  const host=useRef(null),ctrl=useRef(null)
+  const ask=async(action,body)=>{
+    const response=await (window.jusciteRuntimeRequest||window.dsGui.runtimeRequest)('/v1/dsh/plugin-api/api/juscite-viz/courseware/'+action,body===undefined?'GET':'POST',body===undefined?undefined:JSON.stringify(body))
+    let value=null
+    try{value=JSON.parse(response.body)}catch(e){}
+    if(!response.ok)throw new Error((value&&(value.message||value.error))||'课件操作未完成')
+    return value||{}
+  }
+  async function start(){
+    setBusy(true);setError('');setNotice('')
+    try{
+      const value=await ask('start',{title:'未命名课件'})
+      setJobId(value.jobId);setNotice('已建课件作业：'+value.jobId)
+    }catch(e){setError(e.message||'建立课件作业未完成')}finally{setBusy(false)}
+  }
+  useEffect(()=>{
+    if(!jobId||!host.current)return
+    const job=jobId
+    const api={
+      open:()=>ask('command',{jobId:job,command:'open'}),
+      save:async({base,deck})=>{
+        const value=await ask('command',{jobId:job,command:'save',base,deck})
+        if(value&&value.conflict)return value
+        if(value&&value.ok===false)throw new Error(value.error||value.message||'保存失败')
+        return value
+      },
+      compose:q=>ask('command',{jobId:job,command:'compose',...q}),
+      export:q=>ask('command',{jobId:job,command:'export',...q}),
+      download:name=>ask('artifact?'+new URLSearchParams({jobId:job,name})),
+      cancel:()=>ask('status',{jobId:job,cancel:true}),
+    }
+    try{ctrl.current=mountCourseware(host.current,api)}catch(e){setError(e.message||'课件画布装载失败')}
+    return ()=>{ctrl.current?.destroy?.();ctrl.current=null}
+  },[jobId])
+  return h('section',{className:'jv-page','data-courseware-section':'true'},
+    h('h2',null,'课件画布'),
+    h('p',{className:'jv-muted'},'原 V7 课件画布：拖卡/吸附/撤销/换页/自动保存；同页冲突三栏由您选择、异页自动合并；导出经本机白名单命令（PPTX/DOCX/CSV），DOCX 走现真正 DOCX 通道，CSV 仍标 CSV。'),
+    !jobId&&h('div',{className:'jv-actions'},h('button',{type:'button',className:'jv-primary',disabled:busy,onClick:start},busy?'正在建立…':'新建课件作业')),
+    error&&h('p',{role:'alert',className:'jv-error'},error),
+    notice&&h('p',{role:'status',className:'jv-notice'},notice),
+    h('div',{ref:host,style:{minHeight:'660px',border:'1px solid var(--ds-border)',borderRadius:'8px',overflow:'hidden'}}))
 }
 
 function AdvancedScripts({threadId}){

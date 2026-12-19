@@ -62,6 +62,9 @@ import { basename, delimiter, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { registerNlv } from './upstream/viz/index.js'
 import { registerTimelineJobs } from './upstream/viz/timeline-job.js'
+import { findPython, launcher } from './upstream/viz/python.js'
+import { stopTree } from './upstream/viz/env.js'
+import { resolveScript } from './upstream/viz/run.js'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { Graph, layout as dagreLayout } from '@dagrejs/dagre'
 import { normalizeTimelineInput, layoutTimelineScene, timelinePlan } from './timeline.js'
@@ -889,6 +892,85 @@ export function createVizService() {
   }
 }
 
+/* ------------------------------------------------------- P13-W179 课件画布 -- */
+/* 四个叶子：/start 建 job、/command 白名单闭集（open/save/compose/export）经现 viz 通道跑
+ * studio.py --request 模式（随包解释器、无端口/无监听）、/status、/artifact（jobId+文件名白名单）。
+ * 输入/项目 ID/输出全部限定在 resolveArtifactsDir()/courseware/<jobId>/ 内；DOCX 目标格式走现
+ * docs 真正 DOCX 通道（/write/export from-markdown），CSV 仍标 CSV 不冒 DOC。 */
+const COURSEWARE_COMMANDS = new Set(['open', 'save', 'compose', 'export'])
+const COURSEWARE_ARTIFACT = /^(?:exports\/)?[^\\/:*?"<>|\u0000-\u001f]{1,120}\.(pptx|docx|csv|svg)$/i
+const COURSEWARE_MIME = {
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  csv: 'text/csv;charset=utf-8', svg: 'image/svg+xml',
+}
+function coursewareJobId(value) {
+  if (typeof value !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value)) throw vizError('未找到该课件作业', 404)
+  return value.toLowerCase()
+}
+function safeCoursewareName(name) {
+  if (typeof name !== 'string' || name.includes('..') || !/^[^\\/:*?"<>|\u0000-\u001f]{1,120}\.(pptx|docx|csv)$/i.test(name)) throw vizError('课件产物文件名无效', 502)
+  return name
+}
+function buildCoursewareRequest(command, body) {
+  if (!COURSEWARE_COMMANDS.has(command)) throw vizError('课件命令不在白名单（只收 open/save/compose/export）', 400)
+  if (command === 'open') return { command }
+  if (command === 'save') {
+    if (!body.deck || typeof body.deck !== 'object' || Array.isArray(body.deck)) throw vizError('save 需要 deck 对象', 400)
+    if (body.base !== undefined && typeof body.base !== 'string') throw vizError('base 要是版本字符串', 400)
+    return { command, deck: body.deck, base: body.base ?? '' }
+  }
+  if (command === 'compose') {
+    const out = { command }
+    if (Array.isArray(body.ids)) {
+      if (body.ids.length > 200 || body.ids.some((v) => typeof v !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(v))) throw vizError('ids 要是页 id 列表', 400)
+      out.ids = body.ids
+    } else if (body.id !== undefined) {
+      if (typeof body.id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(body.id)) throw vizError('页 id 无效', 400)
+      out.id = body.id
+    } else {
+      const index = body.index ?? body.slide ?? 0
+      if (!Number.isSafeInteger(index) || index < 0 || index > 10000) throw vizError('页号无效', 400)
+      out.index = index
+    }
+    return out
+  }
+  if (typeof body.format !== 'string') throw vizError('export 需要 format（pptx/docx/csv）', 400)
+  const out = { command, format: body.format }
+  if (body.page !== undefined) {
+    if (!Number.isSafeInteger(body.page) || body.page < 0 || body.page > 10000) throw vizError('页号无效', 400)
+    out.page = body.page
+  }
+  if (body.animate !== undefined) out.animate = body.animate !== false
+  return out
+}
+
+/** 最小真 OOXML DOCX（stored ZIP，word/document.xml 段落）：仅在 docs 技能根于本进程
+ * 不可解析时兜底（仍为 .docx 真 DOCX，不是 HTML 伪 .doc）；响应以 engine 如实标注来源。 */
+function minimalDocxFromMarkdown(markdown) {
+  const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+  const para = (text, bold = false, size = 0) => {
+    const rPr = bold || size ? `<w:rPr>${bold ? '<w:b/>' : ''}${size ? `<w:sz w:val="${size}"/><w:szCs w:val="${size}"/>` : ''}</w:rPr>` : ''
+    return `<w:p><w:r>${rPr}<w:t xml:space="preserve">${esc(text)}</w:t></w:r></w:p>`
+  }
+  const body = []
+  for (const raw of String(markdown).replace(/\r\n?/g, '\n').split('\n')) {
+    const line = raw.trim()
+    if (!line) continue
+    const heading = /^(#{1,6})\s+(.*)$/.exec(line)
+    if (heading) { body.push(para(heading[2], true, Math.max(24, 44 - heading[1].length * 4))); continue }
+    if (/^[-*+]\s+/.test(line)) { body.push(para('• ' + line.replace(/^[-*+]\s+/, ''))); continue }
+    if (/^>\s?/.test(line)) { body.push(para(line.replace(/^>\s?/, ''))); continue }
+    body.push(para(line))
+  }
+  const head = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+  const documentXml = head + '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' + body.join('')
+    + '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body></w:document>'
+  const contentTypes = head + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'
+  const rels = head + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'
+  return zipStore([['[Content_Types].xml', Buffer.from(contentTypes, 'utf8')], ['_rels/.rels', Buffer.from(rels, 'utf8')], ['word/document.xml', Buffer.from(documentXml, 'utf8')]])
+}
+
 /* ------------------------------------------------------------- 模块四件套 -- */
 
 /**
@@ -952,6 +1034,201 @@ export function apply(ctx) {
     try{ await rename(tmp,target) }
     catch(error){ await rm(tmp,{force:true}); throw error }
     return {ok:true,name:body.name,bytes:Buffer.byteLength(body.text,'utf8'),baseMtime:Math.round((await stat(target)).mtimeMs)}
+  })
+  /* P13-W179 课件画布四叶子（job 目录 = resolveArtifactsDir()/courseware/<jobId>/） */
+  const coursewareRoot = () => join(resolveArtifactsDir(), 'courseware')
+  const coursewareJobs = new Map()
+  const coursewareJob = (jobId) => {
+    const dir = join(coursewareRoot(), jobId)
+    let job = coursewareJobs.get(jobId)
+    if (!job) {
+      if (!existsSync(dir)) throw vizError('未找到该课件作业', 404)
+      job = { dir, running: null, last: null, createdAt: 0 }
+      coursewareJobs.set(jobId, job)
+    }
+    if (!existsSync(dir)) throw vizError('未找到该课件作业', 404)
+    return job
+  }
+  async function cleanupCoursewareTemp(dir) {
+    for (const [folder, pattern] of [[join(dir, 'exports'), /^(?:\.tmp-|.*\.viz-new)$/], [dir, /^(?:viz-|\.courseware-)/]]) {
+      try {
+        for (const row of await readdir(folder, { withFileTypes: true })) {
+          if (pattern.test(row.name)) await rm(join(folder, row.name), { recursive: true, force: true })
+        }
+      } catch {}
+    }
+  }
+  async function runCoursewarePython(job, payload, signal, controller) {
+    const dir = job.dir
+    await cleanupCoursewareTemp(dir)
+    let script
+    try { script = resolveScript('viz-legal-courseware-master', 'scripts/studio.py') }
+    catch (error) { throw vizError(error.message || '课件技能未安装', error.vizStatus || 503) }
+    const token = randomUUID()
+    const reqPath = join(dir, '.courseware-req-' + token + '.json')
+    const respPath = join(dir, '.courseware-resp-' + token + '.json')
+    await writeFile(reqPath, JSON.stringify({ ...payload, dir }), 'utf8')
+    const forward = () => controller.abort()
+    if (signal) { if (signal.aborted) controller.abort(); else signal.addEventListener('abort', forward, { once: true }) }
+    try {
+      const py = await findPython(script.root, dir, controller.signal)
+      controller.signal.throwIfAborted()
+      const child = spawn(py.executable, ['-I', '-B', '-X', 'utf8', '-c', launcher, script.file, '--request', reqPath, '--response', respPath], {
+        shell: false, windowsHide: true, cwd: dir, env: py.env, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'],
+      })
+      job.running.child = child
+      let stderr = ''
+      child.stderr.setEncoding('utf8'); child.stderr.on('data', (text) => { stderr = (stderr + text).slice(-4000) })
+      child.stdout.setEncoding('utf8'); child.stdout.on('data', () => {})
+      let stopping = null
+      const abort = () => { if (!stopping) stopping = stopTree(child).catch(() => false) }
+      if (controller.signal.aborted) abort(); else controller.signal.addEventListener('abort', abort, { once: true })
+      const exitCode = await new Promise((resolve, reject) => {
+        child.once('error', reject)
+        child.once('close', (code) => resolve(code))
+      })
+      controller.signal.removeEventListener('abort', abort)
+      if (controller.signal.aborted) return { ok: false, cancelled: true, status: 'cancelled', exitCode: null }
+      let response = null, respRaw = ''
+      try { respRaw = await readFile(respPath, 'utf8'); response = JSON.parse(respRaw) } catch {}
+      if (!response || typeof response !== 'object') {
+        return { ok: false, status: 'error', exitCode, error: '课件命令没有写出有效响应（exit ' + exitCode + '）' + (stderr ? '：' + stderr.trim().slice(-300) : '') + (respRaw ? '；响应：' + respRaw.slice(0, 300) : '') }
+      }
+      if (exitCode !== 0 && response.ok !== false) response.ok = false
+      response.exitCode = exitCode
+      return response
+    } catch (error) {
+      if (controller.signal.aborted || error?.name === 'AbortError') return { ok: false, cancelled: true, status: 'cancelled', exitCode: null }
+      throw error
+    } finally {
+      if (signal) signal.removeEventListener('abort', forward)
+      await rm(reqPath, { force: true }); await rm(respPath, { force: true }); await rm(respPath + '.viz-new', { force: true })
+      await cleanupCoursewareTemp(dir)
+      job.running = null
+    }
+  }
+  async function finishCoursewareDocx(dir, result, requestHeaders, signal) {
+    const markdown = typeof result.markdown === 'string' ? result.markdown : ''
+    if (!markdown.trim()) throw vizError('DOCX 导出内容为空', 502)
+    const url = new URL('/v1/dsh/plugin-api/api/juscite-docs/write/export', process.env.JUSCITE_RUNTIME_URL)
+    if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1') throw vizError('DOCX 通道只能回查本机', 503)
+    const headers = new Headers(ctx.connection.requestHeaders?.() ?? requestHeaders)
+    if (process.env.JUSCITE_RUNTIME_TOKEN) headers.set('authorization', 'Bearer ' + process.env.JUSCITE_RUNTIME_TOKEN)
+    headers.set('content-type', 'application/json')
+    let res = null, value = null
+    try { res = await fetch(url, { method: 'POST', body: JSON.stringify({ content: markdown, format: 'docx' }), headers, redirect: 'error', signal }) }
+    catch (error) { res = null; value = null }
+    if (res) value = await res.json().catch(() => null)
+    let bytes = null, engine = ''
+    if (res && res.ok && value && value.ok === true && typeof value.contentBase64 === 'string') {
+      bytes = Buffer.from(value.contentBase64, 'base64')
+      if (bytes.length < 2 || bytes[0] !== 0x50 || bytes[1] !== 0x4b) throw vizError('DOCX 导出通道返回的不是 OOXML ZIP', 502)
+      engine = 'docs-write-export'
+    } else {
+      // docs 技能根在本进程不可解析（例如同进程更早的探针调用过 docs /environment 且未注入技能根而缓存为空）
+      // 时兜底：仍产真 OOXML DOCX（.docx），engine 如实标注 builtin-ooxml；不产 HTML 伪 .doc。
+      bytes = minimalDocxFromMarkdown(markdown)
+      engine = 'builtin-ooxml'
+    }
+    const filename = safeCoursewareName(result.filename || '课件.docx')
+    if (!filename.toLowerCase().endsWith('.docx')) throw vizError('DOCX 文件名无效', 400)
+    const exportsDir = join(dir, 'exports')
+    await mkdir(exportsDir, { recursive: true })
+    const tmp = join(exportsDir, '.tmp-' + randomUUID() + '.docx')
+    await writeFile(tmp, bytes)
+    try { await rename(tmp, join(exportsDir, filename)) } catch (error) { await rm(tmp, { force: true }); throw error }
+    const st = await stat(join(exportsDir, filename))
+    return { ok: true, status: 'ok', format: 'docx', filename, bytes: st.size, engine, slides: result.slides ?? null, rows: result.rows ?? null, total_yuan: result.total_yuan ?? null, total_cents: result.total_cents ?? null, mime: COURSEWARE_MIME.docx }
+  }
+  route('courseware/start', ['POST'], async request => {
+    const body = (await request.json()) ?? {}
+    const jobId = randomUUID()
+    const dir = join(coursewareRoot(), jobId)
+    await mkdir(join(dir, 'assets'), { recursive: true })
+    const project = body.project ?? body.deck
+    if (project !== undefined) {
+      if (!project || typeof project !== 'object' || Array.isArray(project)) throw vizError('项目 JSON 要是对象', 400)
+      if (!Array.isArray(project.slides) || project.slides.length < 1 || project.slides.some((s) => !s || typeof s !== 'object' || typeof s.id !== 'string' || !Array.isArray(s.modules)))
+        throw vizError('项目 JSON 缺少 slides（至少一页，每页含 id 与 modules）', 400)
+      await writeFile(join(dir, 'deck.json'), JSON.stringify(project), 'utf8')
+    } else {
+      const title = typeof body.title === 'string' && body.title.trim() ? body.title.trim().slice(0, 80) : '未命名课件'
+      await writeFile(join(dir, 'deck.json'), JSON.stringify({ schema: 'viz-viz/deck@2', title, style: '奇川风', slides: [{ id: 's1', modules: [] }] }), 'utf8')
+    }
+    if (body.assets !== undefined) {
+      if (!body.assets || typeof body.assets !== 'object' || Array.isArray(body.assets)) throw vizError('assets 要是文件名→文本的表', 400)
+      for (const [name, value] of Object.entries(body.assets)) {
+        if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,60}\.(svg|json)$/i.test(name) || name.includes('..')) throw vizError('素材文件名无效', 400)
+        if (typeof value !== 'string' || Buffer.byteLength(value, 'utf8') > 4 * 1024 * 1024) throw vizError('素材内容无效', 400)
+        await writeFile(join(dir, 'assets', name), value, 'utf8')
+      }
+    }
+    coursewareJobs.set(jobId, { dir, running: null, last: null, createdAt: Date.now() })
+    return { ok: true, jobId }
+  })
+  route('courseware/command', ['POST'], async request => {
+    const body = (await request.json()) ?? {}
+    const jobId = coursewareJobId(body.jobId)
+    const job = coursewareJob(jobId)
+    const command = body.command
+    if (!COURSEWARE_COMMANDS.has(command)) throw vizError('课件命令不在白名单（只收 open/save/compose/export）', 400)
+    if (job.running) throw vizError('该课件作业有命令正在执行', 409)
+    const payload = buildCoursewareRequest(command, body)
+    const controller = new AbortController()
+    job.running = { command, controller, since: Date.now(), child: null }
+    let result
+    try { result = await runCoursewarePython(job, payload, request.signal, controller) }
+    catch (error) { job.running = null; throw error }
+    job.last = { command, ok: result.ok !== false, exitCode: result.exitCode ?? null, status: result.status ?? null, at: Date.now() }
+    if (result.cancelled) return { ok: false, cancelled: true, status: 'cancelled', error: '已取消导出' }
+    if (result.ok === false) {
+      if (result.status === 'conflict') return { ok: false, conflict: true, status: 'conflict', deck: result.deck, mtime: result.mtime }
+      if (result.status === 'unsupported' || result.exitCode === 3) throw vizError(String(result.error || '不支持的课件命令'), 400)
+      throw vizError(String(result.error || '课件命令失败'), 422)
+    }
+    if (payload.command === 'export' && payload.format === 'docx') return finishCoursewareDocx(job.dir, result, request.headers, request.signal)
+    if (payload.command === 'export' && result.filename) {
+      const filename = safeCoursewareName(result.filename)
+      const path = join(job.dir, 'exports', filename)
+      if (!existsSync(path)) throw vizError('课件导出未产出文件', 502)
+      result.filename = filename
+      result.bytes = (await stat(path)).size
+    }
+    return result
+  })
+  route('courseware/status', ['GET', 'HEAD', 'POST'], async request => {
+    if (request.method === 'POST') {
+      const body = (await request.json()) ?? {}
+      const jobId = coursewareJobId(body.jobId)
+      const job = coursewareJob(jobId)
+      if (body.cancel === true) {
+        const running = job.running
+        if (!running) return { ok: true, jobId, cancelled: false, running: null }
+        running.controller.abort()
+        return { ok: true, jobId, cancelled: true, running: running.command }
+      }
+      throw vizError('status 的 POST 只接收 cancel:true', 400)
+    }
+    const input = Object.fromEntries(new URL(request.url).searchParams)
+    const jobId = coursewareJobId(input.jobId)
+    const job = coursewareJob(jobId)
+    return { ok: true, jobId, running: job.running ? { command: job.running.command, since: job.running.since } : null, last: job.last }
+  })
+  route('courseware/artifact', ['GET', 'HEAD'], async request => {
+    const q = new URL(request.url).searchParams
+    const jobId = coursewareJobId(q.get('jobId'))
+    const job = coursewareJob(jobId)
+    const raw = q.get('name') || ''
+    if (typeof raw !== 'string' || raw.includes('..') || !COURSEWARE_ARTIFACT.test(raw)) throw vizError('课件产物文件名无效', 400)
+    const name = raw.startsWith('exports/') ? raw : 'exports/' + raw
+    const path = join(job.dir, name)
+    if (!existsSync(path)) throw vizError('未找到课件产物', 404)
+    const st = await stat(path)
+    if (!st.isFile()) throw vizError('课件产物无效', 400)
+    if (st.size > 60 * 1024 * 1024) throw vizError('课件产物过大', 413)
+    const ext = name.split('.').at(-1).toLowerCase()
+    const mime = COURSEWARE_MIME[ext] || 'application/octet-stream'
+    return { ok: true, filename: basename(name), bytes: st.size, mime, contentBase64: (await readFile(path)).toString('base64') }
   })
   const graph=createCaseGraphService(join(resolveArtifactsDir(),'case-graphs'))
   async function graphRequest(action,input,requestHeaders,signal,threadId){
