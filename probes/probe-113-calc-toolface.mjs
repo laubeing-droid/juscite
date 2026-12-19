@@ -142,8 +142,8 @@ console.log('[p113] M 挂载段');
     CALC_TOOLS.every((n) => externalPolicies.some(([k, p]) => k === n && p === 'on-request')),
     JSON.stringify(CALC_TOOLS.map((n) => externalPolicies.find(([k]) => k === n))));
   const calcRoutes = host.connectionFetchRoutesList().filter((r) => r.path.startsWith('/api/juscite-calc/'));
-  check('M6/计算HTTP面', '15 包 1562 个入口（P10-W04：cases 严格分析两路由 +2；P02-W15：阅卷笔录/工作日志/结案材料/历史报告/邮件模板 +5；P05-W50：knowledge 快照导入/目录/监管三面 +5；P01-W04：workspace 页图/缩略图/密码汇总/解锁/续读/块查询/视觉转录 +7；P02-W04：docs 起草 run 8+无状态/合同起草/答复草拟 12+AI 会话恢复 3+行内补全 1=+24；P03-W06：docs matrix 3+docx chat 7+docx sections 1=+11；P02-W51：docs 要素模板资产/抽取预填/模板预览 +17；P07-W02：cases 合同识别/应用/取消/查询+事实候选+阻断提示+画像健康 +6；P13-W152：docs 侧栏冻结 prepare/ask/cancel 3 + 文书事件投影 docx/chat/events 1 = +4；P13-W154：docs 版本改名/评论/历史/统计 4 路由 = +4；P06-W01：docs 矩阵抽取 runs/item/cancel/retry 4 路由 = +4；P06-W02：docs 审查矩阵 reviews/reviews item/update/delete + columns/import-workflow 5 路由 = +5；P06-W52：docs xlsx/generate 1 路由 = +1；P13-W153：docs ai/preferences + matrix/uploads/original + matrix/uploads/preview 3 路由 = +3；P06-W51：docs 矩阵内容层 matrix/columns/draft-prompt + matrix/reviews/export 2 路由 = +2；P06-W03：docs 矩阵生成/聊天 matrix/reviews/generate、generate/stop、cells/clear、cells/regenerate、chats、chats/messages 6 路由 = +6；P02-W58：docs research-export-word、report-templates、report-templates/export、case-review/draft 4 路由 + cases analysis/review-draft 1 路由 = +5），calc 原 15 条、财务 25 条及报价 3 条逐项核对',
-    host.connectionFetchRoutesList().length === 1567 &&
+  check('M6/计算HTTP面', '15 包 1562 个入口（P10-W02：workspace outbound-collect/confirm/cancel 与 docs annotations/candidates +4；P10-W04：cases 严格分析两路由 +2；P02-W15：阅卷笔录/工作日志/结案材料/历史报告/邮件模板 +5；P05-W50：knowledge 快照导入/目录/监管三面 +5；P01-W04：workspace 页图/缩略图/密码汇总/解锁/续读/块查询/视觉转录 +7；P02-W04：docs 起草 run 8+无状态/合同起草/答复草拟 12+AI 会话恢复 3+行内补全 1=+24；P03-W06：docs matrix 3+docx chat 7+docx sections 1=+11；P02-W51：docs 要素模板资产/抽取预填/模板预览 +17；P07-W02：cases 合同识别/应用/取消/查询+事实候选+阻断提示+画像健康 +6；P13-W152：docs 侧栏冻结 prepare/ask/cancel 3 + 文书事件投影 docx/chat/events 1 = +4；P13-W154：docs 版本改名/评论/历史/统计 4 路由 = +4；P06-W01：docs 矩阵抽取 runs/item/cancel/retry 4 路由 = +4；P06-W02：docs 审查矩阵 reviews/reviews item/update/delete + columns/import-workflow 5 路由 = +5；P06-W52：docs xlsx/generate 1 路由 = +1；P13-W153：docs ai/preferences + matrix/uploads/original + matrix/uploads/preview 3 路由 = +3；P06-W51：docs 矩阵内容层 matrix/columns/draft-prompt + matrix/reviews/export 2 路由 = +2；P06-W03：docs 矩阵生成/聊天 matrix/reviews/generate、generate/stop、cells/clear、cells/regenerate、chats、chats/messages 6 路由 = +6；P02-W58：docs research-export-word、report-templates、report-templates/export、case-review/draft 4 路由 + cases analysis/review-draft 1 路由 = +5），calc 原 15 条、财务 25 条及报价 3 条逐项核对',
+    host.connectionFetchRoutesList().length === 1571 &&
     [["matrix/runs","GET,HEAD,POST"],["matrix/runs/item","GET,HEAD"],["matrix/runs/cancel","POST"],["matrix/steps/retry","POST"],["ai/preferences","GET,HEAD,POST"],["matrix/uploads/original","GET,HEAD"],["matrix/uploads/preview","POST"],["matrix/reviews","GET,HEAD,POST"],["matrix/reviews/item","GET,HEAD"],["matrix/reviews/update","POST"],["matrix/reviews/delete","POST"],["matrix/columns/import-workflow","POST"],["xlsx/generate","POST"],["matrix/columns/draft-prompt","GET,HEAD,POST"],["matrix/reviews/export","POST"],["matrix/reviews/generate","POST"],["matrix/reviews/generate/stop","POST"],["matrix/cells/clear","POST"],["matrix/cells/regenerate","POST"],["matrix/chats","GET,HEAD,POST"],["matrix/chats/messages","GET,HEAD"],["research-export-word","POST"],["report-templates","GET,HEAD"],["report-templates/export","POST"],["case-review/draft","POST"]].every(([path,methods])=>{
       const routes=host.connectionFetchRoutesList().filter(r=>r.path==='/api/juscite-docs/'+path)
       return routes.length===1 && routes[0].methods.join(',')===methods
@@ -252,6 +252,16 @@ console.log('[p113] M 挂载段');
     ].every(([path,methods])=>{
       const routes=host.connectionFetchRoutesList().filter(r=>r.path==='/api/juscite-'+path)
       return routes.length===1 && routes[0].methods.join(',')===methods
+    }) &&
+    [
+      ["annotations/candidates","POST"]
+    ].every(([path,methods])=>{
+      const routes=host.connectionFetchRoutesList().filter(r=>r.path==='/api/juscite-docs/'+path)
+      return routes.length===1 && routes[0].methods.join(',')===methods
+    }) &&
+    ["privacy/outbound-collect","privacy/outbound-confirm","privacy/outbound-cancel"].every((path)=>{
+      const routes=host.connectionFetchRoutesList().filter(r=>r.path==='/api/juscite-workspace/'+path)
+      return routes.length===1 && routes[0].methods.join(',')==='POST'
     }) &&
     [
       ["cases/evidence-workbench/items","POST"],

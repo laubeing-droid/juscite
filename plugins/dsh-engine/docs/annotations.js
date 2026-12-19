@@ -39,6 +39,13 @@ const annotationError = (code, message, status = 400) =>
 
 const str = (value) => (typeof value === 'string' ? value.trim() : '')
 
+/** K0518 候选实体组白名单（与 workspace 隐私敏感类型同表；不引第二 PII 模型/正则）。 */
+export const CANDIDATE_ENTITY_GROUPS = Object.freeze([
+  'person_name', 'organization', 'case_number', 'id_card', 'mobile', 'landline',
+  'bank_card', 'email', 'address', 'passport', 'credit_code', 'vehicle_plate',
+  'secret', 'face', 'seal',
+])
+
 /** 随包资产定位（与 ocr-pipeline.js 同款惯例：打包资源面 → 源码检出树）。 */
 function assetsRoot() {
   for (let dir = dirname(workerPath); ; dir = dirname(dir)) {
@@ -405,6 +412,13 @@ export function mountAnnotations(ctx, { db, apiRoute, json, defineTool: define =
     return { ok: true, annotation: toAnnotation(row) }
   }))
 
+  // P10-W02（K0518）：确认后的模型/派生 PII 候选标注登记（dryRun=预览不落笔）。
+  const candidateWriter = createCandidateAnnotations({ db, docs })
+  apiRoute('/annotations/candidates', ['POST'], respond(async (request) => {
+    const body = (await request.json()) ?? {}
+    return candidateWriter.addCandidateAnnotations(body)
+  }))
+
   apiRoute('/annotations/region-image', ['GET', 'HEAD'], respond(async (request) => {
     const url = new URL(request.url)
     const bboxParam = url.searchParams.get('bbox')
@@ -738,7 +752,99 @@ export function createAnnotationsService({ db, docs }) {
     visible.get(doc.id) !== doc.revision ? [] : db.prepare(`SELECT * FROM doc_annotations
       WHERE analysis_id=? AND manifest_id=? AND source_revision=? AND document_id=? AND revision=? ORDER BY page,id`)
       .all(manifest.analysisId,manifest.manifestId,doc.revision,doc.id,doc.revision).map(toAnnotation))
-  return { carryVersion, propose, humanAnnotations, importFromAnalysis, analysisAnnotations }
+  const candidateWriter = createCandidateAnnotations({ db, docs })
+  return { carryVersion, propose, humanAnnotations, importFromAnalysis, analysisAnnotations, addCandidateAnnotations: candidateWriter.addCandidateAnnotations }
+}
+
+/**
+ * P10-W02（K0518 / G041）：模型/派生敏感候选标注登记（用户确认后落盘）。
+ * - 按 docId/revision/offset 写入当前版本 doc_annotations 用户注候选行；
+ * - 未知 entity 组具名报错（annotation_entity_group_unknown），不静默跳过；
+ * - start/end 须为当前版本正文范围内整数且 start < end，无效 span 跳过并记 skipped；
+ * - dryRun 只校验不落笔（written:0）；同 (document,revision,annotation_id) 重复跳过；
+ * - 模型候选一律不自动确认（payload.status='pending-human-review', autoConfirmed:false）；
+ * - 返回 { ok, docId, revision, dryRun, written, wouldWrite, skipped }，written=实际落盘行数。
+ */
+export function createCandidateAnnotations({ db, docs }) {
+  const readable = (documentId) => {
+    let document
+    try { document = docs.getDocument(str(documentId)) } catch {
+      throw annotationError('annotation_forbidden', '当前用户对该文书无读取授权', 403)
+    }
+    return document
+  }
+  const addCandidateAnnotations = (input = {}) => {
+    const document = readable(input?.docId ?? input?.document_id)
+    const revision = input?.revision === undefined || input?.revision === null || input?.revision === ''
+      ? Number(document.revision) : Number(input.revision)
+    if (!Number.isSafeInteger(revision) || revision < 1) {
+      throw annotationError('annotation_revision_not_found', '文书版本号无效', 404)
+    }
+    if (revision !== Number(document.revision)) {
+      throw annotationError('annotation_revision_readonly', '候选标注只登记在文书当前版本；历史版本只读', 409)
+    }
+    if (!Array.isArray(input?.candidates)) {
+      throw annotationError('annotation_candidates_invalid', 'candidates 须为数组', 400)
+    }
+    if (input.candidates.length > 5000) {
+      throw annotationError('annotation_candidates_invalid', 'candidates 超过单次上限', 400)
+    }
+    const text = String(document.content ?? '')
+    const dryRun = input?.dryRun === true
+    const skipped = [], accepted = [], seen = new Set()
+    input.candidates.forEach((candidate, index) => {
+      if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) {
+        skipped.push({ index, reason: 'invalid_candidate' }); return
+      }
+      const group = str(candidate.type ?? candidate.entity_group ?? candidate.entityType ?? candidate.entity)
+      if (!CANDIDATE_ENTITY_GROUPS.includes(group)) {
+        throw annotationError('annotation_entity_group_unknown', '第 ' + (index + 1) + ' 条候选的 entity 组未知：' + (group || '(空)'), 400)
+      }
+      const start = candidate.start ?? candidate.offset?.[0]
+      const end = candidate.end ?? candidate.offset?.[1]
+      if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end <= start || end > text.length) {
+        skipped.push({ index, reason: 'span_out_of_range', type: group, start, end }); return
+      }
+      const quote = candidate.quote ?? candidate.text
+      if (quote !== undefined && String(quote) !== text.slice(start, end)) {
+        skipped.push({ index, reason: 'quote_mismatch', type: group }); return
+      }
+      if (candidate.pendingOnly === false || candidate.autoConfirm === true) {
+        skipped.push({ index, reason: 'auto_confirm_forbidden', type: group }); return
+      }
+      const key = group + '|' + start + '|' + end
+      if (seen.has(key)) { skipped.push({ index, reason: 'duplicate_candidate', type: group }); return }
+      seen.add(key)
+      accepted.push({ index, type: group, start, end, annotationId: str(candidate.annotationId ?? candidate.annotation_id) || ('cand-' + group + '-' + start + '-' + end) })
+    })
+    let written = 0
+    if (!dryRun) {
+      const insert = db.prepare(`INSERT INTO doc_annotations
+        (id, document_id, revision, annotation_id, kind, page, bbox_json, parser_version, payload_json, created_at)
+        VALUES (?, ?, ?, ?, 'user', ?, 'null', '', ?, ?)`)
+      const existing = db.prepare("SELECT 1 FROM doc_annotations WHERE document_id = ? AND revision = ? AND annotation_id = ? AND kind = 'user' AND analysis_id IS NULL")
+      for (const item of accepted) {
+        if (existing.get(document.id, revision, item.annotationId)) {
+          skipped.push({ index: item.index, reason: 'duplicate_annotation', type: item.type }); continue
+        }
+        const payload = {
+          type: item.type, label: item.type, start: item.start, end: item.end,
+          text: text.slice(item.start, item.end), status: 'pending-human-review', autoConfirmed: false, candidate: true,
+        }
+        try {
+          insert.run('da-' + randomUUID(), document.id, revision, item.annotationId, 1, JSON.stringify(payload), new Date().toISOString())
+          written += 1
+        } catch (error) {
+          if (String(error?.message || '').includes('UNIQUE')) {
+            skipped.push({ index: item.index, reason: 'duplicate_annotation', type: item.type }); continue
+          }
+          throw error
+        }
+      }
+    }
+    return { ok: true, docId: document.id, document_id: document.id, revision, dryRun, written, wouldWrite: accepted.length, skipped }
+  }
+  return { addCandidateAnnotations }
 }
 
 /**

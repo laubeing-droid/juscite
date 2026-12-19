@@ -37,8 +37,28 @@ export function sanitizeTexts(parts){
  return {texts,aliases}
 }
 
+/** P10-W02：清洁标题只保留结构称呼与文件名主干，敏感项沿用同一 sanitizeTexts 规则。 */
+export function cleanOutboundTitle(value){
+ const raw=String(value??'').replace(/[\r\n\t]+/g,' ').trim().slice(0,160)
+ if(!raw)return '未命名材料'
+ try{return sanitizeTexts([raw]).texts[0]||'未命名材料'}catch{return '未命名材料'}
+}
+
+/** P10-W02：把 collectOutbound 的 ready 包装配成待送文本：只含已签副本引用、复核派生文字与清洁标题。 */
+export function outboundPromptText(packet){
+ if(!packet||packet.ready!==true)return ''
+ const titles=(Array.isArray(packet.titles)?packet.titles:[]).map(item=>String(item?.title??'')).filter(Boolean)
+ const copies=(Array.isArray(packet.confirmedCopies)?packet.confirmedCopies:[]).map(copy=>copy.sourceId+'@'+copy.sourceRevision+':'+copy.documentId)
+ return ['【已签副本引用】'+copies.join('；'),'【清洁标题】'+titles.join('；'),'【复核派生文字】',String(packet.derivedText??'')].join('\n')
+}
+
+const mountedPrivacyControls=new WeakMap()
+
+/** 同插件内其它模块（intake/research）在请求期取当前挂载的 privacy-control 服务。 */
+export function privacyControlFor(ctx){return mountedPrivacyControls.get(ctx)||null}
+
 export function createPrivacyControl({dataDir,keychain,documentReview,invokePrivacy,sources,privacyService,modelText}){
- const shutdown=new AbortController(),prepared=new Map()
+ const shutdown=new AbortController(),prepared=new Map(),outboundReceipts=new Map()
 
  const rules=createPrivacyRulesOwner(documentReview),vault=createPrivacyVaultCompatibility({dataDir,keychain}),{store,cipher,audit}=vault,pendingReview=new Map(),legacyReviews=new Map()
  if(!store.db.prepare('PRAGMA table_info(pending_ai_request)').all().some(column=>column.name==='revision'))store.db.exec('ALTER TABLE pending_ai_request ADD COLUMN revision INTEGER NOT NULL DEFAULT 1')
@@ -56,6 +76,39 @@ export function createPrivacyControl({dataDir,keychain,documentReview,invokePriv
  const decode=async value=>{try{return JSON.parse((await cipher.decrypt(Buffer.from(value.prompt_cipher,'base64'),'pending-ai:'+value.id)).toString('utf8'))}catch(failure){fail(safeFailure(failure),503)}}
  const dto=value=>({id:value.id,scope:value.scope,sessionId:value.session_id,modelId:value.model_id,revision:value.revision,createdAt:value.created_at,updatedAt:value.updated_at,legacy:!current(value),migratedFrom:value.migration_source_id||null,migratedTo:store.db.prepare('SELECT id FROM pending_ai_request WHERE migration_source_id=?').get(value.id)?.id||null,deliveryAvailable:false,requiresCurrentReview:true})
  const savePayload=async(value,payload,kind)=>{const encrypted=(await cipher.encrypt(Buffer.from(JSON.stringify(payload)),'pending-ai:'+value.id)).toString('base64');store.db.exec('BEGIN IMMEDIATE');try{const changed=store.db.prepare('UPDATE pending_ai_request SET prompt_cipher=?,revision=revision+1,updated_at=? WHERE id=? AND revision=?').run(encrypted,Date.now(),value.id,value.revision);if(!changed.changes)fail('privacy_pending_revision_conflict',409);audit(kind,value.id,{attachmentCount:payload.attachments.length});store.db.exec('COMMIT')}catch(failure){store.db.exec('ROLLBACK');throw failure}return dto(row(value.id))}
+ const outboundCollect=async(value,payload,request)=>{
+  const blocked=[],confirmedCopies=[],titles=[];let derivedText=null
+  const promptKey='pending:'+value.id,promptTitle=cleanOutboundTitle(value.scope==='document'?'待发原格式材料':'待发文字材料')
+  if(!payload.review?.documentId)blocked.push({sourceId:promptKey,role:'prompt',reason:'privacy_review_required'})
+  else{
+   let review
+   try{review=await invokePrivacy('document-collect',{documentId:payload.review.documentId},request)}
+   catch(failure){review=null;blocked.push({sourceId:promptKey,role:'prompt',reason:safeFailure(failure)})}
+   if(review){
+    if(review.status==='done'&&review.deliveryAvailable===true&&typeof review.downloadUrl==='string'&&review.downloadUrl){
+     if(typeof review.sanitizedText==='string'&&review.sanitizedText){
+      derivedText=review.sanitizedText
+      confirmedCopies.push({sourceId:promptKey,role:'prompt',artifactId:String(payload.review.documentId),documentId:String(payload.review.documentId),sourceRevision:String(payload.review.documentId),downloadUrl:review.downloadUrl,title:promptTitle})
+      titles.push({sourceId:promptKey,title:promptTitle})
+     }else blocked.push({sourceId:promptKey,role:'prompt',reason:'privacy_derived_text_unavailable'})
+    }else blocked.push({sourceId:promptKey,role:'prompt',reason:review.reason||review.error||(review.status==='done'?'privacy_delivery_unavailable':'privacy_review_'+String(review.status||'required'))})
+   }
+  }
+  for(const attachment of payload.attachments??[]){
+   let item
+   try{item=await sources.collect({id:attachment.sourceId},request)}
+   catch(failure){blocked.push({sourceId:attachment.sourceId,role:'attachment',reason:safeFailure(failure)});continue}
+   const delivery=item.delivery??{},source=item.source??{},title=cleanOutboundTitle(source.displayName||attachment.sourceId)
+   const stale=delivery.reason==='source_revision_changed'||delivery.status==='stale_source'||Boolean(attachment.lineage&&source.lineage&&JSON.stringify(attachment.lineage)!==JSON.stringify(source.lineage))
+   if(stale){blocked.push({sourceId:attachment.sourceId,role:'attachment',reason:'source_revision_changed'});continue}
+   if(delivery.status==='done'&&delivery.deliveryAvailable===true&&typeof delivery.downloadUrl==='string'&&delivery.downloadUrl){
+    const documentId=String(delivery.documentId||source.reviewRef||source.id),sourceRevision=source.lineage?.docRevision??source.sha256??source.id
+    confirmedCopies.push({sourceId:attachment.sourceId,role:'attachment',artifactId:documentId,documentId,sourceRevision,downloadUrl:delivery.downloadUrl,title})
+    titles.push({sourceId:attachment.sourceId,title})
+   }else blocked.push({sourceId:attachment.sourceId,role:'attachment',reason:delivery.reason||(delivery.status==='done'?'privacy_delivery_unavailable':'privacy_review_'+String(delivery.status||'required'))})
+  }
+  return{ready:blocked.length===0&&confirmedCopies.length>0&&typeof derivedText==='string'&&derivedText.length>0,confirmedCopies,derivedText,titles,blocked}
+ }
  const service={
   rules,vault,scopes,
   reviewCandidates:(input,request)=>scopes.reviewCandidates(input,request,reviewOwner()),
@@ -69,6 +122,85 @@ export function createPrivacyControl({dataDir,keychain,documentReview,invokePriv
    restoredReferences:{status:'requires-owner-validation',unavailable:'interrupted/current-review-required',automaticOriginalRecovery:false}}),
   state:()=>({rules:rules.state(),vault:vault.state(),legacyRulesApplied:false,contexts:'encrypted-scoped-rules',ruleScopes:['global','context','source'],pendingResume:'signed-local-deliveries-only',automaticCloudSend:false}),
   readiness:()=>reviewOwner().readiness(true),
+  async collectOutbound(input,request){
+   const value=row(input?.pendingId??input?.id),payload=await decode(value)
+   if(!current(value))fail('privacy_legacy_pending_requires_current_review',409)
+   const packet=await outboundCollect(value,payload,request),issuedAt=new Date().toISOString()
+   const prior=payload.outbound&&typeof payload.outbound==='object'?payload.outbound:{}
+   const requestId=typeof prior.requestId==='string'&&!prior.cancelledAt?prior.requestId:'outbound_'+randomUUID().replaceAll('-','')
+   const mappingRef=typeof prior.mappingRef==='string'&&prior.mappingRef?prior.mappingRef:'mapping_'+randomUUID().replaceAll('-','')
+   const targets=packet.confirmedCopies.map(({sourceId,role,artifactId,documentId,sourceRevision,title})=>({sourceId,role,artifactId,documentId,sourceRevision,title}))
+   let pendingRow=value
+   if(prior.requestId!==requestId||prior.mappingRef!==mappingRef||JSON.stringify(prior.copies)!==JSON.stringify(targets)||prior.ready!==packet.ready){
+    payload.outbound={requestId,mappingRef,issuedAt,requestedAt:typeof prior.requestedAt==='string'?prior.requestedAt:issuedAt,copies:targets,ready:packet.ready}
+    pendingRow=await savePayload(value,payload,'privacy.pending.outbound.collect')
+   }
+   return{pendingId:value.id,pendingRevision:pendingRow.revision,requestId,mappingRef,ready:packet.ready,confirmedCopies:packet.confirmedCopies,derivedText:packet.derivedText,titles:packet.titles,blocked:packet.blocked,automaticCloudSend:false,requiresHumanConfirmation:true}
+  },
+  async confirmOutbound(input,request){
+   if(input?.confirm!==true&&input?.confirmed!==true)fail('privacy_outbound_confirmation_required',409)
+   const value=row(input?.pendingId??input?.id),payload=await decode(value)
+   if(!current(value))fail('privacy_legacy_pending_requires_current_review',409)
+   if(!payload.outbound?.requestId)fail('privacy_outbound_collect_required',409)
+   if(input?.requestId!==undefined&&input.requestId!==payload.outbound.requestId)fail('privacy_outbound_receipt_stale',409)
+   const packet=await outboundCollect(value,payload,request)
+   if(!packet.ready){
+    const stale=packet.blocked.some(item=>item.reason==='source_revision_changed')
+    const failure=new PrivacyRulesError(stale?'privacy_outbound_receipt_stale':'privacy_outbound_blocked',409);failure.blocked=packet.blocked;throw failure
+   }
+   const issuedAt=new Date().toISOString(),copies=packet.confirmedCopies.map(({sourceId,role,artifactId,documentId,sourceRevision,title})=>({sourceId,role,artifactId,documentId,sourceRevision,title}))
+   const receipt={requestId:payload.outbound.requestId,mappingRef:payload.outbound.mappingRef,issuedAt,pendingId:value.id,copies}
+   payload.outboundConfirmed={...receipt}
+   payload.outbound={...payload.outbound,copies,ready:true,issuedAt}
+   const saved=await savePayload(value,payload,'privacy.pending.outbound.confirm')
+   const stored={...receipt,pendingRevision:saved.revision,cancelledAt:null}
+   outboundReceipts.set(receipt.requestId,{pendingId:value.id,issuedAt,cancelledAt:null,receipt:stored})
+   return{pending:saved,outboundReceipt:stored,ready:true,automaticCloudSend:false,requiresHumanConfirmation:true}
+  },
+  async cancelOutbound(input){
+   const requestId=typeof input==='string'?input:input?.requestId
+   if(typeof requestId!=='string'||!requestId)fail('privacy_outbound_request_invalid')
+   let entry=outboundReceipts.get(requestId),pendingId=entry?.pendingId
+   if(!pendingId){
+    for(const candidate of store.db.prepare('SELECT * FROM pending_ai_request ORDER BY updated_at DESC LIMIT 200').all()){
+     let payload;try{payload=await decode(candidate)}catch{continue}
+     if(payload.outboundConfirmed?.requestId===requestId||payload.outbound?.requestId===requestId){pendingId=candidate.id;break}
+    }
+   }
+   if(!pendingId)fail('privacy_outbound_receipt_invalid',404)
+   const value=row(pendingId),payload=await decode(value),cancelledAt=new Date().toISOString()
+   if(payload.outbound?.requestId===requestId||payload.outboundConfirmed?.requestId===requestId){
+    if(payload.outbound?.requestId===requestId)payload.outbound={...payload.outbound,cancelledAt}
+    if(payload.outboundConfirmed?.requestId===requestId)payload.outboundConfirmed={...payload.outboundConfirmed,cancelledAt}
+    await savePayload(value,payload,'privacy.pending.outbound.cancel')
+   }
+   const prior=entry||{pendingId,issuedAt:payload.outboundConfirmed?.issuedAt||null,receipt:payload.outboundConfirmed||null}
+   outboundReceipts.set(requestId,{...prior,pendingId,cancelledAt})
+   return{cancelled:true,requestId,cancelledAt,copiesPreserved:true,automaticCloudSend:false}
+  },
+  async verifyOutbound(input,request){
+   const value=row(input?.pendingId??input?.id),payload=await decode(value)
+   if(!current(value))fail('privacy_legacy_pending_requires_current_review',409)
+   const requestId=input?.requestId??input?.receipt?.requestId,receipt=payload.outboundConfirmed
+   if(!receipt||typeof requestId!=='string'||receipt.requestId!==requestId)fail('privacy_outbound_confirmation_required',409)
+   const memo=outboundReceipts.get(requestId)
+   if(receipt.cancelledAt||memo?.cancelledAt)fail('privacy_outbound_receipt_cancelled',409)
+   const packet=await outboundCollect(value,payload,request)
+   if(!packet.ready){
+    const stale=packet.blocked.some(item=>item.reason==='source_revision_changed')
+    const failure=new PrivacyRulesError(stale?'privacy_outbound_receipt_stale':'privacy_outbound_blocked',409);failure.blocked=packet.blocked;throw failure
+   }
+   const fresh=new Map(packet.confirmedCopies.map(item=>[item.sourceId+'|'+item.role,item]))
+   for(const copy of receipt.copies||[]){
+    const now=fresh.get(copy.sourceId+'|'+(copy.role||'attachment'))
+    if(!now||String(now.artifactId)!==String(copy.artifactId)||JSON.stringify(now.sourceRevision)!==JSON.stringify(copy.sourceRevision)){
+     const failure=new PrivacyRulesError('privacy_outbound_receipt_stale',409)
+     failure.blocked=[{sourceId:copy.sourceId,role:copy.role||'attachment',reason:'source_revision_changed'}]
+     throw failure
+    }
+   }
+   return{ok:true,receipt,packet,pendingId:value.id,requestId}
+  },
   async listRules(){return{...await rules.list(),scope:'global',legacy:await vault.legacyRules(),dshTextRules:false,entityTypes:PRIVACY_REVIEW_RULE_TYPES}},
   async applyRules(input){
    const{whitelistEntityType,...change}=input
@@ -181,7 +313,9 @@ export function createPrivacyControl({dataDir,keychain,documentReview,invokePriv
    if(input.ruleContextId!==undefined&&input.ruleContextId!==null&&typeof input.ruleContextId!=='string'||input.caseId!==undefined&&input.caseId!==null&&typeof input.caseId!=='string')fail('privacy_context_invalid')
    const attachments=parseIds(input.sourceIds||[]),sourceRows=attachments.map(id=>sources.item(id).source),caseIds=[...new Set(sourceRows.map(row=>row.caseId).filter(Boolean))],caseId=input.caseId||(caseIds.length===1?caseIds[0]:null)
    if(caseId&&sourceRows.some(row=>row.caseId&&row.caseId!==caseId))fail('privacy_pending_case_mismatch',403)
-   const payload={prompt,attachments:sourceRows.map(source=>({sourceId:source.id,...(source.lineage?{lineage:source.lineage}:{})})),caseId,ruleContextId:input.ruleContextId||null,review:null}
+   const outboundConfirmed=input.outboundConfirmed===undefined?undefined:input.outboundConfirmed
+   if(outboundConfirmed!==undefined&&(outboundConfirmed===null||typeof outboundConfirmed!=='object'||Array.isArray(outboundConfirmed)))fail('privacy_outbound_receipt_invalid')
+   const payload={prompt,attachments:sourceRows.map(source=>({sourceId:source.id,...(source.lineage?{lineage:source.lineage}:{})})),caseId,ruleContextId:input.ruleContextId||null,review:null,...(outboundConfirmed!==undefined?{outboundConfirmed}:{})}
    if(input.id){const value=row(input.id);if(!current(value))fail('privacy_legacy_pending_readonly',409);if(input.expectedRevision!==value.revision)fail('privacy_pending_revision_conflict',409);if(pendingReview.has(value.id)||(await decode(value)).review)fail('privacy_pending_review_locked',409);return{pending:await savePayload(value,payload,'privacy.pending.update')}}
    const id='pending_'+randomUUID(),promptCipher=(await cipher.encrypt(Buffer.from(JSON.stringify(payload)),'pending-ai:'+id)).toString('base64'),now=Date.now()
    store.db.exec('BEGIN IMMEDIATE');try{store.db.prepare('INSERT INTO pending_ai_request(id,scope,session_id,model_id,prompt_cipher,selections_json,policy_version,created_at,updated_at,migration_source_id)VALUES(?,?,?,?,?,?,?,?,?,?)').run(id,input.scope,typeof input.sessionId==='string'?input.sessionId:null,typeof input.modelId==='string'?input.modelId:null,promptCipher,JSON.stringify(attachments),'public-review-v1',now,now,legacySource?.id||null);audit(legacySource?'privacy.pending.migrate':'privacy.pending.save',id,{attachmentCount:attachments.length,...(legacySource?{legacyId:legacySource.id}:{})});store.db.exec('COMMIT')}catch(failure){store.db.exec('ROLLBACK');if(legacySource){const prior=store.db.prepare('SELECT * FROM pending_ai_request WHERE migration_source_id=?').get(legacySource.id);if(prior)return{pending:dto(prior),created:false}}throw failure}return{pending:dto(row(id)),created:true}
@@ -227,6 +361,8 @@ export function mountPrivacyControlRoutes(ctx,{dataDir=process.env.JUSCITE_DATA_
  const routes=[['control-state','GET',()=>service.state()],['engine-readiness','POST',()=>service.readiness()],['rules','GET',()=>service.listRules()],['rules-apply','POST',input=>service.applyRules(input)],['rules-export','POST',input=>service.exportRules(input)],['rules-import','POST',input=>service.importRules(input)],['legacy-rules-export','POST',input=>service.vault.exportLegacyRules(input.ids,input.password)],['contexts','GET',()=>service.contexts()],['preflight','POST',(input,request)=>service.preflight(input,request)],['pending','GET',()=>service.pending()],['pending-save','POST',input=>service.savePending(input)],['pending-review','POST',(input,request)=>service.reviewPending(input,request)],['pending-resume','POST',(input,request)=>service.resumePending(input,request)],['pending-delete','POST',(input,request)=>service.deletePending(input,request)],['audit','GET',()=>service.audits()]]
  routes.push(['backup-scope','GET',()=>service.backupScope()],['context-save','POST',(input,request)=>service.scopes.saveContext(input,request)],['scope-rules','GET',input=>service.scopes.list(input)],['scope-rule-save','POST',input=>service.scopes.save(input)],['scope-rule-delete','POST',input=>service.scopes.delete(input)],['scope-rule-migrate','POST',(input,request)=>service.scopes.migrate(input,request)],['scope-rules-export','POST',input=>service.scopes.export(input)],['scope-rules-import','POST',input=>service.scopes.import(input)])
  routes.push(['send-strict','POST',(input,request)=>service.sendStrict(input,request)],['review-candidates','POST',(input,request)=>service.reviewCandidates(input,request)],['review-decision','POST',(input,request)=>service.reviewDecision(input,request)])
- for(const[action,method,handler]of routes)ctx.effect(()=>ctx.connection.fetch.register({path:PRIVACY_PREFIX+action,methods:method==='GET'?['GET','HEAD']:['POST'],requestBody:'buffered',fetch:async request=>{try{if(request.headers.get('origin')&&request.headers.get('origin')!==new URL(request.url).origin)fail('privacy_origin_rejected',403);const input=method==='GET'?Object.fromEntries(new URL(request.url).searchParams):await request.json();if(!input||typeof input!=='object'||Array.isArray(input))fail('privacy_request_invalid');return Response.json({ok:true,...await handler(input,request)},{headers:{'cache-control':'no-store'}})}catch(failure){return Response.json({ok:false,error:safeFailure(failure),...(failure.errors?{errors:failure.errors}:{}),...(failure.running?{running:failure.running.map(slot=>slot.split(':')[0])}:{})},{status:failure.status||400,headers:{'cache-control':'no-store'}})}}}))
- ctx.effect(()=>()=>service.close());return{service,sources}
+ routes.push(['outbound-collect','POST',(input,request)=>service.collectOutbound(input,request)],['outbound-confirm','POST',(input,request)=>service.confirmOutbound(input,request)],['outbound-cancel','POST',(input,request)=>service.cancelOutbound(input)])
+ for(const[action,method,handler]of routes)ctx.effect(()=>ctx.connection.fetch.register({path:PRIVACY_PREFIX+action,methods:method==='GET'?['GET','HEAD']:['POST'],requestBody:'buffered',fetch:async request=>{try{if(request.headers.get('origin')&&request.headers.get('origin')!==new URL(request.url).origin)fail('privacy_origin_rejected',403);const input=method==='GET'?Object.fromEntries(new URL(request.url).searchParams):await request.json();if(!input||typeof input!=='object'||Array.isArray(input))fail('privacy_request_invalid');return Response.json({ok:true,...await handler(input,request)},{headers:{'cache-control':'no-store'}})}catch(failure){return Response.json({ok:false,error:safeFailure(failure),...(failure.errors?{errors:failure.errors}:{}),...(failure.blocked?{blocked:failure.blocked}:{}),...(failure.running?{running:failure.running.map(slot=>slot.split(':')[0])}:{})},{status:failure.status||400,headers:{'cache-control':'no-store'}})}}}))
+ mountedPrivacyControls.set(ctx,service)
+ ctx.effect(()=>()=>{if(mountedPrivacyControls.get(ctx)===service)mountedPrivacyControls.delete(ctx);service.close()});return{service,sources}
 }

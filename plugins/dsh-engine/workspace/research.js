@@ -20,6 +20,7 @@
  */
 
 import {currentDocument, createReadOnlyTools, READONLY_TOOL_KINDS} from './documents.js'
+import {privacyControlFor, outboundPromptText} from './privacy-control.js'
 import {buildDocumentContext,buildInsufficient,buildClarification,conciseRuleDigest,detectRoute,loadHistory,resolveQuestion,
   contextPolicy,prepareMemoryClues,memoryMeta,MEMORY_TRUST} from './review-context.js'
 import { extractIntakeDocument } from './intake-document.js'
@@ -1856,6 +1857,89 @@ export {
   mountResearchExtensions, STAGE_LABELS, UNKNOWN_STAGE_LABEL, WORKFLOW_STEPS, DEFAULT_STEP_KEYS,
 } from './research/workflow.js'
 export { mountResearchExtensions as mountResearchRoutes } from './research/workflow.js'
+
+/* ── P10-W02（G041 / A0211 / K0056 主审改口）：研究出站硬闸挂载。
+ * 真实 Pi 任务发起前（beforeTask）先调 collectOutbound 核对 ready 包，再经
+ * verifyOutbound 验证已确认且未取消、源 revision 未变的 receipt；未确认/已取消/
+ * 旧版本具名拒绝（不建 thread/turn、零模型请求）。onPayload 审查回调消费 ready
+ * 包（只允许由已签副本引用、复核派生文字与清洁标题派生的待送载荷），K0056 的
+ * 出站载荷审查回调由此接 collectOutbound/confirmOutbound。 */
+export function mountResearchOutbound(ctx, { privacyControl } = {}) {
+  const resolveControl = () => {
+    const value = typeof privacyControl === 'function' ? privacyControl()
+      : privacyControl?.service ?? privacyControl ?? (ctx ? privacyControlFor(ctx) : null)
+    if (!value || typeof value.collectOutbound !== 'function') {
+      throw Object.assign(researchError('research_outbound_unavailable', 503), { code: 'research_outbound_unavailable' })
+    }
+    return value
+  }
+  const packetOf = (collected) => ({
+    requestId: collected.requestId,
+    pendingId: collected.pendingId,
+    pendingRevision: collected.pendingRevision,
+    ready: collected.ready === true,
+    titles: (collected.titles ?? []).map(({ sourceId, title }) => ({ sourceId, title })),
+    copies: (collected.confirmedCopies ?? []).map(({ sourceId, role, artifactId, documentId, sourceRevision, title }) => ({ sourceId, role, artifactId, documentId, sourceRevision, title })),
+    derivedText: collected.derivedText ?? null,
+  })
+  const payloadKeys = new Set(['prompt', 'text', 'derivedText', 'titles', 'copies', 'requestId', 'pendingId'])
+  const outbound = {
+    /** 任务发起前收集 ready 出站包（不建 thread、不发模型）。 */
+    collect: (input, request) => resolveControl().collectOutbound(input, request),
+    /** 律师显式确认后签发 receipt（原值/映射不入 receipt）。 */
+    confirm: (input, request) => resolveControl().confirmOutbound(input, request),
+    /** 取消 receipt：禁新出站，已完成副本保留。 */
+    cancel: (requestId) => resolveControl().cancelOutbound({ requestId }),
+    /** 真实 Pi 任务发起前硬闸：receipt 已确认、未取消、源 revision 未变才放行。 */
+    async beforeTask({ pendingId, receiptId, request } = {}) {
+      let verified
+      try {
+        verified = await resolveControl().verifyOutbound({ pendingId, requestId: receiptId, request })
+      } catch (error) {
+        const code = error?.code === 'privacy_outbound_receipt_stale' ? 'research_outbound_receipt_stale'
+          : error?.code === 'privacy_outbound_receipt_cancelled' ? 'research_outbound_receipt_cancelled'
+          : 'research_outbound_blocked'
+        return { allowed: false, code, reason: String(error?.code || code),
+          blocked: Array.isArray(error?.blocked) ? error.blocked : [], automaticCloudSend: false }
+      }
+      const packet = packetOf(verified.packet)
+      return { allowed: true, requestId: verified.requestId, receipt: verified.receipt, packet,
+        prompt: outboundPromptText({ ...verified.packet, ready: true }),
+        titles: packet.titles, copies: packet.copies, derivedText: packet.derivedText, automaticCloudSend: false }
+    },
+    /** K0056 onPayload 审查回调：只放行由 ready 包派生的待送载荷；旧版本/已取消/混入源原文具名拒绝。 */
+    async onPayload(payload, { pendingId, receiptId, request } = {}) {
+      const gate = await outbound.beforeTask({ pendingId, receiptId, request })
+      if (!gate.allowed) return gate
+      const provided = payload && typeof payload === 'object' ? payload : {}
+      for (const key of Object.keys(provided)) {
+        if (!payloadKeys.has(key)) {
+          return { allowed: false, code: 'research_outbound_payload_rejected', findings: ['载荷含 ready 包外字段：' + key], automaticCloudSend: false }
+        }
+      }
+      if (typeof provided.prompt === 'string') {
+        if (provided.prompt !== gate.prompt) {
+          return { allowed: false, code: 'research_outbound_payload_rejected', findings: ['prompt 非由 ready 包派生（疑似源原文或未签内容）'], automaticCloudSend: false }
+        }
+      } else if (typeof provided.text === 'string') {
+        if (provided.text !== gate.derivedText) {
+          return { allowed: false, code: 'research_outbound_payload_rejected', findings: ['待送文本超出复核派生文字'], automaticCloudSend: false }
+        }
+      } else if (typeof provided.derivedText === 'string') {
+        if (provided.derivedText !== gate.derivedText) {
+          return { allowed: false, code: 'research_outbound_payload_rejected', findings: ['派生文字与已签复核不一致'], automaticCloudSend: false }
+        }
+      } else {
+        return { allowed: false, code: 'research_outbound_payload_rejected', findings: ['缺由 ready 包派生的待送文本'], automaticCloudSend: false }
+      }
+      return { allowed: true, record: { requestId: gate.requestId, mappingRef: gate.receipt.mappingRef, copies: gate.copies, titles: gate.titles },
+        payload: { prompt: gate.prompt, derivedText: gate.derivedText, titles: gate.titles, copies: gate.copies },
+        receipt: gate.receipt, automaticCloudSend: false }
+    },
+  }
+  void ctx
+  return outbound
+}
 
 /** 断点续跑入口（工作流服务薄转发；身份校验 + CAS claim 在 workflow.resume 内）。 */
 export async function resumeResearchRun(workflow, runId, input, headers, signal) {

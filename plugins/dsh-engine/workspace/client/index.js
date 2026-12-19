@@ -8123,6 +8123,177 @@ function MicrophonePicker({ selected, onSelectDevice, createRecording }) {
   ] });
 }
 
+// plugins/dsh-engine/workspace/client/privilege-preflight.js
+init_define_import_meta_env();
+var PRIVILEGE_PREFLIGHT_FACTORS = Object.freeze([
+  { key: "client_identifiability", code: "a", label: "\u5BA2\u6237\u53EF\u8BC6\u522B\u6027", guide: "\u76F4\u63A5\u6807\u8BC6\uFF08\u516C\u53F8\u540D\u3001\u767B\u8BB0\u53F7\u3001\u4E2A\u4EBA\u59D3\u540D\u3001\u6848\u53F7\uFF09\u4E0E\u9A6C\u8D5B\u514B\uFF1A\u884C\u4E1A\u3001\u57CE\u5E02\u3001\u4E89\u8BAE\u91D1\u989D\u3001\u4E8B\u4EF6\u65E5\u671F\u7EC4\u5408\u80FD\u5426\u9501\u5B9A\u540C\u4E00\u5BA2\u6237\u3002" },
+  { key: "facts_under_professional_secrecy", code: "b", label: "\u804C\u4E1A\u79D8\u5BC6\u4E0B\u7684\u4E8B\u5B9E", guide: "\u5F8B\u5E08\u56E0\u63D0\u4F9B\u6CD5\u5F8B\u670D\u52A1\u77E5\u6089\u7684\u5168\u90E8\u4E8B\u5B9E\uFF0C\u5305\u62EC\u770B\u4F3C\u4E2D\u6027\u7684\u300C\u5BA2\u6237\u5C31\u8BE5\u4E8B\u9879\u5BFB\u6C42\u54A8\u8BE2\u300D\u3002" },
+  { key: "litigation_strategy_work_product", code: "c", label: "\u8BC9\u8BBC\u7B56\u7565 / \u5DE5\u4F5C\u6210\u679C", guide: "\u62DF\u5B9A\u8BC9\u8FA9\u3001\u5DF1\u65B9\u5F31\u70B9\u8BC4\u4F30\u3001\u8C08\u5224\u7B56\u7565\u3001\u8BC1\u4EBA\u53EF\u4FE1\u5EA6\u5185\u90E8\u5206\u6790\uFF1B\u6B64\u7C7B\u6700\u5371\u9669\uFF0C\u533F\u540D\u5316\u4E0D\u80FD\u6CBB\u6108\u7B56\u7565\u672C\u8EAB\u3002" },
+  { key: "third_party_personal_data", code: "d", label: "\u7B2C\u4E09\u65B9\u4E2A\u4EBA\u6570\u636E", guide: "\u8BC1\u4EBA\u3001\u5BF9\u65B9\u5F53\u4E8B\u4EBA\u3001\u5BB6\u5C5E\u3001\u5BA2\u6237\u5458\u5DE5\uFF1B\u5176\u672A\u9009\u5F8B\u6240\u4E5F\u672A\u63A5\u53D7\u4E91\u6761\u6B3E\uFF0C\u901A\u5E38\u662F\u4E91\u5904\u7406\u4E2D\u6700\u5F31\u7684\u4E00\u73AF\u3002" },
+  { key: "provider_terms", code: "e", label: "\u63D0\u793A\u8BCD\u53BB\u5411 / \u670D\u52A1\u5546\u6761\u6B3E", guide: "\u662F\u5426\u7528\u4E8E\u8BAD\u7EC3\u3001\u4FDD\u7559\u671F\u3001\u670D\u52A1\u5668\u5730\u57DF\u3001EEA \u5916\u4F20\u8F93\u4F9D\u636E\u3001DPA\uFF08\u7B2C28\u6761 GDPR\uFF09\u3001\u514D\u8D39\u6863\u4E0E\u5546\u4E1A\u6863\u5DEE\u5F02\uFF1B\u4E0D\u77E5\u9053\u65F6\u6309\u6700\u574F\u53D8\u4F53\u5E76\u660E\u793A unknown\u3002" }
+]);
+var PRIVILEGE_PREFLIGHT_LEVELS = Object.freeze(["CLEAN", "CAUTION", "CRITICAL"]);
+var PRIVILEGE_PREFLIGHT_TARGETS = Object.freeze([
+  { key: "external-cloud", label: "\u5916\u90E8\u4E91 AI \u670D\u52A1\uFF08\u6D4F\u89C8\u5668\u804A\u5929 / \u529E\u516C\u52A9\u624B / \u5916\u90E8 API\uFF09" },
+  { key: "local-ai", label: "\u672C\u673A\u6216\u672C\u5730\u90E8\u7F72\u6A21\u578B\uFF08\u96F6\u4E91\u51FA\u7AD9\uFF09" },
+  { key: "unknown", label: "\u672A\u77E5\u670D\u52A1\uFF08\u6309\u6700\u574F\u53D8\u4F53\uFF09" }
+]);
+var PRIVILEGE_PREFLIGHT_TERM_SOURCES = Object.freeze([
+  { key: "unknown", label: "unknown\uFF08\u672A\u77E5\u6761\u6B3E\uFF1A\u4E0D\u7F16\u9020 DPA / \u4FDD\u7559\u5929\u6570 / \u5730\u57DF\uFF0C\u6309\u6700\u574F\u53D8\u4F53\u5047\u8BBE\uFF09" },
+  { key: "business-dpa", label: "\u5546\u4E1A\u6863 + \u5DF2\u6838 DPA\uFF08\u6570\u636E\u5904\u7406\u534F\u8BAE\u7B2C 28 \u6761\uFF09" },
+  { key: "consumer-paid", label: "\u4E2A\u4EBA\u4ED8\u8D39\u6863\uFF08\u672A\u6838 DPA / \u4FDD\u7559\u671F\uFF09" },
+  { key: "free-tier", label: "\u514D\u8D39\u6863\uFF08\u53EF\u80FD\u7528\u4E8E\u8BAD\u7EC3\uFF09" },
+  { key: "local-no-transfer", label: "\u672C\u673A\u6A21\u578B\uFF08\u65E0 EEA \u5916\u4F20\u8F93\u3001\u65E0\u4E91\u7559\u5B58\uFF09" }
+]);
+var PRIVILEGE_PREFLIGHT_UNKNOWN_TERMS = Object.freeze({
+  status: "unknown",
+  dpa: "unknown",
+  retentionDays: "unknown",
+  trainsOnData: "unknown",
+  region: "unknown",
+  note: "\u672A\u586B\u5199\u6761\u6B3E\u6765\u6E90\uFF1A\u663E\u793A unknown\uFF0C\u4E0D\u7F16\u9020 DPA\u3001\u4FDD\u7559\u5929\u6570\u6216\u5730\u57DF\u3002"
+});
+var TERMS_DETAIL = Object.freeze({
+  "business-dpa": { status: "declared", dpa: "declared", retentionDays: "declared", trainsOnData: "declared", region: "declared", note: "\u6309\u7528\u6237\u586B\u62A5\u7684\u5546\u4E1A\u6863 DPA \u6761\u6B3E\uFF1B\u4ECD\u4EE5\u5B9E\u9645\u5408\u540C\u6587\u672C\u4E3A\u51C6\u3002" },
+  "consumer-paid": { status: "declared", dpa: "unknown", retentionDays: "unknown", trainsOnData: "declared", region: "unknown", note: "\u4E2A\u4EBA\u4ED8\u8D39\u6863\u672A\u6838 DPA / \u4FDD\u7559\u671F / \u5730\u57DF\uFF0C\u4FDD\u7559 unknown\u3002" },
+  "free-tier": { status: "declared", dpa: "unknown", retentionDays: "unknown", trainsOnData: "declared", region: "unknown", note: "\u514D\u8D39\u6863\u53EF\u80FD\u7528\u4E8E\u8BAD\u7EC3\u4E14\u672A\u6838 DPA / \u4FDD\u7559\u671F\u3002" },
+  "local-no-transfer": { status: "declared", dpa: "not_applicable", retentionDays: "not_applicable", trainsOnData: "no", region: "local", note: "\u672C\u673A\u6A21\u578B\u65E0 EEA \u5916\u4F20\u8F93\u4E0E\u4E91\u7559\u5B58\u3002" }
+});
+function preflightFormSnapshot(form2 = {}) {
+  const target = PRIVILEGE_PREFLIGHT_TARGETS.find((item) => item.key === form2.target) ?? PRIVILEGE_PREFLIGHT_TARGETS[2];
+  const termSource = PRIVILEGE_PREFLIGHT_TERM_SOURCES.find((item) => item.key === form2.termSource) ?? PRIVILEGE_PREFLIGHT_TERM_SOURCES[0];
+  const terms = termSource.key === "unknown" ? { ...PRIVILEGE_PREFLIGHT_UNKNOWN_TERMS } : { ...TERMS_DETAIL[termSource.key], key: termSource.key };
+  return {
+    fragment: typeof form2.fragment === "string" ? form2.fragment : "",
+    fragmentLength: typeof form2.fragment === "string" ? form2.fragment.length : 0,
+    target: { key: target.key, label: target.label },
+    tier: typeof form2.tier === "string" && form2.tier.trim() ? form2.tier.trim() : "unknown",
+    termSource: { key: termSource.key, label: termSource.label },
+    terms,
+    factors: PRIVILEGE_PREFLIGHT_FACTORS.map((item) => ({ key: item.key, code: item.code, label: item.label, level: form2.factors?.[item.key] ?? null }))
+  };
+}
+function gradePrivilegePreflight(form2 = {}) {
+  const fragment = typeof form2.fragment === "string" ? form2.fragment : "";
+  if (!fragment.trim()) return { ok: false, code: "preflight_fragment_required", message: "\u8BF7\u5148\u586B\u5165\u5B9E\u9645\u5F85\u53D1\u7247\u6BB5\u3002" };
+  const snapshot2 = preflightFormSnapshot(form2);
+  const factors = {};
+  for (const item of PRIVILEGE_PREFLIGHT_FACTORS) {
+    const raw = form2.factors?.[item.key];
+    const level = PRIVILEGE_PREFLIGHT_LEVELS.includes(raw) ? raw : null;
+    factors[item.key] = { key: item.key, code: item.code, label: item.label, level, assumed: false, unknown: false };
+  }
+  const missing = PRIVILEGE_PREFLIGHT_FACTORS.filter((item) => item.key !== "provider_terms" && factors[item.key].level === null).map((item) => item.key);
+  if (missing.length) return { ok: false, code: "preflight_factors_incomplete", missing, message: "\u4E94\u56E0\u5B50\u672C\u5730\u8868\u5355\u5C1A\u672A\u586B\u5168\u3002", snapshot: snapshot2 };
+  if (factors.provider_terms.level === null) {
+    if (snapshot2.terms.status === "unknown") {
+      factors.provider_terms.level = "CRITICAL";
+      factors.provider_terms.unknown = true;
+      factors.provider_terms.assumed = true;
+    } else if (snapshot2.termSource.key === "local-no-transfer") {
+      factors.provider_terms.level = "CLEAN";
+      factors.provider_terms.assumed = true;
+    } else {
+      factors.provider_terms.level = "CAUTION";
+      factors.provider_terms.assumed = true;
+    }
+  }
+  const scores = PRIVILEGE_PREFLIGHT_FACTORS.map((item) => ({ ...factors[item.key] }));
+  const scoreOf = (key2) => factors[key2].level;
+  let verdict, reason;
+  if (PRIVILEGE_PREFLIGHT_FACTORS.some((item) => scoreOf(item.key) === "CRITICAL")) {
+    verdict = "STOP";
+    reason = "\u4EFB\u4E00\u56E0\u5B50 CRITICAL \u2192 STOP\uFF08\u539F\u673A\u68B0\u89C4\u5219\uFF09";
+  } else if (["CAUTION", "CRITICAL"].includes(scoreOf("litigation_strategy_work_product"))) {
+    verdict = "STOP";
+    reason = "\u56E0\u5B50 (c) \u8BC9\u8BBC\u7B56\u7565/\u5DE5\u4F5C\u6210\u679C\u8FBE CAUTION \u53CA\u4EE5\u4E0A \u2192 STOP\uFF08\u8131\u654F\u4E0D\u80FD\u6CBB\u6108\u5DE5\u4F5C\u6210\u679C\uFF1B\u539F\u673A\u68B0\u89C4\u5219\uFF09";
+  } else if (PRIVILEGE_PREFLIGHT_FACTORS.some((item) => scoreOf(item.key) === "CAUTION")) {
+    verdict = "CAUTION";
+    reason = "\u65E0 CRITICAL \u4E14\u56E0\u5B50 (c) \u672A\u8FBE CAUTION\uFF0C\u4F46\u81F3\u5C11\u4E00\u4E2A\u56E0\u5B50 CAUTION \u2192 CAUTION\uFF08\u539F\u673A\u68B0\u89C4\u5219\uFF09";
+  } else {
+    verdict = "SAFE";
+    reason = "\u4E94\u56E0\u5B50\u5168 CLEAN \u2192 SAFE\uFF08\u4EC5\u8868\u793A\u672A\u53D1\u73B0\u98CE\u9669\u56E0\u5B50\uFF0C\u4E0D\u6784\u6210\u6CD5\u5F8B\u62C5\u4FDD\uFF1B\u539F\u673A\u68B0\u89C4\u5219\uFF09";
+  }
+  const disclosureImpact = verdict === "STOP" ? "\u82E5\u8BE5\u7247\u6BB5\u5916\u53D1\uFF0C\u79D8\u5BC6\u4E0E\u7B56\u7565\u672C\u8EAB\u5373\u9020\u6210\u635F\u5BB3\uFF1A\u5BF9\u5BA2\u6237\u53EF\u80FD\u4E27\u5931\u4FE1\u4EFB\u5E76\u5371\u53CA\u672C\u6848\uFF0C\u5BF9\u5F8B\u5E08\u53EF\u80FD\u89E6\u53D1\u804C\u4E1A\u7EAA\u5F8B\u4E0E\u6C11\u4E8B\u8D23\u4EFB\u98CE\u9669\uFF0C\u5BF9\u7B2C\u4E09\u65B9\u53EF\u80FD\u5F15\u53D1 GDPR \u7533\u7D22\u3002" : verdict === "CAUTION" ? "\u5B58\u5728\u53EF\u8BC6\u522B\u6027\u6216\u7B2C\u4E09\u65B9\u4E2A\u4EBA\u6570\u636E\u98CE\u9669\u56E0\u5B50\uFF1B\u76F4\u63A5\u5916\u53D1\u53EF\u80FD\u4F7F\u5BA2\u6237\u6216\u7B2C\u4E09\u65B9\u88AB\u9501\u5B9A\uFF0C\u5E76\u89E6\u53D1\u804C\u4E1A\u79D8\u5BC6\u4E0E GDPR \u4E49\u52A1\u98CE\u9669\u3002" : "\u672A\u53D1\u73B0\u98CE\u9669\u56E0\u5B50\uFF1BSAFE \u4EC5\u8868\u793A\u672C\u6B21\u68C0\u67E5\u672A\u68C0\u51FA\uFF0C\u4E0D\u62C5\u4FDD\u4E0D\u5B58\u5728\u4EFB\u4F55\u98CE\u9669\u3002";
+  const recommendation = verdict === "SAFE" ? "\u53EF\u7531\u4EBA\u5DE5\u51B3\u5B9A\u662F\u5426\u5916\u53D1\uFF1B\u672C\u5DE5\u4F5C\u6D41\u672A\u53D1\u9001\u4EFB\u4F55\u5185\u5BB9\u3002" : verdict === "CAUTION" ? "\u5148\u5728\u672C\u673A\u8131\u654F\u590D\u6838\u751F\u6210\u8349\u7A3F\u5E76\u9010\u884C\u6838\u5BF9\uFF1B\u662F\u5426\u5916\u53D1\u7531\u5F8B\u5E08\u672C\u4EBA\u51B3\u5B9A\u3002" : "\u505C\u6B62\u5916\u53D1\uFF1A\u6539\u4E3A\u672C\u673A\u96F6\u4E91\u73AF\u5883\u3001\u672C\u673A\u6A21\u578B\u3001\u628A\u95EE\u9898\u62BD\u8C61\u4E3A\u89C4\u5219\u63D0\u95EE\u6216\u4E0D\u7528 AI\uFF1B\u4ECD\u9700\u8981\u65F6\u53EA\u5728\u672C\u673A\u751F\u6210\u8131\u654F\u8349\u7A3F\u4F9B\u4EBA\u5DE5\u6838\u5BF9\u3002";
+  return {
+    ok: true,
+    verdict,
+    band: verdict,
+    level: verdict === "STOP" ? "stop" : verdict === "CAUTION" ? "caution" : "safe",
+    reason,
+    factors: scores,
+    disclosureImpact,
+    recommendation,
+    terms: snapshot2.terms,
+    snapshot: snapshot2,
+    zeroCloud: true,
+    automaticCloudSend: false
+  };
+}
+function backfillDiffColumns(derivedText, restoredText) {
+  const before = String(derivedText ?? ""), after = String(restoredText ?? "");
+  const tokenize = (text) => text.match(/\[[^\]\r\n]{1,40}\]|[0-9]+|[^\s0-9[\]]+|\s+|./g) ?? [];
+  const left = tokenize(before), right = tokenize(after);
+  let prefix4 = 0;
+  while (prefix4 < left.length && prefix4 < right.length && left[prefix4] === right[prefix4]) prefix4 += 1;
+  let suffix = 0;
+  while (suffix < left.length - prefix4 && suffix < right.length - prefix4 && left[left.length - 1 - suffix] === right[right.length - 1 - suffix]) suffix += 1;
+  const midLeft = left.slice(prefix4, left.length - suffix);
+  const midRight = right.slice(prefix4, right.length - suffix);
+  const diffs = [];
+  let li = 0, ri = 0, blockStart = 0, blockRightStart = 0;
+  while (li < midLeft.length && ri < midRight.length) {
+    if (midLeft[li] === midRight[ri]) {
+      if (li > blockStart || ri > blockRightStart) {
+        diffs.push({ before: midLeft.slice(blockStart, li).join(""), after: midRight.slice(blockRightStart, ri).join("") });
+      }
+      li += 1;
+      ri += 1;
+      blockStart = li;
+      blockRightStart = ri;
+      continue;
+    }
+    let foundLeft = -1, foundRight = -1;
+    for (let d = 1; d <= 40; d += 1) {
+      if (foundLeft < 0 && li + d < midLeft.length && midLeft[li + d] === midRight[ri]) foundLeft = li + d;
+      if (foundRight < 0 && ri + d < midRight.length && midRight[ri + d] === midLeft[li]) foundRight = ri + d;
+      if (foundLeft >= 0 || foundRight >= 0) break;
+    }
+    if (foundLeft >= 0) li = foundLeft;
+    else if (foundRight >= 0) ri = foundRight;
+    else {
+      li = midLeft.length;
+      ri = midRight.length;
+    }
+  }
+  if (li > blockStart || ri > blockRightStart) {
+    diffs.push({ before: midLeft.slice(blockStart).join(""), after: midRight.slice(blockRightStart).join("") });
+  }
+  return {
+    changed: before !== after,
+    columns: [
+      { key: "derived", label: "\u8131\u654F\u7A3F", text: before },
+      { key: "restored", label: "\u56DE\u586B\u7A3F", text: after }
+    ],
+    diffs
+  };
+}
+function composeAdoptedDraft({ derivedText, restoredText, adopted = false, title = "\u56DE\u586B\u8349\u7A3F", sourceAnchor = null } = {}) {
+  const diff = backfillDiffColumns(derivedText, restoredText);
+  if (adopted !== true) {
+    return { written: false, autoWritten: false, requiresUserAdopt: true, diff, draft: null, sourceAnchor };
+  }
+  return {
+    written: true,
+    autoWritten: false,
+    requiresUserAdopt: false,
+    diff,
+    draft: { title: String(title || "\u56DE\u586B\u8349\u7A3F"), content: String(restoredText ?? ""), kind: "derived", derivedFrom: String(derivedText ?? ""), autoFactWrite: false },
+    sourceAnchor: sourceAnchor ? { ...sourceAnchor, referencesOriginal: true } : null
+  };
+}
+
 // plugins/dsh-engine/workspace/client/workspace-client.js
 var React16 = require("react");
 var h23 = React16.createElement;
@@ -10204,6 +10375,8 @@ function PrivacyAdministration({ enabled }) {
         await load();
       }))),
       selected?.kind === "pending" && h23("div", null, showReview(selected.review), selected.attachments?.map((item) => h23("div", { key: item.sourceId }, showReview(item.delivery)))),
+      selected?.kind === "pending" && h23(OutboundGatePanel, { pending: selected, enabled }),
+      selected?.kind === "pending" && h23(BackfillPanel, { pending: selected, enabled }),
       h23("h3", null, "\u65E7\u5904\u7406\u5386\u53F2"),
       h23("p", { className: "juscite-privacy-help" }, "\u65E7\u5B8C\u6210\u72B6\u6001\u4E0D\u7B49\u4E8E\u5F53\u524D\u7B7E\u7F72\u3002\u65E7\u539F\u4EF6\u3001\u5BC6\u6587\u4E0E\u6765\u6E90\u4FDD\u7559\uFF1B\u91CD\u65B0\u5904\u7406\u5FC5\u987B\u7ECF\u8FC7\u5F53\u524D\u72EC\u7ACB\u590D\u6838\u3002"),
       history2.length ? h23("ul", null, history2.map((item) => h23("li", { key: item.id }, item.id, " \xB7 ", item.historicalStatus, " \xB7 \u53EA\u8BFB\uFF0C\u987B\u5F53\u524D\u590D\u6838"))) : h23("p", null, "\u6CA1\u6709\u65E7\u5904\u7406\u8BB0\u5F55\u3002")
@@ -10239,6 +10412,208 @@ function LegacyTextReview({ enabled }) {
       await openPrivacyUrl(value.restoreUrl);
       setNotice("\u5DF2\u6253\u5F00\u672C\u673A\u8FD8\u539F\u7A3F\uFF0C\u672A\u5411\u6A21\u578B\u53D1\u9001\u3002");
     }, { disabled: busy || !enabled || !restoration.trim() })))
+  );
+}
+function OutboundGatePanel({ pending, enabled }) {
+  const [collected, setCollected] = useState27(null), [receipt, setReceipt] = useState27(null), [busy, setBusy] = useState27(false), [error, setError] = useState27(""), [notice, setNotice] = useState27("");
+  useEffect26(() => {
+    setCollected(null);
+    setReceipt(null);
+    setError("");
+    setNotice("");
+  }, [pending?.id, pending?.revision]);
+  const run = async (action) => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await action();
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const reasons2 = { privacy_review_required: "\u5C1A\u672A\u590D\u6838\u7B7E\u7F72", source_revision_changed: "\u6E90\u7248\u672C\u5DF2\u53D8\u5316\u987B\u91CD\u5BA1", privacy_derived_text_unavailable: "\u590D\u6838\u6D3E\u751F\u6587\u5B57\u4E0D\u53EF\u7528", privacy_delivery_unavailable: "\u672C\u673A\u4EA4\u4ED8\u526F\u672C\u4E0D\u53EF\u7528" };
+  const button12 = (label2, action, extra = {}) => h23("button", { type: "button", className: "juscite-privacy-button", disabled: busy || !enabled, onClick: action, ...extra }, label2);
+  return h23(
+    "section",
+    { "data-outbound-gate": "" },
+    h23("h4", null, "\u5F85\u51FA\u7AD9\u6E05\u5355\u4E0E\u786E\u8BA4"),
+    h23("p", { className: "juscite-privacy-help" }, "\u53EA\u6709\u5DF2\u7B7E\u7F72\u7684\u672C\u673A\u526F\u672C\u4E0E\u590D\u6838\u6D3E\u751F\u6587\u5B57\u4F1A\u51FA\u7AD9\uFF1B\u672A\u590D\u6838\u6E90\u539F\u6587\u3001\u539F\u503C\u4E0E\u6620\u5C04\u8868\u5728\u672C\u673A\u62E6\u4E0B\u3002"),
+    error && h23("p", { role: "alert", className: "juscite-privacy-error" }, error),
+    notice && h23("p", { role: "status" }, notice),
+    button12("\u6536\u96C6\u5F85\u51FA\u7AD9\u6E05\u5355\uFF08\u4E0D\u53D1\u6A21\u578B\uFF09", () => run(async () => {
+      const value = await privacyRequest("outbound-collect", { pendingId: pending.id });
+      setCollected(value);
+      setNotice(value.ready ? "\u51FA\u7AD9\u5305\u5DF2\u5C31\u7EEA\uFF08\u5C1A\u672A\u53D1\u9001\uFF09\uFF0C\u7F3A\u6E90\u4E3A 0\u3002" : "\u5C1A\u672A\u5C31\u7EEA\uFF1A\u8BF7\u6309\u7F3A\u6E90\u6E05\u5355\u8865\u7B7E\u3002");
+    })),
+    collected && h23(
+      "div",
+      null,
+      h23("p", { role: "status" }, collected.ready ? "\u5F85\u51FA\u7AD9\u6E05\u5355\u5C31\u7EEA\uFF08\u5C1A\u672A\u53D1\u9001\uFF09" : "\u7F3A\u6E90\u963B\u585E\uFF0C\u672A\u53D1\u9001"),
+      h23("ul", null, (collected.confirmedCopies || []).map((copy) => h23("li", { key: copy.sourceId + copy.role }, "\u5DF2\u7B7E\u526F\u672C\uFF1A" + (copy.title || copy.sourceId) + " \xB7 " + copy.documentId + " \xB7 r" + copy.sourceRevision))),
+      (collected.blocked || []).length > 0 && h23("ul", { role: "alert" }, collected.blocked.map((item, index) => h23("li", { key: index }, "\u7F3A\u6E90 " + (item.sourceId || "") + "\uFF1A" + (reasons2[item.reason] || item.reason)))),
+      (collected.blocked || []).length === 0 && button12("\u786E\u8BA4\u5916\u53D1", () => run(async () => {
+        if (!window.confirm("\u786E\u8BA4\u5C06\u4EE5\u4E0A\u5DF2\u7B7E\u526F\u672C\u4E0E\u590D\u6838\u6D3E\u751F\u6587\u5B57\u5916\u53D1\uFF1F\u6E90\u539F\u6587\u3001\u539F\u503C\u4E0E\u6620\u5C04\u8868\u4E0D\u4F1A\u968F\u8BF7\u6C42\u53D1\u9001\u3002")) return;
+        const value = await privacyRequest("outbound-confirm", { pendingId: pending.id, requestId: collected.requestId, confirm: true });
+        setReceipt(value.outboundReceipt);
+        setNotice("\u5DF2\u786E\u8BA4\u5916\u53D1\u5E76\u7B7E\u53D1\u56DE\u6267\uFF1B\u539F\u503C\u4E0E\u6620\u5C04\u4E0D\u5165\u56DE\u6267\u3002");
+      }), { className: "juscite-privacy-button primary" })
+    ),
+    receipt && h23(
+      "div",
+      { "data-outbound-receipt": "" },
+      h23("p", null, "\u56DE\u6267 requestId\uFF1A" + receipt.requestId + " \xB7 mappingRef\uFF1A" + receipt.mappingRef + " \xB7 \u7B7E\u53D1\uFF1A" + receipt.issuedAt),
+      h23("ul", null, (receipt.copies || []).map((copy) => h23("li", { key: copy.sourceId + copy.role }, copy.title + " \xB7 " + copy.documentId + " \xB7 r" + copy.sourceRevision))),
+      button12("\u53D6\u6D88\u51FA\u7AD9", () => run(async () => {
+        const value = await privacyRequest("outbound-cancel", { requestId: receipt.requestId });
+        setReceipt({ ...receipt, cancelledAt: value.cancelledAt });
+        setNotice("\u5DF2\u53D6\u6D88\u51FA\u7AD9\uFF1A\u8BE5\u56DE\u6267\u7981\u65B0\u51FA\u7AD9\uFF0C\u5DF2\u5B8C\u6210\u526F\u672C\u4ECD\u53EF\u4E0B\u8F7D\u3002");
+      }))
+    )
+  );
+}
+function BackfillPanel({ pending, enabled }) {
+  const [derived, setDerived] = useState27(""), [restored, setRestored] = useState27(""), [diff, setDiff] = useState27(null), [notice, setNotice] = useState27(""), [error, setError] = useState27(""), [busy, setBusy] = useState27(false);
+  const run = async (action) => {
+    setBusy(true);
+    setError("");
+    try {
+      await action();
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return h23(
+    "section",
+    { "data-backfill-diff": "" },
+    h23("h4", null, "\u56DE\u586B\u9884\u89C8\uFF1A\u8131\u654F\u7A3F\u2192\u56DE\u586B\u7A3F"),
+    h23("p", { className: "juscite-privacy-help" }, "\u6A21\u578B\u54CD\u5E94\u5148\u5C55\u793A\u8131\u654F\u7A3F\uFF1B\u672C\u673A\u56DE\u586B\u5148\u770B\u524D\u540E\u5DEE\u5F02\u5217\uFF0C\u70B9\u300C\u91C7\u7EB3\u300D\u624D\u5199\u56DE\u5DE5\u4F5C\u533A\u8349\u7A3F\uFF0C\u4E0D\u81EA\u52A8\u5199\u4E8B\u5B9E\u3001\u4E0D\u8986\u76D6\u539F\u4EF6\uFF0C\u6765\u6E90\u951A\u4ECD\u6307\u539F\u4EF6\u3002"),
+    h23("label", null, "\u6A21\u578B\u54CD\u5E94\uFF08\u8131\u654F\u7A3F\uFF09", h23("textarea", { rows: 3, value: derived, onChange: (event) => setDerived(event.target.value), "aria-label": "\u6A21\u578B\u54CD\u5E94\u8131\u654F\u7A3F" })),
+    h23("label", null, "\u672C\u673A\u56DE\u586B\u7A3F\uFF08\u5F85\u6838\u5BF9\uFF09", h23("textarea", { rows: 3, value: restored, onChange: (event) => setRestored(event.target.value), "aria-label": "\u672C\u673A\u56DE\u586B\u7A3F" })),
+    h23(
+      "div",
+      null,
+      h23("button", { type: "button", className: "juscite-privacy-button", disabled: busy || !enabled, onClick: () => run(async () => {
+        setDiff(backfillDiffColumns(derived, restored));
+        setNotice("\u5DF2\u5C55\u793A\u524D\u540E\u5DEE\u5F02\uFF1B\u672A\u91C7\u7EB3\u524D\u4E0D\u843D\u76D8\u3001\u4E0D\u5199\u4E8B\u5B9E\u3002");
+      }) }, "\u67E5\u770B\u524D\u540E\u5DEE\u5F02\uFF08\u4E0D\u843D\u7B14\uFF09"),
+      diff && h23("button", { type: "button", className: "juscite-privacy-button primary", disabled: busy || !enabled || !diff.changed, onClick: () => run(async () => {
+        if (!window.confirm("\u91C7\u7EB3\u6B64\u56DE\u586B\u7A3F\u5E76\u5199\u5165\u5DE5\u4F5C\u533A\u8349\u7A3F\uFF1F\u539F\u4EF6\u4E0E\u4E8B\u5B9E\u4E0D\u4F1A\u88AB\u8986\u76D6\u3002")) return;
+        const value = composeAdoptedDraft({ derivedText: derived, restoredText: restored, adopted: true, title: "\u672C\u673A\u56DE\u586B\u8349\u7A3F", sourceAnchor: { pendingId: pending.id, revision: pending.revision } });
+        await homeRequest("juscite-docs/documents/create", { title: value.draft.title, content: value.draft.content });
+        setNotice("\u5DF2\u6309\u4F60\u7684\u91C7\u7EB3\u5199\u5165\u5DE5\u4F5C\u533A\u8349\u7A3F\uFF1B\u6765\u6E90\u951A\u4ECD\u6307\u539F\u4EF6\uFF0C\u672A\u81EA\u52A8\u5199\u4E8B\u5B9E FID\u3002");
+      }) }, "\u91C7\u7EB3\u5199\u5165\u5DE5\u4F5C\u533A\u8349\u7A3F")
+    ),
+    error && h23("p", { role: "alert", className: "juscite-privacy-error" }, error),
+    notice && h23("p", { role: "status" }, notice),
+    diff && h23(
+      "div",
+      { style: { display: "flex", gap: 12, flexWrap: "wrap" } },
+      diff.columns.map((column) => h23("div", { key: column.key, style: { flex: 1, minWidth: 180 } }, "\u3010" + column.label + "\u3011", h23("pre", { style: { whiteSpace: "pre-wrap" } }, column.text))),
+      diff.diffs.length > 0 && h23("ul", null, diff.diffs.map((item, index) => h23("li", { key: index }, "\u5DEE\u5F02\uFF1A" + JSON.stringify(item.before) + " \u2192 " + JSON.stringify(item.after))))
+    )
+  );
+}
+function PrivilegePreflightPanel({ enabled }) {
+  const [fragment, setFragment] = useState27(""), [target, setTarget] = useState27("external-cloud"), [tier, setTier] = useState27("unknown"), [termSource, setTermSource] = useState27("unknown");
+  const [levels, setLevels] = useState27(() => Object.fromEntries(PRIVILEGE_PREFLIGHT_FACTORS.map((item) => [item.key, "CLEAN"]))), [result, setResult] = useState27(null), [review, setReview] = useState27(null), [draft, setDraft] = useState27(null), [busy, setBusy] = useState27(false), [error, setError] = useState27(""), [notice, setNotice] = useState27(""), [assist, setAssist] = useState27(false);
+  const run = async (action) => {
+    setBusy(true);
+    setError("");
+    try {
+      await action();
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const form2 = () => ({ fragment, target, tier, termSource, factors: levels });
+  const grade = () => run(async () => {
+    const value = gradePrivilegePreflight(form2());
+    setResult(value);
+    setReview(null);
+    setDraft(null);
+    setNotice(value.ok ? "\u7EAF\u672C\u5730\u673A\u68B0\u5206\u7EA7\u5B8C\u6210\uFF08\u9884\u68C0\u672C\u8EAB\u96F6\u4E91\u8BF7\u6C42\uFF09\u3002" : "\u8BF7\u8865\u5168\u4E94\u56E0\u5B50\u540E\u518D\u5206\u7EA7\u3002");
+  });
+  const makeDraft = () => run(async () => {
+    const value = gradePrivilegePreflight(form2());
+    if (!value.ok) throw Error("\u4E94\u56E0\u5B50\u672A\u586B\u5168\uFF0C\u4E0D\u80FD\u4EA7\u8349\u7A3F\u3002");
+    if (value.verdict === "SAFE") throw Error("SAFE \u4E0D\u9700\u8981\u672C\u5730\u8131\u654F\u8349\u7A3F\u3002");
+    const submitted = await privacyRequest("review-submit", { fileName: "privilege-preflight.txt", contentBase64: encodePrivateBytes(new TextEncoder().encode(fragment)) });
+    setReview(submitted);
+    setDraft(null);
+    setNotice("\u5DF2\u5C06\u5F85\u53D1\u7247\u6BB5\u9001\u73B0\u672C\u673A\u8131\u654F\u590D\u6838\u4EA7\u8349\u7A3F\uFF08\u672A\u51FA\u7AD9\u3001\u672A\u7B7E\u7F72\u524D\u4E0D\u53EF\u4EA4\u4ED8\uFF09\u3002");
+  });
+  const refresh = () => run(async () => {
+    if (!review?.documentId) throw Error("\u5C1A\u672A\u63D0\u4EA4\u672C\u673A\u590D\u6838\u3002");
+    const status2 = await privacyRequest("document-status", { documentId: review.documentId });
+    let collected = null;
+    if (status2.status === "done" && status2.deliveryAvailable === true) {
+      collected = await privacyRequest("document-collect", { documentId: review.documentId });
+    }
+    setReview({ ...review, ...status2 });
+    setDraft(collected && typeof collected.sanitizedText === "string" ? collected : null);
+    setNotice(status2.deliveryAvailable === true && collected?.sanitizedText ? "\u5DF2\u53D6\u56DE\u672C\u673A\u8349\u7A3F\uFF0C\u8BF7\u5BF9\u7167\u539F\u6587\u9010\u884C\u6838\u5BF9\uFF1B\u672A\u7B7E\u7F72\u524D\u4E0D\u6807\u53EF\u4EA4\u4ED8\u3002" : "\u5C1A\u672A\u7B7E\u7F72\u6216\u8349\u7A3F\u5C1A\u672A\u4EA7\u751F\uFF1AdeliveryAvailable=false\uFF0C\u4E0D\u53EF\u4EA4\u4ED8\u3002");
+  });
+  const select2 = (value, onChange, options, label2) => h23("label", null, label2, h23("select", { style: control2, value, onChange: (event) => onChange(event.target.value), "aria-label": label2 }, options.map((option) => h23("option", { key: option.key ?? option, value: option.key ?? option }, option.label ?? option))));
+  const snapshot2 = result?.ok ? result.snapshot : null;
+  return h23(
+    "section",
+    { "data-privilege-preflight": "" },
+    h23("h2", null, "\u5916\u53D1\u4E91 AI \u524D\u7279\u6743\u9884\u68C0\uFF08\u672C\u5730\u4E94\u56E0\u5B50\uFF09"),
+    h23("p", { className: "juscite-privacy-help" }, "\u65B9\u6CD5\u539F\u6587\u968F\u5305\u6280\u80FD\u8D44\u4EA7 privilege-preflight/SKILL.md\u3002\u4E94\u56E0\u5B50\u8868\u5355\u4E0E\u673A\u68B0\u5206\u7EA7\u53EA\u5728\u672C\u673A\u8FD0\u884C\uFF0C\u70B9\u9884\u68C0\u672C\u8EAB\u96F6\u4E91\u8BF7\u6C42\uFF1BSAFE \u53EA\u8868\u793A\u672A\u53D1\u73B0\u98CE\u9669\u56E0\u5B50\uFF0C\u4E0D\u662F\u6CD5\u5F8B\u62C5\u4FDD\u3002"),
+    h23("label", null, "\u5B9E\u9645\u5F85\u53D1\u7247\u6BB5", h23("textarea", { rows: 4, value: fragment, onChange: (event) => setFragment(event.target.value), "aria-label": "\u5B9E\u9645\u5F85\u53D1\u7247\u6BB5" })),
+    select2(target, setTarget, PRIVILEGE_PREFLIGHT_TARGETS, "\u76EE\u6807\u670D\u52A1"),
+    h23("label", null, "\u670D\u52A1\u5957\u9910", h23("input", { style: control2, value: tier, onChange: (event) => setTier(event.target.value), "aria-label": "\u670D\u52A1\u5957\u9910" })),
+    select2(termSource, setTermSource, PRIVILEGE_PREFLIGHT_TERM_SOURCES, "\u4FDD\u7559\u8BAD\u7EC3/\u5730\u57DF\u6761\u6B3E\u6765\u6E90"),
+    h23("p", { className: "juscite-privacy-help" }, "\u672A\u77E5\u6761\u6B3E\u663E\u5F0F\u4E3A unknown\uFF0C\u4E0D\u7F16\u9020 DPA \u6216\u4FDD\u7559\u5929\u6570\u3002"),
+    h23(
+      "fieldset",
+      null,
+      h23("legend", null, "\u4E94\u56E0\u5B50\u8BC4\u5206\uFF08CLEAN / CAUTION / CRITICAL\uFF09"),
+      PRIVILEGE_PREFLIGHT_FACTORS.map((item) => h23("label", { key: item.key }, "(" + item.code + ") " + item.label, select2(levels[item.key], (value) => setLevels((previous) => ({ ...previous, [item.key]: value })), PRIVILEGE_PREFLIGHT_LEVELS, "\u56E0\u5B50 " + item.label)))
+    ),
+    h23("label", null, h23("input", { type: "checkbox", checked: assist, onChange: (event) => setAssist(event.target.checked) }), "\u672C\u5730\u6A21\u578B\u8F85\u52A9\u5EFA\u8BAE\uFF08\u663E\u5F0F\u9009\u62E9\uFF1B\u4EC5\u672C\u673A\u65E0\u8BB0\u5FC6\u56DE\u5408\uFF0C\u4E3B\u95F8\u4E0D\u4F9D\u8D56\uFF09"),
+    assist && h23("p", { className: "juscite-privacy-help" }, "\u672C\u5730\u6A21\u578B\u8F85\u52A9\u4EC5\u5728 STOP \u540E\u8DEF\u6309\u663E\u5F0F\u9009\u62E9\u4F7F\u7528\uFF1B\u672A\u914D\u7F6E\u672C\u5730\u6A21\u578B\u65F6\u4E0D\u53D1\u8D77\u4EFB\u4F55\u4E91\u8BF7\u6C42\u3002"),
+    h23(
+      "div",
+      null,
+      h23("button", { type: "button", className: "juscite-privacy-button primary", disabled: busy, onClick: grade }, "\u6309\u673A\u68B0\u89C4\u5219\u5206\u7EA7\uFF08\u96F6\u4E91\u8BF7\u6C42\uFF09"),
+      result?.ok && result.verdict !== "SAFE" && h23("button", { type: "button", className: "juscite-privacy-button", disabled: busy || !enabled, onClick: makeDraft }, "\u9001\u672C\u673A\u8131\u654F\u590D\u6838\u4EA7\u8349\u7A3F")
+    ),
+    error && h23("p", { role: "alert", className: "juscite-privacy-error" }, error),
+    notice && h23("p", { role: "status" }, notice),
+    result && !result.ok && h23("p", { role: "alert", className: "juscite-privacy-error" }, result.message),
+    result?.ok && h23(
+      "div",
+      { "data-preflight-verdict": result.verdict },
+      h23("h3", null, "\u5224\u5B9A\uFF1A" + result.verdict),
+      h23("p", null, result.reason),
+      h23("ul", null, result.factors.map((item) => h23("li", { key: item.key }, "(" + item.code + ") " + item.label + " \xB7 " + item.level + (item.assumed ? "\uFF08\u6309\u6700\u574F\u53D8\u4F53\u5047\u8BBE\uFF09" : "") + (item.unknown ? " \xB7 unknown" : "")))),
+      h23("p", null, "\u5916\u53D1\u5F71\u54CD\uFF1A" + result.disclosureImpact),
+      h23("p", null, "\u5EFA\u8BAE\uFF1A" + result.recommendation),
+      h23("p", null, "\u6761\u6B3E\uFF1A" + result.terms.status + " \xB7 DPA " + result.terms.dpa + " \xB7 \u4FDD\u7559 " + result.terms.retentionDays + " \xB7 \u8BAD\u7EC3 " + result.terms.trainsOnData + " \xB7 \u5730\u57DF " + result.terms.region + "\uFF1B" + result.terms.note),
+      snapshot2 && h23("details", null, h23("summary", null, "\u8868\u5355\u5FEB\u7167"), h23("pre", null, JSON.stringify(snapshot2)))
+    ),
+    review && h23(
+      "div",
+      { "data-preflight-draft": "" },
+      h23("h3", null, "\u672C\u673A\u8131\u654F\u8349\u7A3F\u590D\u6838\uFF08\u539F / \u8349\u7A3F\u5BF9\u7167\uFF09"),
+      h23("p", { role: "status" }, "\u590D\u6838\u72B6\u6001\uFF1A" + review.status + " \xB7 deliveryAvailable=" + String(review.deliveryAvailable === true) + (review.reviewUrl ? " \xB7 \u53EF\u5728\u672C\u673A\u590D\u6838\u9875\u9010\u9879\u6838\u5BF9\u4E0E\u7B7E\u7F72" : "")),
+      review.reviewUrl && h23("button", { type: "button", className: "juscite-privacy-button", onClick: () => openPrivacyUrl(review.reviewUrl) }, "\u6253\u5F00\u672C\u673A\u590D\u6838\u9875"),
+      h23("button", { type: "button", className: "juscite-privacy-button", disabled: busy, onClick: refresh }, "\u5237\u65B0\u590D\u6838\u8349\u7A3F\u72B6\u6001"),
+      h23(
+        "div",
+        { style: { display: "flex", gap: 12, flexWrap: "wrap" } },
+        h23("div", { style: { flex: 1, minWidth: 180 } }, "\u3010\u539F\u7247\u6BB5\u3011", h23("pre", { style: { whiteSpace: "pre-wrap" } }, fragment)),
+        draft && h23("div", { style: { flex: 1, minWidth: 180 } }, "\u3010\u672C\u673A\u8131\u654F\u8349\u7A3F\uFF08\u672A\u7B7E\u7F72\uFF09\u3011", h23("pre", { style: { whiteSpace: "pre-wrap" } }, draft.sanitizedText))
+      )
+    )
   );
 }
 function PrivacyPage({ navigationTarget } = {}) {
@@ -10279,8 +10654,8 @@ function PrivacyPage({ navigationTarget } = {}) {
     state?.documents?.readiness?.reason === "model_unavailable" && h23("p", { role: "alert", className: "juscite-privacy-error" }, "\u5F53\u524D\u7F3A\u5C11\u53EF\u5206\u53D1 NER \u6A21\u578B\uFF0C\u80FD\u590D\u6838\u4F46\u4E0D\u80FD\u7B7E\u7F72\u4EA4\u4ED8\u3002\u8F6F\u4EF6\u5DF2\u63A5\u5165\u4E0D\u4EE3\u8868\u6A21\u578B\u6216\u4EA4\u4ED8\u5DF2\u5C31\u7EEA\u3002"),
     error && h23("p", { role: "alert", className: "juscite-privacy-error" }, error),
     notice && h23("p", { role: "status", className: "juscite-privacy-feedback" }, notice),
-    h23("div", { className: "juscite-privacy-source", style: { flexWrap: "wrap" } }, [["document", "Word / \u8868\u683C / PDF / \u56FE\u7247"], ["text", "\u7C98\u8D34\u6587\u5B57"], ["file", "\u6587\u672C\u6587\u4EF6"], ["manage", "\u5F15\u64CE\u4E0E\u8D44\u6599\u7BA1\u7406"]].map(([key2, label2]) => action(label2, () => setMode(key2), { key: key2, "aria-pressed": mode === key2 }))),
-    mode === "manage" ? h23(PrivacyAdministration, { enabled }) : h23(React16.Fragment, null, h23(DocumentReview, { key: mode === "document" ? "document" : "text", state, enabled, inputMode: mode, navigationTarget }), h23(LegacyTextReview, { enabled }))
+    h23("div", { className: "juscite-privacy-source", style: { flexWrap: "wrap" } }, [["document", "Word / \u8868\u683C / PDF / \u56FE\u7247"], ["text", "\u7C98\u8D34\u6587\u5B57"], ["file", "\u6587\u672C\u6587\u4EF6"], ["preflight", "\u7279\u6743\u9884\u68C0"], ["manage", "\u5F15\u64CE\u4E0E\u8D44\u6599\u7BA1\u7406"]].map(([key2, label2]) => action(label2, () => setMode(key2), { key: key2, "aria-pressed": mode === key2 }))),
+    mode === "manage" ? h23(PrivacyAdministration, { enabled }) : mode === "preflight" ? h23(PrivilegePreflightPanel, { enabled }) : h23(React16.Fragment, null, h23(DocumentReview, { key: mode === "document" ? "document" : "text", state, enabled, inputMode: mode, navigationTarget }), h23(LegacyTextReview, { enabled }))
   );
 }
 async function complianceRequest(action, body) {

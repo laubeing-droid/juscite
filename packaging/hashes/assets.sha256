@@ -1,7 +1,7 @@
 # assets-src 正本哈希基线（issue #6 批1-01 资产正本化；sha256sum 格式，仓库根 `sha256sum -c` 可验）
 # 正本=packaging/assets-src（git 管辖）；排除 __pycache__/.pyc；单文件上限 50MB（>52428800B 拒收）
 # 公共脱敏运行依赖=vendor/anonymizer-runtime（离线stage缓存；来源与版本见packaging/anonymizer-runtime-lock.json，保留各原许可）；NER/OCR私有模型不入册不随包
-# 20975 files, 1265582208 bytes
+# 20978 files, 1265597675 bytes
 51510a6e63c59a35d8a47fbaebdfb01bcc39c4ec7c8fc914f8839e9f2428c838  packaging/assets-src/anonymizer-runtime/dsh-bundle/SOURCE.md
 7992a39d6cde5e050eb78461a8bf9ad986175a94826e835c110b3967290bd249  packaging/assets-src/anonymizer-runtime/dsh-bundle/client/client.js
 6128720f70e860f58550266318ba9ce5f46b282de6fe9adaa78b78cd0592857c  packaging/assets-src/anonymizer-runtime/dsh-bundle/cordis.patch.yml
@@ -20517,6 +20517,9 @@ c9ee955e4e3e9fa9f92c3735f8cca8f5b1a84d205fdca242f56647162662c96a  packaging/asse
 8f351d92e8b27efcb604909f45b4d8b9a1547f1b283e19faee4fe1c0b76b956e  packaging/assets-src/skills/plain-language-explanation/SOURCE.md
 e1b889bb2a372fd39131b19a2299708b007e5b400ef6a41a5e1a6f6aa6e93ec8  packaging/assets-src/skills/presidio-data-compliance/SKILL.md
 162a23528b9ab05126ac0056bf663b293434635f4a8c374d1b0d679bbda98e8c  packaging/assets-src/skills/presidio-data-compliance/skill.json
+770abb98b51e2f45c19581c92782da309b269fa129720a8d0b8d353d17118329  packaging/assets-src/skills/privilege-preflight/LICENSE.txt
+e71022ae5a49bc16255af08cd0c22a6aecaa12e435ecb3702ce7df8a0e70ab57  packaging/assets-src/skills/privilege-preflight/SKILL.md
+4e66e21b0fa1fdda934350459358a5a5ef031edc28e22f97ffb4530dac9384ed  packaging/assets-src/skills/privilege-preflight/SOURCE.md
 8d0a9766184d252ac65070117e3945aea098d26b8bb76383d574b69371348663  packaging/assets-src/skills/proofread/LICENSE.txt
 d03af6bb6f3df8b5d44c4fab83f40dedb3ea007323d4d70a3389f702cebcb545  packaging/assets-src/skills/proofread/NOTICE.txt
 0d889efa8defd6a9b9a168a6de064e3cd684a65a31fd568fd81bc2919d1a765f  packaging/assets-src/skills/proofread/SKILL.md

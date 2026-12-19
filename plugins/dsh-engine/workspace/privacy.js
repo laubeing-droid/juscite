@@ -97,6 +97,25 @@ function fileText(input) {
   return textOf(text)
 }
 
+/**
+ * K0518：把浏览器选区给出的 UTF-16 start/end 换算为全文 UTF-16 offset 范围（纯函数）。
+ * - 校验 0 <= start <= end <= text.length；越界/非整数具名 privacy_selection_invalid；
+ * - 边界若落在代理对中间则向内对齐到完整码点（不切半个字符）；
+ * - spansFound = 选区覆盖的非空换行分段数（供 UI 提示选区覆盖全文几段）；
+ * - 不落库、不外发、不做 PII 识别/正则；候选识别仍走现 scrub/review 链。
+ */
+export function selectionOffsets(text, start, end) {
+  if (typeof text !== 'string') fail('privacy_selection_text_invalid')
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end < start || end > text.length) fail('privacy_selection_invalid')
+  let from = start, to = end
+  if (from < to && from > 0 && text.charCodeAt(from) >= 0xDC00 && text.charCodeAt(from) <= 0xDFFF) from += 1
+  if (to > from && to < text.length && text.charCodeAt(to - 1) >= 0xD800 && text.charCodeAt(to - 1) <= 0xDBFF) to -= 1
+  if (from > to) fail('privacy_selection_invalid')
+  const segment = text.slice(from, to)
+  const spansFound = segment === '' ? 0 : segment.split(/\r\n|\r|\n/).filter(part => part.trim() !== '').length
+  return { start: from, end: to, spansFound }
+}
+
 // This adapter runs only the installed product's PUBLIC constructor and CLI.
 // Its private-vault owner hardens permissions before any original bytes are written.
 // No source, detector, signing function, decision or mapping is imported/copied here.
@@ -499,7 +518,7 @@ export function createPrivacyService({ requestOwner = privacyRequestOwner, docum
       && typeof value.sanitizedText === 'string' && value.mapHandle === input.jobId + '.map.json'
       && value.reportHandle === input.jobId + '.report.md') {
       return { status: 'done', jobId: input.jobId, sanitizedText: value.sanitizedText,
-        mapHandle: value.mapHandle, reportHandle: value.reportHandle, outputFormat: 'txt', exitCode: 0 }
+        mapHandle: value.mapHandle, mappingRef: value.mapHandle, reportHandle: value.reportHandle, outputFormat: 'txt', exitCode: 0 }
     }
     fail('privacy_review_contract_invalid', 503)
   }

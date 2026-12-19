@@ -3003,3 +3003,435 @@ section('P10-W54', '案件摘录锚定、当庭出示、会话加密与办案检
     try { await rig.close(); } finally { rmSync(scratch, { recursive: true, force: true }); }
   }
 });
+
+// P10-W02（2026-12-19）：出站硬闸：AI 请求前匿名化、特权预检、选区标注确认。
+// 合成原始事实含新敏感电话 13900001111（已签附件无该项）；源 r1 已签后升 r2；
+// 第 2 段选区 PII；匿名诉讼策略片段（c=CAUTION→STOP）；全 clean 公开条文（SAFE）；
+// 假模型端点抓包（仅已签副本派生文字与清洁标题，无源原文/映射值）。
+section('P10-W02', '出站硬闸：AI 请求前匿名化、特权预检、选区标注确认', async () => {
+  const { default: assert } = await import('node:assert/strict');
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { sendJson } = await import('../runtime/dist/server/http-server.js');
+  const { mkdtempSync, mkdirSync, readFileSync, rmSync } = await import('node:fs');
+  const { join, resolve, dirname } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const { setTimeout: delay } = await import('node:timers/promises');
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const scratchRoot = process.env.JUSCITE_PROBE_DATA_ROOT || join(repo, 'probes', 'out');
+  const scratch = mkdtempSync(join(scratchRoot, 'p10-w02-'));
+  const savedEnv = { anon: process.env.JUSCITE_ANONYMIZER_OWNER };
+  const documentReview = {
+    anonymizerRoot: join(repo, 'packaging/assets-src/anonymizer-runtime'),
+    vaultDir: join(scratch, 'vault'),
+    rulesFile: join(scratch, 'rules-store.json'),
+  };
+  mkdirSync(documentReview.vaultDir, { recursive: true });
+  process.env.JUSCITE_ANONYMIZER_OWNER = JSON.stringify(documentReview);
+  // 共享合成 keychain：直调控制与真实宿主挂载的 privacy-control 使用同一把内存数据密钥。
+  const syntheticKey = Buffer.alloc(32, 7).toString('base64');
+  const keychain = {
+    get: async () => syntheticKey, has: async () => true,
+    set: async () => {}, delete: async () => {},
+  };
+  // 最小 /v1 面：模型能力、假 thread/turn（用于 intake 出站闸真实 HTTP 入口）。
+  const threads = [], turns = [], modelRequests = [];
+  const readBody = async (req) => { const chunks = []; for await (const c of req) chunks.push(c); const text = Buffer.concat(chunks).toString('utf8'); return text ? JSON.parse(text) : {}; };
+  const extra = async (req, res, url) => {
+    if (url.pathname === '/v1/runtime/models' && req.method === 'GET') { sendJson(res, 200, { configured: true, servedModel: 'fake-local', catalog: { entries: ['fake-local'] } }); return true; }
+    if (url.pathname === '/v1/threads' && req.method === 'POST') { const body = await readBody(req); const id = 'thread_p10w02_' + (threads.length + 1); threads.push({ id, body }); sendJson(res, 200, { id, title: body.title ?? '合成', mode: 'agent' }); return true; }
+    const turnFace = /^\/v1\/threads\/([^/]+)\/turns$/.exec(url.pathname);
+    if (turnFace && req.method === 'POST') { const body = await readBody(req); const id = 'turn_p10w02_' + (turns.length + 1); turns.push({ id, threadId: turnFace[1], body }); sendJson(res, 200, { threadId: turnFace[1], turnId: id }); return true; }
+    const turnGet = /^\/v1\/threads\/([^/]+)\/turns\/([^/]+)$/.exec(url.pathname);
+    if (turnGet && req.method === 'GET') { sendJson(res, 200, { id: turnGet[2], status: 'completed', thread_id: turnGet[1], items: [{ kind: 'assistant_text', text: '合成识别响应（非结构化文本，待人工核对）' }] }); return true; }
+    if (turnGet && req.method === 'POST' && url.pathname.endsWith('/interrupt')) { sendJson(res, 200, { ok: true }); return true; }
+    return false;
+  };
+  const rig = await absorbRig({ plugins: ['docs', 'workspace'], keychain, extra });
+  const nativeFetch = globalThis.fetch;
+  const fakeOrigin = 'http://127.0.0.1:49157';
+  globalThis.fetch = async (resource, init) => {
+    const url = new URL(resource instanceof Request ? resource.url : String(resource));
+    if (url.origin !== fakeOrigin) return nativeFetch(resource, init);
+    const body = init?.body ? JSON.parse(String(init.body)) : {};
+    modelRequests.push({ url: url.href, body });
+    return new Response(JSON.stringify({ id: 'chatcmpl_p10w02', choices: [{ index: 0, message: { role: 'assistant', content: '合成模型响应：仅基于已签脱敏副本' } }] }), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  let service, control, sources, researchOutbound;
+  try {
+    const { createPrivacyService, selectionOffsets } = await import('../plugins/dsh-engine/workspace/privacy.js');
+    const { createPrivacySourceService } = await import('../plugins/dsh-engine/workspace/privacy-sources.js');
+    const { createPrivacyControl } = await import('../plugins/dsh-engine/workspace/privacy-control.js');
+    const { mountResearchOutbound } = await import('../plugins/dsh-engine/workspace/research.js');
+    const preflight = await import('../plugins/dsh-engine/workspace/client/privilege-preflight.js');
+    const dataDir = process.env.JUSCITE_DATA_DIR;
+    const request = new Request(rig.base + '/');
+    const invokePrivacy = async (action, body) => {
+      const response = await service.handle(new Request(rig.base + '/api/juscite-workspace/privacy/' + action, { method: action === 'state' ? 'GET' : 'POST', ...(action === 'state' ? {} : { body: JSON.stringify(body) }) }));
+      const value = await response.json();
+      if (!response.ok || value.ok === false) throw Object.assign(Error(value.error || 'privacy_operation_failed'), { code: value.error, status: response.status, blocked: value.blocked });
+      return value;
+    };
+    const readOwner = async (path) => {
+      const response = await nativeFetch(rig.base + path);
+      const value = await response.json();
+      if (!response.ok || value.ok === false) throw Object.assign(Error(value.error || value.message), { status: response.status });
+      return value;
+    };
+    service = createPrivacyService({ documentReview, requestOwner: () => async () => ({ enabled: true }) });
+    sources = createPrivacySourceService({ dataDir, invokePrivacy, readOwner });
+    control = createPrivacyControl({ dataDir, keychain, documentReview, invokePrivacy, sources, privacyService: service });
+    researchOutbound = mountResearchOutbound({}, { privacyControl: control });
+
+    const waitDoc = async (documentId, want) => {
+      for (let i = 0; i < 300; i += 1) {
+        const st = await invokePrivacy('document-status', { documentId });
+        if (st.status === want) return st;
+        assert.ok(!['failed', 'cancelled', 'cleanup_failed'].includes(st.status), JSON.stringify(st));
+        await delay(100);
+      }
+      throw new Error('timeout waiting for ' + want + ' on ' + documentId);
+    };
+    const signDocument = async (documentId, label) => {
+      const review = await waitDoc(documentId, 'review_required');
+      const url = new URL(review.reviewUrl);
+      const preCollect = await invokePrivacy('document-collect', { documentId });
+      assert.equal(preCollect.deliveryAvailable, false, label + ' 未签署不得标可交付');
+      const page = await (await nativeFetch(url)).text();
+      const token = page.match(/csrf-token" content="([^"]+)"/)?.[1];
+      assert.ok(token, label + ' 本机复核面板缺 csrf-token');
+      const state = await (await nativeFetch(new URL('/api/state', url))).json();
+      assert.ok(Array.isArray(state.spans) && state.spans.length > 0, label + ' 复核候选为空');
+      const sid = url.pathname.split('/').pop();
+      const applied = await (await nativeFetch(new URL('/api/apply/' + sid, url), {
+        method: 'POST', headers: { 'content-type': 'application/json', origin: url.origin, 'x-contract-token': token },
+        body: JSON.stringify({ enabled_types: [...new Set(state.spans.map((span) => span.type))], items: state.spans.map(({ type, offset }) => ({ type, offset })) }),
+      })).json();
+      assert.equal(applied.ok, true, label + ' 本地复核应用失败：' + JSON.stringify(applied));
+      return waitDoc(documentId, 'done');
+    };
+
+    // ── 合成材料：原始事实文本含新敏感电话 13900001111；已签附件 A 不含该项；源 r1 已签后升 r2 ──
+    const RAW_PHONE = '13900001111';
+    const rawPrompt = '合成原始事实：委托人联系电话 ' + RAW_PHONE + '，就合成争点咨询律师意见。';
+    const sourceAVersion1 = '附件甲：合成合同付款条款，联系人手机 13800138000，其余事实与提示稿无关。';
+    const sourceAVersion2 = '附件甲（r2）：合成合同付款条款已修订，联系人手机 13800138000。';
+    const shelfA = await rig.api('/shelf/documents', { title: '附件甲合成文件.docx', content: sourceAVersion1 }, 'docs');
+    const sourceA = (await sources.document({ documentId: shelfA.id, originKind: 'parse' }, request)).source;
+    assert.ok(sourceA?.id, '附件源登记失败');
+    const pending = (await control.savePending({ scope: 'chat', prompt: rawPrompt, sourceIds: [sourceA.id] })).pending;
+    assert.ok(pending?.id, 'pending 保存失败');
+
+    // ── 预期1：未复核时 ready:false 且 blocked 列出缺哪源，不建 thread、无任何模型请求 ──
+    const blockedCollect = await control.collectOutbound({ pendingId: pending.id }, request);
+    assert.equal(blockedCollect.ready, false, '未复核仍报 ready');
+    assert.ok(blockedCollect.blocked.some((item) => item.sourceId === sourceA.id), '未复核 blocked 未列出缺哪源：' + JSON.stringify(blockedCollect.blocked));
+    assert.ok(blockedCollect.blocked.some((item) => item.role === 'prompt' && item.reason === 'privacy_review_required'), '未复核 blocked 未列提示稿复核缺源');
+    const blockedIntake = await rig.request('/intake/recognize', { mode: 'model', text: rawPrompt, pendingId: pending.id }, 'workspace');
+    assert.equal(blockedIntake.status, 200, JSON.stringify(blockedIntake.body));
+    assert.equal(blockedIntake.body.job.status, 'blocked_outbound', JSON.stringify(blockedIntake.body));
+    assert.ok(blockedIntake.body.job.blocked.some((item) => item.sourceId === sourceA.id), 'intake blocked_outbound 未列出缺源');
+    assert.equal(threads.length, 0, 'blocked_outbound 仍建了 thread');
+    assert.equal(modelRequests.length, 0, 'blocked_outbound 仍发生模型请求');
+    assert.equal(blockedIntake.body.job.outboundRequestId, undefined);
+
+    // ── 动作2：复核签附件（prompt 复核 + sourceA 复核签署）后 collectOutbound 并 confirmOutbound ──
+    const pendingReview = (await control.reviewPending({ id: pending.id }, request)).review;
+    assert.ok(pendingReview?.documentId, 'pending 复核任务未建立：' + JSON.stringify(pendingReview));
+    await signDocument(pendingReview.documentId, '待发提示稿复核');
+    const sourceReview = (await sources.review({ id: sourceA.id }, request)).review;
+    assert.ok(sourceReview?.documentId, '附件_sourceA 复核任务未建立：' + JSON.stringify(sourceReview));
+    await signDocument(sourceReview.documentId, '附件甲复核');
+    const collected = await control.collectOutbound({ pendingId: pending.id }, request);
+    assert.equal(collected.ready, true, JSON.stringify(collected.blocked));
+    assert.equal(collected.blocked.length, 0);
+    const promptCopy = collected.confirmedCopies.find((copy) => copy.role === 'prompt');
+    const attachCopy = collected.confirmedCopies.find((copy) => copy.sourceId === sourceA.id && copy.role === 'attachment');
+    assert.ok(promptCopy && promptCopy.documentId && promptCopy.sourceRevision != null && promptCopy.downloadUrl, 'confirmedCopies 缺 prompt 已签副本');
+    assert.ok(attachCopy && attachCopy.title && attachCopy.downloadUrl && attachCopy.documentId, 'confirmedCopies 缺附件已签副本');
+    assert.ok(!/13800138000|11800138000/.test(attachCopy.title), '附件标题未清洁');
+    assert.ok(typeof collected.derivedText === 'string' && collected.derivedText.length > 0 && !collected.derivedText.includes(RAW_PHONE), 'derivedText 仍含原值或为空');
+    assert.ok(collected.titles.some((item) => item.sourceId === sourceA.id && typeof item.title === 'string' && item.title.length > 0), '清洁标题清单缺附件标题');
+    assert.equal(collected.automaticCloudSend, false);
+
+    const confirmed = await control.confirmOutbound({ pendingId: pending.id, requestId: collected.requestId, confirm: true }, request);
+    const receipt = confirmed.outboundReceipt;
+    assert.ok(receipt?.requestId && receipt.mappingRef && receipt.issuedAt, 'receipt 字段缺失：' + JSON.stringify(receipt));
+    assert.equal(receipt.requestId, collected.requestId);
+    assert.ok(receipt.copies.length === collected.confirmedCopies.length, 'receipt copies 数量不符');
+    assert.ok(!JSON.stringify(receipt).includes(RAW_PHONE) && !JSON.stringify(receipt).includes('13800138000'), 'receipt 泄漏原值/映射值');
+    assert.equal(confirmed.ready, true);
+    assert.ok(control.audits().items.some((item) => item.kind === 'privacy.pending.outbound.confirm'), 'confirmOutbound 未写审计/持久化');
+
+    // ── 预期2：确认后假模型请求体只含已签副本文本与清洁标题；源原文与映射值不在 prompt/日志 ──
+    const beforeTask = await researchOutbound.beforeTask({ pendingId: pending.id, receiptId: receipt.requestId, request });
+    assert.equal(beforeTask.allowed, true, JSON.stringify(beforeTask));
+    assert.ok(beforeTask.prompt.includes(collected.derivedText), 'beforeTask prompt 缺已签派生文字');
+    assert.ok(beforeTask.prompt.includes(attachCopy.title), 'beforeTask prompt 缺清洁标题');
+    assert.ok(!beforeTask.prompt.includes(RAW_PHONE) && !beforeTask.prompt.includes('13800138000') && !beforeTask.prompt.includes(sourceAVersion1), 'beforeTask prompt 泄漏源原文或原值');
+    // K0056 onPayload 审查回调：ready 包派生载荷放行，混入源原文拒绝。
+    const payloadAllowed = await researchOutbound.onPayload({ prompt: beforeTask.prompt }, { pendingId: pending.id, receiptId: receipt.requestId, request });
+    assert.equal(payloadAllowed.allowed, true, JSON.stringify(payloadAllowed));
+    const payloadRejected = await researchOutbound.onPayload({ prompt: rawPrompt }, { pendingId: pending.id, receiptId: receipt.requestId, request });
+    assert.equal(payloadRejected.allowed, false);
+    assert.equal(payloadRejected.code, 'research_outbound_payload_rejected', JSON.stringify(payloadRejected));
+    // 假模型请求：只把 ready 包派生的待送文本发给假模型端点。
+    const modelResponse = await globalThis.fetch(fakeOrigin + '/v1/chat/completions', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ model: 'synthetic-pi', messages: [{ role: 'user', content: payloadAllowed.payload.prompt }] }),
+    });
+    assert.equal(modelResponse.status, 200);
+    assert.equal(modelRequests.length, 1, '假模型端点未抓到请求');
+    const capturedModelBody = JSON.stringify(modelRequests[0].body);
+    assert.ok(capturedModelBody.includes(collected.derivedText) && capturedModelBody.includes(attachCopy.title), '假模型请求体缺已签副本文本/清洁标题');
+    for (const forbidden of [RAW_PHONE, '13800138000', sourceAVersion1]) {
+      assert.ok(!capturedModelBody.includes(forbidden), '假模型请求体泄漏：' + forbidden);
+    }
+    const logsAndAudits = JSON.stringify(control.audits()) + JSON.stringify(modelRequests);
+    for (const forbidden of [RAW_PHONE, '13800138000', sourceAVersion1]) {
+      assert.ok(!logsAndAudits.includes(forbidden), '日志/审计泄漏：' + forbidden);
+    }
+
+    // ── intake 出站闸 ready:true：建 thread/turn，prompt 只含 ready 包（源原文不进 prompt） ──
+    // 真实宿主挂载的 intake 入口在 blocked 分支已验（上方 blockedIntake）；ready 分支用同一
+    // createIntakeRecognitionService + 本段已签 control 直调，经 HTTP 假 /v1 面抓 thread/turn。
+    const { createIntakeRecognitionService } = await import('../plugins/dsh-engine/workspace/intake.js');
+    const readRuntime = async (path, body) => {
+      const response = await nativeFetch(new URL(path, rig.base), {
+        method: body === undefined ? 'GET' : 'POST',
+        headers: { 'content-type': 'application/json' },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+      const value = await response.json();
+      if (!response.ok || value.ok === false) throw Object.assign(Error(value.code || value.error || 'read_failed'), { status: response.status, code: value.code || value.error });
+      return value;
+    };
+    const intakeSvc = createIntakeRecognitionService({ outbound: control });
+    const readyJob = await intakeSvc.prepareStart({ mode: 'model', text: rawPrompt, pendingId: pending.id }, 'synthetic-cookie', readRuntime, request);
+    assert.equal(readyJob.status, 'running', JSON.stringify(readyJob));
+    assert.equal(readyJob.outboundRequestId, receipt.requestId, 'job 未记录 outboundRequestId');
+    for (let i = 0; i < 300 && threads.length === 0; i += 1) await delay(20);
+    assert.equal(threads.length, 1, 'intake ready 后未建 thread');
+    for (let i = 0; i < 300 && turns.length === 0; i += 1) await delay(20);
+    assert.equal(turns.length, 1, 'intake ready 后未建 turn');
+    const intakeTurnBody = JSON.stringify(turns[0].body);
+    assert.ok(intakeTurnBody.includes(collected.derivedText), 'intake turn prompt 缺已签派生文字');
+    assert.ok(intakeTurnBody.includes(attachCopy.title), 'intake turn prompt 缺清洁标题');
+    for (const forbidden of [RAW_PHONE, '13800138000', sourceAVersion1]) {
+      assert.ok(!intakeTurnBody.includes(forbidden), 'intake turn prompt 泄漏：' + forbidden);
+    }
+    for (let i = 0; i < 300; i += 1) {
+      if (intakeSvc.status(readyJob.id, 'synthetic-cookie').status !== 'running') break;
+      await delay(20);
+    }
+    await intakeSvc.dispose();
+
+    // ── 预期3a：取消一个已确认 receipt 后重发 → 禁新出站、已完成副本仍可下载 ──
+    const cancelled = await control.cancelOutbound({ requestId: receipt.requestId }, request);
+    assert.equal(cancelled.cancelled, true);
+    assert.equal(cancelled.copiesPreserved, true);
+    const afterCancelTask = await researchOutbound.beforeTask({ pendingId: pending.id, receiptId: receipt.requestId, request });
+    assert.equal(afterCancelTask.allowed, false, '取消后旧 receipt 仍被放行');
+    assert.equal(afterCancelTask.code, 'research_outbound_receipt_cancelled', JSON.stringify(afterCancelTask));
+    let verifyCancelled = null;
+    try { await control.verifyOutbound({ pendingId: pending.id, requestId: receipt.requestId }, request); } catch (error) { verifyCancelled = error; }
+    assert.equal(verifyCancelled?.code, 'privacy_outbound_receipt_cancelled', 'verifyOutbound 未具名拒绝已取消 receipt');
+    for (const copy of collected.confirmedCopies) {
+      const delivered = await nativeFetch(copy.downloadUrl);
+      assert.equal(delivered.status, 200, '取消出站后已完成副本不可下载：' + copy.downloadUrl);
+    }
+
+    // ── 预期3b：源升 r2 后旧 receipt 被具名拒发 ──
+    const collected2 = await control.collectOutbound({ pendingId: pending.id }, request);
+    assert.equal(collected2.ready, true, JSON.stringify(collected2.blocked));
+    assert.notEqual(collected2.requestId, receipt.requestId, '取消后 collect 应签发新 requestId');
+    const confirmed2 = await control.confirmOutbound({ pendingId: pending.id, requestId: collected2.requestId, confirm: true }, request);
+    const receipt2 = confirmed2.outboundReceipt;
+    await rig.api('/shelf/documents/content', { id: shelfA.id, content: sourceAVersion2 }, 'docs');
+    const staleTask = await researchOutbound.beforeTask({ pendingId: pending.id, receiptId: receipt2.requestId, request });
+    assert.equal(staleTask.allowed, false, '源升 r2 后旧 receipt 仍被放行');
+    assert.equal(staleTask.code, 'research_outbound_receipt_stale', JSON.stringify(staleTask));
+    assert.ok(staleTask.blocked.some((item) => item.sourceId === sourceA.id && item.reason === 'source_revision_changed'), '旧版本拒绝未列明缺源');
+    const afterUpgrade = await control.collectOutbound({ pendingId: pending.id }, request);
+    assert.equal(afterUpgrade.ready, false, '源升 r2 后仍 ready');
+    assert.ok(afterUpgrade.blocked.some((item) => item.sourceId === sourceA.id && item.reason === 'source_revision_changed'), '源升 r2 后 blocked 未列源版本变化');
+
+    // ── 预期4：回填先展示前后差异，采纳才写草稿，来源锚仍指原件；无自动写事实 ──
+    const derivedResponse = '合成律师函：联系人[手机号-1]已核对，金额[金额-1]元。';
+    const restoredResponse = '合成律师函：联系人13900001111已核对，金额120000元。';
+    const diff = preflight.backfillDiffColumns(derivedResponse, restoredResponse);
+    assert.deepEqual(diff.columns.map((column) => column.label), ['脱敏稿', '回填稿'], '回填差异列标题不符');
+    assert.equal(diff.changed, true, '回填差异未检出');
+    assert.ok(diff.diffs.length > 0 && diff.diffs.some((item) => item.after.includes('13900001111')), '回填差异未列原值回填段');
+    const notAdopted = preflight.composeAdoptedDraft({ derivedText: derivedResponse, restoredText: restoredResponse, adopted: false, sourceAnchor: { documentId: shelfA.id, revision: 1 } });
+    assert.equal(notAdopted.written, false);
+    assert.equal(notAdopted.draft, null);
+    assert.equal(notAdopted.autoWritten, false);
+    const adopted = preflight.composeAdoptedDraft({ derivedText: derivedResponse, restoredText: restoredResponse, adopted: true, title: '合成回填草稿', sourceAnchor: { documentId: shelfA.id, revision: 1, originalRevision: 1 } });
+    assert.equal(adopted.written, true);
+    assert.equal(adopted.autoWritten, false);
+    assert.equal(adopted.draft.content, restoredResponse);
+    assert.equal(adopted.sourceAnchor.documentId, shelfA.id, '来源锚未指原件');
+    assert.equal(adopted.sourceAnchor.revision, 1, '来源锚未保留原件版本');
+    assert.equal(adopted.sourceAnchor.referencesOriginal, true);
+    assert.ok(!('facts' in adopted) && adopted.draft.autoFactWrite === false, '回填采纳自动写了事实');
+
+    // ── 预期5：K0518 选区 PII 走 selectionOffsets→addCandidateAnnotations（dry-run 再真写） ──
+    const paragraphs = ['第一段：合成当事人基本情况说明。', '第二段：原告联系电话 13900001111，电子邮箱 sample@example.com。', '第三段：合成收尾陈述。'];
+    const docText = paragraphs.join('\n');
+    const p2Start = docText.indexOf(paragraphs[1]);
+    const p2End = p2Start + paragraphs[1].length;
+    const offsets = selectionOffsets(docText, p2Start, p2End);
+    assert.deepEqual([offsets.start, offsets.end], [p2Start, p2End], '第 2 段选区未返回全文正确 offset');
+    assert.equal(docText.slice(offsets.start, offsets.end), paragraphs[1], '选区 offset 切片不等于第 2 段');
+    assert.equal(offsets.spansFound, 1);
+    assert.ok(selectionOffsets(docText, p2Start, p2End).start > 0, '第 2 段 offset 不应从 0 起');
+    let badSelection = null;
+    try { selectionOffsets(docText, -1, 2); } catch (error) { badSelection = error; }
+    assert.equal(badSelection?.code, 'privacy_selection_invalid', '非法选区未具名拒绝');
+    const selDoc = (await rig.api('/documents/create', { title: '合成选区文书', content: docText }, 'docs')).document;
+    const phoneStart = paragraphs[1].indexOf('13900001111'), phoneEnd = phoneStart + '13900001111'.length;
+    const emailStart = paragraphs[1].indexOf('sample@example.com'), emailEnd = emailStart + 'sample@example.com'.length;
+    const candidateList = [
+      { type: 'mobile', start: p2Start + phoneStart, end: p2Start + phoneEnd, quote: '13900001111' },
+      { type: 'email', start: p2Start + emailStart, end: p2Start + emailEnd },
+      { type: 'mobile', start: 5, end: 2 },
+    ];
+    const listBefore = await rig.request('/annotations/list?documentId=' + encodeURIComponent(selDoc.id) + '&revision=' + selDoc.revision, undefined, 'docs');
+    assert.equal(listBefore.status, 200, JSON.stringify(listBefore.body));
+    const beforeCount = listBefore.body.items.length;
+    const dryRun = await rig.request('/annotations/candidates', { docId: selDoc.id, revision: selDoc.revision, candidates: candidateList, dryRun: true }, 'docs');
+    assert.equal(dryRun.status, 200, JSON.stringify(dryRun.body));
+    assert.equal(dryRun.body.written, 0, 'dry-run 不应落笔');
+    assert.equal(dryRun.body.wouldWrite, 2);
+    const listAfterDry = await rig.request('/annotations/list?documentId=' + encodeURIComponent(selDoc.id) + '&revision=' + selDoc.revision, undefined, 'docs');
+    assert.equal(listAfterDry.body.items.length, beforeCount, 'dry-run 新增了标注');
+    const unknownEntity = await rig.request('/annotations/candidates', { docId: selDoc.id, revision: selDoc.revision, candidates: [{ type: 'alien_group', start: 0, end: 1 }] }, 'docs');
+    assert.equal(unknownEntity.status, 400, JSON.stringify(unknownEntity.body));
+    assert.equal(unknownEntity.body.reason || unknownEntity.body.code, 'annotation_entity_group_unknown', '未知 entity 组未具名报错：' + JSON.stringify(unknownEntity.body));
+    const written = await rig.request('/annotations/candidates', { docId: selDoc.id, revision: selDoc.revision, candidates: candidateList }, 'docs');
+    assert.equal(written.status, 200, JSON.stringify(written.body));
+    assert.equal(written.body.written, 2, '跳过无效 span 后 written != 实际标注数：' + JSON.stringify(written.body));
+    assert.deepEqual(written.body.skipped.map((item) => item.reason), ['span_out_of_range'], '无效 span 未跳过记录');
+    const listAfter = await rig.request('/annotations/list?documentId=' + encodeURIComponent(selDoc.id) + '&revision=' + selDoc.revision, undefined, 'docs');
+    assert.equal(listAfter.body.items.length, beforeCount + 2, '实际落盘数不符');
+    const mobileAnnotation = listAfter.body.items.find((item) => item.payload?.type === 'mobile');
+    assert.ok(mobileAnnotation, '移动电话候选未落盘');
+    assert.equal(mobileAnnotation.payload.status, 'pending-human-review', '模型候选未标待人工复核');
+    assert.equal(mobileAnnotation.payload.autoConfirmed, false, '模型候选被自动确认');
+    assert.equal(mobileAnnotation.payload.start, p2Start + phoneStart, '候选 offset 未对全文');
+    assert.ok(!JSON.stringify(written.body).includes('不可逆脱敏完成'), '未烧录却宣称不可逆脱敏完成');
+
+    // ── 预期6：特权预检面板（纯本地逻辑；CAUTION 片段判 STOP 级提示并产本地草稿；clean→SAFE；未知条款 unknown） ──
+    const strategyForm = {
+      fragment: '合成匿名诉讼策略：先主张合同无效，再以对方举证不能作为弱点；谈判底线为分期支付。',
+      target: 'external-cloud', tier: '商业档', termSource: 'business-dpa',
+      factors: { client_identifiability: 'CLEAN', facts_under_professional_secrecy: 'CLEAN', litigation_strategy_work_product: 'CAUTION', third_party_personal_data: 'CLEAN', provider_terms: 'CLEAN' },
+    };
+    let fetchCallsDuringPreflight = 0;
+    const countingFetch = globalThis.fetch;
+    globalThis.fetch = async (...args) => { fetchCallsDuringPreflight += 1; return countingFetch(...args); };
+    let strategyVerdict, cautionVerdict, safeVerdict, unknownVerdict;
+    try {
+      strategyVerdict = preflight.gradePrivilegePreflight(strategyForm);
+      const snapshot = preflight.preflightFormSnapshot(strategyForm);
+      assert.deepEqual(Object.keys(snapshot).sort(), ['factors', 'fragment', 'fragmentLength', 'target', 'tier', 'termSource', 'terms'].sort(), '表单快照形状不符');
+      assert.equal(snapshot.target.key, 'external-cloud');
+      cautionVerdict = preflight.gradePrivilegePreflight({
+        fragment: '合成匿名材料：合作方甲公司的项目负责人电话 13900001111 与内部预算上限需整理为法律意见。',
+        target: 'external-cloud', tier: '商业档', termSource: 'business-dpa',
+        factors: { client_identifiability: 'CAUTION', facts_under_professional_secrecy: 'CLEAN', litigation_strategy_work_product: 'CLEAN', third_party_personal_data: 'CLEAN', provider_terms: 'CLEAN' },
+      });
+      safeVerdict = preflight.gradePrivilegePreflight({
+        fragment: '《中华人民共和国民法典》第四百六十五条：依法成立的合同，受法律保护。',
+        target: 'local-ai', tier: '本机', termSource: 'local-no-transfer',
+        factors: { client_identifiability: 'CLEAN', facts_under_professional_secrecy: 'CLEAN', litigation_strategy_work_product: 'CLEAN', third_party_personal_data: 'CLEAN', provider_terms: 'CLEAN' },
+      });
+      unknownVerdict = preflight.gradePrivilegePreflight({
+        fragment: '合成片段：某公开条文摘要。',
+        target: 'external-cloud', tier: 'unknown', termSource: 'unknown',
+        factors: { client_identifiability: 'CLEAN', facts_under_professional_secrecy: 'CLEAN', litigation_strategy_work_product: 'CLEAN', third_party_personal_data: 'CLEAN' },
+      });
+    } finally { globalThis.fetch = countingFetch; }
+    assert.equal(fetchCallsDuringPreflight, 0, '特权预检分级发起了网络请求');
+    assert.equal(strategyVerdict.ok, true);
+    assert.equal(strategyVerdict.verdict, 'STOP', '匿名诉讼策略（c=CAUTION）未判 STOP：' + JSON.stringify(strategyVerdict));
+    assert.ok(strategyVerdict.reason.includes('(c)') || strategyVerdict.reason.includes('策略'), 'STOP 原因未提策略因子');
+    assert.ok(Array.isArray(strategyVerdict.factors) && strategyVerdict.factors.length === 5, '五因子结果不全');
+    assert.ok(strategyVerdict.zeroCloud === true && strategyVerdict.automaticCloudSend === false);
+    assert.equal(cautionVerdict.verdict, 'CAUTION', 'CAUTION 片段未判 CAUTION：' + JSON.stringify(cautionVerdict));
+    assert.equal(safeVerdict.verdict, 'SAFE', '全 clean 公开条文未判 SAFE：' + JSON.stringify(safeVerdict));
+    assert.equal(safeVerdict.zeroCloud, true, 'SAFE 仍触发云端？');
+    assert.equal(unknownVerdict.verdict, 'STOP', '未知条款按最坏变体应 STOP');
+    assert.equal(unknownVerdict.terms.status, 'unknown');
+    assert.equal(unknownVerdict.terms.dpa, 'unknown');
+    assert.equal(unknownVerdict.terms.retentionDays, 'unknown');
+    assert.equal(unknownVerdict.terms.trainsOnData, 'unknown');
+    assert.equal(unknownVerdict.terms.region, 'unknown');
+    assert.ok(!/\b\d+\s*(?:天|days?)\b/i.test(JSON.stringify(unknownVerdict.terms)), '未知条款编造了保留天数');
+    // CAUTION 片段送现 privacy review-submit 产本地草稿（零云请求），原/草稿对照，未签不标可交付。
+    const modelRequestsBeforeDraft = modelRequests.length;
+    const draftSubmit = await invokePrivacy('review-submit', { fileName: 'privilege-preflight.txt', contentBase64: Buffer.from(cautionVerdict.snapshot.fragment).toString('base64') });
+    assert.ok(draftSubmit.documentId, 'CAUTION 本地草稿未建立任务：' + JSON.stringify(draftSubmit));
+    assert.equal(draftSubmit.deliveryAvailable, false, '未签草稿标了可交付');
+    const draftDone = await signDocument(draftSubmit.documentId, 'CAUTION 本地草稿');
+    const draftCollected = await invokePrivacy('document-collect', { documentId: draftSubmit.documentId });
+    assert.equal(draftCollected.deliveryAvailable, true);
+    assert.equal(typeof draftCollected.sanitizedText, 'string');
+    assert.notEqual(draftCollected.sanitizedText, cautionVerdict.snapshot.fragment, '本地草稿未发生脱敏');
+    assert.ok(!draftCollected.sanitizedText.includes('13900001111'), '本地草稿仍含原片段敏感项');
+    assert.equal(modelRequests.length, modelRequestsBeforeDraft, '本地草稿步骤发起了模型请求');
+
+    // ── 预期7：派生文字中的新敏感项进原 review 候选，不自行建 regex/签名者 ──
+    const derivedWithNewPhone = '派生文字：新联系人电话 13700002222 待核对。';
+    const derivedReview = await invokePrivacy('review-submit', { fileName: 'derived-text.txt', contentBase64: Buffer.from(derivedWithNewPhone).toString('base64') });
+    const revState = await waitDoc(derivedReview.documentId, 'review_required');
+    assert.ok(revState.reviewUrl, '派生文字未进本机复核候选');
+    const spanState = await service.reviewState(derivedReview.documentId, request);
+    assert.ok(Array.isArray(spanState.spans) && spanState.spans.some((span) => String(span.text ?? '').includes('13700002222') || /mobile|phone/i.test(String(span.type))), '派生文字新敏感项未进原 review 候选：' + JSON.stringify(spanState.spans));
+    await signDocument(derivedReview.documentId, '派生文字复核');
+    const derivedCollect = await invokePrivacy('document-collect', { documentId: derivedReview.documentId });
+    assert.ok(typeof derivedCollect.sanitizedText === 'string' && !derivedCollect.sanitizedText.includes('13700002222'), '派生文字新敏感项未脱敏');
+
+    // ── 构建产物静态契约（构建后的 client/index.js 含本包面板文案与本地分级常量） ──
+    const builtClient = readFileSync(join(repo, 'plugins', 'dsh-engine', 'workspace', 'client', 'index.js'), 'utf8')
+      .replace(/\\u([0-9a-fA-F]{4})/g, (_, code) => String.fromCharCode(parseInt(code, 16)));
+    for (const needle of ['待出站清单', '确认外发', '取消出站', '脱敏稿→回填稿', '回填稿', '采纳写入工作区草稿', '特权预检', '按机械规则分级', 'SAFE', 'CAUTION', 'STOP', 'unknown', 'PRIVILEGE_PREFLIGHT_FACTORS']) {
+      assert.ok(builtClient.includes(needle), '构建产物缺：' + needle);
+    }
+    // 特权预检 SKILL.md 资产原文规则保留 + 来源许可文件在场
+    const skillText = readFileSync(join(repo, 'packaging', 'assets-src', 'skills', 'privilege-preflight', 'SKILL.md'), 'utf8');
+    assert.ok(skillText.includes('## The five assessment factors') && skillText.includes('any factor CRITICAL means STOP') && skillText.includes('factor (c) strategy or work-product at CAUTION or above means STOP') && skillText.includes('all CLEAN means SAFE'), 'SKILL.md 五因子/机械规则原文缺失');
+    assert.ok(skillText.includes('European Union, General'), 'SKILL.md 司法辖区来源缺失');
+    assert.ok(skillText.includes('privacy review-submit') && skillText.includes('Juscite'), 'SKILL.md 外部服务指令段未改指本机 privacy 复核');
+    assert.ok(readFileSync(join(repo, 'packaging', 'assets-src', 'skills', 'privilege-preflight', 'LICENSE.txt'), 'utf8').includes('MIT License'), '资产许可文件缺失');
+    assert.ok(readFileSync(join(repo, 'packaging', 'assets-src', 'skills', 'privilege-preflight', 'SOURCE.md'), 'utf8').includes('mike-workflows'), '资产来源登记缺失');
+
+    // ── 真实宿主启用/禁用/再启用：经真实挂载 workspace 插件的 /privacy/outbound-collect 再验证 ──
+    const probePending = (await control.savePending({ scope: 'chat', prompt: '合成宿主重启用待发文本。' })).pending;
+    const hostCollectBefore = await rig.request('/privacy/outbound-collect', { pendingId: probePending.id }, 'workspace');
+    assert.equal(hostCollectBefore.status, 200, JSON.stringify(hostCollectBefore.body));
+    assert.equal(hostCollectBefore.body.ready, false);
+    assert.ok(hostCollectBefore.body.blocked.some((item) => item.role === 'prompt'), '真实宿主 outbound-collect 未返回缺源清单');
+    await rig.reopen();
+    const hostCollectAfter = await rig.request('/privacy/outbound-collect', { pendingId: probePending.id }, 'workspace');
+    assert.equal(hostCollectAfter.status, 200, JSON.stringify(hostCollectAfter.body));
+    assert.equal(hostCollectAfter.body.ready, false);
+    assert.ok(hostCollectAfter.body.blocked.some((item) => item.role === 'prompt'), '再启用后 outbound-collect 路由丢失');
+    const hostInvalid = await rig.request('/privacy/outbound-collect', { pendingId: 'pending_missing' }, 'workspace');
+    assert.equal(hostInvalid.status, 404, JSON.stringify(hostInvalid.body));
+    const invalidCode = typeof hostInvalid.body?.error === 'string' ? hostInvalid.body.error : (hostInvalid.body?.error?.message ?? hostInvalid.body?.message);
+    assert.equal(invalidCode, 'privacy_pending_not_found', JSON.stringify(hostInvalid.body));
+    console.log('P10-W02 outbound gate: blocked/collect/confirm/cancel/stale-receipt, fake-model body clean, intake blocked+ready prompt, selectionOffsets+addCandidateAnnotations, privilege preflight STOP/CAUTION/SAFE/unknown, backfill diff/adopt, host reopen route');
+  } finally {
+    globalThis.fetch = nativeFetch;
+    if (savedEnv.anon === undefined) delete process.env.JUSCITE_ANONYMIZER_OWNER;
+    else process.env.JUSCITE_ANONYMIZER_OWNER = savedEnv.anon;
+    try {
+      for (const item of [control, service, sources]) { try { await item?.close?.() } catch {} }
+      await rig.close();
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+      try { rmSync(rig.root, { recursive: true, force: true }); } catch {}
+    }
+  }
+});
