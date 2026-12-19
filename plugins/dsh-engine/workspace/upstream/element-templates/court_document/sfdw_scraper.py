@@ -1,0 +1,405 @@
+"""
+司法送达网 (sfpt.cdfy12368.gov.cn) 文书下载爬虫
+
+流程（纯 Playwright）：
+1. 访问短链接 → 自动重定向到 pc.html?tdhParams=xxx
+2. 等待页面加载，自动调用 getLinkInfo.do 获取链接信息
+3. 在验证码输入框中输入验证码 → 调用 Vue 实例的 checkYzm() 验证
+4. 验证成功后获取文书列表（wsList）
+5. 逐个下载文书：singleDownload.do → downloadFileByFileIdAndLimit.do
+6. 保存文件到本地
+
+注意：所有 POST 请求参数都经过 TDHCryptoUtil 加密，无法通过纯 HTTP 复现，
+因此只支持 Playwright 链路。
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from typing import Any
+
+from . import runtime
+from .base_court_scraper import BaseCourtDocumentScraper, as_sync_page, media_download_target
+from .runtime import replace_illegal_filename_chars, sanitize_upload_filename
+
+logger = logging.getLogger("apps.automation")
+
+
+class SfdwCourtScraper(BaseCourtDocumentScraper):  # pragma: no cover
+    """司法送达网 (sfpt.cdfy12368.gov.cn) 文书下载爬虫"""
+
+    # 页面加载等待时间（毫秒）
+    _PAGE_LOAD_WAIT_MS = 5000
+    # 验证后等待时间（毫秒）
+    _VERIFY_WAIT_MS = 5000
+    # 下载等待时间（毫秒）
+    _DOWNLOAD_WAIT_MS = 3000
+    # 后6位候选最大尝试次数
+    _MAX_TAIL6_ATTEMPTS = 10
+
+    def run(self) -> dict[str, Any]:  # pragma: no cover
+        """执行文书下载任务"""
+        logger.info("开始处理司法送达网链接: %s", self.task.url)
+
+        # 导航到目标页面
+        self.navigate_to_url(timeout=30000)
+        page = as_sync_page(self.page)
+        page.wait_for_timeout(self._PAGE_LOAD_WAIT_MS)
+
+        # 优先使用手机号后6位候选（含手工输入）
+        tail6_candidates = self._get_phone_tail6_candidates()
+        if tail6_candidates:
+            ws_list = self._try_phone_tail6_candidates(tail6_candidates)
+        else:
+            # 无后6位候选时回退验证码模式
+            verification_code = self._get_verification_code()
+            if not verification_code:
+                raise ValueError("司法送达网链接需要验证码或手机号后6位，但均未找到")
+
+            logger.info("司法送达网: 使用验证码模式")
+            self._input_verification_code(verification_code)
+            page.wait_for_timeout(self._VERIFY_WAIT_MS)
+
+            ws_list = self._get_ws_list()
+            if not ws_list:
+                self._save_page_state("sfdw_no_ws_list")
+                raise ValueError("司法送达网: 验证后未获取到文书列表")
+
+        logger.info("司法送达网: 获取到 %d 份文书", len(ws_list))
+
+        # 下载文书（逐文件回报成功/失败/跳过）
+        files, failed_details, skipped = self._download_all_documents(ws_list)
+
+        if not files and not skipped:
+            self._save_page_state("sfdw_no_downloads")
+            raise ValueError("司法送达网: 未下载到任何文书")
+
+        total = len(ws_list)
+        failed_count = len(failed_details)
+        skipped_count = len(skipped)
+        status = "completed" if failed_count == 0 else ("partial" if files else "failed")
+        return {
+            "source": "sfpt.cdfy12368.gov.cn",
+            "mode": "playwright",
+            "status": status,
+            "document_count": total,
+            "files": files,
+            "downloaded_count": len(files),
+            "failed_count": failed_count,
+            "skipped_count": skipped_count,
+            "skipped": skipped,
+            "failed_details": failed_details,
+            "summary": {"total": total, "success": len(files), "failed": failed_count, "skipped": skipped_count},
+            "message": f"司法送达网下载完成: 成功登记 {len(files)}/{total} 份"
+                       + (f"，跳过已成功 {skipped_count} 份" if skipped_count else "")
+                       + (f"，失败 {failed_count} 份" if failed_count else ""),
+        }
+
+    # ==================== 验证码管理 ====================
+
+    def _get_verification_code(self) -> str:  # pragma: no cover
+        """从任务配置中获取司法送达网验证码"""
+        task_config = self.task.config if isinstance(self.task.config, dict) else {}
+        code = str(task_config.get("sfdw_verification_code", "")).strip()
+        return code
+
+    def _get_phone_tail6_candidates(self) -> list[str]:  # pragma: no cover
+        """从任务配置获取手机号后6位候选（手工输入优先）。"""
+        task_config = self.task.config if isinstance(self.task.config, dict) else {}
+
+        ordered: list[str] = []
+        seen: set[str] = set()
+
+        manual = str(task_config.get("sfdw_phone_tail6", "")).strip()
+        if manual:
+            manual_digits = "".join(ch for ch in manual if ch.isdigit())
+            if len(manual_digits) >= 6:
+                tail6 = manual_digits[-6:]
+                seen.add(tail6)
+                ordered.append(tail6)
+
+        candidates = task_config.get("sfdw_phone_tail6_candidates", [])
+        if isinstance(candidates, list):
+            for item in candidates:
+                digits = "".join(ch for ch in str(item) if ch.isdigit())
+                if len(digits) >= 6:
+                    tail6 = digits[-6:]
+                    if tail6 not in seen:
+                        seen.add(tail6)
+                        ordered.append(tail6)
+
+        return ordered
+
+    def _try_phone_tail6_candidates(self, tail6_candidates: list[str]) -> list[dict[str, Any]]:  # pragma: no cover
+        """依次尝试手机号后6位，直到成功拿到文书列表。"""
+        page = as_sync_page(self.page)
+
+        candidates = tail6_candidates[: self._MAX_TAIL6_ATTEMPTS]
+        logger.info("司法送达网: 使用手机号后6位模式，候选数=%d", len(candidates))
+
+        for idx, tail6 in enumerate(candidates):
+            if idx > 0:
+                page.reload(wait_until="domcontentloaded", timeout=30000)
+                page.wait_for_timeout(self._PAGE_LOAD_WAIT_MS)
+
+            self._input_verification_code(tail6)
+            page.wait_for_timeout(self._VERIFY_WAIT_MS)
+
+            ws_list = self._get_ws_list()
+            if ws_list:
+                logger.info("司法送达网: 手机号后6位校验成功（第 %d 次尝试）", idx + 1)
+                return ws_list
+
+            logger.info("司法送达网: 手机号后6位校验失败，继续尝试（第 %d 次）", idx + 1)
+
+        self._save_page_state("sfdw_tail6_failed")
+        raise ValueError("司法送达网: 所有手机号后6位候选均校验失败")
+
+    # ==================== 验证码输入与验证 ====================
+
+    def _input_verification_code(self, code: str) -> None:  # pragma: no cover
+        """输入验证码并触发验证
+
+        司法送达网页面使用 Vue 实例管理状态：
+        - input#checkCode 是验证码输入框
+        - app.checkYzm() 是验证方法
+        """
+        page = as_sync_page(self.page)
+
+        # 在验证码输入框中输入
+        check_code_input = page.locator("#checkCode")
+        if check_code_input.count() == 0:
+            self.screenshot("sfdw_no_checkcode_input")
+            raise ValueError("司法送达网: 未找到验证码输入框 #checkCode")
+
+        check_code_input.first.click(force=True, timeout=5000)
+        check_code_input.first.fill("")
+        check_code_input.first.fill(code)
+        logger.info("司法送达网: 已输入验证码")
+
+        page.wait_for_timeout(500)
+
+        # 通过 JS 调用 Vue 实例的 checkYzm 方法
+        result = page.evaluate("""() => {
+            try {
+                if (typeof app !== 'undefined' && app.checkYzm) {
+                    app.checkYzm();
+                    return 'called app.checkYzm()';
+                }
+                return 'app.checkYzm not found';
+            } catch(e) {
+                return 'error: ' + e.message;
+            }
+        }""")
+        logger.info("司法送达网: 验证码提交结果: %s", result)
+
+        # 等待验证完成
+        page.wait_for_timeout(self._VERIFY_WAIT_MS)
+
+    # ==================== 文书列表获取 ====================
+
+    def _get_ws_list(self) -> list[dict[str, Any]]:  # pragma: no cover
+        """获取验证后的文书列表
+
+        从 Vue 实例的 wsList 数据中获取文书信息。
+        每个 wsList 项包含：
+        - wjmc: 文件名称
+        - wjgs: 文件格式（pdf等）
+        - sdjzwjid: 文件ID
+        """
+        page = as_sync_page(self.page)
+
+        vue_data_str = page.evaluate("""() => {
+            try {
+                if (typeof app === 'undefined') return '{}';
+                return JSON.stringify(app.$data);
+            } catch(e) {
+                return '{}';
+            }
+        }""")
+
+        import json
+
+        try:
+            vue_data = json.loads(vue_data_str)
+        except (json.JSONDecodeError, TypeError):
+            logger.warning("司法送达网: 解析 Vue 数据失败")
+            return []
+
+        is_verified = vue_data.get("isVerified", False)
+        if not is_verified:
+            logger.warning("司法送达网: 验证码校验未通过 (isVerified=False)")
+
+        ws_list = vue_data.get("wsList", [])
+        if not isinstance(ws_list, list):
+            ws_list = []
+
+        # 提取案件信息用于日志
+        ah = vue_data.get("ah", "")
+        fymc = vue_data.get("fymc", "")
+        if ah or fymc:
+            logger.info("司法送达网: 案号=%s, 法院=%s", ah, fymc)
+
+        return ws_list
+
+    # ==================== 文书下载 ====================
+
+    def _download_all_documents(self, ws_list: list[dict[str, Any]]) -> tuple[list[str], list[dict[str, str]], list[dict[str, str]]]:  # pragma: no cover
+        """逐个下载所有文书，返回 (FID 列表, 逐文件失败, 已成功跳过项)。
+
+        已成功且 FID 落盘的远端文书（runtime.skip_remote_ids）不重复下载。
+        """
+        page = as_sync_page(self.page)
+        files: list[str] = []
+        failed_details: list[dict[str, str]] = []
+        skipped: list[dict[str, str]] = []
+        skip_ids = runtime.skip_remote_ids()
+
+        for i, ws in enumerate(ws_list):
+            wjmc = ws.get("wjmc", f"sfdw_doc_{i + 1}")
+            wjgs = ws.get("wjgs", "pdf")
+            doc_name = f"{wjmc}.{wjgs}" if not wjmc.endswith(f".{wjgs}") else wjmc
+            remote_id = runtime.remote_id_of(ws, fallback=doc_name)
+            if remote_id and remote_id in skip_ids:
+                skipped.append({"remoteId": remote_id, "name": doc_name})
+                continue
+
+            logger.info("司法送达网: 下载第 %d/%d 个文书 (%s)", i + 1, len(ws_list), doc_name)
+
+            filepath = self._download_single_document(ws, i, doc_name)
+            if filepath:
+                try:
+                    row = runtime.register_saved_file(runtime.to_media_abs(filepath), name=doc_name,
+                                                      source="sfpt.cdfy12368.gov.cn", url=self.task.url,
+                                                      doc_no=runtime.doc_no_of(ws), remote_id=remote_id)
+                    files.append(row["fid"])
+                except Exception as exc:
+                    failed_details.append({"name": doc_name, "error": f"登记失败: {exc}", "remoteId": remote_id})
+            else:
+                failed_details.append({"name": doc_name, "error": "下载失败", "remoteId": remote_id})
+
+            # 下载间隔
+            page.wait_for_timeout(1500)
+
+        return files, failed_details, skipped
+
+    def _download_single_document(  # pragma: no cover
+        self, ws: dict[str, Any], index: int, doc_name: str
+    ) -> str | None:
+        """下载单个文书
+
+        策略：
+        1. 通过 JS 调用 downloadFile(app, ws) 触发下载
+        2. 使用 Playwright expect_download 捕获下载事件
+        3. 失败时尝试直接通过 API 链路下载
+
+        Args:
+            ws: 文书数据
+            index: 文书索引
+            doc_name: 文书名称
+
+        Returns:
+            下载文件路径（media 相对路径），失败返回 None
+        """
+        page = as_sync_page(self.page)
+
+        # 策略1: 通过 Vue 方法触发下载
+        try:
+            import json
+
+            ws_json = json.dumps(ws, ensure_ascii=False)
+            with page.expect_download(timeout=30000) as download_info:
+                page.evaluate(
+                    """(wsJson) => {
+                    try {
+                        const ws = JSON.parse(wsJson);
+                        if (typeof downloadFile === 'function') {
+                            downloadFile(app, ws);
+                            return 'called downloadFile';
+                        }
+                        return 'downloadFile not found';
+                    } catch(e) {
+                        return 'error: ' + e.message;
+                    }
+                }""",
+                    ws_json,
+                )
+            return self._save_download_file(download_info.value, doc_name, index)
+        except Exception as exc:
+            logger.info("司法送达网: Vue downloadFile 方式下载失败，尝试备选方案: %s", exc)
+
+        # 策略2: 监听网络请求，通过 JS 触发下载后拦截
+        try:
+            import json
+
+            ws_json = json.dumps(ws, ensure_ascii=False)
+            captured_downloads: list[Any] = []
+
+            def on_download(download: Any) -> None:  # pragma: no cover
+                captured_downloads.append(download)
+
+            page.on("download", on_download)
+
+            page.evaluate(
+                """(wsJson) => {
+                try {
+                    const ws = JSON.parse(wsJson);
+                    if (typeof downloadFile === 'function') {
+                        downloadFile(app, ws);
+                    }
+                } catch(e) {}
+            }""",
+                ws_json,
+            )
+
+            # 等待下载事件
+            for _ in range(30):
+                if captured_downloads:
+                    break
+                page.wait_for_timeout(1000)
+
+            page.remove_listener("download", on_download)
+
+            if captured_downloads:
+                return self._save_download_file(captured_downloads[0], doc_name, index)
+
+        except Exception as exc:
+            logger.warning("司法送达网: 备选下载方案也失败: %s", exc)
+
+        logger.warning("司法送达网: 文书 %s 下载失败", doc_name)
+        return None
+
+    def _save_download_file(self, download: Any, doc_name: str, index: int) -> str:
+        """保存下载文件
+
+        Args:
+            download: Playwright Download 对象
+            doc_name: 文书名称
+            index: 文书索引
+
+        Returns:
+            保存的文件路径（media 相对路径）
+        """
+        suggested = download.suggested_filename or ""
+        if doc_name and (doc_name.endswith(".pdf") or doc_name.endswith(".doc")):
+            filename = doc_name
+        elif suggested:
+            filename = suggested
+        else:
+            filename = f"sfdw_doc_{index}_{int(time.time())}.pdf"
+
+        safe_name = sanitize_upload_filename(self._safe_filename(filename))
+        abs_path, rel_path = media_download_target(self.task.id, safe_name)
+        download.save_as(str(abs_path))
+        logger.info("司法送达网: 下载成功: %s", rel_path)
+        return rel_path
+
+    @staticmethod
+    def _safe_filename(name: str) -> str:
+        """清理文件名中的非法字符
+
+        解耦（2026-10-19）：非法字符正则收敛至 core ``replace_illegal_filename_chars``，
+        带时间戳的兜底文件名保留在此（惰性求值、仅清洗为空时触发）。
+        """
+        return replace_illegal_filename_chars(name) or f"sfdw_{int(time.time())}.pdf"

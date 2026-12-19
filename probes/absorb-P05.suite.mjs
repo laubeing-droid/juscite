@@ -8955,3 +8955,318 @@ section('P05-W17', '检索交付链：法条四步交付、类案检索编排、
     }
   }
 })
+
+section('P05-W59', '材料域收口：法院文书爬取入库与视频材料回看', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const rig = await absorbRig({ plugins: ['workspace'] });
+  const fs = await import('node:fs');
+  const { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, unlinkSync, rmSync } = fs;
+  const pathMod = await import('node:path');
+  const { join, resolve } = pathMod;
+  const { spawnSync } = await import('node:child_process');
+  const { createRequire } = await import('node:module');
+  const { runInNewContext } = await import('node:vm');
+  const repo = resolve(rig.repo);
+  const tempRoot = process.env.TEMP || process.env.TMP || '<home>//Downloads/Programs/juscite-tests-81c84f64';
+  const temps = [];
+  const makeTemp = (tag) => { const dir = mkdtempSync(join(tempRoot, 'P05-W59-' + tag + '-')); temps.push(dir); return dir; };
+  const evidence = [];
+  const materialJobs = await import('../plugins/dsh-engine/workspace/material-jobs.js');
+  try {
+    // ═══════ A. 任务行基础语义：原子 claim / 超时恢复 / 签收未知 / 退避 / 逐文书 FID 登记 ═══════
+    {
+      let job = { status: 'pending', attempt: 0, documents: [], receipt: { state: 'not_sent' } };
+      const c1 = materialJobs.claimMaterialJob(job, { nowMs: 1000, timeoutMs: 5000, actor: 'alice' });
+      assert.equal(c1.claimed, true, 'pending 原子 claim 成功');
+      assert.deepEqual([job.status, job.attempt, job.claimedBy], ['running', 1, 'alice'], 'claim 后 running/attempt=1/记录操作者');
+      assert.equal(job.leaseExpiresAt, new Date(6000).toISOString(), 'lease 到期时间写入');
+      const c2 = materialJobs.claimMaterialJob(job, { nowMs: 1200, timeoutMs: 5000 });
+      assert.deepEqual([c2.claimed, c2.reason, job.status, job.attempt], [false, 'running', 'running', 1], '运行中 lease 未过期拒绝重复 claim（不掩盖活任务）');
+      const c3 = materialJobs.claimMaterialJob(job, { nowMs: 7000, timeoutMs: 5000 });
+      assert.deepEqual([c3.claimed, c3.recovered, job.attempt], [true, true, 2], '仅超时的运行任务可恢复 claim');
+      assert.equal(materialJobs.claimMaterialJob({ status: 'waiting_captcha' }, { nowMs: 1 }).reason, 'waiting_human', '待人工验证码不自动 claim');
+      assert.equal(materialJobs.claimMaterialJob({ status: 'waiting_user' }, { nowMs: 1 }).reason, 'waiting_human', '待用户确认不自动 claim');
+      const receiptUnknown = { status: 'pending', receipt: { state: 'unknown' } };
+      assert.equal(materialJobs.claimMaterialJob(receiptUnknown, { nowMs: 1, confirmedReview: false }).reason, 'receipt_unknown_requires_review', '签收未知须核对后继续');
+      assert.equal(materialJobs.claimMaterialJob({ status: 'pending', receipt: { state: 'unknown' } }, { nowMs: 1, confirmedReview: true }).claimed, true, '核对确认后可继续');
+      const backoff = { status: 'failed', error: { retriable: true }, nextRunAt: new Date(5000).toISOString(), attempt: 1 };
+      assert.equal(materialJobs.claimMaterialJob(backoff, { nowMs: 4000 }).reason, 'backoff', '可重试失败受退避约束');
+      backoff.nextRunAt = new Date(5000).toISOString();
+      assert.equal(materialJobs.claimMaterialJob(backoff, { nowMs: 6000 }).claimed, true, '退避到期后可 claim');
+      assert.equal(materialJobs.claimMaterialJob({ status: 'failed', error: { retriable: false } }, { nowMs: 1 }).reason, 'failed_not_retriable', '不可重试失败不再 claim');
+      assert.deepEqual([materialJobs.courtRetryDelayMs(1, { baseMs: 1000, maxMs: 5000 }), materialJobs.courtRetryDelayMs(2, { baseMs: 1000, maxMs: 5000 }), materialJobs.courtRetryDelayMs(9, { baseMs: 1000, maxMs: 5000 })], [1000, 2000, 5000], '指数退避 2^n 封顶');
+      assert.equal(materialJobs.courtRetryDelayMs(3, { baseMs: 1000, maxMs: 5000 }), 4000, '指数退避第三轮 4x');
+
+      const work = makeTemp('register');
+      const fileA = join(work, '送达文书A.pdf'); writeFileSync(fileA, 'AAAAA');
+      const fileB = join(work, '送达文书A_1.pdf'); writeFileSync(fileB, 'BBBBB');
+      const regJob = { sourceDomain: 'zxfw.court.gov.cn', operator: 'alice', documents: [] };
+      const docBase = { source: 'zxfw.court.gov.cn', deliveryId: 'SD-Z1', operator: 'alice', url: 'https://oss.court.example/a.pdf', originalUrl: 'https://oss.court.example/a.pdf', downloadStatus: 'success', error: null, bytes: 5 };
+      const r1 = materialJobs.registerCourtDocumentResult(regJob, { ...docBase, remoteId: 'DOC-A', docNo: 'WS-A', name: '送达文书A.pdf', fid: materialJobs.courtFidForPath(fileA), path: fileA });
+      const r2 = materialJobs.registerCourtDocumentResult(regJob, { ...docBase, remoteId: 'DOC-B', docNo: 'WS-B', name: '送达文书A.pdf', fid: materialJobs.courtFidForPath(fileB), path: fileB, url: 'https://oss.court.example/b.pdf', originalUrl: 'https://oss.court.example/b.pdf' });
+      assert.deepEqual([r1.skipped, r2.skipped, regJob.documents.length], [false, false, 2], '同名不同远端 ID 各登记一份（保留两份）');
+      assert.notEqual(regJob.documents[0].fid, regJob.documents[1].fid, '同名两份 FID 不同');
+      assert.equal(r1.document.fid, materialJobs.courtFidForPath(fileA), '结果 FID 为路径稳定键（mat-）');
+      assert.deepEqual([r1.document.source, r1.document.deliveryId, r1.document.docNo, r1.document.operator, r1.document.originalUrl, r1.document.downloadStatus], ['zxfw.court.gov.cn', 'SD-Z1', 'WS-A', 'alice', 'https://oss.court.example/a.pdf', 'success'], '登记保留 source 域/送达号/文书号/操作者/原 URL/下载状态');
+      const again = materialJobs.registerCourtDocumentResult(regJob, { ...docBase, remoteId: 'DOC-A', docNo: 'WS-A', name: '送达文书A.pdf', fid: materialJobs.courtFidForPath(fileA), path: fileA });
+      assert.deepEqual([again.skipped, again.document, regJob.documents.length], [true, r1.document, 2], '同来源+远端ID 且 FID 落盘存在 → 跳过成功项不覆盖');
+      const failDoc = materialJobs.registerCourtDocumentResult(regJob, { ...docBase, remoteId: 'DOC-C', docNo: 'WS-C', name: '失败文书', downloadStatus: 'failed', error: 'HTTP 500', path: null, fid: '', bytes: 0 });
+      assert.deepEqual([failDoc.skipped, failDoc.document.downloadStatus, failDoc.document.error], [false, 'failed', 'HTTP 500'], '失败项保留真实失败原因');
+      const retriedDoc = materialJobs.registerCourtDocumentResult(regJob, { ...docBase, remoteId: 'DOC-C', docNo: 'WS-C', name: '失败文书', fid: materialJobs.courtFidForPath(fileA), path: fileA });
+      assert.deepEqual([retriedDoc.skipped, retriedDoc.document.downloadStatus, regJob.documents.length], [false, 'success', 3], '失败项重试成功后只替换该文件记录');
+      const missing = materialJobs.registerCourtDocumentResult(regJob, { ...docBase, remoteId: 'DOC-D', name: '未落盘.pdf', fid: materialJobs.courtFidForPath(join(work, 'nope.pdf')), path: join(work, 'nope.pdf') });
+      assert.deepEqual([missing.document.downloadStatus, missing.document.error, missing.document.fid], ['failed', '下载文件未落盘', ''], '文件未落盘不标成功（真实失败）');
+      unlinkSync(fileB);
+      const missingExisting = materialJobs.registerCourtDocumentResult(regJob, { ...docBase, remoteId: 'DOC-B', docNo: 'WS-B', name: '送达文书A.pdf', downloadStatus: 'failed', error: 'FID 文件缺失', path: null, fid: '' });
+      assert.deepEqual([missingExisting.skipped, missingExisting.document.downloadStatus], [false, 'failed'], '已登记成功但 FID 文件不存在 → 不跳过，转为真实失败待重试');
+      evidence.push('A claim/超时恢复/退避/签收未知/逐文书 FID 登记：通过');
+    }
+
+    // ═══════ B. 材料任务服务：跑/续跑跳过、签收独立、验证码暂停续跑、等待用户确认、退避、取消 ═══════
+    const svcWork = makeTemp('service');
+    const svcData = join(svcWork, 'runtime');
+    const calls = [];
+    let behavior = async () => ({ ok: true, result: { source: 'zxfw.court.gov.cn', status: 'completed', summary: { total: 0, success: 0, failed: 0, skipped: 0 }, documents: [], skipped: [] }, browser: { opened: 0, closed: 0 } });
+    const service = materialJobs.createCourtDocumentService({
+      dataDir: svcData,
+      runLeaf: async (request) => { calls.push(request); return behavior(request); },
+      baseDelayMs: 1000, maxDelayMs: 8000, timeoutMs: 1000,
+    });
+    try {
+      const fileA = join(svcWork, '送达文书A.pdf'); writeFileSync(fileA, 'AAAAA');
+      behavior = async () => ({ ok: true, result: {
+        source: 'zxfw.court.gov.cn', status: 'partial', summary: { total: 2, success: 1, failed: 1, skipped: 0 }, skipped: [],
+        documents: [
+          { source: 'zxfw.court.gov.cn', remoteId: 'DOC-A', name: '送达文书A.pdf', deliveryId: 'SD-Z1', docNo: 'WS-A', operator: 'alice', fid: materialJobs.courtFidForPath(fileA), url: 'https://oss.court.example/a.pdf', originalUrl: 'https://oss.court.example/a.pdf', downloadStatus: 'success', error: null, path: fileA, bytes: 5 },
+          { source: 'zxfw.court.gov.cn', remoteId: 'DOC-B', name: '送达文书A.pdf', deliveryId: 'SD-Z1', docNo: 'WS-B', operator: 'alice', fid: null, url: 'https://oss.court.example/b.pdf', originalUrl: 'https://oss.court.example/b.pdf', downloadStatus: 'failed', error: 'HTTP 500', path: null, bytes: 0 },
+        ],
+        message: '直接 API 方式:成功登记 1/2 份文书，失败 1 份' }, browser: { opened: 0, closed: 0 } });
+      const docUrl = 'https://zxfw.court.gov.cn/zxfw/?sdbh=SD-Z1&qdbh=QD-Z1&sdsin=SIN-Z1';
+      const started = await service.runCourtDownload({ url: docUrl, config: { operator: 'alice', hbfy_password: 'TOPSECRET-PW', court_sms_content: '短信秘密内容' } }, 'actor-cookie');
+      assert.deepEqual([started.claimed, started.job.status], [true, 'partial'], '首个任务运行：部分失败 status=partial');
+      assert.deepEqual([calls[0].action, calls[0].task.url, calls[0].outputDir.includes('court')], ['download', docUrl, true], '叶子请求携带 action/download/url/outputDir');
+      assert.equal(calls[0].task.config.operator, 'actor-cookie', '实际操作者随任务 DTO 传入叶子');
+      assert.deepEqual(started.job.summary, { total: 2, success: 1, failed: 1, skipped: 0 }, '任务汇总按逐文书真实状态');
+      const docA = started.job.documents.find((d) => d.remoteId === 'DOC-A'), docB = started.job.documents.find((d) => d.remoteId === 'DOC-B');
+      assert.deepEqual([docA.downloadStatus, docA.fid, docB.downloadStatus, docB.error], ['success', materialJobs.courtFidForPath(fileA), 'failed', 'HTTP 500'], '逐文书登记保留 FID 与真实失败');
+      assert.deepEqual(started.job.browser, { opened: 0, closed: 0 }, '浏览器 opened/closed 写回任务记录');
+      const jobFile = join(svcData, 'workspace-data', 'material-jobs', 'court', 'jobs', started.job.id + '.json');
+      assert.ok(existsSync(jobFile), '任务记录原子落盘');
+      const persisted = readFileSync(jobFile, 'utf8');
+      assert.ok(!persisted.includes('TOPSECRET-PW') && !persisted.includes('短信秘密内容'), '凭据/短信原文不落盘任务记录');
+      assert.ok(!('hbfy_password' in started.job.config) && !('court_sms_content' in started.job.config), '任务视图不回显敏感配置');
+
+      // 续跑：跳过已成功且 FID 落盘项（DOC-A），只重试失败项 DOC-B
+      const fileB = join(svcWork, '送达文书A_1.pdf'); writeFileSync(fileB, 'BBBBB');
+      behavior = async () => ({ ok: true, result: {
+        source: 'zxfw.court.gov.cn', status: 'completed', summary: { total: 2, success: 1, failed: 0, skipped: 1 }, skipped: [{ remoteId: 'DOC-A' }],
+        documents: [{ source: 'zxfw.court.gov.cn', remoteId: 'DOC-B', name: '送达文书A.pdf', deliveryId: 'SD-Z1', docNo: 'WS-B', operator: 'actor-cookie', fid: materialJobs.courtFidForPath(fileB), url: 'https://oss.court.example/b.pdf', originalUrl: 'https://oss.court.example/b.pdf', downloadStatus: 'success', error: null, path: fileB, bytes: 5 }],
+        message: '重试成功' }, browser: { opened: 1, closed: 1 } });
+      const resumed = await service.resumeCourtDownload(started.job.id, {});
+      assert.deepEqual(calls[1].skipRemoteIds, ['DOC-A'], '续跑只传已成功且 FID 落盘的远端 ID 跳过成功项');
+      assert.deepEqual(resumed.job.summary, { total: 2, success: 2, failed: 0, skipped: 1 }, '续跑后汇总：2 成功 1 跳过');
+      assert.equal(resumed.job.status, 'completed', '续跑补齐失败项后 completed');
+      const docB2 = resumed.job.documents.find((d) => d.remoteId === 'DOC-B');
+      assert.deepEqual([docB2.downloadStatus, docB2.fid, docB2.error], ['success', materialJobs.courtFidForPath(fileB), null], '失败项续跑后替换为成功 FID');
+      assert.deepEqual(resumed.job.browser, { opened: 1, closed: 1 }, '续跑浏览器 context finally 清理计数写回');
+      assert.equal(resumed.job.documents.filter((d) => d.remoteId === 'DOC-A').length, 1, '已成功项不被重复追加');
+
+      // 再次重启（全部跳过）：不重复下载也不重复登记
+      behavior = async () => ({ ok: true, result: { source: 'zxfw.court.gov.cn', status: 'completed', summary: { total: 2, success: 0, failed: 0, skipped: 2 }, skipped: [{ remoteId: 'DOC-A' }, { remoteId: 'DOC-B' }], documents: [], message: '全部跳过' }, browser: { opened: 0, closed: 0 } });
+      const third = await service.resumeCourtDownload(started.job.id, {});
+      assert.deepEqual([...calls[2].skipRemoteIds].sort(), ['DOC-A', 'DOC-B'], '已完成任务再次重启：两项都已成功且 FID 存在 → 全部跳过');
+      assert.deepEqual([third.job.documents.length, third.job.status, third.job.summary.skipped], [2, 'completed', 2], '全部跳过不重复登记，汇总仍 2 份');
+
+      // FID 文件缺失项不跳过（缺失/失败项续跑）
+      unlinkSync(fileB);
+      behavior = async () => { writeFileSync(fileB, 'BBBBB'); return { ok: true, result: { source: 'zxfw.court.gov.cn', status: 'completed', summary: { total: 2, success: 1, failed: 0, skipped: 1 }, skipped: [{ remoteId: 'DOC-A' }], documents: [{ source: 'zxfw.court.gov.cn', remoteId: 'DOC-B', name: '送达文书A.pdf', deliveryId: 'SD-Z1', docNo: 'WS-B', operator: 'actor-cookie', fid: materialJobs.courtFidForPath(fileB), url: 'https://oss.court.example/b.pdf', originalUrl: 'https://oss.court.example/b.pdf', downloadStatus: 'success', error: null, path: fileB, bytes: 5 }], message: '补齐缺失文件' }, browser: { opened: 0, closed: 0 } }; };
+      const repaired = await service.resumeCourtDownload(started.job.id, {});
+      assert.deepEqual(calls[3].skipRemoteIds, ['DOC-A'], '已落盘 FID 缺失的项不被跳过（续跑缺失项）');
+      assert.deepEqual([repaired.job.status, repaired.job.summary.success, repaired.job.summary.failed], ['completed', 2, 0], '缺失项续跑补齐成功');
+
+      // 独立签收：普通下载不触发；用户确认才发一次；confirmed 不重复；unknown 不自动重发
+      const downloadCallsBefore = calls.filter((c) => c.action === 'download').length;
+      assert.ok(calls.length > 0 && calls.every((c) => c.action !== 'confirm_receipt'), '普通下载/续跑全程不发送签收动作');
+      const receiptCalls = [];
+      let receiptResult = { ok: true, result: { status: 'confirmed', responseCode: 200, message: '签收确认已受理' }, browser: { opened: 0, closed: 0 } };
+      behavior = async (request) => { receiptCalls.push(request); return receiptResult; };
+      await assert.rejects(() => service.confirmReceipt(started.job.id, { userConfirmed: false }), (error) => error.code === 'court_receipt_confirmation_required', '未显式用户确认不发送签收');
+      assert.equal(receiptCalls.length, 0, '未确认签收零请求');
+      const rOk = await service.confirmReceipt(started.job.id, { userConfirmed: true, actor: 'actor-cookie' });
+      assert.deepEqual([rOk.sent, rOk.receipt.state, receiptCalls.length, receiptCalls[0].action], [true, 'confirmed', 1, 'confirm_receipt'], '用户单独签收才发一次（confirmed）');
+      const rAgain = await service.confirmReceipt(started.job.id, { userConfirmed: true });
+      assert.deepEqual([rAgain.sent, receiptCalls.length, rAgain.receipt.state], [false, 1, 'confirmed'], '已确认签收不重复发送');
+
+      // unknown 响应：不自动重复，须人工核对并显式 acknowledgeUnknown
+      calls.length = 0;
+      behavior = async (request) => { calls.push(request); return { ok: true, result: { source: 'zxfw.court.gov.cn', status: 'completed', summary: { total: 0, success: 0, failed: 0, skipped: 0 }, documents: [], skipped: [] }, browser: { opened: 0, closed: 0 } }; };
+      const job2 = (await service.runCourtDownload({ url: docUrl }, 'actor-cookie')).job;
+      receiptCalls.length = 0;
+      receiptResult = { ok: true, result: { status: 'unknown', message: '签收确认响应未知（TimeoutException: synthetic）' }, browser: { opened: 0, closed: 0 } };
+      behavior = async (request) => { receiptCalls.push(request); return receiptResult; };
+      const rUnknown = await service.confirmReceipt(job2.id, { userConfirmed: true });
+      assert.deepEqual([rUnknown.sent, rUnknown.receipt.state, receiptCalls.length], [true, 'unknown', 1], '签收超时/未知如实记 unknown');
+      const rNoRetry = await service.confirmReceipt(job2.id, { userConfirmed: true });
+      assert.deepEqual([rNoRetry.sent, rNoRetry.requiresReview, receiptCalls.length], [false, true, 1], '签收未知不自动重发待核对');
+      receiptResult = { ok: true, result: { status: 'confirmed', responseCode: 200, message: '核对后确认' }, browser: { opened: 0, closed: 0 } };
+      const rAck = await service.confirmReceipt(job2.id, { userConfirmed: true, acknowledgeUnknown: true });
+      assert.deepEqual([rAck.sent, rAck.receipt.state, receiptCalls.length], [true, 'confirmed', 2], '人工核对显式确认后才再次发送');
+      assert.equal(receiptCalls.length, 2, 'unknown 仅主动作一次 + 人工确认一次');
+
+      // 人工验证码暂停与续跑：图像/state 仅在内存，不落盘；无答案不续跑
+      calls.length = 0;
+      behavior = async () => ({ ok: false, error: { code: 'CAPTCHA_REQUIRED', status: 'waiting_captcha', message: '需要人工验证码', captcha: { provider: 'hbfy_public', title: '湖北电子送达验证码', imageBase64: 'QUJD', mimeType: 'image/png', state: { provider: 'hbfy_public', uuid: 'U-1', cookies: [{ name: 'JSESSIONID', value: 'secret-cookie' }] } } }, browser: { opened: 0, closed: 0 } });
+      const captchaJob = (await service.runCourtDownload({ url: 'http://dzsd.hbfy.gov.cn/hb/msg=MSG123' }, 'actor-cookie')).job;
+      assert.deepEqual([captchaJob.status, captchaJob.captcha?.waiting, captchaJob.captcha?.imageBase64], ['waiting_captcha', true, 'QUJD'], '验证码缺包进入待人工状态并可呈示图像');
+      assert.ok(['waiting_captcha'].includes(captchaJob.status) && captchaJob.error?.code === 'CAPTCHA_REQUIRED', '待人工不标完成、不假成功');
+      const captchaPersisted = readFileSync(join(svcData, 'workspace-data', 'material-jobs', 'court', 'jobs', captchaJob.id + '.json'), 'utf8');
+      assert.ok(!captchaPersisted.includes('QUJD') && !captchaPersisted.includes('secret-cookie') && !captchaPersisted.includes('U-1'), '验证码图像/会话 state 仅内存不落盘');
+      await assert.rejects(() => service.resumeCourtDownload(captchaJob.id, {}), (error) => error.code === 'court_captcha_answer_required', '无人工验证码答案不续跑');
+      behavior = async () => ({ ok: true, result: { source: 'dzsd.hbfy.gov.cn', status: 'completed', summary: { total: 1, success: 1, failed: 0, skipped: 0 }, documents: [{ source: 'dzsd.hbfy.gov.cn', remoteId: 'H1', name: '湖北文书一', operator: 'actor-cookie', fid: materialJobs.courtFidForPath(fileA), url: 'http://dzsd.hbfy.gov.cn/delimobile/files/1', originalUrl: 'http://dzsd.hbfy.gov.cn/delimobile/files/1', downloadStatus: 'success', error: null, path: fileA, bytes: 5 }], skipped: [] }, browser: { opened: 0, closed: 0 } });
+      const captchaResumed = await service.resumeCourtDownload(captchaJob.id, { captchaAnswer: 'abcd' });
+      const lastCaptchaCall = calls[calls.length - 1];
+      assert.deepEqual([lastCaptchaCall.captchaAnswer, lastCaptchaCall.captchaState?.uuid], ['abcd', 'U-1'], '人工验证码续跑携带答案与原会话 state');
+      assert.deepEqual([captchaResumed.job.status, captchaResumed.job.summary.success], ['completed', 1], '人工验证码续跑完成后 status=completed');
+
+      // 等待用户确认页面按钮（gdems/jysd）：未确认拒绝、确认后继续
+      calls.length = 0;
+      behavior = async () => ({ ok: false, error: { code: 'USER_CONFIRM_REQUIRED', status: 'waiting_user', message: '页面出现「下载文书并核验」按钮', context: { button: '下载文书并核验', confirmKey: 'jysd_download_and_verify', site: 'jysd' } }, browser: { opened: 1, closed: 1 } });
+      const userJob = (await service.runCourtDownload({ url: 'https://jysd.10102368.com/sd/synth', config: { jysd_lawyer_phones: ['13800000001'] } }, 'actor-cookie')).job;
+      assert.deepEqual([userJob.status, userJob.userAction?.button, userJob.userAction?.confirmKey], ['waiting_user', '下载文书并核验', 'jysd_download_and_verify'], '等待用户确认状态与按钮明确呈示');
+      await assert.rejects(() => service.resumeCourtDownload(userJob.id, {}), (error) => error.code === 'court_user_confirmation_required', '未确认页面操作不继续');
+      behavior = async () => ({ ok: true, result: { source: 'jysd.10102368.com', status: 'completed', summary: { total: 1, success: 1, failed: 0, skipped: 0 }, documents: [{ source: 'jysd.10102368.com', remoteId: '简易文书1#1', name: '简易文书1', operator: 'actor-cookie', fid: materialJobs.courtFidForPath(fileA), url: 'https://jysd.10102368.com/sd/synth', originalUrl: 'https://jysd.10102368.com/sd/synth', downloadStatus: 'success', error: null, path: fileA, bytes: 5 }], skipped: [] }, browser: { opened: 1, closed: 1 } });
+      const userResumed = await service.resumeCourtDownload(userJob.id, { userConfirmations: ['jysd_download_and_verify'] });
+      assert.ok(calls[calls.length - 1].userConfirmations?.includes('jysd_download_and_verify'), '用户确认后 userConfirmations 传入叶子');
+      assert.equal(userResumed.job.status, 'completed', '用户确认后继续完成');
+
+      // 可重试失败分类 + 指数退避 nextRunAt
+      calls.length = 0;
+      behavior = async () => ({ ok: false, error: { code: 'ZXFW_TRANSPORT_ERROR', message: '连接失败', retriable: true, degradable: true }, browser: { opened: 0, closed: 0 } });
+      const failedJob = (await service.runCourtDownload({ url: docUrl }, 'actor-cookie')).job;
+      assert.deepEqual([failedJob.status, failedJob.error?.code, failedJob.error?.retriable], ['failed', 'ZXFW_TRANSPORT_ERROR', true], '可重试失败分类写回任务');
+      assert.ok(failedJob.nextRunAt && Date.parse(failedJob.nextRunAt) > Date.now() - 50 && Date.parse(failedJob.nextRunAt) <= Date.now() + 5000, '退避 nextRunAt 落记录');
+      assert.equal(materialJobs.claimMaterialJob({ ...failedJob }, { nowMs: Date.now(), timeoutMs: 1000 }).reason, 'backoff', '未到退避时间不自动 claim');
+
+      // 取消：中止叶子，任务标 cancelled
+      let pendingResolve;
+      behavior = async () => new Promise((resolveBehavior) => { pendingResolve = resolveBehavior; });
+      const runningPromise = service.runCourtDownload({ url: docUrl }, 'actor-cookie');
+      await new Promise((r) => setTimeout(r, 30));
+      const runningJob = service.list().jobs.find((row) => row.status === 'running');
+      assert.ok(runningJob, '运行中任务可见');
+      const cancelled = service.cancel(runningJob.id);
+      assert.equal(cancelled.job.id, runningJob.id, 'cancel 返回任务视图');
+      const cancelledResult = await runningPromise;
+      assert.equal(cancelledResult.job.status, 'cancelled', '取消中止叶子后任务标 cancelled（可恢复）');
+      pendingResolve?.({ ok: true, result: { status: 'completed', documents: [], skipped: [] }, browser: { opened: 0, closed: 0 } });
+      evidence.push('B 服务跑/续跑跳过、签收独立、验证码暂停续跑、用户确认、退避、取消：通过');
+    } finally {
+      await service.close();
+    }
+
+    // ═══════ C. 真实 workspace 宿主路由 + 真实 Office Python 叶子（无真实法院访问） ═══════
+    {
+      const request = async (path, body) => {
+        const response = await fetch(rig.base + '/v1/dsh/plugin-api/api/juscite-workspace' + path, body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+        return { status: response.status, body: await response.json() };
+      };
+      const listed = await request('/court-document/jobs');
+      assert.deepEqual([listed.status, listed.body.ok, Array.isArray(listed.body.jobs)], [200, true, true], '真实宿主挂载 court-document 路由（GET jobs）');
+      const badUrl = await request('/court-document/start', { url: 'ftp://not-http' });
+      assert.deepEqual([badUrl.status, badUrl.body.ok, badUrl.body.code], [422, false, 'court_url_invalid'], '非 http(s) 链接具名 422 保 code');
+      const started = await request('/court-document/start', { url: 'https://sd.gdems.com/notice/no-browser' });
+      assert.deepEqual([started.status, started.body.ok, started.body.job?.status], [200, true, 'failed'], '真实 Python 叶子启动：缺浏览器任务如实 failed');
+      assert.equal(started.body.job?.error?.code, 'ZXFW_BROWSER_UNAVAILABLE', '缺浏览器报 ZXFW_BROWSER_UNAVAILABLE');
+      assert.ok(started.body.job?.error?.message.includes('广东电子送达') && started.body.job?.error?.message.includes('playwright install chromium') && started.body.job?.error?.message.includes('python='), '缺浏览器报告确切平台/修复/环境');
+      assert.deepEqual(started.body.job?.browser, { opened: 0, closed: 0 }, '真实叶子返回 browser 计数写回任务记录');
+      const jobId = started.body.job.id;
+      const status = await request('/court-document/status?id=' + jobId);
+      assert.deepEqual([status.status, status.body.ok, status.body.job?.id, status.body.job?.documents?.length], [200, true, jobId, 0], '真实宿主状态查询返回持久任务记录');
+      const receiptNoConfirm = await request('/court-document/receipt', { id: jobId, userConfirmed: false });
+      assert.deepEqual([receiptNoConfirm.status, receiptNoConfirm.body.ok, receiptNoConfirm.body.code], [409, false, 'court_receipt_confirmation_required'], '签收路由要求显式用户确认');
+      await rig.host.disposeAllAsync();
+      assert.ok(!rig.host.connectionFetchResolve('/api/juscite-workspace/court-document/jobs'), '禁用（dispose）后 court-document 路由卸载');
+      await rig.reopen();
+      assert.ok(rig.host.connectionFetchResolve('/api/juscite-workspace/court-document/jobs'), '重新启用后 court-document 路由恢复');
+      const afterReopen = await request('/court-document/jobs');
+      assert.deepEqual([afterReopen.status, afterReopen.body.jobs.some((row) => row.id === jobId)], [200, true], '重新启用后任务记录仍在（持久）');
+      evidence.push('C 真实宿主挂载/禁用/再启用 + 真实 Office Python 叶子环境报告：通过');
+    }
+
+    // ═══════ D. 客户端构建产物 / VM 装载 / 视频链路 ═══════
+    {
+      const builtClient = readFileSync(join(repo, 'plugins/dsh-engine/workspace/client/index.js'), 'utf8');
+      const sourceClient = readFileSync(join(repo, 'plugins/dsh-engine/workspace/client/workspace-client.js'), 'utf8');
+      for (const marker of ['data-court-document', 'data-court-receipt', 'data-court-fid', 'data-court-captcha', 'courtDocumentRequest', 'currentTime']) {
+        assert.ok(builtClient.includes(marker), '客户端构建产物含材料任务页/视频回看标记 ' + marker);
+      }
+      const videoClientSourceEarly = readFileSync(join(repo, 'plugins/dsh-engine/workspace/client/video-client.js'), 'utf8');
+      for (const marker of ['可能产生送达效果', '提交验证码并续跑', '未覆盖与待核区间', '原视频回看']) {
+        assert.ok(sourceClient.includes(marker) || videoClientSourceEarly.includes(marker), '客户端源码含材料任务页/视频回看中文文案 ' + marker);
+      }
+      assert.ok(sourceClient.includes('h(CourtDocumentPanel)') && sourceClient.includes("courtDocumentRequest('/receipt'") && sourceClient.includes('registerVideoPage(ctx)'), 'workspace-client 追加材料任务页区块且保留 registerVideoPage(ctx) 注册');
+      assert.ok(sourceClient.includes("courtDocumentRequest('/resume'") && sourceClient.includes('userConfirmed: true'), '材料任务页含验证码续跑与签收独立请求');
+      assert.ok(!sourceClient.includes('updateSdxxBySdzt'), '客户端不直接发签收 HTTP，只走独立 receipt 路由');
+
+      let factory;
+      const window = { __ModuleLoader__: { load(definition) { assert.equal(definition.id, '@juscite/dsh-workspace/client', '客户端产物为单 ModuleLoader factory'); factory = definition.factory; } } };
+      const createdStyles = [];
+      const document = { createElement: () => ({ dataset: {}, textContent: '', remove() {} }), head: { append(style) { createdStyles.push(style); }, appendChild(style) { createdStyles.push(style); } } };
+      runInNewContext(builtClient, { window, document });
+      const requireHost = createRequire(join(repo, 'shell-source', 'package.json'));
+      const external = new Set();
+      const client = factory((id) => { external.add(id); return requireHost(id); });
+      const pages = new Map();
+      const cleanups = [];
+      client.apply({ slots: { register: (slot, render) => pages.set(slot.id, render) }, effect: (callback) => cleanups.push(callback()) });
+      assert.ok(pages.has('workspace-video'), 'registerVideoPage 仍注册 workspace-video 页');
+      assert.ok([...pages.keys()].includes('workspace-home') && [...pages.keys()].includes('workspace-file-organizer'), '原 workspace 页仍注册共存');
+      assert.ok(external.has('react') && external.has('qrcode.react') && !external.has('react-dom/client'), 'React/qrcode 保持宿主 external（不打第二份）');
+      for (const cleanup of cleanups) { if (typeof cleanup === 'function') cleanup(); }
+
+      // 视频：原 WIP 链保持 + 来源/状态字段 + 时间戳回看 + 模型不补画
+      const videoSource = readFileSync(join(repo, 'plugins/dsh-engine/workspace/video.js'), 'utf8');
+      const videoClient = readFileSync(join(repo, 'plugins/dsh-engine/workspace/client/video-client.js'), 'utf8');
+      assert.ok(videoSource.includes("VIDEO_PREFIX = '/api/juscite-workspace/video/'") && videoSource.includes('export function createVideoService') && videoSource.includes('export function registerVideo'), 'video.js 原 WIP 入口链保留');
+      assert.ok(videoSource.includes('sourceLineId') && videoSource.includes('caseId: task.termCase') && videoSource.includes("reviewStatus: 'unverified'") && videoSource.includes('legalFactsDetermined: false'), '视频候选补来源/状态字段（sourceLineId/caseId/reviewStatus/unverified）');
+      assert.ok(videoSource.includes('已保留可用产物；未识别或未覆盖部分已列明，请回看原视频或重试。') && videoSource.includes('digest.ledger.gaps.push'), '视频预算漏段/未覆盖保留缺口，请回看原视频（不补画）');
+      assert.ok(videoClient.includes('player.current.currentTime = ms / 1000') && videoClient.includes("'aria-label': '原视频回看'") && videoClient.includes('未覆盖与待核区间') && videoClient.includes('聊天时间条不等同于该消息发送时刻'), '视频客户端时间戳回看原视频位置、展示缺口、不补画聊天内容');
+      assert.ok(videoClient.includes('export { registerVideoPage') && !videoClient.includes('ipcRenderer'), 'video-client 注册入口保留且不加 native IPC');
+      const { createVideoService } = await import('../plugins/dsh-engine/workspace/video.js');
+      const videoDir = makeTemp('video');
+      const clip = join(videoDir, 'synthetic-clip.mp4'); writeFileSync(clip, Buffer.from('00000018ftypmp42synthetic'));
+      const videoService = createVideoService({ dataDir: join(videoDir, 'data') });
+      try {
+        const watched = videoService.watch({ filePath: clip });
+        assert.deepEqual([watched.job.watchOnly, watched.job.status], [true, 'completed'], '视频仅回放任务创建（不启动模型补画）');
+        const sourceFile = videoService.source(watched.job.id);
+        assert.deepEqual([sourceFile.fileName, resolve(sourceFile.path), sourceFile.size], ['synthetic-clip.mp4', resolve(clip), existsSync(clip) ? fs.statSync(clip).size : -1], '时间戳回看读取原视频文件本体');
+        assert.equal(videoService.list().jobs.length, 1, '视频任务清单可读');
+      } finally { await videoService.close(); }
+
+      // 现有 DSH 页装载探针照常通过（其临时目录落在本次 P05-W59 temp 内，随 finally 清理）
+      const probeTemp = makeTemp('video-host');
+      const videoProbe = spawnSync(process.execPath, [join(repo, 'probes', 'probe-workspace-video-host.mjs')], { cwd: repo, encoding: 'utf8', windowsHide: true, timeout: 180000, env: { ...process.env, TEMP: probeTemp, TMP: probeTemp } });
+      assert.equal(videoProbe.status, 0, 'probe-workspace-video-host.mjs 退出 0：' + String(videoProbe.stderr || videoProbe.stdout || '').slice(0, 300));
+      assert.ok(String(videoProbe.stdout || '').includes('"status": "pass"') && String(videoProbe.stdout || '').includes('组合客户端入口出线'), '现有 DSH 页装载探针照常通过（真实宿主挂载 + 组合客户端入口）');
+      evidence.push('D 客户端产物/VM 装载/视频回看/现有视频宿主探针：通过');
+    }
+
+    // ═══════ E. Python 七站合成夹具检查入口 ═══════
+    {
+      const check = spawnSync('py', ['-X', 'utf8', join(repo, 'probes', 'check-court-document-scraper.py')], { cwd: repo, encoding: 'utf8', windowsHide: true, timeout: 300000, env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } });
+      assert.equal(check.status, 0, 'check-court-document-scraper.py 退出 0：' + String(check.stderr || check.stdout || '').slice(-400));
+      assert.ok(String(check.stdout || '').includes('COURT_DOCUMENT_SYNTHETIC_PASS'), '七站合成夹具全部通过（无真实法院访问/签收）');
+      evidence.push('E Python 七站合成夹具（143 checks）：通过');
+    }
+
+    console.log('P05-W59 断言通过：');
+    for (const line of evidence) console.log('  - ' + line);
+  } finally {
+    for (const dir of temps) {
+      try { if (dir.startsWith(tempRoot) && dir.includes('P05-W59-')) rmSync(dir, { recursive: true, force: true }); } catch { /* 临时目录清理失败不掩盖断言 */ }
+    }
+    await rig.close();
+  }
+})

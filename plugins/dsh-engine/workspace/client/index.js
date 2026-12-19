@@ -11218,6 +11218,117 @@ function LayoutPages({ job, item, reload }) {
     )
   );
 }
+var courtStatusLabel = { pending: "\u5F85\u5904\u7406", running: "\u5904\u7406\u4E2D", waiting_captcha: "\u5F85\u4EBA\u5DE5\u9A8C\u8BC1\u7801", waiting_user: "\u5F85\u7528\u6237\u786E\u8BA4\u9875\u9762\u64CD\u4F5C", completed: "\u5DF2\u5B8C\u6210", partial: "\u90E8\u5206\u5B8C\u6210", failed: "\u5931\u8D25", cancelled: "\u5DF2\u53D6\u6D88", interrupted: "\u5DF2\u4E2D\u65AD\xB7\u53EF\u91CD\u8BD5" };
+var courtReceiptLabel = { not_sent: "\u672A\u7B7E\u6536\uFF08\u4E0B\u8F7D\u4E0D\u4F1A\u81EA\u52A8\u7B7E\u6536\uFF09", sending: "\u7B7E\u6536\u53D1\u9001\u4E2D", confirmed: "\u7B7E\u6536\u786E\u8BA4\u5DF2\u53D7\u7406\uFF08\u4EE5\u6CD5\u9662\u5B98\u65B9\u9875\u9762\u4E3A\u51C6\uFF09", rejected: "\u7B7E\u6536\u88AB\u62D2", unknown: "\u7B7E\u6536\u54CD\u5E94\u672A\u77E5\uFF1A\u8BF7\u4EBA\u5DE5\u6838\u5BF9\uFF0C\u4E0D\u81EA\u52A8\u91CD\u53D1" };
+async function courtDocumentRequest(path, body) {
+  const r = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)("/v1/dsh/plugin-api/api/juscite-workspace/court-document" + path, body === void 0 ? "GET" : "POST", body === void 0 ? void 0 : JSON.stringify(body));
+  const value = JSON.parse(r.body);
+  if (!r.ok || value.ok === false) {
+    const error = new Error(value.message || value.error || "\u6CD5\u9662\u6587\u4E66\u4EFB\u52A1\u8BF7\u6C42\u672A\u5B8C\u6210");
+    error.code = value.code;
+    throw error;
+  }
+  return value;
+}
+function CourtDocumentPanel() {
+  const [jobs, setJobs] = useState27([]), [url2, setUrl] = useState27(""), [notice, setNotice] = useState27(""), [busy, setBusy] = useState27(false), [open, setOpen] = useState27(false);
+  const [answers, setAnswers] = useState27({});
+  useEffect26(() => {
+    if (!open) return;
+    let live = true;
+    const tick = async () => {
+      try {
+        const value = await courtDocumentRequest("/jobs");
+        if (live) setJobs(value.jobs || []);
+      } catch (error) {
+        if (live) setNotice(error.message);
+      }
+    };
+    void tick();
+    const timer = setInterval(tick, 2500);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, [open]);
+  const act = async (fn, message) => {
+    setBusy(true);
+    try {
+      const value = await fn();
+      if (value.job) setJobs((previous) => [value.job, ...previous.filter((row9) => row9.id !== value.job.id)]);
+      setNotice(value.message || message || "\u5DF2\u66F4\u65B0");
+      return value;
+    } catch (error) {
+      setNotice(error.message);
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  };
+  const start = () => act(() => courtDocumentRequest("/start", { url: url2 }), "\u6CD5\u9662\u6587\u4E66\u4EFB\u52A1\u5DF2\u53D7\u7406");
+  const resume = (job, extra = {}) => act(() => courtDocumentRequest("/resume", { id: job.id, ...extra }), "\u5DF2\u7EED\u8DD1");
+  const answer = (job) => resume(job, { captchaAnswer: answers[job.id] || "" });
+  const confirmPage = (job) => {
+    if (!job.userAction?.confirmKey) return;
+    if (!window.confirm((job.userAction.message || "\u8BE5\u9875\u9762\u6309\u94AE\u53EF\u80FD\u4EA7\u751F\u9001\u8FBE/\u6838\u9A8C\u6548\u679C") + "\n\n\u786E\u8BA4\u5DF2\u7531\u7528\u6237\u672C\u4EBA\u6838\u5BF9\u5E76\u7EE7\u7EED\uFF1F")) return;
+    resume(job, { userConfirmations: [job.userAction.confirmKey] });
+  };
+  const receipt = (job, acknowledgeUnknown = false) => {
+    if (!acknowledgeUnknown && !window.confirm("\u7B7E\u6536\u662F\u72EC\u7ACB\u7528\u6237\u52A8\u4F5C\uFF0C\u53EF\u80FD\u4EA7\u751F\u9001\u8FBE\u6548\u679C\u3002\n\n\u786E\u8BA4\u5411\u6CD5\u9662\u7AEF\u53D1\u9001\u4E00\u6B21\u7B7E\u6536\u786E\u8BA4\u5417\uFF1F\u666E\u901A\u4E0B\u8F7D\u4E0D\u4F1A\u81EA\u52A8\u7B7E\u6536\u3002")) return;
+    act(() => courtDocumentRequest("/receipt", { id: job.id, userConfirmed: true, acknowledgeUnknown }), "\u7B7E\u6536\u52A8\u4F5C\u5DF2\u63D0\u4EA4");
+  };
+  return h23(
+    "section",
+    { "data-court-document": "", "aria-label": "\u6CD5\u9662\u6587\u4E66\u9001\u8FBE", style: { marginTop: 16, paddingTop: 12, borderTop: "1px solid var(--ds-border)" } },
+    h23(
+      "details",
+      { onToggle: (event) => setOpen(event.currentTarget.open) },
+      h23("summary", null, "\u6CD5\u9662\u6587\u4E66\u9001\u8FBE\u4EFB\u52A1\uFF08\u4E03\u7AD9\u94FE\u63A5 \xB7 \u9010\u6587\u4E66 FID \xB7 \u4EBA\u5DE5\u9A8C\u8BC1\u7801 \xB7 \u7B7E\u6536\u72EC\u7ACB\uFF09"),
+      h23("p", { className: "juscite-home-muted" }, "\u666E\u901A\u4E0B\u8F7D\u53EA\u53D6\u6587\u4E66\u3001\u4E0D\u53D1\u9001\u7B7E\u6536\uFF1B\u7B7E\u6536\u786E\u8BA4\u662F\u72EC\u7ACB\u7528\u6237\u52A8\u4F5C\u3002\u9A8C\u8BC1\u7801\u7F3A\u79C1\u6709\u8BC6\u522B\u5668\u65F6\u4EFB\u52A1\u505C\u5728\u5F85\u4EBA\u5DE5\uFF0C\u987B\u672C\u4EBA\u8FA8\u8BA4\u8F93\u5165\u540E\u7EED\u8DD1\u3002\u7AD9\u70B9\u771F\u5B9E\u8D26\u53F7/VPN/\u7EBF\u4E0A\u534F\u8BAE\u4E0E\u6CD5\u5B9A\u7B7E\u6536\u6548\u529B\u4EE5\u5B98\u65B9\u4E3A\u51C6\uFF08\u672A\u9A8C\u8BC1\uFF09\u3002"),
+      h23("div", { className: "juscite-home-row" }, h23("input", { type: "url", value: url2, placeholder: "\u7C98\u8D34\u6CD5\u9662\u9001\u8FBE\u94FE\u63A5\uFF08http/https\uFF09", "aria-label": "\u6CD5\u9662\u9001\u8FBE\u94FE\u63A5", onChange: (event) => setUrl(event.target.value), style: { minWidth: 320 } }), h23("button", { type: "button", className: "juscite-home-button", disabled: busy || !url2.trim(), onClick: start }, "\u53D1\u8D77\u6587\u4E66\u4E0B\u8F7D")),
+      notice && h23("p", { role: "status" }, notice),
+      !jobs.length ? h23("p", { className: "juscite-home-muted" }, "\u5F53\u524D\u6CA1\u6709\u6CD5\u9662\u6587\u4E66\u4EFB\u52A1\u3002") : h23("ul", { style: { listStyle: "none", padding: 0, margin: "8px 0" } }, jobs.map((job) => h23(
+        "li",
+        { key: job.id, "data-court-job": job.id, style: { padding: "10px 0", borderTop: "1px solid var(--ds-border)" } },
+        h23("div", null, h23("strong", null, "\u6CD5\u9662\u6587\u4E66 " + job.id), " \xB7 " + (courtStatusLabel[job.status] || job.status), h23("a", { href: job.url, target: "_blank", rel: "noopener noreferrer", style: { marginLeft: 8 } }, "\u539F\u94FE\u63A5")),
+        job.summary && h23("small", { style: { display: "block", color: "var(--ds-text-muted)" } }, "\u6587\u4E66 " + (job.summary.total || 0) + " \xB7 \u6210\u529F " + (job.summary.success || 0) + " \xB7 \u5931\u8D25 " + (job.summary.failed || 0) + " \xB7 \u672C\u8F6E\u8DF3\u8FC7\u5DF2\u6210\u529F " + (job.summary.skipped || 0)),
+        job.message && h23("p", null, job.message),
+        job.error && h23("p", { role: "alert", style: { color: "var(--ds-danger)" } }, "[" + (job.error.code || "error") + "] " + job.error.message),
+        (job.documents || []).length > 0 && h23(
+          "table",
+          { style: { width: "100%", fontSize: 12, borderCollapse: "collapse" }, "data-court-documents": "" },
+          h23("thead", null, h23("tr", null, ["\u6587\u4E66", "\u8FDC\u7AEFID", "\u6587\u4E66\u53F7", "FID", "\u72B6\u6001", "\u539F URL", "\u5931\u8D25\u539F\u56E0"].map((label2) => h23("th", { key: label2, style: { textAlign: "left", padding: "4px 6px" } }, label2)))),
+          h23("tbody", null, job.documents.map((row9) => h23("tr", { key: row9.source + "|" + row9.remoteId, "data-court-fid": row9.fid || "" }, h23("td", null, row9.name || "\u672A\u547D\u540D\u6587\u4E66"), h23("td", null, row9.remoteId || ""), h23("td", null, row9.docNo || "\u2014"), h23("td", null, row9.fid || "\u2014"), h23("td", null, row9.downloadStatus === "success" ? "\u6210\u529F" : "\u5931\u8D25"), h23("td", null, row9.originalUrl ? h23("a", { href: row9.originalUrl, target: "_blank", rel: "noopener noreferrer" }, "\u6765\u6E90") : "\u2014"), h23("td", null, row9.error || "\u2014"))))
+        ),
+        job.status === "waiting_captcha" && h23(
+          "div",
+          { "data-court-captcha": "", style: { marginTop: 8, padding: 8, border: "1px dashed var(--ds-border)" } },
+          h23("strong", null, "\u5F85\u4EBA\u5DE5\u9A8C\u8BC1\u7801 \xB7 " + (job.captcha?.title || "")),
+          h23("span", null, "\uFF1A\u8BE5\u7AD9\u70B9\u9700\u8981\u4EBA\u5DE5\u8FA8\u8BA4\u9A8C\u8BC1\u7801\uFF0C\u7CFB\u7EDF\u4E0D\u81EA\u52A8\u8BC6\u522B\u5047\u79F0\u901A\u8FC7\u3002"),
+          job.captcha?.imageBase64 && h23("div", null, h23("img", { src: "data:" + (job.captcha.mimeType || "image/png") + ";base64," + job.captcha.imageBase64, alt: "\u4EBA\u5DE5\u9A8C\u8BC1\u7801\u56FE\u50CF", style: { maxHeight: 90, display: "block", margin: "6px 0" } })),
+          h23("input", { value: answers[job.id] || "", "aria-label": "\u4EBA\u5DE5\u9A8C\u8BC1\u7801\u7B54\u6848", placeholder: "\u8F93\u5165\u9A8C\u8BC1\u7801", onChange: (event) => setAnswers((previous) => ({ ...previous, [job.id]: event.target.value })) }),
+          h23("button", { type: "button", className: "juscite-home-button", disabled: busy || !(answers[job.id] || "").trim(), onClick: () => answer(job) }, "\u63D0\u4EA4\u9A8C\u8BC1\u7801\u5E76\u7EED\u8DD1")
+        ),
+        job.status === "waiting_user" && h23(
+          "div",
+          { "data-court-user-action": "", style: { marginTop: 8 } },
+          h23("p", null, job.userAction?.message || "\u9875\u9762\u51FA\u73B0\u53EF\u80FD\u4EA7\u751F\u9001\u8FBE/\u6838\u9A8C\u6548\u679C\u7684\u6309\u94AE\uFF0C\u7B49\u5F85\u7528\u6237\u786E\u8BA4\u3002"),
+          h23("button", { type: "button", className: "juscite-home-button", disabled: busy || !job.userAction?.confirmKey, onClick: () => confirmPage(job) }, "\u5DF2\u7531\u7528\u6237\u786E\u8BA4\u300C" + (job.userAction?.button || "\u9875\u9762\u786E\u8BA4") + "\u300D\uFF0C\u7EE7\u7EED")
+        ),
+        ["partial", "failed", "interrupted", "cancelled", "completed"].includes(job.status) && h23("button", { type: "button", className: "juscite-home-button", style: { marginTop: 6 }, disabled: busy, onClick: () => resume(job) }, job.status === "completed" ? "\u68C0\u67E5\u65B0\u589E/\u7F3A\u5931\u9879\u5E76\u7EED\u8DD1" : "\u91CD\u8BD5\u7F3A\u5931/\u5931\u8D25\u9879"),
+        ["running", "pending"].includes(job.status) && h23("button", { type: "button", className: "juscite-home-button", style: { marginTop: 6, marginLeft: 8 }, disabled: busy, onClick: () => act(() => courtDocumentRequest("/cancel", { id: job.id }), "\u5DF2\u8BF7\u6C42\u53D6\u6D88") }, "\u53D6\u6D88\u4EFB\u52A1"),
+        h23(
+          "div",
+          { "data-court-receipt": "", style: { marginTop: 8, paddingTop: 6, borderTop: "1px dotted var(--ds-border)" } },
+          h23("small", null, "\u7B7E\u6536\u72B6\u6001\uFF1A" + (courtReceiptLabel[job.receipt?.state || "not_sent"] || job.receipt?.state)),
+          job.receipt?.message && h23("span", { style: { marginLeft: 8, color: "var(--ds-text-muted)" } }, job.receipt.message),
+          job.receipt?.state !== "confirmed" && h23("button", { type: "button", className: "juscite-home-button", style: { marginLeft: 8 }, disabled: busy || job.receipt?.state === "sending", onClick: () => receipt(job, job.receipt?.state === "unknown") }, job.receipt?.state === "unknown" ? "\u6838\u5BF9\u540E\u786E\u8BA4\u518D\u6B21\u7B7E\u6536\uFF08\u53EF\u80FD\u4EA7\u751F\u9001\u8FBE\u6548\u679C\uFF09" : "\u72EC\u7ACB\u7B7E\u6536\u786E\u8BA4\uFF08\u53EF\u80FD\u4EA7\u751F\u9001\u8FBE\u6548\u679C\uFF09"),
+          h23("small", { style: { display: "block", color: "var(--ds-text-muted)" } }, "\u7B7E\u6536\u786E\u8BA4\u4E0E\u4E0B\u8F7D\u5206\u5F00\uFF1A\u4EC5\u7528\u6237\u660E\u786E\u70B9\u51FB\u5E76\u786E\u8BA4\u540E\u624D\u53D1\u9001\uFF1B\u672A\u77E5\u54CD\u5E94\u4E0D\u4F1A\u81EA\u52A8\u91CD\u53D1\uFF0C\u9700\u4EBA\u5DE5\u6838\u5BF9\u540E\u518D\u51B3\u5B9A\u3002")
+        )
+      )))
+    )
+  );
+}
 function MaterialJobsPanel() {
   const [jobs, setJobs] = useState27(null), [busy, setBusy] = useState27(false), [error, setError] = useState27("");
   const reload = async () => {
@@ -11279,7 +11390,8 @@ function MaterialJobsPanel() {
       troubleItems(job).map((item) => h23("p", { key: item.materialId, style: { margin: "4px 0", color: "var(--ds-danger)" } }, item.name + "\uFF1A[" + (item.error?.code || item.status) + "] " + (item.error?.message || "\u672A\u5B8C\u6210") + (item.missing?.length ? "\uFF08\u7F3A\u9875 " + item.missing.join("\u3001") + "\uFF09" : ""))),
       ["interrupted", "partial", "failed", "cancelled"].includes(job.status) && h23("button", { type: "button", className: "juscite-home-button", style: { marginTop: 6 }, "data-material-retry": "", disabled: busy, onClick: () => act("/retry", { id: job.id }) }, "\u91CD\u8BD5\u5931\u8D25\u6BB5"),
       ["running", "queued"].includes(job.status) && h23("button", { type: "button", className: "juscite-home-button", style: { marginTop: 6, marginLeft: 8 }, disabled: busy, onClick: () => act("/cancel", { id: job.id }) }, "\u53D6\u6D88\u6444\u53D6")
-    )))
+    ))),
+    h23(CourtDocumentPanel)
   );
 }
 function IntakeExtraction({ row: row9, api: api2, button: button12, run, dirty, accept }) {

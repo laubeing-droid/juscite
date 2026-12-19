@@ -36,7 +36,7 @@ import {createUploadJobs} from './uploads.js'
 import { lstat, mkdir, open, readFile, readdir, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { registerCodeExecution } from './code-execution.js'
 import {registerImageTools} from './images.js'
@@ -73,7 +73,7 @@ import { mountElectronicDataRoutes } from './electronic-data.js'
 import { registerFiles } from './files.js'
 import { registerFilesBatch } from './files-batch.js'
 import { createRenameBatchesService, mountRenameBatches } from './rename-batches.js'
-import { mountCertificateOcr, createMaterialJobs, createMaterialJobsService, mountMaterialJobExtensions, mountParseSettingsRoutes, probeEncryption, createMaterialPageRenderer, createVisionTranscriptionService, markStaleByFid } from './material-jobs.js'
+import { mountCertificateOcr, createMaterialJobs, createMaterialJobsService, createCourtDocumentService, mountMaterialJobExtensions, mountParseSettingsRoutes, probeEncryption, createMaterialPageRenderer, createVisionTranscriptionService, markStaleByFid } from './material-jobs.js'
 import { createMaterialIndex } from './material-index.js'
 import { createWorkspaceResources, renderThumbnailWithWorker, clampThumbnailWidth, createResourcePolicies, mountResourcePolicyRoutes } from './resources.js'
 import { createTaskDurationSampler } from './task-duration.js'
@@ -2839,6 +2839,94 @@ export async function apply(ctx, config = {}) {
     const body = (await request.json()) ?? {}
     const result = await materialJobs.captcha.autoTry({ id: body.id, owner: captchaActor(request) })
     return json({ ok: true, ...result })
+  }))
+  // ── P05-W59（A0419）：法院文书爬取入库任务行 + 独立签收/验证码续跑（材料任务页区块）。
+  //    Python 同步叶子由现 Office runner（officeRuntime().python）启动，stdin/stdout JSON；
+  //    子进程隐藏窗口，继承现环境代理配置（不私建第二代理配置）；全程仅合成夹具独测。──
+  const courtLeafPath = fileURLToPath(new URL('./upstream/element-templates/court_document/cli.py', import.meta.url))
+  const courtChildEnvAllow = new Set(['SYSTEMROOT', 'WINDIR', 'PATH', 'PATHEXT', 'COMSPEC', 'HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'NO_PROXY', 'no_proxy'])
+  const courtRunLeaf = (request, { signal } = {}) => new Promise((resolve, reject) => {
+    if (signal?.aborted) { reject(Object.assign(new Error('任务已取消'), { code: 'COURT_CANCELLED' })); return }
+    const runtimeOffice = officeRuntime()
+    const tmp = join(dataDir, 'workspace-data', 'material-jobs', 'court', 'tmp')
+    mkdirSync(tmp, { recursive: true })
+    const env = {
+      ...Object.fromEntries(Object.entries(process.env).filter(([key]) => courtChildEnvAllow.has(key))),
+      PYTHONDONTWRITEBYTECODE: '1', PYTHONIOENCODING: 'utf-8', TEMP: tmp, TMP: tmp,
+    }
+    const child = spawn(runtimeOffice.python, ['-I', '-B', '-X', 'utf8', courtLeafPath], {
+      stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true, env, cwd: dirname(courtLeafPath),
+    })
+    let stdout = '', settled = false
+    const failLeaf = (code, message) => { if (!settled) { settled = true; reject(Object.assign(new Error(message), { code })) } }
+    child.stdout.setEncoding('utf8')
+    child.stdout.on('data', (chunk) => {
+      stdout += chunk
+      if (stdout.length > 8 * 1024 * 1024) { try { child.kill() } catch { /* 已退出 */ } failLeaf('COURT_LEAF_OUTPUT_TOO_LARGE', '法院文书同步叶子输出过大') }
+    })
+    child.on('error', (error) => failLeaf('COURT_LEAF_FAILED', error.message || '法院文书同步叶子启动失败'))
+    child.on('close', () => {
+      if (settled) return
+      try {
+        const value = JSON.parse(stdout || '{}')
+        if (!value || typeof value !== 'object' || typeof value.ok !== 'boolean') return failLeaf('COURT_LEAF_INVALID', '法院文书同步叶子返回格式错误')
+        settled = true
+        resolve(value)
+      } catch { failLeaf('COURT_LEAF_INVALID', '法院文书同步叶子输出异常') }
+    })
+    const onAbort = () => { try { child.kill() } catch { /* 已退出 */ } }
+    signal?.addEventListener('abort', onAbort, { once: true })
+    child.on('close', () => signal?.removeEventListener('abort', onAbort))
+    child.stdin.on('error', () => { /* 子进程早退时忽略 EPIPE */ })
+    child.stdin.end(JSON.stringify(request))
+  })
+  const courtDocuments = createCourtDocumentService({ dataDir, runLeaf: courtRunLeaf })
+  ctx.effect(() => () => courtDocuments.close())
+  const courtActor = (request) => {
+    const cookie = request.headers.get('cookie') || new Headers(ctx.connection.requestHeaders?.() ?? {}).get('cookie')
+    return cookie ? createHash('sha256').update(cookie).digest('hex') : 'local_single_user'
+  }
+  const courtRoute = (handler) => async (request) => {
+    try { return await handler(request) } catch (error) {
+      const status = Number(error?.status || error?.workspaceStatus) || 400
+      // 运行时 router 会把 400 的非闭集 code 投影成 invalid_request；具名校验错误用 422 保 code（同 P01 约定）
+      const finalStatus = status === 400 && error?.code ? 422 : status
+      return json({ ok: false, error: error instanceof Error ? error.message : String(error), ...(error?.code ? { code: error.code } : {}) }, finalStatus)
+    }
+  }
+  const verifyCourtCase = async (caseId, request) => {
+    if (typeof caseId !== 'string' || !caseId) return
+    const owner = await loopback('/v1/dsh/plugin-api/api/juscite-cases/workbench/case?' + new URLSearchParams({ id: caseId }),
+      { requestHeaders: request.headers, signal: request.signal })
+    if (owner.case?.id !== caseId) throw Object.assign(new Error('案件归属不符'), { code: 'court_case_denied', status: 403 })
+    const grant = await loopback('/v1/dsh/plugin-api/api/juscite-cases/access/check', {
+      method: 'POST', requestHeaders: request.headers, signal: request.signal,
+      body: { caseId, resourceId: caseId, resourceType: 'case', action: 'edit' },
+    })
+    if (!grant.allowed || grant.caseId !== caseId) throw Object.assign(new Error('无本案文书任务权限'), { code: 'court_case_denied', status: 403 })
+  }
+  apiRoute('/court-document/jobs', ['GET', 'HEAD'], courtRoute(async () => json({ ok: true, ...courtDocuments.list() })))
+  apiRoute('/court-document/status', ['GET', 'HEAD'], courtRoute(async (request) => json({ ok: true, ...courtDocuments.status(new URL(request.url).searchParams.get('id') || '') })))
+  apiRoute('/court-document/start', ['POST'], courtRoute(async (request) => {
+    const body = (await request.json()) ?? {}
+    await verifyCourtCase(body.caseId, request)
+    return json({ ok: true, ...await courtDocuments.runCourtDownload(body, courtActor(request)) })
+  }))
+  apiRoute('/court-document/resume', ['POST'], courtRoute(async (request) => {
+    const body = (await request.json()) ?? {}
+    const current = courtDocuments.status(String(body.id || '')).job
+    await verifyCourtCase(current.caseId, request)
+    return json({ ok: true, ...await courtDocuments.resumeCourtDownload(String(body.id || ''), { ...body, actor: courtActor(request) }) })
+  }))
+  apiRoute('/court-document/receipt', ['POST'], courtRoute(async (request) => {
+    const body = (await request.json()) ?? {}
+    const current = courtDocuments.status(String(body.id || '')).job
+    await verifyCourtCase(current.caseId, request)
+    return json({ ok: true, ...await courtDocuments.confirmReceipt(String(body.id || ''), { userConfirmed: body.userConfirmed === true, acknowledgeUnknown: body.acknowledgeUnknown === true, actor: courtActor(request) }) })
+  }))
+  apiRoute('/court-document/cancel', ['POST'], courtRoute(async (request) => {
+    const body = (await request.json()) ?? {}
+    return json({ ok: true, ...courtDocuments.cancel(String(body.id || '')) })
   }))
   // ── P01-W04 OCR 块索引与卷宗页图阅读器：块四面查询/页 PNG/缩略图/密码汇总解锁/
   //    续读检查点/扫描页视觉转录（A0968/A0957/A0227/A0285/A0654/A0602/G038/A0268）。

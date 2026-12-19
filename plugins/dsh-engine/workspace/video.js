@@ -144,9 +144,10 @@ export function createVideoService({ dataDir, video = {}, authorizeExternal, fet
           }
           addArtifact(task, 'digest', 'digest.json', digest)
           addArtifact(task, 'report', 'report.md', digest.archiveMarkdown)
+          // P05-W59：仅补来源/状态字段（sourceLineId/caseId），原 WIP 算法与产物结构保持原样暴露
           const candidates = [
-            ...digest.mergedLines.map((line, index) => ({ id: 'screen-' + (index + 1), kind: 'screen_text', text: line.text, timeMs: line.timeMs, frameIndex: line.frameIndex, source: { jobId: task.id, fileName: task.fileName, timeMs: line.timeMs, representativeTimeMs: line.frameIndex * VIDEO_FRAME_SPAN_MS }, reviewStatus: 'unverified', legalFactStatus: 'not_determined' })),
-            ...(digest.audio.segments || []).map((segment, index) => ({ id: 'audio-' + (index + 1), kind: 'audio_text', ...segment, timeMs: segment.startMs, source: { jobId: task.id, fileName: task.fileName, timeMs: segment.startMs }, reviewStatus: 'unverified', legalFactStatus: 'not_determined' })),
+            ...digest.mergedLines.map((line, index) => ({ id: 'screen-' + (index + 1), sourceLineId: 'screen-' + (index + 1), ...(task.termCase ? { caseId: task.termCase } : {}), kind: 'screen_text', text: line.text, timeMs: line.timeMs, frameIndex: line.frameIndex, source: { jobId: task.id, ...(task.termCase ? { caseId: task.termCase } : {}), fileName: task.fileName, timeMs: line.timeMs, representativeTimeMs: line.frameIndex * VIDEO_FRAME_SPAN_MS }, reviewStatus: 'unverified', legalFactStatus: 'not_determined' })),
+            ...(digest.audio.segments || []).map((segment, index) => ({ id: 'audio-' + (index + 1), sourceLineId: 'audio-' + (index + 1), ...(task.termCase ? { caseId: task.termCase } : {}), kind: 'audio_text', ...segment, timeMs: segment.startMs, source: { jobId: task.id, ...(task.termCase ? { caseId: task.termCase } : {}), fileName: task.fileName, timeMs: segment.startMs }, reviewStatus: 'unverified', legalFactStatus: 'not_determined' })),
           ]
           addArtifact(task, 'candidates', 'candidates.json', { ...corrections(task,digest.audio), candidates, legalFactsDetermined: false })
           task.counts = { frames: digest.frameCount, groups: digest.groupCount, stableScreens: digest.stableScreenCount, ocrFailures: digest.ocrFailureCount, ocrCacheHits: digest.ocrCacheHitCount, screenLines: digest.mergedLines.length, audioSegments: digest.audio.segments?.length || 0, gaps: digest.ledger.gaps.length }

@@ -1,0 +1,247 @@
+"""zxfw Playwright API 拦截下载 Mixin"""
+
+from __future__ import annotations
+
+import logging
+import time
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from . import runtime
+from .errors import ZXFW_BROWSER_UNAVAILABLE, CourtDocumentDownloadError
+
+if TYPE_CHECKING:
+    Page = Any
+
+logger = logging.getLogger("apps.automation")
+
+
+class ZxfwInterceptMixin:
+    """Playwright API 拦截下载方法"""
+
+    page: Page
+
+    def _debug_log(self, message: str, data: Any = None) -> None:
+        if hasattr(super(), "_debug_log"):
+            super()._debug_log(message, data)  # type: ignore
+        elif hasattr(self, "_debug_log"):
+            self._debug_log(message, data)
+
+    def navigate_to_url(self) -> None:
+        if hasattr(super(), "navigate_to_url"):
+            super().navigate_to_url()  # type: ignore
+
+    def random_wait(self, min_s: float, max_s: float) -> None:
+        if hasattr(super(), "random_wait"):
+            super().random_wait(min_s, max_s)  # type: ignore
+
+    def _save_page_state(self, name: str) -> dict[str, Any]:
+        if hasattr(super(), "_save_page_state"):
+            return super()._save_page_state(name)  # type: ignore
+        return {}
+
+    def _download_document_directly(
+        self,
+        document_data: dict[str, Any],
+        download_dir: Path,
+        download_timeout: int,
+    ) -> tuple[bool, str | None, str | None]:
+        if hasattr(super(), "_download_document_directly"):
+            return super()._download_document_directly(document_data, download_dir, download_timeout)  # type: ignore
+        raise NotImplementedError("子类必须实现 _download_document_directly 方法")
+
+    def _save_documents_batch(  # pragma: no cover
+        self,
+        documents_with_results: list[tuple[dict[str, Any], tuple[bool, str | None, str | None]]],
+    ) -> dict[str, Any]:
+        if hasattr(super(), "_save_documents_batch"):
+            return super()._save_documents_batch(documents_with_results)  # type: ignore
+        return {}
+
+    # ── sync implementations ─────────────────────────────────────
+
+    def _intercept_api_response_with_navigation(
+        self, timeout: int = 30000
+    ) -> dict[str, Any] | None:  # pragma: no cover
+        """在导航前注册监听器，拦截 API 响应"""
+        if self.page is None:
+            error_msg = (
+                "无法执行 API 拦截下载: 浏览器页面未初始化 (self.page is None)。"
+                "该任务可能处于纯 API 模式(requires_browser=False)且直接 API 已失败，"
+                "缺少浏览器上下文无法降级到 Playwright API 拦截。"
+            )
+            logger.error(error_msg, extra={"operation_type": "api_intercept_no_page", "timestamp": time.time()})
+            # 明确写成「浏览器不可用」而不是笼统 RuntimeError：上层要按类型判断能否再降级
+            raise CourtDocumentDownloadError(ZXFW_BROWSER_UNAVAILABLE, error_msg, retriable=False, degradable=False)
+        api_url = "https://zxfw.court.gov.cn/yzw/yzw-zxfw-sdfw/api/v1/sdfw/getWsListBySdbhNew"
+        intercepted_data: dict[str, Any] | None = None
+        start_time = time.time()
+        logger.info("开始拦截 API 响应(导航前注册),超时时间: %sms", timeout)
+
+        def handle_response(response: Any) -> None:  # pragma: no cover
+            nonlocal intercepted_data
+            if api_url in response.url:
+                try:
+                    data = response.json()
+                    intercepted_data = data
+                    document_count = len(data.get("data", []))
+                    response_time = (time.time() - start_time) * 1000
+                    logger.info(
+                        "成功拦截 API 响应",
+                        extra={
+                            "operation_type": "api_intercept",
+                            "timestamp": time.time(),
+                            "document_count": document_count,
+                            "response_time_ms": response_time,
+                            "api_url": api_url,
+                        },
+                    )
+                except Exception as e:
+                    logger.exception(
+                        "解析 API 响应失败: %s",
+                        e,
+                        extra={
+                            "operation_type": "api_intercept_parse_error",
+                            "timestamp": time.time(),
+                            "error": str(e),
+                        },
+                    )
+
+        try:
+            self.page.on("response", handle_response)
+            logger.info("已注册 API 响应监听器: %s", api_url)
+            self._debug_log("开始导航到目标页面")
+            self.navigate_to_url()
+            self._debug_log("等待页面加载 (networkidle)")
+            self.page.wait_for_load_state("networkidle", timeout=30000)
+            self._debug_log("额外等待 3 秒,确保页面完全加载")
+            self.random_wait(3, 5)
+            if intercepted_data is None:
+                timeout_seconds = timeout / 1000.0
+                elapsed = 0.0
+                check_interval = 0.5
+                logger.info("API 响应尚未拦截到,继续等待...")
+                while intercepted_data is None and elapsed < timeout_seconds:
+                    time.sleep(check_interval)
+                    elapsed += check_interval
+                if intercepted_data is None:
+                    logger.warning(
+                        "API 拦截超时",
+                        extra={
+                            "operation_type": "api_intercept_timeout",
+                            "timestamp": time.time(),
+                            "timeout_ms": timeout,
+                            "elapsed_ms": elapsed * 1000,
+                            "api_url": api_url,
+                        },
+                    )
+        except Exception as e:
+            logger.exception(
+                "API 拦截过程出错: %s",
+                e,
+                extra={"operation_type": "api_intercept_error", "timestamp": time.time(), "error": str(e)},
+            )
+        finally:
+            try:
+                self.page.remove_listener("response", handle_response)
+                logger.info("已移除 API 响应监听器")
+            except Exception as e:
+                logger.warning("移除监听器失败: %s", e)
+        return intercepted_data
+
+    def _download_via_api_intercept_with_navigation(self, download_dir: Path) -> dict[str, Any]:
+        """通过 API 拦截方式下载文书（在导航前注册监听器）"""
+        api_data = self._intercept_api_response_with_navigation(timeout=30000)
+        self._debug_log("保存页面状态")
+        self._save_page_state("zxfw_after_navigation")
+        return self._process_api_data_and_download(api_data, download_dir)
+
+    def _process_api_data_and_download(self, api_data: dict[str, Any] | None, download_dir: Path) -> dict[str, Any]:
+        """处理 API 数据并下载文书"""
+        if api_data is None:
+            raise ValueError("API 拦截超时,未能获取文书列表")
+        if not isinstance(api_data, dict):
+            raise ValueError(f"API 响应格式错误:期望 dict,实际 {type(api_data)}")
+        if "data" not in api_data:
+            raise ValueError("API 响应缺少 data 字段")
+        documents = api_data.get("data", [])
+        if not isinstance(documents, list):
+            raise ValueError(f"API 响应 data 字段格式错误:期望 list,实际 {type(documents)}")
+        if len(documents) == 0:
+            raise ValueError("API 响应中没有文书数据")
+        logger.info(
+            "成功获取文书列表,共 %s 个文书",
+            len(documents),
+            extra={
+                "operation_type": "api_intercept_parse_success",
+                "timestamp": time.time(),
+                "document_count": len(documents),
+            },
+        )
+        downloaded_files: list[str] = []
+        skip_ids = runtime.skip_remote_ids()
+        skipped: list[dict[str, Any]] = []
+        documents_with_results: list[tuple[dict[str, Any], tuple[bool, str | None, str | None]]] = []
+        success_count = 0
+        failed_count = 0
+        for i, document_data in enumerate(documents, 1):
+            name = str(document_data.get("c_wsmc") or "未命名文书")
+            remote_id = runtime.remote_id_of(document_data, fallback=f"{name}#{i}")
+            if remote_id and remote_id in skip_ids:
+                skipped.append({"remoteId": remote_id, "name": name})
+                continue
+            logger.info("处理第 %s/%s 个文书: %s", i, len(documents), document_data.get("c_wsmc", "Unknown"))
+            download_result = self._download_document_directly(
+                document_data=document_data, download_dir=download_dir, download_timeout=60000
+            )
+            success, filepath, _ = download_result
+            if success:
+                success_count += 1
+                if filepath:
+                    downloaded_files.append(filepath)
+            else:
+                failed_count += 1
+            documents_with_results.append((document_data, download_result))
+            if i < len(documents):
+                import random
+
+                delay = random.uniform(1, 2)
+                logger.info("等待 %.2f 秒后继续下载下一个文书", delay)
+                runtime.sleep_seconds(delay)
+        db_save_result = self._save_documents_batch(documents_with_results)
+        records = self.document_service.export_records()
+        registered = [row for row in records if row.get("downloadStatus") == "success" and row.get("fid")]
+        failed_details = [
+            {"name": str(row.get("name") or "未命名文书"), "error": row.get("error") or "未知错误"}
+            for row in records if row.get("downloadStatus") != "success"
+        ]
+        fids = [row["fid"] for row in registered]
+        logger.info(
+            "文书下载完成",
+            extra={
+                "operation_type": "download_summary",
+                "timestamp": time.time(),
+                "total_count": len(documents),
+                "success_count": len(registered),
+                "failed_count": len(failed_details),
+                "db_saved_count": db_save_result.get("success", 0),
+                "db_failed_count": db_save_result.get("failed", 0),
+            },
+        )
+        return {
+            "source": "zxfw.court.gov.cn",
+            "method": "api_intercept",
+            "status": "completed" if not failed_details else ("partial" if fids else "failed"),
+            "document_count": len(documents),
+            "downloaded_count": len(registered),
+            "failed_count": len(failed_details),
+            "skipped_count": len(skipped),
+            "files": fids,
+            "file_paths": downloaded_files,
+            "skipped": skipped,
+            "failed_details": failed_details,
+            "documents": records,
+            "summary": {"total": len(documents), "success": len(fids), "failed": len(failed_details), "skipped": len(skipped)},
+            "db_save_result": db_save_result,
+            "message": f"API 拦截方式:成功登记 {len(fids)}/{len(documents)} 份文书",
+        }

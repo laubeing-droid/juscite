@@ -2743,3 +2743,374 @@ export function mountCertificateOcr(ctx,{apiRoute,json,ocr,loopback}){
     }catch(error){return json({ok:false,error:'证件已变更或无权访问'},error.status||403)}
   })
 }
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * P05-W59（A0419）：法院文书爬取入库任务行（材料域追加；不改 P01-W03 既有内容）
+ * 来源 = element-templates element-templatesHybridSystem court_document 薄适配（upstream/element-templates/court_document）；
+ * 任务记录落 workspace-data/material-jobs/court/jobs/<id>.json（原子落盘），
+ * ① claimMaterialJob：pending 原子 claim / 仅超时运行任务可恢复 / 签收未知须核对后继续 /
+ *    可重试分类 + 指数退避；绝不以 reset 全部 running 掩盖活任务。
+ * ② registerCourtDocumentResult(job, doc)：登记 source 域/远端送达号+文书号/实际操作者/
+ *    结果 FID/原 URL 来源/下载状态/真实失败；按来源+远端ID 且已落盘 FID 存在跳过成功项；
+ *    失败项只重试其文件；不新增 checksum 体系（FID 与 materialId 同式路径稳定键）。
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+/** 法院文书结果 FID：与 materialId/pathMaterialId 同式（路径稳定键，不计算内容 checksum）。 */
+export const courtFidForPath = (absolutePath) => 'mat-' + createHash('sha256').update(process.platform === 'win32' ? String(absolutePath ?? '').toLowerCase() : String(absolutePath ?? '')).digest('hex').slice(0, 12)
+
+export function courtRetryDelayMs(attempt, { baseMs = 30_000, maxMs = 30 * 60_000 } = {}) {
+  const n = Math.max(1, Number(attempt) || 1)
+  return Math.min(maxMs, baseMs * (2 ** (n - 1)))
+}
+
+export function classifyCourtFailure(error) {
+  return {
+    code: String(error?.code || 'COURT_DOCUMENT_FAILED'),
+    message: String(error?.message || '法院文书任务失败'),
+    retriable: error?.retriable === true,
+    degradable: error?.degradable === true,
+  }
+}
+
+/**
+ * 原子 claim 一个法院文书任务记录（就地更新 job）：
+ * - running 且 lease 未过期：拒绝（不掩盖活任务）；
+ * - running 且 lease 已过期（超时）：可恢复，attempt+1 重新 claim；
+ * - waiting_captcha/waiting_user：须人工输入后由 resume 解锁，不自动 claim；
+ * - 签收状态 unknown（远端效果未知）：须 confirmedReview=true 才可继续；
+ * - failed 且 retriable=true：受指数退避 nextRunAt 约束；不可重试失败不 claim。
+ */
+export function claimMaterialJob(job, { nowMs = Date.now(), timeoutMs = 120_000, actor = '', confirmedReview = false } = {}) {
+  if (!job || typeof job !== 'object') fail('court_job_required', '缺少法院文书任务记录')
+  const iso = new Date(nowMs).toISOString()
+  let recovered = false
+  if (job.status === 'running') {
+    const leaseUntil = Date.parse(job.leaseExpiresAt || '')
+    const leaseStart = Date.parse(job.claimedAt || '')
+    const deadline = Number.isFinite(leaseUntil) ? leaseUntil : (Number.isFinite(leaseStart) ? leaseStart + timeoutMs : 0)
+    if (!deadline || nowMs <= deadline) return { claimed: false, reason: 'running', leaseExpiresAt: job.leaseExpiresAt }
+    recovered = true
+    job.recovered = (job.recovered || 0) + 1
+    job.recoveryReason = 'lease_timeout'
+    job.status = 'pending'
+    job.leaseExpiresAt = undefined
+    job.updatedAt = iso
+  }
+  if (job.receipt?.state === 'unknown' && confirmedReview !== true) {
+    return { claimed: false, reason: 'receipt_unknown_requires_review', receipt: job.receipt }
+  }
+  if (job.status === 'waiting_captcha' || job.status === 'waiting_user') {
+    return { claimed: false, reason: 'waiting_human', status: job.status }
+  }
+  if (job.status === 'completed' || job.status === 'cancelled') return { claimed: false, reason: job.status }
+  if (job.status === 'failed') {
+    if (job.error?.retriable !== true) return { claimed: false, reason: 'failed_not_retriable' }
+    const due = Date.parse(job.nextRunAt || '')
+    if (Number.isFinite(due) && due > nowMs) return { claimed: false, reason: 'backoff', nextRunAt: job.nextRunAt }
+  }
+  if (!['pending', 'interrupted', 'failed'].includes(job.status)) return { claimed: false, reason: String(job.status || 'unknown') }
+  job.attempt = (job.attempt || 0) + 1
+  job.status = 'running'
+  job.claimedAt = iso
+  job.leaseExpiresAt = new Date(nowMs + Math.max(1000, Number(timeoutMs) || 120_000)).toISOString()
+  job.claimedBy = actor || job.operator || ''
+  job.updatedAt = iso
+  return { claimed: true, recovered, attempt: job.attempt }
+}
+
+/**
+ * 逐文书登记法院文书结果：
+ * 字段保 source 域 / deliveryId 远端送达号 / docNo 文书号 / operator 实际操作者 / fid 结果 FID /
+ * url(originalUrl) 原 URL 来源 / downloadStatus 下载状态 / error 真实失败。
+ * 同一 source+remoteId 且已落盘 FID 存在时跳过成功项（失败项只重试其文件）；同名不同远端 ID 各存一份。
+ */
+export function registerCourtDocumentResult(job, doc, { exists = existsSync, nowIso = now() } = {}) {
+  if (!job || typeof job !== 'object') fail('court_job_required', '缺少法院文书任务记录')
+  if (!doc || typeof doc !== 'object') fail('court_document_required', '缺少文书结果')
+  const source = String(doc.source ?? job.sourceDomain ?? '').trim()
+  const remoteId = String(doc.remoteId ?? doc.remote_id ?? '').trim()
+  if (!remoteId) fail('court_document_remote_id_missing', '缺少远端文书标识')
+  job.documents = Array.isArray(job.documents) ? job.documents : []
+  const key = `${source}\u0000${remoteId}`
+  const index = job.documents.findIndex((row) => `${row.source}\u0000${row.remoteId}` === key)
+  const existing = index >= 0 ? job.documents[index] : null
+  const existingFileOk = Boolean(existing && existing.downloadStatus === 'success' && existing.fid && existing.path && exists(existing.path))
+  if (doc.status === 'skipped' || doc.downloadStatus === 'skipped') return { skipped: true, document: existing || null }
+  if (existingFileOk) return { skipped: true, document: existing }
+  let fid = String(doc.fid || '').trim()
+  const path = String(doc.path || '').trim()
+  if (!fid && path) fid = courtFidForPath(path)
+  let downloadStatus = (doc.downloadStatus === 'success' || doc.status === 'success') ? 'success' : 'failed'
+  let error = downloadStatus === 'success' ? null : String(doc.error || doc.failReason || '未知失败')
+  if (downloadStatus === 'success' && (!fid || (path && !exists(path)))) {
+    downloadStatus = 'failed'
+    error = path ? '下载文件未落盘' : '缺少结果 FID'
+    fid = ''
+  }
+  const record = {
+    source, remoteId, name: String(doc.name || existing?.name || ''),
+    deliveryId: String(doc.deliveryId ?? job.deliveryId ?? ''), docNo: String(doc.docNo ?? ''),
+    operator: String(doc.operator ?? job.operator ?? ''), fid: downloadStatus === 'success' ? fid : '',
+    url: String(doc.originalUrl ?? doc.url ?? ''), originalUrl: String(doc.originalUrl ?? doc.url ?? ''),
+    downloadStatus, error, path: path || null,
+    bytes: Number.isFinite(Number(doc.bytes)) ? Number(doc.bytes) : 0,
+    updatedAt: nowIso,
+  }
+  if (index >= 0) job.documents[index] = record
+  else job.documents.push(record)
+  return { skipped: false, document: record }
+}
+
+export function summarizeCourtDocuments(job, skippedCount = 0) {
+  const rows = Array.isArray(job?.documents) ? job.documents : []
+  const success = rows.filter((row) => row.downloadStatus === 'success' && row.fid).length
+  const failed = rows.filter((row) => row.downloadStatus !== 'success').length
+  return { total: rows.length, success, failed, skipped: Math.max(0, Number(skippedCount) || 0) }
+}
+
+/**
+ * 法院文书任务服务：持久任务记录 + 原子 claim + 逐文书 FID 登记 + 独立签收 + 人工验证码暂停/续跑。
+ * runLeaf(request, { signal }) → 随包 Office Python 同步叶子（index.js 接线；探针可注入合成叶子）。
+ */
+export function createCourtDocumentService({ dataDir, runLeaf, nowMs = () => Date.now(), timeoutMs = 120_000, baseDelayMs = 30_000, maxDelayMs = 30 * 60_000, leafRequestTimeoutMs = 600_000 } = {}) {
+  if (typeof runLeaf !== 'function') fail('court_leaf_runner_missing', '法院文书同步叶子启动器未接线', 503)
+  if (!isAbsolute(dataDir || '')) fail('court_storage_unavailable', '法院文书任务存储目录尚未配置', 503)
+  const root = join(dataDir, 'workspace-data', 'material-jobs', 'court')
+  const jobsDir = join(root, 'jobs')
+  const mediaRoot = join(root, 'media')
+  mkdirSync(jobsDir, { recursive: true })
+  mkdirSync(mediaRoot, { recursive: true })
+  const idPattern = /^court-[a-f0-9]{8}$/
+  // 进程内状态（不落盘）：活动叶子 AbortController、验证码图像与续跑 state、任务敏感配置
+  const live = { closed: false, active: new Map(), captcha: new Map(), config: new Map() }
+  const isoNow = () => new Date(nowMs()).toISOString()
+  const jobPath = (id) => join(jobsDir, id + '.json')
+  const write = (job) => {
+    job.updatedAt = isoNow()
+    const path = jobPath(job.id)
+    writeFileSync(path + '.tmp', JSON.stringify(job, null, 2), { mode: 0o600 })
+    renameSync(path + '.tmp', path)
+  }
+  const read = (id) => {
+    if (!idPattern.test(String(id || ''))) fail('court_document_job_invalid', '法院文书任务编号无效')
+    const path = jobPath(id)
+    if (!existsSync(path)) fail('court_document_job_not_found', '找不到法院文书任务', 404)
+    return JSON.parse(readFileSync(path, 'utf8'))
+  }
+  const mediaDir = (id) => { const dir = join(mediaRoot, id); mkdirSync(dir, { recursive: true }); return dir }
+  const PUBLIC_CONFIG_OMIT = new Set(['hbfy_password', 'jxfy_password', 'password', 'court_sms_content', 'court_captcha_answer', 'court_captcha_state', 'court_user_confirmations'])
+  const publicConfig = (config = {}) => {
+    const out = {}
+    for (const [key, value] of Object.entries(config || {})) if (!PUBLIC_CONFIG_OMIT.has(key)) out[key] = value
+    return out
+  }
+  const summaryOf = (job) => summarizeCourtDocuments(job, job.lastSkippedCount || 0)
+  const view = (job) => {
+    const memory = live.captcha.get(job.id)
+    return {
+      id: job.id, kind: 'court-document', caseId: job.caseId || '', url: job.url, title: job.title || job.url,
+      sourceDomain: job.sourceDomain || '', operator: job.operator || '', status: job.status, attempt: job.attempt || 0,
+      createdAt: job.createdAt, updatedAt: job.updatedAt, message: job.message || '', error: job.error || null,
+      documents: (job.documents || []).map((row) => ({ ...row })), summary: summaryOf(job),
+      lastRunSummary: job.lastRun?.summary || null, browser: job.browser || null,
+      captcha: job.status === 'waiting_captcha' ? {
+        waiting: true, provider: job.captcha?.provider || memory?.provider || '',
+        title: job.captcha?.title || memory?.title || '人工验证码', mimeType: job.captcha?.mimeType || memory?.mimeType || 'image/png',
+        ...(memory?.imageBase64 ? { imageBase64: memory.imageBase64 } : {}),
+      } : null,
+      userAction: job.status === 'waiting_user' ? (job.userAction || null) : null,
+      receipt: job.receipt || { state: 'not_sent' }, nextRunAt: job.nextRunAt || null,
+      claimedAt: job.claimedAt || null, leaseExpiresAt: job.leaseExpiresAt || null, config: job.config || {},
+    }
+  }
+  async function callLeaf(request, signal) {
+    let timer
+    try {
+      const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(Object.assign(new Error('法院文书同步叶子超时'), { code: 'COURT_LEAF_TIMEOUT' })), leafRequestTimeoutMs)
+        if (timer.unref) timer.unref()
+      })
+      const aborted = new Promise((_, reject) => {
+        if (!signal) return
+        if (signal.aborted) reject(Object.assign(new Error('任务已取消'), { code: 'COURT_CANCELLED' }))
+        else signal.addEventListener('abort', () => reject(Object.assign(new Error('任务已取消'), { code: 'COURT_CANCELLED' })), { once: true })
+      })
+      const value = await Promise.race([Promise.resolve().then(() => runLeaf(request, { signal })), timeout, aborted])
+      if (!value || typeof value !== 'object') return { ok: false, error: { code: 'COURT_LEAF_INVALID', message: '法院文书同步叶子返回格式错误', retriable: false, degradable: false, context: {} }, browser: { opened: 0, closed: 0 } }
+      return value
+    } catch (error) {
+      if (signal?.aborted || error?.code === 'COURT_CANCELLED') return { ok: false, error: { code: 'COURT_CANCELLED', message: '任务已取消', retriable: false, degradable: false, context: {} }, browser: { opened: 0, closed: 0 } }
+      return { ok: false, error: { code: error?.code || 'COURT_LEAF_FAILED', message: error?.message || '法院文书同步叶子启动失败', retriable: error?.code === 'COURT_LEAF_TIMEOUT', degradable: false, context: {} }, browser: { opened: 0, closed: 0 } }
+    } finally {
+      if (timer) clearTimeout(timer)
+    }
+  }
+  async function runJob(job, { userConfirmations = [], captchaAnswer = '', captchaState = null, actor = '', confirmedReview = false } = {}) {
+    if (live.closed) fail('court_service_closed', '法院文书任务服务已关闭', 503)
+    const claim = claimMaterialJob(job, { nowMs: nowMs(), timeoutMs, actor: actor || job.operator, confirmedReview })
+    if (!claim.claimed) { write(job); return { claimed: false, reason: claim.reason, job: view(job) } }
+    write(job) // running + lease + attempt 先落盘，restart/超时可据 lease 恢复而非 reset 全部 running
+    job.lastSkippedCount = 0
+    const controller = new AbortController()
+    live.active.set(job.id, controller)
+    const config = { ...(live.config.get(job.id) || {}), operator: job.operator || '' }
+    const skipRemoteIds = (job.documents || []).filter((row) => row.downloadStatus === 'success' && row.fid && row.path && existsSync(row.path)).map((row) => row.remoteId).filter(Boolean)
+    const request = {
+      action: 'download',
+      task: { id: job.id, url: job.url, config, ...(job.caseId ? { case_id: job.caseId } : {}) },
+      outputDir: mediaDir(job.id), skipRemoteIds,
+    }
+    if (captchaAnswer) { request.captchaAnswer = captchaAnswer; request.captchaState = captchaState || live.captcha.get(job.id)?.state || null }
+    const confirmations = [...new Set([...(job.lastUserConfirmations || []), ...userConfirmations])]
+    if (confirmations.length) request.userConfirmations = confirmations
+    const payload = await callLeaf(request, controller.signal)
+    live.active.delete(job.id)
+    job.browser = payload.browser || { opened: 0, closed: 0 }
+    job.lastRunAt = isoNow()
+    if (payload.ok) {
+      const result = payload.result || {}
+      for (const row of (Array.isArray(result.documents) ? result.documents : [])) {
+        registerCourtDocumentResult(job, { ...row, source: row.source || result.source || job.sourceDomain || '' })
+      }
+      job.lastSkippedCount = Array.isArray(result.skipped) ? result.skipped.length : (Number(result.skipped_count ?? result.summary?.skipped ?? 0) || 0)
+      live.captcha.delete(job.id)
+      job.captcha = undefined; job.userAction = undefined; job.nextRunAt = undefined
+      job.lastRun = { at: job.lastRunAt, status: result.status || 'completed', summary: result.summary || null, message: result.message || '', method: result.method || result.mode || '' }
+      const summary = summaryOf(job)
+      if (!(job.documents || []).length && result.status === 'no_document') {
+        job.status = 'completed'; job.error = undefined; job.message = result.message || '无文书可下载'
+      } else if (summary.failed > 0) {
+        job.status = summary.success > 0 ? 'partial' : 'failed'
+        job.error = { code: 'COURT_DOCUMENT_PARTIAL', message: result.message || `${summary.failed} 项失败`, retriable: true, degradable: false, context: { failed: summary.failed, skipped: summary.skipped } }
+        job.message = result.message || `${summary.failed} 项失败`
+      } else {
+        job.status = 'completed'; job.error = undefined; job.message = result.message || '法院文书任务完成'
+      }
+      job.lastUserConfirmations = confirmations
+      write(job)
+      return { claimed: true, job: view(job) }
+    }
+    const error = payload.error || {}
+    live.captcha.delete(job.id)
+    job.captcha = undefined; job.userAction = undefined; job.nextRunAt = undefined
+    if (error.code === 'CAPTCHA_REQUIRED' || error.status === 'waiting_captcha') {
+      const captcha = error.captcha || {}
+      live.captcha.set(job.id, { provider: captcha.provider || '', title: captcha.title || '人工验证码', mimeType: captcha.mimeType || 'image/png', imageBase64: captcha.imageBase64 || '', state: captcha.state || null })
+      job.status = 'waiting_captcha'
+      job.captcha = { provider: captcha.provider || '', title: captcha.title || '人工验证码', mimeType: captcha.mimeType || 'image/png' }
+      job.error = { code: 'CAPTCHA_REQUIRED', message: error.message || '需要人工验证码', retriable: true, degradable: false, context: {} }
+      job.message = error.message || '等待人工验证码'
+      write(job)
+      return { claimed: true, job: view(job) }
+    }
+    if (error.code === 'USER_CONFIRM_REQUIRED' || error.status === 'waiting_user') {
+      job.status = 'waiting_user'
+      job.userAction = { code: error.code || 'USER_CONFIRM_REQUIRED', button: error.context?.button || '', confirmKey: error.context?.confirmKey || '', site: error.context?.site || '', message: error.message || '等待用户确认页面操作' }
+      job.error = { code: job.userAction.code, message: job.userAction.message, retriable: false, degradable: false, context: error.context || {} }
+      job.message = job.userAction.message
+      write(job)
+      return { claimed: true, job: view(job) }
+    }
+    if (error.code === 'COURT_CANCELLED' || controller.signal.aborted) {
+      job.status = 'cancelled'; job.error = undefined; job.message = '任务已取消；已成功项保留'
+      write(job)
+      return { claimed: true, job: view(job) }
+    }
+    const failure = classifyCourtFailure(error)
+    job.status = 'failed'
+    job.error = { ...failure, context: error.context || {} }
+    job.message = failure.message
+    if (failure.retriable) job.nextRunAt = new Date(nowMs() + courtRetryDelayMs(job.attempt, { baseMs: baseDelayMs, maxMs: maxDelayMs })).toISOString()
+    write(job)
+    return { claimed: true, job: view(job) }
+  }
+  async function runCourtDownload(input = {}, actor = '') {
+    const url = String(input.url || '').trim()
+    if (!/^https?:\/\//i.test(url)) fail('court_url_invalid', '请输入有效的 http(s) 法院送达链接', 400)
+    const id = 'court-' + randomBytes(4).toString('hex')
+    const created = isoNow()
+    const hostname = (() => { try { return new URL(url).hostname.toLowerCase() } catch { return '' } })()
+    const job = {
+      id, kind: 'court-document', caseId: typeof input.caseId === 'string' ? input.caseId : '', url, title: String(input.title || url),
+      sourceDomain: hostname, operator: String(actor || input.operator || ''), status: 'pending', attempt: 0,
+      createdAt: created, updatedAt: created, documents: [], lastSkippedCount: 0, config: publicConfig(input.config || {}),
+      receipt: { state: 'not_sent' }, browser: null,
+    }
+    live.config.set(id, { ...(input.config || {}), operator: job.operator })
+    write(job)
+    return runJob(job, { userConfirmations: Array.isArray(input.userConfirmations) ? input.userConfirmations : [], actor: job.operator })
+  }
+  async function resumeCourtDownload(id, options = {}) {
+    const job = read(id)
+    const actor = String(options.actor || job.operator || '')
+    if (options.config && typeof options.config === 'object') live.config.set(id, { ...(live.config.get(id) || {}), ...options.config })
+    if (job.status === 'waiting_captcha') {
+      const answer = String(options.captchaAnswer || '').trim()
+      if (!answer) fail('court_captcha_answer_required', '请输入人工验证码后继续', 400)
+      const memory = live.captcha.get(id)
+      if (!memory || !memory.state) fail('court_captcha_state_unavailable', '验证码会话状态已失效，请重新发起任务', 409)
+      job.status = 'pending'; job.captcha = undefined
+      return runJob(job, { captchaAnswer: answer, captchaState: memory.state, userConfirmations: options.userConfirmations || [], actor })
+    }
+    if (job.status === 'waiting_user') {
+      const key = job.userAction?.confirmKey
+      const confirmations = Array.isArray(options.userConfirmations) ? options.userConfirmations : []
+      if (key && !confirmations.includes(key)) fail('court_user_confirmation_required', `请先明确确认页面操作「${job.userAction?.button || key}」`, 409)
+      job.status = 'pending'; job.userAction = undefined
+      return runJob(job, { userConfirmations: confirmations, actor })
+    }
+    if (job.status === 'running') return { claimed: false, reason: 'running', job: view(job) }
+    job.status = 'pending'
+    job.nextRunAt = undefined
+    if (job.error?.retriable === false) job.error = undefined
+    return runJob(job, { userConfirmations: options.userConfirmations || [], actor, confirmedReview: options.confirmedReview === true })
+  }
+  async function confirmReceipt(id, { userConfirmed = false, acknowledgeUnknown = false, actor = '' } = {}) {
+    const job = read(id)
+    if (userConfirmed !== true) fail('court_receipt_confirmation_required', '签收是独立用户动作，可能产生送达效果；须明确确认后发送', 409)
+    const receipt = job.receipt = (job.receipt && typeof job.receipt === 'object') ? job.receipt : { state: 'not_sent' }
+    if (receipt.state === 'confirmed') return { sent: false, receipt, job: view(job), message: '签收已确认，不重复发送' }
+    if (receipt.state === 'unknown' && acknowledgeUnknown !== true) return { sent: false, receipt, requiresReview: true, job: view(job), message: '签收响应未知，须人工核对后决定是否重试，不自动重复发送' }
+    if (receipt.state === 'sending') fail('court_receipt_in_progress', '签收请求处理中', 409)
+    receipt.state = 'sending'; receipt.requestedAt = isoNow(); receipt.requestedBy = actor || job.operator || ''
+    receipt.attempts = (receipt.attempts || 0) + 1
+    write(job)
+    const payload = await callLeaf({ action: 'confirm_receipt', task: { id: job.id, url: job.url, config: { ...(live.config.get(id) || {}), operator: job.operator } }, outputDir: mediaDir(id) }, null)
+    const outcome = payload.ok ? (payload.result || {}) : null
+    receipt.completedAt = isoNow()
+    if (outcome && outcome.status === 'confirmed') { receipt.state = 'confirmed'; receipt.responseCode = outcome.responseCode ?? 200; receipt.message = outcome.message || '签收确认已受理' }
+    else if (outcome && outcome.status === 'rejected') { receipt.state = 'rejected'; receipt.responseCode = outcome.responseCode ?? null; receipt.message = outcome.message || '签收确认被拒' }
+    else { receipt.state = 'unknown'; receipt.message = (outcome && outcome.message) || payload.error?.message || '签收响应未知，不自动重发；请人工核对' }
+    write(job)
+    return { sent: true, receipt, job: view(job) }
+  }
+  function list() {
+    const rows = []
+    for (const entry of readdirSync(jobsDir, { withFileTypes: true })) {
+      if (!entry.isFile() || !entry.name.endsWith('.json') || !idPattern.test(entry.name.slice(0, -5))) continue
+      try { rows.push(view(JSON.parse(readFileSync(join(jobsDir, entry.name), 'utf8')))) } catch { /* 损坏记录不阻塞列表 */ }
+    }
+    return { jobs: rows.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))) }
+  }
+  function status(id) { return { job: view(read(id)) } }
+  function cancel(id) {
+    const job = read(id)
+    const controller = live.active.get(id)
+    if (controller) controller.abort()
+    if (['pending', 'waiting_captcha', 'waiting_user', 'interrupted'].includes(job.status) || (job.status === 'running' && !controller)) {
+      job.status = 'cancelled'; job.message = '任务已取消'; job.captcha = undefined; job.userAction = undefined
+      live.captcha.delete(id)
+      write(job)
+    } else if (job.status === 'running') {
+      job.cancelRequested = true; write(job)
+    }
+    return { job: view(job) }
+  }
+  async function close() {
+    live.closed = true
+    for (const controller of live.active.values()) controller.abort()
+    live.active.clear(); live.captcha.clear(); live.config.clear()
+  }
+  return { list, status, runCourtDownload, resumeCourtDownload, confirmReceipt, cancel, close, read, view }
+}
+

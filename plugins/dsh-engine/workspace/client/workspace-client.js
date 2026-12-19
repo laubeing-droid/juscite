@@ -1359,6 +1359,61 @@ import { Recording } from './voice/audio.ts'
               block.cells?block.cells.map((b,i)=>h('button',{type:'button',key:i,onClick:()=>setBox(b)},'单元格 '+(i+1))):h('p',null,block.text))))),
         h('button',{type:'button',onClick:()=>setView(null)},'收起版面')))
   }
+  /* P05-W59（A0419）：法院文书送达任务区块——列链接/文书/FID/真实状态、人工验证码续跑、独立签收（与下载分开）。 */
+  const courtStatusLabel = { pending: '待处理', running: '处理中', waiting_captcha: '待人工验证码', waiting_user: '待用户确认页面操作', completed: '已完成', partial: '部分完成', failed: '失败', cancelled: '已取消', interrupted: '已中断·可重试' }
+  const courtReceiptLabel = { not_sent: '未签收（下载不会自动签收）', sending: '签收发送中', confirmed: '签收确认已受理（以法院官方页面为准）', rejected: '签收被拒', unknown: '签收响应未知：请人工核对，不自动重发' }
+  async function courtDocumentRequest(path, body) {
+    const r = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)('/v1/dsh/plugin-api/api/juscite-workspace/court-document' + path, body === undefined ? 'GET' : 'POST', body === undefined ? undefined : JSON.stringify(body))
+    const value = JSON.parse(r.body)
+    if (!r.ok || value.ok === false) { const error = new Error(value.message || value.error || '法院文书任务请求未完成'); error.code = value.code; throw error }
+    return value
+  }
+  function CourtDocumentPanel() {
+    const [jobs, setJobs] = useState([]), [url, setUrl] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false), [open, setOpen] = useState(false)
+    const [answers, setAnswers] = useState({})
+    useEffect(() => {
+      if (!open) return
+      let live = true
+      const tick = async () => { try { const value = await courtDocumentRequest('/jobs'); if (live) setJobs(value.jobs || []) } catch (error) { if (live) setNotice(error.message) } }
+      void tick()
+      const timer = setInterval(tick, 2500)
+      return () => { live = false; clearInterval(timer) }
+    }, [open])
+    const act = async (fn, message) => { setBusy(true); try { const value = await fn(); if (value.job) setJobs(previous => [value.job, ...previous.filter(row => row.id !== value.job.id)]); setNotice(value.message || message || '已更新'); return value } catch (error) { setNotice(error.message); return null } finally { setBusy(false) } }
+    const start = () => act(() => courtDocumentRequest('/start', { url }), '法院文书任务已受理')
+    const resume = (job, extra = {}) => act(() => courtDocumentRequest('/resume', { id: job.id, ...extra }), '已续跑')
+    const answer = job => resume(job, { captchaAnswer: answers[job.id] || '' })
+    const confirmPage = job => { if (!job.userAction?.confirmKey) return; if (!window.confirm((job.userAction.message || '该页面按钮可能产生送达/核验效果') + '\n\n确认已由用户本人核对并继续？')) return; resume(job, { userConfirmations: [job.userAction.confirmKey] }) }
+    const receipt = (job, acknowledgeUnknown = false) => { if (!acknowledgeUnknown && !window.confirm('签收是独立用户动作，可能产生送达效果。\n\n确认向法院端发送一次签收确认吗？普通下载不会自动签收。')) return; act(() => courtDocumentRequest('/receipt', { id: job.id, userConfirmed: true, acknowledgeUnknown }), '签收动作已提交') }
+    return h('section', { 'data-court-document': '', 'aria-label': '法院文书送达', style: { marginTop: 16, paddingTop: 12, borderTop: '1px solid var(--ds-border)' } },
+      h('details', { onToggle: event => setOpen(event.currentTarget.open) }, h('summary', null, '法院文书送达任务（七站链接 · 逐文书 FID · 人工验证码 · 签收独立）'),
+        h('p', { className: 'juscite-home-muted' }, '普通下载只取文书、不发送签收；签收确认是独立用户动作。验证码缺私有识别器时任务停在待人工，须本人辨认输入后续跑。站点真实账号/VPN/线上协议与法定签收效力以官方为准（未验证）。'),
+        h('div', { className: 'juscite-home-row' }, h('input', { type: 'url', value: url, placeholder: '粘贴法院送达链接（http/https）', 'aria-label': '法院送达链接', onChange: event => setUrl(event.target.value), style: { minWidth: 320 } }), h('button', { type: 'button', className: 'juscite-home-button', disabled: busy || !url.trim(), onClick: start }, '发起文书下载')),
+        notice && h('p', { role: 'status' }, notice),
+        !jobs.length ? h('p', { className: 'juscite-home-muted' }, '当前没有法院文书任务。') : h('ul', { style: { listStyle: 'none', padding: 0, margin: '8px 0' } }, jobs.map(job => h('li', { key: job.id, 'data-court-job': job.id, style: { padding: '10px 0', borderTop: '1px solid var(--ds-border)' } },
+          h('div', null, h('strong', null, '法院文书 ' + job.id), ' · ' + (courtStatusLabel[job.status] || job.status), h('a', { href: job.url, target: '_blank', rel: 'noopener noreferrer', style: { marginLeft: 8 } }, '原链接')),
+          job.summary && h('small', { style: { display: 'block', color: 'var(--ds-text-muted)' } }, '文书 ' + (job.summary.total || 0) + ' · 成功 ' + (job.summary.success || 0) + ' · 失败 ' + (job.summary.failed || 0) + ' · 本轮跳过已成功 ' + (job.summary.skipped || 0)),
+          job.message && h('p', null, job.message),
+          job.error && h('p', { role: 'alert', style: { color: 'var(--ds-danger)' } }, '[' + (job.error.code || 'error') + '] ' + job.error.message),
+          (job.documents || []).length > 0 && h('table', { style: { width: '100%', fontSize: 12, borderCollapse: 'collapse' }, 'data-court-documents': '' }, h('thead', null, h('tr', null, ['文书', '远端ID', '文书号', 'FID', '状态', '原 URL', '失败原因'].map(label => h('th', { key: label, style: { textAlign: 'left', padding: '4px 6px' } }, label)))),
+            h('tbody', null, job.documents.map(row => h('tr', { key: row.source + '|' + row.remoteId, 'data-court-fid': row.fid || '' }, h('td', null, row.name || '未命名文书'), h('td', null, row.remoteId || ''), h('td', null, row.docNo || '—'), h('td', null, row.fid || '—'), h('td', null, row.downloadStatus === 'success' ? '成功' : '失败'), h('td', null, row.originalUrl ? h('a', { href: row.originalUrl, target: '_blank', rel: 'noopener noreferrer' }, '来源') : '—'), h('td', null, row.error || '—'))))),
+          job.status === 'waiting_captcha' && h('div', { 'data-court-captcha': '', style: { marginTop: 8, padding: 8, border: '1px dashed var(--ds-border)' } },
+            h('strong', null, '待人工验证码 · ' + (job.captcha?.title || '')),
+            h('span', null, '：该站点需要人工辨认验证码，系统不自动识别假称通过。'),
+            job.captcha?.imageBase64 && h('div', null, h('img', { src: 'data:' + (job.captcha.mimeType || 'image/png') + ';base64,' + job.captcha.imageBase64, alt: '人工验证码图像', style: { maxHeight: 90, display: 'block', margin: '6px 0' } })),
+            h('input', { value: answers[job.id] || '', 'aria-label': '人工验证码答案', placeholder: '输入验证码', onChange: event => setAnswers(previous => ({ ...previous, [job.id]: event.target.value })) }),
+            h('button', { type: 'button', className: 'juscite-home-button', disabled: busy || !(answers[job.id] || '').trim(), onClick: () => answer(job) }, '提交验证码并续跑')),
+          job.status === 'waiting_user' && h('div', { 'data-court-user-action': '', style: { marginTop: 8 } },
+            h('p', null, job.userAction?.message || '页面出现可能产生送达/核验效果的按钮，等待用户确认。'),
+            h('button', { type: 'button', className: 'juscite-home-button', disabled: busy || !job.userAction?.confirmKey, onClick: () => confirmPage(job) }, '已由用户确认「' + (job.userAction?.button || '页面确认') + '」，继续')),
+          ['partial', 'failed', 'interrupted', 'cancelled', 'completed'].includes(job.status) && h('button', { type: 'button', className: 'juscite-home-button', style: { marginTop: 6 }, disabled: busy, onClick: () => resume(job) }, job.status === 'completed' ? '检查新增/缺失项并续跑' : '重试缺失/失败项'),
+          ['running', 'pending'].includes(job.status) && h('button', { type: 'button', className: 'juscite-home-button', style: { marginTop: 6, marginLeft: 8 }, disabled: busy, onClick: () => act(() => courtDocumentRequest('/cancel', { id: job.id }), '已请求取消') }, '取消任务'),
+          h('div', { 'data-court-receipt': '', style: { marginTop: 8, paddingTop: 6, borderTop: '1px dotted var(--ds-border)' } },
+            h('small', null, '签收状态：' + (courtReceiptLabel[job.receipt?.state || 'not_sent'] || job.receipt?.state)),
+            job.receipt?.message && h('span', { style: { marginLeft: 8, color: 'var(--ds-text-muted)' } }, job.receipt.message),
+            job.receipt?.state !== 'confirmed' && h('button', { type: 'button', className: 'juscite-home-button', style: { marginLeft: 8 }, disabled: busy || job.receipt?.state === 'sending', onClick: () => receipt(job, job.receipt?.state === 'unknown') }, job.receipt?.state === 'unknown' ? '核对后确认再次签收（可能产生送达效果）' : '独立签收确认（可能产生送达效果）'),
+            h('small', { style: { display: 'block', color: 'var(--ds-text-muted)' } }, '签收确认与下载分开：仅用户明确点击并确认后才发送；未知响应不会自动重发，需人工核对后再决定。')))))))
+  }
   function MaterialJobsPanel() {
     const [jobs, setJobs] = useState(null), [busy, setBusy] = useState(false), [error, setError] = useState('')
     const reload = async () => { const value = await materialJobsRequest('/jobs'); setJobs(value.jobs.slice(0, 5)); return value }
@@ -1387,7 +1442,7 @@ import { Recording } from './voice/audio.ts'
             job.error && h('p', { role: 'alert', style: { margin: '4px 0', color: 'var(--ds-danger)' }, 'data-material-job-error': '' }, '[' + (job.error.code || 'error') + '] ' + job.error.message),
             troubleItems(job).map(item => h('p', { key: item.materialId, style: { margin: '4px 0', color: 'var(--ds-danger)' } }, item.name + '：[' + (item.error?.code || item.status) + '] ' + (item.error?.message || '未完成') + (item.missing?.length ? '（缺页 ' + item.missing.join('、') + '）' : ''))),
             ['interrupted', 'partial', 'failed', 'cancelled'].includes(job.status) && h('button', { type: 'button', className: 'juscite-home-button', style: { marginTop: 6 }, 'data-material-retry': '', disabled: busy, onClick: () => act('/retry', { id: job.id }) }, '重试失败段'),
-            ['running', 'queued'].includes(job.status) && h('button', { type: 'button', className: 'juscite-home-button', style: { marginTop: 6, marginLeft: 8 }, disabled: busy, onClick: () => act('/cancel', { id: job.id }) }, '取消摄取')))))
+            ['running', 'queued'].includes(job.status) && h('button', { type: 'button', className: 'juscite-home-button', style: { marginTop: 6, marginLeft: 8 }, disabled: busy, onClick: () => act('/cancel', { id: job.id }) }, '取消摄取')))), h(CourtDocumentPanel))
   }
   function IntakeExtraction({row,api,button,run,dirty,accept}){
     const [materials,setMaterials]=useState([{name:row.title,text:row.text}])

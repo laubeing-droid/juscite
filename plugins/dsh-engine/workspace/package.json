@@ -49,6 +49,7 @@
     "upload-links.js",
     "team-access.js",
     "upstream/review-anchor/**",
+    "upstream/element-templates/**",
     "upstream/prism-sharing/**",
     "upstream/mike/**",
     "upstream/workflow-schema/**",
