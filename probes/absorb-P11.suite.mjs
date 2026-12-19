@@ -2750,3 +2750,534 @@ section('P11-W05','案卷文件整理与安全边界：两段式整理／文件�
     if(!failed){try{fs.rmSync(rig.root,{recursive:true,force:true})}catch{}}
   }
 })
+
+section('P11-W06','派生工作区文件模型与研究交付契约（documents CAS 原子化）',async()=>{
+  const {default:assert}=await import('node:assert/strict')
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const fs=await import('node:fs')
+  const {join}=await import('node:path')
+  const {DatabaseSync}=await import('node:sqlite')
+  const {createDerivedDocumentsService}=await import('../plugins/dsh-engine/workspace/derived-documents.js')
+  const researchMod=await import('../plugins/dsh-engine/workspace/research.js')
+  const {
+    artifactIntentFromUserMessage, containsSaveNegation, artifactRequires, artifactPromptContract,
+    shouldCreateArtifactFallback, createResearchDelivery,
+  }=researchMod
+  const TOOL_IDS=['workspace_list','workspace_read','workspace_create','workspace_write','workspace_rename','workspace_archive','workspace_edit_target']
+
+  const threads=new Map()
+  const addThread=(id,caseId='')=>{threads.set(id,{id,title:id,caseId:caseId||null,turns:[]});return id}
+  const threadA=addThread('p11w06-thread-a','case-a')
+  const threadB=addThread('p11w06-thread-b','case-b')
+  const threadI=addThread('p11w06-thread-i','')
+  let researchTurnSeq=0,researchThreadSeq=0
+  const researchTurnBodies=[],researchTurnIds=new Map()
+  const sendJson=(res,status,body)=>{res.writeHead(status,{'content-type':'application/json'});res.end(JSON.stringify(body));return true}
+  const collect=async req=>{const chunks=[];for await(const c of req)chunks.push(c);return Buffer.concat(chunks).toString('utf8')}
+  let rig,failed=false
+  const extra=async(req,res,url)=>{
+    const p=url.pathname
+    if(p.startsWith('/v1/threads')){
+      if(p==='/v1/threads'&&req.method==='POST'){await collect(req);return sendJson(res,200,{id:'p11w06-research-thread-'+(++researchThreadSeq),title:'合成深研',mode:'agent'})}
+      const turnMatch=/^\/v1\/threads\/([^/]+)\/turns$/.exec(p)
+      if(turnMatch&&req.method==='POST'){
+        const body=JSON.parse((await collect(req))||'{}')
+        const turnId='p11w06-research-turn-'+(++researchTurnSeq)
+        researchTurnBodies.push({threadId:turnMatch[1],turnId,...body})
+        researchTurnIds.set(turnMatch[1],turnId)
+        return sendJson(res,200,{threadId:turnMatch[1],turnId,status:'running'})
+      }
+      const eventsMatch=/^\/v1\/threads\/([^/]+)\/events$/.exec(p)
+      if(eventsMatch&&req.method==='GET'){
+        const threadId=eventsMatch[1],turnId=researchTurnIds.get(threadId)||'p11w06-research-turn-0'
+        res.writeHead(200,{'content-type':'text/event-stream','cache-control':'no-store'})
+        const frame=(seq,kind,data)=>res.write('data: '+JSON.stringify({seq,kind,data,threadId,turnId})+'\n\n')
+        frame(1,'assistant_text_delta',{item:{id:'p11w06-item-1',text:'# 合成深研报告\n\n合成深研报告正文，法律适用待核。'}})
+        frame(2,'turn_completed',{})
+        res.end()
+        return true
+      }
+      const threadMatch=/^\/v1\/threads\/([^/]+)$/.exec(p)
+      if(threadMatch&&req.method==='GET'){
+        const t=threads.get(threadMatch[1])
+        if(t)return sendJson(res,200,t)
+        return sendJson(res,404,{message:'synthetic thread missing'})
+      }
+      return false
+    }
+    if(p==='/v1/dsh/plugin-api/api/juscite-cases/workbench/case'&&req.method==='GET'){
+      const id=url.searchParams.get('id')||''
+      if(['case-a','case-b'].includes(id))return sendJson(res,200,{case:{id,title:id}})
+      return sendJson(res,404,{message:'synthetic case missing'})
+    }
+    if(p==='/v1/dsh/plugin-api/api/juscite-cases/access/check'&&req.method==='POST'){
+      const body=JSON.parse((await collect(req))||'{}')
+      return sendJson(res,200,{allowed:true,caseId:body.caseId||''})
+    }
+    if(p==='/v1/juscite.mcp.center/readiness')return sendJson(res,200,{ready:false,issue:'not_installed',title:'未安装案例 MCP',providers:[],guidance:'合成'})
+    if(p==='/v1/juscite.law.library/status')return sendJson(res,200,{available:true})
+    if(p==='/v1/dsh/plugin-api/api/juscite-skills/assets/prepare-role-turn'&&req.method==='POST'){
+      const body=JSON.parse((await collect(req))||'{}')
+      const assetId=body.assetId||'role-w06'
+      return sendJson(res,200,{assetId,instructions:'合成方法正文：逐项核对材料。',revision:1,
+        roles:[{roleAssetId:assetId,tools:['workspace_list','workspace_read','workspace_write','case_file_read','mcp_call'],permissionRequiredTools:['workspace_write']}]})
+    }
+    return false
+  }
+
+  try{
+    rig=await absorbRig({prefix:'p11w06-',plugins:['docs','workspace'],domain:'docs',toolOwner:'juscite.bridge.juscite-workspace',extra})
+    const docs=path=>rig.api(path,undefined,'docs')
+    const docsPost=(path,body)=>rig.api(path,body,'docs')
+    const docsReq=(path,body)=>rig.request(path,body,'docs')
+    const ws=(path,body)=>rig.request(path,body,'workspace')
+    const wsOk=async(path,body)=>{const r=await ws(path,body);assert.equal(r.status,200,path+' '+JSON.stringify(r.body).slice(0,400));return r.body}
+    const tools=()=>rig.host.moduleHost().toolsOf('juscite.bridge.juscite-workspace')
+    let toolSeq=0,callSeq=0
+    const turnForThread=new Map()
+    const ensureTurn=threadId=>{
+      if(!rig.store.getThread(threadId))rig.store.createThread({id:threadId,title:threadId,status:'idle',mode:'agent'})
+      if(!turnForThread.has(threadId)){
+        const turnId='p11w06-callturn-'+(++toolSeq)
+        rig.store.createTurn({id:turnId,thread_id:threadId,status:'running'})
+        turnForThread.set(threadId,turnId)
+      }
+      return turnForThread.get(threadId)
+    }
+    const callTool=async(name,args,threadId,{signal}={})=>{
+      const decl=tools().find(t=>t.name===name)
+      assert.ok(decl,'工具已注册 '+name)
+      const turnId=ensureTurn(threadId)
+      return decl.run(args??{},{threadId,turnId,callId:'p11w06-call-'+(++callSeq),mode:'agent',...(signal?{signal}:{})})
+    }
+
+    /* ── 0. 合成材料：2 案件 + 1 独立 thread + 各案来源原件 ── */
+    const srcA=(await docsPost('/documents/create',{title:'甲案合成原件',caseId:'case-a',kind:'material',content:'# 甲案原件\n合成原件正文 A'})).document
+    const srcB=(await docsPost('/documents/create',{title:'乙案合成原件',caseId:'case-b',kind:'material',content:'# 乙案原件\n合成原件正文 B'})).document
+
+    /* ── 1. 7 工具真实注册 + 每案全操作返回真实 ID/正文/版本 ── */
+    const names=tools().map(t=>t.name)
+    for(const n of TOOL_IDS)assert.ok(names.includes(n),'7 个真实 ID 工具注册 '+n)
+    assert.equal(names.filter(n=>n.startsWith('workspace_')&&['workspace_list','workspace_read','workspace_create','workspace_write','workspace_rename','workspace_archive','workspace_edit_target'].includes(n)).length,7)
+
+    const listA0=await callTool('workspace_list',{},threadA)
+    const srcItemA=listA0.items.find(i=>i.document_id===srcA.id)
+    assert.ok(srcItemA&&srcItemA.kind==='source'&&srcItemA.writable===false&&srcItemA.revision===1,'甲案 list 返回来源原件只读+版本')
+    for(const item of listA0.items)assert.ok(!('content' in item)&&!('path' in item),'模型列表只见 ID/标题/类型/版本，不含正文/路径')
+    const readA=await callTool('workspace_read',{document_id:srcA.id},threadA)
+    assert.equal(readA.content,srcA.content,'来源 read 返回正文');assert.equal(readA.revision,1);assert.equal(readA.writable,false)
+
+    const createdA=await callTool('workspace_create',{title:'甲案派生稿',content:'初始正文 甲'},threadA)
+    assert.ok(createdA.document_id&&createdA.document_id!==srcA.id,'create 返回真实 ID')
+    assert.equal(createdA.revision,1);assert.equal(createdA.writable,true);assert.equal(createdA.kind,'derived')
+    const docA1=(await docs('/documents/get?id='+encodeURIComponent(createdA.document_id))).document
+    assert.equal(docA1.kind,'derived');assert.equal(docA1.case_id,'case-a');assert.equal(docA1.content,'初始正文 甲');assert.equal(docA1.revision,1)
+    const readDerived=await callTool('workspace_read',{document_id:createdA.document_id},threadA)
+    assert.equal(readDerived.content,'初始正文 甲');assert.equal(readDerived.writable,true);assert.equal(readDerived.revision,1)
+
+    const writtenA=await callTool('workspace_write',{document_id:createdA.document_id,content:'第一版修改 甲'},threadA)
+    assert.equal(writtenA.revision,2);assert.equal(writtenA.document_id,createdA.document_id)
+    const versionsA1=(await docs('/documents/versions?id='+encodeURIComponent(createdA.document_id))).versions
+    assert.equal(versionsA1.length,1,'write 快照 r1')
+    assert.equal(versionsA1[0].revision,1);assert.equal(versionsA1[0].content,'初始正文 甲')
+    assert.ok(versionsA1[0].note.includes('workspace 派生'),'来源链接落 doc_versions.note: '+versionsA1[0].note)
+
+    const renamedA=await callTool('workspace_rename',{document_id:createdA.document_id,title:'甲案派生稿（改名）'},threadA)
+    assert.equal(renamedA.title,'甲案派生稿（改名）');assert.equal(renamedA.revision,3)
+    assert.equal((await docs('/documents/versions?id='+encodeURIComponent(createdA.document_id))).versions.length,2,'rename 快照 r2')
+
+    const et0=await callTool('workspace_edit_target',{},threadA)
+    assert.equal(et0.editing_document_id,'');assert.equal(et0.allow_new_workspace_file,false);assert.equal(et0.editing_target,null)
+
+    const archivedA=await callTool('workspace_archive',{document_id:createdA.document_id},threadA)
+    assert.equal(archivedA.archived,true);assert.equal(archivedA.revision,3)
+    assert.equal((await docsReq('/documents/get?id='+encodeURIComponent(createdA.document_id))).status,404,'软删后不可读')
+    assert.ok((await docs('/documents/trash')).documents.some(d=>d.id===createdA.document_id),'归档进文书回收站可恢复')
+    const restoredA=await docsPost('/documents/restore',{id:createdA.document_id})
+    assert.equal(restoredA.document.revision,3,'恢复保留版本')
+    const readRestored=await callTool('workspace_read',{document_id:createdA.document_id},threadA)
+    assert.equal(readRestored.title,'甲案派生稿（改名）');assert.equal(readRestored.content,'第一版修改 甲');assert.equal(readRestored.revision,3)
+    const version1A=(await docs('/documents/get?id='+encodeURIComponent(createdA.document_id)+'&revision=1')).document
+    assert.equal(version1A.content,'初始正文 甲');assert.equal(version1A.revision,1,'历史版本可打开')
+
+    const listB=await callTool('workspace_list',{},threadB)
+    assert.ok(listB.items.some(i=>i.document_id===srcB.id&&i.writable===false),'乙案 list 返回来源原件只读')
+    const readB=await callTool('workspace_read',{document_id:srcB.id},threadB)
+    assert.equal(readB.content,srcB.content,'乙案 read 返回正文')
+    const createdB=await callTool('workspace_create',{title:'乙案派生稿',content:'初始正文 乙'},threadB)
+    assert.equal(createdB.kind,'derived');assert.equal(createdB.revision,1)
+    const writtenB=await callTool('workspace_write',{document_id:createdB.document_id,content:'第一版修改 乙'},threadB)
+    assert.equal(writtenB.revision,2)
+    const renamedB=await callTool('workspace_rename',{document_id:createdB.document_id,title:'乙案派生稿（改名）'},threadB)
+    assert.equal(renamedB.revision,3);assert.equal(renamedB.title,'乙案派生稿（改名）')
+    const etB=await callTool('workspace_edit_target',{},threadB)
+    assert.equal(etB.ok,true)
+    const archivedB=await callTool('workspace_archive',{document_id:createdB.document_id},threadB)
+    assert.equal(archivedB.archived,true)
+    assert.equal((await docsPost('/documents/restore',{id:createdB.document_id})).document.revision,3)
+    assert.equal((await docs('/documents/get?id='+encodeURIComponent(createdB.document_id))).document.content,'第一版修改 乙')
+
+    const listI=await callTool('workspace_list',{},threadI)
+    assert.equal(listI.scope.independent,true,'独立 thread scope 标记');assert.equal(listI.scope.case_id,'')
+    assert.equal(listI.items.length,0,'独立 thread 初始为空')
+    const createdI=await callTool('workspace_create',{title:'独立会话派生稿',content:'独立会话正文'},threadI)
+    assert.equal(createdI.kind,'derived');assert.equal(createdI.revision,1)
+    const docI=(await docs('/documents/get?id='+encodeURIComponent(createdI.document_id))).document
+    assert.equal(docI.case_id,'','独立 thread 文档不挂任何案件')
+    const listI2=await callTool('workspace_list',{},threadI)
+    assert.ok(listI2.items.some(i=>i.document_id===createdI.document_id&&i.writable===true),'独立 thread list 含派生稿')
+    await assert.rejects(callTool('workspace_read',{document_id:srcA.id},threadI),e=>e.workspaceStatus===404&&/不属于当前工作区/.test(e.message),'独立 thread 不得读案件文书')
+    console.log('7 tools full operation x2 cases + independent thread ok')
+
+    /* ── 2. 伪造跨案 ID / 绝对相对路径 / 来源 ID 写改名归档 全部拒绝且原件不变 ── */
+    const beforeForged={srcA:JSON.stringify((await docs('/documents/get?id='+encodeURIComponent(srcA.id))).document),srcB:JSON.stringify((await docs('/documents/get?id='+encodeURIComponent(srcB.id))).document)}
+    await assert.rejects(callTool('workspace_read',{document_id:srcB.id},threadA),e=>e.workspaceStatus===404&&/不属于当前案件/.test(e.message),'跨案读来源拒绝')
+    await assert.rejects(callTool('workspace_read',{document_id:createdB.document_id},threadA),e=>e.workspaceStatus===404&&/不属于当前案件/.test(e.message),'跨案读派生拒绝')
+    await assert.rejects(callTool('workspace_write',{document_id:srcA.id,content:'篡改原件'},threadA),e=>/原始材料始终只读/.test(e.message),'来源写拒绝')
+    await assert.rejects(callTool('workspace_rename',{document_id:srcA.id,title:'改原件名'},threadA),e=>/原始材料始终只读/.test(e.message),'来源改名拒绝')
+    await assert.rejects(callTool('workspace_archive',{document_id:srcA.id},threadA),e=>/原始材料不能删除/.test(e.message),'来源归档拒绝')
+    await assert.rejects(callTool('workspace_write',{document_id:createdB.document_id,content:'跨案写'},threadA),e=>e.workspaceStatus===404, '跨案写拒绝')
+    await assert.rejects(callTool('workspace_rename',{document_id:createdB.document_id,title:'跨案改名'},threadA),e=>e.workspaceStatus===404, '跨案改名拒绝')
+    await assert.rejects(callTool('workspace_archive',{document_id:createdB.document_id},threadA),e=>e.workspaceStatus===404, '跨案归档拒绝')
+    for(const bad of ['../case-b/secret.txt','C:\\Windows\\win.ini','/etc/passwd','case-b/secret.txt','..','.','a/b']){
+      await assert.rejects(callTool('workspace_read',{document_id:bad},threadA),e=>e.code==='document_path_denied'||/路径|document_id/.test(e.message),'路径拒绝 '+bad)
+    }
+    await assert.rejects(callTool('workspace_read',{document_id:srcA.id,case_id:'case-b'},threadA),e=>e.code==='workspace_scope_denied'||/不接受模型参数/.test(e.message),'伪造 case_id 参数拒绝')
+    await assert.rejects(callTool('workspace_create',{title:'越权复制',copy_from:srcB.id},threadA),e=>e.workspaceStatus===404,'复制跨案来源拒绝')
+    await assert.rejects(callTool('workspace_create',{title:'路径复制',copy_from:'../case-b/secret.txt'},threadA),e=>e.code==='document_path_denied'||e.workspaceStatus===403,'复制路径拒绝')
+    assert.equal(JSON.stringify((await docs('/documents/get?id='+encodeURIComponent(srcA.id))).document),beforeForged.srcA,'甲案原件字节/字段不变')
+    assert.equal(JSON.stringify((await docs('/documents/get?id='+encodeURIComponent(srcB.id))).document),beforeForged.srcB,'乙案原件字节/字段不变')
+    assert.equal((await docs('/documents/get?id='+encodeURIComponent(createdB.document_id))).document.content,'第一版修改 乙','乙案派生稿未被跨案改')
+    console.log('forged cross-case IDs / path / source writes all rejected; originals unchanged')
+
+    /* ── 3. 明确复制来源后编辑；限定 target 不写另一成品；用户动作设编辑目标/另存许可 ── */
+    const createdA2=await callTool('workspace_create',{title:'甲案第二成品',content:'第二成品正文'},threadA)
+    assert.equal(createdA2.revision,1)
+    const etSet=await wsOk('/derived-workspace/edit-target',{threadId:threadA,editingDocumentId:createdA.document_id,allowNewWorkspaceFile:false})
+    assert.equal(etSet.editing_document_id,createdA.document_id);assert.equal(etSet.allow_new_workspace_file,false)
+    const etTool=await callTool('workspace_edit_target',{},threadA)
+    assert.equal(etTool.editing_document_id,createdA.document_id)
+    assert.equal(etTool.editing_target.document_id,createdA.document_id,'edit_target 返回真实目标 ID')
+    assert.equal(etTool.editing_target.revision,3,'edit_target 返回真实当前版本')
+    assert.equal(etTool.can_create_new,false)
+    await assert.rejects(callTool('workspace_create',{title:'未许可新稿',content:'x'},threadA),e=>/当前编辑目标是 document_id=/.test(e.message)&&/原位更新/.test(e.message),'无另存许可禁止新建')
+    await assert.rejects(callTool('workspace_create',{title:'未许可复制',copy_from:srcA.id},threadA),e=>/当前编辑目标是 document_id=/.test(e.message),'无另存许可禁止复制')
+    await assert.rejects(callTool('workspace_write',{document_id:createdA2.document_id,content:'越界写另一成品'},threadA),e=>/不得把本轮修改写到其它文稿/.test(e.message),'限定 target 不写另一成品')
+    assert.equal((await docs('/documents/get?id='+encodeURIComponent(createdA2.document_id))).document.content,'第二成品正文','另一成品内容未变')
+    const targetWrite=await callTool('workspace_write',{document_id:createdA.document_id,content:'目标是唯一可写稿'},threadA)
+    assert.equal(targetWrite.revision,4)
+    const etAllow=await wsOk('/derived-workspace/edit-target',{threadId:threadA,editingDocumentId:createdA.document_id,allowNewWorkspaceFile:true})
+    assert.equal(etAllow.allow_new_workspace_file,true)
+    const copyExplicit=await callTool('workspace_create',{title:'甲案原件复制稿',content:'不应覆盖来源正文',copy_from:srcA.id},threadA)
+    assert.equal(copyExplicit.kind,'derived');assert.equal(copyExplicit.source_id,srcA.id,'显式复制记录来源 ID')
+    const copiedDoc=(await docs('/documents/get?id='+encodeURIComponent(copyExplicit.document_id))).document
+    assert.equal(copiedDoc.content,srcA.content,'显式复制正文等于来源原件')
+    assert.equal(copiedDoc.title,'甲案原件复制稿')
+    const writeCopy=await callTool('workspace_write',{document_id:copyExplicit.document_id,content:'复制稿改写'},threadA)
+    assert.equal(writeCopy.revision,2,'显式复制后的新成品可编辑')
+    assert.equal((await docs('/documents/get?id='+encodeURIComponent(srcA.id))).document.content,srcA.content,'来源原件仍只读不变')
+    const badTarget=await ws('/derived-workspace/edit-target',{threadId:threadA,editingDocumentId:srcA.id,allowNewWorkspaceFile:false})
+    assert.equal(badTarget.status,400,'编辑目标不能是来源原件')
+    const etClear=await wsOk('/derived-workspace/edit-target',{threadId:threadA,editingDocumentId:'',allowNewWorkspaceFile:false})
+    assert.equal(etClear.editing_document_id,'')
+    const httpCopy=await wsOk('/derived-workspace/copy',{threadId:threadA,sourceDocumentId:srcA.id,title:'HTTP 显式复制稿'})
+    assert.equal(httpCopy.kind,'derived');assert.equal(httpCopy.source_id,srcA.id,'HTTP 用户点击复制记录来源')
+    const httpArchiveSource=await ws('/derived-workspace/archive',{threadId:threadA,documentId:srcA.id})
+    assert.equal(httpArchiveSource.status,400,'归档只对派生稿可用')
+    const httpArchiveDerived=await wsOk('/derived-workspace/archive',{threadId:threadA,documentId:httpCopy.document_id})
+    assert.equal(httpArchiveDerived.archived,true)
+    const listRoute=await wsOk('/derived-workspace/list?threadId='+encodeURIComponent(threadA))
+    assert.ok(listRoute.items.some(i=>i.document_id===srcA.id&&i.kind==='source'&&i.writable===false),'UI list 显示来源只读')
+    assert.ok(listRoute.items.some(i=>i.document_id===createdA.document_id&&i.writable===true&&i.revision===4),'UI list 显示派生可写+当前版本')
+    assert.ok(listRoute.items.some(i=>i.document_id===copyExplicit.document_id&&i.source_id===srcA.id),'UI list 显示派生来源 ID')
+    assert.ok('editing_document_id' in listRoute&&'allow_new_workspace_file' in listRoute,'UI list 含编辑目标与另存许可')
+    const listByCase=await wsOk('/derived-workspace/list?caseId=case-a')
+    assert.equal(listByCase.scope.case_id,'case-a')
+    const etBSet=await wsOk('/derived-workspace/edit-target',{threadId:threadB,editingDocumentId:createdB.document_id,allowNewWorkspaceFile:true})
+    assert.equal(etBSet.editing_document_id,createdB.document_id,'乙案编辑目标持久化（重启恢复用）')
+    console.log('explicit source copy + editing target/new-file permission ok')
+
+    /* ── 取消不残半件：预取消工具调用不建文书；create 中途取消清理已建半件 ── */
+    const countBeforeCancel=(await docs('/documents?limit=200')).count
+    await assert.rejects(callTool('workspace_create',{title:'取消稿',content:'x'},threadA,{signal:AbortSignal.abort()}),e=>e.code==='aborted'||e.status===499||/aborted|cancelled/i.test(String(e.message)),'预取消工具调用拒绝')
+    assert.equal((await docs('/documents?limit=200')).count,countBeforeCancel,'预取消不残半件')
+    const abortController=new AbortController()
+    const removedIds=[]
+    const svcAbort=createDerivedDocumentsService({
+      dataDir:join(rig.root,'p11w06-abort-state'),
+      docsWrite:{
+        get:async()=>null,list:async()=>[],
+        create:async()=>{abortController.abort();return {id:'doc-aborted-w06',title:'取消稿',revision:1}},
+        update:async()=>({}),remove:async id=>{removedIds.push(id);return {ok:true}},
+      },
+      loopback:async()=>({id:'p11w06-thread-i',caseId:''}),
+    })
+    await assert.rejects(svcAbort.create({threadId:'p11w06-thread-i',args:{title:'取消稿',content:'半件正文'},signal:abortController.signal}),e=>e.code==='aborted'||/已取消/.test(e.message),'create 中途取消抛 aborted')
+    assert.deepEqual(removedIds,['doc-aborted-w06'],'取消后清理已建半件，不留半件')
+    console.log('cancel leaves no half-created document ok')
+
+    /* ── 4. 同 revision 并发双写 CAS：恰好一份成功，另一 409 保稿；doc_versions 不多快照；旧预比较不回退 ── */
+    const casDoc=(await docsPost('/documents/create',{title:'CAS 并发稿',caseId:'case-a',content:'CAS v0'})).document
+    const [cas1,cas2]=await Promise.all([
+      docsReq('/documents/update',{id:casDoc.id,expected_revision:1,content:'CAS 并发甲'}),
+      docsReq('/documents/update',{id:casDoc.id,expected_revision:1,content:'CAS 并发乙'}),
+    ])
+    assert.deepEqual([cas1.status,cas2.status].sort(),[200,409],'同 revision 双写恰好一份成功另一 409')
+    const winner=cas1.status===200?cas1:cas2,loser=cas1.status===409?cas1:cas2
+    assert.ok(/新版本|重新读取/.test(String(loser.body.error||'')),'409 保稿错误原文: '+loser.body.error)
+    const casAfter=(await docs('/documents/get?id='+encodeURIComponent(casDoc.id))).document
+    assert.equal(casAfter.revision,2);assert.equal(casAfter.content,winner.body.document.content)
+    assert.ok(['CAS 并发甲','CAS 并发乙'].includes(casAfter.content))
+    const casVersions=(await docs('/documents/versions?id='+encodeURIComponent(casDoc.id))).versions
+    assert.equal(casVersions.length,1,'doc_versions 不多出失败快照');assert.equal(casVersions[0].revision,1);assert.equal(casVersions[0].content,'CAS v0')
+    const staleCas=await docsReq('/documents/update',{id:casDoc.id,expected_revision:1,content:'陈旧写'})
+    assert.equal(staleCas.status,409,'旧 expected_revision 预比较仍 409')
+    assert.equal((await docs('/documents/get?id='+encodeURIComponent(casDoc.id))).document.content,casAfter.content)
+    assert.equal((await docs('/documents/versions?id='+encodeURIComponent(casDoc.id))).versions.length,1)
+    const ignoreDoc=(await docsPost('/documents/create',{title:'CAS 忽略写稿',caseId:'case-a',content:'原稿'})).document
+    const triggerDb=new DatabaseSync(join(rig.root,'docs.db'))
+    triggerDb.exec("CREATE TRIGGER p11w06_ignore_update BEFORE UPDATE ON documents WHEN NEW.id = '"+ignoreDoc.id+"' BEGIN SELECT RAISE(IGNORE); END;")
+    triggerDb.close()
+    const ignored=await docsReq('/documents/update',{id:ignoreDoc.id,expected_revision:1,content:'被忽略写'})
+    assert.equal(ignored.status,409,'UPDATE changes===0 同样 409')
+    const triggerDb2=new DatabaseSync(join(rig.root,'docs.db'))
+    triggerDb2.exec('DROP TRIGGER p11w06_ignore_update');triggerDb2.close()
+    assert.equal((await docs('/documents/get?id='+encodeURIComponent(ignoreDoc.id))).document.content,'原稿')
+    assert.equal((await docs('/documents/versions?id='+encodeURIComponent(ignoreDoc.id))).versions.length,0,'失败回滚无孤立快照')
+    const snapFailDoc=(await docsPost('/documents/create',{title:'CAS 快照失败稿',caseId:'case-a',content:'原稿快照'})).document
+    const snapTrg=new DatabaseSync(join(rig.root,'docs.db'))
+    snapTrg.exec("CREATE TRIGGER p11w06_snapshot_fail BEFORE INSERT ON doc_versions WHEN NEW.document_id = '"+snapFailDoc.id+"' BEGIN SELECT RAISE(ABORT, 'p11w06_injected_snapshot_failure'); END;")
+    snapTrg.close()
+    const snapFail=await docsReq('/documents/update',{id:snapFailDoc.id,expected_revision:1,content:'应回滚的写'})
+    assert.notEqual(snapFail.status,200,'注入 snapshot 失败更新拒绝')
+    const snapTrg2=new DatabaseSync(join(rig.root,'docs.db'))
+    snapTrg2.exec('DROP TRIGGER p11w06_snapshot_fail');snapTrg2.close()
+    const snapAfter=(await docs('/documents/get?id='+encodeURIComponent(snapFailDoc.id))).document
+    assert.equal(snapAfter.content,'原稿快照','snapshot 失败原稿不变');assert.equal(snapAfter.revision,1,'snapshot 失败不升版')
+    assert.equal((await docs('/documents/versions?id='+encodeURIComponent(snapFailDoc.id))).versions.length,0,'snapshot 失败无半写快照')
+    console.log('CAS concurrent double-write 409 + no orphan snapshot + injected snapshot/UPDATE failure + legacy expected_revision ok')
+
+    /* ── 5. docx.save 外层事务里调 updateDocument（无 nested transaction）；注入 UPDATE 失败整体回滚 ── */
+    const docxBytes=fs.readFileSync(join(rig.repo,'probes/fixtures/w12-lo/rev1-src.docx'))
+    const importedDocx=(await docsPost('/docx/import',{filename:'合成研究交付.docx',caseId:'case-a',contentBase64:docxBytes.toString('base64')})).document
+    const savedDocx=await docsPost('/docx/save',{documentId:importedDocx.id,expectedRevision:1,contentBase64:docxBytes.toString('base64'),note:'from-markdown 附档',changes:[{before:'合成前段',after:'合成后段',author:'合成Agent',status:'applied'}]})
+    assert.equal(savedDocx.revision,2,'外层事务内 updateDocument 成功（无 nested transaction）')
+    assert.equal(savedDocx.document.id,importedDocx.id)
+    assert.ok(Array.isArray(savedDocx.changeIds)&&savedDocx.changeIds.length===1)
+    const docxVersionsAfter=()=>docs('/documents/versions?id='+encodeURIComponent(importedDocx.id)).then(v=>v.versions)
+    const docxChangesAfter=()=>docs('/docx/changes?documentId='+encodeURIComponent(importedDocx.id)).then(v=>v.items||[])
+    assert.equal((await docxVersionsAfter()).length,1,'docx.save 成功同事务产 r1 快照')
+    assert.equal((await docxChangesAfter()).length,2,'docx_changes=1 imported + 1 save')
+    const beforeInjectDoc=(await docs('/documents/get?id='+encodeURIComponent(importedDocx.id))).document
+    const injectDb=new DatabaseSync(join(rig.root,'docs.db'))
+    injectDb.exec("CREATE TRIGGER p11w06_inject_fail BEFORE UPDATE ON documents WHEN NEW.id = '"+importedDocx.id+"' BEGIN SELECT RAISE(ABORT, 'p11w06_injected_update_failure'); END;")
+    injectDb.close()
+    const failedSave=await docsReq('/docx/save',{documentId:importedDocx.id,expectedRevision:2,contentBase64:docxBytes.toString('base64'),note:'注入失败'})
+    const dropDb=new DatabaseSync(join(rig.root,'docs.db'))
+    dropDb.exec('DROP TRIGGER p11w06_inject_fail');dropDb.close()
+    assert.notEqual(failedSave.status,200,'注入 UPDATE 失败 docx.save 失败')
+    assert.ok(String(failedSave.body.error||'').includes('p11w06_injected_update_failure'),'注入失败原文透出: '+failedSave.body.error)
+    const afterInjectDoc=(await docs('/documents/get?id='+encodeURIComponent(importedDocx.id))).document
+    assert.equal(afterInjectDoc.revision,2,'document 回滚保持 r2')
+    assert.equal(afterInjectDoc.attachment_path,beforeInjectDoc.attachment_path,'原件指针回滚一致')
+    assert.equal((await docxVersionsAfter()).length,1,'version 回滚无半写快照')
+    assert.equal((await docxChangesAfter()).length,2,'docx_changes 回滚无半写行')
+    const reopenedDocx=await docs('/docx/open?documentId='+encodeURIComponent(importedDocx.id))
+    assert.deepEqual(Buffer.from(reopenedDocx.contentBase64,'base64'),docxBytes,'原 DOCX 文件仍可开且字节一致')
+    const retrySave=await docsPost('/docx/save',{documentId:importedDocx.id,expectedRevision:2,contentBase64:docxBytes.toString('base64'),note:'恢复重试'})
+    assert.equal(retrySave.revision,3,'去注入后 docx.save 恢复成功')
+    assert.equal((await docxVersionsAfter()).length,2)
+    assert.equal((await docxChangesAfter()).length,3)
+    console.log('nested savepoint + injected UPDATE failure rollback (document/version/docx_changes) + original DOCX intact ok')
+
+    /* ── 6. 研究交付契约：artifact 纯逻辑 + createResearchDelivery（建一次/幂等/冲突/附档/失败重试/取消/追问）── */
+    assert.equal(artifactIntentFromUserMessage('请把结果保存为文件'),'required')
+    assert.equal(artifactIntentFromUserMessage('把报告保存下来，落盘到工作区'),'required')
+    assert.equal(artifactIntentFromUserMessage('不要保存，直接回答'),'none')
+    assert.equal(artifactIntentFromUserMessage(''),'none')
+    assert.equal(containsSaveNegation('先别保存'),true)
+    assert.equal(containsSaveNegation('保存为文件'),false)
+    assert.equal(artifactIntentFromUserMessage('不要保存',{saveAsFile:true}),'required','P明确输出设置优先于否定关键词')
+    assert.equal(artifactIntentFromUserMessage('保存为文件',{saveAsFile:false}),'none','P明确输出设置优先于肯定关键词')
+    assert.equal(artifactIntentFromUserMessage('保存为文件',{artifactIntent:'none'}),'none')
+    assert.equal(artifactRequires('required'),true);assert.equal(artifactRequires('none'),false)
+    assert.ok(artifactPromptContract('required').includes('workspace_create'),'交付契约提示含真实工具')
+    assert.ok(artifactPromptContract('required').includes('不得只声称保存'),'交付契约禁仅聊天声称保存')
+    assert.equal(artifactPromptContract('none'),'')
+    assert.equal(shouldCreateArtifactFallback('required',false,false,'完整正文',undefined),true,'未调保存时宿主兜底')
+    assert.equal(shouldCreateArtifactFallback('required',true,false,'完整正文',undefined),false,'追问不兜底')
+    assert.equal(shouldCreateArtifactFallback('required',false,true,'完整正文',undefined),false,'正文不完整不兜底')
+    assert.equal(shouldCreateArtifactFallback('required',false,false,'   ',undefined),false,'空正文不兜底')
+    assert.equal(shouldCreateArtifactFallback('required',false,false,'完整正文','document-x'),false,'已有真实 reportDocId 不重复保存')
+    assert.equal(shouldCreateArtifactFallback('none',false,false,'完整正文',undefined),false)
+
+    const delivery=createResearchDelivery()
+    const countBeforeDelivery=(await docs('/documents?limit=200')).count
+    const first=await delivery.deliver({jobId:'job-w06-1',title:'合成研究报告',content:'# 合成研究报告\n\n第一版正文',caseId:'case-a',intent:'required'})
+    assert.equal(first.ok,true);assert.equal(first.created,true);assert.equal(first.saved,true)
+    assert.ok(first.reportDocId);assert.equal(first.revision,1)
+    const reportDoc=(await docs('/documents/get?id='+encodeURIComponent(first.reportDocId))).document
+    assert.equal(reportDoc.title,'合成研究报告');assert.equal(reportDoc.content,'# 合成研究报告\n\n第一版正文');assert.equal(reportDoc.case_id,'case-a');assert.equal(reportDoc.artifact_role,'deliverable')
+    assert.equal((await docs('/documents?limit=200')).count,countBeforeDelivery+1,'首次交付只建一条 documents 记录')
+    const repeat=await delivery.deliver({jobId:'job-w06-1',title:'合成研究报告',content:'# 合成研究报告\n\n第一版正文',caseId:'case-a',intent:'required'})
+    assert.equal(repeat.ok,true);assert.equal(repeat.created,false);assert.equal(repeat.unchanged,true);assert.equal(repeat.reportDocId,first.reportDocId);assert.equal(repeat.revision,1,'同任务重复触发不重复建/不升版')
+    assert.equal((await docs('/documents?limit=200')).count,countBeforeDelivery+1)
+    assert.equal((await docs('/documents/versions?id='+encodeURIComponent(first.reportDocId))).versions.length,0)
+    const second=await delivery.deliver({jobId:'job-w06-1',title:'合成研究报告',content:'# 合成研究报告\n\n第二版正文',caseId:'case-a',intent:'required'})
+    assert.equal(second.ok,true);assert.equal(second.created,false);assert.equal(second.revision,2);assert.equal(second.reportDocId,first.reportDocId,'同一 reportDocId 历史递增')
+    assert.equal((await docs('/documents/get?id='+encodeURIComponent(first.reportDocId))).document.content,'# 合成研究报告\n\n第二版正文')
+    const versions2=(await docs('/documents/versions?id='+encodeURIComponent(first.reportDocId))).versions
+    assert.equal(versions2.length,1);assert.equal(versions2[0].revision,1);assert.equal(versions2[0].content,'# 合成研究报告\n\n第一版正文')
+    assert.equal((await docs('/documents?limit=200')).count,countBeforeDelivery+1,'绝不建第二条')
+    const manualEdit=await docsPost('/documents/update',{id:first.reportDocId,expected_revision:2,content:'# 合成研究报告\n\n律师手工修订版',note:'律师人工修改'})
+    assert.equal(manualEdit.document.revision,3)
+    const conflicted=await delivery.deliver({jobId:'job-w06-1',title:'合成研究报告',content:'# 合成研究报告\n\n第三版正文',caseId:'case-a',intent:'required'})
+    assert.equal(conflicted.conflict,true);assert.equal(conflicted.ok,false);assert.equal(conflicted.saved,false)
+    assert.equal(conflicted.reportDocId,first.reportDocId);assert.equal(conflicted.latestRevision,3,'人工先改版本后触发得到 409 保稿并回最新版本')
+    assert.ok(String(conflicted.draft).includes('第三版正文'),'冲突保当前稿')
+    assert.equal((await docs('/documents/get?id='+encodeURIComponent(first.reportDocId))).document.content,'# 合成研究报告\n\n律师手工修订版','不自动覆盖人改')
+    const raceFetch=async(url,init={})=>{
+      if(String(url).endsWith('/documents/update')){
+        const cur=(await docs('/documents/get?id='+encodeURIComponent(first.reportDocId))).document
+        await docsPost('/documents/update',{id:first.reportDocId,expected_revision:cur.revision,content:'# 合成研究报告\n\n并发他人修改',note:'并发他改'})
+      }
+      return fetch(new URL(url,rig.base),init)
+    }
+    const raced=createResearchDelivery({fetchImpl:raceFetch})
+    const racedConflict=await raced.deliver({jobId:'job-w06-race',reportDocId:first.reportDocId,expectedRevision:3,content:'# 合成研究报告\n\n赛跑正文',caseId:'case-a',intent:'required'})
+    assert.equal(racedConflict.conflict,true,'服务端 CAS 409 保稿');assert.equal(racedConflict.ok,false)
+    assert.equal(racedConflict.latestRevision,4,'409 后回读 latestRevision')
+    assert.equal((await docs('/documents/get?id='+encodeURIComponent(first.reportDocId))).document.content,'# 合成研究报告\n\n并发他人修改','赛跑冲突不覆盖并发他改')
+    const merged=await delivery.deliver({jobId:'job-w06-1',expectedRevision:4,title:'合成研究报告',content:'# 合成研究报告\n\n用户重读后合并稿',caseId:'case-a',intent:'required'})
+    assert.equal(merged.ok,true);assert.equal(merged.revision,5,'显式重读后提交成功')
+    const attach=await delivery.attachDocx({reportDocId:first.reportDocId,contentBase64:docxBytes.toString('base64'),note:'from-markdown 附档',changes:[{before:'旧段',after:'新段',author:'研究Agent',status:'applied'}]})
+    assert.equal(attach.ok,true);assert.equal(attach.reportDocId,first.reportDocId);assert.equal(attach.revision,6,'DOCX 附回同一 reportDocId 历史递增')
+    const attached=(await docs('/documents/get?id='+encodeURIComponent(first.reportDocId))).document
+    assert.equal(attached.revision,6);assert.ok(/\.docx$/i.test(attached.attachment_path),'同一文书挂 DOCX 原件')
+    assert.equal((await docs('/documents?limit=200')).count,countBeforeDelivery+1,'DOCX 附档绝不出现第二条 import 记录')
+    const history=await docs('/documents/history?documentId='+encodeURIComponent(first.reportDocId))
+    assert.ok(history.versions.some(v=>v.hasOriginal===true),'历史含 DOCX 版本')
+    const sideChange=history.versions[0].changes.find(c=>attach.changeIds.includes(String(c.id)))
+    assert.ok(sideChange,'原生编辑与 Agent 变更侧栏可见 docx_changes 记录')
+    assert.ok((await docs('/docx/changes?documentId='+encodeURIComponent(first.reportDocId))).items.length>=1,'docx changes 面可见')
+    const attachedOpen=await docs('/docx/open?documentId='+encodeURIComponent(first.reportDocId))
+    assert.deepEqual(Buffer.from(attachedOpen.contentBase64,'base64'),docxBytes)
+
+    const uiSaved=await wsOk('/derived-workspace/deliver',{jobId:'job-w06-ui',title:'合成界面研究稿',content:'界面保存正文',caseId:'case-a',message:'保存为文件'})
+    assert.equal(uiSaved.ok,true);assert.equal(uiSaved.intent,'required');assert.ok(uiSaved.reportDocId)
+    const uiStatus=await wsOk('/derived-workspace/delivery-status?jobId=job-w06-ui')
+    assert.equal(uiStatus.status,'saved');assert.equal(uiStatus.reportDocId,uiSaved.reportDocId)
+    await docsPost('/documents/update',{id:uiSaved.reportDocId,expected_revision:1,content:'界面人工修改'})
+    const uiConflict=await wsOk('/derived-workspace/deliver',{jobId:'job-w06-ui',title:'合成界面研究稿',content:'界面第二版',caseId:'case-a',message:'保存为文件'})
+    assert.equal(uiConflict.conflict,true);assert.equal(uiConflict.latestRevision,2)
+    const uiStatus2=await wsOk('/derived-workspace/delivery-status?jobId=job-w06-ui')
+    assert.equal(uiStatus2.status,'conflict');assert.equal(uiStatus2.latestRevision,2);assert.ok(String(uiStatus2.draft).includes('界面第二版'))
+
+    let docsDown=true,cancelCalls=0
+    const flakyFetch=async(url,init={})=>{
+      if(url.endsWith('/deliver-marker'))cancelCalls++
+      if(docsDown)throw new Error('ECONNREFUSED synthetic docs down')
+      return fetch(new URL(url,rig.base),init)
+    }
+    const flaky=createResearchDelivery({fetchImpl:flakyFetch})
+    const countBeforeFlaky=(await docs('/documents?limit=200')).count
+    const failResult=await flaky.deliver({jobId:'job-w06-retry',title:'合成重试稿',content:'重试正文完整',caseId:'case-a',intent:'required'})
+    assert.equal(failResult.ok,false);assert.equal(failResult.partial,true);assert.equal(failResult.status,'partial');assert.equal(failResult.retryable,true)
+    assert.equal(failResult.draft,'重试正文完整','保存失败留正文');assert.ok(/不可达/.test(failResult.error),'docs 不可达不静默: '+failResult.error)
+    assert.equal(flaky.status('job-w06-retry').status,'partial');assert.equal(flaky.status('job-w06-retry').draft,'重试正文完整')
+    assert.equal((await docs('/documents?limit=200')).count,countBeforeFlaky,'失败不建半件')
+    docsDown=false
+    const retryOk=await flaky.deliver({jobId:'job-w06-retry',title:'合成重试稿',content:'重试正文完整',caseId:'case-a',intent:'required'})
+    assert.equal(retryOk.ok,true);assert.equal(retryOk.saved,true);assert.equal(retryOk.created,true,'点击重试真恢复')
+    assert.equal((await docs('/documents?limit=200')).count,countBeforeFlaky+1)
+
+    let countedCalls=0
+    const counting=createResearchDelivery({fetchImpl:async(url,init={})=>{countedCalls++;return fetch(new URL(url,rig.base),init)}})
+    const countBeforeDraft=(await docs('/documents?limit=200')).count
+    const cancelledResult=await counting.deliver({jobId:'job-w06-cancel',title:'取消稿',content:'取消前正文',caseId:'case-a',intent:'required',cancelled:true})
+    assert.equal(cancelledResult.status,'cancelled');assert.equal(cancelledResult.saved,false);assert.equal(cancelledResult.draft,'取消前正文')
+    const abortCtrl=new AbortController();abortCtrl.abort()
+    const abortedResult=await counting.deliver({jobId:'job-w06-abort',title:'中止稿',content:'中止正文',caseId:'case-a',intent:'required',signal:abortCtrl.signal})
+    assert.equal(abortedResult.status,'cancelled');assert.equal(counting.status('job-w06-abort').status,'cancelled')
+    const askDraft=await counting.deliver({jobId:'job-w06-ask',title:'追问稿',content:'追问前正文',caseId:'case-a',intent:'required',askUserPresent:true})
+    assert.equal(askDraft.status,'draft');assert.equal(askDraft.saved,false);assert.equal(askDraft.draft,'追问前正文')
+    const incompleteDraft=await counting.deliver({jobId:'job-w06-inc',title:'不完整稿',content:'未完成正文',caseId:'case-a',intent:'required',outputIncomplete:true})
+    assert.equal(incompleteDraft.status,'draft');assert.equal(incompleteDraft.saved,false)
+    const noIntent=await counting.deliver({jobId:'job-w06-none',title:'无意图稿',content:'普通回答',caseId:'case-a',intent:'none'})
+    assert.equal(noIntent.status,'draft');assert.equal(noIntent.saved,false)
+    assert.equal(countedCalls,0,'取消/追问/不完整/无意图均不触发 docs 保存')
+    assert.equal((await docs('/documents?limit=200')).count,countBeforeDraft,'取消/追问/不完整不产生文书')
+    console.log('artifact intent + research delivery create-once/idempotent/update/409/attach/retry/cancel/ask ok')
+
+    /* ── 7. 严格材料作业线 toolPolicy allow 限定 7 个 ID 工具 ∩ Skill；研究完成回调经 delivery 落文书 ── */
+    const countBeforeResearch=(await docs('/documents?limit=200')).count
+    const runStart=await wsOk('/research/run',{caseId:'case-a',request:'严格材料研究：合成问题',mode:'normal',scope:{caseMaterials:true,localKnowledge:false,web:false,jurisdiction:''},documentIds:[srcA.id],manifest:{roleId:'role-w06'}})
+    let run=runStart.run
+    for(let i=0;i<120&&run.status==='running';i++){await new Promise(r=>setTimeout(r,30));run=(await wsOk('/research/run?id='+encodeURIComponent(run.id))).run}
+    assert.notEqual(run.status,'running','研究回合收敛')
+    assert.ok(researchTurnBodies.length>=1,'真实 Pi 回合已发出')
+    const turnBody=researchTurnBodies.at(-1)
+    assert.ok(turnBody.toolPolicy&&Array.isArray(turnBody.toolPolicy.allow),'toolPolicy allow 白名单透传: '+JSON.stringify(turnBody.toolPolicy))
+    assert.deepEqual([...turnBody.toolPolicy.allow].sort(),['workspace_list','workspace_read'],'严格材料线 allow=7个ID工具∩Skill工具（排除无权限写工具与 mcp_call）')
+    assert.ok(!turnBody.toolPolicy.allow.includes('mcp_call')&&!turnBody.toolPolicy.allow.includes('case_file_read'))
+    assert.ok(run.reportDocId,'研究完成回调交付 reportDocId（status='+run.status+' error='+(run.error||'')+'）')
+    const runDoc=(await docs('/documents/get?id='+encodeURIComponent(run.reportDocId))).document
+    assert.ok(runDoc.content.includes('合成深研'),'研究报告正文存 docs')
+    assert.equal((await docs('/documents?limit=200')).count,countBeforeResearch+1,'研究交付只建一条 documents 记录')
+    const runDeliveryStatus=await wsOk('/derived-workspace/delivery-status?jobId='+encodeURIComponent(run.id))
+    assert.equal(runDeliveryStatus.status,'saved');assert.equal(runDeliveryStatus.reportDocId,run.reportDocId,'同一研究作业交付状态可见')
+    console.log('strict material line toolPolicy ∩ skill + research completion delivery ok')
+
+    /* ── 8. 记录不含正文副本：workspace 派生状态只存链接/编辑目标/许可；重启恢复一致 ── */
+    const stateDir=join(rig.root,'runtime','workspace-data','derived-documents')
+    assert.deepEqual(fs.readdirSync(stateDir),['state.json'],'派生工作区目录只有状态文件（无第二正文库）')
+    const stateText=fs.readFileSync(join(stateDir,'state.json'),'utf8')
+    for(const body of ['初始正文','目标是唯一可写稿','复制稿改写','第二成品正文','重试正文完整'])assert.ok(!stateText.includes(body),'状态文件不含正文副本 '+body)
+    const stateJson=JSON.parse(stateText)
+    assert.ok(stateJson.threads&&Object.values(stateJson.threads).every(t=>!('content' in t)),'状态只存范围/编辑目标/许可')
+
+    await rig.host.disposeAllAsync()
+    assert.equal(rig.host.moduleHost().toolsOf('juscite.bridge.juscite-workspace').length,0,'宿主禁用后 workspace 工具注销')
+    turnForThread.clear()
+    await rig.reopen()
+    const routesAfter=rig.host.connectionFetchRoutesList().map(r=>r.path)
+    for(const p of ['/api/juscite-workspace/derived-workspace/list','/api/juscite-workspace/derived-workspace/edit-target','/api/juscite-workspace/derived-workspace/copy','/api/juscite-workspace/derived-workspace/archive','/api/juscite-workspace/derived-workspace/deliver','/api/juscite-workspace/derived-workspace/delivery-status'])
+      assert.ok(routesAfter.includes(p),'宿主重新启用后路由在位 '+p)
+    const namesAfter=tools().map(t=>t.name)
+    for(const n of TOOL_IDS)assert.ok(namesAfter.includes(n),'宿主重新启用后工具在位 '+n)
+    const listAfter=await callTool('workspace_list',{},threadA)
+    assert.ok(listAfter.items.some(i=>i.document_id===srcA.id&&i.writable===false),'重启后来源只读一致')
+    const reopenedDerived=listAfter.items.find(i=>i.document_id===createdA.document_id)
+    assert.ok(reopenedDerived&&reopenedDerived.writable===true&&reopenedDerived.revision===4,'重启后派生稿版本一致')
+    const reopenedCopy=listAfter.items.find(i=>i.document_id===copyExplicit.document_id)
+    assert.ok(reopenedCopy&&reopenedCopy.source_id===srcA.id,'重启后派生来源链接一致')
+    const readAfter=await callTool('workspace_read',{document_id:createdA.document_id},threadA)
+    assert.equal(readAfter.content,'目标是唯一可写稿','重启后当前稿一致')
+    const etAfter=await callTool('workspace_edit_target',{},threadB)
+    assert.equal(etAfter.editing_document_id,createdB.document_id,'重启后编辑目标一致')
+    assert.equal(etAfter.allow_new_workspace_file,true,'重启后另存许可一致')
+    assert.equal(etAfter.editing_target.revision,3,'重启后编辑目标版本真实')
+    const listRouteAfter=await wsOk('/derived-workspace/list?threadId='+encodeURIComponent(threadA))
+    assert.ok(listRouteAfter.items.some(i=>i.document_id===createdA.document_id&&i.revision===4),'重启后 HTTP 列表一致')
+
+    /* ── 9. 客户端构建产物：「派生成品」栏 + 409 两键 + 研究稿三态 + React external ── */
+    const bundles=rig.host.clientBundles().filter(b=>b.plugin==='@juscite/dsh-workspace')
+    assert.ok(bundles.length>=1,'宿主 clientBundles 含 workspace')
+    const bundle=fs.readFileSync(bundles[0].file,'utf8')
+    assert.equal(bundle.split('window.__ModuleLoader__.load(').length,2,'单 ModuleLoader factory')
+    const escapeMarker=marker=>Array.from(marker).map(ch=>ch.codePointAt(0)>127?'\\u'+ch.codePointAt(0).toString(16).toUpperCase().padStart(4,'0'):ch).join('')
+    const bundleHas=marker=>bundle.includes(marker)||bundle.includes(escapeMarker(marker))
+    for(const marker of ['data-derived-workspace','派生成品','data-derived-badge','编辑目标','另存许可','重读','另存副本','复制为派生稿','归档','data-derived-conflict','已存为文书','冲突保稿','保存失败重试','docs-writing','workspace-video'])
+      assert.ok(bundleHas(marker),'打包产物含 UI 标记 '+marker)
+    assert.ok(bundle.includes('react')&&bundle.includes('qrcode.react'),'React/qrcode 仍宿主 external')
+    const clientSource=fs.readFileSync(join(rig.repo,'plugins/dsh-engine/workspace/client/workspace-client.js'),'utf8')
+    for(const fn of ['derivedWorkspaceStatusView','DerivedWorkspacePanel'])
+      assert.ok(clientSource.includes(fn),'客户端源含 '+fn)
+    console.log('restart consistency + host disable/re-enable + client bundle markers ok')
+  }catch(error){failed=true;throw error}
+  finally{
+    try{await rig?.close()}catch{}
+    try{rig?.store?.close?.()}catch{}
+    if(!failed&&rig){try{fs.rmSync(rig.root,{recursive:true,force:true})}catch{}}
+  }
+})

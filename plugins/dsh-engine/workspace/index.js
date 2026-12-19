@@ -80,7 +80,8 @@ import { createTaskDurationSampler } from './task-duration.js'
 import { layoutInstalled } from './video/context.js'
 import { layoutRecognizer } from './video/worker-client.js'
 import { pdfPageRecognizer, recognizeImageDocument, runOcrWorker } from './intake-document.js'
-import { createResearchService, createResearchJobs, mountResearchJobs, mountResearchExtensions, loopback } from './research.js'
+import { createResearchService, createResearchJobs, mountResearchJobs, mountResearchExtensions, loopback, createResearchDelivery, artifactIntentFromUserMessage } from './research.js'
+import { createDerivedDocumentsService, registerDerivedTools, DERIVED_WORKSPACE_TOOL_IDS } from './derived-documents.js'
 import { createWebResearchTools } from './web-research.mjs'
 import { registerWebSearch, createWebSearchSender, discoverMcpSearch, PUBLIC_SEARCH_BACKENDS } from './web-search.js'
 import { workspaceWebSearch, availableWebSearchEngines } from './web-search.mjs'
@@ -1419,6 +1420,42 @@ export async function apply(ctx, config = {}) {
   ctx.effect(() => () => materialJobs.close())
   mountWorkspaceReports(ctx,{team,access})
   mountFinanceSort(ctx,{team,access,materialJobs,readWorkspacePath,resolveInside})
+  // ── P11-W06 A1164/A0804：派生工作区文件模型（documents 唯一正文库）与研究交付契约。
+  // docsWrite 只经现 docs HTTP 写面（documents/get|list|create|update|delete），不建
+  // 第二库；原件只读、派生稿(kind='derived')按编辑目标/显式新建许可可写，模型只见
+  // ID/标题/类型/正文/版本。7 个真实 ID 工具由 registerDerivedTools 注册。──
+  const docsWrite = {
+    async get(id) {
+      try {
+        const out = await loopback('/v1/dsh/plugin-api/api/juscite-docs/documents/get?id=' + encodeURIComponent(id))
+        return out?.document ?? null
+      } catch (error) {
+        if (Number(error?.workspaceStatus ?? error?.status) === 404) return null
+        throw error
+      }
+    },
+    async list({ caseId = '' } = {}) {
+      const query = new URLSearchParams({ limit: '200', ...(caseId ? { caseId } : {}) })
+      const out = await loopback('/v1/dsh/plugin-api/api/juscite-docs/documents?' + query)
+      return Array.isArray(out?.documents) ? out.documents : []
+    },
+    async create(input) {
+      const out = await loopback('/api/juscite-docs/documents/create', { method: 'POST', body: input })
+      if (!out?.document?.id) throw workspaceError('docs 未返回文书 id', 502)
+      return out.document
+    },
+    async update(id, patch) {
+      const out = await loopback('/api/juscite-docs/documents/update', { method: 'POST', body: { id, ...patch } })
+      if (!out?.document?.id) throw workspaceError('docs 未返回更新后文书', 502)
+      return out.document
+    },
+    async remove(id) {
+      return loopback('/api/juscite-docs/documents/delete', { method: 'POST', body: { id } })
+    },
+  }
+  const derivedDocuments = createDerivedDocumentsService({ dataDir, docsWrite, loopback })
+  registerDerivedTools(ctx, { defineTool, docsWrite, dataDir, loopback, service: derivedDocuments })
+  const researchDelivery = createResearchDelivery()
   // ── P05-W16 法规深研（A0307 单代理/A0346 严格编排/A0308 记录侧车/A0395 就绪门
   // A0309 质量门/A0903 一次性回退/A0907 四开关）：run 服务 + 真实 Pi 回合 +
   // 就绪门/质量门；dispose 中断本插件未完 turn（真实 interrupt，非只停 SSE）。──
@@ -1430,6 +1467,8 @@ export async function apply(ctx, config = {}) {
     readWorkspacePath,
     readResearch,
     saveResearch,
+    delivery: researchDelivery,
+    materialToolAllow: DERIVED_WORKSPACE_TOOL_IDS,
   })
   ctx.effect(() => () => researchService.dispose())
   // ── P02-W16（A0906/M017）：提示改写与报告落盘作业模块（requestId 取消登记在
@@ -2017,6 +2056,68 @@ export async function apply(ctx, config = {}) {
       }
     },
   }), `juscite-workspace: /api/juscite-workspace${path}`)
+
+  // ── P11-W06 派生工作区 HTTP 面（UI「派生成品」栏 / GUI 保存按钮；用户动作才改
+  // 编辑目标/另存许可/显式复制；路由只转调同一 derivedDocuments / researchDelivery）。──
+  apiRoute('/derived-workspace/list', ['GET', 'HEAD'], async (request) => {
+    const url = new URL(request.url)
+    const scope = await derivedDocuments.resolveScopeForRequest({
+      threadId: url.searchParams.get('threadId') ?? url.searchParams.get('thread_id') ?? '',
+      caseId: url.searchParams.get('caseId') ?? url.searchParams.get('case_id') ?? '',
+      signal: request.signal,
+    })
+    return json(await derivedDocuments.listForScope(scope))
+  })
+  apiRoute('/derived-workspace/edit-target', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    return json(await derivedDocuments.setEditTarget({
+      threadId: body.threadId ?? body.thread_id ?? '',
+      editingDocumentId: body.editingDocumentId ?? body.editing_document_id ?? '',
+      allowNewWorkspaceFile: body.allowNewWorkspaceFile ?? body.allow_new_workspace_file ?? false,
+      signal: request.signal,
+    }))
+  })
+  apiRoute('/derived-workspace/copy', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    return json(await derivedDocuments.copyFromSource({
+      threadId: body.threadId ?? body.thread_id ?? '',
+      sourceDocumentId: body.sourceDocumentId ?? body.source_document_id ?? body.documentId ?? '',
+      title: body.title,
+      signal: request.signal,
+    }))
+  })
+  apiRoute('/derived-workspace/archive', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    return json(await derivedDocuments.archive({
+      threadId: body.threadId ?? body.thread_id ?? '',
+      args: { document_id: body.documentId ?? body.document_id ?? '' },
+      signal: request.signal,
+    }))
+  })
+  apiRoute('/derived-workspace/deliver', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    const message = String(body.message ?? '')
+    const intent = body.intent !== undefined ? body.intent : artifactIntentFromUserMessage(message, body.prefs ?? {})
+    const result = await researchDelivery.deliver({
+      jobId: body.jobId ?? body.job_id ?? '',
+      title: body.title ?? '研究报告',
+      content: body.content ?? body.report ?? '',
+      caseId: body.caseId ?? body.case_id ?? '',
+      reportDocId: body.reportDocId ?? body.report_doc_id ?? '',
+      expectedRevision: body.expectedRevision ?? body.expected_revision,
+      intent,
+      askUserPresent: body.askUserPresent === true || body.ask_user_present === true,
+      outputIncomplete: body.outputIncomplete === true || body.output_incomplete === true,
+      cancelled: body.cancelled === true,
+      docx: body.docx,
+      signal: request.signal,
+    })
+    return json({ ...result, intent })
+  })
+  apiRoute('/derived-workspace/delivery-status', ['GET', 'HEAD'], async (request) => {
+    const url = new URL(request.url)
+    return json(researchDelivery.status(url.searchParams.get('jobId') ?? url.searchParams.get('job_id') ?? ''))
+  })
 
   // ── P11-W05 案卷文件整理与安全边界：files.js 唯一文件操作 owner（plan/execute 两段式、
   // writeText/editText、/file-actions 会话授权路线、/file-digest 显式流式摘要、显式同步）、

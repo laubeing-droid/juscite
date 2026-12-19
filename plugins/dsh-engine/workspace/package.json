@@ -34,6 +34,7 @@
     "answer-envelopes.js",
     "selected-materials.js",
     "documents.js",
+    "derived-documents.js",
     "profile-preferences.js",
     "access.js", "security-events.js",
     "commands.js",

@@ -104,10 +104,11 @@ function resolveResearchScope(input = {}, lawLibraryAvailable = null) {
   return scope
 }
 
-/** scope → toolPolicy {allow}（A0307 白名单形态）。 */
-function scopeToToolPolicy(scope) {
+/** scope → toolPolicy {allow}（A0307 白名单形态）。P11-W06：严格材料作业线可传
+ *  materialTools（7 个派生工作区 ID 工具）；Skill 求交由调用方沿用现 toolPolicy 透传。 */
+function scopeToToolPolicy(scope, materialTools) {
   const allow = []
-  if (scope.caseMaterials) allow.push(...CASE_MATERIAL_TOOLS)
+  if (scope.caseMaterials) allow.push(...(Array.isArray(materialTools) && materialTools.length > 0 ? materialTools : CASE_MATERIAL_TOOLS))
   if (scope.localKnowledge) allow.push(...LOCAL_LEGAL_DATA_TOOLS, ...LOCAL_RESEARCH_RECORD_TOOLS)
   // web=false 恒不给外网工具；web=true 也不凭开关放行通用转发（mcp_call 不进严格白名单）
   const filtered = allow.filter((id) => !WEB_TOOL_ALLOWLIST.has(id) && id !== 'mcp_call')
@@ -214,8 +215,9 @@ export async function caseDocuments(caseId,requestHeaders,signal){
   return documents.filter(d=>d.case_id===caseId)
 }
 
-export function createResearchService({ catalog,documents=caseDocuments,reviewTurn=completeTurn,reviewWorker=extractIntakeDocument,modelText,dataDir, readWorkspacePath, readResearch, saveResearch } = {}) {
+export function createResearchService({ catalog,documents=caseDocuments,reviewTurn=completeTurn,reviewWorker=extractIntakeDocument,modelText,dataDir, readWorkspacePath, readResearch, saveResearch, delivery = null, materialToolAllow = null } = {}) {
   if (!dataDir) throw researchError('缺少 dataDir', 400)
+  const researchDelivery = delivery ?? createResearchDelivery()
   const runsDir = join(dataDir, 'workspace-data', 'legal-research', 'runs')
   mkdirSync(runsDir, { recursive: true })
   const records = createResearchRecordStore({
@@ -757,14 +759,22 @@ export function createResearchService({ catalog,documents=caseDocuments,reviewTu
     }
   }
 
-  /** 报告成稿写入 docs：POST /api/juscite-docs/documents/create 只建一次。 */
+  /** 报告成稿写入 docs（P11-W06 A0804 交付契约）：走 createResearchDelivery——
+   *  未建过 POST documents/create 只建一次；已存按读取时 revision update；409 冲突保
+   *  草稿不覆盖人改；保存失败保正文与 partial 状态。 */
   async function saveReportToDocs(run, request, report) {
-    const payload = await loopback('/api/juscite-docs/documents/create', {
-      method: 'POST',
-      body: { title: `法规深研：${request.slice(0, 80)}`, caseId: run.caseId ?? '', content: report, artifactRole: 'deliverable' },
+    const outcome = await researchDelivery.deliver({
+      jobId: run.id,
+      title: `法规深研：${request.slice(0, 80)}`,
+      content: report,
+      caseId: run.caseId ?? '',
+      reportDocId: run.reportDocId ?? '',
+      intent: 'required',
       signal: controllers.get(run.id)?.signal,
     })
-    return payload?.document?.id ?? ''
+    if (outcome.conflict) throw researchError(outcome.error || '研究报告已有新版本，保留草稿不覆盖', 409)
+    if (!outcome.ok || !outcome.reportDocId) throw researchError(outcome.error || '研究报告保存失败', 502)
+    return outcome.reportDocId
   }
 
   /** 普通模式（A0307 单代理）：首轮/恢复提示词原样；一次 Pi 回合 + 质量门 +
@@ -1069,7 +1079,12 @@ export function createResearchService({ catalog,documents=caseDocuments,reviewTu
       if(missing.length)return {ok:false,missing,draftKept:true,receipts}
       const lawLibraryAvailable = await probeLawLibrary()
       const scope = resolveResearchScope(input.scope ?? DEFAULT_SCOPE, lawLibraryAvailable)
-      let policy = scopeToToolPolicy(scope)
+      // P11-W06：严格材料作业线（仅所选材料，无本地法库/外网）allow 限定为注入的
+      // 7 个具体 ID 工具，随下方 Skill/角色工具求交原样透传 toolPolicy（不列 mcp_call）。
+      const strictMaterialLine = Array.isArray(input.documentIds) && input.documentIds.length > 0
+        && scope.caseMaterials === true && scope.localKnowledge === false && scope.web === false
+      const materialTools = strictMaterialLine && Array.isArray(materialToolAllow) && materialToolAllow.length > 0 ? materialToolAllow : undefined
+      let policy = scopeToToolPolicy(scope, materialTools)
       for(const role of receipts.flatMap(r=>r.roles)){
         if(policy==='none')break
         const allow=policy.allow.filter(id=>role.tools.includes(id)&&!role.permissionRequiredTools.includes(id))
@@ -3224,5 +3239,301 @@ export async function runCaseRetrievalStage(query, options = {}) {
     calls: callLog, extraCalls, unparsed, mismatches,
     candidates: ledger, final: finalView, saved: savedView, card,
     notices, recordErrors,
+  }
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * P11-W06 / A0804（并入差异）：artifact 交付契约 + 研究交付 createResearchDelivery。
+ * 来源（PolyForm-Noncommercial-1.0.0；登记见 plugins/dsh-engine/PROVENANCE.md 本包节）：
+ *   case-ref 20261206_克隆 case-board/src-tauri/src/chat/artifact_intent.rs（114 行）
+ *   的 from_user_message / contains_save_negation / should_create_fallback /
+ *   prompt_contract 纯逻辑转 JS；P 明确输出设置（prefs）优先于关键词命中。
+ *   createResearchDelivery({ docsBase, fetchImpl })：研究任务完成回调带真实 reportDocId
+ *   时未建过 POST documents/create 只建一次，已存 POST documents/update 带读取时
+ *   expected_revision；from-markdown 产物经 docx/save 附回同一 reportDocId（绝不
+ *   import 第二件）；409 冲突保当前稿返回 {conflict:true, latestRevision}；保存失败
+ *   留正文与 partial 状态可重试。不建第二报告库、不复制正文。
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+/** 本轮交付契约提示（原 ARTIFACT_CONTRACT_PROMPT 语义；工具名适配现 workspace_*）。 */
+export const ARTIFACT_CONTRACT_PROMPT = `
+
+【本轮交付契约：必须保存工作区文件】
+用户明确要求把本轮成果保存为文件。请在完成全文后调用 \`workspace_create\`（正式诉讼文书也可用 \`save_artifact\`），将完整 Markdown 保存到当前派生工作区；最终回复应简要说明已保存的成果，不得只声称保存而没有实际工具结果。若工具暂时不可用，仍须在最终回复中给出完整、可直接保存的 Markdown 正文，Juscite 会在成功完成后执行宿主兜底保存。
+`
+const ARTIFACT_EXPLICIT_PHRASES = [
+  '保存下来', '保存为', '保存成', '保存到工作区', '保存至工作区',
+  '存下来', '存为', '存成', '存到工作区', '存进工作区',
+  '新存一个', '新存一份', '重新存一个', '重新存一份',
+  '写入工作区', '放到工作区', '落盘',
+  '输出为文件', '输出成文件', '生成文件', '导出为', '导出成',
+]
+const ARTIFACT_SAVE_VERBS = ['保存', '存储', '写入']
+const ARTIFACT_FILE_TARGETS = ['markdown', 'md 文件', 'md文档', '文件', '工作区']
+const ARTIFACT_SAVE_NEGATIONS = [
+  '不要保存', '不用保存', '无需保存', '不必保存', '暂不保存', '暂时不保存',
+  '先不保存', '先别保存', '别保存', '不要存', '不用存',
+  '无需生成文件', '不要生成文件', '不用生成文件', '不要导出', '不用导出',
+]
+
+/** contains_save_negation：命中否定保存短语即不触发自动交付。 */
+export function containsSaveNegation(text) {
+  const value = String(text ?? '').toLowerCase()
+  return ARTIFACT_SAVE_NEGATIONS.some((phrase) => value.includes(phrase))
+}
+
+/** 用户明确输出设置优先于关键词：接受 artifactIntent/intent/saveAsFile/outputSetting/outputMode。 */
+function explicitArtifactPref(prefs) {
+  if (!prefs || typeof prefs !== 'object') return null
+  for (const value of [prefs.artifactIntent, prefs.intent, prefs.saveAsFile, prefs.outputSetting, prefs.outputMode]) {
+    if (value === undefined || value === null) continue
+    if (value === true || value === 'required' || value === 'save' || value === 'save_as_file' || value === 'file') return 'required'
+    if (value === false || value === 'none' || value === 'chat' || value === 'inline') return 'none'
+  }
+  return null
+}
+
+/** from_user_message → 'required' | 'none'（prefs 显式设置优先；空文本/否定短语→none）。 */
+export function artifactIntentFromUserMessage(message, prefs = {}) {
+  const explicit = explicitArtifactPref(prefs)
+  if (explicit !== null) return explicit
+  const text = String(message ?? '').trim().toLowerCase()
+  if (text === '' || containsSaveNegation(text)) return 'none'
+  if (ARTIFACT_EXPLICIT_PHRASES.some((phrase) => text.includes(phrase))) return 'required'
+  if (ARTIFACT_SAVE_VERBS.some((verb) => text.includes(verb)) && ARTIFACT_FILE_TARGETS.some((target) => text.includes(target))) return 'required'
+  return 'none'
+}
+
+export function artifactRequires(value) { return value === 'required' }
+
+export function artifactPromptContract(value) { return artifactRequires(value) ? ARTIFACT_CONTRACT_PROMPT : '' }
+
+/** should_create_fallback：仅正常完成、无追问、正文完整且尚无真实 artifact 时才兜底。 */
+export function shouldCreateArtifactFallback(intent, askUserPresent = false, outputIncomplete = false, content = '', artifactDocId = undefined) {
+  return artifactRequires(intent)
+    && !askUserPresent
+    && !outputIncomplete
+    && String(content ?? '').trim() !== ''
+    && (artifactDocId === undefined || artifactDocId === null || artifactDocId === '')
+}
+
+function deliveryMessageOf(payload, status, fallback) {
+  const value = payload?.error
+  if (typeof value === 'string' && value) return value
+  if (value && typeof value.message === 'string' && value.message) return value.message
+  if (typeof payload?.message === 'string' && payload.message) return payload.message
+  return `${fallback}（HTTP ${status}）`
+}
+
+/** 默认运输：本机回环 + 运行期 bearer（只许 127.0.0.1；缺 base 视为不可达）。 */
+function defaultDeliveryFetch(url, init = {}) {
+  const base = process.env.JUSCITE_RUNTIME_URL
+  if (!base) return Promise.reject(new Error('docs 服务不可达：JUSCITE_RUNTIME_URL 缺失'))
+  const target = new URL(url, base)
+  if (target.protocol !== 'http:' || target.hostname !== '127.0.0.1') return Promise.reject(new Error('docs 服务仅允许本机 127.0.0.1'))
+  const headers = { 'content-type': 'application/json', ...(init.headers ?? {}) }
+  if (process.env.JUSCITE_RUNTIME_TOKEN) headers.authorization = `Bearer ${process.env.JUSCITE_RUNTIME_TOKEN}`
+  return fetch(target, { ...init, headers, redirect: 'error' })
+}
+
+/**
+ * 研究交付服务：交付契约（只建一次/幂等/409 保稿/DOCX 附回同一 reportDocId/失败留稿）。
+ * 返回 { deliver, attachDocx, status }。
+ */
+export function createResearchDelivery({ docsBase = '/api/juscite-docs', fetchImpl } = {}) {
+  const doFetch = typeof fetchImpl === 'function' ? fetchImpl : defaultDeliveryFetch
+  const base = String(docsBase ?? '').replace(/\/+$/, '')
+  const jobs = new Map()
+  const documents = new Map()
+
+  async function call(path, init = {}) {
+    let response
+    try {
+      response = await doFetch(base + path, { ...init, headers: { 'content-type': 'application/json', ...(init.headers ?? {}) } })
+    } catch (error) {
+      const wrapped = new Error(`docs 服务不可达：${error instanceof Error ? error.message : String(error)}`)
+      wrapped.deliveryUnavailable = true
+      throw wrapped
+    }
+    const status = Number(response?.status ?? (response?.ok ? 200 : 500))
+    let payload = null
+    try { payload = await response.json() } catch { /* 非 JSON 按空体 */ }
+    return { ok: response?.ok === true || (status >= 200 && status < 300), status, payload }
+  }
+
+  async function readDocument(reportDocId) {
+    const response = await call(`/documents/get?id=${encodeURIComponent(reportDocId)}`)
+    if (!response.ok) {
+      if (response.status === 404) return { missing: true, document: null }
+      throw new Error(deliveryMessageOf(response.payload, response.status, '读取文书失败'))
+    }
+    const document = response.payload?.document ?? response.payload
+    if (!document || document.id !== reportDocId) throw new Error('docs 未返回目标文书')
+    return { missing: false, document }
+  }
+
+  async function attachDocx(input = {}) {
+    const reportDocId = typeof input.reportDocId === 'string' ? input.reportDocId.trim() : ''
+    if (reportDocId === '') return { ok: false, saved: false, conflict: false, partial: false, error: '缺少 reportDocId' }
+    if (typeof input.contentBase64 !== 'string' || input.contentBase64 === '') {
+      return { ok: false, saved: false, conflict: false, partial: false, reportDocId, error: '缺少 DOCX 产物（contentBase64）' }
+    }
+    const note = typeof input.note === 'string' && input.note !== '' ? input.note : 'from-markdown 附档'
+    let expected = Number(input.expectedRevision)
+    if (!Number.isSafeInteger(expected) || expected < 1) {
+      try {
+        const read = await readDocument(reportDocId)
+        if (read.missing) return { ok: false, saved: false, conflict: false, partial: true, retryable: true, reportDocId, error: `文书不存在: ${reportDocId}` }
+        expected = Number(read.document.revision ?? 1)
+      } catch (error) {
+        return { ok: false, saved: false, conflict: false, partial: true, retryable: true, reportDocId, error: error instanceof Error ? error.message : String(error) }
+      }
+    }
+    const body = {
+      documentId: reportDocId, expectedRevision: expected, expected_revision: expected,
+      contentBase64: input.contentBase64, note,
+      ...(input.changes === undefined ? {} : { changes: input.changes }),
+    }
+    let response
+    try {
+      response = await call('/docx/save', { method: 'POST', body: JSON.stringify(body) })
+    } catch (error) {
+      return { ok: false, saved: false, conflict: false, partial: true, retryable: true, reportDocId, expectedRevision: expected, error: error instanceof Error ? error.message : String(error) }
+    }
+    if (response.status === 409) {
+      let latestRevision = null
+      try { const latest = await readDocument(reportDocId); if (!latest.missing) latestRevision = Number(latest.document.revision) } catch { /* 保 409 */ }
+      return { ok: false, saved: false, conflict: true, partial: false, reportDocId, latestRevision, expectedRevision: expected, error: deliveryMessageOf(response.payload, 409, '文书已有新版本，请重新读取或另存') }
+    }
+    if (!response.ok) {
+      return { ok: false, saved: false, conflict: false, partial: true, retryable: true, reportDocId, expectedRevision: expected, error: deliveryMessageOf(response.payload, response.status, 'DOCX 附档失败') }
+    }
+    const saved = response.payload?.document ?? response.payload ?? {}
+    const revision = Number(response.payload?.revision ?? saved.revision ?? expected + 1)
+    const prior = documents.get(reportDocId)
+    if (prior) documents.set(reportDocId, { ...prior, revision })
+    return { ok: true, saved: true, conflict: false, partial: false, reportDocId, revision, changeIds: Array.isArray(response.payload?.changeIds) ? response.payload.changeIds : [] }
+  }
+
+  async function deliver(input = {}) {
+    const jobId = typeof input.jobId === 'string' ? input.jobId : ''
+    const tracked = jobId ? jobs.get(jobId) : undefined
+    const text = String(input.content ?? '')
+    const title = String(input.title ?? '').trim() || '研究报告'
+    const caseId = String(input.caseId ?? '')
+    const askedReportDocId = typeof input.reportDocId === 'string' ? input.reportDocId.trim() : ''
+    const draftDocId = askedReportDocId || tracked?.reportDocId || ''
+
+    if (input.cancelled === true || input.signal?.aborted) {
+      if (jobId) jobs.set(jobId, { ...(tracked ?? {}), status: 'cancelled', draft: text, reportDocId: draftDocId })
+      return { ok: false, saved: false, created: false, status: 'cancelled', conflict: false, partial: false, reportDocId: draftDocId, draft: text }
+    }
+    if (input.askUserPresent === true || input.outputIncomplete === true) {
+      const reason = input.askUserPresent === true ? 'ask_user_present' : 'output_incomplete'
+      if (jobId) jobs.set(jobId, { ...(tracked ?? {}), status: 'draft', draft: text, reportDocId: draftDocId, error: reason })
+      return { ok: false, saved: false, created: false, status: 'draft', conflict: false, partial: false, reportDocId: draftDocId, draft: text, reason }
+    }
+    const intent = input.intent === undefined ? 'required' : input.intent
+    if (!artifactRequires(intent) && !askedReportDocId && !tracked?.reportDocId) {
+      if (jobId) jobs.set(jobId, { ...(tracked ?? {}), status: 'draft', draft: text, reportDocId: '', error: 'artifact_not_required' })
+      return { ok: false, saved: false, created: false, status: 'draft', conflict: false, partial: false, reportDocId: '', draft: text, reason: 'artifact_not_required' }
+    }
+    if (text.trim() === '') {
+      if (jobId) jobs.set(jobId, { ...(tracked ?? {}), status: 'draft', draft: text, reportDocId: draftDocId, error: 'empty_content' })
+      return { ok: false, saved: false, created: false, status: 'draft', conflict: false, partial: false, reportDocId: draftDocId, draft: text, reason: 'empty_content' }
+    }
+
+    const partialOf = async (error, reportDocId) => {
+      const result = { ok: false, saved: false, created: false, status: 'partial', partial: true, retryable: true, conflict: false, reportDocId, draft: text, error }
+      if (jobId) jobs.set(jobId, { ...(tracked ?? {}), reportDocId, status: 'partial', draft: text, error })
+      return result
+    }
+
+    try {
+      if (!draftDocId) {
+        // 未建过：POST documents/create 只建一次
+        const response = await call('/documents/create', {
+          method: 'POST',
+          body: JSON.stringify({ title, content: text, caseId, artifactRole: 'deliverable' }),
+        })
+        if (!response.ok) return partialOf(deliveryMessageOf(response.payload, response.status, 'docs 保存失败'), '')
+        const created = response.payload?.document ?? response.payload
+        const reportDocId = typeof created?.id === 'string' ? created.id : ''
+        if (reportDocId === '') return partialOf('docs 未返回文书 id', '')
+        const revision = Number(created?.revision ?? 1)
+        documents.set(reportDocId, { revision, content: text, title })
+        if (jobId) jobs.set(jobId, { reportDocId, revision, content: text, title, status: 'saved', draft: '' })
+        let docxResult
+        if (input.docx && typeof input.docx === 'object') docxResult = await attachDocx({ reportDocId, expectedRevision: revision, ...input.docx })
+        const docxConflict = docxResult?.conflict === true
+        return { ok: docxConflict ? false : true, saved: true, created: true, status: docxConflict ? 'conflict' : 'saved', conflict: docxConflict, partial: false, reportDocId, revision,
+          ...(docxConflict ? { latestRevision: docxResult.latestRevision, error: docxResult.error } : {}), ...(docxResult ? { docx: docxResult } : {}) }
+      }
+
+      // 已存：先读当前文书；expected_revision 用持久读取时版本（或调用方显式传入）
+      let current
+      try {
+        const read = await readDocument(draftDocId)
+        if (read.missing) return partialOf(`文书不存在: ${draftDocId}`, draftDocId)
+        current = { revision: Number(read.document.revision ?? 1), content: String(read.document.content ?? ''), title: String(read.document.title ?? '') }
+      } catch (error) {
+        return partialOf(error instanceof Error ? error.message : String(error), draftDocId)
+      }
+      const prior = documents.get(draftDocId) ?? (tracked && tracked.reportDocId === draftDocId ? tracked : undefined)
+      const explicitExpected = Number(input.expectedRevision)
+      const expected = Number.isSafeInteger(explicitExpected) && explicitExpected >= 1
+        ? explicitExpected
+        : (prior && Number.isSafeInteger(Number(prior.revision)) && Number(prior.revision) >= 1 ? Number(prior.revision) : current.revision)
+      if (current.revision !== expected) {
+        const error = '文书已有新版本，请重新读取或另存，不自动覆盖人改'
+        if (jobId) jobs.set(jobId, { ...(prior ?? {}), reportDocId: draftDocId, status: 'conflict', conflict: true, latestRevision: current.revision, draft: text, error })
+        return { ok: false, saved: false, created: false, status: 'conflict', conflict: true, partial: false, reportDocId: draftDocId, latestRevision: current.revision, expectedRevision: expected, draft: text, error }
+      }
+      if (current.content === text) {
+        documents.set(draftDocId, { revision: current.revision, content: text, title: current.title || title })
+        if (jobId) jobs.set(jobId, { ...(prior ?? {}), reportDocId: draftDocId, revision: current.revision, content: text, title: current.title || title, status: 'saved', draft: '' })
+        return { ok: true, saved: true, created: false, unchanged: true, status: 'saved', conflict: false, partial: false, reportDocId: draftDocId, revision: current.revision }
+      }
+      let response
+      try {
+        response = await call('/documents/update', {
+          method: 'POST',
+          body: JSON.stringify({ id: draftDocId, expected_revision: expected, content: text, note: '研究交付更新' }),
+        })
+      } catch (error) {
+        return partialOf(error instanceof Error ? error.message : String(error), draftDocId)
+      }
+      if (response.status === 409) {
+        let latestRevision = current.revision
+        try { const latest = await readDocument(draftDocId); if (!latest.missing) latestRevision = Number(latest.document.revision ?? latestRevision) } catch { /* 保 409 */ }
+        const error = deliveryMessageOf(response.payload, 409, '文书已有新版本，请重新读取或另存')
+        if (jobId) jobs.set(jobId, { ...(prior ?? {}), reportDocId: draftDocId, status: 'conflict', conflict: true, latestRevision, draft: text, error })
+        return { ok: false, saved: false, created: false, status: 'conflict', conflict: true, partial: false, reportDocId: draftDocId, latestRevision, expectedRevision: expected, draft: text, error }
+      }
+      if (!response.ok) return partialOf(deliveryMessageOf(response.payload, response.status, 'docs 更新失败'), draftDocId)
+      const updated = response.payload?.document ?? response.payload
+      const revision = Number(updated?.revision ?? expected + 1)
+      const updatedTitle = updated?.title ?? current.title ?? title
+      documents.set(draftDocId, { revision, content: text, title: updatedTitle })
+      if (jobId) jobs.set(jobId, { ...(prior ?? {}), reportDocId: draftDocId, revision, content: text, title: updatedTitle, status: 'saved', draft: '' })
+      let docxResult
+      if (input.docx && typeof input.docx === 'object') docxResult = await attachDocx({ reportDocId: draftDocId, expectedRevision: revision, ...input.docx })
+      const docxConflict = docxResult?.conflict === true
+      return { ok: docxConflict ? false : true, saved: true, created: false, status: docxConflict ? 'conflict' : 'saved', conflict: docxConflict, partial: false, reportDocId: draftDocId, revision,
+        ...(docxConflict ? { latestRevision: docxResult.latestRevision, error: docxResult.error } : {}), ...(docxResult ? { docx: docxResult } : {}) }
+    } catch (error) {
+      return partialOf(error instanceof Error ? error.message : String(error), draftDocId)
+    }
+  }
+
+  return {
+    deliver,
+    attachDocx,
+    status(jobId) {
+      const key = String(jobId ?? '')
+      const row = jobs.get(key)
+      if (!row) return { ok: true, jobId: key, status: 'unknown', reportDocId: '', revision: 0, conflict: false, latestRevision: null, draft: '' }
+      return { ok: true, jobId: key, status: row.status ?? 'unknown', reportDocId: row.reportDocId ?? '', revision: Number(row.revision ?? 0), conflict: row.conflict === true, latestRevision: row.latestRevision ?? null, draft: row.draft ?? '', ...(row.error ? { error: row.error } : {}) }
+    },
   }
 }

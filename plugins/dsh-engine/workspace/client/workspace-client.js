@@ -2069,6 +2069,7 @@ import { Recording } from './voice/audio.ts'
         h('small',{className:'juscite-home-muted'},'已勾选＝引导清单登记；已配置＝本机能力探测非 unknown；实际可用＝探测为 true。')),
       guideDismissed&&h('p',{style:{margin:'0 0 10px'}},h('button',{type:'button',className:'juscite-home-button',style:{fontSize:11,padding:'4px 8px'},'aria-label':'展开开始使用引导',onClick:expandGuide},'开始使用')),
       h('details',{className:'juscite-home-sources'},h('summary',null,'深研任务与法律翻译'),h(DurableResearch,{request:homeRequest})),
+      h(DerivedWorkspacePanel,{key:'derived-workspace',caseId:navigationTarget?.caseId||'',threadId:activeThreadId||'',onNavigateApplication,request:homeRequest}),
       h('section',{className:'juscite-home-banner','aria-label':'今日业务概览'},h('div',null,h('h2',null,profile?.firm||'本机法律工作台'),h('p',null,'以当前本地业务记录为准 · '+today),h('div',{className:'juscite-home-banner-counts'},[['在办案件',cases?.cases.byStatus.active],['工作节点',cases?.nodes.open],['登记庭期',schedule?.hearing.total],['今日到期',tasks&&schedule?tasks.totals.today+schedule.deadlines.today:null],['近7日开庭',schedule?.hearing.near7]].map(([label,value])=>h('span',{key:label},label+' ',h('b',null,value??'—'))))),h('div',{className:'juscite-home-lpr'},h('strong',null,'贷款市场报价利率 LPR'),rates?.latest?h(React.Fragment,null,h('p',null,'1年期 '+rates.latest.rates_percent['1y']+'% · 5年期以上 '+rates.latest.rates_percent.over_5y+'%'),h('small',null,'最新已纳入发布日 '+rates.latest.published_on),h('a',{href:rates.latest.source_url,target:'_blank',rel:'noreferrer'},'查看原始来源')):h('p',null,rates?'尚无已纳入数据':'来源暂不可读取'))),
       h('div',{className:'juscite-home-stats four','aria-label':'业务总量'},stat('案件总数',cases?.cases.total,()=>navigate('juscite-cases-workbench')),stat('在办案件',cases?.cases.byStatus.active,()=>navigate('juscite-cases-workbench')),stat('待办任务',tasks?.totals.queued,()=>navigate('butler-tasks')),stat('需关注工作节点',cases?.nodes.attention.total,()=>filterCases({dueWindow:'all'}))),
       h('div',{className:'juscite-home-stats eight','aria-label':'八项业务指标'},stat('待收款（含垫付）',finance?.cards.pending_yuan,()=>navigate('juscite-revenue'),true),stat('逾期法律期限',schedule?.deadlines.overdue,()=>navigate('butler-deadlines')),stat('近7日法律期限',schedule?.deadlines.near7,()=>navigate('butler-deadlines')),stat('近7日开庭',schedule?.hearing.near7,()=>navigate('hearing-calendar')),stat('已结案件',cases?.cases.byStatus.closed,()=>navigate('juscite-cases-workbench')),stat('本月实收',finance?.cards.month_received_yuan,()=>navigate('juscite-revenue'),true),stat('待收费用',finance?.cards.fee_pending_yuan,()=>navigate('juscite-revenue'),true),stat('待回收垫付',finance?.cards.advance_pending_yuan,()=>navigate('juscite-revenue'),true)),
@@ -2892,6 +2893,101 @@ import { Recording } from './voice/audio.ts'
           '发送成功 ' + value(cases.sent) + ' · 部分 ' + value(cases.partial) + ' · unknown ' + value(cases.unknown) + ' · 失败 ' + value(cases.failed)),
         h('p', { style: { color: 'var(--ds-text-muted)' } }, cases.note || '')),
       data?.quotaNote && h('p', { style: { color: 'var(--ds-text-muted)' } }, data.quotaNote))
+  }
+
+  /* ── P11-W06 派生成品栏 + 研究稿保存三态（A1164/A0804）：来源与派生成品 ID、只读/
+   * 可写徽标、当前版本、编辑目标与另存许可；打开走现 docs-writing 原件编辑（不新增
+   * 页面）；409 冲突两键「重读/另存副本」；source copy 必须用户显式点击；归档只对
+   * 派生成品；研究稿保存状态显示「已存为文书 reportDocId / 冲突保稿 / 保存失败重试」三态真实值。── */
+  export function derivedWorkspaceStatusView(result) {
+    if (!result) return { state: 'idle', label: '尚未保存为文书', reportDocId: '', latestRevision: null, retryable: false, error: '' }
+    if (result.conflict) return { state: 'conflict', label: '冲突保稿', reportDocId: result.reportDocId || '', latestRevision: result.latestRevision ?? null, retryable: false, error: result.error || '' }
+    if (result.saved === true || result.status === 'saved') return { state: 'saved', label: '已存为文书 ' + String(result.reportDocId || ''), reportDocId: result.reportDocId || '', latestRevision: result.revision ?? null, retryable: false, error: '' }
+    if (result.partial === true || result.status === 'partial') return { state: 'partial', label: '保存失败重试', reportDocId: result.reportDocId || '', latestRevision: null, retryable: true, error: result.error || '' }
+    if (result.status === 'cancelled') return { state: 'cancelled', label: '已取消，保草稿', reportDocId: '', latestRevision: null, retryable: false, error: '' }
+    return { state: 'draft', label: '草稿待核', reportDocId: result.reportDocId || '', latestRevision: null, retryable: false, error: result.error || '' }
+  }
+
+  export function DerivedWorkspacePanel({ caseId = '', threadId = '', onNavigateApplication, request = homeRequest, initialDelivery = null } = {}) {
+    const [data, setData] = useState(null)
+    const [error, setError] = useState('')
+    const [busy, setBusy] = useState(false)
+    const [conflict, setConflict] = useState(null)
+    const [delivery, setDelivery] = useState(initialDelivery)
+    const [lastDelivery, setLastDelivery] = useState(null)
+    const [draftTitle, setDraftTitle] = useState('研究报告')
+    const [draftContent, setDraftContent] = useState('')
+    const [jobId] = useState(() => 'ui-research-' + Date.now())
+    const scopeQuery = threadId ? '?threadId=' + encodeURIComponent(threadId) : (caseId ? '?caseId=' + encodeURIComponent(caseId) : '')
+    const load = useCallback(async () => {
+      if (!scopeQuery) { setData(null); return null }
+      try {
+        const value = await request('juscite-workspace/derived-workspace/list' + scopeQuery)
+        setData(value); setError('')
+        return value
+      } catch (failure) { setError(failure.message); return null }
+    }, [scopeQuery, request])
+    useEffect(() => { void load() }, [load])
+    const act = async (path, body) => {
+      setBusy(true); setConflict(null); setError('')
+      try { const value = await request('juscite-workspace/derived-workspace/' + path, body); await load(); return value }
+      catch (failure) {
+        const payload = failure.payload || {}
+        if (failure.code === 'document_revision_conflict' || payload.revision !== undefined || /已有新版本/.test(String(failure.message || ''))) {
+          setConflict({ message: failure.message, latestRevision: payload.revision ?? null, copy: body?.documentId ? { threadId, sourceDocumentId: body.documentId } : null })
+        } else setError(failure.message)
+        return null
+      } finally { setBusy(false) }
+    }
+    const saveDraft = async (body) => {
+      setBusy(true); setConflict(null); setError('')
+      try {
+        const result = await request('juscite-workspace/derived-workspace/deliver', body)
+        setDelivery(result); setLastDelivery(body)
+        if (result.conflict) setConflict({ message: result.error || '冲突保稿', latestRevision: result.latestRevision ?? null, copy: result.reportDocId ? { threadId, sourceDocumentId: result.reportDocId, title: String(body.title || '研究报告') + '（另存副本）' } : null })
+        return result
+      } catch (failure) {
+        const result = { ok: false, partial: true, status: 'partial', error: failure.message, draft: String(body.content || ''), reportDocId: '' }
+        setDelivery(result); setLastDelivery(body); setError(failure.message)
+        return result
+      } finally { setBusy(false) }
+    }
+    const view = derivedWorkspaceStatusView(delivery)
+    const openDocument = item => {
+      const target = { id: crypto.randomUUID(), kind: 'draft', payload: { docId: item.document_id, revision: item.revision } }
+      if (!onNavigateApplication?.('docs-writing', { caseId: data?.scope?.case_id || caseId }, target)) setError('文书编辑器入口不可用')
+    }
+    return h('section', { className: 'juscite-derived-workspace', 'data-derived-workspace': '', style: { marginTop: 12, padding: 14, border: '1px solid var(--ds-border)', borderRadius: 8 } },
+      h('h3', null, '派生成品'),
+      h('p', { className: 'juscite-home-muted' }, '材料与派生成品都存现 docs 文书库：来源原件只读、派生物可写；打开走现文书编辑器（不新增页面）。'),
+      error && h('p', { role: 'alert', className: 'juscite-home-error' }, error),
+      data && h('p', { 'data-derived-editing-target': data.editing_document_id || '' }, '编辑目标：' + (data.editing_document_id || '未限定') + ' · 另存许可：' + (data.allow_new_workspace_file ? '已允许' : '未允许')),
+      data ? (data.items?.length ? h('ul', { 'data-derived-items': data.items.length }, data.items.map(item => h('li', { key: item.document_id, 'data-derived-item': item.document_id, 'data-derived-writable': item.writable ? 'true' : 'false' },
+        h('strong', null, item.title || item.document_id), ' · ID ' + item.document_id, ' · 版本 r' + item.revision,
+        ' ', h('span', { 'data-derived-badge': item.writable ? 'writable' : 'readonly' }, item.writable ? '可写' : '只读'),
+        item.source_id ? ' · 来源 ' + item.source_id : '',
+        item.editing_target ? ' · 当前编辑目标' : '',
+        ' ',
+        h('button', { type: 'button', disabled: busy, onClick: () => openDocument(item) }, '打开'),
+        item.writable
+          ? h(React.Fragment, null,
+            h('button', { type: 'button', disabled: busy || !threadId, onClick: () => void act('edit-target', { threadId, editingDocumentId: item.document_id, allowNewWorkspaceFile: false }) }, '设为编辑目标'),
+            h('button', { type: 'button', disabled: busy || !threadId, onClick: () => void act('archive', { threadId, documentId: item.document_id }) }, '归档'))
+          : h('button', { type: 'button', disabled: busy || !threadId, onClick: () => void act('copy', { threadId, sourceDocumentId: item.document_id, title: item.title + '（派生稿）' }) }, '复制为派生稿')))) : h('p', null, '当前工作区暂无材料或派生成品。')) : h('p', null, '未绑定会话/案件范围。'),
+      data && h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } },
+        h('button', { type: 'button', disabled: busy || !threadId, onClick: () => void act('edit-target', { threadId, editingDocumentId: data.editing_document_id || '', allowNewWorkspaceFile: true }) }, '允许另存新副本'),
+        h('button', { type: 'button', disabled: busy || !threadId, onClick: () => void act('edit-target', { threadId, editingDocumentId: '', allowNewWorkspaceFile: false }) }, '解除编辑目标')),
+      conflict && h('div', { role: 'alert', 'data-derived-conflict': '409' },
+        h('p', null, (conflict.message || '文书已有新版本') + (conflict.latestRevision ? '（最新版本 r' + conflict.latestRevision + '）' : '')),
+        h('button', { type: 'button', disabled: busy, onClick: () => { setConflict(null); void load() } }, '重读'),
+        conflict.copy && h('button', { type: 'button', disabled: busy, onClick: () => void act('copy', conflict.copy) }, '另存副本')),
+      h('div', { 'data-research-delivery': view.state, style: { marginTop: 10 } },
+        h('h4', null, '研究稿保存状态'),
+        h('p', { role: 'status' }, view.label + (view.error ? '：' + view.error : '')),
+        h('label', null, '研究稿标题', h('input', { value: draftTitle, onChange: event => setDraftTitle(event.target.value) })),
+        h('label', null, '研究稿正文', h('textarea', { rows: 3, value: draftContent, onChange: event => setDraftContent(event.target.value) })),
+        h('button', { type: 'button', disabled: busy || !draftContent.trim(), onClick: () => void saveDraft({ jobId, title: draftTitle, content: draftContent, caseId: data?.scope?.case_id || caseId, message: '保存为文件' }) }, '保存研究稿到文书'),
+        view.retryable && h('button', { type: 'button', disabled: busy, onClick: () => lastDelivery && void saveDraft(lastDelivery) }, '重试')))
   }
 
   const plugin = { name: 'juscite-workspace-client', inject: ['slots'], apply(host) {

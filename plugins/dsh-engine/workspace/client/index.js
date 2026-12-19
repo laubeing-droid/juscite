@@ -275,10 +275,12 @@ var init_delivery = __esm({
 // plugins/dsh-engine/workspace/client/workspace-client.js
 var workspace_client_exports = {};
 __export(workspace_client_exports, {
+  DerivedWorkspacePanel: () => DerivedWorkspacePanel,
   SessionActivityPanel: () => SessionActivityPanel,
   WorkspaceSearchPanel: () => WorkspaceSearchPanel,
   WorkspaceTaskHistoryPanel: () => WorkspaceTaskHistoryPanel,
   default: () => workspace_client_default,
+  derivedWorkspaceStatusView: () => derivedWorkspaceStatusView,
   materialCoverageLine: () => materialCoverageLine,
   searchDisplay: () => searchDisplay,
   searchEnginesView: () => searchEnginesView,
@@ -12784,6 +12786,7 @@ function HomePage({ activeThreadId, openDraftThread, onNavigateApplication, navi
     ),
     guideDismissed && h23("p", { style: { margin: "0 0 10px" } }, h23("button", { type: "button", className: "juscite-home-button", style: { fontSize: 11, padding: "4px 8px" }, "aria-label": "\u5C55\u5F00\u5F00\u59CB\u4F7F\u7528\u5F15\u5BFC", onClick: expandGuide }, "\u5F00\u59CB\u4F7F\u7528")),
     h23("details", { className: "juscite-home-sources" }, h23("summary", null, "\u6DF1\u7814\u4EFB\u52A1\u4E0E\u6CD5\u5F8B\u7FFB\u8BD1"), h23(DurableResearch, { request: homeRequest })),
+    h23(DerivedWorkspacePanel, { key: "derived-workspace", caseId: navigationTarget?.caseId || "", threadId: activeThreadId || "", onNavigateApplication, request: homeRequest }),
     h23("section", { className: "juscite-home-banner", "aria-label": "\u4ECA\u65E5\u4E1A\u52A1\u6982\u89C8" }, h23("div", null, h23("h2", null, profile?.firm || "\u672C\u673A\u6CD5\u5F8B\u5DE5\u4F5C\u53F0"), h23("p", null, "\u4EE5\u5F53\u524D\u672C\u5730\u4E1A\u52A1\u8BB0\u5F55\u4E3A\u51C6 \xB7 " + today), h23("div", { className: "juscite-home-banner-counts" }, [["\u5728\u529E\u6848\u4EF6", cases?.cases.byStatus.active], ["\u5DE5\u4F5C\u8282\u70B9", cases?.nodes.open], ["\u767B\u8BB0\u5EAD\u671F", schedule?.hearing.total], ["\u4ECA\u65E5\u5230\u671F", tasks && schedule ? tasks.totals.today + schedule.deadlines.today : null], ["\u8FD17\u65E5\u5F00\u5EAD", schedule?.hearing.near7]].map(([label2, value]) => h23("span", { key: label2 }, label2 + " ", h23("b", null, value ?? "\u2014"))))), h23("div", { className: "juscite-home-lpr" }, h23("strong", null, "\u8D37\u6B3E\u5E02\u573A\u62A5\u4EF7\u5229\u7387 LPR"), rates?.latest ? h23(React16.Fragment, null, h23("p", null, "1\u5E74\u671F " + rates.latest.rates_percent["1y"] + "% \xB7 5\u5E74\u671F\u4EE5\u4E0A " + rates.latest.rates_percent.over_5y + "%"), h23("small", null, "\u6700\u65B0\u5DF2\u7EB3\u5165\u53D1\u5E03\u65E5 " + rates.latest.published_on), h23("a", { href: rates.latest.source_url, target: "_blank", rel: "noreferrer" }, "\u67E5\u770B\u539F\u59CB\u6765\u6E90")) : h23("p", null, rates ? "\u5C1A\u65E0\u5DF2\u7EB3\u5165\u6570\u636E" : "\u6765\u6E90\u6682\u4E0D\u53EF\u8BFB\u53D6"))),
     h23("div", { className: "juscite-home-stats four", "aria-label": "\u4E1A\u52A1\u603B\u91CF" }, stat("\u6848\u4EF6\u603B\u6570", cases?.cases.total, () => navigate("juscite-cases-workbench")), stat("\u5728\u529E\u6848\u4EF6", cases?.cases.byStatus.active, () => navigate("juscite-cases-workbench")), stat("\u5F85\u529E\u4EFB\u52A1", tasks?.totals.queued, () => navigate("butler-tasks")), stat("\u9700\u5173\u6CE8\u5DE5\u4F5C\u8282\u70B9", cases?.nodes.attention.total, () => filterCases({ dueWindow: "all" }))),
     h23("div", { className: "juscite-home-stats eight", "aria-label": "\u516B\u9879\u4E1A\u52A1\u6307\u6807" }, stat("\u5F85\u6536\u6B3E\uFF08\u542B\u57AB\u4ED8\uFF09", finance?.cards.pending_yuan, () => navigate("juscite-revenue"), true), stat("\u903E\u671F\u6CD5\u5F8B\u671F\u9650", schedule?.deadlines.overdue, () => navigate("butler-deadlines")), stat("\u8FD17\u65E5\u6CD5\u5F8B\u671F\u9650", schedule?.deadlines.near7, () => navigate("butler-deadlines")), stat("\u8FD17\u65E5\u5F00\u5EAD", schedule?.hearing.near7, () => navigate("hearing-calendar")), stat("\u5DF2\u7ED3\u6848\u4EF6", cases?.cases.byStatus.closed, () => navigate("juscite-cases-workbench")), stat("\u672C\u6708\u5B9E\u6536", finance?.cards.month_received_yuan, () => navigate("juscite-revenue"), true), stat("\u5F85\u6536\u8D39\u7528", finance?.cards.fee_pending_yuan, () => navigate("juscite-revenue"), true), stat("\u5F85\u56DE\u6536\u57AB\u4ED8", finance?.cards.advance_pending_yuan, () => navigate("juscite-revenue"), true)),
@@ -14227,6 +14230,140 @@ function UsageQuotaPanel() {
       h23("p", { style: { color: "var(--ds-text-muted)" } }, cases.note || "")
     ),
     data?.quotaNote && h23("p", { style: { color: "var(--ds-text-muted)" } }, data.quotaNote)
+  );
+}
+function derivedWorkspaceStatusView(result) {
+  if (!result) return { state: "idle", label: "\u5C1A\u672A\u4FDD\u5B58\u4E3A\u6587\u4E66", reportDocId: "", latestRevision: null, retryable: false, error: "" };
+  if (result.conflict) return { state: "conflict", label: "\u51B2\u7A81\u4FDD\u7A3F", reportDocId: result.reportDocId || "", latestRevision: result.latestRevision ?? null, retryable: false, error: result.error || "" };
+  if (result.saved === true || result.status === "saved") return { state: "saved", label: "\u5DF2\u5B58\u4E3A\u6587\u4E66 " + String(result.reportDocId || ""), reportDocId: result.reportDocId || "", latestRevision: result.revision ?? null, retryable: false, error: "" };
+  if (result.partial === true || result.status === "partial") return { state: "partial", label: "\u4FDD\u5B58\u5931\u8D25\u91CD\u8BD5", reportDocId: result.reportDocId || "", latestRevision: null, retryable: true, error: result.error || "" };
+  if (result.status === "cancelled") return { state: "cancelled", label: "\u5DF2\u53D6\u6D88\uFF0C\u4FDD\u8349\u7A3F", reportDocId: "", latestRevision: null, retryable: false, error: "" };
+  return { state: "draft", label: "\u8349\u7A3F\u5F85\u6838", reportDocId: result.reportDocId || "", latestRevision: null, retryable: false, error: result.error || "" };
+}
+function DerivedWorkspacePanel({ caseId = "", threadId = "", onNavigateApplication, request: request6 = homeRequest, initialDelivery = null } = {}) {
+  const [data, setData] = useState27(null);
+  const [error, setError] = useState27("");
+  const [busy, setBusy] = useState27(false);
+  const [conflict, setConflict] = useState27(null);
+  const [delivery, setDelivery] = useState27(initialDelivery);
+  const [lastDelivery, setLastDelivery] = useState27(null);
+  const [draftTitle, setDraftTitle] = useState27("\u7814\u7A76\u62A5\u544A");
+  const [draftContent, setDraftContent] = useState27("");
+  const [jobId] = useState27(() => "ui-research-" + Date.now());
+  const scopeQuery = threadId ? "?threadId=" + encodeURIComponent(threadId) : caseId ? "?caseId=" + encodeURIComponent(caseId) : "";
+  const load = useCallback3(async () => {
+    if (!scopeQuery) {
+      setData(null);
+      return null;
+    }
+    try {
+      const value = await request6("juscite-workspace/derived-workspace/list" + scopeQuery);
+      setData(value);
+      setError("");
+      return value;
+    } catch (failure) {
+      setError(failure.message);
+      return null;
+    }
+  }, [scopeQuery, request6]);
+  useEffect26(() => {
+    void load();
+  }, [load]);
+  const act = async (path, body) => {
+    setBusy(true);
+    setConflict(null);
+    setError("");
+    try {
+      const value = await request6("juscite-workspace/derived-workspace/" + path, body);
+      await load();
+      return value;
+    } catch (failure) {
+      const payload2 = failure.payload || {};
+      if (failure.code === "document_revision_conflict" || payload2.revision !== void 0 || /已有新版本/.test(String(failure.message || ""))) {
+        setConflict({ message: failure.message, latestRevision: payload2.revision ?? null, copy: body?.documentId ? { threadId, sourceDocumentId: body.documentId } : null });
+      } else setError(failure.message);
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  };
+  const saveDraft = async (body) => {
+    setBusy(true);
+    setConflict(null);
+    setError("");
+    try {
+      const result = await request6("juscite-workspace/derived-workspace/deliver", body);
+      setDelivery(result);
+      setLastDelivery(body);
+      if (result.conflict) setConflict({ message: result.error || "\u51B2\u7A81\u4FDD\u7A3F", latestRevision: result.latestRevision ?? null, copy: result.reportDocId ? { threadId, sourceDocumentId: result.reportDocId, title: String(body.title || "\u7814\u7A76\u62A5\u544A") + "\uFF08\u53E6\u5B58\u526F\u672C\uFF09" } : null });
+      return result;
+    } catch (failure) {
+      const result = { ok: false, partial: true, status: "partial", error: failure.message, draft: String(body.content || ""), reportDocId: "" };
+      setDelivery(result);
+      setLastDelivery(body);
+      setError(failure.message);
+      return result;
+    } finally {
+      setBusy(false);
+    }
+  };
+  const view = derivedWorkspaceStatusView(delivery);
+  const openDocument = (item) => {
+    const target = { id: crypto.randomUUID(), kind: "draft", payload: { docId: item.document_id, revision: item.revision } };
+    if (!onNavigateApplication?.("docs-writing", { caseId: data?.scope?.case_id || caseId }, target)) setError("\u6587\u4E66\u7F16\u8F91\u5668\u5165\u53E3\u4E0D\u53EF\u7528");
+  };
+  return h23(
+    "section",
+    { className: "juscite-derived-workspace", "data-derived-workspace": "", style: { marginTop: 12, padding: 14, border: "1px solid var(--ds-border)", borderRadius: 8 } },
+    h23("h3", null, "\u6D3E\u751F\u6210\u54C1"),
+    h23("p", { className: "juscite-home-muted" }, "\u6750\u6599\u4E0E\u6D3E\u751F\u6210\u54C1\u90FD\u5B58\u73B0 docs \u6587\u4E66\u5E93\uFF1A\u6765\u6E90\u539F\u4EF6\u53EA\u8BFB\u3001\u6D3E\u751F\u7269\u53EF\u5199\uFF1B\u6253\u5F00\u8D70\u73B0\u6587\u4E66\u7F16\u8F91\u5668\uFF08\u4E0D\u65B0\u589E\u9875\u9762\uFF09\u3002"),
+    error && h23("p", { role: "alert", className: "juscite-home-error" }, error),
+    data && h23("p", { "data-derived-editing-target": data.editing_document_id || "" }, "\u7F16\u8F91\u76EE\u6807\uFF1A" + (data.editing_document_id || "\u672A\u9650\u5B9A") + " \xB7 \u53E6\u5B58\u8BB8\u53EF\uFF1A" + (data.allow_new_workspace_file ? "\u5DF2\u5141\u8BB8" : "\u672A\u5141\u8BB8")),
+    data ? data.items?.length ? h23("ul", { "data-derived-items": data.items.length }, data.items.map((item) => h23(
+      "li",
+      { key: item.document_id, "data-derived-item": item.document_id, "data-derived-writable": item.writable ? "true" : "false" },
+      h23("strong", null, item.title || item.document_id),
+      " \xB7 ID " + item.document_id,
+      " \xB7 \u7248\u672C r" + item.revision,
+      " ",
+      h23("span", { "data-derived-badge": item.writable ? "writable" : "readonly" }, item.writable ? "\u53EF\u5199" : "\u53EA\u8BFB"),
+      item.source_id ? " \xB7 \u6765\u6E90 " + item.source_id : "",
+      item.editing_target ? " \xB7 \u5F53\u524D\u7F16\u8F91\u76EE\u6807" : "",
+      " ",
+      h23("button", { type: "button", disabled: busy, onClick: () => openDocument(item) }, "\u6253\u5F00"),
+      item.writable ? h23(
+        React16.Fragment,
+        null,
+        h23("button", { type: "button", disabled: busy || !threadId, onClick: () => void act("edit-target", { threadId, editingDocumentId: item.document_id, allowNewWorkspaceFile: false }) }, "\u8BBE\u4E3A\u7F16\u8F91\u76EE\u6807"),
+        h23("button", { type: "button", disabled: busy || !threadId, onClick: () => void act("archive", { threadId, documentId: item.document_id }) }, "\u5F52\u6863")
+      ) : h23("button", { type: "button", disabled: busy || !threadId, onClick: () => void act("copy", { threadId, sourceDocumentId: item.document_id, title: item.title + "\uFF08\u6D3E\u751F\u7A3F\uFF09" }) }, "\u590D\u5236\u4E3A\u6D3E\u751F\u7A3F")
+    ))) : h23("p", null, "\u5F53\u524D\u5DE5\u4F5C\u533A\u6682\u65E0\u6750\u6599\u6216\u6D3E\u751F\u6210\u54C1\u3002") : h23("p", null, "\u672A\u7ED1\u5B9A\u4F1A\u8BDD/\u6848\u4EF6\u8303\u56F4\u3002"),
+    data && h23(
+      "div",
+      { style: { display: "flex", gap: 8, flexWrap: "wrap" } },
+      h23("button", { type: "button", disabled: busy || !threadId, onClick: () => void act("edit-target", { threadId, editingDocumentId: data.editing_document_id || "", allowNewWorkspaceFile: true }) }, "\u5141\u8BB8\u53E6\u5B58\u65B0\u526F\u672C"),
+      h23("button", { type: "button", disabled: busy || !threadId, onClick: () => void act("edit-target", { threadId, editingDocumentId: "", allowNewWorkspaceFile: false }) }, "\u89E3\u9664\u7F16\u8F91\u76EE\u6807")
+    ),
+    conflict && h23(
+      "div",
+      { role: "alert", "data-derived-conflict": "409" },
+      h23("p", null, (conflict.message || "\u6587\u4E66\u5DF2\u6709\u65B0\u7248\u672C") + (conflict.latestRevision ? "\uFF08\u6700\u65B0\u7248\u672C r" + conflict.latestRevision + "\uFF09" : "")),
+      h23("button", { type: "button", disabled: busy, onClick: () => {
+        setConflict(null);
+        void load();
+      } }, "\u91CD\u8BFB"),
+      conflict.copy && h23("button", { type: "button", disabled: busy, onClick: () => void act("copy", conflict.copy) }, "\u53E6\u5B58\u526F\u672C")
+    ),
+    h23(
+      "div",
+      { "data-research-delivery": view.state, style: { marginTop: 10 } },
+      h23("h4", null, "\u7814\u7A76\u7A3F\u4FDD\u5B58\u72B6\u6001"),
+      h23("p", { role: "status" }, view.label + (view.error ? "\uFF1A" + view.error : "")),
+      h23("label", null, "\u7814\u7A76\u7A3F\u6807\u9898", h23("input", { value: draftTitle, onChange: (event) => setDraftTitle(event.target.value) })),
+      h23("label", null, "\u7814\u7A76\u7A3F\u6B63\u6587", h23("textarea", { rows: 3, value: draftContent, onChange: (event) => setDraftContent(event.target.value) })),
+      h23("button", { type: "button", disabled: busy || !draftContent.trim(), onClick: () => void saveDraft({ jobId, title: draftTitle, content: draftContent, caseId: data?.scope?.case_id || caseId, message: "\u4FDD\u5B58\u4E3A\u6587\u4EF6" }) }, "\u4FDD\u5B58\u7814\u7A76\u7A3F\u5230\u6587\u4E66"),
+      view.retryable && h23("button", { type: "button", disabled: busy, onClick: () => lastDelivery && void saveDraft(lastDelivery) }, "\u91CD\u8BD5")
+    )
   );
 }
 var plugin = { name: "juscite-workspace-client", inject: ["slots"], apply(host) {
