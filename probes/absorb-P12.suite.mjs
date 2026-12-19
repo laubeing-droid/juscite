@@ -4987,3 +4987,381 @@ process.env.PATH = '';`)
     try { rmSync(dir, { recursive: true, force: true, maxRetries: 6, retryDelay: 100 }) } catch { /* best effort */ }
   }
 })
+
+section('P12-W53','问卷作者工作区、受控函数、分类与 MCP 项目同步',async()=>{
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {default:assert}=await import('node:assert/strict')
+  const {createRequire}=await import('node:module')
+  const {Socket}=await import('node:net')
+  const {join}=await import('node:path')
+  const {readFileSync,readdirSync}=await import('node:fs')
+  const {createHash,randomUUID}=await import('node:crypto')
+  const {DatabaseSync}=await import('node:sqlite')
+  const {getGlobalDispatcher,setGlobalDispatcher,MockAgent}=createRequire(new URL('../shell-source/package.json',import.meta.url))('undici')
+  const connect=Socket.prototype.connect,original=globalThis.fetch,dispatcher=getGlobalDispatcher(),mock=new MockAgent()
+  const {spawnSync}=await import('node:child_process')
+  const encode=s=>Buffer.from(s).toString('base64')
+  const entry='data/questions/甲,乙.yml',module='modules/helper.py',yml="question: 基本情况\nfields:\n  - 姓名: name\n  - 金额: amount\n    datatype: currency\n  - 序号: index\n    datatype: integer\n  - 日期: when\n    datatype: date\n  - 已确认: yesno\n    datatype: threestate\n---\nevent: final\nquestion: 合成成品\nsubquestion: |\n  ${name} ${currency(amount)} ${ordinal(index)} ${format_date(when)} ${yesno}\n  ${device()} ${current_context()} ${get_chat_log()} ${chat_partners_available()}\n  ${url_action(\"name\")} ${qr_code(name)} ${caption}"
+  const file=(path,s)=>({path,base64:encode(s)})
+  const author='合成作者',dependencies=['demo==1.2']
+  const first='a'.repeat(40),second='b'.repeat(40)
+  let denyThread=false,rig,caseId,mode='off',remote=[],published=[],turns=[{items:[{kind:'user_text',text:'合成聊天'}]}]
+  const str={type:'string'}
+  const tools=['read_project','push_files'].map((name,i)=>{
+    const properties={repo:str,branch:str,commit:str,...(i?{message:str,files:{type:'array',items:{type:'object',properties:{path:str,base64:str}}}}:{})}
+    return {serverId:'github',toolId:'github/'+name,toolName:name,inputSchema:{type:'object',properties,required:Object.keys(properties)}}
+  })
+  let started
+  const entered=new Promise(r=>{started=r})
+  async function extra(req,res,u){
+    const reply=(body,status=200)=>{res.writeHead(status,{'content-type':'application/json'});res.end(JSON.stringify(body));return true}
+    if(u.pathname.startsWith('/v1/threads/'))return reply({id:u.pathname.slice(12),caseId:!denyThread&&u.pathname.endsWith('/mine')?caseId:'else',turns})
+    if(u.pathname==='/v1/runtime/mcp/catalog')return reply({tools:mode==='off'?[]:tools})
+    if(u.pathname!=='/v1/runtime/mcp/call')return false
+    const chunks=[];for await(const chunk of req)chunks.push(chunk)
+    const data=JSON.parse(Buffer.concat(chunks)),{toolId,arguments:args}=data
+    assert.deepEqual(Object.keys(data).sort(),['arguments','threadId','toolId'])
+    assert.equal(data.threadId,'mine')
+    if(mode==='denied')return reply({},403)
+    if(mode==='conflict')return reply({},409)
+    if(mode==='error')return reply({toolId,serverId:'github',result:{isError:true}})
+    if(mode==='wait'){started();await new Promise(r=>res.once('close',r));return true}
+    const write=toolId===tools[1].toolId
+    assert.equal(args.commit,first)
+    assert.deepEqual(Object.keys(args).sort(),Object.keys(tools[+write].inputSchema.properties).sort())
+    if(write)published.push(args)
+    return reply({toolId,serverId:'github',result:{structuredContent:write?{commit:second}:{commit:first,files:remote}}})
+  }
+  try{
+    mock.disableNetConnect();setGlobalDispatcher(mock)
+    Socket.prototype.connect=function(...args){
+      const a=Array.isArray(args[0])?args[0][0]:args[0]
+      if(!rig||a?.host!=='127.0.0.1'||String(a.port)!==new URL(rig.base).port)throw Error('N53 offline')
+      return connect.apply(this,args)
+    }
+    globalThis.fetch=async(url,opts={})=>{
+      const u=new URL(url.url||url)
+      if(rig&&u.origin===rig.base)return original(url,{...opts,dispatcher,redirect:'error'})
+      throw Error('N53 offline')
+    }
+    rig=await absorbRig({prefix:'p12w53-',domain:'cases',plugins:['cases','docs','workspace'],extra})
+    const create=async title=>(await rig.api('/workbench/save',{title,party:'合成客户',our_role:'原告代理人',case_type:'civil_first',case_status:'draft',opened_on:'2026-12-01',closed_on:'',amount_cents:0,agency_fee_cents:''})).case.id
+    caseId=await create('问卷甲')
+    const other=await create('问卷乙')
+    let projectId,rev
+    const call=async(op,q={},status=200)=>{
+      const r=await rig.request('/interview-authoring/'+op,{caseId,projectId,expectedRevision:rev,...q})
+      assert.equal(r.status,status,op+' '+q.action+' '+JSON.stringify(r.body).slice(0,290))
+      if(r.status===200&&r.body.projectId){projectId=r.body.projectId;rev=r.body.revision}
+      return r.body
+    }
+    const run=(action,q,status)=>call('run',{entry,action,...q},status)
+    const list=()=>call('files/list')
+    const scenario=[file(entry,yml),file(module,'caption = "旧版"'),file('data/sources/甲.json','{}')]
+    await call('projects',{action:'create',name:'例题甲',author,dependencies,files:scenario})
+    const initial=await list()
+    assert.equal(initial.files.length,scenario.length)
+    await call('files/list',{caseId:other},404)
+    const inventory=await run('inventory')
+    assert.equal(inventory.functions.length,173)
+    console.log('functions',inventory.exports.length,[...new Set(inventory.functions.map(f=>f.status))])
+    const pub=await run('publish',{threadId:'mine'})
+    console.log('published',pub.screen.title)
+    const session=s=>({sessionId:s.sessionId,sessionRevision:s.sessionRevision})
+    const values={name:'甲,乙',amount:'20',index:'1',when:'2026-12-01',yesno:null}
+    const done=await run('answer',{...session(pub),values})
+    console.log('result',done.screen.title,done.images.length)
+    assert.ok(done.hasOutput)
+    assert.equal(inventory.exports.length,136)
+    assert.ok(inventory.functions.every(f=>['session_only','host_hook','owner_session_only','available','not_exposed_to_project'].includes(f.status)))
+    assert.match(done.screen.subtitle,/甲,乙 \$20\.00 second December 1, 2026 未确定[\s\S]*合成聊天[\s\S]*未配置[\s\S]*旧版/)
+    const py=process.env.JUSCITE_OFFICE_PYTHON||join(rig.repo,'packaging/assets-src/office-runtime/python/python.exe')
+    const home=process.env.JUSCITE_INTERVIEW_RUNTIME||join(rig.repo,'packaging/out/app-dir/resources/interview-runtime')
+    const check=(exe,source,data,args=[])=>{
+      const res=spawnSync(exe,['-I','-B','-X','utf8','-c',source,...args],{windowsHide:true,timeout:180000,input:data,encoding:'utf8',maxBuffer:12000000})
+      assert.equal(res.status,0,res.stderr||String(res.error));return res.stdout.trim()
+    }
+    const download=(s,format)=>run('download',{...session(s),format})
+    const docx=(await download(done,'docx')).base64,pdf=(await download(done,'pdf')).base64
+    const png=check(py,`import sys,io,base64,json,re,zipfile
+sys.path.insert(0,sys.argv[1])
+import cv2,numpy as np
+from pypdf import PdfReader
+doc,pdf,svg=json.load(sys.stdin)
+with zipfile.ZipFile(io.BytesIO(base64.b64decode(doc))) as z:
+ assert '甲,乙' in z.read('word/document.xml').decode()
+ image=z.read(next(k for k in z.namelist() if k.startswith('word/media/')))
+assert len(PdfReader(io.BytesIO(base64.b64decode(pdf))).pages)>0
+src=cv2.imdecode(np.frombuffer(image,np.uint8),0)
+size=int(re.search('viewBox="0 0 ([0-9]+)',svg)[1])
+canvas=np.full((size,size),255,np.uint8)
+for x,y in re.findall('M([0-9]+),([0-9]+)H',svg):
+ canvas[int(y),int(x)]=0
+for arr in (src,cv2.resize(canvas,None,fx=12,fy=12,interpolation=cv2.INTER_NEAREST)):
+ v=cv2.QRCodeDetector().detectAndDecode(arr)[0]
+ assert v=='甲,乙',v
+print(base64.b64encode(image).decode())`,JSON.stringify([docx,pdf,done.images[0]]),[join(process.env.JUSCITE_BUILD_REPO||rig.repo,'packaging/out/app-dir/resources/watermark/py311-site')])
+    console.log('QR round trips; genuine DOCX / PDF')
+    await run('start',{threadId:'foreign'},404)
+    denyThread=true
+    await run('resume',session(done),404)
+    await run('download',{...session(done),format:'docx'},404)
+    denyThread=false
+    const back=await run('action',{...session(done),token:done.actions[0].token})
+    assert.equal(back.screen.fields[0].key,'name')
+    assert.equal((await download(back,'docx')).base64,docx)
+    const invalid=await run('answer',{...session(back),values:{...values,when:'2026-02-30'}},422)
+    assert.match(invalid.message,/日期/)
+    const save=(path,base64,fileRevision,status)=>call('files/save',{path,base64,fileRevision},status)
+    await save('data/questions/../escape',png,0,422)
+    const template='data/templates/甲,乙.docx',picture='data/static/甲,乙.png'
+    await save(template,docx,0)
+    await save(picture,png,0)
+    const bad=encode('question: bad\nfields:\n  - no: [')
+    const previous=rev
+    await save(entry,bad,1)
+    await call('files/save',{...file(entry,yml),fileRevision:1,expectedRevision:previous},409)
+    assert.equal((await list()).files.find(x=>x.path===entry).base64,bad)
+    assert.ok((await run('start',{},400)).message.includes(entry+':'))
+    await save(module,encode('caption = "新版"'),1)
+    const oldAnswer=await run('answer',{...session(back),values:{...values,yesno:true}})
+    assert.match(oldAnswer.screen.subtitle,/2026 是[\s\S]*旧版/)
+    await save(entry,encode(yml),previous+1)
+    const newSession=await run('start')
+    const newer=await run('answer',{...session(newSession),values})
+    assert.match(newer.screen.subtitle,/新版/)
+    const requestId=randomUUID()
+    const pending=run('start',{requestId},409)
+    await new Promise(ok=>setTimeout(ok,170))
+    await run('stop',{requestId})
+    assert.equal((await pending).code,'cancelled')
+    assert.equal((await download(oldAnswer,'docx')).filename,'问卷.docx')
+    const paths=(await list()).files.map(x=>x.path)
+    const archive=await call('export',{paths})
+    assert.match(archive.base64,/^UEs/)
+    const projectA=projectId
+    await call('projects',{action:'create',name:'乙'})
+    const projectB=projectId
+    const p=await call('import',{base64:archive.base64,action:'preview'})
+    assert.equal(p.diff.length,5)
+    await call('import',{action:'apply',paths,token:p.token,confirmed:true,includeMeta:true})
+    const copy=await list()
+    assert.deepEqual(copy.meta,{author,dependencies})
+    assert.deepEqual(copy.files.map(x=>x.path),paths)
+    assert.equal(copy.files.find(x=>x.path===template).base64,docx)
+    const change=(action,path,target,fileRevision)=>call('files/save',{action,path,target,fileRevision})
+    await change('copy',entry,'data/questions/副本.yml',rev)
+    await change('rename','data/questions/副本.yml','data/questions/另名.yml',rev)
+    await call('files/delete',{path:'data/questions/另名.yml',fileRevision:rev,confirmed:true})
+    await call('projects',{action:'rename',name:'乙新'})
+    assert.equal((await list()).files.length,5)
+    console.log('draft / backup / action / cancellation / archive passed')
+    const qrCase={entry,mode:'assemble',events:[values],files:scenario}
+    const simple={...qrCase,files:[file(entry,yml.replace('${qr_code(name)}','')),scenario[1]]}
+    const lines=[{id:1,op:'init_hooks',payload:{current_context:{session:'test',role:'author'}}},...[qrCase,simple].map((payload,i)=>({id:2+i,op:'project',payload}))]
+    const replies=check(join(home,'python.exe'),"import sys;sys.modules['qrcode']=None;sys.path.insert(0,sys.argv[1]);from interview_author import process;process()",lines.map(v=>JSON.stringify(v)).join('\n')+'\n',[join(rig.repo,'plugins/dsh-engine/cases')]).split('\n').map(line=>JSON.parse(line))
+    assert.match(replies[1].error,/qr_unavailable/)
+    assert.match(replies[2].result.screen.subtitle,/December/)
+    const {symlinkSync,unlinkSync,mkdirSync}=await import('node:fs')
+    const out=join(rig.root,'outside'),edge=join(rig.root,'files','interview-projects',projectId,'redirect')
+    mkdirSync(out)
+    const {renameSync}=await import('node:fs')
+    const modules=join(edge,'..','modules')
+    renameSync(modules,edge)
+    try{
+      symlinkSync(out,modules,'junction')
+      try{assert.match((await call('files/list',{},422)).message,/重定向/)}
+      finally{unlinkSync(modules)}
+    }finally{renameSync(edge,modules)}
+    assert.deepEqual(readdirSync(out),[])
+    console.log('QR absent refused, ordinary form continued; directory junction refused')
+    const sample=(town,style,label)=>({input:{town,style},label})
+    const ml=(o,status)=>run('ml',{group:'组一',confirmed:true,...o},status)
+    const ask={input:{town:'上海',style:'甲'}}
+    assert.equal((await ml(ask)).available,false)
+    await ml({change:'add',trainingRevision:0,samples:[sample('上海','甲',3),sample('深圳','乙',9)]})
+    const set=await ml({change:'add',trainingRevision:1,samples:[sample('北京','乙',9)]})
+    assert.equal(set.trainingRevision,2)
+    const result=await ml(ask)
+    assert.equal(result.prediction,3)
+    assert.equal(result.count,3)
+    const unknown=await ml({input:{town:'未知'}})
+    assert.deepEqual(unknown.unknown,['town'])
+    assert.deepEqual(unknown.missing,['style'])
+    const del=await ml({change:'delete',trainingRevision:2,sampleId:set.samples[0].id})
+    assert.equal(del.trainingRevision,3)
+    assert.equal((await ml(ask)).available,false)
+    await ml({change:'relabel',trainingRevision:2,sampleId:set.samples[1].id,label:8},409)
+    await ml({change:'relabel',trainingRevision:3,sampleId:set.samples[1].id,label:8})
+    assert.equal((await ml(ask)).topk.some(t=>t.label===3),false)
+    assert.equal((await ml({})).trainingRevision,4)
+    console.log('forest snapshot, unknown and omitted features passed')
+    const binding={repo:'example/project',branch:'main',read:tools[0].toolId,write:tools[1].toolId}
+    const remoteCall=(kind,q={},status)=>call('github/'+kind,{threadId:'mine',...q},status)
+    assert.equal((await remoteCall('bind',binding)).available,false)
+    assert.equal((await remoteCall('status')).available,false)
+    mode='ready'
+    assert.equal((await remoteCall('status')).pairs.length,1)
+    assert.equal((await remoteCall('bind',binding)).available,true)
+    remote=[file('data/sources/一.json','{}'),file('data/sources/甲,乙.json','{"x":1}')]
+    const pull=await remoteCall('pull',{action:'preview',commit:first})
+    assert.equal(pull.diff.length,2)
+    assert.ok(pull.diff.every(x=>x.status==='new'))
+    const changed=remote.map(f=>f.path)
+    const apply={action:'apply',token:pull.token,paths:changed,confirmed:true}
+    await remoteCall('pull',apply)
+    await remoteCall('pull',apply,409)
+    for(const path of changed)await save(path,encode('{"updated":true}'),(await list()).files.find(f=>f.path===path).revision)
+    const preview=()=>remoteCall('publish',{action:'preview',message:'合成提交',paths:changed})
+    const cancelled=await preview()
+    const stopping=randomUUID()
+    mode='wait'
+    const waiting=remoteCall('publish',{...apply,requestId:stopping,token:cancelled.token},503)
+    await Promise.race([entered,new Promise((_,fail)=>setTimeout(()=>fail(Error('MCP timeout')),10000).unref())])
+    await run('stop',{requestId:stopping})
+    assert.equal((await waiting).code,'github_unknown')
+    assert.equal((await list()).settings.lastCommit,first)
+    mode='ready'
+    await remoteCall('publish',{...apply,token:cancelled.token},409)
+    for(const state of ['error','conflict','denied','ready']){
+      const diff=await preview()
+      assert.ok(diff.diff.length===2&&diff.diff.every(x=>x.status==='changed'))
+      assert.match(diff.bundle.base64,/^UEs/)
+      mode=state
+      const result=await remoteCall('publish',{...apply,token:diff.token},state==='ready'?200:state==='denied'?403:409)
+      if(state!=='ready'){
+        assert.equal((await list()).settings.lastCommit,first)
+        assert.equal(result.commit,undefined)
+      }else assert.equal(result.commit,second)
+    }
+    assert.equal(published.length,1)
+    assert.deepEqual(published[0].files.map(f=>f.path),changed)
+    await rig.reopen()
+    assert.equal((await list()).settings.lastCommit,second)
+    assert.equal((await list()).files.length,7)
+    mode='off'
+    assert.equal((await preview()).available,false)
+    assert.match((await call('export',{paths:changed})).base64,/^UEs/)
+    await call('projects',{action:'delete',confirmed:true})
+    await call('files/list',{},404)
+    projectId=projectA;rev=(await list()).revision
+    assert.ok((await run('resume',session(oldAnswer))).hasOutput)
+    console.log('GitHub offline, pull, CAS, conflict, denial, failure, two-file success & restart')
+  async function lifecycle(rig){
+   const {createRequire}=await import('node:module'),{readdirSync,existsSync}=await import('node:fs')
+   const repo=process.env.JUSCITE_BUILD_REPO||rig.repo
+   const {chromium}=createRequire(join(repo,'../.tools/package.json'))('playwright-core')
+   const cache=join(process.env.LOCALAPPDATA,'ms-playwright')
+   const executablePath=existsSync(chromium.executablePath())?undefined:readdirSync(cache).filter(s=>s.startsWith('chromium_headless_shell-')).sort().reverse()
+     .map(s=>join(cache,s,'chrome-headless-shell-win64/chrome-headless-shell.exe')).find(existsSync)
+   const shell=join(repo,'shell-source')
+   const {build}=createRequire(join(shell,'package.json'))('esbuild')
+   const code=await build({stdin:{resolveDir:join(shell,'src/renderer/src'),loader:'tsx',contents:`
+     import React from 'react'
+     import {createRoot} from 'react-dom/client'
+     import {bootPluginClientBundles} from './slots/plugin-client-boot'
+     import {SlotOutlet} from './slots/SlotOutlet'
+     import './i18n'
+     window.dsGui={runtimeRequest:async(path,method,body)=>{
+       const r=await fetch(path,{method,body,headers:body?{'content-type':'application/json'}:{}})
+       return {ok:r.ok,status:r.status,body:await r.text()}
+     }}
+     const root=createRoot(document.querySelector('main'))
+     window.mount=k=>root.render(<SlotOutlet key={k} slot="sidebar.pages" keyedValue={k} ownerProps={{mode:"access",navigationTarget:k==="juscite-cases-workbench"?window.nav:undefined}}/>)
+     window.boot=bootPluginClientBundles()
+   `},bundle:true,platform:'browser',write:false,jsx:'automatic',alias:{'@shared':join(shell,'src/shared')},logLevel:'error'})
+   const browser=await chromium.launch({headless:true,executablePath})
+   try{
+     const page=await browser.newPage()
+     page.setDefaultTimeout(12000)
+     const errors=[]
+     page.on('pageerror',e=>errors.push(e.message))
+     // Load knowledge's shipped client directly. Do not spawn the optional KS service.
+     const knowledge=join(rig.repo,'plugins/dsh-engine/knowledge')
+     const manifest=JSON.parse(readFileSync(join(knowledge,'package.json'),'utf8'))
+     const bundles=()=>{
+       const rows=rig.host.clientBundles().filter(b=>/dsh-(workspace|docs|cases)$/.test(b.plugin))
+       if(rows.length)rows.push({plugin:manifest.name,file:join(knowledge,manifest.exports['./client'])})
+       return rows.map(b=>({plugin:b.plugin,platform:b.platform,code:readFileSync(b.file,'utf8')}))
+     }
+     await page.route('**/*',async r=>{
+       const url=new URL(r.request().url())
+       if(url.origin!==rig.base)return r.abort()
+       if(url.pathname==='/')return r.fulfill({contentType:'text/html',body:'<main></main>'})
+       if(url.pathname==='/v1/dsh/client-bundles')return r.fulfill({json:{bundles:bundles()}})
+       return r.continue()
+     })
+     const mount=k=>page.evaluate(k=>window.mount(k),k)
+     const launch=async expected=>{
+       const entries=bundles()
+       assert.equal(entries.length,expected)
+       for(const row of entries)assert.equal(row.code.split('window.__ModuleLoader__.load(').length,2,row.plugin)
+       await page.goto(rig.base)
+       await page.addScriptTag({content:code.outputFiles[0].text})
+       const boot=await page.evaluate(()=>window.boot)
+       console.log('BOOT',boot.failed,boot.applied)
+       assert.deepEqual(boot.failed,[])
+       assert.equal(new Set(boot.applied).size,expected)
+       if(expected===0)assert.equal(boot.snapshot['sidebar.pages'],0)
+       return boot.snapshot
+     }
+     const legacy=async()=>{
+       for(const [id,label] of [['docs-writing','文书起草'],['juscite-knowledge','知识库'],['workspace-video','视频提取']]){
+         await mount(id)
+         await page.getByText(label,{exact:true}).first().waitFor()
+         console.log('UI OPEN',id)
+       }
+     }
+     const first=await launch(4)
+     await legacy()
+     await page.goto('about:blank')
+     await rig.host.disposeAllAsync()
+     await launch(0)
+     await rig.reopen()
+     assert.deepEqual(await launch(4),first)
+     await legacy()
+     await page.evaluate(caseId=>{window.nav={caseId}},caseId)
+     await mount('juscite-cases-workbench')
+     await page.getByRole('tab',{name:'问卷文件'}).click()
+     const panel=page.getByRole('region',{name:'要素式问卷'})
+     const click=name=>panel.getByRole('button',{name,exact:true}).click()
+     page.setDefaultTimeout(150000)
+     await panel.getByText('问卷项目与模板',{exact:true}).click()
+     await click('新建示例项目')
+     const editor=panel.getByLabel('项目正文')
+     await editor.click()
+     await page.keyboard.press('Control+a')
+     await page.keyboard.insertText('question: 改稿')
+     assert.equal(await editor.innerText(),'question: 改稿')
+     await click('撤销编辑')
+     assert.match(await editor.innerText(),/基本情况/)
+     await panel.getByLabel('项目查找').fill('姓名')
+     await click('在当前文件查找')
+     await click('保存当前草稿')
+     await panel.getByText('已保存 · 版本 2',{exact:true}).waitFor()
+     await click('发布本地版本并作答')
+     await panel.getByLabel('姓名',{exact:true}).fill('甲,乙')
+     await panel.getByLabel('金额',{exact:true}).fill('20')
+     await panel.getByLabel('序号',{exact:true}).fill('1')
+     await panel.getByLabel('日期',{exact:true}).fill('2026-12-01')
+     await panel.getByLabel('已确认',{exact:true}).selectOption('2')
+     await click('提交本题')
+     const image=panel.getByAltText('二维码 1')
+     await image.waitFor()
+     await image.evaluate(i=>i.decode())
+     assert.ok(await image.evaluate(i=>i.naturalWidth>0))
+     for(const kind of ['DOCX','PDF']){
+       const [download]=await Promise.all([page.waitForEvent('download'),click('下载已成 '+kind)])
+       assert.equal(await download.failure(),null)
+     }
+     assert.deepEqual(errors,[])
+     console.log('UI author, search, undo, run, QR image opened, DOCX and PDF downloaded')
+   }finally{await browser.close()}
+  }
+  await lifecycle(rig)
+  }finally{
+    try{await rig?.close()}finally{
+      Socket.prototype.connect=connect;globalThis.fetch=original;setGlobalDispatcher(dispatcher);await mock.close()
+    }
+  }
+})

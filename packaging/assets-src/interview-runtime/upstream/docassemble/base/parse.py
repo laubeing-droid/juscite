@@ -35,8 +35,6 @@ from bs4 import BeautifulSoup
 from docassemble_mako.exceptions import SyntaxException, CompileException
 from docassemble_mako.template import Template as MakoTemplate
 from docassemble_textstat.textstat import textstat
-import qrcode
-import qrcode.image.svg
 from .astparser import DetectIllegal
 from .astparser import MyVisitNode
 from .dates import format_date
@@ -7460,6 +7458,10 @@ class Question:
                                 else:
                                     m = re.search(r'\[QR ([^\]]+)\]', answer)
                                     if m:
+                                        try:
+                                            import qrcode
+                                        except ImportError as exc:
+                                            raise RuntimeError("qr_unavailable") from exc
                                         im = qrcode.make(re.sub(r' *,.*', '', m.group(1)))
                                         with tempfile.NamedTemporaryFile(prefix="datemp", suffix=".png", delete=False) as the_image:
                                             im.save(the_image.name)
@@ -7502,6 +7504,10 @@ class Question:
                                     else:
                                         m = re.search(r'\[QR ([^\]]+)\]', val)
                                         if m:
+                                            try:
+                                                import qrcode
+                                            except ImportError as exc:
+                                                raise RuntimeError("qr_unavailable") from exc
                                             im = qrcode.make(re.sub(r' *,.*', '', m.group(1)))
                                             with tempfile.NamedTemporaryFile(prefix="datemp", suffix=".png", delete=False) as the_image:
                                                 im.save(the_image.name)
@@ -7545,6 +7551,10 @@ class Question:
                                     else:
                                         m = re.search(r'\[QR ([^\]]+)\]', val)
                                         if m:
+                                            try:
+                                                import qrcode
+                                            except ImportError as exc:
+                                                raise RuntimeError("qr_unavailable") from exc
                                             im = qrcode.make(re.sub(r' *,.*', '', m.group(1)))
                                             with tempfile.NamedTemporaryFile(prefix="datemp", suffix=".png", delete=False) as the_image:
                                                 im.save(the_image.name)
@@ -7586,6 +7596,10 @@ class Question:
                                     else:
                                         m = re.search(r'\[QR ([^\]]+)\]', val)
                                         if m:
+                                            try:
+                                                import qrcode
+                                            except ImportError as exc:
+                                                raise RuntimeError("qr_unavailable") from exc
                                             im = qrcode.make(re.sub(r' *,.*', '', m.group(1)))
                                             with tempfile.NamedTemporaryFile(prefix="datemp", suffix=".png", delete=False) as the_image:
                                                 im.save(the_image.name)

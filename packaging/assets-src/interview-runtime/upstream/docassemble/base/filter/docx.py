@@ -6,8 +6,6 @@ import tempfile
 import string
 from bs4 import BeautifulSoup, NavigableString, Tag
 import docx
-import qrcode
-import qrcode.image.svg
 from docxtpl import RichText
 from ..config import daconfig
 from ..functions import DALocalFile, roman, package_template_filename
@@ -248,6 +246,10 @@ def qr_include_docx(match):
         alt_text = None
     if not alt_text:
         alt_text = ''
+    try:
+        import qrcode
+    except ImportError as exc:
+        raise RuntimeError("qr_unavailable") from exc
     im = qrcode.make(the_string)
     with tempfile.NamedTemporaryFile(prefix="datemp", suffix=".png", delete=False) as the_image:
         # this_thread.temporary_resources.add(the_image.name)
@@ -270,6 +272,10 @@ def qr_include_docx_template(match):
         alt_text = match.group(3)
     else:
         alt_text = None
+    try:
+        import qrcode
+    except ImportError as exc:
+        raise RuntimeError("qr_unavailable") from exc
     im = qrcode.make(the_string)
     with tempfile.NamedTemporaryFile(prefix="datemp", suffix=".png", delete=False) as the_image:
         im.save(the_image.name)

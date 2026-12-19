@@ -91,27 +91,36 @@ function checkValues(screen,values){
   try{return Object.fromEntries(screen.fields.map(f=>[f.key,validate(f,values[f.key])]))}
   catch(e){bad(e.message)}
 }
-function invoke(root,request,signal){
+export function authorWorker(op,payload,signal,hooks={}){
+  if(!available())unavailable()
+  return invoke(runtime(),{op,payload,id:randomUUID()},signal,hooks)
+}
+function invoke(root,request,signal,hooks){
+  const author=hooks!==undefined&&request.op!=='classify'
   return new Promise((resolve,fail)=>{
     const worker=fileURLToPath(new URL('./interview-worker.py',import.meta.url))
-    const child=spawn(join(root,'python.exe'),['-I','-B','-X','utf8',worker,request.op==='classify'?'--questionnaire-ml':'--questionnaire'],
-      {windowsHide:true,stdio:['pipe','pipe','pipe'],signal,timeout:45000})
+    const child=spawn(join(root,'python.exe'),['-I','-B','-X','utf8',worker,request.op==='classify'?'--questionnaire-ml':author?'--author':'--questionnaire'],
+      {windowsHide:true,stdio:['pipe','pipe','pipe'],signal,timeout:hooks!==undefined?150000:45000})
     let output='',error
     child.stdout.setEncoding('utf8')
     child.stderr.resume()
     child.on('error',e=>{error=e})
     child.stdin.on('error',e=>{error=e})
-    child.stdout.on('data',part=>{output+=part;if(output.length>2e6)child.kill()})
+    child.stdout.on('data',part=>{output+=part;if(output.length>(author?24e6:2e6))child.kill()})
     child.once('close',code=>{
       try{
         if(signal.aborted)reject('cancelled','已停止，保留上次保存的答案',409)
         if(error||code!==0)unavailable()
-        const reply=JSON.parse(output)
+        const lines=output.trim().split('\n')
+        if(author&&!JSON.parse(lines[0]).ok)unavailable()
+        const reply=JSON.parse(lines.at(-1))
         if(reply.id!==request.id)unavailable()
+        if(!reply.ok&&reply.error?.includes('qr_unavailable'))reject('qr_unavailable','二维码组件缺失，其他题型仍可用',503)
         if(!reply.ok)bad(reply.error)
         resolve(reply.result)
       }catch(e){fail(e)}
     })
+    if(author)child.stdin.write(JSON.stringify({id:request.id,op:'init_hooks',payload:hooks})+'\n')
     child.stdin.end(JSON.stringify(request)+'\n')
   })
 }

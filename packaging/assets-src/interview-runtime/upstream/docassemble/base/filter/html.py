@@ -5,8 +5,6 @@ import codecs
 import json
 from io import BytesIO
 import xml.etree.ElementTree as ET
-import qrcode
-import qrcode.image.svg
 from pikepdf import Pdf
 import PIL
 from bs4 import BeautifulSoup
@@ -374,6 +372,10 @@ def qr_url_string(match):
     else:
         alt_text = word(f"A QR code that goes to {string}")
     width_string = "width:" + width
+    try:
+        import qrcode.image.svg
+    except ImportError as exc:
+        raise RuntimeError("qr_unavailable") from exc
     im = qrcode.make(string, image_factory=qrcode.image.svg.SvgPathFillImage)
     output = BytesIO()
     im.save(output)

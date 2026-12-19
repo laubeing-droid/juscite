@@ -5424,3 +5424,10 @@ flow/handoff.js 在宿主授权后核验本线程当前回合的工具调用和�
 ## P13-W20 · 2026-12-14
 
 case-access-ref，获准本机 20261206 快照 fdb81bc0e66b3a8cfbe4437eab07287b769def8a，GNU AGPL-3.0，许可原文见 cases/upstream/prism/LICENSE.txt。backend/src/modules/ai/usagePolicy.ts 全件转 cases/upstream/prism/usagePolicy.mjs，仅剥类型及转构造器属性，保留 UsagePolicyError、ReviewUsageBudget、UsagePolicyService 和 mapWithConcurrency；追加 createUsagePolicy 以恢复审查预算快照，按回合回执收敛预留。backend/src/jobs/{repository,enqueue,types,workerRuntime}.ts 的幂等入队、单次租约、续约、过期恢复和有界失败处理转写为 cases/jobs-lease.js 及 contract-reviews.js，改用原 cases 主库 SQLite 短事务和受控 Pi 回合。审查步骤同案保存，保留人工续跑，未复制跨域队列框架或新建模型执行器；客户端沿原审查入口显示状态。未迁移其余 owner 的作业，未更改原许可。
+
+## P12-W53 问卷作者区与项目包
+
+- [docassemble 1.10.18](https://github.com/jhpyle/docassemble/tree/12332fcfe7bc992cff96c4b4ab993949bb632412) 的作者区参考 docassemble_webapp/docassemble/webapp/develop/views.py 及 files/savedfile.py 第 535 行起的项目导出处理。后者原件 SHA256 ef889d74ccf39ea083b6558ec57002d71b30d93c2abd129ea9a5ab4012ea2729。cases/upstream/docassemble/package_export.py 适配为显式参数、受限目录与 UTF-8 ZIP，保留文件和元数据，不运行安装脚本。MIT 原文沿 cases/upstream/docassemble/LICENSE.txt，SHA256 91ae58f435c51c83d08ed2970f99502b514f67b5f99c3b9be1b0d1eb7fa98048。
+- cases/interview_author.py、interview-authoring.js 及客户端按现有宿主独立实现，复用既有 CM6 和本地 worker。原函数及日期库随 packaging/assets-src/interview-runtime 提供，二维码延迟加载差异见该目录 SOURCE.md。仅解释白名单数据题与常量，外来 Python、YAML 指令、模板代码均不执行。DOCX 模板提取段落和表格文字重排，不导入宏和外部关系。
+- cases/upstream/docassemble/machinelearning.py 沿 P06-W09 的原实现补齐训练列、类别、缺失与未知值说明。每次按当前样本重建，不加载外来模型。预测仅供人工参考。
+- cases/interview-github.js 独立对接已有 MCP 目录与调用接口，须具备目录读与指定父提交批量写文件的 schema。仅参考 [GitHub MCP Server](https://github.com/github/github-mcp-server) 公开工具说明，未复制代码，不提供 OAuth、SSH 或密钥管理。无匹配工具仍可离线导出。

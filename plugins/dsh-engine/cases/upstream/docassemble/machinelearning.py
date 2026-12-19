@@ -108,7 +108,10 @@ class RandomForestMachineLearner(MachineLearner):
         self.model.fit(df,[x.dependent for x in self.samples])
 
     def predict(self,indep):
-        frame = self.frame([process_independent_data(indep)]).reindex(columns=self.columns,fill_value=0)
+        record = process_independent_data(indep)
+        self.unknown = sorted(k for k,v in record.items() if k not in self.keys or k in self.categories and v not in self.categories[k])
+        self.missing = sorted(set(self.keys) - record.keys())
+        frame = self.frame([record]).reindex(columns=self.columns,fill_value=0)
         probabilities = self.model.predict_proba(frame)[0]
         return {label.item() if hasattr(label,'item') else label:float(p)
                 for label,p in zip(self.model.classes_,probabilities,strict=True)}
@@ -127,7 +130,9 @@ def classify(data):
     except (ImportError,OSError) as error:
         raise ValueError('本机分类组件缺失，请修复安装或继续手填') from error
     ranking = sorted(scores.items(), key=lambda p:p[1], reverse=True)
-    return dict(topk=[dict(label=k,score=v) for k,v in ranking[:5]],
+    details = dict(columns=list(model.columns), categories=model.categories,
+                   unknown=model.unknown, missing=model.missing) if algorithm=='rf' else {}
+    return dict(**details,topk=[dict(label=k,score=v) for k,v in ranking[:5]],
                 prediction=ranking[0][0] if ranking else None,
                 probability=ranking[0][1] if ranking else None,
                 fallback=model.fallback, count=len(model.samples),holdout=0,seed=42 if algorithm=='rf' else None)

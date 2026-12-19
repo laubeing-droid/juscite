@@ -37,3 +37,16 @@ node --input-type=module -e "import {stageInterviewRuntime} from './packaging/sc
 沿用 docassemble 1.10.18 上游 docassemble_webapp/pyproject.toml 的固定版本。PyPI 官方 Win64 CPython 3.12 或通用 wheel，按 PyPI 版本 JSON 的 SHA256 校验。narwhals 2.29.0、joblib 1.6.0、numpy 2.5.5、pandas 3.1.1、scikit-learn 1.9.1、scipy 1.18.1、threadpoolctl 3.8.0、cloudpickle 3.1.3（joblib 依赖，不接收 pickle）。原件在 packaging/pip-wheels/interview，sources.json 逐件列来源与摘要，许可、NOTICE 随原 wheel 内 dist-info 一并解包，含科学计算库嵌入组件。无安装脚本、运行时下载或在线推理。
 
 [LIBSVM v322](https://github.com/cjlin1/libsvm/tree/v322) 来自补读源码/libsvm-v322/libsvm-322/windows/libsvm.dll（x64，259072 字节），原 COPYRIGHT 见 licenses/libsvm/LICENSE.txt。stage 复制到 site/docassemble_pattern/vector/svm/windows/libsvm-3.22/libsvm.dll。沿 W11 的 Docassemble-Pattern 3.6.7 原 sdist，在 unpack-interview.py 解包时修 vector/__init__.py 的 LIBSVM 概率映射，严格按 M.get_labels() 与 p[2][0] 配对。stage 通过 interview-worker.py --questionnaire-ml 执行三算法合成训练和预测。
+
+## P12-W53 问卷作者区（2026-12-14）
+
+沿用上列 docassemble 1.10.18 与 MIT 原许可。functions.py 未改，SHA256 08ce1f86a9af8d906da1fc299204cf7295fc3c7d259756affd2defee2f6ab9bd。保留 173 个函数定义与 136 项 __all__。只有受控表达式可调用开放子集，协作和身份由宿主传入。日期来自 dates.py，二维码沿 functions.py、filter/html.py、filter/docx.py 的真实过滤器。延迟导入 qrcode 8.2，缺件仅对应操作返回 qr_unavailable。Pillow 13.0.0、python-docx 1.2.0、reportlab 5.1.1 仍来自既有锁定轮子。
+
+sources.json 和 requirements.txt 的原始包摘要与 unpack-interview.py 校验流程不变。以下为本次相对上一版本的文件 SHA256，包含前序适配。
+
+| upstream/docassemble/base 下文件 | 修改前 | 修改后 |
+| --- | --- | --- |
+| parse.py | b66ec23316dc643bc9e614f508afec02d833bae5cdaf9329d9e1704d06e51821 | 8c9b46f2f8273d563a24072638a851dc33d34decd95cb02fae01ad428facf02a |
+| filter/docx.py | 27c81391a13bcee0615fca07184a170cdc375c819990bc332cb519b9cf25a45f | bb62204c1ffb03e73adfc0955d6e52f23f28d812af79d135e1eef6d4925b12b2 |
+| filter/html.py | 37f57c8a792b27176462a281277a9e4768ec88e671d75089edfa4ceedc56c149 | 775dc85f8be5c548a1eb986e6dc23827bbc5f6fe37015b5eef578d3d6c24548d |
+| filter/pandoc.py | 2e484a8f85fdacbc471a33d54544967c682ff828ae7c2ee498d7823009f5c6db | c2fa9e939eb5ca25a7104ed3718543c40da219b6c1b725c73b946d75e0a42238 |

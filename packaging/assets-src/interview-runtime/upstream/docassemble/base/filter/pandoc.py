@@ -3,8 +3,6 @@ import os
 import tempfile
 import time
 import stat
-import qrcode
-import qrcode.image.svg
 from pikepdf import Pdf
 from pylatex.utils import escape_latex
 import PIL
@@ -540,6 +538,10 @@ def qr_as_rtf(match):
         width = DEFAULT_PAGE_WIDTH
         output += '\\page '
     try:
+        try:
+            import qrcode
+        except ImportError as exc:
+            raise RuntimeError("qr_unavailable") from exc
         im = qrcode.make(string)
         with tempfile.NamedTemporaryFile(suffix=".png") as the_image:
             im.save(the_image.name)
@@ -668,6 +670,10 @@ def qr_include_string(match):
         alt_text = match.group(3)
     else:
         alt_text = None
+    try:
+        import qrcode
+    except ImportError as exc:
+        raise RuntimeError("qr_unavailable") from exc
     im = qrcode.make(string)
     with tempfile.NamedTemporaryFile(prefix="datemp", suffix=".png", delete=False) as the_image:
         # this_thread.temporary_resources.add(the_image.name)

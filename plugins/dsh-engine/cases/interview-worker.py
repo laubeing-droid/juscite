@@ -494,6 +494,11 @@ OPS = {
 
 
 def main():
+    if sys.argv[1:] == ['--author']:
+        sys.path.insert(0, HERE)
+        from interview_author import process
+        process()
+        return
     if sys.argv[1:] == ['--questionnaire-ml']:
         def offline(event, args):
             if event in ('socket.connect', 'socket.getaddrinfo', 'subprocess.Popen', 'os.system', 'os.startfile'):

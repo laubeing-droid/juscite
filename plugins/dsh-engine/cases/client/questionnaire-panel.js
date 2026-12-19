@@ -96,7 +96,8 @@ function AuthorEditor({initial,post,run,btn,download,busy,close}){
 
 const requestKey=()=>crypto.getRandomValues(new Uint32Array(4)).join('-')
 
-export function InterviewsPanel({api,button,caseId,download,evidence}){
+import {InterviewAuthoringPanel} from './interview-authoring.js'
+export function InterviewsPanel({api,button,caseId,download,evidence,activeThreadId}){
   const [defs,D]=useState([]),[sessions,S]=useState([]),[current,C]=useState(),[answers,A]=useState({})
   const [history,H]=useState(),[busy,B]=useState(false),[message,M]=useState(''),[requestId,R]=useState()
   const [templates,T]=useState(),[migration,P]=useState(),[selectedDocs,L]=useState([]),[suggestions,G]=useState([])
@@ -140,6 +141,7 @@ export function InterviewsPanel({api,button,caseId,download,evidence}){
   }
   return h('section',{'aria-label':'要素式问卷',style:{padding:16,border:'1px solid var(--ds-border)',borderRadius:10,marginBottom:20}},
     h('h3',null,'要素式问卷'),
+    h(InterviewAuthoringPanel,{FieldControl,caseId,api,button,download,activeThreadId}),
     h('div',{style:row},defs.map(start),btn('选择文书模板',()=>run(async()=>T(await get('templates'))))),
     templates&&h('div',{style:row},templates.items.map(start)),
     sessions.length>0&&h('div',{style:row},h('strong',null,'继续作答'),sessions.map(s=>btn(
