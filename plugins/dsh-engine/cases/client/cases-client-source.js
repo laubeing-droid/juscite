@@ -2059,20 +2059,28 @@
     const [filter, setFilter] = useState('')
     const [anchorDraft, setAnchorDraft] = useState({ fid: '', sourceId: '', page: '', quote: '', relation: 'support' })
     const [digests, setDigests] = useState(null)
+    // P09-W51（A0798/A0794）：三标/来源引用/决定性计数与文本判据都走认证只读路由 facts/claims。
+    const [claimsInfo, setClaimsInfo] = useState(null)
     const run = async fn => { setBusy(true); setError(''); setNotice(''); try { await fn() } catch (e) { setError(e.status === 409 ? '保存被拒（版本冲突或已变更）：' + e.message : e.message) } finally { setBusy(false) } }
     const load = () => run(async () => {
       const value = await api('/facts/sheet?caseId=' + encodeURIComponent(caseId))
       setSheet(value); setStaleRefs(value.staleRefs || [])
+      try { setClaimsInfo(await api('/facts/claims?caseId=' + encodeURIComponent(caseId))) }
+      catch (e) { setClaimsInfo({ error: e.message }) }
     })
     useEffect(() => { load() }, [caseId])
     if (!sheet) return h('p', { style: { color: color.muted } }, error || '正在读取底稿…')
     const facts = (sheet.payload.facts || []).filter(f => !f.deleted)
-      .filter(f => !filter || (f.text + f.item + f.issue).includes(filter))
+      .filter(f => !filter || (f.text + f.item + (f.issue || '') + (f.group || '') + (f.sourceRef || '')).includes(filter))
       .sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0))
     const save = ops => run(async () => {
       const value = await api('/facts/save', { caseId, expectedRevision: sheet.revision, operations: ops, digestContext: { claims: [], defenses: [], proceduralPosture: '' } })
       setNotice('已保存 · 底稿 r' + value.revision); await load()
     })
+    const patchFact = (f, patch) => save([{ op: 'update', fid: f.fid, patch }])
+    const groupOf = f => (f.group || '').trim() || (f.issue || '').trim() || '未分组'
+    const groupInfo = f => (claimsInfo?.groups || []).find(g => g.group === groupOf(f))
+    const excludedIds = new Set((claimsInfo?.excluded || []).map(x => x.claimId))
     const reorder = fid => run(async () => {
       const rest = facts.map(f => f.fid).filter(id => id !== fid)
       const order = [fid, ...rest]
@@ -2095,6 +2103,16 @@
       h('p', { style: { color: color.muted } }, '事实底稿：FID 一经分配不再变动、删行留墓碑不回收；原材料/原文/日期精度/事项/出处/待核并排行；增删、排序、筛选与律师填写的争点都写同一底稿。'),
       staleRefs.length > 0 && h('div', { role: 'alert', 'data-factsheet-tombstones': true, style: { border: '1px solid ' + color.danger, borderRadius: 6, padding: 8, marginBottom: 8 } },
         staleRefs.map((row, i) => h('p', { key: i }, '旧引用指向墓碑：' + row.message))),
+      claimsInfo && claimsInfo.groups && h('div', { 'data-decisive-summary': true, style: { marginBottom: 8 } },
+        h('span', { style: { color: color.muted } }, '判断三标与决定性要件计数（颜色只作视觉标记，不标事实已证）：'),
+        claimsInfo.groups.map(g => h('span', { key: g.group, 'data-group': g.group, style: { marginRight: 10, color: g.over ? color.danger : color.muted, fontWeight: g.over ? 700 : 400 } },
+          g.group + ' · 决定性 ' + g.decisive + '/' + (g.limit || 2) + (g.over ? '（>2 请裁剪，不静默截断）' : ''))),
+        claimsInfo.violations && claimsInfo.violations.length > 0 && h('p', { role: 'alert', 'data-decisive-rejection': claimsInfo.violations[0].code, style: { color: color.danger } },
+          claimsInfo.rejection ? claimsInfo.rejection.message : claimsInfo.violations[0].message)),
+      claimsInfo && claimsInfo.checkFacts && !claimsInfo.checkFacts.ok && h('div', { role: 'note', 'data-check-facts': true, style: { border: '1px solid ' + color.border, borderRadius: 6, padding: 8, marginBottom: 8 } },
+        h('strong', null, '措辞检查（封闭动词表/定性词表，只约束模型撰写标题）'),
+        claimsInfo.checkFacts.violations.map((v, i) => h('p', { key: i, style: { color: color.danger, margin: '4px 0' } }, v.message)),
+        h('span', { style: { color: color.muted } }, '原文/引文与合同名中的合法词保留；命中/未命中不定法律结论。')),
       h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 8 } },
         h('input', { style: { ...control, flex: 1 }, placeholder: '事项（动词+宾语，≤15字）', value: draft.item, onChange: e => setDraft({ ...draft, item: e.target.value }) }),
         h('input', { style: { ...control, flex: 2 }, placeholder: '事实文字（照录原文）', value: draft.text, onChange: e => setDraft({ ...draft, text: e.target.value }) }),
@@ -2104,7 +2122,7 @@
         button('新增事实', () => save([{ op: 'add', fact: draft }]), busy || !draft.text.trim() || !draft.item.trim())),
       h('input', { style: { ...control, marginBottom: 8 }, placeholder: '筛选（文字/事项/争点）', value: filter, onChange: e => setFilter(e.target.value) }),
       h('table', { style: { width: '100%', borderCollapse: 'collapse' }, 'aria-label': '事实底稿' },
-        h('thead', null, h('tr', null, ['FID', '序', '日期（精度）', '事项', '原文与出处', '争点/待核', '成对决定', '操作'].map(t => h('th', { key: t, style: leadCell }, t)))),
+        h('thead', null, h('tr', null, ['FID', '序', '日期（精度）', '事项', '原文与出处', '争点/待核', '三标（立场/置信/方向）与来源引用', '决定性要件', '成对决定', '操作'].map(t => h('th', { key: t, style: leadCell }, t)))),
         h('tbody', null, facts.map((f, index) => h('tr', { key: f.fid },
           h('td', { style: leadCell }, h('strong', null, f.fid), ' v' + f.factVersion),
           h('td', { style: leadCell }, String(f.displayOrder || index + 1)),
@@ -2117,7 +2135,23 @@
               + (s.page ? ' 第' + s.page + '页' : '') + (s.paragraph ? ' 第' + s.paragraph + '段' : '')
               + (s.quote ? '「' + s.quote + '」' : '') + ' · ' + s.factStatus))),
           h('td', { style: leadCell },
-            h('input', { style: { ...control, width: 120 }, placeholder: '律师填争点', defaultValue: f.issue || '', onBlur: e => { if (e.target.value !== (f.issue || '')) save([{ op: 'update', fid: f.fid, patch: { issue: e.target.value } }]) } })),
+            h('input', { style: { ...control, width: 120 }, placeholder: '律师填争点（同时为分组）', defaultValue: f.issue || '', onBlur: e => { if (e.target.value !== (f.issue || '')) save([{ op: 'update', fid: f.fid, patch: { issue: e.target.value } }]) } })),
+          h('td', { style: leadCell, 'data-three-markers': f.fid },
+            h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 4 } },
+              h('select', { 'aria-label': f.fid + ' 立场', value: f.stance || 'unknown', style: control, disabled: busy, onChange: e => patchFact(f, { stance: e.target.value }) },
+                [['claim', '立场：请求方'], ['defend', '立场：抗辩方'], ['neutral', '立场：中立'], ['unknown', '立场：未定']].map(([v, t]) => h('option', { key: v, value: v }, t))),
+              h('select', { 'aria-label': f.fid + ' 置信分档', value: f.confidenceTier || 'unknown', style: control, disabled: busy, onChange: e => patchFact(f, { confidenceTier: e.target.value }) },
+                [['critical', '置信：critical'], ['normal', '置信：normal'], ['context', '置信：context'], ['unknown', '置信：unknown']].map(([v, t]) => h('option', { key: v, value: v }, t))),
+              h('select', { 'aria-label': f.fid + ' 方向', value: f.direction || 'unknown', style: control, disabled: busy, onChange: e => patchFact(f, { direction: e.target.value }) },
+                [['请求方有利', '方向：请求方有利'], ['抗辩方有利', '方向：抗辩方有利'], ['中立', '方向：中立'], ['unknown', '方向：unknown']].map(([v, t]) => h('option', { key: v, value: v }, t)))),
+            h('input', { style: { ...control, width: 160, marginTop: 4 }, 'aria-label': f.fid + ' 来源引用', placeholder: '来源引用（材料/页/段）', defaultValue: f.sourceRef || '', disabled: busy,
+              onBlur: e => { if (e.target.value !== (f.sourceRef || '')) patchFact(f, { sourceRef: e.target.value }) } }),
+            excludedIds.has('claim:' + f.fid) && h('span', { 'data-source-gap': f.fid, role: 'note', style: { color: color.danger, display: 'block', marginTop: 4 } }, '缺口：缺来源引用，不上图'),
+            claimsInfo && claimsInfo.error && h('span', { style: { color: color.muted, display: 'block' } }, '三标计数暂不可读：' + claimsInfo.error)),
+          h('td', { style: leadCell, 'data-decisive-cell': f.fid },
+            h('label', { style: { display: 'inline-flex', gap: 4, alignItems: 'center' } },
+              h('input', { type: 'checkbox', checked: !!f.decisive, disabled: busy, 'aria-label': f.fid + ' 决定性要件', onChange: e => patchFact(f, { decisive: e.target.checked }) }), '决定性要件'),
+            (() => { const g = groupInfo(f); if (!g) return null; return h('span', { 'data-decisive-count': g.group, role: g.over ? 'alert' : undefined, style: { display: 'block', marginTop: 4, color: g.over ? color.danger : color.muted, fontWeight: g.over ? 700 : 400 } }, '本组决定性 ' + g.decisive + '/' + (g.limit || 2) + (g.over ? '（>2 请裁剪，不静默截断）' : '')) })()),
           h('td', { style: leadCell },
             h('details', null, h('summary', null, (f.pairTraces || []).length + ' 条留痕'),
               (f.pairTraces || []).map((t, i) => h('div', { key: i, style: { borderTop: '1px solid ' + color.border, paddingTop: 4, marginTop: 4 } },

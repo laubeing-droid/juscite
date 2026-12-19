@@ -14,23 +14,46 @@
   python3 pipeline.py <case.json> [输出目录] [交付物]   交付物：1=Excel 2=SVG 3=PNG，可写 1,2,3 或 全部；默认 Excel+SVG
   python3 pipeline.py --demo [输出目录]                 用随包示例跑一遍（默认写到 ./庭审对抗图-示例）
   python3 pipeline.py --check                           只查本机环境：出表、出图、出 PNG 各缺什么
+
+每阶段完成/失败经 stdout 的 `viz_STAGE {json}` 行上报（viz_status.stdoutTail 可见），
+整次结果（逐格式状态、检查结果、阶段）经 `viz_RESULT {json}` 一次完整返回；
+任一格式失败只标该格式，不掩盖、不把别的格式拖下水（PNG 为可选预览，失败不拦交付）。
 """
-import json, os, subprocess, sys
+import importlib.util, json, os, subprocess, sys
 HERE=os.path.dirname(os.path.abspath(__file__)); ROOT=os.path.dirname(HERE)
+_STAGES=[]
 
-def step(n,name): print(f"\n[{n}] {name}")
+def step(n,name): print(f"\n[{n}] {name}", flush=True)
 
-def _preflight(need):
+def _emit(tag, payload):
+    print(tag + " " + json.dumps(payload, ensure_ascii=False), flush=True)
+
+def viz_stage(name, status, **detail):
+    rec={"stage":name,"status":status}
+    if detail: rec["detail"]=detail
+    _STAGES.append(rec)
+    _emit("viz_STAGE", rec)
+
+def _module_usable(name):
+    """真的导入一次（不是只看 find_spec）：坏包/缺动态库也算不可用。"""
+    try:
+        if importlib.util.find_spec(name) is None:
+            return False
+        importlib.import_module(name)
+        return True
+    except Exception:
+        return False
+
+def _preflight(need, report=True):
     """开跑前先查第三方库，缺了就一句话说清，不要跑到一半才抛异常。
 
     真实环境里撞到过：环境缺库时，整条流程走到出表那一步才崩，前面的校验白跑，
-    报错还是一串 traceback，看不出该装什么。"""
-    import importlib.util
-    missing = [(m, why) for m, why in need if importlib.util.find_spec(m) is None]
-    if missing:
-        print("缺少必需的第三方库，先装上再跑：")
+    报错还是一串 traceback，看不出该装什么。文案不引导 pip：生产依赖从随包环境解决。"""
+    missing = [(m, why) for m, why in need if not _module_usable(m)]
+    if missing and report:
+        print("缺少必需的第三方库，请修复安装后再跑：")
         for m, why in missing:
-            print(f"  {m}（{why}）    pip install {m}")
+            print(f"  {m}（{why}）")
         return False
     return True
 
@@ -123,11 +146,10 @@ def _run(no, name, *cmd):
 
 def env_check():
     """只查环境，不出图：出表、出图、出 PNG 各自缺什么，缺了会怎样。"""
-    import importlib.util as u
-    has = lambda m: u.find_spec(m) is not None
+    has = _module_usable
     print(f"Python {sys.version.split()[0]}")
     print(f"  出图 SVG    可用（只用标准库）")
-    print(f"  分析表 Excel {'可用' if has('openpyxl') else '缺 openpyxl：pip install openpyxl（只要图可在命令末尾写 2）'}")
+    print(f"  分析表 Excel {'可用' if has('openpyxl') else '缺 openpyxl：请修复安装（openpyxl）；只要图可在命令末尾写 2'}")
     png_libs = [m for m in ("PIL", "numpy") if not has(m)]
     sys.path.insert(0, HERE)
     try:
@@ -140,7 +162,7 @@ def env_check():
         tools = []
     if png_libs:
         print(f"  对抗图 PNG  可选；缺 {'、'.join('Pillow' if m == 'PIL' else m for m in png_libs)}："
-              f"pip install pillow numpy。不影响 Excel 与 SVG")
+              f"请修复安装对应组件。不影响 Excel 与 SVG")
     elif tools:
         print(f"  对抗图 PNG  可用（{'、'.join(tools)}）")
     else:
@@ -150,91 +172,217 @@ def env_check():
 
 
 def main(case, outdir="out", formats=None):
-    if "excel" in set(parse_formats(formats)) and not _preflight([("openpyxl", "分析表 Excel")]):
-        return 2
-    D=json.load(open(case,encoding="utf-8-sig"))
+    _STAGES.clear()
+    want = set(parse_formats(formats))
+    result = {"ok": False, "partial": False,
+              "requested": [k for k, _, _ in FORMAT_MENU if k in want],
+              "formats": {}, "checks": {}, "stages": []}
+
+    def finish(code):
+        result["stages"] = list(_STAGES)
+        result["partial"] = any(v.get("status") == "failed" for v in result["formats"].values())
+        _emit("viz_RESULT", result)
+        return code
+
+    D = json.load(open(case, encoding="utf-8-sig"))
     bad = check_shape(D)
     if bad:
         print(f"输入的骨架不全，先补上再跑（共 {len(bad)} 处）：")
-        for b in bad[:20]:
+        for b in bad:
             print(f"  · {b}")
-        if len(bad) > 20:
-            print(f"  ……另有 {len(bad) - 20} 处，补完前面的再跑一次就能看到")
         print(f"照着补：{_GUIDE}；完整示例见 examples/matrix-input.json")
-        return 1
+        result["error"] = "shape_invalid"
+        result["violations"] = len(bad)
+        return finish(1)
     os.makedirs(outdir, exist_ok=True)
 
-    step(1,"摄入")
-    mats=D.get("materials")
+    step(1, "摄入")
+    viz_stage("ingest", "running")
+    mats = D.get("materials")
     if mats:
-        img=[m for m in mats if m.get("medium")=="image"]
+        img = [m for m in mats if m.get("medium") == "image"]
         print(f"    材料 {len(mats)} 份，其中读图 {len(img)} 份")
-        rec=D.get("reconcile")
+        rec = D.get("reconcile")
         if rec:
             print(f"    对账：声明 {rec['pages_declared']} 页，读 {rec['pages_read']} 页，未读 {rec['unreadable']} 页")
-            miss=rec.get("pending_materials") or rec.get("unreadable_materials") or []
+            miss = rec.get("pending_materials") or rec.get("unreadable_materials") or []
             if rec.get("waived"):
                 print(f"    律师明示不读：{rec['waived']}（{rec.get('waived_pages',0)} 页，不进推演）")
             if rec["unreadable"] or miss:
                 print(f"    拒绝出图：完备性对账不平（未读页 {rec['unreadable']}，"
                       f"待读材料 {miss}）。材料本来就没有的，写进 scope.not_obtained；"
-                      f"有但决定不读的，写进 waived——不许把它当成已读。"); return 1
+                      f"有但决定不读的，写进 waived——不许把它当成已读。")
+                viz_stage("ingest", "failed", code="material_reconcile_failed")
+                result["error"] = "material_reconcile_failed"
+                return finish(1)
     else:
         print("    本输入未带材料清单（材料由 scripts/ingest.py 先行处理）")
+    viz_stage("ingest", "done", materials=len(mats or []))
 
-    step(2,"推演（模型已完成，本步只清点）")
-    ne=sum(len(cb["elements"]) for p in D["parts"] for cb in p["claim_bases"])
-    print(f"    对抗部分 {len(D['parts'])} 个，构成要件 {ne} 条，诉请 {len(D.get('claims',[]))} 项")
+    step(2, "推演（模型已完成，本步只清点）")
+    ne = sum(len(cb["elements"]) for p in D["parts"] for cb in p["claim_bases"])
+    print(f"    对抗部分 {len(D['parts'])} 个，构成要件 {ne} 条，诉请 {len(D.get('claims', []))} 项")
+    viz_stage("claims_count", "done", parts=len(D["parts"]), elements=ne, claims=len(D.get("claims", [])))
 
-    step(3,"前端校验")
-    if subprocess.run([sys.executable, os.path.join(HERE,"check_claims.py"), case]).returncode:
-        print("    拒绝出表：诉请固定或抗辩归类不合规"); return 1
+    step(3, "前端校验")
+    viz_stage("check_claims", "running")
+    if subprocess.run([sys.executable, os.path.join(HERE, "check_claims.py"), case]).returncode:
+        print("    拒绝出表：诉请固定或抗辩归类不合规")
+        viz_stage("check_claims", "failed", code="claims_check_failed")
+        result["error"] = "claims_check_failed"
+        return finish(1)
+    viz_stage("check_claims", "done")
 
-    want = set(parse_formats(formats))
     print("交付物：" + "、".join(n for k, n, _ in FORMAT_MENU if k in want)
           + ("" if formats else "（默认；要别的就在命令行末尾加 1,2,3 或 全部）"))
-    step(4,"出表")
-    xls=os.path.join(outdir,"庭审对抗分析表.xlsx")
-    if "excel" in want and _run(4, "出表", sys.executable, os.path.join(HERE,"build_matrix.py"), case, xls):
-        return 1
 
-    step(5,"出图")
-    fig=os.path.join(outdir,"图输入.json")     # 产出目录里不留英文名
-    if _run(5, "表→图", sys.executable, os.path.join(HERE,"to_figure.py"), case, fig):   # 表→图，表是唯一的源
-        return 1
-    svg=os.path.join(outdir,"庭审对抗图.svg")
-    if _run(5, "出图", sys.executable, os.path.join(HERE,"render_main.py"), fig, svg):
-        return 1
+    # ── 4 出表：openpyxl 缺失只让 Excel 这一格式失败，SVG/PNG 照常跑 ──
+    step(4, "出表")
+    xls = os.path.join(outdir, "庭审对抗分析表.xlsx")
+    if "excel" in want:
+        viz_stage("build_matrix", "running")
+        if not _preflight([("openpyxl", "分析表 Excel")]):
+            result["formats"]["excel"] = {"status": "failed", "code": "excel_dependency_missing",
+                                          "error": "缺少 Python 包 openpyxl：这一步要用它。请修复安装（openpyxl）"}
+            viz_stage("build_matrix", "failed", code="excel_dependency_missing")
+        elif _run(4, "出表", sys.executable, os.path.join(HERE, "build_matrix.py"), case, xls) or not os.path.exists(xls):
+            result["formats"]["excel"] = {"status": "failed", "code": "build_matrix_failed"}
+            viz_stage("build_matrix", "failed", code="build_matrix_failed")
+        else:
+            result["formats"]["excel"] = {"status": "done", "file": xls}
+            viz_stage("build_matrix", "done", file=os.path.basename(xls))
+    else:
+        print("    未请求 Excel，跳过")
+        viz_stage("build_matrix", "skipped")
 
-    step(6,"光栅")
-    png=os.path.join(outdir,"庭审对抗图.png")
-    png_skipped = False
+    # ── 5 出图：图从表派生（读同一 case.json）；to_figure/render_main 失败只标 SVG ──
+    step(5, "出图")
+    fig = os.path.join(outdir, "图输入.json")     # 产出目录里不留英文名
+    svg = os.path.join(outdir, "庭审对抗图.svg")
+    if "svg" in want:
+        viz_stage("to_figure", "running")
+        fig_ok = (_run(5, "表→图", sys.executable, os.path.join(HERE, "to_figure.py"), case, fig) == 0
+                  and os.path.exists(fig))
+        if fig_ok:
+            viz_stage("to_figure", "done", file=os.path.basename(fig))
+            viz_stage("render_main", "running")
+            ren_ok = (_run(5, "出图", sys.executable, os.path.join(HERE, "render_main.py"), fig, svg) == 0
+                      and os.path.exists(svg))
+            if ren_ok:
+                result["formats"]["svg"] = {"status": "done", "file": svg}
+                viz_stage("render_main", "done", file=os.path.basename(svg))
+            else:
+                result["formats"]["svg"] = {"status": "failed", "code": "render_main_failed"}
+                viz_stage("render_main", "failed", code="render_main_failed")
+        else:
+            result["formats"]["svg"] = {"status": "failed", "code": "to_figure_failed"}
+            viz_stage("to_figure", "failed", code="to_figure_failed")
+            viz_stage("render_main", "skipped")
+    else:
+        print("    未请求 SVG/PNG，跳过")
+        viz_stage("to_figure", "skipped")
+        viz_stage("render_main", "skipped")
+
+    # ── 6 光栅：PNG 是可选预览，缺工具只标 PNG failed，不连累 Excel/SVG/退出码 ──
+    step(6, "光栅")
+    png = os.path.join(outdir, "庭审对抗图.png")
     if "png" in want:
-        # PNG 只是预览：转不出来时不连累 Excel 与 SVG，照常交付并说明 PNG 缺了什么
-        if subprocess.run([sys.executable, os.path.join(HERE,"rasterize.py"), svg, png]).returncode:
-            png_skipped = True
-            print("    PNG 没出成（原因见上一行）。Excel 与 SVG 照常交付；"
-                  "要 PNG 就按提示补上工具后重跑，或用 --check 看本机缺什么")
+        if result["formats"].get("svg", {}).get("status") != "done":
+            result["formats"]["png"] = {"status": "failed", "code": "svg_unavailable"}
+            viz_stage("rasterize", "failed", code="svg_unavailable")
+            print("    PNG 没出成：SVG 未生成，PNG 无从转换。")
+        else:
+            viz_stage("rasterize", "running")
+            if subprocess.run([sys.executable, os.path.join(HERE, "rasterize.py"), svg, png]).returncode or not os.path.exists(png):
+                result["formats"]["png"] = {"status": "failed", "code": "png_rasterize_failed"}
+                viz_stage("rasterize", "failed", code="png_rasterize_failed")
+                print("    PNG 没出成（原因见上一行）。Excel 与 SVG 照常交付；"
+                      "要 PNG 就按提示修复安装后重跑，或用 --check 看本机缺什么")
+            else:
+                result["formats"]["png"] = {"status": "done", "file": png}
+                viz_stage("rasterize", "done", file=os.path.basename(png))
     else:
         print("    未选 PNG，跳过（要就在命令行末尾加 3 或 全部）")
+        viz_stage("rasterize", "skipped")
 
-    step(7,"自检")
-    xc = os.path.join(os.path.dirname(HERE), "tests", "cross_check.py")
-    if os.path.exists(xc) and subprocess.run([sys.executable, xc, case, svg]).returncode:
-        print("    拒绝交付：图表一致性未通过"); return 1
-    if subprocess.run([sys.executable, os.path.join(HERE,"check_figure.py"), svg]).returncode:
-        print("    拒绝交付：图几何自检未通过"); return 1
+    # ── 7 自检：SVG 存在才跑图表一致/几何自检；失败不掩盖，把 SVG 判 failed ──
+    step(7, "自检")
+    checks_ok = True
+    if result["formats"].get("svg", {}).get("status") == "done":
+        xc = os.path.join(ROOT, "tests", "cross_check.py")
+        if os.path.exists(xc):
+            viz_stage("cross_check", "running")
+            if subprocess.run([sys.executable, xc, case, svg]).returncode:
+                print("    拒绝交付：图表一致性未通过")
+                viz_stage("cross_check", "failed", code="cross_check_failed")
+                result["checks"]["cross_check"] = {"status": "failed", "code": "cross_check_failed"}
+                result["formats"]["svg"] = {"status": "failed", "code": "cross_check_failed", "file": svg}
+                checks_ok = False
+            else:
+                viz_stage("cross_check", "done")
+                result["checks"]["cross_check"] = {"status": "done"}
+        viz_stage("check_figure", "running")
+        if subprocess.run([sys.executable, os.path.join(HERE, "check_figure.py"), svg]).returncode:
+            print("    拒绝交付：图几何自检未通过")
+            viz_stage("check_figure", "failed", code="check_figure_failed")
+            result["checks"]["check_figure"] = {"status": "failed", "code": "check_figure_failed"}
+            if result["formats"]["svg"]["status"] == "done":
+                result["formats"]["svg"] = {"status": "failed", "code": "check_figure_failed", "file": svg}
+            checks_ok = False
+        else:
+            viz_stage("check_figure", "done")
+            result["checks"]["check_figure"] = {"status": "done"}
+    else:
+        for k in ("cross_check", "check_figure"):
+            result["checks"][k] = {"status": "skipped"}
+        print("    未请求/未生成 SVG，跳过图表自检")
 
-    _made = [p for k, p in (("excel", xls), ("svg", svg), ("png", png))
-             if k in want and os.path.exists(p)]
+    # 送检结果与卡片段/编号映射随产物落盘（核对结果.json）：全部走线及端点、
+    # 每组的卡片段（含空段归因旁车）与母表真实行号；只作视觉核对，不证法律结论。
+    if os.path.exists(svg):
+        try:
+            side = json.load(open(os.path.splitext(svg)[0] + ".check.json", encoding="utf-8-sig"))
+        except Exception:
+            side = {}
+        try:
+            fd = json.load(open(fig, encoding="utf-8-sig"))
+        except Exception:
+            fd = {}
+        g5 = {k: side.get(k) for k in ("ok", "lines", "obstacles", "groups", "cards", "lineEndpoints")
+              if k in side}
+        mapping = {
+            "schema": "trial-confrontation/check@1",
+            "svg": os.path.basename(svg),
+            "g5": g5,
+            "emphasis": side.get("emphasis", {}),
+            "scattered": bool(side.get("scattered", False)),
+            "groups": [{"ref": p.get("ref"), "row": p.get("row"),
+                        "cards": [{"side": c.get("side"), "title": c.get("title")}
+                                  for c in p.get("cards", [])],
+                        "absent": p.get("absent", []),
+                        "source": p.get("source"), "direction": p.get("direction"),
+                        "conf_law": p.get("conf_law"), "conf_evid": p.get("conf_evid")}
+                       for p in (fd.get("parts") or [])],
+            "checks": result["checks"],
+            "note": "图只作庭前推演视觉标记，不证事实、不出胜率或确定结论。",
+        }
+        chk_path = os.path.join(outdir, "核对结果.json")
+        with open(chk_path, "w", encoding="utf-8") as fh:
+            json.dump(mapping, fh, ensure_ascii=False, indent=1)
+        result["checksFile"] = chk_path
+
+    _made = [v["file"] for k, v in result["formats"].items()
+             if v.get("status") == "done" and v.get("file")]
     print("\n完成：" + "\n      ".join(_made))
-    if png_skipped:
+    if result["formats"].get("png", {}).get("status") == "failed":
         print("      （PNG 未出，见上文）")
     # 与其余 skill 一致：把结论用文字给出，模型不必再去转图、看图核对
     # （时间轴大师的真实运行里，读图工具显示不了 PNG 时模型反复转格式，白花五分钟）。
     print("核对清单（核对以此为准，不必查看图片）：图几何与图表一致两项自检见上；"
           "文字、三栏、深红处数都已逐项判过。")
-    return 0
+    required = [k for k in want if k != "png"]        # PNG 为可选预览，失败不拦交付
+    result["ok"] = checks_ok and all(result["formats"].get(k, {}).get("status") == "done" for k in required)
+    return finish(0 if result["ok"] else 1)
 
 if __name__=="__main__":
     if {"-h", "--help"} & set(__import__("sys").argv[1:]):   # 只打印用法、什么都不做（原来会把 --help 当成文件名）

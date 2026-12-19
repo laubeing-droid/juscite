@@ -344,6 +344,24 @@ const FACT_STATUSES = ['material', 'statement', 'finding', 'counsel', 'ai_candid
 const RELATIONS = ['support', 'supplement', 'conflict']
 const MAX_FACTS = 20000
 
+// ── P09-W51（A0798/A0794）：判断三标（stance/confidenceTier/direction）＋来源引用 ──
+// 颜色只作视觉标记、不证事实；两层置信（法律/证据）与方向未确认时明确 unknown，不编造胜率或确定结论。
+export const CLAIM_STANCES = ['claim', 'defend', 'neutral', 'unknown']
+export const CONFIDENCE_TIERS = ['critical', 'normal', 'context', 'unknown']
+export const CLAIM_DIRECTIONS = ['请求方有利', '抗辩方有利', '中立', 'unknown']
+export const CONFIDENCE_LEVELS = ['高', '中', '低', 'unknown']
+export const DECISIVE_LIMIT = 2
+// 三标颜色映射原红色稀疏表达：critical=原深红强调卡 #991B1B、normal=原侧栏卡、
+// context=原中轴普通卡；只是视觉分档，不表示事实已证或法律结论。
+export const TIER_VISUAL = Object.freeze({
+  critical: Object.freeze({ color: '#991B1B', sourceCardType: 'emphasis', provesFact: false }),
+  normal: Object.freeze({ color: '#F3F4F6', sourceCardType: 'side_card', provesFact: false }),
+  context: Object.freeze({ color: '#E9ECEF', sourceCardType: 'center_card', provesFact: false }),
+  unknown: Object.freeze({ color: '#6B7280', sourceCardType: 'unknown', provesFact: false }),
+})
+const claimStr = (value, max = 80) => (typeof value === 'string' ? value.trim().slice(0, max) : '')
+const claimBool = (value) => value === true || value === '是' || value === 'true'
+
 function sheetInvalid(message) {
   return new NamedApiError('invalid_request', message, 400)
 }
@@ -498,6 +516,40 @@ function normalizeFactInput(input, existing) {
   if (input.displayOrder !== undefined) {
     if (!Number.isSafeInteger(input.displayOrder) || input.displayOrder < 1) throw sheetInvalid('displayOrder 必须是正整数（重排只改显示序号，不改 FID）')
     next.displayOrder = input.displayOrder
+  }
+  // P09-W51：判断三标与来源引用逐条保存；非法取值具名 400，不静默兜底。
+  if (input.stance !== undefined) {
+    if (!CLAIM_STANCES.includes(input.stance)) throw sheetInvalid(`stance 只允许 ${CLAIM_STANCES.join('/')}`)
+    next.stance = input.stance
+  }
+  if (input.confidenceTier !== undefined) {
+    if (!CONFIDENCE_TIERS.includes(input.confidenceTier)) throw sheetInvalid(`confidenceTier 只允许 ${CONFIDENCE_TIERS.join('/')}`)
+    next.confidenceTier = input.confidenceTier
+  }
+  if (input.direction !== undefined) {
+    if (!CLAIM_DIRECTIONS.includes(input.direction)) throw sheetInvalid(`direction 只允许 ${CLAIM_DIRECTIONS.join('/')}`)
+    next.direction = input.direction
+  }
+  for (const key of ['confLaw', 'confEvid']) {
+    if (input[key] !== undefined) {
+      if (!CONFIDENCE_LEVELS.includes(input[key])) throw sheetInvalid(`${key} 只允许 ${CONFIDENCE_LEVELS.join('/')}`)
+      next[key] = input[key]
+    }
+  }
+  if (input.sourceRef !== undefined) {
+    if (typeof input.sourceRef !== 'string' || input.sourceRef.length > 500) throw sheetInvalid('sourceRef 必须是 ≤500 字字符串（来源引用）')
+    next.sourceRef = input.sourceRef
+  }
+  for (const key of ['amountClass', 'dateClass', 'group']) {
+    if (input[key] !== undefined) {
+      if (typeof input[key] !== 'string' || input[key].length > 80) throw sheetInvalid(`${key} 必须是 ≤80 字字符串`)
+      next[key] = input[key]
+    }
+  }
+  if (input.decisive !== undefined) {
+    if (typeof input.decisive !== 'boolean' && !['是', '否'].includes(input.decisive))
+      throw sheetInvalid('decisive 只允许布尔值或 是/否')
+    next.decisive = claimBool(input.decisive)
   }
   next.updatedAt = now()
   return next
@@ -972,4 +1024,406 @@ export function mountCaseFacts(ctx, registry, deps = createCaseMaterialsFace(reg
   }))
 
   return { getFactSheet, saveFactSheet, addFactSource, exportSnapshot, computeDigests, checkCasefile }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// P09-W51（A0798 / A0794）：事实底稿的判断三标、决定性要件≤2、三栏主图输入
+// 与封闭动词/定性词文本检查。只读现 cases 同库 case_fact_sheets（loadSheet），
+// 不复制正文、不另建事实库；颜色只作视觉标记，不证事实。
+// ═══════════════════════════════════════════════════════════════════════════
+
+/** 单条判断规范化：三标 + 来源引用逐条输出；缺省一律明确 unknown，不编造。
+ * 输出键含施工单指定的 {claimId, stance, confidenceTier, sourceRef, direction,
+ * amountClass, dateClass}；claimId 与 P09-W05 对齐为 `claim:<fid>`。 */
+export function normalizeClaim(fact) {
+  const f = fact || {}
+  const fid = String(f.fid ?? '')
+  const tier = CONFIDENCE_TIERS.includes(f.confidenceTier) ? f.confidenceTier : 'unknown'
+  const visual = TIER_VISUAL[tier] || TIER_VISUAL.unknown
+  const sourceRef = typeof f.sourceRef === 'string' ? f.sourceRef.trim() : ''
+  return {
+    claimId: `claim:${fid}`,
+    fid,
+    item: typeof f.item === 'string' ? f.item : '',
+    group: claimStr(f.group, 80) || claimStr(f.issue, 80) || '未分组',
+    stance: CLAIM_STANCES.includes(f.stance) ? f.stance : 'unknown',
+    confidenceTier: tier,
+    sourceRef,
+    direction: CLAIM_DIRECTIONS.includes(f.direction) ? f.direction : 'unknown',
+    amountClass: claimStr(f.amountClass, 80) || 'unknown',
+    dateClass: claimStr(f.dateClass, 80) || claimStr(f.dateCertainty, 40) || 'unknown',
+    confLaw: CONFIDENCE_LEVELS.includes(f.confLaw) ? f.confLaw : 'unknown',
+    confEvid: CONFIDENCE_LEVELS.includes(f.confEvid) ? f.confEvid : 'unknown',
+    decisive: claimBool(f.decisive),
+    sourceGap: !sourceRef,
+    visual: {
+      color: visual.color,
+      sourceCardType: visual.sourceCardType,
+      provesFact: false,
+      effect: 'visual-marker-only',
+      note: '颜色只作视觉标记，不标事实已证；法律判断来源/置信由人核，未确认不出胜率或确定结论',
+    },
+  }
+}
+
+/** 列出底稿判断（只读同一份 facts 数组；不复制正文）。返回 claims/groups/violations/
+ * excluded：分组内决定性要件 >2 具名报 violation；缺来源引用的判断标 sourceGap 不进图。 */
+export function listClaims(input, options = {}) {
+  const all = (Array.isArray(input) ? input : input?.facts ?? [])
+    .filter((f) => f && !f.deleted)
+    .map((f, i) => ({ f, i }))
+    .sort((a, b) => ((a.f.displayOrder ?? a.i + 1) - (b.f.displayOrder ?? b.i + 1)) || (a.i - b.i))
+    .map(({ f }) => f)
+  let claims = all.map(normalizeClaim)
+  const only = options.only ?? options.claimId
+  if (only) {
+    const key = String(only)
+    claims = claims.filter((c) => c.claimId === key || c.fid === key.replace(/^claim:/, ''))
+  }
+  const groups = new Map()
+  for (const c of claims) {
+    if (!groups.has(c.group)) groups.set(c.group, { group: c.group, total: 0, decisive: 0, decisiveIds: [], claimIds: [] })
+    const g = groups.get(c.group)
+    g.total += 1
+    g.claimIds.push(c.claimId)
+    if (c.decisive) {
+      g.decisive += 1
+      g.decisiveIds.push(c.claimId)
+    }
+  }
+  const groupRows = [...groups.values()].map((g) => ({
+    ...g, limit: DECISIVE_LIMIT, over: g.decisive > DECISIVE_LIMIT,
+    color: g.decisive > DECISIVE_LIMIT ? '#991B1B' : '#4B5563',
+  }))
+  const violations = []
+  for (const g of groupRows) {
+    if (!g.over) continue
+    violations.push({
+      code: 'decisive_limit_exceeded', group: g.group, decisive: g.decisive, limit: DECISIVE_LIMIT,
+      ids: g.decisiveIds,
+      message: `分组「${g.group}」决定性要件 ${g.decisive} 条 > ${DECISIVE_LIMIT}（${g.decisiveIds.join('、')}）：具名拒绝出图，`
+        + `请律师先裁剪到至多 ${DECISIVE_LIMIT} 项（不静默截断）。`,
+    })
+  }
+  const excluded = claims.filter((c) => c.sourceGap).map((c) => ({
+    claimId: c.claimId, fid: c.fid, item: c.item, reason: 'source_missing',
+    message: `判断 ${c.claimId} 缺来源引用，不上图；请在底稿对应行补来源引用（底稿行已标缺口）`,
+  }))
+  return { claims, groups: groupRows, violations, excluded }
+}
+
+const SRC_DEFAULT = { claim: '起诉状', response: '答辩状', counter: '代理意见', second: '质证意见' }
+const CARD_BLANKS = new Set(['—', '', '（无书面记载）'])
+const RESPONSE_CLASSES = ['否认', '权利障碍', '权利消灭', '权利受制抗辩权']
+const PROSPECTS = ['低', '中', '高', '存疑', '待定']
+
+function claimElementEmphasis(el, cb) {
+  const dependent = (cb.norm_type === '辅助规范' || String(cb.concurrence || '').includes('不独立存在'))
+    && el.independent_defense !== true
+  return el.dispute === '有争议待证' && el.burden === '提出请求的一方'
+    && ['低', '存疑'].includes(el.prospect) && !dependent
+}
+
+/** 事实底稿判断 → to_figure 输入矩阵（同 check_claims/casefile 骨架）。
+ * 只读判断与来源引用：缺来源引用的判断不上图（列 excluded）；某分组决定性 >2 具名
+ * 拒绝（decisive_limit_exceeded），不静默截断；每组只把本要件自己的 claim_basis /
+ * independent_defense 交给几何层（辅助规范不误跨项）。强调 flags 与 scattered 一次算好
+ * 随矩阵下发（emphasis/scattered），出表与出图消费同一份。 */
+export function underlying(input, options = {}) {
+  const payload = Array.isArray(input) ? { facts: input } : input || {}
+  const facts = (payload.facts ?? []).filter((f) => f && !f.deleted)
+    .map((f, i) => ({ f, i }))
+    .sort((a, b) => ((a.f.displayOrder ?? a.i + 1) - (b.f.displayOrder ?? b.i + 1)) || (a.i - b.i))
+    .map(({ f }) => f)
+  const list = listClaims({ facts }, options)
+  if (list.violations.length) {
+    const first = list.violations[0]
+    throw new NamedApiError('decisive_limit_exceeded', first.message, 400, { violation: first, violations: list.violations })
+  }
+  const rawByFid = new Map(facts.map((f) => [f.fid, f]))
+  const included = list.claims.filter((c) => !c.sourceGap)
+  const excluded = list.excluded
+  const grouped = new Map()
+  for (const c of included) {
+    if (!grouped.has(c.group)) grouped.set(c.group, [])
+    grouped.get(c.group).push(c)
+  }
+  const parts = []
+  const emphasis = {}
+  const usedDocs = new Set()
+  const blankDocs = new Set()
+  let pNo = 0
+  for (const [group, members] of grouped) {
+    pNo += 1
+    const part = { label: `P${pNo}·${group}`, track: options.track || '本诉', summary: '', claim_bases: [] }
+    const cbMap = new Map()
+    let eNo = 0
+    for (const c of members) {
+      eNo += 1
+      const raw = rawByFid.get(c.fid) || {}
+      const id = `P${pNo}-${eNo}`
+      const burden = c.stance === 'claim' ? '提出请求的一方' : c.stance === 'defend' ? '抗辩的一方' : 'unknown'
+      const prospect = PROSPECTS.includes(raw.prospect) ? raw.prospect
+        : c.confidenceTier === 'critical' ? '低' : c.confidenceTier === 'normal' ? '中'
+          : c.confidenceTier === 'context' ? '高' : '待定'
+      const text = typeof raw.text === 'string' ? raw.text : ''
+      const claimText = typeof raw.claim === 'string' && raw.claim.trim() ? raw.claim : (text || c.item || c.fid)
+      const cbSpec = {
+        basis: claimStr(raw.basis, 200) || '（待律师补：请求权基础）',
+        norm_type: ['主要规范', '辅助规范'].includes(raw.normType) ? raw.normType : '主要规范',
+        verify: claimStr(raw.verify, 80) || '【待核验】',
+        concurrence: claimStr(raw.concurrence, 120) || '无竞合',
+        recharacterization_risk: claimStr(raw.recharacterizationRisk, 200) || '（待律师填：法院另作定性的风险）',
+      }
+      const cbKey = JSON.stringify(cbSpec)
+      if (!cbMap.has(cbKey)) {
+        cbMap.set(cbKey, { ...cbSpec, elements: [] })
+        part.claim_bases.push(cbMap.get(cbKey))
+      }
+      const cb = cbMap.get(cbKey)
+      const el = {
+        id,
+        name: c.item || c.fid,
+        layer: claimStr(raw.layer, 40) || '显性要件',
+        kind: claimStr(raw.kind, 40) || '权利发生',
+        burden,
+        standard: claimStr(raw.standard, 80) || '高度盖然性',
+        dispute: raw.dispute === '无争议' ? '无争议' : '有争议待证',
+        facts: typeof raw.facts === 'string' && raw.facts.trim() ? raw.facts : (text || c.item || c.fid),
+        claim: claimText,
+        response: typeof raw.response === 'string' && raw.response ? raw.response : '—',
+        response_class: RESPONSE_CLASSES.includes(raw.responseClass) ? raw.responseClass : '—',
+        counter: typeof raw.counter === 'string' && raw.counter ? raw.counter : '—',
+        second: typeof raw.second === 'string' && raw.second ? raw.second : '—',
+        second_class: RESPONSE_CLASSES.includes(raw.secondClass) ? raw.secondClass : '—',
+        st_plaintiff: claimStr(raw.stPlaintiff, 60) || '—',
+        st_defendant: claimStr(raw.stDefendant, 60) || '—',
+        st_replik: claimStr(raw.stReplik, 60) || '—',
+        st_duplik: claimStr(raw.stDuplik, 60) || '—',
+        gap: claimStr(raw.gap, 60) || '—',
+        self_defeat: claimStr(raw.selfDefeat, 60) || '—',
+        triage: claimStr(raw.triage, 80) || '—',
+        issue_kind: claimStr(raw.issueKind, 60) || '—',
+        evidence: claimStr(raw.evidence, 120) || '—',
+        prospect,
+        decisive: c.decisive ? '是' : '否',
+        conf_law: c.confLaw,
+        conf_evid: c.confEvid,
+        source: c.sourceRef || 'unknown',
+        todo: claimStr(raw.todo, 200) || (c.decisive ? '待律师补：待补材料与核验' : '—'),
+        figure_ref: claimStr(raw.figureRef, 80) || '',
+        court_standard: claimStr(raw.courtStandard, 600) || '（待律师填：法院审理标准）',
+        direction: c.direction,
+        burden_conclusion: claimStr(raw.burdenConclusion, 400)
+          || (c.decisive ? '该要件事实若维持真伪不明，由负客观证明责任的一方就此承担不利后果（请律师确认负担方）。' : ''),
+        independent_defense: raw.independentDefense === true,
+        ...(raw.src && typeof raw.src === 'object' ? { src: raw.src } : {}),
+      }
+      cb.elements.push(el)
+      emphasis[id] = claimElementEmphasis(el, cb)
+      for (const key of ['claim', 'response', 'counter', 'second']) {
+        const srcName = (raw.src && typeof raw.src === 'object' && raw.src[key]) || SRC_DEFAULT[key]
+        if (CARD_BLANKS.has(String(el[key] ?? '').trim())) blankDocs.add(srcName)
+        else usedDocs.add(srcName)
+      }
+    }
+    parts.push(part)
+  }
+  const scattered = Object.values(emphasis).filter(Boolean).length > DECISIVE_LIMIT
+  const obtained = Array.isArray(options.scope?.obtained) ? options.scope.obtained : [...usedDocs]
+  const notObtained = Array.isArray(options.scope?.not_obtained)
+    ? options.scope.not_obtained : [...blankDocs].filter((n) => !usedDocs.has(n))
+  const stanceVotes = included.map((c) => c.stance)
+  const caseStance = options.stance || (stanceVotes.filter((s) => s === 'defend').length > stanceVotes.filter((s) => s === 'claim').length ? '被告向' : '原告向')
+  return {
+    case: {
+      title: '庭审对抗分析表　·　' + (options.caseTitle || `${options.caseId || '未命名案件'} 事实底稿对抗推演`),
+      triage: options.triage || '（待律师填：初步研判）',
+      stance: caseStance,
+      procedural: {
+        jurisdiction: options.procedural?.jurisdiction || '（待律师填：管辖审查）',
+        parties: options.procedural?.parties || '（待律师填：主体审查）',
+        res_judicata: options.procedural?.res_judicata || '（待律师填：重复起诉审查）',
+      },
+    },
+    claims: [],
+    parts,
+    scope: { obtained, not_obtained: notObtained, maturity: ['L0', 'L1', 'L2', 'L3'].includes(options.maturity) ? options.maturity : 'L2', note: '' },
+    emphasis,
+    scattered,
+    meta: {
+      schema: 'trial-confrontation/underlying@1', caseId: options.caseId ?? null,
+      included: included.map((c) => c.claimId), excluded,
+      groups: list.groups, note: '颜色只作视觉标记，不证事实；图不替代律师判断，未确认不出胜率或确定结论。',
+    },
+  }
+}
+
+/** A0794：facts 文本另跑 check_facts（verbs/ban 表）。表外动词/标题超 15 字/含 ban
+ * 定性词逐条报出，带具体标题、原句与词表项；只施加于模型撰写标题字段——引文/正文
+ * 与书名号《合同名》中的合法词保留（不施加原文）；本案增词只经调用方显式 extraVerbs
+ * （律师增词），不改全局随包词表，模型不能自添；命中/未命中不定法律结论。 */
+export function checkFacts(factsInput, options = {}) {
+  const facts = (Array.isArray(factsInput) ? factsInput : factsInput?.facts ?? []).filter((f) => f && !f.deleted)
+  const lists = verbBanLists()
+  const extraVerbs = Array.isArray(options.extraVerbs)
+    ? [...new Set(options.extraVerbs.filter((v) => typeof v === 'string' && v.trim()).map((v) => v.trim()))] : []
+  const verbs = [...new Set([...(options.verbs ?? lists.verbs), ...extraVerbs])].sort((a, b) => b.length - a.length)
+  const ban = [...new Set(options.ban ?? lists.ban)]
+  const violations = []
+  for (const fact of facts) {
+    const fid = String(fact.fid ?? '')
+    const title = String(fact.item ?? fact.title ?? '')
+    const sentence = String(fact.text ?? fact.content ?? fact.quote ?? '')
+    if (!verbs.length) {
+      violations.push({
+        group: 'C', code: 'verbs_unavailable', fid, title, sentence,
+        message: `动词封闭表不可用（references/verbs.json 未找到），fail-closed 拒绝：「${title}」（原句：${sentence.slice(0, 80)}）`,
+      })
+      continue
+    }
+    if (!verbs.some((v) => title.startsWith(v))) {
+      violations.push({
+        group: 'C', code: 'verb_not_closed', fid, title, sentence, allowedVerbs: verbs,
+        message: `事项标题动词不在封闭表内：「${title}」（原句：${sentence.slice(0, 80)}）。`
+          + `词表项示例：${verbs.slice(0, 8).join('、')}…；请律师选用表内动词，或经本案显式增词后复跑（模型不得自添）`,
+      })
+    }
+    if ([...title].length > 15) {
+      violations.push({
+        group: 'C', code: 'title_too_long', fid, title, sentence,
+        message: `事项标题 ${[...title].length} 字，超过 15 字：「${title}」（原句：${sentence.slice(0, 80)}）；请缩至 15 字内`,
+      })
+    }
+    // 定性词只施加于模型撰写标题；书名号内的合同/文书名保留合法词，引文/正文一律不施加。
+    const titleNoBook = title.replace(/《[^》]*》/g, '')
+    const hit = ban.filter((w) => titleNoBook.includes(w))
+    if (hit.length) {
+      violations.push({
+        group: 'C', code: 'qualifier_in_title', fid, title, sentence, words: hit, table: ban,
+        message: `事项标题含定性词 ${JSON.stringify(hit)}：「${title}」（原句：${sentence.slice(0, 80)}）；`
+          + `词表项 ${hit.join('、')} 仅作写作约束，命中/未命中不证明事件类型或证据真伪，仍待律师核实`,
+      })
+    }
+  }
+  const quotedLegal = []
+  for (const fact of facts) {
+    const title = String(fact.item ?? '')
+    for (const m of title.matchAll(/《([^》]+)》/g)) {
+      const hit = ban.filter((w) => m[1].includes(w))
+      if (hit.length) quotedLegal.push({ fid: fact.fid, contractName: m[0], keptWords: hit })
+    }
+  }
+  return {
+    ok: violations.length === 0, schema: 'check_facts/1', violations,
+    verbs, banWords: ban, extraVerbs, quotedLegal,
+    globalTableMutated: false,
+    note: '机械检查只查封闭词表/标题长度与定性词，不判法律结论；原文与合同名逐字保留；'
+      + '命中/未命中不证明事件类型或证据真伪，仍待律师核实。',
+    legalConclusion: null,
+  }
+}
+
+/** P09-W51：事实底稿判断服务（复用 registry.cases.db 同库 case_fact_sheets，不另建库）。 */
+export class FactsService {
+  constructor(registry, db = registry.cases.db) {
+    this.registry = registry
+    this.db = db
+    this.closed = false
+  }
+  close() {
+    this.closed = true
+  }
+  assertOpen() {
+    if (this.closed) throw new NamedApiError('facts_service_closed', '事实底稿服务已关闭', 503)
+  }
+  sheet(caseId) {
+    this.assertOpen()
+    return loadSheet(this.db, caseId)
+  }
+  revision(caseId) {
+    return this.sheet(caseId).revision
+  }
+  claimsFor(caseId, options = {}) {
+    const sheet = this.sheet(caseId)
+    const payload = { facts: sheet.payload.facts }
+    const list = listClaims(payload, options)
+    let trialInput = null
+    let rejection = null
+    if (list.violations.length) {
+      rejection = { code: 'decisive_limit_exceeded', message: list.violations[0].message, violations: list.violations }
+    } else {
+      try {
+        trialInput = underlying(payload, { caseId, ...options })
+      } catch (error) {
+        rejection = { code: error.code || 'trial_input_failed', message: error.message }
+      }
+    }
+    return {
+      revision: sheet.revision, ...list, trialInput, rejection,
+      checkFacts: checkFacts(payload.facts, options),
+    }
+  }
+  claim(caseId, claimId) {
+    const sheet = this.sheet(caseId)
+    const key = String(claimId ?? '')
+    const fact = (sheet.payload.facts ?? []).find((f) => !f.deleted
+      && (f.fid === key || `claim:${f.fid}` === key))
+    if (!fact) throw new NamedApiError('not_found', `判断不存在：${key}`, 404)
+    return normalizeClaim(fact)
+  }
+  underlying(caseId, options = {}) {
+    const sheet = this.sheet(caseId)
+    return underlying({ facts: sheet.payload.facts }, { caseId, ...options })
+  }
+}
+
+export function createFactsService(registry, db) {
+  return new FactsService(registry, db)
+}
+
+function mountFactClaimRoute(ctx, registry, path, methods, handler) {
+  return ctx.effect(() => ctx.connection.fetch.register({
+    path: `/api/juscite-cases${path}`,
+    methods,
+    requestBody: 'buffered',
+    fetch: async (request) => {
+      const json = (body, status = 200) => new Response(JSON.stringify(body), {
+        status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+      })
+      try {
+        return await registry.access.asActor(request.signal, async (principal) => {
+          const input = Object.fromEntries(new URL(request.url).searchParams)
+          const caseId = String(input.caseId ?? '').trim()
+          if (!caseId || /[\\/\0]/.test(caseId)) throw sheetInvalid('需要合法的 caseId')
+          await registry.access.must(caseId, 'view')
+          const data = await handler(input, { caseId, actor: principal })
+          return data instanceof Response ? data : json(data)
+        })
+      } catch (error) {
+        if (error instanceof NamedApiError)
+          return json({ ok: false, code: error.code, error: error.message, ...(error.extra ?? {}) }, error.status)
+        return json({ ok: false, error: error instanceof Error ? error.message : String(error) }, 400)
+      }
+    },
+  }), `juscite-cases: /api/juscite-cases${path}`)
+}
+
+/** 两条只读判断路由（不加写路由）：
+ *  GET /api/juscite-cases/facts/claims?caseId=…               判断列表（三标/分组计数/拒绝与缺口）
+ *  GET /api/juscite-cases/facts/claims/item?caseId=…&id=claim:F001  单条判断
+ * （exact Fetch 路由不接受路径参数 `:id`，按本仓现 route 风格用 /item?id= 承接。） */
+export function mountFactClaims(ctx, registry, service = createFactsService(registry)) {
+  mountFactClaimRoute(ctx, registry, '/facts/claims', ['GET', 'HEAD'], async (input, { caseId }) => {
+    if (input.id || input.claimId) {
+      const claim = service.claim(caseId, input.id || input.claimId)
+      return { ok: true, caseId, revision: service.revision(caseId), claim }
+    }
+    return { ok: true, caseId, ...service.claimsFor(caseId) }
+  })
+  mountFactClaimRoute(ctx, registry, '/facts/claims/item', ['GET', 'HEAD'], async (input, { caseId }) => {
+    if (!input.id && !input.claimId) throw sheetInvalid('需要 id（如 claim:F001）')
+    return { ok: true, caseId, revision: service.revision(caseId), claim: service.claim(caseId, input.id || input.claimId) }
+  })
+  return service
 }

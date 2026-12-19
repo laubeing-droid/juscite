@@ -9,7 +9,7 @@
   文件不是 UTF-8      → 请用 UTF-8 保存（或者给错了文件）
   该是 xlsx/docx/pptx 的不是 → 打不开，核对是不是给错了文件
   给了文件夹 / 没有权限
-  缺少可选的 Python 包（openpyxl、Pillow……）→ 说缺哪个、怎么装
+  缺少可选的 Python 包（openpyxl、Pillow……）→ 说缺哪个、请修复安装
   脚本自己抛出的 RuntimeError（这几个模块用它报写给人看的错）→ 原样说出那句话
 
 其余异常照旧打印完整堆栈（那是程序的错，要看到）。设置环境变量 viz_DEBUG=1 时一律打印完整堆栈。
@@ -40,7 +40,7 @@ def _hook(kind, err, tb, _orig=sys.excepthook):
     if isinstance(err, ModuleNotFoundError) and err.name:
         pkg = {"PIL": "pillow", "docx": "python-docx", "fitz": "pymupdf"}.get(err.name.split(".")[0],
                                                                             err.name.split(".")[0])
-        _say(f"缺少 Python 包 {err.name.split('.')[0]}：这一步要用它。安装：pip install {pkg}"
+        _say(f"缺少 Python 包 {err.name.split('.')[0]}：这一步要用它。请修复安装（{pkg}）"
              f"（各模块的依赖与缺了会怎样，见 SKILL.md 的「依赖」一节）。", "本机少装了一个包")
     elif isinstance(err, IsADirectoryError):
         _say(f"{err.filename} 是一个文件夹，这里要的是文件。")

@@ -56,6 +56,65 @@ def port_capacity(edge_len, g):
     """M7：一张卡的一条边上能落几条线。"""
     return max(1, int((edge_len - 2*g.CORNER_KEEP) // g.PORT) + 1)
 
+def emphasis(element, claim_basis=None):
+    """D1 决定性视觉强调判据（表/图同源）。有争议待证 × 客观证明责任在提出请求的一方 ×
+    证明前景低/存疑 × 非从属（辅助规范或标的为不独立存在）；独立抗辩例外显式标出时
+    不因同 part 其他辅助规范被排除。只算视觉强调，不判断法律结论。"""
+    if not isinstance(element, dict):
+        return False
+    cb = claim_basis if isinstance(claim_basis, dict) else (
+        element.get("claim_basis") if isinstance(element.get("claim_basis"), dict) else {})
+    dependent = (cb.get("norm_type") == "辅助规范"
+                 or "不独立存在" in str(cb.get("concurrence", "")))
+    if element.get("independent_defense") is True:
+        dependent = False
+    if "disputed" in element:
+        disputed = bool(element.get("disputed"))
+    else:
+        disputed = element.get("dispute") == "有争议待证"
+    burden_ok = element.get("burden") in ("claim", "提出请求的一方")
+    return bool(disputed and burden_ok and element.get("prospect") in ("低", "存疑")
+                and not dependent)
+
+
+def emphasis_state(M):
+    """整份快照的强调标记只算一次：返回 (raw 命中对照表, 分散态清红后的实际 flags, scattered)。
+    快照若自带 emphasis/scattered（由工作台一次算出），直接消费，不在出表/出图各算一遍。"""
+    given = M.get("emphasis") if isinstance(M.get("emphasis"), dict) else None
+    raw = {}
+    for p in M.get("parts") or []:
+        for cb in p.get("claim_bases") or []:
+            for e in cb.get("elements") or []:
+                eid = e.get("id")
+                if eid is None:
+                    continue
+                raw[eid] = (bool(given.get(eid)) if given is not None and eid in given
+                            else emphasis(e, cb))
+    if isinstance(M.get("scattered"), bool):
+        scattered = M["scattered"]
+    else:
+        scattered = sum(1 for v in raw.values() if v) > 2
+    flags = {k: False for k in raw} if scattered else dict(raw)
+    return raw, flags, scattered
+
+
+def matrix_rows(M):
+    """母表（build_matrix）每个要件行在 Excel 中的真实行号：表头/诉请/板块/请求
+    权基础头行都占行，与 build_matrix 的写行次序同源，别让图上的「详见」冒实际行。"""
+    rows = {}
+    r = 4 + len(M.get("claims") or [])   # 1 标题 + 1 分节 + N 诉请 + 1 分节 = 3+N → 表头行
+    r += 1                                # 列头行
+    for part in M.get("parts") or []:
+        r += 1                            # 争点板块行
+        for cb in part.get("claim_bases") or []:
+            r += 1                        # 请求权基础头行
+            for e in cb.get("elements") or []:
+                rows[e.get("id")] = r
+                r += 1
+        r += 1                            # 板块小结行
+    return rows
+
+
 ROUTES = {
     "R1": "同高直连：起终点同行，一条横线，零拐角",
     "R2": "跨行折线：横—竖—横，两个拐角，竖段落在栏间通道内",

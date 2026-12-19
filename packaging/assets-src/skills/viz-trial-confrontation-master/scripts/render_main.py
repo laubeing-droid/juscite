@@ -6,16 +6,21 @@
 自由度为零：母线 x 由通道中线定，母线上下端由首末卡中线定，单干 y 由三者共同的中线定。
 视觉照 references/visual-style.md：实心块不描边、卡圆角12、边标签纯文字无底框、
 标题下无横线、深红 #991B1B 实心白字且全图 1–2 处、箭头固定 10px 且 refX 按 cover 算。
+深红只用于真正被强调的决定性要件；0 处或分散态（3+）全图不用红，分散态在结论行明列全部 ID。
+所有用户文字经 html.escape 写入 SVG 文本节点（&<> 照录为文字，不当标签）。
 """
-import json, math, sys, os
+import html, json, math, sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from layout import Geo, columns
+from layout import Geo, columns, emphasis
 from geom import text_w, wrap_w, Rect, verify
 
 BG="#FFFFFF"; INK="#1F2933"; INK2="#6B7280"; NOTE="#9CA3AF"
 LINE="#4B5563"; SOFT="#C3C9D2"; CARD="#F3F4F6"; STEP="#E9ECEF"; RED="#991B1B"
 TITLE_FONT="'方正小标宋简体','FZXiaoBiaoSong-B05S','思源宋体','Source Han Serif SC','Noto Serif CJK SC','华文中宋',serif"
 BODY_FONT="'PingFang SC','Microsoft YaHei','Noto Sans CJK SC','Noto Sans SC','Helvetica Neue',Arial,sans-serif"
+
+def esc(value):
+    return html.escape(str(value), quote=False)
 
 def fillet(pts, r):
     pts=[p for i,p in enumerate(pts) if i==0 or abs(p[0]-pts[i-1][0])>0.4 or abs(p[1]-pts[i-1][1])>0.4]
@@ -92,7 +97,7 @@ class Card:
 def draw(o,c,x,y,h,g,fill,txt=INK,sub=INK2,rx=None,tag=""):
     """data-box 把一张卡的框与它的每一行文字绑在一起，供 check_figure 逐行核对是否落在框内。"""
     rx = 12*g.s if rx is None else rx
-    b = f' data-box="{tag}"' if tag else ''
+    b = f' data-box="{esc(tag)}"' if tag else ''
     # M10 标题不动：卡高再怎么被撑大，标题都贴卡顶，三栏的标题因此在同一水平线上。
     # M11 只有正文在「标题下沿到卡底」这段剩余空间里居中。中轴卡的高度是行组高、
     #     由两侧撑出，正文照顶排会在下方留出一大块空；整卡一起居中则标题会掉下来。
@@ -102,16 +107,40 @@ def draw(o,c,x,y,h,g,fill,txt=INK,sub=INK2,rx=None,tag=""):
     o.append(f'<rect x="{x:.1f}" y="{y:.1f}" width="{c.w:.1f}" height="{h:.1f}" rx="{rx:.1f}" fill="{fill}"{b}/>')
     for ln,by in zip(c.tl,c.tb):
         o.append(f'<text x="{x+g.PAD:.1f}" y="{t_dy+by:.1f}" font-size="{g.FS_T:.1f}" '
-                 f'fill="{txt}" font-weight="700"{b}>{ln}</text>')
+                 f'fill="{txt}" font-weight="700"{b}>{esc(ln)}</text>')
     for ln,by in zip(c.ls,c.bb):
-        o.append(f'<text x="{x+g.PAD:.1f}" y="{b_dy+by:.1f}" font-size="{g.FS:.1f}" fill="{sub}"{b}>{ln}</text>')
+        o.append(f'<text x="{x+g.PAD:.1f}" y="{b_dy+by:.1f}" font-size="{g.FS:.1f}" fill="{sub}"{b}>{esc(ln)}</text>')
     if c.cut:
         o.append(f'<text x="{x+c.w-g.PAD:.1f}" y="{b_dy+c.note_y:.1f}" font-size="{g.FS*0.85:.1f}" '
                  f'fill="{NOTE}" text-anchor="end"{b}>全文见表</text>')
 
+_LAST_CHECK={}
+
+def empty_figure(data,out,s,W):
+    """无有争议待证要件的说明件：不出三栏、不伪造第一项、不用红。"""
+    _LAST_CHECK.clear()
+    _LAST_CHECK.update({"ok":True,"lines":0,"obstacles":0,"groups":0,"cards":0,
+                        "emphasis":{},"scattered":False,"lineEndpoints":[],"empty":True})
+    g=Geo(s); top=28*s
+    title=data.get("title","庭审对抗图")
+    sub=data.get("subtitle","")
+    note=data.get("empty_note","本案无有争议待证的构成要件：不出三栏行组，不伪造第一项。")
+    H=top+110*s
+    o=[f'<text x="{W/2:.0f}" y="{top+34*s:.0f}" font-size="{30*s:.0f}" font-weight="700" fill="{INK}" '
+       f'font-family="{TITLE_FONT}" text-anchor="middle">{esc(title)}</text>',
+       f'<text x="{W/2:.0f}" y="{top+62*s:.0f}" font-size="{13*s:.0f}" fill="{INK2}" text-anchor="middle">{esc(sub)}</text>',
+       f'<text x="{W/2:.0f}" y="{top+96*s:.0f}" font-size="{15*s:.0f}" fill="{INK}" text-anchor="middle">{esc(note)}</text>']
+    body=(f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H:.0f}" viewBox="0 0 {W} {H:.0f}" '
+          f'font-family="{BODY_FONT}"><rect width="{W}" height="{H:.0f}" fill="{BG}"/>')
+    open(out,"w",encoding="utf-8").write(body+"\n".join(o)+"</svg>")
+    print(f"  {out}  {W}×{H:.0f}  无有争议待证要件：说明件（不伪造第一项）")
+    return True
+
 def render(data,out,s=2.2,W=3000):
     data.setdefault("title", "庭审对抗图")
     data.setdefault("subtitle", data.get("case",{}).get("title",""))
+    if not data.get("parts"):
+        return empty_figure(data,out,s,W)
     g=Geo(s); col=columns(W,g,center_ratio=1.0)   # 三栏等宽：法院审查不比两侧大
     xL=col["margin"]; xC=xL+col["left"]+col["gutter"]; xR=xC+col["center"]+col["gutter"]
     laneL=xL+col["left"]+col["gutter"]/2           # 左通道正中
@@ -133,10 +162,10 @@ def render(data,out,s=2.2,W=3000):
 
     top=28*s
     o.append(f'<text x="{W/2:.0f}" y="{top+34*s:.0f}" font-size="{30*s:.0f}" font-weight="700" fill="{INK}" '
-             f'font-family="{TITLE_FONT}" text-anchor="middle">{data["title"]}</text>')
+             f'font-family="{TITLE_FONT}" text-anchor="middle">{esc(data["title"])}</text>')
     st=data.get("stance"); mt=data.get("maturity")
     sub=data["subtitle"] + (f'　·　{st}推演　·　材料成熟度 {mt or "未标"}' if st else "")
-    o.append(f'<text x="{W/2:.0f}" y="{top+62*s:.0f}" font-size="{13*s:.0f}" fill="{INK2}" text-anchor="middle">{sub}</text>')
+    o.append(f'<text x="{W/2:.0f}" y="{top+62*s:.0f}" font-size="{13*s:.0f}" fill="{INK2}" text-anchor="middle">{esc(sub)}</text>')
     head=top+62*s+40*s
     # 立场与材料成熟度写在抬头之上：同一张图，原告向与被告向的读法相反——
     # D1 算的是「提出请求的一方证不出」，那对抗辩方是好消息、对请求方是警报。
@@ -144,25 +173,26 @@ def render(data,out,s=2.2,W=3000):
     rm=data.get("role_map",{})
     for x,w,t,k in [(xL,col["left"],"提出请求的一方","claim"),(xC,col["center"],"法院审查",None),
                     (xR,col["right"],"抗辩的一方","defend")]:
-        o.append(f'<text x="{x+w/2:.0f}" y="{head:.0f}" font-size="{16*s:.0f}" font-weight="700" fill="{INK}" text-anchor="middle">{t}</text>')
+        o.append(f'<text x="{x+w/2:.0f}" y="{head:.0f}" font-size="{16*s:.0f}" font-weight="700" fill="{INK}" text-anchor="middle">{esc(t)}</text>')
         if k and rm.get(k):
-            o.append(f'<text x="{x+w/2:.0f}" y="{head+20*s:.0f}" font-size="{13*s:.0f}" fill="{INK2}" text-anchor="middle">{rm[k]}</text>')
+            o.append(f'<text x="{x+w/2:.0f}" y="{head+20*s:.0f}" font-size="{13*s:.0f}" fill="{INK2}" text-anchor="middle">{esc(rm[k])}</text>')
 
-    for p in data["parts"]:                                   # 规则判定，不靠人标
+    # 同一份快照的强调标记：矩阵带 emphasis 时只消费不算；否则按 D1 判据在中心卡算。
+    scattered = data.get("scattered") if isinstance(data.get("scattered"), bool) else None
+    for p in data["parts"]:
         c=p["center"]
-        cbs=p.get("claim_bases",[])
-        dependent = any(cb.get("norm_type")=="辅助规范" or "不独立存在" in cb.get("concurrence","")
-                        for cb in cbs)          # D1 从属性排除：孳息等从属请求不独立计入决定性要件
-        p["emph"]= (bool(c.get("disputed")) and c.get("burden")=="claim"
-                    and c.get("prospect") in ("低","存疑") and not dependent)
-        p["_hit"]= p["emph"]          # 规则的原始判定，分散态下 emph 会被清掉，这个留着
-    # L4 分散态：判定照算不封顶，算出三处及以上时全图不用深红。
-    # 不能由代码挑出「最要紧的两个」——决定性要件排序按 A2 属于只给方向、
-    # 结论留空等律师填，替他挑就是替他下结论。而 L4 要封的是视觉强调的密度，
-    # 不是断言一个案子只能有两个决定性要件。争点零散的案子硬指一处反而误导。
-    n_emph=sum(1 for p in data["parts"] if p.get("emph"))
-    data["scattered"] = n_emph>2
-    if data["scattered"]:
+        if "input_flag" in p and p.get("input_flag") is not None:
+            hit=bool(p.get("input_flag"))
+        else:
+            hit=emphasis(c, p.get("claim_basis") or c.get("claim_basis"))
+        p["_hit"]=hit
+        p["emph"]=hit
+    raw_hits=[p for p in data["parts"] if p.get("_hit")]
+    n_emph=len(raw_hits)
+    if scattered is None:
+        scattered = n_emph>2
+    data["scattered"] = scattered
+    if scattered:
         for p in data["parts"]: p["emph"]=False
     for p in data["parts"]:
         nl=sum(1 for c in p["cards"] if c["side"]=="claim")
@@ -189,6 +219,8 @@ def render(data,out,s=2.2,W=3000):
         y+=Hg+198*s            # 组间距：组底→下对位线44 →虚线82 →上对位线154 →下组顶198
     Htot=gb_last+104*s     # 末组底→索引表：下对位线44 + 呼吸60，不含组间距
 
+    # 第一遍：全部几何与走线（母线/腿/单干/对位线/标签）都进 paths 与 labels，
+    # 供 G5 自证逐段核对；不穿非端点卡片与边标签。端点只豁免这条线真正的两端。
     for gr in G:
         part,cL,cR,cC,hS,gap,Hg,gy=(gr[k] for k in ("part","cL","cR","cC","hS","gap","Hg","y"))
         st=lambda n: n*hS+(n-1)*gap if n else 0
@@ -220,46 +252,63 @@ def render(data,out,s=2.2,W=3000):
             lane = laneL if side=="L" else laneR
             x_out = xs+col["left"] if side=="L" else xs
             x_in  = (xC-trimC) if side=="L" else (xC+col["center"]+trimC)
+            tags=[f'{part["id"]}{side}{i}' for i in range(len(cards))]
             if len(cards)==1:                                    # 退化：直连，不并母线
                 pts=[(x_out,mids[0]),(lane,mids[0]),(lane,cmid),(x_in,cmid)] \
                     if abs(mids[0]-cmid)>2 else [(x_out,mids[0]),(x_in,cmid)]
-                gr.setdefault("lines",[]).append((pts,"head"))
+                gr.setdefault("lines",[]).append((pts,"head",{tags[0],part["id"]}))
             else:
                 # G4：首尾两条腿与母线必须是同一条连续折线，两个拐角由 fillet 处理。
                 #     两条独立路径端点对接一定缺一块半线宽见方的角（法律关系图已验）。
                 mtop, mbot = min(mids), max(mids)
                 gr.setdefault("lines",[]).append(
-                    ([(x_out,mtop),(lane,mtop),(lane,mbot),(x_out,mbot)],None))
-                for m in mids:                                   # 中间腿：T 字，直线 + 圆点
+                    ([(x_out,mtop),(lane,mtop),(lane,mbot),(x_out,mbot)],None,{tags[0],tags[-1]}))
+                for i,m in enumerate(mids):                      # 中间腿：T 字，直线 + 圆点
                     if abs(m-mtop)>1 and abs(m-mbot)>1:
-                        gr.setdefault("lines",[]).append(([(x_out,m),(lane,m)],None))
+                        gr.setdefault("lines",[]).append(([(x_out,m),(lane,m)],None,{tags[i]}))
                         gr.setdefault("dots",[]).append((lane,m))
-                gr.setdefault("lines",[]).append(([(lane,cmid),(x_in,cmid)],"head"))
+                gr.setdefault("lines",[]).append(([(lane,cmid),(x_in,cmid)],"head",{part["id"]}))
                 if abs(cmid-mtop)>1 and abs(cmid-mbot)>1:
                     gr.setdefault("dots",[]).append((lane,cmid))
-            # 全部走线都进自证，不只末一条：漏检的那几条正是容易被后来改动碰坏的
-            ends={part["id"]}|{f'{part["id"]}{side}{i}' for i in range(len(cards))}
-            for k,(pts,_) in enumerate(gr.get("lines",[])[n0:]):
+            # 全部走线都进自证，不只末一条；每条只豁免它真正相连的端点。
+            for k,(pts,_,ends) in enumerate(gr.get("lines",[])[n0:]):
                 paths.append((f'{part["id"]}{side}#{k}',pts,ends))
+        # 对位线（R8 族）：与走线同一轮进 paths，仅豁免这条线真正相连的两张卡。
+        Ls=[d for d in gr.get("draw",[]) if d[1]<xC]; Rs=[d for d in gr.get("draw",[]) if d[1]>xC]
+        gr["pairs"]=[]
+        for i,(_,lx,ly,lh,tagL) in enumerate(Ls if Rs else []):
+            j=min(i,len(Rs)-1)                      # 反制无对应再回应时，退回与回应相连
+            (_,rx_,ry_,rh,tagR)=Rs[j]
+            above=(i==0)
+            py = (gr["y"]-44*s) if above else (gr["y"]+gr["Hg"]+44*s)
+            y_l = (ly-trimP) if above else (ly+lh+trimP)
+            y_r = (ry_-trimP) if above else (ry_+rh+trimP)
+            pts=[(lx+col["left"]/2,y_l),(lx+col["left"]/2,py),(rx_+col["right"]/2,py),(rx_+col["right"]/2,y_r)]
+            lab = "主张 ↔ 回应" if above else ("反制 ↔ 再回应" if len(Rs)>1 else "反制 ↔ 回应")
+            paths.append((f'pair{part["id"]}-{i}',pts,{tagL,tagR}))
+            gr["pairs"].append((pts,lab,py,above,lx,rx_))
+            lw=text_w(lab,12*s); cxm=(lx+rx_+col["left"])/2
+            ly=py+(-9*s if above else 17*s)
+            labels.append(Rect(cxm-lw/2, ly-0.85*12*s, lw, 12*s*1.07, f'plbl{part["id"]}-{i}'))
 
     bad=verify(rects+labels,paths,pad=2.0)        # 标签框一并作障碍：走线压字与走线穿卡同样不许
     if bad:
         print("  G5 穿越自证未通过："); [print("   ",*b) for b in bad[:8]]; return False
 
     for gr in G:
-        # 战场分隔：极浅灰虚线通栏；分组名用红色小标宋，贴线上沿、左对齐
+        # 战场分隔：极浅灰虚线通栏；分组名贴线上沿、左对齐；深红只给被强调的决定性组
         ry=gr["y"]-116*s
         o.append(f'<line x1="{xL:.0f}" y1="{ry:.1f}" x2="{xR+col["right"]:.0f}" y2="{ry:.1f}" '
                  f'stroke="#DCDFE3" stroke-width="{1.2*s:.1f}" stroke-dasharray="{6*s:.0f} {4*s:.0f}"/>')
         o.append(f'<text x="{xL:.0f}" y="{ry+26*s:.0f}" font-size="{15*s:.0f}" font-weight="700" '
-                 f'fill="{RED}" font-family="{TITLE_FONT}">{gr["part"]["label"]}</text>')
+                 f'fill="{RED if gr["part"].get("emph") else INK2}" font-family="{TITLE_FONT}">{esc(gr["part"]["label"])}</text>')
         cid=gr["part"]["id"]+"C"
         if gr["part"].get("emph"):
             draw(o,gr["cC"],xC,gr["y"],gr["Hg"],g,RED,"#FFFFFF","#FFFFFF",tag=cid)   # 全图唯一深红
         else:
             draw(o,gr["cC"],xC,gr["y"],gr["Hg"],g,STEP,tag=cid)
         for c,xs,yy,hh,tg in gr.get("draw",[]): draw(o,c,xs,yy,hh,g,CARD,tag=tg)
-        for pts,kind in gr.get("lines",[]):
+        for pts,kind,_ends in gr.get("lines",[]):
             red = bool(gr["part"].get("emph"))          # 深红整束：进入决定性要件的走线
             mk_=(' marker-end="url(#r)"' if red else ' marker-end="url(#a)"') if kind=="head" else ''
             ST = SR if red else S
@@ -268,28 +317,18 @@ def render(data,out,s=2.2,W=3000):
         dotr = (SWe if gr["part"].get("emph") else SWc)*2
         for dx,dy in gr.get("dots",[]):
             o.append(f'<circle cx="{dx:.1f}" cy="{dy:.1f}" r="{dotr:.1f}" fill="{dotc}"/>')
-        # 对位线：第 i 对的左右两张卡互相对应（主张↔回应、反制↔再回应）
-        Ls=[d for d in gr.get("draw",[]) if d[1]<xC]; Rs=[d for d in gr.get("draw",[]) if d[1]>xC]
-        for i,(_,lx,ly,lh,_t) in enumerate(Ls if Rs else []):     # 右侧空则无对位可言
-            j=min(i,len(Rs)-1)                      # 反制无对应再回应时，退回与回应相连
-            (_,rx_,ry_,rh,_t2)=Rs[j]
-            above=(i==0)
-            py = (gr["y"]-44*s) if above else (gr["y"]+gr["Hg"]+44*s)
-            y_l = (ly-trimP) if above else (ly+lh+trimP)
-            y_r = (ry_-trimP) if above else (ry_+rh+trimP)
-            pts=[(lx+col["left"]/2,y_l),(lx+col["left"]/2,py),(rx_+col["right"]/2,py),(rx_+col["right"]/2,y_r)]
-            lab = "主张 ↔ 回应" if above else ("反制 ↔ 再回应" if len(Rs)>1 else "反制 ↔ 回应")
+        for pts,lab,py,above,lx,rx_ in gr.get("pairs",[]):
             o.append(f'<path d="{fillet(pts,R)}" stroke="{SOFT}" stroke-width="{SWp:.2f}" fill="none" '
                      f'stroke-linejoin="round" marker-start="url(#b)" marker-end="url(#p)"/>')
             o.append(f'<text x="{(lx+rx_+col["left"])/2:.0f}" y="{py+(-9*s if above else 17*s):.0f}" '
-                     f'font-size="{12*s:.0f}" fill="{NOTE}" text-anchor="middle">{lab}</text>')
+                     f'font-size="{12*s:.0f}" fill="{NOTE}" text-anchor="middle">{esc(lab)}</text>')
         for lab,lx0,ly,an,FSe in gr.get("labels",[]):      # 位置在布局阶段算好并已过穿越自证
             o.append(f'<text x="{lx0:.0f}" y="{ly:.0f}" font-size="{FSe:.0f}" '
-                     f'font-weight="600" fill="{INK2}" text-anchor="{an}">{lab}</text>')
+                     f'font-weight="600" fill="{INK2}" text-anchor="{an}">{esc(lab)}</text>')
 
     # ---------- 索引表：照参考图的做法 ----------
     # 圆角细框；标题居中在框内顶部，其下一条横线；列头加粗无底色，其下一条横线；
-    # 行间不划线；结论用深红实心块放在框外右下。
+    # 行间不划线；结论用深红实心块放在框外右下（仅 1–2 处强调时；分散态/0 处不用红）。
     PADT=14*s          # 表框顶到标题的留白
     INSET=26*s        # 横线与文字共用同一内缩，列全部落在线内
     Wc=(xR+col["right"])-xL
@@ -316,30 +355,34 @@ def render(data,out,s=2.2,W=3000):
     cy_+=14*s
     o.append(f'<line x1="{x_in0:.0f}" y1="{cy_:.1f}" x2="{x_in0+Wi:.1f}" y2="{cy_:.1f}" '
              f'stroke="{SOFT}" stroke-width="{1.2*s:.1f}"/>')
-    BURDEN={"claim":"提出请求的一方","defend":"抗辩的一方"}
+    BURDEN={"claim":"提出请求的一方","defend":"抗辩的一方","unknown":"未标"}
     for p in data["parts"]:
         c=p["center"]; cy_+=rowh
-        cells=[p["id"], c["title"], BURDEN.get(c.get("burden"),"—"), c.get("prospect","—"), f'分析表 {p.get("ref","—")} 行']
+        where = (f'分析表第{p["row"]}行·{p.get("ref","—")}' if p.get("row") else f'{p.get("ref","—")}')
+        cells=[p["id"], c["title"], BURDEN.get(c.get("burden"),"—"), c.get("prospect","—"), where]
         for (t,(h,w,al)),x0 in zip(zip(cells,COLS),xs_):
             ax = x0 if al=="start" else (x0+w*Wi/2 if al=="middle" else x0+w*Wi)
             # 分散态不作单点强调：图上不标，母表也不标，两边同一条纪律
-            fill = RED if (h=="编号" and p.get("_hit") and not data.get("scattered")) else INK2
+            fill = RED if (h=="编号" and p.get("emph") and not data.get("scattered")) else INK2
             fam  = f' font-family="{TITLE_FONT}" font-weight="700"' if h=="编号" else ""
             txt  = wrap_w(str(t), w*Wi-14*s, 13*s)[0]
             o.append(f'<text x="{ax:.0f}" y="{cy_:.0f}" font-size="{13*s:.0f}" fill="{fill}" '
-                     f'text-anchor="{al}"{fam}>{txt}</text>')
+                     f'text-anchor="{al}"{fam}>{esc(txt)}</text>')
     ey=tbl_y+tbl_h+26*s
     emph=[p for p in data["parts"] if p.get("emph")]
     # 决定性要件可有两处（L4 上限内），结论条要全部列出。真实运行记录：索引表两处都标红，
     # 结论条却只报第一处，图表内部自相矛盾。
-    concl = ('决定性要件 · ' + ' ／ '.join((p.get("concl") or p["label"]) for p in emph) if emph else
-             (f'决定性要件 {n_emph} 处，争点分散：' + " / ".join(p["id"] for p in data["parts"] if p.get("_hit"))
-              if data.get("scattered") else ""))
+    if emph:
+        concl = '决定性要件 · ' + ' ／ '.join((p.get("concl") or p["label"]) for p in emph)
+    elif data.get("scattered"):
+        concl = f'决定性要件 {n_emph} 处，争点分散：' + " / ".join(p.get("ref") or p["id"] for p in raw_hits)
+    else:
+        concl = ""
     # T6 图例三行整宽排在上，结论条另起一行排在其下，两者纵向分开——
     # 挤在同一行放不下：图例本身就占满幅宽，分散态下结论条又要列出全部编号，
     # 一路向左压到图例上去（实测四处决定性要件时压住两行）。
     LEG_H = (80 if data.get("scope_note") else 60)*s
-    if concl:
+    if emph:
         # 宽度由文字反解，不写死比例：标题变长时钉死的 0.46 会让字溢出红块
         fs = 16*s
         while fs > 12*s and text_w(concl,fs)+56*s > Wc: fs -= 0.5*s
@@ -347,25 +390,39 @@ def render(data,out,s=2.2,W=3000):
         cw=min(Wc, max(Wc*0.46, text_w(concl,fs)+56*s)); cx=xL+Wc-cw
         o.append(f'<rect x="{cx:.0f}" y="{cy:.0f}" width="{cw:.0f}" height="{50*s:.0f}" rx="{10*s:.0f}" fill="{RED}"/>')
         o.append(f'<text x="{cx+cw/2:.0f}" y="{cy+32*s:.0f}" font-size="{fs:.0f}" font-weight="700" '
-                 f'fill="#FFFFFF" text-anchor="middle">{concl}</text>')
+                 f'fill="#FFFFFF" text-anchor="middle">{esc(concl)}</text>')
+    elif concl:
+        # 分散态：全图不用红，结论行明列全部命中 ID
+        fs = 15*s
+        while fs > 11*s and text_w(concl,fs) > Wc: fs -= 0.5*s
+        o.append(f'<text x="{xL:.0f}" y="{ey+LEG_H+26*s:.0f}" font-size="{fs:.0f}" font-weight="700" '
+                 f'fill="{INK}">{esc(concl)}</text>')
+    legend_head = ("深红＝决定性要件与其走线 ｜ " if emph else
+                   ("本案命中三处以上，按分散态出图：不作单点强调，决定性要件逐项见表 ｜ " if data.get("scattered")
+                    else "本图无深红强调（0 处）｜ "))
     o.append(f'<text x="{xL:.0f}" y="{ey+20*s:.0f}" font-size="{12*s:.0f}" fill="{NOTE}">'
              + ("本图只呈现客观研判，攻防着力点与诉请设计不进此图 ｜ " if data.get("stance") else "")
-             + f'判据：有争议 × 客观证明责任在提出请求的一方 × 现有证据未达证明标准，三条同时命中即决定性要件</text>')
+             + '判据：有争议 × 客观证明责任在提出请求的一方 × 现有证据未达证明标准，三条同时命中即决定性要件</text>')
     o.append(f'<text x="{xL:.0f}" y="{ey+40*s:.0f}" font-size="{12*s:.0f}" fill="{NOTE}">'
-             + ("本案命中三处以上，按分散态出图：不作单点强调，决定性要件逐项见表 ｜ "
-                if data.get("scattered") else "深红＝决定性要件与其走线 ｜ ")
-             + f'浅灰双向线＝四段对位 ｜ 通栏虚线＝对抗部分分界 ｜ 详细内容见 Excel 母表</text>')
+             + legend_head
+             + '浅灰双向线＝四段对位 ｜ 通栏虚线＝对抗部分分界 ｜ 详细内容见 Excel 母表</text>')
     if data.get("scope_note"):
         # S2 材料不全是庭前常态，但必须写在图上。不写，读图的人会默认它看过全部卷宗。
         o.append(f'<text x="{xL:.0f}" y="{ey+60*s:.0f}" font-size="{12*s:.0f}" font-weight="700" fill="{INK}">'
-                 f'{data["scope_note"]}　该部分攻防以未获取留位，不作对方未主张处理</text>')
-    Htot=ey+LEG_H+(50*s if concl else 0)+30*s
+                 f'{esc(data["scope_note"])}　该部分攻防以未获取留位，不作对方未主张处理</text>')
+    Htot=ey+LEG_H+(50*s if emph else 0)+30*s
 
     body=(f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{Htot:.0f}" viewBox="0 0 {W} {Htot:.0f}" '
           f'font-family="{BODY_FONT}"><rect width="{W}" height="{Htot:.0f}" fill="{BG}"/><defs>{mk}{mkr}{mkp}{mkb}</defs>')
     open(out,"w",encoding="utf-8").write(body+"\n".join(o)+"</svg>")
     print(f"  {out}  {W}×{Htot:.0f}  比 {W/Htot:.3f}  行组 {len(G)}  卡片 {len(rects)}")
     print(f"  G5 穿越自证通过：{len(paths)} 段走线，0 处穿过非端点卡片或边标签（障碍 {len(rects)+len(labels)} 块）")
+    _LAST_CHECK.clear()
+    _LAST_CHECK.update({"ok":True,"lines":len(paths),"obstacles":len(rects)+len(labels),
+                        "groups":len(G),"cards":len(rects),
+                        "emphasis":{p.get("ref"):bool(p.get("_hit")) for p in data["parts"]},
+                        "scattered":bool(data.get("scattered")),
+                        "lineEndpoints":[{"id":pid,"endpoints":sorted(ends)} for pid,_,ends in paths]})
     return True
 
 if __name__=="__main__":
@@ -384,4 +441,10 @@ if __name__=="__main__":
             _stream.reconfigure(encoding="utf-8")
         except Exception:
             pass
-    sys.exit(0 if render(json.load(open(sys.argv[1],encoding="utf-8-sig")), sys.argv[2]) else 1)
+    _ok=render(json.load(open(sys.argv[1],encoding="utf-8-sig")), sys.argv[2])
+    if _ok:
+        try:
+            json.dump(_LAST_CHECK, open(os.path.splitext(sys.argv[2])[0]+".check.json","w",encoding="utf-8"), ensure_ascii=False, indent=1)
+        except OSError:
+            pass
+    sys.exit(0 if _ok else 1)

@@ -26,16 +26,20 @@ import { mountCourseware } from './client/upstream/viz-courseware.js'
     // P09-W05（A0414）：在 jv-tabs nav 后加按钮「呈报简表」，置 state nlvTab='brief'，
     // 渲染 BriefSection（事实/争点选择→生成→导出→预览/下载）；默认仍为可视化图件页。
     // P13-W179：加第三个页签「课件画布」→ CoursewareSection（建 job → mountCourseware 挂原 V7 画布）。
+    // P09-W51（A1158）：在 jv-tabs nav 后加按钮「对抗主图」，置 state nlvTab='confrontation'，
+    // 渲染 ConfrontationSection（选底稿→viz/start pipeline.py→各阶段真实状态→产物下载/失败格式标红）。
     const [nlvTab,setNlvTab]=useState('main')
     const nav=h('nav',{className:'jv-tabs','aria-label':'可视化视图'},
       h('button',{type:'button','aria-pressed':nlvTab==='main',onClick:()=>setNlvTab('main')},'可视化图件'),
       h('button',{type:'button','aria-pressed':nlvTab==='brief',onClick:()=>setNlvTab('brief')},'呈报简表'),
-      h('button',{type:'button','aria-pressed':nlvTab==='courseware',onClick:()=>setNlvTab('courseware')},'课件画布'))
-    if(caseId&&closed!==caseId&&nlvTab!=='brief'&&nlvTab!=='courseware')return h(React.Fragment,null,nav,h(case-ref,{caseId,key:caseId,onClose:()=>setClosed(caseId)}))
+      h('button',{type:'button','aria-pressed':nlvTab==='courseware',onClick:()=>setNlvTab('courseware')},'课件画布'),
+      h('button',{type:'button','aria-pressed':nlvTab==='confrontation',onClick:()=>setNlvTab('confrontation')},'对抗主图'))
+    if(caseId&&closed!==caseId&&nlvTab!=='brief'&&nlvTab!=='courseware'&&nlvTab!=='confrontation')return h(React.Fragment,null,nav,h(case-ref,{caseId,key:caseId,onClose:()=>setClosed(caseId)}))
     return h(React.Fragment,null,
       nav,
       nlvTab==='brief'?h(BriefSection,{key:'brief-'+props?.activeThreadId,threadId:props?.activeThreadId,caseId}):
       nlvTab==='courseware'?h(CoursewareSection,{key:'courseware-'+props?.activeThreadId,threadId:props?.activeThreadId,caseId}):
+      nlvTab==='confrontation'?h(ConfrontationSection,{key:'confrontation-'+props?.activeThreadId,threadId:props?.activeThreadId,caseId}):
       h(React.Fragment,null,
       props?.navigationTarget?.caseId||props?.caseId?h('button',{onClick:()=>setClosed(null)},'返回本案可视化板'):
         h('form',{className:'jv-page',onSubmit:e=>{e.preventDefault();setClosed(null);setEntered(e.currentTarget.elements.caseId.value.trim())}},
@@ -251,6 +255,148 @@ import { mountCourseware } from './client/upstream/viz-courseware.js'
         ...[...task.files||[]].map(name=>h('button',{key:name,onClick:()=>act(()=>download(name))},'下载 '+name)),
         h('ul',null,...[...r?.checks||[]].map(row=>h('li',{key:row.name},row.name+' · '+(row.warn?'提示':row.ok?'通过':'失败')+' · '+row.msg))),
         h('details',null,h('summary',null,'本次运行完整 JSON'),h('pre',{style:{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}},JSON.stringify(task,null,2)))))
+  }
+  /* P09-W51（A1158/A1312）：对抗主图页签。
+   * 底稿选择下拉 → GET /api/juscite-cases/facts/claims（按 caseId 过滤；缺来源引用不上图、
+   * 决定性>2 具名拒绝）→ 律师勾选确认 → viz/start（固定 skill/script，trialSpec 传投影矩阵）
+   * → 轮询 viz/status：viz_STAGE 各阶段真实状态（check_claims/to_figure/render_main/
+   * check_figure/cross_check）+ viz_RESULT 逐格式状态（单格式失败标红说明，不整体静默）
+   * → 产物 viz/artifact 下载与预览；运行中可取消（viz/cancel）；完整 JSON 留在本页。 */
+  function ConfrontationSection({caseId, threadId}){
+    const [data,setData]=useState(null)
+    const [selected,setSelected]=useState('')
+    const [requestedFormats,setRequestedFormats]=useState('2')
+    const [agreed,setAgreed]=useState(false)
+    const [task,setTask]=useState(null)
+    const [preview,setPreview]=useState('')
+    const [busy,setBusy]=useState(false),[starting,setStarting]=useState(false)
+    const [error,setError]=useState(''),[notice,setNotice]=useState('')
+    const active=task?.status==='running'
+    const query=runId=>new URLSearchParams({threadId:String(threadId||''),runId:String(runId||'')})
+    const rawRequest=async(url,method='GET',body)=>{
+      const response=await (window.jusciteRuntimeRequest||window.dsGui.runtimeRequest)(url,method,body===undefined?undefined:JSON.stringify(body))
+      let value;try{value=JSON.parse(response.body||'{}')}catch{value={}}
+      return {ok:response.ok,status:response.status,value}
+    }
+    const load=async()=>{
+      if(!caseId){setError('请先输入案件编号/打开本案案件页（按 caseId 读取事实底稿判断）');return}
+      setBusy(true);setError('');setNotice('')
+      try{
+        const r=await rawRequest('/v1/dsh/plugin-api/api/juscite-cases/facts/claims?caseId='+encodeURIComponent(caseId),'GET')
+        if(!r.ok||r.value.ok===false)throw new Error(r.value.message||r.value.error||r.value.code||'事实底稿判断读取失败')
+        setData(r.value)
+        if(!r.value.claims?.length)setNotice('本案事实底稿暂无诉请判断；先到 cases 事实底稿页填三标与来源引用。')
+      }catch(e){setError(e.message)}finally{setBusy(false)}
+    }
+    useEffect(()=>{load()},[caseId])
+    useEffect(()=>{
+      if(!active)return
+      let stopped=false,timer
+      const tick=async()=>{
+        try{
+          const value=await api('viz/status?'+query(task.runId))
+          if(stopped)return
+          setTask(value)
+          if(value.status==='running')timer=setTimeout(tick,450)
+        }catch(e){if(!stopped)setError(e.message)}
+      }
+      tick()
+      return ()=>{stopped=true;clearTimeout(timer)}
+    },[task?.runId,active])
+    const svgName=(task?.files||[]).find(name=>name.endsWith('.svg'))
+    useEffect(()=>{
+      let stopped=false
+      if(!svgName||!task?.runId)return
+      api('viz/artifact?'+query(task.runId)+'&encoding=base64&name='+encodeURIComponent(svgName))
+        .then(value=>{if(!stopped)setPreview('data:image/svg+xml;base64,'+value.contentBase64)})
+        .catch(e=>{if(!stopped)setError(e.message)})
+      return ()=>{stopped=true}
+    },[svgName,task?.runId])
+    const rejection=data?.rejection||(data?.violations?.length?{code:data.violations[0].code,message:data.violations[0].message}:null)||null
+    const stages=(()=>{
+      const rows=[]
+      for(const line of String(task?.stdoutTail||'').split(/\r?\n/)){
+        if(!line.startsWith('viz_STAGE '))continue
+        try{rows.push(JSON.parse(line.slice('viz_STAGE '.length)))}catch{}
+      }
+      const last={};for(const row of rows)last[row.stage]=row
+      return last
+    })()
+    const result=(()=>{
+      let value=null
+      for(const line of String(task?.stdoutTail||'').split(/\r?\n/)){
+        if(!line.startsWith('viz_RESULT '))continue
+        try{value=JSON.parse(line.slice('viz_RESULT '.length))}catch{}
+      }
+      return value
+    })()
+    async function generate(){
+      if(!threadId){setError('请先选择已绑定工作区的对话后再生成');return}
+      if(rejection){setError((rejection.code||'decisive_limit_exceeded')+': '+(rejection.message||rejection.error||'当前底稿不可出图'));return}
+      if(!data?.trialInput){setError('当前底稿没有可出图的判断（或事实底稿未加载）');return}
+      setStarting(true);setError('');setNotice('');setTask(null);setPreview('')
+      try{
+        const started=await api('viz/start',{threadId,confirmed:agreed,skill:'viz-trial-confrontation-master',script:'scripts/pipeline.py',trialSpec:{matrix:data.trialInput,formats:requestedFormats}})
+        setTask({runId:started.runId,status:'running',stdoutTail:'',stderrTail:'',files:[]})
+        setAgreed(false)
+      }catch(e){setError(e.message)}finally{setStarting(false)}
+    }
+    async function cancel(){if(!task?.runId)return;try{setTask(await api('viz/cancel',{threadId,runId:task.runId}))}catch(e){setError(e.message)}}
+    async function download(name){
+      try{
+        const value=await api('viz/artifact?'+query(task.runId)+'&encoding=base64&name='+encodeURIComponent(name))
+        const bytes=Uint8Array.from(atob(value.contentBase64),c=>c.charCodeAt(0))
+        const url=URL.createObjectURL(new Blob([bytes]))
+        const link=document.createElement('a');link.href=url;link.download=name.split('/').at(-1);link.click()
+        setTimeout(()=>URL.revokeObjectURL(url),3000)
+      }catch(e){setError(e.message)}
+    }
+    const labelFor={claim:'请求方',defend:'抗辩方',neutral:'中立',unknown:'未定'}
+    const chosen=(data?.claims||[]).find(c=>(selected||'all')==='all'||c.claimId===selected)
+    return h('section',{className:'jv-page jv-confrontation','aria-label':'对抗主图','data-confrontation-section':true},
+      h('header',{className:'jv-header'},h('div',null,h('h1',null,'庭审对抗主图（三栏）'),
+        h('p',null,'从事实底稿的判断三标投影生成：左=提出请求的一方·中=法院审查·右=抗辩的一方；深红只作视觉标记、不证事实，未确认不出胜率或确定结论。一条命令跑 check_claims→to_figure→render_main→check_figure→cross_check。')),
+        h('button',{type:'button',disabled:busy,onClick:load},busy?'读取中…':'重读底稿判断')),
+      !caseId&&h('p',{className:'jv-empty'},'请先输入案件编号并打开本案可视化板（或选择已绑定案件的对话）。'),
+      data&&h('label',{className:'jv-field'},'底稿选择',
+        h('select',{'aria-label':'底稿选择',value:selected,onChange:e=>setSelected(e.target.value)},
+          h('option',{value:''},'整份底稿（'+data.claims.length+' 条判断'+(data.trialInput?'':' · 不可出图')+'）'),
+          data.claims.map(c=>h('option',{key:c.claimId,value:c.claimId},c.claimId+' · '+(c.item||'（未填事项）')+(c.sourceGap?'（缺来源）':''))))),
+      data&&h('div',{'data-claims-summary':true,className:'jv-muted'},
+        (data.groups||[]).map(g=>h('span',{key:g.group,'data-claim-group':g.group,style:{marginRight:12,color:g.over?'var(--ds-danger)':'inherit',fontWeight:g.over?700:400}},
+          g.group+' · 决定性 '+g.decisive+'/'+(g.limit||2)+(g.over?'（>2 请裁剪）':''))),
+        (data.excluded||[]).length>0&&h('span',{'data-source-gaps':data.excluded.length,style:{color:'var(--ds-danger)'}},'缺口（不上图）：'+data.excluded.map(x=>x.claimId).join('、')),
+        data.checkFacts&&!data.checkFacts.ok&&h('span',{'data-check-facts':true,style:{color:'var(--ds-danger)',display:'block'}},'措辞检查：'+data.checkFacts.violations.map(v=>v.message).join('；'))),
+      chosen&&h('p',{'data-claim-detail':chosen.claimId,className:'jv-muted'},chosen.claimId+' · 立场 '+(labelFor[chosen.stance]||chosen.stance)+' · 置信分档 '+chosen.confidenceTier+' · 方向 '+chosen.direction+' · 来源引用 '+(chosen.sourceRef||'（缺）')+' · 决定性 '+(chosen.decisive?'是':'否')),
+      rejection&&h('p',{role:'alert','data-rejection':rejection.code,className:'jv-error'},(rejection.code||'decisive_limit_exceeded')+'：'+(rejection.message||rejection.error||'当前底稿不可出图；请先裁剪/补来源引用')) ,
+      h('div',{className:'jv-actions'},
+        h('label',{className:'jv-field',style:{margin:0}},'交付物',
+          h('select',{'aria-label':'交付物格式',value:requestedFormats,disabled:active||starting,onChange:e=>setRequestedFormats(e.target.value)},
+            h('option',{value:'2'},'对抗图 SVG（默认）'),
+            h('option',{value:'1,2'},'分析表 Excel + 对抗图 SVG'),
+            h('option',{value:'全部'},'全部（Excel + SVG + PNG）'))),
+        h('label',{className:'jv-check'},h('input',{type:'checkbox','data-agree-confrontation':true,'aria-label':'确认运行对抗图管线',checked:agreed,onChange:e=>setAgreed(e.target.checked)}),'已核实本稿，同意在本机运行随包对抗图管线（不联网、不代作法律结论）'),
+        h('button',{type:'button',className:'jv-primary',disabled:starting||active||!agreed||!data||!!rejection,'data-generate-confrontation':true,onClick:generate},starting||active?'正在生成…':'生成三栏主图'),
+        active&&h('button',{type:'button',disabled:false,'data-cancel-confrontation':true,onClick:cancel},'取消生成')),
+      error&&h('p',{role:'alert',className:'jv-error'},error),
+      notice&&h('p',{role:'status',className:'jv-notice'},notice),
+      task&&h('div',{'data-trial-run':task.runId},
+        h('p',{role:'status'},'本次运行 · '+String(task.status||'')+(task.error?'（'+task.error+'）':'')),
+        Object.entries(stages).length>0&&h('ul',{'data-trial-stages':true},
+          ['ingest','claims_count','check_claims','build_matrix','to_figure','render_main','rasterize','cross_check','check_figure'].map(name=>{
+            const row=stages[name]
+            return h('li',{key:name,'data-stage':name,'data-stage-status':row?row.status:'not_reached'},name+'：'+(row?row.status:'未达'))
+          })),
+        result&&h('div',{'data-trial-formats':true},
+          Object.entries(result.formats||{}).map(([fmt,row])=>h('p',{key:fmt,'data-trial-format':fmt,'data-trial-status':row.status,
+            role:row.status==='failed'?'alert':undefined,style:row.status==='failed'?{color:'var(--ds-danger)',fontWeight:700}:undefined},
+            fmt+'：'+row.status+(row.code?'（'+row.code+'）':'')+(row.error?' · '+row.error:''))),
+          result.checks&&Object.entries(result.checks).map(([name,row])=>h('p',{key:'c-'+name,'data-trial-check':name,'data-trial-check-status':row.status,
+            ...(row.status==='failed'?{style:{color:'var(--ds-danger)',fontWeight:700}}:{className:'jv-muted'})},name+'：'+row.status+(row.code?'（'+row.code+'）':'')))),
+        preview&&h('div',{className:'jv-canvas'},h('img',{src:preview,alt:'对抗主图预览'})),
+        (task.files||[]).filter(name=>name.startsWith('out/')).length>0&&h('div',{className:'jv-downloads'},
+          task.files.filter(name=>name.startsWith('out/')).map(name=>h('button',{type:'button',key:name,'data-trial-artifact':name,onClick:()=>download(name)},'下载 '+name.split('/').at(-1)))),
+        h('details',null,h('summary',null,'本次运行完整 JSON'),h('pre',{style:{whiteSpace:'pre-wrap',overflowWrap:'anywhere',maxHeight:320,overflow:'auto'}},JSON.stringify({task,result},null,2)))))
   }
   function LegacyVizPage({threadId}) {
     const [solver,showSolver]=useState(false)

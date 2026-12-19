@@ -1,7 +1,7 @@
 # assets-src 正本哈希基线（issue #6 批1-01 资产正本化；sha256sum 格式，仓库根 `sha256sum -c` 可验）
 # 正本=packaging/assets-src（git 管辖）；排除 __pycache__/.pyc；单文件上限 50MB（>52428800B 拒收）
 # 公共脱敏运行依赖=vendor/anonymizer-runtime（离线stage缓存；来源与版本见packaging/anonymizer-runtime-lock.json，保留各原许可）；NER/OCR私有模型不入册不随包
-# 20983 files, 1265624253 bytes
+# 20983 files, 1265644087 bytes
 51510a6e63c59a35d8a47fbaebdfb01bcc39c4ec7c8fc914f8839e9f2428c838  packaging/assets-src/anonymizer-runtime/dsh-bundle/SOURCE.md
 7992a39d6cde5e050eb78461a8bf9ad986175a94826e835c110b3967290bd249  packaging/assets-src/anonymizer-runtime/dsh-bundle/client/client.js
 6128720f70e860f58550266318ba9ce5f46b282de6fe9adaa78b78cd0592857c  packaging/assets-src/anonymizer-runtime/dsh-bundle/cordis.patch.yml
@@ -20260,7 +20260,7 @@ f344d956e6eb7c5f7a55ebc526f11cda447fab6a8dbfab080ce644e45bb0f9d5  packaging/asse
 8486a10c4393cee1c25392769ddd3b2d6c242d6ec7928e1414efff7dfb2f07ef  packaging/assets-src/skills/viz-trial-confrontation-master/LICENSE.txt
 ad2ec142c595ce9168eca9720cd71f478206a8c412811df19a147a83cae81151  packaging/assets-src/skills/viz-trial-confrontation-master/README.md
 d8d5e35a6a0c049f928f325a0e1281a988edd129964f6c8402dd4fc2fb3aa2db  packaging/assets-src/skills/viz-trial-confrontation-master/SKILL.md
-83b23c9e7edc58be24c28d0180181f59a8ad214f103f4f8476301a193bbfcae8  packaging/assets-src/skills/viz-trial-confrontation-master/SOURCE.md
+90b4099763af4810578bb3e582bea06f44d787014de690612f4a648172624c93  packaging/assets-src/skills/viz-trial-confrontation-master/SOURCE.md
 04f49f217bd45907f5eebc00c69ac236375b596e11d6f086128b5f85a026feca  packaging/assets-src/skills/viz-trial-confrontation-master/docs/adr/0001-no-sub-figures.md
 86624d16bed3b58f59e0653e9659670f9ce9a218cd640969167a4a7c08e89a22  packaging/assets-src/skills/viz-trial-confrontation-master/docs/adr/0002-not-for-the-court.md
 86739bd0e699022927158343bbfa7279c2ee6c1d1fd47432815e6fad441ad073  packaging/assets-src/skills/viz-trial-confrontation-master/docs/adr/0003-judgement-with-tags.md
@@ -20275,23 +20275,23 @@ d1075b3551f2746548b17ed770db806d705e85b6b85db044e9704bce9c2a2e2f  packaging/asse
 c73597ab3c4c867a398c4746cf5baf7b641dd4e583477f52d9727e05ac75db8b  packaging/assets-src/skills/viz-trial-confrontation-master/references/faq.md
 0354b09f8b3e1bc6d0166375b45077ad32e830b957d9d1e75d181c4525c6ec31  packaging/assets-src/skills/viz-trial-confrontation-master/references/intake.md
 4f5cb26de87b5e8f0b3b6dbf6bec7f8a952675af16fe3478c05e6647e39038cc  packaging/assets-src/skills/viz-trial-confrontation-master/references/layout-constraints.md
-ae6e9ae8fbf567d8e2d10217adacb77fed5f69facd3d7bd209d5fdcec17f39f5  packaging/assets-src/skills/viz-trial-confrontation-master/scripts/_cli_errors.py
-8cba7a3e51d5a6c5d6d4287ea21a5738052bfdb813938bebe752bda5466adef7  packaging/assets-src/skills/viz-trial-confrontation-master/scripts/build_matrix.py
-34ae815bf8d8326b6fa87a231ab2844b34d8b7d692ab55728ff91e10d18d65c6  packaging/assets-src/skills/viz-trial-confrontation-master/scripts/check_claims.py
-bd649d0c459fb598089b58def59982224dcc977147eeef04a60cda78ac95bc2e  packaging/assets-src/skills/viz-trial-confrontation-master/scripts/check_figure.py
+8fe38c3dc395730d7441ebc9d526d2e891ffa049800be5ea7e6d14fc0aba7af6  packaging/assets-src/skills/viz-trial-confrontation-master/scripts/_cli_errors.py
+83bed607091143b4d3595c332b78da6a290166d8ec95b1a5a0501da2128a56dc  packaging/assets-src/skills/viz-trial-confrontation-master/scripts/build_matrix.py
+27250a24800bfb7c31b673bf32ebc1e19e5991dee28eb941cf4ce9e42fdff2b1  packaging/assets-src/skills/viz-trial-confrontation-master/scripts/check_claims.py
+f5f1da43ee73febf16babddaed5146b59275e210cd76dc2cff6c8a2f92d8209c  packaging/assets-src/skills/viz-trial-confrontation-master/scripts/check_figure.py
 96adb2d5a54795df66fea64adc3a364bcbf84272beacef75a92e720ebbb276e2  packaging/assets-src/skills/viz-trial-confrontation-master/scripts/geom.py
 aed6be396ca496bc4b08ae4071088c342286bf73301df156de7c96cfbb06ed5a  packaging/assets-src/skills/viz-trial-confrontation-master/scripts/ingest.py
-dc18e5e06df53d52f7e18b66b1408e55c80a5634a35fde8e82c6fb318fce9c24  packaging/assets-src/skills/viz-trial-confrontation-master/scripts/layout.py
-e44b44e067852b1a788b9adf73c5b4f76aec2b97ae24768b83ddf8e721cec08f  packaging/assets-src/skills/viz-trial-confrontation-master/scripts/pipeline.py
+e122d8d72fe4d15c3e033b6c572952d971283265b6025c65554cc43782b61a34  packaging/assets-src/skills/viz-trial-confrontation-master/scripts/layout.py
+2e05a70843f71ea3a6d8c40c39f7d6066b23a0da75086ecfba4e475fe27552e0  packaging/assets-src/skills/viz-trial-confrontation-master/scripts/pipeline.py
 3d665f701a1a8a2dc0609b91c4cea141ffce1a529d80f3dc75402b65cf3dc344  packaging/assets-src/skills/viz-trial-confrontation-master/scripts/raster_fallback.py
 c9418c19feb7b2739851f99f47f3ada745965761fe7a06ea722bd26f84804f32  packaging/assets-src/skills/viz-trial-confrontation-master/scripts/rasterize.py
-1e479d97f8cf4f3feee1721f4a1fb22d59476663711211a9146ce211b3e556b0  packaging/assets-src/skills/viz-trial-confrontation-master/scripts/render_main.py
-9552b653958cef6acd0f54d26263da94b5572a6401075e78c63b42a1774da8d0  packaging/assets-src/skills/viz-trial-confrontation-master/scripts/to_figure.py
+61636092ed5d811edc1071c2117ae671829258d07c2f6939cdbe03e73d3d42a9  packaging/assets-src/skills/viz-trial-confrontation-master/scripts/render_main.py
+7bae58a7c93efc0f18ed963672b0333683c66fabaf05a5e43fd253c01ace1b83  packaging/assets-src/skills/viz-trial-confrontation-master/scripts/to_figure.py
 69545b9f9d0b52afe6f2e7f1d9d38c94463434f603ece42a53e58d89771c96f6  packaging/assets-src/skills/viz-trial-confrontation-master/tests/arrow_geom_check.py
 4484a8890a275d9807b77e40b606c130bb5312f66e4ec6d47a710c335b3feace  packaging/assets-src/skills/viz-trial-confrontation-master/tests/break_tests.py
 e9b168de8a050a2a2edb680c762538d89c0c6593f8279a0d4968ceed22de4e63  packaging/assets-src/skills/viz-trial-confrontation-master/tests/cli_checks.py
 77fce536adda4b39e61fe532ae39736c1db591fc2d1085a8ce98a60aa0f8054b  packaging/assets-src/skills/viz-trial-confrontation-master/tests/coverage_checks.py
-54a896eb4e244197fd0297d5eb0bea3b93290f72aa0caee91c1212eaa6e81f72  packaging/assets-src/skills/viz-trial-confrontation-master/tests/cross_check.py
+1f53ff069ffad6e2281bf885649d80293a8be8f9b49ad4d4ae1a2edc9109f021  packaging/assets-src/skills/viz-trial-confrontation-master/tests/cross_check.py
 a748842a551f5dd89c78b9c0e86c56cdb28d60c19456cd0a6e07f5b10646803e  packaging/assets-src/skills/viz-trial-confrontation-master/tests/ingest_checks.py
 4065f03eb5fd20a6349539596020f31f7d6d12e0472df8743ad338645a32cc77  packaging/assets-src/skills/viz-trial-confrontation-master/tests/palette_checks.py
 b201b919f2c68cba9c1c30e333aebdd02f77ff975f3ae5cf123413d066b36684  packaging/assets-src/skills/viz-trial-confrontation-master/tests/run_checks.py

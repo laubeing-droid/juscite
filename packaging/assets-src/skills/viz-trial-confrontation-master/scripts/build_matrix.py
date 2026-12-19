@@ -17,7 +17,9 @@ if __name__ == "__main__":                  # 出错边界也装在第三方 imp
         __import__("_cli_errors").install()
     except ImportError:
         pass
-import json, sys
+import json, os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from layout import emphasis_state
 from openpyxl import Workbook
 from openpyxl.styles import Font, Alignment, PatternFill, Border, Side
 from openpyxl.cell.rich_text import CellRichText, TextBlock
@@ -146,9 +148,9 @@ def build(src,dst):
     ws.row_dimensions[HR].height=44
     ws.freeze_panes=f"B{HR+1}"      # 冻到列头行；编号列一并冻住，横滚时对得上行
 
-    dec=[e["id"] for p in D["parts"] for cb in p["claim_bases"]
-         for e in cb["elements"] if e.get("decisive")=="是"]
-    mark = set(dec) if len(dec)<=MAX_RED else set()     # 分散态：一处都不标
+    raw,_,scattered = emphasis_state(D)   # 与图同一份快照：D1 判据/独立抗辩例外只算一次
+    dec=[eid for eid,hit in raw.items() if hit]
+    mark = set(dec) if not scattered else set()         # 分散态：一处都不标
     r=HR+1
     for part in D["parts"]:
         put(ws,r,1,f'{part["label"]}　·　{part["track"]}',sz=11,bold=True,color=INK,border=BORD_P)
@@ -171,7 +173,7 @@ def build(src,dst):
                 lay2=(f'应主张而未主张：{e["gap"]}\n自陈不利事实：{e["self_defeat"]}\n'
                       f'研判：{e["triage"]}\n是否真争点：{e["issue_kind"]}')
                 pros=(f'证明前景：{e["prospect"]}\n决定性要件：{e["decisive"]}'
-                      f'\n立场方向：{e.get("direction","未标")}'
+                      f'\n立场方向：{"未标（待核）" if e.get("direction") in ("unknown", None, "") else e.get("direction","未标")}'
                       + (f'\n真伪不明的后果：{e["burden_conclusion"]}'
                          if e.get("burden_conclusion") else ""))
                 trip=f'法律上把握：{e["conf_law"]}\n证据上把握：{e["conf_evid"]}\n依据来源：{e["source"]}'
@@ -184,7 +186,7 @@ def build(src,dst):
                         bold=(hot and j==1), color=(RED if hot and j==1 else None),
                         note=(e.get("class_reason") or None) if j==8 else None)
                 r+=1
-        tail=("" if len(dec)<=MAX_RED else
+        tail=("" if not scattered else
               f'　｜　本案决定性要件 {len(dec)} 处（{"、".join(dec)}），争点分散，表内不作单点标注')
         put(ws,r,1,f'{part["label"]}　小结：{part["summary"]}{tail}')
         for j in range(2,N+1): put(ws,r,j,"")

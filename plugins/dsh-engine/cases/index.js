@@ -118,7 +118,7 @@ import { mountCouriers } from './couriers.js'
 // P07-W03（A0795/A0206/A0207/A0201/A1155/R009/A1135/A1137）：事实底稿与源链接
 // 编年史（registry.cases.db 单表 case_fact_sheets/case_chronology；共享序在
 // mountCouriers 之后追加，与 W01/W02/W04 互不重写）。
-import { mountCaseFacts } from './facts.js'
+import { mountCaseFacts, createFactsService, mountFactClaims } from './facts.js'
 import { mountChronology } from './chronology.js'
 import { mountNotes } from './notes.js'
 // P09-W06（A0364/A0363/A0290）：关系边/案件网络/整案全景（三条只读关系路由）。
@@ -757,6 +757,11 @@ export function apply(ctx, config) {
   // ── P07-W03：事实底稿 + 源链接编年史（单表都在 registry.cases.db；ctx.effect
   //    卸载取消 chronology 活动 run 由 chronology.js 内部登记，此处不重复）。──
   mountCaseFacts(ctx, registry)
+  // ── P09-W51（A0798）：事实底稿判断三标服务（复用同库 registry.cases.db，不另建库；
+  //    ctx.effect 登记 close）与 GET /facts/claims、/facts/claims/item 两条只读路由。──
+  const factsService = createFactsService(registry)
+  ctx.effect(() => () => factsService.close())
+  mountFactClaims(ctx, registry, factsService)
   mountChronology(ctx, registry)
   mountDiscussions(ctx,comms)
   mountFax(ctx,comms,config)

@@ -5516,3 +5516,19 @@ case-access-ref，获准本机 20261206 快照 fdb81bc0e66b3a8cfbe4437eab07287b7
   - `packaging/hashes/assets.sha256`：`gen-assets-manifest gen` 刷新（仅新资产行）。
   - `probes/absorb-P10.suite.mjs`：末尾追加 `section('P10-W08', …)`；新增 `probes/check_pdf_visual_redact.py`（大纲/涂黑断言）；`probes/probe-113-calc-toolface.mjs`/`probe-115-viz-export.mjs` 路由总数与逐名按本包 +3 路由（redact-preview/redact-apply/outline-ingest）同步。
 - 验证现状：见 `分包施工/施工记录/P10-W08/回传.md`。NOT_RUN/UNKNOWN：真实 Electron/EXE 端到端与桌面点击；真实模型/OCR 模型质量；Word 客户端重开实测（只有 OOXML/ZIP 结构回读）；法律效果。
+
+## P09-W51 · 庭审对抗图与事实底稿（三栏主图＋一条命令管线＋判断三标＋封闭动词表）（2026-12-20）
+
+- 来源与许可（集中令：登记集中账，改过的原文件不加文件头来源声明）：new-litigation-visualization（AGPL-3.0-only；`竞品情报工作区/产品/juscite线/1-关注/诉讼可视化/20261206_克隆/new-litigation-visualization/`）viz-viz/skills/viz-trial-confrontation-master 整族由 PREP-02 原样搬入 `packaging/assets-src/skills/viz-trial-confrontation-master/`；该目录 `SOURCE.md`、`LICENSE.txt`（AGPL-3.0）与原有通知原样保留，未标 MIT/宽许可。本包在其上做薄改/适配：`scripts/{pipeline,_cli_errors,to_figure,render_main,check_figure,build_matrix,layout,check_claims}.py` 与 `tests/cross_check.py`。
+- 实际修改：
+  - `packaging/assets-src/skills/viz-trial-confrontation-master/scripts/pipeline.py`（modify）：每阶段经 stdout `viz_STAGE {json}` 上报（ingest/claims_count/check_claims/build_matrix/to_figure/render_main/rasterize/cross_check/check_figure），整次经 `viz_RESULT {json}` 一次完整返回逐格式状态与阶段；缺 openpyxl 只 Excel failed、PNG 缺工具只 PNG failed（可选预览不拦交付）、SVG 失败/自检不过不掩盖且只标该格式；骨架缺字段一次完整返回全部清单；文案改「请修复安装」不引导 pip；送检结果与卡片段/编号映射落 `核对结果.json`。
+  - `scripts/_cli_errors.py`（modify）：缺 Python 包文案改「请修复安装」，不引导 pip。
+  - `scripts/{to_figure,render_main,check_figure,build_matrix,layout,check_claims}.py`、`tests/cross_check.py`（modify）：无争议不出组、不伪造第一项（空图给说明件）；每要件只消费自己的 claim_basis/独立抗辩例外（辅助规范不误跨项）；同源强调 flags 与 scattered 一次算好（0 与 3+ 分散态全图无红块、3+ 明列全部 ID；1–2 处红卡+红结论）；全部走线含对位线与边标签入 geom.verify（每路径只豁免真正端点）；用户文字 html.escape；稳定 ID 支持 P10-12 且重复拒绝；索引「详见」给母表真实行号+ID；check_figure 允许右栏 0 卡（左1右0）与 0 强调/说明件。
+  - `plugins/dsh-engine/cases/facts.js`（modify，P07-W03 已建）：追加 `normalizeClaim/listClaims/underlying/checkFacts/FactsService/createFactsService/mountFactClaims` 与三标/决定性字段校验；只读同库 `case_fact_sheets`（不另建库、不复制正文）；判断输出 {claimId, stance, confidenceTier, sourceRef, direction, amountClass, dateClass}+两置信/决定性/视觉映射（颜色只作视觉标记、provesFact=false）；分组决定性 >2 具名拒绝 `decisive_limit_exceeded`（不静默截断）；缺来源引用 `sourceGap`、不上图并进 excluded；check_facts 用封闭 verbs/ban 词表（表外动词/超 15 字/定性词逐条带标题原句词表项；引文与合同名《》中的合法词保留；本案增词仅显式 extraVerbs，不改全局词表）。
+  - `plugins/dsh-engine/cases/index.js`（modify）：`createFactsService(registry)` 复用同库 db、`ctx.effect` 登记 close；`mountFactClaims` 挂两条只读路由 `GET /api/juscite-cases/facts/claims` 与 `/facts/claims/item`（exact Fetch 路由不接受 `:id`，按本仓现 route 风格用 `/item?id=` 承接；`/facts/claims?claimId=` 亦可取单条）；不加写路由。
+  - `plugins/dsh-engine/cases/client/cases-client-source.js`（modify）：事实底稿页签加「三标（立场/置信/方向）与来源引用」列与「决定性要件」计数徽标（>2 红字提示裁剪、缺来源缺口标出）；数据走 `facts/claims` 认证请求；`cases/client/cases-client.js` 由 build-dsh-client.mjs 重建。
+  - `plugins/dsh-engine/viz/upstream/viz/index.js`（modify，共享序在既有 relation/chart 分支旁）＋`upstream/viz/trial.js`（new）：viz 入口新增固定 `trialSpec` 分支（固定 skill/script、矩阵 ≤2MB、格式闭集、确认要求、超时/取消沿现 controller/stopTree），与 P09-W02 relationSpec 同形。
+  - `plugins/dsh-engine/viz/client-source.js`（modify）：`VizPage` nav 加「对抗主图」按钮（nlvTab='confrontation'）+ `ConfrontationSection`（底稿选择下拉走 facts/claims 按 caseId 过滤；确认勾选→viz/start→轮询 viz/status 显示 viz_STAGE 各阶段真实状态与 viz_RESULT 逐格式状态（失败行标红说明）→viz/artifact 预览/下载；取消按钮；完整 JSON 留页内）；`viz/client.js` 由 build-dsh-client.mjs 重建。
+  - `probes/absorb-P09.suite.mjs`（modify）：末尾追加 `section('P09-W51', …)`，只追加不改既有段，不新建 probes/*.mjs。
+  - `packaging/hashes/assets.sha256`：新增资产文件后由 `node packaging/scripts/gen-assets-manifest.mjs gen` 刷新基线。
+- 验证现状：见 `分包施工/施工记录/P09-W51/回传.md`。NOT_RUN：真实 Electron/EXE 与桌面打开、真实模型/真实材料、法律效力判断。

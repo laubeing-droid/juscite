@@ -22,7 +22,7 @@ DEFENSE_CLASSES = {
 REASON_KEYS = ["一问","二问","三问"]
 OUT_OF_SCOPE  = ("确认", "形成")          # 请求权基础分析的适用边界之外
 COUNTERATTACK = ("反诉", "抵销", "违约金酌减", "另案主张")   # 反攻，不是抗辩
-DIRECTIONS    = ("请求方有利", "抗辩方有利", "中立")
+DIRECTIONS    = ("请求方有利", "抗辩方有利", "中立", "unknown")
 MATURITY      = ("L0", "L1", "L2", "L3")
 BLANK = ("—","","（无书面记载）")
 import re as _re

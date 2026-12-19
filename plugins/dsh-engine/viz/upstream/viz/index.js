@@ -1,5 +1,6 @@
 import {createRelation,verifyRelation} from "./relation.js"
 import {createRedraw,verifyRedraw} from './redraw.js'
+import {createTrial} from './trial.js'
 import {startReading,readResponse,selectedSources} from './source-pages.js'
 import {authorizeWorkbench,createWorkbench,stages,verifyWorkbenchFile} from './timeline-workbench.js'
 import {chartInput,finishChart,registerCharts} from './extra-charts.js'
@@ -92,11 +93,13 @@ export function registerNlv(ctx,{route,defineTool,chartDir}){
   const relation=createRelation(start)
   const redraw=createRedraw(chartDir,runs,start)
   const workbench=createWorkbench(chartDir,runs,start)
+  const trial=createTrial(start)
   route('viz/start',['POST'],async request=>{
     const input=await request.json()
     if(input.confirmed!==true)fail('viz_confirmation_required',403)
     const binding=await scope(input.threadId,request)
     request.signal.throwIfAborted()
+    if(input.trialSpec)return trial(input,binding)
     if(input.relationSpec)return relation(input,binding)
     if(input.readSources)return startReading(input,binding,{root:chartDir,start,find})
     if(input.redraw)return redraw(input,binding)

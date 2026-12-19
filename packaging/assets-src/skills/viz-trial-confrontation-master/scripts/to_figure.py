@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """分析表输入 → 主图输入。表是唯一的源，图是它的渲染。
-每个对抗部分取其「有争议待证」的要件作中轴（多于一条时取标为决定性的那条，
-否则取第一条）；四段攻防从该要件的四个字段派生成左右两栏的卡片。
+每个对抗部分取其「有争议待证」的要件作中轴（四段攻防从该要件的四个字段派生成左右两栏的卡片）。
+没有「有争议待证」要件就不出组，不伪造第一项；无争议时给空图说明。
 左右卡数由四段是否有内容决定，故 L1/L2 两条逻辑约束自动成立。"""
-import json, sys, re
+import os, json, sys, re
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from layout import matrix_rows, emphasis_state
 
 BLANK  = ("—","","（无书面记载）")   # 与 check_claims 同一套，硬写的占位也走归因
 NO_RECORD = "（无书面记载）"      # 该文书已在手，其中确实没写这一段
 NOT_HELD  = "（未获取：{}）"       # 该文书本身没拿到，这一段无从得知
 SRC_DEFAULT = {"claim":"起诉状","response":"答辩状","counter":"代理意见","second":"质证意见"}
+EMPTY_NOTE = "本案无有争议待证的构成要件：不出三栏行组，不伪造第一项；详见分析表。"
 
 def absence(key, src, scope):
     """S1 空段的归因，供分析表与图底的材料范围用。
@@ -17,6 +20,9 @@ def absence(key, src, scope):
     后者只是自己信息不全。图上不为空段留框（见 cards_of），但归因不能丢。"""
     name = (src or {}).get(key) or SRC_DEFAULT[key]
     return NOT_HELD.format(name) if name in (scope.get("not_obtained") or []) else NO_RECORD
+
+CARD_SLOTS = (("claim","请求方主张","claim"),("defend","抗辩方回应","response"),
+              ("claim","请求方反制","counter"),("defend","抗辩方再回应","second"))
 
 def cards_of(e, scope=None):
     """四段 → 卡片。没有的那一段不出卡，版面结构跟着材料走。
@@ -32,42 +38,71 @@ def cards_of(e, scope=None):
     # 来源取自数据，不写死。庭前阶段对方常常只交证据目录而无答辩状，
     # 把它标成「答辩状」就是在图上写一个不存在的文书，违反 A4 绝不编造。
     src=e.get("src") or {}; scope=scope or {}
-    for side,title,key in (("claim","请求方主张","claim"),("defend","抗辩方回应","response"),
-                           ("claim","请求方反制","counter"),("defend","抗辩方再回应","second")):
+    for side,title,key in CARD_SLOTS:
         add(side,title,e.get(key), src.get(key) or SRC_DEFAULT[key], absence(key,src,scope))
     L=[c for c in out if c["side"]=="claim"]; R=[c for c in out if c["side"]=="defend"]
     return L+R
 
+def attributions(e, scope=None):
+    """空段也保逐段归因（旁车）：每段属于哪侧、来源文书、空段归因；不画成卡片。"""
+    src=e.get("src") or {}; scope=scope or {}
+    return [{"key":key,"title":title,"side":side,
+             "empty": str(e.get(key,"")).strip() in BLANK,
+             "attribution":absence(key,src,scope)} for side,title,key in CARD_SLOTS]
+
 def convert(M):
     """一个「有争议待证」的构成要件占一个行组，不是一个诉请占一个行组。
-    早先每个对抗部分只取一条要件进图，单诉请多争点的案子图上只剩一半：
-    一件借款返还纠纷有「款项定性」与「返还条件是否成就」两个争议要件，
-    图上只画得出定性那条，对方唯一的实质抗辩整个消失，而表里是有的。"""
-    parts=[]
+    旧实现每个部分只取「有争议待证」或退而取第一条（假争点）；无争议不出组。
+    每组的几何只读本要件自己的 claim_basis / independent_defense，不把同 part
+    任一辅助规范套到别的要件。ref 为稳定要件 ID，row 为母表真实行号。"""
+    parts=[]; rows=matrix_rows(M)
+    shared=(isinstance(M.get("emphasis"),dict) or isinstance(M.get("scattered"),bool))
+    _raw,_flags,_scattered=emphasis_state(M) if shared else ({}, {}, False)
     for p in M["parts"]:
-        els=[e for cb in p["claim_bases"] for e in cb["elements"]]
-        dis=[e for e in els if e.get("dispute")=="有争议待证"] or els[:1]
-        for e in dis:
+        cbs=p["claim_bases"]
+        dis=[]
+        for cb in cbs:
+            for e in cb.get("elements") or []:
+                if e.get("dispute")=="有争议待证":
+                    dis.append((e,cb))
+        for e,cb in dis:
             parts.append({
             "id": e["id"],
             "label": f'{p["label"]}　·　{e["name"]}',
             "ref": e["id"],
+            "row": rows.get(e["id"]),
+            "track": p.get("track",""),
             "concl": f'{e["id"]}　{e["name"]}',        # 结论条用短名，长标题留给通栏
-            "claim_bases": p["claim_bases"],           # 供 L3b 从属性排除判定
+            "claim_bases": cbs,                        # 兼容旧读取：完整列表仍在
+            "claim_basis": cb,                         # 本要件自己的请求权基础（只判本要件）
+            "independent_defense": e.get("independent_defense") is True,
+            "input_flag": (bool(_raw.get(e["id"])) if shared else None),
             "center": {"title": f'{e["id"]}　{e["name"]}',
                        "body": e.get("court_standard",""),
                        "disputed": e.get("dispute")=="有争议待证",
-                       "burden": "claim" if e.get("burden")=="提出请求的一方" else "defend",
+                       "burden": ("claim" if e.get("burden")=="提出请求的一方"
+                                  else "defend" if e.get("burden")=="抗辩的一方" else "unknown"),
                        "prospect": e.get("prospect","—")},
-            "cards": cards_of(e, M.get("scope"))})
+            "cards": cards_of(e, M.get("scope")),
+            "absent": attributions(e, M.get("scope")),
+            "decisive": e.get("decisive","否"),
+            "conf_law": e.get("conf_law","unknown"),
+            "conf_evid": e.get("conf_evid","unknown"),
+            "source": e.get("source","unknown"),
+            "direction": e.get("direction","unknown")})
     # 母表的标题以「庭审对抗分析表」起头，原样搬到图上会变成图自称分析表，剥掉再用
     sub=re.sub(r'^庭审对抗分析表[\s\u3000]*[·•・\u30fb]?[\s\u3000]*', "", M["case"]["title"])
     sc=M.get("scope") or {}
     cs=M.get("case") or {}
-    return {"title":"庭审对抗图","subtitle":sub,"parts":parts,
+    out={"title":"庭审对抗图","subtitle":sub,"parts":parts,
+            "empty_note": EMPTY_NOTE,
             "stance":cs.get("stance"), "maturity":(M.get("scope") or {}).get("maturity"),
             "scope_note": ("本图所据材料范围：缺 " + "、".join(sc["not_obtained"])
                            if sc.get("not_obtained") else "")}
+    if shared:
+        out["emphasis"]=_raw
+        out["scattered"]=_scattered
+    return out
 
 if __name__=="__main__":
     if {"-h", "--help"} & set(__import__("sys").argv[1:]):   # 只打印用法、什么都不做（原来会把 --help 当成文件名）

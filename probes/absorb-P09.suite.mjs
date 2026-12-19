@@ -3099,3 +3099,744 @@ section('P09-W06', '案件关系边、整案全景与语料库品牌', async () 
     await rig.close();
   }
 });
+
+section('P09-W51', '庭审对抗图与事实底稿（三栏主图＋一条命令管线＋判断三标＋封闭动词表）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { join, dirname, resolve } = await import('node:path')
+  const { fileURLToPath } = await import('node:url')
+  const { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } = await import('node:fs')
+  const { spawnSync } = await import('node:child_process')
+  const { createRequire } = await import('node:module')
+
+  const WT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+  const SK = join(WT, 'packaging/assets-src/skills/viz-trial-confrontation-master')
+  const SCRIPTS = join(SK, 'scripts')
+  const python = process.env.JUSCITE_OFFICE_PYTHON
+  assert.ok(python && existsSync(python), '随包 Office Python 可用（一条命令管线前置）')
+  const savedEnv = new Map(['JUSCITE_SKILL_ROOTS', 'JUSCITE_VIZ_DIR', 'JUSCITE_OFFICE_PYTHON'].map((k) => [k, process.env[k]]))
+  const pyEnv = { ...process.env, PYTHONDONTWRITEBYTECODE: '1', PYTHONIOENCODING: 'utf-8' }
+  const factsMod = await import('../plugins/dsh-engine/cases/facts.js')
+
+  let rigRef = null
+  const extra = async (req, res, url) => {
+    const send = (data) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(data)); return true }
+    const p = url.pathname
+    if (p.endsWith('/access/authorize')) return send({ ok: true, authenticated: true, localOwner: true, principalId: 'synthetic-w51' })
+    if (p === '/v1/runtime/info') return send({ sandboxMode: 'danger-full-access' })
+    if (p === '/v1/threads' || p.startsWith('/v1/threads/')) return send({ id: p.split('/').at(-1) || 'trial-w51', workspace: rigRef.root, caseId: 'case-w51', status: 'idle' })
+    return false
+  }
+  const rig = await absorbRig({ plugins: ['cases', 'viz'], domain: 'cases', prefix: 'p09w51-', extra })
+  rigRef = rig
+  let browser = null
+  const svgText = (s) => s.replace(/<[^>]+>|\s+/g, '')
+  const redBlocks = (s) => (s.match(/<rect[^>]*fill="#991B1B"/g) || []).length
+
+  const EXAMPLE = JSON.parse(readFileSync(join(SK, 'examples/matrix-input.json'), 'utf8'))
+  const elTpl = EXAMPLE.parts[0].claim_bases[0].elements[0]
+  const mkEl = (o) => ({ ...structuredClone(elTpl), ...o })
+  const mkMatrix = (parts, extraTop = {}) => ({
+    case: { title: '庭审对抗分析表　·　合成对抗案', triage: '合成研判', stance: '原告向',
+      procedural: { jurisdiction: '合成管辖', parties: '合成主体', res_judicata: '合成无重复' } },
+    claims: [], scope: { obtained: ['起诉状', '答辩状', '代理意见', '质证意见'], not_obtained: [], maturity: 'L2', note: '' },
+    parts: parts.map((p, i) => ({
+      label: p.label || `P${i + 1}·合成争点`, track: p.track || '本诉', summary: p.summary || '合成小结',
+      claim_bases: (p.cbs || [{ elements: p.els }]).map((cb) => ({
+        basis: cb.basis || '合成依据', norm_type: cb.norm_type || '主要规范', verify: cb.verify || '已核',
+        concurrence: cb.concurrence || '无竞合', recharacterization_risk: cb.recharacterization_risk || '低',
+        elements: cb.elements.map((e) => mkEl(e)),
+      })),
+    })),
+    ...extraTop,
+  })
+  const pyRun = (script, args = [], opts = {}) => spawnSync(python, ['-B', '-X', 'utf8', script, ...args],
+    { encoding: 'utf8', windowsHide: true, timeout: 240000, env: pyEnv, maxBuffer: 16 * 1024 * 1024, ...opts })
+  const pyCode = (code, args = [], opts = {}) => spawnSync(python, ['-B', '-X', 'utf8', '-c', code, ...args],
+    { encoding: 'utf8', windowsHide: true, timeout: 120000, env: pyEnv, maxBuffer: 16 * 1024 * 1024, ...opts })
+  const runPipe = (dir, matrix, formats, envExtra = {}) => {
+    mkdirSync(dir, { recursive: true })
+    const src = join(dir, 'in.json')
+    writeFileSync(src, JSON.stringify(matrix))
+    const out = join(dir, 'out')
+    const args = [join(SCRIPTS, 'pipeline.py'), src, out, ...(formats ? [formats] : [])]
+    const r = spawnSync(python, ['-B', '-X', 'utf8', ...args], { encoding: 'utf8', windowsHide: true, timeout: 180000, env: { ...pyEnv, ...envExtra }, maxBuffer: 16 * 1024 * 1024 })
+    let result = null; const stages = []
+    for (const line of String(r.stdout || '').split(/\r?\n/)) {
+      if (line.startsWith('viz_RESULT ')) { try { result = JSON.parse(line.slice(11)) } catch { /* visible in status */ } }
+      else if (line.startsWith('viz_STAGE ')) { try { stages.push(JSON.parse(line.slice(10))) } catch { /* visible in status */ } }
+    }
+    return { r, result, stages, out, src }
+  }
+
+  try {
+    process.env.JUSCITE_SKILL_ROOTS = join(WT, 'packaging/assets-src/skills')
+    process.env.JUSCITE_VIZ_DIR = join(rig.root, 'viz-artifacts')
+    const work = join(rig.root, 'work'); mkdirSync(work, { recursive: true })
+
+    // ════ ① 技能既测回归 + 缺依赖文案（请修复安装，不引导 pip） ════
+    const rcAll = pyRun(join(SK, 'tests', 'run_checks.py'), [], { cwd: WT, timeout: 240000 })
+    assert.equal(rcAll.status, 0, '技能全量自检通过：' + (rcAll.stdout + rcAll.stderr).slice(-900))
+    assert.ok(/全部通过/.test(rcAll.stdout), '技能全量自检末行全部通过')
+    const ce = pyCode("import sys\nsys.path.insert(0, sys.argv[1])\nimport _cli_errors\n_cli_errors.install()\nraise ModuleNotFoundError('synthetic missing', name='PIL')", [SCRIPTS])
+    assert.notEqual(ce.status, 0, '缺包模拟以非零退出')
+    assert.ok(ce.stderr.includes('请修复安装') && !/pip install/i.test(ce.stderr + ce.stdout), '_cli_errors 缺依赖文案「请修复安装」且不引导 pip')
+    const chk = pyRun(join(SCRIPTS, 'pipeline.py'), ['--check'])
+    assert.equal(chk.status, 0, chk.stderr)
+    assert.ok(chk.stdout.includes('分析表 Excel') && chk.stdout.includes('对抗图 PNG'), '--check 只报实测环境')
+    assert.ok(!/pip install/i.test(chk.stdout + chk.stderr), '--check 不引导 pip')
+
+    // ════ ② 随包 Python 直跑：四卡型/转义/长原文/0-3 强调/从属例外/全走线自证/P10-12/无争议/交叉核对 ════
+    const pycheckDir = join(work, 'pycheck')
+    const PYCHECK = String.raw`
+import copy, json, os, re, subprocess, sys
+SCRIPTS, OUT = sys.argv[1], sys.argv[2]
+sys.path.insert(0, SCRIPTS)
+import to_figure, render_main, check_figure, layout, geom, build_matrix, openpyxl
+SKILL = os.path.dirname(SCRIPTS)
+EX = json.load(open(os.path.join(SKILL, 'examples', 'matrix-input.json'), encoding='utf-8'))
+tpl = EX['parts'][0]['claim_bases'][0]['elements'][0]
+os.makedirs(OUT, exist_ok=True)
+svgtext = lambda s: re.sub(r'<[^>]+>|\s+', '', s)
+redblocks = lambda s: len(re.findall(r'<rect[^>]*fill="#991B1B"', s))
+
+def mk(parts):
+    return {'case': {'title': '庭审对抗分析表　·　合成案', 'triage': '合成', 'stance': '原告向',
+                     'procedural': {'jurisdiction': '合成', 'parties': '合成', 'res_judicata': '合成'}},
+            'claims': [], 'parts': parts,
+            'scope': {'obtained': ['起诉状', '答辩状', '代理意见', '质证意见'], 'not_obtained': [], 'maturity': 'L2'}}
+
+def part(label, els, norm='主要规范', conc='无竞合'):
+    return {'label': label, 'track': '本诉', 'summary': '合成',
+            'claim_bases': [{'basis': '合成依据', 'norm_type': norm, 'verify': '已核', 'concurrence': conc,
+                             'recharacterization_risk': '低', 'elements': els}]}
+
+def el(**kw):
+    d = copy.deepcopy(tpl)
+    d.update(kw)
+    return d
+
+# 1 四卡型 + 长原文 + &<> 转义 + 空段归因旁车
+for name, resp, counter, second, want in [('l2r2', '答', '反', '再', (2, 2)), ('l2r1', '答', '反', '—', (2, 1)), ('l1r1', '答', '—', '—', (1, 1)), ('l1r0', '—', '—', '—', (1, 0))]:
+    e = el(id='P1-1', name='要件<一>&二', claim='主张<长文>&' + '甲' * 80, response=resp, counter=counter,
+           second=second, court_standard='标准 & <审查>')
+    m = mk([part('P1·合成', [e])])
+    fig = to_figure.convert(m)
+    got = (sum(1 for c in fig['parts'][0]['cards'] if c['side'] == 'claim'),
+           sum(1 for c in fig['parts'][0]['cards'] if c['side'] == 'defend'))
+    assert got == want, (name, got, want)
+    out = os.path.join(OUT, name + '.svg')
+    assert render_main.render(fig, out), name
+    s = open(out, encoding='utf-8').read()
+    assert '&lt;一&gt;' in s and '&amp;' in s and '<一>' not in s, name
+    assert '甲' * 80 in svgtext(s), name
+    assert check_figure.check(out) == 0, name
+    assert any(a['attribution'] == '（无书面记载）' or a['attribution'].startswith('（未获取') for a in fig['parts'][0]['absent']), name
+print('PY P1 four-layouts/escape/long/absent ok')
+
+# 2 0/1/2/3 处强调：0 与 3+ 无红块，3+ 明列全部 ID；1/2 红卡+红结论
+for n, want_blocks in [(0, 0), (1, 2), (2, 3), (3, 0)]:
+    els = []
+    for i in range(max(n, 1)):
+        els.append(el(id='P%d-1' % (i + 1), name='要件%d' % (i + 1), dispute='有争议待证', burden='提出请求的一方',
+                      prospect='低' if i < n else '中', decisive='是' if i < n else '否'))
+    m = mk([part('P%d·争点' % (i + 1), [els[i]]) for i in range(len(els))])
+    fig = to_figure.convert(m)
+    out = os.path.join(OUT, 'emph%d.svg' % n)
+    assert render_main.render(fig, out)
+    s = open(out, encoding='utf-8').read()
+    assert redblocks(s) == want_blocks, (n, redblocks(s), want_blocks)
+    if n >= 3:
+        assert '争点分散' in s and all(('P%d-1' % i) in svgtext(s) for i in (1, 2, 3)), 'scattered lists all ids'
+    assert check_figure.check(out) == 0, n
+print('PY P2 emphasis 0/1/2/3 ok')
+
+# 3 辅助规范只压自己、独立抗辩例外不误跨项
+cb_aux = {'basis': '从属', 'norm_type': '辅助规范', 'verify': '已核', 'concurrence': '孳息不独立存在', 'recharacterization_risk': '低',
+          'elements': [el(id='P1-1', name='从属', dispute='有争议待证', burden='提出请求的一方', prospect='低', decisive='否')]}
+cb_main = {'basis': '主', 'norm_type': '主要规范', 'verify': '已核', 'concurrence': '无竞合', 'recharacterization_risk': '低',
+           'elements': [el(id='P1-2', name='主', dispute='有争议待证', burden='提出请求的一方', prospect='低', decisive='是')]}
+m = mk([{'label': 'P1·合成', 'track': '本诉', 'summary': '合成', 'claim_bases': [cb_aux, cb_main]}])
+raw, flags, sc = layout.emphasis_state(m)
+assert raw['P1-1'] is False and raw['P1-2'] is True, raw
+m2 = copy.deepcopy(m); m2['parts'][0]['claim_bases'][0]['elements'][0]['independent_defense'] = True
+raw2, _, _ = layout.emphasis_state(m2)
+assert raw2['P1-1'] is True and raw2['P1-2'] is True, raw2
+fig = to_figure.convert(m)
+assert fig['parts'][0]['claim_basis']['norm_type'] == '辅助规范' and fig['parts'][1]['claim_basis']['norm_type'] == '主要规范'
+print('PY P3 auxiliary/independent ok')
+
+# 4 两项争议同 part -> 每争议一个组；长原文完整进表/旁车/图；P10-12 与母表真实行号
+long = '原文<>&' + '乙' * 200
+e1 = el(id='P10-12', name='要件甲', dispute='有争议待证', claim=long, facts=long, st_plaintiff='主张甲', decisive='否', prospect='中')
+e2 = el(id='P10-13', name='要件乙', dispute='有争议待证', claim='第二项争议原文', facts='第二项待证事实', decisive='否', prospect='中')
+m = mk([part('P10·合成争点', [e1, e2])])
+fig = to_figure.convert(m)
+assert len(fig['parts']) == 2 and fig['parts'][0]['label'].startswith('P10·合成争点') and fig['parts'][0]['label'].endswith('要件甲')
+rows = layout.matrix_rows(m)
+assert fig['parts'][0]['row'] == rows['P10-12'] == 7 and fig['parts'][1]['row'] == 8
+p1012svg = os.path.join(OUT, 'p1012.svg')
+assert render_main.render(fig, p1012svg)
+s = open(p1012svg, encoding='utf-8').read()
+assert '乙' * 50 in svgtext(s) and '&lt;&gt;&amp;' in s and '全文见表' in s and fig['parts'][0]['cards'][0]['body'] == long
+assert check_figure.check(p1012svg) == 0
+mpath = os.path.join(OUT, 'm1012.json'); json.dump(m, open(mpath, 'w', encoding='utf-8'), ensure_ascii=False)
+xlsx = os.path.join(OUT, 'p1012.xlsx'); build_matrix.build(mpath, xlsx)
+ws = openpyxl.load_workbook(xlsx).active
+assert ws.cell(row=7, column=1).value == 'P10-12' and ws.cell(row=8, column=1).value == 'P10-13'
+def celltxt(v):
+    if isinstance(v, str): return v
+    try: return ''.join(b if isinstance(b, str) else getattr(b, 'text', '') for b in v)
+    except TypeError: return str(v)
+assert '乙' * 200 in celltxt(ws.cell(row=7, column=6).value) and '第二项待证事实' in celltxt(ws.cell(row=8, column=6).value)
+print('PY P4 two-disputes/long/row ok')
+
+# 5 全部走线（含对位线与边标签）自证；故意穿标签失败
+captured = {}
+orig_verify = render_main.verify
+def spy(obstacles, paths, pad=2.0):
+    captured['obs'] = [r.tag for r in obstacles]
+    captured['paths'] = [(pid, sorted(ends)) for pid, _, ends in paths]
+    return orig_verify(obstacles, paths, pad)
+e = el(id='P1-1', name='成对', dispute='有争议待证', burden='提出请求的一方', prospect='低', decisive='是',
+       direction='请求方有利', claim='主', response='答', counter='反', second='再', court_standard='标准')
+m = mk([part('P1·成对', [e])])
+fig = to_figure.convert(m)
+render_main.verify = spy
+try:
+    assert render_main.render(fig, os.path.join(OUT, 'pair.svg'))
+finally:
+    render_main.verify = orig_verify
+pair_paths = [p for p in captured['paths'] if p[0].startswith('pair')]
+assert len(pair_paths) >= 1, captured['paths']
+assert all(len(ends) == 2 for _, ends in pair_paths), pair_paths
+assert any(t.startswith('lbl') for t in captured['obs']) and any(t.startswith('plbl') for t in captured['obs']), captured['obs']
+rects = [geom.Rect(0, 0, 100, 50, 'card'), geom.Rect(0, 60, 100, 20, 'lbl')]
+bad = geom.verify(rects, [('t', [(50, 150), (50, -10)], {'card'})], pad=1)
+assert bad and any(r[1] == 'lbl' for r in bad), bad
+bad2 = geom.verify(rects, [('t', [(50, 25), (150, 25)], {'lbl'})], pad=1)
+assert any(r[1] == 'card' for r in bad2), bad2
+print('PY P5 lines/labels verified ok')
+
+# 6 无争议不出组、不伪造第一项、空图说明件无红
+m = mk([part('P1·无争', [el(id='P1-1', dispute='无争议', decisive='否')])])
+fig = to_figure.convert(m)
+assert fig['parts'] == []
+out = os.path.join(OUT, 'none.svg')
+assert render_main.render(fig, out)
+s = open(out, encoding='utf-8').read()
+assert '无有争议待证' in s and 'P1-1' not in s and redblocks(s) == 0
+assert check_figure.check(out) == 0
+print('PY P6 no-dispute ok')
+
+# 7 交叉核对：本包合成例通过；重复稳定 ID 被拒
+r2 = subprocess.run([sys.executable, '-B', '-X', 'utf8', os.path.join(SKILL, 'tests', 'cross_check.py'), mpath, p1012svg], capture_output=True, text=True, encoding='utf-8')
+assert r2.returncode == 0, r2.stdout[-400:]
+dup = mk([part('P1·重复', [el(id='P1-1', name='甲', dispute='有争议待证', decisive='否'), el(id='P1-1', name='乙', dispute='有争议待证', decisive='否')])])
+dp = os.path.join(OUT, 'dup.json'); json.dump(dup, open(dp, 'w', encoding='utf-8'), ensure_ascii=False)
+r3 = subprocess.run([sys.executable, '-B', '-X', 'utf8', os.path.join(SKILL, 'tests', 'cross_check.py'), dp, p1012svg], capture_output=True, text=True, encoding='utf-8')
+assert r3.returncode != 0 and 'FAIL X2' in r3.stdout, (r3.returncode, r3.stdout[-300:])
+print('PY P7 cross_check ok')
+`
+    writeFileSync(join(work, 'pycheck.py'), PYCHECK)
+    const pyc = pyRun(join(work, 'pycheck.py'), [SCRIPTS, pycheckDir])
+    assert.equal(pyc.status, 0, '随包 Python 合成直跑：' + (pyc.stdout + pyc.stderr).slice(-900))
+    assert.ok(pyc.stdout.includes('PY P7 cross_check ok'), '随包 Python 七组断言均打印通过')
+
+    // ════ ③ 管线命令行：缺 25 字段一次完整返回；缺 openpyxl 只 Excel 失败；PNG 失败只标 PNG；重试仅失败格式 ════
+    const miss = structuredClone(EXAMPLE)
+    const dropKeys = ['name', 'layer', 'kind', 'burden', 'standard', 'dispute', 'facts', 'claim', 'response',
+      'response_class', 'counter', 'second', 'second_class', 'st_plaintiff', 'st_defendant', 'st_replik',
+      'st_duplik', 'gap', 'self_defeat', 'triage', 'issue_kind', 'evidence', 'prospect', 'decisive', 'conf_law']
+    assert.equal(dropKeys.length, 25)
+    for (const k of dropKeys) delete miss.parts[0].claim_bases[0].elements[0][k]
+    const m25 = runPipe(join(work, 'miss25'), miss, '2')
+    assert.equal(m25.r.status, 1, '缺 25 字段整单拒绝')
+    assert.equal(m25.result?.error, 'shape_invalid')
+    const missLine = String(m25.r.stdout).split(/\r?\n/).find((l) => l.includes('缺字段：'))
+    assert.ok(missLine, '缺字段行出现')
+    for (const k of dropKeys) assert.ok(missLine.includes(k), '缺 25 字段一次完整返回：' + k)
+    assert.ok(!m25.r.stdout.includes('……另有'), '不再截断前 20 处')
+    assert.equal(existsSync(m25.out), false, '骨架不全不建输出目录')
+
+    const fakeOpen = join(work, 'fake_openpyxl', 'openpyxl')
+    mkdirSync(fakeOpen, { recursive: true })
+    writeFileSync(join(fakeOpen, '__init__.py'), 'raise ModuleNotFoundError("No module named openpyxl", name="openpyxl")\n')
+    const openEnv = { PYTHONPATH: join(work, 'fake_openpyxl') }
+    const oneEl = mkMatrix([{ label: 'P1·合成', els: [{ id: 'P1-1', name: '合成要件', dispute: '有争议待证', burden: '提出请求的一方', prospect: '低', decisive: '是', direction: '请求方有利' }] }])
+    const noOpenSvg = runPipe(join(work, 'noopen_svg'), oneEl, '2', openEnv)
+    assert.equal(noOpenSvg.r.status, 0, '无 openpyxl 只 SVG 可跑：' + noOpenSvg.r.stderr.slice(-400))
+    assert.equal(noOpenSvg.result.formats.svg.status, 'done')
+    assert.equal(noOpenSvg.result.formats.excel, undefined, '只请求 SVG 不碰 Excel')
+    assert.ok(existsSync(join(noOpenSvg.out, '庭审对抗图.svg')) && !existsSync(join(noOpenSvg.out, '庭审对抗分析表.xlsx')))
+    const noOpenBoth = runPipe(join(work, 'noopen_both'), oneEl, '1,2', openEnv)
+    assert.equal(noOpenBoth.r.status, 1, 'Excel 失败不掩盖（整体非零）')
+    assert.equal(noOpenBoth.result.formats.excel.status, 'failed')
+    assert.equal(noOpenBoth.result.formats.excel.code, 'excel_dependency_missing')
+    assert.equal(noOpenBoth.result.formats.svg.status, 'done', '单格式失败只标 Excel，SVG 仍成功')
+    assert.equal(noOpenBoth.result.checks.cross_check.status, 'done')
+    assert.equal(noOpenBoth.result.checks.check_figure.status, 'done')
+    assert.ok(noOpenBoth.r.stdout.includes('请修复安装') && !/pip install/i.test(noOpenBoth.r.stdout + noOpenBoth.r.stderr), '缺依赖文案不引导 pip')
+    assert.ok(existsSync(join(noOpenBoth.out, '庭审对抗图.svg')))
+    const svgBefore = statSync(join(noOpenBoth.out, '庭审对抗图.svg')).mtimeMs
+    await new Promise((r) => setTimeout(r, 30))
+    const retryExcel = runPipe(join(work, 'noopen_both'), oneEl, '1')
+    assert.equal(retryExcel.r.status, 0, '重试仅失败格式 Excel 成功')
+    assert.deepEqual(retryExcel.result.requested, ['excel'])
+    assert.equal(retryExcel.result.formats.excel.status, 'done')
+    assert.equal(retryExcel.result.formats.svg, undefined, '只重试失败格式不重跑 SVG')
+    assert.equal(statSync(join(noOpenBoth.out, '庭审对抗图.svg')).mtimeMs, svgBefore, '原 SVG 产物未被重写')
+
+    const fakePil = join(work, 'fake_pil', 'PIL')
+    mkdirSync(fakePil, { recursive: true })
+    writeFileSync(join(fakePil, '__init__.py'), 'raise ModuleNotFoundError("No module named PIL", name="PIL")\n')
+    const pngFail = runPipe(join(work, 'pngfail'), oneEl, '2,3', { PYTHONPATH: join(work, 'fake_pil') })
+    assert.equal(pngFail.r.status, 0, 'PNG 缺失不连累 Excel/SVG 与退出码')
+    assert.equal(pngFail.result.formats.svg.status, 'done')
+    assert.equal(pngFail.result.formats.png.status, 'failed')
+    assert.equal(pngFail.result.formats.png.code, 'png_rasterize_failed')
+    assert.ok(pngFail.r.stdout.includes('PNG 没出成'), 'PNG 失败具名说明')
+    assert.ok(existsSync(join(pngFail.out, '庭审对抗图.svg')) && !existsSync(join(pngFail.out, '庭审对抗图.png')))
+
+    // 完整导出管线（Excel+SVG）：P10-12、两项争议同 part、长原文、旁车/核对结果/xlsx 真实行
+    const longTx = '原文<>&' + '乙'.repeat(200)
+    const pipeMatrix = mkMatrix([{ label: 'P10·合成争点', els: [
+      { id: 'P10-12', name: '要件甲', dispute: '有争议待证', claim: longTx, facts: longTx, court_standard: '合成审查标准', st_plaintiff: '甲主张', decisive: '是', burden: '提出请求的一方', prospect: '低', direction: '请求方有利' },
+      { id: 'P10-13', name: '要件乙', dispute: '有争议待证', claim: '第二争议', facts: '第二待证', court_standard: '第二标准', decisive: '否', burden: '提出请求的一方', prospect: '中', direction: '中立' },
+    ] }])
+    const fullPipe = runPipe(join(work, 'fullpipe'), pipeMatrix, '1,2')
+    assert.equal(fullPipe.r.status, 0, '一条命令管线 Excel+SVG 全绿：' + (fullPipe.r.stdout + fullPipe.r.stderr).slice(-900))
+    assert.equal(fullPipe.result.formats.excel.status, 'done')
+    assert.equal(fullPipe.result.formats.svg.status, 'done')
+    assert.deepEqual(fullPipe.result.checks, { cross_check: { status: 'done' }, check_figure: { status: 'done' } })
+    const stageNames = fullPipe.stages.map((s) => s.stage + ':' + s.status)
+    for (const want of ['ingest:done', 'claims_count:done', 'check_claims:done', 'build_matrix:done', 'to_figure:done', 'render_main:done', 'cross_check:done', 'check_figure:done']) {
+      assert.ok(stageNames.includes(want), '阶段真实状态 ' + want + ' ∈ ' + stageNames.join(','))
+    }
+    const figSide = JSON.parse(readFileSync(join(fullPipe.out, '图输入.json'), 'utf8'))
+    assert.equal(figSide.parts.length, 2, '两项争议同 part → 每争议一个组')
+    assert.ok(JSON.stringify(figSide).includes(longTx), '长原文完整进图输入旁车')
+    assert.equal(figSide.parts[0].cards[0].body, longTx, '请求方卡片正文=完整长原文')
+    assert.equal(figSide.parts[0].absent.length, 4, '四段空归因旁车保留')
+    const fullSvg = readFileSync(join(fullPipe.out, '庭审对抗图.svg'), 'utf8')
+    assert.ok(svgText(fullSvg).includes('乙'.repeat(50)) && fullSvg.includes('&lt;&gt;&amp;') && fullSvg.includes('全文见表'), '长原文截断标注全文见表、&<> 转义且全文在表/旁车')
+    assert.equal(redBlocks(fullSvg), 2, '1 处强调：红卡+红结论 2 块')
+    const fullChk = JSON.parse(readFileSync(join(fullPipe.out, '核对结果.json'), 'utf8'))
+    assert.equal(fullChk.schema, 'trial-confrontation/check@1')
+    assert.deepEqual(fullChk.groups.map((g) => [g.ref, g.row]), [['P10-12', 7], ['P10-13', 8]], '卡片段与编号真实行映射')
+    assert.equal(fullChk.groups[0].cards[0].title, '请求方主张')
+    assert.equal(fullChk.groups[0].absent.length, 4)
+    assert.equal(fullChk.g5.ok, true)
+    assert.ok(fullChk.g5.lines > 0 && fullChk.g5.obstacles > 0 && Array.isArray(fullChk.g5.lineEndpoints))
+    const xlsxCheck = pyCode(String.raw`
+import sys, openpyxl
+ws = openpyxl.load_workbook(sys.argv[1]).active
+def celltxt(v):
+    if isinstance(v, str): return v
+    try: return ''.join(b if isinstance(b, str) else getattr(b, 'text', '') for b in v)
+    except TypeError: return str(v)
+assert ws.cell(row=7, column=1).value == 'P10-12'
+assert ws.cell(row=8, column=1).value == 'P10-13'
+assert sys.argv[2] in celltxt(ws.cell(row=7, column=6).value)
+print('XLSX-ROW-OK')
+`, [join(fullPipe.out, '庭审对抗分析表.xlsx'), '乙'.repeat(200)])
+    assert.equal(xlsxCheck.status, 0, xlsxCheck.stderr)
+    assert.ok(xlsxCheck.stdout.includes('XLSX-ROW-OK'), '7/8 行与 P10-12/P10-13 母表真实行一致')
+    // 3 处强调 → 分散态：全图无红块、明列全部 ID
+    const m3 = mkMatrix([1, 2, 3].map((i) => ({ label: `P${i}·争点`, els: [{ id: `P${i}-1`, name: `要件${i}`, dispute: '有争议待证', burden: '提出请求的一方', prospect: '低', decisive: '是', direction: '请求方有利' }] })))
+    const pipe3 = runPipe(join(work, 'scatter3'), m3, '2')
+    assert.equal(pipe3.r.status, 0, pipe3.r.stderr)
+    const svg3 = readFileSync(join(pipe3.out, '庭审对抗图.svg'), 'utf8')
+    assert.equal(redBlocks(svg3), 0, '3+ 强调转分散态：图无红块')
+    assert.ok(svg3.includes('争点分散') && ['P1-1', 'P2-1', 'P3-1'].every((id) => svgText(svg3).includes(id)), '分散态明列全部 ID')
+    const chk3 = JSON.parse(readFileSync(join(pipe3.out, '核对结果.json'), 'utf8'))
+    assert.equal(chk3.scattered, true)
+    assert.equal(Object.values(chk3.emphasis).filter(Boolean).length, 3)
+
+    // ════ ④ cases 事实底稿：三标保存回显/决定性≤2/缺来源缺口/facts 文本词表检查 ════
+    await rig.api('/cases', { id: 'case-w51', title: '合成对抗案' }, 'cases')
+    const routes = rig.host.connectionFetchRoutesList().map((r) => r.path + ' ' + r.methods.join(','))
+    assert.ok(routes.includes('/api/juscite-cases/facts/claims GET,HEAD'), '注册 GET /facts/claims 只读路由')
+    assert.ok(routes.includes('/api/juscite-cases/facts/claims/item GET,HEAD'), '注册 GET /facts/claims/item 只读路由（:id 具名承接）')
+    assert.ok(!routes.some((r) => r.includes('/facts/claims') && /\bPOST\b/.test(r)), 'claims 只读：不加写路由')
+
+    const seed = [
+      { fid: 'F001', item: '签订合同', date: '2025-01-05', dateCertainty: 'exact', text: '合成判断：双方订立合同并约定分期支付货款，原告主张被告未按约付款。', issue: '争点一', stance: 'claim', confidenceTier: 'normal', direction: '请求方有利', sourceRef: '合同第9条', confLaw: '高', confEvid: '中', amountClass: 'large', dateClass: 'exact', decisive: false },
+      { fid: 'F002', item: '支付款项', date: '2025-02-01', dateCertainty: 'exact', text: '合成判断：被告已支付部分款项，尚欠尾款，双方对欠付金额有争议。', issue: '争点一', stance: 'defend', confidenceTier: 'context', direction: '抗辩方有利', sourceRef: '答辩状第3页', confLaw: '中', confEvid: '中', amountClass: 'small', dateClass: 'month', decisive: false },
+      { fid: 'F003', item: '交付设备', date: '2025-02-10', dateCertainty: 'exact', text: '合成判断：被告主张设备已交付，原告否认收到验收单。', issue: '争点二', stance: 'neutral', confidenceTier: 'normal', direction: '中立', sourceRef: '证据目录', confLaw: '低', confEvid: '中', amountClass: 'medium', dateClass: 'exact', decisive: false },
+      { fid: 'F004', item: '验收设备', date: '', dateCertainty: 'exact', text: '合成判断：验收记录缺失，是否完成待核；本判断无来源引用。', issue: '争点二', stance: 'claim', confidenceTier: 'normal', direction: 'unknown', sourceRef: '', confLaw: 'unknown', confEvid: 'unknown', decisive: false },
+      { fid: 'F005', item: '出具意见', date: '2025-03-01', dateCertainty: 'exact', text: '合成判断：鉴定意见与验收记录存在矛盾。', issue: '争点二', stance: 'defend', confidenceTier: 'normal', direction: '抗辩方有利', sourceRef: '鉴定意见第2页', confLaw: '中', confEvid: '低', decisive: false },
+      { fid: 'F006', item: '提交材料', date: '2025-03-05', dateCertainty: 'exact', text: '合成判断：原告提交的送货单可以证明交付事实。', issue: '超限组', stance: 'claim', confidenceTier: 'critical', direction: '请求方有利', sourceRef: '送货单第1页', confLaw: '高', confEvid: '低', amountClass: 'large', dateClass: 'day', decisive: true },
+      { fid: 'F007', item: '鉴定设备', date: '2025-03-10', dateCertainty: 'exact', text: '合成判断：设备质量不合格的鉴定意见支持原告主张。', issue: '超限组', stance: 'claim', confidenceTier: 'critical', direction: '请求方有利', sourceRef: '鉴定意见第5页', confLaw: '中', confEvid: '低', decisive: true },
+      { fid: 'F008', item: '通知开庭', date: '2025-03-15', dateCertainty: 'exact', text: '合成判断：法院已通知开庭并组织质证。', issue: '超限组', stance: 'claim', confidenceTier: 'critical', direction: '请求方有利', sourceRef: '传票', confLaw: '高', confEvid: '低', decisive: true },
+    ]
+    const saved = await rig.api('/facts/save', {
+      caseId: 'case-w51', expectedRevision: 1,
+      operations: seed.map((f) => ({ op: 'add', fact: { ...f, fid: undefined } })),
+    }, 'cases')
+    assert.equal(saved.ok, true)
+    assert.equal(saved.revision, 1)
+    const sheetAfter = await rig.api('/facts/sheet?caseId=case-w51', undefined, 'cases')
+    assert.equal(sheetAfter.payload.facts.length, 8, '8 条诉请判断保存于同库同底稿')
+    const f1Stored = sheetAfter.payload.facts.find((f) => f.fid === 'F001')
+    assert.equal(f1Stored.stance, 'claim'); assert.equal(f1Stored.confidenceTier, 'normal')
+    assert.equal(f1Stored.direction, '请求方有利'); assert.equal(f1Stored.sourceRef, '合同第9条')
+    assert.equal(sheetAfter.payload.facts.find((f) => f.fid === 'F007').decisive, true)
+
+    const over = await rig.api('/facts/claims?caseId=case-w51', undefined, 'cases')
+    assert.equal(over.ok, true)
+    assert.equal(over.claims.length, 8)
+    for (const c of over.claims) {
+      for (const k of ['claimId', 'stance', 'confidenceTier', 'sourceRef', 'direction', 'amountClass', 'dateClass']) assert.ok(k in c, '判断输出含 ' + k)
+      assert.equal(c.visual.provesFact, false, '颜色只作视觉标记，不标事实已证')
+    }
+    const c1 = over.claims.find((c) => c.claimId === 'claim:F001')
+    assert.equal(c1.stance, 'claim'); assert.equal(c1.confidenceTier, 'normal'); assert.equal(c1.direction, '请求方有利')
+    assert.equal(c1.sourceRef, '合同第9条'); assert.equal(c1.amountClass, 'large'); assert.equal(c1.dateClass, 'exact')
+    assert.equal(c1.visual.color, factsMod.TIER_VISUAL.normal.color)
+    const c6 = over.claims.find((c) => c.claimId === 'claim:F006')
+    assert.equal(c6.visual.color, '#991B1B'); assert.equal(c6.visual.sourceCardType, 'emphasis')
+    const c4 = over.claims.find((c) => c.claimId === 'claim:F004')
+    assert.equal(c4.sourceGap, true); assert.equal(c4.direction, 'unknown'); assert.equal(c4.confLaw, 'unknown'); assert.equal(c4.confEvid, 'unknown')
+    const gOver = over.groups.find((g) => g.group === '超限组')
+    assert.equal(gOver.decisive, 3); assert.equal(gOver.over, true); assert.equal(gOver.limit, 2); assert.equal(gOver.color, '#991B1B')
+    assert.equal(over.violations.length, 1)
+    assert.equal(over.violations[0].code, 'decisive_limit_exceeded')
+    assert.equal(over.violations[0].ids.length, 3)
+    assert.ok(over.violations[0].message.includes('裁剪') && over.violations[0].message.includes('不静默截断'), '具名拒绝并提示裁剪')
+    assert.equal(over.rejection.code, 'decisive_limit_exceeded')
+    assert.equal(over.trialInput, null, '超 2 要件拒绝出图，不静默截断')
+    assert.equal(over.excluded.length, 1); assert.equal(over.excluded[0].claimId, 'claim:F004')
+    assert.ok(over.excluded[0].message.includes('缺口') && over.excluded[0].message.includes('不上图'), '缺来源判断标缺口不上图')
+    assert.equal(over.checkFacts.ok, true)
+
+    const item = await rig.api('/facts/claims/item?caseId=case-w51&id=claim:F002', undefined, 'cases')
+    assert.equal(item.claim.claimId, 'claim:F002'); assert.equal(item.claim.stance, 'defend')
+    assert.equal(item.claim.confidenceTier, 'context'); assert.equal(item.claim.direction, '抗辩方有利'); assert.equal(item.claim.sourceRef, '答辩状第3页')
+    const byQuery = await rig.api('/facts/claims?caseId=case-w51&claimId=claim:F003', undefined, 'cases')
+    assert.equal(byQuery.claim.claimId, 'claim:F003')
+    const noItem = await rig.request('/facts/claims/item?caseId=case-w51&id=claim:F999', undefined, 'cases')
+    assert.equal(noItem.status, 404); assert.equal(noItem.body.code, 'not_found')
+    const noCase = await rig.request('/facts/claims', undefined, 'cases')
+    assert.equal(noCase.status, 400)
+    const badPatch = await rig.request('/facts/save', { caseId: 'case-w51', expectedRevision: 1, operations: [{ op: 'update', fid: 'F001', patch: { stance: 'bogus' } }] }, 'cases')
+    assert.equal(badPatch.status, 400); assert.match(badPatch.body.error || badPatch.body.message || '', /stance/)
+    assert.equal((await rig.api('/facts/sheet?caseId=case-w51', undefined, 'cases')).revision, 1, '非法三标不落库')
+
+    // 纯函数：underlying 具名拒绝；三标映射；check_facts 词表约束
+    assert.equal(factsMod.TIER_VISUAL.critical.color, '#991B1B')
+    assert.equal(factsMod.TIER_VISUAL.normal.color, '#F3F4F6')
+    assert.equal(factsMod.TIER_VISUAL.context.color, '#E9ECEF')
+    assert.equal(factsMod.TIER_VISUAL.critical.provesFact, false)
+    const rawFacts = sheetAfter.payload.facts
+    assert.throws(() => factsMod.underlying({ facts: rawFacts }), (e) => e.code === 'decisive_limit_exceeded' && e.status === 400 && e.extra.violation.ids.length === 3 && /裁剪/.test(e.message), 'underlying 超 2 具名拒绝')
+    const cfBad = factsMod.checkFacts([{ fid: 'F900', item: '违造合同', text: '原文逐字保留：违约、无效、自认不得改写' }])
+    assert.equal(cfBad.ok, false)
+    assert.ok(cfBad.violations.some((v) => v.code === 'verb_not_closed'), '表外动词报出')
+    assert.ok(!cfBad.violations.some((v) => v.code === 'qualifier_in_title'), 'ban 不施加原文/引文中的合法词')
+    const vb0 = cfBad.violations.find((v) => v.code === 'verb_not_closed')
+    assert.equal(vb0.title, '违造合同'); assert.ok(vb0.sentence.includes('违约') && vb0.sentence.includes('无效'))
+    assert.ok(Array.isArray(vb0.allowedVerbs) && vb0.allowedVerbs.includes('签订'), '报出词表项')
+    const cfFix = factsMod.checkFacts([{ fid: 'F900', item: '复核合同', text: '复核合同原文' }], { extraVerbs: ['复核'] })
+    assert.equal(cfFix.ok, true, '律师显式本案增词后原检查通过')
+    assert.equal(factsMod.checkFacts([{ fid: 'F900', item: '复核合同', text: '原文' }]).ok, false, '模型不能自添（不传律师增词仍拒）')
+    const cfLong = factsMod.checkFacts([{ fid: 'F901', item: '签订' + '合成合同标题很长'.repeat(3), text: '原句甲' }])
+    assert.ok(cfLong.violations.some((v) => v.code === 'title_too_long' && v.title.startsWith('签订') && v.sentence === '原句甲'), '超 15 字带标题/原句')
+    const cfBan = factsMod.checkFacts([{ fid: 'F902', item: '签订违约合同', text: '原句乙' }])
+    const vb = cfBan.violations.find((v) => v.code === 'qualifier_in_title')
+    assert.ok(vb && vb.words.includes('违约') && vb.title === '签订违约合同' && Array.isArray(vb.table) && vb.table.includes('违约'), '定性词带标题/原句/词表项')
+    const cfBook = factsMod.checkFacts([{ fid: 'F903', item: '签订《违约和解协议》', text: '原文含违约、无效、自认逐字保留' }])
+    assert.equal(cfBook.ok, true, '合同名《》与原文中的合法词保留')
+    assert.ok(cfBook.quotedLegal.some((x) => x.contractName === '《违约和解协议》' && x.keptWords.includes('违约')))
+    assert.equal(cfBook.violations.length, 0); assert.equal(cfBook.legalConclusion, null)
+    assert.equal(cfBad.globalTableMutated, false); assert.equal(cfFix.globalTableMutated, false)
+    assert.equal(factsMod.checkFacts([{ fid: 'F904', item: '签订合同', text: '原文' }]).ok, true, '合法标题通过')
+
+    // 裁剪超限组（F008 去决定性）后：可出图、缺来源仍不上图、2 处强调不分散
+    const fixed08 = await rig.api('/facts/save', {
+      caseId: 'case-w51', expectedRevision: 1,
+      operations: [{ op: 'update', fid: 'F008', patch: { decisive: false, confidenceTier: 'normal' } }],
+    }, 'cases')
+    assert.equal(fixed08.revision, 2)
+    const okClaims = await rig.api('/facts/claims?caseId=case-w51', undefined, 'cases')
+    assert.equal(okClaims.violations.length, 0); assert.equal(okClaims.rejection, null)
+    assert.equal(okClaims.groups.find((g) => g.group === '超限组').decisive, 2)
+    assert.equal(okClaims.groups.find((g) => g.group === '超限组').over, false)
+    assert.equal(okClaims.excluded.length, 1, '裁剪后缺来源 F004 仍标缺口')
+    const trialInput = okClaims.trialInput
+    assert.ok(trialInput && trialInput.parts.length === 3, '可出图：3 个对抗部分')
+    assert.equal(trialInput.parts.flatMap((p) => p.claim_bases).flatMap((cb) => cb.elements).length, 7, '缺来源 F004 不上图（7/8）')
+    assert.deepEqual(trialInput.meta.excluded.map((x) => x.claimId), ['claim:F004'])
+    assert.deepEqual(Object.keys(trialInput.emphasis).filter((k) => trialInput.emphasis[k]).sort(), ['P3-1', 'P3-2'], '2 处强调（critical+决定性）')
+    assert.equal(trialInput.scattered, false)
+
+    // ════ ⑤ 真实 viz 客户端产物：对抗主图页签→选底稿→生成→阶段状态/预览/下载/失败格式标红 ════
+    const vizBuilt = readFileSync(join(WT, 'plugins/dsh-engine/viz/client.js'), 'utf8')
+    assert.equal(vizBuilt.split('window.__ModuleLoader__.load(').length, 2, 'viz 客户端构建产物单 factory')
+    assert.ok(vizBuilt.includes('ConfrontationSection') && vizBuilt.includes('trialSpec') && vizBuilt.includes('viz_RESULT'), 'viz 构建产物含对抗主图/阶段结果解析')
+    const vizSrc = readFileSync(join(WT, 'plugins/dsh-engine/viz/client-source.js'), 'utf8')
+    assert.ok(vizSrc.includes("'对抗主图'") && vizSrc.includes("nlvTab==='confrontation'") && vizSrc.includes('facts/claims?caseId=') && vizSrc.includes("'data-trial-format'"), 'viz 源入口含按钮/底稿选择/逐格式状态')
+    const casesSrc = readFileSync(join(WT, 'plugins/dsh-engine/cases/client/cases-client-source.js'), 'utf8')
+    assert.ok(casesSrc.includes('data-three-markers') && casesSrc.includes('data-decisive-count') && casesSrc.includes('/facts/claims?caseId=') && casesSrc.includes('来源引用'), 'cases 源入口含三标列/决定性计数/来源引用且走 facts/claims')
+    const casesBuilt = readFileSync(join(WT, 'plugins/dsh-engine/cases/client/cases-client.js'), 'utf8')
+    assert.equal(casesBuilt.split('window.__ModuleLoader__.load(').length, 2, 'cases 客户端构建产物单 factory')
+    assert.ok(casesBuilt.includes('data-three-markers') && casesBuilt.includes('data-decisive-count') && casesBuilt.includes('facts/claims'), 'cases 构建产物含三标列与 facts/claims 请求')
+
+    const buildRoot = process.env.JUSCITE_BUILD_REPO || WT
+    const { chromium } = createRequire(join(buildRoot, '../.tools/package.json'))('playwright-core')
+    const cache = join(process.env.LOCALAPPDATA, 'ms-playwright')
+    const executablePath = existsSync(chromium.executablePath()) ? undefined : readdirSync(cache).filter((s) => s.startsWith('chromium_headless_shell-')).sort().reverse().map((s) => join(cache, s, 'chrome-headless-shell-win64/chrome-headless-shell.exe')).find(existsSync)
+    const shell = join(buildRoot, 'shell-source')
+    const { build: esbuild } = createRequire(join(shell, 'package.json'))('esbuild')
+    const harness = await esbuild({
+      stdin: { resolveDir: shell, contents: [
+        "import React from 'react'",
+        "import * as dom from 'react-dom'",
+        "import * as jsx from 'react/jsx-runtime'",
+        "import {createRoot} from 'react-dom/client'",
+        "window.dsGui={runtimeRequest:async(path,method,body)=>{const r=await fetch(path,{method,body,headers:body?{'content-type':'application/json'}:{}});return {ok:r.ok,status:r.status,body:await r.text()}}}",
+        "window.__ModuleLoader__={load:({factory})=>factory(id=>({react:React,'react-dom':dom,'react/jsx-runtime':jsx,'react-dom/client':{createRoot}}[id])).apply({effect:fn=>fn(),slots:{register:(d,page)=>{if(d.id==='case-visualization')window.__vizPage=page}}})}",
+        "window.mountViz=props=>{if(!window.__vizRoot)window.__vizRoot=createRoot(document.querySelector('main'));window.__vizRoot.render(window.__vizPage(props))}",
+      ].join('\n') },
+      bundle: true, jsx: 'automatic', platform: 'browser', write: false,
+    })
+    browser = await chromium.launch({ headless: true, executablePath })
+    const page = await browser.newPage({ acceptDownloads: true })
+    page.setDefaultTimeout(20000)
+    const pageErrors = []
+    page.on('pageerror', (e) => pageErrors.push(e.message))
+    await page.route('**/*', (route) => {
+      const url = new URL(route.request().url())
+      if (url.origin !== rig.base) return route.abort()
+      if (url.pathname === '/w51-probe') return route.fulfill({ contentType: 'text/html', body: '<main></main>' })
+      return route.continue()
+    })
+    await page.goto(rig.base + '/w51-probe')
+    await page.addScriptTag({ content: harness.outputFiles[0].text })
+    await page.addScriptTag({ content: vizBuilt })
+    await page.evaluate(() => window.mountViz({ activeThreadId: 'trial-w51', caseId: 'case-w51' }))
+    await page.getByRole('button', { name: '对抗主图', exact: true }).click()
+    await page.locator('[data-confrontation-section]').waitFor()
+    // 先把 F008 恢复为决定性（超限态），验证 UI 具名拒绝与下拉
+    const reOver = await rig.api('/facts/save', { caseId: 'case-w51', expectedRevision: 2, operations: [{ op: 'update', fid: 'F008', patch: { decisive: true, confidenceTier: 'critical' } }] }, 'cases')
+    assert.equal(reOver.revision, 3)
+    await page.getByRole('button', { name: '重读底稿判断', exact: true }).click()
+    await page.locator('[data-rejection="decisive_limit_exceeded"]').waitFor()
+    const rejText = await page.locator('[data-rejection]').innerText()
+    assert.ok(rejText.includes('裁剪') && rejText.includes('claim:F006'), '超 2 要件分组在 UI 具名拒绝并提示裁剪')
+    assert.ok(await page.locator('[data-generate-confrontation]').isDisabled(), '拒绝态禁点生成')
+    assert.equal(await page.locator('select[aria-label="底稿选择"] option').count(), 9, '底稿选择下拉：整份+8 条判断（按 caseId 过滤）')
+    const summaryText = await page.locator('[data-claims-summary]').innerText()
+    assert.ok(summaryText.includes('超限组 · 决定性 3/2') && summaryText.includes('>2 请裁剪') && summaryText.includes('缺口（不上图）：claim:F004'), '计数徽标 >2 红字提示与缺来源缺口')
+    await page.locator('select[aria-label="底稿选择"]').selectOption('claim:F002')
+    await page.locator('[data-claim-detail="claim:F002"]').waitFor()
+    const detailText = await page.locator('[data-claim-detail]').innerText()
+    assert.ok(detailText.includes('立场 抗辩方') && detailText.includes('置信分档 context') && detailText.includes('方向 抗辩方有利') && detailText.includes('来源引用 答辩状第3页'), '三标与来源引用逐条回显')
+    // 裁剪 F008 决定性与置信 → 重读后生成
+    const fixAgain = await rig.api('/facts/save', { caseId: 'case-w51', expectedRevision: 3, operations: [{ op: 'update', fid: 'F008', patch: { decisive: false, confidenceTier: 'normal' } }] }, 'cases')
+    assert.equal(fixAgain.revision, 4)
+    await page.getByRole('button', { name: '重读底稿判断', exact: true }).click()
+    await page.locator('[data-rejection]').waitFor({ state: 'detached' })
+    await page.waitForFunction(() => document.querySelector('[data-claims-summary]')?.innerText.includes('超限组 · 决定性 2/2'))
+    await page.locator('[data-agree-confrontation]').check()
+    await page.locator('[data-generate-confrontation]').click()
+    await page.locator('[data-stage="check_figure"][data-stage-status="done"]').waitFor({ timeout: 60000 })
+    for (const name of ['check_claims', 'to_figure', 'render_main', 'cross_check', 'check_figure']) {
+      assert.equal(await page.locator(`[data-stage="${name}"]`).getAttribute('data-stage-status'), 'done', '阶段真实状态 done：' + name)
+    }
+    assert.equal(await page.locator('[data-trial-format="svg"]').getAttribute('data-trial-status'), 'done', 'SVG 逐格式真实状态')
+    assert.equal(await page.locator('[data-trial-format="excel"]').count(), 0, '只请求 SVG 不虚报 Excel')
+    await page.getByAltText('对抗主图预览').waitFor()
+    assert.equal(await page.getByAltText('对抗主图预览').count(), 1, '三栏主图在 viz 页面内预览')
+    const artNames = await page.locator('[data-trial-artifact]').evaluateAll((els) => els.map((e) => e.getAttribute('data-trial-artifact')))
+    assert.ok(artNames.includes('out/庭审对抗图.svg') && artNames.includes('out/核对结果.json') && artNames.includes('out/图输入.json'), '产物按钮：主图/核对结果/图输入')
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.locator('[data-trial-artifact="out/庭审对抗图.svg"]').click()])
+    assert.ok(readFileSync(await dl.path(), 'utf8').startsWith('<svg'), 'viz/artifact 下载 SVG 为真实产物')
+    await page.getByText('本次运行完整 JSON', { exact: true }).click()
+    const fullJsonText = await page.locator('[data-confrontation-section] details pre').innerText()
+    assert.ok(fullJsonText.includes('"stdoutTail"') && fullJsonText.includes('viz_STAGE') && fullJsonText.includes('"formats"'), '完整 JSON 显示在 viz 页面内（含阶段与逐格式结果）')
+    // 单格式失败：F001 来源引用塞直角引号 → Excel 自证失败仅标 Excel，SVG 仍成功并预览（不整体静默）
+    const badSrc = await rig.api('/facts/save', { caseId: 'case-w51', expectedRevision: 4, operations: [{ op: 'update', fid: 'F001', patch: { sourceRef: '合同第9条「合成」' } }] }, 'cases')
+    assert.equal(badSrc.revision, 5)
+    await page.getByRole('button', { name: '重读底稿判断', exact: true }).click()
+    await page.locator('[data-rejection]').waitFor({ state: 'detached' })
+    await page.locator('select[aria-label="交付物格式"]').selectOption('1,2')
+    await page.locator('[data-agree-confrontation]').check()
+    await page.locator('[data-generate-confrontation]').click()
+    await page.locator('[data-trial-format="excel"][data-trial-status="failed"]').waitFor({ timeout: 60000 })
+    await page.locator('[data-trial-format="svg"][data-trial-status="done"]').waitFor({ timeout: 60000 })
+    assert.equal(await page.locator('[data-stage="build_matrix"]').getAttribute('data-stage-status'), 'failed', 'Excel 阶段失败不掩盖')
+    const excelRow = await page.locator('[data-trial-format="excel"]').innerText()
+    assert.ok(excelRow.includes('build_matrix_failed'), '单格式失败行具名说明')
+    assert.ok((await page.locator('[data-trial-format="excel"]').evaluate((el) => getComputedStyle(el).color)).length > 0, '失败格式行进样式')
+    assert.ok(await page.locator('[data-trial-format="excel"]').evaluate((el) => (el.getAttribute('style') || '').includes('ds-danger')), '失败格式行标红')
+    await page.getByAltText('对抗主图预览').waitFor()
+    await page.locator('[data-trial-format="png"]').count().then((n) => assert.equal(n, 0))
+    assert.deepEqual(pageErrors, [], '真实页面交互无未捕获异常')
+    await browser.close(); browser = null
+    // 恢复 F001 来源引用（无「」），供后续 viz 端到端
+    const restore = await rig.api('/facts/save', { caseId: 'case-w51', expectedRevision: 5, operations: [{ op: 'update', fid: 'F001', patch: { sourceRef: '合同第9条' } }] }, 'cases')
+    assert.equal(restore.revision, 6)
+
+    // ════ ⑥ viz 端到端：start→status 阶段/逐格式→artifact；取消/超时/重启恢复 ════
+    const claimsFinal = await rig.api('/facts/claims?caseId=case-w51', undefined, 'cases')
+    const matrixFinal = claimsFinal.trialInput
+    assert.ok(matrixFinal && claimsFinal.violations.length === 0, '裁剪/补来源后 trialInput 就绪')
+    const badStart = await rig.request('/viz/start', { threadId: 'trial-w51', trialSpec: { matrix: matrixFinal } }, 'viz')
+    assert.equal(badStart.status, 403, '未确认不出图（律师确认门）')
+    assert.equal(badStart.body.message || badStart.body.error, 'viz_confirmation_required')
+    const badScript = await rig.request('/viz/start', { threadId: 'trial-w51', confirmed: true, script: 'scripts/evil.py', trialSpec: { matrix: matrixFinal } }, 'viz')
+    assert.equal(badScript.status, 403); assert.equal(badScript.body.message || badScript.body.error, 'trial_fixed_script')
+    const badSpec = await rig.request('/viz/start', { threadId: 'trial-w51', confirmed: true, trialSpec: { matrix: { parts: 'x' } } }, 'viz')
+    assert.equal(badSpec.status, 400); assert.equal(badSpec.body.message || badSpec.body.error, 'trial_spec_invalid')
+    const badFormats = await rig.request('/viz/start', { threadId: 'trial-w51', confirmed: true, trialSpec: { matrix: matrixFinal, formats: '9' } }, 'viz')
+    assert.equal(badFormats.status, 400); assert.equal(badFormats.body.message || badFormats.body.error, 'trial_formats_invalid')
+
+    const started = await rig.api('/viz/start', {
+      threadId: 'trial-w51', confirmed: true, skill: 'viz-trial-confrontation-master', script: 'scripts/pipeline.py',
+      trialSpec: { matrix: matrixFinal, formats: '1,2' },
+    }, 'viz')
+    assert.equal(started.ok, true); assert.match(started.runId, /^[a-f0-9-]{36}$/i)
+    const waitRun = async (runId, until = (r) => r.status !== 'running', timeoutMs = 120000) => {
+      const t0 = Date.now(); let last = null
+      while (Date.now() - t0 < timeoutMs) {
+        last = await rig.api('/viz/status?threadId=trial-w51&runId=' + encodeURIComponent(runId), undefined, 'viz')
+        if (until(last)) return last
+        await new Promise((r) => setTimeout(r, 220))
+      }
+      throw Error('viz_wait_timeout ' + runId + ' ' + JSON.stringify(last).slice(0, 400))
+    }
+    const doneRec = await waitRun(started.runId)
+    assert.equal(doneRec.status, 'done', 'viz 一条命令管线 done：' + JSON.stringify(doneRec).slice(0, 400))
+    const stageMap = {}
+    for (const line of String(doneRec.stdoutTail || '').split(/\r?\n/)) {
+      if (line.startsWith('viz_STAGE ')) { const row = JSON.parse(line.slice(10)); stageMap[row.stage] = row.status }
+    }
+    for (const name of ['ingest', 'claims_count', 'check_claims', 'build_matrix', 'to_figure', 'render_main', 'cross_check', 'check_figure']) {
+      assert.equal(stageMap[name], 'done', 'viz status 阶段真实完成：' + name)
+    }
+    let nlvResult = null
+    for (const line of String(doneRec.stdoutTail || '').split(/\r?\n/)) if (line.startsWith('viz_RESULT ')) nlvResult = JSON.parse(line.slice(11))
+    assert.equal(nlvResult.formats.excel.status, 'done')
+    assert.equal(nlvResult.formats.svg.status, 'done')
+    assert.equal(nlvResult.checks.cross_check.status, 'done')
+    assert.equal(nlvResult.checks.check_figure.status, 'done')
+    for (const name of ['out/庭审对抗图.svg', 'out/庭审对抗分析表.xlsx', 'out/核对结果.json', 'out/图输入.json']) {
+      assert.ok(doneRec.files.includes(name), 'record.files 登记产物 ' + name)
+    }
+    const artBase = (runId, name) => '/viz/artifact?encoding=base64&threadId=trial-w51&runId=' + encodeURIComponent(runId) + '&name=' + encodeURIComponent(name)
+    const artSvg = await rig.api(artBase(started.runId, 'out/庭审对抗图.svg'), undefined, 'viz')
+    const svgBytes = Buffer.from(artSvg.contentBase64, 'base64')
+    assert.ok(svgBytes.toString('utf8').startsWith('<svg'), 'viz/artifact 取回真实 SVG')
+    const artXlsx = await rig.api(artBase(started.runId, 'out/庭审对抗分析表.xlsx'), undefined, 'viz')
+    assert.equal(Buffer.from(artXlsx.contentBase64, 'base64').subarray(0, 2).toString('latin1'), 'PK', 'viz/artifact 取回真实 XLSX')
+    const artChk = JSON.parse(Buffer.from((await rig.api(artBase(started.runId, 'out/核对结果.json'), undefined, 'viz')).contentBase64, 'base64').toString('utf8'))
+    assert.equal(artChk.groups.length, 7, '7 条可上图判断 → 7 个组（缺来源 F004 不上图）')
+    assert.deepEqual(artChk.groups.map((g) => g.ref), ['P1-1', 'P1-2', 'P2-1', 'P2-2', 'P3-1', 'P3-2', 'P3-3'])
+    assert.deepEqual(artChk.groups.map((g) => g.row), [7, 8, 12, 13, 17, 18, 19])
+    assert.deepEqual(Object.keys(artChk.emphasis).filter((k) => artChk.emphasis[k]).sort(), ['P3-1', 'P3-2'])
+    assert.equal(artChk.scattered, false)
+    assert.equal(artChk.g5.ok, true)
+    assert.ok(artChk.g5.lines > 0 && artChk.g5.lineEndpoints.length === artChk.g5.lines)
+    assert.equal(redBlocks(svgBytes.toString('utf8')), 3, '2 处强调：2 红卡 + 1 红结论')
+    const figArt = JSON.parse(Buffer.from((await rig.api(artBase(started.runId, 'out/图输入.json'), undefined, 'viz')).contentBase64, 'base64').toString('utf8'))
+    assert.equal(figArt.parts.length, 7)
+    assert.equal(figArt.parts[0].absent.length, 4, '空段归因随产物返回')
+    const badArt = await rig.request(artBase(started.runId, '../trial.json'), undefined, 'viz')
+    assert.equal(badArt.status, 404, 'artifact 只按本次登记产物名读取')
+    const badName = await rig.request('/viz/artifact?encoding=base64&threadId=trial-w51&runId=' + started.runId + '&name=not-registered.svg', undefined, 'viz')
+    assert.equal(badName.status, 404)
+
+    // 重负载矩阵（60 part × 3 要件，ASCII 长文本）用于取消 / 超时真实进程树。
+    // 1.9MB 内尽量多的折行字符（本机 formats='2' 实测约 15s），确保超过 5s 超时阈值而不是贴着阈值赌。
+    const heavyParts = []
+    for (let i = 0; i < 60; i++) {
+      const elements = []
+      for (let j = 0; j < 3; j++) {
+        elements.push({
+          id: `P${i + 1}-${j + 1}`, name: 'n', layer: 'x', kind: 'x', burden: '提出请求的一方',
+          standard: 'x', dispute: '有争议待证', facts: 'x', claim: 'a'.repeat(3200), response: 'b'.repeat(1600),
+          response_class: '—', counter: 'c'.repeat(1600), second: 'd'.repeat(1600), second_class: '—',
+          st_plaintiff: 'x', st_defendant: 'x', st_replik: 'x', st_duplik: 'x', gap: 'x', self_defeat: 'x',
+          triage: 'x', issue_kind: 'x', evidence: 'x', prospect: '中', decisive: '否', conf_law: 'x',
+          conf_evid: 'x', source: 'x', todo: 'x', figure_ref: 'x', court_standard: 'e'.repeat(2000),
+          direction: '中立',
+        })
+      }
+      heavyParts.push({
+        label: `P${i + 1}·重负载争点`, track: '本诉', summary: '合成', claim_bases: [{
+          basis: '合成', norm_type: '主要规范', verify: '已核', concurrence: '无', recharacterization_risk: '低', elements,
+        }],
+      })
+    }
+    const heavyMatrix = {
+      case: { title: '庭审对抗分析表　·　重负载', triage: '合成', stance: '原告向',
+        procedural: { jurisdiction: '合成', parties: '合成', res_judicata: '合成' } },
+      claims: [], parts: heavyParts,
+      scope: { obtained: ['起诉状', '答辩状', '代理意见', '质证意见'], not_obtained: [], maturity: 'L2', note: '' },
+    }
+    const heavyBytes = Buffer.byteLength(JSON.stringify(heavyMatrix), 'utf8')
+    assert.ok(heavyBytes < 2 * 1024 * 1024, '重负载超时夹具在 trialSpec 2MB 上限内（' + heavyBytes + 'B）')
+
+    // 取消：中途停止实际子进程，无新产物
+    const runCancel = await rig.api('/viz/start', { threadId: 'trial-w51', confirmed: true, trialSpec: { matrix: heavyMatrix, formats: '2' } }, 'viz')
+    let runningRec = null
+    for (let i = 0; i < 300; i++) {
+      runningRec = await rig.api('/viz/status?threadId=trial-w51&runId=' + runCancel.runId, undefined, 'viz')
+      if (runningRec.status !== 'running') break
+      if (String(runningRec.stdoutTail || '').includes('viz_STAGE ')) break
+      await new Promise((r) => setTimeout(r, 60))
+    }
+    assert.equal(runningRec.status, 'running', '重负载管线尚在运行（取消前）')
+    const cancelledRec = await rig.api('/viz/cancel', { threadId: 'trial-w51', runId: runCancel.runId }, 'viz')
+    assert.equal(cancelledRec.status, 'cancelled', '取消后记录为 cancelled')
+    assert.equal(cancelledRec.error, 'viz_cancelled')
+    assert.equal(cancelledRec.processTree, 'terminated', '取消终止实际子进程树')
+    const cancelDir = join(rig.root, 'viz-runs', runCancel.runId)
+    assert.equal(existsSync(join(cancelDir, 'out', '庭审对抗图.svg')), false, '取消后无新产物（无迟到 SVG）')
+    assert.ok(!(cancelledRec.files || []).some((f) => f.endsWith('.svg')), '取消记录 files 无 SVG')
+
+    // 超时：管线超时由 viz_run 终止并具名 viz_timeout
+    const runTimeout = await rig.api('/viz/start', { threadId: 'trial-w51', confirmed: true, timeoutSeconds: 5, trialSpec: { matrix: heavyMatrix, formats: '2' } }, 'viz')
+    const timedRec = await waitRun(runTimeout.runId, (r) => r.status !== 'running', 60000)
+    assert.equal(timedRec.status, 'failed', '超时记录 failed')
+    assert.equal(timedRec.error, 'viz_timeout', '超时具名 viz_timeout')
+    assert.equal(timedRec.processTree, 'terminated', '超时终止实际进程树')
+    assert.equal(existsSync(join(rig.root, 'viz-runs', runTimeout.runId, 'out', '庭审对抗图.svg')), false, '超时后无产物')
+    assert.ok(!(timedRec.files || []).some((f) => f.endsWith('.svg')), '超时记录 files 无 SVG')
+
+    // 重启恢复：底稿/判断重开一致；同一底稿重跑图件字节一致
+    await rig.reopen()
+    const reopenedSheet = await rig.api('/facts/sheet?caseId=case-w51', undefined, 'cases')
+    assert.equal(reopenedSheet.revision, 6)
+    assert.equal(reopenedSheet.payload.facts.filter((f) => !f.deleted).length, 8, '重启后事实底稿 8 条一致')
+    const reopenedClaims = await rig.api('/facts/claims?caseId=case-w51', undefined, 'cases')
+    assert.deepEqual(reopenedClaims.claims, claimsFinal.claims, '重启后三标判断逐条一致')
+    assert.deepEqual(reopenedClaims.groups, claimsFinal.groups, '重启后分组计数一致')
+    assert.deepEqual(reopenedClaims.excluded, claimsFinal.excluded, '重启后缺来源缺口一致')
+    const rerun = await rig.api('/viz/start', { threadId: 'trial-w51', confirmed: true, trialSpec: { matrix: reopenedClaims.trialInput, formats: '2' } }, 'viz')
+    const rerunRec = await waitRun(rerun.runId)
+    assert.equal(rerunRec.status, 'done', '重启后重跑管线通过')
+    const rerunSvg = Buffer.from((await rig.api(artBase(rerun.runId, 'out/庭审对抗图.svg'), undefined, 'viz')).contentBase64, 'base64')
+    assert.ok(rerunSvg.equals(svgBytes), '重启后同一底稿重跑主图字节一致')
+    const staleStatus = await rig.request('/viz/status?threadId=trial-w51&runId=' + started.runId, undefined, 'viz')
+    assert.equal(staleStatus.status, 404, '重启后旧 runId 状态不冒充仍在（具名 404）')
+
+    console.log('P09-W51: 三标/决定性≤2/缺来源/check_facts/三栏图/管线阶段/取消/超时/单格式/UI 全链 PASS')
+  } finally {
+    if (browser) { try { await browser.close() } catch { /* 幂等清理 */ } }
+    try { await rig.close() } catch { /* 幂等清理 */ }
+    try { rmSync(rig.root, { recursive: true, force: true }) } catch { /* 临时根清理幂等 */ }
+    for (const [k, v] of savedEnv) { if (v === undefined) delete process.env[k]; else process.env[k] = v }
+    if (process.env.TEMP) {
+      for (const name of ['_tcm_out', '_m.xlsx', '_pal.xlsx', '_pal2.xlsx', '_shape.svg', '_shape.json', '_bt.svg']) {
+        try { rmSync(join(process.env.TEMP, name), { recursive: true, force: true }) } catch { /* 幂等 */ }
+      }
+      try {
+        for (const name of readdirSync(process.env.TEMP)) {
+          if (/^v5cli_/.test(name)) rmSync(join(process.env.TEMP, name), { recursive: true, force: true })
+        }
+      } catch { /* 幂等 */ }
+    }
+  }
+})

@@ -58,9 +58,9 @@ var init_improve_shared = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/orderedmap/dist/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/orderedmap/dist/index.cjs
 var require_dist = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/orderedmap/dist/index.cjs"(exports, module2) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/orderedmap/dist/index.cjs"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     function OrderedMap(content2) {
@@ -183,9 +183,9 @@ var require_dist = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/prosemirror-model/dist/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-model/dist/index.cjs
 var require_dist2 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/prosemirror-model/dist/index.cjs"(exports) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-model/dist/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     function _createForOfIteratorHelper(r, e) {
@@ -419,14 +419,14 @@ var require_dist2 = __commonJS({
     function surrogateHigh2(ch) {
       return ch >= 55296 && ch < 56320;
     }
-    var Fragment = (function() {
-      function Fragment2(content2, size2) {
-        _classCallCheck(this, Fragment2);
+    var Fragment2 = (function() {
+      function Fragment3(content2, size2) {
+        _classCallCheck(this, Fragment3);
         this.content = content2;
         this.size = size2 || 0;
         if (size2 == null) for (var i = 0; i < content2.length; i++) this.size += content2[i].nodeSize;
       }
-      return _createClass(Fragment2, [{
+      return _createClass(Fragment3, [{
         key: "nodesBetween",
         value: function nodesBetween(from, to, f) {
           var nodeStart2 = arguments.length > 3 && arguments[3] !== void 0 ? arguments[3] : 0;
@@ -470,7 +470,7 @@ var require_dist2 = __commonJS({
             i = 1;
           }
           for (; i < other.content.length; i++) content2.push(other.content[i]);
-          return new Fragment2(content2, this.size + other.size);
+          return new Fragment3(content2, this.size + other.size);
         }
       }, {
         key: "cut",
@@ -490,14 +490,14 @@ var require_dist2 = __commonJS({
             }
             pos = end;
           }
-          return new Fragment2(result, size2);
+          return new Fragment3(result, size2);
         }
       }, {
         key: "cutByIndex",
         value: function cutByIndex(from, to) {
-          if (from == to) return Fragment2.empty;
+          if (from == to) return Fragment3.empty;
           if (from == 0 && to == this.content.length) return this;
-          return new Fragment2(this.content.slice(from, to));
+          return new Fragment3(this.content.slice(from, to));
         }
       }, {
         key: "replaceChild",
@@ -507,17 +507,17 @@ var require_dist2 = __commonJS({
           var copy2 = this.content.slice();
           var size2 = this.size + node.nodeSize - current.nodeSize;
           copy2[index] = node;
-          return new Fragment2(copy2, size2);
+          return new Fragment3(copy2, size2);
         }
       }, {
         key: "addToStart",
         value: function addToStart(node) {
-          return new Fragment2([node].concat(this.content), this.size + node.nodeSize);
+          return new Fragment3([node].concat(this.content), this.size + node.nodeSize);
         }
       }, {
         key: "addToEnd",
         value: function addToEnd(node) {
-          return new Fragment2(this.content.concat(node), this.size + node.nodeSize);
+          return new Fragment3(this.content.concat(node), this.size + node.nodeSize);
         }
       }, {
         key: "eq",
@@ -610,14 +610,14 @@ var require_dist2 = __commonJS({
       }], [{
         key: "fromJSON",
         value: function fromJSON(schema, value) {
-          if (!value) return Fragment2.empty;
+          if (!value) return Fragment3.empty;
           if (!Array.isArray(value)) throw new RangeError("Invalid input for Fragment.fromJSON");
-          return Fragment2.fromArray(value.map(schema.nodeFromJSON));
+          return Fragment3.fromArray(value.map(schema.nodeFromJSON));
         }
       }, {
         key: "fromArray",
         value: function fromArray(array) {
-          if (!array.length) return Fragment2.empty;
+          if (!array.length) return Fragment3.empty;
           var joined, size2 = 0;
           for (var i = 0; i < array.length; i++) {
             var node = array[i];
@@ -629,20 +629,20 @@ var require_dist2 = __commonJS({
               joined.push(node);
             }
           }
-          return new Fragment2(joined || array, size2);
+          return new Fragment3(joined || array, size2);
         }
       }, {
         key: "from",
         value: function from(nodes) {
-          if (!nodes) return Fragment2.empty;
-          if (nodes instanceof Fragment2) return nodes;
+          if (!nodes) return Fragment3.empty;
+          if (nodes instanceof Fragment3) return nodes;
           if (Array.isArray(nodes)) return this.fromArray(nodes);
-          if (nodes.attrs) return new Fragment2([nodes], nodes.nodeSize);
+          if (nodes.attrs) return new Fragment3([nodes], nodes.nodeSize);
           throw new RangeError("Can not convert " + nodes + " to a Fragment" + (nodes.nodesBetween ? " (looks like multiple versions of prosemirror-model were loaded)" : ""));
         }
       }]);
     })();
-    Fragment.empty = new Fragment([], 0);
+    Fragment2.empty = new Fragment2([], 0);
     var found = {
       index: 0,
       offset: 0
@@ -814,7 +814,7 @@ var require_dist2 = __commonJS({
           if (!json2) return Slice2.empty;
           var openStart = json2.openStart || 0, openEnd = json2.openEnd || 0;
           if (typeof openStart != "number" || typeof openEnd != "number") throw new RangeError("Invalid input for Slice.fromJSON");
-          return new Slice2(Fragment.fromJSON(schema, json2.content), openStart, openEnd);
+          return new Slice2(Fragment2.fromJSON(schema, json2.content), openStart, openEnd);
         }
       }, {
         key: "maxOpen",
@@ -827,7 +827,7 @@ var require_dist2 = __commonJS({
         }
       }]);
     })();
-    Slice.empty = new Slice(Fragment.empty, 0, 0);
+    Slice.empty = new Slice(Fragment2.empty, 0, 0);
     function removeRange(content2, from, to) {
       var _content$findIndex = content2.findIndex(from), index = _content$findIndex.index, offset = _content$findIndex.offset, child = content2.maybeChild(index);
       var _content$findIndex2 = content2.findIndex(to), indexTo = _content$findIndex2.index, offsetTo = _content$findIndex2.offset;
@@ -913,7 +913,7 @@ var require_dist2 = __commonJS({
         if (openEnd) addNode(close(openEnd, replaceTwoWay($end, $to, depth + 1)), content2);
       }
       addRange2($to, null, depth, content2);
-      return new Fragment(content2);
+      return new Fragment2(content2);
     }
     function replaceTwoWay($from, $to, depth) {
       var content2 = [];
@@ -923,12 +923,12 @@ var require_dist2 = __commonJS({
         addNode(close(type, replaceTwoWay($from, $to, depth + 1)), content2);
       }
       addRange2($to, null, depth, content2);
-      return new Fragment(content2);
+      return new Fragment2(content2);
     }
     function prepareSliceForReplace(slice, $along) {
       var extra = $along.depth - slice.openStart, parent = $along.node(extra);
       var node = parent.copy(slice.content);
-      for (var i = extra - 1; i >= 0; i--) node = $along.node(i).copy(Fragment.from(node));
+      for (var i = extra - 1; i >= 0; i--) node = $along.node(i).copy(Fragment2.from(node));
       return {
         start: node.resolveNoCache(slice.openStart + extra),
         end: node.resolveNoCache(node.content.size - slice.openEnd - extra)
@@ -1170,16 +1170,16 @@ var require_dist2 = __commonJS({
       }]);
     })();
     var emptyAttrs = /* @__PURE__ */ Object.create(null);
-    var Node = (function() {
-      function Node2(type, attrs, content2) {
+    var Node2 = (function() {
+      function Node3(type, attrs, content2) {
         var marks2 = arguments.length > 3 && arguments[3] !== void 0 ? arguments[3] : Mark.none;
-        _classCallCheck(this, Node2);
+        _classCallCheck(this, Node3);
         this.type = type;
         this.attrs = attrs;
         this.marks = marks2;
-        this.content = content2 || Fragment.empty;
+        this.content = content2 || Fragment2.empty;
       }
-      return _createClass(Node2, [{
+      return _createClass(Node3, [{
         key: "children",
         get: function get() {
           return this.content.content;
@@ -1260,12 +1260,12 @@ var require_dist2 = __commonJS({
         value: function copy2() {
           var content2 = arguments.length > 0 && arguments[0] !== void 0 ? arguments[0] : null;
           if (content2 == this.content) return this;
-          return new Node2(this.type, this.attrs, content2, this.marks);
+          return new Node3(this.type, this.attrs, content2, this.marks);
         }
       }, {
         key: "mark",
         value: function mark(marks2) {
-          return marks2 == this.marks ? this : new Node2(this.type, this.attrs, this.content, marks2);
+          return marks2 == this.marks ? this : new Node3(this.type, this.attrs, this.content, marks2);
         }
       }, {
         key: "cut",
@@ -1406,7 +1406,7 @@ var require_dist2 = __commonJS({
       }, {
         key: "canReplace",
         value: function canReplace(from, to) {
-          var replacement = arguments.length > 2 && arguments[2] !== void 0 ? arguments[2] : Fragment.empty;
+          var replacement = arguments.length > 2 && arguments[2] !== void 0 ? arguments[2] : Fragment2.empty;
           var start = arguments.length > 3 && arguments[3] !== void 0 ? arguments[3] : 0;
           var end = arguments.length > 4 && arguments[4] !== void 0 ? arguments[4] : replacement.childCount;
           var one = this.contentMatchAt(from).matchFragment(replacement, start, end);
@@ -1476,13 +1476,13 @@ var require_dist2 = __commonJS({
             if (typeof json2.text != "string") throw new RangeError("Invalid text node in JSON");
             return schema.text(json2.text, marks2);
           }
-          var content2 = Fragment.fromJSON(schema, json2.content);
+          var content2 = Fragment2.fromJSON(schema, json2.content);
           var node = schema.nodeType(json2.type).create(json2.attrs, content2, marks2);
           return node;
         }
       }]);
     })();
-    Node.prototype.text = void 0;
+    Node2.prototype.text = void 0;
     var v8InternHack = (function() {
       var _Error2 = new Error("/"), stack = _Error2.stack;
       if (!stack || !/\n\s*at\s/.test(stack)) return function(s) {
@@ -1557,7 +1557,7 @@ var require_dist2 = __commonJS({
           return base2;
         }
       }]);
-    })(Node);
+    })(Node2);
     function wrapMarks(marks2, str) {
       for (var i = marks2.length - 1; i >= 0; i--) str = marks2[i].type.name + "(" + str + ")";
       return str;
@@ -1618,7 +1618,7 @@ var require_dist2 = __commonJS({
           var seen = [this];
           function search2(match, types4) {
             var finished = match.matchFragment(after, startIndex);
-            if (finished && (!toEnd || finished.validEnd)) return Fragment.from(types4.map(function(tp) {
+            if (finished && (!toEnd || finished.validEnd)) return Fragment2.from(types4.map(function(tp) {
               return tp.createAndFill();
             }));
             for (var i = 0; i < match.next.length; i++) {
@@ -2055,7 +2055,7 @@ var require_dist2 = __commonJS({
           var content2 = arguments.length > 1 ? arguments[1] : void 0;
           var marks2 = arguments.length > 2 ? arguments[2] : void 0;
           if (this.isText) throw new Error("NodeType.create can't construct text nodes");
-          return new Node(this, this.computeAttrs(attrs), Fragment.from(content2), Mark.setFrom(marks2));
+          return new Node2(this, this.computeAttrs(attrs), Fragment2.from(content2), Mark.setFrom(marks2));
         }
       }, {
         key: "createChecked",
@@ -2063,9 +2063,9 @@ var require_dist2 = __commonJS({
           var attrs = arguments.length > 0 && arguments[0] !== void 0 ? arguments[0] : null;
           var content2 = arguments.length > 1 ? arguments[1] : void 0;
           var marks2 = arguments.length > 2 ? arguments[2] : void 0;
-          content2 = Fragment.from(content2);
+          content2 = Fragment2.from(content2);
           this.checkContent(content2);
-          return new Node(this, this.computeAttrs(attrs), content2, Mark.setFrom(marks2));
+          return new Node2(this, this.computeAttrs(attrs), content2, Mark.setFrom(marks2));
         }
       }, {
         key: "createAndFill",
@@ -2074,16 +2074,16 @@ var require_dist2 = __commonJS({
           var content2 = arguments.length > 1 ? arguments[1] : void 0;
           var marks2 = arguments.length > 2 ? arguments[2] : void 0;
           attrs = this.computeAttrs(attrs);
-          content2 = Fragment.from(content2);
+          content2 = Fragment2.from(content2);
           if (content2.size) {
             var before = this.contentMatch.fillBefore(content2);
             if (!before) return null;
             content2 = before.append(content2);
           }
           var matched = this.contentMatch.matchFragment(content2);
-          var after = matched && matched.fillBefore(Fragment.empty, true);
+          var after = matched && matched.fillBefore(Fragment2.empty, true);
           if (!after) return null;
-          return new Node(this, attrs, content2.append(after), Mark.setFrom(marks2));
+          return new Node2(this, attrs, content2.append(after), Mark.setFrom(marks2));
         }
       }, {
         key: "validContent",
@@ -2241,7 +2241,7 @@ var require_dist2 = __commonJS({
           _type2.excluded = excl == null ? [_type2] : excl == "" ? [] : gatherMarks(this, excl.split(" "));
         }
         this.nodeFromJSON = function(json2) {
-          return Node.fromJSON(_this2, json2);
+          return Node2.fromJSON(_this2, json2);
         };
         this.markFromJSON = function(json2) {
           return Mark.fromJSON(_this2, json2);
@@ -2484,7 +2484,7 @@ var require_dist2 = __commonJS({
         value: function findWrapping(node) {
           if (!this.match) {
             if (!this.type) return [];
-            var fill = this.type.contentMatch.fillBefore(Fragment.from(node));
+            var fill = this.type.contentMatch.fillBefore(Fragment2.from(node));
             if (fill) {
               this.match = this.type.contentMatch.matchFragment(fill);
             } else {
@@ -2510,8 +2510,8 @@ var require_dist2 = __commonJS({
               else this.content[this.content.length - 1] = text.withText(text.text.slice(0, text.text.length - m[0].length));
             }
           }
-          var content2 = Fragment.from(this.content);
-          if (!openEnd && this.match) content2 = content2.append(this.match.fillBefore(Fragment.empty, true));
+          var content2 = Fragment2.from(this.content);
+          if (!openEnd && this.match) content2 = content2.append(this.match.fillBefore(Fragment2.empty, true));
           return this.type ? this.type.create(this.attrs, content2, this.marks) : content2;
         }
       }, {
@@ -3148,10 +3148,10 @@ var require_dist2 = __commonJS({
     exports.ContentMatch = ContentMatch;
     exports.DOMParser = DOMParser;
     exports.DOMSerializer = DOMSerializer;
-    exports.Fragment = Fragment;
+    exports.Fragment = Fragment2;
     exports.Mark = Mark;
     exports.MarkType = MarkType;
-    exports.Node = Node;
+    exports.Node = Node2;
     exports.NodeRange = NodeRange;
     exports.NodeType = NodeType2;
     exports.ReplaceError = ReplaceError;
@@ -3161,9 +3161,9 @@ var require_dist2 = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/prosemirror-transform/dist/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-transform/dist/index.cjs
 var require_dist3 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/prosemirror-transform/dist/index.cjs"(exports) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-transform/dist/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     function _wrapNativeSuper(t2) {
@@ -3435,49 +3435,6 @@ var require_dist3 = __commonJS({
           return new StepMap2(this.ranges, !this.inverted);
         }
       }, {
-        key: "compose",
-        value: function compose(other) {
-          if (!this.ranges.length) return other;
-          if (!other.ranges.length) return this;
-          var cur0 = new RangeCursor(this), cur1 = new RangeCursor(other);
-          var result = [];
-          for (; ; ) {
-            if (cur0.fromA == 1e9 && cur1.fromA == 1e9) return new StepMap2(result);
-            var fromA = void 0, toMid = void 0, del = void 0, ins = void 0;
-            if (cur0.fromB < cur1.fromA) {
-              fromA = cur0.fromA;
-              del = cur0.del;
-              ins = cur0.ins;
-              toMid = cur0.fromB + ins;
-              cur0.next();
-            } else {
-              del = cur1.del;
-              ins = cur1.ins;
-              fromA = cur1.fromA - cur0.off;
-              toMid = cur1.fromA + del;
-              cur1.next();
-            }
-            for (; ; ) {
-              if (cur0.fromB < cur1.fromA && cur0.fromB < toMid) {
-                var overlap = Math.min(cur0.fromB + cur0.ins, toMid) - cur0.fromB;
-                del += cur0.del - overlap;
-                ins += cur0.ins - overlap;
-                toMid = Math.max(toMid, cur0.fromB + cur0.ins);
-                cur0.next();
-              } else if (cur1.fromA < toMid) {
-                var _overlap = Math.min(cur1.fromA + cur1.del, toMid) - cur1.fromA;
-                del += cur1.del - _overlap;
-                ins += cur1.ins - _overlap;
-                toMid = Math.max(toMid, cur1.fromA + cur1.del);
-                cur1.next();
-              } else {
-                break;
-              }
-            }
-            result.push(fromA, del, ins);
-          }
-        }
-      }, {
         key: "toString",
         value: function toString() {
           return (this.inverted ? "-" : "") + JSON.stringify(this.ranges);
@@ -3490,41 +3447,6 @@ var require_dist3 = __commonJS({
       }]);
     })();
     StepMap.empty = new StepMap([]);
-    var RangeCursor = (function() {
-      function RangeCursor2(map) {
-        _classCallCheck(this, RangeCursor2);
-        this.fromA = -1;
-        this.fromB = -1;
-        this.del = 0;
-        this.ins = 0;
-        this.off = 0;
-        this.i = 0;
-        this.ranges = map.ranges;
-        this.inverted = map.inverted;
-        this.next();
-      }
-      return _createClass(RangeCursor2, [{
-        key: "next",
-        value: function next() {
-          this.off += this.ins - this.del;
-          if (this.i == this.ranges.length) {
-            this.fromA = this.fromB = 1e9;
-            this.ins = this.del = 0;
-          } else if (this.inverted) {
-            this.fromB = this.ranges[this.i++];
-            this.ins = this.ranges[this.i++];
-            this.del = this.ranges[this.i++];
-            this.fromA = this.fromB - this.off;
-          } else {
-            this.fromA = this.ranges[this.i++];
-            this.del = this.ranges[this.i++];
-            this.ins = this.ranges[this.i++];
-            this.fromB = this.fromA + this.off;
-          }
-          return this;
-        }
-      }]);
-    })();
     var Mapping = (function() {
       function Mapping2(maps, mirror) {
         var from = arguments.length > 2 && arguments[2] !== void 0 ? arguments[2] : 0;
@@ -5288,25 +5210,28 @@ var require_dist3 = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/@tiptap/pm/dist/transform/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/transform/index.cjs
 var require_transform = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/@tiptap/pm/dist/transform/index.cjs"(exports) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/transform/index.cjs"(exports) {
+    "use strict";
     init_define_import_meta_env();
-    var prosemirror_transform = require_dist3();
-    Object.keys(prosemirror_transform).forEach(function(k) {
-      if (k !== "default" && !Object.prototype.hasOwnProperty.call(exports, k)) Object.defineProperty(exports, k, {
-        enumerable: true,
-        get: function() {
-          return prosemirror_transform[k];
+    Object.defineProperty(exports, "__esModule", { value: true });
+    function _createStarExport(obj) {
+      Object.keys(obj).filter((key2) => key2 !== "default" && key2 !== "__esModule").forEach((key2) => {
+        if (exports.hasOwnProperty(key2)) {
+          return;
         }
+        Object.defineProperty(exports, key2, { enumerable: true, configurable: true, get: () => obj[key2] });
       });
-    });
+    }
+    var _prosemirrortransform = require_dist3();
+    _createStarExport(_prosemirrortransform);
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/prosemirror-state/dist/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-state/dist/index.cjs
 var require_dist4 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/prosemirror-state/dist/index.cjs"(exports) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-state/dist/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     function _get() {
@@ -6283,9 +6208,9 @@ var require_dist4 = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/prosemirror-commands/dist/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-commands/dist/index.cjs
 var require_dist5 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/prosemirror-commands/dist/index.cjs"(exports) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-commands/dist/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     var prosemirrorTransform = require_dist3();
@@ -6842,11 +6767,11 @@ var require_dist5 = __commonJS({
       };
     }
     function chainCommands() {
-      for (var _len = arguments.length, commands = new Array(_len), _key = 0; _key < _len; _key++) {
-        commands[_key] = arguments[_key];
+      for (var _len = arguments.length, commands2 = new Array(_len), _key = 0; _key < _len; _key++) {
+        commands2[_key] = arguments[_key];
       }
       return function(state, dispatch, view) {
-        for (var i = 0; i < commands.length; i++) if (commands[i](state, dispatch, view)) return true;
+        for (var i = 0; i < commands2.length; i++) if (commands2[i](state, dispatch, view)) return true;
         return false;
       };
     }
@@ -6908,57 +6833,66 @@ var require_dist5 = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/@tiptap/pm/dist/commands/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/commands/index.cjs
 var require_commands = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/@tiptap/pm/dist/commands/index.cjs"(exports) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/commands/index.cjs"(exports) {
+    "use strict";
     init_define_import_meta_env();
-    var prosemirror_commands = require_dist5();
-    Object.keys(prosemirror_commands).forEach(function(k) {
-      if (k !== "default" && !Object.prototype.hasOwnProperty.call(exports, k)) Object.defineProperty(exports, k, {
-        enumerable: true,
-        get: function() {
-          return prosemirror_commands[k];
+    Object.defineProperty(exports, "__esModule", { value: true });
+    function _createStarExport(obj) {
+      Object.keys(obj).filter((key2) => key2 !== "default" && key2 !== "__esModule").forEach((key2) => {
+        if (exports.hasOwnProperty(key2)) {
+          return;
         }
+        Object.defineProperty(exports, key2, { enumerable: true, configurable: true, get: () => obj[key2] });
       });
-    });
+    }
+    var _prosemirrorcommands = require_dist5();
+    _createStarExport(_prosemirrorcommands);
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/@tiptap/pm/dist/state/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/state/index.cjs
 var require_state = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/@tiptap/pm/dist/state/index.cjs"(exports) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/state/index.cjs"(exports) {
+    "use strict";
     init_define_import_meta_env();
-    var prosemirror_state = require_dist4();
-    Object.keys(prosemirror_state).forEach(function(k) {
-      if (k !== "default" && !Object.prototype.hasOwnProperty.call(exports, k)) Object.defineProperty(exports, k, {
-        enumerable: true,
-        get: function() {
-          return prosemirror_state[k];
+    Object.defineProperty(exports, "__esModule", { value: true });
+    function _createStarExport(obj) {
+      Object.keys(obj).filter((key2) => key2 !== "default" && key2 !== "__esModule").forEach((key2) => {
+        if (exports.hasOwnProperty(key2)) {
+          return;
         }
+        Object.defineProperty(exports, key2, { enumerable: true, configurable: true, get: () => obj[key2] });
       });
-    });
+    }
+    var _prosemirrorstate = require_dist4();
+    _createStarExport(_prosemirrorstate);
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/@tiptap/pm/dist/model/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/model/index.cjs
 var require_model = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/@tiptap/pm/dist/model/index.cjs"(exports) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/model/index.cjs"(exports) {
+    "use strict";
     init_define_import_meta_env();
-    var prosemirror_model = require_dist2();
-    Object.keys(prosemirror_model).forEach(function(k) {
-      if (k !== "default" && !Object.prototype.hasOwnProperty.call(exports, k)) Object.defineProperty(exports, k, {
-        enumerable: true,
-        get: function() {
-          return prosemirror_model[k];
+    Object.defineProperty(exports, "__esModule", { value: true });
+    function _createStarExport(obj) {
+      Object.keys(obj).filter((key2) => key2 !== "default" && key2 !== "__esModule").forEach((key2) => {
+        if (exports.hasOwnProperty(key2)) {
+          return;
         }
+        Object.defineProperty(exports, key2, { enumerable: true, configurable: true, get: () => obj[key2] });
       });
-    });
+    }
+    var _prosemirrormodel = require_dist2();
+    _createStarExport(_prosemirrormodel);
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/prosemirror-schema-list/dist/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-schema-list/dist/index.cjs
 var require_dist6 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/prosemirror-schema-list/dist/index.cjs"(exports) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-schema-list/dist/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     var prosemirrorTransform = require_dist3();
@@ -7199,25 +7133,28 @@ var require_dist6 = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/@tiptap/pm/dist/schema-list/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/schema-list/index.cjs
 var require_schema_list = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/@tiptap/pm/dist/schema-list/index.cjs"(exports) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/schema-list/index.cjs"(exports) {
+    "use strict";
     init_define_import_meta_env();
-    var prosemirror_schema_list = require_dist6();
-    Object.keys(prosemirror_schema_list).forEach(function(k) {
-      if (k !== "default" && !Object.prototype.hasOwnProperty.call(exports, k)) Object.defineProperty(exports, k, {
-        enumerable: true,
-        get: function() {
-          return prosemirror_schema_list[k];
+    Object.defineProperty(exports, "__esModule", { value: true });
+    function _createStarExport(obj) {
+      Object.keys(obj).filter((key2) => key2 !== "default" && key2 !== "__esModule").forEach((key2) => {
+        if (exports.hasOwnProperty(key2)) {
+          return;
         }
+        Object.defineProperty(exports, key2, { enumerable: true, configurable: true, get: () => obj[key2] });
       });
-    });
+    }
+    var _prosemirrorschemalist = require_dist6();
+    _createStarExport(_prosemirrorschemalist);
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/prosemirror-view/dist/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-view/dist/index.cjs
 var require_dist7 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/prosemirror-view/dist/index.cjs"(exports) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-view/dist/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     function _typeof(o) {
@@ -7415,7 +7352,7 @@ var require_dist7 = __commonJS({
         if (node == targetNode && off2 == targetOff) return true;
         if (off2 == (dir < 0 ? 0 : nodeSize2(node))) {
           var parent = node.parentNode;
-          if (!parent || !isElt2(parent) || isElt2(node) && hasNodeDesc(node) || atomElements.test(node.nodeName) || node.contentEditable == "false") return false;
+          if (!parent || !isElt2(parent) || hasNodeDesc(node) || atomElements.test(node.nodeName) || node.contentEditable == "false") return false;
           off2 = domIndex2(node) + (dir < 0 ? 0 : 1);
           node = parent;
         } else if (isElt2(node)) {
@@ -7423,7 +7360,7 @@ var require_dist7 = __commonJS({
           if (isElt2(child) && child.contentEditable == "false") {
             if ((_a2 = child.pmViewDesc) === null || _a2 === void 0 ? void 0 : _a2.ignoreForSelection) off2 += dir;
             else return false;
-          } else if (isElt2(child) && hasNodeDesc(child) || atomElements.test(child.nodeName)) {
+          } else if (hasNodeDesc(child) || atomElements.test(child.nodeName)) {
             return false;
           } else {
             node = child;
@@ -7697,7 +7634,7 @@ var require_dist7 = __commonJS({
       var closest;
       var dxClosest = 2e8, coordsClosest, offset = 0;
       var rowBot = coords.top, rowTop = coords.top;
-      var firstBelow;
+      var firstBelow, coordsBelow;
       for (var child = node.firstChild, childIndex = 0; child; child = child.nextSibling, childIndex++) {
         var rects = void 0;
         if (isElt2(child)) rects = child.getClientRects();
@@ -7719,26 +7656,20 @@ var require_dist7 = __commonJS({
               if (isElt2(child) && dx) offset = childIndex + (coords.left >= (rect.left + rect.right) / 2 ? 1 : 0);
               continue;
             }
-          } else if (rect.top > coords.top && (!firstBelow || firstBelow.rect.top < rect.top - 20)) {
-            var _dx = horizDist(coords.left, rect);
-            if (!firstBelow || (!_dx == !firstBelow.dx ? firstBelow.rect.top > rect.top : !_dx)) firstBelow = {
-              node: child,
-              rect,
-              dx: _dx,
-              index: childIndex
+          } else if (rect.top > coords.top && !firstBelow && rect.left <= coords.left && rect.right >= coords.left) {
+            firstBelow = child;
+            coordsBelow = {
+              left: Math.max(rect.left, Math.min(rect.right, coords.left)),
+              top: rect.top
             };
           }
           if (!closest && (coords.left >= rect.right && coords.top >= rect.top || coords.left >= rect.left && coords.top >= rect.bottom)) offset = childIndex + 1;
         }
       }
       if (!closest && firstBelow) {
-        closest = firstBelow.node;
-        coordsClosest = {
-          left: Math.max(firstBelow.rect.left, Math.min(firstBelow.rect.right, coords.left)),
-          top: firstBelow.rect.top
-        };
-        offset = firstBelow.index;
-        dxClosest = firstBelow.dx;
+        closest = firstBelow;
+        coordsClosest = coordsBelow;
+        dxClosest = 0;
       }
       if (closest && isText2(closest)) return findOffsetInText(closest, coordsClosest);
       if (!closest || dxClosest) return {
@@ -7811,17 +7742,11 @@ var require_dist7 = __commonJS({
               affinity: before ? 1 : -1
             };
           }
-          if (desc.node.isBlock) {
-            if (desc.parent && (coords.top < rect.top || coords.top > rect.bottom)) {
-              if (!/^T(R|BODY|HEAD|FOOT)$/.test(desc.dom.nodeName)) {
-                var _ref2 = coords.top < rect.top ? [desc.posBefore, 1] : [desc.posAfter, -1];
-                var _ref3 = _slicedToArray(_ref2, 2);
-                outsideBlock = _ref3[0];
-                outsideAffinity = _ref3[1];
-              }
-            } else {
-              break;
-            }
+          if (desc.node.isBlock && desc.parent && !/^T(R|BODY|HEAD|FOOT)$/.test(desc.dom.nodeName) && (coords.top < rect.top || coords.top > rect.bottom)) {
+            var _ref2 = coords.top < rect.top ? [desc.posBefore, 1] : [desc.posAfter, -1];
+            var _ref3 = _slicedToArray(_ref2, 2);
+            outsideBlock = _ref3[0];
+            outsideAffinity = _ref3[1];
           }
         }
         cur2 = desc.dom.parentNode;
@@ -9914,9 +9839,8 @@ var require_dist7 = __commonJS({
       var metas = /^(\s*<meta [^>]*>)*/.exec(html2);
       if (metas) html2 = html2.slice(metas[0].length);
       var doc3 = detachedDoc(), elt2 = doc3.body;
-      var match = /<([a-z][^>\s]+)/i.exec(html2), firstTag = match && match[1].toLowerCase();
-      var wrap2 = firstTag && Object.prototype.hasOwnProperty.call(wrapMap, firstTag) && wrapMap[firstTag];
-      if (wrap2) html2 = wrap2.map(function(n) {
+      var firstTag = /<([a-z][^>\s]+)/i.exec(html2), wrap2;
+      if (wrap2 = firstTag && wrapMap[firstTag[1].toLowerCase()]) html2 = wrap2.map(function(n) {
         return "<" + n + ">";
       }).join("") + html2 + wrap2.map(function(n) {
         return "</" + n + ">";
@@ -10247,9 +10171,7 @@ var require_dist7 = __commonJS({
         var _after2 = selRange.focusNode.childNodes[selRange.focusOffset];
         if (_after2 && _after2.contentEditable == "false") force = true;
       }
-      if (!(force || brKludge && safari2) && isEquivalentPosition2(anchorDOM.node, anchorDOM.offset, selRange.anchorNode, selRange.anchorOffset) && isEquivalentPosition2(headDOM.node, headDOM.offset, selRange.focusNode, selRange.focusOffset)) {
-        return;
-      }
+      if (!(force || brKludge && safari2) && isEquivalentPosition2(anchorDOM.node, anchorDOM.offset, selRange.anchorNode, selRange.anchorOffset) && isEquivalentPosition2(headDOM.node, headDOM.offset, selRange.focusNode, selRange.focusOffset)) return;
       var domSel = view.domSelection(), mouse = view.input.mouseSelecting;
       if (mouse && mouse.affinity && anchor == head && mouse.pos == anchor) {
         var affinity = mouse.affinity;
@@ -10384,6 +10306,13 @@ var require_dist7 = __commonJS({
       this.lastKeyCode = null;
       this.lastKeyCodeTime = 0;
       this.lastKeyDispatched = false;
+      this.lastClick = {
+        time: 0,
+        x: 0,
+        y: 0,
+        type: "",
+        button: 0
+      };
       this.lastSelectionOrigin = null;
       this.lastSelectionTime = 0;
       this.lastIOSEnter = 0;
@@ -10527,6 +10456,10 @@ var require_dist7 = __commonJS({
         left: touch.clientX,
         top: touch.clientY
       };
+    }
+    function isNear(event, click) {
+      var dx = click.x - event.clientX, dy = click.y - event.clientY;
+      return dx * dx + dy * dy < 100;
     }
     function runHandlerOnContext(view, propName, pos, inside, event) {
       if (inside == -1) return false;
@@ -10692,8 +10625,18 @@ var require_dist7 = __commonJS({
         }
         return;
       }
-      var clickCount = typeof event.detail == "number" ? event.detail : 1;
-      var type = clickCount >= 3 ? "tripleClick" : event.detail == 2 ? "doubleClick" : "singleClick";
+      var type = "singleClick";
+      if (now - view.input.lastClick.time < 500 && isNear(event, view.input.lastClick) && !event[selectNodeModifier] && view.input.lastClick.button == event.button) {
+        if (view.input.lastClick.type == "singleClick") type = "doubleClick";
+        else if (view.input.lastClick.type == "doubleClick") type = "tripleClick";
+      }
+      view.input.lastClick = {
+        time: now,
+        x: event.clientX,
+        y: event.clientY,
+        type,
+        button: event.button
+      };
       if (view.input.mouseDown) view.input.mouseDown.done();
       var pos = view.posAtCoords(coords);
       if (!pos) return;
@@ -10859,30 +10802,18 @@ var require_dist7 = __commonJS({
       }, {
         key: "restoreAnchor",
         value: function restoreAnchor() {
-          var range = this.anchorRange;
-          if (!range) return;
-          var oldDoc = this.anchorDoc, newDoc = this.view.state.doc;
-          var diffStart = oldDoc.content.findDiffStart(newDoc.content), diffEnd;
-          if (diffStart != null && diffStart >= range.to) ;
-          else if ((diffEnd = oldDoc.content.findDiffEnd(newDoc.content)) && diffEnd.a <= range.from) {
-            var offset = newDoc.content.size - oldDoc.content.size;
-            this.anchorRange = {
-              from: range.from + offset,
-              to: range.to + offset
-            };
+          var base2 = docBase(this.view);
+          var pos = this.view.posAtCoords({
+            left: this.anchorOffset.x + base2.x,
+            top: this.anchorOffset.y + base2.y
+          });
+          if (!pos) {
+            this.anchorRange = null;
           } else {
-            var base2 = docBase(this.view);
-            var pos = this.view.posAtCoords({
-              left: this.anchorOffset.x + base2.x,
-              top: this.anchorOffset.y + base2.y
-            });
-            if (!pos) {
-              this.anchorRange = null;
-            } else {
-              this.anchorRange = this.type == "singleClick" ? clickedRange(this.view, newDoc, pos) : this.type == "doubleClick" ? getWordAt(newDoc, pos.pos) : selectionForTripleClick(newDoc, pos.inside, false);
-            }
+            var _doc = this.view.state.doc;
+            this.anchorRange = this.type == "singleClick" ? clickedRange(this.view, _doc, pos) : this.type == "doubleClick" ? getWordAt(_doc, pos.pos) : selectionForTripleClick(_doc, pos.inside, false);
+            this.anchorDoc = this.view.state.doc;
           }
-          this.anchorDoc = newDoc;
         }
       }]);
     })();
@@ -11465,30 +11396,22 @@ var require_dist7 = __commonJS({
       }, {
         key: "map",
         value: function map(mapping, doc3, options3) {
-          var _a2;
           if (this == empty2 || mapping.maps.length == 0) return this;
-          var composed = prosemirrorTransform.StepMap.empty;
-          for (var i = mapping.from; i < mapping.to; i++) composed = composed.compose(mapping.maps[i]);
-          return this.mapInner(doc3, 0, 0, {
-            mapping,
-            composed,
-            onRemove: (_a2 = options3 === null || options3 === void 0 ? void 0 : options3.onRemove) !== null && _a2 !== void 0 ? _a2 : function() {
-            }
-          });
+          return this.mapInner(mapping, doc3, 0, 0, options3 || noSpec);
         }
       }, {
         key: "mapInner",
-        value: function mapInner(node, offset, oldOffset, cx) {
+        value: function mapInner(mapping, node, offset, oldOffset, options3) {
           var newLocal;
           if (this.local.length) {
             var cur2 = new FragmentCursor4(node.content);
             for (var i = 0; i < this.local.length; i++) {
-              var mapped = this.local[i].map(cx.mapping, offset, oldOffset);
+              var mapped = this.local[i].map(mapping, offset, oldOffset);
               if (mapped && mapped.type.valid(node, mapped, cur2)) (newLocal || (newLocal = [])).push(mapped);
-              else if (cx.onRemove) cx.onRemove(this.local[i].spec);
+              else if (options3.onRemove) options3.onRemove(this.local[i].spec);
             }
           }
-          if (this.children.length) return mapChildren(this.children, newLocal || [], node, offset, oldOffset, cx);
+          if (this.children.length) return mapChildren(this.children, newLocal || [], mapping, node, offset, oldOffset, options3);
           else return newLocal ? new DecorationSet2(newLocal.sort(byPos), none2) : empty2;
         }
       }, {
@@ -11706,23 +11629,30 @@ var require_dist7 = __commonJS({
         }
       }]);
     })();
-    function mapChildren(oldChildren, newLocal, node, offset, oldOffset, cx) {
-      var children2 = oldChildren.slice(), rs = cx.composed.ranges;
-      for (var i = 0; i < children2.length; i += 3) {
-        var start = children2[i], end = children2[i + 1];
-        var startPos = start + oldOffset, endPos = end + oldOffset;
-        for (var j = 0; j < rs.length; ) {
-          var from = rs[j++], del = rs[j++], ins = rs[j++], to = from + del;
-          if (from > endPos) break;
-          if (to >= startPos) {
-            end = Math.min(end, from <= startPos ? -2 : -1);
-          } else if (from >= oldOffset && ins != del) {
-            start += ins - del;
-            if (end > -1) end += ins - del;
+    function mapChildren(oldChildren, newLocal, mapping, node, offset, oldOffset, options3) {
+      var children2 = oldChildren.slice();
+      var _loop4 = function _loop42(_baseOffset) {
+        var moved = 0;
+        mapping.maps[i].forEach(function(oldStart, oldEnd, newStart, newEnd) {
+          var dSize = newEnd - newStart - (oldEnd - oldStart);
+          for (var _i12 = 0; _i12 < children2.length; _i12 += 3) {
+            var end = children2[_i12 + 1];
+            if (end < 0 || oldStart > end + _baseOffset - moved) continue;
+            var start = children2[_i12] + _baseOffset - moved;
+            if (oldEnd >= start) {
+              children2[_i12 + 1] = oldStart <= start ? -2 : -1;
+            } else if (oldStart >= _baseOffset && dSize) {
+              children2[_i12] += dSize;
+              children2[_i12 + 1] += dSize;
+            }
           }
-        }
-        children2[i] = start;
-        children2[i + 1] = end;
+          moved += dSize;
+        });
+        _baseOffset = mapping.maps[i].map(_baseOffset, -1);
+        baseOffset = _baseOffset;
+      };
+      for (var i = 0, baseOffset = oldOffset; i < mapping.maps.length; i++) {
+        _loop4(baseOffset);
       }
       var mustRebuild = false;
       for (var _i1 = 0; _i1 < children2.length; _i1 += 3) if (children2[_i1 + 1] < 0) {
@@ -11731,16 +11661,16 @@ var require_dist7 = __commonJS({
           children2[_i1 + 1] = -1;
           continue;
         }
-        var _from2 = cx.mapping.map(oldChildren[_i1] + oldOffset), fromLocal = _from2 - offset;
+        var from = mapping.map(oldChildren[_i1] + oldOffset), fromLocal = from - offset;
         if (fromLocal < 0 || fromLocal >= node.content.size) {
           mustRebuild = true;
           continue;
         }
-        var _to2 = cx.mapping.map(oldChildren[_i1 + 1] + oldOffset, -1), toLocal = _to2 - offset;
+        var to = mapping.map(oldChildren[_i1 + 1] + oldOffset, -1), toLocal = to - offset;
         var _node$content$findInd = node.content.findIndex(fromLocal), index = _node$content$findInd.index, childOffset = _node$content$findInd.offset;
         var childNode = node.maybeChild(index);
         if (childNode && childOffset == fromLocal && childOffset + childNode.nodeSize == toLocal) {
-          var mapped = children2[_i1 + 2].mapInner(childNode, _from2 + 1, oldChildren[_i1] + oldOffset + 1, cx);
+          var mapped = children2[_i1 + 2].mapInner(mapping, childNode, from + 1, oldChildren[_i1] + oldOffset + 1, options3);
           if (mapped != empty2) {
             children2[_i1] = fromLocal;
             children2[_i1 + 1] = toLocal;
@@ -11754,17 +11684,17 @@ var require_dist7 = __commonJS({
         }
       }
       if (mustRebuild) {
-        var decorations2 = mapAndGatherRemainingDecorations(children2, oldChildren, newLocal, offset, oldOffset, cx);
-        var built = buildTree2(decorations2, node, 0, cx);
+        var decorations2 = mapAndGatherRemainingDecorations(children2, oldChildren, newLocal, mapping, offset, oldOffset, options3);
+        var built = buildTree2(decorations2, node, 0, options3);
         newLocal = built.local;
         for (var _i10 = 0; _i10 < children2.length; _i10 += 3) if (children2[_i10 + 1] < 0) {
           children2.splice(_i10, 3);
           _i10 -= 3;
         }
-        for (var _i11 = 0, _j3 = 0; _i11 < built.children.length; _i11 += 3) {
-          var _from3 = built.children[_i11];
-          while (_j3 < children2.length && children2[_j3] < _from3) _j3 += 3;
-          children2.splice(_j3, 0, built.children[_i11], built.children[_i11 + 1], built.children[_i11 + 2]);
+        for (var _i11 = 0, j = 0; _i11 < built.children.length; _i11 += 3) {
+          var _from2 = built.children[_i11];
+          while (j < children2.length && children2[j] < _from2) j += 3;
+          children2.splice(j, 0, built.children[_i11], built.children[_i11 + 1], built.children[_i11 + 2]);
         }
       }
       return new DecorationSet(newLocal.sort(byPos), children2);
@@ -11778,14 +11708,14 @@ var require_dist7 = __commonJS({
       }
       return result;
     }
-    function mapAndGatherRemainingDecorations(children2, oldChildren, decorations2, offset, oldOffset, cx) {
+    function mapAndGatherRemainingDecorations(children2, oldChildren, decorations2, mapping, offset, oldOffset, options3) {
       function gather(set, oldOffset2) {
         for (var i2 = 0; i2 < set.local.length; i2++) {
-          var mapped = set.local[i2].map(cx.mapping, offset, oldOffset2);
+          var mapped = set.local[i2].map(mapping, offset, oldOffset2);
           if (mapped) decorations2.push(mapped);
-          else if (cx.onRemove) cx.onRemove(set.local[i2].spec);
+          else if (options3.onRemove) options3.onRemove(set.local[i2].spec);
         }
-        for (var _i12 = 0; _i12 < set.children.length; _i12 += 3) gather(set.children[_i12 + 2], set.children[_i12] + oldOffset2 + 1);
+        for (var _i13 = 0; _i13 < set.children.length; _i13 += 3) gather(set.children[_i13 + 2], set.children[_i13] + oldOffset2 + 1);
       }
       for (var i = 0; i < children2.length; i += 3) if (children2[i + 1] == -1) gather(children2[i + 2], oldChildren[i] + oldOffset + 1);
       return decorations2;
@@ -12081,7 +12011,7 @@ var require_dist7 = __commonJS({
       var curMarks = cur2.firstChild.marks, prevMarks = prev.firstChild.marks;
       var added = curMarks, removed = prevMarks, type, mark, update;
       for (var i = 0; i < prevMarks.length; i++) added = prevMarks[i].removeFromSet(added);
-      for (var _i13 = 0; _i13 < curMarks.length; _i13++) removed = curMarks[_i13].removeFromSet(removed);
+      for (var _i14 = 0; _i14 < curMarks.length; _i14++) removed = curMarks[_i14].removeFromSet(removed);
       if (added.length == 1 && removed.length == 0) {
         mark = added[0];
         type = "add";
@@ -12098,7 +12028,7 @@ var require_dist7 = __commonJS({
         return null;
       }
       var updated = [];
-      for (var _i14 = 0; _i14 < prev.childCount; _i14++) updated.push(update(prev.child(_i14)));
+      for (var _i15 = 0; _i15 < prev.childCount; _i15++) updated.push(update(prev.child(_i15)));
       if (prosemirrorModel.Fragment.from(updated).eq(cur2)) return {
         mark,
         type
@@ -12636,13 +12566,13 @@ var require_dist7 = __commonJS({
               var plugin = this.directPlugins[i];
               if (plugin.spec.view) this.pluginViews.push(plugin.spec.view(this));
             }
-            for (var _i15 = 0; _i15 < this.state.plugins.length; _i15++) {
-              var _plugin2 = this.state.plugins[_i15];
+            for (var _i16 = 0; _i16 < this.state.plugins.length; _i16++) {
+              var _plugin2 = this.state.plugins[_i16];
               if (_plugin2.spec.view) this.pluginViews.push(_plugin2.spec.view(this));
             }
           } else {
-            for (var _i16 = 0; _i16 < this.pluginViews.length; _i16++) {
-              var pluginView = this.pluginViews[_i16];
+            for (var _i17 = 0; _i17 < this.pluginViews.length; _i17++) {
+              var pluginView = this.pluginViews[_i17];
               if (pluginView.update) pluginView.update(this, prevState);
             }
           }
@@ -12670,8 +12600,8 @@ var require_dist7 = __commonJS({
             if (_prop != null && (value = f ? f(_prop) : _prop)) return value;
           }
           var plugins = this.state.plugins;
-          if (plugins) for (var _i17 = 0; _i17 < plugins.length; _i17++) {
-            var _prop2 = plugins[_i17].props[propName];
+          if (plugins) for (var _i18 = 0; _i18 < plugins.length; _i18++) {
+            var _prop2 = plugins[_i18].props[propName];
             if (_prop2 != null && (value = f ? f(_prop2) : _prop2)) return value;
           }
         }
@@ -12694,7 +12624,7 @@ var require_dist7 = __commonJS({
           if (!connected) this._root = null;
           var cached = this._root;
           if (cached == null && connected) {
-            var _loop4 = function _loop42(search3) {
+            var _loop5 = function _loop52(search3) {
               if (search3.nodeType == 9 || search3.nodeType == 11 && search3.host) {
                 if (!search3.getSelection) Object.getPrototypeOf(search3).getSelection = function() {
                   return search3.ownerDocument.getSelection();
@@ -12705,7 +12635,7 @@ var require_dist7 = __commonJS({
               }
             }, _ret3;
             for (var search2 = this.dom.parentNode; search2; search2 = search2.parentNode) {
-              _ret3 = _loop4(search2);
+              _ret3 = _loop5(search2);
               if (_ret3) return _ret3.v;
             }
           }
@@ -12876,25 +12806,28 @@ var require_dist7 = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/@tiptap/pm/dist/view/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/view/index.cjs
 var require_view = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/@tiptap/pm/dist/view/index.cjs"(exports) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/view/index.cjs"(exports) {
+    "use strict";
     init_define_import_meta_env();
-    var prosemirror_view = require_dist7();
-    Object.keys(prosemirror_view).forEach(function(k) {
-      if (k !== "default" && !Object.prototype.hasOwnProperty.call(exports, k)) Object.defineProperty(exports, k, {
-        enumerable: true,
-        get: function() {
-          return prosemirror_view[k];
+    Object.defineProperty(exports, "__esModule", { value: true });
+    function _createStarExport(obj) {
+      Object.keys(obj).filter((key2) => key2 !== "default" && key2 !== "__esModule").forEach((key2) => {
+        if (exports.hasOwnProperty(key2)) {
+          return;
         }
+        Object.defineProperty(exports, key2, { enumerable: true, configurable: true, get: () => obj[key2] });
       });
-    });
+    }
+    var _prosemirrorview = require_dist7();
+    _createStarExport(_prosemirrorview);
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/w3c-keyname/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/w3c-keyname/index.cjs
 var require_w3c_keyname = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/w3c-keyname/index.cjs"(exports) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/w3c-keyname/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -13008,9 +12941,9 @@ var require_w3c_keyname = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/prosemirror-keymap/dist/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-keymap/dist/index.cjs
 var require_dist8 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/prosemirror-keymap/dist/index.cjs"(exports) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-keymap/dist/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     var w3cKeyname = require_w3c_keyname();
@@ -13081,677 +13014,176 @@ var require_dist8 = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/@tiptap/pm/dist/keymap/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/keymap/index.cjs
 var require_keymap = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/@tiptap/pm/dist/keymap/index.cjs"(exports) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/keymap/index.cjs"(exports) {
+    "use strict";
     init_define_import_meta_env();
-    var prosemirror_keymap = require_dist8();
-    Object.keys(prosemirror_keymap).forEach(function(k) {
-      if (k !== "default" && !Object.prototype.hasOwnProperty.call(exports, k)) Object.defineProperty(exports, k, {
-        enumerable: true,
-        get: function() {
-          return prosemirror_keymap[k];
+    Object.defineProperty(exports, "__esModule", { value: true });
+    function _createStarExport(obj) {
+      Object.keys(obj).filter((key2) => key2 !== "default" && key2 !== "__esModule").forEach((key2) => {
+        if (exports.hasOwnProperty(key2)) {
+          return;
         }
+        Object.defineProperty(exports, key2, { enumerable: true, configurable: true, get: () => obj[key2] });
       });
-    });
+    }
+    var _prosemirrorkeymap = require_dist8();
+    _createStarExport(_prosemirrorkeymap);
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/rope-sequence/dist/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/core/dist/index.cjs
 var require_dist9 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/rope-sequence/dist/index.cjs"(exports, module2) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/core/dist/index.cjs"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
-    var GOOD_LEAF_SIZE = 200;
-    var RopeSequence = function RopeSequence2() {
-    };
-    RopeSequence.prototype.append = function append(other) {
-      if (!other.length) {
-        return this;
-      }
-      other = RopeSequence.from(other);
-      return !this.length && other || other.length < GOOD_LEAF_SIZE && this.leafAppend(other) || this.length < GOOD_LEAF_SIZE && other.leafPrepend(this) || this.appendInner(other);
-    };
-    RopeSequence.prototype.prepend = function prepend(other) {
-      if (!other.length) {
-        return this;
-      }
-      return RopeSequence.from(other).append(this);
-    };
-    RopeSequence.prototype.appendInner = function appendInner(other) {
-      return new Append(this, other);
-    };
-    RopeSequence.prototype.slice = function slice(from, to) {
-      if (from === void 0) from = 0;
-      if (to === void 0) to = this.length;
-      if (from >= to) {
-        return RopeSequence.empty;
-      }
-      return this.sliceInner(Math.max(0, from), Math.min(this.length, to));
-    };
-    RopeSequence.prototype.get = function get(i) {
-      if (i < 0 || i >= this.length) {
-        return void 0;
-      }
-      return this.getInner(i);
-    };
-    RopeSequence.prototype.forEach = function forEach(f, from, to) {
-      if (from === void 0) from = 0;
-      if (to === void 0) to = this.length;
-      if (from <= to) {
-        this.forEachInner(f, from, to, 0);
-      } else {
-        this.forEachInvertedInner(f, from, to, 0);
-      }
-    };
-    RopeSequence.prototype.map = function map(f, from, to) {
-      if (from === void 0) from = 0;
-      if (to === void 0) to = this.length;
-      var result = [];
-      this.forEach(function(elt2, i) {
-        return result.push(f(elt2, i));
-      }, from, to);
-      return result;
-    };
-    RopeSequence.from = function from(values2) {
-      if (values2 instanceof RopeSequence) {
-        return values2;
-      }
-      return values2 && values2.length ? new Leaf(values2) : RopeSequence.empty;
-    };
-    var Leaf = /* @__PURE__ */ (function(RopeSequence2) {
-      function Leaf2(values2) {
-        RopeSequence2.call(this);
-        this.values = values2;
-      }
-      if (RopeSequence2) Leaf2.__proto__ = RopeSequence2;
-      Leaf2.prototype = Object.create(RopeSequence2 && RopeSequence2.prototype);
-      Leaf2.prototype.constructor = Leaf2;
-      var prototypeAccessors = { length: { configurable: true }, depth: { configurable: true } };
-      Leaf2.prototype.flatten = function flatten2() {
-        return this.values;
-      };
-      Leaf2.prototype.sliceInner = function sliceInner(from, to) {
-        if (from == 0 && to == this.length) {
-          return this;
-        }
-        return new Leaf2(this.values.slice(from, to));
-      };
-      Leaf2.prototype.getInner = function getInner(i) {
-        return this.values[i];
-      };
-      Leaf2.prototype.forEachInner = function forEachInner(f, from, to, start) {
-        for (var i = from; i < to; i++) {
-          if (f(this.values[i], start + i) === false) {
-            return false;
-          }
-        }
-      };
-      Leaf2.prototype.forEachInvertedInner = function forEachInvertedInner(f, from, to, start) {
-        for (var i = from - 1; i >= to; i--) {
-          if (f(this.values[i], start + i) === false) {
-            return false;
-          }
-        }
-      };
-      Leaf2.prototype.leafAppend = function leafAppend(other) {
-        if (this.length + other.length <= GOOD_LEAF_SIZE) {
-          return new Leaf2(this.values.concat(other.flatten()));
-        }
-      };
-      Leaf2.prototype.leafPrepend = function leafPrepend(other) {
-        if (this.length + other.length <= GOOD_LEAF_SIZE) {
-          return new Leaf2(other.flatten().concat(this.values));
-        }
-      };
-      prototypeAccessors.length.get = function() {
-        return this.values.length;
-      };
-      prototypeAccessors.depth.get = function() {
-        return 0;
-      };
-      Object.defineProperties(Leaf2.prototype, prototypeAccessors);
-      return Leaf2;
-    })(RopeSequence);
-    RopeSequence.empty = new Leaf([]);
-    var Append = /* @__PURE__ */ (function(RopeSequence2) {
-      function Append2(left, right) {
-        RopeSequence2.call(this);
-        this.left = left;
-        this.right = right;
-        this.length = left.length + right.length;
-        this.depth = Math.max(left.depth, right.depth) + 1;
-      }
-      if (RopeSequence2) Append2.__proto__ = RopeSequence2;
-      Append2.prototype = Object.create(RopeSequence2 && RopeSequence2.prototype);
-      Append2.prototype.constructor = Append2;
-      Append2.prototype.flatten = function flatten2() {
-        return this.left.flatten().concat(this.right.flatten());
-      };
-      Append2.prototype.getInner = function getInner(i) {
-        return i < this.left.length ? this.left.get(i) : this.right.get(i - this.left.length);
-      };
-      Append2.prototype.forEachInner = function forEachInner(f, from, to, start) {
-        var leftLen = this.left.length;
-        if (from < leftLen && this.left.forEachInner(f, from, Math.min(to, leftLen), start) === false) {
-          return false;
-        }
-        if (to > leftLen && this.right.forEachInner(f, Math.max(from - leftLen, 0), Math.min(this.length, to) - leftLen, start + leftLen) === false) {
-          return false;
-        }
-      };
-      Append2.prototype.forEachInvertedInner = function forEachInvertedInner(f, from, to, start) {
-        var leftLen = this.left.length;
-        if (from > leftLen && this.right.forEachInvertedInner(f, from - leftLen, Math.max(to, leftLen) - leftLen, start + leftLen) === false) {
-          return false;
-        }
-        if (to < leftLen && this.left.forEachInvertedInner(f, Math.min(from, leftLen), to, start) === false) {
-          return false;
-        }
-      };
-      Append2.prototype.sliceInner = function sliceInner(from, to) {
-        if (from == 0 && to == this.length) {
-          return this;
-        }
-        var leftLen = this.left.length;
-        if (to <= leftLen) {
-          return this.left.slice(from, to);
-        }
-        if (from >= leftLen) {
-          return this.right.slice(from - leftLen, to - leftLen);
-        }
-        return this.left.slice(from, leftLen).append(this.right.slice(0, to - leftLen));
-      };
-      Append2.prototype.leafAppend = function leafAppend(other) {
-        var inner = this.right.leafAppend(other);
-        if (inner) {
-          return new Append2(this.left, inner);
-        }
-      };
-      Append2.prototype.leafPrepend = function leafPrepend(other) {
-        var inner = this.left.leafPrepend(other);
-        if (inner) {
-          return new Append2(inner, this.right);
-        }
-      };
-      Append2.prototype.appendInner = function appendInner(other) {
-        if (this.left.depth >= Math.max(this.right.depth, other.depth) + 1) {
-          return new Append2(this.left, new Append2(this.right, other));
-        }
-        return new Append2(this, other);
-      };
-      return Append2;
-    })(RopeSequence);
-    module2.exports = RopeSequence;
-  }
-});
-
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/prosemirror-history/dist/index.cjs
-var require_dist10 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/prosemirror-history/dist/index.cjs"(exports) {
-    "use strict";
-    init_define_import_meta_env();
-    function _typeof(o) {
-      "@babel/helpers - typeof";
-      return _typeof = "function" == typeof Symbol && "symbol" == typeof Symbol.iterator ? function(o2) {
-        return typeof o2;
-      } : function(o2) {
-        return o2 && "function" == typeof Symbol && o2.constructor === Symbol && o2 !== Symbol.prototype ? "symbol" : typeof o2;
-      }, _typeof(o);
-    }
-    function _classCallCheck(a, n) {
-      if (!(a instanceof n)) throw new TypeError("Cannot call a class as a function");
-    }
-    function _defineProperties(e, r) {
-      for (var t2 = 0; t2 < r.length; t2++) {
-        var o = r[t2];
-        o.enumerable = o.enumerable || false, o.configurable = true, "value" in o && (o.writable = true), Object.defineProperty(e, _toPropertyKey(o.key), o);
-      }
-    }
-    function _createClass(e, r, t2) {
-      return r && _defineProperties(e.prototype, r), t2 && _defineProperties(e, t2), Object.defineProperty(e, "prototype", { writable: false }), e;
-    }
-    function _toPropertyKey(t2) {
-      var i = _toPrimitive(t2, "string");
-      return "symbol" == _typeof(i) ? i : i + "";
-    }
-    function _toPrimitive(t2, e) {
-      if ("object" != _typeof(t2) || !t2) return t2;
-      var r;
-      if ("undefined" != typeof Symbol && void 0 !== (r = t2[Symbol.toPrimitive])) {
-        var i = r.call(t2, e || "default");
-        if ("object" != _typeof(i)) return i;
-        throw new TypeError("@@toPrimitive must return a primitive value.");
-      }
-      return ("string" === e ? String : Number)(t2);
-    }
-    var RopeSequence = require_dist9();
-    var prosemirrorTransform = require_dist3();
-    var prosemirrorState = require_dist4();
-    var max_empty_items = 500;
-    var Branch = (function() {
-      function Branch2(items, eventCount) {
-        _classCallCheck(this, Branch2);
-        this.items = items;
-        this.eventCount = eventCount;
-      }
-      return _createClass(Branch2, [{
-        key: "popEvent",
-        value: function popEvent(state, preserveItems) {
-          var _this = this;
-          if (this.eventCount == 0) return null;
-          var end = this.items.length;
-          for (; ; end--) {
-            var next = this.items.get(end - 1);
-            if (next.selection) {
-              --end;
-              break;
-            }
-          }
-          var remap, mapFrom;
-          if (preserveItems) {
-            remap = this.remapping(end, this.items.length);
-            mapFrom = remap.maps.length;
-          }
-          var transform = state.tr;
-          var selection2, remaining;
-          var addAfter = [], addBefore = [];
-          this.items.forEach(function(item, i) {
-            if (!item.step) {
-              if (!remap) {
-                remap = _this.remapping(end, i + 1);
-                mapFrom = remap.maps.length;
-              }
-              mapFrom--;
-              addBefore.push(item);
-              return;
-            }
-            if (remap) {
-              addBefore.push(new Item(item.map));
-              var step = item.step.map(remap.slice(mapFrom)), map;
-              if (step && transform.maybeStep(step).doc) {
-                map = transform.mapping.maps[transform.mapping.maps.length - 1];
-                addAfter.push(new Item(map, void 0, void 0, addAfter.length + addBefore.length));
-              }
-              mapFrom--;
-              if (map) remap.appendMap(map, mapFrom);
-            } else {
-              transform.maybeStep(item.step);
-            }
-            if (item.selection) {
-              selection2 = remap ? item.selection.map(remap.slice(mapFrom)) : item.selection;
-              remaining = new Branch2(_this.items.slice(0, end).append(addBefore.reverse().concat(addAfter)), _this.eventCount - 1);
-              return false;
-            }
-          }, this.items.length, 0);
-          return {
-            remaining,
-            transform,
-            selection: selection2
-          };
-        }
-      }, {
-        key: "addTransform",
-        value: function addTransform(transform, selection2, histOptions, preserveItems) {
-          var newItems = [], eventCount = this.eventCount;
-          var oldItems = this.items, lastItem = !preserveItems && oldItems.length ? oldItems.get(oldItems.length - 1) : null;
-          for (var i = 0; i < transform.steps.length; i++) {
-            var step = transform.steps[i].invert(transform.docs[i]);
-            var item = new Item(transform.mapping.maps[i], step, selection2), merged = void 0;
-            if (merged = lastItem && lastItem.merge(item)) {
-              item = merged;
-              if (i) newItems.pop();
-              else oldItems = oldItems.slice(0, oldItems.length - 1);
-            }
-            newItems.push(item);
-            if (selection2) {
-              eventCount++;
-              selection2 = void 0;
-            }
-            if (!preserveItems) lastItem = item;
-          }
-          var overflow = eventCount - histOptions.depth;
-          if (overflow > DEPTH_OVERFLOW) {
-            oldItems = cutOffEvents(oldItems, overflow);
-            eventCount -= overflow;
-          }
-          return new Branch2(oldItems.append(newItems), eventCount);
-        }
-      }, {
-        key: "remapping",
-        value: function remapping(from, to) {
-          var maps = new prosemirrorTransform.Mapping();
-          this.items.forEach(function(item, i) {
-            var mirrorPos = item.mirrorOffset != null && i - item.mirrorOffset >= from ? maps.maps.length - item.mirrorOffset : void 0;
-            maps.appendMap(item.map, mirrorPos);
-          }, from, to);
-          return maps;
-        }
-      }, {
-        key: "addMaps",
-        value: function addMaps(array) {
-          if (this.eventCount == 0) return this;
-          return new Branch2(this.items.append(array.map(function(map) {
-            return new Item(map);
-          })), this.eventCount);
-        }
-      }, {
-        key: "rebased",
-        value: function rebased(rebasedTransform, rebasedCount) {
-          if (!this.eventCount) return this;
-          rebasedCount = Math.min(this.items.length, rebasedCount);
-          var rebasedItems = [], start = this.items.length - rebasedCount;
-          var mapping = rebasedTransform.mapping;
-          var newUntil = rebasedTransform.steps.length;
-          var eventCount = this.eventCount;
-          this.items.forEach(function(item) {
-            if (item.selection) eventCount--;
-          }, start);
-          var iRebased = rebasedCount;
-          this.items.forEach(function(item) {
-            var pos = mapping.getMirror(--iRebased);
-            if (pos == null) return;
-            newUntil = Math.min(newUntil, pos);
-            var map = mapping.maps[pos];
-            if (item.step) {
-              var step = rebasedTransform.steps[pos].invert(rebasedTransform.docs[pos]);
-              var selection2 = item.selection && item.selection.map(mapping.slice(iRebased + 1, pos));
-              if (selection2) eventCount++;
-              rebasedItems.push(new Item(map, step, selection2));
-            } else {
-              rebasedItems.push(new Item(map));
-            }
-          }, start);
-          var newMaps = [];
-          for (var i = rebasedCount; i < newUntil; i++) newMaps.push(new Item(mapping.maps[i]));
-          var items = this.items.slice(0, start).append(newMaps).append(rebasedItems);
-          var branch = new Branch2(items, eventCount);
-          if (branch.emptyItemCount() > max_empty_items) branch = branch.compress(this.items.length - rebasedItems.length);
-          return branch;
-        }
-      }, {
-        key: "emptyItemCount",
-        value: function emptyItemCount() {
-          var count2 = 0;
-          this.items.forEach(function(item) {
-            if (!item.step) count2++;
-          });
-          return count2;
-        }
-      }, {
-        key: "compress",
-        value: function compress() {
-          var upto = arguments.length > 0 && arguments[0] !== void 0 ? arguments[0] : this.items.length;
-          var remap = this.remapping(0, upto), mapFrom = remap.maps.length;
-          var items = [], events = 0;
-          this.items.forEach(function(item, i) {
-            if (i >= upto) {
-              items.push(item);
-              if (item.selection) events++;
-            } else if (item.step) {
-              var step = item.step.map(remap.slice(mapFrom)), map = step && step.getMap();
-              mapFrom--;
-              if (map) remap.appendMap(map, mapFrom);
-              if (step) {
-                var selection2 = item.selection && item.selection.map(remap.slice(mapFrom));
-                if (selection2) events++;
-                var newItem = new Item(map.invert(), step, selection2), merged, last2 = items.length - 1;
-                if (merged = items.length && items[last2].merge(newItem)) items[last2] = merged;
-                else items.push(newItem);
-              }
-            } else if (item.map) {
-              mapFrom--;
-            }
-          }, this.items.length, 0);
-          return new Branch2(RopeSequence.from(items.reverse()), events);
-        }
-      }]);
-    })();
-    Branch.empty = new Branch(RopeSequence.empty, 0);
-    function cutOffEvents(items, n) {
-      var cutPoint;
-      items.forEach(function(item, i) {
-        if (item.selection && n-- == 0) {
-          cutPoint = i;
-          return false;
-        }
-      });
-      return items.slice(cutPoint);
-    }
-    var Item = (function() {
-      function Item2(map, step, selection2, mirrorOffset) {
-        _classCallCheck(this, Item2);
-        this.map = map;
-        this.step = step;
-        this.selection = selection2;
-        this.mirrorOffset = mirrorOffset;
-      }
-      return _createClass(Item2, [{
-        key: "merge",
-        value: function merge(other) {
-          if (this.step && other.step && !other.selection) {
-            var step = other.step.merge(this.step);
-            if (step) return new Item2(step.getMap().invert(), step, this.selection);
-          }
-        }
-      }]);
-    })();
-    var HistoryState2 = _createClass(function HistoryState3(done, undone, prevRanges, prevTime, prevComposition, selectionMoved) {
-      _classCallCheck(this, HistoryState3);
-      this.done = done;
-      this.undone = undone;
-      this.prevRanges = prevRanges;
-      this.prevTime = prevTime;
-      this.prevComposition = prevComposition;
-      this.selectionMoved = selectionMoved;
-    });
-    var DEPTH_OVERFLOW = 20;
-    function applyTransaction(history3, state, tr, options3) {
-      var historyTr = tr.getMeta(historyKey), rebased;
-      if (historyTr) return historyTr.historyState;
-      if (tr.getMeta(closeHistoryKey)) history3 = new HistoryState2(history3.done, history3.undone, null, 0, -1, history3.selectionMoved);
-      var appended = tr.getMeta("appendedTransaction");
-      if (tr.steps.length == 0) {
-        return history3.selectionMoved || !tr.selectionSet ? history3 : new HistoryState2(history3.done, history3.undone, history3.prevRanges, history3.prevTime, history3.prevComposition, true);
-      } else if (appended && appended.getMeta(historyKey)) {
-        if (appended.getMeta(historyKey).redo) return new HistoryState2(history3.done.addTransform(tr, void 0, options3, mustPreserveItems(state)), history3.undone, rangesFor(tr.mapping.maps), history3.prevTime, history3.prevComposition, history3.selectionMoved);
-        else return new HistoryState2(history3.done, history3.undone.addTransform(tr, void 0, options3, mustPreserveItems(state)), null, history3.prevTime, history3.prevComposition, history3.selectionMoved);
-      } else if (tr.getMeta("addToHistory") !== false && !(appended && appended.getMeta("addToHistory") === false)) {
-        var composition = tr.getMeta("composition");
-        var newGroup = history3.prevTime == 0 || !appended && history3.prevComposition != composition && (history3.prevTime < (tr.time || 0) - options3.newGroupDelay || !isAdjacentTo(tr, history3.prevRanges));
-        var prevRanges = appended ? mapRanges(history3.prevRanges, tr.mapping) : rangesFor(tr.mapping.maps);
-        var done = history3.done.addTransform(tr, newGroup ? state.selection.getBookmark() : void 0, options3, mustPreserveItems(state));
-        return new HistoryState2(done, Branch.empty, prevRanges, tr.time, composition == null ? history3.prevComposition : composition, false);
-      } else if (rebased = tr.getMeta("rebased")) {
-        return new HistoryState2(history3.done.rebased(tr, rebased), history3.undone.rebased(tr, rebased), mapRanges(history3.prevRanges, tr.mapping), history3.prevTime, history3.prevComposition, history3.selectionMoved);
-      } else {
-        return new HistoryState2(history3.done.addMaps(tr.mapping.maps), history3.undone.addMaps(tr.mapping.maps), mapRanges(history3.prevRanges, tr.mapping), history3.prevTime, history3.prevComposition, history3.selectionMoved);
-      }
-    }
-    function isAdjacentTo(transform, prevRanges) {
-      if (!prevRanges) return false;
-      if (!transform.docChanged) return true;
-      var adjacent = false;
-      transform.mapping.maps[0].forEach(function(start, end) {
-        for (var i = 0; i < prevRanges.length; i += 2) if (start <= prevRanges[i + 1] && end >= prevRanges[i]) adjacent = true;
-      });
-      return adjacent;
-    }
-    function rangesFor(maps) {
-      var result = [];
-      for (var i = maps.length - 1; i >= 0 && result.length == 0; i--) maps[i].forEach(function(_from, _to, from, to) {
-        return result.push(from, to);
-      });
-      return result;
-    }
-    function mapRanges(ranges, mapping) {
-      if (!ranges) return null;
-      var result = [];
-      for (var i = 0; i < ranges.length; i += 2) {
-        var from = mapping.map(ranges[i], 1), to = mapping.map(ranges[i + 1], -1);
-        if (from <= to) result.push(from, to);
-      }
-      return result;
-    }
-    function selectionFromChanges(state, tr) {
-      var _loop = function _loop2() {
-        var map = tr.mapping.maps[i], pos = -1;
-        map.forEach(function(_start, end) {
-          return pos = end;
-        });
-        if (pos < 0) {
-          var step = tr.steps[i];
-          if (step instanceof prosemirrorTransform.AddMarkStep || step instanceof prosemirrorTransform.RemoveMarkStep) pos = step.to;
-        }
-        if (pos > -1) return {
-          v: prosemirrorState.Selection.near(state.doc.resolve(pos))
-        };
-      }, _ret;
-      for (var i = 0; i < tr.steps.length; i++) {
-        _ret = _loop();
-        if (_ret) return _ret.v;
-      }
-      return state.selection;
-    }
-    function histTransaction(history3, state, redo3) {
-      var preserveItems = mustPreserveItems(state);
-      var histOptions = historyKey.get(state).spec.config;
-      var pop = (redo3 ? history3.undone : history3.done).popEvent(state, preserveItems);
-      if (!pop) return null;
-      var selection2 = pop.selection.resolve(pop.transform.doc);
-      var added = (redo3 ? history3.done : history3.undone).addTransform(pop.transform, (history3.selectionMoved ? selectionFromChanges(state, pop.transform) : state.selection).getBookmark(), histOptions, preserveItems);
-      var newHist = new HistoryState2(redo3 ? added : pop.remaining, redo3 ? pop.remaining : added, null, 0, -1, true);
-      return pop.transform.setSelection(selection2).setMeta(historyKey, {
-        redo: redo3,
-        historyState: newHist
-      });
-    }
-    var cachedPreserveItems = false;
-    var cachedPreserveItemsPlugins = null;
-    function mustPreserveItems(state) {
-      var plugins = state.plugins;
-      if (cachedPreserveItemsPlugins != plugins) {
-        cachedPreserveItems = false;
-        cachedPreserveItemsPlugins = plugins;
-        for (var i = 0; i < plugins.length; i++) if (plugins[i].spec.historyPreserveItems) {
-          cachedPreserveItems = true;
-          break;
-        }
-      }
-      return cachedPreserveItems;
-    }
-    function closeHistory(tr) {
-      return tr.setMeta(closeHistoryKey, true);
-    }
-    var historyKey = new prosemirrorState.PluginKey("history");
-    var closeHistoryKey = new prosemirrorState.PluginKey("closeHistory");
-    function history2() {
-      var config2 = arguments.length > 0 && arguments[0] !== void 0 ? arguments[0] : {};
-      config2 = {
-        depth: config2.depth || 100,
-        newGroupDelay: config2.newGroupDelay || 500
-      };
-      return new prosemirrorState.Plugin({
-        key: historyKey,
-        state: {
-          init: function init() {
-            return new HistoryState2(Branch.empty, Branch.empty, null, 0, -1, false);
-          },
-          apply: function apply(tr, hist, state) {
-            return applyTransaction(hist, state, tr, config2);
-          }
-        },
-        config: config2,
-        props: {
-          handleDOMEvents: {
-            beforeinput: function beforeinput(view, e) {
-              var inputType = e.inputType;
-              var command2 = inputType == "historyUndo" ? undo2 : inputType == "historyRedo" ? redo2 : null;
-              if (!command2 || !view.editable) return false;
-              e.preventDefault();
-              return command2(view.state, view.dispatch);
-            }
-          }
-        }
-      });
-    }
-    function buildCommand(redo3, scroll) {
-      return function(state, dispatch) {
-        var hist = historyKey.getState(state);
-        if (!hist || (redo3 ? hist.undone : hist.done).eventCount == 0) return false;
-        if (dispatch) {
-          var tr = histTransaction(hist, state, redo3);
-          if (tr) dispatch(scroll ? tr.scrollIntoView() : tr);
-        }
-        return true;
-      };
-    }
-    var undo2 = buildCommand(false, true);
-    var redo2 = buildCommand(true, true);
-    var undoNoScroll = buildCommand(false, false);
-    var redoNoScroll = buildCommand(true, false);
-    function undoDepth(state) {
-      var hist = historyKey.getState(state);
-      return hist ? hist.done.eventCount : 0;
-    }
-    function redoDepth(state) {
-      var hist = historyKey.getState(state);
-      return hist ? hist.undone.eventCount : 0;
-    }
-    function isHistoryTransaction(tr) {
-      return tr.getMeta(historyKey) != null;
-    }
-    exports.closeHistory = closeHistory;
-    exports.history = history2;
-    exports.isHistoryTransaction = isHistoryTransaction;
-    exports.redo = redo2;
-    exports.redoDepth = redoDepth;
-    exports.redoNoScroll = redoNoScroll;
-    exports.undo = undo2;
-    exports.undoDepth = undoDepth;
-    exports.undoNoScroll = undoNoScroll;
-  }
-});
-
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/@tiptap/pm/dist/history/index.cjs
-var require_history = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/@tiptap/pm/dist/history/index.cjs"(exports) {
-    init_define_import_meta_env();
-    var prosemirror_history = require_dist10();
-    Object.keys(prosemirror_history).forEach(function(k) {
-      if (k !== "default" && !Object.prototype.hasOwnProperty.call(exports, k)) Object.defineProperty(exports, k, {
-        enumerable: true,
-        get: function() {
-          return prosemirror_history[k];
-        }
-      });
-    });
-  }
-});
-
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/@tiptap/core/dist/index.cjs
-var require_dist11 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/@tiptap/core/dist/index.cjs"(exports) {
-    init_define_import_meta_env();
-    Object.defineProperty(exports, Symbol.toStringTag, { value: "Module" });
     var __defProp2 = Object.defineProperty;
-    var __exportAll = (all, no_symbols) => {
-      let target = {};
-      for (var name2 in all) __defProp2(target, name2, {
-        get: all[name2],
-        enumerable: true
-      });
-      if (!no_symbols) __defProp2(target, Symbol.toStringTag, { value: "Module" });
-      return target;
+    var __getOwnPropDesc2 = Object.getOwnPropertyDescriptor;
+    var __getOwnPropNames2 = Object.getOwnPropertyNames;
+    var __hasOwnProp2 = Object.prototype.hasOwnProperty;
+    var __export2 = (target, all) => {
+      for (var name2 in all)
+        __defProp2(target, name2, { get: all[name2], enumerable: true });
     };
-    var _tiptap_pm_transform = require_transform();
-    var _tiptap_pm_commands = require_commands();
-    var _tiptap_pm_state = require_state();
-    var _tiptap_pm_model = require_model();
-    var _tiptap_pm_schema_list = require_schema_list();
-    var _tiptap_pm_view = require_view();
-    var _tiptap_pm_keymap = require_keymap();
-    var _tiptap_pm_history = require_history();
+    var __copyProps2 = (to, from, except, desc) => {
+      if (from && typeof from === "object" || typeof from === "function") {
+        for (let key2 of __getOwnPropNames2(from))
+          if (!__hasOwnProp2.call(to, key2) && key2 !== except)
+            __defProp2(to, key2, { get: () => from[key2], enumerable: !(desc = __getOwnPropDesc2(from, key2)) || desc.enumerable });
+      }
+      return to;
+    };
+    var __toCommonJS2 = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
+    var index_exports = {};
+    __export2(index_exports, {
+      CommandManager: () => CommandManager,
+      Editor: () => Editor2,
+      Extendable: () => Extendable,
+      Extension: () => Extension,
+      Fragment: () => Fragment6,
+      InputRule: () => InputRule,
+      MappablePosition: () => MappablePosition,
+      Mark: () => Mark,
+      MarkView: () => MarkView,
+      Node: () => Node3,
+      NodePos: () => NodePos,
+      NodeView: () => NodeView,
+      PasteRule: () => PasteRule,
+      ResizableNodeView: () => ResizableNodeView,
+      ResizableNodeview: () => ResizableNodeview,
+      Tracker: () => Tracker,
+      attrsEqual: () => attrsEqual,
+      callOrReturn: () => callOrReturn,
+      canInsertNode: () => canInsertNode,
+      combineTransactionSteps: () => combineTransactionSteps,
+      commands: () => commands_exports,
+      createAtomBlockMarkdownSpec: () => createAtomBlockMarkdownSpec,
+      createBlockMarkdownSpec: () => createBlockMarkdownSpec,
+      createChainableState: () => createChainableState,
+      createDocument: () => createDocument,
+      createElement: () => h23,
+      createInlineMarkdownSpec: () => createInlineMarkdownSpec,
+      createMappablePosition: () => createMappablePosition,
+      createNodeFromContent: () => createNodeFromContent,
+      createStyleTag: () => createStyleTag,
+      decodeHtmlEntities: () => decodeHtmlEntities,
+      defaultBlockAt: () => defaultBlockAt,
+      deleteProps: () => deleteProps,
+      elementFromString: () => elementFromString,
+      encodeHtmlEntities: () => encodeHtmlEntities,
+      escapeForRegEx: () => escapeForRegEx,
+      extensions: () => extensions_exports,
+      findChildren: () => findChildren,
+      findChildrenInRange: () => findChildrenInRange,
+      findDuplicates: () => findDuplicates,
+      findParentNode: () => findParentNode,
+      findParentNodeClosestToPos: () => findParentNodeClosestToPos,
+      flattenExtensions: () => flattenExtensions,
+      fromString: () => fromString,
+      generateHTML: () => generateHTML,
+      generateJSON: () => generateJSON,
+      generateText: () => generateText,
+      getAttributes: () => getAttributes,
+      getAttributesFromExtensions: () => getAttributesFromExtensions,
+      getChangedRanges: () => getChangedRanges,
+      getDebugJSON: () => getDebugJSON,
+      getExtensionField: () => getExtensionField,
+      getHTMLFromFragment: () => getHTMLFromFragment,
+      getMarkAttributes: () => getMarkAttributes,
+      getMarkRange: () => getMarkRange,
+      getMarkType: () => getMarkType,
+      getMarksBetween: () => getMarksBetween,
+      getNodeAtPosition: () => getNodeAtPosition,
+      getNodeAttributes: () => getNodeAttributes,
+      getNodeType: () => getNodeType,
+      getRenderedAttributes: () => getRenderedAttributes,
+      getSchema: () => getSchema,
+      getSchemaByResolvedExtensions: () => getSchemaByResolvedExtensions,
+      getSchemaTypeByName: () => getSchemaTypeByName,
+      getSchemaTypeNameByName: () => getSchemaTypeNameByName,
+      getSplittedAttributes: () => getSplittedAttributes,
+      getStyleProperty: () => getStyleProperty,
+      getText: () => getText,
+      getTextBetween: () => getTextBetween,
+      getTextContentFromNodes: () => getTextContentFromNodes,
+      getTextSerializersFromSchema: () => getTextSerializersFromSchema,
+      getUpdatedPosition: () => getUpdatedPosition,
+      h: () => h23,
+      injectExtensionAttributesToParseRule: () => injectExtensionAttributesToParseRule,
+      inputRulesPlugin: () => inputRulesPlugin,
+      isActive: () => isActive,
+      isAndroid: () => isAndroid,
+      isAtEndOfNode: () => isAtEndOfNode,
+      isAtStartOfNode: () => isAtStartOfNode,
+      isEmptyObject: () => isEmptyObject,
+      isExtensionRulesEnabled: () => isExtensionRulesEnabled,
+      isFirefox: () => isFirefox,
+      isFunction: () => isFunction,
+      isList: () => isList2,
+      isMacOS: () => isMacOS,
+      isMarkActive: () => isMarkActive,
+      isNodeActive: () => isNodeActive,
+      isNodeEmpty: () => isNodeEmpty,
+      isNodeSelection: () => isNodeSelection,
+      isNodeViewSelected: () => isNodeViewSelected,
+      isNumber: () => isNumber,
+      isPlainObject: () => isPlainObject,
+      isRegExp: () => isRegExp,
+      isSafari: () => isSafari,
+      isString: () => isString,
+      isTextSelection: () => isTextSelection,
+      isiOS: () => isiOS,
+      markInputRule: () => markInputRule,
+      markPasteRule: () => markPasteRule,
+      markdown: () => markdown_exports,
+      marksEqual: () => marksEqual,
+      mergeAttributes: () => mergeAttributes,
+      mergeDeep: () => mergeDeep,
+      minMax: () => minMax,
+      nodeInputRule: () => nodeInputRule,
+      nodePasteRule: () => nodePasteRule,
+      objectIncludes: () => objectIncludes,
+      parseAttributes: () => parseAttributes,
+      parseIndentedBlocks: () => parseIndentedBlocks,
+      pasteRulesPlugin: () => pasteRulesPlugin,
+      posToDOMRect: () => posToDOMRect,
+      removeDuplicates: () => removeDuplicates,
+      renderNestedMarkdownContent: () => renderNestedMarkdownContent,
+      resolveExtensions: () => resolveExtensions,
+      resolveFocusPosition: () => resolveFocusPosition,
+      rewriteUnknownContent: () => rewriteUnknownContent,
+      selectionToInsertionEnd: () => selectionToInsertionEnd,
+      serializeAttributes: () => serializeAttributes,
+      sortExtensions: () => sortExtensions,
+      splitExtensions: () => splitExtensions,
+      textInputRule: () => textInputRule,
+      textPasteRule: () => textPasteRule,
+      textblockTypeInputRule: () => textblockTypeInputRule,
+      updateMarkViewAttributes: () => updateMarkViewAttributes,
+      wrappingInputRule: () => wrappingInputRule
+    });
+    module2.exports = __toCommonJS2(index_exports);
     function createChainableState(config2) {
       const { state, transaction } = config2;
       let { selection: selection2 } = transaction;
@@ -13782,7 +13214,7 @@ var require_dist11 = __commonJS({
         }
       };
     }
-    var CommandManager = class CommandManager2 {
+    var CommandManager = class {
       constructor(props) {
         this.editor = props.editor;
         this.rawCommands = this.editor.extensionManager.commands;
@@ -13799,14 +13231,18 @@ var require_dist11 = __commonJS({
         const { view } = editor;
         const { tr } = state;
         const props = this.buildProps(tr);
-        return Object.fromEntries(Object.entries(rawCommands).map(([name2, command3]) => {
-          const method = (...args) => {
-            const callback = command3(...args)(props);
-            if (!tr.getMeta("preventDispatch") && !this.hasCustomState) view.dispatch(tr);
-            return callback;
-          };
-          return [name2, method];
-        }));
+        return Object.fromEntries(
+          Object.entries(rawCommands).map(([name2, command22]) => {
+            const method = (...args) => {
+              const callback = command22(...args)(props);
+              if (!tr.getMeta("preventDispatch") && !this.hasCustomState) {
+                view.dispatch(tr);
+              }
+              return callback;
+            };
+            return [name2, method];
+          })
+        );
       }
       get chain() {
         return () => this.createChain();
@@ -13820,37 +13256,26 @@ var require_dist11 = __commonJS({
         const callbacks = [];
         const hasStartTransaction = !!startTr;
         const tr = startTr || state.tr;
-        const run2 = () => {
-          if (!hasStartTransaction && shouldDispatch && !tr.getMeta("preventDispatch") && !this.hasCustomState) view.dispatch(tr);
+        const run3 = () => {
+          if (!hasStartTransaction && shouldDispatch && !tr.getMeta("preventDispatch") && !this.hasCustomState) {
+            view.dispatch(tr);
+          }
           return callbacks.every((callback) => callback === true);
         };
         const chain = {
-          ...Object.fromEntries(Object.entries(rawCommands).map(([name2, command3]) => {
-            const chainedCommand = (...args) => {
-              const props = this.buildProps(tr, shouldDispatch);
-              const callback = command3(...args)(props);
-              callbacks.push(callback);
-              return chain;
-            };
-            return [name2, chainedCommand];
-          })),
-          run: run2
+          ...Object.fromEntries(
+            Object.entries(rawCommands).map(([name2, command22]) => {
+              const chainedCommand = (...args) => {
+                const props = this.buildProps(tr, shouldDispatch);
+                const callback = command22(...args)(props);
+                callbacks.push(callback);
+                return chain;
+              };
+              return [name2, chainedCommand];
+            })
+          ),
+          run: run3
         };
-        return chain;
-      }
-      /**
-      * Creates a chain that safely returns `false` when run.
-      * @returns A non-dispatching command chain.
-      * @example
-      * const chain = CommandManager.createFakeChain()
-      * chain.focus().run() // false
-      */
-      static createFakeChain() {
-        const chain = new Proxy({}, { get: (_target, property) => {
-          if (property === "then") return;
-          if (property === "run") return () => false;
-          return () => chain;
-        } });
         return chain;
       }
       createCan(startTr) {
@@ -13858,30 +13283,15 @@ var require_dist11 = __commonJS({
         const dispatch = false;
         const tr = startTr || state.tr;
         const props = this.buildProps(tr, dispatch);
+        const formattedCommands = Object.fromEntries(
+          Object.entries(rawCommands).map(([name2, command22]) => {
+            return [name2, (...args) => command22(...args)({ ...props, dispatch: void 0 })];
+          })
+        );
         return {
-          ...Object.fromEntries(Object.entries(rawCommands).map(([name2, command3]) => {
-            return [name2, (...args) => command3(...args)({
-              ...props,
-              dispatch: void 0
-            })];
-          })),
+          ...formattedCommands,
           chain: () => this.createChain(tr, dispatch)
         };
-      }
-      /**
-      * Creates capability checks that safely return `false`.
-      * @returns A non-dispatching capability checker.
-      * @example
-      * const can = CommandManager.createFallbackCan()
-      * can.focus() // false
-      */
-      static createFallbackCan() {
-        const chain = CommandManager2.createFakeChain();
-        return new Proxy({ chain: () => chain }, { get: (target, property) => {
-          if (property === "then") return;
-          if (property === "chain") return target.chain;
-          return () => false;
-        } });
       }
       buildProps(tr, shouldDispatch = true) {
         const { rawCommands, editor, state } = this;
@@ -13898,2427 +13308,18 @@ var require_dist11 = __commonJS({
           chain: () => this.createChain(tr, shouldDispatch),
           can: () => this.createCan(tr),
           get commands() {
-            return Object.fromEntries(Object.entries(rawCommands).map(([name2, command3]) => {
-              return [name2, (...args) => command3(...args)(props)];
-            }));
+            return Object.fromEntries(
+              Object.entries(rawCommands).map(([name2, command22]) => {
+                return [name2, (...args) => command22(...args)(props)];
+              })
+            );
           }
         };
         return props;
       }
     };
-    var blur = () => ({ editor, view }) => {
-      requestAnimationFrame(() => {
-        if (!editor.isDestroyed) {
-          var _window;
-          view.dom.blur();
-          (_window = window) === null || _window === void 0 || (_window = _window.getSelection()) === null || _window === void 0 || _window.removeAllRanges();
-        }
-      });
-      return true;
-    };
-    var clearContent = (emitUpdate = true) => ({ commands }) => {
-      return commands.setContent("", { emitUpdate });
-    };
-    var clearNodes = () => ({ tr, dispatch }) => {
-      const { selection: selection2 } = tr;
-      const { ranges } = selection2;
-      if (!dispatch) return true;
-      const startMapsLength = tr.mapping.maps.length;
-      ranges.forEach(({ $from, $to }) => {
-        const from = $from.pos;
-        const to = $to.pos;
-        const depthMapping = tr.mapping.slice(startMapsLength);
-        let maxSweeps = 1;
-        tr.doc.nodesBetween(depthMapping.map(from), depthMapping.map(to), (_node, pos) => {
-          maxSweeps = Math.max(maxSweeps, tr.doc.resolve(pos).depth + 1);
-        });
-        for (let sweep = 0; sweep < maxSweeps; sweep += 1) {
-          const docBefore = tr.doc;
-          const sweepMapsLength = tr.mapping.maps.length;
-          const rangeMapping = tr.mapping.slice(startMapsLength);
-          let cachedMapsLength = sweepMapsLength;
-          let sweepMapping = tr.mapping.slice(sweepMapsLength);
-          const mappedFrom = rangeMapping.map(from);
-          const mappedTo = rangeMapping.map(to);
-          docBefore.nodesBetween(mappedFrom, mappedTo, (node, pos) => {
-            if (node.type.isText) return;
-            if (tr.mapping.maps.length !== cachedMapsLength) {
-              cachedMapsLength = tr.mapping.maps.length;
-              sweepMapping = tr.mapping.slice(sweepMapsLength);
-            }
-            const $mappedFrom = tr.doc.resolve(sweepMapping.map(pos));
-            const $mappedTo = tr.doc.resolve(sweepMapping.map(pos + node.nodeSize));
-            const nodeRange = $mappedFrom.blockRange($mappedTo);
-            if (!nodeRange) return;
-            const targetLiftDepth = (0, _tiptap_pm_transform.liftTarget)(nodeRange);
-            if (node.type.isTextblock) {
-              const { defaultType } = $mappedFrom.parent.contentMatchAt($mappedFrom.index());
-              const target = tr.doc.nodeAt(nodeRange.start);
-              if (defaultType && target && !target.hasMarkup(defaultType) && defaultType.validContent(target.content)) tr.setNodeMarkup(nodeRange.start, defaultType);
-            }
-            if (targetLiftDepth || targetLiftDepth === 0) tr.lift(nodeRange, targetLiftDepth);
-          });
-          if (tr.doc.eq(docBefore)) break;
-        }
-      });
-      return true;
-    };
-    var command2 = (fn) => (props) => {
-      return fn(props);
-    };
-    var createParagraphNear = () => ({ state, dispatch }) => {
-      return (0, _tiptap_pm_commands.createParagraphNear)(state, dispatch);
-    };
-    var cut = (originRange, targetPos) => ({ editor, tr }) => {
-      const { state } = editor;
-      const contentSlice = state.doc.slice(originRange.from, originRange.to);
-      tr.deleteRange(originRange.from, originRange.to);
-      const newPos = tr.mapping.map(targetPos);
-      tr.insert(newPos, contentSlice.content);
-      tr.setSelection(new _tiptap_pm_state.TextSelection(tr.doc.resolve(Math.max(newPos - 1, 0))));
-      return true;
-    };
-    var deleteCurrentNode = () => ({ tr, dispatch }) => {
-      const { selection: selection2 } = tr;
-      const currentNode = selection2.$anchor.node();
-      if (currentNode.content.size > 0) return false;
-      const $pos = tr.selection.$anchor;
-      for (let depth = $pos.depth; depth > 0; depth -= 1) if ($pos.node(depth).type === currentNode.type) {
-        if (dispatch) {
-          const from = $pos.before(depth);
-          const to = $pos.after(depth);
-          tr.delete(from, to).scrollIntoView();
-        }
-        return true;
-      }
-      return false;
-    };
-    function getNodeType(nameOrType, schema) {
-      if (typeof nameOrType === "string") {
-        if (!schema.nodes[nameOrType]) throw Error(`There is no node type named '${nameOrType}'. Maybe you forgot to add the extension?`);
-        return schema.nodes[nameOrType];
-      }
-      return nameOrType;
-    }
-    var deleteNode = (typeOrName) => ({ tr, state, dispatch }) => {
-      const type = getNodeType(typeOrName, state.schema);
-      const $pos = tr.selection.$anchor;
-      for (let depth = $pos.depth; depth > 0; depth -= 1) if ($pos.node(depth).type === type) {
-        if (dispatch) {
-          const from = $pos.before(depth);
-          const to = $pos.after(depth);
-          tr.delete(from, to).scrollIntoView();
-        }
-        return true;
-      }
-      return false;
-    };
-    var deleteRange = (range) => ({ tr, dispatch }) => {
-      const { from, to } = range;
-      if (dispatch) tr.delete(from, to);
-      return true;
-    };
-    var hasTextContent = (nodeSpec) => {
-      if (!nodeSpec.content) return false;
-      return /^text(\*|\+)/.test(nodeSpec.content);
-    };
-    var expandSelectionForSide = ($pos, schema, side) => {
-      if (!$pos.parent.isInline) return $pos.pos;
-      if (side === "left" && $pos.pos > $pos.start() || side === "right" && $pos.pos < $pos.end()) return $pos.pos;
-      const parentContent = schema.nodes[$pos.parent.type.name].spec;
-      if (!hasTextContent(parentContent)) return $pos.pos;
-      return side === "left" ? $pos.start() - 1 : $pos.end() + 1;
-    };
-    var expandSelectionForInlineText = ($from, $to, schema) => {
-      return {
-        from: expandSelectionForSide($from, schema, "left"),
-        to: expandSelectionForSide($to, schema, "right")
-      };
-    };
-    var deleteSelection = () => ({ state, dispatch }) => {
-      if (state.selection.empty) return false;
-      if (dispatch) {
-        const tr = state.tr;
-        const { ranges } = state.selection;
-        const marks2 = state.selection instanceof _tiptap_pm_state.TextSelection ? state.selection.$from.marksAcross(state.selection.$to) : null;
-        const mapFrom = tr.steps.length;
-        ranges.forEach((range) => {
-          const mapping = tr.mapping.slice(mapFrom);
-          const $from = tr.doc.resolve(mapping.map(range.$from.pos));
-          const $to = tr.doc.resolve(mapping.map(range.$to.pos));
-          const { from, to } = expandSelectionForInlineText($from, $to, state.schema);
-          tr.deleteRange(from, to);
-        });
-        if (!tr.selection.empty) tr.setSelection(_tiptap_pm_state.TextSelection.near(tr.doc.resolve(tr.selection.from)));
-        if (marks2) tr.ensureMarks(marks2);
-        tr.scrollIntoView();
-        dispatch(tr);
-      }
-      return true;
-    };
-    var enter = () => ({ commands }) => {
-      return commands.keyboardShortcut("Enter");
-    };
-    var exitCode = () => ({ state, dispatch }) => {
-      return (0, _tiptap_pm_commands.exitCode)(state, dispatch);
-    };
-    function isRegExp(value) {
-      return Object.prototype.toString.call(value) === "[object RegExp]";
-    }
-    function objectIncludes(object1, object2, options3 = { strict: true }) {
-      const keys2 = Object.keys(object2);
-      if (!keys2.length) return true;
-      return keys2.every((key2) => {
-        if (options3.strict) return object2[key2] === object1[key2];
-        if (isRegExp(object2[key2])) return object2[key2].test(object1[key2]);
-        return object2[key2] === object1[key2];
-      });
-    }
-    function findMarkInSet(marks2, type, attributes = {}) {
-      return marks2.find((item) => {
-        return item.type === type && objectIncludes(Object.fromEntries(Object.keys(attributes).map((k) => [k, item.attrs[k]])), attributes);
-      });
-    }
-    function isMarkInSet(marks2, type, attributes = {}) {
-      return !!findMarkInSet(marks2, type, attributes);
-    }
-    function getMarkRange($pos, type, attributes) {
-      if (!$pos || !type) return;
-      let start = $pos.parent.childAfter($pos.parentOffset);
-      if (!start.node || !start.node.marks.some((mark) => mark.type === type)) start = $pos.parent.childBefore($pos.parentOffset);
-      if (!start.node || !start.node.marks.some((mark) => mark.type === type)) return;
-      if (!attributes) {
-        const firstMark = start.node.marks.find((mark) => mark.type === type);
-        if (firstMark) attributes = firstMark.attrs;
-      }
-      if (!findMarkInSet([...start.node.marks], type, attributes)) return;
-      let startIndex = start.index;
-      let startPos = $pos.start() + start.offset;
-      let endIndex = startIndex + 1;
-      let endPos = startPos + start.node.nodeSize;
-      while (startIndex > 0 && isMarkInSet([...$pos.parent.child(startIndex - 1).marks], type, attributes)) {
-        startIndex -= 1;
-        startPos -= $pos.parent.child(startIndex).nodeSize;
-      }
-      while (endIndex < $pos.parent.childCount && isMarkInSet([...$pos.parent.child(endIndex).marks], type, attributes)) {
-        endPos += $pos.parent.child(endIndex).nodeSize;
-        endIndex += 1;
-      }
-      return {
-        from: startPos,
-        to: endPos
-      };
-    }
-    function getMarkType(nameOrType, schema) {
-      if (typeof nameOrType === "string") {
-        if (!schema.marks[nameOrType]) throw Error(`There is no mark type named '${nameOrType}'. Maybe you forgot to add the extension?`);
-        return schema.marks[nameOrType];
-      }
-      return nameOrType;
-    }
-    var extendMarkRange = (typeOrName, attributes) => ({ tr, state, dispatch }) => {
-      const type = getMarkType(typeOrName, state.schema);
-      const { doc: doc2, selection: selection2 } = tr;
-      const { $from, from, to } = selection2;
-      if (dispatch) {
-        const range = getMarkRange($from, type, attributes);
-        if (range && range.from <= from && range.to >= to) {
-          const newSelection = _tiptap_pm_state.TextSelection.create(doc2, range.from, range.to);
-          tr.setSelection(newSelection);
-        }
-      }
-      return true;
-    };
-    var first = (commands) => (props) => {
-      const items = typeof commands === "function" ? commands(props) : commands;
-      for (let i = 0; i < items.length; i += 1) if (items[i](props)) return true;
-      return false;
-    };
-    function isTextSelection(value) {
-      return value instanceof _tiptap_pm_state.TextSelection;
-    }
-    function minMax(value = 0, min = 0, max = 0) {
-      return Math.min(Math.max(value, min), max);
-    }
-    function resolveFocusPosition(doc2, position = null) {
-      if (!position) return null;
-      const selectionAtStart = _tiptap_pm_state.Selection.atStart(doc2);
-      const selectionAtEnd = _tiptap_pm_state.Selection.atEnd(doc2);
-      if (position === "start" || position === true) return selectionAtStart;
-      if (position === "end") return selectionAtEnd;
-      const minPos = selectionAtStart.from;
-      const maxPos = selectionAtEnd.to;
-      if (position === "all") return _tiptap_pm_state.TextSelection.create(doc2, minMax(0, minPos, maxPos), minMax(doc2.content.size, minPos, maxPos));
-      return _tiptap_pm_state.TextSelection.create(doc2, minMax(position, minPos, maxPos), minMax(position, minPos, maxPos));
-    }
-    function isAndroid() {
-      return ["Android"].includes(navigator.platform) || /android/i.test(navigator.userAgent);
-    }
-    function isiOS() {
-      return [
-        "iPad Simulator",
-        "iPhone Simulator",
-        "iPod Simulator",
-        "iPad",
-        "iPhone",
-        "iPod"
-      ].includes(navigator.platform) || navigator.userAgent.includes("Mac") && "ontouchend" in document;
-    }
-    function isSafari() {
-      return typeof navigator !== "undefined" ? /^((?!chrome|android).)*safari/i.test(navigator.userAgent) : false;
-    }
-    var focus = (position = null, options3 = {}) => ({ editor, view, tr, dispatch }) => {
-      options3 = {
-        scrollIntoView: true,
-        ...options3
-      };
-      const delayedFocus = () => {
-        if (isiOS() || isAndroid()) view.dom.focus();
-        if (isSafari() && !isiOS() && !isAndroid()) view.dom.focus({ preventScroll: true });
-        requestAnimationFrame(() => {
-          if (!editor.isDestroyed) {
-            view.focus();
-            if (options3 === null || options3 === void 0 ? void 0 : options3.scrollIntoView) editor.commands.scrollIntoView();
-          }
-        });
-      };
-      try {
-        if (view.hasFocus() && position === null || position === false) return true;
-      } catch {
-        return false;
-      }
-      if (dispatch && position === null && !isTextSelection(editor.state.selection)) {
-        delayedFocus();
-        return true;
-      }
-      const selection2 = resolveFocusPosition(tr.doc, position) || editor.state.selection;
-      const isSameSelection = editor.state.selection.eq(selection2);
-      if (dispatch) {
-        if (!isSameSelection) tr.setSelection(selection2);
-        if (isSameSelection && tr.storedMarks) tr.setStoredMarks(tr.storedMarks);
-        delayedFocus();
-      }
-      return true;
-    };
-    var forEach = (items, fn) => (props) => {
-      return items.every((item, index) => fn(item, {
-        ...props,
-        index
-      }));
-    };
-    var insertContent = (value, options3) => ({ tr, commands }) => {
-      return commands.insertContentAt({
-        from: tr.selection.from,
-        to: tr.selection.to
-      }, value, options3);
-    };
-    var removeWhitespaces = (node) => {
-      const children2 = node.childNodes;
-      for (let i = children2.length - 1; i >= 0; i -= 1) {
-        const child = children2[i];
-        if (child.nodeType === 3 && child.nodeValue && /^(\n\s\s|\n)$/.test(child.nodeValue)) node.removeChild(child);
-        else if (child.nodeType === 1) removeWhitespaces(child);
-      }
-      return node;
-    };
-    function elementFromString(value) {
-      if (typeof window === "undefined") throw new Error("[tiptap error]: there is no window object available, so this function cannot be used");
-      const wrappedValue = `<body>${value}</body>`;
-      const html2 = new window.DOMParser().parseFromString(wrappedValue, "text/html").body;
-      return removeWhitespaces(html2);
-    }
-    function isProseMirrorContent(value) {
-      return typeof (value === null || value === void 0 ? void 0 : value.nodesBetween) === "function";
-    }
-    function createNodeFromContent(content2, schema, options3) {
-      if (isProseMirrorContent(content2)) return content2;
-      const isJSONContent = typeof content2 === "object" && content2 !== null;
-      options3 = {
-        slice: true,
-        parseOptions: {},
-        ...options3
-      };
-      const isTextContent = typeof content2 === "string";
-      if (isJSONContent) try {
-        if (Array.isArray(content2) && content2.length > 0) return _tiptap_pm_model.Fragment.fromArray(content2.map((item) => schema.nodeFromJSON(item)));
-        const node = schema.nodeFromJSON(content2);
-        if (options3.errorOnInvalidContent) node.check();
-        return node;
-      } catch (error) {
-        if (options3.errorOnInvalidContent) throw new Error("[tiptap error]: Invalid JSON content", { cause: error });
-        console.warn("[tiptap warn]: Invalid content.", "Passed value:", content2, "Error:", error);
-        return createNodeFromContent("", schema, options3);
-      }
-      if (isTextContent) {
-        if (options3.errorOnInvalidContent) {
-          let hasInvalidContent = false;
-          let invalidContent = "";
-          const contentCheckSchema = new _tiptap_pm_model.Schema({
-            topNode: schema.spec.topNode,
-            marks: schema.spec.marks,
-            nodes: schema.spec.nodes.append({ __tiptap__private__unknown__catch__all__node: {
-              content: "inline*",
-              group: "block",
-              parseDOM: [{
-                tag: "*",
-                getAttrs: (e) => {
-                  hasInvalidContent = true;
-                  invalidContent = typeof e === "string" ? e : e.outerHTML;
-                  return null;
-                }
-              }]
-            } })
-          });
-          if (options3.slice) _tiptap_pm_model.DOMParser.fromSchema(contentCheckSchema).parseSlice(elementFromString(content2), options3.parseOptions);
-          else _tiptap_pm_model.DOMParser.fromSchema(contentCheckSchema).parse(elementFromString(content2), options3.parseOptions);
-          if (options3.errorOnInvalidContent && hasInvalidContent) throw new Error("[tiptap error]: Invalid HTML content", { cause: /* @__PURE__ */ new Error(`Invalid element found: ${invalidContent}`) });
-        }
-        const parser2 = _tiptap_pm_model.DOMParser.fromSchema(schema);
-        if (options3.slice) return parser2.parseSlice(elementFromString(content2), options3.parseOptions).content;
-        return parser2.parse(elementFromString(content2), options3.parseOptions);
-      }
-      return createNodeFromContent("", schema, options3);
-    }
-    function isFragment(nodeOrFragment) {
-      return !("type" in nodeOrFragment);
-    }
-    function selectionToInsertionEnd(tr, startLen, bias) {
-      const last2 = tr.steps.length - 1;
-      if (last2 < startLen) return;
-      const step = tr.steps[last2];
-      if (!(step instanceof _tiptap_pm_transform.ReplaceStep || step instanceof _tiptap_pm_transform.ReplaceAroundStep)) return;
-      const map = tr.mapping.maps[last2];
-      let end = 0;
-      map.forEach((_from, _to, _newFrom, newTo) => {
-        if (end === 0) end = newTo;
-      });
-      tr.setSelection(_tiptap_pm_state.Selection.near(tr.doc.resolve(end), bias));
-    }
-    var insertContentAt = (position, value, options3) => ({ tr, dispatch, editor }) => {
-      if (dispatch) {
-        options3 = {
-          parseOptions: editor.options.parseOptions,
-          updateSelection: true,
-          applyInputRules: false,
-          applyPasteRules: false,
-          ...options3
-        };
-        let content2;
-        const emitContentError = (error) => {
-          editor.emit("contentError", {
-            editor,
-            error,
-            disableCollaboration: () => {
-              if ("collaboration" in editor.storage && typeof editor.storage.collaboration === "object" && editor.storage.collaboration) editor.storage.collaboration.isDisabled = true;
-            }
-          });
-        };
-        const parseOptions = {
-          preserveWhitespace: "full",
-          ...options3.parseOptions
-        };
-        if (!options3.errorOnInvalidContent && !editor.options.enableContentCheck && editor.options.emitContentError) try {
-          createNodeFromContent(value, editor.schema, {
-            parseOptions,
-            errorOnInvalidContent: true
-          });
-        } catch (e) {
-          emitContentError(e);
-        }
-        try {
-          var _options$errorOnInval;
-          content2 = createNodeFromContent(value, editor.schema, {
-            parseOptions,
-            errorOnInvalidContent: (_options$errorOnInval = options3.errorOnInvalidContent) !== null && _options$errorOnInval !== void 0 ? _options$errorOnInval : editor.options.enableContentCheck
-          });
-        } catch (e) {
-          emitContentError(e);
-          return false;
-        }
-        let { from, to } = typeof position === "number" ? {
-          from: position,
-          to: position
-        } : {
-          from: position.from,
-          to: position.to
-        };
-        let isOnlyTextContent = true;
-        let isOnlyBlockContent = true;
-        const nodes = isFragment(content2) ? content2.content : [content2];
-        nodes.forEach((node) => {
-          node.check();
-          isOnlyTextContent = isOnlyTextContent ? node.isText && node.marks.length === 0 : false;
-          isOnlyBlockContent = isOnlyBlockContent ? node.isBlock : false;
-        });
-        if (from === to && isOnlyBlockContent) {
-          const { parent } = tr.doc.resolve(from);
-          if (parent.isTextblock && !parent.type.spec.code && !parent.childCount) {
-            from -= 1;
-            to += 1;
-          }
-        }
-        let newContent;
-        if (isOnlyTextContent) {
-          if (Array.isArray(value)) newContent = value.map((item) => item.text || "").join("");
-          else if (isProseMirrorContent(value)) newContent = nodes.map((node) => {
-            var _node$text;
-            return (_node$text = node.text) !== null && _node$text !== void 0 ? _node$text : "";
-          }).join("");
-          else if (typeof value === "object" && !!value && !!value.text) newContent = value.text;
-          else newContent = value;
-          tr.insertText(newContent, from, to);
-        } else {
-          newContent = _tiptap_pm_model.Fragment.from(nodes);
-          const $from = tr.doc.resolve(from);
-          const $fromNode = $from.node();
-          const fromSelectionAtStart = $from.parentOffset === 0;
-          const isTextSelection2 = $fromNode.isText || $fromNode.isTextblock;
-          const hasContent2 = $fromNode.content.size > 0;
-          if (fromSelectionAtStart && isTextSelection2 && hasContent2 && isOnlyBlockContent) from = Math.max(0, from - 1);
-          tr.replaceWith(from, to, nodes);
-        }
-        if (options3.updateSelection) selectionToInsertionEnd(tr, tr.steps.length - 1, -1);
-        if (options3.applyInputRules) tr.setMeta("applyInputRules", {
-          from,
-          text: newContent
-        });
-        if (options3.applyPasteRules) tr.setMeta("applyPasteRules", {
-          from,
-          text: newContent
-        });
-      }
-      return true;
-    };
-    function defaultBlockAt(match) {
-      for (let i = 0; i < match.edgeCount; i += 1) {
-        const { type } = match.edge(i);
-        if (type.isTextblock && !type.hasRequiredAttrs()) return type;
-      }
-      return null;
-    }
-    var insertDefaultBlock = (options3 = {}) => ({ tr, dispatch, editor }) => {
-      const { pos, attrs, content: content2, updateSelection = true } = options3;
-      let $pos;
-      if (typeof pos === "number") $pos = tr.doc.resolve(pos);
-      else if (pos) $pos = pos;
-      else $pos = tr.selection.$from;
-      const defaultType = defaultBlockAt($pos.parent.contentMatchAt($pos.index()));
-      if (!defaultType) return false;
-      const validAttrKeys = Object.keys(defaultType.spec.attrs || {});
-      const filteredAttrs = attrs ? Object.fromEntries(Object.entries(attrs).filter(([key2]) => validAttrKeys.includes(key2))) : {};
-      let node;
-      if (content2) {
-        const parsed = createNodeFromContent(content2, editor.schema);
-        node = defaultType.createAndFill(filteredAttrs, parsed);
-      } else node = defaultType.createAndFill(filteredAttrs);
-      if (!node) return false;
-      if (dispatch) {
-        tr.insert($pos.pos, node);
-        if (updateSelection) selectionToInsertionEnd(tr, tr.steps.length - 1, -1);
-      }
-      return true;
-    };
-    var joinUp = () => ({ state, dispatch }) => {
-      return (0, _tiptap_pm_commands.joinUp)(state, dispatch);
-    };
-    var joinDown = () => ({ state, dispatch }) => {
-      return (0, _tiptap_pm_commands.joinDown)(state, dispatch);
-    };
-    var joinBackward = () => ({ state, dispatch }) => {
-      return (0, _tiptap_pm_commands.joinBackward)(state, dispatch);
-    };
-    var joinForward = () => ({ state, dispatch }) => {
-      return (0, _tiptap_pm_commands.joinForward)(state, dispatch);
-    };
-    var canJoinItemsAt = (doc2, pos) => {
-      const $pos = doc2.resolve(pos);
-      const before = $pos.nodeBefore;
-      const after = $pos.nodeAfter;
-      if (!before || !after) return false;
-      return !before.type.spec.isolating && !after.type.spec.isolating;
-    };
-    var joinItemBackward = () => ({ state, dispatch, tr }) => {
-      try {
-        const point = (0, _tiptap_pm_transform.joinPoint)(state.doc, state.selection.$from.pos, -1);
-        if (point === null || point === void 0) return false;
-        if (!canJoinItemsAt(state.doc, point)) return false;
-        tr.join(point, 2);
-        if (dispatch) dispatch(tr);
-        return true;
-      } catch {
-        return false;
-      }
-    };
-    var joinItemForward = () => ({ state, dispatch, tr }) => {
-      try {
-        const point = (0, _tiptap_pm_transform.joinPoint)(state.doc, state.selection.$from.pos, 1);
-        if (point === null || point === void 0) return false;
-        if (!canJoinItemsAt(state.doc, point)) return false;
-        tr.join(point, 2);
-        if (dispatch) dispatch(tr);
-        return true;
-      } catch {
-        return false;
-      }
-    };
-    var joinTextblockBackward = () => ({ state, dispatch }) => {
-      return (0, _tiptap_pm_commands.joinTextblockBackward)(state, dispatch);
-    };
-    var joinTextblockForward = () => ({ state, dispatch }) => {
-      return (0, _tiptap_pm_commands.joinTextblockForward)(state, dispatch);
-    };
-    function isMacOS() {
-      return typeof navigator !== "undefined" ? /Mac/.test(navigator.platform) : false;
-    }
-    function normalizeKeyName2(name2) {
-      const parts = name2.split(/-(?!$)/);
-      let result = parts[parts.length - 1];
-      if (result === "Space") result = " ";
-      let alt;
-      let ctrl;
-      let shift2;
-      let meta2;
-      for (let i = 0; i < parts.length - 1; i += 1) {
-        const mod = parts[i];
-        if (/^(cmd|meta|m)$/i.test(mod)) meta2 = true;
-        else if (/^a(lt)?$/i.test(mod)) alt = true;
-        else if (/^(c|ctrl|control)$/i.test(mod)) ctrl = true;
-        else if (/^s(hift)?$/i.test(mod)) shift2 = true;
-        else if (/^mod$/i.test(mod)) {
-          if (isiOS() || isMacOS()) meta2 = true;
-          else ctrl = true;
-        } else throw new Error(`Unrecognized modifier name: ${mod}`);
-      }
-      if (alt) result = `Alt-${result}`;
-      if (ctrl) result = `Ctrl-${result}`;
-      if (meta2) result = `Meta-${result}`;
-      if (shift2) result = `Shift-${result}`;
-      return result;
-    }
-    var keyboardShortcut = (name2) => ({ editor, view, tr, dispatch }) => {
-      const keys2 = normalizeKeyName2(name2).split(/-(?!$)/);
-      const key2 = keys2.find((item) => ![
-        "Alt",
-        "Ctrl",
-        "Meta",
-        "Shift"
-      ].includes(item));
-      const event = new KeyboardEvent("keydown", {
-        key: key2 === "Space" ? " " : key2,
-        altKey: keys2.includes("Alt"),
-        ctrlKey: keys2.includes("Ctrl"),
-        metaKey: keys2.includes("Meta"),
-        shiftKey: keys2.includes("Shift"),
-        bubbles: true,
-        cancelable: true
-      });
-      const capturedTransaction = editor.captureTransaction(() => {
-        view.someProp("handleKeyDown", (f) => f(view, event));
-      });
-      capturedTransaction === null || capturedTransaction === void 0 || capturedTransaction.steps.forEach((step) => {
-        const newStep = step.map(tr.mapping);
-        if (newStep && dispatch) tr.maybeStep(newStep);
-      });
-      return true;
-    };
-    function isNodeActive(state, typeOrName, attributes = {}) {
-      const { from, to, empty: empty2 } = state.selection;
-      const type = typeOrName ? getNodeType(typeOrName, state.schema) : null;
-      const nodeRanges = [];
-      state.doc.nodesBetween(from, to, (node, pos) => {
-        if (node.isText) return;
-        const relativeFrom = Math.max(from, pos);
-        const relativeTo = Math.min(to, pos + node.nodeSize);
-        nodeRanges.push({
-          node,
-          from: relativeFrom,
-          to: relativeTo
-        });
-      });
-      const selectionRange = to - from;
-      const matchedNodeRanges = nodeRanges.filter((nodeRange) => {
-        if (!type) return true;
-        return type.name === nodeRange.node.type.name;
-      }).filter((nodeRange) => objectIncludes(nodeRange.node.attrs, attributes, { strict: false }));
-      if (empty2) return !!matchedNodeRanges.length;
-      return matchedNodeRanges.reduce((sum, nodeRange) => sum + nodeRange.to - nodeRange.from, 0) >= selectionRange;
-    }
-    var lift = (typeOrName, attributes = {}) => ({ state, dispatch }) => {
-      if (!isNodeActive(state, getNodeType(typeOrName, state.schema), attributes)) return false;
-      return (0, _tiptap_pm_commands.lift)(state, dispatch);
-    };
-    var liftEmptyBlock = () => ({ state, dispatch }) => {
-      return (0, _tiptap_pm_commands.liftEmptyBlock)(state, dispatch);
-    };
-    var liftListItem = (typeOrName) => ({ state, dispatch }) => {
-      const type = getNodeType(typeOrName, state.schema);
-      return (0, _tiptap_pm_schema_list.liftListItem)(type)(state, dispatch);
-    };
-    var newlineInCode = () => ({ state, dispatch }) => {
-      return (0, _tiptap_pm_commands.newlineInCode)(state, dispatch);
-    };
-    function getSchemaTypeNameByName(name2, schema) {
-      if (schema.nodes[name2]) return "node";
-      if (schema.marks[name2]) return "mark";
-      return null;
-    }
-    function deleteProps(obj, propOrProps) {
-      const props = typeof propOrProps === "string" ? [propOrProps] : propOrProps;
-      return Object.keys(obj).reduce((newObj, prop) => {
-        if (!props.includes(prop)) newObj[prop] = obj[prop];
-        return newObj;
-      }, {});
-    }
-    var resetAttributes = (typeOrName, attributes) => ({ tr, state, dispatch }) => {
-      let nodeType = null;
-      let markType = null;
-      const schemaType = getSchemaTypeNameByName(typeof typeOrName === "string" ? typeOrName : typeOrName.name, state.schema);
-      if (!schemaType) return false;
-      if (schemaType === "node") nodeType = getNodeType(typeOrName, state.schema);
-      if (schemaType === "mark") markType = getMarkType(typeOrName, state.schema);
-      let canReset = false;
-      tr.selection.ranges.forEach((range) => {
-        state.doc.nodesBetween(range.$from.pos, range.$to.pos, (node, pos) => {
-          if (nodeType && nodeType === node.type) {
-            canReset = true;
-            if (dispatch) tr.setNodeMarkup(pos, void 0, deleteProps(node.attrs, attributes));
-          }
-          if (markType && node.marks.length) node.marks.forEach((mark) => {
-            if (markType === mark.type) {
-              canReset = true;
-              if (dispatch) tr.addMark(pos, pos + node.nodeSize, markType.create(deleteProps(mark.attrs, attributes)));
-            }
-          });
-        });
-      });
-      return canReset;
-    };
-    var scrollIntoView2 = () => ({ tr, dispatch }) => {
-      if (dispatch) tr.scrollIntoView();
-      return true;
-    };
-    var selectAll2 = () => ({ tr, dispatch }) => {
-      if (dispatch) {
-        const selection2 = new _tiptap_pm_state.AllSelection(tr.doc);
-        tr.setSelection(selection2);
-      }
-      return true;
-    };
-    var selectNodeBackward = () => ({ state, dispatch }) => {
-      return (0, _tiptap_pm_commands.selectNodeBackward)(state, dispatch);
-    };
-    var selectNodeForward = () => ({ state, dispatch }) => {
-      return (0, _tiptap_pm_commands.selectNodeForward)(state, dispatch);
-    };
-    var selectParentNode = () => ({ state, dispatch }) => {
-      return (0, _tiptap_pm_commands.selectParentNode)(state, dispatch);
-    };
-    var selectTextblockEnd = () => ({ state, dispatch }) => {
-      return (0, _tiptap_pm_commands.selectTextblockEnd)(state, dispatch);
-    };
-    var selectTextblockStart = () => ({ state, dispatch }) => {
-      return (0, _tiptap_pm_commands.selectTextblockStart)(state, dispatch);
-    };
-    function createDocument(content2, schema, parseOptions = {}, options3 = {}) {
-      return createNodeFromContent(content2, schema, {
-        slice: false,
-        parseOptions,
-        errorOnInvalidContent: options3.errorOnInvalidContent
-      });
-    }
-    var setContent = (content2, { errorOnInvalidContent, emitUpdate = true, parseOptions = {} } = {}) => ({ editor, tr, dispatch, commands }) => {
-      const { doc: doc2 } = tr;
-      if (parseOptions.preserveWhitespace !== "full") {
-        const document2 = createDocument(content2, editor.schema, parseOptions, { errorOnInvalidContent: errorOnInvalidContent !== null && errorOnInvalidContent !== void 0 ? errorOnInvalidContent : editor.options.enableContentCheck });
-        if (dispatch) {
-          const nodes = isFragment(document2) ? document2.content : [document2];
-          tr.replaceWith(0, doc2.content.size, nodes).setMeta("preventUpdate", !emitUpdate);
-        }
-        return true;
-      }
-      if (dispatch) tr.setMeta("preventUpdate", !emitUpdate);
-      return commands.insertContentAt({
-        from: 0,
-        to: doc2.content.size
-      }, content2, {
-        parseOptions,
-        errorOnInvalidContent: errorOnInvalidContent !== null && errorOnInvalidContent !== void 0 ? errorOnInvalidContent : editor.options.enableContentCheck
-      });
-    };
-    function getMarkAttributes(state, typeOrName) {
-      const type = getMarkType(typeOrName, state.schema);
-      const { from, to, empty: empty2 } = state.selection;
-      const marks2 = [];
-      if (empty2) {
-        if (state.storedMarks) marks2.push(...state.storedMarks);
-        marks2.push(...state.selection.$head.marks());
-      } else state.doc.nodesBetween(from, to, (node) => {
-        marks2.push(...node.marks);
-      });
-      const mark = marks2.find((markItem) => markItem.type.name === type.name);
-      if (!mark) return {};
-      return { ...mark.attrs };
-    }
-    function combineTransactionSteps(oldDoc, transactions) {
-      const transform = new _tiptap_pm_transform.Transform(oldDoc);
-      transactions.forEach((transaction) => {
-        transaction.steps.forEach((step) => {
-          transform.step(step);
-        });
-      });
-      return transform;
-    }
-    function findChildren(node, predicate) {
-      const nodesWithPos = [];
-      node.descendants((child, pos) => {
-        if (predicate(child)) nodesWithPos.push({
-          node: child,
-          pos
-        });
-      });
-      return nodesWithPos;
-    }
-    function findChildrenInRange(node, range, predicate) {
-      const nodesWithPos = [];
-      node.nodesBetween(range.from, range.to, (child, pos) => {
-        if (predicate(child)) nodesWithPos.push({
-          node: child,
-          pos
-        });
-      });
-      return nodesWithPos;
-    }
-    function findParentNodeClosestToPos($pos, predicate) {
-      for (let i = $pos.depth; i > 0; i -= 1) {
-        const node = $pos.node(i);
-        if (predicate(node)) return {
-          pos: i > 0 ? $pos.before(i) : 0,
-          start: $pos.start(i),
-          depth: i,
-          node
-        };
-      }
-    }
-    function findParentNode(predicate) {
-      return (selection2) => findParentNodeClosestToPos(selection2.$from, predicate);
-    }
-    function getExtensionField(extension, field5, context) {
-      if (extension.config[field5] === void 0 && extension.parent) return getExtensionField(extension.parent, field5, context);
-      if (typeof extension.config[field5] === "function") return extension.config[field5].bind({
-        ...context,
-        parent: extension.parent ? getExtensionField(extension.parent, field5, context) : null
-      });
-      return extension.config[field5];
-    }
-    function flattenExtensions(extensions) {
-      return extensions.map((extension) => {
-        const addExtensions = getExtensionField(extension, "addExtensions", {
-          name: extension.name,
-          options: extension.options,
-          storage: extension.storage
-        });
-        if (addExtensions) return [extension, ...flattenExtensions(addExtensions())];
-        return extension;
-      }).flat(10);
-    }
-    function getHTMLFromFragment(fragment, schema) {
-      const documentFragment = _tiptap_pm_model.DOMSerializer.fromSchema(schema).serializeFragment(fragment);
-      const container = document.implementation.createHTMLDocument().createElement("div");
-      container.appendChild(documentFragment);
-      return container.innerHTML;
-    }
-    function getSchemaAttributes(attributes, schema) {
-      const attributesByType = /* @__PURE__ */ new Map();
-      for (const attribute of attributes) {
-        var _attributesByType$get;
-        const typeAttributes = (_attributesByType$get = attributesByType.get(attribute.type)) !== null && _attributesByType$get !== void 0 ? _attributesByType$get : /* @__PURE__ */ new Map();
-        typeAttributes.set(attribute.name, attribute);
-        attributesByType.set(attribute.type, typeAttributes);
-      }
-      return [...Object.values(schema.nodes), ...Object.values(schema.marks)].flatMap((type) => {
-        var _type$spec$attrs;
-        return Object.entries((_type$spec$attrs = type.spec.attrs) !== null && _type$spec$attrs !== void 0 ? _type$spec$attrs : {}).map(([name2, spec]) => {
-          var _attributesByType$get2;
-          const local = (_attributesByType$get2 = attributesByType.get(type.name)) === null || _attributesByType$get2 === void 0 ? void 0 : _attributesByType$get2.get(name2);
-          const hasDefault = Object.hasOwn(spec, "default");
-          return {
-            type: type.name,
-            name: name2,
-            attribute: {
-              rendered: true,
-              renderHTML: null,
-              parseHTML: null,
-              keepOnSplit: true,
-              ...local === null || local === void 0 ? void 0 : local.attribute,
-              default: spec.default,
-              isRequired: !hasDefault,
-              validate: spec.validate
-            }
-          };
-        });
-      });
-    }
-    var nodeSchemaFields = {
-      content: "string",
-      marks: "string",
-      group: "string",
-      inline: "boolean",
-      atom: "boolean",
-      selectable: "boolean",
-      draggable: "boolean",
-      code: "boolean",
-      whitespace: ["pre", "normal"],
-      definingAsContext: "boolean",
-      definingForContent: "boolean",
-      defining: "boolean",
-      isolating: "boolean",
-      linebreakReplacement: "boolean"
-    };
-    var markSchemaFields = {
-      inclusive: "boolean",
-      excludes: "string",
-      group: "string",
-      spanning: "boolean",
-      code: "boolean"
-    };
-    function structuralFields(spec, fields, path) {
-      return Object.fromEntries(Object.entries(fields).flatMap(([name2, expected]) => {
-        const value = spec[name2];
-        if (value === void 0) return [];
-        if (!(typeof expected === "string" ? typeof value === expected : typeof value === "string" && expected.includes(value))) throw new RangeError(`Invalid schemaSpec field '${path}.${name2}'`);
-        return [[name2, value]];
-      }));
-    }
-    function mergeType(name2, local, external, fields) {
-      return {
-        ...Object.fromEntries(Object.entries(local).filter(([key2]) => key2 !== "attrs" && !Object.hasOwn(fields, key2))),
-        ...structuralFields(external, fields, name2),
-        attrs: external.attrs
-      };
-    }
-    function checkTypes(local, external, kind) {
-      for (const name2 of Object.keys(external)) if (!Object.hasOwn(local, name2)) throw new RangeError(`schemaSpec requires a local ${kind} extension named '${name2}'`);
-      for (const name2 of Object.keys(local)) if (!Object.hasOwn(external, name2)) throw new RangeError(`Local ${kind} extension '${name2}' is not in schemaSpec`);
-    }
-    function mergeSchemaSpec(local, external) {
-      checkTypes(local.nodes, external.nodes, "node");
-      checkTypes(local.marks, external.marks, "mark");
-      let nodes = external.spec.nodes;
-      let marks2 = external.spec.marks;
-      external.spec.nodes.forEach((name2, spec) => {
-        nodes = nodes.update(name2, mergeType(name2, local.nodes[name2], spec, nodeSchemaFields));
-      });
-      external.spec.marks.forEach((name2, spec) => {
-        marks2 = marks2.update(name2, mergeType(name2, local.marks[name2], spec, markSchemaFields));
-      });
-      return {
-        topNode: external.topNodeType.name,
-        nodes,
-        marks: marks2
-      };
-    }
-    function findDuplicates(items) {
-      const filtered = items.filter((el, index) => items.indexOf(el) !== index);
-      return Array.from(new Set(filtered));
-    }
-    function splitExtensions(extensions) {
-      return {
-        baseExtensions: extensions.filter((extension) => extension.type === "extension"),
-        nodeExtensions: extensions.filter((extension) => extension.type === "node"),
-        markExtensions: extensions.filter((extension) => extension.type === "mark")
-      };
-    }
-    function getAttributesFromExtensions(extensions) {
-      const extensionAttributes = [];
-      const { nodeExtensions, markExtensions } = splitExtensions(extensions);
-      const nodeAndMarkExtensions = [...nodeExtensions, ...markExtensions];
-      const defaultAttribute = {
-        default: null,
-        validate: void 0,
-        rendered: true,
-        renderHTML: null,
-        parseHTML: null,
-        keepOnSplit: true,
-        isRequired: false
-      };
-      const nodeExtensionTypes = nodeExtensions.filter((ext) => ext.name !== "text").map((ext) => ext.name);
-      const markExtensionTypes = markExtensions.map((ext) => ext.name);
-      const allExtensionTypes = [...nodeExtensionTypes, ...markExtensionTypes];
-      extensions.forEach((extension) => {
-        const addGlobalAttributes = getExtensionField(extension, "addGlobalAttributes", {
-          name: extension.name,
-          options: extension.options,
-          storage: extension.storage,
-          extensions: nodeAndMarkExtensions
-        });
-        if (!addGlobalAttributes) return;
-        addGlobalAttributes().forEach((globalAttribute) => {
-          let resolvedTypes;
-          if (Array.isArray(globalAttribute.types)) resolvedTypes = globalAttribute.types;
-          else if (globalAttribute.types === "*") resolvedTypes = allExtensionTypes;
-          else if (globalAttribute.types === "nodes") resolvedTypes = nodeExtensionTypes;
-          else if (globalAttribute.types === "marks") resolvedTypes = markExtensionTypes;
-          else resolvedTypes = [];
-          resolvedTypes.forEach((type) => {
-            Object.entries(globalAttribute.attributes).forEach(([name2, attribute]) => {
-              extensionAttributes.push({
-                type,
-                name: name2,
-                attribute: {
-                  ...defaultAttribute,
-                  ...attribute
-                }
-              });
-            });
-          });
-        });
-      });
-      nodeAndMarkExtensions.forEach((extension) => {
-        const addAttributes = getExtensionField(extension, "addAttributes", {
-          name: extension.name,
-          options: extension.options,
-          storage: extension.storage
-        });
-        if (!addAttributes) return;
-        const attributes = addAttributes();
-        Object.entries(attributes).forEach(([name2, attribute]) => {
-          const mergedAttr = {
-            ...defaultAttribute,
-            ...attribute
-          };
-          if (typeof (mergedAttr === null || mergedAttr === void 0 ? void 0 : mergedAttr.default) === "function") mergedAttr.default = mergedAttr.default();
-          if ((mergedAttr === null || mergedAttr === void 0 ? void 0 : mergedAttr.isRequired) && (mergedAttr === null || mergedAttr === void 0 ? void 0 : mergedAttr.default) === void 0) delete mergedAttr.default;
-          extensionAttributes.push({
-            type: extension.name,
-            name: name2,
-            attribute: mergedAttr
-          });
-        });
-      });
-      return extensionAttributes;
-    }
-    function isFunction(value) {
-      return typeof value === "function";
-    }
-    function callOrReturn(value, context = void 0, ...props) {
-      if (isFunction(value)) {
-        if (context) return value.bind(context)(...props);
-        return value(...props);
-      }
-      return value;
-    }
-    function isEmptyObject(value = {}) {
-      return Object.keys(value).length === 0 && value.constructor === Object;
-    }
-    function splitStyleDeclarations(styles) {
-      const result = [];
-      let current = "";
-      let inSingleQuote = false;
-      let inDoubleQuote = false;
-      let parenDepth = 0;
-      const length = styles.length;
-      for (let i = 0; i < length; i += 1) {
-        const char = styles[i];
-        if (char === "'" && !inDoubleQuote) {
-          inSingleQuote = !inSingleQuote;
-          current += char;
-          continue;
-        }
-        if (char === '"' && !inSingleQuote) {
-          inDoubleQuote = !inDoubleQuote;
-          current += char;
-          continue;
-        }
-        if (!inSingleQuote && !inDoubleQuote) {
-          if (char === "(") {
-            parenDepth += 1;
-            current += char;
-            continue;
-          }
-          if (char === ")" && parenDepth > 0) {
-            parenDepth -= 1;
-            current += char;
-            continue;
-          }
-          if (char === ";" && parenDepth === 0) {
-            result.push(current);
-            current = "";
-            continue;
-          }
-        }
-        current += char;
-      }
-      if (current) result.push(current);
-      return result;
-    }
-    function parseStyleEntries(styles) {
-      const pairs = [];
-      const declarations = splitStyleDeclarations(styles || "");
-      const numDeclarations = declarations.length;
-      for (let i = 0; i < numDeclarations; i += 1) {
-        const declaration = declarations[i];
-        const firstColonIndex = declaration.indexOf(":");
-        if (firstColonIndex === -1) continue;
-        const property = declaration.slice(0, firstColonIndex).trim();
-        const value = declaration.slice(firstColonIndex + 1).trim();
-        if (property && value) pairs.push([property, value]);
-      }
-      return pairs;
-    }
-    function mergeAttributes(...objects) {
-      return objects.filter((item) => !!item).reduce((items, item) => {
-        const mergedAttributes = { ...items };
-        Object.entries(item).forEach(([key2, value]) => {
-          if (key2 === "__proto__") {
-            Object.defineProperty(mergedAttributes, key2, {
-              configurable: true,
-              enumerable: true,
-              value,
-              writable: true
-            });
-            return;
-          }
-          if (!mergedAttributes[key2]) {
-            mergedAttributes[key2] = value;
-            return;
-          }
-          if (key2 === "class") {
-            const valueClasses = value ? String(value).split(" ") : [];
-            const existingClasses = mergedAttributes[key2] ? mergedAttributes[key2].split(" ") : [];
-            const insertClasses = valueClasses.filter((valueClass) => !existingClasses.includes(valueClass));
-            mergedAttributes[key2] = [...existingClasses, ...insertClasses].join(" ");
-          } else if (key2 === "style") {
-            const styleMap = new Map([...parseStyleEntries(mergedAttributes[key2]), ...parseStyleEntries(value)]);
-            mergedAttributes[key2] = Array.from(styleMap.entries()).map(([property, val]) => `${property}: ${val}`).join("; ");
-          } else mergedAttributes[key2] = value;
-        });
-        return mergedAttributes;
-      }, {});
-    }
-    function getRenderedAttributes(nodeOrMark, extensionAttributes) {
-      return extensionAttributes.filter((attribute) => attribute.type === nodeOrMark.type.name).filter((item) => item.attribute.rendered).map((item) => {
-        if (!item.attribute.renderHTML) return { [item.name]: nodeOrMark.attrs[item.name] };
-        return item.attribute.renderHTML(nodeOrMark.attrs) || {};
-      }).reduce((attributes, attribute) => mergeAttributes(attributes, attribute), {});
-    }
-    function fromString(value) {
-      if (typeof value !== "string") return value;
-      if (value.match(/^[+-]?(?:\d*\.)?\d+$/)) return Number(value);
-      if (value === "true") return true;
-      if (value === "false") return false;
-      return value;
-    }
-    function injectExtensionAttributesToParseRule(parseRule, extensionAttributes) {
-      if ("style" in parseRule) return parseRule;
-      return {
-        ...parseRule,
-        getAttrs: (node) => {
-          const oldAttributes = parseRule.getAttrs ? parseRule.getAttrs(node) : parseRule.attrs;
-          if (oldAttributes === false) return false;
-          const newAttributes = extensionAttributes.reduce((items, item) => {
-            const value = item.attribute.parseHTML ? item.attribute.parseHTML(node) : fromString(node.getAttribute(item.name));
-            if (value === null || value === void 0) return items;
-            return {
-              ...items,
-              [item.name]: value
-            };
-          }, {});
-          return {
-            ...oldAttributes,
-            ...newAttributes
-          };
-        }
-      };
-    }
-    function cleanUpSchemaItem(data2) {
-      return Object.fromEntries(Object.entries(data2).filter(([key2, value]) => {
-        if (key2 === "attrs" && isEmptyObject(value)) return false;
-        return value !== null && value !== void 0;
-      }));
-    }
-    function buildAttributeSpec(extensionAttribute) {
-      var _extensionAttribute$a, _extensionAttribute$a2;
-      const spec = {};
-      if (!(extensionAttribute === null || extensionAttribute === void 0 || (_extensionAttribute$a = extensionAttribute.attribute) === null || _extensionAttribute$a === void 0 ? void 0 : _extensionAttribute$a.isRequired) && "default" in ((extensionAttribute === null || extensionAttribute === void 0 ? void 0 : extensionAttribute.attribute) || {})) spec.default = extensionAttribute.attribute.default;
-      if ((extensionAttribute === null || extensionAttribute === void 0 || (_extensionAttribute$a2 = extensionAttribute.attribute) === null || _extensionAttribute$a2 === void 0 ? void 0 : _extensionAttribute$a2.validate) !== void 0) spec.validate = extensionAttribute.attribute.validate;
-      return [extensionAttribute.name, spec];
-    }
-    function getSchemaSpecByResolvedExtensions(extensions, editor, allAttributes = getAttributesFromExtensions(extensions)) {
-      var _nodeExtensions$find;
-      const { nodeExtensions, markExtensions } = splitExtensions(extensions);
-      return {
-        topNode: (_nodeExtensions$find = nodeExtensions.find((extension) => getExtensionField(extension, "topNode"))) === null || _nodeExtensions$find === void 0 ? void 0 : _nodeExtensions$find.name,
-        nodes: Object.fromEntries(nodeExtensions.map((extension) => {
-          const extensionAttributes = allAttributes.filter((attribute) => attribute.type === extension.name);
-          const context = {
-            name: extension.name,
-            options: extension.options,
-            storage: extension.storage,
-            editor
-          };
-          const schema = cleanUpSchemaItem({
-            ...extensions.reduce((fields, e) => {
-              const extendNodeSchema = getExtensionField(e, "extendNodeSchema", context);
-              return {
-                ...fields,
-                ...extendNodeSchema ? extendNodeSchema(extension) : {}
-              };
-            }, {}),
-            content: callOrReturn(getExtensionField(extension, "content", context)),
-            marks: callOrReturn(getExtensionField(extension, "marks", context)),
-            group: callOrReturn(getExtensionField(extension, "group", context)),
-            inline: callOrReturn(getExtensionField(extension, "inline", context)),
-            atom: callOrReturn(getExtensionField(extension, "atom", context)),
-            selectable: callOrReturn(getExtensionField(extension, "selectable", context)),
-            draggable: callOrReturn(getExtensionField(extension, "draggable", context)),
-            code: callOrReturn(getExtensionField(extension, "code", context)),
-            whitespace: callOrReturn(getExtensionField(extension, "whitespace", context)),
-            linebreakReplacement: callOrReturn(getExtensionField(extension, "linebreakReplacement", context)),
-            defining: callOrReturn(getExtensionField(extension, "defining", context)),
-            isolating: callOrReturn(getExtensionField(extension, "isolating", context)),
-            attrs: Object.fromEntries(extensionAttributes.map(buildAttributeSpec))
-          });
-          const parseHTML = callOrReturn(getExtensionField(extension, "parseHTML", context));
-          if (parseHTML) schema.parseDOM = parseHTML.map((parseRule) => injectExtensionAttributesToParseRule(parseRule, extensionAttributes));
-          const renderHTML = getExtensionField(extension, "renderHTML", context);
-          if (renderHTML) schema.toDOM = (node) => renderHTML({
-            node,
-            HTMLAttributes: getRenderedAttributes(node, extensionAttributes)
-          });
-          const renderText = getExtensionField(extension, "renderText", context);
-          if (renderText) schema.toText = renderText;
-          return [extension.name, schema];
-        })),
-        marks: Object.fromEntries(markExtensions.map((extension) => {
-          const extensionAttributes = allAttributes.filter((attribute) => attribute.type === extension.name);
-          const context = {
-            name: extension.name,
-            options: extension.options,
-            storage: extension.storage,
-            editor
-          };
-          const schema = cleanUpSchemaItem({
-            ...extensions.reduce((fields, e) => {
-              const extendMarkSchema = getExtensionField(e, "extendMarkSchema", context);
-              return {
-                ...fields,
-                ...extendMarkSchema ? extendMarkSchema(extension) : {}
-              };
-            }, {}),
-            inclusive: callOrReturn(getExtensionField(extension, "inclusive", context)),
-            excludes: callOrReturn(getExtensionField(extension, "excludes", context)),
-            group: callOrReturn(getExtensionField(extension, "group", context)),
-            spanning: callOrReturn(getExtensionField(extension, "spanning", context)),
-            code: callOrReturn(getExtensionField(extension, "code", context)),
-            attrs: Object.fromEntries(extensionAttributes.map(buildAttributeSpec))
-          });
-          const parseHTML = callOrReturn(getExtensionField(extension, "parseHTML", context));
-          if (parseHTML) schema.parseDOM = parseHTML.map((parseRule) => injectExtensionAttributesToParseRule(parseRule, extensionAttributes));
-          const renderHTML = getExtensionField(extension, "renderHTML", context);
-          if (renderHTML) schema.toDOM = (mark) => renderHTML({
-            mark,
-            HTMLAttributes: getRenderedAttributes(mark, extensionAttributes)
-          });
-          return [extension.name, schema];
-        }))
-      };
-    }
-    function getSchemaByResolvedExtensions(extensions, editor, schemaSpec) {
-      if (schemaSpec === void 0) return new _tiptap_pm_model.Schema(getSchemaSpecByResolvedExtensions(extensions, editor));
-      const duplicates = findDuplicates(extensions.filter((extension) => extension.type !== "extension").map((extension) => extension.name));
-      if (duplicates.length) throw new RangeError(`Duplicate local schema types: ${duplicates.join(", ")}`);
-      const external = new _tiptap_pm_model.Schema(schemaSpec);
-      const local = getSchemaSpecByResolvedExtensions(extensions, editor, getSchemaAttributes(getAttributesFromExtensions(extensions), external));
-      return new _tiptap_pm_model.Schema(mergeSchemaSpec(local, external));
-    }
-    function sortExtensions(extensions) {
-      const defaultPriority = 100;
-      return extensions.sort((a, b) => {
-        const priorityA = getExtensionField(a, "priority") || defaultPriority;
-        const priorityB = getExtensionField(b, "priority") || defaultPriority;
-        if (priorityA > priorityB) return -1;
-        if (priorityA < priorityB) return 1;
-        return 0;
-      });
-    }
-    function resolveExtensions(extensions) {
-      const resolvedExtensions = sortExtensions(flattenExtensions(extensions));
-      const duplicatedNames = findDuplicates(resolvedExtensions.map((extension) => extension.name));
-      if (duplicatedNames.length) console.warn(`[tiptap warn]: Duplicate extension names found: [${duplicatedNames.map((item) => `'${item}'`).join(", ")}]. This can lead to issues.`);
-      return resolvedExtensions;
-    }
-    function getSchema(extensions, editor) {
-      return getSchemaByResolvedExtensions(resolveExtensions(extensions), editor);
-    }
-    function generateHTML(doc2, extensions) {
-      const schema = getSchema(extensions);
-      return getHTMLFromFragment(_tiptap_pm_model.Node.fromJSON(schema, doc2).content, schema);
-    }
-    function generateJSON(html2, extensions) {
-      const schema = getSchema(extensions);
-      const dom = elementFromString(html2);
-      return _tiptap_pm_model.DOMParser.fromSchema(schema).parse(dom).toJSON();
-    }
-    function getTextBetween(startNode, range, options3) {
-      const { from, to } = range;
-      const { blockSeparator = "\n\n", textSerializers = {} } = options3 || {};
-      let text = "";
-      startNode.nodesBetween(from, to, (node, pos, parent, index) => {
-        if (node.isBlock && pos > from) text += blockSeparator;
-        const textSerializer = textSerializers === null || textSerializers === void 0 ? void 0 : textSerializers[node.type.name];
-        if (textSerializer) {
-          if (parent) text += textSerializer({
-            node,
-            pos,
-            parent,
-            index,
-            range
-          });
-          return false;
-        }
-        if (node.isText) {
-          var _node$text;
-          text += node === null || node === void 0 || (_node$text = node.text) === null || _node$text === void 0 ? void 0 : _node$text.slice(Math.max(from, pos) - pos, to - pos);
-        }
-      });
-      return text;
-    }
-    function getText(node, options3) {
-      return getTextBetween(node, {
-        from: 0,
-        to: node.content.size
-      }, options3);
-    }
-    function getTextSerializersFromSchema(schema) {
-      return Object.fromEntries(Object.entries(schema.nodes).filter(([, node]) => node.spec.toText).map(([name2, node]) => [name2, node.spec.toText]));
-    }
-    function generateText(doc2, extensions, options3) {
-      const { blockSeparator = "\n\n", textSerializers = {} } = options3 || {};
-      const schema = getSchema(extensions);
-      return getText(_tiptap_pm_model.Node.fromJSON(schema, doc2), {
-        blockSeparator,
-        textSerializers: {
-          ...getTextSerializersFromSchema(schema),
-          ...textSerializers
-        }
-      });
-    }
-    function getNodeAttributes(state, typeOrName) {
-      const type = getNodeType(typeOrName, state.schema);
-      const { from, to } = state.selection;
-      const nodes = [];
-      state.doc.nodesBetween(from, to, (node2) => {
-        nodes.push(node2);
-      });
-      const node = nodes.reverse().find((nodeItem) => nodeItem.type.name === type.name);
-      if (!node) return {};
-      return { ...node.attrs };
-    }
-    function getAttributes(state, typeOrName) {
-      const schemaType = getSchemaTypeNameByName(typeof typeOrName === "string" ? typeOrName : typeOrName.name, state.schema);
-      if (schemaType === "node") return getNodeAttributes(state, typeOrName);
-      if (schemaType === "mark") return getMarkAttributes(state, typeOrName);
-      return {};
-    }
-    function removeDuplicates(array, by = JSON.stringify) {
-      const seen = {};
-      return array.filter((item) => {
-        const key2 = by(item);
-        return Object.prototype.hasOwnProperty.call(seen, key2) ? false : seen[key2] = true;
-      });
-    }
-    function simplifyChangedRanges(changes) {
-      const uniqueChanges = removeDuplicates(changes);
-      return uniqueChanges.length === 1 ? uniqueChanges : uniqueChanges.filter((change3, index) => {
-        return !uniqueChanges.filter((_, i) => i !== index).some((otherChange) => {
-          return change3.oldRange.from >= otherChange.oldRange.from && change3.oldRange.to <= otherChange.oldRange.to && change3.newRange.from >= otherChange.newRange.from && change3.newRange.to <= otherChange.newRange.to;
-        });
-      });
-    }
-    function getChangedRanges(transform) {
-      const { mapping, steps } = transform;
-      const changes = [];
-      const inverted = mapping.invert();
-      mapping.maps.forEach((stepMap, index) => {
-        const ranges = [];
-        if (!stepMap.ranges.length) {
-          const { from, to } = steps[index];
-          if (from === void 0 || to === void 0) return;
-          ranges.push({
-            from,
-            to
-          });
-        } else stepMap.forEach((from, to) => {
-          ranges.push({
-            from,
-            to
-          });
-        });
-        const rest = mapping.slice(index);
-        ranges.forEach(({ from, to }) => {
-          const newStart = rest.map(from, -1);
-          const newEnd = rest.map(to);
-          const oldStart = inverted.map(newStart, -1);
-          const oldEnd = inverted.map(newEnd);
-          changes.push({
-            oldRange: {
-              from: oldStart,
-              to: oldEnd
-            },
-            newRange: {
-              from: newStart,
-              to: newEnd
-            }
-          });
-        });
-      });
-      return simplifyChangedRanges(changes);
-    }
-    function getDebugJSON(node, startOffset = 0) {
-      const increment = node.type === node.type.schema.topNodeType ? 0 : 1;
-      const from = startOffset;
-      const to = from + node.nodeSize;
-      const marks2 = node.marks.map((mark) => {
-        const output2 = { type: mark.type.name };
-        if (Object.keys(mark.attrs).length) output2.attrs = { ...mark.attrs };
-        return output2;
-      });
-      const attrs = { ...node.attrs };
-      const output = {
-        type: node.type.name,
-        from,
-        to
-      };
-      if (Object.keys(attrs).length) output.attrs = attrs;
-      if (marks2.length) output.marks = marks2;
-      if (node.content.childCount) {
-        output.content = [];
-        node.forEach((child, offset) => {
-          var _output$content;
-          (_output$content = output.content) === null || _output$content === void 0 || _output$content.push(getDebugJSON(child, startOffset + offset + increment));
-        });
-      }
-      if (node.text) output.text = node.text;
-      return output;
-    }
-    function getMarksBetween(from, to, doc2) {
-      const marks2 = [];
-      if (from === to) doc2.resolve(from).marks().forEach((mark) => {
-        const range = getMarkRange(doc2.resolve(from), mark.type);
-        if (!range) return;
-        marks2.push({
-          mark,
-          ...range
-        });
-      });
-      else doc2.nodesBetween(from, to, (node, pos) => {
-        if (!node || (node === null || node === void 0 ? void 0 : node.nodeSize) === void 0) return;
-        marks2.push(...node.marks.map((mark) => ({
-          from: pos,
-          to: pos + node.nodeSize,
-          mark
-        })));
-      });
-      return marks2;
-    }
-    var getNodeAtPosition = (state, typeOrName, pos, maxDepth = 20) => {
-      const $pos = state.doc.resolve(pos);
-      let currentDepth = maxDepth;
-      let node = null;
-      while (currentDepth > 0 && node === null) {
-        const currentNode = $pos.node(currentDepth);
-        if ((currentNode === null || currentNode === void 0 ? void 0 : currentNode.type.name) === typeOrName) node = currentNode;
-        else currentDepth -= 1;
-      }
-      return [node, currentDepth];
-    };
-    var getPreviousBlockSibling = ($pos) => {
-      const parentDepth = $pos.depth - 1;
-      if (parentDepth < 0) return null;
-      const index = $pos.index(parentDepth);
-      if (index === 0) return null;
-      return $pos.node(parentDepth).child(index - 1);
-    };
-    function getSchemaTypeByName(name2, schema) {
-      return schema.nodes[name2] || schema.marks[name2] || null;
-    }
-    function getSplittedAttributes(extensionAttributes, typeName2, attributes) {
-      return Object.fromEntries(Object.entries(attributes).filter(([name2]) => {
-        const extensionAttribute = extensionAttributes.find((item) => {
-          return item.type === typeName2 && item.name === name2;
-        });
-        if (!extensionAttribute) return false;
-        return extensionAttribute.attribute.keepOnSplit;
-      }));
-    }
-    var getTextContentFromNodes = ($from, maxMatch = 500) => {
-      let textBefore = "";
-      const sliceEndPos = $from.parentOffset;
-      $from.parent.nodesBetween(Math.max(0, sliceEndPos - maxMatch), sliceEndPos, (node, pos, parent, index) => {
-        var _node$type$spec$toTex, _node$type$spec;
-        const chunk = ((_node$type$spec$toTex = (_node$type$spec = node.type.spec).toText) === null || _node$type$spec$toTex === void 0 ? void 0 : _node$type$spec$toTex.call(_node$type$spec, {
-          node,
-          pos,
-          parent,
-          index
-        })) || node.textContent || "%leaf%";
-        textBefore += node.isAtom && !node.isText ? chunk : chunk.slice(0, Math.max(0, sliceEndPos - pos));
-      });
-      return textBefore;
-    };
-    function isMarkActive(state, typeOrName, attributes = {}) {
-      const { empty: empty2, ranges } = state.selection;
-      const type = typeOrName ? getMarkType(typeOrName, state.schema) : null;
-      if (empty2) return !!(state.storedMarks || state.selection.$from.marks()).filter((mark) => {
-        if (!type) return true;
-        return type.name === mark.type.name;
-      }).find((mark) => objectIncludes(mark.attrs, attributes, { strict: false }));
-      let selectionRange = 0;
-      const markRanges = [];
-      ranges.forEach(({ $from, $to }) => {
-        const from = $from.pos;
-        const to = $to.pos;
-        state.doc.nodesBetween(from, to, (node, pos) => {
-          if (type && node.inlineContent && !node.type.allowsMarkType(type)) return false;
-          if (!node.isText && !node.marks.length) return;
-          const relativeFrom = Math.max(from, pos);
-          const relativeTo = Math.min(to, pos + node.nodeSize);
-          const range = relativeTo - relativeFrom;
-          selectionRange += range;
-          markRanges.push(...node.marks.map((mark) => ({
-            mark,
-            from: relativeFrom,
-            to: relativeTo
-          })));
-        });
-      });
-      if (selectionRange === 0) return false;
-      const matchedRange = markRanges.filter((markRange) => {
-        if (!type) return true;
-        return type.name === markRange.mark.type.name;
-      }).filter((markRange) => objectIncludes(markRange.mark.attrs, attributes, { strict: false })).reduce((sum, markRange) => sum + markRange.to - markRange.from, 0);
-      const excludedRange = markRanges.filter((markRange) => {
-        if (!type) return true;
-        return markRange.mark.type !== type && markRange.mark.type.excludes(type);
-      }).reduce((sum, markRange) => sum + markRange.to - markRange.from, 0);
-      return (matchedRange > 0 ? matchedRange + excludedRange : matchedRange) >= selectionRange;
-    }
-    function isActive(state, name2, attributes = {}) {
-      if (!name2) return isNodeActive(state, null, attributes) || isMarkActive(state, null, attributes);
-      const schemaType = getSchemaTypeNameByName(name2, state.schema);
-      if (schemaType === "node") return isNodeActive(state, name2, attributes);
-      if (schemaType === "mark") return isMarkActive(state, name2, attributes);
-      return false;
-    }
-    var isAtEndOfNode = (state, nodeType) => {
-      const { $from, $to, $anchor } = state.selection;
-      if (nodeType) {
-        const parentNode = findParentNode((node) => node.type.name === nodeType)(state.selection);
-        if (!parentNode) return false;
-        const $parentPos = state.doc.resolve(parentNode.pos + 1);
-        if ($anchor.pos + 1 === $parentPos.end()) return true;
-        return false;
-      }
-      if ($to.parentOffset < $to.parent.nodeSize - 2 || $from.pos !== $to.pos) return false;
-      return true;
-    };
-    var isAtStartOfNode = (state) => {
-      const { $from, $to } = state.selection;
-      if ($from.parentOffset > 0 || $from.pos !== $to.pos) return false;
-      return true;
-    };
-    function isExtensionRulesEnabled(extension, enabled) {
-      if (Array.isArray(enabled)) return enabled.some((enabledExtension) => {
-        return (typeof enabledExtension === "string" ? enabledExtension : enabledExtension.name) === extension.name;
-      });
-      return enabled;
-    }
-    function isList2(name2, extensions) {
-      const { nodeExtensions } = splitExtensions(extensions);
-      const extension = nodeExtensions.find((item) => item.name === name2);
-      if (!extension) return false;
-      const group2 = callOrReturn(getExtensionField(extension, "group", {
-        name: extension.name,
-        options: extension.options,
-        storage: extension.storage
-      }));
-      if (typeof group2 !== "string") return false;
-      return group2.split(" ").includes("list");
-    }
-    function isNodeEmpty(node, { checkChildren = true, ignoreWhitespace = false } = {}) {
-      if (ignoreWhitespace) {
-        if (node.type.name === "hardBreak") return true;
-        if (node.isText) {
-          var _node$text;
-          return !/\S/.test((_node$text = node.text) !== null && _node$text !== void 0 ? _node$text : "");
-        }
-      }
-      if (node.isText) return !node.text;
-      if (node.isAtom || node.isLeaf) return false;
-      if (node.content.childCount === 0) return true;
-      if (checkChildren) {
-        let isContentEmpty = true;
-        node.content.forEach((childNode) => {
-          if (isContentEmpty === false) return;
-          if (!isNodeEmpty(childNode, {
-            ignoreWhitespace,
-            checkChildren
-          })) isContentEmpty = false;
-        });
-        return isContentEmpty;
-      }
-      return false;
-    }
-    function isNodeSelection(value) {
-      return value instanceof _tiptap_pm_state.NodeSelection;
-    }
-    function isNodeViewSelected({ selection: selection2, pos, nodeSize: nodeSize2, selectedOnTextSelection = false }) {
-      const { from, to } = selection2;
-      if (from <= pos && to >= pos + nodeSize2) return true;
-      if (selectedOnTextSelection && isTextSelection(selection2) && from > pos && to < pos + nodeSize2) return true;
-      return false;
-    }
-    function isProseMirrorStep(value) {
-      if (value === null || typeof value !== "object") return false;
-      const step = value;
-      if (typeof step.apply !== "function" || typeof step.getMap !== "function" || typeof step.invert !== "function" || typeof step.map !== "function" || typeof step.merge !== "function" || typeof step.toJSON !== "function") return false;
-      return true;
-    }
-    function isProseMirrorAddMarkStep(value) {
-      if (value === null || typeof value !== "object") return false;
-      const step = value;
-      if (!isProseMirrorStep(step)) return false;
-      const json2 = step.toJSON();
-      if (json2 === null || typeof json2 !== "object" || json2.stepType !== "addMark") return false;
-      return true;
-    }
-    function isProseMirrorAddNodeMarkStep(value) {
-      if (value === null || typeof value !== "object") return false;
-      const step = value;
-      if (!isProseMirrorStep(step)) return false;
-      const json2 = step.toJSON();
-      if (json2 === null || typeof json2 !== "object" || json2.stepType !== "addNodeMark") return false;
-      return true;
-    }
-    function isProseMirrorAttrStep(value) {
-      if (value === null || typeof value !== "object") return false;
-      const step = value;
-      if (!isProseMirrorStep(step)) return false;
-      const json2 = step.toJSON();
-      if (json2 === null || typeof json2 !== "object" || json2.stepType !== "attr") return false;
-      return true;
-    }
-    function isProseMirrorCellSelection(selection2) {
-      if (selection2 === null || typeof selection2 !== "object") return false;
-      return "forEachCell" in selection2 && typeof selection2.forEachCell === "function";
-    }
-    function isProseMirrorDocAttrStep(value) {
-      if (value === null || typeof value !== "object") return false;
-      const step = value;
-      if (!isProseMirrorStep(step)) return false;
-      const json2 = step.toJSON();
-      if (json2 === null || typeof json2 !== "object" || json2.stepType !== "docAttr") return false;
-      return true;
-    }
-    function isProseMirrorFragment(value) {
-      if (value === null || typeof value !== "object") return false;
-      const fragment = value;
-      if (!Array.isArray(fragment.content) || typeof fragment.size !== "number" || typeof fragment.nodesBetween !== "function" || typeof fragment.descendants !== "function" || typeof fragment.textBetween !== "function" || typeof fragment.append !== "function" || typeof fragment.cut !== "function" || typeof fragment.eq !== "function" || typeof fragment.child !== "function" || typeof fragment.forEach !== "function") return false;
-      return true;
-    }
-    function isProseMirrorNodeSelection(selection2) {
-      if (selection2 === null || typeof selection2 !== "object") return false;
-      return "node" in selection2 && selection2.node != null;
-    }
-    function isProseMirrorRemoveMarkStep(value) {
-      if (value === null || typeof value !== "object") return false;
-      const step = value;
-      if (!isProseMirrorStep(step)) return false;
-      const json2 = step.toJSON();
-      if (json2 === null || typeof json2 !== "object" || json2.stepType !== "removeMark") return false;
-      return true;
-    }
-    function isProseMirrorRemoveNodeMarkStep(value) {
-      if (value === null || typeof value !== "object") return false;
-      const step = value;
-      if (!isProseMirrorStep(step)) return false;
-      const json2 = step.toJSON();
-      if (json2 === null || typeof json2 !== "object" || json2.stepType !== "removeNodeMark") return false;
-      return true;
-    }
-    function isProseMirrorReplaceAroundStep(value) {
-      if (value === null || typeof value !== "object") return false;
-      const step = value;
-      if (!isProseMirrorStep(step)) return false;
-      const json2 = step.toJSON();
-      if (json2 === null || typeof json2 !== "object" || json2.stepType !== "replaceAround") return false;
-      return true;
-    }
-    function isProseMirrorReplaceStep(value) {
-      if (value === null || typeof value !== "object") return false;
-      const step = value;
-      if (!isProseMirrorStep(step)) return false;
-      const json2 = step.toJSON();
-      if (json2 === null || typeof json2 !== "object" || json2.stepType !== "replace") return false;
-      return true;
-    }
-    function isProseMirrorSlice(value) {
-      if (value === null || typeof value !== "object") return false;
-      const slice = value;
-      const openStartIsNumber = Number.isInteger(slice.openStart) && slice.openStart >= 0;
-      const openEndIsNumber = Number.isInteger(slice.openEnd) && slice.openEnd >= 0;
-      const sliceHasRequiredProperties = typeof slice.size === "number" && typeof slice.eq === "function" && typeof slice.toJSON === "function";
-      if (!openStartIsNumber || !openEndIsNumber || !sliceHasRequiredProperties) return false;
-      const content2 = slice.content;
-      if (content2 === null || typeof content2 !== "object") return false;
-      if (!isProseMirrorFragment(content2)) return false;
-      return true;
-    }
-    function isProseMirrorStepResult(value) {
-      if (value === null || typeof value !== "object") return false;
-      const result = value;
-      const isValidDoc = result.doc !== null && typeof result.doc === "object" && result.failed === null;
-      const isValidFailed = typeof result.failed === "string" && result.doc === null;
-      if (!isValidDoc && !isValidFailed) return false;
-      return true;
-    }
-    var MappablePosition = class MappablePosition2 {
-      constructor(position) {
-        this.position = position;
-      }
-      /**
-      * Creates a MappablePosition from a JSON object.
-      */
-      static fromJSON(json2) {
-        return new MappablePosition2(json2.position);
-      }
-      /**
-      * Converts the MappablePosition to a JSON object.
-      */
-      toJSON() {
-        return { position: this.position };
-      }
-    };
-    function getUpdatedPosition(position, transaction) {
-      const mapResult = transaction.mapping.mapResult(position.position);
-      return {
-        position: new MappablePosition(mapResult.pos),
-        mapResult
-      };
-    }
-    function createMappablePosition(position) {
-      return new MappablePosition(position);
-    }
-    function posToDOMRect(view, from, to) {
-      const minPos = 0;
-      const maxPos = view.state.doc.content.size;
-      const resolvedFrom = minMax(from, minPos, maxPos);
-      const resolvedEnd = minMax(to, minPos, maxPos);
-      const start = view.coordsAtPos(resolvedFrom);
-      const end = view.coordsAtPos(resolvedEnd, -1);
-      const top2 = Math.min(start.top, end.top);
-      const bottom = Math.max(start.bottom, end.bottom);
-      const left = Math.min(start.left, end.left);
-      const right = Math.max(start.right, end.right);
-      const data2 = {
-        top: top2,
-        bottom,
-        left,
-        right,
-        width: right - left,
-        height: bottom - top2,
-        x: left,
-        y: top2
-      };
-      return {
-        ...data2,
-        toJSON: () => data2
-      };
-    }
-    function rewriteUnknownContentInner({ json: json2, validMarks, validNodes, options: options3, rewrittenContent = [] }) {
-      if (json2.marks && Array.isArray(json2.marks)) json2.marks = json2.marks.filter((mark) => {
-        if (mark === null || mark === void 0) return false;
-        const name2 = typeof mark === "string" ? mark : mark.type;
-        if (validMarks.has(name2)) return true;
-        rewrittenContent.push({
-          original: JSON.parse(JSON.stringify(mark)),
-          unsupported: name2
-        });
-        return false;
-      });
-      if (json2.content && Array.isArray(json2.content)) json2.content = json2.content.map((value) => {
-        if (value === null || value === void 0) return null;
-        return rewriteUnknownContentInner({
-          json: value,
-          validMarks,
-          validNodes,
-          options: options3,
-          rewrittenContent
-        }).json;
-      }).filter((a) => a !== null && a !== void 0);
-      if (json2.type && !validNodes.has(json2.type)) {
-        rewrittenContent.push({
-          original: JSON.parse(JSON.stringify(json2)),
-          unsupported: json2.type
-        });
-        if (json2.content && Array.isArray(json2.content) && (options3 === null || options3 === void 0 ? void 0 : options3.fallbackToParagraph) !== false) {
-          json2.type = "paragraph";
-          return {
-            json: json2,
-            rewrittenContent
-          };
-        }
-        return {
-          json: null,
-          rewrittenContent
-        };
-      }
-      return {
-        json: json2,
-        rewrittenContent
-      };
-    }
-    function rewriteUnknownContent(json2, schema, options3) {
-      return rewriteUnknownContentInner({
-        json: json2,
-        validNodes: new Set(Object.keys(schema.nodes)),
-        validMarks: new Set(Object.keys(schema.marks)),
-        options: options3
-      });
-    }
-    function canSetMark(state, tr, newMarkType) {
-      const { selection: selection2 } = tr;
-      let cursor2 = null;
-      if (isTextSelection(selection2)) cursor2 = selection2.$cursor;
-      if (cursor2) {
-        var _state$storedMarks;
-        const currentMarks = (_state$storedMarks = state.storedMarks) !== null && _state$storedMarks !== void 0 ? _state$storedMarks : cursor2.marks();
-        return cursor2.parent.type.allowsMarkType(newMarkType) && (!!newMarkType.isInSet(currentMarks) || !currentMarks.some((mark) => mark.type.excludes(newMarkType)));
-      }
-      const { ranges } = selection2;
-      return ranges.some(({ $from, $to }) => {
-        let someNodeSupportsMark = $from.depth === 0 ? state.doc.inlineContent && state.doc.type.allowsMarkType(newMarkType) : false;
-        state.doc.nodesBetween($from.pos, $to.pos, (node, _pos, parent) => {
-          if (someNodeSupportsMark) return false;
-          if (node.isInline) {
-            const parentAllowsMarkType = !parent || parent.type.allowsMarkType(newMarkType);
-            const currentMarksAllowMarkType = !!newMarkType.isInSet(node.marks) || !node.marks.some((otherMark) => otherMark.type.excludes(newMarkType));
-            someNodeSupportsMark = parentAllowsMarkType && currentMarksAllowMarkType;
-          }
-          return !someNodeSupportsMark;
-        });
-        return someNodeSupportsMark;
-      });
-    }
-    var setMark = (typeOrName, attributes = {}) => ({ tr, state, dispatch }) => {
-      const { selection: selection2 } = tr;
-      const { empty: empty2, ranges } = selection2;
-      const type = getMarkType(typeOrName, state.schema);
-      if (dispatch) {
-        if (empty2) {
-          const oldAttributes = getMarkAttributes(state, type);
-          tr.addStoredMark(type.create({
-            ...oldAttributes,
-            ...attributes
-          }));
-        } else ranges.forEach((range) => {
-          const from = range.$from.pos;
-          const to = range.$to.pos;
-          state.doc.nodesBetween(from, to, (node, pos) => {
-            const trimmedFrom = Math.max(pos, from);
-            const trimmedTo = Math.min(pos + node.nodeSize, to);
-            if (node.marks.find((mark) => mark.type === type)) node.marks.forEach((mark) => {
-              if (type === mark.type) tr.addMark(trimmedFrom, trimmedTo, type.create({
-                ...mark.attrs,
-                ...attributes
-              }));
-            });
-            else tr.addMark(trimmedFrom, trimmedTo, type.create(attributes));
-          });
-        });
-      }
-      return canSetMark(state, tr, type);
-    };
-    var setMeta = (key2, value) => ({ tr }) => {
-      tr.setMeta(key2, value);
-      return true;
-    };
-    var setNode = (typeOrName, attributes = {}) => ({ state, dispatch, chain }) => {
-      const type = getNodeType(typeOrName, state.schema);
-      let attributesToCopy;
-      if (state.selection.$anchor.sameParent(state.selection.$head)) attributesToCopy = state.selection.$anchor.parent.attrs;
-      if (!type.isTextblock) {
-        console.warn('[tiptap warn]: Currently "setNode()" only supports text block nodes.');
-        return false;
-      }
-      return chain().command(({ commands }) => {
-        if ((0, _tiptap_pm_commands.setBlockType)(type, {
-          ...attributesToCopy,
-          ...attributes
-        })(state)) return true;
-        return commands.clearNodes();
-      }).command(({ state: updatedState }) => {
-        return (0, _tiptap_pm_commands.setBlockType)(type, {
-          ...attributesToCopy,
-          ...attributes
-        })(updatedState, dispatch);
-      }).run();
-    };
-    var setNodeSelection = (position) => ({ tr, dispatch }) => {
-      if (dispatch) {
-        const { doc: doc2 } = tr;
-        const from = minMax(position, 0, doc2.content.size);
-        const selection2 = _tiptap_pm_state.NodeSelection.create(doc2, from);
-        tr.setSelection(selection2);
-      }
-      return true;
-    };
-    var setTextDirection = (direction, position) => ({ tr, state, dispatch }) => {
-      const { selection: selection2 } = state;
-      let from;
-      let to;
-      if (typeof position === "number") {
-        from = position;
-        to = position;
-      } else if (position && "from" in position && "to" in position) {
-        from = position.from;
-        to = position.to;
-      } else {
-        from = selection2.from;
-        to = selection2.to;
-      }
-      if (dispatch) tr.doc.nodesBetween(from, to, (node, pos) => {
-        if (node.isText) return;
-        tr.setNodeMarkup(pos, void 0, {
-          ...node.attrs,
-          dir: direction
-        });
-      });
-      return true;
-    };
-    var setTextSelection = (position) => ({ tr, dispatch }) => {
-      if (dispatch) {
-        const { doc: doc2 } = tr;
-        const { from, to } = typeof position === "number" ? {
-          from: position,
-          to: position
-        } : position;
-        const minPos = _tiptap_pm_state.TextSelection.atStart(doc2).from;
-        const maxPos = _tiptap_pm_state.TextSelection.atEnd(doc2).to;
-        const resolvedFrom = minMax(from, minPos, maxPos);
-        const resolvedEnd = minMax(to, minPos, maxPos);
-        const selection2 = _tiptap_pm_state.TextSelection.create(doc2, resolvedFrom, resolvedEnd);
-        tr.setSelection(selection2);
-      }
-      return true;
-    };
-    var sinkListItem = (typeOrName) => ({ state, dispatch }) => {
-      const type = getNodeType(typeOrName, state.schema);
-      return (0, _tiptap_pm_schema_list.sinkListItem)(type)(state, dispatch);
-    };
-    function ensureMarks(state, splittableMarks) {
-      const marks2 = state.storedMarks || state.selection.$to.parentOffset && state.selection.$from.marks();
-      if (marks2) {
-        const filteredMarks = marks2.filter((mark) => splittableMarks === null || splittableMarks === void 0 ? void 0 : splittableMarks.includes(mark.type.name));
-        state.tr.ensureMarks(filteredMarks);
-      }
-    }
-    var splitBlock = ({ keepMarks = true } = {}) => ({ tr, state, dispatch, editor }) => {
-      const { selection: selection2, doc: doc2 } = tr;
-      const { $from, $to } = selection2;
-      const extensionAttributes = editor.extensionManager.attributes;
-      const newAttributes = getSplittedAttributes(extensionAttributes, $from.node().type.name, $from.node().attrs);
-      if (selection2 instanceof _tiptap_pm_state.NodeSelection && selection2.node.isBlock) {
-        if (!$from.parentOffset || !(0, _tiptap_pm_transform.canSplit)(doc2, $from.pos)) return false;
-        if (dispatch) {
-          if (keepMarks) ensureMarks(state, editor.extensionManager.splittableMarks);
-          tr.split($from.pos).scrollIntoView();
-        }
-        return true;
-      }
-      if (!$from.parent.isBlock) return false;
-      const atEnd = $to.parentOffset === $to.parent.content.size;
-      const deflt = $from.depth === 0 ? void 0 : defaultBlockAt($from.node(-1).contentMatchAt($from.indexAfter(-1)));
-      let types4 = atEnd && deflt ? [{
-        type: deflt,
-        attrs: newAttributes
-      }] : void 0;
-      const deletedTr = selection2 instanceof _tiptap_pm_state.TextSelection && !selection2.empty ? _tiptap_pm_state.EditorState.create({
-        doc: tr.doc,
-        selection: selection2
-      }).tr.deleteSelection() : null;
-      const splitDoc = deletedTr ? deletedTr.doc : tr.doc;
-      const splitPos = deletedTr ? deletedTr.mapping.map($from.pos) : $from.pos;
-      let can = (0, _tiptap_pm_transform.canSplit)(splitDoc, splitPos, 1, types4);
-      if (!types4 && !can && (0, _tiptap_pm_transform.canSplit)(splitDoc, splitPos, 1, deflt ? [{ type: deflt }] : void 0)) {
-        can = true;
-        types4 = deflt ? [{
-          type: deflt,
-          attrs: newAttributes
-        }] : void 0;
-      }
-      if (dispatch) {
-        if (can) {
-          const mapFrom = tr.steps.length;
-          if (selection2 instanceof _tiptap_pm_state.TextSelection) tr.deleteSelection();
-          tr.split(tr.mapping.slice(mapFrom).map($from.pos), 1, types4);
-          if (deflt && !atEnd && !$from.parentOffset && $from.parent.type !== deflt) {
-            const first2 = tr.mapping.slice(mapFrom).map($from.before());
-            const $first = tr.doc.resolve(first2);
-            if ($from.node(-1).canReplaceWith($first.index(), $first.index() + 1, deflt)) tr.setNodeMarkup(tr.mapping.slice(mapFrom).map($from.before()), deflt);
-          }
-        }
-        if (keepMarks) ensureMarks(state, editor.extensionManager.splittableMarks);
-        tr.scrollIntoView();
-      }
-      return can;
-    };
-    var splitListItem = (typeOrName, overrideAttrs = {}) => ({ tr, state, dispatch, editor }) => {
-      const type = getNodeType(typeOrName, state.schema);
-      const { $from, $to } = state.selection;
-      const node = state.selection.node;
-      if (node && node.isBlock || $from.depth < 2 || !$from.sameParent($to)) return false;
-      const grandParent = $from.node(-1);
-      if (grandParent.type !== type) return false;
-      const extensionAttributes = editor.extensionManager.attributes;
-      if ($from.parent.content.size === 0 && $from.node(-1).childCount === $from.indexAfter(-1)) {
-        if ($from.depth === 2 || $from.node(-3).type !== type || $from.index(-2) !== $from.node(-2).childCount - 1) return false;
-        if (dispatch) {
-          var _type$contentMatch$de;
-          let wrap2 = _tiptap_pm_model.Fragment.empty;
-          const depthBefore = $from.index(-1) ? 1 : $from.index(-2) ? 2 : 3;
-          for (let d = $from.depth - depthBefore; d >= $from.depth - 3; d -= 1) wrap2 = _tiptap_pm_model.Fragment.from($from.node(d).copy(wrap2));
-          const depthAfter = $from.indexAfter(-1) < $from.node(-2).childCount ? 1 : $from.indexAfter(-2) < $from.node(-3).childCount ? 2 : 3;
-          const newNextTypeAttributes2 = {
-            ...getSplittedAttributes(extensionAttributes, $from.node().type.name, $from.node().attrs),
-            ...overrideAttrs
-          };
-          const nextType2 = ((_type$contentMatch$de = type.contentMatch.defaultType) === null || _type$contentMatch$de === void 0 ? void 0 : _type$contentMatch$de.createAndFill(newNextTypeAttributes2)) || void 0;
-          wrap2 = wrap2.append(_tiptap_pm_model.Fragment.from(type.createAndFill(null, nextType2) || void 0));
-          const start = $from.before($from.depth - (depthBefore - 1));
-          tr.replace(start, $from.after(-depthAfter), new _tiptap_pm_model.Slice(wrap2, 4 - depthBefore, 0));
-          let sel = -1;
-          tr.doc.nodesBetween(start, tr.doc.content.size, (n, pos) => {
-            if (sel > -1) return false;
-            if (n.isTextblock && n.content.size === 0) sel = pos + 1;
-          });
-          if (sel > -1) tr.setSelection(_tiptap_pm_state.TextSelection.near(tr.doc.resolve(sel)));
-          tr.scrollIntoView();
-        }
-        return true;
-      }
-      const nextType = $to.pos === $from.end() ? grandParent.contentMatchAt(0).defaultType : null;
-      const newTypeAttributes = {
-        ...getSplittedAttributes(extensionAttributes, grandParent.type.name, grandParent.attrs),
-        ...overrideAttrs
-      };
-      const newNextTypeAttributes = {
-        ...getSplittedAttributes(extensionAttributes, $from.node().type.name, $from.node().attrs),
-        ...overrideAttrs
-      };
-      const splitsAtStartOfItem = $from.parentOffset === 0 && $from.index(-1) === 0;
-      const itemStart = $from.before(-1);
-      tr.delete($from.pos, $to.pos);
-      const trailingTypeAttributes = splitsAtStartOfItem ? grandParent.attrs : newTypeAttributes;
-      const types4 = nextType ? [{
-        type,
-        attrs: trailingTypeAttributes
-      }, {
-        type: nextType,
-        attrs: newNextTypeAttributes
-      }] : [{
-        type,
-        attrs: trailingTypeAttributes
-      }];
-      if (!(0, _tiptap_pm_transform.canSplit)(tr.doc, $from.pos, 2)) return false;
-      if (dispatch) {
-        const { selection: selection2, storedMarks } = state;
-        const { splittableMarks } = editor.extensionManager;
-        const marks2 = storedMarks || selection2.$to.parentOffset && selection2.$from.marks();
-        tr.split($from.pos, 2, types4).scrollIntoView();
-        if (splitsAtStartOfItem) tr.setNodeMarkup(itemStart, void 0, newTypeAttributes);
-        if (!marks2 || !dispatch) return true;
-        const filteredMarks = marks2.filter((mark) => splittableMarks.includes(mark.type.name));
-        tr.ensureMarks(filteredMarks);
-      }
-      return true;
-    };
-    function createNode(type, content2, attrs) {
-      if (!type.validContent(content2)) return null;
-      try {
-        return type.create(attrs, content2);
-      } catch {
-        return null;
-      }
-    }
-    function flushPendingContent(state, itemType) {
-      if (state.pendingContent.length === 0) return true;
-      const item = createNode(itemType, _tiptap_pm_model.Fragment.from(state.pendingContent));
-      if (!item) return false;
-      state.items.push(item);
-      state.pendingContent = [];
-      return true;
-    }
-    function appendContentNode(node, state, itemType) {
-      if (itemType.validContent(_tiptap_pm_model.Fragment.from([...state.pendingContent, node]))) {
-        state.pendingContent.push(node);
-        return true;
-      }
-      if (!flushPendingContent(state, itemType) || !itemType.validContent(_tiptap_pm_model.Fragment.from(node))) return false;
-      state.pendingContent.push(node);
-      return true;
-    }
-    function appendNestedList(sourceList, state, context, convertListItems2) {
-      const nestedItems = convertListItems2(sourceList, context);
-      if (!nestedItems) return false;
-      const nestedList = createNode(context.listType, _tiptap_pm_model.Fragment.from(nestedItems), sourceList.attrs);
-      if (!nestedList) return false;
-      if (context.itemType.validContent(_tiptap_pm_model.Fragment.from([...state.pendingContent, nestedList]))) {
-        state.pendingContent.push(nestedList);
-        return true;
-      }
-      if (!flushPendingContent(state, context.itemType)) return false;
-      state.items.push(...nestedItems);
-      return true;
-    }
-    function convertListItem(sourceItem, context, convertListItems2) {
-      const state = {
-        items: [],
-        pendingContent: []
-      };
-      for (let index = 0; index < sourceItem.childCount; index += 1) {
-        const child = sourceItem.child(index);
-        if (!(context.isListNode(child) ? appendNestedList(child, state, context, convertListItems2) : appendContentNode(child, state, context.itemType))) return null;
-      }
-      return flushPendingContent(state, context.itemType) ? state.items : null;
-    }
-    function convertListItems(sourceList, context) {
-      const convertedItems = [];
-      for (let index = 0; index < sourceList.childCount; index += 1) {
-        const items = convertListItem(sourceList.child(index), context, convertListItems);
-        if (!items) return null;
-        convertedItems.push(...items);
-      }
-      return convertedItems;
-    }
-    function findNodePosition(root, target) {
-      let targetPos = null;
-      root.descendants((node, pos) => {
-        if (node !== target) return true;
-        targetPos = pos;
-        return false;
-      });
-      return targetPos;
-    }
-    function normalizeListType(type) {
-      return !type || type === "1" ? null : type;
-    }
-    function areListTypesCompatible(typeA, typeB) {
-      return normalizeListType(typeA) === normalizeListType(typeB);
-    }
-    var joinListBackwards = (tr, listType) => {
-      const list = findParentNode((node) => node.type === listType)(tr.selection);
-      if (!list) return true;
-      const before = tr.doc.resolve(Math.max(0, list.pos - 1)).before(list.depth);
-      if (before === void 0) return true;
-      const nodeBefore = tr.doc.nodeAt(before);
-      if (!(list.node.type === (nodeBefore === null || nodeBefore === void 0 ? void 0 : nodeBefore.type) && (0, _tiptap_pm_transform.canJoin)(tr.doc, list.pos))) return true;
-      if (!areListTypesCompatible(list.node.attrs.type, nodeBefore === null || nodeBefore === void 0 ? void 0 : nodeBefore.attrs.type)) return true;
-      tr.join(list.pos);
-      return true;
-    };
-    var joinListForwards = (tr, listType) => {
-      const list = findParentNode((node) => node.type === listType)(tr.selection);
-      if (!list) return true;
-      const after = tr.doc.resolve(list.start).after(list.depth);
-      if (after === void 0) return true;
-      const nodeAfter = tr.doc.nodeAt(after);
-      if (!(list.node.type === (nodeAfter === null || nodeAfter === void 0 ? void 0 : nodeAfter.type) && (0, _tiptap_pm_transform.canJoin)(tr.doc, after))) return true;
-      if (!areListTypesCompatible(list.node.attrs.type, nodeAfter === null || nodeAfter === void 0 ? void 0 : nodeAfter.attrs.type)) return true;
-      tr.join(after);
-      return true;
-    };
-    function createInnerSelectionForWholeDocList(tr) {
-      const doc2 = tr.doc;
-      const list = doc2.firstChild;
-      if (!list) return null;
-      const $start = doc2.resolve(1);
-      const $end = doc2.resolve(list.nodeSize - 1);
-      return _tiptap_pm_state.TextSelection.between($start, $end);
-    }
-    var toggleList = (listTypeOrName, itemTypeOrName, keepMarks, attributes = {}) => ({ editor, tr, state, dispatch, chain, commands, can }) => {
-      const { extensions, splittableMarks } = editor.extensionManager;
-      const listType = getNodeType(listTypeOrName, state.schema);
-      const itemType = getNodeType(itemTypeOrName, state.schema);
-      const { selection: selection2, storedMarks } = state;
-      const { $from, $to } = selection2;
-      const range = $from.blockRange($to);
-      const marks2 = storedMarks || selection2.$to.parentOffset && selection2.$from.marks();
-      if (!range) return false;
-      const parentList = findParentNode((node) => isList2(node.type.name, extensions))(selection2);
-      const isAllSelection = selection2.from === 0 && selection2.to === state.doc.content.size;
-      const topLevelNodes = state.doc.content.content;
-      const soleTopLevelNode = topLevelNodes.length === 1 ? topLevelNodes[0] : null;
-      const allSelectionList = isAllSelection && soleTopLevelNode && isList2(soleTopLevelNode.type.name, extensions) ? {
-        node: soleTopLevelNode,
-        pos: 0,
-        depth: 0
-      } : null;
-      const currentList = parentList !== null && parentList !== void 0 ? parentList : allSelectionList;
-      const isInsideExistingList = !!parentList && range.depth >= 1 && range.depth - parentList.depth <= 1;
-      const hasWholeDocSelectedList = !!allSelectionList;
-      if ((isInsideExistingList || hasWholeDocSelectedList) && currentList) {
-        if (currentList.node.type === listType) {
-          if (isAllSelection && hasWholeDocSelectedList) return chain().command(({ tr: trx, dispatch: disp }) => {
-            const nextSelection = createInnerSelectionForWholeDocList(trx);
-            if (!nextSelection) return false;
-            trx.setSelection(nextSelection);
-            if (disp) disp(trx);
-            return true;
-          }).liftListItem(itemType).run();
-          return commands.liftListItem(itemType);
-        }
-        if (isList2(currentList.node.type.name, extensions) && listType.validContent(currentList.node.content)) return chain().command(() => {
-          tr.setNodeMarkup(currentList.pos, listType);
-          return true;
-        }).command(() => joinListBackwards(tr, listType)).command(() => joinListForwards(tr, listType)).run();
-        if (isList2(currentList.node.type.name, extensions)) {
-          var _currentList$node$fir;
-          const currentItemType = (_currentList$node$fir = currentList.node.firstChild) === null || _currentList$node$fir === void 0 ? void 0 : _currentList$node$fir.type;
-          if (currentItemType && currentItemType !== itemType) {
-            const convertedItems = convertListItems(currentList.node, {
-              listType,
-              itemType,
-              isListNode: (node) => isList2(node.type.name, extensions)
-            });
-            const convertedContent = convertedItems ? _tiptap_pm_model.Fragment.from(convertedItems) : null;
-            if (!convertedContent || !listType.validContent(convertedContent)) return false;
-            return chain().command(() => {
-              const { $anchor, $head } = tr.selection;
-              const anchorParent = $anchor.parent;
-              const headParent = $head.parent;
-              const anchorOffset = $anchor.parentOffset;
-              const headOffset = $head.parentOffset;
-              let newList;
-              try {
-                newList = listType.create(attributes, convertedContent);
-              } catch {
-                return false;
-              }
-              tr.replaceWith(currentList.pos, currentList.pos + currentList.node.nodeSize, newList);
-              if (anchorParent.inlineContent && headParent.inlineContent) {
-                const anchorParentPos = findNodePosition(newList, anchorParent);
-                const headParentPos = findNodePosition(newList, headParent);
-                if (anchorParentPos !== null && headParentPos !== null) {
-                  const anchor = currentList.pos + anchorParentPos + 2 + anchorOffset;
-                  const head = currentList.pos + headParentPos + 2 + headOffset;
-                  tr.setSelection(_tiptap_pm_state.TextSelection.create(tr.doc, anchor, head));
-                }
-              }
-              return true;
-            }).command(() => joinListBackwards(tr, listType)).command(() => joinListForwards(tr, listType)).run();
-          }
-        }
-      }
-      if (!keepMarks || !marks2 || !dispatch) return chain().command(() => {
-        if (can().wrapInList(listType, attributes)) return true;
-        return commands.clearNodes();
-      }).wrapInList(listType, attributes).command(() => joinListBackwards(tr, listType)).command(() => joinListForwards(tr, listType)).run();
-      return chain().command(() => {
-        const canWrapInList = can().wrapInList(listType, attributes);
-        const filteredMarks = marks2.filter((mark) => splittableMarks.includes(mark.type.name));
-        tr.ensureMarks(filteredMarks);
-        if (canWrapInList) return true;
-        return commands.clearNodes();
-      }).wrapInList(listType, attributes).command(() => joinListBackwards(tr, listType)).command(() => joinListForwards(tr, listType)).run();
-    };
-    var toggleMark = (typeOrName, attributes = {}, options3 = {}) => ({ state, commands }) => {
-      const { extendEmptyMarkRange = false } = options3;
-      const type = getMarkType(typeOrName, state.schema);
-      if (isMarkActive(state, type, attributes)) return commands.unsetMark(type, { extendEmptyMarkRange });
-      return commands.setMark(type, attributes);
-    };
-    var toggleNode = (typeOrName, toggleTypeOrName, attributes = {}) => ({ state, commands }) => {
-      const type = getNodeType(typeOrName, state.schema);
-      const toggleType = getNodeType(toggleTypeOrName, state.schema);
-      const isActive2 = isNodeActive(state, type, attributes);
-      let attributesToCopy;
-      if (state.selection.$anchor.sameParent(state.selection.$head)) attributesToCopy = state.selection.$anchor.parent.attrs;
-      if (isActive2) return commands.setNode(toggleType, attributesToCopy);
-      return commands.setNode(type, {
-        ...attributesToCopy,
-        ...attributes
-      });
-    };
-    var toggleWrap = (typeOrName, attributes = {}) => ({ state, commands }) => {
-      const type = getNodeType(typeOrName, state.schema);
-      if (isNodeActive(state, type, attributes)) return commands.lift(type);
-      return commands.wrapIn(type, attributes);
-    };
-    var undoInputRule = () => ({ state, dispatch }) => {
-      const plugins = state.plugins;
-      for (let i = 0; i < plugins.length; i += 1) {
-        const plugin = plugins[i];
-        let undoable;
-        if (plugin.spec.isInputRules && (undoable = plugin.getState(state))) {
-          if (dispatch) {
-            const tr = state.tr;
-            const toUndo = undoable.transform;
-            for (let j = toUndo.steps.length - 1; j >= 0; j -= 1) tr.step(toUndo.steps[j].invert(toUndo.docs[j]));
-            if (undoable.text) {
-              const marks2 = tr.doc.resolve(undoable.from).marks();
-              tr.replaceWith(undoable.from, undoable.to, state.schema.text(undoable.text, marks2));
-            } else tr.delete(undoable.from, undoable.to);
-          }
-          return true;
-        }
-      }
-      return false;
-    };
-    var unsetAllMarks = (options3 = {}) => ({ tr, dispatch, editor }) => {
-      const { ignoreClearable = false } = options3;
-      const { selection: selection2 } = tr;
-      const { empty: empty2, ranges } = selection2;
-      if (empty2) return true;
-      const { nonClearableMarks } = editor.extensionManager;
-      if (dispatch) {
-        const clearableMarkTypes = Object.values(editor.schema.marks).filter((markType) => ignoreClearable || !nonClearableMarks.includes(markType.name));
-        ranges.forEach((range) => {
-          for (const markType of clearableMarkTypes) tr.removeMark(range.$from.pos, range.$to.pos, markType);
-        });
-      }
-      return true;
-    };
-    var unsetMark = (typeOrName, options3 = {}) => ({ tr, state, dispatch }) => {
-      const { extendEmptyMarkRange = false } = options3;
-      const { selection: selection2 } = tr;
-      const type = getMarkType(typeOrName, state.schema);
-      const { $from, empty: empty2, ranges } = selection2;
-      if (!dispatch) return true;
-      if (empty2 && extendEmptyMarkRange) {
-        var _$from$marks$find;
-        let { from, to } = selection2;
-        const range = getMarkRange($from, type, (_$from$marks$find = $from.marks().find((mark) => mark.type === type)) === null || _$from$marks$find === void 0 ? void 0 : _$from$marks$find.attrs);
-        if (range) {
-          from = range.from;
-          to = range.to;
-        }
-        tr.removeMark(from, to, type);
-      } else ranges.forEach((range) => {
-        tr.removeMark(range.$from.pos, range.$to.pos, type);
-      });
-      tr.removeStoredMark(type);
-      return true;
-    };
-    var unsetTextDirection = (position) => ({ tr, state, dispatch }) => {
-      const { selection: selection2 } = state;
-      let from;
-      let to;
-      if (typeof position === "number") {
-        from = position;
-        to = position;
-      } else if (position && "from" in position && "to" in position) {
-        from = position.from;
-        to = position.to;
-      } else {
-        from = selection2.from;
-        to = selection2.to;
-      }
-      if (dispatch) tr.doc.nodesBetween(from, to, (node, pos) => {
-        if (node.isText) return;
-        const newAttrs = { ...node.attrs };
-        delete newAttrs.dir;
-        tr.setNodeMarkup(pos, void 0, newAttrs);
-      });
-      return true;
-    };
-    var updateAttributes = (typeOrName, attributes = {}) => ({ tr, state, dispatch }) => {
-      let nodeType = null;
-      let markType = null;
-      const schemaType = getSchemaTypeNameByName(typeof typeOrName === "string" ? typeOrName : typeOrName.name, state.schema);
-      if (!schemaType) return false;
-      if (schemaType === "node") nodeType = getNodeType(typeOrName, state.schema);
-      if (schemaType === "mark") markType = getMarkType(typeOrName, state.schema);
-      let canUpdate = false;
-      tr.selection.ranges.forEach((range) => {
-        const from = range.$from.pos;
-        const to = range.$to.pos;
-        let lastPos;
-        let lastNode;
-        let trimmedFrom;
-        let trimmedTo;
-        if (tr.selection.empty) state.doc.nodesBetween(from, to, (node, pos) => {
-          if (nodeType && nodeType === node.type) {
-            canUpdate = true;
-            trimmedFrom = Math.max(pos, from);
-            trimmedTo = Math.min(pos + node.nodeSize, to);
-            lastPos = pos;
-            lastNode = node;
-          }
-        });
-        else state.doc.nodesBetween(from, to, (node, pos) => {
-          if (pos < from && nodeType && nodeType === node.type) {
-            canUpdate = true;
-            trimmedFrom = Math.max(pos, from);
-            trimmedTo = Math.min(pos + node.nodeSize, to);
-            lastPos = pos;
-            lastNode = node;
-          }
-          if (pos >= from && pos <= to) {
-            if (nodeType && nodeType === node.type) {
-              canUpdate = true;
-              if (dispatch) tr.setNodeMarkup(pos, void 0, {
-                ...node.attrs,
-                ...attributes
-              });
-            }
-            if (markType && node.marks.length) node.marks.forEach((mark) => {
-              if (markType === mark.type) {
-                canUpdate = true;
-                if (dispatch) {
-                  const trimmedFrom2 = Math.max(pos, from);
-                  const trimmedTo2 = Math.min(pos + node.nodeSize, to);
-                  tr.addMark(trimmedFrom2, trimmedTo2, markType.create({
-                    ...mark.attrs,
-                    ...attributes
-                  }));
-                }
-              }
-            });
-          }
-        });
-        if (lastNode) {
-          if (lastPos !== void 0 && dispatch) tr.setNodeMarkup(lastPos, void 0, {
-            ...lastNode.attrs,
-            ...attributes
-          });
-          if (markType && lastNode.marks.length) lastNode.marks.forEach((mark) => {
-            if (markType === mark.type && dispatch) tr.addMark(trimmedFrom, trimmedTo, markType.create({
-              ...mark.attrs,
-              ...attributes
-            }));
-          });
-        }
-      });
-      return canUpdate;
-    };
-    var DECORATION_MANAGER_PLUGIN_KEY = new _tiptap_pm_state.PluginKey("__tiptap_decorations__");
-    var updateDecorations = (extensionName) => ({ tr, dispatch }) => {
-      if (dispatch) tr.setMeta(DECORATION_MANAGER_PLUGIN_KEY, {
-        type: "force",
-        name: extensionName
-      });
-      return true;
-    };
-    var wrapIn = (typeOrName, attributes = {}) => ({ state, dispatch }) => {
-      const type = getNodeType(typeOrName, state.schema);
-      return (0, _tiptap_pm_commands.wrapIn)(type, attributes)(state, dispatch);
-    };
-    var wrapInList = (typeOrName, attributes = {}) => ({ state, dispatch }) => {
-      const type = getNodeType(typeOrName, state.schema);
-      return (0, _tiptap_pm_schema_list.wrapInList)(type, attributes)(state, dispatch);
-    };
-    var commands_exports = /* @__PURE__ */ __exportAll({
+    var commands_exports = {};
+    __export2(commands_exports, {
       blur: () => blur,
       clearContent: () => clearContent,
       clearNodes: () => clearNodes,
@@ -16378,45 +13379,2787 @@ var require_dist11 = __commonJS({
       unsetMark: () => unsetMark,
       unsetTextDirection: () => unsetTextDirection,
       updateAttributes: () => updateAttributes,
-      updateDecorations: () => updateDecorations,
       wrapIn: () => wrapIn,
       wrapInList: () => wrapInList
     });
-    var depthByEditor = /* @__PURE__ */ new WeakMap();
-    function runInDecorationApplyScope(editor, callback) {
-      var _depthByEditor$get;
-      depthByEditor.set(editor, ((_depthByEditor$get = depthByEditor.get(editor)) !== null && _depthByEditor$get !== void 0 ? _depthByEditor$get : 0) + 1);
+    var blur = () => ({ editor, view }) => {
+      requestAnimationFrame(() => {
+        var _a2;
+        if (!editor.isDestroyed) {
+          ;
+          view.dom.blur();
+          (_a2 = window == null ? void 0 : window.getSelection()) == null ? void 0 : _a2.removeAllRanges();
+        }
+      });
+      return true;
+    };
+    var clearContent = (emitUpdate = true) => ({ commands: commands2 }) => {
+      return commands2.setContent("", { emitUpdate });
+    };
+    var import_transform = require_transform();
+    var clearNodes = () => ({ state, tr, dispatch }) => {
+      const { selection: selection2 } = tr;
+      const { ranges } = selection2;
+      if (!dispatch) {
+        return true;
+      }
+      ranges.forEach(({ $from, $to }) => {
+        state.doc.nodesBetween($from.pos, $to.pos, (node, pos) => {
+          if (node.type.isText) {
+            return;
+          }
+          const { doc: doc2, mapping } = tr;
+          const $mappedFrom = doc2.resolve(mapping.map(pos));
+          const $mappedTo = doc2.resolve(mapping.map(pos + node.nodeSize));
+          const nodeRange = $mappedFrom.blockRange($mappedTo);
+          if (!nodeRange) {
+            return;
+          }
+          const targetLiftDepth = (0, import_transform.liftTarget)(nodeRange);
+          if (node.type.isTextblock) {
+            const { defaultType } = $mappedFrom.parent.contentMatchAt($mappedFrom.index());
+            tr.setNodeMarkup(nodeRange.start, defaultType);
+          }
+          if (targetLiftDepth || targetLiftDepth === 0) {
+            tr.lift(nodeRange, targetLiftDepth);
+          }
+        });
+      });
+      return true;
+    };
+    var command2 = (fn) => (props) => {
+      return fn(props);
+    };
+    var import_commands = require_commands();
+    var createParagraphNear = () => ({ state, dispatch }) => {
+      return (0, import_commands.createParagraphNear)(state, dispatch);
+    };
+    var import_state = require_state();
+    var cut = (originRange, targetPos) => ({ editor, tr }) => {
+      const { state } = editor;
+      const contentSlice = state.doc.slice(originRange.from, originRange.to);
+      tr.deleteRange(originRange.from, originRange.to);
+      const newPos = tr.mapping.map(targetPos);
+      tr.insert(newPos, contentSlice.content);
+      tr.setSelection(new import_state.TextSelection(tr.doc.resolve(Math.max(newPos - 1, 0))));
+      return true;
+    };
+    var deleteCurrentNode = () => ({ tr, dispatch }) => {
+      const { selection: selection2 } = tr;
+      const currentNode = selection2.$anchor.node();
+      if (currentNode.content.size > 0) {
+        return false;
+      }
+      const $pos = tr.selection.$anchor;
+      for (let depth = $pos.depth; depth > 0; depth -= 1) {
+        const node = $pos.node(depth);
+        if (node.type === currentNode.type) {
+          if (dispatch) {
+            const from = $pos.before(depth);
+            const to = $pos.after(depth);
+            tr.delete(from, to).scrollIntoView();
+          }
+          return true;
+        }
+      }
+      return false;
+    };
+    function getNodeType(nameOrType, schema) {
+      if (typeof nameOrType === "string") {
+        if (!schema.nodes[nameOrType]) {
+          throw Error(
+            `There is no node type named '${nameOrType}'. Maybe you forgot to add the extension?`
+          );
+        }
+        return schema.nodes[nameOrType];
+      }
+      return nameOrType;
+    }
+    var deleteNode = (typeOrName) => ({ tr, state, dispatch }) => {
+      const type = getNodeType(typeOrName, state.schema);
+      const $pos = tr.selection.$anchor;
+      for (let depth = $pos.depth; depth > 0; depth -= 1) {
+        const node = $pos.node(depth);
+        if (node.type === type) {
+          if (dispatch) {
+            const from = $pos.before(depth);
+            const to = $pos.after(depth);
+            tr.delete(from, to).scrollIntoView();
+          }
+          return true;
+        }
+      }
+      return false;
+    };
+    var deleteRange = (range) => ({ tr, dispatch }) => {
+      const { from, to } = range;
+      if (dispatch) {
+        tr.delete(from, to);
+      }
+      return true;
+    };
+    var import_state2 = require_state();
+    var hasTextContent = (nodeSpec) => {
+      if (!nodeSpec.content) {
+        return false;
+      }
+      const textRegex = /^text(\*|\+)/;
+      return textRegex.test(nodeSpec.content);
+    };
+    var expandSelectionForSide = ($pos, schema, side) => {
+      if (!$pos.parent.isInline) {
+        return $pos.pos;
+      }
+      if (side === "left" && $pos.pos > $pos.start() || side === "right" && $pos.pos < $pos.end()) {
+        return $pos.pos;
+      }
+      const parentContent = schema.nodes[$pos.parent.type.name].spec;
+      if (!hasTextContent(parentContent)) {
+        return $pos.pos;
+      }
+      return side === "left" ? $pos.start() - 1 : $pos.end() + 1;
+    };
+    var expandSelectionForInlineText = ($from, $to, schema) => {
+      const from = expandSelectionForSide($from, schema, "left");
+      const to = expandSelectionForSide($to, schema, "right");
+      return { from, to };
+    };
+    var deleteSelection = () => ({ state, dispatch }) => {
+      if (state.selection.empty) {
+        return false;
+      }
+      if (dispatch) {
+        const tr = state.tr;
+        const { ranges } = state.selection;
+        const mapFrom = tr.steps.length;
+        ranges.forEach((range) => {
+          const mapping = tr.mapping.slice(mapFrom);
+          const $from = tr.doc.resolve(mapping.map(range.$from.pos));
+          const $to = tr.doc.resolve(mapping.map(range.$to.pos));
+          const { from, to } = expandSelectionForInlineText($from, $to, state.schema);
+          tr.deleteRange(from, to);
+        });
+        if (!tr.selection.empty) {
+          tr.setSelection(import_state2.TextSelection.near(tr.doc.resolve(tr.selection.from)));
+        }
+        tr.scrollIntoView();
+        dispatch(tr);
+      }
+      return true;
+    };
+    var enter = () => ({ commands: commands2 }) => {
+      return commands2.keyboardShortcut("Enter");
+    };
+    var import_commands2 = require_commands();
+    var exitCode = () => ({ state, dispatch }) => {
+      return (0, import_commands2.exitCode)(state, dispatch);
+    };
+    var import_state3 = require_state();
+    function isRegExp(value) {
+      return Object.prototype.toString.call(value) === "[object RegExp]";
+    }
+    function objectIncludes(object1, object2, options3 = { strict: true }) {
+      const keys2 = Object.keys(object2);
+      if (!keys2.length) {
+        return true;
+      }
+      return keys2.every((key2) => {
+        if (options3.strict) {
+          return object2[key2] === object1[key2];
+        }
+        if (isRegExp(object2[key2])) {
+          return object2[key2].test(object1[key2]);
+        }
+        return object2[key2] === object1[key2];
+      });
+    }
+    function findMarkInSet(marks2, type, attributes = {}) {
+      return marks2.find((item) => {
+        return item.type === type && objectIncludes(
+          // Only check equality for the attributes that are provided
+          Object.fromEntries(Object.keys(attributes).map((k) => [k, item.attrs[k]])),
+          attributes
+        );
+      });
+    }
+    function isMarkInSet(marks2, type, attributes = {}) {
+      return !!findMarkInSet(marks2, type, attributes);
+    }
+    function getMarkRange($pos, type, attributes) {
+      if (!$pos || !type) {
+        return;
+      }
+      let start = $pos.parent.childAfter($pos.parentOffset);
+      if (!start.node || !start.node.marks.some((mark2) => mark2.type === type)) {
+        start = $pos.parent.childBefore($pos.parentOffset);
+      }
+      if (!start.node || !start.node.marks.some((mark2) => mark2.type === type)) {
+        return;
+      }
+      if (!attributes) {
+        const firstMark = start.node.marks.find((mark2) => mark2.type === type);
+        if (firstMark) {
+          attributes = firstMark.attrs;
+        }
+      }
+      const mark = findMarkInSet([...start.node.marks], type, attributes);
+      if (!mark) {
+        return;
+      }
+      let startIndex = start.index;
+      let startPos = $pos.start() + start.offset;
+      let endIndex = startIndex + 1;
+      let endPos = startPos + start.node.nodeSize;
+      while (startIndex > 0 && isMarkInSet([...$pos.parent.child(startIndex - 1).marks], type, attributes)) {
+        startIndex -= 1;
+        startPos -= $pos.parent.child(startIndex).nodeSize;
+      }
+      while (endIndex < $pos.parent.childCount && isMarkInSet([...$pos.parent.child(endIndex).marks], type, attributes)) {
+        endPos += $pos.parent.child(endIndex).nodeSize;
+        endIndex += 1;
+      }
+      return {
+        from: startPos,
+        to: endPos
+      };
+    }
+    function getMarkType(nameOrType, schema) {
+      if (typeof nameOrType === "string") {
+        if (!schema.marks[nameOrType]) {
+          throw Error(
+            `There is no mark type named '${nameOrType}'. Maybe you forgot to add the extension?`
+          );
+        }
+        return schema.marks[nameOrType];
+      }
+      return nameOrType;
+    }
+    var extendMarkRange = (typeOrName, attributes) => ({ tr, state, dispatch }) => {
+      const type = getMarkType(typeOrName, state.schema);
+      const { doc: doc2, selection: selection2 } = tr;
+      const { $from, from, to } = selection2;
+      if (dispatch) {
+        const range = getMarkRange($from, type, attributes);
+        if (range && range.from <= from && range.to >= to) {
+          const newSelection = import_state3.TextSelection.create(doc2, range.from, range.to);
+          tr.setSelection(newSelection);
+        }
+      }
+      return true;
+    };
+    var first = (commands2) => (props) => {
+      const items = typeof commands2 === "function" ? commands2(props) : commands2;
+      for (let i = 0; i < items.length; i += 1) {
+        if (items[i](props)) {
+          return true;
+        }
+      }
+      return false;
+    };
+    var import_state4 = require_state();
+    function isTextSelection(value) {
+      return value instanceof import_state4.TextSelection;
+    }
+    var import_state5 = require_state();
+    function minMax(value = 0, min = 0, max = 0) {
+      return Math.min(Math.max(value, min), max);
+    }
+    function resolveFocusPosition(doc2, position = null) {
+      if (!position) {
+        return null;
+      }
+      const selectionAtStart = import_state5.Selection.atStart(doc2);
+      const selectionAtEnd = import_state5.Selection.atEnd(doc2);
+      if (position === "start" || position === true) {
+        return selectionAtStart;
+      }
+      if (position === "end") {
+        return selectionAtEnd;
+      }
+      const minPos = selectionAtStart.from;
+      const maxPos = selectionAtEnd.to;
+      if (position === "all") {
+        return import_state5.TextSelection.create(
+          doc2,
+          minMax(0, minPos, maxPos),
+          minMax(doc2.content.size, minPos, maxPos)
+        );
+      }
+      return import_state5.TextSelection.create(
+        doc2,
+        minMax(position, minPos, maxPos),
+        minMax(position, minPos, maxPos)
+      );
+    }
+    function isAndroid() {
+      return ["Android"].includes(navigator.platform) || /android/i.test(navigator.userAgent);
+    }
+    function isiOS() {
+      return ["iPad Simulator", "iPhone Simulator", "iPod Simulator", "iPad", "iPhone", "iPod"].includes(
+        navigator.platform
+      ) || // iPad on iOS 13 detection
+      navigator.userAgent.includes("Mac") && "ontouchend" in document;
+    }
+    function isSafari() {
+      return typeof navigator !== "undefined" ? /^((?!chrome|android).)*safari/i.test(navigator.userAgent) : false;
+    }
+    var focus = (position = null, options3 = {}) => ({ editor, view, tr, dispatch }) => {
+      options3 = {
+        scrollIntoView: true,
+        ...options3
+      };
+      const delayedFocus = () => {
+        if (isiOS() || isAndroid()) {
+          ;
+          view.dom.focus();
+        }
+        if (isSafari() && !isiOS() && !isAndroid()) {
+          ;
+          view.dom.focus({ preventScroll: true });
+        }
+        requestAnimationFrame(() => {
+          if (!editor.isDestroyed) {
+            view.focus();
+            if (options3 == null ? void 0 : options3.scrollIntoView) {
+              editor.commands.scrollIntoView();
+            }
+          }
+        });
+      };
       try {
-        return callback();
-      } finally {
-        var _depthByEditor$get2;
-        const remaining = ((_depthByEditor$get2 = depthByEditor.get(editor)) !== null && _depthByEditor$get2 !== void 0 ? _depthByEditor$get2 : 1) - 1;
-        if (remaining > 0) depthByEditor.set(editor, remaining);
-        else depthByEditor.delete(editor);
+        if (view.hasFocus() && position === null || position === false) {
+          return true;
+        }
+      } catch {
+        return false;
+      }
+      if (dispatch && position === null && !isTextSelection(editor.state.selection)) {
+        delayedFocus();
+        return true;
+      }
+      const selection2 = resolveFocusPosition(tr.doc, position) || editor.state.selection;
+      const isSameSelection = editor.state.selection.eq(selection2);
+      if (dispatch) {
+        if (!isSameSelection) {
+          tr.setSelection(selection2);
+        }
+        if (isSameSelection && tr.storedMarks) {
+          tr.setStoredMarks(tr.storedMarks);
+        }
+        delayedFocus();
+      }
+      return true;
+    };
+    var forEach = (items, fn) => (props) => {
+      return items.every((item, index) => fn(item, { ...props, index }));
+    };
+    var insertContent = (value, options3) => ({ tr, commands: commands2 }) => {
+      return commands2.insertContentAt(
+        { from: tr.selection.from, to: tr.selection.to },
+        value,
+        options3
+      );
+    };
+    var import_model2 = require_model();
+    var import_model = require_model();
+    var removeWhitespaces = (node) => {
+      const children2 = node.childNodes;
+      for (let i = children2.length - 1; i >= 0; i -= 1) {
+        const child = children2[i];
+        if (child.nodeType === 3 && child.nodeValue && /^(\n\s\s|\n)$/.test(child.nodeValue)) {
+          node.removeChild(child);
+        } else if (child.nodeType === 1) {
+          removeWhitespaces(child);
+        }
+      }
+      return node;
+    };
+    function elementFromString(value) {
+      if (typeof window === "undefined") {
+        throw new Error(
+          "[tiptap error]: there is no window object available, so this function cannot be used"
+        );
+      }
+      const wrappedValue = `<body>${value}</body>`;
+      const html2 = new window.DOMParser().parseFromString(wrappedValue, "text/html").body;
+      return removeWhitespaces(html2);
+    }
+    function createNodeFromContent(content2, schema, options3) {
+      if (content2 instanceof import_model.Node || content2 instanceof import_model.Fragment) {
+        return content2;
+      }
+      options3 = {
+        slice: true,
+        parseOptions: {},
+        ...options3
+      };
+      const isJSONContent = typeof content2 === "object" && content2 !== null;
+      const isTextContent = typeof content2 === "string";
+      if (isJSONContent) {
+        try {
+          const isArrayContent = Array.isArray(content2) && content2.length > 0;
+          if (isArrayContent) {
+            return import_model.Fragment.fromArray(content2.map((item) => schema.nodeFromJSON(item)));
+          }
+          const node = schema.nodeFromJSON(content2);
+          if (options3.errorOnInvalidContent) {
+            node.check();
+          }
+          return node;
+        } catch (error) {
+          if (options3.errorOnInvalidContent) {
+            throw new Error("[tiptap error]: Invalid JSON content", { cause: error });
+          }
+          console.warn("[tiptap warn]: Invalid content.", "Passed value:", content2, "Error:", error);
+          return createNodeFromContent("", schema, options3);
+        }
+      }
+      if (isTextContent) {
+        if (options3.errorOnInvalidContent) {
+          let hasInvalidContent = false;
+          let invalidContent = "";
+          const contentCheckSchema = new import_model.Schema({
+            topNode: schema.spec.topNode,
+            marks: schema.spec.marks,
+            // Prosemirror's schemas are executed such that: the last to execute, matches last
+            // This means that we can add a catch-all node at the end of the schema to catch any content that we don't know how to handle
+            nodes: schema.spec.nodes.append({
+              __tiptap__private__unknown__catch__all__node: {
+                content: "inline*",
+                group: "block",
+                parseDOM: [
+                  {
+                    tag: "*",
+                    getAttrs: (e) => {
+                      hasInvalidContent = true;
+                      invalidContent = typeof e === "string" ? e : e.outerHTML;
+                      return null;
+                    }
+                  }
+                ]
+              }
+            })
+          });
+          if (options3.slice) {
+            import_model.DOMParser.fromSchema(contentCheckSchema).parseSlice(
+              elementFromString(content2),
+              options3.parseOptions
+            );
+          } else {
+            import_model.DOMParser.fromSchema(contentCheckSchema).parse(
+              elementFromString(content2),
+              options3.parseOptions
+            );
+          }
+          if (options3.errorOnInvalidContent && hasInvalidContent) {
+            throw new Error("[tiptap error]: Invalid HTML content", {
+              cause: new Error(`Invalid element found: ${invalidContent}`)
+            });
+          }
+        }
+        const parser2 = import_model.DOMParser.fromSchema(schema);
+        if (options3.slice) {
+          return parser2.parseSlice(elementFromString(content2), options3.parseOptions).content;
+        }
+        return parser2.parse(elementFromString(content2), options3.parseOptions);
+      }
+      return createNodeFromContent("", schema, options3);
+    }
+    var import_state6 = require_state();
+    var import_transform2 = require_transform();
+    function selectionToInsertionEnd(tr, startLen, bias) {
+      const last2 = tr.steps.length - 1;
+      if (last2 < startLen) {
+        return;
+      }
+      const step = tr.steps[last2];
+      if (!(step instanceof import_transform2.ReplaceStep || step instanceof import_transform2.ReplaceAroundStep)) {
+        return;
+      }
+      const map = tr.mapping.maps[last2];
+      let end = 0;
+      map.forEach((_from, _to, _newFrom, newTo) => {
+        if (end === 0) {
+          end = newTo;
+        }
+      });
+      tr.setSelection(import_state6.Selection.near(tr.doc.resolve(end), bias));
+    }
+    var isFragment = (nodeOrFragment) => {
+      return !("type" in nodeOrFragment);
+    };
+    var insertContentAt = (position, value, options3) => ({ tr, dispatch, editor }) => {
+      var _a2;
+      if (dispatch) {
+        options3 = {
+          parseOptions: editor.options.parseOptions,
+          updateSelection: true,
+          applyInputRules: false,
+          applyPasteRules: false,
+          ...options3
+        };
+        let content2;
+        const emitContentError = (error) => {
+          editor.emit("contentError", {
+            editor,
+            error,
+            disableCollaboration: () => {
+              if ("collaboration" in editor.storage && typeof editor.storage.collaboration === "object" && editor.storage.collaboration) {
+                ;
+                editor.storage.collaboration.isDisabled = true;
+              }
+            }
+          });
+        };
+        const parseOptions = {
+          preserveWhitespace: "full",
+          ...options3.parseOptions
+        };
+        if (!options3.errorOnInvalidContent && !editor.options.enableContentCheck && editor.options.emitContentError) {
+          try {
+            createNodeFromContent(value, editor.schema, {
+              parseOptions,
+              errorOnInvalidContent: true
+            });
+          } catch (e) {
+            emitContentError(e);
+          }
+        }
+        try {
+          content2 = createNodeFromContent(value, editor.schema, {
+            parseOptions,
+            errorOnInvalidContent: (_a2 = options3.errorOnInvalidContent) != null ? _a2 : editor.options.enableContentCheck
+          });
+        } catch (e) {
+          emitContentError(e);
+          return false;
+        }
+        let { from, to } = typeof position === "number" ? { from: position, to: position } : { from: position.from, to: position.to };
+        let isOnlyTextContent = true;
+        let isOnlyBlockContent = true;
+        const nodes = isFragment(content2) ? content2 : [content2];
+        nodes.forEach((node) => {
+          node.check();
+          isOnlyTextContent = isOnlyTextContent ? node.isText && node.marks.length === 0 : false;
+          isOnlyBlockContent = isOnlyBlockContent ? node.isBlock : false;
+        });
+        if (from === to && isOnlyBlockContent) {
+          const { parent } = tr.doc.resolve(from);
+          const isEmptyTextBlock = parent.isTextblock && !parent.type.spec.code && !parent.childCount;
+          if (isEmptyTextBlock) {
+            from -= 1;
+            to += 1;
+          }
+        }
+        let newContent;
+        if (isOnlyTextContent) {
+          if (Array.isArray(value)) {
+            newContent = value.map((v) => v.text || "").join("");
+          } else if (value instanceof import_model2.Fragment) {
+            let text = "";
+            value.forEach((node) => {
+              if (node.text) {
+                text += node.text;
+              }
+            });
+            newContent = text;
+          } else if (typeof value === "object" && !!value && !!value.text) {
+            newContent = value.text;
+          } else {
+            newContent = value;
+          }
+          tr.insertText(newContent, from, to);
+        } else {
+          newContent = content2;
+          const $from = tr.doc.resolve(from);
+          const $fromNode = $from.node();
+          const fromSelectionAtStart = $from.parentOffset === 0;
+          const isTextSelection2 = $fromNode.isText || $fromNode.isTextblock;
+          const hasContent2 = $fromNode.content.size > 0;
+          if (fromSelectionAtStart && isTextSelection2 && hasContent2 && isOnlyBlockContent) {
+            from = Math.max(0, from - 1);
+          }
+          tr.replaceWith(from, to, newContent);
+        }
+        if (options3.updateSelection) {
+          selectionToInsertionEnd(tr, tr.steps.length - 1, -1);
+        }
+        if (options3.applyInputRules) {
+          tr.setMeta("applyInputRules", { from, text: newContent });
+        }
+        if (options3.applyPasteRules) {
+          tr.setMeta("applyPasteRules", { from, text: newContent });
+        }
+      }
+      return true;
+    };
+    function defaultBlockAt(match) {
+      for (let i = 0; i < match.edgeCount; i += 1) {
+        const { type } = match.edge(i);
+        if (type.isTextblock && !type.hasRequiredAttrs()) {
+          return type;
+        }
+      }
+      return null;
+    }
+    var insertDefaultBlock = (options3 = {}) => ({ tr, dispatch, editor }) => {
+      const { pos, attrs, content: content2, updateSelection = true } = options3;
+      let $pos;
+      if (typeof pos === "number") {
+        $pos = tr.doc.resolve(pos);
+      } else if (pos) {
+        $pos = pos;
+      } else {
+        $pos = tr.selection.$from;
+      }
+      const defaultType = defaultBlockAt($pos.parent.contentMatchAt($pos.index()));
+      if (!defaultType) {
+        return false;
+      }
+      const validAttrKeys = Object.keys(defaultType.spec.attrs || {});
+      const filteredAttrs = attrs ? Object.fromEntries(Object.entries(attrs).filter(([key2]) => validAttrKeys.includes(key2))) : {};
+      let node;
+      if (content2) {
+        const parsed = createNodeFromContent(content2, editor.schema);
+        node = defaultType.createAndFill(filteredAttrs, parsed);
+      } else {
+        node = defaultType.createAndFill(filteredAttrs);
+      }
+      if (!node) {
+        return false;
+      }
+      if (dispatch) {
+        tr.insert($pos.pos, node);
+        if (updateSelection) {
+          selectionToInsertionEnd(tr, tr.steps.length - 1, -1);
+        }
+      }
+      return true;
+    };
+    var import_commands3 = require_commands();
+    var joinUp = () => ({ state, dispatch }) => {
+      return (0, import_commands3.joinUp)(state, dispatch);
+    };
+    var joinDown = () => ({ state, dispatch }) => {
+      return (0, import_commands3.joinDown)(state, dispatch);
+    };
+    var joinBackward = () => ({ state, dispatch }) => {
+      return (0, import_commands3.joinBackward)(state, dispatch);
+    };
+    var joinForward = () => ({ state, dispatch }) => {
+      return (0, import_commands3.joinForward)(state, dispatch);
+    };
+    var import_transform3 = require_transform();
+    var joinItemBackward = () => ({ state, dispatch, tr }) => {
+      try {
+        const point = (0, import_transform3.joinPoint)(state.doc, state.selection.$from.pos, -1);
+        if (point === null || point === void 0) {
+          return false;
+        }
+        tr.join(point, 2);
+        if (dispatch) {
+          dispatch(tr);
+        }
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    var import_transform4 = require_transform();
+    var joinItemForward = () => ({ state, dispatch, tr }) => {
+      try {
+        const point = (0, import_transform4.joinPoint)(state.doc, state.selection.$from.pos, 1);
+        if (point === null || point === void 0) {
+          return false;
+        }
+        tr.join(point, 2);
+        if (dispatch) {
+          dispatch(tr);
+        }
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    var import_commands4 = require_commands();
+    var joinTextblockBackward = () => ({ state, dispatch }) => {
+      return (0, import_commands4.joinTextblockBackward)(state, dispatch);
+    };
+    var import_commands5 = require_commands();
+    var joinTextblockForward = () => ({ state, dispatch }) => {
+      return (0, import_commands5.joinTextblockForward)(state, dispatch);
+    };
+    function isMacOS() {
+      return typeof navigator !== "undefined" ? /Mac/.test(navigator.platform) : false;
+    }
+    function normalizeKeyName2(name2) {
+      const parts = name2.split(/-(?!$)/);
+      let result = parts[parts.length - 1];
+      if (result === "Space") {
+        result = " ";
+      }
+      let alt;
+      let ctrl;
+      let shift2;
+      let meta2;
+      for (let i = 0; i < parts.length - 1; i += 1) {
+        const mod = parts[i];
+        if (/^(cmd|meta|m)$/i.test(mod)) {
+          meta2 = true;
+        } else if (/^a(lt)?$/i.test(mod)) {
+          alt = true;
+        } else if (/^(c|ctrl|control)$/i.test(mod)) {
+          ctrl = true;
+        } else if (/^s(hift)?$/i.test(mod)) {
+          shift2 = true;
+        } else if (/^mod$/i.test(mod)) {
+          if (isiOS() || isMacOS()) {
+            meta2 = true;
+          } else {
+            ctrl = true;
+          }
+        } else {
+          throw new Error(`Unrecognized modifier name: ${mod}`);
+        }
+      }
+      if (alt) {
+        result = `Alt-${result}`;
+      }
+      if (ctrl) {
+        result = `Ctrl-${result}`;
+      }
+      if (meta2) {
+        result = `Meta-${result}`;
+      }
+      if (shift2) {
+        result = `Shift-${result}`;
+      }
+      return result;
+    }
+    var keyboardShortcut = (name2) => ({ editor, view, tr, dispatch }) => {
+      const keys2 = normalizeKeyName2(name2).split(/-(?!$)/);
+      const key2 = keys2.find((item) => !["Alt", "Ctrl", "Meta", "Shift"].includes(item));
+      const event = new KeyboardEvent("keydown", {
+        key: key2 === "Space" ? " " : key2,
+        altKey: keys2.includes("Alt"),
+        ctrlKey: keys2.includes("Ctrl"),
+        metaKey: keys2.includes("Meta"),
+        shiftKey: keys2.includes("Shift"),
+        bubbles: true,
+        cancelable: true
+      });
+      const capturedTransaction = editor.captureTransaction(() => {
+        view.someProp("handleKeyDown", (f) => f(view, event));
+      });
+      capturedTransaction == null ? void 0 : capturedTransaction.steps.forEach((step) => {
+        const newStep = step.map(tr.mapping);
+        if (newStep && dispatch) {
+          tr.maybeStep(newStep);
+        }
+      });
+      return true;
+    };
+    var import_commands6 = require_commands();
+    function isNodeActive(state, typeOrName, attributes = {}) {
+      const { from, to, empty: empty2 } = state.selection;
+      const type = typeOrName ? getNodeType(typeOrName, state.schema) : null;
+      const nodeRanges = [];
+      state.doc.nodesBetween(from, to, (node, pos) => {
+        if (node.isText) {
+          return;
+        }
+        const relativeFrom = Math.max(from, pos);
+        const relativeTo = Math.min(to, pos + node.nodeSize);
+        nodeRanges.push({
+          node,
+          from: relativeFrom,
+          to: relativeTo
+        });
+      });
+      const selectionRange = to - from;
+      const matchedNodeRanges = nodeRanges.filter((nodeRange) => {
+        if (!type) {
+          return true;
+        }
+        return type.name === nodeRange.node.type.name;
+      }).filter((nodeRange) => objectIncludes(nodeRange.node.attrs, attributes, { strict: false }));
+      if (empty2) {
+        return !!matchedNodeRanges.length;
+      }
+      const range = matchedNodeRanges.reduce((sum, nodeRange) => sum + nodeRange.to - nodeRange.from, 0);
+      return range >= selectionRange;
+    }
+    var lift = (typeOrName, attributes = {}) => ({ state, dispatch }) => {
+      const type = getNodeType(typeOrName, state.schema);
+      const isActive2 = isNodeActive(state, type, attributes);
+      if (!isActive2) {
+        return false;
+      }
+      return (0, import_commands6.lift)(state, dispatch);
+    };
+    var import_commands7 = require_commands();
+    var liftEmptyBlock = () => ({ state, dispatch }) => {
+      return (0, import_commands7.liftEmptyBlock)(state, dispatch);
+    };
+    var import_schema_list = require_schema_list();
+    var liftListItem = (typeOrName) => ({ state, dispatch }) => {
+      const type = getNodeType(typeOrName, state.schema);
+      return (0, import_schema_list.liftListItem)(type)(state, dispatch);
+    };
+    var import_commands8 = require_commands();
+    var newlineInCode = () => ({ state, dispatch }) => {
+      return (0, import_commands8.newlineInCode)(state, dispatch);
+    };
+    function getSchemaTypeNameByName(name2, schema) {
+      if (schema.nodes[name2]) {
+        return "node";
+      }
+      if (schema.marks[name2]) {
+        return "mark";
+      }
+      return null;
+    }
+    function deleteProps(obj, propOrProps) {
+      const props = typeof propOrProps === "string" ? [propOrProps] : propOrProps;
+      return Object.keys(obj).reduce((newObj, prop) => {
+        if (!props.includes(prop)) {
+          newObj[prop] = obj[prop];
+        }
+        return newObj;
+      }, {});
+    }
+    var resetAttributes = (typeOrName, attributes) => ({ tr, state, dispatch }) => {
+      let nodeType = null;
+      let markType = null;
+      const schemaType = getSchemaTypeNameByName(
+        typeof typeOrName === "string" ? typeOrName : typeOrName.name,
+        state.schema
+      );
+      if (!schemaType) {
+        return false;
+      }
+      if (schemaType === "node") {
+        nodeType = getNodeType(typeOrName, state.schema);
+      }
+      if (schemaType === "mark") {
+        markType = getMarkType(typeOrName, state.schema);
+      }
+      let canReset = false;
+      tr.selection.ranges.forEach((range) => {
+        state.doc.nodesBetween(range.$from.pos, range.$to.pos, (node, pos) => {
+          if (nodeType && nodeType === node.type) {
+            canReset = true;
+            if (dispatch) {
+              tr.setNodeMarkup(pos, void 0, deleteProps(node.attrs, attributes));
+            }
+          }
+          if (markType && node.marks.length) {
+            node.marks.forEach((mark) => {
+              if (markType === mark.type) {
+                canReset = true;
+                if (dispatch) {
+                  tr.addMark(
+                    pos,
+                    pos + node.nodeSize,
+                    markType.create(deleteProps(mark.attrs, attributes))
+                  );
+                }
+              }
+            });
+          }
+        });
+      });
+      return canReset;
+    };
+    var scrollIntoView2 = () => ({ tr, dispatch }) => {
+      if (dispatch) {
+        tr.scrollIntoView();
+      }
+      return true;
+    };
+    var import_state7 = require_state();
+    var selectAll2 = () => ({ tr, dispatch }) => {
+      if (dispatch) {
+        const selection2 = new import_state7.AllSelection(tr.doc);
+        tr.setSelection(selection2);
+      }
+      return true;
+    };
+    var import_commands9 = require_commands();
+    var selectNodeBackward = () => ({ state, dispatch }) => {
+      return (0, import_commands9.selectNodeBackward)(state, dispatch);
+    };
+    var import_commands10 = require_commands();
+    var selectNodeForward = () => ({ state, dispatch }) => {
+      return (0, import_commands10.selectNodeForward)(state, dispatch);
+    };
+    var import_commands11 = require_commands();
+    var selectParentNode = () => ({ state, dispatch }) => {
+      return (0, import_commands11.selectParentNode)(state, dispatch);
+    };
+    var import_commands12 = require_commands();
+    var selectTextblockEnd = () => ({ state, dispatch }) => {
+      return (0, import_commands12.selectTextblockEnd)(state, dispatch);
+    };
+    var import_commands13 = require_commands();
+    var selectTextblockStart = () => ({ state, dispatch }) => {
+      return (0, import_commands13.selectTextblockStart)(state, dispatch);
+    };
+    function createDocument(content2, schema, parseOptions = {}, options3 = {}) {
+      return createNodeFromContent(content2, schema, {
+        slice: false,
+        parseOptions,
+        errorOnInvalidContent: options3.errorOnInvalidContent
+      });
+    }
+    var setContent = (content2, { errorOnInvalidContent, emitUpdate = true, parseOptions = {} } = {}) => ({ editor, tr, dispatch, commands: commands2 }) => {
+      const { doc: doc2 } = tr;
+      if (parseOptions.preserveWhitespace !== "full") {
+        const document2 = createDocument(content2, editor.schema, parseOptions, {
+          errorOnInvalidContent: errorOnInvalidContent != null ? errorOnInvalidContent : editor.options.enableContentCheck
+        });
+        if (dispatch) {
+          tr.replaceWith(0, doc2.content.size, document2).setMeta("preventUpdate", !emitUpdate);
+        }
+        return true;
+      }
+      if (dispatch) {
+        tr.setMeta("preventUpdate", !emitUpdate);
+      }
+      return commands2.insertContentAt({ from: 0, to: doc2.content.size }, content2, {
+        parseOptions,
+        errorOnInvalidContent: errorOnInvalidContent != null ? errorOnInvalidContent : editor.options.enableContentCheck
+      });
+    };
+    function getMarkAttributes(state, typeOrName) {
+      const type = getMarkType(typeOrName, state.schema);
+      const { from, to, empty: empty2 } = state.selection;
+      const marks2 = [];
+      if (empty2) {
+        if (state.storedMarks) {
+          marks2.push(...state.storedMarks);
+        }
+        marks2.push(...state.selection.$head.marks());
+      } else {
+        state.doc.nodesBetween(from, to, (node) => {
+          marks2.push(...node.marks);
+        });
+      }
+      const mark = marks2.find((markItem) => markItem.type.name === type.name);
+      if (!mark) {
+        return {};
+      }
+      return { ...mark.attrs };
+    }
+    var import_transform5 = require_transform();
+    function combineTransactionSteps(oldDoc, transactions) {
+      const transform = new import_transform5.Transform(oldDoc);
+      transactions.forEach((transaction) => {
+        transaction.steps.forEach((step) => {
+          transform.step(step);
+        });
+      });
+      return transform;
+    }
+    function findChildren(node, predicate) {
+      const nodesWithPos = [];
+      node.descendants((child, pos) => {
+        if (predicate(child)) {
+          nodesWithPos.push({
+            node: child,
+            pos
+          });
+        }
+      });
+      return nodesWithPos;
+    }
+    function findChildrenInRange(node, range, predicate) {
+      const nodesWithPos = [];
+      node.nodesBetween(range.from, range.to, (child, pos) => {
+        if (predicate(child)) {
+          nodesWithPos.push({
+            node: child,
+            pos
+          });
+        }
+      });
+      return nodesWithPos;
+    }
+    function findParentNodeClosestToPos($pos, predicate) {
+      for (let i = $pos.depth; i > 0; i -= 1) {
+        const node = $pos.node(i);
+        if (predicate(node)) {
+          return {
+            pos: i > 0 ? $pos.before(i) : 0,
+            start: $pos.start(i),
+            depth: i,
+            node
+          };
+        }
       }
     }
-    function isInDecorationApplyScope(editor) {
-      return depthByEditor.has(editor);
+    function findParentNode(predicate) {
+      return (selection2) => findParentNodeClosestToPos(selection2.$from, predicate);
     }
+    function getExtensionField(extension, field5, context) {
+      if (extension.config[field5] === void 0 && extension.parent) {
+        return getExtensionField(extension.parent, field5, context);
+      }
+      if (typeof extension.config[field5] === "function") {
+        const value = extension.config[field5].bind({
+          ...context,
+          parent: extension.parent ? getExtensionField(extension.parent, field5, context) : null
+        });
+        return value;
+      }
+      return extension.config[field5];
+    }
+    function flattenExtensions(extensions2) {
+      return extensions2.map((extension) => {
+        const context = {
+          name: extension.name,
+          options: extension.options,
+          storage: extension.storage
+        };
+        const addExtensions = getExtensionField(
+          extension,
+          "addExtensions",
+          context
+        );
+        if (addExtensions) {
+          return [extension, ...flattenExtensions(addExtensions())];
+        }
+        return extension;
+      }).flat(10);
+    }
+    var import_model5 = require_model();
+    var import_model3 = require_model();
+    function getHTMLFromFragment(fragment, schema) {
+      const documentFragment = import_model3.DOMSerializer.fromSchema(schema).serializeFragment(fragment);
+      const temporaryDocument = document.implementation.createHTMLDocument();
+      const container = temporaryDocument.createElement("div");
+      container.appendChild(documentFragment);
+      return container.innerHTML;
+    }
+    var import_model4 = require_model();
+    function isFunction(value) {
+      return typeof value === "function";
+    }
+    function callOrReturn(value, context = void 0, ...props) {
+      if (isFunction(value)) {
+        if (context) {
+          return value.bind(context)(...props);
+        }
+        return value(...props);
+      }
+      return value;
+    }
+    function isEmptyObject(value = {}) {
+      return Object.keys(value).length === 0 && value.constructor === Object;
+    }
+    function splitExtensions(extensions2) {
+      const baseExtensions = extensions2.filter(
+        (extension) => extension.type === "extension"
+      );
+      const nodeExtensions = extensions2.filter((extension) => extension.type === "node");
+      const markExtensions = extensions2.filter((extension) => extension.type === "mark");
+      return {
+        baseExtensions,
+        nodeExtensions,
+        markExtensions
+      };
+    }
+    function getAttributesFromExtensions(extensions2) {
+      const extensionAttributes = [];
+      const { nodeExtensions, markExtensions } = splitExtensions(extensions2);
+      const nodeAndMarkExtensions = [...nodeExtensions, ...markExtensions];
+      const defaultAttribute = {
+        default: null,
+        validate: void 0,
+        rendered: true,
+        renderHTML: null,
+        parseHTML: null,
+        keepOnSplit: true,
+        isRequired: false
+      };
+      const nodeExtensionTypes = nodeExtensions.filter((ext) => ext.name !== "text").map((ext) => ext.name);
+      const markExtensionTypes = markExtensions.map((ext) => ext.name);
+      const allExtensionTypes = [...nodeExtensionTypes, ...markExtensionTypes];
+      extensions2.forEach((extension) => {
+        const context = {
+          name: extension.name,
+          options: extension.options,
+          storage: extension.storage,
+          extensions: nodeAndMarkExtensions
+        };
+        const addGlobalAttributes = getExtensionField(
+          extension,
+          "addGlobalAttributes",
+          context
+        );
+        if (!addGlobalAttributes) {
+          return;
+        }
+        const globalAttributes = addGlobalAttributes();
+        globalAttributes.forEach((globalAttribute) => {
+          let resolvedTypes;
+          if (Array.isArray(globalAttribute.types)) {
+            resolvedTypes = globalAttribute.types;
+          } else if (globalAttribute.types === "*") {
+            resolvedTypes = allExtensionTypes;
+          } else if (globalAttribute.types === "nodes") {
+            resolvedTypes = nodeExtensionTypes;
+          } else if (globalAttribute.types === "marks") {
+            resolvedTypes = markExtensionTypes;
+          } else {
+            resolvedTypes = [];
+          }
+          resolvedTypes.forEach((type) => {
+            Object.entries(globalAttribute.attributes).forEach(([name2, attribute]) => {
+              extensionAttributes.push({
+                type,
+                name: name2,
+                attribute: {
+                  ...defaultAttribute,
+                  ...attribute
+                }
+              });
+            });
+          });
+        });
+      });
+      nodeAndMarkExtensions.forEach((extension) => {
+        const context = {
+          name: extension.name,
+          options: extension.options,
+          storage: extension.storage
+        };
+        const addAttributes = getExtensionField(extension, "addAttributes", context);
+        if (!addAttributes) {
+          return;
+        }
+        const attributes = addAttributes();
+        Object.entries(attributes).forEach(([name2, attribute]) => {
+          const mergedAttr = {
+            ...defaultAttribute,
+            ...attribute
+          };
+          if (typeof (mergedAttr == null ? void 0 : mergedAttr.default) === "function") {
+            mergedAttr.default = mergedAttr.default();
+          }
+          if ((mergedAttr == null ? void 0 : mergedAttr.isRequired) && (mergedAttr == null ? void 0 : mergedAttr.default) === void 0) {
+            delete mergedAttr.default;
+          }
+          extensionAttributes.push({
+            type: extension.name,
+            name: name2,
+            attribute: mergedAttr
+          });
+        });
+      });
+      return extensionAttributes;
+    }
+    function splitStyleDeclarations(styles) {
+      const result = [];
+      let current = "";
+      let inSingleQuote = false;
+      let inDoubleQuote = false;
+      let parenDepth = 0;
+      const length = styles.length;
+      for (let i = 0; i < length; i += 1) {
+        const char = styles[i];
+        if (char === "'" && !inDoubleQuote) {
+          inSingleQuote = !inSingleQuote;
+          current += char;
+          continue;
+        }
+        if (char === '"' && !inSingleQuote) {
+          inDoubleQuote = !inDoubleQuote;
+          current += char;
+          continue;
+        }
+        if (!inSingleQuote && !inDoubleQuote) {
+          if (char === "(") {
+            parenDepth += 1;
+            current += char;
+            continue;
+          }
+          if (char === ")" && parenDepth > 0) {
+            parenDepth -= 1;
+            current += char;
+            continue;
+          }
+          if (char === ";" && parenDepth === 0) {
+            result.push(current);
+            current = "";
+            continue;
+          }
+        }
+        current += char;
+      }
+      if (current) {
+        result.push(current);
+      }
+      return result;
+    }
+    function parseStyleEntries(styles) {
+      const pairs = [];
+      const declarations = splitStyleDeclarations(styles || "");
+      const numDeclarations = declarations.length;
+      for (let i = 0; i < numDeclarations; i += 1) {
+        const declaration = declarations[i];
+        const firstColonIndex = declaration.indexOf(":");
+        if (firstColonIndex === -1) {
+          continue;
+        }
+        const property = declaration.slice(0, firstColonIndex).trim();
+        const value = declaration.slice(firstColonIndex + 1).trim();
+        if (property && value) {
+          pairs.push([property, value]);
+        }
+      }
+      return pairs;
+    }
+    function mergeAttributes(...objects) {
+      return objects.filter((item) => !!item).reduce((items, item) => {
+        const mergedAttributes = { ...items };
+        Object.entries(item).forEach(([key2, value]) => {
+          const exists = mergedAttributes[key2];
+          if (!exists) {
+            mergedAttributes[key2] = value;
+            return;
+          }
+          if (key2 === "class") {
+            const valueClasses = value ? String(value).split(" ") : [];
+            const existingClasses = mergedAttributes[key2] ? mergedAttributes[key2].split(" ") : [];
+            const insertClasses = valueClasses.filter(
+              (valueClass) => !existingClasses.includes(valueClass)
+            );
+            mergedAttributes[key2] = [...existingClasses, ...insertClasses].join(" ");
+          } else if (key2 === "style") {
+            const styleMap = new Map([
+              ...parseStyleEntries(mergedAttributes[key2]),
+              ...parseStyleEntries(value)
+            ]);
+            mergedAttributes[key2] = Array.from(styleMap.entries()).map(([property, val]) => `${property}: ${val}`).join("; ");
+          } else {
+            mergedAttributes[key2] = value;
+          }
+        });
+        return mergedAttributes;
+      }, {});
+    }
+    function getRenderedAttributes(nodeOrMark, extensionAttributes) {
+      return extensionAttributes.filter((attribute) => attribute.type === nodeOrMark.type.name).filter((item) => item.attribute.rendered).map((item) => {
+        if (!item.attribute.renderHTML) {
+          return {
+            [item.name]: nodeOrMark.attrs[item.name]
+          };
+        }
+        return item.attribute.renderHTML(nodeOrMark.attrs) || {};
+      }).reduce((attributes, attribute) => mergeAttributes(attributes, attribute), {});
+    }
+    function fromString(value) {
+      if (typeof value !== "string") {
+        return value;
+      }
+      if (value.match(/^[+-]?(?:\d*\.)?\d+$/)) {
+        return Number(value);
+      }
+      if (value === "true") {
+        return true;
+      }
+      if (value === "false") {
+        return false;
+      }
+      return value;
+    }
+    function injectExtensionAttributesToParseRule(parseRule, extensionAttributes) {
+      if ("style" in parseRule) {
+        return parseRule;
+      }
+      return {
+        ...parseRule,
+        getAttrs: (node) => {
+          const oldAttributes = parseRule.getAttrs ? parseRule.getAttrs(node) : parseRule.attrs;
+          if (oldAttributes === false) {
+            return false;
+          }
+          const newAttributes = extensionAttributes.reduce((items, item) => {
+            const value = item.attribute.parseHTML ? item.attribute.parseHTML(node) : fromString(node.getAttribute(item.name));
+            if (value === null || value === void 0) {
+              return items;
+            }
+            return {
+              ...items,
+              [item.name]: value
+            };
+          }, {});
+          return { ...oldAttributes, ...newAttributes };
+        }
+      };
+    }
+    function cleanUpSchemaItem(data2) {
+      return Object.fromEntries(
+        // @ts-ignore
+        Object.entries(data2).filter(([key2, value]) => {
+          if (key2 === "attrs" && isEmptyObject(value)) {
+            return false;
+          }
+          return value !== null && value !== void 0;
+        })
+      );
+    }
+    function buildAttributeSpec(extensionAttribute) {
+      var _a2, _b;
+      const spec = {};
+      if (!((_a2 = extensionAttribute == null ? void 0 : extensionAttribute.attribute) == null ? void 0 : _a2.isRequired) && "default" in ((extensionAttribute == null ? void 0 : extensionAttribute.attribute) || {})) {
+        spec.default = extensionAttribute.attribute.default;
+      }
+      if (((_b = extensionAttribute == null ? void 0 : extensionAttribute.attribute) == null ? void 0 : _b.validate) !== void 0) {
+        spec.validate = extensionAttribute.attribute.validate;
+      }
+      return [extensionAttribute.name, spec];
+    }
+    function getSchemaByResolvedExtensions(extensions2, editor) {
+      var _a2;
+      const allAttributes = getAttributesFromExtensions(extensions2);
+      const { nodeExtensions, markExtensions } = splitExtensions(extensions2);
+      const topNode = (_a2 = nodeExtensions.find((extension) => getExtensionField(extension, "topNode"))) == null ? void 0 : _a2.name;
+      const nodes = Object.fromEntries(
+        nodeExtensions.map((extension) => {
+          const extensionAttributes = allAttributes.filter(
+            (attribute) => attribute.type === extension.name
+          );
+          const context = {
+            name: extension.name,
+            options: extension.options,
+            storage: extension.storage,
+            editor
+          };
+          const extraNodeFields = extensions2.reduce((fields, e) => {
+            const extendNodeSchema = getExtensionField(
+              e,
+              "extendNodeSchema",
+              context
+            );
+            return {
+              ...fields,
+              ...extendNodeSchema ? extendNodeSchema(extension) : {}
+            };
+          }, {});
+          const schema = cleanUpSchemaItem({
+            ...extraNodeFields,
+            content: callOrReturn(
+              getExtensionField(extension, "content", context)
+            ),
+            marks: callOrReturn(getExtensionField(extension, "marks", context)),
+            group: callOrReturn(getExtensionField(extension, "group", context)),
+            inline: callOrReturn(getExtensionField(extension, "inline", context)),
+            atom: callOrReturn(getExtensionField(extension, "atom", context)),
+            selectable: callOrReturn(
+              getExtensionField(extension, "selectable", context)
+            ),
+            draggable: callOrReturn(
+              getExtensionField(extension, "draggable", context)
+            ),
+            code: callOrReturn(getExtensionField(extension, "code", context)),
+            whitespace: callOrReturn(
+              getExtensionField(extension, "whitespace", context)
+            ),
+            linebreakReplacement: callOrReturn(
+              getExtensionField(
+                extension,
+                "linebreakReplacement",
+                context
+              )
+            ),
+            defining: callOrReturn(
+              getExtensionField(extension, "defining", context)
+            ),
+            isolating: callOrReturn(
+              getExtensionField(extension, "isolating", context)
+            ),
+            attrs: Object.fromEntries(extensionAttributes.map(buildAttributeSpec))
+          });
+          const parseHTML = callOrReturn(
+            getExtensionField(extension, "parseHTML", context)
+          );
+          if (parseHTML) {
+            schema.parseDOM = parseHTML.map(
+              (parseRule) => injectExtensionAttributesToParseRule(parseRule, extensionAttributes)
+            );
+          }
+          const renderHTML = getExtensionField(
+            extension,
+            "renderHTML",
+            context
+          );
+          if (renderHTML) {
+            schema.toDOM = (node) => renderHTML({
+              node,
+              HTMLAttributes: getRenderedAttributes(node, extensionAttributes)
+            });
+          }
+          const renderText = getExtensionField(
+            extension,
+            "renderText",
+            context
+          );
+          if (renderText) {
+            schema.toText = renderText;
+          }
+          return [extension.name, schema];
+        })
+      );
+      const marks2 = Object.fromEntries(
+        markExtensions.map((extension) => {
+          const extensionAttributes = allAttributes.filter(
+            (attribute) => attribute.type === extension.name
+          );
+          const context = {
+            name: extension.name,
+            options: extension.options,
+            storage: extension.storage,
+            editor
+          };
+          const extraMarkFields = extensions2.reduce((fields, e) => {
+            const extendMarkSchema = getExtensionField(
+              e,
+              "extendMarkSchema",
+              context
+            );
+            return {
+              ...fields,
+              ...extendMarkSchema ? extendMarkSchema(extension) : {}
+            };
+          }, {});
+          const schema = cleanUpSchemaItem({
+            ...extraMarkFields,
+            inclusive: callOrReturn(
+              getExtensionField(extension, "inclusive", context)
+            ),
+            excludes: callOrReturn(
+              getExtensionField(extension, "excludes", context)
+            ),
+            group: callOrReturn(getExtensionField(extension, "group", context)),
+            spanning: callOrReturn(
+              getExtensionField(extension, "spanning", context)
+            ),
+            code: callOrReturn(getExtensionField(extension, "code", context)),
+            attrs: Object.fromEntries(extensionAttributes.map(buildAttributeSpec))
+          });
+          const parseHTML = callOrReturn(
+            getExtensionField(extension, "parseHTML", context)
+          );
+          if (parseHTML) {
+            schema.parseDOM = parseHTML.map(
+              (parseRule) => injectExtensionAttributesToParseRule(parseRule, extensionAttributes)
+            );
+          }
+          const renderHTML = getExtensionField(
+            extension,
+            "renderHTML",
+            context
+          );
+          if (renderHTML) {
+            schema.toDOM = (mark) => renderHTML({
+              mark,
+              HTMLAttributes: getRenderedAttributes(mark, extensionAttributes)
+            });
+          }
+          return [extension.name, schema];
+        })
+      );
+      return new import_model4.Schema({
+        topNode,
+        nodes,
+        marks: marks2
+      });
+    }
+    function findDuplicates(items) {
+      const filtered = items.filter((el, index) => items.indexOf(el) !== index);
+      return Array.from(new Set(filtered));
+    }
+    function sortExtensions(extensions2) {
+      const defaultPriority = 100;
+      return extensions2.sort((a, b) => {
+        const priorityA = getExtensionField(a, "priority") || defaultPriority;
+        const priorityB = getExtensionField(b, "priority") || defaultPriority;
+        if (priorityA > priorityB) {
+          return -1;
+        }
+        if (priorityA < priorityB) {
+          return 1;
+        }
+        return 0;
+      });
+    }
+    function resolveExtensions(extensions2) {
+      const resolvedExtensions = sortExtensions(flattenExtensions(extensions2));
+      const duplicatedNames = findDuplicates(resolvedExtensions.map((extension) => extension.name));
+      if (duplicatedNames.length) {
+        console.warn(
+          `[tiptap warn]: Duplicate extension names found: [${duplicatedNames.map((item) => `'${item}'`).join(", ")}]. This can lead to issues.`
+        );
+      }
+      return resolvedExtensions;
+    }
+    function getSchema(extensions2, editor) {
+      const resolvedExtensions = resolveExtensions(extensions2);
+      return getSchemaByResolvedExtensions(resolvedExtensions, editor);
+    }
+    function generateHTML(doc2, extensions2) {
+      const schema = getSchema(extensions2);
+      const contentNode = import_model5.Node.fromJSON(schema, doc2);
+      return getHTMLFromFragment(contentNode.content, schema);
+    }
+    var import_model6 = require_model();
+    function generateJSON(html2, extensions2) {
+      const schema = getSchema(extensions2);
+      const dom = elementFromString(html2);
+      return import_model6.DOMParser.fromSchema(schema).parse(dom).toJSON();
+    }
+    var import_model7 = require_model();
+    function getTextBetween(startNode, range, options3) {
+      const { from, to } = range;
+      const { blockSeparator = "\n\n", textSerializers = {} } = options3 || {};
+      let text = "";
+      startNode.nodesBetween(from, to, (node, pos, parent, index) => {
+        var _a2;
+        if (node.isBlock && pos > from) {
+          text += blockSeparator;
+        }
+        const textSerializer = textSerializers == null ? void 0 : textSerializers[node.type.name];
+        if (textSerializer) {
+          if (parent) {
+            text += textSerializer({
+              node,
+              pos,
+              parent,
+              index,
+              range
+            });
+          }
+          return false;
+        }
+        if (node.isText) {
+          text += (_a2 = node == null ? void 0 : node.text) == null ? void 0 : _a2.slice(Math.max(from, pos) - pos, to - pos);
+        }
+      });
+      return text;
+    }
+    function getText(node, options3) {
+      const range = {
+        from: 0,
+        to: node.content.size
+      };
+      return getTextBetween(node, range, options3);
+    }
+    function getTextSerializersFromSchema(schema) {
+      return Object.fromEntries(
+        Object.entries(schema.nodes).filter(([, node]) => node.spec.toText).map(([name2, node]) => [name2, node.spec.toText])
+      );
+    }
+    function generateText(doc2, extensions2, options3) {
+      const { blockSeparator = "\n\n", textSerializers = {} } = options3 || {};
+      const schema = getSchema(extensions2);
+      const contentNode = import_model7.Node.fromJSON(schema, doc2);
+      return getText(contentNode, {
+        blockSeparator,
+        textSerializers: {
+          ...getTextSerializersFromSchema(schema),
+          ...textSerializers
+        }
+      });
+    }
+    function getNodeAttributes(state, typeOrName) {
+      const type = getNodeType(typeOrName, state.schema);
+      const { from, to } = state.selection;
+      const nodes = [];
+      state.doc.nodesBetween(from, to, (node2) => {
+        nodes.push(node2);
+      });
+      const node = nodes.reverse().find((nodeItem) => nodeItem.type.name === type.name);
+      if (!node) {
+        return {};
+      }
+      return { ...node.attrs };
+    }
+    function getAttributes(state, typeOrName) {
+      const schemaType = getSchemaTypeNameByName(
+        typeof typeOrName === "string" ? typeOrName : typeOrName.name,
+        state.schema
+      );
+      if (schemaType === "node") {
+        return getNodeAttributes(state, typeOrName);
+      }
+      if (schemaType === "mark") {
+        return getMarkAttributes(state, typeOrName);
+      }
+      return {};
+    }
+    function removeDuplicates(array, by = JSON.stringify) {
+      const seen = {};
+      return array.filter((item) => {
+        const key2 = by(item);
+        return Object.prototype.hasOwnProperty.call(seen, key2) ? false : seen[key2] = true;
+      });
+    }
+    function simplifyChangedRanges(changes) {
+      const uniqueChanges = removeDuplicates(changes);
+      return uniqueChanges.length === 1 ? uniqueChanges : uniqueChanges.filter((change3, index) => {
+        const rest = uniqueChanges.filter((_, i) => i !== index);
+        return !rest.some((otherChange) => {
+          return change3.oldRange.from >= otherChange.oldRange.from && change3.oldRange.to <= otherChange.oldRange.to && change3.newRange.from >= otherChange.newRange.from && change3.newRange.to <= otherChange.newRange.to;
+        });
+      });
+    }
+    function getChangedRanges(transform) {
+      const { mapping, steps } = transform;
+      const changes = [];
+      mapping.maps.forEach((stepMap, index) => {
+        const ranges = [];
+        if (!stepMap.ranges.length) {
+          const { from, to } = steps[index];
+          if (from === void 0 || to === void 0) {
+            return;
+          }
+          ranges.push({ from, to });
+        } else {
+          stepMap.forEach((from, to) => {
+            ranges.push({ from, to });
+          });
+        }
+        ranges.forEach(({ from, to }) => {
+          const newStart = mapping.slice(index).map(from, -1);
+          const newEnd = mapping.slice(index).map(to);
+          const oldStart = mapping.invert().map(newStart, -1);
+          const oldEnd = mapping.invert().map(newEnd);
+          changes.push({
+            oldRange: {
+              from: oldStart,
+              to: oldEnd
+            },
+            newRange: {
+              from: newStart,
+              to: newEnd
+            }
+          });
+        });
+      });
+      return simplifyChangedRanges(changes);
+    }
+    function getDebugJSON(node, startOffset = 0) {
+      const isTopNode = node.type === node.type.schema.topNodeType;
+      const increment = isTopNode ? 0 : 1;
+      const from = startOffset;
+      const to = from + node.nodeSize;
+      const marks2 = node.marks.map((mark) => {
+        const output2 = {
+          type: mark.type.name
+        };
+        if (Object.keys(mark.attrs).length) {
+          output2.attrs = { ...mark.attrs };
+        }
+        return output2;
+      });
+      const attrs = { ...node.attrs };
+      const output = {
+        type: node.type.name,
+        from,
+        to
+      };
+      if (Object.keys(attrs).length) {
+        output.attrs = attrs;
+      }
+      if (marks2.length) {
+        output.marks = marks2;
+      }
+      if (node.content.childCount) {
+        output.content = [];
+        node.forEach((child, offset) => {
+          var _a2;
+          (_a2 = output.content) == null ? void 0 : _a2.push(getDebugJSON(child, startOffset + offset + increment));
+        });
+      }
+      if (node.text) {
+        output.text = node.text;
+      }
+      return output;
+    }
+    function getMarksBetween(from, to, doc2) {
+      const marks2 = [];
+      if (from === to) {
+        doc2.resolve(from).marks().forEach((mark) => {
+          const $pos = doc2.resolve(from);
+          const range = getMarkRange($pos, mark.type);
+          if (!range) {
+            return;
+          }
+          marks2.push({
+            mark,
+            ...range
+          });
+        });
+      } else {
+        doc2.nodesBetween(from, to, (node, pos) => {
+          if (!node || (node == null ? void 0 : node.nodeSize) === void 0) {
+            return;
+          }
+          marks2.push(
+            ...node.marks.map((mark) => ({
+              from: pos,
+              to: pos + node.nodeSize,
+              mark
+            }))
+          );
+        });
+      }
+      return marks2;
+    }
+    var getNodeAtPosition = (state, typeOrName, pos, maxDepth = 20) => {
+      const $pos = state.doc.resolve(pos);
+      let currentDepth = maxDepth;
+      let node = null;
+      while (currentDepth > 0 && node === null) {
+        const currentNode = $pos.node(currentDepth);
+        if ((currentNode == null ? void 0 : currentNode.type.name) === typeOrName) {
+          node = currentNode;
+        } else {
+          currentDepth -= 1;
+        }
+      }
+      return [node, currentDepth];
+    };
+    function getSchemaTypeByName(name2, schema) {
+      return schema.nodes[name2] || schema.marks[name2] || null;
+    }
+    function getSplittedAttributes(extensionAttributes, typeName2, attributes) {
+      return Object.fromEntries(
+        Object.entries(attributes).filter(([name2]) => {
+          const extensionAttribute = extensionAttributes.find((item) => {
+            return item.type === typeName2 && item.name === name2;
+          });
+          if (!extensionAttribute) {
+            return false;
+          }
+          return extensionAttribute.attribute.keepOnSplit;
+        })
+      );
+    }
+    var getTextContentFromNodes = ($from, maxMatch = 500) => {
+      let textBefore = "";
+      const sliceEndPos = $from.parentOffset;
+      $from.parent.nodesBetween(
+        Math.max(0, sliceEndPos - maxMatch),
+        sliceEndPos,
+        (node, pos, parent, index) => {
+          var _a2, _b;
+          const chunk = ((_b = (_a2 = node.type.spec).toText) == null ? void 0 : _b.call(_a2, {
+            node,
+            pos,
+            parent,
+            index
+          })) || node.textContent || "%leaf%";
+          textBefore += node.isAtom && !node.isText ? chunk : chunk.slice(0, Math.max(0, sliceEndPos - pos));
+        }
+      );
+      return textBefore;
+    };
+    function isMarkActive(state, typeOrName, attributes = {}) {
+      const { empty: empty2, ranges } = state.selection;
+      const type = typeOrName ? getMarkType(typeOrName, state.schema) : null;
+      if (empty2) {
+        return !!(state.storedMarks || state.selection.$from.marks()).filter((mark) => {
+          if (!type) {
+            return true;
+          }
+          return type.name === mark.type.name;
+        }).find((mark) => objectIncludes(mark.attrs, attributes, { strict: false }));
+      }
+      let selectionRange = 0;
+      const markRanges = [];
+      ranges.forEach(({ $from, $to }) => {
+        const from = $from.pos;
+        const to = $to.pos;
+        state.doc.nodesBetween(from, to, (node, pos) => {
+          if (type && node.inlineContent && !node.type.allowsMarkType(type)) {
+            return false;
+          }
+          if (!node.isText && !node.marks.length) {
+            return;
+          }
+          const relativeFrom = Math.max(from, pos);
+          const relativeTo = Math.min(to, pos + node.nodeSize);
+          const range2 = relativeTo - relativeFrom;
+          selectionRange += range2;
+          markRanges.push(
+            ...node.marks.map((mark) => ({
+              mark,
+              from: relativeFrom,
+              to: relativeTo
+            }))
+          );
+        });
+      });
+      if (selectionRange === 0) {
+        return false;
+      }
+      const matchedRange = markRanges.filter((markRange) => {
+        if (!type) {
+          return true;
+        }
+        return type.name === markRange.mark.type.name;
+      }).filter((markRange) => objectIncludes(markRange.mark.attrs, attributes, { strict: false })).reduce((sum, markRange) => sum + markRange.to - markRange.from, 0);
+      const excludedRange = markRanges.filter((markRange) => {
+        if (!type) {
+          return true;
+        }
+        return markRange.mark.type !== type && markRange.mark.type.excludes(type);
+      }).reduce((sum, markRange) => sum + markRange.to - markRange.from, 0);
+      const range = matchedRange > 0 ? matchedRange + excludedRange : matchedRange;
+      return range >= selectionRange;
+    }
+    function isActive(state, name2, attributes = {}) {
+      if (!name2) {
+        return isNodeActive(state, null, attributes) || isMarkActive(state, null, attributes);
+      }
+      const schemaType = getSchemaTypeNameByName(name2, state.schema);
+      if (schemaType === "node") {
+        return isNodeActive(state, name2, attributes);
+      }
+      if (schemaType === "mark") {
+        return isMarkActive(state, name2, attributes);
+      }
+      return false;
+    }
+    var isAtEndOfNode = (state, nodeType) => {
+      const { $from, $to, $anchor } = state.selection;
+      if (nodeType) {
+        const parentNode = findParentNode((node) => node.type.name === nodeType)(state.selection);
+        if (!parentNode) {
+          return false;
+        }
+        const $parentPos = state.doc.resolve(parentNode.pos + 1);
+        if ($anchor.pos + 1 === $parentPos.end()) {
+          return true;
+        }
+        return false;
+      }
+      if ($to.parentOffset < $to.parent.nodeSize - 2 || $from.pos !== $to.pos) {
+        return false;
+      }
+      return true;
+    };
+    var isAtStartOfNode = (state) => {
+      const { $from, $to } = state.selection;
+      if ($from.parentOffset > 0 || $from.pos !== $to.pos) {
+        return false;
+      }
+      return true;
+    };
+    function isExtensionRulesEnabled(extension, enabled) {
+      if (Array.isArray(enabled)) {
+        return enabled.some((enabledExtension) => {
+          const name2 = typeof enabledExtension === "string" ? enabledExtension : enabledExtension.name;
+          return name2 === extension.name;
+        });
+      }
+      return enabled;
+    }
+    function isList2(name2, extensions2) {
+      const { nodeExtensions } = splitExtensions(extensions2);
+      const extension = nodeExtensions.find((item) => item.name === name2);
+      if (!extension) {
+        return false;
+      }
+      const context = {
+        name: extension.name,
+        options: extension.options,
+        storage: extension.storage
+      };
+      const group2 = callOrReturn(getExtensionField(extension, "group", context));
+      if (typeof group2 !== "string") {
+        return false;
+      }
+      return group2.split(" ").includes("list");
+    }
+    function isNodeEmpty(node, {
+      checkChildren = true,
+      ignoreWhitespace = false
+    } = {}) {
+      var _a2;
+      if (ignoreWhitespace) {
+        if (node.type.name === "hardBreak") {
+          return true;
+        }
+        if (node.isText) {
+          return !/\S/.test((_a2 = node.text) != null ? _a2 : "");
+        }
+      }
+      if (node.isText) {
+        return !node.text;
+      }
+      if (node.isAtom || node.isLeaf) {
+        return false;
+      }
+      if (node.content.childCount === 0) {
+        return true;
+      }
+      if (checkChildren) {
+        let isContentEmpty = true;
+        node.content.forEach((childNode) => {
+          if (isContentEmpty === false) {
+            return;
+          }
+          if (!isNodeEmpty(childNode, { ignoreWhitespace, checkChildren })) {
+            isContentEmpty = false;
+          }
+        });
+        return isContentEmpty;
+      }
+      return false;
+    }
+    var import_state8 = require_state();
+    function isNodeSelection(value) {
+      return value instanceof import_state8.NodeSelection;
+    }
+    function isNodeViewSelected({
+      selection: selection2,
+      pos,
+      nodeSize: nodeSize2,
+      selectedOnTextSelection = false
+    }) {
+      const { from, to } = selection2;
+      if (from <= pos && to >= pos + nodeSize2) {
+        return true;
+      }
+      if (selectedOnTextSelection && isTextSelection(selection2) && from > pos && to < pos + nodeSize2) {
+        return true;
+      }
+      return false;
+    }
+    var MappablePosition = class _MappablePosition {
+      constructor(position) {
+        this.position = position;
+      }
+      /**
+       * Creates a MappablePosition from a JSON object.
+       */
+      static fromJSON(json2) {
+        return new _MappablePosition(json2.position);
+      }
+      /**
+       * Converts the MappablePosition to a JSON object.
+       */
+      toJSON() {
+        return {
+          position: this.position
+        };
+      }
+    };
+    function getUpdatedPosition(position, transaction) {
+      const mapResult = transaction.mapping.mapResult(position.position);
+      return {
+        position: new MappablePosition(mapResult.pos),
+        mapResult
+      };
+    }
+    function createMappablePosition(position) {
+      return new MappablePosition(position);
+    }
+    function posToDOMRect(view, from, to) {
+      const minPos = 0;
+      const maxPos = view.state.doc.content.size;
+      const resolvedFrom = minMax(from, minPos, maxPos);
+      const resolvedEnd = minMax(to, minPos, maxPos);
+      const start = view.coordsAtPos(resolvedFrom);
+      const end = view.coordsAtPos(resolvedEnd, -1);
+      const top2 = Math.min(start.top, end.top);
+      const bottom = Math.max(start.bottom, end.bottom);
+      const left = Math.min(start.left, end.left);
+      const right = Math.max(start.right, end.right);
+      const width = right - left;
+      const height = bottom - top2;
+      const x = left;
+      const y = top2;
+      const data2 = {
+        top: top2,
+        bottom,
+        left,
+        right,
+        width,
+        height,
+        x,
+        y
+      };
+      return {
+        ...data2,
+        toJSON: () => data2
+      };
+    }
+    function rewriteUnknownContentInner({
+      json: json2,
+      validMarks,
+      validNodes,
+      options: options3,
+      rewrittenContent = []
+    }) {
+      if (json2.marks && Array.isArray(json2.marks)) {
+        json2.marks = json2.marks.filter((mark) => {
+          if (mark === null || mark === void 0) {
+            return false;
+          }
+          const name2 = typeof mark === "string" ? mark : mark.type;
+          if (validMarks.has(name2)) {
+            return true;
+          }
+          rewrittenContent.push({
+            original: JSON.parse(JSON.stringify(mark)),
+            unsupported: name2
+          });
+          return false;
+        });
+      }
+      if (json2.content && Array.isArray(json2.content)) {
+        json2.content = json2.content.map((value) => {
+          if (value === null || value === void 0) {
+            return null;
+          }
+          return rewriteUnknownContentInner({
+            json: value,
+            validMarks,
+            validNodes,
+            options: options3,
+            rewrittenContent
+          }).json;
+        }).filter((a) => a !== null && a !== void 0);
+      }
+      if (json2.type && !validNodes.has(json2.type)) {
+        rewrittenContent.push({
+          original: JSON.parse(JSON.stringify(json2)),
+          unsupported: json2.type
+        });
+        if (json2.content && Array.isArray(json2.content) && (options3 == null ? void 0 : options3.fallbackToParagraph) !== false) {
+          json2.type = "paragraph";
+          return {
+            json: json2,
+            rewrittenContent
+          };
+        }
+        return {
+          json: null,
+          rewrittenContent
+        };
+      }
+      return { json: json2, rewrittenContent };
+    }
+    function rewriteUnknownContent(json2, schema, options3) {
+      return rewriteUnknownContentInner({
+        json: json2,
+        validNodes: new Set(Object.keys(schema.nodes)),
+        validMarks: new Set(Object.keys(schema.marks)),
+        options: options3
+      });
+    }
+    function canSetMark(state, tr, newMarkType) {
+      var _a2;
+      const { selection: selection2 } = tr;
+      let cursor2 = null;
+      if (isTextSelection(selection2)) {
+        cursor2 = selection2.$cursor;
+      }
+      if (cursor2) {
+        const currentMarks = (_a2 = state.storedMarks) != null ? _a2 : cursor2.marks();
+        const parentAllowsMarkType = cursor2.parent.type.allowsMarkType(newMarkType);
+        return parentAllowsMarkType && (!!newMarkType.isInSet(currentMarks) || !currentMarks.some((mark) => mark.type.excludes(newMarkType)));
+      }
+      const { ranges } = selection2;
+      return ranges.some(({ $from, $to }) => {
+        let someNodeSupportsMark = $from.depth === 0 ? state.doc.inlineContent && state.doc.type.allowsMarkType(newMarkType) : false;
+        state.doc.nodesBetween($from.pos, $to.pos, (node, _pos, parent) => {
+          if (someNodeSupportsMark) {
+            return false;
+          }
+          if (node.isInline) {
+            const parentAllowsMarkType = !parent || parent.type.allowsMarkType(newMarkType);
+            const currentMarksAllowMarkType = !!newMarkType.isInSet(node.marks) || !node.marks.some((otherMark) => otherMark.type.excludes(newMarkType));
+            someNodeSupportsMark = parentAllowsMarkType && currentMarksAllowMarkType;
+          }
+          return !someNodeSupportsMark;
+        });
+        return someNodeSupportsMark;
+      });
+    }
+    var setMark = (typeOrName, attributes = {}) => ({ tr, state, dispatch }) => {
+      const { selection: selection2 } = tr;
+      const { empty: empty2, ranges } = selection2;
+      const type = getMarkType(typeOrName, state.schema);
+      if (dispatch) {
+        if (empty2) {
+          const oldAttributes = getMarkAttributes(state, type);
+          tr.addStoredMark(
+            type.create({
+              ...oldAttributes,
+              ...attributes
+            })
+          );
+        } else {
+          ranges.forEach((range) => {
+            const from = range.$from.pos;
+            const to = range.$to.pos;
+            state.doc.nodesBetween(from, to, (node, pos) => {
+              const trimmedFrom = Math.max(pos, from);
+              const trimmedTo = Math.min(pos + node.nodeSize, to);
+              const someHasMark = node.marks.find((mark) => mark.type === type);
+              if (someHasMark) {
+                node.marks.forEach((mark) => {
+                  if (type === mark.type) {
+                    tr.addMark(
+                      trimmedFrom,
+                      trimmedTo,
+                      type.create({
+                        ...mark.attrs,
+                        ...attributes
+                      })
+                    );
+                  }
+                });
+              } else {
+                tr.addMark(trimmedFrom, trimmedTo, type.create(attributes));
+              }
+            });
+          });
+        }
+      }
+      return canSetMark(state, tr, type);
+    };
+    var setMeta = (key2, value) => ({ tr }) => {
+      tr.setMeta(key2, value);
+      return true;
+    };
+    var import_commands14 = require_commands();
+    var setNode = (typeOrName, attributes = {}) => ({ state, dispatch, chain }) => {
+      const type = getNodeType(typeOrName, state.schema);
+      let attributesToCopy;
+      if (state.selection.$anchor.sameParent(state.selection.$head)) {
+        attributesToCopy = state.selection.$anchor.parent.attrs;
+      }
+      if (!type.isTextblock) {
+        console.warn('[tiptap warn]: Currently "setNode()" only supports text block nodes.');
+        return false;
+      }
+      return chain().command(({ commands: commands2 }) => {
+        const canSetBlock = (0, import_commands14.setBlockType)(type, { ...attributesToCopy, ...attributes })(state);
+        if (canSetBlock) {
+          return true;
+        }
+        return commands2.clearNodes();
+      }).command(({ state: updatedState }) => {
+        return (0, import_commands14.setBlockType)(type, { ...attributesToCopy, ...attributes })(updatedState, dispatch);
+      }).run();
+    };
+    var import_state9 = require_state();
+    var setNodeSelection = (position) => ({ tr, dispatch }) => {
+      if (dispatch) {
+        const { doc: doc2 } = tr;
+        const from = minMax(position, 0, doc2.content.size);
+        const selection2 = import_state9.NodeSelection.create(doc2, from);
+        tr.setSelection(selection2);
+      }
+      return true;
+    };
+    var setTextDirection = (direction, position) => ({ tr, state, dispatch }) => {
+      const { selection: selection2 } = state;
+      let from;
+      let to;
+      if (typeof position === "number") {
+        from = position;
+        to = position;
+      } else if (position && "from" in position && "to" in position) {
+        from = position.from;
+        to = position.to;
+      } else {
+        from = selection2.from;
+        to = selection2.to;
+      }
+      if (dispatch) {
+        tr.doc.nodesBetween(from, to, (node, pos) => {
+          if (node.isText) {
+            return;
+          }
+          tr.setNodeMarkup(pos, void 0, {
+            ...node.attrs,
+            dir: direction
+          });
+        });
+      }
+      return true;
+    };
+    var import_state10 = require_state();
+    var setTextSelection = (position) => ({ tr, dispatch }) => {
+      if (dispatch) {
+        const { doc: doc2 } = tr;
+        const { from, to } = typeof position === "number" ? { from: position, to: position } : position;
+        const minPos = import_state10.TextSelection.atStart(doc2).from;
+        const maxPos = import_state10.TextSelection.atEnd(doc2).to;
+        const resolvedFrom = minMax(from, minPos, maxPos);
+        const resolvedEnd = minMax(to, minPos, maxPos);
+        const selection2 = import_state10.TextSelection.create(doc2, resolvedFrom, resolvedEnd);
+        tr.setSelection(selection2);
+      }
+      return true;
+    };
+    var import_schema_list2 = require_schema_list();
+    var sinkListItem = (typeOrName) => ({ state, dispatch }) => {
+      const type = getNodeType(typeOrName, state.schema);
+      return (0, import_schema_list2.sinkListItem)(type)(state, dispatch);
+    };
+    var import_state11 = require_state();
+    var import_transform6 = require_transform();
+    function ensureMarks(state, splittableMarks) {
+      const marks2 = state.storedMarks || state.selection.$to.parentOffset && state.selection.$from.marks();
+      if (marks2) {
+        const filteredMarks = marks2.filter((mark) => splittableMarks == null ? void 0 : splittableMarks.includes(mark.type.name));
+        state.tr.ensureMarks(filteredMarks);
+      }
+    }
+    var splitBlock = ({ keepMarks = true } = {}) => ({ tr, state, dispatch, editor }) => {
+      const { selection: selection2, doc: doc2 } = tr;
+      const { $from, $to } = selection2;
+      const extensionAttributes = editor.extensionManager.attributes;
+      const newAttributes = getSplittedAttributes(
+        extensionAttributes,
+        $from.node().type.name,
+        $from.node().attrs
+      );
+      if (selection2 instanceof import_state11.NodeSelection && selection2.node.isBlock) {
+        if (!$from.parentOffset || !(0, import_transform6.canSplit)(doc2, $from.pos)) {
+          return false;
+        }
+        if (dispatch) {
+          if (keepMarks) {
+            ensureMarks(state, editor.extensionManager.splittableMarks);
+          }
+          tr.split($from.pos).scrollIntoView();
+        }
+        return true;
+      }
+      if (!$from.parent.isBlock) {
+        return false;
+      }
+      const atEnd = $to.parentOffset === $to.parent.content.size;
+      const deflt = $from.depth === 0 ? void 0 : defaultBlockAt($from.node(-1).contentMatchAt($from.indexAfter(-1)));
+      let types4 = atEnd && deflt ? [
+        {
+          type: deflt,
+          attrs: newAttributes
+        }
+      ] : void 0;
+      let can = (0, import_transform6.canSplit)(tr.doc, tr.mapping.map($from.pos), 1, types4);
+      if (!types4 && !can && (0, import_transform6.canSplit)(tr.doc, tr.mapping.map($from.pos), 1, deflt ? [{ type: deflt }] : void 0)) {
+        can = true;
+        types4 = deflt ? [
+          {
+            type: deflt,
+            attrs: newAttributes
+          }
+        ] : void 0;
+      }
+      if (dispatch) {
+        if (can) {
+          if (selection2 instanceof import_state11.TextSelection) {
+            tr.deleteSelection();
+          }
+          tr.split(tr.mapping.map($from.pos), 1, types4);
+          if (deflt && !atEnd && !$from.parentOffset && $from.parent.type !== deflt) {
+            const first2 = tr.mapping.map($from.before());
+            const $first = tr.doc.resolve(first2);
+            if ($from.node(-1).canReplaceWith($first.index(), $first.index() + 1, deflt)) {
+              tr.setNodeMarkup(tr.mapping.map($from.before()), deflt);
+            }
+          }
+        }
+        if (keepMarks) {
+          ensureMarks(state, editor.extensionManager.splittableMarks);
+        }
+        tr.scrollIntoView();
+      }
+      return can;
+    };
+    var import_model8 = require_model();
+    var import_state12 = require_state();
+    var import_transform7 = require_transform();
+    var splitListItem = (typeOrName, overrideAttrs = {}) => ({ tr, state, dispatch, editor }) => {
+      var _a2;
+      const type = getNodeType(typeOrName, state.schema);
+      const { $from, $to } = state.selection;
+      const node = state.selection.node;
+      if (node && node.isBlock || $from.depth < 2 || !$from.sameParent($to)) {
+        return false;
+      }
+      const grandParent = $from.node(-1);
+      if (grandParent.type !== type) {
+        return false;
+      }
+      const extensionAttributes = editor.extensionManager.attributes;
+      if ($from.parent.content.size === 0 && $from.node(-1).childCount === $from.indexAfter(-1)) {
+        if ($from.depth === 2 || $from.node(-3).type !== type || $from.index(-2) !== $from.node(-2).childCount - 1) {
+          return false;
+        }
+        if (dispatch) {
+          let wrap2 = import_model8.Fragment.empty;
+          const depthBefore = $from.index(-1) ? 1 : $from.index(-2) ? 2 : 3;
+          for (let d = $from.depth - depthBefore; d >= $from.depth - 3; d -= 1) {
+            wrap2 = import_model8.Fragment.from($from.node(d).copy(wrap2));
+          }
+          const depthAfter = (
+            // oxlint-disable-next-line no-nested-ternary
+            $from.indexAfter(-1) < $from.node(-2).childCount ? 1 : $from.indexAfter(-2) < $from.node(-3).childCount ? 2 : 3
+          );
+          const newNextTypeAttributes2 = {
+            ...getSplittedAttributes(extensionAttributes, $from.node().type.name, $from.node().attrs),
+            ...overrideAttrs
+          };
+          const nextType2 = ((_a2 = type.contentMatch.defaultType) == null ? void 0 : _a2.createAndFill(newNextTypeAttributes2)) || void 0;
+          wrap2 = wrap2.append(import_model8.Fragment.from(type.createAndFill(null, nextType2) || void 0));
+          const start = $from.before($from.depth - (depthBefore - 1));
+          tr.replace(start, $from.after(-depthAfter), new import_model8.Slice(wrap2, 4 - depthBefore, 0));
+          let sel = -1;
+          tr.doc.nodesBetween(start, tr.doc.content.size, (n, pos) => {
+            if (sel > -1) {
+              return false;
+            }
+            if (n.isTextblock && n.content.size === 0) {
+              sel = pos + 1;
+            }
+          });
+          if (sel > -1) {
+            tr.setSelection(import_state12.TextSelection.near(tr.doc.resolve(sel)));
+          }
+          tr.scrollIntoView();
+        }
+        return true;
+      }
+      const nextType = $to.pos === $from.end() ? grandParent.contentMatchAt(0).defaultType : null;
+      const newTypeAttributes = {
+        ...getSplittedAttributes(extensionAttributes, grandParent.type.name, grandParent.attrs),
+        ...overrideAttrs
+      };
+      const newNextTypeAttributes = {
+        ...getSplittedAttributes(extensionAttributes, $from.node().type.name, $from.node().attrs),
+        ...overrideAttrs
+      };
+      tr.delete($from.pos, $to.pos);
+      const types4 = nextType ? [
+        { type, attrs: newTypeAttributes },
+        { type: nextType, attrs: newNextTypeAttributes }
+      ] : [{ type, attrs: newTypeAttributes }];
+      if (!(0, import_transform7.canSplit)(tr.doc, $from.pos, 2)) {
+        return false;
+      }
+      if (dispatch) {
+        const { selection: selection2, storedMarks } = state;
+        const { splittableMarks } = editor.extensionManager;
+        const marks2 = storedMarks || selection2.$to.parentOffset && selection2.$from.marks();
+        tr.split($from.pos, 2, types4).scrollIntoView();
+        if (!marks2 || !dispatch) {
+          return true;
+        }
+        const filteredMarks = marks2.filter((mark) => splittableMarks.includes(mark.type.name));
+        tr.ensureMarks(filteredMarks);
+      }
+      return true;
+    };
+    var import_state13 = require_state();
+    var import_transform8 = require_transform();
+    function normalizeListType(type) {
+      return !type || type === "1" ? null : type;
+    }
+    function areListTypesCompatible(typeA, typeB) {
+      return normalizeListType(typeA) === normalizeListType(typeB);
+    }
+    var joinListBackwards = (tr, listType) => {
+      const list = findParentNode((node) => node.type === listType)(tr.selection);
+      if (!list) {
+        return true;
+      }
+      const before = tr.doc.resolve(Math.max(0, list.pos - 1)).before(list.depth);
+      if (before === void 0) {
+        return true;
+      }
+      const nodeBefore = tr.doc.nodeAt(before);
+      const canJoinBackwards = list.node.type === (nodeBefore == null ? void 0 : nodeBefore.type) && (0, import_transform8.canJoin)(tr.doc, list.pos);
+      if (!canJoinBackwards) {
+        return true;
+      }
+      if (!areListTypesCompatible(list.node.attrs.type, nodeBefore == null ? void 0 : nodeBefore.attrs.type)) {
+        return true;
+      }
+      tr.join(list.pos);
+      return true;
+    };
+    var joinListForwards = (tr, listType) => {
+      const list = findParentNode((node) => node.type === listType)(tr.selection);
+      if (!list) {
+        return true;
+      }
+      const after = tr.doc.resolve(list.start).after(list.depth);
+      if (after === void 0) {
+        return true;
+      }
+      const nodeAfter = tr.doc.nodeAt(after);
+      const canJoinForwards = list.node.type === (nodeAfter == null ? void 0 : nodeAfter.type) && (0, import_transform8.canJoin)(tr.doc, after);
+      if (!canJoinForwards) {
+        return true;
+      }
+      if (!areListTypesCompatible(list.node.attrs.type, nodeAfter == null ? void 0 : nodeAfter.attrs.type)) {
+        return true;
+      }
+      tr.join(after);
+      return true;
+    };
+    function createInnerSelectionForWholeDocList(tr) {
+      const doc2 = tr.doc;
+      const list = doc2.firstChild;
+      if (!list) {
+        return null;
+      }
+      const $start = doc2.resolve(1);
+      const $end = doc2.resolve(list.nodeSize - 1);
+      return import_state13.TextSelection.between($start, $end);
+    }
+    var toggleList = (listTypeOrName, itemTypeOrName, keepMarks, attributes = {}) => ({ editor, tr, state, dispatch, chain, commands: commands2, can }) => {
+      const { extensions: extensions2, splittableMarks } = editor.extensionManager;
+      const listType = getNodeType(listTypeOrName, state.schema);
+      const itemType = getNodeType(itemTypeOrName, state.schema);
+      const { selection: selection2, storedMarks } = state;
+      const { $from, $to } = selection2;
+      const range = $from.blockRange($to);
+      const marks2 = storedMarks || selection2.$to.parentOffset && selection2.$from.marks();
+      if (!range) {
+        return false;
+      }
+      const parentList = findParentNode((node) => isList2(node.type.name, extensions2))(selection2);
+      const isAllSelection = selection2.from === 0 && selection2.to === state.doc.content.size;
+      const topLevelNodes = state.doc.content.content;
+      const soleTopLevelNode = topLevelNodes.length === 1 ? topLevelNodes[0] : null;
+      const allSelectionList = isAllSelection && soleTopLevelNode && isList2(soleTopLevelNode.type.name, extensions2) ? {
+        node: soleTopLevelNode,
+        pos: 0,
+        depth: 0
+      } : null;
+      const currentList = parentList != null ? parentList : allSelectionList;
+      const isInsideExistingList = !!parentList && range.depth >= 1 && range.depth - parentList.depth <= 1;
+      const hasWholeDocSelectedList = !!allSelectionList;
+      if ((isInsideExistingList || hasWholeDocSelectedList) && currentList) {
+        if (currentList.node.type === listType) {
+          if (isAllSelection && hasWholeDocSelectedList) {
+            return chain().command(({ tr: trx, dispatch: disp }) => {
+              const nextSelection = createInnerSelectionForWholeDocList(trx);
+              if (!nextSelection) {
+                return false;
+              }
+              trx.setSelection(nextSelection);
+              if (disp) {
+                disp(trx);
+              }
+              return true;
+            }).liftListItem(itemType).run();
+          }
+          return commands2.liftListItem(itemType);
+        }
+        if (isList2(currentList.node.type.name, extensions2) && listType.validContent(currentList.node.content)) {
+          return chain().command(() => {
+            tr.setNodeMarkup(currentList.pos, listType);
+            return true;
+          }).command(() => joinListBackwards(tr, listType)).command(() => joinListForwards(tr, listType)).run();
+        }
+      }
+      if (!keepMarks || !marks2 || !dispatch) {
+        return chain().command(() => {
+          const canWrapInList = can().wrapInList(listType, attributes);
+          if (canWrapInList) {
+            return true;
+          }
+          return commands2.clearNodes();
+        }).wrapInList(listType, attributes).command(() => joinListBackwards(tr, listType)).command(() => joinListForwards(tr, listType)).run();
+      }
+      return chain().command(() => {
+        const canWrapInList = can().wrapInList(listType, attributes);
+        const filteredMarks = marks2.filter((mark) => splittableMarks.includes(mark.type.name));
+        tr.ensureMarks(filteredMarks);
+        if (canWrapInList) {
+          return true;
+        }
+        return commands2.clearNodes();
+      }).wrapInList(listType, attributes).command(() => joinListBackwards(tr, listType)).command(() => joinListForwards(tr, listType)).run();
+    };
+    var toggleMark = (typeOrName, attributes = {}, options3 = {}) => ({ state, commands: commands2 }) => {
+      const { extendEmptyMarkRange = false } = options3;
+      const type = getMarkType(typeOrName, state.schema);
+      const isActive2 = isMarkActive(state, type, attributes);
+      if (isActive2) {
+        return commands2.unsetMark(type, { extendEmptyMarkRange });
+      }
+      return commands2.setMark(type, attributes);
+    };
+    var toggleNode = (typeOrName, toggleTypeOrName, attributes = {}) => ({ state, commands: commands2 }) => {
+      const type = getNodeType(typeOrName, state.schema);
+      const toggleType = getNodeType(toggleTypeOrName, state.schema);
+      const isActive2 = isNodeActive(state, type, attributes);
+      let attributesToCopy;
+      if (state.selection.$anchor.sameParent(state.selection.$head)) {
+        attributesToCopy = state.selection.$anchor.parent.attrs;
+      }
+      if (isActive2) {
+        return commands2.setNode(toggleType, attributesToCopy);
+      }
+      return commands2.setNode(type, { ...attributesToCopy, ...attributes });
+    };
+    var toggleWrap = (typeOrName, attributes = {}) => ({ state, commands: commands2 }) => {
+      const type = getNodeType(typeOrName, state.schema);
+      const isActive2 = isNodeActive(state, type, attributes);
+      if (isActive2) {
+        return commands2.lift(type);
+      }
+      return commands2.wrapIn(type, attributes);
+    };
+    var undoInputRule = () => ({ state, dispatch }) => {
+      const plugins = state.plugins;
+      for (let i = 0; i < plugins.length; i += 1) {
+        const plugin = plugins[i];
+        let undoable;
+        if (plugin.spec.isInputRules && (undoable = plugin.getState(state))) {
+          if (dispatch) {
+            const tr = state.tr;
+            const toUndo = undoable.transform;
+            for (let j = toUndo.steps.length - 1; j >= 0; j -= 1) {
+              tr.step(toUndo.steps[j].invert(toUndo.docs[j]));
+            }
+            if (undoable.text) {
+              const marks2 = tr.doc.resolve(undoable.from).marks();
+              tr.replaceWith(undoable.from, undoable.to, state.schema.text(undoable.text, marks2));
+            } else {
+              tr.delete(undoable.from, undoable.to);
+            }
+          }
+          return true;
+        }
+      }
+      return false;
+    };
+    var unsetAllMarks = (options3 = {}) => ({ tr, dispatch, editor }) => {
+      const { ignoreClearable = false } = options3;
+      const { selection: selection2 } = tr;
+      const { empty: empty2, ranges } = selection2;
+      if (empty2) {
+        return true;
+      }
+      const { nonClearableMarks } = editor.extensionManager;
+      if (dispatch) {
+        const clearableMarkTypes = Object.values(editor.schema.marks).filter(
+          (markType) => ignoreClearable || !nonClearableMarks.includes(markType.name)
+        );
+        ranges.forEach((range) => {
+          for (const markType of clearableMarkTypes) {
+            tr.removeMark(range.$from.pos, range.$to.pos, markType);
+          }
+        });
+      }
+      return true;
+    };
+    var unsetMark = (typeOrName, options3 = {}) => ({ tr, state, dispatch }) => {
+      var _a2;
+      const { extendEmptyMarkRange = false } = options3;
+      const { selection: selection2 } = tr;
+      const type = getMarkType(typeOrName, state.schema);
+      const { $from, empty: empty2, ranges } = selection2;
+      if (!dispatch) {
+        return true;
+      }
+      if (empty2 && extendEmptyMarkRange) {
+        let { from, to } = selection2;
+        const attrs = (_a2 = $from.marks().find((mark) => mark.type === type)) == null ? void 0 : _a2.attrs;
+        const range = getMarkRange($from, type, attrs);
+        if (range) {
+          from = range.from;
+          to = range.to;
+        }
+        tr.removeMark(from, to, type);
+      } else {
+        ranges.forEach((range) => {
+          tr.removeMark(range.$from.pos, range.$to.pos, type);
+        });
+      }
+      tr.removeStoredMark(type);
+      return true;
+    };
+    var unsetTextDirection = (position) => ({ tr, state, dispatch }) => {
+      const { selection: selection2 } = state;
+      let from;
+      let to;
+      if (typeof position === "number") {
+        from = position;
+        to = position;
+      } else if (position && "from" in position && "to" in position) {
+        from = position.from;
+        to = position.to;
+      } else {
+        from = selection2.from;
+        to = selection2.to;
+      }
+      if (dispatch) {
+        tr.doc.nodesBetween(from, to, (node, pos) => {
+          if (node.isText) {
+            return;
+          }
+          const newAttrs = { ...node.attrs };
+          delete newAttrs.dir;
+          tr.setNodeMarkup(pos, void 0, newAttrs);
+        });
+      }
+      return true;
+    };
+    var updateAttributes = (typeOrName, attributes = {}) => ({ tr, state, dispatch }) => {
+      let nodeType = null;
+      let markType = null;
+      const schemaType = getSchemaTypeNameByName(
+        typeof typeOrName === "string" ? typeOrName : typeOrName.name,
+        state.schema
+      );
+      if (!schemaType) {
+        return false;
+      }
+      if (schemaType === "node") {
+        nodeType = getNodeType(typeOrName, state.schema);
+      }
+      if (schemaType === "mark") {
+        markType = getMarkType(typeOrName, state.schema);
+      }
+      let canUpdate = false;
+      tr.selection.ranges.forEach((range) => {
+        const from = range.$from.pos;
+        const to = range.$to.pos;
+        let lastPos;
+        let lastNode;
+        let trimmedFrom;
+        let trimmedTo;
+        if (tr.selection.empty) {
+          state.doc.nodesBetween(from, to, (node, pos) => {
+            if (nodeType && nodeType === node.type) {
+              canUpdate = true;
+              trimmedFrom = Math.max(pos, from);
+              trimmedTo = Math.min(pos + node.nodeSize, to);
+              lastPos = pos;
+              lastNode = node;
+            }
+          });
+        } else {
+          state.doc.nodesBetween(from, to, (node, pos) => {
+            if (pos < from && nodeType && nodeType === node.type) {
+              canUpdate = true;
+              trimmedFrom = Math.max(pos, from);
+              trimmedTo = Math.min(pos + node.nodeSize, to);
+              lastPos = pos;
+              lastNode = node;
+            }
+            if (pos >= from && pos <= to) {
+              if (nodeType && nodeType === node.type) {
+                canUpdate = true;
+                if (dispatch) {
+                  tr.setNodeMarkup(pos, void 0, {
+                    ...node.attrs,
+                    ...attributes
+                  });
+                }
+              }
+              if (markType && node.marks.length) {
+                node.marks.forEach((mark) => {
+                  if (markType === mark.type) {
+                    canUpdate = true;
+                    if (dispatch) {
+                      const trimmedFrom2 = Math.max(pos, from);
+                      const trimmedTo2 = Math.min(pos + node.nodeSize, to);
+                      tr.addMark(
+                        trimmedFrom2,
+                        trimmedTo2,
+                        markType.create({
+                          ...mark.attrs,
+                          ...attributes
+                        })
+                      );
+                    }
+                  }
+                });
+              }
+            }
+          });
+        }
+        if (lastNode) {
+          if (lastPos !== void 0 && dispatch) {
+            tr.setNodeMarkup(lastPos, void 0, {
+              ...lastNode.attrs,
+              ...attributes
+            });
+          }
+          if (markType && lastNode.marks.length) {
+            lastNode.marks.forEach((mark) => {
+              if (markType === mark.type && dispatch) {
+                tr.addMark(
+                  trimmedFrom,
+                  trimmedTo,
+                  markType.create({
+                    ...mark.attrs,
+                    ...attributes
+                  })
+                );
+              }
+            });
+          }
+        }
+      });
+      return canUpdate;
+    };
+    var import_commands15 = require_commands();
+    var wrapIn = (typeOrName, attributes = {}) => ({ state, dispatch }) => {
+      const type = getNodeType(typeOrName, state.schema);
+      return (0, import_commands15.wrapIn)(type, attributes)(state, dispatch);
+    };
+    var import_schema_list3 = require_schema_list();
+    var wrapInList = (typeOrName, attributes = {}) => ({ state, dispatch }) => {
+      const type = getNodeType(typeOrName, state.schema);
+      return (0, import_schema_list3.wrapInList)(type, attributes)(state, dispatch);
+    };
+    var import_state25 = require_state();
+    var import_view = require_view();
     var EventEmitter = class {
       constructor() {
         this.callbacks = {};
       }
       on(event, fn) {
-        if (!this.callbacks[event]) this.callbacks[event] = [];
+        if (!this.callbacks[event]) {
+          this.callbacks[event] = [];
+        }
         this.callbacks[event].push(fn);
         return this;
       }
       emit(event, ...args) {
         const callbacks = this.callbacks[event];
-        if (callbacks) callbacks.forEach((callback) => callback.apply(this, args));
+        if (callbacks) {
+          callbacks.forEach((callback) => callback.apply(this, args));
+        }
         return this;
       }
       off(event, fn) {
         const callbacks = this.callbacks[event];
         if (callbacks) {
-          if (fn) this.callbacks[event] = callbacks.filter((callback) => callback !== fn);
-          else delete this.callbacks[event];
+          if (fn) {
+            this.callbacks[event] = callbacks.filter((callback) => callback !== fn);
+          } else {
+            delete this.callbacks[event];
+          }
         }
         return this;
       }
@@ -16431,480 +16174,55 @@ var require_dist11 = __commonJS({
         this.callbacks = {};
       }
     };
-    var isDev = typeof process !== "undefined" && false;
-    function isWidgetDecoration(decoration) {
-      return decoration.kind === "widget";
-    }
-    function decorationsToPMDecorations(decorations2, extensionName) {
-      const pmDecorations = [];
-      const widgetKeys = /* @__PURE__ */ new Set();
-      for (const decoration of decorations2) {
-        if (decoration.kind === "widget") {
-          if (isWidgetDecoration(decoration)) widgetKeys.add(decoration.key);
-        }
-        pmDecorations.push(decoration.toPMDecoration(extensionName));
-      }
-      return {
-        decorations: pmDecorations,
-        widgetKeys
-      };
-    }
-    function buildDecorationSet(doc2, decorations2, extensionName) {
-      const { decorations: pmDecorations, widgetKeys } = decorationsToPMDecorations(decorations2, extensionName);
-      return {
-        set: _tiptap_pm_view.DecorationSet.create(doc2, pmDecorations),
-        widgetKeys
-      };
-    }
-    function rangeOwnsPosition({ position, from, to, docSize }) {
-      if (position < from) return false;
-      if (position < to) return true;
-      return position === to && to === docSize;
-    }
-    function filterOutOfRangeDecorations({ decorations: decorations2, from, to, docSize, extensionName, warnedExtensions }) {
-      return decorations2.filter((decoration) => {
-        if (rangeOwnsPosition({
-          position: decoration.anchor,
-          from,
-          to,
-          docSize
-        })) return true;
-        if (decoration.anchor === to) return false;
-        if (!warnedExtensions.has(extensionName)) {
-          warnedExtensions.add(extensionName);
-          console.warn(`[tiptap warn]: Extension "${extensionName}" returned a decoration outside the requested range [${from}, ${to}). It was ignored.`);
-        }
-        return false;
-      });
-    }
-    function widgetKeyOf(decoration) {
-      var _decoration$spec;
-      const key2 = (_decoration$spec = decoration.spec) === null || _decoration$spec === void 0 ? void 0 : _decoration$spec.key;
-      return typeof key2 === "string" ? key2 : void 0;
-    }
-    function findDuplicateWidgetKeys(decorationSet) {
-      const extensionsByKey = /* @__PURE__ */ new Map();
-      const counts = /* @__PURE__ */ new Map();
-      for (const decoration of decorationSet.find()) {
-        var _extensionName, _extensionsByKey$get, _counts$get;
-        const key2 = widgetKeyOf(decoration);
-        if (!key2) continue;
-        const extension = (_extensionName = decoration.spec.extensionName) !== null && _extensionName !== void 0 ? _extensionName : "unknown";
-        const extensions = (_extensionsByKey$get = extensionsByKey.get(key2)) !== null && _extensionsByKey$get !== void 0 ? _extensionsByKey$get : /* @__PURE__ */ new Set();
-        extensions.add(extension);
-        extensionsByKey.set(key2, extensions);
-        counts.set(key2, ((_counts$get = counts.get(key2)) !== null && _counts$get !== void 0 ? _counts$get : 0) + 1);
-      }
-      return Array.from(extensionsByKey, ([key2, extensions]) => ({
-        key: key2,
-        extensions
-      })).filter(({ key: key2 }) => {
-        var _counts$get2;
-        return ((_counts$get2 = counts.get(key2)) !== null && _counts$get2 !== void 0 ? _counts$get2 : 0) > 1;
-      });
-    }
-    function isAttrStep(step) {
-      return step.jsonID === "attr";
-    }
-    function hasResolvableChangedRange(step) {
-      let hasMappedRange = false;
-      step.getMap().forEach(() => {
-        hasMappedRange = true;
-      });
-      if (hasMappedRange || isAttrStep(step)) return true;
-      const positionalStep = step;
-      return typeof positionalStep.from === "number" && typeof positionalStep.to === "number";
-    }
-    function blockRangeFor(doc2, changed) {
-      let from = null;
-      let to = 0;
-      let nodeStart2 = 0;
-      for (let index = 0; index < doc2.childCount; index += 1) {
-        if (nodeStart2 > changed.to) break;
-        const nodeEnd = nodeStart2 + doc2.child(index).nodeSize;
-        if (nodeEnd >= changed.from) {
-          if (from === null) from = nodeStart2;
-          to = nodeEnd;
-        }
-        nodeStart2 = nodeEnd;
-      }
-      return from === null ? null : {
-        from,
-        to
-      };
-    }
-    function getRebuildRanges(tr, doc2) {
-      if (tr.steps.some((step) => !hasResolvableChangedRange(step))) return { type: "full" };
-      const newRanges = getChangedRanges(tr).map(({ newRange }) => newRange);
-      tr.steps.forEach((step, index) => {
-        if (!isAttrStep(step)) return;
-        const mapping = tr.mapping.slice(index);
-        newRanges.push({
-          from: mapping.map(step.pos, -1),
-          to: mapping.map(step.pos + 1)
-        });
-      });
-      const ranges = [];
-      for (const newRange of newRanges) {
-        const blockRange = blockRangeFor(doc2, newRange);
-        if (blockRange) ranges.push(blockRange);
-      }
-      ranges.sort((a, b) => a.from - b.from);
-      const merged = [];
-      for (const range of ranges) {
-        const last2 = merged[merged.length - 1];
-        if (last2 && range.from <= last2.to) last2.to = Math.max(last2.to, range.to);
-        else merged.push({ ...range });
-      }
-      return {
-        type: "ranges",
-        ranges: merged
-      };
-    }
-    function mapDecorationSet(set, mapping, doc2, widgetKeys) {
-      return set.map(mapping, doc2, { onRemove: (removedSpec) => {
-        const key2 = removedSpec === null || removedSpec === void 0 ? void 0 : removedSpec.key;
-        if (typeof key2 === "string") widgetKeys.delete(key2);
-      } });
-    }
-    function mapDecorations(name2, previous, tr) {
-      var _previous$decorationS, _previous$widgetKeysB;
-      const previousSet = (_previous$decorationS = previous.decorationSetsByExtension[name2]) !== null && _previous$decorationS !== void 0 ? _previous$decorationS : _tiptap_pm_view.DecorationSet.empty;
-      const widgetKeys = new Set((_previous$widgetKeysB = previous.widgetKeysByExtension[name2]) !== null && _previous$widgetKeysB !== void 0 ? _previous$widgetKeysB : []);
-      return {
-        set: mapDecorationSet(previousSet, tr.mapping, tr.doc, widgetKeys),
-        widgetKeys
-      };
-    }
-    function mergeDecorationSets(doc2, decorationSetsByExtension) {
-      const allDecorations = Object.values(decorationSetsByExtension).flatMap((set) => set.find());
-      return _tiptap_pm_view.DecorationSet.create(doc2, allDecorations);
-    }
-    function unionWidgetKeys(widgetKeysByExtension) {
-      const merged = /* @__PURE__ */ new Set();
-      for (const keys2 of Object.values(widgetKeysByExtension)) for (const key2 of keys2) merged.add(key2);
-      return merged;
-    }
-    function validateDecorationSpec(name2, spec) {
-      var _update;
-      switch ((_update = spec.update) !== null && _update !== void 0 ? _update : "document") {
-        case "document":
-          if (spec.createInRange) throw new Error(`[tiptap error]: Extension "${name2}" provides createInRange() but does not use the "changedRanges" decoration update strategy.`);
-          return;
-        case "changedRanges":
-          if (!spec.createInRange) throw new Error(`[tiptap error]: Extension "${name2}" uses the "changedRanges" decoration update strategy but does not provide createInRange().`);
-          return;
-        case "manual":
-          if (spec.createInRange) throw new Error(`[tiptap error]: Extension "${name2}" uses the "manual" decoration update strategy, which is not compatible with createInRange(). createInRange() requires the "changedRanges" strategy.`);
-          if (spec.shouldUpdate) throw new Error(`[tiptap error]: Extension "${name2}" cannot combine the "manual" decoration update strategy with shouldUpdate().`);
-          return;
-        default:
-          throw new Error(`[tiptap error]: Extension "${name2}" uses an unknown decoration update strategy. Expected "document", "changedRanges", or "manual".`);
-      }
-    }
-    function shouldRecomputeDecoration(spec, props, forced) {
-      if (forced) return true;
-      if (spec.update === "manual") return false;
-      return spec.shouldUpdate ? spec.shouldUpdate(props) : props.tr.docChanged;
-    }
-    var EMPTY_KEYS = /* @__PURE__ */ new Set();
-    function liveWidgetKeys(editor) {
-      var _editor$extensionMana, _editor$extensionMana2;
-      return (_editor$extensionMana = (_editor$extensionMana2 = editor.extensionManager) === null || _editor$extensionMana2 === void 0 || (_editor$extensionMana2 = _editor$extensionMana2.decorationManager) === null || _editor$extensionMana2 === void 0 ? void 0 : _editor$extensionMana2.liveWidgetKeys()) !== null && _editor$extensionMana !== void 0 ? _editor$extensionMana : EMPTY_KEYS;
-    }
-    var DecorationManager = class {
-      constructor(options3) {
-        this.warnedWidgetKeys = /* @__PURE__ */ new Set();
-        this.warnedOutOfRangeExtensions = /* @__PURE__ */ new Set();
-        this.handleBeforeTransaction = ({ nextState }) => {
-          const state = DECORATION_MANAGER_PLUGIN_KEY.getState(nextState);
-          if (state) this.warnDuplicateWidgetKeys(state);
-        };
-        this.editor = options3.editor;
-        this.entries = this.resolveEntries(options3.entries);
-        this.entries.forEach(({ name: name2, spec }) => validateDecorationSpec(name2, spec));
-        this.plugin = this.entries.length > 0 ? this.createPlugin() : null;
-        this.editor.on("beforeTransaction", this.handleBeforeTransaction);
-      }
-      destroy() {
-        this.editor.off("beforeTransaction", this.handleBeforeTransaction);
-      }
-      /**
-      * Returns the set of live widget keys from all decoration extensions.
-      * @returns A readonly set of widget keys
-      */
-      liveWidgetKeys() {
-        var _DECORATION_MANAGER_P, _DECORATION_MANAGER_P2;
-        return (_DECORATION_MANAGER_P = (_DECORATION_MANAGER_P2 = DECORATION_MANAGER_PLUGIN_KEY.getState(this.editor.state)) === null || _DECORATION_MANAGER_P2 === void 0 ? void 0 : _DECORATION_MANAGER_P2.widgetKeys) !== null && _DECORATION_MANAGER_P !== void 0 ? _DECORATION_MANAGER_P : EMPTY_KEYS;
-      }
-      /**
-      * The mounted editor view, or `null` when destroyed. Decoration callbacks
-      * must never receive the placeholder view `editor.view` falls back to.
-      * @returns The mounted editor view, or `null`
-      */
-      get mountedView() {
-        return this.editor.isDestroyed ? null : this.editor.view;
-      }
-      /**
-      * Resolves decoration entries by calling the addDecorations function for each extension entry.
-      * @param entries The decoration manager entries to resolve
-      * @returns An array of resolved decoration entries
-      */
-      resolveEntries(entries) {
-        const resolved = [];
-        for (const { name: name2, addDecorations } of entries) {
-          const spec = addDecorations();
-          if (spec) resolved.push({
-            name: name2,
-            spec
-          });
-        }
-        return resolved;
-      }
-      /**
-      * Creates the ProseMirror plugin for managing decorations.
-      * @returns A ProseMirror plugin with state management
-      */
-      createPlugin() {
-        const { editor, entries } = this;
-        return new _tiptap_pm_state.Plugin({
-          key: DECORATION_MANAGER_PLUGIN_KEY,
-          state: {
-            init: (_config, state) => {
-              const decorationSetsByExtension = {};
-              const widgetKeysByExtension = {};
-              for (const { name: name2, spec } of entries) {
-                const { set, widgetKeys } = this.buildFullSet(name2, spec, state);
-                decorationSetsByExtension[name2] = set;
-                widgetKeysByExtension[name2] = widgetKeys;
-              }
-              const managerState = {
-                decorationSetsByExtension,
-                widgetKeysByExtension,
-                mergedDecorationSet: this.buildMergedSet(state.doc, decorationSetsByExtension),
-                widgetKeys: unionWidgetKeys(widgetKeysByExtension)
-              };
-              this.warnDuplicateWidgetKeys(managerState);
-              return managerState;
-            },
-            apply: (tr, previous, oldState, newState) => {
-              const meta2 = tr.getMeta(DECORATION_MANAGER_PLUGIN_KEY);
-              const forceAll = (meta2 === null || meta2 === void 0 ? void 0 : meta2.type) === "force" && !meta2.name;
-              const forceName = (meta2 === null || meta2 === void 0 ? void 0 : meta2.type) === "force" ? meta2.name : void 0;
-              const decorationSetsByExtension = {};
-              const widgetKeysByExtension = {};
-              const recomputedNames = /* @__PURE__ */ new Set();
-              runInDecorationApplyScope(editor, () => {
-                for (const { name: name2, spec } of entries) {
-                  const forced = forceAll || forceName === name2;
-                  if (!shouldRecomputeDecoration(spec, {
-                    editor,
-                    tr,
-                    oldState,
-                    newState
-                  }, forced)) {
-                    const result = mapDecorations(name2, previous, tr);
-                    decorationSetsByExtension[name2] = result.set;
-                    widgetKeysByExtension[name2] = result.widgetKeys;
-                  } else if (spec.update === "changedRanges" && tr.docChanged && !forced) {
-                    const result = this.applyChangedRangesRecompute(name2, spec, previous, tr, newState);
-                    decorationSetsByExtension[name2] = result.set;
-                    widgetKeysByExtension[name2] = result.widgetKeys;
-                    recomputedNames.add(name2);
-                  } else {
-                    const { set, widgetKeys } = this.buildFullSet(name2, spec, newState);
-                    decorationSetsByExtension[name2] = set;
-                    widgetKeysByExtension[name2] = widgetKeys;
-                    recomputedNames.add(name2);
-                  }
-                }
-              });
-              if (recomputedNames.size === 0 && !tr.docChanged) return previous;
-              return {
-                decorationSetsByExtension,
-                widgetKeysByExtension,
-                mergedDecorationSet: this.mergeAfterApply({
-                  entries,
-                  previous,
-                  tr,
-                  decorationSetsByExtension,
-                  recomputedNames
-                }),
-                widgetKeys: unionWidgetKeys(widgetKeysByExtension)
-              };
-            }
-          },
-          props: { decorations(state) {
-            var _DECORATION_MANAGER_P3, _DECORATION_MANAGER_P4;
-            return (_DECORATION_MANAGER_P3 = (_DECORATION_MANAGER_P4 = DECORATION_MANAGER_PLUGIN_KEY.getState(state)) === null || _DECORATION_MANAGER_P4 === void 0 ? void 0 : _DECORATION_MANAGER_P4.mergedDecorationSet) !== null && _DECORATION_MANAGER_P3 !== void 0 ? _DECORATION_MANAGER_P3 : _tiptap_pm_view.DecorationSet.empty;
-          } }
-        });
-      }
-      /**
-      * Applies changed ranges recomputation to a decoration set, dropping stale decorations and rebuilding only the touched blocks.
-      * @param name The name of the decoration extension
-      * @param spec The decoration spec
-      * @param previous The previous decoration manager state
-      * @param tr The transaction to apply
-      * @param newState The new editor state
-      * @returns The updated decoration set and widget keys
-      */
-      applyChangedRangesRecompute(name2, spec, previous, tr, newState) {
-        const resolution = getRebuildRanges(tr, newState.doc);
-        if (resolution.type === "full") return this.buildFullSet(name2, spec, newState);
-        return this.rebuildRanges(name2, spec, previous, tr, newState, resolution.ranges);
-      }
-      /**
-      * Rebuilds decorations for the changed block ranges: maps the previous set
-      * forward, then for each range removes stale decorations, calls
-      * `createInRange`, and adds the new ones while syncing widget keys.
-      * @param name The extension name.
-      * @param spec The decoration spec.
-      * @param previous The previous decoration manager state.
-      * @param tr The transaction to apply.
-      * @param newState The new editor state.
-      * @param ranges The block ranges to rebuild.
-      * @returns The updated decoration set and widget keys.
-      */
-      rebuildRanges(name2, spec, previous, tr, newState, ranges) {
-        var _previous$decorationS, _previous$widgetKeysB;
-        const previousSet = (_previous$decorationS = previous.decorationSetsByExtension[name2]) !== null && _previous$decorationS !== void 0 ? _previous$decorationS : _tiptap_pm_view.DecorationSet.empty;
-        const widgetKeys = new Set((_previous$widgetKeysB = previous.widgetKeysByExtension[name2]) !== null && _previous$widgetKeysB !== void 0 ? _previous$widgetKeysB : []);
-        let set = mapDecorationSet(previousSet, tr.mapping, tr.doc, widgetKeys);
-        const docSize = newState.doc.content.size;
-        for (const { from, to } of ranges) {
-          const stale = set.find(from, to).filter((decoration) => rangeOwnsPosition({
-            position: decoration.from,
-            from,
-            to,
-            docSize
-          }));
-          for (const decoration of stale) {
-            const key2 = widgetKeyOf(decoration);
-            if (key2) widgetKeys.delete(key2);
-          }
-          set = set.remove(stale);
-          const { decorations: pmDecorations, widgetKeys: addedKeys } = decorationsToPMDecorations(filterOutOfRangeDecorations({
-            decorations: this.runCreate(name2, "createInRange", () => spec.createInRange({
-              editor: this.editor,
-              state: newState,
-              view: this.mountedView,
-              from,
-              to
-            })),
-            from,
-            to,
-            docSize,
-            extensionName: name2,
-            warnedExtensions: this.warnedOutOfRangeExtensions
-          }), name2);
-          set = set.add(newState.doc, pmDecorations);
-          for (const key2 of addedKeys) widgetKeys.add(key2);
-        }
-        return {
-          set,
-          widgetKeys
-        };
-      }
-      /**
-      * Builds a full decoration set for the entire document.
-      * @param name The name of the decoration extension
-      * @param spec The decoration spec
-      * @param state The editor state
-      * @returns The decoration set and widget keys
-      */
-      buildFullSet(name2, spec, state) {
-        const decorations2 = this.runCreate(name2, "create", () => spec.create({
-          editor: this.editor,
-          state,
-          view: this.mountedView
-        }));
-        return buildDecorationSet(state.doc, decorations2, name2);
-      }
-      /**
-      * Runs a decoration callback and swallows anything it throws. These run inside
-      * `state.apply`, where an uncaught error would abort the whole transaction.
-      * @param name The extension name.
-      * @param method The callback name, used in the error message.
-      * @param create The callback to run.
-      * @returns The decorations, or an empty array if the callback threw.
-      */
-      runCreate(name2, method, create) {
-        try {
-          return create();
-        } catch (error) {
-          console.error(`[tiptap error]: Extension "${name2}" threw in \`addDecorations().${method}()\`. Its decorations were dropped for this update.`, error);
-          return [];
-        }
-      }
-      warnDuplicateWidgetKeys(state) {
-        if (!isDev) return;
-        if (state.widgetKeys.size === 0) {
-          this.warnedWidgetKeys.clear();
-          return;
-        }
-        const duplicateKeys = findDuplicateWidgetKeys(state.mergedDecorationSet);
-        const nextWarningKeys = new Set(duplicateKeys.map(({ key: key2 }) => key2));
-        for (const { key: key2, extensions } of duplicateKeys) {
-          if (this.warnedWidgetKeys.has(key2)) continue;
-          const names2 = Array.from(extensions).map((name2) => `"${name2}"`).join(", ");
-          console.warn(`[tiptap warn]: Duplicate widget decoration key "${key2}" in extension${extensions.size === 1 ? "" : "s"} ${names2}. Widget decoration keys must be globally unique, otherwise ProseMirror misplaces the widget DOM. Use a stable, unique key (e.g. \`comment-\${id}\`).`);
-        }
-        this.warnedWidgetKeys = nextWarningKeys;
-      }
-      /**
-      * Builds the merged DecorationSet during init. Skips the merge for a
-      * single extension since its per-extension set is already correct.
-      * @param doc The document to build the merged set for.
-      * @param decorationSetsByExtension The per-extension decoration sets.
-      * @returns The merged decoration set.
-      */
-      buildMergedSet(doc2, decorationSetsByExtension) {
-        const names2 = Object.keys(decorationSetsByExtension);
-        if (names2.length === 1) return decorationSetsByExtension[names2[0]];
-        return mergeDecorationSets(doc2, decorationSetsByExtension);
-      }
-      /**
-      * Computes the merged DecorationSet after apply. Single extension skips the
-      * merge; nothing recomputed maps the previous merged set forward; otherwise
-      * the merge is rebuilt from the per-extension sets.
-      */
-      mergeAfterApply({ entries, previous, tr, decorationSetsByExtension, recomputedNames }) {
-        if (entries.length === 1) return decorationSetsByExtension[entries[0].name];
-        if (recomputedNames.size === 0) return previous.mergedDecorationSet.map(tr.mapping, tr.doc);
-        return mergeDecorationSets(tr.doc, decorationSetsByExtension);
-      }
-    };
+    var import_keymap = require_keymap();
     function attrsEqual(a, b) {
-      if (a === b) return true;
-      if (!a || !b) return false;
+      if (a === b) {
+        return true;
+      }
+      if (!a || !b) {
+        return false;
+      }
       const keysA = Object.keys(a);
       const keysB = Object.keys(b);
-      if (keysA.length !== keysB.length) return false;
-      return keysA.every((key2) => Object.prototype.hasOwnProperty.call(b, key2) && Object.is(a[key2], b[key2]));
+      if (keysA.length !== keysB.length) {
+        return false;
+      }
+      return keysA.every(
+        (key2) => Object.prototype.hasOwnProperty.call(b, key2) && Object.is(a[key2], b[key2])
+      );
     }
+    var import_state14 = require_state();
     function canInsertNode(state, nodeType) {
       const { selection: selection2 } = state;
       const { $from } = selection2;
-      if (selection2 instanceof _tiptap_pm_state.NodeSelection) {
+      if (selection2 instanceof import_state14.NodeSelection) {
         const index = $from.index();
-        return $from.parent.canReplaceWith(index, index + 1, nodeType);
+        const parent = $from.parent;
+        return parent.canReplaceWith(index, index + 1, nodeType);
       }
       let depth = $from.depth;
       while (depth >= 0) {
         const index = $from.index(depth);
-        if ($from.node(depth).contentMatchAt(index).matchType(nodeType)) return true;
+        const parent = $from.node(depth);
+        const match = parent.contentMatchAt(index);
+        if (match.matchType(nodeType)) {
+          return true;
+        }
         depth -= 1;
       }
       return false;
     }
-    function createStyleTag(style3, nonce, suffix) {
+    function createStyleTag(style22, nonce, suffix) {
       const tiptapStyleTag = document.querySelector(`style[data-tiptap-style${suffix ? `-${suffix}` : ""}]`);
-      if (tiptapStyleTag !== null) return tiptapStyleTag;
+      if (tiptapStyleTag !== null) {
+        return tiptapStyleTag;
+      }
       const styleNode = document.createElement("style");
-      if (nonce) styleNode.setAttribute("nonce", nonce);
+      if (nonce) {
+        styleNode.setAttribute("nonce", nonce);
+      }
       styleNode.setAttribute(`data-tiptap-style${suffix ? `-${suffix}` : ""}`, "");
-      styleNode.innerHTML = style3;
+      styleNode.innerHTML = style22;
       document.getElementsByTagName("head")[0].appendChild(styleNode);
       return styleNode;
     }
@@ -16913,63 +16231,26 @@ var require_dist11 = __commonJS({
     }
     function getStyleProperty(element, propertyName2) {
       const styleAttr = element.getAttribute("style");
-      if (!styleAttr) return null;
+      if (!styleAttr) {
+        return null;
+      }
       const decls = styleAttr.split(";").map((decl) => decl.trim()).filter(Boolean);
       const target = propertyName2.toLowerCase();
       for (let i = decls.length - 1; i >= 0; i -= 1) {
         const decl = decls[i];
         const colonIndex = decl.indexOf(":");
-        if (colonIndex === -1) continue;
-        if (decl.slice(0, colonIndex).trim().toLowerCase() === target) return decl.slice(colonIndex + 1).trim();
+        if (colonIndex === -1) {
+          continue;
+        }
+        const prop = decl.slice(0, colonIndex).trim().toLowerCase();
+        if (prop === target) {
+          return decl.slice(colonIndex + 1).trim();
+        }
       }
       return null;
     }
-    var NAMED_ENTITIES = {
-      lt: "<",
-      gt: ">",
-      quot: '"',
-      amp: "&"
-    };
     function decodeHtmlEntities(text) {
-      return text.replace(/&(?:#(\d{1,7})|#[xX]([0-9a-fA-F]{1,6})|(lt|gt|quot|amp));/g, (match, dec2, hex, name2) => {
-        if (dec2 !== void 0) return decodeCodePoint(Number(dec2));
-        if (hex !== void 0) return decodeCodePoint(parseInt(hex, 16));
-        return NAMED_ENTITIES[name2];
-      });
-    }
-    var WINDOWS_1252 = /* @__PURE__ */ new Map([
-      [128, 8364],
-      [130, 8218],
-      [131, 402],
-      [132, 8222],
-      [133, 8230],
-      [134, 8224],
-      [135, 8225],
-      [136, 710],
-      [137, 8240],
-      [138, 352],
-      [139, 8249],
-      [140, 338],
-      [142, 381],
-      [145, 8216],
-      [146, 8217],
-      [147, 8220],
-      [148, 8221],
-      [149, 8226],
-      [150, 8211],
-      [151, 8212],
-      [152, 732],
-      [153, 8482],
-      [154, 353],
-      [155, 8250],
-      [156, 339],
-      [158, 382],
-      [159, 376]
-    ]);
-    function decodeCodePoint(codePoint) {
-      var _WINDOWS_1252$get;
-      if (codePoint === 0 || codePoint > 1114111 || codePoint >= 55296 && codePoint <= 57343) return "\uFFFD";
-      return String.fromCodePoint((_WINDOWS_1252$get = WINDOWS_1252.get(codePoint)) !== null && _WINDOWS_1252$get !== void 0 ? _WINDOWS_1252$get : codePoint);
+      return text.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
     }
     function encodeHtmlEntities(text) {
       return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -16984,169 +16265,137 @@ var require_dist11 = __commonJS({
       return Object.prototype.toString.call(value).slice(8, -1);
     }
     function isPlainObject(value) {
-      if (getType(value) !== "Object") return false;
+      if (getType(value) !== "Object") {
+        return false;
+      }
       return value.constructor === Object && Object.getPrototypeOf(value) === Object.prototype;
     }
     function isString(value) {
       return typeof value === "string";
     }
-    function isValidCSSStyleValue(value) {
-      return typeof value === "string" && value.trim().length > 0 && !/[;{}]/.test(value);
-    }
-    function isWhitespace(character) {
-      return /\s/.test(character);
-    }
-    function isAsciiLetter(character) {
-      return /^[a-zA-Z]$/.test(character);
-    }
-    function isWordCharacter(character) {
-      return /^\w$/.test(character);
-    }
-    function skipWhitespace(input2, index) {
-      while (index < input2.length && isWhitespace(input2[index])) index += 1;
-      return index;
-    }
-    function skipToWhitespace(input2, index) {
-      while (index < input2.length && !isWhitespace(input2[index])) index += 1;
-      return index;
-    }
-    function readName(input2, index, allowHyphen) {
-      while (index < input2.length && (isWordCharacter(input2[index]) || allowHyphen && input2[index] === "-")) index += 1;
-      return index;
-    }
-    function readShorthand(input2, index) {
-      const prefix = input2[index];
-      const nameStart = index + 1;
-      const nameEnd = readName(input2, nameStart, true);
-      if (nameEnd === nameStart) return { nextIndex: skipToWhitespace(input2, nameEnd) };
-      return {
-        token: {
-          type: prefix === "." ? "class" : "id",
-          name: input2.slice(nameStart, nameEnd)
-        },
-        nextIndex: skipToWhitespace(input2, nameEnd)
-      };
-    }
-    function readQuotedSegment(input2, index) {
-      const closingQuote = input2.indexOf(input2[index], index + 1);
-      return { nextIndex: skipToWhitespace(input2, closingQuote === -1 ? index : closingQuote + 1) };
-    }
-    function readKeyValue(input2, name2, index, allowWhitespace) {
-      let valueStart = allowWhitespace ? skipWhitespace(input2, index) : index;
-      if (input2[valueStart] !== "=") return;
-      valueStart = allowWhitespace ? skipWhitespace(input2, valueStart + 1) : valueStart + 1;
-      const quote = input2[valueStart];
-      if (quote !== '"' && quote !== "'") return;
-      const valueEnd = input2.indexOf(quote, valueStart + 1);
-      if (valueEnd === -1) return;
-      return {
-        token: {
-          type: "keyValue",
-          name: name2,
-          value: input2.slice(valueStart + 1, valueEnd)
-        },
-        nextIndex: skipToWhitespace(input2, valueEnd + 1)
-      };
-    }
-    function readNamedAttribute(input2, index, syntax) {
-      const isPandoc = syntax === "pandoc";
-      const nameEnd = readName(input2, index + 1, isPandoc);
-      const name2 = input2.slice(index, nameEnd);
-      const keyValue = readKeyValue(input2, name2, nameEnd, isPandoc);
-      if (keyValue) return keyValue;
-      const isStandalone = nameEnd === input2.length || isWhitespace(input2[nameEnd]);
-      return {
-        token: isPandoc && isStandalone ? {
-          type: "boolean",
-          name: name2
-        } : void 0,
-        nextIndex: syntax === "shortcode" ? skipToWhitespace(input2, nameEnd) : nameEnd
-      };
-    }
-    function readAttribute(input2, index, syntax) {
-      const prefix = input2[index];
-      if (syntax === "pandoc" && (prefix === "." || prefix === "#")) return readShorthand(input2, index);
-      if (prefix === '"' || prefix === "'") return readQuotedSegment(input2, index);
-      if (syntax === "pandoc" ? isAsciiLetter(prefix) : isWordCharacter(prefix)) return readNamedAttribute(input2, index, syntax);
-      return { nextIndex: skipToWhitespace(input2, index) };
-    }
-    function tokenizeAttributes(input2, syntax) {
-      const tokens = [];
-      let index = 0;
-      while (index < input2.length) {
-        index = skipWhitespace(input2, index);
-        if (index >= input2.length) break;
-        const result = readAttribute(input2, index, syntax);
-        if (result.token) tokens.push(result.token);
-        index = result.nextIndex;
+    var markdown_exports = {};
+    __export2(markdown_exports, {
+      createAtomBlockMarkdownSpec: () => createAtomBlockMarkdownSpec,
+      createBlockMarkdownSpec: () => createBlockMarkdownSpec,
+      createInlineMarkdownSpec: () => createInlineMarkdownSpec,
+      parseAttributes: () => parseAttributes,
+      parseIndentedBlocks: () => parseIndentedBlocks,
+      renderNestedMarkdownContent: () => renderNestedMarkdownContent,
+      serializeAttributes: () => serializeAttributes
+    });
+    function parseAttributes(attrString) {
+      if (!(attrString == null ? void 0 : attrString.trim())) {
+        return {};
       }
-      return tokens;
-    }
-    function applyTokens(tokens) {
       const attributes = {};
-      const classes = tokens.filter((token) => token.type === "class").map((token) => token.name);
-      const id2 = tokens.find((token) => token.type === "id");
-      if (classes.length > 0) attributes.class = classes.join(" ");
-      if (id2) attributes.id = id2.name;
-      tokens.forEach((token) => {
-        if (token.type === "keyValue") attributes[token.name] = token.value;
+      const quotedStrings = [];
+      const tempString = attrString.replace(/["']([^"']*)["']/g, (match) => {
+        quotedStrings.push(match);
+        return `__QUOTED_${quotedStrings.length - 1}__`;
       });
-      tokens.forEach((token) => {
-        if (token.type === "boolean") attributes[token.name] = true;
+      const classMatches = tempString.match(/(?:^|\s)\.([\w-]+)/g);
+      if (classMatches) {
+        const classes = classMatches.map((match) => match.trim().slice(1));
+        attributes.class = classes.join(" ");
+      }
+      const idMatch = tempString.match(/(?:^|\s)#([\w-]+)/);
+      if (idMatch) {
+        attributes.id = idMatch[1];
+      }
+      const kvRegex = /([a-zA-Z][\w-]*)\s*=\s*(__QUOTED_\d+__)/g;
+      const kvMatches = Array.from(tempString.matchAll(kvRegex));
+      kvMatches.forEach(([, key2, quotedRef]) => {
+        var _a2;
+        const quotedIndex = parseInt(((_a2 = quotedRef.match(/__QUOTED_(\d+)__/)) == null ? void 0 : _a2[1]) || "0", 10);
+        const quotedValue = quotedStrings[quotedIndex];
+        if (quotedValue) {
+          attributes[key2] = quotedValue.slice(1, -1);
+        }
       });
+      const cleanString = tempString.replace(/(?:^|\s)\.([\w-]+)/g, "").replace(/(?:^|\s)#([\w-]+)/g, "").replace(/([a-zA-Z][\w-]*)\s*=\s*__QUOTED_\d+__/g, "").trim();
+      if (cleanString) {
+        const booleanAttrs = cleanString.split(/\s+/).filter(Boolean);
+        booleanAttrs.forEach((attr) => {
+          if (attr.match(/^[a-zA-Z][\w-]*$/)) {
+            attributes[attr] = true;
+          }
+        });
+      }
       return attributes;
     }
-    function parseAttributes(attrString) {
-      if (!(attrString === null || attrString === void 0 ? void 0 : attrString.trim())) return {};
-      return applyTokens(tokenizeAttributes(attrString, "pandoc"));
-    }
     function serializeAttributes(attributes) {
-      if (!attributes || Object.keys(attributes).length === 0) return "";
+      if (!attributes || Object.keys(attributes).length === 0) {
+        return "";
+      }
       const parts = [];
-      if (attributes.class) String(attributes.class).split(/\s+/).filter(Boolean).forEach((className) => parts.push(`.${className}`));
-      if (attributes.id) parts.push(`#${attributes.id}`);
+      if (attributes.class) {
+        const classes = String(attributes.class).split(/\s+/).filter(Boolean);
+        classes.forEach((cls) => parts.push(`.${cls}`));
+      }
+      if (attributes.id) {
+        parts.push(`#${attributes.id}`);
+      }
       Object.entries(attributes).forEach(([key2, value]) => {
-        if (key2 === "class" || key2 === "id") return;
-        if (value === true) parts.push(key2);
-        else if (value !== false && value != null) parts.push(`${key2}="${String(value)}"`);
+        if (key2 === "class" || key2 === "id") {
+          return;
+        }
+        if (value === true) {
+          parts.push(key2);
+        } else if (value !== false && value != null) {
+          parts.push(`${key2}="${String(value)}"`);
+        }
       });
       return parts.join(" ");
     }
     function createAtomBlockMarkdownSpec(options3) {
-      const { nodeName, name: markdownName, parseAttributes: parseAttributes$2 = parseAttributes, serializeAttributes: serializeAttributes$2 = serializeAttributes, defaultAttributes = {}, requiredAttributes = [], allowedAttributes } = options3;
+      const {
+        nodeName,
+        name: markdownName,
+        parseAttributes: parseAttributes2 = parseAttributes,
+        serializeAttributes: serializeAttributes2 = serializeAttributes,
+        defaultAttributes = {},
+        requiredAttributes = [],
+        allowedAttributes
+      } = options3;
       const blockName = markdownName || nodeName;
       const filterAttributes = (attrs) => {
-        if (!allowedAttributes) return attrs;
+        if (!allowedAttributes) {
+          return attrs;
+        }
         const filtered = {};
         allowedAttributes.forEach((key2) => {
-          if (key2 in attrs) filtered[key2] = attrs[key2];
+          if (key2 in attrs) {
+            filtered[key2] = attrs[key2];
+          }
         });
         return filtered;
       };
       return {
         parseMarkdown: (token, h24) => {
-          const attrs = {
-            ...defaultAttributes,
-            ...token.attributes
-          };
+          const attrs = { ...defaultAttributes, ...token.attributes };
           return h24.createNode(nodeName, attrs, []);
         },
         markdownTokenizer: {
           name: nodeName,
           level: "block",
           start(src) {
-            var _src$match;
-            const regex = new RegExp(`^ {0,3}:::${blockName}(?:\\s|$)`, "m");
-            const index = (_src$match = src.match(regex)) === null || _src$match === void 0 ? void 0 : _src$match.index;
+            var _a2;
+            const regex = new RegExp(`^:::${blockName}(?:\\s|$)`, "m");
+            const index = (_a2 = src.match(regex)) == null ? void 0 : _a2.index;
             return index !== void 0 ? index : -1;
           },
           tokenize(src, _tokens, _lexer) {
-            const regex = new RegExp(`^ {0,3}:::${blockName}(?:\\s+\\{([^}]*)\\})?\\s*:::(?:\\n|$)`);
+            const regex = new RegExp(`^:::${blockName}(?:\\s+\\{([^}]*)\\})?\\s*:::(?:\\n|$)`);
             const match = src.match(regex);
-            if (!match) return;
+            if (!match) {
+              return void 0;
+            }
             const attrString = match[1] || "";
-            const attributes = parseAttributes$2(attrString);
-            if (requiredAttributes.find((required) => !(required in attributes))) return;
+            const attributes = parseAttributes2(attrString);
+            const missingRequired = requiredAttributes.find((required) => !(required in attributes));
+            if (missingRequired) {
+              return void 0;
+            }
             return {
               type: nodeName,
               raw: match[0],
@@ -17156,20 +16405,33 @@ var require_dist11 = __commonJS({
         },
         renderMarkdown: (node) => {
           const filteredAttrs = filterAttributes(node.attrs || {});
-          const attrs = serializeAttributes$2(filteredAttrs);
+          const attrs = serializeAttributes2(filteredAttrs);
           const attrString = attrs ? ` {${attrs}}` : "";
           return `:::${blockName}${attrString} :::`;
         }
       };
     }
     function createBlockMarkdownSpec(options3) {
-      const { nodeName, name: markdownName, getContent, parseAttributes: parseAttributes$1 = parseAttributes, serializeAttributes: serializeAttributes$1 = serializeAttributes, defaultAttributes = {}, content: content2 = "block", allowedAttributes } = options3;
+      const {
+        nodeName,
+        name: markdownName,
+        getContent,
+        parseAttributes: parseAttributes2 = parseAttributes,
+        serializeAttributes: serializeAttributes2 = serializeAttributes,
+        defaultAttributes = {},
+        content: content2 = "block",
+        allowedAttributes
+      } = options3;
       const blockName = markdownName || nodeName;
       const filterAttributes = (attrs) => {
-        if (!allowedAttributes) return attrs;
+        if (!allowedAttributes) {
+          return attrs;
+        }
         const filtered = {};
         allowedAttributes.forEach((key2) => {
-          if (key2 in attrs) filtered[key2] = attrs[key2];
+          if (key2 in attrs) {
+            filtered[key2] = attrs[key2];
+          }
         });
         return filtered;
       };
@@ -17178,33 +16440,33 @@ var require_dist11 = __commonJS({
           let nodeContent;
           if (getContent) {
             const contentResult = getContent(token);
-            nodeContent = typeof contentResult === "string" ? [{
-              type: "text",
-              text: contentResult
-            }] : contentResult;
-          } else if (content2 === "block") nodeContent = h24.parseChildren(token.tokens || []);
-          else nodeContent = h24.parseInline(token.tokens || []);
-          const attrs = {
-            ...defaultAttributes,
-            ...token.attributes
-          };
+            nodeContent = typeof contentResult === "string" ? [{ type: "text", text: contentResult }] : contentResult;
+          } else if (content2 === "block") {
+            nodeContent = h24.parseChildren(token.tokens || []);
+          } else {
+            nodeContent = h24.parseInline(token.tokens || []);
+          }
+          const attrs = { ...defaultAttributes, ...token.attributes };
           return h24.createNode(nodeName, attrs, nodeContent);
         },
         markdownTokenizer: {
           name: nodeName,
           level: "block",
           start(src) {
-            var _src$match;
+            var _a2;
             const regex = new RegExp(`^:::${blockName}`, "m");
-            const index = (_src$match = src.match(regex)) === null || _src$match === void 0 ? void 0 : _src$match.index;
+            const index = (_a2 = src.match(regex)) == null ? void 0 : _a2.index;
             return index !== void 0 ? index : -1;
           },
           tokenize(src, _tokens, lexer) {
+            var _a2;
             const openingRegex = new RegExp(`^:::${blockName}(?:\\s+\\{([^}]*)\\})?\\s*\\n`);
             const openingMatch = src.match(openingRegex);
-            if (!openingMatch) return;
+            if (!openingMatch) {
+              return void 0;
+            }
             const [openingTag, attrString = ""] = openingMatch;
-            const attributes = parseAttributes$1(attrString);
+            const attributes = parseAttributes2(attrString);
             let level = 1;
             const position = openingTag.length;
             let matchedContent = "";
@@ -17212,14 +16474,18 @@ var require_dist11 = __commonJS({
             const remaining = src.slice(position);
             blockPattern.lastIndex = 0;
             for (; ; ) {
-              var _match$;
               const match = blockPattern.exec(remaining);
-              if (match === null) break;
+              if (match === null) {
+                break;
+              }
               const matchPos = match.index;
               const blockType = match[1];
-              if ((_match$ = match[2]) === null || _match$ === void 0 ? void 0 : _match$.endsWith(":::")) continue;
-              if (blockType) level += 1;
-              else {
+              if ((_a2 = match[2]) == null ? void 0 : _a2.endsWith(":::")) {
+                continue;
+              }
+              if (blockType) {
+                level += 1;
+              } else {
                 level -= 1;
                 if (level === 0) {
                   const rawContent = remaining.slice(0, matchPos);
@@ -17230,14 +16496,21 @@ var require_dist11 = __commonJS({
                     if (content2 === "block") {
                       contentTokens = lexer.blockTokens(rawContent);
                       contentTokens.forEach((token) => {
-                        if (token.text && (!token.tokens || token.tokens.length === 0)) token.tokens = lexer.inlineTokens(token.text);
+                        if (token.text && (!token.tokens || token.tokens.length === 0)) {
+                          token.tokens = lexer.inlineTokens(token.text);
+                        }
                       });
                       while (contentTokens.length > 0) {
                         const lastToken = contentTokens[contentTokens.length - 1];
-                        if (lastToken.type === "paragraph" && (!lastToken.text || lastToken.text.trim() === "")) contentTokens.pop();
-                        else break;
+                        if (lastToken.type === "paragraph" && (!lastToken.text || lastToken.text.trim() === "")) {
+                          contentTokens.pop();
+                        } else {
+                          break;
+                        }
                       }
-                    } else contentTokens = lexer.inlineTokens(matchedContent);
+                    } else {
+                      contentTokens = lexer.inlineTokens(matchedContent);
+                    }
                   }
                   return {
                     type: nodeName,
@@ -17249,11 +16522,12 @@ var require_dist11 = __commonJS({
                 }
               }
             }
+            return void 0;
           }
         },
         renderMarkdown: (node, h24) => {
           const filteredAttrs = filterAttributes(node.attrs || {});
-          const attrs = serializeAttributes$1(filteredAttrs);
+          const attrs = serializeAttributes2(filteredAttrs);
           const attrString = attrs ? ` {${attrs}}` : "";
           const renderedContent = h24.renderChildren(node.content || [], "\n\n");
           return `:::${blockName}${attrString}
@@ -17265,27 +16539,47 @@ ${renderedContent}
       };
     }
     function parseShortcodeAttributes(attrString) {
+      if (!attrString.trim()) {
+        return {};
+      }
       const attributes = {};
-      tokenizeAttributes(attrString, "shortcode").forEach((token) => {
-        if (token.type === "keyValue") attributes[token.name] = token.value;
-      });
+      const regex = /(\w+)=(?:"([^"]*)"|'([^']*)')/g;
+      let match = regex.exec(attrString);
+      while (match !== null) {
+        const [, key2, doubleQuoted, singleQuoted] = match;
+        attributes[key2] = doubleQuoted || singleQuoted;
+        match = regex.exec(attrString);
+      }
       return attributes;
     }
     function serializeShortcodeAttributes(attrs) {
       return Object.entries(attrs).filter(([, value]) => value !== void 0 && value !== null).map(([key2, value]) => `${key2}="${value}"`).join(" ");
     }
     function createInlineMarkdownSpec(options3) {
-      const { nodeName, name: shortcodeName, getContent, parseAttributes: parseAttributes2 = parseShortcodeAttributes, serializeAttributes: serializeAttributes2 = serializeShortcodeAttributes, defaultAttributes = {}, selfClosing = false, allowedAttributes } = options3;
+      const {
+        nodeName,
+        name: shortcodeName,
+        getContent,
+        parseAttributes: parseAttributes2 = parseShortcodeAttributes,
+        serializeAttributes: serializeAttributes2 = serializeShortcodeAttributes,
+        defaultAttributes = {},
+        selfClosing = false,
+        allowedAttributes
+      } = options3;
       const shortcode = shortcodeName || nodeName;
       const filterAttributes = (attrs) => {
-        if (!allowedAttributes) return attrs;
+        if (!allowedAttributes) {
+          return attrs;
+        }
         const filtered = {};
         allowedAttributes.forEach((attr) => {
           const attrName2 = typeof attr === "string" ? attr : attr.name;
           const skipIfDefault = typeof attr === "string" ? void 0 : attr.skipIfDefault;
           if (attrName2 in attrs) {
             const value = attrs[attrName2];
-            if (skipIfDefault !== void 0 && value === skipIfDefault) return;
+            if (skipIfDefault !== void 0 && value === skipIfDefault) {
+              return;
+            }
             filtered[attrName2] = value;
           }
         });
@@ -17294,13 +16588,14 @@ ${renderedContent}
       const escapedShortcode = shortcode.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       return {
         parseMarkdown: (token, h24) => {
-          const attrs = {
-            ...defaultAttributes,
-            ...token.attributes
-          };
-          if (selfClosing) return h24.createNode(nodeName, attrs);
+          const attrs = { ...defaultAttributes, ...token.attributes };
+          if (selfClosing) {
+            return h24.createNode(nodeName, attrs);
+          }
           const content2 = getContent ? getContent(token) : token.content || "";
-          if (content2) return h24.createNode(nodeName, attrs, [h24.createTextNode(content2)]);
+          if (content2) {
+            return h24.createNode(nodeName, attrs, [h24.createTextNode(content2)]);
+          }
           return h24.createNode(nodeName, attrs, []);
         },
         markdownTokenizer: {
@@ -17309,13 +16604,17 @@ ${renderedContent}
           start(src) {
             const startPattern = selfClosing ? new RegExp(`\\[${escapedShortcode}\\s*[^\\]]*\\]`) : new RegExp(`\\[${escapedShortcode}\\s*[^\\]]*\\][\\s\\S]*?\\[\\/${escapedShortcode}\\]`);
             const match = src.match(startPattern);
-            const index = match === null || match === void 0 ? void 0 : match.index;
+            const index = match == null ? void 0 : match.index;
             return index !== void 0 ? index : -1;
           },
           tokenize(src, _tokens, _lexer) {
-            const tokenPattern = selfClosing ? new RegExp(`^\\[${escapedShortcode}\\s*([^\\]]*)\\]`) : new RegExp(`^\\[${escapedShortcode}\\s*([^\\]]*)\\]([\\s\\S]*?)\\[\\/${escapedShortcode}\\]`);
+            const tokenPattern = selfClosing ? new RegExp(`^\\[${escapedShortcode}\\s*([^\\]]*)\\]`) : new RegExp(
+              `^\\[${escapedShortcode}\\s*([^\\]]*)\\]([\\s\\S]*?)\\[\\/${escapedShortcode}\\]`
+            );
             const match = src.match(tokenPattern);
-            if (!match) return;
+            if (!match) {
+              return void 0;
+            }
             let content2 = "";
             let attrString = "";
             if (selfClosing) {
@@ -17337,46 +16636,23 @@ ${renderedContent}
         },
         renderMarkdown: (node) => {
           let content2 = "";
-          if (getContent) content2 = getContent(node);
-          else if (node.content && node.content.length > 0) content2 = node.content.filter((child) => child.type === "text").map((child) => child.text).join("");
+          if (getContent) {
+            content2 = getContent(node);
+          } else if (node.content && node.content.length > 0) {
+            content2 = node.content.filter((child) => child.type === "text").map((child) => child.text).join("");
+          }
           const filteredAttrs = filterAttributes(node.attrs || {});
           const attrs = serializeAttributes2(filteredAttrs);
           const attrString = attrs ? ` ${attrs}` : "";
-          if (selfClosing) return `[${shortcode}${attrString}]`;
+          if (selfClosing) {
+            return `[${shortcode}${attrString}]`;
+          }
           return `[${shortcode}${attrString}]${content2}[/${shortcode}]`;
         }
       };
     }
-    function dedentLine(line4, indentSize) {
-      return line4.replace(/^[ \t]*/, (whitespace) => {
-        const tabSize = 4;
-        let columns = 0;
-        for (const character of whitespace) columns += character === "	" ? tabSize - columns % tabSize : 1;
-        return " ".repeat(Math.max(0, columns - indentSize));
-      });
-    }
-    function continuesParagraph(line4, blockTokens) {
-      const source = `text
-${line4}
-`;
-      const token = blockTokens(source)[0];
-      return ((token === null || token === void 0 ? void 0 : token.type) === "paragraph" || (token === null || token === void 0 ? void 0 : token.type) === "text") && token.raw === source;
-    }
-    function parseContinuation(mainContent, nestedContent, lexer) {
-      var _lexer$isParagraphCon;
-      const lines = nestedContent.split("\n");
-      const isContinuation = (_lexer$isParagraphCon = lexer.isParagraphContinuation) !== null && _lexer$isParagraphCon !== void 0 ? _lexer$isParagraphCon : ((line4) => continuesParagraph(line4, lexer.blockTokens));
-      let continuationLength = 0;
-      for (const line4 of lines) {
-        if (!line4.trim() || !isContinuation(line4)) break;
-        continuationLength += 1;
-      }
-      return {
-        mainContent: [mainContent, ...lines.slice(0, continuationLength).map((line4) => line4.trimStart())].join("\n"),
-        nestedContent: lines.slice(continuationLength).join("\n")
-      };
-    }
     function parseIndentedBlocks(src, config2, lexer) {
+      var _a2, _b, _c, _d;
       const lines = src.split("\n");
       const items = [];
       let totalRaw = "";
@@ -17386,13 +16662,16 @@ ${line4}
         const currentLine = lines[i];
         const itemMatch = currentLine.match(config2.itemPattern);
         if (!itemMatch) {
-          if (items.length > 0) break;
-          else if (currentLine.trim() === "") {
+          if (items.length > 0) {
+            break;
+          } else if (currentLine.trim() === "") {
             i += 1;
             totalRaw = `${totalRaw}${currentLine}
 `;
             continue;
-          } else return;
+          } else {
+            return void 0;
+          }
         }
         const itemData = config2.extractItemData(itemMatch);
         const { indentLevel, mainContent } = itemData;
@@ -17401,107 +16680,111 @@ ${line4}
         const itemContent = [mainContent];
         i += 1;
         while (i < lines.length) {
-          var _nextLine$match;
           const nextLine = lines[i];
           if (nextLine.trim() === "") {
-            var _nextNonEmpty$match;
             const nextNonEmptyIndex = lines.slice(i + 1).findIndex((l) => l.trim() !== "");
-            if (nextNonEmptyIndex === -1) break;
-            if ((((_nextNonEmpty$match = lines[i + 1 + nextNonEmptyIndex].match(/^(\s*)/)) === null || _nextNonEmpty$match === void 0 || (_nextNonEmpty$match = _nextNonEmpty$match[1]) === null || _nextNonEmpty$match === void 0 ? void 0 : _nextNonEmpty$match.length) || 0) > indentLevel) {
+            if (nextNonEmptyIndex === -1) {
+              break;
+            }
+            const nextNonEmpty = lines[i + 1 + nextNonEmptyIndex];
+            const nextIndent2 = ((_b = (_a2 = nextNonEmpty.match(/^(\s*)/)) == null ? void 0 : _a2[1]) == null ? void 0 : _b.length) || 0;
+            if (nextIndent2 > indentLevel) {
               itemContent.push(nextLine);
               totalRaw = `${totalRaw}${nextLine}
 `;
               i += 1;
               continue;
-            } else break;
+            } else {
+              break;
+            }
           }
-          if ((((_nextLine$match = nextLine.match(/^(\s*)/)) === null || _nextLine$match === void 0 || (_nextLine$match = _nextLine$match[1]) === null || _nextLine$match === void 0 ? void 0 : _nextLine$match.length) || 0) > indentLevel) {
+          const nextIndent = ((_d = (_c = nextLine.match(/^(\s*)/)) == null ? void 0 : _c[1]) == null ? void 0 : _d.length) || 0;
+          if (nextIndent > indentLevel) {
             itemContent.push(nextLine);
             totalRaw = `${totalRaw}${nextLine}
 `;
             i += 1;
-          } else break;
+          } else {
+            break;
+          }
         }
         let nestedTokens;
         const nestedContent = itemContent.slice(1);
         if (nestedContent.length > 0) {
-          const continuation = parseContinuation(mainContent, nestedContent.map((nestedLine) => dedentLine(nestedLine, indentLevel + baseIndentSize)).join("\n"), lexer);
-          itemData.mainContent = continuation.mainContent;
-          const dedentedNested = continuation.nestedContent;
+          const dedentedNested = nestedContent.map((nestedLine) => nestedLine.slice(indentLevel + baseIndentSize)).join("\n");
           if (dedentedNested.trim()) {
-            if (config2.customNestedParser) nestedTokens = config2.customNestedParser(dedentedNested);
-            else nestedTokens = lexer.blockTokens(dedentedNested);
+            if (config2.customNestedParser) {
+              nestedTokens = config2.customNestedParser(dedentedNested);
+            } else {
+              nestedTokens = lexer.blockTokens(dedentedNested);
+            }
           }
         }
         const token = config2.createToken(itemData, nestedTokens);
         items.push(token);
       }
-      if (items.length === 0) return;
+      if (items.length === 0) {
+        return void 0;
+      }
       return {
         items,
-        raw: totalRaw.slice(0, src.length)
+        raw: totalRaw
       };
     }
-    var TAB_STOP = 4;
-    function columnWidth(text) {
-      let width = 0;
-      for (const character of text) width = character === "	" ? width + TAB_STOP - width % TAB_STOP : width + 1;
-      return width;
-    }
-    function renderNestedMarkdownContent(node, h24, prefixOrGenerator, ctx, options3) {
-      if (!node || !Array.isArray(node.content)) return "";
+    function renderNestedMarkdownContent(node, h24, prefixOrGenerator, ctx) {
+      if (!node || !Array.isArray(node.content)) {
+        return "";
+      }
       const prefix = typeof prefixOrGenerator === "function" ? prefixOrGenerator(ctx) : prefixOrGenerator;
       const [content2, ...children2] = node.content;
       const mainContent = h24.renderChildren([content2]);
-      let output = `${prefix}${(options3 === null || options3 === void 0 ? void 0 : options3.indentMainContent) ? mainContent.split("\n").map((line4, index) => index === 0 ? line4 : h24.indent(line4)).join("\n") : mainContent}`;
-      if (children2 && children2.length > 0) children2.forEach((child, index) => {
-        var _h$renderChild, _h$renderChild2;
-        const childContent = (_h$renderChild = (_h$renderChild2 = h24.renderChild) === null || _h$renderChild2 === void 0 ? void 0 : _h$renderChild2.call(h24, child, index + 1)) !== null && _h$renderChild !== void 0 ? _h$renderChild : h24.renderChildren([child]);
-        if (childContent !== void 0 && childContent !== null) {
-          const indentLine = (line4) => {
-            if (!(options3 === null || options3 === void 0 ? void 0 : options3.alignNestedToPrefix)) return h24.indent(line4);
-            const configured = h24.indent("");
-            const prefixWidth = columnWidth(prefix);
-            return (columnWidth(configured) >= prefixWidth ? configured : " ".repeat(prefixWidth)) + line4;
-          };
-          const indentedChild = childContent.split("\n").map((line4) => line4 ? indentLine(line4) : indentLine("")).join("\n");
-          output += child.type === "paragraph" ? `
+      let output = `${prefix}${mainContent}`;
+      if (children2 && children2.length > 0) {
+        children2.forEach((child, index) => {
+          var _a2, _b;
+          const childContent = (_b = (_a2 = h24.renderChild) == null ? void 0 : _a2.call(h24, child, index + 1)) != null ? _b : h24.renderChildren([child]);
+          if (childContent !== void 0 && childContent !== null) {
+            const indentedChild = childContent.split("\n").map((line4) => line4 ? h24.indent(line4) : h24.indent("")).join("\n");
+            output += child.type === "paragraph" ? `
 
 ${indentedChild}` : `
 ${indentedChild}`;
-        }
-      });
+          }
+        });
+      }
       return output;
     }
-    var markdown_exports = /* @__PURE__ */ __exportAll({
-      createAtomBlockMarkdownSpec: () => createAtomBlockMarkdownSpec,
-      createBlockMarkdownSpec: () => createBlockMarkdownSpec,
-      createInlineMarkdownSpec: () => createInlineMarkdownSpec,
-      parseAttributes: () => parseAttributes,
-      parseIndentedBlocks: () => parseIndentedBlocks,
-      renderNestedMarkdownContent: () => renderNestedMarkdownContent,
-      serializeAttributes: () => serializeAttributes
-    });
     function markTypeName(mark) {
       return typeof mark.type === "string" ? mark.type : mark.type.name;
     }
     function marksEqual(a, b) {
-      if (a.length !== b.length) return false;
+      if (a.length !== b.length) {
+        return false;
+      }
       const consumed = Array.from({ length: b.length }, () => false);
       return a.every((markA) => {
         const nameA = markTypeName(markA);
-        const idx = b.findIndex((markB, i) => !consumed[i] && nameA === markTypeName(markB) && attrsEqual(markA.attrs, markB.attrs));
-        if (idx === -1) return false;
+        const idx = b.findIndex(
+          (markB, i) => !consumed[i] && nameA === markTypeName(markB) && attrsEqual(markA.attrs, markB.attrs)
+        );
+        if (idx === -1) {
+          return false;
+        }
         consumed[idx] = true;
         return true;
       });
     }
     function mergeDeep(target, source) {
       const output = { ...target };
-      if (isPlainObject(target) && isPlainObject(source)) Object.keys(source).forEach((key2) => {
-        if (isPlainObject(source[key2]) && isPlainObject(target[key2])) output[key2] = mergeDeep(target[key2], source[key2]);
-        else output[key2] = source[key2];
-      });
+      if (isPlainObject(target) && isPlainObject(source)) {
+        Object.keys(source).forEach((key2) => {
+          if (isPlainObject(source[key2]) && isPlainObject(target[key2])) {
+            output[key2] = mergeDeep(target[key2], source[key2]);
+          } else {
+            output[key2] = source[key2];
+          }
+        });
+      }
       return output;
     }
     function updateMarkViewAttributes(checkMark, editor, attrs = {}) {
@@ -17513,13 +16796,19 @@ ${indentedChild}`;
         const to = tr.mapping.map(pos) + node.nodeSize;
         let foundMark = null;
         node.marks.forEach((mark) => {
-          if (mark !== thisMark) return false;
+          if (mark !== thisMark) {
+            return false;
+          }
           foundMark = mark;
         });
-        if (!foundMark) return;
+        if (!foundMark) {
+          return;
+        }
         let needsUpdate = false;
         Object.keys(attrs).forEach((k) => {
-          if (attrs[k] !== foundMark.attrs[k]) needsUpdate = true;
+          if (attrs[k] !== foundMark.attrs[k]) {
+            needsUpdate = true;
+          }
         });
         if (needsUpdate) {
           const updatedMark = checkMark.type.create({
@@ -17530,7 +16819,9 @@ ${indentedChild}`;
           tr.addMark(from, to, updatedMark);
         }
       });
-      if (tr.docChanged) editor.view.dispatch(tr);
+      if (tr.docChanged) {
+        editor.view.dispatch(tr);
+      }
     }
     var MarkView = class {
       constructor(component, props, options3) {
@@ -17547,216 +16838,228 @@ ${indentedChild}`;
         return null;
       }
       /**
-      * Update the attributes of the mark in the document.
-      * @param attrs The attributes to update.
-      */
+       * Update the attributes of the mark in the document.
+       * @param attrs The attributes to update.
+       */
       updateAttributes(attrs, checkMark) {
         updateMarkViewAttributes(checkMark || this.mark, this.editor, attrs);
       }
       ignoreMutation(mutation) {
-        if (!this.dom || !this.contentDOM) return true;
-        if (typeof this.options.ignoreMutation === "function") return this.options.ignoreMutation({ mutation });
-        if (mutation.type === "selection") return false;
-        if (this.contentDOM.contains(mutation.target) && mutation.type === "childList" && (isiOS() || isAndroid()) && this.editor.isFocused) {
-          if ([...Array.from(mutation.addedNodes), ...Array.from(mutation.removedNodes)].every((node) => node.isContentEditable)) return false;
+        if (!this.dom || !this.contentDOM) {
+          return true;
         }
-        if (this.contentDOM === mutation.target && mutation.type === "attributes") return true;
-        if (this.contentDOM.contains(mutation.target)) return false;
+        if (typeof this.options.ignoreMutation === "function") {
+          return this.options.ignoreMutation({ mutation });
+        }
+        if (mutation.type === "selection") {
+          return false;
+        }
+        if (this.dom.contains(mutation.target) && mutation.type === "childList" && (isiOS() || isAndroid()) && this.editor.isFocused) {
+          const changedNodes = [
+            ...Array.from(mutation.addedNodes),
+            ...Array.from(mutation.removedNodes)
+          ];
+          if (changedNodes.every((node) => node.isContentEditable)) {
+            return false;
+          }
+        }
+        if (this.contentDOM === mutation.target && mutation.type === "attributes") {
+          return true;
+        }
+        if (this.contentDOM.contains(mutation.target)) {
+          return false;
+        }
         return true;
       }
     };
+    var import_model9 = require_model();
+    var import_state15 = require_state();
     var InputRule = class {
       constructor(config2) {
-        var _config$undoable;
+        var _a2;
         this.find = config2.find;
         this.handler = config2.handler;
-        this.undoable = (_config$undoable = config2.undoable) !== null && _config$undoable !== void 0 ? _config$undoable : true;
+        this.undoable = (_a2 = config2.undoable) != null ? _a2 : true;
       }
     };
     var inputRuleMatcherHandler = (text, find2) => {
-      if (isRegExp(find2)) return find2.exec(text);
+      if (isRegExp(find2)) {
+        return find2.exec(text);
+      }
       const inputRuleMatch = find2(text);
-      if (!inputRuleMatch) return null;
+      if (!inputRuleMatch) {
+        return null;
+      }
       const result = [inputRuleMatch.text];
       result.index = inputRuleMatch.index;
       result.input = text;
       result.data = inputRuleMatch.data;
       if (inputRuleMatch.replaceWith) {
-        if (!inputRuleMatch.text.includes(inputRuleMatch.replaceWith)) console.warn('[tiptap warn]: "inputRuleMatch.replaceWith" must be part of "inputRuleMatch.text".');
+        if (!inputRuleMatch.text.includes(inputRuleMatch.replaceWith)) {
+          console.warn(
+            '[tiptap warn]: "inputRuleMatch.replaceWith" must be part of "inputRuleMatch.text".'
+          );
+        }
         result.push(inputRuleMatch.replaceWith);
       }
       return result;
     };
-    function createRuleTransaction(config2) {
-      const { editor, from, to, text, insertText } = config2;
-      if (!insertText) return {
-        inputTransaction: null,
-        tr: editor.view.state.tr
-      };
-      const inputTransaction = editor.view.state.tr.insertText(text, from, to);
-      return {
-        inputTransaction,
-        tr: _tiptap_pm_state.EditorState.create({
-          doc: inputTransaction.doc,
-          selection: inputTransaction.selection,
-          storedMarks: inputTransaction.storedMarks
-        }).tr
-      };
-    }
-    function applyRule(config2) {
-      const { editor, from, to, text, rule, match, plugin, insertText } = config2;
+    function run(config2) {
+      var _a2;
+      const { editor, from, to, text, rules, plugin } = config2;
       const { view } = editor;
-      const { inputTransaction, tr } = createRuleTransaction({
-        editor,
-        from,
-        to,
-        text,
-        insertText
-      });
-      const inputEnd = inputTransaction ? from + text.length : to;
-      const state = createChainableState({
-        state: view.state,
-        transaction: tr
-      });
-      const range = {
-        from: from - (match[0].length - text.length),
-        to: inputEnd
-      };
-      const { commands, chain, can } = new CommandManager({
-        editor,
-        state
-      });
-      if (rule.handler({
-        state,
-        range,
-        match,
-        commands,
-        chain,
-        can
-      }) === null || !tr.steps.length) return false;
-      if (inputTransaction) {
-        view.dispatch(inputTransaction);
-        if (!view.state.doc.eq(inputTransaction.doc)) return true;
+      if (view.composing) {
+        return false;
       }
-      (0, _tiptap_pm_history.closeHistory)(tr);
-      tr.setMeta("inputRule", true);
-      if (rule.undoable) tr.setMeta(plugin, {
-        transform: tr,
-        from,
-        to: inputEnd,
-        text
-      });
-      view.dispatch(tr);
-      return true;
-    }
-    function matchesDocument($from, match, text) {
-      const matchedDocLength = match[0].length - text.length;
-      if (matchedDocLength <= 0) return true;
-      const matchStartOffset = $from.parentOffset - matchedDocLength;
-      return matchStartOffset >= 0 && $from.parent.textBetween(matchStartOffset, $from.parentOffset) === match[0].slice(0, matchedDocLength);
-    }
-    function run$1(config2) {
-      var _ref;
-      const { editor, from, to, text, rules, plugin, insertText } = config2;
-      const { view } = editor;
-      if (view.composing) return false;
       const $from = view.state.doc.resolve(from);
-      if ($from.parent.type.spec.code || !!((_ref = $from.nodeBefore || $from.nodeAfter) === null || _ref === void 0 ? void 0 : _ref.marks.find((mark) => mark.type.spec.code))) return false;
-      const textBefore = getTextContentFromNodes($from) + text;
-      for (const rule of rules) {
-        const match = inputRuleMatcherHandler(textBefore, rule.find);
-        if (!match || !matchesDocument($from, match, text)) continue;
-        if (applyRule({
-          editor,
-          from,
-          to,
-          text,
-          rule,
-          match,
-          plugin,
-          insertText
-        })) return true;
+      if (
+        // check for code node
+        $from.parent.type.spec.code || // check for code mark
+        !!((_a2 = $from.nodeBefore || $from.nodeAfter) == null ? void 0 : _a2.marks.find((mark) => mark.type.spec.code))
+      ) {
+        return false;
       }
-      return false;
+      let matched = false;
+      const textBefore = getTextContentFromNodes($from) + text;
+      rules.forEach((rule) => {
+        if (matched) {
+          return;
+        }
+        const match = inputRuleMatcherHandler(textBefore, rule.find);
+        if (!match) {
+          return;
+        }
+        const matchedDocLength = match[0].length - text.length;
+        if (matchedDocLength > 0) {
+          const matchStartOffset = $from.parentOffset - matchedDocLength;
+          if (matchStartOffset < 0 || $from.parent.textBetween(matchStartOffset, $from.parentOffset) !== match[0].slice(0, matchedDocLength)) {
+            return;
+          }
+        }
+        const tr = view.state.tr;
+        const state = createChainableState({
+          state: view.state,
+          transaction: tr
+        });
+        const range = {
+          from: from - (match[0].length - text.length),
+          to
+        };
+        const { commands: commands2, chain, can } = new CommandManager({
+          editor,
+          state
+        });
+        const handler = rule.handler({
+          state,
+          range,
+          match,
+          commands: commands2,
+          chain,
+          can
+        });
+        if (handler === null || !tr.steps.length) {
+          return;
+        }
+        if (rule.undoable) {
+          tr.setMeta(plugin, {
+            transform: tr,
+            from,
+            to,
+            text
+          });
+        }
+        view.dispatch(tr);
+        matched = true;
+      });
+      return matched;
     }
     function inputRulesPlugin(props) {
       const { editor, rules } = props;
-      const plugin = new _tiptap_pm_state.Plugin({
+      const plugin = new import_state15.Plugin({
         state: {
           init() {
             return null;
           },
           apply(tr, prev, state) {
-            var _tr$getMeta;
             const stored = tr.getMeta(plugin);
-            if (stored) return stored;
-            if (prev && ((_tr$getMeta = tr.getMeta("appendedTransaction")) === null || _tr$getMeta === void 0 ? void 0 : _tr$getMeta.getMeta(plugin))) {
-              const transform = new _tiptap_pm_transform.Transform(prev.transform.before);
-              for (const step of [...prev.transform.steps, ...tr.steps]) transform.step(step);
-              return {
-                ...prev,
-                transform
-              };
+            if (stored) {
+              return stored;
             }
             const simulatedInputMeta = tr.getMeta("applyInputRules");
-            if (!!simulatedInputMeta) setTimeout(() => {
-              let { text } = simulatedInputMeta;
-              if (typeof text === "string") text = text;
-              else text = getHTMLFromFragment(_tiptap_pm_model.Fragment.from(text), state.schema);
-              const { from } = simulatedInputMeta;
-              const to = from + text.length;
-              run$1({
-                editor,
-                from,
-                to,
-                text,
-                rules,
-                plugin
+            const isSimulatedInput = !!simulatedInputMeta;
+            if (isSimulatedInput) {
+              setTimeout(() => {
+                let { text } = simulatedInputMeta;
+                if (typeof text === "string") {
+                  text = text;
+                } else {
+                  text = getHTMLFromFragment(import_model9.Fragment.from(text), state.schema);
+                }
+                const { from } = simulatedInputMeta;
+                const to = from + text.length;
+                run({
+                  editor,
+                  from,
+                  to,
+                  text,
+                  rules,
+                  plugin
+                });
               });
-            });
+            }
             return tr.selectionSet || tr.docChanged ? null : prev;
           }
         },
         props: {
           handleTextInput(view, from, to, text) {
-            return run$1({
+            return run({
               editor,
               from,
               to,
               text,
               rules,
-              plugin,
-              insertText: true
+              plugin
             });
           },
-          handleDOMEvents: { compositionend: (view) => {
-            setTimeout(() => {
-              const { $cursor } = view.state.selection;
-              if ($cursor) run$1({
+          handleDOMEvents: {
+            compositionend: (view) => {
+              setTimeout(() => {
+                const { $cursor } = view.state.selection;
+                if ($cursor) {
+                  run({
+                    editor,
+                    from: $cursor.pos,
+                    to: $cursor.pos,
+                    text: "",
+                    rules,
+                    plugin
+                  });
+                }
+              });
+              return false;
+            }
+          },
+          // add support for input rules to trigger on enter
+          // this is useful for example for code blocks
+          handleKeyDown(view, event) {
+            if (event.key !== "Enter") {
+              return false;
+            }
+            const { $cursor } = view.state.selection;
+            if ($cursor) {
+              return run({
                 editor,
                 from: $cursor.pos,
                 to: $cursor.pos,
-                text: "",
+                text: "\n",
                 rules,
                 plugin
               });
-            });
-            return false;
-          } },
-          handleKeyDown(view, event) {
-            if (event.key !== "Enter") return false;
-            const { $cursor } = view.state.selection;
-            if ($cursor) return run$1({
-              editor,
-              from: $cursor.pos,
-              to: $cursor.pos,
-              text: "\n",
-              rules,
-              plugin
-            });
+            }
             return false;
           }
         },
+        // @ts-ignore
         isInputRules: true
       });
       return plugin;
@@ -17767,7 +17070,9 @@ ${indentedChild}`;
         this.parent = null;
         this.child = null;
         this.name = "";
-        this.config = { name: this.name };
+        this.config = {
+          name: this.name
+        };
         this.config = {
           ...this.config,
           ...config2
@@ -17775,13 +17080,23 @@ ${indentedChild}`;
         this.name = this.config.name;
       }
       get options() {
-        return { ...callOrReturn(getExtensionField(this, "addOptions", { name: this.name })) };
+        return {
+          ...callOrReturn(
+            getExtensionField(this, "addOptions", {
+              name: this.name
+            })
+          )
+        };
       }
       get storage() {
-        return { ...callOrReturn(getExtensionField(this, "addStorage", {
-          name: this.name,
-          options: this.options
-        })) };
+        return {
+          ...callOrReturn(
+            getExtensionField(this, "addStorage", {
+              name: this.name,
+              options: this.options
+            })
+          )
+        };
       }
       configure(options3 = {}) {
         const extension = this.extend({
@@ -17796,37 +17111,40 @@ ${indentedChild}`;
         return extension;
       }
       extend(extendedConfig = {}) {
-        const extension = new this.constructor({
-          ...this.config,
-          ...extendedConfig
-        });
+        const extension = new this.constructor({ ...this.config, ...extendedConfig });
         extension.parent = this;
         this.child = extension;
         extension.name = "name" in extendedConfig ? extendedConfig.name : extension.parent.name;
         return extension;
       }
     };
-    var Mark = class Mark2 extends Extendable {
-      constructor(..._args) {
-        super(..._args);
+    var Mark = class _Mark extends Extendable {
+      constructor() {
+        super(...arguments);
         this.type = "mark";
       }
       /**
-      * Create a new Mark instance
-      * @param config - Mark configuration object or a function that returns a configuration object
-      */
+       * Create a new Mark instance
+       * @param config - Mark configuration object or a function that returns a configuration object
+       */
       static create(config2 = {}) {
         const resolvedConfig = typeof config2 === "function" ? config2() : config2;
-        return new Mark2(resolvedConfig);
+        return new _Mark(resolvedConfig);
       }
       static handleExit({ editor, mark }) {
         const { tr } = editor.state;
         const currentPos = editor.state.selection.$from;
-        if (currentPos.pos === currentPos.end()) {
+        const isAtEnd2 = currentPos.pos === currentPos.end();
+        if (isAtEnd2) {
           const currentMarks = currentPos.marks();
-          if (!!!currentMarks.find((m) => (m === null || m === void 0 ? void 0 : m.type.name) === mark.name)) return false;
-          const removeMark = currentMarks.find((m) => (m === null || m === void 0 ? void 0 : m.type.name) === mark.name);
-          if (removeMark) tr.removeStoredMark(removeMark);
+          const isInMark = !!currentMarks.find((m) => (m == null ? void 0 : m.type.name) === mark.name);
+          if (!isInMark) {
+            return false;
+          }
+          const removeMark = currentMarks.find((m) => (m == null ? void 0 : m.type.name) === mark.name);
+          if (removeMark) {
+            tr.removeStoredMark(removeMark);
+          }
           tr.insertText(" ", currentPos.pos);
           editor.view.dispatch(tr);
           return true;
@@ -17841,6 +17159,8 @@ ${indentedChild}`;
         return super.extend(resolvedConfig);
       }
     };
+    var import_model10 = require_model();
+    var import_state16 = require_state();
     var PasteRule = class {
       constructor(config2) {
         this.find = config2.find;
@@ -17848,38 +17168,53 @@ ${indentedChild}`;
       }
     };
     var pasteRuleMatcherHandler = (text, find2, event) => {
-      if (isRegExp(find2)) return [...text.matchAll(find2)];
+      if (isRegExp(find2)) {
+        return [...text.matchAll(find2)];
+      }
       const matches = find2(text, event);
-      if (!matches) return [];
+      if (!matches) {
+        return [];
+      }
       return matches.map((pasteRuleMatch) => {
         const result = [pasteRuleMatch.text];
         result.index = pasteRuleMatch.index;
         result.input = text;
         result.data = pasteRuleMatch.data;
         if (pasteRuleMatch.replaceWith) {
-          if (!pasteRuleMatch.text.includes(pasteRuleMatch.replaceWith)) console.warn('[tiptap warn]: "pasteRuleMatch.replaceWith" must be part of "pasteRuleMatch.text".');
+          if (!pasteRuleMatch.text.includes(pasteRuleMatch.replaceWith)) {
+            console.warn(
+              '[tiptap warn]: "pasteRuleMatch.replaceWith" must be part of "pasteRuleMatch.text".'
+            );
+          }
           result.push(pasteRuleMatch.replaceWith);
         }
         return result;
       });
     };
-    function run(config2) {
+    function run2(config2) {
       const { editor, state, from, to, rule, pasteEvent, dropEvent } = config2;
-      const { commands, chain, can } = new CommandManager({
+      const { commands: commands2, chain, can } = new CommandManager({
         editor,
         state
       });
       const handlers2 = [];
       state.doc.nodesBetween(from, to, (node, pos) => {
-        var _node$type, _ref, _node$content$size, _node$content;
-        if (((_node$type = node.type) === null || _node$type === void 0 || (_node$type = _node$type.spec) === null || _node$type === void 0 ? void 0 : _node$type.code) || !(node.isText || node.isTextblock || node.isInline)) return;
-        const contentSize = (_ref = (_node$content$size = (_node$content = node.content) === null || _node$content === void 0 ? void 0 : _node$content.size) !== null && _node$content$size !== void 0 ? _node$content$size : node.nodeSize) !== null && _ref !== void 0 ? _ref : 0;
+        var _a2, _b, _c, _d, _e;
+        if (((_b = (_a2 = node.type) == null ? void 0 : _a2.spec) == null ? void 0 : _b.code) || !(node.isText || node.isTextblock || node.isInline)) {
+          return;
+        }
+        const contentSize = (_e = (_d = (_c = node.content) == null ? void 0 : _c.size) != null ? _d : node.nodeSize) != null ? _e : 0;
         const resolvedFrom = Math.max(from, pos);
         const resolvedTo = Math.min(to, pos + contentSize);
-        if (resolvedFrom >= resolvedTo) return;
+        if (resolvedFrom >= resolvedTo) {
+          return;
+        }
         const textToMatch = node.isText ? node.text || "" : node.textBetween(resolvedFrom - pos, resolvedTo - pos, void 0, "\uFFFC");
-        pasteRuleMatcherHandler(textToMatch, rule.find, pasteEvent).forEach((match) => {
-          if (match.index === void 0) return;
+        const matches = pasteRuleMatcherHandler(textToMatch, rule.find, pasteEvent);
+        matches.forEach((match) => {
+          if (match.index === void 0) {
+            return;
+          }
           const start = resolvedFrom + match.index + 1;
           const end = start + match[0].length;
           const range = {
@@ -17890,7 +17225,7 @@ ${indentedChild}`;
             state,
             range,
             match,
-            commands,
+            commands: commands2,
             chain,
             can,
             pasteEvent,
@@ -17899,13 +17234,16 @@ ${indentedChild}`;
           handlers2.push(handler);
         });
       });
-      return handlers2.every((handler) => handler !== null);
+      const success = handlers2.every((handler) => handler !== null);
+      return success;
     }
     var tiptapDragFromOtherEditor = null;
     var createClipboardPasteEvent = (text) => {
-      var _event$clipboardData;
-      const event = new ClipboardEvent("paste", { clipboardData: new DataTransfer() });
-      (_event$clipboardData = event.clipboardData) === null || _event$clipboardData === void 0 || _event$clipboardData.setData("text/html", text);
+      var _a2;
+      const event = new ClipboardEvent("paste", {
+        clipboardData: new DataTransfer()
+      });
+      (_a2 = event.clipboardData) == null ? void 0 : _a2.setData("text/html", text);
       return event;
     };
     function pasteRulesPlugin(props) {
@@ -17920,13 +17258,19 @@ ${indentedChild}`;
       } catch {
         dropEvent = null;
       }
-      const processEvent = ({ state, from, to, rule, pasteEvt }) => {
+      const processEvent = ({
+        state,
+        from,
+        to,
+        rule,
+        pasteEvt
+      }) => {
         const tr = state.tr;
         const chainableState = createChainableState({
           state,
           transaction: tr
         });
-        if (!run({
+        const handler = run2({
           editor,
           state: chainableState,
           from: Math.max(from - 1, 0),
@@ -17934,7 +17278,10 @@ ${indentedChild}`;
           rule,
           pasteEvent: pasteEvt,
           dropEvent
-        }) || !tr.steps.length) return;
+        });
+        if (!handler || !tr.steps.length) {
+          return;
+        }
         try {
           dropEvent = typeof DragEvent !== "undefined" ? new DragEvent("drop") : null;
         } catch {
@@ -17943,63 +17290,77 @@ ${indentedChild}`;
         pasteEvent = typeof ClipboardEvent !== "undefined" ? new ClipboardEvent("paste") : null;
         return tr;
       };
-      editor.on("destroy", () => {
-        if (tiptapDragFromOtherEditor === editor) tiptapDragFromOtherEditor = null;
-      });
-      return rules.map((rule) => {
-        return new _tiptap_pm_state.Plugin({
+      const plugins = rules.map((rule) => {
+        return new import_state16.Plugin({
+          // we register a global drag handler to track the current drag source element
           view(view) {
             const handleDragstart = (event) => {
-              var _view$dom$parentEleme;
-              dragSourceElement = ((_view$dom$parentEleme = view.dom.parentElement) === null || _view$dom$parentEleme === void 0 ? void 0 : _view$dom$parentEleme.contains(event.target)) ? view.dom.parentElement : null;
-              if (dragSourceElement) tiptapDragFromOtherEditor = editor;
+              var _a2;
+              dragSourceElement = ((_a2 = view.dom.parentElement) == null ? void 0 : _a2.contains(event.target)) ? view.dom.parentElement : null;
+              if (dragSourceElement) {
+                tiptapDragFromOtherEditor = editor;
+              }
             };
             const handleDragend = () => {
-              if (tiptapDragFromOtherEditor) tiptapDragFromOtherEditor = null;
+              if (tiptapDragFromOtherEditor) {
+                tiptapDragFromOtherEditor = null;
+              }
             };
             window.addEventListener("dragstart", handleDragstart);
             window.addEventListener("dragend", handleDragend);
-            return { destroy() {
-              window.removeEventListener("dragstart", handleDragstart);
-              window.removeEventListener("dragend", handleDragend);
-            } };
-          },
-          props: { handleDOMEvents: {
-            drop: (view, event) => {
-              isDroppedFromProseMirror = dragSourceElement === view.dom.parentElement;
-              dropEvent = event;
-              if (!isDroppedFromProseMirror) {
-                const dragFromOtherEditor = tiptapDragFromOtherEditor;
-                if (dragFromOtherEditor === null || dragFromOtherEditor === void 0 ? void 0 : dragFromOtherEditor.isEditable) setTimeout(() => {
-                  if (dragFromOtherEditor.isDestroyed) return;
-                  const selection2 = dragFromOtherEditor.state.selection;
-                  if (selection2) dragFromOtherEditor.commands.deleteRange({
-                    from: selection2.from,
-                    to: selection2.to
-                  });
-                }, 10);
+            return {
+              destroy() {
+                window.removeEventListener("dragstart", handleDragstart);
+                window.removeEventListener("dragend", handleDragend);
               }
-              return false;
-            },
-            paste: (_view, event) => {
-              var _clipboardData;
-              const html2 = (_clipboardData = event.clipboardData) === null || _clipboardData === void 0 ? void 0 : _clipboardData.getData("text/html");
-              pasteEvent = event;
-              isPastedFromProseMirror = !!(html2 === null || html2 === void 0 ? void 0 : html2.includes("data-pm-slice"));
-              return false;
+            };
+          },
+          props: {
+            handleDOMEvents: {
+              drop: (view, event) => {
+                isDroppedFromProseMirror = dragSourceElement === view.dom.parentElement;
+                dropEvent = event;
+                if (!isDroppedFromProseMirror) {
+                  const dragFromOtherEditor = tiptapDragFromOtherEditor;
+                  if (dragFromOtherEditor == null ? void 0 : dragFromOtherEditor.isEditable) {
+                    setTimeout(() => {
+                      const selection2 = dragFromOtherEditor.state.selection;
+                      if (selection2) {
+                        dragFromOtherEditor.commands.deleteRange({
+                          from: selection2.from,
+                          to: selection2.to
+                        });
+                      }
+                    }, 10);
+                  }
+                }
+                return false;
+              },
+              paste: (_view, event) => {
+                var _a2;
+                const html2 = (_a2 = event.clipboardData) == null ? void 0 : _a2.getData("text/html");
+                pasteEvent = event;
+                isPastedFromProseMirror = !!(html2 == null ? void 0 : html2.includes("data-pm-slice"));
+                return false;
+              }
             }
-          } },
+          },
           appendTransaction: (transactions, oldState, state) => {
             const transaction = transactions[0];
             const isPaste = transaction.getMeta("uiEvent") === "paste" && !isPastedFromProseMirror;
             const isDrop = transaction.getMeta("uiEvent") === "drop" && !isDroppedFromProseMirror;
             const simulatedPasteMeta = transaction.getMeta("applyPasteRules");
             const isSimulatedPaste = !!simulatedPasteMeta;
-            if (!isPaste && !isDrop && !isSimulatedPaste) return;
+            if (!isPaste && !isDrop && !isSimulatedPaste) {
+              return;
+            }
             if (isSimulatedPaste) {
               let { text } = simulatedPasteMeta;
-              if (typeof text === "string") text = text;
-              else text = getHTMLFromFragment(_tiptap_pm_model.Fragment.from(text), state.schema);
+              if (typeof text === "string") {
+                text = text;
+              } else {
+                text = getHTMLFromFragment(import_model10.Fragment.from(text), state.schema);
+              }
               const { from: from2 } = simulatedPasteMeta;
               const to2 = from2 + text.length;
               const pasteEvt = createClipboardPasteEvent(text);
@@ -18013,7 +17374,9 @@ ${indentedChild}`;
             }
             const from = oldState.doc.content.findDiffStart(state.doc.content);
             const to = oldState.doc.content.findDiffEnd(state.doc.content);
-            if (!isNumber(from) || !to || from === to.b) return;
+            if (!isNumber(from) || !to || from === to.b) {
+              return;
+            }
             return processEvent({
               rule,
               state,
@@ -18024,46 +17387,53 @@ ${indentedChild}`;
           }
         });
       });
+      return plugins;
     }
     var ExtensionManager = class {
-      constructor(extensions, editor) {
+      constructor(extensions2, editor) {
         this.splittableMarks = [];
         this.nonClearableMarks = [];
-        this.decorationManager = null;
         this.editor = editor;
-        this.baseExtensions = extensions;
-        this.extensions = resolveExtensions(extensions);
-        this.hasSchemaSpec = editor.options.schemaSpec !== void 0;
-        this.schema = getSchemaByResolvedExtensions(this.extensions, editor, editor.options.schemaSpec);
+        this.baseExtensions = extensions2;
+        this.extensions = resolveExtensions(extensions2);
+        this.schema = getSchemaByResolvedExtensions(this.extensions, editor);
         this.setupExtensions();
       }
       /**
-      * Get all commands from the extensions.
-      * @returns An object with all commands where the key is the command name and the value is the command function
-      */
+       * Get all commands from the extensions.
+       * @returns An object with all commands where the key is the command name and the value is the command function
+       */
       get commands() {
-        return this.extensions.reduce((commands, extension) => {
-          const addCommands = getExtensionField(extension, "addCommands", {
+        return this.extensions.reduce((commands2, extension) => {
+          const context = {
             name: extension.name,
             options: extension.options,
             storage: this.editor.extensionStorage[extension.name],
             editor: this.editor,
             type: getSchemaTypeByName(extension.name, this.schema)
-          });
-          if (!addCommands) return commands;
+          };
+          const addCommands = getExtensionField(
+            extension,
+            "addCommands",
+            context
+          );
+          if (!addCommands) {
+            return commands2;
+          }
           return {
-            ...commands,
+            ...commands2,
             ...addCommands()
           };
         }, {});
       }
       /**
-      * Get all registered Prosemirror plugins from the extensions.
-      * @returns An array of Prosemirror plugins
-      */
+       * Get all registered Prosemirror plugins from the extensions.
+       * @returns An array of Prosemirror plugins
+       */
       get plugins() {
         const { editor } = this;
-        const allPlugins = sortExtensions([...this.extensions].reverse()).flatMap((extension) => {
+        const extensions2 = sortExtensions([...this.extensions].reverse());
+        const allPlugins = extensions2.flatMap((extension) => {
           const context = {
             name: extension.name,
             options: extension.options,
@@ -18072,24 +17442,30 @@ ${indentedChild}`;
             type: getSchemaTypeByName(extension.name, this.schema)
           };
           const plugins = [];
-          const addKeyboardShortcuts = getExtensionField(extension, "addKeyboardShortcuts", context);
+          const addKeyboardShortcuts = getExtensionField(
+            extension,
+            "addKeyboardShortcuts",
+            context
+          );
           let defaultBindings = {};
-          if (extension.type === "mark" && getExtensionField(extension, "exitable", context)) defaultBindings.ArrowRight = () => Mark.handleExit({
-            editor,
-            mark: extension
-          });
-          if (addKeyboardShortcuts) {
-            const bindings = Object.fromEntries(Object.entries(addKeyboardShortcuts()).map(([shortcut, method]) => {
-              return [shortcut, () => method({ editor })];
-            }));
-            defaultBindings = {
-              ...defaultBindings,
-              ...bindings
-            };
+          if (extension.type === "mark" && getExtensionField(extension, "exitable", context)) {
+            defaultBindings.ArrowRight = () => Mark.handleExit({ editor, mark: extension });
           }
-          const keyMapPlugin = (0, _tiptap_pm_keymap.keymap)(defaultBindings);
+          if (addKeyboardShortcuts) {
+            const bindings = Object.fromEntries(
+              Object.entries(addKeyboardShortcuts()).map(([shortcut, method]) => {
+                return [shortcut, () => method({ editor })];
+              })
+            );
+            defaultBindings = { ...defaultBindings, ...bindings };
+          }
+          const keyMapPlugin = (0, import_keymap.keymap)(defaultBindings);
           plugins.push(keyMapPlugin);
-          const addInputRules = getExtensionField(extension, "addInputRules", context);
+          const addInputRules = getExtensionField(
+            extension,
+            "addInputRules",
+            context
+          );
           if (isExtensionRulesEnabled(extension, editor.options.enableInputRules) && addInputRules) {
             const rules = addInputRules();
             if (rules && rules.length) {
@@ -18101,111 +17477,97 @@ ${indentedChild}`;
               plugins.push(...inputPlugins);
             }
           }
-          const addPasteRules = getExtensionField(extension, "addPasteRules", context);
+          const addPasteRules = getExtensionField(
+            extension,
+            "addPasteRules",
+            context
+          );
           if (isExtensionRulesEnabled(extension, editor.options.enablePasteRules) && addPasteRules) {
             const rules = addPasteRules();
             if (rules && rules.length) {
-              const pasteRules = pasteRulesPlugin({
-                editor,
-                rules
-              });
+              const pasteRules = pasteRulesPlugin({ editor, rules });
               plugins.push(...pasteRules);
             }
           }
-          const addProseMirrorPlugins = getExtensionField(extension, "addProseMirrorPlugins", context);
+          const addProseMirrorPlugins = getExtensionField(
+            extension,
+            "addProseMirrorPlugins",
+            context
+          );
           if (addProseMirrorPlugins) {
             const proseMirrorPlugins = addProseMirrorPlugins();
             plugins.push(...proseMirrorPlugins);
           }
           return plugins;
         });
-        const decorationPlugin = this.createDecorationPlugin();
-        if (decorationPlugin) allPlugins.push(decorationPlugin);
         return allPlugins;
       }
       /**
-      * Aggregates decorations from extensions into a single plugin, or returns null
-      * if none exist. Destroys the previous manager to avoid orphaned listeners.
-      * @returns A ProseMirror plugin or `null`
-      * @example
-      * const plugin = editor.extensionManager.createDecorationPlugin()
-      */
-      createDecorationPlugin() {
-        var _this$decorationManag;
-        const { editor } = this;
-        (_this$decorationManag = this.decorationManager) === null || _this$decorationManag === void 0 || _this$decorationManag.destroy();
-        const entries = [];
-        this.extensions.forEach((extension) => {
-          const addDecorations = getExtensionField(extension, "addDecorations", {
-            name: extension.name,
-            options: extension.options,
-            storage: this.editor.extensionStorage[extension.name],
-            editor,
-            type: getSchemaTypeByName(extension.name, this.schema)
-          });
-          if (!addDecorations) return;
-          entries.push({
-            name: extension.name,
-            addDecorations
-          });
-        });
-        this.decorationManager = new DecorationManager({
-          editor,
-          entries
-        });
-        return this.decorationManager.plugin;
-      }
-      /**
-      * Get all attributes from the extensions.
-      * @returns An array of attributes
-      */
+       * Get all attributes from the extensions.
+       * @returns An array of attributes
+       */
       get attributes() {
-        const attributes = getAttributesFromExtensions(this.extensions);
-        return this.hasSchemaSpec ? getSchemaAttributes(attributes, this.schema) : attributes;
+        return getAttributesFromExtensions(this.extensions);
       }
       /**
-      * Get all node views from the extensions.
-      * @returns An object with all node views where the key is the node name and the value is the node view function
-      */
+       * Get all node views from the extensions.
+       * @returns An object with all node views where the key is the node name and the value is the node view function
+       */
       get nodeViews() {
         const { editor } = this;
         const { nodeExtensions } = splitExtensions(this.extensions);
-        return Object.fromEntries(nodeExtensions.filter((extension) => !!getExtensionField(extension, "addNodeView")).map((extension) => {
-          const extensionAttributes = this.attributes.filter((attribute) => attribute.type === extension.name);
-          const addNodeView = getExtensionField(extension, "addNodeView", {
-            name: extension.name,
-            options: extension.options,
-            storage: this.editor.extensionStorage[extension.name],
-            editor,
-            type: getNodeType(extension.name, this.schema)
-          });
-          if (!addNodeView) return [];
-          const nodeViewResult = addNodeView();
-          if (!nodeViewResult) return [];
-          const nodeview = (node, view, getPos2, decorations2, innerDecorations) => {
-            const HTMLAttributes = getRenderedAttributes(node, extensionAttributes);
-            return nodeViewResult({
-              node,
-              view,
-              getPos: getPos2,
-              decorations: decorations2,
-              innerDecorations,
+        return Object.fromEntries(
+          nodeExtensions.filter((extension) => !!getExtensionField(extension, "addNodeView")).map((extension) => {
+            const extensionAttributes = this.attributes.filter(
+              (attribute) => attribute.type === extension.name
+            );
+            const context = {
+              name: extension.name,
+              options: extension.options,
+              storage: this.editor.extensionStorage[extension.name],
               editor,
+              type: getNodeType(extension.name, this.schema)
+            };
+            const addNodeView = getExtensionField(
               extension,
-              HTMLAttributes
-            });
-          };
-          return [extension.name, nodeview];
-        }));
+              "addNodeView",
+              context
+            );
+            if (!addNodeView) {
+              return [];
+            }
+            const nodeViewResult = addNodeView();
+            if (!nodeViewResult) {
+              return [];
+            }
+            const nodeview = (node, view, getPos2, decorations2, innerDecorations) => {
+              const HTMLAttributes = getRenderedAttributes(node, extensionAttributes);
+              return nodeViewResult({
+                // pass-through
+                node,
+                view,
+                getPos: getPos2,
+                decorations: decorations2,
+                innerDecorations,
+                // tiptap-specific
+                editor,
+                extension,
+                HTMLAttributes
+              });
+            };
+            return [extension.name, nodeview];
+          })
+        );
       }
       /**
-      * Get the composed dispatchTransaction function from all extensions.
-      * @param baseDispatch The base dispatch function (e.g. from the editor or user props)
-      * @returns A composed dispatch function
-      */
+       * Get the composed dispatchTransaction function from all extensions.
+       * @param baseDispatch The base dispatch function (e.g. from the editor or user props)
+       * @returns A composed dispatch function
+       */
       dispatchTransaction(baseDispatch) {
         const { editor } = this;
-        return sortExtensions([...this.extensions].reverse()).reduceRight((next, extension) => {
+        const extensions2 = sortExtensions([...this.extensions].reverse());
+        return extensions2.reduceRight((next, extension) => {
           const context = {
             name: extension.name,
             options: extension.options,
@@ -18213,108 +17575,136 @@ ${indentedChild}`;
             editor,
             type: getSchemaTypeByName(extension.name, this.schema)
           };
-          const dispatchTransaction = getExtensionField(extension, "dispatchTransaction", context);
-          if (!dispatchTransaction) return next;
+          const dispatchTransaction = getExtensionField(
+            extension,
+            "dispatchTransaction",
+            context
+          );
+          if (!dispatchTransaction) {
+            return next;
+          }
           return (transaction) => {
-            dispatchTransaction.call(context, {
-              transaction,
-              next
-            });
+            dispatchTransaction.call(context, { transaction, next });
           };
         }, baseDispatch);
       }
       /**
-      * Get the composed transformPastedHTML function from all extensions.
-      * @param baseTransform The base transform function (e.g. from the editor props)
-      * @returns A composed transform function that chains all extension transforms
-      */
+       * Get the composed transformPastedHTML function from all extensions.
+       * @param baseTransform The base transform function (e.g. from the editor props)
+       * @returns A composed transform function that chains all extension transforms
+       */
       transformPastedHTML(baseTransform) {
         const { editor } = this;
-        return sortExtensions([...this.extensions]).reduce((transform, extension) => {
-          const context = {
-            name: extension.name,
-            options: extension.options,
-            storage: this.editor.extensionStorage[extension.name],
-            editor,
-            type: getSchemaTypeByName(extension.name, this.schema)
-          };
-          const extensionTransform = getExtensionField(extension, "transformPastedHTML", context);
-          if (!extensionTransform) return transform;
-          return (html2, view) => {
-            const transformedHtml = transform(html2, view);
-            return extensionTransform.call(context, transformedHtml);
-          };
-        }, baseTransform || ((html2) => html2));
+        const extensions2 = sortExtensions([...this.extensions]);
+        return extensions2.reduce(
+          (transform, extension) => {
+            const context = {
+              name: extension.name,
+              options: extension.options,
+              storage: this.editor.extensionStorage[extension.name],
+              editor,
+              type: getSchemaTypeByName(extension.name, this.schema)
+            };
+            const extensionTransform = getExtensionField(
+              extension,
+              "transformPastedHTML",
+              context
+            );
+            if (!extensionTransform) {
+              return transform;
+            }
+            return (html2, view) => {
+              const transformedHtml = transform(html2, view);
+              return extensionTransform.call(context, transformedHtml);
+            };
+          },
+          baseTransform || ((html2) => html2)
+        );
       }
       get markViews() {
         const { editor } = this;
         const { markExtensions } = splitExtensions(this.extensions);
-        return Object.fromEntries(markExtensions.filter((extension) => !!getExtensionField(extension, "addMarkView")).map((extension) => {
-          const extensionAttributes = this.attributes.filter((attribute) => attribute.type === extension.name);
-          const addMarkView = getExtensionField(extension, "addMarkView", {
-            name: extension.name,
-            options: extension.options,
-            storage: this.editor.extensionStorage[extension.name],
-            editor,
-            type: getMarkType(extension.name, this.schema)
-          });
-          if (!addMarkView) return [];
-          const markView = (mark, view, inline) => {
-            const HTMLAttributes = getRenderedAttributes(mark, extensionAttributes);
-            return addMarkView()({
-              mark,
-              view,
-              inline,
+        return Object.fromEntries(
+          markExtensions.filter((extension) => !!getExtensionField(extension, "addMarkView")).map((extension) => {
+            const extensionAttributes = this.attributes.filter(
+              (attribute) => attribute.type === extension.name
+            );
+            const context = {
+              name: extension.name,
+              options: extension.options,
+              storage: this.editor.extensionStorage[extension.name],
               editor,
+              type: getMarkType(extension.name, this.schema)
+            };
+            const addMarkView = getExtensionField(
               extension,
-              HTMLAttributes,
-              updateAttributes: (attrs) => {
-                updateMarkViewAttributes(mark, editor, attrs);
-              }
-            });
-          };
-          return [extension.name, markView];
-        }));
+              "addMarkView",
+              context
+            );
+            if (!addMarkView) {
+              return [];
+            }
+            const markView = (mark, view, inline) => {
+              const HTMLAttributes = getRenderedAttributes(mark, extensionAttributes);
+              return addMarkView()({
+                // pass-through
+                mark,
+                view,
+                inline,
+                // tiptap-specific
+                editor,
+                extension,
+                HTMLAttributes,
+                updateAttributes: (attrs) => {
+                  updateMarkViewAttributes(mark, editor, attrs);
+                }
+              });
+            };
+            return [extension.name, markView];
+          })
+        );
       }
       /**
-      * Destroy the extension manager and clean up all extension references
-      * to prevent memory leaks through parent/child extension chains.
-      *
-      * Walks each extension's full parent chain and nulls every forward
-      * `parent.child → current` link where the parent still points to the
-      * current node. This breaks the retention path from module-scope
-      * singleton roots through deep extend() chains.
-      *
-      * Only ancestor `.child` links matching the current chain are cleared.
-      * The `.parent` pointer on ancestors is never touched — extensions
-      * may be shared across live editors, so their own backward references
-      * and non-matching forward links must remain intact.
-      */
+       * Destroy the extension manager and clean up all extension references
+       * to prevent memory leaks through parent/child extension chains.
+       *
+       * Walks each extension's full parent chain and nulls every forward
+       * `parent.child → current` link where the parent still points to the
+       * current node. This breaks the retention path from module-scope
+       * singleton roots through deep extend() chains.
+       *
+       * Only ancestor `.child` links matching the current chain are cleared.
+       * The `.parent` pointer on ancestors is never touched — extensions
+       * may be shared across live editors, so their own backward references
+       * and non-matching forward links must remain intact.
+       */
       destroy() {
-        var _this$decorationManag2;
-        (_this$decorationManag2 = this.decorationManager) === null || _this$decorationManag2 === void 0 || _this$decorationManag2.destroy();
         this.extensions.forEach((extension) => {
           let current = extension;
           while (current.parent) {
             const parent = current.parent;
-            if (parent.child === current) parent.child = null;
+            if (parent.child === current) {
+              parent.child = null;
+            }
             current = parent;
           }
         });
         this.extensions = [];
         this.baseExtensions = [];
-        this.decorationManager = null;
         this.schema = null;
         this.editor = null;
       }
       /**
-      * Go through all extensions, create extension storages & setup marks
-      * & bind editor event listener.
-      */
+       * Go through all extensions, create extension storages & setup marks
+       * & bind editor event listener.
+       */
       setupExtensions() {
-        const extensions = this.extensions;
-        this.editor.extensionStorage = Object.fromEntries(extensions.map((extension) => [extension.name, extension.storage]));
-        extensions.forEach((extension) => {
+        const extensions2 = this.extensions;
+        this.editor.extensionStorage = Object.fromEntries(
+          extensions2.map((extension) => [extension.name, extension.storage])
+        );
+        extensions2.forEach((extension) => {
+          var _a2, _b;
           const context = {
             name: extension.name,
             options: extension.options,
@@ -18323,44 +17713,94 @@ ${indentedChild}`;
             type: getSchemaTypeByName(extension.name, this.schema)
           };
           if (extension.type === "mark") {
-            var _callOrReturn, _callOrReturn2;
-            if ((_callOrReturn = callOrReturn(getExtensionField(extension, "keepOnSplit", context))) !== null && _callOrReturn !== void 0 ? _callOrReturn : true) this.splittableMarks.push(extension.name);
-            if (!((_callOrReturn2 = callOrReturn(getExtensionField(extension, "clearable", context))) !== null && _callOrReturn2 !== void 0 ? _callOrReturn2 : true)) this.nonClearableMarks.push(extension.name);
+            const keepOnSplit = (_a2 = callOrReturn(getExtensionField(extension, "keepOnSplit", context))) != null ? _a2 : true;
+            if (keepOnSplit) {
+              this.splittableMarks.push(extension.name);
+            }
+            const clearable = (_b = callOrReturn(
+              getExtensionField(extension, "clearable", context)
+            )) != null ? _b : true;
+            if (!clearable) {
+              this.nonClearableMarks.push(extension.name);
+            }
           }
-          const onBeforeCreate = getExtensionField(extension, "onBeforeCreate", context);
+          const onBeforeCreate = getExtensionField(
+            extension,
+            "onBeforeCreate",
+            context
+          );
           const onCreate = getExtensionField(extension, "onCreate", context);
           const onUpdate = getExtensionField(extension, "onUpdate", context);
-          const onSelectionUpdate = getExtensionField(extension, "onSelectionUpdate", context);
-          const onTransaction = getExtensionField(extension, "onTransaction", context);
+          const onSelectionUpdate = getExtensionField(
+            extension,
+            "onSelectionUpdate",
+            context
+          );
+          const onTransaction = getExtensionField(
+            extension,
+            "onTransaction",
+            context
+          );
           const onFocus = getExtensionField(extension, "onFocus", context);
           const onBlur = getExtensionField(extension, "onBlur", context);
           const onDestroy = getExtensionField(extension, "onDestroy", context);
-          if (onBeforeCreate) this.editor.on("beforeCreate", onBeforeCreate);
-          if (onCreate) this.editor.on("create", onCreate);
-          if (onUpdate) this.editor.on("update", onUpdate);
-          if (onSelectionUpdate) this.editor.on("selectionUpdate", onSelectionUpdate);
-          if (onTransaction) this.editor.on("transaction", onTransaction);
-          if (onFocus) this.editor.on("focus", onFocus);
-          if (onBlur) this.editor.on("blur", onBlur);
-          if (onDestroy) this.editor.on("destroy", onDestroy);
+          if (onBeforeCreate) {
+            this.editor.on("beforeCreate", onBeforeCreate);
+          }
+          if (onCreate) {
+            this.editor.on("create", onCreate);
+          }
+          if (onUpdate) {
+            this.editor.on("update", onUpdate);
+          }
+          if (onSelectionUpdate) {
+            this.editor.on("selectionUpdate", onSelectionUpdate);
+          }
+          if (onTransaction) {
+            this.editor.on("transaction", onTransaction);
+          }
+          if (onFocus) {
+            this.editor.on("focus", onFocus);
+          }
+          if (onBlur) {
+            this.editor.on("blur", onBlur);
+          }
+          if (onDestroy) {
+            this.editor.on("destroy", onDestroy);
+          }
         });
       }
     };
     ExtensionManager.resolve = resolveExtensions;
     ExtensionManager.sort = sortExtensions;
     ExtensionManager.flatten = flattenExtensions;
-    var Extension = class Extension2 extends Extendable {
-      constructor(..._args) {
-        super(..._args);
+    var extensions_exports = {};
+    __export2(extensions_exports, {
+      ClipboardTextSerializer: () => ClipboardTextSerializer,
+      Commands: () => Commands,
+      Delete: () => Delete,
+      Drop: () => Drop,
+      Editable: () => Editable,
+      FocusEvents: () => FocusEvents,
+      Keymap: () => Keymap,
+      Paste: () => Paste,
+      Tabindex: () => Tabindex,
+      TextDirection: () => TextDirection,
+      focusEventsPluginKey: () => focusEventsPluginKey
+    });
+    var import_state17 = require_state();
+    var Extension = class _Extension extends Extendable {
+      constructor() {
+        super(...arguments);
         this.type = "extension";
       }
       /**
-      * Create a new Extension instance
-      * @param config - Extension configuration object or a function that returns a configuration object
-      */
+       * Create a new Extension instance
+       * @param config - Extension configuration object or a function that returns a configuration object
+       */
       static create(config2 = {}) {
         const resolvedConfig = typeof config2 === "function" ? config2() : config2;
-        return new Extension2(resolvedConfig);
+        return new _Extension(resolvedConfig);
       }
       configure(options3) {
         return super.configure(options3);
@@ -18373,73 +17813,94 @@ ${indentedChild}`;
     var ClipboardTextSerializer = Extension.create({
       name: "clipboardTextSerializer",
       addOptions() {
-        return { blockSeparator: void 0 };
+        return {
+          blockSeparator: void 0
+        };
       },
       addProseMirrorPlugins() {
-        return [new _tiptap_pm_state.Plugin({
-          key: new _tiptap_pm_state.PluginKey("clipboardTextSerializer"),
-          props: { clipboardTextSerializer: () => {
-            const { editor } = this;
-            const { state, schema } = editor;
-            const { doc: doc2, selection: selection2 } = state;
-            const textSerializers = getTextSerializersFromSchema(schema);
-            const { blockSeparator } = this.options;
-            const options3 = {
-              ...blockSeparator !== void 0 ? { blockSeparator } : {},
-              textSerializers
-            };
-            return [...selection2.ranges].sort((a, b) => a.$from.pos - b.$from.pos).map(({ $from, $to }) => getTextBetween(doc2, {
-              from: $from.pos,
-              to: $to.pos
-            }, options3)).join(blockSeparator !== null && blockSeparator !== void 0 ? blockSeparator : "\n\n");
-          } }
-        })];
+        return [
+          new import_state17.Plugin({
+            key: new import_state17.PluginKey("clipboardTextSerializer"),
+            props: {
+              clipboardTextSerializer: () => {
+                const { editor } = this;
+                const { state, schema } = editor;
+                const { doc: doc2, selection: selection2 } = state;
+                const textSerializers = getTextSerializersFromSchema(schema);
+                const { blockSeparator } = this.options;
+                const options3 = {
+                  ...blockSeparator !== void 0 ? { blockSeparator } : {},
+                  textSerializers
+                };
+                const sortedRanges = [...selection2.ranges].sort((a, b) => a.$from.pos - b.$from.pos);
+                return sortedRanges.map(
+                  ({ $from, $to }) => getTextBetween(doc2, { from: $from.pos, to: $to.pos }, options3)
+                ).join(blockSeparator != null ? blockSeparator : "\n\n");
+              }
+            }
+          })
+        ];
       }
     });
     var Commands = Extension.create({
       name: "commands",
       addCommands() {
-        return { ...commands_exports };
+        return {
+          ...commands_exports
+        };
       }
     });
+    var import_transform9 = require_transform();
     var Delete = Extension.create({
       name: "delete",
       onUpdate({ transaction, appendedTransactions }) {
-        var _this$editor$options$4, _this$editor$options$5;
+        var _a2, _b, _c;
         const callback = () => {
-          var _this$editor$options$, _this$editor$options$2, _this$editor$options$3;
-          if ((_this$editor$options$ = (_this$editor$options$2 = this.editor.options.coreExtensionOptions) === null || _this$editor$options$2 === void 0 || (_this$editor$options$2 = _this$editor$options$2.delete) === null || _this$editor$options$2 === void 0 || (_this$editor$options$3 = _this$editor$options$2.filterTransaction) === null || _this$editor$options$3 === void 0 ? void 0 : _this$editor$options$3.call(_this$editor$options$2, transaction)) !== null && _this$editor$options$ !== void 0 ? _this$editor$options$ : transaction.getMeta("y-sync$")) return;
-          const nextTransaction = combineTransactionSteps(transaction.before, [transaction, ...appendedTransactions]);
-          getChangedRanges(nextTransaction).forEach((change3) => {
-            if (nextTransaction.mapping.mapResult(change3.oldRange.from).deletedAfter && nextTransaction.mapping.mapResult(change3.oldRange.to).deletedBefore) nextTransaction.before.nodesBetween(change3.oldRange.from, change3.oldRange.to, (node, from) => {
-              const to = from + node.nodeSize - 2;
-              const isFullyWithinRange = change3.oldRange.from <= from && to <= change3.oldRange.to;
-              this.editor.emit("delete", {
-                type: "node",
-                node,
-                from,
-                to,
-                newFrom: nextTransaction.mapping.map(from),
-                newTo: nextTransaction.mapping.map(to),
-                deletedRange: change3.oldRange,
-                newRange: change3.newRange,
-                partial: !isFullyWithinRange,
-                editor: this.editor,
-                transaction,
-                combinedTransform: nextTransaction
-              });
-            });
+          var _a22, _b2, _c2, _d;
+          if ((_d = (_c2 = (_b2 = (_a22 = this.editor.options.coreExtensionOptions) == null ? void 0 : _a22.delete) == null ? void 0 : _b2.filterTransaction) == null ? void 0 : _c2.call(_b2, transaction)) != null ? _d : transaction.getMeta("y-sync$")) {
+            return;
+          }
+          const nextTransaction = combineTransactionSteps(transaction.before, [
+            transaction,
+            ...appendedTransactions
+          ]);
+          const changes = getChangedRanges(nextTransaction);
+          changes.forEach((change3) => {
+            if (nextTransaction.mapping.mapResult(change3.oldRange.from).deletedAfter && nextTransaction.mapping.mapResult(change3.oldRange.to).deletedBefore) {
+              nextTransaction.before.nodesBetween(
+                change3.oldRange.from,
+                change3.oldRange.to,
+                (node, from) => {
+                  const to = from + node.nodeSize - 2;
+                  const isFullyWithinRange = change3.oldRange.from <= from && to <= change3.oldRange.to;
+                  this.editor.emit("delete", {
+                    type: "node",
+                    node,
+                    from,
+                    to,
+                    newFrom: nextTransaction.mapping.map(from),
+                    newTo: nextTransaction.mapping.map(to),
+                    deletedRange: change3.oldRange,
+                    newRange: change3.newRange,
+                    partial: !isFullyWithinRange,
+                    editor: this.editor,
+                    transaction,
+                    combinedTransform: nextTransaction
+                  });
+                }
+              );
+            }
           });
           const mapping = nextTransaction.mapping;
           nextTransaction.steps.forEach((step, index) => {
-            if (step instanceof _tiptap_pm_transform.RemoveMarkStep) {
-              var _nextTransaction$doc$, _nextTransaction$doc$2;
+            var _a3, _b3;
+            if (step instanceof import_transform9.RemoveMarkStep) {
               const newStart = mapping.slice(index).map(step.from, -1);
               const newEnd = mapping.slice(index).map(step.to);
               const oldStart = mapping.invert().map(newStart, -1);
               const oldEnd = mapping.invert().map(newEnd);
-              const foundBeforeMark = newStart > 0 ? (_nextTransaction$doc$ = nextTransaction.doc.nodeAt(newStart - 1)) === null || _nextTransaction$doc$ === void 0 ? void 0 : _nextTransaction$doc$.marks.some((mark) => mark.eq(step.mark)) : false;
-              const foundAfterMark = (_nextTransaction$doc$2 = nextTransaction.doc.nodeAt(newEnd)) === null || _nextTransaction$doc$2 === void 0 ? void 0 : _nextTransaction$doc$2.marks.some((mark) => mark.eq(step.mark));
+              const foundBeforeMark = newStart > 0 ? (_a3 = nextTransaction.doc.nodeAt(newStart - 1)) == null ? void 0 : _a3.marks.some((mark) => mark.eq(step.mark)) : false;
+              const foundAfterMark = (_b3 = nextTransaction.doc.nodeAt(newEnd)) == null ? void 0 : _b3.marks.some((mark) => mark.eq(step.mark));
               this.editor.emit("delete", {
                 type: "mark",
                 mark: step.mark,
@@ -18461,107 +17922,112 @@ ${indentedChild}`;
             }
           });
         };
-        if ((_this$editor$options$4 = (_this$editor$options$5 = this.editor.options.coreExtensionOptions) === null || _this$editor$options$5 === void 0 || (_this$editor$options$5 = _this$editor$options$5.delete) === null || _this$editor$options$5 === void 0 ? void 0 : _this$editor$options$5.async) !== null && _this$editor$options$4 !== void 0 ? _this$editor$options$4 : true) setTimeout(callback, 0);
-        else callback();
+        if ((_c = (_b = (_a2 = this.editor.options.coreExtensionOptions) == null ? void 0 : _a2.delete) == null ? void 0 : _b.async) != null ? _c : true) {
+          setTimeout(callback, 0);
+        } else {
+          callback();
+        }
       }
     });
+    var import_state18 = require_state();
     var Drop = Extension.create({
       name: "drop",
       addProseMirrorPlugins() {
-        return [new _tiptap_pm_state.Plugin({
-          key: new _tiptap_pm_state.PluginKey("tiptapDrop"),
-          props: { handleDrop: (_, e, slice, moved) => {
-            this.editor.emit("drop", {
-              editor: this.editor,
-              event: e,
-              slice,
-              moved
-            });
-          } }
-        })];
+        return [
+          new import_state18.Plugin({
+            key: new import_state18.PluginKey("tiptapDrop"),
+            props: {
+              handleDrop: (_, e, slice, moved) => {
+                this.editor.emit("drop", {
+                  editor: this.editor,
+                  event: e,
+                  slice,
+                  moved
+                });
+              }
+            }
+          })
+        ];
       }
     });
+    var import_state19 = require_state();
     var Editable = Extension.create({
       name: "editable",
       addProseMirrorPlugins() {
-        return [new _tiptap_pm_state.Plugin({
-          key: new _tiptap_pm_state.PluginKey("editable"),
-          props: { editable: () => this.editor.options.editable }
-        })];
+        return [
+          new import_state19.Plugin({
+            key: new import_state19.PluginKey("editable"),
+            props: {
+              editable: () => this.editor.options.editable
+            }
+          })
+        ];
       }
     });
-    var focusEventsPluginKey = new _tiptap_pm_state.PluginKey("focusEvents");
+    var import_state20 = require_state();
+    var focusEventsPluginKey = new import_state20.PluginKey("focusEvents");
     var FocusEvents = Extension.create({
       name: "focusEvents",
       addProseMirrorPlugins() {
         const { editor } = this;
-        return [new _tiptap_pm_state.Plugin({
-          key: focusEventsPluginKey,
-          props: { handleDOMEvents: {
-            focus: (view, event) => {
-              editor.isFocused = true;
-              const transaction = editor.state.tr.setMeta("focus", { event }).setMeta("addToHistory", false);
-              view.dispatch(transaction);
-              return false;
-            },
-            blur: (view, event) => {
-              editor.isFocused = false;
-              const transaction = editor.state.tr.setMeta("blur", { event }).setMeta("addToHistory", false);
-              view.dispatch(transaction);
-              return false;
+        return [
+          new import_state20.Plugin({
+            key: focusEventsPluginKey,
+            props: {
+              handleDOMEvents: {
+                focus: (view, event) => {
+                  editor.isFocused = true;
+                  const transaction = editor.state.tr.setMeta("focus", { event }).setMeta("addToHistory", false);
+                  view.dispatch(transaction);
+                  return false;
+                },
+                blur: (view, event) => {
+                  editor.isFocused = false;
+                  const transaction = editor.state.tr.setMeta("blur", { event }).setMeta("addToHistory", false);
+                  view.dispatch(transaction);
+                  return false;
+                }
+              }
             }
-          } }
-        })];
+          })
+        ];
       }
     });
-    function createAndroidDeletePlugin() {
-      return new _tiptap_pm_state.Plugin({
-        key: new _tiptap_pm_state.PluginKey("androidDelete"),
-        props: { handleDOMEvents: { input(view, event) {
-          if (!isAndroid() || event.inputType !== "deleteContentBackward") return false;
-          const { domObserver } = view;
-          domObserver.forceFlush();
-          domObserver.flush();
-          return false;
-        } } }
-      });
-    }
-    function isWholeDocumentSelected(state) {
-      const { empty: empty2, from, to } = state.selection;
-      if (empty2) return false;
-      return from === _tiptap_pm_state.Selection.atStart(state.doc).from && to === _tiptap_pm_state.Selection.atEnd(state.doc).to;
-    }
+    var import_state21 = require_state();
     var Keymap = Extension.create({
       name: "keymap",
       addKeyboardShortcuts() {
-        const handleBackspace = () => this.editor.commands.first(({ commands }) => [
-          () => commands.undoInputRule(),
-          () => commands.command(({ tr }) => {
+        const handleBackspace = () => this.editor.commands.first(({ commands: commands2 }) => [
+          () => commands2.undoInputRule(),
+          // maybe convert first text block node to default node
+          () => commands2.command(({ tr }) => {
             const { selection: selection2, doc: doc2 } = tr;
             const { empty: empty2, $anchor } = selection2;
             const { pos, parent } = $anchor;
             const $parentPos = $anchor.parent.isTextblock && pos > 0 ? tr.doc.resolve(pos - 1) : $anchor;
             const parentIsIsolating = $parentPos.parent.type.spec.isolating;
             const parentPos = $anchor.pos - $anchor.parentOffset;
-            const isAtStart = parentIsIsolating && $parentPos.parent.childCount === 1 ? parentPos === $anchor.pos : _tiptap_pm_state.Selection.atStart(doc2).from === pos;
-            if (!empty2 || !parent.type.isTextblock || parent.textContent.length || !isAtStart || isAtStart && $anchor.parent.type.name === "paragraph") return false;
-            return commands.clearNodes();
+            const isAtStart = parentIsIsolating && $parentPos.parent.childCount === 1 ? parentPos === $anchor.pos : import_state21.Selection.atStart(doc2).from === pos;
+            if (!empty2 || !parent.type.isTextblock || parent.textContent.length || !isAtStart || isAtStart && $anchor.parent.type.name === "paragraph") {
+              return false;
+            }
+            return commands2.clearNodes();
           }),
-          () => commands.deleteSelection(),
-          () => commands.joinBackward(),
-          () => commands.selectNodeBackward()
+          () => commands2.deleteSelection(),
+          () => commands2.joinBackward(),
+          () => commands2.selectNodeBackward()
         ]);
-        const handleDelete = () => this.editor.commands.first(({ commands }) => [
-          () => commands.deleteSelection(),
-          () => commands.deleteCurrentNode(),
-          () => commands.joinForward(),
-          () => commands.selectNodeForward()
+        const handleDelete = () => this.editor.commands.first(({ commands: commands2 }) => [
+          () => commands2.deleteSelection(),
+          () => commands2.deleteCurrentNode(),
+          () => commands2.joinForward(),
+          () => commands2.selectNodeForward()
         ]);
-        const handleEnter = () => this.editor.commands.first(({ commands }) => [
-          () => commands.newlineInCode(),
-          () => commands.createParagraphNear(),
-          () => commands.liftEmptyBlock(),
-          () => commands.splitBlock()
+        const handleEnter = () => this.editor.commands.first(({ commands: commands2 }) => [
+          () => commands2.newlineInCode(),
+          () => commands2.createParagraphNear(),
+          () => commands2.liftEmptyBlock(),
+          () => commands2.splitBlock()
         ]);
         const baseKeymap = {
           Enter: handleEnter,
@@ -18573,7 +18039,9 @@ ${indentedChild}`;
           "Mod-Delete": handleDelete,
           "Mod-a": () => this.editor.commands.selectAll()
         };
-        const pcKeymap = { ...baseKeymap };
+        const pcKeymap = {
+          ...baseKeymap
+        };
         const macKeymap = {
           ...baseKeymap,
           "Ctrl-h": handleBackspace,
@@ -18585,136 +18053,165 @@ ${indentedChild}`;
           "Ctrl-a": () => this.editor.commands.selectTextblockStart(),
           "Ctrl-e": () => this.editor.commands.selectTextblockEnd()
         };
-        if (isiOS() || isMacOS()) return macKeymap;
+        if (isiOS() || isMacOS()) {
+          return macKeymap;
+        }
         return pcKeymap;
       },
       addProseMirrorPlugins() {
-        return [createAndroidDeletePlugin(), new _tiptap_pm_state.Plugin({
-          key: new _tiptap_pm_state.PluginKey("clearDocument"),
-          appendTransaction: (transactions, oldState, newState) => {
-            if (transactions.some((tr2) => tr2.getMeta("composition"))) return;
-            const docChanges = transactions.some((transaction) => transaction.docChanged) && !oldState.doc.eq(newState.doc);
-            const ignoreTr = transactions.some((transaction) => transaction.getMeta("preventClearDocument"));
-            if (!docChanges || ignoreTr) return;
-            if (!isWholeDocumentSelected(oldState)) return;
-            if (!isNodeEmpty(newState.doc)) return;
-            const tr = newState.tr;
-            const state = createChainableState({
-              state: newState,
-              transaction: tr
-            });
-            const { commands } = new CommandManager({
-              editor: this.editor,
-              state
-            });
-            commands.clearNodes();
-            if (!tr.steps.length && !newState.storedMarks) return;
-            return tr.setStoredMarks(null);
-          }
-        })];
+        return [
+          // With this plugin we check if the whole document was selected and deleted.
+          // In this case we will additionally call `clearNodes()` to convert e.g. a heading
+          // to a paragraph if necessary.
+          // This is an alternative to ProseMirror's `AllSelection`, which doesn’t work well
+          // with many other commands.
+          new import_state21.Plugin({
+            key: new import_state21.PluginKey("clearDocument"),
+            appendTransaction: (transactions, oldState, newState) => {
+              if (transactions.some((tr2) => tr2.getMeta("composition"))) {
+                return;
+              }
+              const docChanges = transactions.some((transaction) => transaction.docChanged) && !oldState.doc.eq(newState.doc);
+              const ignoreTr = transactions.some(
+                (transaction) => transaction.getMeta("preventClearDocument")
+              );
+              if (!docChanges || ignoreTr) {
+                return;
+              }
+              const { empty: empty2, from, to } = oldState.selection;
+              const allFrom = import_state21.Selection.atStart(oldState.doc).from;
+              const allEnd = import_state21.Selection.atEnd(oldState.doc).to;
+              const allWasSelected = from === allFrom && to === allEnd;
+              if (empty2 || !allWasSelected) {
+                return;
+              }
+              const isEmpty = isNodeEmpty(newState.doc);
+              if (!isEmpty) {
+                return;
+              }
+              const tr = newState.tr;
+              const state = createChainableState({
+                state: newState,
+                transaction: tr
+              });
+              const { commands: commands2 } = new CommandManager({
+                editor: this.editor,
+                state
+              });
+              commands2.clearNodes();
+              if (!tr.steps.length) {
+                return;
+              }
+              return tr;
+            }
+          })
+        ];
       }
     });
+    var import_state22 = require_state();
     var Paste = Extension.create({
       name: "paste",
       addProseMirrorPlugins() {
-        return [new _tiptap_pm_state.Plugin({
-          key: new _tiptap_pm_state.PluginKey("tiptapPaste"),
-          props: { handlePaste: (_view, e, slice) => {
-            this.editor.emit("paste", {
-              editor: this.editor,
-              event: e,
-              slice
-            });
-          } }
-        })];
+        return [
+          new import_state22.Plugin({
+            key: new import_state22.PluginKey("tiptapPaste"),
+            props: {
+              handlePaste: (_view, e, slice) => {
+                this.editor.emit("paste", {
+                  editor: this.editor,
+                  event: e,
+                  slice
+                });
+              }
+            }
+          })
+        ];
       }
     });
+    var import_state23 = require_state();
     var Tabindex = Extension.create({
       name: "tabindex",
       addOptions() {
-        return { value: void 0 };
+        return {
+          value: void 0
+        };
       },
       addProseMirrorPlugins() {
-        return [new _tiptap_pm_state.Plugin({
-          key: new _tiptap_pm_state.PluginKey("tabindex"),
-          props: { attributes: () => {
-            var _this$options$value;
-            if (!this.editor.isEditable && this.options.value === void 0) return {};
-            return { tabindex: (_this$options$value = this.options.value) !== null && _this$options$value !== void 0 ? _this$options$value : "0" };
-          } }
-        })];
+        return [
+          new import_state23.Plugin({
+            key: new import_state23.PluginKey("tabindex"),
+            props: {
+              attributes: () => {
+                var _a2;
+                if (!this.editor.isEditable && this.options.value === void 0) {
+                  return {};
+                }
+                return { tabindex: (_a2 = this.options.value) != null ? _a2 : "0" };
+              }
+            }
+          })
+        ];
       }
     });
+    var import_state24 = require_state();
     var TextDirection = Extension.create({
       name: "textDirection",
       addOptions() {
-        return { direction: void 0 };
+        return {
+          direction: void 0
+        };
       },
       addGlobalAttributes() {
-        if (!this.options.direction) return [];
+        if (!this.options.direction) {
+          return [];
+        }
         const { nodeExtensions } = splitExtensions(this.extensions);
-        return [{
-          types: nodeExtensions.filter((extension) => extension.name !== "text").map((extension) => extension.name),
-          attributes: { dir: {
-            default: this.options.direction,
-            parseHTML: (element) => {
-              const dir = element.getAttribute("dir");
-              if (dir && (dir === "ltr" || dir === "rtl" || dir === "auto")) return dir;
-              return this.options.direction;
-            },
-            renderHTML: (attributes) => {
-              if (!attributes.dir) return {};
-              return { dir: attributes.dir };
+        return [
+          {
+            types: nodeExtensions.filter((extension) => extension.name !== "text").map((extension) => extension.name),
+            attributes: {
+              dir: {
+                default: this.options.direction,
+                parseHTML: (element) => {
+                  const dir = element.getAttribute("dir");
+                  if (dir && (dir === "ltr" || dir === "rtl" || dir === "auto")) {
+                    return dir;
+                  }
+                  return this.options.direction;
+                },
+                renderHTML: (attributes) => {
+                  if (!attributes.dir) {
+                    return {};
+                  }
+                  return {
+                    dir: attributes.dir
+                  };
+                }
+              }
             }
-          } }
-        }];
+          }
+        ];
       },
       addProseMirrorPlugins() {
-        return [new _tiptap_pm_state.Plugin({
-          key: new _tiptap_pm_state.PluginKey("textDirection"),
-          props: { attributes: () => {
-            const direction = this.options.direction;
-            if (!direction) return {};
-            return { dir: direction };
-          } }
-        })];
+        return [
+          new import_state24.Plugin({
+            key: new import_state24.PluginKey("textDirection"),
+            props: {
+              attributes: () => {
+                const direction = this.options.direction;
+                if (!direction) {
+                  return {};
+                }
+                return {
+                  dir: direction
+                };
+              }
+            }
+          })
+        ];
       }
     });
-    var extensions_exports = /* @__PURE__ */ __exportAll({
-      ClipboardTextSerializer: () => ClipboardTextSerializer,
-      Commands: () => Commands,
-      Delete: () => Delete,
-      Drop: () => Drop,
-      Editable: () => Editable,
-      FocusEvents: () => FocusEvents,
-      Keymap: () => Keymap,
-      Paste: () => Paste,
-      Tabindex: () => Tabindex,
-      TextDirection: () => TextDirection,
-      focusEventsPluginKey: () => focusEventsPluginKey
-    });
-    var hasChecked = false;
-    function warnOnDuplicatedProseMirrorModel(schema) {
-      if (hasChecked) return;
-      hasChecked = true;
-      let content2;
-      try {
-        const step = _tiptap_pm_transform.ReplaceStep.fromJSON(schema, {
-          from: 0,
-          to: 0
-        });
-        if (!isProseMirrorReplaceStep(step)) return;
-        content2 = step.slice.content;
-      } catch {
-        return;
-      }
-      if (content2 instanceof _tiptap_pm_model.Fragment) return;
-      console.warn("[tiptap warn]: prosemirror-model is loaded more than once. Wrapping and splitting nodes will fail. Deduplicate it in your lock file, or alias it to a single copy in your bundler.");
-    }
-    var NodePos = class NodePos2 {
-      get name() {
-        return this.node.type.name;
-      }
+    var NodePos = class _NodePos {
       constructor(pos, editor, isBlock = false, node = null) {
         this.currentNode = null;
         this.actualDepth = null;
@@ -18723,6 +18220,9 @@ ${indentedChild}`;
         this.editor = editor;
         this.currentNode = node;
       }
+      get name() {
+        return this.node.type.name;
+      }
       get node() {
         return this.currentNode || this.resolvedPos.node();
       }
@@ -18730,8 +18230,8 @@ ${indentedChild}`;
         return this.editor.view.domAtPos(this.pos).node;
       }
       get depth() {
-        var _this$actualDepth;
-        return (_this$actualDepth = this.actualDepth) !== null && _this$actualDepth !== void 0 ? _this$actualDepth : this.resolvedPos.depth;
+        var _a2;
+        return (_a2 = this.actualDepth) != null ? _a2 : this.resolvedPos.depth;
       }
       get pos() {
         return this.resolvedPos.pos;
@@ -18744,16 +18244,15 @@ ${indentedChild}`;
         let to = this.to;
         if (this.isBlock) {
           if (this.content.size === 0) {
-            console.error(`You can\u2019t set content on a block node. Tried to set content on ${this.name} at ${this.pos}`);
+            console.error(
+              `You can\u2019t set content on a block node. Tried to set content on ${this.name} at ${this.pos}`
+            );
             return;
           }
           from = this.from + 1;
           to = this.to - 1;
         }
-        this.editor.commands.insertContentAt({
-          from,
-          to
-        }, content2);
+        this.editor.commands.insertContentAt({ from, to }, content2);
       }
       get attributes() {
         return this.node.attrs;
@@ -18765,7 +18264,9 @@ ${indentedChild}`;
         return this.node.nodeSize;
       }
       get from() {
-        if (this.isBlock) return this.pos;
+        if (this.isBlock) {
+          return this.pos;
+        }
         return this.resolvedPos.start(this.resolvedPos.depth);
       }
       get range() {
@@ -18775,24 +18276,32 @@ ${indentedChild}`;
         };
       }
       get to() {
-        if (this.isBlock) return this.pos + this.size;
+        if (this.isBlock) {
+          return this.pos + this.size;
+        }
         return this.resolvedPos.end(this.resolvedPos.depth) + (this.node.isText ? 0 : 1);
       }
       get parent() {
-        if (this.depth === 0) return null;
+        if (this.depth === 0) {
+          return null;
+        }
         const parentPos = this.resolvedPos.start(this.resolvedPos.depth - 1);
         const $pos = this.resolvedPos.doc.resolve(parentPos);
-        return new NodePos2($pos, this.editor);
+        return new _NodePos($pos, this.editor);
       }
       get before() {
         let $pos = this.resolvedPos.doc.resolve(this.from - (this.isBlock ? 1 : 2));
-        if ($pos.depth !== this.depth) $pos = this.resolvedPos.doc.resolve(this.from - 3);
-        return new NodePos2($pos, this.editor);
+        if ($pos.depth !== this.depth) {
+          $pos = this.resolvedPos.doc.resolve(this.from - 3);
+        }
+        return new _NodePos($pos, this.editor);
       }
       get after() {
         let $pos = this.resolvedPos.doc.resolve(this.to + (this.isBlock ? 2 : 1));
-        if ($pos.depth !== this.depth) $pos = this.resolvedPos.doc.resolve(this.to + 3);
-        return new NodePos2($pos, this.editor);
+        if ($pos.depth !== this.depth) {
+          $pos = this.resolvedPos.doc.resolve(this.to + 3);
+        }
+        return new _NodePos($pos, this.editor);
       }
       get children() {
         const children2 = [];
@@ -18801,11 +18310,22 @@ ${indentedChild}`;
           const isNonTextAtom = node.isAtom && !node.isText;
           const isInline = node.isInline;
           const targetPos = this.pos + offset + (isNonTextAtom ? 0 : 1);
-          if (targetPos < 0 || targetPos > this.resolvedPos.doc.nodeSize - 2) return;
+          if (targetPos < 0 || targetPos > this.resolvedPos.doc.nodeSize - 2) {
+            return;
+          }
           const $pos = this.resolvedPos.doc.resolve(targetPos);
-          if (!isBlock && !isInline && $pos.depth <= this.depth) return;
-          const childNodePos = new NodePos2($pos, this.editor, isBlock, isBlock || isInline ? node : null);
-          if (isBlock) childNodePos.actualDepth = this.depth + 1;
+          if (!isBlock && !isInline && $pos.depth <= this.depth) {
+            return;
+          }
+          const childNodePos = new _NodePos(
+            $pos,
+            this.editor,
+            isBlock,
+            isBlock || isInline ? node : null
+          );
+          if (isBlock) {
+            childNodePos.actualDepth = this.depth + 1;
+          }
           children2.push(childNodePos);
         });
         return children2;
@@ -18827,9 +18347,13 @@ ${indentedChild}`;
               const attrKeys = Object.keys(attributes);
               for (let index = 0; index < attrKeys.length; index += 1) {
                 const key2 = attrKeys[index];
-                if (nodeAttributes[key2] !== attributes[key2]) break;
+                if (nodeAttributes[key2] !== attributes[key2]) {
+                  break;
+                }
               }
-            } else node = currentNode;
+            } else {
+              node = currentNode;
+            }
           }
           currentNode = currentNode.parent;
         }
@@ -18840,14 +18364,25 @@ ${indentedChild}`;
       }
       querySelectorAll(selector, attributes = {}, firstItemOnly = false) {
         let nodes = [];
-        if (!this.children || this.children.length === 0) return nodes;
+        if (!this.children || this.children.length === 0) {
+          return nodes;
+        }
         const attrKeys = Object.keys(attributes);
         this.children.forEach((childPos) => {
-          if (firstItemOnly && nodes.length > 0) return;
-          if (childPos.node.type.name === selector) {
-            if (attrKeys.every((key2) => attributes[key2] === childPos.node.attrs[key2])) nodes.push(childPos);
+          if (firstItemOnly && nodes.length > 0) {
+            return;
           }
-          if (firstItemOnly && nodes.length > 0) return;
+          if (childPos.node.type.name === selector) {
+            const doesAllAttributesMatch = attrKeys.every(
+              (key2) => attributes[key2] === childPos.node.attrs[key2]
+            );
+            if (doesAllAttributesMatch) {
+              nodes.push(childPos);
+            }
+          }
+          if (firstItemOnly && nodes.length > 0) {
+            return;
+          }
           nodes = nodes.concat(childPos.querySelectorAll(selector, attributes, firstItemOnly));
         });
         return nodes;
@@ -18943,7 +18478,6 @@ img.ProseMirror-separator {
         this.isInitialized = false;
         this.extensionStorage = {};
         this.instanceId = Math.random().toString(36).slice(2, 9);
-        this.hasWarnedStaleDecorationRead = false;
         this.options = {
           element: typeof document !== "undefined" ? document.createElement("div") : null,
           content: "",
@@ -19007,159 +18541,189 @@ img.ProseMirror-separator {
         const initialDoc = this.createDoc();
         if (!this.editorState) {
           const selection2 = resolveFocusPosition(initialDoc, this.options.autofocus);
-          this.editorState = _tiptap_pm_state.EditorState.create({
+          this.editorState = import_state25.EditorState.create({
             doc: initialDoc,
             schema: this.schema,
             selection: selection2 || void 0
           });
         }
-        warnOnDuplicatedProseMirrorModel(this.schema);
-        if (this.options.element) this.mount(this.options.element);
+        if (this.options.element) {
+          this.mount(this.options.element);
+        }
       }
       /**
-      * Attach the editor to the DOM, creating a new editor view.
-      */
+       * Attach the editor to the DOM, creating a new editor view.
+       */
       mount(el) {
-        if (typeof document === "undefined") throw new Error(`[tiptap error]: The editor cannot be mounted because there is no 'document' defined in this environment.`);
+        if (typeof document === "undefined") {
+          throw new Error(
+            `[tiptap error]: The editor cannot be mounted because there is no 'document' defined in this environment.`
+          );
+        }
         this.createView(el);
         this.emit("mount", { editor: this });
-        if (this.css && !document.head.contains(this.css)) document.head.appendChild(this.css);
+        if (this.css && !document.head.contains(this.css)) {
+          document.head.appendChild(this.css);
+        }
         window.setTimeout(() => {
-          if (this.isDestroyed) return;
-          if (this.options.autofocus !== false && this.options.autofocus !== null) this.commands.focus(this.options.autofocus);
+          if (this.isDestroyed) {
+            return;
+          }
+          if (this.options.autofocus !== false && this.options.autofocus !== null) {
+            this.commands.focus(this.options.autofocus);
+          }
           this.emit("create", { editor: this });
           this.isInitialized = true;
         }, 0);
       }
       /**
-      * Remove the editor from the DOM, but still allow remounting at a different point in time
-      */
+       * Remove the editor from the DOM, but still allow remounting at a different point in time
+       */
       unmount() {
         if (this.editorView) {
-          this.editorState = this.editorView.state;
           const dom = this.editorView.dom;
-          if (dom === null || dom === void 0 ? void 0 : dom.editor) delete dom.editor;
+          if (dom == null ? void 0 : dom.editor) {
+            delete dom.editor;
+          }
           this.editorView.destroy();
         }
         this.editorView = null;
         this.isInitialized = false;
-        if (this.css && !document.querySelectorAll(`.${this.className}`).length) try {
-          if (typeof this.css.remove === "function") this.css.remove();
-          else if (this.css.parentNode) this.css.parentNode.removeChild(this.css);
-        } catch (error) {
-          console.warn("Failed to remove CSS element:", error);
+        if (this.css && !document.querySelectorAll(`.${this.className}`).length) {
+          try {
+            if (typeof this.css.remove === "function") {
+              this.css.remove();
+            } else if (this.css.parentNode) {
+              this.css.parentNode.removeChild(this.css);
+            }
+          } catch (error) {
+            console.warn("Failed to remove CSS element:", error);
+          }
         }
         this.css = null;
         this.emit("unmount", { editor: this });
       }
       /**
-      * Returns the editor storage.
-      */
+       * Returns the editor storage.
+       */
       get storage() {
         return this.extensionStorage;
       }
       /**
-      * An object of all registered commands.
-      */
+       * An object of all registered commands.
+       */
       get commands() {
         return this.commandManager.commands;
       }
       /**
-      * Create a command chain to call multiple commands at once.
-      */
+       * Create a command chain to call multiple commands at once.
+       */
       chain() {
-        if (!this.commandManager) return CommandManager.createFakeChain();
         return this.commandManager.chain();
       }
       /**
-      * Check if a command or a command chain can be executed. Without executing it.
-      */
+       * Check if a command or a command chain can be executed. Without executing it.
+       */
       can() {
-        if (!this.commandManager) return CommandManager.createFallbackCan();
         return this.commandManager.can();
       }
       /**
-      * Inject CSS styles.
-      */
+       * Inject CSS styles.
+       */
       injectCSS() {
-        if (this.options.injectCSS && typeof document !== "undefined") this.css = createStyleTag(style2, this.options.injectNonce);
+        if (this.options.injectCSS && typeof document !== "undefined") {
+          this.css = createStyleTag(style2, this.options.injectNonce);
+        }
       }
       /**
-      * Update editor options.
-      *
-      * @param options A list of options
-      */
+       * Update editor options.
+       *
+       * @param options A list of options
+       */
       setOptions(options3 = {}) {
         this.options = {
           ...this.options,
           ...options3
         };
-        if (!this.editorView || !this.state || this.isDestroyed) return;
-        if (this.options.editorProps) this.view.setProps({
-          ...this.options.editorProps,
-          attributes: this.getEditorViewAttributes()
-        });
+        if (!this.editorView || !this.state || this.isDestroyed) {
+          return;
+        }
+        if (this.options.editorProps) {
+          this.view.setProps(this.options.editorProps);
+        }
         this.view.updateState(this.state);
       }
       /**
-      * Update editable state of the editor.
-      */
+       * Update editable state of the editor.
+       */
       setEditable(editable2, emitUpdate = true) {
         this.setOptions({ editable: editable2 });
-        if (emitUpdate) this.emit("update", {
-          editor: this,
-          transaction: this.state.tr,
-          appendedTransactions: []
-        });
+        if (emitUpdate) {
+          this.emit("update", { editor: this, transaction: this.state.tr, appendedTransactions: [] });
+        }
       }
       /**
-      * Returns whether the editor is editable.
-      */
+       * Returns whether the editor is editable.
+       */
       get isEditable() {
         return this.options.editable && this.view && this.view.editable;
       }
       /**
-      * Returns the editor view.
-      */
+       * Returns the editor view.
+       */
       get view() {
-        if (this.editorView) return this.editorView;
-        return new Proxy({
-          state: this.editorState,
-          updateState: (state) => {
-            this.editorState = state;
+        if (this.editorView) {
+          return this.editorView;
+        }
+        return new Proxy(
+          {
+            state: this.editorState,
+            updateState: (state) => {
+              this.editorState = state;
+            },
+            dispatch: (tr) => {
+              this.dispatchTransaction(tr);
+            },
+            // Stub some commonly accessed properties to prevent errors
+            composing: false,
+            dragging: null,
+            editable: true,
+            isDestroyed: false
           },
-          dispatch: (tr) => {
-            this.dispatchTransaction(tr);
-          },
-          composing: false,
-          dragging: null,
-          editable: true,
-          isDestroyed: false
-        }, { get: (obj, key2) => {
-          if (this.editorView) return this.editorView[key2];
-          if (key2 === "state") return this.editorState;
-          if (key2 in obj) return Reflect.get(obj, key2);
-          throw new Error(`[tiptap error]: The editor view is not available. Cannot access view['${key2}']. The editor may not be mounted yet.`);
-        } });
+          {
+            get: (obj, key2) => {
+              if (this.editorView) {
+                return this.editorView[key2];
+              }
+              if (key2 === "state") {
+                return this.editorState;
+              }
+              if (key2 in obj) {
+                return Reflect.get(obj, key2);
+              }
+              throw new Error(
+                `[tiptap error]: The editor view is not available. Cannot access view['${key2}']. The editor may not be mounted yet.`
+              );
+            }
+          }
+        );
       }
       /**
-      * Returns the editor state.
-      */
+       * Returns the editor state.
+       */
       get state() {
-        if (isDev && !this.hasWarnedStaleDecorationRead && isInDecorationApplyScope(this)) {
-          this.hasWarnedStaleDecorationRead = true;
-          console.warn("[tiptap warn]: `editor.state` was read while decoration `create()` was running. It returns the pre-transaction document. Use the `state` argument passed to `create()` instead. Helpers like `editor.isActive()` read `editor.state` too, so pass `state` to their standalone versions instead of calling them on the editor.");
+        if (this.editorView) {
+          this.editorState = this.view.state;
         }
-        if (this.editorView) this.editorState = this.view.state;
         return this.editorState;
       }
       /**
-      * Register a ProseMirror plugin.
-      *
-      * @param plugin A ProseMirror plugin
-      * @param handlePlugins Control how to merge the plugin into the existing plugins.
-      * @returns The new editor state
-      */
+       * Register a ProseMirror plugin.
+       *
+       * @param plugin A ProseMirror plugin
+       * @param handlePlugins Control how to merge the plugin into the existing plugins.
+       * @returns The new editor state
+       */
       registerPlugin(plugin, handlePlugins) {
         const plugins = isFunction(handlePlugins) ? handlePlugins(plugin, [...this.state.plugins]) : [...this.state.plugins, plugin];
         const state = this.state.reconfigure({ plugins });
@@ -19167,75 +18731,101 @@ img.ProseMirror-separator {
         return state;
       }
       /**
-      * Unregister a ProseMirror plugin.
-      *
-      * @param nameOrPluginKeyToRemove The plugins name
-      * @returns The new editor state or undefined if the editor is destroyed
-      */
+       * Unregister a ProseMirror plugin.
+       *
+       * @param nameOrPluginKeyToRemove The plugins name
+       * @returns The new editor state or undefined if the editor is destroyed
+       */
       unregisterPlugin(nameOrPluginKeyToRemove) {
-        if (this.isDestroyed) return;
+        if (this.isDestroyed) {
+          return void 0;
+        }
         const prevPlugins = this.state.plugins;
         let plugins = prevPlugins;
         [].concat(nameOrPluginKeyToRemove).forEach((nameOrPluginKey) => {
           const name2 = typeof nameOrPluginKey === "string" ? `${nameOrPluginKey}$` : nameOrPluginKey.key;
           plugins = plugins.filter((plugin) => !plugin.key.startsWith(name2));
         });
-        if (prevPlugins.length === plugins.length) return;
-        const state = this.state.reconfigure({ plugins });
+        if (prevPlugins.length === plugins.length) {
+          return void 0;
+        }
+        const state = this.state.reconfigure({
+          plugins
+        });
         this.view.updateState(state);
         return state;
       }
       /**
-      * Creates an extension manager.
-      */
+       * Creates an extension manager.
+       */
       createExtensionManager() {
-        var _this$options$coreExt, _this$options$coreExt2;
-        const allExtensions = [...this.options.enableCoreExtensions ? [
+        var _a2, _b, _c, _d;
+        const coreExtensions = this.options.enableCoreExtensions ? [
           Editable,
-          ClipboardTextSerializer.configure({ blockSeparator: (_this$options$coreExt = this.options.coreExtensionOptions) === null || _this$options$coreExt === void 0 || (_this$options$coreExt = _this$options$coreExt.clipboardTextSerializer) === null || _this$options$coreExt === void 0 ? void 0 : _this$options$coreExt.blockSeparator }),
+          ClipboardTextSerializer.configure({
+            blockSeparator: (_b = (_a2 = this.options.coreExtensionOptions) == null ? void 0 : _a2.clipboardTextSerializer) == null ? void 0 : _b.blockSeparator
+          }),
           Commands,
           FocusEvents,
           Keymap,
-          Tabindex.configure({ value: (_this$options$coreExt2 = this.options.coreExtensionOptions) === null || _this$options$coreExt2 === void 0 || (_this$options$coreExt2 = _this$options$coreExt2.tabindex) === null || _this$options$coreExt2 === void 0 ? void 0 : _this$options$coreExt2.value }),
+          Tabindex.configure({
+            value: (_d = (_c = this.options.coreExtensionOptions) == null ? void 0 : _c.tabindex) == null ? void 0 : _d.value
+          }),
           Drop,
           Paste,
           Delete,
-          TextDirection.configure({ direction: this.options.textDirection })
+          TextDirection.configure({
+            direction: this.options.textDirection
+          })
         ].filter((ext) => {
-          if (typeof this.options.enableCoreExtensions === "object") return this.options.enableCoreExtensions[ext.name] !== false;
+          if (typeof this.options.enableCoreExtensions === "object") {
+            return this.options.enableCoreExtensions[ext.name] !== false;
+          }
           return true;
-        }) : [], ...this.options.extensions].filter((extension) => {
-          return [
-            "extension",
-            "node",
-            "mark"
-          ].includes(extension === null || extension === void 0 ? void 0 : extension.type);
+        }) : [];
+        const allExtensions = [...coreExtensions, ...this.options.extensions].filter((extension) => {
+          return ["extension", "node", "mark"].includes(extension == null ? void 0 : extension.type);
         });
         this.extensionManager = new ExtensionManager(allExtensions, this);
       }
       /**
-      * Creates an command manager.
-      */
+       * Creates an command manager.
+       */
       createCommandManager() {
-        this.commandManager = new CommandManager({ editor: this });
+        this.commandManager = new CommandManager({
+          editor: this
+        });
       }
       /**
-      * Creates a ProseMirror schema.
-      */
+       * Creates a ProseMirror schema.
+       */
       createSchema() {
         this.schema = this.extensionManager.schema;
       }
       /**
-      * Creates the initial document.
-      */
+       * Creates the initial document.
+       */
       createDoc() {
         let doc2;
         try {
-          doc2 = createDocument(this.options.content, this.schema, this.options.parseOptions, { errorOnInvalidContent: this.options.enableContentCheck });
+          doc2 = createDocument(this.options.content, this.schema, this.options.parseOptions, {
+            errorOnInvalidContent: this.options.enableContentCheck
+          });
         } catch (e) {
-          if (!(e instanceof Error) || !["[tiptap error]: Invalid JSON content", "[tiptap error]: Invalid HTML content"].includes(e.message)) throw e;
-          const fallbackDoc = createDocument(this.options.content, this.schema, this.options.parseOptions, { errorOnInvalidContent: false });
-          this.editorState = _tiptap_pm_state.EditorState.create({
+          if (!(e instanceof Error) || !["[tiptap error]: Invalid JSON content", "[tiptap error]: Invalid HTML content"].includes(
+            e.message
+          )) {
+            throw e;
+          }
+          const fallbackDoc = createDocument(
+            this.options.content,
+            this.schema,
+            this.options.parseOptions,
+            {
+              errorOnInvalidContent: false
+            }
+          );
+          this.editorState = import_state25.EditorState.create({
             doc: fallbackDoc,
             schema: this.schema,
             selection: resolveFocusPosition(fallbackDoc, this.options.autofocus) || void 0
@@ -19244,8 +18834,13 @@ img.ProseMirror-separator {
             editor: this,
             error: e,
             disableCollaboration: () => {
-              if ("collaboration" in this.storage && typeof this.storage.collaboration === "object" && this.storage.collaboration) this.storage.collaboration.isDisabled = true;
-              this.options.extensions = this.options.extensions.filter((extension) => extension.name !== "collaboration");
+              if ("collaboration" in this.storage && typeof this.storage.collaboration === "object" && this.storage.collaboration) {
+                ;
+                this.storage.collaboration.isDisabled = true;
+              }
+              this.options.extensions = this.options.extensions.filter(
+                (extension) => extension.name !== "collaboration"
+              );
               this.createExtensionManager();
             }
           });
@@ -19254,41 +18849,30 @@ img.ProseMirror-separator {
         return doc2;
       }
       /**
-      * Returns the attributes for the editor element.
-      * Merges the default `role="textbox"` with the attributes from `editorProps`,
-      * so the role is kept no matter when the props are applied.
-      */
-      getEditorViewAttributes() {
-        var _this$options$editorP;
-        const attributes = (_this$options$editorP = this.options.editorProps) === null || _this$options$editorP === void 0 ? void 0 : _this$options$editorP.attributes;
-        if (isFunction(attributes)) return (state) => ({
-          role: "textbox",
-          ...attributes(state)
-        });
-        return {
-          role: "textbox",
-          ...attributes
-        };
-      }
-      /**
-      * Creates a ProseMirror view.
-      */
+       * Creates a ProseMirror view.
+       */
       createView(element) {
         const { editorProps, enableExtensionDispatchTransaction } = this.options;
         const baseDispatch = editorProps.dispatchTransaction || this.dispatchTransaction.bind(this);
         const dispatch = enableExtensionDispatchTransaction ? this.extensionManager.dispatchTransaction(baseDispatch) : baseDispatch;
         const baseTransformPastedHTML = editorProps.transformPastedHTML;
         const transformPastedHTML = this.extensionManager.transformPastedHTML(baseTransformPastedHTML);
-        this.editorView = new _tiptap_pm_view.EditorView(element, {
+        this.editorView = new import_view.EditorView(element, {
           ...editorProps,
-          attributes: this.getEditorViewAttributes(),
+          attributes: {
+            // add `role="textbox"` to the editor element
+            role: "textbox",
+            ...editorProps == null ? void 0 : editorProps.attributes
+          },
           dispatchTransaction: dispatch,
           transformPastedHTML,
           state: this.editorState,
           markViews: this.extensionManager.markViews,
           nodeViews: this.extensionManager.nodeViews
         });
-        const newState = this.state.reconfigure({ plugins: this.extensionManager.plugins });
+        const newState = this.state.reconfigure({
+          plugins: this.extensionManager.plugins
+        });
         this.view.updateState(newState);
         this.prependClass();
         this.injectCSS();
@@ -19296,18 +18880,20 @@ img.ProseMirror-separator {
         dom.editor = this;
       }
       /**
-      * Creates all node and mark views.
-      */
+       * Creates all node and mark views.
+       */
       createNodeViews() {
-        if (this.view.isDestroyed) return;
+        if (this.view.isDestroyed) {
+          return;
+        }
         this.view.setProps({
           markViews: this.extensionManager.markViews,
           nodeViews: this.extensionManager.nodeViews
         });
       }
       /**
-      * Prepend class name to element.
-      */
+       * Prepend class name to element.
+       */
       prependClass() {
         this.view.dom.className = `${this.className} ${this.view.dom.className}`;
       }
@@ -19320,20 +18906,22 @@ img.ProseMirror-separator {
         return tr;
       }
       /**
-      * The callback over which to send transactions (state updates) produced by the view.
-      *
-      * @param transaction An editor state transaction
-      */
+       * The callback over which to send transactions (state updates) produced by the view.
+       *
+       * @param transaction An editor state transaction
+       */
       dispatchTransaction(transaction) {
-        if (this.view.isDestroyed) return;
+        if (this.view.isDestroyed) {
+          return;
+        }
         if (this.isCapturingTransaction) {
           if (!this.capturedTransaction) {
             this.capturedTransaction = transaction;
             return;
           }
           transaction.steps.forEach((step) => {
-            var _this$capturedTransac;
-            return (_this$capturedTransac = this.capturedTransaction) === null || _this$capturedTransac === void 0 ? void 0 : _this$capturedTransac.step(step);
+            var _a2;
+            return (_a2 = this.capturedTransaction) == null ? void 0 : _a2.step(step);
           });
           return;
         }
@@ -19346,31 +18934,43 @@ img.ProseMirror-separator {
           transaction,
           nextState: state
         });
-        if (!rootTrWasApplied) return;
+        if (!rootTrWasApplied) {
+          return;
+        }
         this.view.updateState(state);
         this.emit("transaction", {
           editor: this,
           transaction,
           appendedTransactions: transactions.slice(1)
         });
-        if (selectionHasChanged) this.emit("selectionUpdate", {
-          editor: this,
-          transaction
-        });
+        if (selectionHasChanged) {
+          this.emit("selectionUpdate", {
+            editor: this,
+            transaction
+          });
+        }
         const mostRecentFocusTr = transactions.findLast((tr) => tr.getMeta("focus") || tr.getMeta("blur"));
-        const focus2 = mostRecentFocusTr === null || mostRecentFocusTr === void 0 ? void 0 : mostRecentFocusTr.getMeta("focus");
-        const blur2 = mostRecentFocusTr === null || mostRecentFocusTr === void 0 ? void 0 : mostRecentFocusTr.getMeta("blur");
-        if (focus2) this.emit("focus", {
-          editor: this,
-          event: focus2.event,
-          transaction: mostRecentFocusTr
-        });
-        if (blur2) this.emit("blur", {
-          editor: this,
-          event: blur2.event,
-          transaction: mostRecentFocusTr
-        });
-        if (transaction.getMeta("preventUpdate") || !transactions.some((tr) => tr.docChanged) || prevState.doc.eq(state.doc)) return;
+        const focus2 = mostRecentFocusTr == null ? void 0 : mostRecentFocusTr.getMeta("focus");
+        const blur2 = mostRecentFocusTr == null ? void 0 : mostRecentFocusTr.getMeta("blur");
+        if (focus2) {
+          this.emit("focus", {
+            editor: this,
+            event: focus2.event,
+            // oxlint-disable-next-lineno-non-null-assertion
+            transaction: mostRecentFocusTr
+          });
+        }
+        if (blur2) {
+          this.emit("blur", {
+            editor: this,
+            event: blur2.event,
+            // oxlint-disable-next-lineno-non-null-assertion
+            transaction: mostRecentFocusTr
+          });
+        }
+        if (transaction.getMeta("preventUpdate") || !transactions.some((tr) => tr.docChanged) || prevState.doc.eq(state.doc)) {
+          return;
+        }
         this.emit("update", {
           editor: this,
           transaction,
@@ -19378,8 +18978,8 @@ img.ProseMirror-separator {
         });
       }
       /**
-      * Get attributes of the currently selected node or mark.
-      */
+       * Get attributes of the currently selected node or mark.
+       */
       getAttributes(nameOrType) {
         return getAttributes(this.state, nameOrType);
       }
@@ -19389,20 +18989,20 @@ img.ProseMirror-separator {
         return isActive(this.state, name2, attributes);
       }
       /**
-      * Get the document as JSON.
-      */
+       * Get the document as JSON.
+       */
       getJSON() {
         return this.state.doc.toJSON();
       }
       /**
-      * Get the document as HTML.
-      */
+       * Get the document as HTML.
+       */
       getHTML() {
         return getHTMLFromFragment(this.state.doc.content, this.schema);
       }
       /**
-      * Get the document as text.
-      */
+       * Get the document as text.
+       */
       getText(options3) {
         const { blockSeparator = "\n\n", textSerializers = {} } = options3 || {};
         return getText(this.state.doc, {
@@ -19414,16 +19014,18 @@ img.ProseMirror-separator {
         });
       }
       /**
-      * Check if there is no content.
-      */
+       * Check if there is no content.
+       */
       get isEmpty() {
         return isNodeEmpty(this.state.doc);
       }
       /**
-      * Destroy the editor.
-      */
+       * Destroy the editor.
+       */
       destroy() {
-        if (this.destroyed) return;
+        if (this.destroyed) {
+          return;
+        }
         this.destroyed = true;
         this.emit("destroy");
         this.unmount();
@@ -19435,19 +19037,19 @@ img.ProseMirror-separator {
         this.extensionStorage = {};
       }
       /**
-      * Check if the editor is already destroyed.
-      */
+       * Check if the editor is already destroyed.
+       */
       get isDestroyed() {
-        var _this$editorView$isDe, _this$editorView;
-        return (_this$editorView$isDe = (_this$editorView = this.editorView) === null || _this$editorView === void 0 ? void 0 : _this$editorView.isDestroyed) !== null && _this$editorView$isDe !== void 0 ? _this$editorView$isDe : true;
+        var _a2, _b;
+        return (_b = (_a2 = this.editorView) == null ? void 0 : _a2.isDestroyed) != null ? _b : true;
       }
       $node(selector, attributes) {
-        var _this$$doc;
-        return ((_this$$doc = this.$doc) === null || _this$$doc === void 0 ? void 0 : _this$$doc.querySelector(selector, attributes)) || null;
+        var _a2;
+        return ((_a2 = this.$doc) == null ? void 0 : _a2.querySelector(selector, attributes)) || null;
       }
       $nodes(selector, attributes) {
-        var _this$$doc2;
-        return ((_this$$doc2 = this.$doc) === null || _this$$doc2 === void 0 ? void 0 : _this$$doc2.querySelectorAll(selector, attributes)) || null;
+        var _a2;
+        return ((_a2 = this.$doc) == null ? void 0 : _a2.querySelectorAll(selector, attributes)) || null;
       }
       $pos(pos) {
         const $pos = this.state.doc.resolve(pos);
@@ -19458,182 +19060,14 @@ img.ProseMirror-separator {
         return this.$pos(0);
       }
     };
-    var Decoration2 = class {
-      static Inline(from, to, attrs = {}, spec) {
-        return new InlineDecoration(from, to, attrs, spec);
-      }
-      static Node(pos, to, attrs = {}, spec) {
-        return new NodeDecoration(pos, to, attrs, spec);
-      }
-      /**
-      * Creates a widget decoration: a DOM node drawn at a document position.
-      *
-      * The `key` is the widget's identity. While it stays the same, ProseMirror
-      * keeps the widget mounted and only its position tracks the document.
-      * `render`, `side`, `destroy` and other options are fixed on first mount.
-      * Change the key to remount with new options.
-      *
-      * @param pos The document position where the widget is drawn.
-      * @param render Called once on first mount. Returns the DOM node.
-      * @param options Must include a unique `key`. See `WidgetDecorationOptions`.
-      * @returns The widget decoration.
-      */
-      static Widget(pos, render2, options3) {
-        const { key: key2, ...spec } = options3;
-        return new WidgetDecoration(pos, render2, key2, spec);
-      }
-    };
-    var InlineDecoration = class extends Decoration2 {
-      constructor(from, to, attrs = {}, spec) {
-        super();
-        this.kind = "inline";
-        this.from = from;
-        this.to = to;
-        this.attrs = attrs;
-        this.spec = spec;
-      }
-      get anchor() {
-        return this.from;
-      }
-      toPMDecoration(extensionName) {
-        const spec = extensionName ? {
-          ...this.spec,
-          extensionName
-        } : this.spec;
-        return _tiptap_pm_view.Decoration.inline(this.from, this.to, this.attrs, spec);
-      }
-    };
-    var NodeDecoration = class extends Decoration2 {
-      constructor(pos, to, attrs = {}, spec) {
-        super();
-        this.kind = "node";
-        this.from = pos;
-        this.to = to;
-        this.attrs = attrs;
-        this.spec = spec;
-      }
-      get anchor() {
-        return this.from;
-      }
-      toPMDecoration(extensionName) {
-        const spec = extensionName ? {
-          ...this.spec,
-          extensionName
-        } : this.spec;
-        return _tiptap_pm_view.Decoration.node(this.from, this.to, this.attrs, spec);
-      }
-    };
-    var WidgetDecoration = class extends Decoration2 {
-      constructor(pos, render2, key2, spec) {
-        super();
-        this.kind = "widget";
-        this.pos = pos;
-        this.render = render2;
-        this.key = key2;
-        this.spec = spec;
-      }
-      get anchor() {
-        return this.pos;
-      }
-      toPMDecoration(extensionName) {
-        const spec = extensionName ? {
-          ...this.spec,
-          key: this.key,
-          extensionName
-        } : {
-          ...this.spec,
-          key: this.key
-        };
-        return _tiptap_pm_view.Decoration.widget(this.pos, this.render, spec);
-      }
-    };
-    function getCache(editor, cacheKey) {
-      const host = editor;
-      let cache2 = host[cacheKey];
-      if (!cache2) {
-        cache2 = {
-          renderers: /* @__PURE__ */ new Map(),
-          props: /* @__PURE__ */ new Map(),
-          pendingProps: /* @__PURE__ */ new Map(),
-          flushScheduled: false
-        };
-        host[cacheKey] = cache2;
-        const sweep = cache2;
-        editor.on("destroy", () => {
-          sweep.pendingProps.clear();
-          sweep.renderers.forEach((renderer) => renderer.destroy());
-          sweep.renderers.clear();
-          sweep.props.clear();
-        });
-      }
-      return cache2;
-    }
-    function flushPendingProps(cache2) {
-      cache2.flushScheduled = false;
-      for (const [key2, props] of cache2.pendingProps) {
-        const renderer = cache2.renderers.get(key2);
-        if (renderer) {
-          renderer.updateProps(props);
-          cache2.props.set(key2, { ...props });
-        }
-      }
-      cache2.pendingProps.clear();
-    }
-    function createWidgetDecoration(options3) {
-      const { editor, pos, key: key2, props, cacheKey, context, create, materialize: materialize2, side, relaxedSide, marks: marks2, stopEvent, ignoreSelection, destroy } = options3;
-      const cache2 = getCache(editor, cacheKey);
-      if (cache2.renderers.has(key2)) {
-        var _cache$pendingProps$g;
-        const previous = (_cache$pendingProps$g = cache2.pendingProps.get(key2)) !== null && _cache$pendingProps$g !== void 0 ? _cache$pendingProps$g : cache2.props.get(key2);
-        if (!previous || !attrsEqual(previous, props)) {
-          cache2.pendingProps.set(key2, props);
-          if (!cache2.flushScheduled) {
-            cache2.flushScheduled = true;
-            queueMicrotask(() => flushPendingProps(cache2));
-          }
-        }
-      }
-      const render2 = (_view, getPos2) => {
-        const renderProps = {
-          ...props,
-          ...context(getPos2)
-        };
-        let renderer = cache2.renderers.get(key2);
-        if (renderer) renderer.updateProps(renderProps);
-        else {
-          renderer = create(renderProps);
-          cache2.renderers.set(key2, renderer);
-          cache2.props.set(key2, { ...props });
-        }
-        return materialize2(renderer);
-      };
-      return Decoration2.Widget(pos, render2, {
-        key: key2,
-        side,
-        relaxedSide,
-        marks: marks2,
-        stopEvent,
-        ignoreSelection,
-        destroy: (rendererElement) => {
-          if (liveWidgetKeys(editor).has(key2)) return;
-          try {
-            var _cache$renderers$get;
-            (_cache$renderers$get = cache2.renderers.get(key2)) === null || _cache$renderers$get === void 0 || _cache$renderers$get.destroy();
-            cache2.renderers.delete(key2);
-            cache2.props.delete(key2);
-            cache2.pendingProps.delete(key2);
-          } finally {
-            destroy === null || destroy === void 0 || destroy(rendererElement);
-          }
-        }
-      });
-    }
     function markInputRule(config2) {
       return new InputRule({
         find: config2.find,
         handler: ({ state, range, match }) => {
           const attributes = callOrReturn(config2.getAttributes, void 0, match);
-          if (attributes === false || attributes === null) return null;
+          if (attributes === false || attributes === null) {
+            return null;
+          }
           const { tr } = state;
           const captureGroup = match[match.length - 1];
           const fullMatch = match[0];
@@ -19641,11 +19075,19 @@ img.ProseMirror-separator {
             const startSpaces = fullMatch.search(/\S/);
             const textStart = range.from + fullMatch.indexOf(captureGroup);
             const textEnd = textStart + captureGroup.length;
-            if (getMarksBetween(range.from, range.to, state.doc).filter((item) => {
-              return item.mark.type.excluded.find((type) => type === config2.type && type !== item.mark.type);
-            }).filter((item) => item.to > textStart).length) return null;
-            if (textEnd < range.to) tr.delete(textEnd, range.to);
-            if (textStart > range.from) tr.delete(range.from + startSpaces, textStart);
+            const excludedMarks = getMarksBetween(range.from, range.to, state.doc).filter((item) => {
+              const excluded = item.mark.type.excluded;
+              return excluded.find((type) => type === config2.type && type !== item.mark.type);
+            }).filter((item) => item.to > textStart);
+            if (excludedMarks.length) {
+              return null;
+            }
+            if (textEnd < range.to) {
+              tr.delete(textEnd, range.to);
+            }
+            if (textStart > range.from) {
+              tr.delete(range.from + startSpaces, textStart);
+            }
             const markEnd = range.from + startSpaces + captureGroup.length;
             tr.addMark(range.from + startSpaces, markEnd, config2.type.create(attributes || {}));
             tr.removeStoredMark(config2.type);
@@ -19664,17 +19106,22 @@ img.ProseMirror-separator {
           let end = range.to;
           const newNode = config2.type.create(attributes);
           if (match[1]) {
-            let matchStart = start + match[0].lastIndexOf(match[1]);
-            if (matchStart > end) matchStart = end;
-            else end = matchStart + match[1].length;
-            if (range.to - range.from < match[0].length) {
-              const lastChar = match[0][match[0].length - 1];
-              tr.insertText(lastChar, start + match[0].length - 1);
+            const offset = match[0].lastIndexOf(match[1]);
+            let matchStart = start + offset;
+            if (matchStart > end) {
+              matchStart = end;
+            } else {
+              end = matchStart + match[1].length;
             }
+            const lastChar = match[0][match[0].length - 1];
+            tr.insertText(lastChar, start + match[0].length - 1);
             tr.replaceWith(matchStart, end, newNode);
           } else if (match[0]) {
             const insertionStart = config2.type.isInline ? start : start - 1;
-            tr.insert(insertionStart, config2.type.create(attributes)).delete(tr.mapping.map(start), tr.mapping.map(end));
+            tr.insert(insertionStart, config2.type.create(attributes)).delete(
+              tr.mapping.map(start),
+              tr.mapping.map(end)
+            );
           }
           tr.scrollIntoView();
         },
@@ -19687,7 +19134,9 @@ img.ProseMirror-separator {
         handler: ({ state, range, match }) => {
           const $start = state.doc.resolve(range.from);
           const attributes = callOrReturn(config2.getAttributes, void 0, match) || {};
-          if (!$start.node(-1).canReplaceWith($start.index(-1), $start.indexAfter(-1), config2.type)) return null;
+          if (!$start.node(-1).canReplaceWith($start.index(-1), $start.indexAfter(-1), config2.type)) {
+            return null;
+          }
           state.tr.delete(range.from, range.to).setBlockType(range.from, range.from, config2.type, attributes);
         },
         undoable: config2.undoable
@@ -19715,15 +19164,19 @@ img.ProseMirror-separator {
         undoable: config2.undoable
       });
     }
+    var import_transform10 = require_transform();
     function wrappingInputRule(config2) {
       return new InputRule({
         find: config2.find,
         handler: ({ state, range, match, chain }) => {
           const attributes = callOrReturn(config2.getAttributes, void 0, match) || {};
           const tr = state.tr.delete(range.from, range.to);
-          const blockRange = tr.doc.resolve(range.from).blockRange();
-          const wrapping = blockRange && (0, _tiptap_pm_transform.findWrapping)(blockRange, config2.type, attributes);
-          if (!wrapping) return null;
+          const $start = tr.doc.resolve(range.from);
+          const blockRange = $start.blockRange();
+          const wrapping = blockRange && (0, import_transform10.findWrapping)(blockRange, config2.type, attributes);
+          if (!wrapping) {
+            return null;
+          }
           tr.wrap(blockRange, wrapping);
           if (config2.keepMarks && config2.editor) {
             const { selection: selection2, storedMarks } = state;
@@ -19739,78 +19192,44 @@ img.ProseMirror-separator {
             chain().updateAttributes(nodeType, attributes).run();
           }
           const before = tr.doc.resolve(range.from - 1).nodeBefore;
-          if (before && before.type === config2.type && (0, _tiptap_pm_transform.canJoin)(tr.doc, range.from - 1) && (!config2.joinPredicate || config2.joinPredicate(match, before))) tr.join(range.from - 1);
+          if (before && before.type === config2.type && (0, import_transform10.canJoin)(tr.doc, range.from - 1) && (!config2.joinPredicate || config2.joinPredicate(match, before))) {
+            tr.join(range.from - 1);
+          }
         },
         undoable: config2.undoable
       });
     }
-    var jsxElements = /* @__PURE__ */ new WeakSet();
-    var jsxFragments = /* @__PURE__ */ new WeakSet();
-    function createJSXElement(spec) {
-      const element = spec;
-      jsxElements.add(element);
-      return element;
-    }
-    function isJSXElement(value) {
-      return Array.isArray(value) && jsxElements.has(value);
-    }
-    function flattenFragmentChildren(children2) {
-      return children2.flatMap((child) => {
-        if (child == null) return [];
-        if (Array.isArray(child) && jsxFragments.has(child) && !isJSXElement(child)) return flattenFragmentChildren(child);
-        return [child];
-      });
-    }
-    function Fragment(props) {
-      jsxFragments.add(props.children);
+    function Fragment6(props) {
       return props.children;
     }
-    function render(tag, attributes) {
-      if (tag === "slot") return 0;
+    var h23 = (tag, attributes) => {
+      if (tag === "slot") {
+        return 0;
+      }
       if (tag instanceof Function) {
-        const result = tag(attributes);
-        if (Array.isArray(result) && !isJSXElement(result) && !jsxFragments.has(result)) return createJSXElement(result);
-        return result;
+        return tag(attributes);
       }
-      const { children: children2, ...rest } = attributes !== null && attributes !== void 0 ? attributes : {};
-      if (tag === "svg") throw new Error("SVG elements are not supported in the JSX syntax, use the array syntax instead");
-      if (Array.isArray(children2)) {
-        if (isJSXElement(children2)) return createJSXElement([
-          tag,
-          rest,
-          children2
-        ]);
-        if (children2.length === 0) return createJSXElement([tag, rest]);
-        const flattenedChildren = flattenFragmentChildren(children2);
-        if (flattenedChildren.length === 0) return createJSXElement([tag, rest]);
-        return createJSXElement([
-          tag,
-          rest,
-          ...flattenedChildren
-        ]);
+      const { children: children2, ...rest } = attributes != null ? attributes : {};
+      if (tag === "svg") {
+        throw new Error(
+          "SVG elements are not supported in the JSX syntax, use the array syntax instead"
+        );
       }
-      if (children2 !== void 0 && children2 !== null) return createJSXElement([
-        tag,
-        rest,
-        children2
-      ]);
-      return createJSXElement([tag, rest]);
-    }
-    var h23 = (tag, attributes) => render(tag, attributes);
+      return [tag, rest, children2];
+    };
     var isTouchEvent = (e) => {
       return "touches" in e;
     };
     var ResizableNodeView = class {
       /**
-      * Creates a new ResizableNodeView instance.
-      *
-      * The constructor sets up the resize handles, applies initial sizing from
-      * node attributes, and configures all resize behavior options.
-      *
-      * @param options - Configuration options for the resizable node view
-      */
+       * Creates a new ResizableNodeView instance.
+       *
+       * The constructor sets up the resize handles, applies initial sizing from
+       * node attributes, and configures all resize behavior options.
+       *
+       * @param options - Configuration options for the resizable node view
+       */
       constructor(options3) {
-        var _options$options, _options$options2, _options$options3, _options$options4, _options$options5, _options$options6;
         this.directions = [
           "bottom-left",
           "bottom-right",
@@ -19840,47 +19259,55 @@ img.ProseMirror-separator {
         this.isShiftKeyPressed = false;
         this.lastEditableState = void 0;
         this.handleMap = /* @__PURE__ */ new Map();
-        this.handleEditorUpdate = () => {
-          const isEditable = this.editor.isEditable;
-          if (isEditable === this.lastEditableState) return;
-          this.lastEditableState = isEditable;
-          if (!isEditable) this.removeHandles();
-          else if (isEditable && this.handleMap.size === 0) this.attachHandles();
-        };
         this.handleMouseMove = (event) => {
-          if (!this.isResizing || !this.activeHandle) return;
+          if (!this.isResizing || !this.activeHandle) {
+            return;
+          }
           const deltaX = event.clientX - this.startX;
           const deltaY = event.clientY - this.startY;
           this.handleResize(deltaX, deltaY);
         };
         this.handleTouchMove = (event) => {
-          if (!this.isResizing || !this.activeHandle) return;
+          if (!this.isResizing || !this.activeHandle) {
+            return;
+          }
           const touch = event.touches[0];
-          if (!touch) return;
+          if (!touch) {
+            return;
+          }
           const deltaX = touch.clientX - this.startX;
           const deltaY = touch.clientY - this.startY;
           this.handleResize(deltaX, deltaY);
         };
         this.handleMouseUp = () => {
-          if (!this.isResizing) return;
+          if (!this.isResizing) {
+            return;
+          }
           const finalWidth = this.element.offsetWidth;
           const finalHeight = this.element.offsetHeight;
           this.onCommit(finalWidth, finalHeight);
           this.isResizing = false;
           this.activeHandle = null;
           this.container.dataset.resizeState = "false";
-          if (this.classNames.resizing) this.container.classList.remove(this.classNames.resizing);
+          if (this.classNames.resizing) {
+            this.container.classList.remove(this.classNames.resizing);
+          }
           document.removeEventListener("mousemove", this.handleMouseMove);
           document.removeEventListener("mouseup", this.handleMouseUp);
           document.removeEventListener("keydown", this.handleKeyDown);
           document.removeEventListener("keyup", this.handleKeyUp);
         };
         this.handleKeyDown = (event) => {
-          if (event.key === "Shift") this.isShiftKeyPressed = true;
+          if (event.key === "Shift") {
+            this.isShiftKeyPressed = true;
+          }
         };
         this.handleKeyUp = (event) => {
-          if (event.key === "Shift") this.isShiftKeyPressed = false;
+          if (event.key === "Shift") {
+            this.isShiftKeyPressed = false;
+          }
         };
+        var _a2, _b, _c, _d, _e, _f;
         this.node = options3.node;
         this.editor = options3.editor;
         this.element = options3.element;
@@ -19890,69 +19317,99 @@ img.ProseMirror-separator {
         this.onResize = options3.onResize;
         this.onCommit = options3.onCommit;
         this.onUpdate = options3.onUpdate;
-        if ((_options$options = options3.options) === null || _options$options === void 0 ? void 0 : _options$options.min) this.minSize = {
-          ...this.minSize,
-          ...options3.options.min
-        };
-        if ((_options$options2 = options3.options) === null || _options$options2 === void 0 ? void 0 : _options$options2.max) this.maxSize = options3.options.max;
-        if (options3 === null || options3 === void 0 || (_options$options3 = options3.options) === null || _options$options3 === void 0 ? void 0 : _options$options3.directions) this.directions = options3.options.directions;
-        if ((_options$options4 = options3.options) === null || _options$options4 === void 0 ? void 0 : _options$options4.preserveAspectRatio) this.preserveAspectRatio = options3.options.preserveAspectRatio;
-        if ((_options$options5 = options3.options) === null || _options$options5 === void 0 ? void 0 : _options$options5.className) this.classNames = {
-          container: options3.options.className.container || "",
-          wrapper: options3.options.className.wrapper || "",
-          handle: options3.options.className.handle || "",
-          resizing: options3.options.className.resizing || ""
-        };
-        if ((_options$options6 = options3.options) === null || _options$options6 === void 0 ? void 0 : _options$options6.createCustomHandle) this.createCustomHandle = options3.options.createCustomHandle;
+        if ((_a2 = options3.options) == null ? void 0 : _a2.min) {
+          this.minSize = {
+            ...this.minSize,
+            ...options3.options.min
+          };
+        }
+        if ((_b = options3.options) == null ? void 0 : _b.max) {
+          this.maxSize = options3.options.max;
+        }
+        if ((_c = options3 == null ? void 0 : options3.options) == null ? void 0 : _c.directions) {
+          this.directions = options3.options.directions;
+        }
+        if ((_d = options3.options) == null ? void 0 : _d.preserveAspectRatio) {
+          this.preserveAspectRatio = options3.options.preserveAspectRatio;
+        }
+        if ((_e = options3.options) == null ? void 0 : _e.className) {
+          this.classNames = {
+            container: options3.options.className.container || "",
+            wrapper: options3.options.className.wrapper || "",
+            handle: options3.options.className.handle || "",
+            resizing: options3.options.className.resizing || ""
+          };
+        }
+        if ((_f = options3.options) == null ? void 0 : _f.createCustomHandle) {
+          this.createCustomHandle = options3.options.createCustomHandle;
+        }
         this.wrapper = this.createWrapper();
         this.container = this.createContainer();
         this.applyInitialSize();
         this.attachHandles();
-        this.editor.on("update", this.handleEditorUpdate);
+        this.editor.on("update", this.handleEditorUpdate.bind(this));
       }
       /**
-      * Returns the top-level DOM node that should be placed in the editor.
-      *
-      * This is required by the ProseMirror NodeView interface. The container
-      * includes the wrapper, handles, and the actual content element.
-      *
-      * @returns The container element to be inserted into the editor
-      */
+       * Returns the top-level DOM node that should be placed in the editor.
+       *
+       * This is required by the ProseMirror NodeView interface. The container
+       * includes the wrapper, handles, and the actual content element.
+       *
+       * @returns The container element to be inserted into the editor
+       */
       get dom() {
         return this.container;
       }
       get contentDOM() {
-        var _this$contentElement;
-        return (_this$contentElement = this.contentElement) !== null && _this$contentElement !== void 0 ? _this$contentElement : null;
+        var _a2;
+        return (_a2 = this.contentElement) != null ? _a2 : null;
+      }
+      handleEditorUpdate() {
+        const isEditable = this.editor.isEditable;
+        if (isEditable === this.lastEditableState) {
+          return;
+        }
+        this.lastEditableState = isEditable;
+        if (!isEditable) {
+          this.removeHandles();
+        } else if (isEditable && this.handleMap.size === 0) {
+          this.attachHandles();
+        }
       }
       /**
-      * Called when the node's content or attributes change.
-      *
-      * Updates the internal node reference. If a custom `onUpdate` callback
-      * was provided, it will be called to handle additional update logic.
-      *
-      * @param node - The new/updated node
-      * @param decorations - Node decorations
-      * @param innerDecorations - Inner decorations
-      * @returns `false` if the node type has changed (requires full rebuild), otherwise the result of `onUpdate` or `true`
-      */
+       * Called when the node's content or attributes change.
+       *
+       * Updates the internal node reference. If a custom `onUpdate` callback
+       * was provided, it will be called to handle additional update logic.
+       *
+       * @param node - The new/updated node
+       * @param decorations - Node decorations
+       * @param innerDecorations - Inner decorations
+       * @returns `false` if the node type has changed (requires full rebuild), otherwise the result of `onUpdate` or `true`
+       */
       update(node, decorations2, innerDecorations) {
-        if (node.type !== this.node.type) return false;
+        if (node.type !== this.node.type) {
+          return false;
+        }
         this.node = node;
-        if (this.onUpdate) return this.onUpdate(node, decorations2, innerDecorations);
+        if (this.onUpdate) {
+          return this.onUpdate(node, decorations2, innerDecorations);
+        }
         return true;
       }
       /**
-      * Cleanup method called when the node view is being removed.
-      *
-      * Removes all event listeners to prevent memory leaks. This is required
-      * by the ProseMirror NodeView interface. If a resize is active when
-      * destroy is called, it will be properly cancelled.
-      */
+       * Cleanup method called when the node view is being removed.
+       *
+       * Removes all event listeners to prevent memory leaks. This is required
+       * by the ProseMirror NodeView interface. If a resize is active when
+       * destroy is called, it will be properly cancelled.
+       */
       destroy() {
         if (this.isResizing) {
           this.container.dataset.resizeState = "false";
-          if (this.classNames.resizing) this.container.classList.remove(this.classNames.resizing);
+          if (this.classNames.resizing) {
+            this.container.classList.remove(this.classNames.resizing);
+          }
           document.removeEventListener("mousemove", this.handleMouseMove);
           document.removeEventListener("mouseup", this.handleMouseUp);
           document.removeEventListener("keydown", this.handleKeyDown);
@@ -19960,79 +19417,93 @@ img.ProseMirror-separator {
           this.isResizing = false;
           this.activeHandle = null;
         }
-        this.editor.off("update", this.handleEditorUpdate);
+        this.editor.off("update", this.handleEditorUpdate.bind(this));
         this.container.remove();
       }
       /**
-      * Creates the outer container element.
-      *
-      * The container is the top-level element returned by the NodeView and
-      * wraps the entire resizable node. It's set up with flexbox to handle
-      * alignment and includes data attributes for styling and identification.
-      *
-      * @returns The container element
-      */
+       * Creates the outer container element.
+       *
+       * The container is the top-level element returned by the NodeView and
+       * wraps the entire resizable node. It's set up with flexbox to handle
+       * alignment and includes data attributes for styling and identification.
+       *
+       * @returns The container element
+       */
       createContainer() {
         const element = document.createElement("div");
         element.dataset.resizeContainer = "";
         element.dataset.node = this.node.type.name;
         element.style.display = this.node.type.isInline ? "inline-flex" : "flex";
-        if (this.classNames.container) element.className = this.classNames.container;
+        if (this.classNames.container) {
+          element.className = this.classNames.container;
+        }
         element.appendChild(this.wrapper);
         return element;
       }
       /**
-      * Creates the wrapper element that contains the content and handles.
-      *
-      * The wrapper uses relative positioning so that resize handles can be
-      * positioned absolutely within it. This is the direct parent of the
-      * content element being made resizable.
-      *
-      * @returns The wrapper element
-      */
+       * Creates the wrapper element that contains the content and handles.
+       *
+       * The wrapper uses relative positioning so that resize handles can be
+       * positioned absolutely within it. This is the direct parent of the
+       * content element being made resizable.
+       *
+       * @returns The wrapper element
+       */
       createWrapper() {
         const element = document.createElement("div");
         element.style.position = "relative";
         element.style.display = "block";
         element.dataset.resizeWrapper = "";
-        if (this.classNames.wrapper) element.className = this.classNames.wrapper;
+        if (this.classNames.wrapper) {
+          element.className = this.classNames.wrapper;
+        }
         element.appendChild(this.element);
         return element;
       }
       /**
-      * Creates a resize handle element for a specific direction.
-      *
-      * Each handle is absolutely positioned and includes a data attribute
-      * identifying its direction for styling purposes.
-      *
-      * @param direction - The resize direction for this handle
-      * @returns The handle element
-      */
+       * Creates a resize handle element for a specific direction.
+       *
+       * Each handle is absolutely positioned and includes a data attribute
+       * identifying its direction for styling purposes.
+       *
+       * @param direction - The resize direction for this handle
+       * @returns The handle element
+       */
       createHandle(direction) {
         const handle = document.createElement("div");
         handle.dataset.resizeHandle = direction;
         handle.style.position = "absolute";
-        if (this.classNames.handle) handle.className = this.classNames.handle;
+        if (this.classNames.handle) {
+          handle.className = this.classNames.handle;
+        }
         return handle;
       }
       /**
-      * Positions a handle element according to its direction.
-      *
-      * Corner handles (e.g., 'top-left') are positioned at the intersection
-      * of two edges. Edge handles (e.g., 'top') span the full width or height.
-      *
-      * @param handle - The handle element to position
-      * @param direction - The direction determining the position
-      */
+       * Positions a handle element according to its direction.
+       *
+       * Corner handles (e.g., 'top-left') are positioned at the intersection
+       * of two edges. Edge handles (e.g., 'top') span the full width or height.
+       *
+       * @param handle - The handle element to position
+       * @param direction - The direction determining the position
+       */
       positionHandle(handle, direction) {
         const isTop = direction.includes("top");
         const isBottom = direction.includes("bottom");
         const isLeft = direction.includes("left");
         const isRight = direction.includes("right");
-        if (isTop) handle.style.top = "0";
-        if (isBottom) handle.style.bottom = "0";
-        if (isLeft) handle.style.left = "0";
-        if (isRight) handle.style.right = "0";
+        if (isTop) {
+          handle.style.top = "0";
+        }
+        if (isBottom) {
+          handle.style.bottom = "0";
+        }
+        if (isLeft) {
+          handle.style.left = "0";
+        }
+        if (isRight) {
+          handle.style.right = "0";
+        }
         if (direction === "top" || direction === "bottom") {
           handle.style.left = "0";
           handle.style.right = "0";
@@ -20043,66 +19514,82 @@ img.ProseMirror-separator {
         }
       }
       /**
-      * Creates and attaches all resize handles to the wrapper.
-      *
-      * Iterates through the configured directions, creates a handle for each,
-      * positions it, attaches the mousedown listener, and appends it to the DOM.
-      */
+       * Creates and attaches all resize handles to the wrapper.
+       *
+       * Iterates through the configured directions, creates a handle for each,
+       * positions it, attaches the mousedown listener, and appends it to the DOM.
+       */
       attachHandles() {
         this.directions.forEach((direction) => {
           let handle;
-          if (this.createCustomHandle) handle = this.createCustomHandle(direction);
-          else handle = this.createHandle(direction);
-          if (!(handle instanceof HTMLElement)) {
-            console.warn(`[ResizableNodeView] createCustomHandle("${direction}") did not return an HTMLElement. Falling back to default handle.`);
+          if (this.createCustomHandle) {
+            handle = this.createCustomHandle(direction);
+          } else {
             handle = this.createHandle(direction);
           }
-          if (!this.createCustomHandle) this.positionHandle(handle, direction);
+          if (!(handle instanceof HTMLElement)) {
+            console.warn(
+              `[ResizableNodeView] createCustomHandle("${direction}") did not return an HTMLElement. Falling back to default handle.`
+            );
+            handle = this.createHandle(direction);
+          }
+          if (!this.createCustomHandle) {
+            this.positionHandle(handle, direction);
+          }
           handle.addEventListener("mousedown", (event) => this.handleResizeStart(event, direction));
-          handle.addEventListener("touchstart", (event) => this.handleResizeStart(event, direction));
+          handle.addEventListener(
+            "touchstart",
+            (event) => this.handleResizeStart(event, direction)
+          );
           this.handleMap.set(direction, handle);
           this.wrapper.appendChild(handle);
         });
       }
       /**
-      * Removes all resize handles from the wrapper.
-      *
-      * Cleans up the handle map and removes each handle element from the DOM.
-      */
+       * Removes all resize handles from the wrapper.
+       *
+       * Cleans up the handle map and removes each handle element from the DOM.
+       */
       removeHandles() {
         this.handleMap.forEach((el) => el.remove());
         this.handleMap.clear();
       }
       /**
-      * Applies initial sizing from node attributes to the element.
-      *
-      * If width/height attributes exist on the node, they're applied to the element.
-      * Otherwise, the element's natural/current dimensions are measured. The aspect
-      * ratio is calculated for later use in aspect-ratio-preserving resizes.
-      */
+       * Applies initial sizing from node attributes to the element.
+       *
+       * If width/height attributes exist on the node, they're applied to the element.
+       * Otherwise, the element's natural/current dimensions are measured. The aspect
+       * ratio is calculated for later use in aspect-ratio-preserving resizes.
+       */
       applyInitialSize() {
         const width = this.node.attrs.width;
         const height = this.node.attrs.height;
         if (width) {
           this.element.style.width = `${width}px`;
           this.initialWidth = width;
-        } else this.initialWidth = this.element.offsetWidth;
+        } else {
+          this.initialWidth = this.element.offsetWidth;
+        }
         if (height) {
           this.element.style.height = `${height}px`;
           this.initialHeight = height;
-        } else this.initialHeight = this.element.offsetHeight;
-        if (this.initialWidth > 0 && this.initialHeight > 0) this.aspectRatio = this.initialWidth / this.initialHeight;
+        } else {
+          this.initialHeight = this.element.offsetHeight;
+        }
+        if (this.initialWidth > 0 && this.initialHeight > 0) {
+          this.aspectRatio = this.initialWidth / this.initialHeight;
+        }
       }
       /**
-      * Initiates a resize operation when a handle is clicked.
-      *
-      * Captures the starting mouse position and element dimensions, sets up
-      * the resize state, adds the resizing class and state attribute, and
-      * attaches document-level listeners for mouse movement and keyboard input.
-      *
-      * @param event - The mouse down event
-      * @param direction - The direction of the handle being dragged
-      */
+       * Initiates a resize operation when a handle is clicked.
+       *
+       * Captures the starting mouse position and element dimensions, sets up
+       * the resize state, adds the resizing class and state attribute, and
+       * attaches document-level listeners for mouse movement and keyboard input.
+       *
+       * @param event - The mouse down event
+       * @param direction - The direction of the handle being dragged
+       */
       handleResizeStart(event, direction) {
         event.preventDefault();
         event.stopPropagation();
@@ -20117,11 +19604,16 @@ img.ProseMirror-separator {
         }
         this.startWidth = this.element.offsetWidth;
         this.startHeight = this.element.offsetHeight;
-        if (this.startWidth > 0 && this.startHeight > 0) this.aspectRatio = this.startWidth / this.startHeight;
-        if (this.getPos() !== void 0) {
+        if (this.startWidth > 0 && this.startHeight > 0) {
+          this.aspectRatio = this.startWidth / this.startHeight;
+        }
+        const pos = this.getPos();
+        if (pos !== void 0) {
         }
         this.container.dataset.resizeState = "true";
-        if (this.classNames.resizing) this.container.classList.add(this.classNames.resizing);
+        if (this.classNames.resizing) {
+          this.container.classList.add(this.classNames.resizing);
+        }
         document.addEventListener("mousemove", this.handleMouseMove);
         document.addEventListener("touchmove", this.handleTouchMove);
         document.addEventListener("mouseup", this.handleMouseUp);
@@ -20129,27 +19621,31 @@ img.ProseMirror-separator {
         document.addEventListener("keyup", this.handleKeyUp);
       }
       handleResize(deltaX, deltaY) {
-        if (!this.activeHandle) return;
+        if (!this.activeHandle) {
+          return;
+        }
         const shouldPreserveAspectRatio = this.preserveAspectRatio || this.isShiftKeyPressed;
         const { width, height } = this.calculateNewDimensions(this.activeHandle, deltaX, deltaY);
         const constrained = this.applyConstraints(width, height, shouldPreserveAspectRatio);
         this.element.style.width = `${constrained.width}px`;
         this.element.style.height = `${constrained.height}px`;
-        if (this.onResize) this.onResize(constrained.width, constrained.height);
+        if (this.onResize) {
+          this.onResize(constrained.width, constrained.height);
+        }
       }
       /**
-      * Calculates new dimensions based on mouse delta and resize direction.
-      *
-      * Takes the starting dimensions and applies the mouse movement delta
-      * according to the handle direction. For corner handles, both dimensions
-      * are affected. For edge handles, only one dimension changes. If aspect
-      * ratio should be preserved, delegates to applyAspectRatio.
-      *
-      * @param direction - The active resize handle direction
-      * @param deltaX - Horizontal mouse movement since resize start
-      * @param deltaY - Vertical mouse movement since resize start
-      * @returns The calculated width and height
-      */
+       * Calculates new dimensions based on mouse delta and resize direction.
+       *
+       * Takes the starting dimensions and applies the mouse movement delta
+       * according to the handle direction. For corner handles, both dimensions
+       * are affected. For edge handles, only one dimension changes. If aspect
+       * ratio should be preserved, delegates to applyAspectRatio.
+       *
+       * @param direction - The active resize handle direction
+       * @param deltaX - Horizontal mouse movement since resize start
+       * @param deltaY - Vertical mouse movement since resize start
+       * @returns The calculated width and height
+       */
       calculateNewDimensions(direction, deltaX, deltaY) {
         let newWidth = this.startWidth;
         let newHeight = this.startHeight;
@@ -20157,45 +19653,55 @@ img.ProseMirror-separator {
         const isLeft = direction.includes("left");
         const isBottom = direction.includes("bottom");
         const isTop = direction.includes("top");
-        if (isRight) newWidth = this.startWidth + deltaX;
-        else if (isLeft) newWidth = this.startWidth - deltaX;
-        if (isBottom) newHeight = this.startHeight + deltaY;
-        else if (isTop) newHeight = this.startHeight - deltaY;
-        if (direction === "right" || direction === "left") newWidth = this.startWidth + (isRight ? deltaX : -deltaX);
-        if (direction === "top" || direction === "bottom") newHeight = this.startHeight + (isBottom ? deltaY : -deltaY);
-        if (this.preserveAspectRatio || this.isShiftKeyPressed) return this.applyAspectRatio(newWidth, newHeight, direction);
-        return {
-          width: newWidth,
-          height: newHeight
-        };
+        if (isRight) {
+          newWidth = this.startWidth + deltaX;
+        } else if (isLeft) {
+          newWidth = this.startWidth - deltaX;
+        }
+        if (isBottom) {
+          newHeight = this.startHeight + deltaY;
+        } else if (isTop) {
+          newHeight = this.startHeight - deltaY;
+        }
+        if (direction === "right" || direction === "left") {
+          newWidth = this.startWidth + (isRight ? deltaX : -deltaX);
+        }
+        if (direction === "top" || direction === "bottom") {
+          newHeight = this.startHeight + (isBottom ? deltaY : -deltaY);
+        }
+        const shouldPreserveAspectRatio = this.preserveAspectRatio || this.isShiftKeyPressed;
+        if (shouldPreserveAspectRatio) {
+          return this.applyAspectRatio(newWidth, newHeight, direction);
+        }
+        return { width: newWidth, height: newHeight };
       }
       /**
-      * Applies min/max constraints to dimensions.
-      *
-      * When aspect ratio is NOT preserved, constraints are applied independently
-      * to width and height. When aspect ratio IS preserved, constraints are
-      * applied while maintaining the aspect ratio—if one dimension hits a limit,
-      * the other is recalculated proportionally.
-      *
-      * This ensures that aspect ratio is never broken when constrained.
-      *
-      * @param width - The unconstrained width
-      * @param height - The unconstrained height
-      * @param preserveAspectRatio - Whether to maintain aspect ratio while constraining
-      * @returns The constrained dimensions
-      */
+       * Applies min/max constraints to dimensions.
+       *
+       * When aspect ratio is NOT preserved, constraints are applied independently
+       * to width and height. When aspect ratio IS preserved, constraints are
+       * applied while maintaining the aspect ratio—if one dimension hits a limit,
+       * the other is recalculated proportionally.
+       *
+       * This ensures that aspect ratio is never broken when constrained.
+       *
+       * @param width - The unconstrained width
+       * @param height - The unconstrained height
+       * @param preserveAspectRatio - Whether to maintain aspect ratio while constraining
+       * @returns The constrained dimensions
+       */
       applyConstraints(width, height, preserveAspectRatio) {
-        var _this$maxSize3, _this$maxSize4;
+        var _a2, _b, _c, _d;
         if (!preserveAspectRatio) {
-          var _this$maxSize, _this$maxSize2;
           let constrainedWidth2 = Math.max(this.minSize.width, width);
           let constrainedHeight2 = Math.max(this.minSize.height, height);
-          if ((_this$maxSize = this.maxSize) === null || _this$maxSize === void 0 ? void 0 : _this$maxSize.width) constrainedWidth2 = Math.min(this.maxSize.width, constrainedWidth2);
-          if ((_this$maxSize2 = this.maxSize) === null || _this$maxSize2 === void 0 ? void 0 : _this$maxSize2.height) constrainedHeight2 = Math.min(this.maxSize.height, constrainedHeight2);
-          return {
-            width: constrainedWidth2,
-            height: constrainedHeight2
-          };
+          if ((_a2 = this.maxSize) == null ? void 0 : _a2.width) {
+            constrainedWidth2 = Math.min(this.maxSize.width, constrainedWidth2);
+          }
+          if ((_b = this.maxSize) == null ? void 0 : _b.height) {
+            constrainedHeight2 = Math.min(this.maxSize.height, constrainedHeight2);
+          }
+          return { width: constrainedWidth2, height: constrainedHeight2 };
         }
         let constrainedWidth = width;
         let constrainedHeight = height;
@@ -20207,43 +19713,44 @@ img.ProseMirror-separator {
           constrainedHeight = this.minSize.height;
           constrainedWidth = constrainedHeight * this.aspectRatio;
         }
-        if (((_this$maxSize3 = this.maxSize) === null || _this$maxSize3 === void 0 ? void 0 : _this$maxSize3.width) && constrainedWidth > this.maxSize.width) {
+        if (((_c = this.maxSize) == null ? void 0 : _c.width) && constrainedWidth > this.maxSize.width) {
           constrainedWidth = this.maxSize.width;
           constrainedHeight = constrainedWidth / this.aspectRatio;
         }
-        if (((_this$maxSize4 = this.maxSize) === null || _this$maxSize4 === void 0 ? void 0 : _this$maxSize4.height) && constrainedHeight > this.maxSize.height) {
+        if (((_d = this.maxSize) == null ? void 0 : _d.height) && constrainedHeight > this.maxSize.height) {
           constrainedHeight = this.maxSize.height;
           constrainedWidth = constrainedHeight * this.aspectRatio;
         }
-        return {
-          width: constrainedWidth,
-          height: constrainedHeight
-        };
+        return { width: constrainedWidth, height: constrainedHeight };
       }
       /**
-      * Adjusts dimensions to maintain the original aspect ratio.
-      *
-      * For horizontal handles (left/right), uses width as the primary dimension
-      * and calculates height from it. For vertical handles (top/bottom), uses
-      * height as primary and calculates width. For corner handles, uses width
-      * as the primary dimension.
-      *
-      * @param width - The new width
-      * @param height - The new height
-      * @param direction - The active resize direction
-      * @returns Dimensions adjusted to preserve aspect ratio
-      */
+       * Adjusts dimensions to maintain the original aspect ratio.
+       *
+       * For horizontal handles (left/right), uses width as the primary dimension
+       * and calculates height from it. For vertical handles (top/bottom), uses
+       * height as primary and calculates width. For corner handles, uses width
+       * as the primary dimension.
+       *
+       * @param width - The new width
+       * @param height - The new height
+       * @param direction - The active resize direction
+       * @returns Dimensions adjusted to preserve aspect ratio
+       */
       applyAspectRatio(width, height, direction) {
         const isHorizontal = direction === "left" || direction === "right";
         const isVertical = direction === "top" || direction === "bottom";
-        if (isHorizontal) return {
-          width,
-          height: width / this.aspectRatio
-        };
-        if (isVertical) return {
-          width: height * this.aspectRatio,
-          height
-        };
+        if (isHorizontal) {
+          return {
+            width,
+            height: width / this.aspectRatio
+          };
+        }
+        if (isVertical) {
+          return {
+            width: height * this.aspectRatio,
+            height
+          };
+        }
         return {
           width,
           height: width / this.aspectRatio
@@ -20251,18 +19758,18 @@ img.ProseMirror-separator {
       }
     };
     var ResizableNodeview = ResizableNodeView;
-    var Node = class Node2 extends Extendable {
-      constructor(..._args) {
-        super(..._args);
+    var Node3 = class _Node extends Extendable {
+      constructor() {
+        super(...arguments);
         this.type = "node";
       }
       /**
-      * Create a new Node instance
-      * @param config - Node configuration object or a function that returns a configuration object
-      */
+       * Create a new Node instance
+       * @param config - Node configuration object or a function that returns a configuration object
+       */
       static create(config2 = {}) {
         const resolvedConfig = typeof config2 === "function" ? config2() : config2;
-        return new Node2(resolvedConfig);
+        return new _Node(resolvedConfig);
       }
       configure(options3) {
         return super.configure(options3);
@@ -20272,6 +19779,7 @@ img.ProseMirror-separator {
         return super.extend(resolvedConfig);
       }
     };
+    var import_state26 = require_state();
     var NodeView = class {
       constructor(component, props, options3) {
         this.isDragging = false;
@@ -20292,12 +19800,13 @@ img.ProseMirror-separator {
           try {
             return props.getPos();
           } catch {
-            return;
+            return void 0;
           }
         };
         this.mount();
       }
       mount() {
+        return;
       }
       get dom() {
         return this.editor.view.dom;
@@ -20306,19 +19815,20 @@ img.ProseMirror-separator {
         return null;
       }
       onDragStart(event) {
-        var _target$parentElement, _this$contentDOM;
+        var _a2, _b, _c, _d, _e, _f, _g;
         const { view } = this.editor;
         const target = event.target;
-        const dragHandle = target.nodeType === 3 ? (_target$parentElement = target.parentElement) === null || _target$parentElement === void 0 ? void 0 : _target$parentElement.closest("[data-drag-handle]") : target.closest("[data-drag-handle]");
-        if (!this.dom || ((_this$contentDOM = this.contentDOM) === null || _this$contentDOM === void 0 ? void 0 : _this$contentDOM.contains(target)) || !dragHandle) return;
+        const dragHandle = target.nodeType === 3 ? (_a2 = target.parentElement) == null ? void 0 : _a2.closest("[data-drag-handle]") : target.closest("[data-drag-handle]");
+        if (!this.dom || ((_b = this.contentDOM) == null ? void 0 : _b.contains(target)) || !dragHandle) {
+          return;
+        }
         let x = 0;
         let y = 0;
         if (this.dom !== dragHandle) {
-          var _event$offsetX, _nativeEvent, _event$offsetY, _nativeEvent2;
           const domBox = this.dom.getBoundingClientRect();
           const handleBox = dragHandle.getBoundingClientRect();
-          const offsetX = (_event$offsetX = event.offsetX) !== null && _event$offsetX !== void 0 ? _event$offsetX : (_nativeEvent = event.nativeEvent) === null || _nativeEvent === void 0 ? void 0 : _nativeEvent.offsetX;
-          const offsetY = (_event$offsetY = event.offsetY) !== null && _event$offsetY !== void 0 ? _event$offsetY : (_nativeEvent2 = event.nativeEvent) === null || _nativeEvent2 === void 0 ? void 0 : _nativeEvent2.offsetY;
+          const offsetX = (_d = event.offsetX) != null ? _d : (_c = event.nativeEvent) == null ? void 0 : _c.offsetX;
+          const offsetY = (_f = event.offsetY) != null ? _f : (_e = event.nativeEvent) == null ? void 0 : _e.offsetY;
           x = handleBox.x - domBox.x + offsetX;
           y = handleBox.y - domBox.y + offsetY;
         }
@@ -20333,7 +19843,6 @@ img.ProseMirror-separator {
         }
         let dragImageWrapper = null;
         try {
-          var _event$dataTransfer;
           dragImageWrapper = document.createElement("div");
           dragImageWrapper.style.position = "absolute";
           dragImageWrapper.style.top = "-9999px";
@@ -20341,92 +19850,137 @@ img.ProseMirror-separator {
           dragImageWrapper.style.pointerEvents = "none";
           dragImageWrapper.appendChild(clonedNode);
           document.body.appendChild(dragImageWrapper);
-          (_event$dataTransfer = event.dataTransfer) === null || _event$dataTransfer === void 0 || _event$dataTransfer.setDragImage(clonedNode, x, y);
+          (_g = event.dataTransfer) == null ? void 0 : _g.setDragImage(clonedNode, x, y);
         } finally {
-          if (dragImageWrapper) setTimeout(() => {
-            try {
-              dragImageWrapper === null || dragImageWrapper === void 0 || dragImageWrapper.remove();
-            } catch {
-            }
-          }, 0);
+          if (dragImageWrapper) {
+            setTimeout(() => {
+              try {
+                dragImageWrapper == null ? void 0 : dragImageWrapper.remove();
+              } catch {
+              }
+            }, 0);
+          }
         }
         const pos = this.getPos();
-        if (typeof pos !== "number") return;
-        const selection2 = _tiptap_pm_state.NodeSelection.create(view.state.doc, pos);
+        if (typeof pos !== "number") {
+          return;
+        }
+        const selection2 = import_state26.NodeSelection.create(view.state.doc, pos);
         const transaction = view.state.tr.setSelection(selection2);
         view.dispatch(transaction);
       }
       stopEvent(event) {
-        var _this$contentDOM2;
-        if (!this.dom) return false;
-        if (typeof this.options.stopEvent === "function") return this.options.stopEvent({ event });
+        var _a2;
+        if (!this.dom) {
+          return false;
+        }
+        if (typeof this.options.stopEvent === "function") {
+          return this.options.stopEvent({ event });
+        }
         const target = event.target;
-        if (!(this.dom.contains(target) && !((_this$contentDOM2 = this.contentDOM) === null || _this$contentDOM2 === void 0 ? void 0 : _this$contentDOM2.contains(target)))) return false;
+        const isInElement = this.dom.contains(target) && !((_a2 = this.contentDOM) == null ? void 0 : _a2.contains(target));
+        if (!isInElement) {
+          return false;
+        }
         const isDragEvent = event.type.startsWith("drag");
         const isDragOverEnterEvent = event.type === "dragover" || event.type === "dragenter";
         const isDropEvent = event.type === "drop";
-        if (([
-          "INPUT",
-          "BUTTON",
-          "SELECT",
-          "TEXTAREA"
-        ].includes(target.tagName) || target.isContentEditable) && !isDropEvent && !isDragEvent) return true;
+        const isInput = ["INPUT", "BUTTON", "SELECT", "TEXTAREA"].includes(target.tagName) || target.isContentEditable;
+        if (isInput && !isDropEvent && !isDragEvent) {
+          return true;
+        }
         const { isEditable } = this.editor;
         const { isDragging } = this;
         const isDraggable = !!this.node.type.spec.draggable;
-        const isSelectable = _tiptap_pm_state.NodeSelection.isSelectable(this.node);
+        const isSelectable = import_state26.NodeSelection.isSelectable(this.node);
         const isCopyEvent = event.type === "copy";
         const isPasteEvent = event.type === "paste";
         const isCutEvent = event.type === "cut";
         const isClickEvent = event.type === "mousedown";
-        if (!isDraggable && isSelectable && isDragEvent && event.target === this.dom) event.preventDefault();
+        if (!isDraggable && isSelectable && isDragEvent && event.target === this.dom) {
+          event.preventDefault();
+        }
         if (isDraggable && isDragEvent && !isDragging && event.target === this.dom) {
           event.preventDefault();
           return false;
         }
         if (isDraggable && isEditable && !isDragging && isClickEvent) {
           const dragHandle = target.closest("[data-drag-handle]");
-          if (dragHandle && (this.dom === dragHandle || this.dom.contains(dragHandle))) {
+          const isValidDragHandle = dragHandle && (this.dom === dragHandle || this.dom.contains(dragHandle));
+          if (isValidDragHandle) {
             this.isDragging = true;
-            document.addEventListener("dragend", () => {
-              this.isDragging = false;
-            }, { once: true });
-            document.addEventListener("drop", () => {
-              this.isDragging = false;
-            }, { once: true });
-            document.addEventListener("mouseup", () => {
-              this.isDragging = false;
-            }, { once: true });
+            document.addEventListener(
+              "dragend",
+              () => {
+                this.isDragging = false;
+              },
+              { once: true }
+            );
+            document.addEventListener(
+              "drop",
+              () => {
+                this.isDragging = false;
+              },
+              { once: true }
+            );
+            document.addEventListener(
+              "mouseup",
+              () => {
+                this.isDragging = false;
+              },
+              { once: true }
+            );
           }
         }
-        if (isDragging || isDragOverEnterEvent || isDropEvent || isCopyEvent || isPasteEvent || isCutEvent || isClickEvent && isSelectable) return false;
-        return true;
-      }
-      /**
-      * Called when a DOM [mutation](https://developer.mozilla.org/en-US/docs/Web/API/MutationObserver) or a selection change happens within the view.
-      * @return `false` if the editor should re-read the selection or re-parse the range around the mutation
-      * @return `true` if it can safely be ignored.
-      */
-      ignoreMutation(mutation) {
-        if (!this.dom) return true;
-        if (!this.contentDOM) return mutation.type !== "selection";
-        if (typeof this.options.ignoreMutation === "function") return this.options.ignoreMutation({ mutation });
-        if (this.node.isLeaf || this.node.isAtom) return true;
-        if (mutation.type === "selection") return false;
-        if (this.contentDOM.contains(mutation.target) && mutation.type === "childList" && (isiOS() || isAndroid()) && this.editor.isFocused) {
-          if ([...Array.from(mutation.addedNodes), ...Array.from(mutation.removedNodes)].every((node) => node.isContentEditable)) return false;
+        if (isDragging || isDragOverEnterEvent || isDropEvent || isCopyEvent || isPasteEvent || isCutEvent || isClickEvent && isSelectable) {
+          return false;
         }
-        if (this.contentDOM === mutation.target && mutation.type === "attributes") return true;
-        if (this.contentDOM.contains(mutation.target)) return false;
         return true;
       }
       /**
-      * Update the attributes of the prosemirror node.
-      */
+       * Called when a DOM [mutation](https://developer.mozilla.org/en-US/docs/Web/API/MutationObserver) or a selection change happens within the view.
+       * @return `false` if the editor should re-read the selection or re-parse the range around the mutation
+       * @return `true` if it can safely be ignored.
+       */
+      ignoreMutation(mutation) {
+        if (!this.dom || !this.contentDOM) {
+          return true;
+        }
+        if (typeof this.options.ignoreMutation === "function") {
+          return this.options.ignoreMutation({ mutation });
+        }
+        if (this.node.isLeaf || this.node.isAtom) {
+          return true;
+        }
+        if (mutation.type === "selection") {
+          return false;
+        }
+        if (this.dom.contains(mutation.target) && mutation.type === "childList" && (isiOS() || isAndroid()) && this.editor.isFocused) {
+          const changedNodes = [
+            ...Array.from(mutation.addedNodes),
+            ...Array.from(mutation.removedNodes)
+          ];
+          if (changedNodes.every((node) => node.isContentEditable)) {
+            return false;
+          }
+        }
+        if (this.contentDOM === mutation.target && mutation.type === "attributes") {
+          return true;
+        }
+        if (this.contentDOM.contains(mutation.target)) {
+          return false;
+        }
+        return true;
+      }
+      /**
+       * Update the attributes of the prosemirror node.
+       */
       updateAttributes(attributes) {
         this.editor.commands.command(({ tr }) => {
           const pos = this.getPos();
-          if (typeof pos !== "number") return false;
+          if (typeof pos !== "number") {
+            return false;
+          }
           tr.setNodeMarkup(pos, void 0, {
             ...this.node.attrs,
             ...attributes
@@ -20435,16 +19989,15 @@ img.ProseMirror-separator {
         });
       }
       /**
-      * Delete the node.
-      */
+       * Delete the node.
+       */
       deleteNode() {
         const from = this.getPos();
-        if (typeof from !== "number") return;
+        if (typeof from !== "number") {
+          return;
+        }
         const to = from + this.node.nodeSize;
-        this.editor.commands.deleteRange({
-          from,
-          to
-        });
+        this.editor.commands.deleteRange({ from, to });
       }
     };
     function markPasteRule(config2) {
@@ -20452,7 +20005,9 @@ img.ProseMirror-separator {
         find: config2.find,
         handler: ({ state, range, match, pasteEvent }) => {
           const attributes = callOrReturn(config2.getAttributes, void 0, match, pasteEvent);
-          if (attributes === false || attributes === null) return null;
+          if (attributes === false || attributes === null) {
+            return null;
+          }
           const { tr } = state;
           const captureGroup = match[match.length - 1];
           const fullMatch = match[0];
@@ -20461,14 +20016,25 @@ img.ProseMirror-separator {
             const startSpaces = fullMatch.search(/\S/);
             const textStart = range.from + fullMatch.indexOf(captureGroup);
             const textEnd = textStart + captureGroup.length;
-            if (getMarksBetween(range.from, range.to, state.doc).filter((item) => {
-              return item.mark.type.excluded.find((type) => type === config2.type && type !== item.mark.type);
-            }).filter((item) => item.to > textStart).length) return null;
-            if (textEnd < range.to) tr.delete(textEnd, range.to);
-            if (textStart > range.from) tr.delete(range.from + startSpaces, textStart);
+            const excludedMarks = getMarksBetween(range.from, range.to, state.doc).filter((item) => {
+              const excluded = item.mark.type.excluded;
+              return excluded.find((type) => type === config2.type && type !== item.mark.type);
+            }).filter((item) => item.to > textStart);
+            if (excludedMarks.length) {
+              return null;
+            }
+            if (textEnd < range.to) {
+              tr.delete(textEnd, range.to);
+            }
+            if (textStart > range.from) {
+              tr.delete(range.from + startSpaces, textStart);
+            }
             markEnd = range.from + startSpaces + captureGroup.length;
             tr.addMark(range.from + startSpaces, markEnd, config2.type.create(attributes || {}));
-            if (!(match.index !== void 0 && match.input !== void 0 && match.index + match[0].length >= match.input.length)) tr.removeStoredMark(config2.type);
+            const isMatchAtEndOfText = match.index !== void 0 && match.input !== void 0 && match.index + match[0].length >= match.input.length;
+            if (!isMatchAtEndOfText) {
+              tr.removeStoredMark(config2.type);
+            }
           }
         }
       });
@@ -20479,13 +20045,16 @@ img.ProseMirror-separator {
         handler({ match, chain, range, pasteEvent }) {
           const attributes = callOrReturn(config2.getAttributes, void 0, match, pasteEvent);
           const content2 = callOrReturn(config2.getContent, void 0, attributes);
-          if (attributes === false || attributes === null) return null;
-          const node = {
-            type: config2.type.name,
-            attrs: attributes
-          };
-          if (content2) node.content = content2;
-          if (match.input) chain().deleteRange(range).insertContentAt(range.from, node);
+          if (attributes === false || attributes === null) {
+            return null;
+          }
+          const node = { type: config2.type.name, attrs: attributes };
+          if (content2) {
+            node.content = content2;
+          }
+          if (match.input) {
+            chain().deleteRange(range).insertContentAt(range.from, node);
+          }
         }
       });
     }
@@ -20517,222 +20086,104 @@ img.ProseMirror-separator {
       }
       map(position) {
         let deleted = false;
+        const mappedPosition = this.transaction.steps.slice(this.currentStep).reduce((newPosition, step) => {
+          const mapResult = step.getMap().mapResult(newPosition);
+          if (mapResult.deleted) {
+            deleted = true;
+          }
+          return mapResult.pos;
+        }, position);
         return {
-          position: this.transaction.steps.slice(this.currentStep).reduce((newPosition, step) => {
-            const mapResult = step.getMap().mapResult(newPosition);
-            if (mapResult.deleted) deleted = true;
-            return mapResult.pos;
-          }, position),
+          position: mappedPosition,
           deleted
         };
       }
     };
-    exports.CommandManager = CommandManager;
-    exports.DECORATION_MANAGER_PLUGIN_KEY = DECORATION_MANAGER_PLUGIN_KEY;
-    exports.Decoration = Decoration2;
-    exports.DecorationManager = DecorationManager;
-    exports.Editor = Editor2;
-    exports.Extendable = Extendable;
-    exports.Extension = Extension;
-    exports.Fragment = Fragment;
-    exports.InlineDecoration = InlineDecoration;
-    exports.InputRule = InputRule;
-    exports.MappablePosition = MappablePosition;
-    exports.Mark = Mark;
-    exports.MarkView = MarkView;
-    exports.Node = Node;
-    exports.NodeDecoration = NodeDecoration;
-    exports.NodePos = NodePos;
-    exports.NodeView = NodeView;
-    exports.PasteRule = PasteRule;
-    exports.ResizableNodeView = ResizableNodeView;
-    exports.ResizableNodeview = ResizableNodeview;
-    exports.Tracker = Tracker;
-    exports.WidgetDecoration = WidgetDecoration;
-    exports.attrsEqual = attrsEqual;
-    exports.callOrReturn = callOrReturn;
-    exports.canInsertNode = canInsertNode;
-    exports.combineTransactionSteps = combineTransactionSteps;
-    Object.defineProperty(exports, "commands", {
-      enumerable: true,
-      get: function() {
-        return commands_exports;
-      }
-    });
-    exports.createAtomBlockMarkdownSpec = createAtomBlockMarkdownSpec;
-    exports.createBlockMarkdownSpec = createBlockMarkdownSpec;
-    exports.createChainableState = createChainableState;
-    exports.createDocument = createDocument;
-    exports.createElement = h23;
-    exports.createInlineMarkdownSpec = createInlineMarkdownSpec;
-    exports.createMappablePosition = createMappablePosition;
-    exports.createNodeFromContent = createNodeFromContent;
-    exports.createStyleTag = createStyleTag;
-    exports.createWidgetDecoration = createWidgetDecoration;
-    exports.decodeHtmlEntities = decodeHtmlEntities;
-    exports.defaultBlockAt = defaultBlockAt;
-    exports.deleteProps = deleteProps;
-    exports.elementFromString = elementFromString;
-    exports.encodeHtmlEntities = encodeHtmlEntities;
-    exports.escapeForRegEx = escapeForRegEx;
-    Object.defineProperty(exports, "extensions", {
-      enumerable: true,
-      get: function() {
-        return extensions_exports;
-      }
-    });
-    exports.findChildren = findChildren;
-    exports.findChildrenInRange = findChildrenInRange;
-    exports.findDuplicates = findDuplicates;
-    exports.findParentNode = findParentNode;
-    exports.findParentNodeClosestToPos = findParentNodeClosestToPos;
-    exports.flattenExtensions = flattenExtensions;
-    exports.fromString = fromString;
-    exports.generateHTML = generateHTML;
-    exports.generateJSON = generateJSON;
-    exports.generateText = generateText;
-    exports.getAttributes = getAttributes;
-    exports.getAttributesFromExtensions = getAttributesFromExtensions;
-    exports.getChangedRanges = getChangedRanges;
-    exports.getDebugJSON = getDebugJSON;
-    exports.getExtensionField = getExtensionField;
-    exports.getHTMLFromFragment = getHTMLFromFragment;
-    exports.getMarkAttributes = getMarkAttributes;
-    exports.getMarkRange = getMarkRange;
-    exports.getMarkType = getMarkType;
-    exports.getMarksBetween = getMarksBetween;
-    exports.getNodeAtPosition = getNodeAtPosition;
-    exports.getNodeAttributes = getNodeAttributes;
-    exports.getNodeType = getNodeType;
-    exports.getPreviousBlockSibling = getPreviousBlockSibling;
-    exports.getRenderedAttributes = getRenderedAttributes;
-    exports.getSchema = getSchema;
-    exports.getSchemaByResolvedExtensions = getSchemaByResolvedExtensions;
-    exports.getSchemaTypeByName = getSchemaTypeByName;
-    exports.getSchemaTypeNameByName = getSchemaTypeNameByName;
-    exports.getSplittedAttributes = getSplittedAttributes;
-    exports.getStyleProperty = getStyleProperty;
-    exports.getText = getText;
-    exports.getTextBetween = getTextBetween;
-    exports.getTextContentFromNodes = getTextContentFromNodes;
-    exports.getTextSerializersFromSchema = getTextSerializersFromSchema;
-    exports.getUpdatedPosition = getUpdatedPosition;
-    exports.h = h23;
-    exports.injectExtensionAttributesToParseRule = injectExtensionAttributesToParseRule;
-    exports.inputRulesPlugin = inputRulesPlugin;
-    exports.isActive = isActive;
-    exports.isAndroid = isAndroid;
-    exports.isAtEndOfNode = isAtEndOfNode;
-    exports.isAtStartOfNode = isAtStartOfNode;
-    exports.isEmptyObject = isEmptyObject;
-    exports.isExtensionRulesEnabled = isExtensionRulesEnabled;
-    exports.isFirefox = isFirefox;
-    exports.isFunction = isFunction;
-    exports.isList = isList2;
-    exports.isMacOS = isMacOS;
-    exports.isMarkActive = isMarkActive;
-    exports.isNodeActive = isNodeActive;
-    exports.isNodeEmpty = isNodeEmpty;
-    exports.isNodeSelection = isNodeSelection;
-    exports.isNodeViewSelected = isNodeViewSelected;
-    exports.isNumber = isNumber;
-    exports.isPlainObject = isPlainObject;
-    exports.isProseMirrorAddMarkStep = isProseMirrorAddMarkStep;
-    exports.isProseMirrorAddNodeMarkStep = isProseMirrorAddNodeMarkStep;
-    exports.isProseMirrorAttrStep = isProseMirrorAttrStep;
-    exports.isProseMirrorCellSelection = isProseMirrorCellSelection;
-    exports.isProseMirrorDocAttrStep = isProseMirrorDocAttrStep;
-    exports.isProseMirrorFragment = isProseMirrorFragment;
-    exports.isProseMirrorNodeSelection = isProseMirrorNodeSelection;
-    exports.isProseMirrorRemoveMarkStep = isProseMirrorRemoveMarkStep;
-    exports.isProseMirrorRemoveNodeMarkStep = isProseMirrorRemoveNodeMarkStep;
-    exports.isProseMirrorReplaceAroundStep = isProseMirrorReplaceAroundStep;
-    exports.isProseMirrorReplaceStep = isProseMirrorReplaceStep;
-    exports.isProseMirrorSlice = isProseMirrorSlice;
-    exports.isProseMirrorStep = isProseMirrorStep;
-    exports.isProseMirrorStepResult = isProseMirrorStepResult;
-    exports.isRegExp = isRegExp;
-    exports.isSafari = isSafari;
-    exports.isString = isString;
-    exports.isTextSelection = isTextSelection;
-    exports.isValidCSSStyleValue = isValidCSSStyleValue;
-    exports.isiOS = isiOS;
-    exports.liveWidgetKeys = liveWidgetKeys;
-    exports.markInputRule = markInputRule;
-    exports.markPasteRule = markPasteRule;
-    Object.defineProperty(exports, "markdown", {
-      enumerable: true,
-      get: function() {
-        return markdown_exports;
-      }
-    });
-    exports.marksEqual = marksEqual;
-    exports.mergeAttributes = mergeAttributes;
-    exports.mergeDeep = mergeDeep;
-    exports.minMax = minMax;
-    exports.nodeInputRule = nodeInputRule;
-    exports.nodePasteRule = nodePasteRule;
-    exports.objectIncludes = objectIncludes;
-    exports.parseAttributes = parseAttributes;
-    exports.parseIndentedBlocks = parseIndentedBlocks;
-    exports.pasteRulesPlugin = pasteRulesPlugin;
-    exports.posToDOMRect = posToDOMRect;
-    exports.removeDuplicates = removeDuplicates;
-    exports.renderNestedMarkdownContent = renderNestedMarkdownContent;
-    exports.resolveExtensions = resolveExtensions;
-    exports.resolveFocusPosition = resolveFocusPosition;
-    exports.rewriteUnknownContent = rewriteUnknownContent;
-    exports.selectionToInsertionEnd = selectionToInsertionEnd;
-    exports.serializeAttributes = serializeAttributes;
-    exports.sortExtensions = sortExtensions;
-    exports.splitExtensions = splitExtensions;
-    exports.textInputRule = textInputRule;
-    exports.textPasteRule = textPasteRule;
-    exports.textblockTypeInputRule = textblockTypeInputRule;
-    exports.updateMarkViewAttributes = updateMarkViewAttributes;
-    exports.wrappingInputRule = wrappingInputRule;
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/@tiptap/extension-document/dist/index.cjs
-var require_dist12 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/@tiptap/extension-document/dist/index.cjs"(exports) {
+// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-document/dist/index.cjs
+var require_dist10 = __commonJS({
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-document/dist/index.cjs"(exports, module2) {
+    "use strict";
     init_define_import_meta_env();
-    Object.defineProperties(exports, {
-      __esModule: { value: true },
-      [Symbol.toStringTag]: { value: "Module" }
+    var __defProp2 = Object.defineProperty;
+    var __getOwnPropDesc2 = Object.getOwnPropertyDescriptor;
+    var __getOwnPropNames2 = Object.getOwnPropertyNames;
+    var __hasOwnProp2 = Object.prototype.hasOwnProperty;
+    var __export2 = (target, all) => {
+      for (var name2 in all)
+        __defProp2(target, name2, { get: all[name2], enumerable: true });
+    };
+    var __copyProps2 = (to, from, except, desc) => {
+      if (from && typeof from === "object" || typeof from === "function") {
+        for (let key2 of __getOwnPropNames2(from))
+          if (!__hasOwnProp2.call(to, key2) && key2 !== except)
+            __defProp2(to, key2, { get: () => from[key2], enumerable: !(desc = __getOwnPropDesc2(from, key2)) || desc.enumerable });
+      }
+      return to;
+    };
+    var __toCommonJS2 = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
+    var index_exports = {};
+    __export2(index_exports, {
+      Document: () => Document2,
+      default: () => index_default
     });
-    var Document2 = require_dist11().Node.create({
+    module2.exports = __toCommonJS2(index_exports);
+    var import_core = require_dist9();
+    var Document2 = import_core.Node.create({
       name: "doc",
       topNode: true,
       content: "block+",
       renderMarkdown: (node, h23) => {
-        if (!node.content) return "";
+        if (!node.content) {
+          return "";
+        }
         return h23.renderChildren(node.content, "\n\n");
       }
     });
-    var src_default = Document2;
-    exports.Document = Document2;
-    exports.default = src_default;
+    var index_default = Document2;
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/@tiptap/extension-paragraph/dist/index.cjs
-var require_dist13 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/@tiptap/extension-paragraph/dist/index.cjs"(exports) {
+// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-paragraph/dist/index.cjs
+var require_dist11 = __commonJS({
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-paragraph/dist/index.cjs"(exports, module2) {
+    "use strict";
     init_define_import_meta_env();
-    Object.defineProperties(exports, {
-      __esModule: { value: true },
-      [Symbol.toStringTag]: { value: "Module" }
+    var __defProp2 = Object.defineProperty;
+    var __getOwnPropDesc2 = Object.getOwnPropertyDescriptor;
+    var __getOwnPropNames2 = Object.getOwnPropertyNames;
+    var __hasOwnProp2 = Object.prototype.hasOwnProperty;
+    var __export2 = (target, all) => {
+      for (var name2 in all)
+        __defProp2(target, name2, { get: all[name2], enumerable: true });
+    };
+    var __copyProps2 = (to, from, except, desc) => {
+      if (from && typeof from === "object" || typeof from === "function") {
+        for (let key2 of __getOwnPropNames2(from))
+          if (!__hasOwnProp2.call(to, key2) && key2 !== except)
+            __defProp2(to, key2, { get: () => from[key2], enumerable: !(desc = __getOwnPropDesc2(from, key2)) || desc.enumerable });
+      }
+      return to;
+    };
+    var __toCommonJS2 = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
+    var index_exports = {};
+    __export2(index_exports, {
+      Paragraph: () => Paragraph2,
+      default: () => index_default
     });
-    var _tiptap_core = require_dist11();
+    module2.exports = __toCommonJS2(index_exports);
+    var import_core = require_dist9();
     var EMPTY_PARAGRAPH_MARKDOWN = "&nbsp;";
     var NBSP_CHAR = "\xA0";
-    var Paragraph2 = _tiptap_core.Node.create({
+    var Paragraph2 = import_core.Node.create({
       name: "paragraph",
       priority: 1e3,
       addOptions() {
-        return { HTMLAttributes: {} };
+        return {
+          HTMLAttributes: {}
+        };
       },
       group: "block",
       content: "inline*",
@@ -20740,53 +20191,80 @@ var require_dist13 = __commonJS({
         return [{ tag: "p" }];
       },
       renderHTML({ HTMLAttributes }) {
-        return [
-          "p",
-          (0, _tiptap_core.mergeAttributes)(this.options.HTMLAttributes, HTMLAttributes),
-          0
-        ];
+        return ["p", (0, import_core.mergeAttributes)(this.options.HTMLAttributes, HTMLAttributes), 0];
       },
       parseMarkdown: (token, helpers) => {
         const tokens = token.tokens || [];
-        if (tokens.length === 1 && tokens[0].type === "image") return helpers.parseChildren([tokens[0]]);
+        if (tokens.length === 1 && tokens[0].type === "image") {
+          return helpers.parseChildren([tokens[0]]);
+        }
         const content2 = helpers.parseInline(tokens);
-        if (tokens.length === 1 && tokens[0].type === "text" && (tokens[0].raw === EMPTY_PARAGRAPH_MARKDOWN || tokens[0].text === EMPTY_PARAGRAPH_MARKDOWN || tokens[0].raw === NBSP_CHAR || tokens[0].text === NBSP_CHAR) && content2.length === 1 && content2[0].type === "text" && (content2[0].text === EMPTY_PARAGRAPH_MARKDOWN || content2[0].text === NBSP_CHAR)) return helpers.createNode("paragraph", void 0, []);
+        const hasExplicitEmptyParagraphMarker = tokens.length === 1 && tokens[0].type === "text" && (tokens[0].raw === EMPTY_PARAGRAPH_MARKDOWN || tokens[0].text === EMPTY_PARAGRAPH_MARKDOWN || tokens[0].raw === NBSP_CHAR || tokens[0].text === NBSP_CHAR);
+        if (hasExplicitEmptyParagraphMarker && content2.length === 1 && content2[0].type === "text" && (content2[0].text === EMPTY_PARAGRAPH_MARKDOWN || content2[0].text === NBSP_CHAR)) {
+          return helpers.createNode("paragraph", void 0, []);
+        }
         return helpers.createNode("paragraph", void 0, content2);
       },
       renderMarkdown: (node, h23, ctx) => {
-        if (!node) return "";
+        var _a2, _b;
+        if (!node) {
+          return "";
+        }
         const content2 = Array.isArray(node.content) ? node.content : [];
         if (content2.length === 0) {
-          var _ctx$previousNode, _ctx$previousNode2;
-          const previousContent = Array.isArray(ctx === null || ctx === void 0 || (_ctx$previousNode = ctx.previousNode) === null || _ctx$previousNode === void 0 ? void 0 : _ctx$previousNode.content) ? ctx.previousNode.content : [];
-          return (ctx === null || ctx === void 0 || (_ctx$previousNode2 = ctx.previousNode) === null || _ctx$previousNode2 === void 0 ? void 0 : _ctx$previousNode2.type) === "paragraph" && previousContent.length === 0 ? EMPTY_PARAGRAPH_MARKDOWN : "";
+          const previousContent = Array.isArray((_a2 = ctx == null ? void 0 : ctx.previousNode) == null ? void 0 : _a2.content) ? ctx.previousNode.content : [];
+          const previousNodeIsEmptyParagraph = ((_b = ctx == null ? void 0 : ctx.previousNode) == null ? void 0 : _b.type) === "paragraph" && previousContent.length === 0;
+          return previousNodeIsEmptyParagraph ? EMPTY_PARAGRAPH_MARKDOWN : "";
         }
         return h23.renderChildren(content2);
       },
       addCommands() {
-        return { setParagraph: () => ({ commands }) => {
-          return commands.setNode(this.name);
-        } };
+        return {
+          setParagraph: () => ({ commands: commands2 }) => {
+            return commands2.setNode(this.name);
+          }
+        };
       },
       addKeyboardShortcuts() {
-        return { "Mod-Alt-0": () => this.editor.commands.setParagraph() };
+        return {
+          "Mod-Alt-0": () => this.editor.commands.setParagraph()
+        };
       }
     });
-    var src_default = Paragraph2;
-    exports.Paragraph = Paragraph2;
-    exports.default = src_default;
+    var index_default = Paragraph2;
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/@tiptap/extension-text/dist/index.cjs
-var require_dist14 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/@tiptap/extension-text/dist/index.cjs"(exports) {
+// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-text/dist/index.cjs
+var require_dist12 = __commonJS({
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-text/dist/index.cjs"(exports, module2) {
+    "use strict";
     init_define_import_meta_env();
-    Object.defineProperties(exports, {
-      __esModule: { value: true },
-      [Symbol.toStringTag]: { value: "Module" }
+    var __defProp2 = Object.defineProperty;
+    var __getOwnPropDesc2 = Object.getOwnPropertyDescriptor;
+    var __getOwnPropNames2 = Object.getOwnPropertyNames;
+    var __hasOwnProp2 = Object.prototype.hasOwnProperty;
+    var __export2 = (target, all) => {
+      for (var name2 in all)
+        __defProp2(target, name2, { get: all[name2], enumerable: true });
+    };
+    var __copyProps2 = (to, from, except, desc) => {
+      if (from && typeof from === "object" || typeof from === "function") {
+        for (let key2 of __getOwnPropNames2(from))
+          if (!__hasOwnProp2.call(to, key2) && key2 !== except)
+            __defProp2(to, key2, { get: () => from[key2], enumerable: !(desc = __getOwnPropDesc2(from, key2)) || desc.enumerable });
+      }
+      return to;
+    };
+    var __toCommonJS2 = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
+    var index_exports = {};
+    __export2(index_exports, {
+      Text: () => Text4,
+      default: () => index_default
     });
-    var Text4 = require_dist11().Node.create({
+    module2.exports = __toCommonJS2(index_exports);
+    var import_core = require_dist9();
+    var Text4 = import_core.Node.create({
       name: "text",
       group: "inline",
       parseMarkdown: (token) => {
@@ -20797,22 +20275,40 @@ var require_dist14 = __commonJS({
       },
       renderMarkdown: (node) => node.text || ""
     });
-    var src_default = Text4;
-    exports.Text = Text4;
-    exports.default = src_default;
+    var index_default = Text4;
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/@tiptap/extension-hard-break/dist/index.cjs
-var require_dist15 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/@tiptap/extension-hard-break/dist/index.cjs"(exports) {
+// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-hard-break/dist/index.cjs
+var require_dist13 = __commonJS({
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-hard-break/dist/index.cjs"(exports, module2) {
+    "use strict";
     init_define_import_meta_env();
-    Object.defineProperties(exports, {
-      __esModule: { value: true },
-      [Symbol.toStringTag]: { value: "Module" }
+    var __defProp2 = Object.defineProperty;
+    var __getOwnPropDesc2 = Object.getOwnPropertyDescriptor;
+    var __getOwnPropNames2 = Object.getOwnPropertyNames;
+    var __hasOwnProp2 = Object.prototype.hasOwnProperty;
+    var __export2 = (target, all) => {
+      for (var name2 in all)
+        __defProp2(target, name2, { get: all[name2], enumerable: true });
+    };
+    var __copyProps2 = (to, from, except, desc) => {
+      if (from && typeof from === "object" || typeof from === "function") {
+        for (let key2 of __getOwnPropNames2(from))
+          if (!__hasOwnProp2.call(to, key2) && key2 !== except)
+            __defProp2(to, key2, { get: () => from[key2], enumerable: !(desc = __getOwnPropDesc2(from, key2)) || desc.enumerable });
+      }
+      return to;
+    };
+    var __toCommonJS2 = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
+    var index_exports = {};
+    __export2(index_exports, {
+      HardBreak: () => HardBreak2,
+      default: () => index_default
     });
-    var _tiptap_core = require_dist11();
-    var HardBreak2 = _tiptap_core.Node.create({
+    module2.exports = __toCommonJS2(index_exports);
+    var import_core = require_dist9();
+    var HardBreak2 = import_core.Node.create({
       name: "hardBreak",
       markdownTokenName: "br",
       addOptions() {
@@ -20829,7 +20325,7 @@ var require_dist15 = __commonJS({
         return [{ tag: "br" }];
       },
       renderHTML({ HTMLAttributes }) {
-        return ["br", (0, _tiptap_core.mergeAttributes)(this.options.HTMLAttributes, HTMLAttributes)];
+        return ["br", (0, import_core.mergeAttributes)(this.options.HTMLAttributes, HTMLAttributes)];
       },
       renderText() {
         return "\n";
@@ -20837,25 +20333,36 @@ var require_dist15 = __commonJS({
       renderMarkdown: () => `  
 `,
       parseMarkdown: () => {
-        return { type: "hardBreak" };
+        return {
+          type: "hardBreak"
+        };
       },
       addCommands() {
-        return { setHardBreak: () => ({ commands, chain, state, editor }) => {
-          return commands.first([() => commands.exitCode(), () => commands.command(() => {
-            const { selection: selection2, storedMarks } = state;
-            if (selection2.$from.parent.type.spec.isolating) return false;
-            const { keepMarks } = this.options;
-            const { splittableMarks } = editor.extensionManager;
-            const marks2 = storedMarks || selection2.$to.parentOffset && selection2.$from.marks();
-            return chain().insertContent({ type: this.name }).command(({ tr, dispatch }) => {
-              if (dispatch && marks2 && keepMarks) {
-                const filteredMarks = marks2.filter((mark) => splittableMarks.includes(mark.type.name));
-                tr.ensureMarks(filteredMarks);
-              }
-              return true;
-            }).scrollIntoView().run();
-          })]);
-        } };
+        return {
+          setHardBreak: () => ({ commands: commands2, chain, state, editor }) => {
+            return commands2.first([
+              () => commands2.exitCode(),
+              () => commands2.command(() => {
+                const { selection: selection2, storedMarks } = state;
+                if (selection2.$from.parent.type.spec.isolating) {
+                  return false;
+                }
+                const { keepMarks } = this.options;
+                const { splittableMarks } = editor.extensionManager;
+                const marks2 = storedMarks || selection2.$to.parentOffset && selection2.$from.marks();
+                return chain().insertContent({ type: this.name }).command(({ tr, dispatch }) => {
+                  if (dispatch && marks2 && keepMarks) {
+                    const filteredMarks = marks2.filter(
+                      (mark) => splittableMarks.includes(mark.type.name)
+                    );
+                    tr.ensureMarks(filteredMarks);
+                  }
+                  return true;
+                }).scrollIntoView().run();
+              })
+            ]);
+          }
+        };
       },
       addKeyboardShortcuts() {
         return {
@@ -20864,113 +20371,121 @@ var require_dist15 = __commonJS({
         };
       }
     });
-    var src_default = HardBreak2;
-    exports.HardBreak = HardBreak2;
-    exports.default = src_default;
+    var index_default = HardBreak2;
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/@tiptap/core/dist/jsx-runtime/jsx-runtime.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/core/dist/jsx-runtime/jsx-runtime.cjs
 var require_jsx_runtime = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/@tiptap/core/dist/jsx-runtime/jsx-runtime.cjs"(exports) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/core/dist/jsx-runtime/jsx-runtime.cjs"(exports, module2) {
+    "use strict";
     init_define_import_meta_env();
-    Object.defineProperty(exports, Symbol.toStringTag, { value: "Module" });
-    var jsxElements = /* @__PURE__ */ new WeakSet();
-    var jsxFragments = /* @__PURE__ */ new WeakSet();
-    function createJSXElement(spec) {
-      const element = spec;
-      jsxElements.add(element);
-      return element;
-    }
-    function isJSXElement(value) {
-      return Array.isArray(value) && jsxElements.has(value);
-    }
-    function flattenFragmentChildren(children2) {
-      return children2.flatMap((child) => {
-        if (child == null) return [];
-        if (Array.isArray(child) && jsxFragments.has(child) && !isJSXElement(child)) return flattenFragmentChildren(child);
-        return [child];
-      });
-    }
-    function Fragment(props) {
-      jsxFragments.add(props.children);
+    var __defProp2 = Object.defineProperty;
+    var __getOwnPropDesc2 = Object.getOwnPropertyDescriptor;
+    var __getOwnPropNames2 = Object.getOwnPropertyNames;
+    var __hasOwnProp2 = Object.prototype.hasOwnProperty;
+    var __export2 = (target, all) => {
+      for (var name2 in all)
+        __defProp2(target, name2, { get: all[name2], enumerable: true });
+    };
+    var __copyProps2 = (to, from, except, desc) => {
+      if (from && typeof from === "object" || typeof from === "function") {
+        for (let key2 of __getOwnPropNames2(from))
+          if (!__hasOwnProp2.call(to, key2) && key2 !== except)
+            __defProp2(to, key2, { get: () => from[key2], enumerable: !(desc = __getOwnPropDesc2(from, key2)) || desc.enumerable });
+      }
+      return to;
+    };
+    var __toCommonJS2 = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
+    var jsx_runtime_exports = {};
+    __export2(jsx_runtime_exports, {
+      Fragment: () => Fragment2,
+      createElement: () => h23,
+      h: () => h23,
+      jsx: () => h23,
+      jsxDEV: () => h23,
+      jsxs: () => h23
+    });
+    module2.exports = __toCommonJS2(jsx_runtime_exports);
+    function Fragment2(props) {
       return props.children;
     }
-    function render(tag, attributes) {
-      if (tag === "slot") return 0;
+    var h23 = (tag, attributes) => {
+      if (tag === "slot") {
+        return 0;
+      }
       if (tag instanceof Function) {
-        const result = tag(attributes);
-        if (Array.isArray(result) && !isJSXElement(result) && !jsxFragments.has(result)) return createJSXElement(result);
-        return result;
+        return tag(attributes);
       }
-      const { children: children2, ...rest } = attributes !== null && attributes !== void 0 ? attributes : {};
-      if (tag === "svg") throw new Error("SVG elements are not supported in the JSX syntax, use the array syntax instead");
-      if (Array.isArray(children2)) {
-        if (isJSXElement(children2)) return createJSXElement([
-          tag,
-          rest,
-          children2
-        ]);
-        if (children2.length === 0) return createJSXElement([tag, rest]);
-        const flattenedChildren = flattenFragmentChildren(children2);
-        if (flattenedChildren.length === 0) return createJSXElement([tag, rest]);
-        return createJSXElement([
-          tag,
-          rest,
-          ...flattenedChildren
-        ]);
+      const { children: children2, ...rest } = attributes != null ? attributes : {};
+      if (tag === "svg") {
+        throw new Error(
+          "SVG elements are not supported in the JSX syntax, use the array syntax instead"
+        );
       }
-      if (children2 !== void 0 && children2 !== null) return createJSXElement([
-        tag,
-        rest,
-        children2
-      ]);
-      return createJSXElement([tag, rest]);
-    }
-    var h23 = (tag, attributes) => render(tag, attributes);
-    var jsxs = (tag, attributes) => render(tag, attributes);
-    var jsxDEV = (tag, attributes, _key, _isStaticChildren) => {
-      return render(tag, attributes);
+      return [tag, rest, children2];
     };
-    exports.Fragment = Fragment;
-    exports.createElement = h23;
-    exports.h = h23;
-    exports.jsx = h23;
-    exports.jsxDEV = jsxDEV;
-    exports.jsxs = jsxs;
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/@tiptap/core/jsx-runtime/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/core/jsx-runtime/index.cjs
 var require_jsx_runtime2 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/@tiptap/core/jsx-runtime/index.cjs"(exports, module2) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/core/jsx-runtime/index.cjs"(exports, module2) {
     init_define_import_meta_env();
     module2.exports = require_jsx_runtime();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/@tiptap/extension-bold/dist/index.cjs
-var require_dist16 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/@tiptap/extension-bold/dist/index.cjs"(exports) {
+// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-bold/dist/index.cjs
+var require_dist14 = __commonJS({
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-bold/dist/index.cjs"(exports, module2) {
+    "use strict";
     init_define_import_meta_env();
-    Object.defineProperties(exports, {
-      __esModule: { value: true },
-      [Symbol.toStringTag]: { value: "Module" }
+    var __defProp2 = Object.defineProperty;
+    var __getOwnPropDesc2 = Object.getOwnPropertyDescriptor;
+    var __getOwnPropNames2 = Object.getOwnPropertyNames;
+    var __hasOwnProp2 = Object.prototype.hasOwnProperty;
+    var __export2 = (target, all) => {
+      for (var name2 in all)
+        __defProp2(target, name2, { get: all[name2], enumerable: true });
+    };
+    var __copyProps2 = (to, from, except, desc) => {
+      if (from && typeof from === "object" || typeof from === "function") {
+        for (let key2 of __getOwnPropNames2(from))
+          if (!__hasOwnProp2.call(to, key2) && key2 !== except)
+            __defProp2(to, key2, { get: () => from[key2], enumerable: !(desc = __getOwnPropDesc2(from, key2)) || desc.enumerable });
+      }
+      return to;
+    };
+    var __toCommonJS2 = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
+    var index_exports = {};
+    __export2(index_exports, {
+      Bold: () => Bold2,
+      default: () => index_default,
+      starInputRegex: () => starInputRegex,
+      starPasteRegex: () => starPasteRegex,
+      underscoreInputRegex: () => underscoreInputRegex,
+      underscorePasteRegex: () => underscorePasteRegex
     });
-    var _tiptap_core = require_dist11();
-    var _tiptap_core_jsx_runtime = require_jsx_runtime2();
+    module2.exports = __toCommonJS2(index_exports);
+    var import_core = require_dist9();
+    var import_jsx_runtime2 = require_jsx_runtime2();
     var starInputRegex = /(?:^|\s)(\*\*(?!\s+\*\*)((?:[^*]+))\*\*(?!\s+\*\*))$/;
     var starPasteRegex = /(?:^|\s)(\*\*(?!\s+\*\*)((?:[^*]+))\*\*(?!\s+\*\*))/g;
     var underscoreInputRegex = /(?:^|\s)(__(?!\s+__)((?:[^_]+))__(?!\s+__))$/;
     var underscorePasteRegex = /(?:^|\s)(__(?!\s+__)((?:[^_]+))__(?!\s+__))/g;
-    var Bold2 = _tiptap_core.Mark.create({
+    var Bold2 = import_core.Mark.create({
       name: "bold",
       addOptions() {
-        return { HTMLAttributes: {} };
+        return {
+          HTMLAttributes: {}
+        };
       },
       parseHTML() {
         return [
-          { tag: "strong" },
+          {
+            tag: "strong"
+          },
           {
             tag: "b",
             getAttrs: (node) => node.style.fontWeight !== "normal" && null
@@ -20986,32 +20501,31 @@ var require_dist16 = __commonJS({
         ];
       },
       renderHTML({ HTMLAttributes }) {
-        return /* @__PURE__ */ (0, _tiptap_core_jsx_runtime.jsx)("strong", {
-          ...(0, _tiptap_core.mergeAttributes)(this.options.HTMLAttributes, HTMLAttributes),
-          children: /* @__PURE__ */ (0, _tiptap_core_jsx_runtime.jsx)("slot", {})
-        });
+        return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("strong", { ...(0, import_core.mergeAttributes)(this.options.HTMLAttributes, HTMLAttributes), children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("slot", {}) });
       },
       markdownTokenName: "strong",
       parseMarkdown: (token, helpers) => {
         return helpers.applyMark("bold", helpers.parseInline(token.tokens || []));
       },
-      markdownOptions: { htmlReopen: {
-        open: "<strong>",
-        close: "</strong>"
-      } },
+      markdownOptions: {
+        htmlReopen: {
+          open: "<strong>",
+          close: "</strong>"
+        }
+      },
       renderMarkdown: (node, h23) => {
         return `**${h23.renderChildren(node)}**`;
       },
       addCommands() {
         return {
-          setBold: () => ({ commands }) => {
-            return commands.setMark(this.name);
+          setBold: () => ({ commands: commands2 }) => {
+            return commands2.setMark(this.name);
           },
-          toggleBold: () => ({ commands }) => {
-            return commands.toggleMark(this.name);
+          toggleBold: () => ({ commands: commands2 }) => {
+            return commands2.toggleMark(this.name);
           },
-          unsetBold: () => ({ commands }) => {
-            return commands.unsetMark(this.name);
+          unsetBold: () => ({ commands: commands2 }) => {
+            return commands2.unsetMark(this.name);
           }
         };
       },
@@ -21022,55 +20536,83 @@ var require_dist16 = __commonJS({
         };
       },
       addInputRules() {
-        return [(0, _tiptap_core.markInputRule)({
-          find: starInputRegex,
-          type: this.type
-        }), (0, _tiptap_core.markInputRule)({
-          find: underscoreInputRegex,
-          type: this.type
-        })];
+        return [
+          (0, import_core.markInputRule)({
+            find: starInputRegex,
+            type: this.type
+          }),
+          (0, import_core.markInputRule)({
+            find: underscoreInputRegex,
+            type: this.type
+          })
+        ];
       },
       addPasteRules() {
-        return [(0, _tiptap_core.markPasteRule)({
-          find: starPasteRegex,
-          type: this.type
-        }), (0, _tiptap_core.markPasteRule)({
-          find: underscorePasteRegex,
-          type: this.type
-        })];
+        return [
+          (0, import_core.markPasteRule)({
+            find: starPasteRegex,
+            type: this.type
+          }),
+          (0, import_core.markPasteRule)({
+            find: underscorePasteRegex,
+            type: this.type
+          })
+        ];
       }
     });
-    var src_default = Bold2;
-    exports.Bold = Bold2;
-    exports.default = src_default;
-    exports.starInputRegex = starInputRegex;
-    exports.starPasteRegex = starPasteRegex;
-    exports.underscoreInputRegex = underscoreInputRegex;
-    exports.underscorePasteRegex = underscorePasteRegex;
+    var index_default = Bold2;
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/@tiptap/extension-italic/dist/index.cjs
-var require_dist17 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/@tiptap/extension-italic/dist/index.cjs"(exports) {
+// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-italic/dist/index.cjs
+var require_dist15 = __commonJS({
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-italic/dist/index.cjs"(exports, module2) {
+    "use strict";
     init_define_import_meta_env();
-    Object.defineProperties(exports, {
-      __esModule: { value: true },
-      [Symbol.toStringTag]: { value: "Module" }
+    var __defProp2 = Object.defineProperty;
+    var __getOwnPropDesc2 = Object.getOwnPropertyDescriptor;
+    var __getOwnPropNames2 = Object.getOwnPropertyNames;
+    var __hasOwnProp2 = Object.prototype.hasOwnProperty;
+    var __export2 = (target, all) => {
+      for (var name2 in all)
+        __defProp2(target, name2, { get: all[name2], enumerable: true });
+    };
+    var __copyProps2 = (to, from, except, desc) => {
+      if (from && typeof from === "object" || typeof from === "function") {
+        for (let key2 of __getOwnPropNames2(from))
+          if (!__hasOwnProp2.call(to, key2) && key2 !== except)
+            __defProp2(to, key2, { get: () => from[key2], enumerable: !(desc = __getOwnPropDesc2(from, key2)) || desc.enumerable });
+      }
+      return to;
+    };
+    var __toCommonJS2 = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
+    var index_exports = {};
+    __export2(index_exports, {
+      Italic: () => Italic2,
+      default: () => index_default,
+      starInputRegex: () => starInputRegex,
+      starPasteRegex: () => starPasteRegex,
+      underscoreInputRegex: () => underscoreInputRegex,
+      underscorePasteRegex: () => underscorePasteRegex
     });
-    var _tiptap_core = require_dist11();
+    module2.exports = __toCommonJS2(index_exports);
+    var import_core = require_dist9();
     var starInputRegex = /(?:^|\s)(\*(?!\s+\*)((?:[^*]+))\*(?!\s+\*))$/;
     var starPasteRegex = /(?:^|\s)(\*(?!\s+\*)((?:[^*]+))\*(?!\s+\*))/g;
     var underscoreInputRegex = /(?:^|\s)(_(?!\s+_)((?:[^_]+))_(?!\s+_))$/;
     var underscorePasteRegex = /(?:^|\s)(_(?!\s+_)((?:[^_]+))_(?!\s+_))/g;
-    var Italic2 = _tiptap_core.Mark.create({
+    var Italic2 = import_core.Mark.create({
       name: "italic",
       addOptions() {
-        return { HTMLAttributes: {} };
+        return {
+          HTMLAttributes: {}
+        };
       },
       parseHTML() {
         return [
-          { tag: "em" },
+          {
+            tag: "em"
+          },
           {
             tag: "i",
             getAttrs: (node) => node.style.fontStyle !== "normal" && null
@@ -21079,26 +20621,24 @@ var require_dist17 = __commonJS({
             style: "font-style=normal",
             clearMark: (mark) => mark.type.name === this.name
           },
-          { style: "font-style=italic" }
+          {
+            style: "font-style=italic"
+          }
         ];
       },
       renderHTML({ HTMLAttributes }) {
-        return [
-          "em",
-          (0, _tiptap_core.mergeAttributes)(this.options.HTMLAttributes, HTMLAttributes),
-          0
-        ];
+        return ["em", (0, import_core.mergeAttributes)(this.options.HTMLAttributes, HTMLAttributes), 0];
       },
       addCommands() {
         return {
-          setItalic: () => ({ commands }) => {
-            return commands.setMark(this.name);
+          setItalic: () => ({ commands: commands2 }) => {
+            return commands2.setMark(this.name);
           },
-          toggleItalic: () => ({ commands }) => {
-            return commands.toggleMark(this.name);
+          toggleItalic: () => ({ commands: commands2 }) => {
+            return commands2.toggleMark(this.name);
           },
-          unsetItalic: () => ({ commands }) => {
-            return commands.unsetMark(this.name);
+          unsetItalic: () => ({ commands: commands2 }) => {
+            return commands2.unsetMark(this.name);
           }
         };
       },
@@ -21106,10 +20646,12 @@ var require_dist17 = __commonJS({
       parseMarkdown: (token, helpers) => {
         return helpers.applyMark("italic", helpers.parseInline(token.tokens || []));
       },
-      markdownOptions: { htmlReopen: {
-        open: "<em>",
-        close: "</em>"
-      } },
+      markdownOptions: {
+        htmlReopen: {
+          open: "<em>",
+          close: "</em>"
+        }
+      },
       renderMarkdown: (node, h23) => {
         return `*${h23.renderChildren(node)}*`;
       },
@@ -21120,55 +20662,85 @@ var require_dist17 = __commonJS({
         };
       },
       addInputRules() {
-        return [(0, _tiptap_core.markInputRule)({
-          find: starInputRegex,
-          type: this.type
-        }), (0, _tiptap_core.markInputRule)({
-          find: underscoreInputRegex,
-          type: this.type
-        })];
+        return [
+          (0, import_core.markInputRule)({
+            find: starInputRegex,
+            type: this.type
+          }),
+          (0, import_core.markInputRule)({
+            find: underscoreInputRegex,
+            type: this.type
+          })
+        ];
       },
       addPasteRules() {
-        return [(0, _tiptap_core.markPasteRule)({
-          find: starPasteRegex,
-          type: this.type
-        }), (0, _tiptap_core.markPasteRule)({
-          find: underscorePasteRegex,
-          type: this.type
-        })];
+        return [
+          (0, import_core.markPasteRule)({
+            find: starPasteRegex,
+            type: this.type
+          }),
+          (0, import_core.markPasteRule)({
+            find: underscorePasteRegex,
+            type: this.type
+          })
+        ];
       }
     });
-    var src_default = Italic2;
-    exports.Italic = Italic2;
-    exports.default = src_default;
-    exports.starInputRegex = starInputRegex;
-    exports.starPasteRegex = starPasteRegex;
-    exports.underscoreInputRegex = underscoreInputRegex;
-    exports.underscorePasteRegex = underscorePasteRegex;
+    var index_default = Italic2;
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/@tiptap/extension-strike/dist/index.cjs
-var require_dist18 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/@tiptap/extension-strike/dist/index.cjs"(exports) {
+// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-strike/dist/index.cjs
+var require_dist16 = __commonJS({
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-strike/dist/index.cjs"(exports, module2) {
+    "use strict";
     init_define_import_meta_env();
-    Object.defineProperties(exports, {
-      __esModule: { value: true },
-      [Symbol.toStringTag]: { value: "Module" }
+    var __defProp2 = Object.defineProperty;
+    var __getOwnPropDesc2 = Object.getOwnPropertyDescriptor;
+    var __getOwnPropNames2 = Object.getOwnPropertyNames;
+    var __hasOwnProp2 = Object.prototype.hasOwnProperty;
+    var __export2 = (target, all) => {
+      for (var name2 in all)
+        __defProp2(target, name2, { get: all[name2], enumerable: true });
+    };
+    var __copyProps2 = (to, from, except, desc) => {
+      if (from && typeof from === "object" || typeof from === "function") {
+        for (let key2 of __getOwnPropNames2(from))
+          if (!__hasOwnProp2.call(to, key2) && key2 !== except)
+            __defProp2(to, key2, { get: () => from[key2], enumerable: !(desc = __getOwnPropDesc2(from, key2)) || desc.enumerable });
+      }
+      return to;
+    };
+    var __toCommonJS2 = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
+    var index_exports = {};
+    __export2(index_exports, {
+      Strike: () => Strike2,
+      default: () => index_default,
+      inputRegex: () => inputRegex,
+      pasteRegex: () => pasteRegex
     });
-    var _tiptap_core = require_dist11();
+    module2.exports = __toCommonJS2(index_exports);
+    var import_core = require_dist9();
     var inputRegex = /(?:^|\s)(~~(?!\s+~~)((?:[^~]+))~~(?!\s+~~))$/;
     var pasteRegex = /(?:^|\s)(~~(?!\s+~~)((?:[^~]+))~~(?!\s+~~))/g;
-    var Strike2 = _tiptap_core.Mark.create({
+    var Strike2 = import_core.Mark.create({
       name: "strike",
       addOptions() {
-        return { HTMLAttributes: {} };
+        return {
+          HTMLAttributes: {}
+        };
       },
       parseHTML() {
         return [
-          { tag: "s" },
-          { tag: "del" },
-          { tag: "strike" },
+          {
+            tag: "s"
+          },
+          {
+            tag: "del"
+          },
+          {
+            tag: "strike"
+          },
           {
             style: "text-decoration",
             consuming: false,
@@ -21177,11 +20749,7 @@ var require_dist18 = __commonJS({
         ];
       },
       renderHTML({ HTMLAttributes }) {
-        return [
-          "s",
-          (0, _tiptap_core.mergeAttributes)(this.options.HTMLAttributes, HTMLAttributes),
-          0
-        ];
+        return ["s", (0, import_core.mergeAttributes)(this.options.HTMLAttributes, HTMLAttributes), 0];
       },
       markdownTokenName: "del",
       parseMarkdown: (token, helpers) => {
@@ -21192,56 +20760,77 @@ var require_dist18 = __commonJS({
       },
       addCommands() {
         return {
-          setStrike: () => ({ commands }) => {
-            return commands.setMark(this.name);
+          setStrike: () => ({ commands: commands2 }) => {
+            return commands2.setMark(this.name);
           },
-          toggleStrike: () => ({ commands }) => {
-            return commands.toggleMark(this.name);
+          toggleStrike: () => ({ commands: commands2 }) => {
+            return commands2.toggleMark(this.name);
           },
-          unsetStrike: () => ({ commands }) => {
-            return commands.unsetMark(this.name);
+          unsetStrike: () => ({ commands: commands2 }) => {
+            return commands2.unsetMark(this.name);
           }
         };
       },
       addKeyboardShortcuts() {
-        return { "Mod-Shift-s": () => this.editor.commands.toggleStrike() };
+        return {
+          "Mod-Shift-s": () => this.editor.commands.toggleStrike()
+        };
       },
       addInputRules() {
-        return [(0, _tiptap_core.markInputRule)({
-          find: inputRegex,
-          type: this.type
-        })];
+        return [
+          (0, import_core.markInputRule)({
+            find: inputRegex,
+            type: this.type
+          })
+        ];
       },
       addPasteRules() {
-        return [(0, _tiptap_core.markPasteRule)({
-          find: pasteRegex,
-          type: this.type
-        })];
+        return [
+          (0, import_core.markPasteRule)({
+            find: pasteRegex,
+            type: this.type
+          })
+        ];
       }
     });
-    var src_default = Strike2;
-    exports.Strike = Strike2;
-    exports.default = src_default;
-    exports.inputRegex = inputRegex;
-    exports.pasteRegex = pasteRegex;
+    var index_default = Strike2;
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/@tiptap/extension-blockquote/dist/index.cjs
-var require_dist19 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/@tiptap/extension-blockquote/dist/index.cjs"(exports) {
+// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-blockquote/dist/index.cjs
+var require_dist17 = __commonJS({
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-blockquote/dist/index.cjs"(exports, module2) {
+    "use strict";
     init_define_import_meta_env();
-    Object.defineProperties(exports, {
-      __esModule: { value: true },
-      [Symbol.toStringTag]: { value: "Module" }
+    var __defProp2 = Object.defineProperty;
+    var __getOwnPropDesc2 = Object.getOwnPropertyDescriptor;
+    var __getOwnPropNames2 = Object.getOwnPropertyNames;
+    var __hasOwnProp2 = Object.prototype.hasOwnProperty;
+    var __export2 = (target, all) => {
+      for (var name2 in all)
+        __defProp2(target, name2, { get: all[name2], enumerable: true });
+    };
+    var __copyProps2 = (to, from, except, desc) => {
+      if (from && typeof from === "object" || typeof from === "function") {
+        for (let key2 of __getOwnPropNames2(from))
+          if (!__hasOwnProp2.call(to, key2) && key2 !== except)
+            __defProp2(to, key2, { get: () => from[key2], enumerable: !(desc = __getOwnPropDesc2(from, key2)) || desc.enumerable });
+      }
+      return to;
+    };
+    var __toCommonJS2 = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
+    var index_exports = {};
+    __export2(index_exports, {
+      Blockquote: () => Blockquote2,
+      default: () => index_default,
+      inputRegex: () => inputRegex
     });
-    var _tiptap_core = require_dist11();
-    var _tiptap_pm_model = require_model();
-    var _tiptap_pm_state = require_state();
-    var _tiptap_core_jsx_runtime = require_jsx_runtime2();
+    module2.exports = __toCommonJS2(index_exports);
+    var import_core = require_dist9();
+    var import_state = require_state();
     var handleBackspace = (editor, type) => {
-      var _previous$lastChild;
-      const { state } = editor;
+      var _a2;
+      const { state, view } = editor;
       const { selection: selection2 } = state;
       if (!selection2.empty) return false;
       const { $from } = selection2;
@@ -21251,26 +20840,30 @@ var require_dist19 = __commonJS({
       const parent = $from.node(parentDepth);
       const index = $from.index(parentDepth);
       if (index === 0) return false;
-      if (parent.type === type) return editor.commands.lift(type.name);
+      if (parent.type === type) {
+        return editor.commands.lift(type.name);
+      }
       const previous = parent.child(index - 1);
-      if (previous.type !== type || !((_previous$lastChild = previous.lastChild) === null || _previous$lastChild === void 0 ? void 0 : _previous$lastChild.isTextblock)) return false;
-      const targetPos = $from.before() - 1 - 1;
-      return editor.commands.command(({ tr, dispatch }) => {
-        if (!dispatch) return true;
-        const content2 = $from.parent.content;
-        const slice = new _tiptap_pm_model.Slice(content2, 0, 0);
-        tr.replace(targetPos, $from.after(), slice);
-        tr.setSelection(_tiptap_pm_state.TextSelection.create(tr.doc, targetPos));
-        tr.scrollIntoView();
-        dispatch(tr);
-        return true;
-      });
+      if (previous.type !== type || !((_a2 = previous.lastChild) == null ? void 0 : _a2.isTextblock)) {
+        return false;
+      }
+      const blockStart = $from.before();
+      const insideBlockquoteEnd = blockStart - 1;
+      const targetPos = insideBlockquoteEnd - 1;
+      const { tr } = state;
+      tr.delete(blockStart, $from.after()).insert(targetPos, $from.parent.content);
+      tr.setSelection(import_state.TextSelection.create(tr.doc, targetPos));
+      view.dispatch(tr.scrollIntoView());
+      return true;
     };
+    var import_jsx_runtime2 = require_jsx_runtime2();
     var inputRegex = /^\s*>\s$/;
-    var Blockquote2 = _tiptap_core.Node.create({
+    var Blockquote2 = import_core.Node.create({
       name: "blockquote",
       addOptions() {
-        return { HTMLAttributes: {} };
+        return {
+          HTMLAttributes: {}
+        };
       },
       content: "block+",
       group: "block",
@@ -21279,24 +20872,27 @@ var require_dist19 = __commonJS({
         return [{ tag: "blockquote" }];
       },
       renderHTML({ HTMLAttributes }) {
-        return /* @__PURE__ */ (0, _tiptap_core_jsx_runtime.jsx)("blockquote", {
-          ...(0, _tiptap_core.mergeAttributes)(this.options.HTMLAttributes, HTMLAttributes),
-          children: /* @__PURE__ */ (0, _tiptap_core_jsx_runtime.jsx)("slot", {})
-        });
+        return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("blockquote", { ...(0, import_core.mergeAttributes)(this.options.HTMLAttributes, HTMLAttributes), children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("slot", {}) });
       },
       parseMarkdown: (token, helpers) => {
-        var _helpers$parseBlockCh;
-        const parseBlockChildren = (_helpers$parseBlockCh = helpers.parseBlockChildren) !== null && _helpers$parseBlockCh !== void 0 ? _helpers$parseBlockCh : helpers.parseChildren;
+        var _a2;
+        const parseBlockChildren = (_a2 = helpers.parseBlockChildren) != null ? _a2 : helpers.parseChildren;
         return helpers.createNode("blockquote", void 0, parseBlockChildren(token.tokens || []));
       },
       renderMarkdown: (node, h23) => {
-        if (!node.content) return "";
+        if (!node.content) {
+          return "";
+        }
         const prefix = ">";
         const result = [];
         node.content.forEach((child, index) => {
-          var _h$renderChild, _h$renderChild2;
-          const linesWithPrefix = ((_h$renderChild = (_h$renderChild2 = h23.renderChild) === null || _h$renderChild2 === void 0 ? void 0 : _h$renderChild2.call(h23, child, index)) !== null && _h$renderChild !== void 0 ? _h$renderChild : h23.renderChildren([child])).split("\n").map((line4) => {
-            if (line4.trim() === "") return prefix;
+          var _a2, _b;
+          const childContent = (_b = (_a2 = h23.renderChild) == null ? void 0 : _a2.call(h23, child, index)) != null ? _b : h23.renderChildren([child]);
+          const lines = childContent.split("\n");
+          const linesWithPrefix = lines.map((line4) => {
+            if (line4.trim() === "") {
+              return prefix;
+            }
             return `${prefix} ${line4}`;
           });
           result.push(linesWithPrefix.join("\n"));
@@ -21307,14 +20903,14 @@ ${prefix}
       },
       addCommands() {
         return {
-          setBlockquote: () => ({ commands }) => {
-            return commands.wrapIn(this.name);
+          setBlockquote: () => ({ commands: commands2 }) => {
+            return commands2.wrapIn(this.name);
           },
-          toggleBlockquote: () => ({ commands }) => {
-            return commands.toggleWrap(this.name);
+          toggleBlockquote: () => ({ commands: commands2 }) => {
+            return commands2.toggleWrap(this.name);
           },
-          unsetBlockquote: () => ({ commands }) => {
-            return commands.lift(this.name);
+          unsetBlockquote: () => ({ commands: commands2 }) => {
+            return commands2.lift(this.name);
           }
         };
       },
@@ -21325,33 +20921,54 @@ ${prefix}
         };
       },
       addInputRules() {
-        return [(0, _tiptap_core.wrappingInputRule)({
-          find: inputRegex,
-          type: this.type
-        })];
+        return [
+          (0, import_core.wrappingInputRule)({
+            find: inputRegex,
+            type: this.type
+          })
+        ];
       }
     });
-    var src_default = Blockquote2;
-    exports.Blockquote = Blockquote2;
-    exports.default = src_default;
-    exports.inputRegex = inputRegex;
+    var index_default = Blockquote2;
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/@tiptap/extension-code-block/dist/index.cjs
-var require_dist20 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/@tiptap/extension-code-block/dist/index.cjs"(exports) {
+// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-code-block/dist/index.cjs
+var require_dist18 = __commonJS({
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-code-block/dist/index.cjs"(exports, module2) {
+    "use strict";
     init_define_import_meta_env();
-    Object.defineProperties(exports, {
-      __esModule: { value: true },
-      [Symbol.toStringTag]: { value: "Module" }
+    var __defProp2 = Object.defineProperty;
+    var __getOwnPropDesc2 = Object.getOwnPropertyDescriptor;
+    var __getOwnPropNames2 = Object.getOwnPropertyNames;
+    var __hasOwnProp2 = Object.prototype.hasOwnProperty;
+    var __export2 = (target, all) => {
+      for (var name2 in all)
+        __defProp2(target, name2, { get: all[name2], enumerable: true });
+    };
+    var __copyProps2 = (to, from, except, desc) => {
+      if (from && typeof from === "object" || typeof from === "function") {
+        for (let key2 of __getOwnPropNames2(from))
+          if (!__hasOwnProp2.call(to, key2) && key2 !== except)
+            __defProp2(to, key2, { get: () => from[key2], enumerable: !(desc = __getOwnPropDesc2(from, key2)) || desc.enumerable });
+      }
+      return to;
+    };
+    var __toCommonJS2 = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
+    var index_exports = {};
+    __export2(index_exports, {
+      CodeBlock: () => CodeBlock2,
+      backtickInputRegex: () => backtickInputRegex,
+      default: () => index_default,
+      tildeInputRegex: () => tildeInputRegex
     });
-    var _tiptap_core = require_dist11();
-    var _tiptap_pm_state = require_state();
+    module2.exports = __toCommonJS2(index_exports);
+    var import_core = require_dist9();
+    var import_state = require_state();
     var DEFAULT_TAB_SIZE = 4;
     var backtickInputRegex = /^```([a-z]+)?[\s\n]$/;
     var tildeInputRegex = /^~~~([a-z]+)?[\s\n]$/;
-    var CodeBlock2 = _tiptap_core.Node.create({
+    var CodeBlock2 = import_core.Node.create({
       name: "codeBlock",
       addOptions() {
         return {
@@ -21371,131 +20988,181 @@ var require_dist20 = __commonJS({
       code: true,
       defining: true,
       addAttributes() {
-        return { language: {
-          default: this.options.defaultLanguage,
-          parseHTML: (element) => {
-            var _element$firstElement;
-            const { languageClassPrefix } = this.options;
-            if (!languageClassPrefix) return null;
-            const language2 = [...((_element$firstElement = element.firstElementChild) === null || _element$firstElement === void 0 ? void 0 : _element$firstElement.classList) || []].filter((className) => className.startsWith(languageClassPrefix)).map((className) => className.replace(languageClassPrefix, ""))[0];
-            if (!language2) return null;
-            return language2;
-          },
-          rendered: false
-        } };
+        return {
+          language: {
+            default: this.options.defaultLanguage,
+            parseHTML: (element) => {
+              var _a2;
+              const { languageClassPrefix } = this.options;
+              if (!languageClassPrefix) {
+                return null;
+              }
+              const classNames = [...((_a2 = element.firstElementChild) == null ? void 0 : _a2.classList) || []];
+              const languages2 = classNames.filter((className) => className.startsWith(languageClassPrefix)).map((className) => className.replace(languageClassPrefix, ""));
+              const language2 = languages2[0];
+              if (!language2) {
+                return null;
+              }
+              return language2;
+            },
+            rendered: false
+          }
+        };
       },
       parseHTML() {
-        return [{
-          tag: "pre",
-          preserveWhitespace: "full"
-        }];
+        return [
+          {
+            tag: "pre",
+            preserveWhitespace: "full"
+          }
+        ];
       },
       renderHTML({ node, HTMLAttributes }) {
         return [
           "pre",
-          (0, _tiptap_core.mergeAttributes)(this.options.HTMLAttributes, HTMLAttributes),
+          (0, import_core.mergeAttributes)(this.options.HTMLAttributes, HTMLAttributes),
           [
             "code",
-            { class: node.attrs.language ? this.options.languageClassPrefix + node.attrs.language : null },
+            {
+              class: node.attrs.language ? this.options.languageClassPrefix + node.attrs.language : null
+            },
             0
           ]
         ];
       },
       markdownTokenName: "code",
       parseMarkdown: (token, helpers) => {
-        var _token$raw, _token$raw2;
-        if (((_token$raw = token.raw) === null || _token$raw === void 0 ? void 0 : _token$raw.startsWith("```")) === false && ((_token$raw2 = token.raw) === null || _token$raw2 === void 0 ? void 0 : _token$raw2.startsWith("~~~")) === false && token.codeBlockStyle !== "indented") return [];
-        return helpers.createNode("codeBlock", { language: token.lang || null }, token.text ? [helpers.createTextNode(token.text)] : []);
+        var _a2, _b;
+        if (((_a2 = token.raw) == null ? void 0 : _a2.startsWith("```")) === false && ((_b = token.raw) == null ? void 0 : _b.startsWith("~~~")) === false && token.codeBlockStyle !== "indented") {
+          return [];
+        }
+        return helpers.createNode(
+          "codeBlock",
+          { language: token.lang || null },
+          token.text ? [helpers.createTextNode(token.text)] : []
+        );
       },
       renderMarkdown: (node, h23) => {
-        var _node$attrs;
+        var _a2;
         let output = "";
-        const language2 = ((_node$attrs = node.attrs) === null || _node$attrs === void 0 ? void 0 : _node$attrs.language) || "";
-        if (!node.content) output = `\`\`\`${language2}
+        const language2 = ((_a2 = node.attrs) == null ? void 0 : _a2.language) || "";
+        if (!node.content) {
+          output = `\`\`\`${language2}
 
 \`\`\``;
-        else output = [
-          `\`\`\`${language2}`,
-          h23.renderChildren(node.content),
-          "```"
-        ].join("\n");
+        } else {
+          const lines = [`\`\`\`${language2}`, h23.renderChildren(node.content), "```"];
+          output = lines.join("\n");
+        }
         return output;
       },
       addCommands() {
         return {
-          setCodeBlock: (attributes) => ({ commands }) => {
-            return commands.setNode(this.name, attributes);
+          setCodeBlock: (attributes) => ({ commands: commands2 }) => {
+            return commands2.setNode(this.name, attributes);
           },
-          toggleCodeBlock: (attributes) => ({ commands }) => {
-            return commands.toggleNode(this.name, "paragraph", attributes);
+          toggleCodeBlock: (attributes) => ({ commands: commands2 }) => {
+            return commands2.toggleNode(this.name, "paragraph", attributes);
           }
         };
       },
       addKeyboardShortcuts() {
         return {
           "Mod-Alt-c": () => this.editor.commands.toggleCodeBlock(),
+          // remove code block when at start of document or code block is empty
           Backspace: () => {
             const { empty: empty2, $anchor } = this.editor.state.selection;
             const isAtStart = $anchor.pos === 1;
-            if (!empty2 || $anchor.parent.type.name !== this.name) return false;
-            if (isAtStart || !$anchor.parent.textContent.length) return this.editor.commands.clearNodes();
+            if (!empty2 || $anchor.parent.type.name !== this.name) {
+              return false;
+            }
+            if (isAtStart || !$anchor.parent.textContent.length) {
+              return this.editor.commands.clearNodes();
+            }
             return false;
           },
+          // handle tab indentation
           Tab: ({ editor }) => {
-            var _this$options$tabSize;
-            if (!this.options.enableTabIndentation) return false;
-            const tabSize = (_this$options$tabSize = this.options.tabSize) !== null && _this$options$tabSize !== void 0 ? _this$options$tabSize : DEFAULT_TAB_SIZE;
+            var _a2;
+            if (!this.options.enableTabIndentation) {
+              return false;
+            }
+            const tabSize = (_a2 = this.options.tabSize) != null ? _a2 : DEFAULT_TAB_SIZE;
             const { state } = editor;
             const { selection: selection2 } = state;
             const { $from, empty: empty2 } = selection2;
-            if ($from.parent.type !== this.type) return false;
+            if ($from.parent.type !== this.type) {
+              return false;
+            }
             const indent2 = " ".repeat(tabSize);
-            if (empty2) return editor.commands.insertContent(indent2);
+            if (empty2) {
+              return editor.commands.insertContent(indent2);
+            }
             return editor.commands.command(({ tr }) => {
               const { from, to } = selection2;
-              const indentedText = state.doc.textBetween(from, to, "\n", "\n").split("\n").map((line4) => indent2 + line4).join("\n");
+              const text = state.doc.textBetween(from, to, "\n", "\n");
+              const lines = text.split("\n");
+              const indentedText = lines.map((line4) => indent2 + line4).join("\n");
               tr.replaceWith(from, to, state.schema.text(indentedText));
               return true;
             });
           },
+          // handle shift+tab reverse indentation
           "Shift-Tab": ({ editor }) => {
-            var _this$options$tabSize2;
-            if (!this.options.enableTabIndentation) return false;
-            const tabSize = (_this$options$tabSize2 = this.options.tabSize) !== null && _this$options$tabSize2 !== void 0 ? _this$options$tabSize2 : DEFAULT_TAB_SIZE;
+            var _a2;
+            if (!this.options.enableTabIndentation) {
+              return false;
+            }
+            const tabSize = (_a2 = this.options.tabSize) != null ? _a2 : DEFAULT_TAB_SIZE;
             const { state } = editor;
             const { selection: selection2 } = state;
             const { $from, empty: empty2 } = selection2;
-            if ($from.parent.type !== this.type) return false;
-            if (empty2) return editor.commands.command(({ tr }) => {
-              var _currentLine$match;
-              const { pos } = $from;
-              const codeBlockStart = $from.start();
-              const codeBlockEnd = $from.end();
-              const lines = state.doc.textBetween(codeBlockStart, codeBlockEnd, "\n", "\n").split("\n");
-              let currentLineIndex = 0;
-              let charCount = 0;
-              const relativeCursorPos = pos - codeBlockStart;
-              for (let i = 0; i < lines.length; i += 1) {
-                if (charCount + lines[i].length >= relativeCursorPos) {
-                  currentLineIndex = i;
-                  break;
+            if ($from.parent.type !== this.type) {
+              return false;
+            }
+            if (empty2) {
+              return editor.commands.command(({ tr }) => {
+                var _a22;
+                const { pos } = $from;
+                const codeBlockStart = $from.start();
+                const codeBlockEnd = $from.end();
+                const allText = state.doc.textBetween(codeBlockStart, codeBlockEnd, "\n", "\n");
+                const lines = allText.split("\n");
+                let currentLineIndex = 0;
+                let charCount = 0;
+                const relativeCursorPos = pos - codeBlockStart;
+                for (let i = 0; i < lines.length; i += 1) {
+                  if (charCount + lines[i].length >= relativeCursorPos) {
+                    currentLineIndex = i;
+                    break;
+                  }
+                  charCount += lines[i].length + 1;
                 }
-                charCount += lines[i].length + 1;
-              }
-              const leadingSpaces = ((_currentLine$match = lines[currentLineIndex].match(/^ */)) === null || _currentLine$match === void 0 ? void 0 : _currentLine$match[0]) || "";
-              const spacesToRemove = Math.min(leadingSpaces.length, tabSize);
-              if (spacesToRemove === 0) return true;
-              let lineStartPos = codeBlockStart;
-              for (let i = 0; i < currentLineIndex; i += 1) lineStartPos += lines[i].length + 1;
-              tr.delete(lineStartPos, lineStartPos + spacesToRemove);
-              if (pos - lineStartPos <= spacesToRemove) tr.setSelection(_tiptap_pm_state.TextSelection.create(tr.doc, lineStartPos));
-              return true;
-            });
+                const currentLine = lines[currentLineIndex];
+                const leadingSpaces = ((_a22 = currentLine.match(/^ */)) == null ? void 0 : _a22[0]) || "";
+                const spacesToRemove = Math.min(leadingSpaces.length, tabSize);
+                if (spacesToRemove === 0) {
+                  return true;
+                }
+                let lineStartPos = codeBlockStart;
+                for (let i = 0; i < currentLineIndex; i += 1) {
+                  lineStartPos += lines[i].length + 1;
+                }
+                tr.delete(lineStartPos, lineStartPos + spacesToRemove);
+                const cursorPosInLine = pos - lineStartPos;
+                if (cursorPosInLine <= spacesToRemove) {
+                  tr.setSelection(import_state.TextSelection.create(tr.doc, lineStartPos));
+                }
+                return true;
+              });
+            }
             return editor.commands.command(({ tr }) => {
               const { from, to } = selection2;
-              const reverseIndentText = state.doc.textBetween(from, to, "\n", "\n").split("\n").map((line4) => {
-                var _line$match;
-                const leadingSpaces = ((_line$match = line4.match(/^ */)) === null || _line$match === void 0 ? void 0 : _line$match[0]) || "";
+              const text = state.doc.textBetween(from, to, "\n", "\n");
+              const lines = text.split("\n");
+              const reverseIndentText = lines.map((line4) => {
+                var _a22;
+                const leadingSpaces = ((_a22 = line4.match(/^ */)) == null ? void 0 : _a22[0]) || "";
                 const spacesToRemove = Math.min(leadingSpaces.length, tabSize);
                 return line4.slice(spacesToRemove);
               }).join("\n");
@@ -21503,100 +21170,168 @@ var require_dist20 = __commonJS({
               return true;
             });
           },
+          // exit node on triple enter
           Enter: ({ editor }) => {
-            if (!this.options.exitOnTripleEnter) return false;
+            if (!this.options.exitOnTripleEnter) {
+              return false;
+            }
             const { state } = editor;
             const { selection: selection2 } = state;
             const { $from, empty: empty2 } = selection2;
-            if (!empty2 || $from.parent.type !== this.type) return false;
+            if (!empty2 || $from.parent.type !== this.type) {
+              return false;
+            }
             const isAtEnd2 = $from.parentOffset === $from.parent.nodeSize - 2;
             const endsWithDoubleNewline = $from.parent.textContent.endsWith("\n\n");
-            if (!isAtEnd2 || !endsWithDoubleNewline) return false;
+            if (!isAtEnd2 || !endsWithDoubleNewline) {
+              return false;
+            }
             return editor.chain().command(({ tr }) => {
               tr.delete($from.pos - 2, $from.pos);
               return true;
             }).exitCode().run();
           },
+          // exit node on arrow up if there is no node before it
           ArrowUp: ({ editor }) => {
-            if (!this.options.exitOnArrowUp) return false;
+            if (!this.options.exitOnArrowUp) {
+              return false;
+            }
             const { state } = editor;
             const { selection: selection2 } = state;
             const { $from, empty: empty2 } = selection2;
-            if (!empty2 || $from.parent.type !== this.type) return false;
-            if ($from.parentOffset !== 0) return false;
+            if (!empty2 || $from.parent.type !== this.type) {
+              return false;
+            }
+            if ($from.parentOffset !== 0) {
+              return false;
+            }
             const before = $from.before();
-            if (before > 0) return false;
+            if (before > 0) {
+              return false;
+            }
             return editor.commands.insertDefaultBlock({ pos: before });
           },
+          // exit node on arrow down
           ArrowDown: ({ editor }) => {
-            if (!this.options.exitOnArrowDown) return false;
+            if (!this.options.exitOnArrowDown) {
+              return false;
+            }
             const { state } = editor;
             const { selection: selection2, doc: doc2 } = state;
             const { $from, empty: empty2 } = selection2;
-            if (!empty2 || $from.parent.type !== this.type) return false;
-            if (!($from.parentOffset === $from.parent.nodeSize - 2)) return false;
+            if (!empty2 || $from.parent.type !== this.type) {
+              return false;
+            }
+            const isAtEnd2 = $from.parentOffset === $from.parent.nodeSize - 2;
+            if (!isAtEnd2) {
+              return false;
+            }
             const after = $from.after();
-            if (after === void 0) return false;
-            if (doc2.nodeAt(after)) return editor.commands.command(({ tr }) => {
-              tr.setSelection(_tiptap_pm_state.Selection.near(doc2.resolve(after)));
-              return true;
-            });
+            if (after === void 0) {
+              return false;
+            }
+            const nodeAfter = doc2.nodeAt(after);
+            if (nodeAfter) {
+              return editor.commands.command(({ tr }) => {
+                tr.setSelection(import_state.Selection.near(doc2.resolve(after)));
+                return true;
+              });
+            }
             return editor.commands.exitCode();
           }
         };
       },
       addInputRules() {
-        return [(0, _tiptap_core.textblockTypeInputRule)({
-          find: backtickInputRegex,
-          type: this.type,
-          getAttributes: (match) => ({ language: match[1] })
-        }), (0, _tiptap_core.textblockTypeInputRule)({
-          find: tildeInputRegex,
-          type: this.type,
-          getAttributes: (match) => ({ language: match[1] })
-        })];
+        return [
+          (0, import_core.textblockTypeInputRule)({
+            find: backtickInputRegex,
+            type: this.type,
+            getAttributes: (match) => ({
+              language: match[1]
+            })
+          }),
+          (0, import_core.textblockTypeInputRule)({
+            find: tildeInputRegex,
+            type: this.type,
+            getAttributes: (match) => ({
+              language: match[1]
+            })
+          })
+        ];
       },
       addProseMirrorPlugins() {
-        return [new _tiptap_pm_state.Plugin({
-          key: new _tiptap_pm_state.PluginKey("codeBlockVSCodeHandler"),
-          props: { handlePaste: (view, event) => {
-            if (!event.clipboardData) return false;
-            if (this.editor.isActive(this.type.name)) return false;
-            const text = event.clipboardData.getData("text/plain");
-            const vscode = event.clipboardData.getData("vscode-editor-data");
-            const vscodeData = vscode ? JSON.parse(vscode) : void 0;
-            const language2 = vscodeData === null || vscodeData === void 0 ? void 0 : vscodeData.mode;
-            if (!text || !language2) return false;
-            const { tr, schema } = view.state;
-            const textNode = schema.text(text.replace(/\r\n?/g, "\n"));
-            tr.replaceSelectionWith(this.type.create({ language: language2 }, textNode));
-            if (tr.selection.$from.parent.type !== this.type) tr.setSelection(_tiptap_pm_state.TextSelection.near(tr.doc.resolve(Math.max(0, tr.selection.from - 2))));
-            tr.setMeta("paste", true);
-            view.dispatch(tr);
-            return true;
-          } }
-        })];
+        return [
+          // this plugin creates a code block for pasted content from VS Code
+          // we can also detect the copied code language
+          new import_state.Plugin({
+            key: new import_state.PluginKey("codeBlockVSCodeHandler"),
+            props: {
+              handlePaste: (view, event) => {
+                if (!event.clipboardData) {
+                  return false;
+                }
+                if (this.editor.isActive(this.type.name)) {
+                  return false;
+                }
+                const text = event.clipboardData.getData("text/plain");
+                const vscode = event.clipboardData.getData("vscode-editor-data");
+                const vscodeData = vscode ? JSON.parse(vscode) : void 0;
+                const language2 = vscodeData == null ? void 0 : vscodeData.mode;
+                if (!text || !language2) {
+                  return false;
+                }
+                const { tr, schema } = view.state;
+                const textNode = schema.text(text.replace(/\r\n?/g, "\n"));
+                tr.replaceSelectionWith(this.type.create({ language: language2 }, textNode));
+                if (tr.selection.$from.parent.type !== this.type) {
+                  tr.setSelection(
+                    import_state.TextSelection.near(tr.doc.resolve(Math.max(0, tr.selection.from - 2)))
+                  );
+                }
+                tr.setMeta("paste", true);
+                view.dispatch(tr);
+                return true;
+              }
+            }
+          })
+        ];
       }
     });
-    var src_default = CodeBlock2;
-    exports.CodeBlock = CodeBlock2;
-    exports.backtickInputRegex = backtickInputRegex;
-    exports.default = src_default;
-    exports.tildeInputRegex = tildeInputRegex;
+    var index_default = CodeBlock2;
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/@tiptap/extension-horizontal-rule/dist/index.cjs
-var require_dist21 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/@tiptap/extension-horizontal-rule/dist/index.cjs"(exports) {
+// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-horizontal-rule/dist/index.cjs
+var require_dist19 = __commonJS({
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-horizontal-rule/dist/index.cjs"(exports, module2) {
+    "use strict";
     init_define_import_meta_env();
-    Object.defineProperties(exports, {
-      __esModule: { value: true },
-      [Symbol.toStringTag]: { value: "Module" }
+    var __defProp2 = Object.defineProperty;
+    var __getOwnPropDesc2 = Object.getOwnPropertyDescriptor;
+    var __getOwnPropNames2 = Object.getOwnPropertyNames;
+    var __hasOwnProp2 = Object.prototype.hasOwnProperty;
+    var __export2 = (target, all) => {
+      for (var name2 in all)
+        __defProp2(target, name2, { get: all[name2], enumerable: true });
+    };
+    var __copyProps2 = (to, from, except, desc) => {
+      if (from && typeof from === "object" || typeof from === "function") {
+        for (let key2 of __getOwnPropNames2(from))
+          if (!__hasOwnProp2.call(to, key2) && key2 !== except)
+            __defProp2(to, key2, { get: () => from[key2], enumerable: !(desc = __getOwnPropDesc2(from, key2)) || desc.enumerable });
+      }
+      return to;
+    };
+    var __toCommonJS2 = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
+    var index_exports = {};
+    __export2(index_exports, {
+      HorizontalRule: () => HorizontalRule2,
+      default: () => index_default
     });
-    var _tiptap_core = require_dist11();
-    var _tiptap_pm_state = require_state();
-    var HorizontalRule2 = _tiptap_core.Node.create({
+    module2.exports = __toCommonJS2(index_exports);
+    var import_core = require_dist9();
+    var import_state = require_state();
+    var HorizontalRule2 = import_core.Node.create({
       name: "horizontalRule",
       addOptions() {
         return {
@@ -21609,7 +21344,7 @@ var require_dist21 = __commonJS({
         return [{ tag: "hr" }];
       },
       renderHTML({ HTMLAttributes }) {
-        return ["hr", (0, _tiptap_core.mergeAttributes)(this.options.HTMLAttributes, HTMLAttributes)];
+        return ["hr", (0, import_core.mergeAttributes)(this.options.HTMLAttributes, HTMLAttributes)];
       },
       markdownTokenName: "hr",
       parseMarkdown: (token, helpers) => {
@@ -21619,71 +21354,113 @@ var require_dist21 = __commonJS({
         return "---";
       },
       addCommands() {
-        return { setHorizontalRule: () => ({ chain, state }) => {
-          if (!(0, _tiptap_core.canInsertNode)(state, state.schema.nodes[this.name])) return false;
-          const { selection: selection2 } = state;
-          const { $to: $originTo } = selection2;
-          const currentChain = chain();
-          if ((0, _tiptap_core.isNodeSelection)(selection2)) currentChain.insertContentAt($originTo.pos, { type: this.name });
-          else currentChain.insertContent({ type: this.name });
-          return currentChain.command(({ state: chainState, tr, dispatch }) => {
-            if (dispatch) {
-              const { $to } = tr.selection;
-              const posAfter = $to.end();
-              if ($to.nodeAfter) {
-                if ($to.nodeAfter.isTextblock) tr.setSelection(_tiptap_pm_state.TextSelection.create(tr.doc, $to.pos + 1));
-                else if ($to.nodeAfter.isBlock) tr.setSelection(_tiptap_pm_state.NodeSelection.create(tr.doc, $to.pos));
-                else tr.setSelection(_tiptap_pm_state.TextSelection.create(tr.doc, $to.pos));
-              } else {
-                const nodeType = chainState.schema.nodes[this.options.nextNodeType] || $to.parent.type.contentMatch.defaultType;
-                const node = nodeType === null || nodeType === void 0 ? void 0 : nodeType.create();
-                if (node) {
-                  tr.insert(posAfter, node);
-                  tr.setSelection(_tiptap_pm_state.TextSelection.create(tr.doc, posAfter + 1));
-                }
-              }
-              tr.scrollIntoView();
+        return {
+          setHorizontalRule: () => ({ chain, state }) => {
+            if (!(0, import_core.canInsertNode)(state, state.schema.nodes[this.name])) {
+              return false;
             }
-            return true;
-          }).run();
-        } };
+            const { selection: selection2 } = state;
+            const { $to: $originTo } = selection2;
+            const currentChain = chain();
+            if ((0, import_core.isNodeSelection)(selection2)) {
+              currentChain.insertContentAt($originTo.pos, {
+                type: this.name
+              });
+            } else {
+              currentChain.insertContent({ type: this.name });
+            }
+            return currentChain.command(({ state: chainState, tr, dispatch }) => {
+              if (dispatch) {
+                const { $to } = tr.selection;
+                const posAfter = $to.end();
+                if ($to.nodeAfter) {
+                  if ($to.nodeAfter.isTextblock) {
+                    tr.setSelection(import_state.TextSelection.create(tr.doc, $to.pos + 1));
+                  } else if ($to.nodeAfter.isBlock) {
+                    tr.setSelection(import_state.NodeSelection.create(tr.doc, $to.pos));
+                  } else {
+                    tr.setSelection(import_state.TextSelection.create(tr.doc, $to.pos));
+                  }
+                } else {
+                  const nodeType = chainState.schema.nodes[this.options.nextNodeType] || $to.parent.type.contentMatch.defaultType;
+                  const node = nodeType == null ? void 0 : nodeType.create();
+                  if (node) {
+                    tr.insert(posAfter, node);
+                    tr.setSelection(import_state.TextSelection.create(tr.doc, posAfter + 1));
+                  }
+                }
+                tr.scrollIntoView();
+              }
+              return true;
+            }).run();
+          }
+        };
       },
       addInputRules() {
-        return [(0, _tiptap_core.nodeInputRule)({
-          find: /^(?:---|—-|___\s|\*\*\*\s)$/,
-          type: this.type
-        })];
+        return [
+          (0, import_core.nodeInputRule)({
+            find: /^(?:---|—-|___\s|\*\*\*\s)$/,
+            type: this.type
+          })
+        ];
       }
     });
-    var src_default = HorizontalRule2;
-    exports.HorizontalRule = HorizontalRule2;
-    exports.default = src_default;
+    var index_default = HorizontalRule2;
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/@tiptap/extension-list/dist/index.cjs
-var require_dist22 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/@tiptap/extension-list/dist/index.cjs"(exports) {
+// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-list/dist/index.cjs
+var require_dist20 = __commonJS({
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-list/dist/index.cjs"(exports, module2) {
+    "use strict";
     init_define_import_meta_env();
-    Object.defineProperty(exports, Symbol.toStringTag, { value: "Module" });
     var __defProp2 = Object.defineProperty;
-    var __exportAll = (all, no_symbols) => {
-      let target = {};
-      for (var name2 in all) __defProp2(target, name2, {
-        get: all[name2],
-        enumerable: true
-      });
-      if (!no_symbols) __defProp2(target, Symbol.toStringTag, { value: "Module" });
-      return target;
+    var __getOwnPropDesc2 = Object.getOwnPropertyDescriptor;
+    var __getOwnPropNames2 = Object.getOwnPropertyNames;
+    var __hasOwnProp2 = Object.prototype.hasOwnProperty;
+    var __export2 = (target, all) => {
+      for (var name2 in all)
+        __defProp2(target, name2, { get: all[name2], enumerable: true });
     };
-    var _tiptap_core = require_dist11();
-    var _tiptap_pm_model = require_model();
-    var _tiptap_pm_commands = require_commands();
-    var _tiptap_pm_state = require_state();
-    var ListItemName$1 = "listItem";
-    var TextStyleName$1 = "textStyle";
+    var __copyProps2 = (to, from, except, desc) => {
+      if (from && typeof from === "object" || typeof from === "function") {
+        for (let key2 of __getOwnPropNames2(from))
+          if (!__hasOwnProp2.call(to, key2) && key2 !== except)
+            __defProp2(to, key2, { get: () => from[key2], enumerable: !(desc = __getOwnPropDesc2(from, key2)) || desc.enumerable });
+      }
+      return to;
+    };
+    var __toCommonJS2 = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
+    var index_exports = {};
+    __export2(index_exports, {
+      BulletList: () => BulletList2,
+      ListItem: () => ListItem2,
+      ListKeymap: () => ListKeymap2,
+      ListKit: () => ListKit,
+      ORDERED_LIST_MARKER_PATTERN: () => ORDERED_LIST_MARKER_PATTERN,
+      OrderedList: () => OrderedList2,
+      TaskItem: () => TaskItem,
+      TaskList: () => TaskList2,
+      areOrderedListMarkersSequential: () => areOrderedListMarkersSequential,
+      buildOrderedListAttrsFromMarker: () => buildOrderedListAttrsFromMarker,
+      bulletListInputRegex: () => bulletListInputRegex,
+      detectMarkerType: () => detectMarkerType,
+      getListMarker: () => getListMarker,
+      inputRegex: () => inputRegex,
+      listHelpers: () => listHelpers_exports,
+      markerToStart: () => markerToStart,
+      orderedListInputRegex: () => orderedListInputRegex,
+      parseListMarker: () => parseListMarker,
+      parsePlainTextOrderedListPaste: () => parsePlainTextOrderedListPaste,
+      toRoman: () => toRoman,
+      toRomanUpper: () => toRomanUpper
+    });
+    module2.exports = __toCommonJS2(index_exports);
+    var import_core = require_dist9();
+    var ListItemName = "listItem";
+    var TextStyleName = "textStyle";
     var bulletListInputRegex = /^\s*([-+*])\s$/;
-    var BulletList2 = _tiptap_core.Node.create({
+    var BulletList2 = import_core.Node.create({
       name: "bulletList",
       addOptions() {
         return {
@@ -21701,82 +21478,117 @@ var require_dist22 = __commonJS({
         return [{ tag: "ul" }];
       },
       renderHTML({ HTMLAttributes }) {
-        return [
-          "ul",
-          (0, _tiptap_core.mergeAttributes)(this.options.HTMLAttributes, HTMLAttributes),
-          0
-        ];
+        return ["ul", (0, import_core.mergeAttributes)(this.options.HTMLAttributes, HTMLAttributes), 0];
       },
       markdownTokenName: "list",
       parseMarkdown: (token, helpers) => {
-        if (token.type !== "list" || token.ordered) return [];
+        if (token.type !== "list" || token.ordered) {
+          return [];
+        }
         return {
           type: "bulletList",
           content: token.items ? helpers.parseChildren(token.items) : []
         };
       },
       renderMarkdown: (node, h23) => {
-        if (!node.content) return "";
+        if (!node.content) {
+          return "";
+        }
         return h23.renderChildren(node.content, "\n");
       },
-      markdownOptions: { indentsContent: true },
+      markdownOptions: {
+        indentsContent: true
+      },
       addCommands() {
-        return { toggleBulletList: () => ({ commands, chain }) => {
-          if (this.options.keepAttributes) return chain().toggleList(this.name, this.options.itemTypeName, this.options.keepMarks).updateAttributes(ListItemName$1, this.editor.getAttributes(TextStyleName$1)).run();
-          return commands.toggleList(this.name, this.options.itemTypeName, this.options.keepMarks);
-        } };
+        return {
+          toggleBulletList: () => ({ commands: commands2, chain }) => {
+            if (this.options.keepAttributes) {
+              return chain().toggleList(this.name, this.options.itemTypeName, this.options.keepMarks).updateAttributes(ListItemName, this.editor.getAttributes(TextStyleName)).run();
+            }
+            return commands2.toggleList(this.name, this.options.itemTypeName, this.options.keepMarks);
+          }
+        };
       },
       addKeyboardShortcuts() {
-        return { "Mod-Shift-8": () => this.editor.commands.toggleBulletList() };
+        return {
+          "Mod-Shift-8": () => this.editor.commands.toggleBulletList()
+        };
       },
       addInputRules() {
-        let inputRule = (0, _tiptap_core.wrappingInputRule)({
+        let inputRule = (0, import_core.wrappingInputRule)({
           find: bulletListInputRegex,
           type: this.type
         });
-        if (this.options.keepMarks || this.options.keepAttributes) inputRule = (0, _tiptap_core.wrappingInputRule)({
-          find: bulletListInputRegex,
-          type: this.type,
-          keepMarks: this.options.keepMarks,
-          keepAttributes: this.options.keepAttributes,
-          getAttributes: () => {
-            return this.editor.getAttributes(TextStyleName$1);
-          },
-          editor: this.editor
-        });
+        if (this.options.keepMarks || this.options.keepAttributes) {
+          inputRule = (0, import_core.wrappingInputRule)({
+            find: bulletListInputRegex,
+            type: this.type,
+            keepMarks: this.options.keepMarks,
+            keepAttributes: this.options.keepAttributes,
+            getAttributes: () => {
+              return this.editor.getAttributes(TextStyleName);
+            },
+            editor: this.editor
+          });
+        }
         return [inputRule];
       }
     });
+    var import_core3 = require_dist9();
+    var import_core2 = require_dist9();
+    var import_model = require_model();
     var getBranchingNestedListAtCursor = (state, itemName, wrapperNames) => {
       const { selection: selection2 } = state;
-      if (!selection2.empty) return null;
-      const { $from } = selection2;
-      if (!$from.parent.isTextblock) return null;
-      if ($from.parentOffset !== $from.parent.content.size) return null;
-      let listItemDepth = -1;
-      for (let depth = $from.depth; depth > 0; depth -= 1) if ($from.node(depth).type.name === itemName) {
-        listItemDepth = depth;
-        break;
+      if (!selection2.empty) {
+        return null;
       }
-      if (listItemDepth < 0) return null;
+      const { $from } = selection2;
+      if (!$from.parent.isTextblock) {
+        return null;
+      }
+      if ($from.parentOffset !== $from.parent.content.size) {
+        return null;
+      }
+      let listItemDepth = -1;
+      for (let depth = $from.depth; depth > 0; depth -= 1) {
+        if ($from.node(depth).type.name === itemName) {
+          listItemDepth = depth;
+          break;
+        }
+      }
+      if (listItemDepth < 0) {
+        return null;
+      }
       const listItem = $from.node(listItemDepth);
       const indexInListItem = $from.index(listItemDepth);
-      if (indexInListItem + 1 >= listItem.childCount) return null;
+      if (indexInListItem + 1 >= listItem.childCount) {
+        return null;
+      }
       const nextChild = listItem.child(indexInListItem + 1);
-      if (!wrapperNames.includes(nextChild.type.name)) return null;
+      if (!wrapperNames.includes(nextChild.type.name)) {
+        return null;
+      }
       const itemType = state.schema.nodes[itemName];
       let hasBranching = false;
       nextChild.forEach((child) => {
-        if (child.type === itemType && child.childCount > 1) hasBranching = true;
+        if (child.type === itemType && child.childCount > 1) {
+          hasBranching = true;
+        }
       });
-      if (!hasBranching) return null;
+      if (!hasBranching) {
+        return null;
+      }
       const nodeAfter = state.doc.resolve($from.after()).nodeAfter;
-      if (!nodeAfter || !wrapperNames.includes(nodeAfter.type.name)) return null;
+      if (!nodeAfter || !wrapperNames.includes(nodeAfter.type.name)) {
+        return null;
+      }
       const items = [];
       nodeAfter.forEach((child) => {
         items.push(child);
       });
-      if (items.length === 0) return null;
+      if (items.length === 0) {
+        return null;
+      }
       return {
         listItemDepth,
         nestedList: nodeAfter,
@@ -21787,22 +21599,26 @@ var require_dist22 = __commonJS({
     };
     var hoistBranchingNestedList = (state, dispatch, itemName, wrapperNames) => {
       const context = getBranchingNestedListAtCursor(state, itemName, wrapperNames);
-      if (!context) return false;
+      if (!context) {
+        return false;
+      }
       const { selection: selection2 } = state;
       const { nestedList, nestedListPos, insertPos, items } = context;
       const tr = state.tr;
       tr.delete(nestedListPos, nestedListPos + nestedList.nodeSize);
       const mappedInsertPos = tr.mapping.map(insertPos);
-      tr.insert(mappedInsertPos, _tiptap_pm_model.Fragment.from(items));
+      tr.insert(mappedInsertPos, import_model.Fragment.from(items));
       tr.setSelection(selection2.map(tr.doc, tr.mapping));
-      if (dispatch) dispatch(tr);
+      if (dispatch) {
+        dispatch(tr);
+      }
       return true;
     };
     var handleDeleteBranchingNestedList = (editor, itemName, wrapperNames) => {
       return hoistBranchingNestedList(editor.state, editor.view.dispatch, itemName, wrapperNames);
     };
     var createBranchingListDeleteKeymap = (itemName, wrapperNames) => {
-      return _tiptap_core.Extension.create({
+      return import_core2.Extension.create({
         name: `${itemName}BranchingDeleteKeymap`,
         priority: 101,
         addKeyboardShortcuts() {
@@ -21830,13 +21646,16 @@ var require_dist22 = __commonJS({
       [1, "i"]
     ];
     var ALPHA_NUMERALS = "abcdefghijklmnopqrstuvwxyz";
-    var ORDERED_LIST_MARKER_PATTERN = String.raw`\d+|[ivxlcdmIVXLCDM]+|${"[a-zA-Z]{1,2}"}`;
+    var ORDERED_LIST_ALPHA_MARKER_PATTERN = "[a-zA-Z]{1,2}";
+    var ORDERED_LIST_MARKER_PATTERN = String.raw`\d+|[ivxlcdmIVXLCDM]+|${ORDERED_LIST_ALPHA_MARKER_PATTERN}`;
     function toRoman(num) {
       let remaining = num;
       let result = "";
-      for (const [value, numeral] of ROMAN_NUMERALS) while (remaining >= value) {
-        result += numeral;
-        remaining -= value;
+      for (const [value, numeral] of ROMAN_NUMERALS) {
+        while (remaining >= value) {
+          result += numeral;
+          remaining -= value;
+        }
       }
       return result;
     }
@@ -21849,25 +21668,36 @@ var require_dist22 = __commonJS({
       let result = 0;
       while (index < lower.length) {
         let matched = false;
-        for (const [value, numeral] of ROMAN_NUMERALS) if (lower.startsWith(numeral, index)) {
-          result += value;
-          index += numeral.length;
-          matched = true;
-          break;
+        for (const [value, numeral] of ROMAN_NUMERALS) {
+          if (lower.startsWith(numeral, index)) {
+            result += value;
+            index += numeral.length;
+            matched = true;
+            break;
+          }
         }
-        if (!matched) return 0;
+        if (!matched) {
+          return 0;
+        }
       }
       return result;
     }
     function isValidRoman(marker) {
-      if (!/^[ivxlcdmIVXLCDM]+$/.test(marker)) return false;
+      if (!/^[ivxlcdmIVXLCDM]+$/.test(marker)) {
+        return false;
+      }
       const value = fromRoman(marker);
-      if (value <= 0) return false;
-      return (marker === marker.toLowerCase() ? toRoman(value) : toRomanUpper(value)) === marker;
+      if (value <= 0) {
+        return false;
+      }
+      const expected = marker === marker.toLowerCase() ? toRoman(value) : toRomanUpper(value);
+      return expected === marker;
     }
     function fromAlpha(marker) {
       const lower = marker.toLowerCase();
-      if (lower.length === 1) return lower.charCodeAt(0) - "a".charCodeAt(0) + 1;
+      if (lower.length === 1) {
+        return lower.charCodeAt(0) - "a".charCodeAt(0) + 1;
+      }
       if (lower.length === 2) {
         const first = lower.charCodeAt(0) - "a".charCodeAt(0);
         const second = lower.charCodeAt(1) - "a".charCodeAt(0);
@@ -21876,22 +21706,39 @@ var require_dist22 = __commonJS({
       return 0;
     }
     function toRomanAlpha(num) {
-      if (num <= 26) return ALPHA_NUMERALS[num - 1];
+      if (num <= 26) {
+        return ALPHA_NUMERALS[num - 1];
+      }
       const first = Math.floor((num - 1) / 26) - 1;
       const second = (num - 1) % 26;
-      if (first < 0) return ALPHA_NUMERALS[second];
+      if (first < 0) {
+        return ALPHA_NUMERALS[second];
+      }
       return ALPHA_NUMERALS[first] + ALPHA_NUMERALS[second];
     }
     function detectMarkerType(marker) {
-      if (!marker || /^\d+$/.test(marker)) return;
-      if (isValidRoman(marker)) return marker === marker.toLowerCase() ? "i" : "I";
-      if (/^[a-z]{1,2}$/.test(marker)) return "a";
-      if (/^[A-Z]{1,2}$/.test(marker)) return "A";
+      if (!marker || /^\d+$/.test(marker)) {
+        return void 0;
+      }
+      if (isValidRoman(marker)) {
+        return marker === marker.toLowerCase() ? "i" : "I";
+      }
+      if (/^[a-z]{1,2}$/.test(marker)) {
+        return "a";
+      }
+      if (/^[A-Z]{1,2}$/.test(marker)) {
+        return "A";
+      }
+      return void 0;
     }
     function markerToStart(marker) {
-      if (/^\d+$/.test(marker)) return parseInt(marker, 10);
+      if (/^\d+$/.test(marker)) {
+        return parseInt(marker, 10);
+      }
       const type = detectMarkerType(marker);
-      if (type === "i" || type === "I") return fromRoman(marker);
+      if (type === "i" || type === "I") {
+        return fromRoman(marker);
+      }
       if (type === "a" || type === "A") {
         const start = fromAlpha(marker);
         return start > 0 ? start : 1;
@@ -21900,7 +21747,9 @@ var require_dist22 = __commonJS({
       return Number.isNaN(parsed) ? 1 : parsed;
     }
     function startToMarker(type, start) {
-      if (type === "numeric") return String(start);
+      if (type === "numeric") {
+        return String(start);
+      }
       switch (type) {
         case "a":
           return toRomanAlpha(start);
@@ -21915,14 +21764,20 @@ var require_dist22 = __commonJS({
       }
     }
     function areOrderedListMarkersSequential(markers) {
-      var _detectMarkerType;
-      if (markers.length === 0) return false;
-      const firstType = (_detectMarkerType = detectMarkerType(markers[0])) !== null && _detectMarkerType !== void 0 ? _detectMarkerType : "numeric";
+      var _a2;
+      if (markers.length === 0) {
+        return false;
+      }
+      const firstType = (_a2 = detectMarkerType(markers[0])) != null ? _a2 : "numeric";
       const firstStart = markerToStart(markers[0]);
-      if (firstStart < 1) return false;
+      if (firstStart < 1) {
+        return false;
+      }
       for (let i = 0; i < markers.length; i++) {
         const expected = startToMarker(firstType, firstStart + i);
-        if (markers[i] !== expected) return false;
+        if (markers[i] !== expected) {
+          return false;
+        }
       }
       return true;
     }
@@ -21935,13 +21790,19 @@ var require_dist22 = __commonJS({
     function buildOrderedListAttrsFromMarker(marker) {
       const { type, start } = parseListMarker(marker);
       const attrs = {};
-      if (type) attrs.type = type;
-      if (start !== 1) attrs.start = start;
+      if (type) {
+        attrs.type = type;
+      }
+      if (start !== 1) {
+        attrs.start = start;
+      }
       return attrs;
     }
     function getListMarker(type, index, separator = ". ") {
       const position = index + 1;
-      if (!type || type === "1") return `${position}${separator}`;
+      if (!type || type === "1") {
+        return `${position}${separator}`;
+      }
       switch (type) {
         case "a":
           return `${toRomanAlpha(position)}${separator}`;
@@ -21955,38 +21816,26 @@ var require_dist22 = __commonJS({
           return `${position}${separator}`;
       }
     }
-    function ensureLeadingParagraph(content2) {
-      if (!content2[0] || content2[0].type === "paragraph") return content2;
-      return [{
-        type: "paragraph",
-        content: []
-      }, ...content2];
-    }
-    function hasEmptyLeadingParagraph(node) {
-      var _node$content, _first$content;
-      const first = (_node$content = node.content) === null || _node$content === void 0 ? void 0 : _node$content[0];
-      return (first === null || first === void 0 ? void 0 : first.type) === "paragraph" && !((_first$content = first.content) === null || _first$content === void 0 ? void 0 : _first$content.length);
-    }
-    var EMPTY_ITEM_TEXT = "&nbsp;";
-    var TOP_LEVEL = 1;
-    var isNested = (ctx) => {
-      var _ctx$level;
-      return ((_ctx$level = ctx === null || ctx === void 0 ? void 0 : ctx.level) !== null && _ctx$level !== void 0 ? _ctx$level : TOP_LEVEL) > TOP_LEVEL;
-    };
     function isSameLineOrderedListToken(token) {
-      var _token$tokens, _token$tokens2;
-      const nestedToken = (_token$tokens = token.tokens) === null || _token$tokens === void 0 ? void 0 : _token$tokens[0];
-      return Boolean(token.text && ((_token$tokens2 = token.tokens) === null || _token$tokens2 === void 0 ? void 0 : _token$tokens2.length) === 1 && (nestedToken === null || nestedToken === void 0 ? void 0 : nestedToken.type) === "list" && nestedToken.ordered && nestedToken.raw === token.text);
+      var _a2, _b;
+      const nestedToken = (_a2 = token.tokens) == null ? void 0 : _a2[0];
+      return Boolean(
+        token.text && ((_b = token.tokens) == null ? void 0 : _b.length) === 1 && (nestedToken == null ? void 0 : nestedToken.type) === "list" && nestedToken.ordered && nestedToken.raw === token.text
+      );
     }
     function parseSameLineOrderedListText(text, helpers) {
-      if (helpers.tokenizeInline) return helpers.parseInline(helpers.tokenizeInline(text));
-      return helpers.parseInline([{
-        type: "text",
-        raw: text,
-        text
-      }]);
+      if (helpers.tokenizeInline) {
+        return helpers.parseInline(helpers.tokenizeInline(text));
+      }
+      return helpers.parseInline([
+        {
+          type: "text",
+          raw: text,
+          text
+        }
+      ]);
     }
-    var ListItem2 = _tiptap_core.Node.create({
+    var ListItem2 = import_core3.Node.create({
       name: "listItem",
       addOptions() {
         return {
@@ -21998,78 +21847,98 @@ var require_dist22 = __commonJS({
       content: "paragraph block*",
       defining: true,
       parseHTML() {
-        return [{ tag: "li" }];
+        return [
+          {
+            tag: "li"
+          }
+        ];
       },
       renderHTML({ HTMLAttributes }) {
-        return [
-          "li",
-          (0, _tiptap_core.mergeAttributes)(this.options.HTMLAttributes, HTMLAttributes),
-          0
-        ];
+        return ["li", (0, import_core3.mergeAttributes)(this.options.HTMLAttributes, HTMLAttributes), 0];
       },
       markdownTokenName: "list_item",
       parseMarkdown: (token, helpers) => {
-        var _helpers$parseBlockCh;
-        if (token.type !== "list_item") return [];
-        const parseBlockChildren = (_helpers$parseBlockCh = helpers.parseBlockChildren) !== null && _helpers$parseBlockCh !== void 0 ? _helpers$parseBlockCh : helpers.parseChildren;
+        var _a2;
+        if (token.type !== "list_item") {
+          return [];
+        }
+        const parseBlockChildren = (_a2 = helpers.parseBlockChildren) != null ? _a2 : helpers.parseChildren;
         let content2 = [];
         if (token.tokens && token.tokens.length > 0) {
-          if (isSameLineOrderedListToken(token)) return {
-            type: "listItem",
-            content: [{
-              type: "paragraph",
-              content: parseSameLineOrderedListText(token.text || "", helpers)
-            }]
-          };
-          const [firstToken, ...remainingTokens] = token.tokens;
-          if (firstToken.type === "heading") {
-            var _firstToken$tokens;
+          if (isSameLineOrderedListToken(token)) {
             return {
               type: "listItem",
-              content: [{
-                type: "paragraph",
-                content: helpers.parseInline((_firstToken$tokens = firstToken.tokens) !== null && _firstToken$tokens !== void 0 ? _firstToken$tokens : [])
-              }, ...remainingTokens.length > 0 ? parseBlockChildren(remainingTokens) : []]
+              content: [
+                {
+                  type: "paragraph",
+                  content: parseSameLineOrderedListText(token.text || "", helpers)
+                }
+              ]
             };
           }
-          if (token.tokens.some((t2) => t2.type === "paragraph")) content2 = parseBlockChildren(token.tokens);
-          else if (firstToken.type === "text" && firstToken.tokens && firstToken.tokens.length > 0) {
-            content2 = [{
-              type: "paragraph",
-              content: helpers.parseInline(firstToken.tokens)
-            }];
-            if (token.tokens.length > 1) {
-              const additionalContent = parseBlockChildren(token.tokens.slice(1));
-              content2.push(...additionalContent);
+          const hasParagraphTokens = token.tokens.some((t2) => t2.type === "paragraph");
+          if (hasParagraphTokens) {
+            content2 = parseBlockChildren(token.tokens);
+          } else {
+            const firstToken = token.tokens[0];
+            if (firstToken && firstToken.type === "text" && firstToken.tokens && firstToken.tokens.length > 0) {
+              const inlineContent = helpers.parseInline(firstToken.tokens);
+              content2 = [
+                {
+                  type: "paragraph",
+                  content: inlineContent
+                }
+              ];
+              if (token.tokens.length > 1) {
+                const remainingTokens = token.tokens.slice(1);
+                const additionalContent = parseBlockChildren(remainingTokens);
+                content2.push(...additionalContent);
+              }
+            } else {
+              content2 = parseBlockChildren(token.tokens);
             }
-          } else content2 = parseBlockChildren(token.tokens);
+          }
         }
-        if (content2.length === 0) content2 = [{
-          type: "paragraph",
-          content: []
-        }];
+        if (content2.length === 0) {
+          content2 = [
+            {
+              type: "paragraph",
+              content: []
+            }
+          ];
+        }
         return {
           type: "listItem",
-          content: ensureLeadingParagraph(content2)
+          content: content2
         };
       },
       renderMarkdown: (node, h23, ctx) => {
-        const getPrefix = (context) => {
-          if (context.parentType === "bulletList") return "- ";
-          if (context.parentType === "orderedList") {
-            var _context$meta, _context$meta2;
-            const start = ((_context$meta = context.meta) === null || _context$meta === void 0 || (_context$meta = _context$meta.parentAttrs) === null || _context$meta === void 0 ? void 0 : _context$meta.start) || 1;
-            return getListMarker((_context$meta2 = context.meta) === null || _context$meta2 === void 0 || (_context$meta2 = _context$meta2.parentAttrs) === null || _context$meta2 === void 0 ? void 0 : _context$meta2.type, start - 1 + (context.index || 0), ". ");
-          }
-          return "- ";
-        };
-        const output = (0, _tiptap_core.renderNestedMarkdownContent)(node, h23, getPrefix, ctx, { alignNestedToPrefix: (ctx === null || ctx === void 0 ? void 0 : ctx.parentType) === "orderedList" });
-        if (!hasEmptyLeadingParagraph(node) || !isNested(ctx)) return output;
-        const prefix = getPrefix(ctx);
-        return `${prefix}${EMPTY_ITEM_TEXT}${output.slice(prefix.length)}`;
+        return (0, import_core3.renderNestedMarkdownContent)(
+          node,
+          h23,
+          (context) => {
+            var _a2, _b, _c, _d;
+            if (context.parentType === "bulletList") {
+              return "- ";
+            }
+            if (context.parentType === "orderedList") {
+              const start = ((_b = (_a2 = context.meta) == null ? void 0 : _a2.parentAttrs) == null ? void 0 : _b.start) || 1;
+              const type = (_d = (_c = context.meta) == null ? void 0 : _c.parentAttrs) == null ? void 0 : _d.type;
+              const index = start - 1 + (context.index || 0);
+              return getListMarker(type, index, ". ");
+            }
+            return "- ";
+          },
+          ctx
+        );
       },
       addExtensions() {
-        return [createBranchingListDeleteKeymap(this.name, [this.options.bulletListTypeName, this.options.orderedListTypeName])];
+        return [
+          createBranchingListDeleteKeymap(this.name, [
+            this.options.bulletListTypeName,
+            this.options.orderedListTypeName
+          ])
+        ];
       },
       addKeyboardShortcuts() {
         return {
@@ -22079,152 +21948,13 @@ var require_dist22 = __commonJS({
         };
       }
     });
-    var findListItemPos = (typeOrName, state) => {
-      const { $from } = state.selection;
-      const nodeType = (0, _tiptap_core.getNodeType)(typeOrName, state.schema);
-      let currentNode = null;
-      let currentDepth = $from.depth;
-      let currentPos = $from.pos;
-      let targetDepth = null;
-      while (currentDepth > 0 && targetDepth === null) {
-        currentNode = $from.node(currentDepth);
-        if (currentNode.type === nodeType) targetDepth = currentDepth;
-        else {
-          currentDepth -= 1;
-          currentPos -= 1;
-        }
-      }
-      if (targetDepth === null) return null;
-      return {
-        $pos: state.doc.resolve(currentPos),
-        depth: targetDepth
-      };
-    };
-    var getNextListDepth = (typeOrName, state) => {
-      const listItemPos = findListItemPos(typeOrName, state);
-      if (!listItemPos) return false;
-      const [, depth] = (0, _tiptap_core.getNodeAtPosition)(state, typeOrName, listItemPos.$pos.pos + 4);
-      return depth;
-    };
-    var hasListBefore = (editorState, name2, parentListTypes) => {
-      const { $anchor } = editorState.selection;
-      const previousNodePos = Math.max(0, $anchor.pos - 2);
-      const previousNode = editorState.doc.resolve(previousNodePos).node();
-      if (!previousNode || !parentListTypes.includes(previousNode.type.name)) return false;
-      return true;
-    };
-    var handleBackspace = (editor, name2, parentListTypes) => {
-      if (editor.commands.undoInputRule()) return true;
-      if (editor.state.selection.from !== editor.state.selection.to) return false;
-      if (!(0, _tiptap_core.isNodeActive)(editor.state, name2) && hasListBefore(editor.state, name2, parentListTypes)) {
-        const { $anchor } = editor.state.selection;
-        const $listPos = editor.state.doc.resolve($anchor.before() - 1);
-        const listDescendants = [];
-        $listPos.node().descendants((node, pos) => {
-          if (node.type.name === name2) listDescendants.push({
-            node,
-            pos
-          });
-        });
-        const lastItem = listDescendants.at(-1);
-        if (!lastItem) return false;
-        const $lastItemPos = editor.state.doc.resolve($listPos.start() + lastItem.pos + 1);
-        return editor.chain().command(({ tr }) => {
-          const target = $lastItemPos.end();
-          tr.delete($anchor.before(), $anchor.after()).insert(target, $anchor.parent);
-          tr.setSelection(_tiptap_pm_state.TextSelection.create(tr.doc, target + 1));
-          return true;
-        }).command(({ state, dispatch }) => {
-          (0, _tiptap_pm_commands.joinTextblockBackward)(state, dispatch);
-          return true;
-        }).run();
-      }
-      if (!(0, _tiptap_core.isNodeActive)(editor.state, name2)) return false;
-      if (!(0, _tiptap_core.isAtStartOfNode)(editor.state)) return false;
-      const { $from } = editor.state.selection;
-      const itemDepth = $from.depth - 1;
-      if ($from.node(itemDepth).type !== editor.schema.nodes[name2] || $from.index(itemDepth) !== 0) return false;
-      return editor.chain().liftListItem(name2).run();
-    };
-    var nextListIsDeeper = (typeOrName, state) => {
-      const listDepth = getNextListDepth(typeOrName, state);
-      const listItemPos = findListItemPos(typeOrName, state);
-      if (!listItemPos || !listDepth) return false;
-      if (listDepth > listItemPos.depth) return true;
-      return false;
-    };
-    var nextListIsHigher = (typeOrName, state) => {
-      const listDepth = getNextListDepth(typeOrName, state);
-      const listItemPos = findListItemPos(typeOrName, state);
-      if (!listItemPos || !listDepth) return false;
-      if (listDepth < listItemPos.depth) return true;
-      return false;
-    };
-    var handleDelete = (editor, name2) => {
-      if (!(0, _tiptap_core.isNodeActive)(editor.state, name2)) return false;
-      if (!(0, _tiptap_core.isAtEndOfNode)(editor.state, name2)) return false;
-      if (!editor.state.selection.empty) return false;
-      if (nextListIsDeeper(name2, editor.state)) return editor.chain().focus(editor.state.selection.from + 4).lift(name2).joinBackward().run();
-      if (nextListIsHigher(name2, editor.state)) return editor.commands.command(({ state, dispatch }) => (0, _tiptap_pm_commands.joinTextblockForward)(state, dispatch));
-      return editor.commands.joinItemForward();
-    };
-    var handleTab = (editor, name2, parentListTypes) => {
-      const { state } = editor;
-      const { selection: selection2 } = state;
-      if (!selection2.empty) return false;
-      const { $from } = selection2;
-      if ($from.parentOffset !== 0) return false;
-      if (!$from.parent.isTextblock) return false;
-      if ((0, _tiptap_core.isNodeActive)(state, name2)) return false;
-      const previous = (0, _tiptap_core.getPreviousBlockSibling)($from);
-      if (!previous || !parentListTypes.includes(previous.type.name)) return false;
-      const lastItem = previous.lastChild;
-      if (!lastItem || lastItem.type.name !== name2) return false;
-      const block = $from.parent;
-      if (!lastItem.canReplace(lastItem.childCount, lastItem.childCount, _tiptap_pm_model.Fragment.from(block))) return false;
-      const blockStart = $from.before();
-      const blockEnd2 = $from.after();
-      const insideLastItemEnd = blockStart - 2;
-      return editor.commands.command(({ tr, dispatch }) => {
-        if (dispatch) {
-          tr.delete(blockStart, blockEnd2).insert(insideLastItemEnd, _tiptap_pm_model.Fragment.from(block));
-          tr.setSelection(_tiptap_pm_state.TextSelection.create(tr.doc, insideLastItemEnd + 1));
-          tr.scrollIntoView();
-        }
-        return true;
-      });
-    };
-    var hasListItemAfter = (typeOrName, state) => {
-      var _$targetPos$nodeAfter;
-      const { $anchor } = state.selection;
-      const $targetPos = state.doc.resolve($anchor.pos - $anchor.parentOffset - 2);
-      if ($targetPos.index() === $targetPos.parent.childCount - 1) return false;
-      if (((_$targetPos$nodeAfter = $targetPos.nodeAfter) === null || _$targetPos$nodeAfter === void 0 ? void 0 : _$targetPos$nodeAfter.type.name) !== typeOrName) return false;
-      return true;
-    };
-    var hasListItemBefore = (typeOrName, state) => {
-      var _$targetPos$nodeBefor;
-      const { $anchor } = state.selection;
-      const $targetPos = state.doc.resolve($anchor.pos - 2);
-      if ($targetPos.index() === 0) return false;
-      if (((_$targetPos$nodeBefor = $targetPos.nodeBefore) === null || _$targetPos$nodeBefor === void 0 ? void 0 : _$targetPos$nodeBefor.type.name) !== typeOrName) return false;
-      return true;
-    };
-    var listItemHasSubList = (typeOrName, state, node) => {
-      if (!node) return false;
-      const nodeType = (0, _tiptap_core.getNodeType)(typeOrName, state.schema);
-      let hasSubList = false;
-      node.descendants((child) => {
-        if (child.type === nodeType) hasSubList = true;
-      });
-      return hasSubList;
-    };
-    var listHelpers_exports = /* @__PURE__ */ __exportAll({
+    var import_core9 = require_dist9();
+    var listHelpers_exports = {};
+    __export2(listHelpers_exports, {
       findListItemPos: () => findListItemPos,
       getNextListDepth: () => getNextListDepth,
       handleBackspace: () => handleBackspace,
       handleDelete: () => handleDelete,
-      handleTab: () => handleTab,
       hasListBefore: () => hasListBefore,
       hasListItemAfter: () => hasListItemAfter,
       hasListItemBefore: () => hasListItemBefore,
@@ -22232,82 +21962,250 @@ var require_dist22 = __commonJS({
       nextListIsDeeper: () => nextListIsDeeper,
       nextListIsHigher: () => nextListIsHigher
     });
-    var ListKeymap2 = _tiptap_core.Extension.create({
+    var import_core4 = require_dist9();
+    var findListItemPos = (typeOrName, state) => {
+      const { $from } = state.selection;
+      const nodeType = (0, import_core4.getNodeType)(typeOrName, state.schema);
+      let currentNode = null;
+      let currentDepth = $from.depth;
+      let currentPos = $from.pos;
+      let targetDepth = null;
+      while (currentDepth > 0 && targetDepth === null) {
+        currentNode = $from.node(currentDepth);
+        if (currentNode.type === nodeType) {
+          targetDepth = currentDepth;
+        } else {
+          currentDepth -= 1;
+          currentPos -= 1;
+        }
+      }
+      if (targetDepth === null) {
+        return null;
+      }
+      return { $pos: state.doc.resolve(currentPos), depth: targetDepth };
+    };
+    var import_core5 = require_dist9();
+    var getNextListDepth = (typeOrName, state) => {
+      const listItemPos = findListItemPos(typeOrName, state);
+      if (!listItemPos) {
+        return false;
+      }
+      const [, depth] = (0, import_core5.getNodeAtPosition)(state, typeOrName, listItemPos.$pos.pos + 4);
+      return depth;
+    };
+    var import_core6 = require_dist9();
+    var hasListBefore = (editorState, name2, parentListTypes) => {
+      const { $anchor } = editorState.selection;
+      const previousNodePos = Math.max(0, $anchor.pos - 2);
+      const previousNode = editorState.doc.resolve(previousNodePos).node();
+      if (!previousNode || !parentListTypes.includes(previousNode.type.name)) {
+        return false;
+      }
+      return true;
+    };
+    var handleBackspace = (editor, name2, parentListTypes) => {
+      if (editor.commands.undoInputRule()) {
+        return true;
+      }
+      if (editor.state.selection.from !== editor.state.selection.to) {
+        return false;
+      }
+      if (!(0, import_core6.isNodeActive)(editor.state, name2) && hasListBefore(editor.state, name2, parentListTypes)) {
+        const { $anchor } = editor.state.selection;
+        const $listPos = editor.state.doc.resolve($anchor.before() - 1);
+        const listDescendants = [];
+        $listPos.node().descendants((node, pos) => {
+          if (node.type.name === name2) {
+            listDescendants.push({ node, pos });
+          }
+        });
+        const lastItem = listDescendants.at(-1);
+        if (!lastItem) {
+          return false;
+        }
+        const $lastItemPos = editor.state.doc.resolve($listPos.start() + lastItem.pos + 1);
+        return editor.chain().cut({ from: $anchor.start() - 1, to: $anchor.end() + 1 }, $lastItemPos.end()).joinForward().run();
+      }
+      if (!(0, import_core6.isNodeActive)(editor.state, name2)) {
+        return false;
+      }
+      if (!(0, import_core6.isAtStartOfNode)(editor.state)) {
+        return false;
+      }
+      return editor.chain().liftListItem(name2).run();
+    };
+    var import_core7 = require_dist9();
+    var nextListIsDeeper = (typeOrName, state) => {
+      const listDepth = getNextListDepth(typeOrName, state);
+      const listItemPos = findListItemPos(typeOrName, state);
+      if (!listItemPos || !listDepth) {
+        return false;
+      }
+      if (listDepth > listItemPos.depth) {
+        return true;
+      }
+      return false;
+    };
+    var nextListIsHigher = (typeOrName, state) => {
+      const listDepth = getNextListDepth(typeOrName, state);
+      const listItemPos = findListItemPos(typeOrName, state);
+      if (!listItemPos || !listDepth) {
+        return false;
+      }
+      if (listDepth < listItemPos.depth) {
+        return true;
+      }
+      return false;
+    };
+    var handleDelete = (editor, name2) => {
+      if (!(0, import_core7.isNodeActive)(editor.state, name2)) {
+        return false;
+      }
+      if (!(0, import_core7.isAtEndOfNode)(editor.state, name2)) {
+        return false;
+      }
+      const { selection: selection2 } = editor.state;
+      const { $from, $to } = selection2;
+      if (!selection2.empty && $from.sameParent($to)) {
+        return false;
+      }
+      if (nextListIsDeeper(name2, editor.state)) {
+        return editor.chain().focus(editor.state.selection.from + 4).lift(name2).joinBackward().run();
+      }
+      if (nextListIsHigher(name2, editor.state)) {
+        return editor.chain().joinForward().joinBackward().run();
+      }
+      return editor.commands.joinItemForward();
+    };
+    var hasListItemAfter = (typeOrName, state) => {
+      var _a2;
+      const { $anchor } = state.selection;
+      const $targetPos = state.doc.resolve($anchor.pos - $anchor.parentOffset - 2);
+      if ($targetPos.index() === $targetPos.parent.childCount - 1) {
+        return false;
+      }
+      if (((_a2 = $targetPos.nodeAfter) == null ? void 0 : _a2.type.name) !== typeOrName) {
+        return false;
+      }
+      return true;
+    };
+    var hasListItemBefore = (typeOrName, state) => {
+      var _a2;
+      const { $anchor } = state.selection;
+      const $targetPos = state.doc.resolve($anchor.pos - 2);
+      if ($targetPos.index() === 0) {
+        return false;
+      }
+      if (((_a2 = $targetPos.nodeBefore) == null ? void 0 : _a2.type.name) !== typeOrName) {
+        return false;
+      }
+      return true;
+    };
+    var import_core8 = require_dist9();
+    var listItemHasSubList = (typeOrName, state, node) => {
+      if (!node) {
+        return false;
+      }
+      const nodeType = (0, import_core8.getNodeType)(typeOrName, state.schema);
+      let hasSubList = false;
+      node.descendants((child) => {
+        if (child.type === nodeType) {
+          hasSubList = true;
+        }
+      });
+      return hasSubList;
+    };
+    var ListKeymap2 = import_core9.Extension.create({
       name: "listKeymap",
       addOptions() {
-        return { listTypes: [{
-          itemName: "listItem",
-          wrapperNames: ["bulletList", "orderedList"]
-        }, {
-          itemName: "taskItem",
-          wrapperNames: ["taskList"]
-        }] };
+        return {
+          listTypes: [
+            {
+              itemName: "listItem",
+              wrapperNames: ["bulletList", "orderedList"]
+            },
+            {
+              itemName: "taskItem",
+              wrapperNames: ["taskList"]
+            }
+          ]
+        };
       },
       addKeyboardShortcuts() {
         return {
           Delete: ({ editor }) => {
             let handled = false;
             this.options.listTypes.forEach(({ itemName }) => {
-              if (editor.state.schema.nodes[itemName] === void 0) return;
-              if (handleDelete(editor, itemName)) handled = true;
+              if (editor.state.schema.nodes[itemName] === void 0) {
+                return;
+              }
+              if (handleDelete(editor, itemName)) {
+                handled = true;
+              }
             });
             return handled;
           },
           "Mod-Delete": ({ editor }) => {
             let handled = false;
             this.options.listTypes.forEach(({ itemName }) => {
-              if (editor.state.schema.nodes[itemName] === void 0) return;
-              if (handleDelete(editor, itemName)) handled = true;
+              if (editor.state.schema.nodes[itemName] === void 0) {
+                return;
+              }
+              if (handleDelete(editor, itemName)) {
+                handled = true;
+              }
             });
             return handled;
           },
           Backspace: ({ editor }) => {
             let handled = false;
             this.options.listTypes.forEach(({ itemName, wrapperNames }) => {
-              if (editor.state.schema.nodes[itemName] === void 0) return;
-              if (handleBackspace(editor, itemName, wrapperNames)) handled = true;
+              if (editor.state.schema.nodes[itemName] === void 0) {
+                return;
+              }
+              if (handleBackspace(editor, itemName, wrapperNames)) {
+                handled = true;
+              }
             });
             return handled;
           },
           "Mod-Backspace": ({ editor }) => {
             let handled = false;
             this.options.listTypes.forEach(({ itemName, wrapperNames }) => {
-              if (editor.state.schema.nodes[itemName] === void 0) return;
-              if (handleBackspace(editor, itemName, wrapperNames)) handled = true;
+              if (editor.state.schema.nodes[itemName] === void 0) {
+                return;
+              }
+              if (handleBackspace(editor, itemName, wrapperNames)) {
+                handled = true;
+              }
             });
             return handled;
-          },
-          Tab: ({ editor }) => {
-            for (const { itemName, wrapperNames } of this.options.listTypes) {
-              if (editor.state.schema.nodes[itemName] === void 0) continue;
-              if (handleTab(editor, itemName, wrapperNames)) return true;
-            }
-            return false;
           }
         };
       }
     });
-    var ORDERED_LIST_ITEM_REGEX = new RegExp(`^(\\s*)(${ORDERED_LIST_MARKER_PATTERN})([.)])\\s+(.*)$`);
-    function matchOrderedListItemLine(line4) {
-      const match = line4.match(ORDERED_LIST_ITEM_REGEX);
-      if (!match) return;
-      const [, , marker] = match;
-      if (/^\d+$/.test(marker) || detectMarkerType(marker)) return match;
-    }
+    var import_core13 = require_dist9();
+    var import_state = require_state();
+    var import_core10 = require_dist9();
+    var ORDERED_LIST_ITEM_REGEX = new RegExp(
+      `^(\\s*)(${ORDERED_LIST_MARKER_PATTERN})([.)])\\s+(.*)$`
+    );
     var INDENTED_LINE_REGEX = /^\s/;
     var PARAGRAPH_INTERRUPTERS = {
       heading: /^#{1,6}(?:\s|$)/,
       bulletItem: /^[-+*]\s+/,
       codeFence: /^(?:```|~~~)/,
-      blockMath: /^\$\$/,
       thematicBreak: /^(?:(?:-[ \t]*){3,}|(?:_[ \t]*){3,}|(?:\*[ \t]*){3,})$/
     };
     function isOrderedListMarkerLine(line4) {
-      return matchOrderedListItemLine(line4.trimStart()) !== void 0;
+      return ORDERED_LIST_ITEM_REGEX.test(line4.trimStart());
     }
     function isBlockContentLine(line4) {
       const trimmedLine = line4.trimStart();
-      return PARAGRAPH_INTERRUPTERS.bulletItem.test(trimmedLine) || isOrderedListMarkerLine(trimmedLine) || PARAGRAPH_INTERRUPTERS.heading.test(trimmedLine) || PARAGRAPH_INTERRUPTERS.thematicBreak.test(trimmedLine) && !trimmedLine.startsWith("-") || /^>\s?/.test(trimmedLine) || PARAGRAPH_INTERRUPTERS.codeFence.test(trimmedLine) || PARAGRAPH_INTERRUPTERS.blockMath.test(trimmedLine);
+      return PARAGRAPH_INTERRUPTERS.bulletItem.test(trimmedLine) || isOrderedListMarkerLine(trimmedLine) || PARAGRAPH_INTERRUPTERS.heading.test(trimmedLine) || // dash breaks are excluded: "---" directly below paragraph text is a
+      // setext heading underline, not a thematic break
+      PARAGRAPH_INTERRUPTERS.thematicBreak.test(trimmedLine) && !trimmedLine.startsWith("-") || // oxlint-disable-next-line prefer-string-starts-ends-with
+      /^>\s?/.test(trimmedLine) || PARAGRAPH_INTERRUPTERS.codeFence.test(trimmedLine);
     }
     function interruptsLazyContinuation(line4) {
       return Object.values(PARAGRAPH_INTERRUPTERS).some((pattern) => pattern.test(line4));
@@ -22344,8 +22242,10 @@ var require_dist22 = __commonJS({
       let consumed = 0;
       while (currentLineIndex < lines.length) {
         const line4 = lines[currentLineIndex];
-        const match = matchOrderedListItemLine(line4);
-        if (!match) break;
+        const match = line4.match(ORDERED_LIST_ITEM_REGEX);
+        if (!match) {
+          break;
+        }
         const [, indent2, marker, _separator, content2] = match;
         const indentLevel = indent2.length;
         const number2 = parseInt(marker, 10);
@@ -22357,7 +22257,10 @@ var require_dist22 = __commonJS({
         let sawBlankLine = false;
         while (nextLineIndex < lines.length) {
           const nextLine = lines[nextLineIndex];
-          if (matchOrderedListItemLine(nextLine)) break;
+          const nextMatch = nextLine.match(ORDERED_LIST_ITEM_REGEX);
+          if (nextMatch) {
+            break;
+          }
           if (nextLine.trim() === "") {
             itemLines.push(nextLine);
             itemContentLines.push("");
@@ -22370,7 +22273,9 @@ var require_dist22 = __commonJS({
             itemContentLines.push(nextLine.slice(Math.min(leadingWhitespace, contentIndent)));
             nextLineIndex += 1;
           } else {
-            if (sawBlankLine || interruptsLazyContinuation(nextLine)) break;
+            if (sawBlankLine || interruptsLazyContinuation(nextLine)) {
+              break;
+            }
             itemLines.push(nextLine);
             itemContentLines.push(nextLine);
             nextLineIndex += 1;
@@ -22389,32 +22294,41 @@ var require_dist22 = __commonJS({
       }
       return [listItems, consumed];
     }
-    var PLAIN_TEXT_ORDERED_LIST_LINE_REGEX = new RegExp(`^(${ORDERED_LIST_MARKER_PATTERN})([.)])\\s+(.+)$`);
+    var PLAIN_TEXT_ORDERED_LIST_LINE_REGEX = new RegExp(
+      `^(${ORDERED_LIST_MARKER_PATTERN})([.)])\\s+(.+)$`
+    );
     function parsePlainTextOrderedListPaste(text) {
       const lines = text.split("\n").filter((l) => l.trim().length > 0);
-      if (lines.length === 0) return null;
+      if (lines.length === 0) {
+        return null;
+      }
       const parsedItems = [];
       for (const line4 of lines) {
         const match = line4.trim().match(PLAIN_TEXT_ORDERED_LIST_LINE_REGEX);
-        if (!match) return null;
+        if (!match) {
+          return null;
+        }
         parsedItems.push({
           marker: match[1],
           content: match[3]
         });
       }
-      if (!areOrderedListMarkersSequential(parsedItems.map((item) => item.marker))) return null;
+      const markers = parsedItems.map((item) => item.marker);
+      if (!areOrderedListMarkersSequential(markers)) {
+        return null;
+      }
+      const attrs = buildOrderedListAttrsFromMarker(parsedItems[0].marker);
       return {
         type: "orderedList",
-        attrs: buildOrderedListAttrsFromMarker(parsedItems[0].marker),
+        attrs,
         content: parsedItems.map((item) => ({
           type: "listItem",
-          content: [{
-            type: "paragraph",
-            content: [{
-              type: "text",
-              text: item.content
-            }]
-          }]
+          content: [
+            {
+              type: "paragraph",
+              content: [{ type: "text", text: item.content }]
+            }
+          ]
         }))
       };
     }
@@ -22427,11 +22341,13 @@ var require_dist22 = __commonJS({
           const { paragraphLines, blockLines } = splitItemContent(item.contentLines);
           const mainText = paragraphLines.join("\n").trim();
           const tokens = [];
-          if (mainText) tokens.push({
-            type: "paragraph",
-            raw: mainText,
-            tokens: lexer.inlineTokens(mainText)
-          });
+          if (mainText) {
+            tokens.push({
+              type: "paragraph",
+              raw: mainText,
+              tokens: lexer.inlineTokens(mainText)
+            });
+          }
           const additionalContent = blockLines.join("\n").trim();
           if (additionalContent) {
             const blockTokens = lexer.blockTokens(additionalContent);
@@ -22444,7 +22360,8 @@ var require_dist22 = __commonJS({
             lookAheadIndex += 1;
           }
           if (nestedItems.length > 0) {
-            const nestedListItems = buildNestedStructure(nestedItems, Math.min(...nestedItems.map((nestedItem) => nestedItem.indent)), lexer);
+            const nextIndent = Math.min(...nestedItems.map((nestedItem) => nestedItem.indent));
+            const nestedListItems = buildNestedStructure(nestedItems, nextIndent, lexer);
             tokens.push({
               type: "list",
               ordered: true,
@@ -22460,76 +22377,52 @@ var require_dist22 = __commonJS({
             tokens
           });
           currentIndex = lookAheadIndex;
-        } else currentIndex += 1;
+        } else {
+          currentIndex += 1;
+        }
       }
       return result;
     }
     function parseListItems(items, helpers) {
       return items.map((item) => {
-        if (item.type !== "list_item") return helpers.parseChildren([item])[0];
+        if (item.type !== "list_item") {
+          return helpers.parseChildren([item])[0];
+        }
         const content2 = [];
-        if (item.tokens && item.tokens.length > 0) item.tokens.forEach((itemToken) => {
-          if (itemToken.type === "paragraph" || itemToken.type === "list" || itemToken.type === "blockquote" || itemToken.type === "code") content2.push(...helpers.parseChildren([itemToken]));
-          else if (itemToken.type === "text" && itemToken.tokens) {
-            const inlineContent = helpers.parseChildren([itemToken]);
-            content2.push({
-              type: "paragraph",
-              content: inlineContent
-            });
-          } else {
-            const parsed = helpers.parseChildren([itemToken]);
-            if (parsed.length > 0) content2.push(...parsed);
-          }
-        });
+        if (item.tokens && item.tokens.length > 0) {
+          item.tokens.forEach((itemToken) => {
+            if (itemToken.type === "paragraph" || itemToken.type === "list" || itemToken.type === "blockquote" || itemToken.type === "code") {
+              content2.push(...helpers.parseChildren([itemToken]));
+            } else if (itemToken.type === "text" && itemToken.tokens) {
+              const inlineContent = helpers.parseChildren([itemToken]);
+              content2.push({
+                type: "paragraph",
+                content: inlineContent
+              });
+            } else {
+              const parsed = helpers.parseChildren([itemToken]);
+              if (parsed.length > 0) {
+                content2.push(...parsed);
+              }
+            }
+          });
+        }
         return {
           type: "listItem",
           content: content2
         };
       });
     }
-    var ORDERED_LIST_SCAN_WINDOW = 64;
-    function takeLines(source, max) {
-      const lines = [];
-      let start = 0;
-      while (lines.length < max) {
-        const lineEnd2 = source.indexOf("\n", start);
-        if (lineEnd2 === -1) {
-          lines.push(source.slice(start));
-          return lines;
-        }
-        lines.push(source.slice(start, lineEnd2));
-        start = lineEnd2 + 1;
-      }
-      return lines;
-    }
-    function collectOrderedListItemsFromSource(source) {
-      const firstLineEnd = source.indexOf("\n");
-      if (!matchOrderedListItemLine(firstLineEnd === -1 ? source : source.slice(0, firstLineEnd))) return [
-        [],
-        0,
-        []
-      ];
-      let windowSize = ORDERED_LIST_SCAN_WINDOW;
-      let lines = takeLines(source, windowSize);
-      let collected = collectOrderedListItems(lines);
-      while (collected[1] === lines.length && lines.length === windowSize) {
-        windowSize *= 2;
-        lines = takeLines(source, windowSize);
-        collected = collectOrderedListItems(lines);
-      }
-      return [
-        collected[0],
-        collected[1],
-        lines
-      ];
-    }
-    var ListItemName = "listItem";
-    var TextStyleName = "textStyle";
+    var ListItemName2 = "listItem";
+    var TextStyleName2 = "textStyle";
     var orderedListInputRegex = /^(\d+)\.\s$/;
     function cssListStyleTypeToHtmlType(style2) {
       const match = style2.match(/list-style-type\s*:\s*([^;]+)/i);
-      if (!match) return null;
-      switch (match[1].trim().toLowerCase()) {
+      if (!match) {
+        return null;
+      }
+      const cssValue = match[1].trim().toLowerCase();
+      switch (cssValue) {
         case "upper-roman":
           return "I";
         case "lower-roman":
@@ -22544,7 +22437,7 @@ var require_dist22 = __commonJS({
           return null;
       }
     }
-    var OrderedList2 = _tiptap_core.Node.create({
+    var OrderedList2 = import_core10.Node.create({
       name: "orderedList",
       addOptions() {
         return {
@@ -22570,18 +22463,24 @@ var require_dist22 = __commonJS({
             default: null,
             parseHTML: (element) => {
               const htmlType = element.getAttribute("type");
-              if (htmlType) return htmlType;
+              if (htmlType) {
+                return htmlType;
+              }
               const style2 = element.getAttribute("style");
               if (style2) {
                 const mappedFromOl = cssListStyleTypeToHtmlType(style2);
-                if (mappedFromOl) return mappedFromOl;
+                if (mappedFromOl) {
+                  return mappedFromOl;
+                }
               }
               const firstLi = element.querySelector("li");
               if (firstLi) {
                 const liStyle = firstLi.getAttribute("style");
                 if (liStyle) {
                   const mappedFromLi = cssListStyleTypeToHtmlType(liStyle);
-                  if (mappedFromLi) return mappedFromLi;
+                  if (mappedFromLi) {
+                    return mappedFromLi;
+                  }
                 }
               }
               return null;
@@ -22590,123 +22489,165 @@ var require_dist22 = __commonJS({
         };
       },
       parseHTML() {
-        return [{ tag: "ol" }];
+        return [
+          {
+            tag: "ol"
+          }
+        ];
       },
       renderHTML({ HTMLAttributes }) {
         const { start, type, ...attributesWithoutType } = HTMLAttributes;
-        const attrs = (0, _tiptap_core.mergeAttributes)(this.options.HTMLAttributes, attributesWithoutType);
-        if (start !== 1) attrs.start = start;
-        if (type && type !== "1") attrs.type = type;
-        return [
-          "ol",
-          attrs,
-          0
-        ];
+        const attrs = (0, import_core10.mergeAttributes)(this.options.HTMLAttributes, attributesWithoutType);
+        if (start !== 1) {
+          attrs.start = start;
+        }
+        if (type && type !== "1") {
+          attrs.type = type;
+        }
+        return ["ol", attrs, 0];
       },
       markdownTokenName: "list",
       parseMarkdown: (token, helpers) => {
-        if (token.type !== "list" || !token.ordered) return [];
+        if (token.type !== "list" || !token.ordered) {
+          return [];
+        }
         const startValue = token.start || 1;
         const typeValue = token.typeMarker;
         const content2 = token.items ? parseListItems(token.items, helpers) : [];
         const attrs = {};
-        if (startValue !== 1) attrs.start = startValue;
-        if (typeValue) attrs.type = typeValue;
-        if (Object.keys(attrs).length > 0) return {
-          type: "orderedList",
-          attrs,
-          content: content2
-        };
+        if (startValue !== 1) {
+          attrs.start = startValue;
+        }
+        if (typeValue) {
+          attrs.type = typeValue;
+        }
+        if (Object.keys(attrs).length > 0) {
+          return {
+            type: "orderedList",
+            attrs,
+            content: content2
+          };
+        }
         return {
           type: "orderedList",
           content: content2
         };
       },
       renderMarkdown: (node, h23) => {
-        if (!node.content) return "";
+        if (!node.content) {
+          return "";
+        }
         return h23.renderChildren(node.content, "\n");
       },
       markdownTokenizer: {
         name: "orderedList",
         level: "block",
+        // marked already breaks paragraphs before a start-of-line list marker. It
+        // probes this with `src.slice(1)`, so any marker it surfaces here is
+        // mid-line (like the "216)" in "(216) 555-1234") and must not start a list.
+        // We still define the callback so marked does not fall back to probing
+        // `tokenize`, which would re-introduce the mid-line split.
         start: () => -1,
         tokenize: (src, _tokens, lexer) => {
-          var _listItems$, _listItems$2;
-          const [listItems, consumed, lines] = collectOrderedListItemsFromSource(src);
-          if (listItems.length === 0) return;
+          var _a2, _b;
+          const lines = src.split("\n");
+          const [listItems, consumed] = collectOrderedListItems(lines);
+          if (listItems.length === 0) {
+            return void 0;
+          }
           const items = buildNestedStructure(listItems, listItems[0].indent, lexer);
-          if (items.length === 0) return;
+          if (items.length === 0) {
+            return void 0;
+          }
+          const startValue = ((_a2 = listItems[0]) == null ? void 0 : _a2.number) || 1;
+          const typeMarker = (_b = listItems[0]) == null ? void 0 : _b.type;
           return {
             type: "list",
             ordered: true,
-            start: ((_listItems$ = listItems[0]) === null || _listItems$ === void 0 ? void 0 : _listItems$.number) || 1,
-            typeMarker: (_listItems$2 = listItems[0]) === null || _listItems$2 === void 0 ? void 0 : _listItems$2.type,
+            start: startValue,
+            typeMarker,
             items,
             raw: lines.slice(0, consumed).join("\n")
           };
         }
       },
-      markdownOptions: { indentsContent: true },
+      markdownOptions: {
+        indentsContent: true
+      },
       addCommands() {
-        return { toggleOrderedList: () => ({ commands, chain }) => {
-          if (this.options.keepAttributes) return chain().toggleList(this.name, this.options.itemTypeName, this.options.keepMarks).updateAttributes(ListItemName, this.editor.getAttributes(TextStyleName)).run();
-          return commands.toggleList(this.name, this.options.itemTypeName, this.options.keepMarks);
-        } };
+        return {
+          toggleOrderedList: () => ({ commands: commands2, chain }) => {
+            if (this.options.keepAttributes) {
+              return chain().toggleList(this.name, this.options.itemTypeName, this.options.keepMarks).updateAttributes(ListItemName2, this.editor.getAttributes(TextStyleName2)).run();
+            }
+            return commands2.toggleList(this.name, this.options.itemTypeName, this.options.keepMarks);
+          }
+        };
       },
       addKeyboardShortcuts() {
-        return { "Mod-Shift-7": () => this.editor.commands.toggleOrderedList() };
+        return {
+          "Mod-Shift-7": () => this.editor.commands.toggleOrderedList()
+        };
       },
       addProseMirrorPlugins() {
-        return [new _tiptap_pm_state.Plugin({ props: { handlePaste: (view, event) => {
-          var _event$clipboardData, _event$clipboardData2;
-          const html2 = (_event$clipboardData = event.clipboardData) === null || _event$clipboardData === void 0 ? void 0 : _event$clipboardData.getData("text/html");
-          if (html2 === null || html2 === void 0 ? void 0 : html2.trim()) return false;
-          const text = (_event$clipboardData2 = event.clipboardData) === null || _event$clipboardData2 === void 0 ? void 0 : _event$clipboardData2.getData("text/plain");
-          if (!text) return false;
-          const orderedListContent = parsePlainTextOrderedListPaste(text);
-          if (!orderedListContent) return false;
-          try {
-            const orderedListNode = view.state.schema.nodeFromJSON(orderedListContent);
-            const tr = view.state.tr.replaceSelectionWith(orderedListNode);
-            view.dispatch(tr);
-            return true;
-          } catch {
-            return false;
-          }
-        } } })];
+        return [
+          new import_state.Plugin({
+            props: {
+              handlePaste: (view, event) => {
+                var _a2, _b;
+                const html2 = (_a2 = event.clipboardData) == null ? void 0 : _a2.getData("text/html");
+                if (html2 == null ? void 0 : html2.trim()) {
+                  return false;
+                }
+                const text = (_b = event.clipboardData) == null ? void 0 : _b.getData("text/plain");
+                if (!text) {
+                  return false;
+                }
+                const orderedListContent = parsePlainTextOrderedListPaste(text);
+                if (!orderedListContent) {
+                  return false;
+                }
+                try {
+                  const orderedListNode = view.state.schema.nodeFromJSON(orderedListContent);
+                  const tr = view.state.tr.replaceSelectionWith(orderedListNode);
+                  view.dispatch(tr);
+                  return true;
+                } catch {
+                  return false;
+                }
+              }
+            }
+          })
+        ];
       },
       addInputRules() {
         const joinPredicate = (match, node) => {
-          return (!node.attrs.type || node.attrs.type === "1") && node.childCount + node.attrs.start === +match[1];
+          const hasDefaultType = !node.attrs.type || node.attrs.type === "1";
+          return hasDefaultType && node.childCount + node.attrs.start === +match[1];
         };
-        let inputRule = (0, _tiptap_core.wrappingInputRule)({
+        let inputRule = (0, import_core10.wrappingInputRule)({
           find: orderedListInputRegex,
           type: this.type,
           getAttributes: (match) => ({ start: +match[1] }),
           joinPredicate
         });
-        if (this.options.keepMarks || this.options.keepAttributes) inputRule = (0, _tiptap_core.wrappingInputRule)({
-          find: orderedListInputRegex,
-          type: this.type,
-          keepMarks: this.options.keepMarks,
-          keepAttributes: this.options.keepAttributes,
-          getAttributes: (match) => ({
-            start: +match[1],
-            ...this.editor.getAttributes(TextStyleName)
-          }),
-          joinPredicate,
-          editor: this.editor
-        });
+        if (this.options.keepMarks || this.options.keepAttributes) {
+          inputRule = (0, import_core10.wrappingInputRule)({
+            find: orderedListInputRegex,
+            type: this.type,
+            keepMarks: this.options.keepMarks,
+            keepAttributes: this.options.keepAttributes,
+            getAttributes: (match) => ({ start: +match[1], ...this.editor.getAttributes(TextStyleName2) }),
+            joinPredicate,
+            editor: this.editor
+          });
+        }
         return [inputRule];
       }
     });
+    var import_core11 = require_dist9();
     var inputRegex = /^\s*(\[([( |x])?\])\s$/;
-    var visuallyHiddenStyle = "position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0";
-    var getCheckboxLabel = (node, checked, a11y) => {
-      var _a11y$checkboxLabel;
-      return (a11y === null || a11y === void 0 || (_a11y$checkboxLabel = a11y.checkboxLabel) === null || _a11y$checkboxLabel === void 0 ? void 0 : _a11y$checkboxLabel.call(a11y, node, checked)) || `Task item checkbox for ${node.textContent || "empty task item"}`;
-    };
-    var TaskItem = _tiptap_core.Node.create({
+    var TaskItem = import_core11.Node.create({
       name: "taskItem",
       addOptions() {
         return {
@@ -22721,36 +22662,43 @@ var require_dist22 = __commonJS({
       },
       defining: true,
       addAttributes() {
-        return { checked: {
-          default: false,
-          keepOnSplit: false,
-          parseHTML: (element) => {
-            const dataChecked = element.getAttribute("data-checked");
-            return dataChecked === "" || dataChecked === "true";
-          },
-          renderHTML: (attributes) => ({ "data-checked": attributes.checked })
-        } };
+        return {
+          checked: {
+            default: false,
+            keepOnSplit: false,
+            parseHTML: (element) => {
+              const dataChecked = element.getAttribute("data-checked");
+              return dataChecked === "" || dataChecked === "true";
+            },
+            renderHTML: (attributes) => ({
+              "data-checked": attributes.checked
+            })
+          }
+        };
       },
       parseHTML() {
-        return [{
-          tag: `li[data-type="${this.name}"]`,
-          priority: 51,
-          contentElement: (element) => {
-            var _element$querySelecto;
-            return (_element$querySelecto = element.querySelector("div")) !== null && _element$querySelecto !== void 0 ? _element$querySelecto : element;
+        return [
+          {
+            tag: `li[data-type="${this.name}"]`,
+            priority: 51
           }
-        }];
+        ];
       },
       renderHTML({ node, HTMLAttributes }) {
         return [
           "li",
-          (0, _tiptap_core.mergeAttributes)(this.options.HTMLAttributes, HTMLAttributes, { "data-type": this.name }),
+          (0, import_core11.mergeAttributes)(this.options.HTMLAttributes, HTMLAttributes, {
+            "data-type": this.name
+          }),
           [
             "label",
-            ["input", {
-              type: "checkbox",
-              checked: node.attrs.checked ? "checked" : null
-            }],
+            [
+              "input",
+              {
+                type: "checkbox",
+                checked: node.attrs.checked ? "checked" : null
+              }
+            ],
             ["span"]
           ],
           ["div", 0]
@@ -22758,9 +22706,13 @@ var require_dist22 = __commonJS({
       },
       parseMarkdown: (token, h23) => {
         const content2 = [];
-        if (token.tokens && token.tokens.length > 0) content2.push(h23.createNode("paragraph", {}, h23.parseInline(token.tokens)));
-        else if (token.text) content2.push(h23.createNode("paragraph", {}, [h23.createNode("text", { text: token.text })]));
-        else content2.push(h23.createNode("paragraph", {}, []));
+        if (token.tokens && token.tokens.length > 0) {
+          content2.push(h23.createNode("paragraph", {}, h23.parseInline(token.tokens)));
+        } else if (token.text) {
+          content2.push(h23.createNode("paragraph", {}, [h23.createNode("text", { text: token.text })]));
+        } else {
+          content2.push(h23.createNode("paragraph", {}, []));
+        }
         if (token.nestedTokens && token.nestedTokens.length > 0) {
           const nestedContent = h23.parseChildren(token.nestedTokens);
           content2.push(...nestedContent);
@@ -22768,12 +22720,15 @@ var require_dist22 = __commonJS({
         return h23.createNode("taskItem", { checked: token.checked || false }, content2);
       },
       renderMarkdown: (node, h23) => {
-        var _node$attrs;
-        const prefix = `- [${((_node$attrs = node.attrs) === null || _node$attrs === void 0 ? void 0 : _node$attrs.checked) ? "x" : " "}] `;
-        return (0, _tiptap_core.renderNestedMarkdownContent)(node, h23, prefix, void 0, { indentMainContent: true });
+        var _a2;
+        const checkedChar = ((_a2 = node.attrs) == null ? void 0 : _a2.checked) ? "x" : " ";
+        const prefix = `- [${checkedChar}] `;
+        return (0, import_core11.renderNestedMarkdownContent)(node, h23, prefix);
       },
       addExtensions() {
-        if (!this.options.nested) return [];
+        if (!this.options.nested) {
+          return [];
+        }
         return [createBranchingListDeleteKeymap(this.name, [this.options.taskListTypeName])];
       },
       addKeyboardShortcuts() {
@@ -22781,7 +22736,9 @@ var require_dist22 = __commonJS({
           Enter: () => this.editor.commands.splitListItem(this.name),
           "Shift-Tab": () => this.editor.commands.liftListItem(this.name)
         };
-        if (!this.options.nested) return shortcuts;
+        if (!this.options.nested) {
+          return shortcuts;
+        }
         return {
           ...shortcuts,
           Tab: () => this.editor.commands.sinkListItem(this.name)
@@ -22794,11 +22751,9 @@ var require_dist22 = __commonJS({
           const checkboxStyler = document.createElement("span");
           const checkbox = document.createElement("input");
           const content2 = document.createElement("div");
-          checkboxStyler.style.cssText = visuallyHiddenStyle;
           const updateA11Y = (currentNode) => {
-            const label = getCheckboxLabel(currentNode, currentNode.attrs.checked, this.options.a11y);
-            checkbox.setAttribute("aria-label", label);
-            checkboxStyler.textContent = label;
+            var _a2, _b;
+            checkbox.ariaLabel = ((_b = (_a2 = this.options.a11y) == null ? void 0 : _a2.checkboxLabel) == null ? void 0 : _b.call(_a2, currentNode, checkbox.checked)) || `Task item checkbox for ${currentNode.textContent || "empty task item"}`;
           };
           updateA11Y(node);
           checkboxWrapper.contentEditable = "false";
@@ -22810,18 +22765,24 @@ var require_dist22 = __commonJS({
               return;
             }
             const { checked } = event.target;
-            if (editor.isEditable && typeof getPos2 === "function") editor.chain().focus(void 0, { scrollIntoView: false }).command(({ tr }) => {
-              const position = getPos2();
-              if (typeof position !== "number") return false;
-              const currentNode = tr.doc.nodeAt(position);
-              tr.setNodeMarkup(position, void 0, {
-                ...currentNode === null || currentNode === void 0 ? void 0 : currentNode.attrs,
-                checked
-              });
-              return true;
-            }).run();
+            if (editor.isEditable && typeof getPos2 === "function") {
+              editor.chain().focus(void 0, { scrollIntoView: false }).command(({ tr }) => {
+                const position = getPos2();
+                if (typeof position !== "number") {
+                  return false;
+                }
+                const currentNode = tr.doc.nodeAt(position);
+                tr.setNodeMarkup(position, void 0, {
+                  ...currentNode == null ? void 0 : currentNode.attrs,
+                  checked
+                });
+                return true;
+              }).run();
+            }
             if (!editor.isEditable && this.options.onReadOnlyChecked) {
-              if (!this.options.onReadOnlyChecked(node, checked)) checkbox.checked = !checkbox.checked;
+              if (!this.options.onReadOnlyChecked(node, checked)) {
+                checkbox.checked = !checkbox.checked;
+              }
             }
           });
           Object.entries(this.options.HTMLAttributes).forEach(([key2, value]) => {
@@ -22839,25 +22800,35 @@ var require_dist22 = __commonJS({
             dom: listItem,
             contentDOM: content2,
             update: (updatedNode) => {
-              if (updatedNode.type !== this.type) return false;
+              if (updatedNode.type !== this.type) {
+                return false;
+              }
               listItem.dataset.checked = updatedNode.attrs.checked;
               checkbox.checked = updatedNode.attrs.checked;
               updateA11Y(updatedNode);
               const extensionAttributes = editor.extensionManager.attributes;
-              const newHTMLAttributes = (0, _tiptap_core.getRenderedAttributes)(updatedNode, extensionAttributes);
+              const newHTMLAttributes = (0, import_core11.getRenderedAttributes)(updatedNode, extensionAttributes);
               const newKeys = new Set(Object.keys(newHTMLAttributes));
               const staticAttrs = this.options.HTMLAttributes;
               prevRenderedAttributeKeys.forEach((key2) => {
                 if (!newKeys.has(key2)) {
-                  if (key2 in staticAttrs) listItem.setAttribute(key2, staticAttrs[key2]);
-                  else listItem.removeAttribute(key2);
+                  if (key2 in staticAttrs) {
+                    listItem.setAttribute(key2, staticAttrs[key2]);
+                  } else {
+                    listItem.removeAttribute(key2);
+                  }
                 }
               });
               Object.entries(newHTMLAttributes).forEach(([key2, value]) => {
                 if (value === null || value === void 0) {
-                  if (key2 in staticAttrs) listItem.setAttribute(key2, staticAttrs[key2]);
-                  else listItem.removeAttribute(key2);
-                } else listItem.setAttribute(key2, value);
+                  if (key2 in staticAttrs) {
+                    listItem.setAttribute(key2, staticAttrs[key2]);
+                  } else {
+                    listItem.removeAttribute(key2);
+                  }
+                } else {
+                  listItem.setAttribute(key2, value);
+                }
               });
               prevRenderedAttributeKeys = newKeys;
               return true;
@@ -22866,14 +22837,19 @@ var require_dist22 = __commonJS({
         };
       },
       addInputRules() {
-        return [(0, _tiptap_core.wrappingInputRule)({
-          find: inputRegex,
-          type: this.type,
-          getAttributes: (match) => ({ checked: match[match.length - 1] === "x" })
-        })];
+        return [
+          (0, import_core11.wrappingInputRule)({
+            find: inputRegex,
+            type: this.type,
+            getAttributes: (match) => ({
+              checked: match[match.length - 1] === "x"
+            })
+          })
+        ];
       }
     });
-    var TaskList2 = _tiptap_core.Node.create({
+    var import_core12 = require_dist9();
+    var TaskList2 = import_core12.Node.create({
       name: "taskList",
       addOptions() {
         return {
@@ -22886,15 +22862,17 @@ var require_dist22 = __commonJS({
         return `${this.options.itemTypeName}+`;
       },
       parseHTML() {
-        return [{
-          tag: `ul[data-type="${this.name}"]`,
-          priority: 51
-        }];
+        return [
+          {
+            tag: `ul[data-type="${this.name}"]`,
+            priority: 51
+          }
+        ];
       },
       renderHTML({ HTMLAttributes }) {
         return [
           "ul",
-          (0, _tiptap_core.mergeAttributes)(this.options.HTMLAttributes, HTMLAttributes, { "data-type": this.name }),
+          (0, import_core12.mergeAttributes)(this.options.HTMLAttributes, HTMLAttributes, { "data-type": this.name }),
           0
         ];
       },
@@ -22902,20 +22880,62 @@ var require_dist22 = __commonJS({
         return h23.createNode("taskList", {}, h23.parseChildren(token.items || []));
       },
       renderMarkdown: (node, h23) => {
-        if (!node.content) return "";
+        if (!node.content) {
+          return "";
+        }
         return h23.renderChildren(node.content, "\n");
       },
       markdownTokenizer: {
         name: "taskList",
         level: "block",
         start(src) {
-          var _src$match;
-          const index = (_src$match = src.match(/^\s*[-+*]\s+\[([ xX])\]\s+/)) === null || _src$match === void 0 ? void 0 : _src$match.index;
+          var _a2;
+          const index = (_a2 = src.match(/^\s*[-+*]\s+\[([ xX])\]\s+/)) == null ? void 0 : _a2.index;
           return index !== void 0 ? index : -1;
         },
         tokenize(src, tokens, lexer) {
           const parseTaskListContent = (content2) => {
-            const nestedResult = (0, _tiptap_core.parseIndentedBlocks)(content2, {
+            const nestedResult = (0, import_core12.parseIndentedBlocks)(
+              content2,
+              {
+                itemPattern: /^(\s*)([-+*])\s+\[([ xX])\]\s+(.*)$/,
+                extractItemData: (match) => ({
+                  indentLevel: match[1].length,
+                  mainContent: match[4],
+                  checked: match[3].toLowerCase() === "x"
+                }),
+                createToken: (data2, nestedTokens) => ({
+                  type: "taskItem",
+                  raw: "",
+                  mainContent: data2.mainContent,
+                  indentLevel: data2.indentLevel,
+                  checked: data2.checked,
+                  text: data2.mainContent,
+                  tokens: lexer.inlineTokens(data2.mainContent),
+                  nestedTokens
+                }),
+                // Allow recursive nesting
+                customNestedParser: parseTaskListContent
+              },
+              lexer
+            );
+            if (nestedResult) {
+              const taskListToken = {
+                type: "taskList",
+                raw: nestedResult.raw,
+                items: nestedResult.items
+              };
+              const remainder = content2.slice(nestedResult.raw.length);
+              if (remainder.trim()) {
+                return [taskListToken, ...lexer.blockTokens(remainder)];
+              }
+              return [taskListToken];
+            }
+            return lexer.blockTokens(content2);
+          };
+          const result = (0, import_core12.parseIndentedBlocks)(
+            src,
+            {
               itemPattern: /^(\s*)([-+*])\s+\[([ xX])\]\s+(.*)$/,
               extractItemData: (match) => ({
                 indentLevel: match[1].length,
@@ -22932,40 +22952,14 @@ var require_dist22 = __commonJS({
                 tokens: lexer.inlineTokens(data2.mainContent),
                 nestedTokens
               }),
+              // Use the recursive parser for nested content
               customNestedParser: parseTaskListContent
-            }, lexer);
-            if (nestedResult) {
-              const taskListToken = {
-                type: "taskList",
-                raw: nestedResult.raw,
-                items: nestedResult.items
-              };
-              const remainder = content2.slice(nestedResult.raw.length);
-              if (remainder.trim()) return [taskListToken, ...lexer.blockTokens(remainder)];
-              return [taskListToken];
-            }
-            return lexer.blockTokens(content2);
-          };
-          const result = (0, _tiptap_core.parseIndentedBlocks)(src, {
-            itemPattern: /^(\s*)([-+*])\s+\[([ xX])\]\s+(.*)$/,
-            extractItemData: (match) => ({
-              indentLevel: match[1].length,
-              mainContent: match[4],
-              checked: match[3].toLowerCase() === "x"
-            }),
-            createToken: (data2, nestedTokens) => ({
-              type: "taskItem",
-              raw: "",
-              mainContent: data2.mainContent,
-              indentLevel: data2.indentLevel,
-              checked: data2.checked,
-              text: data2.mainContent,
-              tokens: lexer.inlineTokens(data2.mainContent),
-              nestedTokens
-            }),
-            customNestedParser: parseTaskListContent
-          }, lexer);
-          if (!result) return;
+            },
+            lexer
+          );
+          if (!result) {
+            return void 0;
+          }
           return {
             type: "taskList",
             raw: result.raw,
@@ -22973,61 +22967,53 @@ var require_dist22 = __commonJS({
           };
         }
       },
-      markdownOptions: { indentsContent: true },
+      markdownOptions: {
+        indentsContent: true
+      },
       addCommands() {
-        return { toggleTaskList: () => ({ commands }) => {
-          return commands.toggleList(this.name, this.options.itemTypeName);
-        } };
+        return {
+          toggleTaskList: () => ({ commands: commands2 }) => {
+            return commands2.toggleList(this.name, this.options.itemTypeName);
+          }
+        };
       },
       addKeyboardShortcuts() {
-        return { "Mod-Shift-9": () => this.editor.commands.toggleTaskList() };
+        return {
+          "Mod-Shift-9": () => this.editor.commands.toggleTaskList()
+        };
       }
     });
-    var ListKit = _tiptap_core.Extension.create({
+    var ListKit = import_core13.Extension.create({
       name: "listKit",
       addExtensions() {
-        const extensions = [];
-        if (this.options.bulletList !== false) extensions.push(BulletList2.configure(this.options.bulletList));
-        if (this.options.listItem !== false) extensions.push(ListItem2.configure(this.options.listItem));
-        if (this.options.listKeymap !== false) extensions.push(ListKeymap2.configure(this.options.listKeymap));
-        if (this.options.orderedList !== false) extensions.push(OrderedList2.configure(this.options.orderedList));
-        if (this.options.taskItem !== false) extensions.push(TaskItem.configure(this.options.taskItem));
-        if (this.options.taskList !== false) extensions.push(TaskList2.configure(this.options.taskList));
-        return extensions;
+        const extensions2 = [];
+        if (this.options.bulletList !== false) {
+          extensions2.push(BulletList2.configure(this.options.bulletList));
+        }
+        if (this.options.listItem !== false) {
+          extensions2.push(ListItem2.configure(this.options.listItem));
+        }
+        if (this.options.listKeymap !== false) {
+          extensions2.push(ListKeymap2.configure(this.options.listKeymap));
+        }
+        if (this.options.orderedList !== false) {
+          extensions2.push(OrderedList2.configure(this.options.orderedList));
+        }
+        if (this.options.taskItem !== false) {
+          extensions2.push(TaskItem.configure(this.options.taskItem));
+        }
+        if (this.options.taskList !== false) {
+          extensions2.push(TaskList2.configure(this.options.taskList));
+        }
+        return extensions2;
       }
     });
-    exports.BulletList = BulletList2;
-    exports.ListItem = ListItem2;
-    exports.ListKeymap = ListKeymap2;
-    exports.ListKit = ListKit;
-    exports.ORDERED_LIST_MARKER_PATTERN = ORDERED_LIST_MARKER_PATTERN;
-    exports.OrderedList = OrderedList2;
-    exports.TaskItem = TaskItem;
-    exports.TaskList = TaskList2;
-    exports.areOrderedListMarkersSequential = areOrderedListMarkersSequential;
-    exports.buildOrderedListAttrsFromMarker = buildOrderedListAttrsFromMarker;
-    exports.bulletListInputRegex = bulletListInputRegex;
-    exports.detectMarkerType = detectMarkerType;
-    exports.getListMarker = getListMarker;
-    exports.inputRegex = inputRegex;
-    Object.defineProperty(exports, "listHelpers", {
-      enumerable: true,
-      get: function() {
-        return listHelpers_exports;
-      }
-    });
-    exports.markerToStart = markerToStart;
-    exports.orderedListInputRegex = orderedListInputRegex;
-    exports.parseListMarker = parseListMarker;
-    exports.parsePlainTextOrderedListPaste = parsePlainTextOrderedListPaste;
-    exports.toRoman = toRoman;
-    exports.toRomanUpper = toRomanUpper;
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/linkifyjs/dist/linkify.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/linkifyjs/dist/linkify.cjs
 var require_linkify = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/linkifyjs/dist/linkify.cjs"(exports) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/linkifyjs/dist/linkify.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     var encodedTlds = "aaa1rp3bb0ott3vie4c1le2ogado5udhabi7c0ademy5centure6ountant0s9o1tor4d0s1ult4e0g1ro2tna4f0l1rica5g0akhan5ency5i0g1rbus3force5tel5kdn3l0ibaba4pay4lfinanz6state5y2sace3tom5m0azon4ericanexpress7family11x2fam3ica3sterdam8nalytics7droid5quan4z2o0l2partments8p0le4q0uarelle8r0ab1mco4chi3my2pa2t0e3s0da2ia2sociates9t0hleta5torney7u0ction5di0ble3o3spost5thor3o0s4w0s2x0a2z0ure5ba0by2idu3namex4d1k2r0celona5laycard4s5efoot5gains6seball5ketball8uhaus5yern5b0c1t1va3cg1n2d1e0ats2uty4er2rlin4st0buy5t2f1g1h0arti5i0ble3d1ke2ng0o3o1z2j1lack0friday9ockbuster8g1omberg7ue3m0s1w2n0pparibas9o0ats3ehringer8fa2m1nd2o0k0ing5sch2tik2on4t1utique6x2r0adesco6idgestone9oadway5ker3ther5ussels7s1t1uild0ers6siness6y1zz3v1w1y1z0h3ca0b1fe2l0l1vinklein9m0era3p2non3petown5ital0one8r0avan4ds2e0er0s4s2sa1e1h1ino4t0ering5holic7ba1n1re3c1d1enter4o1rn3f0a1d2g1h0anel2nel4rity4se2t2eap3intai5ristmas6ome4urch5i0priani6rcle4sco3tadel4i0c2y3k1l0aims4eaning6ick2nic1que6othing5ud3ub0med6m1n1o0ach3des3ffee4llege4ogne5m0mbank4unity6pany2re3uter5sec4ndos3struction8ulting7tact3ractors9oking4l1p2rsica5untry4pon0s4rses6pa2r0edit0card4union9icket5own3s1uise0s6u0isinella9v1w1x1y0mru3ou3z2dad1nce3ta1e1ing3sun4y2clk3ds2e0al0er2s3gree4livery5l1oitte5ta3mocrat6ntal2ist5si0gn4v2hl2iamonds6et2gital5rect0ory7scount3ver5h2y2j1k1m1np2o0cs1tor4g1mains5t1wnload7rive4tv2ubai3pont4rban5vag2r2z2earth3t2c0o2deka3u0cation8e1g1mail3erck5nergy4gineer0ing9terprises10pson4quipment8r0icsson6ni3s0q1tate5t1u0rovision8s2vents5xchange6pert3osed4ress5traspace10fage2il1rwinds6th3mily4n0s2rm0ers5shion4t3edex3edback6rrari3ero6i0delity5o2lm2nal1nce1ial7re0stone6mdale6sh0ing5t0ness6j1k1lickr3ghts4r2orist4wers5y2m1o0o0d1tball6rd1ex2sale4um3undation8x2r0ee1senius7l1ogans4ntier7tr2ujitsu5n0d2rniture7tbol5yi3ga0l0lery3o1up4me0s3p1rden4y2b0iz3d0n2e0a1nt0ing5orge5f1g0ee3h1i0ft0s3ves2ing5l0ass3e1obal2o4m0ail3bh2o1x2n1odaddy5ld0point6f2odyear5g0le4p1t1v2p1q1r0ainger5phics5tis4een3ipe3ocery4up4s1t1u0cci3ge2ide2tars5ru3w1y2hair2mburg5ngout5us3bo2dfc0bank7ealth0care8lp1sinki6re1mes5iphop4samitsu7tachi5v2k0t2m1n1ockey4ldings5iday5medepot5goods5s0ense7nda3rse3spital5t0ing5t0els3mail5use3w2r1sbc3t1u0ghes5yatt3undai7ibm2cbc2e1u2d1e0ee3fm2kano4l1m0amat4db2mo0bilien9n0c1dustries8finiti5o2g1k1stitute6urance4e4t0ernational10uit4vestments10o1piranga7q1r0ish4s0maili5t0anbul7t0au2v3jaguar4va3cb2e0ep2tzt3welry6io2ll2m0p2nj2o0bs1urg4t1y2p0morgan6rs3uegos6kaufen5ddi3e0rryhotels6properties14fh2g1h1i0a1ds2m1ndle4tchen5wi3m1n1oeln3matsu5sher5p0mg2n2r0d1ed3uokgroup8w1y0oto4z2la0caixa5mborghini8er3nd0rover6xess5salle5t0ino3robe5w0yer5b1c1ds2ease3clerc5frak4gal2o2xus4gbt3i0dl2fe0insurance9style7ghting6ke2lly3mited4o2ncoln4k2ve1ing5k1lc1p2oan0s3cker3us3l1ndon4tte1o3ve3pl0financial11r1s1t0d0a3u0ndbeck6xe1ury5v1y2ma0drid4if1son4keup4n0agement7go3p1rket0ing3s4riott5shalls7ttel5ba2c0kinsey7d1e0d0ia3et2lbourne7me1orial6n0u2rck0msd7g1h1iami3crosoft7l1ni1t2t0subishi9k1l0b1s2m0a2n1o0bi0le4da2e1i1m1nash3ey2ster5rmon3tgage6scow4to0rcycles9v0ie4p1q1r1s0d2t0n1r2u0seum3ic4v1w1x1y1z2na0b1goya4me2vy3ba2c1e0c1t0bank4flix4work5ustar5w0s2xt0direct7us4f0l2g0o2hk2i0co2ke1on3nja3ssan1y5l1o0kia3rton4w0ruz3tv4p1r0a1w2tt2u1yc2z2obi1server7ffice5kinawa6layan0group9lo3m0ega4ne1g1l0ine5oo2pen3racle3nge4g0anic5igins6saka4tsuka4t2vh3pa0ge2nasonic7ris2s1tners4s1y3y2ccw3e0t2f0izer5g1h0armacy6d1ilips5one2to0graphy6s4ysio5ics1tet2ures6d1n0g1k2oneer5zza4k1l0ace2y0station9umbing5s3m1n0c2ohl2ker3litie5rn2st3r0axi3ess3ime3o0d0uctions8f1gressive8mo2perties3y5tection8u0dential9s1t1ub2w0c2y2qa1pon3uebec3st5racing4dio4e0ad1lestate6tor2y4cipes5d0umbrella9hab3ise0n3t2liance6n0t0als5pair3ort3ublican8st0aurant8view0s5xroth6ich0ardli6oh3l1o1p2o0cks3deo3gers4om3s0vp3u0gby3hr2n2w0e2yukyu6sa0arland6fe0ty4kura4le1on3msclub4ung5ndvik0coromant12ofi4p1rl2s1ve2xo3b0i1s2c0b1haeffler7midt4olarships8ol3ule3warz5ience5ot3d1e0arch3t2cure1ity6ek2lect4ner3rvices6ven3w1x0y3fr2g1h0angrila6rp3ell3ia1ksha5oes2p0ping5uji3w3i0lk2na1gles5te3j1k0i0n2y0pe4l0ing4m0art3ile4n0cf3o0ccer3ial4ftbank4ware6hu2lar2utions7ng1y2y2pa0ce3ort2t3r0l2s1t0ada2ples4r1tebank4farm7c0group6ockholm6rage3e3ream4udio2y3yle4u0cks3pplies3y2ort5rf1gery5zuki5v1watch4iss4x1y0dney4stems6z2tab1ipei4lk2obao4rget4tamotors6r2too4x0i3c0i2d0k2eam2ch0nology8l1masek5nnis4va3f1g1h0d1eater2re6iaa2ckets5enda4ps2res2ol4j0maxx4x2k0maxx5l1m0all4n1o0day3kyo3ols3p1ray3shiba5tal3urs3wn2yota3s3r0ade1ing4ining5vel0ers0insurance16ust3v2t1ube2i1nes3shu4v0s2w1z2ua1bank3s2g1k1nicom3versity8o2ol2ps2s1y1z2va0cations7na1guard7c1e0gas3ntures6risign5m\xF6gensberater2ung14sicherung10t2g1i0ajes4deo3g1king4llas4n1p1rgin4sa1ion4va1o3laanderen9n1odka3lvo3te1ing3o2yage5u2wales2mart4ter4ng0gou5tch0es6eather0channel12b0cam3er2site5d0ding5ibo2r3f1hoswho6ien2ki2lliamhill9n0dows4e1ners6me2oodside6rk0s2ld3w2s1tc1f3xbox3erox4ihuan4n2xx2yz3yachts4hoo3maxun5ndex5e1odobashi7ga2kohama6u0tube6t1un3za0ppos4ra3ero3ip2m1one3uerich6w2";
@@ -24305,145 +24291,203 @@ var require_linkify = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/@tiptap/extension-link/dist/index.cjs
-var require_dist23 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/@tiptap/extension-link/dist/index.cjs"(exports) {
+// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-link/dist/index.cjs
+var require_dist21 = __commonJS({
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-link/dist/index.cjs"(exports, module2) {
+    "use strict";
     init_define_import_meta_env();
-    Object.defineProperties(exports, {
-      __esModule: { value: true },
-      [Symbol.toStringTag]: { value: "Module" }
+    var __defProp2 = Object.defineProperty;
+    var __getOwnPropDesc2 = Object.getOwnPropertyDescriptor;
+    var __getOwnPropNames2 = Object.getOwnPropertyNames;
+    var __hasOwnProp2 = Object.prototype.hasOwnProperty;
+    var __export2 = (target, all) => {
+      for (var name2 in all)
+        __defProp2(target, name2, { get: all[name2], enumerable: true });
+    };
+    var __copyProps2 = (to, from, except, desc) => {
+      if (from && typeof from === "object" || typeof from === "function") {
+        for (let key2 of __getOwnPropNames2(from))
+          if (!__hasOwnProp2.call(to, key2) && key2 !== except)
+            __defProp2(to, key2, { get: () => from[key2], enumerable: !(desc = __getOwnPropDesc2(from, key2)) || desc.enumerable });
+      }
+      return to;
+    };
+    var __toCommonJS2 = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
+    var index_exports = {};
+    __export2(index_exports, {
+      Link: () => Link2,
+      default: () => index_default,
+      isAllowedUri: () => isAllowedUri,
+      pasteRegex: () => pasteRegex
     });
-    var _tiptap_core = require_dist11();
-    var linkifyjs = require_linkify();
-    var _tiptap_pm_history = require_history();
-    var _tiptap_pm_state = require_state();
-    var _tiptap_pm_transform = require_transform();
+    module2.exports = __toCommonJS2(index_exports);
+    var import_core4 = require_dist9();
+    var import_linkifyjs3 = require_linkify();
+    var import_core = require_dist9();
+    var import_state = require_state();
+    var import_linkifyjs = require_linkify();
     var UNICODE_WHITESPACE_PATTERN = "[\0- \xA0\u1680\u180E\u2000-\u2029\u205F\u3000]";
     var UNICODE_WHITESPACE_REGEX = new RegExp(UNICODE_WHITESPACE_PATTERN);
     var UNICODE_WHITESPACE_REGEX_END = new RegExp(`${UNICODE_WHITESPACE_PATTERN}$`);
-    var UNICODE_WHITESPACE_REGEX_TRAILING = new RegExp(`${UNICODE_WHITESPACE_PATTERN}+$`);
     var UNICODE_WHITESPACE_REGEX_GLOBAL = new RegExp(UNICODE_WHITESPACE_PATTERN, "g");
-    function unlinkTrailingWhitespace(tr, range, type) {
-      var _rangeEnd$nodeBefore, _insertedText$match;
-      const rangeEnd2 = tr.doc.resolve(range.to);
-      if (!((_rangeEnd$nodeBefore = rangeEnd2.nodeBefore) === null || _rangeEnd$nodeBefore === void 0 ? void 0 : _rangeEnd$nodeBefore.isText)) return;
-      const trailingWhitespace = (_insertedText$match = tr.doc.textBetween(range.from, range.to, "\uFFFC", "\uFFFC").match(UNICODE_WHITESPACE_REGEX_TRAILING)) === null || _insertedText$match === void 0 ? void 0 : _insertedText$match[0];
-      if (!trailingWhitespace) return;
-      const whitespaceFrom = range.to - trailingWhitespace.length;
-      const linkMarks = (0, _tiptap_core.getMarksBetween)(whitespaceFrom, range.to, tr.doc).filter((item) => item.mark.type === type);
-      if (!linkMarks.length) return;
-      const { nodeAfter } = rangeEnd2;
-      if (!!nodeAfter && linkMarks.some((item) => item.mark.isInSet(nodeAfter.marks))) return;
-      const storedMarks = tr.storedMarks;
-      tr.removeMark(whitespaceFrom, range.to, type);
-      tr.setStoredMarks(storedMarks);
-      if (tr.selection.empty && tr.selection.from === range.to) tr.removeStoredMark(type);
-    }
     function isValidLinkStructure(tokens) {
-      if (tokens.length === 1) return tokens[0].isLink;
-      if (tokens.length === 3 && tokens[1].isLink) return ["()", "[]"].includes(tokens[0].value + tokens[2].value);
+      if (tokens.length === 1) {
+        return tokens[0].isLink;
+      }
+      if (tokens.length === 3 && tokens[1].isLink) {
+        return ["()", "[]"].includes(tokens[0].value + tokens[2].value);
+      }
       return false;
     }
     function autolink(options3) {
-      return new _tiptap_pm_state.Plugin({
-        key: new _tiptap_pm_state.PluginKey("autolink"),
+      return new import_state.Plugin({
+        key: new import_state.PluginKey("autolink"),
         appendTransaction: (transactions, oldState, newState) => {
           const docChanges = transactions.some((transaction) => transaction.docChanged) && !oldState.doc.eq(newState.doc);
-          const preventAutolink = transactions.some((transaction) => transaction.getMeta("preventAutolink"));
-          if (!docChanges || preventAutolink) return;
-          const { tr } = newState;
-          const transform = (0, _tiptap_core.combineTransactionSteps)(oldState.doc, [...transactions]);
-          if (!transactions.some(_tiptap_pm_history.isHistoryTransaction)) {
-            const insertedRanges = [];
-            transform.steps.forEach((step, index) => {
-              if (!(step instanceof _tiptap_pm_transform.ReplaceStep) || !step.slice.size) return;
-              const mapping = transform.mapping.slice(index + 1);
-              const from = mapping.map(step.from, 1);
-              const to = mapping.map(step.from + step.slice.size, -1);
-              if (from < to) insertedRanges.push({
-                from,
-                to
-              });
-            });
-            insertedRanges.sort((left, right) => right.to - left.to);
-            insertedRanges.forEach((range) => unlinkTrailingWhitespace(tr, range, options3.type));
+          const preventAutolink = transactions.some(
+            (transaction) => transaction.getMeta("preventAutolink")
+          );
+          if (!docChanges || preventAutolink) {
+            return;
           }
-          (0, _tiptap_core.getChangedRanges)(transform).forEach(({ newRange }) => {
-            const nodesInChangedRanges = (0, _tiptap_core.findChildrenInRange)(newState.doc, newRange, (node) => node.isTextblock);
+          const { tr } = newState;
+          const transform = (0, import_core.combineTransactionSteps)(oldState.doc, [...transactions]);
+          const changes = (0, import_core.getChangedRanges)(transform);
+          changes.forEach(({ newRange }) => {
+            const nodesInChangedRanges = (0, import_core.findChildrenInRange)(
+              newState.doc,
+              newRange,
+              (node) => node.isTextblock
+            );
             let textBlock;
             let textBeforeWhitespace;
             if (nodesInChangedRanges.length > 1) {
               textBlock = nodesInChangedRanges[0];
-              textBeforeWhitespace = newState.doc.textBetween(textBlock.pos, textBlock.pos + textBlock.node.nodeSize, void 0, " ");
+              textBeforeWhitespace = newState.doc.textBetween(
+                textBlock.pos,
+                textBlock.pos + textBlock.node.nodeSize,
+                void 0,
+                " "
+              );
             } else if (nodesInChangedRanges.length) {
               const endText = newState.doc.textBetween(newRange.from, newRange.to, " ", " ");
-              if (!UNICODE_WHITESPACE_REGEX_END.test(endText)) return;
+              if (!UNICODE_WHITESPACE_REGEX_END.test(endText)) {
+                return;
+              }
               textBlock = nodesInChangedRanges[0];
-              textBeforeWhitespace = newState.doc.textBetween(textBlock.pos, newRange.to, void 0, " ");
+              textBeforeWhitespace = newState.doc.textBetween(
+                textBlock.pos,
+                newRange.to,
+                void 0,
+                " "
+              );
             }
             if (textBlock && textBeforeWhitespace) {
               const wordsBeforeWhitespace = textBeforeWhitespace.split(UNICODE_WHITESPACE_REGEX).filter(Boolean);
-              if (wordsBeforeWhitespace.length <= 0) return false;
+              if (wordsBeforeWhitespace.length <= 0) {
+                return false;
+              }
               const lastWordBeforeSpace = wordsBeforeWhitespace[wordsBeforeWhitespace.length - 1];
               const lastWordAndBlockOffset = textBlock.pos + textBeforeWhitespace.lastIndexOf(lastWordBeforeSpace);
-              if (!lastWordBeforeSpace) return false;
-              const linksBeforeSpace = (0, linkifyjs.tokenize)(lastWordBeforeSpace).map((t2) => t2.toObject(options3.defaultProtocol));
-              if (!isValidLinkStructure(linksBeforeSpace)) return false;
+              if (!lastWordBeforeSpace) {
+                return false;
+              }
+              const linksBeforeSpace = (0, import_linkifyjs.tokenize)(lastWordBeforeSpace).map(
+                (t2) => t2.toObject(options3.defaultProtocol)
+              );
+              if (!isValidLinkStructure(linksBeforeSpace)) {
+                return false;
+              }
               linksBeforeSpace.filter((link) => link.isLink).map((link) => ({
                 ...link,
                 from: lastWordAndBlockOffset + link.start + 1,
                 to: lastWordAndBlockOffset + link.end + 1
               })).filter((link) => {
-                if (!newState.schema.marks.code) return true;
+                if (!newState.schema.marks.code) {
+                  return true;
+                }
                 return !newState.doc.rangeHasMark(link.from, link.to, newState.schema.marks.code);
               }).filter((link) => options3.validate(link.value)).filter((link) => options3.shouldAutoLink(link.value)).forEach((link) => {
-                if ((0, _tiptap_core.getMarksBetween)(link.from, link.to, newState.doc).some((item) => item.mark.type === options3.type)) return;
-                tr.addMark(link.from, link.to, options3.type.create({ href: link.href }));
+                if ((0, import_core.getMarksBetween)(link.from, link.to, newState.doc).some(
+                  (item) => item.mark.type === options3.type
+                )) {
+                  return;
+                }
+                tr.addMark(
+                  link.from,
+                  link.to,
+                  options3.type.create({
+                    href: link.href
+                  })
+                );
               });
             }
           });
-          if (!tr.steps.length) return;
+          if (!tr.steps.length) {
+            return;
+          }
           return tr;
         }
       });
     }
+    var import_core2 = require_dist9();
+    var import_state2 = require_state();
     function clickHandler(options3) {
-      return new _tiptap_pm_state.Plugin({
-        key: new _tiptap_pm_state.PluginKey("handleClickLink"),
-        props: { handleClick: (view, pos, event) => {
-          if (event.button !== 0) return false;
-          if (!view.editable) return false;
-          let link = null;
-          if (event.target instanceof HTMLAnchorElement) link = event.target;
-          else {
-            const target = event.target;
-            if (!target) return false;
-            const root = options3.editor.view.dom;
-            link = target.closest("a");
-            if (link && !root.contains(link)) link = null;
-          }
-          if (!link) return false;
-          let handled = false;
-          if (options3.enableClickSelection) handled = options3.editor.commands.extendMarkRange(options3.type.name);
-          if (options3.openOnClick) {
-            var _link$href, _link$target;
-            const attrs = (0, _tiptap_core.getAttributes)(view.state, options3.type.name);
-            const href = (_link$href = link.href) !== null && _link$href !== void 0 ? _link$href : attrs.href;
-            const target = (_link$target = link.target) !== null && _link$target !== void 0 ? _link$target : attrs.target;
-            if (href) {
-              window.open(href, target);
-              handled = true;
+      return new import_state2.Plugin({
+        key: new import_state2.PluginKey("handleClickLink"),
+        props: {
+          handleClick: (view, pos, event) => {
+            var _a2, _b;
+            if (event.button !== 0) {
+              return false;
             }
+            if (!view.editable) {
+              return false;
+            }
+            let link = null;
+            if (event.target instanceof HTMLAnchorElement) {
+              link = event.target;
+            } else {
+              const target = event.target;
+              if (!target) {
+                return false;
+              }
+              const root = options3.editor.view.dom;
+              link = target.closest("a");
+              if (link && !root.contains(link)) {
+                link = null;
+              }
+            }
+            if (!link) {
+              return false;
+            }
+            let handled = false;
+            if (options3.enableClickSelection) {
+              const commandResult = options3.editor.commands.extendMarkRange(options3.type.name);
+              handled = commandResult;
+            }
+            if (options3.openOnClick) {
+              const attrs = (0, import_core2.getAttributes)(view.state, options3.type.name);
+              const href = (_a2 = link.href) != null ? _a2 : attrs.href;
+              const target = (_b = link.target) != null ? _b : attrs.target;
+              if (href) {
+                window.open(href, target);
+                handled = true;
+              }
+            }
+            return handled;
           }
-          return handled;
-        } }
+        }
       });
     }
+    var import_core3 = require_dist9();
     var MARKDOWN_LINK_INPUT_REGEX = /\[([^[\]]+)\]\(((?:[^\s()]|\([^\s()]*\))+)(?:\s+(?:(["'])(.*?)\3|“(.*?)”|‘(.*?)’))?\)$/;
     var MARKDOWN_LINK_PASTE_REGEX = /\[([^[\]]+)\]\(((?:[^\s()]|\([^\s()]*\))+)(?:\s+(?:(["'])(.*?)\3|“(.*?)”|‘(.*?)’))?\)/g;
     function isEscaped(text, index) {
       let backslashes = 0;
-      for (let position = index - 1; position >= 0 && text[position] === "\\"; position -= 1) backslashes += 1;
+      for (let position = index - 1; position >= 0 && text[position] === "\\"; position -= 1) {
+        backslashes += 1;
+      }
       return backslashes % 2 === 1;
     }
     function isInsideCodeSpan(text, matchIndex) {
@@ -24463,28 +24507,37 @@ var require_dist23 = __commonJS({
           runLength += 1;
           index += 1;
         }
-        if (openRunLength === 0) openRunLength = runLength;
-        else if (runLength === openRunLength) openRunLength = 0;
+        if (openRunLength === 0) {
+          openRunLength = runLength;
+        } else if (runLength === openRunLength) {
+          openRunLength = 0;
+        }
       }
       return openRunLength > 0;
     }
     function isConvertibleLink(text, match, isAllowedHref) {
-      var _match$index, _match$index2;
+      var _a2, _b;
       const [, linkText, href] = match;
-      if ((match.index ? text[match.index - 1] : void 0) === "!" || isEscaped(text, (_match$index = match.index) !== null && _match$index !== void 0 ? _match$index : 0)) return false;
-      if (isInsideCodeSpan(text, (_match$index2 = match.index) !== null && _match$index2 !== void 0 ? _match$index2 : 0)) return false;
+      const characterBefore = match.index ? text[match.index - 1] : void 0;
+      if (characterBefore === "!" || isEscaped(text, (_a2 = match.index) != null ? _a2 : 0)) {
+        return false;
+      }
+      if (isInsideCodeSpan(text, (_b = match.index) != null ? _b : 0)) {
+        return false;
+      }
       return !!linkText.trim() && isAllowedHref(href);
     }
     function toRuleMatch(match) {
-      var _ref, _match$index3;
+      var _a2, _b;
       const [linkSyntax, linkText, href, , straightQuotedTitle, curlyDoubleTitle, curlySingleTitle] = match;
-      const title = (_ref = straightQuotedTitle !== null && straightQuotedTitle !== void 0 ? straightQuotedTitle : curlyDoubleTitle) !== null && _ref !== void 0 ? _ref : curlySingleTitle;
+      const title = (_a2 = straightQuotedTitle != null ? straightQuotedTitle : curlyDoubleTitle) != null ? _a2 : curlySingleTitle;
       return {
-        index: (_match$index3 = match.index) !== null && _match$index3 !== void 0 ? _match$index3 : 0,
+        index: (_b = match.index) != null ? _b : 0,
         text: linkSyntax,
         replaceWith: linkText,
         data: {
           href,
+          // an empty title ("") counts as no title, as in CommonMark
           title: title || null,
           markdown: true
         }
@@ -24494,70 +24547,94 @@ var require_dist23 = __commonJS({
       return a.index < b.index + b.text.length && b.index < a.index + a.text.length;
     }
     function getMarkdownLinkAttributes(match) {
-      var _match$data, _match$data$title, _match$data2;
+      var _a2, _b, _c;
       return {
-        href: (_match$data = match.data) === null || _match$data === void 0 ? void 0 : _match$data.href,
-        title: (_match$data$title = (_match$data2 = match.data) === null || _match$data2 === void 0 ? void 0 : _match$data2.title) !== null && _match$data$title !== void 0 ? _match$data$title : null
+        href: (_a2 = match.data) == null ? void 0 : _a2.href,
+        title: (_c = (_b = match.data) == null ? void 0 : _b.title) != null ? _c : null
       };
     }
     function markdownLinkInputRule(config2) {
-      const rule = (0, _tiptap_core.markInputRule)({
+      const rule = (0, import_core3.markInputRule)({
         find: (text) => {
           const match = MARKDOWN_LINK_INPUT_REGEX.exec(text);
-          if (!match || !isConvertibleLink(text, match, config2.isAllowedHref)) return null;
+          if (!match || !isConvertibleLink(text, match, config2.isAllowedHref)) {
+            return null;
+          }
           return toRuleMatch(match);
         },
         type: config2.type,
         getAttributes: getMarkdownLinkAttributes
       });
-      return new _tiptap_core.InputRule({
+      return new import_core3.InputRule({
         find: rule.find,
         handler: (props) => {
           const result = rule.handler(props);
-          if (result !== null && props.state.tr.steps.length) props.state.tr.setMeta("preventAutolink", true);
+          if (result !== null && props.state.tr.steps.length) {
+            props.state.tr.setMeta("preventAutolink", true);
+          }
           return result;
         }
       });
     }
     function markdownLinkPasteRule(config2) {
-      const rule = (0, _tiptap_core.markPasteRule)({
+      const rule = (0, import_core3.markPasteRule)({
         find: (text) => {
-          var _config$findPlainUrls, _config$findPlainUrls2;
+          var _a2, _b;
           const markdownMatches = [];
-          for (const match of text.matchAll(MARKDOWN_LINK_PASTE_REGEX)) if (isConvertibleLink(text, match, config2.isAllowedHref)) markdownMatches.push(toRuleMatch(match));
-          const plainUrlMatches = ((_config$findPlainUrls = (_config$findPlainUrls2 = config2.findPlainUrls) === null || _config$findPlainUrls2 === void 0 ? void 0 : _config$findPlainUrls2.call(config2, text)) !== null && _config$findPlainUrls !== void 0 ? _config$findPlainUrls : []).filter((urlMatch) => !markdownMatches.some((markdownMatch) => matchesOverlap(markdownMatch, urlMatch)));
+          for (const match of text.matchAll(MARKDOWN_LINK_PASTE_REGEX)) {
+            if (isConvertibleLink(text, match, config2.isAllowedHref)) {
+              markdownMatches.push(toRuleMatch(match));
+            }
+          }
+          const plainUrlMatches = ((_b = (_a2 = config2.findPlainUrls) == null ? void 0 : _a2.call(config2, text)) != null ? _b : []).filter(
+            (urlMatch) => !markdownMatches.some((markdownMatch) => matchesOverlap(markdownMatch, urlMatch))
+          );
           return [...markdownMatches, ...plainUrlMatches];
         },
         type: config2.type,
         getAttributes: getMarkdownLinkAttributes
       });
-      return new _tiptap_core.PasteRule({
+      return new import_core3.PasteRule({
         find: rule.find,
         handler: (props) => {
-          var _props$match$data;
+          var _a2;
           const result = rule.handler(props);
-          if (result !== null && props.state.tr.steps.length && ((_props$match$data = props.match.data) === null || _props$match$data === void 0 ? void 0 : _props$match$data.markdown)) props.state.tr.setMeta("preventAutolink", true);
+          if (result !== null && props.state.tr.steps.length && ((_a2 = props.match.data) == null ? void 0 : _a2.markdown)) {
+            props.state.tr.setMeta("preventAutolink", true);
+          }
           return result;
         }
       });
     }
+    var import_state3 = require_state();
+    var import_linkifyjs2 = require_linkify();
     function pasteHandler(options3) {
-      return new _tiptap_pm_state.Plugin({
-        key: new _tiptap_pm_state.PluginKey("handlePasteLink"),
-        props: { handlePaste: (view, _event, slice) => {
-          const { shouldAutoLink } = options3;
-          const { state } = view;
-          const { selection: selection2 } = state;
-          const { empty: empty2 } = selection2;
-          if (empty2) return false;
-          let textContent = "";
-          slice.content.forEach((node) => {
-            textContent += node.textContent;
-          });
-          const link = (0, linkifyjs.find)(textContent, { defaultProtocol: options3.defaultProtocol }).find((item) => item.isLink && item.value === textContent);
-          if (!textContent || !link || shouldAutoLink !== void 0 && !shouldAutoLink(link.value)) return false;
-          return options3.editor.commands.setMark(options3.type, { href: link.href });
-        } }
+      return new import_state3.Plugin({
+        key: new import_state3.PluginKey("handlePasteLink"),
+        props: {
+          handlePaste: (view, _event, slice) => {
+            const { shouldAutoLink } = options3;
+            const { state } = view;
+            const { selection: selection2 } = state;
+            const { empty: empty2 } = selection2;
+            if (empty2) {
+              return false;
+            }
+            let textContent = "";
+            slice.content.forEach((node) => {
+              textContent += node.textContent;
+            });
+            const link = (0, import_linkifyjs2.find)(textContent, { defaultProtocol: options3.defaultProtocol }).find(
+              (item) => item.isLink && item.value === textContent
+            );
+            if (!textContent || !link || shouldAutoLink !== void 0 && !shouldAutoLink(link.value)) {
+              return false;
+            }
+            return options3.editor.commands.setMark(options3.type, {
+              href: link.href
+            });
+          }
+        }
       });
     }
     var pasteRegex = /https?:\/\/(?:www\.)?[-a-zA-Z0-9@:%._+~#=]{1,256}\.[a-zA-Z]{2,}\b(?:[-a-zA-Z0-9@:%._+~#=?!&/]*)(?:[-a-zA-Z0-9@:%._+~#=?!&/]*)/gi;
@@ -24574,13 +24651,22 @@ var require_dist23 = __commonJS({
         "cid",
         "xmpp"
       ];
-      if (protocols) protocols.forEach((protocol) => {
-        const nextProtocol = typeof protocol === "string" ? protocol : protocol.scheme;
-        if (nextProtocol) allowedProtocols.push(nextProtocol);
-      });
-      return !uri || uri.replace(UNICODE_WHITESPACE_REGEX_GLOBAL, "").match(new RegExp(`^(?:(?:${allowedProtocols.map((protocol) => protocol.replace(/[-/\\^$*+?.()|[\]{}]/g, "\\$&")).join("|")}):|[^a-z]|[a-z0-9+.\\-]+(?:[^a-z+.\\-:]|$))`, "i"));
+      if (protocols) {
+        protocols.forEach((protocol) => {
+          const nextProtocol = typeof protocol === "string" ? protocol : protocol.scheme;
+          if (nextProtocol) {
+            allowedProtocols.push(nextProtocol);
+          }
+        });
+      }
+      return !uri || uri.replace(UNICODE_WHITESPACE_REGEX_GLOBAL, "").match(
+        new RegExp(
+          `^(?:(?:${allowedProtocols.map((protocol) => protocol.replace(/[-/\\^$*+?.()|[\]{}]/g, "\\$&")).join("|")}):|[^a-z]|[a-z0-9+.\\-]+(?:[^a-z+.\\-:]|$))`,
+          "i"
+        )
+      );
     }
-    var Link2 = _tiptap_core.Mark.create({
+    var Link2 = import_core4.Mark.create({
       name: "link",
       priority: 1e3,
       keepOnSplit: false,
@@ -24588,18 +24674,20 @@ var require_dist23 = __commonJS({
       onCreate() {
         if (this.options.validate && !this.options.shouldAutoLink) {
           this.options.shouldAutoLink = this.options.validate;
-          console.warn("The `validate` option is deprecated. Rename to the `shouldAutoLink` option instead.");
+          console.warn(
+            "The `validate` option is deprecated. Rename to the `shouldAutoLink` option instead."
+          );
         }
         this.options.protocols.forEach((protocol) => {
           if (typeof protocol === "string") {
-            (0, linkifyjs.registerCustomProtocol)(protocol);
+            (0, import_linkifyjs3.registerCustomProtocol)(protocol);
             return;
           }
-          (0, linkifyjs.registerCustomProtocol)(protocol.scheme, protocol.optionalSlashes);
+          (0, import_linkifyjs3.registerCustomProtocol)(protocol.scheme, protocol.optionalSlashes);
         });
       },
       onDestroy() {
-        (0, linkifyjs.reset)();
+        (0, import_linkifyjs3.reset)();
       },
       inclusive() {
         return this.options.autolink;
@@ -24610,6 +24698,7 @@ var require_dist23 = __commonJS({
           enableClickSelection: false,
           linkOnPaste: true,
           markdownLinks: false,
+          // TODO (major) - default to true on next major version
           autolink: true,
           protocols: [],
           defaultProtocol: "http",
@@ -24623,16 +24712,23 @@ var require_dist23 = __commonJS({
           shouldAutoLink: (url) => {
             const hasProtocol = /^[a-z][a-z0-9+.-]*:\/\//i.test(url);
             const hasMaybeProtocol = /^[a-z][a-z0-9+.-]*:/i.test(url);
-            if (hasProtocol || hasMaybeProtocol && !url.includes("@")) return true;
-            const hostname = (url.includes("@") ? url.split("@").pop() : url).split(/[/?#:]/)[0];
-            if (/^\d{1,3}(\.\d{1,3}){3}$/.test(hostname)) return false;
-            if (!/\./.test(hostname)) return false;
+            if (hasProtocol || hasMaybeProtocol && !url.includes("@")) {
+              return true;
+            }
+            const urlWithoutUserinfo = url.includes("@") ? url.split("@").pop() : url;
+            const hostname = urlWithoutUserinfo.split(/[/?#:]/)[0];
+            if (/^\d{1,3}(\.\d{1,3}){3}$/.test(hostname)) {
+              return false;
+            }
+            if (!/\./.test(hostname)) {
+              return false;
+            }
             return true;
           }
         };
       },
       addAttributes() {
-        var _this$options$HTMLAtt, _this$options$HTMLAtt2, _this$options$HTMLAtt3;
+        var _a2, _b, _c;
         return {
           href: {
             default: null,
@@ -24640,44 +24736,50 @@ var require_dist23 = __commonJS({
               return element.getAttribute("href");
             }
           },
-          target: { default: (_this$options$HTMLAtt = this.options.HTMLAttributes.target) !== null && _this$options$HTMLAtt !== void 0 ? _this$options$HTMLAtt : null },
-          rel: { default: (_this$options$HTMLAtt2 = this.options.HTMLAttributes.rel) !== null && _this$options$HTMLAtt2 !== void 0 ? _this$options$HTMLAtt2 : null },
-          class: { default: (_this$options$HTMLAtt3 = this.options.HTMLAttributes.class) !== null && _this$options$HTMLAtt3 !== void 0 ? _this$options$HTMLAtt3 : null },
-          title: { default: null }
+          target: {
+            // Coerce `undefined` to `null` because `undefined` is an invalid attribute value
+            default: (_a2 = this.options.HTMLAttributes.target) != null ? _a2 : null
+          },
+          rel: {
+            // Coerce `undefined` to `null` because `undefined` is an invalid attribute value
+            default: (_b = this.options.HTMLAttributes.rel) != null ? _b : null
+          },
+          class: {
+            // Coerce `undefined` to `null` because `undefined` is an invalid attribute value
+            default: (_c = this.options.HTMLAttributes.class) != null ? _c : null
+          },
+          title: {
+            default: null
+          }
         };
       },
       parseHTML() {
-        return [{
-          tag: "a[href]",
-          getAttrs: (dom) => {
-            const href = dom.getAttribute("href");
-            if (!href || !this.options.isAllowedUri(href, {
-              defaultValidate: (url) => !!isAllowedUri(url, this.options.protocols),
-              protocols: this.options.protocols,
-              defaultProtocol: this.options.defaultProtocol
-            })) return false;
-            return null;
+        return [
+          {
+            tag: "a[href]",
+            getAttrs: (dom) => {
+              const href = dom.getAttribute("href");
+              if (!href || !this.options.isAllowedUri(href, {
+                defaultValidate: (url) => !!isAllowedUri(url, this.options.protocols),
+                protocols: this.options.protocols,
+                defaultProtocol: this.options.defaultProtocol
+              })) {
+                return false;
+              }
+              return null;
+            }
           }
-        }];
+        ];
       },
       renderHTML({ HTMLAttributes }) {
         if (!this.options.isAllowedUri(HTMLAttributes.href, {
           defaultValidate: (href) => !!isAllowedUri(href, this.options.protocols),
           protocols: this.options.protocols,
           defaultProtocol: this.options.defaultProtocol
-        })) return [
-          "a",
-          (0, _tiptap_core.mergeAttributes)(this.options.HTMLAttributes, {
-            ...HTMLAttributes,
-            href: ""
-          }),
-          0
-        ];
-        return [
-          "a",
-          (0, _tiptap_core.mergeAttributes)(this.options.HTMLAttributes, HTMLAttributes),
-          0
-        ];
+        })) {
+          return ["a", (0, import_core4.mergeAttributes)(this.options.HTMLAttributes, { ...HTMLAttributes, href: "" }), 0];
+        }
+        return ["a", (0, import_core4.mergeAttributes)(this.options.HTMLAttributes, HTMLAttributes), 0];
       },
       markdownTokenName: "link",
       parseMarkdown: (token, helpers) => {
@@ -24687,9 +24789,9 @@ var require_dist23 = __commonJS({
         });
       },
       renderMarkdown: (node, h23) => {
-        var _node$attrs$href, _node$attrs, _node$attrs$title, _node$attrs2;
-        const href = (_node$attrs$href = (_node$attrs = node.attrs) === null || _node$attrs === void 0 ? void 0 : _node$attrs.href) !== null && _node$attrs$href !== void 0 ? _node$attrs$href : "";
-        const title = (_node$attrs$title = (_node$attrs2 = node.attrs) === null || _node$attrs2 === void 0 ? void 0 : _node$attrs2.title) !== null && _node$attrs$title !== void 0 ? _node$attrs$title : "";
+        var _a2, _b, _c, _d;
+        const href = (_b = (_a2 = node.attrs) == null ? void 0 : _a2.href) != null ? _b : "";
+        const title = (_d = (_c = node.attrs) == null ? void 0 : _c.title) != null ? _d : "";
         const text = h23.renderChildren(node);
         return title ? `[${text}](${href} "${title}")` : `[${text}](${href})`;
       },
@@ -24701,7 +24803,9 @@ var require_dist23 = __commonJS({
               defaultValidate: (url) => !!isAllowedUri(url, this.options.protocols),
               protocols: this.options.protocols,
               defaultProtocol: this.options.defaultProtocol
-            })) return false;
+            })) {
+              return false;
+            }
             return chain().setMark(this.name, attributes).setMeta("preventAutolink", true).run();
           },
           toggleLink: (attributes) => ({ chain }) => {
@@ -24710,7 +24814,9 @@ var require_dist23 = __commonJS({
               defaultValidate: (url) => !!isAllowedUri(url, this.options.protocols),
               protocols: this.options.protocols,
               defaultProtocol: this.options.defaultProtocol
-            })) return false;
+            })) {
+              return false;
+            }
             return chain().toggleMark(this.name, attributes, { extendEmptyMarkRange: true }).setMeta("preventAutolink", true).run();
           },
           unsetLink: () => ({ chain }) => {
@@ -24719,93 +24825,118 @@ var require_dist23 = __commonJS({
         };
       },
       addInputRules() {
-        if (!this.options.markdownLinks) return [];
-        return [markdownLinkInputRule({
-          type: this.type,
-          isAllowedHref: (href) => this.options.isAllowedUri(href, {
-            defaultValidate: (url) => !!isAllowedUri(url, this.options.protocols),
-            protocols: this.options.protocols,
-            defaultProtocol: this.options.defaultProtocol
+        if (!this.options.markdownLinks) {
+          return [];
+        }
+        return [
+          markdownLinkInputRule({
+            type: this.type,
+            isAllowedHref: (href) => this.options.isAllowedUri(href, {
+              defaultValidate: (url) => !!isAllowedUri(url, this.options.protocols),
+              protocols: this.options.protocols,
+              defaultProtocol: this.options.defaultProtocol
+            })
           })
-        })];
+        ];
       },
       addPasteRules() {
         const findPlainUrls = (text) => {
           const foundLinks = [];
           if (text) {
             const { protocols, defaultProtocol } = this.options;
-            (0, linkifyjs.find)(text, { defaultProtocol }).filter((item) => item.isLink && this.options.isAllowedUri(item.value, {
-              defaultValidate: (href) => !!isAllowedUri(href, protocols),
-              protocols,
-              defaultProtocol
-            })).forEach((link) => {
-              if (!this.options.shouldAutoLink(link.value)) return;
+            const links = (0, import_linkifyjs3.find)(text).filter(
+              (item) => item.isLink && this.options.isAllowedUri(item.value, {
+                defaultValidate: (href) => !!isAllowedUri(href, protocols),
+                protocols,
+                defaultProtocol
+              })
+            );
+            links.forEach((link) => {
+              if (!this.options.shouldAutoLink(link.value)) {
+                return;
+              }
               foundLinks.push({
                 text: link.value,
-                data: { href: link.href },
+                data: {
+                  href: link.href
+                },
                 index: link.start
               });
             });
           }
           return foundLinks;
         };
-        if (this.options.markdownLinks) return [markdownLinkPasteRule({
-          type: this.type,
-          isAllowedHref: (href) => this.options.isAllowedUri(href, {
-            defaultValidate: (url) => !!isAllowedUri(url, this.options.protocols),
-            protocols: this.options.protocols,
-            defaultProtocol: this.options.defaultProtocol
-          }),
-          findPlainUrls
-        })];
-        return [(0, _tiptap_core.markPasteRule)({
-          find: findPlainUrls,
-          type: this.type,
-          getAttributes: (match) => {
-            var _match$data;
-            return { href: (_match$data = match.data) === null || _match$data === void 0 ? void 0 : _match$data.href };
-          }
-        })];
+        if (this.options.markdownLinks) {
+          return [
+            markdownLinkPasteRule({
+              type: this.type,
+              isAllowedHref: (href) => this.options.isAllowedUri(href, {
+                defaultValidate: (url) => !!isAllowedUri(url, this.options.protocols),
+                protocols: this.options.protocols,
+                defaultProtocol: this.options.defaultProtocol
+              }),
+              findPlainUrls
+            })
+          ];
+        }
+        return [
+          (0, import_core4.markPasteRule)({
+            find: findPlainUrls,
+            type: this.type,
+            getAttributes: (match) => {
+              var _a2;
+              return {
+                href: (_a2 = match.data) == null ? void 0 : _a2.href
+              };
+            }
+          })
+        ];
       },
       addProseMirrorPlugins() {
         const plugins = [];
         const { protocols, defaultProtocol } = this.options;
-        if (this.options.autolink) plugins.push(autolink({
-          type: this.type,
-          defaultProtocol: this.options.defaultProtocol,
-          validate: (url) => this.options.isAllowedUri(url, {
-            defaultValidate: (href) => !!isAllowedUri(href, protocols),
-            protocols,
-            defaultProtocol
-          }),
-          shouldAutoLink: this.options.shouldAutoLink
-        }));
-        plugins.push(clickHandler({
-          type: this.type,
-          editor: this.editor,
-          openOnClick: this.options.openOnClick === "whenNotEditable" ? true : this.options.openOnClick,
-          enableClickSelection: this.options.enableClickSelection
-        }));
-        if (this.options.linkOnPaste) plugins.push(pasteHandler({
-          editor: this.editor,
-          defaultProtocol: this.options.defaultProtocol,
-          type: this.type,
-          shouldAutoLink: this.options.shouldAutoLink
-        }));
+        if (this.options.autolink) {
+          plugins.push(
+            autolink({
+              type: this.type,
+              defaultProtocol: this.options.defaultProtocol,
+              validate: (url) => this.options.isAllowedUri(url, {
+                defaultValidate: (href) => !!isAllowedUri(href, protocols),
+                protocols,
+                defaultProtocol
+              }),
+              shouldAutoLink: this.options.shouldAutoLink
+            })
+          );
+        }
+        plugins.push(
+          clickHandler({
+            type: this.type,
+            editor: this.editor,
+            openOnClick: this.options.openOnClick === "whenNotEditable" ? true : this.options.openOnClick,
+            enableClickSelection: this.options.enableClickSelection
+          })
+        );
+        if (this.options.linkOnPaste) {
+          plugins.push(
+            pasteHandler({
+              editor: this.editor,
+              defaultProtocol: this.options.defaultProtocol,
+              type: this.type,
+              shouldAutoLink: this.options.shouldAutoLink
+            })
+          );
+        }
         return plugins;
       }
     });
-    var src_default = Link2;
-    exports.Link = Link2;
-    exports.default = src_default;
-    exports.isAllowedUri = isAllowedUri;
-    exports.pasteRegex = pasteRegex;
+    var index_default = Link2;
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/prosemirror-dropcursor/dist/index.cjs
-var require_dist24 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/prosemirror-dropcursor/dist/index.cjs"(exports) {
+// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-dropcursor/dist/index.cjs
+var require_dist22 = __commonJS({
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-dropcursor/dist/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     function _typeof(o) {
@@ -25040,25 +25171,28 @@ var require_dist24 = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/@tiptap/pm/dist/dropcursor/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/dropcursor/index.cjs
 var require_dropcursor = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/@tiptap/pm/dist/dropcursor/index.cjs"(exports) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/dropcursor/index.cjs"(exports) {
+    "use strict";
     init_define_import_meta_env();
-    var prosemirror_dropcursor = require_dist24();
-    Object.keys(prosemirror_dropcursor).forEach(function(k) {
-      if (k !== "default" && !Object.prototype.hasOwnProperty.call(exports, k)) Object.defineProperty(exports, k, {
-        enumerable: true,
-        get: function() {
-          return prosemirror_dropcursor[k];
+    Object.defineProperty(exports, "__esModule", { value: true });
+    function _createStarExport(obj) {
+      Object.keys(obj).filter((key2) => key2 !== "default" && key2 !== "__esModule").forEach((key2) => {
+        if (exports.hasOwnProperty(key2)) {
+          return;
         }
+        Object.defineProperty(exports, key2, { enumerable: true, configurable: true, get: () => obj[key2] });
       });
-    });
+    }
+    var _prosemirrordropcursor = require_dist22();
+    _createStarExport(_prosemirrordropcursor);
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/prosemirror-gapcursor/dist/index.cjs
-var require_dist25 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/prosemirror-gapcursor/dist/index.cjs"(exports) {
+// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-gapcursor/dist/index.cjs
+var require_dist23 = __commonJS({
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-gapcursor/dist/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     function _typeof(o) {
@@ -25386,34 +25520,701 @@ var require_dist25 = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/@tiptap/pm/dist/gapcursor/index.cjs
+// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/gapcursor/index.cjs
 var require_gapcursor = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/@tiptap/pm/dist/gapcursor/index.cjs"(exports) {
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/gapcursor/index.cjs"(exports) {
+    "use strict";
     init_define_import_meta_env();
-    var prosemirror_gapcursor = require_dist25();
-    Object.keys(prosemirror_gapcursor).forEach(function(k) {
-      if (k !== "default" && !Object.prototype.hasOwnProperty.call(exports, k)) Object.defineProperty(exports, k, {
-        enumerable: true,
-        get: function() {
-          return prosemirror_gapcursor[k];
+    Object.defineProperty(exports, "__esModule", { value: true });
+    function _createStarExport(obj) {
+      Object.keys(obj).filter((key2) => key2 !== "default" && key2 !== "__esModule").forEach((key2) => {
+        if (exports.hasOwnProperty(key2)) {
+          return;
         }
+        Object.defineProperty(exports, key2, { enumerable: true, configurable: true, get: () => obj[key2] });
       });
-    });
+    }
+    var _prosemirrorgapcursor = require_dist23();
+    _createStarExport(_prosemirrorgapcursor);
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/@tiptap/extensions/dist/index.cjs
-var require_dist26 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/@tiptap/extensions/dist/index.cjs"(exports) {
+// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/rope-sequence/dist/index.cjs
+var require_dist24 = __commonJS({
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/rope-sequence/dist/index.cjs"(exports, module2) {
+    "use strict";
     init_define_import_meta_env();
-    Object.defineProperty(exports, Symbol.toStringTag, { value: "Module" });
-    var _tiptap_core = require_dist11();
-    var _tiptap_pm_state = require_state();
-    var _tiptap_pm_dropcursor = require_dropcursor();
-    var _tiptap_pm_view = require_view();
-    var _tiptap_pm_gapcursor = require_gapcursor();
-    var _tiptap_pm_history = require_history();
-    var CharacterCount = _tiptap_core.Extension.create({
+    var GOOD_LEAF_SIZE = 200;
+    var RopeSequence = function RopeSequence2() {
+    };
+    RopeSequence.prototype.append = function append(other) {
+      if (!other.length) {
+        return this;
+      }
+      other = RopeSequence.from(other);
+      return !this.length && other || other.length < GOOD_LEAF_SIZE && this.leafAppend(other) || this.length < GOOD_LEAF_SIZE && other.leafPrepend(this) || this.appendInner(other);
+    };
+    RopeSequence.prototype.prepend = function prepend(other) {
+      if (!other.length) {
+        return this;
+      }
+      return RopeSequence.from(other).append(this);
+    };
+    RopeSequence.prototype.appendInner = function appendInner(other) {
+      return new Append(this, other);
+    };
+    RopeSequence.prototype.slice = function slice(from, to) {
+      if (from === void 0) from = 0;
+      if (to === void 0) to = this.length;
+      if (from >= to) {
+        return RopeSequence.empty;
+      }
+      return this.sliceInner(Math.max(0, from), Math.min(this.length, to));
+    };
+    RopeSequence.prototype.get = function get(i) {
+      if (i < 0 || i >= this.length) {
+        return void 0;
+      }
+      return this.getInner(i);
+    };
+    RopeSequence.prototype.forEach = function forEach(f, from, to) {
+      if (from === void 0) from = 0;
+      if (to === void 0) to = this.length;
+      if (from <= to) {
+        this.forEachInner(f, from, to, 0);
+      } else {
+        this.forEachInvertedInner(f, from, to, 0);
+      }
+    };
+    RopeSequence.prototype.map = function map(f, from, to) {
+      if (from === void 0) from = 0;
+      if (to === void 0) to = this.length;
+      var result = [];
+      this.forEach(function(elt2, i) {
+        return result.push(f(elt2, i));
+      }, from, to);
+      return result;
+    };
+    RopeSequence.from = function from(values2) {
+      if (values2 instanceof RopeSequence) {
+        return values2;
+      }
+      return values2 && values2.length ? new Leaf(values2) : RopeSequence.empty;
+    };
+    var Leaf = /* @__PURE__ */ (function(RopeSequence2) {
+      function Leaf2(values2) {
+        RopeSequence2.call(this);
+        this.values = values2;
+      }
+      if (RopeSequence2) Leaf2.__proto__ = RopeSequence2;
+      Leaf2.prototype = Object.create(RopeSequence2 && RopeSequence2.prototype);
+      Leaf2.prototype.constructor = Leaf2;
+      var prototypeAccessors = { length: { configurable: true }, depth: { configurable: true } };
+      Leaf2.prototype.flatten = function flatten2() {
+        return this.values;
+      };
+      Leaf2.prototype.sliceInner = function sliceInner(from, to) {
+        if (from == 0 && to == this.length) {
+          return this;
+        }
+        return new Leaf2(this.values.slice(from, to));
+      };
+      Leaf2.prototype.getInner = function getInner(i) {
+        return this.values[i];
+      };
+      Leaf2.prototype.forEachInner = function forEachInner(f, from, to, start) {
+        for (var i = from; i < to; i++) {
+          if (f(this.values[i], start + i) === false) {
+            return false;
+          }
+        }
+      };
+      Leaf2.prototype.forEachInvertedInner = function forEachInvertedInner(f, from, to, start) {
+        for (var i = from - 1; i >= to; i--) {
+          if (f(this.values[i], start + i) === false) {
+            return false;
+          }
+        }
+      };
+      Leaf2.prototype.leafAppend = function leafAppend(other) {
+        if (this.length + other.length <= GOOD_LEAF_SIZE) {
+          return new Leaf2(this.values.concat(other.flatten()));
+        }
+      };
+      Leaf2.prototype.leafPrepend = function leafPrepend(other) {
+        if (this.length + other.length <= GOOD_LEAF_SIZE) {
+          return new Leaf2(other.flatten().concat(this.values));
+        }
+      };
+      prototypeAccessors.length.get = function() {
+        return this.values.length;
+      };
+      prototypeAccessors.depth.get = function() {
+        return 0;
+      };
+      Object.defineProperties(Leaf2.prototype, prototypeAccessors);
+      return Leaf2;
+    })(RopeSequence);
+    RopeSequence.empty = new Leaf([]);
+    var Append = /* @__PURE__ */ (function(RopeSequence2) {
+      function Append2(left, right) {
+        RopeSequence2.call(this);
+        this.left = left;
+        this.right = right;
+        this.length = left.length + right.length;
+        this.depth = Math.max(left.depth, right.depth) + 1;
+      }
+      if (RopeSequence2) Append2.__proto__ = RopeSequence2;
+      Append2.prototype = Object.create(RopeSequence2 && RopeSequence2.prototype);
+      Append2.prototype.constructor = Append2;
+      Append2.prototype.flatten = function flatten2() {
+        return this.left.flatten().concat(this.right.flatten());
+      };
+      Append2.prototype.getInner = function getInner(i) {
+        return i < this.left.length ? this.left.get(i) : this.right.get(i - this.left.length);
+      };
+      Append2.prototype.forEachInner = function forEachInner(f, from, to, start) {
+        var leftLen = this.left.length;
+        if (from < leftLen && this.left.forEachInner(f, from, Math.min(to, leftLen), start) === false) {
+          return false;
+        }
+        if (to > leftLen && this.right.forEachInner(f, Math.max(from - leftLen, 0), Math.min(this.length, to) - leftLen, start + leftLen) === false) {
+          return false;
+        }
+      };
+      Append2.prototype.forEachInvertedInner = function forEachInvertedInner(f, from, to, start) {
+        var leftLen = this.left.length;
+        if (from > leftLen && this.right.forEachInvertedInner(f, from - leftLen, Math.max(to, leftLen) - leftLen, start + leftLen) === false) {
+          return false;
+        }
+        if (to < leftLen && this.left.forEachInvertedInner(f, Math.min(from, leftLen), to, start) === false) {
+          return false;
+        }
+      };
+      Append2.prototype.sliceInner = function sliceInner(from, to) {
+        if (from == 0 && to == this.length) {
+          return this;
+        }
+        var leftLen = this.left.length;
+        if (to <= leftLen) {
+          return this.left.slice(from, to);
+        }
+        if (from >= leftLen) {
+          return this.right.slice(from - leftLen, to - leftLen);
+        }
+        return this.left.slice(from, leftLen).append(this.right.slice(0, to - leftLen));
+      };
+      Append2.prototype.leafAppend = function leafAppend(other) {
+        var inner = this.right.leafAppend(other);
+        if (inner) {
+          return new Append2(this.left, inner);
+        }
+      };
+      Append2.prototype.leafPrepend = function leafPrepend(other) {
+        var inner = this.left.leafPrepend(other);
+        if (inner) {
+          return new Append2(inner, this.right);
+        }
+      };
+      Append2.prototype.appendInner = function appendInner(other) {
+        if (this.left.depth >= Math.max(this.right.depth, other.depth) + 1) {
+          return new Append2(this.left, new Append2(this.right, other));
+        }
+        return new Append2(this, other);
+      };
+      return Append2;
+    })(RopeSequence);
+    module2.exports = RopeSequence;
+  }
+});
+
+// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-history/dist/index.cjs
+var require_dist25 = __commonJS({
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-history/dist/index.cjs"(exports) {
+    "use strict";
+    init_define_import_meta_env();
+    function _typeof(o) {
+      "@babel/helpers - typeof";
+      return _typeof = "function" == typeof Symbol && "symbol" == typeof Symbol.iterator ? function(o2) {
+        return typeof o2;
+      } : function(o2) {
+        return o2 && "function" == typeof Symbol && o2.constructor === Symbol && o2 !== Symbol.prototype ? "symbol" : typeof o2;
+      }, _typeof(o);
+    }
+    function _classCallCheck(a, n) {
+      if (!(a instanceof n)) throw new TypeError("Cannot call a class as a function");
+    }
+    function _defineProperties(e, r) {
+      for (var t2 = 0; t2 < r.length; t2++) {
+        var o = r[t2];
+        o.enumerable = o.enumerable || false, o.configurable = true, "value" in o && (o.writable = true), Object.defineProperty(e, _toPropertyKey(o.key), o);
+      }
+    }
+    function _createClass(e, r, t2) {
+      return r && _defineProperties(e.prototype, r), t2 && _defineProperties(e, t2), Object.defineProperty(e, "prototype", { writable: false }), e;
+    }
+    function _toPropertyKey(t2) {
+      var i = _toPrimitive(t2, "string");
+      return "symbol" == _typeof(i) ? i : i + "";
+    }
+    function _toPrimitive(t2, e) {
+      if ("object" != _typeof(t2) || !t2) return t2;
+      var r;
+      if ("undefined" != typeof Symbol && void 0 !== (r = t2[Symbol.toPrimitive])) {
+        var i = r.call(t2, e || "default");
+        if ("object" != _typeof(i)) return i;
+        throw new TypeError("@@toPrimitive must return a primitive value.");
+      }
+      return ("string" === e ? String : Number)(t2);
+    }
+    var RopeSequence = require_dist24();
+    var prosemirrorTransform = require_dist3();
+    var prosemirrorState = require_dist4();
+    var max_empty_items = 500;
+    var Branch = (function() {
+      function Branch2(items, eventCount) {
+        _classCallCheck(this, Branch2);
+        this.items = items;
+        this.eventCount = eventCount;
+      }
+      return _createClass(Branch2, [{
+        key: "popEvent",
+        value: function popEvent(state, preserveItems) {
+          var _this = this;
+          if (this.eventCount == 0) return null;
+          var end = this.items.length;
+          for (; ; end--) {
+            var next = this.items.get(end - 1);
+            if (next.selection) {
+              --end;
+              break;
+            }
+          }
+          var remap, mapFrom;
+          if (preserveItems) {
+            remap = this.remapping(end, this.items.length);
+            mapFrom = remap.maps.length;
+          }
+          var transform = state.tr;
+          var selection2, remaining;
+          var addAfter = [], addBefore = [];
+          this.items.forEach(function(item, i) {
+            if (!item.step) {
+              if (!remap) {
+                remap = _this.remapping(end, i + 1);
+                mapFrom = remap.maps.length;
+              }
+              mapFrom--;
+              addBefore.push(item);
+              return;
+            }
+            if (remap) {
+              addBefore.push(new Item(item.map));
+              var step = item.step.map(remap.slice(mapFrom)), map;
+              if (step && transform.maybeStep(step).doc) {
+                map = transform.mapping.maps[transform.mapping.maps.length - 1];
+                addAfter.push(new Item(map, void 0, void 0, addAfter.length + addBefore.length));
+              }
+              mapFrom--;
+              if (map) remap.appendMap(map, mapFrom);
+            } else {
+              transform.maybeStep(item.step);
+            }
+            if (item.selection) {
+              selection2 = remap ? item.selection.map(remap.slice(mapFrom)) : item.selection;
+              remaining = new Branch2(_this.items.slice(0, end).append(addBefore.reverse().concat(addAfter)), _this.eventCount - 1);
+              return false;
+            }
+          }, this.items.length, 0);
+          return {
+            remaining,
+            transform,
+            selection: selection2
+          };
+        }
+      }, {
+        key: "addTransform",
+        value: function addTransform(transform, selection2, histOptions, preserveItems) {
+          var newItems = [], eventCount = this.eventCount;
+          var oldItems = this.items, lastItem = !preserveItems && oldItems.length ? oldItems.get(oldItems.length - 1) : null;
+          for (var i = 0; i < transform.steps.length; i++) {
+            var step = transform.steps[i].invert(transform.docs[i]);
+            var item = new Item(transform.mapping.maps[i], step, selection2), merged = void 0;
+            if (merged = lastItem && lastItem.merge(item)) {
+              item = merged;
+              if (i) newItems.pop();
+              else oldItems = oldItems.slice(0, oldItems.length - 1);
+            }
+            newItems.push(item);
+            if (selection2) {
+              eventCount++;
+              selection2 = void 0;
+            }
+            if (!preserveItems) lastItem = item;
+          }
+          var overflow = eventCount - histOptions.depth;
+          if (overflow > DEPTH_OVERFLOW) {
+            oldItems = cutOffEvents(oldItems, overflow);
+            eventCount -= overflow;
+          }
+          return new Branch2(oldItems.append(newItems), eventCount);
+        }
+      }, {
+        key: "remapping",
+        value: function remapping(from, to) {
+          var maps = new prosemirrorTransform.Mapping();
+          this.items.forEach(function(item, i) {
+            var mirrorPos = item.mirrorOffset != null && i - item.mirrorOffset >= from ? maps.maps.length - item.mirrorOffset : void 0;
+            maps.appendMap(item.map, mirrorPos);
+          }, from, to);
+          return maps;
+        }
+      }, {
+        key: "addMaps",
+        value: function addMaps(array) {
+          if (this.eventCount == 0) return this;
+          return new Branch2(this.items.append(array.map(function(map) {
+            return new Item(map);
+          })), this.eventCount);
+        }
+      }, {
+        key: "rebased",
+        value: function rebased(rebasedTransform, rebasedCount) {
+          if (!this.eventCount) return this;
+          rebasedCount = Math.min(this.items.length, rebasedCount);
+          var rebasedItems = [], start = this.items.length - rebasedCount;
+          var mapping = rebasedTransform.mapping;
+          var newUntil = rebasedTransform.steps.length;
+          var eventCount = this.eventCount;
+          this.items.forEach(function(item) {
+            if (item.selection) eventCount--;
+          }, start);
+          var iRebased = rebasedCount;
+          this.items.forEach(function(item) {
+            var pos = mapping.getMirror(--iRebased);
+            if (pos == null) return;
+            newUntil = Math.min(newUntil, pos);
+            var map = mapping.maps[pos];
+            if (item.step) {
+              var step = rebasedTransform.steps[pos].invert(rebasedTransform.docs[pos]);
+              var selection2 = item.selection && item.selection.map(mapping.slice(iRebased + 1, pos));
+              if (selection2) eventCount++;
+              rebasedItems.push(new Item(map, step, selection2));
+            } else {
+              rebasedItems.push(new Item(map));
+            }
+          }, start);
+          var newMaps = [];
+          for (var i = rebasedCount; i < newUntil; i++) newMaps.push(new Item(mapping.maps[i]));
+          var items = this.items.slice(0, start).append(newMaps).append(rebasedItems);
+          var branch = new Branch2(items, eventCount);
+          if (branch.emptyItemCount() > max_empty_items) branch = branch.compress(this.items.length - rebasedItems.length);
+          return branch;
+        }
+      }, {
+        key: "emptyItemCount",
+        value: function emptyItemCount() {
+          var count2 = 0;
+          this.items.forEach(function(item) {
+            if (!item.step) count2++;
+          });
+          return count2;
+        }
+      }, {
+        key: "compress",
+        value: function compress() {
+          var upto = arguments.length > 0 && arguments[0] !== void 0 ? arguments[0] : this.items.length;
+          var remap = this.remapping(0, upto), mapFrom = remap.maps.length;
+          var items = [], events = 0;
+          this.items.forEach(function(item, i) {
+            if (i >= upto) {
+              items.push(item);
+              if (item.selection) events++;
+            } else if (item.step) {
+              var step = item.step.map(remap.slice(mapFrom)), map = step && step.getMap();
+              mapFrom--;
+              if (map) remap.appendMap(map, mapFrom);
+              if (step) {
+                var selection2 = item.selection && item.selection.map(remap.slice(mapFrom));
+                if (selection2) events++;
+                var newItem = new Item(map.invert(), step, selection2), merged, last2 = items.length - 1;
+                if (merged = items.length && items[last2].merge(newItem)) items[last2] = merged;
+                else items.push(newItem);
+              }
+            } else if (item.map) {
+              mapFrom--;
+            }
+          }, this.items.length, 0);
+          return new Branch2(RopeSequence.from(items.reverse()), events);
+        }
+      }]);
+    })();
+    Branch.empty = new Branch(RopeSequence.empty, 0);
+    function cutOffEvents(items, n) {
+      var cutPoint;
+      items.forEach(function(item, i) {
+        if (item.selection && n-- == 0) {
+          cutPoint = i;
+          return false;
+        }
+      });
+      return items.slice(cutPoint);
+    }
+    var Item = (function() {
+      function Item2(map, step, selection2, mirrorOffset) {
+        _classCallCheck(this, Item2);
+        this.map = map;
+        this.step = step;
+        this.selection = selection2;
+        this.mirrorOffset = mirrorOffset;
+      }
+      return _createClass(Item2, [{
+        key: "merge",
+        value: function merge(other) {
+          if (this.step && other.step && !other.selection) {
+            var step = other.step.merge(this.step);
+            if (step) return new Item2(step.getMap().invert(), step, this.selection);
+          }
+        }
+      }]);
+    })();
+    var HistoryState2 = _createClass(function HistoryState3(done, undone, prevRanges, prevTime, prevComposition, selectionMoved) {
+      _classCallCheck(this, HistoryState3);
+      this.done = done;
+      this.undone = undone;
+      this.prevRanges = prevRanges;
+      this.prevTime = prevTime;
+      this.prevComposition = prevComposition;
+      this.selectionMoved = selectionMoved;
+    });
+    var DEPTH_OVERFLOW = 20;
+    function applyTransaction(history3, state, tr, options3) {
+      var historyTr = tr.getMeta(historyKey), rebased;
+      if (historyTr) return historyTr.historyState;
+      if (tr.getMeta(closeHistoryKey)) history3 = new HistoryState2(history3.done, history3.undone, null, 0, -1, history3.selectionMoved);
+      var appended = tr.getMeta("appendedTransaction");
+      if (tr.steps.length == 0) {
+        return history3.selectionMoved || !tr.selectionSet ? history3 : new HistoryState2(history3.done, history3.undone, history3.prevRanges, history3.prevTime, history3.prevComposition, true);
+      } else if (appended && appended.getMeta(historyKey)) {
+        if (appended.getMeta(historyKey).redo) return new HistoryState2(history3.done.addTransform(tr, void 0, options3, mustPreserveItems(state)), history3.undone, rangesFor(tr.mapping.maps), history3.prevTime, history3.prevComposition, history3.selectionMoved);
+        else return new HistoryState2(history3.done, history3.undone.addTransform(tr, void 0, options3, mustPreserveItems(state)), null, history3.prevTime, history3.prevComposition, history3.selectionMoved);
+      } else if (tr.getMeta("addToHistory") !== false && !(appended && appended.getMeta("addToHistory") === false)) {
+        var composition = tr.getMeta("composition");
+        var newGroup = history3.prevTime == 0 || !appended && history3.prevComposition != composition && (history3.prevTime < (tr.time || 0) - options3.newGroupDelay || !isAdjacentTo(tr, history3.prevRanges));
+        var prevRanges = appended ? mapRanges(history3.prevRanges, tr.mapping) : rangesFor(tr.mapping.maps);
+        var done = history3.done.addTransform(tr, newGroup ? state.selection.getBookmark() : void 0, options3, mustPreserveItems(state));
+        return new HistoryState2(done, Branch.empty, prevRanges, tr.time, composition == null ? history3.prevComposition : composition, false);
+      } else if (rebased = tr.getMeta("rebased")) {
+        return new HistoryState2(history3.done.rebased(tr, rebased), history3.undone.rebased(tr, rebased), mapRanges(history3.prevRanges, tr.mapping), history3.prevTime, history3.prevComposition, history3.selectionMoved);
+      } else {
+        return new HistoryState2(history3.done.addMaps(tr.mapping.maps), history3.undone.addMaps(tr.mapping.maps), mapRanges(history3.prevRanges, tr.mapping), history3.prevTime, history3.prevComposition, history3.selectionMoved);
+      }
+    }
+    function isAdjacentTo(transform, prevRanges) {
+      if (!prevRanges) return false;
+      if (!transform.docChanged) return true;
+      var adjacent = false;
+      transform.mapping.maps[0].forEach(function(start, end) {
+        for (var i = 0; i < prevRanges.length; i += 2) if (start <= prevRanges[i + 1] && end >= prevRanges[i]) adjacent = true;
+      });
+      return adjacent;
+    }
+    function rangesFor(maps) {
+      var result = [];
+      for (var i = maps.length - 1; i >= 0 && result.length == 0; i--) maps[i].forEach(function(_from, _to, from, to) {
+        return result.push(from, to);
+      });
+      return result;
+    }
+    function mapRanges(ranges, mapping) {
+      if (!ranges) return null;
+      var result = [];
+      for (var i = 0; i < ranges.length; i += 2) {
+        var from = mapping.map(ranges[i], 1), to = mapping.map(ranges[i + 1], -1);
+        if (from <= to) result.push(from, to);
+      }
+      return result;
+    }
+    function selectionFromChanges(state, tr) {
+      var _loop = function _loop2() {
+        var map = tr.mapping.maps[i], pos = -1;
+        map.forEach(function(_start, end) {
+          return pos = end;
+        });
+        if (pos < 0) {
+          var step = tr.steps[i];
+          if (step instanceof prosemirrorTransform.AddMarkStep || step instanceof prosemirrorTransform.RemoveMarkStep) pos = step.to;
+        }
+        if (pos > -1) return {
+          v: prosemirrorState.Selection.near(state.doc.resolve(pos))
+        };
+      }, _ret;
+      for (var i = 0; i < tr.steps.length; i++) {
+        _ret = _loop();
+        if (_ret) return _ret.v;
+      }
+      return state.selection;
+    }
+    function histTransaction(history3, state, redo3) {
+      var preserveItems = mustPreserveItems(state);
+      var histOptions = historyKey.get(state).spec.config;
+      var pop = (redo3 ? history3.undone : history3.done).popEvent(state, preserveItems);
+      if (!pop) return null;
+      var selection2 = pop.selection.resolve(pop.transform.doc);
+      var added = (redo3 ? history3.done : history3.undone).addTransform(pop.transform, (history3.selectionMoved ? selectionFromChanges(state, pop.transform) : state.selection).getBookmark(), histOptions, preserveItems);
+      var newHist = new HistoryState2(redo3 ? added : pop.remaining, redo3 ? pop.remaining : added, null, 0, -1, true);
+      return pop.transform.setSelection(selection2).setMeta(historyKey, {
+        redo: redo3,
+        historyState: newHist
+      });
+    }
+    var cachedPreserveItems = false;
+    var cachedPreserveItemsPlugins = null;
+    function mustPreserveItems(state) {
+      var plugins = state.plugins;
+      if (cachedPreserveItemsPlugins != plugins) {
+        cachedPreserveItems = false;
+        cachedPreserveItemsPlugins = plugins;
+        for (var i = 0; i < plugins.length; i++) if (plugins[i].spec.historyPreserveItems) {
+          cachedPreserveItems = true;
+          break;
+        }
+      }
+      return cachedPreserveItems;
+    }
+    function closeHistory(tr) {
+      return tr.setMeta(closeHistoryKey, true);
+    }
+    var historyKey = new prosemirrorState.PluginKey("history");
+    var closeHistoryKey = new prosemirrorState.PluginKey("closeHistory");
+    function history2() {
+      var config2 = arguments.length > 0 && arguments[0] !== void 0 ? arguments[0] : {};
+      config2 = {
+        depth: config2.depth || 100,
+        newGroupDelay: config2.newGroupDelay || 500
+      };
+      return new prosemirrorState.Plugin({
+        key: historyKey,
+        state: {
+          init: function init() {
+            return new HistoryState2(Branch.empty, Branch.empty, null, 0, -1, false);
+          },
+          apply: function apply(tr, hist, state) {
+            return applyTransaction(hist, state, tr, config2);
+          }
+        },
+        config: config2,
+        props: {
+          handleDOMEvents: {
+            beforeinput: function beforeinput(view, e) {
+              var inputType = e.inputType;
+              var command2 = inputType == "historyUndo" ? undo2 : inputType == "historyRedo" ? redo2 : null;
+              if (!command2 || !view.editable) return false;
+              e.preventDefault();
+              return command2(view.state, view.dispatch);
+            }
+          }
+        }
+      });
+    }
+    function buildCommand(redo3, scroll) {
+      return function(state, dispatch) {
+        var hist = historyKey.getState(state);
+        if (!hist || (redo3 ? hist.undone : hist.done).eventCount == 0) return false;
+        if (dispatch) {
+          var tr = histTransaction(hist, state, redo3);
+          if (tr) dispatch(scroll ? tr.scrollIntoView() : tr);
+        }
+        return true;
+      };
+    }
+    var undo2 = buildCommand(false, true);
+    var redo2 = buildCommand(true, true);
+    var undoNoScroll = buildCommand(false, false);
+    var redoNoScroll = buildCommand(true, false);
+    function undoDepth(state) {
+      var hist = historyKey.getState(state);
+      return hist ? hist.done.eventCount : 0;
+    }
+    function redoDepth(state) {
+      var hist = historyKey.getState(state);
+      return hist ? hist.undone.eventCount : 0;
+    }
+    function isHistoryTransaction(tr) {
+      return tr.getMeta(historyKey) != null;
+    }
+    exports.closeHistory = closeHistory;
+    exports.history = history2;
+    exports.isHistoryTransaction = isHistoryTransaction;
+    exports.redo = redo2;
+    exports.redoDepth = redoDepth;
+    exports.redoNoScroll = redoNoScroll;
+    exports.undo = undo2;
+    exports.undoDepth = undoDepth;
+    exports.undoNoScroll = undoNoScroll;
+  }
+});
+
+// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/history/index.cjs
+var require_history = __commonJS({
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/history/index.cjs"(exports) {
+    "use strict";
+    init_define_import_meta_env();
+    Object.defineProperty(exports, "__esModule", { value: true });
+    function _createStarExport(obj) {
+      Object.keys(obj).filter((key2) => key2 !== "default" && key2 !== "__esModule").forEach((key2) => {
+        if (exports.hasOwnProperty(key2)) {
+          return;
+        }
+        Object.defineProperty(exports, key2, { enumerable: true, configurable: true, get: () => obj[key2] });
+      });
+    }
+    var _prosemirrorhistory = require_dist25();
+    _createStarExport(_prosemirrorhistory);
+  }
+});
+
+// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extensions/dist/index.cjs
+var require_dist26 = __commonJS({
+  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extensions/dist/index.cjs"(exports, module2) {
+    "use strict";
+    init_define_import_meta_env();
+    var __defProp2 = Object.defineProperty;
+    var __getOwnPropDesc2 = Object.getOwnPropertyDescriptor;
+    var __getOwnPropNames2 = Object.getOwnPropertyNames;
+    var __hasOwnProp2 = Object.prototype.hasOwnProperty;
+    var __export2 = (target, all) => {
+      for (var name2 in all)
+        __defProp2(target, name2, { get: all[name2], enumerable: true });
+    };
+    var __copyProps2 = (to, from, except, desc) => {
+      if (from && typeof from === "object" || typeof from === "function") {
+        for (let key2 of __getOwnPropNames2(from))
+          if (!__hasOwnProp2.call(to, key2) && key2 !== except)
+            __defProp2(to, key2, { get: () => from[key2], enumerable: !(desc = __getOwnPropDesc2(from, key2)) || desc.enumerable });
+      }
+      return to;
+    };
+    var __toCommonJS2 = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
+    var index_exports = {};
+    __export2(index_exports, {
+      CharacterCount: () => CharacterCount,
+      DEFAULT_DATA_ATTRIBUTE: () => DEFAULT_DATA_ATTRIBUTE,
+      Dropcursor: () => Dropcursor,
+      Focus: () => Focus,
+      Gapcursor: () => Gapcursor,
+      PLUGIN_KEY: () => PLUGIN_KEY,
+      Placeholder: () => Placeholder2,
+      Selection: () => Selection,
+      TrailingNode: () => TrailingNode,
+      UndoRedo: () => UndoRedo2,
+      preparePlaceholderAttribute: () => preparePlaceholderAttribute,
+      skipTrailingNodeMeta: () => skipTrailingNodeMeta
+    });
+    module2.exports = __toCommonJS2(index_exports);
+    var import_core = require_dist9();
+    var import_state = require_state();
+    var CharacterCount = import_core.Extension.create({
       name: "characterCount",
       addOptions() {
         return {
@@ -25432,63 +26233,87 @@ var require_dist26 = __commonJS({
       },
       onBeforeCreate() {
         this.storage.characters = (options3) => {
-          const node = (options3 === null || options3 === void 0 ? void 0 : options3.node) || this.editor.state.doc;
-          if (((options3 === null || options3 === void 0 ? void 0 : options3.mode) || this.options.mode) === "textSize") {
+          const node = (options3 == null ? void 0 : options3.node) || this.editor.state.doc;
+          const mode = (options3 == null ? void 0 : options3.mode) || this.options.mode;
+          if (mode === "textSize") {
             const text = node.textBetween(0, node.content.size, void 0, " ");
             return this.options.textCounter(text);
           }
           return node.nodeSize;
         };
         this.storage.words = (options3) => {
-          const node = (options3 === null || options3 === void 0 ? void 0 : options3.node) || this.editor.state.doc;
+          const node = (options3 == null ? void 0 : options3.node) || this.editor.state.doc;
           const text = node.textBetween(0, node.content.size, " ", " ");
           return this.options.wordCounter(text);
         };
       },
       addProseMirrorPlugins() {
         let initialEvaluationDone = false;
-        return [new _tiptap_pm_state.Plugin({
-          key: new _tiptap_pm_state.PluginKey("characterCount"),
-          appendTransaction: (transactions, oldState, newState) => {
-            if (initialEvaluationDone) return;
-            const limit = this.options.limit;
-            const autoTrim = this.options.autoTrim;
-            if (limit === null || limit === void 0 || limit === 0 || autoTrim === false) {
+        return [
+          new import_state.Plugin({
+            key: new import_state.PluginKey("characterCount"),
+            appendTransaction: (transactions, oldState, newState) => {
+              if (initialEvaluationDone) {
+                return;
+              }
+              const limit = this.options.limit;
+              const autoTrim = this.options.autoTrim;
+              if (limit === null || limit === void 0 || limit === 0 || autoTrim === false) {
+                initialEvaluationDone = true;
+                return;
+              }
+              const initialContentSize = this.storage.characters({ node: newState.doc });
+              if (initialContentSize > limit) {
+                const over = initialContentSize - limit;
+                const from = 0;
+                const to = over;
+                console.warn(
+                  `[CharacterCount] Initial content exceeded limit of ${limit} characters. Content was automatically trimmed.`
+                );
+                const tr = newState.tr.deleteRange(from, to);
+                initialEvaluationDone = true;
+                return tr;
+              }
               initialEvaluationDone = true;
-              return;
+            },
+            filterTransaction: (transaction, state) => {
+              const limit = this.options.limit;
+              if (!transaction.docChanged || limit === 0 || limit === null || limit === void 0) {
+                return true;
+              }
+              const oldSize = this.storage.characters({ node: state.doc });
+              const newSize = this.storage.characters({ node: transaction.doc });
+              if (newSize <= limit) {
+                return true;
+              }
+              if (oldSize > limit && newSize > limit && newSize <= oldSize) {
+                return true;
+              }
+              if (oldSize > limit && newSize > limit && newSize > oldSize) {
+                return false;
+              }
+              const isPaste = transaction.getMeta("paste");
+              if (!isPaste) {
+                return false;
+              }
+              const pos = transaction.selection.$head.pos;
+              const over = newSize - limit;
+              const from = pos - over;
+              const to = pos;
+              transaction.deleteRange(from, to);
+              const updatedSize = this.storage.characters({ node: transaction.doc });
+              if (updatedSize > limit) {
+                return false;
+              }
+              return true;
             }
-            const initialContentSize = this.storage.characters({ node: newState.doc });
-            if (initialContentSize > limit) {
-              const over = initialContentSize - limit;
-              const from = 0;
-              const to = over;
-              console.warn(`[CharacterCount] Initial content exceeded limit of ${limit} characters. Content was automatically trimmed.`);
-              const tr = newState.tr.deleteRange(from, to);
-              initialEvaluationDone = true;
-              return tr;
-            }
-            initialEvaluationDone = true;
-          },
-          filterTransaction: (transaction, state) => {
-            const limit = this.options.limit;
-            if (!transaction.docChanged || limit === 0 || limit === null || limit === void 0) return true;
-            const oldSize = this.storage.characters({ node: state.doc });
-            const newSize = this.storage.characters({ node: transaction.doc });
-            if (newSize <= limit) return true;
-            if (oldSize > limit && newSize > limit && newSize <= oldSize) return true;
-            if (oldSize > limit && newSize > limit && newSize > oldSize) return false;
-            if (!transaction.getMeta("paste")) return false;
-            const pos = transaction.selection.$head.pos;
-            const from = pos - (newSize - limit);
-            const to = pos;
-            transaction.deleteRange(from, to);
-            if (this.storage.characters({ node: transaction.doc }) > limit) return false;
-            return true;
-          }
-        })];
+          })
+        ];
       }
     });
-    var Dropcursor = _tiptap_core.Extension.create({
+    var import_core2 = require_dist9();
+    var import_dropcursor = require_dropcursor();
+    var Dropcursor = import_core2.Extension.create({
       name: "dropCursor",
       addOptions() {
         return {
@@ -25498,10 +26323,13 @@ var require_dist26 = __commonJS({
         };
       },
       addProseMirrorPlugins() {
-        return [(0, _tiptap_pm_dropcursor.dropCursor)(this.options)];
+        return [(0, import_dropcursor.dropCursor)(this.options)];
       }
     });
-    var Focus = _tiptap_core.Extension.create({
+    var import_core3 = require_dist9();
+    var import_state2 = require_state();
+    var import_view = require_view();
+    var Focus = import_core3.Extension.create({
       name: "focus",
       addOptions() {
         return {
@@ -25510,54 +26338,101 @@ var require_dist26 = __commonJS({
         };
       },
       addProseMirrorPlugins() {
-        return [new _tiptap_pm_state.Plugin({
-          key: new _tiptap_pm_state.PluginKey("focus"),
-          props: { decorations: ({ doc: doc2, selection: selection2 }) => {
-            const { isEditable, isFocused } = this.editor;
-            const { anchor } = selection2;
-            const decorations2 = [];
-            if (!isEditable || !isFocused) return _tiptap_pm_view.DecorationSet.create(doc2, []);
-            let maxLevels = 0;
-            if (this.options.mode === "deepest") doc2.descendants((node, pos) => {
-              if (node.isText) return;
-              if (!(anchor >= pos && anchor <= pos + node.nodeSize - 1)) return false;
-              maxLevels += 1;
-            });
-            let currentLevel = 0;
-            doc2.descendants((node, pos) => {
-              if (node.isText) return false;
-              if (!(anchor >= pos && anchor <= pos + node.nodeSize - 1)) return false;
-              currentLevel += 1;
-              if (this.options.mode === "deepest" && maxLevels - currentLevel > 0 || this.options.mode === "shallowest" && currentLevel > 1) return this.options.mode === "deepest";
-              decorations2.push(_tiptap_pm_view.Decoration.node(pos, pos + node.nodeSize, { class: this.options.className }));
-            });
-            return _tiptap_pm_view.DecorationSet.create(doc2, decorations2);
-          } }
-        })];
+        return [
+          new import_state2.Plugin({
+            key: new import_state2.PluginKey("focus"),
+            props: {
+              decorations: ({ doc: doc2, selection: selection2 }) => {
+                const { isEditable, isFocused } = this.editor;
+                const { anchor } = selection2;
+                const decorations2 = [];
+                if (!isEditable || !isFocused) {
+                  return import_view.DecorationSet.create(doc2, []);
+                }
+                let maxLevels = 0;
+                if (this.options.mode === "deepest") {
+                  doc2.descendants((node, pos) => {
+                    if (node.isText) {
+                      return;
+                    }
+                    const isCurrent = anchor >= pos && anchor <= pos + node.nodeSize - 1;
+                    if (!isCurrent) {
+                      return false;
+                    }
+                    maxLevels += 1;
+                  });
+                }
+                let currentLevel = 0;
+                doc2.descendants((node, pos) => {
+                  if (node.isText) {
+                    return false;
+                  }
+                  const isCurrent = anchor >= pos && anchor <= pos + node.nodeSize - 1;
+                  if (!isCurrent) {
+                    return false;
+                  }
+                  currentLevel += 1;
+                  const outOfScope = this.options.mode === "deepest" && maxLevels - currentLevel > 0 || this.options.mode === "shallowest" && currentLevel > 1;
+                  if (outOfScope) {
+                    return this.options.mode === "deepest";
+                  }
+                  decorations2.push(
+                    import_view.Decoration.node(pos, pos + node.nodeSize, {
+                      class: this.options.className
+                    })
+                  );
+                });
+                return import_view.DecorationSet.create(doc2, decorations2);
+              }
+            }
+          })
+        ];
       }
     });
-    var Gapcursor = _tiptap_core.Extension.create({
+    var import_core4 = require_dist9();
+    var import_gapcursor = require_gapcursor();
+    var Gapcursor = import_core4.Extension.create({
       name: "gapCursor",
       addProseMirrorPlugins() {
-        return [(0, _tiptap_pm_gapcursor.gapCursor)()];
+        return [(0, import_gapcursor.gapCursor)()];
       },
       extendNodeSchema(extension) {
-        var _callOrReturn;
+        var _a2;
         const context = {
           name: extension.name,
           options: extension.options,
           storage: extension.storage
         };
-        return { allowGapCursor: (_callOrReturn = (0, _tiptap_core.callOrReturn)((0, _tiptap_core.getExtensionField)(extension, "allowGapCursor", context))) !== null && _callOrReturn !== void 0 ? _callOrReturn : null };
+        return {
+          allowGapCursor: (_a2 = (0, import_core4.callOrReturn)((0, import_core4.getExtensionField)(extension, "allowGapCursor", context))) != null ? _a2 : null
+        };
       }
     });
+    var import_state3 = require_state();
     var DEFAULT_DATA_ATTRIBUTE = "placeholder";
-    var PLUGIN_KEY = new _tiptap_pm_state.PluginKey("tiptap__placeholder");
+    var PLUGIN_KEY = new import_state3.PluginKey("tiptap__placeholder");
+    var import_core7 = require_dist9();
+    var import_state4 = require_state();
+    var import_view5 = require_view();
+    var import_core5 = require_dist9();
+    var import_view3 = require_view();
+    var import_view2 = require_view();
     function createPlaceholderDecoration(options3) {
-      const { editor, placeholder, dataAttribute, pos, node, isEmptyDoc, hasAnchor, classes: { emptyNode, emptyEditor } } = options3;
+      const {
+        editor,
+        placeholder,
+        dataAttribute,
+        pos,
+        node,
+        isEmptyDoc,
+        hasAnchor,
+        classes: { emptyNode, emptyEditor }
+      } = options3;
       const classes = [emptyNode];
-      if (isEmptyDoc) classes.push(emptyEditor);
-      return _tiptap_pm_view.Decoration.node(pos, pos + node.nodeSize, {
+      if (isEmptyDoc) {
+        classes.push(emptyEditor);
+      }
+      return import_view2.Decoration.node(pos, pos + node.nodeSize, {
         class: classes.join(" "),
         [dataAttribute]: typeof placeholder === "function" ? placeholder({
           editor,
@@ -25570,102 +26445,128 @@ var require_dist26 = __commonJS({
     function resolveEmptyNodeClass(emptyNodeClass, props) {
       return typeof emptyNodeClass === "function" ? emptyNodeClass(props) : emptyNodeClass;
     }
-    function scanRangeForDecorations({ editor, options: options3, dataAttribute, doc: doc2, selection: selection2, from, to }) {
+    function scanRangeForDecorations({
+      editor,
+      options: options3,
+      dataAttribute,
+      doc: doc2,
+      selection: selection2,
+      from,
+      to
+    }) {
       const { anchor } = selection2;
       const decorations2 = [];
       const isEmptyDoc = editor.isEmpty;
       doc2.nodesBetween(from, to, (node, pos) => {
         const hasAnchor = anchor >= pos && anchor <= pos + node.nodeSize;
-        const isEmpty = !node.isLeaf && (0, _tiptap_core.isNodeEmpty)(node);
-        if (!node.type.isTextblock) return options3.includeChildren;
-        if ((hasAnchor || !options3.showOnlyCurrent) && isEmpty) decorations2.push(createPlaceholderDecoration({
-          editor,
-          isEmptyDoc,
-          dataAttribute,
-          hasAnchor,
-          placeholder: options3.placeholder,
-          classes: {
-            emptyEditor: options3.emptyEditorClass,
-            emptyNode: resolveEmptyNodeClass(options3.emptyNodeClass, {
+        const isEmpty = !node.isLeaf && (0, import_core5.isNodeEmpty)(node);
+        if (!node.type.isTextblock) {
+          return options3.includeChildren;
+        }
+        if ((hasAnchor || !options3.showOnlyCurrent) && isEmpty) {
+          decorations2.push(
+            createPlaceholderDecoration({
               editor,
+              isEmptyDoc,
+              dataAttribute,
+              hasAnchor,
+              placeholder: options3.placeholder,
+              classes: {
+                emptyEditor: options3.emptyEditorClass,
+                emptyNode: resolveEmptyNodeClass(options3.emptyNodeClass, {
+                  editor,
+                  node,
+                  pos,
+                  hasAnchor
+                })
+              },
               node,
-              pos,
-              hasAnchor
+              pos
             })
-          },
-          node,
-          pos
-        }));
+          );
+        }
         return options3.includeChildren;
       });
       return decorations2;
     }
-    function buildPlaceholderDecorations({ editor, options: options3, dataAttribute, doc: doc2, selection: selection2 }) {
-      if (!(editor.isEditable || !options3.showOnlyWhenEditable)) return null;
+    function buildPlaceholderDecorations({
+      editor,
+      options: options3,
+      dataAttribute,
+      doc: doc2,
+      selection: selection2
+    }) {
+      const active = editor.isEditable || !options3.showOnlyWhenEditable;
+      if (!active) {
+        return null;
+      }
       const { anchor } = selection2;
       const decorations2 = [];
       const isEmptyDoc = editor.isEmpty;
-      if (options3.showOnlyCurrent && !options3.includeChildren) {
+      const useResolvedPath = options3.showOnlyCurrent && !options3.includeChildren;
+      if (useResolvedPath) {
         const resolved = doc2.resolve(anchor);
         const node = resolved.depth > 0 ? resolved.node(1) : resolved.nodeAfter;
         const nodeStart2 = resolved.depth > 0 ? resolved.before(1) : anchor;
-        if (node && node.type.isTextblock && (0, _tiptap_core.isNodeEmpty)(node)) {
+        if (node && node.type.isTextblock && (0, import_core5.isNodeEmpty)(node)) {
           const hasAnchor = anchor >= nodeStart2 && anchor <= nodeStart2 + node.nodeSize;
-          decorations2.push(createPlaceholderDecoration({
-            editor,
-            isEmptyDoc,
-            dataAttribute,
-            hasAnchor,
-            placeholder: options3.placeholder,
-            classes: {
-              emptyEditor: options3.emptyEditorClass,
-              emptyNode: resolveEmptyNodeClass(options3.emptyNodeClass, {
-                editor,
-                node,
-                pos: nodeStart2,
-                hasAnchor
-              })
-            },
-            node,
-            pos: nodeStart2
-          }));
+          decorations2.push(
+            createPlaceholderDecoration({
+              editor,
+              isEmptyDoc,
+              dataAttribute,
+              hasAnchor,
+              placeholder: options3.placeholder,
+              classes: {
+                emptyEditor: options3.emptyEditorClass,
+                emptyNode: resolveEmptyNodeClass(options3.emptyNodeClass, {
+                  editor,
+                  node,
+                  pos: nodeStart2,
+                  hasAnchor
+                })
+              },
+              node,
+              pos: nodeStart2
+            })
+          );
         }
-      } else decorations2.push(...scanRangeForDecorations({
-        editor,
-        options: options3,
-        dataAttribute,
-        doc: doc2,
-        selection: selection2,
-        from: 0,
-        to: doc2.content.size
-      }));
-      return _tiptap_pm_view.DecorationSet.create(doc2, decorations2);
+      } else {
+        decorations2.push(
+          ...scanRangeForDecorations({
+            editor,
+            options: options3,
+            dataAttribute,
+            doc: doc2,
+            selection: selection2,
+            from: 0,
+            to: doc2.content.size
+          })
+        );
+      }
+      return import_view3.DecorationSet.create(doc2, decorations2);
     }
+    var import_core6 = require_dist9();
+    var import_view4 = require_view();
     function resolveTopLevelRange(doc2, pos) {
+      var _a2;
       const resolved = doc2.resolve(pos);
       if (resolved.depth === 0) {
-        var _resolved$nodeAfter;
-        const node = (_resolved$nodeAfter = resolved.nodeAfter) !== null && _resolved$nodeAfter !== void 0 ? _resolved$nodeAfter : resolved.nodeBefore;
-        if (!node) return {
-          from: pos,
-          to: pos
-        };
-        const nodePos = resolved.nodeAfter ? pos : pos - node.nodeSize;
-        return {
-          from: nodePos,
-          to: nodePos + node.nodeSize
-        };
+        const node2 = (_a2 = resolved.nodeAfter) != null ? _a2 : resolved.nodeBefore;
+        if (!node2) {
+          return { from: pos, to: pos };
+        }
+        const nodePos = resolved.nodeAfter ? pos : pos - node2.nodeSize;
+        return { from: nodePos, to: nodePos + node2.nodeSize };
       }
       const topLevelPos = resolved.before(1);
-      return {
-        from: topLevelPos,
-        to: topLevelPos + resolved.node(1).nodeSize
-      };
+      const node = resolved.node(1);
+      return { from: topLevelPos, to: topLevelPos + node.nodeSize };
     }
     function toContentRelativeRange(doc2, range) {
       return {
-        from: Math.max(0, range.from),
-        to: Math.min(doc2.content.size, range.to)
+        from: Math.max(0, range.from - 1),
+        to: Math.min(doc2.content.size, range.to - 1)
       };
     }
     function getTopLevelBlocksInRange(doc2, from, to) {
@@ -25675,57 +26576,94 @@ var require_dist26 = __commonJS({
         const nodeEnd = nodeStart2 + node.nodeSize;
         const absNodeStart = nodeStart2 + 1;
         const absNodeEnd = nodeEnd + 1;
-        if (absNodeStart < to && absNodeEnd > from) ranges.push({
-          from: nodeStart2,
-          to: nodeEnd
-        });
+        if (absNodeStart < to && absNodeEnd > from) {
+          ranges.push({ from: nodeStart2, to: nodeEnd });
+        }
       });
       return ranges;
     }
     function mergeRanges(ranges) {
-      if (ranges.length === 0) return [];
+      if (ranges.length === 0) {
+        return [];
+      }
       const sorted = [...ranges].sort((a, b) => a.from - b.from);
       const merged = [{ ...sorted[0] }];
       for (let i = 1; i < sorted.length; i += 1) {
         const last2 = merged[merged.length - 1];
         const current = sorted[i];
-        if (current.from <= last2.to) last2.to = Math.max(last2.to, current.to);
-        else merged.push({ ...current });
+        if (current.from <= last2.to) {
+          last2.to = Math.max(last2.to, current.to);
+        } else {
+          merged.push({ ...current });
+        }
       }
       return merged;
     }
     function collectBlocksForChange(doc2, change3) {
       const ranges = getTopLevelBlocksInRange(doc2, change3.from, change3.to);
       ranges.push(toContentRelativeRange(doc2, resolveTopLevelRange(doc2, change3.from)));
-      if (change3.to > change3.from) ranges.push(toContentRelativeRange(doc2, resolveTopLevelRange(doc2, Math.min(change3.to, doc2.content.size + 1) - 1)));
-      else if (change3.from < doc2.content.size + 1) ranges.push(toContentRelativeRange(doc2, resolveTopLevelRange(doc2, Math.min(change3.from + 1, doc2.content.size))));
+      if (change3.to > change3.from) {
+        ranges.push(
+          toContentRelativeRange(
+            doc2,
+            resolveTopLevelRange(doc2, Math.min(change3.to, doc2.content.size + 1) - 1)
+          )
+        );
+      } else if (change3.from < doc2.content.size + 1) {
+        ranges.push(
+          toContentRelativeRange(
+            doc2,
+            resolveTopLevelRange(doc2, Math.min(change3.from + 1, doc2.content.size))
+          )
+        );
+      }
       return ranges;
     }
     function collectRescanRanges(tr, oldState, newState) {
       const ranges = [];
       if (tr.docChanged) {
-        const changes = (0, _tiptap_core.getChangedRanges)(tr);
-        for (const change3 of changes) ranges.push(...collectBlocksForChange(newState.doc, change3.newRange));
+        const changes = (0, import_core6.getChangedRanges)(tr);
+        for (const change3 of changes) {
+          ranges.push(...collectBlocksForChange(newState.doc, change3.newRange));
+        }
       }
       if (tr.selectionSet) {
-        ranges.push(toContentRelativeRange(newState.doc, resolveTopLevelRange(newState.doc, tr.mapping.map(oldState.selection.anchor))));
-        ranges.push(toContentRelativeRange(newState.doc, resolveTopLevelRange(newState.doc, newState.selection.anchor)));
+        ranges.push(
+          toContentRelativeRange(
+            newState.doc,
+            resolveTopLevelRange(newState.doc, tr.mapping.map(oldState.selection.anchor))
+          )
+        );
+        ranges.push(
+          toContentRelativeRange(
+            newState.doc,
+            resolveTopLevelRange(newState.doc, newState.selection.anchor)
+          )
+        );
       }
       return mergeRanges(ranges);
     }
     function clampRange(from, to, doc2) {
       const clampedFrom = Math.max(0, Math.min(from, doc2.content.size));
-      return {
-        from: clampedFrom,
-        to: Math.max(clampedFrom, Math.min(to, doc2.content.size))
-      };
+      const clampedTo = Math.max(clampedFrom, Math.min(to, doc2.content.size));
+      return { from: clampedFrom, to: clampedTo };
     }
-    function updateDecorationsInRanges({ decorations: decorations2, ranges, editor, options: options3, dataAttribute, doc: doc2, selection: selection2 }) {
+    function updateDecorationsInRanges({
+      decorations: decorations2,
+      ranges,
+      editor,
+      options: options3,
+      dataAttribute,
+      doc: doc2,
+      selection: selection2
+    }) {
       let next = decorations2;
       for (const range of ranges) {
         const { from, to } = clampRange(range.from, range.to, doc2);
         const existing = next.find(from, to).filter((decoration) => decoration.from >= from && decoration.to <= to);
-        if (existing.length) next = next.remove(existing);
+        if (existing.length) {
+          next = next.remove(existing);
+        }
         const newDecos = scanRangeForDecorations({
           editor,
           options: options3,
@@ -25735,11 +26673,17 @@ var require_dist26 = __commonJS({
           from,
           to
         });
-        if (newDecos.length) next = next.add(doc2, newDecos);
+        if (newDecos.length) {
+          next = next.add(doc2, newDecos);
+        }
       }
       return next;
     }
-    function createPlaceholderStateField({ editor, options: options3, dataAttribute }) {
+    function createPlaceholderStateField({
+      editor,
+      options: options3,
+      dataAttribute
+    }) {
       return {
         init(_config, state) {
           const decorations2 = buildPlaceholderDecorations({
@@ -25749,13 +26693,17 @@ var require_dist26 = __commonJS({
             doc: state.doc,
             selection: state.selection
           });
-          return decorations2 !== null && decorations2 !== void 0 ? decorations2 : _tiptap_pm_view.DecorationSet.empty;
+          return decorations2 != null ? decorations2 : import_view4.DecorationSet.empty;
         },
         apply(tr, prev, oldState, newState) {
-          if (!tr.docChanged && !tr.selectionSet) return prev;
+          if (!tr.docChanged && !tr.selectionSet) {
+            return prev;
+          }
+          const mapped = prev.map(tr.mapping, tr.doc);
+          const ranges = collectRescanRanges(tr, oldState, newState);
           return updateDecorationsInRanges({
-            decorations: prev.map(tr.mapping, tr.doc),
-            ranges: collectRescanRanges(tr, oldState, newState),
+            decorations: mapped,
+            ranges,
             editor,
             options: options3,
             dataAttribute,
@@ -25771,27 +26719,23 @@ var require_dist26 = __commonJS({
     function createPlaceholderPlugin({ editor, options: options3 }) {
       const dataAttribute = options3.dataAttribute ? `data-${preparePlaceholderAttribute(options3.dataAttribute)}` : `data-${DEFAULT_DATA_ATTRIBUTE}`;
       const useResolvedPath = options3.showOnlyCurrent && !options3.includeChildren;
-      return new _tiptap_pm_state.Plugin({
+      return new import_state4.Plugin({
         key: PLUGIN_KEY,
-        ...useResolvedPath ? {} : { state: createPlaceholderStateField({
-          editor,
-          options: options3,
-          dataAttribute
-        }) },
-        props: { decorations: useResolvedPath ? ({ doc: doc2, selection: selection2 }) => buildPlaceholderDecorations({
-          editor,
-          options: options3,
-          dataAttribute,
-          doc: doc2,
-          selection: selection2
-        }) : (state) => {
-          var _PLUGIN_KEY$getState;
-          if (options3.showOnlyWhenEditable && !editor.isEditable) return _tiptap_pm_view.DecorationSet.empty;
-          return (_PLUGIN_KEY$getState = PLUGIN_KEY.getState(state)) !== null && _PLUGIN_KEY$getState !== void 0 ? _PLUGIN_KEY$getState : _tiptap_pm_view.DecorationSet.empty;
-        } }
+        ...useResolvedPath ? {} : {
+          state: createPlaceholderStateField({ editor, options: options3, dataAttribute })
+        },
+        props: {
+          decorations: useResolvedPath ? ({ doc: doc2, selection: selection2 }) => buildPlaceholderDecorations({ editor, options: options3, dataAttribute, doc: doc2, selection: selection2 }) : (state) => {
+            var _a2;
+            if (options3.showOnlyWhenEditable && !editor.isEditable) {
+              return import_view5.DecorationSet.empty;
+            }
+            return (_a2 = PLUGIN_KEY.getState(state)) != null ? _a2 : import_view5.DecorationSet.empty;
+          }
+        }
       });
     }
-    var Placeholder2 = _tiptap_core.Extension.create({
+    var Placeholder2 = import_core7.Extension.create({
       name: "placeholder",
       addOptions() {
         return {
@@ -25805,62 +26749,83 @@ var require_dist26 = __commonJS({
         };
       },
       addProseMirrorPlugins() {
-        return [createPlaceholderPlugin({
-          editor: this.editor,
-          options: this.options
-        })];
+        return [createPlaceholderPlugin({ editor: this.editor, options: this.options })];
       }
     });
+    var import_core8 = require_dist9();
+    var import_state5 = require_state();
+    var import_view6 = require_view();
     function shouldSyncDomSelection(state, editor) {
-      return !state.selection.empty && !(0, _tiptap_core.isNodeSelection)(state.selection) && editor.isEditable;
+      return !state.selection.empty && !(0, import_core8.isNodeSelection)(state.selection) && editor.isEditable;
     }
     function shouldPreserveSelection(state, editor) {
       return shouldSyncDomSelection(state, editor) && !editor.isFocused && !editor.view.dragging;
     }
     function clearDomSelection() {
-      var _window$getSelection;
-      (_window$getSelection = window.getSelection()) === null || _window$getSelection === void 0 || _window$getSelection.removeAllRanges();
+      var _a2;
+      (_a2 = window.getSelection()) == null ? void 0 : _a2.removeAllRanges();
     }
     function restoreDomSelection(view) {
       view.focus();
     }
-    var Selection = _tiptap_core.Extension.create({
+    var Selection = import_core8.Extension.create({
       name: "selection",
       addOptions() {
-        return { className: "selection" };
+        return {
+          className: "selection"
+        };
       },
       addProseMirrorPlugins() {
         const { editor, options: options3 } = this;
-        return [new _tiptap_pm_state.Plugin({
-          key: new _tiptap_pm_state.PluginKey("selection"),
-          props: {
-            decorations(state) {
-              if (!shouldPreserveSelection(state, editor)) return null;
-              return _tiptap_pm_view.DecorationSet.create(state.doc, [_tiptap_pm_view.Decoration.inline(state.selection.from, state.selection.to, { class: options3.className })]);
-            },
-            handleDOMEvents: {
-              blur(view) {
-                if (!shouldSyncDomSelection(view.state, editor)) return false;
-                clearDomSelection();
-                return false;
+        return [
+          new import_state5.Plugin({
+            key: new import_state5.PluginKey("selection"),
+            props: {
+              decorations(state) {
+                if (!shouldPreserveSelection(state, editor)) {
+                  return null;
+                }
+                return import_view6.DecorationSet.create(state.doc, [
+                  import_view6.Decoration.inline(state.selection.from, state.selection.to, {
+                    class: options3.className
+                  })
+                ]);
               },
-              focus(view) {
-                if (!shouldSyncDomSelection(view.state, editor)) return false;
-                requestAnimationFrame(() => {
-                  if (!editor.isDestroyed && view.hasFocus()) restoreDomSelection(view);
-                });
-                return false;
+              handleDOMEvents: {
+                blur(view) {
+                  if (!shouldSyncDomSelection(view.state, editor)) {
+                    return false;
+                  }
+                  clearDomSelection();
+                  return false;
+                },
+                focus(view) {
+                  if (!shouldSyncDomSelection(view.state, editor)) {
+                    return false;
+                  }
+                  requestAnimationFrame(() => {
+                    if (!editor.isDestroyed && view.hasFocus()) {
+                      restoreDomSelection(view);
+                    }
+                  });
+                  return false;
+                }
               }
             }
-          }
-        })];
+          })
+        ];
       }
     });
+    var import_core9 = require_dist9();
+    var import_state6 = require_state();
     var skipTrailingNodeMeta = "skipTrailingNode";
-    function nodeEqualsType({ types: types4, node }) {
-      return node && Array.isArray(types4) && types4.includes(node.type) || (node === null || node === void 0 ? void 0 : node.type) === types4;
+    function nodeEqualsType({
+      types: types4,
+      node
+    }) {
+      return node && Array.isArray(types4) && types4.includes(node.type) || (node == null ? void 0 : node.type) === types4;
     }
-    var TrailingNode = _tiptap_core.Extension.create({
+    var TrailingNode = import_core9.Extension.create({
       name: "trailingNode",
       addOptions() {
         return {
@@ -25869,43 +26834,49 @@ var require_dist26 = __commonJS({
         };
       },
       addProseMirrorPlugins() {
-        var _this$editor$schema$t;
-        const plugin = new _tiptap_pm_state.PluginKey(this.name);
-        const defaultNode = this.options.node || ((_this$editor$schema$t = this.editor.schema.topNodeType.contentMatch.defaultType) === null || _this$editor$schema$t === void 0 ? void 0 : _this$editor$schema$t.name) || "paragraph";
+        var _a2;
+        const plugin = new import_state6.PluginKey(this.name);
+        const defaultNode = this.options.node || ((_a2 = this.editor.schema.topNodeType.contentMatch.defaultType) == null ? void 0 : _a2.name) || "paragraph";
         const disabledNodes = Object.entries(this.editor.schema.nodes).map(([, value]) => value).filter((node) => (this.options.notAfter || []).concat(defaultNode).includes(node.name));
-        return [new _tiptap_pm_state.Plugin({
-          key: plugin,
-          appendTransaction: (transactions, __, state) => {
-            const { doc: doc2, tr, schema } = state;
-            const shouldInsertNodeAtEnd = plugin.getState(state);
-            const endPosition = doc2.content.size;
-            const type = schema.nodes[defaultNode];
-            if (transactions.some((transaction) => transaction.getMeta("skipTrailingNode"))) return;
-            if (!shouldInsertNodeAtEnd) return;
-            return tr.insert(endPosition, type.create());
-          },
-          state: {
-            init: (_, state) => {
-              const lastNode = state.tr.doc.lastChild;
-              return !nodeEqualsType({
-                node: lastNode,
-                types: disabledNodes
-              });
+        return [
+          new import_state6.Plugin({
+            key: plugin,
+            appendTransaction: (transactions, __, state) => {
+              const { doc: doc2, tr, schema } = state;
+              const shouldInsertNodeAtEnd = plugin.getState(state);
+              const endPosition = doc2.content.size;
+              const type = schema.nodes[defaultNode];
+              if (transactions.some((transaction) => transaction.getMeta(skipTrailingNodeMeta))) {
+                return;
+              }
+              if (!shouldInsertNodeAtEnd) {
+                return;
+              }
+              return tr.insert(endPosition, type.create());
             },
-            apply: (tr, value) => {
-              if (!tr.docChanged) return value;
-              if (tr.getMeta("__uniqueIDTransaction")) return value;
-              const lastNode = tr.doc.lastChild;
-              return !nodeEqualsType({
-                node: lastNode,
-                types: disabledNodes
-              });
+            state: {
+              init: (_, state) => {
+                const lastNode = state.tr.doc.lastChild;
+                return !nodeEqualsType({ node: lastNode, types: disabledNodes });
+              },
+              apply: (tr, value) => {
+                if (!tr.docChanged) {
+                  return value;
+                }
+                if (tr.getMeta("__uniqueIDTransaction")) {
+                  return value;
+                }
+                const lastNode = tr.doc.lastChild;
+                return !nodeEqualsType({ node: lastNode, types: disabledNodes });
+              }
             }
-          }
-        })];
+          })
+        ];
       }
     });
-    var UndoRedo2 = _tiptap_core.Extension.create({
+    var import_core10 = require_dist9();
+    var import_history = require_history();
+    var UndoRedo2 = import_core10.Extension.create({
       name: "undoRedo",
       addOptions() {
         return {
@@ -25916,38 +26887,27 @@ var require_dist26 = __commonJS({
       addCommands() {
         return {
           undo: () => ({ state, dispatch }) => {
-            return (0, _tiptap_pm_history.undo)(state, dispatch);
+            return (0, import_history.undo)(state, dispatch);
           },
           redo: () => ({ state, dispatch }) => {
-            return (0, _tiptap_pm_history.redo)(state, dispatch);
+            return (0, import_history.redo)(state, dispatch);
           }
         };
       },
       addProseMirrorPlugins() {
-        return [(0, _tiptap_pm_history.history)(this.options)];
+        return [(0, import_history.history)(this.options)];
       },
       addKeyboardShortcuts() {
         return {
           "Mod-z": () => this.editor.commands.undo(),
           "Shift-Mod-z": () => this.editor.commands.redo(),
           "Mod-y": () => this.editor.commands.redo(),
+          // Russian keyboard layouts
           "Mod-\u044F": () => this.editor.commands.undo(),
           "Shift-Mod-\u044F": () => this.editor.commands.redo()
         };
       }
     });
-    exports.CharacterCount = CharacterCount;
-    exports.DEFAULT_DATA_ATTRIBUTE = DEFAULT_DATA_ATTRIBUTE;
-    exports.Dropcursor = Dropcursor;
-    exports.Focus = Focus;
-    exports.Gapcursor = Gapcursor;
-    exports.PLUGIN_KEY = PLUGIN_KEY;
-    exports.Placeholder = Placeholder2;
-    exports.Selection = Selection;
-    exports.TrailingNode = TrailingNode;
-    exports.UndoRedo = UndoRedo2;
-    exports.preparePlaceholderAttribute = preparePlaceholderAttribute;
-    exports.skipTrailingNodeMeta = skipTrailingNodeMeta;
   }
 });
 
@@ -27014,19 +27974,19 @@ var init_doc-worker_entry = __esm({
     React20 = require("react");
     h21 = React20.createElement;
     ({ useState: useState21, useEffect: useEffect18, useMemo, useRef: useRef18, useCallback: useCallback2 } = React20);
-    ({ Editor } = require_dist11());
-    Document = require_dist12();
-    Paragraph = require_dist13();
-    Text3 = require_dist14();
-    HardBreak = require_dist15();
-    Bold = require_dist16();
-    Italic = require_dist17();
-    Strike = require_dist18();
-    Blockquote = require_dist19();
-    CodeBlock = require_dist20();
-    HorizontalRule = require_dist21();
-    ({ BulletList, ListItem, ListKeymap, OrderedList } = require_dist22());
-    ({ Link } = require_dist23());
+    ({ Editor } = require_dist9());
+    Document = require_dist10();
+    Paragraph = require_dist11();
+    Text3 = require_dist12();
+    HardBreak = require_dist13();
+    Bold = require_dist14();
+    Italic = require_dist15();
+    Strike = require_dist16();
+    Blockquote = require_dist17();
+    CodeBlock = require_dist18();
+    HorizontalRule = require_dist19();
+    ({ BulletList, ListItem, ListKeymap, OrderedList } = require_dist20());
+    ({ Link } = require_dist21());
     ({ Placeholder, UndoRedo } = require_dist26());
     API = "/v1/dsh/plugin-api/api/juscite-cases/notes";
     NOTE_TITLE_MAX = 100;
@@ -50226,10 +51186,10 @@ var LanguageSupport = class {
   }
 };
 var LanguageDescription = class _LanguageDescription {
-  constructor(name2, alias, extensions, filename, loadFunc, support = void 0) {
+  constructor(name2, alias, extensions2, filename, loadFunc, support = void 0) {
     this.name = name2;
     this.alias = alias;
-    this.extensions = extensions;
+    this.extensions = extensions2;
     this.filename = filename;
     this.loadFunc = loadFunc;
     this.support = support;
@@ -57862,7 +58822,7 @@ var operatorToken = new ExternalTokenizer((input2, stack) => {
 function identifierChar(ch, start) {
   return ch >= 65 && ch <= 90 || ch >= 97 && ch <= 122 || ch == 95 || ch >= 192 || !start && ch >= 48 && ch <= 57;
 }
-var jsx = new ExternalTokenizer((input2, stack) => {
+var jsx2 = new ExternalTokenizer((input2, stack) => {
   if (input2.next != lt || !stack.dialectEnabled(Dialect_jsx)) return;
   input2.advance();
   if (input2.next == slash$1) return;
@@ -57974,7 +58934,7 @@ var parser$8 = LRParser.deserialize({
   skippedNodes: [0, 5, 6, 279],
   repeatNodeCount: 37,
   tokenData: "$Fq07[R!bOX%ZXY+gYZ-yZ[+g[]%Z]^.c^p%Zpq+gqr/mrs3cst:_tuEruvJSvwLkwx! Yxy!'iyz!(sz{!)}{|!,q|}!.O}!O!,q!O!P!/Y!P!Q!9j!Q!R#:O!R![#<_![!]#I_!]!^#Jk!^!_#Ku!_!`$![!`!a$$v!a!b$*T!b!c$,r!c!}Er!}#O$-|#O#P$/W#P#Q$4o#Q#R$5y#R#SEr#S#T$7W#T#o$8b#o#p$<r#p#q$=h#q#r$>x#r#s$@U#s$f%Z$f$g+g$g#BYEr#BY#BZ$A`#BZ$ISEr$IS$I_$A`$I_$I|Er$I|$I}$Dk$I}$JO$Dk$JO$JTEr$JT$JU$A`$JU$KVEr$KV$KW$A`$KW&FUEr&FU&FV$A`&FV;'SEr;'S;=`I|<%l?HTEr?HT?HU$A`?HUOEr(n%d_$j&j(Xp([!bOY%ZYZ&cZr%Zrs&}sw%Zwx(rx!^%Z!^!_*g!_#O%Z#O#P&c#P#o%Z#o#p*g#p;'S%Z;'S;=`+a<%lO%Z&j&hT$j&jO!^&c!_#o&c#p;'S&c;'S;=`&w<%lO&c&j&zP;=`<%l&c'|'U]$j&j([!bOY&}YZ&cZw&}wx&cx!^&}!^!_'}!_#O&}#O#P&c#P#o&}#o#p'}#p;'S&};'S;=`(l<%lO&}!b(SU([!bOY'}Zw'}x#O'}#P;'S'};'S;=`(f<%lO'}!b(iP;=`<%l'}'|(oP;=`<%l&}'[(y]$j&j(XpOY(rYZ&cZr(rrs&cs!^(r!^!_)r!_#O(r#O#P&c#P#o(r#o#p)r#p;'S(r;'S;=`*a<%lO(rp)wU(XpOY)rZr)rs#O)r#P;'S)r;'S;=`*Z<%lO)rp*^P;=`<%l)r'[*dP;=`<%l(r#S*nX(Xp([!bOY*gZr*grs'}sw*gwx)rx#O*g#P;'S*g;'S;=`+Z<%lO*g#S+^P;=`<%l*g(n+dP;=`<%l%Z07[+rq$j&j(Xp([!b'}0/lOX%ZXY+gYZ&cZ[+g[p%Zpq+gqr%Zrs&}sw%Zwx(rx!^%Z!^!_*g!_#O%Z#O#P&c#P#o%Z#o#p*g#p$f%Z$f$g+g$g#BY%Z#BY#BZ+g#BZ$IS%Z$IS$I_+g$I_$JT%Z$JT$JU+g$JU$KV%Z$KV$KW+g$KW&FU%Z&FU&FV+g&FV;'S%Z;'S;=`+a<%l?HT%Z?HT?HU+g?HUO%Z07[.ST(Y#S$j&j(O0/lO!^&c!_#o&c#p;'S&c;'S;=`&w<%lO&c07[.n_$j&j(Xp([!b(O0/lOY%ZYZ&cZr%Zrs&}sw%Zwx(rx!^%Z!^!_*g!_#O%Z#O#P&c#P#o%Z#o#p*g#p;'S%Z;'S;=`+a<%lO%Z)3p/x`$j&j!p),Q(Xp([!bOY%ZYZ&cZr%Zrs&}sw%Zwx(rx!^%Z!^!_*g!_!`0z!`#O%Z#O#P&c#P#o%Z#o#p*g#p;'S%Z;'S;=`+a<%lO%Z(KW1V`#w(Ch$j&j(Xp([!bOY%ZYZ&cZr%Zrs&}sw%Zwx(rx!^%Z!^!_*g!_!`2X!`#O%Z#O#P&c#P#o%Z#o#p*g#p;'S%Z;'S;=`+a<%lO%Z(KW2d_#w(Ch$j&j(Xp([!bOY%ZYZ&cZr%Zrs&}sw%Zwx(rx!^%Z!^!_*g!_#O%Z#O#P&c#P#o%Z#o#p*g#p;'S%Z;'S;=`+a<%lO%Z'At3l_(W':f$j&j([!bOY4kYZ5qZr4krs7nsw4kwx5qx!^4k!^!_8p!_#O4k#O#P5q#P#o4k#o#p8p#p;'S4k;'S;=`:X<%lO4k(^4r_$j&j([!bOY4kYZ5qZr4krs7nsw4kwx5qx!^4k!^!_8p!_#O4k#O#P5q#P#o4k#o#p8p#p;'S4k;'S;=`:X<%lO4k&z5vX$j&jOr5qrs6cs!^5q!^!_6y!_#o5q#o#p6y#p;'S5q;'S;=`7h<%lO5q&z6jT$e`$j&jO!^&c!_#o&c#p;'S&c;'S;=`&w<%lO&c`6|TOr6yrs7]s;'S6y;'S;=`7b<%lO6y`7bO$e``7eP;=`<%l6y&z7kP;=`<%l5q(^7w]$e`$j&j([!bOY&}YZ&cZw&}wx&cx!^&}!^!_'}!_#O&}#O#P&c#P#o&}#o#p'}#p;'S&};'S;=`(l<%lO&}!r8uZ([!bOY8pYZ6yZr8prs9hsw8pwx6yx#O8p#O#P6y#P;'S8p;'S;=`:R<%lO8p!r9oU$e`([!bOY'}Zw'}x#O'}#P;'S'};'S;=`(f<%lO'}!r:UP;=`<%l8p(^:[P;=`<%l4k%9[:hh$j&j(Xp([!bOY%ZYZ&cZq%Zqr<Srs&}st%ZtuCruw%Zwx(rx!^%Z!^!_*g!_!c%Z!c!}Cr!}#O%Z#O#P&c#P#R%Z#R#SCr#S#T%Z#T#oCr#o#p*g#p$g%Z$g;'SCr;'S;=`El<%lOCr(r<__WS$j&j(Xp([!bOY<SYZ&cZr<Srs=^sw<Swx@nx!^<S!^!_Bm!_#O<S#O#P>`#P#o<S#o#pBm#p;'S<S;'S;=`Cl<%lO<S(Q=g]WS$j&j([!bOY=^YZ&cZw=^wx>`x!^=^!^!_?q!_#O=^#O#P>`#P#o=^#o#p?q#p;'S=^;'S;=`@h<%lO=^&n>gXWS$j&jOY>`YZ&cZ!^>`!^!_?S!_#o>`#o#p?S#p;'S>`;'S;=`?k<%lO>`S?XSWSOY?SZ;'S?S;'S;=`?e<%lO?SS?hP;=`<%l?S&n?nP;=`<%l>`!f?xWWS([!bOY?qZw?qwx?Sx#O?q#O#P?S#P;'S?q;'S;=`@b<%lO?q!f@eP;=`<%l?q(Q@kP;=`<%l=^'`@w]WS$j&j(XpOY@nYZ&cZr@nrs>`s!^@n!^!_Ap!_#O@n#O#P>`#P#o@n#o#pAp#p;'S@n;'S;=`Bg<%lO@ntAwWWS(XpOYApZrAprs?Ss#OAp#O#P?S#P;'SAp;'S;=`Ba<%lOAptBdP;=`<%lAp'`BjP;=`<%l@n#WBvYWS(Xp([!bOYBmZrBmrs?qswBmwxApx#OBm#O#P?S#P;'SBm;'S;=`Cf<%lOBm#WCiP;=`<%lBm(rCoP;=`<%l<S%9[C}i$j&j(p%1l(Xp([!bOY%ZYZ&cZr%Zrs&}st%ZtuCruw%Zwx(rx!Q%Z!Q![Cr![!^%Z!^!_*g!_!c%Z!c!}Cr!}#O%Z#O#P&c#P#R%Z#R#SCr#S#T%Z#T#oCr#o#p*g#p$g%Z$g;'SCr;'S;=`El<%lOCr%9[EoP;=`<%lCr07[FRk$j&j(Xp([!b$^#t(U,2j(f$I[OY%ZYZ&cZr%Zrs&}st%ZtuEruw%Zwx(rx}%Z}!OGv!O!Q%Z!Q![Er![!^%Z!^!_*g!_!c%Z!c!}Er!}#O%Z#O#P&c#P#R%Z#R#SEr#S#T%Z#T#oEr#o#p*g#p$g%Z$g;'SEr;'S;=`I|<%lOEr+dHRk$j&j(Xp([!b$^#tOY%ZYZ&cZr%Zrs&}st%ZtuGvuw%Zwx(rx}%Z}!OGv!O!Q%Z!Q![Gv![!^%Z!^!_*g!_!c%Z!c!}Gv!}#O%Z#O#P&c#P#R%Z#R#SGv#S#T%Z#T#oGv#o#p*g#p$g%Z$g;'SGv;'S;=`Iv<%lOGv+dIyP;=`<%lGv07[JPP;=`<%lEr(KWJ_`$j&j(Xp([!b#q(ChOY%ZYZ&cZr%Zrs&}sw%Zwx(rx!^%Z!^!_*g!_!`Ka!`#O%Z#O#P&c#P#o%Z#o#p*g#p;'S%Z;'S;=`+a<%lO%Z(KWKl_$j&j$R(Ch(Xp([!bOY%ZYZ&cZr%Zrs&}sw%Zwx(rx!^%Z!^!_*g!_#O%Z#O#P&c#P#o%Z#o#p*g#p;'S%Z;'S;=`+a<%lO%Z,#xLva({+JY$j&j(Xp([!bOY%ZYZ&cZr%Zrs&}sv%ZvwM{wx(rx!^%Z!^!_*g!_!`Ka!`#O%Z#O#P&c#P#o%Z#o#p*g#p;'S%Z;'S;=`+a<%lO%Z(KWNW`$j&j#{(Ch(Xp([!bOY%ZYZ&cZr%Zrs&}sw%Zwx(rx!^%Z!^!_*g!_!`Ka!`#O%Z#O#P&c#P#o%Z#o#p*g#p;'S%Z;'S;=`+a<%lO%Z'At! c_(Z';W$j&j(XpOY!!bYZ!#hZr!!brs!#hsw!!bwx!$xx!^!!b!^!_!%z!_#O!!b#O#P!#h#P#o!!b#o#p!%z#p;'S!!b;'S;=`!'c<%lO!!b'l!!i_$j&j(XpOY!!bYZ!#hZr!!brs!#hsw!!bwx!$xx!^!!b!^!_!%z!_#O!!b#O#P!#h#P#o!!b#o#p!%z#p;'S!!b;'S;=`!'c<%lO!!b&z!#mX$j&jOw!#hwx6cx!^!#h!^!_!$Y!_#o!#h#o#p!$Y#p;'S!#h;'S;=`!$r<%lO!#h`!$]TOw!$Ywx7]x;'S!$Y;'S;=`!$l<%lO!$Y`!$oP;=`<%l!$Y&z!$uP;=`<%l!#h'l!%R]$e`$j&j(XpOY(rYZ&cZr(rrs&cs!^(r!^!_)r!_#O(r#O#P&c#P#o(r#o#p)r#p;'S(r;'S;=`*a<%lO(r!Q!&PZ(XpOY!%zYZ!$YZr!%zrs!$Ysw!%zwx!&rx#O!%z#O#P!$Y#P;'S!%z;'S;=`!']<%lO!%z!Q!&yU$e`(XpOY)rZr)rs#O)r#P;'S)r;'S;=`*Z<%lO)r!Q!'`P;=`<%l!%z'l!'fP;=`<%l!!b/5|!'t_!l/.^$j&j(Xp([!bOY%ZYZ&cZr%Zrs&}sw%Zwx(rx!^%Z!^!_*g!_#O%Z#O#P&c#P#o%Z#o#p*g#p;'S%Z;'S;=`+a<%lO%Z#&U!)O_!k!Lf$j&j(Xp([!bOY%ZYZ&cZr%Zrs&}sw%Zwx(rx!^%Z!^!_*g!_#O%Z#O#P&c#P#o%Z#o#p*g#p;'S%Z;'S;=`+a<%lO%Z-!n!*[b$j&j(Xp([!b(V%&f#r(ChOY%ZYZ&cZr%Zrs&}sw%Zwx(rxz%Zz{!+d{!^%Z!^!_*g!_!`Ka!`#O%Z#O#P&c#P#o%Z#o#p*g#p;'S%Z;'S;=`+a<%lO%Z(KW!+o`$j&j(Xp([!b#o(ChOY%ZYZ&cZr%Zrs&}sw%Zwx(rx!^%Z!^!_*g!_!`Ka!`#O%Z#O#P&c#P#o%Z#o#p*g#p;'S%Z;'S;=`+a<%lO%Z+;x!,|`$j&j(Xp([!br+4YOY%ZYZ&cZr%Zrs&}sw%Zwx(rx!^%Z!^!_*g!_!`Ka!`#O%Z#O#P&c#P#o%Z#o#p*g#p;'S%Z;'S;=`+a<%lO%Z,$U!.Z_!]+Jf$j&j(Xp([!bOY%ZYZ&cZr%Zrs&}sw%Zwx(rx!^%Z!^!_*g!_#O%Z#O#P&c#P#o%Z#o#p*g#p;'S%Z;'S;=`+a<%lO%Z07[!/ec$j&j(Xp([!b!Q.2^OY%ZYZ&cZr%Zrs&}sw%Zwx(rx!O%Z!O!P!0p!P!Q%Z!Q![!3Y![!^%Z!^!_*g!_#O%Z#O#P&c#P#o%Z#o#p*g#p;'S%Z;'S;=`+a<%lO%Z#%|!0ya$j&j(Xp([!bOY%ZYZ&cZr%Zrs&}sw%Zwx(rx!O%Z!O!P!2O!P!^%Z!^!_*g!_#O%Z#O#P&c#P#o%Z#o#p*g#p;'S%Z;'S;=`+a<%lO%Z#%|!2Z_![!L^$j&j(Xp([!bOY%ZYZ&cZr%Zrs&}sw%Zwx(rx!^%Z!^!_*g!_#O%Z#O#P&c#P#o%Z#o#p*g#p;'S%Z;'S;=`+a<%lO%Z'Ad!3eg$j&j(Xp([!bs'9tOY%ZYZ&cZr%Zrs&}sw%Zwx(rx!Q%Z!Q![!3Y![!^%Z!^!_*g!_!g%Z!g!h!4|!h#O%Z#O#P&c#P#R%Z#R#S!3Y#S#X%Z#X#Y!4|#Y#o%Z#o#p*g#p;'S%Z;'S;=`+a<%lO%Z'Ad!5Vg$j&j(Xp([!bOY%ZYZ&cZr%Zrs&}sw%Zwx(rx{%Z{|!6n|}%Z}!O!6n!O!Q%Z!Q![!8S![!^%Z!^!_*g!_#O%Z#O#P&c#P#R%Z#R#S!8S#S#o%Z#o#p*g#p;'S%Z;'S;=`+a<%lO%Z'Ad!6wc$j&j(Xp([!bOY%ZYZ&cZr%Zrs&}sw%Zwx(rx!Q%Z!Q![!8S![!^%Z!^!_*g!_#O%Z#O#P&c#P#R%Z#R#S!8S#S#o%Z#o#p*g#p;'S%Z;'S;=`+a<%lO%Z'Ad!8_c$j&j(Xp([!bs'9tOY%ZYZ&cZr%Zrs&}sw%Zwx(rx!Q%Z!Q![!8S![!^%Z!^!_*g!_#O%Z#O#P&c#P#R%Z#R#S!8S#S#o%Z#o#p*g#p;'S%Z;'S;=`+a<%lO%Z07[!9uf$j&j(Xp([!b#p(ChOY!;ZYZ&cZr!;Zrs!<nsw!;Zwx!Lcxz!;Zz{#-}{!P!;Z!P!Q#/d!Q!^!;Z!^!_#(i!_!`#7S!`!a#8i!a!}!;Z!}#O#,f#O#P!Dy#P#o!;Z#o#p#(i#p;'S!;Z;'S;=`#-w<%lO!;Z?O!;fb$j&j(Xp([!b!X7`OY!;ZYZ&cZr!;Zrs!<nsw!;Zwx!Lcx!P!;Z!P!Q#&`!Q!^!;Z!^!_#(i!_!}!;Z!}#O#,f#O#P!Dy#P#o!;Z#o#p#(i#p;'S!;Z;'S;=`#-w<%lO!;Z>^!<w`$j&j([!b!X7`OY!<nYZ&cZw!<nwx!=yx!P!<n!P!Q!Eq!Q!^!<n!^!_!Gr!_!}!<n!}#O!KS#O#P!Dy#P#o!<n#o#p!Gr#p;'S!<n;'S;=`!L]<%lO!<n<z!>Q^$j&j!X7`OY!=yYZ&cZ!P!=y!P!Q!>|!Q!^!=y!^!_!@c!_!}!=y!}#O!CW#O#P!Dy#P#o!=y#o#p!@c#p;'S!=y;'S;=`!Ek<%lO!=y<z!?Td$j&j!X7`O!^&c!_#W&c#W#X!>|#X#Z&c#Z#[!>|#[#]&c#]#^!>|#^#a&c#a#b!>|#b#g&c#g#h!>|#h#i&c#i#j!>|#j#k!>|#k#m&c#m#n!>|#n#o&c#p;'S&c;'S;=`&w<%lO&c7`!@hX!X7`OY!@cZ!P!@c!P!Q!AT!Q!}!@c!}#O!Ar#O#P!Bq#P;'S!@c;'S;=`!CQ<%lO!@c7`!AYW!X7`#W#X!AT#Z#[!AT#]#^!AT#a#b!AT#g#h!AT#i#j!AT#j#k!AT#m#n!AT7`!AuVOY!ArZ#O!Ar#O#P!B[#P#Q!@c#Q;'S!Ar;'S;=`!Bk<%lO!Ar7`!B_SOY!ArZ;'S!Ar;'S;=`!Bk<%lO!Ar7`!BnP;=`<%l!Ar7`!BtSOY!@cZ;'S!@c;'S;=`!CQ<%lO!@c7`!CTP;=`<%l!@c<z!C][$j&jOY!CWYZ&cZ!^!CW!^!_!Ar!_#O!CW#O#P!DR#P#Q!=y#Q#o!CW#o#p!Ar#p;'S!CW;'S;=`!Ds<%lO!CW<z!DWX$j&jOY!CWYZ&cZ!^!CW!^!_!Ar!_#o!CW#o#p!Ar#p;'S!CW;'S;=`!Ds<%lO!CW<z!DvP;=`<%l!CW<z!EOX$j&jOY!=yYZ&cZ!^!=y!^!_!@c!_#o!=y#o#p!@c#p;'S!=y;'S;=`!Ek<%lO!=y<z!EnP;=`<%l!=y>^!Ezl$j&j([!b!X7`OY&}YZ&cZw&}wx&cx!^&}!^!_'}!_#O&}#O#P&c#P#W&}#W#X!Eq#X#Z&}#Z#[!Eq#[#]&}#]#^!Eq#^#a&}#a#b!Eq#b#g&}#g#h!Eq#h#i&}#i#j!Eq#j#k!Eq#k#m&}#m#n!Eq#n#o&}#o#p'}#p;'S&};'S;=`(l<%lO&}8r!GyZ([!b!X7`OY!GrZw!Grwx!@cx!P!Gr!P!Q!Hl!Q!}!Gr!}#O!JU#O#P!Bq#P;'S!Gr;'S;=`!J|<%lO!Gr8r!Hse([!b!X7`OY'}Zw'}x#O'}#P#W'}#W#X!Hl#X#Z'}#Z#[!Hl#[#]'}#]#^!Hl#^#a'}#a#b!Hl#b#g'}#g#h!Hl#h#i'}#i#j!Hl#j#k!Hl#k#m'}#m#n!Hl#n;'S'};'S;=`(f<%lO'}8r!JZX([!bOY!JUZw!JUwx!Arx#O!JU#O#P!B[#P#Q!Gr#Q;'S!JU;'S;=`!Jv<%lO!JU8r!JyP;=`<%l!JU8r!KPP;=`<%l!Gr>^!KZ^$j&j([!bOY!KSYZ&cZw!KSwx!CWx!^!KS!^!_!JU!_#O!KS#O#P!DR#P#Q!<n#Q#o!KS#o#p!JU#p;'S!KS;'S;=`!LV<%lO!KS>^!LYP;=`<%l!KS>^!L`P;=`<%l!<n=l!Ll`$j&j(Xp!X7`OY!LcYZ&cZr!Lcrs!=ys!P!Lc!P!Q!Mn!Q!^!Lc!^!_# o!_!}!Lc!}#O#%P#O#P!Dy#P#o!Lc#o#p# o#p;'S!Lc;'S;=`#&Y<%lO!Lc=l!Mwl$j&j(Xp!X7`OY(rYZ&cZr(rrs&cs!^(r!^!_)r!_#O(r#O#P&c#P#W(r#W#X!Mn#X#Z(r#Z#[!Mn#[#](r#]#^!Mn#^#a(r#a#b!Mn#b#g(r#g#h!Mn#h#i(r#i#j!Mn#j#k!Mn#k#m(r#m#n!Mn#n#o(r#o#p)r#p;'S(r;'S;=`*a<%lO(r8Q# vZ(Xp!X7`OY# oZr# ors!@cs!P# o!P!Q#!i!Q!}# o!}#O#$R#O#P!Bq#P;'S# o;'S;=`#$y<%lO# o8Q#!pe(Xp!X7`OY)rZr)rs#O)r#P#W)r#W#X#!i#X#Z)r#Z#[#!i#[#])r#]#^#!i#^#a)r#a#b#!i#b#g)r#g#h#!i#h#i)r#i#j#!i#j#k#!i#k#m)r#m#n#!i#n;'S)r;'S;=`*Z<%lO)r8Q#$WX(XpOY#$RZr#$Rrs!Ars#O#$R#O#P!B[#P#Q# o#Q;'S#$R;'S;=`#$s<%lO#$R8Q#$vP;=`<%l#$R8Q#$|P;=`<%l# o=l#%W^$j&j(XpOY#%PYZ&cZr#%Prs!CWs!^#%P!^!_#$R!_#O#%P#O#P!DR#P#Q!Lc#Q#o#%P#o#p#$R#p;'S#%P;'S;=`#&S<%lO#%P=l#&VP;=`<%l#%P=l#&]P;=`<%l!Lc?O#&kn$j&j(Xp([!b!X7`OY%ZYZ&cZr%Zrs&}sw%Zwx(rx!^%Z!^!_*g!_#O%Z#O#P&c#P#W%Z#W#X#&`#X#Z%Z#Z#[#&`#[#]%Z#]#^#&`#^#a%Z#a#b#&`#b#g%Z#g#h#&`#h#i%Z#i#j#&`#j#k#&`#k#m%Z#m#n#&`#n#o%Z#o#p*g#p;'S%Z;'S;=`+a<%lO%Z9d#(r](Xp([!b!X7`OY#(iZr#(irs!Grsw#(iwx# ox!P#(i!P!Q#)k!Q!}#(i!}#O#+`#O#P!Bq#P;'S#(i;'S;=`#,`<%lO#(i9d#)th(Xp([!b!X7`OY*gZr*grs'}sw*gwx)rx#O*g#P#W*g#W#X#)k#X#Z*g#Z#[#)k#[#]*g#]#^#)k#^#a*g#a#b#)k#b#g*g#g#h#)k#h#i*g#i#j#)k#j#k#)k#k#m*g#m#n#)k#n;'S*g;'S;=`+Z<%lO*g9d#+gZ(Xp([!bOY#+`Zr#+`rs!JUsw#+`wx#$Rx#O#+`#O#P!B[#P#Q#(i#Q;'S#+`;'S;=`#,Y<%lO#+`9d#,]P;=`<%l#+`9d#,cP;=`<%l#(i?O#,o`$j&j(Xp([!bOY#,fYZ&cZr#,frs!KSsw#,fwx#%Px!^#,f!^!_#+`!_#O#,f#O#P!DR#P#Q!;Z#Q#o#,f#o#p#+`#p;'S#,f;'S;=`#-q<%lO#,f?O#-tP;=`<%l#,f?O#-zP;=`<%l!;Z07[#.[b$j&j(Xp([!b(P0/l!X7`OY!;ZYZ&cZr!;Zrs!<nsw!;Zwx!Lcx!P!;Z!P!Q#&`!Q!^!;Z!^!_#(i!_!}!;Z!}#O#,f#O#P!Dy#P#o!;Z#o#p#(i#p;'S!;Z;'S;=`#-w<%lO!;Z07[#/o_$j&j(Xp([!bT0/lOY#/dYZ&cZr#/drs#0nsw#/dwx#4Ox!^#/d!^!_#5}!_#O#/d#O#P#1p#P#o#/d#o#p#5}#p;'S#/d;'S;=`#6|<%lO#/d06j#0w]$j&j([!bT0/lOY#0nYZ&cZw#0nwx#1px!^#0n!^!_#3R!_#O#0n#O#P#1p#P#o#0n#o#p#3R#p;'S#0n;'S;=`#3x<%lO#0n05W#1wX$j&jT0/lOY#1pYZ&cZ!^#1p!^!_#2d!_#o#1p#o#p#2d#p;'S#1p;'S;=`#2{<%lO#1p0/l#2iST0/lOY#2dZ;'S#2d;'S;=`#2u<%lO#2d0/l#2xP;=`<%l#2d05W#3OP;=`<%l#1p01O#3YW([!bT0/lOY#3RZw#3Rwx#2dx#O#3R#O#P#2d#P;'S#3R;'S;=`#3r<%lO#3R01O#3uP;=`<%l#3R06j#3{P;=`<%l#0n05x#4X]$j&j(XpT0/lOY#4OYZ&cZr#4Ors#1ps!^#4O!^!_#5Q!_#O#4O#O#P#1p#P#o#4O#o#p#5Q#p;'S#4O;'S;=`#5w<%lO#4O00^#5XW(XpT0/lOY#5QZr#5Qrs#2ds#O#5Q#O#P#2d#P;'S#5Q;'S;=`#5q<%lO#5Q00^#5tP;=`<%l#5Q05x#5zP;=`<%l#4O01p#6WY(Xp([!bT0/lOY#5}Zr#5}rs#3Rsw#5}wx#5Qx#O#5}#O#P#2d#P;'S#5};'S;=`#6v<%lO#5}01p#6yP;=`<%l#5}07[#7PP;=`<%l#/d)3h#7ab$j&j$R(Ch(Xp([!b!X7`OY!;ZYZ&cZr!;Zrs!<nsw!;Zwx!Lcx!P!;Z!P!Q#&`!Q!^!;Z!^!_#(i!_!}!;Z!}#O#,f#O#P!Dy#P#o!;Z#o#p#(i#p;'S!;Z;'S;=`#-w<%lO!;ZAt#8vb$[#t$j&j(Xp([!b!X7`OY!;ZYZ&cZr!;Zrs!<nsw!;Zwx!Lcx!P!;Z!P!Q#&`!Q!^!;Z!^!_#(i!_!}!;Z!}#O#,f#O#P!Dy#P#o!;Z#o#p#(i#p;'S!;Z;'S;=`#-w<%lO!;Z'Ad#:Zp$j&j(Xp([!bs'9tOY%ZYZ&cZr%Zrs&}sw%Zwx(rx!O%Z!O!P!3Y!P!Q%Z!Q![#<_![!^%Z!^!_*g!_!g%Z!g!h!4|!h#O%Z#O#P&c#P#R%Z#R#S#<_#S#U%Z#U#V#?i#V#X%Z#X#Y!4|#Y#b%Z#b#c#>_#c#d#Bq#d#l%Z#l#m#Es#m#o%Z#o#p*g#p;'S%Z;'S;=`+a<%lO%Z'Ad#<jk$j&j(Xp([!bs'9tOY%ZYZ&cZr%Zrs&}sw%Zwx(rx!O%Z!O!P!3Y!P!Q%Z!Q![#<_![!^%Z!^!_*g!_!g%Z!g!h!4|!h#O%Z#O#P&c#P#R%Z#R#S#<_#S#X%Z#X#Y!4|#Y#b%Z#b#c#>_#c#o%Z#o#p*g#p;'S%Z;'S;=`+a<%lO%Z'Ad#>j_$j&j(Xp([!bs'9tOY%ZYZ&cZr%Zrs&}sw%Zwx(rx!^%Z!^!_*g!_#O%Z#O#P&c#P#o%Z#o#p*g#p;'S%Z;'S;=`+a<%lO%Z'Ad#?rd$j&j(Xp([!bOY%ZYZ&cZr%Zrs&}sw%Zwx(rx!Q%Z!Q!R#AQ!R!S#AQ!S!^%Z!^!_*g!_#O%Z#O#P&c#P#R%Z#R#S#AQ#S#o%Z#o#p*g#p;'S%Z;'S;=`+a<%lO%Z'Ad#A]f$j&j(Xp([!bs'9tOY%ZYZ&cZr%Zrs&}sw%Zwx(rx!Q%Z!Q!R#AQ!R!S#AQ!S!^%Z!^!_*g!_#O%Z#O#P&c#P#R%Z#R#S#AQ#S#b%Z#b#c#>_#c#o%Z#o#p*g#p;'S%Z;'S;=`+a<%lO%Z'Ad#Bzc$j&j(Xp([!bOY%ZYZ&cZr%Zrs&}sw%Zwx(rx!Q%Z!Q!Y#DV!Y!^%Z!^!_*g!_#O%Z#O#P&c#P#R%Z#R#S#DV#S#o%Z#o#p*g#p;'S%Z;'S;=`+a<%lO%Z'Ad#Dbe$j&j(Xp([!bs'9tOY%ZYZ&cZr%Zrs&}sw%Zwx(rx!Q%Z!Q!Y#DV!Y!^%Z!^!_*g!_#O%Z#O#P&c#P#R%Z#R#S#DV#S#b%Z#b#c#>_#c#o%Z#o#p*g#p;'S%Z;'S;=`+a<%lO%Z'Ad#E|g$j&j(Xp([!bOY%ZYZ&cZr%Zrs&}sw%Zwx(rx!Q%Z!Q![#Ge![!^%Z!^!_*g!_!c%Z!c!i#Ge!i#O%Z#O#P&c#P#R%Z#R#S#Ge#S#T%Z#T#Z#Ge#Z#o%Z#o#p*g#p;'S%Z;'S;=`+a<%lO%Z'Ad#Gpi$j&j(Xp([!bs'9tOY%ZYZ&cZr%Zrs&}sw%Zwx(rx!Q%Z!Q![#Ge![!^%Z!^!_*g!_!c%Z!c!i#Ge!i#O%Z#O#P&c#P#R%Z#R#S#Ge#S#T%Z#T#Z#Ge#Z#b%Z#b#c#>_#c#o%Z#o#p*g#p;'S%Z;'S;=`+a<%lO%Z*)x#Il_!g$b$j&j$P)Lv(Xp([!bOY%ZYZ&cZr%Zrs&}sw%Zwx(rx!^%Z!^!_*g!_#O%Z#O#P&c#P#o%Z#o#p*g#p;'S%Z;'S;=`+a<%lO%Z)[#Jv_al$j&j(Xp([!bOY%ZYZ&cZr%Zrs&}sw%Zwx(rx!^%Z!^!_*g!_#O%Z#O#P&c#P#o%Z#o#p*g#p;'S%Z;'S;=`+a<%lO%Z04f#LS^h#)`#R-<U(Xp([!b$o7`OY*gZr*grs'}sw*gwx)rx!P*g!P!Q#MO!Q!^*g!^!_#Mt!_!`$ f!`#O*g#P;'S*g;'S;=`+Z<%lO*g(n#MXX$l&j(Xp([!bOY*gZr*grs'}sw*gwx)rx#O*g#P;'S*g;'S;=`+Z<%lO*g(El#M}Z#s(Ch(Xp([!bOY*gZr*grs'}sw*gwx)rx!_*g!_!`#Np!`#O*g#P;'S*g;'S;=`+Z<%lO*g(El#NyX$R(Ch(Xp([!bOY*gZr*grs'}sw*gwx)rx#O*g#P;'S*g;'S;=`+Z<%lO*g(El$ oX#t(Ch(Xp([!bOY*gZr*grs'}sw*gwx)rx#O*g#P;'S*g;'S;=`+Z<%lO*g*)x$!ga#`*!Y$j&j(Xp([!bOY%ZYZ&cZr%Zrs&}sw%Zwx(rx!^%Z!^!_*g!_!`0z!`!a$#l!a#O%Z#O#P&c#P#o%Z#o#p*g#p;'S%Z;'S;=`+a<%lO%Z(K[$#w_#l(Cl$j&j(Xp([!bOY%ZYZ&cZr%Zrs&}sw%Zwx(rx!^%Z!^!_*g!_#O%Z#O#P&c#P#o%Z#o#p*g#p;'S%Z;'S;=`+a<%lO%Z*)x$%Vag!*r#t(Ch$g#|$j&j(Xp([!bOY%ZYZ&cZr%Zrs&}sw%Zwx(rx!^%Z!^!_*g!_!`$&[!`!a$'f!a#O%Z#O#P&c#P#o%Z#o#p*g#p;'S%Z;'S;=`+a<%lO%Z(KW$&g_#t(Ch$j&j(Xp([!bOY%ZYZ&cZr%Zrs&}sw%Zwx(rx!^%Z!^!_*g!_#O%Z#O#P&c#P#o%Z#o#p*g#p;'S%Z;'S;=`+a<%lO%Z(KW$'qa#s(Ch$j&j(Xp([!bOY%ZYZ&cZr%Zrs&}sw%Zwx(rx!^%Z!^!_*g!_!`Ka!`!a$(v!a#O%Z#O#P&c#P#o%Z#o#p*g#p;'S%Z;'S;=`+a<%lO%Z(KW$)R`#s(Ch$j&j(Xp([!bOY%ZYZ&cZr%Zrs&}sw%Zwx(rx!^%Z!^!_*g!_!`Ka!`#O%Z#O#P&c#P#o%Z#o#p*g#p;'S%Z;'S;=`+a<%lO%Z(Kd$*`a(s(Ct$j&j(Xp([!bOY%ZYZ&cZr%Zrs&}sw%Zwx(rx!^%Z!^!_*g!_!a%Z!a!b$+e!b#O%Z#O#P&c#P#o%Z#o#p*g#p;'S%Z;'S;=`+a<%lO%Z(KW$+p`$j&j#|(Ch(Xp([!bOY%ZYZ&cZr%Zrs&}sw%Zwx(rx!^%Z!^!_*g!_!`Ka!`#O%Z#O#P&c#P#o%Z#o#p*g#p;'S%Z;'S;=`+a<%lO%Z%#`$,}_!|$Ip$j&j(Xp([!bOY%ZYZ&cZr%Zrs&}sw%Zwx(rx!^%Z!^!_*g!_#O%Z#O#P&c#P#o%Z#o#p*g#p;'S%Z;'S;=`+a<%lO%Z04f$.X_!S0,v$j&j(Xp([!bOY%ZYZ&cZr%Zrs&}sw%Zwx(rx!^%Z!^!_*g!_#O%Z#O#P&c#P#o%Z#o#p*g#p;'S%Z;'S;=`+a<%lO%Z(n$/]Z$j&jO!^$0O!^!_$0f!_#i$0O#i#j$0k#j#l$0O#l#m$2^#m#o$0O#o#p$0f#p;'S$0O;'S;=`$4i<%lO$0O(n$0VT_#S$j&jO!^&c!_#o&c#p;'S&c;'S;=`&w<%lO&c#S$0kO_#S(n$0p[$j&jO!Q&c!Q![$1f![!^&c!_!c&c!c!i$1f!i#T&c#T#Z$1f#Z#o&c#o#p$3|#p;'S&c;'S;=`&w<%lO&c(n$1kZ$j&jO!Q&c!Q![$2^![!^&c!_!c&c!c!i$2^!i#T&c#T#Z$2^#Z#o&c#p;'S&c;'S;=`&w<%lO&c(n$2cZ$j&jO!Q&c!Q![$3U![!^&c!_!c&c!c!i$3U!i#T&c#T#Z$3U#Z#o&c#p;'S&c;'S;=`&w<%lO&c(n$3ZZ$j&jO!Q&c!Q![$0O![!^&c!_!c&c!c!i$0O!i#T&c#T#Z$0O#Z#o&c#p;'S&c;'S;=`&w<%lO&c#S$4PR!Q![$4Y!c!i$4Y#T#Z$4Y#S$4]S!Q![$4Y!c!i$4Y#T#Z$4Y#q#r$0f(n$4lP;=`<%l$0O#1[$4z_!Y#)l$j&j(Xp([!bOY%ZYZ&cZr%Zrs&}sw%Zwx(rx!^%Z!^!_*g!_#O%Z#O#P&c#P#o%Z#o#p*g#p;'S%Z;'S;=`+a<%lO%Z(KW$6U`#y(Ch$j&j(Xp([!bOY%ZYZ&cZr%Zrs&}sw%Zwx(rx!^%Z!^!_*g!_!`Ka!`#O%Z#O#P&c#P#o%Z#o#p*g#p;'S%Z;'S;=`+a<%lO%Z+;p$7c_$j&j(Xp([!b(b+4QOY%ZYZ&cZr%Zrs&}sw%Zwx(rx!^%Z!^!_*g!_#O%Z#O#P&c#P#o%Z#o#p*g#p;'S%Z;'S;=`+a<%lO%Z07[$8qk$j&j(Xp([!b(U,2j$`#t(f$I[OY%ZYZ&cZr%Zrs&}st%Ztu$8buw%Zwx(rx}%Z}!O$:f!O!Q%Z!Q![$8b![!^%Z!^!_*g!_!c%Z!c!}$8b!}#O%Z#O#P&c#P#R%Z#R#S$8b#S#T%Z#T#o$8b#o#p*g#p$g%Z$g;'S$8b;'S;=`$<l<%lO$8b+d$:qk$j&j(Xp([!b$`#tOY%ZYZ&cZr%Zrs&}st%Ztu$:fuw%Zwx(rx}%Z}!O$:f!O!Q%Z!Q![$:f![!^%Z!^!_*g!_!c%Z!c!}$:f!}#O%Z#O#P&c#P#R%Z#R#S$:f#S#T%Z#T#o$:f#o#p*g#p$g%Z$g;'S$:f;'S;=`$<f<%lO$:f+d$<iP;=`<%l$:f07[$<oP;=`<%l$8b#Jf$<{X!_#Hb(Xp([!bOY*gZr*grs'}sw*gwx)rx#O*g#P;'S*g;'S;=`+Z<%lO*g,#x$=sa(z+JY$j&j(Xp([!bOY%ZYZ&cZr%Zrs&}sw%Zwx(rx!^%Z!^!_*g!_!`Ka!`#O%Z#O#P&c#P#o%Z#o#p*g#p#q$+e#q;'S%Z;'S;=`+a<%lO%Z)>v$?V_!^(CdvBr$j&j(Xp([!bOY%ZYZ&cZr%Zrs&}sw%Zwx(rx!^%Z!^!_*g!_#O%Z#O#P&c#P#o%Z#o#p*g#p;'S%Z;'S;=`+a<%lO%Z?O$@a_!q7`$j&j(Xp([!bOY%ZYZ&cZr%Zrs&}sw%Zwx(rx!^%Z!^!_*g!_#O%Z#O#P&c#P#o%Z#o#p*g#p;'S%Z;'S;=`+a<%lO%Z07[$Aq|$j&j(Xp([!b'}0/l$^#t(U,2j(f$I[OX%ZXY+gYZ&cZ[+g[p%Zpq+gqr%Zrs&}st%ZtuEruw%Zwx(rx}%Z}!OGv!O!Q%Z!Q![Er![!^%Z!^!_*g!_!c%Z!c!}Er!}#O%Z#O#P&c#P#R%Z#R#SEr#S#T%Z#T#oEr#o#p*g#p$f%Z$f$g+g$g#BYEr#BY#BZ$A`#BZ$ISEr$IS$I_$A`$I_$JTEr$JT$JU$A`$JU$KVEr$KV$KW$A`$KW&FUEr&FU&FV$A`&FV;'SEr;'S;=`I|<%l?HTEr?HT?HU$A`?HUOEr07[$D|k$j&j(Xp([!b(O0/l$^#t(U,2j(f$I[OY%ZYZ&cZr%Zrs&}st%ZtuEruw%Zwx(rx}%Z}!OGv!O!Q%Z!Q![Er![!^%Z!^!_*g!_!c%Z!c!}Er!}#O%Z#O#P&c#P#R%Z#R#SEr#S#T%Z#T#oEr#o#p*g#p$g%Z$g;'SEr;'S;=`I|<%lOEr",
-  tokenizers: [noSemicolon, noSemicolonType, operatorToken, jsx, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, insertSemicolon, new LocalTokenGroup("$S~RRtu[#O#Pg#S#T#|~_P#o#pb~gOx~~jVO#i!P#i#j!U#j#l!P#l#m!q#m;'S!P;'S;=`#v<%lO!P~!UO!U~~!XS!Q![!e!c!i!e#T#Z!e#o#p#Z~!hR!Q![!q!c!i!q#T#Z!q~!tR!Q![!}!c!i!}#T#Z!}~#QR!Q![!P!c!i!P#T#Z!P~#^R!Q![#g!c!i#g#T#Z#g~#jS!Q![#g!c!i#g#T#Z#g#q#r!P~#yP;=`<%l!P~$RO(d~~", 141, 341), new LocalTokenGroup("j~RQYZXz{^~^O(R~~aP!P!Qd~iO(S~~", 25, 324)],
+  tokenizers: [noSemicolon, noSemicolonType, operatorToken, jsx2, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, insertSemicolon, new LocalTokenGroup("$S~RRtu[#O#Pg#S#T#|~_P#o#pb~gOx~~jVO#i!P#i#j!U#j#l!P#l#m!q#m;'S!P;'S;=`#v<%lO!P~!UO!U~~!XS!Q![!e!c!i!e#T#Z!e#o#p#Z~!hR!Q![!q!c!i!q#T#Z!q~!tR!Q![!}!c!i!}#T#Z!}~#QR!Q![!P!c!i!P#T#Z!P~#^R!Q![#g!c!i#g#T#Z#g~#jS!Q![#g!c!i#g#T#Z#g#q#r!P~#yP;=`<%l!P~$RO(d~~", 141, 341), new LocalTokenGroup("j~RQYZXz{^~^O(R~~aP!P!Qd~iO(S~~", 25, 324)],
   topRules: { "Script": [0, 7], "SingleExpression": [1, 277], "SingleClassItem": [2, 278] },
   dialects: { jsx: 0, ts: 15179 },
   dynamicPrecedences: { "80": 1, "82": 1, "94": 1, "170": 1, "200": 1 },
@@ -62880,11 +63840,11 @@ var markdownKeymap = [
   { key: "Backspace", run: deleteMarkupBackward }
 ];
 var htmlNoMatch = /* @__PURE__ */ html({ matchClosingTags: false });
-function markdown(config2 = {}) {
+function markdown2(config2 = {}) {
   let { codeLanguages, defaultCodeLanguage, addKeymap = true, base: { parser: parser2 } = commonmarkLanguage, completeHTMLTags = true, pasteURLAsLink: pasteURL = true, htmlTagLanguage = htmlNoMatch } = config2;
   if (!(parser2 instanceof MarkdownParser))
     throw new RangeError("Base parser provided to `markdown` should be a Markdown parser");
-  let extensions = config2.extensions ? [config2.extensions] : [];
+  let extensions2 = config2.extensions ? [config2.extensions] : [];
   let support = [htmlTagLanguage.support, headerIndent], defaultCode;
   if (pasteURL)
     support.push(pasteURLAsLink);
@@ -62895,10 +63855,10 @@ function markdown(config2 = {}) {
     defaultCode = defaultCodeLanguage;
   }
   let codeParser = codeLanguages || defaultCode ? getCodeParser(codeLanguages, defaultCode) : void 0;
-  extensions.push(parseCode({ codeParser, htmlParser: htmlTagLanguage.language.parser }));
+  extensions2.push(parseCode({ codeParser, htmlParser: htmlTagLanguage.language.parser }));
   if (addKeymap)
     support.push(Prec.high(keymap.of(markdownKeymap)));
-  let lang = mkLang(parser2.configure(extensions));
+  let lang = mkLang(parser2.configure(extensions2));
   if (completeHTMLTags)
     support.push(lang.data.of({ autocomplete: htmlTagCompletion }));
   return new LanguageSupport(lang, support);
@@ -72713,9 +73673,9 @@ var EmacsHandler = class _EmacsHandler {
     }
     return [code, modifier, key2];
   }
-  static addCommands(commands) {
-    Object.keys(commands).forEach(function(name2) {
-      var command2 = commands[name2];
+  static addCommands(commands2) {
+    Object.keys(commands2).forEach(function(name2) {
+      var command2 = commands2[name2];
       if (typeof command2 == "function") {
         command2 = { exec: command2 };
       }
@@ -73234,12 +74194,12 @@ function daStartNewSearch(cm, searchTerm) {
 }
 function daNewEditor(parent, initial_contents, mode, keymapping, lineWrapping, completions = []) {
   let readOnlyCompartment = new Compartment();
-  let extensions = [
+  let extensions2 = [
     basicSetup,
     readOnlyCompartment.of(EditorState.readOnly.of(false))
   ];
   if (lineWrapping) {
-    extensions.push(EditorView.lineWrapping);
+    extensions2.push(EditorView.lineWrapping);
   }
   function autoCompletions(context) {
     let word = context.matchBefore(/\w*/);
@@ -73249,11 +74209,11 @@ function daNewEditor(parent, initial_contents, mode, keymapping, lineWrapping, c
       options: completions
     };
   }
-  extensions.push(
+  extensions2.push(
     autocompletion({ override: [autoCompletions], activateOnTyping: false })
   );
   if (window.matchMedia("(prefers-color-scheme: dark)").matches) {
-    extensions.push(oneDark);
+    extensions2.push(oneDark);
   }
   switch (mode) {
     case "tsx":
@@ -73262,41 +74222,41 @@ function daNewEditor(parent, initial_contents, mode, keymapping, lineWrapping, c
     case "jsonld":
     case "ecmascript":
     case "js":
-      extensions.push(javascript());
+      extensions2.push(javascript());
       break;
     case "json":
-      extensions.push(json());
+      extensions2.push(json());
       break;
     case "html":
-      extensions.push(html());
+      extensions2.push(html());
       break;
     case "md":
-      extensions.push(markdown());
+      extensions2.push(markdown2());
       break;
     case "scss":
     case "less":
     case "gss":
     case "css":
-      extensions.push(css());
+      extensions2.push(css());
       break;
     case "pxd":
     case "pxi":
     case "pyx":
     case "py":
-      extensions.push(python());
+      extensions2.push(python());
       break;
     case "yaml":
     case "yml":
-      extensions.push(yaml());
+      extensions2.push(yaml());
       break;
     case "xsd":
     case "xsl":
     case "xml":
-      extensions.push(xml());
+      extensions2.push(xml());
       break;
   }
-  extensions = [
-    ...extensions,
+  extensions2 = [
+    ...extensions2,
     history(),
     EditorState.tabSize.of(2),
     search(),
@@ -73308,10 +74268,10 @@ function daNewEditor(parent, initial_contents, mode, keymapping, lineWrapping, c
     fullScreenKeymap(parent)
   ];
   let keymapCompartment = new Compartment();
-  extensions.push(keymapCompartment.of(getKeymapExtension(keymapping)));
+  extensions2.push(keymapCompartment.of(getKeymapExtension(keymapping)));
   var ev = new EditorView({
     doc: initial_contents,
-    extensions,
+    extensions: extensions2,
     parent,
     lineWrapping
   });
@@ -79347,6 +80307,7 @@ function FactSheetPanel({ caseId }) {
   const [filter, setFilter] = useState22("");
   const [anchorDraft, setAnchorDraft] = useState22({ fid: "", sourceId: "", page: "", quote: "", relation: "support" });
   const [digests, setDigests] = useState22(null);
+  const [claimsInfo, setClaimsInfo] = useState22(null);
   const run = async (fn) => {
     setBusy(true);
     setError("");
@@ -79363,17 +80324,26 @@ function FactSheetPanel({ caseId }) {
     const value = await api("/facts/sheet?caseId=" + encodeURIComponent(caseId));
     setSheet(value);
     setStaleRefs(value.staleRefs || []);
+    try {
+      setClaimsInfo(await api("/facts/claims?caseId=" + encodeURIComponent(caseId)));
+    } catch (e) {
+      setClaimsInfo({ error: e.message });
+    }
   });
   useEffect19(() => {
     load();
   }, [caseId]);
   if (!sheet) return h22("p", { style: { color: color.muted } }, error || "\u6B63\u5728\u8BFB\u53D6\u5E95\u7A3F\u2026");
-  const facts = (sheet.payload.facts || []).filter((f) => !f.deleted).filter((f) => !filter || (f.text + f.item + f.issue).includes(filter)).sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0));
+  const facts = (sheet.payload.facts || []).filter((f) => !f.deleted).filter((f) => !filter || (f.text + f.item + (f.issue || "") + (f.group || "") + (f.sourceRef || "")).includes(filter)).sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0));
   const save = (ops) => run(async () => {
     const value = await api("/facts/save", { caseId, expectedRevision: sheet.revision, operations: ops, digestContext: { claims: [], defenses: [], proceduralPosture: "" } });
     setNotice("\u5DF2\u4FDD\u5B58 \xB7 \u5E95\u7A3F r" + value.revision);
     await load();
   });
+  const patchFact = (f, patch) => save([{ op: "update", fid: f.fid, patch }]);
+  const groupOf = (f) => (f.group || "").trim() || (f.issue || "").trim() || "\u672A\u5206\u7EC4";
+  const groupInfo = (f) => (claimsInfo?.groups || []).find((g) => g.group === groupOf(f));
+  const excludedIds = new Set((claimsInfo?.excluded || []).map((x) => x.claimId));
   const reorder = (fid) => run(async () => {
     const rest = facts.map((f) => f.fid).filter((id2) => id2 !== fid);
     const order = [fid, ...rest];
@@ -79403,6 +80373,28 @@ function FactSheetPanel({ caseId }) {
       { role: "alert", "data-factsheet-tombstones": true, style: { border: "1px solid " + color.danger, borderRadius: 6, padding: 8, marginBottom: 8 } },
       staleRefs.map((row10, i) => h22("p", { key: i }, "\u65E7\u5F15\u7528\u6307\u5411\u5893\u7891\uFF1A" + row10.message))
     ),
+    claimsInfo && claimsInfo.groups && h22(
+      "div",
+      { "data-decisive-summary": true, style: { marginBottom: 8 } },
+      h22("span", { style: { color: color.muted } }, "\u5224\u65AD\u4E09\u6807\u4E0E\u51B3\u5B9A\u6027\u8981\u4EF6\u8BA1\u6570\uFF08\u989C\u8272\u53EA\u4F5C\u89C6\u89C9\u6807\u8BB0\uFF0C\u4E0D\u6807\u4E8B\u5B9E\u5DF2\u8BC1\uFF09\uFF1A"),
+      claimsInfo.groups.map((g) => h22(
+        "span",
+        { key: g.group, "data-group": g.group, style: { marginRight: 10, color: g.over ? color.danger : color.muted, fontWeight: g.over ? 700 : 400 } },
+        g.group + " \xB7 \u51B3\u5B9A\u6027 " + g.decisive + "/" + (g.limit || 2) + (g.over ? "\uFF08>2 \u8BF7\u88C1\u526A\uFF0C\u4E0D\u9759\u9ED8\u622A\u65AD\uFF09" : "")
+      )),
+      claimsInfo.violations && claimsInfo.violations.length > 0 && h22(
+        "p",
+        { role: "alert", "data-decisive-rejection": claimsInfo.violations[0].code, style: { color: color.danger } },
+        claimsInfo.rejection ? claimsInfo.rejection.message : claimsInfo.violations[0].message
+      )
+    ),
+    claimsInfo && claimsInfo.checkFacts && !claimsInfo.checkFacts.ok && h22(
+      "div",
+      { role: "note", "data-check-facts": true, style: { border: "1px solid " + color.border, borderRadius: 6, padding: 8, marginBottom: 8 } },
+      h22("strong", null, "\u63AA\u8F9E\u68C0\u67E5\uFF08\u5C01\u95ED\u52A8\u8BCD\u8868/\u5B9A\u6027\u8BCD\u8868\uFF0C\u53EA\u7EA6\u675F\u6A21\u578B\u64B0\u5199\u6807\u9898\uFF09"),
+      claimsInfo.checkFacts.violations.map((v, i) => h22("p", { key: i, style: { color: color.danger, margin: "4px 0" } }, v.message)),
+      h22("span", { style: { color: color.muted } }, "\u539F\u6587/\u5F15\u6587\u4E0E\u5408\u540C\u540D\u4E2D\u7684\u5408\u6CD5\u8BCD\u4FDD\u7559\uFF1B\u547D\u4E2D/\u672A\u547D\u4E2D\u4E0D\u5B9A\u6CD5\u5F8B\u7ED3\u8BBA\u3002")
+    ),
     h22(
       "div",
       { style: { display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 8 } },
@@ -79420,7 +80412,7 @@ function FactSheetPanel({ caseId }) {
     h22(
       "table",
       { style: { width: "100%", borderCollapse: "collapse" }, "aria-label": "\u4E8B\u5B9E\u5E95\u7A3F" },
-      h22("thead", null, h22("tr", null, ["FID", "\u5E8F", "\u65E5\u671F\uFF08\u7CBE\u5EA6\uFF09", "\u4E8B\u9879", "\u539F\u6587\u4E0E\u51FA\u5904", "\u4E89\u70B9/\u5F85\u6838", "\u6210\u5BF9\u51B3\u5B9A", "\u64CD\u4F5C"].map((t2) => h22("th", { key: t2, style: leadCell }, t2)))),
+      h22("thead", null, h22("tr", null, ["FID", "\u5E8F", "\u65E5\u671F\uFF08\u7CBE\u5EA6\uFF09", "\u4E8B\u9879", "\u539F\u6587\u4E0E\u51FA\u5904", "\u4E89\u70B9/\u5F85\u6838", "\u4E09\u6807\uFF08\u7ACB\u573A/\u7F6E\u4FE1/\u65B9\u5411\uFF09\u4E0E\u6765\u6E90\u5F15\u7528", "\u51B3\u5B9A\u6027\u8981\u4EF6", "\u6210\u5BF9\u51B3\u5B9A", "\u64CD\u4F5C"].map((t2) => h22("th", { key: t2, style: leadCell }, t2)))),
       h22("tbody", null, facts.map((f, index) => h22(
         "tr",
         { key: f.fid },
@@ -79441,9 +80433,59 @@ function FactSheetPanel({ caseId }) {
         h22(
           "td",
           { style: leadCell },
-          h22("input", { style: { ...control2, width: 120 }, placeholder: "\u5F8B\u5E08\u586B\u4E89\u70B9", defaultValue: f.issue || "", onBlur: (e) => {
+          h22("input", { style: { ...control2, width: 120 }, placeholder: "\u5F8B\u5E08\u586B\u4E89\u70B9\uFF08\u540C\u65F6\u4E3A\u5206\u7EC4\uFF09", defaultValue: f.issue || "", onBlur: (e) => {
             if (e.target.value !== (f.issue || "")) save([{ op: "update", fid: f.fid, patch: { issue: e.target.value } }]);
           } })
+        ),
+        h22(
+          "td",
+          { style: leadCell, "data-three-markers": f.fid },
+          h22(
+            "div",
+            { style: { display: "flex", flexWrap: "wrap", gap: 4 } },
+            h22(
+              "select",
+              { "aria-label": f.fid + " \u7ACB\u573A", value: f.stance || "unknown", style: control2, disabled: busy, onChange: (e) => patchFact(f, { stance: e.target.value }) },
+              [["claim", "\u7ACB\u573A\uFF1A\u8BF7\u6C42\u65B9"], ["defend", "\u7ACB\u573A\uFF1A\u6297\u8FA9\u65B9"], ["neutral", "\u7ACB\u573A\uFF1A\u4E2D\u7ACB"], ["unknown", "\u7ACB\u573A\uFF1A\u672A\u5B9A"]].map(([v, t2]) => h22("option", { key: v, value: v }, t2))
+            ),
+            h22(
+              "select",
+              { "aria-label": f.fid + " \u7F6E\u4FE1\u5206\u6863", value: f.confidenceTier || "unknown", style: control2, disabled: busy, onChange: (e) => patchFact(f, { confidenceTier: e.target.value }) },
+              [["critical", "\u7F6E\u4FE1\uFF1Acritical"], ["normal", "\u7F6E\u4FE1\uFF1Anormal"], ["context", "\u7F6E\u4FE1\uFF1Acontext"], ["unknown", "\u7F6E\u4FE1\uFF1Aunknown"]].map(([v, t2]) => h22("option", { key: v, value: v }, t2))
+            ),
+            h22(
+              "select",
+              { "aria-label": f.fid + " \u65B9\u5411", value: f.direction || "unknown", style: control2, disabled: busy, onChange: (e) => patchFact(f, { direction: e.target.value }) },
+              [["\u8BF7\u6C42\u65B9\u6709\u5229", "\u65B9\u5411\uFF1A\u8BF7\u6C42\u65B9\u6709\u5229"], ["\u6297\u8FA9\u65B9\u6709\u5229", "\u65B9\u5411\uFF1A\u6297\u8FA9\u65B9\u6709\u5229"], ["\u4E2D\u7ACB", "\u65B9\u5411\uFF1A\u4E2D\u7ACB"], ["unknown", "\u65B9\u5411\uFF1Aunknown"]].map(([v, t2]) => h22("option", { key: v, value: v }, t2))
+            )
+          ),
+          h22("input", {
+            style: { ...control2, width: 160, marginTop: 4 },
+            "aria-label": f.fid + " \u6765\u6E90\u5F15\u7528",
+            placeholder: "\u6765\u6E90\u5F15\u7528\uFF08\u6750\u6599/\u9875/\u6BB5\uFF09",
+            defaultValue: f.sourceRef || "",
+            disabled: busy,
+            onBlur: (e) => {
+              if (e.target.value !== (f.sourceRef || "")) patchFact(f, { sourceRef: e.target.value });
+            }
+          }),
+          excludedIds.has("claim:" + f.fid) && h22("span", { "data-source-gap": f.fid, role: "note", style: { color: color.danger, display: "block", marginTop: 4 } }, "\u7F3A\u53E3\uFF1A\u7F3A\u6765\u6E90\u5F15\u7528\uFF0C\u4E0D\u4E0A\u56FE"),
+          claimsInfo && claimsInfo.error && h22("span", { style: { color: color.muted, display: "block" } }, "\u4E09\u6807\u8BA1\u6570\u6682\u4E0D\u53EF\u8BFB\uFF1A" + claimsInfo.error)
+        ),
+        h22(
+          "td",
+          { style: leadCell, "data-decisive-cell": f.fid },
+          h22(
+            "label",
+            { style: { display: "inline-flex", gap: 4, alignItems: "center" } },
+            h22("input", { type: "checkbox", checked: !!f.decisive, disabled: busy, "aria-label": f.fid + " \u51B3\u5B9A\u6027\u8981\u4EF6", onChange: (e) => patchFact(f, { decisive: e.target.checked }) }),
+            "\u51B3\u5B9A\u6027\u8981\u4EF6"
+          ),
+          (() => {
+            const g = groupInfo(f);
+            if (!g) return null;
+            return h22("span", { "data-decisive-count": g.group, role: g.over ? "alert" : void 0, style: { display: "block", marginTop: 4, color: g.over ? color.danger : color.muted, fontWeight: g.over ? 700 : 400 } }, "\u672C\u7EC4\u51B3\u5B9A\u6027 " + g.decisive + "/" + (g.limit || 2) + (g.over ? "\uFF08>2 \u8BF7\u88C1\u526A\uFF0C\u4E0D\u9759\u9ED8\u622A\u65AD\uFF09" : ""));
+          })()
         ),
         h22(
           "td",

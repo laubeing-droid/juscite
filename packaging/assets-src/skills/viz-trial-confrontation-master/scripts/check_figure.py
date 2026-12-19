@@ -2,7 +2,9 @@
 # -*- coding: utf-8 -*-
 """对产出的 SVG 做几何自检。判据编号对应 references/layout-constraints.md。
 这份检查读的是产物，不是意图——代码里改坏了、规则只活在注释里，都能被它抓住。"""
-import re, sys, math
+import os, re, sys, math
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from layout import Geo, columns
 
 def parse(path):
     s=open(path,encoding="utf-8-sig").read()
@@ -26,6 +28,14 @@ def check(path):
         print(("  OK  " if cond else "  FAIL")+f" {no}  {msg}")
         if not cond: errs.append(no)
 
+    # 0 争议说明件：无 data-box 卡框、无红块，写明不出三栏、不伪造第一项
+    if not re.search(r'data-box="', s):
+        has_note = "无有争议待证" in s
+        ck("M0", has_note and f'fill="{RED}"' not in s,
+           "无有争议待证要件的说明件：不出三栏、不伪造第一项、不用红")
+        print()
+        print("  全部通过" if not errs else f"  未通过：{errs}")
+        return 1 if errs else 0
     # 卡片按圆角半径识别：卡 rx=12s，结论块与表框 rx=10s，不混为一谈
     from collections import Counter
     rxs=Counter(round(r[4],1) for r in rects if r[2]>200)
@@ -33,16 +43,22 @@ def check(path):
     cards=[r for r in rects if abs(r[4]-card_rx)<0.2]
     ws=sorted({round(r[2]) for r in cards})
     ck("M1", len(ws)==1, f"三栏等宽（卡宽集合 {ws}）")
+    # 三栏位置由同一套零自由度列式定；左1右0 时右侧无卡（对方尚无任何回应），
+    # 所以允许只出现左栏+中轴两列，但左/中两列必须落在列式位置上、右栏不得乱移。
+    _g=Geo(card_rx/12.0); _col=columns(W,_g)
+    _xC=_col["margin"]+_col["left"]+_col["gutter"]
+    _xR=_xC+_col["center"]+_col["gutter"]
+    _want_x=[round(_col["margin"]), round(_xC), round(_xR)]
     xs=sorted({round(r[0]) for r in cards})
-    ck("M2", len(xs)==3, f"恰好三栏（x 坐标 {xs}）")
-    if len(xs)==3:
-        g1=xs[1]-(xs[0]+ws[0]); g2=xs[2]-(xs[1]+ws[0])
-        ck("M2b", abs(g1-g2)<1.5, f"两条通道等宽（{g1:.0f} / {g2:.0f}）")
-        span=(xs[2]+ws[0])-xs[0]; margin=xs[0]
-        ck("M2c", abs(span+2*margin-W)<2.0,
-           f"三栏+两通道+两页边 = 总宽（{span:.0f}+2×{margin:.0f} vs {W:.0f}）")
-    cen=[r for r in cards if round(r[0])==xs[1]] if len(xs)==3 else []
-    side=[r for r in cards if round(r[0])!=xs[1]] if len(xs)==3 else []
+    ck("M2", len(xs) in (2,3) and xs[0]==_want_x[0] and xs[1]==_want_x[1]
+            and (len(xs)==2 or xs[2]==_want_x[2]),
+       f"三栏列式位置（应 {_want_x}，实 {xs}；右栏可空但不得错位）")
+    g1=xs[1]-(xs[0]+ws[0]); g2=(xs[2]-(xs[1]+ws[0])) if len(xs)==3 else g1
+    ck("M2b", abs(g1-g2)<1.5, f"两条通道等宽（{g1:.0f} / {g2:.0f}）")
+    ck("M2c", abs(_col["left"]+_col["center"]+_col["right"]+2*_col["gutter"]+2*_col["margin"]-W)<2.0,
+       f"三栏+两通道+两页边 = 总宽（列式 {_col['left']+_col['center']+_col['right']+2*_col['gutter']+2*_col['margin']:.0f} vs {W:.0f}）")
+    cen=[r for r in cards if round(r[0])==_want_x[1]]
+    side=[r for r in cards if round(r[0])!=_want_x[1]]
     ok=True
     for c in cen:
         grp=[r for r in side if r[1]>=c[1]-2 and r[1]+r[3]<=c[1]+c[3]+2]
@@ -66,7 +82,7 @@ def check(path):
     # 数深红色块，不数深红出现的总次数：走线与圆点跟着被强调的部分数走，
     # 总次数的上限只能拍脑袋定，且底部多一行红字就会破。色块是「强调了几处」本身。
     blocks=len(re.findall(rf'<rect[^>]*fill="{RED}"', s))
-    ck("L4", 1<=blocks<=3, f"深红色块 {blocks} 个（至多两处强调 + 一条结论）")
+    ck("L4", 0<=blocks<=3, f"深红色块 {blocks} 个（0 处/分散态无红，或至多两处强调 + 一条结论）")
     ck("M7", not any(abs(l[1]-286)<30 for l in lines if "dash" in s), "抬头区无通栏线穿过")
     # 直角引号「」不是大陆法律文书的写法，图上一处都不许有
     txt_all = "".join(re.findall(r">([^<]*)</text>", s))
