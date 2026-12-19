@@ -1115,3 +1115,94 @@ export function annotationRelations({ db, docs, apiRoute, json }) {
   apiRoute('/annotation-relations/migrate', ['POST'], respond(async (request) => migrateRevision((await request.json()) ?? {})))
   return service
 }
+
+/**
+ * P10-W08（A1255/A0367）：PDF 大纲摄取结果登记——按同库 doc_annotations 版本/坐标
+ * 格式写入 structure 行（parser_version='pdf-outline-v1'），供后续手工矩形预选；
+ * 未匹配（unresolved）条目 bbox 保持 null 且 status='unresolved'（不造坐标）。
+ * 无跨包私有 import；页码按 1 起（0 仅作无页码哨兵）。
+ */
+export function createOutlineIngest({ db, docs }) {
+  const fail = (code, message, status = 400) => Object.assign(new Error(message), { name: code, docsStatus: status })
+  const readable = (documentId) => {
+    let document
+    try { document = docs.getDocument(String(documentId || '')) }
+    catch { throw fail('outline_ingest_forbidden', '当前用户对该文书无读取授权', 403) }
+    return document
+  }
+  const ensureTable = () => {
+    db.exec(`CREATE TABLE IF NOT EXISTS doc_annotations (
+      id TEXT PRIMARY KEY, document_id TEXT NOT NULL, revision INTEGER NOT NULL,
+      annotation_id TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('user','structure')),
+      page INTEGER NOT NULL, bbox_json TEXT NOT NULL DEFAULT 'null', parser_version TEXT NOT NULL DEFAULT '',
+      payload_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL);
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_doc_annotations_structure
+        ON doc_annotations(document_id, revision, parser_version, annotation_id) WHERE kind = 'structure';`)
+  }
+  return {
+    recordOutlineIngest(input = {}) {
+      ensureTable()
+      const documentId = String(input.docId ?? input.document_id ?? input.documentId ?? '').trim()
+      if (!documentId) throw fail('outline_ingest_document_required', '缺少文书 id', 400)
+      const document = readable(documentId)
+      const revision = input.revision === undefined || input.revision === null || input.revision === ''
+        ? Number(document.revision) : Number(input.revision)
+      if (!Number.isSafeInteger(revision) || revision < 1) throw fail('outline_ingest_revision_invalid', '版本号无效', 400)
+      if (revision !== Number(document.revision)) {
+        const version = db.prepare('SELECT revision FROM doc_versions WHERE document_id = ? AND revision = ?').get(document.id, revision)
+        if (!version) throw fail('annotation_revision_not_found', `该文书不存在版本 r${revision}`, 404)
+      }
+      const attachment = String(document.attachment_path || '').toLowerCase()
+      if (attachment && !attachment.endsWith('.pdf')) throw fail('outline_ingest_not_pdf', '大纲摄取只适用于 PDF 文书', 415)
+      const rawOutline = Array.isArray(input.outline) ? input.outline : []
+      const entries = []
+      for (const row of rawOutline) {
+        const id = String(row?.id ?? row?.temp_id ?? '').trim()
+        const title = String(row?.title ?? row?.rawText ?? '').trim()
+        if (!id || !title) continue
+        const rawPage = row.page === undefined || row.page === null ? null : Number(row.page)
+        const page = Number.isSafeInteger(rawPage) && rawPage >= 1 ? rawPage : 0
+        const matched = row.status === 'matched' && row.bounds && typeof row.bounds === 'object'
+          && [row.bounds.left, row.bounds.top, row.bounds.right, row.bounds.bottom].every((n) => Number.isFinite(Number(n)))
+        const bbox = matched
+          ? { left: Number(row.bounds.left), top: Number(row.bounds.top), right: Number(row.bounds.right), bottom: Number(row.bounds.bottom) }
+          : null
+        const payload = {
+          rawText: title,
+          title,
+          parentId: row.parentId ?? null,
+          outlineParentId: row.outlineParentId ?? null,
+          level: Number.isInteger(Number(row.level)) ? Number(row.level) : 0,
+          confidence: matched ? Number(row.confidence ?? 0) : 0,
+          tokens: Array.isArray(row.tokens) ? row.tokens : [],
+          status: matched ? 'matched' : 'unresolved',
+          reason: matched ? '' : String(row.reason || 'title_not_matched'),
+          source: 'pdf_outline',
+        }
+        entries.push({ id, page, bbox, payload })
+      }
+      const now = new Date().toISOString()
+      const upsert = db.prepare(`INSERT INTO doc_annotations
+        (id, document_id, revision, annotation_id, kind, page, bbox_json, parser_version, payload_json, created_at)
+        VALUES (?, ?, ?, ?, 'structure', ?, ?, 'pdf-outline-v1', ?, ?)
+        ON CONFLICT(document_id, revision, parser_version, annotation_id) WHERE kind = 'structure'
+        DO UPDATE SET page = excluded.page, bbox_json = excluded.bbox_json, payload_json = excluded.payload_json, created_at = excluded.created_at`)
+      let unresolved = 0
+      for (const entry of entries) {
+        if (entry.payload.status === 'unresolved') unresolved += 1
+        upsert.run(`da-${randomUUID()}`, document.id, revision, entry.id, entry.page,
+          JSON.stringify(entry.bbox), JSON.stringify(entry.payload), now)
+      }
+      return {
+        ok: true, documentId: document.id, revision, parserVersion: 'pdf-outline-v1',
+        ingested: entries.length, unresolved, matched: entries.length - unresolved,
+        items: entries.map((entry) => ({
+          annotationId: entry.id, page: entry.page, bbox: entry.bbox,
+          status: entry.payload.status, title: entry.payload.title,
+          parentId: entry.payload.parentId, level: entry.payload.level,
+          confidence: entry.payload.confidence, tokens: entry.payload.tokens,
+        })),
+      }
+    },
+  }
+}

@@ -2037,6 +2037,49 @@ def cmd_bates(args: argparse.Namespace) -> None:
          0 if status == "ok" else 1)
 
 
+def cmd_outline(args: argparse.Namespace) -> None:
+    """P10-W08（A1255）：PDF 大纲摄取叶子——返回原书签层级/标题候选/匹配 token
+    页码与置信差异；未匹配条目标 unresolved 且不造坐标。只读原件，输出 JSON 原子落盘。"""
+    import logging
+    logging.disable(logging.CRITICAL)
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    try:
+        source = Path(args.input).expanduser()
+        if not source.is_file():
+            raise ValueError("PDF input not found: " + str(source))
+        structure = None
+        if getattr(args, "structure", None):
+            raw = str(args.structure).strip()
+            candidate = Path(raw).expanduser()
+            if candidate.is_file():
+                structure = json.loads(candidate.read_text(encoding="utf-8-sig"))
+            elif raw.startswith(("{", "[")):
+                structure = json.loads(raw)
+            else:
+                raise ValueError("structure JSON not found: " + raw)
+        from upstream.opencontracts.pdf_outline import PdfOutlineEnricher
+        enricher = PdfOutlineEnricher(
+            fuzzy_match_threshold=float(getattr(args, "fuzzy_threshold", 0.82)),
+            max_entries=int(getattr(args, "max_entries", 500)),
+            max_depth=int(getattr(args, "max_depth", 6)),
+        )
+        payload = enricher.enrich(source, structure=structure)
+        output = Path(args.output).expanduser()
+        output.parent.mkdir(parents=True, exist_ok=True)
+        temporary = output.with_name(output.name + ".tmp")
+        with open(temporary, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle, ensure_ascii=False, indent=1)
+        os.replace(str(temporary), str(output))
+        emit(payload)
+    except Exception as exc:
+        emit({"ok": False, "operation": "outline", "status": "error",
+              "code": "PDF_OUTLINE_FAILED", "error": str(exc)}, 1)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Juscite deterministic PDF worker")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -2081,6 +2124,15 @@ def main() -> None:
     thumbnail.add_argument("--input", required=True)
     thumbnail.add_argument("--output", required=True)
     thumbnail.set_defaults(func=cmd_thumbnail)
+    # P10-W08（A1255）：PDF 书签大纲摄取（--mode outline 别名也接受；标题候选/token 匹配）。
+    outline = sub.add_parser("outline")
+    outline.add_argument("--input", required=True)
+    outline.add_argument("--structure", default=None)
+    outline.add_argument("--output", required=True)
+    outline.add_argument("--fuzzy-threshold", dest="fuzzy_threshold", type=float, default=0.82)
+    outline.add_argument("--max-entries", dest="max_entries", type=int, default=500)
+    outline.add_argument("--max-depth", dest="max_depth", type=int, default=6)
+    outline.set_defaults(func=cmd_outline)
     for operation in ("archive-ready","archive","form-apply","watermark","seal","inspect","decrypt","form-inspect","form-fill","images-to-pdf","merge","split","rotate","preview","overlay","compress","merge-supplement","cert-crop"):
         pdf = sub.add_parser(operation)
         pdf.add_argument("--input", action="append", required=operation!="merge-supplement")
@@ -2088,7 +2140,10 @@ def main() -> None:
             pdf.add_argument("--spec")
         pdf.add_argument("--output")
         pdf.set_defaults(func=cmd_pdf)
-    args = parser.parse_args()
+    argv = sys.argv[1:]
+    if len(argv) >= 2 and argv[0] == "--mode" and argv[1] == "outline":
+        argv = ["outline", *argv[2:]]
+    args = parser.parse_args(argv)
     args.func(args)
 
 

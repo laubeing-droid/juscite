@@ -48,7 +48,8 @@ const WORKER_TIMEOUT_MS = 5 * 60 * 1000
 const HISTORY_PLACEHOLDER_RE = /\[(?:cache hygiene|history-only compression|historical (?:argument|context)(?: note)?)[^\]]*(?:omitted|abbreviated|placeholder|preview)[^\]]*\]/i
 const DOCUMENT_PROFILES = new Set(['legal-default', 'academic', 'litigation'])
 // P01-W15：bates(--output-dir) 与 document-list(--classification/--manifest/--sources-meta) 路径参数。
-const PATH_ARGUMENTS = new Set(['--input', '--output', '--output-dir', '--reference', '--spec', '--structure-spec', '--values', '--classification', '--manifest', '--sources-meta'])
+// P10-W08：pdf/outline allowlist 透 --structure（页面 token 结构 JSON）。
+const PATH_ARGUMENTS = new Set(['--input', '--output', '--output-dir', '--reference', '--spec', '--structure', '--structure-spec', '--values', '--classification', '--manifest', '--sources-meta'])
 
 const OPERATIONS = {
   // P02-W06：docx 白名单加 legal-opinion / case-ref-filing / format-audit /
@@ -60,7 +61,8 @@ const OPERATIONS = {
   // P01-W12：pdf 白名单加 native-export（PDF/A-2b/tagged 本机 LibreOffice 真分支）。
   // P02-W07：refresh-toc（U0343 目录刷新副本，源 DOCX 不动；UNO 通道）。
   // P01-W15：bates（有序源 PDF 连续 Bates 编号，upstream/marisol/bates_number）。
-  pdf: new Set(['merge-supplement','cert-crop','inspect','images-to-pdf','decrypt','form-inspect','form-fill','merge','split','rotate','preview','overlay','compress','from-docx', 'native-export', 'refresh-toc', 'bates']),
+  // P10-W08：outline（PDF 书签大纲→标题候选/token 匹配，upstream/opencontracts/pdf_outline）。
+  pdf: new Set(['merge-supplement','cert-crop','inspect','images-to-pdf','decrypt','form-inspect','form-fill','merge','split','rotate','preview','overlay','compress','from-docx', 'native-export', 'refresh-toc', 'bates', 'outline']),
   xlsx: new Set(['inspect', 'from-json', 'replace', 'mother-table']),
   pptx: new Set(['inspect', 'replace']),
   reference: new Set(['inspect', 'apply']),
@@ -904,6 +906,8 @@ function missingDocumentWorkerArgs(kind, operation, args) {
   // P01-W15：bates 需有序源清单（--input 可重复或 JSON 清单）；document-list 需材料根与 DOCX 输出。
   if (kind === 'pdf' && operation === 'bates') required.push('--input')
   if (kind === 'docx' && operation === 'document-list') required.push('--input')
+  // P10-W08：PDF 大纲叶子需 PDF 输入与 JSON 输出（--structure 可选：给页面 token 结构）。
+  if (kind === 'pdf' && operation === 'outline') required.push('--input', '--output')
   return required.filter((flag) => !hasArg(args, flag))
 }
 
@@ -1582,7 +1586,7 @@ export async function documentSkillExecute(args, exec, pdfTools) {
     return errorOutcome(`unsupported ${kind} operation: ${operation || '(empty)'}; supported operations: ${[...(OPERATIONS[kind] ?? [])].join(', ')}`)
   }
   if (!workerArgs) return errorOutcome('args must be a bounded string array')
-  if(kind==='pdf'&&!['from-docx','native-export','refresh-toc','bates'].includes(operation)){
+  if(kind==='pdf'&&!['from-docx','native-export','refresh-toc','bates','outline'].includes(operation)){
     return pdfTools?pdfTools(args,exec):errorOutcome('PDF_ENGINE_UNAVAILABLE')
   }
   if (content !== undefined && content.length > MAX_INLINE_CONTENT_CHARS) {
@@ -1769,7 +1773,7 @@ export async function documentSkillExecute(args, exec, pdfTools) {
 // ---------------------------------------------------------------------------
 
 /** 三工具挂载（docs apply 调用一次）。P02-W08 起 docSummaries 可选注入文档摘要宿主面。 */
-export function registerDocTools(ctx,pdfTools,docSummaries,briefFace) {
+export function registerDocTools(ctx,pdfTools,docSummaries,briefFace,redactTools) {
   // ── P02-W08 A0389：文书摘要三动作（候选生成/采纳/恢复；expectedSummaryRevision CAS）──
   // 候选内容来自 Pi 现 turn（模型把摘要文本作为 content 传入）；采纳/恢复按宿主面
   // 追加版本；摘要不替代原件或已核事实，无法支撑的法律推断须标待核。
@@ -1943,6 +1947,99 @@ export function registerDocTools(ctx,pdfTools,docSummaries,briefFace) {
       return outcome.isError === true ? { ...outcome.output, isError: true } : outcome.output
     },
     presentCall: () => ({ card: 'generic', title: '内置模板解析', kind: 'read' }),
+  }))
+
+  // ── P10-W08（A0063/A0294/G034/A1255）：脱敏副本预览/应用与 PDF 大纲工具 ──
+  // 输出走宿主通用卡（不用 output.render）；描述/参数默认值不含密码或敏感值样例；
+  // 取消沿 exec.signal（worker 通道见 documentSkillExecute；脱敏面在 check 后直调）。
+  const redactFace = redactTools ?? {}
+  const redactFailure = (error, fallback) => ({
+    output: { status: 'error', code: error?.code || fallback, error: error instanceof Error ? error.message : String(error) },
+    isError: true,
+  })
+  ctx.tools.register(defineTool({
+    name: 'docx_redact_preview',
+    description: '预览文书脱敏副本：按部件统计指定敏感值出现次数、覆盖范围与残留/阻断项；只读不写库、不改原件、不升版本。',
+    parameters: {
+      docId: { type: 'string', required: true, description: '源文书 id.' },
+      revision: { type: 'integer', required: true, description: '源文书版本号；与当前版本不一致返回 409.' },
+      values: { type: 'array', required: true, items: { type: 'string' }, description: '待删除敏感值列表（最长优先处理；不静默丢弃长值）.' },
+      mode: { type: 'string', enum: ['true-delete', 'blackbar'], description: 'true-delete=真删除（默认）；blackbar=黑条替换.' },
+      metadataScrub: { type: 'boolean', description: '清除批注/文档属性/个人信息（默认 true）.' },
+      selection: { type: 'object', additionalProperties: true, description: '可选：只处理冻结选区 {part,start,end,text}.' },
+    },
+    policy: 'auto',
+    execute: async (args, exec) => {
+      if (typeof redactFace.preview !== 'function') return { output: { status: 'error', code: 'redact_unwired', error: '脱敏宿主面未接线' }, isError: true }
+      try {
+        if (exec?.signal?.aborted) return { output: { status: 'cancelled', code: 'redact_cancelled' }, isError: true }
+        return { output: await redactFace.preview(args ?? {}) }
+      } catch (error) { return redactFailure(error, 'redact_preview_failed') }
+    },
+    presentCall: () => ({ card: 'generic', title: '脱敏副本预览', kind: 'read' }),
+  }))
+  ctx.tools.register(defineTool({
+    name: 'docx_redact_apply',
+    description: '在源文书的独立派生副本上执行真删除脱敏并复扫交付：零残留才登记新副本并返回下载；残留或未处置修订阻断且不新增版本；源件字节不变、副本不可还原。',
+    parameters: {
+      docId: { type: 'string', required: true, description: '源文书 id.' },
+      revision: { type: 'integer', required: true, description: '源文书版本号.' },
+      expectedRevision: { type: 'integer', description: '期望的源版本（并发版本变化返回 409）.' },
+      values: { type: 'array', required: true, items: { type: 'string' }, description: '待删除敏感值列表（最长优先处理；不静默丢弃长值）.' },
+      mode: { type: 'string', enum: ['true-delete', 'blackbar'], description: 'true-delete=真删除（默认）；blackbar=黑条替换.' },
+      metadataScrub: { type: 'boolean', description: '清除批注/文档属性/个人信息（默认 true）.' },
+      selection: { type: 'object', additionalProperties: true, description: '可选：只处理冻结选区 {part,start,end,text}.' },
+    },
+    policy: 'auto',
+    execute: async (args, exec) => {
+      if (typeof redactFace.apply !== 'function') return { output: { status: 'error', code: 'redact_unwired', error: '脱敏宿主面未接线' }, isError: true }
+      try {
+        if (exec?.signal?.aborted) return { output: { status: 'cancelled', code: 'redact_cancelled' }, isError: true }
+        return { output: await redactFace.apply(args ?? {}) }
+      } catch (error) { return redactFailure(error, 'redact_apply_failed') }
+    },
+    presentCall: () => ({ card: 'generic', title: '生成脱敏副本', kind: 'write' }),
+  }))
+  ctx.tools.register(defineTool({
+    name: 'pdf_outline',
+    description: '读取 PDF 书签大纲并匹配页面文字 token：返回原书签层级、标题候选、匹配 token 的页码/坐标/置信度；未匹配条目标 unresolved（不造坐标）。只读，不改原件，不接受密码。',
+    parameters: {
+      input: { type: 'string', required: true, description: 'PDF 路径（线程工作区相对或绝对）.' },
+      structure: { type: 'string', description: '可选：页面 token 结构 JSON 文件路径（{pages:[{page,tokens|words}]}）；缺省用 PDF 文本层.' },
+      output: { type: 'string', description: '可选：输出 JSON 文件路径；缺省仅在工具回执返回.' },
+      fuzzy_match_threshold: { type: 'number', description: '可选：标题模糊匹配阈值（0-1，默认 0.82）.' },
+      max_entries: { type: 'integer', description: '可选：最大大纲条目数（默认 500）.' },
+      max_depth: { type: 'integer', description: '可选：最大大纲层级（默认 6）.' },
+    },
+    policy: 'auto',
+    execute: async (args, exec) => {
+      const input = stringArg(args?.input)
+      if (!input) return { output: { status: 'error', code: 'pdf_outline_input_required', error: '缺少 input（PDF 路径）' }, isError: true }
+      let scratch = ''
+      try {
+        const workerArgs = ['--input', input]
+        const structure = args?.structure
+        if (structure !== undefined && structure !== null && structure !== '') {
+          if (typeof structure === 'string') workerArgs.push('--structure', structure)
+          else {
+            if (!scratch) scratch = mkdtempSync(join(tmpdir(), 'juscite-pdf-outline-'))
+            const structurePath = join(scratch, 'structure.json')
+            writeFileSync(structurePath, JSON.stringify(structure), 'utf8')
+            workerArgs.push('--structure', structurePath)
+          }
+        }
+        const explicitOutput = typeof args?.output === 'string' && args.output.trim() !== '' ? args.output.trim() : ''
+        if (!scratch) scratch = mkdtempSync(join(tmpdir(), 'juscite-pdf-outline-'))
+        workerArgs.push('--output', explicitOutput || join(scratch, 'outline.json'))
+        if (Number.isFinite(Number(args?.fuzzy_match_threshold))) workerArgs.push('--fuzzy-threshold', String(Number(args.fuzzy_match_threshold)))
+        if (Number.isSafeInteger(Number(args?.max_entries)) && Number(args.max_entries) > 0) workerArgs.push('--max-entries', String(Number(args.max_entries)))
+        if (Number.isSafeInteger(Number(args?.max_depth)) && Number(args.max_depth) > 0) workerArgs.push('--max-depth', String(Number(args.max_depth)))
+        const outcome = await documentSkillExecute({ kind: 'pdf', operation: 'outline', args: workerArgs }, exec, pdfTools)
+        return outcome?.isError === true ? { output: { ...outcome.output, isError: true } } : { output: outcome?.output ?? {} }
+      } catch (error) { return redactFailure(error, 'pdf_outline_failed') }
+      finally { if (scratch) { try { rmSync(scratch, { recursive: true, force: true }) } catch { /* 幂等 */ } } }
+    },
+    presentCall: () => ({ card: 'generic', title: 'PDF 大纲摄取', kind: 'read' }),
   }))
 }
 

@@ -3,7 +3,7 @@ import { pdfEncryptedState } from './extract.mjs'
 import { basename, extname, isAbsolute, join, resolve, dirname } from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { existsSync, lstatSync, realpathSync, createReadStream, writeFileSync,readFileSync,copyFileSync,constants } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, realpathSync, createReadStream, writeFileSync,readFileSync,copyFileSync,constants } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -186,12 +186,36 @@ export function createDocumentReviews(configuration) {
     const normal = value => process.platform === 'win32' ? resolve(value).toLowerCase() : resolve(value)
     if (normal(realpathSync.native(path)) !== normal(path) || lstatSync(path).isSymbolicLink()) fail('privacy_document_path_invalid', 503)
   }
+  // P10-W08（A1255）：PDF 视觉涂黑依赖内置脱敏引擎公开的 renderVisualPage/rebuildVisualPdf
+  // （P10-W62 已 public export）；缺失/导入失败具名 privacy_visual_dependency_unavailable。
+  const visualEngine = async root => {
+    try {
+      const entry = pathToFileURL(realpathSync(join(root, 'packages/engine/dist/index.js'))).href
+      const engine = await import(entry)
+      if (typeof engine.renderVisualPage !== 'function' || typeof engine.rebuildVisualPdf !== 'function') throw new Error('visual export missing')
+      return engine
+    } catch { fail('privacy_visual_dependency_unavailable', 503) }
+  }
+  /** 提交期 visualBoxes 校验：{page,x,y,w,h}（PDF 点、左上原点；与大纲 bounds 同系）。 */
+  const validateVisualBoxes = input => {
+    if (!Array.isArray(input)) fail('privacy_visual_box_invalid')
+    return input.map(row => {
+      if (!row || typeof row !== 'object') fail('privacy_visual_box_invalid')
+      const page = Number(row.page), x = Number(row.x), y = Number(row.y), w = Number(row.w), h = Number(row.h)
+      if (!Number.isSafeInteger(page) || page < 1 || ![x, y, w, h].every(Number.isFinite) || x < 0 || y < 0 || w <= 0 || h <= 0) fail('privacy_visual_box_invalid')
+      return { page, x, y, w, h }
+    })
+  }
   const snapshot = task => {
     const ready = task.exitCode === 0 && task.outputPinned===true && existsSync(task.output) && !task.cancelled && !task.cleanupFailed
+    const visualFailed = task.visual === true && task.visualFailed === true
+    const visualPending = task.visual === true && task.visualPreview && task.visualConfirmed !== true && !task.cancelled && !task.cleanupFailed && !visualFailed
     return { documentId: task.id, sourceName: task.sourceName, phase: task.url ? 'reviewing' : task.phase, status: task.cleanupFailed ? 'cleanup_failed' : task.cancelled ? 'cancelled' : ready ? 'done'
-      : task.exited ? 'failed' : task.url ? 'review_required' : 'preparing', deliveryAvailable: ready,
+      : visualFailed ? 'failed' : visualPending ? 'review_required' : task.exited ? 'failed' : task.url ? 'review_required' : 'preparing', deliveryAvailable: ready,
       ...(!task.exited && task.url ? { reviewUrl: task.url } : {}),
+      ...(visualPending ? { visualPreview: task.visualPreview, confirmRequired: true } : {}),
       ...(task.cleanupFailed || (task.exited && !ready && !task.cancelled) ? { error: task.reason || 'privacy_document_not_signed' } : {}),
+      ...(task.visual && task.reason ? { error: task.reason } : {}),
       outputExtension: task.outputExtension, outputMode: task.visual ? 'irreversible-visual-burn' : 'native-document-writeback',
       restoration: task.visual ? 'irreversible-visual-burn' : 'text-response-only-via-owner-cli',
       ...(task.ruleLineage?{ruleLineage:task.ruleLineage}:{}),
@@ -262,10 +286,15 @@ export function createDocumentReviews(configuration) {
           finally { clearTimeout(timer) }
         }
       }
-      if (!task.exited&&process.platform==='win32')await new Promise(done=>{const killer=spawn(join(process.env.SystemRoot||'C:\\Windows','System32','taskkill.exe'),['/PID',String(task.child.pid),'/T','/F'],{windowsHide:true,stdio:'ignore'});killer.once('error',done);killer.once('close',done)})
-      if (!task.exited) task.child.kill('SIGTERM')
-      const timer = setTimeout(() => { if (!task.exited) task.child.kill('SIGKILL') }, 3000)
-      try { await task.closed } finally { clearTimeout(timer) }
+      // P10-W08：视觉涂黑任务无常驻子进程（child=null），只收尾已确认产物/清理预览。
+      if (task.child) {
+        if (!task.exited&&process.platform==='win32')await new Promise(done=>{const killer=spawn(join(process.env.SystemRoot||'C:\\Windows','System32','taskkill.exe'),['/PID',String(task.child.pid),'/T','/F'],{windowsHide:true,stdio:'ignore'});killer.once('error',done);killer.once('close',done)})
+        if (!task.exited) task.child.kill('SIGTERM')
+        const timer = setTimeout(() => { if (!task.exited) task.child.kill('SIGKILL') }, 3000)
+        try { await task.closed } finally { clearTimeout(timer) }
+      } else {
+        try { await task.closed } catch { /* 已收尾 */ }
+      }
     }
   }
   return {
@@ -300,9 +329,20 @@ export function createDocumentReviews(configuration) {
         try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes) } catch { fail('privacy_file_encoding_invalid', 415) }
         if (text.includes('\0')) fail('privacy_file_encoding_invalid', 415)
       }
+      // P10-W08（A1255）：PDF 视觉涂黑分支——visualBoxes 为空数组走现全链；非空时
+      // 每项 {page,x,y,w,h}（PDF 点、左上原点），先过 P10-W01 同点加密/损坏分流（先 W01），
+      // 再建仅预览任务；客户端确认（document-collect confirm:true）后才在派生 PDF 烧黑。
+      const visualBoxesInput = !textReview && extension === '.pdf' ? input.visualBoxes : undefined
+      if (visualBoxesInput !== undefined && !Array.isArray(visualBoxesInput)) fail('privacy_visual_box_invalid')
+      const visualBoxes = Array.isArray(visualBoxesInput) && visualBoxesInput.length > 0 ? validateVisualBoxes(visualBoxesInput) : null
+      if (visualBoxes) {
+        const state = await pdfEncryptedState(bytes)
+        if (state !== 'ok') fail('privacy_pdf_' + state)
+      }
       const id = 'privacy-' + randomUUID()
       reserve(id,submittedBy)
       try {
+        if (visualBoxes) return await this.startVisual({ id, input, bytes, submittedBy, visualBoxes })
         return await this.start({id,input,bytes,extension,textReview,rulesSnapshot,submittedBy})
       } finally {
         if(!jobs.has(id))active.delete(id)
@@ -374,6 +414,113 @@ export function createDocumentReviews(configuration) {
       child.stdin.end(rulesSnapshot?JSON.stringify({contentBase64:bytes.toString('base64'),rules:rulesSnapshot.document}):bytes)
       return snapshot(task)
     },
+    // P10-W08（A1255）：视觉涂黑任务创建——只出预览（renderVisualPage scale=2 PNG）并
+    // 把 PDF 点坐标框映射为预览像素坐标，等客户端确认；不写库、不产生下载。
+    async startVisual({ id, input, bytes, submittedBy, visualBoxes }) {
+      const c = runtime()
+      const work = join(c.vault, 'gateway', 'juscite-document-review', id)
+      const task = { id, submittedBy, sourceName: basename(input.fileName.replaceAll('\\', '/')), phase: 'previewing',
+        visual: true, visualBoxes, visualConfirmed: false, visualPreview: null, sourceBase64: bytes.toString('base64'),
+        outputExtension: '.pdf', textReview: false, work, runtime: c, views: [], restores: new Set(),
+        ruleLineage: undefined, output: join(work, 'sanitized.pdf'), exited: false, exitCode: null, cancelled: false,
+        url: '', reason: '', pendingLine: '', closed: Promise.resolve() }
+      const engine = await visualEngine(c.root)
+      const scale = 2
+      const pdfBase64 = task.sourceBase64
+      const byPage = new Map()
+      for (const box of visualBoxes) {
+        if (!byPage.has(box.page)) byPage.set(box.page, [])
+        byPage.get(box.page).push(box)
+      }
+      const pages = []
+      for (const pageNumber of [...byPage.keys()].sort((a, b) => a - b)) {
+        let rendered
+        try { rendered = await engine.renderVisualPage({ pdfBase64, page: pageNumber - 1, scale }) }
+        catch { fail('privacy_visual_preview_failed', 503) }
+        const width = Number(rendered?.width), height = Number(rendered?.height)
+        if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0 || typeof rendered.pngBase64 !== 'string') {
+          fail('privacy_visual_preview_failed', 503)
+        }
+        const boxes = byPage.get(pageNumber).map(box => {
+          const px = { x: box.x * scale, y: box.y * scale, w: box.w * scale, h: box.h * scale }
+          if (px.x < 0 || px.y < 0 || px.x + px.w > width || px.y + px.h > height) fail('privacy_visual_box_out_of_range')
+          return px
+        })
+        pages.push({ page: pageNumber, width, height, pngBase64: rendered.pngBase64, boxes })
+      }
+      task.visualPreview = { scale, coordinateSpace: 'preview_pixels_top_left', sourceUnit: 'pdf_points_top_left', pages }
+      task.phase = 'review'
+      jobs.set(id, task)
+      return snapshot(task)
+    },
+    // 客户端确认后在派生副本应用：确认框为预览像素坐标（可手工增删）；转换到
+    // rebuildVisualPdf 的 PDF 点/左下原点；失败具名且不交付、不返回原件充成功。
+    async confirmVisual(task, options = {}) {
+      if (task.cancelled) fail('privacy_document_cancelled', 409)
+      if (task.visualConfirmed) return snapshot(task)
+      if (!task.visual || !task.visualPreview) fail('privacy_visual_preview_unavailable', 409)
+      const engine = await visualEngine(task.runtime.root)
+      const scale = Number(task.visualPreview.scale) || 2
+      const pdfBase64 = task.sourceBase64
+      if (typeof pdfBase64 !== 'string' || !pdfBase64) fail('privacy_visual_preview_unavailable', 409)
+      const previewPages = new Map(task.visualPreview.pages.map(page => [Number(page.page), page]))
+      let boxes
+      if (options.visualBoxes !== undefined) {
+        if (!Array.isArray(options.visualBoxes)) fail('privacy_visual_box_invalid')
+        boxes = options.visualBoxes.map(row => {
+          const page = Number(row?.page), x = Number(row?.x), y = Number(row?.y), w = Number(row?.w), h = Number(row?.h)
+          if (!Number.isSafeInteger(page) || page < 1 || ![x, y, w, h].every(Number.isFinite) || x < 0 || y < 0 || w <= 0 || h <= 0) fail('privacy_visual_box_invalid')
+          return { page, x, y, w, h }
+        })
+      } else {
+        boxes = []
+        for (const page of task.visualPreview.pages) {
+          for (const box of page.boxes || []) boxes.push({ page: Number(page.page), x: Number(box.x), y: Number(box.y), w: Number(box.w), h: Number(box.h) })
+        }
+      }
+      if (!boxes.length) fail('privacy_visual_box_invalid')
+      const points = []
+      for (const box of boxes) {
+        let page = previewPages.get(box.page)
+        if (!page) {
+          let rendered
+          try { rendered = await engine.renderVisualPage({ pdfBase64, page: box.page - 1, scale }) }
+          catch { fail('privacy_visual_preview_failed', 503) }
+          page = { page: box.page, width: Number(rendered.width), height: Number(rendered.height) }
+          if (!Number.isSafeInteger(page.width) || !Number.isSafeInteger(page.height) || page.width <= 0 || page.height <= 0) fail('privacy_visual_preview_failed', 503)
+          previewPages.set(box.page, page)
+        }
+        if (box.x + box.w > page.width || box.y + box.h > page.height) fail('privacy_visual_box_out_of_range')
+        points.push({ page: box.page - 1, x: box.x / scale, y: page.height / scale - (box.y + box.h) / scale, w: box.w / scale, h: box.h / scale })
+      }
+      let burned
+      try { burned = await engine.rebuildVisualPdf({ pdfBase64, boxes: points, scale }) }
+      catch { task.visualFailed = true; task.reason = 'privacy_visual_burn_failed'; fail('privacy_visual_burn_failed', 503) }
+      if (typeof burned?.pdfBase64 !== 'string' || burned.pdfBase64.length === 0) {
+        task.visualFailed = true; task.reason = 'privacy_visual_burn_failed'; fail('privacy_visual_burn_failed', 503)
+      }
+      const output = Buffer.from(burned.pdfBase64, 'base64')
+      if (output.length < 5 || output.subarray(0, 4).toString('ascii') !== '%PDF') {
+        task.visualFailed = true; task.reason = 'privacy_visual_burn_failed'; fail('privacy_visual_burn_failed', 503)
+      }
+      mkdirSync(task.work, { recursive: true, mode: 0o700 })
+      owned(task.work)
+      writeFileSync(task.output, output, { mode: 0o600 })
+      owned(task.output)
+      const pinned = join(task.work, 'delivered.pdf')
+      copyFileSync(task.output, pinned, constants.COPYFILE_EXCL)
+      task.output = pinned
+      task.outputPinned = true
+      task.exitCode = 0
+      task.exited = true
+      task.burnedPages = Number.isSafeInteger(Number(burned.pages)) ? Number(burned.pages) : null
+      task.visualConfirmed = true
+      task.visualBoxesApplied = boxes
+      task.sourceBase64 = ''
+      task.phase = 'done'
+      active.delete(task.id)
+      return snapshot(task)
+    },
     async status(id,retryCleanup) {
       const task=get(id)
       if(retryCleanup===true&&task.cleanupFailed){await this.close(id);return{documentId:id,status:'cleaned',deliveryAvailable:false}}
@@ -388,9 +535,16 @@ export function createDocumentReviews(configuration) {
       owned(task.output)
       return {fileName:'sanitized'+task.outputExtension,bytes:readFileSync(task.output)}
     },
-    async collect(id) {
-      const task = get(id), value = snapshot(task)
-      if (!value.deliveryAvailable) return value
+    async collect(id, options = {}) {
+      const task = get(id)
+      if (task.visual && !task.cancelled && options?.confirm === true) {
+        await this.confirmVisual(task, options)
+      }
+      const value = snapshot(task)
+      if (!value.deliveryAvailable) {
+        if (task.visual && !task.cancelled && !task.visualFailed) return { ...value, confirmRequired: task.visualConfirmed !== true }
+        return value
+      }
       owned(task.output)
       task.download ||= await localView(task, task.output, 'sanitized' + task.outputExtension)
       let preview={}
@@ -442,6 +596,7 @@ export function createDocumentReviews(configuration) {
     async cancel(id) {
       const task = get(id); task.cancelled = true; await stop(task)
       await closeViews(task)
+      if (task.visual) { task.sourceBase64 = ''; active.delete(task.id) }
       return snapshot(task)
     },
     async close(id) {
@@ -455,7 +610,7 @@ export function createDocumentReviews(configuration) {
       }))
       for (const [index, result] of results.entries()) {
         const task = ownedJobs[index]
-        if (result.status === 'fulfilled') jobs.delete(task.id)
+        if (result.status === 'fulfilled') { jobs.delete(task.id); active.delete(task.id); task.sourceBase64 = '' }
         else { task.cleanupFailed = true; task.reason = 'privacy_document_cleanup_failed' }
       }
       if (results.some(result => result.status === 'rejected')) fail('privacy_document_cleanup_failed', 503)
@@ -558,7 +713,7 @@ export function createPrivacyService({ requestOwner = privacyRequestOwner, docum
             if (!submitting) documents.requireTask(input.documentId, actor)
             if (submitting) value = await documents.submit(input, action === 'review-submit', undefined, actor)
             else if (action === 'document-status') value = await documents.status(input.documentId,input.retryCleanup)
-            else if (action === 'document-collect') value = await documents.collect(input.documentId)
+            else if (action === 'document-collect') value = await documents.collect(input.documentId, { confirm: input.confirm === true, visualBoxes: input.visualBoxes })
             else if (action === 'document-restore') value = await documents.restore(input.documentId, input.text)
             else value = await documents.cancel(input.documentId)
           } else if (action === 'scrub' || action === 'file') {

@@ -3435,3 +3435,538 @@ section('P10-W02', '出站硬闸：AI 请求前匿名化、特权预检、选区
     }
   }
 });
+
+// P10-W08（2026-12-19）：文书真删脱敏（A0063 主项 + A0294/G034 并入）与 PDF 标注涂黑
+// （A1255 并入；A1062 verify）：真挂 docs+workspace 插件，合成材料，ZIP 解包独立复扫。
+section('P10-W08', '文书真删脱敏与 PDF 标注涂黑：派生副本不可逆清理、残留阻断与视觉烧黑', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { createRequire } = await import('node:module')
+  const { join } = await import('node:path')
+  const { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync } = await import('node:fs')
+  const { spawnSync } = await import('node:child_process')
+  const { setTimeout: delay } = await import('node:timers/promises')
+  const { tmpdir } = await import('node:os')
+  const rig = await absorbRig({ plugins: ['docs', 'workspace'] })
+  const JSZip = createRequire(join(rig.repo, 'shell-source/package.json'))('jszip')
+  const { createPrivacyService, PRIVACY_PREFIX } = await import('../plugins/dsh-engine/workspace/privacy.js')
+  const python = join(rig.repo, 'packaging/assets-src/office-runtime/python/python.exe')
+  const saved = { py: process.env.JUSCITE_PYTHON, off: process.env.JUSCITE_OFFICE_PYTHON, roots: process.env.JUSCITE_SKILL_ROOTS, user: process.env.JUSCITE_USER_SKILL_ROOT }
+  process.env.JUSCITE_PYTHON = python
+  const pyEnv = { ...process.env, PYTHONDONTWRITEBYTECODE: '1' }
+  const pyRun = (code, ...args) => {
+    const r = spawnSync(python, ['-X', 'utf8', '-c', code, ...args], { encoding: 'utf8', timeout: 120000, windowsHide: true, env: pyEnv })
+    assert.equal(r.status, 0, r.error?.message || r.stderr)
+    return r.stdout
+  }
+  const docCount = async () => (await rig.api('/documents?limit=1000', undefined, 'docs')).documents.length
+
+  // ---- 合成 DOCX（身份证/手机号/姓名遍布正文/页眉脚/脚尾注/批注/docProps/altText/URL 编码/docVars/拆 run/文本框） ----
+  const ID = '110101199003070011', PHONE = '13905921234', NAME = '张三'
+  const values = [ID, PHONE, NAME]
+  const WNS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
+  const contentTypes = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="bin" ContentType="application/vnd.openxmlformats-officedocument.oleObject"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/><Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/><Override PartName="/word/footnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"/><Override PartName="/word/endnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.endnotes+xml"/><Override PartName="/word/comments.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/><Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/><Override PartName="/docProps/custom.xml" ContentType="application/vnd.openxmlformats-officedocument.custom-properties+xml"/></Types>'
+  const makeDocx = async (extraDoc = '', extraParts = {}) => {
+    const zip = new JSZip()
+    zip.file('[Content_Types].xml', contentTypes)
+    zip.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
+    zip.file('word/document.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="${WNS}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><w:body>
+<w:p><w:r><w:t>委托人：</w:t></w:r><w:r><w:t>张</w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t>三（身份证 ${ID}），电话 ${PHONE}，保留 13900001111 核对。</w:t></w:r></w:p>
+<w:p><w:r><w:t xml:space="preserve">Hello </w:t></w:r><w:r><w:t>${NAME} world</w:t></w:r></w:p>
+<w:p><w:r><w:drawing><wp:inline><wp:docPr id="1" name="Picture 1" descr="${NAME}证件照"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="2" name="img" descr="${NAME}"/></pic:nvPicPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>
+<w:p><w:r><mc:AlternateContent><mc:Choice Requires="wps"><w:drawing><wp:anchor><wp:docPr id="3" name="TextBox 3" descr="文本框"/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:txbx><w:txbxContent><w:p><w:r><w:t>文本框：${NAME}</w:t></w:r></w:p></w:txbxContent></wps:txbx></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></mc:Choice></mc:AlternateContent></w:r></w:p>
+${extraDoc}<w:sectPr><w:headerReference w:type="default" r:id="rIdHeader1"/><w:footerReference w:type="default" r:id="rIdFooter1"/></w:sectPr></w:body></w:document>`)
+    zip.file('word/header1.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:hdr xmlns:w="${WNS}"><w:p><w:r><w:t>页眉 ${ID}</w:t></w:r></w:p></w:hdr>`)
+    zip.file('word/footer1.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:ftr xmlns:w="${WNS}"><w:p><w:r><w:t>页脚 ${PHONE}</w:t></w:r></w:p></w:ftr>`)
+    zip.file('word/footnotes.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:footnotes xmlns:w="${WNS}"><w:footnote w:id="1"><w:p><w:r><w:t>脚注：${PHONE}</w:t></w:r></w:p></w:footnote></w:footnotes>`)
+    zip.file('word/endnotes.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:endnotes xmlns:w="${WNS}"><w:endnote w:id="1"><w:p><w:r><w:t>尾注：${ID}</w:t></w:r></w:p></w:endnote></w:endnotes>`)
+    zip.file('word/comments.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:comments xmlns:w="${WNS}"><w:comment w:id="1" w:author="${NAME}" w:initials="ZS"><w:p><w:r><w:t>批注：身份证 ${ID}</w:t></w:r></w:p></w:comment></w:comments>`)
+    zip.file('word/settings.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:settings xmlns:w="${WNS}"><w:trackRevisions/><w:docVars><w:docVar w:name="clientId" w:val="${ID}"/></w:docVars></w:settings>`)
+    zip.file('word/_rels/document.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdHeader1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/><Relationship Id="rIdFooter1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/><Relationship Id="rIdFootnotes" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes" Target="footnotes.xml"/><Relationship Id="rIdEndnotes" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/endnotes" Target="endnotes.xml"/><Relationship Id="rIdComments" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="comments.xml"/><Relationship Id="rIdLink" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://example.test/?name=${encodeURIComponent(NAME)}" TargetMode="External"/></Relationships>`)
+    zip.file('docProps/core.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:creator>${NAME}</dc:creator><cp:lastModifiedBy>${NAME}</cp:lastModifiedBy></cp:coreProperties>`)
+    zip.file('docProps/app.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Company>${NAME}公司</Company><Manager>${NAME}</Manager></Properties>`)
+    zip.file('docProps/custom.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/custom-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"><property fmtid="{D5CDD505-2E9C-101B-9397-08002B2CF9AE}" pid="2" name="clientName"><vt:lpwstr>${NAME}</vt:lpwstr></property></Properties>`)
+    for (const [name, value] of Object.entries(extraParts)) zip.file(name, value)
+    return zip.generateAsync({ type: 'nodebuffer' })
+  }
+  const unzipText = async (bytes, part) => {
+    const zip = await JSZip.loadAsync(bytes)
+    const file = zip.file(part)
+    return file ? file.async('string') : ''
+  }
+  const rawHas = (bytes, value) => bytes.includes(Buffer.from(value, 'utf8')) || bytes.includes(Buffer.from(value, 'utf16le'))
+  const txtOf = xml => xml.replace(/<[^>]+>/g, '')
+  // 独立复扫（不复用产品 collectPartResiduals）：JSZip 解包逐部件查字面/UTF-16LE/百分号编码。
+  const independentResiduals = async (bytes, needles) => {
+    const zip = await JSZip.loadAsync(bytes)
+    const hits = new Set()
+    for (const [name, file] of Object.entries(zip.files)) {
+      if (file.dir) continue
+      const data = await file.async('nodebuffer')
+      const text = data.toString('utf8')
+      const decoded = text.replace(/(?:%[0-9A-Fa-f]{2})+/g, (run) => { try { return decodeURIComponent(run) } catch { return run } })
+      for (const needle of needles) {
+        if (data.includes(Buffer.from(needle, 'utf8')) || data.includes(Buffer.from(needle, 'utf16le'))) hits.add(name + ':bytes')
+        if (text.includes(needle)) hits.add(name + ':xml')
+        if (decoded.includes(needle)) hits.add(name + ':percent')
+      }
+    }
+    return [...hits]
+  }
+
+  let service
+  try {
+    // ===== 1. 全安全覆盖DOCX：预览→应用→下载；ZIP 解包独立复扫零残留；源件字节不变 =====
+    const fullBytes = await makeDocx()
+    const imported = await rig.api('/docx/import', { filename: '合成脱敏.docx', contentBase64: fullBytes.toString('base64') }, 'docs')
+    const docId = imported.document.id
+    assert.equal(imported.revision, 1)
+    assert.equal((await rig.api('/docx/open?documentId=' + docId, undefined, 'docs')).contentBase64, fullBytes.toString('base64'))
+    const docsBefore = await docCount()
+    const preview = await rig.api('/docx/redact-preview', { docId, revision: 1, values, mode: 'true-delete', metadataScrub: true }, 'docs')
+    assert.equal(preview.ok, true, JSON.stringify(preview))
+    assert.equal(preview.preview, true)
+    assert.ok(preview.parts['word/document.xml'] >= 3, JSON.stringify(preview.parts))
+    assert.ok(preview.parts['word/header1.xml'] >= 1 && preview.parts['word/footer1.xml'] >= 1 && preview.parts['word/footnotes.xml'] >= 1 && preview.parts['word/endnotes.xml'] >= 1, JSON.stringify(preview.parts))
+    assert.equal(preview.categories.comments.status, 'removed')
+    assert.equal(preview.categories.revisions.status, 'not_present')
+    assert.equal(preview.coverage, 'complete')
+    assert.equal(preview.restorable, false)
+    assert.equal(await docCount(), docsBefore, '预览不应写库')
+
+    const applied = await rig.api('/docx/redact-apply', { docId, revision: 1, expectedRevision: 1, values, mode: 'true-delete', metadataScrub: true }, 'docs')
+    assert.equal(applied.ok, true, JSON.stringify(applied))
+    assert.equal(applied.status, 'clean')
+    assert.equal(applied.coverage, 'complete')
+    assert.equal(applied.restorable, false)
+    assert.notEqual(applied.documentId, docId)
+    assert.deepEqual(applied.opaqueParts, [])
+    assert.ok(applied.downloadUrl.includes('/docx/open?documentId=' + encodeURIComponent(applied.documentId)))
+    assert.equal((await rig.api('/docx/open?documentId=' + docId, undefined, 'docs')).contentBase64, fullBytes.toString('base64'), '源件字节被改')
+    const sourceDocInfo = (await rig.api('/documents/get?id=' + docId, undefined, 'docs')).document
+    assert.equal(sourceDocInfo.revision, 1, '源版本被升版')
+    const copyBytes = Buffer.from((await rig.api('/docx/open?documentId=' + applied.documentId, undefined, 'docs')).contentBase64, 'base64')
+    const copyDoc = (await rig.api('/documents/get?id=' + applied.documentId, undefined, 'docs')).document
+    assert.equal(copyDoc.source_of, 'redact:' + docId + '@r1')
+    assert.equal(copyDoc.artifact_role, 'deliverable')
+    // ZIP 解包独立复扫覆盖位置
+    const docXml = await unzipText(copyBytes, 'word/document.xml')
+    const docText = txtOf(docXml)
+    assert.ok(!docText.includes(ID) && !docText.includes(PHONE) && !docText.includes(NAME), '正文仍含敏感值')
+    assert.ok(docText.includes('委托人：') && docText.includes('核对') && docText.includes('Hello') && docText.includes(' world'), '正文非目标文字丢失')
+    assert.ok(docXml.includes('<w:b/>'), '非目标加粗格式丢失')
+    assert.ok(!docXml.includes('commentRangeStart') && !docXml.includes('commentReference'), '批注引用未清除')
+    for (const [part, needles] of [
+      ['word/header1.xml', [ID]], ['word/footer1.xml', [PHONE]], ['word/footnotes.xml', [PHONE]],
+      ['word/endnotes.xml', [ID]], ['word/settings.xml', [ID]], ['word/_rels/document.xml.rels', [NAME]],
+      ['docProps/core.xml', [NAME]], ['docProps/app.xml', [NAME]], ['docProps/custom.xml', [NAME]],
+    ]) {
+      const xml = await unzipText(copyBytes, part)
+      assert.ok(!rawHas(Buffer.from(xml, 'utf8'), needles[0]), part + ' 仍含敏感值')
+    }
+    const zipAfter = await JSZip.loadAsync(copyBytes)
+    assert.equal(zipAfter.file('word/comments.xml'), null, 'comments 部件未清除')
+    assert.ok(!(await unzipText(copyBytes, 'word/document.xml')).includes(NAME + '证件照'), 'altText 未清除')
+    assert.ok(!(await unzipText(copyBytes, 'word/_rels/document.xml.rels')).includes(encodeURIComponent(NAME)), 'URL 编码链接目标未清除')
+    assert.ok(!(await unzipText(copyBytes, 'word/settings.xml')).includes(ID), 'docVars 未清除')
+    assert.ok((await unzipText(copyBytes, 'word/settings.xml')).includes('<w:trackRevisions/>'), '脱敏后追踪模式未还原 true')
+    const residualAfter = await independentResiduals(copyBytes, values)
+    assert.deepEqual(residualAfter, [], JSON.stringify(residualAfter))
+    console.log('P10-W08 true-delete: preview parts, apply clean copy, ZIP independent rescan zero, source bytes unchanged')
+
+    // ===== 2. blackbar 模式：保留副本其他格式，黑条 true removal =====
+    const barApply = await rig.api('/docx/redact-apply', { docId, revision: 1, expectedRevision: 1, values, mode: 'blackbar', metadataScrub: true }, 'docs')
+    assert.equal(barApply.ok, true, JSON.stringify(barApply))
+    assert.equal(barApply.status, 'clean')
+    const barBytes = Buffer.from((await rig.api('/docx/open?documentId=' + barApply.documentId, undefined, 'docs')).contentBase64, 'base64')
+    const barXml = await unzipText(barBytes, 'word/document.xml')
+    assert.ok(barXml.includes('█'), 'blackbar 未产生黑条字符')
+    assert.ok(barXml.includes('<w:b/>'), 'blackbar 丢失其他格式')
+    assert.ok(!txtOf(barXml).includes(ID) && !txtOf(barXml).includes(PHONE) && !txtOf(barXml).includes(NAME), 'blackbar 仍含原值')
+    assert.deepEqual(await independentResiduals(barBytes, values), [])
+    console.log('P10-W08 blackbar: bars replace values, other formatting kept, zero residual')
+
+    // ===== 3. 阻断变体：旧修订 / 跨段值 / 非安全关系属性 / 嵌入二进制；不新增版本/下载，错误无原 PII =====
+    const variants = [
+      ['旧修订', `<w:p><w:del w:id="9" w:author="旧审阅"><w:r><w:delText>${NAME}</w:delText></w:r></w:del></w:p>`, {}, 'revision_residue', [NAME]],
+      ['跨段值', `<w:p><w:r><w:t>前缀 ${ID.slice(0, 8)}</w:t></w:r></w:p><w:p><w:r><w:t>${ID.slice(8)} 后缀</w:t></w:r></w:p>`, {}, 'cross_paragraph_residue', [ID]],
+      ['嵌入二进制', '', { 'word/embeddings/oleObject1.bin': Buffer.concat([Buffer.from([0, 1, 2]), Buffer.from(ID, 'utf8'), Buffer.from([3])]) }, 'binary_residue', [ID]],
+      ['非安全关系属性', '', {}, 'unsafe_relationship_attribute', [NAME]],
+    ]
+    for (const [label, extraDoc, extraParts, reason, needlesInDoc] of variants) {
+      let bytes = await makeDocx(extraDoc, extraParts)
+      if (label === '非安全关系属性') {
+        const parts = await JSZip.loadAsync(bytes)
+        const rels = await parts.file('word/_rels/document.xml.rels').async('string')
+        parts.file('word/_rels/document.xml.rels', rels.replace('<Relationship Id="rIdComments"', `<Relationship Id="rIdMedia" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${encodeURIComponent(NAME)}.png"/><Relationship Id="rIdComments"`))
+        bytes = await parts.generateAsync({ type: 'nodebuffer' })
+      }
+      const imp = await rig.api('/docx/import', { filename: '阻断-' + label + '.docx', contentBase64: bytes.toString('base64') }, 'docs')
+      const vid = imp.document.id
+      const beforeCount = await docCount()
+      const prev = await rig.api('/docx/redact-preview', { docId: vid, revision: 1, values: needlesInDoc, mode: 'true-delete', metadataScrub: true }, 'docs')
+      assert.equal(prev.ok, true)
+      assert.equal(prev.coverage, 'partial', label + ' 预览未标 partial')
+      assert.ok(prev.blockers.residual.some((hit) => hit.reason === reason), label + ' 预览缺具名原因 ' + JSON.stringify(prev.blockers))
+      if (label === '旧修订') {
+        assert.equal(prev.categories.revisions.status, 'unsupported')
+        assert.equal(prev.categories.revisions.count, 1)
+        const cats = Object.values(prev.categories).map((row) => row.status)
+        assert.ok(!cats.every((status) => status === 'removed'), '未处置修订不应返回全部 removed')
+      }
+      const blocked = await rig.request('/docx/redact-apply', { docId: vid, revision: 1, expectedRevision: 1, values: needlesInDoc, mode: 'true-delete', metadataScrub: true }, 'docs')
+      assert.equal(blocked.status, 409, label + ': ' + JSON.stringify(blocked.body))
+      assert.equal(blocked.body.ok, false)
+      assert.equal(blocked.body.code, 'redact_residual_blocked', label)
+      assert.ok(Array.isArray(blocked.body.reasons) && blocked.body.reasons.includes(reason), label + ' 阻断原因未具名：' + JSON.stringify(blocked.body.reasons))
+      assert.ok(!JSON.stringify(blocked.body).includes(ID) && !JSON.stringify(blocked.body).includes(PHONE) && !JSON.stringify(blocked.body).includes(NAME), label + ' 错误/审计泄漏原 PII')
+      assert.equal(await docCount(), beforeCount, label + ' 阻断后仍新增文书/版本')
+      assert.equal((await rig.api('/docx/open?documentId=' + vid, undefined, 'docs')).contentBase64, bytes.toString('base64'), label + ' 源件被改')
+      assert.equal(blocked.body.downloadUrl, undefined, label + ' 阻断仍给下载')
+    }
+    assert.deepEqual(readdirSync(tmpdir()).filter((name) => name.startsWith('juscite-redact-')), [], '阻断后暂存目录未清')
+    console.log('P10-W08 blockers: revision/cross-paragraph/unsafe-rel/binary each named 409, no new doc/version/download, no PII in errors, temp cleaned')
+
+    // ===== 4. 嵌入图片（不可读二进制无字面命中）：具名 partial 与位置，不出「全部清除」 =====
+    const imgBytes = await makeDocx('', { 'word/media/image1.png': Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]) })
+    const imgImp = await rig.api('/docx/import', { filename: '嵌入图片.docx', contentBase64: imgBytes.toString('base64') }, 'docs')
+    const partial = await rig.api('/docx/redact-apply', { docId: imgImp.document.id, revision: 1, expectedRevision: 1, values, mode: 'blackbar', metadataScrub: true }, 'docs')
+    assert.equal(partial.ok, true, JSON.stringify(partial))
+    assert.equal(partial.status, 'partial')
+    assert.equal(partial.coverage, 'partial')
+    assert.deepEqual(partial.opaqueParts, ['word/media/image1.png'])
+    assert.ok(!JSON.stringify(partial).includes('全部清除'))
+    console.log('P10-W08 opaque image: named partial with location, no all-clear claim')
+
+    // ===== 5. 并发版本变化 409 保留本地；apply 前 revision 校验 =====
+    const bumped = await rig.api('/docx/save', { documentId: docId, expectedRevision: 1, contentBase64: fullBytes.toString('base64'), note: '合成升版' }, 'docs')
+    assert.equal(bumped.revision, 2)
+    const beforeConflict = await docCount()
+    const conflict = await rig.request('/docx/redact-apply', { docId, revision: 2, expectedRevision: 1, values, mode: 'true-delete', metadataScrub: true }, 'docs')
+    assert.equal(conflict.status, 409, JSON.stringify(conflict.body))
+    assert.equal(conflict.body.ok, false)
+    assert.ok(/新版本/.test(conflict.body.error || ''), JSON.stringify(conflict.body))
+    assert.equal(await docCount(), beforeConflict)
+    assert.equal((await rig.api('/docx/open?documentId=' + docId + '&revision=1', undefined, 'docs')).contentBase64, fullBytes.toString('base64'), '冲突后历史原件丢失')
+    console.log('P10-W08 concurrent revision change -> 409 preserved')
+
+    // ===== 6. 空选区/移动选区/保护错误/>255 长值语义（经真实路由；空选区抛后追踪仍 true） =====
+    const srcSettings = await unzipText(fullBytes, 'word/settings.xml')
+    assert.ok(srcSettings.includes('<w:trackRevisions/>'))
+    const emptySel = await rig.request('/docx/redact-preview', { docId, revision: 2, values: [NAME], mode: 'true-delete', metadataScrub: true, selection: { start: 0, end: 0, text: '' } }, 'docs')
+    assert.equal(emptySel.status, 400, JSON.stringify(emptySel.body))
+    assert.equal(emptySel.body.code, 'invalid_request')
+    assert.equal(emptySel.body.reason_code, 'redact_selection_empty')
+    assert.deepEqual(emptySel.body.tracking, { prior: true, restored: true })
+    const srcStillTracked = Buffer.from((await rig.api('/docx/open?documentId=' + docId + '&revision=1', undefined, 'docs')).contentBase64, 'base64')
+    assert.ok((await unzipText(srcStillTracked, 'word/settings.xml')).includes('<w:trackRevisions/>'), '空选区抛错后追踪模式被改')
+    const movedSel = await rig.request('/docx/redact-preview', { docId, revision: 2, values: [PHONE], mode: 'true-delete', metadataScrub: true, selection: { start: 0, end: 5, text: '已被移动的选区' } }, 'docs')
+    assert.equal(movedSel.status, 400, JSON.stringify(movedSel.body))
+    assert.equal(movedSel.body.code, 'invalid_request')
+    assert.equal(movedSel.body.reason_code, 'redact_selection_changed')
+    const protZip = await JSZip.loadAsync(fullBytes)
+    protZip.file('word/settings.xml', (await protZip.file('word/settings.xml').async('string')).replace('<w:trackRevisions/>', '<w:trackRevisions/><w:documentProtection w:edit="readOnly" w:enforcement="1"/>'))
+    const protBytes = await protZip.generateAsync({ type: 'nodebuffer' })
+    const protImp = await rig.api('/docx/import', { filename: '保护合成.docx', contentBase64: protBytes.toString('base64') }, 'docs')
+    const protRes = await rig.request('/docx/redact-preview', { docId: protImp.document.id, revision: 1, values: [NAME], mode: 'true-delete', metadataScrub: true }, 'docs')
+    assert.equal(protRes.status, 409, JSON.stringify(protRes.body))
+    assert.equal(protRes.body.code, 'redact_document_protected')
+    assert.notEqual(protRes.body.code, 'not_found')
+    const longVal = 'L'.repeat(300)
+    const longDocBytes = await makeDocx(`<w:p><w:r><w:t>${longVal}</w:t></w:r></w:p>`)
+    const longImp = await rig.api('/docx/import', { filename: '长值.docx', contentBase64: longDocBytes.toString('base64') }, 'docs')
+    const longPrev = await rig.api('/docx/redact-preview', { docId: longImp.document.id, revision: 1, values: [longVal], mode: 'true-delete', metadataScrub: true }, 'docs')
+    assert.ok(longPrev.parts['word/document.xml'] >= 1, '>255 长值未处理（静默过滤）')
+    assert.deepEqual(longPrev.notFound, [])
+    const absentLong = await rig.api('/docx/redact-preview', { docId: longImp.document.id, revision: 1, values: ['Z'.repeat(300)], mode: 'true-delete', metadataScrub: true }, 'docs')
+    assert.deepEqual(absentLong.notFound, ['Z'.repeat(300)])
+    console.log('P10-W08 selection/protection/long-value semantics ok')
+
+    // ===== 7. 工具面：docx_redact_preview/apply + pdf_outline（allowlist/通用卡/无敏感默认值） =====
+    const previewTool = await rig.tool('docx_redact_preview', { docId, revision: 2, values, mode: 'true-delete', metadataScrub: true }, 'juscite.bridge.juscite-docs')
+    assert.equal(previewTool.output?.ok, true, JSON.stringify(previewTool))
+    assert.equal(previewTool.output?.preview, true)
+    const declarations = rig.host.moduleHost().toolsOf('juscite.bridge.juscite-docs')
+    const outlineDecl = declarations.find((decl) => decl.name === 'pdf_outline')
+    assert.ok(outlineDecl, 'pdf_outline 工具未注册')
+    for (const name of ['docx_redact_preview', 'docx_redact_apply', 'pdf_outline']) {
+      const decl = declarations.find((item) => item.name === name)
+      assert.ok(decl, name + ' 未注册')
+      assert.ok(!JSON.stringify(decl.inputSchema ?? {}).includes(ID), name + ' 参数默认值含敏感值')
+    }
+    process.env.JUSCITE_SKILL_ROOTS = join(rig.repo, 'packaging/assets-src/skills')
+    process.env.JUSCITE_USER_SKILL_ROOT = join(rig.root, 'skills')
+    process.env.JUSCITE_OFFICE_PYTHON = python
+
+    // ===== 8. PDF 合成（书签/同名书签/旋转页/敏感文本；纯扫描图；加密） =====
+    const pdfBase = join(rig.root, 'synth.pdf')
+    pyRun([
+      'import sys', 'from reportlab.pdfgen import canvas',
+      'c = canvas.Canvas(sys.argv[1], pagesize=(400, 300))',
+      "c.drawString(60, 250, 'Chapter One')",
+      "c.drawString(60, 200, 'SENSITIVEWORD 合成敏感')",
+      "c.drawString(60, 170, 'Section A')",
+      'c.showPage()', "c.drawString(60, 250, 'Section A')", "c.drawString(60, 230, 'Body line')", "c.drawString(60, 210, 'Deep Child')",
+      'c.showPage()', 'c.save()',
+    ].join('\n'), pdfBase)
+    const outlinePdf = join(rig.root, 'synth-outline.pdf')
+    pyRun([
+      'import sys', 'from pypdf import PdfReader, PdfWriter',
+      'r = PdfReader(sys.argv[1]); w = PdfWriter(clone_from=r)',
+      "root = w.add_outline_item('Chapter One', 0)",
+      "section = w.add_outline_item('Section A', 1, parent=root)",
+      "w.add_outline_item('Missing Heading', 1, parent=root)",
+      "w.add_outline_item('Section A', 0, parent=root)",
+      "w.add_outline_item('Deep Child', 1, parent=section)",
+      'w.pages[1].rotate(90)',
+      'with open(sys.argv[2], "wb") as fh: w.write(fh)',
+    ].join('\n'), pdfBase, outlinePdf)
+    const scanImg = join(rig.root, 'scan.png'), scanPdf = join(rig.root, 'synth-scan.pdf')
+    pyRun([
+      'import sys', 'from PIL import Image, ImageDraw', 'from reportlab.pdfgen import canvas',
+      "img = Image.new('RGB', (400, 300), 'white'); d = ImageDraw.Draw(img)",
+      'd.rectangle([60, 80, 200, 120], fill=(20, 20, 20)); d.rectangle([60, 180, 200, 220], fill=(20, 20, 20))',
+      'img.save(sys.argv[2])',
+      'c = canvas.Canvas(sys.argv[1], pagesize=(400, 300)); c.drawImage(sys.argv[2], 0, 0, 400, 300); c.showPage(); c.save()',
+    ].join('\n'), scanPdf, scanImg)
+    const encPdf = join(rig.root, 'synth-enc.pdf')
+    pyRun([
+      'import sys', 'from reportlab.pdfgen import canvas', 'from reportlab.lib.pdfencrypt import StandardEncryption',
+      "c = canvas.Canvas(sys.argv[1], pagesize=(400, 300), encrypt=StandardEncryption('synthetic-password', ownerPassword='synthetic-owner'))",
+      "c.drawString(60, 250, 'ENCRYPTED'); c.showPage(); c.save()",
+    ].join('\n'), encPdf)
+
+    // ===== 9. pdf_outline 工具 + 大纲摄取登记（未匹配 unresolved 不造坐标） =====
+    const outlineOut = await rig.tool('pdf_outline', { input: outlinePdf, output: join(rig.root, 'outline-tool.json') }, 'juscite.bridge.juscite-docs')
+    const outline = outlineOut.output ?? outlineOut
+    assert.equal(outline.ok, true, JSON.stringify(outline))
+    assert.equal(outline.summary.total, 5)
+    assert.equal(outline.summary.matched, 4)
+    assert.equal(outline.summary.unresolved, 1)
+    const missingRow = outline.outline.find((row) => row.title === 'Missing Heading')
+    assert.equal(missingRow.status, 'unresolved')
+    assert.equal(missingRow.bounds, null)
+    assert.deepEqual(missingRow.tokens, [])
+    const dupTitles = outline.outline.filter((row) => row.title === 'Section A')
+    assert.equal(dupTitles.length, 2)
+    assert.notEqual(dupTitles[0].id, dupTitles[1].id)
+    const deepRow = outline.outline.find((row) => row.title === 'Deep Child')
+    assert.equal(deepRow.level, 2)
+    assert.equal(deepRow.page, 2)
+    assert.equal(deepRow.status, 'matched')
+    assert.ok(deepRow.bounds && deepRow.bounds.right > deepRow.bounds.left && deepRow.confidence >= 0.82)
+    assert.ok(outline.outline.some((row) => row.title === 'Chapter One' && row.page === 1 && row.status === 'matched'))
+    const pdfDoc = (await rig.api('/documents/create', { title: '合成大纲.pdf', content: '', attachment_path: outlinePdf }, 'docs')).document
+    const ingest = await rig.api('/annotations/outline-ingest', { docId: pdfDoc.id, revision: pdfDoc.revision, outline: outline.outline }, 'docs')
+    assert.equal(ingest.ok, true, JSON.stringify(ingest))
+    assert.equal(ingest.ingested, outline.outline.length)
+    assert.equal(ingest.unresolved, 1)
+    const listed = await rig.api('/annotations/list?documentId=' + encodeURIComponent(pdfDoc.id) + '&revision=1', undefined, 'docs')
+    const outlineGroup = listed.structural.groups.find((group) => group.parser_version === 'pdf-outline-v1')
+    assert.ok(outlineGroup, '大纲登记未进结构注分组')
+    assert.equal(outlineGroup.items.length, outline.outline.length)
+    const storedMissing = outlineGroup.items.find((item) => item.payload.title === 'Missing Heading')
+    assert.equal(storedMissing.bbox, null)
+    assert.equal(storedMissing.payload.status, 'unresolved')
+    const storedMatch = outlineGroup.items.find((item) => item.payload.title === 'Deep Child')
+    assert.ok(storedMatch.bbox && storedMatch.bbox.right > storedMatch.bbox.left, 'matched 条目缺坐标')
+    console.log('P10-W08 pdf_outline tool + outline-ingest: hierarchy/pages/token/unresolved no-coords')
+
+    // ===== 10. PDF 视觉涂黑（A1255）：预览→客户端确认→烧黑独立副本；PDF 点框→预览像素映射；W01 加密前置 =====
+    const dataDir = join(rig.root, 'private')
+    const documentReview = { anonymizerRoot: join(rig.repo, 'packaging/assets-src/anonymizer-runtime'), vaultDir: join(dataDir, 'vault'), rulesFile: join(dataDir, 'rules.json') }
+    const privacyRequest = new Request(rig.base + '/')
+    service = createPrivacyService({ documentReview, requestOwner: () => async () => ({ enabled: true }) })
+    const callPrivacy = async (action, body = {}) => {
+      const response = await service.handle(new Request(rig.base + PRIVACY_PREFIX + action, {
+        method: action === 'state' ? 'GET' : 'POST',
+        ...(action === 'state' ? {} : { body: JSON.stringify(body) }),
+      }))
+      return { status: response.status, body: await response.json() }
+    }
+    const okPrivacy = async (action, body) => {
+      const result = await callPrivacy(action, body)
+      assert.equal(result.status, 200, action + ': ' + JSON.stringify(result.body))
+      return result.body
+    }
+    const burnCheck = (beforePath, afterPath, boxes) => {
+      const r = pyRun([
+        'import sys, json', 'from pypdf import PdfReader', 'from pypdfium2 import PdfDocument',
+        'from PIL import Image, ImageChops',
+        'before_path, after_path = sys.argv[1], sys.argv[2]',
+        'boxes = json.loads(sys.argv[3])',
+        'rb, ra = PdfReader(before_path), PdfReader(after_path)',
+        'assert len(rb.pages) == len(ra.pages), "page count"',
+        'for pb, pa in zip(rb.pages, ra.pages):',
+        '    assert (float(pb.mediabox.width), float(pb.mediabox.height)) == (float(pa.mediabox.width), float(pa.mediabox.height)), "page size"',
+        '    assert "/Annots" not in pa, "annotations left"',
+        'for page in ra.pages:',
+        '    assert (page.extract_text() or "").strip() == "", "text layer left"',
+        'def render(path):',
+        '    doc = PdfDocument(path); out = []',
+        '    for i in range(len(doc)):',
+        '        out.append(doc[i].render(scale=2).to_pil().convert("L"))',
+        '    doc.close(); return out',
+        'b = render(before_path); a = render(after_path)',
+        'for page_index, image in enumerate(a):',
+        '    page_boxes = [row for row in boxes if int(row["page"]) == page_index]',
+        '    for row in page_boxes:',
+        '        x0, y0, x1, y1 = [int(v) for v in row["box"]]',
+        '        assert image.crop((x0, y0, x1, y1)).getextrema()[1] < 16, "burn box not black on page %d" % page_index',
+        '    assert image.crop((0, 0, 60, 40)).getextrema()[0] > 240, "non-box corner changed on page %d" % page_index',
+        '    diff = ImageChops.difference(b[page_index], image)',
+        '    mean = sum(i * n for i, n in enumerate(diff.histogram())) / (image.width * image.height)',
+        '    limit = 22 if page_boxes else 8',
+        '    assert mean < limit, "page %d outside-box change too large: %s (limit %s)" % (page_index, mean, limit)',
+        'print("BURN_CHECK_OK")',
+      ].join('\n'), beforePath, afterPath, JSON.stringify(boxes))
+      assert.ok(r.includes('BURN_CHECK_OK'), r)
+    }
+    // 10a 加密 PDF + visualBoxes：先走 W01 加密分流拒绝（先 W01）；非法框具名拒绝
+    const encSubmit = await callPrivacy('document-submit', { fileName: 'enc.pdf', contentBase64: readFileSync(encPdf).toString('base64'), visualBoxes: [{ page: 1, x: 55, y: 40, w: 120, h: 22 }] })
+    assert.equal(encSubmit.status, 400, JSON.stringify(encSubmit.body))
+    assert.equal(encSubmit.body.error, 'privacy_pdf_encrypted')
+    const badBox = await callPrivacy('document-submit', { fileName: 'synth.pdf', contentBase64: readFileSync(pdfBase).toString('base64'), visualBoxes: [{ page: 1, x: -1, y: 0, w: 10, h: 10 }] })
+    assert.equal(badBox.status, 400)
+    assert.equal(badBox.body.error, 'privacy_visual_box_invalid')
+
+    // 10b 文本 PDF：submit visualBoxes（PDF 点、左上原点，盖住第1页 'SENSITIVEWORD' 文本）
+    const textOriginal = readFileSync(pdfBase)
+    const textSubmit = await okPrivacy('document-submit', { fileName: 'synth.pdf', contentBase64: textOriginal.toString('base64'), visualBoxes: [{ page: 1, x: 55, y: 88, w: 150, h: 24 }] })
+    assert.equal(textSubmit.status, 'review_required', JSON.stringify(textSubmit))
+    assert.equal(textSubmit.deliveryAvailable, false)
+    assert.equal(textSubmit.visualPreview.pages.length, 1)
+    const previewPage = textSubmit.visualPreview.pages[0]
+    assert.equal(previewPage.width, 800)
+    assert.equal(previewPage.height, 600)
+    assert.equal(typeof previewPage.pngBase64, 'string')
+    assert.deepEqual(previewPage.boxes, [{ x: 110, y: 176, w: 300, h: 48 }])
+    assert.equal(previewPage.page, 1)
+    const beforeConfirm = await okPrivacy('document-collect', { documentId: textSubmit.documentId })
+    assert.equal(beforeConfirm.deliveryAvailable, false)
+    assert.equal(beforeConfirm.confirmRequired, true)
+    assert.equal(beforeConfirm.downloadUrl, undefined)
+    // 手工增删矩形：确认时保留第1页框 + 增加第2页框（覆盖 'Section A' 附近）
+    const confirmed = await okPrivacy('document-collect', { documentId: textSubmit.documentId, confirm: true, visualBoxes: [
+      { page: 1, x: 110, y: 176, w: 300, h: 48 },
+      { page: 2, x: 110, y: 78, w: 240, h: 40 },
+    ] })
+    assert.equal(confirmed.deliveryAvailable, true, JSON.stringify(confirmed))
+    assert.ok(confirmed.downloadUrl, '确认后无下载地址')
+    const burnedRes = await fetch(confirmed.downloadUrl)
+    assert.equal(burnedRes.status, 200)
+    const burnedPdf = Buffer.from(await burnedRes.arrayBuffer())
+    const burnedPath = join(rig.root, 'burned-text.pdf')
+    writeFileSync(burnedPath, burnedPdf)
+    burnCheck(pdfBase, burnedPath, [{ page: 0, box: [112, 178, 408, 222] }, { page: 1, box: [112, 80, 348, 116] }])
+    // 独立不可逆禁 restore
+    const restoreTry = await callPrivacy('document-restore', { documentId: textSubmit.documentId, text: 'x' })
+    assert.equal(restoreTry.status, 409, JSON.stringify(restoreTry.body))
+    assert.equal(restoreTry.body.error, 'privacy_document_restore_irreversible')
+    await okPrivacy('document-cancel', { documentId: textSubmit.documentId })
+    console.log('P10-W08 visual text PDF: preview pixels, confirm apply, manual box added, burn pixels/sizes, restore forbidden')
+
+    // 10c 纯扫描 PDF：无文本层仍可手工框 + 确认烧黑
+    const scanOriginal = readFileSync(scanPdf)
+    const scanSubmit = await okPrivacy('document-submit', { fileName: 'synth-scan.pdf', contentBase64: scanOriginal.toString('base64'), visualBoxes: [{ page: 1, x: 55, y: 175, w: 150, h: 48 }] })
+    assert.equal(scanSubmit.status, 'review_required')
+    assert.equal(scanSubmit.visualPreview.pages[0].width, 800)
+    const scanDone = await okPrivacy('document-collect', { documentId: scanSubmit.documentId, confirm: true })
+    assert.equal(scanDone.deliveryAvailable, true)
+    const scanBurned = Buffer.from(await (await fetch(scanDone.downloadUrl)).arrayBuffer())
+    const scanBurnedPath = join(rig.root, 'burned-scan.pdf')
+    writeFileSync(scanBurnedPath, scanBurned)
+    burnCheck(scanPdf, scanBurnedPath, [{ page: 0, box: [112, 352, 408, 444] }])
+    assert.equal(readFileSync(pdfBase).equals(textOriginal), true, '原始 PDF 字节被改')
+    console.log('P10-W08 visual scan-only PDF: manual boxes, burn, no text layer, source unchanged')
+
+    // 10d visualBoxes 空数组走现全链（非视觉预览路径）
+    const emptySubmit = await callPrivacy('document-submit', { fileName: 'synth.pdf', contentBase64: textOriginal.toString('base64'), visualBoxes: [] })
+    assert.equal(emptySubmit.status, 200, JSON.stringify(emptySubmit.body))
+    assert.equal(emptySubmit.body.visualPreview, undefined, '空 visualBoxes 不应进入视觉预览分支')
+    let emptyStatus
+    for (let attempt = 0; attempt < 80; attempt++) {
+      emptyStatus = (await okPrivacy('document-status', { documentId: emptySubmit.body.documentId }))
+      if (emptyStatus.status !== 'preparing') break
+      await delay(100)
+    }
+    if (emptyStatus.status === 'review_required') await okPrivacy('document-cancel', { documentId: emptySubmit.body.documentId })
+    else assert.equal(emptyStatus.status, 'failed', JSON.stringify(emptyStatus))
+    console.log('P10-W08 empty visualBoxes -> existing full chain:', emptyStatus.status, emptyStatus.error || '')
+
+    // 10e 取消：预览待确认时取消 → 不写库不产下载
+    const cancelSubmit = await okPrivacy('document-submit', { fileName: 'synth.pdf', contentBase64: textOriginal.toString('base64'), visualBoxes: [{ page: 1, x: 55, y: 40, w: 150, h: 22 }] })
+    const cancelled = await okPrivacy('document-cancel', { documentId: cancelSubmit.documentId })
+    assert.equal(cancelled.status, 'cancelled')
+    assert.equal(cancelled.deliveryAvailable, false)
+    const afterCancelCollect = await okPrivacy('document-collect', { documentId: cancelSubmit.documentId, confirm: true })
+    assert.equal(afterCancelCollect.deliveryAvailable, false)
+    assert.equal(afterCancelCollect.downloadUrl, undefined)
+    console.log('P10-W08 cancel during preview: cancelled, no delivery')
+
+    // 10f 涂黑失败不返回原件充成功；依赖缺失具名状态
+    const fakeEngine = join(rig.root, 'fake-engine')
+    mkdirSync(join(fakeEngine, 'packages/engine/dist/cli'), { recursive: true })
+    writeFileSync(join(fakeEngine, 'packages/engine/dist/cli/lca.js'), '// synthetic cli marker\n')
+    writeFileSync(join(fakeEngine, 'packages/engine/dist/index.js'), "export async function renderVisualPage(){return {pngBase64:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',width:800,height:600}}\nexport async function rebuildVisualPdf(){throw new Error('synthetic burn failure')}\n")
+    const failReview = { ...documentReview, anonymizerRoot: fakeEngine, vaultDir: join(dataDir, 'vault-fail'), rulesFile: join(dataDir, 'rules-fail.json') }
+    const serviceFail = createPrivacyService({ documentReview: failReview, requestOwner: () => async () => ({ enabled: true }) })
+    const callFail = async (action, body = {}) => { const response = await serviceFail.handle(new Request(rig.base + PRIVACY_PREFIX + action, { method: action === 'state' ? 'GET' : 'POST', ...(action === 'state' ? {} : { body: JSON.stringify(body) }) })); return { status: response.status, body: await response.json() } }
+    const failSubmit = await callFail('document-submit', { fileName: 'synth.pdf', contentBase64: textOriginal.toString('base64'), visualBoxes: [{ page: 1, x: 55, y: 40, w: 150, h: 22 }] })
+    assert.equal(failSubmit.status, 200, JSON.stringify(failSubmit.body))
+    const failConfirm = await callFail('document-collect', { documentId: failSubmit.body.documentId, confirm: true })
+    assert.equal(failConfirm.status, 503, JSON.stringify(failConfirm.body))
+    assert.equal(failConfirm.body.error, 'privacy_visual_burn_failed')
+    const failStatus = await callFail('document-status', { documentId: failSubmit.body.documentId })
+    assert.equal(failStatus.body.status, 'failed')
+    assert.equal(failStatus.body.deliveryAvailable, false)
+    const failCollect = await callFail('document-collect', { documentId: failSubmit.body.documentId })
+    assert.equal(failCollect.body.deliveryAvailable, false)
+    assert.equal(failCollect.body.downloadUrl, undefined)
+    await callFail('document-cancel', { documentId: failSubmit.body.documentId })
+    await serviceFail.close()
+    const partialEngine = join(rig.root, 'partial-engine')
+    mkdirSync(join(partialEngine, 'packages/engine/dist/cli'), { recursive: true })
+    writeFileSync(join(partialEngine, 'packages/engine/dist/cli/lca.js'), '// synthetic cli marker\n')
+    const missingDepReview = { ...documentReview, anonymizerRoot: partialEngine, vaultDir: join(dataDir, 'vault-missing'), rulesFile: join(dataDir, 'rules-missing.json') }
+    const serviceMissing = createPrivacyService({ documentReview: missingDepReview, requestOwner: () => async () => ({ enabled: true }) })
+    const missingSubmit = await serviceMissing.handle(new Request(rig.base + PRIVACY_PREFIX + 'document-submit', { method: 'POST', body: JSON.stringify({ fileName: 'synth.pdf', contentBase64: textOriginal.toString('base64'), visualBoxes: [{ page: 1, x: 55, y: 40, w: 150, h: 22 }] }) }))
+    const missingBody = await missingSubmit.json()
+    assert.equal(missingSubmit.status, 503, JSON.stringify(missingBody))
+    assert.equal(missingBody.error, 'privacy_visual_dependency_unavailable')
+    await serviceMissing.close()
+    console.log('P10-W08 visual failure: burn failure named & not delivering original; missing engine named 503')
+
+    // ===== 11. 构建产物静态契约（docs client/index.js 含脱敏副本面板与不可逆禁还原） =====
+    const builtClient = readFileSync(join(rig.repo, 'plugins/dsh-engine/docs/client/index.js'), 'utf8').replace(/\\u([0-9a-fA-F]{4})/g, (_, code) => String.fromCharCode(parseInt(code, 16)))
+    for (const needle of ['脱敏副本', '选值列表', 'true-delete', 'blackbar', '元数据清理', '生成副本', '逐部件', 'removed', 'unsupported', 'partial', '不可逆副本禁还原', 'RedactCopyPanel']) {
+      assert.ok(builtClient.includes(needle), 'docs client 构建产物缺：' + needle)
+    }
+    await service.close()
+    console.log('P10-W08 docs client build static contract ok')
+
+    // ===== 12. 真实宿主禁用/再启用（rig.reopen）：docs 新路由持续可用 =====
+    const beforeReopen = await rig.request('/docx/redact-preview', { docId, revision: 2, values, mode: 'true-delete', metadataScrub: true }, 'docs')
+    assert.equal(beforeReopen.status, 200, JSON.stringify(beforeReopen.body))
+    await rig.reopen()
+    const afterReopen = await rig.request('/docx/redact-preview', { docId, revision: 2, values, mode: 'true-delete', metadataScrub: true }, 'docs')
+    assert.equal(afterReopen.status, 200, JSON.stringify(afterReopen.body))
+    assert.equal(afterReopen.body.preview, true)
+    const afterReopenOutline = await rig.request('/annotations/outline-ingest', {}, 'docs')
+    assert.equal(afterReopenOutline.status, 400, JSON.stringify(afterReopenOutline.body))
+    const wsState = await rig.request('/privacy/state', undefined, 'workspace')
+    assert.equal(wsState.status, 200, JSON.stringify(wsState.body))
+    const wsStatus = await rig.request('/privacy/document-status', { documentId: 'privacy-missing' }, 'workspace')
+    assert.equal(wsStatus.status, 404, JSON.stringify(wsStatus.body))
+    const wsErr = typeof wsStatus.body.error === 'string' ? wsStatus.body.error : (wsStatus.body.error?.message || '')
+    assert.ok(wsErr.includes('privacy_document_not_found'), JSON.stringify(wsStatus.body))
+    console.log('P10-W08 real host reopen: redact-preview + outline-ingest + workspace privacy routes alive')
+  } finally {
+    if (saved.py === undefined) delete process.env.JUSCITE_PYTHON; else process.env.JUSCITE_PYTHON = saved.py
+    if (saved.off === undefined) delete process.env.JUSCITE_OFFICE_PYTHON; else process.env.JUSCITE_OFFICE_PYTHON = saved.off
+    if (saved.roots === undefined) delete process.env.JUSCITE_SKILL_ROOTS; else process.env.JUSCITE_SKILL_ROOTS = saved.roots
+    if (saved.user === undefined) delete process.env.JUSCITE_USER_SKILL_ROOT; else process.env.JUSCITE_USER_SKILL_ROOT = saved.user
+    try { await service?.close() } catch { /* 幂等 */ }
+    try { await rig.close() } catch { /* 幂等 */ }
+  }
+})

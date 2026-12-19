@@ -36,6 +36,8 @@ import { safeExportName, extractDocxCitationStories } from './index.js'
 // P13-W152 A0861：编辑器上下文封套（封闭变体）校验——docx_read 接受 envelope.selection 限定范围，
 // 超预算/跨文书/旧版/空选区具名拒绝；不改文档字节与既有修订审阅路径。
 import { validateEnvelope } from './editor-context.mjs'
+// P10-W08（A0063/A0294/G034）：文书真删脱敏与包级复扫（cleanCopy 在派生副本上执行）。
+import { cleanCopy } from './docx-metadata.js'
 
 const fail = (message, status = 400) => { const error = new Error(message); error.docsStatus = status; throw error }
 // P03-W50（A0969）：补丁预览幂等 id——同 (document_id, expected_revision, edits)
@@ -800,7 +802,51 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
       })
     } catch (error) { unlinkSync(path); throw error }
   }
+  // P10-W08：脱敏副本读写面——cleanCopy 只用现 docx CAS 读源版本字节；应用成功
+  // 才写新 blob 并登记为独立 deliverable 文书（源文书字节与版本永不经此路径写入）。
+  const redactDeps = {
+    async readRevision(input) {
+      const document = documentOf(input.docId ?? input.documentId)
+      assertDocxFormat(document, 'docx_redact')
+      const current = document.revision
+      const expected = input.expectedRevision === undefined || input.expectedRevision === null || input.expectedRevision === ''
+        ? (input.revision === undefined || input.revision === null || input.revision === '' ? current : Number(input.revision))
+        : Number(input.expectedRevision)
+      if (!Number.isSafeInteger(expected) || expected !== current) {
+        fail('文书已有新版本，请重新读取后再生成脱敏副本', 409)
+      }
+      const revision = input.revision === undefined || input.revision === null || input.revision === '' ? current : Number(input.revision)
+      if (!Number.isSafeInteger(revision) || revision < 1) fail('脱敏源版本无效')
+      if (revision !== current) fail('脱敏只能基于当前版本生成副本，请重新读取当前版本', 409)
+      return { bytes: readBytes(document, revision), revision, documentId: document.id, title: document.title, caseId: document.case_id || '' }
+    },
+    async registerCopy({ bytes, source }) {
+      const path = writeBlob(bytes, '.docx')
+      try {
+        return transaction(() => {
+          const stem = String(source.title || '文书').replace(/\.docx$/i, '')
+          const document = docs.createDocument({
+            title: `${stem}（脱敏副本）.docx`,
+            content: plainTextFor(bytes, 'docx'),
+            attachment_path: path,
+            case_id: source.caseId || '',
+            kind: '其他',
+            artifact_role: 'deliverable',
+            source_of: `redact:${source.documentId}@r${source.revision}`,
+          })
+          event(document, 0, { status: 'imported', author: '脱敏副本', reason: `redact:${source.documentId}@r${source.revision}` })
+          return { documentId: document.id, revision: document.revision, title: document.title }
+        })
+      } catch (error) { try { unlinkSync(path) } catch { /* 幂等 */ } throw error }
+    },
+  }
   return {
+    redactPreview(input = {}) {
+      return cleanCopy({ ...(input ?? {}), preview: true }, redactDeps)
+    },
+    redactApply(input = {}) {
+      return cleanCopy({ ...(input ?? {}), preview: false }, redactDeps)
+    },
     attachmentForRevision,
     filesDir,
     // P03-W06（A1000/A0963）：文书→宿主生成的 runtime 线程绑定与分段投影读面。
@@ -1155,6 +1201,41 @@ export function mountDocx(ctx, options) {
   // service.preparePatch 只读算预览不写库（patchId 幂等）；确认后的执行仍走现有
   // docx_edit（patchId+expected_revision 绑定，基线过期具名 409）。
   apiRoute('/docx/patch/prepare', ['POST'], async request => json(await service.preparePatch(await request.json())))
+  // P10-W08（A0063/A0294/G034）：真删脱敏两段式路由——预览按部件计数（不写库），
+  // 应用前校验预期 revision 未变（并发变化 409 保留本地）、复扫零残留才登记
+  // 独立派生副本；任何残留阻断（redact_residual_blocked）且清暂存、不新增版本/下载。
+  const redactErrorBody = (error) => ({
+    ok: false, error: error instanceof Error ? error.message : String(error), code: error?.code,
+    ...(error?.code ? { reason_code: error.code } : {}),
+    ...(error?.trackingPrior !== undefined ? { tracking: { prior: error.trackingPrior, restored: error.trackingRestored === true } } : {}),
+  })
+  apiRoute('/docx/redact-preview', ['POST'], async request => {
+    try { return json(await service.redactPreview((await request.json()) ?? {})) }
+    catch (error) {
+      if (typeof error?.code === 'string' && error.code.startsWith('redact_')) return json(redactErrorBody(error), Number(error.docsStatus) || 400)
+      throw error
+    }
+  })
+  apiRoute('/docx/redact-apply', ['POST'], async request => {
+    const body = (await request.json()) ?? {}
+    try { return json(await service.redactApply(body)) }
+    catch (error) {
+      // 残留/未处置修订阻断：返回具名原因与逐部件明细（不含原敏感值，审计只留部件/数量/原因码）。
+      if (error?.code === 'redact_residual_blocked') {
+        const residual = error.residual ?? {}
+        const revisions = error.revisions ?? {}
+        return json({
+          ok: false, error: error.message, code: error.code,
+          reasons: [...new Set([...(error.audit?.reasons ?? []), ...(residual.hits ?? []).map((hit) => hit.reason)])],
+          residual: { parts: residual.parts ?? {}, hits: residual.hits ?? [], opaqueParts: residual.opaqueParts ?? [] },
+          revisions: { count: revisions.count ?? 0, ins: revisions.ins ?? 0, del: revisions.del ?? 0, moveFrom: revisions.moveFrom ?? 0, moveTo: revisions.moveTo ?? 0, parts: revisions.parts ?? {} },
+          audit: error.audit ?? null,
+        }, Number(error.docsStatus) || 409)
+      }
+      if (typeof error?.code === 'string' && error.code.startsWith('redact_')) return json(redactErrorBody(error), Number(error.docsStatus) || 400)
+      throw error
+    }
+  })
   // P03-W06（A0963）：分段投影/原件目标读面——?documentId=&revision= 列分段；
   // 带 seq 时返回该段原件定位（sectionTarget；expectedRevision 过期具名 409）。
   apiRoute('/docx/sections', ['GET'], async request => {

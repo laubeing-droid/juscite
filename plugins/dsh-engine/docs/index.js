@@ -113,7 +113,7 @@ import { mountOcrPipeline } from './ocr-pipeline.js'
 // {list,create,region-image} 路由与 annotation_region_image 模型工具。
 import { createActionsService } from './actions.js'
 import { completeTurn } from './upstream/juscite/pi-adapter.js'
-import { mountAnnotations, createAnnotationsService, annotationRelations } from './annotations.js'
+import { mountAnnotations, createAnnotationsService, annotationRelations, createOutlineIngest } from './annotations.js'
 // P03-W13：外部编辑受管副本会话（A0535）+ WOPI 可选适配（A0567，默认不挂）。
 import { createExternalEditService } from './external-edit.js'
 import { createWopiService } from './wopi.js'
@@ -3599,6 +3599,11 @@ export function apply(ctx, config) {
     // P09-W05：brief_build/brief_export 工具共用下方同一 brief 实现（含 exec.signal 取消与超时）
     build: (args, opts) => briefBuild(args ?? {}, { signal: opts?.signal, timeoutMs: opts?.timeoutMs }),
     export: (args, opts) => briefExport(args ?? {}, { signal: opts?.signal, timeoutMs: opts?.timeoutMs }),
+  }, {
+    // P10-W08：docx_redact_preview/apply 工具走同 docs 脱敏服务（docxService 在下方 mountDocx 创建；
+    // 工具 execute 调用时已初始化，惰性闭包避免挂载顺序 TDZ）。
+    preview: input => docxService.redactPreview(input),
+    apply: input => docxService.redactApply(input),
   })
   // ── P01-W15：卷宗交付物 HTTP 面（docs-client「卷宗交付物」区 + cases 证据页「Bates 编号」入口）──
   // Bates：有序源 PDF（base64）→ preview 号段 / generate 逐件编号副本（产物只落 exportsDir 内
@@ -3771,6 +3776,11 @@ export function apply(ctx, config) {
   })
   registerReviewTools(ctx, docs, { preferences: reviewModelPreferences, catalog: reviewModelCatalog })
   const docxService = mountDocx(ctx, { db, docs, dbPath, apiRoute, json, extractDocxParagraphs, defineTool })
+  // P10-W08（A1255/A0367）：PDF 大纲摄取结果登记（同库 doc_annotations structure 行；
+  // 供后续手工矩形预选；未匹配条目 bbox=null 不造坐标）。
+  const outlineIngest = createOutlineIngest({ db, docs })
+  docs.recordOutlineIngest = outlineIngest.recordOutlineIngest
+  apiRoute('/annotations/outline-ingest', ['POST'], async request => json(await outlineIngest.recordOutlineIngest((await request.json()) ?? {})))
   // ===== P06-W52（A0998）：generate_excel 对话生成多工作表电子表格 =====
   // xlsx.mjs 构建 OOXML（inlineStr 保真/重名去重/上限）→ 现 docxService.import 同一
   // 文书库附件链登记（xlsx 容器校验+写受管目录+createDocument+附件元数据），返回文书库

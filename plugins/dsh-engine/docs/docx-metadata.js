@@ -24,6 +24,9 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+// P10-W08：真删脱敏/包级清理（fflate + @xmldom/xmldom 与 docs/markup.js 同款既有依赖）。
+import { DOMParser, XMLSerializer } from '@xmldom/xmldom'
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 
 // ---- 命名空间与属性键（Juscite 命名空间；旧 Vaquill 仅读取兼容） --------------------
 
@@ -438,5 +441,764 @@ export function createDocxMetadata({ reviewWorkerPath } = {}) {
     negotiationRead,
     ledgerAppendBytes,
     ledgerCheck,
+  }
+}
+
+// ============================================================================
+// P10-W08：文书真删脱敏与副本级清理（A0063 主项 + A0294/G034 并入 + A1062/A1255 verify）
+// 来源：ms-word-addin src/office/redact.ts（redactValues/barFor，Apache-2.0）与
+// redline redline/lib/redactions.ts（scrubDocxPackage/docxPackageResidue，GPL-3.0）
+// 原件照搬后适配为 OOXML 字节面（fflate + @xmldom/xmldom，与 docs/markup.js 同款
+// 既有依赖）；登记见 plugins/dsh-engine/PROVENANCE.md P10-W08 节与
+// docs/upstream/{ms-word-addin,redline}/SOURCE.md。改法：Office JS 的 Word.run/
+// changeTrackingMode/body.search 换成 ZIP/XML 读写；保留最长优先、选区冻结、保护
+// 错误非 not_found、追踪模式 try/finally 还原（含进设置前异常）、拆 run/属性与
+// URL 编码目标/残修订分级；清理范围扩为多值并加逐部件复扫与零残留交付闸。
+// ============================================================================
+
+const REDACT_W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
+const REDACT_XMLNS_NS = 'http://www.w3.org/2000/xmlns/'
+// 与 redline redactions.ts 同款：修订编号/颜色/尺寸等 typed token（纯数字/十六进制）。
+const REDACT_NUMERIC_TOKEN = /^(?=.*\d)[-+.{}0-9A-Fa-f]+$/
+const REDACT_REVISION_TAGS = new Set(['ins', 'del', 'moveFrom', 'moveTo'])
+const REDACT_STORY_PART = /^word\/(document|header\d*|footer\d*|footnotes|endnotes|comments)\.xml$/i
+const REDACT_COMMENT_REF_TAGS = ['commentRangeStart', 'commentRangeEnd', 'commentReference']
+export const REDACT_MARKER = '[已脱敏]'
+const BAR_CHAR = '█'
+const BAR_MIN = 2
+const BAR_MAX = 16
+const REDACT_MAX_VALUE_CHARS = 10_000
+
+const redactFail = (code, message, status = 400) => {
+  const error = new Error(message)
+  error.docsStatus = status
+  error.code = code
+  if (status === 400) error.reasonCode = code
+  return error
+}
+
+/** 黑条替换文本：原件 barFor——非空白字符数封顶 [BAR_MIN, BAR_MAX]，实心方块。 */
+export function barFor(value) {
+  const n = Math.max(BAR_MIN, Math.min(BAR_MAX, String(value ?? '').replace(/\s+/g, '').length))
+  return BAR_CHAR.repeat(n)
+}
+
+/**
+ * 归一待删值：去首尾空白/去重/最长优先（防短值先删污染长值）。>255 不静默过滤
+ * （A0294：原 Word body.search 255 上限不适用于字节面）；仅防失控超长输入并具名。
+ */
+export function normalizeRedactValues(values) {
+  const list = Array.isArray(values) ? values : typeof values === 'string' ? [values] : []
+  const unique = new Set()
+  for (const raw of list) {
+    if (typeof raw !== 'string') continue
+    const value = raw.trim()
+    if (value === '') continue
+    if (value.length > REDACT_MAX_VALUE_CHARS) {
+      throw redactFail('redact_value_too_long', `待删除敏感值超过 ${REDACT_MAX_VALUE_CHARS} 字符上限（未静默过滤）`)
+    }
+    unique.add(value)
+  }
+  return [...unique].sort((a, b) => b.length - a.length)
+}
+
+// ---- XML / ZIP 基础（redline redactions.ts 同款解析面适配） -------------------------
+
+const parseXmlStrict = (text) => new DOMParser({
+  errorHandler: {
+    warning: () => {},
+    error: () => { throw new Error('redact_xml_invalid') },
+    fatalError: () => { throw new Error('redact_xml_invalid') },
+  },
+}).parseFromString(text, 'application/xml')
+
+function decodeXmlPart(data) {
+  return strFromU8(data).replace(/^\uFEFF/, '')
+}
+
+function readXmlPart(data) {
+  try {
+    let start = data[0] === 0xef && data[1] === 0xbb && data[2] === 0xbf ? 3 : 0
+    while (start < data.length && [0x20, 0x09, 0x0a, 0x0d].includes(data[start])) start++
+    if (data[start] !== 0x3c) return null
+    return parseXmlStrict(decodeXmlPart(data))
+  } catch {
+    return null
+  }
+}
+
+const serializeXml = (document) => new XMLSerializer().serializeToString(document)
+const redactZip = (parts) => Buffer.from(zipSync(parts, { mtime: new Date(1980, 0, 1) }))
+const wLocal = (node) => (node && node.namespaceURI === REDACT_W_NS ? node.localName : '')
+
+function insideRevision(node, stopAt) {
+  for (let current = node?.parentNode; current && current !== stopAt; current = current.parentNode) {
+    if (REDACT_REVISION_TAGS.has(wLocal(current))) return true
+  }
+  return false
+}
+
+function xmlVariants(text) {
+  const textNode = text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+  const attribute = textNode.replaceAll('"', '&quot;').replaceAll("'", '&apos;')
+  return [...new Set([text, textNode, attribute])]
+}
+
+function percentDecoded(text) {
+  return text.replace(/(?:%[0-9A-Fa-f]{2})+/g, (run) => {
+    try { return decodeURIComponent(run) } catch { return run }
+  })
+}
+
+function urlNeedle(needle) {
+  const hex = (byte) => byte.toString(16).toUpperCase().padStart(2, '0')
+    .replace(/[A-F]/g, (digit) => `[${digit}${digit.toLowerCase()}]`)
+  const source = [...needle].map((char) =>
+    `(?:${char.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}|${[...Buffer.from(char, 'utf8')].map((byte) => `%${hex(byte)}`).join('')})`).join('')
+  return new RegExp(source, 'g')
+}
+
+function bytesContain(data, needle) {
+  const haystack = Buffer.from(data.buffer, data.byteOffset, data.byteLength)
+  const forms = [...xmlVariants(needle).map((variant) => Buffer.from(variant, 'utf8')), Buffer.from(needle, 'utf16le')]
+  return forms.some((form) => haystack.includes(form))
+}
+
+/**
+ * 逐值枚举部件（redline values() 适配）：文本/注释/处理指令/属性。属性 `exact`=typed
+ * 数字串只做整值相等判定；`set` 缺省=结构性不可改写（关系 Id/Type/非外部 Target、
+ * Content_Types、typed 数值）或修订内文本（残修订不可静默改写，留作复扫残留）。
+ */
+function* partValues(part, node, revisionDepth = 0) {
+  for (const child of Array.from(node.childNodes || [])) {
+    const type = child.nodeType
+    if (type === 3 || type === 4 || type === 8) {
+      const inRevision = revisionDepth > 0
+      yield {
+        text: String(child.data ?? child.nodeValue ?? ''),
+        where: `${type === 8 ? 'XML comment' : `text in <${node.nodeName}>`}${inRevision ? ' (revision)' : ''}`,
+        revision: inRevision,
+        set: inRevision ? undefined : (value) => { child.data = value },
+      }
+    } else if (type === 7) {
+      yield { text: String(child.data ?? ''), where: `processing instruction <?${child.nodeName}?>`, revision: false }
+    } else if (type === 1) {
+      const element = child
+      for (const attr of Array.from(element.attributes || [])) {
+        if (attr.namespaceURI === REDACT_XMLNS_NS || attr.name === 'xmlns' || attr.prefix === 'xmlns') continue
+        const exact = REDACT_NUMERIC_TOKEN.test(attr.value)
+        const local = attr.localName || String(attr.name).split(':').pop()
+        let structural = false
+        if (part === '[Content_Types].xml') structural = true
+        else if (part.endsWith('.rels') && !(local === 'Target' && element.getAttribute('TargetMode') === 'External')) structural = true
+        else if (exact) {
+          // w:val on w:docVar 与 descr/title/name 等属内容属性，可整体改写；其余 typed 数值视为结构。
+          const contentAttr = (local === 'val' && wLocal(element) === 'docVar')
+            || ['descr', 'title', 'name', 'tooltip', 'alt'].includes(local)
+          structural = !contentAttr
+        }
+        yield {
+          text: attr.value,
+          exact,
+          revision: false,
+          structural,
+          where: `attribute ${attr.name} on <${element.nodeName}>`,
+          set: structural ? undefined : (value) => element.setAttribute(attr.name, value),
+        }
+      }
+      yield* partValues(part, element, revisionDepth + (REDACT_REVISION_TAGS.has(wLocal(element)) ? 1 : 0))
+    }
+  }
+}
+
+/** 值是否持有 needle：字面/（百分号编码解码后）/typed 数字整值相等。 */
+function holdsValue(value, needle) {
+  if (value.exact) return value.text === needle ? { where: value.where, kind: 'exact' } : undefined
+  if (value.text.includes(needle)) return { where: value.where, kind: 'literal' }
+  if (percentDecoded(value.text).includes(needle)) return { where: `${value.where} (percent-encoded)`, kind: 'percent-encoded' }
+  return undefined
+}
+
+// ---- 段落文本/拆 run（redline leafText/splitRunHits 适配 + 真删除重写） ---------------
+
+function paragraphEntries(paragraph) {
+  const entries = []
+  const visit = (el) => {
+    for (const child of Array.from(el.childNodes || [])) {
+      if (child.nodeType !== 1) continue
+      if (wLocal(child) === 'p') continue // 嵌套文本框段落各自单列
+      if (wLocal(child) === 't') {
+        if (!insideRevision(child, paragraph)) {
+          for (const piece of Array.from(child.childNodes || [])) {
+            if (piece.nodeType === 3 || piece.nodeType === 4) entries.push({ node: piece, t: child })
+          }
+        }
+        continue
+      }
+      visit(child)
+    }
+  }
+  visit(paragraph)
+  return entries
+}
+
+const entriesText = (entries) => entries.map((entry) => String(entry.node.data ?? '')).join('')
+
+function markPreserve(t, value) {
+  if (!t || typeof t.setAttribute !== 'function') return
+  if (value === '' || /^\s|\s$/.test(value) || /\s{2,}/.test(value)) {
+    try { t.setAttribute('xml:space', 'preserve') } catch { /* 文本已改，属性失败不掩盖 */ }
+  }
+}
+
+function replaceRange(entries, start, end, replacement) {
+  let offset = 0
+  const hit = []
+  for (const entry of entries) {
+    const text = String(entry.node.data ?? '')
+    const nStart = offset
+    const nEnd = offset + text.length
+    offset = nEnd
+    if (nEnd <= start || nStart >= end) continue
+    hit.push({ entry, text, nStart })
+  }
+  if (!hit.length) return
+  const setData = (entry, value) => { entry.node.data = value; markPreserve(entry.t, value) }
+  if (hit.length === 1) {
+    const first = hit[0]
+    const localStart = start - first.nStart
+    const localEnd = end - first.nStart
+    setData(first.entry, first.text.slice(0, localStart) + replacement + first.text.slice(localEnd))
+    return
+  }
+  const first = hit[0]
+  setData(first.entry, first.text.slice(0, start - first.nStart) + replacement)
+  for (let index = 1; index < hit.length - 1; index++) setData(hit[index].entry, '')
+  const last = hit[hit.length - 1]
+  setData(last.entry, last.text.slice(end - last.nStart))
+}
+
+function replaceInParagraph(paragraph, needle, replacement, range) {
+  let count = 0
+  let searchFrom = range ? range.start : 0
+  for (;;) {
+    const entries = paragraphEntries(paragraph)
+    const text = entriesText(entries)
+    const limit = range ? Math.min(text.length, range.end) : text.length
+    const at = text.indexOf(needle, searchFrom)
+    if (at < 0 || at + needle.length > limit) break
+    replaceRange(entries, at, at + needle.length, replacement)
+    count += 1
+    searchFrom = at + replacement.length
+    if (range) range.end += replacement.length - needle.length
+  }
+  return count
+}
+
+function paragraphsOf(document) {
+  return Array.from(document.getElementsByTagNameNS(REDACT_W_NS, 'p'))
+}
+
+function leafText(element, pieces = []) {
+  const children = Array.from(element.childNodes || [])
+  const leaf = !children.some((child) => child.nodeType === 1)
+  for (const child of children) {
+    if (child.nodeType === 1 && child.localName !== 'p') leafText(child, pieces)
+    else if (leaf && (child.nodeType === 3 || child.nodeType === 4)) pieces.push(String(child.data ?? ''))
+  }
+  return pieces
+}
+
+function splitRunHits(node, needle, out = []) {
+  const count = (text) => text.split(needle).length - 1
+  for (const child of Array.from(node.childNodes || [])) {
+    if (child.nodeType !== 1) continue
+    if (child.localName === 'p') {
+      const pieces = leafText(child)
+      if (count(pieces.join('')) > pieces.reduce((n, piece) => n + count(piece), 0)) {
+        out.push(`text split across runs in <${child.nodeName}>`)
+      }
+    }
+    splitRunHits(child, needle, out)
+  }
+  return out
+}
+
+function crossParagraphHit(document, needle) {
+  const paragraphs = paragraphsOf(document)
+  if (paragraphs.length < 2) return null
+  const texts = paragraphs.map((paragraph) => leafText(paragraph).join(''))
+  const joined = texts.join('')
+  const inJoined = joined.split(needle).length - 1
+  if (!inJoined) return null
+  const inParagraphs = texts.reduce((n, text) => n + (text.split(needle).length - 1), 0)
+  if (inJoined <= inParagraphs) return null
+  return { where: 'text split across paragraph boundary', count: inJoined - inParagraphs }
+}
+
+function countRevisionMarkers(parts) {
+  const result = { count: 0, ins: 0, del: 0, moveFrom: 0, moveTo: 0, parts: {} }
+  for (const [part, data] of Object.entries(parts)) {
+    if (!REDACT_STORY_PART.test(part)) continue
+    const document = readXmlPart(data)
+    if (!document) continue
+    const perPart = {}
+    for (const tag of ['ins', 'del', 'moveFrom', 'moveTo']) {
+      const n = document.getElementsByTagNameNS(REDACT_W_NS, tag).length
+      if (n > 0) { perPart[tag] = n; result[tag] += n; result.count += n }
+    }
+    if (Object.keys(perPart).length) result.parts[part] = perPart
+  }
+  return result
+}
+
+/** 当前追踪模式/保护状态（供预览与探针核验 try/finally 还原）。 */
+export function docxTrackingMode(bytes) {
+  const parts = unzipSync(Buffer.from(bytes))
+  const data = parts['word/settings.xml']
+  if (!data) return { trackRevisions: false, protected: false }
+  const document = readXmlPart(data)
+  if (!document) return { trackRevisions: false, protected: false }
+  const protection = document.getElementsByTagNameNS(REDACT_W_NS, 'documentProtection')[0]
+  const enforcement = protection
+    ? String(protection.getAttributeNS(REDACT_W_NS, 'enforcement') ?? protection.getAttribute('w:enforcement') ?? protection.getAttribute('enforcement') ?? '')
+    : ''
+  return {
+    trackRevisions: document.getElementsByTagNameNS(REDACT_W_NS, 'trackRevisions').length > 0,
+    protected: protection ? /^(1|true|on)$/i.test(enforcement) : false,
+  }
+}
+
+/**
+ * redactValues（ms-word-addin src/office/redact.ts:54-100 语义照搬 + OOXML 字节面适配）。
+ * - 最长优先/去重；不静默过滤 >255（A0294）。
+ * - 正文/页眉/页脚/脚注/尾注/批注/文本框全部 story 部件逐段改（含拆 run 的同一段文本）。
+ * - scope='selection' 只写冻结选区；空选区/移动后选区/不可读取分别具名拒绝，不扩全文。
+ * - 保护错误 re-throw（redact_document_protected），不误报 not_found。
+ * - 追踪模式先关后还原，try/finally 覆盖进设置前异常（设置前抛错后原模式仍 true）。
+ */
+export function redactValues(bytes, values, opts = {}) {
+  const input = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes ?? [])
+  if (!input.length) throw redactFail('redact_invalid_docx', 'DOCX 字节无效')
+  const needles = normalizeRedactValues(values)
+  if (!needles.length) throw redactFail('redact_values_required', '请提供至少一个待删除敏感值')
+  const mode = opts.mode === 'blackbar' ? 'blackbar' : 'true-delete'
+  const marker = typeof opts.marker === 'string' && opts.marker !== '' ? opts.marker : (mode === 'blackbar' ? null : REDACT_MARKER)
+  const scope = opts.scope === 'selection' ? 'selection' : 'document'
+  let parts
+  try { parts = unzipSync(input) } catch { throw redactFail('redact_invalid_docx', 'DOCX 包无法解压（不是有效 OOXML）') }
+  const settingsData = parts['word/settings.xml']
+  const settings = settingsData ? readXmlPart(settingsData) : null
+  if (settingsData && !settings) throw redactFail('redact_document_unreadable', '文档设置部件不可读取（未静默当作未找到）')
+  const priorTracking = Boolean(settings && settings.getElementsByTagNameNS(REDACT_W_NS, 'trackRevisions').length > 0)
+  const protection = settings ? settings.getElementsByTagNameNS(REDACT_W_NS, 'documentProtection')[0] : null
+  const protectionEnforced = protection
+    ? /^(1|true|on)$/i.test(String(protection.getAttributeNS(REDACT_W_NS, 'enforcement') ?? protection.getAttribute('w:enforcement') ?? protection.getAttribute('enforcement') ?? ''))
+    : false
+  if (protectionEnforced) {
+    throw redactFail('redact_document_protected', '文书处于保护/只读状态（Restrict Editing）：拒绝真删除脱敏，不记为未找到', 409)
+  }
+  const removedTracking = []
+  const partsCount = {}
+  const found = new Set()
+  const result = { redacted: 0, notFound: [], parts: partsCount, mode, scope, tracking: { prior: priorTracking, restored: false } }
+  const replacementOf = (needle) => marker ?? barFor(needle)
+  let thrown = null
+  try {
+    if (settings && priorTracking) {
+      for (const node of Array.from(settings.getElementsByTagNameNS(REDACT_W_NS, 'trackRevisions'))) {
+        const parent = node.parentNode
+        if (!parent) continue
+        removedTracking.push({ parent, index: Array.prototype.indexOf.call(parent.childNodes, node), node })
+        parent.removeChild(node)
+      }
+      parts['word/settings.xml'] = strToU8(serializeXml(settings))
+    }
+    let selectionInfo = null
+    if (scope === 'selection') {
+      const selection = opts.selection
+      if (!selection || typeof selection !== 'object') {
+        throw redactFail('redact_selection_empty', '未选中任何文字：请重新选择要脱敏的范围，或改用全文范围')
+      }
+      const partName = typeof selection.part === 'string' && selection.part ? selection.part : 'word/document.xml'
+      const data = parts[partName]
+      if (!data) throw redactFail('redact_selection_empty', '选区指向的部件不存在：未执行任何删除')
+      const selectedText = typeof selection.text === 'string' ? selection.text : ''
+      if (selectedText.trim() === '') throw redactFail('redact_selection_empty', '未选中任何文字（selection 为空）：拒绝脱敏，不悄悄扩到全文')
+      const start = selection.start
+      const end = selection.end
+      if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end <= start) {
+        throw redactFail('redact_selection_invalid', '选区范围无效：需为冻结的 start/end 整数')
+      }
+      const document = readXmlPart(data)
+      if (!document) throw redactFail('redact_document_unreadable', '选区所在部件不可读取（未静默当作未找到）')
+      const paragraphs = paragraphsOf(document)
+      const fullText = paragraphs.map((paragraph) => entriesText(paragraphEntries(paragraph))).join('\n')
+      if (fullText.slice(start, end) !== selectedText) {
+        throw redactFail('redact_selection_changed', '选区已移动或文档内容已变化：拒绝按旧选区写入（不扩到全文）')
+      }
+      selectionInfo = { part: partName, start, end, document, paragraphs }
+    }
+    const targetParts = scope === 'selection' ? [selectionInfo.part] : Object.keys(parts).filter((name) => REDACT_STORY_PART.test(name))
+    for (const partName of targetParts) {
+      const data = parts[partName]
+      if (!data) continue
+      const document = selectionInfo && selectionInfo.part === partName ? selectionInfo.document : readXmlPart(data)
+      if (!document) continue
+      const paragraphs = selectionInfo && selectionInfo.part === partName ? selectionInfo.paragraphs : paragraphsOf(document)
+      let partCount = 0
+      if (scope === 'selection') {
+        // 全局 offset（段落以 \n 连接）→ 段落内区间；只在该区间内替换，不扩全文。
+        let cursor = 0
+        for (const paragraph of paragraphs) {
+          const textLength = entriesText(paragraphEntries(paragraph)).length
+          const pStart = cursor
+          const pEnd = cursor + textLength
+          cursor = pEnd + 1
+          const from = Math.max(selectionInfo.start, pStart)
+          const to = Math.min(selectionInfo.end, pEnd)
+          if (to <= from) continue
+          const range = { start: from - pStart, end: to - pStart }
+          for (const needle of needles) {
+            const replaced = replaceInParagraph(paragraph, needle, replacementOf(needle), range)
+            if (replaced > 0) { partCount += replaced; found.add(needle) }
+          }
+        }
+      } else {
+        for (const needle of needles) {
+          const replacement = replacementOf(needle)
+          let replaced = 0
+          for (const paragraph of paragraphs) replaced += replaceInParagraph(paragraph, needle, replacement, null)
+          if (replaced > 0) { partCount += replaced; found.add(needle) }
+        }
+      }
+      if (partCount > 0) {
+        parts[partName] = strToU8(serializeXml(document))
+        partsCount[partName] = partCount
+        result.redacted += partCount
+      }
+    }
+  } catch (error) {
+    thrown = error
+    throw error
+  } finally {
+    if (settings && priorTracking && removedTracking.length) {
+      for (const saved of removedTracking.reverse()) {
+        try { saved.parent.insertBefore(saved.node, saved.parent.childNodes[saved.index] ?? null) } catch { /* 幂等 */ }
+      }
+      parts['word/settings.xml'] = strToU8(serializeXml(settings))
+    }
+    result.tracking.restored = true
+    if (thrown && typeof thrown === 'object') {
+      thrown.trackingPrior = priorTracking
+      thrown.trackingRestored = true
+    }
+  }
+  result.notFound = needles.filter((needle) => !found.has(needle))
+  result.bytes = redactZip(parts)
+  return result
+}
+
+/**
+ * scrubDocxPackage（redline redactions.ts:239 起整函数复制后适配）：清除 DOCX 包每个
+ * 可读值里的 needle 并报移除位置计数；不可改写值（结构性关系属性/修订文本等）留着
+ * 交 collectPartResiduals 报残留阻断。百分号编码 URL 副本改写为百分号编码 label。
+ */
+export function scrubDocxPackage(bytes, needle, label = REDACT_MARKER) {
+  const value = typeof needle === 'string' ? needle.trim() : ''
+  const parts = unzipSync(Buffer.from(bytes))
+  const hits = {}
+  if (!value) return { bytes: redactZip(parts), hits }
+  const pattern = urlNeedle(value)
+  for (const [name, data] of Object.entries(parts)) {
+    const document = readXmlPart(data)
+    if (!document) continue
+    let count = 0
+    for (const entry of partValues(name, document)) {
+      if (!entry.set || !holdsValue(entry, value)) continue
+      const next = entry.text.replace(pattern, (copy) => {
+        count += 1
+        return copy === value ? label : encodeURIComponent(label)
+      })
+      if (next !== entry.text) entry.set(next)
+    }
+    if (count > 0) {
+      parts[name] = strToU8(serializeXml(document))
+      hits[name] = count
+    }
+  }
+  return { bytes: redactZip(parts), hits }
+}
+
+/**
+ * collectPartResiduals：对最终交付字节包逐部件复扫全部值（正文/页眉脚/页尾注/批注/
+ * docProps/docVars/altText/链接目标含百分号编码/拆 run/跨段/残修订/嵌入二进制）。
+ * 返回逐部件计数 + 位置/原因码（不含原敏感值）；opaqueParts=无法解析的二进制（如
+ * 图像/嵌入对象）列覆盖缺口，complete 只在零残留且无缺口时 true。
+ */
+export function collectPartResiduals(bytes, values) {
+  const needles = normalizeRedactValues(values)
+  const parts = unzipSync(Buffer.from(bytes))
+  const counts = {}
+  const hits = []
+  const opaqueParts = []
+  let scannedParts = 0
+  for (const [part, data] of Object.entries(parts)) {
+    if (part.endsWith('/')) continue
+    scannedParts += 1
+    const document = readXmlPart(data)
+    if (!document) {
+      if (needles.some((needle) => bytesContain(data, needle))) {
+        counts[part] = (counts[part] || 0) + 1
+        hits.push({ part, where: 'literal bytes in a part the scan cannot parse', reason: 'binary_residue' })
+      } else {
+        opaqueParts.push(part)
+      }
+      continue
+    }
+    let partCount = 0
+    const seen = new Set()
+    const note = (where, reason, n = 1) => {
+      partCount += n
+      const key = `${reason}|${where}`
+      if (!seen.has(key)) { seen.add(key); hits.push({ part, where, reason }) }
+    }
+    for (const entry of partValues(part, document)) {
+      for (const needle of needles) {
+        const held = holdsValue(entry, needle)
+        if (!held) continue
+        let reason
+        if (entry.revision) reason = 'revision_residue'
+        else if (entry.structural) reason = part.endsWith('.rels') ? 'unsafe_relationship_attribute' : 'unsafe_structural_attribute'
+        else if (held.kind === 'percent-encoded') reason = 'percent_encoded_residue'
+        else reason = 'text_or_attribute_residue'
+        note(held.where, reason, held.kind === 'exact' ? 1 : Math.max(1, entry.text.split(needle).length - 1))
+        break
+      }
+    }
+    for (const needle of needles) {
+      for (const where of splitRunHits(document, needle)) note(where, 'split_run_residue')
+      const cross = crossParagraphHit(document, needle)
+      if (cross) note(cross.where, 'cross_paragraph_residue', cross.count)
+    }
+    if (partCount > 0) counts[part] = (counts[part] || 0) + partCount
+  }
+  return { parts: counts, hits, opaqueParts, complete: hits.length === 0, scannedParts }
+}
+
+/** 清理批注/属性/个人信息（A0063：clean 副本 comments/properties 清除，源件不改）。 */
+function scrubMetadataParts(parts, needles) {
+  const removedParts = []
+  let commentsRemoved = 0
+  const commentsData = parts['word/comments.xml']
+  if (commentsData) {
+    const document = readXmlPart(commentsData)
+    if (document) commentsRemoved = document.getElementsByTagNameNS(REDACT_W_NS, 'comment').length
+  }
+  for (const name of Object.keys(parts)) {
+    if (/^word\/(comments[^/]*|people)\.xml$/i.test(name)) {
+      removedParts.push(name)
+      delete parts[name]
+    }
+  }
+  if (removedParts.length) {
+    for (const name of Object.keys(parts)) {
+      if (!REDACT_STORY_PART.test(name) || /comments/i.test(name)) continue
+      const document = readXmlPart(parts[name])
+      if (!document) continue
+      let changed = false
+      for (const tag of REDACT_COMMENT_REF_TAGS) {
+        for (const node of Array.from(document.getElementsByTagNameNS(REDACT_W_NS, tag))) {
+          if (node.parentNode) { node.parentNode.removeChild(node); changed = true }
+        }
+      }
+      if (changed) parts[name] = strToU8(serializeXml(document))
+    }
+    const relsName = 'word/_rels/document.xml.rels'
+    if (parts[relsName]) {
+      const rels = readXmlPart(parts[relsName])
+      if (rels) {
+        let changed = false
+        for (const node of Array.from(rels.getElementsByTagName('Relationship'))) {
+          const type = node.getAttribute('Type') || ''
+          const target = node.getAttribute('Target') || ''
+          if (/\/comments/i.test(type) || /comments/i.test(target)) {
+            node.parentNode?.removeChild(node); changed = true
+          }
+        }
+        if (changed) parts[relsName] = strToU8(serializeXml(rels))
+      }
+    }
+    const typesName = '[Content_Types].xml'
+    if (parts[typesName]) {
+      const types = readXmlPart(parts[typesName])
+      if (types) {
+        let changed = false
+        for (const node of Array.from(types.getElementsByTagName('Override'))) {
+          const partName = node.getAttribute('PartName') || ''
+          if (/\/word\/(comments[^/]*|people)\.xml$/i.test(partName)) {
+            node.parentNode?.removeChild(node); changed = true
+          }
+        }
+        if (changed) parts[typesName] = strToU8(serializeXml(types))
+      }
+    }
+  }
+  const cleared = []
+  const clearElements = (partName, tags) => {
+    if (!parts[partName]) return
+    const document = readXmlPart(parts[partName])
+    if (!document) return
+    let changed = false
+    for (const element of Array.from(document.getElementsByTagName('*'))) {
+      if (!tags.includes(element.localName)) continue
+      const pieces = Array.from(element.childNodes || []).filter((child) => child.nodeType === 3 || child.nodeType === 4)
+      if (!pieces.some((piece) => String(piece.data ?? '').trim() !== '')) continue
+      for (const piece of pieces) piece.parentNode?.removeChild(piece)
+      cleared.push(element.localName)
+      changed = true
+    }
+    if (changed) parts[partName] = strToU8(serializeXml(document))
+  }
+  clearElements('docProps/core.xml', ['creator', 'lastModifiedBy'])
+  clearElements('docProps/app.xml', ['Company', 'Manager'])
+  let customRemoved = 0
+  if (parts['docProps/custom.xml']) {
+    const document = readXmlPart(parts['docProps/custom.xml'])
+    if (document) {
+      let changed = false
+      for (const property of Array.from(document.getElementsByTagName('property'))) {
+        const name = String(property.getAttribute('name') || '')
+        const payload = name + ' ' + leafText(property).join('')
+        if (needles.some((needle) => payload.includes(needle))) {
+          property.parentNode?.removeChild(property)
+          customRemoved += 1
+          changed = true
+        }
+      }
+      if (changed) parts['docProps/custom.xml'] = strToU8(serializeXml(document))
+    }
+  }
+  return { commentsRemoved, removedParts, cleared: [...new Set(cleared)], customRemoved }
+}
+
+/**
+ * cleanCopy({docId, revision, values, mode:'true-delete'|'blackbar', metadataScrub:bool})
+ * 在现 docx 派生副本上执行：预览按部件计数 → 应用 redactValues/scrub → 复扫
+ * collectPartResiduals → 零残留才交付；任一残留 fail('redact_residual_blocked') 并
+ * 清暂存（不注册版本/下载，错误信息不带原 PII）。deps 由 docs 宿主注入读写面：
+ * { readRevision({docId,revision,expectedRevision}) → {bytes,revision,documentId,...},
+ *   registerCopy({bytes,source,input,audit}) → {documentId,revision,title} }。
+ */
+export async function cleanCopy(input = {}, deps = {}) {
+  const mode = input.mode === 'blackbar' ? 'blackbar' : 'true-delete'
+  const needles = normalizeRedactValues(input.values)
+  if (!needles.length) throw redactFail('redact_values_required', '请提供至少一个待删除敏感值')
+  const docId = typeof input.docId === 'string' ? input.docId.trim() : String(input.docId ?? '')
+  if (!docId) throw redactFail('redact_document_required', '缺少源文书 id')
+  if (typeof deps.readRevision !== 'function') throw redactFail('redact_storage_unavailable', '脱敏存储读取面未接线', 503)
+  const preview = input.preview === true
+  const metadataScrub = input.metadataScrub !== false
+  const source = await deps.readRevision({ docId, revision: input.revision, expectedRevision: input.expectedRevision ?? input.revision })
+  const sourceBytes = Buffer.from(source.bytes)
+  const beforeParts = unzipSync(sourceBytes)
+  const revisions = countRevisionMarkers(beforeParts)
+  const tempRoot = mkdtempSync(join(tmpdir(), 'juscite-redact-'))
+  const tempFile = join(tempRoot, 'derived.docx')
+  try {
+    let current = sourceBytes
+    const combined = {}
+    let redactedTotal = 0
+    let notFound = []
+    const selection = input.selection
+    const redacted = redactValues(current, needles, {
+      mode,
+      scope: selection ? 'selection' : 'document',
+      selection,
+    })
+    current = redacted.bytes
+    redactedTotal += redacted.redacted
+    notFound = redacted.notFound
+    for (const [part, count] of Object.entries(redacted.parts)) combined[part] = (combined[part] ?? 0) + count
+    let metadata = { commentsRemoved: 0, removedParts: [], cleared: [], customRemoved: 0 }
+    if (metadataScrub) {
+      const parts = unzipSync(current)
+      metadata = scrubMetadataParts(parts, needles)
+      current = redactZip(parts)
+    }
+    for (const needle of needles) {
+      const scrubbed = scrubDocxPackage(current, needle, REDACT_MARKER)
+      current = scrubbed.bytes
+      for (const [part, count] of Object.entries(scrubbed.hits)) combined[part] = (combined[part] ?? 0) + count
+    }
+    writeFileSync(tempFile, current)
+    const residual = collectPartResiduals(current, needles)
+    const opaqueParts = residual.opaqueParts
+    const totals = { parts: combined, redacted: redactedTotal, notFound, residualParts: residual.parts, residualHits: residual.hits.length }
+    const revisionsCategory = revisions.count > 0
+      ? { status: 'unsupported', count: revisions.count, ins: revisions.ins, del: revisions.del, moveFrom: revisions.moveFrom, moveTo: revisions.moveTo, parts: revisions.parts }
+      : { status: 'not_present', count: 0 }
+    const categories = {
+      comments: metadata.commentsRemoved > 0
+        ? { status: metadataScrub ? 'removed' : 'kept', count: metadata.commentsRemoved }
+        : { status: 'not_present', count: 0 },
+      properties: metadata.cleared.length > 0 || metadata.customRemoved > 0
+        ? { status: metadataScrub ? 'removed' : 'kept', cleared: metadata.cleared, customRemoved: metadata.customRemoved }
+        : { status: 'not_present', count: 0 },
+      personalInfo: metadata.cleared.length > 0
+        ? { status: metadataScrub ? 'removed' : 'kept', cleared: metadata.cleared }
+        : { status: 'not_present', count: 0 },
+      customXml: metadata.customRemoved > 0
+        ? { status: metadataScrub ? 'scrubbed' : 'kept', customRemoved: metadata.customRemoved }
+        : { status: 'not_present', count: 0 },
+      revisions: revisionsCategory,
+    }
+    const coverage = residual.complete && revisions.count === 0 && opaqueParts.length === 0 ? 'complete' : 'partial'
+    const audit = {
+      sourceDocumentId: source.documentId ?? docId,
+      sourceRevision: source.revision ?? null,
+      mode,
+      metadataScrub,
+      parts: combined,
+      totals: { redacted: redactedTotal, residualHits: residual.hits.length },
+      reasons: [...new Set([...residual.hits.map((hit) => hit.reason), ...(revisions.count > 0 ? ['revision_unresolved'] : [])])],
+      opaqueParts,
+    }
+    const blockers = {
+      revisions: revisions.count > 0 ? { count: revisions.count, parts: revisions.parts } : null,
+      residual: residual.hits,
+    }
+    if (preview) {
+      return {
+        ok: true, preview: true, documentId: source.documentId ?? docId, revision: source.revision ?? null,
+        mode, metadataScrub, parts: combined, totals, categories, coverage, opaqueParts, notFound,
+        blockers, redacted: redactedTotal, restorable: false, audit,
+      }
+    }
+    if (revisions.count > 0 || residual.hits.length > 0) {
+      const reasons = [...new Set([...residual.hits.map((hit) => hit.reason), ...(revisions.count > 0 ? ['revision_unresolved'] : [])])]
+      const error = redactFail('redact_residual_blocked', `复扫发现残留或未处置修订：已阻断交付并清理暂存（未新增版本或下载）；原因码：${reasons.join(',')}`, 409)
+      error.residual = { parts: residual.parts, hits: residual.hits, opaqueParts }
+      error.revisions = revisions
+      error.audit = audit
+      throw error
+    }
+    if (typeof deps.registerCopy !== 'function') throw redactFail('redact_storage_unavailable', '脱敏存储登记面未接线', 503)
+    const registered = await deps.registerCopy({
+      bytes: current, source, input: { ...input, values: undefined, mode, metadataScrub }, audit,
+    })
+    return {
+      ok: true, preview: false,
+      documentId: registered.documentId, revision: registered.revision,
+      sourceDocumentId: source.documentId ?? docId, sourceRevision: source.revision ?? null,
+      filename: registered.title ?? '',
+      mode, metadataScrub, parts: combined, totals, categories, coverage, opaqueParts, notFound,
+      status: opaqueParts.length === 0 && revisions.count === 0 ? 'clean' : 'partial',
+      restorable: false,
+      downloadUrl: `/api/juscite-docs/docx/open?documentId=${encodeURIComponent(registered.documentId)}&revision=${encodeURIComponent(registered.revision)}`,
+      audit,
+    }
+  } finally {
+    try { rmSync(tempRoot, { recursive: true, force: true }) } catch { /* 已清理幂等 */ }
   }
 }

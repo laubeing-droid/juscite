@@ -54,3 +54,7 @@ redline 提交 `23b848b43c15d718209a6598f0acfaf31efdefa1` 的 `services/engine/s
 
 P11-W04: `redline/lib/list-label.ts` at 23b848b43c → `list-label.js`, ESM type erasure, GPL-3.0.
 | `chronology-docx.js`（P07-W03） | redline services/ingest/src/chronology-docx.ts（199 行）+ redline/lib/chronology-export-format.ts（192 行）+ redline/lib/chronology-export.ts（45 行）三件合一 | TS→JS 合并转写；chronologyDocx/格式化族/validChronologyExportRequest/CHRONOLOGY_EXPORT_* 逐函数保留；缺省 run 字体 Calibri→SimSun（中文不缺字，尺寸/行距不变）；docx 依赖 9.7.1 入 docs/package.json（仅服务端投影快照序列化，无模型调用） |
+
+## P10-W08（A0063/A0294/G034）
+
+- `redline/lib/redactions.ts`（GPL-3.0；原目录 `LICENSE.txt` 保留）的 `scrubDocxPackage`（第 239 行起）与 `docxPackageResidue` 辅助（`xmlVariants`/`readXml`/`values`/`percentDecoded`/`urlNeedle`/`holds`/`splitRunHits`/`leafText`/`bytesContain`）照搬适配进 `plugins/dsh-engine/docs/docx-metadata.js`：`scrubDocxPackage(bytes, needle, label)` 保持包级可读值清理与百分号编码 URL 副本替换；扩展 `collectPartResiduals(bytes, values)` 做多值逐部件复扫（含拆 run/跨段/残修订/嵌入二进制/不可读部件 opaqueParts），并供 `cleanCopy` 零残留交付闸使用。改法：TS→JS、`@xmldom/xmldom`/`fflate` 直接使用（docs 既有依赖）；修订内文本/结构性关系属性/Content_Types 不可改写值留作残留阻断；docVar/descr/title 等内容属性可整值改写。
