@@ -5352,3 +5352,20 @@ calc 与 cases 独立实现执行清偿、债权、工时、发票与往来。�
   - `probes/absorb-P11.suite.mjs`（modify；末尾追加 `section('P11-W06', …)`）。
 - **验证现状（本席 worktree 实测）**：见 `分包施工/施工记录/P11-W06/回传.md`。
 - **NOT_RUN/UNKNOWN**：真实模型研究回合（合成回合计数夹具）、真实 Electron/EXE 界面点击（构建产物+宿主装载断言）、真实 LibreOffice from-markdown 语义（用合成 DOCX 字节走真实 docx/save 路由）、法律事实/正确性未验。
+
+## docs 包 P01-W15 卷宗交付物：Bates 编号与文档清单 DOCX 生成器（A0226 主项 + A0233 并入差异；2026-12-19；来源=docassemble 复制后适配 + cn-doc 复制后适配 + 自家代码 modify_existing）
+
+- **来源与许可（集中令：登记集中本档，成品代码零文件头来源声明）**：
+  - docassemble（MIT；本地取证副本 `<local>/1.法律工作区/竞品情报工作区/产品/juscite线/2-观察/docassemble/20261206_克隆/docassemble/`）：`docassemble_base/docassemble/base/bates.py`、`marisol/marisol.py`、`marisol/__init__.py` → `packaging/assets-src/skills/legal_document_formatting/scripts/upstream/marisol/`；MIT `LICENSE.txt` 原样随目录，原 `__license__` 通知保留。适配：CropBox/rotation 显示坐标、NotoSansSC 中文字体、None 默认值与逐件结果；详见该 skill `SOURCE.md`「scripts/upstream/marisol/」节。
+  - juscite-cn-doc-261205-v0.3.17（无许可文件 NONE；本地取证副本 `<local>/1.法律工作区/竞品情报工作区/产品/juscite线/1-关注/cn-doc/juscite-cn-doc-261205-v0.3.17`）：`document-organization/scripts/` 六件 → `packaging/assets-src/skills/cn-doc-document-organization/scripts/`（`organize_document.py`/`pdf_to_images.py`/`ppt_to_images.py`/`split_long_image.py`/`video_to_image.py`/`requirements.txt`）。无许可文本可迁故不设 LICENSE.txt、不标宽许可；授权归业主。适配（资源 ID+revision、二元序、partial/errors、材料编页→物理页映射、律师改组、缺后端具名、pypdfium2 fallback）详见 `packaging/assets-src/skills/cn-doc-document-organization/SOURCE.md`。
+- **实际修改（自家代码）**：
+  - `plugins/dsh-engine/docs/tools.js`（modify）：`OPERATIONS` pdf 加 `bates`、docx 加 `document-list`；`missingDocumentWorkerArgs`/参数校验；`executeBatesOperation`（skill_runner→pdf_worker bates；产物限受控 exportsDir；同 `exec.signal`/超时；partial/error 置 isError）；`executeDocumentListOperation`（同 worker Python 通道调 cn-doc organize_document.py；`--output` 限 exportsDir；manifest 落受控文件回读避免 16k stdout 截断；产物经 `docsBridge.registerGenerated` 调现 docs 导入/版本注册面登记 deliverable）；`cancelledOutcome`。
+  - `plugins/dsh-engine/docs/index.js`（modify）：`pdfTools.docsBridge = { exportRoot, registerGenerated }`；新增 HTTP 面 `/bates`（preview/generate；有序源 base64→受控 workId 目录→worker；同名输出由 worker 具名拒绝）、`/document-list/prepare`、`/document-list/generate`（材料 base64→materials/ 独立根→prepare 归组建议→generate 分类生成+登记 docs）。不新造 worker/API/Markdown 正文库。
+  - `plugins/dsh-engine/docs/client/docs-client.js`（modify）+ `client/index.js`（build-dsh-client 重建）：DocsPage 新增「卷宗交付物」区（`ZongjuanDeliverables`）：Bates 有序源 PDF/表单全默认值/预览号段/生成逐件清单（sourceFid/页/Bates 对齐）；文档清单选择材料集→显示三级归组建议（组名可改，内容识别项填类型/摘要/置信度）→生成 DOCX 并登记 docs 版本→显示 manifest 逐源回链与 errors。
+  - `plugins/dsh-engine/cases/client/cases-client-source.js`（modify）+ `client/cases-client.js`（build-dsh-client 重建）：证据页新增 `CasesBatesPanel`「Bates 编号」入口：按证据记录排序选择源证据版本→预览号段→调 docs bates 产物→按 ev_ID+revision+源页回填证据清单编号列（材料主档不另存正文，ev_ID 保持，Bates 号不冒称材料唯一 ID）。
+  - `packaging/assets-src/skills/legal_document_formatting/scripts/pdf_worker.py`（modify）：`cmd_bates`/`main` 新增 bates 子命令（`--input` 可重复或 JSON 有序源清单；`--output-dir`；`--prefix/--digits/--start/--area/--horizontal/--vertical/--font-size` 全显式默认；`--preview-only`）；逐件输出 `{sourceFid, revision, sourcePage, bates, outPath}`；坏件/碰撞逐件错误、号段占用稳定、源件不覆盖、输出字节落受控目录；`_ensure_upstream_pdf_paths` 复用现 Office 依赖闭包（watermark/py311-site 的 pikepdf，无新服务）。
+  - `packaging/assets-src/skills/legal_document_formatting/scripts/upstream/marisol/*`（new；见上）与 `packaging/assets-src/skills/cn-doc-document-organization/*`（new；见上）及各自 SOURCE.md / LICENSE.txt。
+  - `probes/absorb-P01.suite.mjs`（modify；末尾追加 `section('P01-W15', …)`）。
+  - `packaging/hashes/assets.sha256`（modify；新增/变更资产哈希入册）。
+- **验证现状（本席 worktree 实测）**：见 `分包施工/施工记录/P01-W15/回传.md`（`node probes/absorb-run.mjs P01 P01-W15` 全段通过；两客户端 build-dsh-client 成功）。
+- **NOT_RUN/UNKNOWN**：真实 OnlyOffice 桌面/Electron 界面点击编辑（未直启 Electron；DOCX 由 LibreOffice 真实渲染核对页数/页序 + python-docx 结构断言）；真实 PowerPoint COM 转换（依赖用户已有 Office，合成夹具未装；缺后端具名 partial 已验）；真实 workspace 已转页缓存复用（P13-W08 软前置走基本本地原件路线）；真实案件证据 ev_ID 的端到端 UI 点击（契约/产物/标记已验，浏览器 UI 连续操作未跑）；法律事实/正确性未验。

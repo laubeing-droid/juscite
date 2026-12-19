@@ -1814,10 +1814,249 @@ def cmd_pdf(args):
     emit(dict(ok=False,error=dict(code=code)), 1)
 
 
+# ---------------------------------------------------------------------------
+# P01-W15：Bates 连续编号（bates 子命令；upstream/marisol/bates.py 复制后适配）
+# ---------------------------------------------------------------------------
+
+BATES_DEFAULT_PREFIX = ""
+BATES_DEFAULT_DIGITS = 6
+BATES_DEFAULT_START = 1
+BATES_DEFAULT_AREA = "BOTTOM_RIGHT"
+BATES_DEFAULT_HORIZONTAL = 15.0
+BATES_DEFAULT_VERTICAL = 15.0
+BATES_DEFAULT_FONT_SIZE = 12.0
+BATES_AREAS = ("TOP_LEFT", "TOP_RIGHT", "BOTTOM_RIGHT", "BOTTOM_LEFT")
+
+
+def _ensure_upstream_pdf_paths() -> None:
+    """pikepdf 随现 Office 依赖闭包分发（P01-W07 的 watermark/py311-site，由
+    b9x-repack 从 packaging/pip-wheels 离线铺入 resources/watermark/py311-site）。
+    候选目录追加到 sys.path 尾部，不遮蔽 Office runtime 自带包。"""
+    candidates = []
+    for key in ("JUSCITE_PY311_SITE", "JUSCITE_FITZ_SITE"):
+        value = os.environ.get(key, "").strip()
+        if value:
+            candidates.append(Path(value))
+    for parent in Path(sys.executable).resolve().parents[:3]:
+        candidates.append(parent / "watermark" / "py311-site")
+    build_repo = os.environ.get("JUSCITE_BUILD_REPO", "").strip()
+    if build_repo:
+        candidates.append(Path(build_repo) / "packaging" / "out" / "app-dir" / "resources" / "watermark" / "py311-site")
+    for parent in Path(__file__).resolve().parents[:7]:
+        candidates.append(parent / "packaging" / "out" / "app-dir" / "resources" / "watermark" / "py311-site")
+        candidates.append(parent / "packaging" / "assets-src" / "watermark" / "py311-site")
+    for candidate in candidates:
+        try:
+            text = str(candidate)
+            if candidate.is_dir() and text not in sys.path:
+                sys.path.append(text)
+        except OSError:
+            continue
+
+
+def _bates_input_entries(raw_inputs):
+    entries = []
+    for raw in raw_inputs or []:
+        candidate = Path(raw).expanduser()
+        if candidate.suffix.lower() == ".json" and candidate.is_file():
+            data = json.loads(candidate.read_text(encoding="utf-8-sig"))
+            rows = data.get("sources") if isinstance(data, dict) else data
+            if not isinstance(rows, list):
+                raise ValueError("bates input JSON must be a list or {sources:[...]}: " + str(candidate))
+            base = candidate.resolve().parent
+            for row in rows:
+                if isinstance(row, str):
+                    entry = {"path": row}
+                elif isinstance(row, dict) and isinstance(row.get("path"), str):
+                    entry = dict(row)
+                else:
+                    raise ValueError("bates input JSON entries need a string path: " + str(candidate))
+                entry["_base"] = base
+                entries.append(entry)
+        else:
+            entries.append({"path": raw, "_base": None})
+    return entries
+
+
+def _bates_label(prefix: str, number: int, digits: int) -> str:
+    return prefix + str(number).zfill(digits)
+
+
+def cmd_bates(args: argparse.Namespace) -> None:
+    """有序源 PDF 连续 Bates 编号；逐件错误/输出碰撞不冒充全成功，源件不覆盖。"""
+    _ensure_upstream_pdf_paths()
+    try:
+        prefix = "" if args.prefix is None else str(args.prefix)
+        digits = int(args.digits)
+        start = int(args.start)
+        area = str(args.area if args.area is not None else BATES_DEFAULT_AREA).strip().upper()
+        horizontal = float(args.horizontal)
+        vertical = float(args.vertical)
+        font_size = float(args.font_size)
+        if digits < 1 or digits > 12:
+            raise ValueError("digits must be between 1 and 12")
+        if start < 0:
+            raise ValueError("start must be >= 0")
+        if horizontal < 0 or vertical < 0:
+            raise ValueError("offset horizontal/vertical must be >= 0")
+        if font_size <= 0:
+            raise ValueError("font-size must be > 0")
+        if area not in BATES_AREAS:
+            raise ValueError("area must be one of " + ", ".join(BATES_AREAS))
+        entries = _bates_input_entries(args.input)
+        if not entries:
+            raise ValueError("bates needs an ordered --input list of source PDFs")
+        output_root = Path(args.output_dir).expanduser().resolve() if args.output_dir else None
+        if output_root is not None:
+            output_root.mkdir(parents=True, exist_ok=True)
+    except Exception as exc:
+        emit({"status": "error", "operation": "bates", "error": str(exc),
+              "errors": [{"code": "PDF_BATES_INVALID_ARGUMENT", "error": str(exc)}]}, 1)
+
+    try:
+        from pikepdf import Pdf
+        import upstream.marisol.bates as marisol_bates
+    except Exception as exc:
+        emit({"status": "error", "operation": "bates",
+              "error": "Bates engine unavailable: " + str(exc),
+              "errors": [{"code": "PDF_ENGINE_UNAVAILABLE", "error": str(exc)}]}, 1)
+
+    documents, errors, items, plans = [], [], [], []
+    running = start
+    planned_paths = set()
+    for entry in entries:
+        base = entry.get("_base")
+        raw_path = Path(entry["path"]).expanduser()
+        if not raw_path.is_absolute() and base is not None:
+            raw_path = base / raw_path
+        source = raw_path.resolve()
+        source_fid = str(entry.get("sourceFid") or entry.get("source_fid") or entry.get("id") or "").strip()
+        revision = str(entry.get("revision") or entry.get("sourceRevision") or "").strip()
+        record = {"sourceFid": source_fid, "revision": revision, "source": str(source),
+                  "pageCount": 0, "firstBates": None, "lastBates": None,
+                  "outPath": None, "ok": False}
+        try:
+            if not source.is_file():
+                raise FileNotFoundError("source PDF not found: " + str(source))
+            raw = source.read_bytes()
+            if not source_fid:
+                source_fid = "src-" + hashlib.sha1(str(source).encode("utf-8")).hexdigest()[:12]
+            if not revision:
+                revision = hashlib.sha256(raw).hexdigest()
+            record["sourceFid"], record["revision"] = source_fid, revision
+            with Pdf.open(source) as pdf:
+                pages = len(pdf.pages)
+            if pages < 1:
+                raise ValueError("source PDF has no pages")
+            begin = running
+            end = running + pages - 1
+            # 页数已知即占用连续号段（同输入同参数重跑时逐件都按原号段命中同名碰撞）。
+            running = end + 1
+            out_dir = output_root if output_root is not None else source.parent
+            stem = re.sub(r"[^0-9A-Za-z._\-\u4e00-\u9fff]+", "_", source.stem).strip("._") or "document"
+            begin_label, end_label = _bates_label(prefix, begin, digits), _bates_label(prefix, end, digits)
+            out_path = (out_dir / f"{stem}-{begin_label}-{end_label}.pdf").resolve()
+            record.update(pageCount=pages, firstBates=begin_label, lastBates=end_label, outPath=str(out_path))
+            if out_path == source:
+                raise ValueError("output path would overwrite the source PDF")
+            if out_path.exists() or str(out_path).lower() in planned_paths:
+                raise FileExistsError("output PDF already exists (same-name output rejected): " + str(out_path))
+            planned_paths.add(str(out_path).lower())
+            plans.append({"source": source, "sourceFid": source_fid, "revision": revision, "pages": pages,
+                          "begin": begin, "end": end, "outPath": out_path, "record": record})
+        except Exception as exc:
+            code = "PDF_OUTPUT_EXISTS" if isinstance(exc, FileExistsError) else "PDF_BATES_FAILED"
+            record["error"] = {"code": code, "message": str(exc)}
+            errors.append({"sourceFid": record["sourceFid"], "revision": record["revision"],
+                           "source": str(source), "code": code, "error": str(exc)})
+        documents.append(record)
+
+    def planned_items(plan_list):
+        rows = []
+        for plan in plan_list:
+            for page in range(1, plan["pages"] + 1):
+                rows.append({"sourceFid": plan["sourceFid"], "revision": plan["revision"],
+                             "source": str(plan["source"]), "sourcePage": page,
+                             "bates": _bates_label(prefix, plan["begin"] + page - 1, digits),
+                             "outPath": str(plan["outPath"])})
+        return rows
+
+    base_payload = {
+        "operation": "bates",
+        "previewOnly": bool(args.preview_only),
+        "params": {"prefix": prefix, "digits": digits, "start": start, "area": area,
+                   "horizontal": horizontal, "vertical": vertical, "fontSize": font_size},
+    }
+    if args.preview_only:
+        total_pages = sum(plan["pages"] for plan in plans)
+        status = "ok" if not errors else ("partial" if plans else "error")
+        emit({**base_payload, "status": status, "documents": documents,
+              "items": planned_items(plans), "errors": errors, "totalPages": total_pages},
+             0 if status == "ok" else 1)
+
+    for plan in plans:
+        temp_dir = tempfile.mkdtemp(prefix=".juscite-bates-", dir=str(plan["outPath"].parent))
+        previous_cwd = os.getcwd()
+        try:
+            os.chdir(temp_dir)
+            results = marisol_bates.bates_number(
+                [str(plan["source"])], prefix, digits, plan["begin"], area, horizontal, vertical, font_size)
+            if not isinstance(results, list) or len(results) != 1 or not results[0] or results[0][1] is not True \
+                    or results[0][0] == "EXISTS":
+                raise RuntimeError("Bates worker did not report a saved document (result=" + repr(results) + ")")
+            produced = Path(temp_dir) / str(results[0][0])
+            if not produced.is_file() or produced.stat().st_size < 5 or produced.read_bytes()[:4] != b"%PDF":
+                raise RuntimeError("Bates worker did not produce a valid PDF")
+            payload = produced.read_bytes()
+            try:
+                with plan["outPath"].open("xb") as handle:
+                    handle.write(payload)
+            except FileExistsError:
+                raise FileExistsError("output PDF already exists (same-name output rejected): " + str(plan["outPath"]))
+            plan["record"].update(ok=True, outputSha256=hashlib.sha256(payload).hexdigest(), outputBytes=len(payload))
+            items.extend(planned_items([plan]))
+        except Exception as exc:
+            code = "PDF_OUTPUT_EXISTS" if isinstance(exc, FileExistsError) else "PDF_BATES_FAILED"
+            plan["record"]["ok"] = False
+            plan["record"]["error"] = {"code": code, "message": str(exc)}
+            try:
+                plan["outPath"].unlink(missing_ok=True)
+            except OSError:
+                pass
+            errors.append({"sourceFid": plan["sourceFid"], "revision": plan["revision"],
+                           "source": str(plan["source"]), "code": code, "error": str(exc)})
+        finally:
+            os.chdir(previous_cwd)
+            shutil.rmtree(temp_dir, ignore_errors=True)
+
+    succeeded = [plan for plan in plans if plan["record"].get("ok") is True]
+    status = "ok" if not errors else ("partial" if succeeded else "error")
+    total_pages = sum(plan["pages"] for plan in succeeded)
+    emit({**base_payload, "status": status, "documents": documents,
+          "items": items, "errors": errors, "totalPages": total_pages},
+         0 if status == "ok" else 1)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Juscite deterministic PDF worker")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("reconcile-sort").set_defaults(func=reconcile_sort)
+    # P01-W15：Bates 连续编号（有序源 PDF 清单 → 逐件编号副本 + 页级清单）。
+    bates = sub.add_parser("bates")
+    bates.add_argument("--input", action="append", required=True,
+                       help="ordered source PDF path or JSON source list; repeatable")
+    bates.add_argument("--output-dir", dest="output_dir", default=None)
+    bates.add_argument("--prefix", default=BATES_DEFAULT_PREFIX)
+    bates.add_argument("--digits", type=int, default=BATES_DEFAULT_DIGITS)
+    bates.add_argument("--start", type=int, default=BATES_DEFAULT_START)
+    bates.add_argument("--area", default=BATES_DEFAULT_AREA)
+    bates.add_argument("--horizontal", "--offset-horizontal", dest="horizontal",
+                       type=float, default=BATES_DEFAULT_HORIZONTAL)
+    bates.add_argument("--vertical", "--offset-vertical", dest="vertical",
+                       type=float, default=BATES_DEFAULT_VERTICAL)
+    bates.add_argument("--font-size", dest="font_size", type=float, default=BATES_DEFAULT_FONT_SIZE)
+    bates.add_argument("--preview-only", dest="preview_only", action="store_true")
+    bates.set_defaults(func=cmd_bates)
     command = sub.add_parser("from-docx")
     command.add_argument("--input", required=True)
     command.add_argument("--output", required=True)

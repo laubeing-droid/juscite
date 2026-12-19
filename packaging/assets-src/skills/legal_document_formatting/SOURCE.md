@@ -199,3 +199,38 @@ legacy_office_worker.py 在既有转换器上加入独立配置目录、显式�
 ### P02-W15 · 2026-12-14
 
 原 scripts/docx_worker.py 新增 assemble_blocks，输入已核案件块和模板配置，在本地内存中装配 DOCX。历史报告同入口使用 openpyxl 和 ReportLab，PDF 通过 pypdf 读验。仅使用随包现有依赖，不加载外部源模板，不修改原模板命令。行为对照为billing-ref的阅卷任务及 cn-doc 的块排版，未复制其实现和资产，授权边界及对应文件见插件 PROVENANCE.md 的 P02-W15 条目。
+
+## scripts/upstream/marisol/（P01-W15 复制后适配，2026-12-19）
+
+- 来源仓库：`docassemble`（本地取证副本：
+  `<local>/1.法律工作区/竞品情报工作区/产品/juscite线/2-观察/docassemble/20261206_克隆/docassemble/`，只读）。
+- 许可：**MIT**（仓库根 `LICENSE.txt` 原样复制为 `scripts/upstream/marisol/LICENSE.txt`；原
+  `marisol/__init__.py` 的 `__license__ = "MIT"` 与作者通知原样保留，不标其他宽许可）。
+- 原文件：
+  - `docassemble_base/docassemble/base/bates.py`（23 行；`def bates_number(...)` 原签名保留）
+  - `docassemble_base/docassemble/base/marisol/marisol.py`（416 行；Marisol/Document/Page/BatesOverlay/… 原类结构保留）
+  - `docassemble_base/docassemble/base/marisol/__init__.py`（原样复制）
+- 取材方式：业主 2026-12-08 定的取材方式——来源照搬后适配；本目录为综合优化后的一套实现。
+- 改了什么（集中令：集中登记来源，改过的原文件不加文件头来源声明）：
+  1. 页坐标：原实现取 `MediaBox[2]/[3]`（右上）并忽略 CropBox 原点与 `/Rotate`；改为按实际
+     `CropBox` 宽高与 `/Rotate`（90/270 交换宽高）构造显示方向 overlay canvas，pikepdf `add_overlay`
+     按显示方向 1:1 叠印——90/270 旋转页、非零 CropBox/MediaBox 页编号落预期角；
+  2. 字体：原实现只 `setFontSize`（默认 Helvetica）会让中文前缀丢字；改为注册随包
+     `NotoSansSC-Regular.ttf`（同一 docs 客户端 vendor 随包字体，不新复制资产）为 `JusciteBatesSans`，
+     `setFont(BATES_FONT_NAME, font_size)`；字体缺失时具名失败而非静默丢字；
+  3. 默认值：原 `area/offset_horizontal/offset_vertical/font_size` 默认 None 会崩；补为显式默认
+     `BOTTOM_RIGHT`/15/15/12；`bates_number` 保留原参数名/顺序与连续跨件编号语义（`start_number` 跨件累加），
+     仅改为返回 `m.save()` 的 `[(filename, ok)]` 逐件结果，不让 `("EXISTS", False)` 被当成功；
+  4. `bates.py` 导入由 `from docassemble.base.marisol import ...` 改为相对导入（复制到 upstream 后路径适配）；
+     `Marisol.save` 默认线程数上限 8（保存语义不变）。
+- 依赖：pikepdf（MPL-2.0；P01-W07 已随 `resources/watermark/py311-site` 铺入现 Office 依赖闭包）、
+  Pillow/lxml/packaging 与 ReportLab 4.5.1（现 Office runtime 已有），不新增服务或第二引擎。
+
+## scripts/pdf_worker.py 的 bates 子命令（P01-W15 改动段，2026-12-19）
+
+- 本文件为 Juscite 自有 worker；按现有 `cmd_from_docx` 样式新增 `cmd_bates`/`main` 挂 `bates` 子命令：
+  `--input` 有序源 PDF（可重复或 JSON 清单）`--output-dir` `--prefix --digits --start --area --horizontal
+  --vertical --font-size` 全显式默认、`--preview-only`；调 `upstream/marisol/bates.py` 的 `bates_number`
+  逐件连续编号；逐件输出 `{sourceFid, revision, sourcePage, bates, outPath}` 清单；坏 PDF/同名输出/
+  任一文档失败回逐件命名错误（partial/error，不冒充全成功）；源件不覆盖、输出在受控目录；产物 PDF 嵌
+  NotoSansSC。逐件编号用固定号段占用（同输入同参数重跑全部命中同名碰撞）。不新造 PDF 引擎或服务。

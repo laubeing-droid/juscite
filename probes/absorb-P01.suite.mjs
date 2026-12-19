@@ -9120,3 +9120,609 @@ print('FIXTURE_OK')
     await rig.close()
   }
 })
+
+section('P01-W15', '卷宗交付物：Bates 编号与文档清单 DOCX 生成器', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { spawnSync } = await import('node:child_process')
+  const { createHash, randomUUID } = await import('node:crypto')
+  const { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } = await import('node:fs')
+  const { dirname, join, resolve } = await import('node:path')
+  const { fileURLToPath } = await import('node:url')
+  const { setTimeout: wait } = await import('node:timers/promises')
+
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+  const SKILLS = join(repo, 'packaging', 'assets-src', 'skills')
+  const PDFW = join(SKILLS, 'legal_document_formatting', 'scripts', 'pdf_worker.py')
+  const ORG = join(SKILLS, 'cn-doc-document-organization', 'scripts', 'organize_document.py')
+  const FONT = join(repo, 'packaging', 'assets-src', 'office-fonts', 'NotoSerifSC-Regular.ttf')
+  const sha = buffer => createHash('sha256').update(buffer).digest('hex')
+  const oldRoots = process.env.JUSCITE_SKILL_ROOTS
+  process.env.JUSCITE_SKILL_ROOTS = SKILLS
+  const pyRun = (args, opts = {}) => spawnSync('py', ['-I', '-B', '-X', 'utf8', ...args], { encoding: 'utf8', timeout: opts.timeout ?? 180000, windowsHide: true, cwd: opts.cwd })
+  const brief = value => { try { const text = typeof value === 'string' ? value : JSON.stringify(value); return String(text).slice(0, 400) } catch { return String(value) } }
+  const parseJson = stdout => {
+    const lines = String(stdout || '').split(/\r?\n/).map(line => line.trim()).filter(Boolean)
+    for (let index = lines.length - 1; index >= 0; index -= 1) {
+      try { const value = JSON.parse(lines[index]); if (value && typeof value === 'object') return value } catch { /* 向前扫 */ }
+    }
+    return undefined
+  }
+  const batesCli = args => {
+    const run = pyRun([PDFW, 'bates', ...args])
+    const payload = parseJson(run.stdout)
+    assert.ok(payload, 'pdf_worker bates 输出 JSON: ' + (run.stderr || run.stdout).slice(-400))
+    return { code: run.status, payload, stderr: run.stderr }
+  }
+  const orgCli = args => {
+    const run = pyRun([ORG, ...args])
+    const payload = parseJson(run.stdout)
+    assert.ok(payload, 'organize_document 输出 JSON: ' + (run.stderr || run.stdout).slice(-400))
+    return { code: run.status, payload, stderr: run.stderr }
+  }
+  const rig = await absorbRig({ plugins: ['docs', 'cases'], domain: 'docs', prefix: 'p15-' })
+  try {
+    const tmp = mkdtempSync(join(rig.root, 'w15-'))
+    const fx = join(tmp, 'fx'); mkdirSync(fx, { recursive: true })
+    const orgClean = join(tmp, 'org-clean'); mkdirSync(join(orgClean, '目录A'), { recursive: true }); mkdirSync(join(orgClean, '目录B'), { recursive: true })
+    const orgPartial = join(tmp, 'org-partial'); mkdirSync(join(orgPartial, '目录A'), { recursive: true }); mkdirSync(join(orgPartial, '目录B'), { recursive: true })
+    const longSrc = join(tmp, 'long-src'); mkdirSync(longSrc, { recursive: true })
+    for (let i = 1; i <= 50; i += 1) {
+      const dir = join(longSrc, '组' + String(i).padStart(2, '0'))
+      mkdirSync(dir, { recursive: true })
+    }
+    /* ---------- 合成夹具（pikepdf/reportlab/Pillow/python-docx） ---------- */
+    const fixtureScript = `
+import io, sys, shutil, hashlib
+from pathlib import Path
+import pikepdf
+from pikepdf import Pdf, Name, String, Dictionary, Array
+from reportlab.pdfgen import canvas
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+from PIL import Image
+fx = Path(sys.argv[1]); org = Path(sys.argv[2]); part = Path(sys.argv[3]); long_src = Path(sys.argv[4]); font_path = sys.argv[5]
+pdfmetrics.registerFont(TTFont('CJK', font_path))
+
+def draw_pdf(path, pages):
+    c = canvas.Canvas(str(path), pagesize=(300, 300))
+    for spec in pages:
+        w = spec.get('w', 300); h = spec.get('h', 300)
+        c.setPageSize((w, h))
+        c.setFont('CJK', 16)
+        for x, y, text in spec.get('draws', []):
+            c.drawString(x, y, text)
+        c.showPage()
+    c.save()
+    if any(spec.get('crop') or spec.get('rot') or spec.get('annot') for spec in pages):
+        pdf = Pdf.open(path)
+        for i, spec in enumerate(pages):
+            page = pdf.pages[i]
+            if spec.get('crop'): page.CropBox = pikepdf.Rectangle(*spec['crop'])
+            if spec.get('rot'): page.Rotate = spec['rot']
+            if spec.get('annot'):
+                annot = pdf.make_indirect(Dictionary(Type=Name.Annot, Subtype=Name.Text, Rect=pikepdf.Rectangle(20, 20, 40, 40), Contents=String(spec['annot'])))
+                page.Annots = Array([annot])
+        tmp_save = path.with_name(path.name + '.tmp')
+        pdf.save(tmp_save); pdf.close(); tmp_save.replace(path)
+
+draw_pdf(fx / 'two.pdf', [dict(w=300, h=500, draws=[(20, 40, '第一件第1页')]), dict(w=300, h=500, draws=[(20, 40, '第一件第2页')])])
+draw_pdf(fx / 'three.pdf', [dict(w=300, h=500, draws=[(20, 40, '第二件第1页')]), dict(w=300, h=500, draws=[(20, 40, '第二件第2页')]), dict(w=300, h=500, draws=[(20, 40, '第二件第3页')])])
+draw_pdf(fx / 'one.pdf', [dict(w=300, h=500, draws=[(20, 40, '第三件第1页')])])
+draw_pdf(fx / 'blank.pdf', [dict(w=300, h=500, draws=[])])
+draw_pdf(fx / 'rot.pdf', [
+    dict(w=300, h=500, rot=90, draws=[(120, 240, '旋转九十度原文字')]),
+    dict(w=300, h=500, rot=270, crop=[50, 100, 250, 400], draws=[(90, 260, '旋转二七零裁切文字')]),
+    dict(w=300, h=500, crop=[40, 60, 280, 460], draws=[(150, 280, '非零裁剪页原文字')], annot='合成注释保留'),
+])
+(fx / 'bad.pdf').write_bytes(b'%PDF-BAD not a real pdf')
+
+def put_clean(root):
+    draw_pdf(root / '目录A' / '甲文档.pdf', [dict(w=300, h=300, draws=[(20, 40, '目录A甲文档')])])
+    draw_pdf(root / '目录A' / '同名.pdf', [dict(w=300, h=300, draws=[(20, 40, '目录A同名')])])
+    draw_pdf(root / '目录B' / '同名.pdf', [dict(w=300, h=300, draws=[(20, 40, '目录B同名')])])
+    Image.new('RGB', (400, 300), (200, 40, 40)).save(root / '12345.png')
+    Image.new('RGB', (400, 300), (40, 120, 200)).save(root / '买卖合同扫描件.jpg')
+    c = canvas.Canvas(str(root / '长页卷宗.pdf'), pagesize=(300, 800))
+    for i in range(1, 3):
+        c.setPageSize((300, 800)); c.setFont('CJK', 24)
+        c.drawString(20, 760, '第' + str(i) + '页顶部'); c.drawString(20, 400, '第' + str(i) + '页中部'); c.drawString(20, 40, '第' + str(i) + '页底部')
+        c.showPage()
+    c.save()
+
+put_clean(org); put_clean(part)
+(part / '损坏图.png').write_bytes(b'not a real png at all')
+(part / '打不开.pdf').write_bytes(b'%PDF-BROKEN')
+for i in range(1, 51):
+    d = long_src / ('组' + str(i).zfill(2))
+    Image.new('RGB', (320, 240), ((i * 37) % 256, (53 * i) % 256, (71 * i) % 256)).save(d / ('材料' + str(i).zfill(2) + '.png'))
+print('FIXTURE_OK')
+`
+    const fixtureFile = join(tmp, 'mkfixture.py')
+    writeFileSync(fixtureFile, fixtureScript, 'utf8')
+    const mk = pyRun([fixtureFile, fx, orgClean, orgPartial, longSrc, FONT])
+    assert.equal(mk.status, 0, '合成夹具生成：' + mk.stderr)
+    const checkerScript = `
+import io, sys, json, zipfile, hashlib
+from pathlib import Path
+mode = sys.argv[1]
+if mode == 'bates-check':
+    import pikepdf, pypdfium2 as pdfium
+    pdf_path = Path(sys.argv[2]); expected = json.loads(sys.argv[3])
+    raw = pdf_path.read_bytes()
+    with pdfium.PdfDocument(str(pdf_path)) as doc:
+        pages = [doc[i].get_textpage().get_text_bounded() for i in range(len(doc))]
+    annots = []
+    with pikepdf.Pdf.open(pdf_path) as pdf:
+        for page in pdf.pages:
+            if '/Annots' in page:
+                for ref in page['/Annots']:
+                    annot = ref
+                    if '/Contents' in annot: annots.append(str(annot['/Contents']))
+    print(json.dumps({'pages': pages, 'annots': annots, 'hasBatesFont': b'NotoSansSC' in raw, 'bytes': len(raw)}))
+elif mode == 'ink':
+    import pypdfium2 as pdfium
+    pdf_path = Path(sys.argv[2]); page_index = int(sys.argv[3]); scale = float(sys.argv[4]) if len(sys.argv) > 4 else 2.0
+    with pdfium.PdfDocument(str(pdf_path)) as doc:
+        page = doc[page_index]
+        W, H = page.get_size()
+        img = page.render(scale=scale).to_pil().convert('RGB')
+    w, h = img.size; px = img.load(); band = int(float(sys.argv[5]) * scale) if len(sys.argv) > 5 else int(55 * scale)
+    def dark(x0, y0, x1, y1):
+        n = 0
+        for y in range(max(0, y0), min(h, y1)):
+            for x in range(max(0, x0), min(w, x1)):
+                r, g, b = px[x, y]
+                if r < 120 and g < 120 and b < 120: n += 1
+        return n
+    corners = {'tl': dark(0, 0, band, band), 'tr': dark(w - band, 0, w, band), 'bl': dark(0, h - band, band, h), 'br': dark(w - band, h - band, w, h)}
+    xs = []; ys = []
+    for y in range(h):
+        for x in range(w):
+            r, g, b = px[x, y]
+            if r < 120 and g < 120 and b < 120: xs.append(x); ys.append(y)
+    bbox = [min(xs), min(ys), max(xs), max(ys)] if xs else None
+    print(json.dumps({'width': W, 'height': H, 'imgWidth': w, 'imgHeight': h, 'corners': corners, 'bbox': bbox}))
+elif mode == 'docx-check':
+    from docx import Document
+    docx_path = Path(sys.argv[2]); manifest = json.loads(Path(sys.argv[3]).read_text(encoding='utf-8'))
+    d = Document(str(docx_path))
+    table = d.tables[0]
+    rows = [[cell.text for cell in row.cells] for row in table.rows]
+    shapes = [{'widthCm': round(shape.width.cm, 4), 'heightCm': round(shape.height.cm, 4)} for shape in d.inline_shapes]
+    xml = zipfile.ZipFile(str(docx_path)).read('word/document.xml').decode('utf-8')
+    rels = zipfile.ZipFile(str(docx_path)).read('word/_rels/document.xml.rels').decode('utf-8')
+    import re
+    rel_map = dict(re.findall(r'Id="([^"]+)"[^>]*Target="([^"]+)"', rels))
+    blips = re.findall(r'<a:blip[^>]*r:embed="([^"]+)"', xml)
+    embedded = []
+    with zipfile.ZipFile(str(docx_path)) as z:
+        for rid in blips:
+            target = rel_map.get(rid, '')
+            name = 'word/' + target if not target.startswith('/') else target[1:]
+            if name in z.namelist():
+                embedded.append(hashlib.sha256(z.read(name)).hexdigest())
+    print(json.dumps({'rows': rows, 'shapes': shapes, 'embedded': embedded, 'tblHeader': xml.count('w:tblHeader'), 'cantSplit': xml.count('w:cantSplit'), 'pageBreakBeforeTrue': xml.count('<w:pageBreakBefore/>') + xml.count('w:pageBreakBefore w:val="true"') + xml.count('w:pageBreakBefore w:val="1"')}))
+elif mode == 'pdf-pages':
+    import pypdfium2 as pdfium
+    with pdfium.PdfDocument(sys.argv[2]) as doc:
+        print(json.dumps({'count': len(doc), 'texts': [doc[i].get_textpage().get_text_bounded() for i in range(len(doc))]}))
+`
+    const checker = join(tmp, 'checker.py')
+    writeFileSync(checker, checkerScript, 'utf8')
+    const check = (mode, ...args) => {
+      const run = pyRun([checker, mode, ...args])
+      assert.equal(run.status, 0, 'checker ' + mode + ': ' + run.stderr)
+      return JSON.parse(run.stdout.trim().split(/\r?\n/).at(-1))
+    }
+    const base64 = path => readFileSync(path).toString('base64')
+
+    /* ---------- ① 三份 2/3/1 页合成 PDF 从 C0008 连续到 C0013；预览→生成；原件字节不变 ---------- */
+    const sourceFiles = ['two.pdf', 'three.pdf', 'one.pdf']
+    const sourceHashes = Object.fromEntries(sourceFiles.map(name => [name, sha(readFileSync(join(fx, name)))]))
+    const listJson = join(fx, 'sources.json')
+    writeFileSync(listJson, JSON.stringify({
+      sources: sourceFiles.map((name, index) => ({ path: name, sourceFid: ['ev_1', 'ev_2', 'ev_3'][index], revision: sourceHashes[name] })),
+    }), 'utf8')
+    const previewDir = join(fx, 'preview-out'); mkdirSync(previewDir)
+    const preview = batesCli(['--input', listJson, '--prefix', 'C', '--digits', '4', '--start', '8', '--output-dir', previewDir, '--preview-only'])
+    assert.equal(preview.code, 0, '预览号段退出 0：' + preview.stderr)
+    assert.equal(preview.payload.status, 'ok')
+    assert.equal(preview.payload.previewOnly, true)
+    assert.deepEqual(preview.payload.params, { prefix: 'C', digits: 4, start: 8, area: 'BOTTOM_RIGHT', horizontal: 15, vertical: 15, fontSize: 12 }, '默认参数全部显式：区域右下/偏移15/字号12')
+    assert.deepEqual(preview.payload.items.map(item => item.bates), ['C0008', 'C0009', 'C0010', 'C0011', 'C0012', 'C0013'], '预览号段 C0008-C0013')
+    assert.deepEqual(preview.payload.items.map(item => item.sourceFid), ['ev_1', 'ev_1', 'ev_2', 'ev_2', 'ev_2', 'ev_3'], 'Bates 清单按 ev_ID 回源（不冒称唯一 ID）')
+    assert.equal(readdirSync(previewDir).length, 0, '预览不落产物文件')
+    const outDir = join(fx, 'out-one'); mkdirSync(outDir)
+    const first = batesCli(['--input', listJson, '--prefix', 'C', '--digits', '4', '--start', '8', '--output-dir', outDir])
+    assert.equal(first.code, 0, 'bates 生成退出 0：' + first.stderr)
+    assert.equal(first.payload.status, 'ok')
+    assert.deepEqual(first.payload.documents.map(doc => [doc.sourceFid, doc.firstBates, doc.lastBates, doc.pageCount]),
+      [['ev_1', 'C0008', 'C0009', 2], ['ev_2', 'C0010', 'C0012', 3], ['ev_3', 'C0013', 'C0013', 1]], '三份连续编号 C0008–C0013 且逐件对齐')
+    assert.equal(first.payload.items.length, 6)
+    let expectedLabels = ['C0008', 'C0009', 'C0010', 'C0011', 'C0012', 'C0013']
+    for (const [index, item] of first.payload.items.entries()) {
+      assert.equal(item.bates, expectedLabels[index])
+      assert.equal(item.sourcePage, [1, 2, 1, 2, 3, 1][index])
+      assert.ok(existsSync(item.outPath), '逐页清单 outPath 实存: ' + item.outPath)
+      assert.equal(item.revision, sourceHashes[sourceFiles[Math.floor([0, 0, 1, 1, 1, 2][index])]])
+    }
+    for (const [index, doc] of first.payload.documents.entries()) {
+      const report = check('bates-check', doc.outPath, JSON.stringify(null))
+      assert.ok(report.hasBatesFont, '输出嵌入随包 NotoSansSC 字体: ' + doc.outPath)
+      const labels = first.payload.items.filter(item => item.outPath === doc.outPath).map(item => item.bates)
+      report.pages.forEach((text, pageIndex) => {
+        assert.ok(text.includes(labels[pageIndex]), '逐页核对 ' + doc.outPath + ' 第' + (pageIndex + 1) + '页含 ' + labels[pageIndex] + '，实际: ' + text.replace(/\s+/g, ' '))
+      })
+      assert.ok(report.pages[0].includes(['第一件第1页', '第二件第1页', '第三件第1页'][index]) || report.pages[0].includes(['第一件', '第二件', '第三件'][index]), '原文字保留可读')
+    }
+    for (const name of sourceFiles) {
+      assert.equal(sha(readFileSync(join(fx, name))), sourceHashes[name], '源件字节不变: ' + name)
+    }
+    console.log('PASS P01-W15 ① 三份 2/3/1 页 PDF 连续 C0008-C0013、默认参数、逐页清单与原件字节不变')
+
+    /* ---------- ② 90/270 旋转、非零 CropBox、中文前缀「京朝」与样式可见 ---------- */
+    const rotOut = join(fx, 'rot-out'); mkdirSync(rotOut)
+    const rotSourceHash = sha(readFileSync(join(fx, 'rot.pdf')))
+    const rotRun = batesCli(['--input', join(fx, 'rot.pdf'), '--prefix', '京朝', '--digits', '4', '--start', '1', '--area', 'BOTTOM_RIGHT', '--output-dir', rotOut])
+    assert.equal(rotRun.code, 0, '旋转/CropBox/中文前缀 bates 退出 0：' + rotRun.stderr)
+    assert.equal(rotRun.payload.status, 'ok')
+    const rotOutPath = rotRun.payload.documents[0].outPath
+    const rotReport = check('bates-check', rotOutPath, 'null')
+    assert.ok(rotReport.hasBatesFont, '中文前缀走随包 NotoSansSC（非默认 Helvetica）')
+    assert.deepEqual(rotReport.pages.map(text => text.match(/京朝\d{4}/)?.[0]), ['京朝0001', '京朝0002', '京朝0003'], '中文前缀正常渲染无丢字（ToUnicode 可提取）')
+    assert.ok(rotReport.pages[0].includes('旋转九十度原文字'), '90 度旋转页原文字仍可读')
+    assert.ok(rotReport.pages[1].includes('旋转二七零裁切文字'), '270 度+裁剪页原文字仍可读')
+    assert.ok(rotReport.pages[2].includes('非零裁剪页原文字'), '非零裁剪页原文字仍可读')
+    assert.ok(rotReport.annots.includes('合成注释保留'), '注释仍保留可读')
+    for (const pageIndex of [0, 1, 2]) {
+      const ink = check('ink', rotOutPath, String(pageIndex), '2', '55')
+      assert.ok(ink.corners.br > 20, '第' + (pageIndex + 1) + '页编号在右下预期角（ink=' + JSON.stringify(ink.corners) + '）')
+      assert.equal(ink.corners.tl, 0, '第' + (pageIndex + 1) + '页左上无编号')
+      assert.equal(ink.corners.tr, 0, '第' + (pageIndex + 1) + '页右上无编号')
+      assert.equal(ink.corners.bl, 0, '第' + (pageIndex + 1) + '页左下无编号')
+    }
+    assert.equal(sha(readFileSync(join(fx, 'rot.pdf'))), rotSourceHash, '旋转/裁剪源件字节不变')
+    // 样式逐项可见：空白页上 default(BR/15/15/12) vs style(TL/40/30/18, prefix 卷, digits 5, start 7)
+    const styleOut = join(fx, 'style-out'); mkdirSync(styleOut)
+    const dflt = batesCli(['--input', join(fx, 'blank.pdf'), '--prefix', 'C', '--digits', '4', '--start', '8', '--output-dir', styleOut])
+    const styled = batesCli(['--input', join(fx, 'blank.pdf'), '--prefix', '卷', '--digits', '5', '--start', '7', '--area', 'TOP_LEFT', '--horizontal', '40', '--vertical', '30', '--font-size', '18', '--output-dir', join(styleOut, 'styled')])
+    assert.equal(dflt.code, 0); assert.equal(styled.code, 0, styled.stderr)
+    const inkDefault = check('ink', dflt.payload.documents[0].outPath, '0', '2', '55')
+    const inkStyled = check('ink', styled.payload.documents[0].outPath, '0', '2', '55')
+    assert.ok(inkDefault.corners.br > 10 && inkDefault.corners.tl === 0, '默认区域右下')
+    assert.ok(inkStyled.corners.tl > 10 && inkStyled.corners.br === 0, '--area TOP_LEFT 改到左上')
+    assert.ok(inkStyled.bbox[1] < inkStyled.imgHeight * 0.3, 'TOP_LEFT 编号位于上半部（垂直偏移 30）')
+    assert.ok(inkDefault.bbox[3] > inkDefault.imgHeight * 0.7, '默认 BOTTOM_RIGHT 编号位于下半部')
+    const styledText = check('bates-check', styled.payload.documents[0].outPath, 'null')
+    assert.ok(styledText.pages[0].includes('卷00007'), '中文前缀+5 位起始 7 可提取')
+    const styledHeight = inkStyled.bbox[3] - inkStyled.bbox[1]
+    const defaultHeight = inkDefault.bbox[3] - inkDefault.bbox[1]
+    assert.ok(styledHeight > defaultHeight, '字号 18 墨迹高度大于默认 12（' + styledHeight + ' > ' + defaultHeight + '）')
+    console.log('PASS P01-W15 ② 旋转/CropBox 编号落预期角、中文前缀无丢字、原文字/注释保留、区域/偏移/字号可见')
+
+    /* ---------- 坏 PDF 逐件错误 + 同名输出第二次具名拒绝 ---------- */
+    const mixedList = join(fx, 'mixed.json')
+    writeFileSync(mixedList, JSON.stringify({ sources: [
+      { path: 'two.pdf', sourceFid: 'ev_1', revision: sourceHashes['two.pdf'] },
+      { path: 'bad.pdf', sourceFid: 'ev_bad', revision: 'rev-bad' },
+      { path: 'one.pdf', sourceFid: 'ev_3', revision: sourceHashes['one.pdf'] },
+    ] }))
+    const mixedOut = join(fx, 'mixed-out')
+    const mixed = batesCli(['--input', mixedList, '--prefix', 'C', '--digits', '4', '--start', '8', '--output-dir', mixedOut])
+    assert.equal(mixed.code, 1, '含坏 PDF 退出 1（不冒充全成功）')
+    assert.equal(mixed.payload.status, 'partial')
+    assert.deepEqual(mixed.payload.errors.map(row => [row.sourceFid, row.code]), [['ev_bad', 'PDF_BATES_FAILED']], '坏 PDF 逐件错误具名')
+    assert.deepEqual(mixed.payload.items.map(item => [item.sourceFid, item.sourcePage, item.bates]), [['ev_1', 1, 'C0008'], ['ev_1', 2, 'C0009'], ['ev_3', 1, 'C0010']], '坏件两侧可用部分仍连续编号')
+    assert.equal(mixed.payload.documents.find(doc => doc.sourceFid === 'ev_bad').ok, false)
+    assert.equal(mixed.payload.documents.filter(doc => doc.ok).length, 2)
+    assert.ok(!existsSync(join(mixedOut, 'bad-C0010-C0010.pdf')))
+    const hashesAfterMixed = Object.fromEntries(sourceFiles.map(name => [name, sha(readFileSync(join(fx, name)))]))
+    assert.deepEqual(hashesAfterMixed, sourceHashes, '坏件混入后全部源件字节不变')
+    const firstOutHashes = Object.fromEntries(first.payload.documents.map(doc => [doc.outPath, sha(readFileSync(doc.outPath))]))
+    const twice = batesCli(['--input', listJson, '--prefix', 'C', '--digits', '4', '--start', '8', '--output-dir', outDir])
+    assert.equal(twice.code, 1, '同名输出第二次退出 1')
+    assert.equal(twice.payload.status, 'error')
+    assert.equal(twice.payload.errors.length, 3)
+    assert.ok(twice.payload.errors.every(row => row.code === 'PDF_OUTPUT_EXISTS'), '同名输出第二次逐件 PDF_OUTPUT_EXISTS 具名拒绝: ' + JSON.stringify(twice.payload.errors.map(e => e.code)))
+    assert.equal(twice.payload.items.length, 0)
+    for (const [path, digest] of Object.entries(firstOutHashes)) assert.equal(sha(readFileSync(path)), digest, '已存在输出未被覆盖: ' + path)
+    console.log('PASS P01-W15 坏 PDF 逐件错误/可用部分连续编号、同名输出第二次具名拒绝且不覆盖')
+
+    /* ---------- ④ 文档清单：四组合成源、三级归组、逐源回链、分类遗漏/未知拒完成 ---------- */
+    const orgOut = join(tmp, 'org-out'); mkdirSync(orgOut)
+    const prepRun = orgCli([orgClean, '--prepare-only', '--manifest', join(orgOut, 'manifest-prepared.json')])
+    assert.equal(prepRun.code, 0, 'prepare-only 退出 0：' + prepRun.stderr)
+    const prep = prepRun.payload
+    assert.equal(prep.status, 'awaiting-classification', '含未规范命名材料时 prepare-only 状态 awaiting-classification')
+    assert.deepEqual(prep.errors, [])
+    assert.equal(prep.source_count, 6, '合成源四组：目录A两件/目录B同名、根纯数字名、有语义文件名、长页 PDF')
+    const cand = Object.fromEntries(prep.classification_candidates.map(row => [row.source_relative, row]))
+    assert.equal(cand['12345.png']?.requires_image_recognition, true, '根纯数字名必须内容归组')
+    assert.equal(cand['12345.png']?.grouping_basis, 'image')
+    assert.equal(cand['买卖合同扫描件.jpg']?.grouping_basis, 'filename', '有语义文件名按名归组')
+    assert.equal(cand['长页卷宗.pdf']?.grouping_basis, 'filename')
+    assert.ok(prep.classification_candidates.every(row => row.sourceFid && row.revision), '候选逐源带 sourceFid+revision 回链')
+    assert.ok(prep.sources.every(row => row.sourceFid && row.revision && row.source_relative), 'manifest.sources 逐源可回链')
+    const directoryGroups = prep.groups.filter(group => group.source_type === 'directory').map(group => group.name).sort()
+    assert.deepEqual(directoryGroups, ['目录：目录A', '目录：目录B'], '子目录两级归组建议（三级=子目录/文件名/内容）')
+    assert.ok(prep.groups.some(group => group.source_type === 'filename-classification'))
+    assert.ok(prep.groups.some(group => group.source_type === 'content-classification'))
+    // 分类遗漏：不传 classification 直接完成 → partial 且不产 DOCX
+    const missingRun = orgCli([orgClean, '--output', join(orgOut, 'missing.docx'), '--manifest', join(orgOut, 'manifest-missing.json')])
+    assert.equal(missingRun.code, 2, '分类遗漏拒最终完成')
+    assert.equal(missingRun.payload.status, 'partial')
+    assert.ok(missingRun.payload.errors.some(row => row.code === 'classification_incomplete'), '分类遗漏错误具名')
+    assert.ok(!existsSync(join(orgOut, 'missing.docx')), '分类遗漏不产最终 DOCX')
+    // 分类缺失（只给 filename 项）→ partial
+    const filenameOnly = prep.classification_candidates.filter(row => !row.requires_image_recognition).map(row => ({
+      source_relative: row.source_relative, group: row.group, grouping_basis: row.grouping_basis, name_hint: row.name_hint,
+    }))
+    writeFileSync(join(orgOut, 'cls-missing.json'), JSON.stringify({ classifications: filenameOnly }))
+    const incompleteRun = orgCli([orgClean, '--output', join(orgOut, 'incomplete.docx'), '--classification', join(orgOut, 'cls-missing.json'), '--manifest', join(orgOut, 'manifest-incomplete.json')])
+    assert.equal(incompleteRun.code, 2)
+    assert.equal(incompleteRun.payload.status, 'partial')
+    assert.ok(incompleteRun.payload.errors.some(row => row.code === 'classification_incomplete' && row.error.includes('12345.png')), '遗漏未规范命名材料分类具名')
+    assert.ok(!existsSync(join(orgOut, 'incomplete.docx')))
+    // 未知 source → partial
+    const unknownList = prep.classification_candidates.map(row => ({
+      source_relative: row.source_relative, group: row.group || (row.requires_image_recognition ? '身份材料' : row.name_hint), grouping_basis: row.grouping_basis, name_hint: row.name_hint,
+      ...(row.requires_image_recognition ? { document_type: '身份证', content_summary: '合成身份页', confidence: '高' } : {}),
+    }))
+    unknownList.push({ source_relative: '不存在的来源.pdf', group: '伪造组', grouping_basis: 'filename', name_hint: '伪造组' })
+    writeFileSync(join(orgOut, 'cls-unknown.json'), JSON.stringify({ classifications: unknownList }))
+    const unknownRun = orgCli([orgClean, '--output', join(orgOut, 'unknown.docx'), '--classification', join(orgOut, 'cls-unknown.json'), '--manifest', join(orgOut, 'manifest-unknown.json')])
+    assert.equal(unknownRun.code, 2)
+    assert.equal(unknownRun.payload.status, 'partial')
+    assert.ok(unknownRun.payload.errors.some(row => row.code === 'classification_unknown'), '未知 source 拒最终完成具名')
+    assert.ok(!existsSync(join(orgOut, 'unknown.docx')))
+    // 合法分类 + 律师改组（把目录A/同名.pdf 改到律师改组卷）→ 生成 DOCX 与 manifest
+    const goodClassification = prep.classification_candidates.map(row => ({
+      source_relative: row.source_relative, group: row.group || (row.requires_image_recognition ? '身份材料' : row.name_hint), grouping_basis: row.grouping_basis, name_hint: row.name_hint,
+      ...(row.requires_image_recognition ? { document_type: '身份证', content_summary: '合成身份页', confidence: '高' } : {}),
+    }))
+    goodClassification.push({ source_relative: '目录A/同名.pdf', group: '律师改组卷', grouping_basis: 'filename', name_hint: '律师改组卷' })
+    writeFileSync(join(orgOut, 'cls-good.json'), JSON.stringify({ classifications: goodClassification }))
+    const docxPath = join(orgOut, 'document_list.docx')
+    const genRun = orgCli([orgClean, '--output', docxPath, '--classification', join(orgOut, 'cls-good.json'), '--manifest', join(orgOut, 'manifest.json')])
+    assert.equal(genRun.code, 0, '文档清单生成退出 0：' + genRun.stderr)
+    const orgManifest = genRun.payload
+    assert.equal(orgManifest.status, 'ready')
+    assert.deepEqual(orgManifest.errors, [])
+    assert.equal(orgManifest.image_count, 9, '9 张材料页图（目录A 1 + 目录B 1 + 语义名 1 + 数字名 1 + 长页 4）')
+    assert.equal(orgManifest.group_count, 6)
+    assert.equal(orgManifest.physicalPageCount, 10, '总表 1 页 + 9 张一页一图 = 10 物理页')
+    const groupByName = Object.fromEntries(orgManifest.groups.map(group => [group.name, group]))
+    assert.ok(groupByName['律师改组卷'], '律师可改组：目录A/同名.pdf 改入律师改组卷')
+    assert.equal(groupByName['目录：目录A'].images.length, 1)
+    assert.equal(groupByName['身份材料'].images[0].source_relative, '12345.png')
+    const longGroup = groupByName['长页卷宗']
+    assert.deepEqual(longGroup.images.map(image => [image.page_index, image.long_segment_index]),
+      [[1, 1], [1, 2], [2, 1], [2, 2]], '⑤ 2 页 PDF 每页切 2 段最终顺序严格 p1s1,p1s2,p2s1,p2s2')
+    assert.equal(longGroup.materialPageStart, 6); assert.equal(longGroup.materialPageEnd, 9)
+    assert.equal(longGroup.physicalPageStart, 7); assert.equal(longGroup.physicalPageEnd, 10)
+    assert.equal(orgManifest.pageMapping.length, 9)
+    for (const row of orgManifest.pageMapping) {
+      assert.ok(row.sourceFid && row.revision && row.source_relative, 'pageMapping 逐页回链 sourceFid+revision')
+    }
+    // 同名不同目录不覆盖：目录A/同名.pdf 与 目录B/同名.pdf 各自独立转换路径与输出图
+    const sameNameA = orgManifest.sources.find(row => row.source_relative === '目录A/同名.pdf')
+    const sameNameB = orgManifest.sources.find(row => row.source_relative === '目录B/同名.pdf')
+    assert.ok(sameNameA && sameNameB && sameNameA.sourceFid !== sameNameB.sourceFid)
+    assert.ok(sameNameA.images[0].path !== sameNameB.images[0].path, '同名不同目录转换图路径不同不覆盖')
+    assert.ok(existsSync(sameNameA.images[0].path) && existsSync(sameNameB.images[0].path))
+    // DOCX 结构：总表 6 列含材料页/物理页、表头重复、逐图一页不拉伸不裁字、内嵌图序与 manifest 顺序一致
+    const docxReport = check('docx-check', docxPath, join(orgOut, 'manifest.json'))
+    assert.deepEqual(docxReport.rows[0], ['组序', '组名', '图片数', '材料页', '物理页', '备注'], '总表固定版式 6 列（材料编页+物理页映射）')
+    assert.equal(docxReport.rows.length, 7, '总表 1 表头 + 6 组')
+    const longRow = docxReport.rows.find(row => row[1] === '长页卷宗')
+    assert.deepEqual([longRow[2], longRow[3], longRow[4]], ['4', '第6-9页', '第7-10页'], '目录页码解释为材料编页并给实际物理页映射')
+    assert.equal(docxReport.tblHeader, 1, '长总表表头行可跨页重复')
+    assert.equal(docxReport.pageBreakBeforeTrue, 9, '每组首图与组名同行，后续每图一页（9 处分页）')
+    assert.equal(docxReport.embedded.length, 9, 'DOCX 内嵌 9 图')
+    assert.deepEqual(docxReport.embedded, orgManifest.pageMapping.map(row => sha(readFileSync(row.path))), 'DOCX 内嵌图顺序与 manifest pageMapping（p1s1,p1s2,p2s1,p2s2）一一一致')
+    for (const [index, shape] of docxReport.shapes.entries()) {
+      const origin = orgManifest.pageMapping[index]
+      const img = pyRun(['-c', 'import sys,json;from PIL import Image\nwith Image.open(sys.argv[1]) as im: print(json.dumps(im.size))', origin.path])
+      const [pw, ph] = JSON.parse(img.stdout.trim().split(/\r?\n/).at(-1))
+      const ratio = pw / ph
+      assert.ok(Math.abs(shape.widthCm / shape.heightCm - ratio) < 0.01, '不拉伸：内嵌比=原图比 ' + shape.widthCm + 'x' + shape.heightCm + ' vs ' + pw + 'x' + ph)
+      assert.ok(shape.widthCm <= 17.75 && shape.heightCm <= 23.65, '不超版心（不裁字）: ' + JSON.stringify(shape))
+    }
+    // 真实 LibreOffice 渲染核对物理页映射
+    const soffice = process.env.JUSCITE_SOFFICE || 'C:/Program Files/LibreOffice/program/soffice.com'
+    assert.ok(existsSync(soffice), 'LibreOffice 可执行存在：' + soffice)
+    const loProfile = join(orgOut, 'lo-profile'); mkdirSync(loProfile)
+    const loRun = spawnSync(soffice, ['--headless', '--nologo', '--norestore', '--nodefault', '--nolockcheck',
+      '-env:UserInstallation=file:///' + loProfile.replace(/\\/g, '/'), '--convert-to', 'pdf', '--outdir', orgOut, docxPath],
+      { encoding: 'utf8', timeout: 120000, windowsHide: true })
+    assert.ok(existsSync(join(orgOut, 'document_list.pdf')), 'LibreOffice 渲染 DOCX 成 PDF：' + (loRun.stderr || loRun.stdout).slice(-300))
+    const rendered = check('pdf-pages', join(orgOut, 'document_list.pdf'))
+    const compact = text => String(text || '').replace(/\s+/g, '')
+    assert.equal(rendered.count, 10, '真实渲染物理页数 = manifest.physicalPageCount(10)')
+    assert.ok(compact(rendered.texts[0]).includes('文档清单') && compact(rendered.texts[0]).includes('第7-10页'), '总表第 1 页含材料页/物理页列: ' + compact(rendered.texts[0]).slice(0, 100))
+    assert.ok(compact(rendered.texts[1]).includes('目录：目录') && compact(rendered.texts[6]).includes('长页卷宗'), '组首页物理页序与映射一致（组1=2, 长页卷宗=7）')
+    console.log('PASS P01-W15 ④ 文档清单三级归组/manifest 回链/遗漏与未知拒完成/律师改组/物理页映射（LO 实测 10 页）')
+
+    /* ---------- ⑥ 损坏图 + 转换失败：保可用部分、errors/状态准确 ---------- */
+    const partOut = join(tmp, 'part-out'); mkdirSync(partOut)
+    const partPrep = orgCli([orgPartial, '--prepare-only', '--manifest', join(partOut, 'prep.json')])
+    assert.equal(partPrep.code, 2, '含坏件 prepare-only 退出 2')
+    assert.equal(partPrep.payload.status, 'partial', '含坏件 prepare-only 状态 partial（不假 awaiting 成功）')
+    const partErrors = partPrep.payload.errors.map(row => [row.code, row.source_relative])
+    assert.ok(partErrors.some(row => row[0] === 'conversion_failed' && row[1] === '打不开.pdf'), '转换失败件具名: ' + JSON.stringify(partErrors))
+    assert.ok(partErrors.some(row => row[0] === 'conversion_failed' && row[1] === '损坏图.png'), '损坏图具名: ' + JSON.stringify(partErrors))
+    const partCls = partPrep.payload.classification_candidates.map(row => ({
+      source_relative: row.source_relative, group: row.group || (row.requires_image_recognition ? '身份材料' : row.name_hint), grouping_basis: row.grouping_basis, name_hint: row.name_hint,
+      ...(row.requires_image_recognition ? { document_type: '身份证', content_summary: '合成身份页', confidence: '高' } : {}),
+    }))
+    writeFileSync(join(partOut, 'cls.json'), JSON.stringify({ classifications: partCls }))
+    const partDocx = join(partOut, 'partial.docx')
+    const partRun = orgCli([orgPartial, '--output', partDocx, '--classification', join(partOut, 'cls.json'), '--manifest', join(partOut, 'manifest.json')])
+    assert.equal(partRun.code, 2, '含坏件最终生成退出 2（partial）')
+    assert.equal(partRun.payload.status, 'partial')
+    assert.equal(partRun.payload.image_count, 9, '仍保可用部分 9 图')
+    assert.ok(existsSync(partDocx), '可用部分仍产出 DOCX')
+    assert.deepEqual(partRun.payload.errors.map(row => row.source_relative).sort(), ['打不开.pdf', '损坏图.png'].sort(), 'errors 精确列出两坏件且不误报好件')
+    const partDocxReport = check('docx-check', partDocx, join(partOut, 'manifest.json'))
+    assert.equal(partDocxReport.embedded.length, 9, 'partial DOCX 仍嵌 9 图')
+    console.log('PASS P01-W15 ⑥ 损坏图/转换失败保可用部分、errors 与 partial 状态准确')
+
+    /* ---------- 长总表跨页物理页码可核（50 组 → 总表跨 5 页，物理页 55） ---------- */
+    const longOut = join(tmp, 'long-out'); mkdirSync(longOut)
+    const longDocx = join(longOut, 'long.docx')
+    const longRun = orgCli([longSrc, '--output', longDocx, '--manifest', join(longOut, 'manifest.json')])
+    assert.equal(longRun.code, 0, '50 组目录生成退出 0：' + longRun.stderr)
+    const longManifest = longRun.payload
+    assert.equal(longManifest.status, 'ready')
+    assert.equal(longManifest.group_count, 50)
+    assert.ok(longManifest.summaryPages > 1, '长总表跨页（summaryPages=' + longManifest.summaryPages + '）')
+    assert.equal(longManifest.physicalPageCount, longManifest.summaryPages + 50, '物理页=总表页+每组一页')
+    assert.equal(longManifest.summaryRowPages.length, 51, '总表每行所在物理页可核')
+    const longRowPages = Array.from({ length: longManifest.summaryPages }, (_, i) => i + 1)
+    assert.ok(longRowPages.every(page => longManifest.summaryRowPages.includes(page)), 'summaryRowPages 覆盖每张总表页')
+    const longLoProfile = join(longOut, 'lo-profile'); mkdirSync(longLoProfile)
+    spawnSync(soffice, ['--headless', '--nologo', '--norestore', '--nodefault', '--nolockcheck',
+      '-env:UserInstallation=file:///' + longLoProfile.replace(/\\/g, '/'), '--convert-to', 'pdf', '--outdir', longOut, longDocx],
+      { encoding: 'utf8', timeout: 120000, windowsHide: true })
+    assert.ok(existsSync(join(longOut, 'long.pdf')), '长总表 DOCX 经 LibreOffice 渲染')
+    const longRendered = check('pdf-pages', join(longOut, 'long.pdf'))
+    assert.equal(longRendered.count, longManifest.physicalPageCount, '长总表真实渲染页数=' + longManifest.physicalPageCount + ' 与 manifest 物理页映射一致')
+    const lastGroup = longManifest.groups.at(-1)
+    assert.ok(longRendered.texts[lastGroup.physicalPageStart - 1].includes(lastGroup.name.replace('组', '组 ')) || longRendered.texts[lastGroup.physicalPageStart - 1].includes(lastGroup.name), '末组物理页页首为末组组名')
+    console.log('PASS P01-W15 长总表跨页物理页码可核（总表 ' + longManifest.summaryPages + ' 页，总 ' + longManifest.physicalPageCount + ' 页，LO 实测一致）')
+
+    /* ---------- 工具面 + 路由面：document_skill_execute(bates/document-list)、exec.signal、exportsDir 边界、docs 登记 ---------- */
+    const docsApi = (path, body) => rig.request(path, body, 'docs')
+    const exportsRoot = resolve(rig.root, 'exports')
+    assert.ok(existsSync(exportsRoot), 'docs exportsDir 已就绪: ' + exportsRoot)
+    const batesSources = sourceFiles.map(name => ({ name, contentBase64: base64(join(fx, name)) }))
+    const routePreview = await docsApi('/bates', { action: 'preview', sources: batesSources, params: { prefix: 'C', digits: 4, start: 8 } })
+    assert.equal(routePreview.status, 200)
+    assert.equal(routePreview.body.ok, true, brief(routePreview.body))
+    assert.equal(routePreview.body.status, 'ok')
+    assert.deepEqual(routePreview.body.documents.map(doc => [doc.firstBates, doc.lastBates]), [['C0008', 'C0009'], ['C0010', 'C0012'], ['C0013', 'C0013']])
+    assert.equal(routePreview.body.items.length, 6)
+    const routeGenerate = await docsApi('/bates', { action: 'generate', sources: batesSources, params: { prefix: 'C', digits: 4, start: 8 } })
+    assert.equal(routeGenerate.status, 200)
+    assert.equal(routeGenerate.body.status, 'ok')
+    assert.equal(routeGenerate.body.ok, true)
+    for (const doc of routeGenerate.body.documents) {
+      assert.ok(doc.outPath.startsWith(exportsRoot), 'Bates 产物限受控 exportsDir: ' + doc.outPath)
+      assert.ok(existsSync(doc.outPath))
+    }
+    const routeTwice = await docsApi('/bates', { action: 'generate', sources: batesSources, params: { prefix: 'C', digits: 4, start: 8 } })
+    assert.equal(routeTwice.body.status, 'error')
+    assert.ok(routeTwice.body.errors.length === 3 && routeTwice.body.errors.every(row => row.code === 'PDF_OUTPUT_EXISTS'), '路由同名输出第二次具名拒绝')
+    // exec.signal / exec 注入：真实 document_skill_execute 工具（经 office python + skill_runner）
+    const docsTool = rig.host.moduleHost().toolsOf('juscite.bridge.juscite-docs').find(tool => tool.name === 'document_skill_execute')
+    assert.ok(docsTool, 'document_skill_execute 工具已注册')
+    rig.store.createThread({ id: 'p15-thread', title: '合成 P01-W15', mode: 'agent', status: 'idle' })
+    rig.store.createTurn({ id: 'p15-turn', thread_id: 'p15-thread', status: 'running' })
+    const toolExec = { mode: 'agent', threadId: 'p15-thread', turnId: 'p15-turn', callId: 'p15-call', workspace: rig.root }
+    const runTool = (args, extra = {}) => docsTool.run(args, { ...toolExec, ...extra, callId: randomUUID() })
+    const toolOutDir = join(exportsRoot, 'bates', 'tool-run')
+    const toolBates = await runTool({ kind: 'pdf', operation: 'bates', args: ['--input', listJson, '--output-dir', toolOutDir, '--prefix', 'K', '--digits', '4', '--start', '1'] }, toolExec)
+    assert.notEqual(toolBates.isError, true, '工具 bates 全成功: ' + brief(toolBates))
+    assert.equal(toolBates.status, 'ok')
+    assert.deepEqual(toolBates.items.map(item => item.bates), ['K0001', 'K0002', 'K0003', 'K0004', 'K0005', 'K0006'])
+    assert.ok(toolBates.documents.every(doc => doc.outPath.startsWith(exportsRoot) && existsSync(doc.outPath)))
+    const toolOutside = await runTool({ kind: 'pdf', operation: 'bates', args: ['--input', listJson, '--output-dir', join(rig.root, 'outside-bates')] }, toolExec)
+    assert.equal(toolOutside.isError, true, 'exportsDir 外产物路径被拒')
+    assert.match(String(toolOutside.error || ''), /exportsDir/, 'exportsDir 边界错误具名: ' + toolOutside.error)
+    assert.ok(!existsSync(join(rig.root, 'outside-bates')))
+    const aborter = new AbortController()
+    const abortedCall = docsTool.run({ kind: 'pdf', operation: 'bates', args: ['--input', listJson, '--output-dir', join(exportsRoot, 'bates', 'aborted'), '--prefix', 'Z', '--digits', '4', '--start', '1'] }, { ...toolExec, callId: randomUUID(), signal: aborter.signal })
+    aborter.abort()
+    let abortedError = null, abortedResult = null
+    try { abortedResult = await abortedCall } catch (error) { abortedError = error }
+    assert.ok(abortedError || abortedResult?.isError === true, '取消已传 exec.signal（取消即报错）')
+    assert.match(String(abortedError?.message || abortedResult?.error || ''), /取消|cancelled|aborted/i, '取消具名: ' + brief(abortedError || abortedResult))
+    assert.ok(!existsSync(join(exportsRoot, 'bates', 'aborted')) || readdirSync(join(exportsRoot, 'bates', 'aborted')).length === 0, '取消前检查：未启动不留产物')
+    const lateAbort = new AbortController()
+    const lateCall = docsTool.run({ kind: 'pdf', operation: 'bates', args: ['--input', listJson, '--output-dir', join(exportsRoot, 'bates', 'late-abort'), '--prefix', 'Z', '--digits', '4', '--start', '1'] }, { ...toolExec, callId: randomUUID(), signal: lateAbort.signal })
+    await wait(25)
+    lateAbort.abort()
+    let lateError = null, lateResult = null
+    try { lateResult = await lateCall } catch (error) { lateError = error }
+    assert.ok(lateError || lateResult?.isError === true, '运行中取消也真实中止并报错')
+    assert.match(String(lateError?.message || lateResult?.error || ''), /取消|cancelled|aborted/i, '运行中取消具名: ' + brief(lateError || lateResult))
+    assert.ok(!existsSync(join(exportsRoot, 'bates', 'late-abort')) || readdirSync(join(exportsRoot, 'bates', 'late-abort')).length === 0, '取消后不留半截产物')
+    // 文档清单路由：prepare（归组建议）→ generate（生成 DOCX 并登记 docs 版本）
+    const orgFiles = []
+    const addOrgFile = (root, relative) => orgFiles.push({ relative, contentBase64: base64(join(root, relative)) })
+    for (const relative of ['目录A/甲文档.pdf', '目录A/同名.pdf', '目录B/同名.pdf', '12345.png', '买卖合同扫描件.jpg', '长页卷宗.pdf']) addOrgFile(orgClean, relative)
+    const prepRoute = await docsApi('/document-list/prepare', { files: orgFiles })
+    assert.equal(prepRoute.status, 200)
+    assert.equal(prepRoute.body.ok, true, brief(prepRoute.body))
+    assert.equal(prepRoute.body.status, 'awaiting-classification')
+    assert.ok(prepRoute.body.workId && prepRoute.body.classificationCandidates.length === 3, '路由 prepare 返回归组建议候选与 workId')
+    const routeClassification = prepRoute.body.classificationCandidates.map(row => ({
+      source_relative: row.source_relative, group: row.group || (row.requires_image_recognition ? '身份材料' : row.name_hint), grouping_basis: row.grouping_basis, name_hint: row.name_hint,
+      ...(row.requires_image_recognition ? { document_type: '身份证', content_summary: '合成身份页', confidence: '高' } : {}),
+    }))
+    const genRoute = await docsApi('/document-list/generate', { workId: prepRoute.body.workId, classifications: routeClassification })
+    assert.equal(genRoute.status, 200)
+    assert.equal(genRoute.body.ok, true, brief(genRoute.body))
+    assert.equal(genRoute.body.status, 'ready')
+    assert.ok(genRoute.body.documentId && genRoute.body.revision === 1, '生成器产物登记进现 docs 版本: ' + genRoute.body.documentId + ' r' + genRoute.body.revision)
+    assert.equal(genRoute.body.registered, true)
+    const storedDoc = await rig.request('/documents/get?id=' + encodeURIComponent(genRoute.body.documentId))
+    assert.equal(storedDoc.status, 200)
+    assert.equal(storedDoc.body.document.artifact_role, 'deliverable', '登记角色 deliverable')
+    assert.ok(String(storedDoc.body.document.source_of).startsWith('document-list:'), 'source_of 回溯来源: ' + storedDoc.body.document.source_of)
+    assert.ok(/\.docx$/i.test(String(storedDoc.body.document.attachment_path)) && existsSync(storedDoc.body.document.attachment_path), 'DOCX 原字节落库可回读')
+    // 工具面 document-list：经同一 document_skill_execute 工具、产物登记 docs、exportsDir 外被拒
+    const materialRoot = join(exportsRoot, 'doclist-tool-input'); mkdirSync(materialRoot, { recursive: true })
+    for (const relative of ['目录A/甲文档.pdf', '目录B/同名.pdf', '12345.png', '买卖合同扫描件.jpg', '长页卷宗.pdf']) {
+      const target = join(materialRoot, ...relative.split('/'))
+      mkdirSync(dirname(target), { recursive: true })
+      writeFileSync(target, readFileSync(join(orgClean, relative)))
+    }
+    const toolDocOut = join(exportsRoot, 'doclist-tool.docx')
+    const toolCls = join(exportsRoot, 'doclist-tool-cls.json')
+    const toolListPayload = await runTool({ kind: 'docx', operation: 'document-list', args: ['--input', materialRoot, '--output', toolDocOut, '--prepare-only'] }, toolExec)
+    assert.notEqual(toolListPayload.isError, true, '工具 document-list prepare-only 通道可用: ' + brief(toolListPayload))
+    assert.equal(toolListPayload.status, 'awaiting-classification')
+    assert.equal(toolListPayload.classification_candidates.length, 3)
+    writeFileSync(toolCls, JSON.stringify({ classifications: toolListPayload.classification_candidates.map(row => ({
+      source_relative: row.source_relative, group: row.group || (row.requires_image_recognition ? '身份材料' : row.name_hint), grouping_basis: row.grouping_basis, name_hint: row.name_hint,
+      ...(row.requires_image_recognition ? { document_type: '身份证', content_summary: '合成身份页', confidence: '高' } : {}),
+    })) }))
+    const toolDoc = await runTool({ kind: 'docx', operation: 'document-list', args: ['--input', materialRoot, '--output', toolDocOut, '--classification', toolCls] }, toolExec)
+    assert.notEqual(toolDoc.isError, true, '工具 document-list 生成全绿: ' + brief(toolDoc))
+    assert.equal(toolDoc.status, 'ready')
+    assert.equal(toolDoc.registered, true)
+    assert.ok(toolDoc.documentId && existsSync(toolDocOut))
+    assert.ok(String(toolDoc.documentId).length > 3)
+    const toolDocOutside = await runTool({ kind: 'docx', operation: 'document-list', args: ['--input', materialRoot, '--output', join(rig.root, 'outside-doclist.docx')] }, toolExec)
+    assert.equal(toolDocOutside.isError, true, 'document-list 输出到 exportsDir 外被拒')
+    assert.match(String(toolDocOutside.error || ''), /exportsDir/, 'document-list exportsDir 边界错误具名')
+    assert.ok(!existsSync(join(rig.root, 'outside-doclist.docx')))
+    console.log('PASS P01-W15 工具面/路由面：bates 与 document-list 同 worker 通道、exec.signal 取消、exportsDir 边界、docs 版本登记')
+
+    /* ---------- 客户端源与构建产物：docs「卷宗交付物」区 + cases 证据页「Bates 编号」入口 ---------- */
+    const docsClientSource = readFileSync(join(repo, 'plugins/dsh-engine/docs/client/docs-client.js'), 'utf8')
+    const decodeEscapes = text => text.replace(/\\u([0-9a-fA-F]{4})|\\x([0-9a-fA-F]{2})/g, (_, u, x) => String.fromCharCode(parseInt(u ?? x, 16)))
+    const docsClientBuilt = decodeEscapes(readFileSync(join(repo, 'plugins/dsh-engine/docs/client/index.js'), 'utf8'))
+    const casesSource = readFileSync(join(repo, 'plugins/dsh-engine/cases/client/cases-client-source.js'), 'utf8')
+    const casesBuilt = decodeEscapes(readFileSync(join(repo, 'plugins/dsh-engine/cases/client/cases-client.js'), 'utf8'))
+    for (const marker of ['卷宗交付物', 'Bates 编号', '文档清单 DOCX', 'data-docs-bates-generate', 'data-docs-doclist-generate', '预览号段', '显示三级归组建议']) {
+      assert.ok(docsClientSource.includes(marker), 'docs-client 源含「卷宗交付物」区标记: ' + marker)
+      assert.ok(docsClientBuilt.includes(marker), 'docs-client 构建产物含标记: ' + marker)
+    }
+    for (const marker of ['Bates 编号', 'data-cases-bates-generate', 'data-cases-bates-preview', 'data-cases-bates-backfill', 'ev_ID', '证据清单编号列回填']) {
+      assert.ok(casesSource.includes(marker), 'cases-client 源含证据页「Bates 编号」入口标记: ' + marker)
+      assert.ok(casesBuilt.includes(marker), 'cases-client 构建产物含标记: ' + marker)
+    }
+    assert.equal(docsClientBuilt.split('window.__ModuleLoader__.load(').length, 2, 'docs 客户端构建产物单 factory 形态（模块 id @juscite/dsh-docs/client）')
+    assert.equal(casesBuilt.split('window.__ModuleLoader__.load(').length, 2, 'cases 客户端构建产物单 factory 形态（模块 id @juscite/dsh-cases/client）')
+    assert.ok(docsClientBuilt.includes('@juscite/dsh-docs/client') && casesBuilt.includes('@juscite/dsh-cases/client'))
+    assert.ok(!docsClientBuilt.includes('from "react"') && !casesBuilt.includes('from "react"'), 'React 保持宿主 external 不打第二份')
+    console.log('PASS P01-W15 客户端源与构建产物：docs 卷宗交付物区 + cases 证据页 Bates 入口标记齐备、单 factory、React external')
+  } finally {
+    if (oldRoots === undefined) delete process.env.JUSCITE_SKILL_ROOTS
+    else process.env.JUSCITE_SKILL_ROOTS = oldRoots
+    await rig.close()
+  }
+})

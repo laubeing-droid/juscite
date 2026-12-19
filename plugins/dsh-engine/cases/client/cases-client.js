@@ -80972,6 +80972,174 @@ function EvidenceConfirmAction({ row: row9, api: requestApi, onConfirmed }) {
     } })
   );
 }
+function CasesBatesPanel({ caseId, api: api2 } = {}) {
+  const [records, setRecords] = useState21([]);
+  const [lists, setLists] = useState21([]);
+  const [picked, setPicked] = useState21([]);
+  const [form2, setForm] = useState21({ prefix: "", digits: 6, start: 1, area: "BOTTOM_RIGHT", horizontal: 15, vertical: 15, fontSize: 12 });
+  const [busy, setBusy] = useState21(false);
+  const [error, setError] = useState21("");
+  const [result, setResult] = useState21(null);
+  const docsRequest = async (path, body) => {
+    const response = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)("/v1/dsh/plugin-api/api/juscite-docs/" + path, body === void 0 ? "GET" : "POST", body === void 0 ? void 0 : JSON.stringify(body));
+    let value = {};
+    try {
+      value = JSON.parse(response.body);
+    } catch {
+      value = {};
+    }
+    if (!response.ok) throw new Error(value.error || value.message || "Bates \u4EA7\u7269\u8C03\u7528\u5931\u8D25");
+    return value;
+  };
+  const load = async () => {
+    setError("");
+    try {
+      const [recordResult, listResult] = await Promise.all([
+        api2("/evidence-workbench/items", { caseId, action: "list" }),
+        api2("/evidence-lists", { caseId, action: "read" })
+      ]);
+      const recordRows = Array.isArray(recordResult.items) ? recordResult.items : [];
+      setRecords(recordRows);
+      setLists(Array.isArray(listResult.lists) ? listResult.lists : []);
+      setPicked((previous) => previous.filter((id2) => recordRows.some((row9) => row9.id === id2)));
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure));
+    }
+  };
+  useEffect18(() => {
+    void load();
+  }, [caseId]);
+  const move = (index, delta) => {
+    const next = picked.slice();
+    const target = index + delta;
+    if (target < 0 || target >= next.length) return;
+    const [entry] = next.splice(index, 1);
+    next.splice(target, 0, entry);
+    setPicked(next);
+    setResult(null);
+  };
+  const params = () => ({
+    prefix: String(form2.prefix || ""),
+    digits: Number(form2.digits),
+    start: Number(form2.start),
+    area: form2.area,
+    horizontal: Number(form2.horizontal),
+    vertical: Number(form2.vertical),
+    fontSize: Number(form2.fontSize)
+  });
+  const run = async (action) => {
+    if (!picked.length) {
+      setError("\u5148\u6309\u987A\u5E8F\u9009\u62E9\u6E90\u8BC1\u636E\u7248\u672C");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    setResult(null);
+    try {
+      const sources = [];
+      for (const id2 of picked) {
+        const record = records.find((row9) => row9.id === id2);
+        if (!record) throw new Error("\u8BC1\u636E\u8BB0\u5F55\u4E0D\u5B58\u5728\uFF1A" + id2);
+        const original = await api2("/evidence-workbench/items", { caseId, action: "original", id: id2, revision: record.revision });
+        const file2 = original.original || {};
+        if (typeof file2.base64 !== "string" || !file2.base64) throw new Error("\u65E0\u6CD5\u8BFB\u53D6\u539F\u4EF6\uFF1A" + (record.name || id2));
+        sources.push({
+          name: file2.filename || record.name || "evidence.pdf",
+          contentBase64: file2.base64,
+          sourceFid: record.fid || record.sourceId || record.id,
+          revision: record.sourceRevision || record.revision
+        });
+      }
+      const value = await docsRequest("bates", { action, sources, params: params(), caseId });
+      setResult(value);
+      if (value.status !== "ok") setError((value.errors || []).map((row9) => (row9.sourceFid || "") + " " + row9.code + "\uFF1A" + row9.error).join("\uFF1B") || value.error || "Bates \u672A\u5168\u90E8\u5B8C\u6210");
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const batesForEvidence = (materialFid, revision) => {
+    const rows = result && Array.isArray(result.items) ? result.items : [];
+    const matched = rows.filter((row9) => row9.sourceFid === materialFid && (!revision || row9.revision === revision));
+    if (!matched.length) return "";
+    const pages2 = new Map(matched.map((row9) => [row9.sourcePage, row9.bates]));
+    return Array.from(pages2.keys()).sort((a, b) => a - b).map((page3) => pages2.get(page3)).join("\u2013");
+  };
+  return h21(
+    "details",
+    { style: { margin: "12px 0" }, "data-cases-bates": "1", onToggle: (e) => {
+      if (e.currentTarget.open) void load();
+    } },
+    h21("summary", null, "Bates \u7F16\u53F7"),
+    !records.length && h21("p", { style: { color: color.muted } }, "\u672C\u6848\u6682\u65E0\u8BC1\u636E\u8BB0\u5F55\uFF1B\u5148\u5728\u8BC1\u636E\u5DE5\u4F5C\u53F0\u767B\u8BB0\u8BC1\u636E\u540E\u9009\u62E9\u6709\u5E8F\u6E90\u7248\u672C\u3002"),
+    records.length > 0 && h21(
+      "div",
+      null,
+      h21("p", { style: { color: color.muted } }, "\u6309\u8BC1\u636E\u8BB0\u5F55\u9009\u62E9\u6709\u5E8F\u6E90\u7248\u672C\uFF1ABates \u53F7\u53EA\u4F5C\u5377\u5B97\u9875\u7801\uFF0C\u4E0D\u66FF\u4EE3\u8BC1\u636E ev_ID / \u6750\u6599\u552F\u4E00 ID\uFF1B\u539F\u4EF6\u6B63\u6587\u4E0D\u53E6\u5B58\u6750\u6599\u4E3B\u6863\u3002"),
+      records.map((row9) => h21(
+        "label",
+        { key: row9.id, style: { display: "inline-flex", gap: 6, marginRight: 12 } },
+        h21("input", { type: "checkbox", "data-cases-bates-record": row9.id, checked: picked.includes(row9.id), onChange: () => setPicked((ids) => ids.includes(row9.id) ? ids.filter((x) => x !== row9.id) : [...ids, row9.id]) }),
+        (row9.name || row9.id) + " \xB7 ev_ID " + (row9.fid || row9.sourceId || row9.id) + " \xB7 r" + row9.revision
+      )),
+      picked.length > 0 && h21("ol", { "data-cases-bates-order": "1" }, picked.map((id2, index) => {
+        const row9 = records.find((item) => item.id === id2);
+        return h21(
+          "li",
+          { key: id2 },
+          row9?.name || id2,
+          index > 0 && h21("button", { type: "button", disabled: busy, onClick: () => move(index, -1) }, "\u4E0A\u79FB"),
+          index < picked.length - 1 && h21("button", { type: "button", disabled: busy, onClick: () => move(index, 1) }, "\u4E0B\u79FB"),
+          h21("button", { type: "button", disabled: busy, onClick: () => setPicked((ids) => ids.filter((x) => x !== id2)) }, "\u79FB\u51FA")
+        );
+      })),
+      h21(
+        "div",
+        { style: { display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", margin: "8px 0" } },
+        h21("label", null, "\u524D\u7F00", h21("input", { style: control2, "data-cases-bates-prefix": "1", value: form2.prefix, disabled: busy, onChange: (e) => setForm({ ...form2, prefix: e.target.value }) })),
+        h21("label", null, "\u4F4D\u6570", h21("input", { style: control2, type: "number", min: 1, value: form2.digits, disabled: busy, onChange: (e) => setForm({ ...form2, digits: e.target.value }) })),
+        h21("label", null, "\u8D77\u59CB\u53F7", h21("input", { style: control2, type: "number", min: 0, value: form2.start, disabled: busy, onChange: (e) => setForm({ ...form2, start: e.target.value }) })),
+        h21("label", null, "\u533A\u57DF", h21(
+          "select",
+          { style: control2, "aria-label": "Bates \u533A\u57DF", value: form2.area, disabled: busy, onChange: (e) => setForm({ ...form2, area: e.target.value }) },
+          [["BOTTOM_RIGHT", "\u53F3\u4E0B"], ["BOTTOM_LEFT", "\u5DE6\u4E0B"], ["TOP_RIGHT", "\u53F3\u4E0A"], ["TOP_LEFT", "\u5DE6\u4E0A"]].map(([value, label]) => h21("option", { key: value, value }, label))
+        )),
+        h21("label", null, "\u6C34\u5E73\u504F\u79FB", h21("input", { style: control2, type: "number", min: 0, value: form2.horizontal, disabled: busy, onChange: (e) => setForm({ ...form2, horizontal: e.target.value }) })),
+        h21("label", null, "\u5782\u76F4\u504F\u79FB", h21("input", { style: control2, type: "number", min: 0, value: form2.vertical, disabled: busy, onChange: (e) => setForm({ ...form2, vertical: e.target.value }) })),
+        h21("label", null, "\u5B57\u53F7", h21("input", { style: control2, type: "number", min: 0.5, step: 0.5, value: form2.fontSize, disabled: busy, onChange: (e) => setForm({ ...form2, fontSize: e.target.value }) }))
+      ),
+      h21(
+        "div",
+        { style: { display: "flex", gap: 8, flexWrap: "wrap", margin: "8px 0" } },
+        h21("button", { type: "button", style: control2, disabled: busy || !picked.length, "data-cases-bates-preview": "1", onClick: () => run("preview") }, "\u9884\u89C8\u53F7\u6BB5"),
+        h21("button", { type: "button", style: control2, disabled: busy || !picked.length, "data-cases-bates-generate": "1", onClick: () => run("generate") }, "\u751F\u6210 Bates \u7F16\u53F7\u526F\u672C\u5E76\u56DE\u586B")
+      ),
+      error && h21("p", { role: "alert", "data-cases-bates-error": "1", style: { color: color.danger } }, error),
+      result && h21(
+        "div",
+        { "data-cases-bates-result": "1" },
+        h21("p", null, "\u72B6\u6001 " + result.status + " \xB7 \u9010\u9875\u6E05\u5355 " + (result.items || []).length + " \u9879"),
+        (result.documents || []).map((doc2, index) => h21("p", { key: index, style: { color: color.muted } }, (doc2.sourceFid || "") + " \xB7 " + (doc2.ok ? "\u6210\u529F" : "\u5931\u8D25") + " \xB7 " + (doc2.firstBates || "-") + "\u2013" + (doc2.lastBates || "-") + (doc2.error ? " \xB7 " + doc2.error.message : "")))
+      ),
+      result && lists.length > 0 && h21(
+        "div",
+        { "data-cases-bates-backfill": "1" },
+        h21("strong", null, "\u8BC1\u636E\u6E05\u5355\u7F16\u53F7\u5217\u56DE\u586B\uFF08Bates \u53F7\u6309 ev_ID + revision + \u6E90\u9875\u56DE\u539F\u8BC1\u636E\uFF1B\u4E0D\u5192\u79F0\u6750\u6599\u552F\u4E00 ID\uFF09"),
+        lists.map((list) => h21(
+          "div",
+          { key: list.id },
+          h21("p", { style: { color: color.muted } }, "\u8BC1\u636E\u6E05\u5355" + list.kind + " \xB7 \u7248\u672C " + list.revision),
+          (list.items || []).map((item) => h21(
+            "p",
+            { key: item.id, "data-bates-backfill-row": item.id },
+            "\u7F16\u53F7 " + item.bates_start + " \xB7 " + item.title + " \xB7 ev_ID " + item.material_fid + " \xB7 r" + item.revision + " \xB7 \u6750\u6599\u9875 " + item.page_start + "\u2013" + item.page_end + " \u2192 Bates " + (batesForEvidence(item.material_fid, item.revision) || "\uFF08\u672A\u751F\u6210\u672C\u6E05\u5355\u9879\uFF09")
+          ))
+        ))
+      )
+    )
+  );
+}
 function CaseApplication({ navigationTarget, onNavigateApplication, activeThreadId, onSelectThread, onAskAgent, pendingIntent, ackApplicationIntent, runApplicationIntent, hasPage, hasActiveInterview } = {}) {
   const [rows, setRows] = useState21([]), [procedures, setProcedures] = useState21({});
   const [query2, setQuery] = useState21(""), [status, setStatus] = useState21("");
@@ -81813,6 +81981,7 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
           h21(MaterialPages, { key: "pages-" + selected2.case.id, caseId: selected2.case.id, api: caseRequest, evidence, onAskAgent }),
           h21(MaterialVolume, { key: "materials-" + selected2.case.id, caseId: selected2.case.id, api: caseRequest }),
           h21(EvidencePanel, { key: "volume-" + selected2.case.id, caseId: selected2.case.id, api: caseRequest, button: button8, control: control2 }),
+          h21(CasesBatesPanel, { key: "bates-" + selected2.case.id, caseId: selected2.case.id, api: caseRequest }),
           h21(PartyCertificates, { key: "cert-" + selected2.case.id, caseId: selected2.case.id }),
           h21(CaseReviewPanel, { caseId: selected2.case.id, evidence, notes: selected2.notes, onChanged: () => open(selected2.case.id), busy }),
           h21(SelectedMaterialsAnalysis, { caseId: selected2.case.id, caseNo: selected2.case.case_no || selected2.case.caseNo || "", evidence, api: caseRequest, busy }),

@@ -180,7 +180,7 @@ import { createDeliveriesService } from './deliveries.js'
 import { buildEvidenceExports, planBundleExport } from './evidence-export.js'
 // P02-W51：要素式模板与模板工具（62 类要素模板库+抽取预填+输出语言）。
 // 来源登记见 plugins/dsh-engine/PROVENANCE.md「P02-W51」节与 upstream/*/SOURCE.md。
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 // P02-W05：诉讼文书与专用材料生成（起诉/答辩 schema 起草面 + 借贷起诉状管线预填/
 // 模板导出；来源登记见 PROVENANCE.md「P02-W05」节与 upstream/doc-worker/*/SOURCE.md）。
 import {
@@ -3582,6 +3582,12 @@ export function apply(ctx, config) {
   // 文书域搬迁承接面（三文书工具 EXACT-NAME；需 exec 上下文管线注入
   // threadId/turnId/workspace——runtime 侧接线见 mcp/call dsh 分支与 exec 扩展）。
   const pdfTools=mountPdfTools(ctx,{apiRoute,json,db,exportsDir:docs.exportRoot(),businessRequest,documents:()=>({docxService,governance}),documentSkillExecute})
+  // P01-W15：卷宗交付物（bates / document-list）宿主面——受控导出目录 exportsDir 与
+  // 现 docs 派生成品导入/版本注册面（docxService.registerGenerated；不新造正文库）。
+  pdfTools.docsBridge = {
+    exportRoot: () => docs.exportRoot(),
+    registerGenerated: (input) => docxService.registerGenerated(input),
+  }
   registerDocTools(ctx,pdfTools,{
     // P02-W08 A0389：document_summary 三动作的宿主面（摘要版本链读写+CAS 定义在
     // 本文件后段；getter 惰性求值避开挂载顺序 TDZ）。
@@ -3594,6 +3600,154 @@ export function apply(ctx, config) {
     build: (args, opts) => briefBuild(args ?? {}, { signal: opts?.signal, timeoutMs: opts?.timeoutMs }),
     export: (args, opts) => briefExport(args ?? {}, { signal: opts?.signal, timeoutMs: opts?.timeoutMs }),
   })
+  // ── P01-W15：卷宗交付物 HTTP 面（docs-client「卷宗交付物」区 + cases 证据页「Bates 编号」入口）──
+  // Bates：有序源 PDF（base64）→ preview 号段 / generate 逐件编号副本（产物只落 exportsDir 内
+  // bates/<workId>/out；同输入同参数同 workId 再跑时同名输出由 worker 具名拒绝）。
+  const batesWorkRoot = () => join(docs.exportRoot(), 'bates')
+  const documentListWorkRoot = () => join(docs.exportRoot(), 'document-list')
+  const safeAssetSegment = (value, fallback = 'file') => {
+    const text = String(value ?? '').replace(/[\\/:\0<>|"?*]/g, '_').replace(/\.\.+/g, '.').trim()
+    return text && text !== '.' ? text.slice(0, 160) : fallback
+  }
+  const sanitizeRelativePath = (value) => {
+    const parts = String(value ?? '').replace(/\\/g, '/').split('/').filter(part => part && part !== '.')
+    if (!parts.length || parts.some(part => part === '..' || part.includes(':') || part.includes('\0'))) return null
+    return parts.map(part => safeAssetSegment(part)).join('/')
+  }
+  apiRoute('/bates', ['POST'], async (request) => {
+    try {
+      const body = (await request.json()) ?? {}
+      const action = str(body.action) === 'generate' ? 'generate' : 'preview'
+      const sources = Array.isArray(body.sources) ? body.sources : []
+      if (!sources.length || sources.length > 100) return json({ ok: false, code: 'PDF_BATES_INVALID_ARGUMENT', error: 'sources 必须为 1–100 份有序源 PDF' }, 400)
+      const rawParams = body.params && typeof body.params === 'object' ? body.params : {}
+      const params = {
+        prefix: rawParams.prefix === undefined ? '' : String(rawParams.prefix),
+        digits: rawParams.digits === undefined ? 6 : Number(rawParams.digits),
+        start: rawParams.start === undefined ? 1 : Number(rawParams.start),
+        area: rawParams.area === undefined ? 'BOTTOM_RIGHT' : String(rawParams.area).toUpperCase(),
+        horizontal: rawParams.horizontal === undefined ? 15 : Number(rawParams.horizontal),
+        vertical: rawParams.vertical === undefined ? 15 : Number(rawParams.vertical),
+        fontSize: rawParams.fontSize === undefined ? 12 : Number(rawParams.fontSize),
+      }
+      if (!Number.isInteger(params.digits) || params.digits < 1 || params.digits > 12) return json({ ok: false, code: 'PDF_BATES_INVALID_ARGUMENT', error: 'digits 必须为 1–12 整数' }, 400)
+      if (!Number.isInteger(params.start) || params.start < 0) return json({ ok: false, code: 'PDF_BATES_INVALID_ARGUMENT', error: 'start 必须为非负整数' }, 400)
+      if (!['TOP_LEFT', 'TOP_RIGHT', 'BOTTOM_RIGHT', 'BOTTOM_LEFT'].includes(params.area)) return json({ ok: false, code: 'PDF_BATES_INVALID_ARGUMENT', error: 'area 必须为四角之一' }, 400)
+      if (!Number.isFinite(params.horizontal) || params.horizontal < 0 || !Number.isFinite(params.vertical) || params.vertical < 0 || !Number.isFinite(params.fontSize) || params.fontSize <= 0) {
+        return json({ ok: false, code: 'PDF_BATES_INVALID_ARGUMENT', error: '偏移/字号参数无效' }, 400)
+      }
+      const normalized = []
+      for (const [index, row] of sources.entries()) {
+        const name = safeAssetSegment(row?.name ?? `source-${index + 1}.pdf`, `source-${index + 1}.pdf`)
+        const content = typeof row?.contentBase64 === 'string' ? row.contentBase64 : (typeof row?.content === 'string' ? row.content : '')
+        if (!content) return json({ ok: false, code: 'PDF_BATES_INVALID_ARGUMENT', error: `第 ${index + 1} 份源缺 contentBase64` }, 400)
+        const bytes = Buffer.from(content, 'base64')
+        if (!bytes.length || bytes.length > 32 * 1024 * 1024) return json({ ok: false, code: 'PDF_BATES_INVALID_ARGUMENT', error: `第 ${index + 1} 份源为空或超过 32 MiB` }, 400)
+        normalized.push({
+          name: name.toLowerCase().endsWith('.pdf') ? name : `${name}.pdf`,
+          bytes,
+          sourceFid: str(row?.sourceFid ?? row?.source_fid ?? row?.materialId ?? row?.id) || '',
+          revision: str(row?.revision ?? row?.sourceRevision) || createHash('sha256').update(bytes).digest('hex'),
+        })
+      }
+      const workId = createHash('sha256').update(JSON.stringify({
+        names: normalized.map(row => row.name),
+        revisions: normalized.map(row => row.revision),
+        params,
+      })).digest('hex').slice(0, 16)
+      const workDir = join(batesWorkRoot(), workId)
+      const sourceDir = join(workDir, 'src')
+      const outDir = join(workDir, 'out')
+      mkdirSync(sourceDir, { recursive: true })
+      mkdirSync(outDir, { recursive: true })
+      const list = []
+      for (const [index, row] of normalized.entries()) {
+        const fileName = `${String(index + 1).padStart(2, '0')}-${row.name}`
+        writeFileSync(join(sourceDir, fileName), row.bytes)
+        list.push({
+          path: fileName,
+          sourceFid: row.sourceFid || `src-${createHash('sha1').update(`${index}:${row.name}`).digest('hex').slice(0, 12)}`,
+          revision: row.revision,
+        })
+      }
+      const listPath = join(sourceDir, 'sources.json')
+      writeFileSync(listPath, JSON.stringify({ sources: list }, null, 2), 'utf8')
+      const args = ['--input', listPath, '--output-dir', outDir, '--prefix', params.prefix,
+        '--digits', String(params.digits), '--start', String(params.start), '--area', params.area,
+        '--horizontal', String(params.horizontal), '--vertical', String(params.vertical),
+        '--font-size', String(params.fontSize), ...(action === 'preview' ? ['--preview-only'] : [])]
+      const outcome = await documentSkillExecute({ kind: 'pdf', operation: 'bates', args },
+        { workspace: docs.exportRoot(), signal: request.signal }, pdfTools)
+      const payload = outcome?.output ?? {}
+      return json({ ...payload, ok: payload.status === 'ok' && outcome?.isError !== true, action, workId })
+    } catch (error) {
+      return json({ ok: false, code: error?.code || 'PDF_BATES_FAILED', error: error instanceof Error ? error.message : String(error) }, Number(error?.status) || 400)
+    }
+  })
+  apiRoute('/document-list/prepare', ['POST'], async (request) => {
+    try {
+      const body = (await request.json()) ?? {}
+      const files = Array.isArray(body.files) ? body.files : []
+      if (!files.length || files.length > 200) return json({ ok: false, code: 'document_list_failed', error: 'files 必须为 1–200 个材料文件' }, 400)
+      const entries = []
+      for (const [index, row] of files.entries()) {
+        const relative = sanitizeRelativePath(row?.relative ?? row?.name)
+        if (!relative) return json({ ok: false, code: 'document_list_failed', error: `第 ${index + 1} 个材料路径无效` }, 400)
+        const content = typeof row?.contentBase64 === 'string' ? row.contentBase64 : ''
+        const bytes = Buffer.from(content, 'base64')
+        if (!bytes.length || bytes.length > 32 * 1024 * 1024) return json({ ok: false, code: 'document_list_failed', error: `第 ${index + 1} 个材料为空或超过 32 MiB` }, 400)
+        entries.push({ relative, bytes })
+      }
+      const workId = createHash('sha256').update(JSON.stringify(entries.map(row => [
+        row.relative, createHash('sha256').update(row.bytes).digest('hex'),
+      ]))).digest('hex').slice(0, 16)
+      const workDir = join(documentListWorkRoot(), workId)
+      // 材料根不能是产物父目录的子目录（组织器把产物父目录列入扫描排除集），故独立 materials/ 与 out/。
+      const root = join(workDir, 'materials')
+      mkdirSync(root, { recursive: true })
+      for (const entry of entries) {
+        const target = join(root, ...entry.relative.split('/'))
+        mkdirSync(dirname(target), { recursive: true })
+        writeFileSync(target, entry.bytes)
+      }
+      const manifestPath = join(workDir, 'manifest-prepared.json')
+      const outcome = await documentSkillExecute({ kind: 'docx', operation: 'document-list',
+        args: ['--input', root, '--prepare-only', '--manifest', manifestPath] },
+        { workspace: docs.exportRoot(), signal: request.signal }, pdfTools)
+      const payload = outcome?.output ?? {}
+      return json({ ...payload, ok: payload.status !== 'error' && outcome?.isError !== true, workId,
+        classificationCandidates: payload.classification_candidates ?? [], errors: payload.errors ?? [] })
+    } catch (error) {
+      return json({ ok: false, code: error?.code || 'document_list_failed', error: error instanceof Error ? error.message : String(error) }, Number(error?.status) || 400)
+    }
+  })
+  apiRoute('/document-list/generate', ['POST'], async (request) => {
+    try {
+      const body = (await request.json()) ?? {}
+      const workId = str(body.workId ?? body.work_id)
+      if (!/^[0-9a-f]{8,32}$/.test(workId)) return json({ ok: false, code: 'document_list_failed', error: '缺少有效 workId' }, 400)
+      const workDir = join(documentListWorkRoot(), workId)
+      const root = join(workDir, 'materials')
+      if (!existsSync(root)) return json({ ok: false, code: 'document_list_failed', error: '先执行 prepare 生成归组建议（workId 不存在）' }, 404)
+      const classifications = Array.isArray(body.classifications) ? body.classifications
+        : (Array.isArray(body.classification) ? body.classification : [])
+      const clsPath = join(workDir, 'classification.json')
+      writeFileSync(clsPath, JSON.stringify({ classifications }, null, 2), 'utf8')
+      const outputPath = join(workDir, 'out', 'document_list.docx')
+      mkdirSync(dirname(outputPath), { recursive: true })
+      const manifestPath = join(workDir, 'manifest.json')
+      const titleSuffix = str(body.titleSuffix)
+      const outcome = await documentSkillExecute({ kind: 'docx', operation: 'document-list',
+        args: ['--input', root, '--output', outputPath, '--classification', clsPath, '--manifest', manifestPath,
+          ...(titleSuffix ? ['--title-suffix', titleSuffix] : [])] },
+        { workspace: docs.exportRoot(), signal: request.signal, caseId: str(body.caseId) }, pdfTools)
+      const payload = outcome?.output ?? {}
+      return json({ ...payload, ok: payload.status === 'ready', workId })
+    } catch (error) {
+      return json({ ok: false, code: error?.code || 'document_list_failed', error: error instanceof Error ? error.message : String(error) }, Number(error?.status) || 400)
+    }
+  })
+
   // P13-W153（G021）：审查/矩阵任务级模型偏好（固定任务键 review.matrix/review.report；
   // 只存模型 ID 引用不存密钥；显式入参优先→任务偏好→既有全局选择；移除模型具名 model_removed）。
   const reviewModelPreferences = createReviewModelPreferences({ db })

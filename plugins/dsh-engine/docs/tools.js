@@ -47,16 +47,20 @@ const MAX_PATH_CHARS = 4_096
 const WORKER_TIMEOUT_MS = 5 * 60 * 1000
 const HISTORY_PLACEHOLDER_RE = /\[(?:cache hygiene|history-only compression|historical (?:argument|context)(?: note)?)[^\]]*(?:omitted|abbreviated|placeholder|preview)[^\]]*\]/i
 const DOCUMENT_PROFILES = new Set(['legal-default', 'academic', 'litigation'])
-const PATH_ARGUMENTS = new Set(['--input', '--output', '--reference', '--spec', '--structure-spec', '--values'])
+// P01-W15：bates(--output-dir) 与 document-list(--classification/--manifest/--sources-meta) 路径参数。
+const PATH_ARGUMENTS = new Set(['--input', '--output', '--output-dir', '--reference', '--spec', '--structure-spec', '--values', '--classification', '--manifest', '--sources-meta'])
 
 const OPERATIONS = {
   // P02-W06：docx 白名单加 legal-opinion / case-ref-filing / format-audit /
   // format-normalize / word-to-markdown（同 worker 派生操作，仍同唯一工具）。
+  // P01-W15：docx/document-list（卷宗文档清单 DOCX 生成器，经 cn-doc-document-organization
+  // 脚本同 worker 通道；产物登记现 docs 导入面）。
   docx: new Set(['inspect', 'normalize', 'page', 'replace', 'from-markdown', 'template-fill',
-    'legal-opinion', 'case-ref-filing', 'format-audit', 'format-normalize', 'word-to-markdown']),
+    'legal-opinion', 'case-ref-filing', 'format-audit', 'format-normalize', 'word-to-markdown', 'document-list']),
   // P01-W12：pdf 白名单加 native-export（PDF/A-2b/tagged 本机 LibreOffice 真分支）。
   // P02-W07：refresh-toc（U0343 目录刷新副本，源 DOCX 不动；UNO 通道）。
-  pdf: new Set(['merge-supplement','cert-crop','inspect','images-to-pdf','decrypt','form-inspect','form-fill','merge','split','rotate','preview','overlay','compress','from-docx', 'native-export', 'refresh-toc']),
+  // P01-W15：bates（有序源 PDF 连续 Bates 编号，upstream/marisol/bates_number）。
+  pdf: new Set(['merge-supplement','cert-crop','inspect','images-to-pdf','decrypt','form-inspect','form-fill','merge','split','rotate','preview','overlay','compress','from-docx', 'native-export', 'refresh-toc', 'bates']),
   xlsx: new Set(['inspect', 'from-json', 'replace', 'mother-table']),
   pptx: new Set(['inspect', 'replace']),
   reference: new Set(['inspect', 'apply']),
@@ -897,6 +901,9 @@ function missingDocumentWorkerArgs(kind, operation, args) {
   if (kind === 'pdf' && operation === 'native-export') required.push('--input', '--output')
   // P02-W07（U0343）：refresh-toc 同样指明受控输入/输出路径（输出=刷新后副本）。
   if (kind === 'pdf' && operation === 'refresh-toc') required.push('--input', '--output')
+  // P01-W15：bates 需有序源清单（--input 可重复或 JSON 清单）；document-list 需材料根与 DOCX 输出。
+  if (kind === 'pdf' && operation === 'bates') required.push('--input')
+  if (kind === 'docx' && operation === 'document-list') required.push('--input')
   return required.filter((flag) => !hasArg(args, flag))
 }
 
@@ -1414,6 +1421,148 @@ async function markOfficeFallbackEligible(threadId, turnId, evidence) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// P01-W15：Bates 编号与文档清单 DOCX 生成器（工具面，复用同 worker 通道）
+// ---------------------------------------------------------------------------
+function docsBridgeOf(pdfTools) {
+  const bridge = pdfTools && (typeof pdfTools === 'object' || typeof pdfTools === 'function') ? pdfTools.docsBridge : undefined
+  return bridge && typeof bridge === 'object' ? bridge : null
+}
+
+function requireExportsPath(bridge, value, workspace) {
+  if (!bridge || typeof bridge.exportRoot !== 'function') throw new Error('受控导出目录 exportsDir 未接线')
+  const root = resolve(String(bridge.exportRoot() || ''))
+  if (!root) throw new Error('受控导出目录 exportsDir 为空')
+  const target = resolve(resolveWorkspacePath(String(value), workspace))
+  if (target !== root && !target.startsWith(`${root}${sep}`)) {
+    throw new Error('产物路径必须位于受控导出目录 exportsDir 内')
+  }
+  return target
+}
+
+function replaceFlagValue(args, flag, target) {
+  const out = [...args]
+  const index = out.indexOf(flag)
+  if (index >= 0 && index < out.length - 1) out[index + 1] = target
+  return out
+}
+
+function cancelledOutcome() {
+  return { output: { status: 'error', stage: 'runtime', error: '文书处理已取消', office_fallback_allowed: false }, isError: true }
+}
+
+async function executeBatesOperation(workerArgs, exec, pdfTools, workspace) {
+  const bridge = docsBridgeOf(pdfTools)
+  try {
+    if (exec?.signal?.aborted) return cancelledOutcome()
+    const outIndex = workerArgs.indexOf('--output-dir')
+    if (outIndex < 0 || outIndex >= workerArgs.length - 1) {
+      throw new Error('pdf/bates requires --output-dir inside exportsDir')
+    }
+    const outputDir = requireExportsPath(bridge, workerArgs[outIndex + 1], workspace)
+    const args = replaceFlagValue(resolveWorkerPathArgs(workerArgs, workspace), '--output-dir', outputDir)
+    const skillRoot = documentSkillRoot()
+    if (!skillRoot) return errorOutcome('legal-document-formatting Skill is unavailable')
+    const runner = join(skillRoot, 'scripts', 'skill_runner.py')
+    const python = await findPython(skillRoot, exec?.signal)
+    if (!python) return exec?.signal?.aborted ? cancelledOutcome() : errorOutcome('Bundled Office Python runtime is missing or cannot start. Reinstall Juscite; end-user runtime setup is disabled.')
+    const result = await runProcess(python.command, [...python.prefix, runner, 'pdf', 'bates', ...args],
+      skillRoot, WORKER_TIMEOUT_MS, { ...python.env, PYTHONUTF8: '1' }, exec?.signal)
+    if (result.error) return { output: { status: 'error', stage: 'runtime', error: result.error, office_fallback_allowed: false }, isError: true }
+    const payload = parseWorkerJson(result.stdout)
+    if (!payload) {
+      return { output: { status: 'error', stage: 'worker', error: (result.stderr || result.stdout || 'document worker returned no JSON').slice(-2400), office_fallback_allowed: false }, isError: true }
+    }
+    const output = { ...payload, kind: 'pdf', operation: 'bates' }
+    return { output, isError: result.exitCode !== 0 || payload.status === 'error' || payload.status === 'partial' || !payload.status }
+  } catch (error) {
+    return errorOutcome(errorMessage(error))
+  }
+}
+
+async function executeDocumentListOperation(workerArgs, exec, pdfTools, workspace) {
+  const bridge = docsBridgeOf(pdfTools)
+  try {
+    if (exec?.signal?.aborted) return cancelledOutcome()
+    const outIndex = workerArgs.indexOf('--output')
+    const hasOutput = outIndex >= 0 && outIndex < workerArgs.length - 1
+    const inputIndex = workerArgs.indexOf('--input')
+    if (inputIndex < 0 || inputIndex >= workerArgs.length - 1) throw new Error('docx/document-list requires --input <material root directory>')
+    const outputPath = hasOutput ? requireExportsPath(bridge, workerArgs[outIndex + 1], workspace) : undefined
+    const inputPath = resolve(resolveWorkspacePath(String(workerArgs[inputIndex + 1]), workspace))
+    let inputIsDir = false
+    try { inputIsDir = statSync(inputPath).isDirectory() } catch { inputIsDir = false }
+    if (!inputIsDir) throw new Error('docx/document-list --input must be an existing material directory')
+    const positional = [inputPath]
+    const passthrough = []
+    for (let index = 0; index < workerArgs.length; index += 1) {
+      const flag = workerArgs[index]
+      if (flag === '--input') { index += 1; continue }
+      if (flag === '--output') { passthrough.push(flag, outputPath); index += 1; continue }
+      if (['--classification', '--manifest', '--sources-meta'].includes(flag) && index < workerArgs.length - 1) {
+        passthrough.push(flag, resolve(resolveWorkspacePath(String(workerArgs[index + 1]), workspace)))
+        index += 1
+        continue
+      }
+      passthrough.push(flag)
+    }
+    // 组织器 manifest 可能超过 runProcess 的 16k stdout 窗口：统一落受控 manifest 文件再回读。
+    let manifestFile = null
+    for (let index = 0; index < passthrough.length - 1; index += 1) {
+      if (passthrough[index] === '--manifest') manifestFile = passthrough[index + 1]
+    }
+    if (!manifestFile) {
+      if (!bridge || typeof bridge.exportRoot !== 'function') throw new Error('受控导出目录 exportsDir 未接线')
+      const manifestDir = join(resolve(String(bridge.exportRoot())), 'document-list', '.manifests')
+      mkdirSync(manifestDir, { recursive: true })
+      manifestFile = join(manifestDir, `run-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}.json`)
+      passthrough.push('--manifest', manifestFile)
+    }
+    const skillRoot = documentSkillRoot()
+    if (!skillRoot) return errorOutcome('legal-document-formatting Skill is unavailable')
+    const organizer = join(dirname(skillRoot), 'cn-doc-document-organization', 'scripts', 'organize_document.py')
+    if (!existsSync(organizer)) return errorOutcome('cn-doc-document-organization Skill is unavailable (organize_document.py missing)')
+    const python = await findPython(skillRoot, exec?.signal)
+    if (!python) return exec?.signal?.aborted ? cancelledOutcome() : errorOutcome('Bundled Office Python runtime is missing or cannot start. Reinstall Juscite; end-user runtime setup is disabled.')
+    const result = await runProcess(python.command, [...python.prefix, organizer, ...positional, ...passthrough],
+      skillRoot, WORKER_TIMEOUT_MS, { ...python.env, PYTHONUTF8: '1' }, exec?.signal)
+    if (result.error) return { output: { status: 'error', stage: 'runtime', error: result.error, office_fallback_allowed: false }, isError: true }
+    let payload
+    if (existsSync(manifestFile)) {
+      try { payload = JSON.parse(readFileSync(manifestFile, 'utf8')) } catch { payload = undefined }
+    }
+    if (!payload || typeof payload.status !== 'string') payload = parseWorkerJson(result.stdout)
+    if (!payload) {
+      return { output: { status: 'error', stage: 'worker', error: (result.stderr || result.stdout || 'document list worker returned no JSON').slice(-2400), office_fallback_allowed: false }, isError: true }
+    }
+    const filename = outputPath ? (outputPath.split(/[\\/]/).pop() || 'document_list.docx') : ''
+    const output = { ...payload, kind: 'docx', operation: 'document-list', ...(filename ? { filename } : {}) }
+    if (outputPath && (payload.status === 'ready' || payload.status === 'partial') && existsSync(outputPath)) {
+      const bytes = readFileSync(outputPath)
+      if (bytes.length < 5 || bytes.subarray(0, 2).toString('ascii') !== 'PK') {
+        return { output: { ...output, status: 'error', error: 'document-list did not produce a readable DOCX' }, isError: true }
+      }
+      if (bridge && typeof bridge.registerGenerated === 'function') {
+        const registered = await bridge.registerGenerated({
+          filename,
+          contentBase64: bytes.toString('base64'),
+          caseId: typeof exec?.caseId === 'string' ? exec.caseId : '',
+          sourceOf: `document-list:${String(payload.root || '')}|summary=${String(payload.summaryPages ?? '')}|images=${String(payload.image_count ?? '')}`,
+          deliverableBatch: 'document-list',
+        })
+        output.documentId = registered?.document?.id ?? registered?.documentId ?? ''
+        output.revision = registered?.document?.revision ?? registered?.revision ?? ''
+        output.registered = Boolean(output.documentId)
+      } else {
+        output.registered = false
+      }
+    }
+    return { output, isError: result.exitCode !== 0 || payload.status === 'error' || !payload.status }
+  } catch (error) {
+    return errorOutcome(errorMessage(error))
+  }
+}
+
 /** document_skill_execute 完整实现（原语义逐段移植；workspace/turnId 由宿主
  * 注入 exec——上下文管线接线见 runtime mcp/call dsh 分支与 exec 扩展）。 */
 export async function documentSkillExecute(args, exec, pdfTools) {
@@ -1433,7 +1582,7 @@ export async function documentSkillExecute(args, exec, pdfTools) {
     return errorOutcome(`unsupported ${kind} operation: ${operation || '(empty)'}; supported operations: ${[...(OPERATIONS[kind] ?? [])].join(', ')}`)
   }
   if (!workerArgs) return errorOutcome('args must be a bounded string array')
-  if(kind==='pdf'&&!['from-docx','native-export','refresh-toc'].includes(operation)){
+  if(kind==='pdf'&&!['from-docx','native-export','refresh-toc','bates'].includes(operation)){
     return pdfTools?pdfTools(args,exec):errorOutcome('PDF_ENGINE_UNAVAILABLE')
   }
   if (content !== undefined && content.length > MAX_INLINE_CONTENT_CHARS) {
@@ -1475,6 +1624,17 @@ export async function documentSkillExecute(args, exec, pdfTools) {
   if (kind === 'pdf' && operation === 'refresh-toc' && (!hasArg(workerArgs, '--input') || !hasArg(workerArgs, '--output'))) {
     return errorOutcome('pdf/refresh-toc requires args containing --input and --output (both .docx; the source file is never written)')
   }
+  // P01-W15：bates 产物只落受控 exportsDir；document-list 输入材料根 + 输出 DOCX 落 exportsDir。
+  if (kind === 'pdf' && operation === 'bates') {
+    if (!hasArg(workerArgs, '--input') || !hasArg(workerArgs, '--output-dir')) {
+      return errorOutcome('pdf/bates requires args containing --input (ordered source PDF list or JSON list) and --output-dir inside exportsDir')
+    }
+  }
+  if (kind === 'docx' && operation === 'document-list') {
+    if (!hasArg(workerArgs, '--input')) {
+      return errorOutcome('docx/document-list requires args containing --input (material root directory); --output (docx inside exportsDir) is required unless --prepare-only')
+    }
+  }
   const missing = missingDocumentWorkerArgs(kind, operation, workerArgs)
   if (missing.length > 0) {
     return errorOutcome(`${kind}/${operation} requires args containing: ${missing.join(', ')}`)
@@ -1483,6 +1643,13 @@ export async function documentSkillExecute(args, exec, pdfTools) {
   // 不经 skill_runner/xlsx_worker；路径沿 workspace 解析，取消信号透传。
   if (kind === 'xlsx' && operation === 'mother-table') {
     return motherTableExecute(resolveWorkerPathArgs(workerArgs, workspace), exec)
+  }
+  // P01-W15：bates / document-list 与既有 worker 同一 exec.signal、超时与受控 exportsDir。
+  if (kind === 'pdf' && operation === 'bates') {
+    return executeBatesOperation(workerArgs, exec, pdfTools, workspace)
+  }
+  if (kind === 'docx' && operation === 'document-list') {
+    return executeDocumentListOperation(workerArgs, exec, pdfTools, workspace)
   }
 
   const skillRoot = documentSkillRoot()
@@ -1718,14 +1885,14 @@ export function registerDocTools(ctx,pdfTools,docSummaries,briefFace) {
     name: 'document_skill_execute',
     description:
       'For drafting, use the existing legal document template selector before choosing template-fill or drafting from complete Markdown. ' +
-      "Create or edit Word/PDF/Excel files with Juscite's local document Skill instead of bash or Office MCP. Word uses docx/from-markdown: complete Markdown in content, outputPath=.docx. PDF from an existing Word file uses pdf/from-docx: args=[\"--input\",\"report.docx\",\"--output\",\"report.pdf\"] and is rendered only by Juscite's bundled runtime/fonts, never by user-installed LibreOffice, Office, WPS, Acrobat, Preview, or system fonts. PDF/A-2b or tagged PDF uses pdf/native-export: args=[\"--input\",\"report.docx\",\"--output\",\"report.pdf\",\"--pdfa\",\"--tagged\"] and runs the machine's own LibreOffice (named unsupported when LibreOffice is absent); it never silently substitutes the bundled renderer; add \"--refresh-toc\" to refresh a stale table of contents on a temporary copy before the conversion (the source DOCX is never written). pdf/refresh-toc: args=[\"--input\",\"report.docx\",\"--output\",\"report-refreshed.docx\"] rewrites document indexes on a copy over UNO and returns the refreshed DOCX (LibreOffice required, named unsupported otherwise). New PPT/PPTX creation is intentionally unsupported here and must use the unified open-kimi-ppt Skill. content must be complete final source; never pass cache-hygiene text, previews, ellipses, omitted/truncated markers, or placeholders. docx inspect can carry artifact-details in args (a boolean flag, omitted by default) to output the real artifact inventory — hyperlink display text with its actual relationship target, per-run font/style properties, and comment/revision/numbering locations — read-only, byte-preserving; unresolved style inheritance is reported raw/unknown. Valid pairs: docx=inspect|normalize|page|replace|from-markdown|template-fill; pdf=from-docx|native-export|refresh-toc or inspect|images-to-pdf|decrypt|form-inspect|form-fill|merge|split|rotate|preview|overlay|compress using args=['--request', JSON.stringify({files:[{name:'relative.pdf'}],options:{}})]. Never send passwords. Decrypt requires user authorization from PDF tools for this file and thread. Form changes use options.changes=[{field_id,page,widget,value}]; xlsx=inspect|from-json|replace|mother-table; mother-table (viz-chronicle-master 大事记母表: args=[\"--input\",\"casefile.json\",\"--output\",\"母表.xlsx\"], ROW()-HR display-number cache written directly into OOXML without LibreOffice); pptx=inspect|replace; reference=inspect|apply; profile=profiles|apply; legacy=convert. Do not probe with help/list or search for another PDF/PPT tool.",
+      "Create or edit Word/PDF/Excel files with Juscite's local document Skill instead of bash or Office MCP. Word uses docx/from-markdown: complete Markdown in content, outputPath=.docx. PDF from an existing Word file uses pdf/from-docx: args=[\"--input\",\"report.docx\",\"--output\",\"report.pdf\"] and is rendered only by Juscite's bundled runtime/fonts, never by user-installed LibreOffice, Office, WPS, Acrobat, Preview, or system fonts. PDF/A-2b or tagged PDF uses pdf/native-export: args=[\"--input\",\"report.docx\",\"--output\",\"report.pdf\",\"--pdfa\",\"--tagged\"] and runs the machine's own LibreOffice (named unsupported when LibreOffice is absent); it never silently substitutes the bundled renderer; add \"--refresh-toc\" to refresh a stale table of contents on a temporary copy before the conversion (the source DOCX is never written). pdf/refresh-toc: args=[\"--input\",\"report.docx\",\"--output\",\"report-refreshed.docx\"] rewrites document indexes on a copy over UNO and returns the refreshed DOCX (LibreOffice required, named unsupported otherwise). New PPT/PPTX creation is intentionally unsupported here and must use the unified open-kimi-ppt Skill. content must be complete final source; never pass cache-hygiene text, previews, ellipses, omitted/truncated markers, or placeholders. docx inspect can carry artifact-details in args (a boolean flag, omitted by default) to output the real artifact inventory — hyperlink display text with its actual relationship target, per-run font/style properties, and comment/revision/numbering locations — read-only, byte-preserving; unresolved style inheritance is reported raw/unknown. Valid pairs: docx=inspect|normalize|page|replace|from-markdown|template-fill; pdf=from-docx|native-export|refresh-toc or inspect|images-to-pdf|decrypt|form-inspect|form-fill|merge|split|rotate|preview|overlay|compress using args=['--request', JSON.stringify({files:[{name:'relative.pdf'}],options:{}})]. Never send passwords. Decrypt requires user authorization from PDF tools for this file and thread. Form changes use options.changes=[{field_id,page,widget,value}]; xlsx=inspect|from-json|replace|mother-table; mother-table (viz-chronicle-master 大事记母表: args=[\"--input\",\"casefile.json\",\"--output\",\"母表.xlsx\"], ROW()-HR display-number cache written directly into OOXML without LibreOffice); pptx=inspect|replace; reference=inspect|apply; profile=profiles|apply; legacy=convert. Evidence-volume deliverables (P01-W15): pdf/bates numbers ordered source PDFs continuously (args=[\"--input\",\"sources.json\",\"--output-dir\",\"exports/bates\",\"--prefix\",\"C\",\"--digits\",\"4\",\"--start\",\"8\"]; optional --preview-only, --area, --horizontal, --vertical, --font-size; outputs stay inside exportsDir and existing same-name outputs are rejected); docx/document-list builds the grouped document-list DOCX from a material directory (args=[\"--input\",\"materials-dir\",\"--output\",\"exports/document-list.docx\"]; optional --classification/--manifest/--prepare-only; product is registered as a docs version). Do not probe with help/list or search for another PDF/PPT tool.",
     parameters: {
       kind: { type: 'string', required: true, description: 'Worker family.', enum: ['docx', 'pdf', 'xlsx', 'pptx', 'reference', 'profile', 'legacy'] },
       operation: {
         type: 'string',
         required: true,
         description: 'Operation must match kind. For new Word documents use docx/from-markdown; legacy/convert is only for old .doc/.xls/.ppt files.',
-        enum: ['merge-supplement','cert-crop','images-to-pdf','decrypt','form-inspect','form-fill','merge','split','rotate','preview','overlay','compress','inspect', 'normalize', 'page', 'replace', 'from-markdown', 'from-docx', 'native-export', 'refresh-toc', 'template-fill', 'from-json', 'apply', 'profiles', 'convert', 'mother-table'],
+        enum: ['merge-supplement','cert-crop','images-to-pdf','decrypt','form-inspect','form-fill','merge','split','rotate','preview','overlay','compress','inspect', 'normalize', 'page', 'replace', 'from-markdown', 'from-docx', 'native-export', 'refresh-toc', 'template-fill', 'from-json', 'apply', 'profiles', 'convert', 'mother-table', 'bates', 'document-list'],
       },
       content: { type: 'string', description: 'Complete final inline Markdown for docx/from-markdown. Never use a preview, ellipsis, cache-hygiene/history marker, omitted/truncated note, or placeholder.' },
       outputPath: { type: 'string', description: 'Destination .docx path for inline document creation. Relative paths resolve inside the thread workspace.' },

@@ -1714,6 +1714,157 @@ import {Conversion} from './conversion.js'
           h('button', { type: 'button', disabled: busy, 'data-p04w12-reopen': item.id, onClick: () => reopen(item) }, '重开 ' + (item.kind === 'cold-read' ? '冷读' : item.kind === 'opposing-attack' ? '攻击' : '质量') + '（r' + item.sourceRevision + '）')))))
   }
 
+  // ── P01-W15：卷宗交付物区（Bates 连续编号 + 文档清单 DOCX 生成器）──
+  function ZongjuanDeliverables({ caseId = '' } = {}) {
+    const [batesFiles, setBatesFiles] = useState([])
+    const [batesForm, setBatesForm] = useState({ prefix: '', digits: 6, start: 1, area: 'BOTTOM_RIGHT', horizontal: 15, vertical: 15, fontSize: 12 })
+    const [batesBusy, setBatesBusy] = useState(false)
+    const [batesError, setBatesError] = useState('')
+    const [batesResult, setBatesResult] = useState(null)
+    const [files, setFiles] = useState([])
+    const [listBusy, setListBusy] = useState(false)
+    const [listError, setListError] = useState('')
+    const [workId, setWorkId] = useState('')
+    const [candidates, setCandidates] = useState([])
+    const [prepared, setPrepared] = useState(null)
+    const [listResult, setListResult] = useState(null)
+    const readFileBase64 = async file => toBase64(new Uint8Array(await file.arrayBuffer()))
+    const moveBates = (index, delta) => {
+      const next = batesFiles.slice()
+      const target = index + delta
+      if (target < 0 || target >= next.length) return
+      const [entry] = next.splice(index, 1)
+      next.splice(target, 0, entry)
+      setBatesFiles(next); setBatesResult(null)
+    }
+    const batesParams = () => ({
+      prefix: String(batesForm.prefix || ''), digits: Number(batesForm.digits), start: Number(batesForm.start),
+      area: batesForm.area, horizontal: Number(batesForm.horizontal), vertical: Number(batesForm.vertical), fontSize: Number(batesForm.fontSize),
+    })
+    const runBates = async action => {
+      if (!batesFiles.length) { setBatesError('先选择有序源 PDF'); return }
+      setBatesBusy(true); setBatesError(''); setBatesResult(null)
+      try {
+        const sources = batesFiles.map(row => ({ name: row.name, contentBase64: row.contentBase64, sourceFid: row.sourceFid, revision: row.revision }))
+        const value = await api('bates', { action, sources, params: batesParams() })
+        setBatesResult(value)
+        if (value.status !== 'ok') setBatesError((value.errors || []).map(e => e.code + '：' + e.error).join('；') || value.error || 'Bates 未全部完成')
+      } catch (failure) { setBatesError(failure instanceof Error ? failure.message : String(failure)) }
+      finally { setBatesBusy(false) }
+    }
+    const pickBatesFiles = async event => {
+      const picked = Array.from(event.target.files || []); event.target.value = ''
+      if (!picked.length) return
+      try {
+        const rows = []
+        for (const file of picked) rows.push({ name: file.name, contentBase64: await readFileBase64(file) })
+        setBatesFiles(previous => [...previous, ...rows]); setBatesResult(null); setBatesError('')
+      } catch (failure) { setBatesError(failure instanceof Error ? failure.message : String(failure)) }
+    }
+    const pickListFiles = async event => {
+      const picked = Array.from(event.target.files || []); event.target.value = ''
+      if (!picked.length) return
+      try {
+        const rows = []
+        for (const file of picked) {
+          const raw = String(file.webkitRelativePath || file.name)
+          const parts = raw.split('/')
+          rows.push({ relative: parts.length > 1 ? parts.slice(1).join('/') : raw, contentBase64: await readFileBase64(file) })
+        }
+        setFiles(previous => [...previous, ...rows]); setPrepared(null); setCandidates([]); setWorkId(''); setListResult(null); setListError('')
+      } catch (failure) { setListError(failure instanceof Error ? failure.message : String(failure)) }
+    }
+    const runPrepare = async () => {
+      if (!files.length) { setListError('先选择材料集（目录或文件）'); return }
+      setListBusy(true); setListError(''); setPrepared(null); setListResult(null)
+      try {
+        const value = await api('document-list/prepare', { files })
+        setWorkId(value.workId || '')
+        setPrepared(value)
+        setCandidates((value.classificationCandidates || []).map(row => ({
+          source_relative: row.source_relative, grouping_basis: row.grouping_basis, name_hint: row.name_hint || '',
+          requires_image_recognition: row.requires_image_recognition === true,
+          group: row.group || row.name_hint || '', document_type: row.document_type || '', content_summary: row.content_summary || '', confidence: row.confidence || '',
+        })))
+        if (value.status === 'error') setListError(value.error || '归组建议生成失败')
+      } catch (failure) { setListError(failure instanceof Error ? failure.message : String(failure)) }
+      finally { setListBusy(false) }
+    }
+    const updateCandidate = (index, patch) => setCandidates(rows => rows.map((row, i) => i === index ? { ...row, ...patch } : row))
+    const runGenerate = async () => {
+      if (!workId) { setListError('先显示归组建议'); return }
+      const missing = candidates.filter(row => row.requires_image_recognition && (!row.group || !row.document_type || !row.content_summary || !row.confidence))
+      if (missing.length) { setListError('需内容识别的材料须填组名、类型、摘要与置信度：' + missing.map(row => row.source_relative).join('、')); return }
+      setListBusy(true); setListError(''); setListResult(null)
+      try {
+        const classifications = candidates.map(row => ({
+          source_relative: row.source_relative, group: row.group, grouping_basis: row.grouping_basis, name_hint: row.name_hint,
+          ...(row.requires_image_recognition ? { document_type: row.document_type, content_summary: row.content_summary, confidence: row.confidence } : {}),
+        }))
+        const value = await api('document-list/generate', { workId, classifications, caseId })
+        setListResult(value)
+        if (value.status !== 'ready' && value.status !== 'partial') setListError((value.errors || []).map(e => e.code + '：' + e.error).join('；') || value.error || '文档清单未完成')
+        else if (value.status === 'partial') setListError('部分完成：' + (value.errors || []).map(e => e.code).join('、'))
+      } catch (failure) { setListError(failure instanceof Error ? failure.message : String(failure)) }
+      finally { setListBusy(false) }
+    }
+    const num = (key, label, min) => h('label', null, label, h('input', { type: 'number', min, value: batesForm[key], disabled: batesBusy,
+      onChange: e => setBatesForm(form => ({ ...form, [key]: e.target.value })) }))
+    return h('section', { className: 'jd-stage', 'aria-label': '卷宗交付物', 'data-docs-zongjuan': '1' },
+      h('div', { className: 'jd-stage-head' }, h('h2', null, '卷宗交付物'),
+        h('p', { className: 'jd-muted' }, 'Bates 连续编号（有序源 PDF→预览号段→逐件编号副本，原件不动）与文档清单 DOCX（多格式材料→三级归组建议→生成并登记 docs 版本）；派生成品落受控导出目录。')),
+      h('h2', null, 'Bates 编号'),
+      h('label', null, '有序源 PDF（可多选，用上移/下移调整顺序）',
+        h('input', { type: 'file', multiple: true, accept: '.pdf', 'data-docs-bates-input': '1', disabled: batesBusy, onChange: pickBatesFiles })),
+      batesFiles.length > 0 && h('ol', { 'data-docs-bates-order': '1' }, batesFiles.map((row, index) => h('li', { key: index }, row.name + '（' + Math.round(row.contentBase64.length * 3 / 4) + 'B）',
+        index > 0 && h('button', { type: 'button', disabled: batesBusy, onClick: () => moveBates(index, -1) }, '上移'),
+        index < batesFiles.length - 1 && h('button', { type: 'button', disabled: batesBusy, onClick: () => moveBates(index, 1) }, '下移'),
+        h('button', { type: 'button', disabled: batesBusy, onClick: () => { const next = batesFiles.slice(); next.splice(index, 1); setBatesFiles(next); setBatesResult(null) } }, '移除')))),
+      h('div', { className: 'jd-actions' },
+        h('label', null, '前缀', h('input', { type: 'text', value: batesForm.prefix, 'data-docs-bates-prefix': '1', disabled: batesBusy, onChange: e => setBatesForm(form => ({ ...form, prefix: e.target.value })) })),
+        num('digits', '位数', 1), num('start', '起始号', 0),
+        h('label', null, '区域', h('select', { value: batesForm.area, 'aria-label': 'Bates 区域', disabled: batesBusy, onChange: e => setBatesForm(form => ({ ...form, area: e.target.value })) },
+          h('option', { value: 'BOTTOM_RIGHT' }, '右下'), h('option', { value: 'BOTTOM_LEFT' }, '左下'), h('option', { value: 'TOP_RIGHT' }, '右上'), h('option', { value: 'TOP_LEFT' }, '左上'))),
+        num('horizontal', '水平偏移', 0), num('vertical', '垂直偏移', 0), num('fontSize', '字号', 0.5)),
+      h('div', { className: 'jd-actions' },
+        h('button', { type: 'button', disabled: batesBusy || !batesFiles.length, 'data-docs-bates-preview': '1', onClick: () => runBates('preview') }, '预览号段'),
+        h('button', { type: 'button', disabled: batesBusy || !batesFiles.length, 'data-docs-bates-generate': '1', onClick: () => runBates('generate') }, '生成 Bates PDF')),
+      batesError && h('p', { role: 'alert', 'data-docs-bates-error': '1' }, batesError),
+      batesResult && h('div', { 'data-docs-bates-result': '1' },
+        h('p', { className: 'jd-muted' }, '状态 ' + batesResult.status + ' · 清单 ' + (batesResult.items || []).length + ' 页'),
+        (batesResult.documents || []).map((doc, index) => h('p', { key: index, className: 'jd-muted' },
+          (doc.sourceFid || '') + ' · ' + (doc.ok ? '成功' : '失败') + ' · ' + (doc.firstBates || '-') + '–' + (doc.lastBates || '-') + (doc.outPath ? ' · ' + doc.outPath : '') + (doc.error ? ' · ' + doc.error.message : ''))),
+        (batesResult.items || []).map((item, index) => h('p', { key: 'i' + index, className: 'jd-muted', 'data-bates-item': '1' },
+          item.sourceFid + ' · r' + item.revision + ' · 页 ' + item.sourcePage + ' → ' + item.bates))),
+      h('h2', null, '文档清单 DOCX'),
+      h('label', null, '材料集（目录选择保留子目录结构；或选择多文件）',
+        h('input', { type: 'file', multiple: true, webkitdirectory: '', directory: '', 'data-docs-doclist-dir': '1', disabled: listBusy, onChange: pickListFiles })),
+      h('label', null, '追加文件',
+        h('input', { type: 'file', multiple: true, accept: '.pdf,.png,.jpg,.jpeg,.bmp,.webp,.tiff,.tif,.ppt,.pptx,.mp4,.mov,.avi,.mkv,.webm,.m4v', 'data-docs-doclist-files': '1', disabled: listBusy, onChange: pickListFiles })),
+      files.length > 0 && h('p', { className: 'jd-muted' }, '已选 ' + files.length + ' 个材料：' + files.slice(0, 12).map(row => row.relative).join('、') + (files.length > 12 ? ' …' : ''),
+        h('button', { type: 'button', disabled: listBusy, onClick: () => { setFiles([]); setPrepared(null); setCandidates([]); setWorkId(''); setListResult(null) } }, '清空')),
+      h('div', { className: 'jd-actions' },
+        h('button', { type: 'button', disabled: listBusy || !files.length, 'data-docs-doclist-prepare': '1', onClick: runPrepare }, '显示三级归组建议'),
+        h('button', { type: 'button', disabled: listBusy || !workId, 'data-docs-doclist-generate': '1', onClick: runGenerate }, '生成文档清单 DOCX')),
+      listError && h('p', { role: 'alert', 'data-docs-doclist-error': '1' }, listError),
+      prepared && h('div', { 'data-docs-doclist-prepared': '1' },
+        h('p', { className: 'jd-muted' }, '准备状态 ' + (prepared.status || '') + ' · 候选 ' + candidates.length + ' 项（律师可改组）'),
+        (prepared.groups || []).map((group, index) => h('p', { key: index, className: 'jd-muted' }, '建议组：' + group.name + '（' + group.source_type + ' · ' + (group.images || []).length + ' 图）')),
+        candidates.map((row, index) => h('div', { key: row.source_relative, 'data-doclist-candidate': '1' },
+          h('span', null, row.source_relative + '（' + row.grouping_basis + '）'),
+          h('label', null, '组名', h('input', { type: 'text', value: row.group, 'aria-label': '归组组名 ' + row.source_relative, onChange: e => updateCandidate(index, { group: e.target.value }) })),
+          row.requires_image_recognition && h('span', null,
+            h('label', null, '类型', h('input', { type: 'text', value: row.document_type, 'aria-label': '材料类型 ' + row.source_relative, onChange: e => updateCandidate(index, { document_type: e.target.value }) })),
+            h('label', null, '摘要', h('input', { type: 'text', value: row.content_summary, 'aria-label': '内容摘要 ' + row.source_relative, onChange: e => updateCandidate(index, { content_summary: e.target.value }) })),
+            h('label', null, '置信', h('input', { type: 'text', value: row.confidence, 'aria-label': '置信度 ' + row.source_relative, onChange: e => updateCandidate(index, { confidence: e.target.value }) })))))),
+      listResult && h('div', { 'data-docs-doclist-result': '1' },
+        h('p', { className: 'jd-muted' }, '状态 ' + listResult.status + (listResult.documentId ? ' · 已登记文书 ' + listResult.documentId + ' r' + listResult.revision : ' · 未登记'),
+          ' · 总表 ' + (listResult.summaryPages ?? '-') + ' 页 · 总物理页 ' + (listResult.physicalPageCount ?? '-')),
+        (listResult.groups || []).map((group, index) => h('p', { key: index, className: 'jd-muted', 'data-doclist-group': '1' },
+          group.name + ' · 图 ' + (group.images || []).length + ' · 材料页 ' + group.materialPageStart + '–' + group.materialPageEnd + ' · 物理页 ' + group.physicalPageStart + '–' + group.physicalPageEnd)),
+        (listResult.errors || []).map((row, index) => h('p', { key: 'e' + index, role: 'alert' }, (row.code || 'error') + '：' + (row.source_relative || row.source || '') + ' ' + (row.error || '')))))
+  }
+
   function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplication, selectionResult, navigationTarget, pendingIntent, ackApplicationIntent, runApplicationIntent } = {}) {
     const caseId = navigationTarget?.caseId || ''
     const caseRef = useRef(caseId)
@@ -3657,6 +3808,7 @@ import {Conversion} from './conversion.js'
       // 供应商来源详情区（ldh: 只读投影/重新读取/exact-fuzzy 分列核验标示）。
       renderContextPanel({ busy, hasCurrent: !!current, form: contextForm, onForm: setContextForm, contexts, onMount: () => act(mountContextFile), onRemove: row => act(() => removeContextFile(row)) }),
       h(PdfTools),
+      h(ZongjuanDeliverables, { key: 'zongjuan-deliverables', caseId }),
       h(PdfAssembly,{key:current?.id||'local',api,documents,current}),
       renderPreviewPanel({ busy, hasCurrent: !!current, form: previewForm, onForm: setPreviewForm, preview, onGenerate: generatePreview, onCancel: cancelPreview }),
       renderSourceDocumentPanel({ busy, form: sourceForm, onForm: setSourceForm, result: sourceResult, verification: sourceVerification, onLoad: loadSourceDocument, onVerify: verifySourceQuote }),

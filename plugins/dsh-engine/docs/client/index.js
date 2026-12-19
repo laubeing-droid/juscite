@@ -36059,6 +36059,299 @@ function AdversarialPanel({ current, onAskAgent, editor, busy, act, api: api2 })
     )
   );
 }
+function ZongjuanDeliverables({ caseId = "" } = {}) {
+  const [batesFiles, setBatesFiles] = useState10([]);
+  const [batesForm, setBatesForm] = useState10({ prefix: "", digits: 6, start: 1, area: "BOTTOM_RIGHT", horizontal: 15, vertical: 15, fontSize: 12 });
+  const [batesBusy, setBatesBusy] = useState10(false);
+  const [batesError, setBatesError] = useState10("");
+  const [batesResult, setBatesResult] = useState10(null);
+  const [files, setFiles] = useState10([]);
+  const [listBusy, setListBusy] = useState10(false);
+  const [listError, setListError] = useState10("");
+  const [workId, setWorkId] = useState10("");
+  const [candidates2, setCandidates] = useState10([]);
+  const [prepared, setPrepared] = useState10(null);
+  const [listResult, setListResult] = useState10(null);
+  const readFileBase64 = async (file) => toBase64(new Uint8Array(await file.arrayBuffer()));
+  const moveBates = (index3, delta) => {
+    const next = batesFiles.slice();
+    const target = index3 + delta;
+    if (target < 0 || target >= next.length) return;
+    const [entry] = next.splice(index3, 1);
+    next.splice(target, 0, entry);
+    setBatesFiles(next);
+    setBatesResult(null);
+  };
+  const batesParams = () => ({
+    prefix: String(batesForm.prefix || ""),
+    digits: Number(batesForm.digits),
+    start: Number(batesForm.start),
+    area: batesForm.area,
+    horizontal: Number(batesForm.horizontal),
+    vertical: Number(batesForm.vertical),
+    fontSize: Number(batesForm.fontSize)
+  });
+  const runBates = async (action) => {
+    if (!batesFiles.length) {
+      setBatesError("\u5148\u9009\u62E9\u6709\u5E8F\u6E90 PDF");
+      return;
+    }
+    setBatesBusy(true);
+    setBatesError("");
+    setBatesResult(null);
+    try {
+      const sources = batesFiles.map((row) => ({ name: row.name, contentBase64: row.contentBase64, sourceFid: row.sourceFid, revision: row.revision }));
+      const value = await api("bates", { action, sources, params: batesParams() });
+      setBatesResult(value);
+      if (value.status !== "ok") setBatesError((value.errors || []).map((e) => e.code + "\uFF1A" + e.error).join("\uFF1B") || value.error || "Bates \u672A\u5168\u90E8\u5B8C\u6210");
+    } catch (failure) {
+      setBatesError(failure instanceof Error ? failure.message : String(failure));
+    } finally {
+      setBatesBusy(false);
+    }
+  };
+  const pickBatesFiles = async (event) => {
+    const picked = Array.from(event.target.files || []);
+    event.target.value = "";
+    if (!picked.length) return;
+    try {
+      const rows = [];
+      for (const file of picked) rows.push({ name: file.name, contentBase64: await readFileBase64(file) });
+      setBatesFiles((previous3) => [...previous3, ...rows]);
+      setBatesResult(null);
+      setBatesError("");
+    } catch (failure) {
+      setBatesError(failure instanceof Error ? failure.message : String(failure));
+    }
+  };
+  const pickListFiles = async (event) => {
+    const picked = Array.from(event.target.files || []);
+    event.target.value = "";
+    if (!picked.length) return;
+    try {
+      const rows = [];
+      for (const file of picked) {
+        const raw = String(file.webkitRelativePath || file.name);
+        const parts = raw.split("/");
+        rows.push({ relative: parts.length > 1 ? parts.slice(1).join("/") : raw, contentBase64: await readFileBase64(file) });
+      }
+      setFiles((previous3) => [...previous3, ...rows]);
+      setPrepared(null);
+      setCandidates([]);
+      setWorkId("");
+      setListResult(null);
+      setListError("");
+    } catch (failure) {
+      setListError(failure instanceof Error ? failure.message : String(failure));
+    }
+  };
+  const runPrepare = async () => {
+    if (!files.length) {
+      setListError("\u5148\u9009\u62E9\u6750\u6599\u96C6\uFF08\u76EE\u5F55\u6216\u6587\u4EF6\uFF09");
+      return;
+    }
+    setListBusy(true);
+    setListError("");
+    setPrepared(null);
+    setListResult(null);
+    try {
+      const value = await api("document-list/prepare", { files });
+      setWorkId(value.workId || "");
+      setPrepared(value);
+      setCandidates((value.classificationCandidates || []).map((row) => ({
+        source_relative: row.source_relative,
+        grouping_basis: row.grouping_basis,
+        name_hint: row.name_hint || "",
+        requires_image_recognition: row.requires_image_recognition === true,
+        group: row.group || row.name_hint || "",
+        document_type: row.document_type || "",
+        content_summary: row.content_summary || "",
+        confidence: row.confidence || ""
+      })));
+      if (value.status === "error") setListError(value.error || "\u5F52\u7EC4\u5EFA\u8BAE\u751F\u6210\u5931\u8D25");
+    } catch (failure) {
+      setListError(failure instanceof Error ? failure.message : String(failure));
+    } finally {
+      setListBusy(false);
+    }
+  };
+  const updateCandidate = (index3, patch2) => setCandidates((rows) => rows.map((row, i) => i === index3 ? { ...row, ...patch2 } : row));
+  const runGenerate = async () => {
+    if (!workId) {
+      setListError("\u5148\u663E\u793A\u5F52\u7EC4\u5EFA\u8BAE");
+      return;
+    }
+    const missing = candidates2.filter((row) => row.requires_image_recognition && (!row.group || !row.document_type || !row.content_summary || !row.confidence));
+    if (missing.length) {
+      setListError("\u9700\u5185\u5BB9\u8BC6\u522B\u7684\u6750\u6599\u987B\u586B\u7EC4\u540D\u3001\u7C7B\u578B\u3001\u6458\u8981\u4E0E\u7F6E\u4FE1\u5EA6\uFF1A" + missing.map((row) => row.source_relative).join("\u3001"));
+      return;
+    }
+    setListBusy(true);
+    setListError("");
+    setListResult(null);
+    try {
+      const classifications = candidates2.map((row) => ({
+        source_relative: row.source_relative,
+        group: row.group,
+        grouping_basis: row.grouping_basis,
+        name_hint: row.name_hint,
+        ...row.requires_image_recognition ? { document_type: row.document_type, content_summary: row.content_summary, confidence: row.confidence } : {}
+      }));
+      const value = await api("document-list/generate", { workId, classifications, caseId });
+      setListResult(value);
+      if (value.status !== "ready" && value.status !== "partial") setListError((value.errors || []).map((e) => e.code + "\uFF1A" + e.error).join("\uFF1B") || value.error || "\u6587\u6863\u6E05\u5355\u672A\u5B8C\u6210");
+      else if (value.status === "partial") setListError("\u90E8\u5206\u5B8C\u6210\uFF1A" + (value.errors || []).map((e) => e.code).join("\u3001"));
+    } catch (failure) {
+      setListError(failure instanceof Error ? failure.message : String(failure));
+    } finally {
+      setListBusy(false);
+    }
+  };
+  const num = (key, label, min) => h7("label", null, label, h7("input", {
+    type: "number",
+    min,
+    value: batesForm[key],
+    disabled: batesBusy,
+    onChange: (e) => setBatesForm((form) => ({ ...form, [key]: e.target.value }))
+  }));
+  return h7(
+    "section",
+    { className: "jd-stage", "aria-label": "\u5377\u5B97\u4EA4\u4ED8\u7269", "data-docs-zongjuan": "1" },
+    h7(
+      "div",
+      { className: "jd-stage-head" },
+      h7("h2", null, "\u5377\u5B97\u4EA4\u4ED8\u7269"),
+      h7("p", { className: "jd-muted" }, "Bates \u8FDE\u7EED\u7F16\u53F7\uFF08\u6709\u5E8F\u6E90 PDF\u2192\u9884\u89C8\u53F7\u6BB5\u2192\u9010\u4EF6\u7F16\u53F7\u526F\u672C\uFF0C\u539F\u4EF6\u4E0D\u52A8\uFF09\u4E0E\u6587\u6863\u6E05\u5355 DOCX\uFF08\u591A\u683C\u5F0F\u6750\u6599\u2192\u4E09\u7EA7\u5F52\u7EC4\u5EFA\u8BAE\u2192\u751F\u6210\u5E76\u767B\u8BB0 docs \u7248\u672C\uFF09\uFF1B\u6D3E\u751F\u6210\u54C1\u843D\u53D7\u63A7\u5BFC\u51FA\u76EE\u5F55\u3002")
+    ),
+    h7("h2", null, "Bates \u7F16\u53F7"),
+    h7(
+      "label",
+      null,
+      "\u6709\u5E8F\u6E90 PDF\uFF08\u53EF\u591A\u9009\uFF0C\u7528\u4E0A\u79FB/\u4E0B\u79FB\u8C03\u6574\u987A\u5E8F\uFF09",
+      h7("input", { type: "file", multiple: true, accept: ".pdf", "data-docs-bates-input": "1", disabled: batesBusy, onChange: pickBatesFiles })
+    ),
+    batesFiles.length > 0 && h7("ol", { "data-docs-bates-order": "1" }, batesFiles.map((row, index3) => h7(
+      "li",
+      { key: index3 },
+      row.name + "\uFF08" + Math.round(row.contentBase64.length * 3 / 4) + "B\uFF09",
+      index3 > 0 && h7("button", { type: "button", disabled: batesBusy, onClick: () => moveBates(index3, -1) }, "\u4E0A\u79FB"),
+      index3 < batesFiles.length - 1 && h7("button", { type: "button", disabled: batesBusy, onClick: () => moveBates(index3, 1) }, "\u4E0B\u79FB"),
+      h7("button", { type: "button", disabled: batesBusy, onClick: () => {
+        const next = batesFiles.slice();
+        next.splice(index3, 1);
+        setBatesFiles(next);
+        setBatesResult(null);
+      } }, "\u79FB\u9664")
+    ))),
+    h7(
+      "div",
+      { className: "jd-actions" },
+      h7("label", null, "\u524D\u7F00", h7("input", { type: "text", value: batesForm.prefix, "data-docs-bates-prefix": "1", disabled: batesBusy, onChange: (e) => setBatesForm((form) => ({ ...form, prefix: e.target.value })) })),
+      num("digits", "\u4F4D\u6570", 1),
+      num("start", "\u8D77\u59CB\u53F7", 0),
+      h7("label", null, "\u533A\u57DF", h7(
+        "select",
+        { value: batesForm.area, "aria-label": "Bates \u533A\u57DF", disabled: batesBusy, onChange: (e) => setBatesForm((form) => ({ ...form, area: e.target.value })) },
+        h7("option", { value: "BOTTOM_RIGHT" }, "\u53F3\u4E0B"),
+        h7("option", { value: "BOTTOM_LEFT" }, "\u5DE6\u4E0B"),
+        h7("option", { value: "TOP_RIGHT" }, "\u53F3\u4E0A"),
+        h7("option", { value: "TOP_LEFT" }, "\u5DE6\u4E0A")
+      )),
+      num("horizontal", "\u6C34\u5E73\u504F\u79FB", 0),
+      num("vertical", "\u5782\u76F4\u504F\u79FB", 0),
+      num("fontSize", "\u5B57\u53F7", 0.5)
+    ),
+    h7(
+      "div",
+      { className: "jd-actions" },
+      h7("button", { type: "button", disabled: batesBusy || !batesFiles.length, "data-docs-bates-preview": "1", onClick: () => runBates("preview") }, "\u9884\u89C8\u53F7\u6BB5"),
+      h7("button", { type: "button", disabled: batesBusy || !batesFiles.length, "data-docs-bates-generate": "1", onClick: () => runBates("generate") }, "\u751F\u6210 Bates PDF")
+    ),
+    batesError && h7("p", { role: "alert", "data-docs-bates-error": "1" }, batesError),
+    batesResult && h7(
+      "div",
+      { "data-docs-bates-result": "1" },
+      h7("p", { className: "jd-muted" }, "\u72B6\u6001 " + batesResult.status + " \xB7 \u6E05\u5355 " + (batesResult.items || []).length + " \u9875"),
+      (batesResult.documents || []).map((doc, index3) => h7(
+        "p",
+        { key: index3, className: "jd-muted" },
+        (doc.sourceFid || "") + " \xB7 " + (doc.ok ? "\u6210\u529F" : "\u5931\u8D25") + " \xB7 " + (doc.firstBates || "-") + "\u2013" + (doc.lastBates || "-") + (doc.outPath ? " \xB7 " + doc.outPath : "") + (doc.error ? " \xB7 " + doc.error.message : "")
+      )),
+      (batesResult.items || []).map((item, index3) => h7(
+        "p",
+        { key: "i" + index3, className: "jd-muted", "data-bates-item": "1" },
+        item.sourceFid + " \xB7 r" + item.revision + " \xB7 \u9875 " + item.sourcePage + " \u2192 " + item.bates
+      ))
+    ),
+    h7("h2", null, "\u6587\u6863\u6E05\u5355 DOCX"),
+    h7(
+      "label",
+      null,
+      "\u6750\u6599\u96C6\uFF08\u76EE\u5F55\u9009\u62E9\u4FDD\u7559\u5B50\u76EE\u5F55\u7ED3\u6784\uFF1B\u6216\u9009\u62E9\u591A\u6587\u4EF6\uFF09",
+      h7("input", { type: "file", multiple: true, webkitdirectory: "", directory: "", "data-docs-doclist-dir": "1", disabled: listBusy, onChange: pickListFiles })
+    ),
+    h7(
+      "label",
+      null,
+      "\u8FFD\u52A0\u6587\u4EF6",
+      h7("input", { type: "file", multiple: true, accept: ".pdf,.png,.jpg,.jpeg,.bmp,.webp,.tiff,.tif,.ppt,.pptx,.mp4,.mov,.avi,.mkv,.webm,.m4v", "data-docs-doclist-files": "1", disabled: listBusy, onChange: pickListFiles })
+    ),
+    files.length > 0 && h7(
+      "p",
+      { className: "jd-muted" },
+      "\u5DF2\u9009 " + files.length + " \u4E2A\u6750\u6599\uFF1A" + files.slice(0, 12).map((row) => row.relative).join("\u3001") + (files.length > 12 ? " \u2026" : ""),
+      h7("button", { type: "button", disabled: listBusy, onClick: () => {
+        setFiles([]);
+        setPrepared(null);
+        setCandidates([]);
+        setWorkId("");
+        setListResult(null);
+      } }, "\u6E05\u7A7A")
+    ),
+    h7(
+      "div",
+      { className: "jd-actions" },
+      h7("button", { type: "button", disabled: listBusy || !files.length, "data-docs-doclist-prepare": "1", onClick: runPrepare }, "\u663E\u793A\u4E09\u7EA7\u5F52\u7EC4\u5EFA\u8BAE"),
+      h7("button", { type: "button", disabled: listBusy || !workId, "data-docs-doclist-generate": "1", onClick: runGenerate }, "\u751F\u6210\u6587\u6863\u6E05\u5355 DOCX")
+    ),
+    listError && h7("p", { role: "alert", "data-docs-doclist-error": "1" }, listError),
+    prepared && h7(
+      "div",
+      { "data-docs-doclist-prepared": "1" },
+      h7("p", { className: "jd-muted" }, "\u51C6\u5907\u72B6\u6001 " + (prepared.status || "") + " \xB7 \u5019\u9009 " + candidates2.length + " \u9879\uFF08\u5F8B\u5E08\u53EF\u6539\u7EC4\uFF09"),
+      (prepared.groups || []).map((group, index3) => h7("p", { key: index3, className: "jd-muted" }, "\u5EFA\u8BAE\u7EC4\uFF1A" + group.name + "\uFF08" + group.source_type + " \xB7 " + (group.images || []).length + " \u56FE\uFF09")),
+      candidates2.map((row, index3) => h7(
+        "div",
+        { key: row.source_relative, "data-doclist-candidate": "1" },
+        h7("span", null, row.source_relative + "\uFF08" + row.grouping_basis + "\uFF09"),
+        h7("label", null, "\u7EC4\u540D", h7("input", { type: "text", value: row.group, "aria-label": "\u5F52\u7EC4\u7EC4\u540D " + row.source_relative, onChange: (e) => updateCandidate(index3, { group: e.target.value }) })),
+        row.requires_image_recognition && h7(
+          "span",
+          null,
+          h7("label", null, "\u7C7B\u578B", h7("input", { type: "text", value: row.document_type, "aria-label": "\u6750\u6599\u7C7B\u578B " + row.source_relative, onChange: (e) => updateCandidate(index3, { document_type: e.target.value }) })),
+          h7("label", null, "\u6458\u8981", h7("input", { type: "text", value: row.content_summary, "aria-label": "\u5185\u5BB9\u6458\u8981 " + row.source_relative, onChange: (e) => updateCandidate(index3, { content_summary: e.target.value }) })),
+          h7("label", null, "\u7F6E\u4FE1", h7("input", { type: "text", value: row.confidence, "aria-label": "\u7F6E\u4FE1\u5EA6 " + row.source_relative, onChange: (e) => updateCandidate(index3, { confidence: e.target.value }) }))
+        )
+      ))
+    ),
+    listResult && h7(
+      "div",
+      { "data-docs-doclist-result": "1" },
+      h7(
+        "p",
+        { className: "jd-muted" },
+        "\u72B6\u6001 " + listResult.status + (listResult.documentId ? " \xB7 \u5DF2\u767B\u8BB0\u6587\u4E66 " + listResult.documentId + " r" + listResult.revision : " \xB7 \u672A\u767B\u8BB0"),
+        " \xB7 \u603B\u8868 " + (listResult.summaryPages ?? "-") + " \u9875 \xB7 \u603B\u7269\u7406\u9875 " + (listResult.physicalPageCount ?? "-")
+      ),
+      (listResult.groups || []).map((group, index3) => h7(
+        "p",
+        { key: index3, className: "jd-muted", "data-doclist-group": "1" },
+        group.name + " \xB7 \u56FE " + (group.images || []).length + " \xB7 \u6750\u6599\u9875 " + group.materialPageStart + "\u2013" + group.materialPageEnd + " \xB7 \u7269\u7406\u9875 " + group.physicalPageStart + "\u2013" + group.physicalPageEnd
+      )),
+      (listResult.errors || []).map((row, index3) => h7("p", { key: "e" + index3, role: "alert" }, (row.code || "error") + "\uFF1A" + (row.source_relative || row.source || "") + " " + (row.error || "")))
+    )
+  );
+}
 function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplication, selectionResult, navigationTarget, pendingIntent, ackApplicationIntent, runApplicationIntent } = {}) {
   const caseId = navigationTarget?.caseId || "";
   const caseRef = useRef8(caseId);
@@ -38476,6 +38769,7 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
     // 供应商来源详情区（ldh: 只读投影/重新读取/exact-fuzzy 分列核验标示）。
     renderContextPanel({ busy, hasCurrent: !!current, form: contextForm, onForm: setContextForm, contexts, onMount: () => act(mountContextFile), onRemove: (row) => act(() => removeContextFile(row)) }),
     h7(PdfTools),
+    h7(ZongjuanDeliverables, { key: "zongjuan-deliverables", caseId }),
     h7(PdfAssembly, { key: current?.id || "local", api, documents, current }),
     renderPreviewPanel({ busy, hasCurrent: !!current, form: previewForm, onForm: setPreviewForm, preview, onGenerate: generatePreview, onCancel: cancelPreview }),
     renderSourceDocumentPanel({ busy, form: sourceForm, onForm: setSourceForm, result: sourceResult, verification: sourceVerification, onLoad: loadSourceDocument, onVerify: verifySourceQuote }),

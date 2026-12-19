@@ -2918,6 +2918,117 @@
       open && h(EvidenceConfirmDialog, { row, api: requestApi, onClose: () => setOpen(false), onConfirmed: (result) => { setOpen(false); onConfirmed?.(result) } }))
   }
 
+  // ── P01-W15：证据页「Bates 编号」入口（有序源证据版本→预览号段→docs bates 产物→
+  // 回填证据清单编号列；材料主档不另存正文，ev_ID 保持，Bates 号不冒称材料唯一 ID）──
+  function CasesBatesPanel({ caseId, api } = {}) {
+    const [records, setRecords] = useState([])
+    const [lists, setLists] = useState([])
+    const [picked, setPicked] = useState([])
+    const [form, setForm] = useState({ prefix: '', digits: 6, start: 1, area: 'BOTTOM_RIGHT', horizontal: 15, vertical: 15, fontSize: 12 })
+    const [busy, setBusy] = useState(false)
+    const [error, setError] = useState('')
+    const [result, setResult] = useState(null)
+    const docsRequest = async (path, body) => {
+      const response = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)('/v1/dsh/plugin-api/api/juscite-docs/' + path, body === undefined ? 'GET' : 'POST', body === undefined ? undefined : JSON.stringify(body))
+      let value = {}
+      try { value = JSON.parse(response.body) } catch { value = {} }
+      if (!response.ok) throw new Error(value.error || value.message || 'Bates 产物调用失败')
+      return value
+    }
+    const load = async () => {
+      setError('')
+      try {
+        const [recordResult, listResult] = await Promise.all([
+          api('/evidence-workbench/items', { caseId, action: 'list' }),
+          api('/evidence-lists', { caseId, action: 'read' }),
+        ])
+        const recordRows = Array.isArray(recordResult.items) ? recordResult.items : []
+        setRecords(recordRows)
+        setLists(Array.isArray(listResult.lists) ? listResult.lists : [])
+        setPicked(previous => previous.filter(id => recordRows.some(row => row.id === id)))
+      } catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)) }
+    }
+    useEffect(() => { void load() }, [caseId])
+    const move = (index, delta) => {
+      const next = picked.slice()
+      const target = index + delta
+      if (target < 0 || target >= next.length) return
+      const [entry] = next.splice(index, 1)
+      next.splice(target, 0, entry)
+      setPicked(next); setResult(null)
+    }
+    const params = () => ({
+      prefix: String(form.prefix || ''), digits: Number(form.digits), start: Number(form.start),
+      area: form.area, horizontal: Number(form.horizontal), vertical: Number(form.vertical), fontSize: Number(form.fontSize),
+    })
+    const run = async action => {
+      if (!picked.length) { setError('先按顺序选择源证据版本'); return }
+      setBusy(true); setError(''); setResult(null)
+      try {
+        const sources = []
+        for (const id of picked) {
+          const record = records.find(row => row.id === id)
+          if (!record) throw new Error('证据记录不存在：' + id)
+          const original = await api('/evidence-workbench/items', { caseId, action: 'original', id, revision: record.revision })
+          const file = original.original || {}
+          if (typeof file.base64 !== 'string' || !file.base64) throw new Error('无法读取原件：' + (record.name || id))
+          sources.push({
+            name: file.filename || record.name || 'evidence.pdf', contentBase64: file.base64,
+            sourceFid: record.fid || record.sourceId || record.id, revision: record.sourceRevision || record.revision,
+          })
+        }
+        const value = await docsRequest('bates', { action, sources, params: params(), caseId })
+        setResult(value)
+        if (value.status !== 'ok') setError((value.errors || []).map(row => (row.sourceFid || '') + ' ' + row.code + '：' + row.error).join('；') || value.error || 'Bates 未全部完成')
+      } catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)) }
+      finally { setBusy(false) }
+    }
+    const batesForEvidence = (materialFid, revision) => {
+      const rows = result && Array.isArray(result.items) ? result.items : []
+      const matched = rows.filter(row => row.sourceFid === materialFid && (!revision || row.revision === revision))
+      if (!matched.length) return ''
+      const pages = new Map(matched.map(row => [row.sourcePage, row.bates]))
+      return Array.from(pages.keys()).sort((a, b) => a - b).map(page => pages.get(page)).join('–')
+    }
+    return h('details', { style: { margin: '12px 0' }, 'data-cases-bates': '1', onToggle: e => { if (e.currentTarget.open) void load() } },
+      h('summary', null, 'Bates 编号'),
+      !records.length && h('p', { style: { color: color.muted } }, '本案暂无证据记录；先在证据工作台登记证据后选择有序源版本。'),
+      records.length > 0 && h('div', null,
+        h('p', { style: { color: color.muted } }, '按证据记录选择有序源版本：Bates 号只作卷宗页码，不替代证据 ev_ID / 材料唯一 ID；原件正文不另存材料主档。'),
+        records.map(row => h('label', { key: row.id, style: { display: 'inline-flex', gap: 6, marginRight: 12 } },
+          h('input', { type: 'checkbox', 'data-cases-bates-record': row.id, checked: picked.includes(row.id), onChange: () => setPicked(ids => ids.includes(row.id) ? ids.filter(x => x !== row.id) : [...ids, row.id]) }),
+          (row.name || row.id) + ' · ev_ID ' + (row.fid || row.sourceId || row.id) + ' · r' + row.revision)),
+        picked.length > 0 && h('ol', { 'data-cases-bates-order': '1' }, picked.map((id, index) => {
+          const row = records.find(item => item.id === id)
+          return h('li', { key: id }, (row?.name || id),
+            index > 0 && h('button', { type: 'button', disabled: busy, onClick: () => move(index, -1) }, '上移'),
+            index < picked.length - 1 && h('button', { type: 'button', disabled: busy, onClick: () => move(index, 1) }, '下移'),
+            h('button', { type: 'button', disabled: busy, onClick: () => setPicked(ids => ids.filter(x => x !== id)) }, '移出'))
+        })),
+        h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', margin: '8px 0' } },
+          h('label', null, '前缀', h('input', { style: control, 'data-cases-bates-prefix': '1', value: form.prefix, disabled: busy, onChange: e => setForm({ ...form, prefix: e.target.value }) })),
+          h('label', null, '位数', h('input', { style: control, type: 'number', min: 1, value: form.digits, disabled: busy, onChange: e => setForm({ ...form, digits: e.target.value }) })),
+          h('label', null, '起始号', h('input', { style: control, type: 'number', min: 0, value: form.start, disabled: busy, onChange: e => setForm({ ...form, start: e.target.value }) })),
+          h('label', null, '区域', h('select', { style: control, 'aria-label': 'Bates 区域', value: form.area, disabled: busy, onChange: e => setForm({ ...form, area: e.target.value }) },
+            [['BOTTOM_RIGHT', '右下'], ['BOTTOM_LEFT', '左下'], ['TOP_RIGHT', '右上'], ['TOP_LEFT', '左上']].map(([value, label]) => h('option', { key: value, value }, label)))),
+          h('label', null, '水平偏移', h('input', { style: control, type: 'number', min: 0, value: form.horizontal, disabled: busy, onChange: e => setForm({ ...form, horizontal: e.target.value }) })),
+          h('label', null, '垂直偏移', h('input', { style: control, type: 'number', min: 0, value: form.vertical, disabled: busy, onChange: e => setForm({ ...form, vertical: e.target.value }) })),
+          h('label', null, '字号', h('input', { style: control, type: 'number', min: 0.5, step: 0.5, value: form.fontSize, disabled: busy, onChange: e => setForm({ ...form, fontSize: e.target.value }) }))),
+        h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', margin: '8px 0' } },
+          h('button', { type: 'button', style: control, disabled: busy || !picked.length, 'data-cases-bates-preview': '1', onClick: () => run('preview') }, '预览号段'),
+          h('button', { type: 'button', style: control, disabled: busy || !picked.length, 'data-cases-bates-generate': '1', onClick: () => run('generate') }, '生成 Bates 编号副本并回填')),
+        error && h('p', { role: 'alert', 'data-cases-bates-error': '1', style: { color: color.danger } }, error),
+        result && h('div', { 'data-cases-bates-result': '1' },
+          h('p', null, '状态 ' + result.status + ' · 逐页清单 ' + ((result.items || []).length) + ' 项'),
+          (result.documents || []).map((doc, index) => h('p', { key: index, style: { color: color.muted } }, (doc.sourceFid || '') + ' · ' + (doc.ok ? '成功' : '失败') + ' · ' + (doc.firstBates || '-') + '–' + (doc.lastBates || '-') + (doc.error ? ' · ' + doc.error.message : '')))),
+        result && lists.length > 0 && h('div', { 'data-cases-bates-backfill': '1' },
+          h('strong', null, '证据清单编号列回填（Bates 号按 ev_ID + revision + 源页回原证据；不冒称材料唯一 ID）'),
+          lists.map(list => h('div', { key: list.id },
+            h('p', { style: { color: color.muted } }, '证据清单' + list.kind + ' · 版本 ' + list.revision),
+            (list.items || []).map(item => h('p', { key: item.id, 'data-bates-backfill-row': item.id },
+              '编号 ' + item.bates_start + ' · ' + item.title + ' · ev_ID ' + item.material_fid + ' · r' + item.revision + ' · 材料页 ' + item.page_start + '–' + item.page_end + ' → Bates ' + (batesForEvidence(item.material_fid, item.revision) || '（未生成本清单项）'))))))))
+  }
+
   function CaseApplication({ navigationTarget,onNavigateApplication,activeThreadId,onSelectThread,onAskAgent,pendingIntent,ackApplicationIntent,runApplicationIntent,hasPage,hasActiveInterview } = {}) {
     const [rows, setRows] = useState([]), [procedures, setProcedures] = useState({})
     const [query, setQuery] = useState(''), [status, setStatus] = useState('')
@@ -3327,7 +3438,7 @@
               h(EvidenceConfirmAction,{key:'confirm-'+item.id,row:item,api:caseRequest,onConfirmed:(result)=>{setNotice('证据已确认：'+(result.approvedBy||''));setEvidence((old)=>old.map((ev)=>ev.id===result.id?{...ev,...result}:ev))}}),
               item.sourceAvailable===false&&h('span',null,'来源不可用。请在登记框填写一条新路径。',button('复核恢复',()=>{
                 if(window.confirm('保留原记录 '+item.id+'，从以下新路径另行登记材料？\n'+source.trim()))registerFiles([source.trim()])
-              },busy||!source.trim()||source.trim().includes('\n'))))}), h(CaseMaterialJobs, { key:selected.case.id, caseId: selected.case.id }), h(EvidenceWorkbenchPanel,{key:'evidence-work-'+selected.case.id,caseId:selected.case.id,api:caseRequest,navigate:navigateCaseLink}), h(CaseAiAnalysisPanels,{key:'case-ai-'+selected.case.id,caseId:selected.case.id,api:caseRequest,evidence}), h(MaterialPages,{key:'pages-'+selected.case.id,caseId:selected.case.id,api:caseRequest,evidence,onAskAgent}), h(MaterialVolume,{key:'materials-'+selected.case.id,caseId:selected.case.id,api:caseRequest}), h(EvidencePanel,{key:'volume-'+selected.case.id,caseId:selected.case.id,api:caseRequest,button,control}), h(PartyCertificates,{key:'cert-'+selected.case.id,caseId:selected.case.id}), h(CaseReviewPanel, { caseId: selected.case.id, evidence, notes: selected.notes, onChanged: () => open(selected.case.id), busy }), h(SelectedMaterialsAnalysis, { caseId: selected.case.id, caseNo: selected.case.case_no || selected.case.caseNo || '', evidence, api: caseRequest, busy }), h(CitationAnchorPanel, { caseId: selected.case.id, evidence }), h(CourtPresentPanel, { caseId: selected.case.id, evidence, api: caseRequest })),
+              },busy||!source.trim()||source.trim().includes('\n'))))}), h(CaseMaterialJobs, { key:selected.case.id, caseId: selected.case.id }), h(EvidenceWorkbenchPanel,{key:'evidence-work-'+selected.case.id,caseId:selected.case.id,api:caseRequest,navigate:navigateCaseLink}), h(CaseAiAnalysisPanels,{key:'case-ai-'+selected.case.id,caseId:selected.case.id,api:caseRequest,evidence}), h(MaterialPages,{key:'pages-'+selected.case.id,caseId:selected.case.id,api:caseRequest,evidence,onAskAgent}), h(MaterialVolume,{key:'materials-'+selected.case.id,caseId:selected.case.id,api:caseRequest}), h(EvidencePanel,{key:'volume-'+selected.case.id,caseId:selected.case.id,api:caseRequest,button,control}), h(CasesBatesPanel,{key:'bates-'+selected.case.id,caseId:selected.case.id,api:caseRequest}), h(PartyCertificates,{key:'cert-'+selected.case.id,caseId:selected.case.id}), h(CaseReviewPanel, { caseId: selected.case.id, evidence, notes: selected.notes, onChanged: () => open(selected.case.id), busy }), h(SelectedMaterialsAnalysis, { caseId: selected.case.id, caseNo: selected.case.case_no || selected.case.caseNo || '', evidence, api: caseRequest, busy }), h(CitationAnchorPanel, { caseId: selected.case.id, evidence }), h(CourtPresentPanel, { caseId: selected.case.id, evidence, api: caseRequest })),
           tab === 'evidence' && h(React.Fragment,{key:'brief-tools-'+selected.case.id},h(BriefCorrection,{caseId:selected.case.id,api:caseRequest}),h(OpinionButton,{caseId:selected.case.id,api:caseRequest})),
           tab === 'interview' && h(InterviewsPanel, {key:selected.case.id,caseId:selected.case.id,api,button,evidence,download:downloadContractFile}),
           tab === 'interview' && h(CaseInterviewFiles, { caseId: selected.case.id, owner: selected.case.owner }),
