@@ -2206,3 +2206,335 @@ print('JSONRESULT:' + json.dumps({'ok2': ok2, 'partial': partial, 'merged': merg
   }
 });
 
+section('P09-W02','关系求解工作台（布局索引查表＋正交走线＋G 判据分档补救）',async()=>{
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {default:assert}=await import('node:assert/strict')
+  const {join,delimiter}=await import('node:path')
+  const {readFileSync,readdirSync,existsSync,writeFileSync}=await import('node:fs')
+  const {createRequire}=await import('node:module')
+  const {spawnSync}=await import('node:child_process')
+  let rig,browser,access=true
+  const env={JUSCITE_VIZ_DIR:process.env.JUSCITE_VIZ_DIR,JUSCITE_SKILL_ROOTS:process.env.JUSCITE_SKILL_ROOTS,PATH:process.env.PATH}
+  delete process.env.JUSCITE_VIZ_DIR
+  rig=await absorbRig({plugins:['viz'],domain:'viz',prefix:'relation-',extra:async(req,res,url)=>{
+    const value=url.pathname.endsWith('/access/authorize')?{ok:true,authenticated:true,localOwner:true,principalId:'synthetic'}:
+      url.pathname.endsWith('/access/check')?{caseId:'synthetic-case',allowed:access}:
+      url.pathname==='/v1/runtime/info'?{sandboxMode:'danger-full-access'}:
+      url.pathname.startsWith('/v1/threads/')?{id:url.pathname.split('/').at(-1),workspace:rig.root,caseId:'synthetic-case'}:null
+    if(!value)return false
+    res.end(JSON.stringify(value));return true
+  }})
+  try{
+    const repo=process.env.JUSCITE_BUILD_REPO||rig.repo
+    const skills=join(rig.repo,'packaging/assets-src/skills'),skill='viz-legal-relation-master'
+    const python=join(repo,'packaging/assets-src/office-runtime/python/python.exe')
+    process.env.JUSCITE_SKILL_ROOTS=skills
+    const threadId='test-01'
+    const start=(relationSpec,extra={})=>rig.api('/viz/start',{threadId,confirmed:true,relationSpec,...extra})
+    const query=(runId,id=threadId)=>new URLSearchParams({threadId:id,runId})
+    const status=runId=>rig.api('/viz/status?'+query(runId))
+    async function solve(spec,extra){
+      const {runId}=await start(spec,extra)
+      for(let n=0;n<1000;n++){
+        const task=await rig.api('/viz/status?'+query(runId,extra?.threadId))
+        if(task.status!=='running'){
+          console.log(spec.nodes.length,task.status,task.error||'',task.relation?.index?.source,task.relation?.elapsedMs,task.relation?.repairs?.length)
+          return task
+        }
+        await new Promise(resolve=>setTimeout(resolve,150))
+      }
+      await rig.api('/viz/cancel',{threadId,runId})
+      assert.fail('solver timeout')
+    }
+    const graph=(count,pairs,kind='主体')=>({
+      title:'合成测试',
+      nodes:Array.from({length:count},(_,i)=>({id:'N'+i,name:'主体'+i,kind})),
+      edges:(pairs||Array.from({length:Math.max(0,count-1)},(_,i)=>[i,i+1])).map(([a,b])=>({from:'N'+a,to:'N'+b,label:'提供'}))
+    })
+    const done=t=>{
+      assert.equal(t.status,'done',JSON.stringify(t).slice(-2100))
+      assert.deepEqual(t.files,['relation.svg','relation.png'])
+      assert.equal(t.relation.passed,true)
+      assert.ok(t.relation.cross<=t.relation.initialCross)
+      if(t.relation.initial.every(c=>c.ok)){
+        assert.equal(t.relation.initialSha256,t.relation.sha256)
+        assert.deepEqual(t.relation.repairs,[])
+      }
+    }
+    const first=await solve(graph(3))
+    done(first)
+    const artifact=async(task,name)=>Buffer.from((await rig.api('/viz/artifact?'+query(task.runId)+'&name='+name+'&encoding=base64')).contentBase64,'base64')
+    assert.deepEqual(first.relation.checks.map(x=>x.name).sort(),Array.from({length:22},(_,i)=>'G'+(i+1)).sort())
+    const svg=await artifact(first,'relation.svg')
+    assert.match(svg.toString(),/N0→N1/)
+    assert.equal((await artifact(first,'relation.png')).readUInt32BE(),0x89504e47)
+    writeFileSync(join(rig.root,'source.svg'),svg)
+    const guards=spawnSync(python,['-I','-B','-X','utf8','-c',String.raw`
+
+import sys, re
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import guard_lib, relation_workbench as work
+svg=Path("source.svg").read_text("utf8")
+assert guard_lib.check("source.svg")[0]
+def test(code,data):
+    Path("bad.svg").write_text(data,"utf8")
+    ok, checks=guard_lib.check("bad.svg")
+    failed=[x["name"] for x in checks if not x["ok"]]
+    print(code,failed,flush=True)
+    assert not ok and code in failed,(code,checks)
+test("relation_guard_empty","<svg/>")
+test("relation_guard_attributes",svg.replace('width="140"', 'width="1..4"',1))
+test("relation_guard_attributes",svg.replace('font-size="12"', 'font-size="bad"',1))
+test("relation_guard_transform",svg.replace('<g ', '<g transform="scale(2)" ',1))
+test("relation_guard_path",svg.replace(' L 302.00',' X 302.00'))
+def text(x,y):
+    return svg.replace('</svg>',f'<text x="{x}" y="{y}" font-size="12">测试</text></svg>')
+test("G14",text(380,58))
+test("G15",text(550,200))
+test("G17",text(380,199))
+test("G18",svg.replace('x="390" y="176"','x="238" y="297"'))
+def paths(first,second):
+    return svg.replace('M 490.00,194.00 L 302.00,194.00',first).replace('M 220.00,218.00 L 220.00,358.00',second).replace('N1→N2','N0→N2')
+test("G1",paths("M 10,190 L 430,190","M 410,100 L 410,190"))
+test("G9",paths("M 10,170 L 430,170","M 410,100 L 410,190"))
+test("G7",paths("M 10,170 L 430,200","M 410,100 L 410,190"))
+test("G3",paths("M 10,10 L 20,10","M 410,100 L 410,190"))
+test("G10",paths("M 10,10 L 90,10 A 10 10 0 0 1 100,20 L 100,80 A 10 10 0 0 0 110,90 L 190,90 A 10 10 0 0 0 200,80 L 200,20 A 10 10 0 0 1 210,10 L 250,10","M 410,100 L 410,190"))
+test("G20",paths("M 10,10 L 110,10 L 110,50 L 210,50 L 210,120","M 410,100 L 410,190"))
+test("G21",paths("M 10,10 L 110,10 L 110,110","M 10,40 L 210,40"))
+test("G22",paths("M 10,10 L 110,10 L 110,110","M 110,5 L 110,75"))
+Path("fake.py").write_text('for i in range(1,23): print("  OK G%d mock"%i)\nraise SystemExit(1)',"utf8")
+guard_lib.GUARD="fake.py"
+test("relation_guard_child_exit",svg)
+Path("fake.py").write_text('pass',"utf8")
+test("relation_guard_incomplete",svg)
+def ports(h,points,code=None):
+    rects={"A":[0,0,140,h]}
+    edges=[]
+    paths=[]
+    for i,p in enumerate(points):
+        tag=str(i)
+        edges.append({"from":"A","to":tag})
+        rects[tag]=[300,0,140,h]
+        paths.append([p,[300,24]])
+    try:
+        assert work.ports({"rects":rects,"skel":paths},edges)==2*len(points)
+        assert not code
+    except ValueError as exc:
+        assert str(exc)==code
+for h,ys in [(48,[24]),(78,[24,52])]:
+    points=[[x,y] for x in [22,54,86,118] for y in [0,h]]+[[x,y] for x in [0,140] for y in ys]
+    ports(h,points)
+    ports(h,points+[[140,35]],"relation_port_capacity")
+ports(48,[[10,0],[25,0]],"relation_port_gap")
+print("guard and caps PASS")
+`,join(skills,skill,'scripts')],{cwd:rig.root,encoding:'utf8',windowsHide:true,timeout:30000})
+    console.log(guards.stdout)
+    assert.equal(guards.status,0,guards.stderr)
+    for(const n of [1,2,3,4,5,6]){
+      const job=await solve(graph(n))
+      done(job)
+      assert.equal(job.relation.index.source,'idx_small.json')
+      assert.equal(job.relation.ports,2*(n-1))
+      if(n===1)assert.match(job.relation.index.note,/推定/)
+      if(n===3){
+        assert.equal(job.relation.cacheHit,true)
+        assert.match(job.stdoutTail,/复用缓存/)
+        assert.deepEqual(await artifact(job,'relation.svg'),svg)
+      }
+    }
+    const other=await solve(graph(3),{threadId:'secondary'})
+    assert.equal(other.relation.cacheHit,false)
+    assert.equal((await rig.request('/viz/status?'+query(first.runId,'secondary'))).status,404)
+    access=false
+    assert.equal((await rig.request('/viz/artifact?'+query(first.runId)+'&name=relation.svg')).status,403)
+    assert.equal((await rig.request('/viz/start',{confirmed:true,threadId,relationSpec:graph(2)})).status,403)
+    access=true
+    const changed=await solve({...graph(3),title:'另案名'})
+    assert.equal(changed.relation.cacheHit,false)
+    const slug=await solve({...graph(2),slug:'../a/../sample'})
+    assert.deepEqual(slug.files,['sample.svg','sample.png'])
+    assert.equal(existsSync(join(rig.root,'sample.svg')),false)
+    assert.ok(existsSync(join(rig.root,'viz-runs',slug.runId,'sample.svg')))
+    writeFileSync(join(rig.root,'viz-runs',slug.runId,'sample.svg'),'changed')
+    assert.equal((await rig.request('/viz/artifact?'+query(slug.runId)+'&name=sample.svg')).status,409)
+    assert.equal((await rig.request('/viz/start',{confirmed:true,threadId,relationSpec:{...graph(2),slug:'../'}})).status,400)
+    const star=n=>graph(n,Array.from({length:n-1},(_,i)=>[0,i+1]))
+    const samples=[star(5),graph(5,[[0,2],[0,3],[0,4],[1,2],[1,3],[1,4]]),graph(5,[[0,1],[1,2],[2,0],[1,3],[2,4]]),graph(7,[[0,1],[0,2],[0,3],[0,4],[2,5],[3,6]]),graph(7,[[0,1],[0,2],[0,3],[0,4],[4,5],[5,6]])]
+
+    const solved=[]
+    for(const sample of samples){
+      const t=await solve(sample)
+      done(t)
+      assert.deepEqual(t.relation.input.nodes.map(n=>n.id),sample.nodes.map(n=>n.id))
+      assert.deepEqual(t.relation.input.edges.map(e=>[e.from,e.to]),sample.edges.map(e=>[e.from,e.to]))
+      assert.equal(t.relation.ports,2*sample.edges.length)
+      solved.push(t)
+    }
+    assert.equal(solved[0].relation.index.kind,'星形')
+    assert.equal(solved[1].relation.index.kind,'纯双核')
+    assert.equal(solved[3].relation.index.kind,'混合')
+    for(const t of solved.slice(-2)){
+      assert.equal(t.relation.index.source,'index_all.json')
+      assert.equal(t.relation.index.coarseKey,'7,4,6,3')
+      assert.equal(t.relation.cacheHit,false)
+    }
+    assert.notEqual(solved[3].relation.sha256,solved[4].relation.sha256)
+    for(const n of [8,9]){
+      const core=Array.from({length:n-3},(_,idx)=>[0,idx+1])
+      const seen=[]
+      for(const pair of [[[1,n-2],[2,n-1]],[[1,n-2],[n-2,n-1]]]){
+        const solved=await solve(graph(n,[...core,...pair]),{timeoutSeconds:115})
+        done(solved)
+        assert.equal(solved.relation.index.source,'index_all.json')
+        assert.equal(solved.relation.index.coarseKey,[n,n-3,n-1,4].join(','))
+        assert.equal(solved.relation.cacheHit,false)
+        seen.push(solved)
+      }
+      assert.notEqual(seen[0].relation.sha256,seen[1].relation.sha256)
+    }
+    const coarseMiss=await solve({...graph(7),planOnly:true})
+    assert.equal(coarseMiss.relation.index.fallback,'relation_coarse_miss')
+    for(const [count,tall] of [[11,false],[12,true],[13,true]]){
+      const planned=await solve({...star(count),planOnly:true})
+      assert.equal(planned.relation.index.maxdeg,count-1)
+      assert.equal(planned.relation.index.tall,tall)
+      assert.equal(planned.relation.index.source,'plan_index.json')
+    }
+    for(const count of [10,16]){
+      const planned=await solve({...graph(count),planOnly:true})
+      assert.equal(planned.relation.index.source,'plan_index.json')
+    }
+    const reverse=graph(2,[[0,1],[1,0]])
+    for(const [spec,code] of [[graph(0),'relation_nodes_invalid'],[graph(2,[]),'relation_disconnected'],[reverse,'relation_pair_conflict'],[star(14),'relation_out_of_range'],[graph(17),'relation_out_of_range'],[graph(18),'relation_out_of_range']]){
+      const invalid=await solve(spec)
+      assert.equal(invalid.status,'failed')
+      assert.equal(invalid.error,code)
+      assert.equal(invalid.relation.input.edges.length,spec.edges.length)
+      assert.deepEqual(invalid.files,[])
+    }
+    const fromObject=graph(3,[[0,2],[2,1]])
+    fromObject.nodes[2].kind='客体'
+    done(await solve(fromObject))
+    const merged=graph(2)
+    merged.edges[0].label='提供及返还'
+    done(await solve(merged))
+    const bad=graph(2)
+    bad.nodes[0].note='过长备注'.repeat(20)
+    bad.nodes[0].name='过长名称'.repeat(20)
+    bad.edges[0].label='不可压字'.repeat(10)
+    for(let attempt=0;attempt<2;attempt++){
+      const draft=await solve(bad)
+      assert.equal(draft.error,'relation_draft_only')
+      assert.equal(draft.relation.cacheHit,false)
+      assert.deepEqual(draft.files,['relation-draft.svg'])
+      assert.ok(draft.relation.repairs.length>=3)
+      assert.ok(draft.relation.checks.some(x=>!x.ok))
+      assert.ok(draft.relation.repairs.every(row=>row.reasons.length&&row.elapsedMs>=0&&row.cross<=draft.relation.initialCross))
+      assert.ok(draft.relation.cross<=draft.relation.initialCross)
+    }
+    const timeout=await solve(graph(16),{timeoutSeconds:5})
+    assert.equal(timeout.error,'viz_timeout')
+    assert.equal(timeout.processTree,'terminated')
+    assert.deepEqual(timeout.files,[])
+    const {runId}=await start(graph(16))
+    for(let n=0;n<60&&!(await status(runId)).stdoutTail.includes('SOLVE');n++)await new Promise(r=>setTimeout(r,100))
+    assert.match((await status(runId)).stdoutTail,/SOLVE/)
+    const stopped=await rig.api('/viz/cancel',{threadId,runId})
+    assert.equal(stopped.status,'cancelled')
+    assert.equal(stopped.processTree,'terminated')
+    assert.deepEqual(stopped.files,[])
+    assert.ok(!existsSync(join(rig.root,'viz-runs',runId,'relation.svg')))
+   const {chromium}=createRequire(join(repo,'../.tools/package.json'))('playwright-core')
+   const cache=process.env.PLAYWRIGHT_BROWSERS_PATH||join(process.env.LOCALAPPDATA,'ms-playwright')
+   const executablePath=existsSync(chromium.executablePath())?undefined:readdirSync(cache).filter(s=>s.startsWith('chromium_headless_shell-')).sort().reverse()
+     .map(s=>join(cache,s,'chrome-headless-shell-win64/chrome-headless-shell.exe')).find(existsSync)
+   const shell=join(repo,'shell-source')
+   const {build}=createRequire(join(shell,'package.json'))('esbuild')
+   const code=await build({stdin:{resolveDir:join(shell,'src/renderer/src'),loader:'tsx',contents:`
+     import React from 'react'
+     import {createRoot} from 'react-dom/client'
+     import {bootPluginClientBundles} from './slots/plugin-client-boot'
+     import {SlotOutlet} from './slots/SlotOutlet'
+     import './i18n'
+     window.dsGui={runtimeRequest:async(path,method,body)=>{
+       const r=await fetch(path,{method,body,headers:body?{'content-type':'application/json'}:{}})
+       return {ok:r.ok,status:r.status,body:await r.text()}
+     }}
+     const root=createRoot(document.querySelector('main'))
+     window.mount=k=>root.render(<SlotOutlet key={k} slot="sidebar.pages" keyedValue={k} ownerProps={{mode:"access",activeThreadId:"test-01"}}/>)
+     window.boot=bootPluginClientBundles()
+   `},bundle:true,platform:'browser',write:false,jsx:'automatic',alias:{'@shared':join(shell,'src/shared')},logLevel:'error'})
+   browser=await chromium.launch({headless:true,executablePath,args:['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']})
+     const page=await browser.newPage()
+     page.setDefaultTimeout(12000)
+     const errors=[]
+     page.on('pageerror',e=>errors.push(e.message))
+     const bundles=()=>{
+       const rows=rig.host.clientBundles().filter(b=>b.plugin==='@juscite/dsh-viz')
+       return rows.map(b=>({plugin:b.plugin,platform:b.platform,code:readFileSync(b.file,'utf8')}))
+     }
+     await page.route('**/*',async r=>{
+       const url=new URL(r.request().url())
+       if(url.origin!==rig.base)return r.abort()
+       if(url.pathname==='/')return r.fulfill({contentType:'text/html',body:'<main></main>'})
+       if(url.pathname==='/v1/dsh/client-bundles')return r.fulfill({json:{bundles:bundles()}})
+       return r.continue()
+     })
+     const mount=k=>page.evaluate(k=>window.mount(k),k)
+     const launch=async expected=>{
+       const entries=bundles()
+       assert.equal(entries.length,expected)
+       for(const row of entries)assert.equal(row.code.split('window.__ModuleLoader__.load(').length,2,row.plugin)
+       await page.goto(rig.base)
+       await page.addScriptTag({content:code.outputFiles[0].text})
+       const boot=await page.evaluate(()=>window.boot)
+       console.log('BOOT',boot.failed,boot.applied)
+       assert.deepEqual(boot.failed,[])
+       assert.equal(new Set(boot.applied).size,expected)
+       if(expected===0)assert.equal(boot.snapshot['sidebar.pages'],0)
+       return boot.snapshot
+     }
+     await launch(1)
+     await mount('case-visualization')
+     await page.getByRole('button',{name:'关系求解工作台',exact:true}).click()
+     const panel=page.getByRole('region',{name:'关系求解工作台'})
+     const editor=panel.locator('textarea')
+     await editor.fill(JSON.stringify(graph(4)))
+     const button=name=>panel.getByRole('button',{name,exact:true})
+     assert.ok(await button('求解').isDisabled())
+     await panel.locator('input[type=checkbox]').check()
+     await button('求解').click()
+     await button('下载 relation.png').waitFor()
+     await panel.getByAltText('本次关系图预览').waitFor()
+     await panel.locator('summary').click()
+     const uiResult=JSON.parse(await panel.locator('pre').textContent())
+     done(uiResult)
+     const panelText=await panel.innerText()
+     assert.ok(panelText.includes('idx_small.json') && panelText.includes('G1 · 通过') && panelText.includes('G22 · 通过'), '工作台显示查表路径与 G 判据逐条结果')
+     const pending=page.waitForEvent('download')
+     await button('下载 relation.svg').click()
+     const download=await pending
+     assert.equal(download.suggestedFilename(),'relation.svg')
+     assert.equal(readFileSync(await download.path(),'utf8'),(await artifact(uiResult,'relation.svg')).toString())
+     await editor.fill(JSON.stringify(graph(17)))
+     await panel.getByRole('note').filter({hasText:/relation_out_of_range/}).waitFor()
+     await editor.fill(JSON.stringify(graph(16)))
+     await panel.locator('input[type=checkbox]').check()
+     await button('求解').click()
+     await button('取消求解').waitFor()
+     await panel.getByRole('status').filter({hasText:/SOLVE/}).waitFor()
+     await button('取消求解').click()
+     await panel.getByRole('status').filter({hasText:/cancelled/}).waitFor()
+     assert.deepEqual(errors,[])
+     console.log('relation UI, consent, solve, preview, download, cancel PASS')
+  }finally{
+    if(browser)await browser.close()
+    await rig.close()
+    for(const [key,value] of Object.entries(env)){
+      if(value===undefined)delete process.env[key]
+      else process.env[key]=value
+    }
+  }
+})

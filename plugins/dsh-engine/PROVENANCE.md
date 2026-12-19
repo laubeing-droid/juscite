@@ -5454,3 +5454,12 @@ case-access-ref，获准本机 20261206 快照 fdb81bc0e66b3a8cfbe4437eab07287b7
 - 偏差/口径：P14-W57 已占精确 POST `/interviews/chat`（duplicate exact Fetch route 约束），消息面用 `/interviews/chat/post|list` 子路由；device 作用域为本机安装级持久标识（同库 `interview_install_identity`，不冒跨 OS 用户/远端同步）；TTS 缓存键为 `sessionId:questionRevision` 防跨案正文缓存复用；`debug_variables` 只接受服务端会话快照/内置定义，不接受客户端 YAML/eval。
 - 探针与验证入口：`node probes/absorb-run.mjs P13 P13-W130`；实际结果见 分包施工/施工记录/P13-W130/回传.md。
 - NOT_RUN/UNKNOWN：真实 VoiceRSS 网络端点与真实凭据（仅本地合成假源与合成密钥）、真实团队登录 wind 端到端、真实 LibreOffice/桌面/Electron/EXE 端到端（本包不启动 Electron）。
+
+## P09-W02 · 关系求解工作台（2026-12-19）
+
+- 随包算法沿用 PREP-02 所取viz new-litigation-visualization 3.1.0（AGPL-3.0-only；原仓库根 LICENSE 与 `packaging/assets-src/skills/viz-legal-relation-master/LICENSE.txt` 字节核对一致，原许可与权利声明未改）的 plugins/viz-viz/skills/viz-legal-relation-master/scripts 原件；修改的同名文件、独立编排与新增来源说明见该目录 `SOURCE.md`。未重建三个布局索引，未复制外部 router 代码。
+- `plugins/dsh-engine/viz/upstream/viz/index.js`（modify）、`plugins/dsh-engine/viz/upstream/viz/relation.js`（new）：在既有已确认的 viz 入口、`scope` 绑定/权限与 cancel 路径上新增固定 `relationSpec` 分支；同绑定同输入同版本复用布局缓存，产物字节存入运行记录并经 `verifyRelation` 核对哈希与 cwd；PNG 只对栅格副本补 marker viewBox。未新增插件或 HTTP 路由；`viz_run/viz_status` 仍拒绝交互工作台任务。
+- `plugins/dsh-engine/viz/client-source.js`（modify，共享序 …→P09-W02→P09-W53）：`LegacyVizPage` 的 `图件类型` nav 后并列「关系求解工作台」按钮与 `RelationWorkbenchSection`（主体/关系副本 JSON、确认勾选、求解/仅查表、状态与查表路径、G 判据逐条、补救明细、完整 JSON 展开、SVG/PNG 下载；节点>16 或 maxdeg>12 前端提示走具名超范围分支）。`viz/client.js` 由 build-dsh-client.mjs 重建一次。
+- `packaging/assets-src/skills/viz-legal-relation-master/scripts/{make,route_guard,guard_lib}.py`（modify）与 `relation_workbench.py`（new）：make.py 文件名前缀收敛 basename 并增固定 `--workbench` 入口；route_guard.py 在既有 G 判据前拒绝空解析/非法属性/不支持的 transform 并排除 `<defs>`（箭头模板不含 `data-kind=edge`）；guard_lib.py 隐藏子进程、UTF-8 隔离子进程且 G1–G22 齐全才算通过；relation_workbench.py 复用原 small_lookup/lookup/make/repair/guard_lib 并记录初检、分档补救、交叉上限与复检，原通过图不进入补救。
+- `probes/absorb-P09.suite.mjs`（modify）：末尾追加 `section('P09-W02', …)`，一条预期一个 assert；只追加、未改既有段，不新建 probes/*.mjs。
+- 预检公开 GitHub 的 ELK、Adaptagrams/libavoid 正交路由经验，无代码搬入、无外部服务、未新增依赖。

@@ -567,7 +567,17 @@ def trace_json(nodes, edges, path):
 
 
 # ------------------------------------------------------------------ 主流程
+def safe_slug(value):
+    name = os.path.basename(str(value).replace(chr(92), "/")).strip(" .")
+    if not name or not re.fullmatch(r"[\w-]{1,80}", name):
+        die("relation_name_invalid")
+    return name
+
+
 def main():
+    if sys.argv[1:] == ["--workbench"]:
+        from relation_workbench import run
+        return run()
     ap = argparse.ArgumentParser()
     ap.add_argument("relations", nargs="?")
     ap.add_argument("--out")
@@ -643,7 +653,7 @@ def main():
 
     import styles, exports, guard_lib, delivery
     st = choice["style"]
-    slug = a.name or cf.get("slug") or "relation"
+    slug = safe_slug(a.name or cf.get("slug") or "relation")
     base = os.path.join(a.out, f"{slug}-{STYLE_SLUG[st]}")
     hot_n, hot_e = set(choice["emphasis"]["nodes"]), set(choice["emphasis"]["edges"])
     master = base + "-master.svg"

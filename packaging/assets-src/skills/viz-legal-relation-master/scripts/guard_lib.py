@@ -17,7 +17,8 @@ def check(svg_path, verbose=False):
     # 必须指定 UTF-8：Windows 默认按 GBK 解码子进程输出，判据的中文一读就坏，
     # stdout 变成 None，后面整条判据链静默失效。
     env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
-    r = subprocess.run([sys.executable, GUARD, svg_path], capture_output=True,
+    r = subprocess.run([sys.executable, "-I", "-B", "-X", "utf8", GUARD, svg_path], capture_output=True,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                        text=True, encoding="utf-8", errors="replace",
                        timeout=120, env=env)
     out = r.stdout or ""
@@ -26,6 +27,13 @@ def check(svg_path, verbose=False):
         state, name, msg = m.groups()
         res.append(dict(name=name, ok=state != "FAIL", warn=state == "WARN",
                         msg=msg.strip()))
+    required = {"G" + str(i) for i in range(1, 23)}
+    parsed = {x["name"] for x in res}
+    reason = re.search(r"relation_guard_[a-z_]+", r.stderr or "")
+    if reason or not required.issubset(parsed) or len(parsed) != len(res) or \
+            (r.returncode != 0 and (r.returncode != 1 or all(x["ok"] for x in res))):
+        code = reason.group() if reason else "relation_guard_child_exit" if r.returncode else "relation_guard_incomplete"
+        res.append(dict(name=code, ok=False, warn=False, msg=f"判据进程退出 {r.returncode}，未确认完整通过"))
     if verbose:
         for x in res:
             tag = "OK  " if x["ok"] and not x["warn"] else ("WARN" if x["warn"] else "FAIL")

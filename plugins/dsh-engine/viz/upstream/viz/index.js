@@ -1,3 +1,4 @@
+import {createRelation,verifyRelation} from "./relation.js"
 import {createRedraw,verifyRedraw} from './redraw.js'
 import {startReading,readResponse,selectedSources} from './source-pages.js'
 import {authorizeWorkbench,createWorkbench,stages,verifyWorkbenchFile} from './timeline-workbench.js'
@@ -88,6 +89,7 @@ export function registerNlv(ctx,{route,defineTool,chartDir}){
     runs.clear()
   })
   registerCharts(ctx,{route,scope,runs,dir:chartDir,start})
+  const relation=createRelation(start)
   const redraw=createRedraw(chartDir,runs,start)
   const workbench=createWorkbench(chartDir,runs,start)
   route('viz/start',['POST'],async request=>{
@@ -95,6 +97,7 @@ export function registerNlv(ctx,{route,defineTool,chartDir}){
     if(input.confirmed!==true)fail('viz_confirmation_required',403)
     const binding=await scope(input.threadId,request)
     request.signal.throwIfAborted()
+    if(input.relationSpec)return relation(input,binding)
     if(input.readSources)return startReading(input,binding,{root:chartDir,start,find})
     if(input.redraw)return redraw(input,binding)
     if(input.workbench)return workbench(input,binding)
@@ -107,6 +110,10 @@ export function registerNlv(ctx,{route,defineTool,chartDir}){
     const item=find(input.runId,binding)
     if(input.sourcePage==='1'&&!item.reading)fail('source_page_required',403)
     if(item.reading)return readResponse(item,binding,action,input,{artifact,cancel})
+    if(item.relation){
+      await authorizeWorkbench(binding,action==="artifact")
+      if(action==="artifact")verifyRelation(item,input.name)
+    }
     if(item.redraw){
       await authorizeWorkbench(binding,action==='artifact')
       if(action==='artifact')verifyRedraw(item,input.name)
@@ -141,7 +148,7 @@ export function registerNlv(ctx,{route,defineTool,chartDir}){
     parameters:{runId:{type:'string',required:true}},async execute({runId},exec){
       const binding=await scope(exec.threadId,null,exec)
       const item=find(runId,binding)
-      if(item.redraw||item.workbench||item.reading)fail('workbench_interactive_only',403)
+      if(item.relation||item.redraw||item.workbench||item.reading)fail('workbench_interactive_only',403)
       return item.record
     }}))
   return {scope,artifact,selectedSources:(id,binding)=>selectedSources(find(id,binding)),async pipeline(binding,dir,setup,args,signal){

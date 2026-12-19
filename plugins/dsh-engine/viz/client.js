@@ -220579,7 +220579,7 @@ function VizPage(props) {
       h(ChartDirectory, { key: "charts-" + props?.activeThreadId, threadId: props?.activeThreadId, api: api2 }),
       h(FactBoardSection, { key: "factboard-" + props?.activeThreadId, threadId: props?.activeThreadId, caseId }),
       h(AdvancedScripts, { key: props?.activeThreadId, threadId: props?.activeThreadId }),
-      h(LegacyVizPage)
+      h(LegacyVizPage, { threadId: props?.activeThreadId, key: props?.activeThreadId })
     )
   );
 }
@@ -220766,7 +220766,141 @@ function BriefSection({ caseId, threadId }) {
     )
   );
 }
-function LegacyVizPage() {
+function RelationWorkbenchSection({ threadId, title, entities, relations, close }) {
+  const [task, setTask] = useState16(null), [error3, setError] = useState16(""), [starting, startPending] = useState16(false);
+  const [agreed, agree] = useState16(false), [budget, setBudget] = useState16("300");
+  const [draft, setDraft] = useState16(""), [preview, setPreview] = useState16("");
+  const active = task?.status === "running";
+  const query = (runId) => new URLSearchParams({ threadId, runId });
+  function loadInput() {
+    setDraft(JSON.stringify({
+      title: title || "\u5173\u7CFB\u56FE",
+      nodes: entities.map((n) => ({ id: n.id, name: n.label, kind: n.kind === "property" ? "\u5BA2\u4F53" : "\u4E3B\u4F53" })),
+      edges: relations.map((r2) => ({ from: r2.source, to: r2.target, label: r2.label }))
+    }, null, 2));
+    agree(false);
+  }
+  useEffect13(() => {
+    loadInput();
+  }, []);
+  let scale5 = { n: 0, maxdeg: 0 };
+  try {
+    const parsed = JSON.parse(draft), ns = Array.isArray(parsed?.nodes) ? parsed.nodes : [], es = Array.isArray(parsed?.edges) ? parsed.edges : [];
+    const degree2 = {};
+    for (const e2 of es) {
+      degree2[e2?.from] = (degree2[e2?.from] || 0) + 1;
+      degree2[e2?.to] = (degree2[e2?.to] || 0) + 1;
+    }
+    scale5 = { n: ns.length, maxdeg: Math.max(0, ...Object.values(degree2)) };
+  } catch {
+  }
+  const outOfTable = scale5.n > 16 || scale5.maxdeg > 12;
+  async function file(runId, name) {
+    const result = await api2("nlv/artifact?" + query(runId) + "&encoding=base64&name=" + encodeURIComponent(name));
+    return result.contentBase64;
+  }
+  useEffect13(() => {
+    if (!active) return;
+    let stopped = false, timer2;
+    const tick = async () => {
+      try {
+        const value2 = await api2("nlv/status?" + query(task.runId));
+        if (stopped) return;
+        setTask(value2);
+        if (value2.status === "running") timer2 = setTimeout(tick, 600);
+      } catch (e2) {
+        if (!stopped) setError(e2.message);
+      }
+    };
+    tick();
+    return () => {
+      stopped = true;
+      clearTimeout(timer2);
+    };
+  }, [task?.runId, active]);
+  useEffect13(() => {
+    let stopped = false;
+    const svg = task?.files?.find((name) => name.endsWith(".svg"));
+    if (svg) file(task.runId, svg).then((data) => {
+      if (!stopped) setPreview("data:image/svg+xml;base64," + data);
+    }).catch((e2) => {
+      if (!stopped) setError(e2.message);
+    });
+    return () => {
+      stopped = true;
+    };
+  }, [task?.runId, task?.status]);
+  async function act(fn) {
+    setError("");
+    try {
+      await fn();
+    } catch (e2) {
+      setError(e2.message);
+    }
+  }
+  async function solve(planOnly) {
+    startPending(true);
+    try {
+      const relationSpec = { ...JSON.parse(draft), planOnly };
+      const result = await api2("nlv/start", { threadId, confirmed: agreed, relationSpec, timeoutSeconds: Number(budget) });
+      setPreview("");
+      setTask({ ...result, status: "running" });
+    } finally {
+      startPending(false);
+      agree(false);
+    }
+  }
+  async function download2(name) {
+    const data = await file(task.runId, name);
+    const link2 = document.createElement("a");
+    link2.href = URL.createObjectURL(new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))]));
+    link2.download = name;
+    link2.click();
+    setTimeout(() => URL.revokeObjectURL(link2.href), 5e3);
+  }
+  const r = task?.relation, index2 = r?.index, stage = task?.stdoutTail?.split("\n").filter((line) => /^(INDEX|SOLVE|GUARD|REPAIR)/.test(line)).at(-1);
+  return h(
+    "section",
+    { "aria-label": "\u5173\u7CFB\u6C42\u89E3\u5DE5\u4F5C\u53F0" },
+    h("h2", null, "\u5173\u7CFB\u6C42\u89E3\u5DE5\u4F5C\u53F0"),
+    h("p", null, "\u4E0B\u65B9\u5173\u7CFB\u89C6\u56FE\u4FDD\u7559\u539F\u5E95\u7A3F\u3002\u53EF\u5728\u526F\u672C\u5185\u8C03\u6574\u8282\u70B9\u548C\u8FDE\u7EBF\u3002\u76F8\u540C\u4E24\u70B9\u591A\u6761\u5173\u7CFB\u8BF7\u4FDD\u7559\u5F53\u524D\u89C6\u56FE\uFF0C\u6216\u6838\u5B9E\u540E\u7ECF\u771F\u5B9E\u5BA2\u4F53\u62C6\u7EBF\u3001\u5408\u5E76\u6807\u6CE8\u3002\u8BF7\u52FF\u865A\u6784\u5BA2\u4F53\u3002"),
+    h(
+      "fieldset",
+      { disabled: starting || active },
+      h("button", { onClick: loadInput }, "\u4ECE\u5F53\u524D\u5173\u7CFB\u89C6\u56FE\u91CD\u65B0\u53D6\u6570"),
+      h("label", { className: "jv-field" }, "\u4E3B\u4F53\u4E0E\u5173\u7CFB\u526F\u672C JSON", h("textarea", { rows: 12, value: draft, onChange: (e2) => {
+        setDraft(e2.target.value);
+        agree(false);
+      } })),
+      outOfTable && h("p", { role: "note" }, "\u5F53\u524D\u8349\u7A3F\u89C4\u6A21\uFF1A\u8282\u70B9 " + scale5.n + "\u3001\u5355\u4E3B\u4F53\u6700\u591A\u5173\u7CFB " + scale5.maxdeg + "\u3002\u8D85\u51FA\u5E03\u5C40\u7D22\u5F15\u8868\uFF08\u8282\u70B9>16 \u6216\u5355\u4E3B\u4F53\u5173\u7CFB>12\uFF0C\u542B\u8282\u70B9>17 \u6216 maxdeg>13\uFF09\u65F6\u5C06\u8D70\u5177\u540D\u8D85\u8303\u56F4\u5206\u652F relation_out_of_range\uFF0C\u4E0D\u5192\u5DF2\u7A77\u4E3E\uFF1B\u8BF7\u6309\u4E89\u70B9\u62C6\u56FE\uFF0C\u6216\u8FD4\u56DE\u5F53\u524D\u5173\u7CFB\u89C6\u56FE\u3002"),
+      h("label", null, "\u65F6\u9650\uFF08\u79D2\uFF09", h("input", { type: "number", min: 5, max: 1800, value: budget, onChange: (e2) => {
+        setBudget(e2.target.value);
+        agree(false);
+      } })),
+      h("label", { className: "jv-check" }, h("input", { type: "checkbox", checked: agreed, onChange: (e2) => agree(e2.target.checked) }), "\u5DF2\u6838\u5B9E\u672C\u6B21\u8F93\u5165\uFF0C\u540C\u610F\u5728\u672C\u673A\u8FD0\u884C\u968F\u5305\u5173\u7CFB\u56FE\u811A\u672C"),
+      !threadId && h("p", null, "\u8BF7\u5148\u9009\u62E9\u5DF2\u7ED1\u5B9A\u5DE5\u4F5C\u533A\u7684\u5BF9\u8BDD\u3002"),
+      h("button", { disabled: !threadId || !agreed, onClick: () => act(() => solve(true)) }, "\u4EC5\u67E5\u8868"),
+      h("button", { disabled: !threadId || !agreed, onClick: () => act(() => solve(false)) }, "\u6C42\u89E3"),
+      h("button", { onClick: close }, "\u8FD4\u56DE\u5F53\u524D\u5173\u7CFB\u89C6\u56FE")
+    ),
+    error3 && h("p", { role: "alert" }, error3),
+    task && h(
+      "div",
+      null,
+      h("p", { role: "status" }, "\u672C\u6B21\u63D0\u4EA4 \xB7 " + task.status + " " + (active ? task.stage || stage || "\u67E5\u8868\u4E2D" : task.error || "")),
+      active && h("button", { onClick: () => act(async () => setTask(await api2("nlv/cancel", { threadId, runId: task.runId }))) }, "\u53D6\u6D88\u6C42\u89E3"),
+      index2?.n && h("p", null, [index2.source || "\u672A\u547D\u4E2D", "\u8282\u70B9 " + index2.n, "\u6700\u5927\u5EA6 " + index2.maxdeg, "\u8FB9 " + index2.edgecount, index2.coarseKey, index2.note, r.elapsedMs + " ms", r.cacheHit ? "\u590D\u7528\u5E03\u5C40" : ""].filter(Boolean).join(" \xB7 ")),
+      task.error && h("p", { role: "alert" }, "\u672A\u901A\u8FC7\uFF0C\u8BF7\u6838\u5B9E\u660E\u7EC6\u3002\u672A\u8FC7\u68C0\u7684\u56FE\u4EC5\u4E3A\u8349\u7A3F\u3002\u8D85\u8303\u56F4\u6216\u6709\u5B64\u7ACB\u70B9\u65F6\u8BF7\u6309\u4E89\u70B9\u62C6\u56FE\uFF0C\u6216\u8FD4\u56DE\u5F53\u524D\u5173\u7CFB\u89C6\u56FE\u3002"),
+      ...[...r?.repairs || []].map((row) => h("p", { key: row.tier }, row.tier + " \xB7 " + row.reasons + " \xB7 " + row.elapsedMs + " ms \xB7 \u4EA4\u53C9 " + row.cross)),
+      preview && h("img", { alt: "\u672C\u6B21\u5173\u7CFB\u56FE\u9884\u89C8", src: preview, style: { maxWidth: "100%" } }),
+      ...[...task.files || []].map((name) => h("button", { key: name, onClick: () => act(() => download2(name)) }, "\u4E0B\u8F7D " + name)),
+      h("ul", null, ...[...r?.checks || []].map((row) => h("li", { key: row.name }, row.name + " \xB7 " + (row.warn ? "\u63D0\u793A" : row.ok ? "\u901A\u8FC7" : "\u5931\u8D25") + " \xB7 " + row.msg))),
+      h("details", null, h("summary", null, "\u672C\u6B21\u8FD0\u884C\u5B8C\u6574 JSON"), h("pre", { style: { whiteSpace: "pre-wrap", overflowWrap: "anywhere" } }, JSON.stringify(task, null, 2)))
+    )
+  );
+}
+function LegacyVizPage({ threadId }) {
+  const [solver, showSolver] = useState16(false);
   const [type, setType] = useState16("timeline"), [title, setTitle] = useState16(""), [items, setItems] = useState16([emptyItem("e1")]);
   const [projection, setProjection] = useState16(""), [perspective, setPerspective] = useState16("plaintiff"), [includeScreened, setInclude] = useState16([]);
   const [sources, setSources] = useState16([{ sid: "s1", document: "", locator: "", quote: "", medium: "text" }]), [dual, setDual] = useState16(false);
@@ -220908,6 +221042,15 @@ function LegacyVizPage() {
       setPlan(null);
       setError("");
     }, { key, "aria-pressed": type === key }))),
+    button("\u5173\u7CFB\u6C42\u89E3\u5DE5\u4F5C\u53F0", () => {
+      showSolver(true);
+      setType("relation_graph");
+      setPlan(null);
+    }),
+    solver && h(RelationWorkbenchSection, { threadId, title, entities, relations, close: () => {
+      setType("relation_graph");
+      showSolver(false);
+    } }),
     error3 && h("p", { role: "alert", className: "jv-error" }, error3),
     notice && h("p", { role: "status", className: "jv-notice" }, notice),
     saved.length > 0 && h("section", { className: "jv-saved" }, select2("\u5DF2\u4FDD\u5B58\u56FE\u4EF6", selected2, [["", "\u9009\u62E9\u672C\u673A\u56FE\u4EF6"], ...saved.map((row) => [row.file, row.title])], setSelected), button("\u6253\u5F00\u56FE\u4EF6\u4E0E\u8F93\u5165", () => act(reopen), { disabled: busy || !selected2 })),

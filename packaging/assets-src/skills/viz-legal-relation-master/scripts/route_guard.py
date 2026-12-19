@@ -1,6 +1,9 @@
 # -*- coding: utf-8 -*-
 """走线判据：读产物 SVG 的坐标，不看源码写了什么。"""
 import re, sys, math
+import os
+import xml.etree.ElementTree as ET
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 STUB = 22
 import os as _os, tempfile as _tf
 s = open(sys.argv[1] if len(sys.argv) > 1 else _os.path.join(_tf.gettempdir(), "skel.svg"), encoding="utf-8-sig").read()
@@ -16,9 +19,11 @@ for _a in _rect_tags:
         continue
     _m = re.search(r'\sx="([\d.-]+)"[^>]*\sy="([\d.-]+)"[^>]*\swidth="([\d.]+)"'
                    r'[^>]*\sheight="([\d.]+)"', _a)
-    if _m and float(_m.group(3)) > 100:
+    if _m and re.fullmatch(r"\d+(?:\.\d+)?", _m.group(3)) and float(_m.group(3)) > 100:
+        if not all(re.fullmatch(r"-?\d+(?:\.\d+)?", v) for v in _m.groups()):
+            sys.exit("relation_guard_attributes")
         rects.append(tuple(float(v) for v in _m.groups()))
-paths = re.findall(r'<path[^>]*\sd="(M [^"]+)"([^>]*)>', s)
+paths = re.findall(r'<path[^>]*\sd="(M [^"]+)"([^>]*)>', re.sub(r"<defs>.*?</defs>", "", s, flags=re.S))
 
 def parse(d):
     pts, segs = [], []
@@ -31,6 +36,46 @@ def parse(d):
         else:
             cur = (float(m.group(4)), float(m.group(5)))
     return segs
+
+# Reject unsupported geometry before treating partial regex matches as a pass.
+try:
+    tree = ET.fromstring(s)
+except ET.ParseError:
+    sys.exit("relation_guard_xml")
+if tree.tag.split("}")[-1] != "svg" or any(
+        "transform" in element.attrib or re.search(r"transform\s*:", element.get("style", ""), re.I)
+        for element in tree.iter()):
+    sys.exit("relation_guard_transform")
+nodes = [el for el in tree.iter() if el.get("data-kind") == "node"]
+routes = [el for el in tree.iter() if el.get("data-kind") == "edge"]
+singleton = len(nodes) == 1 and not routes and tree.get("data-viz-single") == "1"
+if not rects or (not routes and not singleton):
+    sys.exit("relation_guard_empty")
+if len(nodes) != len(rects) or len(routes) != len(paths):
+    sys.exit("relation_guard_attributes")
+for element in [tree, *tree.findall(".//{*}text")]:
+    keys = ("width", "height") if element is tree else ("x", "y", "font-size")
+    try:
+        if not all(math.isfinite(float(element.attrib[k])) and re.fullmatch(r"-?\d+(?:\.\d+)?", element.attrib[k])
+                   for k in keys) or float(element.attrib[keys[-1]]) <= 0:
+            sys.exit("relation_guard_attributes")
+    except (KeyError, ValueError):
+        sys.exit("relation_guard_attributes")
+for node in nodes:
+    try:
+        dims = [float(node.attrib[k]) for k in ("x", "y", "width", "height")]
+    except (KeyError, ValueError):
+        sys.exit("relation_guard_attributes")
+    if not all(map(math.isfinite, dims)) or min(dims[2:]) <= 0:
+        sys.exit("relation_guard_attributes")
+for el, (d, _) in zip(routes, paths):
+    if el.get("d") != d or not re.fullmatch(r"M [-\d.]+,[-\d.]+(?: (?:L |A [\d.]+ [\d.]+ 0 0 [01] )[-\d.]+,[-\d.]+)+", d):
+        sys.exit("relation_guard_path")
+    try:
+        if not parse(d):
+            sys.exit("relation_guard_path")
+    except ValueError:
+        sys.exit("relation_guard_path")
 
 errs = []
 def ck(no, cond, msg):
@@ -621,7 +666,7 @@ ck("G22", not _touch, f"两条线不相接（{len(_touch)} 对）")
 for a_, b_ in _touch[:3]:
     print(f"        {a_} 与 {b_}")
 
-if not allsegs or not rects:
+if (not allsegs and not singleton) or not rects:
     print("  FAIL 解析　一条线或一个主体都没读到，多半是属性顺序变了、"
           "正则没跟上。这种情况下的「全过」是假的。")
     errs.append("parse")

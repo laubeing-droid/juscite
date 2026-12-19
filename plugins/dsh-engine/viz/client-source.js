@@ -49,7 +49,7 @@ import { mountCourseware } from './client/upstream/viz-courseware.js'
       h(ChartDirectory,{key:'charts-'+props?.activeThreadId,threadId:props?.activeThreadId,api}),
       h(FactBoardSection,{key:'factboard-'+props?.activeThreadId,threadId:props?.activeThreadId,caseId}),
       h(AdvancedScripts,{key:props?.activeThreadId,threadId:props?.activeThreadId}),
-      h(LegacyVizPage)))
+      h(LegacyVizPage,{threadId:props?.activeThreadId,key:props?.activeThreadId})))
   }
   /* P09-W05（A0414/A0792）：呈报简表区块——事实/争点选择表（直接读 cases 已确认事实
    * 快照并自行生成 claimId）→ POST /api/juscite-docs/brief/build（回显遗漏清单与来源/
@@ -161,7 +161,99 @@ import { mountCourseware } from './client/upstream/viz-courseware.js'
         exportFiles.length>0&&h('div',{className:'jv-downloads'},exportFiles.map((f,i)=>h('button',{type:'button',key:f.filename||i,onClick:()=>download(f)},'下载 '+(f.filename||f.documentId)))),
         h('details',null,h('summary',null,'导出完整 JSON'),h('pre',{style:{overflow:'auto',maxHeight:260}},JSON.stringify(exportResult,null,2)))))
   }
-  function LegacyVizPage() {
+  /* P09-W02：关系求解工作台。当前关系视图的 entities/relations 转成可编辑副本，
+   * 经 viz/start 的 relationSpec 交随包 make.py --workbench（固定技能脚本、需勾选确认），
+   * 轮询 viz/status 显示查表路径/阶段/G 判据/补救；完成后经 viz/artifact 取回并下载 SVG/PNG。 */
+  function RelationWorkbenchSection({threadId,title,entities,relations,close}){
+    const [task,setTask]=useState(null), [error,setError]=useState(''), [starting,startPending]=useState(false)
+    const [agreed,agree]=useState(false), [budget,setBudget]=useState('300')
+    const [draft,setDraft]=useState(''), [preview,setPreview]=useState('')
+    const active=task?.status==='running'
+    const query=runId=>new URLSearchParams({threadId,runId})
+    function loadInput(){
+      setDraft(JSON.stringify({title:title||'关系图',nodes:entities.map(n=>({id:n.id,name:n.label,kind:n.kind==='property'?'客体':'主体'})),
+        edges:relations.map(r=>({from:r.source,to:r.target,label:r.label}))},null,2))
+      agree(false)
+    }
+    useEffect(()=>{loadInput()},[])
+    let scale={n:0,maxdeg:0}
+    try{
+      const parsed=JSON.parse(draft), ns=Array.isArray(parsed?.nodes)?parsed.nodes:[], es=Array.isArray(parsed?.edges)?parsed.edges:[]
+      const degree={}
+      for(const e of es){degree[e?.from]=(degree[e?.from]||0)+1;degree[e?.to]=(degree[e?.to]||0)+1}
+      scale={n:ns.length,maxdeg:Math.max(0,...Object.values(degree))}
+    }catch{}
+    const outOfTable=scale.n>16||scale.maxdeg>12
+    async function file(runId,name){
+      const result=await api('viz/artifact?'+query(runId)+'&encoding=base64&name='+encodeURIComponent(name))
+      return result.contentBase64
+    }
+    useEffect(()=>{
+      if(!active)return
+      let stopped=false,timer
+      const tick=async()=>{
+        try{
+          const value=await api('viz/status?'+query(task.runId))
+          if(stopped)return
+          setTask(value)
+          if(value.status==='running')timer=setTimeout(tick,600)
+        }catch(e){if(!stopped)setError(e.message)}
+      }
+      tick()
+      return ()=>{stopped=true;clearTimeout(timer)}
+    },[task?.runId,active])
+    useEffect(()=>{
+      let stopped=false
+      const svg=task?.files?.find(name=>name.endsWith('.svg'))
+      if(svg)file(task.runId,svg).then(data=>{if(!stopped)setPreview('data:image/svg+xml;base64,'+data)}).catch(e=>{if(!stopped)setError(e.message)})
+      return ()=>{stopped=true}
+    },[task?.runId,task?.status])
+    async function act(fn){setError('');try{await fn()}catch(e){setError(e.message)}}
+    async function solve(planOnly){
+      startPending(true)
+      try{
+        const relationSpec={...JSON.parse(draft),planOnly}
+        const result=await api('viz/start',{threadId,confirmed:agreed,relationSpec,timeoutSeconds:Number(budget)})
+        setPreview('')
+        setTask({...result,status:'running'})
+      }finally{startPending(false);agree(false)}
+    }
+    async function download(name){
+      const data=await file(task.runId,name)
+      const link=document.createElement('a')
+      link.href=URL.createObjectURL(new Blob([Uint8Array.from(atob(data),c=>c.charCodeAt(0))]))
+      link.download=name
+      link.click()
+      setTimeout(()=>URL.revokeObjectURL(link.href),5000)
+    }
+    const r=task?.relation,index=r?.index,stage=task?.stdoutTail?.split('\n').filter(line=>/^(INDEX|SOLVE|GUARD|REPAIR)/.test(line)).at(-1)
+    return h('section',{'aria-label':'关系求解工作台'},
+      h('h2',null,'关系求解工作台'),
+      h('p',null,'下方关系视图保留原底稿。可在副本内调整节点和连线。相同两点多条关系请保留当前视图，或核实后经真实客体拆线、合并标注。请勿虚构客体。'),
+      h('fieldset',{disabled:starting||active},
+        h('button',{onClick:loadInput},'从当前关系视图重新取数'),
+        h('label',{className:'jv-field'},'主体与关系副本 JSON',h('textarea',{rows:12,value:draft,onChange:e=>{setDraft(e.target.value);agree(false)}})),
+        outOfTable&&h('p',{role:'note'},'当前草稿规模：节点 '+scale.n+'、单主体最多关系 '+scale.maxdeg+'。超出布局索引表（节点>16 或单主体关系>12，含节点>17 或 maxdeg>13）时将走具名超范围分支 relation_out_of_range，不冒已穷举；请按争点拆图，或返回当前关系视图。'),
+        h('label',null,'时限（秒）',h('input',{type:'number',min:5,max:1800,value:budget,onChange:e=>{setBudget(e.target.value);agree(false)}})),
+        h('label',{className:'jv-check'},h('input',{type:'checkbox',checked:agreed,onChange:e=>agree(e.target.checked)}),'已核实本次输入，同意在本机运行随包关系图脚本'),
+        !threadId&&h('p',null,'请先选择已绑定工作区的对话。'),
+        h('button',{disabled:!threadId||!agreed,onClick:()=>act(()=>solve(true))},'仅查表'),
+        h('button',{disabled:!threadId||!agreed,onClick:()=>act(()=>solve(false))},'求解'),
+        h('button',{onClick:close},'返回当前关系视图')),
+      error&&h('p',{role:'alert'},error),
+      task&&h('div',null,
+        h('p',{role:'status'},'本次提交 · '+task.status+' '+(active?task.stage||stage||'查表中':task.error||'')),
+        active&&h('button',{onClick:()=>act(async()=>setTask(await api('viz/cancel',{threadId,runId:task.runId})))},'取消求解'),
+        index?.n&&h('p',null,[index.source||'未命中','节点 '+index.n,'最大度 '+index.maxdeg,'边 '+index.edgecount,index.coarseKey,index.note,r.elapsedMs+' ms',r.cacheHit?'复用布局':''].filter(Boolean).join(' · ')),
+        task.error&&h('p',{role:'alert'},'未通过，请核实明细。未过检的图仅为草稿。超范围或有孤立点时请按争点拆图，或返回当前关系视图。'),
+        ...[...r?.repairs||[]].map(row=>h('p',{key:row.tier},row.tier+' · '+row.reasons+' · '+row.elapsedMs+' ms · 交叉 '+row.cross)),
+        preview&&h('img',{alt:'本次关系图预览',src:preview,style:{maxWidth:'100%'}}),
+        ...[...task.files||[]].map(name=>h('button',{key:name,onClick:()=>act(()=>download(name))},'下载 '+name)),
+        h('ul',null,...[...r?.checks||[]].map(row=>h('li',{key:row.name},row.name+' · '+(row.warn?'提示':row.ok?'通过':'失败')+' · '+row.msg))),
+        h('details',null,h('summary',null,'本次运行完整 JSON'),h('pre',{style:{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}},JSON.stringify(task,null,2)))))
+  }
+  function LegacyVizPage({threadId}) {
+    const [solver,showSolver]=useState(false)
     const [type, setType] = useState('timeline'), [title, setTitle] = useState(''), [items, setItems] = useState([emptyItem('e1')])
     const [projection,setProjection]=useState(''),[perspective,setPerspective]=useState('plaintiff'),[includeScreened,setInclude]=useState([])
     const [sources, setSources] = useState([{ sid: 's1', document: '', locator: '', quote: '', medium: 'text' }]), [dual, setDual] = useState(false)
@@ -225,6 +317,8 @@ import { mountCourseware } from './client/upstream/viz-courseware.js'
     }
     return h('main', { className: 'jv-page' }, h('header', { className: 'jv-header' }, h('div', null, h('h1', null, '案件可视化'), h('p', null, '本机排图、原文溯源、可编辑交付。')), h('span', null, '本机保存')),
       h('nav', { className: 'jv-tabs', 'aria-label': '图件类型' }, Object.entries(types).map(([key, label]) => button(label, () => { setType(key); setPlan(null); setError('') }, { key, 'aria-pressed': type === key }))),
+      button('关系求解工作台',()=>{showSolver(true);setType('relation_graph');setPlan(null)}),
+      solver&&h(RelationWorkbenchSection,{threadId,title,entities,relations,close:()=>{setType('relation_graph');showSolver(false)}}),
       error && h('p', { role: 'alert', className: 'jv-error' }, error), notice && h('p', { role: 'status', className: 'jv-notice' }, notice),
       saved.length > 0 && h('section', { className: 'jv-saved' }, select('已保存图件', selected, [['', '选择本机图件'], ...saved.map(row => [row.file, row.title])], setSelected), button('打开图件与输入', () => act(reopen), { disabled: busy || !selected })),
       h('div', { className: 'jv-columns' }, h('section', { className: 'jv-editor' }, field('图题', title, setTitle, { maxLength: 80 }),

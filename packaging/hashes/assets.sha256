@@ -1,7 +1,7 @@
 # assets-src 正本哈希基线（issue #6 批1-01 资产正本化；sha256sum 格式，仓库根 `sha256sum -c` 可验）
 # 正本=packaging/assets-src（git 管辖）；排除 __pycache__/.pyc；单文件上限 50MB（>52428800B 拒收）
 # 公共脱敏运行依赖=vendor/anonymizer-runtime（离线stage缓存；来源与版本见packaging/anonymizer-runtime-lock.json，保留各原许可）；NER/OCR私有模型不入册不随包
-# 20974 files, 1265569646 bytes
+# 20975 files, 1265582208 bytes
 51510a6e63c59a35d8a47fbaebdfb01bcc39c4ec7c8fc914f8839e9f2428c838  packaging/assets-src/anonymizer-runtime/dsh-bundle/SOURCE.md
 7992a39d6cde5e050eb78461a8bf9ad986175a94826e835c110b3967290bd249  packaging/assets-src/anonymizer-runtime/dsh-bundle/client/client.js
 6128720f70e860f58550266318ba9ce5f46b282de6fe9adaa78b78cd0592857c  packaging/assets-src/anonymizer-runtime/dsh-bundle/cordis.patch.yml
@@ -19986,7 +19986,7 @@ fbe217fc33c3978a37f6c31960ded093e67aba6cd41236df0369314ffcf193be  packaging/asse
 8486a10c4393cee1c25392769ddd3b2d6c242d6ec7928e1414efff7dfb2f07ef  packaging/assets-src/skills/viz-legal-relation-master/LICENSE.txt
 bef13f6d107063d57f9105c6201ff95d67932dc27d158fd605aa60c4b625f851  packaging/assets-src/skills/viz-legal-relation-master/README.md
 4b4ff152ecd134339df9a783a1415c1b7f11b5342427731df32d6cabf31b331d  packaging/assets-src/skills/viz-legal-relation-master/SKILL.md
-a11f492a0a0e703b7911445b6dbb8f7418b45f8ca48e4afac5044cf875dbbf06  packaging/assets-src/skills/viz-legal-relation-master/SOURCE.md
+57d32334318010d6a6e8e0695f66909622e554901a0dbca3938b4a652223d022  packaging/assets-src/skills/viz-legal-relation-master/SOURCE.md
 f0a8fcdb4b9daf4bc509ab62712002ee8db589f928068b132213e36456ce0dd0  packaging/assets-src/skills/viz-legal-relation-master/assets/README.md
 0995e9f4380f0d01d5610c41f56732a3b994b5158d30a6b79ad54d61279645a1  packaging/assets-src/skills/viz-legal-relation-master/assets/deg_seqs.json
 47bf21be5761209cecbbcdb52f654e3dc9294fecf1ce8adef360fe7409e27b97  packaging/assets-src/skills/viz-legal-relation-master/assets/gidx7.json
@@ -20021,13 +20021,13 @@ eaa21943ace5b208b8709b56ffcf5549681cc8ed1da0fd4213be86a3e0313ebd  packaging/asse
 b53044d9084295b22f7798024cb1c95d71b33b8634ae69e987e1a364fbf37842  packaging/assets-src/skills/viz-legal-relation-master/scripts/export_guard.py
 20db7cb875bc0165e44fd2295414d270ac5217761a8e02032e43481331a28b53  packaging/assets-src/skills/viz-legal-relation-master/scripts/exports.py
 a9edefe06a5ece1dce92700200c0e71496bc8fd5a2004d7230ddedb9530f8d39  packaging/assets-src/skills/viz-legal-relation-master/scripts/grid_choose.py
-28c6cb845f6d35006cb4b3df699894e509a47e4d39f4c1a3fa051c3e2282af3a  packaging/assets-src/skills/viz-legal-relation-master/scripts/guard_lib.py
+9534daf2094ccfeddf3ada18ab5b4bdf39610faf5ffb69e865f2daf5555758b1  packaging/assets-src/skills/viz-legal-relation-master/scripts/guard_lib.py
 0af71268b0f67ddefee44536390f5997d3190830a76c181a6551b3b9d53f5172  packaging/assets-src/skills/viz-legal-relation-master/scripts/joint_route.py
 995c0422c23b8c92d00a67b3514c3df3584a948bb4c41506c62b3f8b0bf6b24e  packaging/assets-src/skills/viz-legal-relation-master/scripts/label_place.py
 0005c70f77db4b3510f78d7133f3f87560ca8102fc2f14d8f0567b31ffe41d6a  packaging/assets-src/skills/viz-legal-relation-master/scripts/layout_heuristic.py
 b00bb71705ce21925f2172a1bd9610e338738c029cd80992e8edfb86c6020a26  packaging/assets-src/skills/viz-legal-relation-master/scripts/layout_solver.py
 7c33477066ffa2a74418b73c072c81e5babbc34ec88fe4c2fbd28b5189eddb87  packaging/assets-src/skills/viz-legal-relation-master/scripts/lookup.py
-7930da22f71696857a95d2d993ac97b72032b0e87c4dabceb022ba72b31a354f  packaging/assets-src/skills/viz-legal-relation-master/scripts/make.py
+b04c7ab233e67dc3b19557345ae98e6c4bbfe60a9e91917fd4833cc7f37b40d6  packaging/assets-src/skills/viz-legal-relation-master/scripts/make.py
 3e1f1472995b4ba0fc92c481676798c3cc00f7b546f393494b4b9a1689d223a4  packaging/assets-src/skills/viz-legal-relation-master/scripts/mini_render.py
 2af3ec50641dee867632ce5412828bf58c2a19cbe1a79c816c788dd94183e63c  packaging/assets-src/skills/viz-legal-relation-master/scripts/optimize.py
 e2a91c56472547ef68913279c28580795c5751e4c122e2ff05cdd861191420ae  packaging/assets-src/skills/viz-legal-relation-master/scripts/path_search.py
@@ -20035,9 +20035,10 @@ e49f6b2f4b2e9e8fd7dc4611b7216be18704febc4c52798f65c114d198c60607  packaging/asse
 9052e449d05ed071ac896b105b7f13716a768ad0b48a6b87d3460d733c620477  packaging/assets-src/skills/viz-legal-relation-master/scripts/port_offsets.py
 b65aedae8208fdf26b616a1f23fcf7c6e4eeb5228f49c7f8fc78e593fa88d253  packaging/assets-src/skills/viz-legal-relation-master/scripts/port_plan.py
 a50309ddd132da9d3aa986842eddb90f3b3c5ed23b6637e7e2eab73e381b6c1c  packaging/assets-src/skills/viz-legal-relation-master/scripts/relation_core.py
+734dcdb99b755f8353ccf2265be79c71c3b871b33775f9df420a03add1072d76  packaging/assets-src/skills/viz-legal-relation-master/scripts/relation_workbench.py
 f1fa2f261278a9bfa154ce9c93d353574f209f75c939a2606258b21a1f2206a2  packaging/assets-src/skills/viz-legal-relation-master/scripts/repair.py
 4e5d3e0928ba3b98f8b533c928fa9a7f48c666fbcd801d1215fbbbccc2ba023e  packaging/assets-src/skills/viz-legal-relation-master/scripts/rotation.py
-ba7fb18176294b25353f4865cf5b6c6b79be14d3aef3ed7f071af5ec37ca9852  packaging/assets-src/skills/viz-legal-relation-master/scripts/route_guard.py
+bc3bc4b3101a609c0c7a31ebc81c8f39824b525e83c6f0b79341a4998b75c30a  packaging/assets-src/skills/viz-legal-relation-master/scripts/route_guard.py
 414cee282e9f91e07cf7261b48427316673aad1185834aa50b0cd0e0982df469  packaging/assets-src/skills/viz-legal-relation-master/scripts/small_lookup.py
 2f1c00fe6aab1769b2b7f38e69db98e89edd5c25c24bf35de3403f324fca4b4c  packaging/assets-src/skills/viz-legal-relation-master/scripts/straighten.py
 b8e4f369d8d15b45e1dbc8f2e7f6dfc7791e5482ac52d8d8ee93e8f864149f7f  packaging/assets-src/skills/viz-legal-relation-master/scripts/styles.py
