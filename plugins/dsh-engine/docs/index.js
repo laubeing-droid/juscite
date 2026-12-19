@@ -113,7 +113,7 @@ import { mountOcrPipeline } from './ocr-pipeline.js'
 // {list,create,region-image} 路由与 annotation_region_image 模型工具。
 import { createActionsService } from './actions.js'
 import { completeTurn } from './upstream/juscite/pi-adapter.js'
-import { mountAnnotations, createAnnotationsService } from './annotations.js'
+import { mountAnnotations, createAnnotationsService, annotationRelations } from './annotations.js'
 // P03-W13：外部编辑受管副本会话（A0535）+ WOPI 可选适配（A0567，默认不挂）。
 import { createExternalEditService } from './external-edit.js'
 import { createWopiService } from './wopi.js'
@@ -5653,6 +5653,8 @@ export function apply(ctx, config) {
   mountOcrPipeline(ctx, { apiRoute, json, defineTool, exportsDir: docs.exportRoot() })
   // P01-W13：材料标注面（接线位=mountOcrPipeline 之后同款惯例；授权核验复用 docs.getDocument）。
   mountAnnotations(ctx, { db, apiRoute, json, defineTool, docs })
+  // P09-W06（A0367）：标注间关系边（annotation_relations；挂同库，路由 /annotation-relations/*）。
+  docs.annotationRelations = annotationRelations({ db, docs, apiRoute, json })
   // P01-W14（A0695）：文档上下文文件挂载面（doc_context_files 关系表；canRead 走
   // 现 docs 授权双边；拒自引用具名 self_reference_rejected；移除关系不删源文书）。
   mountContext(ctx, { db, apiRoute, json, docs })
@@ -6549,6 +6551,18 @@ export function apply(ctx, config) {
         'cache-control': 'no-store',
       },
     })
+  })
+  // P09-W06（A0384）：流水台账/对手方图谱成品交付登记（一行 ledger-graph + artifacts 指针）。
+  apiRoute('/deliveries/ledger-graph', ['POST'], async request => {
+    const body = (await request.json()) ?? {}
+    const delivery = deliveries.registerLedgerGraphDelivery({
+      title: str(body.title),
+      sourceRevision: str(body.sourceRevision ?? body.source_revision),
+      artifacts: body.artifacts,
+      caseId: str(body.caseId ?? body.case_id),
+      actor: await resolveDeliveryActor(),
+    })
+    return json({ ok: true, delivery })
   })
 
   // ── A0389：文档摘要小表（document_summaries；读 latest 与插入同事务）──

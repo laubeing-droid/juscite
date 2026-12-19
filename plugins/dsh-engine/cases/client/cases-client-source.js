@@ -3029,6 +3029,72 @@
               '编号 ' + item.bates_start + ' · ' + item.title + ' · ev_ID ' + item.material_fid + ' · r' + item.revision + ' · 材料页 ' + item.page_start + '–' + item.page_end + ' → Bates ' + (batesForEvidence(item.material_fid, item.revision) || '（未生成本清单项）'))))))))
   }
 
+  // P09-W06：关系与全景区块（整案全景跨卷时间线+人员网络、案件间链接、对象类型化边、主体合并候选）。
+  function RelationsPanoramaSection({ caseId, api }) {
+    const [data, setData] = useState(null), [links, setLinks] = useState([]), [view, setView] = useState('timeline')
+    const [error, setError] = useState(''), [busy, setBusy] = useState(false), [locator, setLocator] = useState(null), [mergeOpen, setMergeOpen] = useState(''), [notice, setNotice] = useState('')
+    const load = async () => {
+      setBusy(true); setError('')
+      try {
+        const [pano, linkResult] = await Promise.all([api('/relations/all?caseId=' + encodeURIComponent(caseId)), api('/relations/case-links?caseId=' + encodeURIComponent(caseId))])
+        setData(pano); setLinks(linkResult.links || [])
+      } catch (e) { setError(e.message) } finally { setBusy(false) }
+    }
+    useEffect(() => { load() }, [caseId])
+    const decideMerge = async (candidate, decision) => {
+      setBusy(true); setError(''); setNotice('')
+      try {
+        const marker = JSON.stringify({ subject_merge_decision: { nameKey: candidate.nameKey, decision, entityIds: candidate.entities.map((e) => e.clientId), actor: 'ui' } })
+        await api('/notes/create', { notebookId: 'nb_' + caseId, caseId, title: '主体合并决定 ' + (decision === 'confirmed' ? '确认' : '拒绝') + ' ' + candidate.name,
+          contentJson: JSON.stringify({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: marker }] }] }) })
+        setNotice('已记录主体合并决定（' + (decision === 'confirmed' ? '确认合并' : '拒绝合并') + '）：原记录与 ID 保留')
+        await load()
+      } catch (e) { setError(e.message) } finally { setBusy(false) }
+    }
+    const locate = (ref) => setLocator(ref)
+    if (!data && !error) return h('section', { 'data-relations-panorama': true, 'aria-label': '关系与全景', style: { border: '1px solid var(--ds-border)', borderRadius: 6, padding: 14, margin: '14px 0' } }, h('h3', null, '关系与全景'), h('p', { style: { color: 'var(--ds-text-muted)' } }, '正在读取关系与全景…'))
+    return h('section', { 'data-relations-panorama': true, 'aria-label': '关系与全景', style: { border: '1px solid var(--ds-border)', borderRadius: 6, padding: 14, margin: '14px 0' } },
+      h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 } },
+        h('h3', { style: { margin: 0, fontSize: 14 } }, '关系与全景'),
+        h('div', { style: { display: 'flex', gap: 8 } },
+          h('button', { type: 'button', disabled: busy, onClick: () => setView('timeline'), 'aria-pressed': view === 'timeline' }, '跨卷时间线'),
+          h('button', { type: 'button', disabled: busy, onClick: () => setView('people'), 'aria-pressed': view === 'people' }, '人员网络'),
+          h('button', { type: 'button', disabled: busy, onClick: load }, '刷新'))),
+      error && h('p', { role: 'alert', style: { color: 'var(--ds-danger, #c00)' } }, error),
+      notice && h('p', { role: 'status' }, notice),
+      data && h(React.Fragment, null,
+        view === 'timeline' && h('div', { 'data-panorama-timeline': true },
+          h('p', { style: { color: 'var(--ds-text-muted)' } }, '时间线条目 ' + data.timelineMeta.total + '（有日期 ' + data.timelineMeta.dated + ' / 日期未知 ' + data.timelineMeta.unknown_date + '；未知日期不补造）'),
+          data.timeline.length === 0 && h('p', { style: { color: 'var(--ds-text-muted)' } }, '本案尚无事实底稿条目。'),
+          data.timeline.map((item) => h('div', { key: item.fid, 'data-timeline-fact': item.fid, style: { borderTop: '1px solid var(--ds-border)', padding: '8px 0' } },
+            h('div', null, h('strong', null, item.date || '日期未知'), ' · ' + item.title, ' · 依据 ' + item.basis + (item.status === 'pending' ? '（待核）' : '')),
+            item.text && h('p', { style: { color: 'var(--ds-text-muted)', margin: '4px 0' } }, item.text.slice(0, 200)),
+            item.sourceRefs.map((source, index) => h('button', { key: index, type: 'button', onClick: () => locate({ ...source, factFid: item.fid }) }, '回查原段 ' + (source.locator || source.documentId)))))),
+        view === 'people' && h('div', { 'data-panorama-people': true },
+          h('p', { style: { color: 'var(--ds-text-muted)' } }, '人员节点 ' + data.people.nodes.length + ' · 边 ' + data.people.edges.length),
+          data.people.nodes.map((node) => h('span', { key: node.id, 'data-people-node': node.id, style: { display: 'inline-block', border: '1px solid var(--ds-border)', borderRadius: 4, padding: '2px 6px', margin: 3 } }, node.label + (node.merged ? '（已确认合组）' : ''))),
+          data.people.edges.map((edge, index) => h('div', { key: index, 'data-people-edge': edge.type, style: { borderTop: '1px solid var(--ds-border)', padding: '4px 0' } },
+            edge.source + ' —[' + edge.label + ']→ ' + edge.target + (edge.status === 'pending' ? '（待核，未确认）' : ''),
+            edge.sourceRef && h('button', { type: 'button', style: { marginLeft: 8 }, onClick: () => locate(edge.sourceRef) }, '回查原登记')))),
+        h('h4', null, '案件间链接（' + links.length + '）'),
+        links.length === 0 && h('p', { style: { color: 'var(--ds-text-muted)' } }, '暂无案件间链接。'),
+        links.map((link) => h('div', { key: link.id, 'data-case-link': link.id }, (link.label || '案件关联') + '：' + link.caseA + ' ↔ ' + link.caseB + '（' + link.basis + '）')),
+        h('h4', null, '对象类型化边（' + ((data.typedEdges || []).length) + '）'),
+        (data.typedEdges || []).map((edge) => h('div', { key: edge.id, 'data-typed-edge': edge.id }, edge.source + ' —[' + edge.label + (edge.direction === 'incoming' ? '·反向' : '') + ']→ ' + edge.target + (edge.stale ? '（源已升版，旧引用待重核）' : ''))),
+        h('h4', null, '主体合并候选（同名不同 ID 不自动合并）'),
+        (data.mergeCandidates || []).length === 0 && h('p', { style: { color: 'var(--ds-text-muted)' } }, '无同名异人候选。'),
+        (data.mergeCandidates || []).map((candidate) => h('div', { key: candidate.nameKey, 'data-merge-candidate': candidate.nameKey, style: { borderTop: '1px solid var(--ds-border)', padding: '6px 0' } },
+          h('strong', null, candidate.name), ' · ' + candidate.entities.length + ' 个同名主体 · 状态 ' + candidate.status,
+          h('button', { type: 'button', onClick: () => setMergeOpen(mergeOpen === candidate.nameKey ? '' : candidate.nameKey) }, '显示差异'),
+          candidate.status === 'pending' && h('button', { type: 'button', disabled: busy, onClick: () => decideMerge(candidate, 'confirmed') }, '确认合并'),
+          candidate.status === 'pending' && h('button', { type: 'button', disabled: busy, onClick: () => decideMerge(candidate, 'rejected') }, '拒绝合并'),
+          mergeOpen === candidate.nameKey && h('div', { 'data-merge-diff': true, style: { marginTop: 4 } },
+            candidate.entities.map((entity) => h('div', { key: entity.id }, entity.id + ' · ' + entity.name + ' · ' + entity.clientId))))),
+        locator && h('div', { 'data-relations-locator': true, role: 'region', 'aria-label': '回查原段', style: { marginTop: 10, border: '1px solid var(--ds-border)', borderRadius: 4, padding: 8 } },
+          h('strong', null, '回查原段 '), h('code', null, JSON.stringify(locator)),
+          h('button', { type: 'button', style: { marginLeft: 8 }, onClick: () => setLocator(null) }, '关闭原段'))))
+  }
+
   function CaseApplication({ navigationTarget,onNavigateApplication,activeThreadId,onSelectThread,onAskAgent,pendingIntent,ackApplicationIntent,runApplicationIntent,hasPage,hasActiveInterview } = {}) {
     const [rows, setRows] = useState([]), [procedures, setProcedures] = useState({})
     const [query, setQuery] = useState(''), [status, setStatus] = useState('')
@@ -3285,6 +3351,7 @@
           h('div', { style: { display: 'flex', justifyContent: 'space-between', gap: 12 } }, h('h2', { style: { margin: 0, fontSize: 18 } }, selected.case.title), button('编辑', () => setForm({ ...selected.case, amount: money(selected.case.amount_cents), agency_fee: selected.case.agency_fee_cents ? money(selected.case.agency_fee_cents) : '', conflictReviewed: false, conflictReason: '' }), busy)),
           h('p', { style: { color: color.muted } }, `${selected.case.caseNo || '尚无案号'} · ${selected.case.party || '委托人待补充'} · ${selected.case.court || '受理机关待确认'}`),
           h(WorkProducts,{key:selected.case.id,caseId:selected.case.id,api:caseRequest,evidence}),
+          h(RelationsPanoramaSection,{key:'relations-'+selected.case.id,caseId:selected.case.id,api}),
           h(renderTelemetrySection, { key: 'telemetry-' + selected.case.id, caseId: selected.case.id, api: caseRequest }),
           h(renderAiReviewList, { key: 'ai-reviews-' + selected.case.id, caseId: selected.case.id, api: caseRequest }),
           /* P13-W23：办理准备九步按钮组 + 分析读面区块（运行时序与上方区块同列；不串跑、零 AI 调用）。 */

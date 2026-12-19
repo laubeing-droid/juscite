@@ -740,3 +740,272 @@ export function createAnnotationsService({ db, docs }) {
       .all(manifest.analysisId,manifest.manifestId,doc.revision,doc.id,doc.revision).map(toAnnotation))
   return { carryVersion, propose, humanAnnotations, importFromAnalysis, analysisAnnotations }
 }
+
+/**
+ * P09-W06（A0367 关系标注）：标注间有向关系边（annotation_relations）挂 docs 同库。
+ * 来源：OpenContracts opencontractserver/annotations/models.py:221 Relationship
+ * （source/target 集合、label、可见范围）；适配：不复制标注正文，只存标注 ID 与
+ * 文档/版本范围；多端原样保留 sources/targets 数组；同 endpoints+label 重复建边
+ * 具名 409；私有可见范围默认不列；无权文档端点不进入图/计数不泄标题；删端点或换版
+ * 未匹配时边标 pending（不丢端不连错）。
+ * @param {{ db: import('node:sqlite').DatabaseSync, docs: object, apiRoute: Function, json: Function }} args
+ */
+export function annotationRelations({ db, docs, apiRoute, json }) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS annotation_relations (
+      id TEXT PRIMARY KEY,
+      source_annotation TEXT NOT NULL,
+      target_annotation TEXT NOT NULL,
+      sources_json TEXT NOT NULL,
+      targets_json TEXT NOT NULL,
+      pair_key TEXT NOT NULL,
+      label TEXT NOT NULL DEFAULT '',
+      visibility TEXT NOT NULL DEFAULT 'workspace' CHECK (visibility IN ('private','case','workspace')),
+      document_id TEXT NOT NULL DEFAULT '',
+      revision INTEGER NOT NULL DEFAULT 1,
+      target_document_id TEXT NOT NULL DEFAULT '',
+      target_revision INTEGER NOT NULL DEFAULT 1,
+      status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','pending')),
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      deleted_at TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX IF NOT EXISTS idx_annotation_relations_doc
+      ON annotation_relations(document_id, revision, deleted_at);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_annotation_relations_pair
+      ON annotation_relations(pair_key) WHERE deleted_at = '';
+  `)
+
+  const VISIBILITIES = ['private', 'case', 'workspace']
+  const listOf = (value) => {
+    const raw = Array.isArray(value) ? value : value === undefined || value === null || value === '' ? [] : [value]
+    const out = []
+    for (const item of raw) {
+      const id = str(item)
+      if (id === '') throw annotationError('annotation_endpoint_missing', '标注关系端点 ID 不能为空', 400)
+      if (id.length > 200) throw annotationError('annotation_endpoint_invalid', '标注关系端点 ID 过长', 400)
+      if (!out.includes(id)) out.push(id)
+    }
+    return out
+  }
+  const readableDocument = (documentId) => {
+    try { return docs.getDocument(str(documentId)) } catch {
+      throw annotationError('annotation_forbidden', '当前用户对该文书无读取授权', 403)
+    }
+  }
+  const documentReadable = (documentId) => {
+    try { docs.getDocument(str(documentId)); return true } catch { return false }
+  }
+  const endpointRow = (annotationId, documentId, revision) => {
+    if (documentId) {
+      if (revision !== undefined && revision !== null) {
+        const exact = db.prepare("SELECT id, document_id, revision, annotation_id, kind, page, bbox_json, created_at FROM doc_annotations WHERE annotation_id = ? AND document_id = ? AND revision = ? AND kind = 'user' AND analysis_id IS NULL ORDER BY created_at DESC, id LIMIT 1")
+          .get(annotationId, documentId, Number(revision))
+        if (exact) return exact
+      }
+      return db.prepare("SELECT id, document_id, revision, annotation_id, kind, page, bbox_json, created_at FROM doc_annotations WHERE annotation_id = ? AND document_id = ? AND kind = 'user' AND analysis_id IS NULL ORDER BY revision DESC, created_at DESC, id LIMIT 1")
+        .get(annotationId, documentId)
+    }
+    return db.prepare("SELECT id, document_id, revision, annotation_id, kind, page, bbox_json, created_at FROM doc_annotations WHERE annotation_id = ? AND kind = 'user' AND analysis_id IS NULL ORDER BY created_at DESC, id LIMIT 1")
+      .get(annotationId)
+  }
+  const resolveEndpoints = (ids, documentId, revision) => {
+    const endpoints = []
+    for (const annotationId of ids) {
+      const row = endpointRow(annotationId, documentId, revision)
+      if (!row) {
+        endpoints.push({ annotation_id: annotationId, document_id: documentId || '', revision: revision ?? null, found: false })
+        continue
+      }
+      endpoints.push({ annotation_id: annotationId, document_id: row.document_id, revision: Number(row.revision),
+        page: Number(row.page), bbox: JSON.parse(row.bbox_json || 'null'), found: true })
+    }
+    return endpoints
+  }
+  const pairKey = (sources, targets, label) => JSON.stringify([
+    [...sources].sort(), [...targets].sort(), label,
+  ])
+  const rowView = (row, { includeEndpoints = true } = {}) => {
+    const sources = JSON.parse(row.sources_json || '[]')
+    const targets = JSON.parse(row.targets_json || '[]')
+    const base = {
+      id: row.id, source_annotation: row.source_annotation, target_annotation: row.target_annotation,
+      sources, targets, label: row.label, visibility: row.visibility, status: row.status,
+      document_id: row.document_id, revision: Number(row.revision),
+      target_document_id: row.target_document_id || row.document_id, target_revision: Number(row.target_revision),
+      created_at: row.created_at, updated_at: row.updated_at,
+    }
+    if (includeEndpoints) {
+      const sourceEndpoints = resolveEndpoints(sources, row.document_id, Number(row.revision))
+      const targetEndpoints = resolveEndpoints(targets, row.target_document_id || row.document_id, Number(row.target_revision))
+      base.sources_detail = sourceEndpoints
+      base.targets_detail = targetEndpoints
+      const missing = [...sourceEndpoints, ...targetEndpoints].some((item) => !item.found)
+      if (missing && row.status === 'active') base.status = 'pending'
+    }
+    return base
+  }
+  const canSee = (row, options = {}) => {
+    if (row.visibility === 'private' && options.includePrivate !== true) return false
+    const docIds = new Set([row.document_id, row.target_document_id || row.document_id])
+    for (const docId of docIds) if (docId && !documentReadable(docId)) return false
+    return true
+  }
+
+  const create = (input = {}, options = {}) => {
+    const documentId = str(input.documentId ?? input.document_id)
+    if (documentId === '') throw annotationError('annotation_document_required', '标注关系需要 documentId', 400)
+    const document = readableDocument(documentId)
+    const revision = input.revision === undefined || input.revision === null || input.revision === ''
+      ? Number(document.revision) : Number(input.revision)
+    if (!Number.isSafeInteger(revision) || revision < 1) throw annotationError('annotation_revision_not_found', '标注关系版本号无效', 404)
+    const sources = listOf(input.sources ?? input.sourceAnnotations ?? input.source_annotation)
+    const targets = listOf(input.targets ?? input.targetAnnotations ?? input.target_annotation)
+    if (sources.length === 0 || targets.length === 0) {
+      throw annotationError('annotation_endpoint_missing', '标注关系需要 source 与 target 标注 ID', 400)
+    }
+    const label = str(input.label)
+    if (label.length > 120) throw annotationError('annotation_relation_invalid', '标注关系 label 过长', 400)
+    const visibility = input.visibility === undefined || input.visibility === '' ? 'workspace' : input.visibility
+    if (!VISIBILITIES.includes(visibility)) throw annotationError('annotation_relation_invalid', '可见范围须为 private/case/workspace', 400)
+    if (sources.length === 1 && targets.length === 1 && sources[0] === targets[0]) {
+      throw annotationError('annotation_relation_self_loop', '标注关系不允许自环（source 与 target 相同）', 400)
+    }
+    // 端点必须真实存在于当前授权可读的用户注中；缺失 404，越权 403（不泄露标题）。
+    const sourceRows = resolveEndpoints(sources, documentId, revision)
+    const targetRows = resolveEndpoints(targets, documentId, revision)
+    for (const endpoint of [...sourceRows, ...targetRows]) {
+      if (!endpoint.found) throw annotationError('annotation_endpoint_missing', `找不到标注端点：${endpoint.annotation_id}`, 404)
+      if (!documentReadable(endpoint.document_id)) throw annotationError('annotation_forbidden', '标注端点所在文书无读取授权', 403)
+      if (endpoint.document_id !== documentId) {
+        throw annotationError('annotation_endpoint_scope', '标注关系端点须位于同一文书（跨文书请在迁移后建边）', 400)
+      }
+    }
+    const key = pairKey(sources, targets, label)
+    const existing = db.prepare("SELECT id FROM annotation_relations WHERE pair_key = ? AND deleted_at = ''").get(key)
+    if (existing) throw annotationError('annotation_relation_conflict', '同一标注关系已存在（重复创建）', 409)
+    const id = `arel-${randomUUID()}`
+    const timestamp = new Date().toISOString()
+    db.prepare(`INSERT INTO annotation_relations
+      (id, source_annotation, target_annotation, sources_json, targets_json, pair_key, label, visibility,
+       document_id, revision, target_document_id, target_revision, status, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)`).run(
+      id, sources[0], targets[0], JSON.stringify(sources), JSON.stringify(targets), key, label, visibility,
+      documentId, revision, documentId, revision, timestamp, timestamp,
+    )
+    return rowView(db.prepare('SELECT * FROM annotation_relations WHERE id = ?').get(id))
+  }
+
+  const list = (input = {}, options = {}) => {
+    const documentId = str(input.documentId ?? input.document_id)
+    const annotationId = str(input.annotationId ?? input.annotation_id)
+    const targetAnnotation = str(input.targetAnnotation ?? input.target_annotation ?? input.targetAnnotationId)
+    const includePrivate = options.includePrivate === true || input.includePrivate === true
+    const clauses = ["deleted_at = ''"]
+    const params = []
+    if (documentId !== '') {
+      clauses.push('(document_id = ? OR target_document_id = ?)')
+      params.push(documentId, documentId)
+    }
+    const rows = db.prepare(`SELECT * FROM annotation_relations WHERE ${clauses.join(' AND ')} ORDER BY created_at, id`).all(...params)
+    const relations = []
+    for (const row of rows) {
+      if (!canSee(row, { includePrivate })) continue
+      if (annotationId !== '') {
+        const sources = JSON.parse(row.sources_json || '[]'), targets = JSON.parse(row.targets_json || '[]')
+        if (!sources.includes(annotationId) && !targets.includes(annotationId)) continue
+      }
+      if (targetAnnotation !== '') {
+        const targets = JSON.parse(row.targets_json || '[]')
+        if (!targets.includes(targetAnnotation)) continue
+      }
+      const view = rowView(row)
+      if (view.status === 'pending' && !documentReadable(row.document_id)) continue
+      relations.push(view)
+    }
+    const counts = { total: relations.length, active: relations.filter((row) => row.status === 'active').length, pending: relations.filter((row) => row.status === 'pending').length }
+    return { relations, counts }
+  }
+
+  const setVisibility = (id, visibility, options = {}) => {
+    const row = db.prepare("SELECT * FROM annotation_relations WHERE id = ? AND deleted_at = ''").get(str(id))
+    if (!row) throw annotationError('annotation_relation_missing', '标注关系不存在', 404)
+    if (!canSee(row, { includePrivate: true })) throw annotationError('annotation_forbidden', '无权修改该标注关系', 403)
+    if (!VISIBILITIES.includes(visibility)) throw annotationError('annotation_relation_invalid', '可见范围须为 private/case/workspace', 400)
+    db.prepare('UPDATE annotation_relations SET visibility = ?, updated_at = ? WHERE id = ?').run(visibility, new Date().toISOString(), row.id)
+    return rowView(db.prepare('SELECT * FROM annotation_relations WHERE id = ?').get(row.id))
+  }
+
+  const remove = (id) => {
+    const row = db.prepare("SELECT * FROM annotation_relations WHERE id = ? AND deleted_at = ''").get(str(id))
+    if (!row) throw annotationError('annotation_relation_missing', '标注关系不存在', 404)
+    if (!canSee(row, { includePrivate: true })) throw annotationError('annotation_forbidden', '无权删除该标注关系', 403)
+    db.prepare("UPDATE annotation_relations SET deleted_at = ?, updated_at = ? WHERE id = ?").run(new Date().toISOString(), new Date().toISOString(), row.id)
+    return { ok: true, id: row.id, deleted: true }
+  }
+
+  /** 跨版本迁移：目标版本上全部端点均存在 successor 才迁移并保持 active；
+   * 任一未匹配则边转 pending（不丢端、不连错），旧版本关系保留历史。 */
+  const migrateRevision = (input = {}) => {
+    const documentId = str(input.documentId ?? input.document_id)
+    const document = readableDocument(documentId)
+    const targetRevision = input.targetRevision === undefined || input.targetRevision === null || input.targetRevision === ''
+      ? Number(document.revision) : Number(input.targetRevision)
+    if (!Number.isSafeInteger(targetRevision) || targetRevision < 1) throw annotationError('annotation_revision_not_found', '目标版本号无效', 404)
+    if (targetRevision !== Number(document.revision)) {
+      const version = db.prepare('SELECT revision FROM doc_versions WHERE document_id = ? AND revision = ?').get(document.id, targetRevision)
+      if (!version) throw annotationError('annotation_revision_not_found', `该文书不存在版本 r${targetRevision}`, 404)
+    }
+    const rows = db.prepare("SELECT * FROM annotation_relations WHERE deleted_at = '' AND (document_id = ? OR target_document_id = ?) ORDER BY created_at, id").all(document.id, document.id)
+    const migrated = [], pending = []
+    for (const row of rows) {
+      const sources = JSON.parse(row.sources_json || '[]')
+      const targets = JSON.parse(row.targets_json || '[]')
+      const sourceReady = sources.every((id) => Boolean(db.prepare("SELECT 1 FROM doc_annotations WHERE annotation_id = ? AND document_id = ? AND revision = ? AND kind = 'user' AND analysis_id IS NULL").get(id, row.document_id, targetRevision)))
+      const targetReady = targets.every((id) => Boolean(db.prepare("SELECT 1 FROM doc_annotations WHERE annotation_id = ? AND document_id = ? AND revision = ? AND kind = 'user' AND analysis_id IS NULL").get(id, row.target_document_id || row.document_id, targetRevision)))
+      if (sourceReady && targetReady) {
+        db.prepare("UPDATE annotation_relations SET revision = ?, target_revision = ?, status = 'active', updated_at = ? WHERE id = ?")
+          .run(targetRevision, targetRevision, new Date().toISOString(), row.id)
+        migrated.push(row.id)
+      } else {
+        db.prepare("UPDATE annotation_relations SET status = 'pending', updated_at = ? WHERE id = ?").run(new Date().toISOString(), row.id)
+        pending.push({ id: row.id, source_ready: sourceReady, target_ready: targetReady })
+      }
+    }
+    return { ok: true, document_id: document.id, target_revision: targetRevision, migrated, pending }
+  }
+
+  const service = { create, list, setVisibility, remove, migrateRevision }
+
+  const respond = (work) => async (request) => {
+    try { return json({ ok: true, ...await work(request) }) } catch (error) {
+      return json({ ok: false, code: error?.name || 'annotation_relation_failed', error: error.message },
+        Number(error?.docsStatus) || 400)
+    }
+  }
+  apiRoute('/annotation-relations/list', ['GET', 'HEAD'], respond(async (request) => {
+    const query = new URL(request.url).searchParams
+    const input = {
+      documentId: query.get('documentId') ?? query.get('document_id') ?? '',
+      annotationId: query.get('annotationId') ?? query.get('annotation_id') ?? '',
+      targetAnnotation: query.get('targetAnnotation') ?? query.get('target_annotation') ?? '',
+      includePrivate: query.get('includePrivate') === 'true',
+    }
+    if (input.documentId !== '') readableDocument(input.documentId)
+    return list(input, { includePrivate: input.includePrivate })
+  }))
+  apiRoute('/annotation-relations/create', ['POST'], respond(async (request) => {
+    const body = (await request.json()) ?? {}
+    return { relation: create(body) }
+  }))
+  apiRoute('/annotation-relations/visibility', ['POST'], respond(async (request) => {
+    const body = (await request.json()) ?? {}
+    return { relation: setVisibility(body.id, body.visibility) }
+  }))
+  apiRoute('/annotation-relations/delete', ['POST'], respond(async (request) => {
+    const body = (await request.json()) ?? {}
+    return remove(body.id)
+  }))
+  apiRoute('/annotation-relations/migrate', ['POST'], respond(async (request) => migrateRevision((await request.json()) ?? {})))
+  return service
+}

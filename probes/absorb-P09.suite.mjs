@@ -2538,3 +2538,564 @@ print("guard and caps PASS")
     }
   }
 })
+
+section('P09-W06', '案件关系边、整案全景与语料库品牌', async () => {
+  const { default: assert } = await import('node:assert/strict');
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { DatabaseSync } = await import('node:sqlite');
+  const { join } = await import('node:path');
+  const { existsSync, readFileSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs');
+  const { createHash } = await import('node:crypto');
+  const { execFile } = await import('node:child_process');
+  const { promisify } = await import('node:util');
+  const execute = promisify(execFile);
+  const { createRelationsService, normalizePair, CONTACT_RELATION_TYPES, nodeIds } = await import('../plugins/dsh-engine/cases/relations.js');
+  const { listLedger, summarizeLedger, counterpartyGraph, iterLedger, FINANCE_BOUNDARY } = await import('../plugins/dsh-engine/calc/finance.js');
+  const { generateAiIcon } = await import('../plugins/dsh-engine/knowledge/branding.mjs');
+  const { readlegal-sidecarEvidenceGraph } = await import('../plugins/dsh-engine/legal/legal-sidecar.js');
+
+  const pngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  let imageDelayMs = 0, imageAuth = '', imageCalls = 0;
+  const extra = async (req, res, url) => {
+    if (url.pathname !== '/synthetic-images/v1/images/generations') return false;
+    const chunks = []; for await (const chunk of req) chunks.push(chunk);
+    imageAuth = req.headers.authorization || '';
+    imageCalls += 1;
+    if (imageDelayMs) await new Promise((r) => setTimeout(r, imageDelayMs));
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ data: [{ b64_json: pngBase64 }] }));
+    return true;
+  };
+  const savedEnv = new Map(['JUSCITE_VIZ_DIR', 'OPENAI_API_KEY', 'JUSCITE_IMAGE_API_KEY', 'JUSCITE_IMAGE_BASE_URL'].map((key) => [key, process.env[key]]));
+  delete process.env.OPENAI_API_KEY; delete process.env.JUSCITE_IMAGE_API_KEY; delete process.env.JUSCITE_IMAGE_BASE_URL;
+  const rig = await absorbRig({ prefix: 'p09w06-', plugins: ['calc', 'cases', 'docs', 'knowledge', 'legal', 'viz'], domain: 'cases', extra });
+  try {
+    // ═════════════════════ 1. viz：normalizeRelationGraph 白名单透传 evidence/type + data-* ═════════════════════
+    process.env.JUSCITE_VIZ_DIR = join(rig.root, 'viz-artifacts');
+    const relationArgs = {
+      title: '合成关系', entities: [{ id: 'P:a', label: '合成甲', kind: 'person' }, { id: 'C:c1', label: '合成案件一', kind: 'org' }],
+      relations: [
+        { source: 'P:a', target: 'C:c1', label: '代理', type: '代理关系', relationId: 'rel-1', direction: 'forward', basis: 'manual', status: 'confirmed', currency: 'CNY', count: 2, sourceIds: ['doc-1'], annotationIds: ['a1'], evidence: [{ documentId: 'doc-1', locator: '第2页', quote: '合成甲委托合成乙' }] },
+        { source: 'P:a', target: 'C:c1', label: '旧关系' },
+      ],
+      formats: ['svg', 'drawio', 'mmd'],
+    };
+    const rendered = await rig.api('/render', { type: 'relation_graph', args: relationArgs }, 'viz');
+    const svgText = readFileSync(rendered.files.find((row) => row.format === 'svg').path, 'utf8');
+    const drawioText = readFileSync(rendered.files.find((row) => row.format === 'drawio').path, 'utf8');
+    assert.ok(svgText.includes('data-edge-id="r0"') && svgText.includes('data-evidence-ids="0"') && svgText.includes('data-relation-id="rel-1"'), 'SVG 关系线带 data-edge-id/data-evidence-ids/data-relation-id');
+    assert.ok(!svgText.includes('data-evidence-ids=""') && (svgText.match(/data-evidence-ids=/g) || []).length === 1, '仅带 evidence 的关系线发射 data-evidence-ids');
+    assert.ok(drawioText.includes('data-evidence-ids="0"') && drawioText.includes('id="e-r0"') && drawioText.includes('id="e-r1"'), 'drawio 关系边保持原 id 且带 evidence 编号');
+    // 旧输入形状不变：无扩展字段时 digram 包里没有 data-evidence-ids / data-relation-id
+    const legacy = await rig.api('/render', { type: 'relation_graph', args: { title: '旧输入', entities: [{ id: 'n1', label: '甲' }, { id: 'n2', label: '乙' }], relations: [{ source: 'n1', target: 'n2', label: '关联' }], formats: ['svg', 'drawio'] } }, 'viz');
+    const legacySvg = readFileSync(legacy.files.find((row) => row.format === 'svg').path, 'utf8');
+    const legacyDrawio = readFileSync(legacy.files.find((row) => row.format === 'drawio').path, 'utf8');
+    assert.ok(!legacySvg.includes('data-evidence-ids') && !legacyDrawio.includes('data-evidence-ids') && !legacySvg.includes('data-relation-id'), '旧输入不产生证据/关系元数据属性');
+
+    // ═════════════════════ 2. calc：单一过滤器贯通 iter/list/summarize/graph ═════════════════════
+    const ledgerRows = [];
+    const parties = ['对手方甲', '对手方乙', '对手方丙'];
+    for (let i = 0; i < 20; i++) {
+      const currency = i % 5 === 0 ? 'USD' : 'CNY';
+      const direction = i === 19 ? 'unknown' : i % 2 === 0 ? 'inflow' : 'outflow';
+      ledgerRows.push({
+        id: `bank-${String(i).padStart(2, '0')}`, caseId: 'ledger-case-1', counterparty: parties[i % 3], account: '账户A', direction,
+        amountCents: String((i + 1) * 10000 + i), currency, value_date: `2026-01-${String((i % 28) + 1).padStart(2, '0')}`,
+        sheet: '流水页1', row: i + 2, pending: i === 18, status: i === 18 ? 'pending' : 'imported', memo: `合成流水${i}`,
+      });
+    }
+    const total = [...iterLedger(ledgerRows, { filters: {} })];
+    assert.equal(total.length, 20, '全量迭代 20 行不隐藏');
+    const summary = summarizeLedger(ledgerRows, { filters: {} });
+    assert.equal(summary.transaction_count, 20, '汇总计数与全量一致');
+    assert.equal(summary.boundary, FINANCE_BOUNDARY, '待收口径沿现 FINANCE_BOUNDARY 文案');
+    assert.equal(summary.by_currency.CNY.count + summary.by_currency.USD.count, 20, 'CNY/USD 分组计数合计 20');
+    assert.equal(BigInt(summary.by_currency.CNY.inflow_cents) + BigInt(summary.by_currency.CNY.outflow_cents) + BigInt(summary.by_currency.CNY.unknown_cents), BigInt(summary.by_currency.CNY.by_account['账户A']), 'CNY 各方向合计=账户合计');
+    assert.ok(summary.by_currency.CNY.unknown_cents !== '0' || summary.by_currency.USD.unknown_cents !== '0', 'unknown 方向独立入账');
+    assert.notEqual(summary.by_currency.CNY.outflow_cents, undefined, 'outflow 独列');
+    assert.equal(summary.unknown_not_merged_into_outflow, true, '未知方向未并入 outflow');
+    assert.equal(summary.pending_count, 1, '1 个待收/待核对流水');
+    // CNY 的 outflow 不含 unknown：手工核对
+    const cnyOut = ledgerRows.filter((r) => r.currency === 'CNY' && r.direction === 'outflow').reduce((s, r) => s + BigInt(r.amountCents), 0n).toString();
+    const cnyUnknown = ledgerRows.filter((r) => r.currency === 'CNY' && r.direction === 'unknown').reduce((s, r) => s + BigInt(r.amountCents), 0n).toString();
+    assert.equal(summary.by_currency.CNY.outflow_cents, cnyOut, 'CNY outflow 精确等于 outflow 行之和');
+    assert.equal(summary.by_currency.CNY.unknown_cents, cnyUnknown, 'CNY unknown 精确等于 unknown 行之和');
+    // 过滤器与列表/图/汇总一致
+    const filtered = { counterparty: '对手方甲', direction: 'inflow', currency: 'CNY' };
+    const matchedRows = ledgerRows.filter((r) => r.counterparty === '对手方甲' && r.direction === 'inflow' && r.currency === 'CNY');
+    const listFiltered = listLedger(ledgerRows, { filters: filtered, page: 1, pageSize: 2 });
+    assert.equal(listFiltered.total, matchedRows.length, 'list total 与过滤器命中一致');
+    assert.equal(summarizeLedger(ledgerRows, { filters: filtered }).transaction_count, matchedRows.length, 'summarize 使用同一过滤器');
+    const graphFiltered = counterpartyGraph(ledgerRows, { filters: filtered });
+    assert.equal(graphFiltered.transaction_count, matchedRows.length, 'graph 使用同一过滤器');
+    assert.equal([...iterLedger(ledgerRows, { filters: filtered })].length, matchedRows.length, 'iter 使用同一过滤器');
+    assert.equal(listFiltered.transactions.length, Math.min(2, matchedRows.length), '分页不改变 total');
+    assert.equal(summarizeLedger(ledgerRows, { filters: filtered }).by_currency.CNY.inflow_cents, matchedRows.reduce((s, r) => s + BigInt(r.amountCents), 0n).toString(), '筛选后总额等于命中行之和');
+    // 图谱边：currency+direction+主体 key，保原材料 sheet/row 可点击回查
+    const graph = counterpartyGraph(ledgerRows, { filters: {} });
+    assert.equal(graph.transaction_count, 20, '图谱全量 20 笔');
+    assert.ok(graph.edges.every((edge) => edge.currency && edge.direction && edge.counterparty), '图边 key 含 currency/direction/主体');
+    const unknownEdge = graph.edges.find((edge) => edge.unknown_direction === true);
+    assert.ok(unknownEdge && unknownEdge.direction === 'unknown' && unknownEdge.transactions[0].sheet === '流水页1' && typeof unknownEdge.transactions[0].row === 'number', 'unknown 图边独立且可回查 sheet/row');
+    const inflowEdge = graph.edges.find((edge) => edge.counterparty === '对手方甲' && edge.direction === 'inflow' && edge.currency === 'CNY');
+    assert.ok(inflowEdge && inflowEdge.from === 'party:对手方甲' && inflowEdge.to === 'account:账户A' && inflowEdge.transactions[0].sheet === '流水页1', '收入边方向=对手方→账户 并带来源行');
+    assert.equal(inflowEdge.amount_cents, inflowEdge.transactions.reduce((s, t) => s + BigInt(t.amountCents), 0n).toString(), '边金额等于其交易行之和');
+    // 大图：不一次塞十万 IDs 客户端（IDs 有界+截断标记），summary/graph/seq 仍计全量
+    const bigRows = Array.from({ length: 1500 }, (_, i) => ({ id: `big-${i}`, caseId: 'big', counterparty: i % 2 ? '大甲' : '大乙', account: '大账户', direction: 'inflow', amountCents: '100', currency: 'CNY', value_date: '2026-02-01', sheet: 'S', row: i + 2 }));
+    const bigGraph = counterpartyGraph(bigRows, { filters: {} });
+    const bigEdge = bigGraph.edges[0];
+    assert.equal(bigGraph.transaction_count, 1500, '大图计数仍全量 1500');
+    assert.equal(bigEdge.count, 750, '大图边聚合计数 750');
+    assert.equal(bigEdge.transaction_ids.length, 100, '大图边 IDs 有界 100');
+    assert.equal(bigEdge.truncated_ids, true, '大图边 IDs 截断标记');
+    assert.equal(bigEdge.transactions.length, 20, '大图边交易明细有界 20');
+    assert.equal(summarizeLedger(bigRows, { filters: {} }).transaction_count, 1500, '大图汇总不截断');
+    assert.equal([...iterLedger(bigRows, { filters: {} })].length, 1500, '全量迭代不受页限 500');
+    const paged = listLedger(bigRows, { filters: {}, page: 3, pageSize: 500 });
+    assert.equal(paged.total, 1500, '分页 total=1500');
+    assert.equal(paged.transactions.length, 500, '第 3 页仍给 500 行');
+    assert.throws(() => listLedger(bigRows, { filters: {}, pageSize: 501 }), /每页数量/, '列表页上限 500 受控');
+    // 交付登记：calc -> docs 回环，一行 ledger-graph + artifacts 指针
+    const calcDelivery = await rig.api('/ledger/deliver', { title: '合成空图谱交付', filters: {}, sourceRevision: 'ledger-rev-1' }, 'calc');
+    assert.equal(calcDelivery.delivery.type, 'ledger-graph', '交付类型 ledger-graph');
+    assert.ok(calcDelivery.delivery.id.startsWith('ledger-graph-'), '交付 ID 前缀');
+    const deliveryDoc = await rig.api('/documents/get?id=' + encodeURIComponent(calcDelivery.delivery.documentId), undefined, 'docs');
+    assert.equal(deliveryDoc.document.kind, 'ledger-graph', 'docs 成品列表一行 kind=ledger-graph');
+    assert.ok(existsSync(calcDelivery.delivery.artifact.path), '交付 artifacts 指针文件落盘');
+    assert.equal(createHash('sha256').update(readFileSync(calcDelivery.delivery.artifact.path)).digest('hex'), calcDelivery.delivery.artifact.sha256, '交付产物 sha256 对账');
+    const directDelivery = await rig.api('/deliveries/ledger-graph', { title: '合成图谱交付', sourceRevision: 'rev-9', artifacts: { summary: summary, graph: { nodes: graph.nodes.length, edges: graph.edges.length } } }, 'docs');
+    assert.equal(directDelivery.delivery.type, 'ledger-graph');
+    assert.ok(readFileSync(directDelivery.delivery.artifact.path, 'utf8').includes('"sourceRevision": "rev-9"'), '交付产物绑定 sourceRevision');
+    const graphRoute = await rig.api('/ledger/graph', undefined, 'calc');
+    assert.equal(graphRoute.transaction_count, 0, '无 bank_txns 时图谱路由空图不报错');
+
+    // ═════════════════════ 3. cases：同案记录 → 关系边/网络/全景 ═════════════════════
+    const caseOne = await rig.api('/cases', { id: 'p09w06-c1', title: '合成案件一' }, 'cases');
+    const caseTwo = await rig.api('/cases', { id: 'p09w06-c2', title: '合成案件二' }, 'cases');
+    const caseThree = await rig.api('/cases', { id: 'p09w06-c3', title: '合成案件三' }, 'cases');
+    assert.equal(caseOne.id, 'p09w06-c1');
+    const sameA = await rig.api('/clients', { name: '同名异人' }, 'cases');
+    const sameB = await rig.api('/clients', { name: '同名异人' }, 'cases');
+    const clientC = await rig.api('/clients', { name: '合成丙' }, 'cases');
+    const clientD = await rig.api('/clients', { name: '合成丁' }, 'cases');
+    assert.notEqual(sameA.id, sameB.id, '同名异人两个不同 clientID');
+    const linkParty = (clientId, caseId, role) => rig.request('/clients/link', { clientId, caseId, role }, 'cases');
+    assert.equal((await linkParty(sameA.id, 'p09w06-c1', 'CLIENT')).status, 200);
+    assert.equal((await linkParty(sameB.id, 'p09w06-c1', 'CLIENT')).status, 200);
+    assert.equal((await linkParty(clientC.id, 'p09w06-c1', 'OPPOSING_PARTY')).status, 200);
+    // 事实底稿（时间线）——含精确/月精度/未知日期与四类依据
+    const sheet0 = await rig.api('/facts/sheet?caseId=p09w06-c1', undefined, 'cases');
+    const saveFacts = await rig.api('/facts/save', {
+      caseId: 'p09w06-c1', expectedRevision: sheet0.revision, operations: [
+        { op: 'add', fact: { text: '合成事实一：签约', item: '签约', date: '2026-01-05', dateCertainty: 'exact', factStatus: 'material' } },
+        { op: 'add', fact: { text: '合成事实二：口头约定', item: '口头约定', date: '', factStatus: 'statement' } },
+        { op: 'add', fact: { text: '合成事实三：法院认定', item: '裁判认定', date: '2026-02', dateCertainty: 'month', factStatus: 'finding' } },
+        { op: 'add', fact: { text: '合成事实四：模型候选', item: 'AI候选', date: '2026-02-03', dateCertainty: 'exact', factStatus: 'ai_candidate' } },
+      ],
+    }, 'cases');
+    assert.equal(saveFacts.ok, true, '事实底稿保存成功');
+    const caseTwoSheet0 = await rig.api('/facts/sheet?caseId=p09w06-c2', undefined, 'cases');
+    await rig.api('/facts/save', { caseId: 'p09w06-c2', expectedRevision: caseTwoSheet0.revision, operations: [{ op: 'add', fact: { text: '他案事实不入本案', item: '他案', date: '2026-01-01', factStatus: 'material' } }] }, 'cases');
+
+    const registryDb = new DatabaseSync(join(rig.root, 'registry.db'));
+    const clientsDb = new DatabaseSync(join(rig.root, 'clients.db'));
+    // 给第一条事实加来源锚（模拟既有已登记来源），供全景证据链接回原文
+    const sheetRow = registryDb.prepare('SELECT payload_json, revision FROM case_fact_sheets WHERE case_id = ?').get('p09w06-c1');
+    const sheetPayload = JSON.parse(sheetRow.payload_json);
+    const firstFact = sheetPayload.facts.find((f) => f.factStatus === 'material');
+    firstFact.sources = [{ sourceId: 'doc-syn-1', sourceRevision: 'r1', page: 2, paragraph: 1, startOffset: 0, endOffset: 4, quote: '合成引文', relation: 'support', factStatus: 'material' }];
+    registryDb.prepare('UPDATE case_fact_sheets SET payload_json = ? WHERE case_id = ?').run(JSON.stringify(sheetPayload), 'p09w06-c1');
+    const caseAdapter = {
+      get(id) {
+        if (String(id).startsWith('syn-')) return { id, title: `合成节点${id}` };
+        const row = registryDb.prepare('SELECT * FROM cases WHERE id = ?').get(String(id));
+        return row ? { id: row.id, title: row.title, case_no: row.case_no, stage: row.stage, case_status: row.case_status } : undefined;
+      },
+      list() { return [...registryDb.prepare("SELECT id, title FROM cases WHERE deleted_at = ''").all().map((r) => ({ id: r.id, title: r.title })), ...Array.from({ length: 400 }, (_, i) => ({ id: `syn-${i}`, title: `合成节点syn-${i}` }))]; },
+      listParties(caseId) {
+        return registryDb.prepare('SELECT * FROM case_parties WHERE case_id = ? ORDER BY created_at ASC, id').all(caseId).map((r) => ({ id: r.id, caseId: r.case_id, name: r.name, role: r.role, clientId: r.client_id || '', clientName: r.client_name }));
+      },
+    };
+    const clientAdapter = { get(id) { const row = clientsDb.prepare('SELECT * FROM client WHERE id = ?').get(String(id)); return row ? { id: row.id, name: row.name } : undefined; } };
+    let docDenied = false;
+    const fakeEvidence = { get: (id) => String(id).startsWith('ev-syn-') ? { id, caseId: String(id).endsWith('other') ? 'p09w06-c2' : 'p09w06-c1' } : undefined };
+    const resolveDocument = async (id) => {
+      if (docDenied) throw Object.assign(new Error('无读取授权'), { code: 'forbidden', status: 403 });
+      if (id === 'doc-syn-1') return { id, case_id: 'p09w06-c1', revision: 1 };
+      if (id === 'doc-other') return { id, case_id: 'p09w06-c2', revision: 1 };
+      return null;
+    };
+    const relations = createRelationsService({ db: registryDb, cases: caseAdapter, clients: clientAdapter, evidenceStore: fakeEvidence, resolveDocument });
+    assert.deepEqual(normalizePair('b', 'a'), ['a', 'b'], 'normalizePair 无向规范对');
+    assert.throws(() => normalizePair('a', 'a'), { code: 'relation_self_loop' }, 'normalizePair 自环拒绝');
+    const linkAB = relations.createCaseLink({ caseA: 'p09w06-c1', caseB: 'p09w06-c2', label: '关联案件', sourceRef: { kind: 'case_record', id: 'p09w06-c1' } });
+    assert.equal(linkAB.source, 'C:p09w06-c1'); assert.equal(linkAB.target, 'C:p09w06-c2');
+    assert.throws(() => relations.createCaseLink({ caseA: 'p09w06-c2', caseB: 'p09w06-c1' }), (error) => error.code === 'relation_conflict' && error.status === 409, '案案反向重复具名冲突');
+    assert.throws(() => relations.createCaseLink({ caseA: 'p09w06-c1', caseB: 'p09w06-c1' }), { code: 'relation_self_loop' }, '案案自环拒绝');
+    assert.throws(() => relations.createCaseLink({ caseA: 'p09w06-c1', caseB: 'missing-case' }), { code: 'relation_endpoint_missing' }, '缺端点具名拒绝');
+    const routeLinks = await rig.api('/relations/case-links?caseId=p09w06-c1', undefined, 'cases');
+    assert.equal(routeLinks.links.length, 1, '只读路由返回案件链接');
+    assert.equal(routeLinks.links[0].id, linkAB.id);
+    relations.removeCaseLink(linkAB.id, { actor: 'synthetic' });
+    assert.equal(registryDb.prepare('SELECT COUNT(*) AS n FROM case_link_history WHERE link_id = ?').get(linkAB.id).n, 2, '删除边历史追加（create+delete）');
+    const linkAC = relations.createCaseLink({ caseA: 'p09w06-c1', caseB: 'p09w06-c3', label: '第三人案件' });
+    assert.equal(relations.listCaseLinks({ caseId: 'p09w06-c1' }).length, 1, '删除后重建/其余链接可见');
+    // 人在人关系：对称/非对称反向标签、同名异人不误连、重复/缺端点具名
+    const relPartner = relations.createContactRelation({ sourceId: sameA.id, targetId: clientC.id, type: '合作伙伴' });
+    assert.equal(relPartner.directed, false);
+    assert.throws(() => relations.createContactRelation({ sourceId: clientC.id, targetId: sameA.id, type: '合作伙伴' }), (error) => error.code === 'relation_conflict' && error.status === 409, '对称人人反向重复拒绝');
+    const relLegal = relations.createContactRelation({ sourceId: sameA.id, targetId: sameB.id, type: '法定代表人', sourceRef: { kind: 'registration', id: 'reg-1' } });
+    const fromC = relations.listContactRelations({ nodeId: clientC.id }).find((row) => row.id === relPartner.id);
+    assert.equal(fromC.displayLabel, '合作伙伴'); assert.equal(fromC.direction, 'symmetric');
+    const fromTarget = relations.listContactRelations({ nodeId: sameB.id }).find((row) => row.id === relLegal.id);
+    assert.equal(fromTarget.direction, 'incoming'); assert.equal(fromTarget.displayLabel, '任职单位', '非对称反向标签正确');
+    const fromSource = relations.listContactRelations({ nodeId: sameA.id }).find((row) => row.id === relLegal.id);
+    assert.equal(fromSource.direction, 'outgoing'); assert.equal(fromSource.displayLabel, '法定代表人');
+    // 同名异人不自动连：sameA 与 sameB 在没有显式关系前不相连（另建一处除姓名外无共同的网络）
+    assert.throws(() => relations.createContactRelation({ sourceId: sameA.id, targetId: 'no-such', type: '股东' }), { code: 'relation_endpoint_missing' }, '缺人员端点具名拒绝');
+    assert.throws(() => relations.createContactRelation({ sourceId: sameA.id, targetId: sameA.id, type: '股东' }), { code: 'relation_self_loop' }, '人员自环拒绝');
+    const pendingRel = relations.createContactRelation({ sourceId: sameA.id, targetId: clientD.id, type: '实际控制人', basis: 'model_suggestion' });
+    assert.equal(pendingRel.status, 'pending', '模型建议只呈待核');
+    // 网络：双向路径每一步带依据；限深未找到标范围
+    const contactNet = relations.contactNetwork({ clientId: clientD.id, depth: 2 });
+    assert.equal(contactNet.root.id, 'P:' + clientD.id);
+    assert.ok(contactNet.nodes.some((n) => n.id === 'P:' + sameA.id) && contactNet.nodes.some((n) => n.id === 'P:' + clientC.id), '人员网络从任一节点出网');
+    assert.ok(contactNet.paths.some((row) => row.steps.every((step) => step.edgeId && step.basis)), '人员双向路径每一步带依据');
+    const deepMiss = relations.connections({ from: 'C:p09w06-c1', to: 'C:p09w06-c2', maxDepth: 1 });
+    assert.equal(deepMiss.found, false);
+    assert.ok(deepMiss.scope.maxDepth === 1 && /不代表/.test(deepMiss.note), '限深未找到标范围且不说无关系');
+    // 证据链类型边：批 10 条逐项结果 + 幂等重跑
+    const baseEdge = { source: { kind: 'document', id: 'doc-syn-1' }, target: { kind: 'evidence', id: 'ev-syn-1' }, type: '相互印证', label: '相互印证', evidence: [{ documentId: 'doc-syn-1', locator: '第2页', quote: '合成引文' }], sourceRevision: 1 };
+    const directedEdge = { source: { kind: 'document', id: 'doc-syn-1' }, target: { kind: 'case', id: 'p09w06-c1' }, type: '引用', label: '引用', evidence: [{ documentId: 'doc-syn-1', locator: '第1页', quote: '合成引文' }], sourceRevision: 1 };
+    const batch10 = [
+      baseEdge, directedEdge, { ...baseEdge }, { ...directedEdge },
+      { source: { kind: 'document', id: 'doc-missing' }, target: { kind: 'case', id: 'p09w06-c1' }, type: '关联' },
+      { source: { kind: 'evidence', id: 'ev-syn-other' }, target: { kind: 'case', id: 'p09w06-c1' }, type: '关联' },
+      { source: { kind: 'document', id: 'doc-syn-1' }, target: { kind: 'document', id: 'doc-syn-1' }, type: '关联' },
+      { source: { kind: 'bogus', id: 'x' }, target: { kind: 'case', id: 'p09w06-c1' }, type: '关联' },
+      { source: { kind: 'document', id: 'doc-other' }, target: { kind: 'case', id: 'p09w06-c1' }, type: '引用' },
+      { source: { kind: 'document', id: 'doc-syn-1' }, target: { kind: 'evidence', id: 'ev-syn-1' }, type: '矛盾', basis: 'model_suggestion', evidence: [{ documentId: 'doc-syn-1', locator: '第3页', quote: '合成矛盾引文' }], sourceRevision: 1 },
+    ];
+    const batch1 = await relations.typedEdges({ edges: batch10, caseId: 'p09w06-c1', actor: 'synthetic' });
+    assert.equal(batch1.results.length, 10, '批 10 边明确 10 项结果');
+    assert.deepEqual(batch1.results.map((row) => row.status), ['created', 'created', 'duplicate', 'duplicate', 'missing', 'denied', 'invalid', 'invalid', 'denied', 'created'], '逐边 created/duplicate/missing/denied/invalid');
+    const batch2 = await relations.typedEdges({ edges: batch10.slice(0, 2).concat(batch10.slice(2, 4)), caseId: 'p09w06-c1' });
+    assert.deepEqual(batch2.results.map((row) => row.status), ['duplicate', 'duplicate', 'duplicate', 'duplicate'], '已成功记录重跑不重复');
+    // 从任一端查同一边；方向/反向标签；推断边 pending 不因升版变确认；stale 保旧引用
+    const docEdges = relations.listObjectEdges({ nodeId: 'D:doc-syn-1' });
+    const evEdges = relations.listObjectEdges({ nodeId: 'E:ev-syn-1' });
+    const symmetricEdge = docEdges.find((row) => row.type === '相互印证');
+    assert.ok(symmetricEdge && evEdges.some((row) => row.id === symmetricEdge.id), '从任一端查同一边');
+    assert.equal(symmetricEdge.displayLabel, '相互印证');
+    const directedFromTarget = relations.listObjectEdges({ nodeId: 'C:p09w06-c1' }).find((row) => row.type === '引用');
+    assert.ok(directedFromTarget, '目标端可查有向边');
+    assert.equal(directedFromTarget.direction, 'incoming');
+    assert.equal(directedFromTarget.displayLabel, '被引用', '有向类型反向标签正确');
+    const staleEdges = relations.listObjectEdges({ nodeId: 'D:doc-syn-1', currentRevisions: { 'doc-syn-1': 2 } });
+    assert.ok(staleEdges.every((row) => row.stale === true), '源修订后旧边标 stale');
+    assert.ok(staleEdges.every((row) => row.evidence?.[0]?.documentId === 'doc-syn-1'), 'stale 仍保留旧引用');
+    const modelEdge = staleEdges.find((row) => row.type === '矛盾');
+    assert.equal(modelEdge.status, 'pending', '推断边不沿新版升已确认');
+    // 26 案 hub / 环 / 100 节点：有界终止 + truncated/hubsNotExpanded
+    const insertLink = (a, b) => registryDb.prepare('INSERT INTO case_links (id, pair_key, case_a, case_b, label, basis, status, source_ref_json, created_at, updated_at, revision) VALUES (?,?,?,?,?,?,?,?,?,?,1)')
+      .run(`syn-link-${a}-${b}`, JSON.stringify(normalizePair(a, b)), ...normalizePair(a, b), '合成', 'manual', 'confirmed', '{}', Date.now(), Date.now());
+    insertLink('syn-0', 'syn-1'); insertLink('syn-1', 'syn-2'); insertLink('syn-2', 'syn-0');
+    const cycleNet = relations.caseNetwork({ caseId: 'syn-0', depth: 8, maxNodes: 100, maxReads: 400 });
+    assert.equal(cycleNet.nodes.length, 3, '含环网络终止且节点稳定');
+    for (let i = 0; i < 99; i++) insertLink(`syn-c${i}`, `syn-c${i + 1}`);
+    const chainNet = relations.caseNetwork({ caseId: 'syn-c0', depth: 200, maxNodes: 150, maxReads: 1000 });
+    assert.equal(chainNet.nodes.length, 100, '100 节点链有界全达');
+    assert.equal(chainNet.truncated, false, '100 节点未触发截断');
+    for (let i = 0; i < 26; i++) insertLink('syn-hub', `syn-h${i}`);
+    const hubNet = relations.caseNetwork({ caseId: 'syn-h0', depth: 3, maxNodes: 100, maxReads: 400 });
+    assert.equal(hubNet.truncated, true, '26 案 hub 触发截断');
+    assert.ok(hubNet.hubsNotExpanded.includes('C:syn-hub'), 'hub 不展开并具名列出');
+    assert.ok(hubNet.nodes.length <= 2, 'hub 邻接未批量涌入节点');
+    assert.ok(hubNet.reasons.includes('hub_not_expanded'));
+    // 撤可见性不泄隐藏节点/计数（linkAC 指向的 c3 在受限视图不可见）
+    const restrictedCases = {
+      get(id) { return id === 'p09w06-c3' ? undefined : caseAdapter.get(id); },
+      list() { return [{ id: 'p09w06-c1', title: '合成案件一' }, { id: 'p09w06-c2', title: '合成案件二' }]; },
+      listParties: caseAdapter.listParties,
+    };
+    const restricted = createRelationsService({ db: registryDb, cases: restrictedCases, clients: clientAdapter, evidenceStore: fakeEvidence, resolveDocument });
+    assert.ok(restricted.listCaseLinks({ caseId: 'p09w06-c1' }).every((row) => row.caseA !== 'p09w06-c3' && row.caseB !== 'p09w06-c3'), '撤可见性后链接列表不泄隐藏节点');
+    const restrictedNet = restricted.caseNetwork({ caseId: 'p09w06-c1', depth: 2 });
+    assert.ok(!restrictedNet.nodes.some((row) => row.id === 'C:p09w06-c3'), '撤可见性后网络不泄隐藏节点计数');
+    assert.equal(relations.listCaseLinks({ caseId: 'p09w06-c1' }).length, 1, '主服务仍见案件链接');
+    // 整案全景：时间线精度/依据、人员网络、合并候选（确认/拒绝各一次）、证据链接
+    const pano0 = relations.panorama({ caseId: 'p09w06-c1' });
+    assert.equal(pano0.timelineMeta.total, 4, '本案 4 条事实入时间线（他案不入）');
+    assert.ok(!pano0.timeline.some((row) => row.text.includes('他案事实')), '只同案聚合不串案');
+    assert.equal(pano0.timeline[pano0.timeline.length - 1].date, null, '未知日期排最后不补造');
+    assert.equal(pano0.timeline.find((row) => row.date === null).datePrecision, 'unknown', '未知日期精度 unknown');
+    assert.ok(pano0.timeline.some((row) => row.date === '2026-02' && row.datePrecision === 'month'), '月精度不伪造日');
+    assert.deepEqual([...new Set(pano0.timeline.map((row) => row.basis))].sort(), ['ai_candidate', 'court_finding', 'material', 'party_statement'], '材料/陈述/认定/判断/模型候选分 basis');
+    assert.equal(pano0.evidenceLinks.length, 1, '证据链接回原文');
+    assert.equal(pano0.evidenceLinks[0].documentId, 'doc-syn-1'); assert.equal(pano0.evidenceLinks[0].locator, '第2页');
+    assert.equal(pano0.mergeCandidates.length, 1, '同名异人生成合并候选');
+    assert.equal(pano0.mergeCandidates[0].status, 'pending');
+    assert.equal(pano0.mergeCandidates[0].entities.length, 2);
+    const separateNodes = pano0.people.nodes.filter((node) => node.id === 'P:' + sameA.id || node.id === 'P:' + sameB.id);
+    assert.equal(separateNodes.length, 2, '未确认前同名异人分实体不自动合并');
+    const rejectDecision = relations.decideSubjectMerge({ caseId: 'p09w06-c1', nameKey: '同名异人', decision: 'rejected', actor: 'synthetic' });
+    assert.equal(rejectDecision.merged, false);
+    assert.equal(relations.mergeCandidates({ caseId: 'p09w06-c1' }).candidates[0].status, 'rejected', '拒绝合并生效');
+    assert.equal(relations.panorama({ caseId: 'p09w06-c1' }).people.nodes.filter((node) => node.kind === 'person_group').length, 0, '拒绝后不合组');
+    const confirmDecision = relations.decideSubjectMerge({ caseId: 'p09w06-c1', nameKey: '同名异人', decision: 'confirmed', actor: 'synthetic' });
+    assert.equal(confirmDecision.merged, true);
+    const panoConfirmed = relations.panorama({ caseId: 'p09w06-c1' });
+    const groupNode = panoConfirmed.people.nodes.find((node) => node.id === 'P:merged:同名异人');
+    assert.ok(groupNode && groupNode.members.length === 2, '确认后合组且保留两个原 ID');
+    assert.equal(panoConfirmed.people.nodes.filter((node) => node.id === 'P:' + sameA.id || node.id === 'P:' + sameB.id).length, 0, '确认后同名异人合为一组');
+    assert.ok(clientAdapter.get(sameA.id) && clientAdapter.get(sameB.id), '确认合并后原当事人记录/ID 保留');
+    const allRoute = await rig.api('/relations/all?caseId=p09w06-c1', undefined, 'cases');
+    assert.equal(allRoute.ok, true);
+    assert.equal(allRoute.timelineMeta.total, 4, '全景路由返回时间线');
+    assert.equal(allRoute.mergeCandidates[0].status, 'confirmed', '全景路由反映确认状态');
+    assert.equal(allRoute.caseLinks.length, 1, '全景路由返回案件链接');
+    assert.ok(allRoute.scope.caseId === 'p09w06-c1' && allRoute.case.id === 'p09w06-c1');
+    const netRoute = await rig.api('/relations/network?caseId=p09w06-c1&depth=2', undefined, 'cases');
+    assert.equal(netRoute.network.root.id, 'C:p09w06-c1', '网络路由根节点稳定 C: 前缀');
+    const netBad = await rig.request('/relations/all', undefined, 'cases');
+    assert.equal(netBad.status, 400, '缺 caseId 具名 400');
+    const netMissing = await rig.request('/relations/all?caseId=no-such', undefined, 'cases');
+    assert.equal(netMissing.status, 404, '查不到案件具名 404');
+    const pathFound = relations.connections({ from: 'C:p09w06-c1', to: 'C:p09w06-c3', maxDepth: 3 });
+    assert.equal(pathFound.found, true, '案案后有向/无向路径可查');
+    assert.ok(pathFound.steps.every((step) => step.edgeKind === 'case_link' && step.sourceRef), '路径每步能回原登记');
+
+    // ═════════════════════ 4. docs：annotation_relations 多端边/可见性/迁移/删除 ═════════════════════
+    const docOne = (await rig.api('/documents/create', { title: '合成标注文书', content: '合成正文内容', case_id: 'p09w06-c1' }, 'docs')).document;
+    const annIds = ['a1', 'a2', 'a3', 'a4', 'a5', 'a6'];
+    for (const [index, annotationId] of annIds.entries()) {
+      const created = await rig.api('/annotations/create', { documentId: docOne.id, page: (index % 2) + 1, bbox: [0, 0, 10 + index, 10], annotationId, payload: { text: index < 2 ? '同文本不同位置' : `标注${annotationId}` } }, 'docs');
+      assert.equal(created.annotation.annotation_id, annotationId);
+    }
+    const listAnn = await rig.api('/annotations/list?documentId=' + encodeURIComponent(docOne.id), undefined, 'docs');
+    assert.equal(listAnn.items.length, 6, '6 条用户注（同文本不同位置各自保留）');
+    const relMulti = await rig.api('/annotation-relations/create', { documentId: docOne.id, revision: docOne.revision, sources: ['a1', 'a2'], targets: ['a3', 'a4', 'a5'], label: '支持', visibility: 'workspace' }, 'docs');
+    assert.deepEqual(relMulti.relation.sources, ['a1', 'a2'], '多端 sources 原样保留');
+    assert.deepEqual(relMulti.relation.targets, ['a3', 'a4', 'a5'], '多端 targets 原样保留');
+    const relPrivate = await rig.api('/annotation-relations/create', { documentId: docOne.id, revision: docOne.revision, sources: ['a6'], targets: ['a1'], label: '私有', visibility: 'private' }, 'docs');
+    assert.equal(relPrivate.relation.visibility, 'private');
+    const dupAnn = await rig.request('/annotation-relations/create', { documentId: docOne.id, revision: docOne.revision, sources: ['a2', 'a1'], targets: ['a5', 'a3', 'a4'], label: '支持', visibility: 'workspace' }, 'docs');
+    assert.equal(dupAnn.status, 409, '同标注边重复创建具名冲突 409');
+    assert.equal(dupAnn.body.code, 'annotation_relation_conflict');
+    const missingAnn = await rig.request('/annotation-relations/create', { documentId: docOne.id, revision: docOne.revision, sources: ['ghost'], targets: ['a1'], label: '缺端' }, 'docs');
+    assert.equal(missingAnn.status, 404, '缺端点具名 404');
+    assert.equal(missingAnn.body.code, 'annotation_endpoint_missing');
+    const listDefault = await rig.api('/annotation-relations/list?documentId=' + encodeURIComponent(docOne.id), undefined, 'docs');
+    assert.equal(listDefault.relations.length, 1, '默认不列私有关系');
+    assert.equal(listDefault.counts.total, 1);
+    assert.deepEqual(listDefault.relations[0].sources, ['a1', 'a2'], '2source→3target 原样重开');
+    assert.deepEqual(listDefault.relations[0].targets, ['a3', 'a4', 'a5']);
+    const listPrivate = await rig.api('/annotation-relations/list?documentId=' + encodeURIComponent(docOne.id) + '&includePrivate=true', undefined, 'docs');
+    assert.equal(listPrivate.relations.length, 2, 'includePrivate 可见私有关系');
+    const reverseQuery = await rig.api('/annotation-relations/list?documentId=' + encodeURIComponent(docOne.id) + '&targetAnnotation=a4', undefined, 'docs');
+    assert.equal(reverseQuery.relations.length, 1, '反向查询准确');
+    assert.equal((await rig.api('/annotation-relations/list?documentId=' + encodeURIComponent(docOne.id) + '&targetAnnotation=a6', undefined, 'docs')).relations.length, 0);
+    // 可见范围即时生效
+    const widened = await rig.api('/annotation-relations/visibility', { id: relPrivate.relation.id, visibility: 'workspace' }, 'docs');
+    assert.equal(widened.relation.visibility, 'workspace');
+    assert.equal((await rig.api('/annotation-relations/list?documentId=' + encodeURIComponent(docOne.id), undefined, 'docs')).relations.length, 2, '改可见范围即时生效');
+    // 无权/不存在文档端点不进图/计数（直接布一条指向不存在文书的边验证过滤与计数）
+    const docsDb = new DatabaseSync(join(rig.root, 'docs.db'));
+    docsDb.prepare(`INSERT INTO annotation_relations (id, source_annotation, target_annotation, sources_json, targets_json, pair_key, label, visibility, document_id, revision, target_document_id, target_revision, status, created_at, updated_at)
+      VALUES ('arel-hidden', 'x1', 'x2', '["x1"]', '["x2"]', ?, '隐藏', 'workspace', 'secret-doc', 1, 'secret-doc', 1, 'active', ?, ?)`).run(JSON.stringify([['x1'], ['x2'], '隐藏']), new Date().toISOString(), new Date().toISOString());
+    const afterHidden = await rig.api('/annotation-relations/list?documentId=' + encodeURIComponent(docOne.id) + '&includePrivate=true', undefined, 'docs');
+    assert.equal(afterHidden.relations.length, 2, '无权/缺失文档端点不出现在图');
+    assert.equal(afterHidden.counts.total, 2, '隐藏端点的边不计入计数');
+    docsDb.prepare("DELETE FROM annotation_relations WHERE id = 'arel-hidden'").run();
+    // 改版迁移：目标版本齐全→迁移 active；一端未匹配→pending 不丢端不连错
+    const updatedDoc = await rig.api('/documents/update', { id: docOne.id, content: '合成正文内容（第二版）' }, 'docs');
+    const docTwoRevision = updatedDoc.document.revision;
+    assert.equal(docTwoRevision, docOne.revision + 1, '文书升版');
+    for (const annotationId of ['a1', 'a2', 'a3', 'a4', 'a5']) {
+      await rig.api('/annotations/create', { documentId: docOne.id, revision: docTwoRevision, page: 1, bbox: [0, 0, 12, 12], annotationId, payload: { text: annotationId < 'a3' ? '同文本不同位置' : annotationId } }, 'docs');
+    }
+    const migrated = await rig.api('/annotation-relations/migrate', { documentId: docOne.id, targetRevision: docTwoRevision }, 'docs');
+    assert.deepEqual(migrated.migrated, [relMulti.relation.id], '端点全部匹配的边迁移成功');
+    assert.equal(migrated.pending.length, 1, '一端未匹配的边转 pending');
+    assert.equal(migrated.pending[0].id, relPrivate.relation.id);
+    const afterMigrate = await rig.api('/annotation-relations/list?documentId=' + encodeURIComponent(docOne.id) + '&includePrivate=true', undefined, 'docs');
+    const migratedEdge = afterMigrate.relations.find((row) => row.id === relMulti.relation.id);
+    const pendingEdge = afterMigrate.relations.find((row) => row.id === relPrivate.relation.id);
+    assert.equal(migratedEdge.status, 'active'); assert.equal(migratedEdge.revision, docTwoRevision);
+    assert.equal(pendingEdge.status, 'pending', '一边未匹配 pending 而不是丢端或连错');
+    assert.deepEqual(pendingEdge.sources, ['a6']); assert.deepEqual(pendingEdge.targets, ['a1']);
+    // 删除关系即生效，原标注不删
+    const deleted = await rig.api('/annotation-relations/delete', { id: relPrivate.relation.id }, 'docs');
+    assert.equal(deleted.deleted, true);
+    const afterDelete = await rig.api('/annotation-relations/list?documentId=' + encodeURIComponent(docOne.id) + '&includePrivate=true', undefined, 'docs');
+    assert.equal(afterDelete.relations.length, 1, '删除关系即时生效');
+    const annAfter = await rig.api('/annotations/list?documentId=' + encodeURIComponent(docOne.id) + '&revision=1', undefined, 'docs');
+    assert.ok(annAfter.items.some((row) => row.annotation_id === 'a6'), '删除关系不删原标注 ID');
+    // viz 消费 annotation 边：带 annotationIds/evidence 的关系图可渲染并回指
+    const annGraph = await rig.api('/render', { type: 'relation_graph', args: {
+      title: '标注关系', entities: [{ id: 'a1', label: '注1', kind: 'other' }, { id: 'a4', label: '注4', kind: 'other' }],
+      relations: [{ source: 'a1', target: 'a4', label: '支持', type: '支持', annotationIds: ['a1', 'a2'], evidence: [{ documentId: docOne.id, locator: '第1页', quote: '合成正文内容' }] }], formats: ['svg'],
+    } }, 'viz');
+    const annSvg = readFileSync(annGraph.files.find((row) => row.format === 'svg').path, 'utf8');
+    assert.ok(annSvg.includes('data-evidence-ids="0"') && annSvg.includes('data-edge-id="r0"'), 'viz 关系图消费标注边并带 evidence 回原段编号');
+
+    // ═════════════════════ 5. legal：legal-sidecar 证据引用图（无 LLM，纯精确引用） ═════════════════════
+    const legal-sidecarSource = join(rig.repo, 'plugins', 'dsh-engine', 'legal', 'upstream', 'legal-sidecar', 'src');
+    const pythonScript = [
+      'import os, sys, json',
+      'from types import ModuleType, SimpleNamespace',
+      'src = os.path.join(os.environ["JUSCITE_legal-sidecar_SOURCE"], "legal-sidecar")',
+      'pkg = ModuleType("legal-sidecar"); pkg.__path__ = [src]; sys.modules["legal-sidecar"] = pkg',
+      'from legal-sidecar.evidence_graph import derive_relations',
+      'def doc(i,t,n="",aliases=()): return SimpleNamespace(document_id=i,title=t,document_number=n,aliases=list(aliases),effective_from=None,effective_to=None)',
+      'def seg(i,d,t): return SimpleNamespace(segment_id=i,document_id=d,text=t)',
+      'docs=[doc("d1","合成甲法条例","甲法〔2020〕1号",["合成甲法"]), doc("d2","合成甲法第二号","甲法〔2021〕2号",["合成甲法"]), doc("d3","合成乙法","乙法〔2020〕3号"), doc("d4","合成丙法实施细则"), doc("d5","合成丙法")]',
+      'segs=[seg("s1","d3","依照合成甲法处理相关事项"), seg("s2","d3","依照合成甲法条例第二条执行"), seg("s3","d3","对合成甲法条例非废止，继续有效"), seg("s4","d3","本条规定不适用合成甲法条例"), seg("s5","d4","依据合成丙法制定本细则")]',
+      'print(json.dumps([r.to_dict() for r in derive_relations(docs, segs)], ensure_ascii=False))',
+    ].join('\n');
+    const pythonEnv = { ...process.env, JUSCITE_legal-sidecar_SOURCE: legal-sidecarSource, PYTHONPATH: '', PYTHONNOUSERSITE: '1', PYTHONDONTWRITEBYTECODE: '1', PYTHONUTF8: '1' };
+    const pyOut = await execute(process.env.JUSCITE_OFFICE_PYTHON, ['-I', '-B', '-X', 'utf8', '-c', pythonScript], { env: pythonEnv, windowsHide: true, timeout: 60000, maxBuffer: 4 * 1024 * 1024 });
+    const pyRelations = JSON.parse(pyOut.stdout);
+    assert.ok(!pyRelations.some((row) => row.object_document_id === 'd2'), '相同简称有歧义不乱连');
+    const cited = pyRelations.find((row) => row.object_document_id === 'd1' && row.predicate === 'cites' && row.predicate_basis && row.predicate_basis.includes('non_assertive_prefix_suppressed'));
+    assert.ok(cited, '非废止等非断言前缀不生成废止边，并展示推断依据');
+    const exception = pyRelations.find((row) => row.object_document_id === 'd1' && row.predicate === 'exception_to' && row.provenance_segment_id === 's4');
+    assert.ok(exception && exception.predicate_basis === 'nearest_assertive_verb:不适用', '不适用附近词以推断依据呈现');
+    const implementsRow = pyRelations.find((row) => row.predicate === 'implements');
+    assert.ok(implementsRow && implementsRow.subject_document_id === 'd4' && implementsRow.object_document_id === 'd5' && implementsRow.predicate_basis === 'title_rule:implements', '标题规则出 implements 并带推断依据');
+    assert.ok(pyRelations.every((row) => row.review_status === 'deterministic_exact' && row.derivation === 'exact_document_reference/v1'), '全部边保留 deterministic_exact 与 derivation');
+    assert.ok(pyRelations.every((row) => !('status' in row) && !('validity' in row) && !('legal_status' in row)), '绝不直接写法效 status');
+    const referenced = pyRelations.find((row) => row.object_document_id === 'd1' && row.provenance_segment_id === 's2');
+    assert.ok(referenced && referenced.predicate_basis === 'default:cites', '精确题名定位回原引用段');
+    // 激活 release 库（legal_edges 表=现法律 release relations 表）→ 路由 GET /legal-sidecar/evidence-graph
+    const legalHome = join(rig.root, 'runtime', 'legal', 'legal-sidecar');
+    const releaseId = 'lawrel_' + 'a'.repeat(32);
+    const releaseDir = join(legalHome, 'releases', releaseId);
+    mkdirSync(releaseDir, { recursive: true });
+    const releaseDbPath = join(releaseDir, 'legal-sidecar.sqlite3');
+    const relDb = new DatabaseSync(releaseDbPath);
+    relDb.exec(`CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE TABLE documents (document_id TEXT PRIMARY KEY, title TEXT NOT NULL, document_number TEXT);
+      CREATE TABLE segments (segment_id TEXT PRIMARY KEY, document_id TEXT NOT NULL, text TEXT NOT NULL, article_label TEXT, page_start INTEGER);
+      CREATE TABLE legal_edges (relation_id TEXT PRIMARY KEY, subject_document_id TEXT NOT NULL, predicate TEXT NOT NULL, object_document_id TEXT NOT NULL, provenance_segment_id TEXT NOT NULL, evidence_sha256 TEXT NOT NULL, derivation TEXT NOT NULL, review_status TEXT NOT NULL, valid_from TEXT, valid_to TEXT);`);
+    relDb.prepare('INSERT INTO metadata VALUES (?, ?)').run('release_id', releaseId);
+    relDb.prepare('INSERT INTO documents VALUES (?,?,?)').run('d1', '合成甲法条例', '甲法〔2020〕1号');
+    relDb.prepare('INSERT INTO documents VALUES (?,?,?)').run('d2', '合成乙法', '乙法〔2020〕3号');
+    relDb.prepare('INSERT INTO segments VALUES (?,?,?,?,?)').run('seg-1', 'd1', '第一条 依据合成乙法执行。', '第1条', 1);
+    relDb.prepare('INSERT INTO legal_edges VALUES (?,?,?,?,?,?,?,?,?,?)').run('lawedge_syn1', 'd1', 'cites', 'd2', 'seg-1', createHash('sha256').update('第一条 依据合成乙法执行。').digest('hex'), 'exact_document_reference/v1', 'deterministic_exact', null, null);
+    writeFileSync(join(legalHome, 'ACTIVE'), releaseId + '\n');
+    const legalGraph = await rig.api('/legal-sidecar/evidence-graph', undefined, 'legal');
+    assert.equal(legalGraph.llm, false, '证据引用图无 LLM');
+    assert.equal(legalGraph.validity, 'UNKNOWN', '不写现行效力 status（UNKNOWN）');
+    assert.equal(legalGraph.count, 1, 'release legal_edges 出 1 条边');
+    assert.equal(legalGraph.relations[0].relationId, 'lawedge_syn1');
+    assert.equal(legalGraph.relations[0].type, 'cites');
+    assert.equal(legalGraph.relations[0].evidence[0].documentId, 'd1');
+    assert.equal(legalGraph.relations[0].evidence[0].quote, '第一条 依据合成乙法执行。');
+    const jsGraph = readlegal-sidecarEvidenceGraph(releaseDbPath);
+    assert.equal(jsGraph.count, 1, 'JS 直读 release relations 表同结果');
+    assert.equal(jsGraph.relations[0].relationId, legalGraph.relations[0].relationId);
+    assert.ok(jsGraph.nodes.some((node) => node.id === 'd2' && node.label === '合成乙法'), '节点 ID 稳定且带文档标签');
+    const missingRelease = readlegal-sidecarEvidenceGraph; // keep symbol intentionally minimal: missing-release path asserted through route below
+    void missingRelease;
+    rmSync(join(legalHome, 'ACTIVE'), { force: true });
+    const noRelease = await rig.request('/legal-sidecar/evidence-graph', undefined, 'legal');
+    assert.equal(noRelease.status, 404, '无激活 release 具名拒绝不出空图');
+    const noReleaseError = typeof noRelease.body.error === 'string' ? noRelease.body.error : noRelease.body.error?.message;
+    assert.equal(noReleaseError, 'legal-sidecar_release_unavailable', '无激活 release 具名错误码');
+    writeFileSync(join(legalHome, 'ACTIVE'), releaseId + '\n');
+    relDb.close();
+
+    // ═════════════════════ 6. knowledge：语料库品牌（本地图标/README 候选/AI 美化/手工换 logo） ═════════════════════
+    const brandStatus = await rig.api('/branding/status', { name: '合成中文语料库', description: '合成法务语料' }, 'knowledge');
+    assert.equal(brandStatus.ok, true, '中文名库建库即得本地品牌状态');
+    assert.ok(brandStatus.wiki_id, '取得 wiki_id');
+    assert.equal(brandStatus.local_icon.initials, '合成', '中文首字不变问号');
+    assert.ok(brandStatus.icon_ref && brandStatus.icon_ref.endsWith('local.png'), '建库即有本地图标引用');
+    assert.ok(brandStatus.icon_data_url.startsWith('data:image/png;base64,'), '本地图标可预览');
+    const localPng = Buffer.from(brandStatus.icon_data_url.split(',')[1], 'base64');
+    assert.equal(localPng.subarray(1, 4).toString(), 'PNG', '本地图标是真实 PNG');
+    assert.ok(brandStatus.readme_candidate && brandStatus.readme_candidate.includes('合成中文语料库'), '建库即有 README 候选');
+    assert.equal(brandStatus.summary, null, '候选未采纳前不写库正文');
+    const wikiId = brandStatus.wiki_id;
+    // 无 key 态：AI 美化失败但保留本地图标与原库
+    const noKey = await rig.api('/branding/run', { wiki_id: wikiId, mode: 'ai' }, 'knowledge');
+    assert.equal(noKey.ok, false);
+    assert.equal(noKey.code, 'branding_ai_unconfigured');
+    assert.equal(noKey.preserved, true);
+    assert.equal(noKey.icon_ref, brandStatus.icon_ref, '无 key 失败保留本地图标');
+    const statusAfterNoKey = await rig.api('/branding/status', { wiki_id: wikiId }, 'knowledge');
+    assert.equal(statusAfterNoKey.icon_ref, brandStatus.icon_ref);
+    assert.equal(statusAfterNoKey.branding_state.ai.status, 'failed', '失败状态明确可见');
+    // fixture 成功态（本地回环合成图像服务）
+    const aiRun = await rig.api('/branding/run', { wiki_id: wikiId, mode: 'ai', image: { apiKey: 'synthetic-key', baseUrl: rig.base + '/synthetic-images/v1' } }, 'knowledge');
+    assert.equal(aiRun.ok, true, 'fixture 成功态 AI 美化成功');
+    assert.equal(imageAuth, 'Bearer synthetic-key', 'Images HTTP 使用配置凭据');
+    assert.ok(aiRun.icon_ref.endsWith('ai.png'), 'AI 图标落库引用');
+    assert.equal(aiRun.branding_state.source, 'ai');
+    assert.equal(aiRun.branding_state.stage, 'ai_ready');
+    assert.equal(aiRun.icon_data_url.split(',')[1], pngBase64, 'AI 图标字节来自合成 Images 服务');
+    // 改 README 候选并采纳 + 放弃
+    const accepted = await rig.api('/branding/accept-readme', { wiki_id: wikiId, text: '人工修订后的说明\n第二行' }, 'knowledge');
+    assert.equal(accepted.ok, true); assert.equal(accepted.accepted, true);
+    assert.equal(accepted.summary, '人工修订后的说明\n第二行', '人工采纳才写库说明');
+    const statusAdopted = await rig.api('/branding/status', { wiki_id: wikiId }, 'knowledge');
+    assert.equal(statusAdopted.summary, '人工修订后的说明\n第二行');
+    assert.equal(statusAdopted.branding_state.readme.adopted, true);
+    const rerun = await rig.api('/branding/run', { wiki_id: wikiId, mode: 'readme', readme_text: '新的候选稿' }, 'knowledge');
+    assert.equal(rerun.ok, true);
+    assert.equal((await rig.api('/branding/status', { wiki_id: wikiId }, 'knowledge')).summary, '人工修订后的说明\n第二行', '晚到/新候选不覆盖已采纳正文');
+    const discarded = await rig.api('/branding/accept-readme', { wiki_id: wikiId, action: 'discard' }, 'knowledge');
+    assert.equal(discarded.ok, true); assert.equal(discarded.accepted, false);
+    assert.ok((await rig.api('/branding/status', { wiki_id: wikiId }, 'knowledge')).summary === '人工修订后的说明\n第二行', '放弃候选不改库正文');
+    // 运行中手工换 logo，晚到任务不覆盖
+    const currentIconBeforeRace = aiRun.icon_ref;
+    imageDelayMs = 400;
+    const inFlight = rig.api('/branding/run', { wiki_id: wikiId, mode: 'ai', image: { apiKey: 'synthetic-key', baseUrl: rig.base + '/synthetic-images/v1' } }, 'knowledge');
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    const manual = await rig.api('/branding/run', { wiki_id: wikiId, mode: 'manual', icon_ref: 'manual:hand-logo' }, 'knowledge');
+    assert.equal(manual.icon_ref, 'manual:hand-logo', '运行中手工换 logo 即时生效');
+    const lateResult = await inFlight;
+    imageDelayMs = 0;
+    assert.equal(lateResult.ok, false);
+    assert.equal(lateResult.code, 'branding_late_result_discarded', '晚到 AI 结果被拒收');
+    assert.equal(lateResult.icon_ref, 'manual:hand-logo', '晚到结果不覆盖手工 logo');
+    const statusAfterRace = await rig.api('/branding/status', { wiki_id: wikiId }, 'knowledge');
+    assert.equal(statusAfterRace.icon_ref, 'manual:hand-logo');
+    // 取消：AI 美化中途取消不损原库（直接对生成器传 AbortSignal，取消后图标引用仍为手工 logo）
+    imageDelayMs = 600;
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), 80);
+    await assert.rejects(
+      generateAiIcon({ dataDir: join(rig.root, 'dsh', 'data', 'dsh-plugins', 'knowledge', 'data'), wikiId, title: '合成中文语料库', ai: { apiKey: 'synthetic-key', baseUrl: rig.base + '/synthetic-images/v1' }, signal: controller.signal, timeoutMs: 5000 }),
+      (error) => error.code === 'branding_cancelled', 'AI 美化中途取消具名 cancelled');
+    imageDelayMs = 0;
+    const statusAfterCancel = await rig.api('/branding/status', { wiki_id: wikiId }, 'knowledge');
+    assert.equal(statusAfterCancel.icon_ref, 'manual:hand-logo', '取消不损原库图标');
+    assert.equal(statusAfterCancel.summary, '人工修订后的说明\n第二行', '取消不损原库说明');
+
+    // ═════════════════════ 7. 重启恢复：关系边/标注关系/品牌状态重开一致 ═════════════════════
+    await rig.host.disposeAllAsync();
+    await rig.reopen();
+    const reopenedLinks = await rig.api('/relations/case-links?caseId=p09w06-c1', undefined, 'cases');
+    assert.ok(reopenedLinks.links.some((row) => row.id === linkAC.id), '重启后案件链接一致');
+    const reopenedPano = await rig.api('/relations/all?caseId=p09w06-c1', undefined, 'cases');
+    assert.equal(reopenedPano.mergeCandidates[0].status, 'confirmed', '重启后合并决定一致');
+    const reopenedAnn = await rig.api('/annotation-relations/list?documentId=' + encodeURIComponent(docOne.id) + '&includePrivate=true', undefined, 'docs');
+    assert.equal(reopenedAnn.relations.length, 1, '重启后标注关系一致');
+    assert.equal(reopenedAnn.relations[0].status, 'active');
+    assert.equal(reopenedAnn.relations[0].revision, docTwoRevision);
+    const reopenedBrand = await rig.api('/branding/status', { wiki_id: wikiId }, 'knowledge');
+    assert.equal(reopenedBrand.icon_ref, 'manual:hand-logo', '重启后品牌图标引用一致');
+    assert.equal(reopenedBrand.summary, '人工修订后的说明\n第二行', '重启后库说明一致');
+    assert.equal(reopenedBrand.branding_state.readme.status, 'discarded', '重启后品牌状态一致');
+    assert.ok(reopenedBrand.branding_state.local_icon && reopenedBrand.branding_state.local_icon.initials === '合成', '重启后本地品牌元数据一致');
+    console.log('P09-W06 relations/panorama, annotations, ledger graph, legal evidence graph, branding PASS');
+  } finally {
+    for (const [key, value] of savedEnv) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    await rig.close();
+  }
+});

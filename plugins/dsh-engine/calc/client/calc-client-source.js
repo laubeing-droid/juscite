@@ -187,6 +187,54 @@ import {BankImportPanel,InvoicePreviewPanel} from './finance-import-client.js'
       series.map((item, index) => h('g', { key: item.key }, h('polyline', { points: rows.map((row, n) => `${x(n)},${y(numeric(row, item.key))}`).join(' '), fill: 'none', stroke: index ? 'var(--ds-text-muted)' : 'var(--ds-accent)', strokeWidth: 2.5, strokeDasharray: index ? '7 4' : undefined }), rows.map((row, n) => h('circle', { key: n, cx: x(n), cy: y(numeric(row, item.key)), r: 3.5, fill: index ? 'var(--ds-text-muted)' : 'var(--ds-accent)', tabIndex: 0, 'aria-label': `${row.month || row.year} ${item.name} ${row[item.key]}${unit}` }, h('title', null, `${row.month || row.year} ${item.name} ${row[item.key]}${unit}`)))))))
   }
   function BarList({ title, rows }) { const max = Math.max(1, ...rows.map((row) => row.count)); return h('section', null, h('h2', null, title), rows.length ? rows.map((row) => h('div', { key: row.label, style: { marginBottom: 14 } }, h('div', { className: 'jc-actions', style: { justifyContent: 'space-between' } }, h('span', null, row.label), h('span', null, `${row.count}件`)), h('progress', { value: row.count, max, 'aria-label': `${row.label} ${row.count}件` }))) : h('p', { className: 'jc-muted' }, '该范围内尚无记录。')) }
+  // P09-W06（A0384）：流水台账对手方图谱（边=资金流，节点=账户/对手方；点击边回流水行；
+  // 过滤器与列表共用同一 caseId 范围，由 calc/ledger/graph 全量聚合，不受当前页限制）。
+  function CounterpartyGraphPanel({ call, caseId }) {
+    const [filters, setFilters] = useState({ counterparty: '', direction: '', currency: '' })
+    const [data, setData] = useState(null), [error, setError] = useState(''), [notice, setNotice] = useState(''), [selected, setSelected] = useState(null), [busy, setBusy] = useState(false)
+    const query = () => new URLSearchParams(Object.entries({ ...(caseId ? { case_id: caseId } : {}), ...filters }).filter(([, value]) => value !== '' && value !== undefined && value !== null)).toString()
+    const load = async () => {
+      setBusy(true); setError('')
+      try { setData(await call('ledger/graph' + (query() ? '?' + query() : ''))); setSelected(null) }
+      catch (e) { setError(e.message) } finally { setBusy(false) }
+    }
+    useEffect(() => { load() }, [caseId])
+    const filter = (key, value) => setFilters({ ...filters, [key]: value })
+    const deliver = async () => {
+      setBusy(true); setError('')
+      try {
+        const result = await call('ledger/deliver', { filters, caseId: caseId || '', title: '流水台账对手方图谱' })
+        setNotice('已登记交付：' + (result.delivery?.id || '') + ' · 类型 ' + (result.delivery?.type || 'ledger-graph') + ' · 文档 ' + (result.delivery?.documentId || '—'))
+      } catch (e) { setError(e.message) } finally { setBusy(false) }
+    }
+    return h('section', { 'data-counterparty-graph': true, 'aria-label': '对手方图谱', style: { marginBottom: 14, border: '1px solid var(--ds-border)', borderRadius: 6, padding: 12 } },
+      h('h2', null, '对手方图谱'),
+      h('p', { className: 'jc-muted' }, '按当前案件全部流水聚合（不把单页当全量）；未知方向单列不并入支出；点击边查看原始材料 sheet/行。'),
+      h('div', { className: 'jc-actions', style: { flexWrap: 'wrap' } },
+        h('label', null, '对手方', h('input', { 'aria-label': '图谱对手方筛选', value: filters.counterparty, onChange: (e) => filter('counterparty', e.target.value) })),
+        h('label', null, '方向', h('select', { 'aria-label': '图谱方向筛选', value: filters.direction, onChange: (e) => filter('direction', e.target.value) },
+          h('option', { value: '' }, '全部'), h('option', { value: 'inflow' }, '收入'), h('option', { value: 'outflow' }, '支出'), h('option', { value: 'unknown' }, '待核'))),
+        h('label', null, '币种', h('input', { 'aria-label': '图谱币种筛选', value: filters.currency, onChange: (e) => filter('currency', e.target.value.toUpperCase()) })),
+        h('button', { type: 'button', disabled: busy, onClick: load }, '查询图谱'),
+        h('button', { type: 'button', disabled: busy || !data, onClick: deliver }, '导出交付登记')),
+      error && h('p', { role: 'alert', className: 'jc-alert' }, error),
+      notice && h('p', { role: 'status', className: 'jc-muted' }, notice),
+      data && h('div', null,
+        h('p', { className: 'jc-muted' }, '交易 ' + data.transaction_count + ' 笔 · 节点 ' + data.nodes.length + ' · 边 ' + data.edges.length + (data.boundary ? ' · ' + data.boundary : '')),
+        h('table', { 'aria-label': '对手方图谱边' },
+          h('thead', null, h('tr', null, ['方向', '对手方 / 账户', '币种', '笔数', '金额（元）', '来源（sheet/行）'].map((label) => h('th', { key: label }, label)))),
+          h('tbody', null, data.edges.map((edge) => h('tr', { key: edge.id, 'data-graph-edge-id': edge.id, onClick: () => setSelected(edge), style: { cursor: 'pointer' } },
+            h('td', null, edge.unknown_direction ? '待核（未定方向）' : edge.direction === 'inflow' ? '收入' : '支出'),
+            h('td', null, edge.counterparty + ' / ' + edge.account),
+            h('td', null, edge.currency), h('td', null, edge.count), h('td', null, edge.amount_yuan),
+            h('td', null, edge.transactions.slice(0, 3).map((tx) => (tx.sheet || '') + ' 第' + tx.row + '行').join('、') + (edge.truncated_transactions ? ' …' : '')))))),
+        selected && h('div', { 'data-graph-edge-transactions': selected.id, style: { marginTop: 10 } },
+          h('h3', null, '边交易明细（点击回流水平细）'),
+          h('table', null, h('tbody', null, selected.transactions.map((tx) => h('tr', { key: tx.id, 'data-graph-tx-ref': (tx.sheet || '') + ':' + (tx.row ?? '') },
+            h('td', null, (tx.sheet || '') + ' 第' + tx.row + '行'), h('td', null, tx.occurredOn), h('td', null, tx.amountYuan + ' ' + tx.currency), h('td', null, tx.counterparty)))))),
+        data.summary && h('p', { className: 'jc-muted' }, Object.entries(data.summary.by_currency || {}).map(([currency, item]) => currency + ' 收入 ' + item.inflow_yuan + ' / 支出 ' + item.outflow_yuan + ' / 待核 ' + item.unknown_yuan + ' / 净额 ' + item.net_yuan).join('；')))
+    )
+  }
   function RevenuePage({ navigationTarget, onNavigateApplication } = {}) {
     const [rows, setRows] = useState([]), [summary, setSummary] = useState(null), [cases, setCases] = useState([]), [caseId, setCaseId] = useState('')
     const [tab, setTab] = useState('revenue'), [form, setForm] = useState(null), [receipt, setReceipt] = useState(null), [remove, setRemove] = useState(null), [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false)
@@ -227,7 +275,7 @@ import {BankImportPanel,InvoicePreviewPanel} from './finance-import-client.js'
       receipt && h('section', { className: 'jc-form', role: 'dialog', 'aria-label': '确认实际收付' }, h('h2', null, receipt.row.kind === 'expense' ? '登记实际付款' : '登记实际到账'), h('p', null, `${receipt.row.name} · ${moneyOf(receipt.row.amount_cents)}元`), h('label', null, '实际收付日期', h('input', { type: 'date', 'aria-label': '实际收付日期', value: receipt.date, onChange: (e) => setReceipt({ ...receipt, date: e.target.value }) })), h('div', { className: 'jc-actions', style: { marginTop: 14 } }, button('确认收付', () => run(async () => { await call('fees/state', { id: receipt.row.id, expected_revision: receipt.row.revision, status: receipt.row.kind === 'expense' ? 'paid' : 'received', ...(receipt.row.kind === 'expense' ? { paid_on: receipt.date } : { received_on: receipt.date }) }); setReceipt(null); setNotice('实际收付已登记，统计已更新') }), busy, { className: 'jc-primary' }), button('取消', () => setReceipt(null), busy))),
       remove && h('section', { className: 'jc-form', role: 'dialog', 'aria-label': '确认删除费用' }, h('p', null, `删除“${remove.name}” ${moneyOf(remove.amount_cents)}元？对应统计将重新计算。`), h('div', { className: 'jc-actions' }, button('确认删除费用', () => run(async () => { await call('fees/delete', { id: remove.id, expected_revision: remove.revision }); setRemove(null); setNotice('费用已删除，统计已更新') }), busy), button('取消', () => setRemove(null), busy))),
       tab === 'revenue' && summary && h('section', null, h(LineChart, { title: '月度实收趋势', rows: summary.months, series: [{ key: 'received_yuan', name: '实收律师费等' }] }), h('p', { className: 'jc-muted' }, summary.paid_basis), !rows.length && h('p', { className: 'jc-muted' }, '还没有费用记录。点击“登记费用”记录第一笔收入、支出或垫付款。')),
-      tab === 'ledger' && h('div', { style: { overflowX: 'auto' } }, rows.length ? h('table', { 'aria-label': '费用台账' }, h('thead', null, h('tr', null, ['费用名目','金额（元）','收付状态 / 日期','来源 / 案件','操作'].map((label) => h('th', { key: label }, label)))), h('tbody', null, rows.map((row) => h('tr', { key: row.id, 'data-fee-id': row.id, ...(locatedFeeId === row.id ? { 'aria-label': '定位费用', style: { background: 'var(--ds-accent-soft)' } } : {}) }, h('td', null, row.name, h('div', { className: 'jc-muted' }, kindName[row.kind])), h('td', null, moneyOf(row.amount_cents)), h('td', null, row.status === 'pending' ? row.kind === 'expense' ? '待付' : '待收' : row.status === 'paid' ? '已付' : '已收', h('div', { className: 'jc-muted' }, row.received_on || row.paid_on || '日期待补充'), row.due_on && h('div', { className: 'jc-muted' }, `${row.kind === 'advance' ? '约定回收' : '约定收付'} ${row.due_on}`)), h('td', null, sourceName[row.source_type] || row.source_type, h('div', { className: 'jc-muted' }, caseName(row.case_id)), row.source_key && ['consultation','case'].includes(row.source_type) && button(row.source_type === 'consultation' ? '查看咨询' : '查看案件', () => { const destination = row.source_type === 'consultation' ? 'case-consultations' : 'juscite-cases-workbench'; const target = row.source_type === 'consultation' ? { sourceId: row.source_id } : { caseId: row.source_id }; if (!onNavigateApplication || onNavigateApplication(destination, target) === false) setError('来源页面未就绪，请稍后重试。') }, busy)), h('td', null, h('div', { className: 'jc-actions' }, button(row.status === 'pending' ? row.kind === 'expense' ? '登记付款' : '登记到账' : row.kind === 'expense' ? '改为待付' : '改为待收', () => toggle(row), busy), button('编辑', () => setForm({ ...row, amount: moneyOf(row.amount_cents) }), busy), button('删除', () => setRemove(row), busy))))))) : h('p', { className: 'jc-muted' }, '当前范围没有费用记录，可点击“登记费用”新建。')),
+      tab === 'ledger' && h('div', { style: { overflowX: 'auto' } }, h(CounterpartyGraphPanel, { call, caseId }), rows.length ? h('table', { 'aria-label': '费用台账' }, h('thead', null, h('tr', null, ['费用名目','金额（元）','收付状态 / 日期','来源 / 案件','操作'].map((label) => h('th', { key: label }, label)))), h('tbody', null, rows.map((row) => h('tr', { key: row.id, 'data-fee-id': row.id, ...(locatedFeeId === row.id ? { 'aria-label': '定位费用', style: { background: 'var(--ds-accent-soft)' } } : {}) }, h('td', null, row.name, h('div', { className: 'jc-muted' }, kindName[row.kind])), h('td', null, moneyOf(row.amount_cents)), h('td', null, row.status === 'pending' ? row.kind === 'expense' ? '待付' : '待收' : row.status === 'paid' ? '已付' : '已收', h('div', { className: 'jc-muted' }, row.received_on || row.paid_on || '日期待补充'), row.due_on && h('div', { className: 'jc-muted' }, `${row.kind === 'advance' ? '约定回收' : '约定收付'} ${row.due_on}`)), h('td', null, sourceName[row.source_type] || row.source_type, h('div', { className: 'jc-muted' }, caseName(row.case_id)), row.source_key && ['consultation','case'].includes(row.source_type) && button(row.source_type === 'consultation' ? '查看咨询' : '查看案件', () => { const destination = row.source_type === 'consultation' ? 'case-consultations' : 'juscite-cases-workbench'; const target = row.source_type === 'consultation' ? { sourceId: row.source_id } : { caseId: row.source_id }; if (!onNavigateApplication || onNavigateApplication(destination, target) === false) setError('来源页面未就绪，请稍后重试。') }, busy)), h('td', null, h('div', { className: 'jc-actions' }, button(row.status === 'pending' ? row.kind === 'expense' ? '登记付款' : '登记到账' : row.kind === 'expense' ? '改为待付' : '改为待收', () => toggle(row), busy), button('编辑', () => setForm({ ...row, amount: moneyOf(row.amount_cents) }), busy), button('删除', () => setRemove(row), busy))))))) : h('p', { className: 'jc-muted' }, '当前范围没有费用记录，可点击“登记费用”新建。')),
       summary?.undated_count > 0 && h('p', { className: 'jc-muted' }, `${summary.undated_count}条记录缺少发生或垫付日期，请在台账补齐，避免统计年份缺失。`), summary && h('p', { className: 'jc-muted' }, summary.boundary))
   }
   function StatisticsPage({ navigationTarget } = {}) {

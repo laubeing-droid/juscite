@@ -2292,6 +2292,136 @@ function WatchPanel({ api: api2 }) {
     error ? h2("p", { role: "alert" }, error) : null
   );
 }
+function BrandingPanel({ api: api2, wikiId }) {
+  var state0 = useState5({ loading: true, status: null, error: "", notice: "", busy: false, progress: "" });
+  var st = state0[0], setSt = state0[1];
+  var adoptState = useState5({ text: "", editing: false });
+  var adopt = adoptState[0], setAdopt = adoptState[1];
+  var load = function() {
+    if (!wikiId) return Promise.resolve();
+    setSt(function(s) {
+      return Object.assign({}, s, { loading: true, error: "" });
+    });
+    return api2("/branding/status", { wiki_id: wikiId }).then(function(data) {
+      setSt(function(s) {
+        return Object.assign({}, s, { loading: false, status: data, error: "" });
+      });
+      if (data && data.readme_candidate && !adopt.editing) setAdopt({ text: data.readme_candidate, editing: false });
+    }).catch(function(err) {
+      setSt(function(s) {
+        return Object.assign({}, s, { loading: false, error: String(err && err.message ? err.message : err) });
+      });
+    });
+  };
+  useEffect5(function() {
+    setSt(function(s) {
+      return Object.assign({}, s, { status: null, notice: "", error: "" });
+    });
+    setAdopt({ text: "", editing: false });
+    load();
+  }, [wikiId]);
+  var runBranding = function(body, label2) {
+    setSt(function(s) {
+      return Object.assign({}, s, { busy: true, error: "", notice: "", progress: label2 });
+    });
+    return api2("/branding/run", Object.assign({ wiki_id: wikiId }, body)).then(function(data) {
+      if (data && data.ok === false) {
+        setSt(function(s) {
+          return Object.assign({}, s, { busy: false, progress: "", error: (data.code || "branding_failed") + "\uFF1A" + (data.error || ""), notice: "AI \u7F8E\u5316\u5931\u8D25\uFF0C\u539F\u5E93\u4E0E\u672C\u5730\u56FE\u6807\u4FDD\u6301\u4E0D\u53D8" });
+        });
+        return null;
+      }
+      setSt(function(s) {
+        return Object.assign({}, s, { busy: false, progress: "", notice: "\u54C1\u724C\u5DF2\u66F4\u65B0\uFF08" + label2 + "\uFF09" });
+      });
+      return load();
+    }).catch(function(err) {
+      setSt(function(s) {
+        return Object.assign({}, s, { busy: false, progress: "", error: String(err && err.message ? err.message : err) });
+      });
+    });
+  };
+  var acceptReadme = function(action) {
+    setSt(function(s) {
+      return Object.assign({}, s, { busy: true, error: "", notice: "" });
+    });
+    return api2("/branding/accept-readme", { wiki_id: wikiId, action, text: action === "accept" ? adopt.text : void 0 }).then(function(data) {
+      if (data && data.ok === false) {
+        setSt(function(s) {
+          return Object.assign({}, s, { busy: false, error: (data.code || "branding_accept_failed") + "\uFF1A" + (data.error || "") });
+        });
+        return;
+      }
+      setSt(function(s) {
+        return Object.assign({}, s, { busy: false, notice: action === "accept" ? "\u8BF4\u660E\u5019\u9009\u5DF2\u91C7\u7EB3\u4E3A\u5E93\u8BF4\u660E" : "\u8BF4\u660E\u5019\u9009\u5DF2\u653E\u5F03" });
+      });
+      return load();
+    }).catch(function(err) {
+      setSt(function(s) {
+        return Object.assign({}, s, { busy: false, error: String(err && err.message ? err.message : err) });
+      });
+    });
+  };
+  if (!wikiId) return h2("section", { "data-kb-branding": "", style: { paddingBottom: 8, fontSize: 11.5, color: C.muted } }, "\u77E5\u8BC6\u5E93\u5C1A\u672A\u5EFA\u7ACB\uFF1A\u4E0A\u4F20\u6587\u4EF6\u6216\u5237\u65B0\u540E\u5373\u53EF\u751F\u6210\u672C\u5730\u56FE\u6807\u4E0E\u8BF4\u660E\u5019\u9009\u3002");
+  var status = st.status || {};
+  var state = status.branding_state || {};
+  var local = status.local_icon || state.local_icon || null;
+  var ai = state.ai || null;
+  return h2(
+    "section",
+    { "data-kb-branding": "", style: { paddingBottom: 10, borderBottom: "1px solid " + C.borderSoft, display: "flex", flexDirection: "column", gap: 6 } },
+    h2("div", { style: { fontSize: 12, fontWeight: 600, color: C.ink } }, "\u8BED\u6599\u5E93\u54C1\u724C \xB7 " + (status.name || wikiId)),
+    h2(
+      "div",
+      { "data-kb-branding-icon": "", style: { display: "flex", gap: 10, alignItems: "center" } },
+      status.icon_data_url ? h2("img", { src: status.icon_data_url, alt: "\u8BED\u6599\u5E93\u56FE\u6807", width: 56, height: 56, style: { borderRadius: 8, border: "1px solid " + C.borderSoft } }) : local && local.initials ? h2("span", { "data-kb-branding-initials": "", style: { width: 56, height: 56, borderRadius: 8, display: "inline-flex", alignItems: "center", justifyContent: "center", background: local.color || "#2563EB", color: "#fff", fontWeight: 700 } }, local.initials) : null,
+      h2(
+        "div",
+        { style: { fontSize: 11, color: C.muted } },
+        h2("div", null, "\u5F53\u524D\u56FE\u6807\u6765\u6E90\uFF1A" + (state.source === "ai" ? "AI \u7F8E\u5316" : state.source === "manual" ? "\u624B\u5DE5\u66F4\u6362" : "\u672C\u5730\u786E\u5B9A\u6027\u56FE\u6807\uFF08\u65E0\u8054\u7F51/\u65E0 key \u53EF\u7528\uFF09")),
+        local && local.initials ? h2("div", { "data-kb-branding-local-meta": "" }, "\u672C\u5730\u56FE\u6807\u9996\u5B57\uFF1A" + local.initials + " \xB7 \u8272 " + local.color) : null,
+        ai ? h2("div", { "data-kb-branding-ai-status": ai.status || "" }, "AI \u72B6\u6001\uFF1A" + (ai.status === "ok" ? "\u6210\u529F" : ai.status === "cancelled" ? "\u5DF2\u53D6\u6D88" : "\u5931\u8D25") + (ai.code ? "\uFF08" + ai.code + "\uFF09" : "")) : null
+      )
+    ),
+    h2(
+      "div",
+      { style: { display: "flex", gap: 6, flexWrap: "wrap" } },
+      h2("button", { type: "button", "data-kb-branding-run": "", disabled: st.busy, onClick: function() {
+        runBranding({ mode: "ai" }, "AI \u7F8E\u5316");
+      } }, st.busy ? st.progress || "\u5904\u7406\u4E2D\u2026" : "AI \u7F8E\u5316\uFF08\u5F53\u524D\u914D\u7F6E\uFF09"),
+      h2("button", { type: "button", disabled: st.busy, onClick: function() {
+        runBranding({ mode: "manual", icon_ref: "manual:local-logo" }, "\u624B\u5DE5\u66F4\u6362\u56FE\u6807");
+      } }, "\u624B\u5DE5\u6362 logo"),
+      h2("button", { type: "button", disabled: st.busy, onClick: function() {
+        load();
+      } }, "\u5237\u65B0\u54C1\u724C\u72B6\u6001")
+    ),
+    st.progress ? h2("div", { role: "status", "data-kb-branding-progress": "", style: { fontSize: 11, color: C.muted } }, "\u8FDB\u884C\u4E2D\uFF1A" + st.progress + "\uFF08\u670D\u52A1\u6765\u6E90\uFF1A" + (state.source === "ai" ? "AI \u56FE\u50CF\u670D\u52A1" : "\u672C\u5730 Pillow monogram") + "\uFF09") : null,
+    st.error ? h2("div", { role: "alert", "data-kb-branding-error": "", style: { fontSize: 11, color: C.danger, wordBreak: "break-all" } }, st.error) : null,
+    st.notice ? h2("div", { role: "status", style: { fontSize: 11, color: C.muted } }, st.notice) : null,
+    h2(
+      "div",
+      { "data-kb-branding-readme": "", style: { fontSize: 11, color: C.muted } },
+      h2("div", { style: { fontWeight: 600, color: C.ink } }, "README \u5019\u9009\uFF08\u4EBA\u5DE5\u91C7\u7EB3\u624D\u5199\u5165\u5E93\u8BF4\u660E\uFF09"),
+      h2("textarea", { "aria-label": "README \u5019\u9009", value: adopt.text, rows: 4, style: { width: "100%", fontSize: 11.5 }, onChange: function(e) {
+        setAdopt({ text: e.target.value, editing: true });
+      } }),
+      h2(
+        "div",
+        { style: { display: "flex", gap: 6, marginTop: 4 } },
+        h2("button", { type: "button", "data-kb-branding-accept": "", disabled: st.busy || !adopt.text.trim(), onClick: function() {
+          acceptReadme("accept");
+        } }, "\u91C7\u7EB3\u8BF4\u660E\u5019\u9009"),
+        h2("button", { type: "button", "data-kb-branding-discard": "", disabled: st.busy, onClick: function() {
+          acceptReadme("discard");
+        } }, "\u653E\u5F03\u5019\u9009"),
+        h2("button", { type: "button", disabled: st.busy, onClick: function() {
+          runBranding({ mode: "readme" }, "\u91CD\u751F\u6210\u8BF4\u660E\u5019\u9009");
+        } }, "\u91CD\u751F\u6210\u8BF4\u660E\u5019\u9009")
+      )
+    )
+  );
+}
 function KnowledgeApp({ navigationTarget, activeThreadId } = {}) {
   var tabState = useState5("library");
   var tab = tabState[0], setTab = tabState[1];
@@ -3171,6 +3301,7 @@ function KnowledgeApp({ navigationTarget, activeThreadId } = {}) {
     h2(CapsulePanel, { results }),
     h2(SnapshotPanel, { api }),
     h2(WatchPanel, { api }),
+    h2(BrandingPanel, { api, wikiId }),
     pageRows,
     h2(VoteBlock, { wikiId }),
     // P14-W71 追加：库投票行（up/down/撤票/票态/合计 + 角标）。

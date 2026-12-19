@@ -1231,6 +1231,97 @@ function BarList({ title, rows: rows2 }) {
   const max = Math.max(1, ...rows2.map((row) => row.count));
   return h4("section", null, h4("h2", null, title), rows2.length ? rows2.map((row) => h4("div", { key: row.label, style: { marginBottom: 14 } }, h4("div", { className: "jc-actions", style: { justifyContent: "space-between" } }, h4("span", null, row.label), h4("span", null, `${row.count}\u4EF6`)), h4("progress", { value: row.count, max, "aria-label": `${row.label} ${row.count}\u4EF6` }))) : h4("p", { className: "jc-muted" }, "\u8BE5\u8303\u56F4\u5185\u5C1A\u65E0\u8BB0\u5F55\u3002"));
 }
+function CounterpartyGraphPanel({ call: call2, caseId }) {
+  const [filters, setFilters] = useState4({ counterparty: "", direction: "", currency: "" });
+  const [data, setData] = useState4(null), [error, setError] = useState4(""), [notice, setNotice] = useState4(""), [selected, setSelected] = useState4(null), [busy, setBusy] = useState4(false);
+  const query2 = () => new URLSearchParams(Object.entries({ ...caseId ? { case_id: caseId } : {}, ...filters }).filter(([, value]) => value !== "" && value !== void 0 && value !== null)).toString();
+  const load = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      setData(await call2("ledger/graph" + (query2() ? "?" + query2() : "")));
+      setSelected(null);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  useEffect4(() => {
+    load();
+  }, [caseId]);
+  const filter = (key2, value) => setFilters({ ...filters, [key2]: value });
+  const deliver = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const result = await call2("ledger/deliver", { filters, caseId: caseId || "", title: "\u6D41\u6C34\u53F0\u8D26\u5BF9\u624B\u65B9\u56FE\u8C31" });
+      setNotice("\u5DF2\u767B\u8BB0\u4EA4\u4ED8\uFF1A" + (result.delivery?.id || "") + " \xB7 \u7C7B\u578B " + (result.delivery?.type || "ledger-graph") + " \xB7 \u6587\u6863 " + (result.delivery?.documentId || "\u2014"));
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return h4(
+    "section",
+    { "data-counterparty-graph": true, "aria-label": "\u5BF9\u624B\u65B9\u56FE\u8C31", style: { marginBottom: 14, border: "1px solid var(--ds-border)", borderRadius: 6, padding: 12 } },
+    h4("h2", null, "\u5BF9\u624B\u65B9\u56FE\u8C31"),
+    h4("p", { className: "jc-muted" }, "\u6309\u5F53\u524D\u6848\u4EF6\u5168\u90E8\u6D41\u6C34\u805A\u5408\uFF08\u4E0D\u628A\u5355\u9875\u5F53\u5168\u91CF\uFF09\uFF1B\u672A\u77E5\u65B9\u5411\u5355\u5217\u4E0D\u5E76\u5165\u652F\u51FA\uFF1B\u70B9\u51FB\u8FB9\u67E5\u770B\u539F\u59CB\u6750\u6599 sheet/\u884C\u3002"),
+    h4(
+      "div",
+      { className: "jc-actions", style: { flexWrap: "wrap" } },
+      h4("label", null, "\u5BF9\u624B\u65B9", h4("input", { "aria-label": "\u56FE\u8C31\u5BF9\u624B\u65B9\u7B5B\u9009", value: filters.counterparty, onChange: (e) => filter("counterparty", e.target.value) })),
+      h4("label", null, "\u65B9\u5411", h4(
+        "select",
+        { "aria-label": "\u56FE\u8C31\u65B9\u5411\u7B5B\u9009", value: filters.direction, onChange: (e) => filter("direction", e.target.value) },
+        h4("option", { value: "" }, "\u5168\u90E8"),
+        h4("option", { value: "inflow" }, "\u6536\u5165"),
+        h4("option", { value: "outflow" }, "\u652F\u51FA"),
+        h4("option", { value: "unknown" }, "\u5F85\u6838")
+      )),
+      h4("label", null, "\u5E01\u79CD", h4("input", { "aria-label": "\u56FE\u8C31\u5E01\u79CD\u7B5B\u9009", value: filters.currency, onChange: (e) => filter("currency", e.target.value.toUpperCase()) })),
+      h4("button", { type: "button", disabled: busy, onClick: load }, "\u67E5\u8BE2\u56FE\u8C31"),
+      h4("button", { type: "button", disabled: busy || !data, onClick: deliver }, "\u5BFC\u51FA\u4EA4\u4ED8\u767B\u8BB0")
+    ),
+    error && h4("p", { role: "alert", className: "jc-alert" }, error),
+    notice && h4("p", { role: "status", className: "jc-muted" }, notice),
+    data && h4(
+      "div",
+      null,
+      h4("p", { className: "jc-muted" }, "\u4EA4\u6613 " + data.transaction_count + " \u7B14 \xB7 \u8282\u70B9 " + data.nodes.length + " \xB7 \u8FB9 " + data.edges.length + (data.boundary ? " \xB7 " + data.boundary : "")),
+      h4(
+        "table",
+        { "aria-label": "\u5BF9\u624B\u65B9\u56FE\u8C31\u8FB9" },
+        h4("thead", null, h4("tr", null, ["\u65B9\u5411", "\u5BF9\u624B\u65B9 / \u8D26\u6237", "\u5E01\u79CD", "\u7B14\u6570", "\u91D1\u989D\uFF08\u5143\uFF09", "\u6765\u6E90\uFF08sheet/\u884C\uFF09"].map((label) => h4("th", { key: label }, label)))),
+        h4("tbody", null, data.edges.map((edge) => h4(
+          "tr",
+          { key: edge.id, "data-graph-edge-id": edge.id, onClick: () => setSelected(edge), style: { cursor: "pointer" } },
+          h4("td", null, edge.unknown_direction ? "\u5F85\u6838\uFF08\u672A\u5B9A\u65B9\u5411\uFF09" : edge.direction === "inflow" ? "\u6536\u5165" : "\u652F\u51FA"),
+          h4("td", null, edge.counterparty + " / " + edge.account),
+          h4("td", null, edge.currency),
+          h4("td", null, edge.count),
+          h4("td", null, edge.amount_yuan),
+          h4("td", null, edge.transactions.slice(0, 3).map((tx) => (tx.sheet || "") + " \u7B2C" + tx.row + "\u884C").join("\u3001") + (edge.truncated_transactions ? " \u2026" : ""))
+        )))
+      ),
+      selected && h4(
+        "div",
+        { "data-graph-edge-transactions": selected.id, style: { marginTop: 10 } },
+        h4("h3", null, "\u8FB9\u4EA4\u6613\u660E\u7EC6\uFF08\u70B9\u51FB\u56DE\u6D41\u6C34\u5E73\u7EC6\uFF09"),
+        h4("table", null, h4("tbody", null, selected.transactions.map((tx) => h4(
+          "tr",
+          { key: tx.id, "data-graph-tx-ref": (tx.sheet || "") + ":" + (tx.row ?? "") },
+          h4("td", null, (tx.sheet || "") + " \u7B2C" + tx.row + "\u884C"),
+          h4("td", null, tx.occurredOn),
+          h4("td", null, tx.amountYuan + " " + tx.currency),
+          h4("td", null, tx.counterparty)
+        ))))
+      ),
+      data.summary && h4("p", { className: "jc-muted" }, Object.entries(data.summary.by_currency || {}).map(([currency, item]) => currency + " \u6536\u5165 " + item.inflow_yuan + " / \u652F\u51FA " + item.outflow_yuan + " / \u5F85\u6838 " + item.unknown_yuan + " / \u51C0\u989D " + item.net_yuan).join("\uFF1B"))
+    )
+  );
+}
 function RevenuePage({ navigationTarget, onNavigateApplication } = {}) {
   const [rows2, setRows] = useState4([]), [summary, setSummary] = useState4(null), [cases, setCases] = useState4([]), [caseId, setCaseId] = useState4("");
   const [tab, setTab] = useState4("revenue"), [form, setForm] = useState4(null), [receipt, setReceipt] = useState4(null), [remove, setRemove] = useState4(null), [error, setError] = useState4(""), [notice, setNotice] = useState4(""), [busy, setBusy] = useState4(false);
@@ -1363,7 +1454,7 @@ function RevenuePage({ navigationTarget, onNavigateApplication } = {}) {
       setNotice("\u8D39\u7528\u5DF2\u5220\u9664\uFF0C\u7EDF\u8BA1\u5DF2\u66F4\u65B0");
     }), busy), button2("\u53D6\u6D88", () => setRemove(null), busy))),
     tab === "revenue" && summary && h4("section", null, h4(LineChart, { title: "\u6708\u5EA6\u5B9E\u6536\u8D8B\u52BF", rows: summary.months, series: [{ key: "received_yuan", name: "\u5B9E\u6536\u5F8B\u5E08\u8D39\u7B49" }] }), h4("p", { className: "jc-muted" }, summary.paid_basis), !rows2.length && h4("p", { className: "jc-muted" }, "\u8FD8\u6CA1\u6709\u8D39\u7528\u8BB0\u5F55\u3002\u70B9\u51FB\u201C\u767B\u8BB0\u8D39\u7528\u201D\u8BB0\u5F55\u7B2C\u4E00\u7B14\u6536\u5165\u3001\u652F\u51FA\u6216\u57AB\u4ED8\u6B3E\u3002")),
-    tab === "ledger" && h4("div", { style: { overflowX: "auto" } }, rows2.length ? h4("table", { "aria-label": "\u8D39\u7528\u53F0\u8D26" }, h4("thead", null, h4("tr", null, ["\u8D39\u7528\u540D\u76EE", "\u91D1\u989D\uFF08\u5143\uFF09", "\u6536\u4ED8\u72B6\u6001 / \u65E5\u671F", "\u6765\u6E90 / \u6848\u4EF6", "\u64CD\u4F5C"].map((label) => h4("th", { key: label }, label)))), h4("tbody", null, rows2.map((row) => h4("tr", { key: row.id, "data-fee-id": row.id, ...locatedFeeId === row.id ? { "aria-label": "\u5B9A\u4F4D\u8D39\u7528", style: { background: "var(--ds-accent-soft)" } } : {} }, h4("td", null, row.name, h4("div", { className: "jc-muted" }, kindName[row.kind])), h4("td", null, moneyOf(row.amount_cents)), h4("td", null, row.status === "pending" ? row.kind === "expense" ? "\u5F85\u4ED8" : "\u5F85\u6536" : row.status === "paid" ? "\u5DF2\u4ED8" : "\u5DF2\u6536", h4("div", { className: "jc-muted" }, row.received_on || row.paid_on || "\u65E5\u671F\u5F85\u8865\u5145"), row.due_on && h4("div", { className: "jc-muted" }, `${row.kind === "advance" ? "\u7EA6\u5B9A\u56DE\u6536" : "\u7EA6\u5B9A\u6536\u4ED8"} ${row.due_on}`)), h4("td", null, sourceName[row.source_type] || row.source_type, h4("div", { className: "jc-muted" }, caseName(row.case_id)), row.source_key && ["consultation", "case"].includes(row.source_type) && button2(row.source_type === "consultation" ? "\u67E5\u770B\u54A8\u8BE2" : "\u67E5\u770B\u6848\u4EF6", () => {
+    tab === "ledger" && h4("div", { style: { overflowX: "auto" } }, h4(CounterpartyGraphPanel, { call, caseId }), rows2.length ? h4("table", { "aria-label": "\u8D39\u7528\u53F0\u8D26" }, h4("thead", null, h4("tr", null, ["\u8D39\u7528\u540D\u76EE", "\u91D1\u989D\uFF08\u5143\uFF09", "\u6536\u4ED8\u72B6\u6001 / \u65E5\u671F", "\u6765\u6E90 / \u6848\u4EF6", "\u64CD\u4F5C"].map((label) => h4("th", { key: label }, label)))), h4("tbody", null, rows2.map((row) => h4("tr", { key: row.id, "data-fee-id": row.id, ...locatedFeeId === row.id ? { "aria-label": "\u5B9A\u4F4D\u8D39\u7528", style: { background: "var(--ds-accent-soft)" } } : {} }, h4("td", null, row.name, h4("div", { className: "jc-muted" }, kindName[row.kind])), h4("td", null, moneyOf(row.amount_cents)), h4("td", null, row.status === "pending" ? row.kind === "expense" ? "\u5F85\u4ED8" : "\u5F85\u6536" : row.status === "paid" ? "\u5DF2\u4ED8" : "\u5DF2\u6536", h4("div", { className: "jc-muted" }, row.received_on || row.paid_on || "\u65E5\u671F\u5F85\u8865\u5145"), row.due_on && h4("div", { className: "jc-muted" }, `${row.kind === "advance" ? "\u7EA6\u5B9A\u56DE\u6536" : "\u7EA6\u5B9A\u6536\u4ED8"} ${row.due_on}`)), h4("td", null, sourceName[row.source_type] || row.source_type, h4("div", { className: "jc-muted" }, caseName(row.case_id)), row.source_key && ["consultation", "case"].includes(row.source_type) && button2(row.source_type === "consultation" ? "\u67E5\u770B\u54A8\u8BE2" : "\u67E5\u770B\u6848\u4EF6", () => {
       const destination = row.source_type === "consultation" ? "case-consultations" : "juscite-cases-workbench";
       const target = row.source_type === "consultation" ? { sourceId: row.source_id } : { caseId: row.source_id };
       if (!onNavigateApplication || onNavigateApplication(destination, target) === false) setError("\u6765\u6E90\u9875\u9762\u672A\u5C31\u7EEA\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002");

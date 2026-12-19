@@ -32,7 +32,7 @@ search.add_argument("--query", required=True)
 search.add_argument("--as-of", required=True)
 search.add_argument("--limit", choices=[5], default=5, type=int)
 search.add_argument("--db", required=True, type=Path)
-for operation in ("research", "get-segment", "verify-segment", "verify-release", "query-plan"):
+for operation in ("research", "get-segment", "verify-segment", "verify-release", "query-plan", "evidence-graph"):
     command = commands.add_parser(operation)
     command.add_argument("--db", required=True, type=Path)
 args = parser.parse_args()
@@ -60,6 +60,11 @@ elif args.operation == "search":
 
     with legal-sidecar(args.db, expected_scope="official") as law:
         print(response_json(law.search(SearchRequest(query=args.query, as_of=args.as_of, limit=args.limit))))
+
+elif args.operation == "evidence-graph":
+    from legal-sidecar.evidence_graph import release_evidence_graph
+
+    print(json.dumps(release_evidence_graph(args.db), ensure_ascii=False))
 
 else:
     from legal-sidecar.models import SearchRequest

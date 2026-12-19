@@ -26,6 +26,7 @@ import { runKnowledgePatrol } from './patrol.mjs';
 import { createSearchFeedbackStore } from './search-feedback.mjs';
 import { readSnapshot, importCatalogSnapshot, setCatalogItemDisabled, catalogSummary, catalogState } from './legal-snapshot.mjs';
 import { buildQueryReceipt, verifyQueryReceipt } from './receipts.mjs';
+import { generateLocalIcon, generateAiIcon, generateReadmeCandidate, parseBrandingState } from './branding.mjs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -71,7 +72,7 @@ async function readBody(request) {
  */
 import {library} from './qa/groups.js';
 import {locateWiki} from './tools.mjs';
-export function knowledgeClientRoutes(ks, materials, qa, receipts, sources, research, ima, watch) {
+export function knowledgeClientRoutes(ks, materials, qa, receipts, sources, research, ima, watch, options = {}) {
   /** 上传（≤10 文件/批，KS raw/write 服务上限同款）：raw/write + ingest 一次触发。 */
   const upload = guard(async (request) => {
     const body = await readBody(request);
@@ -360,8 +361,198 @@ export function knowledgeClientRoutes(ks, materials, qa, receipts, sources, rese
       return json({ ok: false, code, error: code, ...(error.degradedPaths ? { degradedPaths: error.degradedPaths } : {}) }, status);
     }
   };
+  // ---- P09-W06 追加面（A0450 语料库自动品牌：本地图标/说明候选 + AI 美化 + 人工采纳）----
+  const brandingDataDir = () => ks.cfg?.dataDir || join(process.cwd(), '.knowledge-data');
+  const brandingWikiGet = (wikiId) => ks.call('/wiki/get', { team_id: 'local', wiki_id: wikiId });
+  const brandingWikiUpdate = (wikiId, patch) => ks.call('/wiki/update-meta', { team_id: 'local', wiki_id: wikiId, ...patch });
+  const isLoopbackHost = (hostname) => ['127.0.0.1', 'localhost', '::1', '[::1]'].includes(String(hostname || '').toLowerCase());
+  const aiConfigFrom = (body = {}) => {
+    const llm = ks.cfg?.llm || {};
+    const image = body?.image && typeof body.image === 'object' ? body.image : {};
+    const input = options?.aiImage && typeof options.aiImage === 'object' ? options.aiImage : {};
+    const apiKey = String(image.apiKey ?? image.api_key ?? input.apiKey ?? input.api_key ?? llm.apiKey ?? process.env.JUSCITE_IMAGE_API_KEY ?? process.env.OPENAI_API_KEY ?? '').trim();
+    const baseUrl = String(image.baseUrl ?? image.base_url ?? input.baseUrl ?? input.base_url ?? llm.baseUrl ?? process.env.JUSCITE_IMAGE_BASE_URL ?? '').trim();
+    const endpoint = String(image.endpoint ?? input.endpoint ?? (baseUrl ? baseUrl.replace(/\/+$/, '') + '/images/generations' : '')).trim();
+    const model = String(image.model ?? input.model ?? llm.imageModel ?? process.env.JUSCITE_IMAGE_MODEL ?? 'gpt-image-1');
+    let host = '';
+    try { host = endpoint ? new URL(endpoint).hostname : '' } catch { host = ''; }
+    return { apiKey, baseUrl, endpoint, model, host };
+  };
+  const readIconDataUrl = async (iconRef) => {
+    if (!iconRef) return null;
+    try {
+      const { readFile } = await import('node:fs/promises');
+      const bytes = await readFile(join(brandingDataDir(), String(iconRef)));
+      const svg = /\.svg$/i.test(String(iconRef));
+      return `data:image/${svg ? 'svg+xml' : 'png'};base64,${bytes.toString('base64')}`;
+    } catch { return null; }
+  };
+  const brandingFailureState = (state, iconRef, code, message, timestamp, extra = {}) => ({
+    version: 1, ...state, stage: code === 'branding_cancelled' ? 'ai_cancelled' : 'ai_failed',
+    icon_ref: iconRef || state.icon_ref || null,
+    local_icon: state.local_icon || null,
+    ai: { status: code === 'branding_cancelled' ? 'cancelled' : 'failed', code, message, at: timestamp },
+    updated_at: timestamp, ...extra,
+  });
+  const brandingStatusHandler = async (body) => {
+    const wikiId = typeof body.wiki_id === 'string' ? body.wiki_id.trim() : '';
+    let wiki;
+    if (wikiId !== '') wiki = await brandingWikiGet(wikiId);
+    else {
+      const name = typeof body.name === 'string' && body.name.trim() ? body.name.trim() : '';
+      if (!name) return json({ ok: false, code: 'branding_wiki_required', error: 'branding_wiki_required: 需提供 wiki_id 或 name' }, 400);
+      wiki = await ks.call('/wiki/create', { team_id: 'local', name });
+    }
+    let state = parseBrandingState(wiki.branding_state);
+    let iconRef = typeof wiki.icon_ref === 'string' ? wiki.icon_ref : '';
+    let local = state.local_icon || null;
+    if (!iconRef) {
+      try {
+        const icon = await generateLocalIcon({ dataDir: brandingDataDir(), wikiId: wiki.wiki_id, title: wiki.name, seed: wiki.wiki_id, timeoutMs: 30000 });
+        iconRef = icon.ref;
+        local = { ref: icon.ref, initials: icon.initials, color: icon.color, sha256: icon.sha256 };
+        state = { version: 1, ...state, stage: 'local_ready', source: 'local', local_icon: local, updated_at: new Date().toISOString() };
+        delete state.ai; delete state.ai_error;
+        await brandingWikiUpdate(wiki.wiki_id, { icon_ref: iconRef, branding_state: state });
+      } catch (error) {
+        return json({ ok: false, code: error.code || 'branding_local_failed', error: error.message }, 400);
+      }
+    }
+    if (!state.readme || !state.readme.candidate) {
+      try {
+        const candidate = await generateReadmeCandidate({ title: wiki.name, description: typeof body.description === 'string' ? body.description : '', timeoutMs: 20000 });
+        state = { version: 1, ...state, readme: { status: 'candidate', candidate, adopted: false, adopted_text: '', generated_at: new Date().toISOString() }, updated_at: new Date().toISOString() };
+        await brandingWikiUpdate(wiki.wiki_id, { branding_state: state });
+      } catch { /* 说明候选失败不阻图标状态；下次 status 再生成 */ }
+    }
+    const fresh = await brandingWikiGet(wiki.wiki_id).catch(() => ({ ...wiki, icon_ref: iconRef, branding_state: state }));
+    const freshState = parseBrandingState(fresh.branding_state);
+    return json({
+      ok: true, wiki_id: fresh.wiki_id, name: fresh.name, summary: fresh.summary ?? null,
+      icon_ref: fresh.icon_ref ?? iconRef ?? null,
+      icon_data_url: await readIconDataUrl(fresh.icon_ref ?? iconRef),
+      branding_state: freshState, local_icon: freshState.local_icon || local,
+      readme_candidate: freshState.readme?.candidate ?? null,
+      ai_configured: Boolean(aiConfigFrom({}).apiKey && aiConfigFrom({}).endpoint),
+    });
+  };
+  const brandingStatus = async (request) => {
+    try {
+      const body = request.method === 'POST' ? await readBody(request).catch(() => ({})) : Object.fromEntries(new URL(request.url).searchParams);
+      return await brandingStatusHandler(body);
+    } catch (error) {
+      return json({ ok: false, code: error.code || 'branding_status_failed', error: error.message }, error.ksStatus === 404 ? 404 : 400);
+    }
+  };
+  const brandingRun = guard(async (request) => {
+    const body = await readBody(request);
+    const wikiId = typeof body.wiki_id === 'string' ? body.wiki_id.trim() : '';
+    if (!wikiId) return json({ ok: false, code: 'branding_wiki_required', error: 'branding_wiki_required: 需提供 wiki_id' }, 400);
+    const wiki = await brandingWikiGet(wikiId);
+    const state = parseBrandingState(wiki.branding_state);
+    const baseIconRef = typeof wiki.icon_ref === 'string' ? wiki.icon_ref : '';
+    const mode = typeof body.mode === 'string' ? body.mode : 'ai';
+    const timestamp = new Date().toISOString();
+    if (mode === 'manual') {
+      const ref = typeof body.icon_ref === 'string' ? body.icon_ref.trim() : '';
+      if (!ref || ref.length > 300) return json({ ok: false, code: 'branding_icon_invalid', error: '手工图标引用无效' }, 400);
+      const nextState = { version: 1, ...state, stage: 'manual', source: 'manual', manual_icon: { ref, at: timestamp }, updated_at: timestamp };
+      const updated = await brandingWikiUpdate(wikiId, { icon_ref: ref, branding_state: nextState });
+      return json({ ok: true, wiki_id: wikiId, icon_ref: ref, branding_state: parseBrandingState(updated?.branding_state) || nextState });
+    }
+    if (mode === 'readme') {
+      const text = typeof body.readme_text === 'string' && body.readme_text.trim()
+        ? body.readme_text : await generateReadmeCandidate({ title: wiki.name, description: typeof body.description === 'string' ? body.description : '', timeoutMs: 20000 });
+      const nextState = { version: 1, ...state, readme: { ...(state.readme || {}), status: 'candidate', candidate: text, adopted: false, generated_at: timestamp }, updated_at: timestamp };
+      const updated = await brandingWikiUpdate(wikiId, { branding_state: nextState });
+      return json({ ok: true, wiki_id: wikiId, readme_candidate: text, branding_state: parseBrandingState(updated?.branding_state) || nextState });
+    }
+    // AI 美化（mode 'ai'|'all'）：先保底本地图标；失败/取消不覆盖原图标与手工说明。
+    let currentIcon = baseIconRef;
+    let workingState = state;
+    if (!currentIcon) {
+      try {
+        const icon = await generateLocalIcon({ dataDir: brandingDataDir(), wikiId, title: wiki.name, seed: wikiId, timeoutMs: 30000 });
+        currentIcon = icon.ref;
+        workingState = { version: 1, ...state, stage: 'local_ready', source: 'local', local_icon: { ref: icon.ref, initials: icon.initials, color: icon.color, sha256: icon.sha256 }, updated_at: timestamp };
+        await brandingWikiUpdate(wikiId, { icon_ref: currentIcon, branding_state: workingState });
+      } catch (error) {
+        return json({ ok: false, code: error.code || 'branding_local_failed', error: error.message }, 400);
+      }
+    }
+    const config = aiConfigFrom(body);
+    if (!config.apiKey || !config.endpoint) {
+      const message = '未配置图像生成密钥/地址（无 key 态，保留本地图标）';
+      const nextState = brandingFailureState(workingState, currentIcon, 'branding_ai_unconfigured', message, timestamp);
+      await brandingWikiUpdate(wikiId, { branding_state: nextState });
+      return json({ ok: false, code: 'branding_ai_unconfigured', error: message, preserved: true, wiki_id: wikiId, icon_ref: currentIcon || null, branding_state: nextState });
+    }
+    if (!isLoopbackHost(config.host) && typeof options.assertOutbound === 'function') {
+      try { await options.assertOutbound(config.host); } catch (error) {
+        const message = `出站域未放行（${config.host}）：${error.message}`;
+        const nextState = brandingFailureState(workingState, currentIcon, 'branding_outbound_blocked', message, timestamp);
+        await brandingWikiUpdate(wikiId, { branding_state: nextState });
+        return json({ ok: false, code: 'branding_outbound_blocked', error: message, preserved: true, wiki_id: wikiId, icon_ref: currentIcon || null, branding_state: nextState });
+      }
+    }
+    const timeoutMs = Number.isFinite(Number(body.timeoutMs)) && Number(body.timeoutMs) > 0 ? Number(body.timeoutMs) : 60000;
+    try {
+      const icon = await generateAiIcon({ dataDir: brandingDataDir(), wikiId, title: wiki.name, description: typeof body.description === 'string' ? body.description : '', seed: body.seed ?? wikiId, ai: config, signal: request.signal, timeoutMs });
+      const fresh = await brandingWikiGet(wikiId);
+      const freshIcon = typeof fresh.icon_ref === 'string' ? fresh.icon_ref : '';
+      if (currentIcon && freshIcon !== currentIcon) {
+        const message = '运行期间图标已被手工更换，晚到 AI 结果不覆盖当前图标';
+        const nextState = { version: 1, ...state, stage: 'ai_discarded', icon_ref: freshIcon, ai: { status: 'discarded', code: 'branding_late_result_discarded', message, at: timestamp }, updated_at: timestamp };
+        const updated = await brandingWikiUpdate(wikiId, { branding_state: nextState });
+        return json({ ok: false, code: 'branding_late_result_discarded', error: message, wiki_id: wikiId, icon_ref: freshIcon, branding_state: parseBrandingState(updated?.branding_state) || nextState });
+      }
+      let nextState = { version: 1, ...state, stage: 'ai_ready', source: 'ai', icon_ref: icon.ref,
+        local_icon: workingState.local_icon || state.local_icon || null,
+        ai: { status: 'ok', ref: icon.ref, sha256: icon.sha256, endpoint: icon.endpoint, at: timestamp }, updated_at: timestamp };
+      if (!nextState.readme || !nextState.readme.candidate || body.regenerateReadme === true) {
+        try {
+          const candidate = await generateReadmeCandidate({ title: wiki.name, description: typeof body.description === 'string' ? body.description : '', timeoutMs: 20000 });
+          nextState = { ...nextState, readme: { status: 'candidate', candidate, adopted: false, adopted_text: '', generated_at: timestamp } };
+        } catch { /* 候选失败保留旧 readme */ }
+      }
+      const updated = await brandingWikiUpdate(wikiId, { icon_ref: icon.ref, branding_state: nextState });
+      return json({ ok: true, wiki_id: wikiId, icon_ref: icon.ref, icon_data_url: await readIconDataUrl(icon.ref), branding_state: parseBrandingState(updated?.branding_state) || nextState });
+    } catch (error) {
+      const code = error.code || 'branding_ai_failed';
+      const nextState = brandingFailureState(workingState, currentIcon, code, error.message, timestamp);
+      await brandingWikiUpdate(wikiId, { branding_state: nextState });
+      return json({ ok: false, code, error: error.message, preserved: true, wiki_id: wikiId, icon_ref: currentIcon || null, branding_state: nextState });
+    }
+  });
+  const brandingAcceptReadme = guard(async (request) => {
+    const body = await readBody(request);
+    const wikiId = typeof body.wiki_id === 'string' ? body.wiki_id.trim() : '';
+    if (!wikiId) return json({ ok: false, code: 'branding_wiki_required', error: 'branding_wiki_required: 需提供 wiki_id' }, 400);
+    const wiki = await brandingWikiGet(wikiId);
+    const state = parseBrandingState(wiki.branding_state);
+    const timestamp = new Date().toISOString();
+    if (body.action === 'discard') {
+      const nextState = { version: 1, ...state, readme: { ...(state.readme || {}), status: 'discarded', adopted: false, discarded_at: timestamp }, updated_at: timestamp };
+      const updated = await brandingWikiUpdate(wikiId, { branding_state: nextState });
+      return json({ ok: true, wiki_id: wikiId, accepted: false, branding_state: parseBrandingState(updated?.branding_state) || nextState });
+    }
+    const text = typeof body.text === 'string' && body.text.trim() ? body.text.trim() : String(state.readme?.candidate || '').trim();
+    if (!text) return json({ ok: false, code: 'branding_readme_missing', error: '没有可采纳的说明候选' }, 400);
+    if (text.length > 20000) return json({ ok: false, code: 'branding_readme_too_long', error: '说明候选过长（>20000）' }, 400);
+    const manualSummary = typeof wiki.summary === 'string' && wiki.summary.trim() !== ''
+      && wiki.summary.trim() !== String(state.readme?.adopted_text || '').trim();
+    if (manualSummary && body.overwrite !== true) {
+      return json({ ok: false, code: 'branding_summary_exists', error: '已有手工说明，需明确 overwrite:true 才用采纳候选替换' }, 409);
+    }
+    const nextState = { version: 1, ...state, readme: { ...(state.readme || {}), status: 'adopted', candidate: text, adopted: true, adopted_text: text, adopted_at: timestamp }, updated_at: timestamp };
+    const updated = await brandingWikiUpdate(wikiId, { summary: text, branding_state: nextState });
+    return json({ ok: true, wiki_id: wikiId, accepted: true, summary: updated?.summary ?? text, branding_state: parseBrandingState(updated?.branding_state) || nextState });
+  });
+
   return [
-    ...(ima ? [route('/ima/sources',materialRoute(ima.sources,true)),route('/ima/research',materialRoute(ima.research,true))] : []),
+    { path: `${BASE}/branding/status`, methods: ['GET', 'HEAD', 'POST'], requestBody: 'buffered', fetch: brandingStatus },
+    route('/branding/run', brandingRun),
+    route('/branding/accept-readme', brandingAcceptReadme),
     ...(research ? ['start','status','cancel','resume','report'].map(action=>
       route('/research/'+action,materialRoute((input,hook)=>research.run(action,input,hook),true))) : []),
     ...(sources ? [route('/sources',materialRoute(sources.run,true))] : []),

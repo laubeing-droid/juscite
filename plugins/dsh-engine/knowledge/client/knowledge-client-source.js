@@ -684,6 +684,72 @@ import ResearchPanel from './research-panel.tsx';
         error?h('p',{role:'alert'},error):null)
     }
 
+    // P09-W06（A0450）：语料库品牌区——建库即有本地图标/说明候选；AI 美化显示进度与服务来源，
+    // 失败保留本地图标；README 候选须人工采纳才写入库说明；运行中可手工换 logo（晚到结果不覆盖）。
+    function BrandingPanel({ api, wikiId }) {
+      var state0 = useState({ loading: true, status: null, error: '', notice: '', busy: false, progress: '' })
+      var st = state0[0], setSt = state0[1]
+      var adoptState = useState({ text: '', editing: false })
+      var adopt = adoptState[0], setAdopt = adoptState[1]
+      var load = function () {
+        if (!wikiId) return Promise.resolve()
+        setSt(function (s) { return Object.assign({}, s, { loading: true, error: '' }) })
+        return api('/branding/status', { wiki_id: wikiId }).then(function (data) {
+          setSt(function (s) { return Object.assign({}, s, { loading: false, status: data, error: '' }) })
+          if (data && data.readme_candidate && !adopt.editing) setAdopt({ text: data.readme_candidate, editing: false })
+        }).catch(function (err) { setSt(function (s) { return Object.assign({}, s, { loading: false, error: String(err && err.message ? err.message : err) }) }) })
+      }
+      useEffect(function () { setSt(function (s) { return Object.assign({}, s, { status: null, notice: '', error: '' }) }); setAdopt({ text: '', editing: false }); load() }, [wikiId])
+      var runBranding = function (body, label) {
+        setSt(function (s) { return Object.assign({}, s, { busy: true, error: '', notice: '', progress: label }) })
+        return api('/branding/run', Object.assign({ wiki_id: wikiId }, body)).then(function (data) {
+          if (data && data.ok === false) {
+            setSt(function (s) { return Object.assign({}, s, { busy: false, progress: '', error: (data.code || 'branding_failed') + '：' + (data.error || ''), notice: 'AI 美化失败，原库与本地图标保持不变' }) })
+            return null
+          }
+          setSt(function (s) { return Object.assign({}, s, { busy: false, progress: '', notice: '品牌已更新（' + label + '）' }) })
+          return load()
+        }).catch(function (err) { setSt(function (s) { return Object.assign({}, s, { busy: false, progress: '', error: String(err && err.message ? err.message : err) }) }) })
+      }
+      var acceptReadme = function (action) {
+        setSt(function (s) { return Object.assign({}, s, { busy: true, error: '', notice: '' }) })
+        return api('/branding/accept-readme', { wiki_id: wikiId, action: action, text: action === 'accept' ? adopt.text : undefined }).then(function (data) {
+          if (data && data.ok === false) { setSt(function (s) { return Object.assign({}, s, { busy: false, error: (data.code || 'branding_accept_failed') + '：' + (data.error || '') }) }); return }
+          setSt(function (s) { return Object.assign({}, s, { busy: false, notice: action === 'accept' ? '说明候选已采纳为库说明' : '说明候选已放弃' }) })
+          return load()
+        }).catch(function (err) { setSt(function (s) { return Object.assign({}, s, { busy: false, error: String(err && err.message ? err.message : err) }) }) })
+      }
+      if (!wikiId) return h('section', { 'data-kb-branding': '', style: { paddingBottom: 8, fontSize: 11.5, color: C.muted } }, '知识库尚未建立：上传文件或刷新后即可生成本地图标与说明候选。')
+      var status = st.status || {}
+      var state = status.branding_state || {}
+      var local = status.local_icon || state.local_icon || null
+      var ai = state.ai || null
+      return h('section', { 'data-kb-branding': '', style: { paddingBottom: 10, borderBottom: '1px solid ' + C.borderSoft, display: 'flex', flexDirection: 'column', gap: 6 } },
+        h('div', { style: { fontSize: 12, fontWeight: 600, color: C.ink } }, '语料库品牌 · ' + (status.name || wikiId)),
+        h('div', { 'data-kb-branding-icon': '', style: { display: 'flex', gap: 10, alignItems: 'center' } },
+          status.icon_data_url ? h('img', { src: status.icon_data_url, alt: '语料库图标', width: 56, height: 56, style: { borderRadius: 8, border: '1px solid ' + C.borderSoft } })
+            : local && local.initials ? h('span', { 'data-kb-branding-initials': '', style: { width: 56, height: 56, borderRadius: 8, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: local.color || '#2563EB', color: '#fff', fontWeight: 700 } }, local.initials)
+            : null,
+          h('div', { style: { fontSize: 11, color: C.muted } },
+            h('div', null, '当前图标来源：' + (state.source === 'ai' ? 'AI 美化' : state.source === 'manual' ? '手工更换' : '本地确定性图标（无联网/无 key 可用）')),
+            local && local.initials ? h('div', { 'data-kb-branding-local-meta': '' }, '本地图标首字：' + local.initials + ' · 色 ' + local.color) : null,
+            ai ? h('div', { 'data-kb-branding-ai-status': ai.status || '' }, 'AI 状态：' + (ai.status === 'ok' ? '成功' : ai.status === 'cancelled' ? '已取消' : '失败') + (ai.code ? '（' + ai.code + '）' : '')) : null)),
+        h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
+          h('button', { type: 'button', 'data-kb-branding-run': '', disabled: st.busy, onClick: function () { runBranding({ mode: 'ai' }, 'AI 美化') } }, st.busy ? (st.progress || '处理中…') : 'AI 美化（当前配置）'),
+          h('button', { type: 'button', disabled: st.busy, onClick: function () { runBranding({ mode: 'manual', icon_ref: 'manual:local-logo' }, '手工更换图标') } }, '手工换 logo'),
+          h('button', { type: 'button', disabled: st.busy, onClick: function () { load() } }, '刷新品牌状态')),
+        st.progress ? h('div', { role: 'status', 'data-kb-branding-progress': '', style: { fontSize: 11, color: C.muted } }, '进行中：' + st.progress + '（服务来源：' + (state.source === 'ai' ? 'AI 图像服务' : '本地 Pillow monogram') + '）') : null,
+        st.error ? h('div', { role: 'alert', 'data-kb-branding-error': '', style: { fontSize: 11, color: C.danger, wordBreak: 'break-all' } }, st.error) : null,
+        st.notice ? h('div', { role: 'status', style: { fontSize: 11, color: C.muted } }, st.notice) : null,
+        h('div', { 'data-kb-branding-readme': '', style: { fontSize: 11, color: C.muted } },
+          h('div', { style: { fontWeight: 600, color: C.ink } }, 'README 候选（人工采纳才写入库说明）'),
+          h('textarea', { 'aria-label': 'README 候选', value: adopt.text, rows: 4, style: { width: '100%', fontSize: 11.5 }, onChange: function (e) { setAdopt({ text: e.target.value, editing: true }) } }),
+          h('div', { style: { display: 'flex', gap: 6, marginTop: 4 } },
+            h('button', { type: 'button', 'data-kb-branding-accept': '', disabled: st.busy || !adopt.text.trim(), onClick: function () { acceptReadme('accept') } }, '采纳说明候选'),
+            h('button', { type: 'button', 'data-kb-branding-discard': '', disabled: st.busy, onClick: function () { acceptReadme('discard') } }, '放弃候选'),
+            h('button', { type: 'button', disabled: st.busy, onClick: function () { runBranding({ mode: 'readme' }, '重生成说明候选') } }, '重生成说明候选')))
+      )
+    }
     function KnowledgeApp({ navigationTarget, activeThreadId } = {}) {
       var tabState = useState('library');
       var tab = tabState[0], setTab = tabState[1];
@@ -1357,6 +1423,7 @@ import ResearchPanel from './research-panel.tsx';
         h(CapsulePanel,{results}),
         h(SnapshotPanel,{api}),
         h(WatchPanel,{api}),
+        h(BrandingPanel, { api: api, wikiId: wikiId }),
         pageRows,
         h(VoteBlock, { wikiId: wikiId }), // P14-W71 追加：库投票行（up/down/撤票/票态/合计 + 角标）。
         patrolBlock

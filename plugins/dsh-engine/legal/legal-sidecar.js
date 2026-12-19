@@ -5,6 +5,8 @@ import { lstat, mkdir, mkdtemp, readFile, realpath, readdir, rename, rm, writeFi
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
+import { DatabaseSync } from 'node:sqlite'
+import { defineTool } from '@deepseek-ai/dsh-tools'
 import { auditError } from './citation-audit.js'
 
 const execute = promisify(execFile)
@@ -309,5 +311,104 @@ export function createlegal-sidecarService({ dataDir, runLeaf = legalLeaf, verif
         '--db', join(releases, releaseId, 'legal-sidecar.sqlite3')], options(context?.signal))
       return { status: 'active', releaseId, ...entries, result }
     },
+    /** P09-W06 A0256：当前激活 release 的 legal_edges 证据引用图（无 LLM，纯 derive_relations）。 */
+    async evidenceGraph(input = {}, context) {
+      const releaseId = await activeRelease()
+      if (!releaseId) throw auditError('legal-sidecar_release_unavailable', '尚无激活的法源发布版本，无法生成证据引用图', 404)
+      if (input?.releaseId !== undefined && input.releaseId !== releaseId) {
+        throw auditError('legal-sidecar_release_changed', '所选发布版本已变更', 409)
+      }
+      const result = await runLeaf(['evidence-graph', '--db', join(releases, releaseId, 'legal-sidecar.sqlite3')], options(context?.signal))
+      return { ...result, available: true, release_id: result.release_id ?? releaseId }
+    },
   }
+}
+
+/**
+ * P09-W06（A0256 证据引用图）：挂 legal/legal-sidecar 只读路由与工具。
+ * 优先用调用方传入的 db（现法律 release relations 表 = legal_edges 所在 SQLite）；
+ * 未传时走当前激活 release 并调用固定 Python leaf（derive_relations_from_release_rows）。
+ * 无 LLM、无模糊实体匹配；validity 恒 UNKNOWN，不写现行效力结论。
+ */
+export function readlegal-sidecarEvidenceGraph(source) {
+  const external = typeof source !== 'string' && source && typeof source.prepare === 'function'
+  const database = external ? source : new DatabaseSync(String(source), { readOnly: true })
+  try {
+    const tables = new Set(database.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((row) => row.name))
+    if (!tables.has('legal_edges')) throw auditError('legal-sidecar_evidence_graph_invalid', '法源发布库缺少 legal_edges 关系表', 422)
+    let releaseId = null
+    if (tables.has('metadata')) {
+      for (const row of database.prepare('SELECT key, value FROM metadata').all()) {
+        if (row.key === 'release_id' || row.key === 'releaseId') releaseId = row.value
+      }
+    }
+    const documents = new Map()
+    if (tables.has('documents')) {
+      for (const row of database.prepare('SELECT document_id, title, document_number FROM documents').all()) {
+        documents.set(String(row.document_id), { id: String(row.document_id), label: String(row.title ?? row.document_id), kind: 'law', documentNumber: row.document_number ?? null })
+      }
+    }
+    const select = tables.has('segments')
+      ? `SELECT e.relation_id, e.subject_document_id, e.predicate, e.object_document_id, e.provenance_segment_id,
+           e.evidence_sha256, e.derivation, e.review_status, e.valid_from, e.valid_to,
+           s.text AS segment_text, s.article_label AS article_label
+         FROM legal_edges e LEFT JOIN segments s ON s.segment_id = e.provenance_segment_id ORDER BY e.relation_id`
+      : `SELECT e.relation_id, e.subject_document_id, e.predicate, e.object_document_id, e.provenance_segment_id,
+           e.evidence_sha256, e.derivation, e.review_status, e.valid_from, e.valid_to
+         FROM legal_edges e ORDER BY e.relation_id`
+    const RELATION_TYPES = new Set(['cites', 'amends', 'repeals', 'replaces', 'implements', 'exception_to'])
+    const rows = database.prepare(select).all()
+    const relations = []
+    for (const row of rows) {
+      if (!RELATION_TYPES.has(row.predicate) || !row.subject_document_id || !row.object_document_id || row.subject_document_id === row.object_document_id) continue
+      const evidence = { documentId: row.subject_document_id, locator: row.article_label || row.provenance_segment_id || '', quote: String(row.segment_text ?? '').slice(0, 4000) }
+      if (row.article_label) evidence.article = row.article_label
+      relations.push({
+        relationId: row.relation_id, source: row.subject_document_id, target: row.object_document_id,
+        label: row.predicate, type: row.predicate, evidence: [evidence],
+        evidence_sha256: row.evidence_sha256, derivation: row.derivation, review_status: row.review_status,
+        valid_from: row.valid_from ?? null, valid_to: row.valid_to ?? null,
+      })
+    }
+    const nodeIds = new Set(relations.flatMap((relation) => [relation.source, relation.target]))
+    const nodes = [...nodeIds].sort().map((id) => documents.get(id) ?? { id, label: id, kind: 'law' })
+    return {
+      schema: 'juscite.legal-sidecar-evidence-graph/v1', release_id: releaseId, llm: false, validity: 'UNKNOWN',
+      note: '无 LLM 的精确引用证据图；谓词为确定性推断，不表示法源现行效力，status 未经判定。',
+      nodes, edges: relations, relations, count: relations.length,
+    }
+  } finally {
+    if (!external) database.close()
+  }
+}
+
+export function mountlegal-sidecar(ctx, { db } = {}) {
+  const dataDir = join(process.env.JUSCITE_DATA_DIR || join(process.cwd(), '.data'), 'legal')
+  const service = createlegal-sidecarService({ dataDir })
+  const evidenceGraph = async (input = {}, context = {}) => {
+    if (db !== undefined && db !== null) return readlegal-sidecarEvidenceGraph(db)
+    return service.evidenceGraph(input, context)
+  }
+  ctx.effect(() => ctx.connection.fetch.register({
+    path: '/api/juscite-legal/legal-sidecar/evidence-graph', methods: ['GET', 'HEAD'], requestBody: 'buffered',
+    async fetch(request) {
+      try {
+        const result = await evidenceGraph({ releaseId: new URL(request.url).searchParams.get('release_id') ?? undefined }, { signal: request.signal })
+        return new Response(request.method === 'HEAD' ? null : JSON.stringify(result), {
+          status: 200, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+        })
+      } catch (error) {
+        return Response.json({ ok: false, error: error.code ?? 'legal-sidecar_evidence_graph_failed', message: error.message }, { status: error.status ?? 500 })
+      }
+    },
+  }), 'juscite-legal: /api/juscite-legal/legal-sidecar/evidence-graph')
+  ctx.tools.register(defineTool({
+    name: 'legal-sidecar_evidence_graph',
+    description: '读取当前激活法源发布版本的证据引用图（无 LLM 的精确文档引用推导，边带原段定位；谓词不等于法源现行效力）。',
+    policy: 'auto',
+    parameters: {},
+    execute: (args, exec) => evidenceGraph(args ?? {}, { signal: exec?.signal }),
+    presentCall: () => ({ card: 'generic', title: '证据引用图', kind: 'read' }),
+  }))
+  return { evidenceGraph }
 }

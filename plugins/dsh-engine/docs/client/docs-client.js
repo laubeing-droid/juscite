@@ -1865,6 +1865,55 @@ import {Conversion} from './conversion.js'
         (listResult.errors || []).map((row, index) => h('p', { key: 'e' + index, role: 'alert' }, (row.code || 'error') + '：' + (row.source_relative || row.source || '') + ' ' + (row.error || '')))))
   }
 
+  // P09-W06（A0367）：标注关系面板——标注间有向/多端边、可见范围即时改、删除即生效；只存/显示标注 ID。
+  function AnnotationRelationsPanel({ api, documentId, revision, annotations }) {
+    const [state, setState] = useState({ items: [], counts: null, error: '', notice: '', busy: false })
+    const [form, setForm] = useState({ sources: '', targets: '', label: '', visibility: 'workspace' })
+    const [includePrivate, setIncludePrivate] = useState(false)
+    const load = async () => {
+      if (!documentId) return
+      try {
+        const result = await api('annotation-relations/list?documentId=' + encodeURIComponent(documentId) + '&includePrivate=' + (includePrivate ? 'true' : 'false'))
+        setState((s) => ({ ...s, items: result.relations || [], counts: result.counts || null, error: '' }))
+      } catch (e) { setState((s) => ({ ...s, error: e.message })) }
+    }
+    useEffect(() => { load() }, [documentId, revision, includePrivate])
+    const run = async (action) => {
+      setState((s) => ({ ...s, busy: true, error: '', notice: '' }))
+      try { await action() } catch (e) { setState((s) => ({ ...s, error: e.message })) } finally { setState((s) => ({ ...s, busy: false })) }
+    }
+    const create = () => run(async () => {
+      const sources = form.sources.split(/[,\s]+/).filter(Boolean), targets = form.targets.split(/[,\s]+/).filter(Boolean)
+      await api('annotation-relations/create', { documentId, revision, sources, targets, label: form.label, visibility: form.visibility })
+      setForm({ sources: '', targets: '', label: '', visibility: 'workspace' })
+      setState((s) => ({ ...s, notice: '标注关系已建立' }))
+      await load()
+    })
+    const setVisibility = (id, visibility) => run(async () => { await api('annotation-relations/visibility', { id, visibility }); setState((s) => ({ ...s, notice: '可见范围已更新为 ' + visibility })); await load() })
+    const remove = (id) => run(async () => { await api('annotation-relations/delete', { id }); setState((s) => ({ ...s, notice: '标注关系已删除（原标注保留）' })); await load() })
+    return h('section', { className: 'jd-stage', 'aria-label': '标注关系', 'data-annotation-relations': true },
+      h('div', { className: 'jd-stage-head' }, h('h2', null, '标注关系'), h('p', { className: 'jd-muted' }, '标注间有向关系边（多端原样保留；只存标注 ID，不复制正文）；可见范围与删除即时生效。')),
+      h('div', { className: 'jd-actions' },
+        h('input', { 'aria-label': '源标注 ID（逗号分隔）', placeholder: '源标注 ID（逗号分隔）', value: form.sources, onChange: (e) => setForm({ ...form, sources: e.target.value }) }),
+        h('input', { 'aria-label': '目标标注 ID（逗号分隔）', placeholder: '目标标注 ID（逗号分隔）', value: form.targets, onChange: (e) => setForm({ ...form, targets: e.target.value }) }),
+        h('input', { 'aria-label': '关系标签', placeholder: '关系标签（如 支持/反驳/引用）', value: form.label, onChange: (e) => setForm({ ...form, label: e.target.value }) }),
+        h('select', { 'aria-label': '可见范围', value: form.visibility, onChange: (e) => setForm({ ...form, visibility: e.target.value }) },
+          h('option', { value: 'workspace' }, '全部可见'), h('option', { value: 'case' }, '同案可见'), h('option', { value: 'private' }, '仅私有')),
+        h('button', { type: 'button', disabled: state.busy || !documentId || !form.sources.trim() || !form.targets.trim(), onClick: create }, '建立标注关系'),
+        h('label', null, h('input', { type: 'checkbox', checked: includePrivate, onChange: (e) => setIncludePrivate(e.target.checked) }), ' 显示私有关系')),
+      state.error && h('p', { role: 'alert', className: 'jd-muted' }, state.error),
+      state.notice && h('p', { role: 'status', className: 'jd-muted' }, state.notice),
+      h('p', { className: 'jd-muted' }, '当前显示 ' + state.items.length + ' 条' + (state.counts ? '（有效 ' + state.counts.active + ' / 待修 ' + state.counts.pending + '）' : '') + (annotations && annotations.length ? ' · 本页可引用用户注 ' + annotations.length + ' 条' : '')),
+      state.items.length === 0 && h('p', { className: 'jd-muted' }, '还没有标注关系。'),
+      state.items.map((row) => h('article', { className: 'jd-change', key: row.id, 'data-annotation-relation': row.id },
+        h('div', { className: 'jd-change-meta' }, h('strong', null, row.label || '(无标签)'), h('span', null, ' r' + row.revision + ' · ' + row.status + ' · ' + row.visibility)),
+        h('p', { className: 'jd-muted' }, (row.sources || []).join(', ') + ' → ' + (row.targets || []).join(', ') + ' · 范围 ' + row.document_id + (row.status === 'pending' ? '（端点未匹配，待修）' : '')),
+        h('div', { className: 'jd-actions' },
+          h('select', { 'aria-label': '改可见范围 ' + row.id, value: row.visibility, onChange: (e) => setVisibility(row.id, e.target.value) },
+            h('option', { value: 'workspace' }, '全部可见'), h('option', { value: 'private' }, '仅私有'), h('option', { value: 'case' }, '同案可见')),
+          h('button', { type: 'button', disabled: state.busy, onClick: () => remove(row.id) }, '删除关系'))))
+    )
+  }
   function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplication, selectionResult, navigationTarget, pendingIntent, ackApplicationIntent, runApplicationIntent } = {}) {
     const caseId = navigationTarget?.caseId || ''
     const caseRef = useRef(caseId)
@@ -3769,6 +3818,7 @@ import {Conversion} from './conversion.js'
           ann.region.empty
             ? h('p', { className: 'jd-muted' }, '该注没有关联区域图。')
             : h('div', null, h('img', { src: ann.region.url, alt: '标注区域图' }), h('p', { className: 'jd-muted' }, regionLocator(ann.region.source)))),
+        h(AnnotationRelationsPanel, { api, documentId: current?.id || documentRef.current?.id || '', revision: current?.revision, annotations: ann.items }),
         h('h2', null, '用户注 ', h('span', null, ann.items.length)),
         !ann.items.length && h('p', { className: 'jd-muted' }, '当前文书还没有用户注。'),
         ann.items.map(row => h('article', { className: 'jd-change', key: row.id },

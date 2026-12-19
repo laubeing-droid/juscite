@@ -401,6 +401,23 @@ export function createDeliveriesService({ db, docs, docx, exportDir, now = () =>
     );
     CREATE INDEX IF NOT EXISTS idx_docx_deliveries_document ON docx_deliveries(document_id, created_at);
   `)
+  // P09-W06（A0384）：流水台账/对手方图谱成品交付登记（report_delivery 语义简化；
+  // 一行 kind=ledger-graph 的 docs 成品 + artifacts 指针，产物字节落 exports/deliveries）。
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS doc_ledger_graph_deliveries (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL DEFAULT '',
+      type TEXT NOT NULL DEFAULT 'ledger-graph',
+      source_revision TEXT NOT NULL DEFAULT '',
+      artifact_filename TEXT NOT NULL DEFAULT '',
+      artifact_sha256 TEXT NOT NULL DEFAULT '',
+      artifact_bytes INTEGER NOT NULL DEFAULT 0,
+      document_id TEXT NOT NULL DEFAULT '',
+      body_json TEXT NOT NULL DEFAULT '{}',
+      created_by TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+  `)
 
   const deliveriesRoot = () => {
     const root = resolve(join(exportDir(), 'deliveries'))
@@ -1372,6 +1389,58 @@ export function createDeliveriesService({ db, docs, docx, exportDir, now = () =>
         }
         return payload
       })
+    },
+
+    /** P09-W06（A0384）：登记一行 ledger-graph 成品（类型=ledger-graph，附 artifacts 指针）。
+     * 产物 JSON 写 docs exports/deliveries 并记 sha256；同事务在现 docs 成品列表建一条
+     * kind='ledger-graph' 的 document 行（content 只存指针，不复制流水正文）。 */
+    registerLedgerGraphDelivery(input = {}) {
+      const title = str(input.title).trim() || '流水台账对手方图谱'
+      if (title.length > 200) throw deliveryError('交付标题过长', 400)
+      const sourceRevision = str(input.sourceRevision ?? input.source_revision)
+      const artifacts = input.artifacts !== undefined && input.artifacts !== null ? input.artifacts : {}
+      const id = 'ledger-graph-' + randomUUID()
+      const timestamp = now()
+      const artifact = { schema: 'juscite.ledger-graph/v1', type: 'ledger-graph', id, title, sourceRevision, created_at: timestamp, artifacts }
+      const artifactBytes = Buffer.from(JSON.stringify(artifact, null, 2), 'utf8')
+      const filename = id + '.json'
+      const path = join(deliveriesRoot(), filename)
+      writeFileSync(path, artifactBytes, { flag: 'wx' })
+      const sha = sha256Bytes(artifactBytes)
+      const pointer = { filename, sha256: sha, bytes: artifactBytes.length, path }
+      let documentId = ''
+      if (typeof docs.createDocument === 'function') {
+        const created = docs.createDocument({
+          title, kind: 'ledger-graph', attachment_path: path, source_of: 'ledger-graph',
+          case_id: str(input.caseId ?? input.case_id),
+          content: JSON.stringify({ type: 'ledger-graph', sourceRevision, artifact: { filename, sha256: sha, bytes: artifactBytes.length } }),
+        })
+        documentId = created?.id ?? ''
+      }
+      db.prepare(`INSERT INTO doc_ledger_graph_deliveries
+        (id,title,type,source_revision,artifact_filename,artifact_sha256,artifact_bytes,document_id,body_json,created_by,created_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(
+        id, title, 'ledger-graph', sourceRevision, filename, sha, artifactBytes.length, documentId,
+        JSON.stringify(pointer), str(input.actor), timestamp,
+      )
+      return {
+        id, type: 'ledger-graph', title, sourceRevision, documentId,
+        artifact: pointer, createdAt: timestamp, createdBy: str(input.actor),
+      }
+    },
+
+    getLedgerGraphDelivery(id) {
+      const row = db.prepare('SELECT * FROM doc_ledger_graph_deliveries WHERE id = ?').get(String(id ?? ''))
+      if (!row) throw deliveryError('流水图谱交付不存在', 404)
+      return {
+        id: row.id, type: row.type, title: row.title, sourceRevision: row.source_revision,
+        documentId: row.document_id, artifact: JSON.parse(row.body_json || '{}'),
+        createdAt: row.created_at, createdBy: row.created_by,
+      }
+    },
+
+    listLedgerGraphDeliveries() {
+      return db.prepare('SELECT id FROM doc_ledger_graph_deliveries ORDER BY created_at DESC, id').all().map((row) => this.getLedgerGraphDelivery(row.id))
     },
   }
 }

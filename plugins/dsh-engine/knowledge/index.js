@@ -206,7 +206,12 @@ export async function apply(ctx, config) {
   ctx.effect(()=>()=>receipts.close())
   const ima=createImaResearch({ctx,ks,materials})
   ctx.effect(()=>()=>ima.close())
-  for (const route of knowledgeClientRoutes(ks, materials, qa, receipts, sources, research, ima, watch)) {
+  // P09-W06（A0450）：branding 三条路由的现配置与出站闸（AI 图像可选，无限流/无 key 不阻建库）。
+  const brandingOptions = {
+    assertOutbound: domain => ctx.connection.assertOutbound(domain),
+    aiImage: config?.image && typeof config.image === 'object' ? config.image : undefined,
+  };
+  for (const route of knowledgeClientRoutes(ks, materials, qa, receipts, sources, research, ima, watch, brandingOptions)) {
     ctx.effect(() => ctx.connection.fetch.register(route));
   }
 }

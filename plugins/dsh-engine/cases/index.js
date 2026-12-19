@@ -121,6 +121,8 @@ import { mountCouriers } from './couriers.js'
 import { mountCaseFacts } from './facts.js'
 import { mountChronology } from './chronology.js'
 import { mountNotes } from './notes.js'
+// P09-W06（A0364/A0363/A0290）：关系边/案件网络/整案全景（三条只读关系路由）。
+import { mountRelations } from './relations.js'
 import {mountParties} from './parties.js'
 import {mountMaterialVolume} from './material-volume.js'
 import {mountEvidenceWorkbench} from './evidence-workbench.js'
@@ -745,6 +747,7 @@ export function apply(ctx, config) {
   mountContractReviews(ctx, nonlit, registry.cases, config)
   mountCaseContracts(ctx, { cases: registry.cases, workspace: nonlit })
   mountContacts(ctx, registry)
+  mountRelations(ctx, registry, { apiRoute, json, evidenceStore, comms })
   mountCouriers(ctx,registry,evidenceStore)
   // P13-W21（A0617/G026）：显式意图识别路由（规则段 + 0.6 阈值 + 能力映射，真实 modelText，可取消）。
   mountIntentRoutes(ctx, { registry })

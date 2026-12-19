@@ -36,7 +36,7 @@ import { spawn } from 'node:child_process'
 import { csvFormulaGuard, isCsvFormulaLead } from './tabular-export-guard.mjs'
 import { mountReferenceMaterials } from './reference-materials.js'
 import { auditError, mountCitationAudit } from './citation-audit.js'
-import { createlegal-sidecarService } from './legal-sidecar.js'
+import { createlegal-sidecarService, mountlegal-sidecar } from './legal-sidecar.js'
 import { mountSourceSettingsRoutes } from './source-settings.js'
 import { sourceProfiles } from './client/pkulaw-claim.js'
 // P02-W16（U0170/C023）：深度调研状态与终态报告（状态只在计划/阶段变化刷新；
@@ -1680,6 +1680,8 @@ export function apply(ctx) {
       return result.references
     },
   })
+  // P09-W06（A0256）：证据引用图只读路由 /api/juscite-legal/legal-sidecar/evidence-graph 与工具。
+  mountlegal-sidecar(ctx)
   mountSourceSettingsRoutes(ctx)
   ctx.tools.register(defineTool({
     name: 'source_console_open',

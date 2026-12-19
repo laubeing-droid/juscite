@@ -6466,6 +6466,8 @@ const knowledgeWiki = sqliteTable("knowledge_wiki", {
 	pageCount: integer("page_count"),
 	serviceUrl: text("service_url"),
 	summary: text("summary"),
+	iconRef: text("icon_ref"),
+	brandingState: text("branding_state"),
 	version: integer("version").notNull().default(0),
 	lastSyncAt: text("last_sync_at"),
 	createdAt: text("created_at").notNull(),
@@ -6596,6 +6598,8 @@ function migrate(_db, raw) {
       internal_status TEXT,
       sync_error      TEXT,
       page_count      INTEGER,
+      icon_ref        TEXT,
+      branding_state  TEXT,
       version         INTEGER NOT NULL DEFAULT 0,
       last_sync_at    TEXT,
       created_at      TEXT NOT NULL,
@@ -6689,6 +6693,8 @@ function migrate(_db, raw) {
 	addColumnIfMissing(raw, "knowledge_code_graph", "summary", "TEXT");
 	addColumnIfMissing(raw, "knowledge_wiki", "service_url", "TEXT");
 	addColumnIfMissing(raw, "knowledge_wiki", "summary", "TEXT");
+	addColumnIfMissing(raw, "knowledge_wiki", "icon_ref", "TEXT");
+	addColumnIfMissing(raw, "knowledge_wiki", "branding_state", "TEXT");
 	addColumnIfMissing(raw, "knowledge_wiki_audit", "service_id", "TEXT");
 	addColumnIfMissing(raw, "knowledge_code_graph_audit", "service_id", "TEXT");
 }
@@ -12015,6 +12021,8 @@ var SqliteKnowledgeStore = class {
 		const set = { updatedAt: nowIso$1() };
 		if (patch.name !== void 0) set.name = patch.name;
 		if (patch.summary !== void 0) set.summary = patch.summary;
+		if (patch.icon_ref !== void 0) set.iconRef = patch.icon_ref === null ? null : String(patch.icon_ref);
+		if (patch.branding_state !== void 0) set.brandingState = patch.branding_state === null ? null : typeof patch.branding_state === "string" ? patch.branding_state : JSON.stringify(patch.branding_state);
 		this.db.update(knowledgeWiki).set(set).where(and(eq(knowledgeWiki.wikiId, wikiId), eq(knowledgeWiki.serviceId, serviceId))).run();
 		return this.getWikiById(serviceId, wikiId);
 	}
@@ -12148,6 +12156,8 @@ var SqliteKnowledgeStore = class {
 			page_count: r.pageCount,
 			service_url: r.serviceUrl ?? null,
 			summary: r.summary ?? null,
+			icon_ref: r.iconRef ?? null,
+			branding_state: r.brandingState ?? null,
 			version: r.version,
 			last_sync_at: r.lastSyncAt,
 			created_at: r.createdAt,
@@ -22068,6 +22078,8 @@ function toWikiDetail(row) {
 		source_url: row.source_url,
 		service_url: row.service_url ?? null,
 		summary: row.summary ?? null,
+		icon_ref: row.icon_ref ?? null,
+		branding_state: row.branding_state ? (() => { try { return JSON.parse(row.branding_state); } catch { return row.branding_state; } })() : null,
 		status: row.status,
 		internal_status: row.internal_status,
 		sync_error: row.sync_error,
@@ -22222,7 +22234,9 @@ function createWikiRoutes(deps) {
 		const patch = {};
 		if (typeof body.name === "string" && body.name) patch.name = body.name;
 		if (body.summary !== void 0) patch.summary = typeof body.summary === "string" ? body.summary : null;
-		if (!patch.name && patch.summary === void 0) return c.json(wrapError(400, "at least one of name/summary must be provided"), 400);
+		if (body.icon_ref !== void 0) patch.icon_ref = typeof body.icon_ref === "string" && body.icon_ref ? body.icon_ref : null;
+		if (body.branding_state !== void 0) patch.branding_state = body.branding_state;
+		if (!patch.name && patch.summary === void 0 && patch.icon_ref === void 0 && patch.branding_state === void 0) return c.json(wrapError(400, "at least one of name/summary/icon_ref/branding_state must be provided"), 400);
 		const updated = wikiService.updateMeta(serviceId, wikiId, patch);
 		if (!updated) return c.json(wrapError(404, "wiki not found"), 404);
 		return c.json(wrapOk(toWikiDetail(updated)));

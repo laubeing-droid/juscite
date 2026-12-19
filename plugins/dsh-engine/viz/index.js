@@ -401,7 +401,9 @@ function renderSvg(layout) {
     }
   } else if (layout.kind === 'relation_graph') {
     for (const edge of layout.edges) {
-      parts.push(`<line x1="${num1(edge.a.cx)}" y1="${num1(edge.a.cy)}" x2="${num1(edge.b.cx)}" y2="${num1(edge.b.cy)}" stroke="${PALETTE.line}" stroke-width="1.6"/>`)
+      const evidence = edge.evidence?.length ? ` data-evidence-ids="${evidenceIndexes(edge)}"` : ''
+      const relationId = edge.relationId ? ` data-relation-id="${xmlEsc(edge.relationId)}"` : ''
+      parts.push(`<line data-edge-id="${edge.id}"${evidence}${relationId} x1="${num1(edge.a.cx)}" y1="${num1(edge.a.cy)}" x2="${num1(edge.b.cx)}" y2="${num1(edge.b.cy)}" stroke="${PALETTE.line}" stroke-width="1.6"/>`)
       if (edge.label !== '') {
         if (edge.leader) parts.push(`<line x1="${num1(edge.anchorX)}" y1="${num1(edge.anchorY)}" x2="${num1(edge.mx)}" y2="${num1(edge.my)}" stroke="${PALETTE.line}" stroke-width="0.7" stroke-dasharray="3 3"/>`)
         const box = edge.labelBox
@@ -511,7 +513,7 @@ function drawioEdge(id, value, source, target) {
   return `<mxCell id="${xmlEsc(id)}" value="${xmlEsc(xmlEsc(value))}" style="${xmlEsc(DRAWIO_EDGE_STYLE)}" edge="1" parent="1" source="${xmlEsc(source)}" target="${xmlEsc(target)}"><mxGeometry relative="1" as="geometry"/></mxCell>`
 }
 
-function routedDrawioEdge(id, edge, source, target, directed) {
+function routedDrawioEdge(id, edge, source, target, directed, extraAttrs = '') {
   const points = edge.points || [{ x: edge.a.cx, y: edge.a.cy }, { x: edge.b.cx, y: edge.b.cy }]
   const lengths = points.slice(1).map((point, i) => Math.hypot(point.x - points[i].x, point.y - points[i].y))
   let distance = lengths.reduce((a, b) => a + b, 0) / 2, middle = points[0]
@@ -522,7 +524,7 @@ function routedDrawioEdge(id, edge, source, target, directed) {
   }
   const box = edge.labelBox, first = points[0], last = points.at(-1)
   const style = `edgeStyle=none;html=1;whiteSpace=wrap;fontFamily=MiSans;fontSize=13;labelBackgroundColor=#FFFFFF;labelWidth=${box?.w || 200};endArrow=${directed ? 'block' : 'none'};exitPerimeter=0;entryPerimeter=0;exitX=${(first.x - edge.a.x) / edge.a.w};exitY=${(first.y - edge.a.y) / edge.a.h};entryX=${(last.x - edge.b.x) / edge.b.w};entryY=${(last.y - edge.b.y) / edge.b.h};`
-  return `<mxCell id="${id}" value="${xmlEsc(edge.lines.map(xmlEsc).join('<br>'))}" style="${style}" edge="1" parent="1" source="${xmlEsc(source)}" target="${xmlEsc(target)}"><mxGeometry relative="1" as="geometry"><Array as="points">${points.slice(1, -1).map(point => `<mxPoint x="${num1(point.x)}" y="${num1(point.y)}"/>`).join('')}</Array>${box ? `<mxPoint x="${num1(box.x + box.w / 2 - middle.x)}" y="${num1(box.y + box.h / 2 - middle.y)}" as="offset"/>` : ''}</mxGeometry></mxCell>`
+  return `<mxCell id="${id}"${extraAttrs} value="${xmlEsc(edge.lines.map(xmlEsc).join('<br>'))}" style="${style}" edge="1" parent="1" source="${xmlEsc(source)}" target="${xmlEsc(target)}"><mxGeometry relative="1" as="geometry"><Array as="points">${points.slice(1, -1).map(point => `<mxPoint x="${num1(point.x)}" y="${num1(point.y)}"/>`).join('')}</Array>${box ? `<mxPoint x="${num1(box.x + box.w / 2 - middle.x)}" y="${num1(box.y + box.h / 2 - middle.y)}" as="offset"/>` : ''}</mxGeometry></mxCell>`
 }
 
 function drawioDocument(layout, cells) {
@@ -556,7 +558,9 @@ function renderDrawio(layout) {
       cells.push(drawioVertex(`n-${node.id}`, node.lines.map(xmlEsc).join('<br>'), node.x, node.y, node.w, node.h, `${DRAWIO_NODE_STYLE}fillColor=${fill};strokeColor=${stroke};fontColor=#FFFFFF;fontSize=15;fontFamily=MiSans;`, true))
     }
     for (const edge of layout.edges) {
-      cells.push(routedDrawioEdge(`e-${edge.id}`, edge, `n-${edge.a.id}`, `n-${edge.b.id}`, false))
+      const evidence = edge.evidence?.length ? ` data-evidence-ids="${evidenceIndexes(edge)}"` : ''
+      const relationId = edge.relationId ? ` data-relation-id="${xmlEsc(edge.relationId)}"` : ''
+      cells.push(routedDrawioEdge(`e-${edge.id}`, edge, `n-${edge.a.id}`, `n-${edge.b.id}`, false, evidence + relationId))
       if (edge.leader) cells.push(`<mxCell id="callout-${edge.id}" edge="1" parent="1" style="endArrow=none;dashed=1;strokeWidth=0.7;"><mxGeometry relative="1" as="geometry"><mxPoint x="${num1(edge.anchorX)}" y="${num1(edge.anchorY)}" as="sourcePoint"/><mxPoint x="${num1(edge.mx)}" y="${num1(edge.my)}" as="targetPoint"/></mxGeometry></mxCell>`)
     }
   } else {
@@ -713,6 +717,56 @@ function normalizeTimeline(args) {
   return normalizeTimelineInput(args)
 }
 
+// P09-W06：关系扩展字段白名单（显式点名，未知键一律丢弃；缺省不发射，旧输入形状不变）。
+const RELATION_TEXT_FIELDS = [
+  ['relationId', 120], ['type', 80], ['direction', 20], ['basis', 80], ['status', 40],
+  ['documentId', 200], ['locator', 200], ['currency', 12], ['sourceRevision', 40],
+]
+const RELATION_ID_LIST_FIELDS = [['sourceIds', 40, 120], ['annotationIds', 40, 120], ['transactionIds', 200, 120]]
+const EVIDENCE_FIELDS = { documentId: 200, locator: 200, quote: 2000 }
+
+function relationExtras(r, i) {
+  const extra = {}
+  for (const [key, cap] of RELATION_TEXT_FIELDS) {
+    if (r?.[key] === undefined || r?.[key] === null) continue
+    const value = optionalBounded(r[key], cap, `relations[${i}].${key}`)
+    if (value !== '') extra[key] = value
+  }
+  for (const [key, cap, itemCap] of RELATION_ID_LIST_FIELDS) {
+    const raw = r?.[key]
+    if (raw === undefined || raw === null) continue
+    if (!Array.isArray(raw)) throw vizError(`relations[${i}].${key} 必须是数组`)
+    if (raw.length > cap) throw vizError(`relations[${i}].${key} 最多 ${cap} 项`)
+    extra[key] = raw.map((item, k) => bounded(item, itemCap, `relations[${i}].${key}[${k}]`))
+  }
+  if (r?.count !== undefined && r?.count !== null) {
+    if (!Number.isSafeInteger(r.count) || r.count < 0) throw vizError(`relations[${i}].count 须为非负整数`)
+    extra.count = r.count
+  }
+  if (r?.evidence !== undefined && r?.evidence !== null) {
+    if (!Array.isArray(r.evidence)) throw vizError(`relations[${i}].evidence 必须是数组（{documentId,locator,quote}）`)
+    if (r.evidence.length > 50) throw vizError(`relations[${i}].evidence 最多 50 项`)
+    extra.evidence = r.evidence.map((item, k) => {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) throw vizError(`relations[${i}].evidence[${k}] 须为对象`)
+      const out = {}
+      for (const [field, cap] of Object.entries(EVIDENCE_FIELDS)) {
+        if (item[field] === undefined || item[field] === null) continue
+        const value = optionalBounded(item[field], cap, `relations[${i}].evidence[${k}].${field}`)
+        if (field === 'documentId' && value === '') throw vizError(`relations[${i}].evidence[${k}].documentId 不能为空`)
+        out[field] = value
+      }
+      if (out.documentId === undefined && out.locator === undefined) throw vizError(`relations[${i}].evidence[${k}] 缺少 documentId/locator`)
+      return out
+    })
+  }
+  return extra
+}
+
+/** Evidence index list rendered into SVG/drawio data-evidence-ids for click-back. */
+function evidenceIndexes(edge) {
+  return (edge.evidence ?? []).map((_, index) => index).join(',')
+}
+
 function normalizeRelationGraph(args) {
   const title = optionalBounded(args?.title, LIMITS.title, 'title')
   const entities = args?.entities
@@ -733,7 +787,7 @@ function normalizeRelationGraph(args) {
     if (source === target) throw vizError(`relations[${i}] 自环（source===target=${source}）`)
     if (!seen.has(source)) throw vizError(`relations[${i}].source 引用未知实体：${source}`)
     if (!seen.has(target)) throw vizError(`relations[${i}].target 引用未知实体：${target}`)
-    return { source, target, label: optionalBounded(r?.label, LIMITS.label, `relations[${i}].label`) }
+    return { source, target, label: optionalBounded(r?.label, LIMITS.label, `relations[${i}].label`), ...relationExtras(r, i) }
   })
   if (normalizedRelations.length > LIMITS.relations) throw vizError(`关系一次最多 ${LIMITS.relations} 条（收到 ${normalizedRelations.length}）`)
   return { title: title === '' ? '关系图' : title, entities: normalizedEntities, relations: normalizedRelations }
