@@ -87,7 +87,7 @@ import { registerWebSearch, createWebSearchSender, discoverMcpSearch, PUBLIC_SEA
 import { workspaceWebSearch, availableWebSearchEngines } from './web-search.mjs'
 import { mountProviderStatus, mountOcrStatus } from './provider-status.js'
 import { mountUsageAnalytics, composeReadiness } from './usage-analytics.js'
-import { createRecipePolicy, lintRecipe, effectiveTools, RECIPES, RECIPE_TOOL_TABLE, validateLeafOutput, renderSteering, renderRecipeDraft } from './recipe-policy.js'
+import { createRecipePolicy, lintRecipe, effectiveTools, RECIPES, RECIPE_TOOL_TABLE, validateLeafOutput, renderSteering, renderRecipeDraft, createRecipeStepRunner } from './recipe-policy.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-workspace'
@@ -4173,5 +4173,171 @@ export async function apply(ctx, config = {}) {
     const body = (await request.json()) ?? {}
     const saved = recipePolicy.setEnabled(String(body.recipeId ?? body.id ?? '').trim(), body.enabled)
     return json({ ok: true, recipe: { id: saved.id, enabled: saved.enabled } })
+  })
+
+  // ── P05-W80（U0119）：本地配方七类步骤执行器（DynamicWorkflow 语义本地叶子）──
+  // 步骤领域逻辑全在 workspace/recipe-policy.js 单文件；此处只做真实接线：
+  // llm 步经现 loopback 调 POST /v1/runtime/delegation/child-run（受限子回合，
+  // allow=配方交集）；activity 步先核对现公开工具面 GET /v1/runtime/mcp/catalog，
+  // 再经 POST /v1/runtime/mcp/call 调 juscite-dsh/<工具>；http 目标只认用户配置
+  // （config.recipeHttpTargets 或 <dataDir>/recipe-http-targets.json 精确 URL）。
+  const readRecipeHttpTargets = () => {
+    const list = []
+    const push = (entry) => {
+      if (typeof entry === 'string' && entry.trim() !== '') list.push(entry.trim())
+      else if (entry && typeof entry === 'object' && typeof entry.url === 'string' && entry.url.trim() !== '') list.push(entry.url.trim())
+    }
+    if (Array.isArray(config.recipeHttpTargets)) config.recipeHttpTargets.forEach(push)
+    if (dataDir) {
+      const file = join(dataDir, 'recipe-http-targets.json')
+      if (existsSync(file)) {
+        const parsed = JSON.parse(readFileSync(file, 'utf8'))
+        const entries = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.targets) ? parsed.targets : null
+        if (entries === null) throw new Error('recipe_http_targets_invalid')
+        entries.forEach(push)
+      }
+    }
+    return [...new Set(list)]
+  }
+  const recipeStepChildRun = async (body, exec = {}) => recipeLoopback('/v1/runtime/delegation/child-run', {
+    method: 'POST', body, ...(exec.signal ? { signal: exec.signal } : {}),
+  })
+  const recipeStepCallTool = async (toolName, args, exec = {}) => {
+    const response = await loopback('/v1/runtime/mcp/call', {
+      method: 'POST',
+      ...(exec.signal ? { signal: exec.signal } : {}),
+      body: {
+        toolId: 'juscite-dsh/' + toolName,
+        threadId: exec.threadId ?? '',
+        ...(exec.turnId ? { turnId: exec.turnId } : {}),
+        arguments: args && typeof args === 'object' ? args : {},
+        ...(exec.callId ? { callId: exec.callId } : {}),
+      },
+    })
+    if (response && response.isError === true) throw Object.assign(new Error('recipe_activity_tool_failed'), { code: 'recipe_activity_tool_failed' })
+    return response?.result ?? response
+  }
+  const recipeStepPublicTool = async (toolName) => {
+    const catalog = await loopback('/v1/runtime/mcp/catalog', { method: 'GET' })
+    const tools = Array.isArray(catalog?.tools) ? catalog.tools : []
+    return tools.some((row) => row?.toolId === 'juscite-dsh/' + toolName || row?.toolName === toolName)
+  }
+  const recipeStepRunner = createRecipeStepRunner({
+    dataDir,
+    childRun: recipeStepChildRun,
+    callTool: recipeStepCallTool,
+    isPublicTool: recipeStepPublicTool,
+    httpTargets: readRecipeHttpTargets,
+  })
+  ctx.effect(() => () => recipeStepRunner.dispose())
+  const recipeStepToolError = (error) => {
+    if (error?.name === 'ToolError') return error
+    if (typeof error?.code === 'string' && error.code !== '') {
+      return recipeToolError(error.code, {
+        detail: String(error.message ?? '').slice(0, 300),
+        ...(error.stepId ? { stepId: error.stepId } : {}),
+        ...(Array.isArray(error.reasons) ? { reasons: error.reasons } : {}),
+        ...(Array.isArray(error.tools) ? { tools: error.tools } : {}),
+      })
+    }
+    return error
+  }
+  const recipeStepOutcome = (run) => {
+    if (run.status === 'failed') {
+      throw recipeToolError(run.result?.error?.code ?? 'recipe_step_failed', {
+        stepId: run.result?.failedStep ?? null,
+        detail: run.result?.error?.message ?? '',
+      })
+    }
+    if (run.status === 'rejected') {
+      throw recipeToolError('recipe_step_rejected', { stepId: run.result?.phase ?? null, comment: run.result?.comment ?? '' })
+    }
+    return { ok: true, run }
+  }
+  ctx.tools.register(defineTool({
+    name: 'workspace_recipe_steps_run',
+    policy: 'on-request',
+    description: '运行一条本地七步配方（gate/wait/condition/delay/llm/http/activity）到等待点或终态：gate/wait 挂起等人控 resume，delay 持久到期续跑，llm 走同 Pi 受限子回合，http 只发往用户配置目标，activity 只调当前公开 DSH 工具；code 与未知类型具名拒绝。',
+    parameters: {
+      runId: { type: 'string', description: '可选运行 id（缺省生成；同 run 重启恢复用）。' },
+      recipeId: { type: 'string', description: '可选配方 id。' },
+      caseId: { type: 'string', description: '可选案件 id（模板 {{case_id}} 数据位）。' },
+      inputs: { type: 'json', description: '配方输入（仅作数据字段）。' },
+      steps: { type: 'json', required: true, description: '步骤数组 [{id,name?,type,config?,on_fail?}]。' },
+      recipeTools: { type: 'json', description: '可选配方声明工具（llm allow 交集一侧）。' },
+      enabledTools: { type: 'json', description: '可选律师启用工具集（llm allow 交集另一侧）。' },
+    },
+    async execute(args, exec) {
+      try {
+        const run = await recipeStepRunner.run({
+          runId: args?.runId,
+          recipeId: args?.recipeId,
+          caseId: args?.caseId,
+          inputs: args?.inputs,
+          steps: args?.steps,
+          recipeTools: args?.recipeTools,
+          enabledTools: args?.enabledTools,
+          threadId: exec?.threadId,
+          turnId: exec?.turnId,
+          callId: exec?.callId,
+          signal: exec?.signal,
+        })
+        return recipeStepOutcome(run)
+      } catch (error) {
+        throw recipeStepToolError(error)
+      }
+    },
+  }))
+  ctx.tools.register(defineTool({
+    name: 'workspace_recipe_steps_resume',
+    policy: 'on-request',
+    description: '人控续步/取消/重试本地配方运行：gate 传 {approved,comment}，wait 传 {confirmed,comment}；错误 step_id 不推进；{cancel:true} 取消并保已成功产物；{retry:true} 只重做失败步骤。',
+    parameters: {
+      runId: { type: 'string', required: true, description: '运行 id。' },
+      stepId: { type: 'string', description: '目标等待/失败步骤 id。' },
+      decision: { type: 'json', description: 'gate {approved:boolean,comment?}；wait {confirmed:boolean,comment?}；{cancel:true}；{retry:true}。' },
+    },
+    async execute(args, exec) {
+      try {
+        const result = await recipeStepRunner.resume({
+          runId: args?.runId,
+          stepId: args?.stepId,
+          decision: args?.decision,
+          signal: exec?.signal,
+        })
+        if (!result.ok) {
+          throw recipeToolError(result.code, {
+            ...(result.waitingStepId !== undefined ? { waitingStepId: result.waitingStepId } : {}),
+            ...(result.failedStep !== undefined ? { failedStep: result.failedStep } : {}),
+            detail: result.error ?? '',
+          })
+        }
+        return recipeStepOutcome(result.run)
+      } catch (error) {
+        throw recipeStepToolError(error)
+      }
+    },
+  }))
+  apiRoute('/recipe/steps', ['GET', 'HEAD'], async (request) => {
+    const url = new URL(request.url)
+    const runId = String(url.searchParams.get('runId') ?? '').trim()
+    if (runId === '') return json({ ok: true, runs: recipeStepRunner.list() })
+    const run = recipeStepRunner.get(runId)
+    if (!run) return json({ ok: false, code: 'recipe_run_not_found', error: `配方运行不存在: ${runId}` }, 404)
+    return json({ ok: true, run })
+  })
+  apiRoute('/recipe/steps/resume', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    const result = await recipeStepRunner.resume({ runId: body.runId, stepId: body.stepId, decision: body.decision })
+    if (!result.ok) {
+      return json({
+        ok: false,
+        code: result.code,
+        error: result.error,
+        ...(result.waitingStepId !== undefined ? { waitingStepId: result.waitingStepId } : {}),
+        ...(result.failedStep !== undefined ? { failedStep: result.failedStep } : {}),
+      }, result.httpStatus ?? 409)
+    }
+    return json({ ok: true, run: result.run })
   })
 }

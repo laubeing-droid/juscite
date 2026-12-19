@@ -15,7 +15,8 @@
  * - 未部署目标拒绝并审计：本机只记录拒绝原因与键名，不写案情内容。
  * - 审计错误不导致重复派发：审计失败被吞掉但不改变派发决定、不重试派发。
  */
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 
 /** 已部署目标 → 允许意图组合（workspace 运行时通过 registerRecipeEntry 登记；
@@ -732,4 +733,935 @@ export function renderRecipeDraft(recipe, leaf) {
     '```',
     '',
   ].join('\n')
+}
+
+// ── P05-W80（U0119）：本地配方七类步骤执行器 ─────────────────────────────────
+// 来源登记（见 plugins/dsh-engine/PROVENANCE.md 本包节）：element-templates element-templatesHybridSystem
+// backend/apps/workflow/temporal/workflows.py（MIT）DynamicWorkflow.run（399–479）
+// 与分派/七 handler/信号段（590–1002）的状态/输出/失败分支语义，Python→JS 重写。
+// 不部署 Temporal/Redis/Celery，不建第二模型/向量核：gate/wait 在人控等待点挂起
+// 并持久化，由 resume 按 step_id 推进；llm 只调调用方注入的受限 child-run（allow
+// 来自配方交集，模型不得自行扩）；activity 只调当前公开 DSH 工具；http 只发往
+// 用户配置的确定目标；code 与未知类型具名拒绝（不照原默认 activity 吞错）。
+
+/** 七类本地配方步骤（对应 DynamicWorkflow 分派表；code 显式禁用，不在分派表）。 */
+export const RECIPE_STEP_TYPES = Object.freeze(['gate', 'wait', 'condition', 'delay', 'llm', 'http', 'activity'])
+
+const RECIPE_RUN_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/
+const RECIPE_RUN_FILE_VERSION = 1
+const RECIPE_DEFAULT_DELAY_MINUTES = 5
+const RECIPE_DEFAULT_WAIT_TIMEOUT_HOURS = 1
+const RECIPE_DEFAULT_HTTP_TIMEOUT_MS = 30_000
+const RECIPE_MAX_HTTP_BODY_CHARS = 256_000
+
+export class RecipeStepError extends Error {
+  constructor(code, message, extra = {}) {
+    super(message || code)
+    this.name = 'RecipeStepError'
+    this.code = code
+    Object.assign(this, extra)
+  }
+}
+
+function recipeStepError(code, message, extra = {}) {
+  return new RecipeStepError(code, message, extra)
+}
+
+// ── 持久化（dataDir/recipe-runs/<runId>.json；tmp+rename 原子写） ──
+
+function recipeRunsDir(dataDir) { return join(dataDir, 'recipe-runs') }
+function recipeRunFile(dataDir, runId) { return join(recipeRunsDir(dataDir), runId + '.json') }
+
+function assertRecipeRunId(runId) {
+  const id = String(runId ?? '').trim()
+  if (!RECIPE_RUN_ID_RE.test(id)) throw recipeStepError('recipe_run_id_invalid', `配方运行 id 非法: ${id}`)
+  return id
+}
+
+function saveRecipeRun(dataDir, run) {
+  if (!dataDir) throw recipeStepError('recipe_data_dir_missing', '配方数据目录未配置（JUSCITE_DATA_DIR）')
+  mkdirSync(recipeRunsDir(dataDir), { recursive: true })
+  const file = recipeRunFile(dataDir, run.runId)
+  writeFileSync(file + '.tmp', JSON.stringify(run, null, 2))
+  renameSync(file + '.tmp', file)
+  return run
+}
+
+function loadRecipeRun(dataDir, runId) {
+  const id = assertRecipeRunId(runId)
+  let text
+  try { text = readFileSync(recipeRunFile(dataDir, id), 'utf8') } catch (error) {
+    if (error?.code === 'ENOENT') return null
+    throw error
+  }
+  let parsed
+  try { parsed = JSON.parse(text) } catch { parsed = null }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || parsed.runId !== id) {
+    throw recipeStepError('recipe_run_invalid', `配方运行记录损坏: ${id}`, { runId: id })
+  }
+  return parsed
+}
+
+function listRecipeRunIds(dataDir) {
+  if (!dataDir) return []
+  let names
+  try { names = readdirSync(recipeRunsDir(dataDir)) } catch { return [] }
+  return names.filter((name) => name.endsWith('.json')).map((name) => name.slice(0, -5)).filter((id) => RECIPE_RUN_ID_RE.test(id))
+}
+
+// ── 模板/条件取值（对应源 _resolve_dotted/_build_step_args/_eval_condition） ──
+
+function resolveDotted(value, path) {
+  let current = value
+  for (const key of String(path ?? '').split('.')) {
+    if (current === null || current === undefined || typeof current !== 'object') return undefined
+    if (!Object.prototype.hasOwnProperty.call(current, key)) return undefined
+    current = current[key]
+  }
+  return current
+}
+
+function renderRecipeTemplate(template, context) {
+  return String(template ?? '').replace(/\{\{(.+?)\}\}/g, (_, raw) => {
+    const path = String(raw).trim()
+    const value = path.startsWith('previous_step.')
+      ? resolveDotted(context?._last_output, path.slice('previous_step.'.length))
+      : resolveDotted(context, path)
+    return value === undefined || value === null ? '' : String(value)
+  })
+}
+
+function recipeRunContext(run) {
+  return {
+    case_id: run.caseId ?? '',
+    run_id: run.runId,
+    recipe_id: run.recipeId ?? '',
+    inputs: run.inputs ?? {},
+    step_outputs: run.outputs ?? {},
+    _last_output: run.lastOutput ?? null,
+  }
+}
+
+/** condition 只做原声明字段比较（eq/neq/gt/lt/contains/exists，同源 _eval_condition；未知操作符 false）。 */
+export function evalConditionStep(step, context) {
+  const cfg = step?.config ?? {}
+  const fieldPath = String(cfg.field ?? '')
+  const operator = String(cfg.operator ?? 'eq')
+  const expected = cfg.value === undefined ? '' : cfg.value
+  let actual
+  if (fieldPath.startsWith('previous_step.')) {
+    let previous = context?._last_output
+    if (previous === undefined || previous === null) {
+      const keys = Object.keys(context?.step_outputs ?? {})
+      previous = keys.length > 0 ? context.step_outputs[keys[keys.length - 1]] : undefined
+    }
+    actual = resolveDotted(previous, fieldPath.slice('previous_step.'.length))
+  } else {
+    actual = resolveDotted(context, fieldPath)
+  }
+  const asText = (value) => (value === undefined || value === null ? '' : String(value))
+  if (operator === 'eq') return asText(actual) === asText(expected)
+  if (operator === 'neq') return asText(actual) !== asText(expected)
+  if (operator === 'gt' || operator === 'lt') {
+    const left = Number(actual === undefined || actual === null || actual === '' ? 0 : actual)
+    const right = Number(expected === undefined || expected === null || expected === '' ? 0 : expected)
+    if (!Number.isFinite(left) || !Number.isFinite(right)) {
+      throw recipeStepError('recipe_condition_not_numeric', `condition 步骤 ${step?.id ?? ''} 数值比较非法: actual=${asText(actual)} value=${asText(expected)}`, { stepId: step?.id })
+    }
+    return operator === 'gt' ? left > right : left < right
+  }
+  if (operator === 'contains') return asText(actual).includes(asText(expected))
+  if (operator === 'exists') return actual !== undefined && actual !== null
+  return false
+}
+
+// ── runtime（注入点：childRun / callTool / isPublicTool / httpTargets / fetchImpl） ──
+
+function createStepRuntime(options = {}) {
+  const runtime = {
+    dataDir: String(options.dataDir ?? process.env.JUSCITE_DATA_DIR ?? '').trim(),
+    clock: typeof options.clock === 'function' ? options.clock : () => Date.now(),
+    fetchImpl: typeof options.fetchImpl === 'function' ? options.fetchImpl : globalThis.fetch?.bind(globalThis),
+    childRun: options.childRun,
+    callTool: options.callTool,
+    isPublicTool: options.isPublicTool,
+    httpTargets: options.httpTargets,
+    timers: new Map(),
+    disposed: false,
+    setTimerFn: typeof options.setTimer === 'function' ? options.setTimer : (fn, ms) => setTimeout(fn, ms),
+    clearTimerFn: typeof options.clearTimer === 'function' ? options.clearTimer : (handle) => clearTimeout(handle),
+  }
+  runtime.armTimer = (key, fn, ms) => {
+    if (runtime.disposed) return
+    if (runtime.timers.has(key)) runtime.clearTimerFn(runtime.timers.get(key))
+    const handle = runtime.setTimerFn(() => {
+      runtime.timers.delete(key)
+      if (runtime.disposed) return
+      try { fn() } catch (error) { console.error('[recipe-step-timer]', error) }
+    }, Math.max(0, Number(ms) || 0))
+    runtime.timers.set(key, handle)
+    handle?.unref?.()
+  }
+  runtime.clearTimer = (key) => {
+    if (!runtime.timers.has(key)) return
+    runtime.clearTimerFn(runtime.timers.get(key))
+    runtime.timers.delete(key)
+  }
+  runtime.clearAllTimers = () => {
+    for (const handle of runtime.timers.values()) runtime.clearTimerFn(handle)
+    runtime.timers.clear()
+  }
+  return runtime
+}
+
+function normalizeStepRuntime(options) {
+  if (options && options.__recipeStepRuntime === true) return options
+  const runtime = createStepRuntime(options)
+  runtime.__recipeStepRuntime = true
+  return runtime
+}
+
+function isoNow(runtime) { return new Date(runtime.clock()).toISOString() }
+
+// ── 步骤校验/归一 ──
+
+/** 校验并归一配方步骤：code 具名禁用，未知类型具名拒绝，step id 非空且唯一。 */
+export function validateLocalRecipeSteps(steps) {
+  if (!Array.isArray(steps)) throw recipeStepError('recipe_steps_invalid', 'steps 必须是数组')
+  const ids = new Set()
+  return steps.map((raw, index) => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw recipeStepError('recipe_step_invalid', `第 ${index + 1} 步不是对象`)
+    const id = typeof raw.id === 'string' ? raw.id.trim() : ''
+    if (id === '') throw recipeStepError('recipe_step_invalid', `第 ${index + 1} 步缺少 step id`)
+    if (ids.has(id)) throw recipeStepError('recipe_step_id_duplicate', `步骤 id 重复: ${id}`, { stepId: id })
+    ids.add(id)
+    const type = typeof raw.type === 'string' ? raw.type.trim() : ''
+    if (type === 'code') throw recipeStepError('recipe_step_type_forbidden', `步骤类型 code 已被禁用（安全禁止）: step=${id}`, { stepId: id, stepType: type })
+    if (!RECIPE_STEP_TYPES.includes(type)) throw recipeStepError('recipe_step_type_unknown', `未知步骤类型: ${type || '(空)'} (step=${id})`, { stepId: id, stepType: type })
+    const config = raw.config === undefined ? {} : raw.config
+    if (config === null || typeof config !== 'object' || Array.isArray(config)) throw recipeStepError('recipe_step_invalid', `步骤 ${id} config 必须是对象`, { stepId: id })
+    const onFailRaw = raw.on_fail ?? config.on_fail
+    return {
+      id,
+      name: typeof raw.name === 'string' && raw.name.trim() !== '' ? raw.name.trim() : id,
+      type,
+      config,
+      on_fail: typeof onFailRaw === 'string' && onFailRaw.trim() !== '' ? onFailRaw.trim() : 'abort',
+    }
+  })
+}
+
+// ── 七类 handler（分派表 + 信号/resume） ──
+
+export function runGateStep(step, run, runtime) {
+  const previous = run.states[step.id] ?? {}
+  run.states[step.id] = { ...previous, status: 'waiting', since: isoNow(runtime), attempts: previous.attempts ?? 0 }
+  run.waitingStepId = step.id
+  run.status = 'waiting_human'
+  return { waiting: true, type: 'gate' }
+}
+
+/** gate 人控批准：只有当前等待步骤的 step_id 能推进；错误 step_id 不推进。 */
+export function resumeGateStep(run, stepId, decision, runtime = createStepRuntime()) {
+  const requested = String(stepId ?? '')
+  if (run.status !== 'waiting_human' || run.waitingStepId !== requested) {
+    return { ok: false, code: 'recipe_step_not_waiting', waitingStepId: run.waitingStepId ?? null }
+  }
+  const state = run.states[requested]
+  if (!state || state.status !== 'waiting') return { ok: false, code: 'recipe_step_not_waiting', waitingStepId: run.waitingStepId ?? null }
+  const approved = typeof decision === 'boolean' ? decision : decision && typeof decision === 'object' ? decision.approved : undefined
+  if (typeof approved !== 'boolean') return { ok: false, code: 'recipe_decision_invalid', waitingStepId: run.waitingStepId }
+  const comment = decision && typeof decision === 'object' && decision.comment !== undefined ? String(decision.comment) : ''
+  const output = { approved, comment }
+  run.states[requested] = { ...state, status: approved ? 'success' : 'rejected', output, updatedAt: isoNow(runtime) }
+  run.outputs[requested] = output
+  run.waitingStepId = null
+  if (approved) {
+    run.status = 'running'
+    run.lastOutput = output
+  } else {
+    run.status = 'rejected'
+    run.result = { status: 'rejected', phase: requested, comment }
+  }
+  return { ok: true, approved, output }
+}
+
+export function resolveWaitTimeoutMs(step) {
+  const cfg = step?.config ?? {}
+  if (cfg.timeout_ms !== undefined) {
+    const ms = Number(cfg.timeout_ms)
+    if (!Number.isFinite(ms) || ms < 0) throw recipeStepError('recipe_step_invalid', `wait 步骤 ${step.id} timeout_ms 非法`, { stepId: step.id })
+    return ms
+  }
+  const hours = cfg.timeout_hours === undefined ? RECIPE_DEFAULT_WAIT_TIMEOUT_HOURS : Number(cfg.timeout_hours)
+  if (!Number.isFinite(hours) || hours < 0) throw recipeStepError('recipe_step_invalid', `wait 步骤 ${step.id} timeout_hours 非法`, { stepId: step.id })
+  return Math.round(hours * 3_600_000)
+}
+
+export function runWaitStep(step, run, runtime) {
+  const timeoutMs = resolveWaitTimeoutMs(step)
+  const timeoutAt = runtime.clock() + timeoutMs
+  const previous = run.states[step.id] ?? {}
+  run.states[step.id] = { ...previous, status: 'waiting', since: isoNow(runtime), timeoutAt, timeoutMs, attempts: previous.attempts ?? 0 }
+  run.waitingStepId = step.id
+  run.waitingTimeoutAt = timeoutAt
+  run.status = 'waiting_event'
+  runtime.armTimer(`wait:${run.runId}:${step.id}`, () => {
+    void expireRecipeWait(run.runId, step.id, runtime).catch((error) => failRunFromTimer(runtime.dataDir, run.runId, step.id, error))
+  }, timeoutMs)
+  return { waiting: true, type: 'wait', timeoutAt }
+}
+
+/** wait 外部事实确认：只有 {confirmed:true} 能推进；超时标 timeout，不能当批准。 */
+export function resumeWaitStep(run, stepId, decision, runtime = createStepRuntime()) {
+  const requested = String(stepId ?? '')
+  if (run.status !== 'waiting_event' || run.waitingStepId !== requested) {
+    return { ok: false, code: 'recipe_step_not_waiting', waitingStepId: run.waitingStepId ?? null }
+  }
+  const state = run.states[requested]
+  if (!state || state.status !== 'waiting') return { ok: false, code: 'recipe_step_not_waiting', waitingStepId: run.waitingStepId ?? null }
+  const confirmed = typeof decision === 'boolean' ? decision : decision && typeof decision === 'object' ? (decision.confirmed ?? decision.received) : undefined
+  if (confirmed !== true) return { ok: false, code: 'recipe_decision_invalid', waitingStepId: run.waitingStepId }
+  const comment = decision && typeof decision === 'object' && decision.comment !== undefined ? String(decision.comment) : ''
+  const output = { received: true, confirmed: true, comment }
+  run.states[requested] = { ...state, status: 'success', output, updatedAt: isoNow(runtime) }
+  run.outputs[requested] = output
+  run.waitingStepId = null
+  run.waitingTimeoutAt = null
+  run.status = 'running'
+  run.lastOutput = output
+  return { ok: true, output }
+}
+
+async function expireRecipeWait(runId, stepId, runtime) {
+  const fresh = loadRecipeRun(runtime.dataDir, runId)
+  if (!fresh || fresh.status !== 'waiting_event' || fresh.waitingStepId !== stepId) return
+  const state = fresh.states[stepId]
+  if (!state || state.status !== 'waiting') return
+  const timeoutMs = Number.isFinite(state.timeoutMs) ? state.timeoutMs : resolveWaitTimeoutMs({ id: stepId, config: {} })
+  const hours = timeoutMs / 3_600_000
+  const output = { received: false, timeout: true, comment: `等待超时: ${hours}小时` }
+  fresh.states[stepId] = { ...state, status: 'timeout', output, updatedAt: isoNow(runtime) }
+  fresh.outputs[stepId] = output
+  fresh.waitingStepId = null
+  fresh.waitingTimeoutAt = null
+  fresh.status = 'running'
+  fresh.stepIndex += 1
+  fresh.updatedAt = isoNow(runtime)
+  saveRecipeRun(runtime.dataDir, fresh)
+  await advanceRecipeRun(fresh, runtime)
+}
+
+export function resolveDelayMs(step) {
+  const cfg = step?.config ?? {}
+  if (cfg.duration_ms !== undefined) {
+    const ms = Number(cfg.duration_ms)
+    if (!Number.isFinite(ms) || ms < 0) throw recipeStepError('recipe_step_invalid', `delay 步骤 ${step.id} duration_ms 非法`, { stepId: step.id })
+    return ms
+  }
+  const minutes = cfg.duration_minutes === undefined ? RECIPE_DEFAULT_DELAY_MINUTES : Number(cfg.duration_minutes)
+  if (!Number.isFinite(minutes) || minutes < 0) throw recipeStepError('recipe_step_invalid', `delay 步骤 ${step.id} duration_minutes 非法`, { stepId: step.id })
+  return Math.round(minutes * 60_000)
+}
+
+/** delay：持久 dueAt 落 run 文件 + 进程内定时器；重启 re-arm，dispose 清理。 */
+export function runDelayStep(step, run, runtime) {
+  const durationMs = resolveDelayMs(step)
+  const previous = run.states[step.id] ?? {}
+  if (durationMs <= 0) return { output: {} }
+  const dueAt = runtime.clock() + durationMs
+  run.states[step.id] = { ...previous, status: 'waiting', dueAt, dueAtIso: new Date(dueAt).toISOString(), attempts: previous.attempts ?? 0 }
+  run.waitingStepId = step.id
+  run.dueAt = dueAt
+  run.status = 'waiting_delay'
+  armRecipeDelay(run.runId, step.id, dueAt, runtime)
+  return { waiting: true, type: 'delay', dueAt }
+}
+
+function armRecipeDelay(runId, stepId, dueAt, runtime) {
+  runtime.armTimer(`delay:${runId}:${stepId}`, () => {
+    void completeRecipeDelay(runId, stepId, runtime).catch((error) => failRunFromTimer(runtime.dataDir, runId, stepId, error))
+  }, Math.max(0, dueAt - runtime.clock()))
+}
+
+async function completeRecipeDelay(runId, stepId, runtime) {
+  const fresh = loadRecipeRun(runtime.dataDir, runId)
+  if (!fresh || fresh.status !== 'waiting_delay' || fresh.waitingStepId !== stepId) return
+  const state = fresh.states[stepId]
+  if (!state || state.status !== 'waiting') return
+  if (typeof state.dueAt === 'number' && runtime.clock() < state.dueAt) { armRecipeDelay(runId, stepId, state.dueAt, runtime); return }
+  fresh.states[stepId] = { ...state, status: 'success', output: {}, updatedAt: isoNow(runtime) }
+  fresh.outputs[stepId] = {}
+  fresh.waitingStepId = null
+  fresh.dueAt = null
+  fresh.status = 'running'
+  fresh.stepIndex += 1
+  fresh.updatedAt = isoNow(runtime)
+  saveRecipeRun(runtime.dataDir, fresh)
+  await advanceRecipeRun(fresh, runtime)
+}
+
+function recipeStepAllowedTools(run, step) {
+  const declared = Array.isArray(run.recipeTools) ? run.recipeTools : []
+  const lintVerdict = lintRecipe({ id: run.recipeId || 'local-recipe', leaf: { tools: declared, schema: { type: 'object' } } })
+  if (!lintVerdict.ok) {
+    throw recipeStepError('recipe_step_tool_denied', `配方声明工具不允许进入 llm allow 清单（步骤 ${step.id}）`, { stepId: step.id, reasons: lintVerdict.reasons })
+  }
+  const base = effectiveTools({ leaf: { tools: declared } }, run.enabledTools)
+  if (!base.ok) {
+    throw recipeStepError('no_tools_enabled', `配方 ${run.runId} 没有可用工具（步骤 ${step.id}）`, { stepId: step.id, reasons: [{ recipe: run.recipeId ?? '', role: 'leaf', tool: null }] })
+  }
+  const stepTools = step.config?.tools
+  let allow = base.tools
+  if (stepTools !== undefined) {
+    if (!Array.isArray(stepTools) || stepTools.length === 0) {
+      throw recipeStepError('recipe_step_tool_denied', `llm 步骤 ${step.id} tools 必须是非空白名单`, { stepId: step.id })
+    }
+    const filtered = []
+    for (const raw of stepTools) {
+      const tool = typeof raw === 'string' ? raw.trim() : ''
+      if (tool === '' || !allow.includes(tool)) {
+        throw recipeStepError('recipe_step_tool_denied', `llm 步骤 ${step.id} 请求 allow 之外的工具: ${String(raw)}`, { stepId: step.id, tool: String(raw) })
+      }
+      if (!filtered.includes(tool)) filtered.push(tool)
+    }
+    allow = filtered
+  }
+  if (allow.length === 0) throw recipeStepError('no_tools_enabled', `llm 步骤 ${step.id} allow 为空`, { stepId: step.id })
+  return allow
+}
+
+/** llm：同 Pi 单一子回合（调用方注入 child-run），allow 取配方交集且不得被模型扩大。 */
+export async function runLlmStep(step, run, runtime) {
+  if (typeof runtime.childRun !== 'function') throw recipeStepError('recipe_llm_child_run_unavailable', `llm 步骤 ${step.id} 缺少受限 child-run 注入`, { stepId: step.id })
+  const allow = recipeStepAllowedTools(run, step)
+  const context = recipeRunContext(run)
+  const systemPrompt = renderRecipeTemplate(step.config?.system_prompt ?? '', context)
+  const userPrompt = renderRecipeTemplate(step.config?.user_prompt_template ?? step.config?.prompt ?? '', context)
+  const prompt = [systemPrompt, userPrompt].filter((part) => part !== '').join('\n\n')
+  const body = {
+    threadId: run.threadId,
+    ...(run.turnId ? { turnId: run.turnId } : {}),
+    callId: `recipe-step:${run.runId}:${step.id}`,
+    prompt,
+    toolPolicy: { mode: 'allow', allow },
+    recipeId: run.recipeId || 'local-recipe',
+    stepId: step.id,
+    runId: run.runId,
+    leafRole: typeof step.config?.role === 'string' && step.config.role.trim() !== '' ? step.config.role.trim() : 'recipe-step-llm',
+  }
+  let record
+  try {
+    record = await runtime.childRun(body, { signal: runtime.signal, run, step })
+  } catch (error) {
+    if (runtime.signal?.aborted || error?.name === 'AbortError') throw recipeStepError('recipe_cancelled', `llm 步骤 ${step.id} 已取消`, { stepId: step.id })
+    throw recipeStepError('recipe_llm_run_failed', `llm 步骤 ${step.id} 子回合失败: ${String(error?.message ?? error).slice(0, 200)}`, { stepId: step.id })
+  }
+  if (runtime.signal?.aborted) throw recipeStepError('recipe_cancelled', `llm 步骤 ${step.id} 已取消`, { stepId: step.id })
+  if (!record || typeof record !== 'object' || Array.isArray(record)) throw recipeStepError('recipe_llm_run_failed', `llm 步骤 ${step.id} 子回合返回非法记录`, { stepId: step.id })
+  if (record.status === 'aborted' || record.status === 'cancelled') throw recipeStepError('recipe_cancelled', `llm 步骤 ${step.id} 子回合已取消`, { stepId: step.id })
+  if (record.status !== 'completed') throw recipeStepError('recipe_llm_run_failed', `llm 步骤 ${step.id} 子回合终态 ${String(record.status ?? '')}`, { stepId: step.id })
+  const summary = typeof record.summary === 'string' ? record.summary : ''
+  let parsed = null
+  if (summary.trim() !== '') { try { parsed = JSON.parse(summary) } catch { parsed = null } }
+  const called = []
+  const collect = (list) => {
+    if (!Array.isArray(list)) return
+    for (const row of list) {
+      const name = typeof row === 'string' ? row : row?.name ?? row?.tool ?? ''
+      if (typeof name === 'string' && name.trim() !== '') called.push(name.trim())
+    }
+  }
+  collect(record.toolCalls)
+  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) { collect(parsed.tool_calls); collect(parsed.toolCalls) }
+  const denied = called.filter((name) => !allow.includes(name))
+  if (denied.length > 0) {
+    throw recipeStepError('recipe_step_tool_denied', `llm 步骤 ${step.id} 越权调用 allow 之外的工具: ${denied.join(',')}`, { stepId: step.id, tools: denied, allow })
+  }
+  const childId = record.childId ?? record.id ?? null
+  const usage = record.usage ?? null
+  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return { json: parsed, text: summary, childId, usage }
+  return { text: summary, childId, usage }
+}
+
+async function resolveRecipeHttpTargets(runtime) {
+  let raw
+  try {
+    raw = typeof runtime.httpTargets === 'function' ? await runtime.httpTargets() : runtime.httpTargets
+  } catch (error) {
+    throw recipeStepError('recipe_http_targets_invalid', `http 目标配置非法: ${String(error?.message ?? error).slice(0, 200)}`)
+  }
+  if (!Array.isArray(raw)) return []
+  const targets = []
+  for (const entry of raw) {
+    const url = typeof entry === 'string' ? entry.trim() : entry && typeof entry === 'object' ? String(entry.url ?? '').trim() : ''
+    if (url !== '' && !targets.includes(url)) targets.push(url)
+  }
+  return targets
+}
+
+/** http：只发往用户配置的确定目标（精确 URL 匹配）；未配置目标具名拒绝且不发请求。 */
+export async function runHttpStep(step, run, runtime) {
+  const context = recipeRunContext(run)
+  const url = renderRecipeTemplate(step.config?.url ?? '', context)
+  if (url === '') throw recipeStepError('recipe_http_target_not_configured', `http 步骤 ${step.id} 未配置目标 url`, { stepId: step.id })
+  const targets = await resolveRecipeHttpTargets(runtime)
+  if (!targets.includes(url)) throw recipeStepError('recipe_http_target_not_configured', `http 步骤 ${step.id} 目标未在用户配置中: ${url}`, { stepId: step.id, url })
+  let parsedUrl
+  try { parsedUrl = new URL(url) } catch { throw recipeStepError('recipe_http_target_invalid', `http 步骤 ${step.id} 目标非法: ${url}`, { stepId: step.id }) }
+  if (!['http:', 'https:'].includes(parsedUrl.protocol) || parsedUrl.username !== '' || parsedUrl.password !== '') {
+    throw recipeStepError('recipe_http_target_invalid', `http 步骤 ${step.id} 只允许无凭据 http(s) 目标: ${url}`, { stepId: step.id })
+  }
+  const method = String(step.config?.method ?? 'GET').trim().toUpperCase() || 'GET'
+  const headers = {}
+  if (step.config?.headers && typeof step.config.headers === 'object' && !Array.isArray(step.config.headers)) {
+    for (const [key, value] of Object.entries(step.config.headers)) {
+      if (value === undefined || value === null) continue
+      headers[String(key)] = renderRecipeTemplate(value, context)
+    }
+  }
+  let body
+  if (step.config?.body !== undefined && step.config.body !== null && method !== 'GET' && method !== 'HEAD') {
+    body = typeof step.config.body === 'string' ? renderRecipeTemplate(step.config.body, context) : JSON.stringify(step.config.body)
+    if (!Object.keys(headers).some((key) => key.toLowerCase() === 'content-type')) headers['content-type'] = 'application/json'
+  }
+  const timeoutMs = Number(step.config?.timeout_ms ?? RECIPE_DEFAULT_HTTP_TIMEOUT_MS)
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) throw recipeStepError('recipe_step_invalid', `http 步骤 ${step.id} timeout_ms 非法`, { stepId: step.id })
+  if (typeof runtime.fetchImpl !== 'function') throw recipeStepError('recipe_http_unavailable', `http 步骤 ${step.id} 缺少 fetch 实现`, { stepId: step.id })
+  const signals = [AbortSignal.timeout(timeoutMs)]
+  if (runtime.signal) signals.push(runtime.signal)
+  const signal = typeof AbortSignal.any === 'function' ? AbortSignal.any(signals) : signals[0]
+  let response
+  try {
+    response = await runtime.fetchImpl(url, { method, headers, ...(body === undefined ? {} : { body }), signal, redirect: 'error' })
+  } catch (error) {
+    if (runtime.signal?.aborted || error?.name === 'AbortError') throw recipeStepError('recipe_cancelled', `http 步骤 ${step.id} 已取消`, { stepId: step.id })
+    throw recipeStepError('recipe_http_request_failed', `http 步骤 ${step.id} 请求失败: ${String(error?.message ?? error).slice(0, 200)}`, { stepId: step.id })
+  }
+  let text = ''
+  try { text = await response.text() } catch { text = '' }
+  if (text.length > RECIPE_MAX_HTTP_BODY_CHARS) text = text.slice(0, RECIPE_MAX_HTTP_BODY_CHARS)
+  let parsedBody = null
+  if (text.trim() !== '') { try { parsedBody = JSON.parse(text) } catch { parsedBody = null } }
+  const output = { status: response.status, ok: response.ok === true, body: parsedBody ?? text }
+  if (response.ok !== true) throw recipeStepError('recipe_http_request_failed', `http 步骤 ${step.id} 返回 HTTP ${response.status}`, { stepId: step.id, status: response.status })
+  return output
+}
+
+/** activity：只允许当前公开 DSH 工具（经注入 callTool 调用，不直开内部函数）。 */
+export async function runActivityStep(step, run, runtime) {
+  const tool = String(step.config?.tool ?? step.config?.toolId ?? '').trim()
+  if (tool === '') throw recipeStepError('recipe_activity_tool_unknown', `activity 步骤 ${step.id} 未指定公开 DSH 工具`, { stepId: step.id })
+  let isPublic = false
+  if (typeof runtime.isPublicTool === 'function') {
+    try { isPublic = await runtime.isPublicTool(tool, { run, step }) === true } catch (error) {
+      if (runtime.signal?.aborted || error?.code === 'recipe_cancelled') throw error
+      throw recipeStepError('recipe_activity_catalog_unavailable', `activity 步骤 ${step.id} 无法核对公开工具面: ${String(error?.message ?? error).slice(0, 200)}`, { stepId: step.id, tool })
+    }
+  } else {
+    isPublic = Object.prototype.hasOwnProperty.call(RECIPE_TOOL_TABLE, tool)
+  }
+  if (!isPublic) throw recipeStepError('recipe_activity_tool_unknown', `activity 步骤 ${step.id} 工具不是当前公开 DSH 工具: ${tool}`, { stepId: step.id, tool })
+  if (typeof runtime.callTool !== 'function') throw recipeStepError('recipe_activity_tool_unavailable', `activity 步骤 ${step.id} 缺少工具调用通道`, { stepId: step.id, tool })
+  const context = recipeRunContext(run)
+  const rawArgs = step.config?.args ?? {}
+  if (rawArgs === null || typeof rawArgs !== 'object' || Array.isArray(rawArgs)) throw recipeStepError('recipe_step_invalid', `activity 步骤 ${step.id} args 必须是对象`, { stepId: step.id })
+  const args = {}
+  for (const [key, value] of Object.entries(rawArgs)) {
+    args[key] = typeof value === 'string' ? renderRecipeTemplate(value, context) : value
+  }
+  let result
+  try {
+    result = await runtime.callTool(tool, args, { threadId: run.threadId, turnId: run.turnId, callId: `recipe-step:${run.runId}:${step.id}`, stepId: step.id, runId: run.runId, signal: runtime.signal })
+  } catch (error) {
+    if (runtime.signal?.aborted || error?.name === 'AbortError') throw recipeStepError('recipe_cancelled', `activity 步骤 ${step.id} 已取消`, { stepId: step.id })
+    const code = typeof error?.code === 'string' && error.code !== '' && error.code !== 'ToolError' ? error.code : 'recipe_activity_tool_failed'
+    throw recipeStepError(code, `activity 步骤 ${step.id} 工具 ${tool} 失败: ${String(error?.message ?? error).slice(0, 200)}`, { stepId: step.id, tool })
+  }
+  if (!result || typeof result !== 'object' || Array.isArray(result)) throw recipeStepError('recipe_activity_tool_failed', `activity 步骤 ${step.id} 工具 ${tool} 返回非对象`, { stepId: step.id, tool })
+  if (result.isError === true) throw recipeStepError('recipe_activity_tool_failed', `activity 步骤 ${step.id} 工具 ${tool} 返回 isError`, { stepId: step.id, tool })
+  if (typeof result.error_code === 'string' && result.error_code !== '') throw recipeStepError('recipe_activity_tool_failed', `activity 步骤 ${step.id} 工具 ${tool} 返回 ${result.error_code}`, { stepId: step.id, tool, error_code: result.error_code })
+  return result
+}
+
+/** 按 type 分派七类步骤；code 与未知类型明确拒绝，不回退 activity。 */
+export async function dispatchStep(step, run, runtime) {
+  const type = String(step?.type ?? '')
+  if (type === 'code') throw recipeStepError('recipe_step_type_forbidden', `步骤类型 code 已被禁用（安全禁止）: step=${step?.id ?? ''}`, { stepId: step?.id, stepType: type })
+  if (type === 'gate') return runGateStep(step, run, runtime)
+  if (type === 'wait') return runWaitStep(step, run, runtime)
+  if (type === 'condition') return { output: { met: evalConditionStep(step, recipeRunContext(run)) } }
+  if (type === 'delay') return runDelayStep(step, run, runtime)
+  if (type === 'llm') return { output: await runLlmStep(step, run, runtime) }
+  if (type === 'http') return { output: await runHttpStep(step, run, runtime) }
+  if (type === 'activity') return { output: await runActivityStep(step, run, runtime) }
+  throw recipeStepError('recipe_step_type_unknown', `未知步骤类型: ${type || '(空)'} (step=${step?.id ?? ''})`, { stepId: step?.id, stepType: type })
+}
+
+// ── 运行循环（对应 DynamicWorkflow.run 主循环 + _apply_step_result/_handle_step_failure） ──
+
+function recordSkippedStep(run, step, reason, runtime) {
+  const output = { skipped: true, reason }
+  run.states[step.id] = { status: 'skipped', output, attempts: run.states[step.id]?.attempts ?? 0, updatedAt: isoNow(runtime) }
+  run.outputs[step.id] = output
+}
+
+function cancelRecipeRun(run, stepId, runtime) {
+  const at = stepId ?? run.waitingStepId ?? run.steps[run.stepIndex]?.id ?? null
+  if (at !== null) {
+    const current = run.states[at]
+    if (!current) run.states[at] = { status: 'cancelled', updatedAt: isoNow(runtime) }
+    else if (current.status === 'waiting') run.states[at] = { ...current, status: 'cancelled', updatedAt: isoNow(runtime) }
+  }
+  run.status = 'cancelled'
+  run.waitingStepId = null
+  run.dueAt = null
+  run.waitingTimeoutAt = null
+  run.result = { status: 'cancelled', cancelledStepId: at }
+  run.updatedAt = isoNow(runtime)
+  for (const key of [...runtime.timers.keys()]) {
+    if (key.includes(`:${run.runId}:`)) runtime.clearTimer(key)
+  }
+}
+
+function failRunFromTimer(dataDir, runId, stepId, error) {
+  try {
+    const fresh = loadRecipeRun(dataDir, runId)
+    if (!fresh || !['waiting_delay', 'waiting_event', 'running'].includes(fresh.status)) return
+    const code = typeof error?.code === 'string' && error.code !== '' ? error.code : 'recipe_step_failed'
+    const message = String(error?.message ?? error).slice(0, 500)
+    fresh.states[stepId] = { ...(fresh.states[stepId] ?? {}), status: 'failed', error: { code, message }, updatedAt: new Date().toISOString() }
+    fresh.status = 'failed'
+    fresh.waitingStepId = null
+    fresh.dueAt = null
+    fresh.waitingTimeoutAt = null
+    fresh.result = { status: 'failed', failedStep: stepId, error: { code, message } }
+    saveRecipeRun(dataDir, fresh)
+  } catch { /* 记录损坏时由后续读面报 recipe_run_invalid */ }
+}
+
+async function advanceRecipeRun(run, runtime) {
+  if (runtime.disposed) return run
+  if (runtime.signal?.aborted) { cancelRecipeRun(run, run.steps[run.stepIndex]?.id ?? null, runtime); saveRecipeRun(runtime.dataDir, run); return run }
+  run.status = 'running'
+  while (run.stepIndex < run.steps.length) {
+    if (runtime.signal?.aborted) { cancelRecipeRun(run, run.steps[run.stepIndex].id, runtime); saveRecipeRun(runtime.dataDir, run); return run }
+    const step = run.steps[run.stepIndex]
+    if (run.skipNext) {
+      run.skipNext = false
+      recordSkippedStep(run, step, 'condition_false_skip', runtime)
+      run.stepIndex += 1
+      run.updatedAt = isoNow(runtime)
+      saveRecipeRun(runtime.dataDir, run)
+      continue
+    }
+    if (run.skipUntil) {
+      if (step.id !== run.skipUntil) {
+        recordSkippedStep(run, step, 'condition_goto_false', runtime)
+        run.stepIndex += 1
+        run.updatedAt = isoNow(runtime)
+        saveRecipeRun(runtime.dataDir, run)
+        continue
+      }
+      run.skipUntil = null
+    }
+    const existing = run.states[step.id]
+    if (existing && ['success', 'skipped', 'timeout', 'rejected'].includes(existing.status)) {
+      run.stepIndex += 1
+      continue
+    }
+    if (existing && existing.status === 'waiting') {
+      if (step.type === 'gate') {
+        run.status = 'waiting_human'; run.waitingStepId = step.id
+        saveRecipeRun(runtime.dataDir, run)
+        return run
+      }
+      if (step.type === 'wait') {
+        run.status = 'waiting_event'; run.waitingStepId = step.id
+        run.waitingTimeoutAt = existing.timeoutAt
+        const remaining = (existing.timeoutAt ?? runtime.clock()) - runtime.clock()
+        runtime.armTimer(`wait:${run.runId}:${step.id}`, () => {
+          void expireRecipeWait(run.runId, step.id, runtime).catch((error) => failRunFromTimer(runtime.dataDir, run.runId, step.id, error))
+        }, Math.max(0, remaining))
+        saveRecipeRun(runtime.dataDir, run)
+        return run
+      }
+      if (step.type === 'delay') {
+        run.status = 'waiting_delay'; run.waitingStepId = step.id; run.dueAt = existing.dueAt ?? null
+        armRecipeDelay(run.runId, step.id, existing.dueAt ?? runtime.clock(), runtime)
+        saveRecipeRun(runtime.dataDir, run)
+        return run
+      }
+    }
+    const attempts = (existing?.attempts ?? 0) + 1
+    try {
+      const result = await dispatchStep(step, run, runtime)
+      if (result?.waiting) {
+        if (run.states[step.id]) run.states[step.id].attempts = attempts
+        run.updatedAt = isoNow(runtime)
+        saveRecipeRun(runtime.dataDir, run)
+        return run
+      }
+      const output = result?.output
+      run.states[step.id] = { status: 'success', attempts, output, updatedAt: isoNow(runtime) }
+      if (step.type === 'condition' && output && output.met === false) {
+        const skippedOutput = { skipped: true, condition_met: false }
+        run.states[step.id] = { status: 'success', attempts, output: skippedOutput, updatedAt: isoNow(runtime) }
+        run.outputs[step.id] = skippedOutput
+        const goto = typeof step.config?.goto_false === 'string' ? step.config.goto_false.trim() : ''
+        if (goto !== '') run.skipUntil = goto
+        else run.skipNext = true
+      } else {
+        run.outputs[step.id] = output
+        if (output !== undefined) run.lastOutput = output
+      }
+      run.stepIndex += 1
+      run.updatedAt = isoNow(runtime)
+      saveRecipeRun(runtime.dataDir, run)
+    } catch (error) {
+      if (runtime.signal?.aborted || error?.code === 'recipe_cancelled' || error?.name === 'AbortError') {
+        cancelRecipeRun(run, step.id, runtime)
+        saveRecipeRun(runtime.dataDir, run)
+        return run
+      }
+      const code = typeof error?.code === 'string' && error.code !== '' ? error.code : 'recipe_step_failed'
+      const message = String(error instanceof Error ? error.message : error).slice(0, 500)
+      const errorRecord = { code, message }
+      const onFail = step.on_fail === 'skip' ? 'skip' : 'abort'
+      run.states[step.id] = { status: 'failed', attempts, error: errorRecord, updatedAt: isoNow(runtime) }
+      if (onFail === 'skip') {
+        const skippedOutput = { skipped: true, error: errorRecord }
+        run.states[step.id].skipped = true
+        run.outputs[step.id] = skippedOutput
+        run.stepIndex += 1
+        run.updatedAt = isoNow(runtime)
+        saveRecipeRun(runtime.dataDir, run)
+        continue
+      }
+      run.status = 'failed'
+      run.result = { status: 'failed', failedStep: step.id, error: errorRecord }
+      run.updatedAt = isoNow(runtime)
+      saveRecipeRun(runtime.dataDir, run)
+      return run
+    }
+  }
+  run.status = 'completed'
+  run.waitingStepId = null
+  run.dueAt = null
+  run.waitingTimeoutAt = null
+  run.result = { status: 'completed', step_outputs: run.outputs }
+  run.updatedAt = isoNow(runtime)
+  saveRecipeRun(runtime.dataDir, run)
+  return run
+}
+
+function collectRecipeArtifacts(run) {
+  const artifacts = []
+  for (const step of run.steps ?? []) {
+    const state = run.states?.[step.id]
+    if (!state || state.status !== 'success' || !state.output || typeof state.output !== 'object') continue
+    const output = state.output
+    if (output.document && typeof output.document === 'object' && output.document.id) {
+      artifacts.push({ stepId: step.id, kind: 'document', id: output.document.id, revision: output.document.revision ?? null })
+    }
+    if (output.artifact && typeof output.artifact === 'object' && output.artifact.id) {
+      artifacts.push({ stepId: step.id, kind: 'artifact', id: output.artifact.id, revision: output.artifact.revision ?? null })
+    }
+    if (typeof output.path === 'string' && output.path !== '') {
+      artifacts.push({ stepId: step.id, kind: 'file', id: output.path, revision: output.bytes ?? null, ...(output.format ? { format: output.format } : {}) })
+    }
+  }
+  return artifacts
+}
+
+function publicRecipeRun(run) {
+  return { ...run, artifacts: collectRecipeArtifacts(run) }
+}
+
+export function listRecipeRuns(dataDirOrRuntime) {
+  const dataDir = typeof dataDirOrRuntime === 'string' ? dataDirOrRuntime : dataDirOrRuntime?.dataDir
+  const rows = []
+  for (const id of listRecipeRunIds(dataDir)) {
+    try {
+      const run = loadRecipeRun(dataDir, id)
+      rows.push({
+        runId: run.runId, recipeId: run.recipeId ?? '', caseId: run.caseId ?? '', status: run.status,
+        waitingStepId: run.waitingStepId ?? null, stepIndex: run.stepIndex ?? 0, stepCount: run.steps?.length ?? 0,
+        createdAt: run.createdAt ?? null, updatedAt: run.updatedAt ?? null,
+      })
+    } catch { /* 损坏记录不阻塞清单 */ }
+  }
+  rows.sort((a, b) => String(b.updatedAt ?? '').localeCompare(String(a.updatedAt ?? '')))
+  return rows
+}
+
+/**
+ * 运行一条本地配方到等待点或终态：逐步执行、每步落盘；gate/wait 挂起待人控 resume，
+ * delay 按持久 dueAt 定时续跑；局部失败只重做该步（已成功步骤输出/产物按 ID/revision 复用）。
+ */
+export async function runLocalRecipeSteps(input = {}, options = {}) {
+  const runtimeBase = normalizeStepRuntime(options)
+  if (!runtimeBase.dataDir) throw recipeStepError('recipe_data_dir_missing', '配方数据目录未配置（JUSCITE_DATA_DIR）')
+  const steps = validateLocalRecipeSteps(input?.steps)
+  const runId = input?.runId === undefined || String(input.runId).trim() === '' ? 'run-' + randomUUID() : assertRecipeRunId(input.runId)
+  if (loadRecipeRun(runtimeBase.dataDir, runId) !== null) throw recipeStepError('recipe_run_exists', `配方运行已存在: ${runId}`, { runId, httpStatus: 409 })
+  const defaultReadTools = Object.keys(RECIPE_TOOL_TABLE).filter((tool) => RECIPE_TOOL_TABLE[tool] === 'read')
+  const recipeToolsRaw = input?.recipeTools ?? input?.recipe?.leaf?.tools
+  const recipeTools = Array.isArray(recipeToolsRaw) ? recipeToolsRaw.map(String) : defaultReadTools
+  const enabledTools = input?.enabledTools === undefined ? defaultReadTools : (Array.isArray(input.enabledTools) ? input.enabledTools.map(String) : input.enabledTools)
+  const inputs = input?.inputs === undefined ? {} : input.inputs
+  if (inputs === null || typeof inputs !== 'object' || Array.isArray(inputs)) throw recipeStepError('recipe_inputs_invalid', 'inputs 必须是普通对象')
+  const now = isoNow(runtimeBase)
+  const run = {
+    version: RECIPE_RUN_FILE_VERSION,
+    runId,
+    recipeId: typeof input?.recipeId === 'string' ? input.recipeId.trim() : (typeof input?.recipe?.id === 'string' ? input.recipe.id.trim() : ''),
+    caseId: typeof input?.caseId === 'string' ? input.caseId.trim() : '',
+    threadId: typeof input?.threadId === 'string' ? input.threadId.trim() : '',
+    turnId: typeof input?.turnId === 'string' ? input.turnId.trim() : '',
+    callId: typeof input?.callId === 'string' ? input.callId.trim() : '',
+    status: 'running',
+    steps,
+    stepIndex: 0,
+    states: {},
+    outputs: {},
+    lastOutput: null,
+    skipNext: false,
+    skipUntil: null,
+    waitingStepId: null,
+    waitingTimeoutAt: null,
+    dueAt: null,
+    result: null,
+    inputs,
+    recipeTools,
+    enabledTools,
+    createdAt: now,
+    updatedAt: now,
+  }
+  saveRecipeRun(runtimeBase.dataDir, run)
+  const signal = input?.signal
+  const runtime = signal ? Object.assign(Object.create(runtimeBase), { signal }) : runtimeBase
+  const finished = await advanceRecipeRun(run, runtime)
+  return publicRecipeRun(finished)
+}
+
+/**
+ * 人控 resume：gate {approved,comment} / wait {confirmed,comment}；错误 step_id 不推进；
+ * {cancel:true} 取消终止后续步保已成功产物；{retry:true} 只重做失败步骤（成功产物复用）。
+ */
+export async function resumeLocalRecipeStep({ runId, stepId, decision, signal } = {}, options = {}) {
+  const runtimeBase = normalizeStepRuntime(options)
+  if (!runtimeBase.dataDir) throw recipeStepError('recipe_data_dir_missing', '配方数据目录未配置（JUSCITE_DATA_DIR）')
+  const runtime = signal ? Object.assign(Object.create(runtimeBase), { signal }) : runtimeBase
+  const id = assertRecipeRunId(runId)
+  const run = loadRecipeRun(runtime.dataDir, id)
+  if (!run) return { ok: false, httpStatus: 404, code: 'recipe_run_not_found', error: `配方运行不存在: ${id}` }
+  const decisionObj = decision && typeof decision === 'object' && !Array.isArray(decision) ? decision : {}
+  if (decisionObj.cancel === true || decision === 'cancel') {
+    if (['completed', 'failed', 'rejected', 'cancelled'].includes(run.status)) return { ok: true, run: publicRecipeRun(run) }
+    cancelRecipeRun(run, run.waitingStepId ?? run.steps[run.stepIndex]?.id ?? null, runtime)
+    saveRecipeRun(runtime.dataDir, run)
+    return { ok: true, run: publicRecipeRun(run) }
+  }
+  if (decisionObj.retry === true) {
+    if (run.status !== 'failed') return { ok: false, httpStatus: 409, code: 'recipe_step_not_retryable', error: `运行状态 ${run.status} 不可重试` }
+    const failedStep = run.result?.failedStep ?? run.steps[run.stepIndex]?.id ?? null
+    if (stepId !== undefined && stepId !== null && String(stepId).trim() !== '' && String(stepId) !== String(failedStep)) {
+      return { ok: false, httpStatus: 409, code: 'recipe_step_not_waiting', waitingStepId: failedStep, failedStep, error: `step_id 不匹配当前失败步骤（失败 ${failedStep}）` }
+    }
+    if (failedStep && run.states[failedStep]) run.states[failedStep] = { ...run.states[failedStep], status: 'pending' }
+    run.status = 'running'
+    run.result = null
+    run.waitingStepId = null
+    run.updatedAt = isoNow(runtime)
+    saveRecipeRun(runtime.dataDir, run)
+    await advanceRecipeRun(run, runtime)
+    return { ok: true, run: publicRecipeRun(run) }
+  }
+  const waitingStepId = run.waitingStepId
+  const waitingStep = waitingStepId ? run.steps.find((step) => step.id === waitingStepId) : null
+  if (!waitingStep) return { ok: false, httpStatus: 409, code: 'recipe_step_not_waiting', waitingStepId: null, error: '当前没有等待中的步骤' }
+  if (waitingStep.type === 'gate') {
+    const verdict = resumeGateStep(run, stepId, decision, runtime)
+    if (!verdict.ok) {
+      return { ok: false, httpStatus: 409, code: verdict.code, waitingStepId: run.waitingStepId ?? null, error: verdict.code === 'recipe_step_not_waiting' ? `step_id 不匹配当前等待步骤（等待 ${run.waitingStepId}）` : 'decision 非法：gate 需要 {approved: boolean}' }
+    }
+    run.stepIndex += 1
+    run.updatedAt = isoNow(runtime)
+    if (run.status === 'rejected') { saveRecipeRun(runtime.dataDir, run); return { ok: true, run: publicRecipeRun(run), approved: verdict.approved } }
+    saveRecipeRun(runtime.dataDir, run)
+    await advanceRecipeRun(run, runtime)
+    return { ok: true, run: publicRecipeRun(run), approved: verdict.approved }
+  }
+  if (waitingStep.type === 'wait') {
+    const verdict = resumeWaitStep(run, stepId, decision, runtime)
+    if (!verdict.ok) {
+      return { ok: false, httpStatus: 409, code: verdict.code, waitingStepId: run.waitingStepId ?? null, error: verdict.code === 'recipe_step_not_waiting' ? `step_id 不匹配当前等待步骤（等待 ${run.waitingStepId}）` : 'decision 非法：wait 需要 {confirmed: true}' }
+    }
+    runtime.clearTimer(`wait:${run.runId}:${waitingStepId}`)
+    run.stepIndex += 1
+    run.updatedAt = isoNow(runtime)
+    saveRecipeRun(runtime.dataDir, run)
+    await advanceRecipeRun(run, runtime)
+    return { ok: true, run: publicRecipeRun(run) }
+  }
+  return { ok: false, httpStatus: 409, code: 'recipe_step_not_resumable', waitingStepId, error: `等待步骤 ${waitingStepId} 类型 ${waitingStep.type} 不支持 resume` }
+}
+
+/** 重启恢复：扫未决 run 文件，delay/wait 重新 arm 到期定时器；running 中断只重做当前步。 */
+function recoverRecipeRuns(runtime) {
+  if (!runtime.dataDir || runtime.disposed) return
+  for (const id of listRecipeRunIds(runtime.dataDir)) {
+    let run
+    try { run = loadRecipeRun(runtime.dataDir, id) } catch { continue }
+    if (!run) continue
+    if (run.status === 'waiting_delay' && run.waitingStepId) {
+      const state = run.states?.[run.waitingStepId]
+      armRecipeDelay(run.runId, run.waitingStepId, state?.dueAt ?? run.dueAt ?? runtime.clock(), runtime)
+    } else if (run.status === 'waiting_event' && run.waitingStepId) {
+      const state = run.states?.[run.waitingStepId]
+      const timeoutAt = state?.timeoutAt ?? run.waitingTimeoutAt ?? runtime.clock()
+      runtime.armTimer(`wait:${run.runId}:${run.waitingStepId}`, () => {
+        void expireRecipeWait(run.runId, run.waitingStepId, runtime).catch((error) => failRunFromTimer(runtime.dataDir, run.runId, run.waitingStepId, error))
+      }, Math.max(0, timeoutAt - runtime.clock()))
+    } else if (run.status === 'running') {
+      const step = run.steps[run.stepIndex]
+      if (!step) continue
+      const state = run.states?.[step.id]
+      if (state && ['success', 'skipped', 'timeout', 'rejected'].includes(state.status)) run.stepIndex += 1
+      else if (state && state.status === 'waiting') continue
+      else if (state) run.states[step.id] = { ...state, status: 'pending' }
+      const nextIndex = run.stepIndex
+      const nextStep = run.steps[nextIndex]
+      if (!nextStep) { run.status = 'completed'; run.result = { status: 'completed', step_outputs: run.outputs }; saveRecipeRun(runtime.dataDir, run); continue }
+      saveRecipeRun(runtime.dataDir, run)
+      runtime.armTimer(`recover:${run.runId}`, () => {
+        void advanceRecipeRun(run, runtime).catch((error) => failRunFromTimer(runtime.dataDir, run.runId, nextStep.id, error))
+      }, 0)
+    }
+  }
+}
+
+/**
+ * 本地配方步骤执行器工厂：持有 dataDir 下的 run 文件与在途 delay/wait 定时器；
+ * dispose 清理全部定时器（workspace apply 挂在 ctx.effect）。
+ */
+export function createRecipeStepRunner(options = {}) {
+  const runtime = createStepRuntime(options)
+  runtime.__recipeStepRuntime = true
+  if (!runtime.dataDir) throw recipeStepError('recipe_data_dir_missing', '配方数据目录未配置（JUSCITE_DATA_DIR）')
+  const runner = {
+    runtime,
+    run(input = {}) { return runLocalRecipeSteps(input, runtime) },
+    resume(args = {}) { return resumeLocalRecipeStep(args, runtime) },
+    get(runId) { const run = loadRecipeRun(runtime.dataDir, runId); return run ? publicRecipeRun(run) : null },
+    list() { return listRecipeRuns(runtime) },
+    dispose() {
+      runtime.disposed = true
+      runtime.clearAllTimers()
+    },
+    timerCount() { return runtime.timers.size },
+  }
+  recoverRecipeRuns(runtime)
+  return runner
 }

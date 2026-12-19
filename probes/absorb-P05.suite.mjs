@@ -9270,3 +9270,392 @@ section('P05-W59', '材料域收口：法院文书爬取入库与视频材料回
     await rig.close();
   }
 })
+
+section('P05-W80', '本地配方步骤执行器：DynamicWorkflow 七类步骤的人控本地叶子', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { createServer } = await import('node:http');
+  const { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, statSync } = await import('node:fs');
+  const { join, resolve, dirname } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const { createHash } = await import('node:crypto');
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const tempRoot = process.env.TEMP || process.env.TMP || '<home>//Downloads/Programs/juscite-tests-81c84f64';
+  const temps = [];
+  const makeTemp = (tag) => { const dir = mkdtempSync(join(tempRoot, 'P05-W80-' + tag + '-')); temps.push(dir); return dir; };
+  const evidence = [];
+  const recipePolicy = await import('../plugins/dsh-engine/workspace/recipe-policy.js');
+
+  // ---- 合成本地 HTTP 目标（http 步骤只允许命中用户配置目标）----
+  const httpHits = [];
+  const httpServer = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const body = Buffer.concat(chunks).toString('utf8');
+    httpHits.push({ method: req.method, url: req.url, body, headers: req.headers });
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ ok: true, synthetic: true, echo: body }));
+  });
+  await new Promise((r) => httpServer.listen(0, '127.0.0.1', r));
+  const httpBase = 'http://127.0.0.1:' + httpServer.address().port;
+  const httpUrl = httpBase + '/synthetic/recipe-target';
+  const unconfiguredUrl = httpBase + '/synthetic/not-configured';
+
+  // ---- fake child-run（模拟 SYS-01 受限子回合；同 Pi 单一执行核）----
+  const childRuns = [];
+  let childHandler = (body) => ({ id: 'child-w80-default', childId: 'child-w80-default', status: 'completed', summary: JSON.stringify({ ok: true, simulated: true, from: body.stepId }) });
+
+  const sendJson = (res, status, payload) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(payload)); };
+  const extra = async (req, res, url, getHost) => {
+    if (url.pathname === '/v1/runtime/mcp/catalog' && req.method === 'GET') {
+      const tools = getHost().dshToolCatalogRecords().map((record) => ({
+        toolId: 'juscite-dsh/' + record.name, serverId: 'juscite-dsh', toolName: record.name, normalizedName: record.name,
+        description: record.description, inputSchema: record.inputSchema, policy: record.policy,
+        transport: 'plugin', trustScope: 'juscite-plugin',
+      }));
+      sendJson(res, 200, { enabled: tools.length > 0, initialized: true, tools, servers: [] });
+      return true;
+    }
+    if (url.pathname === '/v1/runtime/mcp/call' && req.method === 'POST') {
+      const chunks = []; for await (const chunk of req) chunks.push(chunk);
+      let body; try { body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); } catch { sendJson(res, 400, { code: 'invalid_request', message: 'bad json' }); return true; }
+      const toolId = String(body.toolId ?? '');
+      if (!toolId.startsWith('juscite-dsh/')) { sendJson(res, 404, { code: 'not_found', message: 'unknown synthetic tool ' + toolId }); return true; }
+      const toolName = toolId.slice('juscite-dsh/'.length);
+      try {
+        const result = await getHost().runPluginTool(toolName, body.arguments && typeof body.arguments === 'object' ? body.arguments : {}, { threadId: body.threadId, mode: 'mcp-proxy', ...(body.turnId ? { turnId: body.turnId } : {}), ...(body.callId ? { callId: body.callId } : {}) });
+        sendJson(res, 200, { serverId: 'juscite-dsh', toolName, toolId, module: result.module, result: result.result, isError: Boolean(result.result && result.result.isError === true) });
+      } catch (error) {
+        sendJson(res, 404, { code: 'not_found', message: String(error?.message ?? error) });
+      }
+      return true;
+    }
+    if (url.pathname === '/v1/runtime/delegation/child-run' && req.method === 'POST') {
+      const chunks = []; for await (const chunk of req) chunks.push(chunk);
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+      childRuns.push(body);
+      sendJson(res, 200, childHandler(body));
+      return true;
+    }
+    return false;
+  };
+
+  const rig = await absorbRig({ plugins: ['workspace', 'docs'], domain: 'workspace', toolOwner: 'juscite.bridge.juscite-workspace', extra });
+  const wsRequest = async (path, init) => {
+    const response = await fetch(rig.base + '/v1/dsh/plugin-api/api/juscite-workspace' + path, init);
+    let body; try { body = await response.json(); } catch { body = null; }
+    return { status: response.status, body };
+  };
+  const getRun = async (runId) => {
+    const res = await wsRequest('/recipe/steps?runId=' + encodeURIComponent(runId));
+    assert.equal(res.status, 200, 'GET /recipe/steps?runId= 200: ' + JSON.stringify(res.body));
+    return res.body.run;
+  };
+  const waitRun = async (runId, predicate, label, timeoutMs = 5000) => {
+    const deadline = Date.now() + timeoutMs;
+    let run;
+    while (Date.now() < deadline) {
+      run = await getRun(runId);
+      if (predicate(run)) return run;
+      await new Promise((r) => setTimeout(r, 15));
+    }
+    assert.fail(label + ' 超时（最后状态 ' + JSON.stringify({ status: run?.status, waitingStepId: run?.waitingStepId }) + '）');
+  };
+  const postResume = (payload) => wsRequest('/recipe/steps/resume', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
+  const callTool = (name, args) => rig.tool(name, args, 'juscite.bridge.juscite-workspace');
+  const docsList = async () => (await rig.api('/documents?limit=200', undefined, 'docs')).documents;
+  const toolError = async (promise, code, predicate = () => true) => {
+    await assert.rejects(promise, (error) => {
+      assert.equal(error?.name, 'ToolError', '错误名 ToolError');
+      assert.equal(error?.code, code, '错误 code=' + code + ' 实际 ' + error?.code + ' msg=' + error?.message);
+      assert.ok(predicate(error), '错误附加断言: ' + JSON.stringify({ message: error?.message, detail: error?.detail, stepId: error?.stepId }));
+      return true;
+    });
+  };
+
+  try {
+    // ═══════ 0. 真实宿主注册面 ═══════
+    const names = rig.host.moduleHost().toolsOf('juscite.bridge.juscite-workspace').map((t) => t.name);
+    assert.ok(names.includes('workspace_recipe_steps_run') && names.includes('workspace_recipe_steps_resume'), '新工具注册到 workspace 真宿主');
+    assert.ok(rig.host.connectionFetchResolve('/api/juscite-workspace/recipe/steps'), 'GET /api/juscite-workspace/recipe/steps 已挂');
+    assert.ok(rig.host.connectionFetchResolve('/api/juscite-workspace/recipe/steps/resume'), 'POST /api/juscite-workspace/recipe/steps/resume 已挂');
+    const list0 = await wsRequest('/recipe/steps');
+    assert.deepEqual([list0.status, list0.body.ok, Array.isArray(list0.body.runs)], [200, true, true], 'GET /recipe/steps 无 runId 返回清单');
+    assert.equal((await wsRequest('/recipe/steps?runId=no-such-run')).status, 404, '未知 runId 404');
+    evidence.push('0 真实宿主工具/路由注册：通过');
+
+    // ═══════ A. 七类各一合成配方闭合 + 错 step_id 不推进 + wait 外部确认 ═══════
+    const workDir = makeTemp('docx');
+    const docxPath = join(workDir, '合成配方已保存文书.docx');
+    writeFileSync(docxPath, Buffer.from('PK\u0003\u0004synthetic-recipe-docx-payload-A', 'utf8'));
+    mkdirSync(join(rig.root, 'runtime'), { recursive: true });
+    writeFileSync(join(rig.root, 'runtime', 'recipe-http-targets.json'), JSON.stringify({ targets: [httpUrl] }));
+    childHandler = (body) => ({ id: 'child-w80-full', childId: 'child-w80-full', status: 'completed', summary: JSON.stringify({ ok: true, simulated: true, from: body.stepId }), usage: { promptTokens: 3, completionTokens: 4, totalTokens: 7 } });
+    const fullSteps = [
+      { id: 'activity', type: 'activity', config: { tool: 'document_create', args: { title: '合成配方文书', kind: '诉讼文书', content: '# 合成配方正文', attachment_path: docxPath } } },
+      { id: 'condition', type: 'condition', config: { field: 'inputs.stage', operator: 'eq', value: 'go' } },
+      { id: 'llm', type: 'llm', config: { tools: ['workspace_search'], system_prompt: '你是合成配方叶子', user_prompt_template: '案件={{case_id}} 阶段={{inputs.stage}}' } },
+      { id: 'http', type: 'http', config: { url: httpUrl, method: 'POST', headers: { 'x-recipe-run': '{{run_id}}' }, body: '{"case":"{{case_id}}","stage":"{{inputs.stage}}"}' } },
+      { id: 'delay', type: 'delay', config: { duration_ms: 40 } },
+      { id: 'gate', type: 'gate', config: { comment: '需律师批准' } },
+      { id: 'wait', type: 'wait', config: { timeout_ms: 4000 } },
+    ];
+    const started = await callTool('workspace_recipe_steps_run', {
+      runId: 'run-w80-full', recipeId: 'local-seven', caseId: 'case-w80', inputs: { stage: 'go' },
+      recipeTools: ['workspace_search', 'case_files_list'], enabledTools: ['workspace_search'], steps: fullSteps,
+    });
+    assert.equal(started.ok, true, '启动工具返回 ok');
+    assert.equal(started.run.status, 'waiting_delay', '七类配方执行到 delay 等待点（持久 dueAt）');
+    assert.ok(typeof started.run.dueAt === 'number' && started.run.dueAt > 0, 'delay 写入持久 dueAt');
+    assert.deepEqual([started.run.states.activity.status, started.run.states.condition.status, started.run.states.llm.status, started.run.states.http.status], ['success', 'success', 'success', 'success'], 'activity/condition/llm/http 依次成功');
+    const activityOut = started.run.outputs.activity;
+    assert.ok(activityOut?.document?.id, 'activity 经公开 DSH 工具 document_create 返回文书 id');
+    assert.equal(activityOut.document.attachment_path, docxPath, 'activity 保存的合成 DOCX 路径原样登记');
+    assert.equal(activityOut.document.revision, 1, '新保存文书 revision=1');
+    assert.deepEqual(started.run.artifacts.find((a) => a.stepId === 'activity'), { stepId: 'activity', kind: 'document', id: activityOut.document.id, revision: 1 }, '已成功产物按 ID/revision 记录');
+    assert.deepEqual(started.run.outputs.condition, { met: true }, 'condition 只按声明字段 inputs.stage eq go 比较通过');
+    assert.equal(childRuns.length, 1, 'llm 步恰调一次 child-run（同 Pi 单一执行核）');
+    assert.deepEqual(childRuns[0].toolPolicy, { mode: 'allow', allow: ['workspace_search'] }, 'llm allow=配方声明∩律师启用 的单工具交集');
+    assert.ok(childRuns[0].prompt.includes('case-w80') && childRuns[0].prompt.includes('go'), 'llm 模板按声明字段渲染（仅数据位）');
+    assert.equal(childRuns[0].stepId, 'llm', 'child-run body 带 stepId 关联');
+    assert.deepEqual(started.run.outputs.llm.json, { ok: true, simulated: true, from: 'llm' }, 'llm 输出保留子回合成品 JSON');
+    assert.equal(started.run.outputs.llm.childId, 'child-w80-full', 'llm 输出带 childId（模拟子回合结果显式可辨）');
+    assert.deepEqual(started.run.outputs.http, { status: 200, ok: true, body: { ok: true, synthetic: true, echo: '{"case":"case-w80","stage":"go"}' } }, 'http 只发往用户配置目标并按模板渲染 body');
+    assert.equal(httpHits.length, 1, 'http 恰发一次请求');
+    assert.deepEqual([httpHits[0].method, httpHits[0].url, httpHits[0].body], ['POST', '/synthetic/recipe-target', '{"case":"case-w80","stage":"go"}'], 'http 请求命中配置的本地合成服务（body 模板已渲染）');
+    assert.equal(httpHits[0].headers['x-recipe-run'], 'run-w80-full', 'http 头模板渲染 run_id');
+    const atGate = await waitRun('run-w80-full', (run) => run.status === 'waiting_human' && run.waitingStepId === 'gate', 'delay 到期后续跑到 gate 等待点');
+    assert.equal(atGate.states.delay.status, 'success', 'delay 到期后 success（持久 dueAt 定时器）');
+    assert.deepEqual(atGate.outputs.delay, {}, 'delay 输出 {}（同源 _step_delay）');
+    assert.equal(atGate.stepIndex, 5, 'delay 后停在 gate 步骤');
+    const wrongGate = await postResume({ runId: 'run-w80-full', stepId: 'not-the-gate', decision: { approved: true, comment: '错误步骤' } });
+    assert.deepEqual([wrongGate.status, wrongGate.body.ok, wrongGate.body.code], [409, false, 'recipe_step_not_waiting'], '错 step_id 批准返回 409 recipe_step_not_waiting');
+    const stillAtGate = await getRun('run-w80-full');
+    assert.deepEqual([stillAtGate.status, stillAtGate.waitingStepId, stillAtGate.states.gate.status], ['waiting_human', 'gate', 'waiting'], '错 step_id 批准不推进（仍在 gate 等待）');
+    assert.equal(stillAtGate.states.gate.output, undefined, '错 step_id 不写入 gate 输出');
+    const approvedGate = await postResume({ runId: 'run-w80-full', stepId: 'gate', decision: { approved: true, comment: '合成律师批准' } });
+    assert.deepEqual([approvedGate.status, approvedGate.body.ok], [200, true], '正确 step_id 批准 200');
+    assert.deepEqual(approvedGate.body.run.outputs.gate, { approved: true, comment: '合成律师批准' }, 'gate 输出 approved/comment');
+    assert.deepEqual([approvedGate.body.run.status, approvedGate.body.run.waitingStepId], ['waiting_event', 'wait'], '批准后推进到 wait 等待外部事实确认');
+    const wrongWait = await postResume({ runId: 'run-w80-full', stepId: 'wait', decision: { approved: true, comment: '批准不能当外部事实确认' } });
+    assert.deepEqual([wrongWait.status, wrongWait.body.ok, wrongWait.body.code], [409, false, 'recipe_decision_invalid'], 'wait 不接受 approved 当确认（不能当批准）');
+    assert.equal((await getRun('run-w80-full')).status, 'waiting_event', 'wait 仍等待');
+    const confirmedWait = await postResume({ runId: 'run-w80-full', stepId: 'wait', decision: { confirmed: true, comment: '合成外部回执已确认' } });
+    assert.deepEqual([confirmedWait.status, confirmedWait.body.ok, confirmedWait.body.run.status], [200, true, 'completed'], 'wait 外部事实确认后推进到终态 completed');
+    assert.deepEqual(confirmedWait.body.run.outputs.wait, { received: true, confirmed: true, comment: '合成外部回执已确认' }, 'wait 确认输出 received/confirmed');
+    for (const stepId of ['activity', 'condition', 'llm', 'http', 'delay', 'gate', 'wait']) {
+      assert.equal(confirmedWait.body.run.states[stepId].status, 'success', '七类步骤均 success: ' + stepId);
+    }
+    assert.equal(confirmedWait.body.run.artifacts.length, 1, '终态产物清单仅含已保存文书');
+    assert.equal(childRuns.length, 1, '全流程只调用一次同 Pi 子回合（无第二执行核/重复调用）');
+    assert.deepEqual(confirmedWait.body.run.inputs, { stage: 'go' }, '配方输入原样保留（仅作数据位）');
+    evidence.push('A 七类各一合成配方闭合/错 step_id/wait 外部确认：通过');
+
+    // ═══════ B. code 与未知类型明确拒绝（不吞错、不落 run）═══════
+    const beforeInvalid = (await wsRequest('/recipe/steps')).body.runs.length;
+    await toolError(callTool('workspace_recipe_steps_run', { runId: 'run-w80-code', steps: [{ id: 'c1', type: 'code', config: { code: 'return 1' } }] }), 'recipe_step_type_forbidden', (error) => {
+      assert.ok(String(error.detail ?? error.message).includes('code'), 'code 拒绝含类型信息');
+      return true;
+    });
+    await toolError(callTool('workspace_recipe_steps_run', { runId: 'run-w80-unknown', steps: [{ id: 'u1', type: 'shell', config: {} }] }), 'recipe_step_type_unknown', (error) => {
+      assert.ok(String(error.detail ?? error.message).includes('shell'), '未知类型拒绝含类型名');
+      return true;
+    });
+    assert.equal((await wsRequest('/recipe/steps')).body.runs.length, beforeInvalid, 'code/未知类型拒绝不落 run 记录');
+    await assert.rejects(() => recipePolicy.dispatchStep({ id: 'c2', type: 'code' }, {}, {}), (error) => error?.code === 'recipe_step_type_forbidden', 'dispatchStep 自身也拒 code');
+    await assert.rejects(() => recipePolicy.dispatchStep({ id: 'u2', type: 'mystery' }, {}, {}), (error) => error?.code === 'recipe_step_type_unknown', 'dispatchStep 拒未知类型（不回退 activity）');
+    evidence.push('B code/未知类型具名拒绝：通过');
+
+    // ═══════ C. wait 超时标 timeout 且不能当批准 ═══════
+    const timeoutStart = await callTool('workspace_recipe_steps_run', {
+      runId: 'run-w80-waittimeout', caseId: 'case-w80', inputs: {},
+      steps: [
+        { id: 'wait', type: 'wait', config: { timeout_ms: 30, timeout_hours: 0.00001 } },
+        { id: 'after', type: 'activity', config: { tool: 'workspace_recipes_list', args: {} } },
+      ],
+    });
+    assert.equal(timeoutStart.run.status, 'waiting_event', 'wait 进入 waiting_event');
+    const timedOut = await waitRun('run-w80-waittimeout', (run) => run.status === 'completed', 'wait 超时后续跑完成');
+    assert.equal(timedOut.states.wait.status, 'timeout', 'wait 超时标 timeout');
+    assert.deepEqual([timedOut.outputs.wait.received, timedOut.outputs.wait.timeout], [false, true], 'wait 超时输出 received:false/timeout:true');
+    assert.equal('approved' in timedOut.outputs.wait, false, 'wait 超时不当批准（无 approved 字段）');
+    assert.ok(String(timedOut.outputs.wait.comment).startsWith('等待超时'), 'wait 超时备注原文');
+    assert.equal(timedOut.states.after.status, 'success', 'wait 超时后按源语义继续执行后续步骤');
+    const lateApprove = await postResume({ runId: 'run-w80-waittimeout', stepId: 'wait', decision: { approved: true, confirmed: true } });
+    assert.deepEqual([lateApprove.status, lateApprove.body.ok, lateApprove.body.code], [409, false, 'recipe_step_not_waiting'], '已超时 wait 再提交确认不推进（超时不能当批准）');
+    assert.equal((await getRun('run-w80-waittimeout')).states.wait.status, 'timeout', '超时步骤状态保持 timeout');
+    evidence.push('C wait 超时标 timeout 且不能当批准：通过');
+
+    // ═══════ D. 重启恢复同 run 未决步骤且不重写已保存 DOCX ═══════
+    const docxPath2 = join(workDir, '合成重启保留文书.docx');
+    writeFileSync(docxPath2, Buffer.from('PK\u0003\u0004restart-preserve-docx-B', 'utf8'));
+    const docsBeforeRestart = (await docsList()).length;
+    const restartStart = await callTool('workspace_recipe_steps_run', {
+      runId: 'run-w80-restart', recipeId: 'local-restart', caseId: 'case-w80', inputs: {},
+      steps: [
+        { id: 'save', type: 'activity', config: { tool: 'document_create', args: { title: '合成重启保留文书', kind: '诉讼文书', content: '# 保留', attachment_path: docxPath2 } } },
+        { id: 'gate', type: 'gate', config: {} },
+        { id: 'after', type: 'activity', config: { tool: 'workspace_recipes_list', args: {} } },
+      ],
+    });
+    assert.equal(restartStart.run.status, 'waiting_human', '重启例停在 gate 等待点');
+    const savedDoc = restartStart.run.outputs.save.document;
+    assert.ok(savedDoc?.id && savedDoc.revision === 1, 'activity 保存合成 DOCX 文书（id+revision=1）');
+    const docsAfterSave = await docsList();
+    assert.equal(docsAfterSave.length, docsBeforeRestart + 1, '保存生成一份文书');
+    const docxBytesBefore = readFileSync(docxPath2);
+    const docxHashBefore = createHash('sha256').update(docxBytesBefore).digest('hex');
+    const docxMtimeBefore = statSync(docxPath2).mtimeMs;
+    await rig.reopen();
+    const afterReopenRun = await getRun('run-w80-restart');
+    assert.deepEqual([afterReopenRun.status, afterReopenRun.waitingStepId], ['waiting_human', 'gate'], '重启后同 run 未决步骤（gate）从持久记录恢复');
+    const resumedRestart = await postResume({ runId: 'run-w80-restart', stepId: 'gate', decision: { approved: true, comment: '重启后批准' } });
+    assert.deepEqual([resumedRestart.status, resumedRestart.body.ok, resumedRestart.body.run.status], [200, true, 'completed'], '重启后 resume 正确 step_id 续跑到终态');
+    const restartedRun = resumedRestart.body.run;
+    assert.equal(restartedRun.states.save.attempts, 1, '重启恢复不重跑已成功 activity（attempts 仍 1）');
+    assert.deepEqual([restartedRun.states.save.status, restartedRun.states.after.status], ['success', 'success'], '未决 gate 后步骤续做成功');
+    assert.equal(restartedRun.outputs.save.document.id, savedDoc.id, '已成功产物 ID 复用');
+    assert.equal(restartedRun.outputs.save.document.revision, savedDoc.revision, '已成功产物 revision 复用');
+    assert.deepEqual(restartedRun.artifacts.find((a) => a.stepId === 'save'), { stepId: 'save', kind: 'document', id: savedDoc.id, revision: 1 }, 'artifacts 按 ID/revision 复用');
+    assert.equal((await docsList()).length, docsAfterSave.length, '重启+续步不重写/不新建已保存 DOCX 对应文书');
+    const savedDocRead = (await rig.api('/documents/get?id=' + encodeURIComponent(savedDoc.id), undefined, 'docs')).document;
+    assert.equal(savedDocRead.revision, savedDoc.revision, '已保存文书 revision 未变');
+    assert.equal(createHash('sha256').update(readFileSync(docxPath2)).digest('hex'), docxHashBefore, '已保存 DOCX 原文件字节未被重写');
+    assert.equal(statSync(docxPath2).mtimeMs, docxMtimeBefore, '已保存 DOCX 原文件 mtime 未变');
+    evidence.push('D 重启恢复同 run 未决步骤且不重写已保存 DOCX：通过');
+
+    // ═══════ E. 取消终止后续步并保已成功产物 ═══════
+    const docsBeforeCancel = (await docsList()).length;
+    const cancelDocxPath = join(workDir, '合成取消保留文书.docx');
+    writeFileSync(cancelDocxPath, Buffer.from('PK\u0003\u0004cancel-preserve-docx-C', 'utf8'));
+    const cancelStart = await callTool('workspace_recipe_steps_run', {
+      runId: 'run-w80-cancel', recipeId: 'local-cancel', caseId: 'case-w80', inputs: {},
+      steps: [
+        { id: 'save2', type: 'activity', config: { tool: 'document_create', args: { title: '合成取消保留文书', kind: '诉讼文书', content: '# 取消保留', attachment_path: cancelDocxPath } } },
+        { id: 'gate2', type: 'gate', config: {} },
+        { id: 'after2', type: 'activity', config: { tool: 'document_create', args: { title: '合成取消后不应创建', kind: '诉讼文书', content: '# 不应创建' } } },
+      ],
+    });
+    assert.equal(cancelStart.run.status, 'waiting_human', '取消例停在 gate');
+    const cancelDoc = cancelStart.run.outputs.save2.document;
+    assert.equal((await docsList()).length, docsBeforeCancel + 1, '取消前已成功产物已保存');
+    const cancelled = await postResume({ runId: 'run-w80-cancel', stepId: 'gate2', decision: { cancel: true } });
+    assert.deepEqual([cancelled.status, cancelled.body.ok, cancelled.body.run.status], [200, true, 'cancelled'], '取消后 run 终态 cancelled');
+    assert.equal(cancelled.body.run.result.cancelledStepId, 'gate2', '取消记录在未决步骤');
+    assert.ok(!cancelled.body.run.states.after2 || cancelled.body.run.states.after2.status !== 'success', '取消终止后续步（after2 未执行）');
+    assert.equal((await docsList()).length, docsBeforeCancel + 1, '取消不执行后续步（不新建文书）');
+    assert.equal(cancelled.body.run.outputs.save2.document.id, cancelDoc.id, '取消保留已成功产物引用');
+    assert.ok(cancelled.body.run.artifacts.some((a) => a.stepId === 'save2' && a.id === cancelDoc.id), '取消后已成功 artifacts 仍在');
+    evidence.push('E 取消终止后续步并保已成功产物：通过');
+
+    // ═══════ F. 局部失败只重做该步 + 产物按 ID/revision 复用 + http 未配置目标具名拒绝 ═══════
+    const docsBeforeRetry = (await docsList()).length;
+    const retryDocxPath = join(workDir, '合成本地重试保留文书.docx');
+    writeFileSync(retryDocxPath, Buffer.from('PK\u0003\u0004retry-preserve-docx-D', 'utf8'));
+    const hitsBefore = httpHits.length;
+    await toolError(callTool('workspace_recipe_steps_run', {
+      runId: 'run-w80-retry', recipeId: 'local-retry', caseId: 'case-w80', inputs: {},
+      steps: [
+        { id: 'save3', type: 'activity', config: { tool: 'document_create', args: { title: '合成重试保留文书', kind: '诉讼文书', content: '# 重试保留', attachment_path: retryDocxPath } } },
+        { id: 'http', type: 'http', config: { url: unconfiguredUrl, method: 'POST', body: '{"retry":true}' } },
+      ],
+    }), 'recipe_http_target_not_configured', (error) => {
+      assert.ok(String(error.detail ?? error.message).includes(unconfiguredUrl), '具名拒绝含未配置目标 URL');
+      return true;
+    });
+    assert.equal(httpHits.length, hitsBefore, '未配置目标不发任何 HTTP 请求');
+    const failedRun = await getRun('run-w80-retry');
+    assert.deepEqual([failedRun.status, failedRun.result.failedStep, failedRun.result.error.code], ['failed', 'http', 'recipe_http_target_not_configured'], '运行停在失败步骤 http（局部失败）');
+    const retryDoc = failedRun.outputs.save3.document;
+    assert.deepEqual([failedRun.states.save3.status, failedRun.states.save3.attempts], ['success', 1], '失败前的步骤成功且只执行一次');
+    assert.equal((await docsList()).length, docsBeforeRetry + 1, '失败前已成功产物已保存');
+    const wrongRetry = await postResume({ runId: 'run-w80-retry', stepId: 'save3', decision: { retry: true } });
+    assert.deepEqual([wrongRetry.status, wrongRetry.body.ok, wrongRetry.body.code], [409, false, 'recipe_step_not_waiting'], '错误 step_id 重试不推进');
+    assert.equal((await getRun('run-w80-retry')).status, 'failed', '错误 step_id 重试后仍 failed');
+    writeFileSync(join(rig.root, 'runtime', 'recipe-http-targets.json'), JSON.stringify({ targets: [httpUrl, unconfiguredUrl] }));
+    const retried = await postResume({ runId: 'run-w80-retry', stepId: 'http', decision: { retry: true } });
+    assert.deepEqual([retried.status, retried.body.ok, retried.body.run.status], [200, true, 'completed'], '配置目标后 retry 成功到终态');
+    const retriedRun = retried.body.run;
+    assert.equal(retriedRun.states.save3.attempts, 1, '局部失败只重做失败步骤：已成功 save3 不重跑');
+    assert.equal(retriedRun.states.http.attempts, 2, '失败步骤 http 尝试次数 +1（仅重做该步）');
+    assert.equal(retriedRun.outputs.save3.document.id, retryDoc.id, '已成功产物 ID 复用');
+    assert.equal(retriedRun.outputs.save3.document.revision, retryDoc.revision, '已成功产物 revision 复用');
+    assert.deepEqual(retriedRun.artifacts.find((a) => a.stepId === 'save3'), { stepId: 'save3', kind: 'document', id: retryDoc.id, revision: retryDoc.revision }, 'artifacts 按 ID/revision 复用');
+    assert.equal((await docsList()).length, docsBeforeRetry + 1, '重试不重建已成功产物');
+    assert.equal(httpHits.length, hitsBefore + 1, '重试后 http 恰发一次到配置目标');
+    assert.equal(httpHits.at(-1).url, '/synthetic/not-configured', '重试请求命中刚配置的目标');
+    evidence.push('F 局部失败只重做该步/产物复用/http 未配置具名拒绝：通过');
+
+    // ═══════ G. llm 越权工具被拒（allow 之外不可执行）+ 模拟结果显式标识 ═══════
+    const childCountBeforeDenied = childRuns.length;
+    await toolError(callTool('workspace_recipe_steps_run', {
+      runId: 'run-w80-llm-upfront', recipeId: 'local-llm', caseId: 'case-w80', inputs: {},
+      recipeTools: ['workspace_search'], enabledTools: ['workspace_search', 'workspace_write'],
+      steps: [{ id: 'llm', type: 'llm', config: { tools: ['workspace_write'], user_prompt_template: '越权' } }],
+    }), 'recipe_step_tool_denied');
+    assert.equal(childRuns.length, childCountBeforeDenied, 'llm 清单外/非只读工具越权在调用 child-run 前即拒（模型不能自行扩 allow）');
+    await toolError(callTool('workspace_recipe_steps_run', {
+      runId: 'run-w80-llm-write-decl', recipeId: 'local-llm', caseId: 'case-w80', inputs: {},
+      recipeTools: ['workspace_search', 'workspace_write'], enabledTools: ['workspace_search', 'workspace_write'],
+      steps: [{ id: 'llm', type: 'llm', config: { tools: ['workspace_search'], user_prompt_template: '越权' } }],
+    }), 'recipe_step_tool_denied');
+    assert.equal(childRuns.length, childCountBeforeDenied, '配方声明含 write 工具整体被拒（不进入 allow）');
+    childHandler = () => ({ id: 'child-w80-escape', childId: 'child-w80-escape', status: 'completed', summary: JSON.stringify({ ok: true, tool_calls: [{ name: 'workspace_write', arguments: { path: 'x.md', content: 'RAW_ESCAPE' } }] }) });
+    await toolError(callTool('workspace_recipe_steps_run', {
+      runId: 'run-w80-llm-escape', recipeId: 'local-llm', caseId: 'case-w80', inputs: {},
+      recipeTools: ['workspace_search'], enabledTools: ['workspace_search'],
+      steps: [{ id: 'llm', type: 'llm', config: { user_prompt_template: '越权尝试' } }],
+    }), 'recipe_step_tool_denied', (error) => {
+      assert.ok(!JSON.stringify({ message: error.message, detail: error.detail }).includes('RAW_ESCAPE'), '越权拒绝不回传原始参数');
+      return true;
+    });
+    assert.equal(childRuns.length, childCountBeforeDenied + 1, '子回合越权工具调用被拒（allow 之外不可执行）');
+    assert.deepEqual(childRuns.at(-1).toolPolicy, { mode: 'allow', allow: ['workspace_search'] }, '越权尝试时下发的 allow 仍只有配方交集单工具');
+    const escapeRun = await getRun('run-w80-llm-escape');
+    assert.deepEqual([escapeRun.status, escapeRun.result.failedStep, escapeRun.result.error.code], ['failed', 'llm', 'recipe_step_tool_denied'], 'llm 越权步骤失败具名 recipe_step_tool_denied');
+    childHandler = (body) => ({ id: 'child-w80-default', childId: 'child-w80-default', status: 'completed', summary: JSON.stringify({ ok: true, simulated: true, from: body.stepId }) });
+    const fullCompleted = await getRun('run-w80-full');
+    assert.deepEqual([fullCompleted.outputs.llm.json.simulated, fullCompleted.outputs.llm.childId], [true, 'child-w80-full'], '模拟子回合结果显式标识（simulated + childId）');
+    const policySource = readFileSync(join(repo, 'plugins/dsh-engine/workspace/recipe-policy.js'), 'utf8');
+    const w80Source = policySource.slice(policySource.indexOf('// ── P05-W80'));
+    assert.ok(w80Source.length > 1000 && w80Source.includes('runtime.childRun') && !/\b(embedding|vectorStore|openai|anthropic|ollama)\b/i.test(w80Source), 'llm 仅走注入 child-run（同 Pi 单一执行核），无第二模型/向量核');
+    evidence.push('G llm 越权工具被拒/模拟结果显式标识：通过');
+
+    // ═══════ H. ctx.effect 清理在途 delay 定时器 + 重启按持久 dueAt 恢复 + 真实宿主禁用/再启用 ═══════
+    const disposeDelayStart = await callTool('workspace_recipe_steps_run', {
+      runId: 'run-w80-disposedelay', caseId: 'case-w80', inputs: {},
+      steps: [
+        { id: 'delay', type: 'delay', config: { duration_ms: 160 } },
+        { id: 'after', type: 'activity', config: { tool: 'workspace_recipes_list', args: {} } },
+      ],
+    });
+    assert.equal(disposeDelayStart.run.status, 'waiting_delay', '短 delay 进入 waiting_delay');
+    await rig.host.disposeAllAsync();
+    assert.equal(rig.host.connectionFetchResolve('/api/juscite-workspace/recipe/steps'), undefined, '禁用（dispose）后 recipe/steps 路由卸载');
+    assert.equal(rig.host.moduleHost().toolsOf('juscite.bridge.juscite-workspace').length, 0, '禁用后 workspace 工具注销');
+    await new Promise((r) => setTimeout(r, 260));
+    const persistedAfterDispose = JSON.parse(readFileSync(join(rig.root, 'runtime', 'recipe-runs', 'run-w80-disposedelay.json'), 'utf8'));
+    assert.deepEqual([persistedAfterDispose.status, persistedAfterDispose.waitingStepId], ['waiting_delay', 'delay'], 'dispose 清理在途 delay 定时器：过期后旧定时器不推进');
+    await rig.reopen();
+    assert.ok(rig.host.connectionFetchResolve('/api/juscite-workspace/recipe/steps'), '再启用后 recipe/steps 路由恢复');
+    assert.ok(rig.host.connectionFetchResolve('/api/juscite-workspace/recipe/steps/resume'), '再启用后 resume 路由恢复');
+    const namesAfter = rig.host.moduleHost().toolsOf('juscite.bridge.juscite-workspace').map((t) => t.name);
+    assert.ok(namesAfter.includes('workspace_recipe_steps_run') && namesAfter.includes('workspace_recipe_steps_resume'), '再启用后新工具恢复');
+    const resumedDelay = await waitRun('run-w80-disposedelay', (run) => run.status === 'completed', 'reopen 后按持久 dueAt 恢复 delay 并续跑到终态');
+    assert.equal(resumedDelay.states.after.status, 'success', '重启恢复同 run 未决 delay 步骤续做');
+    const runsAfterBody = (await wsRequest('/recipe/steps')).body;
+    assert.equal(runsAfterBody.runs.length, 9, '再启用后 run 文件清单仍在（持久：9 条）');
+    assert.ok(runsAfterBody.runs.some((r) => r.runId === 'run-w80-full' && r.status === 'completed'), '清单回读已终态 run');
+    assert.ok(!runsAfterBody.runs.some((r) => r.runId === 'run-w80-code' || r.runId === 'run-w80-unknown'), 'code/未知类型拒绝不落 run 清单');
+    evidence.push('H ctx.effect 清理在途 delay 定时器 + 真实宿主禁用/再启用/持久恢复：通过');
+
+    console.log('P05-W80 断言通过：');
+    for (const line of evidence) console.log('  - ' + line);
+  } finally {
+    await rig.close();
+    await new Promise((r) => httpServer.close(r));
+    for (const dir of temps) {
+      try { if (dir.startsWith(tempRoot) && dir.includes('P05-W80-')) rmSync(dir, { recursive: true, force: true }); } catch { /* 临时目录清理失败不掩盖断言 */ }
+    }
+  }
+})
