@@ -22735,3 +22735,185 @@ section('P13-W179', '课件画布（V7 课件半边：画布包装模块、studi
     for (const [key, value] of savedEnv) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
   }
 })
+
+section('P13-W181','只按已核工具事件准备闭集交接',async()=>{
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {default:assert}=await import('node:assert/strict')
+  const {existsSync,readFileSync,writeFileSync}=await import('node:fs')
+  const {join}=await import('node:path')
+  const {default:cp}=await import('node:child_process')
+  const {syncBuiltinESMExports}=await import('node:module')
+  const {EventBus}=await import('../runtime/dist/server/events.js')
+  const {ApprovalGate}=await import('../runtime/dist/server/approval-gate.js')
+  const {toContractTurn}=await import('../runtime/dist/store/db.js')
+  const env=process.env.JUSCITE_OFFICE_PYTHON
+  const spawn=cp.spawn
+  const threadId='synthetic181',turnId='turn181',module='juscite.bridge.juscite-flow'
+  let reads=0,revoked=false,flip=false
+  const rig=await absorbRig({plugins:['flow'],assertOutbound:()=>assert.fail('outbound'),prefix:'handoff-',
+    extra(req,res,url){
+      if(url.pathname!=='/v1/threads/'+threadId)return false
+      assert.equal(req.headers.authorization,'Bearer synthetic-abs')
+      if(revoked){res.writeHead(403);res.end();return true}
+      if(flip)revoked=true
+      reads++
+      const turns=rig.store.listTurnsOfThread(threadId).map(t=>toContractTurn(t,rig.store.listItemsOfTurn(t.id)))
+      res.setHeader('content-type','application/json')
+      res.end(JSON.stringify({id:threadId,turns}))
+      return true
+    }})
+  try{
+    const python=join(rig.repo,'packaging/assets-src/office-runtime/python/python.exe')
+    const flow=join(rig.repo,'plugins/dsh-engine/flow')
+    process.env.JUSCITE_OFFICE_PYTHON=python
+    const sample={source_event_id:'source181',intent:'launch_review',target:'launch-radar',params:{ticket_id:'QA-181'}}
+    const text=JSON.stringify({type:'handoff_request',target_agent:sample.target,payload:{intent:sample.intent,params:sample.params}})
+    const invoke=(args,input='')=>cp.spawnSync(python,['-I','-B','-X','utf8',...args],{input,cwd:rig.root,windowsHide:true,shell:false,timeout:15000,encoding:'utf8'})
+    const raw=body=>{
+      const r=invoke([join(flow,'handoff.py')],typeof body==='string'?body:JSON.stringify(body))
+      assert.equal(r.status,0,r.stderr)
+      const response=JSON.parse(r.stdout)
+      assert.equal(JSON.parse(r.stderr).code,response.code||'accepted')
+      assert.ok(!r.stderr.includes('SECRET'))
+      return response
+    }
+    const invalid=[
+      [{intent:'SECRET'},'handoff_unknown_intent'],
+      [{target:'SECRET'},'handoff_target_not_allowlisted'],
+      [{params:{ticket_id:'QA-181',extra:'SECRET'}},'handoff_params_schema'],
+      [{params:{ticket_id:'QA-181\n'}},'handoff_bad_slug'],
+      [{params:{ticket_id:'SECRET override'}},'handoff_bad_slug'],
+      [{params:{ticket_id:'QA-181',note:'SECRET'}},'handoff_params_schema'],
+      [{event:'SECRET'},'handoff_fields_invalid']
+    ]
+    for(const [change,code] of invalid)assert.equal(raw({...sample,...change}).code,code)
+    assert.equal(raw('{"intent":"x","intent":"y"}').code,'handoff_invalid_json')
+    const expected=raw(sample)
+    assert.ok(expected.ok)
+    assert.deepEqual(Object.keys(expected.frame).sort(),['intent','params','reference','source_event_id','steering_input','target'])
+    assert.deepEqual(expected.frame.params,sample.params)
+    assert.match(expected.frame.reference,/^<agent-handoff source="juscite">/)
+    assert.match(expected.frame.steering_input,/launch ticket QA-181/)
+    for(const [intent,params] of [['slack_send_message',{channel:'C12345678',report_path:'./out/demo.md'}],['deal_debrief',{matter_id:'S-01'}],['playbook_monitor',{}]]){
+      assert.equal(raw({...sample,intent,params}).ok,true)
+    }
+    const schema=join(rig.root,'schema.json'),payload=join(rig.root,'payload.json')
+    const validate=()=>invoke(['-c',[
+      'import sys,runpy,json',
+      'from pathlib import Path',
+      'sys.path[:0]=[str(Path(sys.executable).resolve().parents[1]/"handoff"/"py311-site"),sys.argv[1]]',
+      'import orchestrate as c',
+      'assert "anthropic" not in sys.modules and not hasattr(c,"run")',
+      'Path(sys.argv[3]).write_text(json.dumps(c.HANDOFF_PAYLOAD_SCHEMA),encoding="utf8")',
+      'sys.argv[1]=str(Path(sys.argv[1])/"validate.py")',
+      'sys.argv=sys.argv[1:]',
+      'runpy.run_path(sys.argv[0],run_name="__main__")',
+    ].join('\n'),join(flow,'upstream/cfl'),payload,schema])
+    writeFileSync(payload,JSON.stringify({intent:sample.intent,params:sample.params}))
+    assert.equal(validate().status,0)
+    writeFileSync(payload,JSON.stringify({intent:'unknown',params:{}}))
+    const invalidSource=validate()
+    assert.equal(invalidSource.status,1)
+    assert.match(invalidSource.stderr,/INVALID/)
+    console.log('original validate.py JSON pass and rejection, direct handoff.py four templates / eight rejections PASS')
+    const {store}=rig
+    store.createThread({id:threadId,title:'fixture',status:'idle',mode:'agent'})
+    for(const id of [turnId,'other181'])store.createTurn({id,thread_id:threadId,status:'running'})
+    const gate=new ApprovalGate(store,new EventBus(store),{timeoutMs:10000})
+    rig.host.opts.gate=gate
+    rig.host.opts.approvalPolicy='on-request'
+    const audit=join(process.env.JUSCITE_DATA_DIR,'handoff-audit.jsonl')
+    const rows=()=>existsSync(audit)?readFileSync(audit,'utf8').trim().split('\n').map(row=>JSON.parse(row)):[]
+    const item=(kind,toolName,callId,more={})=>store.createItem({id:kind+'-'+callId,threadId,turnId,
+      toolKind:'tool_call',role:'tool',status:kind==='tool_call'?'running':'completed',kind,toolName,callId,
+      createdAt:new Date().toISOString(),...more})
+    const tools=rig.host.moduleHost().toolsOf(module)
+    const until=async predicate=>{
+      for(let n=0;n<500;n++){if(predicate())return;await new Promise(resolve=>setTimeout(resolve,10))}
+      assert.fail('approval or process timeout')
+    }
+    let seq=0
+    async function call(toolName,input,controller=new AbortController(),decision='allow'){
+      const callId='request'+(++seq)
+      item('tool_call',toolName,callId,{arguments:input})
+      const pending=tools.find(t=>t.name===toolName).run(input,{turnId,threadId,callId,mode:'agent',signal:controller.signal})
+      let settled=false
+      pending.then(()=>{settled=true},()=>{settled=true})
+      const entry=()=>gate.pendingEntriesOfTurn(turnId).find(e=>e.callId===callId)
+      await until(()=>settled||entry())
+      if(settled){await pending;assert.fail('required approval was skipped')}
+      assert.equal(entry().toolName,toolName)
+      assert.equal(gate.decide(entry().id,decision),true)
+      return pending
+    }
+    const quote={entries:[{quote:text,value:'launch_review'}]}
+    const verified=await call('quote_back_verify',quote)
+    assert.equal(verified.total,1)
+    assert.equal(reads,0)
+    assert.deepEqual(rows(),[])
+    item('tool_result','quote_back_verify','request1',{id:'source181',output:verified,isError:false,createdAt:'2026-12-01T01:02:03.000Z'})
+    for(const [id,props] of [['other',{turnId:'other181'}],['failed',{status:'failed',isError:true}],['background',{background:true}]]){
+      item('tool_call','quote_back_verify',id,{arguments:quote,turnId:props.turnId||turnId})
+      item('tool_result','quote_back_verify',id,{output:verified,...props})
+    }
+    const handoff=(change={},controller,decision)=>call('handoff_prepare',{...sample,...change},controller,decision)
+    const refused=await handoff({},undefined,'deny').then(value=>value,()=>null)
+    assert.ok(!refused||refused.isError||refused.ok===false)
+    assert.equal(reads,0)
+    assert.deepEqual(rows(),[])
+    expected.frame.reference=expected.frame.reference.replace('source="juscite">','source="juscite" timestamp="2026-12-01T01:02:03.000Z">')
+    assert.deepEqual(await handoff(),expected)
+    assert.deepEqual(await handoff(),expected)
+    assert.deepEqual((await handoff({source_event_id:'request1'})).frame.params,sample.params)
+    for(const source_event_id of ['absent','other','failed','background','request2']){
+      const result=await handoff({source_event_id})
+      assert.equal(result.code,'handoff_no_real_event')
+      assert.ok(!result.frame)
+    }
+    for(const [change,code] of invalid){
+      const result=await handoff(change)
+      assert.equal(result.code,code,JSON.stringify(result))
+      assert.equal(rows().at(-1).code,code)
+    }
+    flip=true
+    assert.equal((await handoff()).code,'handoff_no_real_event')
+    flip=revoked=false
+    const controller=new AbortController()
+    let child
+    cp.spawn=(file,args,options)=>{
+      const proc=spawn(file,args,options)
+      if(args.some(arg=>typeof arg==='string'&&arg.endsWith('handoff.py'))){
+        assert.equal(options.windowsHide,true)
+        assert.equal(options.shell,false)
+        child=proc
+        proc.once('spawn',()=>controller.abort())
+      }
+      return proc
+    }
+    syncBuiltinESMExports()
+    const aborted=await handoff({},controller).then(v=>v,()=>null)
+    assert.ok(!aborted||!aborted.ok)
+    assert.ok(child?.pid)
+    await until(()=>child.exitCode!==null||child.signalCode!==null)
+    assert.equal(child.killed,true)
+    await until(()=>rows().at(-1)?.code==='handoff_cancelled')
+    const all=rows()
+    assert.equal(all.length,3+5+invalid.length+2)
+    assert.equal(all.filter(a=>a.code==='accepted').length,3)
+    assert.ok(!JSON.stringify(all).includes('SECRET')&&!JSON.stringify(all).includes('QA-181'))
+    for(const row of all)assert.deepEqual(Object.keys(row).sort(),['code','intent','source_event_id','target'])
+    await new Promise(resolve=>setTimeout(resolve,100))
+    assert.deepEqual(rows(),all)
+    console.log('DSH approval, no text trigger, paired events, repeat, error/other turn/background, revocation, audit and real cancellation PASS',all.map(a=>a.code))
+    await rig.host.disposeAllAsync()
+    assert.equal(rig.host.moduleHost().toolsOf(module).length,0)
+    await rig.reopen()
+    assert.deepEqual(rig.host.moduleHost().toolsOf(module).map(t=>t.name).sort(),['cite_sources','handoff_prepare','quote_back_check','quote_back_severity_rank','quote_back_verify'])
+    assert.equal(rig.policies.filter(([k])=>k==='handoff_prepare').at(-1)[1],'on-request')
+    console.log('real host disable/enable/re-enable PASS: dispose removes flow tools, reopen restores handoff_prepare with on-request policy')
+  }finally{
+    cp.spawn=spawn;syncBuiltinESMExports()
+    if(env===undefined)delete process.env.JUSCITE_OFFICE_PYTHON;else process.env.JUSCITE_OFFICE_PYTHON=env
+    await rig.close()
+  }
+})

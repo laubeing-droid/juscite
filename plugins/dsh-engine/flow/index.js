@@ -29,6 +29,7 @@
 import { createCitationRecorder, getTurnRefs, unrecordedMarkerRefs, unrecordedMarkersNotice } from './citation-recorder.js'
 import { verifyDocumentCitationAnnotation } from './citation-verify.mjs'
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import { handoffTool } from './handoff.js'
 import { severityRank, verifyQuoteBack } from './quote-back.mjs'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
@@ -107,6 +108,8 @@ export function apply(ctx) {
     },
     presentCall: () => ({ card: 'generic', title: '引文回验', kind: 'read' }),
   }))
+
+  ctx.tools.register(defineTool(handoffTool(ctx)))
 
   ctx.tools.register(defineTool({
     name: 'quote_back_severity_rank',

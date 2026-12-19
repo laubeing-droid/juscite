@@ -118,12 +118,26 @@ const { DshPluginHost } = await imp('host/dsh/host.js');
 
 const ROOT = mkdtempSync(join(tmpdir(), 'juscite-b704-probe-'));
 const DSH_HOME = join(ROOT, 'dsh-home');
-const ENV_KEYS = ['DSH_HOME', 'JUSCITE_DOCS_DB', 'JUSCITE_CASES_DB', 'JUSCITE_REDACTION_DB', 'JUSCITE_RESEARCH_DIR', 'JUSCITE_SKILLS_DIR', 'JUSCITE_SKILL_MARKET', 'JUSCITE_SKILL_TRASH'];
+const ENV_KEYS = ['DSH_HOME', 'JUSCITE_DATA_DIR', 'JUSCITE_DOCS_DB', 'JUSCITE_CASES_DB', 'JUSCITE_CASES_DIR', 'JUSCITE_CASES_REGISTRY_DB', 'JUSCITE_CASES_REGISTRY_ROOT', 'JUSCITE_CLIENTS_BOOK_DB', 'JUSCITE_EVIDENCE_DB', 'JUSCITE_EVIDENCE_ROOT', 'JUSCITE_TASKS_BOARD_DB', 'JUSCITE_DOCUMENTS_SHELF_DB', 'JUSCITE_SCHEDULE_LINKS_DB', 'JUSCITE_SCHEDULE_BOARD_DB', 'JUSCITE_VIZ_DIR', 'JUSCITE_CALC_DB', 'JUSCITE_PATENT_DB', 'JUSCITE_REDACTION_DB', 'JUSCITE_RESEARCH_DIR', 'JUSCITE_SKILLS_DIR', 'JUSCITE_SKILL_MARKET', 'JUSCITE_SKILL_TRASH'];
 const ENV_SAVED = new Map(ENV_KEYS.map((key) => [key, process.env[key]]));
 for (const [key, value] of [
   ['DSH_HOME', DSH_HOME],
+  ['JUSCITE_DATA_DIR', join(ROOT, 'runtime-data')],
   ['JUSCITE_DOCS_DB', join(ROOT, 'docs-data', 'docs.db')],
   ['JUSCITE_CASES_DB', join(ROOT, 'plugin-cases.db')],
+  ['JUSCITE_CASES_DIR', join(ROOT, 'case-engine')],
+  ['JUSCITE_CASES_REGISTRY_DB', join(ROOT, 'registry.db')],
+  ['JUSCITE_CASES_REGISTRY_ROOT', join(ROOT, 'case-files')],
+  ['JUSCITE_CLIENTS_BOOK_DB', join(ROOT, 'clients.db')],
+  ['JUSCITE_EVIDENCE_DB', join(ROOT, 'evidence.db')],
+  ['JUSCITE_EVIDENCE_ROOT', join(ROOT, 'evidence-files')],
+  ['JUSCITE_TASKS_BOARD_DB', join(ROOT, 'tasks.db')],
+  ['JUSCITE_DOCUMENTS_SHELF_DB', join(ROOT, 'shelf.db')],
+  ['JUSCITE_SCHEDULE_LINKS_DB', join(ROOT, 'schedule-links.db')],
+  ['JUSCITE_SCHEDULE_BOARD_DB', join(ROOT, 'schedule-board.db')],
+  ['JUSCITE_VIZ_DIR', join(ROOT, 'viz')],
+  ['JUSCITE_CALC_DB', join(ROOT, 'calc.db')],
+  ['JUSCITE_PATENT_DB', join(ROOT, 'patent.db')],
   ['JUSCITE_REDACTION_DB', join(ROOT, 'plugin-redaction.db')],
   ['JUSCITE_RESEARCH_DIR', join(ROOT, 'plugin-research')],
   ['JUSCITE_SKILLS_DIR', join(DSH_HOME, 'skills')],
@@ -197,7 +211,7 @@ const WS_MODULE = 'juscite.bridge.juscite-workspace';
 const SK_MODULE = 'juscite.bridge.juscite-skills';
 const DOCS_MODULE = 'juscite.bridge.juscite-docs';
 const FLOW_MODULE = 'juscite.bridge.juscite-flow';
-const FLOW_TOOLS = ['quote_back_verify', 'quote_back_severity_rank'];
+const FLOW_TOOLS = ['quote_back_verify', 'quote_back_severity_rank', 'cite_sources', 'quote_back_check', 'handoff_prepare'];
 
 const toolRun = async (module, name, args) => {
   const decl = host.moduleHost().toolsOf(module).find((t) => t.name === name);
@@ -214,43 +228,81 @@ const toolErr = async (module, name, args) => {
 };
 
 // =========================================================================
-// M 挂载段：真宿主 mountFromManifest 全链（4 插件池）
+// M 挂载段：真宿主 mountFromManifest 全链（14 插件池）
 // =========================================================================
 
 console.log('[b7-04] M 挂载段');
 {
-  const report = await host.mountFromManifest(POOL_MANIFEST);
-  check('M1/清单装配', 'plugins.json → started=7 / failed=0 / skipped=0（workspace+skills+docs+flow+legal+schedule-links+cases 整包挂载[legal=批7-05 #23、schedule-links=批7-08 #26、cases=批7-09 #27 联动]；失败具名不静默）',
-    report.started.length === 7 && report.failed.length === 0 && report.skipped.length === 0,
-    JSON.stringify({ started: report.started.map((r) => r.module), failed: report.failed.map((r) => r.reason) }));
+  const toolCount = 309, routeCount = 1914;
+  // DshAuditLog keeps the last 1,000 calls. Capture each real entry during mount.
+  const audit = [];
+  const push = host.counterAudit.push;
+  host.counterAudit.push = function(value) {
+    const entry = push.call(this,value);
+    audit.push(entry);
+    return entry;
+  };
+  let report;
+  try { report = await host.mountFromManifest(POOL_MANIFEST); }
+  finally { host.counterAudit.push = push; }
+  const same = (a,b) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
+  const modules = report.started.map(r=>r.module);
+  check('M1/清单装配', '14 包启动，无失败或跳过',
+    modules.length === 14 && new Set(modules).size === 14 && report.failed.length === 0 && report.skipped.length === 0,
+    JSON.stringify({started:modules,failed:report.failed.map(r=>r.reason)}));
   check('M2/flow模块名', 'flow 模块 = juscite.bridge.juscite-flow 在 started（patch 行 id 推断）',
     report.started.some((r) => r.module === FLOW_MODULE),
     report.started.map((r) => r.module).join(','));
 
   const flowTools = host.moduleHost().toolsOf(FLOW_MODULE).map((t) => t.name);
-  check('M3/flow两工具', 'flow 2 工具落 ToolDecl（quote_back_verify / quote_back_severity_rank，恰两件）',
-    flowTools.length === 2 && FLOW_TOOLS.every((n) => flowTools.includes(n)), flowTools.sort().join(','));
-
-  check('M4/出线面', '全池 41 工具名（9+7+15+2+1+6+1，legal 1=批7-05、schedule-links 6=批7-08、case_risk 1=批7-09 联动）经 registerToolNames EXACT-NAME 出线；flow 2 在列',
-    externalNames.length === 41 && FLOW_TOOLS.every((n) => externalNames.includes(n)),
-    externalNames.sort().join(','));
-  check('M5/策略面', '策略随工具出线（缺省 on-request=写面过审批门的宿主口径；全池 41[批7-05 联动 33→34、批7-08 联动 34→40、批7-09 联动 40→41]）',
-    externalPolicies.length === 41 && FLOW_TOOLS.every((n) => externalPolicies.some(([k, p]) => k === n && p === 'on-request')),
-    `total=${externalPolicies.length}`);
-
+  check('M3/flow五工具', '保留引文回验、档位、登记、独立核验，增加受控交接',
+    same(flowTools,FLOW_TOOLS), flowTools.join(','));
+  check('M4/出线面', '全池工具逐名唯一，含 flow 五件',
+    externalNames.length === toolCount && new Set(externalNames).size === toolCount &&
+    same(externalNames, modules.flatMap(m=>host.moduleHost().toolsOf(m).map(t=>t.name))),
+    'total='+externalNames.length);
+  check('M5/策略面', '策略逐名出线，flow 五项均 on-request',
+    same(externalPolicies.map(([name])=>name),externalNames) &&
+    FLOW_TOOLS.every(name=>externalPolicies.some(([n,p])=>n===name&&p==='on-request')),
+    'total='+externalPolicies.length);
   const routes = host.connectionFetchRoutesList();
-  const flowRoutes = routes.filter((r) => r.pluginId === FLOW_MODULE).map((r) => r.path);
-  check('M6/G2柜台路由', 'flow 零 HTTP 面（inject 仅 tools），无 /api/juscite-flow/* 路由 → 全池 45 条路由（9+8+18+0+0+9+1；schedule-links 9=批7-08 联动、cases 1=批7-09 联动）',
-    routes.length === 45 && flowRoutes.length === 0
-    && routes.every((r) => !r.path.startsWith('/api/juscite-legal/')),
-    `flow=${flowRoutes.length} total=${routes.length}`);
+  const prefix = '/api/juscite-legal/';
+  const legal = routes.filter(r=>r.path.startsWith(prefix)).map(r=>r.path.slice(prefix.length)+' '+r.methods.join(','));
+  check('M6/G2柜台路由', 'flow 零 HTTP，legal 逐路由逐方法核对',
+    routes.length === routeCount && routes.every(r=>r.pluginId !== FLOW_MODULE && !r.path.startsWith('/api/juscite-flow/')) &&
+    same(legal,[
+      'authorities GET,POST', 'authority-scan POST', 'case-map/catalog GET',
+      'case-map/check-link POST', 'case-map/compare POST', 'case-map/confirm POST',
+      'case-map/delivery/continue POST', 'case-map/delivery/status POST', 'case-map/delivery/stop POST',
+      'case-map/edit POST', 'case-map/export POST', 'case-map/list GET',
+      'case-map/matrix GET', 'case-map/refresh POST', 'casebrief/cancel POST',
+      'casebrief/generate POST', 'casebrief/lookup POST', 'citation-audits/cancel POST',
+      'citation-audits/capabilities GET', 'citation-audits/export POST', 'citation-audits/review POST',
+      'citation-audits/start POST', 'citation-audits/status GET', 'citation-style/check POST',
+      'consults GET,HEAD', 'csv-export-guard POST', 'deep-research/report GET,HEAD',
+      'deep-research/status GET,HEAD,POST', 'legal-sidecar/activate POST', 'legal-sidecar/build POST',
+      'legal-sidecar/get_segment POST', 'legal-sidecar/inputs GET', 'legal-sidecar/query GET',
+      'legal-sidecar/query_plan POST', 'legal-sidecar/search POST', 'legal-sidecar/verify_release POST',
+      'legal-sidecar/verify_segment POST', 'foreign/cancel POST', 'foreign/countries POST',
+      'foreign/import POST', 'foreign/read POST', 'foreign/report POST',
+      'foreign/search POST', 'foreign/verify POST', 'jurisdictions GET,HEAD',
+      'laws/articles GET', 'laws/documents GET', 'laws/facets GET',
+      'laws/search GET', 'laws/status GET,HEAD', 'reference-materials GET,HEAD',
+      'research-runs GET,HEAD', 'source-settings GET,POST', 'statute-checks GET,HEAD'
+    ]),'total='+routes.length+' legal='+legal.join(' '));
+  const tools=audit.filter(e=>e.key==='tools'&&e.op==='register');
+  const http=audit.filter(e=>e.key==='connection'&&e.op==='fetch.register');
+  const snapshot=host.auditLogList();
+  const matches=modules.every(id=>
+    same(tools.filter(e=>e.pluginId===id).map(e=>e.detail),host.moduleHost().toolsOf(id).map(t=>t.name)) &&
+    same(http.filter(e=>e.pluginId===id).map(e=>e.detail),routes.filter(r=>r.pluginId===id).map(r=>r.path)));
+  check('M7/柜台审计', '逐包逐项核注册审计、递增序号与留存尾段',
+    matches && tools.length===toolCount && http.length===routeCount &&
+    [...tools,...http].every(e=>e.outcome==='ok') &&
+    snapshot.length===Math.min(audit.length,1000) && JSON.stringify(snapshot)===JSON.stringify(audit.slice(-snapshot.length)) &&
+    audit.every((e,i)=>e.seq===i+1 && typeof e.pluginId==='string' && typeof e.at==='string' && ['ok','error'].includes(e.outcome)),
+    'tools='+tools.length+' http='+http.length+' retained='+snapshot.length);
 
-  const audit = host.auditLogList();
-  check('M7/柜台审计', '每键审计日志点留痕（#21；全池 tools.register 41 笔[批7-05 联动 33→34、批7-08 联动 34→40、批7-09 联动 40→41] + connection.fetch.register 45 笔[批7-08 联动 35→44、批7-09 联动 44→45]，四元组形态）',
-    audit.filter((e) => e.key === 'tools' && e.op === 'register').length === 41
-    && audit.filter((e) => e.key === 'connection' && e.op === 'fetch.register').length === 45
-    && audit.every((e) => typeof e.pluginId === 'string' && typeof e.at === 'string' && (e.outcome === 'ok' || e.outcome === 'error')),
-    `tools=${audit.filter((e) => e.key === 'tools').length} connection=${audit.filter((e) => e.key === 'connection').length}`);
 }
 
 // =========================================================================

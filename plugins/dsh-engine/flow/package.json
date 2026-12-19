@@ -13,6 +13,9 @@
   "files": [
     "index.js",
     "quote-back.mjs",
+    "handoff.js",
+    "handoff.py",
+    "upstream/cfl/",
     "citation-recorder.js",
     "citation-verify.mjs",
     "upstream/mike/**",

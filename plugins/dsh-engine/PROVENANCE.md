@@ -5414,3 +5414,9 @@ calc 与 cases 独立实现执行清偿、债权、工时、发票与往来。�
 - NOT_RUN/UNKNOWN：Electron/EXE 端到端与真实浏览器点击（jsdom 挂真模块+真路由）；真实模型/AI 生成（原 studio.html AI 入口未搬，命令白名单四命令不含 /api/ai）；LibreOffice 打开本轮导出件（仅 OOXML/ZIP 结构与文字回读）；法律内容正确性未验。
 
 - DOCX 兜底：DOCX 目标格式优先调现 docs 真正 DOCX 通道 `/write/export`（响应 `engine:'docs-write-export'`）；若同进程内 docs 技能根已被缓存为不可解析（例如更早的 docs `/environment` 在未注入 JUSCITE_SKILL_ROOTS 时先调用），改用 viz 内建最小 OOXML DOCX 写出（`zipStore` + `word/document.xml`，`engine:'builtin-ooxml'`，仍是 `.docx` 真 DOCX，不产 HTML 伪 `.doc`），engine 在响应如实标注。
+
+## P13-W181 跨代理交接材料（2026-12-19）
+
+Anthropic PBC，[diligence](https://github.com/anthropics/diligence/tree/4a6c651889c97cc9140580363c73e0eb17379c2b/scripts)，Apache-2.0。scripts/orchestrate.py、scripts/validate.py 放入 flow/upstream/cfl，许可原文为同目录 LICENSE.txt。orchestrate.py 的 Anthropic SDK 导入及托管循环移入原独立 CLI，产品不调用，闭集、模板、提取、封帧函数保留。validate.py 原样保留，仅在开发校验时加载固定合成 schema。
+
+flow/handoff.js 在宿主授权后核验本线程当前回合的工具调用和已完成来源，复验后才返回。flow/handoff.py 只转入已核字段，不给提取器传文书，拒绝 note 和 event，固定模板构造交接预览，事件时间取自宿主。宿主审计只持久化事件标识、白名单意图与目标、结果码，不含材料。依赖使用 packaging/assets-src/office-runtime/handoff/py311-site 的离线闭包，版本、字节来源和许可证见该目录上级 SOURCE.md。
