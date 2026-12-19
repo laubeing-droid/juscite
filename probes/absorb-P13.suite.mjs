@@ -22917,3 +22917,337 @@ section('P13-W181','只按已核工具事件准备闭集交接',async()=>{
     await rig.close()
   }
 })
+
+section('P13-W20','审查租约、真实回合前预算、并发与停机',async()=>{
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {default:assert}=await import('node:assert/strict')
+  const {DatabaseSync}=await import('node:sqlite')
+  const {join}=await import('node:path')
+  const {once}=await import('node:events')
+  const {spawn}=await import('node:child_process')
+  const {setTimeout:delay}=await import('node:timers/promises')
+  const {createJobsLease}=await import('../plugins/dsh-engine/cases/jobs-lease.js')
+  const {ReviewUsageBudget,UsagePolicyService,UsagePolicyError,mapWithConcurrency,createUsagePolicy}=await import('../plugins/dsh-engine/cases/upstream/prism/usagePolicy.mjs')
+  const policy=new ReviewUsageBudget({modelCalls:64,outputTokens:70000,concurrency:3})
+  for(let i=0;i<64;i++)policy.reserve(1024)
+  assert.throws(()=>policy.reserve(1024),UsagePolicyError)
+  assert.deepEqual(policy.snapshot(),{usedCalls:64,usedOutputTokens:65536})
+  const service=new UsagePolicyService()
+  assert.throws(()=>service.createComplianceReviewBudget(63,1),UsagePolicyError)
+  assert.throws(()=>service.createTabularReviewBudget(10,9),UsagePolicyError)
+  assert.throws(()=>service.assertTabularRequest(65,1),UsagePolicyError)
+  assert.equal(service.createComplianceReviewBudget(2,3).plan.modelCalls,8)
+  const replay=createUsagePolicy({},policy.snapshot())
+  assert.throws(()=>replay.reserve(1),UsagePolicyError)
+  let active=0,peak=0
+  assert.deepEqual(await mapWithConcurrency([4,3,2,1],3,async i=>{peak=Math.max(++active,peak);await delay(i);active--;return i}),[4,3,2,1])
+  assert.equal(peak,3)
+  const wait=async(fn,timeout=15000)=>{
+    const end=Date.now()+timeout
+    while(Date.now()<end){const value=await fn();if(value)return value;await delay(50)}
+    throw Error('合成审查等待超时 '+fn.toString().slice(0,120))
+  }
+  let threads=0,turns=0,hold=false,receipt,failures=0,interrupted=0
+  const fake=async(req,res,url)=>{
+    if(!url.pathname.startsWith('/v1/threads'))return false
+    const send=(value,status=200)=>{res.writeHead(status,{'content-type':'application/json'});res.end(JSON.stringify(value));return true}
+    if(url.pathname==='/v1/threads'){
+      threads++
+      if(failures>0){failures--;return send({message:'synthetic unavailable'},503)}
+      return send({id:'review-thread-'+threads})
+    }
+    if(url.pathname.endsWith('/interrupt')){interrupted++;return send({ok:true})}
+    if(url.pathname.endsWith('/turns'))return send({turnId:'turn-'+(++turns)})
+    return send(hold?{status:'running'}:{status:'completed',usage:receipt,items:[{kind:'assistant_text',text:'{"issues":[]}'}]})
+  }
+  const make=async rig=>{
+    const project=(await rig.api('/nonlit/save',{title:'租约合成项目',party_name:'合成方',kind:'nonlit',status:'active'})).project
+    return async(title,text='甲方'.repeat(3000))=>rig.api('/nonlit/reviews/create',{title,project_id:project.id,text,stance:'甲方'})
+  }
+  const start=(rig,{review})=>rig.request('/nonlit/reviews/start',{id:review.id,expectedRevision:review.revision})
+  const tiny=await absorbRig({plugins:[],domain:'cases',extra:fake})
+  try{
+    const mounted=await tiny.host.mountPackage(join(tiny.repo,'plugins/dsh-engine/cases'),{config:{usagePolicy:{maxOutputTokens:999}}})
+    assert.equal(mounted[0].status,'started',JSON.stringify(mounted))
+    const row=await (await make(tiny))('大段首步拒绝')
+    const refused=await start(tiny,row)
+    assert.equal(refused.status,429,JSON.stringify(refused.body).slice(0,180))
+    assert.equal(refused.body.code,'usage_budget_exhausted')
+    assert.equal(threads,0)
+    assert.equal(turns,0)
+  }finally{await tiny.close()}
+  const rig=await absorbRig({plugins:['cases'],domain:'cases',extra:fake})
+  try{
+    const filename=join(rig.root,'isolated.db'),kind='compliance.run'
+    let now=100000
+    const left=new DatabaseSync(filename),right=new DatabaseSync(filename)
+    try{
+      const A=createJobsLease(left,{workerId:'same',clock:()=>now})
+      for(const name of ['rag.index','document.artifact.cleanup','drive.storage.reconcile','health.check','health.cleanup','email.template','tabular.generate','not-registered'])
+        assert.equal(A.enqueue({kind:name}).rejected,'unsupported_kind')
+      assert.equal(A.enqueue({kind,id:'a',idempotencyKey:'a'}).created,true)
+      assert.equal(A.enqueue({kind,idempotencyKey:'a'}).created,false)
+      const first=A.claim().job
+      const B=createJobsLease(right,{workerId:'same',clock:()=>now})
+      assert.equal(B.claim().job,null)
+      assert.equal(B.renew('a').ok,false)
+      now+=15000
+      assert.equal(A.renew('a').ok,true)
+      now+=29999
+      assert.equal(B.recoverExpired(),0)
+      now++
+      assert.equal(B.recoverExpired(),1)
+      assert.equal(B.recoverExpired(),0)
+      assert.equal(A.get('a').status,'interrupted')
+      assert.equal(A.renew('a').ok,false)
+      assert.equal(B.enqueue({kind,idempotencyKey:'a',resume:true}).created,false)
+      assert.equal(B.claim().job.attempts,2)
+      assert.equal(A.claim().job,null)
+      assert.equal(A.complete('a','stale',first.attempts).reason,'lease_lost')
+      assert.equal(A.fail('a','迟到失败').reason,'lease_lost')
+      assert.equal(B.complete('a','"唯一"').ok,true)
+      assert.equal(B.complete('a','"重复"').ok,false)
+      assert.equal(A.get('a').result_json,'"唯一"')
+      for(const id of ['b','c','d','e'])assert.ok(A.enqueue({kind,id,idempotencyKey:id}).created)
+      assert.equal(B.enqueue({kind,id:'f'}).rejected,'admission_full')
+      assert.equal(A.get('f'),undefined)
+      assert.ok(A.claim().job)
+      assert.ok(B.claim().job)
+      assert.equal(B.claim().rejected,'concurrency_full')
+      for(let i=0;i<3;i++){
+        if(i)assert.equal(A.claim({id:'b'}).job.attempts,i+1)
+        assert.equal(A.fail('b','合成错误').status,i<2?'queued':'failed')
+      }
+      assert.equal(A.get('b').attempts,3)
+    }finally{left.close();right.close()}
+    const queue=new DatabaseSync(filename)
+    try{
+      const restarted=createJobsLease(queue,{clock:()=>now+30001})
+      assert.equal(restarted.get('c').status,'interrupted')
+      assert.equal(restarted.get('b').status,'failed')
+      assert.equal(restarted.get('b').attempts,3)
+      assert.equal(restarted.claim().job.id,'d')
+    }finally{queue.close()}
+    console.log('policy / dual SQLite lease / four admissions / bounded retries PASS')
+    const create=await make(rig)
+    const read=id=>rig.api('/nonlit/reviews/item?id='+encodeURIComponent(id))
+    const done=id=>wait(async()=>{const row=await read(id);return row.review.status!=='running'&&row},30000)
+    const db=new DatabaseSync(process.env.JUSCITE_CASES_REGISTRY_DB)
+    try{
+      const job=id=>db.prepare('SELECT * FROM case_jobs WHERE id=?').get(id)
+      const mail=()=>db.prepare("SELECT * FROM case_mail_jobs").all()
+      const untouched=mail()
+      const approve=async row=>{
+        const out=await start(rig,row)
+        assert.equal(out.status,200,JSON.stringify(out.body).slice(0,160))
+        return out.body
+      }
+      // A 6000-character immutable target split into small explicit review steps.
+      const many=await create('六十五步')
+      const id=many.review.id
+      db.prepare("DELETE FROM nonlit_review_steps WHERE review_id=? AND phase!='cross'").run(id)
+      for(let i=0;i<64;i++)db.prepare("INSERT INTO nonlit_review_steps(id,review_id,phase,part_no,start_pos,end_pos,updated_at) VALUES(?,?,'segment',?,?,?,?)")
+        .run(id+':segment:'+i,id,i,Math.floor(i*6000/64),Math.floor((i+1)*6000/64),Date.now())
+      await approve(many)
+      const limited=await done(id)
+      assert.equal(threads,64,JSON.stringify(limited.steps.at(-1)))
+      assert.equal(turns,64)
+      assert.equal(limited.steps.length,65)
+      assert.equal(limited.steps.filter(s=>s.status==='completed').length,64)
+      assert.match(limited.steps.at(-1).error,/usage_budget_exhausted.*429/)
+      assert.equal(limited.usage.usedOutputTokens,65536)
+      assert.equal((await start(rig,limited)).status,429)
+      assert.equal(threads,64)
+      const large=await create('长段额度','乙'.repeat(60000))
+      await approve(large)
+      const early=await done(large.review.id)
+      assert.equal(early.usage.usedCalls,17)
+      assert.equal(early.usage.usedOutputTokens,68000)
+      assert.match(early.review.error,/usage_budget_exhausted/)
+      const before={threads,turns}
+      failures=2
+      receipt={outputTokens:23}
+      const retry=await create('短暂不可用')
+      await approve(retry)
+      const recovered=await done(retry.review.id)
+      assert.equal(recovered.review.status,'completed')
+      assert.equal(threads-before.threads,5)
+      assert.equal(turns-before.turns,3)
+      assert.equal(recovered.usage.usedOutputTokens,2*4000+3*23)
+      assert.equal(job(retry.steps[0].id).attempts,3)
+      assert.equal(job(retry.steps[0].id).status,'completed')
+      receipt=undefined
+      console.log('64/65, 17 large steps, real receipt and bounded transient retry PASS')
+      hold=true
+      const burst=[]
+      for(let i=0;i<5;i++)burst.push(await create('并发'+i))
+      const launched=await Promise.all(burst.map(r=>start(rig,r)))
+      assert.equal(launched.filter(r=>r.status===200).length,4)
+      const rejected=launched.findIndex(r=>r.status===429)
+      assert.equal(launched[rejected].body.code,'admission_full')
+      assert.equal(job(burst[rejected].steps[0].id),undefined)
+      const admitted=burst.filter((_,i)=>i!==rejected)
+      const state=await read(admitted[0].review.id)
+      assert.deepEqual(state.queue,{running:2,queued:2})
+      assert.equal((await start(rig,state)).status,409)
+      await wait(()=>admitted.filter(r=>job(r.steps[0].id).status==='running').every(r=>db.prepare('SELECT turn_id FROM nonlit_review_steps WHERE id=?').get(r.steps[0].id).turn_id))
+      const first=admitted.find(r=>job(r.steps[0].id).status==='running')
+      const cancel=await rig.api('/nonlit/reviews/cancel',{id:first.review.id})
+      assert.equal(cancel.review.status,'cancelled')
+      assert.equal(cancel.steps[0].status,'cancelled')
+      assert.equal(job(first.steps[0].id).status,'cancelled')
+      assert.equal(interrupted,1)
+      hold=false
+      for(const row of admitted.filter(r=>r!==first))assert.equal((await done(row.review.id)).review.status,'completed')
+      assert.equal(job(first.steps[1].id),undefined)
+      await approve(burst[rejected])
+      assert.equal((await done(burst[rejected].review.id)).review.status,'completed')
+      console.log('burst 2/4, read responsiveness, cancel with real interrupt, retry PASS')
+      const closing=await create('关闭中断')
+      hold=true
+      await approve(closing)
+      await wait(async()=>(await read(closing.review.id)).steps[0].turn_id)
+      const calls=threads,began=Date.now()
+      await rig.reopen()
+      assert.ok(Date.now()-began<30000)
+      assert.equal(threads,calls)
+      const partial=await read(closing.review.id)
+      assert.equal(partial.review.status,'partial')
+      assert.equal(partial.steps[0].status,'interrupted')
+      assert.match(partial.steps[0].error,/未等到/)
+      assert.equal(job(partial.steps[0].id).status,'interrupted')
+      assert.equal((await read(id)).usage.usedCalls,64)
+      assert.equal((await start(rig,await read(id))).status,429)
+      hold=false
+      await approve(partial)
+      assert.equal((await done(partial.review.id)).review.status,'completed')
+      assert.equal(job(partial.steps[0].id).attempts,2)
+      assert.deepEqual(mail(),untouched)
+      console.log('close and reopen, preserved usage, explicit resume and mail untouched PASS')
+
+      const crashed=await create('强杀隔离执行器')
+      const step=crashed.steps[0]
+      const workerCode=`
+        import {DatabaseSync} from 'node:sqlite'
+        import {createJobsLease} from '${new URL('../plugins/dsh-engine/cases/jobs-lease.js',import.meta.url).href}'
+        const [file,id,reviewId]=process.argv.slice(1)
+        const db=new DatabaseSync(file),jobs=createJobsLease(db)
+        jobs.enqueue({id,kind:'compliance.run',idempotencyKey:id})
+        if(!jobs.claim({id,leaseMs:1800}).job)throw Error('no lease')
+        db.prepare("UPDATE nonlit_reviews SET status='running',run_key='killed' WHERE id=?").run(reviewId)
+        db.prepare("UPDATE nonlit_review_steps SET status='running',attempts=1 WHERE id=?").run(id)
+        console.log('READY')
+        setInterval(()=>{},1000)
+      `
+      const child=spawn(process.execPath,['--input-type=module','-e',workerCode,process.env.JUSCITE_CASES_REGISTRY_DB,step.id,crashed.review.id],{windowsHide:true,stdio:['ignore','pipe','pipe']})
+      const ended=once(child,'exit')
+      try{
+        const [chunk]=await once(child.stdout,'data',{signal:AbortSignal.timeout(15000)})
+        assert.equal(chunk.toString().trim(),'READY')
+        assert.equal((await read(crashed.review.id)).review.status,'running')
+      }finally{child.kill('SIGKILL');await ended}
+      await delay(1900)
+      const beforeCrash=threads
+      await rig.reopen()
+      const out=await read(crashed.review.id)
+      assert.equal(out.steps[0].status,'interrupted')
+      assert.equal(job(step.id).attempts,1)
+      assert.equal(job(step.id).status,'interrupted')
+      assert.equal((await read(out.review.id)).review.revision,out.review.revision)
+      assert.equal(threads,beforeCrash)
+      await approve(out)
+      assert.equal((await done(out.review.id)).review.status,'completed')
+      assert.equal(job(step.id).attempts,2)
+      console.log('killed synthetic worker / expiry once / owner restart PASS')
+      hold=true
+      const lost=await create('半租期丢失')
+      await approve(lost)
+      await wait(async()=>(await read(lost.review.id)).steps[0].turn_id)
+      const previous=threads,stops=interrupted
+      db.exec("CREATE TRIGGER synthetic_lost BEFORE UPDATE OF lease_until ON case_jobs WHEN OLD.status='running' AND NEW.status='running' BEGIN SELECT RAISE(IGNORE); END")
+      try{
+        const lostStep=await wait(async()=>{const r=await read(lost.review.id);return r.review.status==='partial'&&r.steps[0]},25000)
+        assert.equal(lostStep.status,'interrupted')
+        assert.equal(job(lostStep.id).status,'interrupted')
+        await wait(()=>interrupted>stops)
+        assert.equal(threads,previous)
+      }finally{db.exec('DROP TRIGGER synthetic_lost');hold=false}
+      console.log('failed 15s renewal aborts turn and stops further claims PASS')
+   const {createRequire}=await import('node:module'),{readdirSync,existsSync,readFileSync}=await import('node:fs')
+   const repo=process.env.JUSCITE_BUILD_REPO||rig.repo
+   const {chromium}=createRequire(join(repo,'../.tools/package.json'))('playwright-core')
+   const cache=join(process.env.LOCALAPPDATA,'ms-playwright')
+   const executablePath=existsSync(chromium.executablePath())?undefined:readdirSync(cache).filter(s=>s.startsWith('chromium_headless_shell-')).sort().reverse()
+     .map(s=>join(cache,s,'chrome-headless-shell-win64/chrome-headless-shell.exe')).find(existsSync)
+   const shell=join(repo,'shell-source')
+   const {build}=createRequire(join(shell,'package.json'))('esbuild')
+   const code=await build({stdin:{resolveDir:join(shell,'src/renderer/src'),loader:'tsx',contents:`
+     import React from 'react'
+     import {createRoot} from 'react-dom/client'
+     import {bootPluginClientBundles} from './slots/plugin-client-boot'
+     import {SlotOutlet} from './slots/SlotOutlet'
+     import './i18n'
+     window.dsGui={runtimeRequest:async(path,method,body)=>{
+       const r=await fetch(path,{method,body,headers:body?{'content-type':'application/json'}:{}})
+       return {ok:r.ok,status:r.status,body:await r.text()}
+     }}
+     const root=createRoot(document.querySelector('main'))
+     window.mount=id=>root.render(<SlotOutlet key={id} slot="sidebar.pages" keyedValue="case-nonlit" ownerProps={{pendingIntent:{id,kind:'openReviewSub',payload:{reviewId:id}},runApplicationIntent:(_,f)=>f()}}/>)
+     window.boot=bootPluginClientBundles()
+   `},bundle:true,platform:'browser',write:false,jsx:'automatic',alias:{'@shared':join(shell,'src/shared')},logLevel:'error'})
+   const browser=await chromium.launch({headless:true,executablePath})
+   try{
+     const page=await browser.newPage()
+     page.setDefaultTimeout(12000)
+     const errors=[]
+     page.on('pageerror',e=>errors.push(e.message))
+
+     const bundles=rig.host.clientBundles().map(b=>({plugin:b.plugin,platform:b.platform,code:readFileSync(b.file,'utf8')}))
+     assert.equal(bundles.length,1)
+     assert.equal(bundles[0].code.split('window.__ModuleLoader__.load(').length,2)
+     await page.route('**/*',route=>{
+       const url=new URL(route.request().url())
+       if(url.origin!==rig.base)return route.abort()
+       if(url.pathname==='/')return route.fulfill({contentType:'text/html',body:'<main></main>'})
+       if(url.pathname==='/v1/dsh/client-bundles')return route.fulfill({json:{bundles}})
+       return route.continue()
+     })
+     await page.goto(rig.base)
+     await page.addScriptTag({content:code.outputFiles[0].text})
+     const boot=await page.evaluate(()=>window.boot)
+     assert.deepEqual(boot.failed,[])
+     assert.equal(boot.applied.length,1)
+     const mount=id=>page.evaluate(id=>window.mount(id),id)
+     const button=name=>page.getByRole('button',{name,exact:true})
+     await mount(limited.review.id)
+     await page.getByText(/usage_budget_exhausted/).first().waitFor()
+     const oldCalls=threads
+     await button('重试未完成审查').click()
+     await page.getByRole('alert').filter({hasText:'usage_budget_exhausted'}).first().waitFor()
+     assert.equal(threads,oldCalls)
+     const target=await create('队列交互')
+     hold=true
+     await mount(target.review.id)
+     const uiLease=createJobsLease(db)
+     const syntheticQueue=['ui-burst-a','ui-burst-b','ui-burst-c','ui-burst-d']
+     for(const id of syntheticQueue)assert.equal(uiLease.enqueue({id,kind}).created,true)
+     try{
+       await button('开始审查').click()
+       await page.getByRole('alert').filter({hasText:'admission_full'}).first().waitFor()
+       assert.equal(threads,oldCalls)
+     }finally{for(const id of syntheticQueue)db.prepare("DELETE FROM case_jobs WHERE id=? AND status='queued'").run(id)}
+     await button('重试未完成审查').click()
+     const queue=page.getByLabel('审查队列')
+     await queue.filter({hasText:'第 1/3 项 · 在途 1 · 排队 0'}).waitFor()
+     await button('取消正在进行的审查').click()
+     await button('重试未完成审查').waitFor()
+     hold=false
+     await button('重试未完成审查').click()
+     await page.getByLabel('合同审查状态').filter({hasText:'已完成'}).waitFor()
+     assert.match(await queue.textContent(),/在途 0 · 排队 0/)
+     assert.deepEqual(errors,[])
+     console.log('single factory actual case-nonlit slot / 429 / start / cancel / retry / poll PASS')
+   }finally{await browser.close()}
+    }finally{db.close()}
+  }finally{await rig.close()}
+})

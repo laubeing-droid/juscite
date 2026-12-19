@@ -83114,7 +83114,7 @@ function ContractReviewApplication({ projectId, initialDraft, onDraftConsumed, o
       }
     }).catch((e) => {
       if (active) setError(e.message);
-    }), 750);
+    }), 5e3);
     return () => {
       active = false;
       clearInterval(timer);
@@ -83413,9 +83413,15 @@ function ContractReviewApplication({ projectId, initialDraft, onDraftConsumed, o
         }, busy),
         h21("strong", null, value.review.title),
         h21("span", { "aria-label": "\u5408\u540C\u5BA1\u67E5\u72B6\u6001" }, states4[value.review.status]),
-        value.review.status === "running" ? button8("\u53D6\u6D88\u6B63\u5728\u8FDB\u884C\u7684\u5BA1\u67E5", cancel, busy) : value.review.status === "needs_decision" ? button8("\u7EE7\u7EED\u5E38\u89C4\u5BA1\u67E5\uFF08\u5DF2\u77E5\u6653\u547D\u4E2D\uFF09", continueReview, busy, { "data-review-continue": true, style: primaryControl }) : value.review.status !== "completed" && button8(value.review.status === "draft" ? "\u5F00\u59CB\u5BA1\u67E5" : "\u91CD\u8BD5\u672A\u5B8C\u6210\u5BA1\u67E5", start, busy, { style: primaryControl }),
+        value.review.status === "running" ? button8("\u53D6\u6D88\u6B63\u5728\u8FDB\u884C\u7684\u5BA1\u67E5", cancel, busy) : value.review.status === "needs_decision" ? button8("\u7EE7\u7EED\u5E38\u89C4\u5BA1\u67E5\uFF08\u5DF2\u77E5\u6653\u547D\u4E2D\uFF09", continueReview, busy, { "data-review-continue": true, style: primaryControl }) : value.review.status !== "completed" && button8(value.review.status === "draft" && !/usage_budget_exhausted|admission_full/.test(error) ? "\u5F00\u59CB\u5BA1\u67E5" : "\u91CD\u8BD5\u672A\u5B8C\u6210\u5BA1\u67E5", start, busy, { style: primaryControl }),
         // P04-W03（A0030）：vendor 路由的任务在开始按钮旁提示先跑 dealbreaker 预查。
         value.routing?.route === "vendor" && value.review.status !== "needs_decision" && value.review.status !== "completed" ? h21("span", { "data-review-precheck-hint": true, className: "nonlit-muted" }, "\u5148\u8DD1 dealbreaker \u9884\u67E5") : null
+      ),
+      value.queue && h21(
+        "p",
+        { "aria-label": "\u5BA1\u67E5\u961F\u5217" },
+        "\u7B2C " + Math.min(value.steps.length, value.steps.filter((s) => s.status === "completed").length + 1) + "/" + value.steps.length + " \u9879 \xB7 \u5728\u9014 " + value.queue.running + " \xB7 \u6392\u961F " + value.queue.queued,
+        value.usage && " \xB7 \u6A21\u578B\u9884\u7B97 " + value.usage.usedCalls + "/" + value.usage.plan.modelCalls + " \u6B21 \xB7 \u5DF2\u7528\u53CA\u9884\u7559 " + value.usage.usedOutputTokens + "/" + value.usage.plan.outputTokens + " \u8F93\u51FA token"
       ),
       value.review.error && h21("p", { style: { color: color.danger } }, value.review.error),
       Array.isArray(value.stale) && value.stale.length ? h21("div", { "data-review-stale": true, role: "note", style: { border: `1px solid ${color.border}`, borderLeft: `3px solid ${color.danger}`, padding: "8px 12px", marginBottom: 10 } }, value.stale.map((entry, index) => h21(
@@ -83428,7 +83434,7 @@ function ContractReviewApplication({ projectId, initialDraft, onDraftConsumed, o
       h21("div", { className: "nonlit-actions", "data-triage-entry": true }, button8("\u5BF9\u624B\u65B9\u53D8\u66F4\u5206\u8BCA", () => setTriage({ changes: "", rules: "", result: null }), busy, { "data-triage-open": true })),
       triagePanel,
       h21("details", null, h21("summary", null, "\u67E5\u770B\u5BA1\u67E5\u539F\u6587"), h21("pre", { style: { whiteSpace: "pre-wrap", font: "inherit", maxHeight: 320, overflow: "auto" } }, value.review.original_text)),
-      h21("ul", { "aria-label": "\u5408\u540C\u5BA1\u67E5\u73AF\u8282", style: { paddingLeft: 20 } }, value.steps.map((step) => h21("li", { key: step.id }, `${phases[step.phase]}${step.phase === "cross" ? "" : " \u7B2C" + (step.part_no + 1) + "\u6BB5"}\uFF1A${{ queued: "\u7B49\u5F85", running: "\u8FDB\u884C\u4E2D", completed: "\u5DF2\u5B8C\u6210", failed: "\u5931\u8D25", cancelled: "\u5DF2\u53D6\u6D88" }[step.status]}`, step.error && h21("span", { style: { color: color.danger } }, "\uFF1B" + step.error)))),
+      h21("ul", { "aria-label": "\u5408\u540C\u5BA1\u67E5\u73AF\u8282", style: { paddingLeft: 20 } }, value.steps.map((step) => h21("li", { key: step.id }, `${phases[step.phase]}${step.phase === "cross" ? "" : " \u7B2C" + (step.part_no + 1) + "\u6BB5"}\uFF1A${{ queued: "\u7B49\u5F85", running: "\u8FDB\u884C\u4E2D", completed: "\u5DF2\u5B8C\u6210", failed: "\u5931\u8D25", interrupted: "\u5DF2\u4E2D\u65AD", cancelled: "\u5DF2\u53D6\u6D88" }[step.status]}`, step.error && h21("span", { style: { color: color.danger } }, "\uFF1B" + step.error)))),
       value.issues.length ? h21(
         "div",
         null,

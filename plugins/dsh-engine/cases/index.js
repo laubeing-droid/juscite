@@ -707,7 +707,7 @@ export function apply(ctx, config) {
   // 提案路由）。挂在 mountContractReviews 之前（其审查收尾经 playbooks.js 的 validateFit
   // 写 playbook_fits，同库同一 db 实例）。
   mountPlaybooks(ctx, nonlit, registry.cases)
-  mountContractReviews(ctx, nonlit, registry.cases)
+  mountContractReviews(ctx, nonlit, registry.cases, config)
   mountCaseContracts(ctx, { cases: registry.cases, workspace: nonlit })
   mountContacts(ctx, registry)
   mountCouriers(ctx,registry,evidenceStore)

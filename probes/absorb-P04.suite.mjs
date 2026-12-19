@@ -553,7 +553,13 @@ section('P04-W02', 'mike 代表方专项审查 profile 族：十份注入快照�
       ['清单起草审查', 'issues-list-draft', '我方代表的合同方'], ['芬兰买方审查', 'contract-risk-review', '买方'],
       ['CUAD覆盖审查', 'contract-clause-checklist', '签约方'],
     ];
-    const ids = await Promise.all(injectionPlan.map(([title, key, party]) => createReview(title, genericText, { key, representedParty: party })));
+    // P13-W20: retain every ordered snapshot within the four-review admission limit.
+    const ids = [];
+    for (let offset = 0; offset < injectionPlan.length; offset += 4) {
+      const batch = await Promise.all(injectionPlan.slice(offset, offset + 4).map(([title, key, party]) => createReview(title, genericText, { key, representedParty: party })));
+      await Promise.all(batch.map(id => waitReview(id, value => value.review.status === 'completed')));
+      ids.push(...batch);
+    }
     const noProfileId = await createReview('N通用审查', genericText, null);
     await Promise.all([...injectionPlan.map(([title]) => title), 'N通用审查'].map(title => waitReview(title === 'N通用审查' ? noProfileId : ids[injectionPlan.findIndex(([t]) => t === title)], value => value.review.status === 'completed')));
     for (const [title, key, party] of injectionPlan) {

@@ -5420,3 +5420,7 @@ calc 与 cases 独立实现执行清偿、债权、工时、发票与往来。�
 Anthropic PBC，[diligence](https://github.com/anthropics/diligence/tree/4a6c651889c97cc9140580363c73e0eb17379c2b/scripts)，Apache-2.0。scripts/orchestrate.py、scripts/validate.py 放入 flow/upstream/cfl，许可原文为同目录 LICENSE.txt。orchestrate.py 的 Anthropic SDK 导入及托管循环移入原独立 CLI，产品不调用，闭集、模板、提取、封帧函数保留。validate.py 原样保留，仅在开发校验时加载固定合成 schema。
 
 flow/handoff.js 在宿主授权后核验本线程当前回合的工具调用和已完成来源，复验后才返回。flow/handoff.py 只转入已核字段，不给提取器传文书，拒绝 note 和 event，固定模板构造交接预览，事件时间取自宿主。宿主审计只持久化事件标识、白名单意图与目标、结果码，不含材料。依赖使用 packaging/assets-src/office-runtime/handoff/py311-site 的离线闭包，版本、字节来源和许可证见该目录上级 SOURCE.md。
+
+## P13-W20 · 2026-12-14
+
+case-access-ref，获准本机 20261206 快照 fdb81bc0e66b3a8cfbe4437eab07287b769def8a，GNU AGPL-3.0，许可原文见 cases/upstream/prism/LICENSE.txt。backend/src/modules/ai/usagePolicy.ts 全件转 cases/upstream/prism/usagePolicy.mjs，仅剥类型及转构造器属性，保留 UsagePolicyError、ReviewUsageBudget、UsagePolicyService 和 mapWithConcurrency；追加 createUsagePolicy 以恢复审查预算快照，按回合回执收敛预留。backend/src/jobs/{repository,enqueue,types,workerRuntime}.ts 的幂等入队、单次租约、续约、过期恢复和有界失败处理转写为 cases/jobs-lease.js 及 contract-reviews.js，改用原 cases 主库 SQLite 短事务和受控 Pi 回合。审查步骤同案保存，保留人工续跑，未复制跨域队列框架或新建模型执行器；客户端沿原审查入口显示状态。未迁移其余 owner 的作业，未更改原许可。
