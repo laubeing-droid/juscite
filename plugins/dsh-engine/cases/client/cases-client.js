@@ -75036,6 +75036,7 @@ function InterviewsPanel({ api: api2, button: button9, caseId, download: downloa
       ),
       current.locale?.fallback && h17("p", null, current.locale.fallback),
       current.locale?.translated === false && h17("p", null, "\u5F53\u524D\u5B9A\u4E49\u6CA1\u6709\u8BE5\u8BED\u8A00\u8BD1\u6587\uFF0C\u663E\u793A\u539F\u6587\u3002"),
+      h17("p", { style: { color: "var(--ds-text-muted)" } }, "\u4F5C\u8005\u4FA7\u5305\u5BFC\u51FA\u5165\u53E3\uFF1A\u95EE\u5377\u9879\u76EE\u5305\u5BFC\u51FA\uFF08\u53D7\u63A7 ZIP\uFF09\u7531\u4F5C\u8005\u533A\u9879\u76EE/\u5305\u6E05\u5355\u8D1F\u8D23\uFF0C\u672C\u9762\u677F\u4E0D\u63D0\u4F9B\u5BFC\u51FA\u754C\u9762\u3002"),
       Object.entries(current.locale?.amounts || {}).map(([key2, v]) => h17("p", { key: key2 }, (key2 === "fee" ? "\u8D39\u7528" : "\u6536\u5165") + " \xB7 " + v.raw + " " + v.currency + " \xB7 " + v.display + "\uFF08\u672A\u6362\u6C47\uFF09")),
       author && h17(AuthorEditor, { initial: author, post, run, btn: btn4, download: download4, busy, close: () => setAuthor(null) })
     ),
@@ -75045,6 +75046,11 @@ function InterviewsPanel({ api: api2, button: button9, caseId, download: downloa
       h17("p", null, current.title + " \xB7 \u5B9A\u4E49 " + current.version + " \xB7 \u7B2C " + current.revision + " \u7248"),
       h17("h4", null, screen.title),
       screen.subtitle && h17("p", { style: { whiteSpace: "pre-wrap" } }, screen.subtitle),
+      h17(
+        "div",
+        { style: { display: "flex", justifyContent: "flex-end" } },
+        h17(SpeakButton, { api: api2, sessionId: current.sessionId, questionRevision: current.revision, phrase: [screen.title, screen.subtitle || ""].filter(Boolean).join(" ") })
+      ),
       screen.fields.map((f) => h17(
         "div",
         { key: f.key, style: row9 },
@@ -75132,8 +75138,282 @@ function InterviewsPanel({ api: api2, button: button9, caseId, download: downloa
         else run(async () => H(await get("history", { sessionId: current.sessionId, revision })));
       } }, h17("option", { value: "" }, "\u9009\u62E9\u7248\u672C"), Array.from({ length: current.revision }, (_, i) => h17("option", { key: i, value: i + 1 }, i + 1)))),
       history2 && history2.files.map((f) => btn4("\u53D6\u56DE\u65E7\u7248 " + f.name, () => run(async () => download4(await post("file", { fileId: f.id, revision: history2.revision }))), false, f.id)),
-      history2 && h17("pre", { style: { whiteSpace: "pre-wrap" } }, JSON.stringify(history2.answers, null, 2))
+      history2 && h17("pre", { style: { whiteSpace: "pre-wrap" } }, JSON.stringify(history2.answers, null, 2)),
+      h17(RunDetailsPane, { key: "run-details-" + current.sessionId + ":" + current.revision, api: api2, sessionId: current.sessionId, revision: current.revision }),
+      h17(ActionWaitscreen, { key: "jobs-" + current.sessionId, api: api2, sessionId: current.sessionId, revision: current.revision }),
+      h17(ChatPane, { key: "chat-" + current.sessionId, api: api2, sessionId: current.sessionId })
     )
+  );
+}
+var panelUuid = () => {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  const bytes = typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function" ? Array.from(crypto.getRandomValues(new Uint8Array(16))) : Array.from({ length: 16 }, () => Math.floor(Math.random() * 256));
+  bytes[6] = bytes[6] & 15 | 64;
+  bytes[8] = bytes[8] & 63 | 128;
+  const hex = bytes.map((b) => b.toString(16).padStart(2, "0")).join("");
+  return hex.slice(0, 8) + "-" + hex.slice(8, 12) + "-" + hex.slice(12, 16) + "-" + hex.slice(16, 20) + "-" + hex.slice(20);
+};
+var looksLikePath = (value) => value === "" || /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*|\[\d+\])*$/.test(value);
+var showSerializable = (value) => Object.hasOwn(value, "value") ? JSON.stringify(value.value) : "\uFF08\u672A\u5B9A\u4E49\uFF09";
+function RunDetailsPane({ api: api2, sessionId, revision }) {
+  const [open, setOpen] = useState17(false), [loading, setLoading] = useState17(false);
+  const [data2, setData] = useState17(null), [error, setError] = useState17("");
+  const [path, setPath] = useState17(""), [pathError, setPathError] = useState17("");
+  const validPath = looksLikePath(path);
+  const query2 = async (withPath) => {
+    setLoading(true);
+    setError("");
+    setPathError("");
+    try {
+      const params = new URLSearchParams({ sessionId });
+      if (revision != null) params.set("revision", String(revision));
+      if (withPath && path) params.set("path", path);
+      setData(await api2("/interviews/debug/variables?" + params.toString()));
+    } catch (e) {
+      if (withPath) setPathError(e.message);
+      else setError(e.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+  if (!sessionId) return null;
+  const toggle3 = () => {
+    const next = !open;
+    setOpen(next);
+    if (next && !data2 && !loading) query2(false);
+  };
+  const variables = data2?.variables || {};
+  const known = Object.entries(variables).filter(([, v]) => v.defined);
+  const unknown = Object.entries(variables).filter(([, v]) => !v.defined);
+  const variableRow = ([name2, info]) => h17(
+    "tr",
+    { key: name2 },
+    h17("th", { style: { textAlign: "left" } }, name2),
+    h17("td", null, showSerializable(info)),
+    h17("td", null, [
+      info.definedBy ? "\u5B9A\u4E49\u9898 " + info.definedBy : "",
+      info.mentionedIn?.length ? "\u5F15\u7528\u9898 " + info.mentionedIn.join(",") : "",
+      info.source ? info.source.file + ":" + info.source.line : ""
+    ].filter(Boolean).join(" \xB7 "))
+  );
+  return h17(
+    "details",
+    { open, onToggle: toggle3, "data-run-details": true, style: { marginBlock: 8 } },
+    h17("summary", null, "\u8FD0\u884C\u8BE6\u60C5"),
+    h17("p", { style: { color: "var(--ds-text-muted)" } }, "\u5185\u90E8\u91CF\u4E0E\u5BC6\u7801\u7C7B\u5B57\u6BB5\u5DF2\u6392\u9664"),
+    error && h17("p", { role: "alert" }, error),
+    data2 && h17(
+      "div",
+      null,
+      h17(
+        "div",
+        { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 } },
+        h17("div", null, h17("h5", null, "\u5DF2\u77E5\u53D8\u91CF\uFF08" + known.length + "\uFF09"), h17("table", { "aria-label": "\u5DF2\u77E5\u53D8\u91CF" }, h17("tbody", null, known.map(variableRow)))),
+        h17("div", null, h17("h5", null, "\u672A\u5B9A\u4E49\u53D8\u91CF\uFF08" + unknown.length + "\uFF09"), h17("table", { "aria-label": "\u672A\u5B9A\u4E49\u53D8\u91CF" }, h17("tbody", null, unknown.map(variableRow))))
+      ),
+      h17("p", null, "\u5185\u90E8\u91CF\u4E0E\u5BC6\u7801\u7C7B\u5B57\u6BB5\u5DF2\u6392\u9664\u8BA1\u6570\uFF1A" + (data2.internalExcluded ?? 0)),
+      h17(
+        "div",
+        { style: { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" } },
+        h17("input", { "aria-label": "\u53D8\u91CF\u8DEF\u5F84", placeholder: "a.b \u6216 a.b[0]", value: path, onChange: (e) => {
+          setPath(e.target.value);
+          setPathError("");
+        } }),
+        h17("button", { type: "button", disabled: loading || !validPath, onClick: () => query2(true) }, "\u67E5\u8BE2\u8DEF\u5F84"),
+        !validPath && h17("span", { role: "alert" }, "\u4EC5\u63A5\u53D7 a.b \u6216 a.b[0] \u53EA\u8BFB\u8DEF\u5F84\uFF08\u62D2\u7EDD\u8C03\u7528/\u8D4B\u503C\u8868\u8FBE\u5F0F\uFF09")
+      ),
+      pathError && h17("p", { role: "alert" }, pathError),
+      data2?.expression && h17("p", { role: "status" }, "\u8DEF\u5F84 " + data2.expression.path + "\uFF1A" + (data2.expression.defined ? JSON.stringify(data2.expression.value) : "\u672A\u5B9A\u4E49"))
+    )
+  );
+}
+function ActionWaitscreen({ api: api2, sessionId, revision }) {
+  const [actionId, setActionId] = useState17("interview.notify-prepare");
+  const [job, setJob] = useState17(null), [error, setError] = useState17(""), [busy, setBusy] = useState17(false);
+  useEffect14(() => {
+    if (!job || job.status !== "only_running") return;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const next = await api2("/interviews/jobs/get?" + new URLSearchParams({ id: job.id }));
+        if (!cancelled) setJob(next);
+      } catch (e) {
+        if (!cancelled) setJob({ ...job, status: "failed", error: e.message });
+      }
+    }, 2e3);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [job]);
+  if (!sessionId) return null;
+  const labels2 = { "interview.notify-prepare": "\u901A\u77E5\u51C6\u5907", "interview.export-draft": "\u5BFC\u51FA\u8349\u7A3F", "interview.validate-answers": "\u6821\u9A8C\u7B54\u6848" };
+  const start = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      setJob(await api2("/interviews/jobs/start", { sessionId, actionId, params: {}, expectedRevision: revision }));
+    } catch (e) {
+      setError(e.message);
+      setJob(null);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return h17(
+    "div",
+    { "data-action-waitscreen": true, style: { marginBlock: 8 } },
+    h17(
+      "div",
+      { style: { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" } },
+      h17(
+        "select",
+        { "aria-label": "\u540E\u53F0\u52A8\u4F5C", value: actionId, onChange: (e) => setActionId(e.target.value), disabled: busy },
+        Object.entries(labels2).map(([id2, label]) => h17("option", { key: id2, value: id2 }, label))
+      ),
+      h17("button", { type: "button", disabled: busy, onClick: start }, "\u542F\u52A8\u540E\u53F0\u52A8\u4F5C")
+    ),
+    error && h17("p", { role: "alert" }, error),
+    job && h17(
+      "div",
+      { role: "status", "data-job-status": job.status },
+      h17("strong", null, "\u7B49\u5F85\u5C4F\uFF1A" + (labels2[job.actionId] || job.actionId) + "\uFF08" + (job.waitscreen ? "waitscreen only_running" : job.status) + "\uFF09"),
+      job.status === "only_running" && h17("p", null, "\u52A8\u4F5C\u6267\u884C\u4E2D\uFF0C\u6BCF 2 \u79D2\u8F6E\u8BE2\u4EFB\u52A1\u72B6\u6001\u2026"),
+      job.status === "ready" && h17("pre", { style: { whiteSpace: "pre-wrap" } }, JSON.stringify(job.result)),
+      job.status === "failed" && h17("p", { role: "alert" }, job.error || "\u52A8\u4F5C\u5931\u8D25"),
+      job.stale && h17("p", { "data-stale": true }, "stale \xB7 \u4F1A\u8BDD\u7248\u672C\u5DF2\u53D8\u5316\uFF08\u5F53\u524D\u7B2C " + job.sessionRevision + " \u7248\uFF09\uFF0C\u7ED3\u679C\u4E3A\u65E7\u7248\u672C\u5019\u9009")
+    )
+  );
+}
+function ChatPane({ api: api2, sessionId, role }) {
+  const [items, setItems] = useState17([]), [pending, setPending] = useState17([]);
+  const [draft, setDraft] = useState17(""), [error, setError] = useState17(""), [serverRole, setRole] = useState17(role || "");
+  const cursor2 = React16.useRef("");
+  useEffect14(() => {
+    if (!sessionId) return;
+    let stopped = false, timer;
+    cursor2.current = "";
+    setItems([]);
+    setPending([]);
+    setRole(role || "");
+    setError("");
+    const tick = async () => {
+      try {
+        const params = new URLSearchParams({ sessionId });
+        if (cursor2.current) params.set("after", cursor2.current);
+        const res = await api2("/interviews/chat/list?" + params.toString());
+        if (stopped) return;
+        if (res.role) setRole(res.role);
+        if (res.after) cursor2.current = res.after;
+        if (res.items?.length) {
+          setItems((old) => {
+            const seen = new Set(old.map((m) => m.id));
+            return [...old, ...res.items.filter((m) => !seen.has(m.id))];
+          });
+          setPending((old) => old.filter((p) => !res.items.some((m) => m.clientMessageId === p.clientMessageId)));
+        }
+      } catch (e) {
+        if (!stopped) setError(e.message);
+      }
+      if (!stopped) timer = setTimeout(tick, 3e3);
+    };
+    tick();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [sessionId]);
+  const readonly = serverRole === "observer";
+  const send2 = async () => {
+    const text = draft.trim();
+    if (!text || readonly) return;
+    const clientMessageId = panelUuid();
+    setDraft("");
+    setError("");
+    setPending((old) => [...old, { clientMessageId, body: text }]);
+    try {
+      await api2("/interviews/chat/post", { sessionId, clientMessageId, body: text });
+    } catch (e) {
+      setPending((old) => old.filter((p) => p.clientMessageId !== clientMessageId));
+      setError(e.message);
+      setDraft(text);
+    }
+  };
+  if (!sessionId) return null;
+  return h17(
+    "section",
+    { "aria-label": "\u534F\u4F5C\u6D88\u606F", "data-chat-pane": true, style: { marginBlock: 10 } },
+    h17("h5", null, "\u534F\u4F5C\u6D88\u606F" + (readonly ? " \xB7 \u53EA\u8BFB\u89C2\u5BDF\u8005" : "")),
+    error && h17("p", { role: "alert" }, error),
+    items.length === 0 && pending.length === 0 && h17("p", { style: { color: "var(--ds-text-muted)" } }, "\u6682\u65E0\u6D88\u606F"),
+    items.map((m) => h17("p", { key: m.id }, m.actor + "\uFF08" + m.role + "\uFF09\uFF1A" + m.body)),
+    pending.map((p) => h17("p", { key: "pending-" + p.clientMessageId, "data-pending": true }, p.body + " \xB7 \u5DF2\u63D0\u4EA4\uFF08\u5F85\u8F6E\u8BE2\u786E\u8BA4\uFF09")),
+    h17(
+      "div",
+      { style: { display: "flex", gap: 8, alignItems: "center" } },
+      h17("input", { "aria-label": "\u6D88\u606F\u5185\u5BB9", value: draft, disabled: readonly, placeholder: readonly ? "\u53EA\u8BFB\u89C2\u5BDF\u8005" : "\u8F93\u5165\u6D88\u606F", onChange: (e) => setDraft(e.target.value) }),
+      h17("button", { type: "button", disabled: readonly || !draft.trim(), onClick: send2 }, readonly ? "\u53EA\u8BFB\u89C2\u5BDF\u8005" : "\u53D1\u9001\u6D88\u606F")
+    )
+  );
+}
+function SpeakButton({ api: api2, sessionId, questionRevision, phrase: phrase2, language: language2 = "zh-cn", voice = "" }) {
+  const [url, setUrl] = useState17(""), [loading, setLoading] = useState17(false), [error, setError] = useState17(""), [unavailable, setUnavailable] = useState17("");
+  const audio = React16.useRef(null), urlRef = React16.useRef("");
+  useEffect14(() => {
+    const el = audio.current;
+    if (el) {
+      el.pause();
+      try {
+        el.src = "";
+      } catch {
+      }
+    }
+    if (urlRef.current) {
+      URL.revokeObjectURL(urlRef.current);
+      urlRef.current = "";
+    }
+    setUrl("");
+    setUnavailable("");
+    setError("");
+  }, [questionRevision, sessionId]);
+  useEffect14(() => () => {
+    const el = audio.current;
+    if (el) {
+      el.pause();
+      try {
+        el.src = "";
+      } catch {
+      }
+    }
+    if (urlRef.current) URL.revokeObjectURL(urlRef.current);
+  }, []);
+  if (!sessionId) return null;
+  const speak = async () => {
+    if (loading || unavailable) return;
+    setLoading(true);
+    setError("");
+    try {
+      const res = await api2("/interviews/tts", { sessionId, questionRevision: String(questionRevision), phrase: phrase2 || "\uFF08\u5F53\u524D\u9898\u76EE\uFF09", language: language2 || "zh-cn", voice: voice || "" });
+      if (res.available === false) {
+        setUnavailable(res.reason || "\u672A\u914D\u7F6E\u6717\u8BFB\u670D\u52A1");
+        return;
+      }
+      const bytes = Uint8Array.from(atob(res.audioBase64 || ""), (c) => c.charCodeAt(0));
+      if (urlRef.current) URL.revokeObjectURL(urlRef.current);
+      urlRef.current = URL.createObjectURL(new Blob([bytes], { type: res.contentType || "audio/mpeg" }));
+      setUrl(urlRef.current);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+  return h17(
+    "span",
+    { style: { display: "inline-flex", gap: 6, alignItems: "center", "data-speak-button": true } },
+    h17("button", { type: "button", "aria-label": "\u6717\u8BFB\u672C\u9898", disabled: loading || !!unavailable, onClick: speak }, unavailable || (loading ? "\u6717\u8BFB\u4E2D\u2026" : "\u6717\u8BFB")),
+    error && h17("span", { role: "alert" }, error),
+    h17("audio", { ref: audio, controls: true, src: url || void 0, "data-tts-audio": true, style: url ? { height: 32 } : { display: "none" } })
   );
 }
 

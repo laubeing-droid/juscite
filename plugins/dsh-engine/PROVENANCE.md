@@ -5431,3 +5431,26 @@ case-access-ref，获准本机 20261206 快照 fdb81bc0e66b3a8cfbe4437eab07287b7
 - cases/interview_author.py、interview-authoring.js 及客户端按现有宿主独立实现，复用既有 CM6 和本地 worker。原函数及日期库随 packaging/assets-src/interview-runtime 提供，二维码延迟加载差异见该目录 SOURCE.md。仅解释白名单数据题与常量，外来 Python、YAML 指令、模板代码均不执行。DOCX 模板提取段落和表格文字重排，不导入宏和外部关系。
 - cases/upstream/docassemble/machinelearning.py 沿 P06-W09 的原实现补齐训练列、类别、缺失与未知值说明。每次按当前样本重建，不加载外来模型。预测仅供人工参考。
 - cases/interview-github.js 独立对接已有 MCP 目录与调用接口，须具备目录读与指定父提交批量写文件的 schema。仅参考 [GitHub MCP Server](https://github.com/github/github-mcp-server) 公开工具说明，未复制代码，不提供 OAuth、SSH 或密钥管理。无匹配工具仍可离线导出。
+
+## P13-W130 问卷域薄补（KV/后台动作/调试台/协作消息/朗读/包导出/示例资产）—— 2026-12-19
+
+- 来源与许可（集中令：登记集中账，改过的原文件不加文件头来源声明）：
+  - docassemble 1.10.18（MIT；原仓库根 LICENSE 全文已在 `plugins/dsh-engine/cases/upstream/docassemble/LICENSE.txt`；克隆路径 `竞品情报工作区/产品/juscite线/2-观察/docassemble/20261206_克隆/docassemble/`）：
+    - `docassemble_demo/docassemble/demo/income.py` 整份逐字节复制 → `plugins/dsh-engine/cases/upstream/docassemble/demo/income.py`（SHA-256 `e49ddc5bdb5be6e24cb18bb145c1d5e0829e9cf198fb803593edc18f9365f230`；一行未改，原文件不加头注；MIT 许可保留）。
+    - `hook-on-gather.yml` / `preview.yml` 为拟新增合成示例问卷（非复制原件）；内容按本包交底写死并标注合成阈值（1200），不把原库任何示例/第三方模板自动改许可。
+    - `develop/views.py:4864-5105 create_package` 纯生成段与 `savedfile.py:33 DEFAULT_GITIGNORE` → `package_export.py` 的 `PACKAGE_SKELETON`/`build_package_zip`（MIT 转录；去掉 Flask/WTForms/SavedFile/用户会话/在线查询，不自动 pip/发布 PyPI/GitHub）。
+    - `util.py`/`parse.py` 的 `serializable_dict`/Question 元数据语义仅作行为参照（P01-W52 已驻留）；debug_variables 与错误源序列化在 `interview-worker.py` 独立实现。
+  - 其余实现（interviews.js 四表服务、index.js 子路由、client/questionnaire-panel.js 四区块、runtime/src/server/http-server.ts 团队白名单两条）为本包独立 Node 实现；未复制第三方程序/依赖/素材。
+- 实际修改（共享文件按共享序只追加本包函数/段，不改既有包函数）：
+  - `plugins/dsh-engine/cases/interviews.js`（modify）：`createInterviewSupplementService`（kvSet/kvGet/kvDelete/kvKeys/kvDefined、registerAction/actionStart/actionGet/shutdown、chatPost/chatList、speakQuestion、debugVariables）；`mountInterviews` 末挂 supplement 与 ctx.effect shutdown。
+  - `plugins/dsh-engine/cases/interview-worker.py`（modify）：`handle_debug_variables`、`handle_error_source`、`_debug_bridge` 与 main `--debug-bridge` 分派。
+  - `plugins/dsh-engine/cases/upstream/docassemble/package_export.py`（modify）：`PACKAGE_SKELETON`、`build_package_zip`。
+  - `plugins/dsh-engine/cases/index.js`（modify）：mountInterviews 之后追加 11 条精确子路由（KV set/get/delete/keys/defined；jobs start/get；chat post/list；tts；debug/variables），走 registry.access.asActor 现认证。
+  - `plugins/dsh-engine/cases/client/questionnaire-panel.js`（modify）＋ `client/cases-client.js`（构建生成）：`RunDetailsPane`、`ActionWaitscreen`、`ChatPane`、`SpeakButton` 挂入 InterviewsPanel。
+  - `plugins/dsh-engine/cases/upstream/docassemble/demo/{income.py,hook-on-gather.yml,preview.yml}`（new）。
+  - `plugins/dsh-engine/cases/upstream/docassemble/SOURCE.md`（modify）：补 demo 三件与 package_export 增段。
+  - `runtime/src/server/http-server.ts`（modify）：memberCaseReads/Writes 追加新 interviews 子路由白名单（团队模式真实接线）。
+  - `probes/absorb-P13.suite.mjs`（modify）：末尾 `section('P13-W130', …)`；不新建 probes/*.mjs。
+- 偏差/口径：P14-W57 已占精确 POST `/interviews/chat`（duplicate exact Fetch route 约束），消息面用 `/interviews/chat/post|list` 子路由；device 作用域为本机安装级持久标识（同库 `interview_install_identity`，不冒跨 OS 用户/远端同步）；TTS 缓存键为 `sessionId:questionRevision` 防跨案正文缓存复用；`debug_variables` 只接受服务端会话快照/内置定义，不接受客户端 YAML/eval。
+- 探针与验证入口：`node probes/absorb-run.mjs P13 P13-W130`；实际结果见 分包施工/施工记录/P13-W130/回传.md。
+- NOT_RUN/UNKNOWN：真实 VoiceRSS 网络端点与真实凭据（仅本地合成假源与合成密钥）、真实团队登录 wind 端到端、真实 LibreOffice/桌面/Electron/EXE 端到端（本包不启动 Electron）。

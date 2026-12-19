@@ -21,6 +21,7 @@ import base64
 import importlib.util
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -482,6 +483,247 @@ def op_access(job):
     return {'number': entry['number'], 'access': result.get('access', entry.get('access', []))}
 
 
+# ── P13-W130（A1269/U0330）：运行详情 debug_variables 与桥错误源序列化 ──
+_DEBUG_PATH_RE = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*|\[\d+\])*$')
+_DEBUG_SECRET_RE = re.compile(r'password|secret|token|credential', re.IGNORECASE)
+_DEBUG_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*|\[[^\]]+\])*$")
+_DEBUG_BUILTINS = ('facts', 'parties', 'declaration', 'financial')
+
+
+def handle_error_source(exc):
+    """桥顶层异常 → {message, source?}；只取 DASourceError/DAError 自身存在的
+    attr/file/line 属性，源缺失时不伪造。"""
+    message = str(exc)[:1200]
+    result = {'message': message}
+    if isinstance(exc, DAError):
+        source = {}
+        for name in ('file', 'line', 'attr'):
+            value = getattr(exc, name, None)
+            if name == 'line':
+                if isinstance(value, int) and value > 0:
+                    source['line'] = value
+            elif isinstance(value, str) and value:
+                source[name] = value
+        if source:
+            result['source'] = source
+    return result
+
+
+def _debug_serialize(value, depth=0):
+    """只导出可序列化标量/列表/字典；对象引用给 {objectType,id} 形状。"""
+    import datetime
+    import decimal
+    import math
+    if value is None or isinstance(value, (bool, int, str)):
+        return value
+    if isinstance(value, float):
+        return str(value) if (math.isnan(value) or math.isinf(value)) else value
+    if isinstance(value, decimal.Decimal):
+        return str(value)
+    if isinstance(value, (datetime.datetime, datetime.date, datetime.time)):
+        return value.isoformat()
+    if isinstance(value, (bytes, bytearray)):
+        return {'objectType': type(value).__name__, 'id': None}
+    if depth >= 6:
+        return {'objectType': type(value).__name__, 'id': None}
+    if isinstance(value, dict):
+        out = {}
+        for idx, (key, item) in enumerate(value.items()):
+            if idx >= 200:
+                break
+            out[str(key)[:120]] = _debug_serialize(item, depth + 1)
+        return out
+    if isinstance(value, (list, tuple, set)):
+        return [_debug_serialize(item, depth + 1) for item in list(value)[:200]]
+    obj_type = type(value).__name__
+    ident = None
+    for attr in ('instanceName', 'id', 'name'):
+        try:
+            raw = getattr(value, attr)
+        except Exception:
+            raw = None
+        if isinstance(raw, str) and raw:
+            ident = raw
+            break
+    return {'objectType': obj_type, 'id': ident}
+
+
+def _debug_excluded(name, slot=None):
+    if not isinstance(name, str) or not name or name.startswith('_'):
+        return True
+    if _DEBUG_SECRET_RE.search(name):
+        return True
+    return bool(slot and slot.get('datatype') == 'password')
+
+
+def _debug_resolve_path(mapping, expr):
+    if expr in mapping:
+        return True, mapping[expr]
+    tokens = re.findall(r'[A-Za-z_][A-Za-z0-9_]*|\[\d+\]', expr)
+    if not tokens or not isinstance(mapping, dict) or tokens[0] not in mapping:
+        return False, None
+    current = mapping[tokens[0]]
+    for token in tokens[1:]:
+        if token.startswith('['):
+            index = int(token[1:-1])
+            if isinstance(current, list) and 0 <= index < len(current):
+                current = current[index]
+            else:
+                return False, None
+        elif isinstance(current, dict) and token in current:
+            current = current[token]
+        else:
+            return False, None
+    return True, current
+
+
+def handle_debug_variables(payload):
+    """只读会话快照的变量调试投影；include_internal 恒为 false。"""
+    from pathlib import Path
+    if not isinstance(payload, dict):
+        raise ValueError('payload 须为对象')
+    session = str(payload.get('session') or '')
+    if not session:
+        raise ValueError('需要 session')
+    include_internal = payload.get('include_internal') is True or str(payload.get('include_internal')).lower() == 'true'
+    path_expr = payload.get('path')
+    if path_expr not in (None, ''):
+        if not isinstance(path_expr, str) or len(path_expr) > 200 or not _DEBUG_PATH_RE.match(path_expr):
+            raise ValueError('不支持的路径表达式')
+        for ident in re.findall(r'[A-Za-z_][A-Za-z0-9_]*', path_expr):
+            if _debug_excluded(ident):
+                raise ValueError('该变量不导出')
+    answers = payload.get('answers') or {}
+    if not isinstance(answers, dict):
+        raise ValueError('answers 须为对象')
+    definition = payload.get('definition')
+    if not isinstance(definition, dict):
+        raise ValueError('缺少定义快照')
+    temp_path = None
+    try:
+        sys.path.insert(0, HERE)
+        import questionnaire as q
+        from docassemble.base.parse import from_safeid
+        from docassemble.base.thread_context import global_context, empty_globals
+        if isinstance(definition.get('yaml'), str):
+            fd, temp_path = tempfile.mkstemp(prefix='debug-snapshot-', suffix='.yml')
+            with os.fdopen(fd, 'w', encoding='utf-8') as handle:
+                handle.write(definition['yaml'])
+            path = Path(temp_path)
+            file_label = str(definition.get('file') or 'questionnaire-snapshot.yml')
+        elif isinstance(definition.get('name'), str):
+            name = definition['name']
+            if name not in _DEBUG_BUILTINS:
+                raise ValueError('非内置问卷')
+            path = Path(sys.executable).resolve().parent / 'questions' / (name + '.yml')
+            file_label = name + '.yml'
+        else:
+            raise ValueError('缺少定义快照')
+        with global_context(empty_globals()):
+            interview = q.handle_load_definition(path)
+            questions = list(interview.questions_list)
+            defs = {}
+            mentions = {}
+            qmeta = {}
+            for index, question in enumerate(questions):
+                qid = str(getattr(question, 'id', None) or ('q' + str(index + 1)))
+                line = getattr(question, 'line_number', None)
+                line = int(line) if isinstance(line, int) else None
+                qmeta[qid] = {'line': line, 'file': file_label}
+                for field in (getattr(question, 'fields', None) or []):
+                    saveas = getattr(field, 'saveas', None)
+                    if not saveas:
+                        continue
+                    try:
+                        var_name = from_safeid(saveas)
+                    except Exception:
+                        continue
+                    slot = defs.setdefault(var_name, {})
+                    if 'definedBy' not in slot:
+                        slot['definedBy'] = qid
+                        slot['datatype'] = getattr(field, 'datatype', None)
+                        if line is not None:
+                            slot['source'] = {'file': file_label, 'line': line}
+                refs = set()
+                for attr in ('fields_used', 'other_fields_used', 'names_used', 'mako_names'):
+                    for item in (getattr(question, attr, None) or set()):
+                        if isinstance(item, str):
+                            refs.add(item)
+                for var_name in refs:
+                    bucket = mentions.setdefault(var_name, [])
+                    if qid not in bucket:
+                        bucket.append(qid)
+        all_names = set(defs) | set(answers.keys()) | set(mentions)
+        variables = {}
+        excluded = {'_internal'}
+        for var_name in sorted(all_names):
+            if not isinstance(var_name, str) or len(var_name) > 200 or not _DEBUG_NAME_RE.match(var_name):
+                continue
+            slot = defs.get(var_name, {})
+            if _debug_excluded(var_name, slot):
+                excluded.add(var_name)
+                continue
+            entry = {'defined': var_name in answers}
+            if var_name in answers:
+                entry['value'] = _debug_serialize(answers[var_name])
+            if slot.get('definedBy'):
+                entry['definedBy'] = slot['definedBy']
+            if mentions.get(var_name):
+                entry['mentionedIn'] = list(mentions[var_name])
+            source = slot.get('source')
+            if not source:
+                for qid in mentions.get(var_name, []):
+                    meta = qmeta.get(qid)
+                    if meta and meta.get('line') is not None:
+                        source = {'file': meta['file'], 'line': meta['line']}
+                        break
+            if source:
+                entry['source'] = source
+            variables[var_name] = entry
+        result = {
+            'session': session,
+            'variables': variables,
+            'internalExcluded': len(excluded),
+            'serializableOnly': True,
+            'includeInternal': False,
+        }
+        if include_internal:
+            result['warn'] = '内部量不导出：include_internal 已强制为 false'
+        if path_expr not in (None, ''):
+            found, value = _debug_resolve_path(answers, path_expr)
+            expression = {'path': path_expr, 'defined': bool(found)}
+            if found:
+                expression['value'] = _debug_serialize(value)
+            result['expression'] = expression
+        return result
+    finally:
+        if temp_path:
+            try:
+                os.unlink(temp_path)
+            except OSError:
+                pass
+
+
+def _debug_bridge():
+    """JSONL 调试桥：{id, op:'debug_variables', payload} → 单行回包。"""
+    sys.path.insert(0, HERE)
+    for line in sys.stdin:
+        line = line.strip()
+        if not line:
+            continue
+        ident = None
+        try:
+            request = json.loads(line)
+            ident = request.get('id')
+            if request.get('op') != 'debug_variables':
+                raise ValueError('未知操作')
+            result = handle_debug_variables(request.get('payload') or {})
+            reply = {'id': ident, 'ok': True, 'result': result}
+        except Exception as exc:  # noqa: BLE001 —— 桥顶层具名回传，不吞类型
+            reply = {'id': ident, 'ok': False, 'error': handle_error_source(exc)}
+        print(json.dumps(reply, ensure_ascii=False, default=str), flush=True)
+
+
 OPS = {
     'register': op_register,
     'open': op_open,
@@ -494,6 +736,9 @@ OPS = {
 
 
 def main():
+    if sys.argv[1:] == ['--debug-bridge']:
+        _debug_bridge()
+        return
     if sys.argv[1:] == ['--author']:
         sys.path.insert(0, HERE)
         from interview_author import process

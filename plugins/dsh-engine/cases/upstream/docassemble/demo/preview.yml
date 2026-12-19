@@ -1,0 +1,47 @@
+---
+metadata:
+  title: 预览示例（合成）
+  short title: 预览示例
+  description: 预览屏的未提交值只在预览屏显示，终稿由已答值生成并要求显式提交
+---
+objects:
+  - draft: DAObject
+---
+mandatory: True
+question: |
+  预览屏：请填写预览值（未提交，仅本屏显示）
+fields:
+  - 预览值，未提交: draft.preview_value
+    datatype: text
+    required: False
+check in: preview_dynamic
+---
+template: preview_dynamic
+content: |
+  % if action_argument('draft.preview_value'):
+  预览值，未提交：${ action_argument('draft.preview_value') }
+  % else:
+  预览值，未提交：（尚未输入）
+  % endif
+---
+mandatory: True
+code: |
+  draft.answered_value = draft.preview_value
+---
+mandatory: True
+question: |
+  终稿页：请核对已答值并显式提交
+subquestion: |
+  附件说明（按已答值生成）：已答值「${ draft.answered_value or '（未填写）' }」
+fields:
+  - 显式提交后才计入终稿: submitted
+    datatype: yesno
+    required: True
+    validate: |
+      lambda v: v is True
+---
+mandatory: True
+question: |
+  终稿已计入
+subquestion: |
+  已显式提交，计入终稿。附件说明：已答值「${ draft.answered_value or '（未填写）' }」

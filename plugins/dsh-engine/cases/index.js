@@ -593,6 +593,39 @@ export function apply(ctx, config) {
   const requests=mountIntakeRequests(comms,mail)
   mountInterviewAuthoring(ctx,comms)
   const interviews=mountInterviews(ctx, { db: registry.cases.db, apiRoute, json, cases: registry.cases, comms, defineTool })
+  // ── P13-W130（A0916 作用域KV·A1275 后台动作·U0334 协作消息·U0335 朗读·A1269 运行详情）──
+  // 挂 P02-W11 interviews 段之后；handler 调 interviews.js 补丁服务方法，走现认证
+  // registry.access.asActor（本地/团队同源）。P14-W57 已占精确 POST /interviews/chat，
+  // 消息面按动词子路由 /interviews/chat/post|list 避开 duplicate exact Fetch route。
+  const supplementRoute = (path, method, handler) => apiRoute(path, [method], async (request) => {
+    try {
+      if (request.headers.get('sec-fetch-site') === 'cross-site'
+        || (request.headers.has('origin') && request.headers.get('origin') !== new URL(request.url).origin))
+        throw new NamedApiError('forbidden', '请求来源无效', 403)
+      if (method === 'POST' && !/^application\/json\b/i.test(request.headers.get('content-type') || ''))
+        throw new NamedApiError('invalid_body', '需要 JSON', 415)
+      const input = method === 'GET' ? Object.fromEntries(new URL(request.url).searchParams) : await request.json()
+      const data = await registry.access.asActor(request.signal, async (actor) => handler(input, actor, request.signal))
+      return json({ ok: true, ...data })
+    } catch (error) {
+      if (error instanceof NamedApiError)
+        return json({ ok: false, code: error.code, message: error.message, ...(error.extra ?? {}) }, error.status || 400)
+      return json({ ok: false, code: 'communication_failed', message: '通信操作未完成，请核对记录' }, 503)
+    }
+  })
+  for (const [path, method, run] of [
+    ['/interviews/kv/set', 'POST', (input, actor) => interviews.kvSet({ ...input, actor })],
+    ['/interviews/kv/get', 'GET', (input, actor) => interviews.kvGet({ ...input, actor })],
+    ['/interviews/kv/delete', 'POST', (input, actor) => interviews.kvDelete({ ...input, actor })],
+    ['/interviews/kv/keys', 'GET', (input, actor) => interviews.kvKeys({ ...input, actor })],
+    ['/interviews/kv/defined', 'GET', (input, actor) => interviews.kvDefined({ ...input, actor })],
+    ['/interviews/jobs/start', 'POST', (input, actor) => interviews.actionStart({ ...input, actor })],
+    ['/interviews/jobs/get', 'GET', (input, actor) => interviews.actionGet({ ...input, actor })],
+    ['/interviews/chat/post', 'POST', (input, actor) => interviews.chatPost({ ...input, actor })],
+    ['/interviews/chat/list', 'GET', (input, actor) => interviews.chatList({ ...input, actor })],
+    ['/interviews/tts', 'POST', (input, actor, signal) => interviews.speakQuestion({ ...input, actor, signal })],
+    ['/interviews/debug/variables', 'GET', (input, actor, signal) => interviews.debugVariables({ ...input, actor, signal })],
+  ]) supplementRoute(path, method, run)
   // ── P03-W14（A0953/A1220/A0455）：简报更正链、结构化法律分析报告与会话独占编辑 ──
   // docs 服务对象：本插件无直接注入，按 mountContractReviews 同源取法经 comms.internal
   // （businessRequest + 当前 actor 头/信号）访问 juscite-docs 路由；四件套注册面不变。

@@ -154,11 +154,14 @@ export function InterviewsPanel({api,button,caseId,download,evidence,activeThrea
         !author&&btn('问卷作者区',()=>run(async()=>setAuthor(await post('author',{requestId:requestKey(),definition:current.definition}))))),
       current.locale?.fallback&&h('p',null,current.locale.fallback),
       current.locale?.translated===false&&h('p',null,'当前定义没有该语言译文，显示原文。'),
+      h('p',{style:{color:'var(--ds-text-muted)'}},'作者侧包导出入口：问卷项目包导出（受控 ZIP）由作者区项目/包清单负责，本面板不提供导出界面。'),
       Object.entries(current.locale?.amounts||{}).map(([key,v])=>h('p',{key},(key==='fee'?'费用':'收入')+' · '+v.raw+' '+v.currency+' · '+v.display+'（未换汇）')),
       author&&h(AuthorEditor,{initial:author,post,run,btn,download,busy,close:()=>setAuthor(null)})),
     current&&h('div',{key:current.sessionId+':'+current.revision},
       h('p',null,current.title+' · 定义 '+current.version+' · 第 '+current.revision+' 版'),
       h('h4',null,screen.title),screen.subtitle&&h('p',{style:{whiteSpace:'pre-wrap'}},screen.subtitle),
+      h('div',{style:{display:'flex',justifyContent:'flex-end'}},
+        h(SpeakButton,{api,sessionId:current.sessionId,questionRevision:current.revision,phrase:[screen.title,screen.subtitle||''].filter(Boolean).join(' ')})),
       screen.fields.map(f=>h('div',{key:f.key,style:row},h('span',null,(f.label||screen.title)+(f.required?' *':'')),
         h(FieldControl,{f,value:answers[f.key],set:v=>A(a=>({...a,[f.key]:v})),error}))),
       current.table?h(InterviewTablePanel,{current,btn,update,run,post,download,busy,requestKey}):screen.review&&h(ReviewList,{items:screen.review,act:token=>update('action',{token}),button:btn}),
@@ -202,6 +205,180 @@ export function InterviewsPanel({api,button,caseId,download,evidence,activeThrea
         else run(async()=>H(await get('history',{sessionId:current.sessionId,revision})))
       }},h('option',{value:''},'选择版本'),Array.from({length:current.revision},(_,i)=>h('option',{key:i,value:i+1},i+1)))),
       history&&history.files.map(f=>btn('取回旧版 '+f.name,()=>run(async()=>download(await post('file',{fileId:f.id,revision:history.revision}))),false,f.id)),
-      history&&h('pre',{style:{whiteSpace:'pre-wrap'}},JSON.stringify(history.answers,null,2))))
+      history&&h('pre',{style:{whiteSpace:'pre-wrap'}},JSON.stringify(history.answers,null,2)),
+      h(RunDetailsPane,{key:'run-details-'+current.sessionId+':'+current.revision,api,sessionId:current.sessionId,revision:current.revision}),
+      h(ActionWaitscreen,{key:'jobs-'+current.sessionId,api,sessionId:current.sessionId,revision:current.revision}),
+      h(ChatPane,{key:'chat-'+current.sessionId,api,sessionId:current.sessionId})))
+}
+
+/* ── P13-W130：问卷域薄补 UI（运行详情/后台动作等待屏/协作消息/朗读）── */
+const panelUuid=()=>{
+  if(typeof crypto!=='undefined'&&typeof crypto.randomUUID==='function')return crypto.randomUUID()
+  const bytes=typeof crypto!=='undefined'&&typeof crypto.getRandomValues==='function'?Array.from(crypto.getRandomValues(new Uint8Array(16))):Array.from({length:16},()=>Math.floor(Math.random()*256))
+  bytes[6]=(bytes[6]&0x0f)|0x40;bytes[8]=(bytes[8]&0x3f)|0x80
+  const hex=bytes.map(b=>b.toString(16).padStart(2,'0')).join('')
+  return hex.slice(0,8)+'-'+hex.slice(8,12)+'-'+hex.slice(12,16)+'-'+hex.slice(16,20)+'-'+hex.slice(20)
+}
+const looksLikePath=value=>value===''||/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*|\[\d+\])*$/.test(value)
+const showSerializable=value=>Object.hasOwn(value,'value')?JSON.stringify(value.value):'（未定义）'
+
+export function RunDetailsPane({api,sessionId,revision}){
+  const [open,setOpen]=useState(false),[loading,setLoading]=useState(false)
+  const [data,setData]=useState(null),[error,setError]=useState('')
+  const [path,setPath]=useState(''),[pathError,setPathError]=useState('')
+  const validPath=looksLikePath(path)
+  const query=async withPath=>{
+    setLoading(true);setError('');setPathError('')
+    try{
+      const params=new URLSearchParams({sessionId})
+      if(revision!=null)params.set('revision',String(revision))
+      if(withPath&&path)params.set('path',path)
+      setData(await api('/interviews/debug/variables?'+params.toString()))
+    }catch(e){if(withPath)setPathError(e.message);else setError(e.message)}
+    finally{setLoading(false)}
+  }
+  if(!sessionId)return null
+  const toggle=()=>{
+    const next=!open
+    setOpen(next)
+    if(next&&!data&&!loading)query(false)
+  }
+  const variables=data?.variables||{}
+  const known=Object.entries(variables).filter(([,v])=>v.defined)
+  const unknown=Object.entries(variables).filter(([,v])=>!v.defined)
+  const variableRow=([name,info])=>h('tr',{key:name},
+    h('th',{style:{textAlign:'left'}},name),
+    h('td',null,showSerializable(info)),
+    h('td',null,[info.definedBy?'定义题 '+info.definedBy:'',info.mentionedIn?.length?'引用题 '+info.mentionedIn.join(','):'',
+      info.source?info.source.file+':'+info.source.line:''].filter(Boolean).join(' · ')))
+  return h('details',{open,onToggle:toggle,'data-run-details':true,style:{marginBlock:8}},
+    h('summary',null,'运行详情'),
+    h('p',{style:{color:'var(--ds-text-muted)'}},'内部量与密码类字段已排除'),
+    error&&h('p',{role:'alert'},error),
+    data&&h('div',null,
+      h('div',{style:{display:'grid',gridTemplateColumns:'1fr 1fr',gap:12}},
+        h('div',null,h('h5',null,'已知变量（'+known.length+'）'),h('table',{'aria-label':'已知变量'},h('tbody',null,known.map(variableRow)))),
+        h('div',null,h('h5',null,'未定义变量（'+unknown.length+'）'),h('table',{'aria-label':'未定义变量'},h('tbody',null,unknown.map(variableRow))))),
+      h('p',null,'内部量与密码类字段已排除计数：'+(data.internalExcluded??0)),
+      h('div',{style:{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap'}},
+        h('input',{'aria-label':'变量路径',placeholder:'a.b 或 a.b[0]',value:path,onChange:e=>{setPath(e.target.value);setPathError('')}}),
+        h('button',{type:'button',disabled:loading||!validPath,onClick:()=>query(true)},'查询路径'),
+        !validPath&&h('span',{role:'alert'},'仅接受 a.b 或 a.b[0] 只读路径（拒绝调用/赋值表达式）')),
+      pathError&&h('p',{role:'alert'},pathError),
+      data?.expression&&h('p',{role:'status'},'路径 '+data.expression.path+'：'+(data.expression.defined?JSON.stringify(data.expression.value):'未定义'))))
+}
+
+export function ActionWaitscreen({api,sessionId,revision}){
+  const [actionId,setActionId]=useState('interview.notify-prepare')
+  const [job,setJob]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false)
+  useEffect(()=>{
+    if(!job||job.status!=='only_running')return
+    let cancelled=false
+    const timer=setTimeout(async()=>{
+      try{const next=await api('/interviews/jobs/get?'+new URLSearchParams({id:job.id}));if(!cancelled)setJob(next)}
+      catch(e){if(!cancelled)setJob({...job,status:'failed',error:e.message})}
+    },2000)
+    return ()=>{cancelled=true;clearTimeout(timer)}
+  },[job])
+  if(!sessionId)return null
+  const labels={'interview.notify-prepare':'通知准备','interview.export-draft':'导出草稿','interview.validate-answers':'校验答案'}
+  const start=async()=>{
+    setBusy(true);setError('')
+    try{setJob(await api('/interviews/jobs/start',{sessionId,actionId,params:{},expectedRevision:revision}))}
+    catch(e){setError(e.message);setJob(null)}finally{setBusy(false)}
+  }
+  return h('div',{'data-action-waitscreen':true,style:{marginBlock:8}},
+    h('div',{style:{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap'}},
+      h('select',{'aria-label':'后台动作',value:actionId,onChange:e=>setActionId(e.target.value),disabled:busy},
+        Object.entries(labels).map(([id,label])=>h('option',{key:id,value:id},label))),
+      h('button',{type:'button',disabled:busy,onClick:start},'启动后台动作')),
+    error&&h('p',{role:'alert'},error),
+    job&&h('div',{role:'status','data-job-status':job.status},
+      h('strong',null,'等待屏：'+(labels[job.actionId]||job.actionId)+'（'+(job.waitscreen?'waitscreen only_running':job.status)+'）'),
+      job.status==='only_running'&&h('p',null,'动作执行中，每 2 秒轮询任务状态…'),
+      job.status==='ready'&&h('pre',{style:{whiteSpace:'pre-wrap'}},JSON.stringify(job.result)),
+      job.status==='failed'&&h('p',{role:'alert'},job.error||'动作失败'),
+      job.stale&&h('p',{'data-stale':true},'stale · 会话版本已变化（当前第 '+job.sessionRevision+' 版），结果为旧版本候选')))
+}
+
+export function ChatPane({api,sessionId,role}){
+  const [items,setItems]=useState([]),[pending,setPending]=useState([])
+  const [draft,setDraft]=useState(''),[error,setError]=useState(''),[serverRole,setRole]=useState(role||'')
+  const cursor=React.useRef('')
+  useEffect(()=>{
+    if(!sessionId)return
+    let stopped=false,timer
+    cursor.current='';setItems([]);setPending([]);setRole(role||'');setError('')
+    const tick=async()=>{
+      try{
+        const params=new URLSearchParams({sessionId})
+        if(cursor.current)params.set('after',cursor.current)
+        const res=await api('/interviews/chat/list?'+params.toString())
+        if(stopped)return
+        if(res.role)setRole(res.role)
+        if(res.after)cursor.current=res.after
+        if(res.items?.length){
+          setItems(old=>{const seen=new Set(old.map(m=>m.id));return [...old,...res.items.filter(m=>!seen.has(m.id))]})
+          setPending(old=>old.filter(p=>!res.items.some(m=>m.clientMessageId===p.clientMessageId)))
+        }
+      }catch(e){if(!stopped)setError(e.message)}
+      if(!stopped)timer=setTimeout(tick,3000)
+    }
+    tick()
+    return ()=>{stopped=true;clearTimeout(timer)}
+  },[sessionId])
+  const readonly=serverRole==='observer'
+  const send=async()=>{
+    const text=draft.trim()
+    if(!text||readonly)return
+    const clientMessageId=panelUuid()
+    setDraft('');setError('')
+    setPending(old=>[...old,{clientMessageId,body:text}])
+    try{await api('/interviews/chat/post',{sessionId,clientMessageId,body:text})}
+    catch(e){setPending(old=>old.filter(p=>p.clientMessageId!==clientMessageId));setError(e.message);setDraft(text)}
+  }
+  if(!sessionId)return null
+  return h('section',{'aria-label':'协作消息','data-chat-pane':true,style:{marginBlock:10}},
+    h('h5',null,'协作消息'+(readonly?' · 只读观察者':'')),
+    error&&h('p',{role:'alert'},error),
+    items.length===0&&pending.length===0&&h('p',{style:{color:'var(--ds-text-muted)'}},'暂无消息'),
+    items.map(m=>h('p',{key:m.id},m.actor+'（'+m.role+'）：'+m.body)),
+    pending.map(p=>h('p',{key:'pending-'+p.clientMessageId,'data-pending':true},p.body+' · 已提交（待轮询确认）')),
+    h('div',{style:{display:'flex',gap:8,alignItems:'center'}},
+      h('input',{'aria-label':'消息内容',value:draft,disabled:readonly,placeholder:readonly?'只读观察者':'输入消息',onChange:e=>setDraft(e.target.value)}),
+      h('button',{type:'button',disabled:readonly||!draft.trim(),onClick:send},readonly?'只读观察者':'发送消息')))
+}
+
+export function SpeakButton({api,sessionId,questionRevision,phrase,language='zh-cn',voice=''}){
+  const [url,setUrl]=useState(''),[loading,setLoading]=useState(false),[error,setError]=useState(''),[unavailable,setUnavailable]=useState('')
+  const audio=React.useRef(null),urlRef=React.useRef('')
+  useEffect(()=>{
+    const el=audio.current
+    if(el){el.pause();try{el.src=''}catch{}}
+    if(urlRef.current){URL.revokeObjectURL(urlRef.current);urlRef.current=''}
+    setUrl('');setUnavailable('');setError('')
+  },[questionRevision,sessionId])
+  useEffect(()=>()=>{
+    const el=audio.current
+    if(el){el.pause();try{el.src=''}catch{}}
+    if(urlRef.current)URL.revokeObjectURL(urlRef.current)
+  },[])
+  if(!sessionId)return null
+  const speak=async()=>{
+    if(loading||unavailable)return
+    setLoading(true);setError('')
+    try{
+      const res=await api('/interviews/tts',{sessionId,questionRevision:String(questionRevision),phrase:phrase||'（当前题目）',language:language||'zh-cn',voice:voice||''})
+      if(res.available===false){setUnavailable(res.reason||'未配置朗读服务');return}
+      const bytes=Uint8Array.from(atob(res.audioBase64||''),c=>c.charCodeAt(0))
+      if(urlRef.current)URL.revokeObjectURL(urlRef.current)
+      urlRef.current=URL.createObjectURL(new Blob([bytes],{type:res.contentType||'audio/mpeg'}))
+      setUrl(urlRef.current)
+    }catch(e){setError(e.message)}finally{setLoading(false)}
+  }
+  return h('span',{style:{display:'inline-flex',gap:6,alignItems:'center','data-speak-button':true}},
+    h('button',{type:'button','aria-label':'朗读本题',disabled:loading||!!unavailable,onClick:speak},unavailable||(loading?'朗读中…':'朗读')),
+    error&&h('span',{role:'alert'},error),
+    h('audio',{ref:audio,controls:true,src:url||undefined,'data-tts-audio':true,style:url?{height:32}:{display:'none'}}))
 }
 

@@ -1232,14 +1232,22 @@ export function mountInterviews(ctx, { db, apiRoute, json, cases, comms, defineT
     return { ok: true, id: row.id, status: 'rejected', revision: leaseRow(row.session_id)?.revision ?? null }
   })
 
+  const supplement = createInterviewSupplementService({
+    db,
+    keychain: ctx.keychain,
+    assertOutbound: ctx.connection?.assertOutbound,
+    now: Date.now,
+  })
   const service=comms && mountCollaboration(comms)
   if(service)mountGuest(apiRoute,service)
   ctx.effect(() => () => {
     for (const job of jobs.values()) {
       try { job.child.kill() } catch { /* 已退出 */ }
     }
+    supplement.shutdown()
   })
-  return service
+  if (service) Object.assign(service, supplement)
+  return service ?? supplement
 }
 
 
@@ -1512,4 +1520,706 @@ export function createInterviewLeaseService({ db, now = Date.now, leaseTtlMs = I
   }
 
   return { claimEditor, heartbeat, checkout, saveAnswer, leaseStatus, configureForm }
+}
+
+
+/* ── P13-W130（A0916/A1275/U0334/U0335/A1269）：问卷域薄补服务 ──
+ * 来源义务登记见 plugins/dsh-engine/PROVENANCE.md 本包节（docassemble MIT
+ * 1.10.18 行为参照；全部为独立 Node 实现，未复制第三方程序/素材）。
+ * 四张表与 cases 既有 registry 同库：interview_kv（四作用域 KV，可加密）、
+ * interview_jobs（BackgroundAction 状态机 only_running/ready/failed）、
+ * interview_chat_messages（先存后投影、clientMessageId 幂等）、
+ * interview_tts_cache（questionRevision 绑定音频）。
+ * 身份/作用域一律服务端解析：actor=现认证 access.asActor；session=已鉴权会话；
+ * device=本机安装级持久标识；global=固定 'plugin'；不收客户端 scopeId。 ── */
+
+const INTERVIEW_KV_SCOPES = new Set(['user', 'session', 'device', 'global'])
+const INTERVIEW_KV_KEYCHAIN_PREFIX = 'interviews.kv.'
+const INTERVIEW_TTS_KEY_NAME = 'interviews.tts.voicerss.key'
+const INTERVIEW_TTS_ENDPOINT = 'https://api.voicerss.org/'
+const INTERVIEW_TTS_TIMEOUT_MS = 20_000
+const INTERVIEW_DEBUG_BUILTINS = new Set(['facts', 'parties', 'declaration', 'financial'])
+
+export function createInterviewSupplementService({ db, keychain, assertOutbound, fetchImpl, now = Date.now, ttsTimeoutMs = INTERVIEW_TTS_TIMEOUT_MS } = {}) {
+  if (!db || typeof db.prepare !== 'function') throw new Error('createInterviewSupplementService 需要 db')
+  const clock = () => Number(now())
+  const isPlain = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
+  const tx = (fn) => {
+    if (db.isTransaction) return fn()
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      const value = fn()
+      db.exec('COMMIT')
+      return value
+    } catch (error) {
+      db.exec('ROLLBACK')
+      throw error
+    }
+  }
+  const hasTable = (name) => Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name))
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS interview_kv (
+      scope TEXT NOT NULL,
+      scope_id TEXT NOT NULL,
+      key TEXT NOT NULL,
+      value_json TEXT,
+      ciphertext BLOB,
+      encrypted INTEGER NOT NULL DEFAULT 0,
+      revision INTEGER NOT NULL DEFAULT 1,
+      updated_at INTEGER NOT NULL,
+      UNIQUE(scope, scope_id, key)
+    );
+    CREATE TABLE IF NOT EXISTS interview_jobs (
+      id TEXT PRIMARY KEY,
+      session_id TEXT NOT NULL,
+      action_id TEXT NOT NULL,
+      params_json TEXT NOT NULL DEFAULT '{}',
+      status TEXT NOT NULL DEFAULT 'only_running',
+      result_json TEXT,
+      expected_revision INTEGER NOT NULL DEFAULT 1,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_interview_jobs_running ON interview_jobs(session_id, action_id, status);
+    CREATE TABLE IF NOT EXISTS interview_chat_messages (
+      id TEXT PRIMARY KEY,
+      session_id TEXT NOT NULL,
+      actor TEXT NOT NULL,
+      role TEXT NOT NULL,
+      body TEXT NOT NULL,
+      client_message_id TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      UNIQUE(session_id, client_message_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_interview_chat_session ON interview_chat_messages(session_id, created_at, id);
+    CREATE TABLE IF NOT EXISTS interview_tts_cache (
+      question_revision TEXT PRIMARY KEY,
+      audio BLOB NOT NULL,
+      voice TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS interview_install_identity (
+      kind TEXT PRIMARY KEY,
+      value TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    );
+  `)
+
+  // ── 会话解析与授权（P02-W11 case_questionnaires / P14-W57 interview_sessions / P01-W52 leases）──
+  const sessionInfo = (sessionId) => {
+    if (!sessionId || typeof sessionId !== 'string') return null
+    if (hasTable('case_questionnaires')) {
+      const row = db.prepare('SELECT id, case_id, actor, definition, engine, revision FROM case_questionnaires WHERE id = ?').get(sessionId)
+      if (row) {
+        let owner = null
+        try { owner = JSON.parse(row.actor || '[]') } catch { owner = null }
+        return { kind: 'questionnaire', sessionId, caseId: row.case_id, revision: Number(row.revision) || 1, owner, definition: row.definition, engine: row.engine }
+      }
+    }
+    if (hasTable('interview_sessions')) {
+      const row = db.prepare('SELECT id, state, revision FROM interview_sessions WHERE id = ?').get(sessionId)
+      if (row) return { kind: 'collaboration', sessionId, revision: Number(row.revision) || 1, state: row.state }
+    }
+    if (hasTable('interview_leases')) {
+      const row = db.prepare('SELECT session_id, actor, revision FROM interview_leases WHERE session_id = ?').get(sessionId)
+      if (row) return { kind: 'lease', sessionId, revision: Number(row.revision) || 1, owner: row.actor }
+    }
+    return null
+  }
+
+  const authorizeSession = (actor, rawSessionId) => {
+    const sessionId = typeof rawSessionId === 'string' ? rawSessionId.trim() : ''
+    if (!sessionId) throw new NamedApiError('validation_error', '需要 sessionId', 400)
+    const info = sessionInfo(sessionId)
+    if (!info) throw new NamedApiError('interview_forbidden', '问卷会话不存在或无权访问', 403)
+    const principal = typeof actor?.principalId === 'string' ? actor.principalId : ''
+    if (!principal) throw new NamedApiError('interview_authentication_required', '需要已认证身份', 401)
+    if (info.kind === 'questionnaire') {
+      const org = typeof actor?.organizationId === 'string' ? actor.organizationId : ''
+      const owner = Array.isArray(info.owner) && info.owner.length >= 2 ? info.owner : null
+      if (!owner || String(owner[0]) !== org || String(owner[1]) !== principal)
+        throw new NamedApiError('interview_forbidden', '问卷会话不存在或无权访问', 403)
+      return { ...info, role: 'owner', principal }
+    }
+    if (info.kind === 'collaboration') {
+      const participant = db.prepare('SELECT principal, role FROM interview_participants WHERE session_id = ? AND left_at IS NULL AND (account = ? OR principal = ?)').get(sessionId, principal, principal)
+      if (!participant) throw new NamedApiError('interview_forbidden', '问卷会话不存在或无权访问', 403)
+      return { ...info, role: participant.role, principal: participant.principal, accountPrincipal: principal }
+    }
+    if (info.kind === 'lease') {
+      if (String(info.owner ?? '') !== principal)
+        throw new NamedApiError('interview_forbidden', '问卷会话不存在或无权访问', 403)
+      return { ...info, role: 'owner', principal }
+    }
+    throw new NamedApiError('interview_forbidden', '问卷会话不存在或无权访问', 403)
+  }
+
+  // ── A0916：四作用域 KV（可加密，CAS）──
+  const ensureDeviceId = () => tx(() => {
+    const row = db.prepare("SELECT value FROM interview_install_identity WHERE kind = 'device'").get()
+    if (row) return row.value
+    const value = 'device:' + randomUUID()
+    db.prepare("INSERT INTO interview_install_identity (kind, value, created_at) VALUES ('device', ?, ?)").run(value, clock())
+    return value
+  })
+
+  const resolveScope = (actor, input, scope) => {
+    if (typeof scope !== 'string' || !INTERVIEW_KV_SCOPES.has(scope))
+      throw new NamedApiError('invalid_scope', 'scope 仅允许 user/session/device/global', 400)
+    if (scope === 'global') return 'plugin'
+    if (scope === 'device') return ensureDeviceId()
+    if (scope === 'user') {
+      const principal = typeof actor?.principalId === 'string' ? actor.principalId : ''
+      if (!principal) throw new NamedApiError('interview_authentication_required', '需要已认证用户', 401)
+      return principal
+    }
+    const access = authorizeSession(actor, input?.sessionId ?? input?.session)
+    return access.sessionId
+  }
+
+  const kvKey = (value) => {
+    if (typeof value !== 'string' || !value || value.length > 256)
+      throw new NamedApiError('validation_error', 'key 须为非空文本（≤256）', 400)
+    return value
+  }
+  const kvEncryptedKeyName = (scope, key) => {
+    if (!/^[A-Za-z0-9_-][A-Za-z0-9_.-]*$/.test(key) || key.includes('..') || key.length > 100)
+      throw new NamedApiError('validation_error', '加密项 key 仅支持字母数字与 ._-', 400)
+    const name = INTERVIEW_KV_KEYCHAIN_PREFIX + scope + '.' + key
+    if (name.length > 120) throw new NamedApiError('validation_error', '加密项 key 过长', 400)
+    return name
+  }
+  const keychainGetQuiet = async (name) => {
+    if (!keychain || typeof keychain.get !== 'function') return null
+    try { return await keychain.get(name) } catch { return null }
+  }
+  const keychainSetStrict = async (name, value) => {
+    if (!keychain || typeof keychain.set !== 'function') {
+      throw new NamedApiError('interview_keychain_unavailable', '密钥链不可用：加密值未写入，原值保持不变', 503, { preserved: true })
+    }
+    try {
+      await keychain.set(name, value)
+    } catch (error) {
+      throw new NamedApiError('interview_keychain_unavailable', '密钥链写入失败：加密值未写入，原值保持不变', 503, { preserved: true })
+    }
+  }
+  const keyLocks = new Map()
+  async function withKeyLock(name, task) {
+    const previous = keyLocks.get(name) ?? Promise.resolve()
+    let release
+    const held = new Promise((resolve) => { release = resolve })
+    const chained = previous.then(() => held)
+    keyLocks.set(name, chained)
+    await previous
+    try {
+      return await task()
+    } finally {
+      release()
+      if (keyLocks.get(name) === chained) keyLocks.delete(name)
+    }
+  }
+
+  async function kvSet(input = {}) {
+    const scope = input.scope
+    if (typeof scope !== 'string' || !INTERVIEW_KV_SCOPES.has(scope))
+      throw new NamedApiError('invalid_scope', 'scope 仅允许 user/session/device/global', 400)
+    const scopeId = resolveScope(input.actor, input, scope)
+    const key = kvKey(input.key)
+    if (!Object.hasOwn(input, 'value')) throw new NamedApiError('validation_error', 'value 必填', 400)
+    const encrypt = input.encrypt === true || input.encrypt === 1 || input.encrypt === 'true'
+    let plain
+    try { plain = JSON.stringify(input.value) } catch { plain = undefined }
+    if (plain === undefined) throw new NamedApiError('validation_error', 'value 须为可序列化 JSON 值', 400)
+    if (plain.length > 1_000_000) throw new NamedApiError('validation_error', 'value 过大', 400)
+    let expected = null
+    if (input.expectedRevision !== undefined && input.expectedRevision !== null && input.expectedRevision !== '') {
+      expected = Number(input.expectedRevision)
+      if (!Number.isSafeInteger(expected) || expected < 0)
+        throw new NamedApiError('validation_error', 'expectedRevision 须为非负整数', 400)
+    }
+    const keyName = encrypt ? kvEncryptedKeyName(scope, key) : null
+    const apply = async () => {
+      const existing = db.prepare('SELECT revision FROM interview_kv WHERE scope = ? AND scope_id = ? AND key = ?').get(scope, scopeId, key)
+      if (existing) {
+        if (expected === null || expected !== existing.revision)
+          throw new NamedApiError('interview_kv_conflict', '版本冲突：expectedRevision 与当前版本不符', 409, { current: existing.revision })
+      } else if (expected !== null && expected !== 0) {
+        throw new NamedApiError('interview_kv_conflict', '版本冲突：键尚不存在，expectedRevision 应为 0', 409, { current: 0 })
+      }
+      let valueJson = null
+      let ciphertext = null
+      if (encrypt) {
+        await keychainSetStrict(keyName, plain)
+        ciphertext = Buffer.from(keyName, 'utf8')
+      } else {
+        valueJson = plain
+      }
+      const time = clock()
+      return tx(() => {
+        if (existing) {
+          const result = db.prepare(`UPDATE interview_kv SET value_json = ?, ciphertext = ?, encrypted = ?, revision = revision + 1, updated_at = ?
+            WHERE scope = ? AND scope_id = ? AND key = ? AND revision = ?`)
+            .run(valueJson, ciphertext, encrypt ? 1 : 0, time, scope, scopeId, key, expected)
+          if (result.changes !== 1) {
+            const nowRow = db.prepare('SELECT revision FROM interview_kv WHERE scope = ? AND scope_id = ? AND key = ?').get(scope, scopeId, key)
+            throw new NamedApiError('interview_kv_conflict', '版本冲突：并发写入已更新该键', 409, { current: nowRow?.revision ?? 0 })
+          }
+          return { scope, key, revision: expected + 1, encrypted: encrypt, updatedAt: time }
+        }
+        try {
+          db.prepare(`INSERT INTO interview_kv (scope, scope_id, key, value_json, ciphertext, encrypted, revision, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, 1, ?)`).run(scope, scopeId, key, valueJson, ciphertext, encrypt ? 1 : 0, time)
+        } catch (error) {
+          const nowRow = db.prepare('SELECT revision FROM interview_kv WHERE scope = ? AND scope_id = ? AND key = ?').get(scope, scopeId, key)
+          if (nowRow) throw new NamedApiError('interview_kv_conflict', '版本冲突：并发写入已创建该键', 409, { current: nowRow.revision })
+          throw error
+        }
+        return { scope, key, revision: 1, encrypted: encrypt, updatedAt: time }
+      })
+    }
+    if (encrypt) return withKeyLock(scope + '|' + scopeId + '|' + key, apply)
+    return apply()
+  }
+
+  async function kvGet(input = {}) {
+    const scope = input.scope
+    if (typeof scope !== 'string' || !INTERVIEW_KV_SCOPES.has(scope))
+      throw new NamedApiError('invalid_scope', 'scope 仅允许 user/session/device/global', 400)
+    const scopeId = resolveScope(input.actor, input, scope)
+    const key = kvKey(input.key)
+    const row = db.prepare('SELECT * FROM interview_kv WHERE scope = ? AND scope_id = ? AND key = ?').get(scope, scopeId, key)
+    if (!row) return { scope, key, defined: false }
+    let value
+    if (row.encrypted) {
+      const keyName = Buffer.from(row.ciphertext || []).toString('utf8')
+      const raw = await keychainGetQuiet(keyName)
+      if (raw === null || raw === undefined)
+        throw new NamedApiError('interview_kv_keychain_unavailable', '加密值无法读取：密钥链不可用或密钥缺失（保原值，不降级为明文）', 503)
+      try { value = JSON.parse(raw) } catch {
+        throw new NamedApiError('interview_kv_corrupt', '加密值损坏或与密钥不匹配（保原值）', 500)
+      }
+    } else {
+      try { value = row.value_json === null ? null : JSON.parse(row.value_json) } catch {
+        throw new NamedApiError('interview_kv_corrupt', '存储值损坏', 500)
+      }
+    }
+    return { scope, key, defined: true, value, revision: row.revision, encrypted: !!row.encrypted, updatedAt: row.updated_at }
+  }
+
+  async function kvDelete(input = {}) {
+    const scope = input.scope
+    if (typeof scope !== 'string' || !INTERVIEW_KV_SCOPES.has(scope))
+      throw new NamedApiError('invalid_scope', 'scope 仅允许 user/session/device/global', 400)
+    const scopeId = resolveScope(input.actor, input, scope)
+    if (!Object.hasOwn(input, 'key') || input.key === undefined || input.key === null || input.key === '') {
+      if (scope !== 'session') throw new NamedApiError('validation_error', '仅 session 支持整域清空', 400)
+      const result = db.prepare("DELETE FROM interview_kv WHERE scope = 'session' AND scope_id = ?").run(scopeId)
+      return { scope: 'session', cleared: Number(result.changes) }
+    }
+    const key = kvKey(input.key)
+    const row = db.prepare('SELECT revision, encrypted, ciphertext FROM interview_kv WHERE scope = ? AND scope_id = ? AND key = ?').get(scope, scopeId, key)
+    if (!row) return { scope, key, deleted: false }
+    if (input.expectedRevision !== undefined && input.expectedRevision !== null && input.expectedRevision !== '') {
+      const expected = Number(input.expectedRevision)
+      if (!Number.isSafeInteger(expected) || expected !== row.revision)
+        throw new NamedApiError('interview_kv_conflict', '版本冲突：expectedRevision 与当前版本不符', 409, { current: row.revision })
+    }
+    const removed = db.prepare('DELETE FROM interview_kv WHERE scope = ? AND scope_id = ? AND key = ? AND revision = ?').run(scope, scopeId, key, row.revision)
+    if (removed.changes === 1 && row.encrypted && keychain && typeof keychain.delete === 'function') {
+      try { await keychain.delete(Buffer.from(row.ciphertext || []).toString('utf8')) } catch { /* 密钥清理失败不回滚已删值 */ }
+    }
+    return { scope, key, deleted: removed.changes === 1 }
+  }
+
+  async function kvKeys(input = {}) {
+    const scope = input.scope
+    if (typeof scope !== 'string' || !INTERVIEW_KV_SCOPES.has(scope))
+      throw new NamedApiError('invalid_scope', 'scope 仅允许 user/session/device/global', 400)
+    const scopeId = resolveScope(input.actor, input, scope)
+    const rows = db.prepare('SELECT key FROM interview_kv WHERE scope = ? AND scope_id = ? ORDER BY key ASC').all(scope, scopeId)
+    return { scope, keys: rows.map((row) => row.key), count: rows.length }
+  }
+
+  async function kvDefined(input = {}) {
+    const scope = input.scope
+    if (typeof scope !== 'string' || !INTERVIEW_KV_SCOPES.has(scope))
+      throw new NamedApiError('invalid_scope', 'scope 仅允许 user/session/device/global', 400)
+    const scopeId = resolveScope(input.actor, input, scope)
+    const key = kvKey(input.key)
+    const row = db.prepare('SELECT 1 AS ok FROM interview_kv WHERE scope = ? AND scope_id = ? AND key = ?').get(scope, scopeId, key)
+    return { scope, key, defined: Boolean(row) }
+  }
+
+  // ── A1275：会话级后台动作（BackgroundAction 语义：only_running/ready/failed/waitscreen）──
+  const actions = new Map()
+  function registerAction(actionId, fn) {
+    if (typeof actionId !== 'string' || !actionId.trim() || actionId.length > 120)
+      throw new NamedApiError('validation_error', 'actionId 须为非空文本', 400)
+    if (fn === null || fn === undefined) {
+      actions.delete(actionId)
+      return { actionId, registered: false }
+    }
+    if (typeof fn !== 'function') throw new NamedApiError('validation_error', 'action 处理器须为函数', 400)
+    actions.set(actionId, fn)
+    return { actionId, registered: true }
+  }
+  registerAction('interview.notify-prepare', (params, meta) => {
+    if (!isPlain(params)) throw new TypeError('params 须为对象')
+    const note = typeof params.note === 'string' ? params.note.trim().slice(0, 200) : ''
+    return { ready: true, result: {
+      action: 'interview.notify-prepare', sessionId: meta.sessionId, revision: meta.revision, prepared: true,
+      notice: note ? '准备通知：' + note + '（合成动作，不对外发送）' : '准备通知（合成动作，不对外发送）',
+    } }
+  })
+  registerAction('interview.export-draft', (params, meta) => {
+    if (!isPlain(params)) throw new TypeError('params 须为对象')
+    const fields = isPlain(params.fields) ? params.fields : {}
+    const keys = Object.keys(fields).slice(0, 100)
+    const lines = keys.map((key) => String(key).slice(0, 120) + '：' + (fields[key] == null ? '' : (typeof fields[key] === 'object' ? JSON.stringify(fields[key]) : String(fields[key]))))
+    return { ready: true, result: {
+      action: 'interview.export-draft', sessionId: meta.sessionId, revision: meta.revision,
+      title: typeof params.title === 'string' ? params.title.slice(0, 200) : '问卷草稿',
+      lines, text: lines.join('\n'), count: keys.length,
+    } }
+  })
+  registerAction('interview.validate-answers', (params, meta) => {
+    if (!isPlain(params)) throw new TypeError('params 须为对象')
+    const answers = isPlain(params.answers) ? params.answers : {}
+    const keys = Object.keys(answers)
+    const invalid = keys.filter((key) => !key || key.length > 200 || typeof answers[key] === 'function' || typeof answers[key] === 'symbol')
+    if (invalid.length) throw new Error('答案键无效：' + invalid.slice(0, 5).join('、'))
+    return { ready: true, result: {
+      action: 'interview.validate-answers', sessionId: meta.sessionId, revision: meta.revision,
+      valid: true, count: keys.length, keys: keys.slice(0, 100),
+    } }
+  })
+  const finishJob = (id, status, resultJson) => {
+    try {
+      tx(() => {
+        db.prepare("UPDATE interview_jobs SET status = ?, result_json = ?, updated_at = ? WHERE id = ? AND status = 'only_running'")
+          .run(status, resultJson, clock(), id)
+      })
+    } catch { /* 服务关闭后不再回填 */ }
+  }
+  function shutdown() {
+    try {
+      db.prepare("UPDATE interview_jobs SET status = 'failed', result_json = ?, updated_at = ? WHERE status = 'only_running'")
+        .run(JSON.stringify({ error: '应用退出，动作未完成' }), clock())
+    } catch { /* 数据库已关闭 */ }
+  }
+  async function actionStart(input = {}) {
+    const sessionId = typeof input.sessionId === 'string' ? input.sessionId.trim() : ''
+    if (!sessionId) throw new NamedApiError('validation_error', '需要 sessionId', 400)
+    const actionId = typeof input.actionId === 'string' ? input.actionId : ''
+    if (!actionId.trim()) throw new NamedApiError('validation_error', '需要 actionId', 400)
+    const fn = actions.get(actionId)
+    if (typeof fn !== 'function') throw new NamedApiError('interview_action_unregistered', '未登记动作', 400)
+    const access = authorizeSession(input.actor, sessionId)
+    const params = input.params === undefined || input.params === null ? {} : input.params
+    if (!isPlain(params)) throw new NamedApiError('validation_error', 'params 须为对象', 400)
+    const currentRevision = access.revision
+    if (input.expectedRevision !== undefined && input.expectedRevision !== null && input.expectedRevision !== '') {
+      const expected = Number(input.expectedRevision)
+      if (!Number.isSafeInteger(expected) || expected !== currentRevision)
+        throw new NamedApiError('interview_revision_conflict', '问卷版本已变化，请刷新后重试', 409, { current: currentRevision, submitted: expected })
+    }
+    const running = db.prepare("SELECT id FROM interview_jobs WHERE session_id = ? AND action_id = ? AND status = 'only_running' LIMIT 1").get(sessionId, actionId)
+    if (running) throw new NamedApiError('interview_action_running', '同一会话已有相同后台动作在运行', 409, { jobId: running.id })
+    const id = randomUUID()
+    const time = clock()
+    tx(() => {
+      db.prepare(`INSERT INTO interview_jobs (id, session_id, action_id, params_json, status, result_json, expected_revision, created_at, updated_at)
+        VALUES (?, ?, ?, ?, 'only_running', NULL, ?, ?, ?)`)
+        .run(id, sessionId, actionId, JSON.stringify(params), currentRevision, time, time)
+    })
+    setImmediate(() => {
+      let settled
+      try {
+        settled = Promise.resolve(fn(params, { sessionId, revision: currentRevision, actor: input.actor?.principalId ?? '' }))
+      } catch (error) {
+        settled = Promise.reject(error)
+      }
+      settled.then((outcome) => {
+        if (isPlain(outcome) && outcome.ready === true && Object.hasOwn(outcome, 'result')) {
+          finishJob(id, 'ready', JSON.stringify(outcome.result ?? null))
+        } else {
+          finishJob(id, 'ready', JSON.stringify(outcome ?? null))
+        }
+      }, (error) => {
+        finishJob(id, 'failed', JSON.stringify({ error: String(error?.message ?? error ?? '动作失败').slice(0, 500) }))
+      })
+    })
+    return {
+      id, sessionId, actionId, status: 'only_running', waitscreen: true, expectedRevision: currentRevision,
+      sessionRevision: currentRevision, stale: false, createdAt: time, updatedAt: time,
+    }
+  }
+  async function actionGet(input = {}) {
+    const id = typeof input.id === 'string' ? input.id.trim() : ''
+    if (!id) throw new NamedApiError('validation_error', '需要动作 id', 400)
+    const row = db.prepare('SELECT * FROM interview_jobs WHERE id = ?').get(id)
+    if (!row) throw new NamedApiError('not_found', '后台动作不存在', 404)
+    const access = authorizeSession(input.actor, row.session_id)
+    let parsed = null
+    if (row.result_json !== null && row.result_json !== undefined) {
+      try { parsed = JSON.parse(row.result_json) } catch { parsed = null }
+    }
+    let error
+    if (row.status === 'failed') error = typeof parsed?.error === 'string' ? parsed.error : '动作失败'
+    const currentRevision = access.revision
+    return {
+      id: row.id, sessionId: row.session_id, actionId: row.action_id, status: row.status,
+      waitscreen: row.status === 'only_running',
+      ...(row.status === 'ready' ? { result: parsed ?? null } : {}),
+      ...(row.status === 'failed' ? { error } : {}),
+      expectedRevision: row.expected_revision, sessionRevision: currentRevision,
+      stale: currentRevision !== row.expected_revision,
+      createdAt: row.created_at, updatedAt: row.updated_at,
+    }
+  }
+
+  // ── U0334：协作消息（先 INSERT 成功再返回；短轮询按 created_at+':'+id 游标）──
+  const chatDto = (row) => ({
+    id: row.id, sessionId: row.session_id, actor: row.actor, role: row.role, body: row.body,
+    clientMessageId: row.client_message_id, createdAt: row.created_at,
+  })
+  async function chatPost(input = {}) {
+    const sessionId = typeof input.sessionId === 'string' ? input.sessionId.trim() : ''
+    if (!sessionId) throw new NamedApiError('validation_error', '需要 sessionId', 400)
+    const access = authorizeSession(input.actor, sessionId)
+    if (input.role !== undefined && input.role !== null && input.role !== '' && input.role !== access.role)
+      throw new NamedApiError('interview_role_mismatch', '角色与服务器会话角色不符', 403)
+    if (access.role === 'observer')
+      throw new NamedApiError('interview_observer_readonly', '只读观察者不能发送消息', 403)
+    const clientMessageId = typeof input.clientMessageId === 'string' ? input.clientMessageId.trim() : ''
+    if (!clientMessageId || clientMessageId.length > 128)
+      throw new NamedApiError('validation_error', 'clientMessageId 须为非空文本（≤128）', 400)
+    const body = typeof input.body === 'string' ? input.body : ''
+    if (!body.trim() || body.length > 10000)
+      throw new NamedApiError('validation_error', '消息内容须非空且不超过 10000 字', 400)
+    const actorId = typeof input.actor?.principalId === 'string' ? input.actor.principalId : ''
+    if (!actorId) throw new NamedApiError('interview_authentication_required', '需要已认证身份', 401)
+    const time = clock()
+    const outcome = tx(() => {
+      const existing = db.prepare('SELECT * FROM interview_chat_messages WHERE session_id = ? AND client_message_id = ?').get(sessionId, clientMessageId)
+      if (existing) return { row: existing, deduplicated: true }
+      const id = randomUUID()
+      try {
+        db.prepare(`INSERT INTO interview_chat_messages (id, session_id, actor, role, body, client_message_id, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?)`).run(id, sessionId, actorId, access.role, body, clientMessageId, time)
+      } catch (error) {
+        const again = db.prepare('SELECT * FROM interview_chat_messages WHERE session_id = ? AND client_message_id = ?').get(sessionId, clientMessageId)
+        if (again) return { row: again, deduplicated: true }
+        throw error
+      }
+      return { row: db.prepare('SELECT * FROM interview_chat_messages WHERE id = ?').get(id), deduplicated: false }
+    })
+    return { ...chatDto(outcome.row), created: !outcome.deduplicated, deduplicated: outcome.deduplicated }
+  }
+  async function chatList(input = {}) {
+    const sessionId = typeof input.sessionId === 'string' ? input.sessionId.trim() : ''
+    if (!sessionId) throw new NamedApiError('validation_error', '需要 sessionId', 400)
+    const access = authorizeSession(input.actor, sessionId)
+    const after = typeof input.after === 'string' && input.after !== '' ? input.after : ''
+    let rows
+    if (after) {
+      const sep = after.indexOf(':')
+      const at = Number(after.slice(0, sep))
+      const id = after.slice(sep + 1)
+      if (sep <= 0 || !Number.isSafeInteger(at) || at < 0 || !id)
+        throw new NamedApiError('validation_error', 'after 游标无效', 400)
+      rows = db.prepare('SELECT * FROM interview_chat_messages WHERE session_id = ? AND (created_at > ? OR (created_at = ? AND id > ?)) ORDER BY created_at ASC, id ASC LIMIT 100')
+        .all(sessionId, at, at, id)
+    } else {
+      rows = db.prepare('SELECT * FROM interview_chat_messages WHERE session_id = ? ORDER BY created_at ASC, id ASC LIMIT 100').all(sessionId)
+    }
+    const last = rows.at(-1)
+    return {
+      sessionId, role: access.role, items: rows.map(chatDto),
+      after: last ? `${last.created_at}:${last.id}` : after, hasMore: rows.length === 100,
+    }
+  }
+
+  // ── U0335：显式朗读（题版本缓存；无凭据 available:false；出站闸 + 可中止）──
+  async function speakQuestion(input = {}) {
+    const sessionId = typeof input.sessionId === 'string' ? input.sessionId.trim() : ''
+    if (!sessionId) throw new NamedApiError('validation_error', '需要 sessionId', 400)
+    authorizeSession(input.actor, sessionId)
+    const questionRevision = input.questionRevision === undefined || input.questionRevision === null ? '' : String(input.questionRevision).trim()
+    if (!questionRevision || questionRevision.length > 200)
+      throw new NamedApiError('validation_error', 'questionRevision 须为非空文本', 400)
+    const phrase = typeof input.phrase === 'string' ? input.phrase.trim() : ''
+    if (!phrase || phrase.length > 5000)
+      throw new NamedApiError('validation_error', 'phrase 须为非空文本（≤5000）', 400)
+    const language = input.language === undefined || input.language === null || input.language === '' ? 'zh-cn' : String(input.language)
+    if (!/^[A-Za-z]{2,3}(-[A-Za-z]{2,4})?$/.test(language))
+      throw new NamedApiError('validation_error', 'language 无效', 400)
+    const voice = input.voice === undefined || input.voice === null ? '' : String(input.voice)
+    if (voice.length > 40 || (voice && !/^[A-Za-z0-9_-]+$/.test(voice)))
+      throw new NamedApiError('validation_error', 'voice 无效', 400)
+    const cacheKey = sessionId + ':' + questionRevision
+    const cached = db.prepare('SELECT audio, voice FROM interview_tts_cache WHERE question_revision = ?').get(cacheKey)
+    if (cached) {
+      return {
+        available: true, cached: true, questionRevision, contentType: 'audio/mpeg', voice: cached.voice,
+        audioBase64: Buffer.from(cached.audio).toString('base64'),
+      }
+    }
+    const credential = await keychainGetQuiet(INTERVIEW_TTS_KEY_NAME)
+    if (!credential) return { available: false, cached: false, questionRevision, reason: '未配置朗读服务' }
+    try {
+      if (typeof assertOutbound !== 'function') throw new Error('outbound_policy_unavailable')
+      assertOutbound('api.voicerss.org')
+    } catch {
+      throw new NamedApiError('interview_tts_outbound_denied', '朗读服务出站许可未批准', 403)
+    }
+    const body = new URLSearchParams({ key: credential, src: phrase, hl: language, v: voice, f: 'mp3,16khz' })
+    const timeout = AbortSignal.timeout(ttsTimeoutMs)
+    const combined = input.signal ? AbortSignal.any([input.signal, timeout]) : timeout
+    const doFetch = fetchImpl || globalThis.fetch
+    let response
+    try {
+      response = await doFetch(INTERVIEW_TTS_ENDPOINT, {
+        method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body, signal: combined,
+      })
+    } catch (error) {
+      if (input.signal?.aborted) throw new NamedApiError('interview_tts_cancelled', '朗读请求已取消', 499)
+      throw new NamedApiError('interview_tts_failed', timeout.aborted ? '朗读服务请求超时' : '朗读服务请求失败', 504)
+    }
+    if (response.status !== 200) throw new NamedApiError('interview_tts_failed', '朗读服务返回错误状态 ' + response.status, 502)
+    let audio
+    try {
+      const buffer = Buffer.from(await response.arrayBuffer())
+      if (input.signal?.aborted) throw new NamedApiError('interview_tts_cancelled', '朗读请求已取消', 499)
+      const contentType = typeof response.headers?.get === 'function' ? String(response.headers.get('content-type') || '') : ''
+      if (buffer.length === 0 || /^ERROR/i.test(buffer.subarray(0, 16).toString('utf8')) || /text\/plain/i.test(contentType) || /text\/html/i.test(contentType))
+        throw new NamedApiError('interview_tts_failed', '朗读服务返回错误内容', 502)
+      audio = buffer
+    } catch (error) {
+      if (error instanceof NamedApiError) throw error
+      if (input.signal?.aborted) throw new NamedApiError('interview_tts_cancelled', '朗读请求已取消', 499)
+      throw new NamedApiError('interview_tts_failed', '朗读音频读取失败', 502)
+    }
+    const time = clock()
+    try {
+      db.prepare('INSERT INTO interview_tts_cache (question_revision, audio, voice, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(question_revision) DO NOTHING')
+        .run(cacheKey, audio, voice, time)
+    } catch {
+      throw new NamedApiError('interview_tts_cache_failed', '朗读缓存写入失败', 500)
+    }
+    return { available: true, cached: false, questionRevision, contentType: 'audio/mpeg', voice, audioBase64: audio.toString('base64') }
+  }
+
+  // ── A1269/U0330：运行详情（只读会话快照 → JSONL debug 桥；不改 revision、零对外动作）──
+  const interviewPython = () => {
+    const root = process.env.JUSCITE_INTERVIEW_RUNTIME || ''
+    if (root) {
+      for (const rel of ['python.exe', 'bin/python3']) {
+        const candidate = join(root, ...rel.split('/'))
+        if (existsSync(candidate)) return candidate
+      }
+    }
+    const office = process.env.JUSCITE_OFFICE_PYTHON
+    if (office) {
+      try {
+        const candidate = join(dirname(dirname(dirname(office))), 'interview-runtime', 'python.exe')
+        if (existsSync(candidate)) return candidate
+      } catch { /* 忽略解析失败 */ }
+    }
+    return ''
+  }
+  const runDebugBridge = (payload, signal) => new Promise((resolve, reject) => {
+    const python = interviewPython()
+    if (!python) { reject(new NamedApiError('interview_debug_unavailable', '问卷运行时不可用', 503)); return }
+    const child = spawn(python, ['-I', '-B', '-X', 'utf8', workerPath, '--debug-bridge'], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
+    let stdout = ''
+    let stderr = ''
+    let done = false
+    const finish = (fn, value) => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      signal?.removeEventListener?.('abort', onAbort)
+      fn(value)
+    }
+    const onAbort = () => {
+      try { child.kill() } catch { /* 已退出 */ }
+      finish(reject, new NamedApiError('cancelled', '运行详情查询已取消', 409))
+    }
+    const timer = setTimeout(() => {
+      try { child.kill() } catch { /* 已退出 */ }
+      finish(reject, new NamedApiError('interview_debug_timeout', '运行详情查询超时', 504))
+    }, 20_000)
+    if (signal) {
+      if (signal.aborted) { onAbort(); return }
+      signal.addEventListener?.('abort', onAbort, { once: true })
+    }
+    child.stdout.setEncoding('utf8')
+    child.stderr.setEncoding('utf8')
+    child.stdout.on('data', (chunk) => { stdout += chunk })
+    child.stderr.on('data', (chunk) => { stderr += chunk })
+    child.on('error', () => finish(reject, new NamedApiError('interview_debug_unavailable', '问卷作业环境无法启动', 503)))
+    child.on('close', () => {
+      const lines = stdout.trim().split(/\r?\n/).filter(Boolean)
+      let reply
+      try { reply = JSON.parse(lines.at(-1) || '') } catch {
+        finish(reject, new NamedApiError('interview_debug_failed', '运行详情作业无有效输出', 502)); return
+      }
+      if (!reply || reply.ok !== true) {
+        const detail = reply?.error && typeof reply.error === 'object' ? reply.error : { message: String(reply?.error || '运行详情失败') }
+        finish(reject, new NamedApiError('interview_debug_failed', String(detail.message || '运行详情失败'), 400, detail.source ? { source: detail.source } : undefined))
+        return
+      }
+      finish(resolve, reply.result)
+    })
+    child.stdin.on('error', () => { /* EPIPE 以 close 收尾 */ })
+    child.stdin.end(JSON.stringify({ id: 'debug-' + randomUUID(), op: 'debug_variables', payload }) + '\n')
+  })
+
+  async function debugVariables(input = {}) {
+    const rawSession = input.sessionId ?? input.session
+    const sessionId = typeof rawSession === 'string' ? rawSession.trim() : ''
+    if (!sessionId) throw new NamedApiError('validation_error', '需要 sessionId', 400)
+    const access = authorizeSession(input.actor, sessionId)
+    let revision = access.revision
+    if (input.revision !== undefined && input.revision !== null && input.revision !== '') {
+      revision = Number(input.revision)
+      if (!Number.isSafeInteger(revision) || revision < 1)
+        throw new NamedApiError('validation_error', 'revision 须为正整数', 400)
+    }
+    if (!hasTable('case_question_revisions')) throw new NamedApiError('interview_debug_unavailable', '该会话不支持运行详情', 400)
+    const snapshotRow = db.prepare('SELECT definition, snapshot FROM case_question_revisions WHERE session = ? AND revision = ?').get(sessionId, revision)
+    if (!snapshotRow) throw new NamedApiError('not_found', `该会话不存在版本 ${revision} 的快照`, 404)
+    let snapshot, def
+    try {
+      snapshot = JSON.parse(snapshotRow.snapshot || '{}')
+      def = JSON.parse(snapshotRow.definition || '{}')
+    } catch {
+      throw new NamedApiError('interview_debug_failed', '会话快照不可读', 500)
+    }
+    const answers = isPlain(snapshot?.answers) ? snapshot.answers : {}
+    let definitionPayload
+    if (typeof def?.yaml === 'string' && def.yaml.length <= 200_000) {
+      definitionPayload = { yaml: def.yaml, file: typeof def.id === 'string' ? def.id + '.yml' : 'questionnaire-snapshot.yml' }
+    } else if (typeof def?.id === 'string' && INTERVIEW_DEBUG_BUILTINS.has(def.id)) {
+      definitionPayload = { name: def.id }
+    } else if (typeof access.definition === 'string' && INTERVIEW_DEBUG_BUILTINS.has(access.definition)) {
+      definitionPayload = { name: access.definition }
+    } else {
+      throw new NamedApiError('interview_debug_unavailable', '该问卷定义不支持运行详情（仅受控 docassemble 快照）', 400)
+    }
+    const includeInternal = input.includeInternal === true || input.includeInternal === 'true' || input.includeInternal === '1'
+    const path = typeof input.path === 'string' && input.path !== '' ? input.path : undefined
+    const payload = { session: sessionId, include_internal: includeInternal, ...(path ? { path } : {}), definition: definitionPayload, answers }
+    const result = await runDebugBridge(payload, input.signal)
+    return { session: sessionId, revision, ...result }
+  }
+
+  return {
+    registerAction, shutdown,
+    kvSet, kvGet, kvDelete, kvKeys, kvDefined,
+    actionStart, actionGet,
+    chatPost, chatList,
+    speakQuestion, debugVariables,
+  }
 }

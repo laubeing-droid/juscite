@@ -453,6 +453,9 @@ const memberCaseReads = new Set([
   '/intake/requests', '/intake/requests/get', '/intake/messages', '/intake/stats', '/intake/search', '/intake/agent/runs',
   '/interviews/forms', '/interviews/monitor',
   '/interviews/definitions', '/interviews/sessions/list', '/interviews/history', '/interviews/templates',
+  // P13-W130 问卷域薄补读面（KV 读/动作读/消息拉取/运行详情；服务端仍按会话角色/归属授权）
+  '/interviews/kv/get', '/interviews/kv/keys', '/interviews/kv/defined',
+  '/interviews/jobs/get', '/interviews/chat/list', '/interviews/debug/variables',
   '/cases', '/cases/get', '/cases/search', '/parties/list', '/workbench/cases', '/workbench/attention',
   '/dashboard-summary', '/notification-sources', '/evidence', '/evidence/search', '/conflicts', '/conflicts/item',
   '/conflicts/records', '/audit-events', '/walls/status', '/org/teams', '/org/members', '/access/preview',
@@ -474,6 +477,9 @@ const memberCaseWrites = new Set([
   '/interviews/forms/create', '/interviews/sessions', '/interviews/sessions/answer', '/interviews/participants',
   '/interviews/presence', '/interviews/chat', '/interviews/complete', '/interviews/stash', '/interviews/stash/consume',
   '/interviews/stash/extend', '/interviews/upload', '/interviews/download', '/interviews/request-control',
+  // P13-W130 问卷域薄补写面（KV 写/动作启动/消息发送/朗读；服务端仍按会话角色/归属授权）
+  '/interviews/kv/set', '/interviews/kv/delete', '/interviews/jobs/start',
+  '/interviews/chat/post', '/interviews/tts',
   '/cases', '/cases/update', '/workbench/save', '/parties/add', '/parties/update', '/conflicts', '/conflicts/resolve',
   '/access/check', '/access/batch', '/access/grants', '/org/teams', '/org/members', '/org/case-grants',
   '/walls/set', '/walls/remove', '/walls/break-glass', '/walls/revoke', '/walls/scan', '/walls/decide', '/walls/declare',

@@ -23251,3 +23251,714 @@ section('P13-W20','审查租约、真实回合前预算、并发与停机',async
     }finally{db.close()}
   }finally{await rig.close()}
 })
+
+section('P13-W130', '问卷域薄补：作用域 KV、后台动作、变量调试台、协作消息、朗读、包导出与示例资产', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { readFileSync, existsSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const { randomUUID, createHash } = await import('node:crypto')
+  const { createServer } = await import('node:http')
+  const { DatabaseSync } = await import('node:sqlite')
+  const { spawnSync } = await import('node:child_process')
+  const { setTimeout: delay } = await import('node:timers/promises')
+  const { createInterviewSupplementService } = await import('../plugins/dsh-engine/cases/interviews.js')
+
+  // 合成 VoiceRSS 本地 HTTP 假源（仅 127.0.0.1；凭据与 phrase 不入日志）
+  const voiceCalls = []
+  const voiceTargets = []
+  const mp3Head = Buffer.from('ID3-synthetic-mp3-audio', 'utf8')
+  let voiceMode = 'ok'
+  const voiceServer = createServer((req, res) => {
+    const chunks = []
+    req.on('data', (c) => chunks.push(c))
+    req.on('end', () => {
+      const raw = Buffer.concat(chunks).toString('utf8')
+      const params = new URLSearchParams(raw)
+      voiceCalls.push({ method: req.method, url: req.url, params: Object.fromEntries(params) })
+      if (voiceMode === 'error') { res.writeHead(503, { 'content-type': 'text/plain' }); res.end('ERROR synthetic provider'); return }
+      if (voiceMode === 'text-error') { res.writeHead(200, { 'content-type': 'text/plain' }); res.end('ERROR please check key'); return }
+      res.writeHead(200, { 'content-type': 'audio/mpeg' })
+      res.end(Buffer.concat([mp3Head, Buffer.from('|' + (params.get('src') || ''), 'utf8')]))
+    })
+  })
+  await new Promise((resolve) => voiceServer.listen(0, '127.0.0.1', resolve))
+  const voicePort = voiceServer.address().port
+  const nativeFetch = globalThis.fetch.bind(globalThis)
+  globalThis.fetch = async (input, init) => {
+    const target = typeof input === 'string' ? input : input?.url
+    if (target === 'https://api.voicerss.org/') {
+      voiceTargets.push(target)
+      return nativeFetch('http://127.0.0.1:' + voicePort + '/voice', { method: init?.method || 'POST', headers: init?.headers, body: init?.body, signal: init?.signal })
+    }
+    return nativeFetch(input, init)
+  }
+
+  const vault = new Map()
+  let keychainFail = false
+  const keychain = {
+    has: (k) => vault.has(k),
+    get: (k) => { if (keychainFail) throw new Error('keychain locked'); return vault.get(k) ?? null },
+    set: (k, v) => { if (keychainFail) throw new Error('keychain locked'); vault.set(k, v) },
+    delete: (k) => { if (keychainFail) throw new Error('keychain locked'); vault.delete(k) },
+  }
+  const outboundChecks = []
+  let outboundAllow = false
+  let rig
+  try {
+    rig = await absorbRig({
+      prefix: 'p13w130-',
+      plugins: ['cases'],
+      domain: 'cases',
+      keychain,
+      assertOutbound: (host) => {
+        outboundChecks.push(host)
+        if (!outboundAllow || host !== 'api.voicerss.org') throw new Error('outbound_denied:' + host)
+      },
+    })
+  } catch (error) {
+    globalThis.fetch = nativeFetch
+    voiceServer.closeAllConnections?.()
+    voiceServer.close()
+    throw error
+  }
+  let rawDb
+  try {
+    const { api, request } = rig
+    const casesDir = join(rig.repo, 'plugins/dsh-engine/cases')
+    const demoDir = join(casesDir, 'upstream/docassemble/demo')
+    const runtimeRoot = process.env.JUSCITE_INTERVIEW_RUNTIME && existsSync(join(process.env.JUSCITE_INTERVIEW_RUNTIME, 'python.exe'))
+      ? process.env.JUSCITE_INTERVIEW_RUNTIME
+      : join(rig.repo, 'packaging/out/app-dir/resources/interview-runtime')
+    const runtimePy = join(runtimeRoot, process.platform === 'win32' ? 'python.exe' : 'bin/python3')
+    assert.ok(existsSync(runtimePy), 'interview runtime python required: ' + runtimePy)
+    rawDb = new DatabaseSync(process.env.JUSCITE_CASES_REGISTRY_DB)
+
+    const newCase = async (title) => (await api('/workbench/save', {
+      title, caseNo: title, party: '合成客户', our_role: '原告代理人', case_type: 'civil_first',
+      case_status: 'draft', opened_on: '2026-12-01', closed_on: '', amount_cents: 0, agency_fee_cents: '',
+    })).case.id
+    const caseA = await newCase('合成问卷甲')
+    const startSession = async (caseId, definition = 'facts') => api('/interviews/sessions/start', {
+      caseId, requestId: randomUUID(), definition, expectedRevision: 0,
+    })
+    const sessionA = await startSession(caseA)
+    const sessionA2 = await startSession(caseA)
+    assert.equal(sessionA.engine, 'docassemble-1.10.18')
+    assert.ok(sessionA.sessionId && sessionA.revision === 1)
+
+    // ═══ 1. A0916：作用域 KV（可加密、CAS、四作用域隔离）═══
+    const kvGet = (query) => api('/interviews/kv/get?' + new URLSearchParams(query))
+    const kvKeys = (query) => api('/interviews/kv/keys?' + new URLSearchParams(query))
+    const kvDefined = (query) => api('/interviews/kv/defined?' + new URLSearchParams(query))
+    let saved = await api('/interviews/kv/set', { scope: 'user', key: 'same', value: { who: '合成本地用户' }, expectedRevision: 0 })
+    assert.equal(saved.revision, 1)
+    assert.equal(saved.encrypted, false)
+    let read = await kvGet({ scope: 'user', key: 'same' })
+    assert.equal(read.defined, true)
+    assert.deepEqual(read.value, { who: '合成本地用户' })
+    assert.equal(read.revision, 1)
+    assert.equal((await kvDefined({ scope: 'user', key: 'same' })).defined, true)
+    assert.equal((await kvDefined({ scope: 'user', key: 'missing' })).defined, false)
+    assert.equal((await kvKeys({ scope: 'user' })).keys.includes('same'), true)
+    // 客户端自报 scope_id 不生效：真实 scope_id 由服务端取 actor
+    await api('/interviews/kv/set', { scope: 'user', scopeId: 'victim', key: 'spoof', value: 1, expectedRevision: 0 })
+    const spoofRow = rawDb.prepare("SELECT scope_id FROM interview_kv WHERE scope='user' AND key='spoof'").get()
+    assert.equal(spoofRow.scope_id, 'local')
+    // session 作用域：两会话隔离；未授权/不存在 session 403
+    await api('/interviews/kv/set', { scope: 'session', sessionId: sessionA.sessionId, key: 'sess', value: 'A', expectedRevision: 0 })
+    await api('/interviews/kv/set', { scope: 'session', sessionId: sessionA2.sessionId, key: 'sess', value: 'A2', expectedRevision: 0 })
+    assert.equal((await kvGet({ scope: 'session', sessionId: sessionA.sessionId, key: 'sess' })).value, 'A')
+    assert.equal((await kvGet({ scope: 'session', sessionId: sessionA2.sessionId, key: 'sess' })).value, 'A2')
+    assert.equal((await request('/interviews/kv/set', { scope: 'session', sessionId: 'no-such-session', key: 'x', value: 1 })).status, 403)
+    // device 跨会话保持；global 本插件共享
+    await api('/interviews/kv/set', { scope: 'device', key: 'dev', value: '本机', expectedRevision: 0 })
+    assert.equal((await kvGet({ scope: 'device', key: 'dev', sessionId: sessionA2.sessionId })).value, '本机')
+    await api('/interviews/kv/set', { scope: 'global', key: 'glob', value: { shared: true }, expectedRevision: 0 })
+    assert.deepEqual((await kvGet({ scope: 'global', key: 'glob', sessionId: sessionA2.sessionId })).value, { shared: true })
+    // 清 session 只删 scope='session' 行
+    const cleared = await api('/interviews/kv/delete', { scope: 'session', sessionId: sessionA.sessionId })
+    assert.equal(cleared.cleared, 1)
+    assert.equal((await kvGet({ scope: 'session', sessionId: sessionA.sessionId, key: 'sess' })).defined, false)
+    assert.equal((await kvGet({ scope: 'session', sessionId: sessionA2.sessionId, key: 'sess' })).value, 'A2')
+    assert.equal((await kvGet({ scope: 'user', key: 'same' })).defined, true)
+    assert.equal((await kvGet({ scope: 'device', key: 'dev' })).value, '本机')
+    assert.equal((await kvGet({ scope: 'global', key: 'glob' })).defined, true)
+    // 越域 scope 400
+    let bad = await request('/interviews/kv/set', { scope: 'org', key: 'x', value: 1 })
+    assert.equal(bad.status, 400)
+    assert.match(bad.body.message || bad.body.error, /scope/)
+    // 并发同 expectedRevision：仅一个成功，一窗 409；无重复键
+    await api('/interviews/kv/set', { scope: 'user', key: 'race', value: 'seed', expectedRevision: 0 })
+    const race = await Promise.all([1, 2].map((n) => request('/interviews/kv/set', { scope: 'user', key: 'race', value: 'v' + n, expectedRevision: 1 })))
+    assert.deepEqual(race.map((r) => r.status).sort(), [200, 409])
+    const raceRow = rawDb.prepare("SELECT count(*) AS n FROM interview_kv WHERE scope='user' AND key='race'").get()
+    assert.equal(raceRow.n, 1)
+    assert.equal((await kvGet({ scope: 'user', key: 'race' })).revision, 2)
+    // encrypt=true：磁盘无明文、仅存 keychain 键名引用；缺钥保原值具名失败；错密文保原值
+    await api('/interviews/kv/set', { scope: 'user', key: 'secret-note', value: { password: '明文-加密-标记', n: 7 }, expectedRevision: 0, encrypt: true })
+    const encRow = rawDb.prepare("SELECT value_json, ciphertext, encrypted FROM interview_kv WHERE scope='user' AND key='secret-note'").get()
+    assert.equal(encRow.value_json, null)
+    assert.equal(encRow.encrypted, 1)
+    assert.equal(Buffer.from(encRow.ciphertext).toString('utf8'), 'interviews.kv.user.secret-note')
+    const dbBytes = readFileSync(process.env.JUSCITE_CASES_REGISTRY_DB)
+    assert.equal(dbBytes.includes(Buffer.from('明文-加密-标记', 'utf8')), false, '加密行磁盘不得含明文')
+    const encRead = await kvGet({ scope: 'user', key: 'secret-note' })
+    assert.equal(encRead.encrypted, true)
+    assert.deepEqual(encRead.value, { password: '明文-加密-标记', n: 7 })
+    const encVaultKey = [...vault.keys()].find((k) => k.endsWith('.interviews.kv.user.secret-note'))
+    assert.ok(encVaultKey, 'keychain 存键名引用')
+    const kcPrefix = encVaultKey.slice(0, -'interviews.kv.user.secret-note'.length)
+    // keychain 不可用：写入具名失败且保原值
+    keychainFail = true
+    bad = await request('/interviews/kv/set', { scope: 'user', key: 'secret-note', value: { password: '新值' }, expectedRevision: 1, encrypt: true })
+    assert.equal(bad.status, 503)
+    assert.equal(bad.body.code, 'interview_keychain_unavailable')
+    keychainFail = false
+    const afterFail = rawDb.prepare("SELECT value_json, ciphertext, encrypted, revision FROM interview_kv WHERE scope='user' AND key='secret-note'").get()
+    assert.equal(afterFail.revision, 1)
+    assert.equal(afterFail.value_json, null)
+    assert.deepEqual((await kvGet({ scope: 'user', key: 'secret-note' })).value, { password: '明文-加密-标记', n: 7 })
+    // 错密文：保原值并具名失败
+    vault.set(encVaultKey, 'not-json-ciphertext')
+    bad = await request('/interviews/kv/get?scope=user&key=secret-note')
+    assert.ok([500, 502].includes(bad.status), 'corrupt ciphertext status ' + bad.status)
+    assert.match(String(bad.body.error?.message || bad.body.message || ''), /损坏/)
+    const afterCorrupt = rawDb.prepare("SELECT ciphertext, encrypted FROM interview_kv WHERE scope='user' AND key='secret-note'").get()
+    assert.equal(Buffer.from(afterCorrupt.ciphertext).toString('utf8'), 'interviews.kv.user.secret-note')
+    vault.set(encVaultKey, JSON.stringify({ password: '明文-加密-标记', n: 7 }))
+    assert.deepEqual((await kvGet({ scope: 'user', key: 'secret-note' })).value, { password: '明文-加密-标记', n: 7 })
+    // 加密键名非法字符拒绝
+    bad = await request('/interviews/kv/set', { scope: 'user', key: '中文 键', value: 1, expectedRevision: 0, encrypt: true })
+    assert.equal(bad.status, 400)
+    console.log('PASS W130 KV four scopes, clear session, CAS race, encrypted disk/keychain/corrupt')
+
+    // 服务级双合成用户（显式 actor）隔离 + 设备/全局共享
+    const svcDb = new DatabaseSync(':memory:')
+    svcDb.exec("CREATE TABLE case_questionnaires(id TEXT PRIMARY KEY, case_id TEXT, actor TEXT, definition TEXT, engine TEXT, revision INTEGER, modified INTEGER)")
+    const insertSession = (id, org, principal, revision = 1) => svcDb.prepare('INSERT INTO case_questionnaires VALUES(?,?,?,?,?,?,?)')
+      .run(id, 'case-svc', JSON.stringify([org, principal]), 'facts', 'docassemble-1.10.18', revision, 1)
+    insertSession('s-a', 'org', 'user-a')
+    insertSession('s-b', 'org', 'user-b')
+    const actorA = { principalId: 'user-a', organizationId: 'org' }
+    const actorB = { principalId: 'user-b', organizationId: 'org' }
+    const svc = createInterviewSupplementService({
+      db: svcDb,
+      keychain: { get: async (k) => (k === 'interviews.tts.voicerss.key' ? 'synthetic-tts-key' : null), set: async () => {}, delete: async () => {} },
+      assertOutbound: () => {},
+      fetchImpl: (_url, init) => new Promise((_resolve, reject) => {
+        const signal = init?.signal
+        if (signal?.aborted) { reject(Object.assign(new Error('aborted'), { name: 'AbortError' })); return }
+        signal?.addEventListener?.('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })))
+      }),
+      ttsTimeoutMs: 60,
+    })
+    await svc.kvSet({ scope: 'user', key: 'same', value: 'A私有', expectedRevision: 0, actor: actorA })
+    assert.equal((await svc.kvGet({ scope: 'user', key: 'same', actor: actorA })).value, 'A私有')
+    assert.equal((await svc.kvGet({ scope: 'user', key: 'same', actor: actorB })).defined, false)
+    await svc.kvSet({ scope: 'user', key: 'same', value: 'B私有', expectedRevision: 0, actor: actorB })
+    assert.equal((await svc.kvGet({ scope: 'user', key: 'same', actor: actorA })).value, 'A私有')
+    assert.equal((await svc.kvGet({ scope: 'user', key: 'same', actor: actorB })).value, 'B私有')
+    await svc.kvSet({ scope: 'session', sessionId: 's-a', key: 'sk', value: 'SA', expectedRevision: 0, actor: actorA })
+    await svc.kvSet({ scope: 'session', sessionId: 's-b', key: 'sk', value: 'SB', expectedRevision: 0, actor: actorB })
+    assert.equal((await svc.kvGet({ scope: 'session', sessionId: 's-a', key: 'sk', actor: actorA })).value, 'SA')
+    await assert.rejects(svc.kvGet({ scope: 'session', sessionId: 's-a', key: 'sk', actor: actorB }), (e) => e.status === 403)
+    await svc.kvSet({ scope: 'device', key: 'dev', value: '本机设备', expectedRevision: 0, actor: actorA })
+    assert.equal((await svc.kvGet({ scope: 'device', key: 'dev', actor: actorB })).value, '本机设备')
+    await svc.kvSet({ scope: 'global', key: 'glob', value: '插件共享', expectedRevision: 0, actor: actorA })
+    assert.equal((await svc.kvGet({ scope: 'global', key: 'glob', actor: actorB })).value, '插件共享')
+    console.log('PASS W130 KV two synthetic actors isolation + device/global share')
+
+    // ═══ 2. A1275：后台动作（BackgroundAction only_running→ready/failed）═══
+    const job = await api('/interviews/jobs/start', { sessionId: sessionA.sessionId, actionId: 'interview.notify-prepare', params: { note: '合成通知' }, expectedRevision: sessionA.revision })
+    assert.equal(job.status, 'only_running')
+    assert.equal(job.waitscreen, true)
+    assert.equal(job.expectedRevision, 1)
+    const waitJob = async (id) => {
+      for (let i = 0; i < 80; i++) {
+        const value = await api('/interviews/jobs/get?id=' + encodeURIComponent(id))
+        if (value.status !== 'only_running') return value
+        await delay(20)
+      }
+      throw new Error('job timeout ' + id)
+    }
+    const done = await waitJob(job.id)
+    assert.equal(done.status, 'ready')
+    assert.equal(done.waitscreen, false)
+    assert.equal(done.result.action, 'interview.notify-prepare')
+    assert.equal(done.result.prepared, true)
+    assert.match(done.result.notice, /合成通知/)
+    assert.match(done.result.notice, /不对外发送/)
+    assert.equal(done.stale, false)
+    assert.equal(done.expectedRevision, 1)
+    const draftJob = await api('/interviews/jobs/start', { sessionId: sessionA.sessionId, actionId: 'interview.export-draft', params: { title: '合成草稿', fields: { 姓名: '张' } }, expectedRevision: 1 })
+    const validJob = await api('/interviews/jobs/start', { sessionId: sessionA.sessionId, actionId: 'interview.validate-answers', params: { answers: { a: 1, b: '二' } }, expectedRevision: 1 })
+    const draftDone = await waitJob(draftJob.id)
+    assert.equal(draftDone.status, 'ready')
+    assert.equal(draftDone.result.count, 1)
+    assert.match(draftDone.result.text, /姓名：张/)
+    const validDone = await waitJob(validJob.id)
+    assert.equal(validDone.status, 'ready')
+    assert.equal(validDone.result.valid, true)
+    assert.equal(validDone.result.count, 2)
+    // 同 session 同 action 已有 only_running → 409（直接落一行 only_running 夹具验证互斥）
+    rawDb.prepare("INSERT INTO interview_jobs (id, session_id, action_id, params_json, status, result_json, expected_revision, created_at, updated_at) VALUES ('fake-running', ?, 'interview.export-draft', '{}', 'only_running', NULL, 1, 1, 1)").run(sessionA.sessionId)
+    let conflict = await request('/interviews/jobs/start', { sessionId: sessionA.sessionId, actionId: 'interview.export-draft', params: {}, expectedRevision: 1 })
+    assert.equal(conflict.status, 409)
+    assert.equal(conflict.body.code, 'interview_action_running')
+    rawDb.prepare("DELETE FROM interview_jobs WHERE id='fake-running'").run()
+    // 未登记动作 400 '未登记动作'
+    bad = await request('/interviews/jobs/start', { sessionId: sessionA.sessionId, actionId: 'no.such.action', params: {} })
+    assert.equal(bad.status, 400)
+    assert.match(bad.body.message || bad.body.error, /未登记动作/)
+    // 改答案（sessionAnswer 写点）后旧 ready 行保留且 stale:true + 新 revision
+    const answerValue = (f) => f.datatype === 'currency' ? '100' : f.datatype === 'integer' ? '1' : f.datatype === 'boolean' ? true : f.datatype === 'date' ? '2026-12-01' : '合成值'
+    const values1 = Object.fromEntries(sessionA.screen.fields.map((f) => [f.key, answerValue(f)]))
+    const answered = await api('/interviews/answer', { caseId: caseA, sessionId: sessionA.sessionId, requestId: randomUUID(), expectedRevision: sessionA.revision, values: values1 })
+    assert.equal(answered.revision, 2)
+    const staleDone = await api('/interviews/jobs/get?id=' + encodeURIComponent(job.id))
+    assert.equal(staleDone.status, 'ready')
+    assert.equal(staleDone.result.prepared, true)
+    assert.equal(staleDone.stale, true)
+    assert.equal(staleDone.sessionRevision, 2)
+    assert.equal(staleDone.expectedRevision, 1)
+    conflict = await request('/interviews/jobs/start', { sessionId: sessionA.sessionId, actionId: 'interview.notify-prepare', params: {}, expectedRevision: 1 })
+    assert.equal(conflict.status, 409)
+    // 双窗同题一写者（既有 P02-W11 answer CAS）：并发两次同 expectedRevision 仅一成功
+    const raceAnswer = await Promise.all(['甲', '乙'].map((address) => request('/interviews/answer', {
+      caseId: caseA, sessionId: sessionA2.sessionId, requestId: randomUUID(), expectedRevision: sessionA2.revision,
+      values: { 'client.name.text': '合成' + address, 'client.address.address': '合成地址' + address },
+    })))
+    assert.deepEqual(raceAnswer.map((r) => r.status).sort(), [200, 409])
+    const sessionA2Now = raceAnswer.find((r) => r.status === 200).body
+    const sessionA2Rev = sessionA2Now.revision
+    // 服务级：慢动作并发互斥、反注册后读 only_running 行、shutdown 收口 failed、失败动作 error、跨会话拒读
+    let resolveSlow
+    svc.registerAction('test.slow', () => new Promise((resolve) => { resolveSlow = resolve }))
+    const slow = await svc.actionStart({ sessionId: 's-a', actionId: 'test.slow', params: {}, expectedRevision: 1, actor: actorA })
+    assert.equal(slow.status, 'only_running')
+    await assert.rejects(svc.actionStart({ sessionId: 's-a', actionId: 'test.slow', params: {}, expectedRevision: 1, actor: actorA }), (e) => e.status === 409 && e.code === 'interview_action_running')
+    await assert.rejects(svc.actionGet({ id: slow.id, actor: actorB }), (e) => e.status === 403)
+    assert.equal((await svc.actionGet({ id: slow.id, actor: actorA })).status, 'only_running')
+    assert.equal(svc.registerAction('test.slow', null).registered, false)
+    await assert.rejects(svc.actionStart({ sessionId: 's-a', actionId: 'test.slow', params: {}, expectedRevision: 1, actor: actorA }), (e) => e.status === 400 && e.message === '未登记动作')
+    assert.equal((await svc.actionGet({ id: slow.id, actor: actorA })).status, 'only_running')
+    // session revision 变化 → stale 标记
+    svcDb.prepare("UPDATE case_questionnaires SET revision=2 WHERE id='s-a'").run()
+    const staleDirect = await svc.actionGet({ id: slow.id, actor: actorA })
+    assert.equal(staleDirect.status, 'only_running')
+    assert.equal(staleDirect.stale, true)
+    assert.equal(staleDirect.sessionRevision, 2)
+    svc.shutdown()
+    const shut = await svc.actionGet({ id: slow.id, actor: actorA })
+    assert.equal(shut.status, 'failed')
+    assert.equal(shut.waitscreen, false)
+    assert.equal(shut.error, '应用退出，动作未完成')
+    svc.registerAction('test.fail', () => { throw new Error('合成失败') })
+    const failing = await svc.actionStart({ sessionId: 's-b', actionId: 'test.fail', params: {}, expectedRevision: 1, actor: actorB })
+    await delay(20)
+    const failedJob = await svc.actionGet({ id: failing.id, actor: actorB })
+    assert.equal(failedJob.status, 'failed')
+    assert.match(failedJob.error, /合成失败/)
+    resolveSlow?.(null)
+    console.log('PASS W130 jobs waitscreen/ready/failed, concurrent 409, stale, unregister, shutdown cleanup, cross-session deny')
+
+    // ═══ 3. A1269/U0330：运行详情变量调试台（password/_internal 零导出、路径校验、只读）═══
+    const debugYaml = `---
+metadata:
+  title: 合成调试问卷
+---
+mandatory: True
+question: 合成个人信息
+fields:
+  - 姓名: name
+  - 密码: password_field
+    datatype: password
+  - 令牌: secret_token
+---
+question: 确认
+fields:
+  - 昵称: nickname
+    required: False
+---
+mandatory: True
+question: 完成
+subquestion: |
+  \${ name }
+`
+    const debugAnswers = { name: '张', password_field: 'P@ss-禁止导出', secret_token: 'tok-禁止导出', a: { b: [{ ok: true }] }, _internal: { hidden: '不应导出' } }
+    const nowMs = Date.now()
+    rawDb.prepare('INSERT INTO case_questionnaires (id, case_id, actor, definition, engine, revision, modified) VALUES (?,?,?,?,?,?,?)')
+      .run('dbg-session-1', caseA, JSON.stringify(['local', 'local']), 'facts', 'docassemble-1.10.18', 1, nowMs)
+    rawDb.prepare('INSERT INTO case_question_revisions (session, revision, definition, snapshot, created) VALUES (?,?,?,?,?)')
+      .run('dbg-session-1', 1, JSON.stringify({ id: 'debug-demo', title: '合成调试问卷', engine: 'docassemble-1.10.18', yaml: debugYaml }), JSON.stringify({ answers: debugAnswers }), nowMs)
+    rawDb.prepare('INSERT INTO case_questionnaires (id, case_id, actor, definition, engine, revision, modified) VALUES (?,?,?,?,?,?,?)')
+      .run('dbg-other', caseA, JSON.stringify(['local', 'other']), 'facts', 'docassemble-1.10.18', 1, nowMs)
+    rawDb.prepare('INSERT INTO case_question_revisions (session, revision, definition, snapshot, created) VALUES (?,?,?,?,?)')
+      .run('dbg-other', 1, JSON.stringify({ id: 'debug-demo', title: '合成调试问卷', engine: 'docassemble-1.10.18', yaml: debugYaml }), JSON.stringify({ answers: debugAnswers }), nowMs)
+    const outboundBeforeDebug = outboundChecks.length
+    const voiceBeforeDebug = voiceCalls.length
+    const debug = await api('/interviews/debug/variables?sessionId=dbg-session-1')
+    assert.equal(debug.session, 'dbg-session-1')
+    assert.equal(debug.revision, 1)
+    assert.equal(debug.serializableOnly, true)
+    assert.equal(debug.includeInternal, false)
+    for (const hidden of ['password_field', 'secret_token', '_internal']) assert.equal(Object.hasOwn(debug.variables, hidden), false, 'should exclude ' + hidden)
+    assert.ok(debug.internalExcluded >= 3)
+    assert.equal(debug.variables.name.defined, true)
+    assert.equal(debug.variables.name.value, '张')
+    assert.equal(typeof debug.variables.name.definedBy, 'string')
+    assert.ok(Array.isArray(debug.variables.name.mentionedIn) && debug.variables.name.mentionedIn.length >= 1)
+    assert.equal(debug.variables.name.source.file, 'debug-demo.yml')
+    assert.ok(Number.isInteger(debug.variables.name.source.line) && debug.variables.name.source.line > 0)
+    assert.equal(debug.variables.nickname.defined, false)
+    assert.equal(Object.hasOwn(debug.variables.nickname, 'value'), false)
+    assert.equal(typeof debug.variables.nickname.definedBy, 'string')
+    assert.ok(debug.variables.nickname.source && debug.variables.nickname.source.file === 'debug-demo.yml')
+    // include_internal 强制 false 并 warn
+    const debugWarn = await api('/interviews/debug/variables?sessionId=dbg-session-1&includeInternal=true')
+    assert.equal(debugWarn.includeInternal, false)
+    assert.match(debugWarn.warn || '', /强制/)
+    assert.equal(Object.hasOwn(debugWarn.variables, '_internal'), false)
+    // 合法路径 a.b[0] 只读
+    const pathOk = await api('/interviews/debug/variables?sessionId=dbg-session-1&path=' + encodeURIComponent('a.b[0]'))
+    assert.deepEqual(pathOk.expression, { path: 'a.b[0]', defined: true, value: { ok: true } })
+    const pathName = await api('/interviews/debug/variables?sessionId=dbg-session-1&path=name')
+    assert.equal(pathName.expression.value, '张')
+    // 非法表达式（调用/赋值/其它字符）具名 400，密码路径不导出
+    for (const expr of ['a.b()', 'a=1', 'name+1', 'a b']) {
+      bad = await request('/interviews/debug/variables?sessionId=dbg-session-1&path=' + encodeURIComponent(expr))
+      assert.equal(bad.status, 400, expr)
+      assert.match(String(bad.body.message || bad.body.error || ''), /不支持的路径表达式/)
+    }
+    bad = await request('/interviews/debug/variables?sessionId=dbg-session-1&path=password_field')
+    assert.equal(bad.status, 400)
+    assert.match(String(bad.body.message || bad.body.error || ''), /不导出/)
+    // 别案（非本人会话）403
+    bad = await request('/interviews/debug/variables?sessionId=dbg-other')
+    assert.equal(bad.status, 403)
+    // 查看不改 revision、不触发对外动作
+    assert.equal(rawDb.prepare("SELECT revision FROM case_questionnaires WHERE id='dbg-session-1'").get().revision, 1)
+    assert.equal(outboundChecks.length, outboundBeforeDebug)
+    assert.equal(voiceCalls.length, voiceBeforeDebug)
+    // worker op 以 JSONL 夹具直测 debug_variables 排除集
+    const workerPath = join(casesDir, 'interview-worker.py')
+    const jsonl = [
+      { id: 'w1', op: 'debug_variables', payload: { session: 's1', include_internal: true, definition: { yaml: debugYaml, file: 'debug-demo.yml' }, answers: debugAnswers } },
+      { id: 'w2', op: 'debug_variables', payload: { session: 's1', include_internal: false, definition: { yaml: debugYaml, file: 'debug-demo.yml' }, answers: debugAnswers, path: 'a.b[0]' } },
+      { id: 'w3', op: 'debug_variables', payload: { session: 's1', include_internal: false, definition: { yaml: debugYaml, file: 'debug-demo.yml' }, answers: debugAnswers, path: 'a.b()' } },
+    ].map((row) => JSON.stringify(row)).join('\n') + '\n'
+    const workerRun = spawnSync(runtimePy, ['-I', '-B', '-X', 'utf8', workerPath, '--debug-bridge'], { input: jsonl, encoding: 'utf8', windowsHide: true, timeout: 60000 })
+    assert.equal(workerRun.status, 0, workerRun.stderr.slice(-300))
+    const workerLines = workerRun.stdout.trim().split(/\r?\n/).filter(Boolean).map((line) => JSON.parse(line))
+    assert.equal(workerLines.length, 3)
+    assert.equal(workerLines[0].ok, true)
+    assert.equal(Object.hasOwn(workerLines[0].result.variables, 'password_field'), false)
+    assert.equal(Object.hasOwn(workerLines[0].result.variables, 'secret_token'), false)
+    assert.equal(workerLines[0].result.internalExcluded >= 3, true)
+    assert.match(workerLines[0].result.warn || '', /强制/)
+    assert.equal(workerLines[1].ok, true)
+    assert.deepEqual(workerLines[1].result.expression, { path: 'a.b[0]', defined: true, value: { ok: true } })
+    assert.equal(workerLines[2].ok, false)
+    assert.equal(workerLines[2].error.message, '不支持的路径表达式')
+    // handle_error_source：有源属性才带 source；普通异常不伪造
+    const errScript = [
+      'import importlib.util,sys,json',
+      "spec=importlib.util.spec_from_file_location('iw',sys.argv[1])",
+      'mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod)',
+      "e=mod.DAError('合成源错');e.file='q.yml';e.line=7;e.attr='x.name'",
+      "r1=mod.handle_error_source(e);r2=mod.handle_error_source(ValueError('普通错'))",
+      "print(json.dumps({'a':r1,'b':r2},ensure_ascii=False))",
+    ].join('\n')
+    const errRun = spawnSync(runtimePy, ['-I', '-X', 'utf8', '-B', '-c', errScript, workerPath], { encoding: 'utf8', windowsHide: true, timeout: 60000 })
+    assert.equal(errRun.status, 0, errRun.stderr.slice(-300))
+    const errOut = JSON.parse(errRun.stdout.trim().split(/\r?\n/).at(-1))
+    assert.deepEqual(errOut.a.source, { file: 'q.yml', line: 7, attr: 'x.name' })
+    assert.match(errOut.a.message, /合成源错/)
+    assert.equal(Object.hasOwn(errOut.b, 'source'), false)
+    console.log('PASS W130 debug variables exclusion/path/read-only/other-session/worker-jsonl/error-source')
+
+    // ═══ 4. U0334：协作消息（先存后投影、游标、幂等、observer 只读）═══
+    const c1 = await api('/interviews/chat/post', { sessionId: sessionA.sessionId, clientMessageId: 'cm-1', body: '第一条消息' })
+    assert.equal(c1.created, true)
+    assert.equal(c1.deduplicated, false)
+    assert.equal(c1.role, 'owner')
+    assert.equal(c1.actor, 'local')
+    assert.equal(c1.body, '第一条消息')
+    const list1 = await api('/interviews/chat/list?sessionId=' + encodeURIComponent(sessionA.sessionId))
+    assert.equal(list1.items.length, 1)
+    assert.equal(list1.role, 'owner')
+    const cursor1 = list1.after
+    assert.equal(cursor1, c1.createdAt + ':' + c1.id)
+    await delay(5)
+    const c2 = await api('/interviews/chat/post', { sessionId: sessionA.sessionId, clientMessageId: 'cm-2', body: '第二条消息' })
+    const list2 = await api('/interviews/chat/list?sessionId=' + encodeURIComponent(sessionA.sessionId) + '&after=' + encodeURIComponent(cursor1))
+    assert.deepEqual(list2.items.map((m) => m.body), ['第二条消息'])
+    assert.equal(list2.items[0].id, c2.id)
+    // 同 clientMessageId 重发幂等：返回原行不重插
+    const replay = await api('/interviews/chat/post', { sessionId: sessionA.sessionId, clientMessageId: 'cm-1', body: '不应覆盖' })
+    assert.equal(replay.id, c1.id)
+    assert.equal(replay.created, false)
+    assert.equal(replay.deduplicated, true)
+    assert.equal(replay.body, '第一条消息')
+    assert.equal(rawDb.prepare('SELECT count(*) AS n FROM interview_chat_messages WHERE session_id=?').get(sessionA.sessionId).n, 2)
+    // 无效游标 400
+    bad = await request('/interviews/chat/list?sessionId=' + encodeURIComponent(sessionA.sessionId) + '&after=badcursor')
+    assert.equal(bad.status, 400)
+    // observer 角色：写面 403 只读观察者，读面 200 role observer；伪造角色 403
+    rawDb.prepare("INSERT INTO interview_sessions (id, form_id, form_revision, current_question, answers_json, answers_history_json, state, revision, updated_at, snapshot) VALUES ('collab-obs-1','f1',1,1,'{}','[]','active',1,1,NULL)").run()
+    rawDb.prepare("INSERT INTO interview_participants (session_id, principal, role, joined_at, left_at, credential_hash, account) VALUES ('collab-obs-1','p-obs','observer',1,NULL,NULL,'local')").run()
+    bad = await request('/interviews/chat/post', { sessionId: 'collab-obs-1', clientMessageId: 'obs-1', body: '观察者尝试发言' })
+    assert.equal(bad.status, 403)
+    assert.equal(bad.body.code, 'interview_observer_readonly')
+    bad = await request('/interviews/chat/post', { sessionId: 'collab-obs-1', clientMessageId: 'obs-2', role: 'owner', body: '伪造角色' })
+    assert.equal(bad.status, 403)
+    const obsList = await api('/interviews/chat/list?sessionId=collab-obs-1')
+    assert.equal(obsList.role, 'observer')
+    assert.deepEqual(obsList.items, [])
+    // 未授权/不存在会话 403
+    bad = await request('/interviews/chat/list?sessionId=no-such-session')
+    assert.equal(bad.status, 403)
+    console.log('PASS W130 chat store-first cursor dedup observer-readonly cross-session-deny')
+
+    // ═══ 5. U0335：朗读（显式触发、无凭据 available:false、题版本缓存、中止/超时/错误）═══
+    // 无凭据：available:false 且不触发外呼，文本题仍可答
+    const noCred = await api('/interviews/tts', { sessionId: sessionA2.sessionId, questionRevision: 'q1', phrase: '第一题文本' })
+    assert.deepEqual({ available: noCred.available, reason: noCred.reason, cached: noCred.cached }, { available: false, reason: '未配置朗读服务', cached: false })
+    assert.equal(voiceCalls.length, 0)
+    assert.equal(outboundChecks.length, 0)
+    const stillValues = Object.fromEntries(sessionA2Now.screen.fields.map((f) => [f.key, answerValue(f)]))
+    const stillAnswer = await api('/interviews/answer', { caseId: caseA, sessionId: sessionA2.sessionId, requestId: randomUUID(), expectedRevision: sessionA2Rev, values: stillValues })
+    assert.equal(stillAnswer.revision, sessionA2Rev + 1)
+    // 配置合成 VoiceRSS 凭据
+    vault.set(kcPrefix + 'interviews.tts.voicerss.key', 'synthetic-tts-key')
+    outboundAllow = true
+    voiceMode = 'ok'
+    const tts1 = await api('/interviews/tts', { sessionId: sessionA.sessionId, questionRevision: 'q1', phrase: '第一题文本', language: 'zh-cn', voice: '' })
+    assert.equal(tts1.available, true)
+    assert.equal(tts1.cached, false)
+    assert.equal(tts1.contentType, 'audio/mpeg')
+    assert.equal(voiceCalls.length, 1)
+    assert.equal(voiceCalls[0].method, 'POST')
+    assert.equal(voiceCalls[0].params.key, 'synthetic-tts-key')
+    assert.equal(voiceCalls[0].params.src, '第一题文本')
+    assert.equal(voiceCalls[0].params.hl, 'zh-cn')
+    assert.equal(voiceCalls[0].params.f, 'mp3,16khz')
+    assert.deepEqual(outboundChecks, ['api.voicerss.org'])
+    assert.equal(voiceTargets.every((t) => t === 'https://api.voicerss.org/'), true)
+    const audio1 = Buffer.from(tts1.audioBase64, 'base64')
+    assert.equal(audio1.subarray(0, mp3Head.length).equals(mp3Head), true)
+    // 同题第二次：命中缓存零外呼
+    const tts1b = await api('/interviews/tts', { sessionId: sessionA.sessionId, questionRevision: 'q1', phrase: '第一题文本（改词不重取）' })
+    assert.equal(tts1b.cached, true)
+    assert.equal(tts1b.audioBase64, tts1.audioBase64)
+    assert.equal(voiceCalls.length, 1)
+    assert.equal(outboundChecks.length, 1)
+    // 换题新取（按 questionRevision 命中，不播旧音频）；不同会话同题名不共享缓存
+    const tts2 = await api('/interviews/tts', { sessionId: sessionA.sessionId, questionRevision: 'q2', phrase: '第二题文本' })
+    assert.equal(tts2.cached, false)
+    assert.equal(voiceCalls.length, 2)
+    assert.equal(voiceCalls[1].params.src, '第二题文本')
+    assert.notEqual(tts2.audioBase64, tts1.audioBase64)
+    const otherSessionTts = await api('/interviews/tts', { sessionId: sessionA2.sessionId, questionRevision: 'q1', phrase: '副本第一题' })
+    assert.equal(otherSessionTts.cached, false)
+    assert.equal(voiceCalls.length, 3)
+    // 缓存行不含 phrase/key 明文
+    const cachedRows = rawDb.prepare('SELECT question_revision, length(audio) AS n FROM interview_tts_cache').all()
+    assert.equal(cachedRows.some((r) => r.question_revision === sessionA.sessionId + ':q1'), true)
+    for (const row of cachedRows) assert.equal(String(row.question_revision).includes('第一题文本'), false)
+    // 上游错误/文本 ERROR：具名失败且不缓存、错误信息不含凭据/phrase/响应体
+    voiceMode = 'error'
+    bad = await request('/interviews/tts', { sessionId: sessionA.sessionId, questionRevision: 'q-err', phrase: '错误题文本' })
+    assert.equal(bad.status, 502)
+    const errText = JSON.stringify(bad.body)
+    assert.equal(errText.includes('synthetic-tts-key'), false)
+    assert.equal(errText.includes('错误题文本'), false)
+    assert.equal(errText.includes('ERROR synthetic provider'), false)
+    assert.equal(rawDb.prepare('SELECT count(*) AS n FROM interview_tts_cache WHERE question_revision=?').get(sessionA.sessionId + ':q-err').n, 0)
+    voiceMode = 'text-error'
+    bad = await request('/interviews/tts', { sessionId: sessionA.sessionId, questionRevision: 'q-txt', phrase: '文本错误题' })
+    assert.equal(bad.status, 502)
+    assert.equal(rawDb.prepare('SELECT count(*) AS n FROM interview_tts_cache WHERE question_revision=?').get(sessionA.sessionId + ':q-txt').n, 0)
+    voiceMode = 'ok'
+    // keychain 不可用→available:false（不阻断）
+    keychainFail = true
+    const kcDown = await api('/interviews/tts', { sessionId: sessionA.sessionId, questionRevision: 'q-kc', phrase: '密钥链不可用题' })
+    assert.equal(kcDown.available, false)
+    assert.equal(kcDown.reason, '未配置朗读服务')
+    keychainFail = false
+    // 服务级：请求中止/超时均失败且无缓存写入
+    const abortCtrl = new AbortController()
+    const abortPromise = svc.speakQuestion({ sessionId: 's-a', questionRevision: 'abort-q', phrase: '中止题', actor: actorA, signal: abortCtrl.signal })
+    setTimeout(() => abortCtrl.abort(), 15)
+    await assert.rejects(abortPromise, (e) => e.code === 'interview_tts_cancelled' || e.status === 499)
+    assert.equal(svcDb.prepare("SELECT count(*) AS n FROM interview_tts_cache WHERE question_revision='s-a:abort-q'").get().n, 0)
+    await assert.rejects(svc.speakQuestion({ sessionId: 's-a', questionRevision: 'timeout-q', phrase: '超时题', actor: actorA }), (e) => e.status === 504)
+    assert.equal(svcDb.prepare("SELECT count(*) AS n FROM interview_tts_cache WHERE question_revision='s-a:timeout-q'").get().n, 0)
+    console.log('PASS W130 tts unavailable/cache/switch/upstream-error/abort/timeout/no-leak')
+
+    // ═══ 6. U0339：合成示例资产（income.py + hook-on-gather.yml / preview.yml）═══
+    const hookText = readFileSync(join(demoDir, 'hook-on-gather.yml'), 'utf8')
+    const previewText = readFileSync(join(demoDir, 'preview.yml'), 'utf8')
+    assert.ok(hookText.includes('示例阈值 1200 为合成数字，非中国法律标准'))
+    assert.match(hookText, /title:\s*收入示例（合成）/)
+    assert.match(previewText, /title:\s*预览示例（合成）/)
+    const incomeHash = createHash('sha256').update(readFileSync(join(demoDir, 'income.py'))).digest('hex')
+    assert.equal(incomeHash, 'e49ddc5bdb5be6e24cb18bb145c1d5e0829e9cf198fb803593edc18f9365f230')
+    const demoScript = String.raw`
+import sys, types, json
+CASES, DEMO = sys.argv[1], sys.argv[2]
+sys.path.insert(0, CASES)
+import questionnaire as q
+from docassemble.base.parse import Interview
+from docassemble.base.interview_source import InterviewSourceFile
+from docassemble.base.thread_context import global_context, empty_globals
+pkg = types.ModuleType('docassemble.demo'); pkg.__path__ = [DEMO]; sys.modules['docassemble.demo'] = pkg
+def load(name):
+    with global_context(empty_globals()):
+        src = InterviewSourceFile(path='docassemble.demo:' + name + '.yml', filepath=DEMO + '/' + name + '.yml', translating=True)
+        assert src.update()
+        iv = Interview(); iv.default_language='zh'; iv.read_from(src); iv.cross_reference_dependencies()
+        return iv
+hook = load('hook-on-gather')
+assert hook.consolidated_metadata.get('title') == '收入示例（合成）'
+with global_context(empty_globals()):
+    a1 = {'op': 'answer', 'values': {"income['employment'].receives": True}}
+    a2 = {'op': 'answer', 'values': {"income['benefits'].amount": '1500'}}
+    a3 = {'op': 'answer', 'values': {'income.reason_for_benefits': '合成原因'}}
+    a2b = {'op': 'answer', 'values': {"income['benefits'].amount": '500'}}
+    B = {'op': 'back'}
+    out = q.run(hook, [])
+    assert out['screen']['fields'][0]['key'] == "income['employment'].receives"
+    out = q.run(hook, [a1])
+    assert out['screen']['title'] == '您每月的福利收入金额（元）？'
+    out = q.run(hook, [a1, a2])
+    assert out['screen']['title'] == '福利收入超过示例阈值，请说明原因'
+    assert out['screen']['fields'][0]['key'] == 'income.reason_for_benefits'
+    assert out['screen']['fields'][0].get('required') is True
+    out = q.run(hook, [a1, a2, a3])
+    assert '¥2,300.00' in out['screen']['subtitle'] and out['screen']['complete']
+    out = q.run(hook, [a1, a2, a3, B, B, a2b])
+    assert '¥1,300.00' in out['screen']['subtitle']
+    assert 'income.reason_for_benefits' not in out['answers']
+    out = q.run(hook, [a1, a2, a3, B, B, a2b, B, a2])
+    assert out['screen']['title'] == '福利收入超过示例阈值，请说明原因'
+    assert out['screen']['fields'][0].get('value') is None
+preview = load('preview')
+assert preview.consolidated_metadata.get('title') == '预览示例（合成）'
+assert any(getattr(qu, 'checkin', None) == 'preview_dynamic' for qu in preview.questions_list)
+with global_context(empty_globals()):
+    out = q.run(preview, [])
+    s1 = out['screen']
+    assert s1['fields'][0]['label'] == '预览值，未提交'
+    assert out['answers'] == {}
+    out = q.run(preview, [{'op': 'answer', 'values': {'draft.preview_value': '合成预览值'}}])
+    s2 = out['screen']
+    assert s2['title'] == '终稿页：请核对已答值并显式提交'
+    assert '附件说明（按已答值生成）' in s2['subtitle'] and '合成预览值' in s2['subtitle']
+    keys1 = set(f['key'] for f in s1['fields']); keys2 = set(f['key'] for f in s2['fields'])
+    assert keys1 and keys2 and not (keys1 & keys2)
+    out = q.run(preview, [{'op': 'answer', 'values': {'draft.preview_value': '合成预览值'}}, {'op': 'answer', 'values': {'submitted': True}}])
+    assert out['screen']['complete'] and '已显式提交，计入终稿' in out['screen']['subtitle'] and '合成预览值' in out['screen']['subtitle']
+    try:
+        q.run(preview, [{'op': 'answer', 'values': {'draft.preview_value': '合成预览值'}}, {'op': 'answer', 'values': {'submitted': False}}])
+        raise AssertionError('false submit accepted')
+    except ValueError:
+        pass
+print(json.dumps({'ok': True, 'hook': '2300-1300-reask', 'preview': 'preview-submit'}, ensure_ascii=False))
+`
+    const demoOut = spawnSync(runtimePy, ['-I', '-u', '-X', 'utf8', '-B', '-', casesDir, demoDir], { input: demoScript, encoding: 'utf8', windowsHide: true, timeout: 90000 })
+    assert.equal(demoOut.status, 0, (demoOut.stderr || '').slice(-500))
+    assert.match(demoOut.stdout, /"ok": true/)
+    console.log('PASS W130 demo assets income/hook-on-gather/preview')
+
+    // ═══ 7. U0332：包导出纯生成核（ZIP 结构、中文名、越目录/缺件/无外呼）═══
+    const exportScript = String.raw`
+import sys, io, zipfile, json
+sys.path.insert(0, sys.argv[1])
+def blocked(event, args):
+    if event in ('socket.connect', 'socket.getaddrinfo', 'subprocess.Popen', 'os.system', 'os.startfile'):
+        raise PermissionError('blocked ' + event)
+sys.addaudithook(blocked)
+from upstream.docassemble.package_export import build_package_zip, PACKAGE_SKELETON
+files = {
+  'questions/主问卷.yml': '---\nmetadata:\n  title: 合成问卷\n---\nquestion: 你好\n',
+  'modules/helper.py': 'VALUE = 1\n',
+  'templates/模板说明.txt': '模板',
+  'static/style.css': 'body{}',
+  'sources/terms.json': '{"a":1}',
+  'README.md': '# 自定义说明\n',
+}
+blob, missing = build_package_zip({'packageName': 'demo_case', 'author': '合成作者', 'files': files})
+assert missing == [] and isinstance(blob, bytes) and blob[:2] == b'PK'
+with zipfile.ZipFile(io.BytesIO(blob)) as zf:
+    names = zf.namelist()
+    need = ['docassemble-demo_case/.gitignore', 'docassemble-demo_case/README.md', 'docassemble-demo_case/LICENSE',
+        'docassemble-demo_case/setup.py', 'docassemble-demo_case/setup.cfg', 'docassemble-demo_case/MANIFEST.in',
+        'docassemble-demo_case/pyproject.toml', 'docassemble-demo_case/docassemble/demo_case/__init__.py',
+        'docassemble-demo_case/docassemble/demo_case/objects.py',
+        'docassemble-demo_case/docassemble/demo_case/data/questions/主问卷.yml',
+        'docassemble-demo_case/docassemble/demo_case/data/questions/questions.yml',
+        'docassemble-demo_case/docassemble/demo_case/data/templates/README.md',
+        'docassemble-demo_case/docassemble/demo_case/data/templates/模板说明.txt',
+        'docassemble-demo_case/docassemble/demo_case/data/static/README.md',
+        'docassemble-demo_case/docassemble/demo_case/data/static/style.css',
+        'docassemble-demo_case/docassemble/demo_case/data/sources/README.md',
+        'docassemble-demo_case/docassemble/demo_case/data/sources/terms.json',
+        'docassemble-demo_case/docassemble/demo_case/modules/README.md',
+        'docassemble-demo_case/docassemble/demo_case/modules/helper.py']
+    for item in need:
+        assert item in names, item
+    assert zf.read('docassemble-demo_case/docassemble/demo_case/__init__.py').decode() == '__version__ = "0.0.1"\n'
+    assert 'setuptools>=80.9.0' in zf.read('docassemble-demo_case/pyproject.toml').decode()
+    assert 'docassemble.demo_case' in zf.read('docassemble-demo_case/setup.py').decode()
+    assert zf.read('docassemble-demo_case/README.md').decode() == '# 自定义说明\n'
+for bad in ['questions/../escape.yml', 'questions/../../x', '/etc/passwd', 'other/a.yml', 'data/x.yml', 'questions/', 'questions//a.yml', 'questions' + chr(92) + 'a.yml']:
+    try:
+        build_package_zip({'packageName': 'demo_case', 'author': '合成作者', 'files': {bad: 'x'}})
+        raise AssertionError('accepted ' + bad)
+    except ValueError as exc:
+        assert str(exc) == 'invalid_package_path', (bad, str(exc))
+res, partial = build_package_zip({'packageName': 'demo_case', 'author': '合成作者', 'files': {'questions/a.yml': 'x', 'static/b.css': None}})
+assert res is None and partial == ['static/b.css'], (res, partial)
+for args, code in [({'packageName': '1bad', 'author': 'a', 'files': {}}, 'invalid_package_name'),
+                   ({'packageName': 'ok', 'author': '  ', 'files': {}}, 'invalid_author')]:
+    try:
+        build_package_zip(args); raise AssertionError('accepted')
+    except ValueError as exc:
+        assert str(exc) == code
+print(json.dumps({'ok': True, 'files': len(need), 'dirs': PACKAGE_SKELETON['directories']}, ensure_ascii=False))
+`
+    const exportOut = spawnSync(runtimePy, ['-I', '-u', '-X', 'utf8', '-B', '-', casesDir], { input: exportScript, encoding: 'utf8', windowsHide: true, timeout: 60000 })
+    assert.equal(exportOut.status, 0, (exportOut.stderr || '').slice(-500))
+    assert.match(exportOut.stdout, /"ok": true/)
+    console.log('PASS W130 package export skeleton/zip/unicode/traversal/missing/no-network')
+
+    // 构建产物（非手改）：单 factory + 四个新 UI 区块已进入打包产物
+    const clientBundle = readFileSync(join(casesDir, 'client/cases-client.js'), 'utf8')
+    assert.equal(clientBundle.split('window.__ModuleLoader__.load(').length, 2)
+    for (const marker of ['data-run-details', 'data-action-waitscreen', 'data-chat-pane', 'data-speak-button', 'RunDetailsPane', 'ActionWaitscreen', 'ChatPane', 'SpeakButton']) {
+      assert.ok(clientBundle.includes(marker), 'client bundle missing ' + marker)
+    }
+    console.log('PASS W130 client bundle generated markers (RunDetailsPane/ActionWaitscreen/ChatPane/SpeakButton)')
+
+    // ═══ 重启恢复：KV/消息/任务行落库重启可读 ═══
+    await rig.reopen()
+    assert.deepEqual((await kvGet({ scope: 'user', key: 'same' })).value, { who: '合成本地用户' })
+    assert.deepEqual((await kvGet({ scope: 'user', key: 'secret-note' })).value, { password: '明文-加密-标记', n: 7 })
+    assert.equal((await kvGet({ scope: 'device', key: 'dev' })).value, '本机')
+    assert.equal((await kvGet({ scope: 'global', key: 'glob' })).defined, true)
+    const afterReopenChat = await api('/interviews/chat/list?sessionId=' + encodeURIComponent(sessionA.sessionId))
+    assert.deepEqual(afterReopenChat.items.map((m) => m.body), ['第一条消息', '第二条消息'])
+    const afterReopenJob = await api('/interviews/jobs/get?id=' + encodeURIComponent(job.id))
+    assert.equal(afterReopenJob.status, 'ready')
+    assert.equal(afterReopenJob.stale, true)
+    console.log('PASS W130 restart persistence kv/chat/job')
+  } finally {
+    try { rawDb?.close?.() } catch { /* 已关闭 */ }
+    globalThis.fetch = nativeFetch
+    try { voiceServer.closeAllConnections?.() } catch { /* ignore */ }
+    await new Promise((resolve) => voiceServer.close(() => resolve()))
+    await rig.close()
+  }
+})

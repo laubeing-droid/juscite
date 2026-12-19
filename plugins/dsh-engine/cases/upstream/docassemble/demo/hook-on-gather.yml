@@ -1,0 +1,61 @@
+---
+metadata:
+  title: 收入示例（合成）
+  short title: 收入示例
+  description: 示例阈值 1200 为合成数字，非中国法律标准
+# 示例阈值 1200 为合成数字，非中国法律标准
+# 合成工资收入固定 800 元；福利收入超过 1200 元时合计超过 IncomeDict 原演示阈值 2000，触发追问原因。
+---
+modules:
+  - .income
+---
+objects:
+  - income: |
+      IncomeDict.using(
+        object_type=DAObject,
+        keys=['employment', 'benefits'],
+        complete_attribute='complete',
+        there_is_another=False)
+---
+mandatory: True
+question: |
+  您是否有工资收入？
+yesno: income['employment'].receives
+---
+mandatory: True
+code: |
+  income['employment'].amount = 800
+  income['benefits'].receives = True
+---
+mandatory: True
+question: |
+  您每月的福利收入金额（元）？
+fields:
+  - 福利收入（金额）: income['benefits'].amount
+    datatype: currency
+---
+mandatory: True
+code: |
+  income['employment'].complete = True
+  income['benefits'].complete = True
+---
+on change:
+  income['benefits'].amount: |
+    if 'gathered' in income.__dict__:
+      del income.gathered
+    if 'reason_for_benefits' in income.__dict__:
+      _internal['dirty']['income.reason_for_benefits'] = income.reason_for_benefits
+      del income.reason_for_benefits
+---
+question: |
+  福利收入超过示例阈值，请说明原因
+fields:
+  - 原因: income.reason_for_benefits
+    datatype: text
+    required: True
+---
+mandatory: True
+question: |
+  收入合计（示例）
+subquestion: |
+  <% _ = income.gather() %>合计：${ currency(income.total_amount) }

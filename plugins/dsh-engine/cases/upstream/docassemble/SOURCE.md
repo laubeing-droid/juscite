@@ -31,3 +31,10 @@ session file map、SavedFile 本机投影、PDF 页数探测失败保 unknown）
 P14-W56 / A0518、A0523。docassemble 12332fcfe7bc992cff96c4b4ab993949bb632412 的 docassemble_webapp/docassemble/webapp/mail/{helpers,azure_mail,mailgun_mail,sendgrid_mail}.py 与 fax/{telnyx,clicksend}.py。MIT 许可原文见 LICENSE.txt。
 
 后端分派、邮件地址与附件转换、传真请求和回执验证在 cases/mail.js、mail-graph.js、mail-worker.py、fax.js 中适配。不依赖 Flask、Celery 或另一个发件队列。Graph 采用 OAuth2 客户端凭据，202 只表示通道接纳。传真需部署者配置 faxMedia.url 的 HTTPS 限时媒体端点，接收二进制 PDF 与 x-expires-in 秒数，返回同源 url 和 expires_at 时间，最长十分钟。未配置时拒绝发送，无本地文件路径或临时目录发布。
+
+## P13-W130 合成示例资产与包导出补段（2026-12-19）
+
+- `demo/income.py`：`docassemble_demo/docassemble/demo/income.py` 整份逐字节复制（17 行；SHA-256 `e49ddc5bdb5be6e24cb18bb145c1d5e0829e9cf198fb803593edc18f9365f230`；原文件不加头注；MIT 许可沿用本目录 `LICENSE.txt`）。
+- `demo/hook-on-gather.yml`、`demo/preview.yml`：本包拟新增合成示例问卷（非上游原件复制；metadata 分别「收入示例（合成）」「预览示例（合成）」；阈值 1200 标明为合成数字，非中国法律标准；preview 值只在预览屏、终稿由已答值生成并要求显式提交）。
+- `package_export.py`：在 P12-W53 既有 `make_package_zip`/`read_package` 之后追加 `PACKAGE_SKELETON`/`build_package_zip`，转录自 `develop/views.py:4864-5105 create_package` 纯生成段与 `savedfile.py:33 DEFAULT_GITIGNORE`（MIT；去掉 Flask/SavedFile/用户会话/在线查询，不安装/不发布）。
+- 插件级登记见 `plugins/dsh-engine/PROVENANCE.md`「P13-W130」节。
