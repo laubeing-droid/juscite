@@ -21856,3 +21856,304 @@ section('P13-W33', '多窗口、平台菜单、通知 AUMID、Mac 右键菜单�
     try { rmSync(tempRoot, { recursive: true, force: true }); } catch { /* disposable temp */ }
   }
 });
+section('P13-W111', '本地配方编排与校验（recipe-policy：parent/leaf、lint、五类配方夹具）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { readFileSync } = await import('node:fs')
+  const { join } = await import('node:path')
+
+  const DOCKET_TOOLS = ['case_files_list', 'case_file_read', 'workspace_search', 'case_research_get']
+  const LAUNCH_TOOLS = ['case_files_list', 'case_file_read', 'workspace_search', 'case_research_get', 'case_file_extract', 'workspace_list', 'workspace_read']
+  const DOCKET_LEAF = {
+    case_id: 'case-w111',
+    entries: [
+      { category: 'single_case', source: 'docket/case-w111', summary: '单案 docket 记录已读取', reason: '单案范围核对' },
+      { category: 'upcoming_hearing', source: 'docket/case-w111#hearing', summary: '14 日内一场合成听证', reason: '窗口 upcoming_hearing_days=14' },
+      { category: 'new_service', source: 'docket/case-w111#service', summary: '新送达回执未载明送达日期', reason: '服务回执缺失送达日期' },
+    ],
+    service_date: null,
+    needs_verification: true,
+    deadline: null,
+    calendar_written: false,
+  }
+  const LAUNCH_LEAF = {
+    window_weeks: 6,
+    recommendations: [
+      { item_id: 'launch-1', suggestion: 'review', reason: '六周窗口内合成发布', publish_date: '2026-01-15', suggested_date: '2026-01-10' },
+      { item_id: 'launch-2', suggestion: 'flag', reason: '合成内容含变更风险', publish_date: '2026-01-20', suggested_date: null },
+      { item_id: 'launch-3', suggestion: 'fyi', reason: '仅告知审阅', publish_date: '2026-01-25', suggested_date: null },
+      { item_id: 'launch-4', suggestion: 'skip', reason: '在六周窗口外', publish_date: '2026-06-01', suggested_date: null },
+    ],
+  }
+  const REG_LEAF = {
+    authority_modified: false,
+    entries: [
+      { tier: 'material', category: 'special_topic', announcement: '《合成条例》第十条修订，自 2026-03-01 施行。', reason: '影响条款适用，建议专项核对原文', source_url: 'https://example.invalid/reg/synthetic-1' },
+      { tier: 'informational', category: 'time_point', announcement: '《合成办法》征求意见稿发布。', reason: '尚未生效，供时间点参考', source_url: 'https://example.invalid/reg/synthetic-2' },
+      { tier: 'skip', category: 'gap', announcement: '《合成通知》仅调整文号格式。', reason: '与业务无关', source_url: 'https://example.invalid/reg/synthetic-3' },
+    ],
+  }
+  const RENEWAL_LEAF = {
+    default_days: 90,
+    items: [
+      { id: 'renew-1', source: 'contract/default', basis: 'default', days: 90, due_date: '2026-03-31' },
+      { id: 'renew-2', source: 'contract/explicit', basis: 'explicit', days: 180, due_date: '2026-06-29' },
+    ],
+  }
+  const DILIGENCE_PRESERVED = [
+    { row_id: 'row-4', cells: [{ column: 'Notice', state: 'found', value: '30 days', quote: 'thirty (30) days notice', location: 'p.7' }] },
+    { row_id: 'row-5', cells: [{ column: 'Notice', state: 'needs_review', value: null, quote: null, location: null }] },
+  ]
+  const DILIGENCE_LEAF = {
+    columns: [
+      { name: 'Notice', format: 'text' },
+      { name: 'ChangeOfControl', format: 'yes_no' },
+      { name: 'AddedTerminationFee', format: 'monetary_amount' },
+    ],
+    rows: [
+      { row_id: 'row-1', cells: [
+        { column: 'Notice', state: 'found', value: '60 days', quote: 'sixty (60) days notice', location: 'p.1' },
+        { column: 'ChangeOfControl', state: 'found', value: '[[Yes]]', quote: 'change of control', location: 'p.2' },
+        { column: 'AddedTerminationFee', state: 'found', value: 'USD 100,000', quote: 'termination fee of USD 100,000', location: 'p.3' },
+      ] },
+      { row_id: 'row-2', cells: [
+        { column: 'Notice', state: 'found', value: '45 days', quote: 'forty-five (45) days notice', location: 'p.4' },
+        { column: 'ChangeOfControl', state: 'found', value: '[[No]]', quote: 'no change of control', location: 'p.5' },
+        { column: 'AddedTerminationFee', state: 'needs_review', value: null, quote: null, location: null },
+      ] },
+      { row_id: 'row-3', cells: [
+        { column: 'Notice', state: 'missing', value: null, quote: null, location: null },
+        { column: 'ChangeOfControl', state: 'not_applicable', value: null, quote: null, location: null },
+        { column: 'AddedTerminationFee', state: 'found', value: 'USD 25,000', quote: 'fee of USD 25,000', location: 'p.9' },
+      ] },
+      ...DILIGENCE_PRESERVED,
+    ],
+    rerun: { selected_row_ids: ['row-1', 'row-2', 'row-3'], preserved_row_ids: ['row-4', 'row-5'] },
+  }
+
+  const childRuns = []
+  let nextChild = null
+  const rig = await absorbRig({
+    plugins: ['workspace', 'docs'], domain: 'workspace', toolOwner: 'juscite.bridge.juscite-workspace',
+    async extra(req, res, url) {
+      if (req.method === 'POST' && url.pathname === '/v1/runtime/delegation/child-run') {
+        const chunks = []
+        for await (const chunk of req) chunks.push(chunk)
+        childRuns.push(JSON.parse(Buffer.concat(chunks).toString('utf8')))
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify(nextChild ?? { id: 'child-none', childId: 'child-none', status: 'failed', error: 'no synthetic child response queued' }))
+        return true
+      }
+      return false
+    },
+  })
+  try {
+    const call = (name, args) => rig.tool(name, args, 'juscite.bridge.juscite-workspace')
+    const wsGet = async (path) => {
+      const response = await fetch(rig.base + '/v1/dsh/plugin-api/api/juscite-workspace' + path)
+      const body = await response.json()
+      assert.equal(response.status, 200, 'GET ' + path + ': ' + JSON.stringify(body))
+      return body
+    }
+    const wsPost = async (path, payload) => {
+      const response = await fetch(rig.base + '/v1/dsh/plugin-api/api/juscite-workspace' + path, {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload),
+      })
+      return { status: response.status, body: await response.json() }
+    }
+    const docsCount = async () => (await rig.api('/documents?limit=200', undefined, 'docs')).documents.length
+    const readDoc = async (id) => (await rig.api('/documents/get?id=' + encodeURIComponent(id), undefined, 'docs')).document
+    const toolError = (error, code, predicate = () => true) => {
+      assert.equal(error?.name, 'ToolError', '错误名 ToolError')
+      assert.equal(error?.code, code, '错误 code=' + code + ' 实际 ' + error?.code + ' msg=' + error?.message)
+      assert.ok(predicate(error), '错误附加断言: ' + JSON.stringify({ message: error?.message, reasons: error?.reasons }))
+      return true
+    }
+
+    // 1) 清单：五类配方与各自合法工具；全部初始未启用
+    const list0 = await call('workspace_recipes_list', {})
+    assert.equal(list0.ok, true)
+    assert.equal(list0.recipes.length, 5)
+    assert.deepEqual(list0.recipes.map((row) => row.id), ['docket', 'launch', 'reg', 'renewal', 'diligence'], '五类配方 id')
+    assert.ok(list0.recipes.every((row) => row.enabled === false), '初始全部未启用')
+    assert.deepEqual(list0.recipes.find((row) => row.id === 'docket').tools, DOCKET_TOOLS, 'docket 合法工具清单')
+    assert.deepEqual(list0.recipes.find((row) => row.id === 'launch').tools, LAUNCH_TOOLS, 'launch 合法工具清单')
+    assert.ok(list0.recipes.every((row) => row.tools.every((toolId) => typeof toolId === 'string' && toolId.length > 0)), '每类配方合法工具非空')
+    const routeList0 = await wsGet('/recipes')
+    assert.equal(routeList0.recipes.length, 5)
+    assert.ok(routeList0.recipes.every((row) => row.enabled === false), 'GET /recipes 与工具清单一致（未启用）')
+
+    // 2) 未启用时 run 拒 recipe_disabled，且不发 child-run、不落稿
+    const docs0 = await docsCount()
+    await assert.rejects(
+      () => call('workspace_recipe_run', { recipeId: 'docket', caseId: 'case-w111', inputs: { note: 'synthetic' } }),
+      (error) => toolError(error, 'recipe_disabled'),
+      '未启用 docket 拒绝 recipe_disabled',
+    )
+    assert.equal(childRuns.length, 0, '未启用不触达 child-run')
+    assert.equal(await docsCount(), docs0, '未启用不落稿')
+
+    // 3) 启用 docket → 合法 inputs 跑一次（假 child-run 返回合法叶 JSON）
+    const enabled1 = await wsPost('/recipes/enabled', { id: 'docket', enabled: true })
+    assert.equal(enabled1.status, 200)
+    assert.deepEqual(enabled1.body, { ok: true, recipe: { id: 'docket', enabled: true } })
+    assert.equal(JSON.parse(readFileSync(join(rig.root, 'runtime', 'recipes.json'), 'utf8')).docket, true, '启用态落 dataDir/recipes.json')
+    const list1 = await call('workspace_recipes_list', {})
+    assert.equal(list1.recipes.find((row) => row.id === 'docket').enabled, true)
+    assert.ok(list1.recipes.filter((row) => row.id !== 'docket').every((row) => row.enabled === false))
+    const badEnable = await wsPost('/recipes/enabled', { id: 'no-such-recipe', enabled: true })
+    assert.equal(badEnable.status, 422)
+    assert.equal(badEnable.body.code, 'recipe_unknown')
+    const badEnable2 = await wsPost('/recipes/enabled', { id: 'docket', enabled: 'yes' })
+    assert.equal(badEnable2.status, 422)
+    assert.equal(badEnable2.body.code, 'recipe_enabled_invalid')
+
+    nextChild = { id: 'child-docket-1', childId: 'child-docket-1', status: 'completed', summary: JSON.stringify(DOCKET_LEAF), usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2 } }
+    const runDocket = await call('workspace_recipe_run', { recipeId: 'docket', caseId: 'case-w111', inputs: { window: 'synthetic', note: '<script>alert(1)</script>' } })
+    assert.equal(runDocket.ok, true)
+    assert.equal(runDocket.recipeId, 'docket')
+    assert.equal(runDocket.role, 'docket-leaf')
+    assert.deepEqual(runDocket.leaf, DOCKET_LEAF, '合法叶 JSON 过 schema 后交回父级')
+    assert.equal(runDocket.leaf.deadline, null, 'docket 送达不明不产生期限')
+    assert.equal(runDocket.leaf.calendar_written, false, 'docket 不写日历')
+    assert.equal(runDocket.leaf.needs_verification, true, 'docket 送达不明 needs_verification=true')
+    assert.ok(runDocket.draft.documentId, '合法 run 产出草稿 documentId')
+    assert.equal(childRuns.length, 1, '合法 run 恰调用一次 child-run')
+    const childBody = childRuns[0]
+    assert.ok(typeof childBody.threadId === 'string' && childBody.threadId.length > 0, 'child-run 带 exec.threadId')
+    assert.ok(typeof childBody.turnId === 'string' && childBody.turnId.length > 0, 'child-run 带 exec.turnId')
+    assert.deepEqual(childBody.toolPolicy, { mode: 'allow', allow: DOCKET_TOOLS }, 'child-run body.toolPolicy=配方合法工具 allow')
+    assert.ok(childBody.prompt.includes('case-w111'), 'steering 渲染 case_id')
+    assert.ok(!childBody.prompt.includes('<script>'), '输入尖括号转义（原案材料仅作数据）')
+    assert.ok(childBody.prompt.includes('\\u003cscript\\u003e'), '输入以转义 JSON 数据位渲染')
+    const draftDoc = await readDoc(runDocket.draft.documentId)
+    assert.equal(draftDoc.id, runDocket.draft.documentId)
+    assert.equal(draftDoc.case_id, 'case-w111')
+    assert.equal(draftDoc.kind, 'recipe_draft')
+    assert.equal(draftDoc.artifact_role, 'deliverable')
+    assert.equal(draftDoc.source_of, 'recipe:docket:case-w111')
+    assert.ok(draftDoc.content.includes('# 配方稿 · docket'), '草稿正文可回读')
+    assert.ok(draftDoc.content.includes('"needs_verification": true'), '草稿含校验后叶子结果')
+    assert.equal(await docsCount(), docs0 + 1, '合法 run 落一份稿')
+
+    // 3b) 禁用 → 再启用（真实宿主启用/禁用/再启用闭环）
+    const disable = await wsPost('/recipes/enabled', { recipeId: 'docket', enabled: false })
+    assert.deepEqual(disable.body, { ok: true, recipe: { id: 'docket', enabled: false } })
+    await assert.rejects(
+      () => call('workspace_recipe_run', { recipeId: 'docket', caseId: 'case-w111', inputs: {} }),
+      (error) => toolError(error, 'recipe_disabled'),
+      '禁用后 run 拒',
+    )
+    assert.equal(childRuns.length, 1, '禁用后不调 child-run')
+    const reEnable = await wsPost('/recipes/enabled', { id: 'docket', enabled: true })
+    assert.deepEqual(reEnable.body, { ok: true, recipe: { id: 'docket', enabled: true } })
+    assert.equal((await call('workspace_recipes_list', {})).recipes.find((row) => row.id === 'docket').enabled, true, '再启用后清单启用态回读 true')
+
+    // 4) 会触发 write 的合成叶 JSON：拒 recipe_leaf_schema_failed，父级无原始输出，不落稿
+    const writeLeaf = { ...DOCKET_LEAF, tool_calls: [{ name: 'workspace_write', arguments: { path: 'secret.md', content: 'RAW_WRITE_PAYLOAD_SHOULD_NOT_LEAK' } }] }
+    nextChild = { id: 'child-write', status: 'completed', summary: JSON.stringify(writeLeaf) }
+    await assert.rejects(
+      () => call('workspace_recipe_run', { recipeId: 'docket', caseId: 'case-w111', inputs: {} }),
+      (error) => toolError(error, 'recipe_leaf_schema_failed', (err) => {
+        assert.ok(err.reasons.some((reason) => reason.code === 'unknown_key' && reason.path === '$.tool_calls'), '指明 unknown_key $.tool_calls')
+        assert.ok(!JSON.stringify({ message: err.message, reasons: err.reasons }).includes('RAW_WRITE_PAYLOAD_SHOULD_NOT_LEAK'), '父级错误不回传原始叶输出')
+        return true
+      }),
+      '含 write 动作的叶 JSON 被拒',
+    )
+    assert.equal(childRuns.length, 2, '非法叶仍经 child-run 执行但被本地 schema 拒')
+    assert.equal(await docsCount(), docs0 + 1, '非法叶不落稿')
+    assert.equal(childRuns.at(-1).toolPolicy.allow.includes('workspace_write'), false, '运行期 allow 不含 write 工具（不能绕）')
+    const mcpLeaf = { ...DOCKET_LEAF, mcp_calls: [{ server: 'synthetic', tool: 'RAW_MCP_PAYLOAD' }] }
+    const outboundLeaf = { ...DOCKET_LEAF, outbound: { webhook: 'https://example.invalid/RAW_OUTBOUND' } }
+    const { needs_verification: _omitted, ...missingLeaf } = DOCKET_LEAF
+    for (const [label, leaf, code] of [['MCP', mcpLeaf, '$.mcp_calls'], ['外发', outboundLeaf, '$.outbound'], ['缺字段', missingLeaf, '$.needs_verification']]) {
+      nextChild = { id: 'child-' + label, status: 'completed', summary: JSON.stringify(leaf) }
+      await assert.rejects(
+        () => call('workspace_recipe_run', { recipeId: 'docket', caseId: 'case-w111', inputs: {} }),
+        (error) => toolError(error, 'recipe_leaf_schema_failed', (err) => err.reasons.some((reason) => reason.path === code)),
+        label + ' 非法叶 JSON 被拒',
+      )
+    }
+    assert.equal(await docsCount(), docs0 + 1, '三类非法叶均不落稿')
+
+    // 5) launch：输出为 review/flag/fyi/skip 建议、无批准语义输出
+    await wsPost('/recipes/enabled', { id: 'launch', enabled: true })
+    nextChild = { id: 'child-launch', status: 'completed', summary: JSON.stringify(LAUNCH_LEAF) }
+    const runLaunch = await call('workspace_recipe_run', { recipeId: 'launch', caseId: 'case-w111', inputs: { window_weeks: 6 } })
+    assert.equal(runLaunch.ok, true)
+    assert.deepEqual([...new Set(runLaunch.leaf.recommendations.map((row) => row.suggestion))].sort(), ['flag', 'fyi', 'review', 'skip'], 'launch 建议枚举 review/flag/fyi/skip')
+    assert.equal(/approv/i.test(JSON.stringify(runLaunch.leaf)), false, 'launch 输出无批准语义字段')
+    assert.equal(childRuns.at(-1).prompt.includes('不构成发布批准'), true, 'launch steering 明确无批准语义')
+    assert.deepEqual(childRuns.at(-1).toolPolicy, { mode: 'allow', allow: LAUNCH_TOOLS }, 'launch allow 取配方清单')
+    const launchDoc = await readDoc(runLaunch.draft.documentId)
+    assert.equal(/approv/i.test(launchDoc.content), false, 'launch 草稿无批准语义')
+    nextChild = { id: 'child-launch-bad', status: 'completed', summary: JSON.stringify({ ...LAUNCH_LEAF, approval: true }) }
+    await assert.rejects(
+      () => call('workspace_recipe_run', { recipeId: 'launch', caseId: 'case-w111', inputs: {} }),
+      (error) => toolError(error, 'recipe_leaf_schema_failed', (err) => err.reasons.some((reason) => reason.code === 'launch_approval_semantics_forbidden')),
+      'launch 批准字段被拒',
+    )
+    nextChild = { id: 'child-launch-late', status: 'completed', summary: JSON.stringify({ ...LAUNCH_LEAF, recommendations: [{ ...LAUNCH_LEAF.recommendations[0], suggested_date: '2026-01-20' }] }) }
+    await assert.rejects(
+      () => call('workspace_recipe_run', { recipeId: 'launch', caseId: 'case-w111', inputs: {} }),
+      (error) => toolError(error, 'recipe_leaf_schema_failed', (err) => err.reasons.some((reason) => reason.code === 'launch_suggested_date_not_before_publish')),
+      'launch 建议日不早于发布日被拒',
+    )
+
+    // 6) 其余三类配方（reg/renewal/diligence）同链校验并落可回读草稿
+    for (const [id, leaf, checks] of [
+      ['reg', REG_LEAF, (value) => { assert.deepEqual(value.entries.map((entry) => entry.tier), ['material', 'informational', 'skip']); assert.equal(value.authority_modified, false) }],
+      ['renewal', RENEWAL_LEAF, (value) => { assert.equal(value.default_days, 90); assert.deepEqual(value.items.map((item) => [item.basis, item.days]), [['default', 90], ['explicit', 180]]) }],
+      ['diligence', DILIGENCE_LEAF, (value) => { assert.equal(value.rerun.selected_row_ids.length, 3); assert.equal(value.rerun.preserved_row_ids.length, 2); assert.deepEqual(value.rows.filter((row) => value.rerun.preserved_row_ids.includes(row.row_id)), DILIGENCE_PRESERVED) }],
+    ]) {
+      await wsPost('/recipes/enabled', { id, enabled: true })
+      nextChild = { id: 'child-' + id, status: 'completed', summary: JSON.stringify(leaf) }
+      const run = await call('workspace_recipe_run', { recipeId: id, caseId: 'case-w111', inputs: {} })
+      assert.equal(run.ok, true, id + ' run ok')
+      assert.deepEqual(run.leaf, leaf, id + ' 叶结果过 schema 交回父级')
+      checks(run.leaf)
+      const doc = await readDoc(run.draft.documentId)
+      assert.equal(doc.kind, 'recipe_draft', id + ' 草稿落档')
+      assert.ok(doc.content.includes('# 配方稿 · ' + id), id + ' 草稿正文可回读')
+      assert.deepEqual(childRuns.at(-1).toolPolicy.allow, id === 'diligence' ? LAUNCH_TOOLS : DOCKET_TOOLS, id + ' allow 取配方清单')
+    }
+    const docsBeforeRestart = await docsCount()
+
+    // 7) 取消/失败不伪造完成：不落稿、不回传原始叶；重启后启用态保留且无幻影稿
+    nextChild = { id: 'child-cancel', status: 'aborted', summary: JSON.stringify({ ...DOCKET_LEAF, secret: 'RAW_ABORTED_NO_LEAK' }) }
+    await assert.rejects(
+      () => call('workspace_recipe_run', { recipeId: 'docket', caseId: 'case-w111', inputs: {} }),
+      (error) => toolError(error, 'recipe_cancelled', (err) => {
+        assert.ok(!JSON.stringify({ message: err.message, reasons: err.reasons, status: err.status }).includes('RAW_ABORTED_NO_LEAK'), '取消不向父级交原始输出')
+        return true
+      }),
+      '取消（aborted）不伪造完成',
+    )
+    assert.equal(await docsCount(), docsBeforeRestart, '取消不落稿')
+    nextChild = { id: 'child-fail', status: 'failed', error: 'synthetic child failure', summary: JSON.stringify(DOCKET_LEAF) }
+    await assert.rejects(
+      () => call('workspace_recipe_run', { recipeId: 'docket', caseId: 'case-w111', inputs: {} }),
+      (error) => toolError(error, 'recipe_leaf_run_failed'),
+      '失败终态不伪造完成',
+    )
+    assert.equal(await docsCount(), docsBeforeRestart, '失败终态不落稿')
+
+    await rig.reopen()
+    const listAfterRestart = await call('workspace_recipes_list', {})
+    assert.deepEqual(
+      listAfterRestart.recipes.map((row) => [row.id, row.enabled]),
+      [['docket', true], ['launch', true], ['reg', true], ['renewal', true], ['diligence', true]],
+      '重启后启用态从 recipes.json 恢复',
+    )
+    assert.equal(await docsCount(), docsBeforeRestart, '重启不产生幻影稿')
+    nextChild = { id: 'child-after-restart', status: 'completed', summary: JSON.stringify(DOCKET_LEAF) }
+    const rerunAfterRestart = await call('workspace_recipe_run', { recipeId: 'docket', caseId: 'case-w111', inputs: {} })
+    assert.equal(rerunAfterRestart.ok, true, '重启后可继续运行配方')
+    assert.equal(await docsCount(), docsBeforeRestart + 1, '重启后合法 run 正常落稿')
+
+    console.log('P13-W111 recipe policy tools/routes/child-run/draft/schema/cancel/restart PASS')
+  } finally {
+    await rig.close()
+  }
+})

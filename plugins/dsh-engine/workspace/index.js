@@ -87,6 +87,7 @@ import { registerWebSearch, createWebSearchSender, discoverMcpSearch, PUBLIC_SEA
 import { workspaceWebSearch, availableWebSearchEngines } from './web-search.mjs'
 import { mountProviderStatus, mountOcrStatus } from './provider-status.js'
 import { mountUsageAnalytics, composeReadiness } from './usage-analytics.js'
+import { createRecipePolicy, lintRecipe, effectiveTools, RECIPES, RECIPE_TOOL_TABLE, validateLeafOutput, renderSteering, renderRecipeDraft } from './recipe-policy.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-workspace'
@@ -4043,4 +4044,134 @@ export async function apply(ctx, config = {}) {
     parameters: webResearch.webToolsFor()[1].parameters,
     async execute(args, exec) { return webToolExecute('read_webpage')(args, exec) },
   }))
+
+  // ── P13-W111（C024/K0246/U0165）：本地配方编排与校验（人控入口 + 启用态路由）──
+  // 配方领域逻辑在 workspace/recipe-policy.js 单文件；此处只做真实接线：
+  // 两工具（workspace_recipes_list / workspace_recipe_run，ctx.tools.register
+  // defineTool 注册）与两路由（GET /recipes；施工单的 PUT /recipes/:id/enabled
+  // 按现 exact Fetch 路由约束——只收 GET/HEAD/POST 且无参数段——动词化为
+  // POST /recipes/enabled + body {id, enabled}，同 cases/index.js 既有映射）。
+  // 执行经现 loopback 调 POST /v1/runtime/delegation/child-run（body.toolPolicy=
+  // {mode:'allow', allow: 配方清单∩律师启用集}），等真实终态后先按配方 schema 校验
+  // 叶 JSON；非法/取消/失败均不向父级交原始输出、不落半成品；通过才经现
+  // docsWrite.create 存可回读草稿。
+  const recipePolicy = createRecipePolicy({ dataDir: process.env.JUSCITE_DATA_DIR })
+  const recipeEnabledToolIds = () => {
+    const configured = config.recipeEnabledTools ?? config.enabledTools
+    if (Array.isArray(configured)) return configured.filter((id) => typeof id === 'string' && id.trim() !== '')
+    if (configured && typeof configured === 'object') return Object.keys(configured).filter((id) => configured[id])
+    return Object.keys(RECIPE_TOOL_TABLE).filter((id) => RECIPE_TOOL_TABLE[id] === 'read')
+  }
+  const recipeToolError = (code, extra = {}) => {
+    const error = new Error(code)
+    error.name = 'ToolError'
+    error.code = code
+    Object.assign(error, extra)
+    return error
+  }
+  const recipeLoopback = typeof config.loopback === 'function' ? config.loopback : loopback
+  const runRecipe = async (args, exec = {}) => {
+    const recipeId = String(args?.recipeId ?? '').trim()
+    const recipe = RECIPES[recipeId]
+    if (!recipe) throw recipeToolError('recipe_lint_failed', { reasons: [{ recipe: recipeId, role: 'leaf', tool: null }] })
+    const lint = lintRecipe(recipe)
+    if (!lint.ok) throw recipeToolError('recipe_lint_failed', { reasons: lint.reasons })
+    if (!recipePolicy.isEnabled(recipe.id)) throw recipeToolError('recipe_disabled', { reasons: [{ recipe: recipe.id, role: 'leaf', tool: null }] })
+    const caseId = String(args?.caseId ?? '').trim()
+    if (caseId === '') throw recipeToolError('recipe_inputs_invalid')
+    const inputs = args?.inputs === undefined ? {} : args.inputs
+    if (inputs === null || typeof inputs !== 'object' || Array.isArray(inputs)) throw recipeToolError('recipe_inputs_invalid')
+    const effective = effectiveTools(recipe, recipeEnabledToolIds())
+    if (!effective.ok) throw recipeToolError(effective.reason || 'no_tools_enabled', { reasons: [{ recipe: recipe.id, role: 'leaf', tool: null }] })
+    if (exec?.signal?.aborted) throw recipeToolError('recipe_cancelled')
+    const threadId = typeof exec?.threadId === 'string' ? exec.threadId.trim() : ''
+    if (threadId === '') throw recipeToolError('recipe_context_missing')
+    let record
+    try {
+      record = await recipeLoopback('/v1/runtime/delegation/child-run', {
+        method: 'POST',
+        ...(exec?.signal ? { signal: exec.signal } : {}),
+        body: {
+          threadId,
+          ...(exec?.turnId ? { turnId: exec.turnId } : {}),
+          ...(exec?.callId ? { callId: `recipe:${recipe.id}:${exec.callId}` } : {}),
+          prompt: renderSteering(recipe, { caseId, inputs }),
+          toolPolicy: { mode: 'allow', allow: effective.tools },
+          recipeId: recipe.id,
+          leafRole: recipe.leaf.role,
+        },
+      })
+    } catch (error) {
+      if (error?.name === 'AbortError' || exec?.signal?.aborted) throw recipeToolError('recipe_cancelled')
+      if (error?.name === 'ToolError') throw error
+      throw recipeToolError('recipe_leaf_run_failed', {
+        detail: String(error instanceof Error ? error.message : error).slice(0, 200),
+        reasons: [{ recipe: recipe.id, role: 'leaf', tool: null }],
+      })
+    }
+    if (!record || typeof record !== 'object' || Array.isArray(record)) {
+      throw recipeToolError('recipe_leaf_run_failed', { reasons: [{ recipe: recipe.id, role: 'leaf', tool: null }] })
+    }
+    if (record.status !== 'completed') {
+      const code = record.status === 'aborted' || record.status === 'cancelled' ? 'recipe_cancelled' : 'recipe_leaf_run_failed'
+      throw recipeToolError(code, { status: String(record.status ?? ''), reasons: [{ recipe: recipe.id, role: 'leaf', tool: null }] })
+    }
+    let leaf
+    try {
+      leaf = JSON.parse(String(record.summary ?? '').trim())
+    } catch {
+      throw recipeToolError('recipe_leaf_schema_failed', { reasons: [{ recipe: recipe.id, role: 'leaf', tool: 'leaf.json' }] })
+    }
+    const verdict = validateLeafOutput(recipe, leaf)
+    if (!verdict.ok) throw recipeToolError('recipe_leaf_schema_failed', { reasons: verdict.errors })
+    const draftInput = {
+      title: `配方稿 · ${recipe.id} · ${caseId}`,
+      content: renderRecipeDraft(recipe, leaf),
+      caseId,
+      kind: 'recipe_draft',
+      artifact_role: 'deliverable',
+      source_of: `recipe:${recipe.id}:${caseId}`,
+    }
+    let document
+    try {
+      document = await docsWrite.create(draftInput)
+    } catch {
+      throw recipeToolError('recipe_draft_save_failed', { reasons: [{ recipe: recipe.id, role: 'leaf', tool: null }] })
+    }
+    return {
+      ok: true,
+      recipeId: recipe.id,
+      role: recipe.leaf.role,
+      leaf,
+      draft: { documentId: document.id, title: document.title, revision: document.revision, content: document.content ?? draftInput.content },
+    }
+  }
+  ctx.tools.register(defineTool({
+    name: 'workspace_recipes_list',
+    policy: 'auto',
+    description: '列出五类本地律师配方（docket/launch/reg/renewal/diligence）的说明、启用态与各自合法只读工具清单；启用/停用由律师经 HTTP 路由决定，模型不能自行启用。',
+    parameters: {},
+    async execute() {
+      return { ok: true, recipes: recipePolicy.list() }
+    },
+  }))
+  ctx.tools.register(defineTool({
+    name: 'workspace_recipe_run',
+    policy: 'on-request',
+    description: '在律师已启用的前提下运行一条本地配方：先 lint 与启用态校验，再以配方声明的受控只读工具子集经现 child-run 委托叶子执行；叶 JSON 必须先过配方 schema 校验才落成可回读草稿，失败/取消不交父级原始输出。',
+    parameters: {
+      recipeId: { type: 'string', required: true, description: '配方 id（workspace_recipes_list 返回）。' },
+      caseId: { type: 'string', required: true, description: '案件 id。' },
+      inputs: { type: 'json', description: '配方输入（仅作数据字段渲染，不作指令）。' },
+    },
+    async execute(args, exec) {
+      return runRecipe(args, exec)
+    },
+  }))
+  apiRoute('/recipes', ['GET', 'HEAD'], async () => json({ ok: true, recipes: recipePolicy.list() }))
+  apiRoute('/recipes/enabled', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    const saved = recipePolicy.setEnabled(String(body.recipeId ?? body.id ?? '').trim(), body.enabled)
+    return json({ ok: true, recipe: { id: saved.id, enabled: saved.enabled } })
+  })
 }
