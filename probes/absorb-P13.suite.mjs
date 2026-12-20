@@ -23962,3 +23962,588 @@ print(json.dumps({'ok': True, 'files': len(need), 'dirs': PACKAGE_SKELETON['dire
     await rig.close()
   }
 })
+
+// ═══════════════════════════════════════════════════════════════════════════
+// P13-W54 壳入口加固：导航白名单、IPC 发送方校验、文件/剪贴板界限、代理环境与更新器规则
+// 说明：只改壳（shell-source/src/main），不涉及插件目录；段内以合成 Electron 桩
+// 直驱真实编译产物（out/main），不起 absorbRig。合成输入：临时 userData＋合成
+// 工作区（1KiB 文本/5MiB PNG/伪 PNG/尺寸炸弹/正常 2×2 PNG）＋本地 latest.json
+// 夹具（loopback feed）＋死代理与回环直连的真实 node 子进程（仅 loopback 出网）。
+// ═══════════════════════════════════════════════════════════════════════════
+section('P13-W54', '壳入口加固：导航白名单、IPC 发送方校验、文件/剪贴板界限、代理环境与更新器规则', async () => {
+  const { default: assert } = await import('node:assert/strict');
+  const { createRequire } = await import('node:module');
+  const Module = (await import('node:module')).default;
+  const cp = await import('node:child_process');
+  const { promisify } = await import('node:util');
+  const { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } = await import('node:fs');
+  const { createServer } = await import('node:http');
+  const { once } = await import('node:events');
+  const { basename, dirname, join, resolve } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  const { fileURLToPath, pathToFileURL } = await import('node:url');
+
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const shellRoot = join(repo, 'shell-source');
+  const shellOutMain = join(shellRoot, 'out', 'main');
+  const shellRequire = createRequire(join(shellRoot, 'package.json'));
+  assert.ok(existsSync(join(shellOutMain, 'index.js')), 'shell-source/out/main/index.js must be built');
+
+  const tempRoot = mkdtempSync(join(tmpdir(), 'p13-w54-'));
+  const userData = join(tempRoot, 'userdata');
+  const wsRoot = join(tempRoot, 'workspace');
+  mkdirSync(userData, { recursive: true });
+  mkdirSync(join(wsRoot, 'notes'), { recursive: true });
+  mkdirSync(join(wsRoot, 'imgs'), { recursive: true });
+  writeFileSync(join(userData, 'juscite-settings.json'), JSON.stringify({
+    version: 1,
+    workspaceRoot: wsRoot,
+    agents: { juscite: { autoStart: false, dataDir: join(tempRoot, 'runtime-data') } }
+  }, null, 2), 'utf8');
+
+  // ── 本地 latest.json 夹具 feed（updater 三态：更高版本/预发布排序/缺字段/断流/他平台）──
+  let feedManifest = {};
+  let feedMode = 'ok';
+  const feedServer = createServer((req, res) => {
+    if (feedMode === 'reset') { req.socket.destroy(); return; }
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify(feedManifest));
+  });
+  feedServer.listen(0, '127.0.0.1');
+  await once(feedServer, 'listening');
+  const feedBase = 'http://127.0.0.1:' + feedServer.address().port;
+
+  // 钉 userData 到临时缝（JUSCITE_USER_DATA_DIR 旧缝=根治理整体跳过，B0-R3 同款）。
+  const savedEnv = { ...process.env };
+  process.env.JUSCITE_USER_DATA_DIR = userData;
+  process.env.APPDATA = join(tempRoot, 'appdata');
+  process.env.ProgramData = join(tempRoot, 'programdata');
+
+  // ── 合成 Electron 桩 ──────────────────────────────────────────────────────
+  const appListeners = new Map();
+  const ipcHandlers = new Map();
+  const ipcOnListeners = new Map();
+  const openExternalCalls = [];
+  const netFetchCalls = [];
+  const spawnCalls = [];
+  const spawnedChildren = [];
+  const runtimeLog = [];
+  const webContentsToWin = new Map();
+  const createdWindows = [];
+  let clipboardItems = [];
+  let nextWinId = 1;
+  const fakeAppRoot = join(tempRoot, 'app-root');
+  mkdirSync(join(fakeAppRoot, 'juscite', 'boot'), { recursive: true });
+  writeFileSync(join(fakeAppRoot, 'juscite', 'boot', 'serve-entry.js'), '// W54 合成入口：spawn 被拦截，从不执行', 'utf8');
+
+  const tick = (ms) => new Promise((r) => setTimeout(r, ms));
+  const makeFakeChild = () => {
+    const { EventEmitter } = shellRequire('node:events');
+    const child = new EventEmitter();
+    child.pid = 424242 + spawnedChildren.length;
+    child.killed = false;
+    const stream = () => Object.assign(new EventEmitter(), { setEncoding() {}, write() {} });
+    child.stdout = stream();
+    child.stderr = stream();
+    child.kill = () => { child.killed = true; };
+    child.exit = (code = 0) => child.emit('exit', code, null);
+    spawnedChildren.push(child);
+    return child;
+  };
+
+  class FakeBrowserWindow {
+    constructor(opts = {}) {
+      this.id = nextWinId++;
+      this.opts = opts;
+      this._destroyed = false;
+      this._focused = true;
+      this._minimized = false;
+      this._maximized = false;
+      this._events = new Map();
+      this._lastLoadURL = '';
+      const entryHref = pathToFileURL(join(shellRoot, 'out', 'renderer', 'index.html')).href;
+      const mainFrame = { routingId: this.id * 100 + 1, name: 'mainFrame', url: entryHref };
+      const wcEvents = new Map();
+      const winRef = this;
+      this.webContents = {
+        id: this.id * 10,
+        mainFrame,
+        _wcEvents: wcEvents,
+        _windowOpenHandler: null,
+        on: (evt, fn) => { if (!wcEvents.has(evt)) wcEvents.set(evt, []); wcEvents.get(evt).push(fn); },
+        setWindowOpenHandler: (fn) => { wcEvents._windowOpenHandler = fn; },
+        getURL: () => mainFrame.url,
+        loadURL: (url) => { winRef._lastLoadURL = url; mainFrame.url = url; return Promise.resolve(); },
+        isDestroyed: () => winRef._destroyed,
+        send: () => {},
+        reload: () => {},
+        setProgressBar: () => {},
+        getZoomLevel: () => 0,
+        setZoomLevel: () => {},
+        executeJavaScript: async () => ({ ready: 'complete' })
+      };
+      webContentsToWin.set(this.webContents, this);
+      createdWindows.push(this);
+    }
+    on(evt, fn) { if (!this._events.has(evt)) this._events.set(evt, []); this._events.get(evt).push(fn); }
+    emit(evt, ...args) { for (const fn of this._events.get(evt) ?? []) fn(...args); }
+    loadFile(path) { return this.loadURL(pathToFileURL(path).href); }
+    loadURL(url) { this._lastLoadURL = url; this.webContents.mainFrame.url = url; return Promise.resolve(); }
+    isDestroyed() { return this._destroyed; }
+    isFocused() { return this._focused; }
+    isMinimized() { return this._minimized; }
+    isMaximized() { return this._maximized; }
+    minimize() { this._minimized = true; }
+    maximize() { this._maximized = true; }
+    unmaximize() { this._maximized = false; }
+    restore() { this._minimized = false; }
+    getBounds() { return { x: 0, y: 0, width: 1600, height: 1000 }; }
+    show() {}
+    hide() {}
+    focus() {}
+    close() { this.destroy(); }
+    destroy() { if (this._destroyed) return; this._destroyed = true; this.emit('closed'); }
+    static fromWebContents(wc) { return webContentsToWin.get(wc) ?? null; }
+    static getAllWindows() { return createdWindows.filter((w) => !w._destroyed); }
+  }
+
+  const savedPlatformDescriptor = Object.getOwnPropertyDescriptor(process, 'platform');
+  const fakeElectron = {
+    app: {
+      isPackaged: false,
+      getPath: (name) => (name === 'userData' ? userData : join(tempRoot, 'app-' + String(name).replace(/[^\w-]/g, '_'))),
+      setPath: () => {},
+      getVersion: () => '1.2.0-beta.3',
+      setName: () => {},
+      setAppUserModelId: () => {},
+      setAppUserModelIdCalls: [],
+      requestSingleInstanceLock: () => true,
+      whenReady: () => Promise.resolve(),
+      on: (evt, fn) => { if (!appListeners.has(evt)) appListeners.set(evt, []); appListeners.get(evt).push(fn); },
+      quit: () => {},
+      exit: () => {},
+      relaunch: () => {},
+      focus: () => {}
+    },
+    BrowserWindow: FakeBrowserWindow,
+    ipcMain: {
+      handle: (channel, fn) => ipcHandlers.set(channel, fn),
+      removeHandler: (channel) => ipcHandlers.delete(channel),
+      removeAllListeners: () => {},
+      on: (channel, fn) => { if (!ipcOnListeners.has(channel)) ipcOnListeners.set(channel, []); ipcOnListeners.get(channel).push(fn); }
+    },
+    dialog: {
+      showMessageBox: async () => ({ response: 0 }),
+      showMessageBoxSync: () => 0,
+      showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
+      showSaveDialog: async () => ({ canceled: true }),
+      showErrorBox: () => {}
+    },
+    Menu: {
+      setApplicationMenu: () => {},
+      buildFromTemplate: (template) => ({ template, popup: () => {} })
+    },
+    Notification: { isSupported: () => false },
+    screen: {
+      getPrimaryDisplay: () => ({ workAreaSize: { width: 1920, height: 1080 } }),
+      getDisplayNearestPoint: () => ({ id: 1, bounds: { x: 0, y: 0, width: 1920, height: 1080 }, workAreaSize: { width: 1920, height: 1080 }, scaleFactor: 1 }),
+      getCursorScreenPoint: () => ({ x: 0, y: 0 }),
+      on: () => {},
+      removeListener: () => {}
+    },
+    session: {
+      defaultSession: {
+        setPermissionRequestHandler: () => {},
+        setPermissionCheckHandler: () => {},
+        webRequest: { onBeforeRequest: () => {} },
+        on: () => {},
+        getCacheSize: async () => 0,
+        clearCache: async () => {}
+      }
+    },
+    shell: {
+      openExternal: async (url) => { openExternalCalls.push(url); },
+      openPath: async () => '',
+      showItemInFolder: () => {},
+      trashItem: async () => {}
+    },
+    Tray: class FakeTray {
+      setToolTip() {} setContextMenu() {} setImage() {} on() {} isDestroyed() { return false; } destroy() {}
+    },
+    nativeImage: {
+      createFromPath: () => ({ isEmpty: () => true, toPNG: () => Buffer.alloc(0), toDataURL: () => '', getSize: () => ({ width: 0, height: 0 }) }),
+      createFromBuffer: () => ({ isEmpty: () => true }),
+      createFromDataURL: () => ({ isEmpty: () => true }),
+      createEmpty: () => ({ isEmpty: () => true })
+    },
+    safeStorage: {
+      isEncryptionAvailable: () => false,
+      encryptString: (s) => Buffer.from(String(s), 'utf8'),
+      decryptString: (b) => Buffer.from(b).toString('utf8')
+    },
+    clipboard: {
+      read: async () => clipboardItems,
+      write: () => {},
+      writeText: () => {},
+      readText: () => ''
+    },
+    ClipboardItem: class {},
+    crashReporter: { start() {}, addExtraParameter() {} },
+    globalShortcut: { register: () => true, unregister: () => {} },
+    desktopCapturer: { getSources: async () => [] },
+    systemPreferences: { isDarkMode: () => false, getAccentColor: () => '#ffffff' },
+    net: {
+      fetch: async (url, options) => {
+        netFetchCalls.push({ url: String(url), signal: options && options.signal });
+        if (!String(url).startsWith(feedBase)) throw new Error('W54 fixture: outbound blocked');
+        return fetch(url, options);
+      }
+    }
+  };
+  const realCp = shellRequire('node:child_process');
+  const fakeChildProcess = {
+    ...realCp,
+    spawn: (...args) => {
+      spawnCalls.push(args);
+      const child = makeFakeChild();
+      setTimeout(() => child.exit(1), 40);
+      return child;
+    },
+    execFile: (cmd, args, opts, cb) => { if (typeof cb === 'function') cb(null, '', ''); return {}; }
+  };
+
+  const purgeShellOutCache = () => {
+    const prefix = resolve(join(shellRoot, 'out')).toLowerCase();
+    for (const key of Object.keys(shellRequire.cache)) {
+      if (resolve(key).toLowerCase().startsWith(prefix)) delete shellRequire.cache[key];
+    }
+  };
+
+  let origLoad = Module._load;
+  let ipcMod = null;
+  try {
+    purgeShellOutCache();
+    Module._load = function (request, parent, isMain) {
+      if (request === 'electron') return fakeElectron;
+      if (request === 'node:child_process' || request === 'child_process') return fakeChildProcess;
+      return origLoad.call(this, request, parent, isMain);
+    };
+    shellRequire(join(shellRoot, 'out', 'main', 'index.js'));
+    for (let i = 0; i < 40 && createdWindows.length === 0; i++) await tick(15);
+    Module._load = origLoad;
+    assert.ok(createdWindows.length >= 1, 'W54: bootstrap 建主窗（合桩齐备）');
+    const mainWin = createdWindows[0];
+    ipcMod = shellRequire(join(shellOutMain, 'ipc.js'));
+    const filesMod = shellRequire(join(shellOutMain, 'files.js'));
+    const updaterMod = shellRequire(join(shellOutMain, 'updater.js'));
+    const rcMod = shellRequire(join(shellOutMain, 'runtime-client.js'));
+    const settingsMod = shellRequire(join(shellOutMain, 'settings.js'));
+    const diagMod = shellRequire(join(shellOutMain, 'diagnostics.js'));
+
+    // 第二次 registerIpc（P07-W09 同款 iso ctx）：受控 runtime（checkAccess 放行）+
+    // 受控 files（合成工作区根），覆盖出 file/clipboard/open-external 等处理器供直驱。
+    const isoLogs = [];
+    ipcMod.registerIpc({
+      settings: new settingsMod.SettingsStore(userData, () => {}),
+      secrets: { get: () => null, set: () => {}, delete: () => {} },
+      logs: { append: (entry) => isoLogs.push(entry), getPath: () => join(userData, 'shell.log'), openDir: async () => {} },
+      runtime: {
+        checkAccess: async () => ({ ok: true }),
+        request: async () => ({ ok: true, status: 200, body: '{"allowed":true}' }),
+        reconnect: async () => ({ ready: true })
+      },
+      files: new filesMod.WorkspaceFiles(() => wsRoot, () => {}),
+      updater: { getState: () => ({ status: 'idle' }) },
+      templates: {}, history: {}, debugTraces: {},
+      diagnostics: new diagMod.DiagnosticsHub({ getAppVersion: () => '1.2.0-beta.3', productName: 'juscite' }),
+      getMainWindow: () => mainWin,
+      mainWindowId: mainWin.id,
+      isShellWindow: () => false,
+      broadcast: () => {}
+    });
+
+    const entryUrl = mainWin.webContents.mainFrame.url;
+    const mainEvent = { sender: mainWin.webContents, senderFrame: mainWin.webContents.mainFrame };
+
+    // ═══ 预期1：hash 跳转放行；另一本地 file 与远程顶层导航被阻止且有一条具名诊断（不记完整 URL）═══
+    {
+      const willNavigate = (url) => {
+        let prevented = false;
+        const ev = { preventDefault: () => { prevented = true; } };
+        for (const fn of mainWin.webContents._wcEvents.get('will-navigate') ?? []) fn(ev, url);
+        return prevented;
+      };
+      assert.equal(willNavigate(entryUrl + '#/cases'), false, '入口页内 hash 跳转放行');
+      assert.equal(willNavigate(entryUrl + '?caseId=C1#/chat'), false, '入口带查询/hash 放行');
+      const siblingUrl = pathToFileURL(join(dirname(fileURLToPath(entryUrl)), 'elsewhere.html')).href;
+      assert.equal(willNavigate(siblingUrl), true, '另一本地 file:// 顶层导航被阻止');
+      assert.equal(willNavigate('https://example.invalid/page'), true, '远程顶层导航被阻止');
+      await tick(80);
+      const bootLogText = existsSync(join(userData, 'shell.log')) ? readFileSync(join(userData, 'shell.log'), 'utf8') : '';
+      assert.ok(bootLogText.includes('navigation blocked: entry mismatch (https)'), '阻止导航有一条具名诊断');
+      assert.ok(!bootLogText.includes('example.invalid'), '诊断不记完整 URL');
+      assert.ok(!bootLogText.includes('elsewhere.html'), '诊断不记被阻文件路径');
+    }
+
+    // ═══ 预期2：伪造 sender/子 frame invoke 具名拒绝；未注册通道不伪装能力 ═══
+    {
+      assert.equal(await ipcHandlers.get('app:version')(mainEvent), '1.2.0-beta.3', '本窗主 frame invoke 放行');
+      const forgedWin = { id: 999, isDestroyed: () => false, webContents: { mainFrame: { url: entryUrl, routingId: 9991 } } };
+      const forgedEvent = { sender: forgedWin.webContents, senderFrame: forgedWin.webContents.mainFrame };
+      await assert.rejects(() => ipcHandlers.get('app:version')(forgedEvent), /ipc_sender_rejected: app:version/, '伪造 sender 具名拒绝');
+      const iframeEvent = { sender: mainWin.webContents, senderFrame: { url: entryUrl, routingId: 42, name: 'iframe-child' } };
+      await assert.rejects(() => ipcHandlers.get('app:version')(iframeEvent), /ipc_sender_rejected: app:version/, '子 frame invoke 具名拒绝');
+      assert.ok(!ipcHandlers.has('definitely:unregistered-channel'), '未注册通道不注册处理器（不伪装能力）');
+    }
+
+    // ═══ 预期3：白名单域 HTTPS 系统浏览器开一次且壳内不导航；仿冒域/HTTP/非 https 具名 EXTERNAL_URL_NOT_ALLOWED ═══
+    {
+      const openHandler = mainWin.webContents._wcEvents._windowOpenHandler;
+      assert.equal(typeof openHandler, 'function', 'setWindowOpenHandler 已安装');
+      // 缺省空服务域：窗口事件不自动外开。
+      for (const url of ['https://example.com/x', 'https://examp1e.com/x', 'http://example.com/x', 'mailto:a@example.com', 'file:///C:/Windows/win.ini']) {
+        assert.deepEqual(openHandler({ url }), { action: 'deny' }, 'window-open 一律 deny（' + url + '）');
+      }
+      assert.deepEqual(openExternalCalls, [], '无可信域配置时窗口事件不自动外开');
+      // IPC 面：空域 → 具名 EXTERNAL_URL_NOT_ALLOWED。
+      openExternalCalls.length = 0;
+      const rejected = await ipcHandlers.get('shell:open-external')(mainEvent, 'https://examp1e.com/x');
+      assert.deepEqual(rejected, { ok: false, message: 'EXTERNAL_URL_NOT_ALLOWED' }, '仿冒域 IPC 具名 EXTERNAL_URL_NOT_ALLOWED');
+      assert.deepEqual(await ipcHandlers.get('shell:open-external')(mainEvent, 'http://example.com/x'), { ok: false, message: 'EXTERNAL_URL_NOT_ALLOWED' }, 'HTTP 具名拒绝');
+      assert.deepEqual(await ipcHandlers.get('shell:open-external')(mainEvent, 'mailto:a@example.com'), { ok: false, message: 'EXTERNAL_URL_NOT_ALLOWED' }, '非 https scheme 具名拒绝');
+      assert.deepEqual(openExternalCalls, [], '拒绝路径不调用 shell.openExternal');
+      assert.ok(isoLogs.some((e) => e.message === 'open-external rejected: EXTERNAL_URL_NOT_ALLOWED'), '拒绝写具名诊断');
+      assert.ok(!JSON.stringify(isoLogs).includes('examp1e.com'), '拒绝诊断不含完整 URL');
+      // 声明 example.com：白名单 HTTPS 开一次（壳内不导航）；仿冒域仍拒。
+      ipcMod.EXTERNAL_URL_POLICY.serviceDomains = ['example.com'];
+      try {
+        openExternalCalls.length = 0;
+        assert.deepEqual(openHandler({ url: 'https://example.com/deep.docx' }), { action: 'deny' }, '白名单 HTTPS 窗内仍 deny（不导航）');
+        await tick(120);
+        assert.deepEqual(openExternalCalls, ['https://example.com/deep.docx'], '白名单 HTTPS 在系统浏览器恰开一次（下载判型回退）');
+        openExternalCalls.length = 0;
+        assert.deepEqual(await ipcHandlers.get('shell:open-external')(mainEvent, 'https://example.com/ok'), { ok: true }, '白名单 HTTPS IPC 放行');
+        assert.deepEqual(openExternalCalls, ['https://example.com/ok'], 'IPC 放行恰开一次');
+        assert.deepEqual(await ipcHandlers.get('shell:open-external')(mainEvent, 'https://examp1e.com/ok'), { ok: false, message: 'EXTERNAL_URL_NOT_ALLOWED' }, '仿冒域（点边界外）仍拒');
+        assert.deepEqual(await ipcHandlers.get('shell:open-external')(mainEvent, 'https://sub.example.com/ok'), { ok: true }, '点边界子域放行');
+        assert.deepEqual(await ipcHandlers.get('shell:open-external')(mainEvent, 'https://notexample.com/ok'), { ok: false, message: 'EXTERNAL_URL_NOT_ALLOWED' }, '同尾缀非子域拒');
+      } finally {
+        ipcMod.EXTERNAL_URL_POLICY.serviceDomains = [];
+      }
+    }
+
+    // ═══ 预期4：正常截图落盘可回开；超大/伪 PNG 具名拒绝不落盘；1KiB 文本逐字节相同、5MiB 具名超限且不影响另存 ═══
+    {
+      const pngBytes = (width, height, filler = 0x61) => {
+        const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+        const ihdr = Buffer.alloc(25);
+        ihdr.writeUInt32BE(13, 0);
+        ihdr.write('IHDR', 4, 'latin1');
+        ihdr.writeUInt32BE(width, 8);
+        ihdr.writeUInt32BE(height, 12);
+        ihdr.writeUInt8(8, 16);
+        ihdr.writeUInt8(2, 17);
+        return Buffer.concat([sig, ihdr, Buffer.alloc(16, filler)]);
+      };
+      const saveClip = async (payload) => ipcHandlers.get('file:save-workspace-clipboard-image')(mainEvent, payload);
+      const listWs = () => { const out = []; const walk = (dir) => { for (const name of readdirSync(dir)) { const full = join(dir, name); if (statSync(full).isDirectory()) walk(full); else out.push(full); } }; walk(wsRoot); return out; };
+      // 正常截图：落盘所选工作区并逐字节回开。
+      const normal = pngBytes(2, 2);
+      clipboardItems = [{ types: ['image/png'], getType: async () => new Blob([normal]) }];
+      writeFileSync(join(wsRoot, 'notes', 'doc.md'), '合成正文', 'utf8');
+      const saveReceipt = await saveClip({ workspaceRoot: wsRoot, currentFilePath: 'notes/doc.md' });
+      assert.equal(saveReceipt.ok, true, '正常截图保存回执 ok');
+      assert.ok(existsSync(saveReceipt.path) && statSync(saveReceipt.path).size === normal.length, 'PNG 落盘所选工作区');
+      const reread = await ipcHandlers.get('file:read-workspace-binary')(mainEvent, { path: 'notes/' + basename(saveReceipt.path) });
+      assert.equal(reread.ok, true, '落盘 PNG 可经二进制预览回开');
+      assert.ok(reread.dataBase64 && Buffer.from(reread.dataBase64, 'base64').equals(normal), '回开逐字节相同');
+      // 尺寸炸弹：像素上限具名拒绝，不落盘。
+      const beforeBomb = listWs().length;
+      clipboardItems = [{ types: ['image/png'], getType: async () => new Blob([pngBytes(99999, 99999)]) }];
+      const bomb = await saveClip({ workspaceRoot: wsRoot, currentFilePath: 'notes/doc.md' });
+      assert.equal(bomb.ok, false, '尺寸炸弹保存拒绝');
+      assert.match(bomb.message || bomb.error || '', /clipboard_png_dimensions_exceeded/, '尺寸炸弹具名拒绝');
+      assert.equal(listWs().length, beforeBomb, '尺寸炸弹不落盘');
+      // 短伪 PNG：头/长度具名拒绝。
+      clipboardItems = [{ types: ['image/png'], getType: async () => new Blob([normal.subarray(0, 10)]) }];
+      const fake = await saveClip({ workspaceRoot: wsRoot, currentFilePath: 'notes/doc.md' });
+      assert.equal(fake.ok, false, '伪 PNG 保存拒绝');
+      assert.match(fake.message || fake.error || '', /clipboard_png_too_short/, '伪 PNG 具名拒绝');
+      // 非前台中止。
+      clipboardItems = [{ types: ['image/png'], getType: async () => new Blob([normal]) }];
+      mainWin._focused = false;
+      const unfocused = await saveClip({ workspaceRoot: wsRoot, currentFilePath: 'notes/doc.md' });
+      assert.match(unfocused.message || unfocused.error || '', /clipboard_window_not_foreground/, '非前台读取中止具名');
+      const readUnfocused = await ipcHandlers.get('clipboard:read-image')(mainEvent, undefined);
+      assert.deepEqual(readUnfocused, { ok: false, message: 'clipboard_window_not_foreground' }, 'read-image 非前台具名 ok:false');
+      mainWin._focused = true;
+      clipboardItems = [];
+      // 1KiB 文本逐字节相同；5MiB PNG 具名超限；另存通道不受影响。
+      const text1k = '合成文本'.repeat(128) + 'x';
+      writeFileSync(join(wsRoot, 'notes', 'a.txt'), text1k, 'utf8');
+      const textRead = await ipcHandlers.get('file:read-workspace')(mainEvent, { path: 'notes/a.txt' });
+      assert.equal(textRead.content, text1k, '1KiB 文本预览逐字节相同');
+      assert.equal(textRead.truncated, false, '1KiB 不截断');
+      const big = Buffer.alloc(5 * 1024 * 1024, 0x77);
+      Buffer.from(pngBytes(8, 8)).copy(big, 0);
+      writeFileSync(join(wsRoot, 'imgs', 'big.png'), big);
+      const bigRead = await ipcHandlers.get('file:read-workspace-binary')(mainEvent, { path: 'imgs/big.png' });
+      assert.equal(bigRead.ok, false, '5MiB 二进制预览拒绝');
+      assert.match(bigRead.message || bigRead.error || '', /binary_preview_too_large/, '5MiB 具名超限');
+      const savedCopy = filesMod.WorkspaceFiles.prototype.saveClipboardImage.call(
+        new filesMod.WorkspaceFiles(() => wsRoot, () => {}), 'imgs/big-另存.png', big, undefined
+      );
+      assert.ok(existsSync(savedCopy.path) && savedCopy.bytes === big.length, '5MiB 另存复制通道不受影响');
+      writeFileSync(join(wsRoot, 'data.bin'), Buffer.alloc(32, 1));
+      const binRead = await ipcHandlers.get('file:read-workspace-binary')(mainEvent, { path: 'data.bin' });
+      assert.match(binRead.message || binRead.error || '', /binary_preview_type_not_allowed/, '非白名单扩展具名拒绝');
+      writeFileSync(join(wsRoot, 'imgs', 'renamed.png'), Buffer.from('MZfake-executable-payload', 'utf8'));
+      const magicRead = await ipcHandlers.get('file:read-workspace-binary')(mainEvent, { path: 'imgs/renamed.png' });
+      assert.match(magicRead.message || magicRead.error || '', /binary_preview_magic_mismatch/, '魔数不符具名拒绝（防改名冒充）');
+    }
+
+    // ═══ 预期5：spawn env 走 NODE_USE_ENV_PROXY=1+用户代理透传+NO_PROXY 回环直连；代理配置不进日志 ═══
+    {
+      const w54supervisor = new rcMod.RuntimeSupervisor({
+        nodeExecutable: process.execPath,
+        appRoot: fakeAppRoot,
+        dataDir: join(tempRoot, 'rt-data'),
+        preferredPort: 0,
+        provider: () => ({ baseUrl: '' }),
+        onLog: (line) => runtimeLog.push(String(line))
+      });
+      process.env.HTTP_PROXY = 'http://127.0.0.1:10808';
+      process.env.HTTPS_PROXY = 'http://127.0.0.1:10808';
+      delete process.env.NO_PROXY;
+      delete process.env.no_proxy;
+      try {
+        const outcome = await w54supervisor.start().then(() => 'started', (error) => 'rejected:' + (error && error.code));
+        assert.match(String(outcome), /^rejected:runtime_child_exit/, 'spawn 桩下启动按具名失败收束（子进程退出）');
+        assert.equal(spawnCalls.length, 1, '捕获一次 spawn');
+        const [, , options] = spawnCalls[0];
+        assert.equal(options.windowsHide, true, '子进程隐藏窗口');
+        assert.equal(options.env.NODE_USE_ENV_PROXY, '1', 'NODE_USE_ENV_PROXY=1 显式注入');
+        assert.equal(options.env.HTTP_PROXY, 'http://127.0.0.1:10808', '用户 HTTP_PROXY 透传');
+        assert.equal(options.env.HTTPS_PROXY, 'http://127.0.0.1:10808', '用户 HTTPS_PROXY 透传');
+        assert.match(options.env.NO_PROXY, /localhost,127\.0\.0\.1,::1/, 'NO_PROXY 缺省补回环直连列表');
+        assert.ok(!runtimeLog.join('\n').includes('10808'), '代理配置不进日志');
+      } finally {
+        try { await w54supervisor.stop(); } catch { /* 已停 */ }
+        process.env.HTTP_PROXY = savedEnv.HTTP_PROXY;
+        process.env.HTTPS_PROXY = savedEnv.HTTPS_PROXY;
+        process.env.NO_PROXY = savedEnv.NO_PROXY;
+        process.env.no_proxy = savedEnv.no_proxy;
+      }
+      // 真实回环验证：NO_PROXY 回环直连不走代理 + 错误代理具名失败不静默直连。
+      const ping = createServer((req, res) => { res.end('pong'); });
+      ping.listen(0, '127.0.0.1');
+      await once(ping, 'listening');
+      try {
+        const script = [
+          '(async () => {',
+          '  const out = {};',
+          '  try { const r = await fetch("http://127.0.0.1:" + process.argv[1] + "/ping", { signal: AbortSignal.timeout(6000) }); out.direct = r.ok ? "ok" : "http" + r.status; } catch (e) { out.direct = "ERR:" + ((e.cause && e.cause.code) || e.message); }',
+          '  try { await fetch("http://proxied-target.invalid/", { signal: AbortSignal.timeout(6000) }); out.proxy = "unexpected-open"; } catch (e) { out.proxy = "ERR:" + ((e.cause && e.cause.code) || e.message); }',
+          '  console.log("W54 " + JSON.stringify(out));',
+          '})().catch((e) => console.log("W54 FATAL " + e.message));'
+        ].join('\n');
+        const result = await promisify(cp.execFile)(process.execPath, ['-e', script, String(ping.address().port)], {
+          env: {
+            SystemRoot: process.env.SystemRoot,
+            NODE_USE_ENV_PROXY: '1',
+            HTTP_PROXY: 'http://127.0.0.1:1',
+            NO_PROXY: 'localhost,127.0.0.1,::1,[::1]'
+          },
+          windowsHide: true,
+          timeout: 15000
+        });
+        const line = String(result.stdout).split('\n').find((l) => l.startsWith('W54 ')) || '';
+        const parsed = JSON.parse(line.slice(4) || '{}');
+        assert.equal(parsed.direct, 'ok', '回环直连不走代理（NO_PROXY 生效）');
+        assert.match(String(parsed.proxy), /^ERR:/, '错误代理具名失败（不静默直连）');
+      } finally {
+        ping.close();
+      }
+    }
+
+    // ═══ 预期6：预发布 semver 排序；断流/缺字段 ok:false 具名；非 Windows 夹具/平台具名 unsupported；8s 信号在位 ═══
+    {
+      const updater = new updaterMod.Updater({
+        baseUrl: () => feedBase,
+        stagingDir: join(tempRoot, 'updates'),
+        channel: () => 'stable',
+        broadcast() {},
+        log() {}
+      });
+      const withManifest = (patch = {}) => ({ version: '1.2.0-beta.10', target: 'windows-x64', url: feedBase + '/synthetic.exe', ...patch });
+      feedManifest = withManifest();
+      feedMode = 'ok';
+      const available = await updater.check();
+      assert.equal(available.hasUpdate, true, 'semver 下 beta.10 > beta.3（预发布按 semver 排序）');
+      feedManifest = withManifest({ version: '1.2.0-beta.2' });
+      assert.equal((await updater.check()).hasUpdate, false, 'semver 下 beta.2 < beta.3（字符串序会误判更高）');
+      feedManifest = withManifest({ url: undefined });
+      const missing = await updater.check();
+      assert.equal(missing.ok, false, '缺字段 ok:false');
+      assert.match(missing.message, /missing version or url/, '缺字段具名 message');
+      feedMode = 'reset';
+      feedManifest = withManifest();
+      const broken = await updater.check();
+      assert.equal(broken.ok, false, '断流 ok:false');
+      assert.ok(broken.message && broken.message.length > 0, '断流具名 message 不挡本地工作');
+      feedMode = 'ok';
+      feedManifest = withManifest({ target: 'darwin-x64' });
+      assert.equal((await updater.check()).code, 'unsupported_platform', '其他平台夹具具名 unsupported');
+      assert.equal((await updater.download()).code, 'unsupported_platform', '其他平台 download 具名 unsupported 不推 exe');
+      // 进程平台门：非 win32-x64 进程 check/download 具名 unsupported。
+      Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true });
+      try {
+        feedManifest = withManifest();
+        const gated = await updater.check();
+        assert.equal(gated.code, 'unsupported_platform', '非 win32-x64 进程 check 具名 unsupported');
+        assert.equal((await updater.download()).code, 'unsupported_platform', '非 win32-x64 进程 download 具名 unsupported');
+      } finally {
+        Object.defineProperty(process, 'platform', savedPlatformDescriptor);
+      }
+      // 8 秒预算信号在位（断流/超时经 AbortSignal 收束；P07-W10 段已实测 7.9–9s）。
+      feedManifest = withManifest();
+      await updater.check();
+      assert.ok(netFetchCalls.some((call) => call.url.startsWith(feedBase) && call.signal instanceof AbortSignal), '清单请求带 AbortSignal（8s 预算信号在位）');
+    }
+
+    // ═══ 预期7（负向 + 随验）：无第二更新器/无剪贴板轮询/无任意图像写剪贴板 API；did-fail-load 统一错误面 ═══
+    {
+      const indexSrc = readFileSync(join(shellOutMain, 'index.js'), 'utf8');
+      const ipcSrc = readFileSync(join(shellOutMain, 'ipc.js'), 'utf8');
+      assert.equal((indexSrc.match(/new (?:[A-Za-z0-9_$]+\.)?Updater\(/g) || []).length, 1, '无第二更新器（唯一 Updater 实例）');
+      assert.ok(!/clipboard\.(writeImage|writeBuffer)/.test(ipcSrc), '无任意图像写剪贴板 API（K0214）');
+      assert.ok(!/setInterval\s*\([^;]{0,120}clipboard/i.test(ipcSrc), '无后台剪贴板轮询（K0214）');
+      assert.equal((ipcSrc.match(/clipboard\.read\(/g) || []).length, 1, '剪贴板读取仅用户粘贴单点');
+      // C020：主框架真实加载失败 → 本地错误面（含重试）；子 frame/取消不换页。
+      const failHandlers = mainWin.webContents._wcEvents.get('did-fail-load') ?? [];
+      assert.ok(failHandlers.length >= 1, 'did-fail-load 统一处理已挂');
+      mainWin._lastLoadURL = '';
+      for (const fn of failHandlers) fn({}, -2, 'ERR_FAILED', entryUrl, true);
+      assert.ok(mainWin._lastLoadURL.startsWith('data:text/html'), '主框架失败显示本地错误面');
+      const page = decodeURIComponent(mainWin._lastLoadURL.replace(/^data:text\/html;charset=utf-8,/, ''));
+      assert.ok(page.includes('重试'), '错误面含重试按钮');
+      assert.ok(page.includes('location.replace'), '重试导航回打包入口');
+      mainWin._lastLoadURL = '';
+      for (const fn of failHandlers) fn({}, -2, 'ERR_FAILED', entryUrl, false);
+      assert.equal(mainWin._lastLoadURL, '', '子 frame 失败不换页');
+      for (const fn of failHandlers) fn({}, -3, 'ERR_ABORTED', entryUrl, true);
+      assert.equal(mainWin._lastLoadURL, '', '取消（-3）不当作失败换页');
+    }
+  } finally {
+    Module._load = origLoad;
+    if (ipcMod) ipcMod.EXTERNAL_URL_POLICY.serviceDomains = [];
+    for (const [key, value] of Object.entries(savedEnv)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    if (savedPlatformDescriptor) Object.defineProperty(process, 'platform', savedPlatformDescriptor);
+    feedServer.close();
+    purgeShellOutCache();
+    try { rmSync(tempRoot, { recursive: true, force: true }); } catch { /* 临时目录尽力清 */ }
+  }
+})

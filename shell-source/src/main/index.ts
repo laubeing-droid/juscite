@@ -28,7 +28,7 @@ import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { homedir } from 'node:os';
 import { createQuickEntry } from './quick-entry.js';
 import { resolveKeyboardShortcutBindings } from '../shared/keyboard-shortcuts.js';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { EventChannel } from '../shared/channels.js';
 import { normalizeGuiUpdateChannel } from '../shared/gui-update.js';
 import { normalizeModelPricing } from '../shared/app-settings-provider.js';
@@ -50,7 +50,7 @@ import { WorkspaceFiles } from './files.js';
 import { JsonCollection } from './local-store.js';
 import { Updater } from './updater.js';
 import { DiagnosticsHub } from './diagnostics.js';
-import { registerIpc, registerShellLog, type ShellContext } from './ipc.js';
+import { registerIpc, registerShellLog, isAllowedExternalUrl, type ShellContext } from './ipc.js';
 // P11-W52（A0933/A1036/A1076/A1077）：外链下载另存／内嵌 PTY 终端／系统打印／区域截图。
 import { filenameOf, probeAndSaveExternalDownload, registerCompletedDownload, findCompletedDownloadIdByPath, completedDownloadPath } from './download.js';
 import { registerTerminalIpc } from './terminal.js';
@@ -484,13 +484,35 @@ function effectiveCloseBehavior(window: BrowserWindow): CloseBehavior {
   return windowCloseActions.get(window) ?? settings.get().closeBehavior;
 }
 
-/** P13-W33 K0165：外链只允许 web/mail（http/https/mailto）；file:/自定义 scheme 不外开。 */
-function isAllowedExternalUrl(url: string): boolean {
+/**
+ * P13-W54（C020/C043）：打包入口精确判定——与两个 loadFile 实际入口
+ * （resolveRendererIndex 同一解析）的规范化文件 URL 比较：path 精确相等
+ * （win32 大小写不敏感），忽略页内 fragment/search。页内 hash 跳转不受
+ * 影响；其他任何 file: 页面不再因「落在 rendererRoot 内」而被当入口放行。
+ */
+function isAllowedEntryUrl(target: string): boolean {
+  if (!target.startsWith('file://')) return false;
+  let entryPath: string;
+  let targetPath: string;
   try {
-    const protocol = new URL(url).protocol.toLowerCase();
-    return protocol === 'http:' || protocol === 'https:' || protocol === 'mailto:';
+    const parsed = new URL(target);
+    if (parsed.protocol !== 'file:') return false;
+    entryPath = resolve(resolveRendererIndex());
+    targetPath = resolve(fileURLToPath(parsed));
   } catch {
     return false;
+  }
+  return process.platform === 'win32'
+    ? entryPath.toLowerCase() === targetPath.toLowerCase()
+    : entryPath === targetPath;
+}
+
+/** 诊断用 scheme 提取（具名阻断日志只记事件与原因，不记完整 URL）。 */
+function safeSchemeOf(url: string): string {
+  try {
+    return new URL(url).protocol.replace(/:$/, '') || 'unparseable';
+  } catch {
+    return 'unparseable';
   }
 }
 
@@ -631,25 +653,23 @@ function createMainWindow(options: {
   window.on('closed', watchdog.recovered);
 
   // Navigation guards: the renderer may not navigate away or spawn windows.
-  // P13-W33 K0165：外链只放行 web/mail（http/https/mailto）；file/custom scheme 不外开。
-  // P11-W52 A0933：外链（http/https）先探测判型——会被下载的走客户端另存为
-  // （download.ts 全套：逐跳出站闸/进度/取消/中文文件名），能显示的照旧开系统浏览器。
+  // P13-W54（G046/K0313）：window-open 与主窗守卫/显式 IPC 共用同一外链判定
+  // （ipc.js isAllowedExternalUrl：仅 https+声明服务域）。无可信域配置时窗口
+  // 事件不自动外开；允许的 https 走现外链流（P11-W52 A0933 下载判型另存为，
+  // 能显示的开系统浏览器一次）；mailto/HTTP/仿冒域/file/自定义 scheme 一律
+  // deny 不外开（原 K0165 web/mail 宽口径在本路径收紧，右键「打开链接」
+  // 显式动作不变）。
   window.webContents.setWindowOpenHandler(({ url }) => {
-    if (isAllowedExternalUrl(url)) {
-      if (url.startsWith('http:') || url.startsWith('https:')) handleExternalLink(window, url);
-      else void shell.openExternal(url);
-    }
+    if (url.startsWith('https:') && isAllowedExternalUrl(url)) handleExternalLink(window, url);
     return { action: 'deny' };
   });
+  // P13-W54（C020/C043）：will-navigate 收紧为打包入口精确比较（保留页内
+  // hash/search）；其余导航一律阻断并写一条具名诊断（只记事件与原因，不记
+  // 完整 URL），不执行「无效 URL 交系统」分支。
   window.webContents.on('will-navigate', (event, url) => {
-    const target = resolveRendererIndex();
-    const root = target ? dirname(target) : '';
-    if (!root || !isAllowedNavigation(url, root)) {
-      event.preventDefault();
-      if (isAllowedExternalUrl(url) && (url.startsWith('http:') || url.startsWith('https:'))) {
-        handleExternalLink(window, url);
-      }
-    }
+    if (isAllowedEntryUrl(url)) return;
+    event.preventDefault();
+    logs.append({ category: 'window', message: `navigation blocked: entry mismatch (${safeSchemeOf(url)})` });
   });
   window.webContents.on('render-process-gone', (_event, details) => {
     if (shouldReportRenderProcessGone(details, isQuitting)) {
@@ -657,8 +677,22 @@ function createMainWindow(options: {
         detail: { reason: details.reason, type: 'Renderer', exitCode: details.exitCode } });
     }
   });
-  window.webContents.on('did-fail-load', (...args: unknown[]) => {
-    logs.append({ category: 'window', message: 'renderer failed to load', detail: args });
+  // P13-W54（C020）：两个 loadFile 调用（本函数与 bootstrap 延迟加载）共用
+  // 这一份本地启动错误处理：仅主框架真实加载失败（略过取消 -3 与已关闭窗口）
+  // 时写具名日志并把整页换成含「重试」按钮的本地错误面；重试经 will-navigate
+  // 回打包入口（isAllowedEntryUrl 放行）。整页替换一次即恢复入口可点，同一
+  // 失败不重复弹窗。
+  window.webContents.on('did-fail-load', (_event, errorCode: number, errorDescription: string, _validatedURL: string, isMainFrame: boolean) => {
+    logs.append({ category: 'window', message: 'renderer failed to load', detail: { errorCode, errorDescription, isMainFrame } });
+    if (!isMainFrame || errorCode === -3 /* ERR_ABORTED */ || isQuitting || window.isDestroyed()) return;
+    const entry = pathToFileURL(resolveRendererIndex()).href.replace(/'/g, '%27');
+    const page = `<!doctype html><html><head><meta charset="utf-8"><title>Juscite</title></head>`
+      + `<body style="font-family:system-ui,sans-serif;background:#eef0f2;margin:0">`
+      + `<div style="max-width:520px;margin:18vh auto;text-align:center">`
+      + `<h2>本地页面加载失败</h2><p style="color:#5a6068">错误码 ${errorCode}${errorDescription ? `：${errorDescription}` : ''}</p>`
+      + `<button style="padding:8px 28px;font-size:14px;cursor:pointer" onclick="location.replace('${entry}')">重试</button>`
+      + `</div></body></html>`;
+    void window.webContents.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(page)}`).catch(() => { /* 错误面加载失败保持具名日志即可 */ });
   });
 
   // B0-R4 (ISSUES-07): the window FRAME shows immediately (backgroundColor).

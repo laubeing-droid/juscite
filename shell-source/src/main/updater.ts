@@ -212,7 +212,24 @@ export class Updater {
     return { ok: false, currentVersion: app.getVersion(), message: failure.message, code: failure.code };
   }
 
+  /**
+   * P13-W54（U0043）：平台门——当前发布仅 Windows x64；非 win32-x64 的
+   * check/download 具名 unsupported，不误推 exe（不预建 macOS Legacy/
+   * 不映射 frontier=Legacy）。null = 本平台可继续。
+   */
+  private static platformGateFailure(): NameFailure | null {
+    return process.platform === 'win32' && process.arch === 'x64'
+      ? null
+      : { message: '当前发布仅 Windows x64，请手动下载完整安装包', code: 'unsupported_platform' as const };
+  }
+
   async check(): Promise<GuiUpdateInfo> {
+    const platformFailure = Updater.platformGateFailure();
+    if (platformFailure) {
+      const failure = this.setFailure(platformFailure);
+      this.recordLastStatus({ result: 'error', policyReason: 'unsupported_platform' });
+      return this.failureInfo(failure.message, failure.code);
+    }
     const base = this.options.baseUrl().trim();
     if (!base) {
       const failure = { message: 'update feed is not configured', code: 'not_configured' as const };
@@ -282,8 +299,12 @@ export class Updater {
       return info;
     } catch (error) {
       const cause = classifyUpdateFailure(error);
+      // P13-W54（U0043）：清单请求超时具名 update_manifest_timeout（保留现
+      // 'update check failed' 字样供既有诊断面识别），返回 ok:false 不抛栈。
       const failure = {
-        message: `update check failed: ${error instanceof Error ? error.message : String(error)}`,
+        message: cause === 'timeout'
+          ? `update_manifest_timeout: update check failed: ${error instanceof Error ? error.message : String(error)}`
+          : `update check failed: ${error instanceof Error ? error.message : String(error)}`,
         code: 'unknown' as const
       };
       this.setState(this.errorState(failure));
@@ -294,6 +315,8 @@ export class Updater {
   }
 
   async download(): Promise<GuiUpdateDownloadResult> {
+    const platformFailure = Updater.platformGateFailure();
+    if (platformFailure) return this.failedResult(this.setFailure(platformFailure));
     const base = this.options.baseUrl().trim();
     if (!base) {
       const failure = { message: 'update feed is not configured', code: 'not_configured' as const };
@@ -505,10 +528,15 @@ export class Updater {
       }
       return { manifest, failure: null };
     } catch (error) {
+      const cause = classifyUpdateFailure(error);
+      const detail = error instanceof Error ? error.message : String(error);
       return {
         manifest: null,
+        // P13-W54（U0043）：断流/超时具名 update_manifest_timeout，不抛栈。
         failure: this.setFailure({
-          message: `update feed unreachable: ${error instanceof Error ? error.message : String(error)}`,
+          message: cause === 'timeout'
+            ? `update_manifest_timeout: update feed unreachable: ${detail}`
+            : `update feed unreachable: ${detail}`,
           code: 'download_failed'
         })
       };

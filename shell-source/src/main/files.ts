@@ -11,7 +11,7 @@
  * vs `file:read-workspace`), so the renderer can cap large reads itself.
  */
 import { app, shell } from 'electron';
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, watch, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, statSync, watch, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 export class PathGuardError extends Error {
@@ -27,6 +27,26 @@ export class PathGuardError extends Error {
  * puts the renderer's write face into read-only notice mode.
  */
 export const READ_TEXT_MAX_BYTES = 2 * 1024 * 1024;
+
+/**
+ * P13-W54（K0213）：二进制预览上限与白名单常量（与 READ_TEXT_MAX_BYTES 同
+ * 风格）。类型白名单=MIME 表内图片/PDF 扩展名（魔数核对，见
+ * BINARY_PREVIEW_MAGIC）+ 文本类扩展名；其余扩展名具名拒绝。
+ */
+export const READ_BINARY_MAX_BYTES = 4 * 1024 * 1024;
+
+const BINARY_PREVIEW_TEXT_SUFFIXES: readonly string[] = [
+  '.txt', '.md', '.markdown', '.json', '.csv', '.log', '.xml', '.yml', '.yaml', '.html', '.htm'
+];
+
+/** 有固定文件头的白名单类型：头不匹配即具名拒绝（防改名的可执行件冒充图）。 */
+const BINARY_PREVIEW_MAGIC: ReadonlyArray<readonly [string, Buffer]> = [
+  ['image/png', Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])],
+  ['image/jpeg', Buffer.from([0xff, 0xd8, 0xff])],
+  ['image/gif', Buffer.from([0x47, 0x49, 0x46, 0x38])],
+  ['image/bmp', Buffer.from([0x42, 0x4d])],
+  ['application/pdf', Buffer.from([0x25, 0x50, 0x44, 0x46])]
+];
 
 /**
  * MIME → suffix map, the single source behind both `mimeTypeFromPath` and
@@ -250,9 +270,37 @@ export class WorkspaceFiles {
     return readTextCapped(this.resolvePath(relativePath, overrideRoot));
   }
 
+  /**
+   * P13-W54（K0213）：二进制预览界限——类型白名单（图片/PDF 扩展名+魔数
+   * 双验、文本类扩展名）与最大预览字节；在同一打开描述符内限量读取，超限
+   * 抛具名错误、不返回部分 base64；路径解析与 MIME 推断复用现实现；大件
+   * 另存/保存通道（writeText/saveClipboardImage）不经此函数，不受影响。
+   */
   readBinary(relativePath: string, overrideRoot?: string): { base64: string; bytes: number } {
-    const buffer = readFileSync(this.resolvePath(relativePath, overrideRoot));
-    return { base64: buffer.toString('base64'), bytes: buffer.length };
+    const absolute = this.resolvePath(relativePath, overrideRoot);
+    const mime = mimeTypeFromPath(absolute);
+    const lower = absolute.toLowerCase();
+    const typeAllowed = mime !== 'application/octet-stream'
+      || BINARY_PREVIEW_TEXT_SUFFIXES.some((suffix) => lower.endsWith(suffix));
+    if (!typeAllowed) throw new Error(`binary_preview_type_not_allowed: ${basename(absolute)}`);
+    const fd = openSync(absolute, 'r');
+    try {
+      const size = fstatSync(fd).size;
+      if (size > READ_BINARY_MAX_BYTES) {
+        throw new Error(`binary_preview_too_large: ${size} bytes exceeds preview limit ${READ_BINARY_MAX_BYTES}`);
+      }
+      const head = Buffer.alloc(8);
+      const headRead = readSync(fd, head, 0, head.length, 0);
+      const magic = BINARY_PREVIEW_MAGIC.find(([entryMime]) => entryMime === mime);
+      if (magic && headRead >= magic[1].length && !head.subarray(0, magic[1].length).equals(magic[1])) {
+        throw new Error(`binary_preview_magic_mismatch: ${basename(absolute)}`);
+      }
+      const buffer = Buffer.alloc(size);
+      const read = readSync(fd, buffer, 0, buffer.length, 0);
+      return { base64: buffer.subarray(0, read).toString('base64'), bytes: read };
+    } finally {
+      closeSync(fd);
+    }
   }
 
   writeText(relativePath: string, content: string, overrideRoot?: string): { path: string; bytes: number } {

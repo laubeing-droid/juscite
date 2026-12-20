@@ -1131,18 +1131,41 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
   // electron>=45 clipboard: image payloads surface as `image/png` ClipboardItems
   // via the async W3C-style API (sync readImage/NativeImage retired in 45);
   // dimensions come from the PNG IHDR header (bytes 16..23, big-endian).
-  const clipboardPng = async (): Promise<Buffer | null> => {
+  // P13-W54（K0322）：读取界限——发起窗口读取前后都须在前台，否则中止；
+  // PNG 头/字节上限/宽×高像素上限（classifyClipboardPng 纯检查），超限具名
+  // 拒绝不落盘；只在用户主动粘贴时读，不后台轮询、不收集剪贴板（K0214）。
+  const CLIPBOARD_PNG_MAX_BYTES = 20 * 1024 * 1024;
+  const CLIPBOARD_PNG_MAX_PIXELS = 4096 * 4096;
+  const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const classifyClipboardPng = (png: Buffer): string | null => {
+    if (png.length < 24) return 'clipboard_png_too_short';
+    if (!png.subarray(0, 8).equals(PNG_SIGNATURE)) return 'clipboard_png_bad_header';
+    if (png.length > CLIPBOARD_PNG_MAX_BYTES) return 'clipboard_png_too_large';
+    const width = png.readUInt32BE(16);
+    const height = png.readUInt32BE(20);
+    if (width === 0 || height === 0) return 'clipboard_png_bad_dimensions';
+    if (width * height > CLIPBOARD_PNG_MAX_PIXELS) return 'clipboard_png_dimensions_exceeded';
+    return null;
+  };
+  const clipboardPng = async (event?: IpcMainInvokeEvent): Promise<Buffer | null> => {
+    const win = event ? BrowserWindow.fromWebContents(event.sender) : null;
+    const foreground = (): boolean => !!win && !win.isDestroyed() && win.isFocused() === true;
+    if (event && !foreground()) throw new Error('clipboard_window_not_foreground');
     const items = await clipboard.read();
     const item = items.find((i) => i.types.includes('image/png'));
     if (!item) return null;
     const blob = await item.getType('image/png');
-    return Buffer.from(await blob.arrayBuffer());
+    const png = Buffer.from(await blob.arrayBuffer());
+    if (event && !foreground()) throw new Error('clipboard_window_not_foreground');
+    const violation = classifyClipboardPng(png);
+    if (violation) throw new Error(violation);
+    return png;
   };
   const pngSize = (png: Buffer): { width: number; height: number } => ({
     width: png.readUInt32BE(16),
     height: png.readUInt32BE(20)
   });
-  put('file:save-workspace-clipboard-image', (payload) => workspaceErrorEnvelope('file:save-workspace-clipboard-image', async () => {
+  put('file:save-workspace-clipboard-image', (payload, event) => workspaceErrorEnvelope('file:save-workspace-clipboard-image', async () => {
     // Caller sends {workspaceRoot, currentFilePath, imageDirectory?} (shared
     // WorkspaceClipboardImageSavePayload); the PNG comes from the live
     // clipboard. markdownPath is the saved image relative to the current
@@ -1155,7 +1178,7 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
     const baseDir = imageDirectory !== undefined
       ? ctx.files.resolvePath(imageDirectory, override)
       : dirname(currentFile);
-    const png = await clipboardPng();
+    const png = await clipboardPng(event);
     if (!png) throw new Error('no image on the clipboard');
     const fileName = `clipboard-${Date.now()}.png`;
     assertSafeSegment(fileName);
@@ -1165,8 +1188,14 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
     const markdownPath = relative(dirname(currentFile), saved).replace(/\\/g, '/');
     return { ok: true, path: saved, markdownPath, createdAt: new Date().toISOString() };
   }));
-  put('clipboard:read-image', async () => {
-    const png = await clipboardPng();
+  put('clipboard:read-image', async (_payload, event) => {
+    let png: Buffer | null;
+    try {
+      png = await clipboardPng(event);
+    } catch (error) {
+      // K0322 界限违规与前台中止都走具名 ok:false 回执（不伪装成无图）。
+      return { ok: false, message: error instanceof Error ? error.message : String(error) };
+    }
     if (!png) return { ok: false, message: 'no image on the clipboard' };
     const size = pngSize(png);
     return {
@@ -1219,8 +1248,13 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
   // ---- desktop primitives ------------------------------------------------
   put('shell:open-external', async (payload) => {
     const url = requireString(payload, 'url');
-    // P13-W33 K0165：沿用现壳外链只允许 web/mail（http/https/mailto）；file:/自定义 scheme 不外开。
-    if (!/^(?:https?:\/\/|mailto:)/i.test(url)) throw new Error(`refusing to open a non-web/mail url: ${url}`);
+    // P13-W54（G046）：与主窗守卫/window-open 同一判定（仅 https+声明服务域），
+    // 收紧原 K0165 的 web/mail 宽口径；不满足具名返回 EXTERNAL_URL_NOT_ALLOWED，
+    // 不调用 shell.openExternal；诊断只记事件与原因，不记完整 URL。
+    if (!isAllowedExternalUrl(url)) {
+      ctx.logs.append({ category: 'shell', message: 'open-external rejected: EXTERNAL_URL_NOT_ALLOWED' });
+      return { ok: false, message: 'EXTERNAL_URL_NOT_ALLOWED' };
+    }
     await shell.openExternal(url);
     return { ok: true };
   });
@@ -2079,6 +2113,34 @@ export function verifyIpcSender(ctx: ShellContext, event: IpcMainInvokeEvent): s
   }
   if (!isRendererEntryUrl(event.senderFrame.url)) return 'sender_url_not_renderer_entry';
   return null;
+}
+
+// ===========================================================================
+// P13-W54（G046/K0313/C043）：外链白名单——主窗守卫、window-open 与显式
+// shell:open-external 共用同一 URL 判定：仅 https 且 host 为产品声明服务域
+// （精确域或点边界子域）。产品当前未声明服务域（更新 feed 未定，settings.
+// updateBaseUrl 缺省空），固定常量缺省空表=无可信域：窗口事件不自动外开，
+// IPC 具名返回 EXTERNAL_URL_NOT_ALLOWED（fail-closed，不静默直开）；
+// 工具/律师复制链接后自行到系统浏览器打开不受影响。
+// ===========================================================================
+
+/** 产品声明服务域固定常量（小写、不带端口/路径；有声明时在此列域）。 */
+export const EXTERNAL_URL_POLICY = { serviceDomains: [] as string[] };
+
+/** 共用外链判定：仅 https 且 host 为清单内精确域或其点边界子域。 */
+export function isAllowedExternalUrl(url: string, serviceDomains: readonly string[] = EXTERNAL_URL_POLICY.serviceDomains): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol.toLowerCase() !== 'https:') return false;
+  const host = parsed.hostname.toLowerCase();
+  return serviceDomains.some((domain) => {
+    const normalized = domain.trim().toLowerCase().replace(/\.$/, '');
+    return !!normalized && (host === normalized || host.endsWith(`.${normalized}`));
+  });
 }
 
 /** Helper: register every channel, routing the unhandled ones to a loud stub. */
