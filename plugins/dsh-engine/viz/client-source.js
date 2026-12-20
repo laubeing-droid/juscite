@@ -234,6 +234,7 @@ import { mountCourseware } from './client/upstream/viz-courseware.js'
     return h('section',{'aria-label':'关系求解工作台'},
       h('h2',null,'关系求解工作台'),
       h('p',null,'下方关系视图保留原底稿。可在副本内调整节点和连线。相同两点多条关系请保留当前视图，或核实后经真实客体拆线、合并标注。请勿虚构客体。'),
+      h(RelationFullChain,{threadId,draft,agreed,agree,budget}),
       h('fieldset',{disabled:starting||active},
         h('button',{onClick:loadInput},'从当前关系视图重新取数'),
         h('label',{className:'jv-field'},'主体与关系副本 JSON',h('textarea',{rows:12,value:draft,onChange:e=>{setDraft(e.target.value);agree(false)}})),
@@ -255,6 +256,213 @@ import { mountCourseware } from './client/upstream/viz-courseware.js'
         ...[...task.files||[]].map(name=>h('button',{key:name,onClick:()=>act(()=>download(name))},'下载 '+name)),
         h('ul',null,...[...r?.checks||[]].map(row=>h('li',{key:row.name},row.name+' · '+(row.warn?'提示':row.ok?'通过':'失败')+' · '+row.msg))),
         h('details',null,h('summary',null,'本次运行完整 JSON'),h('pre',{style:{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}},JSON.stringify(task,null,2)))))
+  }
+  /* P09-W53（A1311/A0787/A0788/A0789/A0790/A1154）：一条命令全链（叠在 P09-W02 工作台顶部）。
+   * 点一次分阶段跑固定随包脚本，阶段间经 @material:viz-runs/<runId>/<file> 传递：
+   * relationSpec(planOnly) 由运行器把关系落档 viz-runs/<runId>/relation.json（兼具名规模判断）
+   * → ask.py trim 第〇轮问轮（超限才问；trim 逐轮追加 dropped）→ ask.py ask 风格/强调/格式问轮
+   * （ASK_JSON stable id 回填表单；只显式提交，无提交不出图；已记录风格不再重复问）
+   * → ask.py resolve 出 choice.json（越界具名报错不猜）→ make.py 全链（布局→渲染→风格→格式→
+   * G/E→trace/指纹/交付说明）。每阶段真实状态与日志可见；交付说明 draft: true 时黄条
+   * 『草稿/partial，未过判据』；同输入重跑关联上次成功 runId 并比对布局结果；
+   * 已答问轮与上次布局经 localStorage 重开一致；运行中可取消（停止实际子进程）。 */
+  function RelationFullChain({threadId,draft,agreed,agree,budget}){
+    const [steps,setSteps]=useState([]),[stage,setStage]=useState(null),[busy,setBusy]=useState(false)
+    const [trimSel,setTrimSel]=useState([]),[marks,setMarks]=useState([])
+    const [fmt,setFmt]=useState('svg,pptx'),[shape,setShape]=useState('auto'),[styleNo,setStyleNo]=useState('4')
+    const [dropped,setDropped]=useState(''),[products,setProducts]=useState(null)
+    const [error,setError]=useState(''),[notice,setNotice]=useState(''),[jsonOpen,setJsonOpen]=useState(false)
+    const store='juscite-relation-chain:'+threadId
+    const [answers,setAnswers]=useState(()=>{try{return JSON.parse(localStorage.getItem(store)||'null')}catch{return null}})
+    const [last,setLast]=useState(()=>{try{return JSON.parse(localStorage.getItem('juscite-relation-chain-last:'+threadId)||'null')}catch{return null}})
+    const query=runId=>new URLSearchParams({threadId,runId})
+    const setStep=(runId,patch)=>setSteps(prev=>prev.map(r=>r.runId===runId?{...r,...patch}:r))
+    async function waitRun(runId,label){
+      for(;;){
+        const value=await api('viz/status?'+query(runId))
+        setStep(runId,{status:value.status,tail:String(value.stdoutTail||'')+(value.stderrTail?'\n'+value.stderrTail:''),error:value.error})
+        if(value.status!=='running')return value
+        await new Promise(r=>setTimeout(r,600))
+      }
+    }
+    async function startWait(label,body){
+      const started=await api('viz/start',{threadId,confirmed:true,timeoutSeconds:Number(budget),...body})
+      setSteps(prev=>[...prev,{label,runId:started.runId,status:'running',tail:''}])
+      const rec=await waitRun(started.runId,label)
+      if(rec.status!=='done'){
+        const tail=String(rec.stderrTail||rec.stdoutTail||'').trim().split(/\r?\n/).filter(Boolean).at(-1)||''
+        throw new Error(label+'未完成：'+(rec.error||rec.status)+(tail?' · '+tail:''))
+      }
+      return rec
+    }
+    const askJson=(rec,what)=>{
+      const line=String(rec.stdoutTail||'').split(/\r?\n/).find(l=>l.startsWith('ASK_JSON '))
+      if(!line)throw new Error(what+'没有返回问题清单（ASK_JSON 缺失）')
+      return JSON.parse(line.slice('ASK_JSON '.length))
+    }
+    const keyOf=(ans)=>JSON.stringify([draft.trim(),ans.style,ans.fmt,ans.shape])
+    async function beginChain(){
+      setError('');setNotice('');setProducts(null);setSteps([]);setStage(null);setJsonOpen(false);setBusy(true);agree(false)
+      try{
+        const spec=JSON.parse(draft)
+        const rec=await startWait('落档与规模判断',{relationSpec:{...spec,planOnly:true,slug:'chain'}})
+        await trimStage('viz-runs/'+rec.runId+'/relation.json')
+      }catch(e){setError(e.message)}finally{setBusy(false)}
+    }
+    async function trimStage(rel){
+      const rec=await startWait('第〇轮裁剪问轮',{skill:'viz-legal-relation-master',script:'scripts/ask.py',args:['trim','@material:'+rel]})
+      const q=askJson(rec,'第〇轮裁剪')
+      if(q.options){setTrimSel([]);setStage({phase:'trim',rel,q});return}
+      await askStage(rel)
+    }
+    async function submitTrim(keep){
+      const q=stage?.q;if(!q)return
+      setBusy(true)
+      try{
+        const rec=await startWait('第〇轮裁剪确认',{skill:'viz-legal-relation-master',script:'scripts/ask.py',
+          args:['trim','@material:'+stage.rel,q.what==='node'?'--keep':'--keep-edges',keep,'--out','trimmed.json']})
+        const m=String(rec.stdoutTail||'').match(/未入图累计[^\n]*/)
+        if(m)setDropped(m[0])
+        setStage(null)
+        await trimStage('viz-runs/'+rec.runId+'/trimmed.json')
+      }catch(e){setError(e.message)}finally{setBusy(false)}
+    }
+    async function askStage(rel){
+      const rec=await startWait('交互问轮（风格/强调/格式）',{skill:'viz-legal-relation-master',script:'scripts/ask.py',args:['ask','@material:'+rel]})
+      setStage({phase:'ask',rel,q:askJson(rec,'交互问轮')});setMarks([]);setFmt('svg,pptx');setShape('auto');setStyleNo('4')
+    }
+    async function submitAnswers(){
+      const q=stage?.q;if(!q)return
+      setBusy(true)
+      try{
+        const rounds=Object.fromEntries(q.rounds.map(r=>[r.kind,r]))
+        const style=answers?.style||rounds.style.options.find(o=>String(o.no)===styleNo)?.style
+        if(!style)throw new Error('请选择交付对象（风格）')
+        const markArg=style==='奇川风'&&marks.length?['--mark',marks.join(',')]:[]
+        const rec=await startWait('resolve 出 choice',{skill:'viz-legal-relation-master',script:'scripts/ask.py',
+          args:['resolve','@material:'+stage.rel,'--style',style,...markArg,'--formats',fmt,'--out','choice.json']})
+        const line=String(rec.stdoutTail||'').split(/\r?\n/).find(l=>l.startsWith('{"style"'))
+        const choice=line?JSON.parse(line):null
+        const ans={style,label:choice?.label||'',fmt,shape,runId:rec.runId}
+        setAnswers(ans);try{localStorage.setItem(store,JSON.stringify(ans))}catch{}
+        const rel=stage.rel;const key=keyOf(ans)
+        const hint=last&&last.key===key?'同输入重跑：上次成功 runId '+last.runId.slice(0,8)+'，布局结果应与上次一致':''
+        if(hint)setNotice(hint)
+        await makeStage(rel,rec.runId,ans,key)
+        setStage(null)
+      }catch(e){setError(e.message)}finally{setBusy(false)}
+    }
+    async function makeStage(rel,choiceRunId,ans,key){
+      const rec=await startWait('make 全链（布局→渲染→风格→格式→G/E→trace/指纹/交付说明）',
+        {skill:'viz-legal-relation-master',script:'scripts/make.py',
+         args:['@material:'+rel,'--out','out','--choice','@material:viz-runs/'+choiceRunId+'/choice.json',
+               '--formats',ans.fmt,'--shape',ans.shape,'--name','chain']})
+      const tail=String(rec.stdoutTail||''),files=rec.files||[]
+      const layout=(tail.match(/布局：[^\n]*/)||[])[0]||''
+      const isDraft=/draft: true/.test(tail)
+      const pick=suffix=>files.find(f=>f.endsWith(suffix))||null
+      const product={runId:rec.runId,files,layout,isDraft,
+        trace:pick('-trace.json'),delivery:pick('-delivery.txt'),fingerprint:pick('-fingerprint.json'),
+        delivered:(tail.match(/^交付：(.+)$/m)||[])[1]||'',
+        undelivered:[...tail.matchAll(/^未交付：([^，]+)，(.+)$/gm)].map(m=>({fmt:m[1].trim(),why:m[2].trim()})),
+        echecks:[],route:''}
+      // E 判据/路线判据逐条在 checks.txt（stdout 只有结论行）：真实回读后展示
+      const checksName=pick('-checks.txt')
+      if(checksName){try{
+        const b64=(await api('viz/artifact?'+query(rec.runId)+'&encoding=base64&name='+encodeURIComponent(checksName))).contentBase64
+        const ct=new TextDecoder().decode(Uint8Array.from(atob(b64),c=>c.charCodeAt(0)))
+        product.echecks=[...ct.matchAll(/^\[导出物判据 (\w+)\] (通过|未过)$/gm)].map(m=>({fmt:m[1],ok:m[2]==='通过'}))
+        product.route=(ct.match(/^\[路线判据\].*$/m)||[])[0]||''
+      }catch(e){setError(e.message)}}
+      const svg=files.find(f=>f.startsWith('out/')&&f.endsWith('.svg'))
+      if(svg){try{
+        const data=await api('viz/artifact?'+query(rec.runId)+'&encoding=base64&name='+encodeURIComponent(svg))
+        product.preview='data:image/svg+xml;base64,'+data.contentBase64
+      }catch(e){setError(e.message)}}
+      setProducts(product)
+      if(last&&last.key===key)setNotice(last.layoutLine===layout?'同输入重跑：布局结果与上次一致（上次 '+last.runId.slice(0,8)+'）':'同输入重跑：布局与上次不同，请核对材料')
+      const next={key,runId:rec.runId,layoutLine:layout}
+      setLast(next);try{localStorage.setItem('juscite-relation-chain-last:'+threadId,JSON.stringify(next))}catch{}
+    }
+    async function download(name){
+      try{
+        const data=await api('viz/artifact?'+query(products.runId)+'&encoding=base64&name='+encodeURIComponent(name))
+        const url=URL.createObjectURL(new Blob([Uint8Array.from(atob(data.contentBase64),c=>c.charCodeAt(0))]))
+        const link=document.createElement('a');link.href=url;link.download=name.split('/').at(-1);link.click()
+        setTimeout(()=>URL.revokeObjectURL(url),3000)
+      }catch(e){setError(e.message)}
+    }
+    async function cancelActive(){
+      const run=[...steps].reverse().find(s=>s.status==='running')
+      if(!run)return
+      try{await api('viz/cancel',{threadId,runId:run.runId})}catch(e){setError(e.message)}
+    }
+    function clearStyle(){setAnswers(null);try{localStorage.removeItem(store)}catch{}}
+    const rounds=stage?.phase==='ask'?Object.fromEntries(stage.q.rounds.map(r=>[r.kind,r])):null
+    const effStyle=answers?.style||(rounds?rounds.style.options.find(o=>String(o.no)===styleNo)?.style:null)
+    const other=products?products.files.filter(f=>![products.trace,products.delivery,products.fingerprint].includes(f)):[]
+    return h('div',{'data-fullchain':'true','aria-label':'一条命令全链'},
+      h('div',{className:'jv-actions'},
+        h('button',{type:'button','data-fullchain-start':true,disabled:!threadId||!agreed||busy,onClick:beginChain},'一条命令全链'),
+        busy&&h('button',{type:'button','data-fullchain-cancel':true,onClick:cancelActive},'取消当前阶段'),
+        !threadId&&h('span',{className:'jv-muted'},'请先选择已绑定工作区的对话。')),
+      answers?.style&&h('p',{className:'jv-muted','data-recorded-style':answers.style},'当前选择：风格 '+answers.style+(answers.label&&answers.label.indexOf('无（')!==0?' · 强调 '+answers.label:' · 强调 无（使用者未指定）')+' · 格式 '+answers.fmt+' · 版式 '+answers.shape,' ',h('button',{type:'button',onClick:clearStyle,style:{fontSize:12}},'清除已记录选择')),
+      dropped&&h('p',{className:'jv-muted','data-dropped':true},dropped),
+      notice&&h('p',{role:'status','data-chain-notice':true},notice),
+      error&&h('p',{role:'alert','data-chain-error':true},error),
+      stage?.phase==='trim'&&h('fieldset',{'data-trim-form':true,disabled:busy},
+        h('legend',null,'第〇轮裁剪 · 留哪'+(stage.q.what==='node'?'几个模块（至多 '+stage.q.limit+' 个）':'几条关系（至多 '+stage.q.limit+' 条）')),
+        stage.q.options.map(o=>h('label',{key:o.id,className:'jv-check'},
+          h('input',{type:'checkbox','data-trim-option':o.id,checked:trimSel.includes(String(o.no)),
+            onChange:e=>setTrimSel(prev=>e.target.checked?[...prev,String(o.no)]:prev.filter(x=>x!==String(o.no)))}),
+          (o.suggested?'★':'　')+' '+o.no+' '+o.label)),
+        h('div',{className:'jv-actions'},
+          h('button',{type:'button','data-trim-submit':true,disabled:busy||!trimSel.length,onClick:()=>submitTrim(trimSel.join(','))},'提交裁剪并继续'),
+          h('button',{type:'button',disabled:busy,onClick:()=>submitTrim('全部')},'全部保留（会慢很多）'))),
+      stage?.phase==='ask'&&rounds&&h('fieldset',{'data-ask-form':true,disabled:busy},
+        h('legend',null,'交互问轮'),
+        !answers?.style&&h('div',{role:'radiogroup','aria-label':'交付对象'},
+          rounds.style.options.map(o=>h('label',{key:o.id,className:'jv-check'},
+            h('input',{type:'radio',name:'chain-style','data-style-option':o.id,checked:styleNo===String(o.no),onChange:()=>setStyleNo(String(o.no))}),
+            o.no+' '+o.who+(o.use?'（'+o.use+'）':'')+'→ '+o.style))),
+        answers?.style&&h('p',{className:'jv-muted'},'风格已记录为「'+answers.style+'」，不再重复问。'),
+        effStyle==='奇川风'&&h('div',null,
+          h('p',null,'深红标在哪里？至多两处；不选即「无（使用者未指定）」。'),
+          rounds.emphasis.options.map(o=>h('label',{key:o.id,className:'jv-check'},
+            h('input',{type:'checkbox','data-mark-option':o.id,checked:marks.includes(String(o.no)),
+              onChange:e=>setMarks(prev=>e.target.checked?[...prev,String(o.no)]:prev.filter(x=>x!==String(o.no)))}),
+            o.no+' '+o.label))),
+        h('label',{className:'jv-field'},'格式',
+          h('select',{'data-chain-fmt':true,value:fmt,onChange:e=>setFmt(e.target.value)},
+            h('option',{value:'svg,pptx'},'SVG + PPTX（默认）'),
+            h('option',{value:'svg'},'仅 SVG'),
+            h('option',{value:'svg,png'},'SVG + PNG'),
+            h('option',{value:'svg,png,pptx,vsdx,drawio'},'全部五种'))),
+        h('label',{className:'jv-field'},'版式',
+          h('select',{'data-chain-shape':true,value:shape,onChange:e=>setShape(e.target.value)},
+            h('option',{value:'auto'},'竖版（按读法排）'),
+            h('option',{value:'wide'},'横版（16:9 课件页）'))),
+        h('div',{className:'jv-actions'},
+          h('button',{type:'button','data-chain-go':true,disabled:busy,onClick:submitAnswers},'提交答案并出图'))),
+      steps.length>0&&h('div',{'data-chain-steps':true},steps.map(s=>h('p',{key:s.runId,role:'status','data-step':s.label,'data-step-status':s.status},
+        s.label+' · '+s.runId.slice(0,8)+' · '+(s.status==='running'?'运行中':s.status==='done'?'完成':s.status+(s.error?'（'+s.error+'）':''))))),
+      products&&h('section',{'aria-label':'全链产物','data-chain-products':true},
+        products.isDraft
+          ?h('p',{role:'alert','data-draft-banner':true,style:{background:'#FDF6E3',border:'1px solid #d97706',padding:'6px 10px',borderRadius:'6px'}},'草稿/partial，未过判据：产物可下载查看；判据全部通过才定稿交付')
+          :h('p',{role:'status','data-final-banner':true},'判据全部通过，可定稿交付'),
+        h('p',{'data-delivered':true},'交付：'+(products.delivered||'（无）')),
+        products.undelivered.map(u=>h('p',{key:u.fmt,'data-undelivered':u.fmt},'未交付：'+u.fmt+' — '+u.why)),
+        products.echecks.map(e=>h('p',{key:e.fmt,'data-echec':e.fmt},'导出物判据 '+e.fmt+'：'+(e.ok?'通过':'未过'))),
+        products.route&&h('p',{className:'jv-muted','data-route-line':true},products.route),
+        products.layout&&h('p',{className:'jv-muted','data-layout-line':true},products.layout),
+        h('div',{className:'jv-actions'},
+          products.trace&&h('button',{type:'button','data-dl-trace':true,onClick:()=>download(products.trace)},'下载出处索引'),
+          products.delivery&&h('button',{type:'button','data-dl-delivery':true,onClick:()=>download(products.delivery)},'下载交付说明'),
+          products.fingerprint&&h('button',{type:'button','data-dl-fingerprint':true,onClick:()=>download(products.fingerprint)},'下载指纹'),
+          other.map(f=>h('button',{type:'button',key:f,onClick:()=>download(f)},'下载 '+f.split('/').at(-1)))),
+        products.preview&&h('img',{alt:'全链关系图预览',src:products.preview,style:{maxWidth:'100%'}}),
+        h('div',{className:'jv-actions'},h('button',{type:'button','data-chain-json':true,onClick:()=>setJsonOpen(v=>!v)},jsonOpen?'收起全链完整 JSON':'展开全链完整 JSON')),
+        jsonOpen&&h('pre',{'data-chain-json-pre':true,style:{whiteSpace:'pre-wrap',overflowWrap:'anywhere',maxHeight:320,overflow:'auto'}},JSON.stringify({steps,make:products},null,2))))
   }
   /* P09-W51（A1158/A1312）：对抗主图页签。
    * 底稿选择下拉 → GET /api/juscite-cases/facts/claims（按 caseId 过滤；缺来源引用不上图、

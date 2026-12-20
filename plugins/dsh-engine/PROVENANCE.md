@@ -5581,3 +5581,14 @@ case-access-ref，获准本机 20261206 快照 fdb81bc0e66b3a8cfbe4437eab07287b7
   - `plugins/dsh-engine/cases/client/cases-client.js`：build-dsh-client.mjs 重建（同插件同批次一次构建）。
   - `probes/absorb-P07.suite.mjs`（modify）：末尾追加 `section('P07-W04', …)`，只追加不改既有段。
 - 验证现状：见 `分包施工/施工记录/P07-W04/回传.md`。NOT_RUN：真实 Electron/EXE 端到端与桌面点击、真实模型/真实 OCR、法律正确性判断。
+## P09-W53 关系图交付链（交互问轮＋出处索引/指纹/交付说明＋布局缓存横版＋导出回读＋一条命令全链）（A1311/A0787/A0788/A0789/A0790/A1154；2026-12-21）
+
+- 来源与许可（集中令：登记集中账，改过的原文件不加文件头来源声明；随包资产另写目录 SOURCE.md + LICENSE.txt）：
+  - new-litigation-visualization（AGPL-3.0-only；PREP-02 已整目录原样搬入 `packaging/assets-src/skills/viz-legal-relation-master/`，SOURCE.md/LICENSE.txt 原样保留）：本包按 A0787/A0788 在原许可下薄改 `scripts/ask.py`（唯一改动：问题清单补一行 `ASK_JSON {…}` 机读输出——style/emphasis/formats/trim 各轮选项带 stable id（`style-N`、`node:<id>`/`edge:<i>`、`trim-node:<id>`/`trim-edge:<i>`、`fmt-<key>`）与 no 双轨，供客户端表单回填；措辞与文字版一致，不改任何问法、不建新 CLI）与 `scripts/delivery.py`（唯一改动：guard 未过时 summary 输出追加 `draft: true` 字段行，通过不写本行；客户端据此挂「草稿/partial，未过判据」黄条）。`make.py`/`relation_workbench.py`/`export_guard.py`/`exports.py`/`verify.py` 等其余原件零改动：布局缓存（out/layout.json 按 layout_key 命中复用、wide 另跑）、E1–E6 回读判据、Office 双撤/drawio 单撤/SVG·PNG 留存、fingerprint/trace/provenance/delivery 随件产出均沿原件。
+  - 客户端接线（自研，无外部来源）：`plugins/dsh-engine/viz/client-source.js` 在 P09-W02 `RelationWorkbenchSection` 顶部追加 `RelationFullChain`——点一次分阶段跑固定随包脚本：relationSpec(planOnly) 由运行器落档 `viz-runs/<runId>/relation.json` → ask.py trim/ask 问轮（ASK_JSON 渲染表单；只显式提交，无提交不出图；trim 逐轮追加 dropped 并显示）→ ask.py resolve 出 choice.json（越界具名报错不猜）→ make.py 全链（`--choice` 经 `@material:viz-runs/<resolveRunId>/choice.json` 链上传递）；每阶段真实状态与日志、产物区逐格式状态行＋E 判据行＋三下载按钮（trace/delivery/fingerprint）、gok=false 黄条、已记录风格不再重复问、同输入重跑关联上次成功 runId 并比对布局行、localStorage 重开一致、运行中可取消。
+- 实际修改：
+  - `packaging/assets-src/skills/viz-legal-relation-master/scripts/ask.py`（modify，薄改见上）。
+  - `packaging/assets-src/skills/viz-legal-relation-master/scripts/delivery.py`（modify，薄改见上）。
+  - `plugins/dsh-engine/viz/client-source.js`（modify，共享序 …→P09-W02→P09-W53）：追加 `RelationFullChain` 并挂入 `RelationWorkbenchSection` 顶部；`viz/client.js` 由 build-dsh-client.mjs 重建一次（同批次仅此一次构建）。
+  - `probes/absorb-P09.suite.mjs`（modify）：末尾追加 `section('P09-W53', …)`，一条预期一个 assert；只追加、未改既有段，不新建 probes/*.mjs。
+- 验证现状：见 `分包施工/施工记录/P09-W53/回传.md`。NOT_RUN：真实 Electron/EXE 端到端与桌面打开（本轮以真实 boot 链装载＋playwright 真点替代）、真实模型/真实材料、法律效力判断。

@@ -326,6 +326,55 @@ def needs_round2(choice_or_style):
     return s == "奇川风"
 
 
+# ------------------------------------------------------------------ 问题清单的机读版
+# P09-W53（A0787）：问题 JSON 输出加 stable id 字段供客户端表单回填。
+# 文字版照旧打印给使用者照抄；下面这些函数只补一行「ASK_JSON {…}」，
+# 每个选项带稳定 id（回填用）与 no（照屏报编号用），措辞与文字版一致，不改任何问法。
+
+def _emit(payload):
+    print("ASK_JSON " + json.dumps(payload, ensure_ascii=False))
+
+
+def style_round():
+    opts = [dict(id=f"style-{i}", no=i, who=w, use=u, style=s)
+            for i, (w, u, s) in enumerate(STYLES, 1)]
+    opts.append(dict(id=f"style-{len(STYLES) + 1}", no=len(STYLES) + 1,
+                     who="让我定", use="", style=DEFAULT_STYLE))
+    return dict(kind="style", options=opts, default=DEFAULT_STYLE)
+
+
+def emphasis_round(nodes, edges):
+    return dict(kind="emphasis", only_style="奇川风", max_marks=MAX_MARK,
+                options=[dict(id=f"{k}:{key}", no=n, label=t)
+                         for n, (k, key, t) in enumerate(_candidates(nodes, edges), 1)])
+
+
+def formats_round():
+    keys = ["svg", "png", "pptx", "vsdx", "drawio"]
+    return dict(kind="formats", default="svg,pptx",
+                options=[dict(id=f"fmt-{k}", no=i, key=k) for i, k in enumerate(keys, 1)])
+
+
+def trim_round(nodes, edges, what="node"):
+    """第〇轮的机读版。what='node' 问留哪几个模块，what='edge' 问留哪几条关系。"""
+    if what == "node":
+        keep = set(suggest_keep(nodes, edges))
+        opts = [dict(id=f"trim-node:{n['id']}", no=i,
+                     label=n["name"] + (f"（{n['note']}）" if n.get("note") else ""),
+                     suggested=n["id"] in keep)
+                for i, n in enumerate(nodes, 1)]
+        limit = MAX_MODULES
+    else:
+        keep = set(suggest_edges(nodes, edges))
+        name = {n["id"]: n["name"] for n in nodes}
+        opts = [dict(id=f"trim-edge:{i}", no=i,
+                     label=f"{name.get(d['from'], d['from'])} → {name.get(d['to'], d['to'])}：{d['label']}",
+                     suggested=(i - 1) in keep)
+                for i, d in enumerate((_as_dict(e) for e in edges), 1)]
+        limit = MAX_EDGES
+    return dict(kind="trim", what=what, limit=limit, options=opts)
+
+
 if __name__ == "__main__":
     try:                                   # 常见输入错误（路径、JSON、编码）说人话，不甩堆栈
         __import__("_cli_errors").install()
@@ -361,8 +410,10 @@ if __name__ == "__main__":
               "只答风格也行。深红只有奇川风才有，选 1 或 3 时第二问自动作废。")
         print("拿到答案后跑：%s resolve %s --style 编号 --mark 编号 --formats 1,3（会直接写出 choice.json）"
               % (_py("ask.py"), a.relations))
+        _emit(dict(kind="ask", rounds=[style_round(), emphasis_round(_nodes, _edges), formats_round()]))
     elif a.cmd == "round1":
         print(round1())
+        _emit(style_round())
     elif a.cmd == "trim":
         if not a.relations:
             sys.exit("需要 relations.json")
@@ -388,10 +439,13 @@ if __name__ == "__main__":
                     print(f"同方向、同一对模块之间的 {n_merged} 条关系已合并（关系名用「；」连起来，不删字）\n")
                 if over_n:
                     print(trim_question(rel["nodes"], merged))
+                    _emit(trim_round(rel["nodes"], merged, "node"))
                 elif over_e:
                     print(trim_edges_question(rel["nodes"], merged))
+                    _emit(trim_round(rel["nodes"], merged, "edge"))
                 else:
                     print(f"模块 {len(rel['nodes'])} 个、关系 {len(merged)} 条，未超限，跳过第〇轮")
+                    _emit(dict(kind="trim", needed=False))
                 sys.exit(0)
         except ValueError as e:
             sys.exit("选择无效：" + str(e))
@@ -415,6 +469,7 @@ if __name__ == "__main__":
         nodes, edges = _load(a.relations)
         if a.cmd == "round2":
             print(round2(nodes, edges))
+            _emit(emphasis_round(nodes, edges))
         else:
             try:
                 ch = resolve(nodes, edges, a.style, a.mark)

@@ -28,6 +28,10 @@ def summary(files, style="奇川风", emphasis=None, guard=None, scale=None):
     if guard is not None:
         ok, msg = (guard if isinstance(guard, tuple) else (guard, ""))
         lines.append("判据：" + ("全部通过" if ok else f"未通过 — {msg}"))
+        if not ok:
+            # P09-W53（A0788）：gok=false 时输出加 draft:true 字段，
+            # 交付说明照旧可读，客户端据此挂「草稿/partial，未过判据」黄条；通过不写本行。
+            lines.append("draft: true")
     return "\n".join(lines)
 
 

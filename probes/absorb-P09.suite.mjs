@@ -3840,3 +3840,348 @@ print('XLSX-ROW-OK')
     }
   }
 })
+
+section('P09-W53','关系图交付链（交互问轮＋出处索引/指纹/交付说明＋布局缓存横版＋导出回读＋一条命令全链）',async()=>{
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {default:assert}=await import('node:assert/strict')
+  const {join,resolve,dirname}=await import('node:path')
+  const {fileURLToPath}=await import('node:url')
+  const {readFileSync,writeFileSync,existsSync,rmSync,readdirSync}=await import('node:fs')
+  const {spawnSync}=await import('node:child_process')
+  const {createRequire}=await import('node:module')
+  const {createHash}=await import('node:crypto')
+
+  const WT=resolve(dirname(fileURLToPath(import.meta.url)),'..')
+  const SCRIPTS=join(WT,'packaging/assets-src/skills/viz-legal-relation-master/scripts')
+  const python=join(WT,'packaging/assets-src/office-runtime/python/python.exe')
+  assert.ok(existsSync(python),'随包 Office Python 可用（全链前置）')
+  const savedEnv=new Map(['JUSCITE_SKILL_ROOTS','JUSCITE_VIZ_DIR'].map(k=>[k,process.env[k]]))
+  const pyEnv={...process.env,PYTHONDONTWRITEBYTECODE:'1'}
+  let rig=null,browser=null
+
+  // ── 合成材料（编造主体）：常规 5 模块图；超限图 11 模块 20 关系（裁两轮）；失败图；重图
+  const regular=()=>({title:'合成借款纠纷关系',nodes:[
+      {id:'P',name:'出借人甲公司',kind:'主体',note:'原告'},
+      {id:'D',name:'借款人乙公司',kind:'主体',note:'被告'},
+      {id:'G',name:'保证人丙公司',kind:'主体',note:'连带责任保证'},
+      {id:'H',name:'抵押厂房',kind:'客体',note:'登记在乙名下'},
+      {id:'C',name:'受偿账户',kind:'客体',note:'乙名下银行账户'}],
+    edges:[
+      {from:'P',to:'D',label:'交付借款'},
+      {from:'C',to:'D',label:'账户资金归属'},
+      {from:'G',to:'P',label:'承担连带保证'},
+      {from:'D',to:'G',label:'保证追偿'},
+      {from:'D',to:'H',label:'抵押担保',line:'虚线'},
+      {from:'P',to:'C',label:'申请执行划扣'}]})
+  const over=()=>{const nodes=Array.from({length:11},(_,i)=>({id:'M'+i,name:'合成主体'+i,kind:i<2?'主体':'客体',note:i===0?'原告':i===1?'被告':''}))
+    const edges=[]
+    for(let i=0;i<10;i++)edges.push({from:'M'+i,to:'M'+(i+1),label:'往来'+i})
+    for(const [a,b] of [[0,2],[1,3],[2,4],[3,5],[4,6],[5,7],[6,8],[7,9],[0,5],[1,6]])edges.push({from:'M'+a,to:'M'+b,label:'关联'+a+'_'+b})
+    return {title:'合成超限关系',nodes,edges}}
+  const bad=()=>({title:'合成失败关系',nodes:[
+      {id:'A',name:'过长名称'.repeat(20),kind:'主体',note:'过长备注'.repeat(20)},
+      {id:'B',name:'不可压字'.repeat(10),kind:'主体',note:''}],
+    edges:[{from:'A',to:'B',label:'不可压字'.repeat(10)}]})
+  const heavy=()=>{const nodes=Array.from({length:16},(_,i)=>({id:'H'+i,name:'重图主体'+i,kind:'主体'}))
+    const edges=[];for(let i=0;i<15;i++)edges.push({from:'H'+i,to:'H'+(i+1),label:'链条'+i})
+    return {title:'合成重图',nodes,edges,over9:true}}
+
+  const pyRun=(script,args,opts={})=>spawnSync(python,['-I','-B','-X','utf8',script,...args],
+    {encoding:'utf8',windowsHide:true,timeout:420000,cwd:rig.root,env:pyEnv,maxBuffer:32*1024*1024,...opts})
+  const askOf=out=>String(out||'').split(/\r?\n/).filter(l=>l.startsWith('ASK_JSON ')).map(l=>JSON.parse(l.slice(9)))
+  const write=(name,data)=>writeFileSync(join(rig.root,name),typeof data==='string'?data:JSON.stringify(data))
+
+  try{
+    process.env.JUSCITE_SKILL_ROOTS=join(WT,'packaging/assets-src/skills')
+    delete process.env.JUSCITE_VIZ_DIR
+    rig=await absorbRig({plugins:['viz'],domain:'viz',prefix:'chain-',extra:async(req,res,url)=>{
+      const value=url.pathname.endsWith('/access/authorize')?{ok:true,authenticated:true,localOwner:true,principalId:'synthetic-w53'}:
+        url.pathname.endsWith('/access/check')?{caseId:'synthetic-w53',allowed:true}:
+        url.pathname==='/v1/runtime/info'?{sandboxMode:'danger-full-access'}:
+        url.pathname.startsWith('/v1/threads/')?{id:url.pathname.split('/').at(-1),workspace:rig.root,caseId:'synthetic-w53'}:null
+      if(!value)return false
+      res.end(JSON.stringify(value));return true
+    }})
+    const threadId='chain-01'
+    const start=body=>rig.api('/viz/start',{threadId,confirmed:true,...body})
+    const status=runId=>rig.api('/viz/status?'+new URLSearchParams({threadId,runId}))
+    async function waitRun(runId){
+      for(let n=0;n<2000;n++){
+        const rec=await status(runId)
+        if(rec.status!=='running')return rec
+        await new Promise(r=>setTimeout(r,300))
+      }
+      await rig.api('/viz/cancel',{threadId,runId});assert.fail('run 轮询超时')
+    }
+    const artifact=async(runId,name)=>Buffer.from((await rig.api('/viz/artifact?'+new URLSearchParams({threadId,runId,name,encoding:'base64'}))).contentBase64,'base64')
+
+    console.log('── ① 随包 Python 直跑：ask 轮次/trim 追加/指纹/交付说明/E 判据/布局缓存横版')
+    // ①-1 第〇轮两轮裁剪：dropped 逐轮追加不覆盖；模块轮与关系轮 stable id
+    write('over.json',over())
+    let r=pyRun(join(SCRIPTS,'ask.py'),['trim','over.json'])
+    assert.equal(r.status,0,r.stderr)
+    let qs=askOf(r.stdout)
+    assert.equal(qs.length,1,'第〇轮问题输出 ASK_JSON（stable id）')
+    assert.equal(qs[0].kind,'trim');assert.equal(qs[0].what,'node')
+    assert.equal(qs[0].options.length,11,'11 个模块逐一列出')
+    assert.equal(qs[0].options[0].id,'trim-node:M0','模块选项 stable id')
+    assert.equal(qs[0].options.filter(o=>o.suggested).length,9,'★ 建议保留 9 个（模块≤9）')
+    r=pyRun(join(SCRIPTS,'ask.py'),['trim','over.json','--keep','1,2,3,4,5,6,7,8,9','--out','t1.json'])
+    assert.equal(r.status,0,r.stderr)
+    const t1=JSON.parse(readFileSync(join(rig.root,'t1.json'),'utf8'))
+    assert.equal(t1.nodes.length,9,'裁到 9 个模块')
+    assert.equal(t1.dropped.nodes.length,2,'第一轮 dropped 2 个模块')
+    assert.equal(t1.dropped.edges.length,3,'第一轮 dropped 3 条关系')
+    r=pyRun(join(SCRIPTS,'ask.py'),['trim','t1.json'])
+    assert.equal(r.status,0,r.stderr)
+    qs=askOf(r.stdout)
+    assert.equal(qs[0].what,'edge','第二轮问关系（模块已达标）')
+    assert.equal(qs[0].options.length,17,'17 条关系逐一列出')
+    r=pyRun(join(SCRIPTS,'ask.py'),['trim','t1.json','--keep-edges','1,2,3,4,5,6,7,8,9,10,11,12','--out','t2.json'])
+    assert.equal(r.status,0,r.stderr)
+    const t2=JSON.parse(readFileSync(join(rig.root,'t2.json'),'utf8'))
+    assert.equal(t2.nodes.length,9);assert.equal(t2.edges.length,12)
+    assert.equal(t2.dropped.nodes.length,2,'重复 trim 不覆盖 dropped.nodes')
+    assert.equal(t2.dropped.edges.length,8,'dropped.edges 逐轮累计 4+4')
+    r=pyRun(join(SCRIPTS,'ask.py'),['trim','t2.json'])
+    qs=askOf(r.stdout)
+    assert.equal(qs[0].needed,false,'达标后第〇轮跳过')
+    // merge_parallel 保每条原关系/source 旁车（同向两条并一条，关系名「；」连一字不删）
+    const mg=spawnSync(python,['-I','-B','-X','utf8','-c','import sys, json\nsys.path.insert(0, sys.argv[1])\nimport ask\nes=[{"from":"P","to":"D","label":"交付借款","source":"起诉状p1","line":"实线"},{"from":"P","to":"D","label":"交付借款本金","source":"答辩状p2","line":"实线"}]\nm=ask.merge_parallel(es)\nassert len(m)==1 and m[0]["label"]=="交付借款；交付借款本金", m\nassert m[0]["source"]=="起诉状p1；答辩状p2", m\nprint("MERGE_OK")',SCRIPTS],{encoding:'utf8',windowsHide:true,timeout:120000,cwd:rig.root,env:pyEnv})
+    assert.equal(mg.status,0,mg.stderr);assert.match(mg.stdout,/MERGE_OK/)
+    // ①-2 交互问轮 stable id（风格/强调/格式）
+    write('reg.json',regular())
+    r=pyRun(join(SCRIPTS,'ask.py'),['ask','reg.json'])
+    assert.equal(r.status,0,r.stderr)
+    const aq=askOf(r.stdout)[0]
+    assert.deepEqual(aq.rounds.map(x=>x.kind),['style','emphasis','formats'])
+    assert.deepEqual(aq.rounds[0].options.map(o=>o.id),['style-1','style-2','style-3','style-4'])
+    assert.equal(aq.rounds[0].default,'奇川风')
+    assert.equal(aq.rounds[1].options.length,11,'5 主体+6 关系候选全列')
+    assert.ok(aq.rounds[1].options.every(o=>/^(node|edge):/.test(o.id)),'强调候选 stable id')
+    assert.equal(aq.rounds[2].options[0].id,'fmt-svg')
+    // ①-3 resolve：越界/白描带强调/多 style 具名拒绝不猜；沉默默认奇川不标红
+    r=pyRun(join(SCRIPTS,'ask.py'),['resolve','reg.json','--style','9','--out','cx.json'])
+    assert.notEqual(r.status,0);assert.match(r.stderr,/风格编号只能是 1 到 4/)
+    r=pyRun(join(SCRIPTS,'ask.py'),['resolve','reg.json','--style','2','--mark','99','--out','cx.json'])
+    assert.notEqual(r.status,0);assert.match(r.stderr,/编号 99 不在清单里/)
+    r=pyRun(join(SCRIPTS,'ask.py'),['resolve','reg.json','--style','1','--mark','1','--out','cx.json'])
+    assert.notEqual(r.status,0);assert.match(r.stderr,/不提供强调选项/)
+    r=pyRun(join(SCRIPTS,'ask.py'),['resolve','reg.json','--style','3','--out','c3.json'])
+    assert.equal(r.status,0,r.stderr)
+    const c3=JSON.parse(readFileSync(join(rig.root,'c3.json'),'utf8'))
+    assert.equal(c3.style,'歸藏风');assert.deepEqual(c3.emphasis.nodes,[])
+    r=pyRun(join(SCRIPTS,'ask.py'),['resolve','reg.json','--out','c1.json'])
+    assert.equal(r.status,0,r.stderr)
+    const c1=JSON.parse(readFileSync(join(rig.root,'c1.json'),'utf8'))
+    assert.equal(c1.style,'奇川风','沉默按默认奇川（显式开始才采用）')
+    assert.deepEqual(c1.emphasis,{nodes:[],edges:[]},'未选重点明示无')
+    // ①-4 一条命令全链（常规图）：布局→渲染→风格→格式→G/E→trace/指纹/交付说明
+    r=pyRun(join(SCRIPTS,'make.py'),['reg.json','--out','out','--choice','c1.json','--formats','svg,png,pptx,vsdx,drawio','--name','chain'])
+    assert.equal(r.status,0,r.stderr+String(r.stdout||'').slice(-800))
+    for(const f of ['out/chain-qichuan.svg','out/chain-qichuan.png','out/chain-qichuan.pptx','out/chain-qichuan.vsdx','out/chain-qichuan.drawio','out/chain-qichuan-trace.json','out/chain-qichuan-fingerprint.json','out/chain-qichuan-delivery.txt','out/chain-provenance.md','out/layout.json','out/chain-qichuan-checks.txt'])
+      assert.ok(existsSync(join(rig.root,f)),'产物在档：'+f)
+    assert.match(r.stdout,/判据：全部通过/)
+    assert.match(r.stdout,/路线判据 全部通过/)
+    const checks=readFileSync(join(rig.root,'out/chain-qichuan-checks.txt'),'utf8')
+    assert.match(checks,/\[路线判据\] 全部通过/,'G 判据逐条入 checks.txt')
+    assert.match(checks,/\[导出物判据 pptx\] 通过/)
+    assert.match(checks,/\[导出物判据 vsdx\] 通过/)
+    assert.match(checks,/\[导出物判据 drawio\] 通过/)
+    assert.match(r.stdout,/交付：svg、png、pptx、vsdx、drawio/)
+    assert.ok(!/draft: true/.test(r.stdout),'通过图无草稿标')
+    const fp=JSON.parse(readFileSync(join(rig.root,'out/chain-qichuan-fingerprint.json'),'utf8'))
+    assert.equal(fp.guard_ok,true);assert.equal(fp.style,'奇川风')
+    assert.equal(fp.files['chain-qichuan.svg'],createHash('sha256').update(readFileSync(join(rig.root,'out/chain-qichuan.svg'))).digest('hex'),'指纹=交付 SVG 实际哈希')
+    const trace=JSON.parse(readFileSync(join(rig.root,'out/chain-qichuan-trace.json'),'utf8'))
+    assert.equal(trace.rows.length,11,'trace 机读出处=5 主体+6 关系')
+    assert.ok(trace.rows.some(x=>x.no==='P')&&trace.rows.some(x=>x.no==='P→D'),'trace 覆盖主体与关系')
+    assert.ok(trace.rows.every(x=>!x.quote&&!x.file),'出处照录不编造（未注明即空）')
+    r=pyRun(join(SCRIPTS,'export_guard.py'),['out/chain-qichuan.svg','out/chain-qichuan.pptx','out/chain-qichuan.vsdx','out/chain-qichuan.drawio'])
+    assert.equal(r.status,0,'E 判据 CLI 回读真实：'+r.stdout+r.stderr)
+    r=pyRun(join(SCRIPTS,'verify.py'),['out'])
+    assert.equal(r.status,0,'指纹校验原样：'+r.stdout+r.stderr)
+    assert.match(r.stdout,/全部原样，判据通过/)
+    // 未入图写进出处索引（第〇轮裁剪后的图）
+    r=pyRun(join(SCRIPTS,'make.py'),['t2.json','--out','outt','--choice','c1.json','--formats','svg','--name','trimmed'])
+    assert.equal(r.status,0,r.stderr+String(r.stdout||'').slice(-500))
+    const prov=readFileSync(join(rig.root,'outt/trimmed-provenance.md'),'utf8')
+    assert.match(prov,/## 未入图（第〇轮精简时未保留）/)
+    assert.match(prov,/合成主体9/,'dropped 原文进出处索引')
+    const traceT=JSON.parse(readFileSync(join(rig.root,'outt/trimmed-qichuan-trace.json'),'utf8'))
+    assert.equal(traceT.rows.length,21,'trace 只写图上 9 主体+12 关系')
+    // ①-5 失败图：gok=false 仍出产物（草稿可看），交付说明 draft:true，指纹未过，verify 报问题
+    write('bad.json',bad())
+    r=pyRun(join(SCRIPTS,'make.py'),['bad.json','--out','outbad','--choice','c1.json','--formats','svg','--name','bad'])
+    assert.equal(r.status,0,r.stderr+String(r.stdout||'').slice(-600))
+    assert.match(r.stdout,/开始补救/,'失败图进分档补救')
+    assert.match(r.stdout,/draft: true/,'gok=false 交付说明带 draft:true 字段')
+    assert.match(r.stdout,/判据：未通过/)
+    assert.match(readFileSync(join(rig.root,'outbad/bad-qichuan-checks.txt'),'utf8'),/\[路线判据\] 未过/)
+    assert.ok(existsSync(join(rig.root,'outbad/bad-qichuan.svg')),'草稿产物仍在可下载查看')
+    const fpb=JSON.parse(readFileSync(join(rig.root,'outbad/bad-qichuan-fingerprint.json'),'utf8'))
+    assert.equal(fpb.guard_ok,false,'指纹如实记录未过')
+    r=pyRun(join(SCRIPTS,'verify.py'),['outbad'])
+    assert.notEqual(r.status,0,'verify 对未过图具名报问题')
+    // ①-6 布局缓存与横版
+    r=pyRun(join(SCRIPTS,'make.py'),['reg.json','--out','out2','--choice','c1.json','--formats','svg','--name','chain'])
+    assert.equal(r.status,0);assert.match(r.stdout,/布局：完成/)
+    const svg1=readFileSync(join(rig.root,'out2/chain-qichuan.svg'))
+    r=pyRun(join(SCRIPTS,'make.py'),['reg.json','--out','out2','--choice','c1.json','--formats','svg','--name','chain'])
+    assert.equal(r.status,0);assert.match(r.stdout,/布局：复用缓存/,'第二次运行命中布局缓存')
+    assert.ok(svg1.equals(readFileSync(join(rig.root,'out2/chain-qichuan.svg'))),'缓存复用结果字节一致（原全过图不无故改字节）')
+    r=pyRun(join(SCRIPTS,'make.py'),['reg.json','--out','out2','--choice','c1.json','--formats','svg','--shape','wide','--name','chain'])
+    assert.equal(r.status,0);assert.match(r.stdout,/布局：完成/,'横版另跑布局')
+    const wide=readFileSync(join(rig.root,'out2/chain-qichuan.svg'),'utf8')
+    const dim=wide.match(/<svg[^>]*width="([\d.]+)"[^>]*height="([\d.]+)"/)
+    assert.ok(dim&&Number(dim[1])>Number(dim[2]),'横版宽>高')
+    r=pyRun(join(SCRIPTS,'make.py'),['bad.json','--out','outbad','--choice','c1.json','--formats','svg','--name','bad'])
+    assert.equal(r.status,0);assert.match(r.stdout,/布局：复用缓存/)
+    assert.ok(!/开始补救/.test(r.stdout),'复用已补救布局不再重跑补救')
+    assert.match(r.stdout,/draft: true/,'复用后判据仍如实报未过')
+    // ①-7 E 判据单格式撤下：drawio 单撤、Office 双撤、SVG/PNG 留存（人为使单格式失败）
+    r=spawnSync(python,['-I','-B','-X','utf8','-c','import sys, os\nsys.path.insert(0, sys.argv[1])\nimport exports\nsvg=os.path.join(sys.argv[2],"out","chain-qichuan.svg")\nbase=os.path.join(sys.argv[2],"out","w53")\nreal_drawio=exports.to_drawio\nexports.to_drawio=lambda *a,**k:(open(base+".drawio","w",encoding="utf8").write("<mxfile><broken>"),base+".drawio")[1]\nout,guard=exports.export_all(svg,base,style="奇川风",return_guard=True,formats=("pptx","vsdx","drawio"))\nassert out["drawio"].startswith("未交付：导出物判据未过"), out\nassert not os.path.exists(base+".drawio"), "drawio 撤下即删文件"\nassert os.path.exists(svg), "SVG 留存"\nassert os.path.exists(base+".pptx") and os.path.exists(base+".vsdx"), "Office 双过照交"\nexports.to_drawio=real_drawio\nexports.to_vsdx=lambda *a,**k:(open(base+".vsdx","wb").write(b"not a zip"),base+".vsdx")[1]\nout2,guard2=exports.export_all(svg,base+"2",style="奇川风",return_guard=True,formats=("pptx","vsdx","drawio"))\nassert out2["vsdx"].startswith("未交付：导出物判据未过"), out2\nassert out2["pptx"].startswith("未交付：导出物判据未过"), out2\nassert not os.path.exists(base+"2.pptx") and not os.path.exists(base+"2.vsdx"), "Office 双撤"\nassert os.path.exists(base+"2.drawio"), "drawio 留存"\nprint("E_WITHDRAW_OK")',SCRIPTS,rig.root],{encoding:'utf8',windowsHide:true,timeout:300000,cwd:rig.root,env:pyEnv,maxBuffer:32*1024*1024})
+    assert.equal(r.status,0,'单格式失败撤下规则：'+r.stdout+r.stderr)
+    assert.match(r.stdout,/E_WITHDRAW_OK/)
+
+    console.log('── ② viz 端到端：落档传递/问轮不出图/resolve/全链状态与日志/取消/超时/同输入一致')
+    write('material.json',regular())
+    const stager=await start({relationSpec:{...regular(),planOnly:true,slug:'chain'}})
+    const stRec=await waitRun(stager.runId)
+    assert.equal(stRec.status,'done','落档与规模判断完成')
+    assert.ok(existsSync(join(rig.root,'viz-runs',stager.runId,'relation.json')),'运行器把关系落档 viz-runs/<runId>（planOnly 运行 record.files 置空，落档以工作区文件为准，@material 按路径读取不受影响）')
+    assert.equal(stRec.relation?.index?.n,5,'规模判断随行')
+    const relPath='viz-runs/'+stager.runId+'/relation.json'
+    const tq=await start({skill:'viz-legal-relation-master',script:'scripts/ask.py',args:['trim','@material:'+relPath]})
+    const tRec=await waitRun(tq.runId)
+    assert.equal(tRec.status,'done')
+    assert.equal(askOf(tRec.stdoutTail)[0].needed,false,'常规图第〇轮跳过（viz 侧）')
+    assert.ok(!tRec.files.some(f=>f.endsWith('.svg')),'问轮不出图：无提交无 make 无 SVG')
+    const aqr=await start({skill:'viz-legal-relation-master',script:'scripts/ask.py',args:['ask','@material:'+relPath]})
+    const aRec=await waitRun(aqr.runId)
+    assert.equal(askOf(aRec.stdoutTail)[0].rounds[0].options[1].style,'奇川风','问轮 JSON 经 viz 可取')
+    const rq=await start({skill:'viz-legal-relation-master',script:'scripts/ask.py',args:['resolve','@material:'+relPath,'--style','奇川风','--mark','1','--formats','svg,pptx','--out','choice.json']})
+    const rRec=await waitRun(rq.runId)
+    assert.equal(rRec.status,'done')
+    const choice=JSON.parse((await artifact(rq.runId,'choice.json')).toString('utf8'))
+    assert.equal(choice.style,'奇川风');assert.deepEqual(choice.emphasis.nodes,['P'])
+    const mkArgs=rel=>['@material:'+rel,'--out','out','--choice','@material:viz-runs/'+rq.runId+'/choice.json','--formats','svg,pptx','--name','chain']
+    const mk=await start({skill:'viz-legal-relation-master',script:'scripts/make.py',args:mkArgs(relPath)})
+    const mRec=await waitRun(mk.runId)
+    assert.equal(mRec.status,'done',JSON.stringify(mRec).slice(-900))
+    for(const f of ['out/chain-qichuan.svg','out/chain-qichuan-trace.json','out/chain-qichuan-delivery.txt','out/chain-qichuan-fingerprint.json'])
+      assert.ok(mRec.files.includes(f),'全链随件产物在 files：'+f)
+    assert.match(mRec.stdoutTail,/布局：完成/)
+    assert.match(mRec.stdoutTail,/判据：全部通过/)
+    assert.ok(mRec.files.includes('out/chain-qichuan-checks.txt'),'checks.txt 在 files')
+    assert.match((await artifact(mk.runId,'out/chain-qichuan-checks.txt')).toString('utf8'),/\[路线判据\] 全部通过/)
+    assert.match(mRec.stdoutTail,/交付：svg、pptx/)
+    assert.match(mRec.stdoutTail,/强调：出借人甲公司/,'显式选择进交付说明')
+    assert.ok(!/draft: true/.test(mRec.stdoutTail))
+    const svgA=await artifact(mk.runId,'out/chain-qichuan.svg')
+    const mk2=await start({skill:'viz-legal-relation-master',script:'scripts/make.py',args:mkArgs(relPath)})
+    const mRec2=await waitRun(mk2.runId)
+    assert.equal(mRec2.status,'done')
+    assert.ok(svgA.equals(await artifact(mk2.runId,'out/chain-qichuan.svg')),'viz 同输入重跑产物字节一致')
+    assert.equal((mRec2.stdoutTail.match(/布局：[^\n]*/)||[])[0],(mRec.stdoutTail.match(/布局：[^\n]*/)||[])[0],'布局结果行一致（runId 关联上次成功布局的比对基础）')
+    // 取消：停止实际子进程无新产物
+    write('heavy.json',heavy())
+    const hk=await start({skill:'viz-legal-relation-master',script:'scripts/make.py',args:['@material:heavy.json','--out','out','--formats','svg','--name','heavy'],timeoutSeconds:900})
+    let seenLayout=false
+    for(let n=0;n<400&&!seenLayout;n++){
+      const s=await status(hk.runId).catch(()=>null)
+      if(s&&(s.stdoutTail||'').includes('布局：'))seenLayout=true
+      else await new Promise(r=>setTimeout(r,250))
+    }
+    const stopped=await rig.api('/viz/cancel',{threadId,runId:hk.runId})
+    assert.equal(stopped.status,'cancelled','取消停止实际子进程')
+    assert.equal(stopped.processTree,'terminated')
+    assert.ok(!existsSync(join(rig.root,'viz-runs',hk.runId,'out','heavy-qichuan.svg')),'取消无新产物')
+    // 超时：viz_run 超时树终止并具名
+    const tk=await start({skill:'viz-legal-relation-master',script:'scripts/make.py',args:['@material:heavy.json','--out','out','--formats','svg','--name','heavy'],timeoutSeconds:5})
+    const tkRec=await waitRun(tk.runId)
+    assert.equal(tkRec.error,'viz_timeout','全链超时具名 viz_timeout')
+    assert.equal(tkRec.processTree,'terminated','超时终止进程树')
+    assert.ok(!tkRec.files.some(f=>f.endsWith('.svg')),'超时无产物')
+    // 重启恢复：viz-runs 产物仍在工作区；旧 runId 具名 404 不冒充
+    await rig.reopen()
+    assert.ok(existsSync(join(rig.root,'viz-runs',mk.runId,'out','chain-qichuan.svg')),'重启后工作区产物仍在')
+    const stale=await rig.request('/viz/status?threadId=chain-01&runId='+mk.runId)
+    assert.equal(stale.status,404,'重启后旧 runId 具名 404')
+
+    console.log('── ③ 真实 boot 链 UI：问轮表单/沉默不出图/产物区/已记录风格/同输入提示')
+    const {chromium}=createRequire(join(WT,'../.tools/package.json'))('playwright-core')
+    const cache=process.env.PLAYWRIGHT_BROWSERS_PATH||join(process.env.LOCALAPPDATA,'ms-playwright')
+    const executablePath=existsSync(chromium.executablePath())?undefined:readdirSync(cache).filter(s=>s.startsWith('chromium_headless_shell-')).sort().reverse()
+      .map(s=>join(cache,s,'chrome-headless-shell-win64/chrome-headless-shell.exe')).find(existsSync)
+    const shell=join(WT,'shell-source')
+    const {build}=createRequire(join(shell,'package.json'))('esbuild')
+    const code=await build({stdin:{resolveDir:join(shell,'src/renderer/src'),loader:'tsx',contents:`
+      import React from 'react'
+      import {createRoot} from 'react-dom/client'
+      import {bootPluginClientBundles} from './slots/plugin-client-boot'
+      import {SlotOutlet} from './slots/SlotOutlet'
+      import './i18n'
+      window.dsGui={runtimeRequest:async(path,method,body)=>{
+        const r=await fetch(path,{method,body,headers:body?{'content-type':'application/json'}:{}})
+        return {ok:r.ok,status:r.status,body:await r.text()}
+      }}
+      const root=createRoot(document.querySelector('main'))
+      window.mount=k=>root.render(<SlotOutlet key={k} slot="sidebar.pages" keyedValue={k} ownerProps={{mode:"access",activeThreadId:"chain-ui"}}/>)
+      window.boot=bootPluginClientBundles()
+    `},bundle:true,platform:'browser',write:false,jsx:'automatic',alias:{'@shared':join(shell,'src/shared')},logLevel:'error'})
+    browser=await chromium.launch({headless:true,executablePath,args:['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']})
+    const page=await browser.newPage()
+    page.setDefaultTimeout(20000)
+    const bundles=()=>rig.host.clientBundles().filter(b=>b.plugin==='@juscite/dsh-viz').map(b=>({plugin:b.plugin,code:readFileSync(b.file,'utf8')}))
+    await page.route('**/*',async rr=>{
+      const url=new URL(rr.request().url())
+      if(url.origin!==rig.base)return rr.abort()
+      if(url.pathname==='/')return rr.fulfill({contentType:'text/html',body:'<main></main>'})
+      if(url.pathname==='/v1/dsh/client-bundles')return rr.fulfill({json:{bundles:bundles()}})
+      return rr.continue()
+    })
+    await page.goto(rig.base)
+    await page.addScriptTag({content:code.outputFiles[0].text})
+    const boot=await page.evaluate(()=>window.boot)
+    assert.deepEqual(boot.failed,[])
+    await page.evaluate(k=>window.mount(k),'case-visualization')
+    await page.getByRole('button',{name:'关系求解工作台',exact:true}).click()
+    const panel=page.getByRole('region',{name:'关系求解工作台'})
+    await panel.locator('textarea').fill(JSON.stringify(regular()))
+    await panel.locator('input[type=checkbox]').check()
+    assert.ok(await panel.getByRole('button',{name:'一条命令全链',exact:true}).isEnabled(),'材料/关系确认后按钮可用')
+    await panel.getByRole('button',{name:'一条命令全链',exact:true}).click()
+    const askForm=panel.locator('[data-ask-form]')
+    await askForm.waitFor({timeout:120000})
+    assert.equal(await panel.locator('[data-chain-products]').count(),0,'提交前无产物区（沉默不出图）')
+    assert.equal(await panel.locator('[data-trim-form]').count(),0,'常规图不走第〇轮表单')
+    await panel.getByRole('button',{name:'提交答案并出图',exact:true}).click()
+    await panel.locator('[data-chain-products]').waitFor({timeout:180000})
+    assert.ok(await panel.locator('[data-final-banner]').isVisible(),'判据通过标定稿，无黄条')
+    assert.equal(await panel.locator('[data-draft-banner]').count(),0)
+    for(const b of ['[data-dl-trace]','[data-dl-delivery]','[data-dl-fingerprint]'])
+      assert.equal(await panel.locator(b).count(),1,'出处索引/交付说明/指纹三下载按钮：'+b)
+    assert.ok(await panel.getByAltText('全链关系图预览').isVisible(),'SVG 预览')
+    await panel.getByRole('button',{name:'展开全链完整 JSON',exact:true}).click()
+    const fullJson=JSON.parse(await panel.locator('[data-chain-json-pre]').textContent())
+    assert.ok(fullJson.make.files.includes('out/chain-qichuan.svg'),'结果完整 JSON 显示在 viz 自己页面')
+    await panel.locator('input[type=checkbox]').check()
+    await panel.getByRole('button',{name:'一条命令全链',exact:true}).click()
+    const askForm2=panel.locator('[data-ask-form]')
+    await askForm2.waitFor({timeout:120000})
+    assert.equal(await askForm2.locator('input[type=radio]').count(),0,'已明确风格不再重复问')
+    assert.ok(await panel.locator('[data-recorded-style]').isVisible(),'GUI 记录当前选择')
+    await panel.getByRole('button',{name:'提交答案并出图',exact:true}).click()
+    await panel.locator('[data-chain-notice]').waitFor({timeout:30000})
+    assert.match(await panel.locator('[data-chain-notice]').innerText(),/同输入重跑/,'重跑同输入提示关联上次成功布局')
+    await panel.locator('[data-chain-products]').waitFor({timeout:180000})
+    assert.match(await panel.locator('[data-chain-notice]').innerText(),/布局结果与上次一致/,'同输入布局一致提示')
+    console.log('P09-W53: ask 轮次/trim 追加/merge 旁车/resolve 拒绝/全链产物/指纹/交付/E 撤下/缓存横版/取消/超时/重启/UI 全链 PASS')
+  }finally{
+    if(browser){try{await browser.close()}catch{/* 幂等清理 */}}
+    try{await rig.close()}catch{/* 幂等清理 */}
+    try{if(rig&&rig.root)rmSync(rig.root,{recursive:true,force:true})}catch{/* 临时根清理幂等 */}
+    for(const [k,v] of savedEnv){if(v===undefined)delete process.env[k];else process.env[k]=v}
+  }
+})
