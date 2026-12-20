@@ -1984,6 +1984,213 @@ import {Conversion} from './conversion.js'
           h('a', { href: state.result.downloadUrl, download: state.result.filename || 'sanitized.docx', 'data-redact-download': '1' }, '下载脱敏副本'),
           h('button', { type: 'button', disabled: true, 'data-redact-restore-disabled': '1', title: '不可逆副本禁还原' }, '还原（不可逆副本不可还原）'))))
   }
+
+  // ---- P07-W14（A0385/A0372/A0391）：token-span 标注侧车 ------------------------
+  // 读写 annotations/spans 接口（同 docs DB）；坐标存页空间，屏幕像素只在渲染时按
+  // scale 换算（缩放/重开同词同框）；相同短语两处各自索引（tokenIndices 不同）。
+  // 链接：站内深链走现 open(documentId) 导航，外链 http/https 交壳 openExternal；
+  // 悬停 title 显示真实目标。审决：接受/改位/丢弃逐注操作；409 冲突草稿保留不覆盖。
+  function AnnotationSpansPanel({ api, documentId, revision, editorNative, onOpenDocument }) {
+    const [parseVersion, setParseVersion] = useState('default')
+    const [viewRevision, setViewRevision] = useState('')
+    const [items, setItems] = useState([])
+    const [scale, setScale] = useState(1)
+    const [actor, setActor] = useState('律师')
+    const [form, setForm] = useState({ rawText: '', pages: '1', tokens: '', linkURL: '' })
+    const [repositions, setRepositions] = useState({})
+    const [drafts, setDrafts] = useState({})
+    const [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false)
+    const run = async action => { setBusy(true); setError(''); try { await action() } catch (e) { setError(e.message) } finally { setBusy(false) } }
+    const load = async () => {
+      if (!documentId) { setItems([]); return }
+      const query = 'annotations/spans/list?documentId=' + encodeURIComponent(documentId)
+        + '&parseVersion=' + encodeURIComponent(parseVersion)
+        + (viewRevision ? '&revision=' + encodeURIComponent(viewRevision) : '')
+      const result = await api(query)
+      setItems(result.items || [])
+      return result
+    }
+    useEffect(() => { run(load).catch(() => {}) }, [documentId, parseVersion, viewRevision])
+    const parseTokens = text => {
+      const trimmed = String(text || '').trim()
+      if (!trimmed) return []
+      if (trimmed.startsWith('[')) { try { const value = JSON.parse(trimmed); return Array.isArray(value) ? value : [] } catch { throw new Error('token 序号 JSON 无效') } }
+      const out = []
+      for (const part of trimmed.split(/[,，]/)) {
+        const range = /^(\d+)(?:-(\d+))?$/.exec(part.trim())
+        if (!range) throw new Error('token 序号格式无效（示例：0-3,7 或 JSON 数组）')
+        const start = Number(range[1]), end = range[2] === undefined ? start : Number(range[2])
+        if (end < start) throw new Error('token 序号区间起点须不大于终点')
+        out.push({ page: 1, start, end })
+      }
+      return out
+    }
+    const create = () => run(async () => {
+      if (!documentId) throw new Error('先打开文书')
+      const result = await api('annotations/spans/create', {
+        documentId, parseVersion, rawText: form.rawText,
+        pages: form.pages.split(/[,，\s]+/).filter(Boolean).map(Number),
+        tokenIndices: parseTokens(form.tokens),
+        linkURL: form.linkURL.trim() || undefined, creator: actor,
+      })
+      setNotice('已保存标注 ' + result.annotation.annotationId + ' · r' + result.annotation.revision + '/' + result.annotation.parseVersion
+        + (result.annotation.linkURL ? ' · 链接 ' + result.annotation.linkKind : ''))
+      await load()
+    })
+    const openLink = row => run(async () => {
+      const url = row.linkURL
+      if (!url) return
+      if (url.startsWith('juscite://docs/slot?')) {
+        const target = new URL(url).searchParams
+        const docId = target.get('documentId') || ''
+        if (docId && docId !== documentId && typeof onOpenDocument === 'function') await onOpenDocument(docId)
+        else setNotice('站内深链：本文书第 ' + (target.get('page') || '1') + ' 页' + (target.get('entityId') ? ' · 实体 ' + target.get('entityId') : ''))
+        return
+      }
+      if (!/^https?:/i.test(url)) throw new Error('仅允许 http/https 外链（写入时已拒绝其余协议）')
+      if (window.dsGui && typeof window.dsGui.openExternal === 'function') window.dsGui.openExternal(url)
+      else window.open(url, '_blank', 'noopener')
+    })
+    const review = (row, decision, correction) => run(async () => {
+      try {
+        const result = await api('annotations/spans/review', {
+          documentId, sourceId: row.parentId || row.annotationId, targetId: row.annotationId,
+          expectedRevision: Number(row.revision), decision, actor,
+          ...(decision === 'correct' ? correction || repositions[row.annotationId] || {} : {}),
+        })
+        setNotice('审决完成：' + row.annotationId + ' → ' + result.review.decision
+          + (result.review.corrected ? '（改位 p' + result.review.corrected.page + ' tokens ' + JSON.stringify(result.review.corrected.tokenIndices) + '）' : '')
+          + ' · 记录 r' + result.review.expectedRevision + '/' + result.review.actor)
+        setDrafts(state => { const next = { ...state }; delete next[row.annotationId]; return next })
+        await load()
+      } catch (e) {
+        // 409（旧窗口/重复审决）：不覆盖既有结果，草稿保留供修订后重提。
+        setDrafts(state => ({ ...state, [row.annotationId]: { decision, ...(correction || repositions[row.annotationId] || {}) } }))
+        setNotice('审决未写入：' + e.message + '（本地草稿已保留）')
+      }
+    })
+    const boxStyle = (bound, index) => {
+      const left = Number(bound?.left ?? bound?.x0 ?? 0) * scale
+      const top = Number(bound?.top ?? bound?.y0 ?? 0) * scale
+      const width = Number(bound?.width ?? ((bound?.x1 ?? 0) - (bound?.x0 ?? 0))) * scale
+      const height = Number(bound?.height ?? ((bound?.y1 ?? 0) - (bound?.y0 ?? 0))) * scale
+      return { left: left + 'pt', top: top + 'pt', width: Math.max(width, 2) + 'pt', height: Math.max(height, 2) + 'pt', position: 'relative', display: 'inline-block', background: index % 2 ? 'rgba(39,114,68,.18)' : 'rgba(27,75,154,.18)', border: '1px solid var(--ds-accent)' }
+    }
+    return h('section', { className: 'jd-stage', 'aria-label': '标注侧车', 'data-annotation-spans': documentId || '' },
+      h('div', { className: 'jd-stage-head' }, h('h2', null, '标注侧车（token 跨页）'),
+        h('p', { className: 'jd-muted' }, '坐标存页空间（页尺寸/token 序号/原文），屏幕像素只在渲染时按缩放换算；相同短语两处各自索引。审决只对当前版本生效，旧窗口冲突保留草稿。'),
+        h('div', { className: 'jd-actions' },
+          h('input', { type: 'text', value: parseVersion, 'aria-label': '解析版本', style: { width: 110 }, onChange: e => setParseVersion(e.target.value) }),
+          h('input', { type: 'text', value: viewRevision, placeholder: '查看旧版本（只读）', 'aria-label': '标注版本', style: { width: 130 }, onChange: e => setViewRevision(e.target.value.replace(/[^0-9]/g, '')) }),
+          h('label', null, '缩放 ', h('input', { type: 'number', min: 0.25, max: 4, step: 0.25, value: scale, 'aria-label': '侧车缩放', style: { width: 64 }, onChange: e => setScale(Math.max(0.25, Number(e.target.value) || 1)) })),
+          button('刷新', () => run(load), { disabled: busy || !documentId }))),
+      h('div', { className: 'jd-actions' },
+        h('input', { type: 'text', value: form.rawText, placeholder: '标注原文（quote）', 'aria-label': '标注原文', style: { width: 220 }, onChange: e => setForm({ ...form, rawText: e.target.value }) }),
+        h('input', { type: 'text', value: form.pages, placeholder: '页（1 或 1,2）', 'aria-label': '标注页', style: { width: 90 }, onChange: e => setForm({ ...form, pages: e.target.value }) }),
+        h('input', { type: 'text', value: form.tokens, placeholder: 'token（0-3,7）', 'aria-label': 'token 序号', style: { width: 130 }, onChange: e => setForm({ ...form, tokens: e.target.value }) }),
+        h('input', { type: 'text', value: form.linkURL, placeholder: '链接（https:// 或 doc:ID）', 'aria-label': '标注链接', style: { width: 200 }, onChange: e => setForm({ ...form, linkURL: e.target.value }) }),
+        button('保存标注', () => create(), { disabled: busy || !documentId })),
+      error && h('p', { role: 'alert', className: 'jd-error' }, error),
+      notice && h('p', { role: 'status', className: 'jd-notice' }, notice),
+      !documentId && h('p', { className: 'jd-muted' }, '打开文书后可保存与审决标注。'),
+      documentId && !items.length && h('p', { className: 'jd-muted' }, '该解析版本还没有 token 标注。'),
+      items.map((row, index) => h('article', { className: 'jd-change', key: row.id, 'data-annotation-span': row.annotationId },
+        h('div', { className: 'jd-change-meta' }, h('strong', null, row.annotationId),
+          h('span', null, 'r' + row.revision + '/' + row.parseVersion + ' · 页 [' + (row.pages || []).join(',') + '] · token ' + JSON.stringify(row.tokenIndices)
+            + (row.review ? ' · 审决 ' + ({ accept: '已接受', correct: '已改位', drop: '已丢弃' })[row.review.decision] : ''))),
+        h('p', null, row.rawText || '（无原文）'),
+        row.linkURL && h('p', { className: 'jd-muted' },
+          h('span', { title: row.linkURL }, '链接(' + (row.linkKind === 'external' ? '外链' : '站内') + ')：' + row.linkURL.slice(0, 80) + (row.linkURL.length > 80 ? '…' : '')),
+          ' ', button('打开链接', () => openLink(row), { disabled: busy })),
+        h('div', { style: { minHeight: (24 * scale) + 'px', background: 'var(--ds-surface-subtle)', position: 'relative', overflow: 'hidden' }, 'aria-label': '页坐标预览（渲染时换算）' },
+          (row.bounds || []).map((bound, i) => h('span', { key: i, style: boxStyle(bound, i), title: JSON.stringify(bound) }))),
+        h('div', { className: 'jd-actions' },
+          button('接受', () => review(row, 'accept'), { disabled: busy || !!row.review }),
+          button('改位', () => review(row, 'correct'), { disabled: busy || !!row.review }),
+          button('丢弃', () => review(row, 'drop'), { disabled: busy || !!row.review })),
+        !row.review && h('div', { className: 'jd-cr-row' },
+          h('input', { type: 'number', min: 1, placeholder: '改位页', 'aria-label': '改位页 ' + row.annotationId, style: { width: 76 }, value: repositions[row.annotationId]?.page ?? '', onChange: e => setRepositions(state => ({ ...state, [row.annotationId]: { ...(state[row.annotationId] || {}), page: Number(e.target.value) || undefined } })) }),
+          h('input', { type: 'text', placeholder: '改位 token（0-5）', 'aria-label': '改位 token ' + row.annotationId, style: { width: 130 }, value: repositions[row.annotationId]?.tokens ?? '', onChange: e => setRepositions(state => ({ ...state, [row.annotationId]: { ...(state[row.annotationId] || {}), tokens: e.target.value } })) })),
+        drafts[row.annotationId] && h('p', { className: 'jd-muted', 'data-review-draft': row.annotationId },
+          '未写入草稿：' + drafts[row.annotationId].decision + (drafts[row.annotationId].page ? ' p' + drafts[row.annotationId].page : '')))))
+}
+
+
+  // ---- P07-W14（A0962）：文书要素侧栏（要素-证据关联）------
+  // 每要素显示值/AI 摘录/来源/确认；确认须 actor（模型摘录永不自动确认）；定位走现
+  // findRanges（OnlyOffice target）；证据点击带现材料 FID/页。expectedRevision CAS。
+  function DocElementsPanel({ api, documentId, current, editorNative, onNavigateApplication, caseId }) {
+    const [items, setItems] = useState([])
+    const [viewRevision, setViewRevision] = useState('')
+    const [actor, setActor] = useState('律师')
+    const [values, setValues] = useState({})
+    const [binds, setBinds] = useState({})
+    const [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false)
+    const run = async action => { setBusy(true); setError(''); try { await action() } catch (e) { setError(e.message) } finally { setBusy(false) } }
+    const load = async () => {
+      if (!documentId) { setItems([]); return }
+      const result = await api('elements/list?documentId=' + encodeURIComponent(documentId) + (viewRevision ? '&revision=' + encodeURIComponent(viewRevision) : ''))
+      setItems(result.items || [])
+    }
+    useEffect(() => { run(load).catch(() => {}) }, [documentId, viewRevision])
+    const upsert = (payload, done) => run(async () => {
+      const result = await api('elements/upsert', { documentId, expectedRevision: current?.revision, ...payload })
+      setNotice(done(result.element))
+      await load()
+    })
+    const locate = row => {
+      const query = (values[row.id] ?? row.value ?? '').trim()
+      if (!query) { setNotice('该要素没有可定位的值原文'); return }
+      const located = editorNative ? findRanges(editorNative, query) : null
+      setNotice(located ? '已定位要素 ' + row.id + ' 的值原文' : '当前编辑器未找到「' + query.slice(0, 30) + '」原文（新版本请先保存再定位）')
+    }
+    const openEvidence = (row, source) => {
+      const locator = 'FID ' + (source.fid || source.evId || '(未登记)') + (source.page ? ' · 第 ' + source.page + ' 页' : '') + (source.blockId ? ' · 块 ' + source.blockId : '')
+      if (typeof onNavigateApplication === 'function' && source.fid) {
+        const accepted = onNavigateApplication('workspace-home', { caseId: source.caseId || caseId || '', documentId: source.fid, page: source.page || undefined },
+          { id: crypto.randomUUID(), kind: 'element-evidence', payload: { elementId: row.id, fid: source.fid, page: source.page || undefined } })
+        if (accepted !== false) return
+      }
+      setNotice('证据定位：' + locator + (source.purpose ? ' · 证明目的：' + source.purpose : ''))
+    }
+    return h('section', { className: 'jd-stage', 'aria-label': '文书要素', 'data-doc-elements': documentId || '' },
+      h('div', { className: 'jd-stage-head' }, h('h2', null, '文书要素与证据关联'),
+        h('p', { className: 'jd-muted' }, '要素值可改并绑定多条证据（一对多）；确认须填确认人——模型摘录永不自动确认；文书换版后旧要素标待复核，可按旧 revision 追溯。'),
+        h('div', { className: 'jd-actions' },
+          h('input', { type: 'text', value: actor, 'aria-label': '要素确认人', style: { width: 110 }, onChange: e => setActor(e.target.value) }),
+          h('input', { type: 'text', value: viewRevision, placeholder: '追溯旧版本', 'aria-label': '要素版本', style: { width: 110 }, onChange: e => setViewRevision(e.target.value.replace(/[^0-9]/g, '')) }),
+          button('刷新', () => run(load), { disabled: busy || !documentId }))),
+      error && h('p', { role: 'alert', className: 'jd-error' }, error),
+      notice && h('p', { role: 'status', className: 'jd-notice' }, notice),
+      !documentId && h('p', { className: 'jd-muted' }, '打开文书后显示要素侧栏。'),
+      documentId && !items.length && h('p', { className: 'jd-muted' }, '当前版本还没有登记要素。'),
+      items.map(row => h('article', { className: 'jd-change', key: row.id, 'data-doc-element': row.id },
+        h('div', { className: 'jd-change-meta' },
+          h('strong', null, (row.elementKey || '(无键)') + ' #' + row.id),
+          h('span', null, 'r' + row.revision + (row.originRevision !== row.revision ? '（原 r' + row.originRevision + '）' : '')
+            + (row.needsReview ? ' · 待复核' : '') + (row.confirmed ? ' · 已确认(' + row.confirmedBy + ')' : ' · 未确认'))),
+        h('p', { className: 'jd-cr-row' },
+          h('input', { type: 'text', value: values[row.id] ?? row.value, 'aria-label': '要素值 ' + row.id, style: { width: 260 }, onChange: e => setValues(state => ({ ...state, [row.id]: e.target.value })) }),
+          button('保存值', () => upsert({ elementId: row.id, value: values[row.id] ?? row.value }, el => '要素 ' + el.id + ' 值已保存（ID 与证据关系不变）'), { disabled: busy }),
+          row.confirmed
+            ? button('撤销确认', () => upsert({ elementId: row.id, confirmed: false }, () => '要素 ' + row.id + ' 已撤销确认'), { disabled: busy })
+            : button('确认', () => upsert({ elementId: row.id, confirmed: true, confirmedBy: actor }, el => '要素 ' + el.id + ' 已由 ' + actor + ' 确认'), { disabled: busy }),
+          button('定位原文', () => locate(row), { disabled: busy })),
+        row.aiExcerpt && h('p', { className: 'jd-muted', 'data-ai-excerpt': row.id }, '模型摘录（不视为已证明）：' + row.aiExcerpt.slice(0, 120)),
+        h('div', null,
+          (row.sources || []).length ? row.sources.map(source => h('div', { className: 'jd-cr-row', key: source.id, 'data-element-source': source.id },
+            h('span', null, '证据 ' + (source.evId || '(无ev)') + ' · ' + (source.fid ? 'FID ' + source.fid : '无FID') + (source.page ? ' · 第 ' + source.page + ' 页' : '')
+              + (source.purpose ? ' · ' + source.purpose : '') + (source.confirmedBy ? ' · 已核(' + source.confirmedBy + ')' : '')),
+            button('定位证据', () => openEvidence(row, source), { disabled: busy })))
+            : h('p', { className: 'jd-muted' }, '尚未绑定证据。')),
+        h('div', { className: 'jd-cr-row' },
+          h('input', { type: 'text', placeholder: '证据 ev_ID', 'aria-label': '绑定ev ' + row.id, style: { width: 110 }, value: binds[row.id]?.evId ?? '', onChange: e => setBinds(state => ({ ...state, [row.id]: { ...(state[row.id] || {}), evId: e.target.value } })) }),
+          h('input', { type: 'text', placeholder: '材料 FID', 'aria-label': '绑定FID ' + row.id, style: { width: 130 }, value: binds[row.id]?.fid ?? '', onChange: e => setBinds(state => ({ ...state, [row.id]: { ...(state[row.id] || {}), fid: e.target.value } })) }),
+          h('input', { type: 'number', min: 1, placeholder: '页', 'aria-label': '绑定页 ' + row.id, style: { width: 64 }, value: binds[row.id]?.page ?? '', onChange: e => setBinds(state => ({ ...state, [row.id]: { ...(state[row.id] || {}), page: Number(e.target.value) || undefined } })) }),
+          h('input', { type: 'text', placeholder: '证明目的', 'aria-label': '绑定目的 ' + row.id, style: { width: 160 }, value: binds[row.id]?.purpose ?? '', onChange: e => setBinds(state => ({ ...state, [row.id]: { ...(state[row.id] || {}), purpose: e.target.value } })) }),
+          button('绑定证据', () => upsert({ elementId: row.id, sources: [binds[row.id] || {}] }, el => '要素 ' + el.id + ' 现有 ' + el.sourceCount + ' 条证据来源'), { disabled: busy }),
+          row.sources?.length ? button('换版复核清零', () => upsert({ elementId: row.id }, () => '要素 ' + row.id + ' 已回当前版本（待复核清除）'), { disabled: busy }) : null))))
+  }
   function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplication, selectionResult, navigationTarget, pendingIntent, ackApplicationIntent, runApplicationIntent } = {}) {
     const caseId = navigationTarget?.caseId || ''
     const caseRef = useRef(caseId)
@@ -2037,6 +2244,10 @@ import {Conversion} from './conversion.js'
     const [previewForm, setPreviewForm] = useState({ model: '' }), [preview, setPreview] = useState({})
     const [sourceForm, setSourceForm] = useState({ id: '', quote: '' }), [sourceResult, setSourceResult] = useState(null), [sourceVerification, setSourceVerification] = useState(null)
     const [downloadAs, setDownloadAs] = useState('')
+    // P07-W14（K0504）：归入案件——目标案件留空（取消选择）不写案号；新原件走现
+    // /import 带 caseId，已有文书先保存再 /documents/update 仅改 case_id（附件不动）。
+    const [assignCase, setAssignCase] = useState(''), [assignCandidates, setAssignCandidates] = useState([])
+    const assignInput = useRef(null), assignFileInput = useRef(null)
     // P02-W10：提案服务面板（待建议/待重核）+ HTML 净化预览（只进侧栏，不写原件）。
     const [serviceProposals, setServiceProposals] = useState([]), [htmlPreview, setHtmlPreview] = useState(null)
     // P03-W02：结构提案区（structural-list 轮询）+ 双版本比较（按次可取消 worker 预览）。
@@ -2177,6 +2388,31 @@ import {Conversion} from './conversion.js'
       await refresh()
     })
     const refreshStaged = async () => { const result = await api('templates/stage'); if (alive.current) setStaged(result.items || []) }
+    // P07-W14（K0504）：归案候选案件列表（现案件选择上下文 workbench/cases，按需加载）。
+    const loadAssignCandidates = () => { if (!assignCandidates.length) apiCases('workbench/cases?limit=50').then(result => { if (alive.current) setAssignCandidates(result.cases || []) }).catch(() => { /* 无案件域时保持手输 */ }) }
+    const assignCurrent = () => act(async () => {
+      const target = assignCase.trim()
+      if (!target) throw new Error('未选择目标案件：取消选择不写案号')
+      const entry = documentRef.current
+      if (!entry) throw new Error('先打开要归案的文书')
+      if (dirtyRef.current) await save()
+      if (entry.case_id === target) {
+        setNotice('文书 ' + entry.id + ' 已属案件 ' + target + '：重复归案不新增文书行、不改旧版附件')
+        return
+      }
+      const result = await api('documents/update', { id: entry.id, case_id: target })
+      setNotice('已归入案件 ' + target + '：文书 ' + (result.document?.id || entry.id) + ' 仅改 case_id，原件与旧版附件未动')
+      await refresh()
+      await open(entry.id, true, undefined, '已归入案件 ' + target)
+    })
+    const importAssign = file => act(async () => {
+      const target = assignCase.trim()
+      if (!target) throw new Error('未选择目标案件：取消选择不写案号')
+      const result = await api('docx/import', { filename: file.name, caseId: target, contentBase64: toBase64(new Uint8Array(await file.arrayBuffer())) })
+      setNotice('新原件已归入案件 ' + target + '：文书 ' + result.document.id + '（回执 caseId=' + (result.document.case_id || target) + '）')
+      await refresh()
+      await open(result.document.id, false, undefined, '新原件已归入案件 ' + target)
+    })
     const refreshTemplates = async () => { const result = await api('state'); if (alive.current) setTemplates(result.templates || []) }
     const refreshOffice = async () => { const result = await api('templates/libreoffice'); if (alive.current) setOffice(result) }
     const changed = () => { changeSequence.current++; dirtyRef.current = true; if (alive.current) setDirty(true); if (idleSave.current) idleSave.current.reset(); scheduleSalvage() }
@@ -3712,8 +3948,17 @@ import {Conversion} from './conversion.js'
         button('对抗评估', () => setShowAdversarial(value => !value), { 'aria-pressed': showAdversarial, disabled: busy || !current }),
         // P09-W05：PPTX 方法入口（A0945）与选区冻结/发聊天附件（A0100）
         button('PPTX 方法', () => setShowPptxMethod(value => !value), { 'aria-pressed': showPptxMethod }),
-        button('冻结选区并发送', () => freezeSelectionAndAttach(), { disabled: busy || !current }))),
+        button('冻结选区并发送', () => freezeSelectionAndAttach(), { disabled: busy || !current }),
+        // P07-W14（K0504）：归入案件——选现存案件后：新原件「导入并归案」（/import 带
+        // caseId）；已开文书「归入当前文书」（先保存再 /documents/update 仅改 case_id）。
+        // 目标案件留空（取消选择）两个动作都拒绝写入，不写案号。
+        h('input', { type: 'text', value: assignCase, list: 'jd-assign-cases', placeholder: '目标案件 ID（留空=不归案）', 'aria-label': '归案目标案件', style: { width: 170 }, onFocus: loadAssignCandidates, onChange: event => setAssignCase(event.target.value) }),
+        h('datalist', { id: 'jd-assign-cases' }, assignCandidates.map(row => h('option', { key: row.id, value: row.id }, row.title || row.name || ''))),
+        button('归入当前文书', () => assignCurrent(), { disabled: busy || !current }),
+        button('导入并归案', () => assignFileInput.current.click(), { disabled: busy }))),
       h('input', { type: 'file', accept: '.docx', ref: compareInput, hidden: true, onChange: event => { const file = event.target.files[0]; if (file) runCompare(file); event.target.value = '' } }),
+      // P07-W14（K0504）：新原件导入并归案（先核目标案件，再走现 /import 带 caseId）。
+      h('input', { type: 'file', accept: '.docx,.doc', ref: assignFileInput, hidden: true, onChange: event => { const file = event.target.files[0]; if (file) importAssign(file); event.target.value = '' } }),
       // P03-W50：格式规范化参考件选择（选件即预览对齐目标→确认调 /format/reference）。
       h('input', { type: 'file', accept: '.docx', ref: refFormatInput, hidden: true, onChange: event => { const file = event.target.files[0]; if (file) runReferenceFormat(file); event.target.value = '' } }),
       h('input', { type: 'file', accept: '.doc,.docx,.xlsx,.pptx', ref: fileInput, hidden: true, onChange: event => { const file = event.target.files[0]; if (file) act(async () => {
@@ -3889,6 +4134,10 @@ import {Conversion} from './conversion.js'
             ? h('p', { className: 'jd-muted' }, '该注没有关联区域图。')
             : h('div', null, h('img', { src: ann.region.url, alt: '标注区域图' }), h('p', { className: 'jd-muted' }, regionLocator(ann.region.source)))),
         h(AnnotationRelationsPanel, { api, documentId: current?.id || documentRef.current?.id || '', revision: current?.revision, annotations: ann.items }),
+        // P07-W14（A0385/A0372/A0391）：token-span 标注侧车（读写 spans 接口/深链与外链/逐注审决）。
+        h(AnnotationSpansPanel, { key: 'p07-w14-spans-' + (current?.id || 'none'), api, documentId: current?.id || '', revision: current?.revision, editorNative: editor.current?.nativeApi, onOpenDocument: id => open(id, true) }),
+        // P07-W14（A0962）：文书要素侧栏（值/AI 摘录/来源/确认/定位 + 证据 FID/页跳转）。
+        h(DocElementsPanel, { key: 'p07-w14-elements-' + (current?.id || 'none'), api, documentId: current?.id || '', current, editorNative: editor.current?.nativeApi, onNavigateApplication, caseId }),
         current && h(RedactCopyPanel, { key: 'p10-w08-redact', api, current }),
         h('h2', null, '用户注 ', h('span', null, ann.items.length)),
         !ann.items.length && h('p', { className: 'jd-muted' }, '当前文书还没有用户注。'),

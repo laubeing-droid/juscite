@@ -234,3 +234,14 @@ legacy_office_worker.py 在既有转换器上加入独立配置目录、显式�
   逐件连续编号；逐件输出 `{sourceFid, revision, sourcePage, bates, outPath}` 清单；坏 PDF/同名输出/
   任一文档失败回逐件命名错误（partial/error，不冒充全成功）；源件不覆盖、输出在受控目录；产物 PDF 嵌
   NotoSansSC。逐件编号用固定号段占用（同输入同参数重跑全部命中同名碰撞）。不新造 PDF 引擎或服务。
+
+## scripts/docx_worker.py 的 OOXML 有界预检（P07-W14 改动段，2026-12-20）
+
+- 来源：legal-sidecar（Apache-2.0；`竞品情报工作区/产品/juscite线/2-观察/legal-sidecar/20261206_克隆` 在档）
+  `src/legal-sidecar/source_adapters.py` 的 `_validate_archive_inventory`/`_xml` 两函数就近复制并收口到
+  本 worker 输入外边界（主入口 parse_args 后、打开 zip 前）：完整 ZIP inventory（重复成员/路径穿越/
+  符号链接/加密/名称非法/单体或累计解压超限/超压缩比）与全部 XML/rels 有界解析（体积/DTD/实体/
+  节点数/深度）分别具名拒绝；只读不改原件；上限固定真实值只在这一处（与 A0178 压缩包边界合一，
+  不层层加验）。defusedxml==0.7.1 固定入本目录 requirements.txt（同 Office 离线 CP311 staging；
+  现有 python-docx/lxml 不动）；环境未装配时以标准库 ET + 显式 DTD/实体拒绝兜底（仍具名拒 DTD，
+  不放宽）。本文件原有 `--engine`（P03 DOCS-TEMPLATE-BATCH-01）等改动原样保留。

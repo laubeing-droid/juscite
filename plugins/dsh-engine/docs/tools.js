@@ -1219,6 +1219,114 @@ export function findChronicleSkillRoot() {
   return undefined
 }
 
+/** P07-W14（A1157）：定位随包 viz-trial-confrontation-master 技能根（与 documentSkillRoot 同候选序）。 */
+export function findTrialMatrixSkillRoot() {
+  const own = documentSkillRoot()
+  const roots = own ? [dirname(own), ...candidateSkillRoots()] : candidateSkillRoots()
+  for (const root of roots) {
+    if (root && existsSync(join(root, 'viz-trial-confrontation-master', 'scripts', 'build_matrix.py'))) return root
+  }
+  return undefined
+}
+
+const TRIAL_MATRIX_FORMATS = new Set(['xlsx', 'check'])
+
+/**
+ * P07-W14（A1157）导出桥：消费 cases 已存 trial 快照 JSON 与格式选择，用现
+ * runProcess/findPython 执行随包 viz-trial-confrontation-master 的 build_matrix.py
+ * （白名单只加这一个生成脚本；check_claims.py 只做校验）；路径/输出限定在本次受控
+ * 导出目录 exportRoot/trial-matrix/<workId>/ 内。按选中格式分别执行/校验，缺某库
+ * 只失败该格式；业务失败直接具名不吞；取消即停并清掉未成半份的目录。
+ */
+export async function executeTrialMatrixExport(input = {}, { signal, exportRoot, timeoutMs } = {}) {
+  const matrix = input.matrix ?? input.snapshot ?? input.casefile
+  if (!matrix || typeof matrix !== 'object' || Array.isArray(matrix) || !Array.isArray(matrix.parts)) {
+    throw Object.assign(new Error('需要 cases 已存 trial 快照 JSON（matrix 对象，含 parts）'), { docsStatus: 400, code: 'trial_matrix_invalid' })
+  }
+  let serialized
+  try { serialized = JSON.stringify(matrix) } catch { throw Object.assign(new Error('trial 快照无法序列化'), { docsStatus: 400, code: 'trial_matrix_invalid' }) }
+  if (Buffer.byteLength(serialized, 'utf8') > 4 * 1024 * 1024) {
+    throw Object.assign(new Error('trial 快照超过 4MiB 上限'), { docsStatus: 413, code: 'trial_matrix_too_large' })
+  }
+  const requested = input.formats === undefined ? ['xlsx']
+    : (Array.isArray(input.formats) ? input.formats : String(input.formats).split(','))
+  const formats = [...new Set(requested.map((value) => String(value).trim().toLowerCase()).filter(Boolean))]
+  const picked = formats.length ? formats : ['xlsx']
+  for (const format of picked) {
+    if (!TRIAL_MATRIX_FORMATS.has(format)) {
+      throw Object.assign(new Error(`不支持的导出格式：${format}（仅 xlsx/check）`), { docsStatus: 400, code: 'trial_matrix_format_invalid' })
+    }
+  }
+  if (!exportRoot) throw Object.assign(new Error('受控导出目录 exportsDir 未接线'), { docsStatus: 503, code: 'trial_export_root_missing' })
+  const skill = findTrialMatrixSkillRoot()
+  if (!skill) throw Object.assign(new Error('viz-trial-confrontation-master 技能不可用（build_matrix.py 缺失）'), { docsStatus: 503, code: 'trial_matrix_skill_missing' })
+  const workId = `tm-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+  const workDir = join(resolve(exportRoot), 'trial-matrix', workId)
+  mkdirSync(workDir, { recursive: true })
+  const inputPath = join(workDir, 'trial-matrix.json')
+  writeFileSync(inputPath, serialized, 'utf8')
+  const outName = input.filename && String(input.filename).toLowerCase().endsWith('.xlsx')
+    ? String(input.filename).replace(/[\\/:*?"<>|]/g, '_') : '庭审对抗分析表.xlsx'
+  const outputPath = join(workDir, outName)
+  const cancelled = () => {
+    rmSync(workDir, { recursive: true, force: true })
+    const error = new Error('庭审对抗分析表导出已取消（未留半份 XLSX）')
+    error.docsStatus = 499; error.code = 'trial_matrix_cancelled'
+    return error
+  }
+  let python
+  const guard = async () => {
+    if (signal?.aborted) throw cancelled()
+    if (python === undefined) python = await findPython(skill, signal)
+    if (signal?.aborted) throw cancelled()
+    return python
+  }
+  const results = []
+  try {
+    for (const format of picked) {
+      const py = await guard()
+      if (!py) {
+        results.push({ format, ok: false, status: 'error', code: 'office_python_unavailable', error: 'Office Python 无法启动，请修复 Juscite 安装' })
+        continue
+      }
+      if (format === 'check') {
+        const run = await runProcess(py.command, [...py.prefix, join(skill, 'viz-trial-confrontation-master', 'scripts', 'check_claims.py'), inputPath],
+          workDir, timeoutMs ?? WORKER_TIMEOUT_MS, { ...py.env, PYTHONUTF8: '1' }, signal)
+        if (signal?.aborted) throw cancelled()
+        const detail = `${run.stdout || ''}\n${run.stderr || ''}`.trim()
+        const ok = !run.error && run.exitCode === 0
+        results.push({ format, ok, status: ok ? 'ok' : 'error', ...(ok ? {} : { code: 'check_claims_failed', error: run.error || detail.slice(-1200) }),
+          summary: detail.split(/\r?\n/).filter(Boolean).slice(-3).join(' / ') })
+        continue
+      }
+      const run = await runProcess(py.command, [...py.prefix, join(skill, 'viz-trial-confrontation-master', 'scripts', 'build_matrix.py'), inputPath, outputPath],
+        workDir, timeoutMs ?? WORKER_TIMEOUT_MS, { ...py.env, PYTHONUTF8: '1' }, signal)
+      if (signal?.aborted) throw cancelled()
+      const detail = `${run.stderr || ''}${run.stdout ? '\n' + run.stdout : ''}`.trim()
+      if (run.error || run.exitCode !== 0 || !existsSync(outputPath)) {
+        const missing = /缺少 Python 包\s+openpyxl|ModuleNotFoundError.*openpyxl/i.test(detail)
+        results.push({ format, ok: false, status: 'error', code: missing ? 'missing_dependency' : 'build_matrix_failed',
+          error: run.error || detail.slice(-1200) || 'build_matrix 未产出 XLSX' })
+        continue
+      }
+      const bytes = readFileSync(outputPath)
+      if (bytes.length < 4 || bytes[0] !== 0x50 || bytes[1] !== 0x4b) {
+        results.push({ format, ok: false, status: 'error', code: 'build_matrix_failed', error: 'build_matrix 产物不是有效 XLSX（缺 PK 头）' })
+        continue
+      }
+      results.push({ format, ok: true, status: 'ok', filename: outName, path: outputPath, bytes: bytes.length,
+        download: `/trial-matrix-download?file=${encodeURIComponent(workId + '/' + outName)}` })
+    }
+    if (signal?.aborted) throw cancelled()
+    if (!results.some((row) => row.ok)) rmSync(workDir, { recursive: true, force: true })
+    return { ok: results.some((row) => row.ok), results, workId, formats: picked }
+  } catch (error) {
+    if (error?.code === 'trial_matrix_cancelled') throw error
+    if (signal?.aborted) throw cancelled()
+    throw error
+  }
+}
+
 /**
  * P06-W52（A1156/A0793/A0946）：母表导出——casefile JSON 经 viz-chronicle-master
  * 白名单脚本 to_render.py → build_xlsx.py → cache_formulas.py，直写 OOXML 缓存值，

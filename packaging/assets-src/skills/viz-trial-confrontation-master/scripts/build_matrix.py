@@ -62,6 +62,26 @@ COLS = [("编号",S),("要件名",M),("法院审理标准",L),("要件属性",M)
 
 PROC_LABEL = (("jurisdiction","管辖"), ("parties","主体"), ("res_judicata","重复起诉"))
 
+def _breakdown_text(b, ctype=""):
+    """诉请构成明细的一行文字：带币种分值/原文优先；非金钱实物保留数量原文，不称「元」。"""
+    if b.get("amount_text") is not None:
+        amount=str(b.get("amount_text"))
+    elif b.get("amount_display") is not None:
+        amount=str(b.get("amount_display"))
+    elif b.get("quantity") is not None:
+        amount=str(b.get("quantity"))
+    elif b.get("amount") is not None:
+        currency=str(b.get("currency") or b.get("unit") or "").strip()
+        if currency: amount=f'{b.get("amount")} {currency}'
+        elif ctype in ("给付实物",): amount=str(b.get("amount"))
+        else: amount=f'{b.get("amount")} 元'
+    else:
+        amount=""
+    currency=str(b.get("currency") or b.get("unit") or "").strip()
+    if b.get("amount_text") is None and b.get("amount_display") is None and currency and currency not in amount:
+        amount=(amount+" "+currency).strip()
+    return f'{b.get("item")} {amount}（{b.get("basis")}）'.replace("  （","（")
+
 def _procedural(p):
     """程序站三项分列的是数据结构，交付面要的是中文。
     把对象原样拼进字符串会在表里印出一行 Python 字面量——律师看的东西里不该有代码。"""
@@ -98,6 +118,10 @@ def rich(t, sz=10.5, bold=False, color=None):
 def put(ws,r,c,v,*,sz=10.5,bold=False,fill=None,halign="left",color=None,note=None,font=None,border=None):
     cell=ws.cell(row=r,column=c)
     cell.value = rich(v,sz,bold,color) if isinstance(v,str) else v
+    # P07-W14（A1157）：原文含 = 的内容一律作文字写入（数学核对由现 calc 精确分值回填），
+    # 不让 Excel 把 =SUM(1,2) 之类的原文当公式执行/吞掉。
+    if isinstance(cell.value,str) and cell.value.lstrip().startswith('='):
+        cell.data_type='s'
     cell.font = Font(name=font or font_for(v), size=sz, bold=bold, color=color)
     cell.alignment = Alignment(vertical="center", wrap_text=True, horizontal=halign)
     if fill: cell.fill=fill
@@ -116,8 +140,10 @@ def build(src,dst):
     SEC, BODY = 12, 10.5
 
     r=1
-    def band(txt, sz=BODY, bold=False, h=30, border=None, muted=False):
+    generated=set()   # P07-W14：仅「生成标签」坐标（列头/固定分节标题）；业务原文不受字面量扫描误拦
+    def band(txt, sz=BODY, bold=False, h=30, border=None, muted=False, generated_label=False):
         nonlocal r
+        if generated_label: generated.add(f"A{r}")
         put(ws,r,1,txt,sz=sz,bold=bold,
             color=(INK if bold else (MUTED if muted else None)),border=border)
         for j in range(2,N+1): put(ws,r,j,"",border=border)
@@ -129,20 +155,22 @@ def build(src,dst):
 
     # 节序按办案顺序：先看要什么（诉请），再看怎么打（要件与攻防），
     # 程序与材料是辅助，放最后。这样冻结到列头时，冻住的只有诉请那几行。
-    band("一、诉请固定", sz=SEC, bold=True, h=24, border=BORD_S)
+    band("一、诉请固定", sz=SEC, bold=True, h=24, border=BORD_S, generated_label=True)
     for c in D.get("claims",[]):
         body=f'{c["id"]}　【{c.get("type")}】　'+"　｜　".join(
             f'{k}：{v}' for k,v in (c.get("fields") or {}).items())
         if c.get("breakdown"):
-            body+="\n构成明细：" + "；".join(
-                f'{b.get("item")} {b.get("amount")} 元（{b.get("basis")}）' for b in c["breakdown"])
+            # P07-W14（A1157）：明细金额优先消费 cases 已由现 calc 核好的带币种分值
+            # （amount_text/amount_display/currency）；非金额实物保留数量原文，不称「元」。
+            body+="\n构成明细：" + "；".join(_breakdown_text(b, c.get("type") or "") for b in c["breakdown"])
         if c.get("boundary"):
             body+="\n适用边界："+c["boundary"]
         band(body, h=76 if c.get("boundary") else 50)
 
-    band("二、要件与攻防", sz=SEC, bold=True, h=24, border=BORD_S)
+    band("二、要件与攻防", sz=SEC, bold=True, h=24, border=BORD_S, generated_label=True)
     HR=r
     for j,(h,w) in enumerate(COLS,1):
+        generated.add(f"{get_column_letter(j)}{HR}")
         put(ws,HR,j,h,sz=BODY,bold=True,halign="center",color=INK,border=BORD_H)
         ws.column_dimensions[get_column_letter(j)].width=w
     ws.row_dimensions[HR].height=44
@@ -195,7 +223,7 @@ def build(src,dst):
     ws.auto_filter.ref=f"A{HR}:{last}{r-1}"
 
     # 三、案件与程序：程序站与材料范围是辅助，放最后，表头才不会占掉半屏
-    band("三、案件与程序", sz=SEC, bold=True, h=24, border=BORD_S)
+    band("三、案件与程序", sz=SEC, bold=True, h=24, border=BORD_S, generated_label=True)
     band(_procedural(D["case"].get("procedural")), h=86)
     band(f'初步研判：{D["case"]["triage"]}', h=62)
     ca=D["case"].get("counterattacks") or []
@@ -210,15 +238,17 @@ def build(src,dst):
              +(f"\n{sc['note']}" if sc.get("note") else ""), h=54)
     band("读法：加粗压淡线的整行为一个争点板块；其下一行为该板块的请求权基础与定性风险；"
          "再下为逐个构成要件。编号标红者为决定性要件。抗辩性质的归类理由见单元格批注。",
-         h=32, muted=True)
+         h=32, muted=True, generated_label=True)
 
     wb.save(dst)
     _preserve_space(dst)
-    corner = _corner_quotes(dst)
-    assert not corner, (f"表里出现直角引号：{corner[:2]}。"
-                        f"「」不是大陆法律文书的写法，正文里一处都不许有")
-    leak = _leaked_literals(dst)
-    assert not leak, (f"交付面漏出了数据结构：{leak[:2]}。"
+    # P07-W14（A1157）：直角引号与 Python 字面量扫描限定为生成标签/非业务元数据——
+    # 业务原文逐字不改、正文不截断（「」、None/True/False 出现在原引文里不误拒）。
+    corner = _corner_quotes(dst, generated)
+    assert not corner, (f"生成标签里出现直角引号：{corner[:2]}。"
+                        f"「」不是大陆法律文书的写法，标签里一处都不许有")
+    leak = _leaked_literals(dst, generated)
+    assert not leak, (f"生成标签漏出了数据结构：{leak[:2]}。"
                       f"律师看的东西里不该有 Python 字面量——把对象渲染成中文再写进单元格")
     hot = _count_red(dst)
     assert hot <= MAX_RED, (f"红用超了：母表里有 {hot} 处深红，上限 {MAX_RED}。"
@@ -227,27 +257,32 @@ def build(src,dst):
     print(f"  母表：{dst}（{N} 列，{r-HR-1} 行内容；深红 {hot} 处，上限 {MAX_RED}）")
 
 
-def _corner_quotes(path):
-    """扫产物找直角引号。数据里带进来的也算——判据读产物，不读源码。"""
+def _corner_quotes(path, generated=None):
+    """扫产物找直角引号；generated 给定则只扫生成标签（业务原文里的「」逐字保留）。"""
     import openpyxl
     out = []
     for ws in openpyxl.load_workbook(path).worksheets:
         for row in ws.iter_rows():
             for c in row:
+                if generated is not None and c.coordinate not in generated:
+                    continue
                 if isinstance(c.value, str) and ("「" in c.value or "」" in c.value):
                     out.append((c.coordinate, c.value[:34]))
     return out
 
 
-def _leaked_literals(path):
-    """扫产物找 Python 字面量。程序站改成三项分列的字段后，出表那边没跟着改，
-    直接把 dict 拼进了字符串，表里于是印出一行 {'jurisdiction': '...'}。"""
+def _leaked_literals(path, generated=None):
+    """扫产物找 Python 字面量（只限生成标签，业务原文不误拦）。程序站改成三项分列的
+    字段后，出表那边没跟着改，直接把 dict 拼进了字符串，表里于是印出一行
+    {'jurisdiction': '...'}。"""
     import openpyxl, re
     pat = re.compile(r"\{'|': '|\[\{|None\b|\bTrue\b|\bFalse\b")
     out = []
     for ws in openpyxl.load_workbook(path).worksheets:
       for row in ws.iter_rows():
         for c in row:
+            if generated is not None and c.coordinate not in generated:
+                continue
             if isinstance(c.value, str) and pat.search(c.value):
                 out.append((c.coordinate, c.value[:40]))
     return out

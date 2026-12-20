@@ -471,10 +471,13 @@ def main():
         merged_text = '\n\n'.join(page['text'] for page in page_results if page['text'])
         return {'ok': True, 'text': merged_text, 'engine': result.engine,
                 'pages': len(selected_pages), 'pages_detail': page_results,
-                'pages_structure': result.pages, 'parser_version': parserVersion(result)}
+                'pages_structure': result.pages, 'pages_payload': result.pages,
+                'parser_version': parserVersion(result)}
     # P01-W13 结构层：OCR 文本主流程不动，仅追加 pages/blocks 坐标原样透传与解析版本标注。
+    # P07-W14（A0385）：同页级结构以 pages_payload 别名透传（页尺寸/旋转 + token/blocks），
+    # 不改 pages 数量字段与 OCR 引擎。
     return {'ok': True, 'text': result.text, 'engine': result.engine, 'pages': len(result.pages) or 1,
-            'pages_structure': result.pages, 'parser_version': parserVersion(result)}
+            'pages_structure': result.pages, 'pages_payload': result.pages, 'parser_version': parserVersion(result)}
 
 
 try:

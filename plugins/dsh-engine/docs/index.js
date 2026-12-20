@@ -65,7 +65,7 @@ import { createShelfService, mountShelfFace } from './shelf.js'
 // 文书域搬迁（同票）：runtime 执行器 B3-3 三文书工具承接面（EXACT-NAME 出线；
 // resolve_legal_document_template/request_document_preferences/
 // document_skill_execute；第四件 request_office_fallback 不属本票留在执行器）。
-import { registerDocTools, documentSkillExecute, runChronicleScript, documentSkillEnvironment } from './tools.js'
+import { registerDocTools, documentSkillExecute, runChronicleScript, documentSkillEnvironment, executeTrialMatrixExport } from './tools.js'
 // P13-W153（G021）：文书审查任务级模型偏好（docs 同库小表；review.matrix/review.report）。
 import { executeDocsReview, extractJudgment, registerReviewTools, createReviewModelPreferences } from './review.js'
 import {mountPdfTools} from './pdf-tools.js'
@@ -113,7 +113,7 @@ import { mountOcrPipeline } from './ocr-pipeline.js'
 // {list,create,region-image} 路由与 annotation_region_image 模型工具。
 import { createActionsService } from './actions.js'
 import { completeTurn } from './upstream/juscite/pi-adapter.js'
-import { mountAnnotations, createAnnotationsService, annotationRelations, createOutlineIngest } from './annotations.js'
+import { mountAnnotations, createAnnotationsService, annotationRelations, createOutlineIngest, createAnnotationSpans } from './annotations.js'
 // P03-W13：外部编辑受管副本会话（A0535）+ WOPI 可选适配（A0567，默认不挂）。
 import { createExternalEditService } from './external-edit.js'
 import { createWopiService } from './wopi.js'
@@ -5704,6 +5704,13 @@ export function apply(ctx, config) {
   apiRoute('/annotations/carry', ['POST'], async request => json(annotations.carryVersion(await request.json())))
   apiRoute('/annotations/propose', ['POST'], async request => json(annotations.propose(await request.json())))
   apiRoute('/annotations/decisions', ['GET', 'HEAD'], async request => json(annotations.humanAnnotations(Object.fromEntries(new URL(request.url).searchParams))))
+  // P07-W14（A0385/A0372/A0391）：token-span 多页标注、链接边界校验与版本审决（同 docs DB）。
+  const annotationSpans = createAnnotationSpans({ db, docs })
+  docs.annotationSpans = annotationSpans
+  apiRoute('/annotations/spans/list', ['GET', 'HEAD'], async request => json(annotationSpans.listAnnotations(Object.fromEntries(new URL(request.url).searchParams))))
+  apiRoute('/annotations/spans/create', ['POST'], async request => json(annotationSpans.createAnnotation((await request.json()) ?? {})))
+  apiRoute('/annotations/spans/review', ['POST'], async request => json(annotationSpans.reviewDecision((await request.json()) ?? {})))
+  apiRoute('/annotations/spans/reviews', ['GET', 'HEAD'], async request => json(annotationSpans.reviewLog(Object.fromEntries(new URL(request.url).searchParams))))
   apiRoute('/lock', ['POST'], async request => json(docxService.lockDocument(await request.json())))
   apiRoute('/unlock', ['POST'], async request => json(docxService.unlockDocument(await request.json())))
   // P03-W13（A0567）：WOPI 可选适配——config.wopiEnabled 显式为真才创建并挂载
@@ -6959,6 +6966,39 @@ export function apply(ctx, config) {
     } finally {
       rmSync(directory, { recursive: true, force: true })
     }
+  })
+
+  // ── P07-W14（A1157）：17 列庭审对抗分析表导出——接收 cases 已存 trial 快照 JSON 与
+  // 格式选择，调 executeTrialMatrixExport（现 runProcess/findPython + build_matrix.py），
+  // 返回逐格式结果与受控下载句柄；复用现认证与 exports 受控目录，不建第二 DB/模板/模型。
+  apiRoute('/trial-matrix-export', ['POST'], async request => {
+    const body = (await request.json()) ?? {}
+    try {
+      const result = await executeTrialMatrixExport(body, { signal: request.signal, exportRoot: docs.exportRoot() })
+      return json({ ...result, ok: result.ok !== false })
+    } catch (error) {
+      const status = Number(error?.docsStatus) || 400
+      const named = error?.reasonCode || error?.code
+      return json({ ok: false, code: error?.code || 'trial_matrix_export_failed', ...(named ? { reason_code: String(named) } : {}), error: error instanceof Error ? error.message : String(error) }, status)
+    }
+  })
+  apiRoute('/trial-matrix-download', ['GET', 'HEAD'], async request => {
+    const url = new URL(request.url)
+    const file = str(url.searchParams.get('file') ?? '')
+    const root = resolve(join(docs.exportRoot(), 'trial-matrix'))
+    const target = resolve(root, file)
+    if (file === '' || target === root || !target.startsWith(root + sep) || !existsSync(target)) throw docsError('导出文件不存在', 404)
+    const bytes = readFileSync(target)
+    const name = basename(target)
+    const ascii = name.replace(/[^\x20-\x7e]/g, '_').replace(/"/g, "'")
+    return new Response(bytes, {
+      status: 200,
+      headers: {
+        'content-type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'content-disposition': `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`,
+        'cache-control': 'no-store',
+      },
+    })
   })
 
   // ── P09-W05（A0792/A0414/A0100）：呈报简表构建/导出/产物清单 ──

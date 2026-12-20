@@ -12,6 +12,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -5024,6 +5025,135 @@ def cmd_assemble_blocks(args: argparse.Namespace) -> None:
         fail(f"assemble_blocks_failed: {type(exc).__name__}", operation="assemble_blocks")
 
 
+# ── P07-W14（K0426）：OOXML 有界抽取预检 ─────────────────────────────────────
+# 原 legal-sidecar source_adapters._validate_archive_inventory/_xml（legal-sidecar
+# src/legal-sidecar/source_adapters.py:1602-1654，见 PROVENANCE.md P07-W14 节）就近复制
+# 并收口到本 worker 的输入外边界：固定上限只在这里一处（与 A0178 压缩包边界共用
+# 同一组数值口径）；DOCX 读取前完整 ZIP inventory + XML 预算，全部只读不改原件，
+# 每类违规具名 code。defusedxml==0.7.1 随 Office 离线依赖（requirements.txt）；
+# 环境尚未装配该包时以标准库 ET + 显式 DTD/实体拒绝兜底（仍具名拒 DTD，不放宽）。
+_MAX_ARCHIVE_MEMBERS = 20_000
+_MAX_ARCHIVE_MEMBER_BYTES = 64 * 1024 * 1024
+_MAX_ARCHIVE_EXPANDED_BYTES = 512 * 1024 * 1024
+_MAX_COMPRESSION_RATIO = 200
+_MAX_XML_NODES = 500_000
+_MAX_XML_DEPTH = 256
+
+
+class ArchivePreflightError(Exception):
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+def _validate_archive_inventory(archive: zipfile.ZipFile, *, label: str = "DOCX") -> None:
+    """完整 ZIP inventory：重复成员/路径穿越/符号链接/加密/名称非法/单体或累计超限/超压缩比分别具名拒绝。"""
+    infos = archive.infolist()
+    if not 1 <= len(infos) <= _MAX_ARCHIVE_MEMBERS:
+        raise ArchivePreflightError("archive_member_count", f"{label}：ZIP 成员数超出上限（{len(infos)} > {_MAX_ARCHIVE_MEMBERS}）")
+    names: set[str] = set()
+    expanded_bytes = 0
+    for info in infos:
+        name = info.filename
+        mode = info.external_attr >> 16
+        if not name or path_is_traversal(name) or any(ord(c) < 32 or ord(c) == 127 for c in name):
+            raise ArchivePreflightError("member_path_traversal", f"{label}：ZIP 成员路径非法或越界（{name!r}）")
+        if stat.S_ISLNK(mode):
+            raise ArchivePreflightError("member_symlink", f"{label}：ZIP 含符号链接成员（{name}）")
+        if info.flag_bits & 0x1:
+            raise ArchivePreflightError("member_encrypted", f"{label}：ZIP 含加密成员（{name}）")
+        if name in names:
+            raise ArchivePreflightError("member_duplicate", f"{label}：ZIP 含重复成员（{name}）")
+        names.add(name)
+        if info.is_dir():
+            continue
+        if info.file_size > _MAX_ARCHIVE_MEMBER_BYTES:
+            raise ArchivePreflightError("member_too_large", f"{label}：ZIP 成员解压体积超限（{name}）")
+        if info.compress_size and info.file_size / info.compress_size > _MAX_COMPRESSION_RATIO:
+            raise ArchivePreflightError("member_compression_ratio", f"{label}：ZIP 成员压缩比异常（{name}）")
+        expanded_bytes += info.file_size
+        if expanded_bytes > _MAX_ARCHIVE_EXPANDED_BYTES:
+            raise ArchivePreflightError("archive_expanded_too_large", f"{label}：ZIP 累计解压体积超限（{name}）")
+
+
+def path_is_traversal(name: str) -> bool:
+    if name.startswith("/") or "\\" in name or ":" in name:
+        return True
+    return any(part in ("..", ".") for part in name.split("/"))
+
+
+def _xml_parse(payload: bytes, *, label: str) -> Any:
+    """有界 XML 解析：体积/DTD/实体/节点数/深度分别具名；只读不写。"""
+    if len(payload) > _MAX_ARCHIVE_MEMBER_BYTES:
+        raise ArchivePreflightError("xml_too_large", f"{label}：XML 部件超过字节上限")
+    try:
+        from defusedxml import ElementTree as DefusedET  # type: ignore
+        from defusedxml.common import DefusedXmlException  # type: ignore
+    except Exception:  # 环境未装配 defusedxml：标准库 ET + 显式 DTD/实体拒绝兜底
+        import xml.etree.ElementTree as ET
+        upper = payload.upper()
+        if b"<!DOCTYPE" in upper or b"<!ENTITY" in upper:
+            raise ArchivePreflightError("xml_dtd_forbidden", f"{label}：XML 含 DTD/实体声明，拒绝解析")
+        try:
+            root = ET.fromstring(payload)
+        except ET.ParseError as error:
+            raise ArchivePreflightError("xml_invalid", f"{label}：XML 无法解析（{error}）") from error
+    else:
+        try:
+            root = DefusedET.fromstring(payload)
+        except DefusedXmlException as error:
+            raise ArchivePreflightError("xml_dtd_forbidden", f"{label}：XML 含 DTD/实体/外部引用，拒绝解析") from error
+        except Exception as error:
+            raise ArchivePreflightError("xml_invalid", f"{label}：XML 无法解析（{type(error).__name__}）") from error
+    node_count = 0
+    stack = [(root, 1)]
+    while stack:
+        node, depth = stack.pop()
+        node_count += 1
+        if node_count > _MAX_XML_NODES:
+            raise ArchivePreflightError("xml_node_limit", f"{label}：XML 节点数超过上限")
+        children = list(node)
+        if children and depth >= _MAX_XML_DEPTH:
+            raise ArchivePreflightError("xml_depth_limit", f"{label}：XML 嵌套深度超过上限")
+        stack.extend((child, depth + 1) for child in children)
+    return root
+
+
+def preflight_ooxml(path: str | Path) -> None:
+    """DOCX 读取前外边界预检（只读）：ZIP inventory + 全部 XML/rels 有界解析。"""
+    target = Path(path)
+    label = target.name or str(target)
+    try:
+        with zipfile.ZipFile(target) as archive:
+            _validate_archive_inventory(archive, label=label)
+            xml_names = [n for n in archive.namelist() if n.lower().endswith((".xml", ".rels"))]
+            if "word/document.xml" not in archive.namelist():
+                raise ArchivePreflightError("archive_invalid", f"{label}：缺少 word/document.xml，不是 DOCX 包")
+            for name in xml_names:
+                _xml_parse(archive.read(name), label=f"{label}:{name}")
+    except ArchivePreflightError:
+        raise
+    except zipfile.BadZipFile as error:
+        raise ArchivePreflightError("archive_invalid", f"{label}：不是有效 ZIP/DOCX 容器") from error
+    except OSError as error:
+        raise ArchivePreflightError("archive_unreadable", f"{label}：无法读取（{type(error).__name__}）") from error
+
+
+def _preflight_cli_inputs(args: argparse.Namespace) -> None:
+    """主入口读 path 之后、打开 zip 之前：对 .docx 输入/参照路径跑有界预检。"""
+    candidates: list[str] = []
+    for attr in ("input", "reference"):
+        value = getattr(args, attr, None)
+        if isinstance(value, str):
+            candidates.append(value)
+        elif isinstance(value, (list, tuple)):
+            candidates.extend(str(item) for item in value if isinstance(item, str))
+    for value in candidates:
+        if value.lower().endswith(".docx") and Path(value).is_file():
+            preflight_ooxml(value)
+
+
 def main() -> None:
     # P03-W50：--selfcheck 受管环境自检（子命令解析前截获；施工单第五节检查入口）。
     if "--selfcheck" in sys.argv[1:]:
@@ -5036,6 +5166,10 @@ def main() -> None:
         rest = sys.argv[1:index] + (sys.argv[index + 2:] if catalog_path else sys.argv[index + 1:])
         sys.argv = [sys.argv[0], "evidence-catalog", "--input", catalog_path, *rest]
     args = build_parser().parse_args()
+    try:
+        _preflight_cli_inputs(args)
+    except ArchivePreflightError as error:
+        emit({"status": "error", "operation": args.command, "code": error.code, "error": error.message}, 1)
     args.func(args)
 
 

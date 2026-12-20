@@ -33,9 +33,9 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 
 const workerPath = fileURLToPath(new URL('./annotations-worker.py', import.meta.url))
 
-/** 具名失败：code 进响应体 code 字段，docsStatus 决定 HTTP 状态。 */
+/** 具名失败：code/reasonCode 进响应体（400 经 reason_code 具名透传；403/409 code 原样），docsStatus 决定 HTTP 状态。 */
 const annotationError = (code, message, status = 400) =>
-  Object.assign(new Error(message), { name: code, docsStatus: status })
+  Object.assign(new Error(message), { name: code, code, reasonCode: code, docsStatus: status })
 
 const str = (value) => (typeof value === 'string' ? value.trim() : '')
 
@@ -1205,4 +1205,387 @@ export function createOutlineIngest({ db, docs }) {
       }
     },
   }
+}
+
+/* =====================================================================
+ * P07-W14（A0385/A0372/A0391）：token-span 多页标注、链接校验与版本审决。
+ * 来源（MIT）：OpenContracts opencontractserver/annotations/models.py（Annotation
+ * 字段/分层与 OC_URL 校验边界）+ annotations/services/version_review（approve/
+ * correct/drop）。登记见 plugins/dsh-engine/PROVENANCE.md P07-W14 节。
+ * doc_annotation_spans 以 (document_id, revision, parse_version) 为键，存
+ * pages/token_indices/bounds/raw_text/link_url/parent/type/data/modalities/source/
+ * creator；屏幕像素只在前端渲染时换算，不落库。
+ * ===================================================================== */
+
+const LINK_SPACE = /[\s\u0000-\u001f\u007f]+/g
+const LINK_DENY_SCHEMES = new Set(['javascript', 'data', 'file', 'vbscript'])
+const REVIEW_DECISIONS = { accept: 'accept', approve: 'accept', correct: 'correct', reposition: 'correct', drop: 'drop', reject: 'drop' }
+
+/**
+ * 写入边界链接校验（A0372，OpenContracts OC_URL 允许表）：空白前缀 scheme、
+ * javascript:/data:/file:/vbscript: 与协议相对（// 开头）一律具名拒绝；
+ * http/https 外链按规范化 URL 记录（外链交宿主 openExternal allowlist 再核）；
+ * 站内目标转现 slot 页/实体 ID 深链 juscite://docs/slot?documentId=…&page=…&entityId=…
+ */
+export function validateLinkUrl(raw, context = {}) {
+  if (typeof raw !== 'string' || raw.trim() === '') {
+    throw annotationError('annotation_link_invalid', '链接地址不能为空', 400)
+  }
+  const trimmed = raw.trim()
+  const probe = trimmed.replace(LINK_SPACE, '')
+  if (probe.startsWith('//') || probe.startsWith('\\\\') || probe.startsWith('/\\') || probe.startsWith('\\/')) {
+    throw annotationError('annotation_link_protocol_relative', '不允许协议相对链接（// 开头）', 400)
+  }
+  const schemeMatch = /^([A-Za-z][A-Za-z0-9+.-]*):/.exec(probe)
+  if (schemeMatch) {
+    const scheme = schemeMatch[1].toLowerCase()
+    if (LINK_DENY_SCHEMES.has(scheme)) {
+      throw annotationError('annotation_link_scheme_forbidden', `不允许 ${scheme}: 链接`, 400)
+    }
+    if (scheme !== 'http' && scheme !== 'https') {
+      // 站内深链 scheme（doc:/document:/slot:/page:）放行给站内解析；其余 scheme 具名拒绝。
+      if (!/^(?:doc|document|slot|page)$/i.test(scheme)) {
+        throw annotationError('annotation_link_scheme_forbidden', `链接协议 ${scheme}: 不在允许表内（仅 http/https 与站内深链）`, 400)
+      }
+    } else {
+      let parsed
+      try { parsed = new URL(trimmed) } catch { throw annotationError('annotation_link_invalid', '链接地址格式无效', 400) }
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        throw annotationError('annotation_link_scheme_forbidden', '链接协议不在允许表内', 400)
+      }
+      return { ok: true, kind: 'external', href: parsed.href, raw: trimmed }
+    }
+  }
+  // 站内目标：doc:<id> / document:<id> / slot:<page> / /documents/<id>[#page=&entityId=]
+  let documentId = str(context.documentId ?? context.document_id)
+  let page = context.page === undefined || context.page === null ? 1 : Number(context.page)
+  let entityId = str(context.entityId ?? context.entity_id ?? context.entity)
+  const applyQuery = (query) => {
+    for (const pair of String(query ?? '').split('&')) {
+      if (!pair) continue
+      const [rawKey, rawValue = ''] = pair.split('=')
+      let key, value
+      try { key = decodeURIComponent(rawKey).toLowerCase(); value = decodeURIComponent(rawValue) } catch { continue }
+      if (key === 'page') page = Number(value)
+      else if (key === 'entityid' || key === 'entity_id' || key === 'entity') entityId = value
+    }
+  }
+  const internal = /^(?:doc|document):([^?#]+)(?:\?(.*))?$/i.exec(probe)
+  if (internal) {
+    documentId = decodeURIComponent(internal[1])
+    applyQuery(internal[2] ?? '')
+  } else if (/^(?:slot|page):/i.test(probe)) {
+    const rest = probe.replace(/^(?:slot|page):/i, '')
+    const [pagePart, queryPart] = rest.split('?')
+    page = Number(pagePart.replace(/^page=/i, ''))
+    applyQuery(queryPart ?? '')
+  } else if (probe.startsWith('/documents/')) {
+    const hashIndex = probe.indexOf('#')
+    const beforeHash = hashIndex >= 0 ? probe.slice(0, hashIndex) : probe
+    const afterHash = hashIndex >= 0 ? probe.slice(hashIndex + 1) : ''
+    const queryIndex = beforeHash.indexOf('?')
+    const pathPart = queryIndex >= 0 ? beforeHash.slice(0, queryIndex) : beforeHash
+    const queryPart = [queryIndex >= 0 ? beforeHash.slice(queryIndex + 1) : '', afterHash].filter(Boolean).join('&')
+    const id = pathPart.slice('/documents/'.length).replace(/\/+$/, '')
+    if (id) documentId = decodeURIComponent(id)
+    applyQuery(queryPart)
+  } else if (/^[#?]/.test(probe)) {
+    applyQuery(probe.slice(1))
+  } else {
+    throw annotationError('annotation_link_invalid', '链接地址不在允许表内（仅 http/https 与站内深链）', 400)
+  }
+  if (!documentId) throw annotationError('annotation_link_invalid', '站内深链缺少 documentId', 400)
+  if (!Number.isSafeInteger(page) || page < 1) throw annotationError('annotation_link_invalid', '站内深链页码无效：page 需为 1 起整数', 400)
+  let href = 'juscite://docs/slot?documentId=' + encodeURIComponent(documentId) + '&page=' + page
+    + (entityId ? '&entityId=' + encodeURIComponent(entityId) : '')
+  let target = { documentId, page, ...(entityId ? { entityId } : {}) }
+  if (context.resolveInternal === false) { /* 调用方只做校验，保留归一结果 */ }
+  return { ok: true, kind: 'internal', href, raw: trimmed, target }
+}
+
+/** token 范围/页面边界校验：pages 为正整数数组；tokenIndices 为整数或 {page,start,end}。 */
+function validSpanRange(pages, tokenIndices) {
+  for (const page of pages) if (!Number.isSafeInteger(page) || page < 1) return false
+  for (const token of tokenIndices) {
+    if (Number.isSafeInteger(token)) { if (token < 0) return false; continue }
+    if (!token || typeof token !== 'object') return false
+    if (!Number.isSafeInteger(token.page) || token.page < 1) return false
+    if (token.start !== undefined && (!Number.isSafeInteger(token.start) || token.start < 0)) return false
+    if (token.end !== undefined && (!Number.isSafeInteger(token.end) || token.end < 0)) return false
+    if (token.start !== undefined && token.end !== undefined && token.end < token.start) return false
+  }
+  return true
+}
+
+/**
+ * A0385/A0372/A0391 服务：多页 token-span 标注读写、链接写入边界校验与版本审决。
+ * @param {{ db: import('node:sqlite').DatabaseSync, docs: object }} args
+ */
+export function createAnnotationSpans({ db, docs }) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS doc_annotation_spans (
+      id TEXT PRIMARY KEY,
+      document_id TEXT NOT NULL,
+      revision INTEGER NOT NULL,
+      parse_version TEXT NOT NULL DEFAULT 'default',
+      annotation_id TEXT NOT NULL,
+      pages_json TEXT NOT NULL DEFAULT '[]',
+      token_indices_json TEXT NOT NULL DEFAULT '[]',
+      bounds_json TEXT NOT NULL DEFAULT '[]',
+      raw_text TEXT NOT NULL DEFAULT '',
+      link_url TEXT NOT NULL DEFAULT '',
+      link_kind TEXT NOT NULL DEFAULT '',
+      parent_id TEXT NOT NULL DEFAULT '',
+      type TEXT NOT NULL DEFAULT 'annotation',
+      data_json TEXT NOT NULL DEFAULT '{}',
+      modalities_json TEXT NOT NULL DEFAULT '["text"]',
+      source TEXT NOT NULL DEFAULT 'human',
+      creator TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_doc_annotation_spans_key
+      ON doc_annotation_spans(document_id, revision, parse_version, annotation_id);
+    CREATE INDEX IF NOT EXISTS idx_doc_annotation_spans_doc
+      ON doc_annotation_spans(document_id, revision);
+    CREATE TABLE IF NOT EXISTS doc_annotation_reviews (
+      id TEXT PRIMARY KEY,
+      document_id TEXT NOT NULL,
+      source_id TEXT NOT NULL,
+      target_id TEXT NOT NULL,
+      expected_revision INTEGER NOT NULL,
+      decision TEXT NOT NULL CHECK (decision IN ('accept','correct','drop')),
+      actor TEXT NOT NULL,
+      decided_at TEXT NOT NULL,
+      corrected_json TEXT NOT NULL DEFAULT 'null',
+      successor_id TEXT NOT NULL DEFAULT ''
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_doc_annotation_reviews_once
+      ON doc_annotation_reviews(document_id, target_id, expected_revision);
+  `)
+
+  const readable = (documentId) => {
+    let document
+    try { document = docs.getDocument(str(documentId)) } catch {
+      throw annotationError('annotation_forbidden', '当前用户对该文书无读取授权', 403)
+    }
+    return document
+  }
+  const revisionOf = (document, value) => {
+    const revision = value === undefined || value === null || value === '' ? Number(document.revision) : Number(value)
+    if (!Number.isSafeInteger(revision) || revision < 1) throw annotationError('annotation_revision_not_found', '文书版本号无效', 404)
+    if (revision !== Number(document.revision)) {
+      const version = db.prepare('SELECT revision FROM doc_versions WHERE document_id = ? AND revision = ?').get(document.id, revision)
+      if (!version) throw annotationError('annotation_revision_not_found', `该文书不存在版本 r${revision}`, 404)
+    }
+    return revision
+  }
+  const reviewOf = (documentId, annotationId, revision) => {
+    const row = db.prepare(`SELECT * FROM doc_annotation_reviews
+      WHERE document_id = ? AND target_id = ? AND expected_revision = ? ORDER BY decided_at DESC, id LIMIT 1`)
+      .get(documentId, annotationId, revision)
+    return row ? { decision: row.decision, actor: row.actor, decided_at: row.decided_at, corrected: JSON.parse(row.corrected_json || 'null') } : null
+  }
+  const rowView = (row) => ({
+    id: row.id, documentId: row.document_id, revision: Number(row.revision), parseVersion: row.parse_version,
+    annotationId: row.annotation_id, pages: JSON.parse(row.pages_json || '[]'),
+    tokenIndices: JSON.parse(row.token_indices_json || '[]'), bounds: JSON.parse(row.bounds_json || '[]'),
+    rawText: row.raw_text, linkURL: row.link_url || '', linkKind: row.link_kind || '',
+    parentId: row.parent_id || '', type: row.type, data: JSON.parse(row.data_json || '{}'),
+    modalities: JSON.parse(row.modalities_json || '["text"]'), source: row.source, creator: row.creator || '',
+    createdAt: row.created_at, updatedAt: row.updated_at,
+    review: reviewOf(row.document_id, row.annotation_id, Number(row.revision)),
+  })
+
+  const listAnnotations = (input = {}) => {
+    const document = readable(input.documentId ?? input.document_id)
+    const revision = revisionOf(document, input.revision)
+    const parseVersion = str(input.parseVersion ?? input.parse_version)
+    const rows = parseVersion === ''
+      ? db.prepare('SELECT * FROM doc_annotation_spans WHERE document_id = ? AND revision = ? ORDER BY created_at, id').all(document.id, revision)
+      : db.prepare('SELECT * FROM doc_annotation_spans WHERE document_id = ? AND revision = ? AND parse_version = ? ORDER BY created_at, id').all(document.id, revision, parseVersion)
+    return { ok: true, document_id: document.id, revision, items: rows.map(rowView) }
+  }
+
+  const createAnnotation = (input = {}) => {
+    const document = readable(input.documentId ?? input.document_id)
+    const revision = revisionOf(document, input.revision)
+    if (revision !== Number(document.revision)) {
+      throw annotationError('annotation_revision_readonly', '新标注只登记在文书当前版本；历史版本只读', 409)
+    }
+    const annotationId = str(input.annotationId ?? input.annotation_id) || `span-${randomUUID()}`
+    const parseVersion = str(input.parseVersion ?? input.parse_version) || 'default'
+    const rawText = typeof (input.rawText ?? input.raw_text) === 'string' ? (input.rawText ?? input.raw_text) : ''
+    const boundsRaw = input.bounds ?? input.bboxes ?? (input.bbox !== undefined ? [input.bbox] : [])
+    const bounds = Array.isArray(boundsRaw) ? boundsRaw : [boundsRaw]
+    for (const bound of bounds) {
+      if (bound === null || bound === undefined) continue
+      const numbers = Array.isArray(bound) ? bound.map(Number) : (typeof bound === 'object' ? [bound.left ?? bound.x0, bound.top ?? bound.y0, bound.right ?? bound.x1, bound.bottom ?? bound.y1].map(Number) : [Number(bound)])
+      if (numbers.some((n) => !Number.isFinite(n))) {
+        throw annotationError('annotation_bounds_invalid', `标注 ${annotationId} 的 bounds 含非数字坐标（不落像素，仅存页坐标）`, 400)
+      }
+    }
+    let pagesRaw = input.pages
+    if (pagesRaw === undefined) {
+      const fromBounds = bounds.map((b) => (b && typeof b === 'object' && !Array.isArray(b) ? Number(b.page) : NaN)).filter(Number.isSafeInteger)
+      pagesRaw = fromBounds.length ? fromBounds : (input.page !== undefined ? [Number(input.page)] : [])
+    }
+    const pages = Array.isArray(pagesRaw) ? pagesRaw.map(Number) : [Number(pagesRaw)]
+    const tokenRaw = input.tokenIndices ?? input.token_indices ?? []
+    if (!validSpanRange(pages, Array.isArray(tokenRaw) ? tokenRaw : [])) {
+      throw annotationError('annotation_range_invalid', `标注 ${annotationId} 的页面/token 范围无效（pages 为 1 起整数，token 索引非负）`, 400)
+    }
+    const tokenIndices = Array.isArray(tokenRaw) ? tokenRaw : []
+    const linkInput = input.linkURL ?? input.link_url ?? input.linkUrl
+    let linkURL = '', linkKind = '', link = null
+    if (typeof linkInput === 'string' && linkInput.trim() !== '') {
+      link = validateLinkUrl(linkInput, {
+        documentId: document.id,
+        page: pages.length ? pages[0] : (input.page ?? 1),
+        entityId: input.entityId ?? input.entity_id,
+      })
+      linkURL = link.href
+      linkKind = link.kind
+    }
+    const parentId = str(input.parentId ?? input.parent_id ?? input.parent)
+    if (parentId !== '' && parentId === annotationId) {
+      throw annotationError('annotation_parent_invalid', '标注不能以自身为父级', 400)
+    }
+    const now = new Date().toISOString()
+    const data = input.data && typeof input.data === 'object' && !Array.isArray(input.data) ? { ...input.data } : {}
+    if (link) data.link = { kind: link.kind, href: link.href, raw: link.raw, ...(link.target ? { target: link.target } : {}) }
+    try {
+      db.prepare(`INSERT INTO doc_annotation_spans
+        (id, document_id, revision, parse_version, annotation_id, pages_json, token_indices_json, bounds_json,
+         raw_text, link_url, link_kind, parent_id, type, data_json, modalities_json, source, creator, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+        `dsp-${randomUUID()}`, document.id, revision, parseVersion, annotationId,
+        JSON.stringify(pages), JSON.stringify(tokenIndices), JSON.stringify(bounds),
+        rawText, linkURL, linkKind, parentId,
+        str(input.type ?? input.annotationType) || 'annotation',
+        JSON.stringify(data),
+        JSON.stringify(Array.isArray(input.modalities) ? input.modalities : ['text']),
+        str(input.source) || 'human', str(input.creator ?? input.actor), now, now,
+      )
+    } catch (error) {
+      if (String(error?.message || '').includes('UNIQUE')) {
+        throw annotationError('annotation_duplicate', `同版本同解析批次已存在标注 ${annotationId}`, 409)
+      }
+      throw error
+    }
+    const row = db.prepare('SELECT * FROM doc_annotation_spans WHERE document_id = ? AND revision = ? AND parse_version = ? AND annotation_id = ?')
+      .get(document.id, revision, parseVersion, annotationId)
+    return { ok: true, annotation: rowView(row) }
+  }
+
+  const reviewDecision = (input = {}) => {
+    const document = readable(input.documentId ?? input.document_id)
+    const actor = str(input.actor ?? input.reviewer)
+    if (actor === '') throw annotationError('annotation_actor_required', '审决需要有权 actor', 400)
+    const decision = REVIEW_DECISIONS[str(input.decision).toLowerCase()]
+    if (!decision) throw annotationError('annotation_decision_invalid', '审决动作须为 accept/correct/drop', 400)
+    const expectedRevision = Number(input.expectedRevision ?? input.expected_revision)
+    if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1) throw annotationError('annotation_revision_not_found', '预期版本号无效', 400)
+    const currentRevision = Number(document.revision)
+    if (expectedRevision !== currentRevision) {
+      throw annotationError('annotation_review_conflict', `旧窗口审决冲突：预期 r${expectedRevision}，当前 r${currentRevision}；未写入，本地草稿保留`, 409)
+    }
+    const sourceId = str(input.sourceId ?? input.source_id)
+    const targetId = str(input.targetId ?? input.target_id)
+    if (sourceId === '' || targetId === '') throw annotationError('annotation_review_invalid', '审决需要 sourceId 与 targetId', 400)
+    const existing = db.prepare('SELECT id FROM doc_annotation_reviews WHERE document_id = ? AND target_id = ? AND expected_revision = ?')
+      .get(document.id, targetId, expectedRevision)
+    if (existing) {
+      throw annotationError('annotation_review_conflict', `该标的本版本 r${expectedRevision} 已审决，重复/并发审决冲突；未覆盖既有结果`, 409)
+    }
+    const target = db.prepare('SELECT * FROM doc_annotation_spans WHERE document_id = ? AND revision = ? AND annotation_id = ? ORDER BY created_at, id LIMIT 1')
+      .get(document.id, expectedRevision, targetId)
+    let corrected = null
+    if (decision !== 'drop') {
+      if (!target) throw annotationError('annotation_review_target_missing', `当前版本没有审决目标标注 ${targetId}（缺失提议只能丢弃）`, 404)
+    }
+    if (decision === 'correct') {
+      const page = input.page === undefined ? Number(target.pages_json ? JSON.parse(target.pages_json)[0] : 1) : Number(input.page)
+      const tokenIndices = input.tokenIndices ?? input.token_indices
+      const bounds = input.bounds ?? (input.bbox !== undefined ? [input.bbox] : undefined)
+      const currentTokens = JSON.parse(target.token_indices_json || '[]')
+      const currentBounds = JSON.parse(target.bounds_json || '[]')
+      const currentPages = JSON.parse(target.pages_json || '[]')
+      const nextTokens = tokenIndices === undefined ? currentTokens : tokenIndices
+      const nextPages = input.page === undefined ? currentPages : [page]
+      if (!Number.isSafeInteger(page) || page < 1 || !Array.isArray(nextTokens)
+        || !validSpanRange(nextPages.length ? nextPages : [page], nextTokens)) {
+        throw annotationError('annotation_range_invalid', '人工改位须给出有效页面/token 范围', 400)
+      }
+      let nextBounds = bounds === undefined ? currentBounds : bounds
+      if (bounds !== undefined) {
+        const list = Array.isArray(nextBounds) ? nextBounds : [nextBounds]
+        const check = list.flatMap((bound) => Array.isArray(bound) ? bound.map(Number) : [Number(bound.left), Number(bound.top), Number(bound.right), Number(bound.bottom)])
+        if (check.some((n) => !Number.isFinite(n))) throw annotationError('annotation_range_invalid', '人工改位 bounds 须为有限数字坐标', 400)
+        nextBounds = list
+      }
+      corrected = { page, tokenIndices: nextTokens, bounds: nextBounds }
+    }
+    const reviewId = `dar-${randomUUID()}`
+    const decidedAt = new Date().toISOString()
+    let successorId = target ? target.id : ''
+    db.exec('SAVEPOINT annotation_review')
+    try {
+      if (decision === 'correct') {
+        const currentPages = JSON.parse(target.pages_json || '[]')
+        const nextPages = input.page === undefined ? currentPages : [Number(input.page)]
+        db.prepare('UPDATE doc_annotation_spans SET pages_json = ?, token_indices_json = ?, bounds_json = ?, updated_at = ? WHERE id = ?')
+          .run(JSON.stringify(nextPages), JSON.stringify(corrected.tokenIndices), JSON.stringify(corrected.bounds), decidedAt, target.id)
+      }
+      if (decision === 'drop' && target) {
+        // 拒绝只影响新版后继：移除当前版本的后继行；旧版本注原样保留。
+        db.prepare('DELETE FROM doc_annotation_spans WHERE id = ?').run(target.id)
+        successorId = ''
+      }
+      db.prepare(`INSERT INTO doc_annotation_reviews
+        (id, document_id, source_id, target_id, expected_revision, decision, actor, decided_at, corrected_json, successor_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+        reviewId, document.id, sourceId, targetId, expectedRevision, decision, actor, decidedAt,
+        JSON.stringify(corrected), successorId,
+      )
+      db.exec('RELEASE annotation_review')
+    } catch (error) {
+      try { db.exec('ROLLBACK TO annotation_review') } catch { /* 幂等 */ }
+      try { db.exec('RELEASE annotation_review') } catch { /* 幂等 */ }
+      if (String(error?.message || '').includes('UNIQUE')) {
+        throw annotationError('annotation_review_conflict', '并发审决冲突：该标的本版本已被审决；未覆盖既有结果', 409)
+      }
+      throw error
+    }
+    const row = db.prepare('SELECT * FROM doc_annotation_reviews WHERE id = ?').get(reviewId)
+    const refreshed = successorId
+      ? db.prepare('SELECT * FROM doc_annotation_spans WHERE id = ?').get(successorId) : null
+    return {
+      ok: true, review: {
+        id: row.id, documentId: row.document_id, sourceId: row.source_id, targetId: row.target_id,
+        expectedRevision: Number(row.expected_revision), decision: row.decision, actor: row.actor,
+        decidedAt: row.decided_at, corrected: JSON.parse(row.corrected_json || 'null'), successorId: row.successor_id || null,
+      },
+      annotation: refreshed ? rowView(refreshed) : null,
+    }
+  }
+
+  /** 处理日志回看（按文书/目标过滤，最新在前）。 */
+  const reviewLog = (input = {}) => {
+    const document = readable(input.documentId ?? input.document_id)
+    const targetId = str(input.targetId ?? input.target_id)
+    const rows = targetId === ''
+      ? db.prepare('SELECT * FROM doc_annotation_reviews WHERE document_id = ? ORDER BY decided_at DESC, id').all(document.id)
+      : db.prepare('SELECT * FROM doc_annotation_reviews WHERE document_id = ? AND target_id = ? ORDER BY decided_at DESC, id').all(document.id, targetId)
+    return {
+      ok: true, document_id: document.id,
+      items: rows.map((row) => ({
+        id: row.id, sourceId: row.source_id, targetId: row.target_id, expectedRevision: Number(row.expected_revision),
+        decision: row.decision, actor: row.actor, decidedAt: row.decided_at,
+        corrected: JSON.parse(row.corrected_json || 'null'), successorId: row.successor_id || null,
+      })),
+    }
+  }
+
+  return { listAnnotations, createAnnotation, reviewDecision, reviewLog }
 }

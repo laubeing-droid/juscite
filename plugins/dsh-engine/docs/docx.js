@@ -840,6 +840,217 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
       } catch (error) { try { unlinkSync(path) } catch { /* 幂等 */ } throw error }
     },
   }
+  /* ── P07-W14（A0962）：文书要素与要素-证据关联（docs 同库两附属表 doc_elements /
+   * doc_element_sources）。行为素材来源 juscite-doc-heuristics-261205-v0.3.24（无许可文件）
+   * 的 document-elements.ts / element-evidence.ts；按现 docs 版本库重写：
+   * element_id 稳定（不以显示顺序做身份）、同事务更新要素与所选证据、换版标待复核
+   * 不悄悄沿用 isConfirmed、删除要素才级联删其引用、跨 case 证据拒绝、模型摘录
+   * 永不自动勾确认、原要素保留旧 revision 供追溯。 ── */
+  db.exec(`CREATE TABLE IF NOT EXISTS doc_elements (
+    id TEXT PRIMARY KEY, document_id TEXT NOT NULL, element_id TEXT NOT NULL,
+    element_key TEXT NOT NULL DEFAULT '', revision INTEGER NOT NULL, origin_revision INTEGER NOT NULL,
+    section TEXT NOT NULL DEFAULT '', target_id TEXT NOT NULL DEFAULT '',
+    value TEXT NOT NULL DEFAULT '', ai_excerpt TEXT NOT NULL DEFAULT '',
+    classification TEXT NOT NULL DEFAULT '', confirmed INTEGER NOT NULL DEFAULT 0,
+    confirmed_by TEXT NOT NULL DEFAULT '', confirmed_at TEXT NOT NULL DEFAULT '',
+    needs_review INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_doc_elements_document_element ON doc_elements(document_id, element_id);
+    CREATE TABLE IF NOT EXISTS doc_element_sources (
+    id TEXT PRIMARY KEY, document_id TEXT NOT NULL, element_id TEXT NOT NULL,
+    ev_id TEXT NOT NULL DEFAULT '', fid TEXT NOT NULL DEFAULT '', case_id TEXT NOT NULL DEFAULT '',
+    page INTEGER, block_id TEXT NOT NULL DEFAULT '', purpose TEXT NOT NULL DEFAULT '',
+    excerpt TEXT NOT NULL DEFAULT '', source_type TEXT NOT NULL DEFAULT '',
+    confirmed_by TEXT NOT NULL DEFAULT '', confirmed_at TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS idx_doc_element_sources_element ON doc_element_sources(document_id, element_id);`)
+  const elementError = (code, message, status = 400) =>
+    Object.assign(new Error(message), { code, reasonCode: code, docsStatus: status })
+  const elementSourceView = row => ({
+    id: row.id, elementId: row.element_id, evId: row.ev_id, fid: row.fid, caseId: row.case_id,
+    page: row.page === null || row.page === undefined ? null : Number(row.page), blockId: row.block_id,
+    purpose: row.purpose, excerpt: row.excerpt, sourceType: row.source_type,
+    confirmedBy: row.confirmed_by || '', confirmedAt: row.confirmed_at || '',
+    createdAt: row.created_at, updatedAt: row.updated_at,
+  })
+  const elementView = (row, sources) => ({
+    id: row.element_id, documentId: row.document_id, elementKey: row.element_key,
+    revision: Number(row.revision), originRevision: Number(row.origin_revision),
+    section: row.section, targetId: row.target_id, value: row.value, aiExcerpt: row.ai_excerpt,
+    classification: row.classification, confirmed: row.confirmed === 1,
+    confirmedBy: row.confirmed_by || '', confirmedAt: row.confirmed_at || '',
+    needsReview: row.needs_review === 1, stale: Number(row.revision) !== undefined && row.needs_review === 1,
+    sources: sources.map(elementSourceView), sourceCount: sources.length,
+    createdAt: row.created_at, updatedAt: row.updated_at,
+  })
+  const elementSourcesOf = (documentId, elementId) =>
+    db.prepare('SELECT * FROM doc_element_sources WHERE document_id=? AND element_id=? ORDER BY created_at, id').all(documentId, elementId)
+  /** 原件换版：旧 revision 的要素标待复核并不沿用 isConfirmed（confirmed 清零，确认历史保留）。 */
+  const markStaleElements = document => {
+    db.prepare('UPDATE doc_elements SET needs_review=1, confirmed=0, updated_at=? WHERE document_id=? AND revision<>? AND (needs_review=0 OR confirmed=1)')
+      .run(new Date().toISOString(), document.id, document.revision)
+  }
+  const listElements = (input = {}) => {
+    const document = documentOf(input.documentId ?? input.document_id)
+    const requested = input.revision === undefined || input.revision === null || input.revision === ''
+      ? Number(document.revision) : Number(input.revision)
+    if (!Number.isSafeInteger(requested) || requested < 1) throw elementError('element_revision_not_found', '要素读取版本无效', 404)
+    if (requested === Number(document.revision)) markStaleElements(document)
+    else if (!db.prepare('SELECT revision FROM doc_versions WHERE document_id=? AND revision=?').get(document.id, requested)) {
+      throw elementError('element_revision_not_found', `该文书不存在版本 r${requested}`, 404)
+    }
+    const rows = db.prepare('SELECT * FROM doc_elements WHERE document_id=? ORDER BY origin_revision, created_at, id').all(document.id)
+      .filter(row => requested === Number(document.revision) ? true : Number(row.origin_revision) <= requested)
+    return {
+      ok: true, documentId: document.id, revision: requested, currentRevision: Number(document.revision),
+      staleCount: rows.filter(row => row.needs_review === 1 && Number(row.revision) !== Number(document.revision)).length,
+      items: rows.map(row => elementView(row, elementSourcesOf(document.id, row.element_id))),
+    }
+  }
+  const upsertElement = (input = {}) => {
+    const document = documentOf(input.documentId ?? input.document_id)
+    const expectedRevision = input.expectedRevision ?? input.expected_revision
+    if (expectedRevision !== undefined && expectedRevision !== null && expectedRevision !== '') {
+      if (Number(expectedRevision) !== Number(document.revision)) {
+        throw elementError('element_revision_conflict', `要素版本冲突：预期 r${expectedRevision}，当前 r${document.revision}；未写入`, 409)
+      }
+    }
+    const revision = Number(document.revision)
+    const explicitId = String(input.elementId ?? input.element_id ?? '').trim()
+    const elementKey = String(input.elementKey ?? input.element_key ?? '').trim()
+    let existing = explicitId ? db.prepare('SELECT * FROM doc_elements WHERE document_id=? AND element_id=?').get(document.id, explicitId) : undefined
+    if (!existing && !explicitId && elementKey !== '') {
+      existing = db.prepare('SELECT * FROM doc_elements WHERE document_id=? AND element_key=? ORDER BY created_at, id LIMIT 1').get(document.id, elementKey)
+    }
+    const elementId = existing ? existing.element_id : (explicitId || `el-${randomUUID()}`)
+    if (existing && existing.element_key !== '' && elementKey !== '' && existing.element_key !== elementKey && explicitId) {
+      // 显式 elementId 可改 elementKey，但同一文书内不得撞另一要素。
+      const clash = db.prepare('SELECT element_id FROM doc_elements WHERE document_id=? AND element_key=? AND element_id<>?').get(document.id, elementKey, elementId)
+      if (clash) throw elementError('element_key_conflict', `要素键 ${elementKey} 已属于另一要素 ${clash.element_id}`, 409)
+    }
+    const value = input.value === undefined ? (existing ? existing.value : '') : String(input.value ?? '')
+    const aiExcerpt = input.aiExcerpt === undefined && input.ai_excerpt === undefined
+      ? (existing ? existing.ai_excerpt : '') : String(input.aiExcerpt ?? input.ai_excerpt ?? '')
+    const classification = input.classification === undefined ? (existing ? existing.classification : '') : String(input.classification ?? '')
+    const section = input.section === undefined ? (existing ? existing.section : '') : String(input.section ?? '')
+    const targetId = input.targetId === undefined && input.target_id === undefined
+      ? (existing ? existing.target_id : '') : String(input.targetId ?? input.target_id ?? '')
+    const confirmedBy = String(input.confirmedBy ?? input.confirmed_by ?? '').trim()
+    const wantsConfirm = input.confirmed === true || input.isConfirmed === true
+    const wantsUnconfirm = input.confirmed === false || input.isConfirmed === false
+    if (wantsConfirm && confirmedBy === '') {
+      throw elementError('element_confirmation_actor_required', '确认要素需要律师 confirmedBy；模型摘录不自动勾确认', 400)
+    }
+    const now = new Date().toISOString()
+    let confirmed = existing ? Number(existing.confirmed) : 0
+    let confirmedAt = existing ? existing.confirmed_at : ''
+    let confirmedByStore = existing ? existing.confirmed_by : ''
+    if (wantsConfirm) { confirmed = 1; confirmedAt = now; confirmedByStore = confirmedBy }
+    else if (wantsUnconfirm) { confirmed = 0; confirmedAt = ''; confirmedByStore = '' }
+    const sourceRows = Array.isArray(input.sources) ? input.sources : null
+    for (const item of sourceRows ?? []) {
+      if (!item || typeof item !== 'object') throw elementError('element_source_invalid', '证据来源项须为对象', 400)
+      const caseId = String(item.caseId ?? item.case_id ?? '').trim()
+      if (document.case_id && caseId !== '' && caseId !== document.case_id) {
+        throw elementError('element_evidence_case_mismatch',
+          `证据 ${String(item.evId ?? item.ev_id ?? item.fid ?? '')} 属于案件 ${caseId}，与文书案件 ${document.case_id} 不一致：拒绝跨案关联`, 403)
+      }
+      if (item.page !== undefined && item.page !== null && item.page !== '' && (!Number.isSafeInteger(Number(item.page)) || Number(item.page) < 1)) {
+        throw elementError('element_source_invalid', '证据来源页码须为 1 起整数', 400)
+      }
+    }
+    db.exec('SAVEPOINT doc_elements_write')
+    try {
+      if (existing) {
+        db.prepare(`UPDATE doc_elements SET element_key=?, revision=?, section=?, target_id=?, value=?, ai_excerpt=?,
+          classification=?, confirmed=?, confirmed_by=?, confirmed_at=?, needs_review=0, updated_at=?
+          WHERE document_id=? AND element_id=?`).run(
+          elementKey || existing.element_key, revision, section, targetId, value, aiExcerpt, classification,
+          confirmed, confirmedByStore, confirmedAt, now, document.id, elementId)
+      } else {
+        db.prepare(`INSERT INTO doc_elements
+          (id, document_id, element_id, element_key, revision, origin_revision, section, target_id, value, ai_excerpt,
+           classification, confirmed, confirmed_by, confirmed_at, needs_review, created_at, updated_at)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,?)`).run(
+          `dspe-${randomUUID()}`, document.id, elementId, elementKey, revision, revision, section, targetId,
+          value, aiExcerpt, classification, confirmed, confirmedByStore, confirmedAt, now, now)
+      }
+      const kept = new Set()
+      for (const item of sourceRows ?? []) {
+        const evId = String(item.evId ?? item.ev_id ?? '').trim()
+        const fid = String(item.fid ?? '').trim()
+        const page = item.page === undefined || item.page === null || item.page === '' ? null : Number(item.page)
+        const blockId = String(item.blockId ?? item.block_id ?? '').trim()
+        let row
+        if (item.id) row = db.prepare('SELECT * FROM doc_element_sources WHERE document_id=? AND element_id=? AND id=?').get(document.id, elementId, String(item.id))
+        if (!row) {
+          row = db.prepare(`SELECT * FROM doc_element_sources WHERE document_id=? AND element_id=?
+            AND ev_id=? AND fid=? AND block_id=? AND COALESCE(page,-1)=COALESCE(?,-1) ORDER BY created_at, id LIMIT 1`)
+            .get(document.id, elementId, evId, fid, blockId, page)
+        }
+        const itemConfirmedBy = String(item.confirmedBy ?? item.confirmed_by ?? '').trim()
+        if (row) {
+          const next = {
+            ev_id: evId || row.ev_id, fid: fid || row.fid,
+            case_id: String(item.caseId ?? item.case_id ?? '').trim() || row.case_id,
+            page: page === null ? row.page : page, block_id: blockId || row.block_id,
+            purpose: item.purpose === undefined ? row.purpose : String(item.purpose ?? ''),
+            excerpt: (item.excerpt ?? item.content) === undefined ? row.excerpt : String(item.excerpt ?? item.content ?? ''),
+            source_type: (item.sourceType ?? item.source_type) === undefined ? row.source_type : String(item.sourceType ?? item.source_type ?? ''),
+            confirmed_by: itemConfirmedBy || row.confirmed_by,
+            confirmed_at: itemConfirmedBy ? now : row.confirmed_at,
+          }
+          db.prepare(`UPDATE doc_element_sources SET ev_id=?, fid=?, case_id=?, page=?, block_id=?, purpose=?, excerpt=?,
+            source_type=?, confirmed_by=?, confirmed_at=?, updated_at=? WHERE id=?`).run(
+            next.ev_id, next.fid, next.case_id, next.page, next.block_id, next.purpose, next.excerpt,
+            next.source_type, next.confirmed_by, next.confirmed_at, now, row.id)
+          kept.add(row.id)
+        } else {
+          const sourceId = `dels-${randomUUID()}`
+          db.prepare(`INSERT INTO doc_element_sources
+            (id, document_id, element_id, ev_id, fid, case_id, page, block_id, purpose, excerpt, source_type,
+             confirmed_by, confirmed_at, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+            sourceId, document.id, elementId, evId, fid, String(item.caseId ?? item.case_id ?? '').trim(), page, blockId,
+            String(item.purpose ?? ''), String(item.excerpt ?? item.content ?? ''), String(item.sourceType ?? item.source_type ?? ''),
+            itemConfirmedBy, itemConfirmedBy ? now : '', now, now)
+          kept.add(sourceId)
+        }
+      }
+      if (input.replaceSources === true) {
+        for (const row of elementSourcesOf(document.id, elementId)) {
+          if (!kept.has(row.id)) db.prepare('DELETE FROM doc_element_sources WHERE id=?').run(row.id)
+        }
+      }
+      db.exec('RELEASE doc_elements_write')
+    } catch (error) {
+      try { db.exec('ROLLBACK TO doc_elements_write') } catch { /* 幂等 */ }
+      try { db.exec('RELEASE doc_elements_write') } catch { /* 幂等 */ }
+      throw error
+    }
+    const row = db.prepare('SELECT * FROM doc_elements WHERE document_id=? AND element_id=?').get(document.id, elementId)
+    return { ok: true, element: elementView(row, elementSourcesOf(document.id, elementId)) }
+  }
+  const deleteElement = (input = {}) => {
+    const document = documentOf(input.documentId ?? input.document_id)
+    const expectedRevision = input.expectedRevision ?? input.expected_revision
+    if (expectedRevision !== undefined && expectedRevision !== null && expectedRevision !== ''
+      && Number(expectedRevision) !== Number(document.revision)) {
+      throw elementError('element_revision_conflict', `要素版本冲突：预期 r${expectedRevision}，当前 r${document.revision}；未删除`, 409)
+    }
+    const elementId = String(input.elementId ?? input.element_id ?? '').trim()
+    const row = db.prepare('SELECT * FROM doc_elements WHERE document_id=? AND element_id=?').get(document.id, elementId)
+    if (!row) throw elementError('element_not_found', `要素 ${elementId} 不存在`, 404)
+    db.exec('SAVEPOINT doc_elements_delete')
+    try {
+      const removed = db.prepare('DELETE FROM doc_element_sources WHERE document_id=? AND element_id=?').run(document.id, elementId).changes
+      db.prepare('DELETE FROM doc_elements WHERE document_id=? AND element_id=?').run(document.id, elementId)
+      db.exec('RELEASE doc_elements_delete')
+      return { ok: true, deleted: true, elementId, deletedSources: Number(removed) }
+    } catch (error) {
+      try { db.exec('ROLLBACK TO doc_elements_delete') } catch { /* 幂等 */ }
+      try { db.exec('RELEASE doc_elements_delete') } catch { /* 幂等 */ }
+      throw error
+    }
+  }
   return {
     redactPreview(input = {}) {
       return cleanCopy({ ...(input ?? {}), preview: true }, redactDeps)
@@ -847,6 +1058,9 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
     redactApply(input = {}) {
       return cleanCopy({ ...(input ?? {}), preview: false }, redactDeps)
     },
+    listElements,
+    upsertElement,
+    deleteElement,
     attachmentForRevision,
     filesDir,
     // P03-W06（A1000/A0963）：文书→宿主生成的 runtime 线程绑定与分段投影读面。
@@ -1246,6 +1460,10 @@ export function mountDocx(ctx, options) {
     }
     return json(service.sections(query))
   })
+  // P07-W14（A0962）：文书要素与要素-证据关联（docs 同库；expectedRevision CAS）。
+  apiRoute('/elements/list', ['GET'], async request => json(service.listElements(input(request))))
+  apiRoute('/elements/upsert', ['POST'], async request => json(service.upsertElement(await request.json())))
+  apiRoute('/elements/delete', ['POST'], async request => json(service.deleteElement(await request.json())))
   for (const [name, description, parameters, run] of [
     ['docx_read', '读取原DOCX的当前版本、正文/表格段落、正文修订编号清单与可编辑段落坐标，编辑前先读。可带封闭封套 envelope 以只读返回其选区限定范围。', { document_id: { type: 'string', required: true }, envelope: { type: 'object', additionalProperties: true, required: false } }, (args, exec) => service.read(args, exec)],
     ['docx_edit', '在原DOCX中写入Word原生修订：替换（find/replace）、整段插入 insert_paragraph{anchor,position,text,format_like?}、整段删除 delete_paragraph{anchor}、字体 format{find,context_before,context_after,font}；插段续接相邻列表编号，段删含段落标记；重叠未决修订会具名拒绝，不覆盖用户新版本。', {

@@ -26,14 +26,37 @@ DIRECTIONS    = ("请求方有利", "抗辩方有利", "中立", "unknown")
 MATURITY      = ("L0", "L1", "L2", "L3")
 BLANK = ("—","","（无书面记载）")
 import re as _re
-NUM = _re.compile(r'(\d[\d,]*\.?\d*)')
+from decimal import Decimal, InvalidOperation
+# P07-W14（A1157）：金额精确到分（Decimal 十进制，不丢负号，识别 万元/元）；非金钱实物数量返回 None。
+NUM = _re.compile(r'(-?\d[\d,]*(?:\.\d+)?)\s*(万)?\s*(元)?')
+NON_MONEY_UNIT = _re.compile(r'[台件份套个吨项只辆张本册条]')
 
-def _amount(t):
-    """从「金额或数量」里取数。取不出数的（如「按实际发生额」）返回 None，跳过核算。"""
-    m=NUM.search(str(t).replace(" ",""))
+def _amount_cents(t):
+    """「金额或数量」→ 分值 int（精确十进制）；取不出数或非金钱实物数量返回 None。
+    优先消费 cases 已由现 calc.parseYuanToCents 核好的带币种分值（amount_check），
+    未给 amount_check 时按原文精确解析，绝不改明细凑合计。"""
+    s=str(t).replace(" ","").replace(",","")
+    m=NUM.search(s)
     if not m: return None
-    try: return float(m.group(1).replace(",",""))
-    except ValueError: return None
+    if m.group(3) is None and NON_MONEY_UNIT.search(s): return None
+    try: value=Decimal(m.group(1))
+    except InvalidOperation: return None
+    if m.group(2): value*=10000
+    return int((value*100).to_integral_value())
+
+def _breakdown_cents(b):
+    """明细行金额→分；支持 cases/calc 的 amount_cents（整数分字符串）与 amount 数值/文本。"""
+    if not isinstance(b, dict): return None
+    for key in ("amount_cents","amountCents"):
+        if b.get(key) is not None and str(b.get(key)).strip() != "":
+            try: return int(str(b.get(key)))
+            except ValueError: return None
+    amount=b.get("amount")
+    if amount is None or isinstance(amount,bool): return None
+    if isinstance(amount,(int,float)):
+        try: return int((Decimal(str(amount))*100).to_integral_value())
+        except InvalidOperation: return None
+    return _amount_cents(amount)
 
 class R:
     def __init__(s): s.errs=[]
@@ -51,23 +74,71 @@ def check(D):
             miss=[k for k in CLAIM_TYPES[t] if not str(c.get("fields",{}).get(k,"")).strip()]
             r.ck("J2", not miss, f'{c["id"]} {t} 必填项齐全（缺 {miss}）' if miss
                                   else f'{c["id"]} {t} 必填项齐全')
-    # ---- J3 诉请金额与构成明细必须算得平 ----
+    # ---- J3 诉请金额与构成明细必须算得平（精确分值；消费 cases/calc 核好的分值）----
     # 模型填结构化明细，代码做算术。真案子里一抓一个准：主张损失若干，
     # 逐项加起来却是另一个数；或某一段「暂计」而无任何依据。这正是 J2 说的
     # 「构成及计算方法」是对方诉请的固定漏洞所在——只查填没填抓不住它。
+    # A1157：只按已确认金额单位算分（amount_check 优先）；非金钱实物保数量原文不称元；
+    # 差额列独立调整依据，不得自动改明细凑合计。
     for c in D.get("claims", []):
         if c.get("type") not in ("给付钱款","给付实物"): continue
-        tot=_amount(c.get("fields",{}).get("金额或数量",""))
+        ac = c.get("amount_check") if isinstance(c.get("amount_check"),dict) else (
+             c.get("amountCheck") if isinstance(c.get("amountCheck"),dict) else None)
+        if ac is not None and (ac.get("kind") == "quantity" or ac.get("currency") == "quantity"):
+            r.ck("J3", True, f'{c["id"]} 非金钱实物，保留数量原文不称元（不按钱款算分）')
+            continue
+        tot = None
+        if ac is not None:
+            claimed = ac.get("claimed_cents", ac.get("claimedCents"))
+            if claimed is not None and str(claimed).strip() != "":
+                try: tot = int(str(claimed))
+                except ValueError: tot = None
+            unit = str(ac.get("currency") or ac.get("unit") or "").strip()
+            r.ck("J3d", tot is not None, f'{c["id"]} amount_check 带已确认币种分值（{unit or "未标单位"}）')
+        if tot is None:
+            tot=_amount_cents(c.get("fields",{}).get("金额或数量",""))
         if tot is None: continue                       # 未主张确定数额的，不核算
         bd=c.get("breakdown")
-        r.ck("J3", bool(bd), f'{c["id"]} 主张 {tot:g} 元，附构成明细（breakdown）')
+        r.ck("J3", bool(bd), f'{c["id"]} 主张 {tot} 分（{tot/100:.2f} 元），附构成明细（breakdown）')
         if bd:
-            ssum=sum(float(x.get("amount",0)) for x in bd)
-            r.ck("J3b", abs(ssum-tot)<0.01,
-                 f'{c["id"]} 明细合计 {ssum:g} 与主张额 {tot:g} 相符')
+            amounts=[_breakdown_cents(x) for x in bd]
+            if any(a is None for a in amounts):
+                r.ck("J3b", False, f'{c["id"]} 明细金额无法解析为精确分值（不得自动改明细凑合计）')
+            else:
+                ssum=sum(amounts)
+                diff=ssum-tot
+                adjust=[x for x in bd if x.get("adjustment") is True or any(k in str(x.get("item","")+str(x.get("label",""))) for k in ("差额","调整"))]
+                # 差额须作为独立调整项列明并带依据；未列调整项时合计必须算得平，不得改明细。
+                diff_ok = (diff == 0) or (len(adjust) > 0 and all(str(x.get("basis","")).strip() for x in adjust))
+                r.ck("J3b", diff_ok,
+                     f'{c["id"]} 明细合计 {ssum} 分与主张额 {tot} 分相符' if diff == 0
+                     else f'{c["id"]} 明细合计 {ssum} 分与主张额 {tot} 分不符（差 {diff} 分）；差额须列独立调整依据，不得改明细凑合计')
             nob=[x.get("item") for x in bd if not str(x.get("basis","")).strip()]
             r.ck("J3c", not nob, f'{c["id"]} 每项明细都注明依据（缺 {nob}）' if nob
                                  else f'{c["id"]} 每项明细都注明依据')
+    # ---- J4 claim_ref 真实匹配与反诉 track/partyId 关联（A1157）----
+    claim_ids={c.get("id") for c in D.get("claims", []) if c.get("id")}
+    for p in D.get("parts", []):
+        ref=p.get("claim_ref")
+        if ref not in (None,""):
+            r.ck("J4", ref in claim_ids, f'{p.get("label","?")} claim_ref={ref!r} 指向真实诉请')
+        if p.get("track") == "反诉":
+            ca=[x for x in (D.get("case",{}).get("counterattacks") or []) if isinstance(x,dict) and x.get("kind")=="反诉"]
+            if ca and p.get("partyId"):
+                ids={str(x.get("partyId")) for x in ca if x.get("partyId") not in (None,"")}
+                if ids:
+                    r.ck("J5", str(p.get("partyId")) in ids, f'{p.get("label","?")} 反诉 track 与 partyId 关联（{p.get("partyId")} ∈ {sorted(ids)}）')
+    # ---- K2 补充：空/unknown 负担不得被投影默认成 defend（A1157）----
+    for p in D.get("parts", []):
+        for cb in p.get("claim_bases", []):
+            for e in cb.get("elements", []):
+                burden=str(e.get("burden") or "").strip()
+                cls0=str(e.get("response_class") or "").replace("【待核验】","").strip()
+                if cls0 in DEFENSE_CLASSES and burden in ("", "unknown", "—"):
+                    r.ck("K5", False, f'{e["id"]} 举证责任负担为空/unknown 时不得默认成 defend（须由归类确定）')
+                if cls0 in DEFENSE_CLASSES:
+                    want_burden = "提出请求的一方" if DEFENSE_CLASSES[cls0]=="claim" else "抗辩的一方"
+                    r.ck("K5", burden in (want_burden, DEFENSE_CLASSES[cls0]), f'{e["id"]} burden={burden!r} 与归类 {cls0} 一致')
     # ---- P 程序站：防「单方材料→全胜」的闸 ----
     # 三项分列成字段来查，不在一段话里数关键词：数关键词逼人凑词，
     # 写「双方均为适格当事人」明明审过主体，却因为没出现「主体」二字而被判不过。

@@ -358,7 +358,8 @@ async function extractIntakeBody(input,{signal,mode,stage,model,config,original,
   if(parsed.available===false)throw failure(parsed.reason,'解析组件不可用')
   const pages=Array.isArray(parsed.pages)?parsed.pages:[]
   return {sourceText:parsed.text,pageTexts:pages,document:{pages:pages.length||Number(parsed.pages)||1,truncated:parsed.truncated===true,
-   quality:parsed.quality,coverage:parsed.coverage,riskPages:parsed.riskPages,needs_ocr:parsed.needs_ocr}}
+   quality:parsed.quality,coverage:parsed.coverage,riskPages:parsed.riskPages,needs_ocr:parsed.needs_ocr,
+   pageStructure:pageStructureOf(pages)}}
  }
  if(EXTRACTABLE_EXTENSIONS.includes(extension)||extension==='.doc'){
   // K0066/K0080：统一走 extractFileDetailed（.doc 走 worker 的 word-extractor，不再走
@@ -378,6 +379,7 @@ async function extractIntakeBody(input,{signal,mode,stage,model,config,original,
   if(fullText.trim()){
    const ocrPages=detailed.coverage?.filter(row=>row.source==='ocr').length??0
    return{sourceText:fullText,document:{name:input.name,kind:detailed.kind,truncated:detailed.truncated===true,method:ocrPages>0?'text-layer+local-ocr':'text-layer',pages:pageTexts.length||detailed.pages,coverage:detailed.coverage,
+    pageStructure:pageStructureOf(pageTexts),
     quality:detailed.quality,riskPages:detailed.riskPages,needs_ocr:detailed.needs_ocr,covered_pages:detailed.covered_pages,
     ...(pdfMode==='local'&&{candidates:pageTexts.filter(p=>p.candidates).map(p=>({page:p.page,...p.candidates}))}),
     perPage:(detailed.coverage??[]).map(row=>({page:row.page,kind:row.source==='ocr'?'ocr':row.source==='missing'?'needs-ocr':'text'})),local:true,manualReviewRequired:true}}
@@ -389,7 +391,18 @@ async function extractIntakeBody(input,{signal,mode,stage,model,config,original,
  if(config?.options?.ocr===false)throw failure('intake_ocr_disabled','已关闭本机OCR')
  const value=await recognizeImageDocument(bytes,{signal},extension)
  return{sourceText:value.text,document:{name:input.name,kind:extension.slice(1),method:'local-ocr',engine:value.engine,pages:value.pages,
+  pageStructure:pageStructureOf(value.pages_payload??value.pages_structure??[]),
   perPage:[{page:1,kind:'ocr'}],local:true,manualReviewRequired:true}}
+}
+
+/** P07-W14（A0385）：页级结构透传——页尺寸/旋转 + 行矩形（数字 PDF 的 textContent 映射输入；不落屏幕像素）。 */
+function pageStructureOf(pages){
+ return (Array.isArray(pages)?pages:[]).map(page=>{
+  const lines=Array.isArray(page?.lines)?page.lines:[]
+  const rect=lines.find(line=>line&&line.rect)?.rect
+  return {page:Number(page?.page)||1,width:rect?.pageWidth??null,height:rect?.pageHeight??null,rotation:rect?.rotation??0,
+   blocks:lines.map(line=>({type:'line',text:line.text,rect:line.rect??null}))}
+ })
 }
 
 /** P01-W03：整件图片识别（runOcrWorker 现链原样封装），material-jobs ocrRunner 的图片分支复用。 */
